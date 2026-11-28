@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 推荐页多了「回到上一批」（反馈 #311）**：反馈原话「点开推荐页面后会自动刷新，个人认为可以增加设置项取消该机制」（Android、26.11.23 版）。开发上一轮提的是「做一个『上一次』按钮，会不会更好？」，用户回「好主意」，本轮按这个方向落地；2026-11-28 用户又在选项卡上钉了三条口径：位置「列表最上面插一张卡片」、只留一批（换回去后卡片消失，下次下拉刷新覆盖存档）、快照落盘（应用重启后还能点回来）。「一进页面就刷新」这条**没动** —— 能退回去比多一个要理解的开关更好用。
+  - **为什么是卡片不是顶栏按钮**：`activity_simple_main_refresh.xml` 的顶栏只有标题与时钟两个位置，且这个布局被 6 个一级页共用（`multiSelectBar` 默认 gone 的注释写明不能污染），塞个文字按钮既挤又要改共用布局。卡片做成适配器里的一种条目，跟着列表一起滚走，刷新之后自然消失。
+  - **改法**：`adapter/video/VideoCardAdapter.kt` 由 `RecyclerView.Adapter<VideoCardHolder>` 改成 `RecyclerView.Adapter<RecyclerView.ViewHolder>`，新增 `TopRowSpec` / `showTopRow()` / `hideTopRow()` 与 `getItemViewType`（`TYPE_CARD` / `TYPE_TOP_ROW`），并用 `cardIndex(position)` 吃掉顶部卡片的偏移 —— 推荐/排行/热门/搜索/收藏夹/稍后再看等 10 个共用该适配器的页面不注入就完全不出现这一项。新布局 `res/layout/cell_restore_batch.xml`；纯函数 `util/RecommendBatchPolicy.kt`（空列表不记、超出 200 张截断）；落盘 `util/recommend/RecommendBatchStore.kt`（`filesDir/recommend_prev_batch.bin`，Java 序列化，带版本号，读坏即删）。
+  - **快照必须连翻页游标一起存**：`nextPage`（网页源 `fresh_idx`）、`appCursor`（APP 推荐流游标）、`freshType`（3/4 交替）三者缺一，换回去后下拉就是一片重复内容 —— 这是本功能最容易漏的一条。
+  - **两个边界**：①列表为空时不覆盖存档，否则一次刷新失败就把能退回去的那批彻底清掉；②换回去本身也是一次换批，`++loadGeneration` 作废在飞请求，否则旧请求会把内容追加到恢复后的列表尾部。另外 `refreshRecommend()` 里改成先 `hideTopRow()` 再清列表 —— 卡片占下标 0，先发 `notifyItemRangeRemoved` 会错位。
+  - **L0（26.11.29 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，**3515 用例 / 0 失败**（含新增 `RecommendBatchPolicyTest` 4 例）。首轮被 `VectorDrawableCompatTest` 拦下：新布局用 `android:src` 直引矢量图 `icon_history`，API<21 会在原生 `Resources.loadDrawable` 崩，已改成仓库既有做法 `app:srcCompat`。
+  - **未验证（L2，交人工）**：①手表上这张卡片在列表顶部的排版与高度；②下拉刷新后卡片出现、点一下能换回上一批并回到顶部；③换回后再下拉刷新，卡片消失且新内容不重复；④杀进程重进推荐页，卡片仍在且仍能回去。
 - **26.11.28 弹窗文字跑出屏幕（反馈 #278）：查了链路，这一轮不改代码**：用户原话「系统弹出来的文字弹窗，大部分文字在屏幕外」（HUAWEI 表、sdk 31、26.11.16 版）。开发上一轮已把确定/取消改成一排横排，用户回「没修完全吧」，之后要截图时断联（说手表加不了好友），**没有截图、没有分辨率**。
   - **查了什么**：`util/TerminalDialog.kt` 全链路（`prepareLayout` → `DialogSizing.available/roundBox` → `measureParts` → `budgetAboveIme` → `applyPlan`）逐段核过，`DialogSizing.plan()` 六个分支的总高恒 ≤ 预算，正文字段走 `addMessage` 进滚动区（`maxLines = Int.MAX_VALUE` 且可滚）。全仓已无裸 `AlertDialog`（`activity/user/HistoryActivity.kt` 里只剩两处注释说明为什么不用）。**按现有代码，它不会把文字放到屏幕外**。
   - **为什么不改**：没有截图就没有落点，改哪一处都是猜；26.11.28 用户裁决「先挂着，等用户回截图再动」。真出问题也可能是另一处自绘弹窗（公告/更新日志/信息类），不是 `TerminalDialog`。

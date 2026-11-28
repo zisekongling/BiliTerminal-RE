@@ -16,9 +16,11 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.RecommendBatchPolicy
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendMixer
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
@@ -84,6 +86,14 @@ class RecommendActivity : RefreshMainActivity() {
     @Volatile
     private var loadGeneration = 0
 
+    /**
+     * 上一次刷新前那一批（「回到上一批」卡片的数据源，控制台反馈 #311）。
+     *
+     * 只留一份：换回去之后就清掉，卡片随之消失；下次下拉刷新会把「换回去那一批」存成新的上一批。
+     * 落盘在 [RecommendBatchStore]，应用重启后仍然点得回来。
+     */
+    private var previousBatch: RecommendBatchStore.Snapshot? = null
+
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,6 +108,10 @@ class RecommendActivity : RefreshMainActivity() {
 
         recyclerView.setHasFixedSize(true)
 
+        // 上一批的存档在首次刷新**之前**读：重启应用后第一次刷新就会把「存档里那一批」当成
+        // 新的上一批存回去，顺序反了会把用户上次的那批覆盖掉。
+        previousBatch = RecommendBatchStore.load(this)
+
         // 教程（推荐页引导 + 主题说明）改由 BaseActivity 按 Tutorials 注册表集中触发
 
         refreshRecommend()
@@ -106,6 +120,11 @@ class RecommendActivity : RefreshMainActivity() {
     // 26.10.04 批次 3（B5）：本页早已改用 notifyItemRangeRemoved/Inserted，
     // 原来的 @SuppressLint("NotifyDataSetChanged") 与两处 Log.e("debug") 都是残留，已清掉。
     private fun refreshRecommend() {
+        // 必须在游标重置、列表清空之前拍快照：清完再存只能存到空列表。
+        rememberPreviousBatch()
+        // 顶部卡片要在清空列表之前收起：它占着下标 0，先留着的会让后面的
+        // notifyItemRangeRemoved 整体错一位，删掉的是最后一张卡片而不是范围。
+        videoCardAdapter?.hideTopRow()
         freshType = RecommendPagePolicy.DEFAULT_FRESH_TYPE
         // 26.11.21（#248）：刷新要换一批，就不能退回第 1 页——接口对相同参数返回同一批，
         // 刷新退回 1 等于把刚才那批再拿一遍。往后跳一段随机步数。
@@ -131,8 +150,90 @@ class RecommendActivity : RefreshMainActivity() {
             videoCardList!!.clear()
             videoCardAdapter?.notifyItemRangeRemoved(0, last)
         }
+        // 列表清空后立刻把卡片放回去：刷新失败时页面是空的，这时更需要「回到上一批」。
+        syncRestoreRow()
 
         addRecommend()
+    }
+
+    /**
+     * 把「即将被刷新掉的那一批」存成上一批（控制台反馈 #311）。
+     *
+     * 存的不只是卡片，还有翻页游标（nextPage / appCursor / freshType）：只存卡片的话，
+     * 换回去之后一往下翻就会拿到「存档之后又刷过的那几页」，内容直接重复。
+     */
+    private fun rememberPreviousBatch() {
+        val cards = videoCardList ?: return
+        // 当前列表为空说明上次刷新没成功：这时存档还是好的，覆盖它等于把用户唯一回得去的那批删掉
+        if (!RecommendBatchPolicy.shouldRemember(cards.size)) return
+        val snapshot = RecommendBatchStore.Snapshot(
+            cards = ArrayList(cards),
+            nextPage = nextPage,
+            appCursor = appCursor,
+            freshType = freshType,
+            savedAt = System.currentTimeMillis()
+        )
+        previousBatch = snapshot
+        RecommendBatchStore.save(this, snapshot)
+    }
+
+    /** 让顶部卡片与 [previousBatch] 保持一致：有存档就显示，没有就收起。 */
+    private fun syncRestoreRow() {
+        val adapter = videoCardAdapter ?: return
+        val snapshot = previousBatch
+        if (snapshot == null || snapshot.cards.isEmpty()) {
+            adapter.hideTopRow()
+            return
+        }
+        adapter.showTopRow(
+            VideoCardAdapter.TopRowSpec(
+                getString(R.string.recommend_restore_title),
+                getString(R.string.recommend_restore_desc, snapshot.cards.size)
+            ) { restorePreviousBatch() }
+        )
+    }
+
+    /**
+     * 把列表换回上一批（点顶部卡片）。
+     *
+     * 换回去本身也是一次「换批」：要作废在飞的请求（[loadGeneration]），否则刷新回来的那一批
+     * 会追加到恢复后的列表后面，用户看到的是两批混在一起。
+     */
+    private fun restorePreviousBatch() {
+        val snapshot = previousBatch ?: return
+        val list = videoCardList ?: return
+        val adapter = videoCardAdapter ?: return
+        // 只留一份：换回去之后再点就没有可回的地方了，下次下拉刷新会把这一批存成新的上一批
+        previousBatch = null
+        RecommendBatchStore.clear(this)
+        // 先收起卡片，后面两步 notify 用的就是纯卡片下标
+        adapter.hideTopRow()
+        ++loadGeneration
+        loading = false
+        bottom = false
+        nextPage = snapshot.nextPage
+        appCursor = snapshot.appCursor
+        freshType = snapshot.freshType
+        val last = list.size
+        if (last > 0) {
+            list.clear()
+            adapter.notifyItemRangeRemoved(0, last)
+        }
+        list.addAll(snapshot.cards)
+        adapter.notifyItemRangeInserted(0, snapshot.cards.size)
+        // 判重集合按刚上屏的这批重建：不重建的话，换回去之后往下翻会把存档里的卡片再追加一遍
+        loadedBvids.clear()
+        loadedTitles.clear()
+        for (card in snapshot.cards) {
+            val bvid = card.bvid
+            if (!bvid.isNullOrEmpty()) loadedBvids.add(bvid)
+            val titleKey = RecommendPagePolicy.titleKey(card)
+            if (!titleKey.isNullOrEmpty()) loadedTitles.add(titleKey)
+        }
+        rememberRecentUpMids()
+        hideEmptyView()
+        recyclerView.scrollToPosition(0)
+        setRefreshing(false)
     }
 
     private fun addRecommend() {
@@ -183,6 +284,8 @@ class RecommendActivity : RefreshMainActivity() {
                     } else {
                         videoCardAdapter!!.notifyItemRangeInserted(videoCardList!!.size - newItems.size, newItems.size)
                     }
+                    // 首次加载时适配器是这一刻才建出来的：卡片得在这之后才放得上去
+                    syncRestoreRow()
                     rememberRecentUpMids()
                     // 这里刻意不判「到底」：接口深翻（fresh_idx≈120）仍是满页、没有空页信号，
                     // 而推荐流本来就没有尽头，置 bottom = true 只会永久掐断翻页并弹「没有更多了」。

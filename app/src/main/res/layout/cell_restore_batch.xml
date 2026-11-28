@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  推荐页顶部那张「回到上一批」卡片（控制台反馈 #311）。
+
+  为什么是一张卡片而不是按钮：用户 2026-11-28 选的口径是「列表最上面插一张卡片」——
+  顶栏在 300×300 上只剩「标题 + 时钟」两个位置，塞个文字按钮既挤又要改 6 个页面共用的布局；
+  卡片跟着列表一起滚，刷新之后自然消失。
+
+  只在 RecommendActivity 里通过 VideoCardAdapter.showTopRow 注入，其它用同一个适配器的页面
+  （推荐/排行/热门/搜索/收藏夹/稍后再看……）不设置就完全不出现这一项。
+-->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/card_restore_batch"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/card_padding"
+        android:paddingVertical="8dp">
+
+        <ImageView
+            android:id="@+id/img_restore"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/icon_history" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/text_restore_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="@dimen/text_caption" />
+
+            <TextView
+                android:id="@+id/text_restore_desc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:alpha="0.7"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="@dimen/text_caption" />
+        </LinearLayout>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

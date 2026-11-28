@@ -3368,6 +3368,9 @@
     <string name="msg_video_card_menu_watch_later_ok">添加成功</string>
     <string name="msg_video_card_menu_watch_later_failed">添加失败，错误码：%1$s</string>
     <string name="msg_video_card_menu_reduce_ok">已减少推荐</string>
+    <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #311） -->
+    <string name="recommend_restore_title">回到上一批</string>
+    <string name="recommend_restore_desc">换回刷新前的 %1$d 个视频</string>
     <string name="msg_video_card_menu_reduce_failed">操作失败，错误码：%1$s</string>
     <!-- 屏蔽作者（26.11.21，对齐 bilibili-margin 的「不看该作者」）：
          本地名单走 util/recommend/BlockedAuthorStore.kt，同时best-effort 调 B 站「不想看此 UP 主」（reason 4）。

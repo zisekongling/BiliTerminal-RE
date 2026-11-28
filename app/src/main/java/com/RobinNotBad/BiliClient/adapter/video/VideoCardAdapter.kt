@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.R
@@ -16,7 +17,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 class VideoCardAdapter(
     val context: Context,
     val videoCardList: List<VideoCard>
-) : RecyclerView.Adapter<VideoCardHolder>() {
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var longClickListener: OnItemLongClickListener? = null
     /** 自定义点击监听器，如果设置了则覆盖默认的视频详情页跳转行为 */
@@ -52,6 +53,41 @@ class VideoCardAdapter(
     /** 已勾选的 aid 集合（页面持有同一个引用） */
     var selectedAids: MutableSet<Long> = HashSet()
 
+    /**
+     * 顶部那张「回到上一批」卡片（控制台反馈 #311）。
+     *
+     * 为什么做成适配器里的一种条目、而不是页面布局里加一行：用户选的口径是「列表最上面
+     * 插一张卡片」，卡片要跟着列表一起滚走；做成固定行会一直占掉 300×300 上的一整条高度。
+     *
+     * 这个适配器被十几个列表页共用（排行/热门/搜索/收藏夹/稍后再看……），所以默认是
+     * `null`（= 不插这一项），只有推荐页显式调用 [showTopRow] 才出现。
+     */
+    data class TopRowSpec(val title: String, val subtitle: String, val onClick: () -> Unit)
+
+    private var topRow: TopRowSpec? = null
+
+    /** 显示（或更新）顶部卡片；本来没有就插一条。 */
+    fun showTopRow(spec: TopRowSpec) {
+        val had = topRow != null
+        topRow = spec
+        if (had) notifyItemChanged(0) else notifyItemInserted(0)
+    }
+
+    /** 收起顶部卡片；本来就没有则什么都不做（避免多余的 notify 把列表动画搅乱）。 */
+    fun hideTopRow() {
+        if (topRow == null) return
+        topRow = null
+        notifyItemRemoved(0)
+    }
+
+    private companion object {
+        const val TYPE_CARD = 0
+        const val TYPE_TOP_ROW = 1
+
+        /** 顶部卡片的 stable id：取 Long 最小值，绝不会撞上真实卡片的 aid / bvid 哈希。 */
+        const val ID_TOP_ROW = Long.MIN_VALUE
+    }
+
     init {
         setHasStableIds(true)
     }
@@ -84,28 +120,45 @@ class VideoCardAdapter(
     }
 
     override fun getItemId(position: Int): Long {
-        val card = videoCardList[position]
+        if (topRow != null && position == 0) return ID_TOP_ROW
+        val card = videoCardList[cardIndex(position)]
         return if (card.aid != 0L) card.aid else card.bvid.hashCode().toLong()
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VideoCardHolder {
-        val view = LayoutInflater.from(this.context).inflate(R.layout.cell_video_list, parent, false)
-        return VideoCardHolder(view)
+    override fun getItemViewType(position: Int): Int =
+        if (topRow != null && position == 0) TYPE_TOP_ROW else TYPE_CARD
+
+    /** 列表项下标 → [videoCardList] 下标（有顶部卡片时整体后移一位）。 */
+    private fun cardIndex(position: Int): Int = if (topRow != null) position - 1 else position
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(this.context)
+        return if (viewType == TYPE_TOP_ROW)
+            TopRowHolder(inflater.inflate(R.layout.cell_restore_batch, parent, false))
+        else
+            VideoCardHolder(inflater.inflate(R.layout.cell_video_list, parent, false))
     }
 
-    override fun onBindViewHolder(holder: VideoCardHolder, position: Int) {
-        if (position < 0 || position >= videoCardList.size)
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val spec = topRow
+        if (spec != null && position == 0) {
+            (holder as? TopRowHolder)?.bind(spec)
             return
-        val videoCard = videoCardList[position]
+        }
+        val cardPosition = cardIndex(position)
+        if (cardPosition < 0 || cardPosition >= videoCardList.size)
+            return
+        val videoCard = videoCardList[cardPosition]
+        val cardHolder = holder as? VideoCardHolder ?: return
 
-        holder.showVideoCard(videoCard, context)
-        holder.bindClick(videoCard, context, position, object : View.OnLongClickListener {
+        cardHolder.showVideoCard(videoCard, context)
+        cardHolder.bindClick(videoCard, context, cardPosition, object : View.OnLongClickListener {
             override fun onLongClick(v: View): Boolean {
                 // 页面显式注册的长按行为优先于「长按快捷操作」这个全局便利功能。
                 // 稍后再看 / 收藏夹等页面的「长按两次删除」是原版终端就有的功能，之前被快速缓存顶掉，
                 // 表现为长按只会弹出缓存清晰度选择页、删除功能消失（issue #2）。
                 if (longClickListener != null) {
-                    longClickListener!!.onItemLongClick(position)
+                    longClickListener!!.onItemLongClick(cardPosition)
                     return true
                 }
                 // 没有自定义长按的浏览类列表（推荐 / 排行 / 搜索等）才回落到「操作菜单」。
@@ -126,13 +179,26 @@ class VideoCardAdapter(
         })
         // 如果设置了自定义点击监听器，覆盖默认行为
         if (onItemClickListener != null) {
-            holder.setCustomClickCallback { onItemClickListener!!.invoke(position, videoCard) }
+            cardHolder.setCustomClickCallback { onItemClickListener!!.invoke(cardPosition, videoCard) }
         }
 
-        holder.applySelection(selectionMode, selectedAids.contains(videoCard.aid))
+        cardHolder.applySelection(selectionMode, selectedAids.contains(videoCard.aid))
     }
 
     override fun getItemCount(): Int {
-        return if (videoCardList != null) videoCardList.size else 0
+        val cards = if (videoCardList != null) videoCardList.size else 0
+        return cards + if (topRow != null) 1 else 0
+    }
+
+    /** 顶部「回到上一批」卡片（控制台反馈 #311）。只有一个文本块加两个图标，不需要单独的 ViewHolder 文件。 */
+    private class TopRowHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val title: TextView = view.findViewById(R.id.text_restore_title)
+        private val subtitle: TextView = view.findViewById(R.id.text_restore_desc)
+
+        fun bind(spec: TopRowSpec) {
+            title.text = spec.title
+            subtitle.text = spec.subtitle
+            itemView.setOnClickListener { spec.onClick() }
+        }
     }
 }
