@@ -70,6 +70,7 @@ import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CoinAmountPolicy
 import com.RobinNotBad.BiliClient.util.DetailEntryPrefs
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
@@ -313,6 +314,109 @@ class VideoInfoFragment : BaseFragment() {
         @JvmStatic
         fun shouldReportHistoryOnEnter(cidHistory: Long, cid: Long): Boolean =
             cid != 0L && cidHistory == cid
+    }
+
+    /**
+     * 点投币先选数量，选完才发请求（反馈 #308）。
+     *
+     * 用户口径是「点击选择投币数量，左按钮 1 个、右按钮 2 个，点到其他地方后取消」，所以这里
+     * 既不是「确认要不要投」也不是设置开关，而是**必选数量**：不选就不发请求。按钮形态由
+     * [CoinAmountPolicy.options] 决定：
+     *
+     * - 两枚可选 → [TerminalDialog.choice]，左「投 1 枚」右「投 2 枚」，各带自己的回调；
+     * - 只剩 1 枚（转载稿件，服务端 coin_limit 已是 1）→ 单按钮确认框，cancelText 传空串，
+     *   TerminalDialog 就只加一个按钮；而单按钮本来就按 MATCH_PARENT 独占整行；
+     * - 一枚也投不了 → 不弹窗，直接提示上限。
+     *
+     * 取消路径不用额外写：TerminalDialog 的 Sheet 默认 setCanceledOnTouchOutside(true)，
+     * 点空白区或按返回键只会 dismiss，没有任何回调，自然走不到投币接口。
+     */
+    private fun showCoinAmountDialog() {
+        // 请求进行中再点，弹窗没有意义（也防止弹窗期间从别的入口重复进）。
+        if (isCoinRequesting) {
+            MsgUtil.showMsg(UiText.of("正在处理中…"))
+            return
+        }
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            return
+        }
+        val info = videoInfo ?: return
+        val ctx = activity ?: return
+        // coin_label 是 initView 里的局部控件，投币成功要就地改它，只能先取出来传下去。
+        val coinLabel = view?.findViewById<TextView>(R.id.coin_label) ?: return
+        val options = CoinAmountPolicy.options(info.stats.coin_limit, info.stats.coined)
+        if (options.isEmpty()) {
+            MsgUtil.showMsg(UiText.of("投币数量到达上限"))
+            return
+        }
+        if (options.size == 1) {
+            TerminalDialog.confirm(
+                context = ctx,
+                title = UiText.of("投币"),
+                message = UiText.of("本次可投 1 枚硬币，点空白处取消"),
+                confirmText = UiText.of("投 1 枚硬币"),
+                cancelText = "",
+                confirmIsDanger = false
+            ) { requestCoin(1, coinLabel) }.show()
+        } else {
+            TerminalDialog.choice(
+                context = ctx,
+                title = UiText.of("投币"),
+                message = UiText.of("请选择要投的硬币数量，点空白处取消"),
+                primaryText = UiText.of("投 2 枚硬币"),
+                secondaryText = UiText.of("投 1 枚硬币"),
+                onPrimary = { requestCoin(2, coinLabel) },
+                onSecondary = { requestCoin(1, coinLabel) }
+            ).show()
+        }
+    }
+
+    /**
+     * 真正发投币请求，数量由弹窗选定。
+     *
+     * [coinLabel] 是 initView 里的局部控件引用而不是字段，所以只能由调用方传进来。
+     * 投币接口不幂等（连点会真的重复扣币），进入前再判一次 [isCoinRequesting]；
+     * 复位统一放 finally，异常也要能继续下一次操作。
+     */
+    private fun requestCoin(count: Int, coinLabel: TextView) {
+        if (isCoinRequesting) {
+            MsgUtil.showMsg(UiText.of("正在处理中…"))
+            return
+        }
+        isCoinRequesting = true
+        CenterThreadPool.run {
+            try {
+                val info = videoInfo ?: return@run
+                val result = LikeCoinFavApi.coin(info.aid, count)
+                if (result == 0) {
+                    coinAdd += count
+                    info.stats.coined += count
+                    // 服务端已把上限给出来了，本地计数别超过它（coin_limit 为 0 表示接口没给，跳过）。
+                    if (info.stats.coin_limit > 0) {
+                        info.stats.coined = info.stats.coined.coerceAtMost(info.stats.coin_limit)
+                    }
+                    info.stats.coin += count
+                    runOnUiThread {
+                        MsgUtil.showMsg(UiText.of("投币成功"))
+                        coinLabel.text = StringUtil.toWan(info.stats.coin.toLong())
+                        ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                    }
+                } else if (isAdded) {
+                    var msg = UiText.of("投币失败：") + result
+                    if (result == -403) {
+                        msg = UiText.of("当前请求触发B站风控")
+                    } else if (result == 34002) {
+                        msg = UiText.of("不能给自己投币哦")
+                    }
+                    MsgUtil.showMsg(msg)
+                }
+            } catch (e: Exception) {
+                MsgUtil.err(e)
+            } finally {
+                isCoinRequesting = false
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -591,45 +695,7 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         rootview.findViewById<View>(R.id.layout_coin).setOnClickListener {
-            // 同点赞：投币接口不幂等，连点会真的重复扣币，必须做进行中互斥（复位同样放 finally）。
-            if (isCoinRequesting) {
-                MsgUtil.showMsg(UiText.of("正在处理中…"))
-                return@setOnClickListener
-            }
-            isCoinRequesting = true
-            CenterThreadPool.run {
-                try {
-                    if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                        MsgUtil.showMsg(UiText.of("还没有登录喵~"))
-                        return@run
-                    }
-                    if (videoInfo!!.stats.coined < videoInfo!!.stats.coin_limit) {
-                        val result = LikeCoinFavApi.coin(videoInfo!!.aid, 1)
-                        if (result == 0) {
-                            if (++coinAdd <= 2) videoInfo!!.stats.coined++
-                            runOnUiThread {
-                                MsgUtil.showMsg(UiText.of("投币成功"))
-                                coinLabel.text = StringUtil.toWan((++videoInfo!!.stats.coin).toLong())
-                                ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-                            }
-                        } else if (isAdded) {
-                            var msg = UiText.of("投币失败：") + result
-                            if (result == -403) {
-                                msg = UiText.of("当前请求触发B站风控")
-                            } else if (result == 34002) {
-                                msg = UiText.of("不能给自己投币哦")
-                            }
-                            MsgUtil.showMsg(msg)
-                        }
-                    } else {
-                        MsgUtil.showMsg(UiText.of("投币数量到达上限"))
-                    }
-                } catch (e: Exception) {
-                    MsgUtil.err(e)
-                } finally {
-                    isCoinRequesting = false
-                }
-            }
+            showCoinAmountDialog()
         }
 
         rootview.findViewById<View>(R.id.layout_fav).setOnClickListener {

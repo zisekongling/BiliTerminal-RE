@@ -26,6 +26,8 @@ import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.Opus
 import com.RobinNotBad.BiliClient.model.OpusParagraph
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CoinAmountPolicy
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.DetailEntryPrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -48,6 +50,95 @@ class OpusContentAdapter(
 
     private val paragraphs: Array<OpusParagraph>? = article.paragraphs
     private var coinAdd = 0
+
+    /**
+     * 投币请求进行中的标志。投币接口不幂等，连点会真的重复扣币，
+     * 而弹窗之后回调仍在子线程里跑，所以同样要用 @Volatile 保证跨线程可见。
+     */
+    @Volatile
+    private var isCoinRequesting = false
+
+    /**
+     * 点投币先选数量，选完才发请求（反馈 #308），口径与视频详情页完全一致。
+     *
+     * 选项由 [CoinAmountPolicy.options] 算：动态/专栏的投币上限同样是服务端给的 1 或 2，
+     * 只剩 1 枚时只出一个按钮并独占整行（转载/已投过一次），一枚也投不了就直接提示上限。
+     * 取消不用额外代码：TerminalDialog 默认点空白处与返回键都只是 dismiss，没有回调就不会发请求。
+     */
+    private fun showCoinAmountDialog(coin: ImageView, coinLabel: TextView) {
+        if (isCoinRequesting) {
+            context.runOnUiThread { MsgUtil.showMsg(UiText.of("正在处理中…")) }
+            return
+        }
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+            context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+            return
+        }
+        val options = CoinAmountPolicy.options(article.stats.coin_limit, article.stats.coined)
+        if (options.isEmpty()) {
+            context.runOnUiThread { MsgUtil.showMsg(UiText.of("投币数量到达上限")) }
+            return
+        }
+        if (options.size == 1) {
+            TerminalDialog.confirm(
+                context = context,
+                title = UiText.of("投币"),
+                message = UiText.of("本次可投 1 枚硬币，点空白处取消"),
+                confirmText = UiText.of("投 1 枚硬币"),
+                cancelText = "",
+                confirmIsDanger = false
+            ) { requestCoin(1, coin, coinLabel) }.show()
+        } else {
+            TerminalDialog.choice(
+                context = context,
+                title = UiText.of("投币"),
+                message = UiText.of("请选择要投的硬币数量，点空白处取消"),
+                primaryText = UiText.of("投 2 枚硬币"),
+                secondaryText = UiText.of("投 1 枚硬币"),
+                onPrimary = { requestCoin(2, coin, coinLabel) },
+                onSecondary = { requestCoin(1, coin, coinLabel) }
+            ).show()
+        }
+    }
+
+    /** 真正发投币请求，数量由弹窗选定。复位放 finally，异常也要能继续下一次操作。 */
+    private fun requestCoin(count: Int, coin: ImageView, coinLabel: TextView) {
+        if (isCoinRequesting) {
+            context.runOnUiThread { MsgUtil.showMsg(UiText.of("正在处理中…")) }
+            return
+        }
+        isCoinRequesting = true
+        CenterThreadPool.run {
+            try {
+                val result = ArticleApi.addCoin(article.id, article.upInfo.mid, count)
+                if (result == 0) {
+                    coinAdd += count
+                    article.stats.coined += count
+                    // 别让本地计数超过服务端给的上限（coin_limit 为 0 表示接口没给，跳过）。
+                    if (article.stats.coin_limit > 0) {
+                        article.stats.coined = article.stats.coined.coerceAtMost(article.stats.coin_limit)
+                    }
+                    article.stats.coin += count
+                    context.runOnUiThread {
+                        MsgUtil.showMsg(UiText.of("投币成功！"))
+                        coinLabel.text = StringUtil.toWan(article.stats.coin.toLong())
+                        ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                    }
+                } else {
+                    var msg = UiText.of("投币失败：") + result
+                    if (result == 34002) {
+                        msg = UiText.of("不能给自己投币哦！")
+                    }
+                    val finalMsg = msg
+                    context.runOnUiThread { MsgUtil.showMsg(finalMsg) }
+                }
+            } catch (e: Exception) {
+                context.runOnUiThread { MsgUtil.err(e) }
+            } finally {
+                isCoinRequesting = false
+            }
+        }
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ArticleLineHolder {
         val view: View
@@ -268,39 +359,8 @@ class OpusContentAdapter(
                 }
 
                 coin.setOnClickListener {
-                    android.util.Log.e("debug-底部", "点击投币: id=${article.id} upMid=${article.upInfo?.mid} coined=${article.stats.coined} limit=${article.stats.coin_limit}")
-                    CenterThreadPool.run {
-                        if (article.stats.coined < article.stats.coin_limit) {
-                            try {
-                                if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                                    context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
-                                    return@run
-                                }
-                                val result = ArticleApi.addCoin(article.id, article.upInfo.mid, 1)
-                                android.util.Log.e("debug-底部", "投币接口返回: $result")
-                                if (result == 0) {
-                                    if (++coinAdd <= 2)
-                                        article.stats.coined++
-                                    context.runOnUiThread {
-                                        MsgUtil.showMsg(UiText.of("投币成功！"))
-                                        coinLabel.text = StringUtil.toWan((++article.stats.coin).toLong())
-                                        ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-                                    }
-                                } else {
-                                    var msg = UiText.of("投币失败：") + result
-                                    if (result == 34002) {
-                                        msg = UiText.of("不能给自己投币哦！")
-                                    }
-                                    val finalMsg = msg
-                                    context.runOnUiThread { MsgUtil.showMsg(finalMsg) }
-                                }
-                            } catch (e: Exception) {
-                                context.runOnUiThread { MsgUtil.err(e) }
-                            }
-                        } else {
-                            context.runOnUiThread { MsgUtil.showMsg(UiText.of("投币数量到达上限")) }
-                        }
-                    }
+                    // 先选数量再投（反馈 #308），与视频详情页同一套口径。
+                    showCoinAmountDialog(coin, coinLabel)
                 }
 
                 fav.setOnClickListener {

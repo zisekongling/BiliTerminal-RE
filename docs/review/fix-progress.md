@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.11.28 投币改成「先选数量再投」（反馈 #308）**：用户口径两句 ——「要不将投币确认的弹窗改为点击选择投币数量，左按钮1个，右按钮两个，点到其他地方后取消投币」「对于转载视频，只显示投1币的按钮占一行」。
+  - **改法**：新增纯函数 `util/CoinAmountPolicy.kt`（`options(coinLimit, coined)` → 空 / `[1]` / `[1,2]`，上限先按 0..2 收敛），两个调用点统一走它：`activity/video/info/VideoInfoFragment.kt` 的 `showCoinAmountDialog()`（两枚 → `TerminalDialog.choice`，左「投 1 枚」右「投 2 枚」各带自己的回调；只剩 1 枚 → `TerminalDialog.confirm` 传空 `cancelText`）与 `adapter/article/OpusContentAdapter.kt` 的同名方法。投币请求抽成 `requestCoin(count, …)`，数量由弹窗决定；`isCoinRequesting` 仍在进入前判一次、finally 复位。
+  - **为什么单按钮能独占整行**：`TerminalDialog` 的 `rowMode()` 要求 `buttons.size == 2`，单按钮走 `MATCH_PARENT` 分支，天然独占整行（正好满足「转载只出一个按钮」）。
+  - **取消**：Sheet 默认 `setCanceledOnTouchOutside(true)` + `FLAG_WATCH_OUTSIDE_TOUCH`，点空白或按返回键只 dismiss、没有回调，因此不会发请求，不需要另挂 `setOnCancelListener`。
+  - **转载稿件不用特判**：`api/VideoInfoApi.java:171` 早就把 `coin_limit` 按 `copyright == COPYRIGHT_REPRINT` 压成 1，选项自然只剩 1 枚；已投过一次的普通稿件同理。
+  - **播放器内投币卡片未动**：`PlayerActivity.showCoinCard()` 本来就是「点按钮 → 选 1 / 2 枚」两步，已符合口径，也避免把确认塞进 `LikeCoinFavApi.coin` 破坏长按三连。
+  - **L0（26.11.28 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，**3495 用例 / 0 失败**（含新增 `util/CoinAmountPolicyTest` 5 例）。
+  - **未验证（L2，交人工）**：手表上弹窗是否「左 1 枚 / 右 2 枚」、点空白与返回键能否取消、转载视频是否只出现一个独占整行的按钮。投币会真实扣币，登录态真机上各点一次即可。
 - **26.11.28 三处已定位根因的真 bug（反馈 #314 / #322 / #312）**：
   - **#314 离线缓存番剧切分P 后弹幕消失**：用户原话「离线看缓存番剧，关弹幕→点选分P→选下一集→再开弹幕没有弹幕」。
     - **根因**：`PlayerActivity.doSwitchPage` 先 `releaseDanmaku()` 释放旧弹幕，重载时只写了 `if (isOnlineVideo) { … loadDanmakuWithGuard() }` 一支，**本地缓存那支根本不存在**；换源/换清晰度重建（互动视频换分支那条路径）是同一份缺失。用户再点弹幕按钮只 `show()` 一个没数据的视图（按钮 onClick 只做 show/hide，不触发加载）。
