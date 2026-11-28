@@ -13,6 +13,14 @@ object SettingsKeys {
     const val MID = "mid"
 
     // ==================== 界面与外观 ====================
+    /**
+     * 表情动图（26.11.28，控制台反馈 #212）：开启时 GIF / 动图 WebP / APNG 表情会播放，
+     * 关闭则一律只显示第一帧（26.11.18 之前的行为）。默认开启。
+     *
+     * 只在能自己把动画跑起来的设备上生效：API 28（Android 9）以下没有 ImageDecoder /
+     * AnimatedImageDrawable，无论开关怎么设都只画静态帧，详见 util/EmoteAnimationPolicy.kt。
+     */
+    const val EMOTE_ANIMATED = "emote_animated"
     const val PADDING_H = "paddingH_percent"
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"

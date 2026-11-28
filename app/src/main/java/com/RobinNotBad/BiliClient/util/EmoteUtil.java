@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
@@ -20,6 +21,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -106,13 +109,15 @@ public class EmoteUtil {
         if (manager == null) return result;
 
         // 一次全部提交（并发下载），再按同一个截止时间逐个取结果——这就是 26.10.27 那版性能改动的本意，
-        // 26.11.18 只是把「取到后要 clear、要复制自有位图」塞进同一个出口
-        Map<String, Bitmap> owned = loadOwnedBitmaps(manager, urls, SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS);
+        // 26.11.18 只是把「取到后要 clear、要复制自有位图」塞进同一个出口。
+        // 26.11.28（反馈 #212）：同一次提交里再拉一份**原始文件**，用来判断这张表情其实是动图。
+        EmoteResources res = loadEmoteResources(manager, urls, SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS);
 
         for (Emote key : present) {
-            Bitmap bitmap = owned.get(key.url);
-            if (bitmap == null) continue;   // 超时的表情保留原文字
-            applySpans(result, origText, key.name, ownedDrawable(bitmap), key.size, scale);
+            Bitmap bitmap = res.bitmaps.get(key.url);
+            File animFile = res.animFiles.get(key.url);
+            if (bitmap == null && animFile == null) continue;   // 超时的表情保留原文字
+            applySpans(result, origText, key.name, bitmap, animFile, key.size, scale);
         }
         return result;
     }
@@ -260,6 +265,161 @@ public class EmoteUtil {
         }
     }
 
+    /** 一次解析里取到的两种资源：静态位图（自有 Bitmap）与动图文件（Glide 磁盘缓存里的原始文件）。 */
+    private static final class EmoteResources {
+        final Map<String, Bitmap> bitmaps = new HashMap<>();
+        final Map<String, File> animFiles = new HashMap<>();
+    }
+
+    /**
+     * 26.11.28（反馈 #212「动态表情包只能显示静态」）：同一次提交里既取位图也取原始文件。
+     *
+     * <p>为什么先取文件：只有拿到原始字节才能知道这张图是不是动图（{@link EmoteImageFormat}），
+     * 而动图的绘制必须交给 {@link EmoteAnimDrawable}——26.11.18 那套「一律 asBitmap + 复制自有位图」
+     * 是崩溃逼出来的硬约定（见类头注释），asBitmap 只能拿到第一帧，所以动图当年就成了静态图，
+     * 这不是遗漏。两条约定在这里并存：静态图继续走自有位图，动图走自己持有的 Drawable。
+     *
+     * <p>两种请求**一起提交**再分别取结果，别写成「先全取完文件、再提交位图」——那是两段串行下载，
+     * 弱网下一屏表情的等待时间直接翻倍。
+     */
+    private static EmoteResources loadEmoteResources(RequestManager manager, List<String> urls, long deadline) {
+        EmoteResources out = new EmoteResources();
+        if (manager == null || urls == null || urls.isEmpty()) return out;
+        ArrayList<FutureTarget<Bitmap>> bitmapFutures = new ArrayList<>(urls.size());
+        ArrayList<FutureTarget<File>> fileFutures = new ArrayList<>(urls.size());
+        boolean anim = animationEnabled();
+        try {
+            // 提交失败也占位（null），保证下标与 urls 对应
+            for (String url : urls) fileFutures.add(anim ? submitFile(manager, url) : null);
+            for (String url : urls) bitmapFutures.add(submitOwned(manager, url));
+
+            // 先认动图：认出来的那些不必再等位图（请求已在飞，clear 掉即可）
+            for (int i = 0; i < urls.size(); i++) {
+                File file = awaitFile(fileFutures.get(i), deadline);
+                if (isAnimatedFile(file)) out.animFiles.put(urls.get(i), file);
+            }
+
+            for (int i = 0; i < urls.size(); i++) {
+                if (out.animFiles.containsKey(urls.get(i))) continue;
+                try {
+                    Bitmap decoded = awaitBitmap(bitmapFutures.get(i), deadline);
+                    Bitmap copy = decoded == null ? null : copyOwned(decoded);
+                    if (copy != null) out.bitmaps.put(urls.get(i), copy);
+                } catch (Throwable e) {
+                    // 这一张失败（含硬件位图画不进软件 Canvas）只丢这个表情，其余照常
+                }
+            }
+        } catch (Throwable e) {
+            // 队列/内存异常：已经取到的照常返回
+        } finally {
+            for (FutureTarget<Bitmap> future : bitmapFutures) clearFuture(manager, future);
+            for (FutureTarget<File> future : fileFutures) clearFuture(manager, future);
+        }
+        return out;
+    }
+
+    /**
+     * 动图开关当前是否可用：设置项开着 **且** 系统是 API 28+。
+     *
+     * <p>{@code byteCount} 这里传 1 只是「不触发大小上限」，具体文件多大在 {@link #isAnimatedFile}
+     * 里按真实长度再判一次——判断口径只有 {@link EmoteAnimationPolicy} 一处。
+     */
+    private static boolean animationEnabled() {
+        return EmoteAnimationPolicy.shouldAnimate(Build.VERSION.SDK_INT,
+                SharedPreferencesUtil.getBoolean(SettingsKeys.EMOTE_ANIMATED, true), 1L);
+    }
+
+    /** 文件是不是「值得播放的动图」：大小在许可区间、且文件头是 GIF / 动图 WebP / APNG。读不到一律当静态。 */
+    private static boolean isAnimatedFile(File file) {
+        if (file == null || !file.isFile()) return false;
+        long length = file.length();
+        if (!EmoteAnimationPolicy.shouldAnimate(Build.VERSION.SDK_INT, true, length)) return false;
+        FileInputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            byte[] header = new byte[EmoteImageFormat.SNIFF_BYTES];
+            int read = 0;
+            while (read < header.length) {
+                int step = in.read(header, read, header.length - read);
+                if (step <= 0) break;
+                read += step;
+            }
+            return EmoteImageFormat.looksAnimated(header, read);
+        } catch (Throwable e) {
+            return false;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * 取一份动图文件的 {@link Drawable}（API 28 以下/null 由调用方回退静态位图）。
+     *
+     * <p>文件在 Glide 磁盘缓存里，{@code decodeDrawable} 当场就把它读进 native 侧，
+     * 之后 {@code clear} 掉 future 也不会影响已经建好的 Drawable，所以这里可以照常走
+     * {@link #clearFuture} 的唯一出口，不必为动图破例。
+     */
+    private static Drawable newEmoteDrawable(Bitmap bitmap, File animFile, int px) {
+        Drawable drawable = null;
+        if (animFile != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            drawable = EmoteAnimatedLoader.load(animFile);
+        }
+        if (drawable == null && bitmap != null) drawable = ownedDrawable(bitmap);
+        if (drawable == null) return null;
+        drawable.setBounds(0, 0, px, px);
+        return drawable;
+    }
+
+    /** 在 {@link #GLIDE_LOCK} 内提交一次「原始文件」请求（动图判定用）。 */
+    private static FutureTarget<File> submitFile(RequestManager manager, String url) {
+        if (manager == null || TextUtils.isEmpty(url)) return null;
+        try {
+            synchronized (GLIDE_LOCK) {
+                return manager.asFile().load(url).submit();
+            }
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /**
+     * 单张表情取一份动图文件：提交 → 等结果 → 判动图 → {@code finally} 里 clear。
+     *
+     * <p>开关没开或系统版本不到就直接返回 null，一次网络都不发。
+     */
+    private static File loadAnimatedFile(RequestManager manager, String url, long deadline) {
+        if (!animationEnabled()) return null;
+        FutureTarget<File> future = submitFile(manager, url);
+        if (future == null) return null;
+        try {
+            File file = awaitFile(future, deadline);
+            return isAnimatedFile(file) ? file : null;
+        } catch (Throwable e) {
+            return null;
+        } finally {
+            clearFuture(manager, future);
+        }
+    }
+
+    /** 在截止时间前取文件；超时/失败返回 null。 */
+    private static File awaitFile(FutureTarget<File> future, long deadline) {
+        if (future == null) return null;
+        try {
+            long remain = Math.max(1, deadline - SystemClock.elapsedRealtime());
+            return future.get(remain, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /**
      * 复制一份自有位图。
      *
@@ -375,16 +535,24 @@ public class EmoteUtil {
         return out;
     }
 
-    /** 给文本里所有出现的 name 挂上同一张图（ImageSpan 每处要新建，drawable 可共用，与旧实现一致）。 */
+    /**
+     * 给文本里所有出现的 name 挂上图：静态图用自有位图新建 {@link BitmapDrawable}，动图新建
+     * {@link EmoteAnimDrawable}。
+     *
+     * <p>26.11.28 起**每个 span 各建一个 Drawable**（旧实现共用一份）：bounds 与 callback 都记在
+     * Drawable 上，动图更是各自要 start/stop，共用会让所有出现处一起停在同一帧。
+     * 静态图共用的是 Bitmap 本身，多几个 {@code BitmapDrawable} 包装的代价可以忽略。
+     */
     private static void applySpans(SpannableStringBuilder spannableString, String origText, String name,
-                                   Drawable drawable, int size, float scale) {
+                                   Bitmap bitmap, File animFile, int size, float scale) {
         // 防御：name 为空时 origText.indexOf("") 恒为 0，下面那个 while 会死循环（调用方目前都已过滤，这里再兜一层）
         if (TextUtils.isEmpty(name)) return;
         int px = (int) (size * ToolsUtil.sp2px(18) * scale);  //参考了隔壁腕上哔哩并进行了改进
-        drawable.setBounds(0, 0, px, px);
         int start = origText.indexOf(name);
         while (start >= 0) {
             int end = start + name.length();
+            Drawable drawable = newEmoteDrawable(bitmap, animFile, px);
+            if (drawable == null) return;
             spannableString.setSpan(new ImageSpan(drawable, ImageSpan.ALIGN_BOTTOM), start, end, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
             start = origText.indexOf(name, end);
         }
@@ -400,22 +568,27 @@ public class EmoteUtil {
             // 26.10.27 性能：先判文本里有没有这个表情再下载。私信页传进来的是整个会话的表情表，
             // 原实现对每条消息都把表里**每一张**图同步取一遍，绝大多数根本不在这条消息里。
             if (TextUtils.isEmpty(name) || !origText.contains(name)) return;
-            Bitmap bitmap = loadOwnedBitmap(emoteManager(context), url,
-                    SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS);
-            if (bitmap == null) return;
-            applySpans(spannableString, origText, name, ownedDrawable(bitmap), size, scale);
+            long deadline = SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS;
+            RequestManager manager = emoteManager(context);
+            // 先认动图：动图要拿原始文件按帧画，静态位图只有第一帧
+            File animFile = loadAnimatedFile(manager, url, deadline);
+            Bitmap bitmap = animFile == null ? loadOwnedBitmap(manager, url, deadline) : null;
+            if (bitmap == null && animFile == null) return;
+            applySpans(spannableString, origText, name, bitmap, animFile, size, scale);
         } catch (Exception ignored) {
         }
     }
 
     public static void replaceSingle(SpannableStringBuilder spannableString, String url, int size, int start, int end, float scale) {
         try {
-            Bitmap bitmap = loadOwnedBitmap(emoteManager(BiliTerminal.context), url,
-                    SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS);
-            if (bitmap == null) return;
-            Drawable drawable = ownedDrawable(bitmap);
+            long deadline = SystemClock.elapsedRealtime() + PARSE_TIMEOUT_MS;
+            RequestManager manager = emoteManager(BiliTerminal.context);
+            File animFile = loadAnimatedFile(manager, url, deadline);
+            Bitmap bitmap = animFile == null ? loadOwnedBitmap(manager, url, deadline) : null;
+            if (bitmap == null && animFile == null) return;
             int px = (int) (size * ToolsUtil.sp2px(18) * scale);
-            drawable.setBounds(0, 0, px, px);
+            Drawable drawable = newEmoteDrawable(bitmap, animFile, px);
+            if (drawable == null) return;
             ImageSpan imageSpan = new ImageSpan(drawable, ImageSpan.ALIGN_BOTTOM);
             spannableString.setSpan(imageSpan, start, end, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
         } catch (Exception ignored) {

@@ -34,6 +34,7 @@ import com.RobinNotBad.BiliClient.model.VoteInfo
 import com.RobinNotBad.BiliClient.model.VoteOption
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.api.VoteApi
+import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -834,6 +835,7 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         if (dynamic.content != null && !TextUtils.isEmpty(dynamic.content)) {
             content.visibility = View.VISIBLE
             content.text = dynamic.content
+            EmoteAnimBinder.bind(content)
             // 长按正文：开关打开时弹操作面板，「复制」就在面板里（见 [showManageMenu]）；
             // 开关关闭时才退回旧行为——直接打开复制界面。
             // 之前是「可管理就 showManage、不可管理交给 setCopy」，同一个手势两种结果，

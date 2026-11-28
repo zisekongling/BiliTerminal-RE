@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.api.ReplyTranslateApi
 import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -296,6 +297,8 @@ class ReplyAdapter(
             }
 
             replyHolder.message.text = reply.message
+            // 表情里如果有动图（26.11.28，#212），这一步把动画接上；没有就只是停掉上一批（列表复用）
+            EmoteAnimBinder.bind(replyHolder.message)
             val panelEnabled = LongPressPrefs.isEnabled()
             // 长按正文：开关打开时弹「操作面板」，「复制」就在面板里（见 [showManageMenu]），
             // 长按不再直接把用户丢进复制界面；开关关闭时才退回旧行为。

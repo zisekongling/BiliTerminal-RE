@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.28 动图表情真的动了（反馈 #212）**：用户原话「解决一下无法显示动态表情包的问题」→ 追问「收藏品的动态表情包还是只能显示静态，，，」；路线由用户拍板 ——「A 换成 AnimatedImageDrawable（28+ 动图，老设备静态），带开关默认开、那种最好」。
+  - **不是漏写，是刻意压平**：26.11.18 为修线上崩溃「Cannot recycle a resource while it is still acquired」（#366/#368/#369/#371）把表情统一改成 Glide `asBitmap()` + `disallowHardwareConfig()` 取自有位图，四条硬约定写在 `util/EmoteUtil.java` 文件头；动图在这一步就被压成第一帧。
+  - **改法**：新增 `util/EmoteAnimationPolicy.kt`（开关 + sdk≥28 + 1MB 上限三重判定）、`util/EmoteImageFormat.kt`（只读前 96 字节嗅探 GIF / RIFF+ANIM / PNG+acTL）、`util/EmoteAnimatedLoader.kt`（`ImageDecoder` 解出来只有 `AnimatedImageDrawable` 才用）、`util/EmoteAnimDrawable.kt`（委托内层 drawable）、`util/EmoteAnimBinder.kt`（把 TextView 里的 ImageSpan 逐个绑上宿主并 start，挂 attach/detach 监听，滑走即停）。`EmoteUtil` 改成一次同时提交「位图」与「文件」两种 future，认定是动图就不再解位图；**每个 span 各建一个 Drawable**（原先同一份实例铺多处，动图会互相抢 callback）。静态表情那条路一行没改，崩溃约束照旧。
+  - **踩到的两个硬约束**（写进注释免得下次重踩）：①`Drawable.setCallback` 在 AOSP 是 **final**，覆写编译不过 —— 只能在包装类的 `bindHost()` 里把宿主显式转给内层；AnimatedImageDrawable 拿不到 callback 就永远停在第一帧。②嗅探函数的最小长度必须**按容器分别判**（GIF 6 / PNG 8 / WebP 12 字节），在函数开头统一要求 8 字节会把 6 字节的 GIF 头判成静态（本次单测就是被这一条抓住的）。
+  - **渲染点五处**：`adapter/ReplyAdapter.kt`、`adapter/dynamic/DynamicHolder.kt`、`adapter/article/OpusContentAdapter.kt`、`adapter/message/PrivateMsgAdapter.kt`（纯文本分支与表情分支各一处）。
+  - **开关**：设置 → 界面与外观 → 「表情动图」（`SettingsKeys.EMOTE_ANIMATED`，默认开），设置搜索也能搜到。
+  - **L0（26.11.28 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，**3504 用例 / 0 失败**（含新增 `EmoteAnimationPolicyTest` 4 例、`EmoteImageFormatTest` 5 例）。
+  - **未验证（L2，交人工）**：①手表上动图表情是否真的在动、同时几张动图时的掉帧与发烫观感；②1MB 上限是否合适（大表情实测后可能要调）；③滑出屏幕/切页后是否停止；④Android 9 以下（含 4.4 / 7.1 老设备）只显示第一帧且不崩。
+
 - **26.11.28 投币改成「先选数量再投」（反馈 #308）**：用户口径两句 ——「要不将投币确认的弹窗改为点击选择投币数量，左按钮1个，右按钮两个，点到其他地方后取消投币」「对于转载视频，只显示投1币的按钮占一行」。
   - **改法**：新增纯函数 `util/CoinAmountPolicy.kt`（`options(coinLimit, coined)` → 空 / `[1]` / `[1,2]`，上限先按 0..2 收敛），两个调用点统一走它：`activity/video/info/VideoInfoFragment.kt` 的 `showCoinAmountDialog()`（两枚 → `TerminalDialog.choice`，左「投 1 枚」右「投 2 枚」各带自己的回调；只剩 1 枚 → `TerminalDialog.confirm` 传空 `cancelText`）与 `adapter/article/OpusContentAdapter.kt` 的同名方法。投币请求抽成 `requestCoin(count, …)`，数量由弹窗决定；`isCoinRequesting` 仍在进入前判一次、finally 复位。
   - **为什么单按钮能独占整行**：`TerminalDialog` 的 `rowMode()` 要求 `buttons.size == 2`，单按钮走 `MATCH_PARENT` 分支，天然独占整行（正好满足「转载只出一个按钮」）。

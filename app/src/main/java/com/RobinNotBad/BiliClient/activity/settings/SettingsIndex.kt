@@ -522,6 +522,11 @@ object SettingsIndex {
             text(R.string.setting_video_card_duration),
             text(R.string.desc_video_card_duration)
         ) { a -> openGroup(a, "ui", groupUi, text(R.string.setting_video_card_duration)) }
+        // 「表情动图」（26.11.28，默认开，反馈 #212）：设置页那行的 name 同样取这个资源。
+        list += Entry(
+            text(R.string.setting_emote_animated),
+            text(R.string.desc_emote_animated)
+        ) { a -> openGroup(a, "ui", groupUi, text(R.string.setting_emote_animated)) }
         // 「X 式重排」（26.11.21，默认关）：设置页那行的 name 同样取自这个资源。
         list += Entry(
             text(R.string.setting_recommend_rerank),

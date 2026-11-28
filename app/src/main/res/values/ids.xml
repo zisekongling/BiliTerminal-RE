@@ -6,4 +6,12 @@
         同一个 itemView 绑到别的行时，靠它把上一行的样子原样还回去。
     -->
     <item name="tag_setting_highlight" type="id" />
+
+    <!--
+        动图表情（26.11.28，反馈 #212）：EmoteAnimBinder 用这两个 keyed tag 记住
+        「这个 TextView 上一次绑定过哪些动图」与「是否已挂过 attach 监听」，
+        好让 RecyclerView 复用时把上一批动图停掉，而不是越攒越多。
+    -->
+    <item name="tag_emote_anim" type="id" />
+    <item name="tag_emote_anim_listener" type="id" />
 </resources>

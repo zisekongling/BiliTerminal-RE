@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.activity.CopyTextActivity
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
+import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.LinkUrlUtil
@@ -126,6 +127,7 @@ class PrivateMsgAdapter(
                         val plainText = SpannableStringBuilder(textContent)
                         StringUtil.setLink(plainText)
                         holder.textContentTv.text = plainText
+                        EmoteAnimBinder.bind(holder.textContentTv)
                         // 正文里的裸链接 / av / BV / cv 与评论区走同一个入口（[StringUtil.setLink]），
                         // 颜色取主题链接色、点击走 [StringUtil.LinkClickableSpan]；受「识别链接」开关控制。
                         // 链接要能点必须挂这个触摸监听：它自己发 onClick，不依赖 LinkMovementMethod。
@@ -140,7 +142,10 @@ class PrivateMsgAdapter(
                                 StringUtil.setLink(contentWithEmote)
                                 if (holder.adapterPosition == position) {
                                     (context as Activity)
-                                        .runOnUiThread { holder.textContentTv.text = contentWithEmote }
+                                        .runOnUiThread {
+                                            holder.textContentTv.text = contentWithEmote
+                                            EmoteAnimBinder.bind(holder.textContentTv)
+                                        }
                                 }
                             } catch (err: Exception) {
                                 Log.e("PrivateMsgAdapter", err.toString())

@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.api.OpusApi
 import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.Opus
 import com.RobinNotBad.BiliClient.model.OpusParagraph
+import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CoinAmountPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -459,6 +460,7 @@ class OpusContentAdapter(
                     val textView = holder.itemView.findViewById<TextView>(R.id.textView)
                     if (paras[realPosition].content is CharSequence) {
                         textView.text = paras[realPosition].content as CharSequence
+                        EmoteAnimBinder.bind(textView)
                         StringUtil.setCopy(textView)
                         StringUtil.setLink(textView)
                     }
