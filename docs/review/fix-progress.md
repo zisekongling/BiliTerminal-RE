@@ -18,6 +18,10 @@
 
 ## 1. 当前版本状态
 
+- **26.11.28 弹窗文字跑出屏幕（反馈 #278）：查了链路，这一轮不改代码**：用户原话「系统弹出来的文字弹窗，大部分文字在屏幕外」（HUAWEI 表、sdk 31、26.11.16 版）。开发上一轮已把确定/取消改成一排横排，用户回「没修完全吧」，之后要截图时断联（说手表加不了好友），**没有截图、没有分辨率**。
+  - **查了什么**：`util/TerminalDialog.kt` 全链路（`prepareLayout` → `DialogSizing.available/roundBox` → `measureParts` → `budgetAboveIme` → `applyPlan`）逐段核过，`DialogSizing.plan()` 六个分支的总高恒 ≤ 预算，正文字段走 `addMessage` 进滚动区（`maxLines = Int.MAX_VALUE` 且可滚）。全仓已无裸 `AlertDialog`（`activity/user/HistoryActivity.kt` 里只剩两处注释说明为什么不用）。**按现有代码，它不会把文字放到屏幕外**。
+  - **为什么不改**：没有截图就没有落点，改哪一处都是猜；26.11.28 用户裁决「先挂着，等用户回截图再动」。真出问题也可能是另一处自绘弹窗（公告/更新日志/信息类），不是 `TerminalDialog`。
+  - **未验证（L2，等用户回图）**：具体是哪个操作弹出的弹窗、那块表的分辨率、26.11.23 之后是否还溢出。已给用户留话：下次联系时问这三条。
 - **26.11.28 手表也能换字体了：贴链接下载（反馈 #272）**：反馈原话「界面与外观中的外观设置当中自定义字体对于 Galaxy watch 不自带系统文件选择器的手表来说，无法选择字体。希望以后应用可以内置一个文件选择器」。
   - **需求被改写了，说清为什么**：根因不是权限，是**那块表根本没有 DocumentsUI**——`ACTION_GET_CONTENT` 弹不出来，内置文件浏览器也救不了（Wear OS 34 上应用只能读自己的私有目录，用户把字体丢进「下载」文件夹也看不见）。26.11.28 用户拍板改做「**从链接下载字体** + 系统选择器兜底」，口径三条：只收 https、带百分比进度、不做内置浏览器。
   - **改法**：新增 `util/FontDownloadPolicy.kt`（纯函数：URL 校验 / 百分比 / 超限，可单测）、`util/FontDownloader.kt`（OkHttp 流式下载 + 64KB 分块 + 32MB 硬上限 + 每块前问取消）、`util/TerminalDialog.kt` 加 `progress()` 工厂与 `Sheet.setMessageText()`（原先没有「改已显示文字」的接口）；设置页字体小节多一行「从链接下载字体」→ 输入框贴链接 → 进度弹窗 → 下到 `cacheDir/font_download.tmp` → 交给原有的 `FontStyle.install(context, Uri.fromFile(tmp))`。
