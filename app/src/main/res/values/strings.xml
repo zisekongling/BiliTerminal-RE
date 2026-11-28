@@ -3453,6 +3453,29 @@
     <string name="desc_video_card_duration">打开后，视频卡片的封面右下角会显示时长。默认关闭；消息、追番列表这类接口不带时长的卡片即使打开也不显示。</string>
     <string name="setting_emote_animated">表情动图</string>
     <string name="desc_emote_animated">打开后，评论、动态、专栏和私信里的动图表情会动起来（GIF、动图 WebP、动态 PNG）。默认开启；Android 9 以下的手表没有系统解码接口，无论开关如何都只显示第一帧。</string>
+    <!-- 从链接下载字体（26.11.28，反馈 #272：Galaxy Watch 一类没有 DocumentsUI 的表，
+         系统的 ACTION_GET_CONTENT 根本弹不出来，只能给一条「把直链贴进来」的路）。只收 https，
+         下载走 util/FontDownloader.kt（32MB 上限、带百分比进度），装字体仍走 ui/appearance/FontStyle.kt。 -->
+    <string name="font_download_entry">从链接下载字体</string>
+    <string name="font_download_desc">贴一个字体直链（.ttf / .otf / .ttc），应用自己下载并装上。适合手表没有系统文件选择器的情况。</string>
+    <string name="font_download_title">下载字体</string>
+    <string name="font_download_hint">https://example.com/font.ttf</string>
+    <string name="font_download_confirm">下载</string>
+    <string name="font_download_connecting">正在连接…</string>
+    <string name="font_download_progress">正在下载 %1$d%%</string>
+    <string name="font_download_progress_unknown">正在下载…</string>
+    <string name="font_download_done">字体已应用</string>
+    <string name="font_download_failed">字体下载完成，但装不上：%1$s</string>
+    <string name="font_download_canceled">已取消下载</string>
+    <string name="font_download_err_busy">正在下载上一个字体，等它结束</string>
+    <string name="font_download_err_empty">请先粘贴字体链接</string>
+    <string name="font_download_err_too_long">链接太长了，换个短一点的直链</string>
+    <string name="font_download_err_https">只支持 https 链接，http 下载不安全</string>
+    <string name="font_download_err_host">这个链接里没有域名，检查一下是不是漏了 https://</string>
+    <string name="font_download_err_network">下载失败：连不上或者中途断了</string>
+    <string name="font_download_err_server">下载失败：服务器拒绝了这个请求</string>
+    <string name="font_download_err_empty_file">下载到的文件是空的</string>
+    <string name="font_download_err_too_large">字体文件超过 32MB，装不下</string>
     <string name="desc_dialog_button_row">确认框的「取消」和「确定」左右各占一半、并排一行。默认开启：手表窗口太矮时，上下两个按钮会把下面的「确定」挤出屏幕，只看得到「取消」。关掉恢复上下堆叠。</string>
     <!-- 弹窗标题跑马灯（26.11.21，用户要求，默认开启）。长标题最多占一行，超出的横向滚动。
          读取点在 util/TerminalDialog.kt 的 Sheet.applyTitleMarquee()。 -->

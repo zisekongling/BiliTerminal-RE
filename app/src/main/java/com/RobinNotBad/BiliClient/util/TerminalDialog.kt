@@ -311,6 +311,53 @@ object TerminalDialog {
     )
 
     /**
+     * 进度型（26.11.28 新增，反馈 #272 字体下载）。
+     *
+     * 只有一个不可点的正文行，**没有按钮行**——纯进度提示加一个「取消」按钮会白占一行高度，
+     * 手表上这一行很贵；而本仓库的取消语义早已统一成「点空白 / 返回键」（[Sheet] 初始化时
+     * 就开了 setCanceledOnTouchOutside + FLAG_WATCH_OUTSIDE_TOUCH）。需要感知取消的调用方
+     * 传 [onCancel]，两条取消路径都会走到它。
+     *
+     * 返回 [Progress]：调用方用 [Progress.update] 改百分比。
+     */
+    fun progress(
+        context: Context,
+        title: String? = null,
+        message: CharSequence,
+        onCancel: (() -> Unit)? = null
+    ): Progress {
+        val sheet = Sheet(context, title)
+        sheet.addMessage(message)
+        if (onCancel != null) sheet.dialog.setOnCancelListener { onCancel() }
+        sheet.prepareLayout()
+        return Progress(sheet)
+    }
+
+    /**
+     * [progress] 的句柄：只能改文字与显隐。
+     *
+     * 不给按钮访问权是有意的——进度弹窗本来就没有按钮，暴露出去只会让人往里塞「取消」按钮，
+     * 于是又退回「一个弹窗两种取消语义」的老问题。
+     */
+    class Progress internal constructor(private val sheet: Sheet) {
+
+        val dialog: AlertDialog get() = sheet.dialog
+
+        /** 改正文。下载线程算出的百分比由调用方切到主线程再调这里。 */
+        fun update(text: CharSequence) {
+            sheet.setMessageText(text)
+        }
+
+        fun show() {
+            if (!sheet.dialog.isShowing) sheet.dialog.show()
+        }
+
+        fun dismiss() {
+            if (sheet.dialog.isShowing) sheet.dialog.dismiss()
+        }
+    }
+
+    /**
      * 一个弹窗的可变状态。
      *
      * 公开出来只为让 [singleChoice] 的调用方能在回调里改选中态 —— 其余场景不需要碰它。
@@ -343,6 +390,9 @@ object TerminalDialog {
 
         /** [buttons] 自上次渲染后有没有变化。输入型弹窗会随键盘高度反复重排，没变化就不重建。 */
         private var buttonsDirty = false
+
+        /** addMessage 加的那一行；进度弹窗靠它反复改文字（见 [setMessageText]）。 */
+        private var messageRow: Row? = null
 
         /** 输入型弹窗的输入框；非空 = 「打字模式」，只用于 show 后补焦点（见 [prepareForTyping]）。 */
         private var typingEdit: EditText? = null
@@ -680,6 +730,7 @@ object TerminalDialog {
         /** 加一段说明文字（确认型用）。不可点、次级灰。 */
         internal fun addMessage(message: CharSequence) {
             val row = addItem(message, onClick = {})
+            messageRow = row
             row.text.maxLines = Int.MAX_VALUE
             row.text.setTextColor(secondaryColor())
             // 说明文字不是可选项：撤掉点击回调与按压反馈，避免看起来像能点
@@ -687,6 +738,16 @@ object TerminalDialog {
             row.root.isClickable = false
             row.root.isFocusable = false
             row.root.background = null
+        }
+
+        /**
+         * 改 [addMessage] 那句话。没有正文行时什么都不做（进度弹窗一定先 addMessage 再改）。
+         *
+         * 只改文字、不重排：进度百分比位数变化最多差一两个字符，宽高预算早就在
+         * [prepareLayout] 里按「整块屏幕装得下」算好了，不需要每 64KB 重算一次布局。
+         */
+        internal fun setMessageText(text: CharSequence) {
+            messageRow?.text?.text = text
         }
 
         /**

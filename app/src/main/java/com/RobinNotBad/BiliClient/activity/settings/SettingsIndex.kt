@@ -352,6 +352,12 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_040),
             text(R.string.settingtext_settingsindex_085)
         ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_040)) }
+        // 26.11.28 补：从链接下载字体（反馈 #272）。高亮名必须与 buildAppearanceGroup() 里那条
+        // nav(...) 的 title 逐字一致——那里直接用了 getString(R.string.font_download_entry)。
+        list += Entry(
+            text(R.string.font_download_entry),
+            text(R.string.font_download_desc)
+        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.font_download_entry)) }
         list += Entry(
             text(R.string.appearance_page_motion_name),
             text(R.string.settingtext_settingsindex_087)

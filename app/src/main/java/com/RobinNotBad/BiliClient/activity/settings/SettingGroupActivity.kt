@@ -6,6 +6,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +42,8 @@ import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
+import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
+import com.RobinNotBad.BiliClient.util.FontDownloader
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -56,6 +59,7 @@ import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
+import java.io.File
 
 /** 「外观设置」分组的 group_type 取值。`SettingsIndex` 里跳转该分组时也用这个常量。 */
 const val GROUP_APPEARANCE = "appearance"
@@ -579,6 +583,14 @@ class SettingGroupActivity : RefreshListActivity() {
             FontStyle.currentFileName()?.let { "当前：$it" }
                 ?: "当前：系统默认（支持 TTF / OTF / TTC）"
         ) { pickFontFile() }
+        // 反馈 #272：Galaxy Watch 一类没有 DocumentsUI 的表，ACTION_GET_CONTENT 根本弹不出来，
+        // 「选择字体文件」对它们等于不存在。链接下载才是这条反馈的实际解法
+        // （26.11.28 拍板：只做链接下载 + 保留系统选择器兜底、只收 https、带百分比进度）。
+        nav(
+            R.drawable.icon_download,
+            getString(R.string.font_download_entry),
+            getString(R.string.font_download_desc)
+        ) { showFontDownloadDialog() }
         // **常驻**，不藏在「已安装」条件后面：自定义字体出问题时（最典型的是字体缺中文字形，
         // 界面全变方框、文字读不了）这一条是唯一能自救的入口，必须一直在、位置稳定。
         button("恢复系统字体") { restoreSystemFont() }
@@ -742,6 +754,116 @@ class SettingGroupActivity : RefreshListActivity() {
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_006))
         rebuild(GROUP_APPEARANCE)
         recreate()
+    }
+
+    // ==================== 从链接下载字体（反馈 #272） ====================
+
+    /** 正在下载时挡住重复入口：两次并发写同一个临时文件会把半截文件装成字体。 */
+    private var fontDownloadRunning = false
+
+    /** 进度弹窗句柄；下载结束前一直是这一个，避免回调打到已关闭的旧弹窗上。 */
+    private var fontDownloadProgress: TerminalDialog.Progress? = null
+
+    /**
+     * 取消标志。UI 线程（点空白 / 返回键）置位，下载线程每读一块前读一次。
+     *
+     * 用 volatile 而不是加锁：只有一个布尔位，读到自己人写的值就够了，不值得为它引入同步开销。
+     */
+    @Volatile
+    private var fontDownloadCanceled = false
+
+    /** 弹输入框让用户填字体直链。 */
+    private fun showFontDownloadDialog() {
+        if (fontDownloadRunning) {
+            MsgUtil.showMsg(getString(R.string.font_download_err_busy))
+            return
+        }
+        TerminalDialog.input(
+            this,
+            title = getString(R.string.font_download_title),
+            hint = getString(R.string.font_download_hint),
+            confirmText = getString(R.string.font_download_confirm)
+        ) { text -> startFontDownload(text) }.show()
+    }
+
+    /** 校验链接 → 起进度弹窗 → 子线程下载 → 回主线程装字体。 */
+    private fun startFontDownload(raw: String) {
+        when (FontDownloadPolicy.check(raw)) {
+            null -> Unit
+            FontDownloadPolicy.Reject.EMPTY -> {
+                MsgUtil.showMsg(getString(R.string.font_download_err_empty))
+                return
+            }
+            FontDownloadPolicy.Reject.TOO_LONG -> {
+                MsgUtil.showMsg(getString(R.string.font_download_err_too_long))
+                return
+            }
+            FontDownloadPolicy.Reject.NOT_HTTPS -> {
+                MsgUtil.showMsg(getString(R.string.font_download_err_https))
+                return
+            }
+            FontDownloadPolicy.Reject.NO_HOST -> {
+                MsgUtil.showMsg(getString(R.string.font_download_err_host))
+                return
+            }
+        }
+        val url = raw.trim()
+        fontDownloadRunning = true
+        fontDownloadCanceled = false
+        val progress = TerminalDialog.progress(
+            this,
+            title = getString(R.string.font_download_title),
+            message = getString(R.string.font_download_connecting)
+        ) { fontDownloadCanceled = true }
+        fontDownloadProgress = progress
+        progress.show()
+
+        CenterThreadPool.run {
+            val temp = File(cacheDir, "font_download.tmp")
+            temp.delete()
+            var lastPercent = -2
+            val fail = FontDownloader.download(
+                url = url,
+                dest = temp,
+                onProgress = { percent ->
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        val text = if (percent < 0) {
+                            getString(R.string.font_download_progress_unknown)
+                        } else {
+                            getString(R.string.font_download_progress, percent)
+                        }
+                        CenterThreadPool.runOnUiThread { fontDownloadProgress?.update(text) }
+                    }
+                },
+                isCanceled = { fontDownloadCanceled }
+            )
+            // 下载成功就交给 FontStyle 原有的安装链：它自己读文件头验魔数、限 32MB、
+            // 拷进私有目录并落盘路径。ContentResolver 支持 file:// 方案，所以 Uri.fromFile 就够，
+            // 不需要为一个临时文件再写一个 provider。
+            val installError = if (fail == null) FontStyle.install(this, Uri.fromFile(temp)) else null
+            temp.delete()
+            CenterThreadPool.runOnUiThread {
+                fontDownloadProgress?.dismiss()
+                fontDownloadProgress = null
+                fontDownloadRunning = false
+                val message = when {
+                    fail == FontDownloader.Fail.CANCELED -> getString(R.string.font_download_canceled)
+                    fail == FontDownloader.Fail.SERVER -> getString(R.string.font_download_err_server)
+                    fail == FontDownloader.Fail.NETWORK -> getString(R.string.font_download_err_network)
+                    fail == FontDownloader.Fail.EMPTY -> getString(R.string.font_download_err_empty_file)
+                    fail == FontDownloader.Fail.TOO_LARGE -> getString(R.string.font_download_err_too_large)
+                    installError != null -> getString(R.string.font_download_failed, installError)
+                    else -> getString(R.string.font_download_done)
+                }
+                MsgUtil.showMsg(message)
+                // 与「选择字体文件」成功后同一条路：重建分组 + 重建界面，让新字体立刻生效
+                if (fail == null && installError == null) {
+                    rebuild(GROUP_APPEARANCE)
+                    recreate()
+                }
+            }
+        }
     }
 
     /**

@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.11.28 手表也能换字体了：贴链接下载（反馈 #272）**：反馈原话「界面与外观中的外观设置当中自定义字体对于 Galaxy watch 不自带系统文件选择器的手表来说，无法选择字体。希望以后应用可以内置一个文件选择器」。
+  - **需求被改写了，说清为什么**：根因不是权限，是**那块表根本没有 DocumentsUI**——`ACTION_GET_CONTENT` 弹不出来，内置文件浏览器也救不了（Wear OS 34 上应用只能读自己的私有目录，用户把字体丢进「下载」文件夹也看不见）。26.11.28 用户拍板改做「**从链接下载字体** + 系统选择器兜底」，口径三条：只收 https、带百分比进度、不做内置浏览器。
+  - **改法**：新增 `util/FontDownloadPolicy.kt`（纯函数：URL 校验 / 百分比 / 超限，可单测）、`util/FontDownloader.kt`（OkHttp 流式下载 + 64KB 分块 + 32MB 硬上限 + 每块前问取消）、`util/TerminalDialog.kt` 加 `progress()` 工厂与 `Sheet.setMessageText()`（原先没有「改已显示文字」的接口）；设置页字体小节多一行「从链接下载字体」→ 输入框贴链接 → 进度弹窗 → 下到 `cacheDir/font_download.tmp` → 交给原有的 `FontStyle.install(context, Uri.fromFile(tmp))`。
+  - **两个硬约束**（写进注释）：①「只收 https」必须用 **network interceptor** 判，`followRedirects(true)` 的重定向发生在 `RetryAndFollowUpInterceptor` 内部，应用层拦截器只看得到第一跳——字体站几乎都会 302 到 CDN，用应用层拦截器等于没管住。②**不能复用 `NetWorkUtil.getOkHttpInstance()`**：那个全局客户端为了 B 站接口刻意 `followRedirects(false)`，且只跟随白名单域名的跳转，拿来下第三方字体只会拿到裸 3xx。所以另建一个只给它用的客户端，`NetWorkUtil.setOkHttpSsl(...)` 已无条件返回 builder，可直接用。
+  - **装字体那条链一行没改**：`ContentResolver.openInputStream` 原生支持 `file://` scheme，`Uri.fromFile` 即可；32MB 上限、TTF/OTF/TTC 魔数校验、wOFF 拒绝、坏文件报中文原因，全沿用 `FontStyle.install` 原有逻辑。
+  - **入口**：设置 → 界面与外观 → 「从链接下载字体」（`R.drawable.icon_download`），设置搜索也收录了一条。下载中重复点入口只提示「正在下载上一个字体」。
+  - **L0（26.11.28 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，**3511 用例 / 0 失败**（含新增 `FontDownloadPolicyTest` 7 例）。
+  - **未验证（L2，交人工）**：①手表上进度弹窗的排版与百分比是否跟得上（300×300 圆屏）；②点框外/返回键取消后确实不留残文件、不误装半截文件；③真机从 GitHub raw 一类站点下载是否被墙/超时；④装完字体是否立刻全局生效（沿用原 `recreate()` 路径，理论上与本地选文件一致）。
 - **26.11.28 动图表情真的动了（反馈 #212）**：用户原话「解决一下无法显示动态表情包的问题」→ 追问「收藏品的动态表情包还是只能显示静态，，，」；路线由用户拍板 ——「A 换成 AnimatedImageDrawable（28+ 动图，老设备静态），带开关默认开、那种最好」。
   - **不是漏写，是刻意压平**：26.11.18 为修线上崩溃「Cannot recycle a resource while it is still acquired」（#366/#368/#369/#371）把表情统一改成 Glide `asBitmap()` + `disallowHardwareConfig()` 取自有位图，四条硬约定写在 `util/EmoteUtil.java` 文件头；动图在这一步就被压成第一帧。
   - **改法**：新增 `util/EmoteAnimationPolicy.kt`（开关 + sdk≥28 + 1MB 上限三重判定）、`util/EmoteImageFormat.kt`（只读前 96 字节嗅探 GIF / RIFF+ANIM / PNG+acTL）、`util/EmoteAnimatedLoader.kt`（`ImageDecoder` 解出来只有 `AnimatedImageDrawable` 才用）、`util/EmoteAnimDrawable.kt`（委托内层 drawable）、`util/EmoteAnimBinder.kt`（把 TextView 里的 ImageSpan 逐个绑上宿主并 start，挂 attach/detach 监听，滑走即停）。`EmoteUtil` 改成一次同时提交「位图」与「文件」两种 future，认定是动图就不再解位图；**每个 span 各建一个 Drawable**（原先同一份实例铺多处，动图会互相抢 callback）。静态表情那条路一行没改，崩溃约束照旧。
