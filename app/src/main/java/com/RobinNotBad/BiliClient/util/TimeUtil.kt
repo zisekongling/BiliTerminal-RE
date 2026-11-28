@@ -108,4 +108,18 @@ object TimeUtil {
             else -> formatTime(millis)
         }
     }
+
+    /**
+     * 私信**会话列表**右上角的时间（反馈 #295）。
+     *
+     * 会话接口给的 `session_ts` 是**微秒**（同一次响应里 `PrivateMessage.timestamp` 却是秒，
+     * 两个单位并存），这里先换算成毫秒再交给 [formatChatTime]，两处时间的口径才一致。
+     * 微秒为 0 或负数时返回空串，调用方据此整块隐藏标签。
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun formatSessionMicros(micros: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (micros <= 0L) return ""
+        return formatChatTime(micros / 1000L, nowMillis)
+    }
 }

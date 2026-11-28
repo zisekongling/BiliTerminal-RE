@@ -29,6 +29,7 @@ import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.TimeUtil
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 import org.json.JSONException
@@ -75,7 +76,9 @@ class PrivateMsgSessionsAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PrivateMsgSessionsHolder {
-        val view = LayoutInflater.from(context).inflate(R.layout.cell_user_list, parent, false)
+        // 反馈 #295：改用会话列表自己的布局（昵称右侧多一个时间）。
+        // 共用 cell_user_list 仍留给关注/粉丝/搜索/分组四处，没动。
+        val view = LayoutInflater.from(context).inflate(R.layout.cell_private_session, parent, false)
         // 玻璃质感：本 cell 是单层 FrameLayout + 写死的 bg_card_rounded（不透明 shape），
         // 不读 materialCardViewStyle，主题覆盖层够不着 → 建 holder 时换成玻璃面板（关闭时不动）。
         // 消息页「私信列表」与「选好友」页共用这个适配器，两处一并生效。
@@ -114,6 +117,12 @@ class PrivateMsgSessionsAdapter(
                 holder.contentText.text = ""
 
             holder.contentText.ellipsize = TextUtils.TruncateAt.END
+
+            // 会话时间（反馈 #295）：session_ts 是微秒，formatSessionMicros 内部换算成毫秒。
+            // 拿不到时间戳就整块隐藏——显示成 1970 比不显示更糟。
+            val timeLabel = TimeUtil.formatSessionMicros(msgContent.sessionTs)
+            holder.timeText.text = timeLabel
+            holder.timeText.visibility = if (timeLabel.isEmpty()) View.GONE else View.VISIBLE
 
             // 名字/头像的来源：系统会话（UP主小助手 / 系统通知 / 客服…）的 talker_id 是服务端合成的
             // id，查 user/cards 查不到，只能用会话自带的 account_info（26.11.20 放开系统会话时补的）
@@ -411,11 +420,13 @@ class PrivateMsgSessionsAdapter(
         lateinit var avatarView: ImageView
         lateinit var nameText: TextView
         lateinit var contentText: TextView
+        lateinit var timeText: TextView
 
         init {
             avatarView = itemView.findViewById(R.id.userAvatar)
             nameText = itemView.findViewById(R.id.userName)
             contentText = itemView.findViewById(R.id.userDesc)
+            timeText = itemView.findViewById(R.id.sessionTime)
         }
     }
 }

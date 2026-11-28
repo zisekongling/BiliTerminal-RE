@@ -56,6 +56,21 @@ class TimeUtilTest {
     }
 
     @Test
+    fun 会话列表的微秒时间按毫秒口径显示() {
+        // 会话接口给的是微秒（session_ts），气泡里那条是秒；两条链路最终都要落到同一个格式。
+        val now = at(2026, Calendar.NOVEMBER, 23, 15, 30)
+        val then = at(2026, Calendar.NOVEMBER, 23, 9, 5)
+        assertEquals(TimeUtil.formatChatTime(then, now), TimeUtil.formatSessionMicros(then * 1000, now))
+    }
+
+    @Test
+    fun 会话时间戳缺失时返回空串() {
+        val now = at(2026, Calendar.NOVEMBER, 23, 15, 30)
+        assertEquals("", TimeUtil.formatSessionMicros(0L, now))
+        assertEquals("", TimeUtil.formatSessionMicros(-5L, now))
+    }
+
+    @Test
     fun 秒与毫秒不会被混淆() {
         // 私信接口给的是秒；传进本方法前必须 ×1000。传秒会落到 1970 年，这里守住「看出来不对」。
         val now = at(2026, Calendar.NOVEMBER, 23, 15, 30)

@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 私信会话列表加上时间（反馈 #295）**：这条反馈要两件事 —— 会话列表能看见时间、私信能发视频。本轮只做前一件，发视频由用户 2026-11-29 裁决「本次只做会话列表时间，发视频单独排期」（它要登录态真机实测 `msg_type=7` 才敢动）。
+  - **先核对了「我不是做了时间吗」**：气泡里那条时间 26.11.23 就做了（`util/TimeUtil.formatChatTime`、`cell_private_msg.xml` 的 `@id/msg_time`、commit 9d2afbc0，反馈 #267）；**会话列表**那条一直没做 —— 列表复用关注/粉丝/搜索/分组共用的 `cell_user_list`，那份布局里根本没有时间控件。用户看到的是旧包 / 或把气泡时间记成了列表时间。
+  - **改法**：新建 `res/layout/cell_private_session.xml`（只给私信会话列表用，共用布局一行没动），在昵称那一行右侧加 `@id/sessionTime`（10sp、alpha 0.6、默认 GONE）；`adapter/message/PrivateMsgSessionsAdapter.kt` 换布局、`PrivateMsgSessionsHolder` 多一个 `timeText`，bind 里按 `msgContent.sessionTs` 设值。
+  - **单位坑（写进注释）**：会话接口的 `session_ts` 是**微秒**，而同一次响应里 `PrivateMessage.timestamp` 是**秒**，两个单位并存；新增 `util/TimeUtil.formatSessionMicros(micros, nowMillis)` 先除 1000 再走 `formatChatTime`，两处时间口径才一致。微秒 ≤ 0 返回空串，调用方整块 GONE（不显示 1970）。
+  - **为什么另建布局**：给共用 `cell_user_list` 加控件等于让关注/粉丝/搜索/分组四处各多一个默认空位，风险与收益不对等。
+  - **L0（26.11.29 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，**3517 用例 / 0 失败**（`TimeUtilTest` 5 → 7 例，新增微秒换算与时间戳缺失）。
+  - **未验证（L2，交人工）**：①手表上时间与长昵称挤不挤（昵称已 ellipsize=end）；②置顶/免打扰标记与时间同行会不会太满；③B站官方消息这类系统会话的时间是否正常；④跨天/跨年时的显示档位切换。
 - **26.11.29 推荐页多了「回到上一批」（反馈 #311）**：反馈原话「点开推荐页面后会自动刷新，个人认为可以增加设置项取消该机制」（Android、26.11.23 版）。开发上一轮提的是「做一个『上一次』按钮，会不会更好？」，用户回「好主意」，本轮按这个方向落地；2026-11-28 用户又在选项卡上钉了三条口径：位置「列表最上面插一张卡片」、只留一批（换回去后卡片消失，下次下拉刷新覆盖存档）、快照落盘（应用重启后还能点回来）。「一进页面就刷新」这条**没动** —— 能退回去比多一个要理解的开关更好用。
   - **为什么是卡片不是顶栏按钮**：`activity_simple_main_refresh.xml` 的顶栏只有标题与时钟两个位置，且这个布局被 6 个一级页共用（`multiSelectBar` 默认 gone 的注释写明不能污染），塞个文字按钮既挤又要改共用布局。卡片做成适配器里的一种条目，跟着列表一起滚走，刷新之后自然消失。
   - **改法**：`adapter/video/VideoCardAdapter.kt` 由 `RecyclerView.Adapter<VideoCardHolder>` 改成 `RecyclerView.Adapter<RecyclerView.ViewHolder>`，新增 `TopRowSpec` / `showTopRow()` / `hideTopRow()` 与 `getItemViewType`（`TYPE_CARD` / `TYPE_TOP_ROW`），并用 `cardIndex(position)` 吃掉顶部卡片的偏移 —— 推荐/排行/热门/搜索/收藏夹/稍后再看等 10 个共用该适配器的页面不注入就完全不出现这一项。新布局 `res/layout/cell_restore_batch.xml`；纯函数 `util/RecommendBatchPolicy.kt`（空列表不记、超出 200 张截断）；落盘 `util/recommend/RecommendBatchStore.kt`（`filesDir/recommend_prev_batch.bin`，Java 序列化，带版本号，读坏即删）。
