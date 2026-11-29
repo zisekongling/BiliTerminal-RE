@@ -540,6 +540,19 @@ class SplashActivity : Activity() {
                                     Log.e("Splash", "Cookies检查失败: ${e.message}")
                                 }
                             }
+                        } else {
+                            // 游客态也要把游客指纹补齐（buvid3/buvid4/bili_ticket/_uuid 等）：
+                            // 缺指纹时 api.bilibili.com 会把带桌面 UA 的请求判成风控，直接回 412 拦截页，
+                            // 客户端重试 5 次后抛「请求失败」，用户看到的就是「网络错误」。
+                            // 26.11.29 在 Android 4.4 模拟器上实测：游客态打开视频必现，补上指纹即为 200
+                            // （见 docs/review/fix-progress.md 同名条目）。
+                            CenterThreadPool.run {
+                                try {
+                                    CookiesApi.checkCookies()
+                                } catch (e: Exception) {
+                                    Log.e("Splash", "游客指纹补齐失败: ${e.message}")
+                                }
+                            }
                         }
                         CenterThreadPool.run { AppInfoApi.check(this@SplashActivity) }
 
