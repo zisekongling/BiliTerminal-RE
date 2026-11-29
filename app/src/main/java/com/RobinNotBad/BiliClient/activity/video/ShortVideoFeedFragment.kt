@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.api.ShortVideoWatchReporter
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoLoadingPolicy
@@ -250,6 +251,9 @@ class ShortVideoFeedFragment : Fragment() {
                 currentPageIndex = position
                 feedSource.onSwipeToIndex(position)
                 host.onFeedAnchorChanged()
+                // 观看痕迹：官方每划走一条都会上报（/x/v2/history/report），这里跟上，
+                // 否则服务端拿不到「看过什么/看了多久」，推荐只能一直吃默认池
+                ShortVideoWatchReporter.enter(feedSource.getItem(position))
 
                 val adapter = feedAdapter
                 if (adapter != null) {
@@ -280,6 +284,9 @@ class ShortVideoFeedFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        // 回到前台/重建视图后可能已经换了当前条：enter 对同一条是幂等的
+        ShortVideoWatchReporter.enter(currentShortVideo)
+        ShortVideoWatchReporter.resume()
         if (wasPlayingWhenPaused) {
             feedAdapter?.resumeCurrent()
         }
@@ -291,6 +298,8 @@ class ShortVideoFeedFragment : Fragment() {
 
     override fun onPause() {
         super.onPause()
+        // 计时暂停但不结算：横滑去详情页再滑回来还是同一条，时长要继续累加
+        ShortVideoWatchReporter.pause()
         feedAdapter?.let { adapter ->
             wasPlayingWhenPaused = adapter.isCurrentPlaying()
             adapter.pauseCurrent()
@@ -302,6 +311,8 @@ class ShortVideoFeedFragment : Fragment() {
         // 需要续播时会在新的视图里重新初始化
         feedAdapter?.releaseAll()
         viewPager.adapter = null
+        // 视图销毁 = 这一条看到了头，结算并上报
+        ShortVideoWatchReporter.leave()
         super.onDestroyView()
     }
 
@@ -381,6 +392,8 @@ class ShortVideoFeedFragment : Fragment() {
                 }
                 // 第一批内容到位后，右侧详情页才有 aid 可用
                 host.onFeedAnchorChanged()
+                // 首屏没有「换页」事件，观看计时得在这里起算，否则第一条永远不上报
+                ShortVideoWatchReporter.enter(source.getItem(currentPageIndex))
                 // 作者流播完最后一条时等的下一页到了：自动接续
                 if (pendingAdvanceAfterMore) {
                     pendingAdvanceAfterMore = false

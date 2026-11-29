@@ -81,9 +81,11 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
     fun loadMore() {
         if (isLoading) return
         isLoading = true
+        // 与官方一致：翻页时把「当前正在播的那条」当锚点发给服务端（回声首页第 1 张 + 选池）
+        val anchor = allItems.getOrNull(currentIndex)
         CenterThreadPool.run {
             try {
-                val items = pager.fetchPage()
+                val items = pager.fetchPage(anchor)
                 if (released) return@run
                 if (items.isNotEmpty()) {
                     // 与 loadInitial 同理：追加与通知同一主线程 turn，

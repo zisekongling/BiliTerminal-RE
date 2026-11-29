@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.api
 
 import android.os.Build
 import com.RobinNotBad.BiliClient.BiliTerminal
+import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.util.DeviceIdentity
@@ -204,10 +205,26 @@ class StoryFeedPager {
     private var degradedLogged = false
 
     /**
+     * 本应用的真实 versionCode，作为 `build` 参数恒定随请求发出。
+     *
+     * 8.91.1 实测：`build` 的有无决定服务端走哪套下发（带 → `all_0` 池 + 6 张 + 广告位 +
+     * 22 键 config；不带 → 只剩 `story_0` 池 + 3~5 张 + 无广告），但**取值不敏感**，
+     * 所以不必冒用官方版本号。
+     */
+    private val appBuild: String = try {
+        BuildConfig.VERSION_CODE.toString()
+    } catch (e: Exception) {
+        ""
+    }
+
+    /**
      * 拉取下一批。返回空列表表示这一批彻底失败（调用方按「加载失败」处理）。
+     *
+     * @param anchor 当前正在播放的那条（翻页时传）：服务端会把它回声成首页第 1 张卡，
+     *               并据此选池。首屏还没有「当前条」时传 null。
      */
     @Synchronized
-    fun fetchPage(): List<ShortVideoItem> {
+    fun fetchPage(anchor: ShortVideoItem? = null): List<ShortVideoItem> {
         val page = displayId
         val firstBatch = !firstBatchLoaded
         val accessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "")
@@ -216,7 +233,12 @@ class StoryFeedPager {
         } catch (e: Exception) {
             ""
         }
-        val params = StoryFeedQuery.buildParams(page, firstBatch, lastTrackId, accessKey, deviceName)
+        val params = StoryFeedQuery.buildParams(
+            page, firstBatch, lastTrackId, accessKey, deviceName,
+            appBuild = appBuild,
+            anchorAid = anchor?.aid ?: 0L,
+            anchorCid = anchor?.cid ?: 0L
+        )
         // 会话内已出现 + 跨会话看过的 aid 一起交给解析层过滤：
         // 服务端换批时偶尔会重复下发，退出再进页面更是会把刚看过的内容再推一遍。
         val seen = HashSet(seenAids)
@@ -262,7 +284,7 @@ class StoryFeedPager {
         } catch (e: Exception) {
             ""
         }
-        val params = StoryFeedQuery.buildRelatedParams(anchorAid, accessKey, deviceName)
+        val params = StoryFeedQuery.buildRelatedParams(anchorAid, accessKey, deviceName, appBuild)
         val seen = HashSet(seenAids)
         seen.addAll(StorySeenStore.load())
 

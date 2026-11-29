@@ -170,7 +170,9 @@ class StoryFeedQueryTest {
     }
 
     @Test
-    fun parseFeed_dropsClearlyHorizontalCards() {
+    fun parseFeed_keepsHorizontalCards() {
+        // 官方 8.91.1 的竖屏流实测有 56% 是横屏素材（用户上传时就没转码），
+        // 客户端曾经按 dimension 把它们全丢掉，等于自己砍掉一半候选池。
         val horizontal = verticalItem(2, extra = ""","dimension":{"width":1920,"height":1080,"rotate":0}""")
         val rotated = verticalItem(3, extra = ""","dimension":{"width":1920,"height":1080,"rotate":1}""")
         val vertical = verticalItem(4, extra = ""","dimension":{"width":1080,"height":1920,"rotate":0}""")
@@ -178,8 +180,8 @@ class StoryFeedQueryTest {
         val batch = StoryFeedQuery.parseFeed(feedOf(horizontal, rotated, vertical))
 
         assertEquals(
-            "只丢明确横屏（rotate==0 且宽>高），rotate 非 0 与竖屏保留",
-            listOf(3L, 4L),
+            "横屏/旋转/竖屏一律保留，只看 goto 是否可播",
+            listOf(2L, 3L, 4L),
             batch.items.map { it.aid }
         )
     }
@@ -327,7 +329,7 @@ class StoryFeedQueryTest {
     }
 
     @Test
-    fun parseRelated_dropsHorizontalAndSeenAids() {
+    fun parseRelated_keepsHorizontalButDropsSeenAids() {
         val horizontal = verticalItem(3, extra = ""","dimension":{"width":1920,"height":1080,"rotate":0}""")
         val json = JSONObject(
             """{"code":0,"data":{"items":[${verticalItem(1)},$horizontal,${verticalItem(2)}]}}"""
@@ -335,7 +337,7 @@ class StoryFeedQueryTest {
 
         val items = StoryFeedQuery.parseRelated(json, alreadySeenAids = setOf(2L))
 
-        assertEquals("横屏丢弃 + 已看过的 aid 过滤", listOf(1L), items.map { it.aid })
+        assertEquals("横屏保留 + 已看过的 aid 过滤", listOf(1L, 3L), items.map { it.aid })
     }
 
     // ---------- request_from：场景来源/池选择器 ----------
@@ -363,6 +365,39 @@ class StoryFeedQueryTest {
             "6",
             valueOf(StoryFeedQuery.buildParams(1, true, null, "", "", requestFrom = 99), "request_from")
         )
+    }
+
+    // ---------- build（客户端版本号）与锚点 aid/cid ----------
+
+    @Test
+    fun buildParams_sendsBuildAndAnchorWhenProvided() {
+        val params = StoryFeedQuery.buildParams(
+            2, false, null, "ak", "Pixel 5",
+            appBuild = "26112600", anchorAid = 117631067625416L, anchorCid = 43680925095L
+        )
+
+        // 8.91.1 实测：build 的有无决定走 all_0 池（6 张 + 广告 + 22 键 config）还是
+        // 只剩 story_0 池（3~5 张、无广告）；值本身不敏感，所以传本应用真实 versionCode
+        assertEquals("必须带客户端版本号", "26112600", valueOf(params, "build"))
+        assertEquals("锚点 aid 要带上（服务端回声首页第 1 张）", "117631067625416", valueOf(params, "aid"))
+        assertEquals("锚点 cid 要带上", "43680925095", valueOf(params, "cid"))
+    }
+
+    @Test
+    fun buildParams_withoutBuildOrAnchor_omitsThem() {
+        val keys = StoryFeedQuery.buildParams(1, true, null, "", "").map { it.first }
+
+        assertFalse("没给版本号就不发 build", keys.contains("build"))
+        assertFalse("首屏没有当前条，不发 aid", keys.contains("aid"))
+        assertFalse("首屏没有当前条，不发 cid", keys.contains("cid"))
+    }
+
+    @Test
+    fun buildRelatedParams_carriesBuildToo() {
+        val params = StoryFeedQuery.buildRelatedParams(123L, "ak", "Pixel 5", "26112600")
+
+        assertEquals("相关推荐同样要带 build", "26112600", valueOf(params, "build"))
+        assertEquals("锚点 aid 仍要带上", "123", valueOf(params, "aid"))
     }
 
     // ---------- 辅助 ----------

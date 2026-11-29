@@ -53,6 +53,14 @@ object StoryFeedQuery {
      * - `trackid` 回传上一批服务端下发的 `track_id`，降级通道的值不回传；
      * - **不发** `from` / `from_spmid` / `spmid`：三者混传服务端直接 `-400`，单传又没有可靠取值；
      * - `request_from` 场景/池选择器，默认 [DEFAULT_REQUEST_FROM]，取值会被收敛到 0..6。
+     * - **必须带** `build`（客户端版本号）：8.91.1 实测是「带/不带」两组不同的下发——
+     *   带了才有 `all_0` 池、6 张卡、广告位与 22 键 config；不带只剩 `story_0` 池、
+     *   3~5 张卡、无广告、config 少 `ui_style`。**值本身不敏感**（官方 8911100、本应用
+     *   版本号形态、UA 里声称的旧版本号，三者下发逐字节一致），所以传本应用真实的
+     *   `BuildConfig.VERSION_CODE`，不必冒用官方版本号。
+     * - `aid` / `cid` 传当前正在播放的视频：服务端会把它回声成第 1 张卡
+     *   （官方流固定 6 张 = 1 回声 + 3~4 采样 + 0~1 广告），缺席时只发 5 张且不回声。
+     *   只影响回声位与池子选择，不等于「画像锚点」——换成别的 aid 回声的就换成别的。
      *
      * @param displayId 批次序号，小于 1 时按 1 处理
      * @param firstBatch 是否为本次会话的首屏
@@ -60,6 +68,9 @@ object StoryFeedQuery {
      * @param accessKey 登录态 access_key，未登录传空串
      * @param deviceName 设备名（Build.MODEL），取不到传空串
      * @param requestFrom 场景来源，默认 [DEFAULT_REQUEST_FROM]
+     * @param appBuild 客户端版本号（`BuildConfig.VERSION_CODE`），空串表示按旧行为不发
+     * @param anchorAid 当前正在播放的视频 aid，0 表示没有（首屏/刚进页面）
+     * @param anchorCid 当前正在播放的视频 cid，0 表示没有
      */
     fun buildParams(
         displayId: Int,
@@ -67,9 +78,12 @@ object StoryFeedQuery {
         trackId: String?,
         accessKey: String,
         deviceName: String,
-        requestFrom: Int = DEFAULT_REQUEST_FROM
+        requestFrom: Int = DEFAULT_REQUEST_FROM,
+        appBuild: String = "",
+        anchorAid: Long = 0L,
+        anchorCid: Long = 0L
     ): List<Pair<String, String>> {
-        val params = ArrayList<Pair<String, String>>(20)
+        val params = ArrayList<Pair<String, String>>(23)
         params.add("mobi_app" to "android")
         params.add("platform" to "android")
         params.add("display_id" to displayId.coerceAtLeast(1).toString())
@@ -87,6 +101,15 @@ object StoryFeedQuery {
         params.add("fourk" to "1")
         params.add("qn" to "32")
         params.add("story_mode" to "1")
+        if (appBuild.isNotEmpty()) {
+            params.add("build" to appBuild)
+        }
+        if (anchorAid > 0) {
+            params.add("aid" to anchorAid.toString())
+        }
+        if (anchorCid > 0) {
+            params.add("cid" to anchorCid.toString())
+        }
         if (!trackId.isNullOrEmpty() && !isDegradedTrackId(trackId)) {
             params.add("trackid" to trackId)
         }
@@ -110,9 +133,10 @@ object StoryFeedQuery {
     fun buildRelatedParams(
         anchorAid: Long,
         accessKey: String,
-        deviceName: String
+        deviceName: String,
+        appBuild: String = ""
     ): List<Pair<String, String>> {
-        val params = ArrayList(buildParams(1, true, null, accessKey, deviceName))
+        val params = ArrayList(buildParams(1, true, null, accessKey, deviceName, appBuild = appBuild))
         params.add("aid" to anchorAid.toString())
         return params
     }
@@ -157,20 +181,6 @@ object StoryFeedQuery {
 
     /** 成功拉取一批后批次序号 +1。 */
     fun nextDisplayId(currentDisplayId: Int): Int = currentDisplayId + 1
-
-    /**
-     * 明确的横屏卡片：拿到 `dimension` 且 `width > height` 且 `rotate == 0`。
-     *
-     * 缺 `dimension`、宽高非正、或 `rotate != 0`（素材旋转过）一律不判为横屏，
-     * 避免字段变化时误删竖屏内容。
-     */
-    fun isClearlyHorizontal(item: JSONObject): Boolean {
-        val dimension = item.optJSONObject("dimension") ?: return false
-        val width = dimension.optInt("width", 0)
-        val height = dimension.optInt("height", 0)
-        if (width <= 0 || height <= 0 || width <= height) return false
-        return dimension.optInt("rotate", 0) == 0
-    }
 
     /**
      * 从服务端返回的可选清晰度里挑一个**不高于**请求值的最高档。
@@ -227,7 +237,6 @@ object StoryFeedQuery {
                 trackId = itemTrackId
                 if (isDegradedTrackId(itemTrackId)) degraded = true
             }
-            if (isClearlyHorizontal(json)) continue
             val item = ShortVideoItem.fromFeedItem(json) ?: continue
             if (item.aid in alreadySeenAids) continue
             if (items.any { it.aid == item.aid }) continue
@@ -243,7 +252,8 @@ object StoryFeedQuery {
      * - `{"code":0,"data":{"items":[...]}}`（与主信息流同构，最常见）；
      * - `{"code":0,"data":[...]}`（直接给数组）。
      *
-     * 过滤规则与主信息流一致：横屏卡片丢弃、非视频卡丢弃、按 aid 批内去重并与
+     * 过滤规则与主信息流一致：非视频卡丢弃（横屏素材保留——官方竖屏流里一半以上是横屏
+     * 稿件，按 dimension 丢弃等于自砍候选池）、按 aid 批内去重并与
      * [alreadySeenAids]（会话内 + 跨会话看过的）比对。
      */
     fun parseRelated(root: JSONObject?, alreadySeenAids: Set<Long> = emptySet()): List<ShortVideoItem> {
@@ -257,7 +267,6 @@ object StoryFeedQuery {
         val items = ArrayList<ShortVideoItem>(array.length())
         for (index in 0 until array.length()) {
             val json = array.optJSONObject(index) ?: continue
-            if (isClearlyHorizontal(json)) continue
             val item = ShortVideoItem.fromFeedItem(json) ?: continue
             if (item.aid in alreadySeenAids) continue
             if (items.any { it.aid == item.aid }) continue
