@@ -29,6 +29,17 @@ public class VideoMeta {
      * 存它是为了下次进入时能判断"上次停在距结尾几秒"——只看位置无法知道是看到一半还是快看完了。
      */
     public long durationMs;
+    /**
+     * 扫盘探测到的本页视频时长（毫秒）。0 表示探测过但失败 / 还没探测。
+     *
+     * 与上面的 [durationMs] 分工不同：那个是**播放时**才写、且只代表「播到过的那一页」；
+     * 这个由缓存列表扫描时用 MediaMetadataRetriever 读出来（见 util/LocalDurationStore），
+     * 下载完没点开过的缓存也能有值，多 P 合集每一页各自一份。
+     *
+     * 单独开字段而不是复用 durationMs：复用会让「未播放的缓存」和「播到一半的进度」
+     * 互相覆盖——保存进度时读到的是探测值，续播判断就会以为快看完了。
+     */
+    public long durationProbedMs;
 
     public VideoMeta() {
         this.folderName = "";
@@ -41,6 +52,7 @@ public class VideoMeta {
         this.downloadType = "video";
         this.progressMs = 0;
         this.durationMs = 0;
+        this.durationProbedMs = 0;
     }
 
     public JSONObject toJson() {
@@ -54,6 +66,7 @@ public class VideoMeta {
             json.put("downloadType", downloadType != null ? downloadType : "video");
             json.put("progressMs", progressMs);
             json.put("durationMs", durationMs);
+            json.put("durationProbedMs", durationProbedMs);
 
             // 保存画质列表
             if (qnStrList != null) {
@@ -81,6 +94,7 @@ public class VideoMeta {
             meta.downloadType = json.optString("downloadType", "video");
             meta.progressMs = json.optLong("progressMs", 0);
             meta.durationMs = json.optLong("durationMs", 0);
+            meta.durationProbedMs = json.optLong("durationProbedMs", 0);
 
             // 读取画质列表
             if (json.has("qnStrList")) {

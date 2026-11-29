@@ -47,6 +47,15 @@ public class LocalVideo {
      */
     public ArrayList<String> pageRootList;
 
+    /**
+     * 每一页（与 [pageList] 同下标）的时长，单位秒；0 表示还不知道 / 探测失败。
+     *
+     * 单文件条目只有一个元素。数据来源是 util/LocalDurationStore：先查它自己的索引，
+     * 没查到的由缓存列表在后台线程扫盘补上，补好后回调刷新（见 LocalListActivity.fillDurations）。
+     * 刻意留 null 合法：老代码/老测试构造的 LocalVideo 不带这个字段，所有读它的地方都要判空。
+     */
+    public ArrayList<Long> durationList;
+
     public LocalVideo() {
     }
 
@@ -55,6 +64,35 @@ public class LocalVideo {
         for (long pageSize : sizeList) {
             size += pageSize;
         }
+    }
+
+    /** 某一页的时长（秒）；越界或未知返回 0。 */
+    public long pageDurationSeconds(int index) {
+        if (durationList == null || index < 0 || index >= durationList.size()) return 0L;
+        Long value = durationList.get(index);
+        return value == null ? 0L : Math.max(value, 0L);
+    }
+
+    /**
+     * 是否**每一页**的时长都已知。
+     *
+     * 卡片上显示合集总时长时要求全知：合集里有一页没探出来就只算已知几页的和，
+     * 用户看到的总和会比真实值小一截，比"不显示"更容易误导。
+     */
+    public boolean hasAllDurations() {
+        if (durationList == null || durationList.isEmpty()) return false;
+        for (Long value : durationList) {
+            if (value == null || value <= 0L) return false;
+        }
+        return true;
+    }
+
+    /** 全部页的时长之和（秒）；没有全知时返回 0，交给调用方决定显示什么。 */
+    public long totalDurationSeconds() {
+        if (!hasAllDurations()) return 0L;
+        long sum = 0L;
+        for (Long value : durationList) sum += value;
+        return sum;
     }
 
     /**

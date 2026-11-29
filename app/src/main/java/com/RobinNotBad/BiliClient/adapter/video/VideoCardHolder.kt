@@ -225,13 +225,17 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
             viewCount.text = strViewCount
         }
 
-        // 时长角标（反馈 #303）：开关在「设置 → 界面与外观」，**默认关**——卡片本来就挤，
-        // 想看的人自己去开。没有时长（消息卡片、番剧这类接口不给字段）就继续保持隐藏。
+        // 时长角标（反馈 #303）：开关在「设置 → 界面与外观」，26.11.29 起**默认开**。
+        // 没有时长（消息卡片、番剧这类接口不给字段）就继续保持隐藏。
         // holder 会被复用，显示与隐藏两支都要显式设置，理由同上面的 upName。
         val badge = durationText
         if (badge != null) {
             val seconds = videoCard.duration
-            if (seconds > 0L && SharedPreferencesUtil.getBoolean(SettingsKeys.SHOW_VIDEO_DURATION, false)) {
+            if (seconds > 0L && SharedPreferencesUtil.getBoolean(
+                    SettingsKeys.SHOW_VIDEO_DURATION,
+                    SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
+                )
+            ) {
                 badge.visibility = View.VISIBLE
                 badge.text = DurationText.format(seconds)
             } else {

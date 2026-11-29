@@ -43,6 +43,26 @@
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintWidth_percent="0.48" />
 
+            <!-- 时长角标（26.11.29，卡片时长功能）：样式与在线卡片 cell_video_list.xml 的
+                 text_duration 完全一致（同一个 bg_cover_duration），保证两种卡片视觉统一。
+                 是否显示由 CacheListAdapter.showVideo 按「设置 → 卡片显示时长」与本条缓存
+                 有没有探到时长共同决定；holder 会复用，显示与隐藏两支都要显式设置。 -->
+            <TextView
+                android:id="@+id/text_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_cover_duration"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="3dp"
+                android:paddingVertical="1dp"
+                android:textColor="@android:color/white"
+                android:textSize="9sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="@id/img_cover"
+                app:layout_constraintEnd_toEndOf="@id/img_cover" />
+
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"

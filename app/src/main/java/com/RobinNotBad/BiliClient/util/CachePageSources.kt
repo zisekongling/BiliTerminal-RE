@@ -67,8 +67,11 @@ object CachePageSources {
         val targetSizes = target.sizeList ?: ArrayList<Long>().also { target.sizeList = it }
         val targetQualities = target.qualityList ?: ArrayList<String>().also { target.qualityList = it }
         val targetRoots = target.pageRootList ?: ArrayList<String>().also { target.pageRootList = it }
-        // 老条目没有页根：补齐成本机根，保证三条「每页一项」的列表与 pageList 对齐
+        // 每页时长（26.11.29）：与 pageList 同下标，合并进来的页也要有，否则这个合集永远算不出总时长
+        val targetDurations = target.durationList ?: ArrayList<Long>().also { target.durationList = it }
+        // 老条目没有页根：补齐成本机根，保证「每页一项」的列表与 pageList 对齐
         while (targetRoots.size < targetPages.size) targetRoots.add(LOCAL_ROOT)
+        while (targetDurations.size < targetPages.size) targetDurations.add(0L)
 
         val known = HashSet(targetPages)
         var added = 0
@@ -88,6 +91,7 @@ object CachePageSources {
             targetSizes.add(source.sizeList?.getOrNull(i) ?: 0L)
             targetDanmaku.add(source.danmakuFileList?.getOrNull(i) ?: "")
             targetQualities.add(source.qualityList?.getOrNull(i) ?: "")
+            targetDurations.add(source.durationList?.getOrNull(i) ?: 0L)
             targetRoots.add(rootOfPage(source, i))
             known.add(pageName)
             added++

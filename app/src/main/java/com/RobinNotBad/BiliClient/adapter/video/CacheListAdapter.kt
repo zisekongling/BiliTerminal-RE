@@ -25,11 +25,14 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -227,6 +230,20 @@ class CacheListAdapter(
 
     fun notifyFolderSelectionChanged(folderIndex: Int) {
         val position = flatItems.indexOfFirst { it.type == TYPE_FOLDER_ITEM && it.folderIndex == folderIndex }
+        if (position >= 0) notifyItemChanged(position)
+    }
+
+    /**
+     * 某条缓存的时长探测完成，重绘这一行（26.11.29）。
+     *
+     * 按**对象身份**找下标：探测是在后台线程跑的，回来时列表可能已经被重扫替换过，
+     * 存下来的下标会指到别的条目上；对象还是原来那个才说明这条还在列表里。
+     * 与 [notifyVideoSelectionChanged] 一样只刷这一行（封面用 DiskCacheStrategy.NONE，整屏重绑会闪）。
+     */
+    fun notifyVideoDurationChanged(video: LocalVideo) {
+        val videoIndex = videoList.indexOfFirst { it === video }
+        if (videoIndex < 0) return
+        val position = flatItems.indexOfFirst { it.type == TYPE_VIDEO_ITEM && it.videoIndex == videoIndex }
         if (position >= 0) notifyItemChanged(position)
     }
 
@@ -816,6 +833,9 @@ class CacheListAdapter(
         val extra: TextView = itemView.findViewById(R.id.text_extra)
         val cover: ImageView = itemView.findViewById(R.id.img_cover)
 
+        /** 封面右下角的时长角标（26.11.29）。布局里新增的，找不到就当没有，不抛。 */
+        val duration: TextView? = itemView.findViewById(R.id.text_duration)
+
         @SuppressLint("SetTextI18n")
         fun showVideo(video: LocalVideo) {
             title.text = video.title
@@ -835,6 +855,25 @@ class CacheListAdapter(
                     if (!externalFolder.isNullOrEmpty()) " · " + externalFolder else ""
             } else ""
             extra.text = size + qualityTag + pageTag + externalTag
+
+            // 时长角标（26.11.29）：与在线卡片共用同一个开关、同一套样式。
+            // 合集取各页之和，且**要求每页都探到了**才显示（见 LocalVideo.totalDurationSeconds）——
+            // 只把探到的几页加起来会比真实值短一截，比不显示更容易误导。
+            // holder 会复用，所以两条分支都必须显式设置可见性。
+            val seconds = if (SharedPreferencesUtil.getBoolean(
+                    SettingsKeys.SHOW_VIDEO_DURATION,
+                    SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
+                )
+            ) video.totalDurationSeconds() else 0L
+            duration?.let { badge ->
+                if (seconds > 0L) {
+                    badge.text = DurationText.format(seconds)
+                    badge.visibility = View.VISIBLE
+                } else {
+                    badge.visibility = View.GONE
+                }
+            }
+
             try {
                 GlideUtil.with(cover).asDrawable().load(video.cover)
                     .apply(GlideUtil.thumbOptions(cover))

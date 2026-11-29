@@ -47,11 +47,14 @@ import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
+import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.PageOrderStore
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
@@ -161,6 +164,29 @@ open class LocalListActivity : InstanceActivity() {
     private val folderList = ArrayList<VideoFolder>()
     private val videoList = ArrayList<LocalVideo>()
     private var adapter: CacheListAdapter? = null
+
+    /**
+     * 这一轮扫描里「时长还不知道」的文件，等列表画完再排后台探测（26.11.29，见 [fillDurations]）。
+     *
+     * 只在 [loadData] 那个后台线程里读写：扫描时登记、末尾一次性取走，没有跨线程问题。
+     */
+    private val pendingDurationProbes = ArrayList<DurationProbe>()
+
+    /**
+     * 一条待探测时长的缓存文件。
+     *
+     * @param video 扫描出来的那条条目。探回来时按**对象身份**在 [videoList] 里找回它
+     *        （列表可能已被重扫换掉，见 [fillDurations]），不能用标题或下标
+     * @param pageIndex 第几页（单文件条目恒为 0）
+     * @param file 真正要读的那份媒体文件（DASH 双文件时是视频流）
+     * @param persist false = 这一页在别的分支的缓存根上，只许进私有索引，一个字节都不能往那边写
+     */
+    private class DurationProbe(
+        val video: LocalVideo,
+        val pageIndex: Int,
+        val file: File,
+        val persist: Boolean
+    )
 
     /**
      * 本页展示的文件夹名；空串表示这是缓存顶层页。
@@ -457,6 +483,8 @@ open class LocalListActivity : InstanceActivity() {
         // 记下扫描开始时的缓存改动版本：扫描期间 / 之后别处改了文件，回来时好重扫（反馈 #162）
         cacheVersionAtLoad = CacheChangeSignal.snapshot()
         videoList.clear()
+        // 上一轮扫描登记的探测请求随列表一起作废（它们指向的条目已经不在这个列表里了）
+        pendingDurationProbes.clear()
         // 文件夹页整页只显示这一个夹的条目，全量扫等于把机器上所有缓存的目录都 stat + 读一遍
         // 元数据：夹多、缓存多时每次点进来都要卡几秒（反馈 #211）。所以夹页只扫记录里属于本夹的
         // 那些目录名（见 folderScanTitles）；缓存根页仍全量扫。
@@ -551,6 +579,52 @@ open class LocalListActivity : InstanceActivity() {
         // 整页扫完再排后台重封装（反馈 #231）：这一步不阻塞、不改上面的列表
         Logu.i("cache-page", "loadData 完成 条目数=" + videoList.size + " 后台重封装=" + pendingAudioRepairDirs.size)
         flushAudioRepairs(root)
+        // 列表已经可以看了，时长再慢慢补（26.11.29）
+        fillDurations()
+    }
+
+    /**
+     * 把这一轮扫描里「时长还不知道」的文件排进后台串行探测（26.11.29，卡片时长功能）。
+     *
+     * 探测要打开视频文件读容器头，几十条缓存一起在主线程读会直接卡住列表，所以：
+     *
+     * - 扫的时候先用 [LocalDurationStore.cachedSeconds] 查一次（查表 + 偶尔读个小 JSON），
+     *   老缓存第二次进来就都命中了；
+     * - 剩下的等列表画出来之后才交给 [CenterThreadPool]，**一次一个文件串行**读，
+     *   读完一条回填一条，只刷那一行（[CacheListAdapter.notifyVideoDurationChanged]）。
+     *
+     * 开关关着时整批跳过：用户不要这个角标，就没必要为了它把所有缓存文件读一遍。
+     */
+    private fun fillDurations() {
+        if (pendingDurationProbes.isEmpty()) return
+        val jobs = ArrayList(pendingDurationProbes)
+        pendingDurationProbes.clear()
+        if (!SharedPreferencesUtil.getBoolean(
+                SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
+            )
+        ) {
+            Logu.i("cache-page", "时长探测跳过：卡片时长开关关着")
+            return
+        }
+        Logu.i("cache-page", "开始后台探测时长，待探=" + jobs.size)
+        CenterThreadPool.run {
+            var probed = 0
+            for (job in jobs) {
+                val seconds = LocalDurationStore.probeAndStore(job.file, job.persist)
+                if (seconds <= 0L) continue
+                probed++
+                CenterThreadPool.runOnUiThread {
+                    // 扫描之后列表可能已被重扫整份换掉：对象还在才回填，否则改的是一份没人看的对象
+                    if (!videoList.contains(job.video)) return@runOnUiThread
+                    val durations = job.video.durationList
+                        ?: ArrayList<Long>().also { job.video.durationList = it }
+                    while (durations.size <= job.pageIndex) durations.add(0L)
+                    durations[job.pageIndex] = seconds
+                    adapter?.notifyVideoDurationChanged(job.video)
+                }
+            }
+            Logu.i("cache-page", "时长探测完成，成功=" + probed + "/" + jobs.size)
+        }
     }
 
     /**
@@ -660,6 +734,8 @@ open class LocalListActivity : InstanceActivity() {
                 localVideo.videoFileList = ArrayList()
                 localVideo.sizeList = ArrayList()
                 localVideo.qualityList = ArrayList()
+                // 每页时长（26.11.29）：与 pageList 同下标，扫描时能直接读到的先填上
+                localVideo.durationList = ArrayList()
                 // 每页落在哪个根（反馈 #217）：合集可能一半在本机根、一半在别的分支的旧缓存根里
                 localVideo.pageRootList = ArrayList()
 
@@ -695,6 +771,14 @@ open class LocalListActivity : InstanceActivity() {
                     localVideo.lastModified = mediaFile.lastModified()
                     localVideo.videoFileList.add(mediaFile.toString())
                     localVideo.danmakuFileList.add(danmakuFile.toString())
+                    // 时长（26.11.29）：先读扫盘索引 / 同目录元数据，都没有就排后台探测
+                    val mediaSeconds = LocalDurationStore.cachedSeconds(mediaFile)
+                    localVideo.durationList?.add(mediaSeconds)
+                    if (mediaSeconds <= 0L) {
+                        pendingDurationProbes.add(
+                            DurationProbe(localVideo, 0, mediaFile, externalRoot == null)
+                        )
+                    }
 
                     // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表供播放器使用
                     if (videoFile.exists() && audioFile.exists() && mediaFile == videoFile) {
@@ -756,6 +840,14 @@ open class LocalListActivity : InstanceActivity() {
                             }
                             localVideo.videoFileList.add(pageMediaFile.toString())
                             localVideo.danmakuFileList.add(pageDanmakuFile.toString())
+                            // 每页各自的时长（26.11.29）：合集卡片显示的是这些值的和
+                            val pageSeconds = LocalDurationStore.cachedSeconds(pageMediaFile)
+                            localVideo.durationList?.add(pageSeconds)
+                            if (pageSeconds <= 0L) {
+                                pendingDurationProbes.add(
+                                    DurationProbe(localVideo, localVideo.pageList.size - 1, pageMediaFile, externalRoot == null)
+                                )
+                            }
 
                             // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表
                             if (pageVideoFile.exists() && pageAudioFile.exists() && pageMediaFile == pageVideoFile) {
