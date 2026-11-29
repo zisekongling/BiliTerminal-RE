@@ -101,7 +101,8 @@
   - **为此补的单测**：`namedGroupIndex()` 是手写解析器，改成 `internal` 并补 4 个用例（普通组计数、非捕获组不占序号、断言/字符类/逃逸、名字缺失与 `(?<x` 未闭合返回 null）；`AnimeRuleCssTest` 18 → 22 例。
   - **L0（26.11.28 本机，含 private 编译）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL；**320 suites / 3490 用例 / 0 失败 / 0 错误**（原 3486，+4）。
   - **lint `[NewApi]` 收敛**：24 条 → 20 条（`DownloadProgressStore` 那 4 条随类型改写消失）→ 本轮六处修完再降到 **5 条**，剩下全是不可达或已被挡住：`PlayerActivity.kt:5718` 的 `MediaSession.Callback`（`initMediaSession()` 首行 `SDK_INT < LOLLIPOP` 就 return）、`PlayerArcProgressView.kt:243` / `PlayerNewProgressRenderer.kt:179` / `SeekThumbView.kt:68`（三个绘图类只在 `PlayerNewUiController` 里构造，而它被 `PlayerActivity.kt:1786 if (PlayerUiSwitch.isNewUiEnabled())` 挡着，`PlayerUiSwitch.EXPERIMENT_ENABLED = false`）。
-  - **未验证（L2，交人工）**：4.4 上开「玻璃风格」后卡片观感、4.4 上短视频页的上色与按压反馈（本轮只保证不崩，观感无法从日志读出）。
+  - **4.4 实跑（26.11.29，AVD poc19 / API 19 / x86）**：三处公开改动的可达性逐个实测——`GlassStyle.applyCardBackground` 经 菜单「搜索」→ 输入 bili → 左滑到「搜索-用户」（`adapter/user/UserListAdapter.kt:40`）真实执行，prefs `ui_glass_components=true` 时渲染 9 张卡、无 FATAL；**反向对照**把那一行临时改成无卫语句的 `view.elevation = 0f`，同一路径立刻 `java.lang.NoSuchMethodError: android.view.View.setElevation`（被上层 catch 成「错误：…」提示），改回卫语句重编后不再出现 ⇒ 挡住崩溃的正是这道 SDK 判断。`ShortVideoNewUi` 在 4.4 上**不可达**：`activity/video/ShortVideoPlayerActivity.kt:449-455` 按 `PlayerUiSwitch.isNewUiEnabled()` 选 `fragment_short_video_page_new`，而 `PlayerUiSwitch.EXPERIMENT_ENABLED = false` ⇒ 老布局没有 `shortNewControls`、`:933` 直接 `return null`；短视频页本身能正常播放（日志 `Fetched 4 items (degraded=true)`、`画面尺寸: 360x640`），但那三处上色改动不会被构造到。`HighEnergyProgressBar` 的标记笔触要视频带高能/赞助片段才触发，本轮未在设备上命中（改法是 API 1 重载，4.4 上不会抛）。
+  - **未验证（L2，交人工）**：4.4 上开「玻璃风格」后卡片观感、4.4 上短视频页的上色与按压反馈（本轮只保证不崩，观感无法从日志读出）；带高能/赞助片段的视频在 4.4 上进度条标记的观感。
 - **26.11.28 外部缓存迁移后条目名变成容器名、只剩封面（反馈 #321）**：
   - **来路**：用户 #321「使用缓存迁移后，只迁移了文件夹名字与封面，而且 2 个缓存文件夹都在 media 下」。
   - **复现（AVD Android 15，在 `Android/media/` 下造假分支目录后走真实迁移流程）**：
