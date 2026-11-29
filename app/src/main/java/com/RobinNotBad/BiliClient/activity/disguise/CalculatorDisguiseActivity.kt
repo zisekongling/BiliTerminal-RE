@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.disguise
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -35,6 +36,9 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
 
     private lateinit var display: TextView
 
+    /** 每个键的原始字号（px）。缩放系数每次都乘在它上面，重复调用不会累积。 */
+    private val baseTextSizes = HashMap<TextView, Float>()
+
     /** 当前输入的表达式（同时就是"暗号"的比对对象）。 */
     private var expression: String = ""
 
@@ -48,6 +52,7 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
         display = findViewById(R.id.disguise_display)
         bindKeypad(findViewById(R.id.disguise_keypad))
         applyDisguiseRoundPadding(findViewById(R.id.disguise_root))
+        fitTextSizes()
         render()
     }
 
@@ -151,5 +156,59 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 让字号跟着实际可用高度走（反馈 #329「按钮过小且数字被遮挡」）。
+     *
+     * 布局是按 weight 死比例切的，而手表屏从 200dp 到 400dp 都有：小屏上每行只剩 ~33dp，
+     * 19sp 的字会顶出按键、被裁掉一截。系数由 [CalculatorTextScale] 算，这里只负责在键盘
+     * 尺寸变化时套用它。
+     */
+    private fun fitTextSizes() {
+        val keypad = findViewById<ViewGroup>(R.id.disguise_keypad)
+        keypad.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (isFinishing || isDestroyed) return@addOnLayoutChangeListener
+            if (bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+            applyTextScale(keypad)
+        }
+        keypad.post { applyTextScale(keypad) }
+    }
+
+    /**
+     * 按键盘当前高度套用字号系数。
+     *
+     * 系数本身由 [CalculatorTextScale] 算（那边可单测）；这里只负责取尺寸、缓存原始字号、
+     * 递归套到每个键上。
+     */
+    private fun applyTextScale(keypad: ViewGroup) {
+        if (isFinishing || isDestroyed) return
+        val rowHeightPx = keypad.height / ROW_COUNT.toFloat()
+        if (rowHeightPx <= 0f) return
+        val density = resources.displayMetrics.density
+        if (density <= 0f) return
+        val scale = CalculatorTextScale.fit(rowHeightPx, density)
+        if (scale >= 1f) return
+        scaleTextSize(keypad, scale)
+        val baseDisplay = baseTextSizes.getOrPut(display) { display.textSize }
+        display.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDisplay * scale)
+    }
+
+    private fun scaleTextSize(group: ViewGroup, scale: Float) {
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child is ViewGroup) {
+                scaleTextSize(child, scale)
+                continue
+            }
+            val text = child as? TextView ?: continue
+            val base = baseTextSizes.getOrPut(text) { text.textSize }
+            text.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * scale)
+        }
+    }
+
+    private companion object {
+        /** 键盘行数：与布局里 keypad 下的子 LinearLayout 数量一致。 */
+        const val ROW_COUNT = 5
     }
 }

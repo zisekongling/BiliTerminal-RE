@@ -2306,6 +2306,8 @@
   - **L0（26.11.28 本机实测，集成分支 `integrate/pr-stack-20261128`）**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` + `:app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 1m 19s**；两 flavor 各 **295 套件 / 3212 用例 / 0 失败 0 错误**。中途一次编译失败（`Unresolved reference 'd'` / `'s'`）是 `%1$d` 写进 Kotlin 字符串没转义，已记 `docs/architecture-map.md` §7.77。
   - **未验证（L2）**：榜单三榜在真机方屏 / 圆屏上的排版与能否翻页；播放器缩略图的观感——总闸 `PlayerUiSwitch.EXPERIMENT_ENABLED` 现为 `false`，正式包不发请求也看不到。
 
+- **26.11.29 伪装计算器字号跟着屏幕高度自适应（反馈 #329「按钮过小且数字被遮挡」）**：布局 `activity_disguise_calculator.xml` 纯静态切比例（display `weight 1.1` / keypad `weight 3.6` 五五分五行），字号全写死在 `styles_disguise.xml`（数字 19sp / 运算符 20sp / 功能键 17sp），所以屏越小每行越挤——反馈者那档 450×450 密集屏上单行只剩 ~33dp，19sp 的字顶出按键被裁一截。**修法**：新增纯函数 `activity/disguise/CalculatorTextScale.kt`（`fit(rowHeightPx, density)`，以「单行 44dp」为设计基准，**只缩不放**，下限 0.7），`CalculatorDisguiseActivity.fitTextSizes()` 用 `addOnLayoutChangeListener` 在键盘高度变化时套用；原始字号缓存在 `baseTextSizes`（每次乘在原始值上，重复触发不会累积），三档字号的相对关系不变。大屏 `scale=1.0` 时直接 `return`，一个像素都不动。**L0（26.11.29 本机实测）**：`:app:assembleDebug` + 两 flavor `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿，standard **3660 用例 / 0 失败**（含新增 `CalculatorTextScaleTest` 7 例：基准不缩 / 宽松不放大 / 按比例缩 / 极端屏夹 0.7 / 非法入参返回 1 / 系数与密度无关 / 用户那档屏缩完 19sp 仍 ≥13sp）。**L1（MuMu，2160×3840px @ 960dpi = 360×640dp）**：键位 `510×563`（与改动前逐像素一致，证明大屏无回归），`input tap` 点数字键 7 后 display 从 `0` 变 `7`（可交互）。**未验证（L2，依据是画面）**：225dp 级小屏上的实际观感——数字是否不再被裁、0.7 倍下限是否仍可按准。**踩坑记录**：MuMu 上用 `wm size 900x900` / `450x450` 做分辨率 override 会让本布局测量崩塌（display 吃满全屏、所有按键 bounds 全 `[0,0][0,0]`，改动前后一致，与 `applyDisguiseRoundPadding` 读的是 `physicalScreenSizePx` 而非 override 后的尺寸有关），所以小屏行为只能靠单测覆盖，别再用 override 复现。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）
