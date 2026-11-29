@@ -53,8 +53,11 @@ import okhttp3.OkHttpClient;
  * 用 {@link TrustManagerFactory#init(KeyStore)} 合并后得到的是平台标准实现，两种接口都支持。
  * 网络安全配置在本应用里只管明文白名单，OkHttp 判明文不依赖 TrustManager，所以不受影响。
  *
- * <p><b>作用范围</b>：只给 {@link UpdateManager} 自己的 OkHttpClient 用（更新检查 / 内测包 / 下载）。
- * 带登录 Cookie 的 B 站主客户端（{@link NetWorkUtil}）保持系统默认，不扩大信任面。
+ * <p><b>作用范围</b>：{@link UpdateManager} 自己的 OkHttpClient（更新检查 / 内测包 / 下载），
+ * 以及 <b>只限 Android 4.4（API 19）</b> 的主客户端 {@link NetWorkUtil}——4.4 的系统证书库里同样没有
+ * ISRG Root X1，自建服务（反馈 / 公告 / 用量上报，域名 rebiliterminal.zsapp.asia）在 4.4 上会报
+ * {@code Trust anchor for certification path not found}（26.11.29 在 4.4 模拟器上实测）。
+ * 5.0+ 的主客户端仍保持系统默认，不扩大信任面。
  *
  * <p>任何一步失败都返回 null，调用方原样用系统默认——宁可退回旧行为，也不能让更新整体不可用。
  */
@@ -85,7 +88,7 @@ public final class ExtraTrust {
     }
 
     @Nullable
-    private static X509TrustManager trustManager(@Nullable Context context) {
+    public static X509TrustManager trustManager(@Nullable Context context) {
         X509TrustManager tm = cached;
         if (tm != null || context == null) return tm;
         synchronized (ExtraTrust.class) {
@@ -96,6 +99,25 @@ public final class ExtraTrust {
                 Logu.e(TAG, "加载内置根证书失败，回落系统默认：" + e.getMessage());
             }
             return cached;
+        }
+    }
+
+    /**
+     * 合并信任的 SocketFactory，给「还要在它外面再包一层」的调用方用
+     * （例如 {@link NetWorkUtil#setOkHttpSsl} 在 Android 4.4 上要额外把 TLS 1.2 打开）。
+     * 构造失败返回 null，调用方回落系统默认。
+     */
+    @Nullable
+    public static javax.net.ssl.SSLSocketFactory socketFactory(@Nullable Context context) {
+        X509TrustManager tm = trustManager(context);
+        if (tm == null) return null;
+        try {
+            SSLContext sslContext = SSLContext.getInstance("TLS");
+            sslContext.init(null, new TrustManager[]{tm}, null);
+            return sslContext.getSocketFactory();
+        } catch (GeneralSecurityException e) {
+            Logu.e(TAG, "构造 SSLContext 失败，回落系统默认：" + e.getMessage());
+            return null;
         }
     }
 

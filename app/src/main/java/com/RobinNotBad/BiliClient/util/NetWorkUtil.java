@@ -3,8 +3,11 @@ package com.RobinNotBad.BiliClient.util;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.os.Build;
 
 import androidx.annotation.NonNull;
+
+import com.RobinNotBad.BiliClient.BiliTerminal;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -14,6 +17,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.InetAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
@@ -28,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.Inflater;
 
+import okhttp3.ConnectionSpec;
 import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
@@ -37,6 +42,7 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
+import okhttp3.TlsVersion;
 
 /**
  * 被 luern0313 创建于 2019/10/13.
@@ -303,7 +309,113 @@ public class NetWorkUtil {
      * 方法签名保留：CustomGlideModule 与本类仍按此入口构造 OkHttpClient。
      */
     public synchronized static OkHttpClient.Builder setOkHttpSsl(OkHttpClient.Builder okhttpBuilder) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            // Android 4.4（API 19）的 SSLSocket 默认只协商到 TLS 1.0/1.1，服务端关掉旧协议后握手直接失败：
+            // `SSLProtocolException: SSL handshake aborted` + `tlsv1 alert protocol version`
+            // （26.11.29 在 4.4 模拟器上实测，自建反馈服务 https://rebiliterminal.zsapp.asia 全挂）。
+            // 三处都不够用，26.11.29 在 4.4 模拟器上逐项实测：
+            // ① socket 默认只 enable TLSv1/SSLv3，服务端关掉旧协议后报 `SSL handshake aborted`
+            //    + `tlsv1 alert protocol version` —— 靠下面的 LegacyTlsSocketFactory 把 1.2/1.1 打开；
+            // ② OkHttp 自带 spec 的密码套件以 GCM 为主，而 4.4 的 supportedCipherSuites 里一个 GCM 都没有
+            //    （count=53，gcm128/gcm256 均为 false），交集只剩 CBC 又被服务端的 TLS 1.2 拒掉
+            //    （`sslv3 alert handshake failure`）—— 所以这里不限制套件，交回系统默认；
+            // ③ 4.4 的系统证书库里没有 ISRG Root X1，自建服务（Let's Encrypt 证书）报
+            //    `Trust anchor for certification path not found` —— 只在这一档接上 ExtraTrust 的合并信任。
+            ConnectionSpec legacyTls = new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                    .allEnabledCipherSuites()
+                    .tlsVersions(TlsVersion.TLS_1_2, TlsVersion.TLS_1_1, TlsVersion.TLS_1_0)
+                    .build();
+            okhttpBuilder.connectionSpecs(Arrays.asList(legacyTls, ConnectionSpec.CLEARTEXT));
+            // 光设置 ConnectionSpec 不够：OkHttp 3.12 的 ConnectionSpec.apply 是把 spec 的协议列表与
+            // socket 的 enabledProtocols 取交集，而 4.4 的 socket 默认只 enable 了 TLSv1/SSLv3，
+            // 交集算下来仍只有 TLSv1（26.11.29 在 4.4 模拟器上实测：spec 里已写 1.2，日志打出的
+            // ClientHello 依旧是 1.0）。所以要在建 socket 时就把 1.2/1.1 打开。
+            javax.net.ssl.X509TrustManager extraTrust = ExtraTrust.trustManager(BiliTerminal.context);
+            javax.net.ssl.SSLSocketFactory extraSockets = ExtraTrust.socketFactory(BiliTerminal.context);
+            if (extraTrust != null && extraSockets != null) {
+                okhttpBuilder.sslSocketFactory(new LegacyTlsSocketFactory(extraSockets), extraTrust);
+            } else {
+                // 合并信任构造失败：宁可退回系统默认（自建服务在 4.4 上会失败），也不放宽校验。
+                okhttpBuilder.sslSocketFactory(new LegacyTlsSocketFactory(
+                        (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault()));
+            }
+        }
         return okhttpBuilder;
+    }
+
+    /**
+     * 只在 API 19（Android 4.4）上用：建 SSLSocket 时把 TLS 1.2/1.1 打开。
+     *
+     * <p>4.4 的 SSLSocket 支持 TLS 1.2，但默认只 enable 到 TLSv1；而 OkHttp 的 ConnectionSpec
+     * 是把 spec 的协议与 socket 已 enable 的协议取交集，交不出「本来没 enable 的协议」，
+     * 于是服务端只要关掉 TLS 1.0 就握手失败（{@code tlsv1 alert protocol version}）。
+     * 在这里提前 enable，OkHttp 的交集才有 1.2 可选。
+     *
+     * <p>只动协议版本，证书校验、主机名校验一律交给上层（系统默认或 {@link ExtraTrust}）。
+     */
+    private static final class LegacyTlsSocketFactory extends javax.net.ssl.SSLSocketFactory {
+
+        private static final String[] WANTED = {"TLSv1.2", "TLSv1.1", "TLSv1"};
+
+        private final javax.net.ssl.SSLSocketFactory delegate;
+
+        LegacyTlsSocketFactory(javax.net.ssl.SSLSocketFactory delegate) {
+            this.delegate = delegate;
+        }
+
+        private Socket enable(java.net.Socket raw) {
+            if (!(raw instanceof javax.net.ssl.SSLSocket)) return raw;
+            javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) raw;
+            java.util.List<String> supported = Arrays.asList(socket.getSupportedProtocols());
+            java.util.List<String> enabled = new java.util.ArrayList<>();
+            for (String protocol : WANTED) {
+                if (supported.contains(protocol)) enabled.add(protocol);
+            }
+            if (!enabled.isEmpty()) socket.setEnabledProtocols(enabled.toArray(new String[0]));
+            return socket;
+        }
+
+        @Override
+        public String[] getDefaultCipherSuites() {
+            return delegate.getDefaultCipherSuites();
+        }
+
+        @Override
+        public String[] getSupportedCipherSuites() {
+            return delegate.getSupportedCipherSuites();
+        }
+
+        @Override
+        public Socket createSocket() throws IOException {
+            return enable(delegate.createSocket());
+        }
+
+        @Override
+        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            return enable(delegate.createSocket(s, host, port, autoClose));
+        }
+
+        @Override
+        public Socket createSocket(String host, int port) throws IOException {
+            return enable(delegate.createSocket(host, port));
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, java.net.InetAddress localHost, int localPort)
+                throws IOException {
+            return enable(delegate.createSocket(host, port, localHost, localPort));
+        }
+
+        @Override
+        public Socket createSocket(java.net.InetAddress host, int port) throws IOException {
+            return enable(delegate.createSocket(host, port));
+        }
+
+        @Override
+        public Socket createSocket(java.net.InetAddress address, int port, java.net.InetAddress localAddress,
+                int localPort) throws IOException {
+            return enable(delegate.createSocket(address, port, localAddress, localPort));
+        }
     }
 
     /**
