@@ -8140,7 +8140,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             source = playQueue?.source ?: detectQueueSource(),
             pageIndex = currentPageIndex,
             hasQueueToken = playQueue != null && playQueue!!.size > 1,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = System.currentTimeMillis(),
+            // 本地/缓存会话记下「哪个目录」——首页「继续播放」靠它现场重建条目（反馈 #324）。
+            // 在线会话留空，buildResumeIntent 走原来的 aid/cid 路径。
+            localMediaDir = if (isOnlineVideo) "" else (this.localMediaDir?.absolutePath ?: ""),
+            localReadOnly = !isOnlineVideo && externalReadOnly
         )
     }
 

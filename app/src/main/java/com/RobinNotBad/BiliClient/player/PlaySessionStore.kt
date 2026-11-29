@@ -32,7 +32,23 @@ data class PlaySession(
      * 放在参数表**末尾**是有意的：它与 [epid] 同为 `Long`，将来谁写一次位置传参就会把 epid
      * 静默塞进作者字段（编译不报错）。末尾与文本 / Parcel 的追加顺序也一致。
      */
-    val uploaderMid: Long = 0L
+    val uploaderMid: Long = 0L,
+    /**
+     * 本地/缓存视频：正在播的那个文件所在的目录（绝对路径），空串 = 不是本地会话。
+     *
+     * 存**目录**而不是文件：DASH 未合并的缓存在同一目录里是 video.mp4 + audio.m4a 两份，
+     * 合并临时文件、换画质重下也都在同一目录里换名字。还原时由 [LocalCacheScanner.readEntry]
+     * 现场重读该目录，目录一消失这条入口就该失效（反馈 #324）。
+     *
+     * 与 [pageIndex] 无关：多 P 缓存里每一页本来就是一个独立目录，目录本身就是定位。
+     */
+    val localMediaDir: String = "",
+    /**
+     * 这个目录是不是**别的分支的缓存根**（见 LocalVideo.externalRoot）：只播，不往那边写续播位置。
+     *
+     * 播放器只在 Intent 里收到一个同名的布尔 extra，拿不到根路径，所以这里也只记结果。
+     */
+    val localReadOnly: Boolean = false
 ) {
     fun isMeaningful(): Boolean = positionMs > 0L || cid > 0L || aid > 0L || epid > 0L
 }
@@ -62,6 +78,10 @@ object PlaySessionCodec {
         // 老版本写下的 15 段文本仍然能按前 15 段正确解析，只是读不到作者（回落 0）。
         // 插到标题之前会让老文本的标题被当成数字解析，标题静默丢失。
         sb.append('\t').append(session.uploaderMid)
+        // 同理，本地字段继续往后追加（第 17/18 段）。老文本只有 16 段或更少，
+        // decode 读不到就落到默认值（非本地会话），不会把标题当路径读。
+        sb.append('\t').append(escape(session.localMediaDir))
+        sb.append('\t').append(if (session.localReadOnly) 1 else 0)
         return sb.toString()
     }
 
@@ -85,12 +105,15 @@ object PlaySessionCodec {
         val title = unescape(parts[14])
         // 老会话没有这一段：缺了当 0（作者未知），播放器会按 aid 现查一次
         val uploaderMid = parts.getOrNull(15)?.toLongOrNull() ?: 0L
+        // 第 17/18 段（反馈 #324）：老会话没有，缺了就是「不是本地会话」
+        val localMediaDir = unescape(parts.getOrNull(16) ?: "")
+        val localReadOnly = parts.getOrNull(17) == "1"
         return PlaySession(
             aid = aid, cid = cid, mid = mid, uploaderMid = uploaderMid, epid = epid, seasonId = seasonId,
             seasonType = seasonType, type = type, title = title,
             positionMs = positionMs.coerceAtLeast(0L), durationMs = durationMs.coerceAtLeast(0L),
             source = source, pageIndex = pageIndex, hasQueueToken = hasQueueToken,
-            updatedAt = updatedAt
+            updatedAt = updatedAt, localMediaDir = localMediaDir, localReadOnly = localReadOnly
         )
     }
 

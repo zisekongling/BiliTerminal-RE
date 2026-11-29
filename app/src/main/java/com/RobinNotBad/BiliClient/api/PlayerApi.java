@@ -23,6 +23,7 @@ import com.RobinNotBad.BiliClient.model.Subtitle;
 import com.RobinNotBad.BiliClient.model.SubtitleLink;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore;
+import com.RobinNotBad.BiliClient.player.LocalResumeSource;
 import com.RobinNotBad.BiliClient.player.PlaySession;
 import com.RobinNotBad.BiliClient.player.PlaySessionStore;
 import com.RobinNotBad.BiliClient.player.PlayUrlFallbackPolicy;
@@ -874,6 +875,19 @@ public class PlayerApi {
         // 会话太旧（超过 7 天）也不再提示：位置早就不作数了
         if (session.getUpdatedAt() > 0L
                 && System.currentTimeMillis() - session.getUpdatedAt() > 7L * 24L * 60L * 60L * 1000L) return null;
+
+        // 本地/缓存会话不能走下面那条 PlayerData + JumpToPlayerActivity 的路：跳转页只会按 aid
+        // 调 getVideo/getBangumi 现取流，而缓存文件没有 aid 可查，进去必然播不到东西（反馈 #324）。
+        // 这里直接按目录重建条目、构造播放器 Intent；目录已被删/清空时还原器返回 null，
+        // 顺手把会话清掉，免得首页挂着一个点不开的「继续播放」。
+        if (session.getType() == PlayerData.TYPE_LOCAL) {
+            Intent localIntent = LocalResumeSource.INSTANCE.buildIntent(context, session);
+            if (localIntent == null) {
+                PlaySessionStore.INSTANCE.clear();
+                Logu.i("继续播放", "本地缓存会话已失效（目录或文件不在了），已清除");
+            }
+            return localIntent;
+        }
 
         PlayerData data = new PlayerData();
         data.aid = session.getAid();
