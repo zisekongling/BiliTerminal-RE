@@ -3511,6 +3511,8 @@
     <string name="text_myspace_load_reason_network">网络异常</string>
     <string name="text_myspace_load_reason_parse">数据解析失败</string>
     <string name="text_myspace_load_reason_no_data">登录可能已失效</string>
+    <!-- 反馈 #328：风控 / 接口拒绝（code≠0 且不是 -101）不是掉登录，别让用户以为自己被登出了。 -->
+    <string name="text_myspace_load_reason_rejected">请求被拒绝，稍后再试</string>
     <string name="text_myspace_load_reason_unknown">未知错误</string>
     <!-- 播放器缩放诊断（反馈 #128 / #102）：开关沿用「互动视频调试」，关掉时一行都不打、也不显示额外的入口。
          设置里那一行「复制播放器诊断信息」把状态快照拼成一段文本进剪贴板，用户直接贴给开发者。 -->

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import com.RobinNotBad.BiliClient.api.BiliApiException
 import org.json.JSONException
 import java.io.IOException
 
@@ -10,12 +11,13 @@ import java.io.IOException
  * 请求一失败就永远停在「加载中...」，用户只看到无限转圈，既不知道为什么、也没有重试入口。
  * 现在失败会落到卡片上的「加载失败，点我重试」，这里负责「异常 / 空数据 → 原因」与「原因 → 文案」。
  *
- * 只区分**用户据此能采取不同动作**的几类：网络不通 → 检查网络；接口没给账号数据（未登录 /
- * code≠0 / 风控降级）→ 重新登录；解析失败、其它 → 稍后重试。
+ * 只区分**用户据此能采取不同动作**的几类：网络不通 → 检查网络；服务端明确要求登录（-101）→
+ * 重新登录；请求被拒绝（-352/-412 风控或其它 code≠0）、解析失败、其它 → 稍后重试。
  *
- * 不细分 B 站错误码：`UserInfoApi.getCurrentUserInfo()` 不把 code 透出来，data 缺失时返回
- * `mid=0` 的占位对象（`new UserInfo(0, "加载失败", …)`）并且**不抛异常**，所以「没拿到账号数据」
- * 只能用 `mid <= 0` 判断，这里用 `e == null` 表示这种情形。
+ * 错误码来自 `api/BiliApiException`：`UserInfoApi.getCurrentUserInfo()` 在 data 缺失且 code≠0 时
+ * 抛出它（见反馈 #328——用户没退出登录，却被告知退出登录了：风控响应被当成了掉登录）。
+ * **只有 -101 才算真掉登录**，其余 code 都是「这一次请求被拒绝」，给重试而不是给登录页。
+ * code==0 却没有 data 时 API 层仍返回 `mid=0` 的占位对象且不抛异常，那种情形用 `e == null` 表示。
  */
 object MySpaceLoadErrorText {
 
@@ -27,12 +29,18 @@ object MySpaceLoadErrorText {
         /** 响应解析失败（`JSONException`）。 */
         PARSE,
 
-        /** 请求没抛异常，但接口没给账号数据：未登录（-101）、code≠0 或风控降级。 */
+        /** 真掉登录（code = -101），或者请求没抛异常但接口没给账号数据。 */
         NO_DATA,
+
+        /** 请求被服务端拒绝的其它 code（-352/-412 风控、普通业务错误）：这一次没成，但登录态还在。 */
+        REJECTED,
 
         /** 其它异常（未预期的运行时异常）。 */
         UNKNOWN
     }
+
+    /** 接口「要求登录」的错误码：只有它才算真掉登录，其余 code 一律按「请求被拒绝」处理。 */
+    const val CODE_NEED_LOGIN = -101
 
     /**
      * 把加载时抛出的异常归类。
@@ -42,6 +50,9 @@ object MySpaceLoadErrorText {
     @JvmStatic
     fun reasonOf(e: Throwable?): Reason = when (e) {
         null -> Reason.NO_DATA
+        // 必须排在 IOException / else 之前：拿到了 code 就比「未知错误」具体得多，
+        // 只有 -101 是真掉登录（反馈 #328：风控 -352/-412 曾被说成「登录可能已失效」）。
+        is BiliApiException -> if (e.code == CODE_NEED_LOGIN) Reason.NO_DATA else Reason.REJECTED
         is IOException -> Reason.NETWORK
         is JSONException -> Reason.PARSE
         else -> Reason.UNKNOWN
@@ -58,6 +69,7 @@ object MySpaceLoadErrorText {
         Reason.NETWORK -> "网络异常"
         Reason.PARSE -> "数据解析失败"
         Reason.NO_DATA -> "登录可能已失效"
+        Reason.REJECTED -> "请求被拒绝，稍后再试"
         Reason.UNKNOWN -> "未知错误"
     }
 
@@ -80,7 +92,7 @@ object MySpaceLoadErrorText {
     @JvmStatic
     fun tapActionOf(reason: Reason): TapAction = when (reason) {
         Reason.NO_DATA -> TapAction.LOGIN
-        Reason.NETWORK, Reason.PARSE, Reason.UNKNOWN -> TapAction.RETRY
+        Reason.NETWORK, Reason.PARSE, Reason.REJECTED, Reason.UNKNOWN -> TapAction.RETRY
     }
 
     /**

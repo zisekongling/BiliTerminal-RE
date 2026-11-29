@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import com.RobinNotBad.BiliClient.api.BiliApiException
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -16,7 +17,11 @@ import java.net.SocketTimeoutException
  * 这里守的是反馈 #163 里最容易静默出错的几条：
  * 接口「没给数据」是**不抛异常**的（`UserInfoApi` 返回 mid=0 的占位对象），必须和网络异常分开，
  * 否则掉登录的人看到的还是「网络异常」这种没用的提示；反过来，超时/连接失败都算网络问题，
- * 别被归成「未知错误」。文案侧只断言「四类各有各的说法」，具体措辞改 strings.xml 不影响这里。
+ * 别被归成「未知错误」。
+ *
+ * 反馈 #328 之后多守一条：接口回 code≠0 时抛 `BiliApiException`，**只有 -101 算掉登录**，
+ * -352/-412 之类的风控/拒绝必须走「请求被拒绝」给重试，不能再告诉用户「登录可能已失效」。
+ * 文案侧只断言「每类各有各的说法」，具体措辞改 strings.xml 不影响这里。
  */
 class MySpaceLoadErrorTextTest {
 
@@ -74,11 +79,66 @@ class MySpaceLoadErrorTextTest {
     }
 
     @Test
+    fun reasonOf_apiErrorCode_separatesNeedLoginFromRejected() {
+        // 反馈 #328：用户没退出登录却被告知「登录可能已失效」——风控响应被当成了掉登录。
+        assertEquals(
+            "只有 -101 是真掉登录",
+            MySpaceLoadErrorText.Reason.NO_DATA,
+            MySpaceLoadErrorText.reasonOf(BiliApiException(MySpaceLoadErrorText.CODE_NEED_LOGIN, "账号未登录"))
+        )
+        listOf(-352, -412, 22015, -400).forEach { code ->
+            assertEquals(
+                "code=$code 只是这一次被拒了，登录态还在，不能说成掉登录",
+                MySpaceLoadErrorText.Reason.REJECTED,
+                MySpaceLoadErrorText.reasonOf(BiliApiException(code, "风控校验失败"))
+            )
+        }
+    }
+
+    @Test
+    fun reasonOf_apiErrorCode_winsOverGenericRuntimeException() {
+        // BiliApiException 是 RuntimeException，别被后面的 else 分支吞成「未知错误」
+        assertNotEquals(
+            MySpaceLoadErrorText.Reason.UNKNOWN,
+            MySpaceLoadErrorText.reasonOf(BiliApiException(-352, "风控校验失败"))
+        )
+    }
+
+    @Test
+    fun tapActionOf_rejected_retriesInsteadOfLogin() {
+        val reason = MySpaceLoadErrorText.reasonOf(BiliApiException(-412, "请求被拦截"))
+        assertEquals(
+            "登录态还在，重试才有意义；跳登录页会把用户真的赶去重新登录",
+            MySpaceLoadErrorText.TapAction.RETRY,
+            MySpaceLoadErrorText.tapActionOf(reason)
+        )
+    }
+
+    @Test
+    fun textOf_rejected_doesNotClaimSessionExpired() {
+        val text = MySpaceLoadErrorText.textOf(MySpaceLoadErrorText.Reason.REJECTED)
+        assertTrue("被拒绝的文案不能提「登录」，否则又变成 #328 那类误报：$text", !text.contains("登录"))
+        assertNotEquals(
+            "别和真掉登录说成同一句",
+            MySpaceLoadErrorText.textOf(MySpaceLoadErrorText.Reason.NO_DATA),
+            text
+        )
+    }
+
+    @Test
     fun textOf_eachReasonHasItsOwnText() {
         val texts = MySpaceLoadErrorText.Reason.entries.map { MySpaceLoadErrorText.textOf(it) }
-        assertEquals("四类原因要各有一句，不能有空的", 4, texts.size)
+        assertEquals(
+            "每类原因要各有一句，不能有空的",
+            MySpaceLoadErrorText.Reason.entries.size,
+            texts.size
+        )
         texts.forEach { assertTrue("原因文案不能为空", it.isNotBlank()) }
-        assertEquals("四类原因的文案必须互不相同", 4, texts.toSet().size)
+        assertEquals(
+            "每类原因的文案必须互不相同",
+            MySpaceLoadErrorText.Reason.entries.size,
+            texts.toSet().size
+        )
     }
 
     @Test
@@ -134,7 +194,7 @@ class MySpaceLoadErrorTextTest {
         val actions = MySpaceLoadErrorText.Reason.entries.map { MySpaceLoadErrorText.tapActionOf(it) }
         assertEquals("每个原因都要有动作，不能漏", MySpaceLoadErrorText.Reason.entries.size, actions.size)
         assertEquals(
-            "只有「没拿到账号数据」该跳登录，其余三类都该重试",
+            "只有「没拿到账号数据」该跳登录，其余的都该重试",
             1,
             actions.count { it == MySpaceLoadErrorText.TapAction.LOGIN }
         )

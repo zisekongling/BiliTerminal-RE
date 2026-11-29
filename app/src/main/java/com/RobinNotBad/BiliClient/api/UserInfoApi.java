@@ -163,7 +163,13 @@ public class UserInfoApi {
             long next_exp = level_exp.getLong("next_exp");
 
             return new UserInfo(mid, name, avatar, sign, fans, 0, level, false, "", official, officialDesc, current_exp, next_exp, data.getInt("is_senior_member"));
-        } else return new UserInfo(0, "加载失败", "", "", 0, 0, 0, false, "", 0, "", 0);
+        }
+        // data 缺失：code≠0 说明服务端是明确拒绝（-101 未登录 / -352、-412 风控 / 其它业务错误），
+        // 把 code 抛给界面，让它区分「真掉登录」和「这次请求被拒绝」（反馈 #328）。
+        // code==0 却没有 data 属于接口异常，沿用旧的占位对象，保持原有行为不变。
+        int code = all.optInt("code", 0);
+        if (code != 0) throw new BiliApiException(code, all.optString("message", ""));
+        return new UserInfo(0, "加载失败", "", "", 0, 0, 0, false, "", 0, "", 0);
     }
 
     public static int getCurrentUserCoin() {

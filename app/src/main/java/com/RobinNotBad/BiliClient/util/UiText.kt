@@ -942,6 +942,7 @@ object UiText {
         "网络异常" to R.string.text_myspace_load_reason_network,
         "数据解析失败" to R.string.text_myspace_load_reason_parse,
         "登录可能已失效" to R.string.text_myspace_load_reason_no_data,
+        "请求被拒绝，稍后再试" to R.string.text_myspace_load_reason_rejected,
         "未知错误" to R.string.text_myspace_load_reason_unknown,
         // 播放器缩放诊断（反馈 #128 / #102）：判读句子与手势分支标签，拼装见 activity/player/PlayerZoomDiagnostics.kt
         "缩放开关（设置 → 播放器 → 双指缩放视频）是关的：手势层没有创建 ScaleGestureDetector，必然捏合没反应" to R.string.uitext_playerzoomdiagnostics_001,

@@ -95,7 +95,15 @@ public class PrivateMsgApi {
         ArrayList<PrivateMessage> list = new ArrayList<>();
         if (!allMsgJson.isNull("messages")) {
             JSONArray messages = allMsgJson.getJSONArray("messages");
-            UserInfo myInfo = UserInfoApi.getCurrentUserInfo();
+            // 拿不到自己的账号信息不该让整页私信挂掉：接口回 code≠0（-101 未登录 / 风控等）时
+            // getCurrentUserInfo() 会抛 BiliApiException，这里退回空对象（mid=0），与旧的占位对象行为一致。
+            UserInfo myInfo;
+            try {
+                myInfo = UserInfoApi.getCurrentUserInfo();
+            } catch (BiliApiException e) {
+                Logu.w("PrivateMsgApi", "获取当前账号信息失败：" + e.getMessage());
+                myInfo = new UserInfo();
+            }
             UserInfo targetInfo = new UserInfo();
 
             // list.add(new PrivateMessage(114514,1,new JSONObject("{\"content\":\"
