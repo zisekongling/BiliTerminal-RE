@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 崩溃页在暗色下「黑底 + 亮卡片 + 深色字」（用户报障）**：用户原话「修复崩溃页在暗色和亮色模式下的颜色显示错误」，附两张裁剪截图（标题深灰压纯黑、卡片浅灰、勾选框粉）。
+  - **实测复现（emulator-5554 / Android 4.4.2 / Debug 包）**：`ui_color_mode=dark` 拉起 `CatchActivity`，像素占色 `#000000` 55.4% + `#B7ADA8` 22.4%（卡片）+ `#2A2326` 0.7%（文字）+ `#240E16` 14.4%（按钮），与用户截图逐色一致；`#240E16` 是粉 `#FF6699` 以 15% 叠在纯黑上（玻璃叠层），`#B7ADA8` 是亮色卡片 `#CCFDF6EC` 压黑底。把偏好改成 `light` 后同一页**渲染正确**（`#EBDFCF` / `#F8EBE2` / `#2A2326`），所以故障只有「资源夜间位跟着系统走、底色跟着偏好走」这一个方向。
+  - **根因**：`BiliTerminal.onCreate` 的 `:error_activity` 分支只做了 `SharedPreferencesUtil` + `getFitDisplayContext` + `applyLogSwitches`，**漏了 `ColorMode.applyGlobal()`**（主进程分支在 `BiliTerminal.kt:504`）。AppCompat 的 `attachBaseContext2` 在默认夜间模式未指定时按**系统**夜间位（手表与多数手机报 `NIGHT_NO`）重写 `uiMode`，资源落到 `values-notnight` 的亮色取值；而 `ColorScheme.applyWindowTheme` 按用户偏好画黑底 —— 黑底 + 亮卡片 + 深色文字，暗色下几乎看不清。
+  - **改法**：错误进程分支补 `ColorMode.applyGlobal()`（放在 `getFitDisplayContext` 之前，它读偏好），并写注释说明少这一句的症状；规则同步进 `docs/architecture-map.md` §8.6「分层约定」。
+  - **顺手审计过、确认不改的**：`themes.xml` 引用 109 个颜色，其中 36 个只有暗色定义、没有 `-notnight` 覆盖 —— 逐个看过，是 `*_light` 系列（本就给 Light 主题变体用）、品牌色、以及文件头明确要求不覆盖的 `terminal_bgblack`（冷启动窗口由系统按系统 uiMode 画，覆盖会让暗色用户闪白屏），不是缺陷。
+  - **L0（26.11.29 本机）**：`./gradlew.bat :app:assembleDebug` 通过；`testStandardDebugUnitTest` **3517 用例 / 0 失败**。
+  - **L1（本机模拟器，已验证）**：同一台模拟器、同一个 stack，改后暗色 = `#000000` 底 + `#1B1B1B` 卡片 + `#EBE0E2` 文字 + 深底浅字按钮，亮色 = `#EBDFCF` / `#F8EBE2` / `#2A2326`，两种模式各自自洽。
+  - **未验证（L2，交人工）**：①手表真机暗色 / 亮色各看一眼崩溃页（圆屏 300×300 的排版另有既有验收项）；②系统自身处于亮色而应用选暗色（以及反向）的场景 —— 本次只在系统报 `NIGHT_NO` 的模拟器上验，代码上 `applyGlobal` 会强制用户偏好位、与系统无关，但没有反向设备的实拍；③真实崩溃链路（崩溃处理器拉起而非 `am start`）的观感。
+
 - **26.11.29 私信会话列表加上时间（反馈 #295）**：这条反馈要两件事 —— 会话列表能看见时间、私信能发视频。本轮只做前一件，发视频由用户 2026-11-29 裁决「本次只做会话列表时间，发视频单独排期」（它要登录态真机实测 `msg_type=7` 才敢动）。
   - **先核对了「我不是做了时间吗」**：气泡里那条时间 26.11.23 就做了（`util/TimeUtil.formatChatTime`、`cell_private_msg.xml` 的 `@id/msg_time`、commit 9d2afbc0，反馈 #267）；**会话列表**那条一直没做 —— 列表复用关注/粉丝/搜索/分组共用的 `cell_user_list`，那份布局里根本没有时间控件。用户看到的是旧包 / 或把气泡时间记成了列表时间。
   - **改法**：新建 `res/layout/cell_private_session.xml`（只给私信会话列表用，共用布局一行没动），在昵称那一行右侧加 `@id/sessionTime`（10sp、alpha 0.6、默认 GONE）；`adapter/message/PrivateMsgSessionsAdapter.kt` 换布局、`PrivateMsgSessionsHolder` 多一个 `timeText`，bind 里按 `msgContent.sessionTs` 设值。

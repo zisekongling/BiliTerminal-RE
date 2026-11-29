@@ -492,6 +492,12 @@ class BiliTerminal : Application() {
         if (currentProcessName().endsWith(errorProcessSuffix)) {
             if (context == null) {
                 SharedPreferencesUtil.sharedPreferences = getSharedPreferences("default", MODE_PRIVATE)
+                // 暗色 / 亮色模式：错误进程同样要在任何 Activity 创建前告诉 AppCompat。
+                // 少这一句时 AppCompat 在 attachBaseContext2 里按**系统**夜间位重写 uiMode
+                // （手表与大部分手机报 NIGHT_NO），资源就落到 values-notnight 的亮色取值；
+                // 而 ColorScheme.applyWindowTheme 仍按用户偏好取暗色底色，于是「黑底 + 亮卡片 +
+                // 深色文字」混搭，崩溃页在暗色下几乎看不清（26.11.29 实测复现）。
+                ColorMode.applyGlobal()
                 context = getFitDisplayContext(this)
                 applyLogSwitches()
             }
