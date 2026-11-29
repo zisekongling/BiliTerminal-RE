@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.SubscriptionFolder
+import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -57,6 +58,18 @@ class SubscriptionFolderAdapter(
             ),
             item.mediaCount
         )
+        // 合集条目补一行总时长：接口只给视频数，总时长由页面在后台逐页求和后填进来，
+        // 求出来之前保持 gone（别留一行空白把卡片撑高）。
+        if (item.isSeason && item.durationSeconds > 0) {
+            holder.duration.text = context.getString(
+                R.string.text_subscription_duration,
+                DurationText.format(item.durationSeconds)
+            )
+            holder.duration.visibility = View.VISIBLE
+        } else {
+            holder.duration.text = ""
+            holder.duration.visibility = View.GONE
+        }
         // 失效条目压暗但保留可点击：点进去给「该收藏夹已失效」提示，比直接消失更好解释
         holder.itemView.alpha = if (item.isInvalid) 0.45f else 1f
 
@@ -84,6 +97,7 @@ class SubscriptionFolderAdapter(
         val title: TextView = itemView.findViewById(R.id.text_title)
         val upper: TextView = itemView.findViewById(R.id.text_upper)
         val count: TextView = itemView.findViewById(R.id.text_count)
+        val duration: TextView = itemView.findViewById(R.id.text_duration)
         val cover: ImageView = itemView.findViewById(R.id.img_cover)
     }
 }

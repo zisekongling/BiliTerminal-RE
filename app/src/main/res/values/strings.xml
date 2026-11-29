@@ -1049,6 +1049,7 @@
     <string name="text_subscription_placeholder_title">订阅标题</string>
     <string name="text_subscription_type_season">合集</string>
     <string name="text_subscription_meta">%1$s · %2$d 个视频</string>
+    <string name="text_subscription_duration">总时长 %1$s</string>
     <string name="msg_subscription_need_login">还没有登录喵~</string>
     <string name="msg_subscription_csrf_invalid">登录凭证已失效，请重新登录</string>
     <string name="msg_subscription_bad_request">请求出错了，请稍后再试</string>

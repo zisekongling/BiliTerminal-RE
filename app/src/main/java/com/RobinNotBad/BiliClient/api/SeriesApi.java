@@ -127,6 +127,65 @@ public class SeriesApi {
         return pageInfo;
     }
 
+    /** 合集求和时每页取多少条（与 [getSeriesInfo] 的 season 分支保持一致）。 */
+    private static final int SEASON_SUM_PAGE_SIZE = 30;
+
+    /** 合集求和最多翻多少页（=300 个视频）；再大就不求和，免得为一个角标发几十次请求。 */
+    private static final int SEASON_SUM_MAX_PAGES = 10;
+
+    /**
+     * 求一个合集（season）里所有分 P 的时长总和，<b>单位秒</b>。
+     *
+     * <p>为什么要单独求：合集的条目接口（收藏夹的 type=21、订阅列表）只给
+     * `media_count`，不给总时长；合集详情用的 `seasons_archives_list` 每页带
+     * `archives[].duration`，只能逐页拉完再求和。
+     *
+     * <p>口径与限制（26.11.29 实测）：
+     * <ul>
+     *   <li>`mid` 传 0 即可，服务端在只给 season_id 时忽略它，返回内容与传真实 mid 一致；</li>
+     *   <li>未登录也能求（公开合集），无效 season_id 返回 `code=-404`；</li>
+     *   <li>最多翻 [SEASON_SUM_MAX_PAGES] 页，合集超过 300 个视频就<b>不给合计</b>；</li>
+     *   <li>任何一集拿不到时长也<b>不给合计</b>——少算几集写上去比不显示更误导。</li>
+     * </ul>
+     *
+     * <p>返回 -1 表示「求不出来」（无权限 / 不存在 / 太大 / 数据不全），<b>不能当成 0 秒</b>。
+     * 同步阻塞，必须在 [com.RobinNotBad.BiliClient.util.CenterThreadPool] 的后台线程里调用；
+     * 结果建议走 [com.RobinNotBad.BiliClient.util.CollectionDurationStore] 缓存，别每次进页面都重求。
+     */
+    public static long getSeasonTotalDurationSeconds(long seasonId) throws IOException, JSONException {
+        if (seasonId <= 0) return -1;
+        long sum = 0;
+        int total = -1;
+        for (int page = 1; page <= SEASON_SUM_MAX_PAGES; page++) {
+            String url = "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list" + new NetWorkUtil.FormData()
+                    .setUrlParam(true)
+                    .put("mid", 0)
+                    .put("season_id", seasonId)
+                    .put("page_num", page)
+                    .put("page_size", SEASON_SUM_PAGE_SIZE);
+            JSONObject result = NetWorkUtil.getJson(url);
+            if (result.optInt("code", 0) != 0) return -1;
+            JSONObject data = result.optJSONObject("data");
+            if (data == null) return -1;
+            if (total < 0) {
+                JSONObject pageJson = data.optJSONObject("page");
+                if (pageJson != null) total = pageJson.optInt("total", -1);
+            }
+            JSONArray archives = data.optJSONArray("archives");
+            int count = archives == null ? 0 : archives.length();
+            if (count <= 0) break;
+            for (int i = 0; i < count; i++) {
+                long seconds = DurationText.secondsOf(archives.getJSONObject(i));
+                if (seconds <= 0) return -1;
+                sum += seconds;
+            }
+            if (total > 0 && page * SEASON_SUM_PAGE_SIZE >= total) break;
+            if (count < SEASON_SUM_PAGE_SIZE) break;
+        }
+        if (total > SEASON_SUM_MAX_PAGES * SEASON_SUM_PAGE_SIZE) return -1;
+        return sum > 0 ? sum : -1;
+    }
+
     public static Series getSeriesByJson(JSONObject data) throws JSONException {
         Series series = new Series();
         JSONObject meta = data.getJSONObject("meta");

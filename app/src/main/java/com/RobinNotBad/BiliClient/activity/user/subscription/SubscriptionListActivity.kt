@@ -6,10 +6,13 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.user.favorite.FavoriteVideoListActivity
 import com.RobinNotBad.BiliClient.adapter.subscription.SubscriptionFolderAdapter
+import com.RobinNotBad.BiliClient.api.SeriesApi
 import com.RobinNotBad.BiliClient.api.SubscriptionApi
 import com.RobinNotBad.BiliClient.model.SubscriptionFolder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CollectionDurationStore
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
@@ -66,6 +69,8 @@ class SubscriptionListActivity : RefreshListActivity() {
                     }
                     page = 1
                     bottom = !result.second
+                    // 先把缓存里的合集总时长填上，再建 adapter：否则卡片先绑定一次空值，白刷一屏
+                    applyCachedCollectionDurations(newList)
                     folderList = newList
                     // 换一整份 list + 新 adapter：后台线程改挂着的那份 list 会触发
                     // RecyclerView 的 "Inconsistency detected"（收藏夹列表页踩过，见该页注释）
@@ -76,6 +81,7 @@ class SubscriptionListActivity : RefreshListActivity() {
                     setAdapter(newAdapter)
                     if (folderList.isEmpty()) showEmptyView() else hideEmptyView()
                     setRefreshing(false)
+                    fillCollectionDurations(newList)
                 }
             } catch (e: Exception) {
                 if (isFinishing || isDestroyed) return@run
@@ -83,6 +89,54 @@ class SubscriptionListActivity : RefreshListActivity() {
             }
         }
     }
+
+    /**
+     * 合集条目（type=21）的「总时长」：接口只给视频数，总时长得逐页求和。
+     *
+     * <p>先把 [CollectionDurationStore] 里缓存的填上（主线程、纯内存查表），剩下的交给
+     * [fillCollectionDurations] 在后台串行求。开关关着就整段跳过——卡片上根本不显示时长，
+     * 白花十几次请求不值得。
+     */
+    private fun applyCachedCollectionDurations(folders: List<SubscriptionFolder>) {
+        if (!durationSwitchOn()) return
+        for (folder in folders) {
+            if (!folder.isSeason || folder.isInvalid || folder.durationSeconds > 0) continue
+            val cached = CollectionDurationStore.peek(folder.id)
+            if (cached > 0) folder.durationSeconds = cached
+        }
+    }
+
+    /**
+     * 后台串行求还没拿到总时长的合集，求到一个刷一行。
+     *
+     * <p>串行是必须的：一屏十几张卡并发发请求既有风控风险，也会把请求数瞬间打满。
+     * 同一个 season 的重复求由 [CollectionDurationStore.loadOrFetch] 自己拦掉。
+     */
+    private fun fillCollectionDurations(folders: List<SubscriptionFolder>) {
+        if (!durationSwitchOn()) return
+        val pending = folders.filter { it.isSeason && !it.isInvalid && it.durationSeconds <= 0 }
+        if (pending.isEmpty()) return
+        CenterThreadPool.run {
+            for (folder in pending) {
+                val seconds = CollectionDurationStore.loadOrFetch(folder.id) {
+                    SeriesApi.getSeasonTotalDurationSeconds(folder.id)
+                }
+                if (seconds <= 0) continue
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    folder.durationSeconds = seconds
+                    // 列表可能已经翻页 / 重拉过，按 id+type 重新定位，别用旧下标
+                    val index = folderList.indexOfFirst { it.id == folder.id && it.type == folder.type }
+                    if (index >= 0) adapter?.notifyItemChanged(index)
+                }
+            }
+        }
+    }
+
+    private fun durationSwitchOn(): Boolean = SharedPreferencesUtil.getBoolean(
+        SettingsKeys.SHOW_VIDEO_DURATION,
+        SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
+    )
 
     /** 翻页；`page` 已由 [RefreshListActivity] 的滚动监听自增。 */
     private fun continueLoading(page: Int) {
@@ -102,6 +156,8 @@ class SubscriptionListActivity : RefreshListActivity() {
                         return@runOnUiThread
                     }
                     val lastSize = folderList.size
+                    // 缓存的总时长在插入前填好，卡片第一次绑定就是对的
+                    applyCachedCollectionDurations(added)
                     folderList.addAll(added)
                     bottom = !result.second
                     if (added.isNotEmpty()) {
@@ -109,6 +165,7 @@ class SubscriptionListActivity : RefreshListActivity() {
                     }
                     onLoadComplete()
                     setRefreshing(false)
+                    fillCollectionDurations(added)
                 }
             } catch (e: Exception) {
                 if (isFinishing || isDestroyed) return@run

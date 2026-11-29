@@ -81,6 +81,21 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textSize="@dimen/text_caption" />
+
+            <!--
+                合集条目的「总时长」。接口只给视频数，总时长要逐页求和，所以默认隐藏、
+                求出来才显示（收藏夹条目永远保持 gone，不占高度）。
+            -->
+            <TextView
+                android:id="@+id/text_duration"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:alpha="0.7"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textSize="@dimen/text_caption"
+                android:visibility="gone" />
         </LinearLayout>
     </androidx.constraintlayout.widget.ConstraintLayout>
 </com.google.android.material.card.MaterialCardView>

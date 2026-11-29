@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.activity.dynamic.send.SendDynamicActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.api.SeriesApi
 import com.RobinNotBad.BiliClient.api.SubscriptionApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.PlayerData
@@ -28,11 +29,13 @@ import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CollectionDurationStore
 import com.RobinNotBad.BiliClient.util.FavoriteAggregatePolicy
 import com.RobinNotBad.BiliClient.util.FavoriteBatchDownloadPolicy
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.ForwardTargets
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.ShareSheet
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -659,6 +662,8 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 去对一份已经被改过的数据，口径一错就是 Inconsistency。
      */
     private fun showList(items: List<VideoCard>) {
+        // 合集条目的总时长先吃缓存再建 adapter：卡片第一次绑定就是对的，不用先画个空角标再刷
+        applyCachedCollectionDurations(items)
         videoList = ArrayList(items)
         videoCardAdapter = VideoCardAdapter(this, videoList).also {
             // 整份换 adapter 时把多选态带过去，否则 manageBar 还亮着、勾选框却没了
@@ -666,6 +671,57 @@ class FavoriteVideoListActivity : RefreshListActivity() {
             bindAdapter(it)
         }
         setAdapter(videoCardAdapter!!)
+        fillCollectionCardDurations(videoList)
+    }
+
+    /**
+     * 收藏夹里的「视频合集」条目（type=21）没有总时长：接口只给合集 id 和里面的视频数，
+     * 总时长得逐页求和。这里先把 [CollectionDurationStore] 里缓存的填上（纯内存查表）。
+     *
+     * <p>之所以在卡片上求、而不是给合集卡片单开一种样式：卡片角标本来就按
+     * {@code card.duration} 画，填上总和即可，样式与普通视频卡完全一致。
+     */
+    private fun applyCachedCollectionDurations(cards: List<VideoCard>) {
+        for (card in cards) {
+            if (card.favType != FAV_TYPE_COLLECTION || card.duration > 0) continue
+            val cached = CollectionDurationStore.peek(card.aid)
+            if (cached > 0) card.duration = cached
+        }
+    }
+
+    /**
+     * 后台串行求合集条目的总时长，求到一个刷一行。
+     *
+     * <p>串行而非并发：一屏十几张合集卡并发请求既有风控风险，也会瞬间打满请求数；
+     * 同一个 season 的重复求由 [CollectionDurationStore.loadOrFetch] 自己拦掉。
+     * 开关关着直接跳过——卡片上不显示时长，这些请求就毫无意义。
+     */
+    private fun fillCollectionCardDurations(cards: List<VideoCard>) {
+        if (cards.isEmpty()) return
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT)) return
+        val pending = cards.filter { it.favType == FAV_TYPE_COLLECTION && it.duration <= 0 }
+        if (pending.isEmpty()) return
+        CenterThreadPool.run {
+            for (card in pending) {
+                // 合集条目的 aid 就是 season_id（见 FavoriteApi.fetchFolderMedias 里对 id 的注释）
+                val seconds = CollectionDurationStore.loadOrFetch(card.aid) {
+                    SeriesApi.getSeasonTotalDurationSeconds(card.aid)
+                }
+                if (seconds <= 0) continue
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    card.duration = seconds
+                    // 列表可能已经翻页 / 重拉过，按对象身份重新定位
+                    val index = videoList.indexOfFirst { it === card }
+                    if (index >= 0) videoCardAdapter?.notifyItemChanged(index)
+                }
+            }
+        }
+    }
+
+    private companion object {
+        /** 收藏夹内容类型里的「视频合集」（x/v3/fav/resource/list 的 type=21，见 [VideoCard.favType]）。 */
+        const val FAV_TYPE_COLLECTION = 21
     }
 
     private fun loadFirstPage() {
@@ -983,12 +1039,15 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                         // 追加与通知必须在同一个主线程 turn 里做完：中间留一个 layout 的空档，
                         // getItemCount() 就领先于 adapter 的可见条数了（见 docs/agents/pitfalls.md）
                         val lastSize = videoList.size
+                        // 缓存的总时长在插入前填好，卡片第一次绑定就是对的
+                        applyCachedCollectionDurations(loaded)
                         videoList.addAll(loaded)
                         videoCardAdapter?.notifyItemRangeInserted(lastSize, loaded.size)
                         if (result == 1) {
                             Log.e("debug", "到底了")
                             bottom = true
                         }
+                        fillCollectionCardDurations(loaded)
                     }
                     setRefreshing(false)
                 }

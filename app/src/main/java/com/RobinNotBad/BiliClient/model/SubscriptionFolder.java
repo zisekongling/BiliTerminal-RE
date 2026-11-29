@@ -48,6 +48,15 @@ public class SubscriptionFolder implements Serializable {
     /** 合集才有意义的播放量，收藏夹通常为 0。 */
     public long viewCount;
 
+    /**
+     * 合集（{@link #TYPE_SEASON}）里所有分 P 的时长总和，<b>单位秒</b>；0 = 未知 / 还没求出来。
+     *
+     * <p>接口只给 {@link #mediaCount}，不给总时长，得由列表页在后台逐页求和
+     * （见 {@code SeriesApi.getSeasonTotalDurationSeconds}）后填进来，结果缓存在
+     * {@code CollectionDurationStore}。收藏夹条目恒为 0——收藏夹的「总时长」对用户没意义。
+     */
+    public long durationSeconds;
+
     public boolean isSeason() {
         return type == TYPE_SEASON;
     }
