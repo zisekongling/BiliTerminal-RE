@@ -374,3 +374,15 @@
 - **后果**：`org.json` 的 `getInt` 走 `Number.intValue()`，小数被**截断**（不是四舍五入），打赏那笔于是显示成 `0`——就是用户看到的「给视频打赏显示的硬币变化数为零」。同一行代码对 `0.9` 也给 `0`，所以以前对所有「小数变化量」都是错的，不只是打赏。
 - **修法**：解析改 `item.getDouble("delta")`、模型 `delta` 改 `double`，显示交给纯函数 `util/CoinLogDelta.kt`：整数照旧（`+1` / `-1` / `0`）、小数不论正负一律**原样**显示（`+0.1` / `-0.1`）、`0` 与 `-0.0` 归一成 `0`。全程 `BigDecimal` 精确算术，不走二进制浮点。
 - **为什么不按正负推单位（26.11.16 纠正）**：第一版曾假定「支出不可能是小数硬币，所以负的小数是以 0.1 枚为单位记账」，把 `-0.1` 显示成 `-1`。这条推断**没有任何样本支撑**——该接口样本里出现过的 `delta` 只有整数支出（`-1`）与小数收入（`0.1` / `0.2`），一条负小数都没有。「硬币只有整数枚」是推理，不是接口事实。现已删掉这条换算：真出现负小数时按原值显示，宁可显示接口给的数，也不显示一个自己编出来的 10 倍数字。若将来有登录态实测证明单位确实是 0.1 枚，再连同样本一起记回来。
+
+## 19. UGC 合集（season）取分集列表：`seasons_archives_list` 的 mid 被忽略（26.11.29 实测）
+
+用途：合集卡片要显示「各集时长之和」，而收藏夹 / 订阅列表只给 `media_count`、不给时长，只能自己拉分集列表求和（`api/SeriesApi.getSeasonTotalDurationSeconds`）。
+
+- **接口**：`GET https://api.bilibili.com/x/polymer/web-space/seasons_archives_list?mid=<mid>&season_id=<sid>&page_num=<n>&page_size=<m>`，未登录可调（桌面 UA + `Referer: https://www.bilibili.com/`）。
+- **`mid` 会被忽略**：实测 `mid=0` / `mid=1` / 真实 mid 三者返回内容完全一致 —— 求时长不需要知道 UP 主 mid，收藏夹 / 订阅里的合集条目直接用条目的 `id`（即 season_id）就能求。
+- **分页**：`data.page.total` 是分集总数，`data.archives[]` 每项带 `duration`（秒）。`page_size=100` 实测被接受；本仓库取 30 是为了与其它列表口径一致，也便于设 10 页上限。
+- **无效 season_id** 返回 `{"code":-404,"message":"啥都木有","data":null}`，不是 HTTP 404。
+- **实测样本（26.11.29，未登录）**：total=26 一页取完、26 条 `duration` 全 >0、和 27275 秒；total=46 跨两页 [30, 16]、和 15541 秒（第二页 16 条正确，`page_num` 生效）；total=607 超过 300 上限，按实现直接放弃（不去翻 21 页）。
+- **求和的取舍**：任一分集 `duration <= 0` 就整体放弃——合集里视频被删 / 被隐藏时列表会给 0，累加出来比真实值短，显示一个错的总时长比不显示更糟。上限 300 个视频同理：为一张卡片打二十几页接口既慢又容易触发风控。
+- **找 season_id 别走 `x/web-interface/view`**：该接口在未登录 / 无指纹环境下可能直接回 412 的 HTML 页；用 `x/polymer/web-space/home/seasons_series?mid=<mid>&page_num=1&page_size=20` 拿某 UP 主的合集列表更稳，合集 id 在 `data.items_lists.seasons_list[].meta.season_id`（注意返回的是 `items_lists`，不是 `items`；`series_list` 是「系列」，`meta.season_id` 为 null，不适用）。
