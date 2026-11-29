@@ -36,7 +36,6 @@ import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheFolderResolver
 import com.RobinNotBad.BiliClient.util.CacheListOrderStore
-import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
@@ -47,12 +46,12 @@ import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
+import com.RobinNotBad.BiliClient.util.LocalCacheScanner
 import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
-import com.RobinNotBad.BiliClient.util.PageOrderStore
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
@@ -170,23 +169,8 @@ open class LocalListActivity : InstanceActivity() {
      *
      * 只在 [loadData] 那个后台线程里读写：扫描时登记、末尾一次性取走，没有跨线程问题。
      */
-    private val pendingDurationProbes = ArrayList<DurationProbe>()
+    private val pendingDurationProbes = ArrayList<LocalCacheScanner.DurationProbe>()
 
-    /**
-     * 一条待探测时长的缓存文件。
-     *
-     * @param video 扫描出来的那条条目。探回来时按**对象身份**在 [videoList] 里找回它
-     *        （列表可能已被重扫换掉，见 [fillDurations]），不能用标题或下标
-     * @param pageIndex 第几页（单文件条目恒为 0）
-     * @param file 真正要读的那份媒体文件（DASH 双文件时是视频流）
-     * @param persist false = 这一页在别的分支的缓存根上，只许进私有索引，一个字节都不能往那边写
-     */
-    private class DurationProbe(
-        val video: LocalVideo,
-        val pageIndex: Int,
-        val file: File,
-        val persist: Boolean
-    )
 
     /**
      * 本页展示的文件夹名；空串表示这是缓存顶层页。
@@ -706,178 +690,17 @@ open class LocalListActivity : InstanceActivity() {
     /**
      * 扫一个根目录下的缓存视频，结果追加进 [videoList]。
      *
-     * @param externalRoot 非空 = 这是别的分支的目录（只读来源）。扫出来的条目记下这个根，
-     *        之后删除 / 写元数据 / 写续播都靠它避让，不再按「当前下载根」硬算 —— 那个根跟这条
-     *        条目根本没关系。
-     * @param onlyTitles 非空 = 只认这些目录名（文件夹页用，见 [folderScanTitles]）。名字按
-     *        [FileUtil.stringToFile] 的口径比较，磁盘上的目录名本来就是清洗过的。
+     * 扫描本体在 [LocalCacheScanner]（反馈 #324：「继续播放」还原缓存时要按同一套判据重建条目，
+     * 这套逻辑不能只长在本页）。这里只把它的三个副作用接回本页的字段：条目、待探测时长、待重封装目录。
+     *
+     * @param externalRoot 非空 = 这是别的分支的目录（只读来源）
+     * @param onlyTitles 非空 = 只认这些目录名（文件夹页用，见 [folderScanTitles]）
      */
     private fun scanVideos(folder: File, externalRoot: String? = null, onlyTitles: Set<String>? = null) {
-        val startCount = videoList.size
-        Logu.i("cache-page", "scanVideos 开始 " + folder.absolutePath + " external=" + (externalRoot ?: "-")
-                + " 限定=" + (onlyTitles?.size ?: -1))
-        val files = folder.listFiles()
-        if (files == null) {
-            Logu.w("cache-page", "scanVideos 列目录失败 " + folder.absolutePath)
-            return
-        }
-
-        for (video in files) {
-            if (video.isDirectory && (onlyTitles == null || FileUtil.stringToFile(video.name) in onlyTitles)) {
-                Logu.d("cache-page", "扫描目录 " + video.absolutePath)
-                val localVideo = LocalVideo()
-                localVideo.title = video.name
-                localVideo.externalRoot = externalRoot
-                localVideo.cover = File(video, DownloadPathSpec.FILE_COVER).toString()
-                localVideo.pageList = ArrayList()
-                localVideo.danmakuFileList = ArrayList()
-                localVideo.videoFileList = ArrayList()
-                localVideo.sizeList = ArrayList()
-                localVideo.qualityList = ArrayList()
-                // 每页时长（26.11.29）：与 pageList 同下标，扫描时能直接读到的先填上
-                localVideo.durationList = ArrayList()
-                // 每页落在哪个根（反馈 #217）：合集可能一半在本机根、一半在别的分支的旧缓存根里
-                localVideo.pageRootList = ArrayList()
-
-                val qualityFile = File(video, DownloadPathSpec.FILE_QUALITY)
-                val qualityStr = if (qualityFile.exists()) {
-                    try { qualityFile.readText().trim() } catch (e: Exception) { "" }
-                } else ""
-
-                val videoFile = File(video, DownloadPathSpec.FILE_VIDEO)
-                val audioFile = File(video, DownloadPathSpec.FILE_AUDIO)
-                val danmakuFile = File(video, DownloadPathSpec.FILE_DANMAKU)
-                val tempMergeFile = File(video, CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP)
-
-                // 优先使用合并后的视频文件，其次视频流，最后音频流。
-                // 认哪些文件名、下载中算不算缓存，统一问 CacheMediaPolicy（反馈 #164：与「已下载」判据同源）
-                val dirNames = video.list()?.toList()
-                val mediaName = CacheMediaPolicy.pickMediaName(dirNames)
-                val mediaFile = when (mediaName) {
-                    null -> null
-                    // 合并临时文件存在：能转正就转正（与改动前一致），转不了就当它本身是成品
-                    CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP ->
-                        // 外部目录只读：转正就是改别人分支的文件，转不了就当它本身是成品
-                        if (externalRoot == null && tempMergeFile.renameTo(videoFile)) videoFile else tempMergeFile
-                    else -> File(video, mediaName)
-                }
-
-                if (mediaFile != null) {
-                    if (CacheMediaPolicy.isDownloading(dirNames)) continue
-
-                    localVideo.sizeList.add(mediaFile.length())
-                    // 「按更新时间」排序用（反馈 #94）：没有独立的更新时间字段，取媒体文件 mtime；
-                    // 0 表示未知，排序时会被当成最旧，不会让新缓存排到后面
-                    localVideo.lastModified = mediaFile.lastModified()
-                    localVideo.videoFileList.add(mediaFile.toString())
-                    localVideo.danmakuFileList.add(danmakuFile.toString())
-                    // 时长（26.11.29）：先读扫盘索引 / 同目录元数据，都没有就排后台探测
-                    val mediaSeconds = LocalDurationStore.cachedSeconds(mediaFile)
-                    localVideo.durationList?.add(mediaSeconds)
-                    if (mediaSeconds <= 0L) {
-                        pendingDurationProbes.add(
-                            DurationProbe(localVideo, 0, mediaFile, externalRoot == null)
-                        )
-                    }
-
-                    // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表供播放器使用
-                    if (videoFile.exists() && audioFile.exists() && mediaFile == videoFile) {
-                        localVideo.videoFileList.add(audioFile.toString())
-                        // 反馈 #231：这种双文件播放时只能 1 倍速，排进后台重封装（外部根只读，绝不排）
-                        if (externalRoot == null) pendingAudioRepairDirs.add(video)
-                    }
-
-                    if (qualityStr == DownloadPathSpec.TYPE_AUDIO_ONLY || (audioFile.exists() && !videoFile.exists())) {
-                        localVideo.qualityList.add(UiText.of("仅音频"))
-                    } else if (qualityStr.isNotEmpty()) {
-                        val qn = try { qualityStr.toInt() } catch (e: Exception) { 0 }
-                        val label = LocalVideo.getQualityLabel(qn)
-                        if (label.isNotEmpty()) localVideo.qualityList.add(label)
-                    }
-
-                    localVideo.calcTotalSize()
-                    videoList.add(localVideo)
-                } else {
-                    // 合集视频：扫描子目录
-                    val pages = video.listFiles()
-                    if (pages != null) {
-                        // 反馈 #98：子目录的 listFiles() 顺序是文件系统顺序，不保证等于 UP 主发布合集的顺序，
-                        // 所以缓存完整个合集后「1~10 集」会乱。下载入队时写下的 .page_order.json 才是合集顺序，
-                        // 这里按它排；老缓存没有该文件时 orderedPages 原样返回扫描顺序（行为与改动前一致）。
-                        val pageDirs = pages.filter { it.isDirectory }
-                        val orderedNames = PageOrderStore.orderedPages(
-                            pageDirs.map { it.name },
-                            PageOrderStore.read(video)
-                        )
-                        val dirByName = pageDirs.associateBy { it.name }
-                        // 反馈 #164：「这一页缓存好了没有」也走同一套判据（有成品且不在下载中），
-                        // 不再每页各写一遍 exists() / 标记判断，免得与「已下载」提示走偏
-                        val scannedPages = CacheMediaPolicy.pagesWithMedia(orderedNames) { name ->
-                            dirByName[name]?.list()?.toList()
-                        }
-                        for (scannedPage in scannedPages) {
-                            val page = dirByName[scannedPage.name] ?: continue
-                            val pageVideoFile = File(page, DownloadPathSpec.FILE_VIDEO)
-                            val pageAudioFile = File(page, DownloadPathSpec.FILE_AUDIO)
-                            val pageDanmakuFile = File(page, DownloadPathSpec.FILE_DANMAKU)
-                            val pageTempMergeFile = File(page, CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP)
-                            val pageMediaFile = if (scannedPage.mediaName == CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP) {
-                                // 合并临时文件存在：能转正就转正，转不了就当它本身是成品
-                                // （外部目录只读，绝不动别人分支的文件）
-                                if (externalRoot == null && pageTempMergeFile.renameTo(pageVideoFile)) pageVideoFile else pageTempMergeFile
-                            } else {
-                                File(page, scannedPage.mediaName)
-                            }
-
-                            localVideo.pageList.add(page.name)
-                            // 这一页真正落在哪个根：空串 = 本机下载根，否则是那个外部根。删除、写弹幕、
-                            // 写续播都按它判断（见 CachePageSources），不再拿整条条目的 externalRoot 一刀切
-                            localVideo.pageRootList?.add(externalRoot ?: "")
-                            localVideo.sizeList.add(pageMediaFile.length())
-                            // 合集取「最近修改的那一页」当更新时间（反馈 #94 的「按更新时间」排序）
-                            if (pageMediaFile.lastModified() > localVideo.lastModified) {
-                                localVideo.lastModified = pageMediaFile.lastModified()
-                            }
-                            localVideo.videoFileList.add(pageMediaFile.toString())
-                            localVideo.danmakuFileList.add(pageDanmakuFile.toString())
-                            // 每页各自的时长（26.11.29）：合集卡片显示的是这些值的和
-                            val pageSeconds = LocalDurationStore.cachedSeconds(pageMediaFile)
-                            localVideo.durationList?.add(pageSeconds)
-                            if (pageSeconds <= 0L) {
-                                pendingDurationProbes.add(
-                                    DurationProbe(localVideo, localVideo.pageList.size - 1, pageMediaFile, externalRoot == null)
-                                )
-                            }
-
-                            // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表
-                            if (pageVideoFile.exists() && pageAudioFile.exists() && pageMediaFile == pageVideoFile) {
-                                localVideo.videoFileList.add(pageAudioFile.toString())
-                                // 反馈 #231：按「这一页」的根判断，本机根才排重封装
-                                if (externalRoot == null) pendingAudioRepairDirs.add(page)
-                            }
-
-                            val pageQualityFile = File(page, DownloadPathSpec.FILE_QUALITY)
-                            if (pageQualityFile.exists()) {
-                                try {
-                                    val pqnStr = pageQualityFile.readText().trim()
-                                    if (pqnStr == DownloadPathSpec.TYPE_AUDIO_ONLY) {
-                                        localVideo.qualityList.add(UiText.of("仅音频"))
-                                    } else {
-                                        val pqn = pqnStr.toInt()
-                                        val label = LocalVideo.getQualityLabel(pqn)
-                                        if (label.isNotEmpty()) localVideo.qualityList.add(label)
-                                        else localVideo.qualityList.add("")
-                                    }
-                                } catch (_: Exception) { localVideo.qualityList.add("") }
-                            } else { localVideo.qualityList.add("") }
-                        }
-                        localVideo.calcTotalSize()
-                        if (localVideo.videoFileList.size > 0) videoList.add(localVideo)
-                    }
-                }
-            }
-        }
-        Logu.i("cache-page", "scanVideos 结束 " + folder.absolutePath + " 新增=" + (videoList.size - startCount))
+        val result = LocalCacheScanner.scan(folder, externalRoot, onlyTitles)
+        videoList.addAll(result.videos)
+        pendingDurationProbes.addAll(result.durationProbes)
+        pendingAudioRepairDirs.addAll(result.audioRepairDirs)
     }
 
     /**
