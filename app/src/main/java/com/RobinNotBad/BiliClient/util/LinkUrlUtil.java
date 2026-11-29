@@ -1,28 +1,13 @@
 package com.RobinNotBad.BiliClient.util;
 
-import com.RobinNotBad.BiliClient.util.UiText;
-import com.RobinNotBad.BiliClient.R;
-
-import android.content.ActivityNotFoundException;
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
 import android.util.Pair;
 
 import com.RobinNotBad.BiliClient.BiliTerminal;
-import com.RobinNotBad.BiliClient.activity.search.SearchActivity;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-
-import java.io.IOException;
-import java.net.URL;
 import java.net.URLDecoder;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 public class LinkUrlUtil {
     public static final int TYPE_USER = -1;
@@ -42,7 +27,6 @@ public class LinkUrlUtil {
     public static final Pattern AV_PATTERN = Pattern.compile("av\\d{1,15}");
     public static final Pattern CV_PATTERN = Pattern.compile("cv\\d{1,15}");
     public static final Pattern UID_PATTERN = Pattern.compile("^(?i)uid\\d+$");
-    public static final Pattern OPUS_PATTERN = Pattern.compile("^/opus/(\\d+)/?$");
     /** 从话题跳转链接里抠出 topic_id，形如 {@code .../topic-detail?topic_id=1305890&topic_name=xx}。 */
     public static final Pattern TOPIC_ID_PATTERN = Pattern.compile("[?&]topic_id=(\\d+)");
     /** 动态正文话题节点的跳转域名：26.10.19 实测全站动态列表/动态详情下发的都是这个站内搜索链接。 */
@@ -106,92 +90,20 @@ public class LinkUrlUtil {
     }
 
     /**
-     * 解析网页链接并跳进站内页面。
+     * 解析外部链接并跳进站内页面。
+     *
+     * <p>判定在 util/DeepLinkRoute、执行在 util/DeepLinkDispatcher：深链入口（GetIntentActivity）与
+     * 页面内点击（私信、评论、搜索框）从此共用同一套解析，不再各自维护一份「把 URL 最后一段当 id」的
+     * 逻辑——那正是 bilibili://video/BV… 打不开、space.bilibili.com/123/video 变成 UIDvideo 的根因。
      *
      * @param fallbackToBrowser 解析不出来时是否退化成「交给系统浏览器打开」。
-     *                          页面内点击（私信、评论、搜索框）要 true；**导出的深链入口必须 false**——
-     *                          那边本来就在响应 ACTION_VIEW，再 startActivity 一次会把我们自己的
-     *                          intent-filter 又命中一遍，用户看到的只会是「点了没反应」（反馈 #322）。
+     *                          页面内点击要 true；**导出的深链入口必须 false**——那边本来就在响应
+     *                          ACTION_VIEW，再 startActivity 一次会把我们自己的 intent-filter 再命中一遍，
+     *                          用户看到的只会是「点了没反应」（反馈 #322）。
      * @return true = 已跳进站内页面，或已交给短链解析（稍后在回调里再跳）；false = 这个链接没能识别
      */
     public static boolean handleWebURL(Context context, String text, boolean fallbackToBrowser) {
-        try {
-            text = (text.startsWith("http://") || text.startsWith("https://") ? text : (text.startsWith("//") ? "http:" + text : "http://" + text));
-            // 很傻逼的一系列解析
-            URL url = new URL(text);
-            String path = url.getPath();
-            int index = path.indexOf('?');
-            if (index != -1) {
-                path = path.substring(0, index);
-            }
-            String domain = url.getHost();
-            if ("b23.tv".equals(domain)) {
-                handleShortUrl(context, text);
-                return true;
-            }
-            if (isBilibiliDomain(domain)) {
-                if (!path.isEmpty()) {
-                    Matcher opusMatcher = OPUS_PATTERN.matcher(path);
-                    if (opusMatcher.matches()) {
-                        TerminalContext.getInstance().enterOpusDetailPage(context, Long.parseLong(opusMatcher.group(1)));
-                        return true;
-                    }
-                    String lastPathItem = path.replaceAll(".*/([^/]+)/?$", "$1");
-                    if ("space.bilibili.com".equals(domain)) {
-                        lastPathItem = "UID" + lastPathItem;
-                    }
-                    if ("search.bilibili.com".equals(domain)) {
-                        // getQuery() 在 ?keyword=x 之外（例如 /search?page=2）也可能为 null，
-                        // 旧写法直接 .replace() 会 NPE，被外层 catch 吞掉后仍落到浏览器
-                        String query = url.getQuery();
-                        Intent intent = new Intent(context, SearchActivity.class);
-                        intent.putExtra("keyword", URLDecoder.decode(query == null ? "" : query.replace("keyword=", "")));
-                        context.startActivity(intent);
-                        return true;
-                    }
-                    Pair<String, Integer> parse = parseId(lastPathItem);
-                    if (parse != null) {
-                        String val = parse.first;
-                        int type = parse.second;
-                        switch (type) {
-                            case TYPE_BVID:
-                                TerminalContext.getInstance().enterVideoDetailPage(context, val);
-                                return true;
-                            case TYPE_AVID:
-                                TerminalContext.getInstance().enterVideoDetailPage(context, Long.parseLong(val.replace("av", "")));
-                                return true;
-                            case TYPE_CVID:
-                                TerminalContext.getInstance().enterArticleDetailPage(context, Long.parseLong(val.replace("cv", "")));
-                                return true;
-                            case TYPE_UID:
-                                BiliTerminal.jumpToUser(context, Long.parseLong(val.replaceFirst("(?i)^uid", "")));
-                                return true;
-                        }
-                    }
-                }
-            }
-        } catch (Exception e) {
-            MsgUtil.err(e);
-        }
-        if (!fallbackToBrowser) return false;
-        try {
-            context.startActivity(new Intent(Intent.ACTION_VIEW).setData(Uri.parse(text)));
-        } catch (ActivityNotFoundException e) {
-            MsgUtil.showMsg(UiText.of("没有可处理此链接的应用！"));
-        } catch (Throwable th) {
-            MsgUtil.err(th);
-        }
-        return true;
-    }
-
-    /**
-     * B 站域名判定。
-     *
-     * 通配符只匹配子域，裸域 {@code bilibili.com} 要单独写——主清单里的 intent-filter 踩过同一个坑
-     * （见 app/src/main/AndroidManifest.xml 里 GetIntentActivity 那段注释）。
-     */
-    private static boolean isBilibiliDomain(String host) {
-        return "bilibili.com".equals(host) || host.matches(".*\\.bilibili\\.com$");
+        return DeepLinkDispatcher.open(context, text, fallbackToBrowser);
     }
 
     public static void handleId(Context context, String text) {
@@ -217,24 +129,6 @@ public class LinkUrlUtil {
                     break;
             }
         }
-    }
-
-    private static void handleShortUrl(Context context, String url) {
-        CenterThreadPool.run(() -> {
-            // 必须 try-with-resources：code() != 200（短链 302、白名单外 3xx、404/412）时
-            // 下面根本不读 body，而 OkHttp 只在 body 读到 EOF 时才把连接还给连接池。
-            try (Response response = NetWorkUtil.get(url, NetWorkUtil.webHeaders, location -> handleWebURL(context, location))) {
-                ResponseBody body;
-                if (response.code() == 200 && (body = response.body()) != null) {
-                    JSONObject json = new JSONObject(body.string());
-                    if (json.has("code") && json.getInt("code") == -404) {
-                        MsgUtil.showMsg(context.getString(R.string.text_list_empty));
-                    }
-                }
-            } catch (IOException | JSONException e) {
-                MsgUtil.showMsg(context.getString(R.string.text_parse_failed));
-            }
-        });
     }
 
     private static Pair<String, Integer> parseId(String item) {

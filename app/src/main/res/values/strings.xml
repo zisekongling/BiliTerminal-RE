@@ -2027,6 +2027,12 @@
     <string name="uitext_dialogactivity_001">知道了</string>
     <string name="uitext_getintentactivity_001">链接无效：缺少视频参数</string>
     <string name="uitext_getintentactivity_002">暂时无法识别这个链接</string>
+    <string name="uitext_getintentactivity_003">不支持打开该链接</string>
+    <string name="uitext_getintentactivity_004">不支持打开：%1$s</string>
+    <string name="uitext_getintentactivity_005">链接无效：缺少必要参数</string>
+    <!-- 外链路由（util/DeepLinkRoute + util/DeepLinkDispatcher） -->
+    <string name="uitext_deeplinkdispatcher_001">番剧信息获取失败</string>
+    <string name="uitext_deeplinkdispatcher_002">暂不支持按链接打开短视频</string>
     <string name="uitext_imagevieweractivity_001">超出内存，加载失败</string>
     <string name="uitext_imagevieweractivity_002">再次点击下载</string>
     <string name="uitext_imagevieweractivity_003">未收到图片数据</string>

@@ -23,7 +23,16 @@ object DeepLinkPolicy {
     /** 本项目自定义 scheme。 */
     const val CUSTOM_SCHEME = "bilibili"
 
-    /** B 站短链域（`https://b23.tv/xxxx`），只有这一个精确主机名，没有子域。 */
+    /**
+     * B 站短链域（`https://b23.tv/xxxx`）。都是精确主机名，没有子域。
+     *
+     * 26.11.29 起补齐官方客户端接的 5 个短链域：官方清单里 `bili22.cn` / `bili23.cn` / `bili33.cn` /
+     * `bili2233.cn` 与 `b23.tv` 平级，都在 IntentHandlerActivity 里注册了无 path 限定的 http(s) filter。
+     * 只认 `.cn` 这一批真正的短链域，`bili23.tv` 之类的相似域名不在其中（有单测锁住）。
+     */
+    val SHORT_LINK_HOSTS = setOf("b23.tv", "bili22.cn", "bili23.cn", "bili33.cn", "bili2233.cn")
+
+    /** 兼容旧调用点（`LinkUrlUtil` 早就用字面量 `b23.tv`，这里保留主短链域常量）。 */
     const val SHORT_LINK_HOST = "b23.tv"
 
     private val WEB_SCHEMES = setOf("http", "https")
@@ -54,9 +63,21 @@ object DeepLinkPolicy {
         return if (isAllowedWebHost(host)) Decision.WEB_LINK else Decision.REJECTED
     }
 
-    /** http/https 深链的主机是否在白名单内（`bilibili.com` / 任意子域 / `b23.tv`）。 */
+    /** http/https 深链的主机是否在白名单内（`bilibili.com` / 任意子域 / 5 个短链域）。 */
     fun isAllowedWebHost(rawHost: String?): Boolean {
         val host = CookieDomainPolicy.normalizeHost(rawHost) ?: return false
-        return host == SHORT_LINK_HOST || CookieDomainPolicy.isBilibiliDomain(host)
+        return host in SHORT_LINK_HOSTS || CookieDomainPolicy.isBilibiliDomain(host)
+    }
+
+    /**
+     * 是不是短链域（需要跟随一次 3xx 才知道真实目标）。
+     *
+     * 网络层（[com.RobinNotBad.BiliClient.util.NetWorkUtil] 的跟随拦截器）与路由层共用这一处判定：
+     * 以前拦截器把 `b23.tv` 字面量写死，补齐另外 4 个域之后网络层不认，短链会被当成普通页面请求回来。
+     */
+    @JvmStatic
+    fun isShortLinkHost(rawHost: String?): Boolean {
+        val host = CookieDomainPolicy.normalizeHost(rawHost) ?: return false
+        return host in SHORT_LINK_HOSTS
     }
 }

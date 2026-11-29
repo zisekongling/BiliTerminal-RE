@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 外链补齐：官方支持的链接类型逐类对齐（用户要求）**：用户先问「B站支持打开哪几种链接」，只读核对完官方客户端清单与本仓库每条链路后裁决「那就把缺口补上，先做 P0 那几类」。
+  - **改前的事实**：①`GetIntentActivity` 只处理 `type` extra 的 4 种 + `bilibili://video|article/<纯数字>`，BV 号与 `bilibili://space|live|bangumi|opus/detail` 等一律提示「不支持打开」；②`LinkUrlUtil.handleWebURL` 用 `path.replaceAll(".*/([^/]+)/?$", "$1")` 取**最后**一段，于是 `space.bilibili.com/123/video` 被拼成 `UIDvideo` 永远打不开，直播 / 番剧 / story 根本没有分支；③`DeepLinkPolicy` 白名单只有 `b23.tv` 一个短链域，`bili22/23/33/2233.cn` 四条在清单与白名单里都不存在；④`NetWorkUtil` 的重定向回调判定写死 `host.equals("b23.tv")`，另四个短链域即使进了白名单也跟不了跳；⑤`type` 与 `data` 是两个独立 `if`，同时存在会连开两页。
+  - **改法**：①新增 `util/DeepLinkRoute.kt`（纯路由，不碰 Android API、不用 `android.net.Uri`，自带 URL 解析，`bilibili://` 的 authority 当路径首段）与 `util/DeepLinkDispatcher.kt`（落到页面：视频 / 专栏 / opus / 直播 / 番剧 / 空间 / 搜索 / 历史 / 稍后再看 / 消息，短链靠 `NetWorkUtil.get` 的 3xx 回调再解一次）；②`GetIntentActivity` 重写为「`type` 有值走 handleTyped、否则 data 走 Dispatcher」，两路互斥；③`LinkUrlUtil` 的 bilibili 域判定整体收敛进 Dispatcher，只保留话题 / 搜索关键词那几个纯函数；④`DeepLinkPolicy.SHORT_LINK_HOSTS` 扩到 5 个域，清单同步登记（http/https 各 5 条 data），`NetWorkUtil` 的重定向判定改成集合判定；⑤`BangumiApi.SeasonMeta` 补 `mediaId`、`parseSeasonDetail` 读 `media_id`（ss 链接先查季换 media_id 再开），ep 链接走已有的 `getMdidFromEpid`。
+  - **文案**：`strings.xml` 新增 `uitext_getintentactivity_003/004/005`、`uitext_deeplinkdispatcher_001/002`，`UiText.MAP` 同步登记（原来「不支持打开该链接」是硬编码中文）。
+  - **单测**：新增 `DeepLinkRouteTest` 22 例（各站各形态、短链规范化、非法 id、站外域与伪装域、`bilibili://` 十余种 host）；`DeepLinkPolicyTest` 增 2 例（5 个短链域判定、大小写与后缀伪装）。
+  - **L0（26.11.29 本机）**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` → BUILD SUCCESSFUL（standard + coexist 双 flavor），**3597 用例 / 0 失败**（含本轮新增 24 例）。
+  - **未做**：story 短视频「按 id 起播」（取流层只有 feed 列表三条路径常量、页面不读 intent extra），当前只提示一句「暂不支持按链接打开短视频」；课程 cheese、会员购 mall/show、小程序 miniapp、活动 H5（blackboard / h5 / channel / tensou）、游戏中心本仓库没有页面，保持提示不支持。
+  - **未验证（L2，交人工）**：①从浏览器分别点开直播、番剧 ss/ep/md、opus、space、5 个短链域，看是否落到对应页面；②`space.bilibili.com/123/video` 这类子路径进的是用户主页而不是「暂时无法识别」；③`bilibili://video/BV…` 能进视频页；④番剧 ep 链接在弱网下「番剧信息获取失败」这句提示的观感。
+
 - **26.11.29 菜单里多了「电影」（反馈 #291）**：反馈原话（OPPO 手表）「增加电影选项」，开发回「可以」。用户四裁决：①电影页只留两个页签（推荐 + 索引），不做追番；②推荐排序用「综合」而不是番剧那个「最多追番」；③菜单项默认显示，并跟番剧一样给老用户回填一次；④菜单名与页名都叫「电影」。
   - **为什么不另写一个页面**：电影索引与番剧索引是同一个接口，只有 `season_type` 与筛选键集合不同。所以 `MovieActivity` 就是 `BangumiActivity` 的子类，只覆写 `seasonType`（`SEASON_TYPE_MOVIE = 2`）；分叉收敛在 `seasonType` / `isMovie` / `activeTabs` 三处。**选子类而不是 Intent 参数**，是因为菜单页 `MenuActivity.btnNames` 与启动页 `SplashActivity` 都只按 Class 起页、只多传一个 `from`——用子类这两处一行都不用改，也不会出现「从桌面启动设成电影、点菜单却进番剧」。
   - **curl 实测（26.11.29，匿名）**：`season_type=2` 走 `pgc/season/index/result` 正常返回电影，`type=1` 照旧不用改；`index/condition?season_type=2` 只有 4 组筛选（地区 / 风格 / 上映时间 / 状态），番剧那 9 组不适用；排序只有 8 / 2 / 0 / 4，没有「最多追番」那个 3；条目 `score` 普遍是空串、`order` 也常空——番剧那条「没开分是 0.0」在电影上不成立，卡片副信息退回 `index_show`（上映时间/已完结状态），两者都空属接口如此。

@@ -222,16 +222,43 @@
                     android:host="*.bilibili.com"
                     android:scheme="http" />
                 <data
-                    android:host="b23.tv"
-                    android:scheme="http" />
-                <data
                     android:host="bilibili.com"
                     android:scheme="https" />
                 <data
                     android:host="*.bilibili.com"
                     android:scheme="https" />
+                <!-- 短链域：与 DeepLinkPolicy.SHORT_LINK_HOSTS 逐条对应（都是精确主机名，没有子域）。
+                     原先只有 b23.tv，官方客户端接的另外 4 个域（bili22/23/33/2233.cn）分享出来的
+                     链接在终端里点开只会落到浏览器。白名单与这里必须同改，否则放行了也路由不出来。 -->
                 <data
                     android:host="b23.tv"
+                    android:scheme="http" />
+                <data
+                    android:host="bili22.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili23.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili33.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili2233.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="b23.tv"
+                    android:scheme="https" />
+                <data
+                    android:host="bili22.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili23.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili33.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili2233.cn"
                     android:scheme="https" />
             </intent-filter>
         </activity>

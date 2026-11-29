@@ -327,6 +327,14 @@ public class BangumiApi {
         public int seasonType;
         /** 该季的选集状态文案（new_ep.desc，如"已完结，全12话"），可能为空 */
         public String statusDesc = "";
+        /**
+         * 该季的 media_id（番剧详情页真正认的那个 id）；0 表示没取到。
+         *
+         * <p>外链补齐全靠它：分享链接 `/bangumi/play/ss123` 只有 season_id，而详情页要 media_id。
+         * 这两个 id 是不同的号段，拿 season_id 当 media_id 请求同样返回 code=0，但 season_id 是 0、
+         * 标题为空，页面会变成空壳（同类坑见 BangumiInfoFragment 里 epid 的那段注释）。
+         */
+        public long mediaId;
     }
 
     /**
@@ -356,6 +364,7 @@ public class BangumiApi {
         if (result == null) return meta;
 
         meta.seasonType = result.optInt("type", 0);
+        meta.mediaId = result.optLong("media_id", 0);
         JSONObject newEp = result.optJSONObject("new_ep");
         if (newEp != null) meta.statusDesc = newEp.optString("desc", "");
 

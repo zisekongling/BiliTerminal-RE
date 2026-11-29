@@ -1751,6 +1751,19 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **空值一律按「没有 BGM」处理**：查询异常（风控、未登录、网络）只让入口不显示，绝不在详情页弹错——`getBgmInfo` 内部 try/catch 返回 null，调用方只看 `BgmInfo.isPresent`。
 - **公开构建的点击行为**：门面 `util/OptionalFeatures.openMusicDetail()` 返回 false 时只提示一句「当前版本暂不支持查看音乐详情」，**不要**退回去打开 `jump_url` 的浏览器——那会把用户甩出应用（26.11.29 用户明确否决浏览器兜底）。
 
+### 7.80 外链补齐：判定 / 路由 / 落地三层分开，短链 5 域要三处同步（26.11.29 新增）
+
+- **三层边界别搅回去**：`util/DeepLinkPolicy.kt` 只判「这条链接收不收」（scheme + host 白名单）；`util/DeepLinkRoute.kt` 判「它指向哪个目标」（纯函数，不碰 Context / `android.net.Uri` / startActivity，所以能被 JVM 单测全覆盖）；`util/DeepLinkDispatcher.kt` 负责落地（Intent、联网反查、提示）。新增一种链接 = Route 加一条规则 + Dispatcher 加一个分支（涉及新域名再改清单与白名单），**别回到 `GetIntentActivity` 里写 switch**——26.11.29 之前正是「GetIntentActivity 判 host、LinkUrlUtil 抠最后一段路径」两套规则各写一遍，才出现 `bilibili://video/BV…` 被当非数字挡掉、`space.bilibili.com/123/video` 被拼成 `UIDvideo` 这种「代码里有分支、用户点进去啥也没有」。
+- **`DeepLinkRoute` 故意不用 `android.net.Uri`**：在 JVM 单测里它是个会抛异常的空壳，所以自己 `parse()`（拆 scheme / host / path / query，host 小写、去 userinfo / 端口 / 末尾点）。别为省事改用 Uri 再给测试加 Robolectric。
+- **`bilibili://` 的 authority 就是路径首段**：`parse` 对这种 scheme 把 host 留空、整串当 path（`bilibili://video/123` → path `/video/123`），分支看 `segments[0]`。官方对视频两种写法都发（`video/<aid>` 与 `video/BV…`），两种都得认。
+- **5 个短链域必须三处同步**：`DeepLinkPolicy.SHORT_LINK_HOSTS`（判定）、`AndroidManifest.xml` 里 `GetIntentActivity` 的 data（系统才会把链接递进来，http / https 各写一条）、`NetWorkUtil` 的重定向回调判定（旧实现写死 `host.equals("b23.tv")`，只把新域加进白名单的话系统能收、但永远解不开）。短链**只能靠服务端 3xx**（`followRedirects(false)` + `RedirectHandler` 回调里再 open 一次），服务端不返回 Location 时只能提示「暂时无法识别这个链接」。
+- **番剧三种 id 语义不同**：`/bangumi/media/md123` → media_id，直接开详情页；`/bangumi/play/ep123` → ep_id，由 `BangumiApi.getMdidFromEpid` 反查 media_id；`/bangumi/play/ss123` → season_id，必须 `getSeasonDetail(seasonId)` 换成 media_id 才能开（`SeasonMeta` 26.11.29 才补 `mediaId` / `parseSeasonDetail` 才读 `media_id`，之前拿到 season 对象也没有 media_id 字段）。开详情页走 `enterVideoDetailPage(context, mediaId, null, "media")`——`VideoInfoActivity` 在 `type=media` 下把 `aid` 当 media_id 用。
+- **`space.bilibili.com` 只认首段 mid**：`/123/video`、`/123/dynamic` 这类子路径一律忽略、进同一个用户主页。旧实现取**最后**一段（`/123/video` → `video` → 拼成 `UIDvideo`）所以全部失败；`live.bilibili.com` 同理首段即房间号。
+- **认不出就提示，不要兜底浏览器**：Route 返回 null 时提示「不支持打开该链接」，`GetIntentActivity` 传给 Dispatcher 的 `fallbackToBrowser` 固定 `false`——把用户甩到浏览器比一句提示更糟（26.11.29 裁决）。课程 / 会员购 / 小程序 / 活动 H5 / 游戏中心都属于这一类：本仓库没有对应页面，别硬造落点。
+- **`type` extra 与 data 互斥**：外部应用可能同时带 `type` extra 和 `Uri`，旧实现两个独立 `if` 会连开两页。现在的顺序是「有 type 走 handleTyped，否则 data 走 Dispatcher，最后统一 `finish()`」。
+- **新增文案要同时改两处**：`res/values/strings.xml` 与 `UiText.MAP`。`UiText.of("…")` 只对 MAP 里登记过的字面量查表，漏登记就静默原样输出（中文硬编码进代码，违反 R17）；含格式参数的要走 `UiText.fmt`，Kotlin 里 `%1$s` 得写成 `%1\$s`（见 §7.77）。
+- **测试落在 Route 一层**：`DeepLinkRouteTest` 覆盖各站点各形态、短链规范化、非法 id、站外域与伪装域；Dispatcher 需要 Context，不进单测，靠真机点链接验（L2 项记在 `docs/review/fix-progress.md` §1）。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

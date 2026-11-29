@@ -1,0 +1,331 @@
+package com.RobinNotBad.BiliClient.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * 外部链接路由的回归测试。
+ *
+ * 背景（26.11.29）：以前「这个链接指向什么」写在两处——GetIntentActivity 自己 switch 自定义 scheme 的
+ * host，LinkUrlUtil 从 URL 里抠最后一段路径。于是同一批链接在两个入口表现不一致，而且都有一批
+ * 「代码里有分支、点进去啥也没有」的情况：
+ * - `bilibili://video/BV1…` 被「必须是纯数字」挡掉，提示「不支持打开」；
+ * - `space.bilibili.com/123/video` 取最后一段拿到 `UIDvideo`，永远打不开；
+ * - 直播 / 番剧 / story / 话题 压根没有分支。
+ *
+ * [DeepLinkRoute] 是不碰 Android API 的纯函数，所以每条分支都能在这里锁住。
+ */
+class DeepLinkRouteTest {
+
+    // ---------------- 主站 http(s)：视频 ----------------
+
+    @Test
+    fun resolve_wwwVideoBv() {
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/video/BV1xx411c7mD")
+        )
+        // 带查询串与末尾斜杠都要认
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/video/BV1xx411c7mD/?spm_id_from=333.999")
+        )
+    }
+
+    @Test
+    fun resolve_wwwVideoAv() {
+        assertEquals(
+            DeepLinkRoute.Target.Video(aid = 170001L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/video/av170001")
+        )
+    }
+
+    @Test
+    fun resolve_mobileHostAndMobilePathPrefix() {
+        // m 站
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("https://m.bilibili.com/video/BV1xx411c7mD")
+        )
+        // 官方清单里 www 站还有 /mobile/video/* 这种形态
+        assertEquals(
+            DeepLinkRoute.Target.Video(aid = 170001L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/mobile/video/av170001")
+        )
+    }
+
+    @Test
+    fun resolve_schemeAndHostCaseInsensitive_pathCasePreserved() {
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("HTTPS://WWW.BILIBILI.COM/video/BV1xx411c7mD")
+        )
+        // 带端口的写法
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("https://www.bilibili.com:443/video/BV1xx411c7mD")
+        )
+    }
+
+    // ---------------- 主站 http(s)：专栏 / 图文 ----------------
+
+    @Test
+    fun resolve_readCv() {
+        assertEquals(
+            DeepLinkRoute.Target.Article(123456L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/read/cv123456")
+        )
+        // /read/mobile/123 这类移动端形态按同一个专栏 id 处理
+        assertEquals(
+            DeepLinkRoute.Target.Article(1024L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/read/mobile/1024")
+        )
+    }
+
+    @Test
+    fun resolve_opus() {
+        assertEquals(
+            DeepLinkRoute.Target.Opus(987654321L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/opus/987654321")
+        )
+        // 旧写法 /opus/detail/123 也要认
+        assertEquals(
+            DeepLinkRoute.Target.Opus(123L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/opus/detail/123")
+        )
+    }
+
+    // ---------------- 子域：直播 / 空间 / 搜索 ----------------
+
+    @Test
+    fun resolve_live() {
+        assertEquals(
+            DeepLinkRoute.Target.Live(21452505L),
+            DeepLinkRoute.resolve("https://live.bilibili.com/21452505")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Live(21452505L),
+            DeepLinkRoute.resolve("https://live.bilibili.com/21452505?broadcast_type=0&is_room_feed=1")
+        )
+    }
+
+    @Test
+    fun resolve_space_onlyFirstSegmentCounts() {
+        assertEquals(
+            DeepLinkRoute.Target.Space(208259L),
+            DeepLinkRoute.resolve("https://space.bilibili.com/208259")
+        )
+        // 子路径以前被「取最后一段」判成 UIDvideo，永远打不开；现在只认首段 mid
+        assertEquals(
+            DeepLinkRoute.Target.Space(208259L),
+            DeepLinkRoute.resolve("https://space.bilibili.com/208259/video")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Space(208259L),
+            DeepLinkRoute.resolve("https://space.bilibili.com/208259/dynamic")
+        )
+    }
+
+    @Test
+    fun resolve_search_keywordOnly() {
+        // 多参数时不能把 "&page=2" 粘进关键词（旧实现只做 replace("keyword=", "")）
+        assertEquals(
+            DeepLinkRoute.Target.Search("灵魂"),
+            DeepLinkRoute.resolve("https://search.bilibili.com/all?keyword=%E7%81%B5%E9%AD%82&page=2")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Search("bilibili"),
+            DeepLinkRoute.resolve("https://search.bilibili.com/all?spm_id_from=x&keyword=bilibili")
+        )
+    }
+
+    // ---------------- 番剧：media / season / episode ----------------
+
+    @Test
+    fun resolve_bangumiThreeIdForms() {
+        // 详情页认 media_id
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(mediaId = 28228397L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/bangumi/media/md28228397")
+        )
+        // 季链接：季号要换成 media_id 才能开详情页
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(seasonId = 28747L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/bangumi/play/ss28747")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(seasonId = 28747L),
+            DeepLinkRoute.resolve("https://m.bilibili.com/bangumi/play/ss28747")
+        )
+        // 集链接：ep_id
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(epid = 374717L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/bangumi/play/ep374717")
+        )
+    }
+
+    // ---------------- 短视频 ----------------
+
+    @Test
+    fun resolve_story() {
+        assertEquals(
+            DeepLinkRoute.Target.Story(123L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/story/123")
+        )
+    }
+
+    // ---------------- 短链：5 个域，统一强制 https ----------------
+
+    @Test
+    fun resolve_allShortLinkHosts() {
+        val hosts = listOf("b23.tv", "bili22.cn", "bili23.cn", "bili33.cn", "bili2233.cn")
+        for (host in hosts) {
+            assertEquals(
+                "短链域 $host 应识别为 ShortLink",
+                DeepLinkRoute.Target.ShortLink("https://$host/abc"),
+                DeepLinkRoute.resolve("https://$host/abc")
+            )
+        }
+        // 短链的查询串对我们是噪声，规范成 https + host + path
+        assertEquals(
+            DeepLinkRoute.Target.ShortLink("https://b23.tv/abc"),
+            DeepLinkRoute.resolve("http://b23.tv/abc?share_source=qq")
+        )
+    }
+
+    // ---------------- bilibili:// 自定义 scheme ----------------
+
+    @Test
+    fun resolve_customSchemeVideo() {
+        assertEquals(
+            DeepLinkRoute.Target.Video(aid = 170001L),
+            DeepLinkRoute.resolve("bilibili://video/170001")
+        )
+        // 官方既发 aid 也发 BV，两种都要认（以前只认纯数字，BV 直接被判「不支持」）
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve("bilibili://video/BV1xx411c7mD")
+        )
+    }
+
+    @Test
+    fun resolve_customSchemeArticleAndOpus() {
+        assertEquals(
+            DeepLinkRoute.Target.Article(123L),
+            DeepLinkRoute.resolve("bilibili://article/123")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Opus(123L),
+            DeepLinkRoute.resolve("bilibili://opus/123")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Opus(123L),
+            DeepLinkRoute.resolve("bilibili://opus/detail/123")
+        )
+    }
+
+    @Test
+    fun resolve_customSchemeLiveSpaceStory() {
+        assertEquals(
+            DeepLinkRoute.Target.Live(1234L),
+            DeepLinkRoute.resolve("bilibili://live/1234")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Space(208259L),
+            DeepLinkRoute.resolve("bilibili://space/208259")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Story(555L),
+            DeepLinkRoute.resolve("bilibili://story/555")
+        )
+    }
+
+    @Test
+    fun resolve_customSchemeBangumi() {
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(seasonId = 28747L),
+            DeepLinkRoute.resolve("bilibili://bangumi/season/28747")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Bangumi(epid = 374717L),
+            DeepLinkRoute.resolve("bilibili://bangumi/ep/374717")
+        )
+    }
+
+    @Test
+    fun resolve_customSchemeSearchAndTag() {
+        assertEquals(
+            DeepLinkRoute.Target.Search("测试"),
+            DeepLinkRoute.resolve("bilibili://search?keyword=%E6%B5%8B%E8%AF%95&page=2")
+        )
+        // bilibili://search/关键词 这种路径形态
+        assertEquals(
+            DeepLinkRoute.Target.Search("bilibili"),
+            DeepLinkRoute.resolve("bilibili://search/bilibili")
+        )
+        // 话题名 → 站内搜索
+        assertEquals(
+            DeepLinkRoute.Target.Search("#原神"),
+            DeepLinkRoute.resolve("bilibili://tag/%E5%8E%9F%E7%A5%9E")
+        )
+    }
+
+    @Test
+    fun resolve_customSchemePlainPages() {
+        assertEquals(DeepLinkRoute.Target.Page(DeepLinkRoute.PageId.HISTORY), DeepLinkRoute.resolve("bilibili://history"))
+        assertEquals(
+            DeepLinkRoute.Target.Page(DeepLinkRoute.PageId.WATCH_LATER),
+            DeepLinkRoute.resolve("bilibili://main/playset/watch-later")
+        )
+        assertEquals(DeepLinkRoute.Target.Page(DeepLinkRoute.PageId.MESSAGE), DeepLinkRoute.resolve("bilibili://im"))
+    }
+
+    // ---------------- 认不出来的要明确返回 null ----------------
+
+    @Test
+    fun resolve_foreignHosts_returnNull() {
+        assertNull(DeepLinkRoute.resolve("https://evil.com/video/BV1xx411c7mD"))
+        // 伪装域：后缀匹配必须看完整的 label 边界
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com.evil.com/video/BV1xx411c7mD"))
+        assertNull(DeepLinkRoute.resolve("https://evilbilibili.com/video/BV1xx411c7mD"))
+        // 站外短链域不能当短链处理
+        assertNull(DeepLinkRoute.resolve("https://b23.tv.evil.com/abc"))
+    }
+
+    @Test
+    fun resolve_knownButUnsupportedPaths_returnNull() {
+        // 课程（cheese）等本仓库没有页面的类型：宁可提示「暂时无法识别」，也不要开错页
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/cheese/play/ss1000"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/cheese/play/ep1000"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/tensou/xyz"))
+        assertNull(DeepLinkRoute.resolve("https://mall.bilibili.com/detail.html?id=1"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/"))
+    }
+
+    @Test
+    fun resolve_malformedIds_returnNull() {
+        // 没有 id 的分支不能落到「0 号视频」
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/video/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/video/123"))
+        assertNull(DeepLinkRoute.resolve("https://live.bilibili.com/abc"))
+        assertNull(DeepLinkRoute.resolve("https://space.bilibili.com/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/opus/"))
+        assertNull(DeepLinkRoute.resolve("bilibili://video/"))
+        assertNull(DeepLinkRoute.resolve("bilibili://video/0"))
+        assertNull(DeepLinkRoute.resolve("bilibili://opus/detail/"))
+        assertNull(DeepLinkRoute.resolve("bilibili://"))
+    }
+
+    @Test
+    fun resolve_otherSchemesAndGarbage_returnNull() {
+        assertNull(DeepLinkRoute.resolve(null))
+        assertNull(DeepLinkRoute.resolve(""))
+        assertNull(DeepLinkRoute.resolve("   "))
+        assertNull(DeepLinkRoute.resolve("tbopen://m.taobao.com/tbopen/index.html"))
+        assertNull(DeepLinkRoute.resolve("javascript:alert(1)"))
+        assertNull(DeepLinkRoute.resolve("file:///sdcard/a.html"))
+        // 不带 scheme 的裸串由 Dispatcher 补 https，路由层只认完整 URL
+        assertNull(DeepLinkRoute.resolve("b23.tv/abc"))
+    }
+}

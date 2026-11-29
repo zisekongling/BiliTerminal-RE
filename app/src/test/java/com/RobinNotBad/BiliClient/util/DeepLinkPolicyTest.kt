@@ -120,4 +120,35 @@ class DeepLinkPolicyTest {
         assertFalse(DeepLinkPolicy.isAllowedWebHost("i0.hdslb.com"))
         assertFalse(DeepLinkPolicy.isAllowedWebHost(null))
     }
+
+    // ---------------- 短链域补齐（26.11.29） ----------------
+
+    @Test
+    fun decisionOf_allFiveShortLinkHosts_areAllowed() {
+        // 官方客户端接 5 个短链域；以前只认 b23.tv，另外四个分享出来的链接在终端里点开只会落到浏览器
+        for (host in DeepLinkPolicy.SHORT_LINK_HOSTS) {
+            assertEquals(
+                "短链域 $host 应当放行",
+                DeepLinkPolicy.Decision.WEB_LINK,
+                DeepLinkPolicy.decisionOf("https", host)
+            )
+        }
+        assertEquals(5, DeepLinkPolicy.SHORT_LINK_HOSTS.size)
+    }
+
+    @Test
+    fun isShortLinkHost_distinguishesShortLinksFromLookalikes() {
+        for (host in DeepLinkPolicy.SHORT_LINK_HOSTS) {
+            assertTrue("$host 是短链域", DeepLinkPolicy.isShortLinkHost(host))
+        }
+        // 网络层的跟随拦截器改用这个判定：把子域/相似域也当短链会把普通页面请求带上跳转回调
+        assertFalse(DeepLinkPolicy.isShortLinkHost("www.b23.tv"))
+        assertFalse(DeepLinkPolicy.isShortLinkHost("b23.tv.evil.com"))
+        assertFalse(DeepLinkPolicy.isShortLinkHost("bili23.tv"))
+        assertFalse(DeepLinkPolicy.isShortLinkHost("www.bilibili.com"))
+        assertFalse(DeepLinkPolicy.isShortLinkHost(null))
+        // 大小写与末尾点按规范形式比较
+        assertTrue(DeepLinkPolicy.isShortLinkHost("BILI22.CN"))
+        assertTrue(DeepLinkPolicy.isShortLinkHost("bili2233.cn."))
+    }
 }

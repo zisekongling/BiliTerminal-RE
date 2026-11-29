@@ -59,7 +59,17 @@
 
 ### 1.3 用链接打开内容（分享/跳转）
 
-- 从浏览器或其它 App 点击 B 站视频/专栏链接，可以用「RE:哔哩终端」打开（支持 http、https、bilibili 开头的链接）。装了共存版时，两个版本都会出现在选择列表里，选哪个都行。
+- 从浏览器或其它 App 点 B 站链接，可以用「RE:哔哩终端」打开（http、https、`bilibili://` 三种写法都认）。装了共存版时，两个版本都会出现在选择列表里，选哪个都行。
+- **支持的链接类型（26.11.29 起一次补齐，此前只有视频 / 专栏 / 空间首页 / 搜索 / `b23.tv`）**：
+  - **视频**：`www.bilibili.com/video/BV…`、`/video/av123`、`m.bilibili.com/video/…`、`/mobile/video/…`，以及 `bilibili://video/<aid 或 BV 号>`
+  - **番剧 / 电影 / 国创**：`/bangumi/play/ss123`（按季）、`/bangumi/play/ep123`（按集，直接进那一集）、`/bangumi/media/md123`，以及 `bilibili://bangumi/season/<id>`、`bilibili://bangumi/ep/<id>`
+  - **专栏与图文**：`/read/cv123`、`/read/mobile/123`、`/opus/123`、`/opus/detail/123`，以及 `bilibili://article/<cv 号>`、`bilibili://opus/<id>`
+  - **直播**：`live.bilibili.com/123`、`bilibili://live/123`
+  - **用户主页**：`space.bilibili.com/123` 与 `bilibili://space/123`；带子路径的（`/123/video`、`/123/dynamic`）也认，一律进这个用户的主页
+  - **搜索与话题**：`search.bilibili.com?keyword=…`、`bilibili://search?keyword=…`、`bilibili://search/<关键词>`；`bilibili://tag/<话题名>` 会按「#话题名」进站内搜索（纯数字的 tag id 不认，两套 id 不是一回事）
+  - **站内页面**：`bilibili://history`（历史记录）、`bilibili://main/playset/watch-later`（稍后再看）、`bilibili://im`（消息中心）
+- **五种短链都认**：`b23.tv`、`bili22.cn`、`bili23.cn`、`bili33.cn`、`bili2233.cn`，会跟着服务端跳转落到真实页面；短链服务端不返回跳转地址时提示「暂时无法识别这个链接」，不会把你甩到浏览器。
+- **暂不支持的**：课程（cheese）、会员购（mall / show）、小程序（miniapp）、活动页（blackboard / h5 / channel / tensou 那类 H5）、游戏中心、短视频（`/story/<id>`，只会提示一句「暂不支持按链接打开短视频」）。这些点了提示「不支持打开该链接」，同样不会跳去浏览器。
 - 也支持直接打开指定类型：视频（AV/BV 号）、专栏、用户主页。
 
 ### 1.4 普通版与共存版（26.10.11 起）

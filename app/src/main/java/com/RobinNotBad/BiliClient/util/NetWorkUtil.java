@@ -258,7 +258,9 @@ public class NetWorkUtil {
                         }
 
                         if (response.isRedirect() && location != null) {
-                            if (request.url().host().equals("b23.tv") && !isSslRedirect && (handler = request.tag(RedirectHandler.class)) != null) {
+                            // 短链域统一交给挂在 request 上的回调（b23.tv 与 bili22/23/33/2233.cn 一视同仁），
+                            // 调用方拿到 Location 后走站内路由，而不是把短链当普通页面请求回来
+                            if (DeepLinkPolicy.isShortLinkHost(request.url().host()) && !isSslRedirect && (handler = request.tag(RedirectHandler.class)) != null) {
                                 handler.handleRedirect(location);
                             } else {
                                 // 安全边界（审计 S1）：手动跟跳会把完整请求头（含登录 Cookie）带到新地址，
