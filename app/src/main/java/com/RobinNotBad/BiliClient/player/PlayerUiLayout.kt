@@ -178,6 +178,19 @@ object PlayerUiLayout {
         return PlayerButtons.ALL.map { it.key }.filter { it !in placed }
     }
 
+    /**
+     * 收纳格（空组）真正该展示的 button key：在 [unplacedKeys] 的基础上去掉
+     * [PlayerButtons.Button.overflowHidden] 的那些。
+     *
+     * 这类按钮「默认连收纳格都不进」——缩放手势本来就能做，没必要给所有人多塞一个格子；
+     * 用户只要把它摆进任意槽位（单格或组内成员），它就照常出现，因为槽位渲染只认 key。
+     * 播放页的四个渲染点（旧界面 [PlayerButtonSlots]、新界面 [PlayerNewUiController] 三处）
+     * 都走这里，避免有人漏改其中一处而让按钮从收纳格里冒出来。
+     */
+    fun overflowKeys(layout: Layout): List<String> {
+        return unplacedKeys(layout).filter { PlayerButtons.byKey(it)?.overflowHidden != true }
+    }
+
     // ==================== 编解码 ====================
 
     /** 编码成存储串。 */

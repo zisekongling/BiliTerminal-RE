@@ -69,6 +69,16 @@ object PlayerButtons {
     const val NEXT_VIDEO = "next_video"
 
     /**
+     * 放大（26.11.29 新增，反馈 #293）。
+     *
+     * 点一下把画面放大到 2 倍，再点一下复原；按钮图标跟着当前状态换（放大镜加号 / 减号）。
+     * 与其它按钮的区别是 [Button.overflowHidden]：**默认既不在任何槽位，也不进「更多」收纳格**，
+     * 只有用户自己在「播放器按钮布局」里把它摆出去才会出现——缩放手势本来就能做这件事，
+     * 不需要给所有人多塞一个按钮。
+     */
+    const val ZOOM = "zoom"
+
+    /**
      * 「更多」：**旧存档里的收纳格标记，已经不是按钮了**（26.11.15 起）。
      *
      * 收纳格现在就是「空的一组按钮」——[PlayerUiLayout.Slot.Group] 里 keys 为空，播放页对
@@ -88,6 +98,9 @@ object PlayerButtons {
      * @param textOnly 槽位里不画图标而画文字（只有「倍速」——它本来就显示 `×1.0`）。
      * @param mayHide 这个按钮在某些视频里会被播放页收起来（直播、本地文件、单P视频、没有字幕等），
      *   设置页据此给它标一个「注意」——不然用户摆好位置后在那个视频里找不着，会以为布局坏了。
+     * @param overflowHidden **默认连收纳格都不进**：它出现在设置页的候选列表里，但只要用户没亲手
+     *   把它摆进槽位，播放页就完全不显示它（见 [PlayerUiLayout.overflowKeys]）。给「缩放手势已经
+     *   能做、按钮只是方便」这类功能用，避免默认布局和「更多」里都多出东西。
      */
     data class Button(
         val key: String,
@@ -96,7 +109,8 @@ object PlayerButtons {
         val settingsGroup: String? = null,
         val action: Action? = null,
         val textOnly: Boolean = false,
-        val mayHide: Boolean = false
+        val mayHide: Boolean = false,
+        val overflowHidden: Boolean = false
     )
 
     /**
@@ -137,7 +151,9 @@ object PlayerButtons {
         Button(DOWNLOAD, R.string.setting_player_btn_download, R.drawable.icon_download, mayHide = true),
         // 上一个/下一个复用线控跳曲那套逻辑（队列优先、再回落分P），单P且无连播队列时点了没反应，故标注意。
         Button(PREV_VIDEO, R.string.setting_player_btn_prev_video, R.drawable.icon_player_prev, mayHide = true),
-        Button(NEXT_VIDEO, R.string.setting_player_btn_next_video, R.drawable.icon_player_next, mayHide = true)
+        Button(NEXT_VIDEO, R.string.setting_player_btn_next_video, R.drawable.icon_player_next, mayHide = true),
+        // 放大（26.11.29，反馈 #293）：默认连收纳格都不进，要用户自己在按钮布局里摆出去（见 overflowHidden）
+        Button(ZOOM, R.string.setting_player_btn_zoom, R.drawable.ic_player_zoom, mayHide = true, overflowHidden = true)
     )
 
     /**

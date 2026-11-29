@@ -158,7 +158,7 @@ class PlayerButtonSlots(
      * 没有真身的 key 收进来只会渲染成一个点不动的空格子。
      */
     private fun overflowKeys(layout: PlayerUiLayout.Layout): List<String> =
-        PlayerUiLayout.unplacedKeys(layout).filter { primaryOf(it) != null }
+        PlayerUiLayout.overflowKeys(layout).filter { primaryOf(it) != null }
 
     /** 收起所有展开的组（控制栏自动隐藏时调用，跟原来「更多」收起的手感一致）。 */
     fun collapseAll() {

@@ -305,6 +305,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var btn_prev_video: ImageButton
     private lateinit var btn_next_video: ImageButton
 
+    /** 放大（反馈 #293）：默认连收纳格都不进，用户摆进槽位才出现；图标随放大状态换。 */
+    private lateinit var btn_zoom: ImageButton
+
+    /**
+     * [refreshZoomIcon] 上次画出来的放大状态。
+     *
+     * 缩放过程中 [clampVideoOffset] 会被反复调用（每一帧捏合都调一次），图标状态没变时不该再
+     * 去 setImageResource——那会白白重新生成一次 Drawable 再重绘。null 表示还没画过。
+     */
+    private var zoomIconZoomed: Boolean? = null
+
     /** 睡眠定时 / 投币 / 收藏共用的那张卡片（标题与按钮行都在代码里填）。 */
     private lateinit var action_card: LinearLayout
     private lateinit var action_card_title: TextView
@@ -1717,6 +1728,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_download = findViewById(R.id.btn_download)
         btn_prev_video = findViewById(R.id.btn_prev_video)
         btn_next_video = findViewById(R.id.btn_next_video)
+        btn_zoom = findViewById(R.id.btn_zoom)
         action_card = findViewById(R.id.action_card)
         action_card_title = findViewById(R.id.action_card_title)
         action_card_options = findViewById(R.id.action_card_options)
@@ -2044,6 +2056,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         PlayerButtons.DOWNLOAD -> btn_download
         PlayerButtons.PREV_VIDEO -> btn_prev_video
         PlayerButtons.NEXT_VIDEO -> btn_next_video
+        PlayerButtons.ZOOM -> btn_zoom
         else -> null
     }
 
@@ -2315,6 +2328,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 layout_video.scaleY = 1f
                 layout_video.x = video_origX
                 layout_video.y = video_origY
+                refreshZoomIcon()
             }
             PlayerDoubleTapPolicy.Action.TOGGLE_PLAYBACK -> {
                 if (isPlaying) playerPause()
@@ -2754,8 +2768,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_download.setOnClickListener { startDownloadCurrentVideo() }
         btn_prev_video.setOnClickListener { playPreviousVideo() }
         btn_next_video.setOnClickListener { playNextVideo() }
+        btn_zoom.setOnClickListener { toggleVideoZoom() }
         refreshSleepTimerIcon()
         refreshLikeIcon()
+        refreshZoomIcon()
     }
 
     /** 点赞 / 投币 / 收藏 / 下载只对在线视频有意义：直播没有稿件，本地文件没有 aid。 */
@@ -5177,6 +5193,50 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun isVideoZoomed(): Boolean =
         PlayerZoomPolicy.isZoomed(layout_video.scaleX, layout_video.scaleY)
 
+    /**
+     * 放大按钮：未放大时放大到 [PlayerZoomPolicy.BUTTON_SCALE]（2 倍），已放大时复原。
+     *
+     * 判据用 [isVideoZoomed]（画面真实比例），所以用户先用手势捏到 3 倍再点按钮，点的语义仍是
+     * 「复原」——按钮图标也是按这个状态画的，两处不会各说各话。
+     *
+     * 设置里关掉「手势缩放」时整页缩放都不可用（手势链路根本没建），这里给一句提示后什么都不做：
+     * 不给按钮单独开一条「关掉设置也能放大」的后门。
+     */
+    private fun toggleVideoZoom() {
+        if (!::layout_video.isInitialized) return
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true)) {
+            MsgUtil.showMsg(getString(R.string.msg_player_zoom_disabled))
+            return
+        }
+        if (isVideoZoomed()) {
+            layout_video.scaleX = PlayerZoomPolicy.MIN_SCALE
+            layout_video.scaleY = PlayerZoomPolicy.MIN_SCALE
+            layout_video.x = video_origX
+            layout_video.y = video_origY
+        } else {
+            val scale = PlayerZoomPolicy.clampScale(PlayerZoomPolicy.toggleTarget(false))
+            layout_video.scaleX = scale
+            layout_video.scaleY = scale
+            // 放大后边界半径不再为 0，先把位移夹一次，免得「拖到边上的 1 倍画面」直接放大后露黑边
+            clampVideoOffset()
+        }
+        refreshZoomIcon()
+    }
+
+    /**
+     * 按当前缩放状态换放大按钮的图标：未放大是「放大镜 + 加号」，已放大是「放大镜 - 减号」。
+     *
+     * 只改图标、不改显隐：按钮显不显示由用户布局决定（见 PlayerButtons.Button.overflowHidden）。
+     * 状态没变就直接返回，见 [zoomIconZoomed]。
+     */
+    private fun refreshZoomIcon() {
+        if (!::btn_zoom.isInitialized || !::layout_video.isInitialized) return
+        val zoomed = isVideoZoomed()
+        if (zoomIconZoomed == zoomed) return
+        zoomIconZoomed = zoomed
+        btn_zoom.setImageResource(if (zoomed) R.drawable.ic_player_zoom_on else R.drawable.ic_player_zoom)
+    }
+
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
     // 观测代码只在这里和触摸链的几个 if 里，判读与拼装全在 PlayerZoomDiagnostics（纯函数、有单测）。
     // 开关没开时这些函数连字符串都不拼，只有一次 SharedPreferences 读取。
@@ -5352,6 +5412,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun clampVideoOffset() {
         videoMoveBy(0f, 0f, trackGesture = false)
+        // 手势捏合到 1 倍或又放大，都会从这里过一遍，放大按钮的图标跟着换（反馈 #293）
+        refreshZoomIcon()
     }
 
     private fun playerPause() {

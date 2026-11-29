@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.player
 
 import com.RobinNotBad.BiliClient.activity.player.PlayerSwipeSeekPolicy
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomPolicy
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,6 +90,25 @@ class PlayerGesturePoliciesTest {
         // 下一次横滑必须重新能调进度——否则长按一次就把滑动进度永久锁死。
         assertFalse(seekAllowed(longPressBoost = true))
         assertTrue(seekAllowed(longPressBoost = false))
+    }
+
+    @Test
+    fun zoomButtonTogglesBetweenTwiceAndOriginal() {
+        // 26.11.29 放大按钮（反馈 #293）：未放大→放大到 2 倍；已放大→复原到 1 倍。
+        assertEquals(PlayerZoomPolicy.BUTTON_SCALE, PlayerZoomPolicy.toggleTarget(zoomed = false), 0.0001f)
+        assertEquals(PlayerZoomPolicy.MIN_SCALE, PlayerZoomPolicy.toggleTarget(zoomed = true), 0.0001f)
+    }
+
+    @Test
+    fun zoomButtonScaleStaysInsideGestureLimits() {
+        // 按钮放大也必须落在手势那条夹取区间里，免得以后有人把 BUTTON_SCALE 调到 MAX_SCALE 之上。
+        assertTrue(PlayerZoomPolicy.BUTTON_SCALE >= PlayerZoomPolicy.MIN_SCALE)
+        assertTrue(PlayerZoomPolicy.BUTTON_SCALE <= PlayerZoomPolicy.MAX_SCALE)
+        assertEquals(
+            PlayerZoomPolicy.BUTTON_SCALE,
+            PlayerZoomPolicy.clampScale(PlayerZoomPolicy.BUTTON_SCALE),
+            0.0001f
+        )
     }
 
     @Test

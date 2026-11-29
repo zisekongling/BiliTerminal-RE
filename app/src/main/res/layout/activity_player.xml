@@ -1227,6 +1227,24 @@
             android:visibility="gone"
             app:srcCompat="@drawable/icon_player_next" />
 
+        <!--
+            26.11.29 放大（反馈 #293）：点一下把画面放大到 2 倍，再点一下复原。
+            与上面七个动作类按钮不同的是它默认**连收纳格都不进**（PlayerButtons.overflowHidden），
+            只有用户在「播放器按钮布局」里亲手摆进槽位才出现——缩放手势本来就能做这件事。
+            图标会随状态在 ic_player_zoom / ic_player_zoom_on 之间切换，所以同样用 VectorImageButton。
+        -->
+        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+            android:id="@+id/btn_zoom"
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:padding="10dp"
+            android:adjustViewBounds="true"
+            android:background="?android:attr/selectableItemBackground"
+            android:contentDescription="@string/setting_player_btn_zoom"
+            android:scaleType="fitXY"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_player_zoom" />
+
     </LinearLayout>
 
     <!--

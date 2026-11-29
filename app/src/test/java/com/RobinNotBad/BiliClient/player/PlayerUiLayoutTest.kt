@@ -292,6 +292,20 @@ class PlayerUiLayoutTest {
     }
 
     @Test
+    fun `hidden buttons stay out of the collector until placed`() {
+        // 26.11.29 放大按钮（反馈 #293）：默认既不占槽位，也不进收纳格（overflowHidden）；
+        // 用户亲手摆进槽位之后就照常出现——槽位渲染只认 key，不看这个标记。
+        val layout0 = layout.default()
+        assertTrue("zoom" in layout.unplacedKeys(layout0))
+        assertFalse("zoom" in layout.overflowKeys(layout0))
+        // 其它没摆放的按钮仍在收纳格里，别把收纳格整体清空
+        assertTrue("like" in layout.overflowKeys(layout0))
+        val placed = layout.add(layout0, PlayerUiLayout.Region.LEFT, PlayerUiLayout.Slot.Button("zoom"))
+        assertFalse("zoom" in layout.unplacedKeys(placed))
+        assertFalse("zoom" in layout.overflowKeys(placed))
+    }
+
+    @Test
     fun `duplicate member inside a group is collapsed`() {
         // 同一按钮在组里出现两次会渲染出两个影子、互相抢状态，解析时去重只留一份
         val parsed = layout.parse("1;{lock+lock+speed};;;")

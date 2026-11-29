@@ -897,7 +897,7 @@ class PlayerNewUiController(
             overflow
         }
         is PlayerUiLayout.Slot.Group -> {
-            val keys = (if (slot.keys.isEmpty()) PlayerUiLayout.unplacedKeys(layout) else slot.keys) +
+            val keys = (if (slot.keys.isEmpty()) PlayerUiLayout.overflowKeys(layout) else slot.keys) +
                 overflow.flatMap { keysOf(it) }
             placeAt(moreButton(keys), PlayerNewUiGeometry.Point(x, y))
             emptyList()
@@ -1826,7 +1826,7 @@ class PlayerNewUiController(
             when (slot) {
                 is PlayerUiLayout.Slot.Button -> placeAt(button(slot.key), spec.positions[index])
                 is PlayerUiLayout.Slot.Group -> {
-                    val keys = (if (slot.keys.isEmpty()) PlayerUiLayout.unplacedKeys(layout) else slot.keys) + overflow.flatMap { keysOf(it) }
+                    val keys = (if (slot.keys.isEmpty()) PlayerUiLayout.overflowKeys(layout) else slot.keys) + overflow.flatMap { keysOf(it) }
                     consumedOverflow = overflow.isNotEmpty()
                     placeAt(moreButton(keys), spec.positions[index])
                 }
@@ -2034,7 +2034,7 @@ class PlayerNewUiController(
 
     private fun keysOf(slot: PlayerUiLayout.Slot): List<String> = when (slot) {
         is PlayerUiLayout.Slot.Button -> listOf(slot.key)
-        is PlayerUiLayout.Slot.Group -> if (slot.keys.isEmpty()) PlayerUiLayout.unplacedKeys(layout) else slot.keys
+        is PlayerUiLayout.Slot.Group -> if (slot.keys.isEmpty()) PlayerUiLayout.overflowKeys(layout) else slot.keys
     }
 
     private fun containsGroup(value: PlayerUiLayout.Layout) = (value.left + value.right + value.bottomLeft + value.bottomRight).any { it is PlayerUiLayout.Slot.Group }

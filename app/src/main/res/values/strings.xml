@@ -3168,6 +3168,9 @@
     <string name="setting_player_btn_download">下载</string>
     <string name="setting_player_btn_prev_video">上一个</string>
     <string name="setting_player_btn_next_video">下一个</string>
+    <!-- 26.11.29 新增：放大按钮（反馈 #293）。默认连收纳格都不进，要在「播放器按钮布局」里自己摆出去。 -->
+    <string name="setting_player_btn_zoom">放大</string>
+    <string name="msg_player_zoom_disabled">设置里已关闭手势缩放，这个按钮用不了</string>
     <!-- 播放页「组」槽位那个按钮的无障碍说明：点一下把组里的按钮横向展开 -->
     <string name="desc_player_group_expand">展开这组按钮</string>
     <!-- 没有可调设置的按钮，卡片里显示这一行说明 -->
