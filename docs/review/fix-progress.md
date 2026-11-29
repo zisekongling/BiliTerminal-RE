@@ -24,7 +24,7 @@
   - **文案**：`strings.xml` 新增 `uitext_getintentactivity_003/004/005`、`uitext_deeplinkdispatcher_001/002`，`UiText.MAP` 同步登记（原来「不支持打开该链接」是硬编码中文）。
   - **单测**：新增 `DeepLinkRouteTest` 22 例（各站各形态、短链规范化、非法 id、站外域与伪装域、`bilibili://` 十余种 host）；`DeepLinkPolicyTest` 增 2 例（5 个短链域判定、大小写与后缀伪装）。
   - **L0（26.11.29 本机）**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` → BUILD SUCCESSFUL（standard + coexist 双 flavor），**3597 用例 / 0 失败**（含本轮新增 24 例）。
-  - **未做**：story 短视频「按 id 起播」（取流层只有 feed 列表三条路径常量、页面不读 intent extra），当前只提示一句「暂不支持按链接打开短视频」；课程 cheese、会员购 mall/show、小程序 miniapp、活动 H5（blackboard / h5 / channel / tensou）、游戏中心本仓库没有页面，保持提示不支持。
+  - **未做**：story 短视频「按 id 起播」（取流层只有 feed 列表三条路径常量、页面不读 intent extra），当前只提示一句「暂不支持按链接打开短视频」——**26.11.29 用户裁决先不做**，也不改成兜底交浏览器，维持提示；课程 cheese、会员购 mall/show、小程序 miniapp、活动 H5（blackboard / h5 / channel / tensou）、游戏中心本仓库没有页面，保持提示不支持。
   - **未验证（L2，交人工）**：①从浏览器分别点开直播、番剧 ss/ep/md、opus、space、5 个短链域，看是否落到对应页面；②`space.bilibili.com/123/video` 这类子路径进的是用户主页而不是「暂时无法识别」；③`bilibili://video/BV…` 能进视频页；④番剧 ep 链接在弱网下「番剧信息获取失败」这句提示的观感。
 
 - **26.11.29 菜单里多了「电影」（反馈 #291）**：反馈原话（OPPO 手表）「增加电影选项」，开发回「可以」。用户四裁决：①电影页只留两个页签（推荐 + 索引），不做追番；②推荐排序用「综合」而不是番剧那个「最多追番」；③菜单项默认显示，并跟番剧一样给老用户回填一次；④菜单名与页名都叫「电影」。
