@@ -36,7 +36,7 @@
             android:ellipsize="end"
             app:layout_constraintStart_toEndOf="@+id/account_avatar"
             app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="@id/account_avatar"
+            app:layout_constraintTop_toTopOf="parent"
             app:layout_constraintBottom_toTopOf="@id/account_uid" />
 
         <TextView
@@ -51,7 +51,52 @@
             app:layout_constraintStart_toEndOf="@+id/account_avatar"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toBottomOf="@id/account_name"
-            app:layout_constraintBottom_toBottomOf="@id/account_avatar" />
+            app:layout_constraintBottom_toTopOf="@id/account_state_row" />
+
+        <!--
+            登录态行：左边是「正常 · 3 天前」这类结论，右边是可点的「检测」。
+            整行 bottom 挂到父底、name 的 top 挂到父顶，正文区高度由此变成
+            max(头像 56dp, 三行文字)，手机和手表上都不会把文字压扁。
+        -->
+        <LinearLayout
+            android:id="@+id/account_state_row"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            app:layout_constraintStart_toEndOf="@+id/account_avatar"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/account_uid"
+            app:layout_constraintBottom_toBottomOf="parent">
+
+            <TextView
+                android:id="@+id/account_state"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textSize="11sp"
+                android:textColor="?android:attr/textColorSecondary"
+                android:text="@string/text_account_state_none" />
+
+            <TextView
+                android:id="@+id/account_check"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="2dp"
+                android:paddingBottom="2dp"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:textColor="?attr/colorPrimary"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_account_check" />
+
+        </LinearLayout>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 

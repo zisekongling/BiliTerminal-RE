@@ -1236,6 +1236,7 @@
 删除后需重新登录才能恢复。</string>
     <string name="accountswitch_delete_confirm">删除</string>
     <string name="msg_accountswitchactivity_005">删除失败，请稍后重试</string>
+    <string name="msg_accountswitchactivity_006">没连上 B 站，这次没测出结果</string>
     <string name="msg_login_status_passwordloginfragment_001">此设备无法显示人机验证，请改用扫码登录</string>
     <string name="msg_login_status_passwordloginfragment_002">验证已取消</string>
     <string name="msg_login_status_passwordloginfragment_003">请输入账号和密码</string>
@@ -1672,6 +1673,19 @@
     <string name="text_account_add_new">添加新账号</string>
     <string name="text_account_export_all">导出全部账号数据（一份 JSON，含所有已登录账号）</string>
     <string name="text_account_import">导入账号数据（支持一次性导入多个账号）</string>
+    <!-- 账号卡上的登录态行：结论 + 距上次检测多久 -->
+    <string name="text_account_state_none">未检测过</string>
+    <string name="text_account_state_ok">正常</string>
+    <string name="text_account_state_expired">已失效</string>
+    <string name="text_account_state_risk">风控中</string>
+    <string name="text_account_state_unknown">未知</string>
+    <string name="text_account_state_line">%1$s · %2$s</string>
+    <string name="text_account_check">检测</string>
+    <string name="text_account_check_running">检测中…</string>
+    <string name="text_account_checked_just_now">刚刚</string>
+    <string name="text_account_checked_minutes">%1$d 分钟前</string>
+    <string name="text_account_checked_hours">%1$d 小时前</string>
+    <string name="text_account_checked_days">%1$d 天前</string>
     <!-- 关于页「本次更新」折叠：条目超过 15 条时默认只显示前 15 条 -->
     <string name="about_updatelog_expand">展开全部（共 %1$d 条）</string>
     <string name="about_updatelog_collapse">收起本次更新</string>

@@ -13,11 +13,14 @@ import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.api.LoginStateApi
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.util.AccountLoginStateStore
 import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.LoginStatePolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -45,6 +48,14 @@ class AccountSwitchActivity : BaseActivity() {
 
     /** 本页加载过头像的 ImageView，用于在重建列表 / 销毁页面时逐个 clear。 */
     private val avatarViews = ArrayList<ImageView>()
+
+    /**
+     * 正在检测中的账号 mid。
+     *
+     * 防连点：一次检测要打一次网络，连点会叠出多个请求，而它们的结果**都会写盘**，
+     * 后回来的那个反而覆盖掉先回来的结论——最终显示的是哪一次就成了运气。
+     */
+    private val probingMids = HashSet<Long>()
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -161,8 +172,13 @@ class AccountSwitchActivity : BaseActivity() {
         val avatarView = view.findViewById<ImageView>(R.id.account_avatar)
         val nameView = view.findViewById<TextView>(R.id.account_name)
         val uidView = view.findViewById<TextView>(R.id.account_uid)
+        val stateView = view.findViewById<TextView>(R.id.account_state)
+        val checkView = view.findViewById<TextView>(R.id.account_check)
 
         uidView.text = "UID: " + account.mid
+
+        renderLoginState(stateView, checkView, AccountLoginStateStore.get(account.mid))
+        checkView.setOnClickListener { probeLoginState(account, stateView, checkView) }
 
         val savedName = account.name
         val savedAvatar = account.avatar
@@ -231,6 +247,9 @@ class AccountSwitchActivity : BaseActivity() {
                     confirmText = getString(R.string.accountswitch_delete_confirm)
                 ) {
                     if (AccountManager.removeAccount(account.mid)) {
+                        // 账号没了，它的检测结论也没有意义了，顺手清掉，
+                        // 免得以后同一个 mid 重新登录时看到上次遗留的「已失效」
+                        AccountLoginStateStore.clear(account.mid)
                         MsgUtil.showMsg(getString(R.string.msg_accountswitchactivity_002))
                     } else {
                         MsgUtil.showMsg(getString(R.string.msg_accountswitchactivity_005))
@@ -255,6 +274,94 @@ class AccountSwitchActivity : BaseActivity() {
         clearAvatarRequests()
         requestManager = null
         super.onDestroy()
+    }
+
+    /**
+     * 刷新卡片上的登录态行。
+     *
+     * 没检测过显示「未检测过」而不是留空：留空看起来像加载失败的占位，
+     * 用户不知道是「还没测」还是「测了没测出来」。
+     */
+    private fun renderLoginState(
+        stateView: TextView,
+        checkView: TextView,
+        record: AccountLoginStateStore.Record?
+    ) {
+        checkView.text = getString(R.string.text_account_check)
+        checkView.isEnabled = true
+        if (record == null) {
+            stateView.text = getString(R.string.text_account_state_none)
+            return
+        }
+        stateView.text = getString(
+            R.string.text_account_state_line,
+            getString(loginStateTextRes(record.state)),
+            agoText(record.checkedAt)
+        )
+    }
+
+    private fun loginStateTextRes(state: LoginStatePolicy.LoginState): Int = when (state) {
+        LoginStatePolicy.LoginState.OK -> R.string.text_account_state_ok
+        LoginStatePolicy.LoginState.EXPIRED -> R.string.text_account_state_expired
+        LoginStatePolicy.LoginState.RISK -> R.string.text_account_state_risk
+        LoginStatePolicy.LoginState.UNKNOWN -> R.string.text_account_state_unknown
+    }
+
+    private fun agoText(checkedAt: Long): String {
+        val ago = LoginStatePolicy.ago(checkedAt, System.currentTimeMillis())
+        return when (ago.unit) {
+            LoginStatePolicy.AgoUnit.JUST_NOW -> getString(R.string.text_account_checked_just_now)
+            LoginStatePolicy.AgoUnit.MINUTE -> getString(R.string.text_account_checked_minutes, ago.value)
+            LoginStatePolicy.AgoUnit.HOUR -> getString(R.string.text_account_checked_hours, ago.value)
+            LoginStatePolicy.AgoUnit.DAY -> getString(R.string.text_account_checked_days, ago.value)
+        }
+    }
+
+    /**
+     * 复检一条账号的登录态。
+     *
+     * 只在用户点「检测」时跑，进页面不自动检测：这一页常常只是为了切号才打开的，
+     * 一进来就替所有账号各打一次 nav，既慢又平白多几次请求（账号越多越明显）。
+     *
+     * 两个刻意的取舍：
+     * - 请求没连上（[LoginStateApi.Probe.code] 为 -1）时**不写盘**。写盘就等于把一次网络故障
+     *   记成「未知」，会盖掉上一次真实的检测结论。
+     * - 结论里带上服务端回的昵称，但界面暂时只显示状态与时间——昵称在账号卡第一行已经有了，
+     *   同一张卡上重复显示没有意义；字段留着是为了以后做「检测时顺手更新账号名」。
+     */
+    private fun probeLoginState(
+        account: AccountManager.AccountInfo,
+        stateView: TextView,
+        checkView: TextView
+    ) {
+        val mid = account.mid
+        if (!probingMids.add(mid)) return
+
+        checkView.isEnabled = false
+        checkView.text = getString(R.string.text_account_check_running)
+
+        CenterThreadPool.run {
+            val probe = LoginStateApi.check(account.cookies ?: "")
+            val reachable = probe.code != -1
+            val record = AccountLoginStateStore.Record(
+                state = LoginStatePolicy.stateOf(probe.code, probe.isLogin),
+                checkedAt = System.currentTimeMillis(),
+                uname = probe.uname
+            )
+            if (reachable) AccountLoginStateStore.save(mid, record)
+
+            runOnUiThread {
+                probingMids.remove(mid)
+                // 后台跑的这一两秒里页面可能已经被清掉（切号成功会 finish 本页）
+                if (isDestroyed) return@runOnUiThread
+                if (reachable) {
+                    renderLoginState(stateView, checkView, record)
+                } else {
+                    renderLoginState(stateView, checkView, AccountLoginStateStore.get(mid))
+                    MsgUtil.showMsg(getString(R.string.msg_accountswitchactivity_006))
+                }
+            }
+        }
     }
 
     private fun accountsCanBeRemoved(): Boolean {

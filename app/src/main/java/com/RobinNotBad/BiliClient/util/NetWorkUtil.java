@@ -478,6 +478,27 @@ public class NetWorkUtil {
     }
 
     /**
+     * 用**指定账号的 Cookie** 发一次 GET，只发一次、不重试、不回写 Set-Cookie、不触发登录态钩子。
+     *
+     * 存在的理由只有一个：检测「另一条账号」还有没有效。这条链路上用现成方法都是错的：
+     * <ul>
+     *   <li>{@link #getJson(String, ArrayList)} 会把 -352 / -412 重试若干次，还会在 -101 且带
+     *       SESSDATA 时调 {@link CookieRefreshScheduler#onLoginExpired()} —— 检测的是别的账号，
+     *       却把当前登录的账号标成过期；</li>
+     *   <li>{@link #getJsonOnce(String)} 那条路会调 {@link #saveCookiesFromResponse}，别的账号响应
+     *       里的 Set-Cookie 会被合进当前账号的 SP。</li>
+     * </ul>
+     *
+     * @param url     要访问的地址
+     * @param cookies 目标账号的 Cookie 串（形如 "a=1; b=2"），只影响这次请求
+     */
+    public static JSONObject getJsonWithCookies(String url, String cookies) throws IOException, JSONException {
+        ArrayList<String> headers = new ArrayList<>(webHeaders);
+        if (headers.size() > 1) headers.set(1, cookies == null ? "" : cookies);
+        return executeJsonIsolated(url, headers);
+    }
+
+    /**
      * 从完整Cookie字符串构建游客Cookie：剔除登录相关项，保留 buvid3/buvid4/bili_ticket/_uuid 等游客身份Cookie
      *
      * @param cookieString 完整Cookie字符串（形如 "a=1; b=2"）
@@ -574,6 +595,43 @@ public class NetWorkUtil {
             requestBuilder.addHeader(headers.get(i), headers.get(i + 1));
         try (Response response = getOkHttpInstance().newCall(requestBuilder.build()).execute()) {
             saveCookiesFromResponse(response);
+            ResponseBody body = response.body();
+            if (body == null) throw new JSONException("在访问" + url + "时返回内容为空");
+            return new JSONObject(body.string());
+        }
+    }
+
+    /** 单条账号检测专用的客户端：只压总超时，连接/读写超时沿用全局实例。 */
+    private static volatile OkHttpClient isolatedClient;
+
+    private static OkHttpClient getIsolatedClient() {
+        OkHttpClient client = isolatedClient;
+        if (client == null) {
+            synchronized (NetWorkUtil.class) {
+                client = isolatedClient;
+                if (client == null) {
+                    // 全局实例的 readTimeout 是 16 秒，对「点了按钮在等结果」的检测太久了：
+                    // 宁早点报「没测出来」，也不要让人对着「检测中」干等十几秒。
+                    client = getOkHttpInstance().newBuilder()
+                            .callTimeout(8, TimeUnit.SECONDS)
+                            .build();
+                    isolatedClient = client;
+                }
+            }
+        }
+        return client;
+    }
+
+    /**
+     * {@link #getJsonWithCookies(String, String)} 的实现：单次直连，且**刻意不调**
+     * {@link #saveCookiesFromResponse}——这是别的账号的响应，写回会污染当前账号。
+     */
+    private static JSONObject executeJsonIsolated(String url, ArrayList<String> headers) throws IOException, JSONException {
+        Logu.d("get-url", url);
+        Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).get();
+        for (int i = 0; i < headers.size(); i += 2)
+            requestBuilder.addHeader(headers.get(i), headers.get(i + 1));
+        try (Response response = getIsolatedClient().newCall(requestBuilder.build()).execute()) {
             ResponseBody body = response.body();
             if (body == null) throw new JSONException("在访问" + url + "时返回内容为空");
             return new JSONObject(body.string());
