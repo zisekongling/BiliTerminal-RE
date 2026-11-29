@@ -33,12 +33,22 @@ object ResumeMark {
      *
      * @param pageIndex 0 起的分页下标；0 表示单条或第一页，不额外标页号。
      */
-    fun cacheTag(context: Context, positionMs: Long, durationMs: Long, pageIndex: Int): String {
+    /**
+     * 只要「位置 / 总时长」这一段：「12:34 / 45:10」，不带 [prefix]。
+     *
+     * 缓存合集的选集页（反馈 #309）那一行本身就是「第几 P」，标题前面已经挂了标记，
+     * 右侧只要进度就够；总时长探不到时同样只给位置，理由与 [cacheTag] 一致。
+     */
+    fun cacheTime(context: Context, positionMs: Long, durationMs: Long): String {
         val position = DurationText.format(positionMs / 1000)
         val total = DurationText.format(durationMs / 1000)
-        val timePart = if (total.isNotEmpty())
+        return if (total.isNotEmpty())
             context.getString(R.string.resume_mark_time_of, position, total)
         else position
+    }
+
+    fun cacheTag(context: Context, positionMs: Long, durationMs: Long, pageIndex: Int): String {
+        val timePart = cacheTime(context, positionMs, durationMs)
         val body = if (pageIndex > 0)
             context.getString(R.string.resume_mark_page_time, pageIndex + 1, timePart)
         else timePart

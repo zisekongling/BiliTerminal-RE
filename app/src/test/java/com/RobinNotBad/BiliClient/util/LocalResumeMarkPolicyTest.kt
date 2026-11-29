@@ -102,4 +102,29 @@ class LocalResumeMarkPolicyTest {
         )
         assertEquals(3, chosen!!.pageIndex)
     }
+
+    // ==================== pickIndex：选集页要的是「哪一行」 ====================
+
+    @Test
+    fun `没有候选时选集页不标任何一行`() {
+        assertEquals(-1, LocalResumeMarkPolicy.pickIndex(emptyList()))
+        assertEquals(
+            -1,
+            LocalResumeMarkPolicy.pickIndex(
+                listOf(LocalResumeMarkPolicy.Candidate(0, 0L, 600_000L))
+            )
+        )
+    }
+
+    @Test
+    fun `pickIndex 与 pick 选的是同一页`() {
+        // 选集页要靠 pickIndex 定「标哪行 + 滚到哪」，两处若算法分叉就会出现
+        // 「标在第 1 行、却滚到第 2 行」这种错位
+        val candidates = listOf(
+            LocalResumeMarkPolicy.Candidate(0, 30_000L, 600_000L),
+            LocalResumeMarkPolicy.Candidate(2, 300_000L, 600_000L)
+        )
+        assertEquals(2, LocalResumeMarkPolicy.pickIndex(candidates))
+        assertEquals(2, LocalResumeMarkPolicy.pick(candidates)!!.pageIndex)
+    }
 }

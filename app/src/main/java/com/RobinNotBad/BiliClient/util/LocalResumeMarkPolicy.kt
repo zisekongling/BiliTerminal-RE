@@ -33,4 +33,12 @@ object LocalResumeMarkPolicy {
         candidates.filter { it.positionMs > 0L }
             .sortedWith(compareByDescending<Candidate> { it.positionMs }.thenBy { it.pageIndex })
             .firstOrNull()
+
+    /**
+     * [pick] 的下标版：挑不出可标的页时给 -1。
+     *
+     * 缓存合集的选集页（反馈 #309）只需要「标哪一行、滚到哪」，两个数同源就必须同一次算出来；
+     * 页面拿 null 和拿 -1 写两套判空容易漏一条。
+     */
+    fun pickIndex(candidates: List<Candidate>): Int = pick(candidates)?.pageIndex ?: -1
 }

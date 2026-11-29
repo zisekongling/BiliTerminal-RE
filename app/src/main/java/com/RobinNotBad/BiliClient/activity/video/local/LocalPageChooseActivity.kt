@@ -23,16 +23,29 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalPageFileIndexPolicy
+import com.RobinNotBad.BiliClient.util.LocalResumeMarkPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import java.io.File
 
 class LocalPageChooseActivity : BaseActivity() {
 
     private var longClickPosition = -1
     private var longClickTimestamp: Long = 0
+
+    /** 选集列表本体与适配器：进页、从播放器回来都要重算「上次看到」标在哪一行（反馈 #309）。 */
+    private var pageAdapter: PageChooseAdapter? = null
+    private var pageRecyclerView: RecyclerView? = null
+
+    /**
+     * 每一页的媒体文件（主文件, 音频文件）。删掉某个分 P 后会重建，
+     * 所以「上次看到」的计算必须读这份**当前**映射，不能读 onCreate 那一刻的局部变量。
+     */
+    private var pageMediaFiles: List<Pair<String, String>> = emptyList()
 
     /**
      * 是否真的删掉过分 P：见 [onDestroy]，用来通知缓存页重扫。
@@ -71,7 +84,7 @@ class LocalPageChooseActivity : BaseActivity() {
 
         // 构建每个分页的播放文件映射，处理DASH双文件情况。
         // 必须可变：删掉一个分 P 后列表会变短，映射要跟着重建，否则点剩下的分 P 会播到已删除的文件。
-        var pageMediaFiles = buildPageMediaFiles(pageList, videoFileList, title, pageRoots)
+        pageMediaFiles = buildPageMediaFiles(pageList, videoFileList, title, pageRoots)
 
         // 每一集的时长（用户要求：选集界面在每一集旁边标注时长）。数据来自缓存页扫盘时写下的
         // 私有索引与 .video_meta.json（LocalDurationStore）。这里只读一次，没探到的先留空显示，
@@ -82,6 +95,7 @@ class LocalPageChooseActivity : BaseActivity() {
         }
 
         val adapter = PageChooseAdapter(this, pageList, pageDurations)
+        pageAdapter = adapter
         adapter.onItemClickListener = OnItemClickListener { position ->
             // 删除跑在后台线程：列表可能已经短了而 RecyclerView 还没重绑，旧行上的下标就是越界值
             // （与 26.11.07 线上崩溃 #230 同形，见 docs/review/fix-progress.md）
@@ -232,6 +246,7 @@ class LocalPageChooseActivity : BaseActivity() {
 
         recyclerView.layoutManager = CustomLinearManager(this)
         recyclerView.adapter = adapter
+        pageRecyclerView = recyclerView
         // 崩溃 #351（OPPO OWW202 / 26.11.01）：长按删分 P 时先 notifyItemRemoved(position)（:171）、
         // 再 notifyItemRangeChanged(position, ...)（:175），这两次通知之间 adapter 的记账处于中间态；
         // GapWorker 的预取正是在这个窗口里按旧位置去预取，tryGetViewHolderForPositionByDeadline
@@ -358,6 +373,71 @@ class LocalPageChooseActivity : BaseActivity() {
             }
         }
         return result
+    }
+
+    /**
+     * 从播放器回到选集页时也要重来一遍：刚才那一 P 的进度已经变了，「上次看到」
+     * 该跟着挪到新的那一集（反馈 #309）。
+     */
+    override fun onResume() {
+        super.onResume()
+        markResumePage()
+    }
+
+    /**
+     * 标出「上次看到」是哪一 P，并滚到那一行（反馈 #309）。
+     *
+     * 不另存任何东西：每 P 的进度本来就落在自己目录的 .video_meta.json 里，
+     * 这里只是逐页读一遍、挑「看得最靠后」的那一页。因此外部只读缓存根也能标，
+     * 删掉某一集之后自然就不再有它的记录。
+     *
+     * 读文件必须离开主线程（R21）；关掉「从历史位置播放」时干脆不标——不续播还标会误导。
+     */
+    private fun markResumePage() {
+        val adapter = pageAdapter ?: return
+        if (pageMediaFiles.isEmpty()) {
+            adapter.setResumeMarker(-1, null)
+            return
+        }
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)) {
+            adapter.setResumeMarker(-1, null)
+            return
+        }
+        val mediaFiles = pageMediaFiles
+        CenterThreadPool.run {
+            val candidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
+            for (i in mediaFiles.indices) {
+                val folder = resumeFolderOf(mediaFiles[i]) ?: continue
+                val mark = VideoMetaManager.readResumeMark(folder) ?: continue
+                if (mark.isEmpty()) continue
+                candidates.add(
+                    LocalResumeMarkPolicy.Candidate(i, mark[0], mark.getOrElse(1) { 0L })
+                )
+            }
+            val chosen = LocalResumeMarkPolicy.pick(candidates)
+            CenterThreadPool.runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (chosen == null || chosen.pageIndex >= adapter.itemCount) {
+                    adapter.setResumeMarker(-1, null)
+                    return@runOnUiThread
+                }
+                adapter.setResumeMarker(
+                    chosen.pageIndex,
+                    ResumeMark.cacheTime(this@LocalPageChooseActivity, chosen.positionMs, chosen.durationMs)
+                )
+                pageRecyclerView?.scrollToPosition(chosen.pageIndex)
+            }
+        }
+    }
+
+    /**
+     * 某一页进度文件所在的目录（`<合集>/<分 P>/video.mp4` → `<合集>/<分 P>`）。
+     * 老格式扁平文件没有这一层，返回 null 当「没有记录」处理。
+     */
+    private fun resumeFolderOf(media: Pair<String, String>): File? {
+        val path = media.first
+        if (path.isEmpty()) return null
+        return File(path).parentFile
     }
 
     override fun onDestroy() {
