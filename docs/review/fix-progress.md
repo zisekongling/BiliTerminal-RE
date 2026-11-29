@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 短视频补上观看上报、翻页锚点与横屏卡（收尾 11-26 遗留批次）**：无反馈编号——这批改动 11-26 18:52–18:59 落在工作树里没提交，做它的会话在会话列表里已查不到（该时段无运行会话），本次接手验完收尾。
+  - **改前的事实**：①短视频页的观看行为一次都不上报——全仓 `reportHistory` 的调用点只有播放页与视频详情页，所以在短视频页刷一小时，服务端画像依然是空的，推荐只能吃默认池；②`ShortVideoFeedApi.fetchPage()` 无参、`StoryFeedQuery.buildParams` 没有 `build` / `aid` / `cid`，续翻时服务端不知道「从哪条往后翻」；③`StoryFeedQuery.isClearlyHorizontal` 在 `parseFeed` / `parseRelated` 各丢一次横屏卡，横屏投稿因此刷不到；④`UserDynamicFragment` 翻页只用一个可变 `offset`，快速滑动时两次请求会重复追加同一段（卡片重复、位置错乱）。
+  - **改法**：①新增 `api/ShortVideoWatchReporter.kt`（`object`，`enter` / `pause` / `resume` / `leave` / `flush`）——用 `SystemClock.elapsedRealtime()` 累计每条从「滑到」到「滑走」的时长，同一条重复回调是幂等的，`progressSec ≤ 0` 一律丢弃（0 进度会把服务端记录覆盖成 0、续播位置失效），上报走 `HistoryApi.reportHistory(aid, cid, progressSec)`（隐私模式由它内部判断）；片段在 `onPageSelected` / `onResume` / `onPause` / `onDestroyView` 与首屏第一批到位处接线，横滑去详情页用 `pause` 而非结算，回来接着累加。②`ShortVideoFeedApi` 加 `appBuild = BuildConfig.VERSION_CODE`、`fetchPage(anchor: ShortVideoItem?)`；`buildParams` 容量 20→23，`appBuild` 非空才加 `build`、`anchorAid > 0` 才加 `aid`、`anchorCid > 0` 才加 `cid`；`VideoPreloadManager` 用 `allItems.getOrNull(currentIndex)` 当锚点。③删除 `isClearlyHorizontal` 与两处横屏丢弃（全仓已无该标识符引用），单测从「丢弃横屏」改成「保留横屏」并补三条 buildParams 用例。④`UserDynamicFragment` 改成 `@Volatile offset` + 每轮 `loadGeneration` 自增 + `AtomicBoolean loadingMore`，`onViewCreated` 换新 `ArrayList` 实例天然作废旧请求，插入位置 +1（第 0 位是用户信息头）。
+  - **口径修正**：`ShortVideoWatchReporter` 原稿注释写了内部字段值与抓包次数，按「公开仓只留实测结论」改写成「8.91.1 实测：一次会话数十次，每次一条」。
+  - **L0（26.11.29 本机，干净 main 基线 2c3c91cb 的独立工作树 wt-sv-parser）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，`testStandardDebugUnitTest` **3303 用例 / 0 失败 / 0 错误**（本轮两个批次一起跑；`SpecialLoginParserTest` 41、`StoryFeedQueryTest` 34 全绿）。首次失败是工作树里缺 `key.jks`（`validateSigningCoexistDebug`），补上即过，与代码无关。
+  - **未验证（L2，交人工）**：①刷一批短视频后「我的 → 历史记录」里能看到这些条目、进度合理；②连刷十几条后推荐池有没有变化（这条本来就要攒几天数据才看得出来）；③横屏投稿在 300×300 上的观感是否可接受；④快速连续上滑十几条时动态列表不再出现重复卡片。
+
+- **26.11.29 特殊登录支持直接粘贴整段 Cookie（收尾 6c79f574 半途中断的那轮）**：无反馈编号——上一轮会话写到一半进程异常退出（最后一条输出是乱码），代码留在工作树里未提交，且它让 10 条单测红着，本次接手修绿收尾。
+  - **改前的事实**：特殊登录只认 JSON（单账号 / 多账号两种导出格式），用户从浏览器复制出来的整段 `Cookie: SESSDATA=…; bili_jct=…` 粘进来只会得到「不是合法 JSON」。
+  - **改法**：新增非 JSON 分支——`parse()` / `parseAny()` 的 JSON 解析失败时回落到 `parseCookieText`：先摘掉 `Cookie:` / `Set-Cookie:` 标签，再按「键 = 值」宽容匹配（`=` 或中英文冒号、引号包裹或到分隔符为止）抽键值，另认 Netscape cookies.txt（制表符 7 列取第 6/7 列）与 `a=1&b=2` 的 URL 编码串；键按白名单归一（大小写与空白不管，混进来的别的键丢掉），拼串顺序 SESSDATA / bili_jct / DedeUserID / DedeUserID__ckMd5 在前；判据仍是 SESSDATA + DedeUserID（`bili_jct` 可缺），`Result.Success` 新增 `pastedOnly` 标记供 UI 换提示（这类导入没有 refresh_token / access_key，只能用到自然过期）。
+  - **本次修的那一处根因**：`KV_REGEX` 没把「键」包进捕获组，而取值代码按 `groupValues[1]=键、[2..4]=三种值形态` 读——少一层括号，第 1 组拿到的是值，键永远对不上白名单，所有 Cookie 文本输入都报「没有从这段内容里识别出 Cookie」，正是那 10 条红。
+  - **L0（26.11.29 本机，同上工作树）**：`SpecialLoginParserTest` **41 例 / 0 失败**（含本轮新增的 15 条：整段请求头、分号串、URL 编码串、Netscape、键名归一、缺 DedeUserID 的拒绝、`parseAny` 回落），全量 3303 例 0 失败。
+  - **未验证（L2，交人工）**：①从浏览器复制整段 Cookie 粘进特殊登录页能直接登录、提示语说的是「只能用到过期」；②导入后杀进程重启仍在登录态；③乱粘一段不含 SESSDATA 的文本给的是具体原因而不是笼统失败。
+
 - **26.11.29 熄屏后播放不再停摆：后台播放服务活着时持一把 wake lock（反馈 #305）**：用户原话（反馈 #305，XTC）「后台播放不中断」，希望有个开关。
   - **改前的事实**：开关本来就在——`SettingsKeys.PLAYER_BACKGROUND`（默认 `false`），挂在播放器设置「手势与滑动」组；`onPause` 关掉时暂停、开着时起 `PlaybackService`。但**播放期从不取 wake lock**：全仓 `setWakeMode` 零命中，`PARTIAL_WAKE_LOCK` 只有下载在用（`util/DownloadWakeLock.kt`），所以熄屏后 CPU 休眠、解码可能停摆。
   - **用户裁决两项**：持锁范围「只在后台播放服务活着时取锁」（不在 Activity 里取）；改动范围「只加 wake lock，别的一律不动」——包括不订正 `docs/architecture-map.md` 里那句过期的「WAKE_LOCK 未声明」（现在清单里已声明，是给下载用的）。
