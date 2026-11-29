@@ -42,7 +42,9 @@ class MultiPageActivity : BaseActivity() {
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(playerData!!.aid, "").observe(this) { result ->
             result.onSuccess { videoInfo ->
                 this.videoInfo = videoInfo
-                val adapter = PageChooseAdapter(this, videoInfo.pagenames)
+                // 每集时长：详情接口 pages[].duration 存在 VideoInfo.pageDurations 里（与 pagenames 同下标），
+                // 未知的项是 0，适配器会留空（用户要求：选集界面在每一集旁边单独标注时长）
+                val adapter = PageChooseAdapter(this, videoInfo.pagenames, videoInfo.pageDurations)
 
                 if (intent.getIntExtra("download", 0) == 1) {
                     adapter.onItemClickListener = OnItemClickListener { position ->

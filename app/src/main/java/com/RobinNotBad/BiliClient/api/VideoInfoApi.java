@@ -175,6 +175,7 @@ public class VideoInfoApi {
         if (pages != null) {
             ArrayList<String> pagenames = new ArrayList<>();
             ArrayList<Long> cids = new ArrayList<>();
+            ArrayList<Long> pageDurations = new ArrayList<>();
             for (int i = 0; i < pages.length(); i++) {
                 JSONObject page = pages.getJSONObject(i);
                 // part 只用于显示分P标题：缺字段没必要让整个详情页抛异常
@@ -184,9 +185,15 @@ public class VideoInfoApi {
                 long cid = page.getLong("cid");
                 cids.add(cid);
                 Logu.v("第" + i + "个视频的cid", String.valueOf(cid));
+                // 每 P 时长（秒）：选集界面要在每一集旁边标出来。缺字段按 0（未知）处理，
+                // 界面那边 0 就不显示，不至于让整个详情页抛异常。
+                long pageDuration = page.optLong("duration", 0L);
+                pageDurations.add(pageDuration);
+                Logu.v("第" + i + "个视频的时长", String.valueOf(pageDuration));
             }
             videoInfo.pagenames = pagenames;
             videoInfo.cids = cids;
+            videoInfo.pageDurations = pageDurations;
         }
 
         videoInfo.upowerExclusive = data.optBoolean("is_upower_exclusive", true);

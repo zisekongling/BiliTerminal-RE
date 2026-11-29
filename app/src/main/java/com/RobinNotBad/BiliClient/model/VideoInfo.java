@@ -29,6 +29,14 @@ public class VideoInfo implements Parcelable, Serializable { // 自定义类需�
     public String timeDesc;
     public ArrayList<String> pagenames = new ArrayList<>();
     public ArrayList<Long> cids = new ArrayList<>();
+    /**
+     * 每一 P 的时长（秒），与 {@link #pagenames} **同下标**；接口没给或解析不到时对应位置是 0。
+     *
+     * <p>26.11.29 新增：选集界面要在每一集旁边标时长（见 PageChooseAdapter）。详情接口
+     * {@code data.pages[].duration} 本来就随列表下发，以前在 VideoInfoApi 里被丢掉了。
+     * 单 P 视频也有一项，值等于整条视频时长。
+     */
+    public ArrayList<Long> pageDurations = new ArrayList<>();
     public List<At> descAts = new ArrayList<>();
 
     public boolean upowerExclusive; // 充电专属
@@ -65,6 +73,8 @@ public class VideoInfo implements Parcelable, Serializable { // 自定义类需�
         epid = in.readLong();
         copyright = in.readInt();
         collection = in.readParcelable(Collection.class.getClassLoader());
+        // 新字段一律追加在末尾：中途插入会让「旧数据用新代码读」整体错位
+        in.readList(pageDurations, Long.class.getClassLoader());
     }
 
     @Override
@@ -89,6 +99,7 @@ public class VideoInfo implements Parcelable, Serializable { // 自定义类需�
         dest.writeLong(epid);
         dest.writeInt(copyright);
         dest.writeParcelable(collection, flags);
+        dest.writeList(pageDurations);
     }
 
     @Override
@@ -140,6 +151,7 @@ public class VideoInfo implements Parcelable, Serializable { // 自定义类需�
         copy.timeDesc = timeDesc;
         copy.pagenames = pagenames;
         copy.cids = cids;
+        copy.pageDurations = pageDurations;
         copy.descAts = descAts;
         copy.upowerExclusive = upowerExclusive;
         copy.argueMsg = argueMsg;

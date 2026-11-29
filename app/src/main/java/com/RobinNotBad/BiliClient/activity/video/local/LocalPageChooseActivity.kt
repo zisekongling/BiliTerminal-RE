@@ -21,8 +21,12 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalPageFileIndexPolicy
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.io.File
 
 class LocalPageChooseActivity : BaseActivity() {
@@ -69,7 +73,15 @@ class LocalPageChooseActivity : BaseActivity() {
         // 必须可变：删掉一个分 P 后列表会变短，映射要跟着重建，否则点剩下的分 P 会播到已删除的文件。
         var pageMediaFiles = buildPageMediaFiles(pageList, videoFileList, title, pageRoots)
 
-        val adapter = PageChooseAdapter(this, pageList)
+        // 每一集的时长（用户要求：选集界面在每一集旁边标注时长）。数据来自缓存页扫盘时写下的
+        // 私有索引与 .video_meta.json（LocalDurationStore）。这里只读一次，没探到的先留空显示，
+        // 随后由 probeMissingPageDurations 在后台补探并刷新那一行——不能在主线程读文件。
+        val pageDurations = ArrayList<Long>(pageList.size)
+        for (i in pageList.indices) {
+            pageDurations.add(pageDurationSeconds(pageMediaFiles.getOrNull(i)?.first))
+        }
+
+        val adapter = PageChooseAdapter(this, pageList, pageDurations)
         adapter.onItemClickListener = OnItemClickListener { position ->
             // 删除跑在后台线程：列表可能已经短了而 RecyclerView 还没重绑，旧行上的下标就是越界值
             // （与 26.11.07 线上崩溃 #230 同形，见 docs/review/fix-progress.md）
@@ -192,6 +204,8 @@ class LocalPageChooseActivity : BaseActivity() {
                                 adapter.notifyItemRangeChanged(position, (pageList.size - position).coerceAtLeast(0))
                                 // 列表短了一项，分页→播放文件的映射要一起重建
                                 pageMediaFiles = buildPageMediaFiles(pageList, videoFileList, title, pageRoots)
+                                // 时长表与 pageList 同下标，同样要摘掉这一项，否则下面几 P 的时长会错位一格
+                                if (position in pageDurations.indices) pageDurations.removeAt(position)
                                 MsgUtil.showMsg(UiText.of("删除成功"))
                                 // 缓存页还停在旧列表上（它是本页下面那层），直接让它重扫——别只靠
                                 // onDestroy 的通知：用户删完立刻退出时后台删除可能还没跑完，
@@ -226,6 +240,76 @@ class LocalPageChooseActivity : BaseActivity() {
         // 本页列表只有几个分 P，预取换不来滑动手感，关掉这条路径没有任何代价。
         // 必须写在 :202 之后：那之前 layoutManager 还是 null，赋值会静默失效。
         recyclerView.layoutManager?.isItemPrefetchEnabled = false
+
+        probeMissingPageDurations(pageList, pageMediaFiles, pageRoots, pageDurations, adapter)
+    }
+
+    /** 后台补探用的一个待办：哪一页、读哪个文件、这个根上的文件能不能写元数据 */
+    private class PageDurationJob(val pageName: String, val file: File, val persist: Boolean)
+
+    /**
+     * 一页的时长（秒）：只从扫盘索引/元数据里读，未知返回 0。
+     * 不在这里探测——读文件是耗时操作，统一交给 [probeMissingPageDurations] 串行跑在后台线程。
+     */
+    private fun pageDurationSeconds(mediaPath: String?): Long {
+        if (mediaPath.isNullOrEmpty()) return 0L
+        return LocalDurationStore.cachedSeconds(File(mediaPath))
+    }
+
+    /**
+     * 把还不知道时长的分 P 补探一遍，探到就刷新那一行。
+     *
+     * 为什么需要：缓存页的扫盘是异步的，用户可能在一屏卡片刚出来、探测还没跑完时就点了进来；
+     * 另外从外部缓存根进来的页只有第一次扫盘才有机会探到。
+     *
+     * 纪律：串行逐个探（MediaMetadataRetriever 并发开多个实例在低端手表上容易失败）；
+     * 外部根上的文件只记进内存索引（persist=false）——那是另一个分支的缓存目录，一个字节都不写。
+     * 卡片时长开关关着时整批跳过，与卡片角标的开关口径保持一致。
+     */
+    private fun probeMissingPageDurations(
+        pageList: ArrayList<String>,
+        pageMediaFiles: List<Pair<String, String>>,
+        pageRoots: List<String>,
+        pageDurations: ArrayList<Long>,
+        adapter: PageChooseAdapter
+    ) {
+        if (!SharedPreferencesUtil.getBoolean(
+                SettingsKeys.SHOW_VIDEO_DURATION,
+                SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
+            )
+        ) {
+            Logu.i("选集页时长探测跳过：卡片时长开关关着")
+            return
+        }
+
+        val jobs = ArrayList<PageDurationJob>()
+        for (i in pageList.indices) {
+            if ((pageDurations.getOrNull(i) ?: 0L) > 0L) continue
+            val path = pageMediaFiles.getOrNull(i)?.first
+            if (path.isNullOrEmpty()) continue
+            val file = File(path)
+            if (!file.isFile) continue
+            jobs.add(PageDurationJob(pageList[i], file, (pageRoots.getOrNull(i) ?: "").isEmpty()))
+        }
+        if (jobs.isEmpty()) return
+
+        CenterThreadPool.run {
+            var done = 0
+            for (job in jobs) {
+                val seconds = LocalDurationStore.probeAndStore(job.file, job.persist)
+                if (seconds <= 0L) continue
+                done++
+                CenterThreadPool.runOnUiThread {
+                    // 探测期间用户可能删过分 P：按页名重新定位，找不到就当这条已经作废
+                    val index = pageList.indexOf(job.pageName)
+                    if (index < 0) return@runOnUiThread
+                    while (pageDurations.size <= index) pageDurations.add(0L)
+                    pageDurations[index] = seconds
+                    adapter.notifyItemChanged(index)
+                }
+            }
+            Logu.i("选集页时长探测完成，成功=" + done + "/" + jobs.size)
+        }
     }
 
     /**
