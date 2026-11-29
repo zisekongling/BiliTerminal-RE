@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity;
 import com.RobinNotBad.BiliClient.activity.settings.SettingPlayerChooseActivity;
 import com.RobinNotBad.BiliClient.activity.video.JumpToPlayerActivity;
+import com.RobinNotBad.BiliClient.model.BgmInfo;
 import com.RobinNotBad.BiliClient.model.DashAudioStream;
 import com.RobinNotBad.BiliClient.model.DashData;
 import com.RobinNotBad.BiliClient.model.DashVideoStream;
@@ -675,6 +676,39 @@ public class PlayerApi {
     private static int adoptLastPlayTime(long lastPlayCid, long requestCid, long lastPlayTime) {
         if (lastPlayCid != requestCid || lastPlayTime <= 0) return 0;
         return (int) lastPlayTime;
+    }
+
+    /**
+     * 视频挂的背景音乐（BGM）信息，取自 x/player/wbi/v2 响应的 data.bgm_info。
+     *
+     * 字段口径见公开接口快照 bilibili-API/docs/video/player.md 的 bgm_info 小节：
+     * 没挂 BGM 的稿件这一项是 null，挂了才有 music_id / music_title / jump_url。
+     *
+     * 这是"锦上添花"的查询：任何异常（风控、未登录、网络、没有这个字段）都返回 null，
+     * 绝不打断详情页的其它内容。
+     */
+    public static BgmInfo getBgmInfo(long aid, long cid) {
+        if (aid <= 0 || cid <= 0) return null;
+        try {
+            String url = "https://api.bilibili.com/x/player/wbi/v2?aid=" + aid + "&cid=" + cid;
+            url = ConfInfoApi.signWBI(url);
+            JSONObject body = NetWorkUtil.getJson(url, NetWorkUtil.webHeaders);
+            JSONObject data = body.optJSONObject("data");
+            if (data == null) return null;
+            JSONObject bgm = data.optJSONObject("bgm_info");
+            if (bgm == null) return null;
+            String musicId = bgm.optString("music_id", "");
+            if (musicId.isEmpty()) return null;
+            BgmInfo info = new BgmInfo(
+                    musicId,
+                    bgm.optString("music_title", ""),
+                    bgm.optString("jump_url", ""));
+            Logu.d("bgm-info", "aid=" + aid + " cid=" + cid + " music_id=" + musicId);
+            return info;
+        } catch (Exception e) {
+            Logu.e("bgm-info", "取背景音乐信息失败: " + e.getMessage());
+            return null;
+        }
     }
 
     /**

@@ -180,6 +180,42 @@
             android:text="@string/text_activityliveinfo_05"
             android:textSize="12sp" />
 
+        <!-- 背景音乐：UGC 稿件挂了 BGM 才有这一行；数据来自 x/player/wbi/v2 的 bgm_info
+             （字段口径见公开快照 bilibili-API/docs/video/player.md） -->
+        <LinearLayout
+            android:id="@+id/music_entry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/touch_min"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <ImageView
+                android:id="@+id/music_entry_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:importantForAccessibility="no"
+                android:contentDescription="@null"
+                app:srcCompat="@drawable/icon_music_note" />
+
+            <TextView
+                android:id="@+id/music_entry_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/text_fragmentvideoinfo_05"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/description"
             android:layout_width="match_parent"

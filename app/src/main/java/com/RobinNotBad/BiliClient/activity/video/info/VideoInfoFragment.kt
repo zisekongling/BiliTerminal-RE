@@ -58,6 +58,7 @@ import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.api.SponsorBlockApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.api.WatchLaterApi
+import com.RobinNotBad.BiliClient.model.BgmInfo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.VideoInfo
@@ -77,6 +78,7 @@ import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.MusicEntryText
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -617,6 +619,7 @@ class VideoInfoFragment : BaseFragment() {
 
         danmakuCount.text = videoInfo!!.stats.danmaku.toString()
         bvidText.text = videoInfo!!.bvid
+        loadMusicEntry(rootview)
         timeText.text = videoInfo!!.timeDesc
         durationText.text = videoInfo!!.duration
 
@@ -915,6 +918,48 @@ class VideoInfoFragment : BaseFragment() {
         // 预取只负责填 playerData，没拿到时 playClick / startDownloadFlow 已有
         // "视频信息还在加载中"的兜底，不会崩也不会把上一个视频的数据交出去。
         onFinishLoad()
+    }
+
+    /**
+     * 「背景音乐」入口：只有挂了 BGM 的稿件才显示这一行。
+     *
+     * 数据是 x/player/wbi/v2 响应里的 `bgm_info`（字段口径见公开接口快照
+     * bilibili-API/docs/video/player.md）。这条查询与取流预取分开跑：预取慢的时候入口先出来，
+     * 预取失败（付费/地区限制）也不影响它。
+     *
+     * 点击优先交给私有侧的音乐详情页；私有注入不在场时只给一句提示，不把用户甩去外部浏览器。
+     */
+    private fun loadMusicEntry(rootview: View) {
+        val row = rootview.findViewById<View>(R.id.music_entry)
+        val label = rootview.findViewById<TextView>(R.id.music_entry_text)
+        val info = videoInfo ?: return
+        // 多P 取第 1P 的 cid：bgm_info 是"这个稿件"的属性，官方页面同样按首P 请求
+        val cid = info.cids?.firstOrNull() ?: 0L
+        if (cid <= 0L) return
+        val aid = info.aid
+        CenterThreadPool.run {
+            val bgm = try {
+                PlayerApi.getBgmInfo(aid, cid)
+            } catch (e: Exception) {
+                Logu.e("VideoInfo", "取背景音乐信息失败：" + e.message)
+                null
+            }
+            if (bgm == null || !bgm.isPresent) return@run
+            runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                val name = MusicEntryText.songName(bgm.musicTitle)
+                label.text = getString(R.string.uitext_videoinfofragment_036, name)
+                label.contentDescription = getString(R.string.a11y_music_entry, name)
+                row.setOnClickListener { openMusicDetail(bgm) }
+                row.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun openMusicDetail(bgm: BgmInfo) {
+        val ctx = context ?: return
+        if (OptionalFeatures.openMusicDetail(ctx, bgm.musicId, bgm.musicTitle, bgm.jumpUrl)) return
+        MsgUtil.showMsg(getString(R.string.uitext_videoinfofragment_037))
     }
 
     private fun cancelTripleAction() {
