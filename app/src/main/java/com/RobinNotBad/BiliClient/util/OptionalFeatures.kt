@@ -197,6 +197,28 @@ object OptionalFeatures {
         false
     }
 
+    /**
+     * 视频详情页的「背景音乐」入口：让私有侧打开它自己的音乐详情页。
+     *
+     * 返回 true 表示私有侧已经接手；false 表示私有注入不在场（公开构建），
+     * 提示文案由调用方给——门面这一层不弹任何东西。
+     *
+     * [musicId] 非空才调用；[musicTitle] 是接口原样给的标题（可能是整句，私有侧自己归一）；
+     * [jumpUrl] 是官方 h5 详情地址，私有侧可作兜底。
+     */
+    fun openMusicDetail(context: Context, musicId: String, musicTitle: String, jumpUrl: String): Boolean = try {
+        holder?.getMethod(
+            "openMusicDetail",
+            Context::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java
+        )?.invoke(null, context, musicId, musicTitle, jumpUrl) as? Boolean ?: false
+    } catch (e: Throwable) {
+        Logu.w("OptionalFeatures", "openMusicDetail failed: " + e.message)
+        false
+    }
+
     // ==================== 番剧资料（Bgm）与第三方片源：门面 ====================
     //
     // 实现全在 private/ 里；公开构建下这些方法全部是空操作 / null。

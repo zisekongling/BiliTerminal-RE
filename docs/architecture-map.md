@@ -1741,6 +1741,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **在线多 P 的每集时长原本被解析层丢掉**：`api/VideoInfoApi.java` 解析 `data.pages[]` 时只取 `part` / `cid`；26.11.29 起多取一个 `duration` 进 `VideoInfo.pageDurations`（与 `pagenames` / `cids` 同下标，单 P 也有一项）。**新增 `VideoInfo` 字段必须同时改三处**：Parcel 构造函数、`writeToParcel`（追加在 `collection` 之后，不能插在中间）、`slimForTransfer()`（页面间传递走的是它）。
 - **缓存多 P 删掉一集后时长表要跟着删**：`LocalPageChooseActivity` 的 `pageDurations` 与 `pageList` 同下标，删除分支里重建 `pageMediaFiles` 之后要 `pageDurations.removeAt(position)`，否则后面每一集的时长都对错行。
 
+### 7.79 视频详情页的背景音乐入口：数据只在 player/wbi/v2 里，标题不保证是裸歌名（26.11.29 新增）
+
+- **`data.bgm_info` 只在 `x/player/wbi/v2` 的响应里**（`api/PlayerApi.java` 的 `getBgmInfo`），没挂 BGM 的稿件这一项是 `null`。注意 `getLastPlayProgress`（同文件）打的是同一支接口，却只取 `last_play_time` / `last_play_cid`，**把 bgm_info 丢掉了**——详情页预取那一次拿不到它，入口只能自己再查一次（`VideoInfoFragment.loadMusicEntry`）。将来想把两者合成一次请求，要改 `getLastPlayProgress` 的返回结构，别只在旁边多加一个调用。
+- **`music_title` 不保证是裸歌名**：线上可能是 `发现《歌名》` 整句，公开接口快照里的示例又是裸歌名。入口行自己还要套 `发现《%1$s》`，所以必须先经 `util/MusicEntryText.kt` 的 `songName()` 还原成歌名，否则会出现「发现《发现《…》》」。认不出的形态**原样返回**（宁可多显示几个字，也不要把前缀裁成半句）。
+- **多 P 只取首 P 的 cid**：`bgm_info` 是稿件级属性，与当前分 P 无关，入口用 `cids[0]` 请求一次就够。
+- **空值一律按「没有 BGM」处理**：查询异常（风控、未登录、网络）只让入口不显示，绝不在详情页弹错——`getBgmInfo` 内部 try/catch 返回 null，调用方只看 `BgmInfo.isPresent`。
+- **公开构建的点击行为**：门面 `util/OptionalFeatures.openMusicDetail()` 返回 false 时只提示一句「当前版本暂不支持查看音乐详情」，**不要**退回去打开 `jump_url` 的浏览器——那会把用户甩出应用（26.11.29 用户明确否决浏览器兜底）。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

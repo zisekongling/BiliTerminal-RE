@@ -2748,6 +2748,7 @@
     <string name="text_fragmentvideoinfo_02">简介简介简介简介简介简介简介</string>
     <string name="text_fragmentvideoinfo_03">合集 · 纳西妲</string>
     <string name="text_fragmentvideoinfo_04">本软件疑似为AI创作，请注意甄别</string>
+    <string name="text_fragmentvideoinfo_05">发现《示例歌曲》</string>
     <string name="text_itemdialogterminal_01">条目</string>
     <string name="text_itemvoteoption_01">选项文字</string>
     <string name="text_panelvideosettings_01">查看详情</string>
@@ -2997,6 +2998,9 @@
     <string name="uitext_videoinfofragment_033">去设置</string>
     <string name="uitext_videoinfofragment_034">继续下载</string>
     <string name="uitext_videoinfofragment_035">打不开系统设置，请手动在系统设置中允许通知</string>
+    <string name="uitext_videoinfofragment_036">发现《%1$s》</string>
+    <string name="uitext_videoinfofragment_037">当前版本暂不支持查看音乐详情</string>
+    <string name="a11y_music_entry">背景音乐：%1$s</string>
     <string name="text_activitysenddynamic_06">仅自己可见</string>
     <string name="text_activitysenddynamic_07">关闭评论</string>
     <string name="text_activityplayer_09">无极调音</string>
