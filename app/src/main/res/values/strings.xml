@@ -3642,4 +3642,29 @@
     <string name="live_rank_guard_lv1">总督</string>
     <string name="live_rank_guard_lv2">提督</string>
     <string name="live_rank_guard_lv3">舰长</string>
+    <!-- 登录活动记录（26.11.29，P3）：本地审计日志页与设置页入口。只记动作与账号，不记凭据 -->
+    <string name="pagename_account_audit">登录活动记录</string>
+    <string name="settingtext_settinggroupactivity_095">登录活动记录</string>
+    <string name="settingtext_settinggroupactivity_096">登录、续期、切换或退出账号时记一条，不记 Cookie 值</string>
+    <string name="settingtext_settinggroupactivity_097">清空登录记录</string>
+    <string name="settingtext_settinggroupactivity_098">删掉本地全部登录活动记录</string>
+    <string name="account_audit_clear_title">清空登录记录</string>
+    <string name="account_audit_clear_message">会删掉本地全部登录、续期、切换、退出与导入记录，账号本身不受影响。</string>
+    <string name="account_audit_clear_confirm">清空</string>
+    <string name="account_audit_cleared">登录记录已清空</string>
+    <string name="account_audit_empty">还没有登录活动记录</string>
+    <string name="account_audit_action_login">登录</string>
+    <string name="account_audit_action_renew">续期</string>
+    <string name="account_audit_action_switch">切换账号</string>
+    <string name="account_audit_action_logout">退出登录</string>
+    <string name="account_audit_action_import">导入账号</string>
+    <string name="account_audit_reason_expired">登录态失效</string>
+    <string name="account_audit_import_detail">新增 %1$d 条，更新 %2$d 条</string>
+    <string name="account_audit_target_named">%1$s（UID %2$d）</string>
+    <string name="account_audit_target_uid">UID %1$d</string>
+    <string name="account_audit_target_unknown">未登录账号</string>
+    <string name="account_audit_time">%1$s</string>
+    <string name="text_cellaccountaudit_01">动作</string>
+    <string name="text_cellaccountaudit_02">账号</string>
+    <string name="text_cellaccountaudit_03">时间</string>
 </resources>

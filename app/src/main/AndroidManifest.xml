@@ -761,6 +761,11 @@
             android:label="@string/pagename_account_switch"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.settings.login.AccountAuditActivity"
+            android:exported="false"
+            android:label="@string/pagename_account_audit"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.settings.login.CaptchaWebViewActivity"
             android:exported="false"
             android:label="@string/label_activity_no_01"

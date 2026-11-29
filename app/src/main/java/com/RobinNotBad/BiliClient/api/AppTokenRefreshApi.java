@@ -189,7 +189,7 @@ public class AppTokenRefreshApi {
             // 与 Web 刷新走同一条落库路径：原子写 + 升账号代际（在飞的旧响应作废）+ 同步账号快照。
             // 被拒（Cookie 里的 DedeUserID 与 mid 对不上）也不影响上面已经写好的 token，
             // 只是退回「逐字段写入」的效果——所以这里不把它当失败。
-            if (!AccountManager.applyCredentials(newMid, "", cookiesNew, newRefresh, newAccess, "")) {
+            if (!AccountManager.applyRefreshedCredentials(newMid, cookiesNew, newRefresh, newAccess)) {
                 Logu.w("APP token 刷新", "新凭据没能整份落库（mid=" + newMid + "），已按字段写入");
             }
         }

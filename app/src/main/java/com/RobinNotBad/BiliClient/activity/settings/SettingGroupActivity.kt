@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
+import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
@@ -36,6 +37,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
+import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -303,6 +305,29 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         nav(R.drawable.icon_info, "登录凭证状态", "查看 Cookie、Token 等登录凭证状态") {
             showCredentialsStatus()
+        }
+        // 26.11.29（P3）：本地审计日志。只记「什么动作、哪个账号、什么时候」，不记任何凭据
+        nav(
+            R.drawable.icon_history,
+            getString(R.string.settingtext_settinggroupactivity_095),
+            getString(R.string.settingtext_settinggroupactivity_096)
+        ) {
+            startActivity(Intent(this, AccountAuditActivity::class.java))
+        }
+        nav(
+            R.drawable.icon_delete,
+            getString(R.string.settingtext_settinggroupactivity_097),
+            getString(R.string.settingtext_settinggroupactivity_098)
+        ) {
+            TerminalDialog.confirm(
+                this,
+                getString(R.string.account_audit_clear_title),
+                getString(R.string.account_audit_clear_message),
+                confirmText = getString(R.string.account_audit_clear_confirm)
+            ) {
+                AccountAuditLog.clear()
+                MsgUtil.showMsg(getString(R.string.account_audit_cleared))
+            }.show()
         }
     }
 

@@ -230,6 +230,32 @@ public class AccountManager {
     public static boolean applyCredentials(long mid, String name, String cookies,
                                            String refreshToken, String accessKey, String avatar,
                                            String csrfHint) {
+        return applyCredentialsInternal(mid, name, cookies, refreshToken, accessKey, avatar,
+                csrfHint, AccountAuditLog.Action.LOGIN, "");
+    }
+
+    /**
+     * 续期落库：APP token 换票链路拿回新凭据后走这里。
+     *
+     * <p>写得跟登录是同一条路（原子写 + 升代际 + 同步账号快照），区别只在审计上记成「续期」——
+     * 后台每半小时自动续一次，要是记成「登录」，登录活动记录里会被续期刷屏，真正要查的
+     * 「谁在什么时候登进来的」反而被挤掉。
+     */
+    public static boolean applyRefreshedCredentials(long mid, String cookies, String refreshToken,
+                                                    String accessKey) {
+        return applyCredentialsInternal(mid, "", cookies, refreshToken, accessKey, "", null,
+                AccountAuditLog.Action.RENEW, "");
+    }
+
+    /**
+     * 真正的落库实现。
+     *
+     * @param audit 审计动作；传 null 表示这次写入不是用户动作（会话被判死后的回滚），不记审计
+     */
+    private static boolean applyCredentialsInternal(long mid, String name, String cookies,
+                                                    String refreshToken, String accessKey,
+                                                    String avatar, String csrfHint,
+                                                    AccountAuditLog.Action audit, String auditReason) {
         String safeCookies = cookies == null ? "" : cookies.trim();
         if (mid <= 0 || safeCookies.isEmpty()) return false;
 
@@ -277,6 +303,10 @@ public class AccountManager {
         }
         // 退避状态是给上一个账号算的：不清掉，切到"Cookie 刚过期"的账号会先等最长 4 小时
         CookieRefreshScheduler.onAccountChanged();
+        // 审计放在这里而不是入口：被拒的写入（mid 与 Cookie 对不上）不该留下「登录过」的痕迹
+        if (audit != null) {
+            AccountAuditLog.record(audit, mid, safeName, auditReason, 0, 0);
+        }
         return true;
     }
 
@@ -412,6 +442,7 @@ public class AccountManager {
         }
         Logu.i("AccountManager", "已提交刷新后的凭据：mid=" + newMid
                 + "，sess=" + sessData.length() + "，token=" + safeNewToken.length());
+        AccountAuditLog.record(AccountAuditLog.Action.RENEW, newMid, labelOfMid(newMid), "", 0, 0);
         return true;
     }
 
@@ -560,8 +591,9 @@ public class AccountManager {
                 return false;
             }
             Logu.w("AccountManager", "会话被判死，回滚到账号快照（mid=" + mid + "）");
-            return applyCredentials(mid, snapshot.name, snapshot.cookies, snapshot.refreshToken,
-                    snapshot.accessKey, snapshot.avatar, snapshot.csrf);
+            return applyCredentialsInternal(mid, snapshot.name, snapshot.cookies,
+                    snapshot.refreshToken, snapshot.accessKey, snapshot.avatar, snapshot.csrf,
+                    null, "");
         }
     }
 
@@ -601,8 +633,9 @@ public class AccountManager {
      */
     public static boolean switchToAccount(AccountInfo account) {
         if (account == null || !account.isValid()) return false;
-        return applyCredentials(account.mid, account.name, account.cookies,
-                account.refreshToken, account.accessKey, account.avatar, account.csrf);
+        return applyCredentialsInternal(account.mid, account.name, account.cookies,
+                account.refreshToken, account.accessKey, account.avatar, account.csrf,
+                AccountAuditLog.Action.SWITCH, "");
     }
 
     /**
@@ -612,6 +645,17 @@ public class AccountManager {
      * 只是不再作为当前账号。
      */
     public static void clearCurrentLogin() {
+        clearCurrentLogin(false);
+    }
+
+    /**
+     * @param expired true 表示本地登录态失效被被动清掉（启动页判定「本地没有 SESSDATA」那条路），
+     *                false 是用户自己点的退出登录——两者在活动记录里必须能分开，
+     *                否则「老是掉登录」这类投诉查不出到底是谁清的
+     */
+    public static void clearCurrentLogin(boolean expired) {
+        long prevMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
+        String prevLabel = labelOfMid(prevMid);
         synchronized (lock) {
             SharedPreferencesUtil.edit(editor -> {
                 editor.putLong(SharedPreferencesUtil.mid, 0);
@@ -629,6 +673,12 @@ public class AccountManager {
             clearPerAccountStateLocked();
         }
         CookieRefreshScheduler.onAccountChanged();
+        // 只记「谁被退掉了」，不记被清掉的 Cookie 值——活动记录页是给用户自己看的，不是凭据备份
+        if (prevMid > 0L) {
+            AccountAuditLog.record(AccountAuditLog.Action.LOGOUT, prevMid, prevLabel,
+                    expired ? AccountAuditLog.REASON_LOGOUT_EXPIRED : AccountAuditLog.REASON_LOGOUT_MANUAL,
+                    0, 0);
+        }
     }
 
     /**
@@ -831,7 +881,19 @@ public class AccountManager {
             }
             if (result.total() > 0) saveAccounts(accounts);
         }
+        // 导入是"一次动作多条账号"，所以 mid 记 0、条数单独记；放在锁外，避免嵌套持锁写 SP
+        if (result.total() > 0) {
+            AccountAuditLog.record(AccountAuditLog.Action.IMPORT, 0, "", "",
+                    result.added, result.updated);
+        }
         return result;
+    }
+
+    /** 取账号备注名用于审计；账号已经不在列表里（被删了）时返回空串，让页面回落到别的文案。 */
+    private static String labelOfMid(long mid) {
+        if (mid <= 0L) return "";
+        AccountInfo info = getAccountByMid(mid);
+        return info == null || info.name == null ? "" : info.name;
     }
 
     private static int indexOfMid(List<AccountInfo> accounts, long mid) {

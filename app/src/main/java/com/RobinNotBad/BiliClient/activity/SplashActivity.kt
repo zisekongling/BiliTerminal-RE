@@ -251,7 +251,8 @@ class SplashActivity : Activity() {
         // 原因是 26.11.06.1 补的：这条路径会清掉整套登录凭据，是「掉登录」投诉里唯一由 App
         // 自己动手的分支，所以必须把触发原因留在日志里，别再出现「用户说掉登录、日志里查不到」。
         Log.w("Splash", "清空登录态：$reason")
-        AccountManager.clearCurrentLogin()
+        // true = 被动失效：活动记录里与用户自己点的退出区分开
+        AccountManager.clearCurrentLogin(true)
     }
 
     private fun applyTheme() {

@@ -298,6 +298,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.login.AccountSwitchActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.settings.login.AccountAuditActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.settings.login.CaptchaWebViewActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.message.PrivateMsgActivity" android:exported="true" android:permission="android.permission.DUMP"

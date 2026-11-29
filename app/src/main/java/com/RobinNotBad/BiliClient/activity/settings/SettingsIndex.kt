@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
+import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.player.SponsorCategoryLabels
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
@@ -162,6 +163,11 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_005),
             text(R.string.settingtext_settingsindex_083)
         ) { a -> openGroup(a, "account", groupAccount, text(R.string.settingtext_settinggroupactivity_005)) }
+        // 「登录活动记录」（26.11.29，P3）：本地审计日志页，自带页面不必先跳分组
+        list += Entry(
+            text(R.string.settingtext_settinggroupactivity_095),
+            text(R.string.settingtext_settinggroupactivity_096)
+        ) { a -> a.startActivity(Intent(a, AccountAuditActivity::class.java)) }
         list += Entry(text(R.string.pagename_setting_menu), text(R.string.settingtext_settinggroupactivity_041)) { a ->
             a.startActivity(Intent(a, SettingMenuActivity::class.java))
         }
