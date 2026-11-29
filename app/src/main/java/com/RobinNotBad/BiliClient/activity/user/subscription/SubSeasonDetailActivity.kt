@@ -6,6 +6,8 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
 import com.RobinNotBad.BiliClient.api.SubscriptionApi
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
+import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -14,12 +16,17 @@ import com.RobinNotBad.BiliClient.util.subscriptionErrorText
 /**
  * 订阅的合集详情：一个 season_id 下的视频列表。
  *
- * <p>为什么不是 `CollectionInfoActivity`：那个页面读的是「视频所属的 UP 主合集」
- * （`ugc_season`，从 aid 反查），而订阅的合集是独立的 season_id，
- * 只能走 [SubscriptionApi.getSeasonVideos]（`x/space/fav/season/list`）。
+ * <p>为什么不是 CollectionInfoActivity：那个页面读的是「视频所属的 UP 主合集」
+ * （ugc_season，从 aid 反查），而订阅的合集是独立的 season_id，
+ * 只能走 [SubscriptionApi.getSeasonVideos]（x/space/fav/season/list）。
  *
- * <p>翻页判定优先用接口给的 `info.media_count`：到底了就不再发请求；
+ * <p>翻页判定优先用接口给的 info.media_count：到底了就不再发请求；
  * 接口没给总数（返回 0）时退化成「本页不满 20 条即到底」。
+ *
+ * <p>「上次看到」（反馈 #324）：这一页原来完全没有续播记忆，用户从订阅进去每次都要自己找
+ * 上次那一集。现在与 UP 主合集详情页同一套口径——点开哪一集就记哪一集，重新进来时标题前标
+ * 「[上次看到]」并滚到那一行。记录键带订阅专用的前缀（见 [CollectionResumeStore.keyForSubscription]），
+ * 免得与 ugc_season.id 数值相同时互相读串。
  */
 class SubSeasonDetailActivity : RefreshListActivity() {
 
@@ -27,6 +34,9 @@ class SubSeasonDetailActivity : RefreshListActivity() {
     private var videoList = ArrayList<VideoCard>()
     private var seasonId = 0L
     private var total = 0
+
+    /** 当前画着「[上次看到]」的那一条 aid；0 表示没有。用来判断回前台时目标有没有变。 */
+    private var resumeAid = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +58,24 @@ class SubSeasonDetailActivity : RefreshListActivity() {
         loadFirstPage()
     }
 
+    /**
+     * 从播放器退回来时重算「上次看到」。
+     *
+     * 不在 onCreate 里一次算完的原因：那一集是**离开这一页之后**才看的，记录在播放器里写；
+     * 只有回到这里重算才对得上。目标没变就什么都不做——重算要读 SharedPreferences，
+     * 值没变时重绑一遍只会让列表闪一下并丢掉滚动位置。
+     */
+    override fun onResume() {
+        super.onResume()
+        if (seasonId <= 0L || videoList.isEmpty()) return
+        val target = resolveResumeAid()
+        if (target == resumeAid) return
+        resumeAid = target
+        adapter?.resumeAid = target
+        adapter?.notifyDataSetChanged()
+        scrollToResumePosition()
+    }
+
     private fun loadFirstPage() {
         setRefreshing(true)
         CenterThreadPool.run {
@@ -66,13 +94,20 @@ class SubSeasonDetailActivity : RefreshListActivity() {
                     page = 1
                     videoList = newList
                     bottom = isEnd(newList.size)
+                    // 列表换了，标记也要跟着重算：旧 adapter 上的 resumeAid 属于旧列表
+                    resumeAid = resolveResumeAid()
                     // 与收藏夹列表一致：换整份 list + 新 adapter，避免挂着的旧 list 被后台改写
                     val newAdapter = VideoCardAdapter(this@SubSeasonDetailActivity, videoList)
+                    newAdapter.resumeAid = resumeAid
                     newAdapter.onItemClickListener = { _, card ->
+                        // 点开就算「上次看到这一集」（与 UP 主合集详情页同一口径：那里点卡片时就记）。
+                        // 记在这里而不是播放器里：播放器拿不到订阅的 season_id。
+                        CollectionResumeStore.saveSubscription(seasonId, card.aid)
                         TerminalContext.getInstance().enterVideoDetailPage(this, card.aid, card.bvid, "video")
                     }
                     adapter = newAdapter
                     setAdapter(newAdapter)
+                    scrollToResumePosition()
                     if (videoList.isEmpty()) showEmptyView() else hideEmptyView()
                     setRefreshing(false)
                 }
@@ -120,10 +155,32 @@ class SubSeasonDetailActivity : RefreshListActivity() {
     }
 
     /**
+     * 该标（并滚到）哪一集。
+     *
+     * fromAid 传 0 而不是第一条：这个页面没有「入口视频」这种东西（从订阅列表点进来只知道
+     * season_id），记录缺失或被校验否掉时就该什么都不标、不滚——随手滚到第一条会像是
+     * 「刚看的」，比不滚更误导。
+     */
+    private fun resolveResumeAid(): Long = CollectionResumePolicy.resolveTargetAid(
+        fromAid = 0L,
+        seasonId = seasonId,
+        record = CollectionResumeStore.readSubscription(seasonId),
+        memberAids = videoList.map { it.aid }
+    )
+
+    /** 把「上次看到」那一行滚进视野；没有（或已不在列表里）就保持默认的顶部位置。 */
+    private fun scrollToResumePosition() {
+        val current = adapter ?: return
+        val position = current.positionOfAid(current.resumeAid)
+        if (position < 0) return
+        recyclerView.layoutManager?.scrollToPosition(position)
+    }
+
+    /**
      * 是否到底。
      *
      * 有总数时按总数判断（接口可能把本页填满但总数已到）；没有总数时按「本页不满一页」判断。
-     * 两个判据都可能偏一个：`media_count` 与 `medias` 偶尔不一致（失效视频被剔除），
+     * 两个判据都可能偏一个：media_count 与 medias 偶尔不一致（失效视频被剔除），
      * 所以判到底宁可早一页也别晚一页——晚一页的表现是「没有更多了」之后还在发请求。
      */
     private fun isEnd(size: Int): Boolean {

@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
@@ -299,11 +300,11 @@ class CollectionInfoActivity : RefreshListActivity() {
                 }
                 holder.showVideoCard(videoCard, context)
                 if (videoCard.aid == resumeAidProvider()) {
-                    // 用 Spannable 拼接而不是直接加点字：showVideoCard 可能给标题套了颜色 span
-                    holder.title.text = TextUtils.concat(
-                        context.getString(R.string.uitext_collectioninfoactivity_004) + " ",
-                        holder.title.text
-                    )
+                    // 标记文案与拼法统一走 ResumeMark（订阅合集详情、缓存列表用的是同一份），
+                    // 反馈 #324 要的就是「三处同一套规则、同一个标记样式」。
+                    // 它内部仍是 Spannable 拼接：showVideoCard 可能给标题套了颜色 span，
+                    // 一旦转成 String 再拼，颜色会整个丢掉。
+                    holder.title.text = ResumeMark.withTitle(context, holder.title.text)
                 }
             } else if (holder is CollectionInfoHolder) {
                 holder.name.text = collection.title
@@ -444,11 +445,11 @@ class CollectionInfoActivity : RefreshListActivity() {
                 }
                 holder.showVideoCard(videoCard, context)
                 if (videoCard.aid == resumeAidProvider()) {
-                    // 用 Spannable 拼接而不是直接加点字：showVideoCard 可能给标题套了颜色 span
-                    holder.title.text = TextUtils.concat(
-                        context.getString(R.string.uitext_collectioninfoactivity_004) + " ",
-                        holder.title.text
-                    )
+                    // 标记文案与拼法统一走 ResumeMark（订阅合集详情、缓存列表用的是同一份），
+                    // 反馈 #324 要的就是「三处同一套规则、同一个标记样式」。
+                    // 它内部仍是 Spannable 拼接：showVideoCard 可能给标题套了颜色 span，
+                    // 一旦转成 String 再拼，颜色会整个丢掉。
+                    holder.title.text = ResumeMark.withTitle(context, holder.title.text)
                 }
             } else if (holder is CollectionInfoHolder) {
                 holder.name.text = collection.title

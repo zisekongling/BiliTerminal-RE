@@ -1144,9 +1144,9 @@
          更新弹幕都会写进对方的目录，所以这类条目只给「查看详情」，写操作一律不给入口 -->
     <string name="cache_external_tag">外部</string>
     <!-- 反馈 #324：缓存条目上的「上次看到」标记。三段拼起来用，时间部分由代码按需省略总时长 -->
-    <string name="cache_resume_mark">[上次看到] %1$s</string>
-    <string name="cache_resume_mark_page">[上次看到] 第%1$dP · %2$s</string>
-    <string name="cache_resume_mark_time">%1$s / %2$s</string>
+    <string name="resume_mark_prefix">[上次看到]</string>
+    <string name="resume_mark_page_time">第%1$dP · %2$s</string>
+    <string name="resume_mark_time_of">%1$s / %2$s</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
     <string name="msg_cache_deleted_skipped_external">已删除 %1$d 条，跳过 %2$d 条外部缓存</string>

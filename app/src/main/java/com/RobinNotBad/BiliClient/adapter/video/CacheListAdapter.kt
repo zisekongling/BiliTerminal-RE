@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -854,23 +855,15 @@ class CacheListAdapter(
                 " · " + itemView.context.getString(R.string.cache_external_tag) +
                     if (!externalFolder.isNullOrEmpty()) " · " + externalFolder else ""
             } else ""
-            // 反馈 #324：条目上标出「上次看到哪」。与合集页同一个措辞（那里的「[上次看到]」是
-            // uitext_collectioninfoactivity_004），这里是带进度的完整形态。
+            // 反馈 #324：条目上标出「上次看到哪」。措辞与拼接统一走 util/ResumeMark，
+            // 与订阅合集详情、UP 主合集详情用的是同一份文案（这里是带进度的完整形态）。
             // 显示与否跟「从历史位置播放」开关走：关掉以后点进去本来就不会续播，
             // 还标着上次看到只会让人以为点了能接着看。
             val resumeTag = if (video.resumeMs > 0L &&
                 SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)
-            ) {
-                val position = DurationText.format(video.resumeMs / 1000)
-                val total = DurationText.format(video.resumeDurationMs / 1000)
-                val timePart = if (total.isNotEmpty())
-                    itemView.context.getString(R.string.cache_resume_mark_time, position, total)
-                else position
-                // 合集里只有一页在播，得说清是第几页，否则用户会以为整条都看成这样了
-                if (video.resumePageIndex > 0)
-                    itemView.context.getString(R.string.cache_resume_mark_page, video.resumePageIndex + 1, timePart)
-                else itemView.context.getString(R.string.cache_resume_mark, timePart)
-            } else ""
+            ) ResumeMark.cacheTag(
+                itemView.context, video.resumeMs, video.resumeDurationMs, video.resumePageIndex
+            ) else ""
             // 标记放最前面：副标题一行放不下时尾部先被裁，而「上次看到」正是这条卡片最该被看到的信息
             extra.text = resumeTag + size + qualityTag + pageTag + externalTag
 

@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -52,6 +53,15 @@ class VideoCardAdapter(
 
     /** 已勾选的 aid 集合（页面持有同一个引用） */
     var selectedAids: MutableSet<Long> = HashSet()
+
+    /**
+     * 「上次看到」要标在哪一条上（控制台反馈 #324）：传 aid，0 表示不标。
+     *
+     * 为什么放在适配器上而不是做成一整个包装类型：这个适配器被十几个列表页共用，
+     * 加参数会波及所有调用方；页面（订阅合集详情）只要在造好列表后设一次这个值，
+     * 并在回前台时改一次再刷新，就够用。默认 0 时行为与改动前完全一致。
+     */
+    var resumeAid: Long = 0L
 
     /**
      * 顶部那张「回到上一批」卡片（控制台反馈 #311）。
@@ -131,6 +141,19 @@ class VideoCardAdapter(
     /** 列表项下标 → [videoCardList] 下标（有顶部卡片时整体后移一位）。 */
     private fun cardIndex(position: Int): Int = if (topRow != null) position - 1 else position
 
+    /**
+     * 某个 aid 在当前列表里的**行下标**（含顶部卡片造成的位移），找不到返回 -1。
+     *
+     * 页面拿它来滚到「上次看到」那一行：aid 是业务主键，比记住下标稳——
+     * 列表被刷新、插入顶部卡片之后，下标会整体错位，aid 不会。
+     */
+    fun positionOfAid(aid: Long): Int {
+        if (aid <= 0L) return -1
+        val index = videoCardList.indexOfFirst { it.aid == aid }
+        if (index < 0) return -1
+        return index + if (topRow != null) 1 else 0
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(this.context)
         return if (viewType == TYPE_TOP_ROW)
@@ -152,6 +175,10 @@ class VideoCardAdapter(
         val cardHolder = holder as? VideoCardHolder ?: return
 
         cardHolder.showVideoCard(videoCard, context)
+        // 反馈 #324：标题前挂「[上次看到]」。必须用 ResumeMark.withTitle（TextUtils.concat）
+        // 而不是字符串相加——showVideoCard 会给某些标题套颜色 span，转成 String 会丢。
+        if (resumeAid != 0L && videoCard.aid == resumeAid)
+            cardHolder.title.text = ResumeMark.withTitle(context, cardHolder.title.text)
         cardHolder.bindClick(videoCard, context, cardPosition, object : View.OnLongClickListener {
             override fun onLongClick(v: View): Boolean {
                 // 页面显式注册的长按行为优先于「长按快捷操作」这个全局便利功能。

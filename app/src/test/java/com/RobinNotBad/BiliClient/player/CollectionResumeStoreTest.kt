@@ -4,6 +4,7 @@ import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -220,5 +221,78 @@ class CollectionResumeStoreTest {
     fun 读到的坏数据当作没有记录() {
         SharedPreferencesUtil.putString(CollectionResumeStore.key(9001L), "坏掉的值")
         assertNull(CollectionResumeStore.read(9001L))
+    }
+
+    // ---------- 订阅合集（反馈 #324） ----------
+
+    @Test
+    fun 订阅与UP主合集用两套key_数值相同也不撞() {
+        // 订阅侧的 season_id 来自 x/space/fav/season/list，合集侧是 ugc_season.id，
+        // 两套编号各自独立，9001 出现在两边是完全可能的。
+        assertNotEquals(
+            "同一个数值在两套编号里必须是两条记录",
+            CollectionResumeStore.key(9001L),
+            CollectionResumeStore.keyForSubscription(9001L)
+        )
+    }
+
+    @Test
+    fun 同数值seasonId的订阅记录与合集记录互不覆盖() {
+        CollectionResumeStore.save(9001L, 222L)
+        CollectionResumeStore.saveSubscription(9001L, 333L)
+
+        assertEquals(222L, CollectionResumeStore.read(9001L)?.aid)
+        assertEquals(333L, CollectionResumeStore.readSubscription(9001L)?.aid)
+    }
+
+    @Test
+    fun 订阅记录非法参数不落盘() {
+        CollectionResumeStore.saveSubscription(0L, 222L)
+        CollectionResumeStore.saveSubscription(-1L, 222L)
+        CollectionResumeStore.saveSubscription(9001L, 0L)
+
+        assertNull("seasonId 非法时没有可用的键", CollectionResumeStore.readSubscription(0L))
+        assertNull(CollectionResumeStore.readSubscription(9001L))
+    }
+
+    @Test
+    fun 订阅没有入口视频_记录不可信时什么都不标() {
+        // 订阅详情页 fromAid 只能传 0：从订阅列表点进来时只知道 season_id，
+        // 没有「点进来的那一集」可以回落。
+        assertEquals(
+            0L,
+            CollectionResumePolicy.resolveTargetAid(
+                fromAid = 0L,
+                seasonId = 9001L,
+                record = null,
+                memberAids = listOf(111L)
+            )
+        )
+        // 记录里的那一集已经从订阅合集里消失（UP 删集 / 重新投稿）
+        assertEquals(
+            0L,
+            CollectionResumePolicy.resolveTargetAid(
+                fromAid = 0L,
+                seasonId = 9001L,
+                record = record(9001L, 999L),
+                memberAids = listOf(111L, 222L)
+            )
+        )
+        // 正常命中时仍然定位到那一集
+        assertEquals(
+            222L,
+            CollectionResumePolicy.resolveTargetAid(
+                fromAid = 0L,
+                seasonId = 9001L,
+                record = record(9001L, 222L),
+                memberAids = listOf(111L, 222L)
+            )
+        )
+    }
+
+    @Test
+    fun 订阅记录的坏数据当作没有记录() {
+        SharedPreferencesUtil.putString(CollectionResumeStore.keyForSubscription(9001L), "坏掉的值")
+        assertNull(CollectionResumeStore.readSubscription(9001L))
     }
 }

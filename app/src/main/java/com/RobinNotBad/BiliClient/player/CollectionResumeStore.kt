@@ -157,4 +157,34 @@ object CollectionResumeStore {
         if (seasonId <= 0) return null
         return CollectionResumeCodec.decode(SharedPreferencesUtil.getString(key(seasonId), null))
     }
+
+    /**
+     * 订阅合集（「追的番 / 追的合集」详情页）的那一格用**另一套 key 前缀**（反馈 #324）。
+     *
+     * 为什么不能和 [key] 共用：订阅侧的 season_id 来自 SubscriptionApi.getSeasonVideos，
+     * UP 主合集侧的 id 是 ugc_season.id，这是两套**各自编号**的空间，数值完全可能相等。
+     * 共用一个前缀时，在 UP 主合集 12345 里看到第 3 集，再去订阅合集 12345 就会被定位到
+     * 一个根本不在这个列表里的 aid（CollectionResumePolicy.resolveTargetAid 会兜住不滚，
+     * 但两条记录会互相覆盖，等于两边都记不准）。
+     */
+    private const val KEY_PREFIX_SUBSCRIPTION = "sub_season_resume_v1_"
+
+    fun keyForSubscription(seasonId: Long): String = KEY_PREFIX_SUBSCRIPTION + seasonId
+
+    /** 记下「这个订阅合集停在 aid 这一集」。seasonId / aid 非法时都不写（订阅侧没有降级槽）。 */
+    fun saveSubscription(seasonId: Long, aid: Long, updatedAt: Long = System.currentTimeMillis()) {
+        if (seasonId <= 0L || aid <= 0L) return
+        SharedPreferencesUtil.putString(
+            keyForSubscription(seasonId),
+            CollectionResumeCodec.encode(CollectionResumeRecord(seasonId, aid, updatedAt))
+        )
+    }
+
+    /** 读订阅合集的记录；没写过 / 坏数据 / seasonId 非法时返回 null。 */
+    fun readSubscription(seasonId: Long): CollectionResumeRecord? {
+        if (seasonId <= 0L) return null
+        return CollectionResumeCodec.decode(
+            SharedPreferencesUtil.getString(keyForSubscription(seasonId), null)
+        )
+    }
 }
