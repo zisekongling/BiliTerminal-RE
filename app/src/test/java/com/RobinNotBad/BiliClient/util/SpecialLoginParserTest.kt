@@ -268,4 +268,169 @@ class SpecialLoginParserTest {
         assertTrue(SpecialLoginParser.parseAny(null) is SpecialLoginParser.ParseResult.Failure)
         assertTrue(SpecialLoginParser.parseAny("   ") is SpecialLoginParser.ParseResult.Failure)
     }
+
+    // ==================== 非 JSON 输入：直接粘贴的 Cookie ====================
+    // 用户手上多半不是本机导出的 JSON，而是浏览器里复制的一整段 Cookie。
+    // 这组用例锁两件事：常见几种粘贴形态都能认出来；认不出来的要给出能照着做的原因。
+
+    /** 解析并断言成功，省掉各用例重复的类型判断与转换。 */
+    private fun successOf(raw: String): SpecialLoginParser.Result.Success {
+        val result = SpecialLoginParser.parse(raw)
+        assertTrue("应解析成功：" + raw + " -> " + result, result is SpecialLoginParser.Result.Success)
+        return result as SpecialLoginParser.Result.Success
+    }
+
+    @Test
+    fun parse_cookieHeader_success() {
+        val result = successOf("Cookie: SESSDATA=abc; bili_jct=csrf; DedeUserID=12345")
+
+        assertEquals(12345L, result.mid)
+        assertEquals("SESSDATA=abc; bili_jct=csrf; DedeUserID=12345", result.cookies)
+        assertEquals("粘贴进来的 Cookie 没有续期凭证", "", result.refreshToken)
+        assertEquals(null, result.accessKey)
+        assertTrue("必须标记成「只能用到自然过期」：" + result, result.pastedOnly)
+    }
+
+    @Test
+    fun parse_plainCookieString_success() {
+        val result = successOf("SESSDATA=abc; DedeUserID=99")
+
+        assertEquals(99L, result.mid)
+        assertEquals("SESSDATA=abc; DedeUserID=99", result.cookies)
+        assertTrue(result.pastedOnly)
+    }
+
+    @Test
+    fun parse_urlEncodedForm_success() {
+        // 从 URL 里抄出来的 a=1&b=2：值不能在 & 处粘成一串
+        val result = successOf("SESSDATA=abc&bili_jct=csrf&DedeUserID=42")
+
+        assertEquals(42L, result.mid)
+        assertTrue("值应被 & 切开：" + result.cookies, result.cookies.contains("SESSDATA=abc;"))
+        assertTrue("值应被 & 切开：" + result.cookies, result.cookies.contains("bili_jct=csrf"))
+        assertTrue("值应被 & 切开：" + result.cookies, result.cookies.contains("DedeUserID=42"))
+    }
+
+    @Test
+    fun parse_netscapeCookiesTxt_success() {
+        // curl / wget 用的 cookies.txt：七列制表符分隔，整行没有等号，键值正则匹配不到
+        val raw = "# Netscape HTTP Cookie File\n" +
+                ".bilibili.com\tTRUE\t/\tTRUE\t1893456000\tSESSDATA\tabc%2Cdef\n" +
+                ".bilibili.com\tTRUE\t/\tFALSE\t0\tDedeUserID\t777\n"
+
+        val result = successOf(raw)
+
+        assertEquals(777L, result.mid)
+        assertEquals("SESSDATA=abc%2Cdef; DedeUserID=777", result.cookies)
+    }
+
+    @Test
+    fun parse_lowercaseAndMixedCaseKeys_normalized() {
+        val result = successOf("sessdata=abc; dedeuserid=7; BILI_JCT=csrf")
+
+        assertEquals(7L, result.mid)
+        assertEquals("SESSDATA=abc; bili_jct=csrf; DedeUserID=7", result.cookies)
+    }
+
+    @Test
+    fun parse_fullWidthColonAndQuotedValues_success() {
+        // 中文输入法下打出来的全角冒号，以及 JSON 风格带引号的值
+        val result = successOf("SESSDATA：\"abc\" ; DedeUserID：'8'")
+
+        assertEquals(8L, result.mid)
+        assertEquals("SESSDATA=abc; DedeUserID=8", result.cookies)
+    }
+
+    @Test
+    fun parse_headerNoise_dropped() {
+        // 整段请求头复制过来时混着这些：它们不是 Cookie，塞进 Cookie 串会把请求弄脏
+        val raw = "GET /x HTTP/1.1\n" +
+                "Host: api.bilibili.com\n" +
+                "Referer: https://www.bilibili.com/\n" +
+                "Cookie: SESSDATA=abc; DedeUserID=5\n" +
+                "Set-Cookie: path=/; domain=.bilibili.com; expires=Wed, 01 Jan 2025 00:00:00 GMT; HttpOnly"
+
+        val result = successOf(raw)
+
+        assertEquals("SESSDATA=abc; DedeUserID=5", result.cookies)
+    }
+
+    @Test
+    fun parse_unknownKeysDropped_knownKeysKept() {
+        val result = successOf("SESSDATA=abc; DedeUserID=5; my_own_key=zzz; buvid3=b3")
+
+        assertEquals("SESSDATA=abc; DedeUserID=5; buvid3=b3", result.cookies)
+    }
+
+    @Test
+    fun parse_withoutSessdata_failureMessageMentionsSessdata() {
+        val result = SpecialLoginParser.parse("DedeUserID=12345; bili_jct=csrf")
+
+        assertTrue(result is SpecialLoginParser.Result.Failure)
+        val message = (result as SpecialLoginParser.Result.Failure).message.toString()
+        assertTrue("提示应点名 SESSDATA：" + message, message.contains("SESSDATA"))
+    }
+
+    @Test
+    fun parse_withoutDedeUserId_failureMessageMentionsDedeUserId() {
+        val result = SpecialLoginParser.parse("SESSDATA=abc; bili_jct=csrf")
+
+        assertTrue(result is SpecialLoginParser.Result.Failure)
+        val message = (result as SpecialLoginParser.Result.Failure).message.toString()
+        assertTrue("提示应点名 DedeUserID：" + message, message.contains("DedeUserID"))
+    }
+
+    @Test
+    fun parse_pastedDedeUserIdNotANumber_failure() {
+        val result = SpecialLoginParser.parse("SESSDATA=abc; DedeUserID=zzz")
+
+        assertTrue("DedeUserID 不是数字应失败而不是崩溃", result is SpecialLoginParser.Result.Failure)
+    }
+
+    @Test
+    fun parse_pastedDedeUserIdZeroOrNegative_failure() {
+        assertTrue(SpecialLoginParser.parse("SESSDATA=abc; DedeUserID=0") is SpecialLoginParser.Result.Failure)
+        assertTrue(SpecialLoginParser.parse("SESSDATA=abc; DedeUserID=-1") is SpecialLoginParser.Result.Failure)
+    }
+
+    @Test
+    fun parse_pastedEmptySessdata_failure() {
+        // 半截内容里的空值不能当成有效登录态
+        val result = SpecialLoginParser.parse("SESSDATA=; DedeUserID=5")
+
+        assertTrue("SESSDATA 为空应判失败：" + result, result is SpecialLoginParser.Result.Failure)
+    }
+
+    @Test
+    fun parse_pastedFailureMessagesAreNotEmpty() {
+        val cases = listOf(
+            "随便一段文字",
+            "SESSDATA=abc",
+            "DedeUserID=1",
+            "SESSDATA=abc; DedeUserID=zzz"
+        )
+        for (case in cases) {
+            val result = SpecialLoginParser.parse(case)
+            assertTrue("应失败：" + case, result is SpecialLoginParser.Result.Failure)
+            assertTrue("失败原因不能为空", (result as SpecialLoginParser.Result.Failure).message.isNotBlank())
+        }
+    }
+
+    @Test
+    fun parseAny_pastedCookie_returnsSingle() {
+        val parsed = SpecialLoginParser.parseAny("SESSDATA=abc; bili_jct=csrf; DedeUserID=321")
+
+        assertTrue("粘贴的 Cookie 应走单条导入：" + parsed, parsed is SpecialLoginParser.ParseResult.Single)
+        val account = (parsed as SpecialLoginParser.ParseResult.Single).account
+        assertEquals(321L, account.mid)
+        assertEquals("", account.refreshToken)
+        assertTrue(account.pastedOnly)
+    }
+
+    @Test
+    fun parseAny_pastedCookieWithBadMid_failure() {
+        val parsed = SpecialLoginParser.parseAny("SESSDATA=abc; DedeUserID=oops")
+
+        assertTrue("解析不出账号时应整条拒绝：" + parsed, parsed is SpecialLoginParser.ParseResult.Failure)
+    }
 }

@@ -3,17 +3,21 @@ package com.RobinNotBad.BiliClient.util
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * 「特殊登录」登录信息的纯解析 / 校验逻辑，与 UI 无关，便于 JVM 单测。
  *
- * 支持两种输入，都是为了「换设备搬登录态」这一个目的：
+ * 支持三类输入，都是为了「换设备搬登录态」这一个目的：
  *
  * 1. **单账号**（旧格式，继续兼容）：
  *    `{"cookies":"...","refresh_token":"...","access_key":"..."}`
  * 2. **多账号**（本机导出的全部账号）：
  *    `{"format":"rebili.accounts","version":1,"accounts":[{...},{...}]}`
  *    也接受裸数组 `[{...},{...}]`，方便用户手工增删。
+ * 3. **直接粘贴的 Cookie**（不是 JSON）：整段请求头（`Cookie: ...`）、
+ *    `SESSDATA=...; bili_jct=...` 串、URL 编码串（`a=1&b=2`）、Netscape cookies.txt 都认。
+ *    这类输入没有 refresh_token，**只能用到自然过期**（见 [Result.Success.pastedOnly]）。
  *
  * 单条记录的校验规则（任一不满足即整体失败，宁可拒绝也不写半截登录态）：
  * 1. 必须带 `cookies` 且非空；
@@ -45,6 +49,11 @@ object SpecialLoginParser {
             val name: String = "",
             /** 导出文件里头像地址，可能为空 */
             val avatar: String = "",
+            /**
+             * 这条记录是从「直接粘贴的 Cookie」解析出来的：没有续期凭证，
+             * 只能用到 SESSDATA 自然过期。UI 要据此换一句提示，别让用户以为它和扫码登录一样能续。
+             */
+            val pastedOnly: Boolean = false,
         ) : Result()
 
         data class Failure(val message: String) : Result()
@@ -71,7 +80,9 @@ object SpecialLoginParser {
         val json = try {
             JSONObject(text)
         } catch (e: JSONException) {
-            return Result.Failure(UiText.of("登录信息不是合法的 JSON，请检查剪贴板内容"))
+            // 不是 JSON 不等于「输入有误」：用户最常见的动作是从浏览器直接复制整段 Cookie，
+            // 那本来就不是 JSON。这里交给 Cookie 文本解析器再试一次，失败时由它给出具体缺什么。
+            return parseCookieText(text)
         }
 
         return parseObject(json, "登录信息")
@@ -91,7 +102,7 @@ object SpecialLoginParser {
             val array = try {
                 JSONArray(text)
             } catch (e: JSONException) {
-                return ParseResult.Failure(UiText.of("登录信息不是合法的 JSON，请检查剪贴板内容"))
+                return toParseResult(parseCookieText(text))
             }
             return parseAccounts(array)
         }
@@ -99,7 +110,8 @@ object SpecialLoginParser {
         val json = try {
             JSONObject(text)
         } catch (e: JSONException) {
-            return ParseResult.Failure(UiText.of("登录信息不是合法的 JSON，请检查剪贴板内容"))
+            // 与 [parse] 同理：粘一整段 Cookie 是正常用法，按 Cookie 文本再解析一次。
+            return toParseResult(parseCookieText(text))
         }
 
         if (json.has("accounts")) {
@@ -181,5 +193,136 @@ object SpecialLoginParser {
             name = json.stringOrEmpty("name"),
             avatar = json.stringOrEmpty("avatar"),
         )
+    }
+
+    // ==================== 非 JSON 输入：直接粘贴的 Cookie ====================
+    //
+    // 用户手上有的东西通常不是本机导出的 JSON，而是从浏览器里复制的一整段 Cookie：
+    // 可能是「开发者工具 → 请求头」里的 `Cookie: ...`，可能是 `a=1; b=2`，
+    // 可能是 URL 里的 `a=1&b=2`，也可能是 curl 用的 cookies.txt。这几种都不该被判成
+    // 「不是合法的 JSON」再让用户自己想办法。下面这条分支把它们统一折成一份 Cookie 串。
+
+    /**
+     * 认得的 Cookie 键：小写键 → 规范写法。
+     *
+     * 用白名单而不是「见到 `a=b` 就收」：粘贴内容里混着大量噪声——请求头里的
+     * `path` / `domain` / `expires` / `HttpOnly`、curl 命令里的 `-H` / `--compressed`、
+     * 以及 `Referer: https://...` 这种值里带冒号的头。照单全收会把它们塞进 Cookie 串，
+     * 轻则请求变脏，重则把某个同名键覆盖成垃圾值。
+     */
+    private val COOKIE_KEY_CANON: Map<String, String> = listOf(
+        "SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid",
+        "buvid3", "buvid4", "bili_ticket", "bili_ticket_expires", "buvid_fp", "buvid_fp_plain",
+        "rpd", "b_nut", "b_lsid", "_uuid", "CURRENT_FNVAL", "CURRENT_QUALITY",
+        "fingerprint", "fingerprint3", "home_fee", "header_style", "theme_style",
+        "i-wanna-go-back", "i-wanna-go-feeds", "enable_web_push", "LIVE_BUVID", "PVID",
+        "bsource", "share_source", "share_medium", "share_session_id", "bsp_il",
+        "isGhost", "os", "platform", "msource",
+    ).associateBy { it.lowercase(Locale.ROOT) }
+
+    /** 输出顺序：登录必需的四个键排最前，其余按粘贴顺序接在后面。 */
+    private val COOKIE_KEY_ORDER = listOf("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5")
+
+    /**
+     * 「键 = 值」的宽容匹配。
+     *
+     * - 键：字母或下划线开头，中间允许点与横线（`bili_ticket_expires`、`i-wanna-go-back`）；
+     * - 分隔：`=` 或 `:`（含中文全角冒号），两侧允许空白——浏览器复制出来的常是 `SESSDATA: xxx`；
+     * - 值：双引号 / 单引号包裹的整段，或到下一个分隔符为止。
+     *
+     * 值里**不能**吃掉 `; & ,` 与空白、中文标点：少了这些边界，`a=1&b=2` 会整串并成一个值，
+     * `SESSDATA=abc; bili_jct=x` 也一样。`=` 本身不在排除集里，所以带 `=` 填充的 base64 值能整段留住。
+     */
+    private val KV_REGEX = Regex(
+        // 键本身也要进捕获组：下面按 groupValues[1]=键、[2..4]=三种值形态取值，
+        // 少了这一层括号，取到的第 1 组就是「值」，键永远对不上白名单。
+        "([_A-Za-z][A-Za-z0-9_.\\-]{0,48})\\s*[=:：]\\s*(?:\"([^\"]*)\"|'([^']*)'|([^;,\\s&，；。、]+))"
+    )
+
+    /** 请求头标签（`Cookie: a=1; b=2` / `Set-Cookie: ...`）：先摘掉，免得把 Cookie 键当成标签的值。 */
+    private val HEADER_LABEL_REGEX = Regex("(?i)\\b(?:set-cookie|cookie)\\s*[：:]\\s*")
+
+    private fun toParseResult(result: Result): ParseResult = when (result) {
+        is Result.Success -> ParseResult.Single(result)
+        is Result.Failure -> ParseResult.Failure(result.message)
+    }
+
+    /**
+     * 把一段 Cookie 文本折成单条登录记录。
+     *
+     * 判据只有两条：**SESSDATA**（登录态本体）与 **DedeUserID**（这份 Cookie 属于谁）。
+     * `bili_jct` 缺失不拦——它可以从 Cookie 串里取、也可以由 B 站响应重新下发，
+     * 拦下来只会让「只复制了半段」的用户连登录都进不去。
+     */
+    private fun parseCookieText(text: String): Result {
+        val found = extractCookies(text)
+        if (found.isEmpty()) {
+            return Result.Failure(UiText.of("没有从这段内容里识别出 Cookie，请确认复制的是完整的 Cookie 或请求头"))
+        }
+        if (found["SESSDATA"].isNullOrEmpty()) {
+            return Result.Failure(UiText.of("这段内容里没有 SESSDATA，无法确认登录态"))
+        }
+        val midRaw = found["DedeUserID"].orEmpty()
+        if (midRaw.isEmpty()) {
+            return Result.Failure(UiText.of("这段内容里没有 DedeUserID，无法确认是哪个账号"))
+        }
+        val mid = midRaw.toLongOrNull()
+            ?: return Result.Failure(UiText.of("这段内容里的 DedeUserID 不是有效的用户 ID，无法确认是哪个账号"))
+        if (mid <= 0L) {
+            return Result.Failure(UiText.of("这段内容里的 DedeUserID 不是有效的用户 ID，无法确认是哪个账号"))
+        }
+        return Result.Success(
+            cookies = joinCookies(found),
+            refreshToken = "",
+            accessKey = null,
+            mid = mid,
+            pastedOnly = true,
+        )
+    }
+
+    /** 从任意文本里抠出「规范键 → 值」；白名单外的键、空值一律丢弃。 */
+    private fun extractCookies(text: String): LinkedHashMap<String, String> {
+        val found = LinkedHashMap<String, String>()
+
+        fun put(rawName: String, rawValue: String) {
+            val canonical = COOKIE_KEY_CANON[rawName.trim().lowercase(Locale.ROOT)] ?: return
+            val value = rawValue.trim().trim('"', '\'', ' ', ';', ',', '，', '。', '；', '、', '）', ')')
+            if (value.isEmpty()) return
+            found[canonical] = value
+        }
+
+        // Netscape cookies.txt：域名、是否含子域、路径、是否只走 https、过期时间、键、值，制表符分隔。
+        // 这种文件的每一行都没有 `=` 或 `:`，键值正则匹配不到，所以先按列取一遍。
+        for (line in text.lineSequence()) {
+            if (line.isBlank() || line.startsWith("#")) continue
+            val fields = line.split('\t')
+            if (fields.size < 7) continue
+            put(fields[5], fields[6])
+        }
+
+        // 整段请求头 / `a=1; b=2` / `a=1&b=2` 都走这一条正则。
+        for (match in KV_REGEX.findAll(HEADER_LABEL_REGEX.replace(text, " "))) {
+            val value = match.groupValues[2]
+                .ifEmpty { match.groupValues[3] }
+                .ifEmpty { match.groupValues[4] }
+            put(match.groupValues[1], value)
+        }
+        return found
+    }
+
+    /** 拼回 Cookie 请求头格式：`键=值; 键=值`。 */
+    private fun joinCookies(found: Map<String, String>): String {
+        val sb = StringBuilder()
+        for (key in COOKIE_KEY_ORDER) {
+            val value = found[key] ?: continue
+            if (sb.isNotEmpty()) sb.append("; ")
+            sb.append(key).append('=').append(value)
+        }
+        for ((key, value) in found) {
+            if (COOKIE_KEY_ORDER.contains(key)) continue
+            if (sb.isNotEmpty()) sb.append("; ")
+            sb.append(key).append('=').append(value)
+        }
+        return sb.toString()
     }
 }
