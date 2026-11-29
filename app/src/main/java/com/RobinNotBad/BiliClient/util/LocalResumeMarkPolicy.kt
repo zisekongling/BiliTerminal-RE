@@ -1,0 +1,36 @@
+package com.RobinNotBad.BiliClient.util
+
+/**
+ * 「上次看到」标记的选取口径（纯函数，不碰文件、不碰 Context，便于 JVM 单测）。
+ *
+ * 缓存列表、合集页、订阅详情页三处要显示同一句话（反馈 #324 的「三处统一」），
+ * 差别只在「这条有几个页」：单页条目只有一个候选，多 P 合集要给出一页来标。
+ * 判定本身**不在这里重写**，一律走 [LocalVideoProgress]（5 秒内不记、距结尾 5 秒算看完），
+ * 免得列表说「上次看到 12:34」、点进去却从头播。
+ */
+object LocalResumeMarkPolicy {
+
+    /**
+     * 一条候选：第几页（0 起）+ 归一化后的位置 + 当时的总时长（毫秒）。
+     *
+     * @param pageIndex 单文件条目恒为 0；多 P 合集是真下标（显示成「第 N P」要 +1）
+     */
+    data class Candidate(val pageIndex: Int, val positionMs: Long, val durationMs: Long)
+
+    /**
+     * 单页条目：位置不足 5 秒或已经看完时返回 null（这一页不该出现标记）。
+     */
+    fun ofSingle(positionMs: Long, durationMs: Long): Candidate? {
+        val target = LocalVideoProgress.resumeTargetMs(positionMs, durationMs)
+        return if (target <= 0L) null else Candidate(0, target, durationMs.coerceAtLeast(0L))
+    }
+
+    /**
+     * 多页条目里挑一页来标：**位置最靠后的那页**（用户最可能就是在追它），
+     * 位置相同取页码小的，保证同一个盘面每次算出来都一样。
+     */
+    fun pick(candidates: List<Candidate>): Candidate? =
+        candidates.filter { it.positionMs > 0L }
+            .sortedWith(compareByDescending<Candidate> { it.positionMs }.thenBy { it.pageIndex })
+            .firstOrNull()
+}

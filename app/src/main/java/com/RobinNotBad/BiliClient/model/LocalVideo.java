@@ -56,6 +56,23 @@ public class LocalVideo {
      */
     public ArrayList<Long> durationList;
 
+    /**
+     * 上次看到的位置（毫秒，已按 LocalVideoProgress 归一化）；0 = 没有可续播的位置。
+     *
+     * **只在内存里**：真正的进度存在每页目录的 .video_meta.json（见 util/VideoMetaManager），
+     * 扫描时顺手读出来填这里，给列表画「[上次看到]」用。不新增落盘文件，免得两份进度打架。
+     */
+    public long resumeMs;
+
+    /** 上次看到时的总时长（毫秒）；0 表示未知（老缓存可能在写入时还没拿到时长）。 */
+    public long resumeDurationMs;
+
+    /**
+     * [resumeMs] 是哪一页（0 起）。单文件条目恒为 0；多 P 合集里是那页在 [pageList] 的下标，
+     * 显示时 +1 成「第 N P」。 -1 = 没有标记。
+     */
+    public int resumePageIndex = -1;
+
     public LocalVideo() {
     }
 

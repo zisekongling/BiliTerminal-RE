@@ -69,12 +69,22 @@ object VideoMetaManager {
      * 所以文件夹重命名/移动时进度会跟着走（见 `FolderManager`）。
      */
     @JvmStatic
-    fun readResumeMs(videoFolder: File): Long {
+    fun readResumeMs(videoFolder: File): Long = readResumeMark(videoFolder)?.get(0) ?: 0L
+
+    /**
+     * 读「上次看到」标记：`[归一化后的位置, 当时的总时长]`（毫秒）；没有可续播位置时返回 null。
+     *
+     * 与 [readResumeMs] 读同一份数据、走同一条判定（[LocalVideoProgress.resumeTargetMs]），
+     * 多带一个总时长只是为了让列表能显示「12:34 / 45:10」——播放器要 seek 的仍是第一个值。
+     */
+    @JvmStatic
+    fun readResumeMark(videoFolder: File): LongArray? {
         return try {
             val meta = readMeta(videoFolder)
-            LocalVideoProgress.resumeTargetMs(meta.progressMs, meta.durationMs)
+            val target = LocalVideoProgress.resumeTargetMs(meta.progressMs, meta.durationMs)
+            if (target <= 0L) null else longArrayOf(target, meta.durationMs.coerceAtLeast(0L))
         } catch (e: Exception) {
-            0L
+            null
         }
     }
 

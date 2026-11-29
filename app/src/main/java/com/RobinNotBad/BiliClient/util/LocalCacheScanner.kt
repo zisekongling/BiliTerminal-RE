@@ -26,7 +26,9 @@ import java.io.File
  * 2. DASH 双文件重封装：只登记本机根上的目录（外部根只读，见 [LocalVideo.externalRoot]）；
  * 3. 合并临时文件转正：改名会真的改盘面，所以照旧只在 externalRoot == null 时做。
  *
- * 扫描本身**不读续播进度**：进度属于「标『上次看到』」那一步，届时再往这里加。
+ * 续播进度（26.11.29，反馈 #324）：顺带读每页目录的 .video_meta.json，把归一化后的位置填进
+ * [LocalVideo.resumeMs] / resumeDurationMs / resumePageIndex，供列表画「[上次看到]」。
+ * 一个目录多花一次 readMeta（几 KB 的 JSON），扫完在日志里记一条耗时，L1 拿它判断要不要改懒读。
  */
 object LocalCacheScanner {
 
@@ -85,12 +87,18 @@ object LocalCacheScanner {
             TAG, "scanVideos 开始 " + root.absolutePath + " external=" + (externalRoot ?: "-")
                     + " 限定=" + (onlyTitles?.size ?: -1)
         )
+        val startedAt = System.currentTimeMillis()
         for (video in entries) {
             if (!video.isDirectory) continue
             if (onlyTitles != null && FileUtil.stringToFile(video.name) !in onlyTitles) continue
             scanDir(video, externalRoot, videos, probes, audioRepairs)
         }
-        Logu.i(TAG, "scanVideos 结束 " + root.absolutePath + " 新增=" + videos.size)
+        // 耗时日志（反馈 #324）：续播标记是全量读盘的，L1 靠这条判断要不要改成「可见范围懒读」
+        Logu.i(
+            TAG, "scanVideos 结束 " + root.absolutePath + " 新增=" + videos.size
+                    + " 耗时=" + (System.currentTimeMillis() - startedAt) + "ms"
+                    + " 带标记=" + videos.count { it.resumeMs > 0L }
+        )
         return ScanResult(videos, probes, audioRepairs.toList())
     }
 
@@ -193,6 +201,13 @@ object LocalCacheScanner {
                 if (label.isNotEmpty()) localVideo.qualityList.add(label)
             }
 
+            // 续播标记（反馈 #324）：单文件条目只有一页，读这一页的 .video_meta.json 就够
+            VideoMetaManager.readResumeMark(video)?.let { mark ->
+                localVideo.resumeMs = mark[0]
+                localVideo.resumeDurationMs = mark[1]
+                localVideo.resumePageIndex = 0
+            }
+
             localVideo.calcTotalSize()
             videos.add(localVideo)
         } else {
@@ -212,6 +227,8 @@ object LocalCacheScanner {
             val scannedPages = CacheMediaPolicy.pagesWithMedia(orderedNames) { name ->
                 dirByName[name]?.list()?.toList()
             }
+            // 合集里每页各有一份进度，最后按「位置最靠后」挑一页标出来（见 LocalResumeMarkPolicy）
+            val resumeCandidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
             for (scannedPage in scannedPages) {
                 val page = dirByName[scannedPage.name] ?: continue
                 val pageVideoFile = File(page, DownloadPathSpec.FILE_VIDEO)
@@ -267,6 +284,18 @@ object LocalCacheScanner {
                         }
                     } catch (_: Exception) { localVideo.qualityList.add("") }
                 } else { localVideo.qualityList.add("") }
+
+                // 这一页的续播位置（反馈 #324）；没有可续播位置时 readResumeMark 返回 null
+                VideoMetaManager.readResumeMark(page)?.let { mark ->
+                    resumeCandidates.add(
+                        LocalResumeMarkPolicy.Candidate(localVideo.pageList.size - 1, mark[0], mark[1])
+                    )
+                }
+            }
+            LocalResumeMarkPolicy.pick(resumeCandidates)?.let { mark ->
+                localVideo.resumeMs = mark.positionMs
+                localVideo.resumeDurationMs = mark.durationMs
+                localVideo.resumePageIndex = mark.pageIndex
             }
             localVideo.calcTotalSize()
             if (localVideo.videoFileList.size > 0) videos.add(localVideo)
