@@ -328,4 +328,36 @@ class DeepLinkRouteTest {
         // 不带 scheme 的裸串由 Dispatcher 补 https，路由层只认完整 URL
         assertNull(DeepLinkRoute.resolve("b23.tv/abc"))
     }
+
+    // ---------------- 真实分享链接（26.11.29 用户给的 QQ 分享短链） ----------------
+
+    /**
+     * QQ 分享出来的一条 b23.tv 短链：`b23.tv/<code>?share_medium=android&share_source=qq&bbid=…&ts=…`。
+     * 短链层只认 https + host + path，查询串整个丢掉——curl 实测带不带查询串的 302 目标完全一样。
+     */
+    @Test
+    fun resolve_qqShareShortLink_keepsOnlyPath() {
+        assertEquals(
+            DeepLinkRoute.Target.ShortLink("https://b23.tv/RlwkgbV"),
+            DeepLinkRoute.resolve(
+                "https://b23.tv/RlwkgbV?share_medium=android&share_source=qq" +
+                    "&bbid=XU109EB13A204EE270DFF2CDBB092CAA1DD23&ts=1795958018157"
+            )
+        )
+    }
+
+    /** 这条短链 302 的真实 Location（curl 实测），要能被解析成视频页认的 BV 号。 */
+    @Test
+    fun resolve_shortLinkTarget_isVideo() {
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1ZJFfzCEkR"),
+            DeepLinkRoute.resolve(
+                "https://www.bilibili.com/video/BV1ZJFfzCEkR?buvid=XU109EB13A204EE270DFF2CDBB092CAA1DD23" +
+                    "&from_spmid=search.search-result.0.0&is_story_h5=false&mid=nB41p7lqkOvJZPd4aGQBDg%3D%3D" +
+                    "&p=1&plat_id=116&share_from=ugc&share_medium=android&share_plat=android" +
+                    "&share_session_id=a445345c-a13b-44fe-a9e9-08d2733ab197&share_source=QQ&share_tag=s_i" +
+                    "&spmid=united.player-video-detail.0.0&timestamp=1795958016&unique_k=RlwkgbV&up_id=574059691"
+            )
+        )
+    }
 }
