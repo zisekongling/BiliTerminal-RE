@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.helper.sql.DownloadSqlHelper
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheSeason
+import com.RobinNotBad.BiliClient.service.download.DownloadEngineFallbackPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadNotifier
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressMath
@@ -49,6 +50,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MediaMerger
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import okhttp3.Response
 import org.json.JSONException
@@ -61,6 +63,14 @@ import java.util.Timer
 
 /** release 包里 Logu 是关死的（BuildConfig.DEBUG 编译期折叠），真正出事的现场只有这条 logcat 能看到。 */
 private const val TAG = "DownloadService"
+
+/**
+ * 内部哨兵：分片线程没能在预算内退出，本次既不能重试也不能回退。
+ *
+ * 只在 [DownloadService.downFileOnce] 内部流转，绝不会交给上层当任务结果——
+ * 上层看到的仍然是 [DownloadPathSpec.ERR_NETWORK]。
+ */
+private const val ERR_ABANDON = -5
 
 class DownloadService : Service() {
 
@@ -84,14 +94,72 @@ class DownloadService : Service() {
         @Volatile private var batchRunning: Boolean = false
 
         /**
-         * 本次运行（进程）是否已判定"分片下载在当前网络下不可用"。
+         * 当前下载引擎档位（分片 → 单流 → 旧版），规则见 [DownloadEngineFallbackPolicy]。
          *
-         * 触发场景见 [SegmentDownloadPolicy]：服务端忽略 Range 回了 200 全量文件，
-         * 或分片线程长时间一个字节都收不到。一旦置位，后续任务直接走单连接下载——
-         * 否则用户每下一个文件都要先卡一轮 12s 看门狗才退化成单线程。
-         * 不复位：网络变好前重新试分片的收益远小于再卡一次的代价。
+         * 分片失败一次就降到单流并记在本进程内，后面的文件不再先卡一轮 HEAD + 看门狗；
+         * 降级之后仍然失败才落盘（[persistEngineLevel]），下次启动直接从该档位开始。
+         * 用户在设置里改「下载引擎」的任一开关时清空（[resetEngineFallback]），
+         * 另有 [DownloadEngineFallbackPolicy.PERSIST_TTL_MS] 过期兜底。
+         *
+         * null = 还没读过持久化记录。不能在这里直接初始化：companion 初始化早于
+         * Application 的 onCreate，那时 SharedPreferences 可能还取不到。
          */
-        @Volatile private var segmentModeDisabled: Boolean = false
+        @Volatile private var engineLevel: DownloadEngineFallbackPolicy.Engine? = null
+
+        /** 当前档位；首次调用时从持久化记录还原（过期或脏记录一律按分片处理）。 */
+        private fun currentEngineLevel(): DownloadEngineFallbackPolicy.Engine {
+            val cached = engineLevel
+            if (cached != null) return cached
+            val restored = DownloadEngineFallbackPolicy.resolvePersisted(
+                SharedPreferencesUtil.getString(DownloadEngineFallbackPolicy.PREF_ENGINE, ""),
+                SharedPreferencesUtil.getLong(DownloadEngineFallbackPolicy.PREF_SAVED_AT, 0L),
+                System.currentTimeMillis()
+            )
+            engineLevel = restored
+            if (restored != DownloadEngineFallbackPolicy.Engine.SEGMENT) {
+                Logu.i(TAG, "沿用上次的下载引擎档位：${DownloadEngineFallbackPolicy.name(restored)}")
+            }
+            return restored
+        }
+
+        /** 记下这一次降级；该落盘时连档位带时间戳一起写。 */
+        private fun degradeEngine(failed: DownloadEngineFallbackPolicy.Engine,
+                                  next: DownloadEngineFallbackPolicy.Engine) {
+            engineLevel = next
+            val persist = DownloadEngineFallbackPolicy.shouldPersistAfterFailure(failed)
+            if (persist) persistEngineLevel(next)
+            Logu.e(TAG, "下载引擎回退：${DownloadEngineFallbackPolicy.name(failed)} → " +
+                "${DownloadEngineFallbackPolicy.name(next)}" +
+                if (persist) "（已记录，下次启动仍从这一档开始）" else "（仅本次运行）")
+        }
+
+        private fun persistEngineLevel(engine: DownloadEngineFallbackPolicy.Engine) {
+            try {
+                SharedPreferencesUtil.putStringSync(DownloadEngineFallbackPolicy.PREF_ENGINE,
+                    DownloadEngineFallbackPolicy.value(engine))
+                SharedPreferencesUtil.putLongSync(DownloadEngineFallbackPolicy.PREF_SAVED_AT,
+                    System.currentTimeMillis())
+            } catch (e: Exception) {
+                Logu.e(TAG, "记录下载引擎档位失败：${e.message}")
+            }
+        }
+
+        /**
+         * 清掉降级记录，回到分片。
+         *
+         * 用户在设置里改「启用高速下载模式 / 使用旧版下载器」，就是在说"重新试一次"；
+         * 不把上次落盘的降级一起忘掉，就会出现"开关动了却没生效"这种最难解释的状态。
+         */
+        @JvmStatic
+        fun resetEngineFallback() {
+            engineLevel = DownloadEngineFallbackPolicy.Engine.SEGMENT
+            try {
+                SharedPreferencesUtil.putStringSync(DownloadEngineFallbackPolicy.PREF_ENGINE, "")
+                SharedPreferencesUtil.putLongSync(DownloadEngineFallbackPolicy.PREF_SAVED_AT, 0L)
+            } catch (e: Exception) {
+                Logu.e(TAG, "清除下载引擎降级记录失败：${e.message}")
+            }
+        }
 
         @JvmStatic @Volatile var exitCode: Int = 0
         @JvmStatic @Volatile var percent: Float = -1f
@@ -1664,18 +1732,71 @@ class DownloadService : Service() {
         }
     }
 
+    /**
+     * 下载一个文件，按引擎档位逐级回退：分片 → 单流 → 旧版。
+     *
+     * 规则见 [DownloadEngineFallbackPolicy]：一次失败就降一级，并在本进程内记住档位，
+     * 后面的文件不再先卡一轮；降级之后仍然失败才落盘（下次启动直接从该档位开始）。
+     * 暂停与服务销毁不降级——那是用户/系统的决定，不是这条网络不行；磁盘类失败也不降级，
+     * 换引擎解决不了写不进去。
+     */
     @Throws(IOException::class)
     private fun downFileOnce(
         url: String, file: File, sectionId: Long = -1,
         baseProgress: Float = 0f, endProgress: Float = 1.0f,
         resumeTag: String? = null
     ): Int {
-        if (Aria2Util.isEnabled()) {
-            isSpeedMode = true
-            return downFileSpeed(url, file, sectionId, baseProgress, endProgress, resumeTag)
+        // 用户手动关掉「启用高速下载模式」：单连接就是他要的引擎，不进回退链。
+        if (!Aria2Util.isEnabled()) {
+            isSpeedMode = false
+            return downFileNormal(url, file, sectionId, baseProgress, endProgress, resumeTag)
         }
-        isSpeedMode = false
-        return downFileNormal(url, file, sectionId, baseProgress, endProgress, resumeTag)
+        isSpeedMode = true
+
+        val client = downloadClient()
+        val headers = NetWorkUtil.webHeaders
+        var engine = currentEngineLevel()
+        // 本次调用里是否已经降过档：决定单流那一级还能不能接着断点写
+        var degraded = false
+        while (true) {
+            val segAttempt = SegmentAttempt()
+            val result = when (engine) {
+                DownloadEngineFallbackPolicy.Engine.SEGMENT ->
+                    downFileSpeed(url, file, client, headers, segAttempt, sectionId, baseProgress, endProgress, resumeTag)
+
+                DownloadEngineFallbackPolicy.Engine.SINGLE ->
+                    downFileSpeedSingle(url, file, client, headers, -1L, sectionId, baseProgress, endProgress,
+                        // 从分片降下来的这次是整文件重下：分片留下的文件是 setLength 出来的稀疏文件，
+                        // 拿它的长度当断点只会写出错位字节（续传存档在分片失败时已经清掉）。
+                        if (degraded) null else resumeTag)
+
+                DownloadEngineFallbackPolicy.Engine.LEGACY ->
+                    downFileLegacy(url, file, sectionId, baseProgress, endProgress)
+            }
+            // 成功、暂停、服务销毁：到此为止，不降级也不重试
+            if (result == DownloadPathSpec.NORMAL || result == DownloadPathSpec.ERR_PAUSED ||
+                result == DownloadPathSpec.ERR_UNKNOWN
+            ) return result
+            // 分片线程还没退出：再起一次下载就是两拨线程写同一个文件，只能认这次失败
+            if (result == ERR_ABANDON) return DownloadPathSpec.ERR_NETWORK
+            // 只有网络类失败才值得换一档引擎重试
+            if (result != DownloadPathSpec.ERR_NETWORK) return result
+            // 分片档位这次压根没切到片（小文件 / 不支持 Range）：失败的其实是单连接，
+            // 再走一遍单流只是白重下，也不该因此降档
+            if (engine == DownloadEngineFallbackPolicy.Engine.SEGMENT && !segAttempt.segmented) return result
+
+            val next = DownloadEngineFallbackPolicy.next(engine) ?: return result
+            degradeEngine(engine, next)
+            engine = next
+            degraded = true
+            if (sectionId > 0) {
+                setDownloadState(sectionId, getString(
+                    if (next == DownloadEngineFallbackPolicy.Engine.LEGACY)
+                        R.string.text_download_fallback_legacy
+                    else R.string.text_download_fallback_single
+                ))
+            }
+        }
     }
 
     private fun resetFile(file: File): Boolean {
@@ -1848,23 +1969,33 @@ class DownloadService : Service() {
         return -1L
     }
 
+    /**
+     * 一次分片档位尝试的痕迹。
+     *
+     * 只有真的切了片，失败才算"分片失败"，才值得降档：小文件、服务端不给 Range、HEAD 挂了
+     * 都会在单连接里下完，那次失败跟分片无关——拿一张封面图的失败去关掉整台机子的高速下载
+     * 是明显的错判。
+     */
+    private class SegmentAttempt {
+        var segmented = false
+    }
+
+    /**
+     * 回退链第一档：分片（高速）下载。
+     *
+     * 先发 HEAD 判断能不能分片。小文件、服务端不支持 Range、HEAD 挂了都直接在单连接里下完——
+     * 这不算分片失败，不降级（否则每个小封面都会把引擎降一级）。真分片失败时这里不再自己
+     * 换成单连接，而是把失败码交回 [downFileOnce]，由它降一档重试并记住这个决定。
+     */
     @Throws(IOException::class)
     private fun downFileSpeed(
-        url: String, file: File, sectionId: Long = -1,
-        baseProgress: Float = 0f, endProgress: Float = 1.0f,
+        url: String, file: File, client: okhttp3.OkHttpClient, headers: ArrayList<String>,
+        attempt: SegmentAttempt,
+        sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
         resumeTag: String? = null
     ): Int {
         // 这里不再 resetFile：能不能接着写由两个下游各自按续传存档判断（#250/#252/#253）。
         // 无条件清空正是"进度清零重下"的源头——暂停、断网、进程被杀之后，下次一进来就先删文件。
-        val client = downloadClient()
-        val headers = NetWorkUtil.webHeaders
-
-        // 本次运行已判定分片不可用：直接单连接下载。单连接不需要预知文件大小，
-        // 少发一次 HEAD 也就少一次可能卡住的往返。
-        if (segmentModeDisabled) {
-            return downFileSpeedSingle(url, file, client, headers, -1L, sectionId, baseProgress, endProgress, resumeTag)
-        }
-
         val headBuilder = okhttp3.Request.Builder().url(url).head()
         var i = 0
         while (i < headers.size) {
@@ -1893,8 +2024,10 @@ class DownloadService : Service() {
         }
 
         return if (totalSize <= 0 || !supportsRange || totalSize <= 2 * 1024 * 1024) {
+            // 小文件 / 不支持 Range：这一趟本来就是单连接，失败不算分片失败
             downFileSpeedSingle(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress, resumeTag)
         } else {
+            attempt.segmented = true
             downFileSpeedSeg(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress, resumeTag)
         }
     }
@@ -2085,6 +2218,106 @@ class DownloadService : Service() {
         return singleResult
     }
 
+    /**
+     * 回退链第三档：旧版下载器的下载方式。
+     *
+     * 语义照旧的 DownloadActivity.download()：不带 Range、不读写续传存档、不预分配，用 App 统一
+     * 网络栈（[NetWorkUtil.get]，自动跟随跳转、共享连接池）重新拉一份整文件，按 Content-Length
+     * 校验长度，失败即删残片。
+     *
+     * 它存在的意义就是"换一条完全不同的实现"：单流档位刚失败过一次，说明问题可能出在下载客户端的
+     * HTTP/1.1、手动请求头或重定向处理上，旧路径能绕过去。这一档没有断点，只该在另外两档都失败
+     * 之后出现；暂停照旧生效，但档位不因暂停而降（下次仍从分片开始试）。
+     */
+    @Throws(IOException::class)
+    private fun downFileLegacy(url: String, file: File, sectionId: Long = -1,
+                               baseProgress: Float = 0f, endProgress: Float = 1.0f): Int {
+        // 旧引擎不知道续传存档的存在，留着会误导下一次单流/分片"接着写"
+        clearResumeRecord(file)
+        if (!resetFile(file)) return DownloadPathSpec.ERR_FILE
+        var downloaded = 0L
+        var expectedBytes = -1L
+        var result = DownloadPathSpec.ERR_NETWORK
+        try {
+            val response = try {
+                NetWorkUtil.get(url, NetWorkUtil.webHeaders)
+            } catch (e: Exception) {
+                Logu.e(TAG, "旧版下载连接失败：${file.name}（${e.message}）")
+                return DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
+            }
+            response.use { res ->
+                if (!res.isSuccessful || res.body() == null) {
+                    Logu.e(TAG, "旧版下载失败，HTTP ${res.code()}：${file.name}")
+                    recordFailReason(sectionId, getString(R.string.text_download_fail_http, res.code()))
+                    result = DownloadStreamTransfer.failureCode(started, isPaused(sectionId),
+                        DownloadPathSpec.ERR_NETWORK)
+                    return result
+                }
+                val body = res.body()!!
+                // 旧引擎的完整性口径就是 Content-Length；chunked 传输没有长度，读到 EOF 就算完整
+                expectedBytes = body.contentLength()
+                val updateInterval = if (expectedBytes > 0) Math.max(expectedBytes / 1000, 65536) else 512 * 1024L
+                var lastUpdate = 0L
+                var pseudoProgress = 0f
+                result = DownloadPathSpec.ERR_FILE
+                body.byteStream().use { input ->
+                    FileOutputStream(file).use { fos ->
+                        val transfer = DownloadStreamTransfer.copy(input, fos, expectedBytes,
+                            isRunning = { started }, isPaused = { isPaused(sectionId) },
+                            onBytesWritten = { total, _ ->
+                                downloaded = total
+                                if (total - lastUpdate >= updateInterval) {
+                                    lastUpdate = total
+                                    if (expectedBytes <= 0) {
+                                        pseudoProgress = DownloadProgressMath.pseudoProgressStep(pseudoProgress)
+                                    }
+                                    if (sectionId > 0) {
+                                        reportFileProgress(sectionId, getString(R.string.text_download_in_progress),
+                                            total, expectedBytes, baseProgress, endProgress, pseudoProgress)
+                                        percent = getDownloadProgress(sectionId)?.progress ?: percent
+                                    }
+                                }
+                            })
+                        downloaded = transfer.downloadedBytes
+                        result = transfer.code
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            val errorCode = if (result == DownloadPathSpec.NORMAL) DownloadPathSpec.ERR_FILE else result
+            result = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), errorCode)
+            Logu.e(TAG, "旧版下载写入或关闭失败：${file.name}（${e.message}）")
+        }
+        if (result != DownloadPathSpec.NORMAL) {
+            // 旧引擎失败即删残片：它没有续传，留着只会被下一次当成"已下载的部分"
+            if (result != DownloadPathSpec.ERR_PAUSED) {
+                try {
+                    if (file.exists() && !file.delete()) {
+                        Logu.e(TAG, "清理未完成下载失败：${file.name}")
+                    }
+                } catch (e: Exception) {
+                    Logu.e(TAG, "清理未完成下载异常：${file.name}")
+                }
+            }
+            if (result == DownloadPathSpec.ERR_NETWORK) {
+                Logu.e(TAG, "旧版下载未完成：${file.name} $downloaded/$expectedBytes")
+                if (expectedBytes > 0 && downloaded < expectedBytes) {
+                    recordFailReason(sectionId,
+                        getString(R.string.text_download_fail_incomplete, downloaded, expectedBytes))
+                }
+            }
+            return result
+        }
+        clearResumeRecord(file)
+        if (sectionId > 0) {
+            finishFileProgress(sectionId, downloaded)
+            percent = getDownloadProgress(sectionId)?.progress ?: endProgress
+        } else {
+            percent = endProgress
+        }
+        return DownloadPathSpec.NORMAL
+    }
+
     @Throws(IOException::class)
     private fun downFileSpeedSeg(url: String, file: File, client: okhttp3.OkHttpClient,
                                   headers: ArrayList<String>, totalSize: Long,
@@ -2196,29 +2429,28 @@ class DownloadService : Service() {
         // 宁可这次任务失败（上层会清掉进度映射并置 error），也不要写出一份坏文件。
         if (threads.any { it.isAlive }) {
             Logu.e("DownloadService", "分片线程 ${joinBudget}ms 内未退出，放弃本次下载：${file.name}")
-            return DownloadPathSpec.ERR_NETWORK
+            // 用哨兵而不是 ERR_NETWORK：后者会让回退链再起一次下载，两拨线程写同一个文件
+            return ERR_ABANDON
         }
 
-        // 结构性原因（服务端忽略 Range / 链路停滞）说明分片在当前网络下不可用，
-        // 本次进程内直接退化为单连接，避免用户每下一个文件都先卡一轮。
-        if (SegmentDownloadPolicy.shouldDisableSegmentMode(shared.rangeUnsupported.get(), stalled)) {
-            segmentModeDisabled = true
-            Logu.e("DownloadService", "本次运行不再使用分片下载（Range 不可用或链路停滞）")
-        }
-
-        // 完整性校验：任一失败、Range 不可用、停滞、下载字节不足、或落盘尺寸与总长不符都视为
-        // 失败，回退整文件单线程重下。最后那项（file.length()）是兜底：`setLength` 在某些
-        // FUSE/exFAT 存储上可能静默失败，此时即使每片都写满 expectLen，文件的实际尺寸也未必对。
+        // 完整性校验：任一分片失败、Range 不可用、停滞、下载字节不足、或落盘尺寸与总长不符都算
+        // 失败。最后那项（file.length()）是兜底：`setLength` 在某些 FUSE/exFAT 存储上可能静默
+        // 失败，此时即使每片都写满 expectLen，文件的实际尺寸也未必对。
+        //
+        // 这里不再自己换成单连接重下（那是回退链的事，见 [downFileOnce]）：只清掉续传存档、把
+        // "这次分片没成"作为 ERR_NETWORK 交回去，由链决定降到单流还是旧版，并把降级记下来。
+        // 不用回滚任何计数：分片阶段的字节只是"在飞量"，只有 finishFileProgress() 才会把它并进
+        // 任务累计量（见 DownloadSectionBytes），所以重下不会把同一批字节算两遍。
+        // 存档必须清掉：setLength 出来的稀疏文件不能当"已下字节"用——单连接是按顺序追加写的，
+        // 拿它续传只会得到一份错位文件，回退仍然是整文件重下。
         if (stalled || shared.rangeUnsupported.get() || shared.anyFailed.get() ||
             shared.totalDownloaded.get() < totalSize || file.length() != totalSize
         ) {
-            // 回退前不需要回滚任何计数：分片阶段的字节只是"在飞量"，只有 finishFileProgress()
-            // 才会把它并进任务累计量（见 DownloadSectionBytes），所以单连接重下不会把同一批
-            // 字节算两遍。进度条走单调护栏，重下期间不会往回掉。
-            // 存档必须清掉再回退：setLength 出来的稀疏文件不能当"已下字节"用——单连接是按顺序
-            // 追加写的，拿它续传只会得到一份错位文件。回退仍然是整文件重下（与改这条链路前一致）。
+            if (SegmentDownloadPolicy.shouldDisableSegmentMode(shared.rangeUnsupported.get(), stalled)) {
+                Logu.e("DownloadService", "分片在这条网络上不可用（Range 不可用或链路停滞）：${file.name}")
+            }
             clearResumeRecord(file)
-            return downFileSpeedSingle(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress, null)
+            return DownloadPathSpec.ERR_NETWORK
         }
 
         val segResult = if (started) DownloadPathSpec.NORMAL else DownloadPathSpec.ERR_UNKNOWN

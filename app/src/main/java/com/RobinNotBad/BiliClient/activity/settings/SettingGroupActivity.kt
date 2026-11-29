@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
@@ -346,8 +347,8 @@ class SettingGroupActivity : RefreshListActivity() {
         switch("加载渐入渐出动画", getString(R.string.desc_load_transition), SharedPreferencesUtil.LOAD_TRANSITION, true)
         // 26.11.28（控制台反馈 #212）：动图表情，默认开。放在加载动画旁边——两项都是「要不要多花一点性能」。
         switch(getString(R.string.setting_emote_animated), getString(R.string.desc_emote_animated), SettingsKeys.EMOTE_ANIMATED, true)
-        // 26.11.25（控制台反馈 #303）：卡片封面右下角的时长角标，默认关。
-        switch(getString(R.string.setting_video_card_duration), getString(R.string.desc_video_card_duration), SettingsKeys.SHOW_VIDEO_DURATION, false)
+        // 26.11.25（控制台反馈 #303）：卡片封面右下角的时长角标；26.11.29 起默认开（用户拍板）。
+        switch(getString(R.string.setting_video_card_duration), getString(R.string.desc_video_card_duration), SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT)
     }
 
     /**
@@ -992,8 +993,13 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun buildDownloadGroup() {
         title("下载引擎")
-        switch(getString(R.string.aria2_enable), getString(R.string.aria2_enable_desc), SettingsKeys.ARIA2_ENABLED, true)
-        switch("使用旧版下载器", getString(R.string.setting_lab_download_old), SettingsKeys.DEV_DOWNLOAD_OLD, false)
+        // 改这两个开关就是在重新挑引擎：把上次自动降级的记录一起清掉，否则会出现"开关动了却没效果"
+        switch(getString(R.string.aria2_enable), getString(R.string.aria2_enable_desc), SettingsKeys.ARIA2_ENABLED, true) {
+            DownloadService.resetEngineFallback()
+        }
+        switch("使用旧版下载器", getString(R.string.setting_lab_download_old), SettingsKeys.DEV_DOWNLOAD_OLD, false) {
+            DownloadService.resetEngineFallback()
+        }
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
         title("缓存选项")

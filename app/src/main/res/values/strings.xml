@@ -1096,6 +1096,9 @@
     <string name="text_download_fail_prefix">下载出错：%1$s</string>
     <string name="text_download_fail_http">服务器返回 HTTP %1$d</string>
     <string name="text_download_fail_segment">第 %1$d/%2$d 段下载失败</string>
+    <!-- 下载引擎回退链的两级提示（见 DownloadEngineFallbackPolicy） -->
+    <string name="text_download_fallback_single">高速下载失败，改用单连接重试</string>
+    <string name="text_download_fallback_legacy">仍然失败，改用旧版下载器重试</string>
     <string name="text_download_fail_incomplete">文件没下完（收到 %1$d/%2$d 字节）</string>
     <string name="text_download_fail_join">分段拼接失败：%1$s</string>
     <string name="text_download_fail_fetch_url">获取播放地址失败</string>
@@ -3453,7 +3456,7 @@
          「取消」。见 util/TerminalDialog.kt 的 Sheet.renderButtons()。 -->
     <string name="setting_dialog_button_row">弹窗按钮并排</string>
     <string name="setting_video_card_duration">卡片显示时长</string>
-    <string name="desc_video_card_duration">打开后，视频卡片的封面右下角会显示时长。默认关闭；消息、追番列表这类接口不带时长的卡片即使打开也不显示。</string>
+    <string name="desc_video_card_duration">打开后，视频卡片的封面右下角会显示时长；缓存页的卡片也会显示，多 P 合集显示各集时长之和。默认开启；消息、追番列表这类接口不带时长的卡片即使打开也不显示。</string>
     <string name="setting_emote_animated">表情动图</string>
     <string name="desc_emote_animated">打开后，评论、动态、专栏和私信里的动图表情会动起来（GIF、动图 WebP、动态 PNG）。默认开启；Android 9 以下的手表没有系统解码接口，无论开关如何都只显示第一帧。</string>
     <!-- 从链接下载字体（26.11.28，反馈 #272：Galaxy Watch 一类没有 DocumentsUI 的表，
