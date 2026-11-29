@@ -715,6 +715,12 @@
             android:exported="false"
             android:label="@string/pagename_bangumi"
             android:screenOrientation="locked" />
+        <!-- 电影分区（反馈 #291）：与番剧页同一实现，只是内容类型不同 -->
+        <activity
+            android:name=".activity.video.MovieActivity"
+            android:exported="false"
+            android:label="@string/pagename_movie"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.video.PreciousActivity"
             android:exported="false"

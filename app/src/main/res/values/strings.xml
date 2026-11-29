@@ -3423,6 +3423,7 @@
     <!-- 番剧分区页（推荐 / 追番 / 索引 + 动态筛选）。筛选走 TerminalDialog 的分组单选，
          不再把 9 组条件铺成 chip 行（手表一屏放不下，也会挤掉列表空间）。 -->
     <string name="pagename_bangumi">番剧</string>
+    <string name="pagename_movie">电影</string>
     <string name="text_bangumi_tab_recommend">推荐</string>
     <string name="text_bangumi_tab_following">追番</string>
     <string name="text_bangumi_tab_index">索引</string>

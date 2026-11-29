@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.29 菜单里多了「电影」（反馈 #291）**：反馈原话（OPPO 手表）「增加电影选项」，开发回「可以」。用户四裁决：①电影页只留两个页签（推荐 + 索引），不做追番；②推荐排序用「综合」而不是番剧那个「最多追番」；③菜单项默认显示，并跟番剧一样给老用户回填一次；④菜单名与页名都叫「电影」。
+  - **为什么不另写一个页面**：电影索引与番剧索引是同一个接口，只有 `season_type` 与筛选键集合不同。所以 `MovieActivity` 就是 `BangumiActivity` 的子类，只覆写 `seasonType`（`SEASON_TYPE_MOVIE = 2`）；分叉收敛在 `seasonType` / `isMovie` / `activeTabs` 三处。**选子类而不是 Intent 参数**，是因为菜单页 `MenuActivity.btnNames` 与启动页 `SplashActivity` 都只按 Class 起页、只多传一个 `from`——用子类这两处一行都不用改，也不会出现「从桌面启动设成电影、点菜单却进番剧」。
+  - **curl 实测（26.11.29，匿名）**：`season_type=2` 走 `pgc/season/index/result` 正常返回电影，`type=1` 照旧不用改；`index/condition?season_type=2` 只有 4 组筛选（地区 / 风格 / 上映时间 / 状态），番剧那 9 组不适用；排序只有 8 / 2 / 0 / 4，没有「最多追番」那个 3；条目 `score` 普遍是空串、`order` 也常空——番剧那条「没开分是 0.0」在电影上不成立，卡片副信息退回 `index_show`（上映时间/已完结状态），两者都空属接口如此。
+  - **改法**：`BangumiIndexApi` 加 `SEASON_TYPE_MOVIE`、`defaultFilters(seasonType)` 按类型给两套默认键、`getIndex` 增 `seasonType` 形参（默认 1，原调用点不动）；`BangumiActivity` 改 `open class` + `seasonType` / `isMovie` / `activeTabs`（电影是 `[推荐, 索引]`），页名分叉、两处 `for (i in 0 until TAB_COUNT)` 改走 `activeTabs`、电影时把「追番」页签置 GONE（`SegmentedBarStyle.installDrag` 只收 VISIBLE 子格，所以拖动也不会切进隐藏页签）、`loadRecommend` 换排序并传 `seasonType`；新增 `MovieActivity`；主清单加 `MovieActivity`（`exported=false` + `label=pagename_movie` + `screenOrientation=locked`）、debug 清单补 `exported=true + permission=DUMP`；`MenuConfig` 加 `MOVIE`（`BASE_ITEMS` 紧跟番剧、`SWITCHABLE_KEYS` / `SWITCH_DEFAULTS` / `DEFAULT_ENABLED`、`ensureMovie` 回填、`saveEnabled` 写 `MENU_MOVIE_STATE`）；`MenuActivity` 注册；`UiText` 补「电影」；`strings` 加 `pagename_movie`。
+  - **回填口径**：老用户存下的 `menu_enabled` 里没有 `movie`，不回填就会出现「新装看得见、老用户看不见」。`ensureMovie` 判据与番剧同款——缺项且没写过 `MENU_MOVIE_STATE` 才补，补在规范位置（番剧之后）；用户亲手关掉时 `saveEnabled` 写了 0，缺项就不再算老数据。
+  - **单测**：`MenuConfigTest` 改 4 处既有期望（默认列表 / 老排序串 / 未知键保留顺序 / 有效值不写盘），新增 3 例——老数据缺 `movie` 回填到番剧之后且写回、用户关掉后不回填也不写盘、`saveEnabled` 两种状态都记 `MENU_MOVIE_STATE`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain --max-workers=2 -Pkotlin.daemon.jvmargs=-Xmx3g` → BUILD SUCCESSFUL（EXIT=0）；汇总 `app/build/test-results/testStandardDebugUnitTest` = 3357 用例 / 0 失败 / 0 错误 / 0 跳过。**首轮曾红 1 条**：`DebugActivityExportTest > debug 清单把主清单里每个非导出页面都挂 DUMP 开放了`——新增页面忘了在 `app/src/debug/AndroidManifest.xml` 补 exported=true + DUMP 那行（R8 的守护测试），补上后全绿。
+  - **未验证（L2，交人工）**：①菜单里「电影」确实出现在番剧后面、点进去标题是「电影」；②页面只有「推荐」「索引」两个页签，拖动页签行不会切到空的追番页；③推荐页给的是电影（不是番剧的连载动画）；④索引筛选只有地区/风格/上映时间/状态四组，选完能刷出结果；⑤卡片副信息空白（评分/播放量位没有数据）属正常，不当作 bug；⑥点卡片能进详情并起播。
+
 - **26.11.29 缓存选集页标出「上次看到」并自动滚过去（反馈 #309）**：反馈原话（OPPO 手表）「长视频/合集记住看到第几集」；开发回「准备把合集都这样记录，目前缓存合集是有这个功能的」——这句与源码对不上，缓存侧其实一条记录都没有（在线 UGC 合集那套 `CollectionResumeStore` 只管在线）。用户两项裁决：①只标一 P（按进度最靠后挑一集，其余保持中性）；②要自动定位到那一行，但仍由用户自己点那一集才开始播。
   - **为什么不用新存储**：每一 P 的播放进度本来就落在自己目录的 `.video_meta.json` 里（`util/VideoMetaManager.kt` 的 `readResumeMark(videoFolder)` 返回 `[归一化位置, 当时总时长]`），所以本次**一个字节都不写盘**——顺带把「外部只读缓存根不许写」这条红线绕开了：只读也能照样标（外部卷那批本来就只播不删、不写）。
   - **挑哪一集**：直接复用 #324 定下的 `util/LocalResumeMarkPolicy.kt`，`pick(candidates)` 取「位置最靠后」的那一集（同位置取小页码）；本轮给它加了 `pickIndex(candidates)` 返回下标（-1 = 没有），这样「标哪一行」与「滚到哪一行」是同一次计算，不会算出两个答案。

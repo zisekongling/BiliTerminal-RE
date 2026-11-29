@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.activity.user.MySpaceActivity
 import com.RobinNotBad.BiliClient.activity.user.WatchLaterActivity
 import com.RobinNotBad.BiliClient.activity.video.BangumiActivity
 import com.RobinNotBad.BiliClient.activity.video.HotSearchActivity
+import com.RobinNotBad.BiliClient.activity.video.MovieActivity
 import com.RobinNotBad.BiliClient.activity.video.PopularActivity
 import com.RobinNotBad.BiliClient.activity.video.PreciousActivity
 import com.RobinNotBad.BiliClient.activity.video.RankingActivity
@@ -64,6 +65,8 @@ class MenuActivity : BaseActivity() {
             put("popular", Pair(UiText.of("热门"), PopularActivity::class.java))
             // 番剧分区（推荐 / 追番 / 索引 + 动态筛选，26.11.07 新增）
             put(MenuConfig.BANGUMI, Pair(UiText.of("番剧"), BangumiActivity::class.java))
+            // 电影分区（复用番剧页实现，只有推荐 + 索引两页签，反馈 #291）
+            put(MenuConfig.MOVIE, Pair(UiText.of("电影"), MovieActivity::class.java))
             put("precious", Pair(UiText.of("入站必刷"), PreciousActivity::class.java))
             put("ranking", Pair(UiText.of("全站排行榜"), RankingActivity::class.java))
             put("hotsearch", Pair(UiText.of("热搜"), HotSearchActivity::class.java))

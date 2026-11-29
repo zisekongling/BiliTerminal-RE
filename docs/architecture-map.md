@@ -247,7 +247,7 @@ SplashActivity（LAUNCHER，typewriter 动画）
 
 ### 3.1 菜单表（唯一导航注册点）
 
-`activity/MenuActivity.kt:45-59` 的 `btnNames` 是 `LinkedHashMap<String, Pair<标题, Class>>`，共 **15 个入口**：
+`activity/MenuActivity.kt` 的 `btnNames` 是 `LinkedHashMap<String, Pair<标题, Class>>`，共 **16 个入口**：
 
 | key | 标题 | Activity | key | 标题 | Activity |
 | --- | --- | --- | --- | --- | --- |
@@ -258,7 +258,9 @@ SplashActivity（LAUNCHER，typewriter 动画）
 | `precious` | 入站必刷 | PreciousActivity | `settings` | 设置 | SettingMainActivity |
 | `ranking` | 全站排行榜 | RankingActivity | `search` | 搜索 | SearchActivity |
 | `hotsearch` | 热搜 | HotSearchActivity | `timeline` | 时间线 | TimelineActivity |
-| `live` | 直播 | RecommendLiveActivity | | | |
+| `live` | 直播 | RecommendLiveActivity | `movie` | 电影 | MovieActivity（26.11.29 新增，反馈 #291） |
+
+`MovieActivity` 是 `BangumiActivity` 的子类，只覆写 `protected open val seasonType`（取 `BangumiIndexApi.SEASON_TYPE_MOVIE = 2`）。菜单页 `btnNames` 与启动页都只按 Class 起页、只多传一个 `from`，用子类让这两处一行都不用改，也不会出现「菜单点进电影、设成启动页却进番剧」。番剧页里与类型有关的分叉全收敛在 `seasonType` / `isMovie` / `activeTabs` 三处：页名、页签名额（电影没有「追番」页签——`api/BangumiApi.getFollowingList` 把 `type=1` 写死）、推荐排序（电影用 `ORDER_DEFAULT = "8"`，不用「最多追番」的 `"3"`）、筛选默认键（`BangumiIndexApi.defaultFilters(seasonType)` 对电影只铺 area / style_id / season_status / release_date 四组）。
 
 `MenuActivity` 是 `launchMode="singleTask"` 的独立页；用户在设置里排序/启用哪些项存在 SharedPreferences（`SharedPreferencesUtil.loadMenuEnabled()`）。
 

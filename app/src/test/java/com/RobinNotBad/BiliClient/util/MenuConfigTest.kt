@@ -14,7 +14,7 @@ class MenuConfigTest {
         // 所以这条断言对两种构建都成立，不需要分叉。
         assertEquals(
             listOf(
-                "recommend", "short_video", "popular", "bangumi", "hotsearch", "search",
+                "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
                 "dynamic", "myspace", "message", "local", "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             MenuConfig.DEFAULT_ENABLED
@@ -52,7 +52,7 @@ class MenuConfigTest {
 
     @Test
     fun resolve_missingSwitchKeys_useDefaults() {
-        val oldSort = "recommend;short_video;popular;bangumi;precious;ranking;hotsearch;live;timeline;search;dynamic;myspace;message;local;settings"
+        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;myspace;message;local;settings"
         assertEquals(MenuConfig.DEFAULT_ENABLED, MenuConfig.resolveEnabledList(oldSort, emptyMap()))
     }
 
@@ -134,9 +134,10 @@ class MenuConfigTest {
         )
         // 认识的 key 按用户原顺序保留；缺失的可选私有项补在末尾；未知 key 被清掉；
         // 「退出」是老数据里没有的项，也在末尾补上；
-        // 「番剧」是 26.11.07 新增项，按规范顺序插到「推荐」之后（不是甩到列表最前面）
+        // 「番剧」是 26.11.07 新增项，按规范顺序插到「推荐」之后（不是甩到列表最前面）；
+        // 「电影」是 26.11.29 新增项，规范位置在番剧之后
         assertEquals(
-            listOf("settings", "recommend", "bangumi", "local", "search") +
+            listOf("settings", "recommend", "bangumi", "movie", "local", "search") +
                 MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             result
         )
@@ -199,7 +200,7 @@ class MenuConfigTest {
         // 「合法」的定义包含可选私有项：私有构建下缺了它们要走一次迁移（见 MenuConfig.loadEnabled）。
         val valid = MenuConfig.serialize(
             listOf(
-                "recommend", "short_video", "popular", "bangumi", "hotsearch", "search",
+                "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
                 "dynamic", "myspace", "message", "local", "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT
         )
@@ -333,6 +334,67 @@ class MenuConfigTest {
             written[key] = value
         })
         assertEquals("0", written[SharedPreferencesUtil.MENU_BANGUMI_STATE])
+    }
+
+    // ---- 电影分区（26.11.29 新增菜单项）：与番剧同一套回填口径 ----
+
+    @Test
+    fun loadEnabled_oldDataWithoutMovie_backfillsAfterBangumi() {
+        // 老用户存下的 menu_enabled 里没有 movie：不回填的话，新装用户看得见「电影」、
+        // 老用户反而看不见。回填必须落在规范位置（番剧之后），不能甩到末尾。
+        val old = MenuConfig.serialize(
+            MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.MOVIE }
+        )
+        var written: String? = null
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> old
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, value -> written = value }
+        )
+        assertEquals(MenuConfig.DEFAULT_ENABLED, result)
+        assertEquals(MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED), written)
+        assertEquals(true, result.indexOf(MenuConfig.MOVIE) == result.indexOf(MenuConfig.BANGUMI) + 1)
+    }
+
+    @Test
+    fun loadEnabled_userDisabledMovie_doesNotAddItBack() {
+        // 用户自己在菜单设置里把电影关掉：保存时写过 MENU_MOVIE_STATE，缺项不再是老数据
+        val stored = MenuConfig.serialize(
+            MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.MOVIE }
+        )
+        var wrote = false
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> stored
+                    SharedPreferencesUtil.MENU_MOVIE_STATE -> "0"
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, _ -> wrote = true }
+        )
+        assertEquals(false, MenuConfig.MOVIE in result)
+        assertEquals(false, wrote)
+    }
+
+    @Test
+    fun saveEnabled_recordsMovieStateMarker() {
+        val written = HashMap<String, String>()
+        MenuConfig.saveEnabled(listOf("recommend", MenuConfig.MOVIE, MenuConfig.EXIT), { key, value ->
+            written[key] = value
+        })
+        assertEquals("1", written[SharedPreferencesUtil.MENU_MOVIE_STATE])
+        written.clear()
+        MenuConfig.saveEnabled(listOf("recommend", MenuConfig.EXIT), { key, value ->
+            written[key] = value
+        })
+        assertEquals("0", written[SharedPreferencesUtil.MENU_MOVIE_STATE])
     }
 
     @Test

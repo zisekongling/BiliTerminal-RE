@@ -12,7 +12,7 @@ object MenuConfig {
 
     /** 全量菜单 key，顺序即默认展示顺序（对应 MenuActivity.btnNames 的全部 key）。 */
     private val BASE_ITEMS = listOf(
-        "recommend", "short_video", "popular", BANGUMI, "precious", "ranking",
+        "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
         "hotsearch", "live", "timeline", "search", "dynamic",
         "myspace", WATCH_LATER, "message", "local", "settings"
     )
@@ -38,6 +38,14 @@ object MenuConfig {
      * 否则这个新功能只有新装用户看得见，提需求的人自己反而要先翻「菜单设置」才能用上。
      */
     const val BANGUMI = "bangumi"
+
+    /**
+     * 「电影」菜单 key（26.11.29 新增，反馈 #291，页面见 `activity/video/MovieActivity`）。
+     *
+     * 与 [BANGUMI] 同一条内容线：默认启用、对老用户回填一次（见 [ensureMovie]），
+     * 否则新分区只有新装用户看得见。它复用番剧页的实现，只是内容类型换成电影。
+     */
+    const val MOVIE = "movie"
 
     /**
      * 动作项「退出」的菜单 key：不是页面（点了直接收摊），但和页面项一样进菜单配置——
@@ -79,7 +87,7 @@ object MenuConfig {
 
     /** 历史上有独立显隐开关的菜单项（menu_<key> 布尔）。 */
     val SWITCHABLE_KEYS =
-        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, WATCH_LATER)
+        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, WATCH_LATER)
 
     /** 上述开关的默认值（与旧 SettingMenuActivity 的 getBoolean 默认值一致）。 */
     val SWITCH_DEFAULTS = mapOf(
@@ -91,6 +99,8 @@ object MenuConfig {
         "timeline" to false,
         // 番剧分区没有历史开关，这里给 true 只是为了让「从 menu_sort 迁移」的老用户也能拿到它
         BANGUMI to true,
+        // 电影同番剧：新装默认在菜单里
+        MOVIE to true,
         // 稍后再看默认关闭：入口本来就在「我的」里，菜单项按需自己开
         WATCH_LATER to false
     )
@@ -211,11 +221,13 @@ object MenuConfig {
     ): List<String> {
         val stored = loadStoredEnabled(readString, readBoolean, writeString, optionalItems)
         val withOptional = ensureOptionalItems(stored, optionalItems, readString, writeString)
-        return ensureBangumi(
+        val withBangumi = ensureBangumi(
             ensureExit(withOptional, readString, writeString),
             readString,
             writeString
         )
+        // 电影排在番剧之后：先补番剧再补电影，两者才都落在规范位置上
+        return ensureMovie(withBangumi, readString, writeString)
     }
 
     /** 可选私有菜单项 [key] 的显隐保存标记键（"1"/"0"，缺省 = 没保存过）。 */
@@ -274,6 +286,25 @@ object MenuConfig {
         if (BANGUMI in enabled) return enabled
         if (!readString(SharedPreferencesUtil.MENU_BANGUMI_STATE).isNullOrBlank()) return enabled
         val completed = insertAtCanonicalPosition(enabled, BANGUMI)
+        writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
+        return completed
+    }
+
+    /**
+     * 把「电影」（[MOVIE]，反馈 #291）补进启用列表——与 [ensureBangumi] 同一套判据。
+     *
+     * [SharedPreferencesUtil.MENU_MOVIE_STATE] 被 [saveEnabled] 写过就说明用户动过菜单配置，
+     * 缺项即「他自己关掉的」，不再加回来；只有从没保存过才补，并按 [DEFAULT_ENABLED] 的
+     * 规范顺序插到番剧后面。
+     */
+    private fun ensureMovie(
+        enabled: List<String>,
+        readString: (String) -> String?,
+        writeString: (String, String) -> Unit
+    ): List<String> {
+        if (MOVIE in enabled) return enabled
+        if (!readString(SharedPreferencesUtil.MENU_MOVIE_STATE).isNullOrBlank()) return enabled
+        val completed = insertAtCanonicalPosition(enabled, MOVIE)
         writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
         return completed
     }
@@ -378,6 +409,8 @@ object MenuConfig {
         writeString(SharedPreferencesUtil.MENU_EXIT_STATE, if (EXIT in enabled) "1" else "0")
         // 同上，番剧分区的回填判据（见 ensureBangumi）
         writeString(SharedPreferencesUtil.MENU_BANGUMI_STATE, if (BANGUMI in enabled) "1" else "0")
+        // 同上，电影分区的回填判据（见 ensureMovie）
+        writeString(SharedPreferencesUtil.MENU_MOVIE_STATE, if (MOVIE in enabled) "1" else "0")
         // 同上，可选私有项的回填判据（见 ensureOptionalItems）。逐项记：私有构建以后可能
         // 再加新的可选菜单项，那些 key 没有标记，仍然要补一次。
         for (key in optionalItems) {

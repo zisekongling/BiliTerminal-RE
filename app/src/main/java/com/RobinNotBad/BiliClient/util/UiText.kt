@@ -966,6 +966,7 @@ object UiText {
         "未消费" to R.string.uitext_playerzoomdiagnostics_019,
         "待回复" to R.string.feedback_state_waiting,
         "已回复" to R.string.feedback_state_replied,
+        "电影" to R.string.pagename_movie,
 // @INSERT
     )
 

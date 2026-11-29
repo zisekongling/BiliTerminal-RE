@@ -30,6 +30,13 @@ public class SharedPreferencesUtil {
      */
     public static final String MENU_BANGUMI_STATE = "menu_bangumi_state";
     /**
+     * 同 {@link #MENU_BANGUMI_STATE}，管的是「电影分区」（反馈 #291）：区分「menu_enabled 里没有 movie」
+     * 是升级前的老数据（需要回填）还是用户自己关掉了。
+     *
+     * @see com.RobinNotBad.BiliClient.util.MenuConfig
+     */
+    public static final String MENU_MOVIE_STATE = "menu_movie_state";
+    /**
      * 可选私有菜单项（如私有功能「扫一扫」）的显隐保存标记键**前缀**，完整键 = 前缀 + 菜单 key。
      * 用户在「菜单设置」里保存过配置时逐项写入 "1"/"0"（缺省 = 没保存过）。
      * 用来区分「menu_enabled 里没有这个可选 key」是新装了私有功能（要回填）还是用户自己关掉的（不要回填）。

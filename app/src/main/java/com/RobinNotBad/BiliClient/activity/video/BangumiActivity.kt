@@ -43,8 +43,14 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
  * 筛选刻意**不做整排 chip**：`condition` 接口下发 9 组条件（风格一组就有 45 个选项），
  * 手表宽度下横滑到底也看不全，且会吃掉列表本来就不多的竖向空间。改成一行
  * 「筛选：当前条件」+ [TerminalDialog] 分组单选，与本项目「搜索排序」同一套交互。
+ *
+ * **电影页复用本页**（[MovieActivity]，反馈 #291）：同一份实现，只把 [seasonType] 换成
+ * [BangumiIndexApi.SEASON_TYPE_MOVIE]。按类型分叉的只有四处：页名、页签名额（电影没有「追番」，
+ * 那个接口把 type=1 写死）、推荐排序（接口对电影不给「最多追番」）、筛选默认键（电影只有 4 组）。
+ * 做成子类而不是给 Intent 加参数，是因为菜单页与启动页都只按 `MenuActivity.btnNames` 里的 Class
+ * 起页、只多传一个 `from`；用子类这两个入口一行都不用改，也不会出现「点进电影、设成启动页却进番剧」。
  */
-class BangumiActivity : InstanceActivity() {
+open class BangumiActivity : InstanceActivity() {
 
     private companion object {
         const val TAB_RECOMMEND = 0
@@ -55,6 +61,25 @@ class BangumiActivity : InstanceActivity() {
         /** 「全部」在 condition 接口里的通用 keyword。 */
         const val FILTER_ALL = "-1"
     }
+
+    /**
+     * 内容类型：番剧 [BangumiIndexApi.SEASON_TYPE_BANGUMI] / 电影 [BangumiIndexApi.SEASON_TYPE_MOVIE]。
+     *
+     * 子类覆写它就换了一个分区，本页其余逻辑全部按这个值分叉（见类注释）。
+     */
+    protected open val seasonType: Int get() = BangumiIndexApi.SEASON_TYPE_BANGUMI
+
+    /** 是否电影页：决定页名、页签名额、推荐排序与筛选默认键。 */
+    private val isMovie: Boolean get() = seasonType == BangumiIndexApi.SEASON_TYPE_MOVIE
+
+    /**
+     * 本页实际参与的页签下标。
+     *
+     * 电影没有「追番」：[BangumiApi.getFollowingList] 把 type=1 写死，拉回来全是番剧；
+     * 所有遍历页签的地方都走这份集合，漏改一处就会出现「空页签」或点进去没内容。
+     */
+    private val activeTabs: IntArray
+        get() = if (isMovie) intArrayOf(TAB_RECOMMEND, TAB_INDEX) else intArrayOf(TAB_RECOMMEND, TAB_FOLLOWING, TAB_INDEX)
 
     private lateinit var tabs: Array<TextView>
     private lateinit var refreshes: Array<SwipeRefreshLayout>
@@ -115,7 +140,7 @@ class BangumiActivity : InstanceActivity() {
         setContentView(R.layout.activity_bangumi)
         setMenuClick()
 
-        setPageName(getString(R.string.pagename_bangumi))
+        setPageName(getString(if (isMovie) R.string.pagename_movie else R.string.pagename_bangumi))
 
         tabs = arrayOf(
             findViewById(R.id.tabRecommend),
@@ -135,7 +160,10 @@ class BangumiActivity : InstanceActivity() {
         emptyTip = findViewById(R.id.emptyTip)
         filterEntry = findViewById(R.id.filterEntry)
 
-        for (i in 0 until TAB_COUNT) {
+        // 电影页没有「追番」页签：把那一格藏掉，剩下两格按 layout_weight 自动均分整条（布局不用改）
+        if (isMovie) tabs[TAB_FOLLOWING].visibility = View.GONE
+
+        for (i in activeTabs) {
             // 下拉刷新转圈统一到主题主色（SwipeRefreshLayout 默认色与主题无关）
             refreshes[i].setColorSchemeColors(ColorScheme.PRIMARY)
             refreshes[i].isRefreshing = false
@@ -202,7 +230,7 @@ class BangumiActivity : InstanceActivity() {
         currentTab = tab
         // 换页时先收起上一个页签留下的空态/失败态提示，避免「切过来先看到别人的报错」
         hideEmptyState()
-        for (i in 0 until TAB_COUNT) {
+        for (i in activeTabs) {
             val selected = i == tab
             // 选中态 = 玻璃胶囊 + 主色竖条 + 亮文字，未选中 = 次级灰文字；
             // 色值/材质全部交给 SegmentedBarStyle（走 ColorScheme，切主题与亮暗模式自动跟着变）
@@ -321,8 +349,16 @@ class BangumiActivity : InstanceActivity() {
             var hasNext = false
             var error: Exception? = null
             try {
-                // 推荐 = 索引接口 + 固定「最多追番」排序、不带任何筛选条件
-                val result = BangumiIndexApi.getIndex(null, BangumiIndexApi.ORDER_MOST_FOLLOWED, page)
+                // 推荐 = 索引接口 + 固定排序、不带任何筛选条件。
+                // 电影没有「最多追番」这个排序（接口对它只给 8/2/0/4），退回综合排序。
+                val recommendOrder = if (isMovie) {
+                    BangumiIndexApi.ORDER_DEFAULT
+                } else {
+                    BangumiIndexApi.ORDER_MOST_FOLLOWED
+                }
+                val result = BangumiIndexApi.getIndex(
+                    null, recommendOrder, page, seasonType = seasonType
+                )
                 cards = result.cards
                 hasNext = result.hasNext
             } catch (e: Exception) {
@@ -466,7 +502,7 @@ class BangumiActivity : InstanceActivity() {
             var hasNext = false
             var error: Exception? = null
             try {
-                val result = BangumiIndexApi.getIndex(filters, order, page)
+                val result = BangumiIndexApi.getIndex(filters, order, page, seasonType = seasonType)
                 cards = result.cards
                 hasNext = result.hasNext
             } catch (e: Exception) {
@@ -516,7 +552,7 @@ class BangumiActivity : InstanceActivity() {
         CenterThreadPool.run {
             var condition: BangumiIndexApi.Condition? = null
             try {
-                condition = BangumiIndexApi.getCondition()
+                condition = BangumiIndexApi.getCondition(seasonType)
             } catch (e: Exception) {
                 report(e)
             }

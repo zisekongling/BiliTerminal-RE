@@ -30,6 +30,18 @@ object BangumiIndexApi {
     const val SEASON_TYPE_BANGUMI = 1
 
     /**
+     * season_type=2：电影（反馈 #291，26.11.29）。
+     *
+     * 同一个 `pgc/season/index/result` 接口换个 season_type 就是电影库：响应形状与番剧完全一致
+     * （`media_id` / `season_id` / `cover` / `first_ep.ep_id` / `score` / `index_show` / `order`），
+     * 所以卡片映射、点进详情的链路都不用另外写。实测（未登录）确认的三处差异：
+     * 1. 条件接口只下发 4 组筛选（地区 / 风格 / 上映时间 / 状态），不是番剧那 9 组；
+     * 2. 排序只给 8（综合）/ 2 / 0 / 4，**没有**番剧的「最多追番」3；
+     * 3. 条目的 `score` 常是空串（还没上映的占多数），卡片副信息可能为空，这是接口如此，不是解析错。
+     */
+    const val SEASON_TYPE_MOVIE = 2
+
+    /**
      * 推荐流固定排序：最多追番。
      *
      * 推荐页刻意**不给筛选**、也不用个性化接口（那个要登录），就是「按追番人数排的番剧流」——
@@ -63,18 +75,32 @@ object BangumiIndexApi {
      *
      * 键名与接口参数一一对应；请求时先把这份默认值铺上去，再用用户选中的值覆盖，
      * 这样「用户没碰过的字段」不会因为漏传而退化成服务端的另一个默认值（例如 is_finish 默认只给连载）。
+     *
+     * 电影（[SEASON_TYPE_MOVIE]）只铺它自己的 4 组：番剧那份的 season_version / spoken_language_type
+     * 等字段电影条件接口根本不下发，传上去也只是被忽略，但会让「筛选栏的键」和「请求的键」对不上，
+     * 用户点了筛选反而看不出是哪一项生效。
      */
-    fun defaultFilters(): LinkedHashMap<String, String> = linkedMapOf(
-        "season_version" to FILTER_ALL,
-        "spoken_language_type" to FILTER_ALL,
-        "area" to FILTER_ALL,
-        "is_finish" to FILTER_ALL,
-        "copyright" to FILTER_ALL,
-        "season_status" to FILTER_ALL,
-        "season_month" to FILTER_ALL,
-        "year" to FILTER_ALL,
-        "style_id" to FILTER_ALL
-    )
+    fun defaultFilters(seasonType: Int = SEASON_TYPE_BANGUMI): LinkedHashMap<String, String> {
+        if (seasonType == SEASON_TYPE_MOVIE) {
+            return linkedMapOf(
+                "area" to FILTER_ALL,
+                "style_id" to FILTER_ALL,
+                "season_status" to FILTER_ALL,
+                "release_date" to FILTER_ALL
+            )
+        }
+        return linkedMapOf(
+            "season_version" to FILTER_ALL,
+            "spoken_language_type" to FILTER_ALL,
+            "area" to FILTER_ALL,
+            "is_finish" to FILTER_ALL,
+            "copyright" to FILTER_ALL,
+            "season_status" to FILTER_ALL,
+            "season_month" to FILTER_ALL,
+            "year" to FILTER_ALL,
+            "style_id" to FILTER_ALL
+        )
+    }
 
     /** 拉取动态筛选条件（排序项 + 各组筛选项）。 */
     fun getCondition(seasonType: Int = SEASON_TYPE_BANGUMI): Condition {
@@ -138,6 +164,7 @@ object BangumiIndexApi {
      * @param filters 用户选中的筛选条件 field → keyword（见 [Condition.filters]），null 表示全部
      * @param order   排序 field（见 [Condition.orders]），空串按 [ORDER_DEFAULT] 处理
      * @param page    页码，从 1 开始
+     * @param seasonType 内容类型：番剧 1 / 电影 2，见 [SEASON_TYPE_BANGUMI] 与 [SEASON_TYPE_MOVIE]
      * @throws IOException 网络或业务错误：**与「没有下一页」严格区分**，
      *                     否则接口挂掉会被上层误判成到底、页码永久停在半截
      */
@@ -145,9 +172,10 @@ object BangumiIndexApi {
         filters: Map<String, String>?,
         order: String?,
         page: Int,
-        pageSize: Int = PAGE_SIZE
+        pageSize: Int = PAGE_SIZE,
+        seasonType: Int = SEASON_TYPE_BANGUMI
     ): IndexPage {
-        val params = defaultFilters()
+        val params = defaultFilters(seasonType)
         if (filters != null) params.putAll(filters)
 
         val form = NetWorkUtil.FormData().setUrlParam(true)
@@ -155,7 +183,7 @@ object BangumiIndexApi {
         form.put("order", if (order.isNullOrEmpty()) ORDER_DEFAULT else order)
             .put("sort", 0)
             .put("page", page)
-            .put("season_type", SEASON_TYPE_BANGUMI)
+            .put("season_type", seasonType)
             .put("pagesize", pageSize)
             .put("type", 1)
 
