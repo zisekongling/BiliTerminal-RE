@@ -1990,6 +1990,7 @@
     <string name="uitext_shortvideoplayeractivity_002">加载视频失败</string>
     <string name="uitext_shortvideoplayeractivity_003">播放错误</string>
     <string name="uitext_shortvideoplayeractivity_004">加载短视频...</string>
+    <string name="uitext_shortvideoplayeractivity_005">播放失败，登录后重试</string>
     <string name="text_shortvideoplayer_no_more">没有更多短视频了</string>
     <string name="text_shortvideoplayer_detail_not_ready">短视频还没加载好，先滑回去看看</string>
     <string name="text_shortvideoplayer_speed_boost">3.0x 倍速播放中</string>

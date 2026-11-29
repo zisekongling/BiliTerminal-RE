@@ -126,6 +126,17 @@
   - **L1（26.11.29 本机，真实接口）**：合集逐页求和在 5 个 season 上验过——26 集一页取完、46 集跨两页 [30, 16]、9 集、607 集超上限放弃、无效 id 返回 -404，全部符合实现预期，详见 `docs/bilibili-api-notes.md` §19。
   - **未验证（L2，交人工）**：①缓存页首次进入时角标「先从无到有」逐个出现，观感是否可接受；②老缓存写入 `durationProbedMs` 后目录名没有变空（回归反馈 #254 的形态）；③收藏夹 / 订阅里合集卡的总和与 B 站网页端一致；④选集界面每行右侧时长在长分集名下不被挤掉；⑤外部存储分支目录的缓存页能显示时长且那边的 `.video_meta.json` 未被改写。
 
+- **26.11.29 短视频播放失败时未登录也要能看懂（反馈 #306）**：
+  - **来路**：用户「OPPO Watch X3 刷短视频总会卡住或显示播放错误，十个里约一半」。dev 已回过「记得登录（不登录出错的概率高」，用户用 `/:strong` 认可。
+  - **先纠正一次误判**：最初只读了日志前 1200 字，看到 `SponsorBlockApi>查询异常: SocketTimeoutException` 紧跟 `Player error: -10000`，就写成了「SponsorBlock 拖死起播」。拉完整日志（7286 字节）后推翻：**7 次 Player error 只有 1 次靠近 SponsorBlock 超时**，而 `ShortVideoApi>API error code=-400` 出现 4 次、每次都取 11~24 秒后出现 Player error；同时 `history-report>csrf 为空，上报必被服务端拒绝(-111)` 与 `reportHistory 上报失败 code=-400` 刷了几十行 —— **全程未登录**。此前那条 admin 备注已在控制台更正。
+  - **改法**：`ShortVideoPlayerActivity.PageHolder` 新增 `showPlaybackFailed(loggedInText)`，两处失败出口改走它：
+    - `setupPlayer()` 取流失败（`resolvePlayable` 返回空）→ 原「加载视频失败」
+    - `IjkPlayerBridge.onError` → 原「播放错误」
+    - 判断用 `SharedPreferencesUtil.getLong(mid, 0) != 0L`（已核实 `AccountManager.clearCurrentLogin()` 明确把 mid 写 0）；**已登录时保持原文案不变**，只有未登录才换成「播放失败，登录后重试」。
+  - **文案登记**：`strings.xml` 新增 `uitext_shortvideoplayeractivity_005`，`UiText.kt` MAP 同步加映射（`of()` 未命中会原样返回 = 等价硬编码，上游审 #38 时点过这条）。
+  - **验证**：两 flavor 各 **327 套件 / 3533 用例 / 0 失败**；`assembleDebug` 双 flavor 通过。
+  - **未验证（L2，交人工）**：①未登录状态下刷短视频，失败时是否显示「播放失败，登录后重试」；②已登录时文案是否与改动前一致；③重新登录后同一批视频是否能正常播放。验证时模拟器 adb 已掉线，没在设备上跑。
+
 - **26.11.29 下载引擎改成回退链：分片 → 单流 → 旧版（用户要求）**：用户问「分片下载一直失败」怎么办，裁决「采用回退模式，当分片下载一直失败时就关掉分片下载重新来，还是失败就回退到旧版下载器」；卡片三项附加裁决：旧版按**服务内复用旧引擎语义**落地（不跳 DownloadActivity）、**单次失败就降一级**、降级记忆「**退避原则，之后还是不行就持久化**」。
   - **改前的事实**：分片失败后 `downFileSpeedSeg` 确实会 `clearResumeRecord` 再退回单连接，但仅限**同一个文件、同一次调用**；进程级记忆只有 `segmentModeDisabled` 一个布尔。「使用旧版下载器」开关（`dev_download_old`）在下载链路里**没有任何读者**——它只被 `PlayerApi` 用来选旧版取流接口，代码里并不存在第二套下载实现。
   - **改法**：新增 `service/download/DownloadEngineFallbackPolicy.kt`（`Engine { SEGMENT, SINGLE, LEGACY }` + `next` / `chain` / `shouldPersistAfterFailure` / `resolvePersisted`，7 天 TTL）；`DownloadService.downFileOnce` 改成按档位逐级尝试的 while 链（**只认 `ERR_NETWORK` 降档**；成功 / 暂停 / 服务销毁 / 磁盘错误 / 哨兵 `ERR_ABANDON = -5` 直接返回）；`downFileSpeedSeg` 失败不再自己重下，只清存档返回 `ERR_NETWORK`；新增 `downFileLegacy`（`NetWorkUtil.get`、无 Range、无续传、不预分配、失败即删）；`segmentModeDisabled` 删除。第一次降级只在本进程记（`@Volatile engineLevel`），第二次（单流→旧版）才写 SharedPreferences（`download_engine_fallback` / `download_engine_fallback_at`）；改「启用高速下载模式 / 使用旧版下载器」任一开关会 `resetEngineFallback()`。小文件 / 不支持 Range 的那次失败用 `SegmentAttempt.segmented` 排除，不降档——否则一张封面图下失败就能把整台机子的高速下载关掉。
