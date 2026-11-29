@@ -3256,6 +3256,14 @@
     <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个</string>
     <string name="setting_player_default_speed">倍速</string>
     <string name="desc_setting_player_default_speed">开播时的播放速度；「沿用上次」= 上次用过的倍速</string>
+    <string name="setting_player_speed_option_custom">自定义…</string>
+    <string name="setting_player_custom_speed">自定义默认倍速</string>
+    <string name="desc_setting_player_custom_speed">上面选「自定义…」时用这个值，0.25 ~ 4.0</string>
+    <string name="player_speed_custom_title">自定义倍速</string>
+    <string name="player_speed_custom_hint">输入 0.25 ~ 4.0 之间的数值</string>
+    <string name="player_speed_custom_confirm">应用</string>
+    <string name="player_speed_custom_invalid">请输入数字，比如 1.37</string>
+    <string name="player_speed_custom_clamped">超出范围，已按 %1$s 生效</string>
     <string name="setting_player_default_subtitle">字幕</string>
     <string name="desc_setting_player_default_subtitle">关闭 = 开播不加载字幕也不弹框（仍可点播放器里的字幕按钮手动开）；中文 = 开播自动选中文字幕（优先人工，其次 AI）；自行选择 = 是否弹出选择框由下方「自动弹出字幕选择」决定</string>
     <string name="setting_player_option_subtitle_off">关闭</string>

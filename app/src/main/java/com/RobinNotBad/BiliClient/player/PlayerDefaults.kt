@@ -63,10 +63,18 @@ object PlayerDefaults {
     }
 
     /**
-     * 倍速解析：存的可能是固定值（"0.75"）或「沿用上次」（"last"）。
+     * 倍速解析：存的可能是固定值（"0.75"）、「沿用上次」（"last"）或「自定义…」（"custom"）。
+     *
+     * 反馈 #287 起自定义数值单独存在 [SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM] 里（float），
+     * 因为设置页的选择项只能显示「列表里有的值」，把 1.37 直接写进选择项会显示成「点击选择」。
+     * 自定义值也过一遍 [PlayerSpeedPolicy.clamp]，脏数据（比如手改存档成 99）不会把播放器设炸。
      * 解析不出数字时一律用 [lastUsed]。
      */
-    fun resolveSpeed(value: String, lastUsed: Float): Float = value.toFloatOrNull() ?: lastUsed
+    fun resolveSpeed(value: String, lastUsed: Float, custom: Float = PlayerSpeedPolicy.DEFAULT_SPEED): Float =
+        when (value) {
+            SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM_VALUE -> PlayerSpeedPolicy.clamp(custom)
+            else -> value.toFloatOrNull() ?: lastUsed
+        }
 
     /**
      * 屏幕方向解析：只有「按视频分辨率」需要宽高，宽 > 高判为横屏。

@@ -646,6 +646,8 @@ object SettingsIndex {
             text(R.string.settingtext_settingsindex_061),
             text(R.string.settingtext_settingsindex_062),
             text(R.string.settingtext_settingsindex_063),
+            // 倍速选了「自定义…」后填数值的那一行（反馈 #287）；名字与页内 SettingSection.name 一致。
+            text(R.string.setting_player_custom_speed),
             // 「自动跳过片头片尾」26.10.10 撤回时摘掉过，26.10.22 恢复（默认关闭）。
             // 关键词必须与页内 SettingSection.name 严格一致，否则搜索命中定位不到。
             text(R.string.settingtext_settingsindex_064),

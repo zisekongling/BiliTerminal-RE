@@ -130,6 +130,7 @@ import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.player.LongPressSwitchPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuTimestampPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
+import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceTarget
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.PlaybackService
@@ -158,6 +159,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
@@ -478,8 +480,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 「已锁 1 倍速」的提示只弹一次，别让切清晰度这种重建反复打扰。 */
     private var externalAudioSpeedHintShown = false
 
-    /** 锁之前用户选的倍速档位（speed_values 下标）；-1 = 没记过。解锁时还回去。 */
-    private var speedBeforeExternalAudioLock = -1
+    /**
+     * 锁之前用户选的倍速（真值，不是档位下标）；-1 = 没记过。解锁时还回去。
+     *
+     * 反馈 #287 起倍速可以是任意数值（如 1.37），下标表达不了，所以这里存 Float。
+     */
+    private var speedBeforeExternalAudioLock = -1f
 
     /**
      * 外挂音轨此刻是否真的在跑（由 [syncExternalAudioPlayback] / [playerPause] 维护）。
@@ -821,8 +827,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var swipe_seek_overlay: View
     private lateinit var swipe_seek_text: TextView
 
+    /**
+     * 滑条的 8 个档位。反馈 #287 起它不再是「全部可选值」，只是滑条刻度；
+     * 真值可以是任意 0.25~4.0 的数值（见 [applySpeed]），标签由 [PlayerSpeedPolicy.label] 生成。
+     */
     private val speed_values = floatArrayOf(0.5F, 0.75F, 1.0F, 1.25F, 1.5F, 1.75F, 2.0F, 3.0F)
-    private val speed_strs = arrayOf("x 0.5", "x 0.75", "x 1.0", "x 1.25", "x 1.5", "x 1.75", "x 2.0", "x 3.0")
+
+    /**
+     * 当前真正生效的倍速。
+     *
+     * 为什么必须单独记：自定义值（如 1.37）在滑条上没有对应档位，靠 `speed_values[progress]`
+     * 反查会得到 1.25 或 1.5，长按加速结束、外挂音轨解锁这类「还回去」的场景就会还错。
+     */
+    private var currentSpeed = PlayerSpeedPolicy.DEFAULT_SPEED
 
     private var finishWatching = false
     // 播放器错误态：onError 里置位。
@@ -3569,10 +3586,32 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun applyDefaultSpeed() {
         val speed = PlayerDefaults.resolveSpeed(
             SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_SPEED, "1.0"),
-            SharedPreferencesUtil.getFloat(SettingsKeys.PLAYER_LAST_SPEED, 1.0f)
+            SharedPreferencesUtil.getFloat(SettingsKeys.PLAYER_LAST_SPEED, 1.0f),
+            SharedPreferencesUtil.getFloat(SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM, PlayerSpeedPolicy.DEFAULT_SPEED)
         )
-        seekbar_speed.progress = speed_values.indexOfFirst { abs(it - speed) < 0.001f }.takeIf { it >= 0 } ?: 2
-        applySpeedFromSeekbar()
+        // 反馈 #287：自定义值（如 1.37）在滑条上没有档位，吸附到最近的一档，文字仍显示真值。
+        seekbar_speed.progress = PlayerSpeedPolicy.nearestIndex(speed, speed_values)
+        applySpeed(speed)
+    }
+
+    /**
+     * 倍速的唯一出口：钳制 → 记进 [currentSpeed] → 文字、播放器、弹幕三处一起改。
+     *
+     * 为什么需要它（反馈 #287）：改造前倍速只能从滑条下标反查 [speed_values]，自定义数值根本
+     * 表达不出来。一旦「真值」与「档位」是两件事，就必须有一个地方统一钳制与显示，否则用户
+     * 填 1.375 会看到「x 1.38」却按 1.375 播——显示与听到的不一致。
+     *
+     * @param persist 只有用户自己动过才写「沿用上次」的记录位；默认值、解锁还原都不该改写它。
+     */
+    private fun applySpeed(raw: Float, persist: Boolean = false) {
+        val speed = PlayerSpeedPolicy.clamp(raw)
+        currentSpeed = speed
+        val label = PlayerSpeedPolicy.label(speed)
+        text_speed.text = label
+        text_newspeed.text = label
+        ijkPlayer?.setSpeed(speed)
+        danmakuManager?.setSpeed(speed)
+        if (persist) SharedPreferencesUtil.putFloat(SettingsKeys.PLAYER_LAST_SPEED, speed)
     }
 
     /**
@@ -3583,10 +3622,48 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun applySpeedFromSeekbar() {
         val index = seekbar_speed.progress.coerceIn(0, speed_values.size - 1)
-        text_speed.text = speed_strs[index]
-        text_newspeed.text = speed_strs[index]
-        ijkPlayer?.setSpeed(speed_values[index])
-        danmakuManager?.setSpeed(speed_values[index])
+        applySpeed(speed_values[index])
+    }
+
+    /**
+     * 反馈 #287：输入自定义倍速（0.25 ~ 4.0，最多两位小数）。
+     *
+     * 入口两个：长按顶栏的倍速文字；点新 UI 里那个独立的小字（[text_newspeed]）。
+     * 输入框必须 `digitsOnly = false`——过滤模式下小数点会被吃掉，1.5 根本打不出来。
+     *
+     * 解析失败重开一次并把用户原话带回去，省得重敲；超出范围不拒绝，钳制后提示一声再生效。
+     *
+     * @param initialText 预填值。
+     */
+    private fun showSpeedInputDialog(initialText: String = PlayerSpeedPolicy.inputText(currentSpeed)) {
+        // 直播没有倍速概念；音轨分离的缓存只能 1x（反馈 #231），别让用户白填一遍。
+        if (isLiveMode) return
+        if (externalAudioSpeedLocked) {
+            MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_external_audio_speed_rejected)))
+            return
+        }
+        TerminalDialog.input(
+            this,
+            title = getString(R.string.player_speed_custom_title),
+            hint = getString(R.string.player_speed_custom_hint),
+            initialText = initialText,
+            digitsOnly = false,
+            confirmText = getString(R.string.player_speed_custom_confirm)
+        ) { text ->
+            val parsed = PlayerSpeedPolicy.parse(text)
+            if (parsed == null) {
+                MsgUtil.showMsg(UiText.of(getString(R.string.player_speed_custom_invalid)))
+                showSpeedInputDialog(text.trim())
+                return@input
+            }
+            val speed = PlayerSpeedPolicy.clamp(parsed)
+            if (abs(speed - parsed) > 0.001f) {
+                MsgUtil.showMsg(getString(R.string.player_speed_custom_clamped, PlayerSpeedPolicy.label(speed)))
+            }
+            seekbar_speed.progress = PlayerSpeedPolicy.nearestIndex(speed, speed_values)
+            applySpeed(speed, persist = true)
+            layout_speed.visibility = View.GONE
+        }.show()
     }
 
     /**
@@ -6236,12 +6313,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     return
                 }
                 if (fromUser) {
-                    text_newspeed.text = speed_strs[position]
-                    text_speed.text = speed_strs[position]
-                    ijkPlayer?.setSpeed(speed_values[position])
-                    danmakuManager?.setSpeed(speed_values[position])
-                    // 「播放默认值 → 倍速 = 沿用上次」的记录位：只有用户自己调过才算"上次用过的"。
-                    SharedPreferencesUtil.putFloat(SettingsKeys.PLAYER_LAST_SPEED, speed_values[position])
+                    // 反馈 #287：滑条只决定「最近档位」，真值统一交给 applySpeed（它同步文字、弹幕并落存档）。
+                    applySpeed(speed_values[position.coerceIn(0, speed_values.size - 1)], persist = true)
                 }
             }
 
@@ -7192,10 +7265,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun endLongPressBoost() {
         if (!onLongClick) return
         onLongClick = false
-        val normalSpeed = speed_values[seekbar_speed.progress]
-        ijkPlayer?.setSpeed(normalSpeed)
-        danmakuManager?.setSpeed(normalSpeed)
-        text_speed.text = speed_strs[seekbar_speed.progress]
+        // 反馈 #287：还回去的是用户真正选的那个倍速，不一定是滑条档位（可能是 1.37）。
+        applySpeed(currentSpeed)
         // 长按提示只在控制栏可见时保留（showcon 会自己放出来）；控制栏收着就跟着收掉，
         // 否则松手后「x 3.0」会孤零零挂在画面上，直到下一次自动隐藏。
         if (layout_top.visibility != View.VISIBLE) text_speed.visibility = View.GONE
@@ -7409,9 +7480,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun lockSpeedForExternalAudio() {
         externalAudioSpeedLocked = true
-        val current = seekbar_speed.progress
-        if (current != speedNormalIndex) {
-            if (speedBeforeExternalAudioLock < 0) speedBeforeExternalAudioLock = current
+        // 反馈 #287：判的是真值不是下标——自定义 1.02 之类也要被按回 1x 并记住。
+        if (abs(currentSpeed - 1.0f) > 0.001f) {
+            if (speedBeforeExternalAudioLock < 0f) speedBeforeExternalAudioLock = currentSpeed
             seekbar_speed.progress = speedNormalIndex
             applySpeedFromSeekbar()
         }
@@ -7432,10 +7503,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!externalAudioSpeedLocked) return
         externalAudioSpeedLocked = false
         val restore = speedBeforeExternalAudioLock
-        speedBeforeExternalAudioLock = -1
-        if (restore in 0 until speed_values.size && restore != seekbar_speed.progress) {
-            seekbar_speed.progress = restore
-            applySpeedFromSeekbar()
+        speedBeforeExternalAudioLock = -1f
+        if (restore > 0f && abs(restore - currentSpeed) > 0.001f) {
+            seekbar_speed.progress = PlayerSpeedPolicy.nearestIndex(restore, speed_values)
+            applySpeed(restore)
         }
     }
 
@@ -9845,6 +9916,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         text_speed.visibility = layout_top.visibility
         if (isLiveMode) text_speed.visibility = View.GONE
         text_speed.setOnClickListener { layout_speed.visibility = View.VISIBLE }
+        // 反馈 #287：长按倍速文字直接输数值；新 UI 那个小字是独立控件，点它也能进。
+        text_speed.setOnLongClickListener {
+            showSpeedInputDialog()
+            true
+        }
+        text_newspeed.setOnClickListener { showSpeedInputDialog() }
         layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
 
         btn_debug.setOnClickListener { showInteractionDebugDialog() }

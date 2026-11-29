@@ -534,8 +534,12 @@ object SettingsKeys {
     const val PLAYER_DEFAULT_AUDIO_ONLY = "player_default_audio_only"
     const val PLAYER_DEFAULT_LOOP = "player_default_loop"
     const val PLAYER_DEFAULT_AUTONEXT = "player_default_autonext"
-    /** 倍速：存 "0.5"~"3.0" 或 [PLAYER_DEFAULT_MODE_LAST]。 */
+    /** 倍速：存 "0.5"~"3.0"、[PLAYER_DEFAULT_MODE_LAST] 或 [PLAYER_DEFAULT_SPEED_CUSTOM_VALUE]。 */
     const val PLAYER_DEFAULT_SPEED = "player_default_speed"
+    /** 「播放默认值 → 倍速」选了「自定义…」时的标记值（反馈 #287）。 */
+    const val PLAYER_DEFAULT_SPEED_CUSTOM_VALUE = "custom"
+    /** 自定义默认倍速的数值（float，0.25~4.0），只在上面的标记为 custom 时生效。 */
+    const val PLAYER_DEFAULT_SPEED_CUSTOM = "player_default_speed_custom"
     const val PLAYER_DEFAULT_SUBTITLE = "player_default_subtitle"
     const val PLAYER_DEFAULT_ORIENTATION = "player_default_orientation"
 

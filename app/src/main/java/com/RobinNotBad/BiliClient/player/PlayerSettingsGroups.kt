@@ -244,9 +244,17 @@ object PlayerSettingsGroups {
             "1.0",
             listOf(
                 "0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "1.75x", "2.0x", "3.0x",
-                context.getString(R.string.setting_player_option_last)
+                context.getString(R.string.setting_player_option_last),
+                context.getString(R.string.setting_player_speed_option_custom)
             ),
-            listOf("0.5", "0.75", "1.0", "1.25", "1.5", "1.75", "2.0", "3.0", SettingsKeys.PLAYER_DEFAULT_MODE_LAST)),
+            listOf("0.5", "0.75", "1.0", "1.25", "1.5", "1.75", "2.0", "3.0", SettingsKeys.PLAYER_DEFAULT_MODE_LAST,
+                SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM_VALUE)),
+        // 反馈 #287：选了「自定义…」之后真正生效的数值从这一行读。
+        // 单独立一行而不是塞进上面的选择项：设置页的选择项只能显示列表里已有的值（不命中显示
+        // 「点击选择」），把 1.37 写成选项既选不了也显示不出来。
+        SettingSection("input_float", context.getString(R.string.setting_player_custom_speed),
+            SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM,
+            context.getString(R.string.desc_setting_player_custom_speed), "1.0"),
         listChoose(context.getString(R.string.setting_player_default_subtitle),
             SettingsKeys.PLAYER_DEFAULT_SUBTITLE,
             context.getString(R.string.desc_setting_player_default_subtitle),
