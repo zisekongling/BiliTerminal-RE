@@ -2410,6 +2410,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // translationY 不改 layout bounds，不会自激。
         left_control.addOnLayoutChangeListener(alignOnLayoutChange)
         right_control.addOnLayoutChangeListener(alignOnLayoutChange)
+        // 调试按钮贴在左列上方，它自己的布局一变（显隐、尺寸）也要重贴一次；
+        // translationY 不改 layout bounds，不会自激。
+        btn_debug.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (top != oldTop || bottom != oldBottom) alignDebugButtonAboveLeftControl()
+        }
         alignLeftControlToRight()
     }
 
@@ -2440,6 +2445,37 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 (leftLoc[1] + left_control.height / 2f)
         // getLocationInWindow 已经把当前 translationY 算进去，所以这里加的是差值
         left_control.translationY += dy
+        // 左列挪了，钉在它正上方的调试按钮也得跟着挪
+        alignDebugButtonAboveLeftControl()
+    }
+
+    /**
+     * 把互动视频调试按钮贴到左列「实际」顶边之上（反馈 #330）。
+     *
+     * XML 里它已经锚在 `left_control` 之上，但 RelativeLayout 只认布局位置：左列为了对齐右列
+     * 中线会被整体 translationY 平移（见 [applyLeftControlAlignment]），平移之后锚点就差了一截。
+     * 手表 396×396 上那 56dp 的左列正好压在 48dp 的按钮上，只露出底部一条边——用户报的就是
+     * 「调试按钮被挡住」。这里按窗口坐标把这截补回来，并夹在顶栏下方，免得左列塞满格子时把
+     * 按钮顶出屏幕。
+     */
+    private fun alignDebugButtonAboveLeftControl() {
+        if (!::btn_debug.isInitialized || btn_debug.visibility != View.VISIBLE) return
+        if (left_control.height <= 0 || btn_debug.height <= 0) return
+        val gap = ToolsUtil.dp2px(4f)
+        val leftLoc = IntArray(2)
+        val debugLoc = IntArray(2)
+        left_control.getLocationInWindow(leftLoc)
+        btn_debug.getLocationInWindow(debugLoc)
+        // getLocationInWindow 已经把当前 translationY 算进去，所以这里加的是差值
+        var dy = (leftLoc[1] - gap) - (debugLoc[1] + btn_debug.height)
+        if (layout_top.visibility == View.VISIBLE && layout_top.height > 0) {
+            val topLoc = IntArray(2)
+            layout_top.getLocationInWindow(topLoc)
+            val minTop = topLoc[1] + layout_top.height + gap
+            val newTop = debugLoc[1] + dy
+            if (newTop < minTop) dy += minTop - newTop
+        }
+        if (dy != 0) btn_debug.translationY += dy
     }
 
     /** 浮现中的锁定按钮到点自动隐去。 */
@@ -2505,6 +2541,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 layout_control.visibility = View.GONE
                 // 左列在 control_layout 外面，锁定时要单独藏，否则用户摆进去的按钮会浮在遮罩上
                 left_control.visibility = View.GONE
+                // 调试按钮同理：它挂在左列上方、也在 root 层，不藏会浮在锁定遮罩之上
+                btn_debug.visibility = View.GONE
                 // 反馈 #139②：以前这里把锁定按钮彻底 GONE，锁定后画面毫无反馈，用户以为卡死。
                 // 现在按钮压暗常驻（还要搬到遮罩层上，否则摆在被藏掉的 control_layout 里就点不到）。
                 parkLockButton()
@@ -2525,6 +2563,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 lock_overlay.visibility = View.VISIBLE
                 layout_control.visibility = View.GONE
                 left_control.visibility = View.GONE
+                // 调试按钮跟左列一样在 root 层，锁定时单独藏，别让它浮在遮罩上
+                btn_debug.visibility = View.GONE
                 // 锁定按钮搬到遮罩之上：它可能被摆在被藏起来的 control_layout 里，留原处就点不到
                 parkLockButton()
                 lock_btn.visibility = View.VISIBLE
@@ -9193,6 +9233,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val debugEnabled = SharedPreferencesUtil.getBoolean("player_interaction_debug", false)
         if (debugEnabled && interactionData != null && interactionData!!.hiddenVars != null && !interactionData!!.hiddenVars!!.isEmpty() && !isLiveMode && !isAudioOnlyMode) {
             btn_debug.visibility = layout_top.visibility
+            // 刚由 GONE 变 VISIBLE 时还没量过高度，等这一帧布完再贴到左列上方
+            if (btn_debug.visibility == View.VISIBLE) {
+                btn_debug.post { alignDebugButtonAboveLeftControl() }
+            }
         } else {
             btn_debug.visibility = View.GONE
         }

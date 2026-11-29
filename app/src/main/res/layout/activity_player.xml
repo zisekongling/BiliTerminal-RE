@@ -375,25 +375,6 @@
 
         </LinearLayout>
 
-        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
-            android:contentDescription="@string/a11y_player_debug"
-            android:id="@+id/btn_debug"
-            android:layout_width="@dimen/touch_min"
-            android:layout_height="@dimen/touch_min"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp"
-            android:layout_alignParentLeft="true"
-            android:layout_above="@+id/bottom_control"
-            android:layout_marginStart="4dp"
-            android:layout_marginBottom="4dp"
-            android:adjustViewBounds="true"
-            android:background="?android:attr/selectableItemBackground"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/icon_debug"
-            android:visibility="gone" />
-
         <LinearLayout
             android:id="@+id/loading_info"
             android:layout_width="wrap_content"
@@ -1247,6 +1228,39 @@
             app:srcCompat="@drawable/icon_player_next" />
 
     </LinearLayout>
+
+    <!--
+        互动视频调试按钮（反馈 #330 重做位置）。
+
+        原先它挂在 control_layout 里、贴屏幕左下（alignParentLeft + layout_above bottom_control），
+        而左列 [锁定][倍速] 是垂直居中的：手表 396×396 上左列那 56dp 正好压在按钮的 48dp 上，
+        只露出底部一条边，看着就是「调试按钮被挡住」（而且左列声明在 control_layout 之后，画在它上面）。
+
+        现在改锚 left_control、并放到 root 层：视觉上就是「左列顶边之上」，与设置项文案
+        「在左侧倍速按钮上方显示调试按钮」一致。RelativeLayout 不认 translationY，而左列会为了
+        对齐右列中线被平移，所以像素级的贴合由 PlayerActivity.alignDebugButtonAboveLeftControl()
+        用窗口坐标补；这里留的 4dp 只是首帧估算。
+
+        必须排在 lock_overlay 之前：锁定遮罩要能压住它。
+    -->
+    <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+        android:contentDescription="@string/a11y_player_debug"
+        android:id="@+id/btn_debug"
+        android:layout_width="@dimen/touch_min"
+        android:layout_height="@dimen/touch_min"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:layout_alignParentLeft="true"
+        android:layout_above="@+id/left_control"
+        android:layout_marginStart="4dp"
+        android:layout_marginBottom="4dp"
+        android:adjustViewBounds="true"
+        android:background="?android:attr/selectableItemBackground"
+        android:scaleType="fitCenter"
+        app:srcCompat="@drawable/icon_debug"
+        android:visibility="gone" />
 
     <!--
         播放页触摸锁定（防误触）：锁定时全屏的 lock_overlay 盖住所有控制元素并吞掉触摸，
