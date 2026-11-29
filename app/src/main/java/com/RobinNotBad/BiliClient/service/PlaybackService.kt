@@ -21,6 +21,8 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.PlaybackWakeLock
+import com.RobinNotBad.BiliClient.util.PlaybackWakeLockPolicy
 import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.Timer
@@ -317,6 +319,9 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         timer?.cancel()
         timer = null
+        // 服务工作期间持着 CPU 锁（反馈 #305）：这里是所有收尾路径的汇合点
+        // （播放页没了 / 通知栏关闭 / 划掉任务 / 进前台失败 stopSelf），必须放掉。
+        PlaybackWakeLock.release()
         playerRef = null
         // 复位进程级状态：服务已销毁，下一次 start() 从零开始
         foregrounded = false
@@ -409,6 +414,22 @@ class PlaybackService : Service() {
         return playing + "|" + positionBucket + "|" + duration + "|" + title
     }
 
+    /**
+     * 按当前状态同步「CPU 不休眠」锁（反馈 #305）。
+     *
+     * 由定时器每秒调一次：服务活着**且确实在放**才持锁，暂停就放掉。
+     * 不在 [enterForeground] 里直接取锁，是因为那时还不知道播放器在不在放；
+     * 一秒的窗口内屏幕多半还亮着（用户刚按返回/熄屏），不需要抢那一下。
+     * 释放的唯一兜底是 [onDestroy]，服务怎么结束都会走到。
+     */
+    private fun syncWakeLock(a: PlayerActivity) {
+        if (PlaybackWakeLockPolicy.shouldHold(serviceAlive = foregrounded, playing = a.serviceIsPlaying())) {
+            PlaybackWakeLock.acquire(this)
+        } else {
+            PlaybackWakeLock.release()
+        }
+    }
+
     private fun startUpdateTimer() {
         if (timer != null) return
         // 进场时那条通知可能是兜底构造（组装抛异常时的退路），内容与真实状态未必一致，
@@ -424,6 +445,7 @@ class PlaybackService : Service() {
                             stopSelf()
                             cancel()
                         } else {
+                            syncWakeLock(a)
                             // 内容没变就不重发：播放中大部分 tick 的指纹相同，每跳过一次就省一次
                             // binder 调用与一次完整通知重建（26.11.27，见 NOTICE_POSITION_BUCKET_MS）
                             val snapshot = noticeSnapshot(a)
