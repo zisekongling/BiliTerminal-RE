@@ -147,6 +147,7 @@ import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
+import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
@@ -454,6 +455,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var pendingFinish = false
     private var isAudioOnlyMode = false
     private var isLocalAudioFile = false
+
+    /**
+     * 当前这个「听视频模式」是不是因为这份本地缓存只有音轨才自动打开的（反馈 #325）。
+     *
+     * 有它才能安全地退出：缓存文件夹连播时，从纯音频切到视频要自动回落成视频模式；
+     * 但用户自己点开听视频模式看普通视频时，换页不能替他做主关掉。
+     */
+    private var audioOnlyForcedByFile = false
     private var audioTrackUrl: String? = null // DASH外部音频轨道
     private var audioPlayer: android.media.MediaPlayer? = null // 外部音频播放器
 
@@ -1527,6 +1536,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         audioTrackUrl = intent.getStringExtra("audio_track_url")
         if (isLocalAudioFile) {
             isAudioOnlyMode = true
+            audioOnlyForcedByFile = true
         }
         img_loading.setImageResource(R.drawable.loading_tv_shaking)
         anim_loading = img_loading.drawable as AnimationDrawable
@@ -8821,6 +8831,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         lastSavedLocalProgressMs = -1L
         setPlayerTitle(newTitle)
         videoTitle = newTitle
+
+        // 换条/换页后「这一份文件是不是纯音频」必须重算（控制台反馈 #325）：
+        // 缓存文件夹连播时上一条是音乐、下一条可能是视频，模式与按钮都得跟着变。
+        // 只有「文件本身只有音轨」才自动进听视频模式；也只有这种自动进入的模式才自动退出——
+        // 用户自己点开听视频模式看普通视频的，换页不替他做主。
+        val switchedAudioOnly =
+            !newVideoUrl.contains("http") && LocalAudioOnlyPolicy.isAudioOnlyFile(newVideoUrl)
+        isLocalAudioFile = switchedAudioOnly
+        if (switchedAudioOnly) {
+            audioOnlyForcedByFile = true
+            if (!isAudioOnlyMode) {
+                isAudioOnlyMode = true
+                updateAudioOnlyButton()
+                updateAudioOnlyUI()
+            }
+        } else if (audioOnlyForcedByFile) {
+            audioOnlyForcedByFile = false
+            isAudioOnlyMode = false
+            updateAudioOnlyButton()
+            updateAudioOnlyUI()
+        }
+        if (::btn_audio_only.isInitialized) {
+            // 纯音频文件没有「切回视频」可言，这个按钮整条隐掉（起播时也是这么处理的）
+            btn_audio_only.visibility = if (isLocalAudioFile) View.GONE else View.VISIBLE
+        }
 
         loading_info.visibility = View.VISIBLE
         anim_loading!!.start()

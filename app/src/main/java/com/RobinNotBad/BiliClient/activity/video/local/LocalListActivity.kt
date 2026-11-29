@@ -46,6 +46,7 @@ import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
+import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.LocalCacheScanner
 import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalListSort
@@ -971,18 +972,35 @@ open class LocalListActivity : InstanceActivity() {
         val folder = folderList[folderIndex]
         val members = videoList.filter { it.folderName == folder.name }
         val externalOnly = members.isNotEmpty() && members.all { !it.externalRoot.isNullOrEmpty() }
-        val items = ArrayList<String>(3)
-        if (externalOnly) items.add(UiText.fmt("迁移整个文件夹到本应用（%1\$d 条）", members.size))
-        items.add(UiText.of("重命名"))
-        items.add(UiText.of("拆散文件夹"))
-        // 多出来的那一项在最前面，后两项的下标整体后移一位
-        val offset = if (externalOnly) 1 else 0
-        TerminalDialog.menu(this, menuTitle(folder.name), items) { which ->
-            when {
-                which < offset -> confirmMigrate(members)
-                which - offset == 0 -> showRenameDialog(folderIndex)
-                else -> showDisbandConfirmDialog(folderIndex)
-            }
+        // 用「文案 + 动作」列表而不是按下标 when 分发：这夹里有几首纯音频是现算的，
+        // 菜单项数量不再固定，一旦按下标分发就得跟着改三处（改漏就会把「随机播放」点成「拆散」）
+        val ops = ArrayList<Pair<String, () -> Unit>>(5)
+        if (externalOnly) {
+            ops.add(
+                UiText.fmt("迁移整个文件夹到本应用（%1\$d 条）", members.size) to {
+                    confirmMigrate(members)
+                }
+            )
+        }
+        // 缓存里的音乐（下载时选了「仅音频」）以前只能一条条点、播完就停：给一条队列，
+        // 再把随机播放带上，才算能用来听歌（控制台反馈 #220 / #324）
+        val audioOnlyCount = LocalAudioOnlyPolicy.countAudioOnly(members)
+        if (audioOnlyCount >= 2) {
+            ops.add(
+                getString(R.string.cache_audio_play_all, audioOnlyCount) to {
+                    playAudioOnlyCollection(folder.name, shuffle = false)
+                }
+            )
+            ops.add(
+                getString(R.string.cache_audio_play_shuffle, audioOnlyCount) to {
+                    playAudioOnlyCollection(folder.name, shuffle = true)
+                }
+            )
+        }
+        ops.add(UiText.of("重命名") to { showRenameDialog(folderIndex) })
+        ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
+        TerminalDialog.menu(this, menuTitle(folder.name), ops.map { it.first }) { which ->
+            ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
 
@@ -999,21 +1017,29 @@ open class LocalListActivity : InstanceActivity() {
             return
         }
         val isInFolder = adapter?.currentFolderName?.isNotEmpty() == true
-        val items = listOf(
-            UiText.of("更新弹幕"),
-            UiText.of("切换分辨率"),
-            if (isInFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹"),
-            UiText.of("查看详情"),
-            UiText.of("删除视频")
-        )
-        TerminalDialog.menu(this, menuTitle(video.title), items, danger = setOf(items.lastIndex)) { which ->
-            when (which) {
-                0 -> updateDanmaku(videoIndex)
-                1 -> switchQuality(videoIndex)
-                2 -> if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
-                3 -> viewVideoDetail(videoIndex)
-                4 -> deleteVideo(videoIndex)
+        // 纯音频条目既没有弹幕、也没有第二个分辨率（只有一个「仅音频」画质项）：
+        // 留着这两项只会让人点了没反应（控制台反馈 #325）。条目数随内容变，所以照样用
+        // 「文案 + 动作」列表，删除仍在最后一位
+        val audioOnly = LocalAudioOnlyPolicy.isAudioOnly(video)
+        val ops = ArrayList<Pair<String, () -> Unit>>(5)
+        if (!audioOnly) {
+            ops.add(UiText.of("更新弹幕") to { updateDanmaku(videoIndex) })
+            ops.add(UiText.of("切换分辨率") to { switchQuality(videoIndex) })
+        }
+        ops.add(
+            (if (isInFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
+                if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
             }
+        )
+        ops.add(UiText.of("查看详情") to { viewVideoDetail(videoIndex) })
+        ops.add(UiText.of("删除视频") to { deleteVideo(videoIndex) })
+        TerminalDialog.menu(
+            this,
+            menuTitle(video.title),
+            ops.map { it.first },
+            danger = setOf(ops.lastIndex)
+        ) { which ->
+            ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
 
@@ -1358,7 +1384,64 @@ open class LocalListActivity : InstanceActivity() {
             return
         }
 
-        // 构建 PlayerData。根层的 pagenames 是各条标题（= 选集卡片与自动连播用的"集"），
+        startLocalCollection(folderName, entries, startPageIndex)
+    }
+
+    /**
+     * 纯音频缓存连播：只把这一夹里「只有音轨」的条目串成一条队列。
+     *
+     * 缓存里的音乐以前只能一条条点、播完就停；给一条队列才谈得上听歌（反馈 #220 / #324）。
+     * 判据见 [LocalAudioOnlyPolicy]：夹里混着视频时不会把视频也拉进来，只挑纯音频那几条。
+     *
+     * @param shuffle 为 true 时先打乱再起播（每点一次重新洗牌）
+     */
+    private fun playAudioOnlyCollection(folderName: String, shuffle: Boolean) {
+        val picked = ArrayList<LocalPlaylistEntry>()
+        for (v in videoList) {
+            if (v.folderName != folderName) continue
+            if (!LocalAudioOnlyPolicy.isAudioOnly(v)) continue
+            val entry = LocalPlaylistEntry.build(
+                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
+            ) ?: continue
+            picked.add(entry)
+        }
+        if (picked.isEmpty()) {
+            Logu.w("cache-page", "仅音频连播没有可用条目 folder=" + folderName)
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        if (shuffle) picked.shuffle()
+        Logu.i(
+            "cache-page",
+            "仅音频" + (if (shuffle) "随机" else "连播") + " folder=" + folderName + " 首数=" + picked.size
+        )
+        startLocalCollection(folderName, picked, 0)
+    }
+
+    /**
+     * 本地合集起播：缓存页所有「一夹连播」入口都从这里走。
+     *
+     * 收在一处是因为多 P 连播与纯音频连播要的 extras 完全一样（local_playlist /
+     * local_playlist_title / audio_track_url / audio_only），漏一个就是「点了没反应」
+     * 或「仅音频按视频模式起播」这类反馈（#307 / #325）。
+     */
+    private fun startLocalCollection(
+        folderName: String,
+        entries: ArrayList<LocalPlaylistEntry>,
+        startIndex: Int
+    ) {
+        if (entries.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        val startPageIndex = startIndex.coerceIn(0, entries.size - 1)
+        // 根层每一条都有至少一页（LocalPlaylistEntry.build 已过滤），起播取它的第一页
+        val startMedia = entries[startPageIndex].mediaAt(0)
+        if (startMedia == null) {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        // 构建 PlayerData。根层的 pagenames 是各条标题（= 选集卡片与自动连播用的「集」），
         // 换条时读哪个文件由 local_playlist 里那条自己的 mediaAt 决定。
         val playerData = PlayerData(PlayerData.TYPE_LOCAL)
         playerData.title = getString(R.string.uitext_locallistactivity_035, folderName)
@@ -1367,7 +1450,10 @@ open class LocalListActivity : InstanceActivity() {
         playerData.videoUrl = startMedia.videoFile
         playerData.danmakuUrl = startMedia.danmakuFile
         playerData.pagenames = entries.mapTo(ArrayList()) { it.title }
-        playerData.cids = ArrayList() // 本地视频不需要cid
+        // cids 只给连播队列占位：本地条目没有 cid，填 0 即可（队列项里 aid 才是身份）。
+        // 留空的话 playlistQueueItems 直接返回空表，缓存文件夹里就没有队列，
+        // 「随机 / 倒序 / 单曲循环」也就永远用不上（反馈 #220 要的正是这几种）
+        playerData.cids = ArrayList(entries.map { 0L })
         playerData.currentPageIndex = startPageIndex
 
         try {
@@ -1380,10 +1466,20 @@ open class LocalListActivity : InstanceActivity() {
             if (startMedia.audioFile.isNotEmpty()) {
                 player.putExtra("audio_track_url", startMedia.audioFile)
             }
+            // 纯音频缓存（下载时只留了音轨）必须显式告诉播放器：不然按视频模式起播，
+            // 用户看到的是一块没有画面的黑屏（控制台反馈 #325）
+            if (LocalAudioOnlyPolicy.isAudioOnlyFile(startMedia.videoFile)) {
+                player.putExtra("audio_only", true)
+            }
             startActivity(player)
-            Logu.i("cache-page", "虚拟合集起播 folder=" + folderName + " 条数=" + entries.size +
-                    " 起播下标=" + startPageIndex + " 文件=" + startMedia.videoFile)
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_032, folderName, entries.size))
+            Logu.i(
+                "cache-page",
+                "本地合集起播 folder=" + folderName + " 条数=" + entries.size +
+                        " 起播下标=" + startPageIndex + " 文件=" + startMedia.videoFile
+            )
+            MsgUtil.showMsg(
+                getString(R.string.uitext_locallistactivity_032, folderName, entries.size)
+            )
         } catch (e: Exception) {
             MsgUtil.err(e)
         }
@@ -1924,7 +2020,10 @@ open class LocalListActivity : InstanceActivity() {
                 )
             }
             ops.add(UiText.of("删除视频") to { confirmBatchDelete() })
-            ops.add(UiText.of("更新弹幕") to { performBatchUpdateDanmaku() })
+            // 纯音频条目没有弹幕可更新（反馈 #325）；只要勾选里有一条带画面，这项就还留着
+            if (selectedVideos().any { !LocalAudioOnlyPolicy.isAudioOnly(it) }) {
+                ops.add(UiText.of("更新弹幕") to { performBatchUpdateDanmaku() })
+            }
             ops.add(
                 (if (inFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
                     if (inFolder) performBatchRemoveFromFolder() else showBatchMoveDialog()

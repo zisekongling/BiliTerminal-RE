@@ -1147,6 +1147,9 @@
     <string name="resume_mark_prefix">[上次看到]</string>
     <string name="resume_mark_page_time">第%1$dP · %2$s</string>
     <string name="resume_mark_time_of">%1$s / %2$s</string>
+    <!-- 缓存里的音乐（仅音频缓存）连播入口：只有一夹里纯音频 >= 2 条时才出现在文件夹长按菜单里 -->
+    <string name="cache_audio_play_all">仅音频连播（%1$d 首）</string>
+    <string name="cache_audio_play_shuffle">仅音频随机播放（%1$d 首）</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
     <string name="msg_cache_deleted_skipped_external">已删除 %1$d 条，跳过 %2$d 条外部缓存</string>
