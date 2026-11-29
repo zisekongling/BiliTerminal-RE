@@ -34,8 +34,13 @@ public class LinkUrlUtil {
     /** 话题（{@code #话题名#}）。val 形如 {@code https://m.bilibili.com/topic-detail?topic_id=1305890}。 */
     public static final int TYPE_TOPIC = 5;
     public static final Pattern BV_PATTERN = Pattern.compile("BV[A-Za-z0-9]{10}");
-    public static final Pattern AV_PATTERN = Pattern.compile("av\\d{1,10}");
-    public static final Pattern CV_PATTERN = Pattern.compile("cv\\d{1,10}");
+    /**
+     * av/cv 号早已不是 10 位：实测 av117626000967610 共 15 位数字，早期写的 {1,10} 只吃到前 10 位，
+     * 拿着截断后的号去请求，服务端回 -404「啥都木有」，用户看到「获取信息失败」（26.11.29 实测）。
+     * 上限放宽到 15 位：现网号段最长 12 位，留 3 位余量，同时不会把号后面的非数字字符吞进来。
+     */
+    public static final Pattern AV_PATTERN = Pattern.compile("av\\d{1,15}");
+    public static final Pattern CV_PATTERN = Pattern.compile("cv\\d{1,15}");
     public static final Pattern UID_PATTERN = Pattern.compile("^(?i)uid\\d+$");
     public static final Pattern OPUS_PATTERN = Pattern.compile("^/opus/(\\d+)/?$");
     /** 从话题跳转链接里抠出 topic_id，形如 {@code .../topic-detail?topic_id=1305890&topic_name=xx}。 */
