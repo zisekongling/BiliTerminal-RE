@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,6 +18,21 @@ class PlayerZoomClampPolicyTest {
         assertEquals("1 倍原样通过", 1f, PlayerZoomPolicy.clampScale(1f), 0.0f)
         assertEquals("区间内原样通过", 2.5f, PlayerZoomPolicy.clampScale(2.5f), 0.0f)
         assertEquals("超过 5 倍要压回 5 倍", 5f, PlayerZoomPolicy.clampScale(9f), 0.0f)
+    }
+
+    @Test
+    fun 缩放比例是NaN时回落一倍() {
+        // 26.11.30 崩溃 #437/#438：双指距离算成 0 时 ScaleGestureDetector 的 scaleFactor 是 NaN，
+        // 而 min/max 对 NaN 一律原样放行，NaN 落到 view.scaleX 就抛 IllegalArgumentException。
+        val nanScale = PlayerZoomPolicy.clampScale(Float.NaN)
+        assertFalse("NaN 不许穿过夹取", nanScale.isNaN())
+        assertEquals("NaN 没有对应倍率，回落 1 倍", 1f, nanScale, 0.0f)
+    }
+
+    @Test
+    fun 无穷大按上下限夹取() {
+        assertEquals("正无穷压到上限", 5f, PlayerZoomPolicy.clampScale(Float.POSITIVE_INFINITY), 0.0f)
+        assertEquals("负无穷拉到下限", 1f, PlayerZoomPolicy.clampScale(Float.NEGATIVE_INFINITY), 0.0f)
     }
 
     @Test

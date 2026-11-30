@@ -42,8 +42,16 @@ object PlayerZoomPolicy {
     fun isZoomed(scaleX: Float, scaleY: Float): Boolean =
         abs(scaleX - 1f) > SCALE_EPSILON || abs(scaleY - 1f) > SCALE_EPSILON
 
-    /** 把缩放比例夹进 [MIN_SCALE]..[MAX_SCALE]。 */
-    fun clampScale(scale: Float): Float = max(MIN_SCALE, min(MAX_SCALE, scale))
+    /**
+     * 把缩放比例夹进 [MIN_SCALE]..[MAX_SCALE]。
+     *
+     * 26.11.30 崩溃 #437/#438（`Cannot set 'scaleX' to Float.NaN`，PA03 / 26.11.23）：双指距离被算成 0
+     * 时 `ScaleGestureDetector` 的 scaleFactor 是 NaN（0/0），而 `min`/`max` 对 NaN 一律原样返回
+     * （NaN 参与比较永远 false），NaN 就这么穿过夹取落到 `view.scaleX`，View 的 setter 直接抛
+     * `IllegalArgumentException`。「NaN 倍」不是一个合法状态，回落 [MIN_SCALE] 是唯一说得通的兜底。
+     */
+    fun clampScale(scale: Float): Float =
+        if (scale.isNaN()) MIN_SCALE else max(MIN_SCALE, min(MAX_SCALE, scale))
 
     /**
      * 画面放大后中心点相对原始位置的可移动半径（像素）。
