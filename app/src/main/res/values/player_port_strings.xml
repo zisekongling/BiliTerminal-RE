@@ -34,4 +34,26 @@
     <string name="player_port_seek_label_back">«%1$ds</string>
     <string name="player_port_seek_label_forward">%1$ds»</string>
 
+    <!-- -10000 报错引导（反馈 #335：载入失败、错误码 -10000） -->
+    <string name="player_port_err_title">播放出错了</string>
+    <string name="player_port_err_msg_no_url">没拿到播放地址，这个视频可能被限制播放</string>
+    <string name="player_port_err_msg_no_file">找不到这个文件，它可能已被删除或移动</string>
+    <string name="player_port_err_msg_source">分配到的线路没给数据，换条线路通常就能放</string>
+    <string name="player_port_err_msg_network">网络连接不稳，视频没能加载下来</string>
+    <string name="player_port_err_msg_decode">这段视频解不开，编码格式可能不被支持</string>
+    <string name="player_port_err_msg_unknown">播放器遇到了错误</string>
+    <string name="player_port_err_code">错误码 %1$d</string>
+    <string name="player_port_err_retried">已自动重试 %1$d 次仍失败</string>
+    <string name="player_port_err_login_hint">登录后成功率更高</string>
+    <string name="player_port_err_retrying">正在重试 %1$d/%2$d</string>
+    <string name="player_port_err_action_retry">重试</string>
+    <string name="player_port_err_action_quality">换清晰度</string>
+    <string name="player_port_err_action_exit">退出</string>
+
+    <!-- 取流阶段失败（JumpToPlayerActivity）：旧实现把所有情况都归到一句"清除应用数据也许可以解决" -->
+    <string name="player_port_fetch_no_url">无法获取播放地址</string>
+    <string name="player_port_fetch_login_hint">登录后再试，成功率更高</string>
+    <string name="player_port_fetch_retry_hint">换一档清晰度或稍后重试；一直失败可以在设置里反馈</string>
+    <string name="player_port_fetch_broken">接口返回异常，没能解析出播放地址。稍后重试；一直失败可以在设置里反馈</string>
+
 </resources>

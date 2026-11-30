@@ -1800,6 +1800,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **补丁与整包分开缓存**：整包有 Range 续传，补丁是一次性的，两者共用一个文件名会让"上次的残片"被当成本次补丁拼进去（`bili_terminal_update.patch` vs `bili_terminal_update.apk`）。重组产物必须写到**整包缓存的那个路径**，后面的 `ApkVerifier`（包名 + 签名证书）与「另存到 Download」才不用分叉。
 - **Gitee 中转的白名单要支持通配**：`bridge.py` 原来按精确文件名筛 `assets.include`，加 `patch-*.bin` 这种项是**静默无效**的（不报错，只是永远缺）。要改成 `fnmatch.fnmatchcase`，并且「本版本没有这个附件」的 missing 计算要跳过带 `*`/`?` 的项，否则每个老版本都会刷一堆缺附件警告。
 
+### 7.84 播放器 -10000：是「这条线路没给数据」，重试必须重新取流（26.11.30）
+
+- **错误码从哪个位传来**：`IjkMediaPlayer` 出错走 `onErrorListener(what, extra)`，实测日志「错误码：-10000 附加：0」——**-10000 在 `what` 位、`extra` 是 0**（老代码把 `what` 当“错误码”打印，用户反馈里那串数字就是这么来的）。IJK 也可能把它塞进 `extra`，所以 `player/PlayerErrorPolicy.kt` 的 `classify` 两个位置都判：`what == -10000 || extra == -10000` 都归 `SOURCE_REJECTED`。判错位置的代价是文案掉进「播放器遇到了错误」，白丢「换条线路通常就能放」这条最有用的信息。
+- **-10000 不等于“没抓到链接”**：反馈里用户说「有时可以通过多次尝试播放解决」，说明地址是有的，只是发出去之后源端不回数据（脏节点 / 过期 / 被拒）。真正“没有地址”是另一回事——那种情况在 `startPrepare(url)` 就拦下了，根本不交给 IJK。
+- **拿同一条地址重建播放器没用**：`retryAfterPlayerError()` 是 `release → createIjkPlayerOrBail → setDisplay`，地址没变、节点还是同一个，重建多少次都还是失败。救法只有**重新调 `PlayerApi.getVideo` 换一次 CDN 分配**（`autoRetryAfterPlayerError`），所以重新取流前必须把这套参数补齐：`aid / cid / qn / pagenames / cids / currentPageIndex / title / mid / uploaderMid`；取回新地址后还要同步 `qnStrList / qnValueList`，否则清晰度面板还挂着旧档位。
+- **空地址会被当成本地路径**：`isOnlineVideo` 的判据是 `waitingThirdPartySource || video_url!!.contains("http")`，空串既不是 null 也不含 `http`，于是走本地分支 `setDataSource("")`，直接吃一个 -10000。开播入口已收口成 `startPrepare(url)`：空白地址只记一条轮廓日志 + 直接进引导。
+- **重试预算要能归还**：一集里报两次错就把预算扣光，后面的重试全没了；判据复用看门狗已有的「位置真的前进了 `STALL_RECOVERED_MS`」（`checkStall` 里那段），归还 `autoRetryUsed`；用户手动点「重试」也清零，否则点一下立刻又被弹回同一个弹窗。
+- **引导里不给假选项**：直播没有「换清晰度」（地址来自直播接口排好的候选表，`switchLiveCandidate()` 才是等价动作），本地文件没有换档，单档视频换档还是同一个源。入口集合由 `PlayerErrorPolicy.guideActions(isOnline, isLive, qualityCount)` 统一决定，别在 Activity 里各判一遍。
+- **诊断日志只留地址轮廓**：诊断串由 `PlayerErrorPolicy.describeContext(...)` 生成（kind / what / extra / online / live / scheme / host / 是否 PCDN / 清晰度 / 登录态），**不写 query 值、签名串、Cookie**——播放地址是带签名的临时凭据，写进日志等于把它交出去；`hostOf()` 会剥掉 userinfo 与端口。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

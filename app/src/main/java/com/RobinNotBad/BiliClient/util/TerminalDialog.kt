@@ -118,6 +118,38 @@ object TerminalDialog {
     }
 
     /**
+     * 带正文的菜单型：一句说明 + 一串动作用户可选（26.11.30 播放器报错引导）。
+     *
+     * 与 [menu] 的唯一差别是多一行正文。有些场景必须先说清「出了什么事、为什么下面这几个
+     * 是可选项」——播放器报错给「重试 / 换清晰度 / 退出」时，不解释的话用户只能瞎试。
+     * 条目语义、危险着色、点空白取消都与 [menu] 一致，**同样不加按钮行**。
+     *
+     * @param message 正文，可含换行；放在标题与条目之间
+     */
+    fun actionList(
+        context: Context,
+        title: String? = null,
+        message: CharSequence,
+        items: List<String>,
+        danger: Set<Int> = emptySet(),
+        onPick: (Int) -> Unit
+    ): AlertDialog {
+        val sheet = Sheet(context, title)
+        sheet.addMessage(message)
+        items.forEachIndexed { index, text ->
+            val on = index in danger
+            val row = sheet.addItem(text, danger = on) {
+                sheet.dialog.dismiss()
+                onPick(index)
+            }
+            if (!on) row.text.setTextColor(sheet.onSurfaceColor())
+        }
+        sheet.setHint(UiText.of("点空白处取消"))
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
+    /**
      * 单选型：选中项走「主色 + 加粗 + 右侧 ✓」，未选中保持常态色（反馈 #265 起不再有行首引导符）。
      *
      * 对应原来的 `setSingleChoiceItems` 2 处调用点（选季 / 选集）。系统单选样式在这个深色主题下

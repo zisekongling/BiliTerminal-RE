@@ -26,7 +26,7 @@
   - **文案**：18 条新串进 `res/values/player_port_strings.xml`（`player_port_err_*` 与 `player_port_fetch_*` 两组），没有碰 `strings.xml`（那里还有别人未提交的更新日志改动）。
   - **取流阶段的误导文案一起修（`JumpToPlayerActivity`）**：旧实现把取流失败一律归到「仅大会员可播放 / 接口失效 / 清除应用数据也许可以解决」再加异常 message。现在先 catch `PlayerApi.NoPlayUrlException`，直接用 `describePlayUrlFailure` 已给出的中文原因，再按登录态补「登录后再试，成功率更高」或「换一档清晰度或稍后重试」；普通 `JSONException` 改成「接口返回异常，没能解析出播放地址」；`IOException` 那句「网络错误！请检查你的网络连接」原样保留（它本来就是对的）。
   - **新增的公共件**：`TerminalDialog.actionList(context, title, message, items, danger, onPick)` —— 既有 API 只有「标题 + 条目」和「标题 + 正文 + 两个按钮」，没有「一句正文 + 多条动作」的组合；弹窗仍统一走 TerminalDialog。
-  - **单测**：新增 `player/PlayerErrorPolicyTest` 19 例，覆盖错误码分类（含 -10000 / -2 / -13 / -111 / -5 / -32 / -101 / -104 / -110 / -1004 / -22 / -1007 / -1010）、在线才重试且最多 2 次、退避值、引导入口组合（在线多档 / 直播 / 本地 / 单档）、空地址判定、地址解析（含 userinfo 剥离）与 PCDN 识别、诊断串含 host 但不含签名与 query 值。
+  - **单测**：新增 `player/PlayerErrorPolicyTest` 20 例，覆盖错误码分类（含 -10000 / -2 / -13 / -111 / -5 / -32 / -101 / -104 / -110 / -1004 / -22 / -1007 / -1010）、在线才重试且最多 2 次、退避值、引导入口组合（在线多档 / 直播 / 本地 / 单档）、空地址判定、地址解析（含 userinfo 剥离）与 PCDN 识别、诊断串含 host 但不含签名与 query 值。
   - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，standard + coexist 两个 flavor 均出包；345 个 suite / 3789 用例 / 0 失败 / 0 错误。坑点记 `docs/architecture-map.md` §7.84。
   - **未验证（L2，交人工）**：①真机播到一次 -10000 时，先看到「正在重试 1/2」而不是裸错误码 toast；②重试成功时从报错处接着播（不回到 0 秒、不重头下弹幕）；③两次都失败时弹「播放出错了」+ 原因句 + 「错误码 -10000」+「已自动重试 2 次仍失败」+「登录后成功率更高」以及三个动作；④点「重试」能再试一轮、点「换清晰度」进档位面板且换档后能播、点「退出」回上一页；⑤直播报错时没有「换清晰度」、走「网络不佳，正在切换线路」；⑥本地文件播放失败时弹「找不到这个文件…」且不自动重试；⑦未登录时看得到登录提示、登录后看不到；⑧取流阶段失败（例如仅会员可看 / 会员专属）在 `JumpToPlayerActivity` 显示的是原因句而不是「清除应用数据也许可以解决」。
 

@@ -109,6 +109,7 @@ import com.RobinNotBad.BiliClient.player.PlaySessionStore
 import com.RobinNotBad.BiliClient.player.PlayerQueueAuthorPolicy
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
+import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
@@ -858,6 +859,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     // （ijkplayer-java/.../IjkMediaPlayer.java:1013-1017），于是"解码/加载失败"被伪装成"这集播完"，
     // 还会自动跳下一 P。置位后 controlVideo() 会把"点播放"当成重试，走 retryAfterPlayerError() 重新载入。
     private var playerError = false
+
+    // ---- -10000 的自动重试预算（26.11.30，反馈 #335）----
+    // 在线视频遇到"线路没给数据"这类错误时先静默重试，重试用尽才弹引导。判据在 PlayerErrorPolicy，
+    // 这里只放状态。预算会在"真的又播起来一段"之后归还（见 checkStall），否则一次坏节点会吃掉整集的预算。
+    /** 本轮已经自动重试过几次 */
+    private var autoRetryUsed = 0
+    /** 上一次自动重试时的播放位置，用于判断"是不是真的播起来了" */
+    private var autoRetryBaselineMs = 0L
+    /** 本轮是否已经弹过引导：同一串 onError 回调不许连弹 */
+    private var retryGuideShown = false
+
     private var loop_enabled: Boolean = false
     private var auto_next_enabled = false
 
@@ -3481,28 +3493,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         ijkPlayer!!.setOnErrorListener { failedPlayer, what, extra ->
             if (destroyed || failedPlayer !== ijkPlayer) return@setOnErrorListener true
-            val EReport = UiText.of("播放器可能遇到错误！\n错误码：") + what + UiText.of("\n附加：") + extra
-            Logu.e("ijk-err", EReport)
             // 返回 false 会被 IjkMediaPlayer 改判成 onCompletion（IjkMediaPlayer.java:1013-1017），
             // 用户看到的是"这集看完了"并自动跳下一 P，而实际是解码/加载失败。
-            // 必须返回 true 阻断该改判，并记录错误态：点播放键时 controlVideo() 会走重新载入重试。
-            val firstError = !playerError
-            playerError = true
-            if (!destroyed) {
-                // 只在第一次出错时提示，避免 IJK 连续回调 onError 时 toast 刷屏
-                if (firstError) MsgUtil.showMsgLong(EReport)
-                runOnUiThread {
-                    isPlaying = false
-                    releaseAudioTrack()
-                    if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
-                    btn_control.setImageResource(R.drawable.btn_player_play)
-                    // 报错后不会继续出声：焦点要还回去，否则别的应用起播会被系统判成两个应用同时出声
-                    abandonAudioFocus()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
-                        updateMediaSessionPlaybackState()
-                    }
-                }
-            }
+            // 必须返回 true 阻断该改判；错误态与后续处置都在 handlePlayerError 里。
+            handlePlayerError(what, extra)
             true
         }
 
@@ -3898,6 +3892,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (stallRetryCount > 0 && video_now - stallRetryPosition >= STALL_RECOVERED_MS) {
                 stallRetryCount = 0
                 stallGaveUp = false
+            }
+            // -10000 的自动重试同理：重试之后能连续播一段，说明这条线路是好的，
+            // 后面再遇到坏节点还应该能静默重试（否则一集里遇上两次坏节点就直接甩引导了）。
+            if (autoRetryUsed > 0 && video_now - autoRetryBaselineMs >= STALL_RECOVERED_MS) {
+                autoRetryUsed = 0
+                retryGuideShown = false
             }
             return
         }
@@ -4779,6 +4779,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 上一次播放器报错后，用户按播放键的真实意图是"再试一次"，而不是"从暂停处继续"。
         // 不加这个分支的话，playerError 状态下只会对一个已经停住的播放器调 resume，界面毫无反应。
         if (playerError) {
+            // 用户主动点的重试：预算是新的，否则点一下播放键就立刻又弹引导
+            autoRetryUsed = 0
+            retryGuideShown = false
             retryAfterPlayerError()
             autohideReset()
             return
@@ -4860,6 +4863,232 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     MsgUtil.showMsg(UiText.of("重新载入失败，请重试"))
                     loading_info.visibility = View.GONE
                     anim_loading!!.stop()
+                }
+            }
+        }
+    }
+
+    /**
+     * 开播入口：地址有效才交给播放器（26.11.30，反馈 #335）。
+     *
+     * 以前这里是 video_url?.let { MPPrepare(it) }。地址为空串时 isOnlineVideo 判不出来，
+     * 会被当成本地路径 setDataSource("")，直接吃一个 -10000 —— 用户看到的就是那句无解的
+     * 「错误码：-10000」。空地址在这里就拦下，改成能看懂的引导。
+     */
+    private fun startPrepare(url: String?) {
+        if (!PlayerErrorPolicy.isBlankUrl(url)) {
+            MPPrepare(url!!)
+            return
+        }
+        Logu.e(
+            "ijk-err",
+            PlayerErrorPolicy.describeContext(
+                url, isOnlineVideo, isLiveMode, currentQuality, mid != 0L,
+                PlayerErrorPolicy.WHAT_UNKNOWN, 0
+            )
+        )
+        showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
+    }
+
+    /**
+     * 播放器 onError 的统一入口（26.11.30，反馈 #335 的 -10000）。
+     *
+     * 旧实现只弹一句「错误码：-10000」，用户能做的只有退出；而反馈里那句「有时可以通过多次尝试
+     * 播放解决」说明这类错误多半只是分配到的线路没给数据，重新取流换个节点就恢复了。所以这里：
+     * 记错误态（controlVideo 见到它会把「点播放」当重试）→ 有预算就静默重试 → 预算用完才弹引导。
+     */
+    private fun handlePlayerError(what: Int, extra: Int) {
+        // IJK 出错后可能连续回调：UI 停止每次都做，但「重试 / 引导」的决策只做第一次
+        val firstError = !playerError
+        playerError = true
+
+        val kind = PlayerErrorPolicy.classify(
+            what = what,
+            extra = extra,
+            isOnline = isOnlineVideo,
+            hasUrl = !PlayerErrorPolicy.isBlankUrl(video_url)
+        )
+        // 两条日志：一条留原始错误码（与历史日志对得上），一条留现场。现场只含地址轮廓
+        // （scheme/host/是否 PCDN/清晰度/登录态），不含签名与 Cookie —— 反馈里往往只有一句
+        // 「错误码 -10000」，这条日志是唯一能判断"取流失败还是节点失败"的信息。
+        Logu.e("ijk-err", UiText.of("播放器可能遇到错误！\n错误码：") + what + UiText.of("\n附加：") + extra)
+        Logu.e(
+            "ijk-err",
+            PlayerErrorPolicy.describeContext(
+                url = video_url,
+                isOnline = isOnlineVideo,
+                isLive = isLiveMode,
+                quality = currentQuality,
+                loggedIn = mid != 0L,
+                what = what,
+                extra = extra
+            )
+        )
+
+        if (!destroyed) {
+            runOnUiThread {
+                isPlaying = false
+                releaseAudioTrack()
+                if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
+                btn_control.setImageResource(R.drawable.btn_player_play)
+                // 报错后不会继续出声：焦点要还回去，否则别的应用起播会被系统判成两个应用同时出声
+                abandonAudioFocus()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
+                    updateMediaSessionPlaybackState()
+                }
+            }
+        }
+
+        if (!firstError || destroyed) return
+
+        val canAutoRetry = PlayerErrorPolicy.isRetryableKind(kind) &&
+            PlayerErrorPolicy.shouldAutoRetry(isOnlineVideo, autoRetryUsed)
+        if (canAutoRetry) {
+            autoRetryUsed++
+            autoRetryBaselineMs = video_now.toLong()
+            Logu.d("ijk-err", "自动重试 " + autoRetryUsed + "/" + PlayerErrorPolicy.MAX_AUTO_RETRY + "（" + kind + "）")
+            MsgUtil.showMsg(
+                getString(R.string.player_port_err_retrying, autoRetryUsed, PlayerErrorPolicy.MAX_AUTO_RETRY)
+            )
+            autoRetryAfterPlayerError(autoRetryUsed)
+        } else {
+            showErrorGuide(kind, what, extra)
+        }
+    }
+
+    /**
+     * 静默重试：**重新取流**，不是拿同一条地址重建播放器。
+     *
+     * 为什么必须重新取流：-10000 是"这条线路不给数据"，同一串地址重建多少次都还是同一个坏节点；
+     * 重新调一次 playurl 会拿到新的 CDN 分配。直播没有"重新取流"这回事（地址来自直播接口排好的
+     * 候选表），换下一条线路即等价动作。
+     */
+    private fun autoRetryAfterPlayerError(attempt: Int) {
+        if (isLiveMode) {
+            switchLiveCandidate()
+            return
+        }
+        CenterThreadPool.run {
+            try {
+                // 退避：立刻重连常常撞上同一个坏节点，等一会儿让调度换个分配
+                Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
+                val playerData = PlayerData()
+                playerData.aid = aid
+                playerData.cid = cid
+                playerData.title = playerTitleRaw
+                playerData.mid = mid
+                playerData.uploaderMid = uploaderMid
+                playerData.qn = currentQuality
+                playerData.pagenames = pagenames
+                playerData.cids = cids
+                playerData.currentPageIndex = currentPageIndex
+                PlayerApi.getVideo(playerData, false)
+
+                val nextUrl = playerData.videoUrl
+                if (PlayerErrorPolicy.isBlankUrl(nextUrl)) {
+                    // 重试也拿不到地址：再重试一次是白等，直接把引导交给用户
+                    Logu.e("ijk-err", "自动重试拿到空地址，放弃")
+                    runOnUiThread {
+                        if (destroyed) return@runOnUiThread
+                        showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
+                    }
+                    return@run
+                }
+
+                runOnUiThread {
+                    if (destroyed || isFinishing()) return@runOnUiThread
+                    playerError = false
+                    // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
+                    val currentPosition = video_now.toLong()
+
+                    releaseAudioTrack()
+                    audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
+                    ijkPlayer?.stop()
+                    ijkPlayer?.release()
+                    ijkPlayer = null
+
+                    video_url = nextUrl
+                    if (playerData.qnStrList != null && playerData.qnValueList != null) {
+                        qnStrList = playerData.qnStrList
+                        qnValueList = playerData.qnValueList
+                    }
+
+                    loading_info.visibility = View.VISIBLE
+                    anim_loading!!.start()
+                    loading_text0.text = UiText.of("重新载入")
+                    isPrepared = false
+                    isPlaying = false
+
+                    ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
+                    progress_history = currentPosition
+
+                    setDisplay()
+                }
+            } catch (e: Exception) {
+                Logu.e("ijk-err", "自动重试取流失败：" + e.message)
+                runOnUiThread {
+                    if (destroyed) return@runOnUiThread
+                    showErrorGuide(PlayerErrorPolicy.Kind.UNKNOWN, 0, 0)
+                }
+            }
+        }
+    }
+
+    /**
+     * 重试用尽后的引导：一句人话 + 至多三个动作（重试 / 换清晰度 / 退出）。
+     *
+     * 之前这里只有一句「错误码：-10000」，等于把排查丢给用户。现在至少说清"是什么问题、还能做什么"；
+     * 入口集合交给 PlayerErrorPolicy 决定（直播与本地没有换清晰度，单档视频也不给这种假选项）。
+     */
+    private fun showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int) {
+        if (destroyed || isFinishing()) return
+        runOnUiThread {
+            if (destroyed || isFinishing() || retryGuideShown) return@runOnUiThread
+            retryGuideShown = true
+
+            val head = when (kind) {
+                PlayerErrorPolicy.Kind.NO_URL -> getString(R.string.player_port_err_msg_no_url)
+                PlayerErrorPolicy.Kind.NO_FILE -> getString(R.string.player_port_err_msg_no_file)
+                PlayerErrorPolicy.Kind.SOURCE_REJECTED -> getString(R.string.player_port_err_msg_source)
+                PlayerErrorPolicy.Kind.NETWORK -> getString(R.string.player_port_err_msg_network)
+                PlayerErrorPolicy.Kind.DECODE -> getString(R.string.player_port_err_msg_decode)
+                PlayerErrorPolicy.Kind.UNKNOWN -> getString(R.string.player_port_err_msg_unknown)
+            }
+            val lines = mutableListOf(head)
+            // what 才是用户与日志里看到的「错误码」（-10000 就在这一位），extra 是附加码
+            val code = if (what != 0) what else extra
+            if (code != 0) lines.add(getString(R.string.player_port_err_code, code))
+            if (autoRetryUsed > 0) lines.add(getString(R.string.player_port_err_retried, autoRetryUsed))
+            if (isOnlineVideo && mid == 0L) lines.add(getString(R.string.player_port_err_login_hint))
+
+            val actions = PlayerErrorPolicy.guideActions(isOnlineVideo, isLiveMode, qnValueList?.size ?: 0)
+            val items = actions.map {
+                when (it) {
+                    PlayerErrorPolicy.Action.RETRY -> getString(R.string.player_port_err_action_retry)
+                    PlayerErrorPolicy.Action.SWITCH_QUALITY -> getString(R.string.player_port_err_action_quality)
+                    PlayerErrorPolicy.Action.EXIT -> getString(R.string.player_port_err_action_exit)
+                }
+            }
+
+            TerminalDialog.actionList(
+                this,
+                getString(R.string.player_port_err_title),
+                lines.joinToString("\n"),
+                items
+            ) { index ->
+                when (actions[index]) {
+                    PlayerErrorPolicy.Action.RETRY -> {
+                        // 用户主动重试：预算是新的，否则点一下又立刻弹回这个弹窗
+                        autoRetryUsed = 0
+                        retryGuideShown = false
+                        retryAfterPlayerError()
+                    }
+                    PlayerErrorPolicy.Action.SWITCH_QUALITY -> {
+                        autoRetryUsed = 0
+                        retryGuideShown = false
+                        showQualitySelectorCard()
+                    }
+                    PlayerErrorPolicy.Action.EXIT -> finish()
                 }
             }
         }
@@ -6166,7 +6395,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             onReadyForPrepare = { target ->
                 // surface 就绪且正在等开播：挂载后立即 prepare
                 attachSurface(target)
-                video_url?.let { MPPrepare(it) }
+                startPrepare(video_url)
             },
             onSurfaceReattached = { target ->
                 // surface 重建（例如退到后台再回来）：播放器已经 prepare 过，只重新挂上，

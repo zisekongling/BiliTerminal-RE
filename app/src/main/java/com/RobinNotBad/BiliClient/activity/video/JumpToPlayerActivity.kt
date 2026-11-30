@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.json.JSONException
 import java.io.IOException
 
@@ -136,10 +137,20 @@ class JumpToPlayerActivity : BaseActivity() {
 
                 Logu.d("history", playerData!!.progress.toString())
                 jump()
+            } catch (e: PlayerApi.NoPlayUrlException) {
+                // 取流被拒：原因已经由 PlayerApi.describePlayUrlFailure 翻成中文（大会员专享 / 地区限制 /
+                // 需要登录…）。旧实现把它拼在一串"清除应用数据也许可以解决"后面，用户照着做全是无用功，
+                // 真正的信息（比如"大会员专享"）反而被埋掉了。
+                val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) != 0L
+                val hint = if (loggedIn) getString(R.string.player_port_fetch_retry_hint)
+                else getString(R.string.player_port_fetch_login_hint)
+                setClickExit((e.message ?: getString(R.string.player_port_fetch_no_url)) + "\n\n" + hint)
+                e.printStackTrace()
             } catch (e: IOException) {
                 setClickExit(UiText.of("网络错误！\n请检查你的网络连接是否正常"))
             } catch (e: JSONException) {
-                setClickExit("视频获取失败！\n可能的原因：\n1.本视频仅大会员可播放\n2.视频获取接口失效\n\n清除应用数据也许可以解决" + e.message)
+                // 接口通了、但响应里解析不出播放地址：这不是用户能修的问题，别引导去清应用数据
+                setClickExit(getString(R.string.player_port_fetch_broken) + "\n" + (e.message ?: ""))
                 e.printStackTrace()
             } catch (e: ActivityNotFoundException) {
                 setClickExit(UiText.of("跳转失败！\n请安装对应的播放器\n或在设置中选择正确的播放器\n或将哔哩终端和播放器同时更新到最新版本"))
