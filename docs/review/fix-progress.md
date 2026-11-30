@@ -24,6 +24,7 @@
   - **单测**：`MenuConfigTest.loadEnabled_removedMangaAndToyKeys_dropOutAndStayOut`（老配置含这两个已删 key → 被丢弃、写回，第二次读不再写）；私有仓 `FeatureHolderSignatureTest` 改钉「菜单里没有这两项」+「深链挂点仍在」。
   - **文档**：`docs/FEATURES.md` 视频详情页那条改成「26.11.30 起、同日移除」；「支持的链接」一节注明玩具页面只剩深链一条路进去。
   - **L0（26.11.30 本机，private/ 在场）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL；两个 flavor 的 Debug 包都产出（`assembleStandardDebug` / `assembleCoexistDebug`），**3798 个用例 0 失败**（含新增的 `MenuConfigTest.loadEnabled_removedMangaAndToyKeys_dropOutAndStayOut` 与私有侧 `FeatureHolderSignatureTest.menuKeys_hasNoMangaOrToyEntry`）。
+  - **合并**：公开侧 PR #44 squash 合入 `main` → `011b3edf`（CI `build-and-test` 7m19s 通过）；私有仓 `main` 为 `66cfc13`。
   - **未验证（L2，交人工）**：①主菜单与「设置 → 内容与浏览 → 菜单设置」里都不再出现「漫画」「玩具广场」（含老配置升级上来的情况）；②视频详情页动作区没有「看看 UP 主做的玩具」那一行，且其它动作按钮位置 / 间距没变；③从外部点一个玩具链接仍能进玩具详情页。
 - **26.11.30 播放器双指缩放把 NaN 写进 scaleX 直接崩（控制台崩溃 #437 / #438）**：两台 PA03、26.11.23，同一条 `java.lang.IllegalArgumentException: Cannot set 'scaleX' to Float.NaN`，栈在 `ViewScaleGestureListener.onScale(ViewScaleGestureListener.kt:56)` ← `PlayerActivity.dispatchTouchEvent(PlayerActivity.kt:5307)`。
   - **改前的事实**：`onScale` 把 `clampScale(scale * detector.scaleFactor)` 的结果直接给 `view.scaleX`；而 `player/PlayerGesturePolicies.kt:46` 是 `fun clampScale(scale: Float): Float = max(MIN_SCALE, min(MAX_SCALE, scale))`。Kotlin 的 `min`/`max` 落在 `Math.min`/`Math.max` 上，**任一侧是 NaN 就原样返回 NaN**，所以夹取在 NaN 面前等于没做。NaN 的来源是 ScaleGestureDetector 的 `scaleFactor`：两指落点重合（双指距离 0）时算出来是 `0/0`。
