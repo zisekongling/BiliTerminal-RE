@@ -18,6 +18,10 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 系统会话「社区中心」「服务通知」的未读消不掉：ackTo 不该跳过合成 talker_id（用户报障，附 web 侧 HAR）**：用户报「这俩板块的消息依旧消除不掉」，并给了抓包（2026-11-25 抓 message.bilibili.com）。对照网页端：对这两个合成 `talker_id`（尾号 …964 / …965，`session_type=1`）发的 `session_svr/update_ack` 都是 `code:0`，`ack_seqno` 用的就是会话自己的 `max_seqno`——说明**这个接口对系统会话是有效的**，此前「合成 id 的 ack 没有意义」的判断是错的。
+  - **根因（两处，同一件事）**：①`activity/message/PrivateMsgActivity.kt` 的 `ackTo()` 首行是 `if (isSystemSession || seqno <= 0) return`，进页面（`onCreate` 里 `if (maxSeqno > 0) ackTo(maxSeqno)`）与每次刷新拉到新消息都会撞上这道闸，于是系统会话**从头到尾没 ack 过一次**；②`adapter/message/PrivateMsgSessionsAdapter.kt` 的长按 `if (onSessionClick != null || isSystem) false`，系统会话连手动「标为已读」都没有——自动、手动两条路一起断掉。
+  - **改法**：①`ackTo()` 去掉 `isSystemSession` 这道闸，只留「没有游标」与「关掉私信自动已读」两道；`isSystemSession` 字段保留，仍用于不给发送入口、不弹私信拦截提示、不写缺游标日志（字段注释同步改口径）。②长按菜单对系统会话放开，但**只放「标为已读」这一项**——置顶/免打扰/聊天设置/主页都只支持真实用户会话，删除会话还会让官方消息彻底没入口；顺手把 `showSessionMenu()` 改成返回 `Boolean`（系统会话在没有未读时一项都没有，此时不弹空菜单、也不吞掉长按），危险项下标改成拼标签时记下（原来是 `labels.size - 1` 硬算，系统会话只剩一项时会指错）。
+  - **未验证（L2，交人工）**：①真机进「社区中心」/「服务通知」再返回，会话行的未读标记与消息页角标回落、且不反弹；②长按这两条只剩「标为已读」一项，点了确有反应；③普通会话与粉丝团会话的长按菜单项与顺序没有变化。
 - **26.11.30 视频页「发现《歌名》」那一行改成同页的普通信息行（用户截图）**：用户把应用里四处「圆角描边块」截图红框圈出来，说「不符合本应用的视觉风格」，并给参考「这两块照视频卡片做」。其中视频详情页简介上方那行「♪ 发现《歌名》」是公开侧唯一一处。
   - **改前的事实**：`fragment_video_info.xml` 里 `music_entry` 是 `background="?attr/selectableItemBackground"` + `minHeight="@dimen/touch_min"`（48dp）的可点行，本身**没有**卡片或外框；夹在 `timeText` / `bvidText` / `tags` 这三行纯文字（alpha 0.7、12sp）之间，48dp 的整块可点底色在玻璃主题下看起来就是一块胶囊，与邻居不是一类东西。这行是 26.11.29 加 BGM 入口时引入的（f6c4a0d5），历史上从未用过 `MaterialCardView`。
   - **改法**：删掉 `background`，加 `android:alpha="0.7"`（与 timeText / bvidText / tags 同一档），点击反馈改挂 `android:foreground="?android:attr/selectableItemBackground"`——不再铺整块底，但手指按下仍有反馈。`clickable` / `focusable` / `minHeight=@dimen/touch_min` 保留：手表方形小屏上 48dp 仍然要够得着。布局内留了注释说明为什么不再要 background。

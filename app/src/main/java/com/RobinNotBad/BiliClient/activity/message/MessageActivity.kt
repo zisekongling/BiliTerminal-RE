@@ -83,7 +83,13 @@ class MessageActivity : InstanceActivity() {
      */
     private val sessionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) loadSessions(scrollToListTop = true)
+            when (result.resultCode) {
+                RESULT_OK -> loadSessions(scrollToListTop = true)
+                // 26.11.30：会话页把会话读成已读（ack 成功）也回一个码，返回时重拉一次列表。
+                // 不重拉的话，刚读掉的那行未读还停在列表上（两个页面各持一份会话对象，
+                // 那边清零这边看不见），用户看到的就是「点进去也消不掉」。这种返回不滚回顶部。
+                RESULT_FIRST_USER -> loadSessions()
+            }
         }
 
     /**

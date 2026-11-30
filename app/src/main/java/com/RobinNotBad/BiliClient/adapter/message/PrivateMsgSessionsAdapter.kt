@@ -201,15 +201,11 @@ class PrivateMsgSessionsAdapter(
                 }
             }
             holder.itemView.setOnLongClickListener {
-                // 选好友模式下不给长按菜单：置顶/删除会话对「挑个人发消息」没有意义；
-                // 系统会话同样不给：talker_id 是合成的、没有主页可跳，删除还会让官方消息彻底没入口。
-                // 粉丝团会话给菜单（26.11.23）：它的未读原来在 App 里清不掉，靠「标为已读」补上
-                if (onSessionClick != null || isSystem) {
-                    false
-                } else {
-                    showSessionMenu(msgContent)
-                    true
-                }
+                // 选好友模式下不给长按菜单：置顶/删除会话对「挑个人发消息」没有意义。
+                // 粉丝团会话给菜单（26.11.23）：它的未读原来在 App 里清不掉，靠「标为已读」补上。
+                // 系统会话也给了（26.11.30）：社区中心 / 服务通知这两个板块的未读同样消不掉，
+                // 菜单里只放「标为已读」——没有置顶/删除/主页，不会像原来担心的那样自断官方消息入口。
+                if (onSessionClick != null) false else showSessionMenu(msgContent)
             }
         } catch (err: JSONException) {
             Log.e("PrivateMsgUserAdapter", err.toString())
@@ -224,14 +220,19 @@ class PrivateMsgSessionsAdapter(
      * 否则要等下一次整表刷新才看得到标记。同日加「聊天设置」：置顶/免打扰/标为已读
      * 这几件常用的留在这里一键切换，推送、拦截、拉黑这类不常动的收进设置页。
      */
-    private fun showSessionMenu(session: PrivateMsgSession) {
+    private fun showSessionMenu(session: PrivateMsgSession): Boolean {
         // 26.11.23：条目改成「先拼标签再配动作」。原先按下标硬编码 when(0/1/2/else)，
         // 现在「标为已读」只在有未读时出现、粉丝团会话又少两项，按下标会全部错位。
+        // 26.11.30：系统会话只有「标为已读」一项，危险项下标改成拼的时候顺手记，不再用 labels.size-1 硬算。
         val labels = ArrayList<String>(6)
         val actions = ArrayList<() -> Unit>(6)
+        val dangers = mutableSetOf<Int>()
+        // 系统会话（talker_id 由服务端合成）：置顶 / 免打扰 / 聊天设置 / 主页这些接口都只支持真实用户会话，
+        // 删除会话还会让官方消息彻底没入口——所以它只剩「标为已读」这一项。
+        val isSystem = session.isSystem()
 
-        // 粉丝团会话没有「置顶 / 免打扰 / 主页」这三件事：接口都只支持用户会话
-        if (!session.isFanGroup()) {
+        // 粉丝团会话同样没有「置顶 / 免打扰 / 主页」这三件事：接口都只支持用户会话
+        if (!isSystem && !session.isFanGroup()) {
             labels.add(if (session.isTop()) UiText.of("取消置顶") else UiText.of("置顶会话"))
             actions.add { setSessionTop(session, !session.isTop()) }
             labels.add(if (session.isDnd()) UiText.of("取消免打扰") else UiText.of("消息免打扰"))
@@ -244,26 +245,29 @@ class PrivateMsgSessionsAdapter(
         }
         // 单会话的聊天设置（推送 / 置顶 / 免打扰 / 拦截 / 拉黑）。粉丝团会话没有这些接口：
         // get_session_ss、set_push_ss、set_msg_dnd、update_intercept 都写明「仅支持用户会话」。
-        if (!session.isFanGroup()) {
+        if (!isSystem && !session.isFanGroup()) {
             labels.add(UiText.of("聊天设置"))
             actions.add { openChatSettings(session) }
         }
-        labels.add(UiText.of("删除会话"))
-        actions.add { confirmRemoveSession(session) }
-        val dangerIndex = labels.size - 1
-        if (!session.isFanGroup()) {
+        if (!isSystem) {
+            dangers.add(labels.size)
+            labels.add(UiText.of("删除会话"))
+            actions.add { confirmRemoveSession(session) }
             labels.add(UiText.of("查看用户主页"))
             actions.add { BiliTerminal.jumpToUser(context, session.talkerUid) }
         }
+        // 系统会话无未读时一项都没有：不弹空菜单，长按也不吞掉
+        if (labels.isEmpty()) return false
 
         TerminalDialog.menu(
             context = context,
             title = UiText.of("会话操作"),
             items = labels,
-            danger = setOf(dangerIndex)
+            danger = dangers
         ) { which ->
             actions.getOrNull(which)?.invoke()
         }.show()
+        return true
     }
 
     /**

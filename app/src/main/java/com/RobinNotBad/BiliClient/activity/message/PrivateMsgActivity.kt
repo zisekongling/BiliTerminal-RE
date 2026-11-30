@@ -81,9 +81,11 @@ class PrivateMsgActivity : BaseActivity() {
     var animTimer: Timer? = null
 
     /**
-     * 是不是系统会话（UP主小助手 / 系统通知 / 客服…）。
-     * 26.11.23 从 onCreate 的局部变量提成字段：ack 现在有多个调用点（进页面、每次刷新拉到新消息），
-     * 都要按它跳过——系统会话的 talker_id 是服务端合成的，ack 对它没有意义。
+     * 是不是系统会话（社区中心 / 服务通知 / UP主小助手 / 客服…）。
+     *
+     * 26.11.23 从 onCreate 的局部变量提成字段；26.11.30 起它只用来决定「不给发送入口、不弹拦截提示」，
+     * **不再用来跳过 ack**——原以为系统会话的 talker_id 是服务端合成的、ack 对它没有意义，
+     * 实测被证伪，见 [ackTo] 的注释。
      */
     private var isSystemSession = false
 
@@ -151,9 +153,9 @@ class PrivateMsgActivity : BaseActivity() {
                 adapter = PrivateMsgAdapter(list, emoteArray, this)
                 adapter!!.onRecall = { msg -> recallMessage(msg) }
 
-                // 进页面时按消息页传来的游标 ack 一次；系统会话 / 关掉自动已读时 ackTo 内部直接跳过
+                // 进页面时按消息页传来的游标 ack 一次；关掉自动已读时 ackTo 内部直接跳过
                 if (maxSeqno > 0) ackTo(maxSeqno)
-                else if (!isSystemSession) Log.w("PrivateMsgActivity", "缺 max_seqno，跳过自动已读")
+                else Log.w("PrivateMsgActivity", "缺 max_seqno，跳过自动已读")
 
                 runOnUiThread {
                     val manager = CustomLinearManager(this)
@@ -349,11 +351,16 @@ class PrivateMsgActivity : BaseActivity() {
      *
      * 26.11.23：原来调用处恒传 0，而 updateAck 只有 ackSeqno > 0 才拼 &ack_seqno=，
      * 等于一次都没真正 ack 过——设置页那个「私信自动已读」一直空转，会话未读消不掉（#281）。
-     * 系统会话的 talker_id 是服务端合成的，ack 对它没有意义，跳过。
+     *
+     * 26.11.30：这里原来对系统会话直接 return，理由是「talker_id 是服务端合成的，ack 对它没有意义」。
+     * 实测证伪：网页端对「社区中心」（talker_id 尾号 …964）和「服务通知」（…965）这两个合成 id
+     * 发的 update_ack 都是 code 0，带的就是会话自己的 max_seqno 作 ack_seqno。跳过它们的代价
+     * 正是「这两个板块的未读永远消不掉」——所以现在一律 ack，只保留「没有游标」和
+     * 「关掉私信自动已读」两道闸。
      * 失败只打日志、不打扰用户：下次刷新还会再 ack 一次。
      */
     private fun ackTo(seqno: Long) {
-        if (isSystemSession || seqno <= 0) return
+        if (seqno <= 0) return
         if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.PRIVATE_MSG_AUTO_READ_ENABLE, true)) return
         CenterThreadPool.run {
             try {
@@ -361,6 +368,13 @@ class PrivateMsgActivity : BaseActivity() {
                 val ack = PrivateMsgApi.updateAck(uid, sessionType, seqno)
                 if (ack.optInt("code", -1) != 0) {
                     Log.w("PrivateMsgActivity", "自动已读返回 " + ack)
+                } else {
+                    // 26.11.30：真的读掉了就回一个码给消息页，让它返回时重拉一次列表——
+                    // 不重拉的话，刚 ack 掉的那行未读还停在列表上（两页各自持有同一个会话对象，
+                    // 这边改了那边看不见），用户看到的就是「点进去也消不掉」。
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) setResult(RESULT_FIRST_USER)
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("PrivateMsgActivity", "自动已读失败", e)
