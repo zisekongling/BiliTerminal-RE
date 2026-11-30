@@ -1810,6 +1810,15 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **引导里不给假选项**：直播没有「换清晰度」（地址来自直播接口排好的候选表，`switchLiveCandidate()` 才是等价动作），本地文件没有换档，单档视频换档还是同一个源。入口集合由 `PlayerErrorPolicy.guideActions(isOnline, isLive, qualityCount)` 统一决定，别在 Activity 里各判一遍。
 - **诊断日志只留地址轮廓**：诊断串由 `PlayerErrorPolicy.describeContext(...)` 生成（kind / what / extra / online / live / scheme / host / 是否 PCDN / 清晰度 / 登录态），**不写 query 值、签名串、Cookie**——播放地址是带签名的临时凭据，写进日志等于把它交出去；`hostOf()` 会剥掉 userinfo 与端口。
 
+### 7.85 软件增益：百分比 ≠ 幅度，按分贝摊开才听得出（26.11.30）
+
+- **症状**：短视频底栏「音量加/减」每点一次都弹「音量：N%」，数字也确实在变，声音大小却听不出来（控制台 #326），用户自然判断成「按钮坏了」。
+- **算术**：把 `percent / 100` 直接当采样幅度时，5% 一档只有 `20·log10(0.95) ≈ 0.45 dB`；手表小扬声器上人耳要 2~3 dB 才明显。所以「听不出」多半不是链路断，而是每档步子太小。
+- **修法**：`PlayerVolumePolicy.percentToGain` 按 `DYNAMIC_RANGE_DB = 24f` 等分 dB（`10^(-24·(100-p)/100/20)`），0% 单独返回 `0f` 保住「0% 才是真静音」；`gainToPercent` 必须同时写成反函数（`20·log10(gain)`），否则回显滑条会跳格；粗调步长取 10% ⇒ 一档 ≈ 2.4 dB。
+- **原生链路本身不丢音量**：`outputs/ijk-src/ijkmedia/ijksdl/android/ijksdl_aout_android_audiotrack.c` 的 `aout_set_volume` 已挂到 `aout->set_volume`，音频线程每轮 `need_set_volume` 都调 `SDL_Android_AudioTrack_set_volume`（→ `AudioTrack.setStereoVolume`）；OpenSL 同构。怀疑「setVolume 是空实现」时先看这两处，别猜。
+- **换曲线必须迁移旧存档**：同一个百分比在新旧曲线下响度差很多（旧 40% 是 -8 dB，新曲线要 67% 才是 -8 dB）。存档读取统一走 `player/PlayerVolumeStore.kt`，它在版本戳 `player_volume_gain_curve_version` 落后时按 `PlayerVolumePolicy.migrateLinearPercent` 写回响度相同的值；以后任何「读 `player_volume_gain_percent`」的地方都要走它，别直接 `getInt`。
+- **另一种静默无效果**：开了「短视频音量调系统音量」后走 `AudioManager.setStreamVolume`，个别 ROM（勿扰策略生效时）会静默吞掉——不抛异常、读回还是旧值，界面却照旧显示新百分比。凡要求「响度真的变了」的入口，设完都该 `getStreamVolume` 读回校验，不符就退到 App 内增益（`ShortVideoPlayerActivity.systemVolumeBlocked`）。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

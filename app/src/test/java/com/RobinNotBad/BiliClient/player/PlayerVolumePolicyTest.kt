@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.log10
 
 /**
  * 「无极调音」纯逻辑：只测百分比与采样级增益的换算、步进和边界钳制，
@@ -26,10 +27,67 @@ class PlayerVolumePolicyTest {
     }
 
     @Test
-    fun 中间百分比按百等分换算() {
-        assertEquals(0.01f, PlayerVolumePolicy.percentToGain(1), delta)
-        assertEquals(0.5f, PlayerVolumePolicy.percentToGain(50), delta)
-        assertEquals(0.99f, PlayerVolumePolicy.percentToGain(99), delta)
+    fun 中间百分比按分贝等分换算() {
+        // 0~100% 摊在 DYNAMIC_RANGE_DB（24 dB）上：一半是 -12 dB ≈ 0.251，不是线性换算的 0.5
+        assertEquals(0.0649f, PlayerVolumePolicy.percentToGain(1), 1e-4f)
+        assertEquals(0.2512f, PlayerVolumePolicy.percentToGain(50), 1e-4f)
+        assertEquals(0.9727f, PlayerVolumePolicy.percentToGain(99), 1e-4f)
+    }
+
+    @Test
+    fun 粗调一档约二点四分贝细调一档约零点二分贝() {
+        // #326 的回归防线：粗调若退回「线性百分比」（旧 5% 一档只有 0.45 dB）人耳就分辨不出，
+        // 用户看到的是「提示在变、声音没变」。这里锁住两档分贝差，改步长或改曲线都会撞到它。
+        val top = PlayerVolumePolicy.percentToGain(PlayerVolumePolicy.MAX_PERCENT)
+        val coarse = PlayerVolumePolicy.percentToGain(
+            PlayerVolumePolicy.MAX_PERCENT - PlayerVolumePolicy.COARSE_STEP_PERCENT
+        )
+        val coarseDb = 20f * log10(top / coarse)
+        assertEquals(PlayerVolumePolicy.DYNAMIC_RANGE_DB / 10f, coarseDb, 1e-3f)
+        assertTrue("粗调一档要明显大于 1 dB 才听得出（目标 2.4 dB，实际 $coarseDb dB）", coarseDb > 1f)
+
+        val fineDb = 20f * log10(
+            PlayerVolumePolicy.percentToGain(50) / PlayerVolumePolicy.percentToGain(50 - PlayerVolumePolicy.FINE_STEP_PERCENT)
+        )
+        assertEquals(PlayerVolumePolicy.DYNAMIC_RANGE_DB / 100f, fineDb, 1e-3f)
+    }
+
+    @Test
+    fun 增益与百分比互为反函数() {
+        // 反向换算要能还原每一个档位，否则回显滑条会「点一下跳两格」
+        for (percent in 1..PlayerVolumePolicy.MAX_PERCENT) {
+            assertEquals(
+                "percent=$percent",
+                percent,
+                PlayerVolumePolicy.gainToPercent(PlayerVolumePolicy.percentToGain(percent))
+            )
+        }
+    }
+
+    @Test
+    fun 旧线性存档迁移到新曲线时响度不变() {
+        // 旧 40% 是 -8 dB，新曲线要写到 67% 才还是 -8 dB；不迁移就会「更新完声音小一大截」
+        assertEquals(67, PlayerVolumePolicy.migrateLinearPercent(40))
+        assertEquals(75, PlayerVolumePolicy.migrateLinearPercent(50))
+        assertEquals(100, PlayerVolumePolicy.migrateLinearPercent(100))
+        assertEquals(0, PlayerVolumePolicy.migrateLinearPercent(0))
+        // 迁移结果落到新曲线上必须还原出旧增益。比较用分贝而不是幅度：百分比取整到整数最多差半档（0.12 dB），
+        // 而同样的相对误差在高增益处的绝对差会超过 1%，拿固定幅度容差验会误报
+        for (legacy in 10..95) {
+            val expectedGain = legacy / 100f
+            val actualGain = PlayerVolumePolicy.percentToGain(PlayerVolumePolicy.migrateLinearPercent(legacy))
+            val diffDb = 20f * log10(actualGain / expectedGain)
+            assertEquals("legacy=$legacy 相差 $diffDb dB", 0f, diffDb, 0.13f)
+        }
+    }
+
+    @Test
+    fun 旧的极低档位迁移后不会被压成静音() {
+        // 旧 1%~6% 反推会落到 0% 以下，抬到 1%：宁可略响，也不能让「本来就小声」的人升级后无声
+        for (legacy in 1..6) {
+            assertFalse("legacy=$legacy", PlayerVolumePolicy.isMuted(PlayerVolumePolicy.migrateLinearPercent(legacy)))
+        }
+        assertTrue(PlayerVolumePolicy.migrateLinearPercent(0) == 0)
     }
 
     @Test
@@ -50,9 +108,10 @@ class PlayerVolumePolicyTest {
     @Test
     fun 增益反向换算按四舍五入回百分比() {
         assertEquals(0, PlayerVolumePolicy.gainToPercent(0f))
-        assertEquals(42, PlayerVolumePolicy.gainToPercent(0.42f))
+        // 0.42 ≈ -7.5 dB → 69%；0.5 正好 -6 dB → 75%
+        assertEquals(69, PlayerVolumePolicy.gainToPercent(0.42f))
         assertEquals(0, PlayerVolumePolicy.gainToPercent(0.004f))
-        assertEquals(50, PlayerVolumePolicy.gainToPercent(0.5f))
+        assertEquals(75, PlayerVolumePolicy.gainToPercent(0.5f))
         assertEquals(100, PlayerVolumePolicy.gainToPercent(1f))
     }
 
@@ -77,8 +136,8 @@ class PlayerVolumePolicyTest {
 
     @Test
     fun 步进常规加减() {
-        assertEquals(55, PlayerVolumePolicy.step(50, 1))
-        assertEquals(45, PlayerVolumePolicy.step(50, -1))
+        assertEquals(60, PlayerVolumePolicy.step(50, 1))
+        assertEquals(40, PlayerVolumePolicy.step(50, -1))
         assertEquals(51, PlayerVolumePolicy.step(50, 1, PlayerVolumePolicy.FINE_STEP_PERCENT))
         assertEquals(49, PlayerVolumePolicy.step(50, -1, PlayerVolumePolicy.FINE_STEP_PERCENT))
     }
@@ -111,7 +170,8 @@ class PlayerVolumePolicyTest {
     @Test
     fun 双声道增益一致() {
         val pair = PlayerVolumePolicy.gainPair(30)
-        assertEquals(0.3f, pair.first, delta)
+        // 30% 在 24 dB 曲线上是 -16.8 dB ≈ 0.1445
+        assertEquals(0.1445f, pair.first, 1e-4f)
         assertEquals(pair.first, pair.second, delta)
     }
     @Test

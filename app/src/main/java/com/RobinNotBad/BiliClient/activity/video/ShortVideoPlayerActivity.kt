@@ -56,6 +56,7 @@ import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
 import com.RobinNotBad.BiliClient.player.PlayerState
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
+import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.ShortVideoDanmakuPolicy
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceAction
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceRebindPolicy
@@ -92,6 +93,17 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     var screenWidth = 0
     var screenHeight = 0
     internal var isBottomControlVisible = true
+
+    /**
+     * 本次进页面后，是否已经证实「系统媒体音量这条路写了不生效」（见 PageHolder.changeSystemVolume）。
+     *
+     * 少数手表 ROM 上 `setStreamVolume` 会被静默吞掉：不抛异常、读回来还是旧值，
+     * 于是提示里的百分比一直在变、声音却纹丝不动（反馈 #326 的一种可能成因）。
+     * 读回校验一旦发现写不进去就把它置为 true，本页剩下的分页也一律改走 App 内增益——
+     * 这是设备/ROM 的脾气，不该随翻页而变，否则同一页里两个视频的提示口径会打架。
+     */
+    @Volatile
+    internal var systemVolumeBlocked: Boolean = false
 
     /**
      * 本页当前是否在前台（start 之后、stop 之前）。
@@ -727,12 +739,7 @@ class ShortVideoPagerAdapter(
          * 短视频原先调的是**系统媒体音量**（`setStreamVolume` ±1 档），手表上只有很少几档，
          * 20% 一下跳到 33% 调不出细档；这里改走 ijk 的采样级增益，1% 一档，且与长视频手感一致。
          */
-        private var volumeGainPercent: Int = PlayerVolumePolicy.sanitize(
-            SharedPreferencesUtil.getInt(
-                PlayerVolumePolicy.KEY_GAIN_PERCENT,
-                PlayerVolumePolicy.DEFAULT_PERCENT
-            )
-        )
+        private var volumeGainPercent: Int = PlayerVolumeStore.loadPercent()
 
         private var gestureDetector: GestureDetector? = null
         private var scaleGestureDetector: ScaleGestureDetector? = null
@@ -1146,7 +1153,7 @@ class ShortVideoPagerAdapter(
          * 别的应用也一起变。每次按下都现读开关，改完即生效，不用重进页面。
          */
         internal fun changeVolume(addOrCut: Boolean) {
-            if (systemVolumeEnabled()) {
+            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) {
                 changeSystemVolume(addOrCut)
                 return
             }
@@ -1157,11 +1164,18 @@ class ShortVideoPagerAdapter(
             )
             applyVolumeGain(next)
             // 与长视频共用存档键：在短视频里调完，回到长视频播放器也是同一档
-            SharedPreferencesUtil.putInt(PlayerVolumePolicy.KEY_GAIN_PERCENT, next)
+            PlayerVolumeStore.storePercent(next)
             showVolumePercent(next)
         }
 
-        /** 开关打开时走这条路：直接改系统媒体音量，一档就是系统的一档。 */
+        /**
+         * 开关打开时走这条路：直接改系统媒体音量，一档就是系统的一档。
+         *
+         * 改完必须读回校验：个别手表 ROM 会静默丢弃 `setStreamVolume`（常见于勿扰/免打扰策略生效时），
+         * 不抛异常、也不改音量。这时如果照旧显示新百分比，用户看到的就是「提示在变、声音不变」。
+         * 读回不符就把本页钉在 App 内增益模式（[ShortVideoPlayerActivity.systemVolumeBlocked]），并按一档粗调把增益调一级，
+         * 让这次按键当下就有变化——首按生效，不用再点一次。
+         */
         private fun changeSystemVolume(addOrCut: Boolean) {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             if (max <= 0) return
@@ -1170,7 +1184,24 @@ class ShortVideoPagerAdapter(
             if (next != current) {
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
             }
-            showVolumePercent(PlayerVolumePolicy.streamPercent(next, max))
+            val applied = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            if (next != current && applied != next) {
+                Log.w(
+                    "ShortVideoVolume",
+                    "系统媒体音量写入无效：目标 $next / $max，读回 $applied；本页改用 App 内增益"
+                )
+                activity.systemVolumeBlocked = true
+                val gainPercent = PlayerVolumePolicy.step(
+                    volumeGainPercent,
+                    if (addOrCut) 1 else -1,
+                    PlayerVolumePolicy.COARSE_STEP_PERCENT
+                )
+                applyVolumeGain(gainPercent)
+                PlayerVolumeStore.storePercent(gainPercent)
+                showVolumePercent(gainPercent)
+                return
+            }
+            showVolumePercent(PlayerVolumePolicy.streamPercent(applied, max))
         }
 
         /** 音量提示条：显示 3 秒后自动收起（两种模式共用）。 */
@@ -1193,7 +1224,7 @@ class ShortVideoPagerAdapter(
          * App 增益模式读的是存档的增益值。显示时按当前模式取，与按下音量键的实际效果一致。
          */
         internal fun volumePercent(): Int {
-            if (systemVolumeEnabled()) {
+            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) {
                 val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                 if (max <= 0) return 0
                 return PlayerVolumePolicy.streamPercent(
@@ -1212,19 +1243,14 @@ class ShortVideoPagerAdapter(
 
         /** 起播时把存档增益打到新播放器上（每个分页 holder 各自一份播放器）。 */
         private fun applyStoredVolumeGain() {
-            if (systemVolumeEnabled()) {
+            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) {
                 // 系统音量模式下 App 增益固定满格：否则「系统 100% × 上次在 App 里调到 40%」
                 // 会变成双重衰减，用户把系统音量拉满还是小声。存档里的增益不动——切回
                 // 「App 内增益」模式时照旧按用户上次填的值走。
                 applyVolumeGain(PlayerVolumePolicy.MAX_PERCENT)
                 return
             }
-            volumeGainPercent = PlayerVolumePolicy.sanitize(
-                SharedPreferencesUtil.getInt(
-                    PlayerVolumePolicy.KEY_GAIN_PERCENT,
-                    PlayerVolumePolicy.DEFAULT_PERCENT
-                )
-            )
+            volumeGainPercent = PlayerVolumeStore.loadPercent()
             applyVolumeGain(volumeGainPercent)
         }
 

@@ -122,6 +122,7 @@ import com.RobinNotBad.BiliClient.player.QualityAccessPolicy
 import com.RobinNotBad.BiliClient.player.LocalAudioTrackPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
+import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.player.SkipOpEdPrefs
 import com.RobinNotBad.BiliClient.player.SkipOpEdPolicy
@@ -5137,12 +5138,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * [PlayerVolumePolicy.sanitize] 钳到 0~100 再用于播放。
      */
     private fun initVolumePanel() {
-        volumeGainPercent = PlayerVolumePolicy.sanitize(
-            SharedPreferencesUtil.getInt(
-                PlayerVolumePolicy.KEY_GAIN_PERCENT,
-                PlayerVolumePolicy.DEFAULT_PERCENT
-            )
-        )
+        // 走 PlayerVolumeStore：旧线性曲线下的存档会在这里按响度不变迁移到分贝曲线
+        volumeGainPercent = PlayerVolumeStore.loadPercent()
         text_volume_title.text = UiText.of("无极调音")
         seekbar_volume.max = PlayerVolumePolicy.MAX_PERCENT
         syncVolumePanel()
@@ -5280,7 +5277,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 落盘当前百分比。拖动过程中不写，松手/关闭面板时各写一次。 */
     private fun persistVolumeGain() {
-        SharedPreferencesUtil.putInt(PlayerVolumePolicy.KEY_GAIN_PERCENT, volumeGainPercent)
+        PlayerVolumeStore.storePercent(volumeGainPercent)
         audioDiagLog("gain-saved")
     }
 
