@@ -181,15 +181,21 @@
             android:textSize="12sp" />
 
         <!-- 背景音乐：UGC 稿件挂了 BGM 才有这一行；数据来自 x/player/wbi/v2 的 bgm_info
-             （字段口径见公开快照 bilibili-API/docs/video/player.md） -->
+             （字段口径见公开快照 bilibili-API/docs/video/player.md）。
+
+             26.11.30：这一行以前带 background=?attr/selectableItemBackground + minHeight=touch_min，
+             在玻璃主题下会连同一块可点区域一起铺成一颗圆角块，夹在 timeText / bvidText / tags
+             这几行纯文字之间像个按钮。现在按同页其他信息行处理：alpha 0.7、只有前置音符图标，
+             点击反馈改用 foreground，不再画出整块底；minHeight 保留，手表上仍要够得着。 -->
         <LinearLayout
             android:id="@+id/music_entry"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="?attr/selectableItemBackground"
+            android:alpha="0.7"
             android:clickable="true"
             android:focusable="true"
+            android:foreground="?android:attr/selectableItemBackground"
             android:gravity="center_vertical"
             android:minHeight="@dimen/touch_min"
             android:orientation="horizontal"

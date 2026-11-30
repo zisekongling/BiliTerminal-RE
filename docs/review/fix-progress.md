@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 视频页「发现《歌名》」那一行改成同页的普通信息行（用户截图）**：用户把应用里四处「圆角描边块」截图红框圈出来，说「不符合本应用的视觉风格」，并给参考「这两块照视频卡片做」。其中视频详情页简介上方那行「♪ 发现《歌名》」是公开侧唯一一处。
+  - **改前的事实**：`fragment_video_info.xml` 里 `music_entry` 是 `background="?attr/selectableItemBackground"` + `minHeight="@dimen/touch_min"`（48dp）的可点行，本身**没有**卡片或外框；夹在 `timeText` / `bvidText` / `tags` 这三行纯文字（alpha 0.7、12sp）之间，48dp 的整块可点底色在玻璃主题下看起来就是一块胶囊，与邻居不是一类东西。这行是 26.11.29 加 BGM 入口时引入的（f6c4a0d5），历史上从未用过 `MaterialCardView`。
+  - **改法**：删掉 `background`，加 `android:alpha="0.7"`（与 timeText / bvidText / tags 同一档），点击反馈改挂 `android:foreground="?android:attr/selectableItemBackground"`——不再铺整块底，但手指按下仍有反馈。`clickable` / `focusable` / `minHeight=@dimen/touch_min` 保留：手表方形小屏上 48dp 仍然要够得着。布局内留了注释说明为什么不再要 background。
+  - **未改动**：文字仍是「发现《歌名》」+ 前置音符图标（`uitext_videoinfofragment_036` 与 `a11y_music_entry` 一个字没动），点击照旧 `OptionalFeatures.openMusicDetail`，静态检查里 `loadMusicEntry` 一行未改。
+  - **同批另外三处（玩具广场列表、音乐详情页视频列表、视频页玩具入口按钮）都在私有实现里**，改动口径与验证记录见私有仓 `README.md`；公开侧只动了这一处布局。
+  - **未验证（L2，交人工）**：①视频页那行「♪ 发现《歌名》」与上面的 BV 号 / 标签行看起来是一类（同淡、无整块底）；②点它仍有按下反馈、仍能进音乐详情页；③不会因为 alpha 0.7 让文字淡到看不清。
+
 - **26.11.30 外链新增「创作玩具（toy）」一类：链接认得出，公开构建落到浏览器（用户要求）**：用户先给 6 份抓包要求「抓一下全链路逻辑，之后写成一篇可操作的文档」，同时要求「使终端可以打开应用内外的 toy 链接」。用户三项裁决：①全链路文档与页面实现都放私有仓（接口结论属逆向产物），公开仓只留路由与门面；②终端做内置玩具详情页、并且广场/分区/收藏浏览页也做，视频页同样露出玩具入口；③明接受「公开构建（无私有注入）点 toy 链接只跳系统浏览器」这一后果。
   - **改前的事实**：`GetIntentActivity` 与 `DeepLinkRoute` 都不认识 `/toy/` / `/btoy/`，站内玩具链接一律落到「暂时无法识别这个链接」；全仓 `grep toy` 只有 `toys`/`toybox` 之类无关命中。
   - **改法（公开侧）**：①`util/DeepLinkRoute.kt` 新增 `Target.Toy(url)`（**只带原始 URL，不拆 slug**——详情页要拿整条链接去开实例），主站路径分支 `/toy/<slug>/…` 与 `/btoy/…` 都归到它；②新增拆 `bilibili://browser?url=` 壳的分支 `unwrapBrowser`（官方 H5 在 App 内跳站内页面一律包这层，只拆一层防递归，拆完照过白名单）；③`util/DeepLinkDispatcher.kt` 的 Toy 分支先问门面 `OptionalFeatures.openToyFromUrl()`，私有实现不在场就 `openExternally()` 交给系统浏览器（**不套 `fallbackToBrowser` 开关**：这条链接是认得的，只是没有内置页面）；`openExternally()` 用 `queryIntentActivities` 排除本应用再 `setPackage`，避开 `GetIntentActivity` 注册的无限定 http/https 造成的自命中（反馈 #322）；④`util/DeepLinkPolicy.kt` 放行玩具实例域 `bilibilitoy.com` 及其子域（`TOY_HOSTS` / `isToyHost`），路由侧只接该域的 `/toy/<slug>/…`，别的路径不认；⑤`util/OptionalFeatures.kt` 新增 `openToyFromUrl(context, url)` 与 `attachToyEntry(container, anchor, aid, bvid)` 两个门面，公开构建都是空操作/返回 false；⑥`activity/video/info/VideoInfoFragment.kt` 在视频详情页动作行容器上调用 `attachToyEntry`（有没有玩具由私有侧自己查，查不到什么都不做）。
