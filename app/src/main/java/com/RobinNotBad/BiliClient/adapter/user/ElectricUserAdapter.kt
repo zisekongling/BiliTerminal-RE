@@ -11,7 +11,6 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.ElectricUser
 import com.RobinNotBad.BiliClient.util.GlideUtil
-import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
 
@@ -30,7 +29,12 @@ class ElectricUserAdapter(
 
         holder.userName.text = user.uname
 
-        Glide.with(context)
+        // 26.11.30 崩溃 #435/#424（`You cannot start a load for a destroyed activity`，OPPO OWW231）：
+        // 堆栈走的是 RecyclerView 的 GapWorker 预取（prefetchPositionWithDeadline → bindViewHolder），
+        // 页面 finish 后预取任务还在队列里，这里一 bind 就撞上 Glide 的 assertNotDestroyed。
+        // 改走 GlideUtil.with(view)：宿主 Activity 还活着就绑它的生命周期，已销毁 / 正在 finish 时
+        // 回落 Application 级，与 EmoteActivity、UserListAdapter 同一套防护。
+        GlideUtil.with(holder.userAvatar)
             .asDrawable()
             .load(GlideUtil.url(user.avatar))
             .apply(GlideUtil.thumbOptionsCover(holder.userAvatar))
