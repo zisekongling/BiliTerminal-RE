@@ -18,6 +18,27 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 播放器双指缩放把 NaN 写进 scaleX 直接崩（控制台崩溃 #437 / #438）**：两台 PA03、26.11.23，同一条 `java.lang.IllegalArgumentException: Cannot set 'scaleX' to Float.NaN`，栈在 `ViewScaleGestureListener.onScale(ViewScaleGestureListener.kt:56)` ← `PlayerActivity.dispatchTouchEvent(PlayerActivity.kt:5307)`。
+  - **改前的事实**：`onScale` 把 `clampScale(scale * detector.scaleFactor)` 的结果直接给 `view.scaleX`；而 `player/PlayerGesturePolicies.kt:46` 是 `fun clampScale(scale: Float): Float = max(MIN_SCALE, min(MAX_SCALE, scale))`。Kotlin 的 `min`/`max` 落在 `Math.min`/`Math.max` 上，**任一侧是 NaN 就原样返回 NaN**，所以夹取在 NaN 面前等于没做。NaN 的来源是 ScaleGestureDetector 的 `scaleFactor`：两指落点重合（双指距离 0）时算出来是 `0/0`。
+  - **改法**：`clampScale` 先判 `scale.isNaN()` → 回落 `MIN_SCALE`（即 1 倍），其余照旧夹到 [1f, 5f]。单测 `缩放比例是NaN时回落一倍`、`无穷大按上下限夹取`（±∞ 分别压到 5f / 1f）两例。
+  - **文档**：本条台账。
+  - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（49s），standard + coexist 两个 flavor 均出包；345 个 suite / **3796 用例 / 0 失败 / 0 错误**（本轮新增 NaN 与 ±∞ 两例）。
+  - **未验证（L2，交人工）**：①播放器里双指缩放正常放大/缩小、松手回弹与从前一致；②两指落点重合（先并拢再张开）不再闪退；③缩放到上限 5 倍、下限 1 倍时继续捏合不抖。
+
+- **26.11.30 发电榜头像在页面销毁后仍起 Glide 加载（控制台崩溃 #435 / #424）**：OPPO OWW231 / OW20W1，26.11.23 及更早，`java.lang.IllegalArgumentException: You cannot start a load for a destroyed activity`，栈 @ `RequestManagerRetriever.assertNotDestroyed(RequestManagerRetriever.java:236)` ← `Glide.with(Glide.java:545)` ← `ElectricUserAdapter.onBindViewHolder(ElectricUserAdapter.java:33)`。
+  - **改前的事实**：`adapter/user/ElectricUserAdapter.kt` 的 `onBindViewHolder` 直接 `Glide.with(context)`，而 `context` 就是 Activity。完整栈里 bind 的调用方是 `Recycler.tryBindViewHolderByDeadline` ← **`GapWorker.prefetchPositionWithDeadline`**，也就是「页面已经销毁、预取任务还在主线程队列里跑」，不是用户正在看这一行——所以只判 `isDestroyed` 拦不住（判完到真正发起加载之间还有窗口），要换的是取 `RequestManager` 的入口。
+  - **改法**：改走 `util/GlideUtil.java:283` 的 `GlideUtil.with(View)`——它在主线程上找宿主 Activity，找到且未 finishing / 未 destroyed 才 `Glide.with(activity)`，否则回落应用级 Context；顺带比 `Glide.with(view)` 快（后者要在 Fragment 树里逐层找宿主，列表 bind 热路径上不合适）。随后链路 `.asDrawable().load(...).apply(...).transition(...).into(holder.userAvatar)` 不变；`import com.bumptech.glide.Glide` 随之为空，已删。同套路先例：`EmoteActivity.kt:268`（#356）、`UserListAdapter`。
+  - **文档**：本条台账。
+  - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（49s），standard + coexist 两个 flavor 均出包；345 个 suite / **3796 用例 / 0 失败 / 0 错误**（本轮新增 NaN 与 ±∞ 两例）。
+  - **未验证（L2，交人工）**：①进「我的 → 充电/发电榜」列表，头像照常加载；②快速进出该页多次、列表滚快些，不再出现 destroyed activity 崩溃（崩溃本身是概率性，只能多看几次）。
+
+- **26.11.30 视频详情「转发给好友」在回传时 Fragment 已 detach（控制台崩溃 #436 / #420）**：XTC Z8，26.11.23，`java.lang.IllegalStateException: Fragment v{...} (...) not attached to a context.`，栈 @ `VideoInfoFragment.sendVideoToFriend$lambda$7$lambda$5(VideoInfoFragment.kt:216)`。
+  - **改前的事实**：`sendVideoToFriend(uid, name)` 里写死 `ShareSheet.sendLinkToFriend(requireContext(), ...)`。它的触发方是 `chooseFriendLauncher` 的`registerForActivityResult` 回调（同文件 170–178 行）：用户点「转发给好友」→ 起选人页 → 在选人页里退到后台 / 被系统回收时 Fragment 可能已 detach，回调仍会回来，`requireContext()` 这时就抛。
+  - **改法**：先取 `val hostContext = context ?: BiliTerminal.context ?: return`，再传 `hostContext`。`ShareSheet.sendLinkToFriend(context: Context, ...)`（`util/ShareSheet.kt:49`）内部只拿 Context 取字符串、写剪贴板、发私信，不碰窗口，所以 Fragment 的 Context 取不到时用应用级 Context 完全够用；两个都空则直接放弃这次转发（比崩掉合理）。
+  - **文档**：本条台账。
+  - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（49s），standard + coexist 两个 flavor 均出包；345 个 suite / **3796 用例 / 0 失败 / 0 错误**（本轮新增 NaN 与 ±∞ 两例）。
+  - **未验证（L2，交人工）**：①正常「转发给好友」仍能把视频私信发出去、成功提示照旧；②在选人页把应用切后台再回来选人，不再闪退。
+
 - **26.11.30 关于页「联系方式」拆卡：QQ 群独立成卡 + 新增「旧聊群」卡，点一下复制群号（用户需求）**：用户原话「加入新的联系方式-旧聊群，群号GRP-A9TZLX」「QQ群的卡片也独立出来，点击QQ卡片QQ复制群号」，并补充「点击这个卡片就复制群号并提示已经复制」。
   - **改前的事实**：联系方式只有 `activity_setting_about.xml` 里一张**无 id 的合并卡**（一个 TextView 渲染 `@string/about_group`），「交流群：1129816758」是那段文案的最后一行，整张卡都点不动；`strings.xml:11` 的 `about_group` 把官网、地区预警、群号挤在同一段里。
   - **改法**：①布局拆成三张卡——官网卡（保留 URL 与「福建/河南/黑龙江可能打不开」的地区预警）+ `@id/qq_group_entry`（QQ 交流群 1129816758）+ `@id/legacy_group_entry`（旧聊群 GRP-A9TZLX），后两张同构：标题 13sp 粗体 / 群号 12sp / 「点按复制群号」11sp（alpha 0.8），都居中、卡片间距 6dp；②`AboutActivity` 新增 `bindGroupCopyCard(cardId, numberRes)`，点按即 `StringUtil.copyText(this, number)` 写剪贴板、再 `MsgUtil.showMsg("群号已复制")`；③6 条文案进 `strings.xml`（`about_qq_group_title` / `about_qq_group_number` / `about_legacy_group_title` / `about_legacy_group_number` / `about_group_copy_tip` / `about_group_copied`），两个群号各只在一条 `translatable="false"` 字符串里写一次，`about_group` 去掉末尾「交流群：1129816758」那行。
