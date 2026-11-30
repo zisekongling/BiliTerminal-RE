@@ -104,3 +104,20 @@ GIT_SSH_COMMAND='ssh -i /path/to/key -p 443 -o IdentitiesOnly=yes' \
   `aegis vault update -n <credential> --body-inspection warn` → 发完改回 `block`。
 - 只打 tag 就够：**别**再额外 dispatch `build-release.yml`，tag 推送与 dispatch 的
   `concurrency.group` 不同，会并发跑两个发版。
+
+## 官网静态部分的部署（Netlify）
+
+发版后跑站点仓库的 `python tools/sync-release.py`（`--check` 只看不写），再 push 到
+`PurpleEthereality/BiliTerminal-RE_web` 的 `main`，Netlify 自动部署。站点仓库另有
+`.github/workflows/sync-release.yml` 每天北京时间 02:20 兜底同步，但它同样只提交仓库、
+靠 Netlify 部署，修不好下面这个问题。
+
+**2026-12-01 实测：Netlify 自动部署已停摆**——线上静态页面停在 `26.11.23`，26.11.30 与
+26.12.01 两次推送都没生效（`bd4613f` 那次为「触发 Netlify 重新部署」推的空提交同样无效）。
+判断口径：线上 `/api/release` 是 Netlify 函数、动态取 GitHub，仍会返回新 tag（26.12.01 那次
+就返回了）；而 `changelog.html` / `index.html` 的版本位还是旧版，说明仓库内容没问题，是
+Netlify 侧没有部署。
+
+排查顺序：Netlify 面板 → 该站点 → Deploys，看最近几次是否 Build failed、额度是否用完、
+仓库连接是否被撤。本机没有 Netlify CLI，也没有登录态与令牌，agent 这边无法自行触发部署。
+修好之前发版照常同步站点仓库即可，别再反复推空提交尝试触发。
