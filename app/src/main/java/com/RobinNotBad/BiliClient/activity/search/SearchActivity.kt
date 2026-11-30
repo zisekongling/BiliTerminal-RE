@@ -340,9 +340,19 @@ class SearchActivity : InstanceActivity() {
         }
     }
 
+    /**
+     * 长按搜索按钮：把输入框里的内容当「链接或 ID」打开，而不是去搜索。
+     *
+     * 26.11.30 起不再只认 BV 号与 http(s) 链接——`bilibili://` 原生 scheme、省掉协议的短链、
+     * `【标题-哔哩哔哩】 https://b23.tv/…` 这种整段分享文案都认，解析与跳转复用外部深链入口那一套
+     * （DeepLinkInput → DeepLinkRoute → DeepLinkDispatcher）。一个都认不出时提示一次，
+     * 不再像以前那样按下去毫无反应。
+     */
     fun jumpToTargetId(view: View): Boolean {
         val text = keywordInput.text.toString()
-        LinkUrlUtil.handleId(this, text)
+        if (!LinkUrlUtil.handleId(this, text)) {
+            MsgUtil.showMsgLong(UiText.of("这里没有可打开的链接或 ID"))
+        }
         return true
     }
 

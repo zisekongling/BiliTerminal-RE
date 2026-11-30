@@ -481,6 +481,7 @@ object UiText {
         "哔" to R.string.uitext_writereplyactivity_021,
         "撅" to R.string.uitext_searchactivity_007,
         "纳西妲" to R.string.uitext_searchactivity_008,
+        "这里没有可打开的链接或 ID" to R.string.uitext_searchactivity_013,
         "收藏夹" to R.string.uitext_favoritevideolistactivity_011,
         "debug-收藏夹排序" to R.string.uitext_favoritevideolistactivity_012,
         "退出多选" to R.string.uitext_favoritevideolistactivity_013,

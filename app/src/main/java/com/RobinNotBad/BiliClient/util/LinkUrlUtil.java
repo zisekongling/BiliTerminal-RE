@@ -106,28 +106,45 @@ public class LinkUrlUtil {
         return DeepLinkDispatcher.open(context, text, fallbackToBrowser);
     }
 
-    public static void handleId(Context context, String text) {
+    /**
+     * 搜索框长按的「识别并跳转」。
+     *
+     * 顺序是**链接优先、裸 ID 兜底**：先用 [DeepLinkInput] 从整段文本里抠出链接（bilibili:// 原生 scheme、
+     * 带协议 / 省掉协议的站内地址与短链、`【标题-哔哩哔哩】 https://b23.tv/…` 这种分享文案），
+     * 交 [DeepLinkDispatcher] 走与外部深链入口同一套路由；抠不出链接才退回裸 ID（BV / av / cv / uid）。
+     *
+     * 26.11.30 之前这里先抠 BV 号、链接那条正则只认 `(https?|ftp|file)://`，于是
+     * `bilibili://space/123`、`b23.tv/xxx`、带中文的整段分享文案粘进搜索框都**毫无反应、也没有提示**。
+     *
+     * @return true = 已跳转（或已交给短链解析 / 系统浏览器）；false = 这段文本里没有可识别的目标
+     */
+    public static boolean handleId(Context context, String text) {
+        String link = DeepLinkInput.extractLink(text);
+        // 传 true：这是页面内的长按入口，认不出的站外网址交系统浏览器（与改动前的两参版本行为一致）
+        if (link != null && handleWebURL(context, link, true)) return true;
+
         Pair<String, Integer> parse = parseId(text);
-        if (parse != null) {
-            String val = parse.first;
-            int type = parse.second;
-            switch (type) {
-                case TYPE_BVID:
-                    TerminalContext.getInstance().enterVideoDetailPage(context, val);
-                    break;
-                case TYPE_AVID:
-                    TerminalContext.getInstance().enterVideoDetailPage(context, Long.parseLong(val.replace("av", "")));
-                    break;
-                case TYPE_CVID:
-                    TerminalContext.getInstance().enterArticleDetailPage(context, Long.parseLong(val.replace("cv", "")));
-                    break;
-                case TYPE_UID:
-                    BiliTerminal.jumpToUser(context, Long.parseLong(val.replaceFirst("(?i)^uid", "")));
-                    break;
-                case TYPE_WEB_URL:
-                    handleWebURL(context, val);
-                    break;
-            }
+        if (parse == null) return false;
+
+        String val = parse.first;
+        int type = parse.second;
+        switch (type) {
+            case TYPE_BVID:
+                TerminalContext.getInstance().enterVideoDetailPage(context, val);
+                return true;
+            case TYPE_AVID:
+                TerminalContext.getInstance().enterVideoDetailPage(context, Long.parseLong(val.replace("av", "")));
+                return true;
+            case TYPE_CVID:
+                TerminalContext.getInstance().enterArticleDetailPage(context, Long.parseLong(val.replace("cv", "")));
+                return true;
+            case TYPE_UID:
+                BiliTerminal.jumpToUser(context, Long.parseLong(val.replaceFirst("(?i)^uid", "")));
+                return true;
+            case TYPE_WEB_URL:
+                return handleWebURL(context, val, true);
+            default:
+                return false;
         }
     }
 

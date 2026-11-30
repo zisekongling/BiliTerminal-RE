@@ -1768,6 +1768,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **创作玩具（toy）链接：公开构建的落点是浏览器，这是既定行为（26.11.30）**：`/toy/<slug>/index.html`（单个玩具）与 `/btoy/…`（广场 / 收藏 / 搜索）都由 `DeepLinkRoute.Target.Toy(url)` 承接，**只带原始 URL、不拆 slug**——详情页要拿整条链接去开实例。Dispatcher 先问门面 `OptionalFeatures.openToyFromUrl()`，私有实现不在场（公开构建）就用 `openExternally()` 交给系统浏览器，**不套 `fallbackToBrowser` 那个开关**：这条链接是认得的，只是没有内置页面，把用户甩到浏览器至少还能玩；与上一条「认不出就提示」不冲突，那是给**不认识**的链接定的。`openExternally()` 必须排除本应用自己（`GetIntentActivity` 注册了不带 host 限定的 http/https，直接 ACTION_VIEW 会命中自己，就是反馈 #322），做法是 `queryIntentActivities` 挑一个非本应用的处理者再 `setPackage`。
 - **玩具实例域 `bilibilitoy.com` 单独放行，且只接 `/toy/<slug>/…`（26.11.30）**：单个玩具真正跑起来的页面在实例域 `https://www.bilibilitoy.com/toy/<slug>/<id>-v<ver>/index.html`，用户从网页里复制、分享出来的多半是这一条（站内 `/toy/<slug>/` 只是外壳页）。`DeepLinkPolicy.TOY_HOSTS` 放行该域及其子域，`resolveWeb` 在进 `resolveMainSitePath` 之前先拦一道：**只有首段是 `toy` 且第二段非空才算玩具**——这个域上没有视频页、直播间，不拦的话 `/video/BV…` 会顺着主站的路径规则落到别的详情页。实例地址自带 `<id>-v<ver>`，玩具详情页不用再抓外壳页就能拿到 id。
 
+### 7.81 搜索框长按「识别链接」：先把文本抠成 URL，再复用深链那一套（26.11.30 新增）
+
+- **这条入口以前只认 ID 与带协议的网址**：`SearchActivity.jumpToTargetId` 只调 `LinkUrlUtil.handleId`，而后者先 `parseId` 抠 BV / av / cv / uid，最后才用一条 `(https?|ftp|file)://…` 正则当链接，`handleId` 还是 `void`——抠不到就**一声不响**。于是 `bilibili://space/123`（App 自己分享出去的原生 scheme）、分享文案里省掉协议的 `b23.tv/xxx`、整段带中文的分享文案，粘进搜索框按长按全都毫无反应。
+- **多一层纯函数 `util/DeepLinkInput.kt`**：`extractLink(text)` 只回答「这段文本里第一条链接是什么」，按 `bilibili://` → `http(s)://` → 省协议域名三级找，返回**补好协议的完整 URL**。它不碰 Android API、不联网，所以 `DeepLinkInputTest` 能全量覆盖；判断指向哪个页面仍是 `DeepLinkRoute` 的事，别把路由规则搬进来。
+- **文本边界一次定死（`ENDER_CHARS`）**：空白、引号、尖括号、成对括号、中文（`\u4E00-\u9FFF`）、全角标点（`\uFF00-\uFFEF`）、CJK 标点（`\u3000-\u303F`，`【】（）` 都在这一类）都算「链接到此结束」。这样 `看这个https://b23.tv/abc好笑` 不会把中文吃进 URL，`（https://b23.tv/abc）` 断在括号处。句末的英文标点（`. , ; : ! ?` 与引号）由 `trimTail` 去掉——它们不放进 `ENDER_CHARS`，因为域名里本来就有点。
+- **省协议形态要防仿冒**：`BARE_LINK` 前面强制 `(?:^|[^A-Za-z0-9._-])`，`evilbilibili.com/video/BV…` 里的 `bilibili.com` 前面紧贴字母，判不成站内地址；`m.bilibili.com` 是合法子域，照常认。域名集合必须与 `DeepLinkPolicy` 一致（短链 5 域 + 主站 + `bilibilitoy.com`），**别在 Input 里另开一套**，否则又会出现「判定说收、识别抠不出来」。
+- **站外网址照样返回，是否进站内由调用方判**：长按入口保持既有行为——认不出的站外链接仍交系统浏览器，所以 `extractLink` 不按域名过滤 http(s)；要不要进站内路由由 `DeepLinkDispatcher` 决定。
+- **`handleId` 返回 boolean，且链接优先、裸 ID 兜底**：先 `extractLink` 拿到链接就交 Dispatcher（与外部点链接进来的入口同一套），拿不到再退回 `parseId` 的 BV / av / cv / uid 分支，各分支 `return true/false`。`SearchActivity` 在 false 时提示「这里没有可打开的链接或 ID」。**裸 BV 号必须让 `extractLink` 返回 null**，否则它会抢在 `parseId` 前面、或者被当成省协议的域名。
+- **单测在 `DeepLinkInputTest`（17 例）**：改 `ENDER_CHARS` 或 `BARE_LINK` 的判据先跑它——那里钉住了中文断句、括号、句末标点、查询串保留、大小写、分享文案、省协议、仿冒域与裸 ID 返回 null。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

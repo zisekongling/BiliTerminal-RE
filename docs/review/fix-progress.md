@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 搜索框长按从「只认 ID」升级成「认所有可打开的链接」（用户要求）**：用户原话「原有的搜索框长按识别BV号升级为识别所有可识别链接并跳转」。旧实现只把输入抠成 BV / av / cv / uid 号，网址那条正则要求带 `(https?|ftp|file)://`，于是 `bilibili://video/BV…`、省协议的 `b23.tv/xxx`、整段分享文案（`【标题】 https://b23.tv/xxx`）三种都认不出，而且认不出时完全静默——按下去什么都不发生。
+  - **改法**：新增纯函数 `util/DeepLinkInput.kt`（`@JvmStatic fun extractLink(text: String?): String?`），按 原生 scheme → 带协议网址 → 省协议域名 的顺序抠出第一条链接，省协议形态补 `https://`；`LinkUrlUtil.handleId` 由 `void` 改成 `boolean`，先试这条链接、失败再退回原来的 BV / av / cv / uid 解析；`SearchActivity.jumpToTargetId` 在两者都失败时提示「这里没有可打开的链接或 ID」（新增 `uitext_searchactivity_013`，`UiText` 同步登记）。
+  - **边界**：链接结束位置由 `ENDER_CHARS` 决定（空白、引号、尖括号、成对括号、中日韩文字与全角标点），所以「看这个https://b23.tv/abc好笑」不会把中文吞进 URL；省协议形态前置 `(?:^|[^A-Za-z0-9._-])` 挡住 `evilbilibili.com` 这类仿冒，域名集合与 `DeepLinkPolicy` 保持一致（主站 + 5 个短链域 + bilibilitoy.com）。
+  - **验证（L0）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，343 个 suite / 3760 用例 / 0 失败 / 0 错误，两个 flavor 各出 4 个 APK；新增 `util/DeepLinkInputTest` 17 例全绿。
+  - **未验证（L2，交人工）**：①长按搜索框里的一条 b23.tv 短链或整段分享文案，是否直接落到对应页面；②长按纯文字（如「猫猫」）时是否弹出「这里没有可打开的链接或 ID」；③长按裸 BV 号仍跳视频页、输入「普通关键词」仍照常走搜索（旧行为不许退化）。
 - **26.11.30 系统会话「社区中心」「服务通知」的未读消不掉：ackTo 不该跳过合成 talker_id（用户报障，附 web 侧 HAR）**：用户报「这俩板块的消息依旧消除不掉」，并给了抓包（2026-11-25 抓 message.bilibili.com）。对照网页端：对这两个合成 `talker_id`（尾号 …964 / …965，`session_type=1`）发的 `session_svr/update_ack` 都是 `code:0`，`ack_seqno` 用的就是会话自己的 `max_seqno`——说明**这个接口对系统会话是有效的**，此前「合成 id 的 ack 没有意义」的判断是错的。
   - **根因（两处，同一件事）**：①`activity/message/PrivateMsgActivity.kt` 的 `ackTo()` 首行是 `if (isSystemSession || seqno <= 0) return`，进页面（`onCreate` 里 `if (maxSeqno > 0) ackTo(maxSeqno)`）与每次刷新拉到新消息都会撞上这道闸，于是系统会话**从头到尾没 ack 过一次**；②`adapter/message/PrivateMsgSessionsAdapter.kt` 的长按 `if (onSessionClick != null || isSystem) false`，系统会话连手动「标为已读」都没有——自动、手动两条路一起断掉。
   - **改法**：①`ackTo()` 去掉 `isSystemSession` 这道闸，只留「没有游标」与「关掉私信自动已读」两道；`isSystemSession` 字段保留，仍用于不给发送入口、不弹私信拦截提示、不写缺游标日志（字段注释同步改口径）。②长按菜单对系统会话放开，但**只放「标为已读」这一项**——置顶/免打扰/聊天设置/主页都只支持真实用户会话，删除会话还会让官方消息彻底没入口；顺手把 `showSessionMenu()` 改成返回 `Boolean`（系统会话在没有未读时一项都没有，此时不弹空菜单、也不吞掉长按），危险项下标改成拼标签时记下（原来是 `labels.size - 1` 硬算，系统会话只剩一项时会指错）。

@@ -2173,6 +2173,7 @@
     <string name="uitext_writereplyactivity_021">哔</string>
     <string name="uitext_searchactivity_007">撅</string>
     <string name="uitext_searchactivity_008">纳西妲</string>
+    <string name="uitext_searchactivity_013">这里没有可打开的链接或 ID</string>
     <string name="uitext_favoritevideolistactivity_011">收藏夹</string>
     <string name="uitext_favoritevideolistactivity_012">debug-收藏夹排序</string>
     <string name="uitext_favoritevideolistactivity_013">退出多选</string>
