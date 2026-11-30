@@ -833,6 +833,16 @@ class VideoInfoFragment : BaseFragment() {
             )
         }
 
+        // 可选私有功能的挂点：「UP 主新玩法」（玩具）入口。
+        // 这个视频有没有关联玩具得问一次服务端，所以由私有侧自己在后台查、查到了才插这一行；
+        // 公共构建里 OptionalFeatures 是空操作，视频详情页与从前完全一致。
+        OptionalFeatures.attachToyEntry(
+            rootview.findViewById(R.id.video_actions),
+            note,
+            videoInfo!!.aid,
+            videoInfo!!.bvid ?: ""
+        )
+
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
             addWatchlater.visibility = View.GONE
             relay.visibility = View.GONE

@@ -1763,6 +1763,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **`type` extra 与 data 互斥**：外部应用可能同时带 `type` extra 和 `Uri`，旧实现两个独立 `if` 会连开两页。现在的顺序是「有 type 走 handleTyped，否则 data 走 Dispatcher，最后统一 `finish()`」。
 - **新增文案要同时改两处**：`res/values/strings.xml` 与 `UiText.MAP`。`UiText.of("…")` 只对 MAP 里登记过的字面量查表，漏登记就静默原样输出（中文硬编码进代码，违反 R17）；含格式参数的要走 `UiText.fmt`，Kotlin 里 `%1$s` 得写成 `%1\$s`（见 §7.77）。
 - **测试落在 Route 一层**：`DeepLinkRouteTest` 覆盖各站点各形态、短链规范化、非法 id、站外域与伪装域；Dispatcher 需要 Context，不进单测，靠真机点链接验（L2 项记在 `docs/review/fix-progress.md` §1）。
+- **`bilibili://browser?url=` 这层壳要拆（26.11.30）**：官方 H5 在 B 站 App 内跳站内页面一律包成 `bilibili://browser?url=<urlencode(真链接)>`，用户从官方网页里「分享 / 复制链接」拿到的常常就是它。Route 里 `"browser" -> unwrapBrowser(parsed)` 取 `url` 参数、解码、**只拆一层**再 `resolve(inner)`，壳里若还是浏览器壳一律判不认识（防构造出来的递归）；拆完照样过同一套白名单，等于没放宽任何东西。没有这一条，这类链接全部落到「不支持打开该链接」。
+- **创作玩具（toy）链接：公开构建的落点是浏览器，这是既定行为（26.11.30）**：`/toy/<slug>/index.html`（单个玩具）与 `/btoy/…`（广场 / 收藏 / 搜索）都由 `DeepLinkRoute.Target.Toy(url)` 承接，**只带原始 URL、不拆 slug**——详情页要拿整条链接去开实例。Dispatcher 先问门面 `OptionalFeatures.openToyFromUrl()`，私有实现不在场（公开构建）就用 `openExternally()` 交给系统浏览器，**不套 `fallbackToBrowser` 那个开关**：这条链接是认得的，只是没有内置页面，把用户甩到浏览器至少还能玩；与上一条「认不出就提示」不冲突，那是给**不认识**的链接定的。`openExternally()` 必须排除本应用自己（`GetIntentActivity` 注册了不带 host 限定的 http/https，直接 ACTION_VIEW 会命中自己，就是反馈 #322），做法是 `queryIntentActivities` 挑一个非本应用的处理者再 `setPackage`。
 
 ## 8. UI 基建速查（新增页面临摹用）
 

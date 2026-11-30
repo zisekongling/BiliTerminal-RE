@@ -360,4 +360,106 @@ class DeepLinkRouteTest {
             )
         )
     }
+
+    // ---------------- 创作玩具（toy，26.11.30） ----------------
+
+    /**
+     * 单个玩具的详情页：`/toy/<slug>/index.html`。
+     *
+     * 这是列表项 `url` 字段原样给的地址，也是用户分享出去的那条；查询串（spm 埋点）不影响打开，
+     * 但整条都留着——详情页要拿它去开实例，少一段就可能开错页。
+     */
+    @Test
+    fun resolve_toyDetail() {
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/toy/bilibilios/index.html"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/toy/bilibilios/index.html")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Toy(
+                "https://www.bilibili.com/toy/bilibilios/index.html?spm_id_from=333.788.recommend_more_video.0"
+            ),
+            DeepLinkRoute.resolve(
+                "https://www.bilibili.com/toy/bilibilios/index.html?spm_id_from=333.788.recommend_more_video.0"
+            )
+        )
+        // 不带 index.html、只有 slug 的形态同样要认（站内分享会这么给）；
+        // 末尾斜杠原样保留，不在这里改写 URL——页面自己认得出
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/toy/bilibilios/"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/toy/bilibilios/")
+        )
+        // m 站
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://m.bilibili.com/toy/bilibilios/index.html"),
+            DeepLinkRoute.resolve("https://m.bilibili.com/toy/bilibilios/index.html")
+        )
+    }
+
+    /** 广场那一套 H5：`/btoy/...`，子路径交给页面自己处理。 */
+    @Test
+    fun resolve_toyPlaza() {
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/btoy/square/"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/btoy/square/")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/btoy/square/mine?tab=fav"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/btoy/square/mine?tab=fav")
+        )
+        // 搜索页的关键词在查询串里，不能被裁掉
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/btoy/search?keyword=toy"),
+            DeepLinkRoute.resolve("https://www.bilibili.com/btoy/search?keyword=toy")
+        )
+    }
+
+    /** 这些不该被认成玩具：空 slug、纯数字 slug、路径只是「toy」这个词的一半。 */
+    @Test
+    fun resolve_toyNegative() {
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/toy/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/toy/123456/index.html"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/toys/abc"))
+        // 站外域名就算路径长得一样也不认
+        assertNull(DeepLinkRoute.resolve("https://example.com/toy/bilibilios/index.html"))
+    }
+
+    /**
+     * 官方 H5 在 App 内跳站内页面时包的那层壳：`bilibili://browser?url=<encode>`。
+     *
+     * 这层不拆的话，凡是「在官方网页里点出来」的链接到了终端全是「不支持」。
+     * 拆开后走的是同一套白名单与路由，并没有放宽任何东西（见下面两条负例）。
+     */
+    @Test
+    fun resolve_browserWrapper() {
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://www.bilibili.com/toy/bilibilios/index.html"),
+            DeepLinkRoute.resolve(
+                "bilibili://browser?url=https%3A%2F%2Fwww.bilibili.com%2Ftoy%2Fbilibilios%2Findex.html"
+            )
+        )
+        // 壳里装的不是玩具也照常解析，说明拆壳是通用能力
+        assertEquals(
+            DeepLinkRoute.Target.Video(bvid = "BV1xx411c7mD"),
+            DeepLinkRoute.resolve(
+                "bilibili://browser?url=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1xx411c7mD"
+            )
+        )
+    }
+
+    @Test
+    fun resolve_browserWrapperNegative() {
+        // 没有 url 参数
+        assertNull(DeepLinkRoute.resolve("bilibili://browser"))
+        // 套娃：里面还是浏览器壳，只拆一层，构造出来的链不能在这里来回递归
+        assertNull(
+            DeepLinkRoute.resolve(
+                "bilibili://browser?url=bilibili%3A%2F%2Fbrowser%3Furl%3Dhttps%253A%252F%252Fwww.bilibili.com%252Ftoy%252Fx%252F"
+            )
+        )
+        // 壳里是站外域
+        assertNull(
+            DeepLinkRoute.resolve("bilibili://browser?url=https%3A%2F%2Fexample.com%2Fa")
+        )
+    }
 }

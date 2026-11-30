@@ -35,10 +35,10 @@ object DeepLinkDispatcher {
         val url = withScheme(rawUrl)
         if (url.isEmpty()) return false
         val target = DeepLinkRoute.resolve(url) ?: return fallbackToBrowser(context, url, fallbackToBrowser)
-        return dispatch(context, target)
+        return dispatch(context, target, fallbackToBrowser)
     }
 
-    private fun dispatch(context: Context, target: DeepLinkRoute.Target): Boolean {
+    private fun dispatch(context: Context, target: DeepLinkRoute.Target, fallbackToBrowser: Boolean): Boolean {
         when (target) {
             is DeepLinkRoute.Target.Video -> {
                 val bvid = target.bvid
@@ -77,6 +77,14 @@ object DeepLinkDispatcher {
             }
 
             is DeepLinkRoute.Target.ShortLink -> followShortLink(context, target.url)
+
+            is DeepLinkRoute.Target.Toy -> {
+                // 优先交私有实现（内置玩具详情页 / 广场页）；私有注入不在场时退回系统浏览器——
+                // 这是这个功能在公开构建里的既定行为：能看到、能玩，只是没有内置页面。
+                // 浏览器不打「兜底开关」的折扣：toy 链接即使从导出入口进来也要能看到东西。
+                return OptionalFeatures.openToyFromUrl(context, target.url) ||
+                    openExternally(context, target.url)
+            }
         }
         return true
     }
@@ -135,6 +143,30 @@ object DeepLinkDispatcher {
                 e.printStackTrace()
                 CenterThreadPool.runOnUiThread { MsgUtil.showMsgLong(UiText.of("暂时无法识别这个链接")) }
             }
+        }
+    }
+
+    /**
+     * 用系统浏览器打开一条链接，**并且排除本应用自己**。
+     *
+     * [com.RobinNotBad.BiliClient.activity.GetIntentActivity] 注册了不带 host 限定的 http/https，
+     * 直接 ACTION_VIEW 的话很容易把自己的 intent-filter 又命中一次（反馈 #322 那个坑），
+     * 表现就是点了链接什么都没发生。所以这里先问一遍「谁能处理」，挑一个非本应用的处理者再显式指定包名。
+     */
+    private fun openExternally(context: Context, url: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            val pkg = context.packageManager.queryIntentActivities(intent, 0)
+                .firstOrNull { it.activityInfo.packageName != context.packageName }
+                ?.activityInfo?.packageName ?: return false
+            intent.setPackage(pkg)
+            if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
         }
     }
 

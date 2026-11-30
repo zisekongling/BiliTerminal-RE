@@ -54,6 +54,15 @@ object DeepLinkRoute {
 
         /** 无参数直达的页面。 */
         data class Page(val page: PageId) : Target()
+
+        /**
+         * 创作玩具（toy）。两种路径都落在同一个 H5 应用上：
+         * - `/toy/<slug>/index.html`：单个玩具的详情 / 启动页，列表项给的地址就是它；
+         * - `/btoy/...`：广场、我的收藏、搜索这些总览页。
+         *
+         * 这里只带原始 URL 下去，不拆 slug：详情页要拿整条链接去开实例，多解析一层只会多一个出错点。
+         */
+        data class Toy(val url: String) : Target()
     }
 
     /** [Target.Page] 能直达的站内页面。 */
@@ -94,6 +103,11 @@ object DeepLinkRoute {
         val third = segments.getOrNull(2)
 
         return when (first) {
+            // 官方 H5 在 App 内跳站内页面一律包一层 bilibili://browser?url=<encode>，
+            // 不拆这层的话，从官方网页分享出来的链接到了这里全是「不支持」。
+            // 拆开后仍走同一套白名单与路由，等于没放宽任何东西。
+            "browser" -> unwrapBrowser(parsed)
+
             // 官方既发 video/<aid> 也发 video/BV…，两种都要认
             "video" -> when {
                 second == null -> null
@@ -177,12 +191,12 @@ object DeepLinkRoute {
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { Target.Search(it) }
 
-            else -> resolveMainSitePath(segmentsOf(parsed.path))
+            else -> resolveMainSitePath(parsed, segmentsOf(parsed.path))
         }
     }
 
     /** www / m / 裸域 bilibili.com 的路径规则。 */
-    private fun resolveMainSitePath(rawSegments: List<String>): Target? {
+    private fun resolveMainSitePath(parsed: Parsed, rawSegments: List<String>): Target? {
         // /mobile/video/BV… 这种带 mobile 前缀的，把前缀剥掉按同一套规则走
         val segments = if (rawSegments.firstOrNull()?.equals("mobile", ignoreCase = true) == true) {
             rawSegments.drop(1)
@@ -193,6 +207,15 @@ object DeepLinkRoute {
 
         val second = segments.getOrNull(1)
         return when (segments[0].lowercase(Locale.ROOT)) {
+            // 玩具详情页：/toy/<slug>/index.html，slug 必填（/toy/ 本身不是一个页面）
+            "toy" -> second
+                ?.takeIf { it.isNotEmpty() && it.toLongOrNull() == null }
+                ?.let { Target.Toy(fullUrl(parsed)) }
+
+            // 玩具广场那一套 H5：/btoy/square/、/btoy/square/mine?tab=fav、/btoy/search?keyword=…
+            // 子路径由页面自己处理，这里只认到「是不是 btoy」。
+            "btoy" -> Target.Toy(fullUrl(parsed))
+
             "video" -> when {
                 second == null -> null
                 second.startsWith("BV", ignoreCase = true) -> Target.Video(bvid = second)
@@ -277,6 +300,25 @@ object DeepLinkRoute {
 
     /** 规范 URL（短链跟随 3xx 用）：只留 scheme + host + path，查询串对 b23.tv 这类短链没有意义。 */
     private fun normalizeUrl(parsed: Parsed): String = "https://" + parsed.host + parsed.path
+
+    /** 带查询串的完整 URL（toy 用：`/btoy/search?keyword=xx` 的 keyword 不能丢）。 */
+    private fun fullUrl(parsed: Parsed): String =
+        normalizeUrl(parsed) + if (parsed.query.isEmpty()) "" else "?" + parsed.query
+
+    /**
+     * 拆 `bilibili://browser?url=<encode>` 这层壳，把里面的真链接再解析一次。
+     *
+     * 只拆一层：里面若还是浏览器壳（不论大小写、不论是否二次编码后看起来像），一律判不认识，
+     * 免得构造出来的链接在这里来回递归。
+     */
+    private fun unwrapBrowser(parsed: Parsed): Target? {
+        val inner = queryParam(parsed.query, "url")
+            ?.let(::decode)
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (inner.startsWith("bilibili://browser", ignoreCase = true)) return null
+        return resolve(inner)
+    }
 
     /** 拆好的 URL。 */
     private class Parsed(val scheme: String, val host: String, val path: String, val query: String)

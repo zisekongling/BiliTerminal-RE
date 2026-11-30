@@ -219,6 +219,46 @@ object OptionalFeatures {
         false
     }
 
+    // ==================== 创作玩具（toy） ====================
+
+    /**
+     * 打开一条玩具链接（26.11.30）。
+     *
+     * [url] 原样交给私有侧：它自己判断这是单个玩具（`/toy/<slug>/…`）还是广场那一套
+     * （`/btoy/…`），前者开详情页、后者开广场页。
+     *
+     * 返回 true = 私有侧接手了（无论页面开没开成功）；false = 私有注入不在场，
+     * 调用方据此退回系统浏览器——公开构建里就是这个行为，用户仍然看得到玩具。
+     */
+    fun openToyFromUrl(context: Context, url: String): Boolean = try {
+        holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
+            ?.invoke(null, context, url) as? Boolean ?: false
+    } catch (e: Throwable) {
+        Logu.w("OptionalFeatures", "openToyFromUrl failed: " + e.message)
+        false
+    }
+
+    /**
+     * 视频详情页的「UP 主新玩法」入口（26.11.30）。
+     *
+     * 这个视频有没有关联玩具，要问一次服务端才知道，所以**不在这里判**：私有侧拿到参数自己
+     * 在后台查，查到了才往 [container] 里、[anchor] 之前插一行；查不到就什么都不做。
+     * 公开构建里没有私有注入，调用是空操作，视频详情页与从前完全一致。
+     */
+    fun attachToyEntry(container: ViewGroup, anchor: View, aid: Long, bvid: String) {
+        try {
+            holder?.getMethod(
+                "attachToyEntry",
+                ViewGroup::class.java,
+                View::class.java,
+                java.lang.Long.TYPE,
+                String::class.java
+            )?.invoke(null, container, anchor, aid, bvid)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "attachToyEntry failed: " + e.message)
+        }
+    }
+
     // ==================== 番剧资料（Bgm）与第三方片源：门面 ====================
     //
     // 实现全在 private/ 里；公开构建下这些方法全部是空操作 / null。
