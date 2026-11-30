@@ -307,6 +307,7 @@ object UiText {
         "加载视频失败" to R.string.uitext_shortvideoplayeractivity_002,
         "播放错误" to R.string.uitext_shortvideoplayeractivity_003,
         "加载短视频..." to R.string.uitext_shortvideoplayeractivity_004,
+        "播放失败，登录后重试" to R.string.uitext_shortvideoplayeractivity_005,
         "时间线" to R.string.uitext_timelineactivity_001,
         "已结束" to R.string.uitext_voteinfoactivity_001,
         "已投票" to R.string.uitext_voteinfoactivity_002,
