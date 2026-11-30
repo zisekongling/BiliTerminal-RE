@@ -164,6 +164,32 @@ class MenuConfigTest {
     }
 
     @Test
+    fun loadEnabled_removedMangaAndToyKeys_dropOutAndStayOut() {
+        // 26.11.30 按用户口径下掉漫画搜索与玩具广场的菜单项：老配置里还留着这两个 key。
+        // 它们现在不在 ALL_ITEMS 里 = 未知 key → 第一次读就被丢掉并写回，
+        // 第二次读不再写（已经规范化），也不会被当成「新可选私有项」补回来。
+        val store = FakeStore()
+        store.prefs[SharedPreferencesUtil.MENU_ENABLED] =
+            "recommend;manga_search;search;toy_plaza;local;settings"
+        val first = MenuConfig.loadEnabled(store.readString, { null }, store.writeString)
+        assertFalse("漫画入口已下掉", "manga_search" in first)
+        assertFalse("玩具广场入口已下掉", "toy_plaza" in first)
+        // 留下的项按用户原顺序（recommend → search → local → settings）：
+        // 番剧插在「推荐」之后、电影再插番剧之后，可选私有项与「退出」补在末尾。
+        assertEquals(
+            listOf("recommend", "bangumi", "movie", "search", "local", "settings") +
+                MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
+            first
+        )
+        assertEquals(MenuConfig.serialize(first), store.prefs[SharedPreferencesUtil.MENU_ENABLED])
+
+        val writesBefore = store.writes.size
+        val second = MenuConfig.loadEnabled(store.readString, { null }, store.writeString)
+        assertEquals(first, second)
+        assertEquals("已规范化的配置不该再写回", writesBefore, store.writes.size)
+    }
+
+    @Test
     fun disabledFrom_returnsCanonicalComplement() {
         // 未启用区 = 全量顺序减去已启用项；「继续播放」（26.11.07 起是默认关闭的动作项）
         // 排在最后，用户在菜单设置里能把它拖回已启用区。
