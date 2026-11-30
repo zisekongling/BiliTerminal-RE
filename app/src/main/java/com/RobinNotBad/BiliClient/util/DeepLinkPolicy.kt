@@ -11,8 +11,8 @@ import java.util.Locale
  *
  * 本策略把「这个 scheme + host 组合允不允许处理」收敛成纯函数（不碰 Android API），便于单测：
  * - `bilibili://…`：本项目自己的 scheme，放行（host 在这里是 `video` / `article` 这类路径段）；
- * - `http(s)://`：只允许 `bilibili.com` 及其子域、以及短链 `b23.tv`，大小写、前导点、末尾点、
- *   带端口都按规范形式比较；
+ * - `http(s)://`：只允许 `bilibili.com` 及其子域、5 个短链域、玩具实例域 `bilibilitoy.com`，
+ *   大小写、前导点、末尾点、带端口都按规范形式比较；
  * - 其余（`javascript` / `file` / `content` / 无 scheme / 站外域 / 伪装域）一律拒绝。
  *
  * 域规范化复用 [CookieDomainPolicy.normalizeHost]，两者是同一套「什么算 B 站主机」的判定，
@@ -34,6 +34,16 @@ object DeepLinkPolicy {
 
     /** 兼容旧调用点（`LinkUrlUtil` 早就用字面量 `b23.tv`，这里保留主短链域常量）。 */
     const val SHORT_LINK_HOST = "b23.tv"
+
+    /**
+     * 创作玩具（toy）的实例运行域。
+     *
+     * 单个玩具的实例页地址形如 `https://www.bilibilitoy.com/toy/<slug>/<id>-v<ver>/index.html`：
+     * 站内链接是 `bilibili.com/toy/<slug>/` 那一层，但用户从网页里复制、分享出来的往往是实例地址。
+     * 放行这一个域只是为了把这类链接送进玩具详情页（路由侧见 [DeepLinkRoute] 的 toy 分支，
+     * 那里只认 `/toy/<slug>/…`，这个域上别的路径一概不接）。
+     */
+    val TOY_HOSTS = setOf("bilibilitoy.com")
 
     private val WEB_SCHEMES = setOf("http", "https")
 
@@ -63,10 +73,18 @@ object DeepLinkPolicy {
         return if (isAllowedWebHost(host)) Decision.WEB_LINK else Decision.REJECTED
     }
 
-    /** http/https 深链的主机是否在白名单内（`bilibili.com` / 任意子域 / 5 个短链域）。 */
+    /** http/https 深链的主机是否在白名单内（`bilibili.com` / 任意子域 / 5 个短链域 / 玩具实例域）。 */
     fun isAllowedWebHost(rawHost: String?): Boolean {
         val host = CookieDomainPolicy.normalizeHost(rawHost) ?: return false
-        return host in SHORT_LINK_HOSTS || CookieDomainPolicy.isBilibiliDomain(host)
+        return host in SHORT_LINK_HOSTS ||
+            CookieDomainPolicy.isBilibiliDomain(host) ||
+            isToyHost(host)
+    }
+
+    /** 是不是玩具的实例运行域（`bilibilitoy.com` 及其子域）。 */
+    fun isToyHost(rawHost: String?): Boolean {
+        val host = CookieDomainPolicy.normalizeHost(rawHost) ?: return false
+        return TOY_HOSTS.any { host == it || host.endsWith(".$it") }
     }
 
     /**

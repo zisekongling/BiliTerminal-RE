@@ -151,4 +151,40 @@ class DeepLinkPolicyTest {
         assertTrue(DeepLinkPolicy.isShortLinkHost("BILI22.CN"))
         assertTrue(DeepLinkPolicy.isShortLinkHost("bili2233.cn."))
     }
+
+    // ---------------- 玩具实例域（26.11.30 按用户决定放行） ----------------
+
+    @Test
+    fun decisionOf_toyInstanceDomain_isAllowed() {
+        // 玩具实例页地址（www.bilibilitoy.com/toy/<slug>/<id>-v<ver>/index.html）是用户从网页里
+        // 复制、分享出来的最常见形态；不放行的话点开只会提示「不支持打开该链接」
+        assertEquals(
+            DeepLinkPolicy.Decision.WEB_LINK,
+            DeepLinkPolicy.decisionOf("https", "www.bilibilitoy.com")
+        )
+        assertEquals(
+            DeepLinkPolicy.Decision.WEB_LINK,
+            DeepLinkPolicy.decisionOf("https", "bilibilitoy.com")
+        )
+        // 与其它域一样按规范形式比较：大小写、端口、末尾点
+        assertEquals(
+            DeepLinkPolicy.Decision.WEB_LINK,
+            DeepLinkPolicy.decisionOf("https", "WWW.BILIBILITOY.COM:443")
+        )
+        assertTrue(DeepLinkPolicy.isToyHost("www.bilibilitoy.com."))
+    }
+
+    @Test
+    fun toyInstanceDomainLookalikes_areRejected() {
+        // 只在域边界上认：相似域名、把真域名当前缀的伪装域都不算
+        assertFalse(DeepLinkPolicy.isToyHost("evilbilibilitoy.com"))
+        assertFalse(DeepLinkPolicy.isToyHost("bilibilitoy.com.evil.com"))
+        assertFalse(DeepLinkPolicy.isToyHost("www.bilibilitoy.com@evil.com"))
+        assertFalse(DeepLinkPolicy.isToyHost("bilibili.com"))
+        assertFalse(DeepLinkPolicy.isToyHost(null))
+        assertEquals(
+            DeepLinkPolicy.Decision.REJECTED,
+            DeepLinkPolicy.decisionOf("https", "bilibilitoy.com.evil.com")
+        )
+    }
 }

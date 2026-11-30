@@ -55,6 +55,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
@@ -62,6 +63,7 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import com.RobinNotBad.BiliClient.util.view.ScrollRetractDecider
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executor
 
 /**
  * 「缓存页自动刷新」关着时复用的一份扫描结果（反馈 #211）。
@@ -164,6 +166,19 @@ open class LocalListActivity : InstanceActivity() {
     private val folderList = ArrayList<VideoFolder>()
     private val videoList = ArrayList<LocalVideo>()
     private var adapter: CacheListAdapter? = null
+
+    /** 本页的首载、扫描和删除共用一条后台队列：删除完成后的重扫不会被旧扫描覆盖。 */
+    private val cacheTasks = SerialTaskQueue(
+        executor = Executor { task -> CenterThreadPool.run { task.run() } },
+        onError = { error ->
+            Logu.e("cache-page", "后台缓存任务失败", error)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && ::swipeRefreshLayout.isInitialized) {
+                    swipeRefreshLayout.setRefreshing(false)
+                }
+            }
+        }
+    )
 
     /**
      * 这一轮扫描里「时长还不知道」的文件，等列表画完再排后台探测（26.11.29，见 [fillDurations]）。
@@ -389,9 +404,11 @@ open class LocalListActivity : InstanceActivity() {
         fallbackAtLoad = FileUtil.isVideoFallbackActive()
         folderPageEnabledAtLoad = FolderPagePrefs.enabled()
 
-        CenterThreadPool.run {
+        cacheTasks.execute {
             Logu.i("cache-page", "后台扫描任务开始")
-            runOnUiThread { swipeRefreshLayout.setRefreshing(true) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
+            }
             // 反馈 #211「每次点开缓存文件夹都自动刷新、一卡 5 秒」的根因就在下面这一行以前无条件跑
             // loadData()：每次进页面（新建本 Activity，onCreate 必然走这里）都要整盘扫一遍——
             // 文件夹页先按 .folders_info.json 过滤出本夹的目录名（folderScanTitles），再逐个目录 list()、
@@ -407,7 +424,9 @@ open class LocalListActivity : InstanceActivity() {
                 // 但只在本进程第一次复用时弹，之后静默（见 manualHintShown）
                 if (!manualHintShown) {
                     manualHintShown = true
-                    runOnUiThread { MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint)) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint))
+                    }
                 }
             } else {
                 loadData()
@@ -852,9 +871,11 @@ open class LocalListActivity : InstanceActivity() {
         adapter!!.onOrderDragFinished = { foldersChanged, videosChanged ->
             persistOrderChange(foldersChanged, videosChanged)
         }
-        adapter!!.setData(folderList, videoList, folderPageName)
+        // 列表后续会在后台原地重扫，交给 RecyclerView 的必须是本轮不可变快照。
+        adapter!!.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
 
         runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
             recyclerView.layoutManager = getLayoutManager()
             recyclerView.adapter = adapter
             // 拖动排序和菜单设置页同一套：ItemTouchHelper 挂在 RecyclerView 上，长按条目时由适配器 startDrag
@@ -898,19 +919,22 @@ open class LocalListActivity : InstanceActivity() {
      *
      * 只在松手时写一次（适配器在 clearView 里 post 回调），不在拖动过程中写：onMove 每挪一格都落盘
      * 既费 I/O，又可能被后台线程乱序覆盖。这里的写都是几百字节的小文件 / SharedPreferences，
-     * 和 FolderManager.createFolder 一样直接在 UI 线程做（仓库既有先例）。
+     * 文件写入统一交给页面后台队列，避免列表扫描与排序落盘交叉。
      */
     private fun persistOrderChange(foldersChanged: Boolean, videosChanged: Boolean) {
-        if (foldersChanged) {
-            FolderManager.saveFolderOrder(folderList.map { it.name })
-        }
-        if (!videosChanged) return
+        val folderNames = if (foldersChanged) folderList.map { it.name } else null
         val inFolder = adapter?.currentFolderName ?: ""
-        if (inFolder.isEmpty()) {
-            CacheListOrderStore.save(currentScanRoot().path, adapter?.unclassifiedVideoOrder ?: emptyList())
-        } else {
-            val titles = folderList.find { it.name == inFolder }?.videoTitles?.toList() ?: emptyList()
-            FolderManager.saveFolderVideoOrder(inFolder, titles)
+        val rootPath = currentScanRoot().path
+        val order = adapter?.unclassifiedVideoOrder?.toList() ?: emptyList()
+        val titles = folderList.find { it.name == inFolder }?.videoTitles?.toList() ?: emptyList()
+        cacheTasks.execute {
+            folderNames?.let(FolderManager::saveFolderOrder)
+            if (!videosChanged) return@execute
+            if (inFolder.isEmpty()) {
+                CacheListOrderStore.save(rootPath, order)
+            } else {
+                FolderManager.saveFolderVideoOrder(inFolder, titles)
+            }
         }
     }
 
@@ -1071,7 +1095,7 @@ open class LocalListActivity : InstanceActivity() {
     private fun performMigrate(videos: List<LocalVideo>) {
         if (videos.isEmpty()) return
         MsgUtil.showMsg(UiText.of("正在迁移..."))
-        CenterThreadPool.run {
+        cacheTasks.execute {
             val destRoot = FileUtil.getVideoDownloadPath()
             var moved = 0
             var failed = 0
@@ -1097,6 +1121,7 @@ open class LocalListActivity : InstanceActivity() {
                 }
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
                 markFolderPageDirty()
                 refresh()
@@ -1145,11 +1170,15 @@ open class LocalListActivity : InstanceActivity() {
         pendingInputCallback = { name ->
             if (!FolderManager.isValidFolderName(name)) {
                 MsgUtil.showMsg(UiText.of("名称无效（不能为空、超过30字符或包含特殊字符）"))
-            } else if (FolderManager.createFolder(name)) {
-                MsgUtil.showMsg(UiText.of("文件夹创建成功"))
-                refresh()
             } else {
-                MsgUtil.showMsg(UiText.of("文件夹名称已存在或创建失败"))
+                cacheTasks.execute {
+                    val created = FolderManager.createFolder(name)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        MsgUtil.showMsg(UiText.of(if (created) "文件夹创建成功" else "文件夹名称已存在或创建失败"))
+                        if (created) refresh()
+                    }
+                }
             }
         }
         inputLauncher.launch(intent)
@@ -1164,11 +1193,16 @@ open class LocalListActivity : InstanceActivity() {
         pendingInputCallback = { newName ->
             if (!FolderManager.isValidFolderName(newName)) {
                 MsgUtil.showMsg(UiText.of("名称无效"))
-            } else if (FolderManager.renameFolder(folder.name, newName)) {
-                MsgUtil.showMsg(UiText.of("重命名成功"))
-                refresh()
             } else {
-                MsgUtil.showMsg(UiText.of("重命名失败（名称可能已存在）"))
+                val oldName = folder.name
+                cacheTasks.execute {
+                    val renamed = FolderManager.renameFolder(oldName, newName)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        MsgUtil.showMsg(UiText.of(if (renamed) "重命名成功" else "重命名失败（名称可能已存在）"))
+                        if (renamed) refresh()
+                    }
+                }
             }
         }
         inputLauncher.launch(intent)
@@ -1188,10 +1222,11 @@ open class LocalListActivity : InstanceActivity() {
 
     private fun disbandFolder(folderIndex: Int) {
         if (folderIndex < 0 || folderIndex >= folderList.size) return
-        val folder = folderList[folderIndex]
-        CenterThreadPool.run {
-            if (FolderManager.deleteFolder(folder.name)) {
+        val name = folderList[folderIndex].name
+        cacheTasks.execute {
+            if (FolderManager.deleteFolder(name)) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     MsgUtil.showMsg(UiText.of("文件夹已拆散"))
                     refresh()
                 }
@@ -1205,22 +1240,30 @@ open class LocalListActivity : InstanceActivity() {
         if (videoIndex < 0 || videoIndex >= videoList.size) return
         val video = videoList[videoIndex]
 
-        val meta = readVideoMeta(video)
-        if (meta.aid <= 0 || meta.cid <= 0) {
-            MsgUtil.showMsg(UiText.of("缺少视频信息，无法更新弹幕"))
-            return
-        }
-
         MsgUtil.showMsg(UiText.of("正在更新弹幕..."))
-        CenterThreadPool.run {
+        cacheTasks.execute {
+            // 读元数据也放在后台；缺少信息时沿用原来的专用提示，不走异常提示。
+            val meta = readVideoMeta(video)
+            if (meta.aid <= 0 || meta.cid <= 0) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("缺少视频信息，无法更新弹幕"))
+                }
+                return@execute
+            }
             try {
                 if (updateDanmakuFor(video)) {
-                    runOnUiThread { MsgUtil.showMsg(UiText.of("弹幕更新成功")) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("弹幕更新成功"))
+                    }
                 } else {
-                    runOnUiThread { MsgUtil.showMsg(UiText.of("弹幕地址获取失败")) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("弹幕地址获取失败"))
+                    }
                 }
             } catch (e: Exception) {
-                runOnUiThread { MsgUtil.showMsg(UiText.fmt("弹幕更新失败: %1\$s", e.message)) }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.fmt("弹幕更新失败: %1\$s", e.message))
+                }
             }
         }
     }
@@ -1535,10 +1578,11 @@ open class LocalListActivity : InstanceActivity() {
             MsgUtil.showMsgLong(getString(R.string.msg_cache_external_readonly))
             return
         }
-        CenterThreadPool.run {
+        cacheTasks.execute {
             val failed = deleteVideoFiles(video)
 
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (failed == null) {
                     MsgUtil.showMsg(UiText.of("删除成功"))
                 } else {
@@ -1594,25 +1638,31 @@ open class LocalListActivity : InstanceActivity() {
 
     private fun showMoveToFolderDialog(videoIndex: Int) {
         if (videoIndex < 0 || videoIndex >= videoList.size) return
-        val video = videoList[videoIndex]
+        val title = videoList[videoIndex].title
 
-        val folders = FolderManager.getAllFolders()
-        if (folders.isEmpty()) {
-            MsgUtil.showMsg(UiText.of("请先创建文件夹"))
-            return
-        }
-
-        val folderNames = folders.map {
-            UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
-        }.toTypedArray()
-
-        showListDialog(UiText.of("移动到文件夹"), folderNames.toList()) { which ->
-            CenterThreadPool.run {
-                if (FolderManager.addVideoToFolder(video.title, folders[which].name)) {
-                    runOnUiThread {
-                        MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", folders[which].name))
-                        markFolderPageDirty()
-                        refresh()
+        // 文件夹记录包含读盘与统计，先排队取完再回 UI 弹菜单。
+        cacheTasks.execute {
+            val folders = FolderManager.getAllFolders()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (folders.isEmpty()) {
+                    MsgUtil.showMsg(UiText.of("请先创建文件夹"))
+                    return@runOnUiThread
+                }
+                val folderNames = folders.map {
+                    UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
+                }
+                showListDialog(UiText.of("移动到文件夹"), folderNames) { which ->
+                    val target = folders.getOrNull(which) ?: return@showListDialog
+                    cacheTasks.execute {
+                        if (FolderManager.addVideoToFolder(title, target.name)) {
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
+                                markFolderPageDirty()
+                                refresh()
+                            }
+                        }
                     }
                 }
             }
@@ -1621,11 +1671,12 @@ open class LocalListActivity : InstanceActivity() {
 
     private fun removeVideoFromFolder(videoIndex: Int) {
         if (videoIndex < 0 || videoIndex >= videoList.size) return
-        val video = videoList[videoIndex]
+        val title = videoList[videoIndex].title
 
-        CenterThreadPool.run {
-            if (FolderManager.removeVideoFromFolder(video.title)) {
+        cacheTasks.execute {
+            if (FolderManager.removeVideoFromFolder(title)) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     MsgUtil.showMsg(UiText.of("已移出文件夹"))
                     markFolderPageDirty()
                     refresh()
@@ -2073,13 +2124,14 @@ open class LocalListActivity : InstanceActivity() {
             MsgUtil.showMsgLong(getString(R.string.msg_cache_external_readonly))
             return
         }
-        CenterThreadPool.run {
+        cacheTasks.execute {
             var ok = 0
             var failed = 0
             for (video in targets) {
                 if (deleteVideoFiles(video) == null) ok++ else failed++
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
                 markFolderPageDirty()
                 refresh()
@@ -2104,7 +2156,7 @@ open class LocalListActivity : InstanceActivity() {
         val videos = selectedVideos().filter { it.externalRoot.isNullOrEmpty() }
         if (videos.isEmpty()) return
         MsgUtil.showMsg(UiText.of("正在更新弹幕..."))
-        CenterThreadPool.run {
+        cacheTasks.execute {
             var ok = 0
             var failed = 0
             for (video in videos) {
@@ -2115,6 +2167,7 @@ open class LocalListActivity : InstanceActivity() {
                 }
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
                 refresh()
                 if (failed == 0) {
@@ -2138,24 +2191,29 @@ open class LocalListActivity : InstanceActivity() {
             return
         }
 
-        val folders = FolderManager.getAllFolders()
-        if (folders.isEmpty()) {
-            MsgUtil.showMsg(UiText.of("请先创建文件夹"))
-            return
-        }
-
-        val folderNames = folders.map {
-            UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
-        }
-        showListDialog(UiText.of("移动到文件夹"), folderNames) { which ->
-            val target = folders.getOrNull(which) ?: return@showListDialog
-            CenterThreadPool.run {
-                for (title in titles) FolderManager.addVideoToFolder(title, target.name)
-                runOnUiThread {
-                    exitSelectionMode()
-                    markFolderPageDirty()
-                    refresh()
-                    MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
+        cacheTasks.execute {
+            val folders = FolderManager.getAllFolders()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (folders.isEmpty()) {
+                    MsgUtil.showMsg(UiText.of("请先创建文件夹"))
+                    return@runOnUiThread
+                }
+                val folderNames = folders.map {
+                    UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
+                }
+                showListDialog(UiText.of("移动到文件夹"), folderNames) { which ->
+                    val target = folders.getOrNull(which) ?: return@showListDialog
+                    cacheTasks.execute {
+                        for (title in titles) FolderManager.addVideoToFolder(title, target.name)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            exitSelectionMode()
+                            markFolderPageDirty()
+                            refresh()
+                            MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
+                        }
+                    }
                 }
             }
         }
@@ -2164,9 +2222,10 @@ open class LocalListActivity : InstanceActivity() {
     private fun performBatchRemoveFromFolder() {
         val titles = selectedVideoTitles.toList()
         if (titles.isEmpty()) return
-        CenterThreadPool.run {
+        cacheTasks.execute {
             for (title in titles) FolderManager.removeVideoFromFolder(title)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
                 markFolderPageDirty()
                 refresh()
@@ -2193,9 +2252,10 @@ open class LocalListActivity : InstanceActivity() {
     private fun performBatchDisband() {
         val names = selectedFolderNames.toList()
         if (names.isEmpty()) return
-        CenterThreadPool.run {
+        cacheTasks.execute {
             for (name in names) FolderManager.deleteFolder(name)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
                 // 文件夹行只在顶层出现，拆散期间不可能正停在某个被拆的夹里，这里不用 exitFolder
                 refresh()
@@ -2237,18 +2297,21 @@ open class LocalListActivity : InstanceActivity() {
 
     fun refresh() {
         // 页面正在退出（例如切栏目时整条链被收掉）就不要再起后台扫描：结果只会打在一张要销毁的页面上
-        if (!started || isFinishing) return
+        if (!started || isFinishing || isDestroyed) return
         Logu.i("cache-page", "refresh 触发重扫")
-        CenterThreadPool.run {
-            runOnUiThread { swipeRefreshLayout.setRefreshing(true) }
+        cacheTasks.refresh {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
+            }
             loadData()
 
             val currentFolder = adapter?.currentFolderName ?: ""
             // loadData 已经重读过未分类顺序；这里先交给适配器（磁盘上新增的缓存会被补到末尾），
             // 再 setData 重建，否则新条目可能插在中间、看起来像顺序被打乱了
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 adapter?.setUnclassifiedOrder(unclassifiedOrder)
-                adapter?.setData(folderList, videoList, currentFolder)
+                adapter?.setData(ArrayList(folderList), ArrayList(videoList), currentFolder)
                 // 重扫后可能有条目已经不在了（删掉 / 被移走）：勾选集合跟着收缩，底部计数才不会虚高
                 pruneSelection()
                 updateSelectionBar()
@@ -2308,6 +2371,8 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     override fun onDestroy() {
+        // 删除若已入队仍要完成；未开始的冗余刷新丢弃，后台结果不再回填销毁后的界面。
+        cacheTasks.close()
         // 文件夹页关掉后，把「最近实例」还给下面那层缓存页：菜单切换、下载完成都靠
         // BiliTerminal.getInstanceActivityOnTop() 找当前缓存页，留着已销毁的文件夹页会让它们全部落空。
         // 必须确认「最近实例」还是自己：切栏目 / recreate() 时新页面会先登记自己，
