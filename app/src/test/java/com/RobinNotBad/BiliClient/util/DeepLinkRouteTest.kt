@@ -425,6 +425,52 @@ class DeepLinkRouteTest {
     }
 
     /**
+     * 玩具实例域：[DeepLinkPolicy] 放行了 `bilibilitoy.com`，但这里只接 `/toy/<slug>/…`。
+     *
+     * 实例地址自带 toyId（`<id>-v<ver>`），详情页不用再抓外壳页就能直接开，所以这类链接认得越早越好；
+     * 而这个域上并没有视频页、直播间，别的路径不能顺着 `resolveMainSitePath` 蹭进去。
+     */
+    @Test
+    fun resolve_toyInstanceDomain() {
+        assertEquals(
+            DeepLinkRoute.Target.Toy(
+                "https://www.bilibilitoy.com/toy/bilibilios/57497486367744-v57095/index.html"
+            ),
+            DeepLinkRoute.resolve(
+                "https://www.bilibilitoy.com/toy/bilibilios/57497486367744-v57095/index.html"
+            )
+        )
+        // 查询串（spm 埋点）照旧整条留着
+        assertEquals(
+            DeepLinkRoute.Target.Toy(
+                "https://www.bilibilitoy.com/toy/bilibilios/57497486367744-v57095/index.html" +
+                    "?spm_id_from=333.1007.0.0"
+            ),
+            DeepLinkRoute.resolve(
+                "https://www.bilibilitoy.com/toy/bilibilios/57497486367744-v57095/index.html" +
+                    "?spm_id_from=333.1007.0.0"
+            )
+        )
+        // 裸域、只有 slug 的形态也认
+        assertEquals(
+            DeepLinkRoute.Target.Toy("https://bilibilitoy.com/toy/bilibilios/"),
+            DeepLinkRoute.resolve("https://bilibilitoy.com/toy/bilibilios/")
+        )
+    }
+
+    @Test
+    fun resolve_toyInstanceDomainNegative() {
+        // 根路径、别的站内页面（这个域上不存在）都不是玩具
+        assertNull(DeepLinkRoute.resolve("https://www.bilibilitoy.com/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibilitoy.com/video/BV1xx411c7mD"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibilitoy.com/space/123"))
+        // 没有 slug 的 /toy/
+        assertNull(DeepLinkRoute.resolve("https://www.bilibilitoy.com/toy/"))
+        // 相似域不算（白名单只在域边界上认）
+        assertNull(DeepLinkRoute.resolve("https://bilibilitoy.com.evil.com/toy/x/1-v1/index.html"))
+    }
+
+    /**
      * 官方 H5 在 App 内跳站内页面时包的那层壳：`bilibili://browser?url=<encode>`。
      *
      * 这层不拆的话，凡是「在官方网页里点出来」的链接到了终端全是「不支持」。

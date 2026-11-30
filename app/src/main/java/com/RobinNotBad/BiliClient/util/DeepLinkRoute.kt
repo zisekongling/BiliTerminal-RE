@@ -172,6 +172,14 @@ object DeepLinkRoute {
         if (host in DeepLinkPolicy.SHORT_LINK_HOSTS) {
             return Target.ShortLink(normalizeUrl(parsed))
         }
+        // 玩具实例域：只认 /toy/<slug>/… 这一种路径。这个域上不存在视频页、直播间，
+        // 但链接是外部给的，别让 /video/BV… 之类蹭进来落到别的详情页。
+        if (DeepLinkPolicy.isToyHost(host)) {
+            val segments = segmentsOf(parsed.path)
+            val isToyPath = segments.firstOrNull()?.equals("toy", ignoreCase = true) == true
+            val slug = segments.getOrNull(1)
+            return if (isToyPath && !slug.isNullOrEmpty()) Target.Toy(fullUrl(parsed)) else null
+        }
         if (!isBilibiliWebHost(host)) return null
 
         return when (host) {
