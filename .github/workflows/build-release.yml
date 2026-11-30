@@ -812,6 +812,83 @@ jobs:
           export OUT="$out"
           python3 .github/scripts/make_config_json.py
 
+      # 增量更新补丁（POC 起步：客户端本轮还不消费，util/UpdateManager.kt 仍走整包下载）：
+      # 与本渠道**上一版**的同名 APK 差分，作为附件跟整包挂在同一个 Release 上。
+      # 产物放 app/build/outputs/patch/，与 apk 目录分开，免得被「上传 APK 到 artifact」和直链清单误收。
+      # 补丁生成失败一律只告警、不让发版失败：没有可用补丁的客户端退回整包下载，代价只是流量。
+      - name: 生成增量更新补丁（与本渠道上一版差分）
+        if: env.BUILD_ONLY != 'true' && steps.tag.outputs.tag != ''
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          CHANNEL: ${{ needs.verify-version.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out=app/build/outputs/patch
+          rm -rf "$out"
+          mkdir -p "$out"
+
+          # 挑差分基座：本渠道最近一次发出去的 Release（渠道口径与客户端 util/UpdateChannel.kt 一致）。
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > /tmp/releases.json
+          base=$(python3 .github/scripts/pick_patch_base.py --channel "$CHANNEL" --current "$TAG" < /tmp/releases.json)
+          if [ -z "$base" ]; then
+            echo "::warning::$CHANNEL 渠道没有可用的上一版发行版，本次不出增量补丁"
+            printf '{"format":"APKDP1","version":1,"patches":[]}\n' > "$out/patch-index.json"
+            exit 0
+          fi
+          echo "差分基座：$base（本次 $TAG，渠道 $CHANNEL）"
+
+          old=/tmp/patch-base
+          rm -rf "$old"
+          mkdir -p "$old"
+          gh release download "$base" --repo "$GITHUB_REPOSITORY" --dir "$old" --pattern '*.apk'
+          ls -l "$old"
+
+          args=()
+          for newf in app/build/outputs/apk/release/*.apk; do
+            n=$(basename "$newf")
+            # 通用包只给「三个 ABI 一个都不匹配」的设备兜底，实际几乎不会被选中，而它又最大——先不产它的补丁。
+            case "$n" in *universal*) continue ;; esac
+            if [ ! -f "$old/$n" ]; then
+              echo "::warning::上一版没有同名包 $n，跳过"
+              continue
+            fi
+            case "$n" in
+              app-coexist-*) abi="coexist-${n#app-coexist-}" ;;
+              app-*)         abi="${n#app-}" ;;
+              *)             echo "::warning::认不出包名前缀 $n，跳过"; continue ;;
+            esac
+            abi="${abi%-release.apk}"
+            # 补丁名带上基座 tag：客户端按「自己的 versionName + 选中的包」就能推出该拉哪个补丁。
+            args+=(--pair "$old/$n" "$newf" "patch-${base}-${abi}.bin")
+          done
+
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "::warning::没有可差分的同名包，本次不出增量补丁"
+            printf '{"format":"APKDP1","version":1,"patches":[]}\n' > "$out/patch-index.json"
+            exit 0
+          fi
+
+          # 自检在脚本里做（用补丁重建一遍、比整包 sha256），这里只兜住「异常」不让发版红掉。
+          if ! python3 .github/scripts/make_delta_patch.py --out-dir "$out" --index "$out/patch-index.json" "${args[@]}"; then
+            echo "::warning::增量补丁生成失败，本次只发整包（客户端会退回整包下载）"
+            rm -f "$out"/*.bin
+            printf '{"format":"APKDP1","version":1,"patches":[]}\n' > "$out/patch-index.json"
+            exit 0
+          fi
+
+          ls -l "$out"
+          python3 - "$base" "$out/patch-index.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[2], encoding="utf-8"))
+          print("### 增量更新补丁（基座 " + sys.argv[1] + "）")
+          print()
+          print("| 补丁 | 字节 | 占新包 |")
+          print("| --- | --- | --- |")
+          for p in d["patches"]:
+              print("| %s | %d | %.1f%% |" % (p["file"], p["patchBytes"], 100 * p["ratio"]))
+          PY
       # 仓库开了 release immutability（26.11.17 起）后，**已发布**的 Release 拒绝再传附件：
       #   HTTP 422 "Cannot upload assets to an immutable release."
       # 而草稿阶段传附件是允许的，所以拆成「建草稿（含附件）→ 再发布」两步。
@@ -834,6 +911,9 @@ jobs:
             app/build/outputs/apk/release/md5sums.txt
             app/build/outputs/apk/release/release-links.txt
             app/build/outputs/apk/release/config.json
+            # 增量更新补丁（与本渠道上一版的差分），客户端本轮还不消费，先随版本产出观察体积与正确性。
+            app/build/outputs/patch/patch-index.json
+            app/build/outputs/patch/*.bin
           target_commitish: main
           draft: true
           # 三通道（docs/version-channels.md §4）：只有稳定版是正式 Release，beta / exp 一律
