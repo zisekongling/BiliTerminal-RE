@@ -207,8 +207,15 @@ class VideoInfoFragment : BaseFragment() {
         val info = videoInfo ?: return
         // 26.11.23：私信正文与失败兜底统一交给 ShareSheet，其它页面的「分享至消息」也走同一条路，
         // 免得每个页面各抄一遍「失败就复制链接」的兜底逻辑。
+        //
+        // 26.11.30 崩溃 #436/#420（`Fragment ... not attached to a context`，XTC Z8 / 26.11.23）：
+        // 这里原先是 requireContext()。选好友页的回传走 registerForActivityResult，用户在选人页
+        // 停留期间本页可能已被系统回收或 finish（手表内存紧张时尤其容易），回来时 fragment 已 detach，
+        // requireContext() 直接抛 IllegalStateException。ShareSheet 只用 Context 取字符串、复制剪贴板，
+        // 不碰窗口，所以回落到应用级 Context——用户点过「发送」这件事照样执行，只是提示走 Toast。
+        val hostContext = context ?: BiliTerminal.context ?: return
         ShareSheet.sendLinkToFriend(
-            requireContext(),
+            hostContext,
             uid,
             name,
             info.title,
