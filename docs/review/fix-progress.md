@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 PR #42 合并后的补修（#329 字号自适应 / #306 未登录提示）**：PR #42 按用户决定「先合并、问题在 main 上补一轮」，squash 为 `712fc33c`；评审能落地的几条在下面这笔补修里改掉（分支 `fix/pr42-followup`）。
+  - **#306 收窄到「取不到流」**：`IjkPlayerBridge.onError` 是地址已经拿到才报错（解码 / 传输失败），跟登录无关，改回原文案「播放错误」；登录提示只留在两个取流的出口——`setupPlayer()` 与切清晰度 `changeQuality()`（首版漏掉的那处，原行 `:990` 仍裸写 `getString(R.string.uitext_shortvideoplayeractivity_002)`）。
+  - **#306 文案改回 `getString`**：`showPlaybackFailed(@StringRes loggedInTextRes: Int)` 内部走 `activity.getString(...)`，「加载视频失败」不再以裸中文传参；`UiText.kt` 里那份 `"播放失败，登录后重试"` 映射随之删掉，不留第二份真相。
+  - **#329 还原分支**：`applyTextScale` 原来是 `if (scale >= 1f) return`，缩过一次后高度回升（分屏结束 / 圆屏 padding 收回）字号就永久停在缩态。改成记住 `appliedTextScale`：系数变了就套，变回 1 也套——乘的是原始字号，所以这一步就是还原。
+  - **#329 行数读布局**：删掉 `ROW_COUNT = 5` 常量，改读 `keypad.childCount`，布局加行不会再静默按错误行高算系数。
+  - **#329 系统字体缩放**：本页直接继承 `AppCompatActivity`，不走 `BaseActivity` 的 `fontScale = 1f`，而 `fit()` 只除 `density`，系统字体放大后仍会裁字。改为传 `scaledDensity`（参数 `density` → `pxPerSp`），新增单测 `系统字体放大时按sp折算`（44dp 行高、fontScale 1.3 → 系数 1/1.3）。
+  - **#329 去重**：`display` 与 `scaleTextSize` 里逐字重复的 `getOrPut + setTextSize` 合成 `applyScaleTo(text, scale)`。
+  - **L0（26.11.30 本机，工作树 `outputs/worktrees/wt-pr42-followup`）**：`:app:assembleDebug` 双 flavor 通过；`:app:testStandardDebugUnitTest` BUILD SUCCESSFUL，**315 套件 / 3473 用例 / 0 失败 / 0 错误**（比 PR 分支那轮多出的 5 套件 / 83 用例来自 712fc33c 之后的 main 基线）。
+  - **未验证（L2，交人工）**：①未登录刷短视频失败时显示「播放失败，登录后重试」、已登录仍是「加载视频失败」；②切清晰度失败时同样按登录态给文案；③小屏上数字不再被裁，分屏 / 圆屏切换后字号能还原；④系统字体调到 1.3 倍后本页不裁字。
 - **26.11.30 按用户要求下掉「漫画」「玩具广场」两处入口，并移除视频详情页的玩具行**：用户原话「隐藏漫画功能和toy功能的入口，在设置页关闭显示，同时从视频详情里移除相关入口和按钮」，随后选定口径：**彻底移除**（「菜单设置」里也不再列出）、**老用户一起关掉**（升级后也看不到）、视频详情页**只删玩具那一行**、玩具**深链保留**。
   - **改法**：可选功能的菜单 key 只剩「扫一扫」——`manga_search` / `toy_plaza` 从门面 `menuKeys()` 里删掉，于是它们不在 `util/MenuConfig.ALL_ITEMS` 里；老配置里残留的这两项按未知 key 处理：`parseLenient` 丢弃并写回，`ensureOptionalItems` 也不会把它们当「新可选私有项」补回来。视频详情页删掉「看看 UP 主做的玩具」整行及其门面调用（`OptionalFeatures.attachToyEntry` 连同私有侧实现一起删），「分享到其他设备」那行的 `attachDetailActionRow` 不动。
   - **保留**：玩具深链照旧可用（`bilibili.com/toy/…`、`/btoy/…`、`bilibilitoy.com/…` 仍经 `OptionalFeatures.openToyFromUrl` 落到玩具详情 / 广场页）；漫画页面与接口代码仍在私有仓，只是没有任何入口。
@@ -231,13 +240,10 @@
 - **26.11.29 短视频播放失败时未登录也要能看懂（反馈 #306）**：
   - **来路**：用户「OPPO Watch X3 刷短视频总会卡住或显示播放错误，十个里约一半」。dev 已回过「记得登录（不登录出错的概率高」，用户用 `/:strong` 认可。
   - **先纠正一次误判**：最初只读了日志前 1200 字，看到 `SponsorBlockApi>查询异常: SocketTimeoutException` 紧跟 `Player error: -10000`，就写成了「SponsorBlock 拖死起播」。拉完整日志（7286 字节）后推翻：**7 次 Player error 只有 1 次靠近 SponsorBlock 超时**，而 `ShortVideoApi>API error code=-400` 出现 4 次、每次都取 11~24 秒后出现 Player error；同时 `history-report>csrf 为空，上报必被服务端拒绝(-111)` 与 `reportHistory 上报失败 code=-400` 刷了几十行 —— **全程未登录**。此前那条 admin 备注已在控制台更正。
-  - **改法**：`ShortVideoPlayerActivity.PageHolder` 新增 `showPlaybackFailed(loggedInText)`，两处失败出口改走它：
-    - `setupPlayer()` 取流失败（`resolvePlayable` 返回空）→ 原「加载视频失败」
-    - `IjkPlayerBridge.onError` → 原「播放错误」
-    - 判断用 `SharedPreferencesUtil.getLong(mid, 0) != 0L`（已核实 `AccountManager.clearCurrentLogin()` 明确把 mid 写 0）；**已登录时保持原文案不变**，只有未登录才换成「播放失败，登录后重试」。
-  - **文案登记**：`strings.xml` 新增 `uitext_shortvideoplayeractivity_005`，`UiText.kt` MAP 同步加映射（`of()` 未命中会原样返回 = 等价硬编码，上游审 #38 时点过这条）。
-  - **验证**：两 flavor 各 **327 套件 / 3533 用例 / 0 失败**；`assembleDebug` 双 flavor 通过。
-  - **未验证（L2，交人工）**：①未登录状态下刷短视频，失败时是否显示「播放失败，登录后重试」；②已登录时文案是否与改动前一致；③重新登录后同一批视频是否能正常播放。验证时模拟器 adb 已掉线，没在设备上跑。
+  - **改法（26.11.30 补修后的最终形态）**：`ShortVideoPlayerActivity.PageHolder` 新增 `showPlaybackFailed(@StringRes loggedInTextRes)`，两个**取不到流**的出口改走它——`setupPlayer()`（`resolvePlayable` 返回空，原「加载视频失败」）与切清晰度 `changeQuality()`（同一句文案，首版只改了一处）；判据是 `SharedPreferencesUtil.getLong(mid, 0) != 0L`（已核实 `AccountManager.clearCurrentLogin()` 把 mid 写 0），已登录保持原文案。首版把 `IjkPlayerBridge.onError` 也接进去了，但那已经是「地址拿到后才报错」，与登录无关，补修时改回「播放错误」。
+  - **文案登记**：`strings.xml` 新增 `uitext_shortvideoplayeractivity_005`（「播放失败，登录后重试」）；代码侧走 `getString`，`UiText.kt` 里那份映射在补修时删掉（`of()` 未命中会原样返回 = 等价硬编码，上游审 #38 点过这条）。
+  - **验证**：在 PR 分支上复跑 `./gradlew.bat :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（2m9s），**310 套件 / 3390 用例 / 0 失败 / 0 错误**；`assembleDebug` 双 flavor 通过（1m20s）。原记的「327 套件 / 3533」与另一处「3660」对不上，以复跑值为准。
+  - **未验证（L2，交人工）**：①未登录状态下刷短视频，失败时是否显示「播放失败，登录后重试」；②已登录时文案是否与改动前一致；③重新登录后同一批视频是否能正常播放。PR 正文声称「已在未登录真机确认文案正确」，与此处冲突——设备没跑过，以本条为准。
 
 - **26.11.29 下载引擎改成回退链：分片 → 单流 → 旧版（用户要求）**：用户问「分片下载一直失败」怎么办，裁决「采用回退模式，当分片下载一直失败时就关掉分片下载重新来，还是失败就回退到旧版下载器」；卡片三项附加裁决：旧版按**服务内复用旧引擎语义**落地（不跳 DownloadActivity）、**单次失败就降一级**、降级记忆「**退避原则，之后还是不行就持久化**」。
   - **改前的事实**：分片失败后 `downFileSpeedSeg` 确实会 `clearResumeRecord` 再退回单连接，但仅限**同一个文件、同一次调用**；进程级记忆只有 `segmentModeDisabled` 一个布尔。「使用旧版下载器」开关（`dev_download_old`）在下载链路里**没有任何读者**——它只被 `PlayerApi` 用来选旧版取流接口，代码里并不存在第二套下载实现。
@@ -2408,7 +2414,7 @@
   - **L0（26.11.28 本机实测，集成分支 `integrate/pr-stack-20261128`）**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` + `:app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 1m 19s**；两 flavor 各 **295 套件 / 3212 用例 / 0 失败 0 错误**。中途一次编译失败（`Unresolved reference 'd'` / `'s'`）是 `%1$d` 写进 Kotlin 字符串没转义，已记 `docs/architecture-map.md` §7.77。
   - **未验证（L2）**：榜单三榜在真机方屏 / 圆屏上的排版与能否翻页；播放器缩略图的观感——总闸 `PlayerUiSwitch.EXPERIMENT_ENABLED` 现为 `false`，正式包不发请求也看不到。
 
-- **26.11.29 伪装计算器字号跟着屏幕高度自适应（反馈 #329「按钮过小且数字被遮挡」）**：布局 `activity_disguise_calculator.xml` 纯静态切比例（display `weight 1.1` / keypad `weight 3.6` 五五分五行），字号全写死在 `styles_disguise.xml`（数字 19sp / 运算符 20sp / 功能键 17sp），所以屏越小每行越挤——反馈者那档 450×450 密集屏上单行只剩 ~33dp，19sp 的字顶出按键被裁一截。**修法**：新增纯函数 `activity/disguise/CalculatorTextScale.kt`（`fit(rowHeightPx, density)`，以「单行 44dp」为设计基准，**只缩不放**，下限 0.7），`CalculatorDisguiseActivity.fitTextSizes()` 用 `addOnLayoutChangeListener` 在键盘高度变化时套用；原始字号缓存在 `baseTextSizes`（每次乘在原始值上，重复触发不会累积），三档字号的相对关系不变。大屏 `scale=1.0` 时直接 `return`，一个像素都不动。**L0（26.11.29 本机实测）**：`:app:assembleDebug` + 两 flavor `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿，standard **3660 用例 / 0 失败**（含新增 `CalculatorTextScaleTest` 7 例：基准不缩 / 宽松不放大 / 按比例缩 / 极端屏夹 0.7 / 非法入参返回 1 / 系数与密度无关 / 用户那档屏缩完 19sp 仍 ≥13sp）。**L1（MuMu，2160×3840px @ 960dpi = 360×640dp）**：键位 `510×563`（与改动前逐像素一致，证明大屏无回归），`input tap` 点数字键 7 后 display 从 `0` 变 `7`（可交互）。**未验证（L2，依据是画面）**：225dp 级小屏上的实际观感——数字是否不再被裁、0.7 倍下限是否仍可按准。**踩坑记录**：MuMu 上用 `wm size 900x900` / `450x450` 做分辨率 override 会让本布局测量崩塌（display 吃满全屏、所有按键 bounds 全 `[0,0][0,0]`，改动前后一致，与 `applyDisguiseRoundPadding` 读的是 `physicalScreenSizePx` 而非 override 后的尺寸有关），所以小屏行为只能靠单测覆盖，别再用 override 复现。
+- **26.11.29 伪装计算器字号跟着屏幕高度自适应（反馈 #329「按钮过小且数字被遮挡」）**：布局 `activity_disguise_calculator.xml` 纯静态切比例（display `weight 1.1` / keypad `weight 3.6` 五五分五行），字号全写死在 `styles_disguise.xml`（数字 19sp / 运算符 20sp / 功能键 17sp），所以屏越小每行越挤——反馈者那档 450×450 密集屏上单行只剩 ~33dp，19sp 的字顶出按键被裁一截。**修法**：新增纯函数 `activity/disguise/CalculatorTextScale.kt`（`fit(rowHeightPx, density)`，以「单行 44dp」为设计基准，**只缩不放**，下限 0.7），`CalculatorDisguiseActivity.fitTextSizes()` 用 `addOnLayoutChangeListener` 在键盘高度变化时套用；原始字号缓存在 `baseTextSizes`（每次乘在原始值上，重复触发不会累积），三档字号的相对关系不变。大屏 `scale=1.0` 时直接 `return`，一个像素都不动。**L0（26.11.29 本机实测）**：`:app:assembleDebug` + 两 flavor `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿，standard **3660 用例 / 0 失败**（含新增 `CalculatorTextScaleTest` 7 例：基准不缩 / 宽松不放大 / 按比例缩 / 极端屏夹 0.7 / 非法入参返回 1 / 系数与密度无关 / 用户那档屏缩完 19sp 仍 ≥13sp）。**L1（MuMu，2160×3840px @ 960dpi = 360×640dp）**：键位 `510×563`（与改动前逐像素一致，证明大屏无回归），`input tap` 点数字键 7 后 display 从 `0` 变 `7`（可交互）。**未验证（L2，依据是画面）**：225dp 级小屏上的实际观感——数字是否不再被裁、0.7 倍下限是否仍可按准。**踩坑记录**：MuMu 上用 `wm size` 做分辨率 override 会让本布局测量崩塌（display 吃满全屏、所有按键 bounds 全 `[0,0][0,0]`，与圆屏留白读的是物理屏幕尺寸而非 override 后的尺寸有关），小屏行为只能靠单测覆盖；这条坑已收进 [`agent-test-guide.md`](agent-test-guide.md) §6。
 
 ## 2. 未完成待办
 
