@@ -791,7 +791,9 @@ class BiliTerminal : Application() {
             onSaved = { path ->
                 silentSavedPath = path
                 Logu.i("静默更新", "安装包已另存到 " + path)
-            }
+            },
+            // 静默更新同样优先走增量补丁，省的是用户的流量（也更快下完、更快弹安装）
+            patchUrl = config.patchUrl
         )
         return true
     }

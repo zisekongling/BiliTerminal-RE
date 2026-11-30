@@ -425,12 +425,18 @@ class UpdateActivity : BaseActivity() {
             { progress ->
                 val percent = (progress.progress * 100).toInt()
                 downloadProgress.progress = percent
-                val downloadedMB = progress.bytesDownloaded / (1024 * 1024)
-                val totalMB = progress.totalBytes / (1024 * 1024)
-                if (totalMB > 0) {
-                    progressText.text = getString(R.string.text_update_progress, percent, downloadedMB, totalMB)
+                if (progress.applyingPatch && progress.progress >= 1f) {
+                    // 补丁路径：补丁下完（补丁本身只有两三兆）之后要在本机重组完整新包，
+                    // 那一步没有细粒度进度，直接给一句话，免得用户看着 100% 以为卡住了
+                    progressText.text = getString(R.string.text_update_applying_patch)
                 } else {
-                    progressText.text = getString(R.string.text_update_downloaded_mb, downloadedMB)
+                    val downloadedMB = progress.bytesDownloaded / (1024 * 1024)
+                    val totalMB = progress.totalBytes / (1024 * 1024)
+                    if (totalMB > 0) {
+                        progressText.text = getString(R.string.text_update_progress, percent, downloadedMB, totalMB)
+                    } else {
+                        progressText.text = getString(R.string.text_update_downloaded_mb, downloadedMB)
+                    }
                 }
                 kotlin.Unit
             },
@@ -460,7 +466,9 @@ class UpdateActivity : BaseActivity() {
             onSaved = { path ->
                 // 只在真的存下来了才提示，且不打断安装流程（这条 Toast 会和「下载完成」前后脚出现）
                 MsgUtil.showMsg(getString(R.string.msg_update_saved_to_download, path))
-            }
+            },
+            // 有补丁就走补丁：失败会在 UpdateManager 里静默退回整包，页面不需要知道
+            patchUrl = updateConfig?.patchUrl
         )
     }
 

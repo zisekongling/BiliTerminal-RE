@@ -89,6 +89,8 @@
     <string name="text_update_download_failed">下载失败：%s</string>
     <string name="text_update_download_preparing">准备下载...</string>
     <string name="text_update_download_complete">下载完成</string>
+    <!-- 26.11.30：增量更新。补丁下完后要在本机把新包重组出来（约 1 秒），这段时间没有细粒度进度 -->
+    <string name="text_update_applying_patch">正在应用增量更新...</string>
     <!-- 26.11.18：更新包另外复制一份到系统 Download 后提示（%1$s 是 Download/RE哔哩终端-版本号.apk） -->
     <string name="msg_update_saved_to_download">安装包已保存到 %1$s</string>
     <string name="text_update_background_check">后台自动检查更新</string>
@@ -467,6 +469,11 @@
         <item>43、更新页：外置卷上的安装包改走两级 URI 回落，不再装不上</item>
         <item>44、表冠兼容模式给 NestedScrollView 补滚轮兜底，修详情页表冠转不动</item>
         <item>45、关于页说明文案的安卓版本改成实际的 4.4（API 19），并支持长按复制</item>
+        <item>46、长按搜索按钮不再只认 BV / av / cv 号：粘一整段站内链接进去也能认——bilibili://video/BV… 这种原生链接，以及省掉 https:// 的 b23.tv/xxx、夹着中文的整段分享文案都行；抠出第一条链接就跳过去，真认不出时提示「这里没有可打开的链接或 ID」，不再一声不响。</item>
+        <item>47、评论区被换行折断的长链接能点开了：UP 主评论里长网址折成两行时，以前只把前半截做成链接、点开是 404；现在先拼回整条地址再打开，显示仍是原来那样。顺带修了另一头：安卓 10 以上点开外部网页偶尔提示「没有找到能打开网页的应用」，是清单没声明查询权限、看不到浏览器。</item>
+        <item>48、「社区中心」「服务通知」的未读终于消得掉了：进这两个板块看一遍就自动标已读，长按会话也有「标为已读」；返回消息列表后那一行的未读数当场消失，不用等下次刷新。</item>
+        <item>49、缓存的刷新、删除不打架了：缓存页与文件夹页的扫描、删除、迁移、建夹改名改成同页排队串行执行，连点下拉、删完立刻退出、来回进出页面都不会交叉，列表最终一致；页面关掉之后不再往上回填。</item>
+        <item>50、认得出「创作玩具」链接：bilibili.com/toy/…、/btoy/… 广场那一套、以及从网页复制的实例地址都能认；带可选功能的构建进终端自己的玩具页，公开构建直接把链接交给系统浏览器（不再提示「不支持打开该链接」）。视频详情页关联了玩具时，动作区多一行「看看 UP 主做的玩具」，没关联就不占位。</item>
     </string-array>
 
     <!-- 历史更新日志（按日期分组，## 开头为日期标题，之后为当日日志条目） -->

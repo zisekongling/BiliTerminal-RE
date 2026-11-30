@@ -214,4 +214,82 @@ class UpdateReleaseTest {
         assertEquals("app", UpdateRelease.apkNamePrefix(coexist = false))
         assertEquals("app-coexist", UpdateRelease.apkNamePrefix(coexist = true))
     }
+
+    // ==================== 增量补丁选路（26.11.30）====================
+
+    @Test
+    fun patchAssetName_matchesCiNaming() {
+        // 与 .github/workflows/build-release.yml 的产出一一对应：patch-<基座tag>-<abi>.bin，
+        // 共存版的 abi 段多一层 coexist- 前缀。两边拼错一个字符就永远挑不到补丁（静默退回整包）
+        assertEquals("patch-26.11.29-beta.2-arm64-v8a.bin", UpdateRelease.patchAssetName("26.11.29-beta.2", "arm64-v8a", false))
+        assertEquals(
+            "patch-26.11.29-beta.2-coexist-armeabi-v7a.bin",
+            UpdateRelease.patchAssetName("26.11.29-beta.2", "armeabi-v7a", true)
+        )
+    }
+
+    @Test
+    fun pickPatchUrl_picksDeviceAbi() {
+        val installed = "26.11.29-beta.2"
+        val list = assets(
+            "app-arm64-v8a-release.apk",
+            "patch-$installed-arm64-v8a.bin",
+            "patch-$installed-armeabi-v7a.bin"
+        )
+        assertTrue(
+            UpdateRelease.pickPatchUrl(list, listOf("arm64-v8a"), installed, false)!!.endsWith("patch-$installed-arm64-v8a.bin")
+        )
+        assertTrue(
+            UpdateRelease.pickPatchUrl(list, listOf("armeabi-v7a"), installed, false)!!
+                .endsWith("patch-$installed-armeabi-v7a.bin")
+        )
+        // 设备 ABI 列表有优先顺序
+        assertTrue(
+            UpdateRelease.pickPatchUrl(list, listOf("arm64-v8a", "armeabi-v7a"), installed, false)!!
+                .endsWith("patch-$installed-arm64-v8a.bin")
+        )
+    }
+
+    @Test
+    fun pickPatchUrl_noPatchForThisAbi_returnsNull() {
+        // CI 不给 universal 包产补丁，所以**没有 universal 回落**：挑不到就必须返回 null 走整包，
+        // 绝不能退而拿别的 ABI 的补丁（重组出来的包 ABI 不对，装上起不来）
+        val installed = "26.11.29-beta.2"
+        val list = assets("patch-$installed-arm64-v8a.bin", "app-universal-release.apk")
+        assertNull(UpdateRelease.pickPatchUrl(list, listOf("x86"), installed, false))
+        assertNull(UpdateRelease.pickPatchUrl(list, listOf("mips"), installed, false))
+        assertNull(UpdateRelease.pickPatchUrl(emptyList(), listOf("arm64-v8a"), installed, false))
+    }
+
+    @Test
+    fun pickPatchUrl_withoutBaseTag_returnsNull() {
+        // 拿不到当前安装的 versionName 时不猜基座
+        val list = assets("patch-26.11.29-beta.2-arm64-v8a.bin")
+        assertNull(UpdateRelease.pickPatchUrl(list, listOf("arm64-v8a"), null, false))
+        assertNull(UpdateRelease.pickPatchUrl(list, listOf("arm64-v8a"), "", false))
+        assertNull(UpdateRelease.pickPatchUrl(list, listOf("arm64-v8a"), "   ", false))
+    }
+
+    @Test
+    fun pickPatchUrl_coexistNeverPicksStandardPatch() {
+        // 共存版拿普通版补丁，重组出来的是普通版 APK：ApkVerifier 会因包名不符拒绝，
+        // 用户看到「有更新但永远装不上」
+        val installed = "26.11.29-beta.2"
+        val standardOnly = assets("patch-$installed-arm64-v8a.bin")
+        assertNull(UpdateRelease.pickPatchUrl(standardOnly, listOf("arm64-v8a"), installed, true))
+
+        val both = assets(
+            "patch-$installed-arm64-v8a.bin",
+            "patch-$installed-coexist-arm64-v8a.bin"
+        )
+        assertTrue(
+            UpdateRelease.pickPatchUrl(both, listOf("arm64-v8a"), installed, true)!!
+                .endsWith("patch-$installed-coexist-arm64-v8a.bin")
+        )
+        // 普通版反过来说：不能挑到 coexist 的补丁
+        assertTrue(
+            UpdateRelease.pickPatchUrl(both, listOf("arm64-v8a"), installed, false)!!
+                .endsWith("patch-$installed-arm64-v8a.bin")
+        )
+    }
 }

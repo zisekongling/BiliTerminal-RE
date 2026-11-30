@@ -91,12 +91,7 @@ object UpdateRelease {
         for (a in assets) byName[a.name] = a.url
 
         for (abi in supportedAbis) {
-            val candidate = when (abi.lowercase()) {
-                "arm64-v8a" -> "$namePrefix-arm64-v8a-release.apk"
-                "armeabi-v7a", "armeabi" -> "$namePrefix-armeabi-v7a-release.apk"
-                "x86", "x86_64" -> "$namePrefix-x86-release.apk"
-                else -> null
-            } ?: continue
+            val candidate = splitAbiName(abi)?.let { "$namePrefix-$it-release.apk" } ?: continue
             byName[candidate]?.let { return it }
         }
         return byName["$namePrefix-universal-release.apk"]
@@ -104,4 +99,52 @@ object UpdateRelease {
 
     /** 当前渠道的 APK 文件名前缀（CI 产出的附件名要与它一致）。 */
     fun apkNamePrefix(coexist: Boolean): String = if (coexist) "app-coexist" else "app"
+
+    /**
+     * 设备 ABI 名 → 分包 ABI 名（splits.abi 的三个目录名）。
+     *
+     * x86_64 与 armeabi 都归到兼容分包上：CI 只打 arm64-v8a / armeabi-v7a / x86 三个分包，
+     * x86_64 设备能跑 x86 包，armeabi 设备能跑 armeabi-v7a 包。
+     */
+    private fun splitAbiName(abi: String): String? = when (abi.lowercase()) {
+        "arm64-v8a" -> "arm64-v8a"
+        "armeabi-v7a", "armeabi" -> "armeabi-v7a"
+        "x86", "x86_64" -> "x86"
+        else -> null
+    }
+
+    /**
+     * 增量补丁的附件名：patch-<基座 tag>-<abi>.bin，共存版多一段 coexist- 前缀
+     * （共存版形如 patch-26.11.28-coexist-arm64-v8a.bin）。
+     *
+     * 与 CI 侧 .github/workflows/build-release.yml 的「生成增量更新补丁」步骤一一对应
+     * （那边拼的是 patch-<base>-<abi>.bin，共存版的 abi 变量本身就带了 coexist- 前缀）。
+     */
+    fun patchAssetName(baseTag: String, abi: String, coexist: Boolean): String {
+        val abiPart = if (coexist) "coexist-$abi" else abi
+        return "patch-$baseTag-$abiPart.bin"
+    }
+
+    /**
+     * 按设备 ABI 挑增量补丁直链；没有对应补丁（基座太老、或这个渠道这版没产出）返回 null。
+     *
+     * **没有 universal 回落**：CI 不给 universal 包产补丁，挑不到就是没有，由调用方直接走整包。
+     * 基座版本取**当前已安装的 versionName**——补丁是与上一版差的，拿新版本号去找只会扑空。
+     */
+    fun pickPatchUrl(
+        assets: List<ReleaseAsset>,
+        supportedAbis: List<String>,
+        baseTag: String?,
+        coexist: Boolean
+    ): String? {
+        val base = baseTag?.trim().orEmpty()
+        if (base.isEmpty()) return null
+        val byName = HashMap<String, String>()
+        for (a in assets) byName[a.name] = a.url
+        for (abi in supportedAbis) {
+            val split = splitAbiName(abi) ?: continue
+            byName[patchAssetName(base, split, coexist)]?.let { return it }
+        }
+        return null
+    }
 }

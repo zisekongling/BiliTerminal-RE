@@ -44,18 +44,25 @@
 
 - **中转服务端有一份附件名白名单（`assets.include`），只同步里面列出的文件名**——新增发行渠道（如 26.10.11 的共存版 `app-coexist-*`）时必须同步把该渠道的 4 个附件名加进白名单并重启中转服务，否则该渠道在 Gitee 上取不到包、只能回落到 GitHub 源（26.10.11 首次发共存版就踩到过）。
 
-## 增量更新补丁（26.11.30 起随版本产出，客户端暂不消费）
+## 增量更新补丁（26.11.30 起随版本产出，客户端已消费）
 
-> 目标是「手表上少下几 MB」。当前状态是**只产不用**：`util/UpdateManager.kt` 仍整包下载安装，补丁只是跟着 Release 一起挂出去，先观察体积与正确性。
+> 目标是「手表上少下几 MB」。26.11.30 起补丁随每个版本挂进 Release，**客户端当天就接上了**：下载新版本时先用补丁在设备本地把新包重组出来，任何一步不成立就静默退回整包下载。
 
 - **谁产**：`build-release.yml` 的「生成增量更新补丁（与本渠道上一版差分）」步骤，位置在生成 `config.json` 之后、建草稿 Release 之前（此时 `steps.tag.outputs.tag` 已可用）。产物写 `app/build/outputs/patch/`，**与 apk 目录分开**，免得被「上传 APK 到 artifact」和直链清单误收。
 - **两个脚本**：`.github/scripts/make_delta_patch.py`（差分 + 生成 + **自检**：用补丁把旧包重建成新包、比整包 sha256，不符直接 `::error::`）、`.github/scripts/pick_patch_base.py`（挑差分基座）。
 - **基座口径：与本渠道同渠道的上一版**（不是 `UpdateChannel.accepts` 那种「beta 也收稳定版」的放宽）。理由：渠道对应用户手上那台机器装的是什么——beta 用户跟的是上一条 beta，若拿「本渠道收得到的最新一条」（对 beta 常常是后来发的稳定版）当基座，多数用户没有那个包，补丁白产。跨渠道升级拿不到补丁就退回整包，代价只是流量。
-- **补丁命名**：`patch-<基座tag>-<abi>.bin`，如 `patch-26.11.23-arm64-v8a.bin`、`patch-26.11.23-coexist-arm64-v8a.bin`。客户端将来只要「自己的 versionName + 用户选中的那个包名」就能推出该拉哪个补丁，不必读索引；`patch-index.json` 是给人看的清单（`format`/`version`/`patches[{file,oldFile,newFile,patchBytes,newBytes,ratio,oldSha256,newSha256}]`）。
+- **补丁命名**：`patch-<基座tag>-<abi>.bin`，如 `patch-26.11.23-arm64-v8a.bin`、`patch-26.11.23-coexist-arm64-v8a.bin`。客户端就是按这个名字直推的（`UpdateRelease.patchAssetName`），**不读索引**；`patch-index.json` 是给人看的清单（`format`/`version`/`patches[{file,oldFile,newFile,patchBytes,newBytes,ratio,oldSha256,newSha256}]`）。
 - **通用包不产补丁**：`*universal*` 只给「三个 ABI 一个都不匹配」的设备兜底、实际几乎不会被选中，而它最大——先跳过。
 - **绝不让发版红掉**：没有基座、上一版没有同名包、生成或自检失败，一律 `::warning::` + 写一份空索引（`{"format":"APKDP1","version":1,"patches":[]}`）+ `exit 0`。补丁是省流量的优化，不是发版的前置条件。
-- **中转白名单没覆盖补丁**：中转服务只同步 `assets.include` 里的文件名，所以补丁目前**只在 GitHub 有、Gitee 没有**。将来客户端开始消费补丁时，要么把 `patch-*.bin` 加进白名单，要么补丁单独走 GitHub。
-- **消费侧将来要做的两件事**（本轮没做）：① 下载后按索引里的 `newSha256` 校验，别只依赖补丁头部的自描述；② 重组出来的 APK 仍要过 `util/ApkVerifier.kt`（包名 + 签名证书），与整包下载同一道关。
+- **中转白名单已覆盖补丁**（26.11.30）：中转服务（HK `154.222.27.216` 的 `/opt/biliterminal-bridge/bridge.py`）原来按**精确文件名**筛 `assets.include`，通配项不生效。当天把 `select_assets` 改成 `fnmatch.fnmatchcase`，并把 `patch-*.bin` 加进白名单（通配项在本版本缺失时**不算缺附件**，不会刷警告）。改完 `systemctl restart biliterminal-bridge`，启动日志里能看到 `patch-*.bin`。改前备份在 `bridge.py.bak-261130` / `config.json.bak-261130`。
+  - 注意：Gitee 上**已有**的历史版本不会凭空多出补丁，只有此后新建的发行版才有。
+- **客户端怎么用**（`util/UpdateManager.kt` + `util/patch/`）：
+  1. `UpdateRelease.pickPatchUrl` 用**当前已安装的 versionName** 当基座名（不是新版本号），按设备 ABI 精确挑 `patch-<基座>-<abi>.bin`；**没有 universal 回落**，挑不到就直接整包。
+  2. 补丁写到 `externalCacheDir/update/bili_terminal_update.patch`（与整包缓存分开，避免 Range 续传串包），下完在 `CenterThreadPool` 的线程里用 `ApkPatch` 把**已安装包的 APK 文件**（`PackageManager.getApplicationInfo().sourceDir`）重组成 `bili_terminal_update.apk`。
+  3. 三道校验：补丁头的 `oldSha256` 必须等于本机已安装包（防跨版本错配）、重组结果必须等于补丁头的 `newSha256`、最后仍过 `util/ApkVerifier.kt`（包名 + 签名证书）。任一道不过就删掉产物退回整包。
+  4. 失败一律静默（`Logu.w` 留一行日志），界面上看不出「补丁坏了」，最坏情况就是回到从前的整包下载。
+- **为什么不用重签**：APK 的 v2/v3 签名只覆盖签名块之前的字节，所以补丁把「变化条目的 local header + 数据」重写、把旧包的「签名块 + 中央目录 + EOCD」原样接上即可，产物的签名与官方包**字节相同**（`apksigner verify --print-certs` 实测一致）。
+- **谁能用上**：只有装的是**官方原样包**的设备。商店/系统重签过的包（例如华为表上装的应用商店版）`oldSha256` 天然对不上，会一直走整包——这正是 `oldSha256` 这道校验存在的意义。
 - **实测体积**（`outputs/26.11.14-exp.1` → 26.11.30 本地包，arm64 普通版）：补丁 2,449,220 字节 = 新包 31.5%；同批 armeabi-v7a 33.5%、x86 31.1%、coexist 两个 31.4% / 33.3%。补丁大小几乎不随 ABI/flavor 变，因为 `lib/` 里的 `.so` 两版完全相同、全走「原样搬原始压缩字节」，真正差的只有 `classes.dex` 与 `resources.arsc`。
 
 ## 老客户端迁移（一次性）
