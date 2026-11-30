@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 外链新增「创作玩具（toy）」一类：链接认得出，公开构建落到浏览器（用户要求）**：用户先给 6 份抓包要求「抓一下全链路逻辑，之后写成一篇可操作的文档」，同时要求「使终端可以打开应用内外的 toy 链接」。用户三项裁决：①全链路文档与页面实现都放私有仓（接口结论属逆向产物），公开仓只留路由与门面；②终端做内置玩具详情页、并且广场/分区/收藏浏览页也做，视频页同样露出玩具入口；③明接受「公开构建（无私有注入）点 toy 链接只跳系统浏览器」这一后果。
+  - **改前的事实**：`GetIntentActivity` 与 `DeepLinkRoute` 都不认识 `/toy/` / `/btoy/`，站内玩具链接一律落到「暂时无法识别这个链接」；全仓 `grep toy` 只有 `toys`/`toybox` 之类无关命中。
+  - **改法（公开侧）**：①`util/DeepLinkRoute.kt` 新增 `Target.Toy(url)`（**只带原始 URL，不拆 slug**——详情页要拿整条链接去开实例），主站路径分支 `/toy/<slug>/…` 与 `/btoy/…` 都归到它；②新增拆 `bilibili://browser?url=` 壳的分支 `unwrapBrowser`（官方 H5 在 App 内跳站内页面一律包这层，只拆一层防递归，拆完照过白名单）；③`util/DeepLinkDispatcher.kt` 的 Toy 分支先问门面 `OptionalFeatures.openToyFromUrl()`，私有实现不在场就 `openExternally()` 交给系统浏览器（**不套 `fallbackToBrowser` 开关**：这条链接是认得的，只是没有内置页面）；`openExternally()` 用 `queryIntentActivities` 排除本应用再 `setPackage`，避开 `GetIntentActivity` 注册的无限定 http/https 造成的自命中（反馈 #322）；④`util/DeepLinkPolicy.kt` 放行玩具实例域 `bilibilitoy.com` 及其子域（`TOY_HOSTS` / `isToyHost`），路由侧只接该域的 `/toy/<slug>/…`，别的路径不认；⑤`util/OptionalFeatures.kt` 新增 `openToyFromUrl(context, url)` 与 `attachToyEntry(container, anchor, aid, bvid)` 两个门面，公开构建都是空操作/返回 false；⑥`activity/video/info/VideoInfoFragment.kt` 在视频详情页动作行容器上调用 `attachToyEntry`（有没有玩具由私有侧自己查，查不到什么都不做）。
+  - **单测**：`DeepLinkRouteTest` 增 15 例（详情页四种形态、btoy 三种、实例域正例、负例各一组、浏览器壳正负例）；`DeepLinkPolicyTest` 增 4 例（5 个短链域、玩具实例域与其相似域/伪装域）。私有仓另有 `ToyLinkTest` / `ToyApiParseTest` 各 8 例与门面签名断言。
+  - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（standard + coexist 双 flavor 均出包，本机构建注入了私有实现）；`DeepLinkPolicyTest` 10 例、`DeepLinkRouteTest` 31 例全绿，整目录 **3725 用例 / 0 失败 / 0 错误**。
+  - **未验证（L2，交人工）**：①从浏览器点开 `bilibili.com/toy/<slug>/`、`bilibili.com/btoy/square/`、`bilibilitoy.com/toy/<slug>/<id>-v<ver>/index.html` 三种链接，分别落到玩具详情页 / 广场页 / 玩具详情页；②公开构建（不带私有注入）点这三类链接直接拉起系统浏览器、不提示「不支持」，且不会被终端自己接住（反馈 #322 那个自命中）；③`bilibili://browser?url=…` 包壳的站内链接拆壳后照常落到正确页面；
+
 - **26.11.30 缓存刷新与删除可靠异步化（用户要求）**：缓存页和文件夹列表页虽然已有部分后台 IO，但每次 `CenterThreadPool.run` 都是独立协程，重复扫描可与删除交叉，文件夹创建、重命名和排序还曾直接读写主线程。
   - **改法**：新增无 Android 依赖的 `util/SerialTaskQueue.kt`；两页首载、扫描、删除、迁移、文件夹写入与排序落盘均通过同页串行队列交给 `CenterThreadPool` IO。普通操作 FIFO，未开始的重复刷新只保留最后一次；页面关闭后拒绝新任务，已入队删除继续完成、未开始的刷新丢弃，UI 回调全部检查生命周期。缓存列表交给适配器前复制本轮结果，删除仍复用 `CacheDeletePlan`，完全成功才摘文件夹记录，既有提示与结果顺序不变。
   - **验证**：`SerialTaskQueueTest` 覆盖 FIFO、刷新合并、运行中关闭、同步执行器重入、异常隔离及真实线程并发上限，并与 `CacheDeletePlanTest` 做定向回归。`:app:assembleDebug :app:testStandardDebugUnitTest` 最终复跑 BUILD SUCCESSFUL，双 flavor 出包，3703 用例 / 0 失败 / 0 错误 / 0 跳过；Markdown 160 文件 0 问题。
