@@ -56,7 +56,16 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme;
 
 @SuppressLint("ClickableViewAccessibility")
 public class StringUtil {
-    private static final Pattern URL_PATTERN = Pattern.compile(
+    /**
+     * 认正文里裸链接用的正则。
+     *
+     * <p>包内可见（不是 private）：[ReplyLinkJoiner] 的跨行拼接要拿同一份正则去扫，
+     * 单测也直接喂它，免得两处各写一份、改一处忘一处。
+     *
+     * <p>注意它**遇到换行就停**——正文里被折行的链接（`…/index` 换行 `.html`）只匹配得到前半截，
+     * 所以要先把折行拼回去（见 [ReplyLinkJoiner]）。
+     */
+    static final Pattern URL_PATTERN = Pattern.compile(
             "(https?|ftp|file)://[-A-Za-z0-9+&@#/%?=~_|!:,.;]+[-A-Za-z0-9+&@#/%=~_|]");
     private static final Pattern ESCAPE_PATTERN = Pattern.compile("\\\\(.)");
 
@@ -246,12 +255,14 @@ public class StringUtil {
 
         String text = spannableString.toString();
 
-        Matcher urlMatcher = URL_PATTERN.matcher(text);
-        while (urlMatcher.find()) {
-            int start = urlMatcher.start();
-            int end = urlMatcher.end();
-            spannableString.setSpan(new LinkClickableSpan(text.substring(start, end), TYPE_WEB_URL),
-                    start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // 正文里被换行折断的链接要先拼回完整地址：span 仍铺在原文上（含换行，显示不变），
+        // 但 val 传拼好的地址——LinkClickableSpan 点开时优先用 val。
+        // 典型：UP 主手打 `…/toy/toytoy/index` 换行 `.html`，只盖前半截就会打开一个 404 地址。
+        for (ReplyLinkJoiner.Link link : ReplyLinkJoiner.find(text, URL_PATTERN)) {
+            spannableString.setSpan(
+                    new LinkClickableSpan(text.substring(link.getStart(), link.getEnd()), TYPE_WEB_URL,
+                            link.getUrl()),
+                    link.getStart(), link.getEnd(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
         Matcher matcher;

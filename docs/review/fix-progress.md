@@ -34,6 +34,15 @@
   - **同批另外三处（玩具广场列表、音乐详情页视频列表、视频页玩具入口按钮）都在私有实现里**，改动口径与验证记录见私有仓 `README.md`；公开侧只动了这一处布局。
   - **未验证（L2，交人工）**：①视频页那行「♪ 发现《歌名》」与上面的 BV 号 / 标签行看起来是一类（同淡、无整块底）；②点它仍有按下反馈、仍能进音乐详情页；③不会因为 alpha 0.7 让文字淡到看不清。
 
+- **26.11.30 评论区被折断的链接拼回去 + 补 `<queries>`（真机验收的反面）**：`android_find_text` 在真机上把 toy 链接触发报错后逐条查到两处公开侧问题。
+  - **问题一（评论链接）**：UP 主评论里的 `https://www.bilibili.com/toy/toytoy/index` 后面紧跟换行再接 `.html`，`URL_PATTERN` 遇换行即停，span 只盖前半截，点开是 404，玩具详情页报「无法识别这个玩具链接」。
+  - **改法一**：新增纯函数 `util/ReplyLinkJoiner.kt`（不看 Android API）：逐个 URL 匹配后再看紧跟的换行与下一片段，片段以 `.` / `/` / `?` / `#` 开头（或原 URL 以 `/` 结尾且片段含字母数字）才拼；最多 3 段、每段 ≤64 字、跳空白 ≤8、最多跨 1 个换行；**同一行的空格绝不拼**，避免把中文吞进 URL。`StringUtil.setLink` 改为 `new LinkClickableSpan(原文区间, TYPE_WEB_URL, 拼好的 URL)`——显示仍是原文（span 跨换行），点击用拼好的地址。
+  - **问题二（包可见性）**：`DeepLinkDispatcher.openExternally()` 靠 `queryIntentActivities` 挑非本应用的处理者再 `setPackage`（避开反馈 #322 的自命中），但 targetSdk 34 且清单无 `<queries>` 时查询只返回自己，列表为空 → 真机点「去游玩」/外链常弹「没有找到能打开网页的应用」。
+  - **改法二**：`AndroidManifest.xml` 顶层补 `<queries>`（`VIEW` + `BROWSABLE` + `data scheme="https"`），不用 `QUERY_ALL_PACKAGES`。
+  - **单测**：新增 `ReplyLinkJoinerTest` 10 例（扩展名折行、域名折行、span 覆盖、slug 折断、同行空格不拼、下一行中文不拼、空行不拼、多链接、空文本、普通网址）。
+  - **L0（26.11.30 本机）**：`:app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（双 flavor 出包），整目录 **3739 用例 / 0 失败 / 0 错误**。
+  - **同批的另外三项（去游玩改内嵌全屏 WebView、收藏可取消、广场分区改横滑条）都落在私有实现里**，实现口径与验证记录见私有仓 `README.md` 的「创作玩具」一节；公开侧无对应改动。
+  - **未验证（L2，交人工）**：①评论区里那条折断的玩具链接点开能进玩具详情页，不再报「无法识别」；②「去游玩」在应用内全屏打开实例、能玩、返回键先退网页历史；③收藏按钮点第二次能取消（数字 -1、文案回「收藏」）；④广场顶部分区横滑条能滑动并切换，选中项自动滚到可见位置。
 - **26.11.30 外链新增「创作玩具（toy）」一类：链接认得出，公开构建落到浏览器（用户要求）**：用户先给 6 份抓包要求「抓一下全链路逻辑，之后写成一篇可操作的文档」，同时要求「使终端可以打开应用内外的 toy 链接」。用户三项裁决：①全链路文档与页面实现都放私有仓（接口结论属逆向产物），公开仓只留路由与门面；②终端做内置玩具详情页、并且广场/分区/收藏浏览页也做，视频页同样露出玩具入口；③明接受「公开构建（无私有注入）点 toy 链接只跳系统浏览器」这一后果。
   - **改前的事实**：`GetIntentActivity` 与 `DeepLinkRoute` 都不认识 `/toy/` / `/btoy/`，站内玩具链接一律落到「暂时无法识别这个链接」；全仓 `grep toy` 只有 `toys`/`toybox` 之类无关命中。
   - **改法（公开侧）**：①`util/DeepLinkRoute.kt` 新增 `Target.Toy(url)`（**只带原始 URL，不拆 slug**——详情页要拿整条链接去开实例），主站路径分支 `/toy/<slug>/…` 与 `/btoy/…` 都归到它；②新增拆 `bilibili://browser?url=` 壳的分支 `unwrapBrowser`（官方 H5 在 App 内跳站内页面一律包这层，只拆一层防递归，拆完照过白名单）；③`util/DeepLinkDispatcher.kt` 的 Toy 分支先问门面 `OptionalFeatures.openToyFromUrl()`，私有实现不在场就 `openExternally()` 交给系统浏览器（**不套 `fallbackToBrowser` 开关**：这条链接是认得的，只是没有内置页面）；`openExternally()` 用 `queryIntentActivities` 排除本应用再 `setPackage`，避开 `GetIntentActivity` 注册的无限定 http/https 造成的自命中（反馈 #322）；④`util/DeepLinkPolicy.kt` 放行玩具实例域 `bilibilitoy.com` 及其子域（`TOY_HOSTS` / `isToyHost`），路由侧只接该域的 `/toy/<slug>/…`，别的路径不认；⑤`util/OptionalFeatures.kt` 新增 `openToyFromUrl(context, url)` 与 `attachToyEntry(container, anchor, aid, bvid)` 两个门面，公开构建都是空操作/返回 false；⑥`activity/video/info/VideoInfoFragment.kt` 在视频详情页动作行容器上调用 `attachToyEntry`（有没有玩具由私有侧自己查，查不到什么都不做）。

@@ -52,6 +52,20 @@
         android:name="android.permission.READ_PHONE_STATE"
         tools:node="remove" />
 
+    <!--
+      Android 11（API 30）起包可见性默认收紧：不在清单里声明 queries，queryIntentActivities()
+      只看得见自己。本应用有两处「挑一个别的应用来打开网页」的判断（util/DeepLinkDispatcher 的
+      openExternally、私有功能里的同类逻辑），不声明就恒返回空 —— 表现为「没有找到能打开网页的应用」。
+      targetSdk 已经是 34，所以这段是必需的，不是可选优化。
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:name=".BiliTerminal"
         android:allowBackup="false"
