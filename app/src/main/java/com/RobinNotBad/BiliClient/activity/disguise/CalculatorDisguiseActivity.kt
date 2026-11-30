@@ -175,6 +175,9 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
         keypad.post { applyTextScale(keypad) }
     }
 
+    /** 上一次真正套用的系数，避免每次布局都重算重设一遍。 */
+    private var appliedTextScale = 1f
+
     /**
      * 按键盘当前高度套用字号系数。
      *
@@ -183,15 +186,19 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
      */
     private fun applyTextScale(keypad: ViewGroup) {
         if (isFinishing || isDestroyed) return
-        val rowHeightPx = keypad.height / ROW_COUNT.toFloat()
+        // 行数直接读布局：写死常量的话，布局加一行就会静默按错误的行高算系数
+        val rowCount = keypad.childCount
+        if (rowCount <= 0) return
+        val rowHeightPx = keypad.height / rowCount.toFloat()
         if (rowHeightPx <= 0f) return
-        val density = resources.displayMetrics.density
-        if (density <= 0f) return
-        val scale = CalculatorTextScale.fit(rowHeightPx, density)
-        if (scale >= 1f) return
+        val pxPerSp = resources.displayMetrics.scaledDensity
+        if (pxPerSp <= 0f) return
+        val scale = CalculatorTextScale.fit(rowHeightPx, pxPerSp)
+        // 系数没变就不重套；变回 1 时也要套一遍——乘的是原始字号，所以这一步是还原
+        if (scale == appliedTextScale) return
+        appliedTextScale = scale
+        applyScaleTo(display, scale)
         scaleTextSize(keypad, scale)
-        val baseDisplay = baseTextSizes.getOrPut(display) { display.textSize }
-        display.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDisplay * scale)
     }
 
     private fun scaleTextSize(group: ViewGroup, scale: Float) {
@@ -202,13 +209,13 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
                 continue
             }
             val text = child as? TextView ?: continue
-            val base = baseTextSizes.getOrPut(text) { text.textSize }
-            text.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * scale)
+            applyScaleTo(text, scale)
         }
     }
 
-    private companion object {
-        /** 键盘行数：与布局里 keypad 下的子 LinearLayout 数量一致。 */
-        const val ROW_COUNT = 5
+    /** 系数乘在原始字号上（不是当前字号），所以反复调用不会累积，缩完也能还原。 */
+    private fun applyScaleTo(text: TextView, scale: Float) {
+        val base = baseTextSizes.getOrPut(text) { text.textSize }
+        text.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * scale)
     }
 }

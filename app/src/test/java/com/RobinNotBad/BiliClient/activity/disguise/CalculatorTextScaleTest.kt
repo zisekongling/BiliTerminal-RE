@@ -15,8 +15,8 @@ class CalculatorTextScaleTest {
     private val baseRowDp = CalculatorTextScale.BASE_ROW_DP
 
     /** 把「单行 dp」换算成 [CalculatorTextScale.fit] 需要的入参。 */
-    private fun scaleForRowDp(rowDp: Float, density: Float = 2f): Float =
-        CalculatorTextScale.fit(rowHeightPx = rowDp * density, density = density)
+    private fun scaleForRowDp(rowDp: Float, pxPerSp: Float = 2f): Float =
+        CalculatorTextScale.fit(rowHeightPx = rowDp * pxPerSp, pxPerSp = pxPerSp)
 
     @Test
     fun 基准行高不缩放() {
@@ -55,6 +55,18 @@ class CalculatorTextScaleTest {
         for (density in listOf(1f, 1.5f, 2f, 3f, 4f)) {
             assertEquals(0.75f, scaleForRowDp(baseRowDp * 0.75f, density), 0.0001f)
         }
+    }
+
+    @Test
+    fun 系统字体放大时按sp折算() {
+        // 本页不走 BaseActivity 的 fontScale 归零，系统字体放大后同样的行高只能放更少的 sp：
+        // 入参传 scaledDensity（= density × fontScale）时，系数应当比 fontScale=1 时更小。
+        val density = 2f
+        val rowPx = baseRowDp * density
+        val atNormal = CalculatorTextScale.fit(rowPx, density)
+        val atLargeFont = CalculatorTextScale.fit(rowPx, density * 1.3f)
+        assertEquals(1f, atNormal, 0.0001f)
+        assertEquals(1f / 1.3f, atLargeFont, 0.0001f)
     }
 
     @Test
