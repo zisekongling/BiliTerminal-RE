@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 推荐页「回到上一批」卡片可以关掉（用户需求）**：用户原话「加一个隐藏推荐回到上一条的设置项，默认不隐藏」。
+  - **改前的事实**：这张卡片是硬编码显示的——`RecommendActivity.syncRestoreRow()` 只判断 `previousBatch` 有没有存档，有就 `videoCardAdapter.showTopRow(VideoCardAdapter.TopRowSpec(getString(R.string.recommend_restore_title), getString(R.string.recommend_restore_desc, snapshot.cards.size)) { restorePreviousBatch() })`，没有任何开关；设置里「高级与实验 → 推荐」那一组只有「推荐视频去重」「推荐源」「X 式重排」三项。
+  - **改法**：①`util/SharedPreferencesUtil.java:96` 新增 `RECOMMEND_RESTORE_HIDE = "recommend_restore_hide"`；②`RecommendActivity.syncRestoreRow()` 开头读一次这个偏好，为 true 就 `adapter.hideTopRow()` 并 return——只在插卡片这一处拦，存档照旧写，所以关掉之后再打开开关、刷新一次就又能换回上一批；③`SettingGroupActivity.buildLabGroup()` 在「推荐视频去重」之后加一个 `switch(...)`，默认 `false`（不隐藏）；④两条文案进 `strings.xml:3493`–`3494`（`setting_recommend_restore_hide` / `desc_recommend_restore_hide`）。
+  - **为什么默认 false**：用户明确要「默认不隐藏」，行为要和老版本一致；开关叫「隐藏」而不是「显示」，是为了让默认态与 `false` 直接对应，避免读偏好时再取反。
+  - **文档**：`docs/FEATURES.md` 推荐页「回到上一批」那条补开关说明；本条台账。
+  - **L0（26.12.01 本机，private/ 在场）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（3m9s），standard + coexist 两个 flavor 均出包；346 个 suite / **3806 用例 / 0 失败 / 0 错误**。
+  - **未验证（L2，交人工）**：①开关保持默认（关）时，下拉刷新后卡片照旧出现在列表最上面；②打开开关后下拉刷新不再出现那一行，卡片位置直接是第一张视频；③把开关关回去、再下拉刷新一次，卡片能回来、点它仍能换回上一批；④开关这一行在手表 300×300 下标题与说明不挤出屏幕。
 - **26.11.30 PR #42 合并后的补修（#329 字号自适应 / #306 未登录提示）**：PR #42 按用户决定「先合并、问题在 main 上补一轮」，squash 为 `712fc33c`；评审能落地的几条在下面这笔补修里改掉（分支 `fix/pr42-followup`）。
   - **#306 收窄到「取不到流」**：`IjkPlayerBridge.onError` 是地址已经拿到才报错（解码 / 传输失败），跟登录无关，改回原文案「播放错误」；登录提示只留在两个取流的出口——`setupPlayer()` 与切清晰度 `changeQuality()`（首版漏掉的那处，原行 `:990` 仍裸写 `getString(R.string.uitext_shortvideoplayeractivity_002)`）。
   - **#306 文案改回 `getString`**：`showPlaybackFailed(@StringRes loggedInTextRes: Int)` 内部走 `activity.getString(...)`，「加载视频失败」不再以裸中文传参；`UiText.kt` 里那份 `"播放失败，登录后重试"` 映射随之删掉，不留第二份真相。

@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.RecommendBatchPolicy
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
@@ -180,6 +181,12 @@ class RecommendActivity : RefreshMainActivity() {
     /** 让顶部卡片与 [previousBatch] 保持一致：有存档就显示，没有就收起。 */
     private fun syncRestoreRow() {
         val adapter = videoCardAdapter ?: return
+        // 26.12.01：设置里可以关掉这张卡片。关着时存档照旧写（重新打开设置、刷新一次就又能换回上一批），
+        // 只是不往列表顶部插那一行。每次调用都读一遍偏好，改完设置回来刷一下就生效，不必重启页面。
+        if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.RECOMMEND_RESTORE_HIDE, false)) {
+            adapter.hideTopRow()
+            return
+        }
         val snapshot = previousBatch
         if (snapshot == null || snapshot.cards.isEmpty()) {
             adapter.hideTopRow()

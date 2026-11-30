@@ -88,6 +88,12 @@ public class SharedPreferencesUtil {
      */
     public static final String UPDATE_CHANNEL = "update_channel";
     public static final String RECOMMEND_DEDUP_ENABLE = "recommend_dedup_enable";
+    /**
+     * 隐藏推荐页顶部那张「回到上一批」卡片（26.12.01 用户要求）：**默认 false = 不隐藏**，
+     * 与改动前完全一致。只影响这张卡片的显示，存档照旧写 [recommend.RecommendBatchStore]，
+     * 所以关掉之后再打开设置还能换回上一批。
+     */
+    public static final String RECOMMEND_RESTORE_HIDE = "recommend_restore_hide";
     public static final String RECOMMEND_SOURCE = "recommend_source";
     public static final String RECOMMEND_SOURCE_WEB = "recommend_source_web";
     public static final String RECOMMEND_SOURCE_APP = "recommend_source_app";
