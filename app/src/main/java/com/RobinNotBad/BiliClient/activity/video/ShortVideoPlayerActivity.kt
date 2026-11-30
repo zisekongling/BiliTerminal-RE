@@ -27,6 +27,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentPagerAdapter
 import androidx.viewpager.widget.ViewPager
@@ -622,8 +623,8 @@ class ShortVideoPagerAdapter(
                 buttonVideo?.setImageResource(R.drawable.btn_player_play)
                 newUi?.syncPlayback()
             }
-            // 未登录时取流更容易失败，提示要把人指到登录（反馈 #306）
-            showPlaybackFailed("播放错误")
+            // 地址已经拿到才报错（解码 / 传输），跟登录没关系：保持原文案，别把人往登录页带
+            MsgUtil.showMsg(UiText.of("播放错误"))
         })
         private val playerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         private var stateJob: Job? = null
@@ -987,7 +988,8 @@ class ShortVideoPagerAdapter(
                                         if (playable !== video) currentItem = playable
                                         initPlayer(playable)
                                     } else {
-                                        MsgUtil.showMsg(activity.getString(R.string.uitext_shortvideoplayeractivity_002))
+                                        // 与 setupPlayer 同一个出口文案：只改一处会漏掉切清晰度这条路径
+                                        showPlaybackFailed(R.string.uitext_shortvideoplayeractivity_002)
                                     }
                                 }
                             }
@@ -1366,16 +1368,21 @@ class ShortVideoPagerAdapter(
         }
 
         /**
-         * 播放失败的提示文案（反馈 #306）。
+         * 取流失败的提示文案（反馈 #306）。
          *
-         * 未登录时取流接口会回 -400（那份日志里 `csrf 为空` 刷了几十行），最终表现成
-         * 「加载视频失败」或播放错误。只说「失败」用户无从下手，所以未登录时换成一句能把人
-         * 指到登录的话；已登录时保持原文案不变，不改变既有观感。
+         * 未登录时取流接口会回 -400（那份日志里 `csrf 为空` 刷了几十行），界面只表现为
+         * 「加载视频失败」，用户无从下手。所以只在**取不到流**这条路径上把未登录的人指到登录，
+         * 已登录时保持原文案不变；播放器报错（解码 / 传输失败）与登录无关，不走这里。
+         *
+         * 已知局限：只看本地 mid，cookie 已过期但 mid 还在的人仍会看到原文案——要区分这种情况，
+         * 得先让接口层把 -400 这类错误码透上来。
          */
-        private fun showPlaybackFailed(loggedInText: String) {
+        private fun showPlaybackFailed(@StringRes loggedInTextRes: Int) {
             val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) != 0L
             MsgUtil.showMsg(
-                if (loggedIn) UiText.of(loggedInText) else UiText.of("播放失败，登录后重试")
+                activity.getString(
+                    if (loggedIn) loggedInTextRes else R.string.uitext_shortvideoplayeractivity_005
+                )
             )
         }
 
@@ -1401,8 +1408,8 @@ class ShortVideoPagerAdapter(
                             // 这一页根本没起来：isPlaying 是「保持亮屏」的判据，
                             // 留着上一次的 true 会让窗口挂着 KEEP_SCREEN_ON 却什么都没有。
                             isPlaying = false
-                            // 未登录是这里最常见的失败原因，提示要把人指到登录（反馈 #306）
-                            showPlaybackFailed("加载视频失败")
+                            // 取不到流最常见的失败原因是未登录，提示要把人指到登录（反馈 #306）
+                            showPlaybackFailed(R.string.uitext_shortvideoplayeractivity_002)
                         }
                     }
                 }
