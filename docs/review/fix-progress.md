@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 缓存刷新与删除可靠异步化（用户要求）**：缓存页和文件夹列表页虽然已有部分后台 IO，但每次 `CenterThreadPool.run` 都是独立协程，重复扫描可与删除交叉，文件夹创建、重命名和排序还曾直接读写主线程。
+  - **改法**：新增无 Android 依赖的 `util/SerialTaskQueue.kt`；两页首载、扫描、删除、迁移、文件夹写入与排序落盘均通过同页串行队列交给 `CenterThreadPool` IO。普通操作 FIFO，未开始的重复刷新只保留最后一次；页面关闭后拒绝新任务，已入队删除继续完成、未开始的刷新丢弃，UI 回调全部检查生命周期。缓存列表交给适配器前复制本轮结果，删除仍复用 `CacheDeletePlan`，完全成功才摘文件夹记录，既有提示与结果顺序不变。
+  - **验证**：`SerialTaskQueueTest` 覆盖 FIFO、刷新合并、运行中关闭、同步执行器重入、异常隔离及真实线程并发上限，并与 `CacheDeletePlanTest` 做定向回归。`:app:assembleDebug :app:testStandardDebugUnitTest` 最终复跑 BUILD SUCCESSFUL，双 flavor 出包，3703 用例 / 0 失败 / 0 错误 / 0 跳过；Markdown 160 文件 0 问题。
+  - **未验证（L2，交人工）**：真机连续下拉、删除后立即退出、快速重复进入缓存页与文件夹页，确认列表最终一致、无过期提示或销毁后回填。
+
 - **26.11.29 外链补齐：官方支持的链接类型逐类对齐（用户要求）**：用户先问「B站支持打开哪几种链接」，只读核对完官方客户端清单与本仓库每条链路后裁决「那就把缺口补上，先做 P0 那几类」。
   - **改前的事实**：①`GetIntentActivity` 只处理 `type` extra 的 4 种 + `bilibili://video|article/<纯数字>`，BV 号与 `bilibili://space|live|bangumi|opus/detail` 等一律提示「不支持打开」；②`LinkUrlUtil.handleWebURL` 用 `path.replaceAll(".*/([^/]+)/?$", "$1")` 取**最后**一段，于是 `space.bilibili.com/123/video` 被拼成 `UIDvideo` 永远打不开，直播 / 番剧 / story 根本没有分支；③`DeepLinkPolicy` 白名单只有 `b23.tv` 一个短链域，`bili22/23/33/2233.cn` 四条在清单与白名单里都不存在；④`NetWorkUtil` 的重定向回调判定写死 `host.equals("b23.tv")`，另四个短链域即使进了白名单也跟不了跳；⑤`type` 与 `data` 是两个独立 `if`，同时存在会连开两页。
   - **改法**：①新增 `util/DeepLinkRoute.kt`（纯路由，不碰 Android API、不用 `android.net.Uri`，自带 URL 解析，`bilibili://` 的 authority 当路径首段）与 `util/DeepLinkDispatcher.kt`（落到页面：视频 / 专栏 / opus / 直播 / 番剧 / 空间 / 搜索 / 历史 / 稍后再看 / 消息，短链靠 `NetWorkUtil.get` 的 3xx 回调再解一次）；②`GetIntentActivity` 重写为「`type` 有值走 handleTyped、否则 data 走 Dispatcher」，两路互斥；③`LinkUrlUtil` 的 bilibili 域判定整体收敛进 Dispatcher，只保留话题 / 搜索关键词那几个纯函数；④`DeepLinkPolicy.SHORT_LINK_HOSTS` 扩到 5 个域，清单同步登记（http/https 各 5 条 data），`NetWorkUtil` 的重定向判定改成集合判定；⑤`BangumiApi.SeasonMeta` 补 `mediaId`、`parseSeasonDetail` 读 `media_id`（ss 链接先查季换 media_id 再开），ep 链接走已有的 `getMdidFromEpid`。

@@ -21,10 +21,13 @@ import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiText
 import java.io.File
+import java.util.concurrent.Executor
 
 /**
  * 独立的本地缓存文件夹列表页（复刻「我的 → 收藏」的收藏夹列表页）。
@@ -96,6 +99,15 @@ class LocalFolderListActivity : RefreshListActivity() {
     private var rows: List<FolderRow> = emptyList()
 
     private var adapter: LocalFolderAdapter? = null
+
+    /** 文件夹扫描与修改共用后台队列，避免重复加载交叠后旧结果覆盖新状态。 */
+    private val folderTasks = SerialTaskQueue(
+        executor = Executor { task -> CenterThreadPool.run { task.run() } },
+        onError = { error ->
+            Logu.e("cache-folders", "后台文件夹任务失败", error)
+            runOnUiThread { if (!isFinishing && !isDestroyed) setRefreshing(false) }
+        }
+    )
 
     /** 挂上去的拖动 helper：换 adapter 时先 detach 旧的，否则同一个 RecyclerView 会叠多个手势监听。 */
     private var touchHelper: ItemTouchHelper? = null
@@ -171,8 +183,9 @@ class LocalFolderListActivity : RefreshListActivity() {
      *        下拉刷新传 false —— 那个手势本身就是用户明确要求重算。
      */
     private fun loadFolders(mayUseSnapshot: Boolean = false) {
-        if (isFinishing) return
-        CenterThreadPool.run {
+        if (isFinishing || isDestroyed) return
+        setRefreshing(true)
+        folderTasks.refresh {
             val root = FileUtil.getVideoDownloadPath()
             // 指纹在重算之前取：算的过程中才发生的改动会让它偏掉，下次进来宁可再算一遍
             val signature = CacheTreeSignature.of(root)
@@ -184,7 +197,7 @@ class LocalFolderListActivity : RefreshListActivity() {
             } else null
             if (snapshot != null && snapshot.signature == signature) {
                 runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     rows = snapshot.rows
                     bindList(snapshot.rows)
                     setRefreshing(false)
@@ -208,13 +221,18 @@ class LocalFolderListActivity : RefreshListActivity() {
                     }
                 }
                 runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     rows = computed
                     bindList(computed)
                     setRefreshing(false)
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        folderTasks.close()
+        super.onDestroy()
     }
 
     /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。[root] 由调用方取好，避免与指纹用的不是同一个根。 */
@@ -359,12 +377,20 @@ class LocalFolderListActivity : RefreshListActivity() {
         pendingInputCallback = { name ->
             if (!FolderManager.isValidFolderName(name)) {
                 MsgUtil.showMsg(UiText.of("名称无效（不能为空、超过30字符或包含特殊字符）"))
-            } else if (FolderManager.createFolder(name)) {
-                dataChanged = true
-                MsgUtil.showMsg(UiText.of("文件夹创建成功"))
-                loadFolders()
             } else {
-                MsgUtil.showMsg(UiText.of("文件夹名称已存在或创建失败"))
+                folderTasks.execute {
+                    val created = FolderManager.createFolder(name)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (created) {
+                            dataChanged = true
+                            MsgUtil.showMsg(UiText.of("文件夹创建成功"))
+                            loadFolders()
+                        } else {
+                            MsgUtil.showMsg(UiText.of("文件夹名称已存在或创建失败"))
+                        }
+                    }
+                }
             }
         }
         inputLauncher.launch(intent)
@@ -377,12 +403,20 @@ class LocalFolderListActivity : RefreshListActivity() {
         pendingInputCallback = { newName ->
             if (!FolderManager.isValidFolderName(newName)) {
                 MsgUtil.showMsg(UiText.of("名称无效"))
-            } else if (FolderManager.renameFolder(oldName, newName)) {
-                dataChanged = true
-                MsgUtil.showMsg(UiText.of("重命名成功"))
-                loadFolders()
             } else {
-                MsgUtil.showMsg(UiText.of("重命名失败（名称可能已存在）"))
+                folderTasks.execute {
+                    val renamed = FolderManager.renameFolder(oldName, newName)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (renamed) {
+                            dataChanged = true
+                            MsgUtil.showMsg(UiText.of("重命名成功"))
+                            loadFolders()
+                        } else {
+                            MsgUtil.showMsg(UiText.of("重命名失败（名称可能已存在）"))
+                        }
+                    }
+                }
             }
         }
         inputLauncher.launch(intent)
@@ -400,9 +434,10 @@ class LocalFolderListActivity : RefreshListActivity() {
     }
 
     private fun disbandFolder(name: String) {
-        CenterThreadPool.run {
+        folderTasks.execute {
             if (FolderManager.deleteFolder(name)) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     dataChanged = true
                     MsgUtil.showMsg(UiText.of("文件夹已拆散"))
                     loadFolders()
@@ -559,9 +594,10 @@ class LocalFolderListActivity : RefreshListActivity() {
     private fun performBatchDisband() {
         val names = selectedNames.toList()
         if (names.isEmpty()) return
-        CenterThreadPool.run {
+        folderTasks.execute {
             for (name in names) FolderManager.deleteFolder(name)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 dataChanged = true
                 exitSelectionMode()
                 loadFolders()
