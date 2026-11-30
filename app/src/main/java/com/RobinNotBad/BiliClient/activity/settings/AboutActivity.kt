@@ -172,6 +172,13 @@ class AboutActivity : BaseActivity() {
             repoView.setOnTouchListener(StringUtil.ClickableSpanTouchListener.getInstance())
             StringUtil.setCopy(repoView, repoUrl)
 
+            // 联系方式（26.11.30）：QQ 群与旧聊群各占一张卡，点一下就把群号写进剪贴板并提示。
+            // 群号只在 strings.xml 里写一份（about_qq_group_number / about_legacy_group_number），
+            // 代码里不留第二份。用 StringUtil.copyText 直接写剪贴板，**不能**用 setCopy ——
+            // 后者是「长按打开复制页」，不是点按复制，这里要的是一点就走。
+            bindGroupCopyCard(R.id.qq_group_entry, R.string.about_qq_group_number)
+            bindGroupCopyCard(R.id.legacy_group_entry, R.string.about_legacy_group_number)
+
             // 赞赏：先弹免责声明，点「同意」才去看收款码（点「取消」什么都不发生）。
             // 收款码交给图片查看器（能双指放大，手表屏幕小，二维码得看得清）；
             // 地址走 strings.xml 的 about_donate_url，换图不用改代码。
@@ -224,6 +231,20 @@ class AboutActivity : BaseActivity() {
             scrollView.isFocusable = true
             scrollView.isFocusableInTouchMode = true
             scrollView.requestFocus()
+        }
+    }
+
+    /**
+     * 群卡：点按把群号复制到剪贴板，并弹「群号已复制」。
+     *
+     * 群号从字符串资源取（调用方传资源 id），代码里不留第二份，换群号只改 strings.xml；
+     * 提示走 MsgUtil.showMsg，跟随全局的 Snackbar / Toast 开关，与页面里其他提示一个风格。
+     */
+    private fun bindGroupCopyCard(cardId: Int, numberRes: Int) {
+        val number = getString(numberRes)
+        findViewById<View>(cardId).setOnClickListener {
+            StringUtil.copyText(this, number)
+            MsgUtil.showMsg(getString(R.string.about_group_copied))
         }
     }
 

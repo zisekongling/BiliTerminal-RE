@@ -360,24 +360,21 @@
 >
 > 另外，如果你有能力修复问题，欢迎fork终端仓库提交pr
 
-### A-026 官网与交流群
+### A-026 官网与两张群卡（QQ 交流群 / 旧聊群）
 
-- **位置**：`app/src/main/res/values/strings.xml:7`（`R.string.about_group`）
-- **出现在哪**：关于页底部
-- **用途**：给出官网与 QQ 群，并**预警部分地区访问不了官网**
+- **位置**：`app/src/main/res/values/strings.xml:11`（`R.string.about_group`）、`:15`–`:20`（`about_qq_group_title` / `about_qq_group_number` / `about_legacy_group_title` / `about_legacy_group_number` / `about_group_copy_tip` / `about_group_copied`）
+- **出现在哪**：关于页底部。26.11.30 起是「官网」一张卡 +「QQ 交流群」「旧聊群」两张点按即复制群号的卡
+- **用途**：给出官网与两个群，并**预警部分地区访问不了官网**；群卡点一下把群号写进剪贴板并提示
 - **原文**：
 
 > 官网：https://biliterminal.zsapp.asia/
 > 如果你位于福建、河南、黑龙江等地区，您可能无法正常访问官网。
->
-> 交流群：1129816758
 
-- **改写**：
+> QQ 交流群 / 1129816758 / 点按复制群号
+> 旧聊群 / GRP-A9TZLX / 点按复制群号
+> 群号已复制（点按后的提示）
 
-> 官网：https://biliterminal.zsapp.asia/
-> 如果你位于福建、河南、黑龙江等地区，您可能无法正常访问官网。
->
-> 交流群：1129816758
+- **改写**：同上（这几条都是功能文案，不需要润色）
 
 ### A-027 与 WearBili 的关系澄清
 

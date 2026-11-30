@@ -193,7 +193,8 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 官网 + 交流群。上面紧挨着仓库卡，必须留出间距，否则两张卡片的底色连成一片。 -->
+            <!-- 官网。上面紧挨着仓库卡，必须留出间距，否则两张卡片的底色连成一片。
+                 交流群（26.11.30）已从这张合并卡里拆成下面两张独立卡片，点按即复制群号。 -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_marginTop="6dp"
                 android:layout_width="match_parent"
@@ -207,6 +208,94 @@
                     android:gravity="center"
                     android:text="@string/about_group"
                     android:textSize="12sp" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- QQ 交流群（26.11.30）：独立成一张卡，点一下就把群号写进剪贴板（见 AboutActivity）。
+                 群号只写在 strings.xml 的 about_qq_group_number，代码里不留第二份；
+                 两张群卡结构一致，改样式时一起改。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/qq_group_entry"
+                android:layout_marginTop="6dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="6dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="@string/about_qq_group_title"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center"
+                        android:text="@string/about_qq_group_number"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:alpha="0.8"
+                        android:gravity="center"
+                        android:text="@string/about_group_copy_tip"
+                        android:textSize="11sp" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 旧聊群（26.11.30）：同上。群号 GRP-A9TZLX 只写在 about_legacy_group_number。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/legacy_group_entry"
+                android:layout_marginTop="6dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="6dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="@string/about_legacy_group_title"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center"
+                        android:text="@string/about_legacy_group_number"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:alpha="0.8"
+                        android:gravity="center"
+                        android:text="@string/about_group_copy_tip"
+                        android:textSize="11sp" />
+
+                </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
 
