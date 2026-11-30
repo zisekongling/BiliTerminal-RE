@@ -1780,6 +1780,15 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **`handleId` 返回 boolean，且链接优先、裸 ID 兜底**：先 `extractLink` 拿到链接就交 Dispatcher（与外部点链接进来的入口同一套），拿不到再退回 `parseId` 的 BV / av / cv / uid 分支，各分支 `return true/false`。`SearchActivity` 在 false 时提示「这里没有可打开的链接或 ID」。**裸 BV 号必须让 `extractLink` 返回 null**，否则它会抢在 `parseId` 前面、或者被当成省协议的域名。
 - **单测在 `DeepLinkInputTest`（17 例）**：改 `ENDER_CHARS` 或 `BARE_LINK` 的判据先跑它——那里钉住了中文断句、括号、句末标点、查询串保留、大小写、分享文案、省协议、仿冒域与裸 ID 返回 null。
 
+### 7.82 背景图 / 光晕画在窗口层：页面根布局铺了不透明底色就整块盖住（26.11.30 修短视频详情页）
+
+- **机制**：`ColorScheme.applyWindowTheme` 在有背景图或光晕时 `window.setBackgroundDrawable(...)`，并把 `android.R.id.content` 的 background 置 null——这两样东西画在 **DecorView 这一层**，页面自己的布局必须「不留不透明底」才能透出来。普通视频详情页 `res/layout/fragment_video_info.xml` 根节点没有底色，所以能透；短视频右滑进去的详情页此前透不出来，是因为里面套了两层不透明底。
+- **那两层**：`res/layout/activity_short_video_player.xml` 的根 `@id/short_video_root` 是 `@android:color/black`（替视频流压住窗口底色），`res/layout/fragment_short_video_detail_page.xml` 的根 `SwipePageLayout` 是 `?attr/colorSurface`（全仓唯一用 `?attr/colorSurface` 的布局）。两层叠加，窗口贴图被整块遮死。
+- **判据统一走 `ColorScheme.hasWindowBackdrop()`**（= `BackgroundImage.isEnabled() || AmbientGlow.isEnabled()`）：别在页面里自己写 `if (BackgroundImage.isEnabled())`，否则只开光晕、没选图的用户又看不到光晕。
+- **别一刀切删底色**：`?attr/colorSurface`（浅 #FFFFFF / 深 #24242E）与窗口兜底色 `BACKGROUND`（#F8F9FC / #1B1B24）不是一个颜色，直接删会让没开背景图的人看到详情页底色变浅 / 变深；`res/values/attrs_glass.xml` 头部注释也写明弹窗等依赖 `colorSurface` 保持不透明。正确做法是**只在有窗口背景时**把底色置 null / `Color.TRANSPARENT`，没开时原样。
+- **视频流那三页保持黑底**：`fragment_short_video_feed.xml` / `fragment_short_video_page.xml` / `fragment_short_video_page_new.xml` 根节点自带 `@android:color/black`，去掉外壳那层黑之后竖屏视频页仍是黑的——只有右滑进去的详情 / 评论 / 相关推荐三页透出背景图。
+- **新增页面自检**：根布局只要写了 `android:background`，或者是 `?attr/colorSurface` / `?android:attr/colorBackground` 这类不透明色，开了背景图就看不到贴图。要铺底就按上面「有窗口背景才让路」的写法处理。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

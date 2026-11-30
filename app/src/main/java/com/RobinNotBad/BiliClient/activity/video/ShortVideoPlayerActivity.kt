@@ -33,6 +33,7 @@ import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.api.DanmakuApi
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoNewUi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
@@ -143,6 +144,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_short_video_player)
+
+        // 外壳根布局在 XML 里铺了纯黑（替视频流页压住窗口底色）。开了全局「背景图 / 弥散光晕」时
+        // 这两样都画在窗口(DecorView)这一层（见 ColorScheme.applyWindowTheme），这层黑会把它们整块
+        // 盖住——右滑进去的详情页因此只剩纯色、看不到贴图。有窗口背景时退回透明；没开时保持原样。
+        // 短视频流第 0 页自己有黑底（fragment_short_video_feed），观感不受影响。
+        if (ColorScheme.hasWindowBackdrop()) {
+            findViewById<View>(R.id.short_video_root).background = null
+        }
 
         val metrics = DisplayMetrics()
         windowManager.defaultDisplay.getMetrics(metrics)

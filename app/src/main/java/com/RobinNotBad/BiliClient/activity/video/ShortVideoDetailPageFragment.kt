@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.video
 
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoFragment
 import com.RobinNotBad.BiliClient.activity.video.info.VideoRcmdFragment
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
 import com.RobinNotBad.BiliClient.util.Logu
 
@@ -68,6 +70,13 @@ class ShortVideoDetailPageFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         container = view.findViewById(R.id.detailContainer)
         statusText = view.findViewById(R.id.detailStatus)
+
+        // 壳根布局在 XML 里铺了 ?attr/colorSurface（不透明）。开了全局「背景图 / 弥散光晕」时，
+        // 这层不透明底色会把画在窗口(DecorView)上的贴图整块盖住，右滑进来只剩一块纯色。
+        // 有窗口背景时退回透明让贴图透出来；没开时保持原样（不改动未开背景图时的观感）。
+        if (ColorScheme.hasWindowBackdrop()) {
+            view.setBackgroundColor(Color.TRANSPARENT)
+        }
 
         // 详情/评论/相关推荐三页的横向翻页由外壳经典 ViewPager 原生处理，
         // 本页根布局不接管手势（不设 edgeExitCheck，SwipePageLayout 永不拦截）。

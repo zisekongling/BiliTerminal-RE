@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.11.30 短视频右滑的详情页看不到全局「背景图」（用户报障）**：用户原话「修复背景图片在短视频右滑的详情界面不显示的bug」。
+  - **改前的事实**：背景图与弥散光晕都画在**窗口（DecorView）这一层**——`ColorScheme.applyWindowTheme` 里 `window.setBackgroundDrawable(...)`、同时把 `android.R.id.content` 的 background 置 null，所以页面自己的布局只要铺了不透明底色就会把它们整块盖住。短视频页恰好套了两层：`res/layout/activity_short_video_player.xml` 的根 `@id/short_video_root` 是 `@android:color/black`，`res/layout/fragment_short_video_detail_page.xml` 的根 `SwipePageLayout` 是 `?attr/colorSurface`（全仓唯一用 `?attr/colorSurface` 的布局）。同一台设备上普通视频详情页 `fragment_video_info.xml` 根节点没有底色，所以那边能看到背景图、右滑进来的这边看不到。
+  - **改法**：`ui/appearance/ColorScheme.kt` 新增 `fun hasWindowBackdrop(): Boolean = BackgroundImage.isEnabled() || AmbientGlow.isEnabled()`（「窗口层有没有铺底」的唯一判据）；`activity/video/ShortVideoPlayerActivity.kt` 在 `setContentView` 之后判一次，有窗口背景就把 `short_video_root` 的 background 置 null；`activity/video/ShortVideoDetailPageFragment.kt` 在 `onViewCreated` 里同样判一次，把壳根布局设成 `Color.TRANSPARENT`。
+  - **为什么不一刀切删掉底色**：`?attr/colorSurface`（浅 #FFFFFF / 深 #24242E）与窗口兜底色 `BACKGROUND`（#F8F9FC / #1B1B24）不是一个颜色，直接删会让没开背景图的人看到详情页底色变浅 / 变深；`attrs_glass.xml` 头部注释也写明弹窗等依赖 `colorSurface` 保持不透明。所以只在「确实有窗口背景」时让路，没开时行为与从前完全一致。
+  - **只开光晕、没选图的人一起修好**：判据把 `AmbientGlow.isEnabled()` 也算进去，否则这批人右滑进去仍然看不到光晕。
+  - **视频流本身不受影响**：`fragment_short_video_feed.xml` / `fragment_short_video_page.xml` / `fragment_short_video_page_new.xml` 根节点自带黑底，去掉外壳那层黑之后竖屏视频页仍是黑的，只有右滑进去的详情 / 评论 / 相关推荐三页透出背景。
+  - **L0（26.11.30 本机）**：`./gradlew.bat :app:assembleDebug` → BUILD SUCCESSFUL（standard + coexist 双 flavor 出包）；`./gradlew.bat :app:testStandardDebugUnitTest` → **3760 用例 / 0 失败 / 0 错误**（本轮是纯视图层改动、无新增纯函数，故无新增用例）。坑点已记 `docs/architecture-map.md` §7.82。
+  - **未验证（L2，交人工）**：①选一张背景图后进短视频页、右滑进详情页，背景图能透出来（不是纯色）；②同一次再滑到「评论」「相关推荐」两页，背景图同样透出；③滑回视频流第 0 页仍是纯黑、没有背景图；④清掉背景图后详情页底色与从前一样（浅色主题白底、深色深灰底，而不是窗口兜底色）；⑤只开「弥散光晕」、不选背景图时，右滑进详情页能看见光晕；⑥详情页文字在背景图上仍读得清（遮罩强度默认 50%，若刺眼属用户可调项，不当作 bug）。
+
 - **26.11.30 搜索框长按从「只认 ID」升级成「认所有可打开的链接」（用户要求）**：用户原话「原有的搜索框长按识别BV号升级为识别所有可识别链接并跳转」。旧实现只把输入抠成 BV / av / cv / uid 号，网址那条正则要求带 `(https?|ftp|file)://`，于是 `bilibili://video/BV…`、省协议的 `b23.tv/xxx`、整段分享文案（`【标题】 https://b23.tv/xxx`）三种都认不出，而且认不出时完全静默——按下去什么都不发生。
   - **改法**：新增纯函数 `util/DeepLinkInput.kt`（`@JvmStatic fun extractLink(text: String?): String?`），按 原生 scheme → 带协议网址 → 省协议域名 的顺序抠出第一条链接，省协议形态补 `https://`；`LinkUrlUtil.handleId` 由 `void` 改成 `boolean`，先试这条链接、失败再退回原来的 BV / av / cv / uid 解析；`SearchActivity.jumpToTargetId` 在两者都失败时提示「这里没有可打开的链接或 ID」（新增 `uitext_searchactivity_013`，`UiText` 同步登记）。
   - **边界**：链接结束位置由 `ENDER_CHARS` 决定（空白、引号、尖括号、成对括号、中日韩文字与全角标点），所以「看这个https://b23.tv/abc好笑」不会把中文吞进 URL；省协议形态前置 `(?:^|[^A-Za-z0-9._-])` 挡住 `evilbilibili.com` 这类仿冒，域名集合与 `DeepLinkPolicy` 保持一致（主站 + 5 个短链域 + bilibilitoy.com）。

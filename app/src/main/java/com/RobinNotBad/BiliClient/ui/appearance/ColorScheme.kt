@@ -678,6 +678,16 @@ object ColorScheme {
     val CORNER_RADIUS get() = getCurrentTheme().CORNER_RADIUS
     val LINK get() = getCurrentTheme().LINK
 
+    /**
+     * 窗口背景上当前是否画了东西（自定义背景图 / 弥散光晕）。
+     *
+     * [applyWindowTheme] 把这两样画在窗口（DecorView）这一层，并把内容容器 `android.R.id.content`
+     * 的背景清空，所以**内容布局自己不能再铺不透明底色**，否则贴图被整块盖住。绝大多数页面的
+     * 根布局本来就不设底色、靠窗口背景透出；短视频外壳与短视频详情壳例外（历史上为了压住视频
+     * 黑底写了不透明色），它们按本判断在有窗口背景时把底色退回透明。
+     */
+    fun hasWindowBackdrop(): Boolean = BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+
     fun applyWindowTheme(activity: Activity) {
         val window: Window = activity.window
         WindowCompat.setDecorFitsSystemWindows(window, false)
