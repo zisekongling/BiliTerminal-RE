@@ -204,4 +204,32 @@ class PlayerVolumePolicyTest {
         // 上限非法时不显示「0/0」算出的垃圾值，直接按 0% 回显
         assertEquals(0, PlayerVolumePolicy.streamPercent(3, 0))
     }
+
+    @Test
+    fun 系统音量被吞时补偿从用户看到的百分比起算() {
+        // 手表系统音量 15 档、读到 13 档 → 界面显示 87%，补偿也必须从 87% 起算（控制台 #373）：
+        // 从 App 增益存档（比如 30%）起算会一下跳到 40%，用户看到的 87% 与听到的响度对不上
+        assertEquals(87, PlayerVolumePolicy.blockedFallbackBase(13, 15, 30))
+        assertEquals(100, PlayerVolumePolicy.blockedFallbackBase(15, 15, 30))
+        // 起算点算出来后再走一档粗调，结果落在相邻档位，不会越过满格
+        assertEquals(
+            97,
+            PlayerVolumePolicy.step(
+                PlayerVolumePolicy.blockedFallbackBase(13, 15, 30),
+                1,
+                PlayerVolumePolicy.COARSE_STEP_PERCENT
+            )
+        )
+    }
+
+    @Test
+    fun 系统音量被吞且档位不可用时退回存档增益() {
+        // 上限非法：没有可换算的档位，只能退回用户存档的 App 增益
+        assertEquals(30, PlayerVolumePolicy.blockedFallbackBase(3, 0, 30))
+        // 系统那头已经是 0：改 App 增益也发不出声，起算点回到存档值，不去算 0%
+        assertEquals(30, PlayerVolumePolicy.blockedFallbackBase(0, 15, 30))
+        // 存档本身越界（被手改过的脏数据）照样钳到 0~100
+        assertEquals(100, PlayerVolumePolicy.blockedFallbackBase(0, 15, 999))
+        assertEquals(0, PlayerVolumePolicy.blockedFallbackBase(0, 15, -5))
+    }
 }

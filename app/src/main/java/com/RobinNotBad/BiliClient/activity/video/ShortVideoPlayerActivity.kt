@@ -1165,6 +1165,7 @@ class ShortVideoPagerAdapter(
                 if (addOrCut) 1 else -1,
                 PlayerVolumePolicy.COARSE_STEP_PERCENT
             )
+            volumeGainPercent = next
             applyVolumeGain(next)
             // 与长视频共用存档键：在短视频里调完，回到长视频播放器也是同一档
             PlayerVolumeStore.storePercent(next)
@@ -1194,11 +1195,16 @@ class ShortVideoPagerAdapter(
                     "系统媒体音量写入无效：目标 $next / $max，读回 $applied；本页改用 App 内增益"
                 )
                 activity.systemVolumeBlocked = true
+                // 起算点取「用户此刻看到的百分比」（系统档位换算值），不是字段值：
+                // 字段是 App 增益的存档，与系统档位不是一个标度，直接从它起算会出现
+                // 「显示 87%、一按跳到 100%」这种与画面不符的跳变（#373）
+                val base = PlayerVolumePolicy.blockedFallbackBase(applied, max, volumeGainPercent)
                 val gainPercent = PlayerVolumePolicy.step(
-                    volumeGainPercent,
+                    base,
                     if (addOrCut) 1 else -1,
                     PlayerVolumePolicy.COARSE_STEP_PERCENT
                 )
+                volumeGainPercent = gainPercent
                 applyVolumeGain(gainPercent)
                 PlayerVolumeStore.storePercent(gainPercent)
                 showVolumePercent(gainPercent)
@@ -1237,24 +1243,46 @@ class ShortVideoPagerAdapter(
             return volumeGainPercent
         }
 
-        /** 把 [percent] 打到当前播放器的软件增益上，并记到本页字段。 */
+        /**
+         * 把 [percent] 打到当前播放器的软件增益上。**只动播放器，不改 [volumeGainPercent]。**
+         *
+         * 分开是因为两者语义不同：字段是「用户意图、与存档一致」，下发值是「当前模式下该多大声」。
+         * 系统音量模式下这里下发 [PlayerVolumePolicy.MAX_PERCENT]，若连字段一起写就成了满格，
+         * 随后的按键补偿再从满格起算并落盘——一次往返下来存档从 30% 变成 90/100，播放器重建后
+         * 明显变响，而界面显示的还是系统档位百分比，正是反馈 #373「与调节音量的数值不符」。
+         */
         private fun applyVolumeGain(percent: Int) {
-            volumeGainPercent = PlayerVolumePolicy.clampPercent(percent)
-            val gain = PlayerVolumePolicy.percentToGain(volumeGainPercent)
+            val gain = PlayerVolumePolicy.percentToGain(percent)
             playerBridge.setVolume(gain, gain)
+        }
+
+        /**
+         * 此刻该下发给播放器的增益百分比。
+         *
+         * 系统音量模式固定满格：否则「系统 100% × 上次在 App 里调到 40%」是双重衰减，
+         * 用户把系统音量拉满还是小声。其余情况就是用户意图的 [volumeGainPercent]。
+         */
+        private fun gainToSend(): Int =
+            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) PlayerVolumePolicy.MAX_PERCENT
+            else PlayerVolumePolicy.clampPercent(volumeGainPercent)
+
+        /**
+         * 幂等补发当前增益：每次「真正开始出声」之后调一次。
+         *
+         * [IjkPlayerBridge.setVolume] 对「播放器还没建好」是静默空操作，也没有补发机制：只要
+         * onPrepared 那一次没打上（四个分页 holder 常驻、prepared 回调与切页交错时就会发生），
+         * 增益就停在 ijk 默认的 1.0（满格）。代价只是一次采样增益写入，重复调用无害。
+         */
+        private fun reapplyVolumeGain() {
+            applyVolumeGain(gainToSend())
         }
 
         /** 起播时把存档增益打到新播放器上（每个分页 holder 各自一份播放器）。 */
         private fun applyStoredVolumeGain() {
-            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) {
-                // 系统音量模式下 App 增益固定满格：否则「系统 100% × 上次在 App 里调到 40%」
-                // 会变成双重衰减，用户把系统音量拉满还是小声。存档里的增益不动——切回
-                // 「App 内增益」模式时照旧按用户上次填的值走。
-                applyVolumeGain(PlayerVolumePolicy.MAX_PERCENT)
-                return
-            }
+            // 存档就是用户意图，任何模式下都读回来；具体下发多少由 [gainToSend] 按当前模式决定，
+            // 系统音量模式绝不把 100% 写进这个字段（#373）
             volumeGainPercent = PlayerVolumeStore.loadPercent()
-            applyVolumeGain(volumeGainPercent)
+            applyVolumeGain(gainToSend())
         }
 
         /**
@@ -1901,6 +1929,8 @@ class ShortVideoPagerAdapter(
             // 直接 start() 只会播出声音、画面停在黑帧（反馈 #167）
             ensureSurfaceReady()
             playerBridge.start()
+            // 每次真正开始出声都补发一次增益：setVolume 打在没有播放器实例时是空操作（#373）
+            reapplyVolumeGain()
             isPlaying = true
             newUi?.syncPlayback()
             buttonVideo?.setImageResource(R.drawable.btn_player_pause)
@@ -1940,6 +1970,8 @@ class ShortVideoPagerAdapter(
                     danmakuManager?.seekTo(0)
                 }
                 playerBridge.start()
+                // 回滑回来 / 回前台续播也补发一次：播放器可能在这期间被重建过，增益会是满格（#373）
+                reapplyVolumeGain()
                 isPlaying = true
                 buttonVideo?.setImageResource(R.drawable.btn_player_pause)
                 playIcon.visibility = View.GONE
@@ -1959,6 +1991,7 @@ class ShortVideoPagerAdapter(
                 ensureSurfaceReady()
                 if (isPrepared && !isPlaying) {
                     playerBridge.start()
+                    reapplyVolumeGain()
                     isPlaying = true
                     buttonVideo?.setImageResource(R.drawable.btn_player_pause)
                     playIcon.visibility = View.GONE

@@ -1850,6 +1850,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **规矩**：同步提交前检查 `childFragmentManager.isStateSaved`；保存期间不提交，也不把 `renderedAid` 写成新值。锚点仍保留，由 `onResume` 的既有调度补渲染。判据统一在 `ShortVideoDetailRenderPolicy.shouldCommit`，并覆盖「恢复允许、同 aid 不重建」。
 - **不要用 `commitAllowingStateLoss` 绕过**：它会把未提交的内容丢在状态存档之外；这里已有恢复入口，延后一拍即可，不需要牺牲状态一致性。
 
+### 7.90 「用户意图」与「下发增益」必须分开：系统音量模式钉满会污染存档（26.12.01）
+
+- **症状**：短视频里把音量调到某档，右滑进详情页再滑回来，声音明显比调好的响，而提示条上的数值没变（控制台 #373「与调节音量数值不符」）。
+- **先排除的**：`ViewPager.onPageSelected` → `pauseForShellSwipe` / `resumeAfterShellSwipe` → `PageHolder.pause/resume` 整条往返链路**一个音量写点都没有**；`pager.offscreenPageLimit = shellAdapter.count` 让四页常驻，往返不回收 holder、不重建播放器，`onPrepared` 里那次 `applyStoredVolumeGain()` 根本不重跑。所以「变响」不是往返直接改的，是**存档已经被之前的按键改坏**，往返只是把坏值兑现出来。
+- **根因**：`applyVolumeGain(percent)` 同时干两件事——下发增益、把 `volumeGainPercent` 记成用户意图。系统音量模式下 `applyStoredVolumeGain` 为避免「系统 100% × App 40%」的双重衰减会下发 `MAX_PERCENT`，于是字段也被钉成 100（存档没动）；随后 `changeSystemVolume` 的 blocked 回退从这个 100 起算一档并 `PlayerVolumeStore.storePercent` **落盘**，用户原值 30% 就被写成 90/100。之后任何一次重建（换条 / 回收 / 切清晰度）读到存档就接近满格，而界面显示的是系统档位百分比——「与数值不符」就是这两个标度被混在一起。
+- **规矩**：「该下发的值」与「用户意图」分开——`gainToSend()` 按当前模式决定下发多少（系统模式 `MAX_PERCENT`，其余 `volumeGainPercent`），`applyVolumeGain` 只调 `playerBridge.setVolume`、**不改字段**；只有用户按键（`changeVolume`）与读存档（`applyStoredVolumeGain`）能写 `volumeGainPercent`。
+- **跨标度补偿从「用户看到的数」起算**：系统档位 → 百分比用 `PlayerVolumePolicy.streamPercent`，补偿起点用 `blockedFallbackBase(applied, max, fallbackPercent)`；档位不可用（上限 ≤0，或系统那头已是 0）才退回存档值。从 App 增益存档起算会出现「显示 87%、一按跳到 100%」。
+- **`setVolume` 打空不留痕**：`IjkPlayerBridge.setVolume` 对 `mediaPlayer == null` 静默丢弃，且没有补发机制——onPrepared 那一次没打上就永远停在 ijk 默认 1.0（满格）。所以 `play()` / `resume()` / `setActive(true)` 每次真正开始出声都 `reapplyVolumeGain()` 幂等补发一次。
+- **判据**：凡是「同一个字段既当显示值又当持久值」的地方，只要有一条分支按模式改了显示值，就会污染持久值——先找那条分支。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

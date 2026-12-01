@@ -160,4 +160,20 @@ object PlayerVolumePolicy {
         if (max <= 0) return MIN_PERCENT
         return clampPercent((current.toFloat() / max * MAX_PERCENT).roundToInt())
     }
+
+    /**
+     * 系统音量写入被 ROM 吞掉、本页改用 App 内增益补偿时，补偿的**起算百分比**（控制台 #373）。
+     *
+     * 用户按音量键时看到的是「系统档位换算出来的百分比」（[streamPercent] 的回显值），
+     * 所以补偿必须从同一个数起算：从别处起算，用户看到的 87% 与听到的响度就对不上。
+     *
+     * 两个退化情形退回 [fallbackPercent]（存档里的 App 增益），它们都没有可换算的档位可依：
+     * [maxStream] 非法（个别设备的 STREAM_MUSIC 返回 0）；[appliedStream] 为 0（系统那头已静音，
+     * 这时改 App 增益也发不出声）。
+     */
+    fun blockedFallbackBase(appliedStream: Int, maxStream: Int, fallbackPercent: Int): Int {
+        if (maxStream <= 0) return clampPercent(fallbackPercent)
+        val shown = streamPercent(appliedStream, maxStream)
+        return if (shown <= MIN_PERCENT) clampPercent(fallbackPercent) else shown
+    }
 }

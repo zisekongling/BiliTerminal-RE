@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 短视频右滑进详情页再滑回来，声音比调好的音量大（控制台反馈 #373）**：用户原话「短视频跳音量右滑再返回时音量会变大（与调节音量数值不符）」，26.12.01 正式包，XTC 手表，log 为空（log_len=0），只能靠代码定位。
+  - **先排除的路**：`onPageSelected` → `pauseForShellSwipe` / `resumeAfterShellSwipe` → `PageHolder.pause/resume` 整条往返链路一个音量写点都没有；`pager.offscreenPageLimit = shellAdapter.count` 让四页常驻，往返不回收 holder、不重建播放器，`onPrepared`（唯一调 `applyStoredVolumeGain` 的地方）根本不重跑。全页音量写点只有 `applyVolumeGain` 与 `PlayerVolumeStore.storePercent` 两处。
+  - **根因**：`applyVolumeGain` 同时承担「下发增益」与「记用户意图」。系统音量模式下 `applyStoredVolumeGain` 会 `applyVolumeGain(MAX_PERCENT)`（钉满 100%），字段 `volumeGainPercent` 也被写成 100；随后 `changeSystemVolume` 的 blocked 回退（ROM 静默丢弃 `setStreamVolume` 时）从这个 100 起算一档并 `storePercent(...)` **落盘**，用户原本调好的值被覆盖成 90/100。之后任何一次重建读到存档就接近满格、明显变响，而界面显示的是系统档位百分比，于是「与调节音量的数值不符」。这与 26.11.30 #326 那轮定的「存档值不动，切回 App 内增益模式时照旧按上次的值走」相矛盾。
+  - **改法（三处）**：①`applyVolumeGain` 只下发、不再写 `volumeGainPercent`；新增 `gainToSend()`（系统模式给 `MAX_PERCENT`，其余给用户意图值）与 `reapplyVolumeGain()`；`applyStoredVolumeGain` 简化为「读存档进字段 + 下发 `gainToSend()`」。②`changeSystemVolume` 的 blocked 回退起算点改用新纯函数 `PlayerVolumePolicy.blockedFallbackBase(applied, max, volumeGainPercent)`——从「用户此刻看到的百分比」起算，档位不可用（上限 ≤0 或系统已是 0）才退回存档值。③`play()` / `resume()` / `setActive(true)` 起播后各幂等补发一次增益，兜住 `IjkPlayerBridge.setVolume` 打在「播放器还没建好」时的静默丢弃（该桥无补发机制），以及两路 holder 交错准备的情况。
+  - **单测**：`PlayerVolumePolicyTest` 新增 2 例——`系统音量被吞时补偿从用户看到的百分比起算`（13/15 档 → 87%，再一档 → 97%）、`系统音量被吞且档位不可用时退回存档增益`（上限 0、档位 0、存档 999 / -5）。
+  - **文档**：本条台账；坑点记 `docs/architecture-map.md` §7.90。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（1m31s），standard + coexist 两个 flavor 均出包；350 套件 / **3829 用例 / 0 失败 / 0 错误 / 0 跳过**（比上一轮 3827 多 2 条即本次新增）。
+  - **未验证（L2，交人工）**：①开关关着（默认 App 内增益）时，短视频里把音量调到某档，右滑进详情再滑回，声音与提示数值都不变（回归项）；②打开「短视频音量调系统音量」后同样往返一次，声音仍与提示一致、不突然变响；③在被 ROM 吞掉系统音量的机型上（勿扰开着）按音量键，提示数值与实际响度一起变，且**退出重进 / 换一条视频**后听感仍与上次一致（存档没被写成满格）；④上下切几条视频、切一次清晰度后再听，音量保持不变。
+
 - **26.12.01 短视频详情三页在后台状态保存后挂不上（控制台反馈 #370）**：用户原话「小天才安卓4.4.4短视频功能异常」（XTC，Android 4.4.4 / API 19，26.12.01 正式包）；日志明确出现三次 `Can not perform this action after onSaveInstanceState`。
   - **根因**：`ShortVideoDetailPageFragment` 为避免同一帧重建三个重页面而延迟渲染，但 `render()` 未检查 `childFragmentManager.isStateSaved`；延迟任务落在状态保存之后时，详情 / 评论 / 推荐三页都会拒绝 `commitNow()`。旧 catch 仅记录日志，没有提交成功却也不补渲染。
   - **改法**：提交前经 `ShortVideoDetailRenderPolicy.shouldCommit` 检查新锚点与状态保存标记；状态保存期间跳过，保留 `renderedAid` 与待渲染锚点，由既有 `onResume → scheduleRender(immediate = true)` 补渲染。不使用 `commitAllowingStateLoss`，不改页面结构、延迟错峰或播放器逻辑。
