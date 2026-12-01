@@ -1743,6 +1743,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **选集行右侧的时长是同一个布局的两用**：`res/layout/cell_choose.xml` 里 `@+id/text_page_duration` 默认 `gone`，只有 `PageChooseAdapter` 传了 `durationList` 才显示；这个布局还被搜索建议、搜索历史、清晰度选择、`ListChooseActivity` 复用，它们不赋值就保持隐藏——别在布局里给它默认文字。
 - **在线多 P 的每集时长原本被解析层丢掉**：`api/VideoInfoApi.java` 解析 `data.pages[]` 时只取 `part` / `cid`；26.11.29 起多取一个 `duration` 进 `VideoInfo.pageDurations`（与 `pagenames` / `cids` 同下标，单 P 也有一项）。**新增 `VideoInfo` 字段必须同时改三处**：Parcel 构造函数、`writeToParcel`（追加在 `collection` 之后，不能插在中间）、`slimForTransfer()`（页面间传递走的是它）。
 - **缓存多 P 删掉一集后时长表要跟着删**：`LocalPageChooseActivity` 的 `pageDurations` 与 `pageList` 同下标，删除分支里重建 `pageMediaFiles` 之后要 `pageDurations.removeAt(position)`，否则后面每一集的时长都对错行。
+- **详情到卡片也要透传时长（26.12.01）**：`VideoInfo.duration` 是 `StringUtil.toTime` 已经格式化的文本，不是秒数；`VideoInfo.toCard()` 用 `DurationText.parse` 转成秒给转发预览，合集详情的每集 `arc` 也走同一转换，但保留该页隐藏 UP 主的旧行为。赞 / 回复 / @ 消息只从已有 item 读 `DurationText.secondsOf`，不逐条请求视频详情；公开消息快照通常只有 uri / 标题 / 封面，取不到仍为 0，不能承诺每张消息卡都有角标。
 
 ### 7.79 视频详情页的背景音乐入口：数据只在 player/wbi/v2 里，标题不保证是裸歌名（26.11.29 新增）
 

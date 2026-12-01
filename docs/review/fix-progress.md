@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 补齐转发预览、合集分段与消息已有字段的时长角标（用户需求）**：
+  - **改法**：`VideoInfo.toCard()` 用 `DurationText.parse` 保留详情已有的格式化时长，供转发预览使用；`CollectionInfoActivity` 给每集 `arc` 构造的卡片补同一字段，保持隐藏 UP 主的旧行为。赞 / 回复 / @ 三类消息通过 `MessageApi.parseVideoDuration` 复用统一解析器，只读 item 已有字段，不逐条请求详情。通用渲染与开关未改。
+  - **单测**：新增 `VideoInfoCardTest` 2 例（分钟 / 小时 / 缺失、空 staff / stats）与 `MessageApiTest` 1 例（数值秒 / 格式化文本 / 缺失与 null）。
+  - **文档**：本条；`docs/FEATURES.md` §2.10；`docs/architecture-map.md` §7.78。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（54s），standard + coexist 双 flavor 均出包；348 套件 / **3821 用例 / 0 失败 / 0 错误 / 0 跳过**（新增 1 套件 / 3 用例）。markdownlint-cli2 扫描 163 文件，0 issues。
+  - **未验证（L2，交人工）**：①发动态选择转发视频时，预览封面右下角显示时长；②合集详情每集显示时长，UP 主栏仍为空白；③消息响应没带时长的卡不出现空角标（消息接口是否实际下发时长未实测）；④关掉「卡片显示时长」后这些新增入口与其他卡片一样全部隐藏，打开后恢复。
 - **26.12.01 推荐页隔几张卡片就有一张封面没有时长（控制台反馈 #352 / #351）**：用户原话「推荐见面每隔两个视频就会有一个视频右下角没有时长显示」（#352，HUAWEI，26.12.01 正式包）、「主页视频可以像视频第二级推荐页一样，在视频右下角显示视频时长」（#351，OPPO）。
   - **改前的事实**：角标画不画在 `adapter/video/VideoCardHolder.kt:228-244`——`val seconds = videoCard.duration`，要 `seconds > 0L` **且**设置里「卡片显示时长」开着才 VISIBLE 并 `badge.text = DurationText.format(seconds)`，否则整块 GONE。推荐页有两个源，由 `activity/video/RecommendActivity.kt:269` 的 `RecommendSourcePolicy.resolve(AppRecommendApi.hasCredential())` 选一个：网页源 `api/RecommendApi.java:79-109` 逐条判 `goto`/`bvid` 跳过广告，:107 `videoCard.duration = DurationText.secondsOf(card)`，那张卡片**顶层**自带 `duration`，所以一直正常（用户说的「第二级推荐页」就是它）；APP 源 `api/AppRecommendApi.java:145` 也是同一句 `DurationText.secondsOf(item)`，但 APP feed 条目顶层没有这个字段。
   - **根因**：APP feed 的时长在嵌套 `player_args` 里（实测快照 `bilibili-API/docs/video/recommend.md:1768-1773`：`"player_args":{"aid":…,"cid":…,"type":"av","duration":80}`，数值秒），另有排版好的角标文案 `cover_right_text`（`"1:20"`，同文件 :1854-1855；直播条目给的是「直播中」这类非时长文案）。`DurationText.secondsOf` 原先只看顶层 `duration` / `duration_text` / `length`，APP 源取到的全是 0，「隔几张少一张」的具体节奏取决于那几张的 `player_args` 齐不齐——要真机看真实响应，离线只有快照。

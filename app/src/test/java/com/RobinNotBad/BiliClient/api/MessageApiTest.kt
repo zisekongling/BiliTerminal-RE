@@ -103,6 +103,14 @@ class MessageApiTest {
         assertEquals(0, MessageApi.sumUnread(null))
     }
 
+    @Test
+    fun parseVideoDuration_读取已有字段_没有时不补请求() {
+        assertEquals(83L, MessageApi.parseVideoDuration(JSONObject("{\"duration\":83}")))
+        assertEquals(83L, MessageApi.parseVideoDuration(JSONObject("{\"duration_text\":\"1:23\"}")))
+        assertEquals(0L, MessageApi.parseVideoDuration(JSONObject("{\"title\":\"只有标题\"}")))
+        assertEquals(0L, MessageApi.parseVideoDuration(null))
+    }
+
     // ---- #281 私信未读消除不掉 ----
 
     /**

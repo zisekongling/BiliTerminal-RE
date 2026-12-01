@@ -4,6 +4,7 @@ import android.os.Parcel;
 import android.os.Parcelable;
 
 import com.RobinNotBad.BiliClient.BiliTerminal;
+import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality;
 import com.RobinNotBad.BiliClient.util.SettingsKeys;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
@@ -172,7 +173,10 @@ public class VideoInfo implements Parcelable, Serializable { // 自定义类需�
             upName = staff.get(0).name == null ? "" : staff.get(0).name;
         }
         String viewStr = stats == null ? "" : StringUtil.toWan(stats.view);
-        return new VideoCard(title, upName, viewStr, cover, aid, bvid);
+        VideoCard card = new VideoCard(title, upName, viewStr, cover, aid, bvid);
+        // 详情接口给的是已格式化时长；转发预览直接复用，不另发请求。
+        card.duration = DurationText.parse(duration);
+        return card;
     }
 
     /**

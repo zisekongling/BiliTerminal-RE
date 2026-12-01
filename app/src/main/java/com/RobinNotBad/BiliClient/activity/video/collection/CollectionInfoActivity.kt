@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ResumeMark
@@ -440,6 +441,8 @@ class CollectionInfoActivity : RefreshListActivity() {
                 var pos = position - 1
                 val videoInfo = data[getSectionPos(pos)].episodes[getEpisodePos(pos)].arc
                 val videoCard = VideoCard(videoInfo.title, "", StringUtil.toWan(videoInfo.stats.view.toLong()), videoInfo.cover, videoInfo.aid, videoInfo.bvid)
+                // 每集的 arc 已由详情解析器填好格式化时长；这里保持原有的隐藏 UP 主行为。
+                videoCard.duration = DurationText.parse(videoInfo.duration)
                 holder.itemView.setOnClickListener {
                     TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid)
                 }

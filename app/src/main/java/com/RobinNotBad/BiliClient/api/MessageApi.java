@@ -7,6 +7,7 @@ import com.RobinNotBad.BiliClient.model.MessageCard;
 import com.RobinNotBad.BiliClient.model.Reply;
 import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.model.VideoCard;
+import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.OptionalFeatures;
@@ -35,6 +36,11 @@ public class MessageApi {
     }
 
     private static final Pattern BVID_PATTERN = Pattern.compile("BV[0-9A-Za-z]{10}");
+
+    /** 消息条目本来就带时长时才显示；不为了角标逐条请求视频详情。 */
+    public static long parseVideoDuration(JSONObject item) {
+        return DurationText.secondsOf(item);
+    }
 
     /**
      * 从消息里的 uri 抠出 BV 号（带 "BV" 前缀），抠不到返回空串。
@@ -205,6 +211,7 @@ public class MessageApi {
                         videoCard.title = item.getString("title");
                         videoCard.cover = item.getString("image");
                         videoCard.view = "";
+                        videoCard.duration = parseVideoDuration(item);
                         likeInfo.videoCard = videoCard;
                         break;
                     case "reply":
@@ -317,6 +324,7 @@ public class MessageApi {
                         videoCard.title = item.getString("title");
                         videoCard.cover = item.getString("image");
                         videoCard.view = "";
+                        videoCard.duration = parseVideoDuration(item);
                         replyInfo.videoCard = videoCard;
                         break;
                     case "reply":
@@ -410,6 +418,7 @@ public class MessageApi {
                     videoCard.title = object.getJSONObject("item").getString("title");
                     videoCard.cover = object.getJSONObject("item").getString("image");
                     videoCard.view = "";
+                    videoCard.duration = parseVideoDuration(object.getJSONObject("item"));
                     replyInfo.videoCard = videoCard;
                 } else if (object.getJSONObject("item").getString("type").equals("reply")) {
                     Reply replyChildInfo = new Reply();
