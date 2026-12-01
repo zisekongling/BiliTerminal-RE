@@ -2502,8 +2502,6 @@
 
 > **26.11.18 六批修复（崩溃 #366/#367/#368/#369/#370/#371、反馈 #197/#211/#223/#224/#225/#228）的验收步骤与判据见 [`manual-test-guide-261118.md`](manual-test-guide-261118.md)（H01~H08，8 条约 25 分钟）**，每条与 §1 里对应的「未验证（L2）」一一对应；其中 #370 需要一台 Android 8.0/8.1 设备，H05/H06 需要 OPPO Watch 4 Pro 与小米手表那两类表冠/机型。
 
-- [ ] **26.11.30 增量更新（下载补丁→本地重组）真机未验（L2，需一台装过上一版官方包的设备）**：L0 已过（独立工作树、无 `private/`：`assembleDebug` + 双 flavor 单测各 3,438 例 0 失败；新增 `ApkPatchTest` 5 例、`UpdateReleaseTest` 补 5 例）。设备侧已经用**生产类**在 AVD 上验过（API 21，旧包取已安装应用自己的 base.apk，重组产物与新包 sha256 一致、证书一致、`install -r` 覆盖安装成功，见 §3.163），**没验的是客户端这条接线**（下载补丁、进度文案、静默退回）。需确认：①装 26.11.29（或更早）的官方原样包，等下一版发布后从更新页点下载：进度先走完补丁（约 2.4 MB，比整包快），随后文案变成「正在应用增量更新...」，再弹系统安装器，装完版本号是新版本；②落盘的 `externalCacheDir/update/bili_terminal_update.apk` 与官方整包 sha256 一致（`adb shell sha256sum` 或取回本机比）；③启动静默更新那条路也走补丁（日志里 `静默更新` 与 `增量更新重组完成` 两行都有）；④故意把补丁换成坏的（或删掉补丁）时，界面不报错、静默退回整包下载并照常装成功；⑤共存版（`app-coexist-` 前缀）同样能挑到自己的补丁；⑥商店/系统重签过的包（如华为表上装应用商店版）走整包、不报错。
-
 - [ ] **26.11.21 玻璃质感预设三档真机未验（L2，只能看画面）**：L0 已过（`:app:testStandardDebugUnitTest` 3,203 例 0 失败、`:app:testCoexistDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL，见 §1 首条）。需确认：①「设置 → 外观」玻璃开关正下方多出的「玻璃质感预设」一行能选中三档、选完回上层再进来仍是选中那档；②「主次分明」与改动前逐像素一致（卡片米白 / 深灰、按钮与选中项主色淡底）；③「稳扎稳打」下卡片、按钮、三连卡片、用户列表行、私信列表行、楼中楼预览框、「UP主觉得很赞」全部变成背景色形态，主题色只剩描边，没有一处主色淡底；④「晶莹剔透」下上述全部变主色淡底，亮色主题（尤其 B 站粉 / 知乎蓝 / 爱奇艺绿）的按钮文字与描边仍清楚；⑤选中项在三种档位下都能一眼看出（稳扎稳打是主色淡底、晶莹剔透更浓一档）；⑥关掉玻璃质感开关后三档都不生效；⑦七套主题 × 亮 / 暗各扫一遍。
 
 - [ ] **26.11.18 表情页仍漏还 Glide 资源（待修，未开单）**：`app/src/main/java/com/RobinNotBad/BiliClient/activity/EmoteActivity.kt:110` 的 `.submit().get()` 取完图没有 `manager.clear(future)`，与 §1「表情 Glide 资源泄漏」修的是**同一个 EngineKey**（表情 URL）——虽然本轮把 `EmoteUtil` 侧的租约全部归还了，这一处仍会在反复进出表情页时留下 acquired 计数。判据同崩溃 #366 那批（`Cannot recycle a resource while it is still acquired`）。
@@ -4469,26 +4467,6 @@
 - **为什么密码不一起换**：密码登录的 app 端调用在公开文档里**没有**（`password.md` 的「APP端密码登录」只给了 `getKey`，并注明「鉴权方式：appkey」，登录那一步是 `TODO`）；补它要 appkey + sign，而项目红线（`AppRecommendApi` 注释 + `docs/review/forks/revival.md`）明确禁止把官方 App 的 APP_KEY/APP_SEC 写死。要换必须整套进私有仓，本轮不做。
 - **验证 · L0（26.11.22）**：`:app:assembleStandardDebug` BUILD SUCCESSFUL；新增 `LoginApiSmsAppTest` **12 例**（buvid 形状/随机性、session id 去横线、seccode 归一、发送与登录请求体的键名与取值、app 端不含 web 端参数、回退判据表）与 `SpecialLoginParserTest` +2 例（只有 access_key 能导入、两样都缺时提示点到两个字段），共 25 例全绿。
 - **未验证（L1 / L2）**：①真实手机号收码 + 登录端到端（本机没有可用于收码的号码）；②app 端失败后回退 web 端这条分支（需要让 app 端真的被拒）；③buvid 是否被服务端认可（快照算法给了，但没有实测样本）。④密码登录仍是 web 端，本轮只多了「响应带 cookie_info 就顺带并进去」的兜底。
-
-### 3.163 客户端接上增量更新：下载补丁 → 本地重组 → 验签安装，失败静默退回整包（26.11.30，用户点名）
-
-- **口径**：先做 CI 产补丁（提交 `53f10d6a`，细节见 `docs/agents/release.md` 的「增量更新补丁」一节），再按用户卡片拍板的四条接客户端——**下载源 both**（顺手把 Gitee 中转白名单补上）、**退回整包时静默**（界面上不出现「补丁坏了」）、**手动更新与启动静默更新都走**、开工。
-- **补丁怎么产**：CI 侧 `.github/scripts/make_delta_patch.py`（纯标准库）按「同渠道上一版」差分，附件名 `patch-<基座tag>-<abi>.bin`（共存版多 `coexist-`），随 Release 一起挂出，同时写 `patch-index.json`。实测五组体积 2,449,220 / 2,449,283 / 2,449,244 / 2,451,148 / 2,451,217 字节，即整包的 31.1%~33.5%（整包几乎不随 ABI 变，因为 `lib/` 全走 COPY）。
-- **为什么不重签**：v2/v3 签名只覆盖签名块之前的字节，补丁把变了的条目（local header + 数据）重写、把旧包的「签名块 + 中央目录 + EOCD」原样接上即可；`apksigner verify --print-certs` 与官方包输出一致（SHA-256 `991386eb…`）。
-- **客户端改法**：
-  1. 移植 `util/patch/ApkPatch.java`（纯 `java.util.zip`，读 APKDP1：COPY_RANGE / REBUILD / RAW 三种段 + 尾巴），校验 magic、`oldSize`+`oldSha256`，产出再比 `newSize`+`newSha256`，失败删半成品再抛（中文文案）。
-  2. `util/patch/DeltaUpdater.kt`：`installedApk()` 取 `packageManager.getApplicationInfo(packageName, 0).sourceDir`，`rebuild()` 吞掉一切异常 → `Logu.w` 一行 + 删产物 + 返回 null。
-  3. `UpdateRelease` 抽出 `splitAbiName()`，新增 `patchAssetName(baseTag, abi, coexist)` 与 `pickPatchUrl(assets, supportedAbis, baseTag, coexist)`——**基座是「已安装的 versionName」**（`BuildConfig.VERSION_NAME`），没有 universal 回落，基座为空直接 null。
-  4. `UpdateManager`：`DownloadProgress` 加 `applyingPatch`；`buildConfig` 在**同一份 assets** 上挑补丁（不额外发请求）；`downloadApk` 末尾加 `patchUrl`，先把原 Range 续传逻辑原样搬进 `downloadToFile()`，再包一层 `downloadAndApplyPatch()`——成功就把重组产物落到**整包缓存那个路径**（`bili_terminal_update.apk`），于是后面的 `ApkVerifier` / `keepRejectedPackage` / 另存 Download / `onComplete` **一行没改**，两条路共用。补丁自己单独用 `bili_terminal_update.patch`，避免与整包续传串包。
-  5. UI：`strings.xml` 加 `text_update_applying_patch`＝「正在应用增量更新...」，`UpdateActivity` 在 `applyingPatch && progress>=1f` 时优先显示；`BiliTerminal.trySilentUpdateDownload` 也传 `patchUrl`。
-- **一个按位置传参的老坑**：`UpdateConfig` 有按位置传参的老调用点（`UpdateActivity.kt:134` / `:163`），`patchUrl` 插在中间会把布尔喂给新字段、编译报类型错——所以新字段放**最后一位**，`UpdateManager` 那处构造改成具名参数。
-- **中转白名单**：HK `154.222.27.216` 的 `/opt/biliterminal-bridge/bridge.py` 原来按**精确文件名**筛 `assets.include`，`patch-*.bin` 这种通配项静默无效。改成 `fnmatch.fnmatchcase`，missing 计算跳过含 `*`/`?` 的项；`config.json` 加 `patch-*.bin`；`py_compile` 通过、`systemctl restart biliterminal-bridge` 后启动日志回显该附件。备份 `bridge.py.bak-261130` / `config.json.bak-261130`。
-- **验证 · L0（26.11.30）**：另开工作树 `outputs/worktrees/wt-delta-client`（分支 `delta-client`，基线 `53f10d6a`，**无 `private/`**，顺带复核 R16）把本次改动单独 apply 进去构建：`:app:assembleDebug` SUCCESSFUL，`:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 各 **3,438 例 0 失败**。新增单测：`ApkPatchTest` 5 例（COPY+RAW+尾巴拼回整包、REBUILD 段的差分指令、坏 magic / 基座不符 / 重建哈希不符三条拒绝且不留产物）、`UpdateReleaseTest` +5 例（补丁命名、按 ABI 挑、无 universal 回落、基座为空返回 null、共存版不挑普通版补丁）。
-- **测试自己踩的坑**：`@get:Rule` 再叠 `@JvmField` 会把 getter 干掉，JUnit 报「the temporary folder has not yet been created」；手搓 REBUILD 段时 `hasOld` 必须跟着 ops 走（ops 里只要有「从旧条目取」就得给旧条目位置），否则应用器报「该条目没有旧内容」。
-- **设备侧证据 · L1（26.11.30，用**生产类**跑，不只是 POC 版）**：把 `app/src/main/java/com/RobinNotBad/BiliClient/util/patch/ApkPatch.java` 用 javac + d8（`--min-api 19`）打成 dex，在 AVD `poc21`（x86 / Android 5.0.2 / API 21）上以 `app_process` 运行，**旧包直接取已安装应用自己的** `/data/app/com.RobinNotBad.BiliClient-1/base.apk`（sha256 `1f7e18da…`，即 26.11.14 官方包），补丁是 CI 同格式的 2,749,600 字节（33.55%，756 条 REBUILD 的压缩级别全命中）：结果 `PASS copy=525 rebuild=756 raw=0 bytes=8,196,288 ms=707`，产物 sha256 `6520b819…` 与新包**逐字节一致**，`apksigner verify --print-certs` 证书 `991386eb…` 与官方包相同，`adb install -r` 覆盖安装 `Success`、装完 `versionCode=26112900 / versionName=26.11.29`。这一条覆盖了「读自己的 base.apk + 生产类重组 + 不重签也能装」三件事。
-- **设备侧坑**：`app_process` 的 `CLASSPATH` 指向的 dex **文件名必须以 `.dex` 结尾**（`/data/local/tmp/poc.dex` 可以，`/data/local/tmp/poc-dex` 不行）——否则 ART 在 API 21 上直接 abort（`Check failed: '.' == odex_location[dot_index]`），终端里只看到一句 `Aborted`，logcat 里才有全文。
-- **更早的 POC 证据（同一算法的验证版）**：Android 4.4.2（Dalvik / API 19）、5.0.2、17 三档上各自用设备自带 zlib 重组，730 条 REBUILD 尺寸全命中、整包 sha256 一致；`adb install -r` 在 API 19 与 21 上都 Success。
-- **未验证（L1/L2）**：见 §2.1「26.11.30 增量更新」——真机走一次完整链路（补丁下载 → 「正在应用增量更新...」 → 装完）、静默更新那条、坏补丁静默退回、共存版、商店重签包走整包。
 
 ## 4. 历史章节索引
 
