@@ -8,6 +8,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -405,6 +406,7 @@ open class LocalListActivity : InstanceActivity() {
         folderPageEnabledAtLoad = FolderPagePrefs.enabled()
 
         cacheTasks.execute {
+            val taskStartedAt = SystemClock.elapsedRealtime()
             Logu.i("cache-page", "后台扫描任务开始")
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
@@ -434,6 +436,15 @@ open class LocalListActivity : InstanceActivity() {
             setupAdapter()
             started = true
             Logu.i("cache-page", "后台扫描任务结束")
+            // W 级才会进用户上报的日志（反馈 #211 / #368：之前这里全是 info，用户发来的日志里
+            // 一条缓存页记录都没有）。带上耗时与条目数，下次有人报「缓存页慢」可以直接看数字，
+            // 不用靠猜——注意别加更多 w 级日志，这里每次进页面都会走一遍
+            Logu.w(
+                "cache-page",
+                "进入缓存页 reusedSnapshot=" + reusedSnapshot +
+                    " 耗时=" + (SystemClock.elapsedRealtime() - taskStartedAt) + "ms" +
+                    " 条目数=" + videoList.size + " 夹数=" + folderList.size
+            )
         }
     }
 
@@ -470,6 +481,7 @@ open class LocalListActivity : InstanceActivity() {
 
     private fun loadData() {
         Logu.i("cache-page", "loadData 开始 folderPage=" + isFolderPage + " name=" + folderPageName)
+        val loadStartedAt = SystemClock.elapsedRealtime()
         // 加载文件夹
         folderList.clear()
         folderList.addAll(FolderManager.getAllFolders())
@@ -582,6 +594,12 @@ open class LocalListActivity : InstanceActivity() {
 
         // 整页扫完再排后台重封装（反馈 #231）：这一步不阻塞、不改上面的列表
         Logu.i("cache-page", "loadData 完成 条目数=" + videoList.size + " 后台重封装=" + pendingAudioRepairDirs.size)
+        // W 级能看到「真扫一遍花多久」（反馈 #368：用户日志只收 W/E，info 进不去）
+        Logu.w(
+            "cache-page",
+            "loadData 耗时=" + (SystemClock.elapsedRealtime() - loadStartedAt) + "ms" +
+                " 条目数=" + videoList.size + " 夹页=" + isFolderPage
+        )
         flushAudioRepairs(root)
         // 列表已经可以看了，时长再慢慢补（26.11.29）
         fillDurations()

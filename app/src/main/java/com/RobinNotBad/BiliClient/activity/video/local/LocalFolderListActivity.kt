@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.video.local
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -187,6 +188,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         if (isFinishing || isDestroyed) return
         setRefreshing(true)
         folderTasks.refresh {
+            val startedAt = SystemClock.elapsedRealtime()
             val root = FileUtil.getVideoDownloadPath()
             // 指纹在重算之前取：算的过程中才发生的改动会让它偏掉，下次进来宁可再算一遍
             val signature = CacheTreeSignature.of(root)
@@ -209,6 +211,7 @@ class LocalFolderListActivity : RefreshListActivity() {
                         MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint))
                     }
                 }
+                logFolderPageCost("复用快照", startedAt, snapshot.rows.size)
             } else {
                 val computed = buildRows(root)
                 synchronized(rowsSnapshots) {
@@ -227,6 +230,7 @@ class LocalFolderListActivity : RefreshListActivity() {
                     bindList(computed)
                     setRefreshing(false)
                 }
+                logFolderPageCost("真重算", startedAt, computed.size)
             }
         }
     }
@@ -234,6 +238,19 @@ class LocalFolderListActivity : RefreshListActivity() {
     override fun onDestroy() {
         folderTasks.close()
         super.onDestroy()
+    }
+
+    /**
+     * 文件夹页每次进页面的耗时，**W 级**（反馈 #368：用户上报的日志只收 W/E，info 进不去，
+     * 之前用户发来的日志里一条缓存页记录都没有，性能问题只能靠猜）。
+     *
+     * 只在每次进页面记一条，不要往这条路径上加更多 W 级日志。
+     */
+    private fun logFolderPageCost(how: String, startedAt: Long, rowCount: Int) {
+        Logu.w(
+            "cache-page",
+            "文件夹页 $how 耗时=${SystemClock.elapsedRealtime() - startedAt}ms 行数=$rowCount"
+        )
     }
 
     /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。[root] 由调用方取好，避免与指纹用的不是同一个根。 */
