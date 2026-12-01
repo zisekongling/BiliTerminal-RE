@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.TopRowOffsetPolicy
 
 class VideoCardAdapter(
     val context: Context,
@@ -139,7 +140,7 @@ class VideoCardAdapter(
         if (topRow != null && position == 0) TYPE_TOP_ROW else TYPE_CARD
 
     /** 列表项下标 → [videoCardList] 下标（有顶部卡片时整体后移一位）。 */
-    private fun cardIndex(position: Int): Int = if (topRow != null) position - 1 else position
+    private fun cardIndex(position: Int): Int = TopRowOffsetPolicy.cardIndex(position, topRow != null)
 
     /**
      * 某个 aid 在当前列表里的**行下标**（含顶部卡片造成的位移），找不到返回 -1。
@@ -151,7 +152,29 @@ class VideoCardAdapter(
         if (aid <= 0L) return -1
         val index = videoCardList.indexOfFirst { it.aid == aid }
         if (index < 0) return -1
-        return index + if (topRow != null) 1 else 0
+        return TopRowOffsetPolicy.adapterPosition(index, topRow != null)
+    }
+
+    /**
+     * 卡片下标 → 本适配器的**行下标**（顶部卡片占了第 0 项）。
+     *
+     * 页面调 `notifyItemInserted/Removed/RangeInserted` 时**必须**经 [notifyCardsInserted] /
+     * [notifyCardRemoved] 换算：直接传卡片下标会整体错一位——26.12.01 控制台反馈 #349
+     * 的「刷新后新卡片被挤到屏幕上方」就是这么来的。
+     */
+    fun adapterPositionOfCard(cardIndex: Int): Int =
+        TopRowOffsetPolicy.adapterPosition(cardIndex, topRow != null)
+
+    /** 通知「从卡片下标 [firstCardIndex] 起插入了 [count] 张卡片」，顶部卡片造成的位移在这里吸收掉。 */
+    fun notifyCardsInserted(firstCardIndex: Int, count: Int) {
+        if (count <= 0) return
+        notifyItemRangeInserted(adapterPositionOfCard(firstCardIndex), count)
+    }
+
+    /** 通知「卡片下标 [cardIndex] 的卡片被删掉了」；下标越界（-1）时什么都不做。 */
+    fun notifyCardRemoved(cardIndex: Int) {
+        if (cardIndex < 0) return
+        notifyItemRemoved(adapterPositionOfCard(cardIndex))
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {

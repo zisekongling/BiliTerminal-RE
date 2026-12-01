@@ -50,6 +50,16 @@ class RecommendActivity : RefreshMainActivity() {
     private var videoCardList: MutableList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
     private var firstRefresh = true
+
+    /**
+     * 这一批数据落地后是否要回到列表顶部（控制台反馈 #349）。
+     *
+     * 刷新会把列表清空重填，而「回到上一批」卡片又占着第 0 项：只靠 notifyItem* 的范围通知，
+     * RecyclerView 会沿用原来的锚点，滚动位置不保证落回顶部。所以刷新时置位，等这批数据
+     * 真的上屏（且卡片已放回第 0 项）之后再显式 scrollToPosition(0)。
+     * 翻页（加载更多）不置位，否则用户往下滑着滑着会被拽回顶部。
+     */
+    private var scrollToTopOnNextBatch = false
     private var freshType = RecommendPagePolicy.DEFAULT_FRESH_TYPE
     private val loadedBvids = mutableSetOf<String>()
 
@@ -154,6 +164,8 @@ class RecommendActivity : RefreshMainActivity() {
         // 列表清空后立刻把卡片放回去：刷新失败时页面是空的，这时更需要「回到上一批」。
         syncRestoreRow()
 
+        // 刷新后必须停在顶部（反馈 #349）：由 addRecommend 在这批数据真正上屏后消费
+        scrollToTopOnNextBatch = true
         addRecommend()
     }
 
@@ -215,6 +227,8 @@ class RecommendActivity : RefreshMainActivity() {
         RecommendBatchStore.clear(this)
         // 先收起卡片，后面两步 notify 用的就是纯卡片下标
         adapter.hideTopRow()
+        // 在飞的刷新会被下面的代数作废，回顶标志也一并清掉，别漏给后面的翻页
+        scrollToTopOnNextBatch = false
         ++loadGeneration
         loading = false
         bottom = false
@@ -273,6 +287,8 @@ class RecommendActivity : RefreshMainActivity() {
                         // 下次滑到底会自动请求下一批，既不会卡死也不会弹「没有更多了」。
                         loading = false
                         setRefreshing(false)
+                        // 这一批没内容可上屏：别把这个标志漏给后面的翻页，否则翻页会被拽回顶部
+                        scrollToTopOnNextBatch = false
                         // 首屏就拉不到内容时给出空态，否则用户只看到"转圈消失 + 一片空白"
                         if (videoCardList!!.isEmpty()) showEmptyView()
                         return@runOnUiThread
@@ -289,10 +305,16 @@ class RecommendActivity : RefreshMainActivity() {
                         videoCardAdapter!!.onBlockAuthor = { card -> blockAuthor(card) }
                         setAdapter(videoCardAdapter!!)
                     } else {
-                        videoCardAdapter!!.notifyItemRangeInserted(videoCardList!!.size - newItems.size, newItems.size)
+                        // 必须走适配器的换算：顶部卡片占了第 0 项，直接传卡片下标会整体错一位（反馈 #349）
+                        videoCardAdapter!!.notifyCardsInserted(videoCardList!!.size - newItems.size, newItems.size)
                     }
                     // 首次加载时适配器是这一刻才建出来的：卡片得在这之后才放得上去
                     syncRestoreRow()
+                    if (scrollToTopOnNextBatch) {
+                        // 放在 syncRestoreRow 之后：顶部卡片先回到第 0 项，再滚到它，位置才是最终位置
+                        scrollToTopOnNextBatch = false
+                        recyclerView.scrollToPosition(0)
+                    }
                     rememberRecentUpMids()
                     // 这里刻意不判「到底」：接口深翻（fresh_idx≈120）仍是满页、没有空页信号，
                     // 而推荐流本来就没有尽头，置 bottom = true 只会永久掐断翻页并弹「没有更多了」。
@@ -303,6 +325,7 @@ class RecommendActivity : RefreshMainActivity() {
                 runOnUiThread {
                     if (generation != loadGeneration) return@runOnUiThread
                     loading = false
+                    scrollToTopOnNextBatch = false
                     loadFail(e)
                 }
             }
@@ -420,7 +443,7 @@ class RecommendActivity : RefreshMainActivity() {
      * 长按菜单里的「屏蔽作者」：名单与「不想看此 UP 主」都在 [com.RobinNotBad.BiliClient.adapter.video.VideoCardMenu]
      * 里做完了，这里只负责把该作者**已经显示出来**的卡片从本页移除（一批里可能有好几张）。
      *
-     * 从后往前删：删掉后面的不影响前面的下标，逐张 notifyItemRemoved 都指向当时正确的位置；
+     * 从后往前删：删掉后面的不影响前面的下标，逐张 [VideoCardAdapter.notifyCardRemoved] 都指向当时正确的位置；
      * 不用 notifyDataSetChanged 是为了保住卡片的插入/删除动画与滚动位置。
      */
     private fun blockAuthor(card: VideoCard) {
@@ -430,7 +453,7 @@ class RecommendActivity : RefreshMainActivity() {
         for (i in list.indices.reversed()) {
             if (list[i].upMid == upMid) {
                 list.removeAt(i)
-                videoCardAdapter?.notifyItemRemoved(i)
+                videoCardAdapter?.notifyCardRemoved(i)
             }
         }
         rememberRecentUpMids()
@@ -458,7 +481,7 @@ class RecommendActivity : RefreshMainActivity() {
                             val index = list.indexOf(card)
                             if (index in 0 until list.size) {
                                 list.removeAt(index)
-                                videoCardAdapter?.notifyItemRemoved(index)
+                                videoCardAdapter?.notifyCardRemoved(index)
                             }
                         }
                         MsgUtil.showMsg(getString(R.string.msg_video_card_menu_reduce_ok))

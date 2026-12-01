@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 推荐页下拉刷新后新卡片被挤到「回到上一批」卡片上方，得往上滚才看得见（控制台反馈 #349）**：用户原话「现在的现象是有返回上一批按钮在刷新后卡片会自动从上面所展开，卡片都挤到了用户屏幕上方，需要向上滚动才能看见其他推荐卡片」。
+  - **改前的事实**：`adapter/video/VideoCardAdapter.kt` 有顶部行时适配器下标整体 +1——`getItemCount()` 返回 `cards + if (topRow != null) 1 else 0`，`onBindViewHolder` 的 `cardIndex(position)` 再把位置减回去。也就是说**页面手里的是卡片下标，notifyItem\* 要的是适配器下标**，两者差一行。而 `activity/video/RecommendActivity.kt` 有三处直接把卡片下标交给 notify：`addRecommend()` 的 `notifyItemRangeInserted(videoCardList!!.size - newItems.size, newItems.size)`、`blockAuthor()` 的 `notifyItemRemoved(i)`、`reduceRecommend()` 的 `notifyItemRemoved(index)`。
+  - **为什么症状是「往上跑」**：卡片在时顶部行占适配器第 0 项，刷新插入的起始位置本该是「顶部行之后」，实际传的是卡片下标，于是**新卡片被插到顶部行前面**（第 0 项起）。RecyclerView 的视口锚点跟着原来可见的那一项走，等价于列表整体被人往前推了一屏，用户看到的正是「卡片都挤到屏幕上方、要往上滚」。
+  - **改法（一个纯函数 + 适配器三个收口 + 页面接线）**：①新增 `util/view/TopRowOffsetPolicy.kt`（object + `@JvmStatic`），`adapterPosition(cardIndex, hasTopRow)` / `cardIndex(adapterPosition, hasTopRow)` 两个互逆换算，KDoc 写明 #349 的因果与「为什么抽成纯函数」；②`VideoCardAdapter` 的 `cardIndex(position)` 与 `positionOfAid` 改走它，并新增 `adapterPositionOfCard(cardIndex)`、`notifyCardsInserted(firstCardIndex, count)`（`count <= 0` 直接 return）、`notifyCardRemoved(cardIndex)`（`cardIndex < 0` 直接 return）——页面从此不再自己算偏移；③`RecommendActivity` 三处 notify 全部改调这两个方法；④刷新后回顶：`refreshRecommend()` 末尾置 `scrollToTopOnNextBatch = true` 再 `addRecommend()`，成功路径在 `syncRestoreRow()` 之后 `scrollToPosition(0)` 并清标志——**只有刷新置位，翻页加载不滚**（翻页时用户还在原位看，滚回顶部反而是回归）；空批、catch、`restorePreviousBatch()` 三处也清标志，避免在飞的刷新把「回顶」漏给下一次翻页。
+  - **为什么不改 `restorePreviousBatch()`**：它本来就是先 `adapter.hideTopRow()` 再 `notifyItemRangeRemoved(0, last)` / `notifyItemRangeInserted(0, n)`、末尾 `scrollToPosition(0)`，传的是纯卡片下标且顶部行已先撤掉，偏移为 0，本来就对。
+  - **影响面**：全仓只有 `RecommendActivity` 调 `showTopRow` / `hideTopRow`，其它列表页 `topRow` 恒为 null，换算等于恒等，行为不变。
+  - **单测**：`util/view/TopRowOffsetPolicyTest.kt` 5 例——无顶部行时两个方向都保持原值、有顶部行时插入位置 +1（含「刷新第一张卡必须落在第 1 项」）、反算回卡片下标（顶部行本身换算成 -1）、`hasTopRow` × 卡片下标 0..20 全量往返恒等。
+  - **文档**：本条台账。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（1m6s），standard + coexist 两个 flavor 均出包；347 个 suite / **3811 用例 / 0 失败 / 0 错误 / 0 跳过**（比上一轮 3806 多出的 5 条即本次新增）。编译只有一条改动前就存在的警告（`VideoCardAdapter.kt` `getItemCount()` 里 `if (videoCardList != null)` 恒真）。
+  - **未验证（L2，交人工）**：①有「回到上一批」卡片时下拉刷新，列表停在顶部、卡片是第一项、新卡片紧接其下且首屏可见，不需要往上滚；②卡片隐藏（设置里关掉）时刷新照旧停在顶部、位置无异常；③点卡片换回上一批仍回到顶部、卡片消失；④往下翻页加载新一批时**不**跳回顶部；⑤屏蔽某位 UP 主后他那一批卡片被移除，其余卡片位置不串（有卡片时）。
 - **26.12.01 推荐页「回到上一批」卡片可以关掉（用户需求）**：用户原话「加一个隐藏推荐回到上一条的设置项，默认不隐藏」。
   - **改前的事实**：这张卡片是硬编码显示的——`RecommendActivity.syncRestoreRow()` 只判断 `previousBatch` 有没有存档，有就 `videoCardAdapter.showTopRow(VideoCardAdapter.TopRowSpec(getString(R.string.recommend_restore_title), getString(R.string.recommend_restore_desc, snapshot.cards.size)) { restorePreviousBatch() })`，没有任何开关；设置里「高级与实验 → 推荐」那一组只有「推荐视频去重」「推荐源」「X 式重排」三项。
   - **改法**：①`util/SharedPreferencesUtil.java:96` 新增 `RECOMMEND_RESTORE_HIDE = "recommend_restore_hide"`；②`RecommendActivity.syncRestoreRow()` 开头读一次这个偏好，为 true 就 `adapter.hideTopRow()` 并 return——只在插卡片这一处拦，存档照旧写，所以关掉之后再打开开关、刷新一次就又能换回上一批；③`SettingGroupActivity.buildLabGroup()` 在「推荐视频去重」之后加一个 `switch(...)`，默认 `false`（不隐藏）；④两条文案进 `strings.xml:3493`–`3494`（`setting_recommend_restore_hide` / `desc_recommend_restore_hide`）。
