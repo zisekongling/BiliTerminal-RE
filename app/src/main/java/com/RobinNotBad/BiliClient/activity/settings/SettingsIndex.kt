@@ -168,6 +168,17 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_095),
             text(R.string.settingtext_settinggroupactivity_096)
         ) { a -> a.startActivity(Intent(a, AccountAuditActivity::class.java)) }
+        list += Entry(
+            text(R.string.settingtext_settinggroupactivity_097),
+            text(R.string.settingtext_settinggroupactivity_098)
+        ) { a ->
+            openGroup(
+                a,
+                "account",
+                text(R.string.settingtext_settingmainactivity_003),
+                text(R.string.settingtext_settinggroupactivity_097)
+            )
+        }
         list += Entry(text(R.string.pagename_setting_menu), text(R.string.settingtext_settinggroupactivity_041)) { a ->
             a.startActivity(Intent(a, SettingMenuActivity::class.java))
         }
@@ -299,6 +310,13 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_018),
             text(R.string.settingtext_settingsindex_015)
         ) { a -> openGroup(a, "layout", groupLayout, text(R.string.settingtext_settinggroupactivity_018)) }
+        // 两个常驻操作按钮也属于可见设置入口；highlight 与页内字面量经 SettingText 解析后的名字一致。
+        list += Entry(text(R.string.btn_reset), text(R.string.settingtext_setting_layout_group_desc)) { a ->
+            openGroup(a, "layout", groupLayout, text(R.string.btn_reset))
+        }
+        list += Entry(text(R.string.btn_preview), text(R.string.settingtext_setting_layout_group_desc)) { a ->
+            openGroup(a, "layout", groupLayout, text(R.string.btn_preview))
+        }
         list += Entry(
             groupAppearance,
             text(R.string.settingtext_settinggroupactivity_020)
@@ -339,6 +357,10 @@ object SettingsIndex {
             text(R.string.setting_index_background_image),
             text(R.string.desc_setting_index_background_image)
         ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_background_image)) }
+        list += Entry(
+            text(R.string.appearance_background_pick),
+            text(R.string.desc_setting_index_background_image)
+        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_background_pick)) }
         list += Entry(
             text(R.string.setting_index_background_fit),
             text(R.string.desc_setting_index_background_fit)
@@ -544,6 +566,10 @@ object SettingsIndex {
             text(R.string.setting_recommend_rerank),
             text(R.string.desc_recommend_rerank)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_recommend_rerank)) }
+        list += Entry(
+            text(R.string.setting_recommend_restore_hide),
+            text(R.string.desc_recommend_restore_hide)
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_recommend_restore_hide)) }
         // 「屏蔽的作者」是「高级与实验」的**子页**，没有高亮项可落，直接打开。
         list += Entry(
             text(R.string.setting_blocked_authors),
