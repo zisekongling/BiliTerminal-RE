@@ -1790,17 +1790,6 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **视频流那三页保持黑底**：`fragment_short_video_feed.xml` / `fragment_short_video_page.xml` / `fragment_short_video_page_new.xml` 根节点自带 `@android:color/black`，去掉外壳那层黑之后竖屏视频页仍是黑的——只有右滑进去的详情 / 评论 / 相关推荐三页透出背景图。
 - **新增页面自检**：根布局只要写了 `android:background`，或者是 `?attr/colorSurface` / `?android:attr/colorBackground` 这类不透明色，开了背景图就看不到贴图。要铺底就按上面「有窗口背景才让路」的写法处理。
 
-### 7.83 增量更新（APK 差分补丁）：不重签的前提是「只动签名块之前」+ 逐条目探测压缩级别（26.11.30）
-
-- **为什么补丁不需要私钥重签**：APK 是 `[各条目 local header + 数据][APK Signing Block][中央目录][EOCD]`，v2/v3 签名覆盖的是**签名块之前的全部字节**。所以只要重组产物的前半段与官方新包逐字节一致，把旧包的「签名块 + 中央目录 + EOCD」原样接上就行，`apksigner verify --print-certs` 的输出与官方包完全相同（实测 SHA-256 一致）。**别去解签名块、别重算摘要**——那才是要私钥的活。
-- **补丁里存什么**：`util/patch/ApkPatch.java` 读的格式（APKDP1，全小端）只有三种段——① COPY_RANGE：旧包里一段原样照抄（没变的条目，含 `.so`）；② REBUILD：这条变了，给出**新条目的 local header 原字节（含 extra 里的对齐填充）** + 压缩方法/级别 + 相对旧内容编辑距离的操作流（literal / copy(off,len)）+ 新明文长度；③ RAW：直接给字节（尾巴用它）。段间隔 8 字节块哈希建索引 + 贪婪匹配扩展，和 bsdiff 同路数但对 APK 够用。
-- **压缩级别必须逐条探测**：同一个 APK 里条目级别不同——实测本项目 `classes.dex` 与 `libbrotli.so` 是 level 6，`AndroidManifest.xml` 是 level 9，`resources.arsc` 与 `res/*.webp` 是 **STORED（不压缩）**。生成端要拿解压后的明文按 1..9 逐级重压、比原始压缩字节是否完全一致，命中才敢写 REBUILD，否则只能 RAW（体积暴涨）。本项目实测 730/730 全部命中。
-- **读 local header 的偏移别写错**：`fnlen` 在 `hdr[26:28]`、`extralen` 在 `hdr[28:30]`，数据从 `header_offset + 30 + fnlen + extralen` 开始。写错这两个位置不会立刻报错，而是在解压时炸 `invalid block type`（Java 侧 `Inflater` 抛 `ZipException`）。
-- **zlib 跨版本能字节级重现**：android.util 的 `Deflater` 底层是 zlib，实测 zlib 1.2.8（Android 4.4）/ 1.2.11 / 1.3.1 对同一份输入、同一 level 产出的 deflate 流**逐字节一致**，605 条实压缩条目 0 失败。所以"在本机（Python zlib）探测出 level、在设备上按同 level 重压"这条路成立；但**升级 zlib 大版本后要重跑这条验证**（`app/src/test/java/com/RobinNotBad/BiliClient/util/patch/ApkPatchTest.kt` 与 `.github/scripts/make_delta_patch.py` 的内建自检都会兜住：自检拿补丁重建**旧**包并与旧包比 sha256，对不上就整体失败）。
-- **基座必须钉死是"用户手上那个包"**：客户端用**已安装应用的 `versionName`** 拼补丁名（`patch-<基座tag>-<abi>.bin`），服务端按**同渠道上一版**产补丁；真正的保险是补丁头里的 `oldSha256`——对不上就直接放弃补丁走整包。这条同时挡掉「商店/系统重签过的包」（华为表上装应用商店版那类，字节天然不同），这类用户永远走整包，属预期。
-- **补丁与整包分开缓存**：整包有 Range 续传，补丁是一次性的，两者共用一个文件名会让"上次的残片"被当成本次补丁拼进去（`bili_terminal_update.patch` vs `bili_terminal_update.apk`）。重组产物必须写到**整包缓存的那个路径**，后面的 `ApkVerifier`（包名 + 签名证书）与「另存到 Download」才不用分叉。
-- **Gitee 中转的白名单要支持通配**：`bridge.py` 原来按精确文件名筛 `assets.include`，加 `patch-*.bin` 这种项是**静默无效**的（不报错，只是永远缺）。要改成 `fnmatch.fnmatchcase`，并且「本版本没有这个附件」的 missing 计算要跳过带 `*`/`?` 的项，否则每个老版本都会刷一堆缺附件警告。
-
 ### 7.84 播放器 -10000：是「这条线路没给数据」，重试必须重新取流（26.11.30）
 
 - **错误码从哪个位传来**：`IjkMediaPlayer` 出错走 `onErrorListener(what, extra)`，实测日志「错误码：-10000 附加：0」——**-10000 在 `what` 位、`extra` 是 0**（老代码把 `what` 当“错误码”打印，用户反馈里那串数字就是这么来的）。IJK 也可能把它塞进 `extra`，所以 `player/PlayerErrorPolicy.kt` 的 `classify` 两个位置都判：`what == -10000 || extra == -10000` 都归 `SOURCE_REJECTED`。判错位置的代价是文案掉进「播放器遇到了错误」，白丢「换条线路通常就能放」这条最有用的信息。

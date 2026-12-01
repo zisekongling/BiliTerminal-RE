@@ -11,7 +11,6 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.UpdateConfig
-import com.RobinNotBad.BiliClient.util.patch.DeltaUpdater
 import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -28,14 +27,6 @@ import java.util.concurrent.TimeUnit
 object UpdateManager {
 
     private const val APK_FILE_NAME = "bili_terminal_update.apk"
-
-    /**
-     * 增量补丁的缓存文件名。
-     *
-     * 与 [APK_FILE_NAME] 分开放：补丁是**一次性**的（重组成功或失败都删掉），而整包缓存要留着续传
-     * 和「已下载」判断；两者混在一个文件里会让续传把补丁接在 APK 后面。
-     */
-    private const val PATCH_FILE_NAME = "bili_terminal_update.patch"
 
     /**
      * 校验没通过、又没能另存到 Download 的包改用的文件名（26.11.21，反馈 #222）。
@@ -85,18 +76,7 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
     @Volatile
     private var cachedConfig: UpdateConfig? = null
 
-    /**
-     * 下载进度。
-     *
-     * [applyingPatch] 为 true 表示当前不在下整包，而是在下补丁 / 本地重组（26.11.30 起）。
-     * 补丁体积只有整包的三分之一左右，进度条百分比会按补丁自己的总字节走，界面据此换文案。
-     */
-    data class DownloadProgress(
-        val bytesDownloaded: Long,
-        val totalBytes: Long,
-        val progress: Float,
-        val applyingPatch: Boolean = false
-    )
+    data class DownloadProgress(val bytesDownloaded: Long, val totalBytes: Long, val progress: Float)
 
     fun getCurrentVersion(): Int {
         return try {
@@ -449,23 +429,12 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
             UpdateRelease.apkNamePrefix(BuildConfig.COEXIST)
         ) ?: throw IOException("发行版里找不到可用的 APK 附件（共 ${assets.size} 个附件）")
 
-        // 增量补丁只与「同渠道上一版」差分，基座就是本机现在跑的这一版：BuildConfig.VERSION_NAME
-        // 在 release 包里与发行 tag 完全一致（见 docs/version-channels.md），所以不需要再问包管理器。
-        // 挑不到（基座太老、Gitee 侧还没这个附件）就是 null，下载时直接走整包。
-        val patchUrl = UpdateRelease.pickPatchUrl(
-            assets,
-            TerminalApi.supportedAbis().toList(),
-            BuildConfig.VERSION_NAME,
-            BuildConfig.COEXIST
-        )
-
         val config = UpdateConfig(
-            versionCode = meta.versionCode,
-            versionName = meta.versionName,
-            description = UpdateRelease.stripMeta(body),
-            downloadUrl = downloadUrl,
-            isForceUpdate = meta.forceUpdate,
-            patchUrl = patchUrl
+            meta.versionCode,
+            meta.versionName,
+            UpdateRelease.stripMeta(body),
+            downloadUrl,
+            meta.forceUpdate
         )
         cachedConfig = config
         return config
@@ -493,9 +462,6 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
      * @param versionName 版本号，只用于拼 Download 里的文件名；null 时用「未知版本」兜底
      * @param onSaved     另存成功后的回调，参数是给用户看的路径（Download/RE哔哩终端-26.11.17.apk）。
      *                    另存失败不会回调，也不影响更新本身的任何一步
-     * @param patchUrl    增量补丁直链（26.11.30 起）。非 null 时**先试补丁**：下载补丁 → 用已安装包
-     *                    本地重组 → 交给下面同一套验签与安装。任何一步不成立都静默退回 [url] 整包下载，
-     *                    不会因为补丁失败而让用户看不到更新
      */
     fun downloadApk(
         url: String,
@@ -504,8 +470,7 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
         onComplete: (File) -> Unit,
         onError: (String) -> Unit,
         versionName: String? = null,
-        onSaved: (String) -> Unit = {},
-        patchUrl: String? = null
+        onSaved: (String) -> Unit = {}
     ) {
         downloadCanceled = false
         CenterThreadPool.run {
@@ -514,22 +479,35 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
                 if (!apkDir.exists()) apkDir.mkdirs()
 
                 val existingFile = File(apkDir, APK_FILE_NAME)
+                var downloadedBytes = if (existingFile.exists()) existingFile.length() else 0L
 
-                // 26.11.30：有补丁就先试补丁，能省三分之二的流量。补丁不可用时（附件缺失、已安装包
-                // 不是基座、重组校验失败）静默退回整包——用户要的是装上新版，不该为省流量看到报错。
-                val patched = if (patchUrl != null) {
-                    downloadAndApplyPatch(patchUrl, context, apkDir, onProgress)
-                } else {
-                    null
+                val requestBuilder = Request.Builder().url(url).get()
+                if (downloadedBytes > 0) {
+                    requestBuilder.addHeader("Range", "bytes=$downloadedBytes-")
                 }
 
-                val result: File
-                if (patched != null) {
-                    result = patched
-                } else {
-                    downloadToFile(url, existingFile, onProgress)
-                    result = existingFile
+                var response = okHttpClient.newCall(requestBuilder.build()).execute()
+
+                if (!response.isSuccessful && response.code() != 206) {
+                    // 请求失败：丢弃残片从头重试
+                    response.close()
+                    downloadedBytes = 0L
+                    existingFile.delete()
+                    val retryRequest = Request.Builder().url(url).get().build()
+                    response = okHttpClient.newCall(retryRequest).execute()
+                    if (!response.isSuccessful) {
+                        // 重试仍失败：body 不会有人读，必须显式关闭，否则连接不归还
+                        response.close()
+                        CenterThreadPool.runOnUiThread { onError(context.getString(R.string.text_update_download_failed, response.code().toString())) }
+                        return@run
+                    }
+                } else if (downloadedBytes > 0 && response.code() != 206) {
+                    // 服务器忽略 Range 头返回 200 全量：必须丢弃旧残片从头写，
+                    // 否则全量内容会被追加到残片之后，产出永久损坏的 APK
+                    existingFile.delete()
                 }
+
+                val result = writeResponseToFile(response, existingFile, onProgress)
 
                 // 26.10.04 批次 4（E6）：交给系统安装器之前先自查包名与签名，不通过就把中文原因交给调用方展示。
                 // 26.11.21（反馈 #222）：**不再直接删包**——华为表上验签失败往往不是包的问题（商店/系统重签后
@@ -573,99 +551,6 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
                 CenterThreadPool.runOnUiThread { onError(context.getString(R.string.text_update_download_failed, e.message)) }
             } catch (e: Exception) {
                 CenterThreadPool.runOnUiThread { onError(context.getString(R.string.text_update_download_error, e.message)) }
-            }
-        }
-    }
-
-    /**
-     * 把 URL 下载到 [file]，支持 Range 续传（补丁与整包共用这一份逻辑）。
-     *
-     * 两个历史坑在这里统一处理：服务端忽略 Range 回 200 时必须丢掉残片重写（否则新内容会接在旧残片
-     * 后面，产出永久损坏的文件）；重连一次仍然失败就抛 [IOException]，由调用方按下载失败展示。
-     */
-    @Throws(IOException::class, CancellationException::class)
-    private fun downloadToFile(url: String, file: File, onProgress: (DownloadProgress) -> Unit) {
-        var downloadedBytes = if (file.exists()) file.length() else 0L
-
-        val requestBuilder = Request.Builder().url(url).get()
-        if (downloadedBytes > 0) {
-            requestBuilder.addHeader("Range", "bytes=$downloadedBytes-")
-        }
-
-        var response = okHttpClient.newCall(requestBuilder.build()).execute()
-
-        if (!response.isSuccessful && response.code() != 206) {
-            // 请求失败：丢弃残片从头重试
-            response.close()
-            downloadedBytes = 0L
-            file.delete()
-            val retryRequest = Request.Builder().url(url).get().build()
-            response = okHttpClient.newCall(retryRequest).execute()
-            if (!response.isSuccessful) {
-                // 重试仍失败：body 不会有人读，必须显式关闭，否则连接不归还
-                val code = response.code()
-                response.close()
-                throw IOException(code.toString())
-            }
-        } else if (downloadedBytes > 0 && response.code() != 206) {
-            // 服务器忽略 Range 头返回 200 全量：必须丢弃旧残片从头写，
-            // 否则全量内容会被追加到残片之后，产出永久损坏的文件
-            file.delete()
-        }
-
-        writeResponseToFile(response, file, onProgress)
-    }
-
-    /**
-     * 下载补丁并在本地重组出新包（26.11.30）。
-     *
-     * 成功时把重组产物**放到 [APK_FILE_NAME] 的位置**并返回它：验签、另存 Download、「已下载」判断、
-     * 安装这几处对补丁路与整包路完全一致，不用各写一套。
-     *
-     * 返回 null 表示补丁不可用（附件 404、已安装包不是基座、重组校验失败…），调用方静默退回整包。
-     * 补丁文件无论成败都删掉：它只对「当前已安装的这一版」有效，留着只占空间。
-     */
-    private fun downloadAndApplyPatch(
-        patchUrl: String,
-        context: Context,
-        apkDir: File,
-        onProgress: (DownloadProgress) -> Unit
-    ): File? {
-        val patchFile = File(apkDir, PATCH_FILE_NAME)
-        try {
-            downloadToFile(patchUrl, patchFile) { p ->
-                onProgress(p.copy(applyingPatch = true))
-            }
-
-            // 补丁下完、重组开始：重组期间没有细粒度进度，先让界面把文案切到「正在应用增量更新」
-            CenterThreadPool.runOnUiThread {
-                onProgress(DownloadProgress(patchFile.length(), patchFile.length(), 1f, true))
-            }
-
-            val rebuilt = File(apkDir, "$APK_FILE_NAME.rebuilt")
-            val result = DeltaUpdater.rebuild(context, patchFile, rebuilt) ?: return null
-
-            val target = File(apkDir, APK_FILE_NAME)
-            if (target.exists() && !target.delete()) {
-                Logu.w(TAG, "旧缓存包删不掉，放弃补丁路：" + target.absolutePath)
-                result.delete()
-                return null
-            }
-            if (!result.renameTo(target)) {
-                Logu.w(TAG, "重组产物改名失败，放弃补丁路")
-                result.delete()
-                return null
-            }
-            Logu.i(TAG, "增量更新重组完成：" + target.length() + " 字节")
-            return target
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logu.w(TAG, "补丁下载或重组失败，改走整包：" + e.message)
-            return null
-        } finally {
-            if (patchFile.exists() && !patchFile.delete()) {
-                Logu.w(TAG, "补丁缓存删不掉：" + patchFile.absolutePath)
             }
         }
     }
