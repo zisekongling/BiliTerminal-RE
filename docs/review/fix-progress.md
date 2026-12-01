@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 反馈附图双向都发不出去：服务端 R2 访问密钥已失效（401），客户端还把截图失败当成整条中止（控制台反馈 #343）**：用户原话「反馈上传图片时 会遇到神秘小问题 "截图上传失败：图片上传失败，请稍后再试"」；控制台里开发者自己回复附图同样传不上去，所以是**双向都断**，不是某一端的界面问题。
+  - **实测链路（本机 curl）**：`POST https://rebiliterminal.zsapp.asia/terminal/feedback/image` 传一张 48KB 的 jpg → HTTP 200 + `{"code":502,"msg":"图片上传失败，请稍后再试"}`；同刻 `GET /terminal/feedback/config` → `{"image_enabled":true,"image_max_count":3,...}`。
+  - **纠正一条旧结论**：`image_enabled` **不能**当「R2 凭据有效」的证据。`_db_media_enabled()` 判的是「`r2_configured()` 为真 **且** 控制台开关 ≠ 0」，而 `r2_configured()` 只看四项环境变量**非空**——键本身被撤销时照样返回真（26.11.27 台账里「image_enabled:true 说明 R2 凭据在线上有效」那句是错的，本次更正）。
+  - **服务端根因（已在机器上查实）**：`journalctl -u rebiliterminal-api` 里成片 `上传图片失败 401: <Error><Code>Unauthorized</Code>…`（控制台上传那条分支同一句）；`/opt/rebiliterminal-api/env` 里的 `REBILITERMINAL_R2_ACCESS_KEY_ID` 与 Cloudflare 上**新签发的那把不同**，旧密钥已被撤销，签名于是恒 401。进程启动时间（11-27 20:25）晚于 env 文件的 mtime（11-27 18:29），所以**不是**「改了 env 忘了重启」。
+  - **客户端改法**：`activity/FeedbackActivity.kt` 原先「任何一张截图上传失败就整条中止」，用户写了一整段、选了图，最后连文字都发不出去，还得自己发现并把图删掉重发。现在把「传图 → 提交 → 回主线程刷状态」抽成 `startSend(content, contact, attachLog, images, degraded)`：上传失败时先照旧显示失败原因，再弹 `TerminalDialog.confirm` 问「要不要只发送文字」，同意后带**同一份文字**重发一次（`images = null`、`degraded = true`，成功文案换成 `feedback_ok_no_image`，让用户知道图确实没送达）。提交按钮 / 状态行 / 正文 / 联系方式四处控件提成字段（后两者 `lateinit`），因为清空与置灰都发生在子线程回来的 UI 回调里。
+  - **控制台本来就能降级**：`server/console.html:3623-3653` 的 `addFbReplyImage` 上传失败只 toast 一句、`fbPendingImages` 保持为空，`sendFbReply` 照发文字（`server/console.html:3655-3666`）——所以**不需要改控制台**，缺的只有 App 这一端。
+  - **新增文案 5 条**：`feedback_image_degrade_title` / `_body` / `_confirm` / `_cancel`、`feedback_ok_no_image`。
+  - **文档**：本条台账。这次是运维侧故障，不加 `architecture-map` §7.x（不是客户端坑点）；但「`image_enabled` 不等于凭据有效」这条口径值得记住。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug`（standard + coexist 均 SUCCESSFUL，1m42s）+ `:app:testStandardDebugUnitTest`（BUILD SUCCESSFUL，19s）通过；首个版本因 `contentEdit` / `contactEdit` 仍是 `onCreate` 局部变量而编译失败两处，已提成字段修掉。
+  - **未验证（L2，交人工）**：①真机上故意让上传失败（可断网或用坏图），确认弹窗出现、点「只发文字」后反馈能送达且提示「没带截图」；②点「稍后再试」后输入内容仍完整保留、可以再发；③服务端换好密钥后，附图与回复附图双向都能正常送达与显示。
 - **26.12.01 图文 / 动态的收藏必定失败（控制台反馈 #348）**：用户原话「无法收藏动态 点击收藏显示收藏失败」（HUAWEI HWMDS / Android 12 / 26.12.01 正式包），日志里只有一条音量旋钮记录、没有接口回包，定位全靠代码。
   - **改前的事实**：`adapter/article/OpusContentAdapter.kt` 的收藏按钮不论专栏还是动态都调 `ArticleApi.favorite` / `delFavorite`，也就是 `x/article/favorites/add|del`——而这两个接口的 `id` 参数要的是**文章 cvid**（快照 `bilibili-API/docs/article/action.md`）。动态（`comment_type=17`）的 `article.id` 是动态号（`OpusApi.analyzeOldStyleDynamic` 取 `basic.rid_str`），拿它当 cvid 传只会拿到失败码，于是永远弹「收藏失败」。按钮显不显示由图文接口的 `module_stat.favorite.forbidden/hidden`（`model/Stats.java` 的 `fav_disabled`）决定，用户能点到按钮就说明服务端认为这条图文可收藏——不是权限、登录或风控问题。同文件里点赞早已按类型分流，收藏这一处漏了。
   - **改法**：①`api/OpusApi.java` 新增 `favoriteOpus(long opusId, boolean add)`——POST `x/community/cosmo/interface/simple_action?csrf=`，body 为 `{"entity":{"object_id_str":"<动态号>","type":{"biz":2}},"action":3|4}`（3 = 收藏、4 = 取消），沿用 `NetWorkUtil.postJson` + `webHeaders`、解析 `code`、异常返回 -1，写法与 `likeOpus` 一致；②`OpusContentAdapter` 收藏段按 `article.commentType == 12` 分流（专栏照旧走 `ArticleApi`，其余走新方法），返回值收进 `favResult` 供两条分支共用，并补一条 `debug-底部` 调试日志与点赞对齐。
@@ -2451,6 +2461,8 @@
 > **26.11.11 自动跳过广告片段（SponsorBlock）的验收步骤与判据见 [`manual-test-guide-261111-sponsorblock.md`](manual-test-guide-261111-sponsorblock.md)（S01~S06）。**
 
 > **26.11.18 六批修复（崩溃 #366/#367/#368/#369/#370/#371、反馈 #197/#211/#223/#224/#225/#228）的验收步骤与判据见 [`manual-test-guide-261118.md`](manual-test-guide-261118.md)（H01~H08，8 条约 25 分钟）**，每条与 §1 里对应的「未验证（L2）」一一对应；其中 #370 需要一台 Android 8.0/8.1 设备，H05/H06 需要 OPPO Watch 4 Pro 与小米手表那两类表冠/机型。
+
+- [ ] **26.12.01 反馈附图的 R2 密钥要换（运维侧，等用户给整串 Secret）**：线上 `POST /terminal/feedback/image` 恒 502，`journalctl -u rebiliterminal-api` 里 R2 回 401 `Unauthorized`——`/opt/rebiliterminal-api/env` 里那对 `REBILITERMINAL_R2_ACCESS_KEY_ID` / `..._SECRET_ACCESS_KEY` 已被撤销。Cloudflare 侧已重新签发一把，但用户给的截图里 Secret 被省略号截断。待办：拿到完整 Secret → 改 env 两行 → `systemctl restart rebiliterminal-api` → 用 `curl -X POST -H 'Content-Type: image/jpeg' -H 'X-Install-Id: <探测id>' --data-binary @<一张小 jpg> https://rebiliterminal.zsapp.asia/terminal/feedback/image` 复验 `code:0`（顺带确认历史图片 `GET /terminal/media/fb/...` 能读回来）。客户端不必等这一步，见图传不上去会问「只发文字」（见 §1 首条）。
 
 - [ ] **26.11.30 增量更新（下载补丁→本地重组）真机未验（L2，需一台装过上一版官方包的设备）**：L0 已过（独立工作树、无 `private/`：`assembleDebug` + 双 flavor 单测各 3,438 例 0 失败；新增 `ApkPatchTest` 5 例、`UpdateReleaseTest` 补 5 例）。设备侧已经用**生产类**在 AVD 上验过（API 21，旧包取已安装应用自己的 base.apk，重组产物与新包 sha256 一致、证书一致、`install -r` 覆盖安装成功，见 §3.163），**没验的是客户端这条接线**（下载补丁、进度文案、静默退回）。需确认：①装 26.11.29（或更早）的官方原样包，等下一版发布后从更新页点下载：进度先走完补丁（约 2.4 MB，比整包快），随后文案变成「正在应用增量更新...」，再弹系统安装器，装完版本号是新版本；②落盘的 `externalCacheDir/update/bili_terminal_update.apk` 与官方整包 sha256 一致（`adb shell sha256sum` 或取回本机比）；③启动静默更新那条路也走补丁（日志里 `静默更新` 与 `增量更新重组完成` 两行都有）；④故意把补丁换成坏的（或删掉补丁）时，界面不报错、静默退回整包下载并照常装成功；⑤共存版（`app-coexist-` 前缀）同样能挑到自己的补丁；⑥商店/系统重签过的包（如华为表上装应用商店版）走整包、不报错。
 
