@@ -5,8 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * [DurationText] 的单测：覆盖四种接口口径（数值秒 / `"MM:SS"` / `duration_text` / `length`）
- * 与各种残缺输入。
+ * [DurationText] 的单测：覆盖五种接口口径（数值秒 / `"MM:SS"` / `duration_text` / `length` /
+ * APP feed 的 `player_args.duration` 与角标文案）与各种残缺输入。
  */
 class DurationTextTest {
 
@@ -45,6 +45,49 @@ class DurationTextTest {
         assertEquals(0L, DurationText.secondsOf(JSONObject("""{"duration":""}""")))
         // 消息卡片那种只有 uri / title / image 的响应
         assertEquals(0L, DurationText.secondsOf(JSONObject("""{"uri":"BV1xx","title":"t","image":"c"}""")))
+    }
+
+    @Test
+    fun secondsOf_readsAppFeedPlayerArgs() {
+        // 首页 feed：顶层没有任何时长字段，只有嵌套的 player_args.duration（数值秒）
+        // 形状取自 bilibili-API/docs/video/recommend.md 的样例
+        assertEquals(
+            80L,
+            DurationText.secondsOf(
+                JSONObject("""{"player_args":{"aid":411978753,"cid":1423365216,"type":"av","duration":80}}"""),
+            ),
+        )
+    }
+
+    @Test
+    fun secondsOf_prefersTopLevelOverPlayerArgs() {
+        // 老接口一旦自己带了时长，就不能被嵌套的那份盖掉
+        assertEquals(
+            754L,
+            DurationText.secondsOf(JSONObject("""{"duration":754,"player_args":{"duration":80}}""")),
+        )
+    }
+
+    @Test
+    fun secondsOf_fallsBackToCoverRightText() {
+        // 只有角标文案时也能出时长：cover_right_text 是 "1:20" 这种不补零的时钟串
+        assertEquals(80L, DurationText.secondsOf(JSONObject("""{"cover_right_text":"1:20"}""")))
+        assertEquals(103L, DurationText.secondsOf(JSONObject("""{"cover_right_text":"1:43"}""")))
+    }
+
+    @Test
+    fun secondsOf_ignoresNonVideoCoverRightText() {
+        // 直播等卡片的角标不是时长，解析不出来就当没有，不能显示成 00:00
+        assertEquals(0L, DurationText.secondsOf(JSONObject("""{"cover_right_text":"直播中"}""")))
+    }
+
+    @Test
+    fun secondsOf_toleratesBrokenPlayerArgs() {
+        // player_args 有时是 0 时长（占位）、有时干脆不是对象；都不许抛，能往后找就往后找
+        assertEquals(0L, DurationText.secondsOf(JSONObject("""{"player_args":{"duration":0}}""")))
+        assertEquals(103L, DurationText.secondsOf(JSONObject("""{"player_args":{"duration":0},"cover_right_text":"1:43"}""")))
+        assertEquals(0L, DurationText.secondsOf(JSONObject("""{"player_args":[]}""")))
+        assertEquals(0L, DurationText.secondsOf(JSONObject("""{"player_args":null}""")))
     }
 
     @Test

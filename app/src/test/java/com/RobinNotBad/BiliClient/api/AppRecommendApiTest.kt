@@ -58,6 +58,26 @@ class AppRecommendApiTest {
     }
 
     @Test
+    fun parseItems_readsDurationFromPlayerArgs() {
+        // 反馈 #352：APP feed 条目顶层没有任何时长字段，卡片角标只能从 player_args.duration 取
+        val out = ArrayList<VideoCard>()
+        AppRecommendApi.parseItems(result(item("1", "BV1")), out)
+        assertEquals(600L, out[0].duration)
+    }
+
+    @Test
+    fun parseItems_fallsBackToCoverRightText() {
+        // 连 player_args.duration 都是 0（广告卡常见）时，还有封面角标文案这一层兜底
+        val out = ArrayList<VideoCard>()
+        val card = item("1", "BV1").apply {
+            put("player_args", JSONObject().put("aid", 100L).put("duration", 0L))
+            put("cover_right_text", "1:43")
+        }
+        AppRecommendApi.parseItems(result(card), out)
+        assertEquals(103L, out[0].duration)
+    }
+
+    @Test
     fun parseItems_cursorIsLastItemIdx() {
         val out = ArrayList<VideoCard>()
         val next = AppRecommendApi.parseItems(result(item("111", "BV1"), item("222", "BV2")), out)

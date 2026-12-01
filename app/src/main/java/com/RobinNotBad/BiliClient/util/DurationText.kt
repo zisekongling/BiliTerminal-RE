@@ -16,7 +16,10 @@ import java.util.Locale
  *   （`docs/search/search_response.md` 的样例里有 `"4:2"`、`"217:7"`）；
  * - 空间投稿、动态里的视频卡：`duration_text`，字符串 `"05:14"`
  *   （`docs/dynamic/space.md`、`docs/video_ranking/dynamic.md`）；
- * - 空间投稿的另一份响应里叫 `length`，格式同上。
+ * - 空间投稿的另一份响应里叫 `length`，格式同上；
+ * - **APP 首页 feed 顶层压根没有时长**，它塞在嵌套的 `player_args.duration` 里（数值秒），
+ *   同时另给一个已经排版好的角标文案 `cover_right_text`（`"1:20"`）
+ *   （`docs/video/recommend.md` 的样例，26.12.01 复核）。
  *
  * 所以调用方统一走 [secondsOf]：传入那条视频的原始 JSON，拿回秒数（取不到就是 0）。
  * 卡片渲染时再用 [format] 变成右下角那个角标上的字。
@@ -34,11 +37,41 @@ object DurationText {
      */
     private val KEYS = arrayOf("duration", "duration_text", "length")
 
-    /** 从一条视频的原始 JSON 里取时长（秒）；字段缺失、为 null 或解析不出正数都返回 0。 */
+    /**
+     * 顶层取不到时往里再找一层的字段名：APP 首页 feed 把时长埋在 `player_args` 里
+     * （`{"aid":…,"cid":…,"type":"av","duration":80}`），顶层一个时长字段都没有。
+     */
+    private const val NESTED_KEY = "player_args"
+
+    /**
+     * 最后兜底：有些卡片只在「封面右下角角标」的文案里给出时长。
+     * `cover_right_text` 形如 `"1:20"`，正好是 [parse] 认识的格式；
+     * 直播等非视频卡片这里是别的字（如 `"直播中"`），[parse] 会返回 0，不会误判。
+     */
+    private val TEXT_KEYS = arrayOf("cover_right_text")
+
+    /**
+     * 从一条视频的原始 JSON 里取时长（秒）；字段缺失、为 null 或解析不出正数都返回 0。
+     *
+     * 三级取值：顶层 [KEYS] → 嵌套 [NESTED_KEY] 里的 [KEYS] → 文案兜底 [TEXT_KEYS]。
+     * 前一级拿到正数就不再往后找，所以老接口的行为一点没变，只是把原来取不到的那些补上。
+     */
     @JvmStatic
     fun secondsOf(json: JSONObject?): Long {
         if (json == null) return 0L
-        for (key in KEYS) {
+        val direct = secondsIn(json, KEYS)
+        if (direct > 0L) return direct
+        val nested = json.optJSONObject(NESTED_KEY)
+        if (nested != null) {
+            val nestedSeconds = secondsIn(nested, KEYS)
+            if (nestedSeconds > 0L) return nestedSeconds
+        }
+        return secondsIn(json, TEXT_KEYS)
+    }
+
+    /** 在 [json] 里按 [keys] 的顺序找第一个能解析成正数的时长，全都没有就返回 0。 */
+    private fun secondsIn(json: JSONObject, keys: Array<String>): Long {
+        for (key in keys) {
             if (!json.has(key) || json.isNull(key)) continue
             val seconds = when (val raw = json.opt(key)) {
                 is Number -> raw.toLong()
