@@ -1843,6 +1843,13 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **规矩**：时长口径统一由 `util/DurationText.kt` 的 `secondsOf(json)` 兜，现在是三级回落：顶层 `KEYS`（duration / duration_text / length）→ 嵌套 `player_args` 里的同样三个键 → 顶层 `cover_right_text` 文案（交给 `parse`，认不出的返回 0）→ 0。**调用方只递原始 JSON，不许自己读字段**；一条数据里 `duration` 是 0 不算「有值」，要继续往下回落。
 - **判据**：「隔几张才少一张」永远不是设置问题（开关是整页生效的），是取数问题——先查那个源的原始响应里时长到底在哪个字段。
 
+### 7.89 延迟 Fragment 提交要检查 isStateSaved，恢复时按锚点补渲染（26.12.01）
+
+- **症状**：短视频右侧详情 / 评论 / 推荐三页同时报 `Can not perform this action after onSaveInstanceState`（控制台 #370），子页面挂不上。
+- **根因**：`ShortVideoDetailPageFragment` 为主线程让帧而延迟调用 `commitNow()`，但延迟期间宿主可能已经 `onSaveInstanceState`；catch 只记日志，会丢掉这一次渲染。
+- **规矩**：同步提交前检查 `childFragmentManager.isStateSaved`；保存期间不提交，也不把 `renderedAid` 写成新值。锚点仍保留，由 `onResume` 的既有调度补渲染。判据统一在 `ShortVideoDetailRenderPolicy.shouldCommit`，并覆盖「恢复允许、同 aid 不重建」。
+- **不要用 `commitAllowingStateLoss` 绕过**：它会把未提交的内容丢在状态存档之外；这里已有恢复入口，延后一拍即可，不需要牺牲状态一致性。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

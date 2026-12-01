@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 短视频详情三页在后台状态保存后挂不上（控制台反馈 #370）**：用户原话「小天才安卓4.4.4短视频功能异常」（XTC，Android 4.4.4 / API 19，26.12.01 正式包）；日志明确出现三次 `Can not perform this action after onSaveInstanceState`。
+  - **根因**：`ShortVideoDetailPageFragment` 为避免同一帧重建三个重页面而延迟渲染，但 `render()` 未检查 `childFragmentManager.isStateSaved`；延迟任务落在状态保存之后时，详情 / 评论 / 推荐三页都会拒绝 `commitNow()`。旧 catch 仅记录日志，没有提交成功却也不补渲染。
+  - **改法**：提交前经 `ShortVideoDetailRenderPolicy.shouldCommit` 检查新锚点与状态保存标记；状态保存期间跳过，保留 `renderedAid` 与待渲染锚点，由既有 `onResume → scheduleRender(immediate = true)` 补渲染。不使用 `commitAllowingStateLoss`，不改页面结构、延迟错峰或播放器逻辑。
+  - **单测**：新增 `ShortVideoDetailRenderPolicyTest` 4 例，覆盖保存状态拒绝、恢复后允许、相同 aid 不重建、无效 aid 不提交。
+  - **边界**：同份日志的 SponsorBlock TLS 错误来自独立第三方标注查询，失败按空表处理，不是播放失败的根因；`-10000` 的短视频取流重试仍未覆盖，本轮不宣称修复。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（1m1s），standard + coexist 双 flavor 均出包；普通版 350 套件 / **3827 用例 / 0 失败 / 0 错误 / 0 跳过**（新增 1 套件 / 4 用例）。
+  - **文档**：本条台账；`docs/architecture-map.md` §7.89。
+  - **未验证（L2，交人工）**：Android 4.4 手表上进入短视频后切到后台再回来，左右滑到详情 / 评论 / 推荐，三页均能显示；上下切换视频后内容跟随更新。
+
 - **26.12.01 补齐设置总搜索的可见入口（用户需求）**：逐项核对设置页面构造与 `SettingsIndex` 后，补入账号页「清空登录记录」、外观页「选择背景图」、布局页「恢复默认」「查看预览」、高级与实验页「隐藏『回到上一批』」共 5 项；均跳到真实分组并按页内同名行高亮，复用已有文案资源。
   - **保留隐藏规则**：`IslandPolicy.FEATURE_ENABLED=false` 的灵动岛索引仍由总开关控制；已移除的新版播放器入口、仅调试可见的诊断入口未重新加入。
   - **单测**：新增 `SettingsIndexCoverageTest` 2 例，检查上述条目、目标分组、同名高亮与灵动岛门控；专项测试 BUILD SUCCESSFUL。
