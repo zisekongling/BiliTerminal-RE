@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 整体回退增量更新（用户要求）**：用户要求「回退增量更新的改动」，拍板范围＝全部回退（客户端消费 + CI 产补丁 + 文档一起撤），仓库回到 `53f10d6a` 之前。
+  - **回退范围（3 个提交全部反向）**：`4cec686f` 反向 `53f10d6a`（发版时产补丁：删 `.github/scripts/make_delta_patch.py`、`.github/scripts/pick_patch_base.py`，`build-release.yml` 去掉「生成增量更新补丁」步骤）；`8aa49823` 反向 `d788bd13`（客户端消费：`UpdateManager` / `UpdateRelease` / `UpdateConfig` / `UpdateActivity` / `BiliTerminal` 回到旧逻辑，删 `util/patch/ApkPatch.java`、`util/patch/DeltaUpdater.kt` 及补丁单测，`FEATURES.md` / `release.md` / `architecture-map.md` 的增量更新条目一并撤）；`e919287e` 反向 `c151464b`（台账里的设备侧证据条目）。
+  - **冲突处置**：`docs/review/fix-progress.md` 取 HEAD 侧（保住同一提交里 26.11.30 播放器 -10000 那条，只删增量更新段落）；`strings.xml` 取 26.12.01 的 59 条日志、不取 26.11.29 旧日志；`architecture-map.md` 删 §7.83 一节，其后的 §7.84–§7.87 全部保留。
+  - **已发布日志不动**：26.12.01 更新日志第 51 条「增量更新：下载新版本时先取一份小补丁…」记述的是已经发出去的事实，保留原文；下一版 `【本次更新】` 草稿里本来就没有增量更新条目。
+  - **残留核查**：`util/patch/` 目录已不存在；`docs/FEATURES.md`、`docs/agents/release.md`、`docs/architecture-map.md`、`.github/workflows/build-release.yml` 中「增量更新」0 命中；`git diff 53f10d6a^ HEAD` 对全部涉及文件比对，只剩 `release.md` 多 17 行 2026-12-01 的 Netlify 部署停摆记录（8a0e7cae，与本次无关）。
+  - **对已发布版本的影响**：CI 不再产出补丁，26.11.30 / 26.12.01 客户端取不到补丁时按既有设计静默退回整包下载，升级路径不受影响；这两版 Release 上已上传的 `patch-*.bin` 附件暂未处理（属于对外动作，待用户拍板）。
+  - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（2m28s），普通版 + 共存版均出包；349 套件 / **3819 用例 / 0 失败 / 0 错误 / 0 跳过**，比回退前的 3829 少 10 条，对应移除的补丁单测（未逐条核对口径）。
+
 - **26.12.01 短视频右滑进详情页再滑回来，声音比调好的音量大（控制台反馈 #373）**：用户原话「短视频跳音量右滑再返回时音量会变大（与调节音量数值不符）」，26.12.01 正式包，XTC 手表，log 为空（log_len=0），只能靠代码定位。
   - **先排除的路**：`onPageSelected` → `pauseForShellSwipe` / `resumeAfterShellSwipe` → `PageHolder.pause/resume` 整条往返链路一个音量写点都没有；`pager.offscreenPageLimit = shellAdapter.count` 让四页常驻，往返不回收 holder、不重建播放器，`onPrepared`（唯一调 `applyStoredVolumeGain` 的地方）根本不重跑。全页音量写点只有 `applyVolumeGain` 与 `PlayerVolumeStore.storePercent` 两处。
   - **根因**：`applyVolumeGain` 同时承担「下发增益」与「记用户意图」。系统音量模式下 `applyStoredVolumeGain` 会 `applyVolumeGain(MAX_PERCENT)`（钉满 100%），字段 `volumeGainPercent` 也被写成 100；随后 `changeSystemVolume` 的 blocked 回退（ROM 静默丢弃 `setStreamVolume` 时）从这个 100 起算一档并 `storePercent(...)` **落盘**，用户原本调好的值被覆盖成 90/100。之后任何一次重建读到存档就接近满格、明显变响，而界面显示的是系统档位百分比，于是「与调节音量的数值不符」。这与 26.11.30 #326 那轮定的「存档值不动，切回 App 内增益模式时照旧按上次的值走」相矛盾。
