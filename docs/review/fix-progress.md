@@ -2458,6 +2458,15 @@
 
 - **26.11.29 伪装计算器字号跟着屏幕高度自适应（反馈 #329「按钮过小且数字被遮挡」）**：布局 `activity_disguise_calculator.xml` 纯静态切比例（display `weight 1.1` / keypad `weight 3.6` 五五分五行），字号全写死在 `styles_disguise.xml`（数字 19sp / 运算符 20sp / 功能键 17sp），所以屏越小每行越挤——反馈者那档 450×450 密集屏上单行只剩 ~33dp，19sp 的字顶出按键被裁一截。**修法**：新增纯函数 `activity/disguise/CalculatorTextScale.kt`（`fit(rowHeightPx, density)`，以「单行 44dp」为设计基准，**只缩不放**，下限 0.7），`CalculatorDisguiseActivity.fitTextSizes()` 用 `addOnLayoutChangeListener` 在键盘高度变化时套用；原始字号缓存在 `baseTextSizes`（每次乘在原始值上，重复触发不会累积），三档字号的相对关系不变。大屏 `scale=1.0` 时直接 `return`，一个像素都不动。**L0（26.11.29 本机实测）**：`:app:assembleDebug` + 两 flavor `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿，standard **3660 用例 / 0 失败**（含新增 `CalculatorTextScaleTest` 7 例：基准不缩 / 宽松不放大 / 按比例缩 / 极端屏夹 0.7 / 非法入参返回 1 / 系数与密度无关 / 用户那档屏缩完 19sp 仍 ≥13sp）。**L1（MuMu，2160×3840px @ 960dpi = 360×640dp）**：键位 `510×563`（与改动前逐像素一致，证明大屏无回归），`input tap` 点数字键 7 后 display 从 `0` 变 `7`（可交互）。**未验证（L2，依据是画面）**：225dp 级小屏上的实际观感——数字是否不再被裁、0.7 倍下限是否仍可按准。**踩坑记录**：MuMu 上用 `wm size` 做分辨率 override 会让本布局测量崩塌（display 吃满全屏、所有按键 bounds 全 `[0,0][0,0]`，与圆屏留白读的是物理屏幕尺寸而非 override 后的尺寸有关），小屏行为只能靠单测覆盖；这条坑已收进 [`agent-test-guide.md`](agent-test-guide.md) §6。
 
+- **26.12.01 番剧 / 电影页加「搜索」页签（反馈 #350）**：用户「电影和番剧里可以加一个搜索」。搜索功能本身早就有了（`activity/search/SearchBangumiFragment`，`search_type=media_bangumi`，**电影也会出现在结果里**），缺的只是入口——原来必须退出到搜索页再切「番剧」页签。
+  - **改法**：`BangumiActivity` 的页签条加第四格「搜索」（`MovieActivity` 继承父类自动有，电影页因为没有「追番」所以是三格）。页签宽度由 `layout_weight` 自动均分，不用改布局比例。点进去是独立的 `searchPanel`（输入框 + 「搜索」按钮 + `FragmentContainerView`），结果列表直接复用 `SearchBangumiFragment`，下拉刷新与翻页都跟着走；Fragment 懒建、切走再切回不重搜。
+  - **为什么不塞进 `refreshes` / `recyclers` 两套数组**：那两个数组各只有三份（推荐 / 追番 / 索引），搜索页签的列表由 Fragment 自己带，所以新增 `LIST_TABS` 常量专门给这两套控件用；`activeTabs` 仍管「哪些页签参与显示」（电影页跳过「追番」），两套口径分开后 `switchTab` 不会越界。
+  - **`SearchBangumiFragment` 开了个口子**：`refreshInternal()` 是 `protected`，外部调不到，所以加 `searchFor(keyword)`（顺带设好 `keyword`，避免调用方忘了赋值搜到上一次的词）。
+  - **hint 分页名**：番剧说「搜索番剧」、电影说「搜索电影」，只是 `setHint` 一行分支。
+  - **L1（26.12.01 本机，MuMu 2160×3840@960dpi）**：番剧页四格等分（每格 516px）→ 点「搜索」出输入框与按钮 → 输入 `naruto` 点搜索 → 出「火影忍者舞台剧」系列结果；电影页三格等分（每格 688px）、「追番」已隐藏、hint 是「搜索电影」。
+  - **L0**：`:app:assembleDebug` 双 flavor 通过；两 flavor 各 **347 套件 / 3818 用例 / 0 失败 0 错误**（本分支从 main `d4899e4f` 切出，基线一致）；markdownlint 0 错误。
+  - **未验证（L2）**：手表上软键盘弹出时列表还剩多少可视高度、翻页手感；电影结果与番剧结果混在同一个列表里是否需要分组——这两条都得看画面，交人工。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）

@@ -3513,6 +3513,11 @@
     <string name="text_bangumi_tab_recommend">推荐</string>
     <string name="text_bangumi_tab_following">追番</string>
     <string name="text_bangumi_tab_index">索引</string>
+    <string name="text_bangumi_tab_search">搜索</string>
+    <string name="text_bangumi_search_go">搜索</string>
+    <string name="text_bangumi_search_hint_bangumi">搜索番剧</string>
+    <string name="text_bangumi_search_hint_movie">搜索电影</string>
+    <string name="text_bangumi_search_empty_hint">输入关键词后点「搜索」（反馈 #350）</string>
     <string name="text_bangumi_filter">筛选</string>
     <string name="text_bangumi_filter_title">筛选</string>
     <string name="text_bangumi_filter_order">排序</string>
