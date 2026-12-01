@@ -372,8 +372,18 @@ class OpusContentAdapter(
                                 context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
                                 return@run
                             }
+                            // 专栏（comment_type=12）走专栏收藏接口；动态的 id 不是 cvid，
+                            // 走社区通用动作接口（biz=2，3=收藏 / 4=取消），否则必定「收藏失败」（反馈 #348）
+                            val favResult = if (article.stats.favoured) {
+                                if (article.commentType == 12) ArticleApi.delFavorite(article.id)
+                                else OpusApi.favoriteOpus(article.id, false)
+                            } else {
+                                if (article.commentType == 12) ArticleApi.favorite(article.id)
+                                else OpusApi.favoriteOpus(article.id, true)
+                            }
+                            android.util.Log.e("debug-底部", "收藏接口返回: $favResult")
                             if (article.stats.favoured) {
-                                if (ArticleApi.delFavorite(article.id) == 0) {
+                                if (favResult == 0) {
                                     article.stats.favoured = false
                                     article.stats.favorite--
                                     context.runOnUiThread {
@@ -385,7 +395,7 @@ class OpusContentAdapter(
                                     context.runOnUiThread { MsgUtil.showMsg(UiText.of("取消收藏失败")) }
                                 }
                             } else {
-                                if (ArticleApi.favorite(article.id) == 0) {
+                                if (favResult == 0) {
                                     article.stats.favoured = true
                                     article.stats.favorite++
                                     context.runOnUiThread {

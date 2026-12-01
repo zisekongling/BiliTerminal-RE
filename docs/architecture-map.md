@@ -1827,6 +1827,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **刷新回顶要显式做**：范围通知不保证锚点落回顶部，刷新路径在「这批数据上屏 + 顶部行归位（`syncRestoreRow()`）」之后补一次 `scrollToPosition(0)`；**翻页路径绝不能调**，否则用户正往下滑时会被拽回顶部。
 - **一眼识别的信号**：同一个类里同时存在 `getItemCount()` 的 `+ 1` 与 `onBindViewHolder` 里的下标减一，就说明「适配器下标 ≠ 数据下标」，所有 `notifyItem\*` 调用点都要审一遍。
 
+### 7.87 收藏要按「对象类型」选接口：动态的 id 不是 cvid（26.12.01）
+
+- **症状**：图文 / 动态详情页点收藏必定「收藏失败」（控制台反馈 #348「无法收藏动态 点击收藏显示收藏失败」），而同一排的点赞、投币都正常，用户也不是未登录（未登录会先提示「还没有登录喵~」）。
+- **根因**：`x/article/favorites/add|del` 的 `id` 参数要的是**文章 cvid**（快照 `bilibili-API/docs/article/action.md`）。图文动态的 `article.id` 是动态号——`OpusApi.analyzeOldStyleDynamic` 取的是 `basic.rid_str`，`comment_type=17` 时它就是动态号。拿动态号当 cvid 传，接口只会返回失败码，于是永远弹「收藏失败」。
+- **规矩**：`adapter/article/OpusContentAdapter.kt` 里每个动作按钮都要先看 `article.commentType`——**12 = 专栏，其它 = 动态**，两条链路的接口完全不同：点赞是 `ArticleApi.like` / `OpusApi.likeOpus`，收藏是 `ArticleApi.favorite` / `OpusApi.favoriteOpus`。新增按钮照这个分流写，别直接调专栏接口（点赞早就分流了，收藏这一处漏了半年）。
+- **动态收藏的接口口径**：POST `x/community/cosmo/interface/simple_action?csrf=<csrf>`，body 为 `{"entity":{"object_id_str":"<动态号>","type":{"biz":2}},"action":3|4}`（3 = 收藏、4 = 取消收藏），解析响应的 `code`。**这条接口不在 `bilibili-API/` 公开快照里**（快照 `docs/dynamic/action.md` 只有点赞 / 删除 / 置顶），实现参照第三方开源客户端 PiliPlus 的公开代码（`lib/http/fav.dart` 的 `communityAction`、`lib/pages/article/controller.dart` 的 `onFav` 分流），与本仓库既有的 PiliPlus 对照结论一致。
+- **判据**：收藏按钮显不显示来自图文接口的 `module_stat.favorite.forbidden/hidden`（`model/Stats.java` 的 `fav_disabled`）。**用户能点到按钮却操作失败，是接口选错，不是权限、登录或风控问题**——先查这条链路上调的是哪个接口、参数要的是 cvid 还是动态号。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

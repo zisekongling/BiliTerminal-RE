@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.01 图文 / 动态的收藏必定失败（控制台反馈 #348）**：用户原话「无法收藏动态 点击收藏显示收藏失败」（HUAWEI HWMDS / Android 12 / 26.12.01 正式包），日志里只有一条音量旋钮记录、没有接口回包，定位全靠代码。
+  - **改前的事实**：`adapter/article/OpusContentAdapter.kt` 的收藏按钮不论专栏还是动态都调 `ArticleApi.favorite` / `delFavorite`，也就是 `x/article/favorites/add|del`——而这两个接口的 `id` 参数要的是**文章 cvid**（快照 `bilibili-API/docs/article/action.md`）。动态（`comment_type=17`）的 `article.id` 是动态号（`OpusApi.analyzeOldStyleDynamic` 取 `basic.rid_str`），拿它当 cvid 传只会拿到失败码，于是永远弹「收藏失败」。按钮显不显示由图文接口的 `module_stat.favorite.forbidden/hidden`（`model/Stats.java` 的 `fav_disabled`）决定，用户能点到按钮就说明服务端认为这条图文可收藏——不是权限、登录或风控问题。同文件里点赞早已按类型分流，收藏这一处漏了。
+  - **改法**：①`api/OpusApi.java` 新增 `favoriteOpus(long opusId, boolean add)`——POST `x/community/cosmo/interface/simple_action?csrf=`，body 为 `{"entity":{"object_id_str":"<动态号>","type":{"biz":2}},"action":3|4}`（3 = 收藏、4 = 取消），沿用 `NetWorkUtil.postJson` + `webHeaders`、解析 `code`、异常返回 -1，写法与 `likeOpus` 一致；②`OpusContentAdapter` 收藏段按 `article.commentType == 12` 分流（专栏照旧走 `ArticleApi`，其余走新方法），返回值收进 `favResult` 供两条分支共用，并补一条 `debug-底部` 调试日志与点赞对齐。
+  - **接口来源**：动态收藏接口不在 `bilibili-API/` 公开快照里（快照 `docs/dynamic/action.md` 只有点赞 / 删除 / 置顶），实现参照第三方开源客户端 PiliPlus 的公开代码（`lib/http/fav.dart` 的 `communityAction`、`lib/pages/article/controller.dart` 的 `onFav` 分流）；开源边界已与用户确认「写进公开仓」。坑点记在 `docs/architecture-map.md` §7.87。
+  - **L0（26.12.01 本机）**：`:app:assembleDebug` 双 flavor 通过；`:app:testStandardDebugUnitTest` BUILD SUCCESSFUL，**347 套件 / 3811 用例 / 0 失败 / 0 错误**。
+  - **未验证（L2，交人工）**：①登录后打开一条**图文动态**，点收藏 → 提示「收藏成功~」、按钮点亮、计数 +1；再点一次 → 「已取消收藏~」、计数还原；②退出重进同一条动态，收藏态与计数与服务端一致；③**专栏**（cv 号文章）收藏 / 取消仍正常（回归项）。
 - **26.12.01 推荐页下拉刷新后新卡片被挤到「回到上一批」卡片上方，得往上滚才看得见（控制台反馈 #349）**：用户原话「现在的现象是有返回上一批按钮在刷新后卡片会自动从上面所展开，卡片都挤到了用户屏幕上方，需要向上滚动才能看见其他推荐卡片」。
   - **改前的事实**：`adapter/video/VideoCardAdapter.kt` 有顶部行时适配器下标整体 +1——`getItemCount()` 返回 `cards + if (topRow != null) 1 else 0`，`onBindViewHolder` 的 `cardIndex(position)` 再把位置减回去。也就是说**页面手里的是卡片下标，notifyItem\* 要的是适配器下标**，两者差一行。而 `activity/video/RecommendActivity.kt` 有三处直接把卡片下标交给 notify：`addRecommend()` 的 `notifyItemRangeInserted(videoCardList!!.size - newItems.size, newItems.size)`、`blockAuthor()` 的 `notifyItemRemoved(i)`、`reduceRecommend()` 的 `notifyItemRemoved(index)`。
   - **为什么症状是「往上跑」**：卡片在时顶部行占适配器第 0 项，刷新插入的起始位置本该是「顶部行之后」，实际传的是卡片下标，于是**新卡片被插到顶部行前面**（第 0 项起）。RecyclerView 的视口锚点跟着原来可见的那一项走，等价于列表整体被人往前推了一屏，用户看到的正是「卡片都挤到屏幕上方、要往上滚」。
