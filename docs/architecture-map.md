@@ -1835,6 +1835,13 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **动态收藏的接口口径**：POST `x/community/cosmo/interface/simple_action?csrf=<csrf>`，body 为 `{"entity":{"object_id_str":"<动态号>","type":{"biz":2}},"action":3|4}`（3 = 收藏、4 = 取消收藏），解析响应的 `code`。**这条接口不在 `bilibili-API/` 公开快照里**（快照 `docs/dynamic/action.md` 只有点赞 / 删除 / 置顶），实现参照第三方开源客户端 PiliPlus 的公开代码（`lib/http/fav.dart` 的 `communityAction`、`lib/pages/article/controller.dart` 的 `onFav` 分流），与本仓库既有的 PiliPlus 对照结论一致。
 - **判据**：收藏按钮显不显示来自图文接口的 `module_stat.favorite.forbidden/hidden`（`model/Stats.java` 的 `fav_disabled`）。**用户能点到按钮却操作失败，是接口选错，不是权限、登录或风控问题**——先查这条链路上调的是哪个接口、参数要的是 cvid 还是动态号。
 
+### 7.88 APP 首页推荐流：时长藏在嵌套 player_args 里，顶层没有 duration（26.12.01）
+
+- **症状**：推荐页隔几张卡片就有一张封面右下角没有时长角标，而「视频第二级推荐页」张张都有（控制台反馈 #352「推荐见面每隔两个视频就会有一个视频右下角没有时长显示」、#351）。看着像开关没开，其实开关是全页面统一的，关掉是**全部**卡片都没有。
+- **根因**：推荐页有两个源——`activity/video/RecommendActivity.kt:269` 用 `RecommendSourcePolicy.resolve(AppRecommendApi.hasCredential())` 选一个；网页源 `api/RecommendApi.java:79-109` 拿 `x/web-interface/wbi/index/top/feed/rcmd`，卡片**顶层**自带 `duration`（数值秒）；APP 源 `api/AppRecommendApi.java:97-151` 拿竖屏 feed，条目**顶层压根没有时长**——实测快照 `bilibili-API/docs/video/recommend.md:1768-1773` 里时长在嵌套 `player_args`（`{"aid":…,"cid":…,"type":"av","duration":80}`，数值秒），另有排版好的 `cover_right_text`（`"1:20"`，同文件 :1854-1855；直播条目给的是「直播中」这类非时长文案）。`parseItems` 原先只照顶层取，取不到得 0，`adapter/video/VideoCardHolder.kt:228-244` 又判 `seconds > 0L` 才画角标，于是整张卡的角标 GONE。
+- **规矩**：时长口径统一由 `util/DurationText.kt` 的 `secondsOf(json)` 兜，现在是三级回落：顶层 `KEYS`（duration / duration_text / length）→ 嵌套 `player_args` 里的同样三个键 → 顶层 `cover_right_text` 文案（交给 `parse`，认不出的返回 0）→ 0。**调用方只递原始 JSON，不许自己读字段**；一条数据里 `duration` 是 0 不算「有值」，要继续往下回落。
+- **判据**：「隔几张才少一张」永远不是设置问题（开关是整页生效的），是取数问题——先查那个源的原始响应里时长到底在哪个字段。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
