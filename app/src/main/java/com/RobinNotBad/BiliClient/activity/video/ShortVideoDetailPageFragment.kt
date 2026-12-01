@@ -141,7 +141,14 @@ class ShortVideoDetailPageFragment : Fragment() {
             renderedAid = 0L
             return
         }
-        if (renderedAid == anchorAid) return
+        // 延迟任务可能落在 onSaveInstanceState 之后；此时提交会抛异常，且三页一起挂不上。
+        // 不改 renderedAid，现有 onResume 会再次调度，把暂存的锚点补渲染出来。
+        if (!ShortVideoDetailRenderPolicy.shouldCommit(
+                anchorAid,
+                renderedAid,
+                childFragmentManager.isStateSaved
+            )
+        ) return
 
         val target: Fragment = when (pageKind) {
             PAGE_DETAIL -> VideoInfoFragment.newInstance(anchorAid, anchorBvid)
@@ -156,7 +163,7 @@ class ShortVideoDetailPageFragment : Fragment() {
                 .commitNow()
             renderedAid = anchorAid
         } catch (e: Exception) {
-            // 宿主正在销毁时 commitNow 会抛 IllegalStateException，忽略即可（下次绑定会重来）
+            // 状态保存后的提交已在上面挡掉；这里只兜其它创建失败，下次绑定仍会重来。
             Logu.e("ShortVideoDetailPage", "render 失败：${e.message}")
         }
     }
