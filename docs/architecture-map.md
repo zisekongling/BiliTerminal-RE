@@ -1819,6 +1819,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **换曲线必须迁移旧存档**：同一个百分比在新旧曲线下响度差很多（旧 40% 是 -8 dB，新曲线要 67% 才是 -8 dB）。存档读取统一走 `player/PlayerVolumeStore.kt`，它在版本戳 `player_volume_gain_curve_version` 落后时按 `PlayerVolumePolicy.migrateLinearPercent` 写回响度相同的值；以后任何「读 `player_volume_gain_percent`」的地方都要走它，别直接 `getInt`。
 - **另一种静默无效果**：开了「短视频音量调系统音量」后走 `AudioManager.setStreamVolume`，个别 ROM（勿扰策略生效时）会静默吞掉——不抛异常、读回还是旧值，界面却照旧显示新百分比。凡要求「响度真的变了」的入口，设完都该 `getStreamVolume` 读回校验，不符就退到 App 内增益（`ShortVideoPlayerActivity.systemVolumeBlocked`）。
 
+### 7.86 带头部的适配器：notifyItem\* 要传适配器下标，不是数据下标（26.12.01）
+
+- **症状**：推荐页下拉刷新后，新一批卡片被挤到「回到上一批」卡片（顶部行）**上方**，必须往上滚才看得见（控制台反馈 #349）；用户补充的一句是关键判据——「打开回到上一批会，关闭不会」，即**只有带顶部行时才错位**。
+- **根因**：`VideoCardAdapter` 有顶部行时 `getItemCount()` 返回 `cards + 1`、卡片从适配器第 1 项起，而页面手里拿的是 `videoCardList` 的数据下标。`RecommendActivity` 直接 `notifyItemRangeInserted(cardIndex, n)`，于是新行被插到第 0 项（顶部行之前）；RecyclerView 沿用原来可见项的锚点，观感就是列表被整体往前推了一屏。
+- **规矩**：换算收进适配器——`adapterPositionOfCard(cardIndex)` / `notifyCardsInserted(firstCardIndex, count)` / `notifyCardRemoved(cardIndex)`，纯函数本体在 `util/view/TopRowOffsetPolicy.kt`（两个方向互逆，带 JVM 单测）。**页面只报数据下标，永远不自己按 `hasTopRow` 手动加一**；以后任何 adapter 加 header / 顶部行都照此收口。
+- **刷新回顶要显式做**：范围通知不保证锚点落回顶部，刷新路径在「这批数据上屏 + 顶部行归位（`syncRestoreRow()`）」之后补一次 `scrollToPosition(0)`；**翻页路径绝不能调**，否则用户正往下滑时会被拽回顶部。
+- **一眼识别的信号**：同一个类里同时存在 `getItemCount()` 的 `+ 1` 与 `onBindViewHolder` 里的下标减一，就说明「适配器下标 ≠ 数据下标」，所有 `notifyItem\*` 调用点都要审一遍。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

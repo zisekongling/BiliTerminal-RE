@@ -25,7 +25,7 @@
   - **为什么不改 `restorePreviousBatch()`**：它本来就是先 `adapter.hideTopRow()` 再 `notifyItemRangeRemoved(0, last)` / `notifyItemRangeInserted(0, n)`、末尾 `scrollToPosition(0)`，传的是纯卡片下标且顶部行已先撤掉，偏移为 0，本来就对。
   - **影响面**：全仓只有 `RecommendActivity` 调 `showTopRow` / `hideTopRow`，其它列表页 `topRow` 恒为 null，换算等于恒等，行为不变。
   - **单测**：`util/view/TopRowOffsetPolicyTest.kt` 5 例——无顶部行时两个方向都保持原值、有顶部行时插入位置 +1（含「刷新第一张卡必须落在第 1 项」）、反算回卡片下标（顶部行本身换算成 -1）、`hasTopRow` × 卡片下标 0..20 全量往返恒等。
-  - **文档**：本条台账。
+  - **文档**：本条台账；坑点记 `docs/architecture-map.md` §7.86（带头部的适配器 notifyItem\* 传适配器下标）。
   - **L0（26.12.01 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（1m6s），standard + coexist 两个 flavor 均出包；347 个 suite / **3811 用例 / 0 失败 / 0 错误 / 0 跳过**（比上一轮 3806 多出的 5 条即本次新增）。编译只有一条改动前就存在的警告（`VideoCardAdapter.kt` `getItemCount()` 里 `if (videoCardList != null)` 恒真）。
   - **未验证（L2，交人工）**：①有「回到上一批」卡片时下拉刷新，列表停在顶部、卡片是第一项、新卡片紧接其下且首屏可见，不需要往上滚；②卡片隐藏（设置里关掉）时刷新照旧停在顶部、位置无异常；③点卡片换回上一批仍回到顶部、卡片消失；④往下翻页加载新一批时**不**跳回顶部；⑤屏蔽某位 UP 主后他那一批卡片被移除，其余卡片位置不串（有卡片时）。
 - **26.12.01 推荐页「回到上一批」卡片可以关掉（用户需求）**：用户原话「加一个隐藏推荐回到上一条的设置项，默认不隐藏」。
