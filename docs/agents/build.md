@@ -61,6 +61,23 @@
 
 **判据**：报错路径落在 `app/build/` 里、且 `Get-Process java` 能看到不止一组 gradle wrapper + daemon。**解法**：串行。先确认没有别的构建在跑——`Get-ChildItem app/build -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 3` 看最近一两分钟还有没有新产物——再单独跑一次。多个会话共用一个工作树时**显式约定「谁先跑、跑完回一句」**，别凭感觉并发。顺带：并发会话还会互相 `git stash` / `git add -A` 卷走对方在制品，见 `docs/agents/workflow.md`「同一个工作树上有多个会话」。
 
+## 构建节奏：快筛 / 全量 / 串行（26.12.01 起）
+
+「每个改动都跑 `assembleDebug`」在单会话里没问题，多会话并行时就是主要的时间开销：最近 25 个会话里
+`assembleDebug` 被调用 115 次，其中大部分只是想知道「这一改有没有编译过」。改成三档：
+
+| 档 | 什么时候 | 命令 |
+| --- | --- | --- |
+| 快筛 | 改 Kotlin 的过程中，每改完一小块 | `./gradlew.bat :app:compileStandardDebugKotlin` |
+| 全量 | 准备提交前，**一次**跑完 | `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` |
+| 加固 | 动到清单 / 资源 / 私有注入 / 发版前 | 再加 `:app:assembleRelease` |
+
+- **快筛不替代全量**：它只证明 Kotlin 语法与引用没错，不证明资源、清单、Java 侧没问题。提交前那一档
+  不能省，`AGENTS.md` 的 L0 口径不变。
+- 一条命令里连写多个 task 只付一次配置开销，比连跑两条快得多。
+- **跨会话仍然串行**：共用 `app/build` 时两条 gradle 会撞 R.jar、把 Kotlin daemon 顶到 OOM，判据与
+  解法见上一节「同工作区并发构建」。真要并行就让一方去 worktree（独立 `app/build`）。
+
 ## build cache 回放陈旧资源
 
 `gradle.properties` 开着 `org.gradle.configuration-cache` 与 build cache。只要你改动 `res/` 的**文件集合**（新增/删除/移动资源文件），`:app:mergeDebugResources` 可能 `FROM-CACHE` 回放一份旧结果，症状是编译报莫名其妙的 `Unresolved reference 'R.layout.xxx'` 或新的 string/color 找不到，而源文件明明存在。此时必须：

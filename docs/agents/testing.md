@@ -18,6 +18,9 @@
 | **手感 / 流畅度**：跟手、误触、掉帧、动画顺不顺 | 模拟器帧率与真机无关 | **人** |
 | **主观取舍**：这样设计好不好用、新文案读起来顺不顺 | — | **人** |
 
+**本机没有 Tesseract**：`android_find_text` / `android_tap_text` / `android_wait_for` 会直接失败，
+控件文字与 bounds 一律走 `android_ui_tree` 或 `uiautomator dump`（见 `docs/agents/agent-tooling.md` §4）。
+
 ## 1.1 已经有守门测试的规则（违反会红，不用靠记性）
 
 改到下面这些区域时，先知道「就算忘了也有一条测试会拦住」。全部在 `app/src/test/java/com/RobinNotBad/BiliClient/`：

@@ -28,9 +28,10 @@
 
 | 步 | 做什么 | 预算 | 卡住去哪 |
 | --- | --- | --- | --- |
+| 0 看板 | 看一眼 `.agents/TASKS.md`，同一件事有人在办就接他的分支，别重开 | ≤1 分钟 | 没有看板 → 面板「初始化」里建 |
 | 1 定位 | `grep` 关键字找文件，只读 1~3 个真正要改的文件 | ≤5 分钟 | 找不到入口 → `docs/architecture-map.md` §9 API 映射表 / §3 导航 |
 | 2 读上下文 | `AGENTS.md` + 上表里对应的**那一份**分册，按 § 读 | ≤10 分钟 | — |
-| 3 改 | 一次只做一件事，边改边编译 | 按改动规模 | 构建怪错误 → `docs/agents/build.md` |
+| 3 改 | 一次只做一件事，边改边跑快筛 `:app:compileStandardDebugKotlin` | 按改动规模 | 构建怪错误 → `docs/agents/build.md` |
 | 4 自测 | L0 必做；L1 只在判据可读时做，**两轮上限** | 见 `docs/agents/testing.md` §3 | 两轮不过 → 写交接单交人 |
 | 5 提交 | `git show --stat` 核对后 push 到 `main` | ≤2 分钟 | — |
 | 6 落文档 | `docs/review/fix-progress.md` **一行** + 该改的分册 | ≤3 分钟 | 落点表见 `docs/agents/docs.md` |
@@ -72,3 +73,11 @@
 - **症状**：`git diff --stat` 显示某个 `.java` / `.kt` 文件几百行改动，而实际只加了几行——这是**工作区被转成 CRLF、索引里是 LF**（本仓库 `.java`、`.kt`、布局文件都是 LF；注意 `strings.xml` 是 CRLF，别一起归）。
 - **成因**：编辑器 / 自动化改写工具按平台默认换行整文件重写。26.11.09 这次一个 `edit` 操作就把 `api/PlayerApi.java`（2459 行）与 `model/PlayerData.java`（396 行）整份翻成 CRLF，`docs/copy-inventory/STRINGS-MIGRATION.md` 坑 17 也记过同一现象。
 - **判据与修法**：`git ls-files --eol -- <file>`（看 `w/crlf` 就是要修的那个）；`git diff --numstat` 与 `git diff -w --numstat` 数量差得远就是行尾抖动；用 `[System.IO.File]::ReadAllText` 读、`-replace "`r`n","`n"` 归一，再以 UTF-8 无 BOM 写回。
+
+## 收尾：一事一结（26.12.01 起）
+
+- 改动落 `main` 并核对 `git show --stat` 之后，**当场收尾**：看板上把这条标 done（`peer_task action=done`），
+  说清改了哪些文件、验证到哪一级、还有什么留给人工。
+- **不要让会话闲置在侧栏里挂着半截结论**：复盘里 91/98 个会话改了 0 个文件，多数是查完就散，
+  下一个会话只能从零再查一遍。查出来的结论要么落进 `docs/`（长期有效）要么落进看板（这件事当前状态）。
+- 需要人测的，交接单当场给，不攒（见 `docs/agents/testing.md` §5）。

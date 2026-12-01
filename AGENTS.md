@@ -54,6 +54,7 @@
 | 构建 / 单测 / 装包 / 遇到构建怪错误 | `docs/agents/build.md` |
 | 发版 / 更新日志 / Release 说明 | `docs/agents/release.md` |
 | 准备提交、准备说"应该没问题" | `docs/agents/workflow.md` |
+| 写 run_code / 读文件 / 改文件报了错 | `docs/agents/agent-tooling.md` |
 | 改完要验证、想上模拟器、判断这条测试该不该交给人工 | `docs/agents/testing.md` |
 | 改 API 解析 / 播放器 / 弹幕 / 下载等易踩区 | `docs/agents/pitfalls.md` |
 | 收尾（改文档、跑 markdownlint） | `docs/agents/docs.md` |
@@ -72,6 +73,9 @@
 
 ## 每个改动都守
 
+- **先定位再读**：找文件用 `glob` / `grep`，不凭记忆拼路径；`edit` 前先 `read`，锚点撞重复就扩上下文。细则见 `docs/agents/agent-tooling.md`。
+- **run_code 一次只做一件事**：查就只查、改就只改、构建就只构建；用 `return` 回结构化值，长输出截断。
+- **超过 30 秒的活一律后台**：`bash` 起后台 job，期间做别的，回来收 `job_output`；不许 sleep 轮询。
 - 网络请求包在 `CenterThreadPool.run { }` 里。
 - **小步提交**：改动切成能独立验证的小步（`assembleDebug` + 相关单测通过）再做下一步，别一次堆大量改动。**做完自己 commit + push 到 `main`**，不等催；commit message 与 co-author 格式见 `docs/agents/workflow.md`。**例外**：动到私有功能 / 开源边界的改动（新增或搬迁逆向产物、改 `private/` 机制、清公开侧残留）**开分支开发、最后交 PR**，见下一节。
 - **改完必须验证，不许只说"应该没问题"**，分三级（细则、预算、止损与交接单模板见 `docs/agents/testing.md`）：
