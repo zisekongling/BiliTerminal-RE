@@ -83,6 +83,23 @@ class FeedbackActivity : BaseActivity() {
     private var screenshotRow: LinearLayout? = null
 
     /**
+     * 发送按钮与状态行。
+     *
+     * <p>存成字段而不是在 [startSend] 里 findViewById：那两处都要在**子线程回调回主线程**时用，
+     * 而 findViewById 必须在主线程，且 `asyncInflate` 的布局里这两处也可能是 null。
+     */
+    private var submitButton: MaterialButton? = null
+    private var statusLine: TextView? = null
+
+    /**
+     * 正文与联系方式输入框：提交成功后要清空它们，清空动作在协程/UI 回调里做，
+     * 拿不到 onCreate 的局部变量，所以提成字段。lateinit 安全——startSend 只在
+     * 视图已经 inflate 之后才可能被点到（submitButton 同理，见 startSend 开头的判空）。
+     */
+    private lateinit var contentEdit: EditText
+    private lateinit var contactEdit: EditText
+
+    /**
      * 选图。走本项目内置的 [ImagePickerActivity]（系统文件选择器在部分手表 ROM 上很难用），
      * 结果格式与 ACTION_GET_CONTENT 一致：RESULT_OK + data.data 为 content:// Uri。
      */
@@ -106,15 +123,17 @@ class FeedbackActivity : BaseActivity() {
 
             val categoryText = findViewById<TextView>(R.id.category_text)
             val categoryCard = findViewById<View>(R.id.category_card)
-            val contentEdit = findViewById<EditText>(R.id.content_edit)
+            contentEdit = findViewById(R.id.content_edit)
             val contentCount = findViewById<TextView>(R.id.content_count)
-            val contactEdit = findViewById<EditText>(R.id.contact_edit)
+            contactEdit = findViewById(R.id.contact_edit)
             val attachCard = findViewById<View>(R.id.attach_mid_card)
             val attachText = findViewById<TextView>(R.id.attach_mid_text)
             val attachLogCheck = findViewById<CheckBox>(R.id.attach_log_check)
             val exportLogCard = findViewById<View>(R.id.export_log_card)
             val submitBtn = findViewById<MaterialButton>(R.id.submit_btn)
             val statusView = findViewById<TextView>(R.id.submit_status)
+            submitButton = submitBtn
+            statusLine = statusView
             val imageCard = findViewById<View>(R.id.screenshot_card)
             val imageHint = findViewById<TextView>(R.id.screenshot_hint)
             screenshotCard = imageCard
@@ -205,64 +224,114 @@ class FeedbackActivity : BaseActivity() {
                 val attachLog = attachLogCheck.isChecked
                 val images = ArrayList(pickedImages)
 
-                sending = true
-                submitBtn.isEnabled = false
-                statusView.visibility = View.VISIBLE
-                statusView.text = getString(R.string.feedback_sending)
+                startSend(content, contact, attachLog, images)
+            }
+        }
+    }
 
-                CenterThreadPool.run {
-                    // 关掉开关时传 0：服务端那条记录里根本不会有 mid 这个字段值，
-                    // 不是「传了但不显示」——隐私上这两者的区别很重要。
-                    val mid = if (attachMid) SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) else 0L
-                    // 勾选才取内存日志快照；拼接最长 64K 字符，放在子线程避免任何主线程开销。
-                    val log = if (attachLog) Logu.ringSnapshot() else ""
+    /**
+     * 真正发一次反馈：输入校验在上层（点击回调）做完，这里只管「传图 → 提交 → 回主线程刷状态」。
+     *
+     * <p>为什么抽成方法（26.12.01）：截图上传失败时**不再整条中止**，而是问用户「要不要只发文字」。
+     * 用户同意后要带着同一份文字再发一次，那条重发路径只能复用同一段提交逻辑——复制一遍必然漂移
+     * （比如忘了清日志缓冲、忘了清本地已选截图）。
+     *
+     * <p>**阻塞调用**（逐张上传 + 提交反馈），必须在 [CenterThreadPool] 里跑；
+     * 所有 View 读写都回主线程，View 不跨线程访问。
+     *
+     * @param images 这次要带的截图；null 或空表示不带图
+     * @param degraded 上一次是不是因为「截图传不上去」才退化成只发文字的：
+     *                 只影响成功时的提示文案，让用户知道截图确实没送达
+     */
+    private fun startSend(
+        content: String,
+        contact: String,
+        attachLog: Boolean,
+        images: List<Uri>?,
+        degraded: Boolean = false
+    ) {
+        val submitBtn = submitButton ?: return
+        val statusView = statusLine ?: return
+        val hasImages = !images.isNullOrEmpty()
 
-                    // 先把截图逐张传上去换成 key，再随反馈一起提交：
-                    // 任何一张失败就整条中止并保留用户写的内容，不会出现「文字发出去、图没跟上」的半截状态。
-                    val outcome = FeedbackImage.uploadAll(this@FeedbackActivity, images) { index, total ->
-                        if (total > 1) {
-                            val progress = getString(R.string.feedback_image_uploading, index + 1, total)
-                            runOnUiThread { if (!isDestroyed) statusView.text = progress }
-                        }
+        sending = true
+        submitBtn.isEnabled = false
+        statusView.visibility = View.VISIBLE
+        statusView.text = getString(R.string.feedback_sending)
+
+        CenterThreadPool.run {
+            // 关掉开关时传 0：服务端那条记录里根本不会有 mid 这个字段值，
+            // 不是「传了但不显示」——隐私上这两者的区别很重要。
+            val mid = if (attachMid) SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) else 0L
+            // 勾选才取内存日志快照；拼接最长 64K 字符，放在子线程避免任何主线程开销。
+            val log = if (attachLog) Logu.ringSnapshot() else ""
+
+            // 先把截图逐张传上去换成 key，再随反馈一起提交。
+            // 失败时不再直接 return（26.12.01 改）：线上图床曾经整体不可用，那时用户写了一大段、
+            // 选了图，结果连文字都发不出去，得自己发现并删掉图重发。现在问一句「只发文字吗」。
+            var keys: List<String> = emptyList()
+            if (hasImages) {
+                val outcome = FeedbackImage.uploadAll(this@FeedbackActivity, images!!) { index, total ->
+                    if (total > 1) {
+                        val progress = getString(R.string.feedback_image_uploading, index + 1, total)
+                        runOnUiThread { if (!isDestroyed) statusView.text = progress }
                     }
-                    val failed = outcome.failure
-                    if (failed != null) {
-                        runOnUiThread {
-                            sending = false
-                            if (isDestroyed) return@runOnUiThread
-                            submitBtn.isEnabled = true
-                            statusView.text = if (failed.code == FeedbackImage.CODE_UNREADABLE) {
-                                getString(R.string.feedback_image_unreadable)
-                            } else {
-                                getString(R.string.feedback_image_fail, failed.message)
-                            }
-                        }
-                        return@run
-                    }
-
-                    val result = TerminalApi.submitFeedback(category, content, log, contact, mid, outcome.keys)
-
+                }
+                val failed = outcome.failure
+                if (failed != null) {
                     runOnUiThread {
-                        sending = false
                         if (isDestroyed) return@runOnUiThread
+                        sending = false
                         submitBtn.isEnabled = true
-                        if (result.code >= 0) {
-                            statusView.text = getString(R.string.feedback_ok, result.code)
-                            // 成功才清空，失败时留着内容让用户重发，不然写的一大段就没了
-                            contentEdit.setText("")
-                            contactEdit.setText("")
-                            // 截图已经随这次反馈送达，清掉本地选择，避免下次反馈又把同一批图再传一遍
-                            pickedImages.clear()
-                            renderImages()
-                            // 日志已随这次反馈送达，清空内存缓冲，避免下次反馈把同一份旧日志再发一遍。
-                            // 只在「确实勾选附带」且「提交成功」时清：没勾选就没送出去、失败则要留着重试。
-                            // 代价是清完之后用户当场再点「导出日志」会得到空提示——可接受：缓冲是滚动的、
-                            // 新日志会立刻重新累积，而想要文件留档的人本就该走导出入口（那条路径不清缓冲）。
-                            if (attachLog) Logu.ringClear()
+                        val why = if (failed.code == FeedbackImage.CODE_UNREADABLE) {
+                            getString(R.string.feedback_image_unreadable)
                         } else {
-                            statusView.text = getString(R.string.feedback_fail, result.message)
+                            getString(R.string.feedback_image_fail, failed.message)
                         }
+                        statusView.text = why
+                        TerminalDialog.confirm(
+                            this@FeedbackActivity,
+                            getString(R.string.feedback_image_degrade_title),
+                            getString(R.string.feedback_image_degrade_body, why),
+                            getString(R.string.feedback_image_degrade_confirm),
+                            getString(R.string.feedback_image_degrade_cancel),
+                            false
+                        ) {
+                            startSend(content, contact, attachLog, null, degraded = true)
+                        }.show()
                     }
+                    return@run
+                }
+                keys = outcome.keys
+            }
+
+            val result = TerminalApi.submitFeedback(category, content, log, contact, mid, keys)
+
+            runOnUiThread {
+                sending = false
+                if (isDestroyed) return@runOnUiThread
+                submitBtn.isEnabled = true
+                if (result.code >= 0) {
+                    statusView.text = if (degraded) {
+                        getString(R.string.feedback_ok_no_image, result.code)
+                    } else {
+                        getString(R.string.feedback_ok, result.code)
+                    }
+                    // 成功才清空，失败时留着内容让用户重发，不然写的一大段就没了
+                    contentEdit.setText("")
+                    contactEdit.setText("")
+                    // 这条反馈已经送达，清掉本地已选截图，避免下次反馈又把同一批图再传一遍。
+                    // 退化发送（截图没上传成功）时也清：那几张图这次确定没送达，留着只会让用户
+                    // 误以为下一条还带着它们。
+                    pickedImages.clear()
+                    renderImages()
+                    // 日志已随这次反馈送达，清空内存缓冲，避免下次反馈把同一份旧日志再发一遍。
+                    // 只在「确实勾选附带」且「提交成功」时清：没勾选就没送出去、失败则要留着重试。
+                    // 代价是清完之后用户当场再点「导出日志」会得到空提示——可接受：缓冲是滚动的、
+                    // 新日志会立刻重新累积，而想要文件留档的人本就该走导出入口（那条路径不清缓冲）。
+                    if (attachLog) Logu.ringClear()
+                } else {
+                    statusView.text = getString(R.string.feedback_fail, result.message)
                 }
             }
         }

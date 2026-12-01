@@ -1004,6 +1004,11 @@
     <string name="feedback_image_uploading">正在上传截图 %1$d/%2$d…</string>
     <string name="feedback_image_unreadable">这张截图读不出来，换一张试试</string>
     <string name="feedback_image_fail">截图上传失败：%1$s</string>
+    <string name="feedback_image_degrade_title">截图没能上传</string>
+    <string name="feedback_image_degrade_body">%1$s\n\n要不要改成只发送文字？这一版的截图就先不带了。</string>
+    <string name="feedback_image_degrade_confirm">只发文字</string>
+    <string name="feedback_image_degrade_cancel">稍后再试</string>
+    <string name="feedback_ok_no_image">已收到（没带截图），反馈编号：%1$d\n感谢你的反馈！</string>
     <!-- 详情页「追加说明」里的附图入口：只显示 n/3，点它挑图，点缩略图移除 -->
     <string name="feedback_note_image_add">附图（%1$d/%2$d）</string>
 
