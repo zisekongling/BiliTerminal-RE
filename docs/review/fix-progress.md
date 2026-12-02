@@ -2545,7 +2545,8 @@
 - **26.12.01 番剧 / 电影页加「搜索」页签（反馈 #350）**：用户「电影和番剧里可以加一个搜索」。搜索功能本身早就有了（`activity/search/SearchBangumiFragment`，`search_type=media_bangumi`，**电影也会出现在结果里**），缺的只是入口——原来必须退出到搜索页再切「番剧」页签。
   - **改法**：`BangumiActivity` 的页签条加第四格「搜索」（`MovieActivity` 继承父类自动有，电影页因为没有「追番」所以是三格）。页签宽度由 `layout_weight` 自动均分，不用改布局比例。点进去是独立的 `searchPanel`（输入框 + 「搜索」按钮 + `FragmentContainerView`），结果列表直接复用 `SearchBangumiFragment`，下拉刷新与翻页都跟着走；Fragment 懒建、切走再切回不重搜。
   - **为什么不塞进 `refreshes` / `recyclers` 两套数组**：那两个数组各只有三份（推荐 / 追番 / 索引），搜索页签的列表由 Fragment 自己带，所以新增 `LIST_TABS` 常量专门给这两套控件用；`activeTabs` 仍管「哪些页签参与显示」（电影页跳过「追番」），两套口径分开后 `switchTab` 不会越界。
-  - **`SearchBangumiFragment` 开了个口子**：`refreshInternal()` 是 `protected`，外部调不到，所以加 `searchFor(keyword)`（顺带设好 `keyword`，避免调用方忘了赋值搜到上一次的词）。
+  - **`SearchBangumiFragment` 开了个口子**：`refreshInternal()` 是 `protected`，外部调不到，所以加 `searchFor(keyword)`。
+  - **合并后修（26.12.02，双轴审查 #46 发现）**：`searchFor` 原来只写 `keyword = newKeyword` 再调 `refreshInternal()`，**没复位 `bottom`**。`bottom` 全仓只在基类 `SearchFragment.update()` 里被清，而它唯一的置 `true` 点是「结果为空」（`list.isEmpty() && extrasCount == 0`）；于是「先搜一个搜不到的词 → 再搜一个能搜到的词」时 `bottom` 还是 `true`，滚动闸门 `if (dy > 0 && !bottom)` 恒假——首屏正常，但滑到底不翻页，退出页面重进才恢复。改成 `update(newKeyword)` 再 `refreshInternal()`：一次把关键词、`page=1`、`bottom=false`、作废在途请求、解锁排序按钮全做掉（`update` 内部先归 `page` 再清 `bottom`，顺序不能反，见其注释）。没走 `refresh()` 是因为它用 `refreshListener!!`，视图还没建好时会 NPE。**L0（26.12.02 本机）**：`:app:assembleDebug`（双 flavor）+ `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 32s**，standard **351 套件 / 3844 用例 / 0 失败 0 错误**；markdownlint 0 错误。本条修的是状态复位，只能靠真机「先搜空、再搜有结果、滑到底」验，单测覆盖不到——留 L2。
   - **hint 分页名**：番剧说「搜索番剧」、电影说「搜索电影」，只是 `setHint` 一行分支。
   - **L1（26.12.01 本机，MuMu 2160×3840@960dpi）**：番剧页四格等分（每格 516px）→ 点「搜索」出输入框与按钮 → 输入 `naruto` 点搜索 → 出「火影忍者舞台剧」系列结果；电影页三格等分（每格 688px）、「追番」已隐藏、hint 是「搜索电影」。
   - **L0**：`:app:assembleDebug` 双 flavor 通过；两 flavor 各 **347 套件 / 3818 用例 / 0 失败 0 错误**（本分支从 main `d4899e4f` 切出，基线一致）；markdownlint 0 错误。

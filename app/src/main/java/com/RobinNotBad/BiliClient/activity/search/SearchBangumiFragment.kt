@@ -29,12 +29,16 @@ class SearchBangumiFragment : SearchFragment() {
     /**
      * 从外部（番剧 / 电影页的「搜索」页签）发起一次搜索。
      *
-     * [refreshInternal] 是 `protected`，页面侧拿不到，所以在这里开一个口子；顺带把 `keyword`
-     * 一起设好，避免调用方忘了赋值导致搜的是上一次的关键词。
+     * [refreshInternal] 是 `protected`，页面侧拿不到，所以在这里开一个口子。
+     *
+     * 不能只写 `keyword` 再刷：基类的 [update] 除了设关键词，还要把 [bottom] 复位、作废在途请求
+     * （`invalidateInFlightRequests`）并解锁排序按钮。少了 `bottom` 这一步，上一次「搜不到」留下的
+     * `bottom = true` 会一直挂到下次重进页面——再搜到有结果时首屏正常、滑到底却不翻页
+     * （26.12.02 审查 #46 发现）。[update] 里先归 `page` 再清 `bottom` 的顺序也不能反，见其注释。
      */
     fun searchFor(newKeyword: String) {
         if (newKeyword.isBlank()) return
-        keyword = newKeyword
+        update(newKeyword)
         refreshInternal()
     }
 
