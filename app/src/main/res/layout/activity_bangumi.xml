@@ -97,6 +97,20 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_body" />
 
+            <!-- 反馈 #350：番剧/电影页内直接搜，不必先退出去搜索页再切页签。
+                 电影页只隐藏「追番」，这一格两边都在，所以四等分 / 三等分都由 weight 自动处理。
+                 搜索实现复用 SearchBangumiFragment（search_type=media_bangumi，电影也在结果里） -->
+            <TextView
+                android:id="@+id/tabSearch"
+                android:layout_width="0dp"
+                android:layout_height="@dimen/segmented_bar_min"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:text="@string/text_bangumi_tab_search"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/text_body" />
+
         </LinearLayout>
 
         <!-- 索引筛选入口：只在索引页显示，点开是分组单选弹窗 -->
@@ -157,6 +171,58 @@
                     android:layout_height="match_parent" />
 
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+            <!-- 搜索面板（反馈 #350）：点「搜索」页签才显示，搜索框与结果列表都在这一层。
+                 结果列表由 SearchBangumiFragment 自己带（含下拉刷新与翻页），所以这里只需要
+                 一个 FragmentContainerView，不再套一层 SwipeRefreshLayout -->
+            <LinearLayout
+                android:id="@+id/searchPanel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                    android:paddingVertical="4dp">
+
+                    <EditText
+                        android:id="@+id/bangumiSearchInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="@string/text_bangumi_search_hint_bangumi"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/text_caption" />
+
+                    <TextView
+                        android:id="@+id/bangumiSearchGo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/touch_min"
+                        android:background="?attr/selectableItemBackground"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:text="@string/text_bangumi_search_go"
+                        android:textColor="?attr/colorAccent"
+                        android:textSize="@dimen/text_caption" />
+
+                </LinearLayout>
+
+                <androidx.fragment.app.FragmentContainerView
+                    android:id="@+id/bangumiSearchContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+            </LinearLayout>
 
             <!-- 空态 / 失败态：三个列表共用一块（同一时刻只显示一个列表），
                  失败态可点重试，空态点击无效。 -->

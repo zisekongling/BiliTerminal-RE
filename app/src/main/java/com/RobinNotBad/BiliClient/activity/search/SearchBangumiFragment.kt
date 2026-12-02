@@ -26,6 +26,18 @@ class SearchBangumiFragment : SearchFragment() {
         }
     }
 
+    /**
+     * 从外部（番剧 / 电影页的「搜索」页签）发起一次搜索。
+     *
+     * [refreshInternal] 是 `protected`，页面侧拿不到，所以在这里开一个口子；顺带把 `keyword`
+     * 一起设好，避免调用方忘了赋值导致搜的是上一次的关键词。
+     */
+    fun searchFor(newKeyword: String) {
+        if (newKeyword.isBlank()) return
+        keyword = newKeyword
+        refreshInternal()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
     }
