@@ -20,6 +20,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
 public class OpusParagraph {
     //这几个是b站的
     public static final int TYPE_TEXT = 1;
@@ -36,6 +40,14 @@ public class OpusParagraph {
     public static final int TYPE_VIDEO = 100;
     public static final int TYPE_DYNAMIC = 101;
     public static final int TYPE_ARTICLE = 102;
+    /**
+     * 非投票的链接卡片（活动、商品、专栏、直播、音乐……）。
+     *
+     * <p>投票卡有现成的 {@code cell_dynamic_vote} 布局，其余卡片没有对应布局，以前适配器直接
+     * {@code View.GONE}——正文中间凭空少一块，读者不知道作者插了卡片。现在降级成一行
+     * 「[卡片] 标题」文字（内容与跳转地址由 {@link #analyzeLinkCardText} 与 {@link #linkUrl} 提供）。
+     */
+    public static final int TYPE_LINK_CARD_TEXT = 103;
 
     public static final int LIST_STYLE_NUMBER = 1;
     public static final int LIST_STYLE_DOT = 2;
@@ -46,6 +58,9 @@ public class OpusParagraph {
     public int type;
     public Object content;
     public long voteId;   // 投票链接卡片时存 vote_id
+    public String linkUrl = "";   // 非投票链接卡片的跳转地址，取不到就是空串
+    public String linkTitle = "";   // 非投票链接卡片的标题，适配器拼显示文案时用（见 TYPE_LINK_CARD_TEXT）
+    public int listLevel;   // 列表项的层级（0 为顶层），非列表段落恒为 0
 
     public OpusParagraph() {
     }
@@ -76,8 +91,17 @@ public class OpusParagraph {
                 this.content = analyzeOpus(para.optJSONArray("data"));
                 break;
             case TYPE_LINK_CARD:
-                this.voteId = analyzeLinkCard(para.optJSONObject("link_card"));
-                this.content = (voteId != 0) ? "[投票]" : "";
+                JSONObject linkCard = para.optJSONObject("link_card");
+                this.voteId = analyzeLinkCard(linkCard);
+                if (voteId != 0) {
+                    this.content = "[投票]";
+                } else {
+                    // 投票卡走卡片布局；其余卡片没有布局可用，退化成一行带标题的文字
+                    // （以前适配器直接 View.GONE，正文中间凭空少一块）。真正给用户看的文案由
+                    // 适配器按 strings.xml 拼，这里只留标题与一个占位标记，避免空内容被上层丢掉。
+                    this.linkTitle = analyzeLinkCardTitle(linkCard);
+                    this.content = "[卡片]";
+                }
                 break;
             case TYPE_CODE:
                 this.content = analyzeCode(para.optJSONObject("code"));
@@ -221,6 +245,87 @@ public class OpusParagraph {
         }
 
         return stringBuilder;
+    }
+
+    /**
+     * 把 para_type=5 的一段列表拆成「一项一个段落」，交给适配器逐项渲染。
+     *
+     * <p>旧实现把整张列表塞进同一个 TextView、用换行分行：行距与缩进都没有，换行后第二行回到屏幕
+     * 最左边，几项连成一片；{@code items[].level}（子列表层级）更是完全没用上。拆开之后每项独占一个
+     * 列表行，适配器按 {@link #listLevel} 挂悬挂缩进。
+     *
+     * <p>结构认不出来（没有 items/children）时返回空列表，调用方回退到 {@link #analyzeList} 的老表现。
+     */
+    public static List<OpusParagraph> expandListParagraphs(JSONObject para) {
+        if (para == null) return Collections.emptyList();
+        JSONObject list = para.optJSONObject("list");
+        if (list == null) return Collections.emptyList();
+        int listStyle = list.optInt("style");
+
+        List<OpusParagraph> out = new ArrayList<>();
+        JSONArray items = list.optJSONArray("items");
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                addListItem(out, item, listStyle, item.optInt("level", 0));
+            }
+        }
+
+        JSONArray children = list.optJSONArray("children");
+        if (children != null) {
+            for (int i = 0; i < children.length(); i++) {
+                JSONObject child = children.optJSONObject(i);
+                if (child == null) continue;
+                int level = Math.max(1, child.optInt("level", 1));
+                addListItem(out, child, listStyle, level);
+                JSONArray grandchildren = child.optJSONArray("children");
+                if (grandchildren == null) continue;
+                for (int j = 0; j < grandchildren.length(); j++) {
+                    JSONObject grandchild = grandchildren.optJSONObject(j);
+                    if (grandchild == null) continue;
+                    // 孙项的文字挂在它的 text 对象里（与 analyzeList 的老读法一致）
+                    addListItem(out, grandchild.optJSONObject("text"), listStyle, level + 1);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addListItem(List<OpusParagraph> out, JSONObject node, int listStyle, int level) {
+        if (node == null) return;
+        OpusParagraph paragraph = new OpusParagraph();
+        paragraph.type = TYPE_LIST;
+        paragraph.listLevel = Math.max(0, level);
+        try {
+            CharSequence body = paragraph.analyzeText(node);
+            if (body.length() == 0) return;
+            SpannableStringBuilder content =
+                    new SpannableStringBuilder(listItemPrefix(listStyle, node.optInt("order")));
+            content.append(body);
+            paragraph.content = content;
+            out.add(paragraph);
+        } catch (JSONException e) {
+            // 单项解析失败只丢这一项，不让整张列表消失
+            Logu.w("OpusParagraph", "列表项解析失败，已跳过：" + e);
+        }
+    }
+
+    /**
+     * 列表项前缀：有序列表用「N. 」，无序列表用「· 」，未知样式不加前缀（与 {@link #analyzeList} 一致）。
+     *
+     * <p>抽成纯函数是为了能在 JVM 单测里直接断言——构造 SpannableStringBuilder 需要 Android 运行时，
+     * 单测里会抛 {@code Stub!}。
+     */
+    public static String listItemPrefix(int listStyle, int order) {
+        switch (listStyle) {
+            case LIST_STYLE_NUMBER:
+                return order + ". ";
+            case LIST_STYLE_DOT:
+                return "· ";
+            default:
+                return "";
+        }
     }
 
     public CharSequence analyzeText(JSONObject text) throws JSONException {
@@ -406,7 +511,51 @@ public class OpusParagraph {
         } else if ("LINK_CARD_TYPE_VOTE".equals(type)) {
             vote = card.optJSONObject("vote");
         }
-        if (vote == null) return 0;
+        if (vote == null) {
+            // 非投票卡：顺手留一个跳转地址给适配器（取不到就是空串，卡片仍然显示标题）
+            this.linkUrl = linkCardValue(card, "jump_url", "url");
+            return 0;
+        }
         return vote.optLong("vote_id", 0);
+    }
+
+    /**
+     * 非投票链接卡的标题（取不到返回空串）。
+     *
+     * <p>手表上没有卡片图可画，但「作者在这里插了一张卡片」这件事必须让读者看见——以前适配器对
+     * 非投票卡直接 {@code View.GONE}，正文中间凭空少一块，什么提示都没有。
+     *
+     * <p>字段口径见 bilibili-API/docs/opus/features.md 的 para_type=6：卡片正文散落在
+     * {@link #LINK_CARD_PARTS} 列出的各个子对象里，不同卡片类型挂的子对象不同，所以按顺序找第一个
+     * 有值的标题。
+     */
+    public String analyzeLinkCardTitle(JSONObject linkCard) {
+        JSONObject card = (linkCard == null) ? null : linkCard.optJSONObject("card");
+        if (card == null) return "";
+        return linkCardValue(card, "title", "name");
+    }
+
+    /**
+     * 卡片可能挂正文的子对象（顺序即优先级），取自 para_type=6 的字段清单。
+     */
+    private static final String[] LINK_CARD_PARTS = {
+            "common", "opus", "ugc", "goods", "live", "music", "reserve", "match", "upower_lottery", "item_null"
+    };
+
+    /** 在链接卡的各个子对象里按顺序找第一个非空的字段值，找不到返回空串。 */
+    private static String linkCardValue(JSONObject card, String... keys) {
+        for (String part : LINK_CARD_PARTS) {
+            JSONObject sub = card.optJSONObject(part);
+            if (sub == null) continue;
+            for (String key : keys) {
+                String value = sub.optString(key, "");
+                if (!value.isEmpty()) return value;
+            }
+        }
+        for (String key : keys) {
+            String value = card.optString(key, "");
+            if (!value.isEmpty()) return value;
+        }
+        return "";
     }
 }

@@ -23,7 +23,11 @@ import java.util.Locale;
  * <ul>
  *     <li>白名单标签：{@code p br img h1 h2 h3 a b i}——其中 {@code a/b/i} 只保留标签里的文字，
  *     不加样式（手表屏小，粗斜体在这个字号下几乎看不出差别，先按纯文本渲染）；</li>
- *     <li>段落级标签（{@code div li ul ol table tr blockquote ...}）当段落分隔符，标签本身丢掉；</li>
+ *     <li>段落级标签（{@code div table tr blockquote ...}）当段落分隔符，标签本身丢掉；</li>
+ *     <li>{@code ul/ol/li} 还原成列表：每项一个段落并带「· 」或「N. 」前缀，嵌套按层级缩进，
+ *     以 {@link OpusParagraph#TYPE_LIST} 输出（以前 li 只当段落分隔符，符号与层级全丢）；</li>
+ *     <li>{@code pre codecontent="..."} 里的代码以 {@link OpusParagraph#TYPE_CODE} 输出——
+ *     B站把整段代码放在这个**属性**里、标签之间是空的，不读属性就会整块丢掉；</li>
  *     <li>其余标签一律「去标签、留文字」（{@code span strong em font code pre ...} 都走这条）；</li>
  *     <li>{@code script}/{@code style} 里的内容整段丢弃（正文里偶尔混进统计脚本）；</li>
  *     <li>HTML 实体（{@code &amp; &nbsp; &#39; &#x4e2d; ...}）解码成真字符；</li>
@@ -31,7 +35,8 @@ import java.util.Locale;
  * </ul>
  *
  * <p>产出直接塞进现有段落适配器：文本 → {@link OpusParagraph#TYPE_TEXT}，
- * 标题（h1~h3）→ {@link OpusParagraph#TYPE_HEADING}，图片 → {@link OpusParagraph#TYPE_PIC}
+ * 标题（h1~h3）→ {@link OpusParagraph#TYPE_HEADING}，列表项 → {@link OpusParagraph#TYPE_LIST}，
+ * 代码 → {@link OpusParagraph#TYPE_CODE}，图片 → {@link OpusParagraph#TYPE_PIC}
  * （content 为 {@code String[]}，与 {@code OpusParagraph.analyzePic} 一致）。
  *
  * <p>注意：本类**不得**引用任何 {@code android.*} 类——它会被纯 JVM 单测直接调用。
@@ -338,6 +343,12 @@ public final class ArticleHtmlConverter {
         private final StringBuilder block = new StringBuilder();
         private int headingLevel;
         private String skipTag;
+        /** 当前列表嵌套层级（1 = 最外层 ul/ol 里的项）。 */
+        private int listDepth;
+        /** 每层列表的序号计数：-1 表示无序列表，>=0 表示有序列表的当前序号。 */
+        private final List<Integer> orderedCounters = new ArrayList<>();
+        /** 下一个段落的列表前缀（「· 」或「N. 」+ 缩进），由 li 设置、由 addText 消费。 */
+        private String pendingMarker;
 
         Builder(List<OpusParagraph> out) {
             this.out = out;
@@ -396,6 +407,57 @@ public final class ArticleHtmlConverter {
                     if (!closing) block.append('\n');
                     return;
 
+                case "ul":
+                case "ol":
+                    flushText();
+                    if (closing) {
+                        if (listDepth > 0) listDepth--;
+                        if (!orderedCounters.isEmpty()) orderedCounters.remove(orderedCounters.size() - 1);
+                    } else if (!selfClosing) {
+                        listDepth++;
+                        orderedCounters.add("ol".equals(name) ? 0 : -1);
+                    }
+                    return;
+
+                case "li":
+                    // 旧实现把 li 当普通块级标签，符号与层级一起丢掉（实测一篇专栏 38 个列表项全变成
+                    // 裸段落）。现在每个 li 开头记一个前缀，flushText 时加到段落最前面。
+                    flushText();
+                    if (!closing) {
+                        int counter = orderedCounters.isEmpty() ? -1 : orderedCounters.get(orderedCounters.size() - 1);
+                        if (counter >= 0) {
+                            int next = counter + 1;
+                            orderedCounters.set(orderedCounters.size() - 1, next);
+                            pendingMarker = listIndent(listDepth) + next + ". ";
+                        } else {
+                            pendingMarker = listIndent(listDepth) + "· ";
+                        }
+                    }
+                    return;
+
+                case "pre":
+                    if (closing) {
+                        // 属性里没有代码正文（老页面 / 非 B站 版面）时，标签之间的文字也是代码，
+                        // 直接当等宽段落交出去，别混进正文
+                        if ("pre".equals(skipTag)) {
+                            skipTag = null;
+                            return;
+                        }
+                        String inner = block.toString();
+                        block.setLength(0);
+                        pendingMarker = null;
+                        addCode(inner);
+                        return;
+                    }
+                    flushText();
+                    String code = codeText(attrs);
+                    if (!code.isEmpty()) {
+                        addCode(code);
+                        // 代码正文在属性里，标签之间的（通常为空的）内容不要再当正文
+                        if (!selfClosing) skipTag = "pre";
+                    }
+                    return;
+
                 default:
                     // 段落级标签：前后各断一次；行内标签（a/b/i/span/...）只丢标签留文字
                     if (isBlockTag(name)) flushText();
@@ -414,6 +476,8 @@ public final class ArticleHtmlConverter {
             String url = normalizeImageUrl(src);
             if (url.isEmpty()) return;
             flushText();
+            // 只有图片的列表项不会产出文字段落，前缀别留给下一段
+            pendingMarker = null;
             OpusParagraph paragraph = new OpusParagraph();
             paragraph.type = OpusParagraph.TYPE_PIC;
             paragraph.content = new String[]{url};
@@ -439,10 +503,74 @@ public final class ArticleHtmlConverter {
         }
 
         private void addText(int heading, String text) {
+            String marker = pendingMarker;
+            pendingMarker = null;
             OpusParagraph paragraph = new OpusParagraph();
-            paragraph.type = heading > 0 ? OpusParagraph.TYPE_HEADING : OpusParagraph.TYPE_TEXT;
+            if (heading > 0) {
+                paragraph.type = OpusParagraph.TYPE_HEADING;
+            } else {
+                // 带前缀的就是列表项：必须单独给 TYPE_LIST，适配器才会按列表挂悬挂缩进
+                // （只加「· 」文字、类型还当正文的话，换行后第二行会顶到页面最左边）
+                paragraph.type = (marker == null) ? OpusParagraph.TYPE_TEXT : OpusParagraph.TYPE_LIST;
+            }
+            paragraph.content = (marker == null) ? text : marker + text;
+            out.add(paragraph);
+        }
+
+        /** 列表项缩进：第一层不缩进，每深一层加两个空格（手表屏窄，只够这两格）。 */
+        private static String listIndent(int depth) {
+            StringBuilder builder = new StringBuilder();
+            for (int i = 1; i < depth; i++) builder.append("  ");
+            return builder.toString();
+        }
+
+        /**
+         * 代码块正文：B站把整段代码放在 {@code <pre codecontent="...">} 的属性里，标签之间是空的。
+         *
+         * <p>属性值里的实体至少被转义过一遍（有的还二次转义成 {@code &amp;quot;}），所以解两遍；
+         * 代码里的换行与缩进必须原样保留，不能走 {@link #normalize}（它会压掉连续换行）。
+         */
+        private static String codeText(String attrs) {
+            String raw = attrValue(attrs, "codecontent");
+            if (raw == null || raw.trim().isEmpty()) return "";
+            return decodeEntities(raw);
+        }
+
+        private void addCode(String code) {
+            String text = code.trim();
+            if (text.isEmpty()) return;
+            OpusParagraph paragraph = new OpusParagraph();
+            paragraph.type = OpusParagraph.TYPE_CODE;
             paragraph.content = text;
             out.add(paragraph);
+        }
+
+        /** 解 HTML 实体，连解两遍（二次转义的属性值）。 */
+        private static String decodeEntities(String raw) {
+            String text = raw;
+            for (int pass = 0; pass < 2; pass++) {
+                StringBuilder builder = new StringBuilder(text.length());
+                boolean changed = false;
+                for (int i = 0; i < text.length(); i++) {
+                    char c = text.charAt(i);
+                    if (c == '&') {
+                        int semicolon = text.indexOf(';', i + 1);
+                        if (semicolon > i && semicolon - i <= 12) {
+                            int codePoint = decodeEntity(text.substring(i + 1, semicolon));
+                            if (codePoint > 0) {
+                                builder.appendCodePoint(codePoint);
+                                i = semicolon;
+                                changed = true;
+                                continue;
+                            }
+                        }
+                    }
+                    builder.append(c);
+                }
+                text = builder.toString();
+                if (!changed) break;
+            }
+            return text;
         }
 
         /** 去掉首尾空白、把连续换行压成一个（空行在手表上只是白屏）。 */

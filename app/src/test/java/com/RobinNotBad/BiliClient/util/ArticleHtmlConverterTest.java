@@ -205,15 +205,77 @@ public class ArticleHtmlConverterTest {
     }
 
     @Test
-    public void 列表与引用按段落拆开() {
+    public void 无序列表每项独立成段并带圆点() {
         List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
-                "<ul><li>第一条</li><li>第二条</li></ul><blockquote>引用的话</blockquote>");
+                "<ul><li>第一条</li><li>第二条</li></ul>");
 
-        assertEquals("列表项与引用都当普通段落处理（不失内容）", 3, paragraphs.size());
-        assertEquals("第一条", paragraphs.get(0).content);
-        assertEquals("第二条", paragraphs.get(1).content);
-        assertEquals("引用的话", paragraphs.get(2).content);
-        assertTrue(allTextParagraphs(paragraphs));
+        // 以前 li 只当段落分隔符，38 个列表项全变成裸段落、看不出是列表
+        assertEquals("两项就是两段（一项一个 TextView，才能各自缩进）", 2, paragraphs.size());
+        assertEquals(OpusParagraph.TYPE_LIST, paragraphs.get(0).type);
+        assertEquals("· 第一条", paragraphs.get(0).content);
+        assertEquals("· 第二条", paragraphs.get(1).content);
+    }
+
+    @Test
+    public void 有序列表按序号编号() {
+        List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
+                "<ol><li>甲</li><li>乙</li><li>丙</li></ol>");
+
+        assertEquals(3, paragraphs.size());
+        assertEquals("1. 甲", paragraphs.get(0).content);
+        assertEquals("2. 乙", paragraphs.get(1).content);
+        assertEquals("3. 丙", paragraphs.get(2).content);
+        assertEquals(OpusParagraph.TYPE_LIST, paragraphs.get(2).type);
+    }
+
+    @Test
+    public void 嵌套列表按层级缩进且内层序号独立() {
+        List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
+                "<ul><li>外层</li><li>外层二<ol><li>内层甲</li><li>内层乙</li></ol></li></ul>");
+
+        assertEquals(4, paragraphs.size());
+        assertEquals("· 外层", paragraphs.get(0).content);
+        assertEquals("· 外层二", paragraphs.get(1).content);
+        assertEquals("第二层缩进两个空格，且序号从 1 重新数", "  1. 内层甲", paragraphs.get(2).content);
+        assertEquals("  2. 内层乙", paragraphs.get(3).content);
+    }
+
+    @Test
+    public void 引用与列表混排互不影响() {
+        List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
+                "<blockquote>引用的话</blockquote><ul><li>项</li></ul><p>正常段</p>");
+
+        assertEquals(3, paragraphs.size());
+        assertEquals(OpusParagraph.TYPE_TEXT, paragraphs.get(0).type);
+        assertEquals("引用的话", paragraphs.get(0).content);
+        assertEquals("· 项", paragraphs.get(1).content);
+        assertEquals("列表结束后前缀不能漏到后面的正文", "正常段", paragraphs.get(2).content);
+    }
+
+    @Test
+    public void 代码块正文取自codecontent属性() {
+        // 实测线上形态：正文整个放在属性里、标签之间是空的，还会二次转义成 &amp;quot;
+        List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
+                "<p>说明</p><figure class=\"code-box\"><pre data-lang=\"javascript@javascript@JavaScript\""
+                        + " codecontent=\"ws:&amp;quot;chat&amp;quot;\n    addr: [ 127.0.0.1:9092 ]\""
+                        + " class=\"language-javascript\"><code class=\"language-javascript\"></code></pre></figure>");
+
+        assertEquals("代码要独立成段（有自己的等宽卡片），不能并进正文", 2, paragraphs.size());
+        assertEquals(OpusParagraph.TYPE_TEXT, paragraphs.get(0).type);
+        OpusParagraph code = paragraphs.get(1);
+        assertEquals(OpusParagraph.TYPE_CODE, code.type);
+        assertEquals("实体要解两遍、换行与缩进原样保留",
+                "ws:\"chat\"\n    addr: [ 127.0.0.1:9092 ]", code.content);
+    }
+
+    @Test
+    public void 属性里没有代码时用标签内的文字() {
+        List<OpusParagraph> paragraphs = ArticleHtmlConverter.toParagraphs(
+                "<pre><code>a\nb</code></pre>");
+
+        assertEquals("标签里的文字也当代码，不能混进正文段落", 1, paragraphs.size());
+        assertEquals(OpusParagraph.TYPE_CODE, paragraphs.get(0).type);
+        assertEquals("a\nb", paragraphs.get(0).content);
     }
 
     @Test

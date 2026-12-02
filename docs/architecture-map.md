@@ -1868,6 +1868,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **HTML 兜底通道另有损**：`ArticleHtmlConverter` 对 `<li>` 不出符号（同一篇官方 38 个带符号项 → 我们 0 个）；代码正文在 `<pre codecontent="…">` 的**属性**里（`<code>` 是空的），读文本节点拿不到；`<figcaption>` 常为空，真图注在紧随的 `p.pgc-img-caption` 里，会被当正文段。
 - **官方网页的基线（量过，别过度设计）**：708px 一列、`p` 17px/行高 29px（1.7）、`h1` 19px + `font-weight 500`（只比正文大 2px）、`li` 17px/29px 且符号自绘、`pre` 12px 等宽浅底。**官方靠的是窄栏 + 大行高 + 弱块级强调，不是富文本。**
 - **判据**：文章型内容的补强优先做「把已有结构信息用到布局上」（行距、列表缩进、代码等宽、链接卡不消失），不要一上来引入 WebView 或富文本渲染器；任何新增留白先按 300×300 方屏与一屏圆屏算能放几行。完整审计与优先级清单见 [`docs/review/opus-article-layout-audit-2026-12-02.md`](review/opus-article-layout-audit-2026-12-02.md)。
+- **已落地（26.12.02）**：P0 三项已实施，行距按用户要求不动。①列表：`OpusParagraph.expandListParagraphs` 把 `para_type=5` 逐项拆成 `TYPE_LIST` 段落，`children` 的 level 按 `max(1, level)`、孙项 `+1`，序号取自 `listStyle`（1 有序 / 2 无序）；适配器 `withListIndent` 挂 `LeadingMarginSpan.Standard(dp2px(12*level), dp2px(12*(level+1)))` 做悬挂缩进。②代码：新布局 `cell_article_code.xml`（描边圆角卡 + HorizontalScrollView + 11sp monospace），`TYPE_CODE` 分支 `trim('\n','\r')` 后展示；代码正文一直在 `code.content`，`analyzeCode` 早就读到了，缺的只是渲染。③链接卡：`voteId == 0` 不再 `GONE`，由 `getItemViewType` 重映射成 `TYPE_LINK_CARD_TEXT`，降级为一行「卡片 · 标题」并可点开 `linkUrl`。HTML 兜底通道同时补了 `ul/ol/li` 前缀与按层缩进、`pre[codecontent]` 的代码正文（`decodeEntities` 解两遍，含 `&amp;quot;`）。设备实测见 [`docs/review/fix-progress.md`](review/fix-progress.md) 26.12.02 那条。
 
 ## 8. UI 基建速查（新增页面临摹用）
 

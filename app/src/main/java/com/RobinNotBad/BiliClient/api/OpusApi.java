@@ -390,6 +390,16 @@ public class OpusApi {
         for (int i = 0; i < jsonArray.length(); i++) {
             JSONObject paragraphJson = jsonArray.getJSONObject(i);
             try {
+                // 列表拆成「一项一段」：整张列表挤在一个 TextView 里时既没有行距也没有缩进，
+                // 换行后第二行回到屏幕最左边（拆分逻辑见 OpusParagraph#expandListParagraphs）。
+                // 拆不出来（结构不认识）就回退到老的单段渲染。
+                if (paragraphJson.optInt("para_type") == OpusParagraph.TYPE_LIST) {
+                    java.util.List<OpusParagraph> items = OpusParagraph.expandListParagraphs(paragraphJson);
+                    if (!items.isEmpty()) {
+                        parsed.addAll(items);
+                        continue;
+                    }
+                }
                 OpusParagraph paragraph = new OpusParagraph(paragraphJson);
                 // 认不出的段落现在降级成空内容（旧版这里是 "[无法识别段落：N]"），
                 // 空段落直接丢掉，别在正文中间留下空行

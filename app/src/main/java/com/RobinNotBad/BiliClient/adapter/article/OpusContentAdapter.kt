@@ -6,7 +6,10 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.LeadingMarginSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -156,6 +159,11 @@ class OpusContentAdapter(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_dynamic_child, parent, false)
             OpusParagraph.TYPE_LINK_CARD -> view =
                 LayoutInflater.from(this.context).inflate(R.layout.cell_dynamic_vote, parent, false)
+            // 非投票链接卡没有卡片布局可用，降级成一行「[卡片] 标题」文字（见 getItemViewType 的重映射）
+            OpusParagraph.TYPE_LINK_CARD_TEXT -> view =
+                LayoutInflater.from(this.context).inflate(R.layout.cell_article_textview, parent, false)
+            OpusParagraph.TYPE_CODE -> view =
+                LayoutInflater.from(this.context).inflate(R.layout.cell_article_code, parent, false)
             else ->
                 view = LayoutInflater.from(this.context).inflate(R.layout.cell_article_textview, parent, false)
         }
@@ -460,7 +468,52 @@ class OpusContentAdapter(
                             context.startActivity(intent)
                         }
                     } else {
-                        holder.itemView.visibility = View.GONE
+                        // 非投票卡片由 getItemViewType 重映射到 TYPE_LINK_CARD_TEXT，正常走不到这里；
+                        // 真走到了也只把标题写进卡片标题位，绝不再整块 GONE（以前正文中间会凭空少一块）
+                        holder.itemView.findViewById<TextView>(R.id.vote_title)?.text =
+                            paras[realPosition].content as? CharSequence ?: ""
+                        holder.itemView.findViewById<View>(R.id.voteCardView)?.setOnClickListener(null)
+                    }
+                }
+            }
+
+            OpusParagraph.TYPE_CODE -> {
+                if (paras != null && realPosition >= 0 && realPosition < parasSize) {
+                    val content = paras[realPosition].content
+                    if (content is CharSequence) {
+                        val codeText = holder.itemView.findViewById<TextView>(R.id.codeText)
+                        // 代码正文前后常有空行，去掉再显示，省掉手表上一整行空白
+                        codeText?.text = content.toString().trim('\n', '\r')
+                        StringUtil.setCopy(codeText)
+                    }
+                }
+            }
+
+            OpusParagraph.TYPE_LINK_CARD_TEXT -> {
+                if (paras != null && realPosition >= 0 && realPosition < parasSize) {
+                    val paragraph = paras[realPosition]
+                    val textView = holder.itemView.findViewById<TextView>(R.id.textView)
+                    val title = paragraph.linkTitle
+                    textView?.text =
+                        if (title.isNullOrEmpty()) context.getString(R.string.uitext_opuscontentadapter_013)
+                        else context.getString(R.string.uitext_opuscontentadapter_014, title)
+                    StringUtil.setCopy(textView)
+                    // 有跳转地址就点开网页（卡片本身没有可点区域，只能靠这一行当入口）
+                    val url = paragraph.linkUrl
+                    if (url.isNullOrEmpty()) {
+                        textView?.setOnClickListener(null)
+                        textView?.isClickable = false
+                    } else {
+                        textView?.isClickable = true
+                        textView?.setOnClickListener { view ->
+                            try {
+                                view.context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                )
+                            } catch (e: Exception) {
+                                MsgUtil.showMsg(context.getString(R.string.uitext_opuscontentadapter_015))
+                            }
+                        }
                     }
                 }
             }
@@ -468,8 +521,12 @@ class OpusContentAdapter(
             else -> {
                 if (paras != null && realPosition >= 0 && realPosition < parasSize && paras[realPosition].content != null) {
                     val textView = holder.itemView.findViewById<TextView>(R.id.textView)
-                    if (paras[realPosition].content is CharSequence) {
-                        textView.text = paras[realPosition].content as CharSequence
+                    val paragraph = paras[realPosition]
+                    if (paragraph.content is CharSequence) {
+                        val display = if (paragraph.type == OpusParagraph.TYPE_LIST)
+                            withListIndent(paragraph.content as CharSequence, paragraph.listLevel)
+                        else paragraph.content as CharSequence
+                        textView.text = display
                         EmoteAnimBinder.bind(textView)
                         StringUtil.setCopy(textView)
                         StringUtil.setLink(textView)
@@ -477,6 +534,26 @@ class OpusContentAdapter(
                 }
             }
         }
+    }
+
+    /**
+     * 给列表项挂悬挂缩进：层级越深缩进越多，换行后的行再比首行深一级。
+     *
+     * 以前整张列表挤在同一个 TextView 里、用换行分行，换行后直接回到屏幕最左边，
+     * 几项连成一片；现在每项一个段落（OpusParagraph.expandListParagraphs），
+     * 靠这里还原「符号挂左边、正文对齐」的层次。
+     */
+    private fun withListIndent(content: CharSequence, level: Int): CharSequence {
+        val builder = SpannableStringBuilder(content)
+        val safeLevel = if (level < 0) 0 else level
+        builder.setSpan(
+            LeadingMarginSpan.Standard(
+                ToolsUtil.dp2px(12f * safeLevel),
+                ToolsUtil.dp2px(12f * (safeLevel + 1))
+            ),
+            0, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        return builder
     }
 
     override fun getItemCount(): Int {
@@ -502,7 +579,12 @@ class OpusContentAdapter(
         else {
             val realPosition = position - 1
             if (realPosition >= 0 && realPosition < paragraphs.size) {
-                return paragraphs[realPosition].type
+                val paragraph = paragraphs[realPosition]
+                // 非投票的链接卡没有卡片布局（cell_dynamic_vote 是投票样式），重映射到文字形态，
+                // 否则适配器只能把它整块 GONE，正文中间凭空少一块
+                if (paragraph.type == OpusParagraph.TYPE_LINK_CARD && paragraph.voteId == 0L)
+                    return OpusParagraph.TYPE_LINK_CARD_TEXT
+                return paragraph.type
             }
             return -1
         }

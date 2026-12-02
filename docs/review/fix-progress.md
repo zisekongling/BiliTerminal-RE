@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.02 图文动态 / 专栏正文排版补强 P0 三项（用户需求）**：紧接上一条审计，用户从 4 项 P0 里选了「全做」，并单独拍板「行距保持现状不调」——所以本轮落地三项，行距（13sp、无 lineSpacing）原样不动。
+  - **① 列表块级化**：以前整张列表挤在同一个 TextView 里用 `\n` 连（实测高 332px），换行后回到屏幕最左边。现改为 `OpusParagraph.expandListParagraphs` 逐项拆段：每项一个 `TYPE_LIST` 段落 + `listLevel`，children 按 `max(1, level)`、孙项 `+1` 累加层级，序号由 `listStyle`（1 有序 / 2 无序）决定，正文为空白的项直接跳过；适配器 `withListIndent` 挂 `LeadingMarginSpan.Standard(dp2px(12*level), dp2px(12*(level+1)))`，即「符号挂左、正文对齐」的悬挂缩进。
+  - **② 代码块**：新增布局 [`cell_article_code.xml`](../../app/src/main/res/layout/cell_article_code.xml)（MaterialCardView 1dp 描边圆角卡 + HorizontalScrollView + `codeText` 11sp monospace），适配器新增 `TYPE_CODE` 分支：`trim('\n','\r')` 去掉首尾空行后 `setCopy`。代码正文原本就在 `code.content`（`OpusParagraph.analyzeCode` 早已读它），缺的一直是渲染。
+  - **③ 非投票链接卡不再消失**：`voteId == 0` 的链接卡过去直接 `itemView.visibility = GONE`，真实数据里 `LINK_CARD_TYPE_COMMON` 4 次、`LINK_CARD_TYPE_EVA3_TOY` 1 次，正文中间凭空少一块。现由 `getItemViewType` 把它们重映射成新的 `TYPE_LINK_CARD_TEXT`，降级成一行「卡片 · 标题」（无标题时「卡片」，见 strings `uitext_opuscontentadapter_013/014`），有 `linkUrl` 时可点开浏览器、打不开提示 `_015`；投票卡逻辑完全不变。
+  - **HTML 兜底通道同步补齐**（`ArticleHtmlConverter`）：①认 `ul/ol/li`——`listDepth` + `orderedCounters` 栈还原「· 」/「N. 」前缀与按层缩进，前缀只在下一段生效（`pendingMarker` 用完即清，`addImage` 后也清，避免漏给后续正文）；②认 `pre codecontent`——B 站把代码正文放在 `<pre>` 的这个属性里、`<code>` 标签内是空的（且实体二次转义成 `&amp;quot;`），新增 `codeText()` + `decodeEntities()`（最多解两遍）读出，`<pre>` 内没有属性正文时退回标签内文字；③`addCode` 不走 `normalize`，否则代码里的连续空行会被压掉。
+  - **L0（26.12.02 本机实测）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL；**353 套件 / 3856 用例 / 0 失败 / 0 错误 / 0 跳过**。新增 `ArticleHtmlConverterTest` 6 例（无序、有序、嵌套缩进、引用与列表混排、`codecontent` 取值、`<pre>` 内文字兜底）+ `OpusParagraphListPrefixTest` 3 例。首轮踩两坑：Java 方法名不能含空格（`代码块正文取自 codecontent 属性` 编译报「需要'('」）；`addText` 起初仍把带前缀的段落标 `TYPE_TEXT`，导致适配器不挂缩进、两例 `expected:<5> but was:<1>` 失败。
+  - **L1（26.12.02 模拟器实测，已通过）**：emulator-5554（AVD rebili_watch37，384×384 / 320dpi / Android 17），`am start -a android.intent.action.VIEW -d "https://www.bilibili.com/opus/642595384644861958"`。`dumpsys activity top` 里出现 `app:id/codeText` `16,16-380,271`，截图可见深色圆角卡内 `ws2mschat: / addr: [ 127.0.0.1:9092 ] / topic: "ws2ms_chat"` 等宽缩进对齐、超宽行被卡片右侧裁住（可横滚）；有序列表项 `2. 通过不同的consume name，…` 第二行起比首行深一级。
+  - **取证踩坑**：`uiautomator dump` 在 RecyclerView 滚动后读不到任何 text/resource-id（nodeCount=8），改用 `dumpsys activity top | grep 'app:id/codeText'` 才拿到 bounds；另注意 textView 的资源 id 数值每次构建会变（曾是 7f090503，现为 7f090504），脚本按名字 grep，别硬编码。
+  - **未验证（L2，交人工）**：①链接卡降级行在真机上的观感与点击跳转（本轮没找到带 `LINK_CARD_TYPE_COMMON` 的公开动态做设备取证，仅源码 + 单测覆盖）；②等宽字体在真机（尤其 SDK 27 那台）是否回退成非等宽、卡内横滚手感是否够用；③圆屏上 12dp 一级缩进占到第二层时是否会挤掉一半行宽。
 - **26.12.02 图文动态 / 专栏正文排版能力审计（只读，未改代码）**：浏览器抓 8 篇原生图文动态（20 段）+ 3 篇专栏形态 opus（320 段）+ 15 篇真实专栏 HTML，JVM 跑同一份源码做两套解析对照，模拟器读控件树实测渲染，产出补强清单。
   - **结论**：我们缺的不是 WebView 而是「块级语义」——全仓没有正文 WebView 通道，`OpusContentAdapter.kt:159-160` 把标题/列表/代码/引用全部 inflate 成同一个 13sp `cell_article_textview`。
   - **实测最刺眼三处**：有序列表挤在同一个 TextView 里用 `\n` 连（高 332px）；无序列表只有「· 」前缀、无缩进无悬挂；代码块按普通正文排（无等宽、无底色、长行不横滚）。**另有一处信息丢失**：`voteId == 0` 的链接卡直接 `GONE`（真实数据 COMMON 4 + EVA3_TOY 1 全消失）。

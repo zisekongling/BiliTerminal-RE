@@ -2374,6 +2374,9 @@
     <string name="uitext_opuscontentadapter_010">字</string>
     <string name="uitext_opuscontentadapter_011">阅读</string>
     <string name="uitext_opuscontentadapter_012">不能给自己投币哦！</string>
+    <string name="uitext_opuscontentadapter_013">卡片</string>
+    <string name="uitext_opuscontentadapter_014">卡片 · %1$s</string>
+    <string name="uitext_opuscontentadapter_015">无法打开链接</string>
     <string name="uitext_dynamicadapter_002">选择类型</string>
     <string name="uitext_dynamicholder_016">取消置顶</string>
     <string name="uitext_dynamicholder_017">置顶动态</string>

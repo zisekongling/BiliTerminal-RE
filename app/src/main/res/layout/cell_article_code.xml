@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="3dp"
+    app:cardBackgroundColor="@color/overlay_fill_weak"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/overlay_stroke_weak"
+    app:strokeWidth="0.5dp">
+
+    <!-- 代码块：等宽字体 + 横向滚动。代码里的一行常常比手表宽得多，
+         让它换行会把缩进结构揉烂，所以宁可横向滑。 -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="8dp"
+        android:scrollbars="none">
+
+        <TextView
+            android:id="@+id/codeText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textIsSelectable="false"
+            android:textSize="11sp" />
+    </HorizontalScrollView>
+
+</com.google.android.material.card.MaterialCardView>
