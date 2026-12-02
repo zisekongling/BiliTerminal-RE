@@ -694,6 +694,13 @@
             android:exported="false"
             android:label="@string/storage_page_title"
             android:screenOrientation="locked" />
+        <!-- 文件管理器：设置页「存储路径」入口与字体选择共用一页，只被应用内部启动。
+             不导出、锁竖屏（与其它设置页一致）；标签用本页专属字符串。 -->
+        <activity
+            android:name=".activity.file.FileBrowserActivity"
+            android:exported="false"
+            android:label="@string/file_browser_title"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.settings.TutorialManagerActivity"
             android:exported="false"

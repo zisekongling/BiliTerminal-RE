@@ -554,6 +554,7 @@
         <item>56、表冠这一版默认回到 26.11.16.4（最后一个正式版）的老手感：新增「表冠兼容模式」（设置 → 表冠适配），默认开启——被系统报成鼠标滚轮的机器（如 OPPO Watch 4 Pro）整段交回系统处理，灵敏度设置与下面那套新逻辑一律不生效；想用新版逻辑就把它关掉（反馈 #243）</item>
         <item>57、关掉兼容模式之后才是重做后的表冠逻辑：按转动量级换算（不再「转一格只走一行」）；落点在内层容器滚不动时改滚外层、被系统压成 1px 的滚动基准拉回正常量级、单次滚动封顶一屏；单次转动收到 1～2 格、灵敏度范围统一 0.2–8（反馈 #234 / #235 / #238）</item>
         <item>58、崩溃报告先落盘再上传、传成功才删、冷启动补传</item>
+        <item>59、短信登录改走官方客户端同一条链路：验证码发送与登录都走 App 端接口，登录后除了 Cookie 还会存下 App 令牌（access_key），需要它的功能（App 推荐流等）直接就能用；密码登录也会一并存下。只有「短信根本没发出去」时才自动回退网页端重发一次，已经发出的短信不会重复发、也不占 60 秒重发冷却</item>
         <item>60、导入登录信息不再强制要 refresh_token：只带 access_key 也能导（App 端令牌 30 天内直用，到期得重新登录）；两样都没有仍然拒绝，并提示缺的是哪两样</item>
         <item>61、换视频后弹幕串台、某一段永远没弹幕，修了：补拉请求带着上一个视频的 cid，旧段弹幕会落进新视频名下、还把固定某段记成「已加载」；现在按代隔离，旧请求回来一律丢弃。弹幕缓存的临时文件重名会互相覆盖、写出「文件在但读不出」的坏缓存，也一起修了（临时名加随机后缀，清理只删 5 分钟前的残留）</item>
         <item>62、下载三条：①删掉正在下的任务，它还会往已删文件里继续写（磁盘空间要等它跑完才释放），现在删了立刻停；②批次刚跑完的那一下点新下载，会永久停在「等待下载」，现在批次结束就能再启；③空间不足时反复整文件重下、白丢进度，现在下载前先查剩余空间，不够直接提示「存储空间不足：需要约 X MB，可用 Y MB」</item>
@@ -3752,4 +3753,35 @@
     <string name="text_cellaccountaudit_01">动作</string>
     <string name="text_cellaccountaudit_02">账号</string>
     <string name="text_cellaccountaudit_03">时间</string>
+    <!-- 文件管理器（activity/file/FileBrowserActivity）：浏览 + 选择双模式 -->
+    <string name="file_browser_title">文件管理</string>
+    <string name="file_browser_pick_font_title">选择字体文件</string>
+    <string name="file_browser_pick_media_title">选择媒体文件</string>
+    <string name="file_browser_entry_title">文件管理</string>
+    <string name="file_browser_entry_desc">浏览内部存储、应用目录与外置存储，安装字体或播放本地媒体</string>
+    <string name="file_browser_loading">正在读取…</string>
+    <string name="file_browser_empty">这里没有可显示的文件</string>
+    <string name="file_browser_root_internal">内部存储</string>
+    <string name="file_browser_root_app_external">应用外部目录</string>
+    <string name="file_browser_root_app_internal">应用私有目录</string>
+    <string name="file_browser_root_removable">存储卡 %1$s</string>
+    <string name="file_browser_kind_folder">文件夹</string>
+    <string name="file_browser_permission_title">打开「所有文件访问」</string>
+    <string name="file_browser_permission_desc">Android 11 起需要该权限才能浏览整个存储；没有它只能看应用目录</string>
+    <string name="file_browser_unreadable">无法读取此目录</string>
+    <string name="file_browser_unreadable_desc">可能没有访问权限，或该目录已被移除</string>
+    <string name="file_browser_install_font_title">安装字体</string>
+    <string name="file_browser_install_font_message">把「%1$s」安装为应用字体？会替换当前字体。</string>
+    <string name="file_browser_install_font_confirm">安装</string>
+    <string name="file_browser_install_font_done">字体已应用</string>
+    <string name="file_browser_play_failed">无法播放该文件</string>
+    <string name="file_browser_info_title">文件信息</string>
+    <string name="file_browser_info_message">路径：%1$s\n大小：%2$s</string>
+    <string name="file_browser_menu_pick">选择这个文件</string>
+    <string name="file_browser_menu_install_font">安装为应用字体</string>
+    <string name="file_browser_menu_info">文件信息</string>
+    <string name="file_browser_menu_hide_hidden">隐藏点开头的文件</string>
+    <string name="file_browser_menu_show_hidden">显示点开头的文件</string>
+    <string name="file_browser_menu_roots">回到存储位置</string>
+    <string name="file_browser_menu_refresh">刷新</string>
 </resources>

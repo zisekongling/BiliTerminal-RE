@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
+import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.player.SponsorCategoryLabels
@@ -143,6 +144,12 @@ object SettingsIndex {
             text(R.string.storage_entry_desc)
         ) { a ->
             a.startActivity(Intent(a, StorageActivity::class.java))
+        }
+        list += Entry(
+            text(R.string.file_browser_entry_title),
+            text(R.string.file_browser_entry_desc)
+        ) { a ->
+            a.startActivity(FileBrowserActivity.browse(a))
         }
         list += Entry(text(R.string.pagename_settingterminalplayeractivity_001), text(R.string.settingtext_settingsindex_005)) { a ->
             a.startActivity(Intent(a, SettingTerminalPlayerActivity::class.java))

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 文件管理器：字体文件（ttf / otf / ttc）。 16dp 中性灰，与 icon_music_note 同一套（16dp / viewport 24 / fillColor #8C8C8C） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#8C8C8C"
+        android:pathData="M2.5,4v3h5v12h3V7h5V4h-13zM21.5,9h-9v3h3v7h3v-7h3V9z" />
+</vector>

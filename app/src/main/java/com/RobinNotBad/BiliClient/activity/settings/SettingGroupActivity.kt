@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
+import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
@@ -122,12 +123,13 @@ class SettingGroupActivity : RefreshListActivity() {
     private val sections = ArrayList<SettingSection>()
 
     /**
-     * 自定义字体：从文件管理器挑一个字体文件。
+     * 自定义字体：从内置文件管理器挑一个字体文件。
      *
-     * 用 `ACTION_GET_CONTENT` 而不是 `ACTION_OPEN_DOCUMENT`：手表上各家文件管理器对 SAF
-     * 文档提供方的支持差异较大，`GET_CONTENT` 兼容性更好；而且我们选完立刻把文件拷进私有目录，
-     * **不需要**持久化 URI 权限。MIME 用通配（不限定 `font` 前缀）——很多文件管理器不认字体 MIME，
-     * 限定后会让用户看不到任何文件；真正的合法性由 [FontStyle.rejectReason] 按文件头判定。
+     * 以前直接发 `ACTION_GET_CONTENT`，但手表上经常根本没有能处理它的文件选择器
+     * （反馈 #272：Galaxy Watch 一类没有 DocumentsUI，弹不出来）——现在改走本应用的
+     * [FileBrowserActivity]（选择模式，只列 ttf/otf/ttc），系统选择器不再参与。
+     * 选完仍把文件拷进私有目录，所以**不需要**持久化 URI 权限；
+     * 真正的合法性由 [FontStyle.rejectReason] 按文件头判定。
      */
     private val fontPickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -757,15 +759,12 @@ class SettingGroupActivity : RefreshListActivity() {
         )
     }
 
-    /** 打开文件管理器挑选字体文件。 */
+    /** 打开内置文件管理器挑选字体文件（只列 ttf/otf/ttc）。 */
     private fun pickFontFile() {
         try {
-            val intent = Intent(Intent.ACTION_GET_CONTENT)
-            intent.type = "*/*"
-            intent.addCategory(Intent.CATEGORY_OPENABLE)
-            fontPickerLauncher.launch(intent)
+            fontPickerLauncher.launch(FileBrowserActivity.pickFont(this))
         } catch (e: Throwable) {
-            // 手表上不一定装了文件管理器，也可能没有 activity 能处理该 intent
+            // 理论上内置页面一定起得来；留着兜底，避免个别 ROM 拦了 activity 启动导致直接崩
             MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_004))
         }
     }
@@ -1072,6 +1071,13 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.storage_entry_title),
             getString(R.string.storage_entry_desc)
         ) { startActivity(Intent(this, StorageActivity::class.java)) }
+        // 文件管理器：手表上没有系统的文件选择器（反馈 #272），字体安装、翻缓存目录、
+        // 播放存储卡里的本地视频都指望这一页，所以从设置里给一个可发现的入口。
+        nav(
+            R.drawable.icon_file_folder,
+            getString(R.string.file_browser_entry_title),
+            getString(R.string.file_browser_entry_desc)
+        ) { startActivity(FileBrowserActivity.browse(this)) }
         // 这里显示「用户配置/按 API 分档的默认目录」，不是运行时降级目录：降级时设置页
         // 不该预填一个临时的应用专属路径，否则用户会以为自己配置的路径被覆盖了。
         input("缓存路径", getString(R.string.setting_lab_path_video), SettingsKeys.SAVE_PATH_VIDEO, "input_string", FileUtil.getConfiguredVideoDownloadPath().toString())

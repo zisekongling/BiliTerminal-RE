@@ -8,6 +8,7 @@ import android.net.Uri
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.io.File
+import java.io.InputStream
 
 /**
  * 外观模块三：**自定义字体**。
@@ -15,22 +16,22 @@ import java.io.File
  * 用户在设置页通过文件管理器挑一个字体文件（TTF/OTF/TTC），应用把它拷进私有目录并全局应用。
  *
  * ## 只读模块
- * 按外观三模块的分工（见 `docs/architecture-map.md` §8.7），本对象负责**存储、校验、加载**，
+ * 按外观三模块的分工（见 docs/architecture-map.md 第 8.7 节），本对象负责**存储、校验、加载**，
  * **写入走门面** [AppearanceManager.setFontPath] / [AppearanceManager.clearFontPath]
- * ——门面负责递增外观版本号，让其它页面在 `onResume` 时重建并重新套用字体。
+ * ——门面负责递增外观版本号，让其它页面在 onResume 时重建并重新套用字体。
  *
  * ## 为什么是「拷贝到私有目录」而不是记住 URI
- * 1. `minSdk 21`，`Typeface.Builder(FileDescriptor)` 要 API 26，用不了；安全可用的只有
- *    `Typeface.createFromFile(File)`，它需要一个**真实路径**。
- * 2. 用户随时可能删除或移动原文件；记住 URI 还得处理 `takePersistableUriPermission`。
- *    拷一份到 `filesDir/custom_font/` 里最稳，且与源文件解耦。
+ * 1. minSdk 21，Typeface.Builder(FileDescriptor) 要 API 26，用不了；安全可用的只有
+ *    Typeface.createFromFile(File)，它需要一个**真实路径**。
+ * 2. 用户随时可能删除或移动原文件；记住 URI 还得处理 takePersistableUriPermission。
+ *    拷一份到 filesDir/custom_font/ 里最稳，且与源文件解耦。
  *
  * ## 性能（手表优先）
- * - 拷贝与校验发生在**用户选完文件之后的子线程**里（由调用方包 `CenterThreadPool`），
+ * - 拷贝与校验发生在**用户选完文件之后的子线程**里（由调用方包 CenterThreadPool），
  *   不占主线程。
  * - [typeface] 有进程级缓存：字体只在首次使用时从磁盘解析一次。
  * - **没装自定义字体时，本模块对渲染路径零开销**——[typeface] 返回 null，
- *   应用侧的遍历会立即短路（见 `CustomFont`）。
+ *   应用侧的遍历会立即短路（见 CustomFont）。
  */
 object FontStyle {
 
@@ -69,7 +70,7 @@ object FontStyle {
     // ==================== 加载 ====================
 
     /**
-     * 取当前自定义字体；未启用或加载失败返回 `null`（调用方据此短路，退回系统字体）。
+     * 取当前自定义字体；未启用或加载失败返回 null（调用方据此短路，退回系统字体）。
      *
      * 结果有进程级缓存：正常路径下每个进程只解析一次字体文件。
      */
@@ -115,23 +116,43 @@ object FontStyle {
     // ==================== 安装与清除 ====================
 
     /**
-     * 安装用户选中的字体文件：拷进私有目录 → 校验 → 落盘路径。
+     * 安装用户选中的字体文件（SAF / 文件选择器给的 Uri）：校验 → 拷进私有目录 → 落盘路径。
      *
      * **必须在子线程调用**（拷贝可能几 MB）。
      *
-     * @return `null` 表示成功；否则返回中文失败原因，供 UI 直接展示。
+     * @return null 表示成功；否则返回中文失败原因，供 UI 直接展示。
      */
     fun install(context: Context, uri: Uri): String? {
         val header = readHeader(context, uri) ?: return UiText.of("无法读取该文件")
+        return installChecked(context, header) { context.contentResolver.openInputStream(uri) }
+    }
+
+    /**
+     * 同上，但来源是一个本地文件。自带文件管理器拿到的是 File 而不是 SAF Uri，
+     * 走这条重载少一层 Uri 往返，外置卡 / OTG 上的字体也能直接装。
+     *
+     * **必须在子线程调用**。
+     */
+    fun install(context: Context, file: File): String? {
+        if (!file.isFile) return UiText.of("无法读取该文件")
+        val header = readHeader(file) ?: return UiText.of("无法读取该文件")
+        return installChecked(context, header) { file.inputStream() }
+    }
+
+    /**
+     * 校验过文件头之后真正落盘：体积上限、原子换名、写入门面都在这里。
+     * 两个 install 入口共用，避免两份拷贝逻辑日后慢慢走偏。
+     */
+    private fun installChecked(context: Context, header: ByteArray, openStream: () -> InputStream?): String? {
         val reject = rejectReason(header)
         if (reject != null) return reject
 
         val target = fontFile(context)
         target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "$FILE_NAME.tmp")
+        val temp = File(target.parentFile, FILE_NAME + ".tmp")
 
         try {
-            val size = context.contentResolver.openInputStream(uri)?.use { input ->
+            val size = openStream()?.use { input ->
                 temp.outputStream().use { output -> input.copyTo(output) }
             } ?: return UiText.of("无法读取该文件")
             if (size <= 0L) return UiText.of("文件为空")
@@ -158,27 +179,36 @@ object FontStyle {
     /** 删除已安装的字体并回到系统字体。 */
     fun clear(context: Context) {
         fontFile(context).delete()
-        File(fontFile(context).parentFile, "$FILE_NAME.tmp").delete()
+        File(fontFile(context).parentFile, FILE_NAME + ".tmp").delete()
         AppearanceManager.clearFontPath()
     }
 
     // ==================== 校验（纯函数，可单测） ====================
 
-    /** 读文件头 4 字节。 */
+    /** 读文件头 4 字节（SAF Uri）。 */
     private fun readHeader(context: Context, uri: Uri): ByteArray? = try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val buf = ByteArray(4)
-            val read = input.read(buf)
-            if (read < 4) null else buf
-        }
+        context.contentResolver.openInputStream(uri)?.use { input -> readMagic(input) }
     } catch (e: Throwable) {
         null
+    }
+
+    /** 读文件头 4 字节（本地文件）。 */
+    private fun readHeader(file: File): ByteArray? = try {
+        file.inputStream().use { input -> readMagic(input) }
+    } catch (e: Throwable) {
+        null
+    }
+
+    private fun readMagic(input: InputStream): ByteArray? {
+        val buf = ByteArray(4)
+        val read = input.read(buf)
+        return if (read < 4) null else buf
     }
 
     /**
      * 文件头校验：是否为 Android 能解析的字体。
      *
-     * @return `null` 表示看起来是合法字体；否则返回中文拒绝原因。
+     * @return null 表示看起来是合法字体；否则返回中文拒绝原因。
      */
     fun rejectReason(header: ByteArray?): String? {
         if (header == null || header.size < 4) return UiText.of("文件不是字体（内容太短）")
@@ -194,10 +224,10 @@ object FontStyle {
 
     /**
      * 支持的字体文件魔数：
-     * - `00 01 00 00`：TrueType
-     * - `4F 54 54 4F`（"OTTO"）：OpenType/CFF
-     * - `74 72 75 65`（"true"）：Apple TrueType
-     * - `74 74 63 66`（"ttcf"）：字体集合
+     * - 00 01 00 00：TrueType
+     * - "OTTO"：OpenType/CFF
+     * - "true"：Apple TrueType
+     * - "ttcf"：字体集合
      */
     private fun isSupportedMagic(h: ByteArray): Boolean {
         fun at(i: Int) = h[i].toInt() and 0xFF

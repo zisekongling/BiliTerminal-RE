@@ -256,6 +256,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.StorageActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.file.FileBrowserActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.settings.TutorialManagerActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.TodoListActivity" android:exported="true" android:permission="android.permission.DUMP"
