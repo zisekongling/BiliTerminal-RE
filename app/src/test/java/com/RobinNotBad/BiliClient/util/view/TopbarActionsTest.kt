@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.util.view
 
 import com.RobinNotBad.BiliClient.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
@@ -17,8 +18,14 @@ class TopbarActionsTest {
     }
 
     @Test
-    fun placementOf_圆屏落到标题行() {
-        assertEquals(TopbarActions.Placement.TITLE_ROW, TopbarActions.placementOf(true))
+    fun placementOf_圆屏落到标题下方() {
+        assertEquals(TopbarActions.Placement.BELOW_TITLE, TopbarActions.placementOf(true))
+    }
+
+    /** 两档落点必须互斥：圆屏不许再回到时钟那一条线上，方屏也不许到标题下面去。 */
+    @Test
+    fun placementOf_两档互不重叠() {
+        assertNotEquals(TopbarActions.placementOf(true), TopbarActions.placementOf(false))
     }
 
     @Test
@@ -35,5 +42,24 @@ class TopbarActionsTest {
     @Test
     fun titleAnchorOf_都没显示时还给时钟() {
         assertEquals(R.id.timeText, TopbarActions.titleAnchorOf(subVisible = false, shareVisible = false))
+    }
+
+    /** 方屏下两颗按钮排在同一条线上，分享就在胶囊左边，维持原本的排队顺序。 */
+    @Test
+    fun shareAnchorOf_方屏且胶囊在显示时排在胶囊左边() {
+        assertEquals(R.id.btn_sub, TopbarActions.shareAnchorOf(roundMode = false, subVisible = true))
+    }
+
+    /** 圆屏下胶囊已经另起一行居中，分享必须留在时钟那一行，不跟着下移。 */
+    @Test
+    fun shareAnchorOf_圆屏一律钉在时钟上() {
+        assertEquals(R.id.timeText, TopbarActions.shareAnchorOf(roundMode = true, subVisible = true))
+        assertEquals(R.id.timeText, TopbarActions.shareAnchorOf(roundMode = true, subVisible = false))
+    }
+
+    /** 胶囊隐藏（状态查不到时的降级）时，方屏的分享也要退到时钟左侧，不能锚在一颗 GONE 的按钮上。 */
+    @Test
+    fun shareAnchorOf_方屏胶囊隐藏时退到时钟() {
+        assertEquals(R.id.timeText, TopbarActions.shareAnchorOf(roundMode = false, subVisible = false))
     }
 }

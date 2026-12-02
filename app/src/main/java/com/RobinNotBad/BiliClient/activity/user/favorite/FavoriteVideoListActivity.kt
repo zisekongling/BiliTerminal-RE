@@ -193,8 +193,9 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 缺了就没有任何一项分享能落地，按钮保持隐藏（不显示没有依据的入口）。
      *
      * <p>activity_simple_refresh 被设置页/历史/下载/关注等大量列表页共用，所以布局里 btn_share
-     * 默认 gone，由这里打开；标题的右边界交给 TopbarActions.anchorTitle 统一让给最靠左的可见
-     * 按钮（本页订阅胶囊排在分享左边，两个都开时标题让给胶囊）。
+     * 默认 gone，由这里打开；落点交给 TopbarActions.layoutTopbar 统一算——标题的右边界让给最靠左
+     * 的可见按钮（本页订阅胶囊排在分享左边，两个都开时标题让给胶囊），分享本身钉在时钟那一行，
+     * 不跟着圆屏下挪到第二行的胶囊走。
      *
      * <p>点击与长按都在按钮上消费掉：顶栏整行挂着 setTopbarExit 的点击和「长按回菜单」，
      * 不 return true 就会连页面一起关掉 / 被弹回主页。
@@ -205,7 +206,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         button.visibility = View.VISIBLE
         button.setOnClickListener { showSharePanel() }
         button.setOnLongClickListener { true }
-        TopbarActions.anchorTitle(this)
+        TopbarActions.layoutTopbar(this)
     }
 
     /**
