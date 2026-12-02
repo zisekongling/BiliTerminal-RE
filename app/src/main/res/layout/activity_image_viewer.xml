@@ -46,8 +46,8 @@
 
     <!--
         底部两枚角标的位置是反馈 #280 定下的：页数在左下、下载在右下（26.11.23 之前是反的）。
-        圆屏适配不再把页数搬进顶栏，标题恒为「图片查看」，只在 ImageViewerActivity 里把两者
-        按内接正方形往里收。
+        圆屏适配另走一支：页数顶进顶栏标题、下载键挪到底部正中（26.12.02 按用户要求回退到
+        b2590a03 的做法），方屏保持这里的左右排布。
     -->
     <ImageButton
         android:contentDescription="@string/a11y_image_viewer_download"
