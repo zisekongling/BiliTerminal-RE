@@ -2533,6 +2533,16 @@
 
 - **26.11.29 伪装计算器字号跟着屏幕高度自适应（反馈 #329「按钮过小且数字被遮挡」）**：布局 `activity_disguise_calculator.xml` 纯静态切比例（display `weight 1.1` / keypad `weight 3.6` 五五分五行），字号全写死在 `styles_disguise.xml`（数字 19sp / 运算符 20sp / 功能键 17sp），所以屏越小每行越挤——反馈者那档 450×450 密集屏上单行只剩 ~33dp，19sp 的字顶出按键被裁一截。**修法**：新增纯函数 `activity/disguise/CalculatorTextScale.kt`（`fit(rowHeightPx, density)`，以「单行 44dp」为设计基准，**只缩不放**，下限 0.7），`CalculatorDisguiseActivity.fitTextSizes()` 用 `addOnLayoutChangeListener` 在键盘高度变化时套用；原始字号缓存在 `baseTextSizes`（每次乘在原始值上，重复触发不会累积），三档字号的相对关系不变。大屏 `scale=1.0` 时直接 `return`，一个像素都不动。**L0（26.11.29 本机实测）**：`:app:assembleDebug` + 两 flavor `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿，standard **3660 用例 / 0 失败**（含新增 `CalculatorTextScaleTest` 7 例：基准不缩 / 宽松不放大 / 按比例缩 / 极端屏夹 0.7 / 非法入参返回 1 / 系数与密度无关 / 用户那档屏缩完 19sp 仍 ≥13sp）。**L1（MuMu，2160×3840px @ 960dpi = 360×640dp）**：键位 `510×563`（与改动前逐像素一致，证明大屏无回归），`input tap` 点数字键 7 后 display 从 `0` 变 `7`（可交互）。**未验证（L2，依据是画面）**：225dp 级小屏上的实际观感——数字是否不再被裁、0.7 倍下限是否仍可按准。**踩坑记录**：MuMu 上用 `wm size` 做分辨率 override 会让本布局测量崩塌（display 吃满全屏、所有按键 bounds 全 `[0,0][0,0]`，与圆屏留白读的是物理屏幕尺寸而非 override 后的尺寸有关），小屏行为只能靠单测覆盖；这条坑已收进 [`agent-test-guide.md`](agent-test-guide.md) §6。
 
+- **26.12.01 缓存文件夹页「视频数」不再逐个 stat（反馈 #211 的第三轮优化）**：用户（OPPO Watch 3 Pro / Android 11，**没有 `MANAGE_EXTERNAL_STORAGE`**）报了 3 周「点开缓存卡 5~7 秒、点开文件夹收纳卡 10 秒、进夹还要等，一共三次」。前两轮上游已做了「文件夹入口独立成页」「缓存页自动刷新开关 + 进程内快照」「耗时操作改后台线程」，但用户反馈「开关一直开着也没用」。
+  - **为什么开关没用（本轮查清的）**：`FolderPagePrefs.AUTO_REFRESH` 的键名在设置页与读取端一致、能正常落盘，问题不在开关本身——两个页面的快照表（`LocalListActivity.scanSnapshots` / `LocalFolderListActivity.rowsSnapshots`）都是**进程内静态表**，冷启动后是空的，所以「缓存页 → 文件夹收纳 → 夹页」这条路径上**每个页面首次进入必然真算一遍**，用户说的「三次等待」正是这三段。后端线程化只保证不卡主线程，没减少总耗时。
+  - **本轮改掉的真正大头**：`LocalFolderListActivity.countExistingTitles` 为每行的「视频数」逐个标题做 `File.isDirectory`——每个标题最多 3 次（`CachePathResolver.videoDirCandidates` 的三条候选）+ 每个外部缓存根各 1 次。缓存几百条就是上千次 stat，而没全盘权限时每次 stat 都要过 MediaProvider，单次毫秒级，累计即用户说的 10 秒。
+  - **改法**：新增 `util/CacheTitleExistence.kt`（纯 JVM 可测）。关键在于 `videoDirCandidates` 的三条候选**全都是缓存根的直接子目录**（`directChildOf` 只取媒体文件路径第一段，另两条是「根/清洗后标题」「根/原始标题」），所以一个根下有哪些条目 `list()` 一次就够，判存在退化成 Set 查表。**命中之后仍补一次 `isDirectory`**——`list()` 不区分文件与目录，只有命中才补，未命中（绝大多数）零 stat，语义与重构前完全一致。`File.list()` 因权限返回 null 时退回逐条 stat 的老路，不会把条目误判成不存在。`LocalFolderListActivity.existsVideoDir` 删除，调用点改走新对象。
+  - **L0（26.12.01 本机）**：`:app:assembleDebug` 双 flavor 通过；两 flavor 各 **348 套件 / 3825 用例 / 0 失败 0 错误**（基线 3818，+7 = 新增 `CacheTitleExistenceTest`）；markdownlint 0 错误。7 例覆盖：根下存在的才算数 / 同名普通文件不算目录 / 外部根同名目录也算 / 标题清洗后才匹配外部根 / 标题带分隔符落到更深一层仍能找到 / 空集合返回 0 / 根目录不存在返回 0。
+  - **L1（26.12.01 本机，MuMu 2160×3840@960dpi）**：手工在缓存根造 `.folders_info.json`（一个夹「测试夹」，标题 `标题A` / `标题B` / `标题C不存在`）+ 只建前两个目录 → 文件夹页显示「**2 个视频**」，证明新判定在真实文件系统上既数得对、也没把不存在的算进去。同轮验证了下面那条 W 级日志真的能输出（`文件夹页 真重算 耗时=114ms 行数=1`）。
+  - **可观测性（一并改）**：反馈 #368 里用户按要求发来了日志，但**一条缓存页记录都没有**——`Logu.i` 是 info 级，客户端上报只带 W/E（`Logu.w` 不检查开关）。所以把三条关键耗时改成 **W 级**并带毫秒数：`进入缓存页`（含 `reusedSnapshot`、条目数、夹数）、`loadData 耗时`、`文件夹页 {复用快照|真重算} 耗时`（`logFolderPageCost`）。每次进页面至多两条，不刷屏。下次再有人报「缓存页慢」，日志里直接有数字，不用靠猜。
+  - **未验证（L2，交人工）**：没有 `MANAGE_EXTERNAL_STORAGE` 的真机上，文件夹页进入耗时是否从「10 秒级」降到「可感知内」——本机模拟器有全盘权限，复现不出那档延迟。**验证方法**：发版后请 #211 / #366 的反馈者复测，日志里直接看 `文件夹页 … 耗时=…ms`。
+  - **没做（记在案）**：快照落盘（跨进程复用）能让冷启动也秒开，但要给 `ScanSnapshot`（含 `List<LocalVideo>`）手写序列化，改动面比本轮大，留作下一步。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）

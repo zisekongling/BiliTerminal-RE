@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.video.local
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +16,7 @@ import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter.FolderRow
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePathResolver
+import com.RobinNotBad.BiliClient.util.CacheTitleExistence
 import com.RobinNotBad.BiliClient.util.CacheTreeSignature
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
@@ -186,6 +188,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         if (isFinishing || isDestroyed) return
         setRefreshing(true)
         folderTasks.refresh {
+            val startedAt = SystemClock.elapsedRealtime()
             val root = FileUtil.getVideoDownloadPath()
             // 指纹在重算之前取：算的过程中才发生的改动会让它偏掉，下次进来宁可再算一遍
             val signature = CacheTreeSignature.of(root)
@@ -208,6 +211,7 @@ class LocalFolderListActivity : RefreshListActivity() {
                         MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint))
                     }
                 }
+                logFolderPageCost("复用快照", startedAt, snapshot.rows.size)
             } else {
                 val computed = buildRows(root)
                 synchronized(rowsSnapshots) {
@@ -226,6 +230,7 @@ class LocalFolderListActivity : RefreshListActivity() {
                     bindList(computed)
                     setRefreshing(false)
                 }
+                logFolderPageCost("真重算", startedAt, computed.size)
             }
         }
     }
@@ -233,6 +238,19 @@ class LocalFolderListActivity : RefreshListActivity() {
     override fun onDestroy() {
         folderTasks.close()
         super.onDestroy()
+    }
+
+    /**
+     * 文件夹页每次进页面的耗时，**W 级**（反馈 #368：用户上报的日志只收 W/E，info 进不去，
+     * 之前用户发来的日志里一条缓存页记录都没有，性能问题只能靠猜）。
+     *
+     * 只在每次进页面记一条，不要往这条路径上加更多 W 级日志。
+     */
+    private fun logFolderPageCost(how: String, startedAt: Long, rowCount: Int) {
+        Logu.w(
+            "cache-page",
+            "文件夹页 $how 耗时=${SystemClock.elapsedRealtime() - startedAt}ms 行数=$rowCount"
+        )
     }
 
     /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。[root] 由调用方取好，避免与指纹用的不是同一个根。 */
@@ -269,8 +287,10 @@ class LocalFolderListActivity : RefreshListActivity() {
      * 白名单与夹页扫描用的是同一份：本机记录 `FolderManager.getFolderVideos(name)` ∪ 各外部缓存根
      * `CacheMigrator.folderIndex(ext)` 里夹名等于 [folderName] 的标题——夹页
      * （`LocalListActivity.folderScanTitles`）正是按这份集合去扫目录，所以这里数出来的就是
-     * 「点进去能看到的条数」。只做目录存在性判断（每个标题几次 stat），不读 `.video_meta.json`，
-     * 本页保持原来的「不扫盘」口径。
+     * 「点进去能看到的条数」。只做目录存在性判断，不读 `.video_meta.json`，本页保持原来的「不扫盘」口径。
+     *
+     * 判定本身交给 [CacheTitleExistence]：它把「每个标题 × 每条候选路径」的上千次 stat
+     * 压成「每个根 list() 一次 + 命中项补一次类型确认」（反馈 #211 那 10 秒的来源）。
      *
      * 已知取舍：目录还在、但里面的成品被删光的残骸仍会被数进去（夹页不显示它），与 #211
      * 白名单的取舍同源——宁可数字少算一点点，也不为此把整盘扫一遍。
@@ -286,24 +306,7 @@ class LocalFolderListActivity : RefreshListActivity() {
                 if (name == folderName) titles.add(title)
             }
         }
-        if (titles.isEmpty()) return 0
-        var count = 0
-        for (title in titles) {
-            if (existsVideoDir(root, externalRoots, title)) count++
-        }
-        return count
-    }
-
-    /** [title] 这个条目在任一候选位置有目录就算在。 */
-    private fun existsVideoDir(root: File, externalRoots: List<File>, title: String): Boolean {
-        for (path in CachePathResolver.videoDirCandidates(root.path, title)) {
-            if (File(path).isDirectory) return true
-        }
-        val normalized = FileUtil.stringToFile(title)
-        for (ext in externalRoots) {
-            if (File(ext, normalized).isDirectory) return true
-        }
-        return false
+        return CacheTitleExistence.countExisting(root, externalRoots, titles)
     }
 
     private fun bindList(computed: List<FolderRow>) {
