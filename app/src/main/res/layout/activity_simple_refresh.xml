@@ -26,17 +26,40 @@
             android:textStyle="bold"
             app:drawableStartCompat="@drawable/arrow_back" />
 
-        <!-- 26.11.23：顶栏右侧「分享」入口。**默认 gone**——activity_simple_refresh 被设置页/历史/
-             下载/关注等大量列表页共用，只有收藏夹详情页在代码里打开它（并同步把 pageName 的
-             toStartOf/toLeftOf 改指向本按钮）。若在 XML 里就让 pageName 指过来，别的页面按钮是 GONE、
-             锚点宽度为 0，标题会被拉到时钟底下。 -->
+        <!-- 26.12.02：顶栏右侧「订阅」胶囊（合集详情 / 收藏夹详情）。同样**默认 gone**，由
+             util/view/TopbarActions.showPill 打开并选位置：方屏贴在时钟左边，圆屏落到标题那一行的
+             右端（圆屏下时钟被居中挪到上一行，锚在时钟左边会压住标题）。
+             与灵动岛的边界：灵动岛只接管那颗时钟，这里绝不占用时钟本身的位置、不改标题 topMargin。 -->
         <TextView
-            android:id="@+id/btn_share"
+            android:id="@+id/btn_sub"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerVertical="true"
             android:layout_toStartOf="@id/timeText"
             android:layout_toLeftOf="@id/timeText"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/topbar_pill"
+            android:gravity="center"
+            android:minHeight="18dp"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="1dp"
+            android:text="@string/text_sub_toggle_subscribe"
+            android:textColor="@color/colorPrimary"
+            android:textSize="@dimen/action_bar_text"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <!-- 26.11.23：顶栏右侧「分享」入口。**默认 gone**——activity_simple_refresh 被设置页/历史/
+             下载/关注等大量列表页共用，只有收藏夹详情页在代码里打开它。锚在订阅胶囊左边排队，
+             标题的右边界由 TopbarActions.anchorTitle 统一让给最靠左的那颗按钮（GONE 的锚点宽度为 0，
+             若在 XML 里就让 pageName 指过来，别的页面标题会被拉到时钟底下）。 -->
+        <TextView
+            android:id="@+id/btn_share"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@id/btn_sub"
+            android:layout_toLeftOf="@id/btn_sub"
             android:layout_marginEnd="4dp"
             android:background="?android:attr/selectableItemBackground"
             android:paddingHorizontal="6dp"
@@ -287,32 +310,6 @@
                 android:paddingVertical="@dimen/action_bar_padding_v"
                 android:background="?attr/selectableItemBackground"
                 android:text="@string/text_activitysimplerefresh_01"
-                android:textSize="@dimen/action_bar_text"
-                android:textColor="?android:attr/textColorSecondary" />
-
-        </LinearLayout>
-
-        <!-- 订阅条：默认隐藏。别人的收藏夹内容页 / 视频合集详情页才会点亮，
-             一个按钮在「订阅 / 已订阅（点击取消）」之间切换。自己的内容不显示。 -->
-        <LinearLayout
-            android:id="@+id/subBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="@dimen/activity_padding_horizontal"
-            android:paddingVertical="2dp"
-            android:orientation="horizontal"
-            android:visibility="gone"
-            tools:visibility="visible">
-
-            <TextView
-                android:id="@+id/subToggle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:minHeight="@dimen/action_bar_min_height"
-                android:paddingVertical="@dimen/action_bar_padding_v"
-                android:background="?attr/selectableItemBackground"
-                android:text="@string/text_sub_toggle_subscribe"
                 android:textSize="@dimen/action_bar_text"
                 android:textColor="?android:attr/textColorSecondary" />
 

@@ -11,7 +11,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.RelativeLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
@@ -44,6 +43,7 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
+import com.RobinNotBad.BiliClient.util.view.TopbarActions
 
 class FavoriteVideoListActivity : RefreshListActivity() {
 
@@ -193,8 +193,8 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 缺了就没有任何一项分享能落地，按钮保持隐藏（不显示没有依据的入口）。
      *
      * <p>activity_simple_refresh 被设置页/历史/下载/关注等大量列表页共用，所以布局里 btn_share
-     * 默认 gone，由这里打开，并把 pageName 的 toStartOf / toLeftOf 从 timeText 改指向它——
-     * GONE 的锚点宽度为 0，若在 XML 里就让 pageName 指过去，别的页面标题会被拽到右边缘与时钟重叠。
+     * 默认 gone，由这里打开；标题的右边界交给 TopbarActions.anchorTitle 统一让给最靠左的可见
+     * 按钮（本页订阅胶囊排在分享左边，两个都开时标题让给胶囊）。
      *
      * <p>点击与长按都在按钮上消费掉：顶栏整行挂着 setTopbarExit 的点击和「长按回菜单」，
      * 不 return true 就会连页面一起关掉 / 被弹回主页。
@@ -205,13 +205,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         button.visibility = View.VISIBLE
         button.setOnClickListener { showSharePanel() }
         button.setOnLongClickListener { true }
-        val pageName = findViewById<View>(R.id.pageName) ?: return
-        val params = pageName.layoutParams as? RelativeLayout.LayoutParams ?: return
-        params.removeRule(RelativeLayout.START_OF)
-        params.removeRule(RelativeLayout.LEFT_OF)
-        params.addRule(RelativeLayout.START_OF, R.id.btn_share)
-        params.addRule(RelativeLayout.LEFT_OF, R.id.btn_share)
-        pageName.layoutParams = params
+        TopbarActions.anchorTitle(this)
     }
 
     /**
@@ -279,25 +273,27 @@ class FavoriteVideoListActivity : RefreshListActivity() {
 
     // ==================== 订阅（只读收藏夹） ====================
 
-    /** 订阅条按钮；只在「别人的收藏夹 + 已登录 + 拿得到 media_id」时创建 */
+    /** 顶栏订阅胶囊；只在「别人的收藏夹 + 已登录 + 拿得到 media_id」时创建 */
     private var subToggle: TextView? = null
     private var isSubscribed = false
 
     /**
      * 别人的收藏夹可以「订阅」。
      *
-     * <p>当前是否已订阅查 `x/v3/fav/folder/info` 的 `fav_state`（1=已订阅）。
-     * 查询失败（未登录/接口异常）时**整条隐藏**——宁可没有入口，也不要显示一个
+     * <p>当前是否已订阅查 x/v3/fav/folder/info 的 fav_state（1=已订阅）。
+     * 查询失败（未登录/接口异常）时**整个隐藏**——宁可没有入口，也不要显示一个
      * 与实际状态不符的按钮让用户点出服务端错误。
+     *
+     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏贴标题那一行右端，
+     * 不占用灵动岛接管的时钟位置。
      */
     private fun setupSubscribeBar() {
         if (!readOnly || mediaId <= 0) return
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) return
 
-        findViewById<View>(R.id.subBar).visibility = View.VISIBLE
-        subToggle = findViewById<TextView>(R.id.subToggle).also { toggle ->
-            toggle.text = getString(R.string.text_sub_toggle_loading)
-            toggle.setOnClickListener { onToggleSubscribe() }
+        subToggle = findViewById<TextView>(R.id.btn_sub).also { pill ->
+            pill.text = getString(R.string.text_sub_toggle_loading)
+            TopbarActions.showPill(this, pill) { onToggleSubscribe() }
         }
 
         CenterThreadPool.run {
@@ -309,22 +305,20 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                         isSubscribed = res.second == 1
                         updateSubToggle()
                     } else {
-                        findViewById<View>(R.id.subBar).visibility = View.GONE
+                        TopbarActions.hidePill(this@FavoriteVideoListActivity)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    findViewById<View>(R.id.subBar).visibility = View.GONE
+                    TopbarActions.hidePill(this@FavoriteVideoListActivity)
                 }
             }
         }
     }
 
     private fun updateSubToggle() {
-        subToggle?.text = getString(
-            if (isSubscribed) R.string.msg_sub_subscribed else R.string.text_sub_toggle_subscribe
-        )
+        TopbarActions.setSubscribed(this, subToggle, isSubscribed)
     }
 
     private fun onToggleSubscribe() {

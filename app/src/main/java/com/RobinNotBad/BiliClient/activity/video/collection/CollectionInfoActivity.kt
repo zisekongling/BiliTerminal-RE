@@ -34,6 +34,7 @@ import com.RobinNotBad.BiliClient.util.subscriptionErrorText
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.TopbarActions
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
@@ -179,11 +180,14 @@ class CollectionInfoActivity : RefreshListActivity() {
     private var seasonId = 0L
 
     /**
-     * 合集详情页的「订阅 / 已订阅」条。
+     * 合集详情页的「订阅 / 已订阅」胶囊（顶栏右侧，26.12.02 取代原先那条件整行的灰字）。
      *
-     * <p>订阅的是**视频合集**（`season_id` = `ugc_season.id`），接口
-     * `x/v3/fav/season/fav`；状态查 `x/space/fav/season/list` 的 `info.fav_state`。
-     * 自己的合集、未登录、拿不到 season_id 时不显示。
+     * <p>订阅的是**视频合集**（season_id = ugc_season.id），接口 x/v3/fav/season/fav；
+     * 状态查 x/space/fav/season/list 的 info.fav_state。自己的合集、未登录、拿不到
+     * season_id 时不显示。
+     *
+     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏贴标题那一行右端，
+     * 不占用灵动岛接管的时钟位置。
      */
     private fun setupSubscribeBar(collection: Collection) {
         seasonId = collection.id.toLong()
@@ -192,10 +196,9 @@ class CollectionInfoActivity : RefreshListActivity() {
         if (myMid == 0L) return
         if (collection.mid == myMid) return
 
-        findViewById<View>(R.id.subBar).visibility = View.VISIBLE
-        subToggle = findViewById<TextView>(R.id.subToggle).also { toggle ->
-            toggle.text = getString(R.string.text_sub_toggle_loading)
-            toggle.setOnClickListener { onToggleSubscribe() }
+        subToggle = findViewById<TextView>(R.id.btn_sub).also { pill ->
+            pill.text = getString(R.string.text_sub_toggle_loading)
+            TopbarActions.showPill(this, pill) { onToggleSubscribe() }
         }
 
         CenterThreadPool.run {
@@ -207,22 +210,20 @@ class CollectionInfoActivity : RefreshListActivity() {
                         isSubscribed = res.second == 1
                         updateSubToggle()
                     } else {
-                        findViewById<View>(R.id.subBar).visibility = View.GONE
+                        TopbarActions.hidePill(this@CollectionInfoActivity)
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    findViewById<View>(R.id.subBar).visibility = View.GONE
+                    TopbarActions.hidePill(this@CollectionInfoActivity)
                 }
             }
         }
     }
 
     private fun updateSubToggle() {
-        subToggle?.text = getString(
-            if (isSubscribed) R.string.msg_sub_subscribed else R.string.text_sub_toggle_subscribe
-        )
+        TopbarActions.setSubscribed(this, subToggle, isSubscribed)
     }
 
     private fun onToggleSubscribe() {
