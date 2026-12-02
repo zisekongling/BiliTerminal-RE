@@ -282,6 +282,21 @@ object OptionalFeatures {
     }
 
     /**
+     * 大会员详情页：让私有侧在 [container] 里装「权益与福利」区（权益清单、大积分、卡券包）。
+     *
+     * 返回私有侧是否接手；没接手（没有 private/ 或加载失败）时调用方保留自己那段简单福利列表。
+     */
+    fun attachVipRights(activity: Activity, container: ViewGroup): Boolean {
+        return try {
+            holder?.getMethod("attachVipRights", Activity::class.java, ViewGroup::class.java)
+                ?.invoke(null, activity, container) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "attachVipRights failed: " + e.message)
+            false
+        }
+    }
+
+    /**
      * 番剧详情页加载完成：让私有侧异步预热片源（“点播放时立刻能播”）。
      *
      * [hasVipEpisode] 为 false 时调用方根本不会调（没有会员集就不需要备用源）；私有侧自己再判账号态。

@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.02 大会员详情页加「权益与卡券」区（可选功能挂点，公开侧只留容器与门面）**：用户要求「可直接做的能否直接做了」「做到-我的-大会员详情里」，于是不新开菜单项，全部塞进已有的大会员详情页。
+  - **公开侧四处改动**：`activity/user/VipActivity.kt` 在 `asyncInflate` 之后调 `OptionalFeatures.attachVipRights(this, findViewById(R.id.vipRightsSection))`，返回 `true` 时跳过原来那段写死的 9 类福利列表（条件改成 `!rightsAttached && ...`）；`res/layout/activity_vip.xml` 在旧 `privilegeSection` 之后加一个 `gone` 的空 `LinearLayout`（`@+id/vipRightsSection`）；`util/OptionalFeatures.kt` 新增 `attachVipRights(Activity, ViewGroup): Boolean`（反射私有实现，取不到就 `Logu.w` 并返回 `false`）。
+  - **实现全在私有仓**，链路、字段口径、领取判据与取舍见 `private/README.md`「大会员权益与卡券（26.12 新增）」一节；按仓库规则这部分不进公开仓文档。
+  - **L0（26.12.02 本机实测）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（12s），standard / coexist 双 flavor 出包；**355 套件 / 3888 用例 / 0 失败 / 0 错误**。首轮唯一失败是签名测试把参数类型写成 `Context`（实际 `Activity`），改正后复跑全绿。另把 `private/` 整个移走再跑同一组任务，验证公开侧编译期不依赖私有类。
+  - **未验证（L2，交人工）**：①300×300 方屏上权益区三块（大积分 / 卡券行 / 权益清单）排布与按钮不截断；②够条件的券点领取→确认框→成功并刷新成「已领取」；③不够条件的按钮直接写缺什么、点了只弹原因不发请求；④已领观影券的「去使用」能进电影页；⑤大积分日限一次、次日恢复；⑥权益清单文案与网页版对得上；⑦没有可选功能时大会员页仍显示旧的 9 类福利列表、不出现空白块。
 - **26.12.02 修复反馈 #381「视频载入阶段重试 2 次后仍无法播放」：自动重试没换线路（bug）**：用户反馈「播放视频在载入视频阶段重试2次后仍无法播放，评论区与封面图片加载均正常」（OPPO OW20W2 / SDK 27 / 26.12.01）。
   - **日志读出的形状**：`f>onError | ijk-err>错误码：-10000 附加：0`，紧跟着 `kind=SOURCE_REJECTED what=-10000 extra=0 online=true live=false scheme=https host=upos-hz-mirrorakam.akamaized.net qn=16 登录=是`；19:13:55 / 57 / 59 三次（= 首播 + 两次自动重试）host 完全一致，19:15 用户手动再试三轮仍是同一台。即「重试确实发生了，但每次都打回同一台脏节点」。**19:16 之后**日志变成 `Unable to resolve host api.bilibili.com` / `bvc.bilivideo.com`，那是用户那边 DNS 掉了，与这批 -10000 是两件事，别混着修。
   - **根因**：`autoRetryAfterPlayerError` 只会重新调 `PlayerApi.getVideo`，而同一次 playurl 响应里本来就给备用线路（DASH 的 `backup_url`、durl 的 `backup_url`、番剧同理），`PlayerApi` 解析时也拿到了 `backupUrls`（原先只喂下载候选），**播放器侧根本没有这条通道**——于是 playurl 按 IP / 负载再分配时很容易还指回同一台，自动重试两次在脏节点上等于白试。
