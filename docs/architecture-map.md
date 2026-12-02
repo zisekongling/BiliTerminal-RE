@@ -1859,6 +1859,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **判据**：凡是「接口给的数值 → 直接当缩放/尺寸系数」的地方，先问一句「0 或缺失在这套数据里表示什么」。B 站正文样式字段普遍用 0 表示「不指定」，把它当真实值会得到尺寸 0 的隐形块。
 - **验证**：修复后同一控件变成 `12,204-372,43110`（高 42906px），截图可见正文正常排版；`app/src/test/java/com/RobinNotBad/BiliClient/model/OpusParagraphFontSizeTest.java` 4 例锁住 0 / 负数 / 17 / 24 四种输入。
 
+### 7.92 文章正文只有一条 TextView 通道，块级语义在适配器被拍平（26.12.02）
+
+- **症状**：图文动态 / 专栏里的标题、列表、代码、引用，看起来都是「一样大的灰字」。有序列表整块挤在一个 `TextView` 里用换行分隔，换行第二行顶到屏幕最左边；代码块没有等宽也没有底色。
+- **事实**：全仓**没有正文 WebView**（`grep WebView` 的 52 处全在 `CaptchaWebViewActivity` 登录验证码）。`app/src/main/java/com/RobinNotBad/BiliClient/adapter/article/OpusContentAdapter.kt:159-160` 除图片/分割线/投票/视频/链接卡外，**TEXT / HEADING / LIST / CODE / BLOCKQUOTE 全部 inflate 同一个 `R.layout.cell_article_textview`**。
+- **解析层其实保住了结构**：`OpusParagraph` 能区分 `para_type`（1 文字 / 2 图片 / 3 分割线 / 4 引用 / 5 列表 / 6 链接卡 / 7 代码 / 8 标题 / 99 嵌套），列表项带 `order` 与 `level`，段落带 `font_size` / `format.indent`。**丢的是「用起来」这一步**：`analyzeList` 只输出 `"N. "` / `"· "` 前缀，`item.level` 从不读取；`analyzeCode` 把 `code.content` 当普通文字返回。
+- **两个已知反例（都是「整块消失」）**：① `voteId == 0` 的链接卡在 `OpusContentAdapter.kt:462-464` 直接 `visibility = GONE`——真实数据里 `LINK_CARD_TYPE_COMMON` 与 `LINK_CARD_TYPE_EVA3_TOY` 属于此类，正文出现断口；② `TYPE_VIDEO`（:425-426）与 `TYPE_ARTICLE`（:428-429）是空实现，且没有解析器产出这两个 type（死分支）。
+- **HTML 兜底通道另有损**：`ArticleHtmlConverter` 对 `<li>` 不出符号（同一篇官方 38 个带符号项 → 我们 0 个）；代码正文在 `<pre codecontent="…">` 的**属性**里（`<code>` 是空的），读文本节点拿不到；`<figcaption>` 常为空，真图注在紧随的 `p.pgc-img-caption` 里，会被当正文段。
+- **官方网页的基线（量过，别过度设计）**：708px 一列、`p` 17px/行高 29px（1.7）、`h1` 19px + `font-weight 500`（只比正文大 2px）、`li` 17px/29px 且符号自绘、`pre` 12px 等宽浅底。**官方靠的是窄栏 + 大行高 + 弱块级强调，不是富文本。**
+- **判据**：文章型内容的补强优先做「把已有结构信息用到布局上」（行距、列表缩进、代码等宽、链接卡不消失），不要一上来引入 WebView 或富文本渲染器；任何新增留白先按 300×300 方屏与一屏圆屏算能放几行。完整审计与优先级清单见 [`docs/review/opus-article-layout-audit-2026-12-02.md`](review/opus-article-layout-audit-2026-12-02.md)。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

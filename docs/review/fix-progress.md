@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.02 图文动态 / 专栏正文排版能力审计（只读，未改代码）**：浏览器抓 8 篇原生图文动态（20 段）+ 3 篇专栏形态 opus（320 段）+ 15 篇真实专栏 HTML，JVM 跑同一份源码做两套解析对照，模拟器读控件树实测渲染，产出补强清单。
+  - **结论**：我们缺的不是 WebView 而是「块级语义」——全仓没有正文 WebView 通道，`OpusContentAdapter.kt:159-160` 把标题/列表/代码/引用全部 inflate 成同一个 13sp `cell_article_textview`。
+  - **实测最刺眼三处**：有序列表挤在同一个 TextView 里用 `\n` 连（高 332px）；无序列表只有「· 」前缀、无缩进无悬挂；代码块按普通正文排（无等宽、无底色、长行不横滚）。**另有一处信息丢失**：`voteId == 0` 的链接卡直接 `GONE`（真实数据 COMMON 4 + EVA3_TOY 1 全消失）。
+  - **HTML 兜底通道**：同一篇 cv15868378，官方渲染 38 个带符号列表项，我们 0 个；`<pre codecontent>` 的代码正文两套解析都读不到（正文在属性里，不在文本节点）。
+  - **交付**：[`docs/review/opus-article-layout-audit-2026-12-02.md`](opus-article-layout-audit-2026-12-02.md)，含 P0×4 / P1×4 / P2×3 与「明确不做」清单。**未实施任何一项**，等用户挑。
 - **26.12.02 修复反馈 #379「长文本动态无法显示」：font_size=0 被当成 0 号字缩放到 0（bug）**：反馈正文只有一句「长文本动态无法显示」，用户附图是动态「圓周率」——作者行、标题、收藏卡都在，**正文区一片空白**。
   - **复现（模拟器 emulator-5554，AVD rebili_watch37，384×384 / 320dpi / Android 17）**：`am start -a android.intent.action.VIEW -d "https://www.bilibili.com/opus/1276451820720357384"` 进 OpusInfoActivity，正文控件存在、`text` 就是那串 π，但 `dumpsys activity top` 显示 `MaterialTextView #7f090503 app:id/textView 12,204-372,207`——**布局高度 3px**（13sp 在 320dpi 下约 26px，连一行都放不下）。
   - **排查排除的三条**：①解析没丢——`OpusParagraph.analyzeText` 无任何长度截断、`OpusApi.analyzeParagraphs` 只在 trim 后为空时才丢段；②绑定没丢——`OpusContentAdapter` 直接 `textView.text = content`，`EmoteAnimBinder` / `StringUtil.setCopy/setLink` 都不改字号与高度；③不是圆屏裁剪——`RotaryRecyclerView` 只覆盖 `onGenericMotionEvent`（表冠），没有 onMeasure、不限子项高度，`cell_article_textview.xml` 也是 `wrap_content` 的裸 TextView。
