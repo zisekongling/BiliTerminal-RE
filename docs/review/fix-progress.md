@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.02 修复反馈 #379「长文本动态无法显示」：font_size=0 被当成 0 号字缩放到 0（bug）**：反馈正文只有一句「长文本动态无法显示」，用户附图是动态「圓周率」——作者行、标题、收藏卡都在，**正文区一片空白**。
+  - **复现（模拟器 emulator-5554，AVD rebili_watch37，384×384 / 320dpi / Android 17）**：`am start -a android.intent.action.VIEW -d "https://www.bilibili.com/opus/1276451820720357384"` 进 OpusInfoActivity，正文控件存在、`text` 就是那串 π，但 `dumpsys activity top` 显示 `MaterialTextView #7f090503 app:id/textView 12,204-372,207`——**布局高度 3px**（13sp 在 320dpi 下约 26px，连一行都放不下）。
+  - **排查排除的三条**：①解析没丢——`OpusParagraph.analyzeText` 无任何长度截断、`OpusApi.analyzeParagraphs` 只在 trim 后为空时才丢段；②绑定没丢——`OpusContentAdapter` 直接 `textView.text = content`，`EmoteAnimBinder` / `StringUtil.setCopy/setLink` 都不改字号与高度；③不是圆屏裁剪——`RotaryRecyclerView` 只覆盖 `onGenericMotionEvent`（表冠），没有 onMeasure、不限子项高度，`cell_article_textview.xml` 也是 `wrap_content` 的裸 TextView。
+  - **根因（浏览器实测数据坐实）**：该动态 `opus/detail` 只有 1 段 TEXT，单个 WORD 节点、words 长度 34307、**`font_size: 0`**。原 `OpusParagraph.java:253-256` 是 `int fontSize = word.optInt("font_size", 17); if (fontSize != 17) setSpan(new RelativeSizeSpan(fontSize/17f))`——0 不等于 17，于是 `RelativeSizeSpan(0f)`，**每个字形 size 与 advance 都是 0**，34307 位数字全塞进一行、行高≈0，正文等于隐形。B 站把 0 当作「跟随默认字号」，我们把它当成了 0 号字。
+  - **改法**：把判定抽成纯静态函数 `OpusParagraph.fontSizeScale(int)`——`fontSize <= 0 || fontSize == FONT_SIZE_BILI_DEFAULT` 返回 `1.0f`，否则 `fontSize * 1.0f / 17`；`analyzeText` 只负责在 `fontScale != 1.0f` 时挂 span。抽成纯函数是因为 `app/build.gradle:430-431` 只有 junit + org.json、没有 Robolectric，JVM 单测里构造 SpannableStringBuilder / RelativeSizeSpan 会抛 `Stub!`。
+  - **颜色分支刻意不动（决策）**：同一节点的 `color` 是 `var(--Ga9, #2F3238)` 这类 CSS 变量串，仍只认 `#` 开头因而被忽略。理由：这只是浅色主题色，另有 `dark_color` 字段；只认 color 会在深色主题下把正文画成看不见，忽略反而跟随当前主题，是更安全的降级。要做得对得按主题在 color / dark_color 之间选，属单独一项，未做。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/model/OpusParagraphFontSizeTest.java` 4 例——0 → 1.0、负数 → 1.0、17 → 1.0、专栏小标题 24 → 24/17（另验 2×默认 → 2.0）。
+  - **L0（26.12.02 本机实测）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（26s），standard / coexist 两个 debug 包均产出；**352 套件 / 3848 用例 / 0 失败 / 0 错误 / 0 跳过**（含本次新增的 4 例）。
+  - **L1（26.12.02 模拟器实测，已通过）**：同一个包、同一个 deep link，正文控件变成 `12,204-372,43110`（**高 42906px**），截图可见 3.14159… 正常排版；修复前同控件是 3px。
+  - **为什么先崩了一次构建**：模拟器（约 2GB）与 Gradle 守护进程抢物理内存，JVM 原生分配失败（`insufficient memory ... Out of Memory Error (arena.cpp:168)`），不是编译错误；先停模拟器再构建即通过。
+  - **未验证（L2，交人工）**：真机（反馈那台 FuRuiMi，SDK 27）上打开同一条动态，正文能正常滚动阅读；顺带看一眼专栏里 24 号小标题在真机上放大后仍不溢出。
 - **26.12.02 「合集详情 / 收藏夹详情」的订阅入口改成顶栏胶囊（用户需求）**：用户原话「手表订阅按钮又占地又丑的问题怎么解决」，附图是合集详情页——标题「‹ 合集详情」下面整整一行居中灰字「订阅」，横贯屏宽、无边框无提示，占了半屏的一条。
   - **为什么做**：原实现是 `activity_simple_refresh.xml` 里的 `subBar`(LinearLayout) + `subToggle`(TextView)，通栏 34dp、文字居中；在 213×213 的表盘上等于把「订阅」两个字放大挂在页面上，而顶栏右侧本来就有一块空位（分享按钮旁边）。
   - **口径（已问过用户，按答复做）**：走顶栏右侧的胶囊；**不进灵动岛**（`TopbarIsland` 接管时钟那套一行不改），但**必须与之兼容**——灵动岛开或关都不能被挤掉、不能被挪位置。

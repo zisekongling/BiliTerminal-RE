@@ -250,9 +250,9 @@ public class OpusParagraph {
                     }
 
                     //字体大小，使用的是相对大小，17号的字体在手表上还是太逆天了
-                    int fontSize = word.optInt("font_size", 17);
-                    if (fontSize != FONT_SIZE_BILI_DEFAULT) {
-                        float fontScale = fontSize * 1.0f / FONT_SIZE_BILI_DEFAULT;
+                    //font_size 缺失、0、负数都表示「跟随默认字号」，判定见 fontSizeScale（反馈 #379）
+                    float fontScale = fontSizeScale(word.optInt("font_size", FONT_SIZE_BILI_DEFAULT));
+                    if (fontScale != 1.0f) {
                         stringBuilder.setSpan(new RelativeSizeSpan(fontScale), startPosition, endPosition, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
 
@@ -287,6 +287,24 @@ public class OpusParagraph {
         }
 
         return stringBuilder;
+    }
+
+    /**
+     * B 站 {@code font_size} → 相对当前文本的字号缩放比例。
+     *
+     * <p>只有「正数且不等于默认 17」才需要缩放：线上真实数据里，整段三万多个字符的正文
+     * 可能带着 {@code font_size: 0}（反馈 #379 那条「圆周率」动态），B 站用它表示
+     * 「跟随默认字号」。旧实现把它当成「缩放到 0 倍」，于是每个字形的宽高都算成 0，
+     * 三万多字符全挤进一行、行高只剩几个像素，正文一个字都看不见。负数同理，没有意义。
+     *
+     * <p>专栏里的小标题是 {@code font_size: 24}，靠 24/17 ≈ 1.41 倍放大区分，这条不能动。
+     *
+     * <p>抽成纯静态方法是为了能在 JVM 单测里钉住——{@link RelativeSizeSpan} 与
+     * {@code SpannableStringBuilder} 在无 Robolectric 的单测环境里构造不出来。
+     */
+    public static float fontSizeScale(int fontSize) {
+        if (fontSize <= 0 || fontSize == FONT_SIZE_BILI_DEFAULT) return 1.0f;
+        return fontSize * 1.0f / FONT_SIZE_BILI_DEFAULT;
     }
 
     /**

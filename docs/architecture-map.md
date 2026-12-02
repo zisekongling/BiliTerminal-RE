@@ -1849,6 +1849,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **`setVolume` 打空不留痕**：`IjkPlayerBridge.setVolume` 对 `mediaPlayer == null` 静默丢弃，且没有补发机制——onPrepared 那一次没打上就永远停在 ijk 默认 1.0（满格）。所以 `play()` / `resume()` / `setActive(true)` 每次真正开始出声都 `reapplyVolumeGain()` 幂等补发一次。
 - **判据**：凡是「同一个字段既当显示值又当持久值」的地方，只要有一条分支按模式改了显示值，就会污染持久值——先找那条分支。
 
+### 7.91 `font_size: 0` 是「跟随默认字号」，不是 0 号字（26.12.02）
+
+- **症状**：反馈 #379「长文本动态无法显示」——动态「圓周率」的作者行、标题、收藏卡都在，**正文区一片空白**；同一 App 里其它动态、专栏正文显示正常。
+- **复现**：模拟器 `am start -a android.intent.action.VIEW -d "https://www.bilibili.com/opus/1276451820720357384"` 进 `OpusInfoActivity`，`dumpsys activity top` 里正文 `MaterialTextView app:id/textView 12,204-372,207`——**布局高度 3px**，而 13sp 在 320dpi 下约 26px。控件存在、`text` 就是那串 π，属于「内容在、画不出来」。
+- **根因**：该动态 `opus/detail` 只有一个 TEXT 段、单个 WORD 节点，`words` 长度 34307、**`font_size: 0`**。`OpusParagraph.analyzeText` 原来是 `int fontSize = word.optInt("font_size", 17); if (fontSize != 17) setSpan(new RelativeSizeSpan(fontSize / 17f))`——0 不等于 17，于是 `RelativeSizeSpan(0f)`，**每个字形 size 与 advance 都是 0**，三万多字符全塞进一行、行高约 0。B 站把 0 当作「跟随默认字号」，我们把它当成了 0 号字。
+- **规矩**：`font_size` 缺失、0、负数一律按默认字号处理，判定集中在纯函数 `OpusParagraph.fontSizeScale(int)`（`fontSize <= 0 || fontSize == FONT_SIZE_BILI_DEFAULT` → `1.0f`，否则按比例缩放）；`analyzeText` 只在 `fontScale != 1.0f` 时才挂 span。抽成纯函数是为了能在没有 Robolectric 的 JVM 单测里直接验（构造 `SpannableStringBuilder` / `RelativeSizeSpan` 会抛 `Stub!`）。
+- **顺手别踩的两个**：①这串「不可断行」的超长文本**不需要**额外截断——测量本身没问题，3px 完全由 0 号字造成；②同一节点的 `color` 常是 `var(--Ga9, #2F3238)` / `rgba(...)` 这类 CSS 变量串，现有实现只认 `#` 开头，**刻意保持忽略**（另给了 `dark_color`，只认 color 会在深色主题下把正文画成看不见）；要正确上色得按主题在 `color` / `dark_color` 之间选，属于单独一项。
+- **判据**：凡是「接口给的数值 → 直接当缩放/尺寸系数」的地方，先问一句「0 或缺失在这套数据里表示什么」。B 站正文样式字段普遍用 0 表示「不指定」，把它当真实值会得到尺寸 0 的隐形块。
+- **验证**：修复后同一控件变成 `12,204-372,43110`（高 42906px），截图可见正文正常排版；`app/src/test/java/com/RobinNotBad/BiliClient/model/OpusParagraphFontSizeTest.java` 4 例锁住 0 / 负数 / 17 / 24 四种输入。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
