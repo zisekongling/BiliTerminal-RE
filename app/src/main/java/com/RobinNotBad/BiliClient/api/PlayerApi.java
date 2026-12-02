@@ -843,6 +843,12 @@ public class PlayerApi {
         if (playerData.liveUrlCandidates != null && !playerData.liveUrlCandidates.isEmpty()) {
             intent.putStringArrayListExtra("live_url_candidates", playerData.liveUrlCandidates);
         }
+        // 点播的候选线路表（同一次 playurl 的主线路 + backup_url）也随 Intent 进播放器（反馈 #381）：
+        // 日志里连续 6 次 -10000 全落在同一台 akamai 上，而旧的重试只会「重新取流」——服务端再分配时
+        // 很容易还指回同一台。把这次取流自带的备用线路交给播放器，重试才有得换。
+        if (playerData.videoUrlCandidates != null && playerData.videoUrlCandidates.size() > 1) {
+            intent.putStringArrayListExtra("url_candidates", playerData.videoUrlCandidates);
+        }
         //番剧维度必须随 Intent 一起进播放器：缺了这三个值，播放器只能按投稿视频上报，
         //服务端的观看记录与续播进度都不会更新。放在这里而不是各调用点，是为了让
         //所有入口（详情页、历史列表、缓存列表等）都自动带上。

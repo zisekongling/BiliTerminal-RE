@@ -1800,6 +1800,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **引导里不给假选项**：直播没有「换清晰度」（地址来自直播接口排好的候选表，`switchLiveCandidate()` 才是等价动作），本地文件没有换档，单档视频换档还是同一个源。入口集合由 `PlayerErrorPolicy.guideActions(isOnline, isLive, qualityCount)` 统一决定，别在 Activity 里各判一遍。
 - **诊断日志只留地址轮廓**：诊断串由 `PlayerErrorPolicy.describeContext(...)` 生成（kind / what / extra / online / live / scheme / host / 是否 PCDN / 清晰度 / 登录态），**不写 query 值、签名串、Cookie**——播放地址是带签名的临时凭据，写进日志等于把它交出去；`hostOf()` 会剥掉 userinfo 与端口。
 
+- **26.12.02 补（反馈 #381）：光「重新取流」也不够——同一次 playurl 里就有备用线路，换线要排在重新取流前面**
+- **反馈现场**：同一个视频连续 6 次 `-10000`（`kind=SOURCE_REJECTED`），诊断串里的 host 从头到尾都是 `upos-hz-mirrorakam.akamaized.net`、`qn=16`；首播 + 两次自动重试（每约 2s 一次）+ 用户手动三轮，全打在同一台。**判据：连续几次 SOURCE_REJECTED 的 host 一模一样，就说明重试逻辑没换线路**，别再往「是不是没取到地址」上查。
+- **playurl 本来就给备用线路**：DASH 的 `video[]/audio[]`、durl 的 `durl[]`、番剧分段都给 `backup_url`；`PlayerApi` 解析时已经拿到（`backupUrls`），但原先只喂下载候选，**播放器侧没有这条通道**。现在三条链路都填 `PlayerData.videoUrlCandidates`，`buildTerminalPlayerIntent` 只在 `size() > 1` 时 `putStringArrayListExtra("url_candidates", ...)`——旧 Intent 没这张表时播放器拿到空表、行为退回原样，第三方链接 / 直播等入口不受影响。
+- **阶梯**（用户口径）：第 1 次自动重试**先换备用线路**（不用再请求一次 playurl），第 2 次才**重新取流**并按「避开本次已判死的 host」挑线。选线全在 `player/PlayerLineFailoverPolicy.kt`（纯函数、可单测）：`pickNext` 跳过空串与已试项、优先非死 host、兜底未试项；`pickAfterRefetch` 跳过死 host，全命中退回 0。
+- **死 host 只在 `SOURCE_REJECTED` 时记**：`NETWORK` 类可能只是本地断网，拉黑 host 会让恢复网络后也绕开它。死 host 只在**本次播放内**有效：切 P / 切清晰度 / 跳互动节点会清空「已试集合」，但保留死 host。
+- **换线前先探测，且探测不判生死**：`Range: bytes=0-0` 各取 1 字节、超时 2.5s、最多探 2 条；**探测请求头必须与真正播放同一份**（`PlayerActivity.headersFor(url)`，`MPPrepare` 已改用它）——少一个 `Referer` 会把 403 误判成节点坏。探测失败只当「这条慢」，仍可在重新取流时被选中；只有播放器自己报 `SOURCE_REJECTED` 才进死 host 表。
+- **host 别用 `java.net.URI` 取**：playurl 直链的 query 带未转义字符时它会抛异常，于是同一台机器被判成两个 host、死线路记忆失效；`PlayerLineFailoverPolicy.hostOf` 只做字符串切分（小写、剥 userinfo 与端口）。
+
 ### 7.85 软件增益：百分比 ≠ 幅度，按分贝摊开才听得出（26.11.30）
 
 - **症状**：短视频底栏「音量加/减」每点一次都弹「音量：N%」，数字也确实在变，声音大小却听不出来（控制台 #326），用户自然判断成「按钮坏了」。

@@ -115,6 +115,7 @@ import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
+import com.RobinNotBad.BiliClient.player.PlayerLineFailoverPolicy
 import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
@@ -170,6 +171,7 @@ import master.flame.danmaku.controller.IDanmakuView
 import master.flame.danmaku.danmaku.model.BaseDanmaku
 import master.flame.danmaku.danmaku.model.IDanmakuIterator
 import master.flame.danmaku.danmaku.model.IDanmakus
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -186,6 +188,7 @@ import java.io.IOException
 import java.util.Locale
 import java.util.Timer
 import java.util.TimerTask
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import kotlin.math.abs
@@ -893,6 +896,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var liveUrlCandidates: ArrayList<String> = ArrayList()
     private var liveCandidateIndex: Int = 0
 
+    /**
+     * 点播的候选线路表（主线路在前 + 同一次 playurl 的 `backup_url`），由
+     * PlayerApi.buildTerminalPlayerIntent 随 Intent 带进来（反馈 #381）。
+     * 出错时先在这张表里换线，换完了才回头重新取流。
+     */
+    private var videoUrlCandidates: ArrayList<String> = ArrayList()
+    /** 本次播放试过的点播线路地址，换线时跳过；重新取流后清空（地址全变了） */
+    private val videoLineTried = HashSet<String>()
+    /** 本次播放已确认「不给数据」的 host；重新取流时按它避开同一台机器，记忆保留到本次播放结束 */
+    private val videoDeadHosts = HashSet<String>()
+
     /** 停滞多久算"卡死"：直播比点播更早介入（直播没有"等缓冲"的价值，越等越落后） */
     private val stallTimeoutMs: Long get() = if (isLiveMode) 20_000L else 30_000L
 
@@ -1349,6 +1363,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (isLiveMode && liveUrlCandidates.isNotEmpty()) {
             liveCandidateIndex = liveUrlCandidates.indexOf(video_url.orEmpty()).takeIf { it >= 0 } ?: 0
             Logu.d("直播候选", "${liveUrlCandidates.size} 条，当前 $liveCandidateIndex")
+        }
+        // 点播候选线路表（反馈 #381）：同一次 playurl 的主线路 + backup_url。旧 Intent 没有这张表，
+        // 缺失时只剩「重新取流」一条路，行为与改动前一致。
+        videoUrlCandidates = intent.getStringArrayListExtra("url_candidates") ?: ArrayList()
+        if (!isLiveMode && videoUrlCandidates.isNotEmpty()) {
+            Logu.d("线路候选", "${videoUrlCandidates.size} 条")
         }
         // 待解析的备用片源：地址还没来，但内容一定是在线流（不是本地文件），
         // 所以这里先按在线处理；解析成功后会补上真实 url（见 beginPendingThirdPartyResolve）
@@ -3369,6 +3389,27 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
     }
 
+    /**
+     * 这条地址该带哪些请求头。播放器加载与「换线前的探测」必须用同一份：探测要是少了 Referer/Cookie，
+     * 拿到的 403 未必是线路真死，换线就会把好线路当成坏的（反馈 #381）。
+     */
+    private fun headersFor(url: String): HashMap<String, String> {
+        // Referer 与 Cookie 分开判（26.11.04）：B 站 playurl 高峰会返回 mcdn/PCDN 直链
+        // （*.edge.mountaintoys.cn 等），这些 host 不在 isBilibiliHost 白名单里，但防盗链
+        // 仍然要 Referer，缺了直接 403 → IJK 报 -10000。Cookie 是凭证，继续按白名单门控。
+        // 判据与理由见 player/PlayerRequestPolicy。
+        val bilibiliHost = isBilibiliHost(url)
+        return PlayerRequestPolicy.buildHeaders(
+            thirdParty = PlayerRequestPolicy.isThirdPartySource(isLiveMode, aid, cid, bilibiliHost),
+            bilibiliHost = bilibiliHost,
+            // Cookie 只发给 https：NSC 允许 bilibili 系域走明文，只按 host 门控会在明文直链上泄露凭证。
+            secure = url.startsWith("https://", ignoreCase = true),
+            cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""),
+            thirdPartyReferer = intent.getStringExtra("third_party_referer"),
+            thirdPartyUserAgent = intent.getStringExtra("third_party_user_agent")
+        )
+    }
+
     private fun MPPrepare(nowurl: String) {
         // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
         releaseAudioTrack()
@@ -3384,21 +3425,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             runOnUiThread { loading_text0.text = UiText.of("载入视频中") }
         try {
             if (isOnlineVideo) {
-                // Referer 与 Cookie 分开判（26.11.04）：B 站 playurl 高峰会返回 mcdn/PCDN 直链
-                // （*.edge.mountaintoys.cn 等），这些 host 不在 isBilibiliHost 白名单里，但防盗链
-                // 仍然要 Referer，缺了直接 403 → IJK 报 -10000。Cookie 是凭证，继续按白名单门控。
-                // 判据与理由见 player/PlayerRequestPolicy。
-                val bilibiliHost = isBilibiliHost(nowurl)
-                val headers = PlayerRequestPolicy.buildHeaders(
-                    thirdParty = PlayerRequestPolicy.isThirdPartySource(isLiveMode, aid, cid, bilibiliHost),
-                    bilibiliHost = bilibiliHost,
-                    // Cookie 只发给 https：NSC 允许 bilibili 系域走明文，只按 host 门控会在明文直链上泄露凭证。
-                    secure = nowurl.startsWith("https://", ignoreCase = true),
-                    cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""),
-                    thirdPartyReferer = intent.getStringExtra("third_party_referer"),
-                    thirdPartyUserAgent = intent.getStringExtra("third_party_user_agent")
-                )
-                ijkPlayer!!.setDataSource(nowurl, headers)
+                ijkPlayer!!.setDataSource(nowurl, headersFor(nowurl))
             } else
                 ijkPlayer!!.setDataSource(nowurl)
         } catch (e: IOException) {
@@ -4951,80 +4978,41 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             MsgUtil.showMsg(
                 getString(R.string.player_port_err_retrying, autoRetryUsed, PlayerErrorPolicy.MAX_AUTO_RETRY)
             )
-            autoRetryAfterPlayerError(autoRetryUsed)
+            autoRetryAfterPlayerError(autoRetryUsed, kind)
         } else {
             showErrorGuide(kind, what, extra)
         }
     }
 
     /**
-     * 静默重试：**重新取流**，不是拿同一条地址重建播放器。
+     * 静默重试：**换线路 / 重新取流**，不是拿同一条地址重建播放器。
      *
-     * 为什么必须重新取流：-10000 是"这条线路不给数据"，同一串地址重建多少次都还是同一个坏节点；
-     * 重新调一次 playurl 会拿到新的 CDN 分配。直播没有"重新取流"这回事（地址来自直播接口排好的
-     * 候选表），换下一条线路即等价动作。
+     * 为什么不能原地重建：-10000（SOURCE_REJECTED）是"这条线路不给数据"，同一串地址重建多少次
+     * 都还是同一个坏节点。playurl 对同一个 cid 会给主线路 + 若干 backup_url，换一条通常就能放。
+     * 所以自动重试分两档：
+     *  - 第 1 次：有候选就换线，换之前先探测（1 字节 Range GET），别把重试浪费在另一个坏节点上；
+     *  - 第 2 次：候选试尽，重新调 playurl 拿新分配，并按"避开已判死的 host"挑一条。
+     * 直播没有"重新取流"这回事（地址来自直播接口排好的候选表），换下一条线路即等价动作。
      */
-    private fun autoRetryAfterPlayerError(attempt: Int) {
+    private fun autoRetryAfterPlayerError(attempt: Int, kind: PlayerErrorPolicy.Kind = PlayerErrorPolicy.Kind.UNKNOWN) {
         if (isLiveMode) {
             switchLiveCandidate()
             return
         }
+
+        // 记下这条线路的失败：本次播放内不再优先选它。
+        // 只有 SOURCE_REJECTED 才判 host 死——那是"这台机器不吐数据"；NETWORK 类可能只是顺手断个网，
+        // 把好 CDN 一起记死会让后面几次重试白白降级。
+        val failedUrl = video_url.orEmpty()
+        val failedHost = PlayerLineFailoverPolicy.hostOf(failedUrl)
+        if (failedUrl.isNotEmpty()) videoLineTried.add(failedUrl)
+        if (kind == PlayerErrorPolicy.Kind.SOURCE_REJECTED && failedHost.isNotEmpty()) videoDeadHosts.add(failedHost)
+
+        val canSwap = PlayerLineFailoverPolicy.shouldSwitchLine(attempt, videoUrlCandidates, videoLineTried, videoDeadHosts)
         CenterThreadPool.run {
             try {
-                // 退避：立刻重连常常撞上同一个坏节点，等一会儿让调度换个分配
-                Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
-                val playerData = PlayerData()
-                playerData.aid = aid
-                playerData.cid = cid
-                playerData.title = playerTitleRaw
-                playerData.mid = mid
-                playerData.uploaderMid = uploaderMid
-                playerData.qn = currentQuality
-                playerData.pagenames = pagenames
-                playerData.cids = cids
-                playerData.currentPageIndex = currentPageIndex
-                PlayerApi.getVideo(playerData, false)
-
-                val nextUrl = playerData.videoUrl
-                if (PlayerErrorPolicy.isBlankUrl(nextUrl)) {
-                    // 重试也拿不到地址：再重试一次是白等，直接把引导交给用户
-                    Logu.e("ijk-err", "自动重试拿到空地址，放弃")
-                    runOnUiThread {
-                        if (destroyed) return@runOnUiThread
-                        showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
-                    }
-                    return@run
-                }
-
-                runOnUiThread {
-                    if (destroyed || isFinishing()) return@runOnUiThread
-                    playerError = false
-                    // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
-                    val currentPosition = video_now.toLong()
-
-                    releaseAudioTrack()
-                    audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
-                    ijkPlayer?.stop()
-                    ijkPlayer?.release()
-                    ijkPlayer = null
-
-                    video_url = nextUrl
-                    if (playerData.qnStrList != null && playerData.qnValueList != null) {
-                        qnStrList = playerData.qnStrList
-                        qnValueList = playerData.qnValueList
-                    }
-
-                    loading_info.visibility = View.VISIBLE
-                    anim_loading!!.start()
-                    loading_text0.text = UiText.of("重新载入")
-                    isPrepared = false
-                    isPlaying = false
-
-                    ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
-                    progress_history = currentPosition
-
-                    setDisplay()
-                }
+                if (canSwap && swapToWorkingLine()) return@run
+                refetchAndPlay(attempt)
             } catch (e: Exception) {
                 Logu.e("ijk-err", "自动重试取流失败：" + e.message)
                 runOnUiThread {
@@ -5033,6 +5021,148 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }
+    }
+
+    /**
+     * 换到另一条候选线路：挑一条探测通过的再切过去。
+     *
+     * 探测失败**不**判 host 死（可能只是这一条慢），只把这条 URL 记进已试表；
+     * 最多探 [PlayerLineFailoverPolicy.MAX_PROBE_COUNT] 条，都探不通就交给调用方重新取流。
+     *
+     * @return true 表示已经切过去了，调用方不要再重新取流
+     */
+    private fun swapToWorkingLine(): Boolean {
+        var index = PlayerLineFailoverPolicy.pickNext(videoUrlCandidates, videoLineTried, videoDeadHosts)
+        var probed = 0
+        while (index in videoUrlCandidates.indices && probed < PlayerLineFailoverPolicy.MAX_PROBE_COUNT) {
+            val url = videoUrlCandidates[index]
+            videoLineTried.add(url)
+            probed++
+            if (probeLine(url)) {
+                Logu.d("线路换线", "第 " + probed + " 条候选探测通过，换到 " + PlayerLineFailoverPolicy.hostOf(url))
+                runOnUiThread {
+                    if (destroyed || isFinishing()) return@runOnUiThread
+                    MsgUtil.showMsg(UiText.of(getString(R.string.player_port_line_switching)))
+                    playUrlOnUi(url, null, "换线")
+                }
+                return true
+            }
+            Logu.w("线路换线", "候选线路探测失败：" + PlayerLineFailoverPolicy.hostOf(url))
+            index = PlayerLineFailoverPolicy.pickNext(videoUrlCandidates, videoLineTried, videoDeadHosts)
+        }
+        return false
+    }
+
+    /**
+     * 探测一条线路是否真的给数据：Range GET 前 1 字节，超时内拿到 200/206 才算可用。
+     *
+     * 为什么不能只连 TCP：-10000 时 CDN 常常"连得上但不吐数据"，必须真读一点内容。
+     * 请求头与真正播放时完全一致（同一个 [headersFor]），否则 CDN 的鉴权判断会不一样。
+     */
+    private fun probeLine(url: String): Boolean {
+        var call: Call? = null
+        var response: Response? = null
+        return try {
+            val builder = Request.Builder()
+                .url(url)
+                .get()
+                .header("Range", "bytes=0-0")
+            headersFor(url).forEach { (key, value) -> builder.header(key, value) }
+            val client = NetWorkUtil.getOkHttpInstance().newBuilder()
+                .connectTimeout(PlayerLineFailoverPolicy.PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(PlayerLineFailoverPolicy.PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .callTimeout(PlayerLineFailoverPolicy.PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build()
+            call = client.newCall(builder.build())
+            response = call!!.execute()
+            val code = response!!.code()
+            val usable = code == 200 || code == 206
+            Logu.d("线路换线", "探测 " + PlayerLineFailoverPolicy.hostOf(url) + " → HTTP " + code)
+            usable
+        } catch (e: Exception) {
+            Logu.w("线路换线", "探测 " + PlayerLineFailoverPolicy.hostOf(url) + " 失败：" + e.message)
+            false
+        } finally {
+            try { response?.close() } catch (_: Exception) { }
+            try { call?.cancel() } catch (_: Exception) { }
+        }
+    }
+
+    /**
+     * 重新取流：再调一次 playurl 换一批地址（同一 cid 的 CDN 分配会变），
+     * 然后按"避开已判死的 host"挑一条开播。
+     */
+    private fun refetchAndPlay(attempt: Int) {
+        // 退避：立刻重连常常撞上同一个坏节点，等一会儿让调度换个分配
+        Thread.sleep(PlayerErrorPolicy.retryDelayMs(attempt))
+        val playerData = PlayerData()
+        playerData.aid = aid
+        playerData.cid = cid
+        playerData.title = playerTitleRaw
+        playerData.mid = mid
+        playerData.uploaderMid = uploaderMid
+        playerData.qn = currentQuality
+        playerData.pagenames = pagenames
+        playerData.cids = cids
+        playerData.currentPageIndex = currentPageIndex
+        PlayerApi.getVideo(playerData, false)
+
+        // 新一批地址：候选表整批换新，"已试"记录作废；死 host 表保留（换批不代表死 host 活了）
+        val fresh = playerData.videoUrlCandidates
+        val freshCandidates = if (fresh != null) ArrayList(fresh) else ArrayList<String>()
+        val pickedIndex = PlayerLineFailoverPolicy.pickAfterRefetch(freshCandidates, videoDeadHosts)
+        val nextUrl = (if (pickedIndex in freshCandidates.indices) freshCandidates[pickedIndex] else playerData.videoUrl).orEmpty()
+        if (PlayerErrorPolicy.isBlankUrl(nextUrl)) {
+            // 重试也拿不到地址：再重试一次是白等，直接把引导交给用户
+            Logu.e("ijk-err", "自动重试拿到空地址，放弃")
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                showErrorGuide(PlayerErrorPolicy.Kind.NO_URL, 0, 0)
+            }
+            return
+        }
+
+        runOnUiThread {
+            if (destroyed || isFinishing()) return@runOnUiThread
+            if (freshCandidates.isNotEmpty()) {
+                videoUrlCandidates = freshCandidates
+                videoLineTried.clear()
+                videoLineTried.add(nextUrl)
+            }
+            playUrlOnUi(nextUrl, playerData, "重新取流")
+        }
+    }
+
+    /**
+     * 用一条地址重建播放器并开播：换线与重新取流两条重试路径共用（必须在主线程调用）。
+     */
+    private fun playUrlOnUi(url: String, playerData: PlayerData?, note: String) {
+        playerError = false
+        // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
+        val currentPosition = video_now.toLong()
+
+        releaseAudioTrack()
+        audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
+        ijkPlayer?.stop()
+        ijkPlayer?.release()
+        ijkPlayer = null
+
+        video_url = url
+        if (playerData != null && playerData.qnStrList != null && playerData.qnValueList != null) {
+            qnStrList = playerData.qnStrList
+            qnValueList = playerData.qnValueList
+        }
+
+        loading_info.visibility = View.VISIBLE
+        anim_loading!!.start()
+        loading_text0.text = UiText.of(getString(R.string.player_port_reload))
+        isPrepared = false
+        isPlaying = false
+
+        ijkPlayer = createIjkPlayerOrBail() ?: return
+        progress_history = currentPosition
+        Logu.d("线路换线", "重试开播（" + note + "）：" + PlayerLineFailoverPolicy.hostOf(url))
+        setDisplay()
     }
 
     /**
@@ -9181,6 +9311,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         releaseDanmaku()
 
         video_url = newVideoUrl
+        // 换了分P/文件就是另一条流：旧候选表与"已试线路"作废（新页面的地址由调用方重新给进来）；
+        // 死 host 的记忆保留——它是"这台机器本次播放内不给数据"，与哪一分P 无关
+        videoUrlCandidates = ArrayList()
+        videoLineTried.clear()
         danmaku_url = newDanmakuUrl
         // 切P 后本地视频的目录与落盘去重都要跟着换：每个分P 各有自己的 `.video_meta.json`，
         // 沿用上一P 的目录会把这一P 的位置写进别人的文件
@@ -9392,6 +9526,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     ijkPlayer?.release()
 
                     video_url = playerData.videoUrl
+                    // 切清晰度=重新取流，新清晰度是另一批地址：候选表整批换新，旧的"已试"记录作废
+                    videoUrlCandidates = if (playerData.videoUrlCandidates != null) ArrayList(playerData.videoUrlCandidates) else ArrayList()
+                    videoLineTried.clear()
+                    playerData.videoUrl?.let { videoLineTried.add(it) }
                     currentQuality = newQuality
 
                     if (playerData.qnStrList != null && playerData.qnValueList != null) {
@@ -9871,6 +10009,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
                     cid = targetCid
                     video_url = playerData.videoUrl
+                    // 互动视频跳转换了 cid：候选表整批换新，"已试"记录作废
+                    videoUrlCandidates = if (playerData.videoUrlCandidates != null) ArrayList(playerData.videoUrlCandidates) else ArrayList()
+                    videoLineTried.clear()
+                    playerData.videoUrl?.let { videoLineTried.add(it) }
                     danmaku_url = playerData.danmakuUrl
                     setPlayerTitle(newData.title)
                     videoTitle = newData.title

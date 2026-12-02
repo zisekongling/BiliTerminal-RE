@@ -49,6 +49,9 @@
     <string name="player_port_err_action_retry">重试</string>
     <string name="player_port_err_action_quality">换清晰度</string>
     <string name="player_port_err_action_exit">退出</string>
+    <!-- 自动重试换线路时的提示（反馈 #381） -->
+    <string name="player_port_line_switching">正在切换线路</string>
+    <string name="player_port_reload">重新载入</string>
 
     <!-- 取流阶段失败（JumpToPlayerActivity）：旧实现把所有情况都归到一句"清除应用数据也许可以解决" -->
     <string name="player_port_fetch_no_url">无法获取播放地址</string>
