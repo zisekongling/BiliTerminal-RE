@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.api.VipApi
 import com.RobinNotBad.BiliClient.model.VipInfo
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TimeUtil
 
@@ -27,6 +28,7 @@ class VipActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         asyncInflate(R.layout.activity_vip) { _, _ ->
+            val rightsAttached = OptionalFeatures.attachVipRights(this, findViewById(R.id.vipRightsSection))
             CenterThreadPool.run {
                 try {
                     val vipInfo = VipApi.getVipInfo()
@@ -73,7 +75,7 @@ class VipActivity : BaseActivity() {
                                 bindPhoneText.text = UiText.of("未绑定")
                             }
 
-                            if (vipInfo.privilegeList != null && vipInfo.privilegeList.isNotEmpty()) {
+                            if (!rightsAttached && vipInfo.privilegeList != null && vipInfo.privilegeList.isNotEmpty()) {
                                 val privilegeSection = findViewById<View>(R.id.privilegeSection)
                                 privilegeSection.visibility = View.VISIBLE
                                 val privilegeListText = findViewById<TextView>(R.id.privilegeList)
