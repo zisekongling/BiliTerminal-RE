@@ -3,7 +3,9 @@
      为什么不直接给共用的 cell_user_list 加一个时间控件：那份布局同时被关注/粉丝/搜索/分组四处复用
      （UserListAdapter），给那里加控件等于让另外四处也各多一个默认 GONE 的空位，风险与收益不对等。
      这里的 id 名字与共用布局保持一致（userAvatar / userName / userDesc），适配器只管设值；
-     互关与特别关注两个徽章是关注列表专用的，会话列表永远不显示，故不带过来。 -->
+     互关与特别关注两个徽章是关注列表专用的，会话列表永远不显示，故不带过来。
+     反馈 #397 又加了 unreadBadge（未读角标）：它原是昵称文本尾部的一段，被昵称的
+      ellipsize=end 一起省略掉，现在改成条目右端独立的一列（见下面预览那一行的注释）。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -69,14 +71,44 @@
 
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/userDesc"
+            <!-- 最后一条消息的预览与未读角标同一行（反馈 #397）：预览是 weight=1 的那一个，
+                 名字再长也只是把预览省略掉，压不到右端这一列的角标。
+                 角标为什么挪出昵称那一行：它原先拼在昵称的 Spannable 里，而昵称是
+                 singleLine + ellipsize=end，名字一长就连同角标一起被省略（圆屏小缩放时只剩一竖）。 -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:alpha="0.7"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:textSize="12sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/userDesc"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:alpha="0.7"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textSize="12sp" />
+
+                <!-- 未读角标：固定在条目右端一列，与昵称、时间互不重叠；没有未读时 GONE，不占位。
+                     文案由适配器从 strings.xml 取，这里不写 android:text（布局里不许写死中文）。 -->
+                <TextView
+                    android:id="@+id/unreadBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingStart="4dp"
+                    android:paddingTop="1dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="1dp"
+                    android:textSize="10sp"
+                    android:visibility="gone" />
+
+            </LinearLayout>
 
         </LinearLayout>
 
