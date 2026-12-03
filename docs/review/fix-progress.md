@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.03 搜索框推荐词带「·16小时前更新」时，整段被拿去搜、并被记进搜索历史（bug，老问题）**：用户反馈「若推荐字里是 xxxx·10天/小时/分钟/秒前更新，则搜索的时候就会把·后面的东西也参与搜索和记录历史」。
+  - **链路**：搜索框的占位提示由 `SearchActivity.kt:116-129` 在「默认搜索内容」开关打开时后台拉 `api/SearchApi.java:470-480 getDefaultSearchContent()`（`x/web-interface/wbi/search/default` 的 `data.show_name`）后直接 `keywordInput.hint = defaultSearchContent`。这个字段有时是「UP 主名·16小时前更新」这种给提示看的形态，而 `searchKeyword` 里 `:489` 直接 `var keyword = str`、输入框为空时 `:515-522` 又把 `defaultSearchContent` 整段当关键词——于是时间描述参与了搜索（搜不到东西）并原样进了搜索历史（`:554-583`）。**后缀来自接口字段本身**，全仓没有我们自己的拼接代码，所以只能在用的地方清洗。
+  - **改法**：新增纯函数 `app/src/main/java/com/RobinNotBad/BiliClient/util/SearchKeywordCleaner.kt`（`object` + `@JvmStatic fun clean(text: String?): String`）——正则 `RECENT_UPDATE_SUFFIX` 只认**结尾**的「·<时间>前更新」/「·刚刚更新」（中点收 U+00B7 / U+30FB / U+2022 / U+2027 / U+2219，单位收 秒/秒钟/分钟/分/小时/天/周/星期/个月/月/年，数字与单位间允许空格），命中就截断并 `trimEnd`，没命中原样返回。**不用「取最后一个 · 之前」那种粗切法**：UP 主昵称本身常带中点（如 A·B）、也可能以「更新」收尾，粗切会切掉真名。
+  - **接线（`activity/search/SearchActivity.kt`）**：`searchKeyword` 开头改成 `var keyword = SearchKeywordCleaner.clean(str)`（用户输入、搜索建议点击、链接解析都走这一处）；空关键词回落默认搜索内容那段改成同样清洗后再判空——**清洗后为空就按「没输入内容」处理**，不再拿一串时间描述去搜。
+  - **刻意不动**：占位提示仍显示原始 `show_name`（「…·16小时前更新」本身就是给用户看的时效信息），只清洗真正参与搜索与历史的那一份。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/SearchKeywordCleanerTest.kt` 11 例——普通热词原样、小时/天/分钟/秒/秒钟/周/星期/个月/年逐个切、刚刚更新、五种中点、数字与单位间空格与首尾空白、昵称自带中点不动、以「更新」结尾但不是时间不动、后缀不在结尾不动、整串就是后缀返回空串、空串与 null。
 - **26.12.02 大会员详情页加「权益与卡券」区（可选功能挂点，公开侧只留容器与门面）**：用户要求「可直接做的能否直接做了」「做到-我的-大会员详情里」，于是不新开菜单项，全部塞进已有的大会员详情页。
   - **公开侧四处改动**：`activity/user/VipActivity.kt` 在 `asyncInflate` 之后调 `OptionalFeatures.attachVipRights(this, findViewById(R.id.vipRightsSection))`，返回 `true` 时跳过原来那段写死的 9 类福利列表（条件改成 `!rightsAttached && ...`）；`res/layout/activity_vip.xml` 在旧 `privilegeSection` 之后加一个 `gone` 的空 `LinearLayout`（`@+id/vipRightsSection`）；`util/OptionalFeatures.kt` 新增 `attachVipRights(Activity, ViewGroup): Boolean`（反射私有实现，取不到就 `Logu.w` 并返回 `false`）。
   - **实现全在私有仓**，链路、字段口径、领取判据与取舍见 `private/README.md`「大会员权益与卡券（26.12 新增）」一节；按仓库规则这部分不进公开仓文档。

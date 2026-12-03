@@ -1878,6 +1878,15 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **判据**：文章型内容的补强优先做「把已有结构信息用到布局上」（行距、列表缩进、代码等宽、链接卡不消失），不要一上来引入 WebView 或富文本渲染器；任何新增留白先按 300×300 方屏与一屏圆屏算能放几行。完整审计与优先级清单见 [`docs/review/opus-article-layout-audit-2026-12-02.md`](review/opus-article-layout-audit-2026-12-02.md)。
 - **已落地（26.12.02）**：P0 三项已实施，行距按用户要求不动。①列表：`OpusParagraph.expandListParagraphs` 把 `para_type=5` 逐项拆成 `TYPE_LIST` 段落，`children` 的 level 按 `max(1, level)`、孙项 `+1`，序号取自 `listStyle`（1 有序 / 2 无序）；适配器 `withListIndent` 挂 `LeadingMarginSpan.Standard(dp2px(12*level), dp2px(12*(level+1)))` 做悬挂缩进。②代码：新布局 `cell_article_code.xml`（描边圆角卡 + HorizontalScrollView + 11sp monospace），`TYPE_CODE` 分支 `trim('\n','\r')` 后展示；代码正文一直在 `code.content`，`analyzeCode` 早就读到了，缺的只是渲染。③链接卡：`voteId == 0` 不再 `GONE`，由 `getItemViewType` 重映射成 `TYPE_LINK_CARD_TEXT`，降级为一行「卡片 · 标题」并可点开 `linkUrl`。HTML 兜底通道同时补了 `ul/ol/li` 前缀与按层缩进、`pre[codecontent]` 的代码正文（`decodeEntities` 解两遍，含 `&amp;quot;`）。设备实测见 [`docs/review/fix-progress.md`](review/fix-progress.md) 26.12.02 那条。
 
+### 7.93 默认搜索热词带「·16小时前更新」后缀：提示可以原样显示，搜索与历史不能原样用（26.12.03）
+
+- **症状**：搜索框占位词显示成「韭菜实验室·16小时前更新」，此时直接点搜索（或输入为空回车、搜索关键字取默认内容）搜的是**整串**，搜索历史里也记成整串，结果当然是空的。
+- **后缀不是我们拼的**：`SearchApi.getDefaultSearchContent()` 取 `x/web-interface/wbi/search/default` 的 `data.show_name`；这个字段是**给人看的热词**，UP 主类热词会带「·N小时前更新」尾巴（实测形态以用户截图为准：`韭菜实验室·16小时前更新`）。全仓没有任何拼接这段后缀的代码，所以修在消费处，别去想「是不是我们加了时间」。
+- **两处都在原样用**：`SearchActivity.kt:116-129` 拿到后只 `keywordInput.hint = defaultSearchContent`（这步是对的），但 `searchKeyword` 的 `var keyword = str`（`:489`）与「输入为空回落默认内容」那段（`:515-522`）都把它当关键词整段用，于是既拿去做搜索又进 `searchHistory`（`:554-583`）。
+- **清洗只削结尾**：`util/SearchKeywordCleaner.clean(text)` 的 `RECENT_UPDATE_SUFFIX` 要求「中点 + 时间 + 前 + 更新」出现在**串尾**，中点收 `U+00B7 / U+30FB / U+2022 / U+2027 / U+2219`，单位收 秒/秒钟/分/分钟/小时/天/周/星期/月/个月/年，数字与单位之间允许空格。**不要用「取最后一个中点的前面」那种粗切**：UP 主昵称本身带中点（`A·B`）、也可能以「更新」结尾，粗切会切掉真名或整串不动。
+- **占位提示保持原样**：`·16小时前更新` 对用户是「这条热词多新」的信息，只清洗真正参与搜索与历史的那一份。清洗后若为空，按「没输入内容」处理，别再拿一串时间描述去搜。
+- **单测**：`SearchKeywordCleanerTest`（11 例）钉住各时间单位、五种中点、首尾空白、昵称带中点不动、以「更新」结尾但不是时间不动、后缀不在结尾不动、整串就是后缀与空输入。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
