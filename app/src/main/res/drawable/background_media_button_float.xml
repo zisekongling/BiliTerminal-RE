@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    看图页下载键的浮动底（反馈 #376，26.12.03）。
+    与 background_media_button 同一套配色与圆角，只是四周内缩 7dp：44dp 的点击热区里
+    只画出 30dp 的圆角底，视觉体积比原来 40×28dp 的角标小一圈，热区反而更大。
+    间距口径：外边距 1dp + 这里的 7dp = 可见底距屏边仍是 8dp，贴角位置与改前一致。
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="7dp">
+    <shape>
+        <corners android:radius="@dimen/card_round" />
+        <solid android:color="#dd262626" />
+    </shape>
+</inset>
