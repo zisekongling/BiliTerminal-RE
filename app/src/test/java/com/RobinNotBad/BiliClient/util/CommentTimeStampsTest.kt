@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -96,5 +97,22 @@ class CommentTimeStampsTest {
     @Test
     fun plainTextHasNoMatch() {
         assertTrue(seconds("这个视频真好看", 600).isEmpty())
+    }
+
+    /**
+     * 回归守卫：两条正则的字面量里都不许出现 `[:`（先 `[` 后 `:`）。
+     *
+     * ART 上的 `java.util.regex` 是 ICU 实现，会把 `[:` 当成 POSIX 字符组（`[[:alpha:]]`）或
+     * Unicode 属性的开头，后面只要还有 `:]` 就抛 `PatternSyntaxException: Incorrect Unicode property`。
+     * 这一抛在真机上等于整个评论列表崩（CommentTimeStamps 变 erroneous 类 → NoClassDefFoundError），
+     * 而 JVM 接受这种写法，功能测试一条都抓不到，所以只能直接盯字面量。
+     * 原因详见 CommentTimeStamps.COLON 的注释。
+     */
+    @Test
+    fun regexTextsNeverContainPosixClassPrefix() {
+        val patterns = listOf(CommentTimeStamps.LONG_PATTERN, CommentTimeStamps.SHORT_PATTERN)
+        for (pattern in patterns) {
+            assertFalse("正则里出现 `[:`，Android 上会被当成 POSIX 字符组：$pattern", pattern.contains("[:"))
+        }
     }
 }
