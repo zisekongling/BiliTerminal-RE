@@ -481,12 +481,6 @@
     <color name="terminal_textwhite">#ebe0e2</color>
     <color name="terminal_bgblack">#000000</color>
 
-    <!-- 冷启动起始窗口的底色（反馈 #387）。
-         起始窗口是系统在 app 的 context 生效之前画好的，用的是「系统」的 uiMode，
-         所以这个颜色绝不能进 values-notnight/ 覆盖——一旦被覆盖，暗色模式的用户
-         会先看到一眼亮色底，再跳成运行期的黑，看起来就是「打开应用闪一下」。
-         与 Theme.BiliClient 的 windowBackground 搭配使用，语义独立于 terminal_bgblack。 -->
-    <color name="window_start_bg">#FF000000</color>
     <!-- 粉色系：改用 B站粉鲜艳主色 #FF6699（原老版 #FBFB8787） -->
     <color name="terminal_pink">#FFFF6699</color>
     <color name="terminal_low_pink">#FFB3CA</color>
