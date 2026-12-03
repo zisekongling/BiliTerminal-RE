@@ -24,6 +24,7 @@
   - **接线（`activity/search/SearchActivity.kt`）**：`searchKeyword` 开头改成 `var keyword = SearchKeywordCleaner.clean(str)`（用户输入、搜索建议点击、链接解析都走这一处）；空关键词回落默认搜索内容那段改成同样清洗后再判空——**清洗后为空就按「没输入内容」处理**，不再拿一串时间描述去搜。
   - **刻意不动**：占位提示仍显示原始 `show_name`（「…·16小时前更新」本身就是给用户看的时效信息），只清洗真正参与搜索与历史的那一份。
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/SearchKeywordCleanerTest.kt` 11 例——普通热词原样、小时/天/分钟/秒/秒钟/周/星期/个月/年逐个切、刚刚更新、五种中点、数字与单位间空格与首尾空白、昵称自带中点不动、以「更新」结尾但不是时间不动、后缀不在结尾不动、整串就是后缀返回空串、空串与 null。
+  - **验证**：L0 通过（`:app:assembleDebug` 双 flavor + `:app:testStandardDebugUnitTest` 357 个套件、新增 11 例全绿）。**未验证：本轮无连接设备，真机/模拟器上打开「默认搜索内容」后点占位词，实际搜索词与搜索历史是否只剩名字本身（L2 人工验收）**——代码侧已确认搜索与记录历史共用 `searchKeyword` 这一个入口，L0 只能证明纯函数正确。
 - **26.12.02 大会员详情页加「权益与卡券」区（可选功能挂点，公开侧只留容器与门面）**：用户要求「可直接做的能否直接做了」「做到-我的-大会员详情里」，于是不新开菜单项，全部塞进已有的大会员详情页。
   - **公开侧四处改动**：`activity/user/VipActivity.kt` 在 `asyncInflate` 之后调 `OptionalFeatures.attachVipRights(this, findViewById(R.id.vipRightsSection))`，返回 `true` 时跳过原来那段写死的 9 类福利列表（条件改成 `!rightsAttached && ...`）；`res/layout/activity_vip.xml` 在旧 `privilegeSection` 之后加一个 `gone` 的空 `LinearLayout`（`@+id/vipRightsSection`）；`util/OptionalFeatures.kt` 新增 `attachVipRights(Activity, ViewGroup): Boolean`（反射私有实现，取不到就 `Logu.w` 并返回 `false`）。
   - **实现全在私有仓**，链路、字段口径、领取判据与取舍见 `private/README.md`「大会员权益与卡券（26.12 新增）」一节；按仓库规则这部分不进公开仓文档。
