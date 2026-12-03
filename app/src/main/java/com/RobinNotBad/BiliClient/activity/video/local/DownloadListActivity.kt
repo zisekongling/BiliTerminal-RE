@@ -32,7 +32,8 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
-import com.RobinNotBad.BiliClient.util.view.RoundInsets
+import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
+import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -83,6 +84,9 @@ class DownloadListActivity : RefreshListActivity() {
     private var textTotalPercent: TextView? = null
     private var textTotalSpeed: TextView? = null
     private var textTotalEta: TextView? = null
+
+    /** 圆屏专用的弧形进度条；方屏恒为 null（见 [applyRoundBottomBar]）。 */
+    private var roundGauge: RoundDownloadGauge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,52 +154,46 @@ class DownloadListActivity : RefreshListActivity() {
     }
 
     /**
-     * 圆屏下把下载总进度底栏收进圆内（反馈 #377：OPPO OWW251「缓存时下载列表页面最下面的进度条
-     * 能不能适配圆屏」）。
+     * 圆屏下把下载总进度底栏换成「弧形进度条」（反馈 #377 第二轮，参照用户给的图）。
      *
-     * <h3>为什么不能只加一圈内边距</h3>
-     * 这条底栏贴在屏幕最下沿、左右顶到屏幕边缘，四个角本来就落在圆外：底角被表盘弧边切掉，
-     * 进度条两头和「预计剩余」跟着出界。圆屏能容下的贴底矩形最大就是**圆的内接正方形**，所以
-     * 左右与底部各收 [RoundInsets.inscribedInsetPx] 一圈（380 表盘 56px）；底边落在内接正方形的
-     * 底边上、往上只会更靠圆心，整条栏必然在圆内（判据见 [RoundInsets.bottomBarFitsInCircle]，
-     * 320~466 表盘在 `RoundInsetsTest` 里逐个推演过）。
+     * 图上的样子：进度是一条贴着表盘下沿的大弧，弧内侧一圈小刻度，末端一个白色圆点滑块。
+     * 第一版把矩形底栏收进圆的内接正方形——虽然一定不会被裁，但两端离弧边很远，看着像一块
+     * 「浮在圆里的板子」，用户直接否了，要求照图重做。
      *
-     * 方屏不动：[RoundInsets.bottomBarInsetPx] 在非圆屏返回 0，本方法直接返回，边距 / 字号 /
-     * 三列排布与改动前完全一致。
+     * <h3>弧为什么既贴得住表盘、又不会出界</h3>
+     * 弧的圆心落在「视图底边往上一个半径」处，半径由视图高度反推（见 [RoundGaugeGeometry]），
+     * 于是弧的最低点正压在视图底边上；视图本身横向铺满、底边就是底栏底边，看上去正好是表盘
+     * 下沿那一段。半径再被 `宽/2 − EDGE_MARGIN` 封顶，弧两端到左右屏幕边各留 6px 余量。
      *
-     * <h3>为什么还要把三列改成两行</h3>
-     * 方屏三列平分时每列还有 90dp 上下；收进内接正方形后只剩 `0.707 × 直径`（380 表盘 268px），
-     * 13sp 的「12/20 4并行 (67.3%)」一列放不下，会折成两行、把「4并行」甩到行尾。圆屏改成
-     * 「百分比独占一行，速度与预计剩余并到第二行」，原字号基本放得下；再叠一层单行自动缩字
-     * （下限 [MIN_AUTO_TEXT_SP]）兜住多位并行数这类极端长串——既不折行，也不会横着出界。
+     * <h3>为什么文字仍是两行</h3>
+     * 参考图只有弧、没有文字，但进度信息（已完成/总数、速度、预计剩余）不能丢。圆屏上把
+     * 「百分比」放第一行、「速度 / 预计剩余」并成第二行放在弧的上方，两行都套单行自动缩字
+     * （下限 [MIN_AUTO_TEXT_SP]）——不折行，也不会横向出界。
+     *
+     * <h3>方屏一点不动</h3>
+     * 开关没开就直接 return：横向进度条、三列文字、边距、字号全是原样，本轮的弧一个像素都不画。
      */
     private fun applyRoundBottomBar() {
         if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
         val screen = physicalScreenSizePx(this)
-        val inset = RoundInsets.bottomBarInsetPx(screen[0], screen[1], true)
-        if (inset <= 0) return
-
-        // 页面容器（BaseActivity.applyUserPadding）已经让过「界面边距 + 圆屏 3% 屏高」一圈，
-        // 底栏只补差额，别让两套留白叠成两倍
-        val appliedBottom = RoundInsets.compute(
-            screen[0], screen[1],
-            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0),
-            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0),
-            true
-        ).bottom
-
+        val diameter = minOf(screen[0], screen[1])
         val bar = bottomBar
         val percent = textTotalPercent
         val speed = textTotalSpeed
         val eta = textTotalEta
         if (bar == null || percent == null || speed == null || eta == null) return
 
+        // 弧本身就是进度：圆屏上不再显示那条横向进度条
+        barTotalProgress?.visibility = View.GONE
+        // 弧横向铺满底栏（再左右内缩只会让它离开表盘），底边也不留边——弧的最低点就压在底边上
         (bar.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-            lp.leftMargin = inset
-            lp.rightMargin = inset
-            lp.bottomMargin = RoundInsets.bottomBarExtraMarginPx(inset, appliedBottom)
+            lp.leftMargin = 0
+            lp.rightMargin = 0
+            lp.bottomMargin = 0
             bar.layoutParams = lp
         }
+        // XML 里那 6dp 底部内边距要先让掉，否则弧会被抬离底边、看着像「浮」在表盘上
+        bar.setPadding(bar.paddingLeft, bar.paddingTop, bar.paddingRight, 0)
 
         // 第一行只留百分比，整行给它
         val infoRow = percent.parent as? LinearLayout ?: return
@@ -225,6 +223,17 @@ class DownloadListActivity : RefreshListActivity() {
         speed.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         eta.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         bar.addView(secondRow)
+
+        // 弧形进度条挂在文字下方：高度按表盘直径算、宽度铺满
+        val gauge = RoundDownloadGauge(this)
+        bar.addView(
+            gauge,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                RoundGaugeGeometry.viewHeightPx(diameter)
+            )
+        )
+        roundGauge = gauge
 
         // 单行 + 自动缩字：放不下就缩字号，不折行、也不横向出界
         applySingleLineAutoSize(percent, 13)
@@ -610,6 +619,8 @@ class DownloadListActivity : RefreshListActivity() {
             it.max = 1000
             it.progress = (overallProgress * 1000).toInt()
         }
+        // 圆屏的弧形进度条与横向进度条吃同一份数据（方屏时恒为 null）
+        roundGauge?.progress = overallProgress
 
         // 更新进度文本：已完成/总任务 | X% | 并行数
         val doneUnits = DownloadService.batchStats.completed + DownloadService.batchStats.failed
