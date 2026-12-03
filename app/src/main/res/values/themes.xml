@@ -3,7 +3,9 @@
 
     <style name="Theme.BiliClient" parent="Base.Theme.BiliTerminal">
         <item name="android:windowFullscreen">true</item>
-        <item name="android:windowBackground">@color/background_dark</item>
+        <!-- 用不参与 -notnight 覆盖的纯黑，见 colors.xml 的 window_start_bg 注释：
+             原来的 background_dark 在亮色配置下是米白，会让冷启动先闪一眼亮色再刷黑。 -->
+        <item name="android:windowBackground">@color/window_start_bg</item>
         <item name="statusBarBackground">@color/pink_brand</item>
         <item name="android:colorForeground">@color/text_primary_dark</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
