@@ -4,7 +4,9 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.Log
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
@@ -12,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.DownloadAdapter
@@ -25,7 +28,12 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DownloadListDiff
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.RoundInsets
+import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.Timer
@@ -35,6 +43,9 @@ class DownloadListActivity : RefreshListActivity() {
     companion object {
         @JvmStatic
         var weakRef: WeakReference<DownloadListActivity>? = null
+
+        /** 圆屏底栏单行自动缩字的下限（sp）：再小就认不出来了，宁可缩到这里为止。 */
+        private const val MIN_AUTO_TEXT_SP = 8
     }
 
     /**
@@ -99,6 +110,8 @@ class DownloadListActivity : RefreshListActivity() {
             textTotalPercent = barView.findViewById(R.id.text_total_percent)
             textTotalSpeed = barView.findViewById(R.id.text_total_speed)
             textTotalEta = barView.findViewById(R.id.text_total_eta)
+            // 圆屏（反馈 #377）：先把底栏收进圆内、把三列文字改成两行，再挂到根布局上
+            applyRoundBottomBar()
             rootLayout.addView(barView)
             // 调整 SwipeRefreshLayout 使其在底栏上方
             val swipeLp = swipeRefreshLayout.layoutParams as? RelativeLayout.LayoutParams
@@ -134,6 +147,102 @@ class DownloadListActivity : RefreshListActivity() {
                 }
             }, 300, 400)
         }
+    }
+
+    /**
+     * 圆屏下把下载总进度底栏收进圆内（反馈 #377：OPPO OWW251「缓存时下载列表页面最下面的进度条
+     * 能不能适配圆屏」）。
+     *
+     * <h3>为什么不能只加一圈内边距</h3>
+     * 这条底栏贴在屏幕最下沿、左右顶到屏幕边缘，四个角本来就落在圆外：底角被表盘弧边切掉，
+     * 进度条两头和「预计剩余」跟着出界。圆屏能容下的贴底矩形最大就是**圆的内接正方形**，所以
+     * 左右与底部各收 [RoundInsets.inscribedInsetPx] 一圈（380 表盘 56px）；底边落在内接正方形的
+     * 底边上、往上只会更靠圆心，整条栏必然在圆内（判据见 [RoundInsets.bottomBarFitsInCircle]，
+     * 320~466 表盘在 `RoundInsetsTest` 里逐个推演过）。
+     *
+     * 方屏不动：[RoundInsets.bottomBarInsetPx] 在非圆屏返回 0，本方法直接返回，边距 / 字号 /
+     * 三列排布与改动前完全一致。
+     *
+     * <h3>为什么还要把三列改成两行</h3>
+     * 方屏三列平分时每列还有 90dp 上下；收进内接正方形后只剩 `0.707 × 直径`（380 表盘 268px），
+     * 13sp 的「12/20 4并行 (67.3%)」一列放不下，会折成两行、把「4并行」甩到行尾。圆屏改成
+     * 「百分比独占一行，速度与预计剩余并到第二行」，原字号基本放得下；再叠一层单行自动缩字
+     * （下限 [MIN_AUTO_TEXT_SP]）兜住多位并行数这类极端长串——既不折行，也不会横着出界。
+     */
+    private fun applyRoundBottomBar() {
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+        val screen = physicalScreenSizePx(this)
+        val inset = RoundInsets.bottomBarInsetPx(screen[0], screen[1], true)
+        if (inset <= 0) return
+
+        // 页面容器（BaseActivity.applyUserPadding）已经让过「界面边距 + 圆屏 3% 屏高」一圈，
+        // 底栏只补差额，别让两套留白叠成两倍
+        val appliedBottom = RoundInsets.compute(
+            screen[0], screen[1],
+            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0),
+            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0),
+            true
+        ).bottom
+
+        val bar = bottomBar
+        val percent = textTotalPercent
+        val speed = textTotalSpeed
+        val eta = textTotalEta
+        if (bar == null || percent == null || speed == null || eta == null) return
+
+        (bar.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.leftMargin = inset
+            lp.rightMargin = inset
+            lp.bottomMargin = RoundInsets.bottomBarExtraMarginPx(inset, appliedBottom)
+            bar.layoutParams = lp
+        }
+
+        // 第一行只留百分比，整行给它
+        val infoRow = percent.parent as? LinearLayout ?: return
+        infoRow.removeView(speed)
+        infoRow.removeView(eta)
+        percent.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        // 第二行：速度靠左、预计剩余靠右
+        val secondRow = LinearLayout(this)
+        secondRow.orientation = LinearLayout.HORIZONTAL
+        secondRow.gravity = Gravity.CENTER_VERTICAL
+        secondRow.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = ToolsUtil.dp2px(2f) }
+        secondRow.addView(
+            speed,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        secondRow.addView(
+            eta,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        speed.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        eta.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        bar.addView(secondRow)
+
+        // 单行 + 自动缩字：放不下就缩字号，不折行、也不横向出界
+        applySingleLineAutoSize(percent, 13)
+        applySingleLineAutoSize(speed, 12)
+        applySingleLineAutoSize(eta, 12)
+    }
+
+    /** 单行 + 自动缩字：上限 [maxSp]（即原来的字号），下限 [MIN_AUTO_TEXT_SP]。 */
+    private fun applySingleLineAutoSize(text: TextView, maxSp: Int) {
+        text.maxLines = 1
+        text.ellipsize = TextUtils.TruncateAt.END
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            text,
+            MIN_AUTO_TEXT_SP,
+            maxSp,
+            1,
+            TextViewCompat.AUTO_SIZE_TEXT_TYPE_UNIFORM
+        )
     }
 
     /**
