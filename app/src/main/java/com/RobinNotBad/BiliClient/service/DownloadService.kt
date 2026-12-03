@@ -30,6 +30,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadSegmentMerger
 import com.RobinNotBad.BiliClient.service.download.DownloadSegmentPlan
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressStore
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressInfo
+import com.RobinNotBad.BiliClient.service.download.DownloadRangeSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.DownloadResiduePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
@@ -1924,50 +1925,42 @@ class DownloadService : Service() {
     }
 
     /**
-     * 探单个文件的总字节数：先发 HEAD（最省流量），HEAD 不给 Content-Length 时再发
-     * `Range: bytes=0-0`，从 `Content-Range: bytes 0-0/总长` 里读总长。都失败返回 -1。
+     * 探一条流的总长与「服务端认不认 Range」：返回 `Pair(总长, 支持 Range)`，探不到就是 `Pair(-1, false)`。
+     *
+     * **为什么不用 HEAD**：B 站 CDN 的两条线都不认 HEAD —— 主线路（akamai）回 **403**、
+     * 备用线路（bilivideo）回 **567**，同一个 URL 换成带 Range 的 GET 立刻 206 正常出字节
+     * （实测口径见 docs/architecture-map.md 的下载坑点一节）。HEAD 探不到就被当成「不知道长度、
+     * 不支持 Range」，于是每条流都退化成单连接，分片从来没启用过。
+     *
+     * 这里改用 `Range: bytes=0-0`：只取 1 字节，206 + `Content-Range` 一次给出总长，同时证明 Range 可用。
+     * 回 200 说明服务端忽略 Range（此时 `Content-Length` 就是总长，按不支持 Range 处理）。
      */
-    private fun probeContentLength(url: String): Long {
-        if (url.isEmpty()) return -1L
-        val headers = NetWorkUtil.webHeaders
+    private fun probeRange(url: String): Pair<Long, Boolean> {
+        if (url.isEmpty()) return Pair(-1L, false)
         // 单独加 callTimeout：连上了却一直不给响应时，OkHttp 的 connect/read 超时管不住，
         // 而这一步挡在"开始下载"前面，挂住就是用户点了下载后一直没反应。
         val client = downloadClient().newBuilder()
             .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .build()
-
-        fun buildRequest(isHead: Boolean): okhttp3.Request {
-            val builder = okhttp3.Request.Builder().url(url)
-            if (isHead) builder.head() else builder.get().header("Range", "bytes=0-0")
-            var i = 0
-            while (i < headers.size) {
-                builder.addHeader(headers[i], headers[i + 1])
-                i += 2
-            }
-            return builder.build()
-        }
-
         try {
-            client.newCall(buildRequest(true)).execute().use { res ->
-                val len = if (res.isSuccessful) res.header("Content-Length") else null
-                val size = len?.toLongOrNull() ?: 0L
-                if (size > 0) return size
-            }
-        } catch (e: Exception) {
-            Logu.d("DownloadService", "HEAD 探测文件大小失败：${e.message}")
-        }
-        try {
-            client.newCall(buildRequest(false)).execute().use { res ->
+            client.newCall(buildGetRequest(url, NetWorkUtil.webHeaders, "bytes=0-0")).execute().use { res ->
                 if (res.code() == 206) {
-                    val total = res.header("Content-Range")?.substringAfter('/', "")?.trim()?.toLongOrNull() ?: 0L
-                    if (total > 0) return total
+                    val total = contentRangeTotal(res)
+                    if (total > 0) return Pair(total, true)
+                }
+                if (res.isSuccessful) {
+                    val len = res.header("Content-Length")?.toLongOrNull() ?: 0L
+                    if (len > 0) return Pair(len, false)
                 }
             }
         } catch (e: Exception) {
-            Logu.e("DownloadService", "探测文件大小失败：${e.message}")
+            Logu.d("DownloadService", "Range 探测失败：${e.message}")
         }
-        return -1L
+        return Pair(-1L, false)
     }
+
+    /** 探单个文件的总字节数；探不到返回 -1（只用于进度条分母，失败不影响能不能下载）。 */
+    private fun probeContentLength(url: String): Long = probeRange(url).first
 
     /**
      * 一次分片档位尝试的痕迹。
@@ -1983,7 +1976,7 @@ class DownloadService : Service() {
     /**
      * 回退链第一档：分片（高速）下载。
      *
-     * 先发 HEAD 判断能不能分片。小文件、服务端不支持 Range、HEAD 挂了都直接在单连接里下完——
+     * 先探一次 Range 支持判断能不能分片。小文件、服务端不支持 Range、探测失败都直接在单连接里下完——
      * 这不算分片失败，不降级（否则每个小封面都会把引擎降一级）。真分片失败时这里不再自己
      * 换成单连接，而是把失败码交回 [downFileOnce]，由它降一档重试并记住这个决定。
      */
@@ -1996,32 +1989,10 @@ class DownloadService : Service() {
     ): Int {
         // 这里不再 resetFile：能不能接着写由两个下游各自按续传存档判断（#250/#252/#253）。
         // 无条件清空正是"进度清零重下"的源头——暂停、断网、进程被杀之后，下次一进来就先删文件。
-        val headBuilder = okhttp3.Request.Builder().url(url).head()
-        var i = 0
-        while (i < headers.size) {
-            headBuilder.addHeader(headers[i], headers[i + 1])
-            i += 2
-        }
-        val headReq = headBuilder.build()
-
-        // HEAD 单独加 callTimeout：OkHttp 的 connect/read 超时管不住"连上了但一直不给响应"的情况，
-        // 而分片阶段要等 HEAD 回来才知道能不能分片；HEAD 挂住 = 用户在 20% 上干等。
-        // 一次只要响应头的 HEAD 给 15s 足够宽裕，超时就当"不知道长度"，直接走单连接。
-        val headClient = client.newBuilder()
-            .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-
-        val (totalSize, supportsRange) = try {
-            headClient.newCall(headReq).execute().use { headRes ->
-                // HEAD 被拒绝时，Content-Length 是错误页长度，不能拿来校验媒体文件。
-                val len = if (headRes.isSuccessful) headRes.header("Content-Length") else null
-                val size = len?.toLongOrNull()?.takeIf { it > 0 } ?: -1L
-                val range = headRes.isSuccessful && "bytes" == headRes.header("Accept-Ranges")
-                Pair(size, range)
-            }
-        } catch (e: Exception) {
-            Pair(0L, false)
-        }
+        // 用 `Range: bytes=0-0` 探长度与 Range 支持，不再发 HEAD：B 站 CDN 的两条线都不认 HEAD
+        // （主线路 403、备用线路 567），HEAD 探不到就会把每条流都当成「不知道长度、不支持 Range」，
+        // 于是永远走单连接、分片形同虚设。探测失败按「不知道长度」处理，退回单连接。
+        val (totalSize, supportsRange) = probeRange(url)
 
         return if (totalSize <= 0 || !supportsRange || totalSize <= 2 * 1024 * 1024) {
             // 小文件 / 不支持 Range：这一趟本来就是单连接，失败不算分片失败
@@ -2033,21 +2004,31 @@ class DownloadService : Service() {
     }
 
     /**
-     * 发一次下载 GET；[rangeFrom] > 0 时带 `Range: bytes=<rangeFrom>-`（断点续传）。
-     * 调用方负责关闭返回的响应。
+     * 发一次下载 GET，并**尽量总是带上 Range**（上界写死成文件末尾，见 [DownloadRangeSpec]）。
+     *
+     * 裸 GET（不带 Range）会被 B 站 CDN 拒成错误页：主线路 akamai 回 403、备用线路 bilivideo 回 567，
+     * 而同一个 URL 只要带上「上界 ≤ 文件末尾」的 Range 就 206 正常出字节 —— 这正是
+     * 「下载出错：服务器返回 HTTP 567」的成因。调用方负责关闭返回的响应。
      */
     @Throws(IOException::class)
     private fun executeGet(
-        url: String, client: okhttp3.OkHttpClient, headers: ArrayList<String>, rangeFrom: Long
+        url: String, client: okhttp3.OkHttpClient, headers: ArrayList<String>,
+        rangeFrom: Long, totalSize: Long
     ): Response {
+        val range = DownloadRangeSpec.headerFor(rangeFrom, totalSize)
+        return client.newCall(buildGetRequest(url, headers, range)).execute()
+    }
+
+    /** 组一个带公共请求头（可选带 Range）的 GET；探测与正式下载共用同一套头。 */
+    private fun buildGetRequest(url: String, headers: ArrayList<String>, range: String?): okhttp3.Request {
         val builder = okhttp3.Request.Builder().url(url).get()
         var i = 0
         while (i < headers.size) {
             builder.addHeader(headers[i], headers[i + 1])
             i += 2
         }
-        if (rangeFrom > 0L) builder.header("Range", "bytes=$rangeFrom-")
-        return client.newCall(builder.build()).execute()
+        if (range != null) builder.header("Range", range)
+        return builder.build()
     }
 
     /** 从 `Content-Range: bytes 100-299/300` 里取整份文件的总长；取不到返回 -1。 */
@@ -2094,13 +2075,16 @@ class DownloadService : Service() {
             Logu.i("DownloadService", "断点续传：${file.name} 从 $startBytes 字节接着下")
         }
 
+        // 有界 Range 需要总长：上游没探到（-1）时在这里补一次 1 字节探测，
+        // 否则会退回裸 GET，被 CDN 拒成 403/567（见 [DownloadRangeSpec] 的类注释）。
+        val knownTotal = if (totalSize > 0L) totalSize else probeRange(url).first
         var effectiveTotalSize = -1L
         var downloaded = startBytes
         var singleResult = DownloadPathSpec.ERR_NETWORK
         try {
             var response: Response
             try {
-                response = executeGet(url, client, headers, startBytes)
+                response = executeGet(url, client, headers, startBytes, knownTotal)
             } catch (e: IOException) {
                 Logu.e("DownloadService", "下载连接失败：${file.name}")
                 singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
@@ -2117,7 +2101,7 @@ class DownloadService : Service() {
                     startBytes = 0L
                     downloaded = 0L
                     try {
-                        response = executeGet(url, client, headers, 0L)
+                        response = executeGet(url, client, headers, 0L, knownTotal)
                     } catch (e: IOException) {
                         Logu.e("DownloadService", "下载连接失败：${file.name}")
                         singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
@@ -2136,9 +2120,9 @@ class DownloadService : Service() {
                 // 206 时 body.contentLength() 只是"剩余长度"，整份文件的总长只能从 Content-Range 里取；
                 // 取不到就回落到 HEAD 给的 totalSize（HEAD 也没给就是 -1，走伪进度）。
                 effectiveTotalSize = if (response.code() == 206)
-                    contentRangeTotal(response).takeIf { it > 0 } ?: totalSize
+                    contentRangeTotal(response).takeIf { it > 0 } ?: knownTotal
                 else
-                    DownloadStreamTransfer.expectedBytes(totalSize, body.contentLength())
+                    DownloadStreamTransfer.expectedBytes(knownTotal, body.contentLength())
                 // 断点存档立刻写下来：进程被系统杀掉（onDestroy 都跑不到）时，恢复就靠它 + 文件长度
                 if (resumeTag != null && effectiveTotalSize > 0) {
                     writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize))

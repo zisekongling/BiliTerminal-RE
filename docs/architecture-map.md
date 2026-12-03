@@ -2517,6 +2517,26 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **做法**：显式位置另开一条通道——`PlayerData.seekToMs` → `PlayerApi` 额外 `putExtra("seek_to_ms", …)` → `PlayerActivity` 的 `pendingExplicitSeekMs`，在 `onPrepared` 里作为**最高优先级**（排在 `restoredFromSaveState` 与 `player_from_last` 之前），用完即清；这条路上不弹「已从上次的位置播放」。
 - **硬约束**：新加的跳播入口一律走 `seekToMs` / `seek_to_ms`，**不要复用 `progress`**——它分不清「用户点的那一秒」与「上次看到哪」，还会被开关一票否决。目前两个调用方：详情页的 AI 总结章节（`VideoInfoFragment.playConclusionFrom`）与评论时间戳（`VideoInfoActivity.playFromTime`）。
 
+### 7.74 下载 CDN 只认「有界 Range」：裸 GET 与开区间 Range 会被拒成 403 / 567（26.12.03）
+
+- **现象**：下载列表里任务报「下载出错：服务器返回 HTTP 567」（备用线路 `upos-sz-mirrorcosov.bilivideo.com`）或 403（主线路 `upos-hz-mirrorakam.akamaized.net`），失败后 App 清理 `.DOWNLOADING` 残留，重试仍败。响应体都不是视频，而是错误页 HTML：akamai 是 `Access Denied`，bilivideo 是一段内联 CSS 的占位页。
+- **归因：不是网络环境、不是登录态、不是 durl/DASH 差异，是请求头里的 `Range`。** 同一套 `Referer` / `Origin` / `User-Agent`（`util/NetWorkUtil.java:1048-1074` 的 `webHeaders`，匿名，不用 Cookie）对同一个签名 URL 做对照，规律是确定的：
+
+| 请求 | akamai 主线路 | bilivideo 备线路 |
+| --- | --- | --- |
+| `HEAD` | 403 | 567 |
+| `GET` 不带 `Range` | 403 | 567 |
+| `GET` `Range: bytes=0-` | 403 | 206 |
+| `GET` `Range: bytes=0-<总长>`（上界越界） | 403 | 206 |
+| `GET` `Range: bytes=0-<总长-1>` | **206** | **206** |
+| `GET` `Range: bytes=a-b`（任意有界、上界 ≤ 总长-1） | 206 | 206 |
+| `GET` 起点 = 总长 | 416 | 416 |
+
+- **口径**：akamai 只接受**有界且上界不超过「文件总长 − 1」**的 Range；bilivideo 对开区间 `bytes=N-` 容忍、对裸 GET 与 HEAD 一律 567。两条线共同的安全写法就是「带上前提已知的、上界写成 `totalSize - 1` 的 Range」。`fnval=4048`（DASH）与 `fnval=1`（durl）规律一致，所以这条与取流接口无关。
+- **代码坑（已修，见 `service/DownloadService.kt`）**：`executeGet` 原来只在 `rangeFrom > 0` 时才加 Range，**首次下载 `rangeFrom == 0` 于是发裸 GET**——这正是 567/403 的来源；同时 `downFileSpeed` 一上来做 `HEAD` 探总长，而 HEAD 本身就被拒，`totalSize` 永远是 0，于是「分片下载」整条路径从未被启用过。现在：探总长改用 `probeRange(url)`（`GET Range: bytes=0-0`，206 读 `Content-Range` 的总长、200 读 `Content-Length`），`downFileSpeedSingle` 拿不到总长时先补探一次，组头交给纯函数 `service/download/DownloadRangeSpec.headerFor(rangeFrom, totalSize)`（`bytes=<from>-<total-1>`；`from >= total` 返回 null；总长未知且 `from == 0` 也不带，交给服务端按整文件回 200）。
+- **硬约束**：新增任何取媒体字节的请求（下载、预取、试看缓存）**不要发裸 GET、不要发 `HEAD` 探长度、不要用开区间 Range 当「整文件」**；要总长就用 `bytes=0-0` + `Content-Range`。单测守 `app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadRangeSpecTest.kt`。
+- **旁证**：yt-dlp issue #17847（site-bug）同样只在拿到 `upos-sz-mirrorcosov` 地址时复现、换国家 IP 也一样，评论里提到 backup host 需要 UA / Referer / Range 三件套——「换 IP 无效」与我们实测吻合。
+
 ---
 
 ## 10. 动手前的检查清单
