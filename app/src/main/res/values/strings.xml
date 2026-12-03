@@ -3144,6 +3144,10 @@
     <!-- 服务端没给具体原因时的兜底；超过 2 分钟等情况服务端会回自己的提示 -->
     <string name="msg_private_msg_recall_failed">撤回失败，只能撤回 2 分钟内发出的消息</string>
 
+    <!-- ==================== 私信：会话列表未读角标（反馈 #397） ==================== -->
+    <!-- 会话条目右端那一列的角标文字；底色（主题主色）与圆角由 PrivateMsgSessionsAdapter 画，不在布局里写 -->
+    <string name="text_private_session_unread_badge">未读</string>
+
     <!-- ==================== 内置选图页（ImagePickerActivity） ==================== -->
     <string name="pagename_image_picker">选择图片</string>
     <string name="text_image_picker_all">全部图片</string>

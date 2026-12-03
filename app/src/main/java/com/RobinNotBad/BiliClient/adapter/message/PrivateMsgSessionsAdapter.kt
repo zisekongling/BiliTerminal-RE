@@ -5,8 +5,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.text.SpannableStringBuilder
-import android.text.Spanned
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.Log
 import android.view.LayoutInflater
@@ -23,7 +22,6 @@ import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
 import com.RobinNotBad.BiliClient.model.UserInfo
-import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -71,8 +69,10 @@ class PrivateMsgSessionsAdapter(
 
     companion object {
         private const val BADGE_TEXT_COLOR = Color.WHITE
-        private val BADGE_BG_COLOR = ColorScheme.PRIMARY
-        private const val BADGE_TEXT = "  未读 "
+
+        // 角标底色取当前主题的主色。写成 getter 而不是 val 快照：换主题时 ColorScheme 会重算色表，
+        // 快照会一直留着旧色（26.11.19 那批主题化改动里同类问题踩过一次）。
+        private val BADGE_BG_COLOR: Int get() = ColorScheme.PRIMARY
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PrivateMsgSessionsHolder {
@@ -150,18 +150,17 @@ class PrivateMsgSessionsAdapter(
             }
             // 系统会话的未读记在 biz_msg_unread_count 里，只看 unread 的话永远显示 0 条未读
             val unread = msgContent.unreadTotal()
-            if (unread > 0 && SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false)) {
-                val nameStr = SpannableStringBuilder(displayName)
-                val nameLength = displayName.length
-                nameStr.append(BADGE_TEXT)
-                nameStr.setSpan(
-                    RadiusBackgroundSpan(1, cardRoundRadius, BADGE_TEXT_COLOR, BADGE_BG_COLOR),
-                    nameLength + 1, nameStr.length, Spanned.SPAN_INCLUSIVE_EXCLUSIVE
+            holder.nameText.text = displayName
+            // 未读角标（反馈 #397）：原先它是拼在昵称文本尾部的一个 ReplacementSpan，
+            // 而昵称是 singleLine + ellipsize=end，名字一长就连角标一起被省略
+            // （OPPO Watch SE 圆屏 + 0.87 缩放下只剩一竖）。现在角标是独立的一列 View，
+            // 昵称再长也只是把自己省略掉，压不到它。
+            bindUnreadBadge(
+                holder.badgeText,
+                unread > 0 && SharedPreferencesUtil.getBoolean(
+                    SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false
                 )
-                holder.nameText.text = nameStr
-            } else {
-                holder.nameText.text = displayName
-            }
+            )
 
             val avatarUrl = when {
                 isSystem -> msgContent.accountAvatar
@@ -210,6 +209,32 @@ class PrivateMsgSessionsAdapter(
         } catch (err: JSONException) {
             Log.e("PrivateMsgUserAdapter", err.toString())
         }
+    }
+
+    /**
+     * 绑定未读角标（反馈 #397）。
+     *
+     * 角标是条目右端独立的一列 View，不再是昵称文本的一部分：昵称再长也只是把自己
+     * 省略掉，压不到角标（布局见 cell_private_session.xml 里预览那一行的注释）。
+     *
+     * 底色在代码里画而不写成 drawable 资源：它要取当前主题的主色 ColorScheme.PRIMARY，
+     * 资源里只能写死一个颜色；圆角沿用 card_round，与卡片本身一致，换圆角档也跟着变。
+     * 每次绑定新画一个 GradientDrawable：只在绑定时用、不在绘制路径上（同 ThemeTint 的做法）。
+     */
+    private fun bindUnreadBadge(badge: TextView, show: Boolean) {
+        if (!show) {
+            // GONE 而不是 INVISIBLE：没有未读时这个位置不该占位，否则预览文字凭空短一截
+            badge.visibility = View.GONE
+            return
+        }
+        badge.text = context.getString(R.string.text_private_session_unread_badge)
+        badge.setTextColor(BADGE_TEXT_COLOR)
+        badge.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cardRoundRadius.toFloat()
+            setColor(BADGE_BG_COLOR)
+        }
+        badge.visibility = View.VISIBLE
     }
 
     /**
@@ -425,12 +450,14 @@ class PrivateMsgSessionsAdapter(
         lateinit var nameText: TextView
         lateinit var contentText: TextView
         lateinit var timeText: TextView
+        lateinit var badgeText: TextView
 
         init {
             avatarView = itemView.findViewById(R.id.userAvatar)
             nameText = itemView.findViewById(R.id.userName)
             contentText = itemView.findViewById(R.id.userDesc)
             timeText = itemView.findViewById(R.id.sessionTime)
+            badgeText = itemView.findViewById(R.id.unreadBadge)
         }
     }
 }
