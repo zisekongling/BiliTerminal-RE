@@ -16,7 +16,8 @@ import androidx.core.content.ContextCompat
  * 只画两道弧——底色轨道弧、已下载进度弧，弧上不加任何装饰：用户 26.12.03 看过第一版后要求
  * 「去掉圆球和竖线，仅保留进度条」，原先弧内侧那圈刻度线和末端那颗白色圆点就都删了。
  *
- * 走条口径与普通进度条一致：[progress] 0~1 线性换算成扫角，0 时只有轨道、1 时铺满整段弧。
+ * 走条口径与普通进度条一致：[progress] 0~1 线性换算成扫角，0 时只有轨道、1 时铺满整段弧；
+ * 方向也一致——**从弧的左端起涨、往右推进**（用户 26.12.03 看真机时指出原先画反了）。
  *
  * 几何全部交给 [RoundGaugeGeometry]，这里只管取色和落笔。
  *
@@ -75,10 +76,12 @@ class RoundDownloadGauge @JvmOverloads constructor(
             false,
             trackPaint
         )
-        // 扫角直接由进度换算，跟普通进度条一样是线性的：progress=1 时铺满整段弧
-        val sweep = RoundGaugeGeometry.angleAt(progress) - RoundGaugeGeometry.START_ANGLE
+        // 扫角直接由进度换算，跟普通进度条一样是线性的：progress=1 时铺满整段弧。
+        // 起点固定在左端（END_ANGLE）、扫角取负，于是进度是从左边往右涨的；若从 START_ANGLE
+        // 正着画，填出来的那头会停在右端，看起来就是「走反了」。
+        val sweep = RoundGaugeGeometry.progressSweepDeg(progress)
         if (sweep > 0f) {
-            canvas.drawArc(arcRect, RoundGaugeGeometry.START_ANGLE, sweep, false, progressPaint)
+            canvas.drawArc(arcRect, RoundGaugeGeometry.END_ANGLE, -sweep, false, progressPaint)
         }
     }
 

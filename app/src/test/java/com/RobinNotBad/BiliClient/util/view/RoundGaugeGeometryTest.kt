@@ -112,6 +112,38 @@ class RoundGaugeGeometryTest {
     }
 
     @Test
+    fun 进度弧从左端起涨且左端角度在左半侧() {
+        // 左端 = 起始角 + 整段扫角：20 + 140 = 160°，落在 9 点钟下方（左半侧、y 向下为正）
+        assertEquals(160f, RoundGaugeGeometry.END_ANGLE, 0.001f)
+        assertEquals(
+            RoundGaugeGeometry.START_ANGLE + RoundGaugeGeometry.SWEEP_ANGLE,
+            RoundGaugeGeometry.END_ANGLE,
+            0.001f
+        )
+        // 从左端往回扫（负扫角），左端的 x 必须小于圆心，才叫「左边」
+        val diameter = 380
+        val height = RoundGaugeGeometry.viewHeightPx(diameter)
+        val radius = RoundGaugeGeometry.arcRadiusPx(diameter, height)
+        assertTrue(
+            "左端应落在圆心左侧",
+            arcPointX(diameter, radius, RoundGaugeGeometry.END_ANGLE) < RoundGaugeGeometry.centerXPx(diameter)
+        )
+        // 填出来的角度就是进度本身：0 不填、1 填满整段、中间线性
+        assertEquals(0f, RoundGaugeGeometry.progressSweepDeg(0f), 0.001f)
+        assertEquals(RoundGaugeGeometry.SWEEP_ANGLE, RoundGaugeGeometry.progressSweepDeg(1f), 0.001f)
+        assertEquals(RoundGaugeGeometry.SWEEP_ANGLE / 2f, RoundGaugeGeometry.progressSweepDeg(0.5f), 0.001f)
+        // 越界夹紧，不会画到轨道之外
+        assertEquals(0f, RoundGaugeGeometry.progressSweepDeg(-2f), 0.001f)
+        assertEquals(RoundGaugeGeometry.SWEEP_ANGLE, RoundGaugeGeometry.progressSweepDeg(3f), 0.001f)
+        // 起点固定不动：任何进度下都是从左端起画，往回走的扫角 = 填了多少
+        for (p in floatArrayOf(0.05f, 0.25f, 0.75f, 0.95f)) {
+            val endOfFill = RoundGaugeGeometry.END_ANGLE - RoundGaugeGeometry.progressSweepDeg(p)
+            assertTrue("进度 $p：填充端点仍应落在弧内", endOfFill >= RoundGaugeGeometry.START_ANGLE - 0.001f)
+            assertTrue("进度 $p：填充端点不应越过左端", endOfFill <= RoundGaugeGeometry.END_ANGLE + 0.001f)
+        }
+    }
+
+    @Test
     fun 三行数据竖排在碗底且每行都放得下() {
         // 每行至少要放得下的半宽：最下一行是「预计剩余」（最短），最上一行是百分比（最长）
         val minHalfByLine = floatArrayOf(70f, 105f, 120f)

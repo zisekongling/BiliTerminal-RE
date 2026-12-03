@@ -58,6 +58,23 @@ object RoundGaugeGeometry {
     /** 进度（0~1，超界夹紧）对应的角度：0 → 起始角，1 → 起始角 + 扫角。 */
     fun angleAt(progress: Float): Float = START_ANGLE + SWEEP_ANGLE * progress.coerceIn(0f, 1f)
 
+    /**
+     * 弧的**左端**角度（度）：起始角加整段扫角，即 20° + 140° = 160°，落在 9 点钟下方。
+     *
+     * 进度要「从左边起涨」（用户 26.12.03 看真机时提的），所以进度弧不能从 [START_ANGLE]
+     * 往顺时针画——那等于从右端往左涨。正确画法是：起点固定在左端 [END_ANGLE]，扫角取负、
+     * 逆时针往回收，涨多少就收多少。整段轨道弧仍是 [START_ANGLE] → +[SWEEP_ANGLE]。
+     */
+    const val END_ANGLE = START_ANGLE + SWEEP_ANGLE
+
+    /**
+     * 进度弧该扫过的角度（度，恒为 0~[SWEEP_ANGLE] 的正数）。
+     *
+     * 只表示「填了多少」，方向由调用方决定：从 [END_ANGLE] 起画负值（见 [END_ANGLE] 的说明）。
+     */
+    fun progressSweepDeg(progress: Float): Float =
+        angleAt(progress) - START_ANGLE
+
 
     /**
      * 竖排文字块整体离弧底（视图底边）的余量（px）：取视图高度的 6%（380 表盘 → 8px）。
