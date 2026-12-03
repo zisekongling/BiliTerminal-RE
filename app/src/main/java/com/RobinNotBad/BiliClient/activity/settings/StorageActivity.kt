@@ -12,13 +12,15 @@ import com.RobinNotBad.BiliClient.util.StorageMath
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 
 /**
- * 存储空间页：统计图片缓存 / 临时文件 / 更新安装包 / 可用空间，并按**白名单**清理。
+ * 存储空间页：统计图片缓存 / 临时文件 / 缓存视频 / 更新安装包 / 可用空间，并按**白名单**清理。
  *
  * ## 交互
  * - 进页面先显示「正在统计…」，后台扫一遍目录再填数字（手表上递归扫 cache 是 IO，不能占主线程）；
  * - 三个清理按钮都先弹确认框（走 [TerminalDialog.confirm]，与全项目风格一致），
  *   执行完刷新数字并提示实际腾出的体积；
- * - 「重新统计」兜底：用户可能在别的页面刚清过缓存，或插拔了存储。
+ * - 「重新统计」兜底：用户可能在别的页面刚清过缓存，或插拔了存储；
+ * - 「缓存视频」这一轮**只统计不清理**（口径见 `AppStorageManager.resolveVideoCacheRoot`），
+ *   所以它是一行纯文本：没有按钮，也不可点。
  *
  * ## 与清理策略的分工
  * 本类**不含任何删除判定**：能删什么、绝不删什么全部在 [AppStorageManager] 里，
@@ -29,6 +31,7 @@ class StorageActivity : BaseActivity() {
     private lateinit var rowImages: TextView
     private lateinit var rowTemp: TextView
     private lateinit var rowApk: TextView
+    private lateinit var rowVideo: TextView
     private lateinit var rowSpace: TextView
 
     /** 布局 inflate 完成前不能碰控件（asyncInflate 是异步的）。 */
@@ -47,6 +50,7 @@ class StorageActivity : BaseActivity() {
             rowImages = findViewById(R.id.row_images)
             rowTemp = findViewById(R.id.row_temp)
             rowApk = findViewById(R.id.row_apk)
+            rowVideo = findViewById(R.id.row_video)
             rowSpace = findViewById(R.id.row_space)
 
             // 顶栏返回：与其它设置页一致（BaseActivity 的默认顶栏点击也会 exit，这里显式覆盖成 finish）
@@ -56,7 +60,6 @@ class StorageActivity : BaseActivity() {
             findViewById<View>(R.id.btn_clear_temp)?.setOnClickListener { confirmClearTemp() }
             findViewById<View>(R.id.btn_delete_apk)?.setOnClickListener { confirmDeleteApk() }
             findViewById<View>(R.id.btn_refresh)?.setOnClickListener { refresh() }
-
             ready = true
             refresh()
         }
@@ -100,6 +103,25 @@ class StorageActivity : BaseActivity() {
             getString(R.string.storage_row_apk, StorageMath.formatBytes(snapshot.apkBytes))
         } else {
             getString(R.string.storage_row_apk_none)
+        }
+        // 「缓存视频」：条数 + 体积；触到扫描预算时前面加「约」，避免把下限当准数
+        val videoUsage = if (snapshot.videoApproximate) {
+            getString(
+                R.string.storage_video_usage_approx,
+                snapshot.videoEntries,
+                StorageMath.formatBytes(snapshot.videoBytes)
+            )
+        } else {
+            getString(
+                R.string.storage_video_usage,
+                snapshot.videoEntries,
+                StorageMath.formatBytes(snapshot.videoBytes)
+            )
+        }
+        rowVideo.text = if (snapshot.videoEntries > 0) {
+            getString(R.string.storage_row_video, videoUsage)
+        } else {
+            getString(R.string.storage_row_video_none)
         }
         rowSpace.text = if (snapshot.totalBytes > 0L) {
             getString(

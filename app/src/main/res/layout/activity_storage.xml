@@ -102,6 +102,15 @@
                         android:text="@string/storage_calculating"
                         android:textSize="@dimen/text_subtitle" />
 
+                    <!-- 缓存视频：这一轮只显示占用、不提供清理入口，所以与其它统计行一样是纯文本 -->
+                    <TextView
+                        android:id="@+id/row_video"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingVertical="4dp"
+                        android:text="@string/storage_calculating"
+                        android:textSize="@dimen/text_subtitle" />
+
                     <TextView
                         android:id="@+id/row_space"
                         android:layout_width="match_parent"
