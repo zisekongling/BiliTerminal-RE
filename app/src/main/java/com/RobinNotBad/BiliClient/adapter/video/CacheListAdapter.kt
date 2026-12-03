@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -855,27 +856,38 @@ class CacheListAdapter(
                 " · " + itemView.context.getString(R.string.cache_external_tag) +
                     if (!externalFolder.isNullOrEmpty()) " · " + externalFolder else ""
             } else ""
-            // 反馈 #324：条目上标出「上次看到哪」。措辞与拼接统一走 util/ResumeMark，
-            // 与订阅合集详情、UP 主合集详情用的是同一份文案（这里是带进度的完整形态）。
-            // 显示与否跟「从历史位置播放」开关走：关掉以后点进去本来就不会续播，
-            // 还标着上次看到只会让人以为点了能接着看。
-            val resumeTag = if (video.resumeMs > 0L &&
-                SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)
-            ) ResumeMark.cacheTag(
-                itemView.context, video.resumeMs, video.resumeDurationMs, video.resumePageIndex
-            ) else ""
-            // 标记放最前面：副标题一行放不下时尾部先被裁，而「上次看到」正是这条卡片最该被看到的信息
-            extra.text = resumeTag + size + qualityTag + pageTag + externalTag
-
             // 时长角标（26.11.29）：与在线卡片共用同一个开关、同一套样式。
             // 合集取各页之和，且**要求每页都探到了**才显示（见 LocalVideo.totalDurationSeconds）——
             // 只把探到的几页加起来会比真实值短一截，比不显示更容易误导。
-            // holder 会复用，所以两条分支都必须显式设置可见性。
+            // 先算出来再拼副标题：下面的「上次看到」标记要靠它判断总时长是不是已经重复了（反馈 #357）。
             val seconds = if (SharedPreferencesUtil.getBoolean(
                     SettingsKeys.SHOW_VIDEO_DURATION,
                     SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT
                 )
             ) video.totalDurationSeconds() else 0L
+
+            // 反馈 #324：条目上标出「上次看到哪」。措辞与拼接统一走 util/ResumeMark，
+            // 与订阅合集详情、UP 主合集详情用的是同一份文案（这里是带进度的完整形态）。
+            // 显示与否跟「从历史位置播放」开关走：关掉以后点进去本来就不会续播，
+            // 还标着上次看到只会让人以为点了能接着看。
+            // 反馈 #357：角标已经写着同一个总时长时，标记里只给位置——同一个数不在卡片上写两遍。
+            val resumeTag = if (video.resumeMs > 0L &&
+                SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)
+            ) {
+                if (CacheSubtitle.durationRepeatsBadge(seconds, video.resumeDurationMs)) {
+                    ResumeMark.cacheTagBrief(itemView.context, video.resumeMs, video.resumePageIndex)
+                } else {
+                    ResumeMark.cacheTag(
+                        itemView.context, video.resumeMs, video.resumeDurationMs, video.resumePageIndex
+                    )
+                }
+            } else ""
+            // 标记放最前面：副标题一行放不下时尾部先被裁，而「上次看到」正是这条卡片最该被看到的信息。
+            // 标记与后面的体积之间要留「·」：原来直接黏成「…12:34 / 45:10125.3MB」（反馈 #357）。
+            extra.text = resumeTag + CacheSubtitle.separatorAfter(resumeTag) +
+                size + qualityTag + pageTag + externalTag
+
+            // holder 会复用，所以两条分支都必须显式设置可见性。
             duration?.let { badge ->
                 if (seconds > 0L) {
                     badge.text = DurationText.format(seconds)

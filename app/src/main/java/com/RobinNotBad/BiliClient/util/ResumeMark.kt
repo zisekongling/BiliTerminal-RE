@@ -26,14 +26,6 @@ object ResumeMark {
         TextUtils.concat(prefix(context), title ?: "")
 
     /**
-     * 缓存条目副标题上的完整形态：「[上次看到] 12:34 / 45:10」。
-     *
-     * - 总时长探不到时只给位置：探不到时长不等于没有进度，不该因此整条不标；
-     * - 多 P 缓存里只有其中一页在播，得说清是第几页，否则用户会以为整条都看成这样了。
-     *
-     * @param pageIndex 0 起的分页下标；0 表示单条或第一页，不额外标页号。
-     */
-    /**
      * 只要「位置 / 总时长」这一段：「12:34 / 45:10」，不带 [prefix]。
      *
      * 缓存合集的选集页（反馈 #309）那一行本身就是「第几 P」，标题前面已经挂了标记，
@@ -47,8 +39,29 @@ object ResumeMark {
         else position
     }
 
-    fun cacheTag(context: Context, positionMs: Long, durationMs: Long, pageIndex: Int): String {
-        val timePart = cacheTime(context, positionMs, durationMs)
+    /**
+     * 缓存条目副标题上的完整形态：「[上次看到] 12:34 / 45:10」。
+     *
+     * - 总时长探不到时只给位置：探不到时长不等于没有进度，不该因此整条不标；
+     * - 多 P 缓存里只有其中一页在播，得说清是第几页，否则用户会以为整条都看成这样了。
+     *
+     * @param pageIndex 0 起的分页下标；0 表示单条或第一页，不额外标页号。
+     */
+    fun cacheTag(context: Context, positionMs: Long, durationMs: Long, pageIndex: Int): String =
+        withPage(context, pageIndex, cacheTime(context, positionMs, durationMs))
+
+    /**
+     * 只给位置、不写总时长的形态：「[上次看到] 第3P · 12:34」。
+     *
+     * 缓存卡片封面右下角的时长角标已经写着这条缓存的总时长时（反馈 #357），
+     * 标记里再写一遍「/ 总时长」等于同一个数在卡片上出现两次，把副标题挤得更长；
+     * 角标关掉或时长没探全时仍走 [cacheTag]，那时总时长只有标记这一处能给。
+     */
+    fun cacheTagBrief(context: Context, positionMs: Long, pageIndex: Int): String =
+        withPage(context, pageIndex, DurationText.format(positionMs / 1000))
+
+    /** 把「第几 P」与时间接起来，两种形态共用；[pageIndex] 为 0 时不标页号。 */
+    private fun withPage(context: Context, pageIndex: Int, timePart: String): String {
         val body = if (pageIndex > 0)
             context.getString(R.string.resume_mark_page_time, pageIndex + 1, timePart)
         else timePart
