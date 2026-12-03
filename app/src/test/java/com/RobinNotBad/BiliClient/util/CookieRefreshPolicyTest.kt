@@ -15,6 +15,26 @@ class CookieRefreshPolicyTest {
 
     private val min = 60_000L
 
+    // ---------------- confirm 补发的止损（审查报告 H3） ----------------
+
+    @Test
+    fun shouldGiveUpConfirm_攒到上限才放弃() {
+        for (failures in 0 until CookieRefreshPolicy.CONFIRM_MAX_FAILURES) {
+            assertFalse(
+                "第 $failures 次失败还要继续补发：一次抖动不该让旧会话永久留着或直接丢掉",
+                CookieRefreshPolicy.shouldGiveUpConfirm(failures)
+            )
+        }
+        assertTrue(CookieRefreshPolicy.shouldGiveUpConfirm(CookieRefreshPolicy.CONFIRM_MAX_FAILURES))
+        assertTrue("超过上限同样放弃", CookieRefreshPolicy.shouldGiveUpConfirm(CookieRefreshPolicy.CONFIRM_MAX_FAILURES + 5))
+    }
+
+    @Test
+    fun shouldGiveUpConfirm_上限是正数() {
+        // 上限为 0 会让第一次失败就放弃，等于回到「一次抖动就丢会话」的老问题
+        assertTrue(CookieRefreshPolicy.CONFIRM_MAX_FAILURES > 0)
+    }
+
     // ---------------- minGapMs：正常间隔 + 指数退避 ----------------
 
     @Test

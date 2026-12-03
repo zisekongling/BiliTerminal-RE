@@ -75,4 +75,48 @@ class IncomingMediaResolverTest {
             dir.deleteRecursively()
         }
     }
+
+    // ---------------- 导出入口的隔离判据（审查报告 H1） ----------------
+
+    @Test
+    fun `自己的 Provider 地址不受理`() {
+        // 普通版与共存版各有自己的 applicationId，两个 Provider 都要认出来
+        assertTrue(IncomingMediaResolver.isOwnAuthority("com.example.app.FileProvider", "com.example.app"))
+        assertTrue(IncomingMediaResolver.isOwnAuthority("com.example.app.LocalFileProvider", "com.example.app"))
+        assertTrue(IncomingMediaResolver.isOwnAuthority("com.example.app.coexist.FileProvider", "com.example.app.coexist"))
+        // 别的应用的 Provider 照收
+        assertFalse(IncomingMediaResolver.isOwnAuthority("com.other.app.FileProvider", "com.example.app"))
+        assertFalse(IncomingMediaResolver.isOwnAuthority(null, "com.example.app"))
+        assertFalse(IncomingMediaResolver.isOwnAuthority("com.example.app.FileProvider", null))
+    }
+
+    @Test
+    fun `私有数据目录里的文件不受理但缓存目录放行`() {
+        val data = "/data/user/0/com.example.app"
+        val cache = "$data/cache"
+        assertTrue(IncomingMediaResolver.isPrivateDataPath("$data/shared_prefs/account.xml", data, cache))
+        assertTrue(IncomingMediaResolver.isPrivateDataPath("$data/files/secret.mp4", data, cache))
+        // 缓存目录正是我们自己复制临时视频的地方，必须放行
+        assertFalse(IncomingMediaResolver.isPrivateDataPath("$cache/incoming_video/a.mp4", data, cache))
+        // 外部存储上的普通视频照收
+        assertFalse(IncomingMediaResolver.isPrivateDataPath("/storage/emulated/0/Movies/a.mp4", data, cache))
+        // 前缀相同的兄弟目录不能误判成私有目录
+        assertFalse(IncomingMediaResolver.isPrivateDataPath("/data/user/0/com.example.app2/files/a.mp4", data, cache))
+        // 判据不能依赖宿主机分隔符：单测跑在 Windows 的 JVM 上，File.separator 是反斜杠
+        assertTrue(
+            IncomingMediaResolver.isPrivateDataPath(
+                "C:\\data\\pkg\\files\\a.mp4", "C:\\data\\pkg", "C:\\data\\pkg\\cache"
+            )
+        )
+        // 路径信息缺失时不拦：判据只用来收紧，不该把正常文件也挡掉
+        assertFalse(IncomingMediaResolver.isPrivateDataPath(null, data, cache))
+        assertFalse(IncomingMediaResolver.isPrivateDataPath("$data/files/a.mp4", null, cache))
+    }
+
+    @Test
+    fun `复制上限拦住超大文件`() {
+        assertTrue(IncomingMediaResolver.withinCopyLimit(0))
+        assertTrue(IncomingMediaResolver.withinCopyLimit(IncomingMediaResolver.MAX_COPY_BYTES))
+        assertFalse(IncomingMediaResolver.withinCopyLimit(IncomingMediaResolver.MAX_COPY_BYTES + 1))
+    }
 }

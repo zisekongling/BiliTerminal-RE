@@ -36,6 +36,19 @@ object CookieRefreshPolicy {
     const val HINT_MIN_GAP_MS: Long = 2L * 60 * 1000
 
     /**
+     * 补发 confirm 连续失败多少次之后放弃确认。
+     *
+     * <p>服务端对「确认旧会话失效」一直回同一个不可重试的错误码时，补发再多次也没用；
+     * 而 [CookieRefreshApi.refreshCookie] 每轮都先补发、补不掉就中止，于是整个刷新链永久停摆
+     * （审查报告 H3）。旧会话多活几天，比用户持久掉登录可接受得多。
+     */
+    const val CONFIRM_MAX_FAILURES: Int = 3
+
+    /** 补发 confirm 连续失败 [failures] 次之后，是否该放弃这条旧会话的确认。 */
+    @JvmStatic
+    fun shouldGiveUpConfirm(failures: Int): Boolean = failures >= CONFIRM_MAX_FAILURES
+
+    /**
      * 连续失败 [failures] 次之后，距离上一次尝试至少要隔多久。
      *
      * 0 次（健康）→ [DEFAULT_INTERVAL_MS]；1 次 → [FIRST_RETRY_MS]；之后每次翻倍，

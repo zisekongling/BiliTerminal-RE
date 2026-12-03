@@ -45,6 +45,14 @@ public class AccountManager {
      * 进程被杀 / 没网 / 服务端抖动都不影响，下次刷新入口先补发它。
      */
     public static final String PENDING_CONFIRM_KEY = "cookie_pending_confirm";
+    /**
+     * 上面那条待确认口令「连续补发失败」的次数（审查报告 H3）。
+     *
+     * <p>服务端一直回同一个不可重试错误码时，补发多少次都一样；一直留着待确认记录，
+     * 每一轮刷新都会先补发、补不掉就中止，刷新链从此永久停摆。攒到
+     * [com.RobinNotBad.BiliClient.util.CookieRefreshPolicy.CONFIRM_MAX_FAILURES] 次就放弃这条旧会话。
+     */
+    private static final String PENDING_CONFIRM_FAILURES_KEY = "cookie_pending_confirm_failures";
     private static final Object lock = new Object();
 
     public static class AccountInfo {
@@ -335,13 +343,26 @@ public class AccountManager {
             return;
         }
         synchronized (lock) {
+            // 换了一条新的待确认口令，失败计数必须归零：旧口令的失败次数与它无关
+            SharedPreferencesUtil.removeValue(PENDING_CONFIRM_FAILURES_KEY);
             SharedPreferencesUtil.putString(PENDING_CONFIRM_KEY, token);
         }
     }
 
-    /** 确认已完成（或确认已经毫无意义）时清掉待确认口令。 */
+    /** confirm 又失败了一次，返回累计的连续失败次数。 */
+    public static int bumpPendingConfirmFailures() {
+        synchronized (lock) {
+            int next = SharedPreferencesUtil.getInt(PENDING_CONFIRM_FAILURES_KEY, 0) + 1;
+            SharedPreferencesUtil.putInt(PENDING_CONFIRM_FAILURES_KEY, next);
+            return next;
+        }
+    }
+
+    /** 确认已完成（或确认已经毫无意义）时清掉待确认口令与它的失败计数。 */
     public static void clearPendingConfirm() {
         synchronized (lock) {
+            // 失败计数先清：即使 pending 已经是空的，也不该留一个陈旧计数给下一条口令
+            SharedPreferencesUtil.removeValue(PENDING_CONFIRM_FAILURES_KEY);
             if (getPendingConfirm().isEmpty()) return;
             SharedPreferencesUtil.removeValue(PENDING_CONFIRM_KEY);
         }
@@ -431,6 +452,8 @@ public class AccountManager {
                 editor.putString(SharedPreferencesUtil.csrf, jct);
                 // 待确认的旧口令和整套新凭据在同一笔提交里落盘：进程随时被杀也不会出现
                 // 「新口令在、确认线索没了」这种既续不上又确认不了的死局
+                // 新写入一条待确认口令：它的失败计数从 0 起算
+                editor.remove(PENDING_CONFIRM_FAILURES_KEY);
                 editor.putString(PENDING_CONFIRM_KEY, expected);
                 editor.putLong(CURRENT_ACCOUNT_KEY, newMid);
                 editor.putBoolean(SharedPreferencesUtil.cookie_refresh, true);

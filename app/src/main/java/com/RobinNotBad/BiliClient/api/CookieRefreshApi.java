@@ -286,7 +286,17 @@ public class CookieRefreshApi {
             Logu.w("Cookie刷新", "确认刷新返回 -101（旧口令已失效），清掉待确认记录");
             return true;
         }
-        Logu.w("Cookie刷新", "确认刷新时返回:" + code + "，下次再补发");
+        // 其余错误码：不要只看这一次就放弃（可能只是一次服务端抖动），但也不能无限补发。
+        // 同一个不可重试错误码连着出现时，待确认记录会永远留着，而 refreshCookie() 每轮都
+        // 「先补发、补不掉就中止」——刷新链从此彻底停摆（审查报告 H3）。攒到上限就放弃这条旧会话：
+        // 它多活几天，好过用户的登录态再也续不上。
+        int failures = AccountManager.bumpPendingConfirmFailures();
+        if (CookieRefreshPolicy.shouldGiveUpConfirm(failures)) {
+            AccountManager.clearPendingConfirm();
+            Logu.w("Cookie刷新", "确认刷新连续 " + failures + " 次失败（code=" + code + "），放弃确认这条旧会话");
+            return true;
+        }
+        Logu.w("Cookie刷新", "确认刷新时返回:" + code + "（连续第 " + failures + " 次），下次再补发");
         return false;
     }
 

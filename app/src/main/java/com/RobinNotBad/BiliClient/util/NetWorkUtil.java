@@ -614,7 +614,17 @@ public class NetWorkUtil {
                 if (client == null) {
                     // 全局实例的 readTimeout 是 16 秒，对「点了按钮在等结果」的检测太久了：
                     // 宁早点报「没测出来」，也不要让人对着「检测中」干等十几秒。
-                    client = getOkHttpInstance().newBuilder()
+                    OkHttpClient base = getOkHttpInstance();
+                    // 隔离客户端服务的是「别的账号 / 未登录 / 隐私模式」的探测请求，它们的响应头里
+                    // 可能带 Set-Cookie。直接 newBuilder() 会把全局的 CookieSaveInterceptor 一起继承下来，
+                    // 于是那次响应照样被合并进当前账号的 Cookie（串号，审查报告 H2）——这里必须剔掉它。
+                    // 注意 OkHttp 3.12 的 Builder 只有无参 interceptors()（返回可变副本），
+                    // 没有 interceptors(List) 重载：先清空副本再按过滤结果重填，base 实例本身不受影响。
+                    OkHttpClient.Builder isolatedBuilder = base.newBuilder();
+                    List<Interceptor> isolatedInterceptors = isolatedBuilder.interceptors();
+                    isolatedInterceptors.clear();
+                    isolatedInterceptors.addAll(withoutCookieSavers(base.interceptors()));
+                    client = isolatedBuilder
                             .callTimeout(8, TimeUnit.SECONDS)
                             .build();
                     isolatedClient = client;
@@ -627,6 +637,8 @@ public class NetWorkUtil {
     /**
      * {@link #getJsonWithCookies(String, String)} 的实现：单次直连，且**刻意不调**
      * {@link #saveCookiesFromResponse}——这是别的账号的响应，写回会污染当前账号。
+     * 光不调还不够：{@link #getIsolatedClient()} 已经把会写 Cookie 的拦截器剔掉了，
+     * 两道一起才守得住「隔离客户端的响应不落盘」。
      */
     private static JSONObject executeJsonIsolated(String url, ArrayList<String> headers) throws IOException, JSONException {
         Logu.d("get-url", url);
@@ -1200,7 +1212,32 @@ public class NetWorkUtil {
         void handleRedirect(String location);
     }
 
-    private static class CookieSaveInterceptor implements Interceptor {
+    /**
+     * 「会把响应 Cookie 写回全局」的拦截器标记。
+     *
+     * <p>{@link #getIsolatedClient()} 按这个标记把它们剔出去：隔离客户端发的是别的账号 /
+     * 未登录 / 隐私模式的请求，写回就是串号。以后新增同类拦截器只要实现这个接口，
+     * 隔离客户端会自动把它挡掉。
+     */
+    interface CookieSaver {
+    }
+
+    /**
+     * 从一份拦截器列表里剔掉所有 {@link CookieSaver}，其余（跟跳、追踪）保持原顺序。
+     *
+     * <p>纯函数，单测直接调用；不修改入参列表。
+     */
+    static List<Interceptor> withoutCookieSavers(List<Interceptor> interceptors) {
+        List<Interceptor> kept = new ArrayList<>();
+        if (interceptors == null || interceptors.isEmpty()) return kept;
+        for (Interceptor interceptor : interceptors) {
+            if (interceptor instanceof CookieSaver) continue;
+            kept.add(interceptor);
+        }
+        return kept;
+    }
+
+    private static class CookieSaveInterceptor implements Interceptor, CookieSaver {
         @NonNull
         @Override
         public Response intercept(Chain chain) throws IOException {
