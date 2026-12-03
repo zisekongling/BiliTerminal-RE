@@ -25,6 +25,14 @@ public class MessageCard {
     public long targetId;
 
     /**
+     * 消息条目自带的跳转链接（msgfeed 的 `uri` / `native_uri`）。
+     * 26.12.03 修「动态条目点详情跳不过去」时加的：动态评论条目的 subject_id 是评论主体 oid，
+     * 与新式图文动态的 opus id 不是一个数，跳转目标只能以这两条链接为准（见 MessageJumpTarget）。
+     */
+    public String jumpUri = "";
+    public String jumpNativeUri = "";
+
+    /**
      * 系统通知的已读游标（sys-msg 的 cursor）。
      * 26.11.23：原来没解析，系统消息只能看不能标已读。
      */

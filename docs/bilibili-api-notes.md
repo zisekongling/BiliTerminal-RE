@@ -406,3 +406,20 @@
 - **字段口径**：`data.model_result.summary` 是一段纯文本（实测约百字，无段落结构）；`data.model_result.outline[]` 每项 `{title, part_outline, timestamp}`，`part_outline[]` 每项 `{timestamp, content}`。**两处 `timestamp` 都是「秒」，且实测可能是数字也可能是字符串**，表示该章节 / 该要点在视频里的起点；`outline` 无提纲时是空数组（不是 `null`）。
 - **-403 的性质（已实测排除的假设）**：同一账号 `nav` 返回 `isLogin=true`、`vipStatus=1`，说明登录态与会员都不是瓶颈；在页面内用同样的 Cookie 发跨域请求，以及把 `aid` 与 `bvid` 一起带、不签名、换 Referer、补 `buvid4`、加 `web_location`、换移动端 UA 等 8 种组合**一律 `http=200` + `code=-403` + `data` 为空**；而在本机用同一份 Cookie 走 WBI 签名的独立请求可以拿到 `code=0` 与完整 `model_result`。结论：**-403 是网关 / 风控级拒绝，既不是「只有大会员能用」也不是参数拼错**——客户端按普通拒绝提示即可，不要向用户断言需要会员。
 - **对实现的约束**：`data.code=1`（还没生成好）重试一般无效，按「这个视频还没有 AI 摘要」提示就行，不要反复打接口；本仓库把四类结果拆成 `ConclusionKind { OK, NO_SUMMARY, REJECTED, FAILED }`（26.11.15 修 #127 时定下的口径），26.12.03 又在 OK 上补了 `sections`（章节 + 要点，时间戳转成毫秒交给播放器起播）。
+
+## 21. 消息三流的「动态」条目：`subject_id` / `item_id` 不是 opus id，`uri` / `native_uri` 才是（26.12.03 实测，反馈 #390）
+
+**背景**：消息 →「回复我的」与「点赞」里，来自动态的条目点「详情」落到「[动态不存在]」+ 1970 年。根因是跳转一直拿 `subject_id` 当动态 id，见 `docs/architecture-map.md` §7.94。带登录 Cookie 实测三流的字段形态：
+
+- `GET https://api.bilibili.com/x/msgfeed/reply`（列表在 `data.total.items[]`、游标在 `data.cursor`）同一页里三种与动态相关的形态都出现了：
+  - `type=dynamic`、`business_id=17`：`subject_id` 与 `uri` 里的 opus id **同值**（`uri=https://www.bilibili.com/opus/{id}`、`native_uri=bilibili://opus/detail/{id}?comment_root_id=…&comment_on=1`）。这种本来就能打开。
+  - `type=reply`、`business_id=11`：`subject_id` 是**评论主体 oid**（9~10 位），`uri` 指向 `https://www.bilibili.com/opus/{opus id}`，`native_uri` 是 `bilibili://comment/detail/11/{oid}/{rpid}/?…&enterUri=bilibili://opus/detail/{opus id}`。拿 oid 当 opus id 查详情，服务端 `code=0` 但 `data.item` 不存在、`fallback.id="0"`。
+  - `type=video`、`business_id=1`：`subject_id` 是**视频 aid**，`uri=https://www.bilibili.com/video/{BV}`。
+- `GET https://api.bilibili.com/x/msgfeed/at`：同类条目出现三种 `uri`——`https://t.bilibili.com/{id}`（与 `subject_id` 同值的旧版动态 id）、`https://www.bilibili.com/read/cv{id}`（专栏）、`native_uri=bilibili://following/detail/{id}`（转发动态）。
+- `GET https://api.bilibili.com/x/msgfeed/like`：条目结构是 `item.item_id / type / uri / native_uri`；实测那一页 12 条全是 `video` 与 `danmu`（`danmu` 的 uri 形如 `https://www.bilibili.com/video/{BV}?dm_progress=726`），**没有动态样本**，动态形态按链接解析兜底，字段位置未直接验。
+
+**结论（字段口径）**：`subject_id` / `item_id` 是「被回复 / 被点赞对象的 oid」，`business_id` 只说明这个 oid 属于哪类主体（1 视频 / 11 动态评论 / 12 专栏 / 17 动态），**都不等于客户端详情页要的 opus id**。可靠的跳转目标只有链接：先 `uri`（`bilibili.com/opus/{id}`、`t.bilibili.com/{id}`、`video/{BV}`、`read/cv{id}`），再 `native_uri`（动态评论要把 `enterUri` 里的 `bilibili://opus/detail/{id}` 取出来——路径里的数字是 oid，不是 opus id）。
+
+**实现落点**：`util/MessageJumpTarget.kt`（纯函数、可 JVM 单测）+ `MessageApi` 三处把 `uri` / `native_uri` 存进 `MessageCard.jumpUri` / `jumpNativeUri` + `NoticeHolder` 的「链接优先」分支。这一节同时补上 §16 里「`msgfeed/like` 字段位置待实测」的缺口：**like 流的动态条目不必再猜字段位置，按链接解析即可**。
+
+**取证方式（下次复现用）**：带登录 Cookie + `Origin` / `Referer: https://www.bilibili.com` + 桌面 UA 直接请求这三个接口（无 Cookie 一律 `-101`）；`x/dynamic/feed/opus/detail` 也必须带同样的浏览器头，否则回的是 HTML 错误页而不是 JSON。`subject_id` 在 JSON 里是裸数字，19 位 id 用 `getLong` 读没问题，但**文本层面比对时别先转 Number**（会丢精度）。

@@ -1887,6 +1887,18 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **占位提示保持原样**：`·16小时前更新` 对用户是「这条热词多新」的信息，只清洗真正参与搜索与历史的那一份。清洗后若为空，按「没输入内容」处理，别再拿一串时间描述去搜。
 - **单测**：`SearchKeywordCleanerTest`（11 例）钉住各时间单位、五种中点、首尾空白、昵称带中点不动、以「更新」结尾但不是时间不动、后缀不在结尾不动、整串就是后缀与空输入。
 
+### 7.94 消息里的动态条目：`subject_id` 不是 opus id，跳转目标必须从 `uri` / `native_uri` 取（26.12.03，反馈 #390）
+
+- **症状**：消息 →「回复我的」（「点赞」同样）里，来自动态的那条点「详情」进 `OpusInfoActivity` 后显示「[动态不存在]」、时间显示「1970年01月01日 08:1x」；来自视频 / 专栏的条目正常。
+- **不是没跳，是跳错了 id**：`adapter/message/NoticeHolder.kt` 的动态分支一直是 `enterDynamicDetailPage(context, message.subjectId, …)`，而 `subjectId` 在回复流取 `item.subject_id`、在点赞流取 `item.item_id`。实测那条 `business_id=11` 的条目 `subject_id = 417252076`，`uri = https://www.bilibili.com/opus/1276322555067629569`、`native_uri` 里 `enterUri = bilibili://opus/detail/1276322555067629569`——**417252076 是这条动态的评论主体 oid（`opus/detail` 回 `item.basic.comment_id_str=417252076`、`comment_type=11`），19 位那个才是 opus id**。拿 9 位旧 id 去查 `opus/detail`，服务端 `code=0` 但 `data.item` 不存在、`fallback.id="0"`，于是 `api/OpusApi.java:89-92` 判成 `TYPE_DYNAMIC_OLD_STYLE`，`:519-522` 再把 `content` 写成「[动态不存在]」、`pubTime` 留空 → 1970。
+- **同一个 `business_id` 在不同流里语义还不一致**：`x/msgfeed/reply` 里 `business_id=17`、`type=dynamic` 的条目，`subject_id` 与 `uri` 里的 opus id **同值**（这种本来就能打开）；`business_id=11`、`type=reply` 的条目就是上面那种「subject_id 是评论 oid」；`x/msgfeed/at` 里同类条目又给 `t.bilibili.com/{id}` 形状的旧 id。**所以不能按 `business_id` 决定取哪个字段，只能按链接解析。**
+- **规矩**：消息卡片的跳转目标一律先用 `util/MessageJumpTarget.resolve(uri, native_uri, subjectId, itemType, businessId)`——先解析 `uri`，认不出再解析 `native_uri`，两者都认不出才退回按 `subjectId` + `businessId` 猜（与修前口径一致）。动态评论的 `native_uri` 形如 `bilibili://comment/detail/11/{oid}/{rpid}/?…&enterUri=bilibili://opus/detail/{opus id}`，**必须先取 `enterUri` 再看路径里的数字**，否则拿到的还是 oid。绝不从链接里随手抓一个数字当 id。
+- **实现**：`api/MessageApi.java` 三个解析入口（`getLikeMsg` :204-205 / `getReplyMsg` :317-318 / `getAtMsg` :475-476）把 `uri`、`native_uri` 存进 `model/MessageCard.java:30-33` 新增的 `jumpUri` / `jumpNativeUri`；`NoticeHolder.kt:120-143` 在 `OptionalFeatures.openOptionalMessage` 之后、原有 `businessId` / `getType` 分支之前插入「链接优先」分支，认得出就跳并 `return`，认不出照旧走老逻辑——**视频、专栏、@ 的既有行为一行没变**。
+- **点赞流的 `seekReply` 必须给 -1**：点赞条目没有「第几条回复」这回事，沿用回复流的 `sourceId` / `rootId` 会让详情页滚到一条不相干的评论。
+- **单测**：`app/src/test/java/com/RobinNotBad/BiliClient/util/MessageJumpTargetTest.kt` 11 例锁住上面每一条（含最容易回归的「enterUri 压过 comment/detail 里的 oid」）。
+- **判据**：凡是「接口里有个 id 字段，就直接拿它当详情页 id」的地方，先问一句「这个 id 是哪一层的主体」。B 站消息流里 `subject_id` / `item_id` 表示「被回复 / 被点赞的那个东西的 oid」，而客户端详情页要的是`动态 id`，两者不是一回事，链接才是接口自己给的权威答案。
+- **附带**：`x/msgfeed/like` 的动态条目本机这一页没抓到样本（12 条全是 `video` / `danmu`），点赞流按同一套链接解析兜住，不额外假设字段位置。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系

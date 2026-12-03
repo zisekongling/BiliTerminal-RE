@@ -200,6 +200,9 @@ public class MessageApi {
                 likeInfo.sourceId = item.optLong("source_id", -1);
                 likeInfo.rootId = item.optLong("root_id", -1);
                 likeInfo.itemType = item.getString("type");
+                // 跳转以链接为准：点赞流的 item_id 同样不保证是可直接打开的对象 id
+                likeInfo.jumpUri = item.optString("uri", "");
+                likeInfo.jumpNativeUri = item.optString("native_uri", "");
 
                 switch (likeInfo.itemType) {
                     case "video":
@@ -310,6 +313,9 @@ public class MessageApi {
                 replyInfo.itemType = item.getString("type");
                 replyInfo.getType = MessageCard.GET_TYPE_REPLY;
                 replyInfo.targetId = item.optLong("target_id", -1);
+                // 跳转以链接为准：动态评论条目的 subject_id 是评论主体 oid，不是 opus id
+                replyInfo.jumpUri = item.optString("uri", "");
+                replyInfo.jumpNativeUri = item.optString("native_uri", "");
 
                 // source_content 是「被回复的内容」。回复流对所有类型都读它，但弹幕类条目
                 // 未必带这个字段；用 getString 会抛 JSONException 把整页带崩，所以改成 optString。
@@ -466,6 +472,8 @@ public class MessageApi {
                 replyInfo.rootId = item.optLong("root_id", -1);
                 replyInfo.itemType = item.getString("type");
                 replyInfo.getType = MessageCard.GET_TYPE_AT;
+                replyInfo.jumpUri = item.optString("uri", "");
+                replyInfo.jumpNativeUri = item.optString("native_uri", "");
 
                 totalArray.add(replyInfo);
             }

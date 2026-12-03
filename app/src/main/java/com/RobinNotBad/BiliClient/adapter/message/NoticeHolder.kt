@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.MessageJumpTarget
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -113,6 +114,35 @@ class NoticeHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
                     // rpid，只能跳到它所在的视频。返回 true 表示已处理，公共侧不需要知道是哪一类。
                     if (OptionalFeatures.openOptionalMessage(context, message.itemType, childReply.ofBvid))
                         return@setOnClickListener
+                    // 26.12.03：先按消息自带的 uri / native_uri 解析跳转目标。动态类条目的 subject_id
+                    // 是评论主体 oid（对 opus 动态，它与动态 id 不是同一个数），拿它当动态 id 打开只会
+                    // 得到「动态不存在」+ 1970 年；链接才是 B 站自己分发的真实落点。
+                    val target = MessageJumpTarget.resolve(
+                        message.jumpUri, message.jumpNativeUri,
+                        message.subjectId, message.itemType, message.businessId
+                    )
+                    if (target.isKnown) {
+                        val seekReply =
+                            if (message.getType == MessageCard.GET_TYPE_LIKE) -1L
+                            else if (message.rootId == 0L) message.sourceId else message.rootId
+                        when (target.kind) {
+                            MessageJumpTarget.KIND_VIDEO -> {
+                                // 老行为保留：视频的子评论只能落在视频页，提示一句
+                                if (message.businessId == ReplyApi.REPLY_TYPE_VIDEO_CHILD)
+                                    MsgUtil.showMsg(UiText.of("视频的子评论暂时无法定位，也许以后会做吧……"))
+                                TerminalContext.getInstance().enterVideoDetailPage(
+                                    context, target.id, target.bvid.ifEmpty { childReply.ofBvid }, null, seekReply
+                                )
+                            }
+                            MessageJumpTarget.KIND_OPUS, MessageJumpTarget.KIND_DYNAMIC -> {
+                                TerminalContext.getInstance().enterDynamicDetailPage(context, target.id, 0, seekReply)
+                            }
+                            MessageJumpTarget.KIND_ARTICLE -> {
+                                TerminalContext.getInstance().enterArticleDetailPage(context, target.id, seekReply)
+                            }
+                        }
+                        return@setOnClickListener
+                    }
                     if (message.itemType == "reply" || message.getType == MessageCard.GET_TYPE_REPLY) {
                         val seekReply = if (message.rootId == 0L) message.sourceId else message.rootId
                         when (message.businessId) {
