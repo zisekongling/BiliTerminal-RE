@@ -293,4 +293,195 @@ class ConventionGuardTest {
             bad.isEmpty()
         )
     }
+    /**
+     * `TerminalDialog` 的工厂方法**只 create 不 show**，调用点必须自己接上 `.show()`。
+     *
+     * 为什么补这条（26.12.03）：缓存页 `showSortMenu()` 写了 `TerminalDialog.menu(...) { ... }`
+     * 却没接 `.show()`，底部「排序」点了什么都不发生（T67 那次改动引入的回归）。
+     * 26.11.x 踩过同款（`VideoInfoFragment` 的转发菜单），当时结论是「脚本扫全仓只有一处漏」，
+     * 那是因为脚本不认**尾随 lambda**（`TerminalDialog.confirm(...) { ... }.show()` 被判成没接）。
+     * 换成能配对括号、跳过尾随 lambda 与 `.apply/.also/.run/.let { }` 链的扫描后，又查出 5 处。
+     *
+     * 判定（宁可漏判也不误报——误报会训练人忽略红灯）：
+     * - 调用链以 `.show()` 收尾 → 通过；
+     * - `val x = ...` / `var x = ...` / `return ...` / 属性赋值 `x = ...` 把句柄交出去 → 通过，
+     *   其中 `val/var` 那种还要求同文件里能找到 `x.show()`（ShareSheet 就是这种写法）；
+     * - `progress(...)` 返回自带 `show()` 的句柄，不在扫描范围内。
+     */
+    @Test
+    fun `TerminalDialog 的弹窗调用点都接了 show`() {
+        val sources = javaSources()
+        assertTrue("src/main/java 只扫到 ${sources.size} 个源文件，路径八成变了", sources.size > 400)
+
+        val bad = sources
+            .filter { it.name != "TerminalDialog.kt" }   // 工厂方法自己的定义本来就没有 .show()
+            .flatMap { unshownDialogCalls(it) }
+
+        assertTrue(
+            "这些 TerminalDialog 调用既没接 .show()、也没把句柄交给变量或 return，" +
+                "点下去不会有任何反应（工厂方法只 create 不 show）：\n" + bad.joinToString("\n"),
+            bad.isEmpty()
+        )
+    }
+
+    /** 返回「弹窗建了但没显示」的调用点，形如 `文件:行号  代码`。 */
+    private fun unshownDialogCalls(file: File): List<String> {
+        if (!file.isFile) return emptyList()
+        val raw = file.readText()
+        // 括号 / 花括号配对在抹掉字面量之后做：字符串里的括号不会打乱配对。
+        val code = maskLiterals(raw)
+        val out = mutableListOf<String>()
+        for (name in DIALOG_FACTORIES) {
+            val pattern = Regex("\\bTerminalDialog\\." + name + "\\s*\\(")
+            for (m in pattern.findAll(code)) {
+                val open = code.indexOf('(', m.range.first)
+                val close = matchClose(code, open, '(', ')')
+                val shown = close >= 0 && (chainTail(code, close + 1) == "show" || handedOutAndShown(code, m.range.first))
+                if (shown) continue
+                out += file.path + ":" + lineOf(raw, m.range.first) + "  " + snippet(raw, m.range.first)
+            }
+        }
+        return out
+    }
+
+    /**
+     * 句柄是否交出去显示了：`val x = …` / `var x = …` 还要同文件里真能找到 `x.show()`；
+     * `return …` 与属性赋值 `x = …` 直接放行（负责显示的是另一处，比如 `getEposideChooseDialog`）。
+     */
+    private fun handedOutAndShown(code: String, callStart: Int): Boolean {
+        val trimmed = code.substring(maxOf(0, callStart - 120), callStart).trimEnd()
+        if (trimmed.endsWith("return") || trimmed.endsWith("->")) return true
+        if (!trimmed.endsWith("=")) return false
+        if (trimmed.endsWith("==") || trimmed.endsWith("!=") || trimmed.endsWith(">=") || trimmed.endsWith("<=")) return false
+        val beforeEq = trimmed.dropLast(1).trimEnd()
+        val name = beforeEq.takeLastWhile { it.isLetterOrDigit() || it == '_' }
+        if (name.isEmpty()) return true                                  // `dialog = …`：属性赋值，交出去了
+        val head = beforeEq.dropLast(name.length).trimEnd()
+        if (!head.endsWith("val") && !head.endsWith("var")) return true   // 同上，不是新变量声明
+        return code.contains(name + ".show(") ||
+            code.contains(name + "!!.show(") ||
+            code.contains(name + "?.show(")
+    }
+
+    /** 从 `)` 之后吃掉尾随 lambda 与作用域链，返回链尾名字（`show` = 已显示，`null` = 链断了）。 */
+    private fun chainTail(code: String, from: Int): String? {
+        var i = from
+        while (true) {
+            i = skipSpace(code, i)
+            if (i >= code.length) return null
+            if (code[i] == '{') {
+                val end = matchClose(code, i, '{', '}')
+                if (end < 0) return null
+                i = end + 1
+                continue
+            }
+            if (code[i] != '.') return null
+            val nameStart = skipSpace(code, i + 1)
+            val name = identifierAt(code, nameStart)
+            if (name.isEmpty()) return null
+            val afterName = skipSpace(code, nameStart + name.length)
+            if (name in SCOPE_FUNCTIONS && afterName < code.length && code[afterName] == '{') {
+                val end = matchClose(code, afterName, '{', '}')
+                if (end < 0) return null
+                i = end + 1
+                continue
+            }
+            return name
+        }
+    }
+
+    /** 抹掉字符串 / 字符 / 原始字符串与注释（等长空白、保行号）：配对括号不会被字面量里的括号带偏。 */
+    private fun maskLiterals(text: String): String {
+        val sb = StringBuilder(text)
+        fun blankFrom(from: Int, to: Int) {
+            for (k in from until to) if (sb[k] != '\n') sb[k] = ' '
+        }
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '/' && i + 1 < text.length && text[i + 1] == '/') {
+                var j = i
+                while (j < text.length && text[j] != '\n') j++
+                blankFrom(i, j)
+                i = j
+            } else if (c == '/' && i + 1 < text.length && text[i + 1] == '*') {
+                var j = i + 2
+                while (j + 1 < text.length && !(text[j] == '*' && text[j + 1] == '/')) j++
+                val end = minOf(j + 2, text.length)
+                blankFrom(i, end)
+                i = end
+            } else if (c == '"' && text.startsWith("\"\"\"", i)) {
+                var j = i + 3
+                while (j + 2 < text.length && !text.startsWith("\"\"\"", j)) j++
+                val end = minOf(j + 3, text.length)
+                blankFrom(i, end)
+                i = end
+            } else if (c == '"' || c == '\'') {
+                var j = i + 1
+                while (j < text.length) {
+                    val d = text[j]
+                    if (d == '\\') {
+                        j += 2
+                    } else if (d == c) {
+                        j += 1
+                        break
+                    } else if (d == '\n') {
+                        break
+                    } else {
+                        j += 1
+                    }
+                }
+                val end = minOf(j, text.length)
+                blankFrom(i, end)
+                i = end
+            } else {
+                i += 1
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun matchClose(code: String, openIndex: Int, open: Char, close: Char): Int {
+        if (openIndex < 0) return -1
+        var depth = 0
+        for (i in openIndex until code.length) {
+            val c = code[i]
+            if (c == open) {
+                depth++
+            } else if (c == close) {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+        return -1
+    }
+
+    private fun skipSpace(code: String, from: Int): Int {
+        var i = from
+        while (i < code.length && code[i].isWhitespace()) i++
+        return i
+    }
+
+    private fun identifierAt(code: String, from: Int): String {
+        var i = from
+        while (i < code.length && (code[i].isLetterOrDigit() || code[i] == '_')) i++
+        return code.substring(from, i)
+    }
+
+    private fun lineOf(text: String, index: Int): Int =
+        text.substring(0, minOf(index, text.length)).count { it == '\n' } + 1
+
+    private fun snippet(text: String, index: Int): String {
+        val start = text.lastIndexOf('\n', index - 1) + 1
+        val end = text.indexOf('\n', index).let { if (it < 0) text.length else it }
+        return text.substring(start, end).trim().take(120)
+    }
+
+    private companion object {
+        /** `TerminalDialog` 里「建好要调用方自己 show」的工厂方法；`progress` 返回自带 show 的句柄，不在此列。 */
+        val DIALOG_FACTORIES = listOf("menu", "actionList", "singleChoice", "confirm", "choice", "input", "alert")
+
+        /** 作用域函数：`x.apply { … }.show()` 中间会夹一个花括号块。 */
+        val SCOPE_FUNCTIONS = setOf("apply", "also", "run", "let")
+    }
 }
