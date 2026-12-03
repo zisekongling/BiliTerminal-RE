@@ -42,6 +42,24 @@ class ReplyFragment : RefreshListFragment() {
     var replyType: Int = ReplyApi.REPLY_TYPE_VIDEO
     private var seek: Long = 0
 
+    /**
+     * 评论里的时间戳点了要往哪走（视频详情页注入成"从这里起播"）。
+     * 没注入时评论区行为与从前完全一致——本 Fragment 也用在动态、消息等没有视频上下文的场景。
+     * 带自定义 setter：adapter 可能先建、后注入（宿主拿到 VideoInfo 的时机晚于首屏渲染）。
+     */
+    var onSeekToTime: ((Int) -> Unit)? = null
+        set(value) {
+            field = value
+            replyAdapter?.onSeekToTime = value
+        }
+
+    /** 视频总时长（秒），用于校验评论时间戳没越界；0 表示未知，不做时间戳识别。 */
+    var videoDurationSec: Int = 0
+        set(value) {
+            field = value
+            replyAdapter?.videoDurationSec = value
+        }
+
     // 翻页游标会被后台线程读写，标 @Volatile 保证可见性：
     // 否则主线程刚清空的游标，后台线程可能还拿着旧值去请求上一页
     @Volatile
@@ -236,6 +254,9 @@ class ReplyFragment : RefreshListFragment() {
             val adapter = ReplyAdapter(requireContext(), list, aid, mid, 0L, replyType, sort, replyType)
             adapter.count = count.toLong()
             adapter.isManager = isManager
+            // 时间戳跳播的两个注入值要跟着新 adapter 走，否则重建后点了没反应
+            adapter.onSeekToTime = onSeekToTime
+            adapter.videoDurationSec = videoDurationSec
             replyAdapter = adapter
             setOnSortSwitch()
             setAdapter(adapter)

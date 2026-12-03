@@ -845,6 +845,12 @@ public class PlayerApi {
             intent.putExtra("bvid", playerData.bvid);
         }
         intent.putExtra("progress", playerData.progress);
+        // 「从指定位置起播」（AI 总结章节、评论区时间戳）单独走一条 extra，不与 progress 混用：
+        // progress 既可能是观看历史、也可能已被服务端 last_play_time 覆盖，播放器那边分不清来源，
+        // 没法只挑出「用户这一次明确点的位置」。显式定位要压过上面两者（包括"从上次位置播放"开关关闭时）。
+        if (playerData.seekToMs > 0) {
+            intent.putExtra("seek_to_ms", playerData.seekToMs);
+        }
         intent.putExtra("live_mode", playerData.isLive());
         // 直播的候选地址表随 Intent 一起进播放器：弱网/线路故障时播放器要能在不改请求的前提下换线路。
         if (playerData.liveUrlCandidates != null && !playerData.liveUrlCandidates.isEmpty()) {

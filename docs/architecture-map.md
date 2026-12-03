@@ -2498,6 +2498,13 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **`code=0` 却没拿到可用新会话时别丢口令**：`checkIssuedSession` 不是 READY 时，`NO_SESSION_COOKIE` / `STALE_SESSION` 两档走 `AccountManager.acceptRotatedRefreshToken(旧口令, 新口令)`——只把新口令写进 SP 与账号快照，Cookie 一个字不动、也不写 `PENDING_CONFIRM_KEY`（confirm 会让仍在用的会话失效），等下次刷新拿到完整 `Set-Cookie` 再补完整套轮换；只有 `MID_MISMATCH`（响应属于另一个账号）整份丢弃。理由：`code=0` 已经说明口令被一次性轮换过，不落盘就永久断链。
 - **硬约束**：任何路径都不得因为一个 `-101` 就 `clearCurrentLogin()`；`PENDING_CONFIRM_KEY`（`cookie_pending_confirm`）里的旧口令不许在 confirm 失败时丢弃（confirm 的语义只是「让旧会话失效」，失败可以下次补发）；`commitRefreshedSession` 只用于 refresh，登录仍走 `applyCredentials`（后者要动 `setup` 并清按账号缓存）。
 
+### 7.73 显式定位（章节 / 评论时间戳）必须绕开「从上次位置播放」开关（26.12.03）
+
+- **现象**：从 AI 总结的章节、评论区的时间戳点进去，期望从这一刻起播；实际可能从头开始，或弹一句「已从上次的位置播放」却跳到别处。
+- **根因**：显式位置当初是借 `progress` 走的，而 `progress` 有两条覆盖链——① `PlayerApi` 拿到流后用服务端 `last_play_time` 覆盖 `playerData.progress`（`adoptLastPlayTime`，cid 对不上才归零）；② `app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt` 的 `onPrepared` 里 `resumeTarget` 由「恢复现场 / `player_from_last` 开关」决定，开关关掉时连显式位置一起被丢掉、`seekTo` 根本不会执行。
+- **做法**：显式位置另开一条通道——`PlayerData.seekToMs` → `PlayerApi` 额外 `putExtra("seek_to_ms", …)` → `PlayerActivity` 的 `pendingExplicitSeekMs`，在 `onPrepared` 里作为**最高优先级**（排在 `restoredFromSaveState` 与 `player_from_last` 之前），用完即清；这条路上不弹「已从上次的位置播放」。
+- **硬约束**：新加的跳播入口一律走 `seekToMs` / `seek_to_ms`，**不要复用 `progress`**——它分不清「用户点的那一秒」与「上次看到哪」，还会被开关一票否决。目前两个调用方：详情页的 AI 总结章节（`VideoInfoFragment.playConclusionFrom`）与评论时间戳（`VideoInfoActivity.playFromTime`）。
+
 ---
 
 ## 10. 动手前的检查清单

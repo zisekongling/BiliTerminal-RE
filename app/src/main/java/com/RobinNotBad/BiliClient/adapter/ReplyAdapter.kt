@@ -42,6 +42,7 @@ import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CommentTimeStamps
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
@@ -86,6 +87,13 @@ class ReplyAdapter(
     var isManager: Boolean = false
     var count: Long = -1
     var listener: OnItemClickListener? = null
+    /**
+     * 评论里的时间戳点了要往哪走（宿主页面注入：视频详情页注入成"从该秒起播"）。
+     * 没注入时正文原样展示，行为与从前一致——评论区也用在动态、消息等拿不到视频时长的场景。
+     */
+    var onSeekToTime: ((Int) -> Unit)? = null
+    /** 视频总时长（秒），用于校验时间戳没越界；<=0 时不做时间戳识别。 */
+    var videoDurationSec: Int = 0
 
     // 圆屏适配开关：决定操作行要不要整体居中（见 ReplyActionRow）。构造时读一次，
     // 与其它设置项一致——改完要重新进页面才生效，不在列表滚动中来回改约束。
@@ -296,7 +304,14 @@ class ReplyAdapter(
                 replyHolder.userName.maxLines = 3
             }
 
-            replyHolder.message.text = reply.message
+            // 评论里的时间戳（01:23 / 1:02:03，半角全角冒号都认）点了从那一刻起播（C5/C6）：
+            // 宿主页面注入回调、且拿得到视频时长时才做识别；否则原样展示，退回旧行为。
+            val seekHandler = onSeekToTime
+            replyHolder.message.text = if (seekHandler != null && videoDurationSec > 0) {
+                CommentTimeStamps.linkify(reply.message, videoDurationSec, seekHandler)
+            } else {
+                reply.message
+            }
             // 表情里如果有动图（26.11.28，#212），这一步把动画接上；没有就只是停掉上一批（列表复用）
             EmoteAnimBinder.bind(replyHolder.message)
             val panelEnabled = LongPressPrefs.isEnabled()
@@ -416,9 +431,17 @@ class ReplyAdapter(
                             replyHolder.childReplies!!.addView(newTextView)
                             textView = newTextView
                         }
-                        textView.text = childMsg
+                        // 楼中楼里的时间戳同样可点（宿主注入回调时）；与正文同一套校验
+                        textView.text = if (seekHandler != null && videoDurationSec > 0) {
+                            CommentTimeStamps.linkify(childMsg, videoDurationSec, seekHandler)
+                        } else {
+                            childMsg
+                        }
                         // 点某一条楼中楼也要能进楼层页看全部回复（#236）
                         textView.setOnClickListener { onReplyBodyTap(reply) }
+                        // 楼中楼 TextView 没有 LinkMovementMethod，链接靠这个监听器补发点击（同正文用法）；
+                        // 没按在链接上时它把事件原样放行，所以上面那条整行点击照旧生效。
+                        textView.setOnTouchListener(StringUtil.ClickableSpanTouchListener.getInstance())
                         // 楼中楼嵌在可点击的 childReplyCard 里，自身原先没有长按监听：
                         // 长按抬手会被父卡片当成点击、直接进详情页。这里补上同一入口；
                         // 开关关掉时清掉监听，恢复旧行为（长按不动作）。

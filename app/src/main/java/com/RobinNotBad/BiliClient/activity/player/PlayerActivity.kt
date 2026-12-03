@@ -726,6 +726,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var positionBackjumpLogMs: Long = 0
     private var lastMediaSessionSecond: Int = -1 // 上次上报 MediaSession 的整秒数，用于抑制重复 Binder IPC
     private var progress_history: Long = 0
+    /**
+     * 「从指定位置起播」的目标位置（毫秒，0 = 没有）。来自 AI 总结章节、评论区时间戳这类
+     * 用户明确点的时间点，与 progress_history（观看历史）不是一回事：它优先级更高，
+     * 且只在第一次 onPrepared 用一次——切 P、换清晰度都会再走一次 onPrepared，
+     * 留着重放会把用户一次次拽回同一个位置。
+     */
+    private var pendingExplicitSeekMs: Long = 0
     private var progress_str: String = ""
     /**
      * 本页是一次「系统重建」（走了 onSaveInstanceState 恢复）而非首次进入。
@@ -1354,6 +1361,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 intent.getLongExtra("epid", 0L) > 0L
 
         progress_history = intent.getIntExtra("progress", 0).toLong()
+        pendingExplicitSeekMs = intent.getIntExtra("seek_to_ms", 0).toLong()
         Logu.d("history", progress_history.toString())
 
         isLiveMode = intent.getBooleanExtra("live_mode", false)
@@ -10311,7 +10319,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (isAudioOnlyMode) updateAudioOnlyUI()
 
         if (!isLiveMode) {
+            // ⓪ 用户点了某个时间点（AI 总结章节 / 评论区时间戳）：它就是最终位置，
+            //    压过下面两种历史进度，也不受"从上次位置播放"开关影响。取用后立刻清零。
+            val explicitSeek = pendingExplicitSeekMs
+            pendingExplicitSeekMs = 0L
             val resumeTarget = when {
+                explicitSeek > 0 -> explicitSeek
                 // ① 系统重建本页：必须回到原位，且不受"从上次位置播放"开关影响
                 restoredFromSaveState -> progress_history
                 // ② 首次进入且开关开启：按历史进度续播
@@ -10327,11 +10340,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             // 同时要更新 video_now（markSeekTarget）：它现在是媒体时钟的时间源（bindMediaClock），
             // 不更新的话弹幕会先按旧位置推进一段再被吸附回来，肉眼就是起播闪一下。
             markSeekTarget(resumeTarget)
-            if (resumeTarget > 5) {
+            // 显式定位不做「>5 秒才算」的过滤：评论区里 0:02 这种短时间戳也是用户明确指的
+            if (resumeTarget > 5 || explicitSeek > 0) {
                 ijkPlayer!!.seekTo(resumeTarget)
                 Logu.d("进度跳转", resumeTarget.toString())
                 // 只有"按历史进度续播"才提示；恢复现场（系统重建）不该再提示一次
-                if (!restoredFromSaveState) runOnUiThread { MsgUtil.showMsg(UiText.of("已从上次的位置播放")) }
+                if (explicitSeek <= 0 && !restoredFromSaveState) runOnUiThread { MsgUtil.showMsg(UiText.of("已从上次的位置播放")) }
             }
             if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(resumeTarget)
         }

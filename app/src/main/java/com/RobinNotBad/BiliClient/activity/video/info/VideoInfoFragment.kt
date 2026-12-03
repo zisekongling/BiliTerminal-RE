@@ -826,9 +826,11 @@ class VideoInfoFragment : BaseFragment() {
                 MsgUtil.showMsg(getString(R.string.uitext_privatemsgactivity_006))
                 return@setOnClickListener
             }
-            // 已经有结果：按钮再点一次就等于点卡片头（展开 / 收起），不再请求。
+            // 已经有结果：点按钮只负责「打开」，不再请求；收起统一交给卡片头。
+            // 以前这里是 toggle，一旦一次点击被系统派发成两下（按键抖动 / 自动化连点），
+            // 就会出现「刚拿到摘要立刻又被收起来」，用户点了却什么也看不到。
             if (aiConclusion != null) {
-                setConclusionExpanded(!aiConclusionExpanded)
+                setConclusionExpanded(true)
                 return@setOnClickListener
             }
             if (aiConclusionLoading) return@setOnClickListener
