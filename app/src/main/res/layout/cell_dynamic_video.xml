@@ -25,7 +25,7 @@
             android:layout_marginEnd="5dp"
             android:adjustViewBounds="true"
             app:layout_constraintBottom_toTopOf="@id/text_upname"
-            app:layout_constraintDimensionRatio="16:11"
+            app:layout_constraintDimensionRatio="16:9"
             app:layout_constraintEnd_toStartOf="@+id/guideline2"
             app:layout_constraintHorizontal_bias="0.0"
             app:layout_constraintStart_toStartOf="parent"
@@ -51,12 +51,15 @@
                 app:layout_constraintBottom_toBottomOf="@id/img_cover"
                 app:layout_constraintEnd_toEndOf="@id/img_cover" />
 
+        <!-- 封面与标题的分栏位置。26.12.03 按反馈 #208 把通用视频卡收窄到 42% 之后补齐：
+             `cell_video_list.xml` 的 42% 是「内容宽」（左右各有 8dp 内边距），这边没有水平内边距，
+             按「0.42 × (卡宽 - 16dp) + 13dp 外边距」折算回整卡宽度约为 0.44，两处封面宽度只差约 1dp。 -->
         <androidx.constraintlayout.widget.Guideline
             android:id="@+id/guideline2"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            app:layout_constraintGuide_percent="0.48" />
+            app:layout_constraintGuide_percent="0.44" />
 
         <ImageView
             android:contentDescription="@null"

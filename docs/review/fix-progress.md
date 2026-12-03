@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.03 动态页（用户信息-动态）的视频卡片比其它页面的视频卡大一圈（bug，用户反馈）**：用户反馈「修复动态页视频卡片比其他视频卡片大一圈的bug」，并截图指明是「用户信息-动态」页。
+  - **根因**：动态条目的视频预览走 `res/layout/cell_dynamic_video.xml`，封面由 `guideline2` 分栏、占 48% 宽 + `16:11`；而通用视频卡 `res/layout/cell_video_list.xml` 早在 26.11.17 就因反馈 #208「推荐页封面和字体有点太大了」收窄成 42% 宽 + `16:9`。`git log` 查这份布局自建库以来只有 4 次提交（时长角标 `5424c2c6` / srcCompat `0982d51f` / a11y `6591f053` / private 注入 `a7fb06be`），48% 与 16:11 是初始值，**从来没跟上那次收窄**。按 300dp 宽手表折算：动态卡封面约 125dp×86dp，通用卡约 114dp×64dp，高出去 20dp 多，看上去就是「大一圈」。
+  - **改法**：只动这份布局的两个数值——封面 `app:layout_constraintDimensionRatio` 由 `16:11` 改 `16:9`，`guideline2` 由 `0.48` 收到 `0.44`。取 0.44 而不是照抄 0.42：`cell_video_list.xml` 的 42% 是「内容宽」（左右各有 `@dimen/card_padding` 8dp 内边距），这份布局没有水平内边距，按 `0.42 × (卡宽 − 16dp) + 13dp 外边距` 折算回整卡宽约为 0.44，两处封面宽度只差约 1dp（手表 114.2dp 对 113.7dp）。字号、内边距、外边距、时长角标一律不动。
+  - **一并变一致的入口**（都 inflate 这份布局）：`adapter/dynamic/DynamicHolder.kt:880` 与 `:901`（动态条目 / 转发子卡）、`adapter/message/NoticeHolder.kt:99`（消息页视频卡）、`adapter/article/OpusContentAdapter.kt:157`（图文动态里的视频卡）。
+  - **验证**：L0 —— `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL，`mergeStandardDebugResources` / `mergeCoexistDebugResources` 均实际执行（新布局已进包）；随后 `--rerun-tasks` 单独重跑普通版单测，确认非 up-to-date 也是绿。**未验证：真机把「用户信息-动态」的视频卡与首页 / 推荐页的视频卡并排看，是否已一般大（L2 人工验收）**——L0 只证明布局能编过，观感只能人看。
 - **26.12.03 搜索框推荐词带「·16小时前更新」时，整段被拿去搜、并被记进搜索历史（bug，老问题）**：用户反馈「若推荐字里是 xxxx·10天/小时/分钟/秒前更新，则搜索的时候就会把·后面的东西也参与搜索和记录历史」。
   - **链路**：搜索框的占位提示由 `SearchActivity.kt:116-129` 在「默认搜索内容」开关打开时后台拉 `api/SearchApi.java:470-480 getDefaultSearchContent()`（`x/web-interface/wbi/search/default` 的 `data.show_name`）后直接 `keywordInput.hint = defaultSearchContent`。这个字段有时是「UP 主名·16小时前更新」这种给提示看的形态，而 `searchKeyword` 里 `:489` 直接 `var keyword = str`、输入框为空时 `:515-522` 又把 `defaultSearchContent` 整段当关键词——于是时间描述参与了搜索（搜不到东西）并原样进了搜索历史（`:554-583`）。**后缀来自接口字段本身**，全仓没有我们自己的拼接代码，所以只能在用的地方清洗。
   - **改法**：新增纯函数 `app/src/main/java/com/RobinNotBad/BiliClient/util/SearchKeywordCleaner.kt`（`object` + `@JvmStatic fun clean(text: String?): String`）——正则 `RECENT_UPDATE_SUFFIX` 只认**结尾**的「·<时间>前更新」/「·刚刚更新」（中点收 U+00B7 / U+30FB / U+2022 / U+2027 / U+2219，单位收 秒/秒钟/分钟/分/小时/天/周/星期/个月/月/年，数字与单位间允许空格），命中就截断并 `trimEnd`，没命中原样返回。**不用「取最后一个 · 之前」那种粗切法**：UP 主昵称本身常带中点（如 A·B）、也可能以「更新」收尾，粗切会切掉真名。
