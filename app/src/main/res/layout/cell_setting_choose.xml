@@ -14,6 +14,7 @@
 
         <TextView
             android:id="@+id/setting_choose_name"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/text_cellsettingchoose_04"
@@ -42,10 +43,10 @@
 
         <TextView
             android:id="@+id/setting_choose_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:alpha="0.9"
             android:text="@string/text_cellsettingchoose_01"
             android:textSize="12sp" />
 

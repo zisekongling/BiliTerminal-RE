@@ -19,7 +19,8 @@
             android:layout_height="wrap_content"
             android:text="@string/text_cellsettinginput_02"
             android:textSize="14sp"
-            android:id="@+id/setting_input_name" />
+            android:id="@+id/setting_input_name"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
 
         <EditText
             android:layout_width="match_parent"
@@ -30,10 +31,10 @@
 
         <TextView
             android:id="@+id/setting_input_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:alpha="0.9"
             android:text="@string/text_cellsettinginput_01"
             android:textSize="12sp" />
     </LinearLayout>

@@ -48,6 +48,7 @@
 
                 <TextView
                     android:id="@+id/userName"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -55,7 +56,6 @@
                     android:ellipsize="end"
                     android:textStyle="bold"
                     android:textSize="14sp"
-                    android:textColor="?android:attr/textColorPrimary"
                     android:text="NappuHidda" />
 
                 <!-- 特别关注徽章：B 站 special == 1，金色与「互关」区分；
@@ -86,12 +86,12 @@
 
             <TextView
                 android:id="@+id/userDesc"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:singleLine="true"
                 android:ellipsize="end"
                 android:textSize="12sp"
-                android:alpha="0.7"
                 android:text="@string/text_celluserlist_01" />
 
         </LinearLayout>

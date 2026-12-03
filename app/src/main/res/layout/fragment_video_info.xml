@@ -52,11 +52,11 @@
 
         <TextView
             android:id="@+id/text_title"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/text_activityliveinfo_11"
-            android:textSize="@dimen/text_subtitle"
             android:textStyle="bold" />
 
         <com.google.android.material.card.MaterialCardView
@@ -125,21 +125,20 @@
 
             <TextView
                 android:id="@+id/viewCount"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:alpha="0.7"
                 app:drawableStartCompat="@drawable/icon_play_16"
                 android:drawablePadding="1dp"
                 android:text="114514"
-                android:textColor="?android:attr/textColorPrimary"
                 android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/danmakuCount"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
-                android:alpha="0.7"
                 app:drawableStartCompat="@drawable/icon_danmaku"
                 android:drawablePadding="1dp"
                 android:text="1919"
@@ -149,10 +148,10 @@
 
         <TextView
             android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:alpha="0.7"
             app:drawableStartCompat="@drawable/icon_time"
             android:drawablePadding="1dp"
             android:text="9999-13-32 25:61"
@@ -160,10 +159,10 @@
 
         <TextView
             android:id="@+id/bvidText"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:alpha="0.7"
             app:drawableStartCompat="@drawable/icon_bv"
             android:drawablePadding="1dp"
             android:text="BV114514"
@@ -171,10 +170,10 @@
 
         <TextView
             android:id="@+id/tags"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:alpha="0.7"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/text_activityliveinfo_05"
@@ -224,6 +223,7 @@
 
         <TextView
             android:id="@+id/description"
+            android:textAppearance="@style/TextAppearance.ReBili.Body"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

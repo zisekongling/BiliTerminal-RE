@@ -27,7 +27,7 @@ import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.SettingsHighlight
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.Serializable
 
 class SettingsAdapter(
@@ -231,7 +231,7 @@ class SettingsAdapter(
 
     class SwitchHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
         val desc: TextView = itemView.findViewById(R.id.setting_switch_desc)
-        val switchMaterial: SwitchMaterial = itemView.findViewById(R.id.setting_switch)
+        val switchMaterial: MaterialSwitch = itemView.findViewById(R.id.setting_switch)
         private var settingSection: SettingSection? = null
         var adapter: SettingsAdapter? = null
 
@@ -263,7 +263,7 @@ class SettingsAdapter(
         /**
          * 画开关文字左边那颗参考色方块：圆角小方，颜色就是这一项在播放页进度条上的颜色。
          *
-         * 用 [SwitchMaterial] 自己的 compound drawable 实现，不动布局——开关文字本来就是
+         * 用 [MaterialSwitch] 自己的 compound drawable 实现，不动布局——开关文字本来就是
          * `switchMaterial.text`，色块只要贴在它左边即可。`color == 0` 时清掉 drawable 与内边距，
          * 免得绝大多数没有颜色概念的 switch 行凭空多出一段缩进。
          */

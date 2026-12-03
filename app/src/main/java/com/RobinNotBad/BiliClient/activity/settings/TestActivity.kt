@@ -17,7 +17,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.materialswitch.MaterialSwitch
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -27,8 +27,8 @@ import okio.BufferedSource
 
 class TestActivity : BaseActivity() {
 
-    private lateinit var sw_wbi: SwitchMaterial
-    private lateinit var sw_post: SwitchMaterial
+    private lateinit var sw_wbi: MaterialSwitch
+    private lateinit var sw_post: MaterialSwitch
     private lateinit var input_link: EditText
     private lateinit var input_data: EditText
     private lateinit var output: EditText

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放器和短视频覆盖层固定使用 M3 暗色中性角色。强调色仍由 ColorScheme 提供。 -->
+<resources>
+    <color name="player_m3_video_background">#000000</color>
+    <color name="player_m3_surface_container">#FF211F26</color>
+    <color name="player_m3_surface_container_high">#FF2B2930</color>
+    <color name="player_m3_on_surface">#FFE6E0E9</color>
+    <color name="player_m3_on_surface_variant">#FFCAC4D0</color>
+    <color name="player_m3_on_surface_weak">#B8CAC4D0</color>
+    <color name="player_m3_outline">#FF938F99</color>
+    <color name="player_m3_outline_variant">#FF49454F</color>
+    <color name="player_m3_control_surface">#B31D1B20</color>
+    <color name="player_m3_hint_surface">#E52B2930</color>
+    <color name="player_m3_scrim">#66000000</color>
+    <color name="player_m3_scrim_strong">#D6000000</color>
+    <color name="player_m3_shadow">#FF000000</color>
+</resources>

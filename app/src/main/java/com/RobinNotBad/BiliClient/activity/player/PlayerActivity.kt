@@ -2857,7 +2857,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         row.gravity = Gravity.CENTER
         row.isEnabled = enabled
         row.alpha = if (enabled) 1f else 0.6f
-        row.setBackgroundResource(R.drawable.background_card_borderless)
+        row.setBackgroundResource(R.drawable.player_m3_action_background)
         row.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             resources.getDimensionPixelSize(R.dimen.touch_min)

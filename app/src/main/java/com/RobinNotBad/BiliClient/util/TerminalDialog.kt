@@ -27,6 +27,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -447,8 +448,14 @@ object TerminalDialog {
             //   就是「只有一个方块、一个字都没有」（26.10.25 OPPO Watch X2 Mini 反馈，
             //   诊断包视图树见 docs/review/fix-progress.md）。
             dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            content.background =
-                AppCompatResources.getDrawable(dialog.context, R.drawable.dialog_background)
+            // 先在弹窗主题中解析容器色，再交给背景。API 19 的 shape 不会解析主题属性。
+            content.background = AppCompatResources.getDrawable(dialog.context, R.drawable.dialog_background)
+                ?.mutate()?.also { panel ->
+                    if (panel is GradientDrawable) {
+                        panel.setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
+                        panel.setStroke(dividerWidthPx(), attrColor(com.google.android.material.R.attr.colorOutlineVariant))
+                    }
+                }
             dialog.setView(content, 0, 0, 0, 0)
             dialog.setCanceledOnTouchOutside(true)
             // 只调 setCanceledOnTouchOutside 不够：窗口除了 DIM_BEHIND 没有 WATCH_OUTSIDE_TOUCH，
@@ -812,12 +819,11 @@ object TerminalDialog {
             return edit
         }
 
-        /** 输入框底：`colorOnSurface` 压到 10% 透明度的圆角块（深浅主题各自成立）。 */
+        /** 输入框使用比弹窗面板高一级的容器色，描边随主题切换。 */
         private fun inputBackground(): Drawable {
-            val base = onSurfaceColor()
-            val alpha = (Color.alpha(base) * 0.10f).toInt().coerceIn(0, 255)
             return GradientDrawable().apply {
-                setColor((base and 0x00FFFFFF) or (alpha shl 24))
+                setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerHighest))
+                setStroke(dividerWidthPx(), attrColor(com.google.android.material.R.attr.colorOutline))
                 cornerRadius = 8f * dialog.context.resources.displayMetrics.density
             }
         }
@@ -908,6 +914,7 @@ object TerminalDialog {
                 // ——两半同色同字号时没有这根线，用户看不出哪里有边界。
                 val row = LinearLayout(dialog.context).apply {
                     orientation = LinearLayout.HORIZONTAL
+                    isBaselineAligned = false
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -941,6 +948,7 @@ object TerminalDialog {
 
         /** 一个按钮的文字视图。并排模式下宽度由外层 weight 决定，所以这里只管文字与触控下限。 */
         private fun newButton(spec: ButtonSpec): TextView = TextView(dialog.context).apply {
+            TextViewCompat.setTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
             text = spec.label
             setTextColor(spec.color)
             // 与 item_dialog_terminal 的条目同号：整行宽之后不再需要为了塞进半行而缩到 12.5sp。
@@ -961,10 +969,9 @@ object TerminalDialog {
             setOnClickListener { spec.onClick() }
         }.also { buttonViews.add(it) }
 
-        /** 并排两键中间那根竖线：与标题/按钮区分割线同色同透明度。 */
+        /** 并排两键中间的竖线与标题分隔线使用同一弱描边色。 */
         private fun columnDivider(): View = View(dialog.context).apply {
-            setBackgroundColor(onSurfaceColor())
-            alpha = 0.18f
+            setBackgroundColor(attrColor(com.google.android.material.R.attr.colorOutlineVariant))
         }
 
         private fun dividerWidthPx(): Int =
@@ -996,15 +1003,7 @@ object TerminalDialog {
 
         internal fun errorColor() = attrColor(com.google.android.material.R.attr.colorError)
 
-        /**
-         * 次级文字色：Material 没给 dialog 专用的次级色，用 onSurface 压到 70% 透明度得到。
-         * 对深色底仍远高于 AA 的 4.5:1。
-         */
-        internal fun secondaryColor(): Int {
-            val base = onSurfaceColor()
-            val alpha = (Color.alpha(base) * 0.7f).toInt().coerceIn(0, 255)
-            return (base and 0x00FFFFFF) or (alpha shl 24)
-        }
+        internal fun secondaryColor() = attrColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
 
         private fun dimen(resId: Int) = dialog.context.resources.getDimensionPixelSize(resId)
 

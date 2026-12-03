@@ -14,8 +14,10 @@ class ShortVideoThemeTest {
 
     @Test
     fun lightAccentUsesDarkIcons() {
-        assertTrue(ShortVideoTheme.prefersDarkIcons(ShortVideoTheme.WHITE))
-        assertFalse(ShortVideoTheme.prefersDarkIcons(0xFF17181C.toInt()))
+        val dark = 0xFF211F26.toInt()
+        assertTrue(ShortVideoTheme.prefersDarkIcons(ShortVideoTheme.WHITE, dark))
+        assertTrue(ShortVideoTheme.prefersDarkIcons(0xFFFF6699.toInt(), dark))
+        assertFalse(ShortVideoTheme.prefersDarkIcons(0xFF17181C.toInt(), dark))
     }
 
     @Test

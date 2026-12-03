@@ -14,14 +14,36 @@
         <item name="android:windowBackground">@color/background_dark</item>
         <item name="statusBarBackground">@color/pink_brand</item>
         <item name="android:colorForeground">@color/text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/pink_brand</item>
+        <item name="colorOnPrimary">@color/wear_pink_on_primary</item>
+        <item name="colorPrimary">@color/wear_pink_primary</item>
         <item name="colorPrimaryDark">@color/pink_deep</item>
         <item name="colorPrimaryVariant">@color/pink_accent</item>
         <item name="colorAccent">@color/pink_accent</item>
-        <item name="colorSecondary">@color/pink_light</item>
+        <item name="colorSecondary">@color/wear_pink_secondary</item>
         <item name="colorSurface">@color/surface_dark</item>
         <item name="android:colorBackground">@color/background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_pink_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_pink_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_pink_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_pink_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_pink_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_pink_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_pink_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_pink_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_pink_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/surface_dark</item>
+        <item name="colorSurfaceContainer">@color/card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/background_dark</item>
+        <item name="colorSurfaceBright">@color/card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/card_dark_secondary</item>
+        <item name="colorOnBackground">@color/text_primary_dark</item>
+        <item name="colorOnSurface">@color/text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="colorOutline">@color/text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.BiliClient.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -35,16 +57,16 @@
         <item name="recyclerViewStyle">@style/ListStyle</item>
 
         <item name="colorSwitchThumbNormal">@color/pink_switch_thumb</item>
-        <item name="colorControlActivated">@color/pink_brand</item>
-        <item name="colorControlNormal">@color/color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/color_ripple</item>
         <item name="android:textColor">@color/text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/surface_dark</item>
-        <item name="secondaryButtonTint">@color/surface_dark</item>
-        <item name="actionCardColor">@color/surface_dark</item>
-        <item name="actionCardStroke">@color/pink_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.BiliClient.Splash" parent="Theme.BiliClient">
@@ -58,7 +80,7 @@
         <item name="android:windowBackground">@color/background_dark</item>
     </style>
 
-    <style name="Theme.BiliClient.Light" parent="Theme.MaterialComponents.NoActionBar">
+    <style name="Theme.BiliClient.Light" parent="Theme.BiliClient">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">@color/background_light</item>
         <item name="statusBarBackground">@color/pink_brand</item>
@@ -117,14 +139,36 @@
         <item name="android:windowBackground">@color/zhihu_background_dark</item>
         <item name="statusBarBackground">@color/zhihu_brand</item>
         <item name="android:colorForeground">@color/zhihu_text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/zhihu_brand</item>
+        <item name="colorOnPrimary">@color/wear_zhihu_on_primary</item>
+        <item name="colorPrimary">@color/wear_zhihu_primary</item>
         <item name="colorPrimaryDark">@color/zhihu_deep</item>
         <item name="colorPrimaryVariant">@color/zhihu_accent</item>
         <item name="colorAccent">@color/zhihu_accent</item>
-        <item name="colorSecondary">@color/zhihu_light</item>
+        <item name="colorSecondary">@color/wear_zhihu_secondary</item>
         <item name="colorSurface">@color/zhihu_surface_dark</item>
         <item name="android:colorBackground">@color/zhihu_background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_zhihu_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_zhihu_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_zhihu_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_zhihu_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_zhihu_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_zhihu_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_zhihu_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_zhihu_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_zhihu_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/zhihu_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/zhihu_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/zhihu_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/zhihu_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/zhihu_background_dark</item>
+        <item name="colorSurfaceBright">@color/zhihu_card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/zhihu_card_dark_secondary</item>
+        <item name="colorOnBackground">@color/zhihu_text_primary_dark</item>
+        <item name="colorOnSurface">@color/zhihu_text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/zhihu_text_secondary_dark</item>
+        <item name="colorOutline">@color/zhihu_text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/zhihu_divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.ZhihuBlue.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -138,16 +182,16 @@
         <item name="recyclerViewStyle">@style/ListStyleZhihu</item>
 
         <item name="colorSwitchThumbNormal">@color/zhihu_switch_thumb</item>
-        <item name="colorControlActivated">@color/zhihu_brand</item>
-        <item name="colorControlNormal">@color/zhihu_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/zhihu_color_ripple</item>
         <item name="android:textColor">@color/zhihu_text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/zhihu_surface_dark</item>
-        <item name="secondaryButtonTint">@color/zhihu_surface_dark</item>
-        <item name="actionCardColor">@color/zhihu_surface_dark</item>
-        <item name="actionCardStroke">@color/zhihu_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.ZhihuBlue.Splash" parent="Theme.ZhihuBlue">
@@ -188,30 +232,10 @@
         <item name="android:textColor">@color/zhihu_text_primary_dark</item>
     </style>
 
-    <style name="CardStyleZhihu" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/zhihu_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/zhihu_card_dark</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/zhihu_divider_dark</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
+    <style name="CardStyleZhihu" parent="CardStyle" />
 
     <style name="ButtonStyleZhihu" parent="ButtonStyleBase">
-        <item name="background">@drawable/gradient_button_bg_zhihu</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/zhihu_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/zhihu_accent</item>
+        <item name="backgroundTint">@color/wear_button_zhihu</item>
     </style>
 
     <style name="SwitchCompatStyleZhihu" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -221,10 +245,7 @@
         <item name="android:textColor">@color/zhihu_text_primary_dark</item>
     </style>
 
-    <style name="RadioButtonStyleZhihu" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-        <item name="buttonTint">@color/zhihu_brand</item>
-    </style>
+    <style name="RadioButtonStyleZhihu" parent="RadioButtonStyle" />
 
     <style name="ListStyleZhihu">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -239,14 +260,36 @@
         <item name="android:windowBackground">@color/iqiyi_background_dark</item>
         <item name="statusBarBackground">@color/iqiyi_brand</item>
         <item name="android:colorForeground">@color/iqiyi_text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/iqiyi_brand</item>
+        <item name="colorOnPrimary">@color/wear_iqiyi_on_primary</item>
+        <item name="colorPrimary">@color/wear_iqiyi_primary</item>
         <item name="colorPrimaryDark">@color/iqiyi_deep</item>
         <item name="colorPrimaryVariant">@color/iqiyi_accent</item>
         <item name="colorAccent">@color/iqiyi_accent</item>
-        <item name="colorSecondary">@color/iqiyi_light</item>
+        <item name="colorSecondary">@color/wear_iqiyi_secondary</item>
         <item name="colorSurface">@color/iqiyi_surface_dark</item>
         <item name="android:colorBackground">@color/iqiyi_background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_iqiyi_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_iqiyi_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_iqiyi_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_iqiyi_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_iqiyi_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_iqiyi_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_iqiyi_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_iqiyi_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_iqiyi_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/iqiyi_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/iqiyi_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/iqiyi_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/iqiyi_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/iqiyi_background_dark</item>
+        <item name="colorSurfaceBright">@color/iqiyi_card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/iqiyi_card_dark_secondary</item>
+        <item name="colorOnBackground">@color/iqiyi_text_primary_dark</item>
+        <item name="colorOnSurface">@color/iqiyi_text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/iqiyi_text_secondary_dark</item>
+        <item name="colorOutline">@color/iqiyi_text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/iqiyi_divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.IQIYIGreen.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -260,16 +303,16 @@
         <item name="recyclerViewStyle">@style/ListStyleIQIYI</item>
 
         <item name="colorSwitchThumbNormal">@color/iqiyi_switch_thumb</item>
-        <item name="colorControlActivated">@color/iqiyi_brand</item>
-        <item name="colorControlNormal">@color/iqiyi_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/iqiyi_color_ripple</item>
         <item name="android:textColor">@color/iqiyi_text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/iqiyi_surface_dark</item>
-        <item name="secondaryButtonTint">@color/iqiyi_surface_dark</item>
-        <item name="actionCardColor">@color/iqiyi_surface_dark</item>
-        <item name="actionCardStroke">@color/iqiyi_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.IQIYIGreen.Splash" parent="Theme.IQIYIGreen">
@@ -310,30 +353,10 @@
         <item name="android:textColor">@color/iqiyi_text_primary_dark</item>
     </style>
 
-    <style name="CardStyleIQIYI" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/iqiyi_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/iqiyi_card_dark</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/iqiyi_divider_dark</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
+    <style name="CardStyleIQIYI" parent="CardStyle" />
 
     <style name="ButtonStyleIQIYI" parent="ButtonStyleBase">
-        <item name="background">@drawable/gradient_button_bg_iqiyi</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/iqiyi_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/iqiyi_accent</item>
+        <item name="backgroundTint">@color/wear_button_iqiyi</item>
     </style>
 
     <style name="SwitchCompatStyleIQIYI" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -343,10 +366,7 @@
         <item name="android:textColor">@color/iqiyi_text_primary_dark</item>
     </style>
 
-    <style name="RadioButtonStyleIQIYI" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-        <item name="buttonTint">@color/iqiyi_brand</item>
-    </style>
+    <style name="RadioButtonStyleIQIYI" parent="RadioButtonStyle" />
 
     <style name="ListStyleIQIYI">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -361,14 +381,36 @@
         <item name="android:windowBackground">@color/purple_fantasy_background_dark</item>
         <item name="statusBarBackground">@color/purple_fantasy_brand</item>
         <item name="android:colorForeground">@color/purple_fantasy_text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/purple_fantasy_brand</item>
+        <item name="colorOnPrimary">@color/wear_purple_fantasy_on_primary</item>
+        <item name="colorPrimary">@color/wear_purple_fantasy_primary</item>
         <item name="colorPrimaryDark">@color/purple_fantasy_deep</item>
         <item name="colorPrimaryVariant">@color/purple_fantasy_accent</item>
         <item name="colorAccent">@color/purple_fantasy_accent</item>
-        <item name="colorSecondary">@color/purple_fantasy_light</item>
+        <item name="colorSecondary">@color/wear_purple_fantasy_secondary</item>
         <item name="colorSurface">@color/purple_fantasy_surface_dark</item>
         <item name="android:colorBackground">@color/purple_fantasy_background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_purple_fantasy_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_purple_fantasy_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_purple_fantasy_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_purple_fantasy_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_purple_fantasy_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_purple_fantasy_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_purple_fantasy_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_purple_fantasy_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_purple_fantasy_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/purple_fantasy_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/purple_fantasy_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/purple_fantasy_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/purple_fantasy_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/purple_fantasy_background_dark</item>
+        <item name="colorSurfaceBright">@color/purple_fantasy_card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/purple_fantasy_card_dark_secondary</item>
+        <item name="colorOnBackground">@color/purple_fantasy_text_primary_dark</item>
+        <item name="colorOnSurface">@color/purple_fantasy_text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/purple_fantasy_text_secondary_dark</item>
+        <item name="colorOutline">@color/purple_fantasy_text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/purple_fantasy_divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.PurpleFantasy.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -382,16 +424,16 @@
         <item name="recyclerViewStyle">@style/ListStylePurpleFantasy</item>
 
         <item name="colorSwitchThumbNormal">@color/purple_fantasy_switch_thumb</item>
-        <item name="colorControlActivated">@color/purple_fantasy_brand</item>
-        <item name="colorControlNormal">@color/purple_fantasy_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/purple_fantasy_color_ripple</item>
         <item name="android:textColor">@color/purple_fantasy_text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/purple_fantasy_surface_dark</item>
-        <item name="secondaryButtonTint">@color/purple_fantasy_surface_dark</item>
-        <item name="actionCardColor">@color/purple_fantasy_surface_dark</item>
-        <item name="actionCardStroke">@color/purple_fantasy_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.PurpleFantasy.Splash" parent="Theme.PurpleFantasy">
@@ -432,30 +474,10 @@
         <item name="android:textColor">@color/purple_fantasy_text_primary_dark</item>
     </style>
 
-    <style name="CardStylePurpleFantasy" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/purple_fantasy_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/purple_fantasy_card_dark</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/purple_fantasy_divider_dark</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
+    <style name="CardStylePurpleFantasy" parent="CardStyle" />
 
     <style name="ButtonStylePurpleFantasy" parent="ButtonStyleBase">
-        <item name="background">@drawable/gradient_button_bg_purple_fantasy</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/purple_fantasy_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/purple_fantasy_accent</item>
+        <item name="backgroundTint">@color/wear_button_purple_fantasy</item>
     </style>
 
     <style name="SwitchCompatStylePurpleFantasy" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -465,10 +487,7 @@
         <item name="android:textColor">@color/purple_fantasy_text_primary_dark</item>
     </style>
 
-    <style name="RadioButtonStylePurpleFantasy" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-        <item name="buttonTint">@color/purple_fantasy_brand</item>
-    </style>
+    <style name="RadioButtonStylePurpleFantasy" parent="RadioButtonStyle" />
 
     <style name="ListStylePurpleFantasy">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -483,14 +502,36 @@
         <item name="android:windowBackground">@color/rainbow_background_dark</item>
         <item name="statusBarBackground">@color/rainbow_brand</item>
         <item name="android:colorForeground">@color/rainbow_text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/rainbow_brand</item>
+        <item name="colorOnPrimary">@color/wear_rainbow_on_primary</item>
+        <item name="colorPrimary">@color/wear_rainbow_primary</item>
         <item name="colorPrimaryDark">@color/rainbow_deep</item>
         <item name="colorPrimaryVariant">@color/rainbow_accent</item>
         <item name="colorAccent">@color/rainbow_accent</item>
-        <item name="colorSecondary">@color/rainbow_light</item>
+        <item name="colorSecondary">@color/wear_rainbow_secondary</item>
         <item name="colorSurface">@color/rainbow_surface_dark</item>
         <item name="android:colorBackground">@color/rainbow_background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_rainbow_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_rainbow_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_rainbow_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_rainbow_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_rainbow_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_rainbow_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_rainbow_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_rainbow_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_rainbow_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/rainbow_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/rainbow_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/rainbow_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/rainbow_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/rainbow_background_dark</item>
+        <item name="colorSurfaceBright">@color/rainbow_card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/rainbow_card_dark_secondary</item>
+        <item name="colorOnBackground">@color/rainbow_text_primary_dark</item>
+        <item name="colorOnSurface">@color/rainbow_text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/rainbow_text_secondary_dark</item>
+        <item name="colorOutline">@color/rainbow_text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/rainbow_divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.RainbowFantasy.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -504,16 +545,16 @@
         <item name="recyclerViewStyle">@style/ListStyleRainbow</item>
 
         <item name="colorSwitchThumbNormal">@color/rainbow_switch_thumb</item>
-        <item name="colorControlActivated">@color/rainbow_brand</item>
-        <item name="colorControlNormal">@color/rainbow_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/rainbow_color_ripple</item>
         <item name="android:textColor">@color/rainbow_text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/rainbow_surface_dark</item>
-        <item name="secondaryButtonTint">@color/rainbow_surface_dark</item>
-        <item name="actionCardColor">@color/rainbow_surface_dark</item>
-        <item name="actionCardStroke">@color/rainbow_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.RainbowFantasy.Splash" parent="Theme.RainbowFantasy">
@@ -554,30 +595,10 @@
         <item name="android:textColor">@color/rainbow_text_primary_dark</item>
     </style>
 
-    <style name="CardStyleRainbow" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/rainbow_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/rainbow_card_dark</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/rainbow_divider_dark</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
+    <style name="CardStyleRainbow" parent="CardStyle" />
 
     <style name="ButtonStyleRainbow" parent="ButtonStyleBase">
-        <item name="background">@drawable/gradient_button_bg_rainbow</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/rainbow_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/rainbow_accent</item>
+        <item name="backgroundTint">@color/wear_button_rainbow</item>
     </style>
 
     <style name="SwitchCompatStyleRainbow" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -587,10 +608,7 @@
         <item name="android:textColor">@color/rainbow_text_primary_dark</item>
     </style>
 
-    <style name="RadioButtonStyleRainbow" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-        <item name="buttonTint">@color/rainbow_brand</item>
-    </style>
+    <style name="RadioButtonStyleRainbow" parent="RadioButtonStyle" />
 
     <style name="ListStyleRainbow">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -605,14 +623,36 @@
         <item name="android:windowBackground">@color/classic_gray_background_dark</item>
         <item name="statusBarBackground">@color/classic_gray_brand</item>
         <item name="android:colorForeground">@color/classic_gray_text_primary_dark</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/classic_gray_brand</item>
+        <item name="colorOnPrimary">@color/wear_classic_gray_on_primary</item>
+        <item name="colorPrimary">@color/wear_classic_gray_primary</item>
         <item name="colorPrimaryDark">@color/classic_gray_deep</item>
         <item name="colorPrimaryVariant">@color/classic_gray_accent</item>
         <item name="colorAccent">@color/classic_gray_accent</item>
-        <item name="colorSecondary">@color/classic_gray_light</item>
+        <item name="colorSecondary">@color/wear_classic_gray_secondary</item>
         <item name="colorSurface">@color/classic_gray_surface_dark</item>
         <item name="android:colorBackground">@color/classic_gray_background_dark</item>
+        <item name="colorPrimaryContainer">@color/wear_classic_gray_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_classic_gray_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_classic_gray_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_classic_gray_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_classic_gray_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_classic_gray_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_classic_gray_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_classic_gray_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_classic_gray_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/classic_gray_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/classic_gray_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/classic_gray_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/classic_gray_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_surface</item>
+        <item name="colorSurfaceDim">@color/classic_gray_background_dark</item>
+        <item name="colorSurfaceBright">@color/classic_gray_card_dark_secondary</item>
+        <item name="colorSurfaceVariant">@color/classic_gray_card_dark_secondary</item>
+        <item name="colorOnBackground">@color/classic_gray_text_primary_dark</item>
+        <item name="colorOnSurface">@color/classic_gray_text_primary_dark</item>
+        <item name="colorOnSurfaceVariant">@color/wear_classic_gray_on_surface_variant</item>
+        <item name="colorOutline">@color/classic_gray_text_secondary_dark</item>
+        <item name="colorOutlineVariant">@color/classic_gray_divider_dark</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.ClassicGray.Dialog</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -626,16 +666,16 @@
         <item name="recyclerViewStyle">@style/ListStyleClassicGray</item>
 
         <item name="colorSwitchThumbNormal">@color/classic_gray_switch_thumb</item>
-        <item name="colorControlActivated">@color/classic_gray_brand</item>
-        <item name="colorControlNormal">@color/classic_gray_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/classic_gray_color_ripple</item>
         <item name="android:textColor">@color/classic_gray_text_primary_dark</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/classic_gray_surface_dark</item>
-        <item name="secondaryButtonTint">@color/classic_gray_surface_dark</item>
-        <item name="actionCardColor">@color/classic_gray_surface_dark</item>
-        <item name="actionCardStroke">@color/classic_gray_brand</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.ClassicGray.Splash" parent="Theme.ClassicGray">
@@ -676,30 +716,10 @@
         <item name="android:textColor">@color/classic_gray_text_primary_dark</item>
     </style>
 
-    <style name="CardStyleClassicGray" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/classic_gray_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/classic_gray_card_dark</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/classic_gray_divider_dark</item>
-        <item name="strokeWidth">1dp</item>
-    </style>
+    <style name="CardStyleClassicGray" parent="CardStyle" />
 
     <style name="ButtonStyleClassicGray" parent="ButtonStyleBase">
-        <item name="background">@drawable/gradient_button_bg_classic_gray</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/classic_gray_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/classic_gray_accent</item>
+        <item name="backgroundTint">@color/wear_button_classic_gray</item>
     </style>
 
     <style name="SwitchCompatStyleClassicGray" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -709,10 +729,7 @@
         <item name="android:textColor">@color/classic_gray_text_primary_dark</item>
     </style>
 
-    <style name="RadioButtonStyleClassicGray" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-        <item name="buttonTint">@color/classic_gray_brand</item>
-    </style>
+    <style name="RadioButtonStyleClassicGray" parent="RadioButtonStyle" />
 
     <style name="ListStyleClassicGray">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -729,19 +746,41 @@
         <item name="android:windowBackground">@color/terminal_window_bg</item>
         <item name="statusBarBackground">@color/terminal_pink</item>
         <item name="android:colorForeground">@color/terminal_textwhite</item>
-        <item name="colorOnPrimary">@color/text_on_primary</item>
-        <item name="colorPrimary">@color/terminal_accent</item>
+        <item name="colorOnPrimary">@color/wear_pink_on_primary</item>
+        <item name="colorPrimary">@color/wear_pink_primary</item>
         <item name="colorPrimaryDark">@color/terminal_deep</item>
         <item name="colorPrimaryVariant">@color/terminal_accent</item>
         <item name="colorAccent">@color/terminal_accent</item>
-        <item name="colorSecondary">@color/terminal_low_pink</item>
+        <item name="colorSecondary">@color/wear_pink_secondary</item>
         <!-- 其余 6 套主题都有 colorSurface / android:colorBackground，默认主题此前缺这 4 项，
              Material 控件（卡片、弹窗、选中态）会回退到 MaterialComponents 默认值，与本主题不符 -->
         <item name="colorSurface">@color/terminal_surface</item>
         <item name="android:colorBackground">@color/terminal_window_bg</item>
+        <item name="colorPrimaryContainer">@color/wear_pink_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/wear_pink_on_primary_container</item>
+        <item name="colorOnSecondary">@color/wear_pink_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/wear_pink_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/wear_pink_on_secondary_container</item>
+        <item name="colorTertiary">@color/wear_pink_tertiary</item>
+        <item name="colorOnTertiary">@color/wear_pink_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/wear_pink_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/wear_pink_on_tertiary_container</item>
+        <item name="colorSurfaceContainerLowest">@color/terminal_window_bg</item>
+        <item name="colorSurfaceContainerLow">@color/terminal_surface</item>
+        <item name="colorSurfaceContainer">@color/terminal_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/terminal_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/wear_highest_terminal</item>
+        <item name="colorSurfaceDim">@color/terminal_window_bg</item>
+        <item name="colorSurfaceBright">@color/terminal_surface</item>
+        <item name="colorSurfaceVariant">@color/terminal_surface</item>
+        <item name="colorOnBackground">@color/terminal_textwhite</item>
+        <item name="colorOnSurface">@color/terminal_textwhite</item>
+        <item name="colorOnSurfaceVariant">@color/wear_terminal_on_surface_variant</item>
+        <item name="colorOutline">@color/terminal_text_secondary</item>
+        <item name="colorOutlineVariant">@color/terminal_divider</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.ClassicTerminal.Dialog</item>
-        <item name="colorControlActivated">@color/terminal_pink</item>
-        <item name="colorControlNormal">@color/terminal_color_ripple</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+        <item name="colorControlNormal">?attr/colorOnSurfaceVariant</item>
         <item name="colorControlHighlight">@color/terminal_color_ripple</item>
         <item name="android:windowIsTranslucent">false</item>
         <item name="android:windowSwipeToDismiss" tools:ignore="NewApi">true</item>
@@ -756,11 +795,11 @@
 
         <item name="android:textColor">@color/terminal_textwhite</item>
         <item name="android:textSize">14sp</item>
-        <!-- 玻璃质感槽位的默认值 = colorSurface（见 attrs_glass.xml） -->
-        <item name="choiceCardColor">@color/terminal_surface</item>
-        <item name="secondaryButtonTint">@color/terminal_surface</item>
-        <item name="actionCardColor">@color/terminal_surface</item>
-        <item name="actionCardStroke">@color/terminal_accent</item>
+        <!-- 玻璃覆盖层开启时替换这些容器色。 -->
+        <item name="choiceCardColor">?attr/colorSurfaceContainer</item>
+        <item name="secondaryButtonTint">?attr/colorSecondaryContainer</item>
+        <item name="actionCardColor">?attr/colorSurfaceContainer</item>
+        <item name="actionCardStroke">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="Theme.ClassicTerminal.Splash" parent="Theme.ClassicTerminal">
@@ -794,33 +833,14 @@
         <item name="android:textColor">@color/terminal_textwhite</item>
     </style>
 
-    <style name="CardStyleTerminal" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/terminal_color_ripple</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+    <style name="CardStyleTerminal" parent="CardStyle">
         <item name="cardBackgroundColor">@color/terminal_card_bg</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
     </style>
 
     <style name="ButtonStyleTerminal" parent="ButtonStyleBase">
-        <item name="backgroundTint">@color/terminal_card_bg</item>
-        <!-- 不描边：按钮底 = 卡片色（半透明），亮暗两版都靠底色差与页底区分。
-             26.10.26 曾给亮色补过 1dp @color/terminal_divider 描边，实测在旧纸底上是一圈显眼的深灰框，
-             与暗色版「无边框」的观感对不上，26.10.30 撤销。
-             也不能有 elevation：0dp 以外的阴影会从 80% 半透明的底下面透出来，在亮色纸底上沿按钮边缘
-             留一圈比纸底亮的「光边」（暗色底下阴影是黑的，看不出来）。与玻璃主题同一条教训。 -->
-        <item name="elevation">0dp</item>
-        <item name="android:elevation" tools:ignore="NewApi">0dp</item>
-        <item name="android:stateListAnimator" tools:ignore="NewApi">@null</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/terminal_textwhite</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
+        <item name="backgroundTint">@color/wear_button_terminal</item>
         <item name="android:paddingLeft">2dp</item>
         <item name="android:paddingRight">2dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
     </style>
 
     <style name="SwitchCompatStyleTerminal" parent="Widget.AppCompat.CompoundButton.Switch">
@@ -830,9 +850,7 @@
         <item name="android:textColor">@color/terminal_textwhite</item>
     </style>
 
-    <style name="RadioButtonStyleTerminal" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
-        <item name="android:minHeight">10dp</item>
-    </style>
+    <style name="RadioButtonStyleTerminal" parent="RadioButtonStyle" />
 
     <style name="ListStyleTerminal">
         <item name="android:descendantFocusability">afterDescendants</item>
@@ -869,43 +887,43 @@
     <!-- （见 util/TerminalDialog.kt 的 Sheet.init），别的层一律不画。    -->
     <!-- =========================================================== -->
 
-    <style name="ThemeOverlay.BiliClient.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.BiliClient.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_bili</item>
         <item name="colorError">@color/error_bili</item>
     </style>
 
-    <style name="ThemeOverlay.ZhihuBlue.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.ZhihuBlue.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/zhihu_surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_zhihu</item>
         <item name="colorError">@color/error_zhihu</item>
     </style>
 
-    <style name="ThemeOverlay.IQIYIGreen.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.IQIYIGreen.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/iqiyi_surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_iqiyi</item>
         <item name="colorError">@color/error_iqiyi</item>
     </style>
 
-    <style name="ThemeOverlay.PurpleFantasy.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.PurpleFantasy.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/purple_fantasy_surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_purple</item>
         <item name="colorError">@color/error_purple</item>
     </style>
 
-    <style name="ThemeOverlay.RainbowFantasy.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.RainbowFantasy.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/rainbow_surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_rainbow</item>
         <item name="colorError">@color/error_rainbow</item>
     </style>
 
-    <style name="ThemeOverlay.ClassicGray.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.ClassicGray.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/classic_gray_surface_dark</item>
         <item name="colorOnSurface">@color/on_surface_classic_gray</item>
         <item name="colorError">@color/error_classic_gray</item>
     </style>
 
-    <style name="ThemeOverlay.ClassicTerminal.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+    <style name="ThemeOverlay.ClassicTerminal.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/terminal_surface</item>
         <item name="colorOnSurface">@color/on_surface_terminal</item>
         <item name="colorError">@color/error_terminal</item>

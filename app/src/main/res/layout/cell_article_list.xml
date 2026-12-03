@@ -75,11 +75,10 @@
 
         <TextView
             android:id="@+id/listReadTimes"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:alpha="0.7"
-            android:textColor="?android:attr/textColorPrimary"
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toEndOf="@+id/imageView3"
@@ -88,13 +87,12 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/text_upname"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:alpha="0.7"
             android:ellipsize="marquee"
             android:marqueeRepeatLimit="marquee_forever"
             android:singleLine="true"
-            android:textColor="?android:attr/textColorPrimary"
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="@+id/listReadTimes"
             app:layout_constraintEnd_toEndOf="parent"
@@ -103,6 +101,7 @@
 
         <TextView
             android:id="@+id/listArticleTitle"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -111,7 +110,6 @@
             android:gravity="center_vertical"
             android:maxLines="3"
             android:text="@string/text_cellarticlelist_01"
-            android:textColor="?android:attr/textColorPrimary"
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="@+id/img_cover"
             app:layout_constraintEnd_toEndOf="parent"

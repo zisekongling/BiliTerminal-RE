@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 七套品牌种子色经 Material 1.12.0 的 CorePalette.of 生成 HCT 色调。
+     主、次、第三强调色依序使用 a1、a2、a3；暗色四档 80/20/30/90，亮色 40/100/90/10。
+     表面与正文继续沿用各配色已有的暗底、米白及旧纸色表。 -->
+<resources>
+    <color name="wear_highest_surface">#EBDFD6</color>
+    <color name="wear_highest_terminal">#E9DACC</color>
+    <color name="wear_classic_gray_on_surface_variant">@color/classic_gray_text_secondary_dark</color>
+    <color name="wear_terminal_on_surface_variant">#665C60</color>
+    <color name="wear_disabled_container">#1F282027</color>
+    <color name="wear_disabled_label">#60282027</color>
+
+    <!-- 种子色 #FF6699 -->
+    <color name="wear_pink_primary">#AF265C</color>
+    <color name="wear_pink_on_primary">#FFFFFF</color>
+    <color name="wear_pink_primary_container">#FFD9E1</color>
+    <color name="wear_pink_on_primary_container">#3F001A</color>
+    <color name="wear_pink_secondary">#75565D</color>
+    <color name="wear_pink_on_secondary">#FFFFFF</color>
+    <color name="wear_pink_secondary_container">#FFD9E1</color>
+    <color name="wear_pink_on_secondary_container">#2B151B</color>
+    <color name="wear_pink_tertiary">#7B5734</color>
+    <color name="wear_pink_on_tertiary">#FFFFFF</color>
+    <color name="wear_pink_tertiary_container">#FFDCBF</color>
+    <color name="wear_pink_on_tertiary_container">#2D1600</color>
+
+    <!-- 种子色 #056DE8 -->
+    <color name="wear_zhihu_primary">#005AC3</color>
+    <color name="wear_zhihu_on_primary">#FFFFFF</color>
+    <color name="wear_zhihu_primary_container">#D8E2FF</color>
+    <color name="wear_zhihu_on_primary_container">#001A42</color>
+    <color name="wear_zhihu_secondary">#575E71</color>
+    <color name="wear_zhihu_on_secondary">#FFFFFF</color>
+    <color name="wear_zhihu_secondary_container">#DBE2F9</color>
+    <color name="wear_zhihu_on_secondary_container">#141B2C</color>
+    <color name="wear_zhihu_tertiary">#715573</color>
+    <color name="wear_zhihu_on_tertiary">#FFFFFF</color>
+    <color name="wear_zhihu_tertiary_container">#FCD7FB</color>
+    <color name="wear_zhihu_on_tertiary_container">#29132D</color>
+
+    <!-- 种子色 #00DC5A -->
+    <color name="wear_iqiyi_primary">#006E29</color>
+    <color name="wear_iqiyi_on_primary">#FFFFFF</color>
+    <color name="wear_iqiyi_primary_container">#6AFF86</color>
+    <color name="wear_iqiyi_on_primary_container">#002107</color>
+    <color name="wear_iqiyi_secondary">#516350</color>
+    <color name="wear_iqiyi_on_secondary">#FFFFFF</color>
+    <color name="wear_iqiyi_secondary_container">#D4E8D0</color>
+    <color name="wear_iqiyi_on_secondary_container">#0F1F10</color>
+    <color name="wear_iqiyi_tertiary">#39656C</color>
+    <color name="wear_iqiyi_on_tertiary">#FFFFFF</color>
+    <color name="wear_iqiyi_tertiary_container">#BCEAF2</color>
+    <color name="wear_iqiyi_on_tertiary_container">#001F24</color>
+
+    <!-- 种子色 #7B2CBF -->
+    <color name="wear_purple_fantasy_primary">#8234C6</color>
+    <color name="wear_purple_fantasy_on_primary">#FFFFFF</color>
+    <color name="wear_purple_fantasy_primary_container">#F1DBFF</color>
+    <color name="wear_purple_fantasy_on_primary_container">#2D0050</color>
+    <color name="wear_purple_fantasy_secondary">#665A6F</color>
+    <color name="wear_purple_fantasy_on_secondary">#FFFFFF</color>
+    <color name="wear_purple_fantasy_secondary_container">#EDDDF6</color>
+    <color name="wear_purple_fantasy_on_secondary_container">#211829</color>
+    <color name="wear_purple_fantasy_tertiary">#805157</color>
+    <color name="wear_purple_fantasy_on_tertiary">#FFFFFF</color>
+    <color name="wear_purple_fantasy_tertiary_container">#FFD9DC</color>
+    <color name="wear_purple_fantasy_on_tertiary_container">#321016</color>
+
+    <!-- 种子色 #FF6B6B -->
+    <color name="wear_rainbow_primary">#AE2F34</color>
+    <color name="wear_rainbow_on_primary">#FFFFFF</color>
+    <color name="wear_rainbow_primary_container">#FFDAD8</color>
+    <color name="wear_rainbow_on_primary_container">#410006</color>
+    <color name="wear_rainbow_secondary">#775655</color>
+    <color name="wear_rainbow_on_secondary">#FFFFFF</color>
+    <color name="wear_rainbow_secondary_container">#FFDAD8</color>
+    <color name="wear_rainbow_on_secondary_container">#2C1514</color>
+    <color name="wear_rainbow_tertiary">#735A2E</color>
+    <color name="wear_rainbow_on_tertiary">#FFFFFF</color>
+    <color name="wear_rainbow_tertiary_container">#FFDEAA</color>
+    <color name="wear_rainbow_on_tertiary_container">#271900</color>
+
+    <!-- 种子色 #8787FB -->
+    <color name="wear_classic_gray_primary">#5150C1</color>
+    <color name="wear_classic_gray_on_primary">#FFFFFF</color>
+    <color name="wear_classic_gray_primary_container">#E2DFFF</color>
+    <color name="wear_classic_gray_on_primary_container">#0B006B</color>
+    <color name="wear_classic_gray_secondary">#5D5C71</color>
+    <color name="wear_classic_gray_on_secondary">#FFFFFF</color>
+    <color name="wear_classic_gray_secondary_container">#E2E0F9</color>
+    <color name="wear_classic_gray_on_secondary_container">#1A1A2C</color>
+    <color name="wear_classic_gray_tertiary">#795369</color>
+    <color name="wear_classic_gray_on_tertiary">#FFFFFF</color>
+    <color name="wear_classic_gray_tertiary_container">#FFD8EB</color>
+    <color name="wear_classic_gray_on_tertiary_container">#2F1124</color>
+</resources>

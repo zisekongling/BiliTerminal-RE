@@ -34,6 +34,7 @@
 
             <TextView
                 android:id="@+id/text"
+                android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="middle"
@@ -41,13 +42,12 @@
 
             <TextView
                 android:id="@+id/text_subtitle"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:lines="1"
-                android:textColor="?android:attr/textColorSecondary"
-                android:textSize="@dimen/text_caption"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>

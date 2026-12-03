@@ -75,6 +75,7 @@
 
                 <TextView
                     android:id="@+id/text_title"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
@@ -84,11 +85,10 @@
 
                 <TextView
                     android:id="@+id/text_extra"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:alpha="0.75"
-                    android:text="11.4M"
-                    android:textSize="@dimen/text_caption" />
+                    android:text="11.4M" />
 
                 <TextView
                     android:id="@+id/text_speed"

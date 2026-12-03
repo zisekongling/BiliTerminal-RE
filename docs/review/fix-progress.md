@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.03 手表 M3 实验分支**：普通版与共存版公开 Debug 构建通过，各 3536 项单测通过。L1 已验证：API 35 模拟器的菜单、设置首页、外观设置、搜索、番剧、输入弹窗与播放器均读到目标页面的控件及非零边界。未验证：API 19 真机显示、圆屏与窄方屏在大字体和玻璃效果下的可读性，以及播放器触感，交手表人工验收。
+
 - **26.12.03 下载任务报「服务器返回 HTTP 567 / 403」：B 站 CDN 只认「有界 Range」（bug，模拟器实测发现）**：模拟器里两条下载任务都停在「下载出错：服务器返回 HTTP 567」，重试仍败、失败后 `.DOWNLOADING` 残留被自动清掉。先说结论：**不是模拟器网络、不是登录态、不是 durl 与 DASH 的差别，是我们发的请求头里没带合规的 `Range`**。
   - **对照实验（同一套 Referer / Origin / UA、匿名、同一个签名 URL）**：`HEAD` → akamai 403 / bilivideo 567；`GET` 裸请求 → 403 / 567；`GET` + `Range: bytes=0-` → 403 / 206；`GET` + `Range: bytes=0-<总长>`（上界越界）→ 403 / 206；`GET` + `Range: bytes=0-<总长-1>` → **206 / 206**；任意「有界且上界 ≤ 总长-1」的 Range → 206 / 206；起点 = 总长 → 416 / 416。两条线共同的解法就是「带上界写死成文件末尾的 Range」。失败响应体不是视频，而是错误页 HTML（akamai 是 `Access Denied`，bilivideo 是一段内联 CSS 的占位页）。`fnval=4048`（DASH）与 `fnval=1`（durl）规律一致。
   - **代码根因（两处叠加）**：`app/src/main/java/com/RobinNotBad/BiliClient/service/DownloadService.kt` 的 `executeGet` 原来只在 `rangeFrom > 0` 时才加 `Range` 头，**首次下载 `rangeFrom == 0` 于是发的是裸 GET**，正好撞开关；而 `downFileSpeed` 一上来先 `HEAD` 探总长，HEAD 本身就被拒，`totalSize` 永远是 0，于是「分片（高速）下载」这条路从上线起就没被真正启用过——失败信息里的 HTTP 567 就是这么来的（文案在 `app/src/main/res/values/strings.xml:1172-1173`，调用点在 `DownloadService.kt:2131` 与 `:2251`）。

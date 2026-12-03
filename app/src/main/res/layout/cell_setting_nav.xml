@@ -26,6 +26,7 @@
 
         <TextView
             android:id="@+id/nav_title"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -33,7 +34,6 @@
             android:ellipsize="end"
             android:lines="1"
             android:text="@string/text_cellsettingnav_02"
-            android:textSize="@dimen/text_subtitle"
             app:layout_constraintBottom_toTopOf="@+id/nav_desc"
             app:layout_constraintEnd_toStartOf="@+id/nav_arrow"
             app:layout_constraintStart_toEndOf="@+id/nav_icon"
@@ -41,14 +41,13 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/nav_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_marginBottom="10dp"
             android:singleLine="true"
             android:text="@string/text_cellsettingnav_01"
-            android:textColor="?android:attr/textColorSecondary"
-            android:textSize="@dimen/text_caption"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/nav_arrow"
             app:layout_constraintStart_toEndOf="@+id/nav_icon"

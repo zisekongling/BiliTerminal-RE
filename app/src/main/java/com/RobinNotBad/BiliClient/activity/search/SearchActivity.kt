@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.search
 
+import com.RobinNotBad.BiliClient.util.view.SearchFieldStyle
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.animation.ObjectAnimator
@@ -140,6 +141,10 @@ class SearchActivity : InstanceActivity() {
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
             historyClearButton = findViewById(R.id.history_clear_button)
+            SearchFieldStyle.apply(keywordInput)
+            SearchFieldStyle.applyResults(historyRecyclerview)
+            SearchFieldStyle.applyResults(suggestionsRecyclerview)
+            SearchFieldStyle.applyResults(historyClearButton)
             historyClearButton.setOnClickListener { showClearHistoryConfirm() }
 
             viewPager.offscreenPageLimit = maxOf(1, categoryList.size - 1)

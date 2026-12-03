@@ -11,7 +11,8 @@
         android:paddingVertical="3dp"
         android:orientation="vertical">
 
-        <com.google.android.material.switchmaterial.SwitchMaterial
+        <com.google.android.material.materialswitch.MaterialSwitch
+            style="@style/Widget.ReBili.SettingsSwitch"
             android:id="@+id/setting_switch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -20,12 +21,12 @@
 
         <TextView
             android:id="@+id/setting_switch_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="6dp"
             android:layout_marginTop="1dp"
             android:layout_marginBottom="4dp"
-            android:alpha="0.9"
             android:text="@string/text_cellsettingswitch_01"
             android:textSize="12sp" />
     </LinearLayout>

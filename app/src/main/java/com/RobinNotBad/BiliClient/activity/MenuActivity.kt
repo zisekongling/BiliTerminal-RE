@@ -216,7 +216,7 @@ class MenuActivity : BaseActivity() {
         // 「更多」就是列表里的最后一个普通按钮：尺寸、行高、滚动行为都跟上面那些完全一样，
         // 只是落在列表末尾（要翻到底才看得见），不是浮在屏幕上的悬浮条。
         if (showMore && hidden.isNotEmpty()) {
-            val more = MaterialButton(this)
+            val more = navigationRow(R.drawable.icon_menu)
             more.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
             more.setOnClickListener { toggleHidden() }
             menuLayout.addView(more, params)
@@ -263,7 +263,24 @@ class MenuActivity : BaseActivity() {
      * @param hiddenItem 折叠区里的按钮：不接管动态/消息的未读文案刷新（那两个只能有一个实例）
      */
     private fun createButton(btn: String, hiddenItem: Boolean): MaterialButton {
-        val materialButton = MaterialButton(this)
+        val icon = when (btn) {
+            "recommend" -> R.drawable.icon_home
+            "popular", "ranking", "hotsearch" -> R.drawable.icon_nav_trending
+            "search" -> R.drawable.icon_search
+            MenuConfig.BANGUMI -> R.drawable.icon_bangumi
+            MenuConfig.MOVIE, "live", "short_video" -> R.drawable.icon_nav_media
+            "login", "myspace" -> R.drawable.icon_person
+            "dynamic" -> R.drawable.icon_nav_dynamic
+            "message" -> R.drawable.icon_reply
+            "local" -> R.drawable.icon_folder
+            "settings" -> R.drawable.icon_setting
+            "timeline", MenuConfig.WATCH_LATER -> R.drawable.icon_time
+            "precious" -> R.drawable.icon_star
+            MenuConfig.RESUME -> R.drawable.icon_play_16
+            MenuConfig.EXIT -> R.drawable.icon_logout
+            else -> R.drawable.icon_menu
+        }
+        val materialButton = navigationRow(icon)
         when (btn) {
             "login" -> materialButton.text = UiText.of("登录")
             MenuConfig.EXIT -> materialButton.text = getString(R.string.btn_exit)
@@ -298,6 +315,13 @@ class MenuActivity : BaseActivity() {
         }
         return materialButton
     }
+
+    private fun navigationRow(icon: Int): MaterialButton =
+        (layoutInflater.inflate(R.layout.item_menu_destination, menuLayout, false) as MaterialButton).apply {
+            setIconResource(icon)
+            // 玻璃和经典终端主题可能另定前景色，图标与标签共用同一组状态色。
+            iconTint = textColors
+        }
 
     override fun onStart() {
         super.onStart()

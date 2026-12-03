@@ -3,7 +3,7 @@
   终端列表型弹窗的整体布局（方案 B）。
 
   结构（自上而下）：
-    terminal_dialog_title   —— 可选标题，主色
+    terminal_dialog_title   —— 可选标题，采用表面前景色
     terminal_dialog_list    —— 条目容器（ScrollView 包 LinearLayout）
     terminal_dialog_hint    —— 底部提示行（如「点空白处取消」）
 
@@ -25,18 +25,17 @@
         android:paddingTop="@dimen/dialog_title_padding_top"
         android:paddingEnd="@dimen/dialog_title_padding_h"
         android:paddingBottom="@dimen/dialog_title_padding_bottom"
-        android:textColor="?attr/colorPrimary"
-        android:textSize="13sp"
+        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+        android:textColor="?attr/colorOnSurface"
+        android:textSize="@dimen/text_title"
         android:visibility="gone" />
 
-    <!-- 标题与条目之间的分割线。仿设计稿方案 B 的 .d2 .hd{border-bottom}。
-         颜色走 colorOnSurface 低透明度，不写死色值（跟随 7 套主题）。 -->
+    <!-- 标题与条目间的分割线取当前主题的弱描边色。 -->
     <View
         android:id="@+id/terminal_dialog_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="?attr/colorOnSurface"
-        android:alpha="0.18"
+        android:background="?attr/colorOutlineVariant"
         android:visibility="gone" />
 
     <ScrollView
@@ -74,8 +73,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="?attr/colorOnSurface"
-            android:alpha="0.18" />
+            android:background="?attr/colorOutlineVariant" />
 
     </LinearLayout>
 
@@ -87,9 +85,8 @@
         android:paddingTop="8dp"
         android:paddingEnd="@dimen/dialog_title_padding_h"
         android:paddingBottom="11dp"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="11sp"
-        android:alpha="0.6"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="@dimen/text_caption"
         android:visibility="gone" />
 
 </LinearLayout>
