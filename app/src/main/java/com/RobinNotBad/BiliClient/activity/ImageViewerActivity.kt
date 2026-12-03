@@ -254,7 +254,10 @@ class ImageViewerActivity : BaseActivity() {
     /** 当前是否按圆屏排版（= 设置里的圆屏适配开关），每次 onStart 重算。 */
     private var roundLayout = false
 
-    /** 下载键的原始右边距（px，布局里给的 8dp）：圆屏把它居中后，切回方屏要用它还原。 */
+    /**
+     * 下载键的原始右边距（px，布局里给的 1dp——可见底靠 drawable 四周内缩 7dp，合计距屏边仍是 8dp）。
+     * 圆屏把它居中后，切回方屏要用它还原。
+     */
     private var downloadEndMarginPx = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {

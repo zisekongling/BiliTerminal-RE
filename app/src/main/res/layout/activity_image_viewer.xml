@@ -48,23 +48,28 @@
         底部两枚角标的位置是反馈 #280 定下的：页数在左下、下载在右下（26.11.23 之前是反的）。
         圆屏适配另走一支：页数顶进顶栏标题、下载键挪到底部正中（26.12.02 按用户要求回退到
         b2590a03 的做法），方屏保持这里的左右排布。
+        26.12.03 反馈 #376「下载按钮一直挡图片」：按用户定的「半透明浮动、贴角、不压画面中心」改成
+        alpha 0.8 → 0.55、可见底 40×28dp → 30×30dp（背景四周内缩 7dp，见
+        drawable/background_media_button_float.xml）、图标 24dp → 20dp；热区不缩反涨到 44dp
+        （手表紧凑档，与 dimens 的 dialog_item_min_height 同口径），拇指仍点得到。
+        外边距 1dp + 内缩 7dp = 可见底距屏边仍是 8dp，贴角位置与改前一致。
     -->
     <ImageButton
         android:contentDescription="@string/a11y_image_viewer_download"
         android:id="@+id/btn_download"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:alpha="0.8"
-        android:paddingVertical="2dp"
-        android:paddingHorizontal="8dp"
-        android:background="@drawable/background_media_button"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:alpha="0.55"
+        android:padding="12dp"
+        android:background="@drawable/background_media_button_float"
+        android:scaleType="fitCenter"
         app:srcCompat="@drawable/icon_download_overlay"
         android:layout_alignParentBottom="true"
         android:layout_alignParentEnd="true"
         android:layout_alignParentRight="true"
-        android:layout_marginEnd="8dp"
-        android:layout_marginRight="8dp"
-        android:layout_marginBottom="8dp" />
+        android:layout_marginEnd="1dp"
+        android:layout_marginRight="1dp"
+        android:layout_marginBottom="1dp" />
 
     <TextView
         android:id="@+id/text_page"
