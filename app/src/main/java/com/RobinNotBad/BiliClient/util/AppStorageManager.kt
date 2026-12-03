@@ -7,7 +7,8 @@ import java.io.File
 import java.util.Locale
 
 /**
- * 存储空间统计与**白名单清理**。
+ * 存储空间统计与清理：图片缓存 / 临时文件 / 更新安装包走**白名单**；缓存视频这一轮只统计、不清理
+ * （口径见 [resolveVideoCacheRoot]）。
  *
  * ## 为什么单独一个类
  * 「清缓存」最容易写出两类事故：
@@ -21,6 +22,8 @@ import java.util.Locale
  * - 本类只做「统计 + 按白名单删」，**不含 UI**（页面在 `activity/settings/StorageActivity`）。
  * - 纯计算（体积换算、递归求和、路径重叠判定）放在 [StorageMath]，不 import android，可直接 JVM 单测。
  * - 更新安装包的路径与删除统一走 [UpdateManager]，避免同一路径有两份拼接逻辑。
+ * - 缓存视频只统计**当前生效的那一个缓存根**（[resolveVideoCacheRoot]）；「哪些目录算一条缓存视频」
+ *   的判据在 [VideoCacheUsage]，与缓存列表页共用 [CacheMediaPolicy]。
  */
 object AppStorageManager {
 
@@ -47,7 +50,13 @@ object AppStorageManager {
         val apkBytes: Long,
         val availableBytes: Long,
         val totalBytes: Long,
-        val apkPath: String
+        val apkPath: String,
+        /** 缓存视频总体积（口径见 [resolveVideoCacheRoot] 与 [VideoCacheUsage]） */
+        val videoBytes: Long = 0L,
+        /** 缓存视频条数 */
+        val videoEntries: Int = 0,
+        /** 缓存视频的统计是否触到了扫描预算（true 时前两个数字只是下限，界面要显示「约」） */
+        val videoApproximate: Boolean = false
     )
 
     /**
@@ -68,6 +77,27 @@ object AppStorageManager {
     /** 已下载的更新安装包；没有则 null。 */
     @JvmStatic
     fun updateApkFile(context: Context): File? = UpdateManager.currentUpdatePackageFile(context)
+
+    /**
+     * 「缓存视频」统计用的根：**当前进程生效的那一个**。
+     *
+     * 为什么单独写一个取根函数：视频缓存的根由 [FileUtil] 决定（用户可在设置里改成任意目录，不可写时
+     * 还会降级到应用专属目录），统计页必须和下载侧用同一个根，否则显示的数字和缓存列表页对不上。
+     * 但不能直接调 [FileUtil.getVideoDownloadPath]——它会顺手往根目录写 `.nomedia`，统计页不该有写盘副作用；
+     * 也不用 [FileUtil.getDownloadPath]，它可能触发一次「降级目录搬回正式目录」的目录搬移。
+     * 所以这里只在两个**无副作用**的取值函数之间按 [FileUtil.isVideoFallbackActive] 选一个。
+     *
+     * 口径（用户拍板）：只统计这一个根，不遍历外置存储卷、不叠加多个候选目录。
+     *
+     * @return 缓存根；取不到时 null（界面显示「无」）
+     */
+    @JvmStatic
+    fun resolveVideoCacheRoot(): File? = try {
+        if (FileUtil.isVideoFallbackActive()) FileUtil.getFallbackVideoDownloadPath()
+        else FileUtil.getConfiguredVideoDownloadPath()
+    } catch (t: Throwable) {
+        null
+    }
 
     /**
      * 清理时**绝不能删**的根目录清单。
@@ -131,6 +161,11 @@ object AppStorageManager {
             tempBytes += StorageMath.sumBytes(child)
         }
 
+        // 缓存视频：只扫 resolveVideoCacheRoot() 给出的那一个根（口径见那个函数的注释）。
+        // 扫描自带预算（20000 文件 / 2 秒），触顶时 videoApproximate 为 true，界面显示「约」——
+        // 缓存盘上几万个文件时不能让一次「重新统计」把后台线程占住十几秒。
+        val videoUsage = VideoCacheUsage.usage(resolveVideoCacheRoot())
+
         val apk = updateApkFile(context)
         val apkBytes = try {
             if (apk != null && apk.isFile) apk.length() else 0L
@@ -154,7 +189,10 @@ object AppStorageManager {
             apkBytes = apkBytes,
             availableBytes = available,
             totalBytes = total,
-            apkPath = apk?.absolutePath ?: ""
+            apkPath = apk?.absolutePath ?: "",
+            videoBytes = videoUsage.bytes,
+            videoEntries = videoUsage.entries,
+            videoApproximate = videoUsage.approximate
         )
     }
 
@@ -258,6 +296,7 @@ object AppStorageManager {
             skipped = false
         )
     }
+
 }
 
 /**

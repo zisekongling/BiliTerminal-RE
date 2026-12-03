@@ -10,7 +10,7 @@
     <!-- 页面与入口 -->
     <string name="storage_page_title">存储空间</string>
     <string name="storage_entry_title">存储空间</string>
-    <string name="storage_entry_desc">查看图片缓存、临时文件与更新安装包的占用，按需清理</string>
+    <string name="storage_entry_desc">查看图片缓存、临时文件、缓存视频与更新安装包的占用，按需清理</string>
 
     <!-- 分区标题 -->
     <string name="storage_section_usage">占用情况</string>
@@ -21,12 +21,18 @@
     <string name="storage_row_temp">临时文件：%1$s</string>
     <string name="storage_row_apk">更新安装包：%1$s</string>
     <string name="storage_row_apk_none">更新安装包：无</string>
+    <string name="storage_row_video">缓存视频：%1$s</string>
+    <string name="storage_row_video_none">缓存视频：无</string>
     <string name="storage_row_space_detail">可用 %1$s，共 %2$s</string>
     <string name="storage_row_space_unknown">可用空间：未知</string>
+
+    <!-- 缓存视频的「条数 · 体积」；%1$d 是条目数，%2$s 是体积。触到扫描预算时用「约」 -->
+    <string name="storage_video_usage">%1$d 项 · %2$s</string>
+    <string name="storage_video_usage_approx">约 %1$d 项 · %2$s</string>
     <string name="storage_calculating">正在统计…</string>
 
-    <!-- 安全说明：清理范围 -->
-    <string name="storage_protected_note">只清理图片缓存与临时文件，不会删除已缓存的视频、已下载的图片和正在播放的内容。</string>
+    <!-- 安全说明：清理范围（缓存视频这一轮只统计、不清理，不能写成「都能清理」） -->
+    <string name="storage_protected_note">图片缓存、临时文件与更新安装包可以清理；缓存视频只在这里显示占用，不会在这里删除。</string>
 
     <!-- 按钮 -->
     <string name="storage_btn_clear_images">清理图片缓存</string>
@@ -47,5 +53,6 @@
     <string name="storage_apk_deleted">更新安装包已删除</string>
     <string name="storage_apk_none_toast">没有已下载的更新安装包</string>
     <string name="storage_busy">正在清理，请稍候</string>
+
 
 </resources>
