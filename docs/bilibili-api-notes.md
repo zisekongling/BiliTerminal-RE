@@ -63,7 +63,7 @@
 | --- | --- | --- | --- | --- |
 | `x/player/wbi/playurl` | 取流（**现行唯一 Web 取流**） | 可选 | 是 | 否 |
 | `x/player/wbi/v2` | 字幕 / 章节看点 / 播放器元数据 | 字幕需登录 | 是 | 否 |
-| `x/web-interface/view/conclusion/get` | AI 总结 / AI 字幕（`part_subtitle[].timestamp/content` 带时间戳） | — | — | 否 |
+| `x/web-interface/view/conclusion/get` | AI 总结：摘要 `summary` + 章节 `outline[].part_outline[]`（秒级时间戳）、AI 字幕 `part_subtitle[]`（见 §20） | **是** | **是** | 否 |
 | `bvc.bilivideo.com/pbp/data` | 高能进度条（`step_sec` + `events.default[]`） | 否 | 否 | 否 |
 | `x/v2/history/report` | 观看进度上报 | 是 | 否 | 否 |
 | `x/web-interface/archive/like`、`coin/add`、`like/triple` | 点赞 / 投币 / 一键三连 | 是（**且需 buvid3**） | 否 | **是** |
@@ -396,3 +396,13 @@
 - **实测样本（26.11.29，未登录）**：total=26 一页取完、26 条 `duration` 全 >0、和 27275 秒；total=46 跨两页 [30, 16]、和 15541 秒（第二页 16 条正确，`page_num` 生效）；total=607 超过 300 上限，按实现直接放弃（不去翻 21 页）。
 - **求和的取舍**：任一分集 `duration <= 0` 就整体放弃——合集里视频被删 / 被隐藏时列表会给 0，累加出来比真实值短，显示一个错的总时长比不显示更糟。上限 300 个视频同理：为一张卡片打二十几页接口既慢又容易触发风控。
 - **找 season_id 别走 `x/web-interface/view`**：该接口在未登录 / 无指纹环境下可能直接回 412 的 HTML 页；用 `x/polymer/web-space/home/seasons_series?mid=<mid>&page_num=1&page_size=20` 拿某 UP 主的合集列表更稳，合集 id 在 `data.items_lists.seasons_list[].meta.season_id`（注意返回的是 `items_lists`，不是 `items`；`series_list` 是「系列」，`meta.season_id` 为 null，不适用）。
+
+## 20. AI 视频总结 `view/conclusion/get`：要登录 + WBI 签名，-403 是网关级拒绝（26.12.03 实测）
+
+用途：视频详情页「视频摘要」卡片（`api/VideoInfoApi.getVideoConclusion` → `parseConclusion`）。字段口径与仓库内公开快照 `bilibili-API/docs/video/summary.md` 一致，下面是实测核对过的部分。
+
+- **接口**：`GET https://api.bilibili.com/x/web-interface/view/conclusion/get`，参数 `bvid` / `aid` 二选一（**有 bvid 就不必再带 aid**）、`cid` 必带、`up_mid` 可选；按 key 排序后做 WBI 签名（`wts` + `w_rid`）。请求头带上登录 Cookie、`Referer: https://www.bilibili.com/`、`Origin: https://www.bilibili.com`。
+- **判定顺序**：先看顶层 `code`（`0` 成功 / `-101` 未登录 / `-400` 参数错 / `-403` 访问权限不足 / `-352`、`-412` 风控），再看 `data.code`（`0` 已生成 / `1` 无摘要或还在生成 / `-1` 该视频不支持），最后看 `model_result.result_type`（`0` 无摘要 / `1` 只有摘要 / `2` 摘要 + 提纲）与 `summary` 是否为空。
+- **字段口径**：`data.model_result.summary` 是一段纯文本（实测约百字，无段落结构）；`data.model_result.outline[]` 每项 `{title, part_outline, timestamp}`，`part_outline[]` 每项 `{timestamp, content}`。**两处 `timestamp` 都是「秒」，且实测可能是数字也可能是字符串**，表示该章节 / 该要点在视频里的起点；`outline` 无提纲时是空数组（不是 `null`）。
+- **-403 的性质（已实测排除的假设）**：同一账号 `nav` 返回 `isLogin=true`、`vipStatus=1`，说明登录态与会员都不是瓶颈；在页面内用同样的 Cookie 发跨域请求，以及把 `aid` 与 `bvid` 一起带、不签名、换 Referer、补 `buvid4`、加 `web_location`、换移动端 UA 等 8 种组合**一律 `http=200` + `code=-403` + `data` 为空**；而在本机用同一份 Cookie 走 WBI 签名的独立请求可以拿到 `code=0` 与完整 `model_result`。结论：**-403 是网关 / 风控级拒绝，既不是「只有大会员能用」也不是参数拼错**——客户端按普通拒绝提示即可，不要向用户断言需要会员。
+- **对实现的约束**：`data.code=1`（还没生成好）重试一般无效，按「这个视频还没有 AI 摘要」提示就行，不要反复打接口；本仓库把四类结果拆成 `ConclusionKind { OK, NO_SUMMARY, REJECTED, FAILED }`（26.11.15 修 #127 时定下的口径），26.12.03 又在 OK 上补了 `sections`（章节 + 要点，时间戳转成毫秒交给播放器起播）。

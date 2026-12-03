@@ -217,4 +217,131 @@ class VideoInfoConclusionTest {
         assertFalse(parse("""{"code":-352}""").isSuccess())
         assertFalse(VideoInfoApi.parseConclusion(null).isSuccess())
     }
+
+    // ===== 章节提纲：outline / part_outline =====
+    // 字段口径来自 bilibili-API/docs/video/summary.md：outline[] 是 {title, timestamp, part_outline}，
+    // part_outline[] 是 {timestamp, content}，两处 timestamp 都是秒。
+
+    @Test
+    fun ok_parsesOutlineSections() {
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"总述",
+                "outline":[
+                        {"title":"第一段","timestamp":0,"part_outline":[
+                            {"timestamp":20,"content":"要点甲"},
+                            {"timestamp":124,"content":"要点乙"}]},
+                        {"title":"第二段","timestamp":300,"part_outline":[
+                            {"timestamp":305,"content":"要点丙"}]}]}}}"""
+        )
+
+        assertEquals(VideoInfoApi.ConclusionKind.OK, result.kind)
+        assertEquals("总述", result.text)
+        assertTrue(result.hasSections())
+        assertEquals(2, result.sections.size)
+        assertEquals("第一段", result.sections[0].title)
+        assertEquals(0, result.sections[0].timestamp)
+        assertEquals(2, result.sections[0].points.size)
+        assertEquals(20, result.sections[0].points[0].timestamp)
+        assertEquals("要点甲", result.sections[0].points[0].content)
+        assertEquals(124, result.sections[0].points[1].timestamp)
+        assertEquals("第二段", result.sections[1].title)
+        assertEquals(300, result.sections[1].timestamp)
+        assertEquals("要点丙", result.sections[1].points[0].content)
+    }
+
+    @Test
+    fun ok_outlineEmptyWhenOnlySummary() {
+        // result_type=1：只有摘要没有提纲，outline 是空数组
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":1,"summary":"只有摘要","outline":[]}}}"""
+        )
+
+        assertEquals(VideoInfoApi.ConclusionKind.OK, result.kind)
+        assertFalse(result.hasSections())
+        assertTrue(result.sections.isEmpty())
+    }
+
+    @Test
+    fun ok_outlineMissingIsEmptyListNotNull() {
+        // 服务端连 outline 字段都不给：界面要能直接判空，不能拿到 null
+        val result = parse("""{"code":0,"data":{"code":0,"model_result":{"result_type":1,"summary":"摘要"}}}""")
+
+        assertEquals(VideoInfoApi.ConclusionKind.OK, result.kind)
+        assertFalse(result.hasSections())
+    }
+
+    @Test
+    fun ok_outlineDropsEmptyContentPoint() {
+        // content 是空串的要点既读不了也点不了，直接丢；其它要点照留
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"摘要","outline":[
+                {"title":"段","timestamp":10,"part_outline":[
+                    {"timestamp":11,"content":"  "},
+                    {"timestamp":12,"content":"有效要点"}]}]}}}"""
+        )
+
+        assertEquals(1, result.sections.size)
+        assertEquals(1, result.sections[0].points.size)
+        assertEquals("有效要点", result.sections[0].points[0].content)
+    }
+
+    @Test
+    fun ok_outlineKeepsSectionWithoutPoints() {
+        // 只有标题、没有要点的段仍有标题可展示（点标题跳到段首），不能整个丢掉
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"摘要","outline":[
+                {"title":"空段","timestamp":66}]}}}"""
+        )
+
+        assertEquals(1, result.sections.size)
+        assertEquals("空段", result.sections[0].title)
+        assertEquals(66, result.sections[0].timestamp)
+        assertTrue(result.sections[0].points.isEmpty())
+    }
+
+    @Test
+    fun ok_outlineDropsSectionWithNothingToShow() {
+        // 标题和要点都空的一段没有任何可展示内容
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"摘要","outline":[
+                {"title":"","timestamp":0,"part_outline":[]},
+                {"title":"有内容","timestamp":9,"part_outline":[{"timestamp":10,"content":"要点"}]}]}}}"""
+        )
+
+        assertEquals(1, result.sections.size)
+        assertEquals("有内容", result.sections[0].title)
+    }
+
+    @Test
+    fun ok_outlineAcceptsStringTimestamp() {
+        // 服务端偶尔把时间戳给成字符串，降级解析不能因此崩，也不能变成 0
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"摘要","outline":[
+                {"title":"段","timestamp":"42","part_outline":[{"timestamp":"43","content":"要点"}]}]}}}"""
+        )
+
+        assertEquals(42, result.sections[0].timestamp)
+        assertEquals(43, result.sections[0].points[0].timestamp)
+    }
+
+    @Test
+    fun ok_outlineSkipsBrokenItems() {
+        // 服务端把 outline 写成非对象元素：跳过它，别把整次解析搞崩
+        val result = parse(
+            """{"code":0,"data":{"code":0,"model_result":{"result_type":2,"summary":"摘要","outline":[
+                1,"坏数据",{"title":"好段","timestamp":5,"part_outline":[{"timestamp":6,"content":"要点"}]}]}}}"""
+        )
+
+        assertEquals(1, result.sections.size)
+        assertEquals("好段", result.sections[0].title)
+    }
+
+    @Test
+    fun notOkKindsHaveEmptySections() {
+        // 只有 OK 才可能有章节；其它类别一律空列表，界面不用额外判 null
+        assertTrue(parse("""{"code":-352}""").sections.isEmpty())
+        assertTrue(parse("""{"code":0,"data":{"code":1}}""").sections.isEmpty())
+        assertTrue(parse("""{"code":0,"data":{"code":0,"model_result":{"result_type":0,"summary":""}}}""").sections.isEmpty())
+        assertTrue(VideoInfoApi.parseConclusion(null).sections.isEmpty())
+    }
 }

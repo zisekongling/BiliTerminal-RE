@@ -65,6 +65,13 @@ public class PlayerApi {
                 .setClass(context, JumpToPlayerActivity.class)
                 .putExtra("data", playerData)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // 「从指定位置起播」（AI 总结的章节跳转）：直接写 playerData.progress 没用——取流时
+        // getVideo/getBangumi 会用服务端 last_play_time 覆盖它（见 JumpToPlayerActivity#requestVideo）。
+        // 这里改走中转页已有的 resume_progress_ms 通道：它取流之后再补回 progress，
+        // 其它入口不带这个值（seekToMs=0）时行为完全不变。
+        if (playerData != null && playerData.seekToMs > 0) {
+            intent.putExtra(JumpToPlayerActivity.EXTRA_RESUME_PROGRESS_MS, playerData.seekToMs);
+        }
         context.startActivity(intent);
     }
 

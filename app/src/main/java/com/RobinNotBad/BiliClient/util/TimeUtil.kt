@@ -73,6 +73,23 @@ object TimeUtil {
     fun formatTime(millis: Long, locale: Locale = Locale.getDefault()): String =
         format(millis, PATTERN_TIME, locale)
 
+    /**
+     * 播放位置（`mm:ss`，满一小时给 `h:mm:ss`）。
+     *
+     * 和 [formatTime] 的 `HH:mm` 不是一回事：那个是**钟点**，这个是**从 0 起算的时长**，
+     * 直接拿 SimpleDateFormat 做不到（超过 24 分钟的秒数会被进位掉）。
+     * 入参毫秒；负数或 0（脏数据）按 00:00 处理。AI 总结的章节时间戳用得上。
+     */
+    @JvmStatic
+    fun formatPlayPosition(millis: Long): String {
+        val totalSec = if (millis <= 0L) 0L else millis / 1000
+        val hour = totalSec / 3600
+        val minute = totalSec % 3600 / 60
+        val second = totalSec % 60
+        return if (hour > 0) String.format(Locale.US, "%d:%02d:%02d", hour, minute, second)
+        else String.format(Locale.US, "%02d:%02d", minute, second)
+    }
+
     /** `yyyy-MM-dd HH:mm` */
     @JvmStatic
     @JvmOverloads

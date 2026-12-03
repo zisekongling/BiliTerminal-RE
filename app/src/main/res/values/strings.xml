@@ -3574,6 +3574,12 @@
     <!-- 视频 AI 摘要（反馈 #127）：三种「不是成功」的结果必须分开说。
          「这个视频没有摘要」是稿件本身如此，重试没用；「被拒绝」要带 code，用户报障时能对上日志；
          风控（-352/-412）与未登录（-101）复用既有的两句提示，不走下面第 2、3 条。 -->
+    <!-- AI 总结卡片（26.12.03）：详情页「视频摘要」按钮点开后，卡片贴在简介下方，
+         卡片头文案由它决定；失败时统一用下面这条（原来硬编码在代码里）。 -->
+    <string name="msg_video_conclusion_title">AI 总结</string>
+    <!-- AI 总结里每一条的写法：%1$s 是时间戳（mm:ss 或 h:mm:ss），%2$s 是这一条的文字 -->
+    <string name="msg_video_conclusion_entry">%1$s · %2$s</string>
+    <string name="msg_video_conclusion_failed">获取视频摘要失败</string>
     <string name="msg_video_conclusion_empty">这个视频还没有 AI 摘要</string>
     <string name="msg_video_conclusion_rejected">获取视频摘要被拒绝（错误码 %1$s）</string>
     <string name="msg_video_conclusion_rejected_reason">获取视频摘要被拒绝：%1$s（错误码 %2$s）</string>

@@ -331,21 +331,72 @@ public class VideoInfoApi {
         public final String text;
         /** 服务端 message 原话（可能为空串，服务端多半不给中文原因）。 */
         public final String message;
+        /** 章节提纲，可能为空列表（从来不返回 null）；只有 {@link ConclusionKind#OK} 才可能非空。 */
+        public final List<ConclusionSection> sections;
 
         public ConclusionResult(ConclusionKind kind, int code, String text, String message) {
+            this(kind, code, text, message, null);
+        }
+
+        public ConclusionResult(ConclusionKind kind, int code, String text, String message, List<ConclusionSection> sections) {
             this.kind = kind;
             this.code = code;
             this.text = text == null ? "" : text;
             this.message = message == null ? "" : message;
+            this.sections = sections == null ? new ArrayList<>() : sections;
         }
 
         public boolean isSuccess() {
             return kind == ConclusionKind.OK;
         }
 
+        /** 有没有可以展示的章节提纲（{@link #sections} 非空）。 */
+        public boolean hasSections() {
+            return !sections.isEmpty();
+        }
+
         @Override
         public String toString() {
             return "ConclusionResult{kind=" + kind + ", code=" + code + ", message=" + message + "}";
+        }
+    }
+
+    /**
+     * AI 摘要的一个章节（{@code data.model_result.outline[]} 的元素）。
+     *
+     * <p>字段口径来自仓库内的公开接口快照 {@code bilibili-API/docs/video/summary.md}：
+     * {@code title} 是分段标题、{@code timestamp} 是该段起始时间（秒）、
+     * {@code part_outline} 是段内的要点数组。
+     */
+    public static final class ConclusionSection {
+        /** 分段标题，服务端没给时是空串。 */
+        public final String title;
+        /** 本段起始时间，单位秒；服务端没给时为 0。 */
+        public final int timestamp;
+        /** 段内要点，可能为空列表（不会是 null）。 */
+        public final List<ConclusionPoint> points;
+
+        public ConclusionSection(String title, int timestamp, List<ConclusionPoint> points) {
+            this.title = title == null ? "" : title;
+            this.timestamp = timestamp;
+            this.points = points == null ? new ArrayList<>() : points;
+        }
+    }
+
+    /**
+     * 章节里的一个带时间戳的要点（{@code outline[].part_outline[]} 的元素）。
+     *
+     * <p>{@link #timestamp} 是跳播用的时间点，单位秒。
+     */
+    public static final class ConclusionPoint {
+        /** 要点内容（服务端写的一两句小结）。 */
+        public final String content;
+        /** 要点起始时间，单位秒；服务端没给时为 0。 */
+        public final int timestamp;
+
+        public ConclusionPoint(String content, int timestamp) {
+            this.content = content == null ? "" : content;
+            this.timestamp = timestamp;
         }
     }
 
@@ -390,7 +441,47 @@ public class VideoInfoApi {
         if (resultType < 1 || summary.trim().isEmpty()) {
             return new ConclusionResult(ConclusionKind.NO_SUMMARY, 0, "", message);
         }
-        return new ConclusionResult(ConclusionKind.OK, 0, summary, message);
+        // result_type=1 只有摘要、没有提纲（outline 是空数组）；=2 才有提纲。
+        // 两种都算 OK，界面按 sections 空不空决定要不要画章节区。
+        return new ConclusionResult(ConclusionKind.OK, 0, summary, message,
+                parseConclusionSections(modelResult.optJSONArray("outline")));
+    }
+
+    /**
+     * 解析章节提纲 {@code model_result.outline}。
+     *
+     * <p>字段口径见公开快照 {@code bilibili-API/docs/video/summary.md}：每个元素
+     * {@code {title, timestamp, part_outline}}，{@code part_outline} 的元素是
+     * {@code {timestamp, content}}，两处 timestamp 都是<b>秒</b>。
+     *
+     * <p>降级策略：不用 {@code get*()}(遇到类型不对会抛)，缺字段按默认值走——
+     * 提要被服务端改成别的形状时，界面最多少几行，不能整次点击变成错误弹窗。
+     * {@code content} 为空的要点直接丢掉（没法点也没法读）。
+     */
+    private static List<ConclusionSection> parseConclusionSections(JSONArray outline) {
+        List<ConclusionSection> sections = new ArrayList<>();
+        if (outline == null || outline.length() == 0) return sections;
+        for (int i = 0; i < outline.length(); i++) {
+            JSONObject item = outline.optJSONObject(i);
+            if (item == null) continue;
+            String title = item.optString("title", "");
+            int sectionTime = item.optInt("timestamp", 0);
+            List<ConclusionPoint> points = new ArrayList<>();
+            JSONArray partOutline = item.optJSONArray("part_outline");
+            if (partOutline != null) {
+                for (int j = 0; j < partOutline.length(); j++) {
+                    JSONObject point = partOutline.optJSONObject(j);
+                    if (point == null) continue;
+                    String content = point.optString("content", "");
+                    if (content.trim().isEmpty()) continue;
+                    points.add(new ConclusionPoint(content, point.optInt("timestamp", 0)));
+                }
+            }
+            // 标题和要点都空的一段没有任何可展示内容，扔掉
+            if (title.trim().isEmpty() && points.isEmpty()) continue;
+            sections.add(new ConclusionSection(title, sectionTime, points));
+        }
+        return sections;
     }
 
     /**
@@ -402,8 +493,17 @@ public class VideoInfoApi {
      * {@link ConclusionKind#FAILED}。
      */
     public static ConclusionResult getVideoConclusion(long aid, String bvid, long cid, long upMid) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/web-interface/view/conclusion/get?aid=" + aid + "&bvid=" + bvid + "&cid=" + cid + "&up_mid=" + upMid;
-        return parseConclusion(NetWorkUtil.getJson(ConfInfoApi.signWBI(url), NetWorkUtil.webHeaders));
+        // 公开快照里 aid / bvid 是二选一，up_mid 可选；实测可用的请求也只带这三样，
+        // 所以有 bvid 就只发 bvid，不把 aid 一起塞进去。
+        StringBuilder url = new StringBuilder("https://api.bilibili.com/x/web-interface/view/conclusion/get?");
+        if (bvid != null && !bvid.isEmpty()) {
+            url.append("bvid=").append(bvid);
+        } else {
+            url.append("aid=").append(aid);
+        }
+        url.append("&cid=").append(cid);
+        if (upMid > 0) url.append("&up_mid=").append(upMid);
+        return parseConclusion(NetWorkUtil.getJson(ConfInfoApi.signWBI(url.toString()), NetWorkUtil.webHeaders));
     }
 
 }

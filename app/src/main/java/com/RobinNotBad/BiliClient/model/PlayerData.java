@@ -53,6 +53,17 @@ public class PlayerData implements Parcelable {
      */
     public long uploaderMid = 0;
     public int progress = 0;
+    /**
+     * 本次起播的**强制位置**（毫秒），0 表示不强制。
+     *
+     * <p>普通续播走 {@link #progress}，而它会被 {@code PlayerApi.getVideo/getBangumi} 用服务端的
+     * {@code last_play_time} 覆盖掉（覆盖一次、匿名态还会清零，见
+     * {@code JumpToPlayerActivity#requestVideo} 的注释）。「点 AI 总结的某个章节从这里起播」是
+     * 用户**当场指定的位置**，不能被子覆盖，所以单独放一个字段；由
+     * {@code PlayerApi.startGettingUrl} 转成 {@code resume_progress_ms} extra，播放中转页取流之后
+     * 再补回 {@link #progress}。其余入口不设它（=0）时行为完全不变。
+     */
+    public int seekToMs = 0;
     public long cidHistory = 0;
     /**
      * 服务端 `last_play_time` 的原值（毫秒，未做单位换算/合理性过滤前的数字）。
@@ -149,6 +160,7 @@ public class PlayerData implements Parcelable {
         uploaderMid = in.readLong();
         bvid = in.readString();
         if (bvid == null) bvid = "";
+        seekToMs = in.readInt();
         // dashData不序列化，下载时会重新获取
     }
 
@@ -201,6 +213,8 @@ public class PlayerData implements Parcelable {
         // 新字段一律追加在末尾（见构造函数里的同一处注释）
         dest.writeLong(uploaderMid);
         dest.writeString(bvid);
+        // 章节跳播位置：跨 Intent 进 JumpToPlayerActivity 时不能丢
+        dest.writeInt(seekToMs);
         // dashData不序列化，下载时会重新获取
     }
 
