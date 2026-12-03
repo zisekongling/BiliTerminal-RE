@@ -3,9 +3,11 @@ package com.RobinNotBad.BiliClient.activity.video.local
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
+import android.graphics.Color
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -15,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
@@ -174,6 +177,11 @@ class DownloadListActivity : RefreshListActivity() {
      * [RoundGaugeGeometry.bowlHalfWidthPx] 给出）。每行都套单行自动缩字（下限
      * [MIN_AUTO_TEXT_SP]），三行居中，不折行、也碰不到弧线。
      *
+     * <h3>弧周围不留黑底</h3>
+     * 底栏 XML 自带一块主题底色（?android:attr/colorBackground），铺满整条底栏；圆屏下底栏高
+     * 0.34×直径，那块黑会连弧上方、弧左右两侧一起盖住，列表被压掉一大片。圆屏分支把底栏自身的
+     * 背景撤掉，只给竖排的三行文字套上同一块底色（上边缘就是文字块顶部），弧左右两侧完全透出列表。
+     *
      * <h3>方屏一点不动</h3>
      * 开关没开就直接 return：横向进度条、三列文字、边距、字号全是原样，本轮的弧一个像素都不画。
      */
@@ -206,6 +214,12 @@ class DownloadListActivity : RefreshListActivity() {
         infoRow.removeView(eta)
         bar.removeView(infoRow)
 
+        // 底栏自身那块主题底色要撤掉：它会铺满整条底栏（弧上方 + 弧左右两侧），把列表压黑一片。
+        // 弧本身不该有底——只在三行文字后面留一块，见下面 textStack 的背景。
+        bar.background = null
+        // 没有背景就没有轮廓，elevation 的投影也不该再出现（否则会在黑底位置留一圈灰影）
+        bar.elevation = 0f
+
         val gaugeHeight = RoundGaugeGeometry.viewHeightPx(diameter)
         // 弧和文字叠在同一块里：弧铺满整块，文字三行竖排、整体贴着碗底居中
         val gaugeBox = FrameLayout(this)
@@ -221,6 +235,8 @@ class DownloadListActivity : RefreshListActivity() {
         val textStack = LinearLayout(this)
         textStack.orientation = LinearLayout.VERTICAL
         textStack.gravity = Gravity.CENTER_HORIZONTAL
+        // 底色只铺在三行文字这一块：上边缘就是文字块顶部，弧左右两侧完全透出列表
+        textStack.setBackgroundColor(themeBackgroundColor())
         // 从上到下：百分比（最长，碗最宽处）→ 速度 → 预计剩余（最短，压在最窄处）
         for (line in listOf(percent, speed, eta)) {
             line.gravity = Gravity.CENTER_HORIZONTAL
@@ -251,6 +267,18 @@ class DownloadListActivity : RefreshListActivity() {
         applySingleLineAutoSize(percent, 13)
         applySingleLineAutoSize(speed, 12)
         applySingleLineAutoSize(eta, 12)
+    }
+
+    /**
+     * 取当前主题的窗口底色，也就是底栏 XML 里 ?android:attr/colorBackground 那块颜色。
+     *
+     * 不直接把主题属性写在 drawable 里：drawable 支持主题属性要 API 21+，本仓库 minSdk 19，
+     * 低版本上会解析成空背景。这里用代码解析一次，旧版本同样拿得到。
+     */
+    private fun themeBackgroundColor(): Int {
+        val value = TypedValue()
+        if (!theme.resolveAttribute(android.R.attr.colorBackground, value, true)) return Color.BLACK
+        return if (value.resourceId != 0) ContextCompat.getColor(this, value.resourceId) else value.data
     }
 
     /** 单行 + 自动缩字：上限 [maxSp]（即原来的字号），下限 [MIN_AUTO_TEXT_SP]。 */
