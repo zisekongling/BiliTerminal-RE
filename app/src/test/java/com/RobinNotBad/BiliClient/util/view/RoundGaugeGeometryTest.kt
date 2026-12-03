@@ -20,8 +20,8 @@ class RoundGaugeGeometryTest {
             // 进度到一半正好是正下方 90°：横坐标是中线、纵坐标落在底边
             val mid = RoundGaugeGeometry.angleAt(0.5f)
             assertEquals(90f, mid, 0.001f)
-            assertEquals(d / 2f, RoundGaugeGeometry.knobXPx(d, radius, mid), 0.5f)
-            assertEquals(h.toFloat(), RoundGaugeGeometry.knobYPx(h, radius, mid), 0.5f)
+            assertEquals(d / 2f, arcPointX(d, radius, mid), 0.5f)
+            assertEquals(h.toFloat(), arcPointY(h, radius, mid), 0.5f)
         }
     }
 
@@ -38,17 +38,17 @@ class RoundGaugeGeometryTest {
                 endAngle,
                 0.001f
             )
-            val startX = RoundGaugeGeometry.knobXPx(d, radius, startAngle)
-            val endX = RoundGaugeGeometry.knobXPx(d, radius, endAngle)
+            val startX = arcPointX(d, radius, startAngle)
+            val endX = arcPointX(d, radius, endAngle)
             assertEquals("直径 $d：两端应关于中线对称", d.toFloat(), startX + endX, 1f)
             assertTrue("直径 $d：左端出了左边界", startX >= 0f)
             assertTrue("直径 $d：右端出了右边界", endX <= d.toFloat())
-            assertEquals(RoundGaugeGeometry.knobYPx(h, radius, startAngle), RoundGaugeGeometry.knobYPx(h, radius, endAngle), 0.5f)
+            assertEquals(arcPointY(h, radius, startAngle), arcPointY(h, radius, endAngle), 0.5f)
         }
     }
 
     @Test
-    fun 滑块在整段进度里都不出界() {
+    fun 整段进度弧都不出界且随进度线性前进() {
         for (d in intArrayOf(320, 360, 380, 466)) {
             val h = RoundGaugeGeometry.viewHeightPx(d)
             val radius = RoundGaugeGeometry.arcRadiusPx(d, h)
@@ -58,13 +58,30 @@ class RoundGaugeGeometryTest {
                 val angle = RoundGaugeGeometry.angleAt(progress)
                 assertTrue("直径 $d：角度应随进度单调增大", angle > lastAngle)
                 lastAngle = angle
-                val x = RoundGaugeGeometry.knobXPx(d, radius, angle)
-                val y = RoundGaugeGeometry.knobYPx(h, radius, angle)
-                assertTrue("直径 $d、进度 $progress：滑块 x=$x 出界", x in 0f..d.toFloat())
-                assertTrue("直径 $d、进度 $progress：滑块 y=$y 出界", y in 0f..h.toFloat())
+                // 进度条端点就是弧上这个角度的点，整段都待在视图里才不会画出屏幕
+                val x = arcPointX(d, radius, angle)
+                val y = arcPointY(h, radius, angle)
+                assertTrue("直径 $d、进度 $progress：弧端点 x=$x 出界", x in 0f..d.toFloat())
+                assertTrue("直径 $d、进度 $progress：弧端点 y=$y 出界", y in 0f..h.toFloat())
             }
+            // 线性：进度每涨 20%，角度就该走整段扫角的 20%（与普通进度条口径一致）
+            assertEquals(
+                RoundGaugeGeometry.SWEEP_ANGLE * 0.2f,
+                RoundGaugeGeometry.angleAt(0.6f) - RoundGaugeGeometry.angleAt(0.4f),
+                0.001f
+            )
         }
     }
+
+    /** 弧上某个角度对应的 x（与 Canvas 的极角口径一致：0° 在 3 点钟、顺时针增大）。 */
+    private fun arcPointX(diameterPx: Int, radiusPx: Float, angleDeg: Float): Float =
+        RoundGaugeGeometry.centerXPx(diameterPx) +
+            radiusPx * kotlin.math.cos(Math.toRadians(angleDeg.toDouble())).toFloat()
+
+    /** 弧上某个角度对应的 y。 */
+    private fun arcPointY(viewHeightPx: Int, radiusPx: Float, angleDeg: Float): Float =
+        RoundGaugeGeometry.centerYPx(viewHeightPx, radiusPx) +
+            radiusPx * kotlin.math.sin(Math.toRadians(angleDeg.toDouble())).toFloat()
 
     @Test
     fun 半径被半宽封顶且脏输入不炸() {
@@ -91,6 +108,93 @@ class RoundGaugeGeometryTest {
         for (d in intArrayOf(320, 360, 380, 466)) {
             val h = RoundGaugeGeometry.viewHeightPx(d)
             assertTrue("直径 $d：高度应约为 0.34×直径", kotlin.math.abs(h - d * 0.34f) <= 1f)
+        }
+    }
+
+    @Test
+    fun 三行数据竖排在碗底且每行都放得下() {
+        // 每行至少要放得下的半宽：最下一行是「预计剩余」（最短），最上一行是百分比（最长）
+        val minHalfByLine = floatArrayOf(70f, 105f, 120f)
+        for (d in intArrayOf(320, 360, 380, 466)) {
+            val h = RoundGaugeGeometry.viewHeightPx(d)
+            val radius = RoundGaugeGeometry.arcRadiusPx(d, h)
+            val inset = RoundGaugeGeometry.textBlockBottomInsetPx(h)
+            val lineHeight = RoundGaugeGeometry.textLineHeightPx(h)
+
+            assertTrue("直径 $d：底部余量应为正", inset > 0)
+            assertTrue("直径 $d：底部余量不该超过高度的 1/8", inset <= h / 8)
+            // 三行摞起来不能顶出底栏（底栏只有弧那么高）
+            assertTrue(
+                "直径 $d：三行文字块 ${inset + lineHeight * 3}px 顶出了底栏 ${h}px",
+                inset + lineHeight * 3 < h
+            )
+
+            val halves = (0..2).map {
+                val center = RoundGaugeGeometry.textLineCenterPx(h, it)
+                assertTrue("直径 $d：第 $it 行跑到弧外面了（$center > $h）", center < h)
+                RoundGaugeGeometry.bowlHalfWidthPx(radius, center)
+            }
+            // 碗越往上越宽：下面能放下的，上面一定也放得下
+            assertTrue("直径 $d：碗宽应自下而上递增：$halves", halves[1] > halves[0] && halves[2] > halves[1])
+            for (line in 0..2) {
+                assertTrue(
+                    "直径 $d：第 $line 行可用宽度只有 ${halves[line] * 2}px，放不下",
+                    halves[line] >= minHalfByLine[line]
+                )
+            }
+        }
+    }
+
+    @Test
+    fun 底部余量与行高随高度变化且脏输入不崩() {
+        assertEquals(0, RoundGaugeGeometry.textBlockBottomInsetPx(0))
+        assertEquals(0, RoundGaugeGeometry.textLineHeightPx(0))
+        assertEquals(0, RoundGaugeGeometry.textLineCenterPx(0, 2).toInt())
+        // 380 表盘：129 × 6% ≈ 8px，129 × 26% ≈ 34px
+        assertEquals(8, RoundGaugeGeometry.textBlockBottomInsetPx(129))
+        assertEquals(34, RoundGaugeGeometry.textLineHeightPx(129))
+        var lastInset = -1
+        var lastLineHeight = -1
+        for (h in intArrayOf(80, 109, 129, 158)) {
+            val inset = RoundGaugeGeometry.textBlockBottomInsetPx(h)
+            val lineHeight = RoundGaugeGeometry.textLineHeightPx(h)
+            assertTrue("高度 $h：底部余量应随高度递增", inset > lastInset)
+            assertTrue("高度 $h：行高应随高度递增", lineHeight > lastLineHeight)
+            lastInset = inset
+            lastLineHeight = lineHeight
+        }
+        // 负数高度按 0 处理，不抛异常也不返回负值
+        assertEquals(0, RoundGaugeGeometry.textBlockBottomInsetPx(-50))
+        assertEquals(0, RoundGaugeGeometry.textLineHeightPx(-50))
+    }
+
+    @Test
+    fun 碗的半宽先宽后窄且两端收敛() {
+        val radius = 177.8f // 380 表盘的弧半径
+        // 弧的最低点只有一个点：贴着底边时半宽为 0，正对圆心（离底边一个半径）时最宽等于半径
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(radius, 0f), 0.001f)
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(radius, -10f), 0.001f)
+        assertEquals(radius, RoundGaugeGeometry.bowlHalfWidthPx(radius, radius), 0.001f)
+        // 到 2R（视图顶边）收成 0，再往上仍是 0
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(radius, radius * 2f), 0.001f)
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(radius, radius * 3f), 0.001f)
+        // 半径非法时一律 0，避免脏输入算出 NaN 传给布局
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(0f, 10f), 0.001f)
+        assertEquals(0f, RoundGaugeGeometry.bowlHalfWidthPx(-5f, 10f), 0.001f)
+        // 下半个碗（文字块所在的那一小段）越往上越宽，上半个碗越往上越窄
+        var last = -1f
+        var d = 0f
+        while (d <= radius) {
+            val half = RoundGaugeGeometry.bowlHalfWidthPx(radius, d)
+            assertTrue("离底边 $d 处半宽 $half 应不小于上一档 $last", half >= last)
+            last = half
+            d += 4f
+        }
+        while (d <= radius * 2f) {
+            val half = RoundGaugeGeometry.bowlHalfWidthPx(radius, d)
+            assertTrue("离底边 $d 处半宽 $half 应不大于上一档 $last", half <= last)
+            last = half
+            d += 4f
         }
     }
 }

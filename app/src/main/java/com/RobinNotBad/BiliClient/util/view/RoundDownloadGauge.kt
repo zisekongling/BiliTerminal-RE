@@ -9,17 +9,19 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * 圆屏下载总进度：贴着表盘下沿的弧形进度条（反馈 #377 第二轮，参照用户给的图）。
+ * 圆屏下载总进度：贴着表盘下沿的弧形进度条（反馈 #377）。
  *
- * 画三样东西：弧内侧一圈小刻度、底弧（底色轨道 + 已下载部分）、末端一个白色圆点滑块。
+ * 只画两道弧——底色轨道弧、已下载进度弧，弧上不加任何装饰：用户 26.12.03 看过第一版后要求
+ * 「去掉圆球和竖线，仅保留进度条」，原先弧内侧那圈刻度线和末端那颗白色圆点就都删了。
+ *
+ * 走条口径与普通进度条一致：[progress] 0~1 线性换算成扫角，0 时只有轨道、1 时铺满整段弧。
+ *
  * 几何全部交给 [RoundGaugeGeometry]，这里只管取色和落笔。
  *
- * 用法：底栏里 `addView` 一个实例，高度取 [RoundGaugeGeometry.viewHeightPx]（等于表盘直径），
- * 之后每次刷新只改 [progress]（0~1）。视图自己 invalidate，不碰线程。
+ * 用法：底栏里 `addView` 一个实例，高度取 [RoundGaugeGeometry.viewHeightPx]；之后每次刷新只改
+ * [progress]，视图自己 invalidate，不碰线程。
  */
 class RoundDownloadGauge @JvmOverloads constructor(
     context: Context,
@@ -36,9 +38,6 @@ class RoundDownloadGauge @JvmOverloads constructor(
 
     private val accentColor = resolveAccentColor(context)
     private val strokePx = dp(3.5f)
-    private val tickOuterPx = strokePx / 2f + dp(2.5f)
-    private val tickInnerPx = tickOuterPx + dp(4f)
-    private val knobRadiusPx = dp(5.5f)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -52,25 +51,6 @@ class RoundDownloadGauge @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeWidth = strokePx
-        color = accentColor
-    }
-
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = dp(1f)
-        color = accentColor
-        alpha = 110
-    }
-
-    private val knobFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.WHITE
-    }
-
-    private val knobStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp(1.5f)
         color = accentColor
     }
 
@@ -88,36 +68,17 @@ class RoundDownloadGauge @JvmOverloads constructor(
         val cy = RoundGaugeGeometry.centerYPx(h, radius)
         arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
 
-        drawTicks(canvas, cx, cy, radius)
-        canvas.drawArc(arcRect, RoundGaugeGeometry.START_ANGLE, RoundGaugeGeometry.SWEEP_ANGLE, false, trackPaint)
-        val sweep = RoundGaugeGeometry.SWEEP_ANGLE * progress
+        canvas.drawArc(
+            arcRect,
+            RoundGaugeGeometry.START_ANGLE,
+            RoundGaugeGeometry.SWEEP_ANGLE,
+            false,
+            trackPaint
+        )
+        // 扫角直接由进度换算，跟普通进度条一样是线性的：progress=1 时铺满整段弧
+        val sweep = RoundGaugeGeometry.angleAt(progress) - RoundGaugeGeometry.START_ANGLE
         if (sweep > 0f) {
             canvas.drawArc(arcRect, RoundGaugeGeometry.START_ANGLE, sweep, false, progressPaint)
-        }
-
-        val knobAngle = RoundGaugeGeometry.angleAt(progress)
-        val knobX = RoundGaugeGeometry.knobXPx(w, radius, knobAngle)
-        val knobY = RoundGaugeGeometry.knobYPx(h, radius, knobAngle)
-        canvas.drawCircle(knobX, knobY, knobRadiusPx, knobFillPaint)
-        canvas.drawCircle(knobX, knobY, knobRadiusPx, knobStrokePaint)
-    }
-
-    /** 弧内侧的一圈小刻度：从起始角到终点每 [RoundGaugeGeometry.TICK_STEP_DEG] 度一根。 */
-    private fun drawTicks(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
-        var angle = RoundGaugeGeometry.START_ANGLE
-        val end = RoundGaugeGeometry.START_ANGLE + RoundGaugeGeometry.SWEEP_ANGLE
-        while (angle <= end + 0.01f) {
-            val rad = Math.toRadians(angle.toDouble())
-            val c = cos(rad).toFloat()
-            val s = sin(rad).toFloat()
-            canvas.drawLine(
-                cx + (radius - tickOuterPx) * c,
-                cy + (radius - tickOuterPx) * s,
-                cx + (radius - tickInnerPx) * c,
-                cy + (radius - tickInnerPx) * s,
-                tickPaint
-            )
-            angle += RoundGaugeGeometry.TICK_STEP_DEG
         }
     }
 

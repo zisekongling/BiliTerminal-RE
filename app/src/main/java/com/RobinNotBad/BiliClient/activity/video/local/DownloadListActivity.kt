@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RelativeLayout
@@ -31,7 +32,6 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
 import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
@@ -165,10 +165,14 @@ class DownloadListActivity : RefreshListActivity() {
      * 于是弧的最低点正压在视图底边上；视图本身横向铺满、底边就是底栏底边，看上去正好是表盘
      * 下沿那一段。半径再被 `宽/2 − EDGE_MARGIN` 封顶，弧两端到左右屏幕边各留 6px 余量。
      *
-     * <h3>为什么文字仍是两行</h3>
-     * 参考图只有弧、没有文字，但进度信息（已完成/总数、速度、预计剩余）不能丢。圆屏上把
-     * 「百分比」放第一行、「速度 / 预计剩余」并成第二行放在弧的上方，两行都套单行自动缩字
-     * （下限 [MIN_AUTO_TEXT_SP]）——不折行，也不会横向出界。
+     * <h3>三处数据竖排在弧的碗底</h3>
+     * 参考图只有弧、没有文字，但进度信息（已完成/总数、速度、预计剩余）不能丢。第一版把它们
+     * 摆在弧的上方（两行横排），用户看后要求「列起来放到圆弧的最底端」——于是改成竖排三行、
+     * 整块压在弧内侧的碗底：底栏只剩弧那么高，圆屏上列表又能多出一截。
+     *
+     * 三行顺序按「碗越往下越窄」定：百分比最长放最上，预计剩余最短放最下（宽度由
+     * [RoundGaugeGeometry.bowlHalfWidthPx] 给出）。每行都套单行自动缩字（下限
+     * [MIN_AUTO_TEXT_SP]），三行居中，不折行、也碰不到弧线。
      *
      * <h3>方屏一点不动</h3>
      * 开关没开就直接 return：横向进度条、三列文字、边距、字号全是原样，本轮的弧一个像素都不画。
@@ -195,43 +199,51 @@ class DownloadListActivity : RefreshListActivity() {
         // XML 里那 6dp 底部内边距要先让掉，否则弧会被抬离底边、看着像「浮」在表盘上
         bar.setPadding(bar.paddingLeft, bar.paddingTop, bar.paddingRight, 0)
 
-        // 第一行只留百分比，整行给它
+        // 三处数据从原来那一行里整体取出来，那一行自己也不要了（圆屏上不放弧外面的文字）
         val infoRow = percent.parent as? LinearLayout ?: return
+        infoRow.removeView(percent)
         infoRow.removeView(speed)
         infoRow.removeView(eta)
-        percent.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
+        bar.removeView(infoRow)
 
-        // 第二行：速度靠左、预计剩余靠右
-        val secondRow = LinearLayout(this)
-        secondRow.orientation = LinearLayout.HORIZONTAL
-        secondRow.gravity = Gravity.CENTER_VERTICAL
-        secondRow.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = ToolsUtil.dp2px(2f) }
-        secondRow.addView(
-            speed,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        secondRow.addView(
-            eta,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        speed.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        eta.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        bar.addView(secondRow)
-
-        // 弧形进度条挂在文字下方：高度按表盘直径算、宽度铺满
+        val gaugeHeight = RoundGaugeGeometry.viewHeightPx(diameter)
+        // 弧和文字叠在同一块里：弧铺满整块，文字三行竖排、整体贴着碗底居中
+        val gaugeBox = FrameLayout(this)
         val gauge = RoundDownloadGauge(this)
-        bar.addView(
+        gaugeBox.addView(
             gauge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                RoundGaugeGeometry.viewHeightPx(diameter)
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
+        )
+
+        val textStack = LinearLayout(this)
+        textStack.orientation = LinearLayout.VERTICAL
+        textStack.gravity = Gravity.CENTER_HORIZONTAL
+        // 从上到下：百分比（最长，碗最宽处）→ 速度 → 预计剩余（最短，压在最窄处）
+        for (line in listOf(percent, speed, eta)) {
+            line.gravity = Gravity.CENTER_HORIZONTAL
+            textStack.addView(
+                line,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        gaugeBox.addView(
+            textStack,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply { bottomMargin = RoundGaugeGeometry.textBlockBottomInsetPx(gaugeHeight) }
+        )
+
+        bar.addView(
+            gaugeBox,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, gaugeHeight)
         )
         roundGauge = gauge
 
