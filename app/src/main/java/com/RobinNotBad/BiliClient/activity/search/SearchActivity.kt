@@ -541,9 +541,14 @@ class SearchActivity : InstanceActivity() {
             runOnUiThread { refreshSortBar() }
 
             if (Objects.equals(lastKeyword, keyword)) {
+                // 同一个词再点一次搜索也要重搜：网络刚恢复时，用户最自然的动作就是再点一下搜索。
+                // 原先这里直接短路返回，失败后只能退出搜索页重进（反馈 #364）。
                 runOnUiThread {
                     keywordInput.clearFocus()
                     hideDropdowns()
+                    val fragmentCurr =
+                        supportFragmentManager.findFragmentByTag("f" + viewPager.currentItem) as? SearchFragment
+                    fragmentCurr?.retry()
                 }
             } else {
                 refreshing = true

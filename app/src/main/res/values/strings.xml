@@ -1237,6 +1237,7 @@
     <string name="msg_cache_migrated_leftover">已迁移 %1$d 条，但原目录有 %2$d 条没删掉，请到那个版本里删</string>
     <string name="text_danmaku_download_failed">弹幕下载失败！</string>
     <string name="text_load_failed">加载失败</string>
+    <string name="text_load_failed_retry">加载失败\n点我重试</string>
     <!-- ===== 敏感操作前的 Cookie 检查提示（12.4 文案迁移：五批） ===== -->
     <string name="text_cannot_send">无法发送</string>
     <string name="text_cannot_upload">无法上传</string>

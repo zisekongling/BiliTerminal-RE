@@ -72,11 +72,14 @@ class SearchArticleFragment : SearchFragment() {
                 // 旧请求的失败同样不该动状态（见 SearchVideoFragment 同处注释）
                 if (stale()) return@run
                 if (e is SearchApi.RiskControlException) markSortBlocked(true)
-                report(e)
+                // 原先只 report(e)：失败后页面一片空白，用户只能退出搜索页重来（反馈 #364）
+                loadFail(e)
             }
             setRefreshing(false)
         }
     }
+
+    override fun isListEmpty(): Boolean = articleCardList.isEmpty()
 
     override fun refreshInternal() {
         CenterThreadPool.runOnUiThread {

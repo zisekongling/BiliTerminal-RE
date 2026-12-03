@@ -124,6 +124,8 @@ class SearchBangumiFragment : SearchFragment() {
         }
     }
 
+    override fun isListEmpty(): Boolean = bangumiCardList.isEmpty()
+
     override fun refreshInternal() {
         CenterThreadPool.runOnUiThread {
             if (!isAdded || view == null) return@runOnUiThread

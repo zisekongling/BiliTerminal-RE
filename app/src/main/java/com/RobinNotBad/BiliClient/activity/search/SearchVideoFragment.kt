@@ -40,6 +40,8 @@ class SearchVideoFragment : SearchFragment() {
         refreshInternal()
     }
 
+    override fun isListEmpty(): Boolean = videoCardList.isEmpty()
+
     override fun onViewCreated(@NonNull view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

@@ -47,6 +47,13 @@ open class SearchFragment : Fragment() {
     var lastLoadTimestamp: Long = 0
     var refreshable = false
 
+    /** 当前空态区显示的是不是「加载失败，点我重试」（而不是「啥都木有~」）。 */
+    @Volatile
+    private var loadFailed = false
+
+    /** 空态控件的原始文案，失败态用完要还原回来。 */
+    private var emptyViewOriginalText: CharSequence? = null
+
     /**
      * 当前排序档位（`order` 参数值）。**@Volatile**：点击在主线程写，子类在
      * CenterThreadPool 的后台线程读来决定请求哪条接口。与 [bottom] 同一类问题——
@@ -131,9 +138,24 @@ open class SearchFragment : Fragment() {
     override fun onViewCreated(@NonNull view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         emptyView = view.findViewById(R.id.emptyTip)
+        // 失败态要把这块文案临时换成「加载失败，点我重试」，恢复时得知道原文案是什么
+        emptyViewOriginalText = emptyView?.text
 
         swipeRefreshLayout = view.findViewById(R.id.swipeRefreshLayout)
-        swipeRefreshLayout.isEnabled = false
+        // 放开下拉刷新：搜索失败后用户原先没有重来的路（只能退出搜索页重进，反馈 #364）。
+        // 注意 setOnRefreshListener(...) 只把回调存进 refreshListener 字段，**真正的
+        // SwipeRefreshLayout.OnRefreshListener 必须在这里装**——原先 isEnabled = false 加上
+        // 从未注册过回调，下拉手势和 refreshListener 是断开的。
+        swipeRefreshLayout.isEnabled = true
+        swipeRefreshLayout.setOnRefreshListener {
+            // 还没搜过（只是滑到了某个分类页）时 keyword 为空，这时候下拉不能发请求：
+            // 空关键词会打到首页那个接口，白拉一次还可能是错误页
+            if (keyword == null) {
+                setRefreshing(false)
+                return@setOnRefreshListener
+            }
+            refreshListener?.onRefresh() ?: setRefreshing(false)
+        }
 
         recyclerView = view.findViewById(R.id.recyclerView)
         val layoutManager = getLayoutManager()
@@ -216,9 +238,55 @@ open class SearchFragment : Fragment() {
         }
     }
 
+    /**
+     * 显示/隐藏空态。**显示和隐藏都先把空态还原成「真空态」**——否则上一次加载失败留下的
+     * 「加载失败，点我重试」会挂到「搜不到内容」上，让人以为搜到了才报错。
+     */
     fun showEmptyView(empty: Boolean) {
+        resetEmptyView()
         if (emptyView != null) {
             runOnUiThread { emptyView!!.visibility = if (empty) View.VISIBLE else View.GONE }
+        }
+    }
+
+    /**
+     * 加载失败且列表还空着时调用：空态区换成「加载失败，点我重试」，整块可点。
+     *
+     * 反馈 #364：网络不好的时候搜索静默失败，屏幕上什么都没有，用户只能退出搜索页重搜。
+     */
+    fun showLoadFailedView() {
+        loadFailed = true
+        runOnUiThread {
+            val view = emptyView ?: return@runOnUiThread
+            view.text = view.context.getString(R.string.text_load_failed_retry)
+            // 空态**不能**自己可点：它铺在 SwipeRefreshLayout 之上，一旦可点就会把下拉手势
+            // 整个吃掉——而「空列表时下拉重试」正是反馈 #364 要的东西。所以让它不消费触摸，
+            // 点击落点改到下面的列表上（列表此时是空的，整块空白都点得到）。
+            view.isClickable = false
+            view.setOnClickListener(null)
+            view.visibility = View.VISIBLE
+            if (::recyclerView.isInitialized) {
+                recyclerView.isClickable = true
+                recyclerView.setOnClickListener { retry() }
+            }
+        }
+    }
+
+    /** 当前是否处在「加载失败」态（空态区显示的是重试入口）。 */
+    fun isLoadFailed(): Boolean = loadFailed
+
+    /** 把空态控件还原：原文案、不可点、清掉重试回调、失败标记复位。 */
+    private fun resetEmptyView() {
+        loadFailed = false
+        runOnUiThread {
+            if (::recyclerView.isInitialized) {
+                recyclerView.isClickable = false
+                recyclerView.setOnClickListener(null)
+            }
+            val view = emptyView ?: return@runOnUiThread
+            view.text = emptyViewOriginalText
+            view.isClickable = false
+            view.setOnClickListener(null)
         }
     }
 
@@ -239,16 +307,24 @@ open class SearchFragment : Fragment() {
     }
 
     fun loadFail() {
-        page--
-        // application context 取文案：失败回调常常发生在 fragment 已 detach 之后
-        MsgUtil.showMsgLong(BiliTerminal.context!!.getString(R.string.text_load_failed))
-        setRefreshing(false)
+        handleLoadFail(null)
     }
 
     fun loadFail(e: Throwable) {
-        page--
-        report(e)
+        handleLoadFail(e)
+    }
+
+    private fun handleLoadFail(e: Throwable?) {
+        // 失败的那一页要退回去：不退的话下一次「继续加载」会跳过它，列表里就缺一页。
+        // 但 page 已经是 1 时不再退——退到 0 或负数会让接口收到非法页码。
+        if (page > 1) page--
+        if (e == null) {
+            // application context 取文案：失败回调常常发生在 fragment 已 detach 之后
+            MsgUtil.showMsgLong(BiliTerminal.context!!.getString(R.string.text_load_failed))
+        } else report(e)
         setRefreshing(false)
+        // 只在列表真的空着时才铺失败态：翻第 2 页失败时列表里已经有内容，铺满的空态会盖住它
+        if (isListEmpty()) showLoadFailedView()
     }
 
     fun getLayoutManager(): RecyclerView.LayoutManager {
@@ -270,9 +346,12 @@ open class SearchFragment : Fragment() {
 
     fun refresh() {
         if (!refreshable) return
+        // 回调还没装上（懒创建的页可能在 onViewCreated 之前就被调）时不能硬解包 else NPE，
+        // 也别动 refreshable——下次还有机会刷新
+        val listener = refreshListener ?: return
         refreshable = false
         setRefreshing(true)
-        refreshListener!!.onRefresh()
+        listener.onRefresh()
     }
 
     /**
@@ -285,10 +364,20 @@ open class SearchFragment : Fragment() {
         markSortBlocked(false)
         invalidateInFlightRequests()
         page = 1
+        // 先把失败态收起来：重试期间还挂着「点我重试」，会让人以为刚才那下没点动
+        showEmptyView(false)
         bottom = false
         setRefreshing(true)
-        onSortChanged(sortOrder)
+        // 这里必须直接走 refreshInternal()：onSortChanged() 只有视频分区重写过，
+        // 用户 / 番剧 / 直播 / 专栏四个分区调它等于什么也不做——转圈转到天荒地老。
+        refreshInternal()
     }
+
+    /**
+     * 列表当前是否为空。失败空态只在空列表上出现——翻页失败时列表里已经有内容，
+     * 铺满的空态会把它们盖住。子类按自己的列表实现。
+     */
+    protected open fun isListEmpty(): Boolean = true
 
     protected open fun refreshInternal() {
     }

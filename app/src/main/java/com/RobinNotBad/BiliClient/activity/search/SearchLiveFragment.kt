@@ -65,14 +65,18 @@ class SearchLiveFragment : SearchFragment() {
                     }
                 } else bottom = true
             } catch (e: Exception) {
-                report(e)
+                // 原先这里只 report(e)：失败后页面一片空白，用户只能退出搜索页重来（反馈 #364）
+                loadFail(e)
             }
             setRefreshing(false)
-            if (bottom && roomList.isEmpty()) {
+            // 失败态已经铺在那儿了，别再拿「啥都木有~」把它换掉
+            if (!isLoadFailed() && bottom && roomList.isEmpty()) {
                 showEmptyView(true)
             }
         }
     }
+
+    override fun isListEmpty(): Boolean = roomList.isEmpty()
 
     override fun refreshInternal() {
         CenterThreadPool.runOnUiThread {

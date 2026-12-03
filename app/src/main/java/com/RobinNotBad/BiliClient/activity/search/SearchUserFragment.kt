@@ -63,6 +63,8 @@ class SearchUserFragment : SearchFragment() {
         }
     }
 
+    override fun isListEmpty(): Boolean = userInfoList.isEmpty()
+
     override fun refreshInternal() {
         page = 1
         CenterThreadPool.runOnUiThread {
