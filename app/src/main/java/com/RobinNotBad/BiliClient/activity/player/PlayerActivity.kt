@@ -5229,7 +5229,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     PlayerErrorPolicy.Action.EXIT -> finish()
                 }
-            }
+            }.show()
         }
     }
 

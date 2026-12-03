@@ -1001,10 +1001,12 @@ open class LocalListActivity : InstanceActivity() {
     private fun showSortMenu() {
         val fields = sortMenuFields()
         val items = fields.map { sortMenuItemText(cacheSortSpec, it) }
+        // TerminalDialog 的工厂方法只 create 不 show：漏掉 .show() 就是「点了完全没反应」，
+        // 26.12.03 反馈 #385 那版正是这样（76c33299 引入，本函数补回）。
         TerminalDialog.menu(this, getString(R.string.text_cache_sort_menu_title), items) { which ->
             val field = fields.getOrNull(which) ?: return@menu
             applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field))
-        }
+        }.show()
     }
 
     /** 菜单档位顺序：手动在最前，其余按「名字 / 下载时间 / 大小 / 时长」——与反馈原文列的顺序一致。 */

@@ -400,7 +400,7 @@ class FileBrowserActivity : BaseActivity() {
             getString(R.string.file_browser_install_font_title),
             getString(R.string.file_browser_install_font_message, file.name),
             confirmText = getString(R.string.file_browser_install_font_confirm)
-        ) { installFont(file) }
+        ) { installFont(file) }.show()
     }
 
     private fun installFont(file: File) {
@@ -454,7 +454,7 @@ class FileBrowserActivity : BaseActivity() {
             this,
             getString(R.string.file_browser_info_title),
             getString(R.string.file_browser_info_message, file.absolutePath, size)
-        )
+        ).show()
     }
 
     // ---------------- 菜单 ----------------
@@ -477,7 +477,7 @@ class FileBrowserActivity : BaseActivity() {
 
         TerminalDialog.menu(this, row.title, items) { index ->
             actions.getOrNull(index)?.invoke()
-        }
+        }.show()
     }
 
     private fun showPageMenu() {
@@ -497,7 +497,7 @@ class FileBrowserActivity : BaseActivity() {
                 1 -> load(null)
                 else -> load(currentDir)
             }
-        }
+        }.show()
     }
 
     companion object {
