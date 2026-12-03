@@ -75,6 +75,9 @@ class PlayerArcProgressView @JvmOverloads constructor(
     }
     private val arc = RectF()
 
+    /** 片段条的临时矩形。与 [arc] 分开只为可读：两者都是一次性 scratch，不会跨到下一帧。 */
+    private val markArc = RectF()
+
     /**
      * 封面取色（G06）优先于主题色：与方屏 [PlayerNewProgressRenderer] 同口径，
      * 由 Activity 的 applyCoverTint 喂进来。没取到封面色时保持 [ColorScheme.PLAYER_PROGRESS_FILL]。
@@ -240,11 +243,13 @@ class PlayerArcProgressView @JvmOverloads constructor(
             val sweep = (SWEEP_DEGREE * (to - from)).coerceAtLeast(minSweep)
             markPaint.color = mark.color
             // Canvas 角 = 360 - 数学角，且沿屏幕下方逆时针走，所以扫角取负。
-            canvas.drawArc(
+            // 必须走 RectF 重载：8 个 float 的那个是 API 21+，本仓库 minSdk=19，
+            // Android 4.4 的手表上会直接 NoSuchMethodError（同文件轨道那几处一直用的是 RectF 版）。
+            markArc.set(
                 centerX - markRadius, centerY - markRadius,
-                centerX + markRadius, centerY + markRadius,
-                360f - fromDegree, -sweep, false, markPaint
+                centerX + markRadius, centerY + markRadius
             )
+            canvas.drawArc(markArc, 360f - fromDegree, -sweep, false, markPaint)
         }
     }
 

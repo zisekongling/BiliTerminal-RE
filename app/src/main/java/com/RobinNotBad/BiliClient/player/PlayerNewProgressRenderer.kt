@@ -61,6 +61,9 @@ class PlayerNewProgressRenderer(
     private val path = Path()
     private val rect = RectF()
 
+    /** 片段条的临时矩形（与 [rect] 分开只为可读；两者都是每次使用前重设的 scratch）。 */
+    private val markRect = RectF()
+
     /**
      * 封面取色（G06）优先于主题色，与圆屏 [PlayerArcProgressView.setAccentColor] 同口径。
      * 轨道 / 缓冲 / 热度按设计稿是白 22%/38%/26%，**不跟主题也不跟封面**，所以不在这里改。
@@ -176,7 +179,10 @@ class PlayerNewProgressRenderer(
             markPaint.color = (0x26 shl 24) or (mark.color and 0x00FFFFFF)
             canvas.drawRect(x1, trackBottom - strip * 2, x2, trackBottom, markPaint)
             markPaint.color = (0xE6 shl 24) or (mark.color and 0x00FFFFFF)
-            canvas.drawRoundRect(x1, trackBottom - strip, x2, trackBottom, strip / 2f, strip / 2f, markPaint)
+            // 必须走 RectF 重载：把 left/top/right/bottom 当 float 传的那个重载是 API 21+，
+            // 本仓库 minSdk=19，Android 4.4 的设备会 NoSuchMethodError（同文件轨道那几处一直用的是 RectF 版）。
+            markRect.set(x1, trackBottom - strip, x2, trackBottom)
+            canvas.drawRoundRect(markRect, strip / 2f, strip / 2f, markPaint)
         }
     }
 

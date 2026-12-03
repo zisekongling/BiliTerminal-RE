@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.util;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -368,11 +369,36 @@ public class EmoteUtil {
         Drawable drawable = null;
         if (animFile != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             drawable = EmoteAnimatedLoader.load(animFile);
+            if (drawable == null) {
+                // 兜底：文件被嗅探判定成动图、解码器却给不出可播放的动画（典型是 APNG——
+                // [EmoteImageFormat] 认得出 acTL，但 ImageDecoder 只解得出静态帧）。
+                // 这条路上静态位图已经在 [loadEmoteResources] 里被跳过、请求也 clear 了，
+                // 所以必须就地补一张首帧，否则这张表情会整个消失（表现就是「表情没了」）。
+                bitmap = decodeFirstFrame(animFile);
+            }
         }
         if (drawable == null && bitmap != null) drawable = ownedDrawable(bitmap);
         if (drawable == null) return null;
         drawable.setBounds(0, 0, px, px);
         return drawable;
+    }
+
+    /**
+     * 从动图文件里解出第一帧当静态图（读的是 Glide 已缓存的本地文件，不联网）。
+     *
+     * <p>只给「嗅探说是动图、动画解码却失败」这条兜底路径用；解不出来照旧返回 null，
+     * 让调用方按「这张表情丢了」处理。
+     */
+    private static Bitmap decodeFirstFrame(File file) {
+        if (file == null || !file.isFile()) return null;
+        try {
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            // 文本里绘制的位图必须是软件位图：硬件位图进不了 TextView 的 Canvas 绘制路径。
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     /** 在 {@link #GLIDE_LOCK} 内提交一次「原始文件」请求（动图判定用）。 */

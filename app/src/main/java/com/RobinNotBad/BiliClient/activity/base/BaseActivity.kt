@@ -524,7 +524,11 @@ open class BaseActivity : AppCompatActivity() {
             val child = topBar.getChildAt(i)
             // 只处理能加 RelativeLayout 规则的容器；其余父容器（理论上已不存在）原样不动
             val params = child.layoutParams as? RelativeLayout.LayoutParams ?: continue
-            val centered = params.getRules()?.get(RelativeLayout.CENTER_VERTICAL) != null
+            // getRules() 返回的是 IntArray，取出来是原始 int，与 null 比较恒为 true：
+            // 旧写法导致 center=false 时每页都白摘一次规则、center=true 时反而永远加不上，
+            // 方屏顶栏加高后的竖直居中其实一直没生效。
+            val rules = params.getRules()
+            val centered = rules.size > RelativeLayout.CENTER_VERTICAL && rules[RelativeLayout.CENTER_VERTICAL] != 0
             if (centered == center) continue
             if (center) params.addRule(RelativeLayout.CENTER_VERTICAL)
             else params.removeRule(RelativeLayout.CENTER_VERTICAL)
