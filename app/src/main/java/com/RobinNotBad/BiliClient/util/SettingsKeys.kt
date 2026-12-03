@@ -95,6 +95,12 @@ object SettingsKeys {
      */
     const val SHOW_VIDEO_DURATION_DEFAULT = true
 
+    // ---- 缓存页字段排序（26.12.03，反馈 #385）-------------------------
+    /** 缓存页按什么排：manual / name / time / size / duration，见 `util/CacheSortOrder.Field`。 */
+    const val CACHE_SORT_FIELD = "cache_sort_field"
+    /** 上面那一档的方向：true = 升序（名字 A→Z、时间旧→新），false = 降序（新→旧、大→小）。 */
+    const val CACHE_SORT_ASCENDING = "cache_sort_ascending"
+
     // ---- 外观三模块（配色 / 圆角 / 字体）-------------------------------
     // 配色沿用上面的 THEME，不另开 key（保持既有存档向前兼容）。
     /** 卡片圆角档位，见 `ui/appearance/CornerStyle`。 */

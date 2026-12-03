@@ -2344,6 +2344,19 @@
     <string name="btn_cache_sort">排序</string>
     <string name="btn_cache_sort_done">完成</string>
     <string name="text_cache_sort_hint">长按条目拖动排序</string>
+    <!-- 缓存页字段排序（26.12.03，反馈 #385）：底部拆成「排序」（弹菜单）与「拖动」（进长按拖动）两个按钮；
+         菜单一项一档，方向写进文案里，点同一项切方向。 -->
+    <string name="btn_cache_drag">拖动</string>
+    <string name="text_cache_sort_menu_title">排序方式</string>
+    <string name="text_cache_sort_manual">手动顺序</string>
+    <string name="text_cache_sort_name_asc">名字 A→Z</string>
+    <string name="text_cache_sort_name_desc">名字 Z→A</string>
+    <string name="text_cache_sort_time_desc">下载时间 新→旧</string>
+    <string name="text_cache_sort_time_asc">下载时间 旧→新</string>
+    <string name="text_cache_sort_size_desc">大小 大→小</string>
+    <string name="text_cache_sort_size_asc">大小 小→大</string>
+    <string name="text_cache_sort_duration_desc">时长 长→短</string>
+    <string name="text_cache_sort_duration_asc">时长 短→长</string>
     <string name="msg_cache_sort_show_all">已显示全部缓存</string>
     <string name="btn_cache_search">搜索</string>
     <string name="btn_cache_search_clear">清除</string>

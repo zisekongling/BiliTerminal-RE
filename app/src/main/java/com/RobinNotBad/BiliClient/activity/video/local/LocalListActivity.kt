@@ -40,6 +40,8 @@ import com.RobinNotBad.BiliClient.util.CacheListOrderStore
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
+import com.RobinNotBad.BiliClient.util.CacheSortOrder
+import com.RobinNotBad.BiliClient.util.CacheSortStore
 import com.RobinNotBad.BiliClient.util.CacheTreeSignature
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
@@ -323,15 +325,23 @@ open class LocalListActivity : InstanceActivity() {
     private lateinit var btnMultiOperate: TextView
     private lateinit var btnMultiExit: TextView
 
-    // ===================== 手动排序与搜索（26.11.02 反馈 #94；26.11.05 改为拖动排序） =====================
+    // ============ 排序与搜索（26.11.02 反馈 #94；26.11.05 改为拖动；26.12.03 加字段排序） ============
 
     /**
-     * 排序模式：打开后条目不响应点击，长按可以上下拖动，松手即把顺序写回文件夹 / 未分类顺序记录。
+     * 拖动模式：打开后条目不响应点击，长按可以上下拖动，松手即把顺序写回文件夹 / 未分类顺序记录。
      *
-     * 用户要的是「缓存自己排序」（像菜单设置那样拖），不是按标题 / 时间 / 大小重排，
-     * 所以这里不再有排序档位，只有开 / 关。
+     * 26.12.03（反馈 #385）起它只管「拖动」一件事：底部「排序」改成了弹字段菜单，
+     * 「拖动」是新拆出来的独立按钮（见 [setupSelectionBar]）。字段档下点「拖动」会先接管成手动顺序，
+     * 否则松手重排时字段排序仍然生效，刚拖的位置等于白拖（见 [enterSortMode]）。
      */
     private var sortMode = false
+
+    /**
+     * 字段排序口径（26.12.03 反馈 #385）。[CacheSortOrder.Spec.MANUAL] = 用户拖出来的顺序，也是默认。
+     *
+     * 全局只记一份（[CacheSortStore]），不跟缓存根目录走：进页面读一次，选完立刻落盘。
+     */
+    private var cacheSortSpec = CacheSortOrder.Spec.MANUAL
 
     /** 未分类视频的持久化顺序（标题列表）；进页面时从 [CacheListOrderStore] 读，拖动后由适配器就地更新。 */
     private var unclassifiedOrder: List<String> = emptyList()
@@ -340,6 +350,7 @@ open class LocalListActivity : InstanceActivity() {
     private var searchKeyword = ""
 
     private lateinit var btnSort: TextView
+    private lateinit var btnDrag: TextView
     private lateinit var btnSearch: TextView
     private lateinit var btnSearchClear: TextView
 
@@ -863,6 +874,8 @@ open class LocalListActivity : InstanceActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun setupAdapter() {
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
+        // 进页面读一次排序方式：全局一份（[CacheSortStore]），与夹内 / 未分类那两套按根路径存的顺序不同
+        cacheSortSpec = CacheSortStore.load()
         adapter = CacheListAdapter(this)
 
         // 文件夹操作回调
@@ -886,6 +899,8 @@ open class LocalListActivity : InstanceActivity() {
         // 不会出现「先按扫描顺序画一遍、再跳成拖出来的顺序」的闪动
         adapter!!.setUnclassifiedOrder(unclassifiedOrder)
         adapter!!.setSearchKeyword(searchKeyword)
+        // 排序口径也要在 setData 之前交进去：首帧就按上次选的档位画，不会先闪一遍手动序再跳
+        adapter!!.sortSpec = cacheSortSpec
         adapter!!.onOrderDragFinished = { foldersChanged, videosChanged ->
             persistOrderChange(foldersChanged, videosChanged)
         }
@@ -920,6 +935,13 @@ open class LocalListActivity : InstanceActivity() {
             applySearchKeyword("")
             MsgUtil.showMsg(getString(R.string.msg_cache_sort_show_all))
         }
+        // 字段档下点「拖动」= 接管：先把眼前这个顺序固化成手动顺序，再开始拖。
+        // 不接管的话松手落盘的是「旧手动序 + 这一拖」，回到列表又按字段重排，用户看到的是白拖一场。
+        if (cacheSortSpec.field != CacheSortOrder.Field.MANUAL) {
+            adoptCurrentOrderAsManual()
+            applyCacheSort(CacheSortOrder.Spec.MANUAL)
+            persistOrderChange(foldersChanged = false, videosChanged = true)
+        }
         sortMode = true
         adapter?.sortMode = true
         updateSelectionBar()
@@ -930,6 +952,95 @@ open class LocalListActivity : InstanceActivity() {
         sortMode = false
         adapter?.sortMode = false
         updateSelectionBar()
+    }
+
+    /**
+     * 把「现在看到的顺序」固化成手动顺序（字段档 -> 手动档的接管）。
+     *
+     * 只改内存里的顺序记录，落盘交给 [persistOrderChange]，与拖动结束走同一条路——
+     * 免得出现「拖出来的顺序存了、接管出来的顺序没存」两套路径。
+     */
+    private fun adoptCurrentOrderAsManual() {
+        val ad = adapter ?: return
+        val titles = ad.displayedVideoTitles
+        if (titles.isEmpty()) return
+        val inFolder = ad.currentFolderName
+        if (inFolder.isEmpty()) {
+            unclassifiedOrder = titles
+            ad.setUnclassifiedOrder(titles)
+        } else {
+            // videoTitles 是 ArrayList（Java 字段），这里给的是只读 List，包一层再赋
+            folderList.find { it.name == inFolder }?.videoTitles = ArrayList(titles)
+        }
+    }
+
+    /**
+     * 应用一种排序口径：落盘 + 交给适配器 + 立刻按新口径重排。
+     *
+     * 只影响「怎么画」，不动任何数据，也不改手动顺序记录：切回手动档时列表回到用户拖出来的次序。
+     * 新下载的条目在字段档里按字段自然落位（「下载时间 新→旧」就排在最前），
+     * 手动档仍然由 orderByStoredTitles 按扫描序补在末尾，不会丢条目。
+     */
+    private fun applyCacheSort(spec: CacheSortOrder.Spec) {
+        cacheSortSpec = spec
+        CacheSortStore.save(spec)
+        val ad = adapter ?: return
+        ad.sortSpec = spec
+        ad.setData(ArrayList(folderList), ArrayList(videoList), ad.currentFolderName)
+        pruneSelection()
+        updateSelectionBar()
+    }
+
+    /**
+     * 底部「排序」：弹字段菜单（26.12.03 反馈 #385）。
+     *
+     * 一项一档，方向直接写进文案（「名字 A→Z」），手表上比另挂一个 ↑↓ 标记好读；
+     * 点当前档位 = 切方向，点别的档位 = 换过去并回到该字段的默认方向（见 [CacheSortOrder.pick]）。
+     * 排序是「看的顺序」，所以不额外进多选 / 拖动那种模式。
+     */
+    private fun showSortMenu() {
+        val fields = sortMenuFields()
+        val items = fields.map { sortMenuItemText(cacheSortSpec, it) }
+        TerminalDialog.menu(this, getString(R.string.text_cache_sort_menu_title), items) { which ->
+            val field = fields.getOrNull(which) ?: return@menu
+            applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field))
+        }
+    }
+
+    /** 菜单档位顺序：手动在最前，其余按「名字 / 下载时间 / 大小 / 时长」——与反馈原文列的顺序一致。 */
+    private fun sortMenuFields(): List<CacheSortOrder.Field> = listOf(
+        CacheSortOrder.Field.MANUAL,
+        CacheSortOrder.Field.NAME,
+        CacheSortOrder.Field.TIME,
+        CacheSortOrder.Field.SIZE,
+        CacheSortOrder.Field.DURATION
+    )
+
+    /**
+     * 一档菜单的文案。
+     *
+     * 当前档位显示「它现在的方向」，其它档位显示「点下去会变成的方向」（都从默认方向起步），
+     * 用户不用先点一遍才知道某一档是升还是降。
+     */
+    private fun sortMenuItemText(current: CacheSortOrder.Spec, field: CacheSortOrder.Field): String {
+        val ascending = if (current.field == field) current.ascending else field.defaultAscending
+        return when (field) {
+            CacheSortOrder.Field.MANUAL -> getString(R.string.text_cache_sort_manual)
+            CacheSortOrder.Field.NAME ->
+                getString(if (ascending) R.string.text_cache_sort_name_asc else R.string.text_cache_sort_name_desc)
+
+            CacheSortOrder.Field.TIME ->
+                getString(if (ascending) R.string.text_cache_sort_time_asc else R.string.text_cache_sort_time_desc)
+
+            CacheSortOrder.Field.SIZE ->
+                getString(if (ascending) R.string.text_cache_sort_size_asc else R.string.text_cache_sort_size_desc)
+
+            CacheSortOrder.Field.DURATION ->
+                getString(
+                    if (ascending) R.string.text_cache_sort_duration_asc
+                    else R.string.text_cache_sort_duration_desc
+                )
+        }
     }
 
     /**
@@ -966,8 +1077,18 @@ open class LocalListActivity : InstanceActivity() {
     private fun orderedVideosInFolder(folderName: String): List<LocalVideo> {
         val scanIndices = videoList.indices.filter { videoList[it].folderName == folderName }
         val stored = folderList.find { it.name == folderName }?.videoTitles ?: emptyList()
-        return LocalListSort.orderByStoredTitles(scanIndices, stored) { videoList[it].title }
-            .map { videoList[it] }
+        val manualOrder = LocalListSort.orderByStoredTitles(scanIndices, stored) { videoList[it].title }
+        // 播放顺序必须跟列表里看到的走（26.12.03 反馈 #385）：字段档下按同一口径再排一遍，
+        // 否则「按大小」排好的夹子，点进合集又按拖出来的顺序播了
+        val order = CacheSortOrder.order(
+            scanIndices = manualOrder,
+            spec = cacheSortSpec,
+            titleAt = { videoList[it].title },
+            timeAt = { videoList[it].lastModified },
+            sizeAt = { videoList[it].size },
+            durationAt = { videoList[it].totalDurationSeconds() }
+        )
+        return order.map { videoList[it] }
     }
 
     /** 搜索：复用「新建文件夹」那套输入页；留空 = 清除（清空即恢复全量）。 */
@@ -1718,6 +1839,7 @@ open class LocalListActivity : InstanceActivity() {
         btnMultiOperate = findViewById(R.id.btnMultiOperate)
         btnMultiExit = findViewById(R.id.btnMultiExit)
         btnSort = findViewById(R.id.btnSort)
+        btnDrag = findViewById(R.id.btnDrag)
         btnSearch = findViewById(R.id.btnSearch)
         btnSearchClear = findViewById(R.id.btnSearchClear)
 
@@ -1725,7 +1847,9 @@ open class LocalListActivity : InstanceActivity() {
         btnMultiSelectAll.setOnClickListener { toggleSelectAllVisible() }
         btnMultiExit.setOnClickListener { exitSelectionMode() }
         btnMultiOperate.setOnClickListener { showBatchMenu() }
-        btnSort.setOnClickListener { if (sortMode) exitSortMode() else enterSortMode() }
+        // 26.12.03（反馈 #385）：「排序」弹字段菜单，「拖动」才进长按拖动模式（原来一个按钮兼两件事）
+        btnSort.setOnClickListener { showSortMenu() }
+        btnDrag.setOnClickListener { if (sortMode) exitSortMode() else enterSortMode() }
         btnSearch.setOnClickListener { showSearchDialog() }
         btnSearchClear.setOnClickListener { clearSearch() }
     }
@@ -1734,10 +1858,10 @@ open class LocalListActivity : InstanceActivity() {
      * 按当前数据、多选态、排序模式、搜索状态刷新底部条。
      *
      * - 多选态但已经没得勾了（比如在文件夹里删完最后一条）：先退出多选。
-     * - 排序模式：左边提示「长按条目拖动排序」，右边按钮变「完成」，其余按钮全藏，避免误触。
+     * - 拖动模式：左边提示「长按条目拖动排序」，右边「拖动」变「完成」，其余按钮全藏，避免误触。
      * - 没有任何可选项、也没在搜索：整条隐藏——否则「多选」是个点了没反应的死按钮。
      * - 搜索中即使 0 条也要显示：列表里只剩「没有匹配的缓存」，底部「清除」是唯一出口。
-     * - 非多选：多选 / 排序 / 搜索 / 清除（只有搜索中才亮）同排；多选态把它们全藏起来，避免误触。
+     * - 非多选：多选 / 排序 / 拖动 / 搜索 / 清除（只有搜索中才亮）同排；多选态把它们全藏起来，避免误触。
      */
     private fun updateSelectionBar() {
         val canSelect = hasSelectableItems()
@@ -1746,7 +1870,7 @@ open class LocalListActivity : InstanceActivity() {
             return
         }
         if (sortMode && !canSelect) {
-            // 排序模式下没有可拖的东西了（缓存被清空 / 在空文件夹里）：直接退出，别留一个点不动的「完成」
+            // 拖动模式下没有可拖的东西了（缓存被清空 / 在空文件夹里）：直接退出，别留一个点不动的「完成」
             exitSortMode()
             return
         }
@@ -1763,28 +1887,31 @@ open class LocalListActivity : InstanceActivity() {
         // 同一考虑）；搜索中尤其如此——列表可能一条都没有，底部「清除」是唯一出口
         if (wasHidden || selectionMode || sortMode || searchKeyword.isNotEmpty()) expandSelectionBarNow()
         if (sortMode) {
-            // 排序模式只需要「提示 + 完成」两个东西：左边复用计数 TextView 显示提示，右边「排序」变「完成」
+            // 拖动模式只需要「提示 + 完成」两个东西：左边复用计数 TextView 显示提示，
+            // 右边把「拖动」换成「完成」（26.12.03 起「排序」腾给了字段菜单）
             textSelectedCount.visibility = View.VISIBLE
             textSelectedCount.text = getString(R.string.text_cache_sort_hint)
             btnMultiSelect.visibility = View.GONE
             btnMultiSelectAll.visibility = View.GONE
             btnMultiOperate.visibility = View.GONE
             btnMultiExit.visibility = View.GONE
-            btnSort.visibility = View.VISIBLE
-            btnSort.text = getString(R.string.btn_cache_sort_done)
+            btnSort.visibility = View.GONE
+            btnDrag.visibility = View.VISIBLE
+            btnDrag.text = getString(R.string.btn_cache_sort_done)
             btnSearch.visibility = View.GONE
             btnSearchClear.visibility = View.GONE
             return
         }
         if (!selectionMode) {
-            // 退出排序模式后把按钮文字恢复成「排序」（进排序模式时被改成了「完成」）
-            btnSort.text = getString(R.string.btn_cache_sort)
+            // 退出拖动模式后把「拖动」的文字恢复（进拖动模式时被改成了「完成」）
+            btnDrag.text = getString(R.string.btn_cache_drag)
             textSelectedCount.visibility = View.GONE
             btnMultiOperate.visibility = View.GONE
             btnMultiExit.visibility = View.GONE
             btnMultiSelect.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnMultiSelectAll.visibility = View.GONE
             btnSort.visibility = if (canSelect) View.VISIBLE else View.GONE
+            btnDrag.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearch.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearchClear.visibility = if (searchKeyword.isNotEmpty()) View.VISIBLE else View.GONE
             return
@@ -1804,6 +1931,7 @@ open class LocalListActivity : InstanceActivity() {
         btnMultiOperate.visibility = View.VISIBLE
         btnMultiExit.visibility = View.VISIBLE
         btnSort.visibility = View.GONE
+        btnDrag.visibility = View.GONE
         btnSearch.visibility = View.GONE
         btnSearchClear.visibility = View.GONE
         // 一条都没勾时「操作」压暗，点了也只会提示「先选几条吧~」（收藏夹多选的同款处理）

@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.util.CacheSortOrder
 import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
@@ -60,6 +61,10 @@ import java.util.Locale
  * 手动排序（26.11.05，反馈 #94 返工）：用户要的是「缓存自己排序」，所以排序不再按字段排，
  * 而是进 [sortMode] 后长按条目拖动，顺序即时写回 Model，松手由 Activity 落盘。这里只保存
  * 「原始下标」的显示顺序（[flatItems]），Activity 的多选 / 删除 / 刷新逻辑一行都不用改。
+ *
+ * 字段排序（26.12.03，反馈 #385 追加）：[sortSpec] 指定按名字 / 下载时间 / 大小 / 时长排。
+ * 它只是「怎么画」，不写任何顺序——切回手动档时列表立刻回到用户拖出来的那套次序。
+ * 只排视频，文件夹之间仍然只能拖（夹的顺序存在 .folders_info.json，字段排序没有「夹名」这一档）。
  */
 class CacheListAdapter(
     private val context: Context
@@ -96,6 +101,31 @@ class CacheListAdapter(
      * 进入/退出排序模式不会重绑整屏封面（封面用 DiskCacheStrategy.NONE，整屏重绑会明显闪）。
      */
     var sortMode: Boolean = false
+
+    /**
+     * 字段排序口径（26.12.03 反馈 #385），默认手动顺序。
+     *
+     * 只影响 [rebuildFlatList] 里视频的排列，不落盘、不改 Model：Activity 选完当场 setData 重排一次即可，
+     * 切回手动档时还是原来那套顺序（拖动接管那条路在 Activity 侧，见 LocalListActivity.enterSortMode）。
+     */
+    var sortSpec: CacheSortOrder.Spec = CacheSortOrder.Spec.MANUAL
+
+    /**
+     * 当前 scope 下视频的实际显示顺序（标题）。
+     *
+     * 「拖动接管」用它：字段档下列表是重排过的，用户点「拖动」那一刻得把眼前这个顺序存成手动顺序，
+     * 否则松手重排又回到字段序，刚拖的位置等于白拖。只取视频项，文件夹项与分区标题不计入。
+     */
+    val displayedVideoTitles: List<String>
+        get() {
+            val titles = ArrayList<String>(videoList.size)
+            for (item in flatItems) {
+                if (item.type != TYPE_VIDEO_ITEM) continue
+                val video = videoList.getOrNull(item.videoIndex) ?: continue
+                titles.add(video.title)
+            }
+            return titles
+        }
 
     /** 由 Activity 在 attach ItemTouchHelper 后回填，长按条目时用它启动拖动（同 MenuSettingAdapter）。 */
     var touchHelper: ItemTouchHelper? = null
@@ -252,7 +282,7 @@ class CacheListAdapter(
     private fun rebuildFlatList() {
         flatItems.clear()
 
-        // 显示顺序 = 用户手动拖出来的顺序：
+        // 显示顺序 = 用户手动拖出来的顺序（[sortSpec] 不是 MANUAL 时，视频这一段之后再按字段重排）：
         // 夹与夹之间看 folderList 的顺序（已持久化在 .folders_info.json），
         // 视频看各自存着的标题序（夹内 = VideoFolder.videoTitles，未分类 = unclassifiedOrder）。
         // flatItems 里仍然只放「原始下标」，Activity 侧的下标语义不用换。
@@ -281,7 +311,21 @@ class CacheListAdapter(
         } else {
             folderList.find { it.name == currentFolderName }?.videoTitles ?: emptyList()
         }
-        val videoOrder = LocalListSort.orderByStoredTitles(scopeIndices, storedTitles) { videoList[it].title }
+        // 手动顺序先算出来：MANUAL 档直接用它；字段档拿它当兜底次序传下去，
+        // 这样值相等、或字段未知的条目之间仍按用户拖过的顺序排，不会退回扫描顺序乱跳。
+        val manualOrder = LocalListSort.orderByStoredTitles(scopeIndices, storedTitles) { videoList[it].title }
+        val videoOrder = if (sortSpec.field == CacheSortOrder.Field.MANUAL) {
+            manualOrder
+        } else {
+            CacheSortOrder.order(
+                scanIndices = manualOrder,
+                spec = sortSpec,
+                titleAt = { videoList[it].title },
+                timeAt = { videoList[it].lastModified },
+                sizeAt = { videoList[it].size },
+                durationAt = { videoList[it].totalDurationSeconds() }
+            )
+        }
 
         // 再把「这一屏真的要画的」筛出来，然后才决定分区标题 / 空态画不画。
         // 不能边扫边画：搜索只命中文件夹时，未分类视频是 0 条，边扫边判断会多补一句

@@ -177,9 +177,10 @@
                 android:textSize="@dimen/action_bar_text"
                 android:visibility="gone" />
 
-            <!-- 缓存页排序 / 搜索入口（26.11.02，反馈 #94）：与上面的多选条同一排，非多选态显示，
+            <!-- 缓存页排序 / 拖动 / 搜索入口（26.11.02，反馈 #94；26.12.03 反馈 #385 把「排序」
+                 拆成「排序」+「拖动」两个按钮）：与上面的多选条同一排，非多选态显示，
                  多选态由 LocalListActivity 藏起来。和其它按钮一样默认 gone——这个布局是多个一级页
-                 共用的，不加默认 gone 会让推荐 / 热门 / 排行页凭空多出三个死按钮。 -->
+                 共用的，不加默认 gone 会让推荐 / 热门 / 排行页凭空多出四个死按钮。 -->
             <TextView
                 android:id="@+id/btnSort"
                 android:layout_width="wrap_content"
@@ -190,6 +191,20 @@
                 android:paddingHorizontal="@dimen/action_bar_item_padding_h"
                 android:paddingVertical="@dimen/action_bar_padding_v"
                 android:text="@string/btn_cache_sort"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnDrag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_cache_drag"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/action_bar_text"
                 android:visibility="gone" />
