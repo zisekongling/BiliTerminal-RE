@@ -93,7 +93,11 @@ object TopbarActions {
         layoutTopbar(activity)
     }
 
-    /** 隐藏胶囊（自己的内容、未登录、状态取不到时都不显示入口）。 */
+    /**
+     * 隐藏胶囊。**只用于「确定不该给入口」的场景**（自己的内容、未登录这类已知结论）；
+     * 不要拿它表示「状态查不到」——那样入口会随网络抖动时有时无，26.12.03 修掉的
+     * 「订阅按钮消失」就是这么来的。查不到状态时应保留胶囊、退回未订阅态，交给服务端二次校验。
+     */
     fun hidePill(activity: Activity) {
         activity.findViewById<View>(R.id.btn_sub)?.visibility = View.GONE
         layoutTopbar(activity)

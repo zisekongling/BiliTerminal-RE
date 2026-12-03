@@ -1562,7 +1562,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 ### 7.60 「我的订阅」：collected/list 两个 id 语义 + 两种取消订阅（26.11.02 新增）
 
 - **入口与文件**：`MySpaceMenu`（key=`subscription`）→ `activity/user/subscription/SubscriptionListActivity`；合集详情 `SubSeasonDetailActivity`；接口层 `api/SubscriptionApi.java`（纯解析函数 `parseSubscribedFolders` / `parseSeasonVideos` / `parseFolderFavState` 可单测），模型 `model/SubscriptionFolder.java`。
-- **添加订阅的入口在内容页**（26.11.02 补）：`activity_simple_refresh.xml` 加了默认 `gone` 的 `subBar`（一个 `subToggle`，与 `manageBar` 同层）。别人的收藏夹页（`FavoriteVideoListActivity` 且 `readOnly`）与合集详情页（`CollectionInfoActivity`）各自点亮；自己的内容/未登录不显示。
+- **添加订阅的入口在内容页**：别人的收藏夹页（`FavoriteVideoListActivity` 且 `readOnly`）与合集详情页（`CollectionInfoActivity`）各自点亮 `activity_simple_refresh.xml` 里默认 `gone` 的 `btn_sub`。26.11.02 初版是通栏 `subBar` + `subToggle`，26.12.02 起（c7824264 / 86394d13）改为顶栏胶囊，落点统一由 `util/view/TopbarActions.kt` 的 `showPill` 负责：方屏贴时钟左边、圆屏在标题下方单独一行居中。自己的内容、未登录、拿不到 media_id / season_id 时不给入口；**状态查询失败不在此列**，见下一条。
+- **状态查不到不要藏入口**（26.12.03 修 bug）：两处 `setupSubscribeBar`（`FavoriteVideoListActivity.kt` / `CollectionInfoActivity.kt`）早期在「订阅状态查询返回码非 0」或「查询抛异常」时调 `TopbarActions.hidePill()` 把胶囊整颗置 `GONE`，当时的理由是「宁可没有入口，也不要显示状态不符的按钮」。实际后果是：`folder/info` 一返回非 0（未公开的夹、风控、token 待刷新等）或网络抖一下，顶栏就什么都没有——用户报的「订阅按钮消失」即此，两页共用这条失败路径，所以两个页面会一起没有。现在的口径：只有「自己的内容 / 未登录 / 拿不到 id」这三条**已知结论**才不给入口；查询失败时保留胶囊、退回「订阅」态并打 `Log.w("SubscribeBar", …)`，真实状态交给点击时服务端二次校验（点错最多多一次提示，不会误改别人的收藏夹）。`hidePill` 因此已无调用方，**不要再用它表示「查不到状态」**。
   - 收藏夹订阅/取消：`POST x/v3/fav/folder/fav`、`POST x/v3/fav/folder/unfav`，参数 **`media_id` + `csrf`**（不带 `platform`，与 PiliPlus 同口径）；`media_ids`（复数）是历史文档口径，只作 -400 时的回退。
   - 合集订阅/取消：`POST x/v3/fav/season/fav`、`POST x/v3/fav/season/unfav`，参数 `platform=web` + `season_id` + `csrf`。
 - **合集取消订阅前缀是 v3，PiliPlus 的常量是错的**：PiliPlus `Api.unfavSeason = '/x/fav/season/unfav'`（无 v3）实测 **HTTP 404**；正确是 `/x/v3/fav/season/unfav`（本机 2026-11-02 实测：v3 返回 -101「账号未登录」，无 v3 的 404）。`/x/v3/fav/season/fav` 同理。
@@ -2536,6 +2537,16 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **代码坑（已修，见 `service/DownloadService.kt`）**：`executeGet` 原来只在 `rangeFrom > 0` 时才加 Range，**首次下载 `rangeFrom == 0` 于是发裸 GET**——这正是 567/403 的来源；同时 `downFileSpeed` 一上来做 `HEAD` 探总长，而 HEAD 本身就被拒，`totalSize` 永远是 0，于是「分片下载」整条路径从未被启用过。现在：探总长改用 `probeRange(url)`（`GET Range: bytes=0-0`，206 读 `Content-Range` 的总长、200 读 `Content-Length`），`downFileSpeedSingle` 拿不到总长时先补探一次，组头交给纯函数 `service/download/DownloadRangeSpec.headerFor(rangeFrom, totalSize)`（`bytes=<from>-<total-1>`；`from >= total` 返回 null；总长未知且 `from == 0` 也不带，交给服务端按整文件回 200）。
 - **硬约束**：新增任何取媒体字节的请求（下载、预取、试看缓存）**不要发裸 GET、不要发 `HEAD` 探长度、不要用开区间 Range 当「整文件」**；要总长就用 `bytes=0-0` + `Content-Range`。单测守 `app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadRangeSpecTest.kt`。
 - **旁证**：yt-dlp issue #17847（site-bug）同样只在拿到 `upos-sz-mirrorcosov` 地址时复现、换国家 IP 也一样，评论里提到 backup host 需要 UA / Referer / Range 三件套——「换 IP 无效」与我们实测吻合。
+
+### 7.95 正则里的 `[:` 会被 Android 当成 POSIX 字符组：`[:：]` 编不过，object 静态初始化一抛整类就报废（26.12.03）
+
+- **现象**：打开任意评论列表必崩，`java.lang.NoClassDefFoundError: B1.V`，`Caused by: java.lang.ExceptionInInitializerError at d1.N.onBindViewHolder(SourceFile:563)`；同一处第二次之后都变成 `NoClassDefFoundError`。R8 mapping 解出来 `d1.N` = `adapter/ReplyAdapter`、`B1.V` = `util/CommentTimeStamps`、混淆偏移 563 → `ReplyAdapter.kt:311` 的 `CommentTimeStamps.linkify(...)`。
+- **根因**：`java.util.regex` 在 ART 上是 **ICU 实现**，`[:` 会被当成 POSIX 字符组（`[[:alpha:]]`）或 Unicode 属性的开头。原来那两条正则写的是 `[:：]`（半角 `:` 紧跟全角 `：`），`[` 后面正好是 `:`，ICU 一路扫到模式**后面**那个 `:]`，把中间内容当属性名解析，抛 `PatternSyntaxException: Incorrect Unicode property`。**桌面 JVM 完全接受这种写法**，所以 JVM 单测全绿、CI 也绿，只有真机崩。
+- **实测（Android 14 / API 34，`dalvikvm` 直接跑 `Pattern.compile`）**：原正则 FAIL（`near index 53` / `40`）；拆分矩阵证实**只要同一模式里既有 `[:`、其后又有一个 `:]` 就 FAIL**，与 `\d`、全角、`[0-9]` 都无关（`(a)[:x](b)[q:]` 这种纯 ASCII 也 FAIL）；`[[:alpha:]]+` 本身 OK，机制坐实。
+- **修法**：全角冒号写在前头，字符组里永远不出现 `[:`——`util/CommentTimeStamps.kt` 里抽成 `private const val COLON = "[：:]"`，两条正则用字符串模板拼；同时把 `Regex(...)` 从 object 静态初始化挪进 `by lazy { compileSafely(...) }`（`try/catch (PatternSyntaxException)` + `Log.e`，失败返回 null，`find()` 里 `LONG?.let { }` 跳过）。**这一步是关键**：即使将来再写出编不过的正则，也只会少识别一种时间戳格式，不会整类变 erroneous、更不会把 App 崩掉。
+- **硬约束**：① 写正则别在字符组里放「`[` 紧跟 `:`」，要在同一字符组里带多种冒号就写 `[：:]`（全角在前）；② 任何进 `<clinit>` 的 `Regex(...)` / `Pattern.compile` 都要按上面的方式兜底，别在 object 顶层直接编；③ 这类问题 JVM 单测抓不到，只能盯正则字面量——守卫见 `app/src/test/java/com/RobinNotBad/BiliClient/util/CommentTimeStampsTest.kt` 的 `regexTextsNeverContainPosixClassPrefix()`（对 `LONG_PATTERN` / `SHORT_PATTERN` 断言不含 `[:`）。
+- **同类排查（26.12.03）**：全仓 `app/src` 的 `.kt` 里 `[:` 只出现在 `util/CommentTimeStamps.kt` 的两条正则上（`ui/widget/PlayerButtonSlots.kt:313` 的 `[:cellParams]` 是 KDoc 引用，不是正则）；Java 侧同类写法未扫到。
+- **旁证**：仓库里 `docs/review/fix-progress.md` §1 顶部的 26.12.03 条记着这次崩溃的完整取证（mapping 解混淆、14 条拆分矩阵、设备探针工程）。
 
 ---
 

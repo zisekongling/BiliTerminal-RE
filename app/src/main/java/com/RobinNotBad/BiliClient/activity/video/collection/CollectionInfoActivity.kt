@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -180,21 +181,31 @@ class CollectionInfoActivity : RefreshListActivity() {
     private var seasonId = 0L
 
     /**
-     * 合集详情页的「订阅 / 已订阅」胶囊（顶栏右侧，26.12.02 取代原先那条件整行的灰字）。
+     * 合集详情页的「订阅 / 已订阅」胶囊（顶栏，26.12.02 取代原先那条件整行的灰字）。
      *
      * <p>订阅的是**视频合集**（season_id = ugc_season.id），接口 x/v3/fav/season/fav；
      * 状态查 x/space/fav/season/list 的 info.fav_state。自己的合集、未登录、拿不到
-     * season_id 时不显示。
+     * season_id 时才是真的不给入口；**状态查询失败（返回码非 0 / 抛异常）不再隐藏胶囊**，
+     * 退回「订阅」态并打日志——早先这里查不到就整颗藏掉，用户会以为这个合集根本没有订阅入口。
      *
-     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏贴标题那一行右端，
-     * 不占用灵动岛接管的时钟位置。
+     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏在标题下方单独一行居中
+     * （26.12.02 起），不占用灵动岛接管的时钟位置。
      */
     private fun setupSubscribeBar(collection: Collection) {
         seasonId = collection.id.toLong()
-        if (seasonId <= 0) return
+        if (seasonId <= 0) {
+            Log.i("SubscribeBar", "不显示订阅入口：seasonId=$seasonId")
+            return
+        }
         val myMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
-        if (myMid == 0L) return
-        if (collection.mid == myMid) return
+        if (myMid == 0L) {
+            Log.i("SubscribeBar", "不显示订阅入口：未登录")
+            return
+        }
+        if (collection.mid == myMid) {
+            Log.i("SubscribeBar", "不显示订阅入口：自己的合集 seasonId=$seasonId")
+            return
+        }
 
         subToggle = findViewById<TextView>(R.id.btn_sub).also { pill ->
             pill.text = getString(R.string.text_sub_toggle_loading)
@@ -210,13 +221,22 @@ class CollectionInfoActivity : RefreshListActivity() {
                         isSubscribed = res.second == 1
                         updateSubToggle()
                     } else {
-                        TopbarActions.hidePill(this@CollectionInfoActivity)
+                        // 查不到状态时不再把入口整个藏掉：那样用户会以为这个合集根本没有订阅入口。
+                        // 保留胶囊并退回「订阅」态，真实状态交给点击时服务端二次校验。
+                        Log.w(
+                            "SubscribeBar",
+                            "合集订阅状态查询失败 code=${res.first} seasonId=$seasonId"
+                        )
+                        isSubscribed = false
+                        updateSubToggle()
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    TopbarActions.hidePill(this@CollectionInfoActivity)
+                    Log.w("SubscribeBar", "合集订阅状态查询异常 seasonId=$seasonId", e)
+                    isSubscribed = false
+                    updateSubToggle()
                 }
             }
         }

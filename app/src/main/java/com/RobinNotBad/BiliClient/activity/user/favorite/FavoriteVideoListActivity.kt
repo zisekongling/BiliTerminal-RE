@@ -282,15 +282,22 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 别人的收藏夹可以「订阅」。
      *
      * <p>当前是否已订阅查 x/v3/fav/folder/info 的 fav_state（1=已订阅）。
-     * 查询失败（未登录/接口异常）时**整个隐藏**——宁可没有入口，也不要显示一个
-     * 与实际状态不符的按钮让用户点出服务端错误。
+     * 查询失败（返回码非 0 / 抛异常）时**保留入口**、退回「订阅」态并打日志：早先的做法
+     * 是整颗隐藏，结果凡是查不到状态的收藏夹页顶栏就什么都没有，用户报的「订阅按钮消失」
+     * 即此。真实状态交给点击时服务端二次校验，点错最多多一次提示，不会误改别人的收藏夹。
      *
-     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏贴标题那一行右端，
-     * 不占用灵动岛接管的时钟位置。
+     * <p>位置与显隐统一交给 TopbarActions：方屏贴时钟左边、圆屏在标题下方单独一行居中
+     * （26.12.02 起），不占用灵动岛接管的时钟位置。
      */
     private fun setupSubscribeBar() {
-        if (!readOnly || mediaId <= 0) return
-        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) return
+        if (!readOnly || mediaId <= 0) {
+            Log.i("SubscribeBar", "不显示订阅入口：readOnly=$readOnly mediaId=$mediaId")
+            return
+        }
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+            Log.i("SubscribeBar", "不显示订阅入口：未登录")
+            return
+        }
 
         subToggle = findViewById<TextView>(R.id.btn_sub).also { pill ->
             pill.text = getString(R.string.text_sub_toggle_loading)
@@ -306,13 +313,23 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                         isSubscribed = res.second == 1
                         updateSubToggle()
                     } else {
-                        TopbarActions.hidePill(this@FavoriteVideoListActivity)
+                        // 查不到状态时不再把入口整个藏掉：那样「别人的收藏夹」里连个按钮都看不见，
+                        // 正是用户报的「订阅按钮消失」。保留胶囊并退回「订阅」态，真实状态交给
+                        // 点击时服务端二次校验（点错最多多一次提示，不会误改别人的收藏夹）。
+                        Log.w(
+                            "SubscribeBar",
+                            "收藏夹订阅状态查询失败 code=${res.first} mediaId=$mediaId"
+                        )
+                        isSubscribed = false
+                        updateSubToggle()
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    TopbarActions.hidePill(this@FavoriteVideoListActivity)
+                    Log.w("SubscribeBar", "收藏夹订阅状态查询异常 mediaId=$mediaId", e)
+                    isSubscribed = false
+                    updateSubToggle()
                 }
             }
         }
