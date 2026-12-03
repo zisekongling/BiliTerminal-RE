@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.util.Cookies
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.QrZoomLevel
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONException
@@ -61,13 +62,23 @@ class QRLoginFragment : BaseFragment() {
      * 二维码缩放档位。默认中号。
      *
      * 原默认 LARGE 是 0.01/0.99 —— 卡片几乎占满屏宽，而二维码卡片是 1:1 正方形，
-     * 横屏/平板上高度会超出视口，状态提示文字被挤出屏幕。现在默认 0.15/0.85（70% 宽），
-     * 点击二维码仍在 大→中→小 之间循环。
+     * 横屏/平板上高度会超出视口，状态提示文字被挤出屏幕。现在默认 0.15/0.85（70% 宽）。
+     * 点击二维码的循环顺序写在 [QrZoomLevel.next]：大 → 中 → 小 → 大。
      */
-    private enum class QrScale(val left: Float, val right: Float, @androidx.annotation.StringRes val tipRes: Int) {
-        SMALL(0.25f, 0.75f, R.string.a11y_qr_zoom_medium),
-        MEDIUM(0.15f, 0.85f, R.string.a11y_qr_zoom_large),
-        LARGE(0.05f, 0.95f, R.string.a11y_qr_zoom_small)
+    private enum class QrScale(
+        val level: QrZoomLevel,
+        val left: Float,
+        val right: Float,
+        /** 本档位自己的名字，只在点击后的提示里用；按档位配就不会和切换顺序错位。 */
+        @androidx.annotation.StringRes val labelRes: Int
+    ) {
+        SMALL(QrZoomLevel.SMALL, 0.25f, 0.75f, R.string.a11y_qr_zoom_small),
+        MEDIUM(QrZoomLevel.MEDIUM, 0.15f, 0.85f, R.string.a11y_qr_zoom_medium),
+        LARGE(QrZoomLevel.LARGE, 0.05f, 0.95f, R.string.a11y_qr_zoom_large);
+
+        companion object {
+            fun of(level: QrZoomLevel): QrScale = values().first { it.level == level }
+        }
     }
 
     private var qrScale = QrScale.MEDIUM
@@ -163,17 +174,17 @@ class QRLoginFragment : BaseFragment() {
                 // 加载图、禁用、停旧轮询都交给 refreshQrCode() 一处处理，避免两处状态写岔
                 refreshQrCode()
             } else {
-                qrScale = when (qrScale) {
-                    QrScale.LARGE -> QrScale.MEDIUM
-                    QrScale.MEDIUM -> QrScale.SMALL
-                    QrScale.SMALL -> QrScale.LARGE
-                }
+                // 先算出下一档再应用：提示文案取「点完之后那一档」自己的 labelRes。
+                // 以前是拿切换后的档位去查 tipRes，而那三条文案按另一套顺序配，三档全反一格
+                // （点下去变大、提示却说"切换为小二维码"），这就是反馈 #362。
+                val next = QrScale.of(qrScale.level.next)
+                qrScale = next
                 applyQrScale()
-                MsgUtil.showMsg(getString(qrScale.tipRes))
+                MsgUtil.showMsg(getString(next.labelRes))
             }
         }
 
-        // 默认大号二维码
+        // 首帧就按默认档位（中号，与布局里的 0.15/0.85 一致）写好两条 Guideline
         applyQrScale()
 
         if (isAdded) refreshQrCode()
