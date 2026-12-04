@@ -302,23 +302,36 @@ class MenuActivity : BaseActivity() {
 
     /**
      * 菜单行用哪个图标。纯文字档下这份映射用不到——[menuRow] 根本不会去取它。
+     *
+     * 用的是 `icon_menu_*` 这一套（24 网格 / 2.2 圆头描边的线性图标，按 18dp 的显示尺寸设计的），
+     * 几何源在 `design/menu-icons/gen_icons.py`。**不复用** `icon_folder` / `icon_nav_media` 那些旧图标：
+     * 它们还被文件列表、收藏页、短视频页共用，换掉会连带改到别的页面。
+     *
+     * 每个入口给一枚不同的轮廓：推荐＝小电视、番剧＝猫耳屏、电影＝场记板、短视频＝竖屏、热门＝火焰、
+     * 热搜＝上升折线、排行榜＝三柱。26.12.04 之前「热门 / 热搜 / 排行榜」共用一枚上升折线，
+     * 18dp 下三行几乎一样，用户看不出区别。
      */
     private fun iconFor(btn: String): Int = when (btn) {
-        "recommend" -> R.drawable.icon_home
-        "popular", "ranking", "hotsearch" -> R.drawable.icon_nav_trending
-        "search" -> R.drawable.icon_search
-        MenuConfig.BANGUMI -> R.drawable.icon_bangumi
-        MenuConfig.MOVIE, "live", "short_video" -> R.drawable.icon_nav_media
-        "login", "myspace" -> R.drawable.icon_person
-        "dynamic" -> R.drawable.icon_nav_dynamic
-        "message" -> R.drawable.icon_reply
-        "local" -> R.drawable.icon_folder
-        "settings" -> R.drawable.icon_setting
-        "timeline", MenuConfig.WATCH_LATER -> R.drawable.icon_time
-        "precious" -> R.drawable.icon_star
-        MenuConfig.RESUME -> R.drawable.icon_play_16
-        MenuConfig.EXIT -> R.drawable.icon_logout
-        else -> R.drawable.icon_menu
+        "recommend" -> R.drawable.icon_menu_home
+        "short_video" -> R.drawable.icon_menu_short
+        "popular" -> R.drawable.icon_menu_flame
+        "ranking" -> R.drawable.icon_menu_bars
+        "hotsearch" -> R.drawable.icon_menu_trend
+        "search" -> R.drawable.icon_menu_search
+        MenuConfig.BANGUMI -> R.drawable.icon_menu_bangumi
+        MenuConfig.MOVIE -> R.drawable.icon_menu_movie
+        "live" -> R.drawable.icon_menu_live
+        "login", "myspace" -> R.drawable.icon_menu_person
+        "dynamic" -> R.drawable.icon_menu_rss
+        "message" -> R.drawable.icon_menu_message
+        "local" -> R.drawable.icon_menu_folder
+        "settings" -> R.drawable.icon_menu_settings
+        "timeline" -> R.drawable.icon_menu_clock
+        MenuConfig.WATCH_LATER -> R.drawable.icon_menu_bookmark
+        "precious" -> R.drawable.icon_menu_star
+        MenuConfig.RESUME -> R.drawable.icon_menu_play
+        MenuConfig.EXIT -> R.drawable.icon_menu_exit
+        else -> R.drawable.icon_menu_more
     }
 
     /**

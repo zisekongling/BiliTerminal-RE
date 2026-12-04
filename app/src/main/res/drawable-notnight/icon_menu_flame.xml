@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：浅色填充 → 深色 #3A3438。改图标时 drawable/ 与本目录两份一起改。 -->
+<!-- 菜单图标 · B 站视觉语言版（24 网格 / 2.2 圆头描边）。
+     几何来自 design/menu-icons/gen_icons.py，经同目录 gen_android.py 转成 vector —— 改图标改那边再重跑，
+     不要在这个文件里手调坐标（两处坐标会各走各的）。
+     只给菜单页（MenuActivity.iconFor）用；其它页面还在用旧的 iconfont 版同题图标，两套互不影响。
+     亮色模式版本由 tools/appearance/gen_light_mode.py 生成到 drawable-notnight/。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12.1 20.6C8.8 20.6 6.9 18.4 6.9 15.6C6.9 13.1 8.5 11.2 10.0 9.4C11.0 8.2 11.5 7.0 11.6 5.8C11.65 5.0 11.6 4.3 11.4 3.6C13.4 4.9 14.8 6.6 15.5 8.7C16.0 10.2 16.2 11.8 16.2 13.4C16.2 14.6 15.9 15.6 15.4 16.4C15.1 16.9 14.7 17.3 14.2 17.6C14.6 17.0 14.8 16.3 14.8 15.6C14.8 14.6 14.2 13.8 13.4 13.1C12.7 12.5 12.1 11.9 11.7 11.1C11.4 11.9 11.1 12.6 10.7 13.2C9.9 14.4 9.1 15.3 9.1 16.4C9.1 18.4 10.4 20.0 12.1 20.6Z"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

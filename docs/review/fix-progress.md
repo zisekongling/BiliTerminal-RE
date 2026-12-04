@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 菜单页 20 枚图标整批换成自绘矢量（功能，用户要求「设计出一套简洁易懂、适配手表的 svg 图标，用于替换现有菜单的图标」）**：原图标来自 B 站 App 的 iconfont 字体，几个入口共用同一枚（推荐 / 热门 / 热搜都是「上箭头折线」，电影 / 直播 / 短视频都是「带播放三角的屏」），18dp 下分不出来。
+  - **做法**：不在 `res/` 里手改，先有一套源 SVG + 生成器再导出——`design/menu-icons/gen_icons.py`（20 枚的路径定义，24 网格、2.2 圆头描边）+ `design/menu-icons/gen_android.py`（把 SVG 的 `rect`→圆角矩形 pathData、`circle`→双圆弧 pathData、`path` 原样搬运，输出 24dp viewport 的 VectorDrawable 到 `app/src/main/res/drawable/`）。`design/` 已在 `.gitignore`，设计稿与预览页不进版本库；进版本库的只有 `res/drawable/icon_menu_*.xml`（20 个）与 `MenuActivity.iconFor()`。
+  - **映射**：`MenuActivity.iconFor(btn)` 重写（连同解释性注释），20 个菜单键各对一枚；「更多 / 收起」行从原来的 `icon_nav_media` 改到 `icon_menu_more`。命名唯一例外是 `more → icon_menu_more`：`res/drawable/icon_menu.xml` 与 `icon_menu_overlay.xml` 已被占用。
+  - **设计取舍（用户逐轮确认过）**：推荐 = 小电视（B 站母题，屏内两只眼）；番剧 = 猫耳屏 + 播放三角（用户试过漫画书 / 动漫眼 / 漫画分格 / 猫脸 / 假名「ア」等 20 余稿后选定，理由：猫耳是「看番」最通用的记号，且不限具体作品）；电影 = 场记板（第一版斜盖画坏、读成「带雨棚的电视」，改成平盖 + 三条等角度斜纹）；设置 = 齿轮（用户要求与「更多」分开；齿数取 6 不取 8——18dp 下 8 齿的齿槽只有半个描边宽，会糊成圆环）；热门 / 热搜 / 排行榜三者用火焰 / 上升折线 / 三柱彻底分开。四个视频类入口刻意做成四种不同轮廓：小电视 / 猫耳屏 / 场记板 / 竖屏。
+  - **尺寸口径**：实机菜单行是 `app/src/main/res/layout/item_menu_destination.xml` 的 `app:iconSize="18dp"`（行高 `@dimen/touch_min` 48dp），所以全部按 **18dp 可辨**调；96 / 36 / 24 只是同一份矢量的放大档。
+  - **配色与亮色变体**：矢量里描边 / 填充统一 `#EBE0E2`（与既有图标一致），既有的 `tools/appearance/gen_light_mode.py` 会扫 `drawable/` 自动产出 `drawable-notnight/`（`#3A3438`）与 `drawable-notnight-v21/`（叠 `android:tint="?android:attr/colorForeground"`），本次跑了一遍，两类各出 20 个。**注意**：这个脚本会顺手重写 `values/themes_base.xml` / `values-notnight/themes_base.xml`（脚本版只有 3 行，仓库里是手工扩写过的）并删掉 `drawable-notnight-v21/icon_help.xml`，跑完必须 `git checkout --` 把那三份恢复，只留新图标的产物。
+  - **核对手段**：`design/menu-icons/gen_preview.py` 生成预览页（菜单 1:1 与 2× 放大、全 20 枚 96px 表、尺寸阶梯、与旧版对比），`check_design` 在 1280×800 / 466×466 / 375×667 三尺寸 0 问题；另写 `design/menu-icons/check_android.py` **从产出的 `res/drawable/icon_menu_*.xml` 反渲染**成 HTML（只读 pathData，不读 SVG 源），96/36/24/18 四档逐枚核对「转格式有没有把几何搞坏」——20 枚全部正确、18px 都读得出。
+  - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 43s**（standard / coexist 两个 Debug 包均出，aapt2 通过即 pathData 语法合法）；`./gradlew.bat :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 21s**，0 失败。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AV（20 行逐枚能否认出、四类视频入口能否分开、18dp 细部是否还在、亮色与两套配色下的对比度）。
+  - **文档**：`docs/FEATURES.md` §17.1h。
+
 - **26.12.04 新增「界面风格」：Material 3 / 经典两套外观可切，经典 = PR #48 之前的观感（功能，用户要求「M3 能不能关」）**：PR #48 把整套界面换成了 Material 3，用户问「这个模式可以关闭吗」，随后定成**列表选择**而不是开关，并要求以后能再加新风格（如苹果风格）。
   - **入口与键**：设置 → 界面与外观 → 外观设置 → 「配色」分组的「界面风格」（`SettingGroupActivity.buildAppearanceGroup()` 里的 `listChoose`），值 `m3`（默认）/ `classic`，键 `SettingsKeys.UI_STYLE`；改完 `recreate()` 当场生效。
   - **机制（三层）**：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/UiStyle.kt` 选覆盖层 → `BaseActivity.kt` 在 `ColorScheme.applyWindowTheme` 之后、`GlassStyle.applyTo` 之前 `theme.applyStyle(...)` → `app/src/main/res/values/themes_ui_style.xml` 用 `materialCardViewStyle` / `materialButtonStyle` / `radioButtonStyle` 把卡片、按钮、单选换回 MaterialComponents 那套，配色仍跟 7 套主题走。
