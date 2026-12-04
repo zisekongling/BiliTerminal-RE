@@ -9,6 +9,7 @@ import com.RobinNotBad.BiliClient.util.DeviceIdentity
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.json.JSONException
@@ -218,6 +219,14 @@ class StoryFeedPager {
     }
 
     /**
+     * 当前网络类型（WIFI / MOBILE / UNKNOWN），交给私有侧决定 network 参数发 wifi 还是 mobile。
+     * 极早期 [BiliTerminal.context] 还没赋值，这时按 UNKNOWN 处理（私有侧会回落成 wifi）。
+     */
+    private fun currentNetworkKind(): String =
+        BiliTerminal.context?.let { NetworkPlaybackQuality.detectKind(it) }?.name
+            ?: NetworkPlaybackQuality.NetworkKind.UNKNOWN.name
+
+    /**
      * 拉取下一批。返回空列表表示这一批彻底失败（调用方按「加载失败」处理）。
      *
      * @param anchor 当前正在播放的那条（翻页时传）：服务端会把它回声成首页第 1 张卡，
@@ -233,12 +242,15 @@ class StoryFeedPager {
         } catch (e: Exception) {
             ""
         }
+        // 三处取值（request_from / video_mode / network）交给私有侧覆盖：
+        // 公开构建里 OptionalFeatures 没有对应实现，参数表原样保留，行为与从前一致。
         val params = StoryFeedQuery.buildParams(
             page, firstBatch, lastTrackId, accessKey, deviceName,
             appBuild = appBuild,
             anchorAid = anchor?.aid ?: 0L,
             anchorCid = anchor?.cid ?: 0L
-        )
+        ).toMutableList()
+        OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
         // 会话内已出现 + 跨会话看过的 aid 一起交给解析层过滤：
         // 服务端换批时偶尔会重复下发，退出再进页面更是会把刚看过的内容再推一遍。
         val seen = HashSet(seenAids)
@@ -285,6 +297,8 @@ class StoryFeedPager {
             ""
         }
         val params = StoryFeedQuery.buildRelatedParams(anchorAid, accessKey, deviceName, appBuild)
+            .toMutableList()
+        OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
         val seen = HashSet(seenAids)
         seen.addAll(StorySeenStore.load())
 
