@@ -173,7 +173,10 @@
         </LinearLayout>
 
         <!-- 排序条：同样默认隐藏，只有收藏夹内容页（C19 的 收藏时间/播放量/投稿时间）在代码里点亮。
-             排序要重发请求，所以它和上方的筛选条是两回事（筛选是纯本地过滤）。 -->
+             排序要重发请求，所以它和上方的筛选条是两回事（筛选是纯本地过滤）。
+             26.12.04（用户反馈：排序三项折成两行、下面的列表整体被顶下去）：和筛选条同一套做法——
+             单行 + 自动缩字（8sp~12sp）。三格分宽度只有一半屏宽的三分之一，系统字体放大后 12sp
+             的「收藏时间」一折行就会把 32dp 的玻璃轨道撑破，行高变大、列表跟着下移。 -->
         <LinearLayout
             android:id="@+id/sortBar"
             android:layout_width="match_parent"
@@ -189,39 +192,57 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:maxLines="1"
                 android:minHeight="@dimen/segmented_bar_min"
                 android:paddingVertical="0dp"
                 android:background="?attr/selectableItemBackground"
                 android:text="@string/text_activitysimplerefresh_03"
                 android:textSize="@dimen/text_body"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
 
             <TextView
                 android:id="@+id/sortView"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:maxLines="1"
                 android:minHeight="@dimen/segmented_bar_min"
                 android:paddingVertical="0dp"
                 android:background="?attr/selectableItemBackground"
                 android:text="@string/text_activitycreativecenter_08"
                 android:textSize="@dimen/text_body"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
 
             <TextView
                 android:id="@+id/sortPubtime"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:gravity="center"
+                android:maxLines="1"
                 android:minHeight="@dimen/segmented_bar_min"
                 android:paddingVertical="0dp"
                 android:background="?attr/selectableItemBackground"
                 android:text="@string/text_activitysimplerefresh_02"
                 android:textSize="@dimen/text_body"
-                android:textColor="?android:attr/textColorSecondary" />
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
 
         </LinearLayout>
 

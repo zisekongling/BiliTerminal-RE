@@ -200,6 +200,9 @@ object SegmentedBarStyle {
         item.setTextColor(if (selected) ColorScheme.TEXT_PRIMARY else ColorScheme.TEXT_SECONDARY)
         // 不换 typeface：工程里 FontStyle 给全局换过字体，Typeface.BOLD 会把它顶掉
         item.paint.isFakeBoldText = selected
+        // 假粗体会让文字变宽：开了自动缩字的格子（筛选条、收藏夹排序条）只在测量时重算字号，
+        // 只 invalidate 的话切到选中时字会被截断、取消选中后又缩不回来，所以补一次重新测量。
+        item.requestLayout()
         item.invalidate()
     }
 

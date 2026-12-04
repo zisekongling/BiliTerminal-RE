@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 收藏夹排序条折成两行把列表顶下去（bug，用户报「收藏夹页面上方选择排序类型，如果超过一行变成两行按钮就会往下去」，并指定「通过缩小字体的方式」）**：
+  - **根因**：`res/layout/activity_simple_refresh.xml:180` 的 `sortBar` 三格（`sortFavTime` / `sortView` / `sortPubtime`）只有 `layout_width=0dp` + `layout_weight=1` + `textSize=@dimen/text_body`（12sp），既没有 `maxLines` 也没有自动缩字；窄屏（或系统字体放大）上「收藏时间」这类四字一折行，格子变成两行高 → `wrap_content` 的 `sortBar` 跟着长高，下面列表整体下移，顺带把 `SegmentedBarStyle` 那条 32dp 玻璃轨道撑破。
+  - **改法（沿用筛选条的老办法，不新增尺寸值）**：三格各补 `android:maxLines="1"`、`android:ellipsize="end"`、`app:autoSizeTextType="uniform"` + `app:autoSizeMaxTextSize="@dimen/text_body"`（12sp）+ `app:autoSizeMinTextSize="8sp"` + `app:autoSizeStepGranularity="1sp"`——放得下时仍是 12sp，放不下才逐级缩到 8sp 为止，不再折行。与 `filterBar`（`activity_simple_refresh.xml:112` 起，26.11.21 修反馈 #245 的那一套）完全同源；说明补在 `sortBar` 上方的注释 `:175-179`。
+  - **配套一处（共用的 `SegmentedBarStyle`）**：`ui/appearance/SegmentedBarStyle.kt` 的 `applyItem()` 会给选中格开 `paint.isFakeBoldText`（假粗体，`SegmentedBarStyle.kt:202`，为的是不顶掉 `FontStyle` 换过的字体），粗体让文字变宽，而自动缩字只在测量时重算；原来只 `invalidate()`，切到选中时字可能被截成「收藏时…」。现在补一次 `item.requestLayout()`，选中 / 取消选中后各重新量一遍，自动缩字跟着重算。影响面是所有用这套条形的页面（筛选条、排序条、Tab 组），只是每次切换多一次很轻的重新布局。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 40s**，373 套件 / 4051 用例 / 0 失败 0 错误 0 跳过，standard / coexist 两个 Debug 包均出。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BA（折出来的是不是真的变一行、不折时字号有没有被无端缩小，只能看画面）。
+
 - **26.12.04 搜索框回到 PR #48 之前的观感（改动，用户要求「全都回退」，在澄清卡上选定范围「只退搜索框这一层新样式，M3 其余改动全保留」）**：PR #48（aa790892）为手表端 M3 适配新增 `util/view/SearchFieldStyle.kt`，运行时用 surfaceContainerHigh 填充 + `search_field_radius`（24dp）圆角 + 聚焦态描边重画输入框，盖掉了布局里原有的 `background_searchbar`（solid #80242424 + 2dp #cc808080 描边 + `@dimen/card_round` 圆角），搜索页三个浮层也被改成同色圆角块。
   - **回退面（6 个文件）**：删 `SearchFieldStyle.kt`；`activity/search/SearchActivity.kt` 去 import 与 4 处调用（`apply(keywordInput)`、`applyResults(historyRecyclerview / suggestionsRecyclerview / historyClearButton)`）；`activity/settings/SettingMainActivity.kt`、`activity/video/BangumiActivity.kt` 各去 import 与 1 处调用；`res/layout/activity_bangumi.xml` 去掉 `bangumiSearchInput` 的 `minHeight="@dimen/row_height"` 与左右 12dp padding；`res/values/styles_m3_pages.xml` 删 `search_field_radius`（全仓仅 SearchFieldStyle 使用）。
   - **为什么删调用就够**：搜索页输入框与三个浮层的旧背景本来就写在 `activity_search.xml:93` / `:32` / `:53` / `:70`（`background_searchbar`、`background_searchhistory`），删掉覆盖即复原；设置页与番剧页的输入框本来**没有**显式 background，走主题 `editTextStyle`（`res/values/styles.xml:69` EditTextStyle / `:76` EditTextStyleLight，只设 textColor / textColorHint / 光标 / 高亮，不设背景），删掉调用就回到系统默认输入框——**没有**另补 `background_searchbar`，那会是 PR #48 之前并不存在的新样式。
