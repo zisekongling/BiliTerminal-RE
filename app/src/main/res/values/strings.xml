@@ -283,6 +283,7 @@
     <string name="at_hint">输入昵称或用户名</string>
     <string name="at_search">搜索</string>
     <string name="at_not_found">没找到这个人，换个关键字试试</string>
+    <string name="at_need_login">请先登录后再 @ 用户</string>
     <string name="btn_newline">换行</string>
     <string name="btn_send">发送</string>
     <string name="btn_setup_init">哔哩终端，启动！</string>

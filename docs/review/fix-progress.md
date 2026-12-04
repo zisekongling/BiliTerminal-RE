@@ -21,6 +21,7 @@
 - **26.12.04 写评论页多了「@ 提到用户」卡片（私有构建的功能，公开构建看不到）**：以前想 @ 人只能自己敲「@昵称」，敲出来的就是正文里的普通文字，和官方页面里点选出来的 @ 不是一回事。现在写评论页那一排卡片里多一张「@ 提到用户」：点它先输昵称，列出候选（「我的关注」「其他」分组），点谁就把「@昵称 」插到光标处；发送时只提交**正文里还留着的**那几个 @，删掉的自然不带。回复某条评论时进写评论页会自动把被回复的人记进来（正文照旧预填「回复 @昵称 :」，发送时一并带上对方）。
   - **两边怎么分**：这块的口径来自官方 H5，按 R10 算逆向产物，实现整块在 `private/src/main/java/com/RobinNotBad/BiliClient/feature/ReplyMentionFeature.kt`；公开仓只留门面 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt`（`replyMentionAvailable` / `onReplyCompose` / `pickReplyMention` / `replyMentionParams`，反射失败一律降级成「没有这个功能」）与写评论页的条件挂点。`app/src/main/java/com/RobinNotBad/BiliClient/api/ReplyApi.java` 的 7 参 `sendReplyDetailed` 只多接一个不透明的 `extraParams` 字符串、原样拼进请求体，公开仓里不出现参数名与格式。
   - **公开构建的表现**：`replyMentionAvailable()` 返回 false，卡片直接 GONE，页面与改造前完全一致（不发请求、不留空入口）。原先写在 `ReplyApi.java` 里的编码/过滤/昵称字符判定连同单测一起搬走，`ReplyApiMentionTest` 已删——守住「没有 `private/` 也能独立编译、单测全绿」。
+  - **两处补丁（26.12.04，私有仓 `fb1ca5b`）**：① 这张卡曾经「点了完全没反应」——弹窗对象建好了却漏调 `.show()`（输昵称、选人两处都漏），已补上；② 未登录时原本会一路把请求发出去、最后弹一句误导性的「网络错误」，现在先看本地登录态，未登录直接提示「请先登录后再 @ 用户」（文案 `at_need_login` 走公开仓 `strings.xml`），请求明确失败时也归到这一句上。
   - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（退出码 0），367 套件 / 4005 用例 / 0 失败 0 错误。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AQ。
 
