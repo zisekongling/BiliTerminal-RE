@@ -826,6 +826,8 @@ object UiText {
         "五彩斑斓" to R.string.settingtext_settinggroupactivity_031,
         "经典灰" to R.string.settingtext_settinggroupactivity_032,
         "经典终端" to R.string.settingtext_settinggroupactivity_033,
+        "Material 3" to R.string.ui_style_m3,
+        "经典" to R.string.ui_style_classic,
         "不支持 WOFF/WOFF2 网页字体，请选 TTF / OTF / TTC" to R.string.uitext_fontstyle_005,
         "不是可识别的字体文件（支持 TTF / OTF / TTC）" to R.string.uitext_fontstyle_006,
         "有追番更新了" to R.string.uitext_msgnotifier_008,

@@ -12,7 +12,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiScaleInput
-import com.google.android.material.materialswitch.MaterialSwitch
+import androidx.appcompat.widget.SwitchCompat
 
 class SetupUIActivity : BaseActivity() {
 
@@ -33,7 +33,7 @@ class SetupUIActivity : BaseActivity() {
         uiPaddingV = findViewById(R.id.ui_padding_vertical)
         uiPaddingV.setText(SharedPreferencesUtil.getInt("paddingV_percent", 0).toString())
 
-        val round = findViewById<MaterialSwitch>(R.id.switch_round)
+        val round = findViewById<SwitchCompat>(R.id.switch_round)
         round.isChecked = SharedPreferencesUtil.getBoolean("player_ui_round", false)
         round.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {

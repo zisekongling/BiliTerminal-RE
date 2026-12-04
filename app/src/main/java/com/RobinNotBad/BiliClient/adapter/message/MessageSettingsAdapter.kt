@@ -9,7 +9,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.message.MessageSettingItem
-import com.google.android.material.materialswitch.MaterialSwitch
+import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import androidx.appcompat.widget.SwitchCompat
 
 class MessageSettingsAdapter(
     private val context: Context,
@@ -31,6 +32,8 @@ class MessageSettingsAdapter(
             return ChooseHolder(view)
         } else {
             val view = LayoutInflater.from(context).inflate(R.layout.cell_setting_switch, parent, false)
+            // 经典风格下把 M3 开关换成旧开关（见 ClassicSwitchFactory 的说明）
+            ClassicSwitchFactory.applyTo(view)
             return SwitchHolder(view)
         }
     }
@@ -50,7 +53,7 @@ class MessageSettingsAdapter(
 
     class SwitchHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         lateinit var desc: TextView
-        lateinit var switchMaterial: MaterialSwitch
+        lateinit var switchMaterial: SwitchCompat
 
         init {
             desc = itemView.findViewById(R.id.setting_switch_desc)

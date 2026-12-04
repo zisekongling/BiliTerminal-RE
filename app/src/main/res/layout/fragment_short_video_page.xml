@@ -50,7 +50,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="@drawable/player_m3_control_surface"
+        android:background="?attr/playerControlSurface"
         android:paddingHorizontal="8dp"
         android:paddingVertical="4dp">
 
@@ -71,7 +71,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="32dp"
-        android:background="@drawable/player_m3_hint_surface"
+        android:background="?attr/playerHintSurface"
         android:gravity="center"
         android:paddingHorizontal="8dp"
         android:paddingVertical="2dp"
@@ -88,7 +88,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="@drawable/player_m3_control_surface"
+        android:background="?attr/playerControlSurface"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:orientation="vertical">

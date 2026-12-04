@@ -1,0 +1,73 @@
+package com.RobinNotBad.BiliClient.ui.appearance
+
+import android.app.Activity
+import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.UiText
+
+/**
+ * 外观模块：**界面风格**（整体观感的成套切换）。
+ *
+ * 与配色（[ColorScheme]）、明暗（[ColorMode]）、玻璃（[GlassStyle]）是正交的：
+ * 风格只决定「卡片 / 按钮 / 单选 / 开关长什么样、播放器控件长什么样」，
+ * 颜色仍由 7 套配色 + 明暗模式给。
+ *
+ * ## 为什么是列表而不是开关
+ * 以后要加「苹果风」之类的新风格，按下面的约定加一份样式定义就行，不用再动这个对象的结构：
+ * 1. 新建一个 `res/values/themes_<风格>.xml`，写该风格的样式与一个 [overlayResId] 对应的覆盖层；
+ * 2. 在 [VALUES] / [DISPLAY_NAMES] 各加一项，在 [overlayResId] 加一个分支；
+ * 3. 在 `strings.xml` 加一条文案（若显示名不用字面量）。
+ * 布局与页面代码一律不动——这是本模块存在的意义。
+ *
+ * ## 机制
+ * [applyTo] 在 `BaseActivity.onCreate` 里（`setTheme` 之后、[GlassStyle] 之前）对 Activity 主题
+ * `applyStyle(force = true)` 一次：覆盖层只替换 `materialCardViewStyle` / `materialButtonStyle` /
+ * `radioButtonStyle` / `switchStyle` 四个具体样式引用与一批播放器皮肤属性（见 `attrs_ui_style.xml`）。
+ * 默认的 Material 3 不叠任何覆盖层，`overlayResId` 返回 0。
+ *
+ * 开关控件本身的形状没法只靠样式换（MaterialSwitch 与旧 SwitchMaterial 是两个类），
+ * 经典风格下由 [ClassicSwitchFactory] 在内容视图挂上之后把控件换掉，见它的注释。
+ */
+object UiStyle {
+
+    const val KEY = SettingsKeys.UI_STYLE
+
+    /** Material 3（PR #48 起的观感），默认。 */
+    const val M3 = "m3"
+
+    /** 经典：PR #48 之前的观感。 */
+    const val CLASSIC = "classic"
+
+    const val DEFAULT = M3
+
+    /** 存进偏好里的取值，顺序即列表显示顺序。 */
+    val VALUES = listOf(M3, CLASSIC)
+
+    /** 列表里显示的档位名。 */
+    val DISPLAY_NAMES = listOf(UiText.of("Material 3"), UiText.of("经典"))
+
+    /** 把存档值规整到合法档位；不认识的值一律当默认。 */
+    fun normalize(value: String?): String = if (value != null && value in VALUES) value else DEFAULT
+
+    fun current(): String = normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
+
+    fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
+
+    /**
+     * 该风格对应的主题覆盖层；Material 3 没有覆盖层，返回 0。
+     *
+     * [light] 由调用方给：页面用 [ColorMode.isLight]；播放器与闪屏恒用暗色资源，必须显式传 false。
+     */
+    fun overlayResId(style: String = current(), light: Boolean = ColorMode.isLight()): Int {
+        if (!isClassic(style)) return 0
+        return if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
+        else R.style.ThemeOverlay_ReBili_UiStyle_Classic
+    }
+
+    /** 给 Activity 叠一次风格覆盖层（必须早于子类 setContentView）。 */
+    fun applyTo(activity: Activity, style: String = current(), light: Boolean = ColorMode.isLight()) {
+        val resId = overlayResId(style, light)
+        if (resId != 0) activity.theme.applyStyle(resId, true)
+    }
+}

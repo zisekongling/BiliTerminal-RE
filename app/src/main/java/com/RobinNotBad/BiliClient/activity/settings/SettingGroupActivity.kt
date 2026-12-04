@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
 import com.RobinNotBad.BiliClient.ui.appearance.FontStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
@@ -546,6 +547,20 @@ class SettingGroupActivity : RefreshListActivity() {
             if (oldValue != newValue) {
                 // 统一走外观门面的写入点（此前直接操作 SharedPreferences，绕过了单一入口）
                 AppearanceManager.setTheme(newValue)
+                recreate()
+            }
+        }
+        // 界面风格：整套观感的切换（Material 3 / 经典）。与上面的配色正交——风格定形状，配色定颜色。
+        listChoose(
+            getString(R.string.setting_index_ui_style),
+            getString(R.string.desc_setting_index_ui_style),
+            UiStyle.KEY,
+            UiStyle.DEFAULT,
+            UiStyle.DISPLAY_NAMES,
+            UiStyle.VALUES
+        ) { oldValue, newValue ->
+            if (oldValue != newValue) {
+                AppearanceManager.setUiStyle(newValue)
                 recreate()
             }
         }

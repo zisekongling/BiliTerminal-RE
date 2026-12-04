@@ -105,6 +105,8 @@ object SettingsKeys {
     // 配色沿用上面的 THEME，不另开 key（保持既有存档向前兼容）。
     /** 卡片圆角档位，见 `ui/appearance/CornerStyle`。 */
     const val UI_CORNER_RADIUS = "ui_corner_radius"
+    /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
+    const val UI_STYLE = "ui_style"
     /** 自定义字体（用户从文件管理器选的字体文件路径），见 `ui/appearance/FontStyle`。 */
     const val UI_FONT_PATH = "ui_font_path"
     /** 弥散光晕（页面背景的主题色光晕）开关，见 `ui/appearance/AmbientGlow`。 */

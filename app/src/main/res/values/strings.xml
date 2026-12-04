@@ -3478,6 +3478,12 @@
     <string name="desc_setting_index_ambient_glow">页面边缘的主题色光晕背景</string>
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
+    <string name="setting_index_ui_style">界面风格</string>
+    <string name="desc_setting_index_ui_style">Material 3 与经典两套外观，经典即 PR #48 之前的观感</string>
+    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
+    <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
+    <string name="ui_style_m3">Material 3</string>
+    <string name="ui_style_classic">经典</string>
     <string name="setting_index_glass_preset">玻璃质感预设</string>
     <string name="desc_setting_index_glass_preset">玻璃是主次分明、全部背景色还是全部主题色</string>
     <string name="setting_index_background_image">背景图</string>

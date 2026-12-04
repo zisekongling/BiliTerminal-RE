@@ -1,5 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 亮色模式的主题父类，见 values/themes_base.xml。 -->
+<!-- 亮色模式的主题父类，见 values/themes_base.xml。
+     播放器皮肤属性的默认值与暗色版完全一致：播放器恒用暗色控件，不跟随明暗模式。 -->
 <resources>
-    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Light.NoActionBar" />
+    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Light.NoActionBar">
+        <item name="playerVideoBackground">@color/player_m3_video_background</item>
+        <item name="playerOnSurface">@color/player_m3_on_surface</item>
+        <item name="playerOnSurfaceWeak">@color/player_m3_on_surface_weak</item>
+        <item name="playerOnSurfaceVariant">@color/player_m3_on_surface_variant</item>
+        <item name="playerShadow">@color/player_m3_shadow</item>
+        <item name="playerScrim">@color/player_m3_scrim</item>
+        <item name="playerScrimStrong">@color/player_m3_scrim_strong</item>
+        <item name="playerHintSurface">@drawable/player_m3_hint_surface</item>
+        <item name="playerControlSurface">@drawable/player_m3_control_surface</item>
+        <item name="playerPanelBackground">@drawable/player_m3_panel_background</item>
+        <item name="playerActionBackground">@drawable/player_m3_action_background</item>
+        <item name="playerCenterButton">@drawable/short_video_center_button_bg</item>
+        <item name="playerAvatarRing">@drawable/short_video_avatar_ring</item>
+        <item name="playerSurfaceContainer">@color/player_m3_surface_container</item>
+        <item name="playerSurfaceContainerHigh">@color/player_m3_surface_container_high</item>
+        <item name="playerOutlineVariant">@color/player_m3_outline_variant</item>
+    </style>
 </resources>

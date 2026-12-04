@@ -18,6 +18,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -215,7 +216,9 @@ class PlayerNewUiController(
         buttons.bringToFront()
 
         val playSize = playSizeDp().toFloat()
-        play.setBackgroundResource(R.drawable.short_video_center_button_bg)
+        // 中心播放键按界面风格取图（M3 半透明圆 / 经典那版），见 attrs_ui_style.xml
+        val playBackground = ThemeAttrs.drawableRes(activity, R.attr.playerCenterButton)
+        if (playBackground != 0) play.setBackgroundResource(playBackground)
         play.scaleType = ImageView.ScaleType.CENTER_INSIDE
         // 内边距取「热区减图标」的一半，放大后图标才跟着变大（手表 56-24 → 16，与设计稿一致）。
         val playPad = ((playSize - (if (round) 22f else spec.playIconSize)) / 2f).coerceAtLeast(0f)

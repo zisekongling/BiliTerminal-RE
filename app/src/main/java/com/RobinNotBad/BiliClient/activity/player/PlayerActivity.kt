@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
@@ -159,6 +160,7 @@ import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
@@ -1505,6 +1507,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
         val noSwipe = swipeSeekEnabled || !backKeyExitEnabled()
         setTheme(ColorScheme.themeResId(theme, noSwipe = noSwipe))
+        // 界面风格（Material 3 / 经典）：播放器恒暗色（ColorMode 的 forceDark 取上下文），故 light 固定
+        // false，与「颜色模式」无关；覆盖层换的是播放器皮肤属性与卡片/按钮样式，见 UiStyle。
+        UiStyle.applyTo(this, light = false)
         super.onCreate(savedInstanceState)
 
         // 「播放默认值 → 屏幕方向」：横屏/竖屏立即生效；「按视频分辨率选择」要先拿到视频宽高
@@ -2857,7 +2862,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         row.gravity = Gravity.CENTER
         row.isEnabled = enabled
         row.alpha = if (enabled) 1f else 0.6f
-        row.setBackgroundResource(R.drawable.player_m3_action_background)
+        // 按压态底色跟界面风格走：M3 取 player_m3_action_background，经典取 background_card_borderless
+        val actionBackground = ThemeAttrs.drawableRes(this, R.attr.playerActionBackground)
+        if (actionBackground != 0) row.setBackgroundResource(actionBackground)
         row.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             resources.getDimensionPixelSize(R.dimen.touch_min)

@@ -49,6 +49,8 @@ object AppearanceManager {
     data class Appearance(
         val themeKey: String,
         val colorMode: String,
+        /** 界面风格（[UiStyle.M3] / [UiStyle.CLASSIC]）。 */
+        val uiStyle: String,
         val cornerRadius: String,
         val fontPath: String,
         /** 自定义背景图绝对路径；空串 = 未设置（见 [BackgroundImage]）。 */
@@ -82,6 +84,7 @@ object AppearanceManager {
         // 用配色模块的读取入口而不是自己拼默认值，避免默认主题出现第二份定义。
         themeKey = ColorScheme.getCurrentThemeName(),
         colorMode = ColorMode.current(),
+        uiStyle = UiStyle.current(),
         cornerRadius = CornerStyle.current(),
         fontPath = FontStyle.currentPath(),
         backgroundPath = BackgroundImage.currentPath(),
@@ -112,6 +115,12 @@ object AppearanceManager {
     fun setColorMode(mode: String) {
         SharedPreferencesUtil.putStringSync(ColorMode.KEY, ColorMode.normalize(mode))
         ColorScheme.invalidateCache()
+        bumpVersion()
+    }
+
+    /** 写入界面风格（已规整到合法值）。风格在创建页面时决定，靠版本号让其它页面重建。 */
+    fun setUiStyle(value: String) {
+        SharedPreferencesUtil.putStringSync(UiStyle.KEY, UiStyle.normalize(value))
         bumpVersion()
     }
 

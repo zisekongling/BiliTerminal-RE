@@ -98,7 +98,7 @@
                 android:id="@+id/shortNewClock"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="11sp" />
 
             <ImageView
@@ -144,7 +144,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:maxLines="1"
-                    android:textColor="@color/player_m3_on_surface"
+                    android:textColor="?attr/playerOnSurface"
                     android:textSize="9sp" />
             </LinearLayout>
 
@@ -170,7 +170,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:maxLines="1"
-                    android:textColor="@color/player_m3_on_surface"
+                    android:textColor="?attr/playerOnSurface"
                     android:textSize="9sp" />
             </LinearLayout>
 
@@ -196,7 +196,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:maxLines="1"
-                    android:textColor="@color/player_m3_on_surface"
+                    android:textColor="?attr/playerOnSurface"
                     android:textSize="9sp" />
             </LinearLayout>
         </FrameLayout>
@@ -219,7 +219,7 @@
                 android:id="@+id/shortNewAvatar"
                 android:layout_width="22dp"
                 android:layout_height="22dp"
-                android:background="@drawable/short_video_avatar_ring"
+                android:background="?attr/playerAvatarRing"
                 android:contentDescription="@null"
                 android:importantForAccessibility="no"
                 android:padding="1dp"
@@ -232,7 +232,7 @@
                 android:layout_marginStart="6dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="11sp" />
 
             <!-- 「只看 TA」chip 的 ✕：普通 UP 行里隐藏，尺寸/间距由 ShortVideoNewUi 按规格重设。
@@ -255,7 +255,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/player_m3_on_surface"
+            android:textColor="?attr/playerOnSurface"
             android:textSize="12sp" />
 
         <TextView
@@ -263,7 +263,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
-            android:textColor="@color/player_m3_on_surface_variant"
+            android:textColor="?attr/playerOnSurfaceVariant"
             android:textSize="10sp" />
 
         <SeekBar
@@ -301,13 +301,13 @@
             android:id="@+id/shortNewMoreDim"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/player_m3_scrim_strong" />
+            android:background="?attr/playerScrimStrong" />
 
         <TextView
             android:id="@+id/shortNewMoreTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@color/player_m3_on_surface"
+            android:textColor="?attr/playerOnSurface"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -332,7 +332,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:textColor="@color/player_m3_on_surface_weak"
+            android:textColor="?attr/playerOnSurfaceWeak"
             android:textSize="9sp" />
     </FrameLayout>
 
@@ -376,7 +376,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
-                    android:textColor="@color/player_m3_on_surface"
+                    android:textColor="?attr/playerOnSurface"
                     android:textSize="13sp" />
             </LinearLayout>
 

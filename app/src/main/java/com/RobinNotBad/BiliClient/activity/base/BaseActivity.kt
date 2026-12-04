@@ -47,7 +47,9 @@ import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
+import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.AsyncLayoutInflaterX
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
@@ -165,6 +167,10 @@ open class BaseActivity : AppCompatActivity() {
         appliedAppearanceVersion = AppearanceManager.version()
 
         ColorScheme.applyWindowTheme(this)
+        // 界面风格：经典套把卡片 / 按钮 / 单选样式与播放器皮肤换成 PR #48 之前的取值。
+        // 必须叠在玻璃质感**之前**——玻璃预设是最外层的观感，仍要盖住卡片与按钮。
+        // Material 3（默认）不叠任何覆盖层，applyTo 直接 return。
+        UiStyle.applyTo(this)
         // 玻璃质感：给主题叠卡片 / 按钮的覆盖层，必须早于子类的 setContentView（关闭时直接 return）
         GlassStyle.applyTo(this)
 
@@ -844,6 +850,10 @@ open class BaseActivity : AppCompatActivity() {
     override fun onContentChanged() {
         super.onContentChanged()
         AppearanceApplier.applyToContentView(this)
+        // 经典风格下开关要换成旧控件：MaterialSwitch 与 SwitchMaterial 是两个类，样式换不了形状。
+        // 只能等内容视图 inflate 完再就地换（不能在 super.onCreate 之后装 LayoutInflater.Factory2，
+        // AppCompat 已经装过，再装会抛 IllegalStateException）。
+        ClassicSwitchFactory.applyTo(findViewById(android.R.id.content))
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
         applyUserPadding()

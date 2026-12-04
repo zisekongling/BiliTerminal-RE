@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「界面风格 = 经典」的 UP 头像外圈：PR #48 之前是白 40% 细环。
+     M3 版见 drawable/short_video_avatar_ring.xml；两者由 ?attr/playerAvatarRing 选。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <stroke
+        android:width="1dp"
+        android:color="#66FFFFFF" />
+</shape>

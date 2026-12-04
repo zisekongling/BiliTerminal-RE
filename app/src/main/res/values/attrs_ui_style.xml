@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放器皮肤属性：播放器布局与播放控件代码都读这些主题属性，而不是直接引用具体资源。
+     默认值（Material 3 那套）写在 values/themes_base.xml 与 values-notnight/themes_base.xml 的
+     Base.Theme.BiliTerminal 里；「界面风格」覆盖层（values/themes_ui_style.xml）再把它们换成经典取值。
+     ⚠️ 布局里一旦用 ?attr/ 引用，所有会 inflate 该布局的主题都必须定义它，否则 inflate 直接崩
+     （与 attrs_glass.xml 同一条约定）——所以默认值必须放在主题基座上，不能只写在覆盖层里。 -->
+<resources>
+    <!-- 播放器底色、视频层之上的文字与阴影。 -->
+    <attr name="playerVideoBackground" format="color|reference" />
+    <attr name="playerOnSurface" format="color" />
+    <attr name="playerOnSurfaceWeak" format="color" />
+    <attr name="playerOnSurfaceVariant" format="color" />
+    <attr name="playerShadow" format="color" />
+
+    <!-- 覆盖在视频上的暗幕。 -->
+    <attr name="playerScrim" format="color" />
+    <attr name="playerScrimStrong" format="color" />
+
+    <!-- 浮层底：提示条 / 控件条 / 页内面板 / 原生控件按压态。 -->
+    <attr name="playerHintSurface" format="reference" />
+    <attr name="playerControlSurface" format="color|reference" />
+    <attr name="playerPanelBackground" format="reference" />
+    <attr name="playerActionBackground" format="reference" />
+
+    <!-- 短视频页的中心播放键与 UP 头像外圈（两张 shape drawable，同样按风格换）。 -->
+    <attr name="playerCenterButton" format="reference" />
+    <attr name="playerAvatarRing" format="reference" />
+
+    <!-- 代码绘制的容器色与描边（PlayerM3Palette 读它们）。 -->
+    <attr name="playerSurfaceContainer" format="color" />
+    <attr name="playerSurfaceContainerHigh" format="color" />
+    <attr name="playerOutlineVariant" format="color" />
+</resources>

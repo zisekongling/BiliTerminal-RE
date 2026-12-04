@@ -15,6 +15,7 @@ class SettingsIndexCoverageTest {
         val required = listOf(
             "settingtext_settinggroupactivity_097" to "account",
             "appearance_background_pick" to "GROUP_APPEARANCE",
+            "setting_index_ui_style" to "GROUP_APPEARANCE",
             "btn_reset" to "\"layout\"",
             "btn_preview" to "\"layout\"",
             "setting_recommend_restore_hide" to "\"lab\""

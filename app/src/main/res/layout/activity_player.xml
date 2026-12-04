@@ -46,7 +46,7 @@
         android:id="@+id/audio_only_layout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/player_m3_video_background"
+        android:background="?attr/playerVideoBackground"
         android:visibility="gone">
 
         <LinearLayout
@@ -77,7 +77,7 @@
                 android:gravity="center"
                 android:maxWidth="220dp"
                 android:text="@string/text_activityplayer_08"
-                android:textColor="@color/player_m3_on_surface_weak"
+                android:textColor="?attr/playerOnSurfaceWeak"
                 android:textSize="11sp"
                 android:lineSpacingExtra="2dp" />
 
@@ -98,7 +98,7 @@
         android:layout_centerHorizontal="true"
         android:layout_marginBottom="76dp"
         android:alpha="0.8"
-        android:background="@drawable/player_m3_hint_surface"
+        android:background="?attr/playerHintSurface"
         android:gravity="center"
         android:paddingHorizontal="6dp"
         android:paddingVertical="3dp"
@@ -121,7 +121,7 @@
             android:layout_above="@id/bottom_control"
             android:layout_centerHorizontal="true"
             android:layout_marginBottom="6dp"
-            android:background="@drawable/player_m3_hint_surface"
+            android:background="?attr/playerHintSurface"
             android:gravity="center"
             android:orientation="horizontal"
             android:paddingHorizontal="14dp"
@@ -132,7 +132,7 @@
                 android:id="@+id/swipe_seek_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:shadowColor="@color/player_m3_shadow"
+                android:shadowColor="?attr/playerShadow"
                 android:shadowDx="1.0"
                 android:shadowDy="1.0"
                 android:shadowRadius="2.0"
@@ -169,7 +169,7 @@
             android:id="@+id/top"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/player_m3_control_surface"
+            android:background="?attr/playerControlSurface"
             android:paddingHorizontal="8dp"
             android:layout_alignParentTop="true">
 
@@ -214,7 +214,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentBottom="true"
-            android:background="@drawable/player_m3_control_surface"
+            android:background="?attr/playerControlSurface"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:orientation="vertical">
@@ -248,7 +248,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
-                android:background="@drawable/player_m3_hint_surface"
+                android:background="?attr/playerHintSurface"
                 android:scrollbars="none"
                 android:visibility="gone">
 
@@ -350,7 +350,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="28dp"
-                android:background="@drawable/player_m3_hint_surface"
+                android:background="?attr/playerHintSurface"
                 android:scrollbars="none"
                 android:visibility="gone">
 
@@ -399,13 +399,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:shadowColor="@color/player_m3_shadow"
+                android:shadowColor="?attr/playerShadow"
                 android:shadowDx="2.0"
                 android:shadowDy="0.0"
                 android:shadowRadius="3.0"
                 android:text="@string/a11y_activityloading_01"
                 android:textAlignment="center"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="10sp" />
 
             <TextView
@@ -413,13 +413,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:shadowColor="@color/player_m3_shadow"
+                android:shadowColor="?attr/playerShadow"
                 android:shadowDx="2.0"
                 android:shadowDy="0.0"
                 android:shadowRadius="3.0"
                 android:text="OwO"
                 android:textAlignment="center"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="10sp" />
 
         </LinearLayout>
@@ -428,7 +428,7 @@
             android:id="@+id/layout_speed"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/player_m3_scrim"
+            android:background="?attr/playerScrim"
             android:gravity="center"
             android:orientation="vertical"
             android:visibility="gone"
@@ -440,13 +440,13 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:shadowColor="@color/player_m3_shadow"
+                android:shadowColor="?attr/playerShadow"
                 android:shadowDx="2.0"
                 android:shadowDy="0.0"
                 android:shadowRadius="3.0"
                 android:text="@string/text_activityplayer_07"
                 android:textAlignment="center"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="14sp"
                 app:layout_constraintBottom_toTopOf="@+id/seekbar_speed" />
 
@@ -471,13 +471,13 @@
                 android:id="@+id/text_newspeed"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:shadowColor="@color/player_m3_shadow"
+                android:shadowColor="?attr/playerShadow"
                 android:shadowDx="2.0"
                 android:shadowDy="0.0"
                 android:shadowRadius="3.0"
                 android:text="1.0x"
                 android:textAlignment="center"
-                android:textColor="@color/player_m3_on_surface"
+                android:textColor="?attr/playerOnSurface"
                 android:textSize="14sp"
                 app:layout_constraintTop_toBottomOf="@id/seekbar_speed" />
 
@@ -492,7 +492,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_centerInParent="true"
-        android:shadowColor="@color/player_m3_shadow"
+        android:shadowColor="?attr/playerShadow"
         android:shadowDx="2.0"
         android:shadowDy="0.0"
         android:shadowRadius="3.0"
@@ -511,7 +511,7 @@
         android:id="@+id/layout_volume"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/player_m3_scrim"
+        android:background="?attr/playerScrim"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -522,12 +522,12 @@
             android:id="@+id/text_volume_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:shadowColor="@color/player_m3_shadow"
+            android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
             android:textAlignment="center"
-            android:textColor="@color/player_m3_on_surface"
+            android:textColor="?attr/playerOnSurface"
             android:textSize="14sp" />
 
         <SeekBar
@@ -548,12 +548,12 @@
             android:id="@+id/text_newvolume"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:shadowColor="@color/player_m3_shadow"
+            android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
             android:textAlignment="center"
-            android:textColor="@color/player_m3_on_surface"
+            android:textColor="?attr/playerOnSurface"
             android:textSize="14sp" />
     </LinearLayout>
 
@@ -561,7 +561,7 @@
         android:id="@+id/card_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@color/player_m3_scrim_strong"
+        android:background="?attr/playerScrimStrong"
         android:visibility="gone">
 
 
@@ -571,7 +571,7 @@
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:layout_marginHorizontal="6dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
             android:paddingVertical="4dp"
@@ -603,7 +603,7 @@
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:layout_marginHorizontal="6dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -626,7 +626,7 @@
                 android:maxLines="1"
                 android:singleLine="true"
                 android:textColor="?android:attr/textColorPrimary"
-                android:textColorHint="@color/player_m3_on_surface_weak" />
+                android:textColorHint="?attr/playerOnSurfaceWeak" />
 
             <Button
                 android:id="@+id/danmaku_send"
@@ -634,7 +634,7 @@
                 android:layout_height="@dimen/touch_min"
                 android:layout_marginHorizontal="6dp"
                 android:layout_marginBottom="6dp"
-                android:background="@drawable/player_m3_action_background"
+                android:background="?attr/playerActionBackground"
                 android:gravity="center"
                 android:text="@string/btn_send" />
 
@@ -653,7 +653,7 @@
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:layout_marginHorizontal="6dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -676,7 +676,7 @@
                 android:maxLines="1"
                 android:singleLine="true"
                 android:textColor="?android:attr/textColorPrimary"
-                android:textColorHint="@color/player_m3_on_surface_weak" />
+                android:textColorHint="?attr/playerOnSurfaceWeak" />
 
             <Button
                 android:id="@+id/jump_time_confirm"
@@ -684,7 +684,7 @@
                 android:layout_height="@dimen/touch_min"
                 android:layout_marginHorizontal="6dp"
                 android:layout_marginBottom="6dp"
-                android:background="@drawable/player_m3_action_background"
+                android:background="?attr/playerActionBackground"
                 android:gravity="center"
                 android:text="@string/btn_player_jump_time" />
 
@@ -702,7 +702,7 @@
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:layout_marginHorizontal="6dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
             android:paddingVertical="4dp"
@@ -731,7 +731,7 @@
             android:layout_alignParentBottom="true"
             android:layout_marginHorizontal="6dp"
             android:layout_marginBottom="56dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
             android:paddingVertical="4dp"
@@ -774,7 +774,7 @@
             android:layout_alignParentBottom="true"
             android:layout_marginHorizontal="6dp"
             android:layout_marginBottom="56dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
             android:paddingVertical="4dp"
@@ -804,7 +804,7 @@
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:layout_marginHorizontal="6dp"
-            android:background="@drawable/player_m3_panel_background"
+            android:background="?attr/playerPanelBackground"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
             android:paddingVertical="4dp"
@@ -1091,7 +1091,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:paddingVertical="5dp"
-            android:shadowColor="@color/player_m3_shadow"
+            android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
@@ -1113,7 +1113,7 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_seek_back"
             android:paddingVertical="5dp"
-            android:shadowColor="@color/player_m3_shadow"
+            android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
@@ -1128,7 +1128,7 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_seek_forward"
             android:paddingVertical="5dp"
-            android:shadowColor="@color/player_m3_shadow"
+            android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
@@ -1333,7 +1333,7 @@
             android:id="@+id/left_group_scroll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/player_m3_hint_surface"
+            android:background="?attr/playerHintSurface"
             android:scrollbars="none"
             android:visibility="gone">
 
