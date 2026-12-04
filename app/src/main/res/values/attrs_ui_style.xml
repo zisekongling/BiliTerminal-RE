@@ -30,4 +30,21 @@
     <attr name="playerSurfaceContainer" format="color" />
     <attr name="playerSurfaceContainerHigh" format="color" />
     <attr name="playerOutlineVariant" format="color" />
+
+    <!-- 文本字族与字距：TextAppearance.ReBili.* 的父样式是 Material 3 文本角色，
+         自带 sans-serif-medium 字族与非零字距（例如 TitleMedium 的 0.009375）。
+         TextAppearance 是按名字全局解析的静态资源，主题覆盖层没法重定义同名样式，
+         所以字族与字距改成在样式里引用这几个主题属性，由覆盖层换取值。
+
+         默认值（Material 3 那套，与父角色逐字相同）和播放器皮肤属性一样写在
+         Base.Theme.BiliTerminal 里；另外两类不走基座的主题（android:Theme.Black 的
+         NoSwipe 主题、ThemeOverlay.*.Dialog 弹窗覆盖层）也要有同样的默认值，
+         见 themes.xml 的 Theme.ReBili.NoSwipe 与 ThemeOverlay.ReBili.TextDefaults。 -->
+    <attr name="reBiliTypefaceMedium" format="string" />
+    <attr name="reBiliLetterSpacingTitleMedium" format="float" />
+    <attr name="reBiliLetterSpacingTitleSmall" format="float" />
+    <attr name="reBiliLetterSpacingBodyMedium" format="float" />
+    <attr name="reBiliLetterSpacingBodySmall" format="float" />
+    <attr name="reBiliLetterSpacingLabelMedium" format="float" />
+    <attr name="reBiliLetterSpacingLabelSmall" format="float" />
 </resources>

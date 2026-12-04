@@ -19,5 +19,15 @@
         <item name="playerSurfaceContainer">@color/player_m3_surface_container</item>
         <item name="playerSurfaceContainerHigh">@color/player_m3_surface_container_high</item>
         <item name="playerOutlineVariant">@color/player_m3_outline_variant</item>
+
+        <!-- 文本字族与字距的默认值（Material 3 那套）：与 TextAppearance.Material3.* 父角色逐字相同，
+             改这里等于改 Material 3 风格的文本观感，动之前先想清楚。 -->
+        <item name="reBiliTypefaceMedium">sans-serif-medium</item>
+        <item name="reBiliLetterSpacingTitleMedium">0.009375</item>
+        <item name="reBiliLetterSpacingTitleSmall">0.00714286</item>
+        <item name="reBiliLetterSpacingBodyMedium">0.01785714</item>
+        <item name="reBiliLetterSpacingBodySmall">0.03333333</item>
+        <item name="reBiliLetterSpacingLabelMedium">0.04166667</item>
+        <item name="reBiliLetterSpacingLabelSmall">0.04545455</item>
     </style>
 </resources>
