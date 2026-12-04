@@ -85,6 +85,16 @@
         <item name="playerSurfaceContainer">#DD262626</item>
         <item name="playerSurfaceContainerHigh">#DD262626</item>
         <item name="playerOutlineVariant">@color/divider_dark</item>
+
+        <!-- 文本：字族退回 sans-serif、字距归零，即 TextAppearance.ReBili.* 改前（PR #48 之前）的观感。
+             字重不在这里动：旧布局里该粗的地方各自写着 android:textStyle="bold"，那些声明还在。 -->
+        <item name="reBiliTypefaceMedium">sans-serif</item>
+        <item name="reBiliLetterSpacingTitleMedium">0</item>
+        <item name="reBiliLetterSpacingTitleSmall">0</item>
+        <item name="reBiliLetterSpacingBodyMedium">0</item>
+        <item name="reBiliLetterSpacingBodySmall">0</item>
+        <item name="reBiliLetterSpacingLabelMedium">0</item>
+        <item name="reBiliLetterSpacingLabelSmall">0</item>
     </style>
 
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Light" parent="ThemeOverlay.ReBili.UiStyle.Classic">
