@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="search_field_radius">24dp</dimen>
 
     <!-- 手表文本沿用紧凑字号，清除手机端文本角色的固定行高。 -->
     <style name="TextAppearance.ReBili.PageTitle" parent="TextAppearance.Material3.TitleMedium">
