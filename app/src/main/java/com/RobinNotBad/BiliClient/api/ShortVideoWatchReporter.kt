@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 
 /**
  * 短视频的观看行为上报：把「看了哪条、看了多久」报给服务端。
@@ -99,6 +100,9 @@ object ShortVideoWatchReporter {
             } catch (e: Exception) {
                 Logu.d(TAG, "短视频观看上报失败：${e.message}")
             }
+            // 历史记录只记「看了哪一条」，短视频还额外靠心跳把「看了多久」报上去。
+            // 只有私有构建有这条通道；公开构建里 OptionalFeatures 什么都不做。
+            OptionalFeatures.reportStoryWatchHeartbeat(reportAid, reportCid, progressSec)
         }
     }
 

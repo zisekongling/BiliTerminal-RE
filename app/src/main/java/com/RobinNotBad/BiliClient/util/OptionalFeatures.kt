@@ -591,6 +591,32 @@ object OptionalFeatures {
         ""
     }
 
+    /**
+     * 短视频取流参数交给私有侧覆盖三处取值（request_from / video_mode / network）。
+     *
+     * 公开构建里没有任何实现，参数表原样保留；表里其它字段与顺序都不动。
+     */
+    fun applyStoryFeedParams(params: MutableList<Pair<String, String>>, networkKind: String) {
+        try {
+            holder?.getMethod("storyFeedParams", MutableList::class.java, String::class.java)
+                ?.invoke(null, params, networkKind)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "applyStoryFeedParams failed: " + e.message)
+        }
+    }
+
+    /** 短视频播放进度心跳；公开构建里没有这条通道，直接什么也不做。 */
+    fun reportStoryWatchHeartbeat(aid: Long, cid: Long, playedSec: Long) {
+        try {
+            holder?.getMethod(
+                "storyWatchHeartbeat",
+                java.lang.Long.TYPE, java.lang.Long.TYPE, java.lang.Long.TYPE
+            )?.invoke(null, aid, cid, playedSec)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "reportStoryWatchHeartbeat failed: " + e.message)
+        }
+    }
+
     private fun invokeString(name: String): String? = try {
         holder?.getMethod(name)?.invoke(null) as? String
     } catch (e: Throwable) {
