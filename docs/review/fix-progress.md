@@ -18,6 +18,23 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 搜索框回到 PR #48 之前的观感（改动，用户要求「全都回退」，在澄清卡上选定范围「只退搜索框这一层新样式，M3 其余改动全保留」）**：PR #48（aa790892）为手表端 M3 适配新增 `util/view/SearchFieldStyle.kt`，运行时用 surfaceContainerHigh 填充 + `search_field_radius`（24dp）圆角 + 聚焦态描边重画输入框，盖掉了布局里原有的 `background_searchbar`（solid #80242424 + 2dp #cc808080 描边 + `@dimen/card_round` 圆角），搜索页三个浮层也被改成同色圆角块。
+  - **回退面（6 个文件）**：删 `SearchFieldStyle.kt`；`activity/search/SearchActivity.kt` 去 import 与 4 处调用（`apply(keywordInput)`、`applyResults(historyRecyclerview / suggestionsRecyclerview / historyClearButton)`）；`activity/settings/SettingMainActivity.kt`、`activity/video/BangumiActivity.kt` 各去 import 与 1 处调用；`res/layout/activity_bangumi.xml` 去掉 `bangumiSearchInput` 的 `minHeight="@dimen/row_height"` 与左右 12dp padding；`res/values/styles_m3_pages.xml` 删 `search_field_radius`（全仓仅 SearchFieldStyle 使用）。
+  - **为什么删调用就够**：搜索页输入框与三个浮层的旧背景本来就写在 `activity_search.xml:93` / `:32` / `:53` / `:70`（`background_searchbar`、`background_searchhistory`），删掉覆盖即复原；设置页与番剧页的输入框本来**没有**显式 background，走主题 `editTextStyle`（`res/values/styles.xml:69` EditTextStyle / `:76` EditTextStyleLight，只设 textColor / textColorHint / 光标 / 高亮，不设背景），删掉调用就回到系统默认输入框——**没有**另补 `background_searchbar`，那会是 PR #48 之前并不存在的新样式。
+  - **保留未动**：PR #48 的其余 M3 视觉（同一批 textAppearance、卡片、按钮、单选、开关、播放器皮肤）与「界面风格（Material 3 / 经典）」开关原样保留；`res/layout/fragment_user_video.xml:51` 一直用 `background_searchbar`、从来没套新样式，回退后与搜索页一致。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 1m 4s**，standard / coexist 两个 Debug 包均出、单测无失败；全仓 `grep -E "SearchFieldStyle|search_field_radius"` 已无残留。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AZ（三处搜索框的形状与聚焦态是否回到旧观感，只能看画面判断）；Debug 通用包已装到真机 GTJ0220A17004229。
+
+- **26.12.04 多 P / 合集缓存点不进视频详情（bug，用户报「部分情况下缓存不会携带视频信息以至于无法跳转到视频详情的bug」）**：
+  - **根因不是 meta 没写，而是写在了下一层**：多 P / 合集下载时 `DownloadService.startDownload(parent, child, …)` 把 `.video_meta.json` 写进分 P 子目录 `根/父/子/`，而缓存列表里的条目目录是 `根/父`（`util/CachePathResolver.kt` 类注释写明这个形状）。`LocalListActivity.readVideoMeta()` 按条目目录读，`VideoMetaManager.readMeta()` 遇文件不存在**不报错、直接 new 一个空 `VideoMeta`**，于是 `aid=0` → `viewVideoDetail()` 走「缺少视频信息，无法跳转详情页」。单 P 缓存的 meta 与目录同层，所以只有「一部分」跳不了。
+  - **为什么只能靠 aid**：详情页只接 `putExtra("aid", …)`，而 `model/VideoMeta.java` 里没有 bvid 字段，`LocalVideo.aid` 也是只写不读（`LocalListActivity.kt:581` 赋值、全仓无读取点）——aid 一丢就再没有别的身份可用。
+  - **改法（读侧借、写侧补，四处）**：① `util/VideoMetaManager.kt` 新增 `readEntryMeta(entryDir, pageNames)`——先按条目目录读，aid<=0 时遍历分 P 子目录借第一个 `aid>0`（**只借 aid 不借 cid**，否则 `updateDanmakuFor()` 会把第 1 页弹幕铺到每一页；`downloadType == video_pgc` 的番剧分集跳过，番剧本就不跳投稿详情）；② `activity/video/local/LocalListActivity.kt:2442` 的 `readVideoMeta()` 改调 `readEntryMeta(resolveVideoDir(...), video.pageList)`；③ `service/download/DownloadRepository.kt` 新增 `saveEntryAid(folder, aid)`（已有 aid 不覆盖）；④ `service/DownloadService.kt` 多 P 入队写完分 P 的 meta 后，给父目录补写一份只带 aid 的 meta（PGC 跳过），新下载的合集从源头就有 aid。单 P 分支与旧行为一字未改。
+  - **顺带解锁**：`缺少视频信息` 那四处判据共用同一个 `readVideoMeta()`，所以「切换分辨率」也一起好了；「更新弹幕」仍因 `cid=0` 被拦——这是有意的（合集没有统一的 cid，不能猜）。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/VideoMetaEntryTest.kt` 9 例——条目无 meta 时从分 P 借 aid 且 cid 仍 0、条目自有 aid 优先、PGC 不借、跨过 aid=0 的分 P 继续找、pageNames 为空 / null 等价 readMeta、分 P 目录不存在不抛、`saveEntryAid` 落盘可读回、已有 aid 不被覆盖、aid<=0 不建文件。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 1m 21s**，373 套件 / 4051 用例 / 0 失败 0 错误 0 跳过（新增 9 例 0.026s 全过），两个 flavor 的 Debug 包均出。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AY（真机点合集缓存卡片能否进详情、切换分辨率是否随之可用）。
+  - **已知边界**：条目目录与分 P 目录**都没有** meta 的旧缓存仍然 aid=0（下载任务表里还有 aid，本轮未做 DB 兜底）；番剧缓存的条目继续不借 aid。口径已记 `docs/architecture-map.md` §7.98。
+
 - **26.12.04 设置页图标整批换新（一级 12 分组 + 二级 34 行 + 播放器界面设置 6 行）（功能，用户要求「设置页那些旧图标也一起重新设计了吧」，并明确「二级设置里的图标也一起重新设计，菜单页能复用的直接复用」「先出预览别落地」，看完全部候选后回「做」）**：原图标是 iconfont 实心字形，同屏里深浅粗细不齐，且「高级与实验」与「开发者工具」共用同一枚烧瓶、「数据迁移」用的是「叠放屏 + 播放三角」（语义错）。
   - **做法**：沿用菜单那套生成链——`design/settings-icons/gen_icons.py` 定义一级 / 二级全部图标（24 网格、2.2 圆头描边，`REUSE` 直接取 `design/menu-icons/gen_icons.py` 的几何），`design/settings-icons/gen_android.py` 转成 VectorDrawable（`apply_refs.py` 负责按行替换 Kotlin 里的 `R.drawable.*`）。进版本库的只有 `app/src/main/res/drawable/icon_setting_*.xml`（40 个）+ 四处 Kotlin 的引用改动；`design/` 在 `.gitignore`，不进库。
   - **映射**：`SettingMainActivity.kt` 12 处 `addGroup` 首参（伪装与安全**保持原版** `icon_disguise`）；`SettingGroupActivity.kt` 34 处 `nav(...)`；`SettingPlayerUiActivity.kt` 8 处（`R.mipmap.morehide` → `icon_setting_group_box` 三处、进度条 / 在线人数 / 空白格 / 播放与暂停 / 选择播放器 / 恢复默认布局）；`SettingSkipActivity.kt:154` 标记类别 → `icon_menu_more`。二级里能用菜单页现成记号的直接复用（登录 / 菜单设置 / 搜索设置 / 评论区设置 / 管理源 / 屏蔽作者行 / 标记类别）。

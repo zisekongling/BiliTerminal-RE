@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util
 
 import com.RobinNotBad.BiliClient.model.VideoMeta
+import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import org.json.JSONObject
 import java.io.File
 
@@ -46,6 +47,47 @@ object VideoMetaManager {
         } catch (e: Exception) {
             VideoMeta()
         }
+    }
+
+    /**
+     * 按**缓存条目**读元数据：条目目录自己带着 aid 就用它，没有就从分 P 子目录里找一份补上。
+     *
+     * ## 为什么需要
+     *
+     * 多 P / 合集的元数据是写在**每个分 P 子目录**里的（`根/父/子/.video_meta.json`），
+     * 而缓存列表把整部合集当一个条目、条目目录是 `根/父`（见 [CachePathResolver] 的类注释：
+     * 「多 P 合集有子目录……缓存列表把整部合集当一个条目，它的目录是 <根>/<标题>」）。
+     * 这个父目录里从来没有元数据，于是 [readMeta] 返回一份空 meta、aid=0，
+     * 详情页那边只认 aid，于是弹「缺少视频信息，无法跳转详情页」——这就是「部分缓存跳不进详情」。
+     *
+     * ## 为什么只借 aid
+     *
+     * cid 是**每页自己的**。把它一起借过来会让「更新弹幕」把第 1 页的弹幕写进每一页
+     * （见 `LocalListActivity.updateDanmakuFor`：它只读一份条目 meta，然后对每页写同一个 danmakuUrl）。
+     * 所以这里 cid 保持条目自己那份（通常是 0），弹幕那条路继续因为 cid 缺失而不动，
+     * 与修复前一致，不会凭空换掉用户已有的弹幕文件。
+     *
+     * 番剧（[DownloadPathSpec.TYPE_VIDEO_PGC]）的分集 aid 指向的是「这一集」，拿去找投稿详情
+     * 只会打开一个不相干的页面，见到就跳过。
+     *
+     * @param entryDir 条目目录（单文件条目就是视频目录，多 P 是合集父目录）
+     * @param pageNames 多 P 的分 P 子目录名（[com.RobinNotBad.BiliClient.model.LocalVideo.pageList]）；
+     *        单文件条目为空，此时等同于 [readMeta]
+     */
+    @JvmStatic
+    fun readEntryMeta(entryDir: File, pageNames: Collection<String>?): VideoMeta {
+        val entry = readMeta(entryDir)
+        if (entry.aid > 0L || pageNames.isNullOrEmpty()) return entry
+
+        for (name in pageNames) {
+            if (name.isEmpty()) continue
+            val page = readMeta(File(entryDir, name))
+            if (page.aid <= 0L) continue
+            if (page.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC) continue
+            entry.aid = page.aid
+            break
+        }
+        return entry
     }
 
     /**

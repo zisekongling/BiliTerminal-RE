@@ -2440,7 +2440,9 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     private fun readVideoMeta(video: LocalVideo): VideoMeta {
-        return VideoMetaManager.readMeta(resolveVideoDir(rootOf(video), video))
+        // 多 P / 合集的元数据只在分 P 子目录里，条目目录（根/父）本身没有，直接 readMeta 只会拿到
+        // 一份 aid=0 的空 meta，于是详情页那边判「缺少视频信息」。所以这里按条目读，缺了就从分 P 借 aid。
+        return VideoMetaManager.readEntryMeta(resolveVideoDir(rootOf(video), video), video.pageList)
     }
 
     fun refresh() {

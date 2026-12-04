@@ -218,6 +218,29 @@ internal object DownloadRepository {
     }
 
     /**
+     * 给多 P / 合集的**条目目录**补一份只带 aid 的元数据。
+     *
+     * 多 P 的完整元数据写在每个分 P 子目录里（`根/父/子/.video_meta.json`），而缓存列表把
+     * 整部合集当成一个条目、条目目录是 `根/父`。这个目录此前没有任何元数据，于是读出来
+     * aid=0，点缓存卡片只会弹「缺少视频信息，无法跳转详情页」。写这一份之后，条目本身就有
+     * 了跳详情要用的 aid；分 P 那一份仍按原样保留。
+     *
+     * 只写 aid：cid 是每页自己的，写到条目上会让「更新弹幕」把第 1 页的弹幕铺到每一页；
+     * 已有 aid 时不覆盖（重下同一部合集不该改掉原本记下的那个）。
+     */
+    fun saveEntryAid(folder: File, aid: Long) {
+        try {
+            if (aid <= 0L) return
+            val meta = VideoMetaManager.readMeta(folder)
+            if (meta.aid > 0L) return
+            meta.aid = aid
+            VideoMetaManager.saveMeta(folder, meta)
+        } catch (e: Exception) {
+            Logu.e("saveEntryAid", "保存合集条目元数据失败: ${e.message}")
+        }
+    }
+
+    /**
      * 更新视频元数据中的画质列表（下载完成后回调）
      */
     fun updateVideoMetaQualityLists(folder: File, qnStrList: Array<String>?, qnValueList: IntArray?) {

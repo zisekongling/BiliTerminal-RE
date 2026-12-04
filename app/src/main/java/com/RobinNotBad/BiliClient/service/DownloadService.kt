@@ -417,6 +417,13 @@ class DownloadService : Service() {
                     // 保存完整视频元数据到 .video_meta.json
                     DownloadRepository.saveVideoMeta(path_page, child, aid, cid, qn, downloadType)
 
+                    // 合集条目目录（根/父）也留一份只带 aid 的元数据：缓存列表把整部合集当一个条目，
+                    // 它的目录就是这个父目录，没有 aid 就跳不了视频详情。番剧分集的 aid 指向的是
+                    // 「这一集」，拿去开投稿详情会落到不相干的页面，所以跳过。
+                    if (DownloadPathSpec.TYPE_VIDEO_PGC != downloadType) {
+                        path_page.parentFile?.let { DownloadRepository.saveEntryAid(it, aid) }
+                    }
+
                     val msg = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) BiliTerminal.context!!.getString(R.string.text_download_added_audio) else BiliTerminal.context!!.getString(R.string.text_download_added)
                     MsgUtil.showMsg(msg)
 

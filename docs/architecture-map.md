@@ -2576,6 +2576,15 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **一般化的教训**：往「会被多套风格共用」的页面上加控件时，**凡是会影响观感的行/列结构（有没有图标、几行文字、固定字号），都要走可以按风格分叉的代码路径，不要写死在布局里**；主题覆盖层只管样式引用与颜色，管不到布局结构。写死之后，风格切换只能回退一半，而且不会报错——只在屏幕上悄悄不对。
 - **同一坑的另一面**：`item_menu_destination.xml` 里若哪天加了 `?attr/xxx`，记得默认值要落在所有会 inflate 它的主题上（见 §7.96 坑 4）。
 
+### 7.98 缓存条目的 `.video_meta.json` 在「多 P / 合集」下落了一层：按条目目录读永远拿不到 aid（26.12.04）
+
+- **现象**：缓存列表里一部分条目点「详情」弹「缺少视频信息，无法跳转详情页」，另一部分正常；「切换分辨率」同样被拦。
+- **根因**：多 P / 合集的下载把 `.video_meta.json` 写进**分 P 子目录** `根/父/子/`（`service/DownloadService.kt` 多 P 入队那段），而缓存列表的条目目录是 `根/父`（`util/CachePathResolver.kt` 的类注释写明这个形状）。`LocalListActivity.readVideoMeta()` 按条目目录读；`VideoMetaManager.readMeta()` 在文件不存在时**不报错，返回一个空 `VideoMeta`**，于是 `aid=0`，上层只能提示「缺少视频信息」。单 P 缓存的 meta 与目录同层，所以只有「一部分」坏。
+- **为什么没有第二条路**：详情页只接 `aid`（`VideoInfoActivity` 读 `intent.getLongExtra("aid", …)`），`model/VideoMeta.java` 没有 bvid 字段，`LocalVideo.aid` 更是只写不读（`LocalListActivity.kt:581` 赋值，全仓无读取点）。aid 丢了就没有任何可跳转的身份。
+- **改法**：读侧 `VideoMetaManager.readEntryMeta(entryDir, pageNames)` 在条目目录没有 aid 时去分 P 子目录借（**只借 aid**——连带借 cid 会让 `updateDanmakuFor()` 把第 1 页弹幕写进每一页；`downloadType == "video_pgc"` 跳过，番剧不跳投稿详情）；写侧 `DownloadService` 多 P 入队后由 `DownloadRepository.saveEntryAid()` 给父目录补一份只带 aid 的 meta，新下载的合集从源头就有 aid。
+- **教训**：同一份 meta 有**两种读法**——「页目录」用于续播进度、画质（`LocalCacheScanner`、`LocalDurationStore`、`LocalPageChooseActivity`），「条目目录」用于详情跳转、弹幕、切换分辨率。以后新增读 meta 的入口，先问自己是「要这一页」还是「要这一部」；`readMeta` 的空对象兜底是静默的，读错层级不会报错，只会表现为「功能莫名其妙不可用」。
+- **剩余边界**：条目与分 P 目录**都没有** meta 的旧缓存仍为 aid=0（下载任务表 `aid` 列还在，本轮未做 DB 兜底）；`VideoMetaManager.updateVideoIds()` / `updateQuality()` 用 `FileUtil.getVideoDownloadPath() + 目录名` 拼路径、目录不在就静默 return，外置卷或改过根的缓存写不进去——这两个函数目前**零调用**，将来要用得先改成按真实目录写。
+
 ---
 
 ## 10. 动手前的检查清单
