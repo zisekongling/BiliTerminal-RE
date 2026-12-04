@@ -1,6 +1,8 @@
 package com.RobinNotBad.BiliClient.activity.user.subscription
 
 import android.os.Bundle
+import android.util.Log
+import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -10,8 +12,12 @@ import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SubscriptionPillPolicy
 import com.RobinNotBad.BiliClient.util.TerminalContext
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
+import com.RobinNotBad.BiliClient.util.view.TopbarActions
 
 /**
  * 订阅的合集详情：一个 season_id 下的视频列表。
@@ -27,6 +33,10 @@ import com.RobinNotBad.BiliClient.util.subscriptionErrorText
  * 上次那一集。现在与 UP 主合集详情页同一套口径——点开哪一集就记哪一集，重新进来时标题前标
  * 「[上次看到]」并滚到那一行。记录键带订阅专用的前缀（见 [CollectionResumeStore.keyForSubscription]），
  * 免得与 ugc_season.id 数值相同时互相读串。
+ *
+ * <p>顶栏订阅胶囊（反馈：我的订阅 → 点进合集，顶栏空着没有「已订阅」）：订阅列表里绝大多数
+ * 条目是合集而不是收藏夹，用户点进来的其实是这一页——而这一页原来只有列表、没有任何订阅入口，
+ * 与收藏夹页（media_id 那条路）不一致。现在两页同一套口径，见 [setupSubscribeBar]。
  */
 class SubSeasonDetailActivity : RefreshListActivity() {
 
@@ -34,6 +44,12 @@ class SubSeasonDetailActivity : RefreshListActivity() {
     private var videoList = ArrayList<VideoCard>()
     private var seasonId = 0L
     private var total = 0
+
+    /** 顶栏的订阅胶囊；null 表示这一页不给入口（未登录或 seasonId 无效）。 */
+    private var subToggle: TextView? = null
+
+    /** 当前是否已订阅这个合集；查不到状态时为 false——显示「订阅」，点击时由服务端二次校验。 */
+    private var isSubscribed = false
 
     /** 当前画着「[上次看到]」的那一条 aid；0 表示没有。用来判断回前台时目标有没有变。 */
     private var resumeAid = 0L
@@ -55,6 +71,7 @@ class SubSeasonDetailActivity : RefreshListActivity() {
         setOnEmptyRetry { loadFirstPage() }
         setOnRefreshListener { loadFirstPage() }
         setOnLoadMoreListener { continueLoading(it) }
+        setupSubscribeBar()
         loadFirstPage()
     }
 
@@ -74,6 +91,107 @@ class SubSeasonDetailActivity : RefreshListActivity() {
         adapter?.resumeAid = target
         adapter?.notifyDataSetChanged()
         scrollToResumePosition()
+    }
+
+    /**
+     * 顶栏的订阅胶囊，与收藏夹页（[com.RobinNotBad.BiliClient.activity.user.favorite.FavoriteVideoListActivity]）
+     * 同一套口径。
+     *
+     * <p>显隐只由 [SubscriptionPillPolicy.shouldShowPill] 决定：未登录、seasonId 无效才不给入口。
+     * **状态查不到不藏胶囊**（26.12.04 收藏夹页那轮的口径）——退回「订阅」态让用户点一下拿服务端
+     * 提示，比顶栏空着好；位置与圆屏/方屏差异全部交给 [TopbarActions]。
+     */
+    private fun setupSubscribeBar() {
+        val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
+        if (!SubscriptionPillPolicy.shouldShowPill(seasonId, mid)) {
+            Log.i("SubscribeBar", "不显示订阅入口：seasonId=$seasonId mid=$mid")
+            return
+        }
+
+        subToggle = findViewById<TextView>(R.id.btn_sub).also { pill ->
+            pill.text = getString(R.string.text_sub_toggle_loading)
+            TopbarActions.showPill(this, pill) { onToggleSubscribe() }
+        }
+
+        CenterThreadPool.run {
+            try {
+                val res = SubscriptionApi.getSeasonFavState(seasonId)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    isSubscribed = SubscriptionPillPolicy.isSubscribed(res.first, res.second)
+                    if (res.first != 0) {
+                        Log.w(
+                            "SubscribeBar",
+                            "合集订阅状态查询失败 code=${res.first} seasonId=$seasonId"
+                        )
+                    }
+                    updateSubToggle()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Log.w("SubscribeBar", "合集订阅状态查询异常 seasonId=$seasonId", e)
+                    isSubscribed = false
+                    updateSubToggle()
+                }
+            }
+        }
+    }
+
+    private fun updateSubToggle() {
+        TopbarActions.setSubscribed(this, subToggle, isSubscribed)
+    }
+
+    private fun onToggleSubscribe() {
+        if (isSubscribed) {
+            TerminalDialog.confirm(
+                context = this,
+                title = getString(R.string.pagename_dialog),
+                message = getString(R.string.msg_sub_confirm_unsub_season),
+                onConfirm = { doSubscribeAction(false) }
+            ).show()
+        } else {
+            doSubscribeAction(true)
+        }
+    }
+
+    /**
+     * 订阅 / 取消订阅这个合集。
+     *
+     * <p>取消成功后**不关掉这一页**：用户可能只是想退订再接着看这个合集的视频，直接退出会把人
+     * 踢回订阅列表，还会丢掉「上次看到」的滚动位置。订阅列表下次刷新时自然就不再有这一条。
+     */
+    private fun doSubscribeAction(subscribe: Boolean) {
+        val toggle = subToggle ?: return
+        toggle.isEnabled = false
+        CenterThreadPool.run {
+            try {
+                val code = if (subscribe) {
+                    SubscriptionApi.subscribeSeason(seasonId)
+                } else {
+                    SubscriptionApi.cancelSeasonSubscription(seasonId)
+                }
+                runOnUiThread {
+                    toggle.isEnabled = true
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (code == 0) {
+                        isSubscribed = subscribe
+                        updateSubToggle()
+                        MsgUtil.showMsg(
+                            getString(
+                                if (subscribe) R.string.msg_sub_subscribed
+                                else R.string.msg_subscription_cancelled
+                            )
+                        )
+                    } else {
+                        MsgUtil.showMsg(subscriptionErrorText(code))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toggle.isEnabled = true }
+                report(e)
+            }
+        }
     }
 
     private fun loadFirstPage() {
