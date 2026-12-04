@@ -360,6 +360,11 @@ object SettingsIndex {
             text(R.string.setting_index_ui_style_keywords)
         ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_ui_style)) }
         list += Entry(
+            text(R.string.setting_index_menu_style),
+            text(R.string.desc_setting_index_menu_style),
+            text(R.string.setting_index_menu_style_keywords)
+        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_menu_style)) }
+        list += Entry(
             text(R.string.settingtext_settinggroupactivity_035),
             text(R.string.settingtext_settingsindex_016)
         ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_035)) }

@@ -2566,6 +2566,14 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **加新风格（C5 约定）**：新建一个 `values/themes_<风格>.xml`（样式 + 覆盖层）→ `UiStyle` 里加常量、显示名、`overlayResId()` 分支 → `strings.xml` 一条文案；布局与页面代码一律不动（开关类若有差异，在 `ClassicSwitchFactory` 里按风格判断；注意 `SwitchMaterial` 的 defStyleAttr 是 `switchMaterialStyle` 而不是 appcompat 的 `switchStyle`，经典覆盖层里那条 `switchStyle` 对它不起作用——PR #48 之前的布局同样不带 `style`、同样读 `switchMaterialStyle`，所以裸构造正好复现旧观感）。
 - **已知边界**：文字样式（`TextAppearance.ReBili.*`，parent 是 `TextAppearance.Material3.*`）两套风格共用，字号与颜色一致、仅字重/字距沿用 M3；`activity_setting_search` 等页面的 5 个开关、`cell_setting_switch` 都在钩子覆盖范围内，`SettingsAdapter` 的控件类型已放宽到 `SwitchCompat`。
 
+### 7.97 主题覆盖层换不掉「布局字面量」：写进 XML 的图标与字号，切回经典时不会跟着回去（26.12.04）
+
+- **现象**：加好界面风格（§7.96）后切到「经典」，卡片、按钮、单选、开关、播放器全回去了，唯独**菜单页没有回退**——菜单行还是「左侧图标 + 右侧小字」。
+- **根因**：主题覆盖层只能替换**样式引用**（`materialButtonStyle` 这类），换不掉**布局文件里写死的东西**。PR #48 给菜单行新建了 `app/src/main/res/layout/item_menu_destination.xml`，里面直接写了 `app:icon` 的容纳位置与 `android:textAppearance="?attr/textAppearanceLabelLarge"`（M3 字号）；`MenuActivity.navigationRow()` 又固定调用 `setIconResource(...)`。这两处都不经过主题，所以覆盖层再怎么换按钮样式，行里仍然有图标。
+- **改法（行结构交给页面代码判）**：新增 `ui/appearance/MenuStyle.kt`（键 `SettingsKeys.MENU_STYLE`，值 `follow` 默认 / `icon` / `text`），`resolve(style, uiStyle)` 只返回 `ICON` 或 `TEXT`——`follow` 时按 `UiStyle.isClassic(uiStyle)` 决定，显式档位不被界面风格改写。页面侧只有一处判断：`MenuActivity.menuRow(icon)` 图标行走 `navigationRow(icon)`、纯文字走裸 `MaterialButton(this)`（形状配色仍由 `materialButtonStyle` 管，经典覆盖层会换回 PR #48 之前那套按钮）。
+- **一般化的教训**：往「会被多套风格共用」的页面上加控件时，**凡是会影响观感的行/列结构（有没有图标、几行文字、固定字号），都要走可以按风格分叉的代码路径，不要写死在布局里**；主题覆盖层只管样式引用与颜色，管不到布局结构。写死之后，风格切换只能回退一半，而且不会报错——只在屏幕上悄悄不对。
+- **同一坑的另一面**：`item_menu_destination.xml` 里若哪天加了 `?attr/xxx`，记得默认值要落在所有会 inflate 它的主题上（见 §7.96 坑 4）。
+
 ---
 
 ## 10. 动手前的检查清单

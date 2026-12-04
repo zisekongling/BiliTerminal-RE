@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
 import com.RobinNotBad.BiliClient.ui.appearance.FontStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
+import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
@@ -561,6 +562,21 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { oldValue, newValue ->
             if (oldValue != newValue) {
                 AppearanceManager.setUiStyle(newValue)
+                recreate()
+            }
+        }
+        // 菜单样式：菜单页每一行的结构（图标行 / 纯文字）。界面风格只换样式引用、换不掉行结构
+        // （PR #48 的图标与 M3 字号写在布局字面量里），所以给它单独一档；默认跟随界面风格。
+        listChoose(
+            getString(R.string.setting_index_menu_style),
+            getString(R.string.desc_setting_index_menu_style),
+            MenuStyle.KEY,
+            MenuStyle.DEFAULT,
+            MenuStyle.DISPLAY_NAMES,
+            MenuStyle.VALUES
+        ) { oldValue, newValue ->
+            if (oldValue != newValue) {
+                AppearanceManager.setMenuStyle(newValue)
                 recreate()
             }
         }

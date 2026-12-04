@@ -51,6 +51,8 @@ object AppearanceManager {
         val colorMode: String,
         /** 界面风格（[UiStyle.M3] / [UiStyle.CLASSIC]）。 */
         val uiStyle: String,
+        /** 菜单样式（[MenuStyle.FOLLOW] / [MenuStyle.ICON] / [MenuStyle.TEXT]）。 */
+        val menuStyle: String,
         val cornerRadius: String,
         val fontPath: String,
         /** 自定义背景图绝对路径；空串 = 未设置（见 [BackgroundImage]）。 */
@@ -85,6 +87,7 @@ object AppearanceManager {
         themeKey = ColorScheme.getCurrentThemeName(),
         colorMode = ColorMode.current(),
         uiStyle = UiStyle.current(),
+        menuStyle = MenuStyle.current(),
         cornerRadius = CornerStyle.current(),
         fontPath = FontStyle.currentPath(),
         backgroundPath = BackgroundImage.currentPath(),
@@ -121,6 +124,12 @@ object AppearanceManager {
     /** 写入界面风格（已规整到合法值）。风格在创建页面时决定，靠版本号让其它页面重建。 */
     fun setUiStyle(value: String) {
         SharedPreferencesUtil.putStringSync(UiStyle.KEY, UiStyle.normalize(value))
+        bumpVersion()
+    }
+
+    /** 写入菜单样式（已规整到合法值）。菜单行在每次进页面时重建，靠版本号让其它页面一起跟上。 */
+    fun setMenuStyle(value: String) {
+        SharedPreferencesUtil.putStringSync(MenuStyle.KEY, MenuStyle.normalize(value))
         bumpVersion()
     }
 
