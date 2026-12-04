@@ -667,9 +667,11 @@ class ReplyAdapter(
                 intent.putExtra("parent", if (noParent) root else reply.rpid)
                 intent.putExtra("replyType", replyType)
                 intent.putExtra("pos", realPosition)
-                if (root != 0L && !noParent)
+                if (root != 0L && !noParent) {
                     intent.putExtra("parentSender", reply.sender!!.name)
-                else
+                    // 回复谁就该 @ 谁：带上对方 mid，写评论页才提交得出真提及
+                    intent.putExtra("parentSenderMid", reply.sender!!.mid)
+                } else
                     intent.putExtra("parentSender", "")
                 context.startActivity(intent)
             }

@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.TextInsertion
 import com.google.android.material.card.MaterialCardView
@@ -149,6 +150,7 @@ class WriteReplyActivity : BaseActivity() {
         val parent = intent.getLongExtra("parent", 0)
         val replyType = intent.getIntExtra("replyType", ReplyApi.REPLY_TYPE_VIDEO)
         val parentSender = intent.getStringExtra("parentSender")
+        val parentSenderMid = intent.getLongExtra("parentSenderMid", 0L)
         val pos = intent.getIntExtra("pos", -1)
         privateUid = intent.getLongExtra(EXTRA_PRIVATE_UID, 0L)
 
@@ -168,8 +170,11 @@ class WriteReplyActivity : BaseActivity() {
         }
 
         if (parentSender != null && parentSender.isNotEmpty()) {
+            // 回复某人本来就该是一条真 @：正文形态与提交参数都由可选功能负责（见 onReplyCompose），
+            // 公开构建里没有这套功能，就只留一句普通文字
             editText.setText("回复 @$parentSender :")
             editText.setSelection(editText.text.length)
+            OptionalFeatures.onReplyCompose(this)
         }
 
         send.setOnClickListener {
@@ -192,6 +197,8 @@ class WriteReplyActivity : BaseActivity() {
                 CenterThreadPool.run {
                     try {
                         val text = editText.text.toString()
+                        // 附加参数（例如 @ 提及）由可选功能按正文算出：公开构建里恒为空串
+                        val extraParams = OptionalFeatures.replyMentionParams(this@WriteReplyActivity, text)
                         if (text.isEmpty() && imageList.isEmpty()) {
                             runOnUiThread { MsgUtil.showMsg(UiText.of("还没输入内容呢~")) }
                             return@run
@@ -205,7 +212,9 @@ class WriteReplyActivity : BaseActivity() {
                         runOnUiThread { MsgUtil.showMsg(UiText.of("正在发送…")) }
                         try {
                             val pictures = buildPictures()
-                            val result = ReplyApi.sendReplyDetailed(oid, rpid, parent, text, replyType, pictures)
+                            val result = ReplyApi.sendReplyDetailed(
+                                oid, rpid, parent, text, replyType, pictures, extraParams
+                            )
                             val resultReply = result.reply
 
                             if (result.code == 0) {
@@ -268,6 +277,12 @@ class WriteReplyActivity : BaseActivity() {
             val business = if (isPrivateMsg) EmoteApi.BUSINESS_IM else EmoteApi.BUSINESS_REPLY
             emoteLauncher.launch(Intent(this, EmoteActivity::class.java).putExtra("from", business))
         }
+
+        // 私信没有「评论 @」这回事；公开构建里也没有这套功能，两种情况都不露这张卡
+        val atEntry = findViewById<android.view.View>(R.id.at)
+        if (isPrivateMsg || !OptionalFeatures.replyMentionAvailable()) {
+            atEntry.visibility = android.view.View.GONE
+        } else atEntry.setOnClickListener { OptionalFeatures.pickReplyMention(this, editText) }
 
         // 图片评论只对「一级评论」开放：B 站的楼中楼回复（root/parent 非 0）不支持 pictures 参数，
         // 传了也会被服务端忽略。早先这里的图片入口对楼中楼同样显示，用户选图、等压缩上传、
