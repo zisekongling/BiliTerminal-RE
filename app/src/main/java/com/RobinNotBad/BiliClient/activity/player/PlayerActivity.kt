@@ -790,6 +790,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var hasAudioFocus: Boolean = false
     /** 焦点回调实例；abandon 必须传同一个实例，所以缓存下来，销毁/放弃后置空。 */
     private var audioFocusListener: AudioManager.OnAudioFocusChangeListener? = null
+    /**
+     * 这次暂停属于「短暂让路」（`LOSS_TRANSIENT`：来电、导航、输入法语音输入），
+     * 拿回焦点后要自动续播。见 [AudioFocusPolicy.Action.PAUSE_AND_RESUME_ON_GAIN] 与反馈 #411。
+     */
+    private var resumeOnFocusGain: Boolean = false
 
     private var scaleGestureDetector: ScaleGestureDetector? = null
     private var scaleGestureListener: ViewScaleGestureListener? = null
@@ -5787,7 +5792,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         refreshZoomIcon()
     }
 
-    private fun playerPause() {
+    /**
+     * 暂停播放。
+     *
+     * [abandonFocus] 传 false 时**保留音频焦点请求**：`LOSS_TRANSIENT`（来电、导航播报、
+     * 输入法语音输入）只是「短暂借用」，一旦放弃焦点，listener 就被注销，对方的 `GAIN`
+     * 再也送不到本应用——表现就是暂停后永远不会自己恢复（反馈 #411）。
+     * 用户主动暂停、长期占用 `LOSS`、切后台暂停仍然会放弃焦点。
+     */
+    private fun playerPause(abandonFocus: Boolean = true) {
         isPlaying = false
         if (ijkPlayer != null && isPrepared) {
             ijkPlayer!!.pause()
@@ -5802,15 +5815,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
             updateMediaSessionPlaybackState()
         }
-        // 主动暂停（用户点暂停 / 来电让路 / 切后台暂停）后不再占着焦点，
+        // 主动暂停（用户点暂停 / 长期被占 / 切后台暂停）后不再占着焦点，
         // 否则别的应用起播时会被系统判成「两个应用同时出声」。
-        abandonAudioFocus()
+        // 短暂让路（abandonFocus = false）例外：listener 必须留着才收得到 GAIN。
+        if (abandonFocus) {
+            resumeOnFocusGain = false
+            abandonAudioFocus()
+        }
     }
 
     private fun playerResume() {
         // 恢复播放前重新申请焦点（暂停时已放弃）；被拒绝也照常播，
         // 焦点只决定「别人出声时我们让不让路」，不该成为播放的前置条件。
         requestAudioFocusForPlayback()
+        // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
+        resumeOnFocusGain = false
         isPlaying = true
         if (ijkPlayer != null && isPrepared) {
             ijkPlayer!!.start()
@@ -5855,13 +5874,44 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
-     * 焦点变化：`LOSS` / `LOSS_TRANSIENT` 暂停且**不自动续播**；`CAN_DUCK` 不处理（见策略类注释）。
+     * 焦点变化。
+     *
+     * - `LOSS`：长期被占（例如用户切去别的音乐 App），暂停并放弃焦点，不自动续播；
+     * - `LOSS_TRANSIENT`：短暂让路（来电、导航播报、**输入法语音输入**），暂停但保留焦点，
+     *   收到 `GAIN` 后自动续播；这期间用户自己点过播放/暂停的，标记会被清掉，不会硬续播；
+     * - `GAIN`：拿回焦点，按 [resumeOnFocusGain] 决定续不续；
+     * - `LOSS_TRANSIENT_CAN_DUCK`：不处理（见 [AudioFocusPolicy] 注释）。
+     *
      * 回调在主线程（request 也是在主线程发起的）。
      */
     private fun handleAudioFocusChange(change: Int) {
+        if (change == AudioFocusPolicy.GAIN) {
+            // 短暂让路结束：系统把焦点还回来了
+            hasAudioFocus = true
+            val resume = resumeOnFocusGain
+            resumeOnFocusGain = false
+            audioDiagLog("focus-gain")
+            if (!resume) return
+            runOnUiThread {
+                if (destroyed || isFinishing) return@runOnUiThread
+                if (!isPlaying) playerResume()
+            }
+            return
+        }
         if (!AudioFocusPolicy.shouldPause(change)) return
+        val transient = AudioFocusPolicy.shouldResumeOnGain(change)
+        audioDiagLog(if (transient) "focus-loss-transient" else "focus-loss")
+        if (transient) {
+            // 短暂让路：**不放弃焦点**（放弃就收不到 GAIN 了），记下「回来要续播」
+            resumeOnFocusGain = isPlaying
+            runOnUiThread {
+                if (destroyed || isFinishing) return@runOnUiThread
+                if (isPlaying) playerPause(abandonFocus = false)
+            }
+            return
+        }
         hasAudioFocus = false
-        audioDiagLog("focus-loss")
+        resumeOnFocusGain = false
         runOnUiThread {
             if (destroyed || isFinishing) return@runOnUiThread
             if (isPlaying) playerPause()

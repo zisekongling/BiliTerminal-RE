@@ -34,28 +34,45 @@ object AudioFocusPolicy {
         NONE,
 
         /** 暂停播放，且拿回焦点后**不自动续播**（交给用户决定）。 */
-        PAUSE
+        PAUSE,
+
+        /**
+         * 暂停播放，但**保留焦点请求**，拿回焦点（`GAIN`）后自动续播。
+         *
+         * 用于 `LOSS_TRANSIENT`：来电、导航播报、输入法语音识别这类「短暂借用一下」的占用。
+         * 这里必须和 [PAUSE] 分开——[PAUSE] 那条路会 `abandonAudioFocus()`，listener 一注销，
+         * 对方的 `GAIN` 就再也送不到本应用，「暂停后自动续播」根本无从谈起。
+         */
+        PAUSE_AND_RESUME_ON_GAIN
     }
 
     /**
      * 焦点变化 → 播放器动作。
      *
-     * - `LOSS`（别的应用长期占用，例如打开音乐 App）：暂停；
-     * - `LOSS_TRANSIENT`（来电、导航播报等短暂占用）：同样暂停，且拿回焦点后不自动续播——
-     *   用户可能已经离开播放页，凭空出声比「需要再点一下播放」更打扰；
+     * - `LOSS`（别的应用长期占用，例如打开音乐 App）：暂停，且不自动续播；
+     * - `LOSS_TRANSIENT`（来电、导航播报、输入法语音输入这类短暂占用）：暂停，但保留焦点，
+     *   拿回焦点后自动续播。反馈 #411「直播里用语音输入发弹幕，直播就停了」正落在这一支：
+     *   旧实现这里也走「暂停 + 放弃焦点」，listener 被注销，语音结束后的 `GAIN` 收不到，
+     *   直播就停在暂停态、再也不会自己回来；
      * - `LOSS_TRANSIENT_CAN_DUCK`：**不 duck**。本项目的音量是 ijk 软件增益，
      *   临时压低再恢复需要另存一份用户增益、并在 GAIN 时还原，容易和用户手调增益打架；
      *   手表上提示音很短，保持原音量播完更稳。
      */
     @JvmStatic
     fun actionFor(change: Int): Action = when (change) {
-        LOSS, LOSS_TRANSIENT -> Action.PAUSE
+        LOSS -> Action.PAUSE
+        LOSS_TRANSIENT -> Action.PAUSE_AND_RESUME_ON_GAIN
         else -> Action.NONE
     }
 
-    /** 是否应当因焦点变化暂停。 */
+    /** 是否应当因焦点变化暂停（两种暂停都算）。 */
     @JvmStatic
-    fun shouldPause(change: Int): Boolean = actionFor(change) == Action.PAUSE
+    fun shouldPause(change: Int): Boolean = actionFor(change) != Action.NONE
+
+    /** 这次暂停是否属于「短暂让路」——拿回焦点后要自动续播。 */
+    @JvmStatic
+    fun shouldResumeOnGain(change: Int): Boolean =
+        actionFor(change) == Action.PAUSE_AND_RESUME_ON_GAIN
 
     /**
      * `onStop` 时是否要放弃焦点。

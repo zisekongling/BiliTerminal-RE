@@ -20,10 +20,23 @@ class AudioFocusPolicyTest {
     }
 
     @Test
-    fun `短暂丢失焦点也暂停且不自动续播`() {
+    fun `短暂丢失焦点要暂停并在拿回焦点后自动续播`() {
         assertTrue(AudioFocusPolicy.shouldPause(AudioFocusPolicy.LOSS_TRANSIENT))
-        // 拿回焦点这个事件本身不产生任何动作——不自动续播由「无动作」表达
+        // 反馈 #411：短暂让路必须与「长期被占」区分，否则放弃焦点后收不到 GAIN，永远不续播
+        assertEquals(
+            AudioFocusPolicy.Action.PAUSE_AND_RESUME_ON_GAIN,
+            AudioFocusPolicy.actionFor(AudioFocusPolicy.LOSS_TRANSIENT)
+        )
+        assertTrue(AudioFocusPolicy.shouldResumeOnGain(AudioFocusPolicy.LOSS_TRANSIENT))
+        // 拿回焦点这个事件本身不改动作——续不续播由 PlayerActivity 按标记决定
         assertEquals(AudioFocusPolicy.Action.NONE, AudioFocusPolicy.actionFor(AudioFocusPolicy.GAIN))
+    }
+
+    @Test
+    fun `长期丢失焦点与可降级场景都不自动续播`() {
+        assertFalse(AudioFocusPolicy.shouldResumeOnGain(AudioFocusPolicy.LOSS))
+        assertFalse(AudioFocusPolicy.shouldResumeOnGain(AudioFocusPolicy.LOSS_TRANSIENT_CAN_DUCK))
+        assertFalse(AudioFocusPolicy.shouldResumeOnGain(AudioFocusPolicy.GAIN))
     }
 
     @Test
