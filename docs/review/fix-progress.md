@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 设置页图标整批换新（一级 12 分组 + 二级 34 行 + 播放器界面设置 6 行）（功能，用户要求「设置页那些旧图标也一起重新设计了吧」，并明确「二级设置里的图标也一起重新设计，菜单页能复用的直接复用」「先出预览别落地」，看完全部候选后回「做」）**：原图标是 iconfont 实心字形，同屏里深浅粗细不齐，且「高级与实验」与「开发者工具」共用同一枚烧瓶、「数据迁移」用的是「叠放屏 + 播放三角」（语义错）。
+  - **做法**：沿用菜单那套生成链——`design/settings-icons/gen_icons.py` 定义一级 / 二级全部图标（24 网格、2.2 圆头描边，`REUSE` 直接取 `design/menu-icons/gen_icons.py` 的几何），`design/settings-icons/gen_android.py` 转成 VectorDrawable（`apply_refs.py` 负责按行替换 Kotlin 里的 `R.drawable.*`）。进版本库的只有 `app/src/main/res/drawable/icon_setting_*.xml`（40 个）+ 四处 Kotlin 的引用改动；`design/` 在 `.gitignore`，不进库。
+  - **映射**：`SettingMainActivity.kt` 12 处 `addGroup` 首参（伪装与安全**保持原版** `icon_disguise`）；`SettingGroupActivity.kt` 34 处 `nav(...)`；`SettingPlayerUiActivity.kt` 8 处（`R.mipmap.morehide` → `icon_setting_group_box` 三处、进度条 / 在线人数 / 空白格 / 播放与暂停 / 选择播放器 / 恢复默认布局）；`SettingSkipActivity.kt:154` 标记类别 → `icon_menu_more`。二级里能用菜单页现成记号的直接复用（登录 / 菜单设置 / 搜索设置 / 评论区设置 / 管理源 / 屏蔽作者行 / 标记类别）。
+  - **设计取舍（先给 17 项候选 + ★ 推荐，用户看完回「做」全部采纳）**：界面与外观 = 调色板；内容与浏览 = 2×2 卡片网格；数据迁移 = 双向箭头；开发者工具 = 终端窗口 `>_`（与「高级与实验」的锥形瓶分开）；播放与播放器 / 账号 / 番剧 / 缓存 4 枚直接复用菜单图标。二级同理：字体 = `Aa`、灵动岛 = 屏幕 + 顶部胶囊、存储空间 = 圆柱、授予权限 = 盾牌 + 对勾、检查更新 = 顺时针循环箭头、教程管理 = 摊开的书、反馈 = 纸飞机、TO DO = 剪贴板 + 对勾、空白格 = 外框 + 两个对角断角。
+  - **用户当场提的三处**：① 「伪装与安全的图标不变」→ 保留原 `icon_disguise`，预览里也改画原版、候选撤掉；② 「检查更新的顺时针循环箭头没有空的太多」→ 原箭头两臂几乎贴着弧（臂端离弧 0.03 单位），改成弧留 60° 缺口 + 实心三角箭头（`update`，`reset` 为其水平镜像）；③ 「`group_box` 三个点连到一起了」→ 点的半径 1.25→1.15、间距 3.8→4.6。
+  - **顺手修的坑**：预览页原先写的「播放手势」行实机不存在（`SettingPlayerUiActivity` 的元素行是 进度条 / 在线人数 / 空白格 / 播放与暂停），已按真实顺序改正；`blank_slot` 第一版「外框 + 空心小方块」在 24px 读成**停止按钮**（与隔壁「播放与暂停」撞），改成对角断角；生成器一度把 46 枚候选全写出（多 6 枚死资源），现只出真正被引用的 40 枚。
+  - **尺寸口径**：一级分组卡图标高 = 卡高 35%（`cell_group_header.xml` 的 `layout_constraintHeight_percent="0.35"`，约 **19dp**），二级 nav 行固定 **24dp**（`cell_setting_nav.xml` 的 `@dimen/icon_lg`）。全部按这两个实机尺寸调，96 / 48 只是放大档。
+  - **配色与亮色变体**：矢量统一 `#EBE0E2`；跑 `tools/appearance/gen_light_mode.py` 产出 `drawable-notnight/`（`#3A3438`）与 `drawable-notnight-v21/`（叠 `android:tint="?android:attr/colorForeground"`）各 40 个。**同一个坑照旧**：脚本会重写 `values/themes_base.xml` / `values-notnight/themes_base.xml` 并删 `drawable-notnight-v21/icon_help.xml`，跑完必须 `git checkout --` 恢复这三份。另有约 90 个 `drawable-notnight-v21/*.xml` 显示 `M` 但 `git diff` 为空，是脚本写 LF 的换行幻影。
+  - **核对手段**：`design/settings-icons/` 下三个预览生成器——`render_existing.py`（把现有 12 枚反渲染成「改动前」）、`gen_preview.py`（一级：设置主页面 1:1 与 2×、候选 96/48/24/18、新旧对比）、`gen_level2.py`（二级：34 行 nav 1:1 与 2×、候选、新旧对比、播放器界面设置页那 8 行）。`check_design` 两轮：首轮 29 个问题（1:1 面板长描述压箭头 → 加 `clip()` 按字宽截断做省略号；`morehide.png` 路径被静态服务根挡掉 → 复制到 `ref/`；11 个小字号 → 提到 12px）全部修掉；次轮剩下 17 个均**不改**——level2.html 的 8 处 11px 是实机 `text_caption` 的真实字号（改成 12px 会让 1:1 预览失真），index.html 的「字号太杂」是「1:1 + 2×」并排的固有结果。
+  - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 22s**（改完 `blank_slot` 后又跑一次，12s，standard / coexist 两个 Debug 包均出）；`./gradlew.bat :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 25s**，0 失败。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AW（一级 12 卡、二级 34 行在 19dp / 24dp 下能否逐枚认出、复用项是否与菜单页一致、亮色与两套配色下的对比度、播放器界面设置页那几行）。
+  - **文档**：`docs/FEATURES.md` §17.1i。
+
 - **26.12.04 菜单页 20 枚图标整批换成自绘矢量（功能，用户要求「设计出一套简洁易懂、适配手表的 svg 图标，用于替换现有菜单的图标」）**：原图标来自 B 站 App 的 iconfont 字体，几个入口共用同一枚（推荐 / 热门 / 热搜都是「上箭头折线」，电影 / 直播 / 短视频都是「带播放三角的屏」），18dp 下分不出来。
   - **做法**：不在 `res/` 里手改，先有一套源 SVG + 生成器再导出——`design/menu-icons/gen_icons.py`（20 枚的路径定义，24 网格、2.2 圆头描边）+ `design/menu-icons/gen_android.py`（把 SVG 的 `rect`→圆角矩形 pathData、`circle`→双圆弧 pathData、`path` 原样搬运，输出 24dp viewport 的 VectorDrawable 到 `app/src/main/res/drawable/`）。`design/` 已在 `.gitignore`，设计稿与预览页不进版本库；进版本库的只有 `res/drawable/icon_menu_*.xml`（20 个）与 `MenuActivity.iconFor()`。
   - **映射**：`MenuActivity.iconFor(btn)` 重写（连同解释性注释），20 个菜单键各对一枚；「更多 / 收起」行从原来的 `icon_nav_media` 改到 `icon_menu_more`。命名唯一例外是 `more → icon_menu_more`：`res/drawable/icon_menu.xml` 与 `icon_menu_overlay.xml` 已被占用。

@@ -152,7 +152,7 @@ class SettingPlayerUiActivity : BaseActivity() {
                         navRow(
                             getString(R.string.setting_player_ui_group_empty),
                             getString(R.string.setting_player_ui_more_desc),
-                            R.mipmap.morehide
+                            R.drawable.icon_setting_group_box
                         ) { showGroupCard(region, index, slot) }
                     } else {
                         navRow(
@@ -160,7 +160,7 @@ class SettingPlayerUiActivity : BaseActivity() {
                             slot.keys.joinToString("、") { key ->
                                 PlayerButtons.byKey(key)?.let { getString(it.nameRes) } ?: key
                             },
-                            R.mipmap.morehide
+                            R.drawable.icon_setting_group_box
                         ) { showGroupCard(region, index, slot) }
                     }
                 }
@@ -172,7 +172,7 @@ class SettingPlayerUiActivity : BaseActivity() {
                 rows += navRow(
                     getString(R.string.setting_player_ui_add_group),
                     getString(R.string.setting_player_ui_add_group_desc),
-                    R.mipmap.morehide
+                    R.drawable.icon_setting_group_box
                 ) { showPicker(region, -1, PickMode.AddGroup) }
             }
         }
@@ -181,33 +181,33 @@ class SettingPlayerUiActivity : BaseActivity() {
         rows += navRow(
             getString(R.string.setting_player_ui_label_progress),
             getString(R.string.setting_player_ui_element_desc),
-            R.drawable.icon_menu
+            R.drawable.icon_setting_progress
         ) { onElementClick("progress") }
         rows += navRow(
             getString(R.string.setting_player_ui_label_online),
             getString(R.string.setting_player_ui_element_desc),
-            R.drawable.icon_menu
+            R.drawable.icon_setting_people
         ) { onElementClick("online") }
         rows += navRow(
             getString(R.string.setting_player_ui_label_blank),
             getString(R.string.setting_player_ui_element_desc),
-            R.drawable.icon_menu
+            R.drawable.icon_setting_blank_slot
         ) { onElementClick("blank") }
         rows += navRow(
             getString(R.string.setting_player_ui_label_play),
             getString(R.string.setting_player_ui_element_desc),
-            R.drawable.icon_menu
+            R.drawable.icon_setting_play_pause
         ) { onElementClick("play") }
 
         rows += navRow(
             getString(R.string.setting_player_ui_choose_player),
             "",
-            R.drawable.icon_menu
+            R.drawable.icon_setting_player
         ) { startActivity(Intent(this, SettingPlayerChooseActivity::class.java)) }
         rows += navRow(
             getString(R.string.setting_player_ui_reset),
             "",
-            android.R.drawable.ic_menu_revert
+            R.drawable.icon_setting_reset
         ) { resetLayout() }
 
         contentList.adapter = SettingsAdapter(this, rows)

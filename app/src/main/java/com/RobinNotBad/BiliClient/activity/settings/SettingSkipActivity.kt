@@ -151,7 +151,7 @@ class SettingSkipActivity : RefreshListActivity() {
                         SponsorSkipPolicy.MODE_CATEGORIES.size
                     ),
                     "",
-                    SettingsAdapter.NavExtra(R.drawable.icon_menu, { view ->
+                    SettingsAdapter.NavExtra(R.drawable.icon_menu_more, { view ->
                         view.context.startActivity(
                             Intent(view.context, SettingMarkCategoryActivity::class.java)
                         )

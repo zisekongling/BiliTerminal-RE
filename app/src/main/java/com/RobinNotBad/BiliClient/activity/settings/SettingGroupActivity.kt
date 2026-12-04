@@ -285,7 +285,7 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun buildAccountGroup() {
         val mid = SharedPreferencesUtil.getLong(SettingsKeys.MID, 0)
         if (mid == 0L) {
-            nav(R.drawable.icon_person, "登录", "使用哔哩哔哩账号登录") {
+            nav(R.drawable.icon_menu_person, "登录", "使用哔哩哔哩账号登录") {
                 val intent = Intent()
                 if (Build.VERSION.SDK_INT >= 19)
                     intent.setClass(this, LoginActivity::class.java)
@@ -296,30 +296,30 @@ class SettingGroupActivity : RefreshListActivity() {
                 startActivity(intent)
             }
         }
-        nav(R.drawable.icon_followings, "账号切换", "管理已保存的账号，快速切换登录") {
+        nav(R.drawable.icon_setting_people, "账号切换", "管理已保存的账号，快速切换登录") {
             startActivity(Intent(this, AccountSwitchActivity::class.java))
         }
         if (mid != 0L) {
-            nav(R.drawable.icon_uid, "查看登录信息", "查看当前账号的登录信息，用于在另外的哔哩终端中特殊登录") {
+            nav(R.drawable.icon_setting_idcard, "查看登录信息", "查看当前账号的登录信息，用于在另外的哔哩终端中特殊登录") {
                 val intent = Intent()
                 intent.setClass(this, SpecialLoginActivity::class.java)
                 intent.putExtra("login", false)
                 startActivity(intent)
             }
         }
-        nav(R.drawable.icon_info, "登录凭证状态", "查看 Cookie、Token 等登录凭证状态") {
+        nav(R.drawable.icon_setting_key, "登录凭证状态", "查看 Cookie、Token 等登录凭证状态") {
             showCredentialsStatus()
         }
         // 26.11.29（P3）：本地审计日志。只记「什么动作、哪个账号、什么时候」，不记任何凭据
         nav(
-            R.drawable.icon_history,
+            R.drawable.icon_setting_history,
             getString(R.string.settingtext_settinggroupactivity_095),
             getString(R.string.settingtext_settinggroupactivity_096)
         ) {
             startActivity(Intent(this, AccountAuditActivity::class.java))
         }
         nav(
-            R.drawable.icon_delete,
+            R.drawable.icon_setting_trash,
             getString(R.string.settingtext_settinggroupactivity_097),
             getString(R.string.settingtext_settinggroupactivity_098)
         ) {
@@ -355,14 +355,14 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun buildUIGroup() {
         // 两个二级页：「外观设置」管配色/字体，「布局适配」管尺寸/边距/圆屏/横屏
-        nav(R.drawable.icon_ui, "外观设置", "主题配色、卡片圆角、自定义字体") {
+        nav(R.drawable.icon_setting_ui, "外观设置", "主题配色、卡片圆角、自定义字体") {
             startActivity(Intent(this, SettingGroupActivity::class.java).apply {
                 putExtra("group_type", GROUP_APPEARANCE)
                 putExtra("group_title", "外观设置")
             })
         }
         nav(
-            R.drawable.icon_ui,
+            R.drawable.icon_setting_layout_fit,
             getString(R.string.settingtext_setting_layout_group),
             getString(R.string.settingtext_setting_layout_group_desc)
         ) {
@@ -637,7 +637,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
         title("自定义字体")
         nav(
-            R.drawable.icon_folder,
+            R.drawable.icon_setting_font,
             "选择字体文件",
             FontStyle.currentFileName()?.let { "当前：$it" }
                 ?: "当前：系统默认（支持 TTF / OTF / TTC）"
@@ -646,7 +646,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 「选择字体文件」对它们等于不存在。链接下载才是这条反馈的实际解法
         // （26.11.28 拍板：只做链接下载 + 保留系统选择器兜底、只收 https、带百分比进度）。
         nav(
-            R.drawable.icon_download,
+            R.drawable.icon_menu_folder,
             getString(R.string.font_download_entry),
             getString(R.string.font_download_desc)
         ) { showFontDownloadDialog() }
@@ -656,7 +656,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
         title("背景图")
         nav(
-            R.drawable.icon_folder,
+            R.drawable.icon_setting_image,
             getString(R.string.appearance_background_pick),
             if (BackgroundImage.isEnabled()) getString(R.string.appearance_background_current_on)
             else getString(R.string.appearance_background_current_off)
@@ -715,7 +715,7 @@ class SettingGroupActivity : RefreshListActivity() {
         if (IslandPolicy.FEATURE_ENABLED) {
             title(getString(R.string.setting_topbar_island))
             nav(
-                R.drawable.icon_announcement,
+                R.drawable.icon_setting_island,
                 getString(R.string.setting_topbar_island),
                 getString(R.string.island_setting_entrance_desc)
             ) {
@@ -951,22 +951,22 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     private fun buildContentGroup() {
-        nav(R.drawable.icon_menu, "菜单设置", "调整菜单顺序、将菜单项移入未启用") {
+        nav(R.drawable.icon_menu_more, "菜单设置", "调整菜单顺序、将菜单项移入未启用") {
             startActivity(Intent(this, SettingMenuActivity::class.java))
         }
-        nav(R.drawable.icon_info, "我的页面设置", "调整「我的」页面入口顺序、将入口移入更多") {
+        nav(R.drawable.icon_setting_person_list, "我的页面设置", "调整「我的」页面入口顺序、将入口移入更多") {
             startActivity(Intent(this, SettingMySpaceActivity::class.java))
         }
-        nav(R.drawable.icon_search, "搜索设置", "搜索类别显示与排序") {
+        nav(R.drawable.icon_menu_search, "搜索设置", "搜索类别显示与排序") {
             startActivity(Intent(this, SettingSearchActivity::class.java))
         }
-        nav(R.drawable.icon_settings_videoinfo, "详情页设置", "视频详情页、专栏详情页等相关设置") {
+        nav(R.drawable.icon_setting_detail_page, "详情页设置", "视频详情页、专栏详情页等相关设置") {
             startActivity(Intent(this, SettingInfoActivity::class.java))
         }
-        nav(R.drawable.icon_reply, "评论区设置", "关于评论区的一些设置选项") {
+        nav(R.drawable.icon_menu_message, "评论区设置", "关于评论区的一些设置选项") {
             startActivity(Intent(this, SettingRepliesActivity::class.java))
         }
-        nav(R.drawable.icon_creative_center, "通用偏好", "一些特殊适配和特殊需求选项") {
+        nav(R.drawable.icon_setting_sliders, "通用偏好", "一些特殊适配和特殊需求选项") {
             startActivity(Intent(this, SettingPrefActivity::class.java))
         }
     }
@@ -1098,14 +1098,14 @@ class SettingGroupActivity : RefreshListActivity() {
         // 「存储空间」页（批次 1 移植）：统计图片缓存 / 临时文件 / 更新安装包占用，按白名单清理。
         // 放在「存储路径」分组：用户想知道「占了多少、怎么清」时，路径与清理在同一屏最自然。
         nav(
-            R.drawable.icon_folder,
+            R.drawable.icon_setting_storage,
             getString(R.string.storage_entry_title),
             getString(R.string.storage_entry_desc)
         ) { startActivity(Intent(this, StorageActivity::class.java)) }
         // 文件管理器：手表上没有系统的文件选择器（反馈 #272），字体安装、翻缓存目录、
         // 播放存储卡里的本地视频都指望这一页，所以从设置里给一个可发现的入口。
         nav(
-            R.drawable.icon_file_folder,
+            R.drawable.icon_setting_folder_plain,
             getString(R.string.file_browser_entry_title),
             getString(R.string.file_browser_entry_desc)
         ) { startActivity(FileBrowserActivity.browse(this)) }
@@ -1119,7 +1119,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 公共目录在 Android 11+ 需要「所有文件访问」权限；手机一般能直达授权页，
         // 手表 ROM 往往没有该页面（issue #42），打不开时会提示，而下载链路已能自动降级。
         nav(
-            R.drawable.icon_folder,
+            R.drawable.icon_setting_shield_check,
             getString(R.string.setting_btn_storage_permission),
             getString(R.string.setting_desc_storage_permission)
         ) { FileUtil.requestStoragePermission(this) }
@@ -1176,7 +1176,7 @@ class SettingGroupActivity : RefreshListActivity() {
         )
 
         nav(
-            R.drawable.icon_person,
+            R.drawable.icon_setting_person_blocked,
             getString(R.string.setting_blocked_authors),
             getString(R.string.desc_blocked_authors)
         ) {
@@ -1248,7 +1248,7 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun buildAboutGroup() {
         nav(
-            R.drawable.icon_info,
+            R.drawable.icon_setting_about,
             "关于",
             "版本号、开发团队、联系方式、开源信息",
             onClick = { startActivity(Intent(this, AboutActivity::class.java)) },
@@ -1260,7 +1260,7 @@ class SettingGroupActivity : RefreshListActivity() {
             }
         )
         nav(
-            R.drawable.icon_update,
+            R.drawable.icon_setting_update,
             "检查更新",
             "检查新版本并更新",
             onClick = { startActivity(Intent(this, UpdateActivity::class.java)) },
@@ -1305,10 +1305,10 @@ class SettingGroupActivity : RefreshListActivity() {
                 )
             )
         }
-        nav(R.drawable.icon_announcement, "公告列表", "查看哔哩终端发布公告") {
+        nav(R.drawable.icon_setting_megaphone, "公告列表", "查看哔哩终端发布公告") {
             startActivity(Intent(this, AnnouncementsActivity::class.java))
         }
-        nav(R.drawable.icon_help, "教程管理", "管理各页面的新手教程进度") {
+        nav(R.drawable.icon_setting_tutorial, "教程管理", "管理各页面的新手教程进度") {
             startActivity(Intent(this, TutorialManagerActivity::class.java))
         }
 
@@ -1316,7 +1316,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 26.10.16：这 5 项原先平铺在本页，把「关于与帮助」撑得很长。改成与「外观设置」
         // 同样的形态——上级只留一个入口卡片，点进去才是那些项（对用户同样是独立一屏）。
         nav(
-            R.drawable.icon_help,
+            R.drawable.icon_setting_chat_bars,
             "反馈与统计",
             "反馈与建议、我的反馈、匿名统计与崩溃上报开关"
         ) {
@@ -1364,7 +1364,7 @@ class SettingGroupActivity : RefreshListActivity() {
      */
     private fun buildFeedbackGroup() {
         nav(
-            R.drawable.icon_help,
+            R.drawable.icon_setting_send,
             getString(R.string.feedback_entry_title),
             getString(R.string.feedback_entry_desc)
         ) {
@@ -1374,7 +1374,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
         // （见 AGENTS.md「新增菜单页改三处」那条）。
         nav(
-            R.drawable.icon_announcement,
+            R.drawable.icon_setting_chat_lines,
             getString(R.string.feedback_mine_entry_title),
             // 26.11.16：有开发者新回复时在描述后追加「· N 条新回复」（缓存值，打开列表会重算）
             getString(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix()
@@ -1418,14 +1418,14 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun buildBangumiGroup() {
         if (!OptionalFeatures.thirdPartySettingsAvailable) return
         nav(
-            R.drawable.icon_bangumi,
+            R.drawable.icon_menu_bangumi,
             getString(R.string.setting_bangumi_source_entry),
             getString(R.string.desc_setting_bangumi_source_entry)
         ) {
             OptionalFeatures.openThirdPartySourceSettings(this)
         }
         nav(
-            R.drawable.icon_danmaku,
+            R.drawable.icon_setting_danmaku,
             getString(R.string.setting_bangumi_danmaku_entry),
             getString(R.string.desc_setting_bangumi_danmaku_entry)
         ) {
@@ -1455,7 +1455,7 @@ class SettingGroupActivity : RefreshListActivity() {
         for (author in blocked) {
             val displayName = if (author.name.isEmpty()) author.mid.toString() else author.name
             nav(
-                R.drawable.icon_person,
+                R.drawable.icon_menu_person,
                 displayName,
                 getString(R.string.desc_blocked_authors_item, author.mid.toString())
             ) {
@@ -1481,11 +1481,11 @@ class SettingGroupActivity : RefreshListActivity() {
         // TestActivity 只应存在于 Debug 包：这里用编译期常量而非运行期判断，
         // release 下 R8 会把整个分支折叠掉，类随之被 strip（清单声明在 src/debug）。
         if (BuildConfig.DEBUG) {
-            nav(R.drawable.icon_laboratory, "功能测试", "测试各项功能是否正常") {
+            nav(R.drawable.icon_setting_lab, "功能测试", "测试各项功能是否正常") {
                 startActivity(Intent(this, TestActivity::class.java))
             }
         }
-        nav(R.drawable.icon_time, "TO DO清单", "开发者的愿望清单") {
+        nav(R.drawable.icon_setting_todo, "TO DO清单", "开发者的愿望清单") {
             startActivity(Intent(this, TodoListActivity::class.java))
         }
 

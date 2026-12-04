@@ -83,7 +83,7 @@ class SettingMainActivity : InstanceActivity() {
     /** 添加一条搜索结果卡片，点击跳转到对应设置页/分组并定位。 */
     private fun addResult(entry: SettingsIndex.Entry) {
         val header = layoutInflater.inflate(R.layout.cell_group_header, settingsContainer, false) as MaterialCardView
-        header.findViewById<ImageView>(R.id.group_icon).setImageResource(R.drawable.icon_search)
+        header.findViewById<ImageView>(R.id.group_icon).setImageResource(R.drawable.icon_menu_search)
         header.findViewById<TextView>(R.id.group_title).text = SettingText.resolve(this, entry.name)
         header.findViewById<TextView>(R.id.group_desc).text = SettingText.resolve(this, entry.desc)
         header.findViewById<ImageView>(R.id.group_arrow).setImageResource(R.drawable.arrow_forward)
@@ -145,7 +145,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildPlayerGroup() {
         addGroup(
-            R.drawable.icon_player,
+            R.drawable.icon_setting_player,
             "播放与播放器",
             "选择播放器、清晰度与内置播放器设置",
             // 注意：这个 "player" 是分组 id / 跳转标记，**不是** SharedPreferences 的
@@ -157,7 +157,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildAccountGroup() {
         addGroup(
-            R.drawable.icon_person,
+            R.drawable.icon_setting_account,
             "账号与登录",
             "登录、切换账号与查看登录信息",
             "account"
@@ -166,7 +166,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildUIGroup() {
         addGroup(
-            R.drawable.icon_ui,
+            R.drawable.icon_setting_ui,
             "界面与外观",
             getString(R.string.settingtext_settingmainactivity_006),
             "ui"
@@ -175,7 +175,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildContentGroup() {
         addGroup(
-            R.drawable.icon_home,
+            R.drawable.icon_setting_content,
             "内容与浏览",
             "菜单、搜索、详情页、评论区与偏好",
             "content"
@@ -191,7 +191,7 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildBangumiGroup() {
         if (!OptionalFeatures.thirdPartySettingsAvailable) return
         addGroup(
-            R.drawable.icon_bangumi,
+            R.drawable.icon_setting_bangumi,
             getString(R.string.setting_bangumi_group),
             getString(R.string.desc_setting_bangumi_group),
             GROUP_BANGUMI
@@ -207,7 +207,7 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildMigrationGroup() {
         if (!OptionalFeatures.migrationAvailable) return
         addGroup(
-            R.drawable.icon_folder,
+            R.drawable.icon_setting_migration,
             getString(R.string.setting_migration_entry),
             getString(R.string.desc_setting_migration_entry),
             // 这个分组 id 不会被用到（点击走 onClick 直接起私有页），只为占位
@@ -223,7 +223,7 @@ class SettingMainActivity : InstanceActivity() {
      */
     private fun buildNotifyGroup() {
         addGroup(
-            R.drawable.icon_announcement,
+            R.drawable.icon_setting_notify,
             "通知设置",
             "新消息、追番更新等通知栏提醒的开关",
             GROUP_NOTIFY
@@ -247,7 +247,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildDownloadGroup() {
         addGroup(
-            R.drawable.icon_download,
+            R.drawable.icon_setting_download,
             "缓存与下载",
             "下载引擎、缓存选项与存储路径",
             "download"
@@ -256,7 +256,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildLabGroup() {
         addGroup(
-            R.drawable.icon_laboratory,
+            R.drawable.icon_setting_lab,
             "高级与实验",
             "不保证能用或者用于开发调试的功能",
             "lab"
@@ -265,7 +265,7 @@ class SettingMainActivity : InstanceActivity() {
 
     private fun buildAboutGroup() {
         addGroup(
-            R.drawable.icon_info,
+            R.drawable.icon_setting_about,
             "关于与帮助",
             "版本信息、更新、公告与教程",
             "about"
@@ -279,7 +279,7 @@ class SettingMainActivity : InstanceActivity() {
         if (!BiliTerminal.isDebugBuild()) return
 
         addGroup(
-            R.drawable.icon_laboratory,
+            R.drawable.icon_setting_dev,
             "开发者工具",
             "功能测试、待办清单与调试日志",
             "dev"
