@@ -2550,6 +2550,22 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **同类排查（26.12.03）**：全仓 `app/src` 的 `.kt` 里 `[:` 只出现在 `util/CommentTimeStamps.kt` 的两条正则上（`ui/widget/PlayerButtonSlots.kt:313` 的 `[:cellParams]` 是 KDoc 引用，不是正则）；Java 侧同类写法未扫到。
 - **旁证**：仓库里 `docs/review/fix-progress.md` §1 顶部的 26.12.03 条记着这次崩溃的完整取证（mapping 解混淆、14 条拆分矩阵、设备探针工程）。
 
+### 7.96 界面风格（Material 3 / 经典）：样式靠主题覆盖层换，开关「形状」只能靠换控件类（26.12.04）
+
+- **要解决的问题**：用户要「M3 与经典两套外观」可切，且经典要把卡片 / 按钮 / 开关形状 / 播放器全部还原成 PR #48 之前的样子，同时以后加新风格（苹果等）成本要低。
+- **机制（三层，按应用顺序）**：
+  1. `ui/appearance/UiStyle.kt`：`object`，键 `SettingsKeys.UI_STYLE`（`ui_style`），值 `m3`（默认）/ `classic`；`overlayResId()` 按风格 + 明暗选 `ThemeOverlay.ReBili.UiStyle.Classic(_Light)`；`applyTo(activity, style, light)` 只做 `theme.applyStyle(resId, true)`。
+  2. `activity/base/BaseActivity.kt`：`setTheme(...)`（:139）→ `super.onCreate` → `ColorScheme.applyWindowTheme`（:167）→ **`UiStyle.applyTo(this)`** → `GlassStyle.applyTo(this)`（:169）。顺序不能反：风格是内层形状，玻璃是最外层观感，玻璃覆盖层里的 `CardStyle.Glass` 继承自当前风格无关的 `CardStyle`，所以必须先风格后玻璃。
+  3. `ui/appearance/ClassicSwitchFactory.kt`：经典风格下把已经 inflate 出来的 `MaterialSwitch` 就地换成 `SwitchMaterial`——`applyTo(root)` 递归找 `MaterialSwitch`，逐个在原位置 `removeViewAt(index)` + `addView(新控件, index, 原 LayoutParams)`。挂点三处：`BaseActivity.onContentChanged`（`setContentView` 之后必被调用，同时覆盖 `asyncInflate` 换布局）、`adapter/SettingsAdapter.kt` 与 `adapter/message/MessageSettingsAdapter.kt` 里 inflate `cell_setting_switch` 之后（列表项不走 Activity 的内容视图）。
+- **坑 1：样式覆盖层换不了控件类**。卡片 / 按钮 / 单选都能用 `<item name="materialCardViewStyle">` 之类换掉，开关的**形状**却是 MaterialSwitch 这个类自己画的（胶囊轨道 + 圆点），主题属性只能调尺寸与颜色。所以开关只能换类。
+- **坑 2：换类不能挂在 `LayoutInflater` 上**。最初的做法是在 `BaseActivity.onCreate` 里 `layoutInflater.factory2 = 包装工厂`，真机一进设置页就崩：`java.lang.IllegalStateException: A factory has already been set on this LayoutInflater`（`LayoutInflater.java:352`，栈顶是 `ClassicSwitchFactory.install` → `BaseActivity.onCreate`）。原因是 AppCompat 在 `super.onCreate` 阶段（`AppCompatDelegateImpl.installViewFactory`）已经装了自己的 Factory2，**之后再 `setFactory2` 必抛**；换成 `setFactory` 也一样被占用。所以只能在视图挂上之后换控件，见上面第 3 条。
+- **坑 2 续：换类时不能把 AttributeSet 原样传下去**。布局里每个开关都写着 `style="@style/Widget.ReBili.SettingsSwitch"`，该样式 parent 是 `Widget.Material3.CompoundButton.MaterialSwitch`，里面钉死了 `android:thumb=@drawable/mtrl_switch_thumb` / `track=@drawable/mtrl_switch_track`（实测 material-1.12.0.aar）。**XML 里的 `style` 优先级高于 defStyleAttr**，原样传下去 SwitchMaterial 仍会照 M3 的轨道画——换了类却还是 M3 形状。正确做法是不带 attrs 构造（形状回到主题 `switchStyle`，即 `SwitchCompatStyle`，与 PR #48 之前一致），再把 `id / text / checked / enabled / clickable` 从 attrs 抄过去；`layout_*` 由父容器处理。
+- **坑 3：维度属性不能走 `?attr/`**（旧账，见 `values/styles.xml` 文件头）：`cardCornerRadius` 用 `?attr/appCornerRadius` + `applyStyle` 真机上半径变 0，所以经典卡片圆角直接写 `@dimen/card_round`，圆角开关仍走 `ui/appearance/CornerRadius.kt` 运行时套。
+- **播放器跟随**：播放器不继承 `BaseActivity`（自己 `setTheme`），所以在 `PlayerActivity.kt:1508` 的 `setTheme(...)` 之后自己调 `UiStyle.applyTo(this, light = false)`（播放器恒暗色，与「颜色模式」无关）。播放器皮肤不再直接引用 `@color/player_m3_*`：`values/attrs_ui_style.xml` 定义 13 个主题属性（`playerVideoBackground` / `playerOnSurface` / `playerOnSurfaceWeak` / `playerOnSurfaceVariant` / `playerShadow` / `playerScrim` / `playerScrimStrong` / `playerHintSurface` / `playerControlSurface` / `playerPanelBackground` / `playerActionBackground` / `playerCenterButton` / `playerAvatarRing`），**默认值（M3 那套）必须写在 `values/themes_base.xml` 与 `values-notnight/themes_base.xml` 的 `Base.Theme.BiliTerminal`**（所有配色主题都继承它），覆盖层只写经典取值；代码侧统一走 `ui/appearance/ThemeAttrs.kt` 的 `color()` / `drawableRes()`。
+- **坑 4：`?attr/` 引用的默认值必须落在所有会 inflate 的主题上**，否则 inflate 直接崩（与 `attrs_glass.xml` 同一条约定）。`Theme.NoSwipe`（parent `android:Theme.Black`）与 `ThemeOverlay.*.Dialog`（parent `ThemeOverlay.Material3.MaterialAlertDialog`）**不继承** `Base.Theme.BiliTerminal`——往这两个主题会 inflate 的布局里加新 `?attr/` 前，先确认属性有定义，或者别加。
+- **加新风格（C5 约定）**：新建一个 `values/themes_<风格>.xml`（样式 + 覆盖层）→ `UiStyle` 里加常量、显示名、`overlayResId()` 分支 → `strings.xml` 一条文案；布局与页面代码一律不动（开关类若有差异，在 `ClassicSwitchFactory` 里按风格判断；注意 `SwitchMaterial` 的 defStyleAttr 是 `switchMaterialStyle` 而不是 appcompat 的 `switchStyle`，经典覆盖层里那条 `switchStyle` 对它不起作用——PR #48 之前的布局同样不带 `style`、同样读 `switchMaterialStyle`，所以裸构造正好复现旧观感）。
+- **已知边界**：文字样式（`TextAppearance.ReBili.*`，parent 是 `TextAppearance.Material3.*`）两套风格共用，字号与颜色一致、仅字重/字距沿用 M3；`activity_setting_search` 等页面的 5 个开关、`cell_setting_switch` 都在钩子覆盖范围内，`SettingsAdapter` 的控件类型已放宽到 `SwitchCompat`。
+
 ---
 
 ## 10. 动手前的检查清单

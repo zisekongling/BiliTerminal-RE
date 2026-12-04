@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 新增「界面风格」：Material 3 / 经典两套外观可切，经典 = PR #48 之前的观感（功能，用户要求「M3 能不能关」）**：PR #48 把整套界面换成了 Material 3，用户问「这个模式可以关闭吗」，随后定成**列表选择**而不是开关，并要求以后能再加新风格（如苹果风格）。
+  - **入口与键**：设置 → 界面与外观 → 外观设置 → 「配色」分组的「界面风格」（`SettingGroupActivity.buildAppearanceGroup()` 里的 `listChoose`），值 `m3`（默认）/ `classic`，键 `SettingsKeys.UI_STYLE`；改完 `recreate()` 当场生效。
+  - **机制（三层）**：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/UiStyle.kt` 选覆盖层 → `BaseActivity.kt` 在 `ColorScheme.applyWindowTheme` 之后、`GlassStyle.applyTo` 之前 `theme.applyStyle(...)` → `app/src/main/res/values/themes_ui_style.xml` 用 `materialCardViewStyle` / `materialButtonStyle` / `radioButtonStyle` 把卡片、按钮、单选换回 MaterialComponents 那套，配色仍跟 7 套主题走。
+  - **开关形状只能换类**：MaterialSwitch 是 M3 胶囊，主题属性换不了形状。`ui/appearance/ClassicSwitchFactory.kt` 在视图挂上之后把 `MaterialSwitch` 就地换成 `SwitchMaterial`，挂点三处（`BaseActivity.onContentChanged`、`adapter/SettingsAdapter.kt`、`adapter/message/MessageSettingsAdapter.kt`）。
+  - **踩坑（已记 §7.96）**：最初在 `BaseActivity.onCreate` 里装 `LayoutInflater.factory2` 做换类，真机一进设置页就崩 `IllegalStateException: A factory has already been set on this LayoutInflater`（`LayoutInflater.java:352`）——AppCompat 在 `super.onCreate` 阶段已装过 Factory2，之后 `setFactory2` 必抛。
+  - **播放器跟随**：`PlayerActivity.kt:1508` 的 `setTheme(...)` 之后自己叠风格层（恒暗色）；播放器皮肤从写死的 `@color/player_m3_*` 改成 13 个主题属性（`values/attrs_ui_style.xml`，默认值在 `themes_base.xml` / `values-notnight/themes_base.xml`，经典取值在覆盖层），代码走 `ui/appearance/ThemeAttrs.kt`。
+  - **已知边界**：文字样式（`TextAppearance.ReBili.*`）两套风格共用，字号与颜色一致、仅字重/字距沿用 M3——改它要动 48 处布局引用并给 `Theme.NoSwipe` / `ThemeOverlay.*.Dialog` 补属性定义，风险不划算；26.12.04 已与用户确认本轮不做。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL，4012 用例 0 失败 0 错误 0 跳过；新增 `SettingsIndexCoverageTest` 一条 `setting_index_ui_style`。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AT。
+  - **文档**：`docs/FEATURES.md` §17.1f、`docs/architecture-map.md` §7.96。
+
 - **26.12.04 「我的订阅」里点进合集，顶栏没有任何订阅按钮（bug，用户报「订阅里的收藏夹无法显示已订阅按钮」）**：用户说在「我的」→「订阅」里点进收藏夹后，顶栏空着、根本没有「已订阅」按钮。**根因不是按钮画不出来，而是那一页压根没有订阅入口**——订阅列表 20 条里 19 条是**合集**（`type=21`），点进去落在 `SubSeasonDetailActivity`（合集详情，走 `x/space/fav/season/list`），而这一页此前只做了列表、续播与分享，`btn_sub` 一直是布局里默认的 `GONE`；只有 `type=11` 的收藏夹才进 `FavoriteVideoListActivity`，那页的胶囊一直是好的。所以「收藏夹里某些条目没有已订阅按钮」的真身是「合集条目点进去没有胶囊」。
   - **定位过程（不改代码先取证）**：① 用设备 cookie 实测 `x/v3/fav/folder/collected/list?up_mid=…&platform=web&pn=1&ps=20`，20 条里 19 条 `type=21`、只有 1 条 `type=11`（`media_id=736689879`）——这解释了为什么用户几乎每条都点不出按钮；② L1 用 `am start` 直接拉起 `FavoriteVideoListActivity --el mediaId 736689879 --ez readOnly true`，顶栏胶囊「已订阅」正常可见（bounds `178,82,110,43`），`logcat -s SubscribeBar` 无早退日志 → 收藏夹页无问题，排除；③ 同样方式拉起 `SubSeasonDetailActivity --el seasonId 9335463`，`android_ui_tree filter=btn_` **nodeCount=0**，顶栏只有时间与标题 → 复现用户现象。
   - **故障点**：`app/src/main/java/com/RobinNotBad/BiliClient/activity/user/subscription/SubscriptionListActivity.kt:177-199`（`openItem`：`isSeason` → `SubSeasonDetailActivity`，否则 `FavoriteVideoListActivity`）与 `app/src/main/java/com/RobinNotBad/BiliClient/activity/user/subscription/SubSeasonDetailActivity.kt`（改前 191 行，`setupSubscribeBar` / `btn_sub` / `TopbarActions` 全部零出现）。
