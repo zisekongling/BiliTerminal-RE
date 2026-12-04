@@ -133,10 +133,12 @@ class PlayerNewUiController(
      * **必须声明在这里**：init 块里的 buildSeekText() 要用它，
      * 而 Kotlin 的字段按源码顺序初始化，声明在后面的属性那时还是 0（等于全透明）。
      */
-    private val accentSoft = ColorScheme.PRIMARY_LIGHT
+    private val palette = PlayerM3Palette(activity)
+    private val darkColors = ColorScheme.darkColors()
+    private val accentSoft = darkColors.PRIMARY_LIGHT
 
     /** 已播进度色：封面取色优先（G06），没取到就用主题色。同样必须声明在 init 之前。 */
-    private var progressAccent = ColorScheme.PLAYER_PROGRESS_FILL
+    private var progressAccent = darkColors.PLAYER_PROGRESS_FILL
 
     /** 方屏进度行的自绘渲染器；封面取色回来时要改它的已播色，所以留引用。 */
     private var progressRenderer: PlayerNewProgressRenderer? = null
@@ -213,11 +215,7 @@ class PlayerNewUiController(
         buttons.bringToFront()
 
         val playSize = playSizeDp().toFloat()
-        play.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0x6b0a080c)
-            setStroke(dp(1), 0x24ffffff)
-        }
+        play.setBackgroundResource(R.drawable.short_video_center_button_bg)
         play.scaleType = ImageView.ScaleType.CENTER_INSIDE
         // 内边距取「热区减图标」的一半，放大后图标才跟着变大（手表 56-24 → 16，与设计稿一致）。
         val playPad = ((playSize - (if (round) 22f else spec.playIconSize)) / 2f).coerceAtLeast(0f)
@@ -244,7 +242,7 @@ class PlayerNewUiController(
         elapsed.textSize = 10f
         duration.textSize = 10f
         elapsed.setTextColor(Color.WHITE)
-        duration.setTextColor(Color.WHITE)
+        duration.setTextColor(palette.onSurfaceVariant)
         if (!round) {
             detach(progressText)
             progressText.visibility = View.GONE
@@ -1092,7 +1090,10 @@ class PlayerNewUiController(
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0xf0181818.toInt()) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(palette.containerHigh)
+            }
             setOnClickListener { }
         }
         card.addView(TextView(activity).apply {
@@ -1111,7 +1112,13 @@ class PlayerNewUiController(
                 gravity = Gravity.CENTER_VERTICAL
                 maxLines = 1
                 setPadding(dp(12), 0, dp(12), 0)
-                setTextColor(if (index == selected) com.RobinNotBad.BiliClient.ui.appearance.ColorScheme.PRIMARY else Color.WHITE)
+                if (index == selected) {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(18).toFloat()
+                        setColor(accentWithAlpha(0x29))
+                    }
+                }
+                setTextColor(if (index == selected) accentSoft else palette.onSurface)
                 setTypeface(typeface, if (index == selected) Typeface.BOLD else Typeface.NORMAL)
                 setOnClickListener { closeList(); onClick(index) }
             }, LinearLayout.LayoutParams(-1, dp(36)))
@@ -1193,12 +1200,12 @@ class PlayerNewUiController(
             val r18 = dp(18).toFloat()
             val sheet = FrameLayout(activity).apply {
                 background = GradientDrawable().apply {
-                    cornerRadii = floatArrayOf(r18, r18, 0f, 0f, 0f, 0f, 0f, 0f)
-                    setColor(0xf7161319.toInt())
+                    cornerRadii = floatArrayOf(r18, r18, r18, r18, 0f, 0f, 0f, 0f)
+                    setColor(palette.containerHigh)
                 }
                 setOnClickListener { }
             }
-            sheet.addView(View(activity).apply { setBackgroundColor(0x14ffffff) }, FrameLayout.LayoutParams(-1, dp(1)))
+            sheet.addView(View(activity).apply { setBackgroundColor(palette.outline) }, FrameLayout.LayoutParams(-1, dp(1)))
             sheet.addView(TextView(activity).apply {
                 text = title
                 textSize = if (round) 11f else spec.textSmall + 1f
@@ -1241,7 +1248,7 @@ class PlayerNewUiController(
     private fun vipBadge(): TextView = TextView(activity).apply {
         text = activity.getString(R.string.player_quality_vip_badge)
         textSize = spec.qualityBadgeText
-        setTextColor(ColorScheme.VIP_COLOR)
+        setTextColor(darkColors.VIP_COLOR)
         gravity = Gravity.CENTER
         includeFontPadding = false
         maxLines = 1
@@ -1249,7 +1256,7 @@ class PlayerNewUiController(
         background = GradientDrawable().apply {
             cornerRadius = dp(spec.qualityBadgeRadius).toFloat()
             setColor(Color.TRANSPARENT)
-            setStroke(dp(1), (ColorScheme.VIP_COLOR and 0x00ffffff) or 0x99000000.toInt())
+            setStroke(dp(1), (darkColors.VIP_COLOR and 0x00ffffff) or 0x99000000.toInt())
         }
     }
 
@@ -1455,7 +1462,7 @@ class PlayerNewUiController(
             centerBlock.addView(gridRow, LinearLayout.LayoutParams(-2, -2))
         }
         gridHint.apply {
-            setTextColor(0x99ffffff.toInt())
+            setTextColor(palette.onSurfaceVariant)
             gravity = Gravity.CENTER
         }
         centerBlock.addView(gridHint, LinearLayout.LayoutParams(-2, dp(12)))
@@ -1781,15 +1788,18 @@ class PlayerNewUiController(
      * 原按钮可能是文字按钮（±N 秒），那就把文字当图标位。
      */
     private fun gridCell(primary: View, key: String, unit: Float): View {
+        val on = slotIsOn(key)
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply { cornerRadius = dp(10f * unit).toFloat(); setColor(0x12ffffff) }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14f * unit).toFloat()
+                setColor(if (on) accentWithAlpha(0x33) else palette.container)
+            }
             // 设计稿的格子带上 data-act="close"：点一格就执行并收起面板。
             setOnClickListener { primary.performClick(); closeGrid() }
             setOnLongClickListener { primary.performLongClick() }
         }
-        val on = slotIsOn(key)
         val iconRes = moreIconRes(key)
         val glyph: View = if (iconRes != 0) ImageView(activity).apply {
             setImageResource(iconRes)
@@ -1802,7 +1812,7 @@ class PlayerNewUiController(
                 else R.string.player_more_seek_forward_glyph
             )
             textSize = 9f * unit
-            setTextColor(if (on) accentSoft else Color.WHITE)
+            setTextColor(if (on) accentSoft else palette.onSurface)
             gravity = Gravity.CENTER
         }
         cell.addView(glyph, LinearLayout.LayoutParams(dp(20f * unit), dp(20f * unit)))
@@ -1811,7 +1821,7 @@ class PlayerNewUiController(
             text = if (labelRes != 0) activity.getString(labelRes)
             else PlayerButtons.byKey(key)?.let { activity.getString(it.nameRes) } ?: ""
             textSize = 9f * unit
-            setTextColor(if (on) accentSoft else Color.WHITE)
+            setTextColor(if (on) accentSoft else palette.onSurface)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END

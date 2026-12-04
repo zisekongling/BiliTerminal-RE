@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
 
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
-import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.LayoutInflater
@@ -12,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.model.SubtitleLink
+import com.RobinNotBad.BiliClient.player.stylePlayerChoice
 
 class SubtitleAdapter : RecyclerView.Adapter<SubtitleAdapter.Holder>() {
     private var list: Array<SubtitleLink>? = null
@@ -63,18 +62,7 @@ class SubtitleAdapter : RecyclerView.Adapter<SubtitleAdapter.Holder>() {
             if (currentIndex < 0 || list == null || currentIndex >= list!!.size)
                 return
             button.text = list!![currentIndex].lang
-            // 播放器永远暗色：取暗色表，亮色模式下全局 getter 会给出深色文字 / 浅色卡片
-            val dark = ColorScheme.darkColors()
-            if (GlassStyle.isEnabled()) {
-                button.setTextColor(if (isSelected) dark.SECONDARY else dark.TEXT_PRIMARY)
-                button.background = GlassStyle.choiceBackground(button.context, isSelected)
-            } else if (isSelected) {
-                button.setTextColor(dark.ON_PRIMARY)
-                button.setBackgroundColor(dark.PRIMARY)
-            } else {
-                button.setTextColor(dark.TEXT_PRIMARY)
-                button.setBackgroundColor(dark.CARD)
-            }
+            stylePlayerChoice(button, button, isSelected)
             button.setOnClickListener {
                 selectedItemIndex = currentIndex
                 listener?.onItemClick(currentIndex)

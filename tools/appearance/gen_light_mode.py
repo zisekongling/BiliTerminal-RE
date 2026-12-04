@@ -153,10 +153,10 @@ for title, rows in blocks:
     out.append(f"    <!-- {title} -->")
     out += [f'    <color name="{n}">{c(v)}</color>' for n, v in rows]
 out.append("</resources>\n")
-open(ROOT + "values-notnight/colors_light.xml", "w").write("\n".join(out))
+open(ROOT + "values-notnight/colors_light.xml", "w", encoding="utf-8").write("\n".join(out))
 
 # 暗色侧新增的语义色（原布局里的字面量）
-open(ROOT + "values/colors_mode.xml", "w").write('''<?xml version="1.0" encoding="utf-8"?>
+open(ROOT + "values/colors_mode.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
 <!-- 亮 / 暗两套模式都要用到、原先写死在布局里的颜色。本文件 = 暗色取值（与原字面量完全一致），
      亮色取值在 values-notnight/colors_light.xml。 -->
 <resources>
@@ -189,18 +189,18 @@ open(ROOT + "values/colors_mode.xml", "w").write('''<?xml version="1.0" encoding
 ''')
 
 # ---------------------------------------------------------------- 主题父类按模式切换
-open(ROOT + "values/themes_base.xml", "w").write('''<?xml version="1.0" encoding="utf-8"?>
-<!-- 7 套主题的公共父类：暗色 = Material 暗色基底（与改动前完全一致）。
-     亮色模式下由 values-notnight/themes_base.xml 换成 Material 亮色基底，
+open(ROOT + "values/themes_base.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+<!-- 7 套主题的公共父类：深浅色分别继承对应的 Material 3 基底。
+     亮色模式下由 values-notnight/themes_base.xml 换成 Material 3 亮色基底，
      于是 textColorPrimary / colorOnSurface 等未在主题里显式设置的属性也跟着变深。 -->
 <resources>
-    <style name="Base.Theme.BiliTerminal" parent="Theme.MaterialComponents.NoActionBar" />
+    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Dark.NoActionBar" />
 </resources>
 ''')
-open(ROOT + "values-notnight/themes_base.xml", "w").write('''<?xml version="1.0" encoding="utf-8"?>
+open(ROOT + "values-notnight/themes_base.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
 <!-- 亮色模式的主题父类，见 values/themes_base.xml。 -->
 <resources>
-    <style name="Base.Theme.BiliTerminal" parent="Theme.MaterialComponents.Light.NoActionBar" />
+    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Light.NoActionBar" />
 </resources>
 ''')
 
@@ -224,7 +224,7 @@ for k in ["pink", "zhihu", "iqiyi", "purple_fantasy", "rainbow", "classic_gray",
           f'    <color name="glass_btn_stroke_{k}">#99{rgb:06X}</color>',
           f'    <color name="glass_btn_text_{k}">{c(p["t1"])}</color>']
 g.append("</resources>\n")
-open(ROOT + "values-notnight/colors_glass.xml", "w").write("\n".join(g))
+open(ROOT + "values-notnight/colors_glass.xml", "w", encoding="utf-8").write("\n".join(g))
 
 # ---------------------------------------------------------------- drawable-notnight：图标改深色
 ICON_DARK = "#3A3438"
@@ -241,7 +241,7 @@ for f in sorted(os.listdir(ROOT + "drawable")):
     # *_overlay：压在视频 / 图片上的固定浅色版本，两种模式都不能变
     if not f.endswith(".xml") or name in EXCLUDE or name.endswith("_overlay"):
         continue
-    s = open(ROOT + "drawable/" + f).read()
+    s = open(ROOT + "drawable/" + f, encoding="utf-8").read()
     if not LIGHT_RE.search(s):
         continue
     def rep(m):
@@ -255,7 +255,7 @@ for f in sorted(os.listdir(ROOT + "drawable")):
     s2 = s2.replace('<?xml version="1.0" encoding="utf-8"?>', '<?xml version="1.0" encoding="utf-8"?>\n<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：浅色填充 → 深色 ' + ICON_DARK + '。改图标时 drawable/ 与本目录两份一起改。 -->', 1)
     if not s2.startswith("<?xml"):
         s2 = '<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：浅色填充 → 深色 ' + ICON_DARK + '。改图标时 drawable/ 与本目录两份一起改。 -->\n' + s2
-    open(ROOT + "drawable-notnight/" + f, "w").write(s2)
+    open(ROOT + "drawable-notnight/" + f, "w", encoding="utf-8").write(s2)
     made.append(name)
 
 # API 21+：亮色图标再按主题正文色着色（?android:attr/colorForeground = 各主题 text_primary），
@@ -265,7 +265,7 @@ os.makedirs(ROOT + "drawable-notnight-v21", exist_ok=True)
 for f in os.listdir(ROOT + "drawable-notnight-v21"):
     os.remove(ROOT + "drawable-notnight-v21/" + f)
 for name in made:
-    s3 = open(ROOT + "drawable-notnight/" + name + ".xml").read()
+    s3 = open(ROOT + "drawable-notnight/" + name + ".xml", encoding="utf-8").read()
     s3 = re.sub(r'\s+android:tint="[^"]*"', "", s3)
     # 插在 xmlns 声明之后；个别图标 xmlns 不在第一位，就插在 <vector 之后（属性顺序对 aapt 无影响）
     if re.search(r'<vector\s+xmlns:android="[^"]+"', s3):
@@ -274,7 +274,7 @@ for name in made:
         s3 = re.sub(r'(<vector)(\s)', r'\1 android:tint="?android:attr/colorForeground"\2', s3, count=1)
     assert 'android:tint="?android:attr/colorForeground"' in s3, name
     s3 = s3.replace("浅色填充 → 深色 " + ICON_DARK + "。", "API 21+ 版：按主题正文色着色（?android:attr/colorForeground）。")
-    open(ROOT + "drawable-notnight-v21/" + name + ".xml", "w").write(s3)
+    open(ROOT + "drawable-notnight-v21/" + name + ".xml", "w", encoding="utf-8").write(s3)
 
 # 中性灰 shape 背景的亮色版
 SHAPES = {
@@ -290,7 +290,7 @@ for name, (solid, sw, sc) in SHAPES.items():
     <stroke
         android:width="{sw}"
         android:color="{sc}" />''' if sw else ""
-    open(ROOT + f"drawable-notnight/{name}.xml", "w").write(f'''<?xml version="1.0" encoding="utf-8"?>
+    open(ROOT + f"drawable-notnight/{name}.xml", "w", encoding="utf-8").write(f'''<?xml version="1.0" encoding="utf-8"?>
 <!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：原 #262626 系深灰底在浅色页面上是一块黑斑，改为极淡的黑色叠加（自动吸收主题底色）或米白卡片色。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="{solid}" />{stroke}

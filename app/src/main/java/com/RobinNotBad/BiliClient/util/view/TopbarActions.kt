@@ -1,10 +1,13 @@
 package com.RobinNotBad.BiliClient.util.view
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.RelativeLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
+import com.google.android.material.R as MaterialR
+import com.google.android.material.color.MaterialColors
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -109,10 +112,16 @@ object TopbarActions {
         button.setText(
             if (subscribed) R.string.msg_sub_subscribed else R.string.text_sub_toggle_subscribe
         )
-        button.setBackgroundResource(
-            if (subscribed) R.drawable.topbar_pill_on else R.drawable.topbar_pill
-        )
-        button.setTextColor(ContextCompat.getColor(activity, R.color.colorPrimary))
+        val primary = MaterialColors.getColor(button, MaterialR.attr.colorPrimary)
+        val fill = if (subscribed) MaterialColors.getColor(button, MaterialR.attr.colorPrimaryContainer) else Color.TRANSPARENT
+        val label = if (subscribed) MaterialColors.getColor(button, MaterialR.attr.colorOnPrimaryContainer) else primary
+        // 在代码里解析状态色，API 19 的 shape 也能跟随七套配色。
+        button.background = GradientDrawable().apply {
+            cornerRadius = ToolsUtil.dp2px(10f).toFloat()
+            setColor(fill)
+            if (!subscribed) setStroke(ToolsUtil.dp2px(1f), primary)
+        }
+        button.setTextColor(label)
     }
 
     private fun isRoundMode(): Boolean =

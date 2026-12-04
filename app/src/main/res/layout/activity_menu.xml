@@ -24,7 +24,8 @@
             android:layout_toLeftOf="@id/timeText"
             android:lines="1"
             android:text="@string/pagename_menu"
-            android:textStyle="bold"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+            android:textSize="@dimen/text_topbar"
             app:drawableStartCompat="@drawable/arrow_up" />
 
         <com.RobinNotBad.BiliClient.ui.widget.TextClock
@@ -50,7 +51,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="@dimen/activity_padding_horizontal">
+            android:paddingStart="@dimen/activity_padding_horizontal"
+            android:paddingEnd="@dimen/activity_padding_horizontal">
 
             <!-- 被隐藏（未启用）的菜单项：默认折叠，由列表末尾的「更多」按钮展开/收起 -->
             <LinearLayout
@@ -66,7 +68,7 @@
                     android:layout_marginVertical="4dp"
                     android:gravity="center"
                     android:text="@string/desc_menu_hidden_group"
-                    android:textColor="?android:attr/textColorSecondary"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
 
                 <LinearLayout

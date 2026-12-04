@@ -19,8 +19,10 @@
     android:background="?android:attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingHorizontal="@dimen/dialog_item_padding_h"
-    android:paddingVertical="@dimen/dialog_item_padding_v">
+    android:paddingStart="@dimen/dialog_item_padding_h"
+    android:paddingEnd="@dimen/dialog_item_padding_h"
+    android:paddingTop="@dimen/dialog_item_padding_v"
+    android:paddingBottom="@dimen/dialog_item_padding_v">
 
     <TextView
         android:id="@+id/terminal_item_text"
@@ -29,6 +31,7 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="2"
+        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
         android:text="@string/text_itemdialogterminal_01"
         android:textColor="?attr/colorOnSurface"
         android:textSize="13sp" />

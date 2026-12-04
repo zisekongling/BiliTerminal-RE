@@ -27,6 +27,7 @@
 
         <TextView
             android:id="@+id/group_title"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -43,6 +44,7 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/group_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"

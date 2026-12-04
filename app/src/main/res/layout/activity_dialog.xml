@@ -13,6 +13,7 @@
 
         <TextView
             android:id="@+id/tip_title"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
@@ -24,14 +25,15 @@
             android:layout_height="wrap_content"
             android:layout_width="match_parent"
             android:layout_marginTop="5dp"
-            android:alpha="0.8"
+            android:clickable="false"
+            android:focusable="false"
             android:padding="8dp">
 
             <TextView
                 android:layout_height="wrap_content"
                 android:layout_width="match_parent"
                 android:gravity="center"
-                android:alpha="0.88"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp"
                 android:id="@+id/content"
                 android:layout_margin="6dp"

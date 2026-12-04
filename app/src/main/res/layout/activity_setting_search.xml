@@ -12,6 +12,7 @@
 
         <TextView
             android:id="@+id/pageName"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_alignParentStart="true"
@@ -27,6 +28,7 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.TextClock
             android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
@@ -57,7 +59,8 @@
 
                 <!-- 始终启用：锁成"开"（26.11.05 修：此前只有 enabled=false、没有 checked，
                      于是它显示成"锁定关"，看着像视频搜索被关掉了） -->
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    style="@style/Widget.ReBili.SettingsSwitch"
                     android:id="@+id/search_video"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -73,7 +76,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    style="@style/Widget.ReBili.SettingsSwitch"
                     android:id="@+id/search_article"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -86,7 +90,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    style="@style/Widget.ReBili.SettingsSwitch"
                     android:id="@+id/search_user"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -99,7 +104,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    style="@style/Widget.ReBili.SettingsSwitch"
                     android:id="@+id/search_live"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -112,7 +118,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    style="@style/Widget.ReBili.SettingsSwitch"
                     android:id="@+id/search_bangumi"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

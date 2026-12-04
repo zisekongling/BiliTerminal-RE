@@ -54,8 +54,9 @@ object ShortVideoTheme {
      */
     fun softAccentBackground(accent: Int): Int = (accent and 0x00FFFFFF) or (0x33 shl 24)
 
-    /** 浅色强调按钮上的图标用深色，其余保持白色。 */
-    fun prefersDarkIcons(accent: Int): Boolean = luminance(accent) > 0.6
+    /** 实底强调色上的小字选择对比度较高的前景。 */
+    fun prefersDarkIcons(accent: Int, dark: Int): Boolean =
+        contrastRatio(accent, dark) >= contrastRatio(accent, WHITE)
 
     /**
      * 把强调色调浅一档（用于对比度不够时的细线/小字）。

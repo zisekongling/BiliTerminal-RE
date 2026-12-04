@@ -29,6 +29,7 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/userName"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
@@ -43,13 +44,13 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/userDesc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:layout_marginTop="1dp"
             android:layout_marginEnd="4dp"
             android:layout_marginBottom="2dp"
-            android:alpha="0.8"
             android:ellipsize="end"
             android:singleLine="true"
             android:text="@string/text_celluplist_01"

@@ -40,6 +40,7 @@
 
             <TextView
                 android:id="@+id/text_title"
+                android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
@@ -77,27 +78,26 @@
             android:id="@+id/extra_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.7"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/text_viewcount"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 app:drawableStartCompat="@drawable/icon_play_12"
                 android:singleLine="true"
-                android:text="@string/text_cellvideolist_01"
-                android:textSize="@dimen/text_caption" />
+                android:text="@string/text_cellvideolist_01" />
 
             <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
                 android:id="@+id/text_upname"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
                 app:drawableStartCompat="@drawable/icon_person"
                 android:singleLine="true"
-                android:text="@string/text_celluplist_01"
-                android:textSize="@dimen/text_caption" />
+                android:text="@string/text_celluplist_01" />
 
         </LinearLayout>
 

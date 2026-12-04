@@ -38,9 +38,10 @@
         android:layout_width="56dp"
         android:layout_height="56dp"
         android:layout_gravity="center"
-        android:src="@android:drawable/ic_media_play"
+        android:background="@drawable/short_video_center_button_bg"
+        android:padding="16dp"
+        app:srcCompat="@drawable/ic_player_v2_play"
         android:visibility="gone"
-        android:alpha="0.7"
         android:contentDescription="@null"
         android:importantForAccessibility="no" />
 
@@ -49,7 +50,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#348A8A8A"
+        android:background="@drawable/player_m3_control_surface"
         android:paddingHorizontal="8dp"
         android:paddingVertical="4dp">
 
@@ -70,7 +71,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="32dp"
-        android:background="#668A8A8A"
+        android:background="@drawable/player_m3_hint_surface"
         android:gravity="center"
         android:paddingHorizontal="8dp"
         android:paddingVertical="2dp"
@@ -87,7 +88,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#348A8A8A"
+        android:background="@drawable/player_m3_control_surface"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:orientation="vertical">

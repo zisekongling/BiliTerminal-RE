@@ -10,33 +10,25 @@
          见 `ui/appearance/CornerRadius.kt`：默认「方角」直接用这里的 dimen 值、零开销；
          选「圆角」时才在 `BaseActivity.onContentChanged()` 里套一次 `card_round_large`。 -->
 
-    <!-- 卡片一律 **不抬高**（cardElevation=0），层次交给下面的 1dp 描边。
+    <!-- 卡片使用 M3 填充式容器，层次取自色调；玻璃预设可另加静态描边。
          反馈 #273：列表滚动时表冠每帧都在改条目的 scaleX/scaleY（见 ui/appearance/RoundListEffect.kt
          的圆屏列表效果），高 4dp 的卡片于是**逐帧按轮廓重算阴影**，用户看到的是「文字下面有条阴影
          在跳」。阴影越厚（8dp 的顶栏/底栏那种）跳得越明显，而 1dp 描边是静态的，不参与重算。
          这条与 themes_glass.xml、architecture-map「半透明底的组件一律 elevation=0」是同一条约定。 -->
-    <style name="CardStyle" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/bili_secondary</item>
+    <style name="CardStyle" parent="Widget.Material3.CardView.Filled">
+        <item name="rippleColor" tools:ignore="PrivateResource">?attr/colorControlHighlight</item>
         <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/card_dark</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
         <item name="cardCornerRadius">@dimen/card_round</item>
         <item name="cardElevation">0dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/divider_dark</item>
-        <item name="strokeWidth">1dp</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">0dp</item>
     </style>
 
-    <style name="CardStyleLight" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor" tools:ignore="PrivateResource">@color/bili_secondary</item>
-        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+    <style name="CardStyleLight" parent="CardStyle">
         <item name="cardBackgroundColor">@color/card_light</item>
-        <item name="cardCornerRadius">@dimen/card_round</item>
-        <item name="cardElevation">0dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/divider_color</item>
-        <item name="strokeWidth">1dp</item>
     </style>
 
     <!--
@@ -48,7 +40,18 @@
         autoSize* 是 AppCompat 的自动字号能力，API 19 起由 appcompat 兼容实现。
         显式写死字号的小按钮（如 WebView 缩放键）在各自布局里用 autoSizeTextType=none 关掉。
     -->
-    <style name="ButtonStyleBase" parent="Widget.MaterialComponents.Button">
+    <style name="ButtonStyleBase" parent="Widget.Material3.Button.TonalButton">
+        <item name="cornerRadius">@dimen/card_round</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.LabelLarge</item>
+        <item name="android:textColor">@color/wear_button_label</item>
+        <item name="iconTint">@color/wear_button_label</item>
+        <item name="rippleColor">?attr/colorControlHighlight</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:paddingLeft">12dp</item>
+        <item name="android:paddingRight">12dp</item>
+        <item name="elevation">0dp</item>
+        <item name="android:stateListAnimator" tools:ignore="NewApi">@null</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="autoSizeTextType">uniform</item>
@@ -58,32 +61,10 @@
     </style>
 
     <style name="ButtonStyle" parent="ButtonStyleBase">
-        <item name="backgroundTint">@color/pink</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/pink_btn_text</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/bili_primary_light</item>
+        <item name="backgroundTint">@color/wear_button_pink</item>
     </style>
 
-    <style name="ButtonStyleLight" parent="ButtonStyleBase">
-        <item name="backgroundTint">@color/pink</item>
-        <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@android:color/white</item>
-        <item name="android:insetTop">2dp</item>
-        <item name="android:insetBottom">2dp</item>
-        <item name="android:paddingLeft">16dp</item>
-        <item name="android:paddingRight">16dp</item>
-        <item name="android:clickable">true</item>
-        <item name="android:focusable">true</item>
-        <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/bili_primary_light</item>
-    </style>
+    <style name="ButtonStyleLight" parent="ButtonStyle" />
 
     <style name="EditTextStyle" parent="Widget.AppCompat.EditText">
         <item name="android:textColorHighlight">@color/text_selection_highlight</item>
@@ -112,7 +93,7 @@
         <item name="android:textColor">@color/text_primary_light</item>
     </style>
 
-    <style name="RadioButtonStyle" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
+    <style name="RadioButtonStyle" parent="Widget.Material3.CompoundButton.RadioButton">
         <item name="android:minHeight">10dp</item>
     </style>
 
@@ -130,7 +111,7 @@
 
     <!-- 分段条页签的文字样式：TabLayout 没有 tabTextSize 这个属性（只有 tabTextAppearance），
          而这条横条要和其他排序/筛选条保持一致的字号，所以包一层 TextAppearance。 -->
-    <style name="TextAppearance.ReBili.SegmentedTab" parent="TextAppearance.AppCompat.Caption">
+    <style name="TextAppearance.ReBili.SegmentedTab" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textSize">@dimen/text_body</item>
         <item name="android:textAllCaps">false</item>
     </style>

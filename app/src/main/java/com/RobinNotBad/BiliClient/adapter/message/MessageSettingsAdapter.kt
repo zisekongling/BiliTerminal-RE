@@ -9,7 +9,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.message.MessageSettingItem
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.materialswitch.MaterialSwitch
 
 class MessageSettingsAdapter(
     private val context: Context,
@@ -50,7 +50,7 @@ class MessageSettingsAdapter(
 
     class SwitchHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         lateinit var desc: TextView
-        lateinit var switchMaterial: SwitchMaterial
+        lateinit var switchMaterial: MaterialSwitch
 
         init {
             desc = itemView.findViewById(R.id.setting_switch_desc)

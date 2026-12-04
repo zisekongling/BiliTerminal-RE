@@ -43,6 +43,8 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.player.PlayerM3Palette
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
@@ -91,6 +93,7 @@ class ShortVideoNewUi(
     }
 
     private val state = ShortVideoOverlayState()
+    private val palette = PlayerM3Palette(root.context)
     private val handler = Handler(Looper.getMainLooper())
     private val controls = root.findViewById<View>(R.id.shortNewControls)
     private val topScrim = root.findViewById<View>(R.id.shortNewTopScrim)
@@ -169,12 +172,11 @@ class ShortVideoNewUi(
     }
 
     init {
-        val typed = root.context.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent))
-        accent = typed.getColor(0, ShortVideoTheme.WHITE)
-        typed.recycle()
+        val darkColors = ColorScheme.darkColors()
+        accent = darkColors.PRIMARY
         // 设计稿：细线/小字对黑底不够 3:1 时自动退到浅一档，两档都不够才用白色。
-        accentLine = ShortVideoTheme.lineColor(accent, ShortVideoTheme.lighten(accent))
-        views.setTextColor(ShortVideoTheme.TEXT_SECONDARY)
+        accentLine = ShortVideoTheme.lineColor(accent, darkColors.PRIMARY_LIGHT)
+        views.setTextColor(palette.onSurfaceVariant)
         tintProgress(progress, accentLine, ShortVideoTheme.trackColor(accent))
         backButton.setOnClickListener { activity.onBackPressed() }
         moreButton.setOnClickListener { showMore() }
@@ -694,7 +696,7 @@ class ShortVideoNewUi(
         }
         val corner = dp(if (m.round) ShortVideoLayoutSpec.roundPanelCorner(m) else ShortVideoLayoutSpec.panelCorner(m)).toFloat()
         panel.background = GradientDrawable().apply {
-            setColor(ShortVideoTheme.PANEL_BG)
+            setColor(palette.container)
             cornerRadii = if (m.round) {
                 floatArrayOf(corner, corner, corner, corner, corner, corner, corner, corner)
             } else {
@@ -901,7 +903,7 @@ class ShortVideoNewUi(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val statView = text("", ShortVideoLayoutSpec.authorHeadStatSize(m), ShortVideoTheme.TEXT_SECONDARY)
+        val statView = text("", ShortVideoLayoutSpec.authorHeadStatSize(m), palette.onSurfaceVariant)
         val followButton = authorPillButton(
             ctx.getString(if (followed) R.string.btn_sv_author_followed else R.string.btn_sv_author_follow),
             ShortVideoLayoutSpec.authorFollowHeight(m),
@@ -981,7 +983,7 @@ class ShortVideoNewUi(
         val latestTitle = text(
             ctx.getString(R.string.text_sv_author_latest),
             ShortVideoLayoutSpec.authorLatestTitleSize(m),
-            ShortVideoTheme.TEXT_SECONDARY
+            palette.onSurfaceVariant
         ).apply { gravity = if (round) Gravity.CENTER_HORIZONTAL else Gravity.START }
         panelContent.addView(latestTitle, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1050,7 +1052,7 @@ class ShortVideoNewUi(
                 } else {
                     thumbsScroll.visibility = View.GONE
                     panelContent.addView(text(
-                        ctx.getString(R.string.msg_sv_author_list_failed), 12f, ShortVideoTheme.TEXT_SECONDARY
+                        ctx.getString(R.string.msg_sv_author_list_failed), 12f, palette.onSurfaceVariant
                     ))
                 }
             }
@@ -1075,7 +1077,7 @@ class ShortVideoNewUi(
         setPadding(p, 0, p, 0)
         background = GradientDrawable().apply {
             cornerRadius = dp(metrics.s(999f)).toFloat()
-            setColor(if (filled) ShortVideoTheme.softAccentBackground(accent) else 0x12FFFFFF)
+            setColor(if (filled) ShortVideoTheme.softAccentBackground(accent) else palette.containerHigh)
         }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(height))
         setOnClickListener { action() }
@@ -1115,8 +1117,8 @@ class ShortVideoNewUi(
             if (isCurrent) {
                 val badge = text(ctx.getString(R.string.text_sv_author_playing), ShortVideoLayoutSpec.authorThumbLabelSize(m)).apply {
                     setTypeface(typeface, Typeface.BOLD)
-                    // 主色恰好是白色时徽标文字改深色，否则白底白字看不见
-                    setTextColor(if (accent == ShortVideoTheme.WHITE) ShortVideoTheme.PANEL_BG else Color.WHITE)
+                    // 小字号的实底徽标要用与实际底色对比度更高的文字色。
+                    setTextColor(if (ShortVideoTheme.prefersDarkIcons(accent, palette.container)) palette.container else Color.WHITE)
                     background = GradientDrawable().apply {
                         cornerRadius = dp(m.s(3f)).toFloat()
                         setColor(accent)
@@ -1417,7 +1419,7 @@ class ShortVideoNewUi(
             gravity = Gravity.CENTER
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(m.s(if (round) 8f else 10f)).toFloat()
-                setColor(0x12FFFFFF)
+                setColor(palette.containerHigh)
             }
             isClickable = true
             isFocusable = true

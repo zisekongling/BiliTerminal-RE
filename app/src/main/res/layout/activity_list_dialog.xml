@@ -9,6 +9,7 @@
 
     <TextView
         android:id="@+id/tip_title"
+        android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
@@ -25,7 +26,8 @@
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.8"
+            android:clickable="false"
+            android:focusable="false"
             android:padding="4dp">
 
             <ListView

@@ -13,6 +13,7 @@
 
         <TextView
             android:id="@+id/tip_title"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
@@ -24,7 +25,8 @@
             android:layout_height="wrap_content"
             android:layout_width="match_parent"
             android:layout_marginTop="5dp"
-            android:alpha="0.8"
+            android:clickable="false"
+            android:focusable="false"
             android:padding="8dp">
 
             <EditText
@@ -33,7 +35,7 @@
                 android:layout_height="48dp"
                 android:textSize="14sp"
                 android:paddingHorizontal="12dp"
-                android:background="@drawable/edit_bg"
+                android:background="?attr/colorSurfaceContainerHighest"
                 android:maxLength="30"
                 android:singleLine="true"
                 android:inputType="text" />
@@ -45,6 +47,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:textSize="11sp"
+            android:textColor="?attr/colorError"
             android:visibility="gone" />
 
         <!--
@@ -69,7 +72,6 @@
             android:text="@string/btn_cancel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:alpha="0.65"
             android:gravity="center"
             android:minHeight="@dimen/dialog_item_min_height"
             style="@style/Widget.Material3.Button.TextButton" />
