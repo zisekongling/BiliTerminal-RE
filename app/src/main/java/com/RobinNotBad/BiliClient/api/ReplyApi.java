@@ -23,10 +23,13 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Iterator;
+
 import java.util.List;
+
 import java.util.Objects;
 import java.util.Set;
 
@@ -401,10 +404,26 @@ public class ReplyApi {
      * @param pictures 评论图片 JSON 数组字符串；没有图片传空串
      */
     public static SendReplyResult sendReplyDetailed(long oid, long root, long parent, String text, int type, String pictures) throws IOException, JSONException {
+        return sendReplyDetailed(oid, root, parent, text, type, pictures, "");
+    }
+
+    /**
+     * 发送评论，并把「可选功能提供的附加参数」一起提交。
+     *
+     * <p>附加参数由私有构建的写评论页算好（公开构建永远传空串），本方法只负责原样拼进请求体：
+     * 参数名与格式都不在这个仓库里，这里对它一无所知，也不解析它。
+     *
+     * @param pictures    评论图片 JSON 数组字符串；没有图片传空串
+     * @param extraParams 可选功能提供的附加查询片段（以 &amp; 开头）；没有就传空串
+     */
+    public static SendReplyResult sendReplyDetailed(long oid, long root, long parent, String text, int type,
+                                                    String pictures, String extraParams) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/reply/add";
+        String extra = extraParams == null ? "" : extraParams;
         String arg = "oid=" + oid + "&type=" + type + (root == 0 ? "" : ("&root=" + root + "&parent=" + parent))
                 + "&message=" + URLEncoder.encode(text, "UTF-8")
                 + (pictures.isEmpty() ? "" : ("&pictures=" + URLEncoder.encode(pictures, "UTF-8")))
+                + extra
                 + "&jsonp=jsonp&csrf=" + NetWorkUtil.currentCsrf();
         JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
         Log.e("debug-发送评论", result.toString());

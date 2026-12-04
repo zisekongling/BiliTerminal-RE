@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.04 写评论页多了「@ 提到用户」卡片（私有构建的功能，公开构建看不到）**：以前想 @ 人只能自己敲「@昵称」，敲出来的就是正文里的普通文字，和官方页面里点选出来的 @ 不是一回事。现在写评论页那一排卡片里多一张「@ 提到用户」：点它先输昵称，列出候选（「我的关注」「其他」分组），点谁就把「@昵称 」插到光标处；发送时只提交**正文里还留着的**那几个 @，删掉的自然不带。回复某条评论时进写评论页会自动把被回复的人记进来（正文照旧预填「回复 @昵称 :」，发送时一并带上对方）。
+  - **两边怎么分**：这块的口径来自官方 H5，按 R10 算逆向产物，实现整块在 `private/src/main/java/com/RobinNotBad/BiliClient/feature/ReplyMentionFeature.kt`；公开仓只留门面 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt`（`replyMentionAvailable` / `onReplyCompose` / `pickReplyMention` / `replyMentionParams`，反射失败一律降级成「没有这个功能」）与写评论页的条件挂点。`app/src/main/java/com/RobinNotBad/BiliClient/api/ReplyApi.java` 的 7 参 `sendReplyDetailed` 只多接一个不透明的 `extraParams` 字符串、原样拼进请求体，公开仓里不出现参数名与格式。
+  - **公开构建的表现**：`replyMentionAvailable()` 返回 false，卡片直接 GONE，页面与改造前完全一致（不发请求、不留空入口）。原先写在 `ReplyApi.java` 里的编码/过滤/昵称字符判定连同单测一起搬走，`ReplyApiMentionTest` 已删——守住「没有 `private/` 也能独立编译、单测全绿」。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（退出码 0），367 套件 / 4005 用例 / 0 失败 0 错误。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AQ。
+
 - **26.12.03 打开评论区必崩：`NoClassDefFoundError: B1.V`（bug，用户贴来线上崩溃栈）**：用户贴来一条 R8 混淆栈，栈首 `java.lang.NoClassDefFoundError: B1.V` 落在 `d1.N.onBindViewHolder(SourceFile:563)`，`Caused by: java.lang.ExceptionInInitializerError` 指向同一行。用 `app/build/outputs/mapping/standardRelease/mapping.txt` 定位：`B1.V` 全仓唯一映射到 `com.RobinNotBad.BiliClient.util.CommentTimeStamps`，`d1.N` 映射到 `com.RobinNotBad.BiliClient.adapter.ReplyAdapter`，行号表 `563:578:void onBindViewHolder(...)` 把混淆偏移 563 对回源码 `ReplyAdapter.kt:311` 的 `CommentTimeStamps.linkify(reply.message, videoDurationSec, seekHandler)` —— 即每绑一条回复都会触发这个 object 的静态初始化（子评论在 `ReplyAdapter.kt:436` 同理）。
   - **根因**：`CommentTimeStamps` 的两条正则里写了 `[:：]`。Android 用的是 ICU 正则，`[:` 会被当成 POSIX 字符组 / Unicode 属性名的开头，一路扫到后面那个 `]`，把中间内容当属性名 → `PatternSyntaxException: Incorrect Unicode property`。JDK 的 `java.util.regex` 不认这种写法（把 `[`、`:` 都当普通字符），所以 JVM 单测一直全绿，**只有 Android 上编不过**。`object` 的 `<clinit>` 一抛，类就变 erroneous：第一次抛 `ExceptionInInitializerError`，之后每次访问都抛 `NoClassDefFoundError`，整个 App 崩。
   - **实测（决定性证据，探针工程 `.local/regex-probe/`）**：在 Android 14 / API 34 设备上直接跑 `Pattern.compile`，两条正则分别抛 `Incorrect Unicode property near index 53 / 40`。最小触发条件实测为「字符组里有相邻的 `[:`，且同一模式后面还有另一个 `:]`」：`(a)[:x](b)[q:]` 这种纯 ASCII 也 FAIL，与 `\d`、全角冒号都无关；`[[:alpha:]]+` OK，坐实是 POSIX 字符组机制。修法验证：把全角冒号放到最前（`[：:]`）后同一套模式编译通过，且 `1:02:03`、`12：34` 匹配结果正确。

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import androidx.fragment.app.Fragment
 import com.RobinNotBad.BiliClient.model.MessageCard
 import com.RobinNotBad.BiliClient.model.VideoCard
@@ -551,6 +552,43 @@ object OptionalFeatures {
         } catch (e: Throwable) {
             Logu.w("OptionalFeatures", "openMigration failed: " + e.message)
         }
+    }
+
+    // ==================== 写评论页的「@ 提到用户」 ====================
+    //
+    // 入口是写评论页的一张「@ 提到用户」卡片；卡片显不显示、点下去做什么、
+    // 发送时要不要附加参数，全由私有侧决定。这里只负责转发，公开构建里恒为「没有这个功能」。
+
+    /** 私有构建才提供「@ 选人」；公开构建里写评论页那张卡整个隐藏。 */
+    fun replyMentionAvailable(): Boolean = try {
+        holder?.getMethod("hasReplyMention")?.invoke(null) as? Boolean ?: false
+    } catch (e: Throwable) {
+        false
+    }
+
+    /** 写评论页打开时调一次：把「正在回复谁」交给私有侧，由它决定要不要预先登记成一条提及。 */
+    fun onReplyCompose(activity: Activity) {
+        try {
+            holder?.getMethod("onReplyCompose", Activity::class.java)?.invoke(null, activity)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "onReplyCompose failed: " + e.message)
+        }
+    }
+
+    /** 「@」卡片点击：选人与插入正文整个交给私有侧；返回 false 表示没接手。 */
+    fun pickReplyMention(activity: Activity, editText: EditText): Boolean = try {
+        holder?.getMethod("pickReplyMention", Activity::class.java, EditText::class.java)
+            ?.invoke(null, activity, editText) as? Boolean ?: false
+    } catch (e: Throwable) {
+        false
+    }
+
+    /** 发送评论前取私有侧算出的附加查询片段；公开构建恒为空串。 */
+    fun replyMentionParams(activity: Activity, text: String): String = try {
+        holder?.getMethod("replyMentionParams", Activity::class.java, String::class.java)
+            ?.invoke(null, activity, text) as? String ?: ""
+    } catch (e: Throwable) {
+        ""
     }
 
     private fun invokeString(name: String): String? = try {
