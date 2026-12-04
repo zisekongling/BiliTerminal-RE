@@ -100,6 +100,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.DanmakuWindow
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore
+import com.RobinNotBad.BiliClient.player.CollectionAutoPlayPolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.player.PlayQueue
 import com.RobinNotBad.BiliClient.player.PlayQueueItem
@@ -137,6 +138,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuTimestampPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceTarget
+import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.BatteryView
@@ -412,6 +414,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** UP 主投稿队列是否正在加载，防止连点重复请求 */
     private var uploaderQueueLoading = false
 
+    /** 「按所属合集连播」的查询是否在途（点连播 / 一集播完时各会查一次，避免重复发请求）。 */
+    private var collectionQueueLoading = false
+
     /**
      * 弹幕分段窗口加载器（批次 2，见 [DanmakuStreamLoader]）。
      *
@@ -469,6 +474,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * （控制台反馈 #297 里那行 `播放位置回跳>从 14798ms 退到 0ms`）。
      */
     private var seekSettleUntilMs: Long = 0L
+
+    /**
+     * 最近一次有意跳转**发起时**的位置（毫秒），配合 [intendedSeekTargetMs] 判断读数落在目标哪一侧。
+
+     * -1 表示没有待落地的跳转。写入口只有 [markSeekTarget]。
+     */
+    private var seekHoldFromMs: Int = -1
+
+    /**
+     * 「钉住目标位置」的截止时刻（[android.os.SystemClock.elapsedRealtime]），见 [SeekSettleHoldPolicy]。
+     *
+     * 与 [seekSettleUntilMs] 不是一回事：那个只是「不把这段回落记成回跳」的日志静默期（1.5s），
+     * 这个真的要拦住 `video_now` 的写入（最多 [SEEK_HOLD_MAX_MS]）。
+     */
+    private var seekHoldUntilMs: Long = 0L
 
     /** 播放页触摸锁定的当前状态（状态转移见 [PlayerLockPolicy]）。 */
     private var lockPhase = PlayerLockPolicy.Phase.UNLOCKED
@@ -629,6 +649,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
          * 出自同一处，将来调阈值时两边不会打架。
          */
         private const val SEEK_SETTLE_TOLERANCE_MS = POSITION_BACKJUMP_ALERT_MS
+
+        /**
+         * 一次有意跳转最多把进度条「钉」在目标位置上多久（毫秒，反馈 #383）。
+         *
+         * IJK 的 seek 落地时间取决于解码器重定位与文件读取速度：在线流几百毫秒，本地缓存在
+         * 32GB 低端机（反馈 #383 的 XTC msm8937）的 eMMC 上可能到秒级。这段时间里若把播放器
+         * 报出来的旧位置写回 [video_now]，进度条就会「松手弹回拖动前、再跳过去」——用户说的乱跳。
+         *
+         * 上限的意义：seek 真失败时不能永远骗自己，宁可让进度条跳一下。超时会留一条 W 日志。
+         */
+        private const val SEEK_HOLD_MAX_MS = SeekSettleHoldPolicy.DEFAULT_MAX_HOLD_MS
 
         /**
          * G07「高能条本地兜底」等弹幕装载的时间（毫秒）。
@@ -3557,16 +3588,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 合集放完了 → 弹回收藏夹接着放。跟"自动下一P"一样属于自动前进，所以同样受
                 // auto_next_enabled 管；关掉自动播放的用户不该被这里偷偷换掉播放列表。
                 returnToCallerPlaylist(advance = true)
+            } else if (auto_next_enabled && canLookupOwnCollection()) {
+                // 反馈 #399：这条属于某个真合集（ugc_season）时接着放下一集。
+                // 收藏夹、多P、已在合集里这三层走上面的分支，这里只管「一条独立视频但它在合集里」。
+                followOwnCollectionOnComplete()
             } else {
-                isPlaying = false
-                try { audioPlayer?.pause() } catch (_: Exception) {}
-                if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
-                btn_control.setImageResource(R.drawable.btn_player_play)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
-                    updateMediaSessionPlaybackState()
-                }
-                // 正常播完不再出声，把焦点还给别人（上面单曲循环/自动连播/互动分支各自继续播或已单独处理）
-                abandonAudioFocus()
+                stopAfterCompletion()
             }
         }
 
@@ -3833,7 +3860,36 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 if (isPrepared && isPlaying && !isSeeking && !destroyed) {
                     // 取不到播放器时保持上次位置，避免进度条突然跳回 0
                     val previousVideoNow = video_now
-                    video_now = ijkPlayer?.currentPosition?.toInt() ?: video_now
+                    val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                    // 反馈 #383：IJK 的 seek 是异步的，跳转发起后的头几百毫秒（本地缓存在低端机上
+                    // 可能到几秒）`currentPosition` 读到的还是**旧位置**。原实现无条件写回，于是进度条
+                    // 「松手弹回拖动前、等落地再跳过去」——用户看到的就是拖动后乱跳。
+                    // 读数还在起点那一侧就继续钉在 markSeekTarget 写入的目标上（判据见 SeekSettleHoldPolicy）。
+                    val rawPosition = ijkPlayer?.currentPosition?.toInt() ?: video_now
+                    val holdingSeekTarget = SeekSettleHoldPolicy.shouldHold(
+                        rawPosition, intendedSeekTargetMs, seekHoldFromMs,
+                        seekHoldUntilMs, nowElapsed, SEEK_SETTLE_TOLERANCE_MS
+                    )
+                    if (!holdingSeekTarget) {
+                        video_now = rawPosition
+                        // 跳转已经落地（贴住目标）、越过目标，或者等超了时限：保持期结束。
+                        if (intendedSeekTargetMs >= 0 &&
+                            Math.abs(rawPosition - intendedSeekTargetMs) > SEEK_SETTLE_TOLERANCE_MS
+                        ) {
+                            // 读数离目标还很远：要么 seek 超时没落地，要么落点本身偏了
+                            // （关键帧对齐）。留一条证据进崩溃报告的内存日志缓冲。
+                            Logu.w(
+                                "进度条 seek 未落地",
+                                "目标 " + intendedSeekTargetMs + "ms，" + SEEK_HOLD_MAX_MS + "ms 后读数 "
+                                    + rawPosition + "ms（本地=" + !isOnlineVideo + " 时长=" + video_all + "）"
+                            )
+                        }
+                        if (intendedSeekTargetMs >= 0) {
+                            intendedSeekTargetMs = -1
+                            seekHoldFromMs = -1
+                            seekHoldUntilMs = 0L
+                        }
+                    }
                     // 反馈 #215：缓存视频拖完进度条后"画面自己跳回"。用户拖动走 seekToVideo，会把
                     // video_now 同步到目标；所以播放器报出来的位置**倒退**只能是播放器自己往回跳
                     // （解码器重定位、缓存文件索引异常、停下看门狗重建后的续播点）。这条日志会进
@@ -3857,7 +3913,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 还停在旧位置，这时再校正等于同一位置 seek 两遍（用户听到的就是停顿两次）。
                     // 音轨被静音策略暂停时也不校正：暂停态的位置本来就不会前进，
                     // 每轮都 seek 一次等于给 AudioService 刷 binder 请求（而且毫无意义）。
-                    val nowElapsed = android.os.SystemClock.elapsedRealtime()
                     audioPlayer?.let { ap ->
                         if (externalAudioRunning && nowElapsed >= audioResyncSuppressMs) {
                             try {
@@ -7005,6 +7060,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 不更新 `video_now` 的后果见 [seekToVideo]：弹幕时钟（媒体时钟）会继续按旧位置推进。
      */
     private fun markSeekTarget(position: Long) {
+        // 反馈 #383：先记下「从哪儿跳的」，progressChange 靠它判断读数是不是还停在起点那一侧。
+        // 注意必须取改 video_now 之前的旧值——改完就只剩目标位置了。
+        seekHoldFromMs = video_now
+        seekHoldUntilMs = android.os.SystemClock.elapsedRealtime() + SEEK_HOLD_MAX_MS
         video_now = position.toInt()
         video_now_last = -1 // 让 progressChange 下一帧立刻按新位置刷新进度条/字幕
         // 记下目标与静默窗口：IJK 的 seek 是异步的，落地前 progressChange 读到的还是旧位置，
@@ -8492,6 +8551,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 MsgUtil.showMsg(getString(R.string.player_queue_mode_toast, queueModeLabel(mode)))
                 return@setOnClickListener
             }
+            // 反馈 #399：先认这条视频所属的真实合集——合集里的第 5 集点连播，应该接着放第 6 集，
+            // 而不是拉一堆 UP 主的别的投稿。认不出来（不是合集/只有一集）才退回 UP 主投稿那条老路。
+            if (startOwnCollectionQueue()) return@setOnClickListener
             if (canLoadUploaderQueue()) loadUploaderQueue()
             else MsgUtil.showMsg(UiText.of(getString(R.string.player_queue_empty)))
         }
@@ -8704,6 +8766,194 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         persistQueueToken()
         MsgUtil.showMsg(getString(R.string.player_queue_loaded, items.size.toString(), queueModeLabel(playQueue!!.mode)))
         Logu.d("连播队列", "UP 主投稿队列已载入：${items.size} 项，当前下标=$index，作者 mid=$uploaderMid")
+    }
+
+    // ------------------------------------------------------------------ 真合集连播（反馈 #399）
+
+    /**
+     * 当前正在播的那一条的 aid。
+     *
+     * <p>虚拟合集/投稿队列那一层的 `cids` 里装的是 aid，所以按当前页取；普通单视频就是 [aid]。
+     * 播完自动接下一集时要用它复核「查的还是同一条」，避免查询回来时用户已经换片。
+     */
+    private fun currentQueueAid(): Long {
+        if (isVirtualCollectionMode) {
+            val list = cids
+            if (list != null && currentPageIndex in list.indices) return list[currentPageIndex]
+        }
+        return aid
+    }
+
+    /**
+     * 值不值得为当前这条去查一次它所属的合集（判据在 [CollectionAutoPlayPolicy.shouldLookupCollection]）。
+     *
+     * <p>已经在合集/投稿队列层里时不查：那层的顺序本来就是对的；收藏夹层也不查
+     * （26.10.16 的约定：不替用户偷偷把收藏夹换成合集）。
+     */
+    private fun canLookupOwnCollection(): Boolean =
+        CollectionAutoPlayPolicy.shouldLookupCollection(
+            isOnline = isOnlineVideo,
+            isLive = isLiveMode,
+            isPgc = pgcPlaybackFlag,
+            inCollection = collectionId != 0L || isVirtualCollectionMode || returnPlaylist != null
+        ) && currentQueueAid() > 0L
+
+    /**
+     * 点「连播」时的第一选择：查这条视频所属的真合集，查到了就把队列换成合集顺序。
+     *
+     * @return true = 这次点击已经由这里接手（查到并换了列表），调用方不要再走 UP 主投稿那条路；
+     *         false = 这条不是合集视频，调用方按原逻辑继续。
+     */
+    private fun startOwnCollectionQueue(): Boolean {
+        if (!canLookupOwnCollection()) return false
+        if (collectionQueueLoading) return true
+        val queryAid = currentQueueAid()
+        collectionQueueLoading = true
+        CenterThreadPool.run {
+            val videoInfo = try {
+                VideoInfoApi.getVideoInfo(queryAid)
+            } catch (e: Exception) {
+                Logu.e("连播队列", "合集查询失败（aid=$queryAid）: " + e.message)
+                null
+            }
+            val collection = videoInfo?.collection
+            val items: List<Collection.PlaylistItem> =
+                if (collection != null) Collection.toPlaylist(collection) else emptyList()
+            runOnUiThread {
+                collectionQueueLoading = false
+                if (destroyed || currentQueueAid() != queryAid) return@runOnUiThread
+                if (collection != null && CollectionAutoPlayPolicy.shouldFollowCollection(
+                        isOnline = isOnlineVideo,
+                        isLive = isLiveMode,
+                        isPgc = pgcPlaybackFlag,
+                        inCollection = collectionId != 0L || returnPlaylist != null,
+                        episodeCount = items.size,
+                        currentAid = queryAid
+                    )
+                ) {
+                    if (applyCollectionQueue(collection, items, queryAid, advance = false)) return@runOnUiThread
+                }
+                // 不是合集 / 只有一集：退回 UP 主投稿那条老路，别让按钮点了没反应
+                if (canLoadUploaderQueue()) loadUploaderQueue()
+                else MsgUtil.showMsg(UiText.of(getString(R.string.player_queue_empty)))
+            }
+        }
+        return true
+    }
+
+    /**
+     * 把播放列表换成这条视频所属的真合集（`ugc_season`），从 [startAid] 那一集（或它的下一集）开始。
+     *
+     * <p>与 [enterCollectionPlaylist] 的区别：这里**不进层压栈**——用户是在某条独立视频上点
+     * 「连播」，手里没有「主播放列表」要回去，压一层空栈只会让返回按钮指向不存在的层。
+     * 其余数据形状完全一致（`cids` 装 aid、[isVirtualCollectionMode]=true），所以切集逻辑不用改。
+     *
+     * @param advance false = 从 [startAid] 这一集本身开始（点「连播」）；
+     *                true = 播完了，接它的下一集（播完自动连播）。
+     * @return false = 列表里定位不到这条 / 已经是最后一集，调用方按「没有下一集」处理。
+     */
+    private fun applyCollectionQueue(
+        collection: Collection,
+        items: List<Collection.PlaylistItem>,
+        startAid: Long,
+        advance: Boolean
+    ): Boolean {
+        if (items.size <= 1) return false
+        val found = CollectionAutoPlayPolicy.episodeIndex(items.map { it.aid }, startAid)
+        if (found == CollectionAutoPlayPolicy.NO_INDEX) return false
+        val targetIndex = if (advance) found + 1 else found
+        if (targetIndex !in items.indices) return false
+
+        collectionId = collection.id.toLong()
+        collectionTitle = collection.title
+        multiPageAid = 0L
+        multiPageTitle = null
+        enterableCollection = null
+        enterableMultiPage = null
+        clearLocalPlaylistLayer()
+        pagenames = ArrayList(items.map { it.title })
+        cids = ArrayList(items.map { it.aid })
+        isVirtualCollectionMode = true
+        currentPageIndex = targetIndex
+        // 换了一条播放列表：连播队列跟着换成合集条目，否则播完时队列还在按旧顺序算
+        rebuildQueueFromPlaylist(PlayQueueSource.COLLECTION, targetIndex)
+        // 用户点了「连播」/已经在按合集自动前进：本次会话自动前进，不改全局设置
+        auto_next_enabled = true
+        updateAutoNextButton()
+        refreshPageNavButtons()
+        updateQueueModeButton()
+        persistQueueToken()
+        if (advance) {
+            switchToOnlinePage(targetIndex, pagenames!![targetIndex])
+        } else {
+            MsgUtil.showMsg(
+                getString(
+                    R.string.player_queue_collection_loaded,
+                    collection.title ?: "",
+                    items.size.toString()
+                )
+            )
+        }
+        Logu.d("连播队列", "已按合集连播：collection=${collection.id}，共 ${items.size} 集，起播下标=$targetIndex，advance=$advance")
+        return true
+    }
+
+    /**
+     * 一集播完了：属于真合集时接着放下一集；否则按原来的「播完即停」收尾。
+     *
+     * <p>只在 [auto_next_enabled] 且这条**不在**收藏夹/多P/合集层时被调用（见完成回调的分支顺序），
+     * 所以这里不必再判「要不要自动前进」，只管查合集、查不到就停。
+     */
+    private fun followOwnCollectionOnComplete() {
+        if (collectionQueueLoading || !canLookupOwnCollection()) {
+            stopAfterCompletion()
+            return
+        }
+        val queryAid = currentQueueAid()
+        collectionQueueLoading = true
+        CenterThreadPool.run {
+            val videoInfo = try {
+                VideoInfoApi.getVideoInfo(queryAid)
+            } catch (e: Exception) {
+                Logu.e("连播队列", "播完查合集失败（aid=$queryAid）: " + e.message)
+                null
+            }
+            val collection = videoInfo?.collection
+            val items: List<Collection.PlaylistItem> =
+                if (collection != null) Collection.toPlaylist(collection) else emptyList()
+            runOnUiThread {
+                collectionQueueLoading = false
+                // 查询期间用户可能已经换了片：只认「还是同一条」的结果
+                if (destroyed || currentQueueAid() != queryAid) return@runOnUiThread
+                if (collection != null && CollectionAutoPlayPolicy.shouldFollowCollection(
+                        isOnline = isOnlineVideo,
+                        isLive = isLiveMode,
+                        isPgc = pgcPlaybackFlag,
+                        inCollection = collectionId != 0L || returnPlaylist != null,
+                        episodeCount = items.size,
+                        currentAid = queryAid
+                    )
+                ) {
+                    if (applyCollectionQueue(collection, items, queryAid, advance = true)) return@runOnUiThread
+                }
+                stopAfterCompletion()
+            }
+        }
+    }
+
+    /**
+     * 播完就停：把完成回调里原来那段收尾搬出来，供「没有下一集」的两处复用。
+     */
+    private fun stopAfterCompletion() {
+        isPlaying = false
+        try { audioPlayer?.pause() } catch (_: Exception) {}
+        if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
+        btn_control.setImageResource(R.drawable.btn_player_play)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mediaSession != null) {
+            updateMediaSessionPlaybackState()
+        }
+        // 正常播完不再出声，把焦点还给别人（单曲循环/自动连播/互动分支各自继续播或已单独处理）
+        abandonAudioFocus()
     }
 
     // ------------------------------------------------------------------ 播放会话哨兵
