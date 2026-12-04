@@ -114,6 +114,7 @@ import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
+import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.PlayerLineFailoverPolicy
@@ -167,6 +168,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
+import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.google.android.material.snackbar.Snackbar
 import master.flame.danmaku.controller.IDanmakuView
@@ -1710,6 +1712,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_top = findViewById(R.id.top)
         right_control = findViewById(R.id.right_control)
         layout_card_bg = findViewById(R.id.card_bg)
+        // 卡片遮罩一显隐就同步新版控制层（反馈 #261），判定见 [PlayerCardChromePolicy]
+        (layout_card_bg as? CardScrimLayout)?.onScrimVisibleChanged = { open -> onCardScrimChanged(open) }
         card_subtitle = findViewById(R.id.subtitle_card)
         card_danmaku_send = findViewById(R.id.danmaku_send_card)
         card_jump_time = findViewById(R.id.jump_time_card)
@@ -2766,6 +2770,33 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         hideAllCards()
         seekToPosition(targetMs)
         autohideReset()
+    }
+
+    /**
+     * 卡片遮罩开合时同步新版控制层（反馈 #261「锁定按钮在弹幕输入框的上方」）。
+     *
+     * 遮罩虽然已被 bringToFront 到 overlay 之上（0787a4e3），但它半透明（经典 #70000000 /
+     * M3 #D6000000），底下那排锁定、更多按钮照样透出来，位置正好压在屏幕正中的输入卡片上。
+     * 所以卡片打开期间把整层按钮收起，关掉再放回来——判定在 [PlayerCardChromePolicy] 里。
+     * 旧界面不涉及：那里控制层是 card_bg 的兄弟节点、本来就在它下面，且 [newPlayerUi] 为 null。
+     */
+    private fun onCardScrimChanged(open: Boolean) {
+        val ui = newPlayerUi ?: return
+        when (PlayerCardChromePolicy.actionFor(open, PlayerLockPolicy.isLocked(lockPhase))) {
+            PlayerCardChromePolicy.Action.HIDE_CONTROLS -> {
+                // 播放中直接 setControlsVisible(false) 会被 PlayerNewUiControlPolicy.autoHideAllowed 拒掉，
+                // 先置「用户主动收起」意图才收得动（与 clickUI 单击收起同一条路）
+                ui.requestManualHide()
+                ui.setControlsVisible(false)
+            }
+
+            PlayerCardChromePolicy.Action.RESTORE_CONTROLS -> {
+                ui.setControlsVisible(true)
+                autohideReset()
+            }
+
+            PlayerCardChromePolicy.Action.NONE -> Unit
+        }
     }
 
     /**

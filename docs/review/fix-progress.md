@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 语音输入法一起麦就让直播停住、不再续播（bug，反馈 #411，用户原话「观看直播发送弹幕时使用语音输入会导致直播中断、暂停」）**：
+  - **根因**：本应用不做语音识别（全仓 `SpeechRecognizer` / `RecognizerIntent` / `voice_search` 零命中），起麦的是输入法。输入法向 AudioManager 要 `AUDIOFOCUS_GAIN_TRANSIENT`，本页于是收到 `AUDIOFOCUS_LOSS_TRANSIENT`。旧实现把这档和「真失去焦点」当一回事：`playerPause()` → `abandonAudioFocus()`，而**放弃焦点会把 listener 从 AudioManager 上摘掉**，于是输入法收麦、焦点还回来时那条 `AUDIOFOCUS_GAIN` 根本送不到本页，播放就停在暂停上——用户看到的就是「一发语音直播就中断、暂停」。
+  - **改法**：`player/AudioFocusPolicy.kt` 的动作表拆成三档——`LOSS` → `PAUSE`（真失去，暂停且不续播）、`LOSS_TRANSIENT` → 新增的 `PAUSE_AND_RESUME_ON_GAIN`（暂时让出，暂停但记住要续播）、其余 `NONE`；新增 `shouldResumeOnGain(change)` 供调用方判。`activity/player/PlayerActivity.kt` 加字段 `resumeOnFocusGain`，`playerPause()` 加参数 `abandonFocus: Boolean = true`，`LOSS_TRANSIENT` 分支走 `playerPause(abandonFocus = false)`（**不**摘 listener），收到 `GAIN` 时若 `resumeOnFocusGain` 为真且确实停着就 `playerResume()`。用户自己按暂停、`LOSS`、以及每次主动 `requestAudioFocusForPlayback()`（含续播时）都会把标记清零，避免「用户按了暂停，输入法结束后自己又响起来」。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain -q` → **exit code 0**（`player/AudioFocusPolicyTest` 里「短暂失焦」那条改为「要暂停并在拿回焦点后自动续播」，并新增「长期失焦与可降级场景都不自动续播」一条）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BB（真机上输入法起麦/收麦后到底续没续播，只能听声音 + 看 `audioDiagLog`）。
+
+- **26.12.05 卡片打开时锁定 / 更多按钮还浮在输入框上面（bug，反馈 #261，用户原话「观看直播发送弹幕时，锁定按钮在弹幕输入框的上方」；11-23 又追一句「没修成功啊还是在」，并说视频页同样复现）**：
+  - **根因**：11-21 的 `0787a4e3` 只把遮罩 `card_bg` `bringToFront()` 到新版控制层之上（现在是 `PlayerActivity.kt:1939`，紧跟 `applyPlayerButtonLayout()`），可遮罩本身是**半透明**的（经典 `values/themes_ui_style.xml:78` = `#70000000`，44% 黑；M3 `values/colors_player_m3.xml:15` 的 `player_m3_scrim_strong` = `#D6000000`，84% 黑）。底下那排按钮虽然已在下层，仍旧透得出来，位置正好压在屏幕正中的卡片／弹幕输入框上——z 序修了，观感没修，所以用户说「还是在」。
+  - **改法**：不再指望 z 序，改成**卡片打开期间把整层按钮收起**。① 新增 `util/view/CardScrimLayout.kt`（`RelativeLayout` 子类，只重写 `setVisibility()` 回调显隐），`res/layout/activity_player.xml` 里 `card_bg`（`:560` 起）换成它——遮罩有十几处赋值点，走 View 子类不用逐处改，以后新加的卡片也自动生效；② 判定抽成纯函数 `player/PlayerCardChromePolicy.kt`：`actionFor(cardOpen, locked)` → `HIDE_CONTROLS` / `RESTORE_CONTROLS` / `NONE`，锁定态一律 `NONE`——`PlayerNewUiController.setLocked()` 是把整个 overlay 置 GONE 再顶出 `lockLayer`，而 `setControlsVisible()` 会把 overlay 置回 VISIBLE，锁定态顺手「收起」等于把锁定层盖回去；③ `PlayerActivity.onCardScrimChanged()` 按判定执行：打开时先 `requestManualHide()` 再 `setControlsVisible(false)`（播放中直接收会被 `PlayerNewUiControlPolicy.autoHideAllowed` 拒掉），关掉时 `setControlsVisible(true)` + `autohideReset()`。旧界面不涉及：那里 `newPlayerUi` 为 null，且控制层本来是 `card_bg` 的兄弟节点、天然在它下面。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain -q` → **exit code 0**（新增 `player/PlayerCardChromePolicyTest` 3 条用例：打开→收起、关掉→恢复、锁定两向都不动）。第一次跑挂在 XML（只换了开始标签、漏了结束标签，`mergeStandardDebugResources` 报 `XMLStreamException`），补上后过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BC（按钮到底收没收、卡片边缘还透不透得出来，只能看画面）。
+
 - **26.12.04 收藏夹排序条折成两行把列表顶下去（bug，用户报「收藏夹页面上方选择排序类型，如果超过一行变成两行按钮就会往下去」，并指定「通过缩小字体的方式」）**：
   - **根因**：`res/layout/activity_simple_refresh.xml:180` 的 `sortBar` 三格（`sortFavTime` / `sortView` / `sortPubtime`）只有 `layout_width=0dp` + `layout_weight=1` + `textSize=@dimen/text_body`（12sp），既没有 `maxLines` 也没有自动缩字；窄屏（或系统字体放大）上「收藏时间」这类四字一折行，格子变成两行高 → `wrap_content` 的 `sortBar` 跟着长高，下面列表整体下移，顺带把 `SegmentedBarStyle` 那条 32dp 玻璃轨道撑破。
   - **改法（沿用筛选条的老办法，不新增尺寸值）**：三格各补 `android:maxLines="1"`、`android:ellipsize="end"`、`app:autoSizeTextType="uniform"` + `app:autoSizeMaxTextSize="@dimen/text_body"`（12sp）+ `app:autoSizeMinTextSize="8sp"` + `app:autoSizeStepGranularity="1sp"`——放得下时仍是 12sp，放不下才逐级缩到 8sp 为止，不再折行。与 `filterBar`（`activity_simple_refresh.xml:112` 起，26.11.21 修反馈 #245 的那一套）完全同源；说明补在 `sortBar` 上方的注释 `:175-179`。

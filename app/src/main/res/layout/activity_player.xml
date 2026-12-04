@@ -557,7 +557,7 @@
             android:textSize="14sp" />
     </LinearLayout>
 
-    <RelativeLayout
+    <com.RobinNotBad.BiliClient.util.view.CardScrimLayout
         android:id="@+id/card_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -829,7 +829,7 @@
 
         </LinearLayout>
 
-    </RelativeLayout>
+    </com.RobinNotBad.BiliClient.util.view.CardScrimLayout>
 
     <!--
         可自定义按钮的池子（26.11.06）。这里放的是**按钮本体**，永远 GONE 不出现在画面上：
