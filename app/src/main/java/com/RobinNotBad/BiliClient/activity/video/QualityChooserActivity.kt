@@ -47,6 +47,12 @@ class QualityChooserActivity : BaseActivity() {
      */
     private var batchPick = false
 
+    // 只挑不下载，且挑的是**投稿视频**（多 P 缓存页进来的）：列表要来自投稿取流接口，
+    // 不能走番剧那条固定四档的兜底分支。
+    // 与 [batchPick] 只差追加档位：多 P 缓存页自己逐 P 入队、每 P 各取一次流，
+    // 所以仍要「仅音频」与三个强制档。
+    private var pickSubmission = false
+
     // 强制高分辨率选项：qn值 -> 显示名称
     private val forcedQualityMap = linkedMapOf(
         120 to UiText.of("4K 超清"),
@@ -82,7 +88,8 @@ class QualityChooserActivity : BaseActivity() {
         val bgmEpid = intent.getLongExtra(EXTRA_BGM_EPID, 0)
         pickOnly = intent.getBooleanExtra(EXTRA_PICK_ONLY, false)
         batchPick = intent.getBooleanExtra(EXTRA_BATCH_PICK, false)
-        if (bgmEpid > 0 || pickOnly) {
+        pickSubmission = intent.getBooleanExtra(EXTRA_PICK_SUBMISSION, false)
+        if (bgmEpid > 0 || (pickOnly && !batchPick && !pickSubmission)) {
             setupBangumiQuality(recyclerView)
             return
         }
@@ -169,7 +176,7 @@ class QualityChooserActivity : BaseActivity() {
                         val fnval = forcedQualityFnval[targetQn] ?: 16
                         val qualityName = forcedEntry.value
 
-                        if (pickOnly || batchPick) {
+                        if (pickOnly || batchPick || pickSubmission) {
                             finishWithPick(targetQn, qualityName)
                             return@OnItemClickListener
                         }
@@ -210,7 +217,7 @@ class QualityChooserActivity : BaseActivity() {
                     } else {
                         // 正常API返回的分辨率选项
                         val qn = qns!![position]
-                        if (pickOnly || batchPick) {
+                        if (pickOnly || batchPick || pickSubmission) {
                             finishWithPick(qn, qualityLabels.getOrNull(position))
                             return@OnItemClickListener
                         }
@@ -300,6 +307,9 @@ class QualityChooserActivity : BaseActivity() {
 
         /** 批量挑档模式：点任意档位只回 qn，由调用页（选集页「下载全部分P」）逐 P 入队。 */
         const val EXTRA_BATCH_PICK = "batch_pick"
+
+        /** 与 [EXTRA_PICK_ONLY] 一起用：挑的是投稿视频（多 P 缓存页），走 aid/bvid 的取流列表。 */
+        const val EXTRA_PICK_SUBMISSION = "pick_submission"
 
         /** 当前选中的清晰度（进页面时传进去、选完回传给调用方）。 */
         const val EXTRA_PICK_QN = "pick_qn"

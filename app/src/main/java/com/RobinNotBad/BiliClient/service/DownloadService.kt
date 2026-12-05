@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.DownloadResiduePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
 import com.RobinNotBad.BiliClient.service.download.SegmentDownloadPolicy
+import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
 import com.RobinNotBad.BiliClient.model.Bangumi
 import com.RobinNotBad.BiliClient.model.DownloadSection
 import com.RobinNotBad.BiliClient.model.DownloadSegment
@@ -51,6 +52,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MediaMerger
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.PageOrderStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import okhttp3.Response
@@ -534,6 +536,120 @@ class DownloadService : Service() {
                         added == 0 -> context.getString(R.string.text_download_bangumi_all_queued)
                         skipped == 0 -> context.getString(R.string.text_download_bangumi_added, added)
                         else -> context.getString(R.string.text_download_bangumi_added_partial, added, skipped)
+                    }
+                    MsgUtil.showMsg(msg)
+                    if (added > 0) start(-1)
+                } catch (e: Exception) {
+                    MsgUtil.err(e)
+                } finally {
+                    cursor?.close()
+                    database?.close()
+                }
+            }
+        }
+
+        /**
+         * 多 P 投稿的批量入队（26.12.05）：多 P 缓存页一次把勾选的分 P 全部排进队列。
+         *
+         * 与 [startDownloadBangumi] 是同一条流水线，四件事完全照抄：
+         * 目录不可写就一条都不入队、按 aid+cid 去重（失败过的行删掉重排）、
+         * 建目录并写 .DOWNLOADING 与 .quality、最后一条汇总提示 + 开跑。
+         *
+         * 区别只有数据来源与下载类型：
+         * - 落盘沿用老入口的目录规格——父目录 = 投稿标题、子目录 = 分 P 名，children 直接来自
+         *   [MultiPageCacheEntry.childNameOf]，与缓存页推算「已下载」用的是同一个函数；
+         * - download_type 是投稿视频的 `video`（不是番剧的 `video_pgc`），下载时走
+         *   [processDownloadSection] 里 qn 分段 / DASH 那条判定，不需要 epid/season 三列。
+         *
+         * @param aid       投稿 id（下载表 aid 列，也是缓存条目跳详情要用的那个）
+         * @param title     投稿标题（父目录名）
+         * @param cover     封面地址（原样传进来，这里统一过 [GlideUtil.url]）
+         * @param qn        统一清晰度：缓存页只问一次，所有勾选的 P 共用
+         * @param pages     勾选的分 P（cid + 落盘名），顺序即列表顺序
+         * @param pageNames 整个投稿的全部分 P 落盘名（含未勾选的）：只用于把页序写进
+         *                  `.page_order.json`，让缓存目录里的分 P 按投稿顺序排而不是文件系统顺序
+         */
+        @JvmStatic
+        fun startDownloadMultiPage(
+            aid: Long,
+            title: String,
+            cover: String,
+            qn: Int,
+            pages: List<MultiPageCacheEntry>,
+            pageNames: List<String>
+        ) {
+            if (pages.isEmpty()) return
+            CenterThreadPool.run {
+                var database: SQLiteDatabase? = null
+                var cursor: Cursor? = null
+                try {
+                    if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run
+                    val context = BiliTerminal.context!!
+                    database = DownloadSqlHelper(context).writableDatabase
+
+                    // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
+                    // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
+                    PageOrderStore.remember(title, pageNames)
+
+                    var added = 0
+                    var skipped = 0
+                    val coverUrl = GlideUtil.url(cover)
+                    for (page in pages) {
+                        val cid = page.cid
+                        if (cid <= 0L) continue
+                        val child = page.pageName
+                        cursor = database.rawQuery(
+                            "select state from download where aid=? and cid=?",
+                            arrayOf(aid.toString(), cid.toString())
+                        )
+                        if (cursor != null && cursor.count > 0) {
+                            // 与单 P / 番剧同口径：失败过的行不挡路，删掉按新任务重排
+                            val oldState = if (cursor.moveToFirst()) cursor.getString(0) else ""
+                            cursor.close()
+                            cursor = null
+                            if (oldState != "error") {
+                                skipped++
+                                continue
+                            }
+                            database.execSQL(
+                                "delete from download where aid=? and cid=?",
+                                arrayOf<Any>(aid, cid)
+                            )
+                        }
+                        cursor?.close()
+                        cursor = null
+
+                        database.execSQL(
+                            "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
+                                    "values(?,?,?,?,?,?,?,?,?,?)",
+                            arrayOf<Any>(
+                                DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
+                                title, child, coverUrl,
+                                // 投稿视频普通下载的 download_type 就是 "video"（与
+                                // PlayerApi.startDownloading 一致）：下载时按 qn 选 durl / DASH
+                                "video", ""
+                            )
+                        )
+
+                        val path_page = FileUtil.getVideoDownloadPath(title, child)
+                        path_page.mkdirs()
+
+                        val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
+                        if (!file_sign.exists()) file_sign.createNewFile()
+
+                        File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qn.toString())
+                        DownloadRepository.saveVideoMeta(
+                            path_page, child, aid, cid, qn, "video"
+                        )
+                        added++
+                    }
+
+                    val msg = when {
+                        added == 0 -> context.getString(R.string.text_download_multipage_all_queued)
+                        skipped == 0 -> context.getString(R.string.text_download_multipage_added, added)
+                        else -> context.getString(
+                            R.string.text_download_multipage_added_partial, added, skipped
+                        )
                     }
                     MsgUtil.showMsg(msg)
                     if (added > 0) start(-1)
