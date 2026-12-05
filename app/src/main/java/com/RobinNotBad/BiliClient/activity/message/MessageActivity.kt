@@ -255,9 +255,13 @@ class MessageActivity : InstanceActivity() {
             runOnUiThread {
                 markingAllRead = false
                 if (isDestroyed) return@runOnUiThread
-                MsgUtil.showMsg(getString(R.string.msg_read_result, ok, failed))
-                if (!systemOk) MsgUtil.showMsg(getString(R.string.msg_read_system_failed))
-                MsgUtil.showMsg(getString(R.string.msg_read_fake_cleared))
+                // 三条结果以前各发一次 showMsg：Snackbar 走 postSticky，同一帧连发时后一条会顶掉前一条，
+                // 用户只看得见最后那句「刷新会恢复」，读了多少、失败多少只剩日志里有。现在拼成一条再发，
+                // 用 showMsgLong 给足看完的时间。
+                val text = StringBuilder(getString(R.string.msg_read_result, ok, failed))
+                if (!systemOk) text.append('\n').append(getString(R.string.msg_read_system_failed))
+                text.append('\n').append(getString(R.string.msg_read_fake_cleared))
+                MsgUtil.showMsgLong(text.toString())
                 loadSessions()
             }
         }

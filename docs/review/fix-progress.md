@@ -41,6 +41,16 @@
   - **L1 已验证（模拟器 emulator-5554 / Android 15，coexist Debug 包，未登录）**：① 控件树 `view` 里 `filterBar` 下只有一格 `TextView text="搜索关注"`、`clickable=true`、`bounds=[12,42,888,102]`——占满整行、紧贴顶栏下沿、在 `swipeRefreshLayout` 之上，页面标题仍是「关注列表」（三格「稍后再看」筛选项确实被藏掉了）；② 调试桥 `http` 直打 `GET /x/relation/followings/search?vmid=1&name=a&pn=1&ps=50` → `200 (46ms)`、`{"code":22115,"message":"用户已设置隐私","ttl":1}`，`vmid=2` 同；`http.log` 原文 `12-05 18:02:24.893 H GET https://api.bilibili.com/x/relation/followings/search?vmid=1 -> 200 (46ms)`。结论：**接口存在、`vmid`/`name`/`pn`/`ps` 参数名与编码被服务端接受**（不是 404 / -400，也不是 HTML 风控页）；**真实结果列表、`ps=50` 是否原样生效、第 5 页之后的 22007 都看不到**（这台模拟器没登录，两个探测账号的关注又都是隐私），转 L2。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BQ（登录后能不能搜到人、徽章与选中态、空态与上限提示、分组模式那行并排效果，只能真机看）。
 
+- **26.12.05 PR #53 合并后的补丁（审查里「合并前该修」的 5 处，用户拍板「先修这 5 处，再合入 main」，合入后立刻在 main 上补）**：
+  - **P1-1 一键已读的结果提示只剩最后一句**：`MessageActivity.markAllRead()` 的三条结果（`msg_read_result` / `msg_read_system_failed` / `msg_read_fake_cleared`）原来各发一次 `MsgUtil.showMsg`，而 Snackbar 走 `EventBus.postSticky`，同一帧连发时后一条顶掉前一条，用户只看得见「刷新会恢复」，读了多少、失败多少只剩日志。现改成把三条拼成一条再 `MsgUtil.showMsgLong`。
+  - **P1-2 迟到的普通列表回包会把搜索结果整表顶掉**：`FollowUsersActivity.loadNormalMode()` 回包没有任何关键词/代次校验（直接 `setAdapter(adapter!!)`）。两个触发面：首屏普通列表还在往返时点「搜索关注」；清掉搜索后 `exitSearch()` 立刻重拉、未回包又搜新词。后果是搜索条显示关键词、列表却是完整关注列表，之后翻页还会往已脱离的 `searchResults` 里追加、notify 一个没挂上的 adapter。补丁在成功与失败两个分支都加 `if (searchKeyword.isNotEmpty()) { setRefreshing(false); return@run }`——搜索侧本来就按关键词比对丢弃过期回包，两侧口径统一。
+  - **D-1 标题插在 §7.26 条目中间**：`docs/architecture-map.md` 里「消息中心一键已读」原写作 `### 7.26.1` 夹在「关注分组增删改」的条目之间，四条分组条目因此挂到了它下面（全文件唯一一处子编号）。已改成 §7 末尾独立的 `### 7.99 消息中心一键已读（26.12.05）`，四条分组条目回到 §7.26。
+  - **D-2 引用指错**：§7.99 原写「见 §7.94 的 #281」，而 §7.94 是「消息里的动态条目」那节，与 #281 无关；改为直接写明 #281 的结论记在本台账。
+  - **D-3 引用指错**：`docs/bilibili-api-notes.md` §23 原写「见 §11 同款坑」，该文件 §11 是「关注分组」那节，`session_type` 全文件只此一行；改为就地说明 `get_sessions` 请求参数（1 用户与系统 / 3 粉丝团）与会话对象里的 `session_type` 不是同一套口径。
+  - **看板/验收口径顺带纠正**：§7.99 里「`markingAllRead` 防连点」的说法与代码不符（置位发生在确认之后），改成如实写明并指向台账 P2-8。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL（2m39s），348 个测试类 / 3803 例、0 失败。
+  - **未验证（L2，交人工）**：结果提示合成一条后是否三行都看全（`docs/review/l2-pending.md` §BR H06）；软网速下搜索期间迟到的普通列表是否真被丢弃（§BR H07）——两条都是时序 / 观感项，机器读不出来。
+
 - **26.12.05 经典风格的配色回到 PR #48 之前（改动，用户要求经典配色也一起回退）**：
   - **现象**：`UiStyle` 的经典覆盖层只换形状（卡片底色、按钮、单选、开关、播放器皮肤），而 PR #48 把卡片、弹窗、搜索框、多选与订阅胶囊的颜色从「每套配色的具体色名」改成了 M3 颜色角色（`?attr/colorPrimaryContainer`、`colorSurfaceContainerHigh` 等）。叠加之后经典只剩形状回退，颜色仍是 M3 那一套：主色 #FFB1C5、容器 #8E0344。
   - **改法（新增调色板覆盖层，不动形状覆盖层）**：`app/src/main/res/values/themes_ui_style.xml` 新增 7 份 `ThemeOverlay.ReBili.UiStyle.Classic.Palette.{Pink,Zhihu,Iqiyi,PurpleFantasy,Rainbow,ClassicGray,Terminal}`，各 18 项：`colorPrimary` / `colorOnPrimary` / `colorSecondary` / `colorControlActivated` / `colorControlNormal` / `colorControlHighlight` / `colorPrimaryContainer` / `colorOnPrimaryContainer` / `colorSecondaryContainer` / `colorOnSecondaryContainer` / `colorSurfaceContainer` 与 `Low` / `High` / `Highest` / `Lowest` / `colorOnSurfaceVariant` / `colorOutline` / `colorOutlineVariant`。颜色名一律取 `*_dark` 系列——`values-notnight/colors_light.xml` 已把同名颜色整体重定义为浅色值，所以一份样式同时管明暗。
@@ -3335,6 +3345,20 @@
 - [ ] **#211 打开缓存文件夹卡 5–7 秒、点折叠夹卡 10 秒**（部分修，`指纹优先` 开关默认仍 true）：要改默认值得先定**缓存页「指纹优先」是否默认开**。
 
 - [ ] **26.11.23 更新日志两处口径对不上**（会话 6f0f104c 归档前指出）：第 16 条「崩溃 #346–#356 修复」是空壳（那 11 份报告实际分散在别的条目里），「崩溃报告 #212～#390 共 13 条」的计数也和实际对不上。当时只要求补四类，两处按原样保留；要改先定**是否重写这两条**——重写会与已发布的 Release 说明不一致，建议留原样、从下一版起改用新口径。
+
+### 2.7 PR #53 审查跟进（9 条，合并后登记，均未开工）
+
+> 来源：`outputs/pr53/REVIEW.md` 的「建议（可合并后跟进）」。PR #53 已于 2026-12-05 合入 main，那批补丁只修了 2 条阻塞与 3 处文档错位，这 9 条留在这里排期（用户当时选的是「先修 5 处，其余登记」）。
+
+- [ ] **P2-1 一键已读的「假已读」提示与清角标无条件执行**：`activity/message/MessageActivity.kt` 的 `markAllRead()` 每次都把 `MESSAGE_UPDATE_NUM` 置 0、每次都提示「回复 / 赞 / @ 的角标已在本地清掉」，哪怕本来没有通知未读。应只在 `hasLocalNoticeUnread()` 为真时清与提示。
+- [ ] **P2-2 `hasLocalNoticeUnread()` 两边不同源**：左边是 `MESSAGE_UPDATE_NUM`（通知未读与私信未读混在一起），右边是 `Σ session.unreadTotal()`（含 `bizUnread`），两套口径相减会互相抵掉，可能误判「当前没有未读」。右边只累加 `unread`，或改读 `checkMessageUnread()`。
+- [ ] **P2-3 系统通知置读「失败」判不出来**：`MessageApi.acknowledgeSystem()` 两段拉取都失败也回 0，`markAllRead()` 的 `systemOk` 因此可能假成功。应两段都失败时回 -1。
+- [ ] **P2-4 搜索第一页失败时空态文案是旧的**：`FollowUsersActivity.handleSearchFail()` 的 `page <= 1` 分支走 `loadFail(e); showEmptyView()`，空态仍是公共那句或上一次的「没有匹配的关注：xx」，没换成「加载失败」。失败时把 `emptyView` 文案设成加载失败那句，或失败时不 `showEmptyView()`。
+- [ ] **P2-5 关键词代际用字符串比对**：`loadSearchFirstPage()` / `loadSearchMore()` 比对 `keyword != searchKeyword`，A→B→A 的旧回包会被当成当前回包写回。建议换整型代次（`MessageActivity` 已有 `loadGeneration` 范式）。
+- [ ] **P2-6 `appendRelationUsers` 改了既有两条列表接口的容错行为**：`api/FollowApi.java` 的 `appendRelationUsers()` 让 `getFollowingList` / `getFollowerList` 从「缺字段抛异常」变成静默容错并跳过 `mid<=0`，属 PR 主题外的行为变化。保留容错可以，但跳过行时应打一条 `Logu.w` 并在文档里写明这是行为变化。
+- [ ] **P2-7 同一关键词失败后无法重试**：`applyKeyword()` 的早退条件（`normalized == searchKeyword && (normalized.isEmpty() || searchResults.isNotEmpty())`）配合「只在成功分支 `searchResults.clear()`」，会出现「先搜 A 成功、改搜 B 失败 → `searchResults` 还是 A、`searchKeyword` 已是 B → 再输 B 直接早退」的死角，空态文案也是上一轮的。失败分支先 clear + notify adapter，或给早退加「上一轮失败」标志，并把失败空态与「没有匹配」分开。
+- [ ] **P2-8 确认框阶段没有防重**：`markingAllRead` 在 `markAllRead()` 里才置位，`promptMarkAllRead()` 只读不置位，连点两次会叠两个确认框、各发一批 `update_ack`。已按此纠正 `docs/architecture-map.md` §7.99 的「防连点」说法；修法可以进 `promptMarkAllRead` 就置位、取消时复位，或改 `docs/review/l2-pending.md` §BR 里那条连点验收口径。
+- [ ] **P2-9 `hasLocalNoticeUnread()` 还会反向误报**：会话列表没翻完时，已加载未读和小于服务端角标，`badge > privateUnread` 成立 → 即使回复 / 赞 / @ 一条未读都没有也弹确认框（文案写着「0 个未读私信会话」），确认后 `acknowledgeSystem()` 会真的置读系统通知。改成判断是否存在未读的系统会话，或让确认框把「私信会话数」与「系统通知是否可读」分开表述。
 
 ## 3. 最新状态快照（26.10.22 ~ 26.11.06，流水，按关键词 grep 不通读）
 

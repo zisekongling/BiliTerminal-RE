@@ -386,6 +386,14 @@ class FollowUsersActivity : RefreshListActivity() {
         CenterThreadPool.run {
             try {
                 val result = if (mode == 0) FollowApi.getFollowingList(mid, page, userList) else FollowApi.getFollowerList(mid, page, userList)
+                // 回包时用户可能已经在搜索：首屏往返中点「搜索关注」、或清掉搜索后立刻改搜新词，
+                // 这批普通列表都是过期数据。不拦的话它会 setAdapter 把搜索结果整表顶掉，而
+                // searchAdapter 又已经挂上，后面翻页会往一份脱离的 searchResults 里追加。
+                // 搜索侧同样用关键词比对丢弃过期回包（loadSearchFirstPage / loadSearchMore）。
+                if (searchKeyword.isNotEmpty()) {
+                    setRefreshing(false)
+                    return@run
+                }
                 adapter = UserListAdapter(this, userList)
                 setOnLoadMoreListener { page -> continueLoading(page) }
                 setRefreshing(false)
@@ -396,6 +404,11 @@ class FollowUsersActivity : RefreshListActivity() {
                     bottom = true
                 }
             } catch (e: Exception) {
+                // 搜索期间失败也不在这里报「加载失败」：列表上现在是搜索结果，不是这一批
+                if (searchKeyword.isNotEmpty()) {
+                    setRefreshing(false)
+                    return@run
+                }
                 if (e.message != null && (e.message!!.startsWith("22115") || e.message!!.startsWith("22118"))) {
                     finish()
                     MsgUtil.showMsg(e.message!!)
