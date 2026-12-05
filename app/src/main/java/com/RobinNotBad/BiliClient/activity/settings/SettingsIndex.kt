@@ -56,8 +56,7 @@ object SettingsIndex {
                 openGroup(a, group.id, groupTitle, null)
             }
             for (node in AppearanceTree.nodesOf(group.id)) {
-                // 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 IslandPolicy.FEATURE_ENABLED）；
-                // 自定义缩放档（CUSTOM_SCALE）照常收录：搜到时能跳进分组，只是那一行当前不显示、不高亮。
+                // 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 IslandPolicy.FEATURE_ENABLED）
                 if (IslandPolicy.FEATURE_ENABLED || node.gate != AppearanceTree.Gate.ISLAND_ENABLED) {
                     list += Entry(
                         text(node.title),

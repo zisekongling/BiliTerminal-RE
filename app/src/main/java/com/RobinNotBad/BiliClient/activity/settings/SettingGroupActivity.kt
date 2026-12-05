@@ -386,8 +386,6 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun gateOpen(gate: AppearanceTree.Gate): Boolean = when (gate) {
         AppearanceTree.Gate.ALWAYS -> true
         AppearanceTree.Gate.ISLAND_ENABLED -> IslandPolicy.FEATURE_ENABLED
-        // 「自定义倍率」只在选了「自定义」档位时出现：和四档并列的话，用户会以为两处都得填
-        AppearanceTree.Gate.CUSTOM_SCALE -> currentScaleTier() == UiScaleTiers.CUSTOM
     }
 
     private fun renderNode(node: AppearanceTree.Node) {
@@ -401,7 +399,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Kind.LIST -> {
                 val options = optionsOf(node.options)
                 listChoose(
-                    name, desc, node.key, currentListValue(node),
+                    name, desc, node.key, node.default,
                     options.first, options.second
                 ) { oldValue, newValue -> onListEffect(node, oldValue, newValue) }
             }
@@ -442,18 +440,6 @@ class SettingGroupActivity : RefreshListActivity() {
         else -> node.default
     }
 
-    /** list_choose 的当前值：多数是节点默认值，只有「界面缩放」要按当前倍率反推档位。 */
-    private fun currentListValue(node: AppearanceTree.Node): String = when (node.effect) {
-        AppearanceTree.Effect.UI_SCALE_TIER -> currentScaleTier()
-        else -> node.default
-    }
-
-    private fun currentScaleTier(): String = UiScaleTiers.resolve(
-        SharedPreferencesUtil.getString(SettingsKeys.UI_SCALE_TIER, null),
-        SharedPreferencesUtil.getFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI),
-        SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
-    )
-
     /** 各 list_choose 的（显示名, 实际值）。 */
     private fun optionsOf(options: AppearanceTree.Options): Pair<List<String>, List<String>> = when (options) {
         AppearanceTree.Options.COLOR_MODE -> ColorMode.DISPLAY_NAMES to ColorMode.VALUES
@@ -485,13 +471,6 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.appearance_background_scrim_50),
             getString(R.string.appearance_background_scrim_75)
         ) to BackgroundImage.SCRIM_PERCENTS.map { it.toString() }
-        AppearanceTree.Options.UI_SCALE_TIER -> listOf(
-            getString(R.string.setting_ui_scale_opt_small),
-            getString(R.string.setting_ui_scale_opt_standard),
-            getString(R.string.setting_ui_scale_opt_large),
-            getString(R.string.setting_ui_scale_opt_xlarge),
-            getString(R.string.setting_ui_scale_opt_custom)
-        ) to UiScaleTiers.ALL
         AppearanceTree.Options.NONE -> emptyList<String>() to emptyList()
     }
 
@@ -569,7 +548,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setBackgroundScrim(BackgroundImage.coerceScrimPercent(newValue))
                 recreate()
             }
-            AppearanceTree.Effect.UI_SCALE_TIER -> applyScaleTier(newValue)
             else -> Unit
         }
     }
@@ -579,13 +557,20 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.TOPBAR_HEIGHT -> UiScaleInput.parseTopbarHeight(raw)?.let {
                 SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
             }
-            // 倍率与 Density 合并成「界面缩放」后，这里只写倍率，并把 Density 归位（否则两个值打架）
-            AppearanceTree.Effect.UI_SCALE_CUSTOM -> {
+            // 界面大小（倍率）与设置 Density（绝对值）各写各的键，和改造前逐字一致：
+            // 渲染层绝对 Density 优先于倍率（`UiScaleInput.resolveDensityDpi`），所以这里不做任何归位。
+            AppearanceTree.Effect.UI_SIZE -> {
                 val dpiScale = raw.toFloatOrNull() ?: return
                 if (dpiScale in 0.25f..5.0f) {
                     SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpiScale)
-                    SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
                     BiliTerminal.DPI_FORCE_CHANGE = true
+                }
+            }
+            AppearanceTree.Effect.UI_DENSITY -> {
+                val density = raw.toIntOrNull() ?: return
+                if (density >= 72) {
+                    // 不置 DPI_FORCE_CHANGE：换算结果与基线不同本来就会重建（与改造前一致）
+                    SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
                 }
             }
             else -> Unit
@@ -624,30 +609,12 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
-    /**
-     * 选「界面缩放」档位：写倍率 + 把 Density 归位 + 存档位。
-     *
-     * 档位一变「自定义倍率」那一行的显隐就跟着变，所以整组重建。
-     */
-    private fun applyScaleTier(tier: String) {
-        val dpi = UiScaleTiers.dpiAfterPick(
-            tier,
-            SharedPreferencesUtil.getFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI)
-        )
-        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpi)
-        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
-        SharedPreferencesUtil.putString(SettingsKeys.UI_SCALE_TIER, tier)
-        BiliTerminal.DPI_FORCE_CHANGE = true
-        rebuild(AppearanceTree.GROUP_LAYOUT)
-    }
-
     /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, 0)
-        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI)
-        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
-        SharedPreferencesUtil.putString(SettingsKeys.UI_SCALE_TIER, UiScaleTiers.STANDARD)
+        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
+        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
