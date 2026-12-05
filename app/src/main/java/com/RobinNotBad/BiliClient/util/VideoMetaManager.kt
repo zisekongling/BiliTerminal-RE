@@ -67,8 +67,15 @@ object VideoMetaManager {
      * 所以这里 cid 保持条目自己那份（通常是 0），弹幕那条路继续因为 cid 缺失而不动，
      * 与修复前一致，不会凭空换掉用户已有的弹幕文件。
      *
-     * 番剧（[DownloadPathSpec.TYPE_VIDEO_PGC]）的分集 aid 指向的是「这一集」，拿去找投稿详情
-     * 只会打开一个不相干的页面，见到就跳过。
+     * ## 番剧 / 影视（多集）怎么借
+     *
+     * 这类条目的分集 meta 里 downloadType 是 [DownloadPathSpec.TYPE_VIDEO_PGC]，而详情页认的是
+     * **整部作品的 media_id**（与 season_id、分集 aid 都是不同号段）。新写侧
+     * （[com.RobinNotBad.BiliClient.service.download.DownloadRepository.saveEntryBangumi]）会把
+     * media_id 直接写进条目；老缓存条目是空的，这里「分集里有什么就借什么」：
+     * 借 media_id / epid，同时把条目 downloadType 也标成 PGC —— 缓存页据此知道这是番剧条目，
+     * 不会拿分集的 aid 去开投稿视频的清晰度页（见 LocalListActivity.switchQuality）；
+     * aid 仍照旧借上来，留给「番剧详情跳不过去时退回稿件详情」这条退路。
      *
      * @param entryDir 条目目录（单文件条目就是视频目录，多 P 是合集父目录）
      * @param pageNames 多 P 的分 P 子目录名（[com.RobinNotBad.BiliClient.model.LocalVideo.pageList]）；
@@ -77,13 +84,17 @@ object VideoMetaManager {
     @JvmStatic
     fun readEntryMeta(entryDir: File, pageNames: Collection<String>?): VideoMeta {
         val entry = readMeta(entryDir)
-        if (entry.aid > 0L || pageNames.isNullOrEmpty()) return entry
+        if (entry.aid > 0L || entry.mediaId > 0L || pageNames.isNullOrEmpty()) return entry
 
         for (name in pageNames) {
             if (name.isEmpty()) continue
             val page = readMeta(File(entryDir, name))
-            if (page.aid <= 0L) continue
-            if (page.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC) continue
+            if (page.aid <= 0L && page.mediaId <= 0L) continue
+            if (page.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC) {
+                entry.downloadType = DownloadPathSpec.TYPE_VIDEO_PGC
+                if (page.mediaId > 0L) entry.mediaId = page.mediaId
+                if (page.epid > 0L) entry.epid = page.epid
+            }
             entry.aid = page.aid
             break
         }

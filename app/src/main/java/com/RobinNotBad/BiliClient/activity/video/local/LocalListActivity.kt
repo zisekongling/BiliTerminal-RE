@@ -1475,6 +1475,14 @@ open class LocalListActivity : InstanceActivity() {
         val video = videoList[videoIndex]
         val meta = readVideoMeta(video)
 
+        // 番剧 / 影视条目没有「可换清晰度的 aid+cid」：分集 meta 里那个 aid 是这一集的，
+        // 拿它开投稿视频的清晰度页，切出来的流和这一集对不上。这类条目的分辨率要到
+        // 番剧缓存页重新勾选下载（那边按季、按集走番剧自己的取流）。
+        if (meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC || meta.mediaId > 0L) {
+            MsgUtil.showMsg(UiText.of("番剧缓存请在番剧缓存页切换分辨率"))
+            return
+        }
+
         if (meta.aid <= 0) {
             MsgUtil.showMsg(UiText.of("缺少视频信息，无法切换分辨率"))
             return
@@ -1487,11 +1495,26 @@ open class LocalListActivity : InstanceActivity() {
 
     /**
      * 跳转到视频详情页
+     *
+     * 番剧 / 影视（多集）优先跳番剧详情：条目 meta 里存着详情页真正认的 media_id，
+     * 拿它开「番剧详情」才是一整部作品。老缓存没有 media_id（读侧只借到了分集的 aid）、
+     * 普通投稿也没有 media_id，都走稿件详情那条老路。
      */
     private fun viewVideoDetail(videoIndex: Int) {
         if (videoIndex < 0 || videoIndex >= videoList.size) return
         val video = videoList[videoIndex]
         val meta = readVideoMeta(video)
+
+        if (meta.mediaId > 0L) {
+            val intent = Intent(this, VideoInfoActivity::class.java)
+                .putExtra("type", "media")
+                .putExtra("aid", meta.mediaId)
+                .putExtra("seekReply", -1L)
+            // epid 让详情页直接定位到缓存的这一集（BangumiInfoFragment 认宿主 Intent 里的 epid）
+            if (meta.epid > 0L) intent.putExtra("epid", meta.epid)
+            startActivity(intent)
+            return
+        }
 
         if (meta.aid <= 0) {
             MsgUtil.showMsg(UiText.of("缺少视频信息，无法跳转详情页"))

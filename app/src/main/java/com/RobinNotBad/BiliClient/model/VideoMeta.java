@@ -14,6 +14,15 @@ public class VideoMeta {
     public String folderName;       // 所属文件夹名称，空字符串表示未分类
     public long aid;                // B站视频aid
     public long cid;                // B站视频cid
+    /**
+     * 番剧 / 影视（多集）按整部作品聚合时用的 media_id —— 番剧详情页认的就是它。
+     *
+     * 与 aid 是不同号段：缓存分集子目录里存的是「这一集」的 aid，拿它开投稿详情只会打开一个
+     * 不相干的页面。0 表示不是番剧条目，或老缓存还没写过这个字段。
+     */
+    public long mediaId;
+    /** 番剧 / 影视条目的代表集 epid（条目下的第一集），详情页用它定位到这一集；0 表示没有 */
+    public long epid;
     public int qn;                  // 当前画质值
     public String title;            // 视频标题
     public String[] qnStrList;      // 可选画质标签列表，如 ["4K", "1080P", "720P"]
@@ -45,6 +54,8 @@ public class VideoMeta {
         this.folderName = "";
         this.aid = 0;
         this.cid = 0;
+        this.mediaId = 0;
+        this.epid = 0;
         this.qn = 0;
         this.title = "";
         this.qnStrList = null;
@@ -61,6 +72,8 @@ public class VideoMeta {
             json.put("folderName", folderName != null ? folderName : "");
             json.put("aid", aid);
             json.put("cid", cid);
+            json.put("mediaId", mediaId);
+            json.put("epid", epid);
             json.put("qn", qn);
             json.put("title", title != null ? title : "");
             json.put("downloadType", downloadType != null ? downloadType : "video");
@@ -89,6 +102,8 @@ public class VideoMeta {
             meta.folderName = json.optString("folderName", "");
             meta.aid = json.optLong("aid", 0);
             meta.cid = json.optLong("cid", 0);
+            meta.mediaId = json.optLong("mediaId", 0);
+            meta.epid = json.optLong("epid", 0);
             meta.qn = json.optInt("qn", 0);
             meta.title = json.optString("title", "");
             meta.downloadType = json.optString("downloadType", "video");

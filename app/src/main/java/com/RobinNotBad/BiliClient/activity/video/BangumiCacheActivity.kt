@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.video.BangumiCacheAdapter
@@ -18,9 +19,11 @@ import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheClearStore
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheDownloadIndex
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheSeason
+import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
@@ -362,6 +365,7 @@ class BangumiCacheActivity : BaseActivity() {
                 runOnUiThread {
                     item.loading = false
                     item.seasonType = meta.seasonType
+                    item.mediaId = meta.mediaId
                     item.entries = entries
                     item.checked = checked
                     adapter.rebuild()
@@ -394,6 +398,7 @@ class BangumiCacheActivity : BaseActivity() {
                     bangumiTitle,
                     item.title,
                     item.cover.ifEmpty { bangumiCover },
+                    item.mediaId,
                     item.seasonId,
                     if (item.seasonType > 0) item.seasonType else currentSeasonType,
                     picked
@@ -405,6 +410,7 @@ class BangumiCacheActivity : BaseActivity() {
             return
         }
         DownloadService.startDownloadBangumi(qualityQn, targets)
+        saveEntryMeta(targets)
         // 清过的季入队后就把记号撤掉：清一次只解锁一次，下回进来按磁盘真实状态画
         val enqueuedSeasons = targets.map { it.seasonId }.toSet()
         if (enqueuedSeasons.any { clearedSeasons.contains(it) }) {
@@ -412,6 +418,39 @@ class BangumiCacheActivity : BaseActivity() {
             clearedSeasons = clearedSeasons - enqueuedSeasons
         }
         finish()
+    }
+
+    /**
+     * 给每季的**条目目录**补一份详情信息（media_id / 代表集 epid / 退回用的 aid）。
+     *
+     * 多集缓存的元数据由下载服务写在每个分集子目录里，条目目录（父目录）本来是空的，
+     * 于是缓存卡片读不到媒体信息，点「查看详情」只会弹「缺少视频信息」。分集那边的 meta
+     * 由下载服务写、这里写的是父目录那份，两边文件不同、互不覆盖。
+     *
+     * 必须在后台线程做：enqueue() 跑在主线程，建目录与写 JSON 都是磁盘操作（R21）。
+     * 目录不存在时先建出来——下载服务稍后也会建同一个目录，mkdirs 幂等。
+     */
+    private fun saveEntryMeta(targets: List<BangumiCacheSeason>) {
+        // 存储不可用（没权限/没插卡）时 resolveVideoDownloadDir 会返回 null：此时别凭空造目录
+        if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return
+        CenterThreadPool.run {
+            for (target in targets) {
+                try {
+                    val folderName = BangumiCacheSeason.seasonFolderName(target.bangumiTitle, target.seasonTitle)
+                    val entryDir = FileUtil.getVideoDownloadPath(folderName, null)
+                    if (!entryDir.exists() && !entryDir.mkdirs()) continue
+                    val first = target.episodes.firstOrNull()
+                    DownloadRepository.saveEntryBangumi(
+                        entryDir,
+                        target.mediaId,
+                        first?.id ?: 0L,
+                        first?.aid ?: 0L
+                    )
+                } catch (e: Exception) {
+                    Logu.e("saveEntryMeta", "写入番剧条目详情失败: ${e.message}")
+                }
+            }
+        }
     }
 
     companion object {

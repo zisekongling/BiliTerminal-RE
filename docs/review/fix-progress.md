@@ -17,6 +17,17 @@
 > 除 §1 外都不要通读：**先 `grep -n "关键词" docs/review/fix-progress.md` 拿到行号，再只读那一段**。行号随文件增长会漂移，对不上就用 `grep -n "^## [0-9]\."` 重新定位章节。
 
 ## 1. 当前版本状态
+
+- **26.12.05 电影 / 番剧（多集）缓存也能打开详情页（bug，用户原话「请为这些多集的缓存也生成并保存详情信息」）**：
+  - **现象**：番剧 / 电影这类多集缓存的每个分集目录里只有**这一集**的 `aid`，而番剧详情页认的是整部作品的 `media_id`（两者不同号段）；缓存列表点「查看详情」只能弹「缺少视频信息，无法跳转详情页」，或者拿分集 aid 打开一个不相干的稿件页。
+  - **口径（用户拍板）**：以「能跳详情页」为准；**优先番剧详情，缺信息时退回稿件详情**；**读侧兼容老缓存**（老缓存分集 meta 里有这一集的 aid，先借 aid 走；查不到 season 信息就退回稿件详情）。
+  - **写侧**：`model/VideoMeta.java` 新增 `mediaId` / `epid` 两字段（`toJson` / `fromJson` 同步，缺键回落 0，老文件读得动）；`service/download/DownloadRepository.kt` 新增 `saveEntryBangumi(folder, mediaId, epid, aid)`（`mediaId <= 0` 或条目已有 `mediaId` 就不写，`aid` / `epid` 只在原值为 0 时补，同时把条目 `downloadType` 记成 `video_pgc` 当「这是番剧条目」的标记）；`service/download/BangumiCacheSeason.kt` 构造加 `mediaId`；`adapter/video/BangumiCacheAdapter.kt` 的 `SeasonItem` 加 `mediaId` 并随 `loadSeason` 的 `meta.mediaId` 赋值；`activity/video/BangumiCacheActivity.kt` 的 `enqueue()` 在 `startDownloadBangumi()` 之后调新的私有 `saveEntryMeta(targets)`，用 `seasonFolderName()` 算条目目录、先判 `FileUtil.resolveVideoDownloadDir()` 可用再 `mkdirs`，整个写盘包在 `CenterThreadPool.run` 里。
+  - **读侧**：`util/VideoMetaManager.kt` 的 `readEntryMeta()` 守卫由「有 aid 就返回」改成「有 aid **或** mediaId 就返回」；遍历分 P 时 `video_pgc` 的分集不再整体跳过，而是借它的 `mediaId` / `epid` / `aid`（**cid 仍旧不借**——借了会让「更新弹幕」把第 1 页弹幕写进每一集）；分集连 `mediaId` 都没有的老缓存仍按老办法借 `aid`，同时把条目 `downloadType` 标成 `video_pgc`。
+  - **跳转**：`activity/video/local/LocalListActivity.kt` 的 `viewVideoDetail()` 在 aid 判空之前先看 `meta.mediaId > 0`——有就走 `VideoInfoActivity` 的 `type=media` + `aid=mediaId` + `seekReply=-1`（有 `epid` 时补 `epid`），没有才退回原来的稿件详情。
+  - **顺手挡了一个回归**：借到 aid 之后 `switchQuality()` 原本会拿番剧分集 aid 去开 `QualityChooserActivity` 的**投稿模式**（拉到「番剧壳」稿件，是上一轮 `2a9103dc` 留下的隐患），现在 `downloadType == video_pgc || mediaId > 0` 时直接提示「番剧缓存请在番剧缓存页切换分辨率」并返回。文案暂用 `UiText.of` 字面量——`strings.xml` 当时被另一路会话改着，避免撞车。
+  - **L0**：干净 worktree `outputs/worktrees/wt-bangumi-entry`（分支 `feat/bangumi-entry-meta`，基线 `efd9e973`，只带本轮 8 个文件）上 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 2m 3s**（128 任务，79 执行 49 缓存）；`testStandardDebugUnitTest` 按 XML 机器统计 **342 套件 / 3725 用例 / 0 失败 0 错误**。单测改 4 条、加 4 条（`VideoMetaEntryTest.kt` 共 11 例）：番剧分集借 `media_id` 并标记 `video_pgc`、只有 aid 时按老办法借 aid、`saveEntryBangumi` 落盘可读回 / 已有 `media_id` 不被覆盖 / `media_id` 非法不落盘。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BL（进不进番剧详情、电影缓存、老缓存兼容、投稿缓存无回归、切换分辨率的挡板提示，只能上手看）。
+  - **已知边界**：条目只记一份 `media_id`（第一次入队那一季）；老缓存不自动补写，只在读时借用，所以升级后再往同一文件夹补下新集不会补写；切换分辨率只挡入口、不接番剧清晰度流程。
 - **26.12.05 反馈页加统计页 + 列表与详情显示反馈编号 + 追加说明改用评论区的发送页（改动，用户原话「反馈页增加新页面，用于向用户展示已经提出多少反馈，又有多少条已经解决；我的反馈页的反馈；追加说明按钮复用评论区发送组件，隐藏表情界面」）**：
   - **口径（用户拍板，5 条）**：统计入口放「我的反馈」列表底部；「已解决」只算状态「已结束」（`FeedbackState.CLOSED`，即点过「问题已解决？」）；统计页 = 三个数字（共提出 / 已解决 / 未解决）+ 按分类分布；编号 `#321` 在列表项与详情页都显示；追加说明改用发送页后，图在发送页里选（仍是最多 3 张），详情页旧的附图入口去掉。
   - **统计页**（新增 `util/FeedbackStats.kt` 纯函数 + `activity/feedback/FeedbackStatsActivity.kt` + `res/layout/activity_feedback_stats.xml` + `res/layout/feedback_stats_bar.xml`）：`FeedbackStats.summarize()` 只吃 `TerminalApi.getMyFeedback()` 的结果，`resolved` 只数 `FeedbackState.resolve(item) == CLOSED`、`unresolved` 现算，空分类归 `TerminalApi.CATEGORY_OTHER`；分类按 bug → suggestion → content → performance → other 固定顺序，未知分类排在后面按条数降序。页面在 `CenterThreadPool.run` 里重拉、不落盘，失败态点一下就重拉，`total == 0` 只留一句空态并把三数字卡与分类区一起藏掉。
@@ -30,7 +41,6 @@
   - **踩到的坑**：第一轮单测红在 `DebugActivityExportTest.kt:69`——主清单里新增的非导出页面，必须在 debug 清单里也声明成 `exported="true"` + `android:permission="android.permission.DUMP"` + `tools:replace="android:exported"`，补上即绿。以后加页面别忘这一步。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BJ（三个数字对不对得上、分类分布合计、方屏圆屏挤不挤、发送页有没有表情按钮、选 3 张图能不能发出去，只能上手看）。
   - **文档**：`docs/FEATURES.md` 20.4 补编号一条并改写追加说明与附图两条、新增 §20.5 反馈统计。
-
 
 - **26.12.05 收藏夹与缓存合集播放时单独记住循环 / 自动连播（改动，反馈 #417，用户原话「能不能把虚拟合集的循环播放设置之类的单独做一个，开了单视频循环每次歌单收藏夹听歌都忘记关循环和开连播」）**：
   - **结论先摆清**：这不是 bug。循环与连播各只有一个全局记录位（`util/SettingsKeys.kt` 的 `PLAYER_LAST_LOOP` / `PLAYER_LAST_AUTONEXT`），点循环按钮就写一次、谁看都读同一份，所以从收藏夹点进歌单会被上一次看单视频留下的「循环开」带进去——「一个开关管所有场景」的设计缺口。

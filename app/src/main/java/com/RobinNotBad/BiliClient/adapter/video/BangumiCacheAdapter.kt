@@ -61,6 +61,8 @@ class BangumiCacheAdapter(
     ) {
         /** null = 还没拉过；空 list = 拉到了但这季没有剧集。 */
         @JvmField var entries: List<EpisodeEntry>? = null
+        /** 这一季所属作品的 media_id（来自 [com.RobinNotBad.BiliClient.api.BangumiApi.SeasonMeta]），0 = 没取到 */
+        @JvmField var mediaId: Long = 0L
         @JvmField var expanded: Boolean = false
         @JvmField var loading: Boolean = false
         @JvmField var failed: Boolean = false

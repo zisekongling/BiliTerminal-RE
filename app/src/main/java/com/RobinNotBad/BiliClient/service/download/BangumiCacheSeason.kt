@@ -16,6 +16,8 @@ import com.RobinNotBad.BiliClient.model.Bangumi
  * @param bangumiTitle 番剧名，与季名一起拼父目录
  * @param seasonTitle 季名，与番剧名一起拼父目录
  * @param seasonCover 季封面；某集自己没有封面时兜底用它
+ * @param mediaId     该季所属作品的 media_id（番剧详情页认的 id），入队时写进条目详情；
+ *                    0 表示没取到，此时条目只能退回「拿分集 aid 开稿件详情」
  * @param seasonId    季 id，落 epid / season_id / season_type 三列用
  * @param seasonType  季类型（1=番剧、2=电影…），0 表示未知，交给调用方兜底
  * @param episodes    用户勾选的剧集，按详情页顺序
@@ -24,6 +26,7 @@ class BangumiCacheSeason(
     @JvmField val bangumiTitle: String,
     @JvmField val seasonTitle: String,
     @JvmField val seasonCover: String,
+    @JvmField val mediaId: Long,
     @JvmField val seasonId: Long,
     @JvmField val seasonType: Int,
     @JvmField val episodes: List<Bangumi.Episode>
