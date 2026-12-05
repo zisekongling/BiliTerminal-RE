@@ -31,6 +31,28 @@ class PageChooseAdapter(
     var onItemLongClickListener: OnItemLongClickListener? = null
 
     /**
+     * 首行表头（如选集页的「下载全部分P」）。
+     *
+     * 只有 [com.RobinNotBad.BiliClient.activity.video.MultiPageActivity] 的下载模式会设它；
+     * 缓存选集、搜索建议、清晰度选择、通用选择页都不设，行为与改动前完全一致。
+     * 设了表头时列表长度 +1，但**分P 行的回调仍然传分P 下标**（不减偏移）——各页面都把它
+     * 直接当 pagenames 的下标用；只有表头那一行走 [onHeaderClickListener]。
+     *
+     * 必须在把这个适配器交给 RecyclerView 之前设好，运行中改长度不会自动通知。
+     */
+    var headerText: String? = null
+
+    /** 表头被点击；只在设了 [headerText] 时才会触发。 */
+    var onHeaderClickListener: (() -> Unit)? = null
+
+    /** 表头占的行数：设了文案是 1，否则 0。 */
+    private val headerOffset: Int
+        get() = if (headerText.isNullOrEmpty()) 0 else 1
+
+    /** 分P 下标 → 列表行号（表头占一行时要 +1）；给 scrollToPosition 这类按行号的调用用。 */
+    fun positionOfPage(index: Int): Int = index + headerOffset
+
+    /**
      * 「上次看到」标在哪一行（-1 = 不标）。
      *
      * 只由缓存选集页（LocalPageChooseActivity）读完每页进度后设置；搜索建议、历史、
@@ -49,8 +71,8 @@ class PageChooseAdapter(
         val previous = resumeIndex
         resumeIndex = index
         resumeTimeText = text
-        if (previous in nameList.indices) notifyItemChanged(previous)
-        if (index in nameList.indices) notifyItemChanged(index)
+        if (previous in nameList.indices) notifyItemChanged(previous + headerOffset)
+        if (index in nameList.indices) notifyItemChanged(index + headerOffset)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -59,21 +81,32 @@ class PageChooseAdapter(
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        if (position < 0 || position >= nameList.size)
+        // 首行是表头（「下载全部分P」这类操作行），不是某一集：标题照给，右侧时长位让出来供整行点击
+        if (headerOffset == 1 && position == 0) {
+            holder.folder_name.text = headerText
+            holder.duration.text = ""
+            holder.duration.visibility = View.GONE
+            holder.itemView.setOnClickListener { onHeaderClickListener?.invoke() }
+            holder.itemView.setOnLongClickListener(null)
+            return
+        }
+
+        val index = position - headerOffset
+        if (index < 0 || index >= nameList.size)
             return
 
         // 反馈 #309：标出的那一行标题前挂「[上次看到]」。用 ResumeMark.withTitle 保持
         // 与缓存卡片、合集页同一份文案；选集行本身就是「第几 P」，所以不再拼页号。
-        val isResume = position == resumeIndex
+        val isResume = index == resumeIndex
         holder.folder_name.text = if (isResume)
-            ResumeMark.withTitle(context, nameList[position])
+            ResumeMark.withTitle(context, nameList[index])
         else
-            nameList[position]
+            nameList[index]
 
         // 每集时长（用户要求：选集界面在每一集旁边单独标注）。holder 会复用，
         // 所以每条分支都要显式赋值，否则上一行的时长/标记会留在这一行上。
         // 标了「上次看到」的那一行右侧换成进度（位置 / 总时长），信息比单给时长更多。
-        val seconds = durationList?.getOrNull(position) ?: 0L
+        val seconds = durationList?.getOrNull(index) ?: 0L
         val resumeText = if (isResume) resumeTimeText else null
         when {
             !resumeText.isNullOrEmpty() -> {
@@ -91,12 +124,12 @@ class PageChooseAdapter(
         }
 
         holder.itemView.setOnClickListener {
-            onItemClickListener?.onItemClick(position)
+            onItemClickListener?.onItemClick(index)
         }
 
         holder.itemView.setOnLongClickListener {
             if (onItemLongClickListener != null) {
-                onItemLongClickListener!!.onItemLongClick(position)
+                onItemLongClickListener!!.onItemLongClick(index)
                 true
             } else
                 false
@@ -104,7 +137,7 @@ class PageChooseAdapter(
     }
 
     override fun getItemCount(): Int {
-        return if (nameList != null) nameList.size else 0
+        return nameList.size + headerOffset
     }
 
     class Holder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {

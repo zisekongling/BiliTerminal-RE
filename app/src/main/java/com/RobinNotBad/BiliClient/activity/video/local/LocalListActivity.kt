@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
@@ -1196,6 +1197,12 @@ open class LocalListActivity : InstanceActivity() {
                 if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
             }
         )
+        // 「导出音频」只在这条缓存里真有 audio.m4a 时才出现：DASH 双文件的普通视频也算，
+        // 合并过的视频没有独立音轨，菜单里不出现（点了也没东西可导）。
+        val audioDirs = CacheAudioExporter.audioPageDirs(video.videoFileList)
+        if (audioDirs.isNotEmpty()) {
+            ops.add(getString(R.string.cache_audio_export) to { exportAudio(videoIndex, audioDirs) })
+        }
         ops.add(UiText.of("查看详情") to { viewVideoDetail(videoIndex) })
         ops.add(UiText.of("删除视频") to { deleteVideo(videoIndex) })
         TerminalDialog.menu(
@@ -1206,6 +1213,51 @@ open class LocalListActivity : InstanceActivity() {
         ) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
+    }
+
+    /**
+     * 把这条缓存里的音频导出到公共音乐目录（见 [CacheAudioExporter]）。
+     *
+     * 走 cacheTasks：导出要读磁盘、还要往 MediaStore 里写，跟本页的刷新/删除排同一队，
+     * 免得导出到一半列表正在扫盘、或者同一条缓存正被删。结果回 UI 线程再提示。
+     *
+     * 原缓存不动：导出只是复制一份出去，删不删由用户自己在菜单里决定。
+     */
+    private fun exportAudio(videoIndex: Int, pageDirs: List<File>) {
+        if (videoIndex < 0 || videoIndex >= videoList.size) return
+        val video = videoList[videoIndex]
+        MsgUtil.showMsg(getString(R.string.cache_audio_export_started))
+        cacheTasks.execute {
+            val result = try {
+                CacheAudioExporter.export(this, video.title, video.pageList, pageDirs)
+            } catch (e: Exception) {
+                Logu.e("音频导出失败", e.toString())
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    result == null || result.exported == 0 ->
+                        MsgUtil.showMsg(getString(R.string.cache_audio_export_failed))
+                    result.failed > 0 ->
+                        MsgUtil.showMsg(
+                            getString(
+                                R.string.cache_audio_export_partial,
+                                result.exported,
+                                result.failed
+                            )
+                        )
+                    else ->
+                        MsgUtil.showMsg(
+                            getString(
+                                R.string.cache_audio_export_done,
+                                result.exported,
+                                CacheAudioExporter.DISPLAY_DIR
+                            )
+                        )
+                }
+            }
+        }
     }
 
     // ===================== 迁移（别的分支 → 本应用） =====================

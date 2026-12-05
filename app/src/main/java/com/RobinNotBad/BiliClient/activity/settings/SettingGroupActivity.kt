@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
+import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -631,6 +632,22 @@ class SettingGroupActivity : RefreshListActivity() {
             if (oldValue != newValue) {
                 // 走门面写入：落盘 + 递增外观版本号，其它页面在 onResume 时自动重建
                 AppearanceManager.setCornerRadius(newValue)
+                recreate()
+            }
+        }
+
+        title(getString(R.string.setting_card_stroke))
+        listChoose(
+            getString(R.string.setting_card_stroke),
+            getString(R.string.desc_setting_card_stroke),
+            CardStrokeStyle.KEY,
+            CardStrokeStyle.DEFAULT,
+            CardStrokeStyle.DISPLAY_NAMES,
+            CardStrokeStyle.VALUES
+        ) { oldValue, newValue ->
+            if (oldValue != newValue) {
+                // 走门面写入：落盘 + 递增外观版本号，其它页面在 onResume 时自动重建
+                AppearanceManager.setCardStroke(newValue)
                 recreate()
             }
         }

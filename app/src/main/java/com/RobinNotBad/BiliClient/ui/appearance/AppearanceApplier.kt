@@ -9,9 +9,10 @@ import androidx.cardview.widget.CardView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 /**
- * 把当前外观（自定义字体 + 圆角档位）套到界面上。字体与圆角共用**同一次**遍历。
+ * 把当前外观（自定义字体 + 圆角档位 + 卡片描边）套到界面上。三者共用**同一次**遍历。
  *
  * ## 为什么圆角也要走遍历（而不是主题属性）
  * 曾试过用主题属性做圆角的运行时切换：`<item name="cardCornerRadius">?attr/appCornerRadius</item>`
@@ -27,9 +28,9 @@ import java.util.WeakHashMap
  * 公开 API 没有干净办法把两个 factory 串起来，所以走遍历。
  *
  * ## 性能代价（手表优先，必须说清楚）
- * - **两项都没启用时零开销**：字体未装 + 圆角为默认「方角」→ 本对象的入口立即 return，
- *   一次遍历都不做。默认状态就是这条路径，绝大多数用户付 0 代价。
- * - 启用后：每次 `Activity.onContentChanged()` 跑**一次**遍历，字体与圆角在同一次里处理。
+ * - **三项都没启用时零开销**：字体未装 + 圆角为默认「方角」+ 描边为默认「跟随主题」→
+ *   本对象的入口立即 return，一次遍历都不做。默认状态就是这条路径，绝大多数用户付 0 代价。
+ * - 启用后：每次 `Activity.onContentChanged()` 跑**一次**遍历，字体、圆角、描边在同一次里处理。
  * - 列表项由 `RecyclerView` 复用、绑定发生在遍历之后，故对遍历中遇到的每个 `RecyclerView`
  *   挂 `OnChildAttachStateChangeListener`，只处理**新挂上来的** item 视图；复用的视图再次挂载时
  *   因 `!==` / `!=` 判断而几乎零成本。
@@ -55,18 +56,21 @@ object AppearanceApplier {
         val typeface = FontStyle.typeface(activity)
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
-        if (typeface == null && radius == null) return
+        // 描边同理：默认「跟随主题」等于 XML 现值，只有选「细」/「明显」才在运行时覆盖卡片描边
+        val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
+        if (typeface == null && radius == null && stroke == null) return
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
-        apply(root, typeface, radius)
+        apply(root, typeface, radius, stroke)
     }
 
-    private fun apply(view: View, typeface: Typeface?, radius: Float?) {
+    private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?) {
         if (typeface != null && view is TextView) applyToTextView(view, typeface)
         if (radius != null) applyRadius(view, radius)
+        if (stroke != null) applyStroke(view, stroke)
         if (view is ViewGroup) {
-            hookGroup(view, typeface, radius)
-            for (i in 0 until view.childCount) apply(view.getChildAt(i), typeface, radius)
+            hookGroup(view, typeface, radius, stroke)
+            for (i in 0 until view.childCount) apply(view.getChildAt(i), typeface, radius, stroke)
         }
     }
 
@@ -82,12 +86,12 @@ object AppearanceApplier {
      * 全工程没有其它地方用 `setOnHierarchyChangeListener`（grep 确认），所以这里直接设置，
      * 不需要链式保留别人的回调。
      */
-    private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?) {
+    private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?, stroke: Float?) {
         if (hookedGroups.containsKey(group)) return
         hookedGroups[group] = true
         group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View, child: View) {
-                apply(child, typeface, radius)
+                apply(child, typeface, radius, stroke)
             }
 
             override fun onChildViewRemoved(parent: View, child: View) = Unit
@@ -114,6 +118,23 @@ object AppearanceApplier {
                 if (view.cornerRadius != px) view.cornerRadius = px
             }
         }
+    }
+
+    /**
+     * 描边只作用于 `MaterialCardView`。
+     *
+     * 普通 `CardView` 与圆角不同，**没有**描边 API（`strokeWidth` / `strokeColor` 是 Material 加的），
+     * 本工程那几处普通 CardView（settings 索引页）靠背景色区分层次，本来就不需要边框。
+     * `MaterialButton` 的描边语义是「轮廓按钮」（有没有边由 `strokeColor` 决定），
+     * 在这里加粗会把普通按钮画成描边框——那是改变控件类型，不动。
+     *
+     * 描边颜色沿用主题的 `strokeColor`（`?attr/colorOutlineVariant`），这里只改宽度；
+     * 值不变时跳过，避免无谓的 invalidate。
+     */
+    private fun applyStroke(view: View, strokePx: Float) {
+        if (view !is MaterialCardView) return
+        val px = strokePx.roundToInt()
+        if (view.strokeWidth != px) view.strokeWidth = px
     }
 
     /**

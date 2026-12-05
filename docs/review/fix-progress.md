@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05「对面」13 条更新里值得跟的全落地（改动 ×6 + 我方隐患 ×1 + 导出音频降级版 ×1，用户原话「值得做的都做」）**：
+  - **背景**：对面这份 13 条更新日志逐条核对后：6 条值得跟（含 1 条我方隐患）、5 条我们已是现状、2 条待拍板（导出 MP3、备用官网）。用户拍板「值得做的都做」后，2 条里的缓存音频导出按 C1 口径降级为 m4a + 封面 + LRC（不引 MP3 编码器），备用官网等用户给网址再做；其中第 5 条的「动画时长」按用户 m00943 的答复不做，只交付卡片描边。全部改动在分支 `feat/upstream-13-items`（独立 worktree，未动主工作树）。
+  - **13 收藏夹请求失败后不复位（我方隐患，用户点名先修）**：`adapter/favorite/FolderChooseAdapter.kt` 添加/删除两条分支各自的 `catch (IOException)` / `catch (JSONException)` 只打一句 `printStackTrace()`——`adding` 停在 true、描边停在临时半透明主色，该行此后永久点不动。改为 `catch (e: Exception)` 交新方法 `onRequestFailed()`：复位 `adding`、按 `chooseState[position]` 重画描边、`MsgUtil.err` 报错；顺手删掉两个不再使用的 import。
+  - **2 睡眠定时到点去向**：`activity/player/PlayerActivity.kt` 的 `startSleepTimer()` 原先到点只 `playerPause()`，不离开页面。Runnable 末尾补 `if (!isAudioOnlyMode) finish()`——听视频（音频模式复用同一页）只暂停、播放队列还在；看视频到点直接退出播放页。锁定态走既有 `finish()` 覆写（先 `playerPause()` 再退），至少保证停声。
+  - **12 播放器组件不可用给外部播放器出口**：判据早就有了（`player/IjkNativeLibs` 按 `PlayerCompatPolicy.SUPPORTED_NATIVE_ABIS` 判 ABI 不支持并给出 `failureText`），缺的是出口——`bailOnNativeFailure()` 原来只有「Toast + finish」。新增 `api/PlayerApi.java` 的 `buildExternalPlayerIntent(PlayerData)`：仅当设置里选的是 MTV / Aliang 外部播放器时返回 `jumpToPlayer(playerData)`，内置播放器返回 null（直接调会原地打转）。播放页改为「失败提示 + 用 `buildFallbackPlayerData()` 拼出 PlayerData 起外部播放器 + finish」，拿不到 intent 时退回原来的 Toast + finish，保持零回落的旧行为。
+  - **3 分P批量缓存**：`activity/video/MultiPageActivity.kt` 下载模式顶部加表头「下载全部分P（共 N 个）」，点后进 `QualityChooserActivity` 只挑清晰度（新 `EXTRA_BATCH_PICK`；批量时不追加强制档与「仅音频」，避免一次点击放大成 N 次取流与逐个会员校验），回 `EXTRA_PICK_QN` 后 `CenterThreadPool` 里逐 P 判 `CacheMediaPolicy.isDownloading` / `isCachedFolder` 跳过、其余 `PlayerApi.startDownloading(info, index, qn)`，末尾提示「已加入 N 个分P，跳过 M 个」。配套 `adapter/video/PageChooseAdapter.kt` 加可选表头（`headerText` / `onHeaderClickListener` / `positionOfPage`，默认不生效，免得影响其它复用该适配器的页面）。
+  - **4 合集下载全部（音频）**：`activity/video/collection/CollectionInfoActivity.kt` 合集信息卡底部加按钮（`res/layout/cell_collection_info.xml` 的 `btn_download_audio`，默认 `gone`、只由合集页打开；`activity/video/series/SeriesInfoActivity.kt` 共用同一布局但不显示），确认后 `startBatchAudioDownload()` 逐集 `PlayerApi.getVideo` → `getVideoDash` → `startDownloadingAudioOnly`，照样按已下载 / 排队中跳过并计数。
+  - **5 卡片描边明显度**：新增 `ui/appearance/CardStrokeStyle.kt`（跟随主题 / 细 1dp / 明显 2dp，默认档零运行时开销），`ui/appearance/AppearanceApplier.kt` 在既有「字体 + 圆角」覆盖层里并行加描边覆盖（只改 `MaterialCardView`，普通 `CardView` 没有描边 API 不动），设置项接入 `activity/settings/SettingGroupActivity.kt` 外观分组；`SettingsKeys` 加 `UI_CARD_STROKE`、`AppearanceManager` 加 `setCardStroke()`。
+  - **1 缓存音频导出**：新增 `util/AudioExportNaming.kt`（纯函数：非法字符清洗、单P/多P 命名、LRC 生成与 `[mm:ss.xx]` 时间戳）与 `util/CacheAudioExporter.kt`（逐页写 `audio.m4a` + `cover.jpg` + 同名 `.lrc`，Android Q 以上走 `MediaStore.Downloads` + `IS_PENDING`，以下走公共目录 + `MediaScannerConnection`），落到 `Download/Re-BiliTerminal/Music/`、原缓存保留；接线在缓存条目长按菜单「查看详情」之前的一项「导出音频」。B 站接口不给歌手名，`.lrc` 只写 `[ti:]` / `[by:]`；不引 MP3 编码器（用户 C1 口径）。
+  - **L0**：`./gradlew.bat :app:assembleDebug` 早先一次跑通（**BUILD SUCCESSFUL in 1m 22s**），本轮重跑该任务同样成功并出齐 standard / coexist 各 4 个 Debug APK；`:app:testStandardDebugUnitTest` 被外部 `gradlew --stop` 打断两次后单独跑 → **BUILD SUCCESSFUL in 40s**，341 套件 / 3715 用例 / 0 失败 / 0 错误 / 0 跳过（新增 `util/AudioExportNamingTest` 覆盖文件名与 LRC 生成）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BM 七小节——导出落盘结构与歌词对齐、定时到点去向、分P 批量跳过计数、合集批量入队、描边三档观感、外部播放器出口、收藏夹失败复位。
+  - **文档**：`docs/FEATURES.md` 补六处用户可见功能条目。
 - **26.12.05 电影 / 番剧（多集）缓存也能打开详情页（bug，用户原话「请为这些多集的缓存也生成并保存详情信息」）**：
   - **现象**：番剧 / 电影这类多集缓存的每个分集目录里只有**这一集**的 `aid`，而番剧详情页认的是整部作品的 `media_id`（两者不同号段）；缓存列表点「查看详情」只能弹「缺少视频信息，无法跳转详情页」，或者拿分集 aid 打开一个不相干的稿件页。
   - **口径（用户拍板）**：以「能跳详情页」为准；**优先番剧详情，缺信息时退回稿件详情**；**读侧兼容老缓存**（老缓存分集 meta 里有这一集的 aid，先借 aid 走；查不到 season 信息就退回稿件详情）。

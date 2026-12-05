@@ -3023,6 +3023,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 updateMediaSessionPlaybackState()
             }
             MsgUtil.showMsg(getString(R.string.player_sleep_timer_fired))
+            // 到点后的去向与上游一致：听视频只暂停、播放队列留着（睡着后再点开继续还在原处）；
+            // 看视频则直接离开播放页——否则人已经睡了，屏幕还停在播放器上耗电。
+            // finish() 内部会先 pause 再上报进度，锁定期间被拦下时也已经停声。
+            if (!isAudioOnlyMode) finish()
         }
         sleepTimerRunnable = task
         mainHandler?.postDelayed(task, minutes * 60_000L)
@@ -3335,9 +3339,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
-     * 原生库不可用时的统一降级：提示 + 退出播放页。
+     * 原生库不可用时的统一降级：提示 + 尽量把视频交给外部播放器 + 退出播放页。
      *
-     * 本项目没有系统播放器回落能力（ijk 是唯一内核），所以不做"降级播放"，只做可靠退出。
+     * 内部内核（ijk）是本项目唯一的播放内核，装到「只带 32 位播放器组件」的包里必然失败
+     * （判据见 [PlayerCompatPolicy.shouldUsePlatformMediaPlayer]）。这时比「只报错就退出」更好的
+     * 做法是把已经取到的直链交给用户自己选好的外部播放器（MTV / 凉腕），视频至少还能看；
+     * 没选外部播放器（用的是内置、或在选择页）才退回纯退出。
+     *
      * 诊断信息（ABI、库目录、每个 .so 的存在/可读/大小）已由 [IjkNativeLibs] 写日志并按需上报。
      *
      * 提示用 Toast 而不是 `MsgUtil.showMsgLong`：SnackEvent 走 EventBus sticky，而本页在
@@ -3347,8 +3355,39 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun bailOnNativeFailure() {
         Logu.e("PlayerActivity", "原生播放库不可用，无法创建播放器，退出播放页")
-        MsgUtil.toastLong(IjkNativeLibs.failureText(this))
+        val failure = IjkNativeLibs.failureText(this)
+        // 外部播放器只在用户确实选了外部播放器时才有出口：内置内核失败还按"内置"去跳会原地打转。
+        // 直链还没取到就没有可交出去的东西，直接走纯退出。
+        val external = if (video_url.isNullOrEmpty()) null
+        else runCatching { PlayerApi.buildExternalPlayerIntent(buildFallbackPlayerData()) }.getOrNull()
+        if (external != null) {
+            MsgUtil.toastLong(failure + "\n" + getString(R.string.msg_player_native_failed_external))
+            startActivity(external)
+            finish()
+            return
+        }
+        MsgUtil.toastLong(failure)
         finish()
+    }
+
+    /**
+     * 失败降级用的最小 PlayerData：外部播放器只认直链、标题、进度这几项。
+     *
+     * 播放页没有留着原始的 PlayerData（各入口都是取完字段就丢），这里按字段重建一份，
+     * 只为把已取到的流交给外部播放器，不代表完整播放上下文。
+     */
+    private fun buildFallbackPlayerData(): PlayerData {
+        val data = PlayerData()
+        data.aid = aid
+        data.cid = cid
+        data.title = playerTitleRaw
+        data.mid = mid
+        data.uploaderMid = uploaderMid
+        data.qn = currentQuality
+        data.videoUrl = video_url
+        data.danmakuUrl = danmaku_url
+        data.progress = video_now
+        return data
     }
 
     private fun setDisplay() {

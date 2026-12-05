@@ -820,6 +820,21 @@ public class PlayerApi {
     }
 
     /**
+     * 只把视频交给「用户已选定的外部播放器」的 Intent；没选外部播放器时返回 null。
+     *
+     * 内置内核（ijk）加载失败时（例如 64 位设备装到只带 32 位播放器组件的包），直接复用
+     * {@link #jumpToPlayer} 会按设置跳回内置播放器＝原地打转，所以这里先判设置，
+     * 只认 MTV / 凉腕这两个真正的第三方播放器。
+     */
+    public static Intent buildExternalPlayerIntent(PlayerData playerData) {
+        String player = SharedPreferencesUtil.getString(SettingsKeys.PLAYER, "null");
+        if ("mtvPlayer".equals(player) || "aliangPlayer".equals(player)) {
+            return jumpToPlayer(playerData);
+        }
+        return null;
+    }
+
+    /**
      * 内置播放器（terminalPlayer）的跳转 Intent。
      *
      * 单独抽成方法是因为它现在有两个入口：用户本来就选的内置播放器，以及「外部播放器拿不到
