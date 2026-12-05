@@ -1392,3 +1392,21 @@ PR #48 把卡片次要行（「xx万观看 / UP 名 / 发布时间」这一层�
 - [ ] 明暗两种形态下都还能看清（不发灰到看不清）。
 
 **已知边界**：竖屏短视频的居中播放按钮故意不加 alpha；`fragment_video_info.xml` 的标题、UP 名等主信息行不加；alpha 只作用于这些「次要行」，标题与正文未动。
+
+## BG. 经典风格卡片次要行字号回到 PR #48 之前的 11sp（26.12.05，看画面）
+
+PR #48 把卡片次要行的显式 `android:textSize="@dimen/text_caption"`（11sp）删掉、只留 `textAppearance`，而主题里的 `textViewStyle` 带 `android:textSize=14sp`，运行期压过 TextAppearance 自带的字号 ⇒ 这行被抬到 14sp，比标题（11sp）还大。本轮给 `cell_video_list.xml` 的两行补回 `android:textSize="?attr/reBiliTextSizeCardCaption"`，字号重新由主题属性决定（M3 与经典都是 11sp）。机器侧 A/B（同机、同登录数据、同 classic 风格）：该行 bounds 高 **42px → 33px**；**「看着像不像 PR #48 之前」只能看**。
+
+验法（Debug 包；设置 → 界面风格分别切「经典」与「Material 3」各看一遍）：
+
+1. 推荐 / 热门等列表卡：「xx万观看」与 UP 名那一行比标题小一档，不再比标题还大；
+2. M3 下同样是这个大小（字号来自同一个主题属性）；
+3. UP 名较长走跑马灯时不出现上下切边；
+4. 系统字体放大后仍不挤压封面。
+
+- [ ] 经典：视频卡「观看数 / UP 名」不再比标题大。
+- [ ] M3：同上，与经典字号一致。
+- [ ] 长 UP 名跑马灯时不切上下边。
+- [ ] 系统字体放大后不挤压封面。
+
+**已知边界**：只改 `cell_video_list.xml`（推荐 / 热门 / 搜索等共用这套卡片）；动态卡 `cell_dynamic_video.xml` 本来就有显式 `12sp`，未动。全仓另有 29 处只写 TextAppearance、不写 textSize 的文本（22 个布局）仍是 14sp，等用户决定是否统一处理。
