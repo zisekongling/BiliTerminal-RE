@@ -30,7 +30,8 @@
   - **改法（公共侧只加通用规则，不出现私有 key 名）**：末支改成先按命名约定找资源——`resources.getIdentifier("icon_menu_$btn", "drawable", packageName).takeIf { it != 0 } ?: R.drawable.icon_menu_more`。私有侧把自己的 `icon_menu_<key>.xml` 一起打进包即可生效；公共构建里这些资源不存在，`getIdentifier` 返回 0、照旧回退「更多」，行为与从前完全一致。命名约定写进 `docs/optional-features.md`「菜单图标的命名约定」。
   - **顺手修掉生成器的真 bug**：`design/menu-icons/gen_android.py` 的 `convert()` 原来只读 `el.get("stroke")`、把单元素的 `stroke-width`（`gen_icons.line/rect/circle` 的 `sw` 参数）整个丢掉，于是「三柱」那枚的中间柱和两侧一样是 2.2——设计里它是 2.6。改为读 `stroke-width`、缺省继承根上的 2.2（`stroke="none"` 的纯填充另判）。重跑 20 枚后**只有 `icon_menu_bars.xml` 真有变化**，其余是 LF/CRLF 幻影。
   - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 2s**（两个 flavor 的 Debug 包均出，含本地 `private/` 注入）；`aapt2 dump resources` 确认包内有该入口对应的 `icon_menu_*` 资源（`0x7f080130`），说明私有侧资源确实并进包、`getIdentifier` 能取到。`./gradlew.bat :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 16s**，0 失败。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AX（那一行图标是否与「更多」一眼分开、公共构建是否仍回退「更多」、纯文字档是否不报错）。
+  - **L1（圆屏 466×466 wear5 模拟器，实装本轮 Debug 包）**：菜单页滚到底，`扫一扫` 行的图标已是「四角取景框 + 横向扫描光束」，与下方 `更多` 不再同形；同一屏上「缓存 / 设置 / 扫一扫 / 退出」四行图标互不相同（下载托盘 / 齿轮 / 取景框 / 方框出箭头）。素材：`outputs/tmp/menu_bottom2.png`、放大图 `outputs/tmp/menu_bottom2_2x.png`。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AX（亮色主题下的观感、纯文字档是否不报错、18dp 实机是否仍分得清光束与框）。
   - **文档**：`docs/optional-features.md` 新增「菜单图标的命名约定」一段（只说约定与回退，不涉及私有实现）。
 
 - **26.12.05 经典风格卡片次要行字号回到 PR #48 之前的 11sp（bug，接上一笔 0.7 透明度；用户原话「这个没有回退」）**：
