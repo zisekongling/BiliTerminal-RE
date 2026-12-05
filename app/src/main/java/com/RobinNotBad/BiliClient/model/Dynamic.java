@@ -26,6 +26,13 @@ public class Dynamic implements Serializable {
     // 投票相关
     public String additional_type;   // 附加卡片类型，如 "ADDITIONAL_TYPE_VOTE"
     public VoteInfo vote;            // 投票卡片信息
+    /**
+     * 附加卡片模块的原始 JSON。
+     *
+     * <p>公开侧不解释它的内容，只保证「原样带出来」：谁需要渲染附加卡片，谁自己解析。
+     * 这样公开构建不必知道任何一种附加卡片的字段口径，卡片渲染也不会因为多一种类型而改。
+     */
+    public String additionalJson;
 
     public Dynamic() {
     }
