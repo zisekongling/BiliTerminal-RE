@@ -164,27 +164,26 @@ class MenuConfigTest {
     }
 
     @Test
-    fun loadEnabled_removedMangaAndToyKeys_dropOutAndStayOut() {
-        // 26.11.30 按用户口径下掉漫画搜索与玩具广场的菜单项：老配置里还留着这两个 key。
-        // 它们现在不在 ALL_ITEMS 里 = 未知 key → 第一次读就被丢掉并写回，
-        // 第二次读不再写（已经规范化），也不会被当成「新可选私有项」补回来。
+    fun loadEnabled_restoredMangaAndToyKeys_areKnownAndKeepTheirPlace() {
+        // 26.12.06 把漫画搜索与玩具广场挂回菜单（26.11.30 摘过一轮）：这两个 key 重新是
+        // 「可选私有项」，老配置里本来就带着它们，恢复后要原样留在原位，不能再被当成未知 key 丢掉。
+        // 私有项用参数注入，公共构建与带私有注入的构建跑出来的结果一致。
+        val optional = listOf("scan_qr", "manga_search", "toy_plaza")
         val store = FakeStore()
         store.prefs[SharedPreferencesUtil.MENU_ENABLED] =
             "recommend;manga_search;search;toy_plaza;local;settings"
-        val first = MenuConfig.loadEnabled(store.readString, { null }, store.writeString)
-        assertFalse("漫画入口已下掉", "manga_search" in first)
-        assertFalse("玩具广场入口已下掉", "toy_plaza" in first)
-        // 留下的项按用户原顺序（recommend → search → local → settings）：
-        // 番剧插在「推荐」之后、电影再插番剧之后，可选私有项与「退出」补在末尾。
+        val first = MenuConfig.loadEnabled(store.readString, { null }, store.writeString, optional)
+        assertTrue("漫画入口要留下来", "manga_search" in first)
+        assertTrue("玩具广场入口要留下来", "toy_plaza" in first)
+        // 相对顺序随用户原配置（漫画在「搜索」前、玩具广场在「搜索」后）
         assertEquals(
-            listOf("recommend", "bangumi", "movie", "search", "local", "settings") +
-                MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
-            first
+            listOf("manga_search", "toy_plaza"),
+            first.filter { it == "manga_search" || it == "toy_plaza" }
         )
-        assertEquals(MenuConfig.serialize(first), store.prefs[SharedPreferencesUtil.MENU_ENABLED])
+        assertTrue("缺失的可选项（扫一扫）照旧补回来", "scan_qr" in first)
 
         val writesBefore = store.writes.size
-        val second = MenuConfig.loadEnabled(store.readString, { null }, store.writeString)
+        val second = MenuConfig.loadEnabled(store.readString, { null }, store.writeString, optional)
         assertEquals(first, second)
         assertEquals("已规范化的配置不该再写回", writesBefore, store.writes.size)
     }
