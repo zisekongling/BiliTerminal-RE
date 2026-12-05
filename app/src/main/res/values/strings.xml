@@ -3479,7 +3479,7 @@
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
     <string name="setting_index_ui_style">界面风格</string>
-    <string name="desc_setting_index_ui_style">Material 3 与经典两套外观，经典即 PR #48 之前的观感</string>
+    <string name="desc_setting_index_ui_style">要新界面（PR #48 那套）还是老界面（PR #48 之前那套）。</string>
     <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
     <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
     <string name="ui_style_m3">Material 3</string>
