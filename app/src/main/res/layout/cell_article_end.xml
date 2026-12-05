@@ -187,4 +187,16 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- 正文末尾的扩展入口容器：公开构建里恒为隐藏、不占高度；只有扩展实现挂了东西才显示 -->
+    <LinearLayout
+        android:id="@+id/optionalFooter"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/activity_padding_horizontal"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/timeText" />
+
 </androidx.constraintlayout.widget.ConstraintLayout>

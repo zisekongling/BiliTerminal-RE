@@ -60,6 +60,7 @@ public class OpusParagraph {
     public long voteId;   // 投票链接卡片时存 vote_id
     public String linkUrl = "";   // 非投票链接卡片的跳转地址，取不到就是空串
     public String linkTitle = "";   // 非投票链接卡片的标题，适配器拼显示文案时用（见 TYPE_LINK_CARD_TEXT）
+    public String linkCardJson = "";   // 非投票链接卡片 card 对象的原始 JSON，交给需要渲染卡片的一方自己解析
     public int listLevel;   // 列表项的层级（0 为顶层），非列表段落恒为 0
 
     public OpusParagraph() {
@@ -502,6 +503,8 @@ public class OpusParagraph {
         if (linkCard == null) return 0;
         JSONObject card = linkCard.optJSONObject("card");
         if (card == null) return 0;
+        // 原始 JSON 一并留着：公开侧只认得投票卡，其余卡片类型由需要渲染它的一方自己解析
+        this.linkCardJson = card.toString();
         String type = card.optString("type");
         // 投票链接卡片：EVA3_VOTE（eva3_vote.info.vote_id）或旧版 VOTE（vote.vote_id）
         JSONObject vote = null;

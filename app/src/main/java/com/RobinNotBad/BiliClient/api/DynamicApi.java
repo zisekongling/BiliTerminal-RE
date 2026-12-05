@@ -1035,6 +1035,14 @@ public class DynamicApi {
                 } catch (JSONException e) {
                     Logu.d("DynamicRetry", "附加模块解析异常: " + e.getMessage());
                 }
+            } else if (modules.has("module_dynamic") && !modules.isNull("module_dynamic")) {
+                // 有的动态不带 module_additional，附加模块挂在 module_dynamic.additional 里；
+                // 公开侧同样只认类型与原始 JSON，具体内容交给需要渲染的一方自己解析
+                JSONObject additional = modules.getJSONObject("module_dynamic").optJSONObject("additional");
+                if (additional != null) {
+                    dynamic.additional_type = additional.optString("type");
+                    dynamic.additionalJson = additional.toString();
+                }
             }
         }
 
