@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 预约卡与抽奖入口挂到真正被打开的那张详情页（bug，用户原话「抽奖的按钮渲染到哪里去了，以及预约的卡片你怎么渲染成了文字」）**：
+  - **根因**：本文件 26.12.05 那条「动态卡片加可选附加卡挂点」把预约卡与抽奖入口都挂在 `activity/dynamic/DynamicInfoFragment`，但用户点动态卡片进的根本不是那个页面——`util/TerminalContext.java:205` 的 `enterDynamicDetailPage` 起的是 `OpusInfoActivity`，`api/OpusApi.java` 把动态也标成 `Opus.TYPE_DYNAMIC`，正文由 `adapter/article/OpusContentAdapter.kt` 按 opus 段落渲染。于是详情页里预约卡退回成 `para_type=6` 的纯文字链接卡、抽奖入口整块不出现；`DynamicInfoFragment` 只在 opus 页拉不到内容时作为回退入口被用到。
+  - **公开侧（只加挂点，实现仍在私有仓）**：`model/OpusParagraph.java` 新增 `linkCardJson`，把正文里链接卡那一段的 JSON 原样存下来（字段口径见私有仓文档）；新增 `res/layout/cell_article_linkcard.xml`（降级文字 + 卡容器），`adapter/article/OpusContentAdapter.kt` 的链接卡单元格改用它——先交给 `util/OptionalFeatures.kt` 新增的 `attachOpusLinkCard(container, opusId, linkCardJson)` 渲染，返回 true 就把降级文字收起来，返回 false（或没有私有功能）时保持改造前的「卡片 · 标题」纯文字并可点开；`res/layout/cell_article_end.xml` 新增 `optionalFooter` 容器，`-2` 单元格把动态底部入口交给既有的 `attachDynamicDetailFooter`，判断条件从「`type == TYPE_DYNAMIC`」改成 **id > 1e8**——专栏 cv 也带这个 type，只看 type 会误探。
+  - **私有侧**：配套改了三件事——opus 链接卡里的预约复用了卡片附加模块那套渲染与点击；底部抽奖入口的探测不再依赖登录态；容器被复用回来时先比对动态 id 再挂视图，避免 A 条的探测结果落到 B 条。实现与接口口径按 R10 只记在私有仓文档。
+  - **L1（emulator-5554，wear5 466×466）**：预约动态 `https://www.bilibili.com/opus/1278260023414226966` 详情页底部渲染成卡片「直播预约：烯烯绯绯大联动 / 明天 14:00 直播 / 234人预约 / 预约」；抽奖动态 `https://www.bilibili.com/opus/1277969541866979379` 底部渲染成「抽奖详情 / 进行中 · 参与人数：18555」，点开进 `LotteryDetailActivity`，奖品与中奖名单区块正常；日志里抽奖探测的 business_id 与打开的动态 id 一致（4 次），容器复用后没有串到别的动态。
+  - **L0**：纯公开 `:app:assembleDebug` + `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 3m24s**；把私有源码拷进工作树重编重测 **BUILD SUCCESSFUL in 2m29s**（两 flavor 出包），单测按 XML 统计 **4171 用例 / 0 失败 / 0 错误**。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BS——点「预约」是否真的预约成功并原地翻转、参与抽奖的二次确认与转发、圆屏下这两张卡挤不挤。用户在提问卡上选了「都别点，我自己来」，所以真点验证归人工。
+  - **台账位置**：改动在分支 `fix/opus-lottery-reserve`（独立 worktree），交 PR；私有侧同批改动提交在私有仓 main。
+
 - **26.12.05 「界面大小」与「设置 Density」加回「布局与尺寸」，撤回上一条里的四档合并（改动，用户原话「界面大小和设置 Density加回来！」）**：
   - **口径（用户拍板两题）**：结构只要「界面大小」+「设置 Density」两行，撤掉「界面缩放」四档与「自定义倍率」；两条描述用回原文（120 字 / 108 字，含「乱调导致应用无法正常使用请清除应用数据」警告），本轮不做文案瘦身。
   - **为什么保留两行**：渲染层绝对 Density 优先于倍率（`util/UiScaleInput.resolveDensityDpi`：`absoluteDensityDpi >= DENSITY_MIN` 就直接返回），Density 有值时改倍率不生效；两行并存才看得见「改了没反应」的原因。

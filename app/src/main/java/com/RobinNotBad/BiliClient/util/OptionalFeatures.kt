@@ -660,4 +660,25 @@ object OptionalFeatures {
         Logu.w("OptionalFeatures", "attachDynamicDetailFooter failed: " + e.message)
         false
     }
+
+    /**
+     * 正文里「链接卡片段落」的扩展位。
+     *
+     * 公开侧不解释卡片内容，只把原始 JSON 交给私有侧；私有侧把它画成卡片后返回 true，
+     * 适配器据此收起那一行占位文字。公开构建里恒为 false，段落照旧显示成一行文字。
+     *
+     * @param container    段落里的卡片容器（竖向 LinearLayout）
+     * @param opusId       这篇正文所属的动态 id（字符串形式，服务端按字符串收）
+     * @param linkCardJson 链接卡片 card 对象的原始 JSON；为空表示没有卡片
+     */
+    fun attachOpusLinkCard(container: ViewGroup, opusId: String, linkCardJson: String?): Boolean = try {
+        holder?.getMethod(
+            "attachOpusLinkCard",
+            ViewGroup::class.java, String::class.java, String::class.java
+        )?.invoke(null, container, opusId, linkCardJson) as? Boolean ?: false
+    } catch (e: Throwable) {
+        // 私有功能异常绝不能影响正文正常显示
+        Logu.w("OptionalFeatures", "attachOpusLinkCard failed: " + e.message)
+        false
+    }
 }

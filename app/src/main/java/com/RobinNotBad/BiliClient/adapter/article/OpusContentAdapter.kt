@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.DetailEntryPrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -161,7 +162,7 @@ class OpusContentAdapter(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_dynamic_vote, parent, false)
             // 非投票链接卡没有卡片布局可用，降级成一行「[卡片] 标题」文字（见 getItemViewType 的重映射）
             OpusParagraph.TYPE_LINK_CARD_TEXT -> view =
-                LayoutInflater.from(this.context).inflate(R.layout.cell_article_textview, parent, false)
+                LayoutInflater.from(this.context).inflate(R.layout.cell_article_linkcard, parent, false)
             OpusParagraph.TYPE_CODE -> view =
                 LayoutInflater.from(this.context).inflate(R.layout.cell_article_code, parent, false)
             else ->
@@ -428,6 +429,17 @@ class OpusContentAdapter(
                     cvidIcon.visibility = View.GONE
                     cvidText.visibility = View.GONE
                 }
+
+                // 正文末尾的扩展入口：公开构建里恒为 false，容器保持隐藏、不占高度
+                // 按 id 区间认动态（图文动态 > 1 亿，专栏 cv 更小）：getOpus 对两种载体都标 TYPE_DYNAMIC，
+                // 只看 type 会把专栏也当成动态去探测。
+                val optionalFooter = holder.itemView.findViewById<ViewGroup>(R.id.optionalFooter)
+                if (optionalFooter != null) {
+                    optionalFooter.removeAllViews()
+                    val footerAttached = article.id > 100000000L &&
+                        OptionalFeatures.attachDynamicDetailFooter(optionalFooter, article.id.toString())
+                    optionalFooter.visibility = if (footerAttached) View.VISIBLE else View.GONE
+                }
             }
 
             OpusParagraph.TYPE_VIDEO -> {
@@ -493,25 +505,35 @@ class OpusContentAdapter(
                 if (paras != null && realPosition >= 0 && realPosition < parasSize) {
                     val paragraph = paras[realPosition]
                     val textView = holder.itemView.findViewById<TextView>(R.id.textView)
-                    val title = paragraph.linkTitle
-                    textView?.text =
-                        if (title.isNullOrEmpty()) context.getString(R.string.uitext_opuscontentadapter_013)
-                        else context.getString(R.string.uitext_opuscontentadapter_014, title)
-                    StringUtil.setCopy(textView)
-                    // 有跳转地址就点开网页（卡片本身没有可点区域，只能靠这一行当入口）
-                    val url = paragraph.linkUrl
-                    if (url.isNullOrEmpty()) {
-                        textView?.setOnClickListener(null)
-                        textView?.isClickable = false
-                    } else {
-                        textView?.isClickable = true
-                        textView?.setOnClickListener { view ->
-                            try {
-                                view.context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                                )
-                            } catch (e: Exception) {
-                                MsgUtil.showMsg(context.getString(R.string.uitext_opuscontentadapter_015))
+                    val cardContainer = holder.itemView.findViewById<ViewGroup>(R.id.linkCardContainer)
+                    // ViewHolder 会被复用：先清掉上一条挂进来的卡片，再问扩展实现认不认识这一张
+                    cardContainer?.removeAllViews()
+                    val cardRendered = cardContainer != null && OptionalFeatures.attachOpusLinkCard(
+                        cardContainer, article.id.toString(), paragraph.linkCardJson
+                    )
+                    // 扩展实现画出了真卡片，那一行占位文字就不必再显示
+                    textView?.visibility = if (cardRendered) View.GONE else View.VISIBLE
+                    if (!cardRendered) {
+                        val title = paragraph.linkTitle
+                        textView?.text =
+                            if (title.isNullOrEmpty()) context.getString(R.string.uitext_opuscontentadapter_013)
+                            else context.getString(R.string.uitext_opuscontentadapter_014, title)
+                        StringUtil.setCopy(textView)
+                        // 有跳转地址就点开网页（卡片本身没有可点区域，只能靠这一行当入口）
+                        val url = paragraph.linkUrl
+                        if (url.isNullOrEmpty()) {
+                            textView?.setOnClickListener(null)
+                            textView?.isClickable = false
+                        } else {
+                            textView?.isClickable = true
+                            textView?.setOnClickListener { view ->
+                                try {
+                                    view.context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                    )
+                                } catch (e: Exception) {
+                                    MsgUtil.showMsg(context.getString(R.string.uitext_opuscontentadapter_015))
+                                }
                             }
                         }
                     }

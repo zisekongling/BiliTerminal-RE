@@ -1929,6 +1929,15 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **结果只发一条提示**：三条结果（`msg_read_result` / `msg_read_system_failed` / `msg_read_fake_cleared`）以前在同一帧连发，`MsgUtil.showMsg` 走 `EventBus.postSticky(SnackEvent)`，后一条会把前一条顶掉，用户只看得见最后那句；26.12.05 补丁把三条拼成一条再 `showMsgLong`，结论同步在 `docs/review/fix-progress.md`。
 - **纯函数**：`PrivateMsgApi.markAllReadRequest(s)` / `markAllReadRequests(list)`（`AckRequest{talkerId, sessionType, ackSeqno}`，只挑未读且有游标者），`PrivateMsgMarkAllReadTest` 5 例。
 
+### 7.100 动态详情页其实是 `OpusInfoActivity`：动态卡片的附加卡与底部入口要挂在 opus 正文适配器（26.12.05）
+
+- **现象**：预约卡与抽奖入口做进 `DynamicInfoFragment` 之后，从动态列表点「详情」两者都不出现——预约卡只剩一行「卡片 · 标题」的降级文字，抽奖入口整块没有。
+- **路由事实**：`util/TerminalContext.java:196-219` 的 `enterDynamicDetailPage` / `enterDynamicDetailPageForResult` 起的都是 `OpusInfoActivity`；`api/OpusApi.java` 的 `getOpus(long)` 把动态也标成 `Opus.TYPE_DYNAMIC`，正文由 `adapter/article/OpusContentAdapter.kt` 按 opus 段落渲染。`DynamicInfoFragment`（`activity/dynamic/DynamicInfoActivity`）只在 opus 页拉不到内容时作为回退入口，被 `activity/article/OpusInfoActivity.kt` 用到。
+- **判据**：给「动态」加详情页专属 UI 前，先确认它落在 opus 页还是 dynamic 页；挂在 opus 侧的两个位置是末尾单元格（`cell_article_end` 的 `optionalFooter`）与链接卡单元格（正文里 `para_type=6` 那一段）。
+- **别只看类型**：opus 适配器被动态与专栏共用，而专栏 cv 也带 `TYPE_DYNAMIC`，按 `type == TYPE_DYNAMIC` 判「这是动态」会去探测专栏；按 id 段（动态 id > 1e8）更稳。
+- **容器复用的坑**：`ListView` 会把同一份视图复用给另一条动态，异步回调回来必须比对身份（私有侧用 view tag 记动态 id）再挂视图，否则 A 条的探测结果会挂到 B 条上；`isAttachedToWindow` 判不了这件事——复用中的视图一直是 attached。
+- **教训**：改「详情页里为什么没有 X」这类问题，第一步不是看渲染代码，而是从入口函数（这里是 `TerminalContext`）把「点了以后到底起哪个 Activity」读出来；本项目里同一份内容有两个详情页（opus 与 dynamic），只按模型类型猜会挂错。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
