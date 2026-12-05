@@ -39,6 +39,37 @@ object SettingsIndex {
     /** 取界面文案资源。本索引只在 Activity 里构建，此时 BiliTerminal.context 必然已就绪。 */
     private fun text(@StringRes id: Int): String = BiliTerminal.context!!.getString(id)
 
+    /**
+     * 「界面与外观」的搜索条目：分组入口 + 组内每一项，全部从 [AppearanceTree] 派生。
+     *
+     * 以前这里是把这几十项的标题再抄一遍，靠「名字逐字一致」才能高亮定位；现在与设置页
+     * 共用同一张表、同一个 `@StringRes`，不存在抄错一个字的可能。
+     *
+     * highlight 一律用 [AppearanceTree.Node.title] 取名，与页内 SettingSection.name 同源。
+     */
+    private fun appearanceEntries(): List<Entry> {
+        val list = ArrayList<Entry>()
+        for (group in AppearanceTree.GROUPS) {
+            val groupTitle = text(group.title)
+            // 分组本身：keywords 加上标题文字，搜分组名也能命中。
+            list += Entry(groupTitle, text(group.desc), group.keywords + " " + groupTitle) { a ->
+                openGroup(a, group.id, groupTitle, null)
+            }
+            for (node in AppearanceTree.nodesOf(group.id)) {
+                // 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 IslandPolicy.FEATURE_ENABLED）；
+                // 自定义缩放档（CUSTOM_SCALE）照常收录：搜到时能跳进分组，只是那一行当前不显示、不高亮。
+                if (IslandPolicy.FEATURE_ENABLED || node.gate != AppearanceTree.Gate.ISLAND_ENABLED) {
+                    list += Entry(
+                        text(node.title),
+                        if (node.desc != 0) text(node.desc) else "",
+                        node.keywords
+                    ) { a -> openGroup(a, group.id, groupTitle, text(node.title)) }
+                }
+            }
+        }
+        return list
+    }
+
     fun build(): List<Entry> {
         val list = ArrayList<Entry>()
 
@@ -46,13 +77,11 @@ object SettingsIndex {
         // 抽成局部变量，免得同一个资源键在下面重复书写。
         val groupAccount = text(R.string.settingtext_settingmainactivity_003) // 账号与登录
         val groupUi = text(R.string.settingtext_settingmainactivity_005) // 界面与外观
-        val groupLayout = text(R.string.settingtext_settinggroupactivity_015) // 布局适配
         val groupContent = text(R.string.settingtext_settingmainactivity_007) // 内容与浏览
         val groupNotify = text(R.string.settingtext_settingmainactivity_009) // 通知设置
         val groupDownload = text(R.string.settingtext_settingmainactivity_011) // 缓存与下载
         val groupLab = text(R.string.settingtext_settingmainactivity_013) // 高级与实验
         val groupAbout = text(R.string.settingtext_settingmainactivity_015) // 关于与帮助
-        val groupAppearance = text(R.string.settingtext_settinggroupactivity_019) // 外观设置
         val groupFeedback = text(R.string.settingtext_settinggroupactivity_082) // 反馈与统计
 
         // ---- 一级分组 ----
@@ -61,7 +90,6 @@ object SettingsIndex {
         }
         list += Entry(groupAccount, text(R.string.settingtext_settingmainactivity_004)) { a -> openGroup(a, "account", groupAccount) }
         list += Entry(groupUi, text(R.string.settingtext_settingmainactivity_006)) { a -> openGroup(a, "ui", groupUi) }
-        list += Entry(groupLayout, text(R.string.settingtext_setting_layout_group_desc)) { a -> openGroup(a, "layout", groupLayout) }
         list += Entry(groupContent, text(R.string.settingtext_settingmainactivity_008)) { a -> openGroup(a, "content", groupContent) }
         list += Entry(groupNotify, text(R.string.settingtext_settingmainactivity_010)) { a -> openGroup(a, GROUP_NOTIFY, groupNotify) }
         list += Entry(
@@ -252,26 +280,16 @@ object SettingsIndex {
             a.startActivity(Intent(a, TutorialManagerActivity::class.java))
         }
 
-        // ---- 界面与外观 内联项 ----
-        list += Entry(
-            text(R.string.section_ui_round),
-            text(R.string.settingtext_settingsindex_012)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.section_ui_round)) }
-        // 沉浸式全屏（26.11.14）：highlight 按 SettingSection.name 逐字定位，这里的 name 必须与
-        // 「布局适配」分组里那一行的 name（同一个 string 资源）完全一致。
-        list += Entry(
-            text(R.string.setting_immersive_fullscreen),
-            text(R.string.desc_setting_immersive_fullscreen)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.setting_immersive_fullscreen)) }
-        // 顶栏灵动岛：26.11.08 曾暂时关闭并隐藏入口，26.11.09 恢复，
+        // ---- 界面与外观 ----
+        // 分组入口与组内每一项全部由 AppearanceTree 派生（见 appearanceEntries()），不再逐条硬编码：
+        // 标题与设置页取同一个 @StringRes，改文案不会让搜索跳不过去。
+        list += appearanceEntries()
+        // 顶栏灵动岛子页的叶子项：树里只有入口那一行（layout_size 组的 island 节点，已随树派生收录），
+        // 子页里的 5 个筛选开关与轮换间隔仍要能搜到。
+        // 26.11.08 曾暂时关闭并隐藏入口，26.11.09 恢复，
         // 26.11.15 用户要求「隐藏并永久关闭」——总闸在 IslandPolicy.FEATURE_ENABLED，这里跟着一起消失。
-        // 26.11.14 起设置项在「外观 → 灵动岛设置」，索引这里指过去（含 5 个筛选开关与轮换间隔）。
         if (IslandPolicy.FEATURE_ENABLED) {
             val islandTitle = text(R.string.setting_topbar_island)
-            list += Entry(
-                islandTitle,
-                text(R.string.island_setting_entrance_desc)
-            ) { a -> openGroup(a, GROUP_ISLAND, islandTitle) }
             list += Entry(
                 text(R.string.island_setting_playing),
                 text(R.string.island_setting_playing_desc)
@@ -297,136 +315,6 @@ object SettingsIndex {
                 text(R.string.island_setting_rotate_desc)
             ) { a -> openGroup(a, GROUP_ISLAND, islandTitle, text(R.string.island_setting_rotate_name)) }
         }
-        list += Entry(
-            text(R.string.setting_topbar_height),
-            text(R.string.desc_setting_topbar_height)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.setting_topbar_height)) }
-        list += Entry(
-            text(R.string.section_ui_size),
-            text(R.string.settingtext_settingsindex_013)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.section_ui_size)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_016),
-            text(R.string.settingtext_settingsindex_014)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.settingtext_settinggroupactivity_016)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_017),
-            text(R.string.settingtext_settingsindex_014)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.settingtext_settinggroupactivity_017)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_018),
-            text(R.string.settingtext_settingsindex_015)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.settingtext_settinggroupactivity_018)) }
-        // 两个常驻操作按钮也属于可见设置入口；highlight 与页内字面量经 SettingText 解析后的名字一致。
-        list += Entry(text(R.string.btn_reset), text(R.string.settingtext_setting_layout_group_desc)) { a ->
-            openGroup(a, "layout", groupLayout, text(R.string.btn_reset))
-        }
-        list += Entry(text(R.string.btn_preview), text(R.string.settingtext_setting_layout_group_desc)) { a ->
-            openGroup(a, "layout", groupLayout, text(R.string.btn_preview))
-        }
-        list += Entry(
-            groupAppearance,
-            text(R.string.settingtext_settinggroupactivity_020)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance) }
-        list += Entry(
-            text(R.string.setting_index_color_mode),
-            text(R.string.desc_setting_index_color_mode)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_color_mode)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_026),
-            text(R.string.settingtext_settinggroupactivity_027)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_026)) }
-        list += Entry(
-            text(R.string.setting_index_ambient_glow),
-            text(R.string.desc_setting_index_ambient_glow)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_ambient_glow)) }
-        list += Entry(
-            text(R.string.text_setting_ambient_glow_source),
-            text(R.string.desc_setting_ambient_glow_source_index)
-        ) { a ->
-            openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.text_setting_ambient_glow_source))
-        }
-        list += Entry(
-            text(R.string.setting_index_glass_components),
-            text(R.string.desc_setting_index_glass_components)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_glass_components)) }
-        list += Entry(
-            text(R.string.setting_index_glass_preset),
-            text(R.string.desc_setting_index_glass_preset)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_glass_preset)) }
-        list += Entry(
-            text(R.string.setting_index_ui_style),
-            text(R.string.desc_setting_index_ui_style),
-            text(R.string.setting_index_ui_style_keywords)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_ui_style)) }
-        list += Entry(
-            text(R.string.setting_index_menu_style),
-            text(R.string.desc_setting_index_menu_style),
-            text(R.string.setting_index_menu_style_keywords)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_menu_style)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_035),
-            text(R.string.settingtext_settingsindex_016)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_035)) }
-        // 批次 3（26.11.06）：背景图三项。highlight 用页内 SettingSection.name，
-        // 分别是标题「背景图」/ 导航「选择背景图」/ 两个 listChoose 的名字。
-        list += Entry(
-            text(R.string.setting_index_background_image),
-            text(R.string.desc_setting_index_background_image)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.setting_index_background_image)) }
-        list += Entry(
-            text(R.string.appearance_background_pick),
-            text(R.string.desc_setting_index_background_image)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_background_pick)) }
-        list += Entry(
-            text(R.string.setting_index_background_fit),
-            text(R.string.desc_setting_index_background_fit)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_background_fit_title)) }
-        list += Entry(
-            text(R.string.setting_index_background_scrim),
-            text(R.string.desc_setting_index_background_scrim)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_background_scrim_title)) }
-        // 26.11.15 补收录的 4 条外观项：字体两行（选择 / 恢复系统字体）、转场动画开关、
-        // 清除背景图。名字必须与 buildAppearanceGroup() 里 SettingSection.name 逐字一致——
-        // 字体两项页内用的是中文字面量，经 SettingText 映射到下面这两个资源。
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_038),
-            text(R.string.settingtext_settingsindex_084)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_038)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_040),
-            text(R.string.settingtext_settingsindex_085)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.settingtext_settinggroupactivity_040)) }
-        // 26.11.28 补：从链接下载字体（反馈 #272）。高亮名必须与 buildAppearanceGroup() 里那条
-        // nav(...) 的 title 逐字一致——那里直接用了 getString(R.string.font_download_entry)。
-        list += Entry(
-            text(R.string.font_download_entry),
-            text(R.string.font_download_desc)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.font_download_entry)) }
-        list += Entry(
-            text(R.string.appearance_page_motion_name),
-            text(R.string.settingtext_settingsindex_087)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_page_motion_name)) }
-        list += Entry(
-            text(R.string.appearance_background_clear),
-            text(R.string.settingtext_settingsindex_086)
-        ) { a -> openGroup(a, GROUP_APPEARANCE, groupAppearance, text(R.string.appearance_background_clear)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_021),
-            text(R.string.settingtext_settingsindex_017)
-        ) { a -> openGroup(a, "layout", groupLayout, text(R.string.settingtext_settinggroupactivity_021)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_022),
-            text(R.string.settingtext_settingsindex_018)
-        ) { a -> openGroup(a, "ui", groupUi, text(R.string.settingtext_settinggroupactivity_022)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_023),
-            text(R.string.settingtext_settingsindex_019)
-        ) { a -> openGroup(a, "ui", groupUi, text(R.string.settingtext_settinggroupactivity_023)) }
-        list += Entry(
-            text(R.string.settingtext_settinggroupactivity_024),
-            text(R.string.settingtext_settingsindex_020)
-        ) { a -> openGroup(a, "ui", groupUi, text(R.string.settingtext_settinggroupactivity_024)) }
 
         // ---- 伪装与安全 内联项（26.11.15 补收录）----
         // 三处名字与 buildDisguiseGroup() 里的 SettingSection.name 逐字一致。
@@ -547,37 +435,15 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_076),
             text(R.string.settingtext_settingsindex_041)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_076)) }
-        list += Entry(
-            text(R.string.setting_index_round_list),
-            text(R.string.desc_setting_index_round_list)
-        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_index_round_list)) }
         // 「缓存页文件夹入口」（26.11.15 补收录）：页内名字是尚未进 strings.xml 的中文字面量，
         // 这里必须用同一个字面量当匹配键（SettingText 没有映射，两边显示的就是这个字面量）。
         list += Entry(
             "缓存页文件夹入口",
             text(R.string.settingtext_settingsindex_093)
         ) { a -> openGroup(a, "lab", groupLab, "缓存页文件夹入口") }
-        // 「弹窗按钮并排」（26.11.17，默认开，反馈 #199）：设置页那行的 name 取的就是
-        // R.string.setting_dialog_button_row，这边同源，highlight 逐字比对才落得到那一行上。
-        list += Entry(
-            text(R.string.setting_dialog_button_row),
-            text(R.string.desc_dialog_button_row)
-        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_dialog_button_row)) }
-        // 「弹窗标题跑马灯」（26.11.21，默认开）：与设置页那行同源取 R.string.setting_dialog_title_marquee。
-        list += Entry(
-            text(R.string.setting_dialog_title_marquee),
-            text(R.string.desc_dialog_title_marquee)
-        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_dialog_title_marquee)) }
-        // 「卡片显示时长」（26.11.25，默认关，反馈 #303）：设置页那行的 name 同样取这个资源。
-        list += Entry(
-            text(R.string.setting_video_card_duration),
-            text(R.string.desc_video_card_duration)
-        ) { a -> openGroup(a, "ui", groupUi, text(R.string.setting_video_card_duration)) }
-        // 「表情动图」（26.11.28，默认开，反馈 #212）：设置页那行的 name 同样取这个资源。
-        list += Entry(
-            text(R.string.setting_emote_animated),
-            text(R.string.desc_emote_animated)
-        ) { a -> openGroup(a, "ui", groupUi, text(R.string.setting_emote_animated)) }
+        // 注：圆屏列表 / 弹窗按钮并排 / 弹窗标题跑马灯 / 卡片显示时长 / 表情动图 这五项已随
+        // 「界面与外观」重做并入 AppearanceTree（layout_size 的 round_list、details 的 dialog_row /
+        // dialog_marquee / card_duration / emote），由 appearanceEntries() 派生，这里不再硬编码。
         // 「X 式重排」（26.11.21，默认关）：设置页那行的 name 同样取自这个资源。
         list += Entry(
             text(R.string.setting_recommend_rerank),

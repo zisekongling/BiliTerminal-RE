@@ -68,9 +68,6 @@ import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import java.io.File
 
-/** 「外观设置」分组的 group_type 取值。`SettingsIndex` 里跳转该分组时也用这个常量。 */
-const val GROUP_APPEARANCE = "appearance"
-
 /**
  * 「灵动岛设置」分组的 group_type 取值（26.11.14）。
  *
@@ -147,7 +144,7 @@ class SettingGroupActivity : RefreshListActivity() {
                     MsgUtil.showMsg(getString(R.string.msg_font_apply_failed, error))
                 } else {
                     MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_001))
-                    rebuild(GROUP_APPEARANCE)
+                    rebuild(AppearanceTree.GROUP_BACKDROP)
                     recreate()
                 }
             }
@@ -174,7 +171,7 @@ class SettingGroupActivity : RefreshListActivity() {
                     MsgUtil.showMsg(getString(R.string.appearance_background_failed, error))
                 } else {
                     MsgUtil.showMsg(getString(R.string.appearance_background_applied))
-                    rebuild(GROUP_APPEARANCE)
+                    rebuild(AppearanceTree.GROUP_BACKDROP)
                     recreate()
                 }
             }
@@ -206,9 +203,13 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun buildContent(groupType: String) {
         when (groupType) {
             "account" -> buildAccountGroup()
-            "ui" -> buildUIGroup()
-            "layout" -> buildLayoutGroup()
-            GROUP_APPEARANCE -> buildAppearanceGroup()
+            // 「界面与外观」：一级只放 5 个入口，条目全在树里
+            AppearanceTree.GROUP_UI -> buildUiEntryGroup()
+            AppearanceTree.GROUP_THEME,
+            AppearanceTree.GROUP_VISUAL,
+            AppearanceTree.GROUP_BACKDROP,
+            AppearanceTree.GROUP_LAYOUT,
+            AppearanceTree.GROUP_DETAILS -> buildTreeGroup(groupType)
             GROUP_ISLAND -> buildIslandGroup()
             GROUP_NOTIFY -> buildNotifyGroup()
             GROUP_DISGUISE -> buildDisguiseGroup()
@@ -354,121 +355,306 @@ class SettingGroupActivity : RefreshListActivity() {
         MsgUtil.showText(SettingText.resolve(this, "登录凭证状态"), sb.toString())
     }
 
-    private fun buildUIGroup() {
-        // 两个二级页：「外观设置」管配色/字体，「布局适配」管尺寸/边距/圆屏/横屏
-        nav(R.drawable.icon_setting_ui, "外观设置", "主题配色、卡片圆角、自定义字体") {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", GROUP_APPEARANCE)
-                putExtra("group_title", "外观设置")
-            })
+    // ==================== 界面与外观（数据树驱动） ====================
+
+    /**
+     * 「界面与外观」页：只有 5 个入口。
+     *
+     * 以前这一页把「外观设置 / 布局适配」两个二级入口和 5 个开关混排，用户分不清哪行是二级页、哪行是就地开关。
+     * 现在一层只做一件事：这一页只回答「想改哪一块」，条目全在 [AppearanceTree] 里，
+     * 页面、搜索索引都从那张表派生。
+     */
+    private fun buildUiEntryGroup() {
+        for (group in AppearanceTree.GROUPS) {
+            val groupTitle = getString(group.title)
+            nav(group.icon, groupTitle, getString(group.desc)) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", group.id)
+                    putExtra("group_title", groupTitle)
+                })
+            }
         }
-        nav(
-            R.drawable.icon_setting_layout_fit,
-            getString(R.string.settingtext_setting_layout_group),
-            getString(R.string.settingtext_setting_layout_group_desc)
-        ) {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", "layout")
-                putExtra("group_title", getString(R.string.settingtext_setting_layout_group))
-            })
+    }
+
+    /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
+    private fun buildTreeGroup(groupId: String) {
+        for (node in AppearanceTree.nodesOf(groupId)) {
+            if (gateOpen(node.gate)) renderNode(node)
         }
-        input("开屏文字", getString(R.string.setting_lab_splashtext), SettingsKeys.SPLASH_TEXT, "input_string", "欢迎使用\nRE:哔哩终端")
-        switch("文字跑马灯", getString(R.string.setting_lab_marquee), SettingsKeys.MARQUEE_ENABLE, true)
-        switch("加载渐入渐出动画", getString(R.string.desc_load_transition), SharedPreferencesUtil.LOAD_TRANSITION, true)
-        // 26.11.28（控制台反馈 #212）：动图表情，默认开。放在加载动画旁边——两项都是「要不要多花一点性能」。
-        switch(getString(R.string.setting_emote_animated), getString(R.string.desc_emote_animated), SettingsKeys.EMOTE_ANIMATED, true)
-        // 26.11.25（控制台反馈 #303）：卡片封面右下角的时长角标；26.11.29 起默认开（用户拍板）。
-        switch(getString(R.string.setting_video_card_duration), getString(R.string.desc_video_card_duration), SettingsKeys.SHOW_VIDEO_DURATION, SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT)
+    }
+
+    private fun gateOpen(gate: AppearanceTree.Gate): Boolean = when (gate) {
+        AppearanceTree.Gate.ALWAYS -> true
+        AppearanceTree.Gate.ISLAND_ENABLED -> IslandPolicy.FEATURE_ENABLED
+        // 「自定义倍率」只在选了「自定义」档位时出现：和四档并列的话，用户会以为两处都得填
+        AppearanceTree.Gate.CUSTOM_SCALE -> currentScaleTier() == UiScaleTiers.CUSTOM
+    }
+
+    private fun renderNode(node: AppearanceTree.Node) {
+        val name = getString(node.title)
+        val desc = descOf(node)
+        when (node.kind) {
+            AppearanceTree.Kind.TITLE -> title(name)
+            AppearanceTree.Kind.SWITCH -> switch(name, desc, node.key, node.default.toBoolean()) { checked ->
+                onSwitchEffect(node, checked)
+            }
+            AppearanceTree.Kind.LIST -> {
+                val options = optionsOf(node.options)
+                listChoose(
+                    name, desc, node.key, currentListValue(node),
+                    options.first, options.second
+                ) { oldValue, newValue -> onListEffect(node, oldValue, newValue) }
+            }
+            AppearanceTree.Kind.INPUT_INT,
+            AppearanceTree.Kind.INPUT_FLOAT,
+            AppearanceTree.Kind.INPUT_TEXT -> {
+                // 没有 effect 的输入框交给 SettingsAdapter 直接落盘；有 effect 的自己接管（要夹取值范围）
+                val save: ((String) -> Unit)? = if (node.effect == AppearanceTree.Effect.NONE) null
+                else { raw: String -> onInputEffect(node, raw) }
+                input(name, desc, node.key, node.kind.sectionType, defaultOf(node), save)
+            }
+            AppearanceTree.Kind.PAIR_INT -> sections.add(
+                SettingSection(
+                    "pair_input", name, node.key, desc ?: "", "0",
+                    SettingsAdapter.PairInputExtra(node.key, node.key2, 0, 0) { which, raw ->
+                        onPairInput(node, which, raw)
+                    }
+                )
+            )
+            AppearanceTree.Kind.NAV -> nav(node.icon, name, desc ?: "") { onNavEffect(node) }
+            AppearanceTree.Kind.BUTTON -> button(name) { onButtonEffect(node) }
+        }
+    }
+
+    private fun descOf(node: AppearanceTree.Node): String? = when (node.dynDesc) {
+        AppearanceTree.DynDesc.CURRENT_FONT -> FontStyle.currentFileName()
+            ?.let { getString(R.string.setting_font_current, it) }
+            ?: getString(R.string.settingtext_settinggroupactivity_039)
+        AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
+            getString(R.string.appearance_background_current_on)
+        else getString(R.string.appearance_background_current_off)
+        AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
+    }
+
+    private fun defaultOf(node: AppearanceTree.Node): String = when (node.effect) {
+        // 开屏文字的默认值原先写死在代码里，现在收进 strings.xml
+        AppearanceTree.Effect.SPLASH_TEXT -> getString(R.string.setting_splash_text_default)
+        else -> node.default
+    }
+
+    /** list_choose 的当前值：多数是节点默认值，只有「界面缩放」要按当前倍率反推档位。 */
+    private fun currentListValue(node: AppearanceTree.Node): String = when (node.effect) {
+        AppearanceTree.Effect.UI_SCALE_TIER -> currentScaleTier()
+        else -> node.default
+    }
+
+    private fun currentScaleTier(): String = UiScaleTiers.resolve(
+        SharedPreferencesUtil.getString(SettingsKeys.UI_SCALE_TIER, null),
+        SharedPreferencesUtil.getFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI),
+        SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
+    )
+
+    /** 各 list_choose 的（显示名, 实际值）。 */
+    private fun optionsOf(options: AppearanceTree.Options): Pair<List<String>, List<String>> = when (options) {
+        AppearanceTree.Options.COLOR_MODE -> ColorMode.DISPLAY_NAMES to ColorMode.VALUES
+        AppearanceTree.Options.THEME -> listOf(
+            UiText.of("B站粉"), "知乎蓝", "爱奇艺绿", "紫色空灵", "五彩斑斓", "经典灰", "经典终端"
+        ) to listOf(
+            ColorScheme.THEME_BILIBILI_PINK,
+            ColorScheme.THEME_ZHIHU_BLUE,
+            ColorScheme.THEME_IQIYI_GREEN,
+            ColorScheme.THEME_PURPLE_FANTASY,
+            ColorScheme.THEME_RAINBOW_FANTASY,
+            ColorScheme.THEME_CLASSIC_GRAY,
+            ColorScheme.THEME_CLASSIC_TERMINAL
+        )
+        AppearanceTree.Options.UI_STYLE -> UiStyle.DISPLAY_NAMES to UiStyle.VALUES
+        AppearanceTree.Options.MENU_STYLE -> MenuStyle.DISPLAY_NAMES to MenuStyle.VALUES
+        AppearanceTree.Options.CORNER -> CornerStyle.DISPLAY_NAMES to CornerStyle.VALUES
+        AppearanceTree.Options.CARD_STROKE -> CardStrokeStyle.DISPLAY_NAMES to CardStrokeStyle.VALUES
+        AppearanceTree.Options.AMBIENT_SOURCE ->
+            resources.getStringArray(R.array.ambient_glow_source_names).toList() to AmbientGlow.SOURCE_VALUES
+        AppearanceTree.Options.GLASS_PRESET -> GlassPreset.DISPLAY_NAMES to GlassPreset.VALUES
+        AppearanceTree.Options.BG_FIT -> listOf(
+            getString(R.string.appearance_background_fit_cover),
+            getString(R.string.appearance_background_fit_contain)
+        ) to listOf(BackgroundImage.FIT_COVER, BackgroundImage.FIT_CONTAIN)
+        AppearanceTree.Options.BG_SCRIM -> listOf(
+            getString(R.string.appearance_background_scrim_0),
+            getString(R.string.appearance_background_scrim_25),
+            getString(R.string.appearance_background_scrim_50),
+            getString(R.string.appearance_background_scrim_75)
+        ) to BackgroundImage.SCRIM_PERCENTS.map { it.toString() }
+        AppearanceTree.Options.UI_SCALE_TIER -> listOf(
+            getString(R.string.setting_ui_scale_opt_small),
+            getString(R.string.setting_ui_scale_opt_standard),
+            getString(R.string.setting_ui_scale_opt_large),
+            getString(R.string.setting_ui_scale_opt_xlarge),
+            getString(R.string.setting_ui_scale_opt_custom)
+        ) to UiScaleTiers.ALL
+        AppearanceTree.Options.NONE -> emptyList<String>() to emptyList()
+    }
+
+    // ---- 节点副作用：落盘由 SettingsAdapter / applyListChooseResult 负责，这里只做联动 ----
+
+    private fun onSwitchEffect(node: AppearanceTree.Node, checked: Boolean) {
+        when (node.effect) {
+            // 开关本身已由 SettingsAdapter 落盘；再走一次门面是为了递增外观版本号，让返回栈里的页面一起重建
+            AppearanceTree.Effect.AMBIENT_GLOW -> {
+                AppearanceManager.setAmbientGlow(checked)
+                recreate()
+            }
+            AppearanceTree.Effect.GLASS -> {
+                AppearanceManager.setGlassComponents(checked)
+                recreate()
+            }
+            // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
+            AppearanceTree.Effect.ROUND_MODE -> {
+                applyRoundMode(checked)
+                refresh()
+                if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
+            }
+            AppearanceTree.Effect.ROUND_LIST -> {
+                onRoundListToggled(checked)
+                refresh()
+            }
+            AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
+            AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
+            else -> Unit
+        }
+    }
+
+    private fun onListEffect(node: AppearanceTree.Node, oldValue: String, newValue: String) {
+        when (node.effect) {
+            AppearanceTree.Effect.COLOR_MODE -> if (oldValue != newValue) {
+                AppearanceManager.setColorMode(newValue)
+                // 全局 context（Toast / Glide 占位图等用它取资源）按新模式重建
+                BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                // 通知 AppCompat 切换夜间位：所有 AppCompat 页面（含本页）会被它自动重建
+                ColorMode.applyGlobal()
+            }
+            AppearanceTree.Effect.THEME -> if (oldValue != newValue) {
+                AppearanceManager.setTheme(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.UI_STYLE -> if (oldValue != newValue) {
+                AppearanceManager.setUiStyle(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.MENU_STYLE -> if (oldValue != newValue) {
+                AppearanceManager.setMenuStyle(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.CORNER -> if (oldValue != newValue) {
+                AppearanceManager.setCornerRadius(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.CARD_STROKE -> if (oldValue != newValue) {
+                AppearanceManager.setCardStroke(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.AMBIENT_GLOW_SOURCE -> if (oldValue != newValue) {
+                AppearanceManager.setAmbientGlowSource(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.GLASS_PRESET -> if (oldValue != newValue) {
+                AppearanceManager.setGlassPreset(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.BG_FIT -> {
+                AppearanceManager.setBackgroundFit(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.BG_SCRIM -> {
+                AppearanceManager.setBackgroundScrim(BackgroundImage.coerceScrimPercent(newValue))
+                recreate()
+            }
+            AppearanceTree.Effect.UI_SCALE_TIER -> applyScaleTier(newValue)
+            else -> Unit
+        }
+    }
+
+    private fun onInputEffect(node: AppearanceTree.Node, raw: String) {
+        when (node.effect) {
+            AppearanceTree.Effect.TOPBAR_HEIGHT -> UiScaleInput.parseTopbarHeight(raw)?.let {
+                SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
+            }
+            // 倍率与 Density 合并成「界面缩放」后，这里只写倍率，并把 Density 归位（否则两个值打架）
+            AppearanceTree.Effect.UI_SCALE_CUSTOM -> {
+                val dpiScale = raw.toFloatOrNull() ?: return
+                if (dpiScale in 0.25f..5.0f) {
+                    SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpiScale)
+                    SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
+                    BiliTerminal.DPI_FORCE_CHANGE = true
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** 边距一行两个输入框：which=0 横向、1 纵向。超过 30 不保存（与旧实现一致，另挡掉负数）。 */
+    private fun onPairInput(node: AppearanceTree.Node, which: Int, raw: String) {
+        val value = raw.toIntOrNull() ?: return
+        if (value !in 0..30) return
+        SharedPreferencesUtil.putInt(if (which == 0) node.key else node.key2, value)
+    }
+
+    private fun onNavEffect(node: AppearanceTree.Node) {
+        when (node.effect) {
+            AppearanceTree.Effect.PICK_FONT -> pickFontFile()
+            AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
+            AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
+            AppearanceTree.Effect.OPEN_ISLAND -> startActivity(
+                Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_ISLAND)
+                    putExtra("group_title", getString(node.title))
+                }
+            )
+            else -> Unit
+        }
+    }
+
+    private fun onButtonEffect(node: AppearanceTree.Node) {
+        when (node.effect) {
+            AppearanceTree.Effect.CLEAR_BACKGROUND -> clearBackgroundImage()
+            AppearanceTree.Effect.RESTORE_FONT -> restoreSystemFont()
+            AppearanceTree.Effect.RESET_LAYOUT -> resetLayout()
+            AppearanceTree.Effect.OPEN_PREVIEW -> startActivity(Intent(this, UIPreviewActivity::class.java))
+            else -> Unit
+        }
     }
 
     /**
-     * 「布局适配」二级页（入口在「界面与外观」里）：界面大小、边距、圆屏、密度、横屏等「屏幕如何排布」相关项。
+     * 选「界面缩放」档位：写倍率 + 把 Density 归位 + 存档位。
      *
-     * 由「界面与外观」拆出（原 `buildUIGroup` 中非外观的那一半），不在设置主页单列。首次启动引导页
-     * `SetupUIActivity` 本就是纯布局项（界面大小 / 边距 / 圆屏），语义与本分组一致，无需改动。
+     * 档位一变「自定义倍率」那一行的显隐就跟着变，所以整组重建。
      */
-    private fun buildLayoutGroup() {
-        button("恢复默认") {
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, 0)
-            SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
-            SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
-            SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
-            // 灵动岛已迁到「外观 → 灵动岛设置」，这个按钮不再顺手把它关掉。
-            SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
-            SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
-            refresh()
-            ImmersiveMode.apply(this)
-            MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
-        }
-        button("查看预览") {
-            startActivity(Intent(this, UIPreviewActivity::class.java))
-        }
+    private fun applyScaleTier(tier: String) {
+        val dpi = UiScaleTiers.dpiAfterPick(
+            tier,
+            SharedPreferencesUtil.getFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI)
+        )
+        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpi)
+        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
+        SharedPreferencesUtil.putString(SettingsKeys.UI_SCALE_TIER, tier)
+        BiliTerminal.DPI_FORCE_CHANGE = true
+        rebuild(AppearanceTree.GROUP_LAYOUT)
+    }
 
-        // 沉浸式全屏（26.11.14）：隐藏状态栏与导航栏。默认开（用户拍板「所有页面都隐藏」），
-        // 关掉即恢复「导航栏可见」的旧行为。手表上导航栏是主要返回手段，全屏后边缘手势可能要多划
-        // 一次，这个开关就是那条回退路径；改完立即作用到当前这页（存取由 SettingsAdapter 负责，
-        // 这里只做联动）。
-        switch(
-            getString(R.string.setting_immersive_fullscreen),
-            getString(R.string.desc_setting_immersive_fullscreen),
-            SettingsKeys.UI_IMMERSIVE_FULLSCREEN,
-            true
-        ) { ImmersiveMode.apply(this) }
-
-        switch("圆屏适配", getString(R.string.desc_setting_ui_round), SettingsKeys.UI_ROUND, false) { isChecked ->
-            applyRoundMode(isChecked)
-            refresh()
-            if (isChecked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
-        }
-        // 顶栏灵动岛（26.11.08 曾暂时关闭并隐藏入口，26.11.09 恢复）：
-        // 26.11.14 起连同 5 个筛选开关、轮换间隔一起搬进「外观 → 灵动岛设置」，
-        // 这里不再挂第二份（同一设置项两处各挂一份会互相覆盖）。
-        // 顶栏高度（26.11.11）：最小高度语义，0 = 跟随内容（默认，与改动前一致）。
-        // 手势都装在整条 top 上，所以可点范围会跟着高度一起变；播放器页 / 短视频页自带顶栏，不接。
-        input(
-            getString(R.string.setting_topbar_height),
-            getString(R.string.desc_setting_topbar_height),
-            SettingsKeys.TOPBAR_HEIGHT,
-            "input_int",
-            TopbarHeightPolicy.DEFAULT_DP.toString()
-        ) { value ->
-            UiScaleInput.parseTopbarHeight(value)?.let {
-                SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
-            }
-        }
-        input("界面大小", getString(R.string.desc_setting_ui), SettingsKeys.DPI, "input_float", "1.0") { value ->
-            try {
-                val dpiScale = value.toFloat()
-                if (dpiScale in 0.25f..5.0f) {
-                    SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpiScale)
-                    BiliTerminal.DPI_FORCE_CHANGE = true
-                }
-            } catch (ignored: Throwable) {
-            }
-        }
-        input("界面边距（横向）", getString(R.string.desc_setting_ui_padding), SettingsKeys.PADDING_H, "input_int", "0") { value ->
-            try {
-                val paddingH = value.toInt()
-                if (paddingH <= 30) SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, paddingH)
-            } catch (ignored: Throwable) {
-            }
-        }
-        input("界面边距（纵向）", getString(R.string.desc_setting_ui_padding), SettingsKeys.PADDING_V, "input_int", "0") { value ->
-            try {
-                val paddingV = value.toInt()
-                if (paddingV <= 30) SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, paddingV)
-            } catch (ignored: Throwable) {
-            }
-        }
-        input("设置Density", getString(R.string.desc_setting_ui_density), SettingsKeys.DENSITY, "input_int", "-1") { value ->
-            try {
-                val density = value.toInt()
-                if (density >= 72) SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
-            } catch (ignored: Throwable) {
-            }
-        }
-        switch("横屏模式", getString(R.string.setting_lab_ui_landscape), SettingsKeys.UI_LANDSCAPE, false)
+    /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
+    private fun resetLayout() {
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, 0)
+        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, UiScaleTiers.DEFAULT_DPI)
+        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, UiScaleTiers.DEFAULT_DENSITY)
+        SharedPreferencesUtil.putString(SettingsKeys.UI_SCALE_TIER, UiScaleTiers.STANDARD)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
+        SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
+        SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
+        BiliTerminal.DPI_FORCE_CHANGE = true
+        rebuild(AppearanceTree.GROUP_LAYOUT)
+        ImmersiveMode.apply(this)
+        MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 
     /**
@@ -492,7 +678,8 @@ class SettingGroupActivity : RefreshListActivity() {
      * 用户只开前者时效果恒不生效。**关掉「圆屏列表」不回退「圆屏适配」**（用户可能本来就要圆屏）。
      * 判据在 [RoundListSwitchPolicy]（纯函数，有单测），这里只负责写盘与提示。
      *
-     * 两个开关分处「实验室」与「布局适配」两页，本页没有第二行需要同步刷新，所以不调 `refresh()`。
+     * 两个开关现在同处「布局与尺寸」页（圆屏列表已从「高级与实验」挪过来），所以开关回调里会 `refresh()`，
+     * 让另一行跟着变。
      */
     private fun onRoundListToggled(enabled: Boolean) {
         val roundMode = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
@@ -502,250 +689,7 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /**
-     * 「外观设置」分组：外观三模块的设置项集中在此。
-     *
-     * **为什么不做成独立 Activity**：本仓库的「独立设置子页面」有两种形态——
-     * ① 独立 Activity（如「菜单设置」`SettingMenuActivity`），按约定要改三处（含 manifest 注册）；
-     * ② 本页的另一个 `group_type` 分组，由 [buildContent] 分发，不需要新 Activity/manifest/布局。
-     * 外观设置只有若干列表项、无自定义交互，故走 ②；两种形态对用户都是独立一屏。
-     *
-     * 字体模块（`FontStyle` 的字号 4 档 + 字族 2 选）**尚未接入渲染路径**，故此处不放设置项——
-     * 不给出点了没反应的开关。接入后在此追加 `title("字体")` 一段即可。
-     */
-    private fun buildAppearanceGroup() {
-        title("配色")
-        listChoose(
-            getString(R.string.setting_index_color_mode),
-            getString(R.string.desc_setting_color_mode),
-            ColorMode.KEY,
-            ColorMode.DEFAULT,
-            ColorMode.DISPLAY_NAMES,
-            ColorMode.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                AppearanceManager.setColorMode(newValue)
-                // 全局 context（Toast / Glide 占位图等用它取资源）按新模式重建
-                BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-                // 通知 AppCompat 切换夜间位：所有 AppCompat 页面（含本页）会被它自动重建，这里不再手动 recreate
-                ColorMode.applyGlobal()
-            }
-        }
-        listChoose(
-            "主题配色",
-            "选择应用的主题配色方案",
-            SettingsKeys.THEME,
-            ColorScheme.THEME_DEFAULT,
-            listOf(UiText.of("B站粉"), "知乎蓝", "爱奇艺绿", "紫色空灵", "五彩斑斓", "经典灰", "经典终端"),
-            listOf(
-                ColorScheme.THEME_BILIBILI_PINK,
-                ColorScheme.THEME_ZHIHU_BLUE,
-                ColorScheme.THEME_IQIYI_GREEN,
-                ColorScheme.THEME_PURPLE_FANTASY,
-                ColorScheme.THEME_RAINBOW_FANTASY,
-                ColorScheme.THEME_CLASSIC_GRAY,
-                ColorScheme.THEME_CLASSIC_TERMINAL
-            )
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                // 统一走外观门面的写入点（此前直接操作 SharedPreferences，绕过了单一入口）
-                AppearanceManager.setTheme(newValue)
-                recreate()
-            }
-        }
-        // 界面风格：整套观感的切换（Material 3 / 经典）。与上面的配色正交——风格定形状，配色定颜色。
-        listChoose(
-            getString(R.string.setting_index_ui_style),
-            getString(R.string.desc_setting_index_ui_style),
-            UiStyle.KEY,
-            UiStyle.DEFAULT,
-            UiStyle.DISPLAY_NAMES,
-            UiStyle.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                AppearanceManager.setUiStyle(newValue)
-                recreate()
-            }
-        }
-        // 菜单样式：菜单页每一行的结构（图标行 / 纯文字）。界面风格只换样式引用、换不掉行结构
-        // （PR #48 的图标与 M3 字号写在布局字面量里），所以给它单独一档；默认跟随界面风格。
-        listChoose(
-            getString(R.string.setting_index_menu_style),
-            getString(R.string.desc_setting_index_menu_style),
-            MenuStyle.KEY,
-            MenuStyle.DEFAULT,
-            MenuStyle.DISPLAY_NAMES,
-            MenuStyle.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                AppearanceManager.setMenuStyle(newValue)
-                recreate()
-            }
-        }
-        // 开关本身由 SettingsAdapter 落盘；这里再走门面写一次，为的是递增外观版本号，
-        // 让返回栈里的其它页面在 onResume 时一起重建
-        switch(getString(R.string.setting_index_ambient_glow), getString(R.string.desc_setting_ambient_glow), SettingsKeys.UI_AMBIENT_GLOW, AmbientGlow.DEFAULT) { isChecked ->
-            AppearanceManager.setAmbientGlow(isChecked)
-            recreate()
-        }
-        listChoose(
-            getString(R.string.text_setting_ambient_glow_source),
-            getString(R.string.desc_setting_ambient_glow_source),
-            AmbientGlow.KEY_SOURCE,
-            AmbientGlow.DEFAULT_SOURCE,
-            resources.getStringArray(R.array.ambient_glow_source_names).toList(),
-            AmbientGlow.SOURCE_VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                AppearanceManager.setAmbientGlowSource(newValue)
-                recreate()
-            }
-        }
-        switch(getString(R.string.setting_index_glass_components), getString(R.string.desc_setting_glass_components), SettingsKeys.UI_GLASS_COMPONENTS, GlassStyle.DEFAULT) { isChecked ->
-            AppearanceManager.setGlassComponents(isChecked)
-            recreate()
-        }
-        // 预设行常驻（不随开关隐藏）：关掉玻璃质感时改它不会立刻有变化，但用户可以先把形态定好。
-        listChoose(
-            getString(R.string.setting_index_glass_preset),
-            getString(R.string.desc_setting_glass_preset),
-            GlassPreset.KEY,
-            GlassPreset.DEFAULT,
-            GlassPreset.DISPLAY_NAMES,
-            GlassPreset.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                // 走门面写入：落盘 + 递增外观版本号，其它页面在 onResume 时自动重建
-                AppearanceManager.setGlassPreset(newValue)
-                recreate()
-            }
-        }
-
-        title("圆角")
-        listChoose(
-            "卡片圆角",
-            "「方角」还原原项目 BiliClient 的圆角；「圆角」为本项目主题化时的取值",
-            CornerStyle.KEY,
-            CornerStyle.DEFAULT,
-            CornerStyle.DISPLAY_NAMES,
-            CornerStyle.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                // 走门面写入：落盘 + 递增外观版本号，其它页面在 onResume 时自动重建
-                AppearanceManager.setCornerRadius(newValue)
-                recreate()
-            }
-        }
-
-        title(getString(R.string.setting_card_stroke))
-        listChoose(
-            getString(R.string.setting_card_stroke),
-            getString(R.string.desc_setting_card_stroke),
-            CardStrokeStyle.KEY,
-            CardStrokeStyle.DEFAULT,
-            CardStrokeStyle.DISPLAY_NAMES,
-            CardStrokeStyle.VALUES
-        ) { oldValue, newValue ->
-            if (oldValue != newValue) {
-                // 走门面写入：落盘 + 递增外观版本号，其它页面在 onResume 时自动重建
-                AppearanceManager.setCardStroke(newValue)
-                recreate()
-            }
-        }
-
-        title("自定义字体")
-        nav(
-            R.drawable.icon_setting_font,
-            "选择字体文件",
-            FontStyle.currentFileName()?.let { "当前：$it" }
-                ?: "当前：系统默认（支持 TTF / OTF / TTC）"
-        ) { pickFontFile() }
-        // 反馈 #272：Galaxy Watch 一类没有 DocumentsUI 的表，ACTION_GET_CONTENT 根本弹不出来，
-        // 「选择字体文件」对它们等于不存在。链接下载才是这条反馈的实际解法
-        // （26.11.28 拍板：只做链接下载 + 保留系统选择器兜底、只收 https、带百分比进度）。
-        nav(
-            R.drawable.icon_menu_folder,
-            getString(R.string.font_download_entry),
-            getString(R.string.font_download_desc)
-        ) { showFontDownloadDialog() }
-        // **常驻**，不藏在「已安装」条件后面：自定义字体出问题时（最典型的是字体缺中文字形，
-        // 界面全变方框、文字读不了）这一条是唯一能自救的入口，必须一直在、位置稳定。
-        button("恢复系统字体") { restoreSystemFont() }
-
-        title("背景图")
-        nav(
-            R.drawable.icon_setting_image,
-            getString(R.string.appearance_background_pick),
-            if (BackgroundImage.isEnabled()) getString(R.string.appearance_background_current_on)
-            else getString(R.string.appearance_background_current_off)
-        ) { pickBackgroundImage() }
-        // 与字体同理常驻：图太暗/太花影响阅读时必须能一键回到纯色背景，不能等出问题再找入口。
-        button(getString(R.string.appearance_background_clear)) { clearBackgroundImage() }
-
-        // 两项都常驻：没有背景图时改了也只是存档，等选了图立刻生效（比按状态隐藏更可预期）。
-        listChoose(
-            getString(R.string.appearance_background_fit_title),
-            null,
-            BackgroundImage.KEY_FIT,
-            BackgroundImage.DEFAULT_FIT,
-            listOf(
-                getString(R.string.appearance_background_fit_cover),
-                getString(R.string.appearance_background_fit_contain)
-            ),
-            listOf(BackgroundImage.FIT_COVER, BackgroundImage.FIT_CONTAIN)
-        ) { _, value ->
-            AppearanceManager.setBackgroundFit(value)
-            recreate()
-        }
-        listChoose(
-            getString(R.string.appearance_background_scrim_title),
-            getString(R.string.appearance_background_scrim_desc),
-            BackgroundImage.KEY_SCRIM,
-            BackgroundImage.DEFAULT_SCRIM.toString(),
-            listOf(
-                getString(R.string.appearance_background_scrim_0),
-                getString(R.string.appearance_background_scrim_25),
-                getString(R.string.appearance_background_scrim_50),
-                getString(R.string.appearance_background_scrim_75)
-            ),
-            BackgroundImage.SCRIM_PERCENTS.map { it.toString() }
-        ) { _, value ->
-            AppearanceManager.setBackgroundScrim(BackgroundImage.coerceScrimPercent(value))
-            recreate()
-        }
-
-        // 全局转场动画开关（O7）：手表小屏上转场那 200ms 什么都做不了，给一个总开关。
-        // 回调里立刻 apply 一次，让「打开这个开关」当下的这一页也马上生效（其余页面由
-        // BaseActivity 的 onCreate/onResume 统一处理，见 util/PageMotion）。
-        title(getString(R.string.appearance_page_motion_title))
-        switch(
-            getString(R.string.appearance_page_motion_name),
-            getString(R.string.appearance_page_motion_desc),
-            SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
-            false
-        ) { _ ->
-            // SettingsAdapter 是先写 prefs 再回调，所以这里读到的已经是新值
-            PageMotion.apply(this)
-        }
-
-        // 「灵动岛设置」入口（26.11.14）：总开关 + 5 个信息筛选开关 + 轮换间隔独立成一屏。
-        // 老的总开关原在「布局适配」页，已整体搬过来，两处不再各挂一份。
-        if (IslandPolicy.FEATURE_ENABLED) {
-            title(getString(R.string.setting_topbar_island))
-            nav(
-                R.drawable.icon_setting_island,
-                getString(R.string.setting_topbar_island),
-                getString(R.string.island_setting_entrance_desc)
-            ) {
-                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                    putExtra("group_type", GROUP_ISLAND)
-                    putExtra("group_title", getString(R.string.setting_topbar_island))
-                })
-            }
-        }
-    }
-
-    /**
-     * 「灵动岛设置」二级页（26.11.14，入口在「外观设置」页末尾）。
+     * 「灵动岛设置」二级页（26.11.14，入口在「布局与尺寸」页末尾）。
      *
      * 三层优先级由 `IslandPolicy` 管：播放/下载常驻，未读/公告/低电短播，平时时间 + 电量并排。
      * 这里只管「显示哪几类」与「轮换多少秒」，状态机规则一律不进设置页。
@@ -825,7 +769,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         FontStyle.clear(this)
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_006))
-        rebuild(GROUP_APPEARANCE)
+        rebuild(AppearanceTree.GROUP_BACKDROP)
         recreate()
     }
 
@@ -932,7 +876,7 @@ class SettingGroupActivity : RefreshListActivity() {
                 MsgUtil.showMsg(message)
                 // 与「选择字体文件」成功后同一条路：重建分组 + 重建界面，让新字体立刻生效
                 if (fail == null && installError == null) {
-                    rebuild(GROUP_APPEARANCE)
+                    rebuild(AppearanceTree.GROUP_BACKDROP)
                     recreate()
                 }
             }
@@ -963,7 +907,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         BackgroundImage.clear(this)
         MsgUtil.showMsg(getString(R.string.appearance_background_cleared))
-        rebuild(GROUP_APPEARANCE)
+        rebuild(AppearanceTree.GROUP_BACKDROP)
         recreate()
     }
 
@@ -1224,12 +1168,7 @@ class SettingGroupActivity : RefreshListActivity() {
             VirtualCollectionPrefs.CLICK_PLAY,
             VirtualCollectionPrefs.DEFAULT_CLICK_PLAY
         )
-        switch(
-            getString(R.string.setting_index_round_list),
-            getString(R.string.desc_ui_round_list_effect),
-            SettingsKeys.UI_ROUND_LIST_EFFECT,
-            false
-        ) { isChecked -> onRoundListToggled(isChecked) }
+        // 「圆屏列表」已挪进「界面与外观 → 布局与尺寸」（同一个 key 只能有一个入口）。
         // 缓存页的文件夹从列表里搬到独立页（26.11.13；26.11.17 起默认开）：关着是原来的样子，
         // 开着缓存页顶部只多一行「文件夹 N」，点它进独立文件夹页
         switch(
@@ -1238,23 +1177,7 @@ class SettingGroupActivity : RefreshListActivity() {
             FolderPagePrefs.ENABLE,
             FolderPagePrefs.DEFAULT_ENABLE
         )
-        // 确认型弹窗的按钮形态（26.11.17，默认开）。反馈 #199（小天才 Z8，dpi320）：手表窗口
-        // 太矮时纵向两条 44dp 会把后添加的「确定」切出屏幕，用户只看到「取消」。关掉回到
-        // 26.11.13 起的上下堆叠。读取点在 util/TerminalDialog.kt 的 Sheet.renderButtons()。
-        switch(
-            getString(R.string.setting_dialog_button_row),
-            getString(R.string.desc_dialog_button_row),
-            SettingsKeys.DIALOG_BUTTON_ROW,
-            true
-        )
-        // 弹窗标题跑马灯（26.11.21，默认开）。读取点在 util/TerminalDialog.kt 的
-        // Sheet.applyTitleMarquee()：标题最多一行，放不下就横向滚动。
-        switch(
-            getString(R.string.setting_dialog_title_marquee),
-            getString(R.string.desc_dialog_title_marquee),
-            SettingsKeys.DIALOG_TITLE_MARQUEE,
-            true
-        )
+        // 「弹窗按钮并排」「弹窗标题跑马灯」已挪进「界面与外观 → 界面细节」（同一个 key 只能有一个入口）。
 
         title("播放器兼容")
         switch("播放器旋屏兼容方案", getString(R.string.desc_player_rotate_software), SettingsKeys.DEV_PLAYER_ROTATE_SOFTWARE, false)

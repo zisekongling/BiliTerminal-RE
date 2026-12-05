@@ -1,0 +1,333 @@
+package com.RobinNotBad.BiliClient.activity.settings
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
+import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
+import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
+import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
+import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
+import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+
+/**
+ * 「界面与外观」的整棵设置树。
+ *
+ * 以前这块是四个 build 方法各写各的：入口卡和开关卡混在一页、外观项散在「界面与外观 / 布局适配 /
+ * 外观设置 / 高级与实验 / 通用偏好」五处，而且搜索索引 [SettingsIndex] 得把每一项的标题再抄一遍，
+ * 靠「名字逐字一致」才能高亮定位——改一处文案就可能让搜索跳不过去。
+ *
+ * 现在只留这一张表：
+ * - 「界面与外观」页 = [GROUPS] 派生的 5 个纯入口；
+ * - 每个分组页 = [nodesOf] 派生的条目；
+ * - 搜索索引 = 同一张表派生，标题用同一个 `@StringRes`，不存在「抄错一个字」的可能。
+ *
+ * 一层只做一件事：这一页只回答「改什么」，具体怎么实现（key、默认值、落盘方式）都在节点里。
+ */
+object AppearanceTree {
+
+    const val GROUP_UI = "ui"
+    const val GROUP_THEME = "theme"
+    const val GROUP_VISUAL = "visual"
+    const val GROUP_BACKDROP = "backdrop"
+    const val GROUP_LAYOUT = "layout_size"
+    const val GROUP_DETAILS = "details"
+
+    /** 节点种类，值就是 [com.RobinNotBad.BiliClient.model.SettingSection] 的 type。 */
+    enum class Kind(val sectionType: String) {
+        TITLE("title"),
+        SWITCH("switch"),
+        LIST("list_choose"),
+        INPUT_INT("input_int"),
+        INPUT_FLOAT("input_float"),
+        INPUT_TEXT("input_string"),
+        PAIR_INT("pair_input"),
+        NAV("nav"),
+        BUTTON("button")
+    }
+
+    /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
+    enum class Effect {
+        NONE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
+        BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
+        PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
+        UI_SCALE_TIER, UI_SCALE_CUSTOM, PADDING_PAIR, ROUND_MODE, ROUND_LIST,
+        IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
+        PAGE_MOTION, SPLASH_TEXT
+    }
+
+    /** list_choose 的选项来源。 */
+    enum class Options {
+        NONE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM, UI_SCALE_TIER
+    }
+
+    /** 什么时候才显示这一行。 */
+    enum class Gate { ALWAYS, ISLAND_ENABLED, CUSTOM_SCALE }
+
+    /** 描述不是固定文案、要按当前状态算的行。 */
+    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE }
+
+    data class GroupNode(
+        val id: String,
+        @StringRes val title: Int,
+        @StringRes val desc: Int,
+        @DrawableRes val icon: Int,
+        val keywords: String
+    )
+
+    data class Node(
+        val id: String,
+        val group: String,
+        val kind: Kind,
+        @StringRes val title: Int,
+        @StringRes val desc: Int = 0,
+        val key: String = "",
+        val key2: String = "",
+        val default: String = "",
+        val effect: Effect = Effect.NONE,
+        val options: Options = Options.NONE,
+        val gate: Gate = Gate.ALWAYS,
+        val dynDesc: DynDesc = DynDesc.NONE,
+        @DrawableRes val icon: Int = 0,
+        val keywords: String = "",
+        val navTarget: String = ""
+    )
+
+    /** 「界面与外观」页上的入口，顺序即页面顺序。 */
+    val GROUPS: List<GroupNode> = listOf(
+        GroupNode(
+            GROUP_THEME, R.string.setting_group_theme, R.string.setting_group_theme_desc,
+            R.drawable.icon_setting_theme, "主题 配色 颜色 风格 圆角 深色 亮色"
+        ),
+        GroupNode(
+            GROUP_VISUAL, R.string.setting_group_visual, R.string.setting_group_visual_desc,
+            R.drawable.icon_setting_visual, "视觉效果 玻璃 光晕 弥散 质感"
+        ),
+        GroupNode(
+            GROUP_BACKDROP, R.string.setting_group_backdrop, R.string.setting_group_backdrop_desc,
+            R.drawable.icon_setting_backdrop, "背景 字体 壁纸 图片"
+        ),
+        GroupNode(
+            GROUP_LAYOUT, R.string.setting_group_layout_size, R.string.setting_group_layout_size_desc,
+            R.drawable.icon_setting_layout_size, "布局 尺寸 缩放 大小 边距 圆屏 横屏 全屏 顶栏 灵动岛"
+        ),
+        GroupNode(
+            GROUP_DETAILS, R.string.setting_group_details, R.string.setting_group_details_desc,
+            R.drawable.icon_setting_details, "细节 动效 动画 跑马灯 角标 时长 弹窗 开屏"
+        )
+    )
+
+    val NODES: List<Node> = listOf(
+        // ───────── 主题 ─────────
+        Node(
+            "color_mode", GROUP_THEME, Kind.LIST, R.string.setting_index_color_mode,
+            R.string.desc_setting_color_mode, ColorMode.KEY, default = ColorMode.DEFAULT,
+            effect = Effect.COLOR_MODE, options = Options.COLOR_MODE, keywords = "深色 亮色 暗色 夜间"
+        ),
+        Node(
+            "theme_color", GROUP_THEME, Kind.LIST, R.string.settingtext_settinggroupactivity_026,
+            R.string.settingtext_settinggroupactivity_027, SettingsKeys.THEME,
+            default = ColorScheme.THEME_DEFAULT,
+            effect = Effect.THEME, options = Options.THEME, keywords = "配色 主题色 紫色"
+        ),
+        Node(
+            "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
+            R.string.desc_setting_index_ui_style, UiStyle.KEY, default = UiStyle.DEFAULT,
+            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格"
+        ),
+        Node(
+            "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,
+            R.string.desc_setting_index_menu_style, MenuStyle.KEY, default = MenuStyle.DEFAULT,
+            effect = Effect.MENU_STYLE, options = Options.MENU_STYLE, keywords = "菜单 图标行"
+        ),
+        Node(
+            "card_corner", GROUP_THEME, Kind.LIST, R.string.settingtext_settinggroupactivity_035,
+            R.string.settingtext_settinggroupactivity_036, CornerStyle.KEY, default = CornerStyle.DEFAULT,
+            effect = Effect.CORNER, options = Options.CORNER, keywords = "圆角 方角"
+        ),
+        // 卡片描边原先挂在已删除的 buildAppearanceGroup 里（与「对面 13 条」那批改动同时落地），
+        // 这里按「改什么」归到主题分组，功能与默认值一字未改。
+        Node(
+            "card_stroke", GROUP_THEME, Kind.LIST, R.string.setting_card_stroke,
+            R.string.desc_setting_card_stroke, CardStrokeStyle.KEY, default = CardStrokeStyle.DEFAULT,
+            effect = Effect.CARD_STROKE, options = Options.CARD_STROKE, keywords = "描边 边框 卡片边界 粗细"
+        ),
+
+        // ───────── 视觉效果 ─────────
+        Node(
+            "ambient_glow", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_ambient_glow,
+            R.string.desc_setting_ambient_glow, SettingsKeys.UI_AMBIENT_GLOW, default = "false",
+            effect = Effect.AMBIENT_GLOW, keywords = "光晕 氛围光"
+        ),
+        Node(
+            "ambient_source", GROUP_VISUAL, Kind.LIST, R.string.text_setting_ambient_glow_source,
+            R.string.desc_setting_ambient_glow_source, AmbientGlow.KEY_SOURCE,
+            default = AmbientGlow.DEFAULT_SOURCE,
+            effect = Effect.AMBIENT_GLOW_SOURCE, options = Options.AMBIENT_SOURCE, keywords = "光晕位置"
+        ),
+        Node(
+            "glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_glass_components,
+            R.string.desc_setting_glass_components, SettingsKeys.UI_GLASS_COMPONENTS, default = "false",
+            effect = Effect.GLASS, keywords = "玻璃 半透明"
+        ),
+        Node(
+            "glass_preset", GROUP_VISUAL, Kind.LIST, R.string.setting_index_glass_preset,
+            R.string.desc_setting_glass_preset, GlassPreset.KEY, default = GlassPreset.DEFAULT,
+            effect = Effect.GLASS_PRESET, options = Options.GLASS_PRESET, keywords = "玻璃预设"
+        ),
+
+        // ───────── 背景与字体 ─────────
+        Node("bg_title", GROUP_BACKDROP, Kind.TITLE, R.string.setting_index_background_image),
+        Node(
+            "bg_pick", GROUP_BACKDROP, Kind.NAV, R.string.appearance_background_pick,
+            dynDesc = DynDesc.BACKGROUND_STATE, icon = R.drawable.icon_setting_image,
+            effect = Effect.PICK_BACKGROUND, keywords = "壁纸 背景图片"
+        ),
+        Node(
+            "bg_clear", GROUP_BACKDROP, Kind.BUTTON, R.string.appearance_background_clear,
+            effect = Effect.CLEAR_BACKGROUND, keywords = "去掉背景图"
+        ),
+        Node(
+            "bg_fit", GROUP_BACKDROP, Kind.LIST, R.string.appearance_background_fit_title,
+            key = BackgroundImage.KEY_FIT, default = BackgroundImage.DEFAULT_FIT,
+            effect = Effect.BG_FIT, options = Options.BG_FIT, keywords = "裁剪 拉伸 适应"
+        ),
+        Node(
+            "bg_scrim", GROUP_BACKDROP, Kind.LIST, R.string.appearance_background_scrim_title,
+            R.string.appearance_background_scrim_desc, BackgroundImage.KEY_SCRIM,
+            default = BackgroundImage.DEFAULT_SCRIM.toString(),
+            effect = Effect.BG_SCRIM, options = Options.BG_SCRIM, keywords = "遮罩 变暗"
+        ),
+        Node("font_title", GROUP_BACKDROP, Kind.TITLE, R.string.settingtext_settinggroupactivity_037),
+        Node(
+            "font_pick", GROUP_BACKDROP, Kind.NAV, R.string.settingtext_settinggroupactivity_038,
+            dynDesc = DynDesc.CURRENT_FONT, icon = R.drawable.icon_setting_font,
+            effect = Effect.PICK_FONT, keywords = "ttf otf ttc 字体文件"
+        ),
+        Node(
+            "font_download", GROUP_BACKDROP, Kind.NAV, R.string.font_download_entry,
+            R.string.font_download_desc, icon = R.drawable.icon_setting_download,
+            effect = Effect.FONT_DOWNLOAD, keywords = "下载字体 链接"
+        ),
+        Node(
+            "font_restore", GROUP_BACKDROP, Kind.BUTTON, R.string.settingtext_settinggroupactivity_040,
+            effect = Effect.RESTORE_FONT, keywords = "默认字体"
+        ),
+
+        // ───────── 布局与尺寸 ─────────
+        Node(
+            "ui_scale", GROUP_LAYOUT, Kind.LIST, R.string.setting_ui_scale_tier,
+            R.string.desc_setting_ui_scale_tier, SettingsKeys.UI_SCALE_TIER,
+            effect = Effect.UI_SCALE_TIER, options = Options.UI_SCALE_TIER,
+            keywords = "界面大小 缩放 放大 缩小 density"
+        ),
+        Node(
+            "ui_scale_custom", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.setting_ui_scale_custom,
+            R.string.desc_setting_ui_scale_custom, SettingsKeys.DPI, default = "1.0",
+            gate = Gate.CUSTOM_SCALE, effect = Effect.UI_SCALE_CUSTOM, keywords = "倍率 dpi"
+        ),
+        Node(
+            "padding", GROUP_LAYOUT, Kind.PAIR_INT, R.string.setting_ui_padding_pair,
+            R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H, key2 = SettingsKeys.PADDING_V,
+            effect = Effect.PADDING_PAIR, keywords = "边距 留白 横向 纵向"
+        ),
+        Node(
+            "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,
+            R.string.desc_setting_ui_round, SettingsKeys.UI_ROUND, default = "false",
+            effect = Effect.ROUND_MODE, keywords = "圆屏 圆形屏幕"
+        ),
+        Node(
+            "round_list", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_index_round_list,
+            R.string.desc_ui_round_list_effect, SettingsKeys.UI_ROUND_LIST_EFFECT, default = "false",
+            effect = Effect.ROUND_LIST, keywords = "圆屏列表 曲率"
+        ),
+        Node(
+            "landscape", GROUP_LAYOUT, Kind.SWITCH, R.string.settingtext_settinggroupactivity_021,
+            R.string.setting_lab_ui_landscape, SettingsKeys.UI_LANDSCAPE, default = "false",
+            keywords = "横屏 平板"
+        ),
+        Node(
+            "immersive", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_immersive_fullscreen,
+            R.string.desc_setting_immersive_fullscreen, SettingsKeys.UI_IMMERSIVE_FULLSCREEN,
+            default = "true", effect = Effect.IMMERSIVE, keywords = "全屏 状态栏 导航栏"
+        ),
+        Node(
+            "topbar_height", GROUP_LAYOUT, Kind.INPUT_INT, R.string.setting_topbar_height,
+            R.string.desc_setting_topbar_height, SettingsKeys.TOPBAR_HEIGHT, default = "0",
+            effect = Effect.TOPBAR_HEIGHT, keywords = "顶栏 标题栏 高度"
+        ),
+        Node(
+            "island", GROUP_LAYOUT, Kind.NAV, R.string.setting_topbar_island,
+            R.string.island_setting_entrance_desc, icon = R.drawable.icon_setting_island,
+            gate = Gate.ISLAND_ENABLED, effect = Effect.OPEN_ISLAND, navTarget = "island",
+            keywords = "灵动岛 状态 未读"
+        ),
+        Node(
+            "layout_reset", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_reset,
+            effect = Effect.RESET_LAYOUT, keywords = "还原"
+        ),
+        Node(
+            "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
+            effect = Effect.OPEN_PREVIEW, keywords = "预览"
+        ),
+
+        // ───────── 界面细节 ─────────
+        Node(
+            "marquee", GROUP_DETAILS, Kind.SWITCH, R.string.settingtext_settinggroupactivity_023,
+            R.string.setting_lab_marquee, SettingsKeys.MARQUEE_ENABLE, default = "true",
+            keywords = "跑马灯 滚动"
+        ),
+        Node(
+            "dialog_marquee", GROUP_DETAILS, Kind.SWITCH, R.string.setting_dialog_title_marquee,
+            R.string.desc_dialog_title_marquee, SettingsKeys.DIALOG_TITLE_MARQUEE, default = "true",
+            keywords = "弹窗标题 跑马灯"
+        ),
+        Node(
+            "load_transition", GROUP_DETAILS, Kind.SWITCH, R.string.settingtext_settinggroupactivity_024,
+            R.string.desc_load_transition, SharedPreferencesUtil.LOAD_TRANSITION, default = "true",
+            keywords = "加载动画 渐入"
+        ),
+        Node(
+            "emote", GROUP_DETAILS, Kind.SWITCH, R.string.setting_emote_animated,
+            R.string.desc_emote_animated, SettingsKeys.EMOTE_ANIMATED, default = "true",
+            keywords = "表情 动图 gif"
+        ),
+        Node(
+            "card_duration", GROUP_DETAILS, Kind.SWITCH, R.string.setting_video_card_duration,
+            R.string.desc_video_card_duration, SettingsKeys.SHOW_VIDEO_DURATION,
+            default = SettingsKeys.SHOW_VIDEO_DURATION_DEFAULT.toString(),
+            keywords = "时长 角标 封面"
+        ),
+        Node(
+            "dialog_row", GROUP_DETAILS, Kind.SWITCH, R.string.setting_dialog_button_row,
+            R.string.desc_dialog_button_row, SettingsKeys.DIALOG_BUTTON_ROW, default = "true",
+            keywords = "弹窗按钮 并排"
+        ),
+        Node(
+            "page_motion", GROUP_DETAILS, Kind.SWITCH, R.string.appearance_page_motion_name,
+            R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
+            default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
+        ),
+        Node(
+            "splash_text", GROUP_DETAILS, Kind.INPUT_TEXT, R.string.settingtext_settinggroupactivity_022,
+            R.string.setting_lab_splashtext, SettingsKeys.SPLASH_TEXT,
+            effect = Effect.SPLASH_TEXT, keywords = "开屏 欢迎语"
+        )
+    )
+
+    /** 某一组里的条目，顺序即页面顺序。 */
+    fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
+
+    fun group(id: String): GroupNode? = GROUPS.firstOrNull { it.id == id }
+
+    fun node(id: String): Node? = NODES.firstOrNull { it.id == id }
+}

@@ -9,7 +9,7 @@ import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity
 import com.RobinNotBad.BiliClient.activity.message.MessageActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
-import com.RobinNotBad.BiliClient.activity.settings.GROUP_APPEARANCE
+import com.RobinNotBad.BiliClient.activity.settings.AppearanceTree
 import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.user.info.UserInfoActivity
 import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
@@ -88,6 +88,7 @@ object Tutorials {
     /**
      * 推荐页 - 主题变更说明（版本说明类，可跳过）。
      * v2：补亮色/暗色模式、弥散光晕、玻璃质感说明，底部加「打开外观设置」按钮。
+     * 外观项拆进「界面与外观」的 5 个分组后，按钮改跳一级入口页。
      */
     val themeNotice = tutorial(
         id = "theme_notice",
@@ -97,11 +98,11 @@ object Tutorials {
         target = RecommendActivity::class.java,
         kind = TutorialKind.NOTICE,
         action = TutorialAction(
-            label = UiText.of("打开外观设置"),
+            label = UiText.of("打开界面与外观"),
             target = SettingGroupActivity::class.java,
             extras = mapOf(
-                "group_type" to GROUP_APPEARANCE,
-                "group_title" to "外观设置",
+                "group_type" to AppearanceTree.GROUP_UI,
+                "group_title" to "界面与外观",
             ),
         ),
     ) {
@@ -129,7 +130,7 @@ object Tutorials {
             text(UiText.of("弥散光晕会在页面顶部铺一层随主题变色的柔光；玻璃质感让卡片和按钮变成半透明。两个一起开效果最好，低端设备觉得卡可以关掉。"))
             newline()
             newline()
-            text(UiText.of("以上都在「设置」→「界面与外观」→「外观设置」里，点下方按钮可直接跳过去。")).italic()
+            text(UiText.of("以上都在「设置」→「界面与外观」里，点下方按钮可直接跳过去。")).italic()
         }
     }
 

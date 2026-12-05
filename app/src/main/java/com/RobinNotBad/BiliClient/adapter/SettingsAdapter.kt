@@ -85,6 +85,32 @@ class SettingsAdapter(
 
     class InputExtra(val save: (String) -> Unit)
 
+    /**
+     * pair_input 行的附加参数：一行里两个输入框，各自对应一个 int 键。
+     *
+     * 为什么合并成一行：原先「界面边距」是两个独立的 input_int（横向 / 纵向），
+     * 两行只表达一件事（一个边距的 x / y），却要占两张卡片、手表上就是两屏高度；
+     * 并成一行后标题只写一次、高度接近单行 switch。
+     *
+     * [save] 的第一个参数 which：0 = 第一个输入框，1 = 第二个。
+     *
+     * 为什么不在 Holder 里自己落盘：取值范围（0~? 的夹取）、两个键之间的联动、
+     * 以及「要不要顺手刷新某个界面」的副作用都属于调用方的业务语义，
+     * Holder 只负责把「哪个框、改成了什么文本」如实报上去；
+     * 而且输入过程中文本可能是空的 / 半截数字（""、"1"），由调用方决定此时写不写。
+     */
+    class PairInputExtra(
+        val firstKey: String,
+        val secondKey: String,
+        val firstDefault: Int,
+        val secondDefault: Int,
+        val save: (Int, String) -> Unit
+    ) : Serializable {
+        companion object {
+            private const val serialVersionUID = 1L
+        }
+    }
+
     override fun getItemViewType(position: Int): Int {
         if (list.isEmpty() || position < 0 || position >= list.size) {
             return 0
@@ -101,6 +127,9 @@ class SettingsAdapter(
             )
             TYPE_INPUT_INT, TYPE_INPUT_FLOAT, TYPE_INPUT_STRING -> return InputHolder(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_input, parent, false)
+            )
+            TYPE_PAIR_INPUT -> return PairInputHolder(
+                LayoutInflater.from(this.context).inflate(R.layout.cell_setting_pair_input, parent, false)
             )
             TYPE_LIST_CHOOSE -> return ListChooseHolder(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_list_choose, parent, false)
@@ -155,6 +184,7 @@ class SettingsAdapter(
             is DividerHolder -> {}
             is ChooseHolder -> holder.bind(settingSection)
             is InputHolder -> holder.bind(settingSection)
+            is PairInputHolder -> holder.bind(settingSection)
             is ListChooseHolder -> holder.bind(settingSection, position)
             is NavHolder -> holder.bind(settingSection)
             is ButtonHolder -> holder.bind(settingSection)
@@ -191,6 +221,9 @@ class SettingsAdapter(
         /** 一段说明文字（灰色小字，不可点、不是分组标题）。26.11.15 起供播放器界面设置页的区首说明用。 */
         const val TYPE_NOTE = 10
 
+        /** 一行两个输入框（pair_input）。合并的是「界面边距」那种 x / y 成对的设置，见 [PairInputExtra]。 */
+        const val TYPE_PAIR_INPUT = 11
+
         /** list_choose 用 [ListChooseActivity] 选值时的请求码；承接结果的页面统一走 applyListChooseResult。 */
         const val REQUEST_CODE_LIST_CHOOSE = 1001
 
@@ -206,7 +239,8 @@ class SettingsAdapter(
             "button" to TYPE_BUTTON,
             "divider" to TYPE_DIVIDER,
             "title" to TYPE_TITLE,
-            "note" to TYPE_NOTE
+            "note" to TYPE_NOTE,
+            "pair_input" to TYPE_PAIR_INPUT
         )
     }
 
@@ -417,6 +451,72 @@ class SettingsAdapter(
                 }
             }
             input.setText(text)
+            boundSection = settingSection
+        }
+    }
+
+    /**
+     * 一行两个输入框的 Holder。
+     *
+     * 与 [InputHolder] 对齐两点：
+     * 1. 监听器只在 [init] 装一次，不在 bind 里反复 add（历史 bug：复用 holder 时旧监听器
+     *    还挂着，setText 会逐个触发它们，把新行的值写进旧行的键）；
+     * 2. 灌值前把 [boundSection] / [boundId] 置空，灌完再绑上——否则 setText 触发的
+     *    回调会把「显示出来的当前值」当成用户输入报上去。
+     *
+     * 不落盘：取值范围校验、联动与副作用都交给 [PairInputExtra.save]，这里只报「哪个框、改成了什么」。
+     */
+    class PairInputHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val first: EditText = itemView.findViewById(R.id.setting_pair_first)
+        val second: EditText = itemView.findViewById(R.id.setting_pair_second)
+        val name: TextView = itemView.findViewById(R.id.setting_pair_name)
+        val desc: TextView = itemView.findViewById(R.id.setting_pair_desc)
+
+        /** 当前绑定的设置项；`null` = 正在灌值，此时两个 watcher 都不上报。 */
+        private var boundSection: SettingSection? = null
+
+        /** 兜底（对齐 [ChooseHolder]）：万一被旧监听器串到别的行，宁可本次不报，也不写错键。 */
+        private var boundId: String? = null
+
+        private fun makeWatcher(which: Int) = object : TextWatcher {
+            override fun beforeTextChanged(charSequence: CharSequence, i: Int, i1: Int, i2: Int) {}
+            override fun onTextChanged(charSequence: CharSequence, i: Int, i1: Int, i2: Int) {}
+            override fun afterTextChanged(editable: Editable) {
+                val section = boundSection ?: return
+                if (boundId != section.id) return
+                val extra = section.extra as? PairInputExtra ?: return
+                extra.save(which, editable.toString())
+            }
+        }
+
+        private val firstWatcher = makeWatcher(0)
+        private val secondWatcher = makeWatcher(1)
+
+        init {
+            first.addTextChangedListener(firstWatcher)
+            second.addTextChangedListener(secondWatcher)
+        }
+
+        fun bind(settingSection: SettingSection) {
+            if (SettingText.resolve(itemView.context, settingSection.desc).isNullOrEmpty())
+                desc.visibility = View.GONE
+            else {
+                desc.text = SettingText.resolve(itemView.context, settingSection.desc)
+                desc.visibility = View.VISIBLE
+            }
+            name.text = SettingText.resolve(itemView.context, settingSection.name)
+
+            // 先摘绑定再灌值：setText 会触发 watcher，不能让「显示出来的值」被当成用户输入报上去。
+            // 顺带把上一行彻底解绑——即使本行 extra 不合法，也不能再往上一行的键上写。
+            boundSection = null
+            boundId = null
+
+            val extra = settingSection.extra as? PairInputExtra ?: return
+            // 两个键来自 extra 而不是 settingSection.id：一行管两个键，id 只用来做复用兜底比对。
+            first.setText(SharedPreferencesUtil.getInt(extra.firstKey, extra.firstDefault).toString())
+            second.setText(SharedPreferencesUtil.getInt(extra.secondKey, extra.secondDefault).toString())
+
+            boundId = settingSection.id
             boundSection = settingSection
         }
     }

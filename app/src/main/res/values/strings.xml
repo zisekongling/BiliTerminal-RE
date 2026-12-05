@@ -38,6 +38,37 @@
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">最低72，建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！\n注：此选项可能有其他问题，没有必要请不要修改。</string>
     <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
+
+    <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
+    <string name="setting_group_theme">主题</string>
+    <string name="setting_group_theme_desc">配色、风格与圆角</string>
+    <string name="setting_group_visual">视觉效果</string>
+    <string name="setting_group_visual_desc">玻璃质感与弥散光晕</string>
+    <string name="setting_group_backdrop">背景与字体</string>
+    <string name="setting_group_backdrop_desc">背景图与自定义字体</string>
+    <string name="setting_group_layout_size">布局与尺寸</string>
+    <string name="setting_group_layout_size_desc">缩放、边距、圆屏与横屏</string>
+    <string name="setting_group_details">界面细节</string>
+    <string name="setting_group_details_desc">动效、角标与弹窗样式</string>
+
+    <!-- 界面缩放：原来的「界面大小」（倍率）与「设置Density」合并成四档 + 自定义 -->
+    <string name="setting_ui_scale_tier">界面缩放</string>
+    <string name="desc_setting_ui_scale_tier">整页放大或缩小，重新进入页面后生效。选「自定义」可以自己填倍率。</string>
+    <string name="setting_ui_scale_custom">自定义倍率</string>
+    <string name="desc_setting_ui_scale_custom">有效范围 0.25~5.00 倍，建议小幅调节。改完先看预览；调乱导致异常时请清除应用数据。</string>
+    <string name="setting_ui_scale_opt_small">小</string>
+    <string name="setting_ui_scale_opt_standard">标准</string>
+    <string name="setting_ui_scale_opt_large">大</string>
+    <string name="setting_ui_scale_opt_xlarge">特大</string>
+    <string name="setting_ui_scale_opt_custom">自定义</string>
+
+    <!-- 界面边距：横向与纵向并排一行 -->
+    <string name="setting_ui_padding_pair">界面边距</string>
+    <string name="setting_ui_padding_hint_h">横向</string>
+    <string name="setting_ui_padding_hint_v">纵向</string>
+
+    <string name="setting_splash_text_default">欢迎使用\nRE:哔哩终端</string>
+    <string name="setting_font_current">当前：%1$s</string>
     <string name="setting_topbar_island">顶栏灵动岛</string>
     <string name="desc_setting_topbar_island">把顶栏的时钟位改成信息岛：播放 / 下载时常驻显示，新未读与新公告短暂弹出约 5 秒，平时显示时间（电量并排在右侧）。\n与「圆屏适配」是两个独立开关，方屏和圆屏都能用；宽度全局固定，不随页面和状态变化。</string>
     <string name="setting_immersive_fullscreen">沉浸式全屏</string>

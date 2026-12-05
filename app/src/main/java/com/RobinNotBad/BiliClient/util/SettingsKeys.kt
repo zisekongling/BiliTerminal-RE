@@ -25,6 +25,14 @@ object SettingsKeys {
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
+
+    /**
+     * 「界面缩放」选中的档位（见 `activity/settings/UiScaleTiers`）。
+     *
+     * 只存档位名（small / standard / large / xlarge / custom），真正的倍率仍然写在 [DPI]；
+     * 存它是为了区分「用户明确选了自定义」和「倍率碰巧等于某一档」。
+     */
+    const val UI_SCALE_TIER = "ui_scale_tier"
     const val UI_ROUND = "player_ui_round"
     /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
