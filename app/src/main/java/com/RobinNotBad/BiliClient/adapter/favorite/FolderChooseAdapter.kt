@@ -17,8 +17,6 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.google.android.material.card.MaterialCardView
-import org.json.JSONException
-import java.io.IOException
 
 class FolderChooseAdapter(
     private val context: Context,
@@ -73,10 +71,10 @@ class FolderChooseAdapter(
                                     MsgUtil.showMsg(UiText.fmt(UiText.of("删除失败！错误码：%1\$s"), result))
                                     setCardView(cardView, true)
                                 }
-                        } catch (e: IOException) {
-                            e.printStackTrace()
-                        } catch (e: JSONException) {
-                            e.printStackTrace()
+                        } catch (e: Exception) {
+                            // 失败必须复位「添加中」锁并还原描边：旧实现只 printStackTrace，adding 永远停在
+                            // true、这一行描边卡在临时半透明主色，从此点不动（只能退出重进）。
+                            onRequestFailed(cardView, chooseState[position], e)
                         }
                     }
                 } else {
@@ -98,10 +96,8 @@ class FolderChooseAdapter(
                                 }
                             if (SharedPreferencesUtil.getBoolean("fav_single", false))
                                 (context as Activity).finish()
-                        } catch (e: IOException) {
-                            e.printStackTrace()
-                        } catch (e: JSONException) {
-                            e.printStackTrace()
+                        } catch (e: Exception) {
+                            onRequestFailed(cardView, chooseState[position], e)
                         }
                     }
                 }
@@ -117,6 +113,21 @@ class FolderChooseAdapter(
     class FolderHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         val folder_name: TextView = itemView.findViewById(R.id.text)
         val count: TextView = itemView.findViewById(R.id.text_count)
+    }
+
+    /**
+     * 请求失败时的收尾：复位「添加中」锁，并把这一行描边还原成它当前的真实状态。
+     *
+     * 参数 state 传 chooseState[position] 而不是写死 true/false：删除失败该行仍是已收藏、
+     * 添加失败该行仍未收藏，两边的正确描边正好相反，由状态本身决定才不会写反。
+     */
+    private fun onRequestFailed(cardView: MaterialCardView, state: Boolean, e: Exception) {
+        adding = false
+        val activity = context as? Activity ?: return
+        activity.runOnUiThread {
+            setCardView(cardView, state)
+            MsgUtil.err(context.getString(R.string.msg_favorite_action_failed), e)
+        }
     }
 
     private fun setCardView(cardView: MaterialCardView, bool: Boolean) {

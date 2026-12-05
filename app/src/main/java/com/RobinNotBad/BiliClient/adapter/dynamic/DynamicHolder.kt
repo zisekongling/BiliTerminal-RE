@@ -41,6 +41,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ShareSheet
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
@@ -962,7 +963,15 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
             cell_dynamic_vote?.visibility = View.GONE
         }
 
-        if (dynamic.major_object == null && dynamic.dynamic_forward == null && dynamic.vote == null)
+        // 附加卡片的扩展位：公开构建里没有实现、恒为 false，下面这段的显隐规则与从前一致。
+        // 注意无论有没有数据都要调一次——列表复用同一个 ViewHolder，上一次渲染出来的东西
+        // 得由实现方自己清掉，否则普通动态上会残留。
+        val optionalRendered = !isChild && OptionalFeatures.available &&
+                OptionalFeatures.attachDynamicAdditionalCard(
+                    extraCard, dynamic.dynamicId.toString(), dynamic.additionalJson
+                )
+
+        if (!optionalRendered && dynamic.major_object == null && dynamic.dynamic_forward == null && dynamic.vote == null)
             extraCard.visibility = View.GONE
         else
             extraCard.visibility = View.VISIBLE

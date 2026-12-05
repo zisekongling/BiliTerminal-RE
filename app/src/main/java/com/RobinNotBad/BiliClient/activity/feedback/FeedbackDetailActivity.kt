@@ -17,8 +17,8 @@ import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
+import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.FeedbackItem
@@ -41,9 +41,13 @@ import com.google.android.material.card.MaterialCardView
  * 开发者回复（服务端写成定向公告）与用户自己追加的说明（`feedback_comment` 表）按时间排在一起。
  * 整条数据由列表页通过 Intent 的 Parcelable extra 传入（[FeedbackItem]），**本页不再发请求拉列表**。
  *
- * <h3>追加说明（26.10.16 新增）</h3>
- * 底部「追加说明」卡片走 [TerminalDialog.input] 弹窗输入，发到服务端的
- * `POST /terminal/feedback/reply`。服务端会校验归属（不是自己的反馈一律 404），
+ * <h3>追加说明（26.10.16 新增，26.12.05 改为复用评论区发送页）</h3>
+ * 底部「追加说明」卡片跳 [WriteReplyActivity] 的追加说明模式去写（正文 + 最多三张截图，
+ * 那个页面里的表情与 @ 入口在这个模式下一律不出现）。它只当编辑器：点发送把内容原样回传，
+ * 由本页走 [FeedbackImage.uploadAll] 上传、再发到服务端的 `POST /terminal/feedback/reply`。
+ * 上传与重试只有这一套，不会因为多一个入口而分叉。
+ *
+ * 服务端会校验归属（不是自己的反馈一律 404），
  * 并把该反馈**重新打回「待受理」**——GitHub 的 reopen 语义：你补充了内容，就该重新进开发者的待办。
  *
  * <p>所以本页在发送成功后会同时做三件事：本地追加这条消息、把状态改回「待回复」、滚到末尾。
@@ -102,27 +106,30 @@ class FeedbackDetailActivity : BaseActivity() {
      */
     private var imageEnabled: Boolean = false
 
-    /** 追加说明里已选、还没上传的图。提交成功后才清空；失败保留，方便重试。 */
-    private val pickedImages = ArrayList<Uri>()
+    /**
+     * 上一次追加说明带的图（uri 字符串）。
+     *
+     * 只为一件事存在：发送失败后重开编辑器时把这些图**原样填回去**，
+     * 用户不用重新挑一遍。发送成功即清空。
+     */
+    private var lastNoteImages: ArrayList<String> = ArrayList()
 
-    private var noteImageText: TextView? = null
-    private var noteImageRow: LinearLayout? = null
     private var detailImages: LinearLayout? = null
 
     /**
-     * 挑图。用内置的 [ImagePickerActivity]，它的返回值与 ACTION_GET_CONTENT 一致，
-     * 部分手表 ROM 上系统的选择器点了就崩（见 EditProfileActivity 的注释），所以不用系统那个。
+     * 追加说明编辑器的回传（见 [WriteReplyActivity] 的追加说明模式）。
+     *
+     * 编辑器只负责收内容，提交仍在本页做 —— 图的上传、失败提示与重试链路都在 [sendNote] 里，
+     * 多一个入口不该多一套实现。
      */
-    private val pickImageLauncher: ActivityResultLauncher<Intent> =
+    private val noteLauncher: ActivityResultLauncher<Intent> =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-            val uri = result.data?.data ?: return@registerForActivityResult
-            if (pickedImages.size >= FeedbackImage.MAX_COUNT) {
-                MsgUtil.showMsg(getString(R.string.msg_feedback_image_limit, FeedbackImage.MAX_COUNT))
-                return@registerForActivityResult
-            }
-            pickedImages.add(uri)
-            renderNoteImages()
+            val data = result.data ?: return@registerForActivityResult
+            val current = item ?: return@registerForActivityResult
+            val text = data.getStringExtra(WriteReplyActivity.RESULT_NOTE_TEXT).orEmpty()
+            val images = data.getStringArrayListExtra(WriteReplyActivity.RESULT_NOTE_IMAGES).orEmpty()
+            sendNote(current, text, images)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -155,24 +162,19 @@ class FeedbackDetailActivity : BaseActivity() {
                 contactView.text = "联系方式：${data.contact}"
             }
 
-            findViewById<View>(R.id.add_note_card).setOnClickListener { openNoteDialog("") }
-
-            // 附图入口：点文字挑图，点缩略图移除。缩略图是「待发送」的，不点开看大图。
-            noteImageText = findViewById(R.id.note_image_text)
-            noteImageRow = findViewById(R.id.note_image_row)
-            noteImageText?.setOnClickListener { pickImageLauncher.launch(ImagePickerActivity.intent(this)) }
+            // 追加说明不再就地输入：跳发送页（复用评论区的编辑器，带图也方便）
+            findViewById<View>(R.id.add_note_card).setOnClickListener { openNoteEditor(data, "") }
 
             detailImages = findViewById(R.id.detail_images)
             renderDetailImages(data)
-            renderNoteImages()
 
             // 开关只问服务端一个布尔值，不拉整张反馈列表；拿不到就当没开，入口不出现。
             CenterThreadPool.run {
                 val enabled = TerminalApi.fetchFeedbackImageEnabled()
                 CenterThreadPool.runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    // 只记下来，下次打开编辑器时决定要不要露出选图入口
                     imageEnabled = enabled
-                    renderNoteImages()
                 }
             }
 
@@ -188,8 +190,9 @@ class FeedbackDetailActivity : BaseActivity() {
      */
     private fun renderMeta(data: FeedbackItem) {
         val state = FeedbackState.resolve(data)
+        // 26.12.05：编号放最前 —— 用户报问题时只报「#321」，详情页得能确认自己看的是哪一条
         findViewById<TextView>(R.id.detail_meta).text =
-            "${categoryLabel(data.category)} · ${FeedbackState.label(state)}"
+            "${getString(R.string.feedback_number, data.id)} · ${categoryLabel(data.category)} · ${FeedbackState.label(state)}"
         renderStateAction(data, state)
     }
 
@@ -351,25 +354,30 @@ class FeedbackDetailActivity : BaseActivity() {
     }
 
     /**
-     * 弹出「追加说明」输入框。
+     * 打开「追加说明」编辑器 —— 复用评论区的发送页（[WriteReplyActivity] 的追加说明模式）。
      *
-     * @param initial 预填内容。用于**发送失败后重开**：弹窗的 onConfirm 是在关闭之后才回调的
-     * （见 [TerminalDialog.input]），拿不到「失败了就别关」这个中间态，所以只能用
-     * 「重开 + 原样填回」来保证用户写的内容不丢 —— 与 `FeedbackActivity` 失败时保留输入框内容
-     * 是同一个原则。
+     * 那个页面在这个模式下只当编辑器：表情与 @ 入口不出现，点发送只把正文和图 uri 回传，
+     * 真正的上传与提交仍在本页（见 [sendNote]）—— 一套上传、一套失败重试，不因为多一个入口分叉。
+     *
+     * @param initial 预填正文。用于**发送失败后重开**：编辑器发送后即关闭，拿不到「失败了就别关」
+     * 这个中间态，所以只能「重开 + 原样填回」（图也一并填回），用户写的东西不丢 ——
+     * 与 `FeedbackActivity` 失败时保留输入框内容同一个原则。
      */
-    private fun openNoteDialog(initial: String) {
-        val data = item ?: return
+    private fun openNoteEditor(data: FeedbackItem, initial: String) {
         if (sending) return
-        TerminalDialog.input(
-            context = this,
-            title = UiText.of("追加说明"),
-            hint = UiText.of("补充复现步骤或说明…"),
-            initialText = initial,
-            maxLength = MAX_NOTE,
-            confirmText = UiText.of("发送"),
-            cancelText = UiText.of("取消")
-        ) { text -> sendNote(data, text) }.show()
+        val intent = Intent(this, WriteReplyActivity::class.java)
+        intent.putExtra(WriteReplyActivity.EXTRA_FEEDBACK_ID, data.id)
+        // 服务端关掉了反馈附图时，编辑器里连选图入口都不该出现
+        intent.putExtra(WriteReplyActivity.EXTRA_ALLOW_IMAGES, imageEnabled)
+        intent.putExtra(WriteReplyActivity.EXTRA_INITIAL_TEXT, initial)
+        if (lastNoteImages.isNotEmpty()) {
+            intent.putStringArrayListExtra(
+                WriteReplyActivity.EXTRA_INITIAL_IMAGES,
+                ArrayList(lastNoteImages)
+            )
+        }
+        intent.putExtra(WriteReplyActivity.EXTRA_MAX_LENGTH, MAX_NOTE)
+        noteLauncher.launch(intent)
     }
 
     /**
@@ -378,15 +386,27 @@ class FeedbackDetailActivity : BaseActivity() {
      * 成功后**本地追加**而不是重新拉一遍：省一次往返，而且用户刚打完字，立刻看到它出现在
      * 时间线末尾才符合预期（重拉期间会有一段空白）。本地这条用服务端返回的真实 id，
      * 时间用本机当前时间、格式与服务端同一口径（`yyyy-MM-dd HH:mm`），下次进页面以服务端为准。
+     *
+     * @param images 编辑器回传的图 uri（字符串）。发送失败时原样带回编辑器，成功即清空。
      */
-    private fun sendNote(data: FeedbackItem, text: String) {
+    private fun sendNote(data: FeedbackItem, text: String, images: List<String>) {
         sending = true
         MsgUtil.showMsg(UiText.of("正在发送…"))
-        val images = ArrayList(pickedImages)
+        // 失败要重开编辑器把图填回去；成功再清，别让下一次追加说明带着上一次的图
+        lastNoteImages = ArrayList(images)
+        val uris = ArrayList<Uri>(images.size)
+        for (image in images) {
+            val uri = try {
+                Uri.parse(image)
+            } catch (e: Exception) {
+                null
+            }
+            if (uri != null) uris.add(uri)
+        }
         CenterThreadPool.run {
             // 先把附图逐张传上去换成 key：任何一张失败就整条中止并保留已选图，
             // 不会出现「文字发出去了、图没跟上」的半截线程。
-            val outcome = FeedbackImage.uploadAll(this@FeedbackDetailActivity, images)
+            val outcome = FeedbackImage.uploadAll(this@FeedbackDetailActivity, uris)
             if (!outcome.ok) {
                 val failure = outcome.failure
                 runOnUiThread {
@@ -399,7 +419,7 @@ class FeedbackDetailActivity : BaseActivity() {
                             getString(R.string.feedback_image_fail, failure?.message ?: "")
                         }
                     )
-                    openNoteDialog(text)
+                    openNoteEditor(data, text)
                 }
                 return@run
             }
@@ -410,7 +430,7 @@ class FeedbackDetailActivity : BaseActivity() {
                 if (isDestroyed) return@runOnUiThread
                 if (result.code < 0) {
                     MsgUtil.showMsg("发送失败：${result.message}")
-                    openNoteDialog(text)
+                    openNoteEditor(data, text)
                     return@runOnUiThread
                 }
 
@@ -424,9 +444,8 @@ class FeedbackDetailActivity : BaseActivity() {
                         outcome.keys
                     )
                 )
-                // 图已经随这条消息发出去了，本地这一栏清空；失败路径上面已经保留。
-                pickedImages.clear()
-                renderNoteImages()
+                // 图已经随这条消息发出去了，编辑器里那份缓存清空；失败路径上面已经保留。
+                lastNoteImages.clear()
                 // 服务端把这条反馈重新打回「待回复」并把 user_state 清零（reopen 语义），
                 // 页面上的状态必须跟着变，否则用户会以为自己刚说的话被跳过了。
                 data.handled = false
@@ -488,55 +507,6 @@ class FeedbackDetailActivity : BaseActivity() {
         bindImageThumbs(detailImages, data.images)
     }
 
-    /**
-     * 重画「追加说明」的附图行：没开开关就整块不出现，否则显示「附图（n/3）」+ 已选缩略图。
-     *
-     * 缩略图点一下是**移除**而不是看大图：这里的图还没发出去，用户唯一想做的操作是「这张挑错了」。
-     */
-    private fun renderNoteImages() {
-        val text = noteImageText ?: return
-        val row = noteImageRow ?: return
-        if (!imageEnabled) {
-            text.visibility = View.GONE
-            row.visibility = View.GONE
-            return
-        }
-        text.visibility = View.VISIBLE
-        text.text = getString(R.string.feedback_note_image_add, pickedImages.size, FeedbackImage.MAX_COUNT)
-        row.removeAllViews()
-        if (pickedImages.isEmpty()) {
-            row.visibility = View.GONE
-            return
-        }
-        row.visibility = View.VISIBLE
-        val size = ToolsUtil.dp2px(48f)
-        val gap = ToolsUtil.dp2px(6f)
-        pickedImages.forEachIndexed { index, uri ->
-            val thumb = ImageView(this)
-            thumb.layoutParams = LinearLayout.LayoutParams(size, size).also { it.marginEnd = gap }
-            thumb.scaleType = ImageView.ScaleType.CENTER_CROP
-            GlideUtil.request(thumb, uri.toString(), 6, 0)
-            thumb.setOnClickListener { confirmRemoveNoteImage(index) }
-            row.addView(thumb)
-        }
-    }
-
-    /** 移除一张已选截图。走确认弹窗：手表上手指粗，误触概率不低。 */
-    private fun confirmRemoveNoteImage(index: Int) {
-        if (index < 0 || index >= pickedImages.size) return
-        TerminalDialog.confirm(
-            this,
-            getString(R.string.msg_feedback_image_remove_title),
-            getString(R.string.msg_feedback_image_remove_body),
-            onConfirm = {
-                // 弹窗是异步的，回来时集合可能已经变了，按下标再确认一次
-                if (index < pickedImages.size) {
-                    pickedImages.removeAt(index)
-                    renderNoteImages()
-                }
-            }
-        ).show()
-    }
 
     /** 滚到时间线末尾，让刚发出去的那条进入视野。等一帧再滚，否则新加的 View 还没测量完。 */
     private fun scrollToBottom() {

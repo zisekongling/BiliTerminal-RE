@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    一行两个输入框的设置单元格（type = "pair_input"）。
+
+    为什么做成一行：原来的「界面边距」是两个独立的 input_int（「横向」「纵向」），
+    两行只表达一件事（一个边距的 x / y），却各占一个卡片的高度——手表上就是两屏高度。
+    这里把两个输入框并排放进同一张卡片，标题只有一份，高度接近单行 switch。
+-->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical">
+
+    <LinearLayout
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="4dp"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusable="true"
+        android:focusableInTouchMode="true">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/text_cellsettinginput_02"
+            android:textSize="14sp"
+            android:id="@+id/setting_pair_name"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
+
+        <!-- 两个输入框并排：各占一半（weight=1），中间留 6dp。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
+
+            <EditText
+                android:id="@+id/setting_pair_first"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:inputType="number"
+                android:imeOptions="actionDone"
+                android:hint="@string/setting_ui_padding_hint_h" />
+
+            <EditText
+                android:id="@+id/setting_pair_second"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:inputType="number"
+                android:imeOptions="actionDone"
+                android:hint="@string/setting_ui_padding_hint_v" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/setting_pair_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="@string/text_cellsettinginput_01"
+            android:textSize="12sp" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

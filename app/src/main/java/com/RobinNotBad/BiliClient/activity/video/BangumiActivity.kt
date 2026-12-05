@@ -53,6 +53,8 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
  * **电影页复用本页**（[MovieActivity]，反馈 #291）：同一份实现，只把 [seasonType] 换成
  * [BangumiIndexApi.SEASON_TYPE_MOVIE]。按类型分叉的只有四处：页名、页签名额（电影没有「追番」，
  * 那个接口把 type=1 写死）、推荐排序（接口对电影不给「最多追番」）、筛选默认键（电影只有 4 组）。
+ * 加上搜索页签用的 `search_type`（[searchType]）共五处——电影页若沿用番剧搜索接口，
+ * 搜出来全是番剧（用户反馈「电影页里搜索却搜到番剧」）。
  * 做成子类而不是给 Intent 加参数，是因为菜单页与启动页都只按 `MenuActivity.btnNames` 里的 Class
  * 起页、只多传一个 `from`；用子类这两个入口一行都不用改，也不会出现「点进电影、设成启动页却进番剧」。
  */
@@ -84,8 +86,18 @@ open class BangumiActivity : InstanceActivity() {
      */
     protected open val seasonType: Int get() = BangumiIndexApi.SEASON_TYPE_BANGUMI
 
-    /** 是否电影页：决定页名、页签名额、推荐排序与筛选默认键。 */
+    /** 是否电影页：决定页名、页签名额、推荐排序、筛选默认键与搜索用的 `search_type`。 */
     private val isMovie: Boolean get() = seasonType == BangumiIndexApi.SEASON_TYPE_MOVIE
+
+    /**
+     * 搜索页签走哪个 `search_type`：番剧页 media_bangumi，电影页 media_ft（影视接口）。
+     *
+     * 电影页不能沿用番剧接口——那样搜出来的全是番剧。影视接口的结果混着电视剧 / 纪录片 / 综艺，
+     * 由 [SearchBangumiFragment] 按 `season_type` 只留电影。以后再加「纪录片页」这类分区，
+     * 子类覆写这个属性即可。
+     */
+    protected open val searchType: String
+        get() = if (isMovie) SearchBangumiFragment.TYPE_MOVIE else SearchBangumiFragment.TYPE_BANGUMI
 
     /**
      * 本页实际参与的页签下标。
@@ -306,7 +318,7 @@ open class BangumiActivity : InstanceActivity() {
     /** 搜索页签的 Fragment 懒加载：第一次切过去才建，之后复用（结果与滚动位置都保留）。 */
     private fun ensureSearchTab() {
         if (searchFragment != null) return
-        val fragment = SearchBangumiFragment.newInstance()
+        val fragment = SearchBangumiFragment.newInstance(searchType)
         supportFragmentManager.beginTransaction()
             .replace(R.id.bangumiSearchContainer, fragment, SEARCH_FRAGMENT_TAG)
             .commitAllowingStateLoss()

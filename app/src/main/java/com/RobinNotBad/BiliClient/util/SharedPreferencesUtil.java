@@ -233,6 +233,17 @@ public class SharedPreferencesUtil {
         sharedPreferences.edit().putBoolean(key, value).apply();
     }
 
+    /**
+     * 这个键是否被写过（不判断值的类型）。
+     *
+     * 用途：区分「值是 false」和「还没写过」的布尔记录位。反馈 #417 的列表场景「上次值」
+     * 就需要这种区分 —— 没写过时要回落到全局那份，而不是当成 false。
+     */
+    public static boolean contains(String key) {
+        if (sharedPreferences == null) return false;
+        return sharedPreferences.contains(key);
+    }
+
     public static void putFloat(String key, float value) {
         sharedPreferences.edit().putFloat(key, value).apply();
     }

@@ -14,6 +14,8 @@ import org.junit.Test
  *    否则旧版本用户升级后行为会变；
  * 2. 中文识别要同时认「中文」和「zh」：B 站字幕给的是 `lan_doc`（「中文（中国）」），
  *    不是标准语言标签。
+ * 3. 列表场景（反馈 #417）的「上次值」在列表记录位没写过时必须回落到全局那份，
+ *    否则老用户升级后，一进收藏夹合集就发现循环 / 连播状态变了。
  */
 class PlayerDefaultsTest {
 
@@ -42,6 +44,86 @@ class PlayerDefaultsTest {
     }
 
     // ==================== 倍速 ====================
+
+    // ==================== 列表场景（反馈 #417） ====================
+
+    @Test
+    fun listScene_onlyVirtualCollectionOrLocalPlaylist() {
+        assertTrue(PlayerDefaults.isListScene(virtualCollection = true, hasLocalPlaylist = false))
+        assertTrue(PlayerDefaults.isListScene(virtualCollection = false, hasLocalPlaylist = true))
+        assertTrue(PlayerDefaults.isListScene(virtualCollection = true, hasLocalPlaylist = true))
+        // 单视频 / UP 投稿 / 多 P 分集：不算列表场景
+        assertFalse(PlayerDefaults.isListScene(virtualCollection = false, hasLocalPlaylist = false))
+    }
+
+    @Test
+    fun sceneLastUsed_listHistoryWinsOverGlobal() {
+        // 列表里单独记过，就以列表那份为准，两套互不影响
+        assertTrue(PlayerDefaults.resolveSceneLastUsed(globalLastUsed = false, listLastUsed = true))
+        assertFalse(PlayerDefaults.resolveSceneLastUsed(globalLastUsed = true, listLastUsed = false))
+    }
+
+    @Test
+    fun sceneLastUsed_noListHistory_fallsBackToGlobal() {
+        // 从没在列表里切过循环：初值与改造前完全一致
+        assertTrue(PlayerDefaults.resolveSceneLastUsed(globalLastUsed = true, listLastUsed = null))
+        assertFalse(PlayerDefaults.resolveSceneLastUsed(globalLastUsed = false, listLastUsed = null))
+    }
+
+    @Test
+    fun lastUsedKey_picksKeyByScene() {
+        assertEquals(
+            SettingsKeys.PLAYER_LAST_LOOP_LIST,
+            PlayerDefaults.lastUsedKey(
+                listScene = true,
+                globalKey = SettingsKeys.PLAYER_LAST_LOOP,
+                listKey = SettingsKeys.PLAYER_LAST_LOOP_LIST
+            )
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_LAST_AUTONEXT,
+            PlayerDefaults.lastUsedKey(
+                listScene = false,
+                globalKey = SettingsKeys.PLAYER_LAST_AUTONEXT,
+                listKey = SettingsKeys.PLAYER_LAST_AUTONEXT_LIST
+            )
+        )
+    }
+
+    @Test
+    fun sceneMode_followsGlobalUnlessListOverrides() {
+        // 没设过（null / 空串）或选了「跟随单视频」：用全局那份，合集行为与改造前一致
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+            PlayerDefaults.resolveSceneMode(SettingsKeys.PLAYER_DEFAULT_MODE_ON, null)
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_OFF,
+            PlayerDefaults.resolveSceneMode(SettingsKeys.PLAYER_DEFAULT_MODE_OFF, "")
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_FOLLOW
+            )
+        )
+        // 合集里单独选定过就自己说了算，与全局相反也照用
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_OFF,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+            )
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_LAST,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_LAST
+            )
+        )
+    }
 
     @Test
     fun speed_numericValueWins() {

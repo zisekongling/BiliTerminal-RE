@@ -139,6 +139,12 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /** 写入卡片描边明显度（已规整到合法值）。描边在内容视图遍历时覆盖，靠版本号让其它页面重建。 */
+    fun setCardStroke(value: String) {
+        SharedPreferencesUtil.putStringSync(CardStrokeStyle.KEY, CardStrokeStyle.normalize(value))
+        bumpVersion()
+    }
+
     /** 写入自定义字体路径（已落盘的私有文件路径）。写完作废字体缓存。 */
     fun setFontPath(path: String) {
         SharedPreferencesUtil.putStringSync(FontStyle.KEY_PATH, path)

@@ -25,6 +25,14 @@ object SettingsKeys {
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
+
+    /**
+     * 「界面缩放」选中的档位（见 `activity/settings/UiScaleTiers`）。
+     *
+     * 只存档位名（small / standard / large / xlarge / custom），真正的倍率仍然写在 [DPI]；
+     * 存它是为了区分「用户明确选了自定义」和「倍率碰巧等于某一档」。
+     */
+    const val UI_SCALE_TIER = "ui_scale_tier"
     const val UI_ROUND = "player_ui_round"
     /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
@@ -105,6 +113,12 @@ object SettingsKeys {
     // 配色沿用上面的 THEME，不另开 key（保持既有存档向前兼容）。
     /** 卡片圆角档位，见 `ui/appearance/CornerStyle`。 */
     const val UI_CORNER_RADIUS = "ui_corner_radius"
+    /**
+     * 卡片描边明显度档位（theme / thin / bold），见 `ui/appearance/CardStrokeStyle`。
+     *
+     * 默认 `theme` = 不动任何卡片的描边（= 现状），此时 `AppearanceApplier` 整条短路、零开销。
+     */
+    const val UI_CARD_STROKE = "ui_card_stroke"
     /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
     const val UI_STYLE = "ui_style"
     /** 菜单样式（follow / icon / text），见 `ui/appearance/MenuStyle`。 */
@@ -540,10 +554,23 @@ object SettingsKeys {
     /** 三态模式取值：沿用上次。 */
     const val PLAYER_DEFAULT_MODE_LAST = "last"
 
+    /**
+     * 「合集：循环播放 / 自动连播」的取值：跟随单视频那一项（反馈 #417）。
+     *
+     * 这两项的默认值，于是没动过它们的用户，合集行为与只有一个全局默认时完全一致。
+     */
+    const val PLAYER_DEFAULT_MODE_FOLLOW = "follow"
+
     const val PLAYER_DEFAULT_DANMAKU = "player_default_danmaku"
     const val PLAYER_DEFAULT_AUDIO_ONLY = "player_default_audio_only"
     const val PLAYER_DEFAULT_LOOP = "player_default_loop"
     const val PLAYER_DEFAULT_AUTONEXT = "player_default_autonext"
+    /**
+     * 反馈 #417：「合集：循环播放」/「合集：自动连播」两项的模式，只对虚拟合集
+     * （收藏夹、缓存文件夹）生效；没设或选了 [PLAYER_DEFAULT_MODE_FOLLOW] 就跟随上面两项。
+     */
+    const val PLAYER_DEFAULT_LOOP_LIST = "player_default_loop_list"
+    const val PLAYER_DEFAULT_AUTONEXT_LIST = "player_default_autonext_list"
     /** 倍速：存 "0.5"~"3.0"、[PLAYER_DEFAULT_MODE_LAST] 或 [PLAYER_DEFAULT_SPEED_CUSTOM_VALUE]。 */
     const val PLAYER_DEFAULT_SPEED = "player_default_speed"
     /** 「播放默认值 → 倍速」选了「自定义…」时的标记值（反馈 #287）。 */
@@ -573,6 +600,16 @@ object SettingsKeys {
     const val PLAYER_LAST_AUDIO_ONLY = "player_last_audio_only"
     const val PLAYER_LAST_LOOP = "player_last_loop"
     const val PLAYER_LAST_AUTONEXT = "player_last_autonext"
+    /**
+     * 「列表场景」（收藏夹虚拟合集 / 缓存文件夹虚拟合集）单独记的循环值，反馈 #417。
+     *
+     * 有这份值就优先用它；没写过时（SharedPreferencesUtil.contains 为 false）回落到
+     * PLAYER_LAST_LOOP，于是从没在列表里切过循环的老用户，升级后列表播放的初值不变。
+     */
+    const val PLAYER_LAST_LOOP_LIST = "player_last_loop_list"
+
+    /** 同 PLAYER_LAST_LOOP_LIST，管的是自动连播。 */
+    const val PLAYER_LAST_AUTONEXT_LIST = "player_last_autonext_list"
     const val PLAYER_LAST_SPEED = "player_last_speed"
 
     // ==================== 自建终端服务（反馈 / 遥测 / 崩溃报告 / 公告） ====================

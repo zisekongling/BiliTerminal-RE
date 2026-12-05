@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
@@ -1196,6 +1197,12 @@ open class LocalListActivity : InstanceActivity() {
                 if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
             }
         )
+        // 「导出音频」只在这条缓存里真有 audio.m4a 时才出现：DASH 双文件的普通视频也算，
+        // 合并过的视频没有独立音轨，菜单里不出现（点了也没东西可导）。
+        val audioDirs = CacheAudioExporter.audioPageDirs(video.videoFileList)
+        if (audioDirs.isNotEmpty()) {
+            ops.add(getString(R.string.cache_audio_export) to { exportAudio(videoIndex, audioDirs) })
+        }
         ops.add(UiText.of("查看详情") to { viewVideoDetail(videoIndex) })
         ops.add(UiText.of("删除视频") to { deleteVideo(videoIndex) })
         TerminalDialog.menu(
@@ -1206,6 +1213,51 @@ open class LocalListActivity : InstanceActivity() {
         ) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
+    }
+
+    /**
+     * 把这条缓存里的音频导出到公共音乐目录（见 [CacheAudioExporter]）。
+     *
+     * 走 cacheTasks：导出要读磁盘、还要往 MediaStore 里写，跟本页的刷新/删除排同一队，
+     * 免得导出到一半列表正在扫盘、或者同一条缓存正被删。结果回 UI 线程再提示。
+     *
+     * 原缓存不动：导出只是复制一份出去，删不删由用户自己在菜单里决定。
+     */
+    private fun exportAudio(videoIndex: Int, pageDirs: List<File>) {
+        if (videoIndex < 0 || videoIndex >= videoList.size) return
+        val video = videoList[videoIndex]
+        MsgUtil.showMsg(getString(R.string.cache_audio_export_started))
+        cacheTasks.execute {
+            val result = try {
+                CacheAudioExporter.export(this, video.title, video.pageList, pageDirs)
+            } catch (e: Exception) {
+                Logu.e("音频导出失败", e.toString())
+                null
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                when {
+                    result == null || result.exported == 0 ->
+                        MsgUtil.showMsg(getString(R.string.cache_audio_export_failed))
+                    result.failed > 0 ->
+                        MsgUtil.showMsg(
+                            getString(
+                                R.string.cache_audio_export_partial,
+                                result.exported,
+                                result.failed
+                            )
+                        )
+                    else ->
+                        MsgUtil.showMsg(
+                            getString(
+                                R.string.cache_audio_export_done,
+                                result.exported,
+                                CacheAudioExporter.DISPLAY_DIR
+                            )
+                        )
+                }
+            }
+        }
     }
 
     // ===================== 迁移（别的分支 → 本应用） =====================
@@ -1475,6 +1527,14 @@ open class LocalListActivity : InstanceActivity() {
         val video = videoList[videoIndex]
         val meta = readVideoMeta(video)
 
+        // 番剧 / 影视条目没有「可换清晰度的 aid+cid」：分集 meta 里那个 aid 是这一集的，
+        // 拿它开投稿视频的清晰度页，切出来的流和这一集对不上。这类条目的分辨率要到
+        // 番剧缓存页重新勾选下载（那边按季、按集走番剧自己的取流）。
+        if (meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC || meta.mediaId > 0L) {
+            MsgUtil.showMsg(UiText.of("番剧缓存请在番剧缓存页切换分辨率"))
+            return
+        }
+
         if (meta.aid <= 0) {
             MsgUtil.showMsg(UiText.of("缺少视频信息，无法切换分辨率"))
             return
@@ -1487,11 +1547,26 @@ open class LocalListActivity : InstanceActivity() {
 
     /**
      * 跳转到视频详情页
+     *
+     * 番剧 / 影视（多集）优先跳番剧详情：条目 meta 里存着详情页真正认的 media_id，
+     * 拿它开「番剧详情」才是一整部作品。老缓存没有 media_id（读侧只借到了分集的 aid）、
+     * 普通投稿也没有 media_id，都走稿件详情那条老路。
      */
     private fun viewVideoDetail(videoIndex: Int) {
         if (videoIndex < 0 || videoIndex >= videoList.size) return
         val video = videoList[videoIndex]
         val meta = readVideoMeta(video)
+
+        if (meta.mediaId > 0L) {
+            val intent = Intent(this, VideoInfoActivity::class.java)
+                .putExtra("type", "media")
+                .putExtra("aid", meta.mediaId)
+                .putExtra("seekReply", -1L)
+            // epid 让详情页直接定位到缓存的这一集（BangumiInfoFragment 认宿主 Intent 里的 epid）
+            if (meta.epid > 0L) intent.putExtra("epid", meta.epid)
+            startActivity(intent)
+            return
+        }
 
         if (meta.aid <= 0) {
             MsgUtil.showMsg(UiText.of("缺少视频信息，无法跳转详情页"))

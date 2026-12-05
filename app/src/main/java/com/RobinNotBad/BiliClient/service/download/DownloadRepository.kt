@@ -241,6 +241,35 @@ internal object DownloadRepository {
     }
 
     /**
+     * 给番剧 / 影视（多集）的**条目目录**补详情信息。
+     *
+     * 同 [saveEntryAid] 的处境：多集缓存的元数据写在每个分集子目录里，条目目录（`根/番剧名 - 季名`）
+     * 此前是空的，缓存卡片读出来 aid=0，点「查看详情」只会弹「缺少视频信息，无法跳转详情页」。
+     *
+     * 番剧详情页真正认的是 **media_id**（与 season_id、分集 aid 都是不同号段），所以这里存它，
+     * 外加代表集 epid 让详情页能定位到用户下的那一集；aid 只在条目还没有时补一份，作
+     * 「番剧详情跳不过去时退回稿件详情」的退路。downloadType 一并标成
+     * [DownloadPathSpec.TYPE_VIDEO_PGC]：缓存页据此知道这是番剧条目，不会拿分集 aid 去开
+     * 投稿视频的清晰度页（见 LocalListActivity.switchQuality）。
+     *
+     * 已有 media_id 时不覆盖（重下同一部番不该改掉原本记下的那个，与 [saveEntryAid] 同口径）。
+     */
+    fun saveEntryBangumi(folder: File, mediaId: Long, epid: Long, aid: Long) {
+        try {
+            if (mediaId <= 0L) return
+            val meta = VideoMetaManager.readMeta(folder)
+            if (meta.mediaId > 0L) return
+            meta.mediaId = mediaId
+            if (meta.epid <= 0L) meta.epid = epid
+            if (meta.aid <= 0L) meta.aid = aid
+            meta.downloadType = DownloadPathSpec.TYPE_VIDEO_PGC
+            VideoMetaManager.saveMeta(folder, meta)
+        } catch (e: Exception) {
+            Logu.e("saveEntryBangumi", "保存番剧条目详情失败: ${e.message}")
+        }
+    }
+
+    /**
      * 更新视频元数据中的画质列表（下载完成后回调）
      */
     fun updateVideoMetaQualityLists(folder: File, qnStrList: Array<String>?, qnValueList: IntArray?) {

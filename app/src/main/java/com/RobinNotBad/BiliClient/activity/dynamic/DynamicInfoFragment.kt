@@ -10,12 +10,14 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseFragment
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.model.Dynamic
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 
@@ -69,7 +71,28 @@ class DynamicInfoFragment : BaseFragment() {
             scrollView.setPadding(paddings, 0, paddings, 0)
         }
 
-        val dynamicView = View.inflate(requireContext(), R.layout.cell_dynamic, scrollView)
+        // 卡片外面再套一层竖向容器，底部那块留给可选扩展挂入口。
+        // 公开构建里这块始终是空的、高度为 0，页面观感与从前一致。
+        val pageContainer = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val footerContainer = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val dynamicView = LayoutInflater.from(requireContext())
+            .inflate(R.layout.cell_dynamic, pageContainer, false)
+        pageContainer.addView(dynamicView)
+        pageContainer.addView(footerContainer)
+        scrollView.removeAllViews()
+        scrollView.addView(pageContainer)
         val holder = DynamicHolder(dynamicView, (activity as BaseActivity?)!!, false)
         holder.showDynamic(requireContext(), dynamic!!, false)
         holder.setManageAction(
@@ -95,6 +118,9 @@ class DynamicInfoFragment : BaseFragment() {
             childHolder.showDynamic(requireContext(), dynamic!!.dynamic_forward, true)
             childCard.visibility = View.VISIBLE
         }
+
+        // 详情页底部的可选入口（私有构建才有；公开构建里不挂任何东西）
+        OptionalFeatures.attachDynamicDetailFooter(footerContainer, dynamic!!.dynamicId.toString())
 
     }
 

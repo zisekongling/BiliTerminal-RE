@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util
 
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
+import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -17,7 +18,8 @@ import java.io.File
  *
  * 三条边界必须一起锁住：
  * - 只借 aid，**不借 cid**——cid 借错了会让「更新弹幕」把第 1 页的弹幕写进每一页；
- * - 番剧（video_pgc）分集不借：番剧 aid 装的是剧集 id，跳投稿详情页没有意义；
+ * - 番剧（video_pgc）分集要借 media_id 与 epid（详情页认的是这两个），aid 只作退路，
+ *   并把条目 downloadType 标成 video_pgc，让「切换分辨率」不去开投稿模式的清晰度页；
  * - 条目自己已经有 aid 时以自己为准，不被分 P 覆盖。
  *
  * 纯 JVM 可跑：只用 `File` + `org.json`，不碰 Context 与 android.util.Log。
@@ -60,14 +62,32 @@ class VideoMetaEntryTest {
     }
 
     @Test
-    fun `番剧分集不借 aid`() {
+    fun `番剧分集借下 media_id 并标记条目为番剧`() {
         val entry = tempFolder.newFolder("番剧合集")
         val page1 = tempFolder.newFolder("番剧合集", "第1话")
+        writeMeta(page1, """{"aid":200,"cid":21,"qn":80,"title":"第1话","downloadType":"video_pgc","mediaId":9001,"epid":7001}""")
+
+        val meta = VideoMetaManager.readEntryMeta(entry, listOf("第1话"))
+
+        assertEquals(9001L, meta.mediaId)
+        assertEquals(7001L, meta.epid)
+        assertEquals("分集 aid 作退路：番剧详情跳不过去时退回稿件详情", 200L, meta.aid)
+        assertEquals("仍不借 cid", 0L, meta.cid)
+        assertEquals(DownloadPathSpec.TYPE_VIDEO_PGC, meta.downloadType)
+    }
+
+    @Test
+    fun `番剧分集只有 aid 没有 media_id 时按老办法借 aid`() {
+        val entry = tempFolder.newFolder("老番剧合集")
+        val page1 = tempFolder.newFolder("老番剧合集", "第1话")
+        // 老缓存：分集 meta 里没有 mediaId（那个键是这一轮才加的）
         writeMeta(page1, """{"aid":200,"cid":21,"qn":80,"title":"第1话","downloadType":"video_pgc"}""")
 
         val meta = VideoMetaManager.readEntryMeta(entry, listOf("第1话"))
 
-        assertEquals(0L, meta.aid)
+        assertEquals("没有 media_id 就只能是 0，读侧退回稿件详情", 0L, meta.mediaId)
+        assertEquals(200L, meta.aid)
+        assertEquals(DownloadPathSpec.TYPE_VIDEO_PGC, meta.downloadType)
     }
 
     @Test
@@ -124,6 +144,41 @@ class VideoMetaEntryTest {
         val entry = tempFolder.newFolder("合集")
 
         DownloadRepository.saveEntryAid(entry, 0L)
+
+        assertFalse(metaFile(entry).exists())
+    }
+
+    @Test
+    fun `写番剧条目详情落盘且可读回`() {
+        val entry = tempFolder.newFolder("番剧")
+
+        DownloadRepository.saveEntryBangumi(entry, 9001L, 7001L, 200L)
+
+        val meta = VideoMetaManager.readMeta(entry)
+        assertEquals(9001L, meta.mediaId)
+        assertEquals(7001L, meta.epid)
+        assertEquals(200L, meta.aid)
+        assertEquals(DownloadPathSpec.TYPE_VIDEO_PGC, meta.downloadType)
+    }
+
+    @Test
+    fun `已有 media_id 不被覆盖`() {
+        val entry = tempFolder.newFolder("番剧")
+        writeMeta(entry, """{"aid":200,"epid":7001,"mediaId":9001,"qn":80,"title":"番剧","downloadType":"video_pgc"}""")
+
+        DownloadRepository.saveEntryBangumi(entry, 9002L, 7002L, 201L)
+
+        val meta = VideoMetaManager.readMeta(entry)
+        assertEquals(9001L, meta.mediaId)
+        assertEquals(7001L, meta.epid)
+        assertEquals(200L, meta.aid)
+    }
+
+    @Test
+    fun `media_id 不合法时不落盘`() {
+        val entry = tempFolder.newFolder("番剧")
+
+        DownloadRepository.saveEntryBangumi(entry, 0L, 7001L, 200L)
 
         assertFalse(metaFile(entry).exists())
     }

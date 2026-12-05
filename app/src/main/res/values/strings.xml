@@ -38,6 +38,37 @@
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">最低72，建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！\n注：此选项可能有其他问题，没有必要请不要修改。</string>
     <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
+
+    <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
+    <string name="setting_group_theme">主题</string>
+    <string name="setting_group_theme_desc">配色、风格与圆角</string>
+    <string name="setting_group_visual">视觉效果</string>
+    <string name="setting_group_visual_desc">玻璃质感与弥散光晕</string>
+    <string name="setting_group_backdrop">背景与字体</string>
+    <string name="setting_group_backdrop_desc">背景图与自定义字体</string>
+    <string name="setting_group_layout_size">布局与尺寸</string>
+    <string name="setting_group_layout_size_desc">缩放、边距、圆屏与横屏</string>
+    <string name="setting_group_details">界面细节</string>
+    <string name="setting_group_details_desc">动效、角标与弹窗样式</string>
+
+    <!-- 界面缩放：原来的「界面大小」（倍率）与「设置Density」合并成四档 + 自定义 -->
+    <string name="setting_ui_scale_tier">界面缩放</string>
+    <string name="desc_setting_ui_scale_tier">整页放大或缩小，重新进入页面后生效。选「自定义」可以自己填倍率。</string>
+    <string name="setting_ui_scale_custom">自定义倍率</string>
+    <string name="desc_setting_ui_scale_custom">有效范围 0.25~5.00 倍，建议小幅调节。改完先看预览；调乱导致异常时请清除应用数据。</string>
+    <string name="setting_ui_scale_opt_small">小</string>
+    <string name="setting_ui_scale_opt_standard">标准</string>
+    <string name="setting_ui_scale_opt_large">大</string>
+    <string name="setting_ui_scale_opt_xlarge">特大</string>
+    <string name="setting_ui_scale_opt_custom">自定义</string>
+
+    <!-- 界面边距：横向与纵向并排一行 -->
+    <string name="setting_ui_padding_pair">界面边距</string>
+    <string name="setting_ui_padding_hint_h">横向</string>
+    <string name="setting_ui_padding_hint_v">纵向</string>
+
+    <string name="setting_splash_text_default">欢迎使用\nRE:哔哩终端</string>
+    <string name="setting_font_current">当前：%1$s</string>
     <string name="setting_topbar_island">顶栏灵动岛</string>
     <string name="desc_setting_topbar_island">把顶栏的时钟位改成信息岛：播放 / 下载时常驻显示，新未读与新公告短暂弹出约 5 秒，平时显示时间（电量并排在右侧）。\n与「圆屏适配」是两个独立开关，方屏和圆屏都能用；宽度全局固定，不随页面和状态变化。</string>
     <string name="setting_immersive_fullscreen">沉浸式全屏</string>
@@ -1016,6 +1047,28 @@
     <string name="feedback_ok_no_image">已收到（没带截图），反馈编号：%1$d\n感谢你的反馈！</string>
     <!-- 详情页「追加说明」里的附图入口：只显示 n/3，点它挑图，点缩略图移除 -->
     <string name="feedback_note_image_add">附图（%1$d/%2$d）</string>
+    <!-- 26.12.05：反馈编号。用户跟开发者对话时只报「#321」，所以列表与详情页都显示同一份 -->
+    <string name="feedback_number">#%1$d</string>
+
+    <!-- 反馈追加说明：复用评论区发送页（WriteReplyActivity）当编辑器，表情与 @ 整块收起（26.12.05） -->
+    <string name="pagename_feedback_note">追加说明</string>
+    <string name="hint_feedback_note">补充复现步骤或说明…</string>
+    <string name="feedback_note_empty">说点什么，或带一张截图</string>
+
+    <!-- 反馈统计页（26.12.05）：入口在我反馈页底部，只算「已结束」为已解决 -->
+    <string name="pagename_feedback_stats">反馈统计</string>
+    <string name="feedback_stats_entry">统计</string>
+    <string name="feedback_stats_total">共提出</string>
+    <string name="feedback_stats_resolved">已解决</string>
+    <string name="feedback_stats_unresolved">未解决</string>
+    <string name="feedback_stats_unit">%1$d 条</string>
+    <string name="feedback_stats_category_row">%1$s · %2$d 条</string>
+    <string name="feedback_stats_by_category">按分类</string>
+    <string name="feedback_stats_definition">「已解决」只算状态为「已结束」的反馈</string>
+    <string name="feedback_stats_empty">还没有提交过反馈</string>
+    <string name="feedback_stats_fail">统计加载失败\n点我重试</string>
+    <string name="feedback_stats_loading">正在统计…</string>
+
 
     <!-- ==================== 匿名统计与崩溃上报（自建服务器，26.10.09 新增） ==================== -->
     <string name="setting_telemetry">匿名使用统计</string>
@@ -1161,6 +1214,9 @@
     <string name="text_download_bangumi_added_partial">已缓存 %1$d 集，%2$d 集已在队列中</string>
     <string name="text_download_bangumi_all_queued">这些剧集都已加入缓存队列</string>
     <string name="text_download_bangumi_episode_unknown">未命名剧集</string>
+    <string name="text_download_multipage_added">已添加 %1$d 个分P到缓存队列</string>
+    <string name="text_download_multipage_added_partial">已添加 %1$d 个分P，%2$d 个已在队列中</string>
+    <string name="text_download_multipage_all_queued">这些分P都已加入缓存队列</string>
     <string name="text_download_queue_running">下载队列已在进行中</string>
     <string name="text_download_service_start_failed">启动下载服务失败，请重试</string>
     <string name="text_download_all_complete">全部下载完成</string>
@@ -1231,6 +1287,13 @@
     <!-- 缓存里的音乐（仅音频缓存）连播入口：只有一夹里纯音频 >= 2 条时才出现在文件夹长按菜单里 -->
     <string name="cache_audio_play_all">仅音频连播（%1$d 首）</string>
     <string name="cache_audio_play_shuffle">仅音频随机播放（%1$d 首）</string>
+    <!-- 「导出音频」（对面 13 条第 1 条）：把缓存里的音轨连同封面、歌词搬进 Download/Re-BiliTerminal/Music/ -->
+    <string name="cache_audio_export">导出音频</string>
+    <string name="cache_audio_export_started">正在导出音频…</string>
+    <string name="cache_audio_export_done">已导出 %1$d 首到 %2$s</string>
+    <string name="cache_audio_export_partial">已导出 %1$d 首，%2$d 首失败</string>
+    <string name="cache_audio_export_failed">导出失败：写不进公共目录，请检查存储权限</string>
+    <string name="msg_favorite_action_failed">收藏操作失败：</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
     <string name="msg_cache_deleted_skipped_external">已删除 %1$d 条，跳过 %2$d 条外部缓存</string>
@@ -2378,6 +2441,18 @@
     <!-- 多选「全不选」（26.11.11，反馈 #94）：缓存页与下载列表页的多选条共用；
          「全选」复用上面那条 btn_select_all，别在这里重复定义（重复会被 AAPT 判重复资源）。 -->
     <string name="btn_unselect_all">全不选</string>
+    <!-- 通用多选弹窗（TerminalDialog.multiChoice / multiGroupChoice，26.12.05）：
+         计数行、全选行、分组折叠与「全选本组」都由组件统一出文案，调用方只给标题与条目。
+         「全选」复用上面的 btn_select_all，「取消」复用 btn_cancel，别重复定义。 -->
+    <string name="dialog_multi_selected">已选 %1$d 项</string>
+    <string name="dialog_multi_deselect_all">取消全选</string>
+    <string name="dialog_multi_group_title">%1$s · 已选 %2$d/%3$d</string>
+    <string name="dialog_multi_group_select">全选本组</string>
+    <string name="dialog_multi_group_clear">取消本组</string>
+    <string name="dialog_multi_expand">展开</string>
+    <string name="dialog_multi_collapse">收起</string>
+    <string name="dialog_multi_limit_reached">最多选 %1$d 项</string>
+    <string name="dialog_multi_empty_list">没有可选的条目</string>
     <string name="uitext_seriesinfoactivity_001">系列详情</string>
     <string name="uitext_multipageactivity_001">已在下载队列</string>
     <string name="uitext_qualitychooseractivity_004">4K 超清</string>
@@ -2932,6 +3007,13 @@
          #48（26.10.16）现场：dlopen libijksdl.so 报 Bad file descriptor，属于安装残留/存储异常一类
          的设备侧问题，客户端只能提示并退出播放页，没有系统播放器可回落。 -->
     <string name="msg_ijk_native_load_failed">播放器组件加载失败，无法播放视频，请重装应用后再试</string>
+    <string name="msg_player_native_failed_external">播放器组件不可用，已改用外部播放器打开</string>
+
+    <!-- 26.12.05：选集页「下载全部分P」——先挑一次清晰度，再逐 P 入队；已缓存/已在队列的分P 跳过。 -->
+    <string name="multi_page_download_all_page">下载全部分P（共 %1$d 个）</string>
+    <string name="multi_page_download_all_result">已加入 %1$d 个分P，跳过 %2$d 个</string>
+    <string name="multi_page_download_all_failed">%1$d 个分P加入失败</string>
+    <string name="multi_page_download_all_nothing">这些分P都已缓存或在下载队列里，无需重复下载</string>
 
     <!-- 26.11.04：播放页「先跳转、再解析备用片源」时，私有侧不在场（公开构建）或被拒绝接手的兜底提示。
          有私有片源功能时，失败提示由私有侧给（private/res/values/strings_feature_source.xml）。 -->
@@ -3065,6 +3147,13 @@
     <string name="uitext_bangumicache_009">队列中</string>
     <string name="uitext_bangumicache_010">共 %1$d 集 · 已缓存 %2$d 集</string>
     <string name="uitext_bangumicache_011">大会员</string>
+    <!-- 多P投稿的缓存页（版式照番剧缓存页）。_001 标题；_002 全选行按钮；_003 全选行标题里的已选计数；_004 底栏点了却没勾任何P；_005 底栏左侧计数；_006 分P名为空时的兜底名 -->
+    <string name="uitext_multipagecache_001">选择要缓存的分P</string>
+    <string name="uitext_multipagecache_002">全选</string>
+    <string name="uitext_multipagecache_003">已选 %1$d/%2$d</string>
+    <string name="uitext_multipagecache_004">请先勾选要缓存的分P</string>
+    <string name="uitext_multipagecache_005">已选 %1$d / %2$d</string>
+    <string name="uitext_multipagecache_006">P%1$d</string>
     <string name="uitext_videoinfofragment_028">播放视频</string>
     <string name="uitext_videoinfofragment_029">已在下载队列\n如有异常，长按可清空文件</string>
     <string name="uitext_voteinfoactivity_014">还需选择 %1$d 项</string>
@@ -3382,9 +3471,14 @@
     <string name="desc_setting_player_default_danmaku">开播时的弹幕开关；「沿用上次」= 上次退出播放器时的实际状态</string>
     <string name="setting_player_default_audio_only">听视频模式</string>
     <string name="setting_player_default_loop">循环播放</string>
-    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频</string>
+    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频；收藏夹与缓存合集另有下面的「合集：循环播放」一项，默认跟随这里</string>
     <string name="setting_player_default_autonext">自动连播</string>
-    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个</string>
+    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个；收藏夹与缓存合集另有下面的「合集：自动连播」一项，默认跟随这里</string>
+    <string name="setting_player_default_loop_list">合集：循环播放</string>
+    <string name="desc_setting_player_default_loop_list">收藏夹、缓存文件夹里的合集用这一个模式；「跟随单视频」= 与上面的「循环播放」一致</string>
+    <string name="setting_player_default_autonext_list">合集：自动连播</string>
+    <string name="desc_setting_player_default_autonext_list">收藏夹、缓存文件夹里的合集用这一个模式；「跟随单视频」= 与上面的「自动连播」一致</string>
+    <string name="setting_player_option_follow_single">跟随单视频</string>
     <string name="setting_player_default_speed">倍速</string>
     <string name="desc_setting_player_default_speed">开播时的播放速度；「沿用上次」= 上次用过的倍速</string>
     <string name="setting_player_speed_option_custom">自定义…</string>
@@ -3479,7 +3573,7 @@
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
     <string name="setting_index_ui_style">界面风格</string>
-    <string name="desc_setting_index_ui_style">Material 3 与经典两套外观，经典即 PR #48 之前的观感</string>
+    <string name="desc_setting_index_ui_style">要新界面（PR #48 那套）还是老界面（PR #48 之前那套）。</string>
     <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
     <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
     <string name="ui_style_m3">Material 3</string>
@@ -3493,6 +3587,8 @@
     <string name="menu_style_text">纯文字</string>
     <string name="setting_index_glass_preset">玻璃质感预设</string>
     <string name="desc_setting_index_glass_preset">玻璃是主次分明、全部背景色还是全部主题色</string>
+    <string name="setting_card_stroke">卡片描边</string>
+    <string name="desc_setting_card_stroke">「跟随主题」保持现在的样子；「细」「明显」把卡片边框加粗，表上更容易看清卡片边界</string>
     <string name="setting_index_background_image">背景图</string>
     <string name="desc_setting_index_background_image">给页面铺一张自己的图片</string>
     <string name="setting_index_background_fit">背景图适配方式</string>
@@ -3835,4 +3931,12 @@
     <string name="file_browser_menu_show_hidden">显示点开头的文件</string>
     <string name="file_browser_menu_roots">回到存储位置</string>
     <string name="file_browser_menu_refresh">刷新</string>
+
+    <!-- 合集详情页信息卡：把整个合集的音频一次加入下载队列（对应上游更新日志第 4 条） -->
+    <string name="collection_download_all_audio">下载全部（音频）</string>
+    <string name="collection_download_all_audio_confirm">确定把本合集的 %1$d 集音频全部加入下载队列吗？已下载或已在队列中的分集会自动跳过。</string>
+    <string name="collection_download_all_audio_empty">这个合集里没有可下载的分集</string>
+    <string name="collection_download_all_audio_busy">正在加入下载队列，请稍候</string>
+    <string name="collection_download_all_audio_no_dir">没有可用的下载目录，请先在设置里选择下载位置</string>
+    <string name="collection_download_all_audio_result">已加入 %1$d 集，跳过 %2$d 集，失败 %3$d 集</string>
 </resources>

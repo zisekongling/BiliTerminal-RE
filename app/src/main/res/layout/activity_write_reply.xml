@@ -141,6 +141,18 @@
                     tools:ignore="RtlCompat" />
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- 已选截图的缩略图行：只在「反馈追加说明」模式、且服务端开了选图开关时出现（26.12.05 新增）。
+                 默认 gone，代码里按 noteImages 有无开关。放这里而不是塞进图片卡：一行缩略图点击是移除，
+                 跟「添加图片」是两种操作，混在一张卡里会让手表上的一次误触变成删图。 -->
+            <LinearLayout
+                android:id="@+id/note_image_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:visibility="gone" />
+
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/send"
                 android:layout_width="match_parent"

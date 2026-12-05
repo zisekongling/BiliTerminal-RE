@@ -87,6 +87,7 @@
             <TextView
                 android:id="@+id/userDesc"
                 android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:alpha="?attr/reBiliCardMetaAlpha"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:singleLine="true"

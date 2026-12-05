@@ -44,6 +44,11 @@ class SettingsKeysTest {
             "player_last_loop" to SettingsKeys.PLAYER_LAST_LOOP,
             "player_last_autonext" to SettingsKeys.PLAYER_LAST_AUTONEXT,
             "player_last_speed" to SettingsKeys.PLAYER_LAST_SPEED,
+            // 反馈 #417：合集场景单独记的循环 / 连播（记录位 + 设置项）
+            "player_last_loop_list" to SettingsKeys.PLAYER_LAST_LOOP_LIST,
+            "player_last_autonext_list" to SettingsKeys.PLAYER_LAST_AUTONEXT_LIST,
+            "player_default_loop_list" to SettingsKeys.PLAYER_DEFAULT_LOOP_LIST,
+            "player_default_autonext_list" to SettingsKeys.PLAYER_DEFAULT_AUTONEXT_LIST,
             // 自建终端服务：遥测 / 隐私同意 / 崩溃报告 / 公告
             "terminal_telemetry_enable" to SettingsKeys.TELEMETRY_ENABLE,
             "terminal_install_id" to SettingsKeys.TELEMETRY_INSTALL_ID,

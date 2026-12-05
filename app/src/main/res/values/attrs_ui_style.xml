@@ -47,4 +47,20 @@
     <attr name="reBiliLetterSpacingBodySmall" format="float" />
     <attr name="reBiliLetterSpacingLabelMedium" format="float" />
     <attr name="reBiliLetterSpacingLabelSmall" format="float" />
+
+    <!-- 字号：和字族、字距同一个理由——TextAppearance 是静态资源，覆盖层改不了同名样式。
+         六个文本角色各一个字号属性，「经典」风格下用它回到 PR #48 之前的字号
+         （卡片标题 13sp→11sp、时钟 11sp→14sp，其余不变）。
+         默认值同样是 Material 3 那套（= 各样式当前字号），写在 Base.Theme.BiliTerminal 里。 -->
+    <attr name="reBiliTextSizePageTitle" format="dimension" />
+    <attr name="reBiliTextSizePageClock" format="dimension" />
+    <attr name="reBiliTextSizeBody" format="dimension" />
+    <attr name="reBiliTextSizeCardTitle" format="dimension" />
+    <attr name="reBiliTextSizeCardCaption" format="dimension" />
+    <attr name="reBiliTextSizeSegmentedLabel" format="dimension" />
+
+    <!-- 卡片次要信息行（观看数 + UP 名）的整体透明度：PR #48 之前这两行外层写着
+         android:alpha="0.7"，Material 3 把同一层级改成了不透明的次要色。
+         经典风格把它还回去（布局与页面代码一律不动，只换属性值）。 -->
+    <attr name="reBiliCardMetaAlpha" format="float" />
 </resources>

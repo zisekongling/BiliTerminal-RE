@@ -102,6 +102,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.feedback.FeedbackDetailActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.feedback.FeedbackStatsActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".tutorial.TutorialPagerActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.AnnouncementsActivity" android:exported="true" android:permission="android.permission.DUMP"
@@ -191,6 +193,8 @@
         <activity android:name=".activity.video.QualityChooserActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.video.BangumiCacheActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity android:name=".activity.video.MultiPageCacheActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.SettingQualityActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />

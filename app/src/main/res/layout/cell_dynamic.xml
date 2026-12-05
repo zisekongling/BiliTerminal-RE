@@ -36,6 +36,7 @@
     <TextView
         android:id="@+id/pubdate"
         android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+        android:alpha="?attr/reBiliCardMetaAlpha"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="6dp"

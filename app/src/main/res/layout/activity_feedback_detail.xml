@@ -168,10 +168,11 @@
 
             </LinearLayout>
 
-            <!-- 「追加说明」入口（26.10.16 新增）。
+            <!-- 「追加说明」入口（26.10.16 新增，26.12.05 改为跳发送页）。
                  做成卡片而不是底部按钮：本页主体已经全是卡片，异形按钮会显得「不属于这一列」
                  （同一个教训在反馈页的勾选框上吃过一次）。
-                 输入走 TerminalDialog.input() 弹窗，不在这里内嵌输入框 —— 键盘会顶掉半屏。 -->
+                 点它跳评论区的发送页（带图、带换行都在那边），本页不再内嵌输入框 ——
+                 手表上键盘会顶掉半屏，长文和配图在专用页面里才写得下去。 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/add_note_card"
                 android:layout_width="match_parent"
@@ -199,26 +200,6 @@
                         android:text="@string/text_activityfeedbackdetail_01"
                         android:textSize="11sp" />
 
-                    <!-- 追加说明可以带图（26.11.27 新增）：这一行只在服务端开着图片上传时出现。
-                         点它挑图，点下面的缩略图移除（缩略图是「待发送」，不是「已发送」，所以不点开看大图）。 -->
-                    <TextView
-                        android:id="@+id/note_image_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        tools:text="附图（0/3）"
-                        tools:visibility="visible" />
-
-                    <LinearLayout
-                        android:id="@+id/note_image_row"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:orientation="horizontal"
-                        android:visibility="gone" />
 
                 </LinearLayout>
 

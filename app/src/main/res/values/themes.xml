@@ -127,6 +127,13 @@
         <item name="reBiliLetterSpacingBodySmall">0.03333333</item>
         <item name="reBiliLetterSpacingLabelMedium">0.04166667</item>
         <item name="reBiliLetterSpacingLabelSmall">0.04545455</item>
+        <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_caption</item>
+        <item name="reBiliTextSizeBody">@dimen/text_body</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_subtitle</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/text_body</item>
+        <item name="reBiliCardMetaAlpha">1.0</item>
     </style>
 
     <style name="Theme.NoSwipe" parent="Theme.ReBili.NoSwipe">
@@ -910,6 +917,13 @@
         <item name="reBiliLetterSpacingBodySmall">0.03333333</item>
         <item name="reBiliLetterSpacingLabelMedium">0.04166667</item>
         <item name="reBiliLetterSpacingLabelSmall">0.04545455</item>
+        <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_caption</item>
+        <item name="reBiliTextSizeBody">@dimen/text_body</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_subtitle</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/text_body</item>
+        <item name="reBiliCardMetaAlpha">1.0</item>
     </style>
 
     <style name="ThemeOverlay.BiliClient.Dialog" parent="ThemeOverlay.ReBili.TextDefaults">

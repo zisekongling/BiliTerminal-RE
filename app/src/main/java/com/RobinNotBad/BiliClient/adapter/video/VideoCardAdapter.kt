@@ -19,7 +19,7 @@ import com.RobinNotBad.BiliClient.util.view.TopRowOffsetPolicy
 class VideoCardAdapter(
     val context: Context,
     val videoCardList: List<VideoCard>
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+) : SelectionAdapter<RecyclerView.ViewHolder>() {
 
     var longClickListener: OnItemLongClickListener? = null
     /** 自定义点击监听器，如果设置了则覆盖默认的视频详情页跳转行为 */
@@ -45,12 +45,6 @@ class VideoCardAdapter(
      * 这些列表屏蔽了也改变不了什么，给个按钮只会误导。
      */
     var onBlockAuthor: ((VideoCard) -> Unit)? = null
-
-    /**
-     * 多选模式：进入后列表项可以勾选/取消（收藏夹多选删除用）。
-     * 勾选状态由页面持有，这里只按 [selectedAids] 画样式。
-     */
-    var selectionMode: Boolean = false
 
     /** 已勾选的 aid 集合（页面持有同一个引用） */
     var selectedAids: MutableSet<Long> = HashSet()

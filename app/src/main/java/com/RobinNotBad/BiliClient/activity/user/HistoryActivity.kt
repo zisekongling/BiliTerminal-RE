@@ -2,7 +2,6 @@ package com.RobinNotBad.BiliClient.activity.user
 
 import com.RobinNotBad.BiliClient.util.UiText
 
-import android.graphics.Typeface
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -21,13 +20,14 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FavoriteSearchPolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
 
 /**
  * 观看记录页。
  *
  * <p>批次 1 起，长按条目不再是「长按两次删除」的隐藏手势，而是弹出菜单：
- * 「删除这条记录」/「多选删除」。多选删除用终端弹窗自己拼的勾选列表，
- * 上半屏是已加载的记录、底部是「删除已选」；一次最多删 [HistoryApi.MAX_BATCH_DELETE] 条。
+ * 「删除这条记录」/「多选删除」。多选删除走 [TerminalDialog.multiChoice] 的通用多选型
+ * （26.12.05 起；此前是本页自己拼的勾选列表），一次最多删 [HistoryApi.MAX_BATCH_DELETE] 条。
  *
  * <p>删除只复用既有的单条删除接口 [HistoryApi.deleteHistory]（批量是循环调用），
  * 没有新增任何写接口——B 站没有批量删历史的公开接口，硬造一个只会多一处不可用代码。
@@ -251,15 +251,14 @@ class HistoryActivity : RefreshListActivity() {
         }.show()
     }
 
-    // ==================== 多选删除（批次 1） ====================
+    // ==================== 多选删除 ====================
 
     /**
-     * 多选删除面板：终端弹窗的勾选列表。
+     * 多选删除面板：走 [TerminalDialog.multiChoice] 的通用多选型（26.12.05 起）。
      *
-     * <p>为什么不用系统 `AlertDialog.setMultiChoiceItems`：本工程的弹窗统一走 [TerminalDialog]
-     * （裸 `AlertDialog.Builder` 是 AGENTS.md 明令禁止的写法），而 [TerminalDialog] 目前只有
-     * 菜单/单选/确认/输入四种形态，没有多选。这里直接用它的 [TerminalDialog.Sheet] 拼一个：
-     * 行是 record，右侧 `✓` 表示已勾选，点行切换；顶部一行显示「已选 N 条」与「全选/取消全选」。
+     * <p>此前这里自己拼 [TerminalDialog.Sheet]：行、计数行、全选行、上限判定各写一份，与
+     * [com.RobinNotBad.BiliClient.util.view.MultiSelectModel] 的规则重复。现在只给条目和回调，
+     * 「已选 N 项 / 全选 / 上限」都由组件维护。
      */
     private fun showBatchDeleteDialog(initialPosition: Int) {
         // 快照：按 aid 去重、跳过脏条目、最多 MAX_BATCH_DELETE 条
@@ -270,101 +269,24 @@ class HistoryActivity : RefreshListActivity() {
         }
         // 长按的那条默认勾上，省一次点击
         val initialAid = if (initialPosition >= 0 && initialPosition < videoList.size) videoList[initialPosition].aid else 0
-        val checked = BooleanArray(snapshot.size) { index -> snapshot[index].aid == initialAid }
+        val initial = snapshot.indices.filter { snapshot[it].aid == initialAid }.toSet()
 
-        // 勾选列表可能很长（最多 100 条），按钮钉在滚动区外面，否则用户要一路划到底才能
-        // 看到「删除已选」，等于没有按钮。26.11.13 起所有弹窗的按钮都在滚动区外（无参数可传）。
-        val sheet = TerminalDialog.Sheet(this, getString(R.string.social_history_delete_title))
-
-        val countRow = sheet.addItem(
-            getString(R.string.social_history_selected_count, HistoryApi.countChecked(checked)), onClick = {}
-        )
-        // 计数行只读：撤掉点击回调与按压反馈，别让它看着像能点
-        countRow.root.setOnClickListener(null)
-        countRow.root.isClickable = false
-        countRow.root.isFocusable = false
-
-        val selectAllRow = sheet.addItem(getString(R.string.social_history_select_all), onClick = {})
-
-        val rows = ArrayList<TerminalDialog.Row>()
-        snapshot.forEach { card ->
-            rows.add(sheet.addItem(batchRowTitle(card), onClick = {}))
-        }
-
-        /** 重绘某一行：与单选同一套——选中「主色 + 加粗 + 右侧 ✓」，未选中常态色（反馈 #265）。 */
-        fun paintRow(index: Int) {
-            val row = rows[index]
-            val on = checked[index]
-            row.text.setTextColor(if (on) sheet.primaryColor() else sheet.onSurfaceColor())
-            row.text.setTypeface(row.text.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
-            row.state.text = if (on) TerminalDialog.GLYPH_CHECK else ""
-        }
-
-        /** 重绘全部：行状态 + 计数 + 全选按钮文案。 */
-        fun refresh() {
-            for (i in rows.indices) paintRow(i)
-            val count = HistoryApi.countChecked(checked)
-            countRow.text.text = getString(R.string.social_history_selected_count, count)
-            selectAllRow.text.text = getString(
-                if (HistoryApi.isAllSelected(checked)) R.string.social_history_deselect_all
-                else R.string.social_history_select_all
-            )
-        }
-
-        /** 切换单行：超上限时不动（提示由调用方在本函数里弹）。 */
-        fun toggle(index: Int) {
-            if (!checked[index] && HistoryApi.exceedsBatchLimit(HistoryApi.countChecked(checked) + 1)) {
-                MsgUtil.showMsg(getString(R.string.social_history_batch_limit, HistoryApi.MAX_BATCH_DELETE))
-                return
+        TerminalDialog.multiChoice(
+            context = this,
+            title = getString(R.string.social_history_delete_title),
+            items = snapshot.map { card -> MultiSelectItem(batchRowTitle(card), tag = card) },
+            limit = HistoryApi.MAX_BATCH_DELETE,
+            initialChecked = initial,
+            confirmText = getString(R.string.social_history_delete_selected),
+            cancelText = getString(R.string.btn_cancel),
+            confirmIsDanger = true,
+            hint = getString(R.string.social_history_batch_hint),
+            onLimitReached = { max -> MsgUtil.showMsg(getString(R.string.social_history_batch_limit, max)) },
+            onEmptyConfirm = { MsgUtil.showMsg(getString(R.string.social_history_batch_empty)) },
+            onConfirm = { picked ->
+                confirmDeleteBatch(picked.mapNotNull { it.tag as? VideoCard }.map { it.aid })
             }
-            checked[index] = !checked[index]
-            refresh()
-        }
-
-        /** 全选/取消全选：全选时也只勾到上限，剩下的留给下一批。 */
-        fun toggleAll() {
-            val target = !HistoryApi.isAllSelected(checked)
-            var selected = 0
-            for (i in checked.indices) {
-                if (!target) {
-                    checked[i] = false
-                } else {
-                    if (selected >= HistoryApi.MAX_BATCH_DELETE) {
-                        checked[i] = false
-                    } else {
-                        checked[i] = true
-                        selected++
-                    }
-                }
-            }
-            refresh()
-            if (target && snapshot.size > HistoryApi.MAX_BATCH_DELETE) {
-                MsgUtil.showMsg(getString(R.string.social_history_batch_limit, HistoryApi.MAX_BATCH_DELETE))
-            }
-        }
-
-        // 行点击在函数都就绪后再挂，避免闭包捕获到未初始化的局部函数
-        rows.forEachIndexed { index, row -> row.root.setOnClickListener { toggle(index) } }
-        selectAllRow.root.setOnClickListener { toggleAll() }
-
-        sheet.addButton(getString(R.string.btn_cancel), sheet.secondaryColor()) {
-            sheet.dialog.dismiss()
-        }
-        sheet.addButton(getString(R.string.social_history_delete_selected), sheet.errorColor()) {
-            val aids = HistoryApi.collectSelectedAids(snapshot, checked)
-            if (aids.isEmpty()) {
-                // 一条没勾就不关窗：关掉再重选更烦
-                MsgUtil.showMsg(getString(R.string.social_history_batch_empty))
-                return@addButton
-            }
-            sheet.dialog.dismiss()
-            confirmDeleteBatch(aids)
-        }
-
-        refresh()
-        sheet.setHint(getString(R.string.social_history_batch_hint))
-        sheet.prepareLayout()
-        sheet.dialog.show()
+        ).show()
     }
 
     /** 多选条目太长会把表盘整屏占满，按 40 字截断（只是展示，删除仍按 aid）。 */

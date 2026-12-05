@@ -1059,6 +1059,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private var isVirtualCollectionMode: Boolean = false
 
+    /**
+     * 本次是否「列表场景」（收藏夹虚拟合集 / 缓存文件夹虚拟合集，反馈 #417）。
+     *
+     * 列表场景的循环与连播单独记一份「上次值」，不污染单视频播放的那份。只在 getExtras()
+     * 里按 Intent 定一次：播放器内部再进的合集层 / 分P层不改变它（那属于单条视频内部的事）。
+     */
+    private var isListScene: Boolean = false
+
     /** 当前播放列表对应的真实合集 id（`ugc_season.id`）；0 = 不是合集。见 [syncToCollection]。 */
     private var collectionId: Long = 0L
 
@@ -1523,7 +1531,37 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             ?: PlaySessionStore.queueToken()
         rebuildQueueFromPlaylist(detectQueueSource(), currentPageIndex)
 
+        // 反馈 #417：列表场景的循环 / 连播各记一份「上次值」，与单视频播放分开
+        isListScene = PlayerDefaults.isListScene(isVirtualCollectionMode, localPlaylist != null)
+
         return true
+    }
+
+    /**
+     * 读「上次值」：列表场景优先用列表那份，没写过则回落到全局那份；其余场景只用全局那份。
+     *
+     * 反馈 #417 之前只有一个全局记录位，在收藏夹合集里关掉循环，会把单视频播放的初值一起带过去。
+     */
+    private fun sceneLastUsed(globalKey: String, listKey: String): Boolean {
+        val globalLastUsed = SharedPreferencesUtil.getBoolean(globalKey, false)
+        if (!isListScene) return globalLastUsed
+        val listLastUsed =
+            if (SharedPreferencesUtil.contains(listKey)) SharedPreferencesUtil.getBoolean(listKey, false) else null
+        return PlayerDefaults.resolveSceneLastUsed(globalLastUsed, listLastUsed)
+    }
+
+    /** 写「上次值」：列表场景写列表那份，其余写全局那份，两套互不影响。 */
+    private fun rememberSceneLastUsed(globalKey: String, listKey: String, value: Boolean) {
+        SharedPreferencesUtil.putBoolean(PlayerDefaults.lastUsedKey(isListScene, globalKey, listKey), value)
+    }
+
+    /**
+     * 读「模式」：列表场景看合集专属那两项（反馈 #417），没设过或选了「跟随单视频」就回落全局模式；
+     * 其余场景只用全局模式。
+     */
+    private fun sceneMode(globalMode: String, listKey: String): String {
+        if (!isListScene) return globalMode
+        return PlayerDefaults.resolveSceneMode(globalMode, SharedPreferencesUtil.getString(listKey, ""))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1623,14 +1661,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         // 「播放默认值」：开/关直接决定，沿用上次读 PLAYER_LAST_*；lastUsed 的默认值取各功能的
         // 原默认值（循环/听视频原本都是 false），于是"选了沿用上次但还没有历史"时行为与改造前一致。
+        // 反馈 #417 起，「合集：循环播放 / 合集：自动连播」两项还能把列表场景单独定死，
+        // 它们没设过或选了「跟随单视频」时回落下面这两个全局模式。
         // 旧开关（player_loop / player_audio_only）只用来迁移默认模式，保证升级后行为不变。
+        val globalLoopMode = SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_DEFAULT_LOOP,
+            if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON else SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+        )
+        val globalAutoNextMode = SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_DEFAULT_AUTONEXT, SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+        )
         loop_enabled = PlayerDefaults.resolveTriState(
-            SharedPreferencesUtil.getString(
-                SettingsKeys.PLAYER_DEFAULT_LOOP,
-                if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
-                    SettingsKeys.PLAYER_DEFAULT_MODE_ON else SettingsKeys.PLAYER_DEFAULT_MODE_OFF
-            ),
-            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_LOOP, false)
+            sceneMode(globalLoopMode, SettingsKeys.PLAYER_DEFAULT_LOOP_LIST),
+            // 反馈 #417：列表场景用列表那份「上次值」，与单视频播放分开
+            sceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST)
         )
         isAudioOnlyMode = PlayerDefaults.resolveTriState(
             SharedPreferencesUtil.getString(
@@ -1641,8 +1686,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, false)
         )
         auto_next_enabled = PlayerDefaults.resolveTriState(
-            SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_AUTONEXT, SettingsKeys.PLAYER_DEFAULT_MODE_OFF),
-            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_AUTONEXT, false)
+            sceneMode(globalAutoNextMode, SettingsKeys.PLAYER_DEFAULT_AUTONEXT_LIST),
+            // 反馈 #417：同上，列表场景单独记一份
+            sceneLastUsed(SettingsKeys.PLAYER_LAST_AUTONEXT, SettingsKeys.PLAYER_LAST_AUTONEXT_LIST)
         )
         isLocalAudioFile = intent.getBooleanExtra("audio_only", false)
         audioTrackUrl = intent.getStringExtra("audio_track_url")
@@ -2977,6 +3023,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 updateMediaSessionPlaybackState()
             }
             MsgUtil.showMsg(getString(R.string.player_sleep_timer_fired))
+            // 到点后的去向与上游一致：听视频只暂停、播放队列留着（睡着后再点开继续还在原处）；
+            // 看视频则直接离开播放页——否则人已经睡了，屏幕还停在播放器上耗电。
+            // finish() 内部会先 pause 再上报进度，锁定期间被拦下时也已经停声。
+            if (!isAudioOnlyMode) finish()
         }
         sleepTimerRunnable = task
         mainHandler?.postDelayed(task, minutes * 60_000L)
@@ -3289,9 +3339,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
-     * 原生库不可用时的统一降级：提示 + 退出播放页。
+     * 原生库不可用时的统一降级：提示 + 尽量把视频交给外部播放器 + 退出播放页。
      *
-     * 本项目没有系统播放器回落能力（ijk 是唯一内核），所以不做"降级播放"，只做可靠退出。
+     * 内部内核（ijk）是本项目唯一的播放内核，装到「只带 32 位播放器组件」的包里必然失败
+     * （判据见 [PlayerCompatPolicy.shouldUsePlatformMediaPlayer]）。这时比「只报错就退出」更好的
+     * 做法是把已经取到的直链交给用户自己选好的外部播放器（MTV / 凉腕），视频至少还能看；
+     * 没选外部播放器（用的是内置、或在选择页）才退回纯退出。
+     *
      * 诊断信息（ABI、库目录、每个 .so 的存在/可读/大小）已由 [IjkNativeLibs] 写日志并按需上报。
      *
      * 提示用 Toast 而不是 `MsgUtil.showMsgLong`：SnackEvent 走 EventBus sticky，而本页在
@@ -3301,8 +3355,39 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun bailOnNativeFailure() {
         Logu.e("PlayerActivity", "原生播放库不可用，无法创建播放器，退出播放页")
-        MsgUtil.toastLong(IjkNativeLibs.failureText(this))
+        val failure = IjkNativeLibs.failureText(this)
+        // 外部播放器只在用户确实选了外部播放器时才有出口：内置内核失败还按"内置"去跳会原地打转。
+        // 直链还没取到就没有可交出去的东西，直接走纯退出。
+        val external = if (video_url.isNullOrEmpty()) null
+        else runCatching { PlayerApi.buildExternalPlayerIntent(buildFallbackPlayerData()) }.getOrNull()
+        if (external != null) {
+            MsgUtil.toastLong(failure + "\n" + getString(R.string.msg_player_native_failed_external))
+            startActivity(external)
+            finish()
+            return
+        }
+        MsgUtil.toastLong(failure)
         finish()
+    }
+
+    /**
+     * 失败降级用的最小 PlayerData：外部播放器只认直链、标题、进度这几项。
+     *
+     * 播放页没有留着原始的 PlayerData（各入口都是取完字段就丢），这里按字段重建一份，
+     * 只为把已取到的流交给外部播放器，不代表完整播放上下文。
+     */
+    private fun buildFallbackPlayerData(): PlayerData {
+        val data = PlayerData()
+        data.aid = aid
+        data.cid = cid
+        data.title = playerTitleRaw
+        data.mid = mid
+        data.uploaderMid = uploaderMid
+        data.qn = currentQuality
+        data.videoUrl = video_url
+        data.danmakuUrl = danmaku_url
+        data.progress = video_now
+        return data
     }
 
     private fun setDisplay() {
@@ -9796,8 +9881,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun toggleAutoNext() {
         auto_next_enabled = !auto_next_enabled
         updateAutoNextButton()
-        // 「播放默认值 → 自动连播 = 沿用上次」的记录位
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUTONEXT, auto_next_enabled)
+        // 「播放默认值 → 自动连播 = 沿用上次」的记录位（列表场景记在列表那份，反馈 #417）
+        rememberSceneLastUsed(
+            SettingsKeys.PLAYER_LAST_AUTONEXT,
+            SettingsKeys.PLAYER_LAST_AUTONEXT_LIST,
+            auto_next_enabled
+        )
         MsgUtil.showMsg(if (auto_next_enabled) UiText.of("已开启自动连播") else UiText.of("已关闭自动连播"))
     }
 
@@ -10595,8 +10684,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             btn_loop.setOnClickListener {
                 btn_loop.setImageResource(if (loop_enabled) R.mipmap.loopoff else R.mipmap.loopon)
                 loop_enabled = !loop_enabled
-                // 「播放默认值 → 循环播放 = 沿用上次」的记录位
-                SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_LOOP, loop_enabled)
+                // 「播放默认值 → 循环播放 = 沿用上次」的记录位（列表场景记在列表那份，反馈 #417）
+                rememberSceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST, loop_enabled)
             }
             btn_loop.visibility = View.VISIBLE
 
