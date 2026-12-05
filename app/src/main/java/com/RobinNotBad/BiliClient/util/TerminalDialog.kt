@@ -32,6 +32,10 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.DialogSizing
+import com.RobinNotBad.BiliClient.util.view.MultiSelectGroup
+import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
+import com.RobinNotBad.BiliClient.util.view.MultiSelectModel
+import com.RobinNotBad.BiliClient.util.view.ToggleResult
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 
 /**
@@ -176,6 +180,296 @@ object TerminalDialog {
         }
         sheet.paintSelection(checked.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
         sheet.setHint(UiText.of("点空白处取消"))
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
+    /** 分组多选时每组要记的界面状态：组头行、「全选本组」行、折叠时要一起藏起来的行。 */
+    private class GroupUi(
+        val indices: IntArray,
+        val selectableTotal: Int,
+        var collapsed: Boolean,
+        var header: Row? = null,
+        var groupAllRow: Row? = null,
+        val hideOnCollapse: MutableList<View> = ArrayList()
+    )
+
+    /**
+     * 多选型（扁平）：勾选列表 + 顶部「已选 N 项」计数行 + 「全选/取消全选」行 + 底部按钮。
+     *
+     * <h3>为什么要有这一型</h3>
+     * 26.12.05 之前「勾选列表」在各页面手写：`HistoryActivity` 的批量删除自己拼 `Sheet`、自己维护
+     * `BooleanArray`、自己算全选、自己挡上限。同一种交互写了多份，口径各不相同（比如「全选」在
+     * 有条目因上限没勾上时该显示「取消全选」还是「全选」）。状态收进 [MultiSelectModel]，
+     * 界面只读状态，调用方只需要给条目和回调。
+     *
+     * <h3>交互</h3>
+     * 点条目切换勾选；计数行只读；「全选」行按 [MultiSelectModel.allSelected] 在「全选 / 取消全选」
+     * 之间切换；勾到 [limit] 再点会回调 [onLimitReached]；确认时一条没勾会回调 [onEmptyConfirm]
+     * 且**不关窗**（关掉再重选更烦）。
+     *
+     * @param title          标题；null 或空则不显示标题行
+     * @param items          条目，顺序保持调用方给的顺序
+     * @param limit          上限，<=0 表示不限；列表比上限长时全选只勾到上限
+     * @param initialChecked 初始勾选下标（按 [items] 下标），超出上限的部分静默忽略
+     * @param confirmText    确认按钮文字
+     * @param cancelText     取消按钮文字；传 null 则不放取消按钮
+     * @param confirmIsDanger true 时确认按钮用危险色（删除类操作用）
+     * @param hint           底部提示行；null 用通用提示
+     * @param onLimitReached 触到上限时的提示回调（参数是上限值）；null 时组件自己把提示行换成上限说明
+     * @param onEmptyConfirm 一条没勾就点确认时的回调
+     * @param onConfirm      确认回调，参数是勾中的条目（升序，与 [items] 顺序一致）
+     */
+    fun multiChoice(
+        context: Context,
+        title: String? = null,
+        items: List<MultiSelectItem>,
+        limit: Int = 0,
+        initialChecked: Set<Int> = emptySet(),
+        confirmText: String = UiText.of("确定"),
+        cancelText: String? = UiText.of("取消"),
+        confirmIsDanger: Boolean = false,
+        hint: String? = null,
+        onLimitReached: ((Int) -> Unit)? = null,
+        onEmptyConfirm: (() -> Unit)? = null,
+        onConfirm: (List<MultiSelectItem>) -> Unit
+    ): AlertDialog = buildMultiChoice(
+        context = context,
+        title = title,
+        groups = listOf(MultiSelectGroup(title = null, items = items, expanded = true)),
+        limit = limit,
+        initialChecked = initialChecked,
+        confirmText = confirmText,
+        cancelText = cancelText,
+        confirmIsDanger = confirmIsDanger,
+        hint = hint,
+        onLimitReached = onLimitReached,
+        onEmptyConfirm = onEmptyConfirm,
+        onConfirm = onConfirm
+    )
+
+    /**
+     * 多选型（分组）：在 [multiChoice] 之上加「组头可折叠」与「全选本组 / 取消本组」。
+     *
+     * 番剧选集 / 缓存选集那两处是同一形态：几十集按季分成几组，用户既要「一次勾完这一季」，
+     * 也要把不看的季折起来（300×300 表盘一屏只装得下三四行，不折叠就得一路划）。
+     *
+     * 组头右侧显示「展开 / 收起」，标题里带「已选 3/12」；[MultiSelectGroup.title] 为 null 的组
+     * 不画组头，也就没有「全选本组」这一行（只有一个组时就是扁平形态，直接用 [multiChoice]）。
+     *
+     * @param groups           分组，组内条目按给定顺序排列
+     * @param initialChecked   初始勾选下标（把所有组的条目按顺序拼成一个数组后的下标）
+     * @param startExpanded    是否初始全部展开；默认全部收起，由调用方按场景决定
+     * @param onConfirm        确认回调，参数是勾中的条目（按拼接顺序升序）
+     */
+    fun multiGroupChoice(
+        context: Context,
+        title: String? = null,
+        groups: List<MultiSelectGroup>,
+        limit: Int = 0,
+        initialChecked: Set<Int> = emptySet(),
+        startExpanded: Boolean = false,
+        confirmText: String = UiText.of("确定"),
+        cancelText: String? = UiText.of("取消"),
+        confirmIsDanger: Boolean = false,
+        hint: String? = null,
+        onLimitReached: ((Int) -> Unit)? = null,
+        onEmptyConfirm: (() -> Unit)? = null,
+        onConfirm: (List<MultiSelectItem>) -> Unit
+    ): AlertDialog = buildMultiChoice(
+        context = context,
+        title = title,
+        groups = if (startExpanded) groups.map { MultiSelectGroup(it.title, it.items, true) } else groups,
+        limit = limit,
+        initialChecked = initialChecked,
+        confirmText = confirmText,
+        cancelText = cancelText,
+        confirmIsDanger = confirmIsDanger,
+        hint = hint,
+        onLimitReached = onLimitReached,
+        onEmptyConfirm = onEmptyConfirm,
+        onConfirm = onConfirm
+    )
+
+    /** [multiChoice] 与 [multiGroupChoice] 的公共实现：扁平与分组只在「有没有组头行」上不同。 */
+    private fun buildMultiChoice(
+        context: Context,
+        title: String?,
+        groups: List<MultiSelectGroup>,
+        limit: Int,
+        initialChecked: Set<Int>,
+        confirmText: String,
+        cancelText: String?,
+        confirmIsDanger: Boolean,
+        hint: String?,
+        onLimitReached: ((Int) -> Unit)?,
+        onEmptyConfirm: (() -> Unit)?,
+        onConfirm: (List<MultiSelectItem>) -> Unit
+    ): AlertDialog {
+        val sheet = Sheet(context, title)
+
+        // 扁平化：组内条目按组的顺序拼成一个数组，界面和状态机都按这个下标走
+        val flat = ArrayList<MultiSelectItem>()
+        val ranges = ArrayList<IntArray>(groups.size)
+        groups.forEach { group ->
+            val start = flat.size
+            flat.addAll(group.items)
+            ranges.add(IntArray(group.items.size) { start + it })
+        }
+        if (flat.isEmpty()) {
+            // 空列表不该走到这里（调用方都先判过），真走到了也别给一个点不动的空窗
+            sheet.addMessage(context.getString(R.string.dialog_multi_empty_list))
+            sheet.prepareLayout()
+            return sheet.dialog
+        }
+
+        val model = MultiSelectModel(BooleanArray(flat.size) { flat[it].selectable }, limit)
+        initialChecked.forEach { model.setChecked(it, true) }
+
+        val countRow = sheet.addItem("", onClick = {})
+        val allRow = sheet.addItem("", onClick = {})
+        val groupUi = ArrayList<GroupUi>(groups.size)
+        val itemRows = arrayOfNulls<Row>(flat.size)
+
+        /** 上限提示：调用方给了回调就交给它（它能带业务措辞），没给就把提示行换成上限说明，别静默失败。 */
+        fun warnLimit() {
+            val cap = model.cap
+            if (onLimitReached != null) onLimitReached.invoke(cap)
+            else sheet.setHint(context.getString(R.string.dialog_multi_limit_reached, cap))
+        }
+
+        /** 重绘某一条：与单选同一套——选中「主色 + 加粗 + 右侧 ✓」，未选中常态色（反馈 #265）。 */
+        fun paintItem(index: Int) {
+            val row = itemRows[index] ?: return
+            val item = flat[index]
+            if (!item.selectable) {
+                row.text.setTextColor(sheet.secondaryColor())
+                row.text.setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
+                row.state.setTextColor(sheet.secondaryColor())
+                row.state.text = item.state ?: ""
+                return
+            }
+            val on = model.isChecked(index)
+            row.text.setTextColor(if (on) sheet.primaryColor() else sheet.onSurfaceColor())
+            row.text.setTypeface(Typeface.DEFAULT, if (on) Typeface.BOLD else Typeface.NORMAL)
+            row.state.setTextColor(if (on) sheet.primaryColor() else sheet.secondaryColor())
+            row.state.text = if (on) GLYPH_CHECK else (item.state ?: "")
+        }
+
+        /** 重绘全部：条目状态 + 计数行 + 全选行 + 每组的组头与「全选本组」。 */
+        fun refresh() {
+            for (i in flat.indices) paintItem(i)
+            countRow.text.text = context.getString(R.string.dialog_multi_selected, model.count())
+            allRow.text.text = context.getString(
+                if (model.allSelected()) R.string.dialog_multi_deselect_all else R.string.btn_select_all
+            )
+            groups.forEachIndexed { gi, group ->
+                val ui = groupUi[gi]
+                val header = ui.header
+                val groupTitle = group.title
+                if (header != null && groupTitle != null) {
+                    header.text.text = context.getString(
+                        R.string.dialog_multi_group_title,
+                        groupTitle,
+                        model.countIn(ui.indices),
+                        ui.selectableTotal
+                    )
+                    header.state.text = context.getString(
+                        if (ui.collapsed) R.string.dialog_multi_expand else R.string.dialog_multi_collapse
+                    )
+                }
+                ui.groupAllRow?.text?.text = context.getString(
+                    if (model.groupAllSelected(ui.indices)) R.string.dialog_multi_group_clear
+                    else R.string.dialog_multi_group_select
+                )
+            }
+        }
+
+        countRow.text.setTextColor(sheet.secondaryColor())
+        sheet.makeReadOnly(countRow)
+
+        allRow.root.setOnClickListener {
+            if (model.toggleAll()) warnLimit()
+            refresh()
+        }
+
+        groups.forEachIndexed { gi, group ->
+            val indices = ranges[gi]
+            val ui = GroupUi(
+                indices = indices,
+                selectableTotal = indices.count { model.isSelectable(it) },
+                collapsed = !group.expanded
+            )
+            groupUi.add(ui)
+
+            val groupTitle = group.title
+            if (groupTitle != null) {
+                val header = sheet.addItem(groupTitle, onClick = {})
+                header.text.setTextColor(sheet.secondaryColor())
+                ui.header = header
+                header.root.setOnClickListener {
+                    ui.collapsed = !ui.collapsed
+                    ui.hideOnCollapse.forEach { view ->
+                        view.visibility = if (ui.collapsed) View.GONE else View.VISIBLE
+                    }
+                    refresh()
+                    // 折叠后可见行变少：GONE 的行不计入 measure，高度预算必须重算一次
+                    sheet.prepareLayout()
+                }
+
+                val groupAll = sheet.addItem("", onClick = {})
+                groupAll.text.setTextColor(sheet.secondaryColor())
+                ui.groupAllRow = groupAll
+                groupAll.root.setOnClickListener {
+                    if (model.groupAllSelected(indices)) {
+                        model.clearGroup(indices)
+                    } else if (model.selectGroup(indices)) {
+                        warnLimit()
+                    }
+                    refresh()
+                }
+                ui.hideOnCollapse.add(groupAll.root)
+                if (ui.collapsed) groupAll.root.visibility = View.GONE
+            }
+
+            for (i in indices) {
+                val item = flat[i]
+                val row = sheet.addItem(item.text, onClick = {})
+                itemRows[i] = row
+                if (item.selectable) {
+                    row.root.setOnClickListener {
+                        when (model.toggle(i)) {
+                            ToggleResult.CHECKED, ToggleResult.UNCHECKED -> refresh()
+                            ToggleResult.BLOCKED -> warnLimit()
+                            ToggleResult.NOT_SELECTABLE -> Unit
+                        }
+                    }
+                } else {
+                    sheet.makeReadOnly(row)
+                }
+                ui.hideOnCollapse.add(row.root)
+                if (ui.collapsed) row.root.visibility = View.GONE
+            }
+        }
+
+        if (cancelText != null) {
+            sheet.addButton(cancelText, sheet.secondaryColor()) {
+                sheet.dialog.dismiss()
+            }
+        }
+        sheet.addButton(confirmText, if (confirmIsDanger) sheet.errorColor() else sheet.primaryColor()) {
+            val picked = model.selectedIndices()
+            if (picked.isEmpty()) {
+                // 一条没勾就不关窗：关掉再重选更烦
+                onEmptyConfirm?.invoke()
+            } else {
+                sheet.dialog.dismiss()
+                onConfirm(picked.map { flat[it] })
+            }
+        }
+
+        refresh()
+        sheet.setHint(hint ?: UiText.of("点空白处取消"))
         sheet.prepareLayout()
         return sheet.dialog
     }
@@ -764,6 +1058,13 @@ object TerminalDialog {
             container.addView(root)
             rows.add(row)
             return row
+        }
+
+        /** 只读行：撤掉点击回调与按压反馈，别让用户以为能点（计数行、说明行用）。 */
+        internal fun makeReadOnly(row: Row) {
+            row.root.setOnClickListener(null)
+            row.root.isClickable = false
+            row.root.isFocusable = false
         }
 
         /** 加一段说明文字（确认型用）。不可点、次级灰。 */

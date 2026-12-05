@@ -2400,6 +2400,18 @@
     <!-- 多选「全不选」（26.11.11，反馈 #94）：缓存页与下载列表页的多选条共用；
          「全选」复用上面那条 btn_select_all，别在这里重复定义（重复会被 AAPT 判重复资源）。 -->
     <string name="btn_unselect_all">全不选</string>
+    <!-- 通用多选弹窗（TerminalDialog.multiChoice / multiGroupChoice，26.12.05）：
+         计数行、全选行、分组折叠与「全选本组」都由组件统一出文案，调用方只给标题与条目。
+         「全选」复用上面的 btn_select_all，「取消」复用 btn_cancel，别重复定义。 -->
+    <string name="dialog_multi_selected">已选 %1$d 项</string>
+    <string name="dialog_multi_deselect_all">取消全选</string>
+    <string name="dialog_multi_group_title">%1$s · 已选 %2$d/%3$d</string>
+    <string name="dialog_multi_group_select">全选本组</string>
+    <string name="dialog_multi_group_clear">取消本组</string>
+    <string name="dialog_multi_expand">展开</string>
+    <string name="dialog_multi_collapse">收起</string>
+    <string name="dialog_multi_limit_reached">最多选 %1$d 项</string>
+    <string name="dialog_multi_empty_list">没有可选的条目</string>
     <string name="uitext_seriesinfoactivity_001">系列详情</string>
     <string name="uitext_multipageactivity_001">已在下载队列</string>
     <string name="uitext_qualitychooseractivity_004">4K 超清</string>
