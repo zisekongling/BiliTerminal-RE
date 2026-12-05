@@ -1,7 +1,6 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
 import android.content.Context
-import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,8 +9,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -37,7 +36,7 @@ import com.bumptech.glide.request.RequestOptions
  * 排序时点条目无效、长按开始拖动。`isLongPressDragEnabled = false`——拖动入口放在长按里，
  * 否则多选态长按也会被当成拖动。
  */
-class LocalFolderAdapter(private val context: Context) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+class LocalFolderAdapter(private val context: Context) : SelectionAdapter<RecyclerView.ViewHolder>() {
 
     companion object {
         private const val TYPE_CREATE = 0
@@ -60,9 +59,6 @@ class LocalFolderAdapter(private val context: Context) : RecyclerView.Adapter<Re
 
     /** 由页面挂上的 ItemTouchHelper：排序态长按要走它开始拖。 */
     var touchHelper: ItemTouchHelper? = null
-
-    var selectionMode = false
-
     /** 已选文件夹名。页面持有同一份集合，这里只读。 */
     var selectedNames: Set<String> = emptySet()
 
@@ -91,17 +87,6 @@ class LocalFolderAdapter(private val context: Context) : RecyclerView.Adapter<Re
         val index = items.indexOfFirst { it.name == name }
         if (index >= 0) notifyItemChanged(index + 1)
     }
-
-    /**
-     * 每个标题 TextView 的「常态文字色」。
-     *
-     * 多选时标题会被改成主色，退出多选要还原；不能现读 `currentTextColor`（会读到上一次留下的主色），
-     * 所以按 view 记一份。弱引用键：holder 被回收后条目自然消失，不会把 View 一直吊着。
-     */
-    private val normalLabelColors = java.util.WeakHashMap<TextView, Int>()
-
-    private fun normalColorOf(label: TextView): Int =
-        normalLabelColors.getOrPut(label) { label.currentTextColor }
 
     // ==================== Adapter 本体 ====================
 
@@ -188,24 +173,6 @@ class LocalFolderAdapter(private val context: Context) : RecyclerView.Adapter<Re
         } catch (_: Exception) {
             image.setImageDrawable(GlideUtil.placeholderDrawable(context, R.mipmap.placeholder))
         }
-    }
-
-    /**
-     * 画勾选态：与缓存页顶层文件夹多选同一套视觉（反馈 #265 起）——选中走「主色 + 加粗」，
-     * 未选中保持常态色与常规字重，**行首不加任何引导符**。
-     *
-     * 加粗走 `setTypeface(typeface, style)`：会正常触发重新测量，且传回当前 typeface
-     * 能保住布局声明的字体族（null 即默认族）。
-     */
-    private fun applySelection(label: TextView, selected: Boolean) {
-        val normal = normalColorOf(label)
-        if (!selectionMode) {
-            label.setTextColor(normal)
-            label.setTypeface(label.typeface, Typeface.NORMAL)
-            return
-        }
-        label.setTextColor(if (selected) ColorScheme.PRIMARY else normal)
-        label.setTypeface(label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
     }
 
     // ==================== 拖动排序 ====================

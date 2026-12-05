@@ -4,7 +4,6 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -18,9 +17,9 @@ import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.DownloadSection
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.formatDownloadSpeed
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
@@ -31,19 +30,15 @@ import java.util.Locale
 class DownloadAdapter(
     var context: Context,
     var downloadList: ArrayList<DownloadSection>
-) : RecyclerView.Adapter<DownloadAdapter.DownloadHolder>() {
+) : SelectionAdapter<DownloadAdapter.DownloadHolder>() {
 
     var longClickListener: OnItemLongClickListener? = null
     var clickListener: OnItemClickListener? = null
-
-    /** 多选模式：勾选/取消勾选由页面处理，这里只按下面的集合画样式。 */
-    var selectionMode: Boolean = false
-
     /** 已勾选的下载任务 id，页面持有同一个集合引用。 */
     var selectedIds: MutableSet<Long> = HashSet()
 
     /**
-     * 多选态的样式靠 [DownloadHolder.applySelection] 直接改标题文字（引导符 + 主色），
+     * 多选态的样式靠 [DownloadHolder.applySelection] 直接改标题文字（主色 + 加粗），
      * 勾选切换走 `notifyItemChanged(position)`。默认交叉淡入动画会让新旧两句标题叠着淡入淡出，
      * 手表屏小、条目又高，看上去就是拖影。关掉内容变化动画，让样式当帧生效。
      */
@@ -126,19 +121,11 @@ class DownloadAdapter(
         val progress: View = itemView.findViewById(R.id.progress)
         val speed: TextView = itemView.findViewById(R.id.text_speed)
 
-        /**
-         * 标题的「常态颜色」，进多选时标题会被改成主色，退出多选要还原，所以这里先存一份。
-         *
-         * 必须在构造时读一次：`applySelection` 里现读 `currentTextColor` 会把上一次多选
-         * 留下的主色当成常态色，一路污染下去（同 `VideoCardHolder`）。
-         */
-        private val normalTitleColor: Int = title.currentTextColor
-
         fun show(section: DownloadSection?, context: Context) {
             if (section == null) {
                 title.text = UiText.of("没有下载中的项")
                 // 复用到的 holder 可能停在多选态，占位行要把标题色也复位
-                title.setTextColor(normalTitleColor)
+                title.setTextColor(SelectionStyle.normalColorOf(title))
                 extra.text = UiText.of("点击下面继续下载喵？")
                 cover.setImageDrawable(GlideUtil.placeholderDrawable(cover.context, R.mipmap.placeholder))
                 speed.visibility = View.GONE
@@ -182,29 +169,9 @@ class DownloadAdapter(
                     .into(cover)
         }
 
-        /**
-         * 画多选态（反馈 #140 引入，26.11.25 按反馈 #265 改口径）：**不加行首引导符**，
-         * 选中只靠「主色 + 加粗」，未选中保持常态色与常规字重。
-         *
-         * 原来标题前拼 `▸`（U+25B8）/ `›`，而部分手表系统字体缺 U+25B8 字形，行首会变方块
-         * （反馈 #265「左侧有个不明字符」）；换字符只是把运气挪走，所以干脆不用字符。
-         *
-         * 加粗走 `setTypeface(typeface, style)`：会正常触发重新测量，且传回当前 typeface
-         * 能保住布局声明的字体族（null 即默认族）。
-         *
-         * 不再用 `itemView.alpha` 压暗整卡：那会把封面和进度一起弄灰，
-         * 与缓存页 / 视频列表的多选观感对不上。
-         */
+        /** 画多选态，口径统一在 [SelectionStyle]（理由见那边注释）。 */
         fun applySelection(selectionMode: Boolean, selected: Boolean) {
-            // 兜底清掉旧样式可能留下的整卡压暗
-            itemView.alpha = 1f
-            if (!selectionMode) {
-                title.setTextColor(normalTitleColor)
-                title.setTypeface(title.typeface, Typeface.NORMAL)
-                return
-            }
-            title.setTextColor(if (selected) ColorScheme.PRIMARY else normalTitleColor)
-            title.setTypeface(title.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            SelectionStyle.apply(this, title, selectionMode, selected)
         }
 
         @SuppressLint("SetTextI18n")

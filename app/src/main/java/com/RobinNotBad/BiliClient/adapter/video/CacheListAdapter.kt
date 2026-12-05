@@ -6,7 +6,6 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,8 +23,8 @@ import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoFolder
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.CacheSortOrder
+import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
@@ -68,7 +67,7 @@ import java.util.Locale
  */
 class CacheListAdapter(
     private val context: Context
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+) : SelectionAdapter<RecyclerView.ViewHolder>() {
 
     companion object {
         private const val TYPE_GOTO_DOWNLOAD = 0
@@ -184,9 +183,6 @@ class CacheListAdapter(
 
     /** 长按视频：由 Activity 弹功能菜单（更新弹幕 / 切换分辨率 / 移动文件夹 / 详情 / 删除）。 */
     var onVideoMenu: ((Int) -> Unit)? = null
-
-    /** 多选模式：打开后条目点击/长按都变成勾选，勾中项加前缀、未勾项压暗。 */
-    var selectionMode: Boolean = false
 
     /**
      * 勾中的视频，按标题记。
@@ -683,45 +679,7 @@ class CacheListAdapter(
         }
     }
 
-    /**
-     * 每个标题 / 文件夹名 TextView 的「常态文字色」。
-     *
-     * 多选时会被改成主色，退出多选要还原；不能现读 `currentTextColor`（会读到上一次留下的主色），
-     * 而这两类行各用各的 TextView（文件夹行、视频行），所以按 view 各记一份。
-     * 用弱引用键：holder 被回收后条目自然消失，不会把 View 一直吊着。
-     */
-    private val normalLabelColors = java.util.WeakHashMap<TextView, Int>()
-
-    private fun normalColorOf(label: TextView): Int =
-        normalLabelColors.getOrPut(label) { label.currentTextColor }
-
-    /**
-     * 画勾选态（反馈 #140 引入，26.11.25 按反馈 #265 改口径）：**不加任何行首引导符**，
-     * 选中只靠「主色 + 加粗」，未选中保持常态色与常规字重。
-     *
-     * 原来标题前会拼一个 `▸`（U+25B8，Geometric Shapes 区）或 `›`：部分手表系统字体没有
-     * U+25B8 的字形，行首直接变成方块——用户看到的就是「多选后左侧有个不明字符」（反馈 #265）。
-     * 换个字符只是把运气挪到别的设备上，所以干脆不用字符：不必剥前缀，也不可能有豆腐块。
-     *
-     * 加粗走 `setTypeface(typeface, style)` 而不是 `paint.isFakeBoldText`：前者会正常触发重新
-     * 测量，且把当前 typeface 传回去能保住布局里声明的字体族（为 null 时等于默认族，安全）。
-     *
-     * 不用复选框：`cell_video_local.xml` 里那个 `checkbox_select` 会把内容整体右移，
-     * 而视频列表多选是「主色 + 加粗」这一套，几个页面用同一种视觉更不容易看懵。
-     *
-     * 也不再整卡压暗：那会把封面和时长一起弄灰，暗色主题下更是糊成一片。
-     */
-    private fun applySelection(holder: RecyclerView.ViewHolder, label: TextView, selected: Boolean) {
-        val normal = normalColorOf(label)
-        holder.itemView.alpha = 1f
-        if (!selectionMode) {
-            label.setTextColor(normal)
-            label.setTypeface(label.typeface, Typeface.NORMAL)
-            return
-        }
-        label.setTextColor(if (selected) ColorScheme.PRIMARY else normal)
-        label.setTypeface(label.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-    }
+    // 勾选态的绘制统一在 SelectionStyle（口径与理由见那边注释），这里只在绑定时按集合调用。
 
     private fun playVideo(video: LocalVideo) {
         // 缓存页「点了就播」：功能一（虚拟合集）只决定播单条还是整夹连播。

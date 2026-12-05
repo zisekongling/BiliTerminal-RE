@@ -5,7 +5,6 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -30,6 +29,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.LongPressDelay
+import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -56,21 +56,12 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
     private var boundVideoCard: VideoCard? = null
     private var boundContext: Context? = null
 
-    /**
-     * 标题的「常态颜色」，进多选时标题会被改成主色，退出多选要还原，所以在这里先存一份。
-     *
-     * 必须在 init 里读一次：`applySelection` 里现读 `currentTextColor` 会把上一次多选
-     * 留下的主色当成常态色，一路污染下去。
-     */
-    private val normalTitleColor: Int
-
     init {
         title = itemView.findViewById(R.id.text_title)
         upName = itemView.findViewById(R.id.text_upname)
         viewCount = itemView.findViewById(R.id.text_viewcount)
         cover = itemView.findViewById(R.id.img_cover)
         durationText = itemView.findViewById(R.id.text_duration)
-        normalTitleColor = title.currentTextColor
     }
 
     private var longPressRunnable: Runnable? = null
@@ -184,26 +175,14 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
     }
 
     /**
-     * 多选模式下的选中样式：与 `TerminalDialog` 单/多选列表同一套视觉
-     * （26.11.25 起按反馈 #265 改口径）：选中走「主色 + 加粗」，未选中保持常态色与常规字重，
-     * 标题前不加任何引导符。
+     * 多选模式下的选中样式，口径统一在 [SelectionStyle]：选中「主色 + 加粗」、未选中回常态色与
+     * 常规字重、行首不加任何引导符、不整卡压暗（理由见那边注释）。
      *
      * 不做新控件、也不动 `cell_video_list.xml` 的 id——那些 id 是跨包事实协议
      * （见 `docs/architecture-map.md` 第 7 节），为多选再引入一个 id 不值得。
-     *
-     * 不再用 `itemView.alpha` 压暗未选中卡片（反馈 #140）：整卡压暗会把封面和 UP 名一起弄灰，
-     * 和弹窗里的多选观感对不上，暗色主题下更是糊成一片。
      */
     fun applySelection(selectionMode: Boolean, selected: Boolean) {
-        // 兜底清掉旧样式可能留下的整卡压暗，避免复用 holder 时一直灰着
-        itemView.alpha = 1f
-        if (!selectionMode) {
-            title.setTextColor(normalTitleColor)
-            title.setTypeface(title.typeface, Typeface.NORMAL)
-            return
-        }
-        title.setTextColor(if (selected) ColorScheme.PRIMARY else normalTitleColor)
-        title.setTypeface(title.typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        SelectionStyle.apply(this, title, selectionMode, selected)
     }
 
     @SuppressLint("SetTextI18n")
