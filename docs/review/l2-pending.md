@@ -1408,5 +1408,9 @@ PR #48 把卡片次要行的显式 `android:textSize="@dimen/text_caption"`（11
 - [ ] M3：同上，与经典字号一致。
 - [ ] 长 UP 名跑马灯时不切上下边。
 - [ ] 系统字体放大后不挤压封面。
+- [ ] 番剧页顶部筛选入口的文字不显得比周围大。
+- [ ] 缓存列表（本地视频）每条的副标题行不显大、不换行。
+- [ ] 设置 → 导航行右侧的说明文字与标题层次分明、不挤。
+- [ ] 文件夹里文件条目的副标题（大小/时间）不显大。
 
-**已知边界**：只改 `cell_video_list.xml`（推荐 / 热门 / 搜索等共用这套卡片）；动态卡 `cell_dynamic_video.xml` 本来就有显式 `12sp`，未动。全仓另有 29 处只写 TextAppearance、不写 textSize 的文本（22 个布局）仍是 14sp，等用户决定是否统一处理。
+**已知边界**：只改 `cell_video_list.xml`（推荐 / 热门 / 搜索等共用这套卡片）；动态卡 `cell_dynamic_video.xml` 本来就有显式 `12sp`，未动。用户选「统一补」后逐处核实：全仓 31 处 `textAppearance=CardCaption` 里真正缺字号的只有 4 处（番剧页筛选入口、文件条目副标题、设置导航说明、本地缓存副标题），已各补 `android:textSize="?attr/reBiliTextSizeCardCaption"`（即上面后 4 条勾选项）；其余 27 处本就有显式字号（25 处 12sp、2 处 11sp），PR #48 之前也是同样的字面值，未动。

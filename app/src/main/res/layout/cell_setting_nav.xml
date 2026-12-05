@@ -42,6 +42,7 @@
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/nav_desc"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
