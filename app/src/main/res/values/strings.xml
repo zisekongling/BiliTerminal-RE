@@ -1183,6 +1183,9 @@
     <string name="text_download_bangumi_added_partial">已缓存 %1$d 集，%2$d 集已在队列中</string>
     <string name="text_download_bangumi_all_queued">这些剧集都已加入缓存队列</string>
     <string name="text_download_bangumi_episode_unknown">未命名剧集</string>
+    <string name="text_download_multipage_added">已添加 %1$d 个分P到缓存队列</string>
+    <string name="text_download_multipage_added_partial">已添加 %1$d 个分P，%2$d 个已在队列中</string>
+    <string name="text_download_multipage_all_queued">这些分P都已加入缓存队列</string>
     <string name="text_download_queue_running">下载队列已在进行中</string>
     <string name="text_download_service_start_failed">启动下载服务失败，请重试</string>
     <string name="text_download_all_complete">全部下载完成</string>
@@ -3087,6 +3090,13 @@
     <string name="uitext_bangumicache_009">队列中</string>
     <string name="uitext_bangumicache_010">共 %1$d 集 · 已缓存 %2$d 集</string>
     <string name="uitext_bangumicache_011">大会员</string>
+    <!-- 多P投稿的缓存页（版式照番剧缓存页）。_001 标题；_002 全选行按钮；_003 全选行标题里的已选计数；_004 底栏点了却没勾任何P；_005 底栏左侧计数；_006 分P名为空时的兜底名 -->
+    <string name="uitext_multipagecache_001">选择要缓存的分P</string>
+    <string name="uitext_multipagecache_002">全选</string>
+    <string name="uitext_multipagecache_003">已选 %1$d/%2$d</string>
+    <string name="uitext_multipagecache_004">请先勾选要缓存的分P</string>
+    <string name="uitext_multipagecache_005">已选 %1$d / %2$d</string>
+    <string name="uitext_multipagecache_006">P%1$d</string>
     <string name="uitext_videoinfofragment_028">播放视频</string>
     <string name="uitext_videoinfofragment_029">已在下载队列\n如有异常，长按可清空文件</string>
     <string name="uitext_voteinfoactivity_014">还需选择 %1$d 项</string>

@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingPlayerChooseActivity
 import com.RobinNotBad.BiliClient.activity.user.WatchLaterActivity
 import com.RobinNotBad.BiliClient.activity.video.MultiPageActivity
+import com.RobinNotBad.BiliClient.activity.video.MultiPageCacheActivity
 import com.RobinNotBad.BiliClient.activity.video.MultiPageResumePolicy
 import com.RobinNotBad.BiliClient.activity.video.QualityChooserActivity
 import com.RobinNotBad.BiliClient.activity.video.collection.CollectionInfoActivity
@@ -1307,18 +1308,21 @@ class VideoInfoFragment : BaseFragment() {
             )
         } else {
             if (videoInfo!!.pagenames.size > 1) {
-                // 与 playClick 同理：多P下载要把当前分P数据交给 MultiPageActivity，
-                // 后台任务未就绪时 playerData 为 null，原来直接塞进去会 NullPointerException。
-                val data = playerData
-                if (data == null || data.aid != videoInfo!!.aid) {
+                // 26.12.05：多 P 的缓存入口改成番剧缓存页那套形态（清晰度只问一次、分 P 逐行勾、
+                // 一次批量入队），不再进 MultiPageActivity 的「下载模式」挨个点。
+                // 判据从 playerData 换成这份 VideoInfo：新页面要的是 title / pagenames / cids，
+                // 详情接口回来就有；播放那条路径照旧走 playerData，一点即播。
+                val info = videoInfo
+                if (info == null || info.cids.isEmpty()) {
                     MsgUtil.showMsg(UiText.of("视频信息还在加载中"))
                     return
                 }
-                val intent = Intent()
-                intent.setClass(requireContext(), MultiPageActivity::class.java)
-                    .putExtra("download", 1)
-                    .putExtra("data", data)
-                startActivity(intent)
+                // VideoInfo 同时实现了 Parcelable 与 Serializable，putExtra 会因重载歧义报错，
+                // 明确按 Parcelable 传（新页面按 getParcelableExtra 收）
+                startActivity(
+                    Intent(requireContext(), MultiPageCacheActivity::class.java)
+                        .putExtra(MultiPageCacheActivity.EXTRA_VIDEO, info as android.os.Parcelable)
+                )
             } else {
                 startActivity(Intent(requireContext(), QualityChooserActivity::class.java)
                     .putExtra("page", 0)

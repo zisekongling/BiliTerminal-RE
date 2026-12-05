@@ -17,6 +17,21 @@
 > 除 §1 外都不要通读：**先 `grep -n "关键词" docs/review/fix-progress.md` 拿到行号，再只读那一段**。行号随文件增长会漂移，对不上就用 `grep -n "^## [0-9]\."` 重新定位章节。
 
 ## 1. 当前版本状态
+
+- **26.12.05 多P 投稿的「缓存」入口改成番剧那套缓存页（改动，用户原话「当下载多p视频时，缓存页重构为番剧下载所使用的缓存页」）**：
+  - **口径（用户四选一，全选推荐项）**：改的是「缓存」入口弹出的那张分P 页，**不是**已下载缓存列表；单层平铺（清晰度行 + 全选行 + 每个P 一行），多P 没有「季」这一层，不套折叠分组；清晰度在页首统一选一次、所有勾选的P 共用；播放路径保持原样，从播放页的分P 列表点某一P 仍一点即播。
+  - **新页面**：`activity/video/MultiPageCacheActivity.kt`（复用 `layout/activity_bangumi_cache.xml` 与 `layout/cell_bangumi_cache_episode.xml`、`cell_bangumi_cache_season.xml`、`item_bangumi_cache_quality.xml`，零新布局）+ `adapter/video/MultiPageCacheAdapter.kt`（三种行 `TYPE_QUALITY = 0` / `TYPE_SELECT_ALL = 1` / `TYPE_PAGE = 2`，`HEAD_ROWS = 2`）+ `util/MultiPageCacheSelection.kt`（纯函数：可勾数 / 已选数 / 是否全选 / 全选 / 单页翻转 / 已选下标，锁住的页不参与计数）。整份 `VideoInfo` 走 `EXTRA_VIDEO` 传进来，进页面不再二次拉详情；分P 目录名由 `service/download/MultiPageCacheEntry.childNameOf(分P名, 序号, 兜底)` 生成，与下载侧共用同一个函数。
+  - **清晰度复用番剧那条「只挑不下载」**：`QualityChooserActivity` 原来判据是 `bgmEpid > 0 || pickOnly`，任何 `pickOnly` 都会走番剧固定四档兜底，投稿视频拿不到真档位；本轮新增 `EXTRA_PICK_SUBMISSION`，判据改成 `bgmEpid > 0 || (pickOnly && !pickSubmission)`，于是投稿视频也能 pick-only 走 `PlayerApi.getVideo` 取真档位，选完只 `setResult(EXTRA_PICK_QN + EXTRA_PICK_LABEL)` 回来、永不下载。页内默认档取 `NetworkPlaybackQuality.defaultQn(this)`，**只作用于这一批，不写回全局**。
+  - **状态锁定复用番剧判据**：`BangumiCacheDownloadIndex.isDownloaded(标题, 分P名)` 判「已下载」、`queuedCids()` 判「队列中」，在 `CenterThreadPool.run` 里查、回主线程 `setLockLabels()`；锁住的行走行尾状态字（复用 `uitext_bangumicache_008` / `_009`）且点不动，「全选」跳过它们；查询异常时全按可勾处理，不挡用户。
+  - **批量入队**：`service/DownloadService.kt` 新增 `startDownloadMultiPage(aid, title, cover, qn, pages, pageNames)`——先 `PageOrderStore.remember(title, pageNames)`（多P 目录排序的唯一来源，与 `PlayerApi.startDownloading` 一致），再逐页按 `aid + cid` 去重（`state != "error"` 计入已排队、`"error"` 的删行重排），`type = video_multi`、`download_type = "video"`、`audio_url` 留空（`processDownloadSection` 会按 `qn <= 64` / `> 64` 自己取流），最后一条汇总提示 + `if (added > 0) start(-1)`。**没有逐页调 `startDownload`**，否则每页弹一条「已在下载队列」。
+  - **入口与清单**：`activity/video/info/VideoInfoFragment.kt` 的多P 分支不再起 `MultiPageActivity` 的 `download=1` 模式，改为 `MultiPageCacheActivity` + `EXTRA_VIDEO`（读 `videoInfo`，`cids` 为空时提示「视频信息还在加载中」）；单P 仍走 `QualityChooserActivity`。`AndroidManifest.xml` 注册 `exported="false"` + `screenOrientation="locked"`，`app/src/debug/AndroidManifest.xml` 同步补一条开 `DUMP`（不加 `DebugActivityExportTest` 会红）。
+  - **文案**：`res/values/strings.xml` 新增 9 条——页名「选择要缓存的分P」、「全选」、「已选 %1$d/%2$d」、「请先勾选要缓存的分P」、底栏「已选 %1$d / %2$d」、分P 兜底名「P%1$d」，以及三条入队提示（全部已排队 / 已添加 N 个 / 已添加 N 个其中 M 个已在队列中）。
+  - **单测**：新增 `util/MultiPageCacheSelectionTest.kt`（14 例：计数、全选跳过锁住页、单页翻转、锁住页点不动、越界不抛、已选下标顺序）与 `service/download/MultiPageCacheEntryChildNameTest.kt`（5 例：直接取名、trim、空名按序号兜底、纯空白当空、兜底串无占位符原样返回）。
+  - **L0**：干净 worktree `outputs/worktrees/wt-multipage-cache`（分支 `feat/multipage-cache`，基线 `efd9e973`）上 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → **BUILD SUCCESSFUL in 25s**，`assembleDebug` 两个 flavor 的 Debug 包均产出；单测 **344 套件 / 3740 用例 / 0 失败 0 错误 0 跳过**（`app/build/test-results/testStandardDebugUnitTest/*.xml` 汇总，较基线多出新增两套共 19 例：`MultiPageCacheSelectionTest` 14 例、`MultiPageCacheEntryChildNameTest` 5 例）。前 3 轮红在环境与笔误（缺 `key.jks`、单测兜底串 `"P%1$d"` 里的 `$d` 被当模板变量），与本改动逻辑无关。
+  - **踩到的坑**：`model/VideoInfo.java` 同时 implements Parcelable 与 Serializable，Kotlin 里直接 `putExtra(KEY, videoInfo)` 会报 `Overload resolution ambiguity`（两个重载都匹配），必须先赋给一个 `VideoInfo` 类型的局部变量再传；另外干净 worktree 里跑 Android 构建除了 `local.properties` 还必须把 `key.jks` 一起拷过去，否则卡在 `:app:validateSigningCoexistDebug`（报 keystore not found），看着像代码错；单测里想写 `%1$d` 这种带格式位的字面量，Kotlin 里必须写成 `%1\$d`，否则 `$d` 被当模板变量、编译报 `Unresolved reference 'd'`。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BK（版式挤不挤、清晰度回填、全选与逐行勾选、两种锁定状态字、未勾选提示、重复缓存不重复排队、落盘目录结构、播放路径没变、单P 入口不变，只能上手看）。
+  - **文档**：`docs/FEATURES.md` 新增 §10.6.1；`docs/architecture-map.md` §7.27 补 26.12.05 一段（入口、pick-only 分支、锁定判据、批量入队要点）。
+
 - **26.12.05 反馈页加统计页 + 列表与详情显示反馈编号 + 追加说明改用评论区的发送页（改动，用户原话「反馈页增加新页面，用于向用户展示已经提出多少反馈，又有多少条已经解决；我的反馈页的反馈；追加说明按钮复用评论区发送组件，隐藏表情界面」）**：
   - **口径（用户拍板，5 条）**：统计入口放「我的反馈」列表底部；「已解决」只算状态「已结束」（`FeedbackState.CLOSED`，即点过「问题已解决？」）；统计页 = 三个数字（共提出 / 已解决 / 未解决）+ 按分类分布；编号 `#321` 在列表项与详情页都显示；追加说明改用发送页后，图在发送页里选（仍是最多 3 张），详情页旧的附图入口去掉。
   - **统计页**（新增 `util/FeedbackStats.kt` 纯函数 + `activity/feedback/FeedbackStatsActivity.kt` + `res/layout/activity_feedback_stats.xml` + `res/layout/feedback_stats_bar.xml`）：`FeedbackStats.summarize()` 只吃 `TerminalApi.getMyFeedback()` 的结果，`resolved` 只数 `FeedbackState.resolve(item) == CLOSED`、`unresolved` 现算，空分类归 `TerminalApi.CATEGORY_OTHER`；分类按 bug → suggestion → content → performance → other 固定顺序，未知分类排在后面按条数降序。页面在 `CenterThreadPool.run` 里重拉、不落盘，失败态点一下就重拉，`total == 0` 只留一句空态并把三数字卡与分类区一起藏掉。
@@ -30,7 +45,6 @@
   - **踩到的坑**：第一轮单测红在 `DebugActivityExportTest.kt:69`——主清单里新增的非导出页面，必须在 debug 清单里也声明成 `exported="true"` + `android:permission="android.permission.DUMP"` + `tools:replace="android:exported"`，补上即绿。以后加页面别忘这一步。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BJ（三个数字对不对得上、分类分布合计、方屏圆屏挤不挤、发送页有没有表情按钮、选 3 张图能不能发出去，只能上手看）。
   - **文档**：`docs/FEATURES.md` 20.4 补编号一条并改写追加说明与附图两条、新增 §20.5 反馈统计。
-
 
 - **26.12.05 收藏夹与缓存合集播放时单独记住循环 / 自动连播（改动，反馈 #417，用户原话「能不能把虚拟合集的循环播放设置之类的单独做一个，开了单视频循环每次歌单收藏夹听歌都忘记关循环和开连播」）**：
   - **结论先摆清**：这不是 bug。循环与连播各只有一个全局记录位（`util/SettingsKeys.kt` 的 `PLAYER_LAST_LOOP` / `PLAYER_LAST_AUTONEXT`），点循环按钮就写一次、谁看都读同一份，所以从收藏夹点进歌单会被上一次看单视频留下的「循环开」带进去——「一个开关管所有场景」的设计缺口。
