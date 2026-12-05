@@ -49,6 +49,8 @@ class FeedbackListAdapter(
             else -> 0.85f
         }
         holder.content.text = item.content
+        // 26.12.05：编号（#321）—— 用户跟开发者对话时只报这个号
+        holder.number.text = context.getString(R.string.feedback_number, item.id)
         holder.time.text = item.ctime
         // 26.11.16：开发者回复过、且用户还没看过这条之后的新回复 —— 挂一个「新回复」标签。
         // 判断只读本地水位线，不发请求（见 FeedbackUnread）。
@@ -79,6 +81,7 @@ class FeedbackListAdapter(
         val status: TextView = itemView.findViewById(R.id.status)
         val newReply: TextView = itemView.findViewById(R.id.newreply)
         val content: TextView = itemView.findViewById(R.id.content)
+        val number: TextView = itemView.findViewById(R.id.number)
         val time: TextView = itemView.findViewById(R.id.time)
     }
 }

@@ -1016,6 +1016,28 @@
     <string name="feedback_ok_no_image">已收到（没带截图），反馈编号：%1$d\n感谢你的反馈！</string>
     <!-- 详情页「追加说明」里的附图入口：只显示 n/3，点它挑图，点缩略图移除 -->
     <string name="feedback_note_image_add">附图（%1$d/%2$d）</string>
+    <!-- 26.12.05：反馈编号。用户跟开发者对话时只报「#321」，所以列表与详情页都显示同一份 -->
+    <string name="feedback_number">#%1$d</string>
+
+    <!-- 反馈追加说明：复用评论区发送页（WriteReplyActivity）当编辑器，表情与 @ 整块收起（26.12.05） -->
+    <string name="pagename_feedback_note">追加说明</string>
+    <string name="hint_feedback_note">补充复现步骤或说明…</string>
+    <string name="feedback_note_empty">说点什么，或带一张截图</string>
+
+    <!-- 反馈统计页（26.12.05）：入口在我反馈页底部，只算「已结束」为已解决 -->
+    <string name="pagename_feedback_stats">反馈统计</string>
+    <string name="feedback_stats_entry">统计</string>
+    <string name="feedback_stats_total">共提出</string>
+    <string name="feedback_stats_resolved">已解决</string>
+    <string name="feedback_stats_unresolved">未解决</string>
+    <string name="feedback_stats_unit">%1$d 条</string>
+    <string name="feedback_stats_category_row">%1$s · %2$d 条</string>
+    <string name="feedback_stats_by_category">按分类</string>
+    <string name="feedback_stats_definition">「已解决」只算状态为「已结束」的反馈</string>
+    <string name="feedback_stats_empty">还没有提交过反馈</string>
+    <string name="feedback_stats_fail">统计加载失败\n点我重试</string>
+    <string name="feedback_stats_loading">正在统计…</string>
+
 
     <!-- ==================== 匿名统计与崩溃上报（自建服务器，26.10.09 新增） ==================== -->
     <string name="setting_telemetry">匿名使用统计</string>

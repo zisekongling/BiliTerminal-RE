@@ -17,6 +17,20 @@
 > 除 §1 外都不要通读：**先 `grep -n "关键词" docs/review/fix-progress.md` 拿到行号，再只读那一段**。行号随文件增长会漂移，对不上就用 `grep -n "^## [0-9]\."` 重新定位章节。
 
 ## 1. 当前版本状态
+- **26.12.05 反馈页加统计页 + 列表与详情显示反馈编号 + 追加说明改用评论区的发送页（改动，用户原话「反馈页增加新页面，用于向用户展示已经提出多少反馈，又有多少条已经解决；我的反馈页的反馈；追加说明按钮复用评论区发送组件，隐藏表情界面」）**：
+  - **口径（用户拍板，5 条）**：统计入口放「我的反馈」列表底部；「已解决」只算状态「已结束」（`FeedbackState.CLOSED`，即点过「问题已解决？」）；统计页 = 三个数字（共提出 / 已解决 / 未解决）+ 按分类分布；编号 `#321` 在列表项与详情页都显示；追加说明改用发送页后，图在发送页里选（仍是最多 3 张），详情页旧的附图入口去掉。
+  - **统计页**（新增 `util/FeedbackStats.kt` 纯函数 + `activity/feedback/FeedbackStatsActivity.kt` + `res/layout/activity_feedback_stats.xml` + `res/layout/feedback_stats_bar.xml`）：`FeedbackStats.summarize()` 只吃 `TerminalApi.getMyFeedback()` 的结果，`resolved` 只数 `FeedbackState.resolve(item) == CLOSED`、`unresolved` 现算，空分类归 `TerminalApi.CATEGORY_OTHER`；分类按 bug → suggestion → content → performance → other 固定顺序，未知分类排在后面按条数降序。页面在 `CenterThreadPool.run` 里重拉、不落盘，失败态点一下就重拉，`total == 0` 只留一句空态并把三数字卡与分类区一起藏掉。
+  - **入口**（`activity/feedback/FeedbackListActivity.kt`）：`setupStatsBar()` 取 `swipeRefreshLayout` 的父（`activity_simple_refresh.xml` 里那个竖直 LinearLayout，末尾就是页面底部）addView 一条「统计」，点进统计页；列表为空时这条也隐藏。
+  - **编号**：`res/layout/cell_feedback_list.xml` 原来只有时间的行改成 `number` + `time` 两个 TextView（时间占 weight 1、`ellipsize=end`）；`adapter/FeedbackListAdapter.kt` 绑 `getString(R.string.feedback_number, item.id)`；`activity/feedback/FeedbackDetailActivity.kt` 的 `renderMeta()` 标题行改成「#321 · 分类 · 状态」。
+  - **追加说明改用发送页**（`activity/reply/WriteReplyActivity.kt` + `res/layout/activity_write_reply.xml`）：给同一个发送页加「反馈追加说明」模式——`EXTRA_FEEDBACK_ID` 大于 0 即生效，页名「追加说明」、hint 换成本页专用的补充说明、`emote` 与 `at` 两张卡 `GONE`、可按 `EXTRA_MAX_LENGTH` 挂 `InputFilter.LengthFilter`、进页面回填原文与已选图；图片卡改走 `FeedbackImage.MAX_COUNT` 的本地列表，并新加一行 `note_image_row` 缩略图（点某张走 `TerminalDialog.confirm` 移除）。这一页**只当编辑器、不发请求**：点发送就把文字 + 图片 uri 列表 `setResult` 回详情页。
+  - **详情页**（`activity/feedback/FeedbackDetailActivity.kt`）：原 `pickImageLauncher` / `pickedImages` / `noteImageText` / `noteImageRow` 全部删掉，改成 `noteLauncher` 收发送页结果，再走 `FeedbackImage.uploadAll` + `TerminalApi.submitFeedbackReply(data.id, text, keys)`；`res/layout/activity_feedback_detail.xml` 里旧的「附图（n/3）」行与缩略图行一并删掉。
+  - **清单**：`AndroidManifest.xml` 注册 `.activity.feedback.FeedbackStatsActivity`（`exported="false"`）；`app/src/debug/AndroidManifest.xml` 按 R8 补同名条目开 `DUMP`——**漏这一步 `DebugActivityExportTest` 会直接红**（本轮真踩到，见下）。
+  - **文案**：`res/values/strings.xml` 新增 22 条（`feedback_number` = `#%1$d`、三个页名、统计页 12 条、追加说明的空内容提示等）。
+  - **L0**：干净 worktree `outputs/worktrees/wt-fb-note` 上 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain --no-parallel --max-workers=2` → **BUILD SUCCESSFUL**；`assembleDebug` 两个 flavor 的 Debug 包均出，`testStandardDebugUnitTest` **341 套件 / 3706 用例 / 0 失败 0 错误**（新增 `FeedbackStatsTest`）。必须带 `--no-parallel --max-workers=2`：默认并行时两个 flavor 抢 daemon，会报 `Not enough memory to run compilation`（本机 32G 当时只剩 7.5G 空闲），看着像语法错其实不是。
+  - **踩到的坑**：第一轮单测红在 `DebugActivityExportTest.kt:69`——主清单里新增的非导出页面，必须在 debug 清单里也声明成 `exported="true"` + `android:permission="android.permission.DUMP"` + `tools:replace="android:exported"`，补上即绿。以后加页面别忘这一步。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BJ（三个数字对不对得上、分类分布合计、方屏圆屏挤不挤、发送页有没有表情按钮、选 3 张图能不能发出去，只能上手看）。
+  - **文档**：`docs/FEATURES.md` 20.4 补编号一条并改写追加说明与附图两条、新增 §20.5 反馈统计。
+
 
 - **26.12.05 收藏夹与缓存合集播放时单独记住循环 / 自动连播（改动，反馈 #417，用户原话「能不能把虚拟合集的循环播放设置之类的单独做一个，开了单视频循环每次歌单收藏夹听歌都忘记关循环和开连播」）**：
   - **结论先摆清**：这不是 bug。循环与连播各只有一个全局记录位（`util/SettingsKeys.kt` 的 `PLAYER_LAST_LOOP` / `PLAYER_LAST_AUTONEXT`），点循环按钮就写一次、谁看都读同一份，所以从收藏夹点进歌单会被上一次看单视频留下的「循环开」带进去——「一个开关管所有场景」的设计缺口。

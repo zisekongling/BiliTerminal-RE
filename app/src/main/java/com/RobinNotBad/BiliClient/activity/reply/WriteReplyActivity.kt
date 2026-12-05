@@ -8,8 +8,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputFilter
 import android.util.Pair
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,9 +29,13 @@ import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FeedbackImage
+import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.TextInsertion
 import com.google.android.material.card.MaterialCardView
 import org.greenrobot.eventbus.EventBus
@@ -72,6 +79,33 @@ class WriteReplyActivity : BaseActivity() {
          * 带了这个 extra（> 0）就是「写私信」，否则照旧是写评论。
          */
         const val EXTRA_PRIVATE_UID = "private_uid"
+
+        /**
+         * 反馈的「追加说明」模式：带上这条 extra 就是给反馈补充说明，不再当评论区用。
+         *
+         * 为什么复用这个页面（26.12.05 用户点名）：追加说明原来是一个 TerminalDialog 输入框，
+         * 既不能换行、也不能选图，跟评论区的发送体验差一截。这里只把页面当**编辑器**用：
+         * 文字与选好的图原样回传给调用方，提交仍由发出方页面自己做（见 RESULT_NOTE_TEXT / IMAGES）。
+         */
+        const val EXTRA_FEEDBACK_ID = "feedback_id"
+
+        /** 允许在追加说明里选图。由调用方按服务端开关决定，关着时整块图入口不露出。 */
+        const val EXTRA_ALLOW_IMAGES = "allow_images"
+
+        /** 预填正文（发送失败后重开时用，别让用户白打一遍）。 */
+        const val EXTRA_INITIAL_TEXT = "initial_text"
+
+        /** 预选图，uri 字符串数组（同上）。 */
+        const val EXTRA_INITIAL_IMAGES = "initial_images"
+
+        /** 正文长度上限，0 表示不限。 */
+        const val EXTRA_MAX_LENGTH = "max_length"
+
+        /** 回传的正文。 */
+        const val RESULT_NOTE_TEXT = "note_text"
+
+        /** 回传的图（uri 字符串数组），交给调用方自己压、自己传。 */
+        const val RESULT_NOTE_IMAGES = "note_images"
     }
 
     private lateinit var editText: EditText
@@ -83,6 +117,18 @@ class WriteReplyActivity : BaseActivity() {
     private val isPrivateMsg: Boolean
         get() = privateUid > 0L
 
+    /** 反馈 id；0 表示这个页面不是「反馈追加说明」模式。 */
+    private var feedbackId: Int = 0
+
+    /** 追加说明模式允许选图（受服务端开关控制）。 */
+    private var allowNoteImages: Boolean = false
+
+    private val isFeedbackNote: Boolean
+        get() = feedbackId > 0
+
+    /** 追加说明选好的图。这里只挑不传：压缩与上传由详情页统一做，重试链路在那边。 */
+    private val noteImages = ArrayList<String>()
+
     private val emoteLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val code = result.resultCode
         val data = result.data
@@ -93,6 +139,22 @@ class WriteReplyActivity : BaseActivity() {
 
     private val imageList = ArrayList<String>()
     private val uploadDataList = ArrayList<ReplyApi.UploadImageData>()
+
+    /**
+     * 追加说明的选图回调。与评论不同，这里**不上传**：选完只记下 uri，点发送时连同文字一起回传给详情页，
+     * 由那边走 FeedbackImage.uploadAll（压缩、限额、失败提示都在那一套里）。
+     */
+    private val noteImageLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == RESULT_OK && data != null && data.data != null) {
+            if (noteImages.size >= FeedbackImage.MAX_COUNT) {
+                MsgUtil.showMsg(getString(R.string.msg_feedback_image_limit, FeedbackImage.MAX_COUNT))
+                return@registerForActivityResult
+            }
+            noteImages.add(data.data!!.toString())
+            renderNoteImages()
+        }
+    }
 
     private val imageLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val code = result.resultCode
@@ -145,6 +207,9 @@ class WriteReplyActivity : BaseActivity() {
         }
 
         val intent = intent
+        // 追加说明模式：读登录态之后立刻取出来（上面那个 finish 没有 return，onCreate 仍会跑完，
+        // 这是历史行为，别在这里顺手改）
+        feedbackId = intent.getIntExtra(EXTRA_FEEDBACK_ID, 0)
         val oid = intent.getLongExtra("oid", 0)
         val rpid = intent.getLongExtra("rpid", 0)
         val parent = intent.getLongExtra("parent", 0)
@@ -164,6 +229,8 @@ class WriteReplyActivity : BaseActivity() {
             editText.hint = getString(R.string.hint_private_message)
         }
 
+        if (isFeedbackNote) setupFeedbackNoteMode(intent)
+
         // 手表输入法把回车当「完成 / 下一项」，打不出换行，只能靠这张卡往光标处插一个
         findViewById<android.view.View>(R.id.newline).setOnClickListener {
             TextInsertion.insertNewline(editText)
@@ -181,6 +248,11 @@ class WriteReplyActivity : BaseActivity() {
             // 私信没有 pictures 参数、也不走评论接口，整条链路都在 sendPrivate 里
             if (isPrivateMsg) {
                 sendPrivate()
+                return@setOnClickListener
+            }
+            // 追加说明不进评论发送链路：收好内容回传，由详情页提交
+            if (isFeedbackNote) {
+                submitFeedbackNote()
                 return@setOnClickListener
             }
             if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
@@ -277,12 +349,17 @@ class WriteReplyActivity : BaseActivity() {
             val business = if (isPrivateMsg) EmoteApi.BUSINESS_IM else EmoteApi.BUSINESS_REPLY
             emoteLauncher.launch(Intent(this, EmoteActivity::class.java).putExtra("from", business))
         }
+        // 追加说明不要表情（26.12.05 用户要求「隐藏表情界面」）：反馈是给开发者看的文字与截图，
+        // 表情在这里只会让正文更难读。整张卡收起来，而不是只禁点击 —— 否则留一个点了没反应的入口
+        if (isFeedbackNote) findViewById<android.view.View>(R.id.emote).visibility = android.view.View.GONE
 
         // 私信没有「评论 @」这回事；公开构建里也没有这套功能，两种情况都不露这张卡
         val atEntry = findViewById<android.view.View>(R.id.at)
         if (isPrivateMsg || !OptionalFeatures.replyMentionAvailable()) {
             atEntry.visibility = android.view.View.GONE
         } else atEntry.setOnClickListener { OptionalFeatures.pickReplyMention(this, editText) }
+        // 反馈里没有可 @ 的对象，一起收起来
+        if (isFeedbackNote) atEntry.visibility = android.view.View.GONE
 
         // 图片评论只对「一级评论」开放：B 站的楼中楼回复（root/parent 非 0）不支持 pictures 参数，
         // 传了也会被服务端忽略。早先这里的图片入口对楼中楼同样显示，用户选图、等压缩上传、
@@ -291,7 +368,18 @@ class WriteReplyActivity : BaseActivity() {
         // 私信不受这条限制——私信接口本来就带图，只是上限一张。
         val isRootCommentBox = rpid == 0L && parent == 0L
         val imageEntry = findViewById<android.view.View>(R.id.image)
-        if (!isPrivateMsg && !isRootCommentBox) {
+        if (isFeedbackNote) {
+            // 追加说明的图不在这里上传：只挑好存着，由详情页统一压缩上传（那里的重试链路是现成的）。
+            // 服务端开关关着就整块不露出入口 —— 入口在、点了却传不上去是最糟的体验
+            if (!allowNoteImages) {
+                imageEntry.visibility = android.view.View.GONE
+                imageText.visibility = android.view.View.GONE
+            } else imageEntry.setOnClickListener {
+                if (noteImages.size >= FeedbackImage.MAX_COUNT) {
+                    MsgUtil.showMsg(getString(R.string.msg_feedback_image_limit, FeedbackImage.MAX_COUNT))
+                } else noteImageLauncher.launch(ImagePickerActivity.intent(this))
+            }
+        } else if (!isPrivateMsg && !isRootCommentBox) {
             imageEntry.visibility = android.view.View.GONE
             imageText.visibility = android.view.View.GONE
         } else imageEntry.setOnClickListener {
@@ -306,6 +394,99 @@ class WriteReplyActivity : BaseActivity() {
                 imageLauncher.launch(ImagePickerActivity.intent(this))
             }
         }
+    }
+
+    /**
+     * 进入「反馈追加说明」模式：只换标题、输入提示与预填内容，发送链路整个不碰。
+     *
+     * 这个模式**不发请求**：点发送只是把正文与选好的图回传给详情页（[RESULT_NOTE_TEXT] / [RESULT_NOTE_IMAGES]），
+     * 由那边走现成的 FeedbackImage.uploadAll + TerminalApi.submitFeedbackReply。这样图的上传、压缩与失败重试
+     * 只有一套，不会因为多一个入口而分叉。
+     */
+    private fun setupFeedbackNoteMode(intent: Intent) {
+        findViewById<TextView>(R.id.pageName).setText(R.string.pagename_feedback_note)
+        editText.hint = getString(R.string.hint_feedback_note)
+        allowNoteImages = intent.getBooleanExtra(EXTRA_ALLOW_IMAGES, false)
+
+        // 长度上限来自服务端配置（0 = 不限）。过滤器要在 setText 之前装好，否则预填内容会绕过限制
+        val maxLength = intent.getIntExtra(EXTRA_MAX_LENGTH, 0)
+        if (maxLength > 0) editText.filters = arrayOf(InputFilter.LengthFilter(maxLength))
+
+        val initialText = intent.getStringExtra(EXTRA_INITIAL_TEXT).orEmpty()
+        if (initialText.isNotEmpty()) {
+            editText.setText(initialText)
+            editText.setSelection(editText.text.length)
+        }
+        intent.getStringArrayListExtra(EXTRA_INITIAL_IMAGES)?.let { noteImages.addAll(it) }
+        renderNoteImages()
+    }
+
+    /**
+     * 回传追加说明的内容并关页面。
+     *
+     * 空内容和「连图都没有」都挡下来：空追加说明发到服务端只会让开发者收到一条空白。
+     */
+    private fun submitFeedbackNote() {
+        val text = editText.text.toString().trim()
+        if (text.isEmpty() && noteImages.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.feedback_note_empty))
+            return
+        }
+        val data = Intent()
+        data.putExtra(RESULT_NOTE_TEXT, text)
+        data.putStringArrayListExtra(RESULT_NOTE_IMAGES, ArrayList(noteImages))
+        setResult(RESULT_OK, data)
+        finish()
+    }
+
+    /**
+     * 重画已选截图的缩略图行。
+     *
+     * 点缩略图是**移除**（还没发出去，用户唯一想做的就是「这张挑错了」），走确认弹窗防误触。
+     * 关掉选图开关时整块不出现 —— 留一个点了没反应的入口比没有更糟。
+     */
+    private fun renderNoteImages() {
+        val row = findViewById<LinearLayout>(R.id.note_image_row)
+        if (!allowNoteImages) {
+            imageText.visibility = android.view.View.GONE
+            row.visibility = android.view.View.GONE
+            return
+        }
+        imageText.visibility = android.view.View.VISIBLE
+        imageText.text = getString(R.string.feedback_note_image_add, noteImages.size, FeedbackImage.MAX_COUNT)
+        row.removeAllViews()
+        if (noteImages.isEmpty()) {
+            row.visibility = android.view.View.GONE
+            return
+        }
+        row.visibility = android.view.View.VISIBLE
+        val size = ToolsUtil.dp2px(48f)
+        val gap = ToolsUtil.dp2px(6f)
+        noteImages.forEachIndexed { index, uri ->
+            val thumb = ImageView(this)
+            thumb.layoutParams = LinearLayout.LayoutParams(size, size).also { it.marginEnd = gap }
+            thumb.scaleType = ImageView.ScaleType.CENTER_CROP
+            GlideUtil.request(thumb, uri, 6, 0)
+            thumb.setOnClickListener { confirmRemoveNoteImage(index) }
+            row.addView(thumb)
+        }
+    }
+
+    /** 移除一张已选截图。手表上手指粗，误触概率不低，所以走确认弹窗。 */
+    private fun confirmRemoveNoteImage(index: Int) {
+        if (index < 0 || index >= noteImages.size) return
+        TerminalDialog.confirm(
+            this,
+            getString(R.string.msg_feedback_image_remove_title),
+            getString(R.string.msg_feedback_image_remove_body),
+            onConfirm = {
+                // 弹窗是异步的，回来时集合可能已经变了，按下标再确认一次
+                if (index < noteImages.size) {
+                    noteImages.removeAt(index)
+                    renderNoteImages()
+                }
+            }
+        ).show()
     }
 
     /**

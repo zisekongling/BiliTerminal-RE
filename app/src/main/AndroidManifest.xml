@@ -199,6 +199,13 @@
             android:exported="false"
             android:label="@string/uitext_feedbackdetailactivity_002"
             android:screenOrientation="locked" />
+        <!-- 26.12.05：反馈统计页。入口是「我的反馈」列表底部的「统计」条，不出现在设置里，
+             也不需要被外部拉起，故 exported=false。 -->
+        <activity
+            android:name=".activity.feedback.FeedbackStatsActivity"
+            android:exported="false"
+            android:label="@string/pagename_feedback_stats"
+            android:screenOrientation="locked" />
         <activity
             android:name=".tutorial.TutorialPagerActivity"
             android:exported="false"

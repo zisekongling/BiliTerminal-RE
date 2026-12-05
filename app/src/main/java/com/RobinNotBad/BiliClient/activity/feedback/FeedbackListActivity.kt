@@ -5,7 +5,10 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.result.contract.ActivityResultContracts
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.FeedbackListAdapter
 import com.RobinNotBad.BiliClient.api.TerminalApi
@@ -45,6 +48,9 @@ class FeedbackListActivity : RefreshListActivity() {
     private var items: ArrayList<FeedbackItem>? = null
     private var adapter: FeedbackListAdapter? = null
 
+    /** 底部「统计」入口条（26.12.05 新增）。列表为空时隐藏：没有反馈就没有可统计的东西。 */
+    private var statsBar: View? = null
+
     private val detailLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -60,6 +66,7 @@ class FeedbackListActivity : RefreshListActivity() {
         // 空态也要能重试：空态下基类会把 recyclerView 置成 GONE，SwipeRefreshLayout 没有可滑动的
         // 子视图、下拉刷新点不动，只能靠点空态文案恢复。文案在 load() 里按需覆盖。
         setOnEmptyRetry { load() }
+        setupStatsBar()
         load()
     }
 
@@ -85,6 +92,8 @@ class FeedbackListActivity : RefreshListActivity() {
                     } else {
                         hideEmptyView()
                     }
+                    // 空列表时三个数字全是 0，底部「统计」条没有意义，直接藏起来
+                    statsBar?.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
                     items = list
                     // 26.11.16：顺手用这份列表重算「新回复」条数（设置页入口要靠它显示 N 条）
                     FeedbackUnread.refreshCount(list)
@@ -102,6 +111,24 @@ class FeedbackListActivity : RefreshListActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 在列表底部挂一条「统计」入口（26.12.05 新增）。
+     *
+     * <p>挂法照 [com.RobinNotBad.BiliClient.activity.video.local.DownloadListActivity] 的下载底部条：
+     * `activity_simple_refresh.xml` 里 swipeRefreshLayout 的父容器是个竖直 LinearLayout，
+     * 往它末尾 addView 就是页面底部，不需要 RelativeLayout.ABOVE 那套相对定位。
+     * 圆屏下也不做浮层——统计只是看一眼，不值得为它挤掉列表可视高度。
+     */
+    private fun setupStatsBar() {
+        val container = findViewById<View>(R.id.swipeRefreshLayout).parent as? ViewGroup ?: return
+        val bar = layoutInflater.inflate(R.layout.feedback_stats_bar, container, false)
+        bar.setOnClickListener {
+            startActivity(Intent(this, FeedbackStatsActivity::class.java))
+        }
+        container.addView(bar)
+        statsBar = bar
     }
 
     /** 整条（含对话）直接传给详情页，详情页不必再发一次请求。走 launcher 是为了拿结果码。 */
