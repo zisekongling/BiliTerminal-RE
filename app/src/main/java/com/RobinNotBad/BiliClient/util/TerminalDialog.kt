@@ -781,6 +781,10 @@ object TerminalDialog {
             dialog.setOnShowListener {
                 prepareLayout()
                 watchImeInsets()
+                // 打开时把正文滚回顶部（26.12.05 反馈 #421）：滚动区高度是算出来的，比内容矮时
+                // 首行会被截掉半截——截图里「第一行只剩字形下半截」就是这么来的。放在
+                // requestFocus 之前：输入型随后会把光标带回来，不会被这一句冲掉。
+                scroll.scrollTo(0, 0)
                 // 输入型：弹窗显示前 View 还没 attach，init 里那次 requestFocus 不一定生效，
                 // 表现为「弹窗出来了但键盘不弹、光标也不在框里」。
                 typingEdit?.let { edit ->
@@ -912,6 +916,7 @@ object TerminalDialog {
             // 它本身就是 #125 里「按钮的最终几何与窗口测量来自两次不同时机」的嫌疑源：
             // 现在固定行高度、滚动区自然高度、按钮行高度三者都来自同一份尺寸，没有事后改动。
             val parts = measureParts(box.width)
+            val natural = naturalScrollHeight(box.width)
             // 高度只给预算（可用高度 × 94%），上下各留一点能「点外面取消」的空白；
             // 键盘弹起时再收到键盘上沿以上（ADJUST_RESIZE 对本窗口不生效，见 budgetAboveIme）。
             val budget = DialogSizing.Frame(
@@ -925,23 +930,35 @@ object TerminalDialog {
             )
             applyPlan(
                 box.width,
-                DialogSizing.plan(budget, naturalScrollHeight(box.width), parts, box.width)
+                DialogSizing.plan(budget, natural, parts, box.width),
+                parts,
+                natural
             )
         }
 
-        private fun applyPlan(winW: Int, plan: DialogSizing.Plan) {
+        private fun applyPlan(
+            winW: Int,
+            plan: DialogSizing.Plan,
+            parts: DialogSizing.Parts,
+            natural: Int
+        ) {
             // 顺序是有意的（反馈 #125）：先把所有会改尺寸的事全做完——窗口宽度、该舍哪几行、
             // 滚动区高度、按钮行的字号与权重——最后才 `requestLayout()` + `window.setLayout()`
             // 一次落定，让视觉与命中区来自同一个测量结果。
             // 宽度**必须**落在 content 自己的 layoutParams 上：窗口是 WRAP_CONTENT，会跟着收窄。
             // 光调 `window.setLayout()` 不够 —— appcompat 会把它重置回 wrap×wrap（见 init 里的说明）。
+            // 面板高度**也由这里算定**（26.12.05 反馈 #421）：320×360 手表上出现过「面板正好收在
+            // 标题 + 正文高度、按钮区整块不见」。按钮区是纵向布局的最后一段，只要内容的最终高度比
+            // 各段之和小，被切掉的就必然是它；而窗口高度是系统按内容量的，中途任何一次测量误差
+            // （或 ROM 把内容钉成 MATCH_PARENT）都会被放大成「按钮没了」。写成确定值之后，
+            // 按钮区有多少高度是算进去的，切不掉。
+            val contentHeight = DialogSizing.contentHeight(parts, plan, natural)
             val current = content.layoutParams
             if (current is FrameLayout.LayoutParams) {
                 current.width = winW
-                current.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                current.height = contentHeight
             } else {
-                content.layoutParams =
-                    FrameLayout.LayoutParams(winW, ViewGroup.LayoutParams.WRAP_CONTENT)
+                content.layoutParams = FrameLayout.LayoutParams(winW, contentHeight)
             }
 
             if (plan.hideHint) hintView.visibility = View.GONE
@@ -954,13 +971,17 @@ object TerminalDialog {
             // 盖住下半屏），多出来的正好是**底部**：按钮区是纵向布局的最后一段，被切掉的就是
             // 后添加的确认键，用户看到的正是「只有取消、没有确定」。钉住 plan 算出的高度后，
             // 输入框的量由自身 maxLines = 6 兜底（内容再多也在框内滚动），面板永远收在预算内。
-            val target = plan.scrollHeight ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            // 滚动区高度也钉成确定值（26.12.05 反馈 #421）：面板高度既然是算定的，滚动区就按
+            // 「面板 - 固定行」给它一个视口高度。这样即便某一方量出来的内容比 natural 更高，
+            // 多出来的部分也只是在滚动区里滚动，不会把后面的按钮区挤出面板。
+            val target = plan.scrollHeight ?: natural.coerceAtLeast(0)
             scroll.layoutParams = scroll.layoutParams.apply { height = target }
 
+            // 面板高度已在上面的 layoutParams 里定稿（见 contentHeight 的说明）。
             // 尺寸全部定稿，统一重排一次并把窗口尺寸落下去。show() 之后 `setLayout()` 是有效的，
             // 窗口不会再被撑成整屏宽。
             content.requestLayout()
-            dialog.window?.setLayout(winW, ViewGroup.LayoutParams.WRAP_CONTENT)
+            dialog.window?.setLayout(winW, contentHeight)
         }
 
         /**
@@ -989,6 +1010,10 @@ object TerminalDialog {
             // 键盘高度与滚动区实际高度：查「按钮被挡」时必须能区分「面板没缩」和「预算算错」
             sb.append(" ime=").append(imeBottomPx).append(" scroll=")
                 .append(scroll.height).append('/').append(scroll.layoutParams?.height)
+            // 滚动位置与按钮区自身的高度/可见性：查「按钮不见了」时要能一眼分出
+            // 「按钮区没占位」和「按钮被排到面板外面」两种情况（反馈 #421）。
+            sb.append(" scrollY=").append(scroll.scrollY)
+            sb.append(" bar=").append(buttonBar.height).append('/').append(buttonBar.visibility)
             val rect = Rect()
             val loc = IntArray(2)
             // 遍历 [buttonViews] 而不是 buttonBar 的子 View：并排模式下按钮多包了一层横向
@@ -1028,11 +1053,17 @@ object TerminalDialog {
                 )
                 return view.measuredHeight
             }
+            // 按钮区高度是**硬预留**的（26.12.05 反馈 #421）：有按钮却量出 0 时按一行触控下限算。
+            // 量出 0 只会发生在「按钮区被当成 GONE / 子 View 还没建好」这类时序问题上，
+            // 一旦按 0 进预算和面板高度，按钮就会被排到面板外，用户看到的就是「没有同意按键」。
+            val barMeasured = heightOf(buttonBar)
+            val barHeight = if (buttons.isEmpty()) 0
+            else barMeasured.coerceAtLeast(dimen(R.dimen.dialog_item_min_height))
             return DialogSizing.Parts(
                 padding = content.paddingTop + content.paddingBottom,
                 title = heightOf(titleView),
                 divider = heightOf(divider),
-                buttonBar = heightOf(buttonBar),
+                buttonBar = barHeight,
                 hint = heightOf(hintView),
                 minScroll = dimen(R.dimen.dialog_item_min_height)
             )
@@ -1245,6 +1276,9 @@ object TerminalDialog {
                     )
                 }
             }
+            // 可见性只由「有没有按钮」决定，不依赖 addButton 那次赋值：只要按钮还在，
+            // 按钮区就必须占位（见 measureParts 里那条硬预留的说明）。
+            buttonBar.visibility = if (buttons.isEmpty()) View.GONE else View.VISIBLE
         }
 
         /** 一个按钮的文字视图。并排模式下宽度由外层 weight 决定，所以这里只管文字与触控下限。 */

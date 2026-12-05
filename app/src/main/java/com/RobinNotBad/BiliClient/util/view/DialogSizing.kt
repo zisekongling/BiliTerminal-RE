@@ -246,4 +246,33 @@ object DialogSizing {
             else -> Plan(width, hideHint = true, hideTitle = true, scrollHeight = roomOf(minimal))
         }
     }
+
+    /**
+     * 除滚动区以外的固定行合计高度（px）：内边距 + 标题 + 分割线 + 按钮区 + 提示行。
+     *
+     * 与 [plan] 里那几个 `fixed` 是同一笔账，单独抽出来是为了让「面板最终高度」
+     * （[contentHeight]）能和预算用同一份口径算，不会各算一套。
+     */
+    fun fixedHeight(parts: Parts, hideTitle: Boolean, hideHint: Boolean): Int {
+        val title = if (hideTitle) 0 else parts.title + parts.divider
+        val hint = if (hideHint) 0 else parts.hint
+        return parts.padding + title + parts.buttonBar + hint
+    }
+
+    /**
+     * 面板最终高度 = 固定行 + 滚动区，**由这一处算定**（26.12.05 反馈 #421）。
+     *
+     * <h3>为什么不再交给 WRAP_CONTENT</h3>
+     * 320×360 手表上出现过「面板正好收在标题 + 正文那么高、按钮区整块不见」：按钮区是纵向
+     * 布局的**最后一段**，只要窗口/内容的最终高度比各段之和小，被切掉的永远是它。窗口高度
+     * 是系统按内容量的，中途任何一次测量误差（或 ROM 把内容钉成 MATCH_PARENT）都会被放大成
+     * 「按钮没了」。这里把高度算成一个确定值交给 [TerminalDialog]，按钮区有多少就是多少。
+     *
+     * @param natural [Plan.scrollHeight] 为 null（按内容自然高度收着）时用的滚动区高度
+     */
+    fun contentHeight(parts: Parts, plan: Plan, natural: Int): Int {
+        val fixed = fixedHeight(parts, plan.hideTitle, plan.hideHint)
+        val scroll = plan.scrollHeight ?: natural.coerceAtLeast(0)
+        return (fixed + scroll).coerceAtLeast(1)
+    }
 }

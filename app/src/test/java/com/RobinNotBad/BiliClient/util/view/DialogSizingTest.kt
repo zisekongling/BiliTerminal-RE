@@ -295,4 +295,54 @@ class DialogSizingTest {
         // 滚动区至少还有一个条目高，不然输入框会整个看不见
         assertTrue(plan.scrollHeight!! >= parts380.minScroll)
     }
+
+    // ---------- 面板最终高度（26.12.05 反馈 #421） ----------
+
+    @Test
+    fun 固定行高度按该留的算_按钮区永远保留() {
+        // 全留：内边距 + 标题 + 分割线 + 按钮区 + 提示行
+        assertEquals(
+            parts380.padding + parts380.title + parts380.divider + parts380.buttonBar + parts380.hint,
+            DialogSizing.fixedHeight(parts380, hideTitle = false, hideHint = false)
+        )
+        // 标题与提示行都让位时，剩下的必须只有内边距 + 按钮区：按钮区是唯一不会因为放不下
+        // 而被舍弃的那一段（用户唯一的出路）。
+        assertEquals(
+            parts380.padding + parts380.buttonBar,
+            DialogSizing.fixedHeight(parts380, hideTitle = true, hideHint = true)
+        )
+    }
+
+    @Test
+    fun 面板高度把按钮区算进去_装不下时恰好等于预算() {
+        // 装得下：滚动区按自然高度收着，面板 = 固定行 + 自然高度
+        val wrap = DialogSizing.plan(frame380, natural = 100, parts = parts380)
+        assertNull(wrap.scrollHeight)
+        assertEquals(
+            parts380.title + parts380.divider + parts380.buttonBar + parts380.hint + 100,
+            DialogSizing.contentHeight(parts380, wrap, natural = 100)
+        )
+        // 装不下：滚动区拿走剩余高度，面板总高恰好等于预算，按钮区就在预算里
+        val budget = DialogSizing.Frame(DialogSizing.width(frame380), 357)
+        val tight = DialogSizing.plan(budget, natural = 900, parts = parts380)
+        assertEquals(357, DialogSizing.contentHeight(parts380, tight, natural = 900))
+        assertTrue(tight.scrollHeight!! >= parts380.minScroll)
+    }
+
+    @Test
+    fun 按钮区高度为零时面板不会跟着变矮() {
+        // 反例钉死：同一条正文、同一份预算，按钮区 0 与 88 差出来的就是按钮区那一行。
+        // 修复前这个差值会被「面板按内容 wrap」吞掉，表现正是 #421 截图里
+        // 「面板刚好收在正文下面、按钮整块不见」。
+        val noBar = DialogSizing.Parts(
+            padding = 0, title = 80, divider = 2, buttonBar = 0, hint = 0, minScroll = 88
+        )
+        val budget = DialogSizing.Frame(342, 357)
+        val planNoBar = DialogSizing.plan(budget, natural = 900, parts = noBar)
+        val planWithBar = DialogSizing.plan(budget, natural = 900, parts = parts380)
+        assertEquals(
+            parts380.buttonBar + parts380.hint,
+            planNoBar.scrollHeight!! - planWithBar.scrollHeight!!
+        )
+    }
 }
