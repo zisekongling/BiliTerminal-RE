@@ -371,11 +371,21 @@ public class SearchApi {
      */
     public static void getBangumiFromSearchResult(JSONArray input, ArrayList<VideoCard> videoCardList)
             throws JSONException {
+        getBangumiFromSearchResult(input, videoCardList, false);
+    }
+
+    /**
+     * @param moviesOnly 只要电影（电影页的搜索）。影视接口 {@code search_type=media_ft} 的 result 里
+     *                   混着番剧 / 电视剧 / 纪录片 / 综艺，逐条按 {@link #isMovieEntry} 筛掉非电影条目。
+     */
+    public static void getBangumiFromSearchResult(JSONArray input, ArrayList<VideoCard> videoCardList,
+                                                  boolean moviesOnly) throws JSONException {
         if (input == null) return;
 
         for (int i = 0; i < input.length(); i++) {
             JSONObject card = input.optJSONObject(i);
             if (card == null) continue;
+            if (moviesOnly && !isMovieEntry(card)) continue;
 
             String title = card.optString("title", "");
             title = title.replace("<em class=\"keyword\">", "").replace("</em>", "");
@@ -397,6 +407,22 @@ public class SearchApi {
 
             videoCardList.add(new VideoCard(title, areas, indexShow, cover, mediaId, seasonId, "media_bangumi"));
         }
+    }
+
+    /**
+     * 影视搜索（{@code search_type=media_ft}）里的一条结果是不是电影。
+     * <p>
+     * 实测字段口径（26.12.05，旧接口 media_ft，桌面 UA + search.bilibili.com 的 Referer）：电影条目带
+     * {@code season_type=2}、{@code season_type_name="电影"}；同一页混着的番剧是 1、纪录片 3、国创 4、
+     * 电视剧 5、综艺 7。缺 {@code season_type} 的降级响应退一步看中文类型名；两样都没有就当不是电影
+     * ——电影页宁可少一条，也不该把番剧放进来。字段定义见
+     * {@code bilibili-API/docs/search/search_response.md}「结果类型」一节。
+     */
+    public static boolean isMovieEntry(JSONObject card) {
+        if (card == null) return false;
+        if (card.has("season_type"))
+            return card.optInt("season_type", -1) == BangumiIndexApi.SEASON_TYPE_MOVIE;
+        return "电影".equals(card.optString("season_type_name", ""));
     }
 
     public static void getUsersFromSearchResult(JSONArray input, List<UserInfo> userInfoList) throws JSONException {

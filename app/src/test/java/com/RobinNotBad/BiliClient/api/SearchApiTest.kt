@@ -226,4 +226,70 @@ class SearchApiTest {
         assertEquals("seid 为 null 时原样返回", url, SearchApi.appendSeid(url, null))
         assertNull("url 为 null 时返回 null", SearchApi.appendSeid(null, "12345"))
     }
+
+    // ---- 电影页的搜索：影视接口（media_ft）里只有 season_type=2 是电影 ----
+
+    private fun movies(input: JSONArray?): List<VideoCard> {
+        val list = ArrayList<VideoCard>()
+        SearchApi.getBangumiFromSearchResult(input, list, true)
+        return list
+    }
+
+    /**
+     * 实测 media_ft 一页里混着番剧(1)/电影(2)/纪录片(3)/国创(4)/电视剧(5)/综艺(7)，
+     * 电影页此前把这些全收下，就是「电影页搜索搜出番剧」的直接原因。
+     */
+    @Test
+    fun movieFilter_keepsOnlySeasonTypeTwo() {
+        val cards = movies(
+            JSONArray(
+                """[
+                    {"title":"番剧","season_type":1,"season_type_name":"番剧","media_id":1},
+                    {"title":"电影","season_type":2,"season_type_name":"电影","media_id":2},
+                    {"title":"纪录片","season_type":3,"season_type_name":"纪录片","media_id":3},
+                    {"title":"国创","season_type":4,"season_type_name":"国创","media_id":4},
+                    {"title":"电视剧","season_type":5,"season_type_name":"电视剧","media_id":5},
+                    {"title":"综艺","season_type":7,"season_type_name":"综艺","media_id":7}]"""
+            )
+        )
+
+        assertEquals(1, cards.size)
+        assertEquals("电影", cards[0].title)
+        // 卡片仍按番剧详情页那条路走：aid 承载 media_id，type 保持 media_bangumi
+        assertEquals(2L, cards[0].aid)
+        assertEquals("media_bangumi", cards[0].type)
+    }
+
+    @Test
+    fun movieFilter_fallsBackToSeasonTypeName() {
+        // 缺 season_type 的降级响应：按中文类型名判，宁可少一条也不把番剧放进来
+        val cards = movies(
+            JSONArray(
+                """[{"title":"某电影","season_type_name":"电影","media_id":11},
+                   {"title":"某番剧","season_type_name":"番剧","media_id":12}]"""
+            )
+        )
+
+        assertEquals(1, cards.size)
+        assertEquals("某电影", cards[0].title)
+    }
+
+    @Test
+    fun movieFilter_dropsEntriesWithoutAnyTypeInfo() {
+        // 两个字段都没有 → 判不了是不是电影，电影页一律不收
+        assertTrue(movies(JSONArray("""[{"title":"啥都没有"}]""")).isEmpty())
+        assertTrue(movies(null).isEmpty())
+    }
+
+    @Test
+    fun nonMovieParserStillKeepsEverything() {
+        // 番剧页（以及聚合搜索）不能受电影过滤影响：旧入口照收全部条目
+        val cards = single(
+            JSONArray(
+                """[{"title":"番剧","season_type":1,"media_id":1},
+                   {"title":"电影","season_type":2,"media_id":2}]"""
+            )
+        )
+        assertEquals(2, cards.size)
+    }
 }

@@ -1900,6 +1900,17 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **判据**：凡是「接口里有个 id 字段，就直接拿它当详情页 id」的地方，先问一句「这个 id 是哪一层的主体」。B 站消息流里 `subject_id` / `item_id` 表示「被回复 / 被点赞的那个东西的 oid」，而客户端详情页要的是`动态 id`，两者不是一回事，链接才是接口自己给的权威答案。
 - **附带**：`x/msgfeed/like` 的动态条目本机这一页没抓到样本（12 条全是 `video` / `danmu`），点赞流按同一套链接解析兜住，不额外假设字段位置。
 
+### 7.95 电影页搜索必须走 `media_ft` 并按 `season_type` 过滤（26.12.05 修）
+
+- **症状**：电影页里搜索，结果全是番剧、电视剧。根因不在接口，在页面复用——`activity/video/MovieActivity.kt` 只是 `BangumiActivity` 的一层子类（只覆写 `seasonType`），搜索页签用的也是同一个 `SearchBangumiFragment`，而那个 Fragment 把搜索类型写死成 `media_bangumi`。
+- **类型由页面侧决定，不在 Fragment 里写死**：`activity/video/BangumiActivity.kt` 新增 `protected open val searchType: String`（番剧取 `SearchBangumiFragment.TYPE_BANGUMI`、电影取 `TYPE_MOVIE`），`ensureSearchTab()` 调 `SearchBangumiFragment.newInstance(searchType)`，类型经 `arguments` 传进去。以后要加「纪录片页」只覆写 `searchType` + `seasonType`，别再复制一份 Fragment。
+- **影视接口条目的 `type` 仍是 `media_ft`，别拿它判影视类型**：`SearchApi.searchType(keyword, page, "media_ft")` 的 `data.result` 是裸 `JSONArray`，每条 `type="media_ft"`，真正区分类型的是 `season_type`（电影 2 / 番剧 1 / 纪录片 3 / 国创 4 / 电视剧 5 / 综艺 7，对应 `BangumiIndexApi.SEASON_TYPE_*`）。「只留电影」按 `season_type == BangumiIndexApi.SEASON_TYPE_MOVIE` 筛，字段缺失时才退用 `season_type_name == "电影"`（`SearchApi.isMovieEntry`）。
+- **卡片仍按 `media_bangumi` 建**：`getBangumiFromSearchResult(..., moviesOnly = true)` 只做筛选，不改 `VideoCard.type`——`adapter/video/VideoCardHolder.kt:115-141` 的点击分支靠这个字段走 `enterVideoDetailPage(..., "media")`，`aid` 里装的仍是 `media_id`，电影详情页与番剧同一条路。**别为了「忠于接口」把 type 改成 `media_ft`**：那个分支不存在，卡片会点不动。
+- **筛完的页可能是空的，不能就此判「到底」**：影视接口一页 20 条里常常只有几条是电影，全被筛掉的页会走到原来 `list.isEmpty()` 就 `bottom = true` 的分支，表现为「搜到一半突然没有更多」。现在由 `util/SearchPaging.kt` 三个纯函数定：`shouldAutoContinue`（本页没留下卡片就继续取下一页）、`hitAutoContinueLimit`（连续空页到 `MAX_AUTO_CONTINUE_PAGES = 20` 收手，防死循环）、`shouldMarkEnd`（真的没内容才置 `bottom`）。番剧页 `moviesOnly = false`，三个判断全退回原行为。
+- **别拿 `numResults` 当「还剩多少」**：实测未登录抓影视搜索时它严重偏少（有的关键词直接 0），只能当参考，不能用来决定有没有更多。
+- **私有条目只在番剧链路补**：`OptionalFeatures.appendBangumiSearchExtras` 只在 `moviesOnly = false` 且第一页时调用，电影页不掺私有内容。
+- **单测**：`util/SearchPagingTest`（10 例）钉住「续翻 / 触顶 / 置底」的组合，`api/SearchApiTest` 四例钉住「只留 `season_type=2`」「`season_type_name` 兜底」「无类型信息丢弃」「旧入口不收窄」。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
