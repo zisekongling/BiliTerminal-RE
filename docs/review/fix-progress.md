@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 「关于」→「赞赏」免责声明弹窗在小屏设备上首行被裁、按钮区整块不见（bug，用户原话「修复部分设备的显示问题」，控制台 #421「赞赏没有同意按键」）**：
+  - **现象**：XTC / msm8937 / 320×360 / SDK 27 的设备上，点「关于」页的「赞赏」后弹窗里只剩标题、分隔线和正文：正文第一行只剩半截字形（上一行已被滚出可视区），底部「取消 / 同意」两个按钮连按钮区上方那条 1dp 分隔线一起整块看不到；面板下边缘离屏幕底还有 88px，**说明不是被屏幕裁掉，而是排版时按钮区就没进面板**。用户已排除两个设置项——「界面大小 0.4」与「弹窗按钮并排」开关开、关都试过，同样没有按钮，并说明「上下划不了」。
+  - **根因**：面板高度不是算定值，而是「标题 + 分隔线 + 滚动区 wrap_content + 按钮区」按测量值顺次累加，滚动区视口本身也是 `WRAP_CONTENT`（`lpHeight=-2`）。这条链上只要 ScrollView 的内容测量值比预算多出几十像素（小屏、大字号、字体缩放、系统 inset 都会造成），多出来的部分就把按钮区顶出面板——面板自己不裁子 View，被顶出去的那一段就整块不可见，而且面板会跟着矮下去，看起来像「按钮不存在」。修复前在同一台 320×360@160dpi 的模拟器上抓到的正是这条链的第一个症状：面板 273 高、滚动区实高 181 而 `lpHeight=-2`、首行被滚出可视区。
+  - **改法（`util/view/DialogSizing.kt`）**：新增 `fixedHeight(parts, hideTitle, hideHint)` = padding + 标题 + 分隔线 + 按钮区 + 提示行（按 `plan` 里是否隐藏标题/提示行取舍），与 `contentHeight(parts, plan, natural)` = `fixedHeight + (plan.scrollHeight ?: natural)`，两者都 `coerceAtLeast(1)`。于是面板高度恒等于「该留的固定行 + 滚动区」，**按钮区的高度永远先被扣出来，装不下时压缩的只有滚动区**。
+  - **改法（`util/TerminalDialog.kt`）**：`applyPlan(winW, plan, parts, natural)` 的 `content.layoutParams` 与 `dialog.window?.setLayout` 都用 `contentHeight` 算出的定值；滚动区视口也从 `WRAP_CONTENT` 改成 `plan.scrollHeight ?: natural`（内容再高也只在滚动区里滚，不会把按钮区挤出去）；`measureParts` 里按钮区高度改成「有按钮时至少 `dialog_item_min_height`」，`renderButtons` 末尾按 `buttons.isEmpty()` 显式设 `GONE/VISIBLE`（之前只在 `addButton` 里置 VISIBLE，没有地方收回去）；`onShow` 在 `prepareLayout()` 后补一次 `scroll.scrollTo(0, 0)`，避免焦点跳到输入框/尾部把正文顶上去；`logButtonGeometry` 追加 `scrollY=` 与 `bar=<实测高>/<visibility>`，以后再出这类问题能直接从日志看出按钮区有没有进面板。
+  - **单测**：`util/view/DialogSizingTest.kt` 新增 3 例——有按钮时固定行高度把按钮区算进去；面板总高装不下时恰好等于预算且按钮区不被压掉；按钮区高度让出去时面板不会跟着变矮。
+  - **L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL**（两个 flavor 出包，单测 0 失败）。
+  - **L1（emulator-5554，已把屏幕覆盖成 320×360、密度覆盖成 160，与用户设备同尺度）**：三档配置下用 `adb` 点进「关于 → 赞赏」再 dump 控件树 + 读 `logButtonGeometry`：
+    - 默认配置：面板 `[16,44][304,316]` 288×272 = 标题 46 + 分隔线 1 + 滚动区 181 + 按钮区 44，「取消」`[16,273][159,316]`、「同意」`[160,273][304,316]`；日志 `scroll=181/181 scrollY=0 bar=44/0`。
+    - `paddingV_percent=30`（预算压到最小）：面板 288×135，「取消 / 同意」在 y=203..247，面板底 247 < 屏高 360。
+    - 系统字体缩放 1.5：面板 288×338 = 标题 56 + 分隔线 1 + 滚动区 237 + 按钮区 44，面板底 349 < 360。
+    - 结论：三档配置下面板高度都恰好等于「标题 + 分隔线 + 滚动区 + 按钮区」，按钮始终在面板内，正文首行也不再被滚出去。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BV——用户那台 320×360 真机上按钮是否真的回来了、正文能否滚到底、「同意」是否照常进收款码页；按钮行开关与界面大小 0.4 下各看一遍。
+  - **控制台**：#421 已标处理并写内部备注（指向本次提交）。
+  - **文档**：本条目；`docs/review/l2-pending.md` §BV。
 - **26.12.05 多P 缓存页的清晰度列表里「仅音频」点不动（bug，用户原话「修复仅音频无法选择的问题」）**：
   - **根因**：`activity/video/QualityChooserActivity.kt` 把「仅音频」当成一个独立分支（判据 `isAudioOnlyOption && position == qns!!.size + forcedPositions.size`），分支开头就 `if (pickOnly) return@OnItemClickListener`——那本来是给番剧缓存页守的（番剧只有固定四档），而 26.12.05 新的多P 缓存页传的正是 `EXTRA_PICK_ONLY`，于是点「仅音频」静默返回、什么都不发生。
   - **改法（判据）**：该守卫改成 `if (pickOnly && !pickSubmission) return`，再走新增的 `finishWithAudioOnly(qn)`：只传 `pickOnly` 的番剧页行为完全不变，多P 缓存页（`EXTRA_PICK_ONLY` + `EXTRA_PICK_SUBMISSION` 都传）才放行。
@@ -5080,6 +5095,16 @@
 - **为什么密码不一起换**：密码登录的 app 端调用在公开文档里**没有**（`password.md` 的「APP端密码登录」只给了 `getKey`，并注明「鉴权方式：appkey」，登录那一步是 `TODO`）；补它要 appkey + sign，而项目红线（`AppRecommendApi` 注释 + `docs/review/forks/revival.md`）明确禁止把官方 App 的 APP_KEY/APP_SEC 写死。要换必须整套进私有仓，本轮不做。
 - **验证 · L0（26.11.22）**：`:app:assembleStandardDebug` BUILD SUCCESSFUL；新增 `LoginApiSmsAppTest` **12 例**（buvid 形状/随机性、session id 去横线、seccode 归一、发送与登录请求体的键名与取值、app 端不含 web 端参数、回退判据表）与 `SpecialLoginParserTest` +2 例（只有 access_key 能导入、两样都缺时提示点到两个字段），共 25 例全绿。
 - **未验证（L1 / L2）**：①真实手机号收码 + 登录端到端（本机没有可用于收码的号码）；②app 端失败后回退 web 端这条分支（需要让 app 端真的被拒）；③buvid 是否被服务端认可（快照算法给了，但没有实测样本）。④密码登录仍是 web 端，本轮只多了「响应带 cookie_info 就顺带并进去」的兜底。
+
+### 3.163 弹窗面板高度改成算定值：小屏上不再裁掉首行或吞掉按钮区（26.12.05，用户点名「修复部分设备的显示问题」，控制台 #421）
+
+- **触发**：控制台反馈 #421（XTC / msm8937 / 320×360 / SDK 27）只写了一句「赞赏没有同意按键」，用户随后补图：从「设置 → 关于 → 赞赏」打开的免责声明弹窗里，正文第一行只剩半截、底部「取消 / 同意」两个按钮连同按钮区上方那条 1dp 分隔线一起整块不见，而面板下边缘离屏幕底还有 88px（不是被屏幕裁掉）。用户已把「界面大小 0.4」与「弹窗按钮并排」两个设置项都排除（开、关各试一次），并说明「上下划不了」。
+- **根因**：`util/TerminalDialog.kt` 的面板高度一直是「按测量值顺次累加」——标题、分隔线、滚动区、按钮区各自 measure 一遍加总，而滚动区的 `layoutParams.height` 是 `WRAP_CONTENT`（实测 `lpHeight=-2`）。这条链上没有哪一步「先给按钮区留出固定高度、再拿剩下的做滚动区」，于是 ScrollView 的内容一量多（小屏 + 大字号 / 字体缩放 / 系统 inset 都会造成），多出来的部分就把按钮区顶出面板；面板自己不是裁剪容器，被顶出去的那段直接不可见，面板反而跟着矮下去，看起来就是「按钮不存在」。修复前在 320×360@160dpi 的模拟器上抓到的正是这条链的头一个症状：面板 273 高、滚动区实高 181 但 `lpHeight=-2`、首行被滚出可视区。
+- **改法**：`util/view/DialogSizing.kt` 新增 `fixedHeight(parts, hideTitle, hideHint)` 与 `contentHeight(parts, plan, natural)` 两个纯函数——前者算出「必须留住的行」（padding + 标题 + 分隔线 + 按钮区 + 提示行，按 `plan` 里是否隐藏标题 / 提示行取舍），后者 = 固定行 + `plan.scrollHeight ?: natural`，都 `coerceAtLeast(1)`。`TerminalDialog.applyPlan` 的 `content.layoutParams` 与 `window.setLayout` 都改用 `contentHeight`，滚动区视口也钉成 `plan.scrollHeight ?: natural`（不再 `WRAP_CONTENT`）。**顺序从此反过来了：按钮区先扣，剩下来的才给滚动区，装不下时压缩的只有正文。** 另外 `measureParts` 把按钮区高度改成「有按钮时至少 `dialog_item_min_height`」，`renderButtons` 末尾按 `buttons.isEmpty()` 显式设 `GONE / VISIBLE`（此前只有 `addButton` 里置 VISIBLE、没有任何地方收回去），`onShow` 在 `prepareLayout()` 后补一次 `scroll.scrollTo(0, 0)` 防止焦点跳走把正文顶上去，`logButtonGeometry` 追加 `scrollY=` 与 `bar=<实测高>/<visibility>` 便于下次直接从日志判断按钮区有没有进面板。
+- **验证 · L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` BUILD SUCCESSFUL（两个 flavor 出包、单测 0 失败），`util/view/DialogSizingTest.kt` 新增 3 例（固定行含按钮区 / 装不下时恰好等于预算且按钮区不被压掉 / 按钮区让出高度时面板不跟着变矮）。
+- **验证 · L1（emulator-5554，屏幕覆盖成 320×360、密度覆盖成 160，与用户设备同尺度）**：点进「关于 → 赞赏」后 dump 控件树 + 读 `logButtonGeometry`，三档配置全部把按钮留在面板内——默认配置面板 288×272 = 标题 46 + 分隔线 1 + 滚动区 181 + 按钮区 44（两个按钮 `[16,273][159,316]` 与 `[160,273][304,316]`，日志 `scroll=181/181 scrollY=0 bar=44/0`）；预算压到最小（`paddingV_percent=30`）时面板 288×135、按钮在 y=203..247；系统字体缩放 1.5 时面板 288×338、按钮区仍是 44 高、面板底 349 < 360。修复前同一探针上面板 273 高而滚动区 `lpHeight=-2`、首行被滚出可视区。
+- **未验证（L2）**：用户那台 320×360 真机上按钮是否真的回来、正文能否滚到底、「同意」是否照常进收款码页；按钮行开关与界面大小 0.4 下各看一遍。验法见 `docs/review/l2-pending.md` §BV。
+- **提交**：`577ee757`（`fix(dialog): 面板高度改为算定值，弹窗不再裁掉首行或吞掉按钮区（#421）`），3 文件 121+/8-。
 
 ## 4. 历史章节索引
 
