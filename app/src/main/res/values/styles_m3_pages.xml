@@ -4,7 +4,7 @@
     <!-- 手表文本沿用紧凑字号，清除手机端文本角色的固定行高。 -->
     <style name="TextAppearance.ReBili.PageTitle" parent="TextAppearance.Material3.TitleMedium">
         <item name="lineHeight">@null</item>
-        <item name="android:textSize">@dimen/text_topbar</item>
+        <item name="android:textSize">?attr/reBiliTextSizePageTitle</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textStyle">bold</item>
         <!-- 字族与字距走主题属性：Material 3 是父角色的值，「经典」风格下由覆盖层换成 sans-serif + 0。 -->
@@ -15,21 +15,21 @@
     <style name="TextAppearance.ReBili.PageClock" parent="TextAppearance.Material3.LabelSmall">
         <item name="lineHeight">@null</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textSize">?attr/reBiliTextSizePageClock</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingLabelSmall</item>
     </style>
 
     <style name="TextAppearance.ReBili.Body" parent="TextAppearance.Material3.BodyMedium">
         <item name="lineHeight">@null</item>
-        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textSize">?attr/reBiliTextSizeBody</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingBodyMedium</item>
     </style>
 
     <style name="TextAppearance.ReBili.CardTitle" parent="TextAppearance.Material3.TitleSmall">
         <item name="lineHeight">@null</item>
-        <item name="android:textSize">@dimen/text_subtitle</item>
+        <item name="android:textSize">?attr/reBiliTextSizeCardTitle</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingTitleSmall</item>
@@ -37,14 +37,14 @@
 
     <style name="TextAppearance.ReBili.CardCaption" parent="TextAppearance.Material3.BodySmall">
         <item name="lineHeight">@null</item>
-        <item name="android:textSize">@dimen/text_caption</item>
+        <item name="android:textSize">?attr/reBiliTextSizeCardCaption</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingBodySmall</item>
     </style>
 
     <style name="TextAppearance.ReBili.SegmentedLabel" parent="TextAppearance.Material3.LabelMedium">
         <item name="lineHeight">@null</item>
-        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textSize">?attr/reBiliTextSizeSegmentedLabel</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>

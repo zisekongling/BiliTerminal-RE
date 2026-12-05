@@ -96,6 +96,16 @@
         <item name="reBiliLetterSpacingLabelMedium">0</item>
         <item name="reBiliLetterSpacingLabelSmall">0</item>
 
+        <!-- 字号也退回 PR #48 之前：那时卡片标题各页写 11sp（text_caption），
+             顶栏时钟没单独写字号、走主题默认的 14sp；页面标题、正文、卡片次要文字、
+             分段条本来就是这个值，列出来是为了让六个属性在覆盖层里一眼看全。 -->
+        <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_topbar</item>
+        <item name="reBiliTextSizeBody">@dimen/text_body</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_caption</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/text_body</item>
+
         <!-- 卡片「观看数 + UP 名」这行：PR #48 之前整行是 70% 透明度，
              M3 换成了不透明的次要色。经典风格还给 0.7。 -->
         <item name="reBiliCardMetaAlpha">0.7</item>
