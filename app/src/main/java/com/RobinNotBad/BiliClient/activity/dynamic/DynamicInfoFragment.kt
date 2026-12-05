@@ -119,8 +119,14 @@ class DynamicInfoFragment : BaseFragment() {
             childCard.visibility = View.VISIBLE
         }
 
-        // 详情页底部的可选入口（私有构建才有；公开构建里不挂任何东西）
-        OptionalFeatures.attachDynamicDetailFooter(footerContainer, dynamic!!.dynamicId.toString())
+        // 详情页底部的可选入口（私有构建才有；公开构建里不挂任何东西）。
+        // 标题传 null：动态卡片本身没有标题字段，摘要交给下游页面自己决定（这里不拿正文顶替，
+        // 免得又把上一条的文字带下去）
+        OptionalFeatures.attachDynamicDetailFooter(
+            footerContainer,
+            dynamic!!.dynamicId.toString(),
+            null
+        )
 
     }
 

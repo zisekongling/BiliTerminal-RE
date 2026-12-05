@@ -652,10 +652,36 @@ object OptionalFeatures {
      * 动态详情页底部的扩展入口。
      *
      * 公开构建里什么也不挂（容器保持空、不占高度）；私有侧挂上自己的入口后返回 true。
+     *
+     * @param title 这条动态**自己的**标题（下游页面拿它当首屏摘要）。调用方从当前渲染的那条
+     *              动态上取；不要在详情页里按 id 反查视图——同一页里还挂着动态卡、正文片段等
+     *              带同一 id 的控件，反查命中上一条是常事（26.12.05 的「直播标题跑到抽奖页」）。
      */
-    fun attachDynamicDetailFooter(container: ViewGroup, dynamicId: String): Boolean = try {
-        holder?.getMethod("attachDynamicDetailFooter", ViewGroup::class.java, String::class.java)
-            ?.invoke(null, container, dynamicId) as? Boolean ?: false
+    fun attachDynamicDetailFooter(
+        container: ViewGroup,
+        dynamicId: String,
+        title: String?
+    ): Boolean = try {
+        val target = holder
+        if (target == null) {
+            false
+        } else {
+            // 三参版本是当前挂点；旧的私有源码只有两参，退回去调它（标题由它自己想办法）
+            val withTitle = try {
+                target.getMethod(
+                    "attachDynamicDetailFooter",
+                    ViewGroup::class.java, String::class.java, String::class.java
+                )
+            } catch (e: NoSuchMethodException) {
+                null
+            }
+            if (withTitle != null) {
+                withTitle.invoke(null, container, dynamicId, title ?: "") as? Boolean ?: false
+            } else {
+                target.getMethod("attachDynamicDetailFooter", ViewGroup::class.java, String::class.java)
+                    .invoke(null, container, dynamicId) as? Boolean ?: false
+            }
+        }
     } catch (e: Throwable) {
         Logu.w("OptionalFeatures", "attachDynamicDetailFooter failed: " + e.message)
         false

@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 「参与抽奖」点了没反应 / 抽奖详情页的标题串成别条动态的标题（bug，用户原话「点击参与抽奖没反应」「是标题显示错误，这个直播的标题怎么显示到互动抽奖上去了」）**：
+  - **根因一（点了没反应）**：按钮本身是好的，点击也进了回调，但二次确认框造出来之后从未显示——`util/TerminalDialog.kt` 的各个工厂方法只 `sheet.prepareLayout()` 后返回 dialog，显示要调用点自己 `show()`（全文件只有 `Progress.show()` 调了）。全仓同类调用逐条审计（正则 + 括号/花括号配对）后确认只有抽奖页这一处漏，其余 5 处都是先存变量再 show。
+  - **根因二（标题串台）**：标题行原本在挂载时按 `R.id.content` 从整页 `rootView` 反查 TextView——这个 id 在 10 个布局里都存在，反查命中的常是页面上别的片段；实测命中的正是上一条直播预约动态的标题。现在改由公开侧把当前 opus 自己的标题传进来：`util/OptionalFeatures.kt` 的 `attachDynamicDetailFooter(container, dynamicId, title)` 多一个 `title` 参数（三参反射，`NoSuchMethodException` 时回退两参，兼容没更新的私有源码），`adapter/article/OpusContentAdapter.kt` 传 `article.title`，`activity/dynamic/DynamicInfoFragment.kt:123` 这条回退入口传 `null`（动态卡片没有标题字段，不拿正文顶替）。私有侧拿到标题只做 trim + 超 40 字截断，取不到就整行不显示。实现与接口口径按 R10 只记在私有仓文档。
+  - **顺带**：确认框正文原来写成「参与后会以你的名义转发一条这条动态」，改成「转发这条动态」。
+  - **L0**：带私有源码 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx3072m` → **BUILD SUCCESSFUL in 4m 15s**，单测按 XML 统计 **4180 用例 / 0 失败 / 0 错误**；之后只改了一条字符串，再跑 `:app:assembleDebug` 增量出包通过。
+  - **L1（emulator-5554，wear5 466×466，已登录）**：抽奖动态 `https://www.bilibili.com/opus/1277969541866979379` → 底部入口「抽奖详情 / 进行中 · 参与人数：18652」→ 点开进 `LotteryDetailActivity`，控件树里 `text_title` 节点整块消失（这条动态没有 TITLE 模块），只剩「抽奖详情 / 进行中 / 开奖时间：2026-12-10 06:00 / 参与人数 / 奖品 / 中奖名单 / 参与抽奖」；点「参与抽奖」弹出确认框：「参与后会以你的名义转发这条动态，开奖时有机会中奖。确定参与吗？」+「取消」「参与抽奖」。（文案修正后重装同一 APK 再走一遍，弹窗正文已是「参与后会以你的名义转发这条动态，开奖时有机会中奖。确定参与吗？」；按返回键关掉弹窗后 logcat 里没有 `dyn/create` 与 `reserve/click` 请求，确认取消路径不会误发参与。）
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BU——确认框点「取消」是否只是关掉、点「参与抽奖」是否真的参与成功（会以账号名义真发一条转发动态，本轮没有代点）。
+  - **台账位置**：公开侧改动在分支 `fix/lottery-click-title`（独立 worktree），交 PR；私有侧同批提交在私有仓 main。
 - **26.12.05 预约卡与抽奖入口挂到真正被打开的那张详情页（bug，用户原话「抽奖的按钮渲染到哪里去了，以及预约的卡片你怎么渲染成了文字」）**：
   - **根因**：本文件 26.12.05 那条「动态卡片加可选附加卡挂点」把预约卡与抽奖入口都挂在 `activity/dynamic/DynamicInfoFragment`，但用户点动态卡片进的根本不是那个页面——`util/TerminalContext.java:205` 的 `enterDynamicDetailPage` 起的是 `OpusInfoActivity`，`api/OpusApi.java` 把动态也标成 `Opus.TYPE_DYNAMIC`，正文由 `adapter/article/OpusContentAdapter.kt` 按 opus 段落渲染。于是详情页里预约卡退回成 `para_type=6` 的纯文字链接卡、抽奖入口整块不出现；`DynamicInfoFragment` 只在 opus 页拉不到内容时作为回退入口被用到。
   - **公开侧（只加挂点，实现仍在私有仓）**：`model/OpusParagraph.java` 新增 `linkCardJson`，把正文里链接卡那一段的 JSON 原样存下来（字段口径见私有仓文档）；新增 `res/layout/cell_article_linkcard.xml`（降级文字 + 卡容器），`adapter/article/OpusContentAdapter.kt` 的链接卡单元格改用它——先交给 `util/OptionalFeatures.kt` 新增的 `attachOpusLinkCard(container, opusId, linkCardJson)` 渲染，返回 true 就把降级文字收起来，返回 false（或没有私有功能）时保持改造前的「卡片 · 标题」纯文字并可点开；`res/layout/cell_article_end.xml` 新增 `optionalFooter` 容器，`-2` 单元格把动态底部入口交给既有的 `attachDynamicDetailFooter`，判断条件从「`type == TYPE_DYNAMIC`」改成 **id > 1e8**——专栏 cv 也带这个 type，只看 type 会误探。

@@ -436,8 +436,11 @@ class OpusContentAdapter(
                 val optionalFooter = holder.itemView.findViewById<ViewGroup>(R.id.optionalFooter)
                 if (optionalFooter != null) {
                     optionalFooter.removeAllViews()
+                    // 标题用这条动态自己的：详情页里按 id 反查视图会命中别的片段的标题
                     val footerAttached = article.id > 100000000L &&
-                        OptionalFeatures.attachDynamicDetailFooter(optionalFooter, article.id.toString())
+                        OptionalFeatures.attachDynamicDetailFooter(
+                            optionalFooter, article.id.toString(), article.title
+                        )
                     optionalFooter.visibility = if (footerAttached) View.VISIBLE else View.GONE
                 }
             }
