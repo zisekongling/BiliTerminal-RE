@@ -117,4 +117,168 @@
         <item name="switchStyle">@style/SwitchCompatStyleLight</item>
     </style>
 
+    <!-- ===== 经典配色调色板（每个方案一份） =====
+         PR #48 把卡片、弹窗、搜索框、多选与订阅胶囊的颜色从「每套配色的具体色名」改成了
+         M3 的颜色角色（?attr/colorPrimaryContainer、colorSurfaceContainerHigh…）。
+         形状覆盖层换不掉这些角色，于是「经典」只剩形状回退、配色还是 M3 的观感。
+         这里按 PR #48 之前的取值把角色映射回去；只由 UiStyle.applyTo 在经典风格下叠加，
+         M3 一侧完全不读这些样式。
+
+         颜色名一律取 *_dark 系列：values-notnight/colors_light.xml 已把同名颜色整体重定义成
+         浅色值，所以一份样式同时管明暗两种模式（与老主题的做法一致）。
+         调色板与形状覆盖层改的属性不重叠，先后顺序不影响结果。 -->
+    <!-- Pink -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Pink" parent="">
+        <item name="colorPrimary">@color/pink_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/pink_light</item>
+        <item name="colorControlActivated">@color/pink_brand</item>
+        <item name="colorControlNormal">@color/color_ripple</item>
+        <item name="colorControlHighlight">@color/bili_secondary</item>
+        <item name="colorPrimaryContainer">@color/pink_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/surface_dark</item>
+        <item name="colorSurfaceContainer">@color/card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="colorOutline">@color/divider_dark</item>
+        <item name="colorOutlineVariant">@color/divider_dark</item>
+    </style>
+
+    <!-- Zhihu -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Zhihu" parent="">
+        <item name="colorPrimary">@color/zhihu_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/zhihu_light</item>
+        <item name="colorControlActivated">@color/zhihu_brand</item>
+        <item name="colorControlNormal">@color/zhihu_color_ripple</item>
+        <item name="colorControlHighlight">@color/zhihu_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/zhihu_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/zhihu_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/zhihu_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/zhihu_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/zhihu_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/zhihu_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/zhihu_surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/zhihu_surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/zhihu_text_secondary_dark</item>
+        <item name="colorOutline">@color/zhihu_divider_dark</item>
+        <item name="colorOutlineVariant">@color/zhihu_divider_dark</item>
+    </style>
+
+    <!-- Iqiyi -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Iqiyi" parent="">
+        <item name="colorPrimary">@color/iqiyi_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/iqiyi_light</item>
+        <item name="colorControlActivated">@color/iqiyi_brand</item>
+        <item name="colorControlNormal">@color/iqiyi_color_ripple</item>
+        <item name="colorControlHighlight">@color/iqiyi_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/iqiyi_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/iqiyi_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/iqiyi_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/iqiyi_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/iqiyi_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/iqiyi_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/iqiyi_surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/iqiyi_surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/iqiyi_text_secondary_dark</item>
+        <item name="colorOutline">@color/iqiyi_divider_dark</item>
+        <item name="colorOutlineVariant">@color/iqiyi_divider_dark</item>
+    </style>
+
+    <!-- PurpleFantasy -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.PurpleFantasy" parent="">
+        <item name="colorPrimary">@color/purple_fantasy_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/purple_fantasy_light</item>
+        <item name="colorControlActivated">@color/purple_fantasy_brand</item>
+        <item name="colorControlNormal">@color/purple_fantasy_color_ripple</item>
+        <item name="colorControlHighlight">@color/purple_fantasy_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/purple_fantasy_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/purple_fantasy_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/purple_fantasy_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/purple_fantasy_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/purple_fantasy_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/purple_fantasy_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/purple_fantasy_surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/purple_fantasy_surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/purple_fantasy_text_secondary_dark</item>
+        <item name="colorOutline">@color/purple_fantasy_divider_dark</item>
+        <item name="colorOutlineVariant">@color/purple_fantasy_divider_dark</item>
+    </style>
+
+    <!-- Rainbow -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Rainbow" parent="">
+        <item name="colorPrimary">@color/rainbow_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/rainbow_light</item>
+        <item name="colorControlActivated">@color/rainbow_brand</item>
+        <item name="colorControlNormal">@color/rainbow_color_ripple</item>
+        <item name="colorControlHighlight">@color/rainbow_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/rainbow_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/rainbow_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/rainbow_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/rainbow_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/rainbow_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/rainbow_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/rainbow_surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/rainbow_surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/rainbow_text_secondary_dark</item>
+        <item name="colorOutline">@color/rainbow_divider_dark</item>
+        <item name="colorOutlineVariant">@color/rainbow_divider_dark</item>
+    </style>
+
+    <!-- ClassicGray -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.ClassicGray" parent="">
+        <item name="colorPrimary">@color/classic_gray_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/classic_gray_light</item>
+        <item name="colorControlActivated">@color/classic_gray_brand</item>
+        <item name="colorControlNormal">@color/classic_gray_color_ripple</item>
+        <item name="colorControlHighlight">@color/classic_gray_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/classic_gray_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/classic_gray_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/classic_gray_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/classic_gray_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/classic_gray_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/classic_gray_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/classic_gray_surface_dark</item>
+        <item name="colorSurfaceContainerHighest">@color/classic_gray_surface_dark</item>
+        <item name="colorOnSurfaceVariant">@color/classic_gray_text_secondary_dark</item>
+        <item name="colorOutline">@color/classic_gray_divider_dark</item>
+        <item name="colorOutlineVariant">@color/classic_gray_divider_dark</item>
+    </style>
+
+    <!-- Terminal -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Terminal" parent="">
+        <item name="colorPrimary">@color/terminal_accent</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/terminal_low_pink</item>
+        <item name="colorControlActivated">@color/terminal_pink</item>
+        <item name="colorControlNormal">@color/terminal_color_ripple</item>
+        <item name="colorControlHighlight">@color/terminal_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/terminal_accent</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/terminal_surface</item>
+        <item name="colorOnSecondaryContainer">@color/terminal_text_primary</item>
+        <item name="colorSurfaceContainerLowest">@color/terminal_bgblack</item>
+        <item name="colorSurfaceContainerLow">@color/terminal_surface</item>
+        <item name="colorSurfaceContainer">@color/terminal_card_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/terminal_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/terminal_surface</item>
+        <item name="colorOnSurfaceVariant">@color/terminal_text_secondary</item>
+        <item name="colorOutline">@color/terminal_divider</item>
+        <item name="colorOutlineVariant">@color/terminal_divider</item>
+    </style>
+
 </resources>

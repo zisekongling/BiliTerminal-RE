@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 经典风格的配色回到 PR #48 之前（改动，用户要求经典配色也一起回退）**：
+  - **现象**：`UiStyle` 的经典覆盖层只换形状（卡片底色、按钮、单选、开关、播放器皮肤），而 PR #48 把卡片、弹窗、搜索框、多选与订阅胶囊的颜色从「每套配色的具体色名」改成了 M3 颜色角色（`?attr/colorPrimaryContainer`、`colorSurfaceContainerHigh` 等）。叠加之后经典只剩形状回退，颜色仍是 M3 那一套：主色 #FFB1C5、容器 #8E0344。
+  - **改法（新增调色板覆盖层，不动形状覆盖层）**：`app/src/main/res/values/themes_ui_style.xml` 新增 7 份 `ThemeOverlay.ReBili.UiStyle.Classic.Palette.{Pink,Zhihu,Iqiyi,PurpleFantasy,Rainbow,ClassicGray,Terminal}`，各 18 项：`colorPrimary` / `colorOnPrimary` / `colorSecondary` / `colorControlActivated` / `colorControlNormal` / `colorControlHighlight` / `colorPrimaryContainer` / `colorOnPrimaryContainer` / `colorSecondaryContainer` / `colorOnSecondaryContainer` / `colorSurfaceContainer` 与 `Low` / `High` / `Highest` / `Lowest` / `colorOnSurfaceVariant` / `colorOutline` / `colorOutlineVariant`。颜色名一律取 `*_dark` 系列——`values-notnight/colors_light.xml` 已把同名颜色整体重定义为浅色值，所以一份样式同时管明暗。
+  - **叠加点**：`ui/appearance/UiStyle.kt` 新增 `paletteResId(scheme = ColorScheme.getCurrentThemeName())`，按 7 套配色挑样式（未知配色回落 Pink）；`applyTo` 从「resId 非 0 就 applyStyle」改为「先叠调色板、再叠形状」。M3 一侧 `overlayResId` 仍返回 0，整段直接 return，一行都没叠。
+  - **口径**：调色板映射的是 PR #48 之前的取值（如经典终端主色与容器都回 `terminal_accent` #FF6699、`colorSurfaceContainer` 回 `terminal_card_bg`、描边回 `terminal_divider`），不引入新颜色、不改 M3 观感。
+  - **L1（emulator-5554，466×466，density 2；临时探针在 `applyTo` 里用 `theme.resolveAttribute` 打印四个角色，取证后已撤）**：属性顺序 = `colorPrimary` / `colorPrimaryContainer` / `colorSurfaceContainer` / `colorControlActivated`。经典侧 `before=#FFB1C5,#8E0344,#262626,#FFB1C5 → after=#FF6699,#FF6699,#262626,#FF6699`（覆盖层 res=0x7f120391）；M3 侧 `before=#FFB1C5,#8E0344,#262626,#FFB1C5 → after=#FFB1C5,#8E0344,#262626,#FFB1C5`（res=0x0，前后完全一致）。⇒ 经典的两个强调色角色都回到 #FF6699，M3 零变化。
+  - **顺手记的坑**：设置主页与热搜页都没有渲染 `?attr/colorPrimary` 的元素（逐像素统计 #FF6699 / #FFB1C5 / #8E0344 全为 0 像素），不能当强调色探针；热搜页在模拟器上还是「取热搜失败，请稍后重试」（此时无网络），拿页面取色必须先确认页面真有内容。
+  - **L0**：`./gradlew.bat :app:assembleStandardDebug` **BUILD SUCCESSFUL in 10s**；`./gradlew.bat :app:assembleCoexistDebug` **BUILD SUCCESSFUL in 1m 23s**；`./gradlew.bat :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 42s**，按 XML 统计 **345 套件 / 3775 用例 / 0 失败 0 错误 0 跳过**。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BP——七套配色各看一遍、明暗各一次，颜色对不对、胶囊与描边像不像 PR #48 之前，只能看画面。
 - **26.12.05 动态卡片加可选附加卡挂点 + 动态详情页底部可选入口挂点（改动，用户原话「做一下这个文件夹的内容」——补上动态里的预约与抽奖）**：
   - **口径（用户拍板，5 条）**：预约按钮直接渲染在动态卡片内；抽奖入口放动态详情页底部；抽奖详情用独立可滚动页面（奖品、开奖时间、参与人数、中奖名单）；支持参与抽奖但必须二次确认并说明会发一条转发动态；预约成功后原地翻转文案（预约 ↔ 已预约）并人数 ±1、失败回滚；覆盖首页动态、UP 空间、话题、动态详情页所有用动态卡片的列表。
   - **公开侧只加挂点，实现全在私有仓**（按 R10）：`model/Dynamic.java` 新增 `public String additionalJson;`；`api/DynamicApi.java` 在解析动态的附加模块时把那段 JSON 原样存下来（字段口径不在公开文档展开）；`util/OptionalFeatures.kt` 新增 `attachDynamicAdditionalCard(container, dynamicId, additionalJson): Boolean` 与 `attachDynamicDetailFooter(container, dynamicId)` 两个门面，异常只记 `Logu.w`，前者返回 false、后者什么也不挂。

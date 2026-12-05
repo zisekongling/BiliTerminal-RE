@@ -25,6 +25,8 @@ import com.RobinNotBad.BiliClient.util.UiText
  * `applyStyle(force = true)` 一次：覆盖层只替换 `materialCardViewStyle` / `materialButtonStyle` /
  * `radioButtonStyle` / `switchStyle` 四个具体样式引用与一批播放器皮肤属性（见 `attrs_ui_style.xml`）。
  * 默认的 Material 3 不叠任何覆盖层，`overlayResId` 返回 0。
+ * 经典还会先叠一层配色调色板（[paletteResId]）：PR #48 把不少颜色改成了 M3 颜色角色，
+ * 形状覆盖层换不掉它们，得按当前 7 套配色把角色映射回旧值。
  *
  * 开关控件本身的形状没法只靠样式换（MaterialSwitch 与旧 SwitchMaterial 是两个类），
  * 经典风格下由 [ClassicSwitchFactory] 在内容视图挂上之后把控件换掉，见它的注释。
@@ -65,9 +67,30 @@ object UiStyle {
         else R.style.ThemeOverlay_ReBili_UiStyle_Classic
     }
 
+    /**
+     * 经典风格的配色调色板（7 套配色各一份）。
+     *
+     * PR #48 把卡片、弹窗、搜索框、多选与订阅胶囊的颜色从「具体色名」改成了 M3 颜色角色，
+     * 形状覆盖层换不掉这些角色，于是经典只剩形状回退、配色仍是 M3 的观感。
+     * 这里按当前配色挑一份把角色映射回 PR #48 之前取值的调色板，M3 一侧不叠。
+     * 明暗共用一份：调色板引用的都是 `*_dark` 颜色名，`values-notnight` 已把它们整体重定义成浅色值。
+     */
+    fun paletteResId(scheme: String = ColorScheme.getCurrentThemeName()): Int = when (scheme) {
+        ColorScheme.THEME_ZHIHU_BLUE -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Zhihu
+        ColorScheme.THEME_IQIYI_GREEN -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Iqiyi
+        ColorScheme.THEME_PURPLE_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_PurpleFantasy
+        ColorScheme.THEME_RAINBOW_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Rainbow
+        ColorScheme.THEME_CLASSIC_GRAY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_ClassicGray
+        ColorScheme.THEME_CLASSIC_TERMINAL -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Terminal
+        else -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Pink
+    }
+
     /** 给 Activity 叠一次风格覆盖层（必须早于子类 setContentView）。 */
     fun applyTo(activity: Activity, style: String = current(), light: Boolean = ColorMode.isLight()) {
         val resId = overlayResId(style, light)
-        if (resId != 0) activity.theme.applyStyle(resId, true)
+        if (resId == 0) return
+        // 先叠调色板再叠形状：两者改的属性不重叠，顺序只为读起来顺。
+        activity.theme.applyStyle(paletteResId(), true)
+        activity.theme.applyStyle(resId, true)
     }
 }
