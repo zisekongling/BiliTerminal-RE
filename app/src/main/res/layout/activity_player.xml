@@ -50,6 +50,7 @@
         android:visibility="gone">
 
         <LinearLayout
+            android:id="@+id/audio_only_card"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerInParent="true"

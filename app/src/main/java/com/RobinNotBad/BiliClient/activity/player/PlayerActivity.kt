@@ -5439,6 +5439,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         text_volume.visibility = View.VISIBLE
         text_volume.text = UiText.fmt(UiText.of("音量：%1\$s%%"), show)
+        // 听视频模式下提示要让开卡片（反馈 #426）
+        applyVolumeHintOffset()
 
         text_volume.removeCallbacks(hideVolume)
         text_volume.postDelayed(hideVolume, 3000)
@@ -7690,6 +7692,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun setPlayerTitle(raw: String?) {
         playerTitleRaw = raw.orEmpty()
         renderPlayerTitle()
+        // 换条时顶栏标题会变，听视频卡片的曲目名得跟着换（反馈 #423）
+        refreshAudioOnlyCard()
     }
 
     /**
@@ -8337,10 +8341,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 layout_video.visibility = View.GONE
                 layout_audio_only.visibility = View.VISIBLE
                 mDanmakuView?.setVisibility(View.GONE)
-                if (text_audio_title != null) {
-                    val title = playerTitleRaw
-                    text_audio_title.text = if (title.isEmpty()) UiText.of("听视频模式") else title
-                }
+                refreshAudioOnlyCard()
             } else {
                 text_speed.visibility = View.VISIBLE
                 updateDebugButtonVisibility()
@@ -8349,9 +8350,74 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 layout_audio_only.visibility = View.GONE
                 if (mDanmakuView != null && isDanmakuVisible) mDanmakuView!!.setVisibility(View.VISIBLE)
             }
+            // 卡片出现/消失都要重算音量提示的位置（反馈 #426）
+            applyVolumeHintOffset()
             // 听视频模式会把 layout_video 设成 GONE（此时捏合必然被监听器忽略），状态变化留一条
             zoomDiagTraceState("audio_only")
         }
+    }
+
+    /**
+     * 刷新「听视频」卡片的曲目名与出处（控制台反馈 #423）。
+     *
+     * 卡片原先只画 [playerTitleRaw]：缓存文件夹起播时它是「文件夹（虚拟合集）」，而 [updateAudioOnlyUI]
+     * 只在模式切换时调，同模式内换条根本不会重画，于是名字一直停在文件夹名上。合集语境里曲目名在
+     * [pagenames]（缓存文件夹与收藏夹虚拟合集都是这个形状），换条前 [currentPageIndex] 已写好。
+     *
+     * 副标题补出处：缓存文件夹传进来的 [rootTitle] 是**纯文件夹名**（见 LocalListActivity 的
+     * `local_playlist_title`），要自己拼「（虚拟合集）」；收藏夹入口的 [rootTitle] 本来就带这个后缀，
+     * 直接用，免得画成「xx（虚拟合集）（虚拟合集）」。
+     */
+    private fun refreshAudioOnlyCard() {
+        if (!this::text_audio_title.isInitialized) return
+        val inCollection = localPlaylist != null || isVirtualCollectionMode
+        val track = if (inCollection) {
+            pagenames?.getOrNull(currentPageIndex)?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val title = (track ?: playerTitleRaw).takeIf { it.isNotBlank() }
+        text_audio_title.text = if (title == null) UiText.of("听视频模式") else title
+        val source = if (inCollection) rootTitle?.takeIf { it.isNotBlank() } else null
+        text_audio_subtitle.text = when {
+            source == null -> getString(R.string.text_activityplayer_08)
+            localPlaylist != null -> getString(R.string.uitext_locallistactivity_035, source)
+            else -> source
+        }
+    }
+
+    /**
+     * 纯音频模式下把系统音量提示挪到「听视频」卡片下方（控制台反馈 #426）。
+     *
+     * 提示 `text_volume` 是 `layout_centerInParent`，正好压在卡片中间那行副标题上，两者叠着读不出来。
+     * 用户口径是卡片继续居中、只把提示下移，所以提示跟着卡片底边走：卡片半高 + 8dp 间距 + 提示半高。
+     * 卡片刚被设成 VISIBLE 时还没量出高度，等一帧后再算；非纯音频模式归零，视频画面上的提示仍在正中。
+     */
+    private fun applyVolumeHintOffset() {
+        if (!this::text_volume.isInitialized) return
+        val hint = text_volume
+        if (!isAudioOnlyMode) {
+            hint.translationY = 0f
+            return
+        }
+        val card = findViewById<View>(R.id.audio_only_card) ?: return
+        val density = resources.displayMetrics.density
+        val gap = 8f * density
+        val fallbackCardHalf = 36f * density
+        val fallbackHintHalf = 10f * density
+        val parent = hint.parent as? View
+        // 别让提示掉进底部控制条：最远到屏幕半高再收 56dp
+        val maxOffset = if (parent != null && parent.height > 0) {
+            (parent.height / 2f - 56f * density).coerceAtLeast(0f)
+        } else {
+            fallbackCardHalf + gap + fallbackHintHalf
+        }
+        val place = {
+            val cardHalf = if (card.height > 0) card.height / 2f else fallbackCardHalf
+            val hintHalf = if (hint.height > 0) hint.height / 2f else fallbackHintHalf
+            hint.translationY = (cardHalf + gap + hintHalf).coerceAtMost(maxOffset)
+        }
+        if (card.height > 0) place() else card.post { place() }
     }
 
     override fun onStart() {
