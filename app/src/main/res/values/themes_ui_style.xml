@@ -95,6 +95,10 @@
         <item name="reBiliLetterSpacingBodySmall">0</item>
         <item name="reBiliLetterSpacingLabelMedium">0</item>
         <item name="reBiliLetterSpacingLabelSmall">0</item>
+
+        <!-- 卡片「观看数 + UP 名」这行：PR #48 之前整行是 70% 透明度，
+             M3 换成了不透明的次要色。经典风格还给 0.7。 -->
+        <item name="reBiliCardMetaAlpha">0.7</item>
     </style>
 
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Light" parent="ThemeOverlay.ReBili.UiStyle.Classic">

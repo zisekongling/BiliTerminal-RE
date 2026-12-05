@@ -78,6 +78,7 @@
             android:id="@+id/extra_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:alpha="?attr/reBiliCardMetaAlpha"
             android:orientation="horizontal">
 
             <TextView

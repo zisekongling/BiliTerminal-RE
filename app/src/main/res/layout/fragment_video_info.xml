@@ -126,6 +126,7 @@
             <TextView
                 android:id="@+id/viewCount"
                 android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:alpha="?attr/reBiliCardMetaAlpha"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 app:drawableStartCompat="@drawable/icon_play_16"
@@ -136,6 +137,7 @@
             <TextView
                 android:id="@+id/danmakuCount"
                 android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:alpha="?attr/reBiliCardMetaAlpha"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -149,6 +151,7 @@
         <TextView
             android:id="@+id/timeText"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:alpha="?attr/reBiliCardMetaAlpha"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -160,6 +163,7 @@
         <TextView
             android:id="@+id/bvidText"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:alpha="?attr/reBiliCardMetaAlpha"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -171,6 +175,7 @@
         <TextView
             android:id="@+id/tags"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:alpha="?attr/reBiliCardMetaAlpha"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

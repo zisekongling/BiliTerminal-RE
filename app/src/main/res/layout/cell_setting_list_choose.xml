@@ -23,6 +23,7 @@
         <TextView
             android:id="@+id/setting_list_choose_value"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:alpha="?attr/reBiliCardMetaAlpha"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
