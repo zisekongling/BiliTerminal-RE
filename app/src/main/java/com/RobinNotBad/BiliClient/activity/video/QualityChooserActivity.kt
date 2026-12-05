@@ -143,9 +143,18 @@ class QualityChooserActivity : BaseActivity() {
                     if (qns == null) return@OnItemClickListener
 
                     if (isAudioOnlyOption && position == qns!!.size + forcedPositions.size) {
-                        // 仅音频选项。只挑不下载的模式下不会出现这一项（番剧只有音视频合一的 durl），
-                        // 这里守卫一下，免得哪天真冒出来就悄悄替用户下了个音频
-                        if (pickOnly) return@OnItemClickListener
+                        // 仅音频选项。pickOnly 有两种来路，处理不一样：
+                        // - 番剧缓存页：只给 qn 的固定几档，列表里压根没有这一项，真冒出来就守卫掉，
+                        //   免得悄悄替用户下了个音频；
+                        // - 投稿视频批量挑（pickSubmission，多 P 缓存页）：这一项要在，而且必须能选。
+                        //   以前这里只认 pickOnly、一律 return，于是多 P 缓存页点「仅音频」毫无反应。
+                        if (pickOnly) {
+                            if (!pickSubmission) return@OnItemClickListener
+                            // 顺手把「列表首档」当取流请求档带回去：仅音频不是画质，下载时仍要拿一个
+                            // 合法 qn 去请求 DASH（单 P 那条路就是用 qns[0]），不能传 0
+                            finishWithAudioOnly(qns!![0])
+                            return@OnItemClickListener
+                        }
                         CenterThreadPool.run {
                             try {
                                 val playerData = videoInfo.toPlayerData(page)
@@ -301,6 +310,27 @@ class QualityChooserActivity : BaseActivity() {
         finish()
     }
 
+    /**
+     * 把「仅音频」回传给调用方。
+     *
+     * 不复用 [finishWithPick]：光有 qn 无法区分「选了某一档画质」与「选了仅音频」，所以另给一个
+     * [EXTRA_PICK_AUDIO_ONLY] 让调用方（多 P 缓存页）把整批任务按 audio_only 入队，取流与落盘
+     * 都走仅音频那条分支。
+     *
+     * [qn] 只是取流请求档（照单 P 仅音频取清晰度列表首档）：纯音频落盘不写它，下载表里留着它
+     * 才有合法值可用——写 0 会让下载侧发出 `qn=0` 的 playurl 请求。
+     */
+    private fun finishWithAudioOnly(qn: Int) {
+        setResult(
+            RESULT_OK,
+            Intent()
+                .putExtra(EXTRA_PICK_AUDIO_ONLY, true)
+                .putExtra(EXTRA_PICK_QN, qn)
+                .putExtra(EXTRA_PICK_LABEL, getString(R.string.cache_quality_audio_only))
+        )
+        finish()
+    }
+
     companion object {
         /** 只挑不下载模式：点任意档位只回 qn，不触发任何下载。 */
         const val EXTRA_PICK_ONLY = "pick_only"
@@ -314,6 +344,13 @@ class QualityChooserActivity : BaseActivity() {
         /** 当前选中的清晰度（进页面时传进去、选完回传给调用方）。 */
         const val EXTRA_PICK_QN = "pick_qn"
         const val EXTRA_PICK_LABEL = "pick_label"
+
+        /**
+         * 这一批选的是「仅音频」：调用方按 audio_only 入队（download_type 与 .quality 都写 audio_only）。
+         *
+         * 同时也会带上 [EXTRA_PICK_QN]（清晰度列表首档）供下载时请求流用——别把它当成画质。
+         */
+        const val EXTRA_PICK_AUDIO_ONLY = "pick_audio_only"
 
         /** 番剧模式：给了 epid 就走 pgc 取流拿清晰度列表，且永不下载。 */
         const val EXTRA_BGM_AID = "bgm_aid"

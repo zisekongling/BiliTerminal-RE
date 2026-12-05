@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 多P 缓存页的清晰度列表里「仅音频」点不动（bug，用户原话「修复仅音频无法选择的问题」）**：
+  - **根因**：`activity/video/QualityChooserActivity.kt` 把「仅音频」当成一个独立分支（判据 `isAudioOnlyOption && position == qns!!.size + forcedPositions.size`），分支开头就 `if (pickOnly) return@OnItemClickListener`——那本来是给番剧缓存页守的（番剧只有固定四档），而 26.12.05 新的多P 缓存页传的正是 `EXTRA_PICK_ONLY`，于是点「仅音频」静默返回、什么都不发生。
+  - **改法（判据）**：该守卫改成 `if (pickOnly && !pickSubmission) return`，再走新增的 `finishWithAudioOnly(qn)`：只传 `pickOnly` 的番剧页行为完全不变，多P 缓存页（`EXTRA_PICK_ONLY` + `EXTRA_PICK_SUBMISSION` 都传）才放行。
+  - **改法（回传）**：`finishWithAudioOnly(qn)` 写 `EXTRA_PICK_AUDIO_ONLY = true` + `EXTRA_PICK_LABEL` + `EXTRA_PICK_QN`。**光有 qn 分不清「选了某档画质」与「选了仅音频」**，所以那个布尔 extra 必须另开；但 qn 也要带上、值是清晰度列表首档——单 P 仅音频入队走的就是 `qns!![0]`，下载侧 `PlayerApi.getVideoDash(data)` 会拿这个 qn 拼 playurl，传 0 会发出 `qn=0` 的请求，`MultiPageCacheActivity` 的 `if (qn <= 0) return` 也会把它当「没选」丢掉。
+  - **改法（落盘口径）**：`DownloadService.startDownloadMultiPage(..., audioOnly: Boolean = false)` 多一个末位形参，下载表 `download_type` 与分P 目录的 `.quality` 都按它写 `audio_only`（视频批仍是 `video` / qn 本身）；两处口径收进新增的纯函数 `service/download/MultiPageCacheQuality.kt`（`downloadType(audioOnly)` / `qualityFileContent(qn, audioOnly)`），因为 `util/LocalCacheScanner.kt` 认纯音频靠的就是 `.quality` 里那个 `audio_only`，写错任一处都会变成「下完了仍显示成视频」。`MultiPageCacheActivity` 侧 `audioOnly` 与 `qualityLabel` 同批复位，先选清晰度再改选仅音频（或反过来）都不会带旧状态。
+  - **单测**：新增 `service/download/MultiPageCacheQualityTest.kt` 6 例（视频批 `download_type="video"` 且 `.quality` 写 qn；音频批两处都是 `audio_only`；qn=0 也不会被写成 `"0"`；常量字面量仍是 `audio_only`）。
+  - **L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 31s**，单测 **385 套件 / 4186 用例 / 0 失败 0 错误 0 跳过**（新增 6 例都在）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BK 第 12 条——清晰度列表拉到最底下点「仅音频」是否真有反应、第 0 行是否显示「仅音频」、入队后条目是否带「[音频]」且只有声音没有画面。
+  - **文档**：本条目；`docs/architecture-map.md` §7.27 多P 缓存页那节补两条（「仅音频」原守卫、`audioOnly` 一路传到落盘）；`docs/review/l2-pending.md` §BK 补验法第 12 条与对应勾选项、已知边界补 qn 口径。
+
 - **26.12.05 预约卡与抽奖入口挂到真正被打开的那张详情页（bug，用户原话「抽奖的按钮渲染到哪里去了，以及预约的卡片你怎么渲染成了文字」）**：
   - **根因**：本文件 26.12.05 那条「动态卡片加可选附加卡挂点」把预约卡与抽奖入口都挂在 `activity/dynamic/DynamicInfoFragment`，但用户点动态卡片进的根本不是那个页面——`util/TerminalContext.java:205` 的 `enterDynamicDetailPage` 起的是 `OpusInfoActivity`，`api/OpusApi.java` 把动态也标成 `Opus.TYPE_DYNAMIC`，正文由 `adapter/article/OpusContentAdapter.kt` 按 opus 段落渲染。于是详情页里预约卡退回成 `para_type=6` 的纯文字链接卡、抽奖入口整块不出现；`DynamicInfoFragment` 只在 opus 页拉不到内容时作为回退入口被用到。
   - **公开侧（只加挂点，实现仍在私有仓）**：`model/OpusParagraph.java` 新增 `linkCardJson`，把正文里链接卡那一段的 JSON 原样存下来（字段口径见私有仓文档）；新增 `res/layout/cell_article_linkcard.xml`（降级文字 + 卡容器），`adapter/article/OpusContentAdapter.kt` 的链接卡单元格改用它——先交给 `util/OptionalFeatures.kt` 新增的 `attachOpusLinkCard(container, opusId, linkCardJson)` 渲染，返回 true 就把降级文字收起来，返回 false（或没有私有功能）时保持改造前的「卡片 · 标题」纯文字并可点开；`res/layout/cell_article_end.xml` 新增 `optionalFooter` 容器，`-2` 单元格把动态底部入口交给既有的 `attachDynamicDetailFooter`，判断条件从「`type == TYPE_DYNAMIC`」改成 **id > 1e8**——专栏 cv 也带这个 type，只看 type 会误探。
