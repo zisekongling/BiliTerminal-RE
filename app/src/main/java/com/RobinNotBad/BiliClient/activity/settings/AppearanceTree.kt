@@ -58,7 +58,7 @@ object AppearanceTree {
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SCALE_TIER, UI_SCALE_CUSTOM, PADDING_PAIR, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, PADDING_PAIR, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT
     }
@@ -67,11 +67,11 @@ object AppearanceTree {
     enum class Options {
         NONE,
         COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
-        AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM, UI_SCALE_TIER
+        AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM
     }
 
     /** 什么时候才显示这一行。 */
-    enum class Gate { ALWAYS, ISLAND_ENABLED, CUSTOM_SCALE }
+    enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
     enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE }
@@ -224,21 +224,23 @@ object AppearanceTree {
         ),
 
         // ───────── 布局与尺寸 ─────────
+        // 「界面大小」（倍率）与「设置 Density」（绝对 DPI）按用户要求各自保留一行，不合并成档位：
+        // 渲染层里绝对 Density 优先于倍率（见 `UiScaleInput.resolveDensityDpi`），两项都留着才看得见
+        // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前逐字一致。
         Node(
-            "ui_scale", GROUP_LAYOUT, Kind.LIST, R.string.setting_ui_scale_tier,
-            R.string.desc_setting_ui_scale_tier, SettingsKeys.UI_SCALE_TIER,
-            effect = Effect.UI_SCALE_TIER, options = Options.UI_SCALE_TIER,
-            keywords = "界面大小 缩放 放大 缩小 density"
-        ),
-        Node(
-            "ui_scale_custom", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.setting_ui_scale_custom,
-            R.string.desc_setting_ui_scale_custom, SettingsKeys.DPI, default = "1.0",
-            gate = Gate.CUSTOM_SCALE, effect = Effect.UI_SCALE_CUSTOM, keywords = "倍率 dpi"
+            "ui_size", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.section_ui_size,
+            R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
+            effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
         Node(
             "padding", GROUP_LAYOUT, Kind.PAIR_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H, key2 = SettingsKeys.PADDING_V,
             effect = Effect.PADDING_PAIR, keywords = "边距 留白 横向 纵向"
+        ),
+        Node(
+            "ui_density", GROUP_LAYOUT, Kind.INPUT_INT, R.string.settingtext_settinggroupactivity_018,
+            R.string.desc_setting_ui_density, SettingsKeys.DENSITY, default = "-1",
+            effect = Effect.UI_DENSITY, keywords = "Density 密度 绝对值"
         ),
         Node(
             "round", GROUP_LAYOUT, Kind.SWITCH, R.string.section_ui_round,

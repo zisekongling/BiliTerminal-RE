@@ -51,17 +51,6 @@
     <string name="setting_group_details">界面细节</string>
     <string name="setting_group_details_desc">动效、角标与弹窗样式</string>
 
-    <!-- 界面缩放：原来的「界面大小」（倍率）与「设置Density」合并成四档 + 自定义 -->
-    <string name="setting_ui_scale_tier">界面缩放</string>
-    <string name="desc_setting_ui_scale_tier">整页放大或缩小，重新进入页面后生效。选「自定义」可以自己填倍率。</string>
-    <string name="setting_ui_scale_custom">自定义倍率</string>
-    <string name="desc_setting_ui_scale_custom">有效范围 0.25~5.00 倍，建议小幅调节。改完先看预览；调乱导致异常时请清除应用数据。</string>
-    <string name="setting_ui_scale_opt_small">小</string>
-    <string name="setting_ui_scale_opt_standard">标准</string>
-    <string name="setting_ui_scale_opt_large">大</string>
-    <string name="setting_ui_scale_opt_xlarge">特大</string>
-    <string name="setting_ui_scale_opt_custom">自定义</string>
-
     <!-- 界面边距：横向与纵向并排一行 -->
     <string name="setting_ui_padding_pair">界面边距</string>
     <string name="setting_ui_padding_hint_h">横向</string>
