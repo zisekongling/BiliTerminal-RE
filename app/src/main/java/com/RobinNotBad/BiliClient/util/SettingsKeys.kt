@@ -540,10 +540,23 @@ object SettingsKeys {
     /** 三态模式取值：沿用上次。 */
     const val PLAYER_DEFAULT_MODE_LAST = "last"
 
+    /**
+     * 「合集：循环播放 / 自动连播」的取值：跟随单视频那一项（反馈 #417）。
+     *
+     * 这两项的默认值，于是没动过它们的用户，合集行为与只有一个全局默认时完全一致。
+     */
+    const val PLAYER_DEFAULT_MODE_FOLLOW = "follow"
+
     const val PLAYER_DEFAULT_DANMAKU = "player_default_danmaku"
     const val PLAYER_DEFAULT_AUDIO_ONLY = "player_default_audio_only"
     const val PLAYER_DEFAULT_LOOP = "player_default_loop"
     const val PLAYER_DEFAULT_AUTONEXT = "player_default_autonext"
+    /**
+     * 反馈 #417：「合集：循环播放」/「合集：自动连播」两项的模式，只对虚拟合集
+     * （收藏夹、缓存文件夹）生效；没设或选了 [PLAYER_DEFAULT_MODE_FOLLOW] 就跟随上面两项。
+     */
+    const val PLAYER_DEFAULT_LOOP_LIST = "player_default_loop_list"
+    const val PLAYER_DEFAULT_AUTONEXT_LIST = "player_default_autonext_list"
     /** 倍速：存 "0.5"~"3.0"、[PLAYER_DEFAULT_MODE_LAST] 或 [PLAYER_DEFAULT_SPEED_CUSTOM_VALUE]。 */
     const val PLAYER_DEFAULT_SPEED = "player_default_speed"
     /** 「播放默认值 → 倍速」选了「自定义…」时的标记值（反馈 #287）。 */

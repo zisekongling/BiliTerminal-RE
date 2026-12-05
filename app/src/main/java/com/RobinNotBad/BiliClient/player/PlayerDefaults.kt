@@ -81,6 +81,16 @@ object PlayerDefaults {
     fun resolveSceneLastUsed(globalLastUsed: Boolean, listLastUsed: Boolean?): Boolean =
         listLastUsed ?: globalLastUsed
 
+    /**
+     * 列表场景「用哪个模式」（反馈 #417）：列表那份没设过、或选了「跟随单视频」，就用全局那份。
+     *
+     * 于是没动过「合集：循环播放 / 自动连播」的用户，合集行为与只有一个全局默认时完全一致；
+     * 单视频、UP 投稿、多 P 分集一律只看全局那份（调用方传 null）。
+     */
+    fun resolveSceneMode(globalMode: String, listMode: String?): String =
+        if (listMode.isNullOrEmpty() || listMode == SettingsKeys.PLAYER_DEFAULT_MODE_FOLLOW) globalMode
+        else listMode
+
     /** 播放中切换后该写哪个「上次值」记录位：列表场景写列表键，其余写全局键。 */
     fun lastUsedKey(listScene: Boolean, globalKey: String, listKey: String): String =
         if (listScene) listKey else globalKey

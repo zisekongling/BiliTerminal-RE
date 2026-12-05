@@ -91,6 +91,41 @@ class PlayerDefaultsTest {
     }
 
     @Test
+    fun sceneMode_followsGlobalUnlessListOverrides() {
+        // 没设过（null / 空串）或选了「跟随单视频」：用全局那份，合集行为与改造前一致
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+            PlayerDefaults.resolveSceneMode(SettingsKeys.PLAYER_DEFAULT_MODE_ON, null)
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_OFF,
+            PlayerDefaults.resolveSceneMode(SettingsKeys.PLAYER_DEFAULT_MODE_OFF, "")
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_FOLLOW
+            )
+        )
+        // 合集里单独选定过就自己说了算，与全局相反也照用
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_OFF,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+            )
+        )
+        assertEquals(
+            SettingsKeys.PLAYER_DEFAULT_MODE_LAST,
+            PlayerDefaults.resolveSceneMode(
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON,
+                SettingsKeys.PLAYER_DEFAULT_MODE_LAST
+            )
+        )
+    }
+
+    @Test
     fun speed_numericValueWins() {
         // 用两参比较（而非带 delta 的三参）：resolveSpeed 返回的就是 toFloat() 的精确值，
         // 且避免踩 JUnit 浮点重载的坑。

@@ -3382,9 +3382,14 @@
     <string name="desc_setting_player_default_danmaku">开播时的弹幕开关；「沿用上次」= 上次退出播放器时的实际状态</string>
     <string name="setting_player_default_audio_only">听视频模式</string>
     <string name="setting_player_default_loop">循环播放</string>
-    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频；选「沿用上次」时，收藏夹与缓存合集单独记住一套</string>
+    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频；收藏夹与缓存合集另有下面的「合集：循环播放」一项，默认跟随这里</string>
     <string name="setting_player_default_autonext">自动连播</string>
-    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个；选「沿用上次」时，收藏夹与缓存合集单独记住一套</string>
+    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个；收藏夹与缓存合集另有下面的「合集：自动连播」一项，默认跟随这里</string>
+    <string name="setting_player_default_loop_list">合集：循环播放</string>
+    <string name="desc_setting_player_default_loop_list">收藏夹、缓存文件夹里的合集用这一个模式；「跟随单视频」= 与上面的「循环播放」一致</string>
+    <string name="setting_player_default_autonext_list">合集：自动连播</string>
+    <string name="desc_setting_player_default_autonext_list">收藏夹、缓存文件夹里的合集用这一个模式；「跟随单视频」= 与上面的「自动连播」一致</string>
+    <string name="setting_player_option_follow_single">跟随单视频</string>
     <string name="setting_player_default_speed">倍速</string>
     <string name="desc_setting_player_default_speed">开播时的播放速度；「沿用上次」= 上次用过的倍速</string>
     <string name="setting_player_speed_option_custom">自定义…</string>

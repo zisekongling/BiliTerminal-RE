@@ -1555,6 +1555,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         SharedPreferencesUtil.putBoolean(PlayerDefaults.lastUsedKey(isListScene, globalKey, listKey), value)
     }
 
+    /**
+     * 读「模式」：列表场景看合集专属那两项（反馈 #417），没设过或选了「跟随单视频」就回落全局模式；
+     * 其余场景只用全局模式。
+     */
+    private fun sceneMode(globalMode: String, listKey: String): String {
+        if (!isListScene) return globalMode
+        return PlayerDefaults.resolveSceneMode(globalMode, SharedPreferencesUtil.getString(listKey, ""))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Logu.v("加载", "加载")
         val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
@@ -1652,13 +1661,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         // 「播放默认值」：开/关直接决定，沿用上次读 PLAYER_LAST_*；lastUsed 的默认值取各功能的
         // 原默认值（循环/听视频原本都是 false），于是"选了沿用上次但还没有历史"时行为与改造前一致。
+        // 反馈 #417 起，「合集：循环播放 / 合集：自动连播」两项还能把列表场景单独定死，
+        // 它们没设过或选了「跟随单视频」时回落下面这两个全局模式。
         // 旧开关（player_loop / player_audio_only）只用来迁移默认模式，保证升级后行为不变。
+        val globalLoopMode = SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_DEFAULT_LOOP,
+            if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
+                SettingsKeys.PLAYER_DEFAULT_MODE_ON else SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+        )
+        val globalAutoNextMode = SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_DEFAULT_AUTONEXT, SettingsKeys.PLAYER_DEFAULT_MODE_OFF
+        )
         loop_enabled = PlayerDefaults.resolveTriState(
-            SharedPreferencesUtil.getString(
-                SettingsKeys.PLAYER_DEFAULT_LOOP,
-                if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
-                    SettingsKeys.PLAYER_DEFAULT_MODE_ON else SettingsKeys.PLAYER_DEFAULT_MODE_OFF
-            ),
+            sceneMode(globalLoopMode, SettingsKeys.PLAYER_DEFAULT_LOOP_LIST),
             // 反馈 #417：列表场景用列表那份「上次值」，与单视频播放分开
             sceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST)
         )
@@ -1671,7 +1686,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, false)
         )
         auto_next_enabled = PlayerDefaults.resolveTriState(
-            SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_AUTONEXT, SettingsKeys.PLAYER_DEFAULT_MODE_OFF),
+            sceneMode(globalAutoNextMode, SettingsKeys.PLAYER_DEFAULT_AUTONEXT_LIST),
             // 反馈 #417：同上，列表场景单独记一份
             sceneLastUsed(SettingsKeys.PLAYER_LAST_AUTONEXT, SettingsKeys.PLAYER_LAST_AUTONEXT_LIST)
         )
