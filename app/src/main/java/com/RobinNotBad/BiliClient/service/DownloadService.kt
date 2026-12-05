@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadResiduePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
 import com.RobinNotBad.BiliClient.service.download.SegmentDownloadPolicy
 import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
+import com.RobinNotBad.BiliClient.service.download.MultiPageCacheQuality
 import com.RobinNotBad.BiliClient.model.Bangumi
 import com.RobinNotBad.BiliClient.model.DownloadSection
 import com.RobinNotBad.BiliClient.model.DownloadSegment
@@ -560,14 +561,20 @@ class DownloadService : Service() {
          *   [MultiPageCacheEntry.childNameOf]，与缓存页推算「已下载」用的是同一个函数；
          * - download_type 是投稿视频的 `video`（不是番剧的 `video_pgc`），下载时走
          *   [processDownloadSection] 里 qn 分段 / DASH 那条判定，不需要 epid/season 三列。
+         *   选了「仅音频」时整批改成 `audio_only`，两处口径都收在 [MultiPageCacheQuality]。
          *
          * @param aid       投稿 id（下载表 aid 列，也是缓存条目跳详情要用的那个）
          * @param title     投稿标题（父目录名）
          * @param cover     封面地址（原样传进来，这里统一过 [GlideUtil.url]）
-         * @param qn        统一清晰度：缓存页只问一次，所有勾选的 P 共用
+         * @param qn        统一清晰度：缓存页只问一次，所有勾选的 P 共用。仅音频批次传的是
+         *                  清晰度列表首档（照单 P 仅音频那条路），下载时要拿它去请求流——
+         *                  不能传 0，否则 playurl 会拼出 `qn=0`
          * @param pages     勾选的分 P（cid + 落盘名），顺序即列表顺序
          * @param pageNames 整个投稿的全部分 P 落盘名（含未勾选的）：只用于把页序写进
          *                  `.page_order.json`，让缓存目录里的分 P 按投稿顺序排而不是文件系统顺序
+         * @param audioOnly 这一批按纯音频缓存（清晰度页选了「仅音频」）：download_type 与
+         *                  `.quality` 都写 audio_only，下载时走仅音频取流分支。qn 仍然照常写进
+         *                  下载表当请求档，只是不进 `.quality`——缓存页显示纯音频靠的是 `.quality`
          */
         @JvmStatic
         fun startDownloadMultiPage(
@@ -576,7 +583,8 @@ class DownloadService : Service() {
             cover: String,
             qn: Int,
             pages: List<MultiPageCacheEntry>,
-            pageNames: List<String>
+            pageNames: List<String>,
+            audioOnly: Boolean = false
         ) {
             if (pages.isEmpty()) return
             CenterThreadPool.run {
@@ -590,6 +598,11 @@ class DownloadService : Service() {
                     // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
                     // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
                     PageOrderStore.remember(title, pageNames)
+
+                    // 纯音频与视频的 download_type / .quality 口径集中在 MultiPageCacheQuality，
+                    // 别在这里各写一份：扫描缓存目录的那一侧靠 .quality 里的字面量认纯音频
+                    val downloadType = MultiPageCacheQuality.downloadType(audioOnly)
+                    val qualityContent = MultiPageCacheQuality.qualityFileContent(qn, audioOnly)
 
                     var added = 0
                     var skipped = 0
@@ -625,9 +638,9 @@ class DownloadService : Service() {
                             arrayOf<Any>(
                                 DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
                                 title, child, coverUrl,
-                                // 投稿视频普通下载的 download_type 就是 "video"（与
-                                // PlayerApi.startDownloading 一致）：下载时按 qn 选 durl / DASH
-                                "video", ""
+                                // 视频批仍是投稿的 "video"（与 PlayerApi.startDownloading 一致）；
+                                // 纯音频批写 audio_only，下载时走仅音频那条取流分支
+                                downloadType, ""
                             )
                         )
 
@@ -637,9 +650,9 @@ class DownloadService : Service() {
                         val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
                         if (!file_sign.exists()) file_sign.createNewFile()
 
-                        File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qn.toString())
+                        File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
                         DownloadRepository.saveVideoMeta(
-                            path_page, child, aid, cid, qn, "video"
+                            path_page, child, aid, cid, qn, downloadType
                         )
                         added++
                     }

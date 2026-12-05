@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 多P 缓存页的清晰度列表里「仅音频」点不动（bug，用户原话「修复仅音频无法选择的问题」）**：
+  - **根因**：`activity/video/QualityChooserActivity.kt` 把「仅音频」当成一个独立分支（判据 `isAudioOnlyOption && position == qns!!.size + forcedPositions.size`），分支开头就 `if (pickOnly) return@OnItemClickListener`——那本来是给番剧缓存页守的（番剧只有固定四档），而 26.12.05 新的多P 缓存页传的正是 `EXTRA_PICK_ONLY`，于是点「仅音频」静默返回、什么都不发生。
+  - **改法（判据）**：该守卫改成 `if (pickOnly && !pickSubmission) return`，再走新增的 `finishWithAudioOnly(qn)`：只传 `pickOnly` 的番剧页行为完全不变，多P 缓存页（`EXTRA_PICK_ONLY` + `EXTRA_PICK_SUBMISSION` 都传）才放行。
+  - **改法（回传）**：`finishWithAudioOnly(qn)` 写 `EXTRA_PICK_AUDIO_ONLY = true` + `EXTRA_PICK_LABEL` + `EXTRA_PICK_QN`。**光有 qn 分不清「选了某档画质」与「选了仅音频」**，所以那个布尔 extra 必须另开；但 qn 也要带上、值是清晰度列表首档——单 P 仅音频入队走的就是 `qns!![0]`，下载侧 `PlayerApi.getVideoDash(data)` 会拿这个 qn 拼 playurl，传 0 会发出 `qn=0` 的请求，`MultiPageCacheActivity` 的 `if (qn <= 0) return` 也会把它当「没选」丢掉。
+  - **改法（落盘口径）**：`DownloadService.startDownloadMultiPage(..., audioOnly: Boolean = false)` 多一个末位形参，下载表 `download_type` 与分P 目录的 `.quality` 都按它写 `audio_only`（视频批仍是 `video` / qn 本身）；两处口径收进新增的纯函数 `service/download/MultiPageCacheQuality.kt`（`downloadType(audioOnly)` / `qualityFileContent(qn, audioOnly)`），因为 `util/LocalCacheScanner.kt` 认纯音频靠的就是 `.quality` 里那个 `audio_only`，写错任一处都会变成「下完了仍显示成视频」。`MultiPageCacheActivity` 侧 `audioOnly` 与 `qualityLabel` 同批复位，先选清晰度再改选仅音频（或反过来）都不会带旧状态。
+  - **单测**：新增 `service/download/MultiPageCacheQualityTest.kt` 6 例（视频批 `download_type="video"` 且 `.quality` 写 qn；音频批两处都是 `audio_only`；qn=0 也不会被写成 `"0"`；常量字面量仍是 `audio_only`）。
+  - **L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 31s**，单测 **385 套件 / 4186 用例 / 0 失败 0 错误 0 跳过**（新增 6 例都在）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BK 第 12 条——清晰度列表拉到最底下点「仅音频」是否真有反应、第 0 行是否显示「仅音频」、入队后条目是否带「[音频]」且只有声音没有画面。
+  - **文档**：本条目；`docs/architecture-map.md` §7.27 多P 缓存页那节补两条（「仅音频」原守卫、`audioOnly` 一路传到落盘）；`docs/review/l2-pending.md` §BK 补验法第 12 条与对应勾选项、已知边界补 qn 口径。
+
 - **26.12.05 「参与抽奖」点了没反应 / 抽奖详情页的标题串成别条动态的标题（bug，用户原话「点击参与抽奖没反应」「是标题显示错误，这个直播的标题怎么显示到互动抽奖上去了」）**：
   - **根因一（点了没反应）**：按钮本身是好的，点击也进了回调，但二次确认框造出来之后从未显示——`util/TerminalDialog.kt` 的各个工厂方法只 `sheet.prepareLayout()` 后返回 dialog，显示要调用点自己 `show()`（全文件只有 `Progress.show()` 调了）。全仓同类调用逐条审计（正则 + 括号/花括号配对）后确认只有抽奖页这一处漏，其余 5 处都是先存变量再 show。
   - **根因二（标题串台）**：标题行原本在挂载时按 `R.id.content` 从整页 `rootView` 反查 TextView——这个 id 在 10 个布局里都存在，反查命中的常是页面上别的片段；实测命中的正是上一条直播预约动态的标题。现在改由公开侧把当前 opus 自己的标题传进来：`util/OptionalFeatures.kt` 的 `attachDynamicDetailFooter(container, dynamicId, title)` 多一个 `title` 参数（三参反射，`NoSuchMethodException` 时回退两参，兼容没更新的私有源码），`adapter/article/OpusContentAdapter.kt` 传 `article.title`，`activity/dynamic/DynamicInfoFragment.kt:123` 这条回退入口传 `null`（动态卡片没有标题字段，不拿正文顶替）。私有侧拿到标题只做 trim + 超 40 字截断，取不到就整行不显示。实现与接口口径按 R10 只记在私有仓文档。

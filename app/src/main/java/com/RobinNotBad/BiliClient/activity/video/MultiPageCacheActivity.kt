@@ -51,6 +51,14 @@ class MultiPageCacheActivity : BaseActivity() {
     private var qualityQn: Int = 0
     private var qualityLabel: String = ""
 
+    /**
+     * 这一批按纯音频缓存：入队时靠它把 download_type 与 .quality 都写成 audio_only。
+     *
+     * 它不影响 [qualityQn]：qn 仍是一个合法取流档（清晰度列表首档），下载时要用它请求 DASH，
+     * 写 0 会拼出 `qn=0` 的 playurl；纯音频条目显示什么画质只看 .quality，与 qn 无关。
+     */
+    private var audioOnly: Boolean = false
+
     /** 清晰度页选完回填：只改页首那一行，不动勾选状态。 */
     private val qualityPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -59,9 +67,16 @@ class MultiPageCacheActivity : BaseActivity() {
         val data = result.data ?: return@registerForActivityResult
         val qn = data.getIntExtra(QualityChooserActivity.EXTRA_PICK_QN, 0)
         if (qn <= 0) return@registerForActivityResult
+        // 两个方向都要复位：先选清晰度再改选仅音频、或反过来，都不能带着上一次的标记入队
+        audioOnly = data.getBooleanExtra(QualityChooserActivity.EXTRA_PICK_AUDIO_ONLY, false)
         qualityQn = qn
-        qualityLabel = data.getStringExtra(QualityChooserActivity.EXTRA_PICK_LABEL)
-            ?.takeIf { it.isNotEmpty() } ?: LocalVideo.getQualityLabel(qn)
+        qualityLabel = if (audioOnly) {
+            // 纯音频没有画质可显示：页首那一行照旧写「仅音频」，不写回落的档位名
+            getString(R.string.cache_quality_audio_only)
+        } else {
+            data.getStringExtra(QualityChooserActivity.EXTRA_PICK_LABEL)
+                ?.takeIf { it.isNotEmpty() } ?: LocalVideo.getQualityLabel(qn)
+        }
         renderQuality()
     }
 
@@ -198,7 +213,7 @@ class MultiPageCacheActivity : BaseActivity() {
         // 入队交给下载服务：它在后台线程里做去重、建目录、写标记，最后给一条汇总提示并开跑，
         // 页面这边不等（与番剧缓存页同口径）
         DownloadService.startDownloadMultiPage(
-            info.aid, info.title, info.cover, qualityQn, pages, childNames.toList()
+            info.aid, info.title, info.cover, qualityQn, pages, childNames.toList(), audioOnly
         )
         finish()
     }
