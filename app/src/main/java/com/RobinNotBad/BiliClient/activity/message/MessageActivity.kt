@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.util.MsgNotifier
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SessionSorter
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 
 import org.json.JSONObject
@@ -122,6 +123,10 @@ class MessageActivity : InstanceActivity() {
                 startActivity(intent)
             }
 
+            // 一键已读消息（26.12.05）：私信会话逐条 update_ack + 系统通知 acknowledgeSystem 是真已读；
+            // 回复/赞/@ 没有置读接口，只把本地角标清零并如实提示「刷新后会恢复」。
+            findViewById<MaterialCardView>(R.id.mark_all_read_btn).setOnClickListener { promptMarkAllRead() }
+
             val reply = findViewById<MaterialCardView>(R.id.reply)
             reply.setOnClickListener {
                 val intent = Intent()
@@ -176,6 +181,85 @@ class MessageActivity : InstanceActivity() {
             loadSessions()
 
             // 教程改由 BaseActivity 按 Tutorials 注册表集中触发
+        }
+    }
+
+    // ==================== 一键已读私信（26.12.05） ====================
+
+    /** 正在批量置读：确认框与结果提示期间再点不重复发请求 */
+    private var markingAllRead = false
+
+    /** 点「一键已读消息」：会话列表空也算——回复/赞/@ 的本地角标也要清 */
+    private fun promptMarkAllRead() {
+        if (markingAllRead) return
+        // 用当前已加载的会话列表算未读数：没翻到的会话本来也看不到，不假装替用户读了
+        val requests = PrivateMsgApi.markAllReadRequests(sessionsList)
+        if (requests.isEmpty() && !hasLocalNoticeUnread()) {
+            MsgUtil.showMsg(getString(R.string.msg_read_no_unread))
+            return
+        }
+        TerminalDialog.confirm(
+            context = this,
+            title = getString(R.string.msg_read_confirm_title),
+            message = getString(R.string.msg_read_confirm_message, requests.size),
+            confirmText = getString(R.string.msg_read_confirm_action),
+            cancelText = getString(R.string.btn_cancel),
+            confirmIsDanger = false
+        ) { markAllRead(requests) }.show()
+    }
+
+    /**
+     * 本地角标里有没有「回复/赞/@ 的假未读」。
+     *
+     * <p>菜单角标（`MESSAGE_UPDATE_NUM`）混合了通知未读与私信未读两块（见 MessageUnreadRefresh.fetch）：
+     * 只要它比刚从服务端拿到的私信未读真值大，就说明还挂着通知那部分的数——这时即使会话列表
+     * 一条未读也没有，也有「假已读」可做。
+     */
+    private fun hasLocalNoticeUnread(): Boolean {
+        val badge = SharedPreferencesUtil.getInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0)
+        var privateUnread = 0
+        for (session in sessionsList) privateUnread += session.unreadTotal()
+        return badge > privateUnread
+    }
+
+    /**
+     * 逐条 ack + 系统通知置读 + 清本地通知角标，完成后重拉列表。
+     *
+     * <p>失败按条计数，不让一条失败中断整批——会话之间互不相干。系统通知置读失败只提示、
+     * 不并进会话失败数。回复/赞/@ 没有服务端置读接口，只能把 `MESSAGE_UPDATE_NUM` 清掉并明确
+     * 提示用户「刷新后会恢复」——绝不假装服务端也清了。最后无条件 `loadSessions()`：服务端真值
+     * 才是唯一真相，重拉后会按私信未读把角标写回（这正是"通知假已读会恢复"的由来）。
+     */
+    private fun markAllRead(requests: List<PrivateMsgApi.AckRequest>) {
+        markingAllRead = true
+        CenterThreadPool.run {
+            var ok = 0
+            var failed = 0
+            for (req in requests) {
+                try {
+                    val result = PrivateMsgApi.updateAck(req.talkerId, req.sessionType, req.ackSeqno)
+                    if (result.optInt("code", -1) == 0) ok++ else failed++
+                } catch (e: Exception) {
+                    failed++
+                    Logu.w("MessageActivity", "一键已读会话失败: " + e.message)
+                }
+            }
+            val systemOk = try {
+                MessageApi.acknowledgeSystem() == 0
+            } catch (e: Exception) {
+                Logu.w("MessageActivity", "一键已读系统通知失败: " + e.message)
+                false
+            }
+            // 假已读：清掉本地角标（回复/赞/@ 没有服务端置读接口）
+            SharedPreferencesUtil.putInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0)
+            runOnUiThread {
+                markingAllRead = false
+                if (isDestroyed) return@runOnUiThread
+                MsgUtil.showMsg(getString(R.string.msg_read_result, ok, failed))
+                if (!systemOk) MsgUtil.showMsg(getString(R.string.msg_read_system_failed))
+                MsgUtil.showMsg(getString(R.string.msg_read_fake_cleared))
+                loadSessions()
+            }
         }
     }
 

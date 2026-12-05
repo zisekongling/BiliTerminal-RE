@@ -423,3 +423,41 @@
 **实现落点**：`util/MessageJumpTarget.kt`（纯函数、可 JVM 单测）+ `MessageApi` 三处把 `uri` / `native_uri` 存进 `MessageCard.jumpUri` / `jumpNativeUri` + `NoticeHolder` 的「链接优先」分支。这一节同时补上 §16 里「`msgfeed/like` 字段位置待实测」的缺口：**like 流的动态条目不必再猜字段位置，按链接解析即可**。
 
 **取证方式（下次复现用）**：带登录 Cookie + `Origin` / `Referer: https://www.bilibili.com` + 桌面 UA 直接请求这三个接口（无 Cookie 一律 `-101`）；`x/dynamic/feed/opus/detail` 也必须带同样的浏览器头，否则回的是 HTML 错误页而不是 JSON。`subject_id` 在 JSON 里是裸数字，19 位 id 用 `getLong` 读没问题，但**文本层面比对时别先转 Number**（会丢精度）。
+
+## 22. 关注列表搜索 `x/relation/followings/search`：参数叫 `name`，且只让翻 5 页（26.12.05，按公开快照实现、未带 Cookie 实测）
+
+用途：关注列表页的「搜索关注」（`api/FollowApi.searchFollowings` / `buildFollowSearchUrl`）。字段口径全部来自仓库内公开快照 `bilibili-API/docs/user/relation.md` 的「搜索关注明细」一节，**本轮没有带登录 Cookie 实测过**（手上没有可用 Cookie），所以下面分「文档写明」与「待真机确认」两类。
+
+**文档写明（按它实现）**：
+
+- `GET https://api.bilibili.com/x/relation/followings/search`，参数 `vmid`（目标用户 mid，必要）、`name`（关键词，非必要）、`ps`（每页项数，默认 50）、`pn`（页码，默认 1）。
+- 关键词参数是 **`name` 而不是 `keyword`**——本仓所有「列表内搜索」的别的接口（收藏夹、空间投稿）都叫 `keyword`，照抄必搜不到人。
+- 根 `code`：`0` 成功 / `-400` 请求错误 / **`22007` 访问超过 5 页**。这一条与关注总数无关，是接口硬上限：5 页 × 每页条数就是搜索能看到的天花板。
+- `data.list[]` 与 `x/relation/followings` 的项**结构相同**（`mid` / `uname` / `face` / `sign` / `attribute` / `special` / `mtime`），所以互关（`attribute == 6`）与特别关注（`special == 1`）的判定口径可以直接复用；实现上两个接口共用 `FollowApi.appendRelationUsers()`，徽章不会出现「列表里有、搜索里没有」。
+- `data.total` 是**关注总数**，不是命中数，别拿它算「共几页」。
+
+**实现上的两个决定**：
+
+- **每页传 50（接口默认值）而不是列表用的 20**：上限按「页」算，20 条/页的话 5 页只够 100 人，搜常见词很容易凑满 100 而漏人；50 × 5 = 250 人。常量在 `FollowApi.SEARCH_PAGE_SIZE` / `SEARCH_MAX_PAGES`。
+- **`22007` 当「没有更多了」而不是「加载失败」**：本地先按页数上限掐（`FollowApi.isSearchPageAvailable`），服务端仍回 22007 时 `FollowApi.isSearchEndError` 把它折成「到底了」，并给一句「搜索结果最多只能翻到前 N 人」——弹「加载失败」会让用户以为网络坏了、反复重试。
+
+**已用调试桥实测（26.12.05，模拟器 / 未登录，`http` 命令直打）**：`GET /x/relation/followings/search?vmid=1&name=a&pn=1&ps=50` → `200 (46ms)`、`{"code":22115,"message":"用户已设置隐私","ttl":1}`；换 `vmid=2` 同样回 22115。说明**接口存在、`vmid`/`name`/`pn`/`ps` 这套参数名被服务端接受**（不是 404、不是 `-400 参数错误`、也不是 HTML 风控页），22115 是"目标用户把关注列表设成隐私"的业务码，走的是普通错误路径。**没有拿到过真实结果列表**：这台设备未登录，试的两个账号又都是隐私设置。
+
+**待真机确认（写在这里，验完删掉这两条并标「已实测」）**：
+
+1. `ps=50` 是否真的被接受（若服务端按默认值截断，页数与总数会与本地预期不一致，但功能不坏）；
+2. 登录后 `name` 是否真按昵称过滤、第 5 页之后是否稳定回 `22007`（本地会先按 5 页掐，这两条只影响"上限提示"到底由谁触发）。
+
+**关键词编码**：走 `UserInfoApi.encodeKeyword`（与空间投稿搜索同一把），不要用裸 `URLEncoder`——后者是表单编码，空格编成 `+`，而这个接口按 query 解释时 `+` 是字面加号，搜「阿 神」会一个人都搜不到。
+
+## 23. 一键已读的三类置读口径（26.12.05，消息中心）
+
+| 类别 | 置读能力 | 实现 |
+| --- | --- | --- |
+| 私信会话（含粉丝团、官方合成 id 会话） | 真已读：`POST session_svr/v1/session_svr/update_ack` | `PrivateMsgApi.updateAck(talkerId, sessionType, ackSeqno)`，逐条调 |
+| 系统通知 | 真已读：`message.bilibili.com/x/sys-msg/update_cursor` | `MessageApi.acknowledgeSystem()`，取两段通知的最大 cursor 再写回 |
+| 回复 / 赞 / @（`x/msgfeed/*`） | **没有置读接口**：`bilibili-API/docs/message/msg.md` 只有 `x/msgfeed/unread` 读接口 | 只把本地 `MESSAGE_UPDATE_NUM` 角标清 0，UI 明确提示「刷新后会恢复」 |
+
+- **一键已读里 `ack_seqno` 取会话的 `max_seqno`，不是会话的 `ack_seqno` 字段**：`x/relation/*` 那套无关；这里 `update_ack` 的语义是「把这条及以前的消息设为已读」，#281 已证明传 0 服务端不认、未读消不掉。`PrivateMsgApi.markAllReadRequest` 把这个口径收成纯函数并钉了单测。
+- **`session_type` 用会话对象自己的值**：1 用户 / 2 粉丝团（不是 `get_sessions` 请求参数的 1 用户与系统 / 3 粉丝团，见 §11 同款坑）。粉丝团 id 比 mid 大得多、官方会话 talker_id 是合成 id，两者都照常 ack（26.11.30 实测官方合成 id 的 ack 回 code 0）。
+- **不要假装有置读接口**：回复/赞/@ 清本地角标后，下次 `MessageUnreadRefresh.fetch()` 会用服务端 `checkMessageUnread()` 的真值把角标写回——这是必然发生的，所以确认框与结果提示必须如实说明，不能说成「全部已读」。
