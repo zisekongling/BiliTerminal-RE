@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 动态卡片加可选附加卡挂点 + 动态详情页底部可选入口挂点（改动，用户原话「做一下这个文件夹的内容」——补上动态里的预约与抽奖）**：
+  - **口径（用户拍板，5 条）**：预约按钮直接渲染在动态卡片内；抽奖入口放动态详情页底部；抽奖详情用独立可滚动页面（奖品、开奖时间、参与人数、中奖名单）；支持参与抽奖但必须二次确认并说明会发一条转发动态；预约成功后原地翻转文案（预约 ↔ 已预约）并人数 ±1、失败回滚；覆盖首页动态、UP 空间、话题、动态详情页所有用动态卡片的列表。
+  - **公开侧只加挂点，实现全在私有仓**（按 R10）：`model/Dynamic.java` 新增 `public String additionalJson;`；`api/DynamicApi.java` 在解析动态的附加模块时把那段 JSON 原样存下来（字段口径不在公开文档展开）；`util/OptionalFeatures.kt` 新增 `attachDynamicAdditionalCard(container, dynamicId, additionalJson): Boolean` 与 `attachDynamicDetailFooter(container, dynamicId)` 两个门面，异常只记 `Logu.w`，前者返回 false、后者什么也不挂。
+  - **卡片挂点**：`adapter/dynamic/DynamicHolder.kt` 在投票卡之后插入可选卡渲染，`optionalRendered` 参与 `extraCard` 的显隐判断——返回 false 时显隐规则与改造前逐字一致，投票卡、转发卡、视频卡都不受影响。
+  - **详情页挂点**：`activity/dynamic/DynamicInfoFragment.kt` 用 `pageContainer` / `footerContainer` 两个竖 LinearLayout 包住原来的 `cell_dynamic`，底部容器交给 `attachDynamicDetailFooter`；公开构建里容器保持空、不占高度。
+  - **守住的两条**：这段附加 JSON 只在动态详情/列表的解析路径里被填上，其它构造 `Dynamic` 的地方它是 null，所以两个挂点都必须能吃 null 并安静跳过；列表会复用卡片，渲染前先按 tag 清掉上一轮的残留视图。
+  - **L0**：`./gradlew.bat :app:assembleStandardDebug :app:assembleCoexistDebug --console=plain --no-parallel --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx3072m` → **BUILD SUCCESSFUL**，两个 flavor 的 Debug 包都出；`app/build/tmp/kotlin-classes/` 下能查到私有侧那几个类确实编进了包（不是空跑）。带私有源码构建必须 `--no-parallel --max-workers=1` 并把 Kotlin daemon 堆调大，默认并行会报 `Not enough memory to run compilation`。
+  - **单测**：`:app:testStandardDebugUnitTest` 4154 用例，唯一红项是 `UiScaleTiersTest > 存过自定义就尊重用户选择`——那是工作树里另一会话未提交的新特性（`activity/settings/UiScaleTiers.kt`、`AppearanceTree.kt` 同为未跟踪文件），与本轮无关；本轮公共侧改的是数据字段与挂点，没有新增纯函数，也就没有新增单测。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BO（卡片长什么样、点预约翻不翻转、人数对不对得上、抽奖入口与独立页排版挤不挤、参与前有没有二次确认，只能上手看）。
+  - **私有侧**：卡片与页面的实现、接口口径与实测结论全部在私有仓（`private/README.md` 本轮新增章节与 `private/docs/dynamic-reserve-lottery.md`），公开仓只有上面这些挂点。
 - **26.12.05「对面」13 条更新里值得跟的全落地（改动 ×6 + 我方隐患 ×1 + 导出音频降级版 ×1，用户原话「值得做的都做」）**：
   - **背景**：对面这份 13 条更新日志逐条核对后：6 条值得跟（含 1 条我方隐患）、5 条我们已是现状、2 条待拍板（导出 MP3、备用官网）。用户拍板「值得做的都做」后，2 条里的缓存音频导出按 C1 口径降级为 m4a + 封面 + LRC（不引 MP3 编码器），备用官网等用户给网址再做；其中第 5 条的「动画时长」按用户 m00943 的答复不做，只交付卡片描边。全部改动在分支 `feat/upstream-13-items`（独立 worktree，未动主工作树）。
   - **13 收藏夹请求失败后不复位（我方隐患，用户点名先修）**：`adapter/favorite/FolderChooseAdapter.kt` 添加/删除两条分支各自的 `catch (IOException)` / `catch (JSONException)` 只打一句 `printStackTrace()`——`adding` 停在 true、描边停在临时半透明主色，该行此后永久点不动。改为 `catch (e: Exception)` 交新方法 `onRequestFailed()`：复位 `adding`、按 `chooseState[position]` 重画描边、`MsgUtil.err` 报错；顺手删掉两个不再使用的 import。

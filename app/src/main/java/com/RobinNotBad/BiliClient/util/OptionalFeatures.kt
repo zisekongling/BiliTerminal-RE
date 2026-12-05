@@ -622,4 +622,42 @@ object OptionalFeatures {
     } catch (e: Throwable) {
         null
     }
+
+    /**
+     * 动态卡片里的「附加卡片」扩展位。
+     *
+     * 公开侧不解释附加模块的内容，只把原始 JSON 交给私有侧；私有侧渲染成功返回 true，
+     * 卡片据此决定附加区域是否可见。公开构建里恒为 false，附加区域的显隐规则与从前一致。
+     *
+     * @param container     卡片里的附加区域容器（竖向 LinearLayout）
+     * @param dynamicId     这条动态的 id（字符串形式，服务端按字符串收）
+     * @param additionalJson 附加模块的原始 JSON；为空表示这条动态没有附加卡片
+     */
+    fun attachDynamicAdditionalCard(
+        container: ViewGroup,
+        dynamicId: String,
+        additionalJson: String?
+    ): Boolean = try {
+        holder?.getMethod(
+            "attachDynamicAdditionalCard",
+            ViewGroup::class.java, String::class.java, String::class.java
+        )?.invoke(null, container, dynamicId, additionalJson) as? Boolean ?: false
+    } catch (e: Throwable) {
+        // 私有功能异常绝不能影响动态列表正常显示
+        Logu.w("OptionalFeatures", "attachDynamicAdditionalCard failed: " + e.message)
+        false
+    }
+
+    /**
+     * 动态详情页底部的扩展入口。
+     *
+     * 公开构建里什么也不挂（容器保持空、不占高度）；私有侧挂上自己的入口后返回 true。
+     */
+    fun attachDynamicDetailFooter(container: ViewGroup, dynamicId: String): Boolean = try {
+        holder?.getMethod("attachDynamicDetailFooter", ViewGroup::class.java, String::class.java)
+            ?.invoke(null, container, dynamicId) as? Boolean ?: false
+    } catch (e: Throwable) {
+        Logu.w("OptionalFeatures", "attachDynamicDetailFooter failed: " + e.message)
+        false
+    }
 }
