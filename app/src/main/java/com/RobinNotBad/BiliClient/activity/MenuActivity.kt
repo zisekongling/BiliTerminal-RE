@@ -331,7 +331,10 @@ class MenuActivity : BaseActivity() {
         "precious" -> R.drawable.icon_menu_star
         MenuConfig.RESUME -> R.drawable.icon_menu_play
         MenuConfig.EXIT -> R.drawable.icon_menu_exit
-        else -> R.drawable.icon_menu_more
+        // 私有注入的入口（目前只有「扫一扫」）不在这张表里：按 icon_menu_<key> 的命名约定找资源。
+        // 公共构建里没有这些 drawable，取不到就仍回退「更多」——所以这里不需要认识任何私有 key。
+        else -> resources.getIdentifier("icon_menu_$btn", "drawable", packageName)
+            .takeIf { it != 0 } ?: R.drawable.icon_menu_more
     }
 
     /**

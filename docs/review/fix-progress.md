@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 菜单页可选入口不再与「更多」共用一枚图标（改动，用户当场指出那一项没有自己的图标）**：
+  - **根因**：`activity/MenuActivity.kt` 的 `iconFor(btn)` 是一张封闭的 `when` 表，只认 `MenuConfig` 里那 20 个 key，末尾 `else -> R.drawable.icon_menu_more`。私有侧挂进来的入口（`menuKeys()` 里多出来的 key）不在表内，于是被当成「更多」——菜单里两行同为三横线。私有侧此前也没有任何 drawable 或图标注入钩子。
+  - **改法（公共侧只加通用规则，不出现私有 key 名）**：末支改成先按命名约定找资源——`resources.getIdentifier("icon_menu_$btn", "drawable", packageName).takeIf { it != 0 } ?: R.drawable.icon_menu_more`。私有侧把自己的 `icon_menu_<key>.xml` 一起打进包即可生效；公共构建里这些资源不存在，`getIdentifier` 返回 0、照旧回退「更多」，行为与从前完全一致。命名约定写进 `docs/optional-features.md`「菜单图标的命名约定」。
+  - **顺手修掉生成器的真 bug**：`design/menu-icons/gen_android.py` 的 `convert()` 原来只读 `el.get("stroke")`、把单元素的 `stroke-width`（`gen_icons.line/rect/circle` 的 `sw` 参数）整个丢掉，于是「三柱」那枚的中间柱和两侧一样是 2.2——设计里它是 2.6。改为读 `stroke-width`、缺省继承根上的 2.2（`stroke="none"` 的纯填充另判）。重跑 20 枚后**只有 `icon_menu_bars.xml` 真有变化**，其余是 LF/CRLF 幻影。
+  - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 2s**（两个 flavor 的 Debug 包均出，含本地 `private/` 注入）；`aapt2 dump resources` 确认包内有该入口对应的 `icon_menu_*` 资源（`0x7f080130`），说明私有侧资源确实并进包、`getIdentifier` 能取到。`./gradlew.bat :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 16s**，0 失败。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AX（那一行图标是否与「更多」一眼分开、公共构建是否仍回退「更多」、纯文字档是否不报错）。
+  - **文档**：`docs/optional-features.md` 新增「菜单图标的命名约定」一段（只说约定与回退，不涉及私有实现）。
+
 - **26.12.05 经典风格卡片次要行字号回到 PR #48 之前的 11sp（bug，接上一笔 0.7 透明度；用户原话「这个没有回退」）**：
   - **根因**：PR #48 把 `res/layout/cell_video_list.xml` 的 `text_viewcount` / `text_upname` 从显式 `android:textSize="@dimen/text_caption"`（11sp）改成只剩 `android:textAppearance="@style/TextAppearance.ReBili.CardCaption"`。但八个 `Theme.ReBili.*` 都设了 `android:textViewStyle`（`values/themes.xml:51/99/196/317/438/559/680/808`），`TextViewStyle*` 里写着 `android:textSize=14sp`——解析出来后这个 14sp **压过** TextAppearance 自带的字号，这行于是按 14sp 渲染，比标题（11sp）还大。动态卡的 `cell_dynamic_video.xml:105/119` 保留着显式 `android:textSize="12sp"`，不受影响。
   - **改法**：两行各补 `android:textSize="?attr/reBiliTextSizeCardCaption"`，字号仍由主题属性决定（M3 与经典都是 11sp），不复制旧字面量；并在 `extra_text` 上方加一行注释说明「textViewStyle 的 textSize 会压过 textAppearance 自带字号」，免得以后又被删掉。

@@ -90,6 +90,12 @@ private/
 > `+ OPTIONAL_ITEMS` 无条件追回末尾，于是每次读都被强制启用。现在容错分支只做「丢未知 key / 去重」，
 > 补项统一由 `ensureOptionalItems` 按标记决定，写法与 `ensureExit` / `ensureBangumi` 一致。
 
+菜单图标的命名约定（26.12.05 起）：私有菜单项的图标也不进公共仓库。`MenuActivity.iconFor()` 对表里
+不认识的 key 先按 `icon_menu_<key>` 找资源（`resources.getIdentifier`），取不到才回退「更多」——所以私有侧
+只要把自己的 `res/drawable/icon_menu_<key>.xml` 一起打进包，菜单就会用它，公共代码里不出现任何私有 key 名。
+公共构建里没有这些 drawable，行为与从前完全一致（仍是「更多」那枚三横线）；按钮会给图标叠文字色 tint，
+所以私有侧只写一个颜色值即可，亮色主题不用另出一份。
+
 ## 本地开发
 
 私有源码放在独立的 GitHub **私有仓库**里，仓库根目录就是 `private/` 的内容
