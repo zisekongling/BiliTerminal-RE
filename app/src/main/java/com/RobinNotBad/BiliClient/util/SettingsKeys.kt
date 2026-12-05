@@ -105,6 +105,12 @@ object SettingsKeys {
     // 配色沿用上面的 THEME，不另开 key（保持既有存档向前兼容）。
     /** 卡片圆角档位，见 `ui/appearance/CornerStyle`。 */
     const val UI_CORNER_RADIUS = "ui_corner_radius"
+    /**
+     * 卡片描边明显度档位（theme / thin / bold），见 `ui/appearance/CardStrokeStyle`。
+     *
+     * 默认 `theme` = 不动任何卡片的描边（= 现状），此时 `AppearanceApplier` 整条短路、零开销。
+     */
+    const val UI_CARD_STROKE = "ui_card_stroke"
     /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
     const val UI_STYLE = "ui_style"
     /** 菜单样式（follow / icon / text），见 `ui/appearance/MenuStyle`。 */

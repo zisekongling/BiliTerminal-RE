@@ -1231,6 +1231,13 @@
     <!-- 缓存里的音乐（仅音频缓存）连播入口：只有一夹里纯音频 >= 2 条时才出现在文件夹长按菜单里 -->
     <string name="cache_audio_play_all">仅音频连播（%1$d 首）</string>
     <string name="cache_audio_play_shuffle">仅音频随机播放（%1$d 首）</string>
+    <!-- 「导出音频」（对面 13 条第 1 条）：把缓存里的音轨连同封面、歌词搬进 Download/Re-BiliTerminal/Music/ -->
+    <string name="cache_audio_export">导出音频</string>
+    <string name="cache_audio_export_started">正在导出音频…</string>
+    <string name="cache_audio_export_done">已导出 %1$d 首到 %2$s</string>
+    <string name="cache_audio_export_partial">已导出 %1$d 首，%2$d 首失败</string>
+    <string name="cache_audio_export_failed">导出失败：写不进公共目录，请检查存储权限</string>
+    <string name="msg_favorite_action_failed">收藏操作失败：</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
     <string name="msg_cache_deleted_skipped_external">已删除 %1$d 条，跳过 %2$d 条外部缓存</string>
@@ -2932,6 +2939,13 @@
          #48（26.10.16）现场：dlopen libijksdl.so 报 Bad file descriptor，属于安装残留/存储异常一类
          的设备侧问题，客户端只能提示并退出播放页，没有系统播放器可回落。 -->
     <string name="msg_ijk_native_load_failed">播放器组件加载失败，无法播放视频，请重装应用后再试</string>
+    <string name="msg_player_native_failed_external">播放器组件不可用，已改用外部播放器打开</string>
+
+    <!-- 26.12.05：选集页「下载全部分P」——先挑一次清晰度，再逐 P 入队；已缓存/已在队列的分P 跳过。 -->
+    <string name="multi_page_download_all_page">下载全部分P（共 %1$d 个）</string>
+    <string name="multi_page_download_all_result">已加入 %1$d 个分P，跳过 %2$d 个</string>
+    <string name="multi_page_download_all_failed">%1$d 个分P加入失败</string>
+    <string name="multi_page_download_all_nothing">这些分P都已缓存或在下载队列里，无需重复下载</string>
 
     <!-- 26.11.04：播放页「先跳转、再解析备用片源」时，私有侧不在场（公开构建）或被拒绝接手的兜底提示。
          有私有片源功能时，失败提示由私有侧给（private/res/values/strings_feature_source.xml）。 -->
@@ -3493,6 +3507,8 @@
     <string name="menu_style_text">纯文字</string>
     <string name="setting_index_glass_preset">玻璃质感预设</string>
     <string name="desc_setting_index_glass_preset">玻璃是主次分明、全部背景色还是全部主题色</string>
+    <string name="setting_card_stroke">卡片描边</string>
+    <string name="desc_setting_card_stroke">「跟随主题」保持现在的样子；「细」「明显」把卡片边框加粗，表上更容易看清卡片边界</string>
     <string name="setting_index_background_image">背景图</string>
     <string name="desc_setting_index_background_image">给页面铺一张自己的图片</string>
     <string name="setting_index_background_fit">背景图适配方式</string>
@@ -3835,4 +3851,12 @@
     <string name="file_browser_menu_show_hidden">显示点开头的文件</string>
     <string name="file_browser_menu_roots">回到存储位置</string>
     <string name="file_browser_menu_refresh">刷新</string>
+
+    <!-- 合集详情页信息卡：把整个合集的音频一次加入下载队列（对应上游更新日志第 4 条） -->
+    <string name="collection_download_all_audio">下载全部（音频）</string>
+    <string name="collection_download_all_audio_confirm">确定把本合集的 %1$d 集音频全部加入下载队列吗？已下载或已在队列中的分集会自动跳过。</string>
+    <string name="collection_download_all_audio_empty">这个合集里没有可下载的分集</string>
+    <string name="collection_download_all_audio_busy">正在加入下载队列，请稍候</string>
+    <string name="collection_download_all_audio_no_dir">没有可用的下载目录，请先在设置里选择下载位置</string>
+    <string name="collection_download_all_audio_result">已加入 %1$d 集，跳过 %2$d 集，失败 %3$d 集</string>
 </resources>
