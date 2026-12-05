@@ -555,6 +555,56 @@ public class PrivateMsgApi {
         return postJson(url, per.toString());
     }
 
+    // ==================== 一键已读私信（26.12.05） ====================
+
+    /**
+     * 一条会话的「一键已读」请求参数（纯函数，便于 JVM 单测）。
+     *
+     * <p>口径与 {@code PrivateMsgActivity.ackTo()} 完全一致：`talker_id` 用会话自带的、
+     * `session_type` 用**会话对象**的（{@link PrivateMsgSession#sessionType}，粉丝团是 2），
+     * `ack_seqno` 用会话的 {@link PrivateMsgSession#maxSeqno}——不是 `ack_seqno` 字段，
+     * 也不是 0：26.11.23 的 #281 已经证明传 0 服务端不认、未读消不掉。
+     *
+     * @return 没有可用游标（mid 非法或 max_seqno<=0）时返回 null，调用方跳过这条
+     */
+    public static AckRequest markAllReadRequest(PrivateMsgSession session) {
+        if (session == null || session.talkerUid <= 0 || session.maxSeqno <= 0) return null;
+        return new AckRequest(session.talkerUid, session.sessionType, session.maxSeqno);
+    }
+
+    /** 一键已读的单条请求参数（不可变，纯数据）。 */
+    public static final class AckRequest {
+        public final long talkerId;
+        public final int sessionType;
+        public final long ackSeqno;
+
+        public AckRequest(long talkerId, int sessionType, long ackSeqno) {
+            this.talkerId = talkerId;
+            this.sessionType = sessionType;
+            this.ackSeqno = ackSeqno;
+        }
+    }
+
+    /**
+     * 从会话列表里挑出需要一键已读的请求（纯函数，便于 JVM 单测）。
+     *
+     * <p>只挑 `unreadTotal() > 0` 的：已经读完的会话再 ack 一次是浪费请求，还会平白撞一次风控额度。
+     * 粉丝团会话（session_type=2）照常包含——更新 ack 接口认这个类型（26.11.23 已验证）；
+     * 系统会话（合成 talker_id）也照常包含——26.11.30 已实测网页端对它 ack 回 code 0。
+     *
+     * <p>输出顺序与输入一致，调用方按返回顺序逐条请求即可。
+     */
+    public static java.util.List<AckRequest> markAllReadRequests(java.util.List<PrivateMsgSession> sessions) {
+        java.util.List<AckRequest> result = new ArrayList<>();
+        if (sessions == null) return result;
+        for (PrivateMsgSession session : sessions) {
+            if (session == null || session.unreadTotal() <= 0) continue;
+            AckRequest request = markAllReadRequest(session);
+            if (request != null) result.add(request);
+        }
+        return result;
+    }
+
     /**
      * POST 一个表单并解析成 JSON。
      *

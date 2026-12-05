@@ -81,21 +81,8 @@ public class FollowApi {
         JSONObject data = callback.getJSONObject("data");
         JSONArray list = data.getJSONArray("list");
         if (list.length() == 0) return 1;
-        else {
-            boolean selfList = isSelfList(mid, currentLoginMid());
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject userInfo = list.getJSONObject(i);
-                String name = userInfo.getString("uname");
-                long uid = userInfo.getLong("mid");
-                String avatar = userInfo.getString("face");
-                String sign = userInfo.getString("sign");
-                UserInfo user = new UserInfo(uid, name, avatar, sign, 0, 0, 0, true, "", 0, "", userInfo.optLong("mtime", 0), 0);
-                user.mutualFollow = isMutualFollow(selfList, userInfo.optInt("attribute", 0));
-                user.specialFollow = isSpecialFollow(selfList, userInfo.optInt("special", 0));
-                userList.add(user);
-            }
-            return 0;
-        }
+        appendRelationUsers(list, isSelfList(mid, currentLoginMid()), userList);
+        return 0;
     }
 
     public static int getFollowerList(long mid, int page, List<UserInfo> userList) throws IOException, JSONException {
@@ -106,21 +93,126 @@ public class FollowApi {
         JSONObject data = callback.getJSONObject("data");
         JSONArray list = data.getJSONArray("list");
         if (list.length() == 0) return 1;
-        else {
-            boolean selfList = isSelfList(mid, currentLoginMid());
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject userInfo = list.getJSONObject(i);
-                String name = userInfo.getString("uname");
-                long uid = userInfo.getLong("mid");
-                String avatar = userInfo.getString("face");
-                String sign = userInfo.getString("sign");
-                UserInfo user = new UserInfo(uid, name, avatar, sign, 0, 0, 0, true, "", 0, "", userInfo.optLong("mtime", 0), 0);
-                user.mutualFollow = isMutualFollow(selfList, userInfo.optInt("attribute", 0));
-                user.specialFollow = isSpecialFollow(selfList, userInfo.optInt("special", 0));
-                userList.add(user);
-            }
-            return 0;
+        appendRelationUsers(list, isSelfList(mid, currentLoginMid()), userList);
+        return 0;
+    }
+
+    /**
+     * 把 `x/relation/followings` / `x/relation/followers` / `x/relation/followings/search`
+     * 三处共用的 `list` 数组解析进 {@code userList}。
+     *
+     * <p>抽出来只为**一份口径**：`attribute`（1 已关注 / 2 被关注 / 6 互关）与 `special`
+     * （特别关注）这两个判定，三个接口完全一致；26.12.05 加关注搜索时发现原本两份代码是逐字抄的，
+     * 于是合并成一份，避免以后只改一处、列表与搜索结果徽章对不上。
+     *
+     * <p>**纯解析**：不联网、不读写存档——{@code selfList}（列表主体是不是当前登录账号）
+     * 由调用方算好传进来，所以 JVM 单测可以直接喂 JSON（见 `FollowApiSearchTest`）。
+     *
+     * @return 实际加入的条数
+     */
+    public static int appendRelationUsers(JSONArray list, boolean selfList, List<UserInfo> userList) {
+        if (list == null || userList == null) return 0;
+        int added = 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject userInfo = list.optJSONObject(i);
+            if (userInfo == null) continue;
+            long uid = userInfo.optLong("mid", 0);
+            // mid 是这几个接口唯一的硬字段：没有它就点不进主页，跳过而不是塞一行 -1 占位
+            if (uid <= 0) continue;
+            UserInfo user = new UserInfo(uid,
+                    userInfo.optString("uname", ""),
+                    userInfo.optString("face", ""),
+                    userInfo.optString("sign", ""),
+                    0, 0, 0, true, "", 0, "",
+                    userInfo.optLong("mtime", 0), 0);
+            user.mutualFollow = isMutualFollow(selfList, userInfo.optInt("attribute", 0));
+            user.specialFollow = isSpecialFollow(selfList, userInfo.optInt("special", 0));
+            userList.add(user);
+            added++;
         }
+        return added;
+    }
+
+    // ==================== 关注列表搜索（26.12.05，服务端 keyword） ====================
+
+    /**
+     * 服务端「搜索关注明细」接口最多能翻几页。
+     *
+     * <p>`pn > 5` 直接回 `22007 访问超过 5 页`（bilibili-API 公开快照
+     * `docs/user/relation.md` 的「搜索关注明细」一节，根对象表里写明），与关注总数无关。
+     */
+    public static final int SEARCH_MAX_PAGES = 5;
+
+    /** 「搜索已经翻到头」的错误码：服务端对 `pn > 5` 的回包 */
+    public static final int SEARCH_END_CODE = 22007;
+
+    /**
+     * 搜索每页条数。
+     *
+     * <p>接口默认也是 50，这里显式写出来只是因为**翻页上限按「页」算而不是按「条」算**：
+     * 每页 20 条的话 5 页只够 100 人，搜「小明」这种常见词很容易凑满 100 人从而漏人；
+     * 5 × 50 = 250 人在小屏上一屏屏翻也翻不完，同时少发几次请求。
+     */
+    public static final int SEARCH_PAGE_SIZE = 50;
+
+    /** 搜索结果最多能看到多少人（页数上限 × 每页条数），用于给用户的提示文案 */
+    public static int searchMaxItems() {
+        return SEARCH_MAX_PAGES * SEARCH_PAGE_SIZE;
+    }
+
+    /** 纯函数：这一页还能不能请求（服务端只接受 pn 1~{@link #SEARCH_MAX_PAGES}） */
+    public static boolean isSearchPageAvailable(int page) {
+        return page >= 1 && page <= SEARCH_MAX_PAGES;
+    }
+
+    /**
+     * 纯函数：异常消息（形如 `"22007：访问超过 5 页"`）是不是「已经翻到头」。
+     *
+     * <p>本地已经用 {@link #SEARCH_MAX_PAGES} 掐过一次，这里兜住服务端口径与本地不一致的情况：
+     * 那种时候该当「没有更多了」收尾，而不是弹一句「加载失败」骗用户反复重试。
+     */
+    public static boolean isSearchEndError(String message) {
+        return message != null && message.startsWith(String.valueOf(SEARCH_END_CODE));
+    }
+
+    /**
+     * 组装搜索关注明细的 URL（纯函数，便于 JVM 单测钉住参数名与编码）。
+     *
+     * <p>参数名以 bilibili-API 公开快照 `docs/user/relation.md`「搜索关注明细」一节为准：
+     * `vmid` / `name` / `ps` / `pn`——关键词参数叫 **`name`**，不是 `keyword`。
+     *
+     * <p>关键词走 {@link UserInfoApi#encodeKeyword} 而不是裸 `URLEncoder`：后者是表单编码，
+     * 空格编成 `+`，而这个接口按 query 解释时 `+` 会被当成字面加号，搜「阿 神」会搜不到；
+     * 那个函数同时把 `~ ! ' ( )` 还原成 encodeURIComponent 口径。
+     */
+    public static String buildFollowSearchUrl(long mid, String keyword, int page) throws IOException {
+        return "https://api.bilibili.com/x/relation/followings/search"
+                + "?vmid=" + mid
+                + "&name=" + UserInfoApi.encodeKeyword(keyword == null ? "" : keyword.trim())
+                + "&pn=" + page
+                + "&ps=" + SEARCH_PAGE_SIZE;
+    }
+
+    /**
+     * 按昵称关键词搜索某人的关注列表。
+     *
+     * <p>与 {@link #getFollowingList} 的差别只在「带不带关键词」：同一个 `list` 结构、同一套
+     * 互关 / 特别关注判定（都走 {@link #appendRelationUsers}），所以搜索结果里照样带徽章；
+     * 翻页方式也一样（页码递增，回 1 表示到底）。
+     *
+     * @param page 页码，1 起；服务端只接受 1~{@link #SEARCH_MAX_PAGES}
+     * @return 0 表示这页拿到了（列表可能为空）；1 表示这页没有结果、已经到底
+     */
+    public static int searchFollowings(long mid, String keyword, int page, List<UserInfo> userList) throws IOException, JSONException {
+        JSONObject callback = NetWorkUtil.getJson(buildFollowSearchUrl(mid, keyword, page));
+        int code = callback.optInt("code", -1);
+        if (code != 0)
+            throw new JSONException(code + "：" + callback.optString("message", "未知API错误"));
+        JSONObject data = callback.optJSONObject("data");
+        JSONArray list = data == null ? null : data.optJSONArray("list");
+        if (list == null || list.length() == 0) return 1;
+        appendRelationUsers(list, isSelfList(mid, currentLoginMid()), userList);
+        return 0;
     }
 
     public static List<FollowTag> getFollowTags() throws IOException, JSONException {

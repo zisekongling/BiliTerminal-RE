@@ -1153,7 +1153,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **三个写接口**（都在 `api/FollowApi.java`，走 `application/x-www-form-urlencoded` + `csrf`）：创建 `POST x/relation/tag/create` 参数 `tag`（**最长 16 字符**，`TAG_NAME_MAX_LENGTH = 16`）→ `createFollowTag(name)`；重命名 `POST x/relation/tag/update` 参数 `tagid`/`name` → `renameFollowTag(tagid, name)`；删除 `POST x/relation/tag/del` 参数 `tagid` → `deleteFollowTag(tagid)`。三者都经私有 `postTag(url, formData)` 统一取值 `code`（缺 `code` 记 `-1`）。
 - **错误码文案集中在 `FollowApi.tagErrorMsg(code)`**：22101 名称有不允许字符 / 22102 分组数量超限 / 22103 分组名过长 / 22104 分组不存在 / 22106 同名分组已存在；本地预校验是纯函数 `FollowApi.checkTagName(name)`（空/全空白 → 「分组名不能为空」，trim 后 > 16 → 「分组名最多 16 个字」），两个纯函数都有 `api/FollowApiTest` 单测。
 - **不新建输入页**：创建与重命名都复用 `activity/InputDialogActivity.kt`（extras `title`/`initial_text`/`hint`，回传 `input_text`），调用点照抄 `activity/video/local/LocalListActivity.kt` 的 `pendingInputCallback` + `registerForActivityResult` 范式。改名/删除入口是**长按分组标题**弹 `AlertDialog` 两项菜单（`adapter/user/FollowGroupAdapter.kt` 新增 `setOnGroupLongClickListener`），不是新按钮。
-- **`groupBar` 是 `res/layout/activity_simple_refresh.xml` 里第四个默认 `gone` 的分组**（前三个见 §7.23/§7.24/§7.25），只有关注列表的「分组模式」才在 `setupGroupBar()` 里点亮，里面只有一行「+ 新建分组」。
+- **`groupBar` 是 `res/layout/activity_simple_refresh.xml` 里第四个默认 `gone` 的分组**（前三个见 §7.23/§7.24/§7.25），只有关注列表的「分组模式」才在 `setupGroupBar()` 里点亮。里面原本只有一格「+ 新建分组」，26.12.05 起 `FollowUsersActivity.setupSearchBar()` 在分组模式下**再塞一格「搜索关注」进去**（两格各 `layout_weight = 1`，容器铺 `SegmentedBarStyle.applyTrack`）——分组模式再单开一行搜索条，手表上列表就只剩一条的高度。那一格由搜索状态接管：有关键词时 `groupCreate` 置 `GONE`（建完分组会 `loadGroupMode()` 整页重拉，把搜索结果顶掉），清空关键词再放回来。
+
+### 7.26.1 消息中心一键已读（26.12.05）
+
+- **入口与结构**：`res/layout/activity_message.xml` 的 `mark_all_read_btn` 卡片插在 `setting_btn`（消息设置）前面，与那一格完全同构（icon + text + 右箭头），图标用 `icon_setting_shield_check`（有亮色版，双主题可用）。`MessageActivity.onCreate` 里挂 `promptMarkAllRead()`：弹 `TerminalDialog.confirm`，确认后走 `markAllRead()`。
+- **三种口径不能混**（见 `docs/bilibili-api-notes.md` §23）：私信会话逐条 `PrivateMsgApi.updateAck`（真已读，`ack_seqno` 取会话 `max_seqno`，见 §7.94 的 #281）、系统通知 `MessageApi.acknowledgeSystem()`（真已读）、回复/赞/@ 只把本地 `MESSAGE_UPDATE_NUM` 清 0（假已读，**明知刷新会恢复**）。确认框和结果提示都如实说明三种口径——任何一处写成「全部已读」都是欺骗用户。
+- **收尾必须 `loadSessions()`**：清本地角标后不重拉，界面停在假象上；重拉会按服务端私信真值把角标写回（假已读恢复），这才是诚实行为。失败按条计数（`markingAllRead` 防连点），一条失败不中断整批。
+- **纯函数**：`PrivateMsgApi.markAllReadRequest(s)` / `markAllReadRequests(list)`（`AckRequest{talkerId, sessionType, ackSeqno}`，只挑未读且有游标者），`PrivateMsgMarkAllReadTest` 5 例。
 - **系统分组不可编辑**：`isEditableTag(tag) = tag.tagid > 0`——默认分组（`tagid = 0`）与特别关注（`-10`）长按只提示「默认分组和特别关注不能改名或删除」。
 - **分组模式不再过滤 `count == 0` 的分组**：原先 `loadGroupMode()` 只 `addGroup` 关注数 > 0 的分组，导致刚建好的空分组在列表里看不到、也就没法改名/删除；现在全部列出（空分组展开为空）。
 - 增删改成功后一律**整页重拉**（重新 `loadGroupMode()` 造新 adapter——`RefreshListActivity.setAdapter` 只是赋值，没有「只能设一次」的守卫，安全）。

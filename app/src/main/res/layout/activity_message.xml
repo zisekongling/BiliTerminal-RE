@@ -294,6 +294,64 @@
 
                     </com.google.android.material.card.MaterialCardView>
 
+                    <!-- 一键已读私信（26.12.05）：样式与「消息设置」这一格完全同构，插在它前面 -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/mark_all_read_btn"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent">
+
+                        <androidx.constraintlayout.widget.ConstraintLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <ImageView
+                                android:contentDescription="@null"
+                                android:id="@+id/mark_all_read_go"
+                                android:importantForAccessibility="no"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="9dp"
+                                android:layout_marginEnd="8dp"
+                                android:layout_marginBottom="9dp"
+                                app:srcCompat="@drawable/arrow_forward"
+                                app:layout_constraintBottom_toBottomOf="parent"
+                                app:layout_constraintEnd_toEndOf="parent"
+                                app:layout_constraintTop_toTopOf="parent" />
+
+                            <ImageView
+                                android:contentDescription="@null"
+                                android:id="@+id/mark_all_read_icon"
+                                android:importantForAccessibility="no"
+                                android:layout_width="wrap_content"
+                                android:layout_height="0dp"
+                                android:layout_marginStart="8dp"
+                                android:adjustViewBounds="true"
+                                app:srcCompat="@drawable/icon_setting_shield_check"
+                                app:layout_constraintBottom_toBottomOf="parent"
+                                app:layout_constraintHeight_percent="0.4"
+                                app:layout_constraintStart_toStartOf="parent"
+                                app:layout_constraintTop_toTopOf="parent"
+                                app:layout_constraintVertical_bias="0.5" />
+
+                            <TextView
+                                android:id="@+id/mark_all_read_text"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:ellipsize="end"
+                                android:lines="1"
+                                android:text="@string/msg_read_entry"
+                                android:textColor="?android:attr/textColorPrimary"
+                                android:textSize="12sp"
+                                app:layout_constraintBottom_toBottomOf="@id/mark_all_read_icon"
+                                app:layout_constraintEnd_toStartOf="@+id/mark_all_read_go"
+                                app:layout_constraintStart_toEndOf="@+id/mark_all_read_icon"
+                                app:layout_constraintTop_toTopOf="@id/mark_all_read_icon" />
+
+                        </androidx.constraintlayout.widget.ConstraintLayout>
+
+                    </com.google.android.material.card.MaterialCardView>
+
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/setting_btn"
                         android:layout_width="match_parent"
