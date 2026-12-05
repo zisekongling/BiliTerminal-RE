@@ -63,6 +63,29 @@ object PlayerDefaults {
     }
 
     /**
+     * 起播算不算「列表场景」（反馈 #417）：只有收藏夹虚拟合集与缓存文件夹虚拟合集算，
+     * 它们的循环 / 连播各记一份「上次值」，与单视频播放分开。
+     *
+     * - virtualCollection：Intent 里的 virtual_collection 标记（收藏夹入口置 true）；
+     * - hasLocalPlaylist：Intent 里带进了缓存文件夹的条目表（LocalPlaylistEntry.EXTRA_LOCAL_PLAYLIST）。
+     *
+     * UP 主投稿与多 P 分集不算：那是同一条视频的不同分P，不是一堆视频连着放。
+     */
+    fun isListScene(virtualCollection: Boolean, hasLocalPlaylist: Boolean): Boolean =
+        virtualCollection || hasLocalPlaylist
+
+    /**
+     * 列表场景下「沿用上次」该用哪份值：listLastUsed 为 null 表示列表记录位还没写过，
+     * 此时回落到全局那份 —— 保证还没在列表里动过循环的用户，行为与改造前一致。
+     */
+    fun resolveSceneLastUsed(globalLastUsed: Boolean, listLastUsed: Boolean?): Boolean =
+        listLastUsed ?: globalLastUsed
+
+    /** 播放中切换后该写哪个「上次值」记录位：列表场景写列表键，其余写全局键。 */
+    fun lastUsedKey(listScene: Boolean, globalKey: String, listKey: String): String =
+        if (listScene) listKey else globalKey
+
+    /**
      * 倍速解析：存的可能是固定值（"0.75"）、「沿用上次」（"last"）或「自定义…」（"custom"）。
      *
      * 反馈 #287 起自定义数值单独存在 [SettingsKeys.PLAYER_DEFAULT_SPEED_CUSTOM] 里（float），

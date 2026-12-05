@@ -573,6 +573,16 @@ object SettingsKeys {
     const val PLAYER_LAST_AUDIO_ONLY = "player_last_audio_only"
     const val PLAYER_LAST_LOOP = "player_last_loop"
     const val PLAYER_LAST_AUTONEXT = "player_last_autonext"
+    /**
+     * 「列表场景」（收藏夹虚拟合集 / 缓存文件夹虚拟合集）单独记的循环值，反馈 #417。
+     *
+     * 有这份值就优先用它；没写过时（SharedPreferencesUtil.contains 为 false）回落到
+     * PLAYER_LAST_LOOP，于是从没在列表里切过循环的老用户，升级后列表播放的初值不变。
+     */
+    const val PLAYER_LAST_LOOP_LIST = "player_last_loop_list"
+
+    /** 同 PLAYER_LAST_LOOP_LIST，管的是自动连播。 */
+    const val PLAYER_LAST_AUTONEXT_LIST = "player_last_autonext_list"
     const val PLAYER_LAST_SPEED = "player_last_speed"
 
     // ==================== 自建终端服务（反馈 / 遥测 / 崩溃报告 / 公告） ====================

@@ -3382,9 +3382,9 @@
     <string name="desc_setting_player_default_danmaku">开播时的弹幕开关；「沿用上次」= 上次退出播放器时的实际状态</string>
     <string name="setting_player_default_audio_only">听视频模式</string>
     <string name="setting_player_default_loop">循环播放</string>
-    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频</string>
+    <string name="desc_setting_player_default_loop">单集播放结束后循环重播当前视频；选「沿用上次」时，收藏夹与缓存合集单独记住一套</string>
     <string name="setting_player_default_autonext">自动连播</string>
-    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个</string>
+    <string name="desc_setting_player_default_autonext">多分P视频播完当前分P后自动播下一个；选「沿用上次」时，收藏夹与缓存合集单独记住一套</string>
     <string name="setting_player_default_speed">倍速</string>
     <string name="desc_setting_player_default_speed">开播时的播放速度；「沿用上次」= 上次用过的倍速</string>
     <string name="setting_player_speed_option_custom">自定义…</string>

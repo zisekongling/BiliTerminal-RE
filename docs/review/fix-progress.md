@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.05 收藏夹与缓存合集播放时单独记住循环 / 自动连播（改动，反馈 #417，用户原话「能不能把虚拟合集的循环播放设置之类的单独做一个，开了单视频循环每次歌单收藏夹听歌都忘记关循环和开连播」）**：
+  - **结论先摆清**：这不是 bug。循环与连播各只有一个全局记录位（`util/SettingsKeys.kt` 的 `PLAYER_LAST_LOOP` / `PLAYER_LAST_AUTONEXT`），点循环按钮就写一次、谁看都读同一份，所以从收藏夹点进歌单会被上一次看单视频留下的「循环开」带进去——「一个开关管所有场景」的设计缺口。
+  - **口径（用户拍板）**：只给**虚拟合集**（收藏夹 + 缓存文件夹里的合集）单独记一套；单视频、UP 主投稿队列、多 P 分集/真合集仍共用全局那一份，本次不动。
+  - **改法**：`util/SettingsKeys.kt` 新增 `PLAYER_LAST_LOOP_LIST` / `PLAYER_LAST_AUTONEXT_LIST`；`util/SharedPreferencesUtil.java` 补 `contains(key)`（用来区分「没记过」与「记过 false」，`sharedPreferences == null` 时返回 false）；`player/PlayerDefaults.kt` 新增三个纯函数 `isListScene(virtualCollection, hasLocalPlaylist)`、`resolveSceneLastUsed(globalLastUsed, listLastUsed)`、`lastUsedKey(listScene, globalKey, listKey)`；`activity/player/PlayerActivity.kt` 在 `getExtras()` 末尾按 `isVirtualCollectionMode || localPlaylist != null` 定 `isListScene`，起播初值（`:1659` / `:1672`）与两处按钮写入（`toggleAutoNext()`、循环按钮 onClick）统一走 `sceneLastUsed()` / `rememberSceneLastUsed()`——列表场景没有自己那份记录时回落全局值，所以老用户升级后第一次进合集行为不变。
+  - **文案**：`res/values/strings.xml:3360` / `:3362` 两句说明各补「；选「沿用上次」时，收藏夹与缓存合集单独记住一套」。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --console=plain` → **BUILD SUCCESSFUL in 1m 52s**；standard 与 coexist 均 376 套件 / 4076 用例 / 0 失败 0 错误 0 跳过（`PlayerDefaultsTest` 新增 4 例：场景判定、列表历史优先于全局、无列表历史回落全局、键名按场景切换）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BH（单视频与合集是否真的各记各的、杀进程重开是否还在，只能上手点）。
 - **26.12.05 菜单页可选入口不再与「更多」共用一枚图标（改动，用户当场指出那一项没有自己的图标）**：
   - **根因**：`activity/MenuActivity.kt` 的 `iconFor(btn)` 是一张封闭的 `when` 表，只认 `MenuConfig` 里那 20 个 key，末尾 `else -> R.drawable.icon_menu_more`。私有侧挂进来的入口（`menuKeys()` 里多出来的 key）不在表内，于是被当成「更多」——菜单里两行同为三横线。私有侧此前也没有任何 drawable 或图标注入钩子。
   - **改法（公共侧只加通用规则，不出现私有 key 名）**：末支改成先按命名约定找资源——`resources.getIdentifier("icon_menu_$btn", "drawable", packageName).takeIf { it != 0 } ?: R.drawable.icon_menu_more`。私有侧把自己的 `icon_menu_<key>.xml` 一起打进包即可生效；公共构建里这些资源不存在，`getIdentifier` 返回 0、照旧回退「更多」，行为与从前完全一致。命名约定写进 `docs/optional-features.md`「菜单图标的命名约定」。

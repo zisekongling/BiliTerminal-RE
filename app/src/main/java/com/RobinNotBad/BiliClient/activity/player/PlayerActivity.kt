@@ -1059,6 +1059,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private var isVirtualCollectionMode: Boolean = false
 
+    /**
+     * 本次是否「列表场景」（收藏夹虚拟合集 / 缓存文件夹虚拟合集，反馈 #417）。
+     *
+     * 列表场景的循环与连播单独记一份「上次值」，不污染单视频播放的那份。只在 getExtras()
+     * 里按 Intent 定一次：播放器内部再进的合集层 / 分P层不改变它（那属于单条视频内部的事）。
+     */
+    private var isListScene: Boolean = false
+
     /** 当前播放列表对应的真实合集 id（`ugc_season.id`）；0 = 不是合集。见 [syncToCollection]。 */
     private var collectionId: Long = 0L
 
@@ -1523,7 +1531,28 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             ?: PlaySessionStore.queueToken()
         rebuildQueueFromPlaylist(detectQueueSource(), currentPageIndex)
 
+        // 反馈 #417：列表场景的循环 / 连播各记一份「上次值」，与单视频播放分开
+        isListScene = PlayerDefaults.isListScene(isVirtualCollectionMode, localPlaylist != null)
+
         return true
+    }
+
+    /**
+     * 读「上次值」：列表场景优先用列表那份，没写过则回落到全局那份；其余场景只用全局那份。
+     *
+     * 反馈 #417 之前只有一个全局记录位，在收藏夹合集里关掉循环，会把单视频播放的初值一起带过去。
+     */
+    private fun sceneLastUsed(globalKey: String, listKey: String): Boolean {
+        val globalLastUsed = SharedPreferencesUtil.getBoolean(globalKey, false)
+        if (!isListScene) return globalLastUsed
+        val listLastUsed =
+            if (SharedPreferencesUtil.contains(listKey)) SharedPreferencesUtil.getBoolean(listKey, false) else null
+        return PlayerDefaults.resolveSceneLastUsed(globalLastUsed, listLastUsed)
+    }
+
+    /** 写「上次值」：列表场景写列表那份，其余写全局那份，两套互不影响。 */
+    private fun rememberSceneLastUsed(globalKey: String, listKey: String, value: Boolean) {
+        SharedPreferencesUtil.putBoolean(PlayerDefaults.lastUsedKey(isListScene, globalKey, listKey), value)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1630,7 +1659,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
                     SettingsKeys.PLAYER_DEFAULT_MODE_ON else SettingsKeys.PLAYER_DEFAULT_MODE_OFF
             ),
-            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_LOOP, false)
+            // 反馈 #417：列表场景用列表那份「上次值」，与单视频播放分开
+            sceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST)
         )
         isAudioOnlyMode = PlayerDefaults.resolveTriState(
             SharedPreferencesUtil.getString(
@@ -1642,7 +1672,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         )
         auto_next_enabled = PlayerDefaults.resolveTriState(
             SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_AUTONEXT, SettingsKeys.PLAYER_DEFAULT_MODE_OFF),
-            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_AUTONEXT, false)
+            // 反馈 #417：同上，列表场景单独记一份
+            sceneLastUsed(SettingsKeys.PLAYER_LAST_AUTONEXT, SettingsKeys.PLAYER_LAST_AUTONEXT_LIST)
         )
         isLocalAudioFile = intent.getBooleanExtra("audio_only", false)
         audioTrackUrl = intent.getStringExtra("audio_track_url")
@@ -9796,8 +9827,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun toggleAutoNext() {
         auto_next_enabled = !auto_next_enabled
         updateAutoNextButton()
-        // 「播放默认值 → 自动连播 = 沿用上次」的记录位
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUTONEXT, auto_next_enabled)
+        // 「播放默认值 → 自动连播 = 沿用上次」的记录位（列表场景记在列表那份，反馈 #417）
+        rememberSceneLastUsed(
+            SettingsKeys.PLAYER_LAST_AUTONEXT,
+            SettingsKeys.PLAYER_LAST_AUTONEXT_LIST,
+            auto_next_enabled
+        )
         MsgUtil.showMsg(if (auto_next_enabled) UiText.of("已开启自动连播") else UiText.of("已关闭自动连播"))
     }
 
@@ -10595,8 +10630,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             btn_loop.setOnClickListener {
                 btn_loop.setImageResource(if (loop_enabled) R.mipmap.loopoff else R.mipmap.loopon)
                 loop_enabled = !loop_enabled
-                // 「播放默认值 → 循环播放 = 沿用上次」的记录位
-                SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_LOOP, loop_enabled)
+                // 「播放默认值 → 循环播放 = 沿用上次」的记录位（列表场景记在列表那份，反馈 #417）
+                rememberSceneLastUsed(SettingsKeys.PLAYER_LAST_LOOP, SettingsKeys.PLAYER_LAST_LOOP_LIST, loop_enabled)
             }
             btn_loop.visibility = View.VISIBLE
 
