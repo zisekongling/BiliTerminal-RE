@@ -109,7 +109,7 @@ class MySpaceActivity : InstanceActivity() {
 
             else -> {
                 val item = MySpaceMenu.itemOf(key) ?: return
-                icon.setImageResource(item.iconRes)
+                icon.setImageResource(MySpaceMenu.iconOf(this, item))
                 label.text = item.label
                 cell.setOnClickListener { MySpaceMenu.open(this, key, currentMid()) }
             }

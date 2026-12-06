@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.user
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.user.favorite.FavoriteFolderListActivity
@@ -38,6 +39,16 @@ object MySpaceMenu {
     private val BY_KEY: Map<String, Item> = ITEMS.associateBy { it.key }
 
     fun itemOf(key: String): Item? = BY_KEY[key]
+
+    /**
+     * 取某个入口的图标：私有构建里若带了 `icon_myspace_<key>` 就用它，
+     * 否则回退到 [Item.iconRes]（公开仓库里的那套）。
+     *
+     * 这样公开构建不依赖私有资源，缺私有功能时图标也不会空。
+     */
+    fun iconOf(context: Context, item: Item): Int =
+        context.resources.getIdentifier("icon_myspace_${item.key}", "drawable", context.packageName)
+            .takeIf { it != 0 } ?: item.iconRes
 
     fun labelOf(key: String): String = BY_KEY[key]?.label ?: key
 

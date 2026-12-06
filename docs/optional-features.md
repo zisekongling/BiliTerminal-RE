@@ -96,6 +96,11 @@ private/
 公共构建里没有这些 drawable，行为与从前完全一致（仍是「更多」那枚三横线）；按钮会给图标叠文字色 tint，
 所以私有侧只写一个颜色值即可，亮色主题不用另出一份。
 
+「我的」页图标同一个思路（26.12.06 起）：`MySpaceMenu.iconOf()` 先按 `icon_myspace_<key>` 找资源，取不到
+回退 `Item.iconRes`。这一处是 `ImageView` 直接 `setImageResource`、没有 tint，所以私有侧要按仓库的老约定
+同时给两份：`private/res/drawable/icon_myspace_<key>.xml` 用 `#EBE0E2`（深色主题），
+`private/res/drawable-notnight/icon_myspace_<key>.xml` 用 `#3A3438`（亮色主题）。
+
 ## 本地开发
 
 私有源码放在独立的 GitHub **私有仓库**里，仓库根目录就是 `private/` 的内容

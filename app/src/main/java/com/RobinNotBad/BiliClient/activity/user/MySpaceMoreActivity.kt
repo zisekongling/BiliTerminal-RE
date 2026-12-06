@@ -50,7 +50,7 @@ class MySpaceMoreActivity : BaseActivity() {
 
         val item = MySpaceMenu.itemOf(key) ?: return
         val cell = layoutInflater.inflate(R.layout.cell_myspace_item, menuContainer, false)
-        cell.findViewById<ImageView>(R.id.item_icon).setImageResource(item.iconRes)
+        cell.findViewById<ImageView>(R.id.item_icon).setImageResource(MySpaceMenu.iconOf(this, item))
         cell.findViewById<TextView>(R.id.item_label).text = item.label
         cell.setOnClickListener {
             MySpaceMenu.open(this, key, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))

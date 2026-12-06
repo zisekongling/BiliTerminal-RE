@@ -18,6 +18,23 @@
 
 ## 1. 当前版本状态
 
+- **26.12.06 「我的」页 12 个入口的图标换成官方 iconfont 字形，追番列表仍用自绘猫耳屏（功能，用户原话「直接用官方的」）**：
+  - **原状**：12 行里「大会员 / 登录记录 / 硬币变化记录 / 经验变化记录 / 编辑个人资料」五行共用同一枚 `icon_info`（圆圈 i），「稍后再看」借 `icon_play_12` 播放，「订阅」借 `icon_folder`；一屏里四个一样的图标。
+  - **改法**：新增 `design/myspace-icons/official_font.py`，用 `fontTools` 把官方 iconfont（`assets/iconfont.ttf`，`common-*-line-24` 那套）里对应字形的轮廓取出来，经 `TransformPen` 缩放到 24 网格（留 0.7 边距）写进 **`private/res/drawable/icon_myspace_<key>.xml`**；公开侧在 `activity/user/MySpaceMenu.iconOf(context, item)` 里按 `icon_myspace_<key>` 取，取不到回退 `Item.iconRes`，`MySpaceActivity` 与 `MySpaceMoreActivity` 两个绑定点都改用它。
+  - **映射**：关注 = `common-person-follow-line-24`、稍后再看 = `common-video-archive-line-24`、收藏 = `common-star-favorite-line-24`、订阅 = `common-folder-null-line-24`、历史记录 = `common-clock-history-line-24`、创作中心 = `common-pen-write-square-line-24`、大会员 = `common-bigmember-line-24`（圆圈 + 大）、登录记录 = `common-phone-desktop-shortcuts-line-24`、硬币变化记录 = `common-coin-text-line-24`、经验变化记录 = `common-cap-campus-line-24`、编辑个人资料 = `common-person-user-info-line-24`。**「追番列表」在官方这套字体里没有对应字形**（`bangumi` / `later` 都没有），沿用菜单页那枚自绘猫耳屏。
+  - **为什么进私有仓**：字形轮廓是从官方客户端字体里取的，属逆向资源，按 `AGENTS.md` §私有功能仓库 只能留在 `private/`；公开仓库只留命名约定与回退，没有 `private/` 时公开构建照常编译、图标回退旧的。
+  - **尺寸口径**：行高卡里图标约 21dp（`cell_myspace_item.xml` 的 `constraintHeight_percent=0.4`），矢量按 24 网格出，96/48/24/21/18 五档都读得出。
+  - **L0**：`:app:assembleDebug` **BUILD SUCCESSFUL in 1m 21s**；`:app:testStandardDebugUnitTest` 与 `:app:testCoexistDebugUnitTest` 均 **BUILD SUCCESSFUL**（0 失败）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AY——真机「我的」页 21dp 下这 11 枚是否都读得出，尤其「登录记录（设备 + 加号）」会不会被读成「添加设备」、「经验变化记录（学士帽）」是否被读成「校园」。
+  - **文档**：`docs/FEATURES.md` §17.1j；`docs/optional-features.md` 补 `icon_myspace_<key>` 命名约定。
+
+- **26.12.06 `tools/appearance/gen_light_mode.py` 把两份 themes_base.xml 整份重写成空壳，导致 release 包在 Android 4.4 / 5.0 上打开即崩（工具链 bug，26.12.04-2342 包事故的根因）**：
+  - **现象**：从该工作区打出的 26.12.04-2342 包在 4.4.2 上点隐私弹窗「同意」后崩在 `ShowTextActivity` 布局第 27 行、在 5.0 上崩在 `SetupUIActivity` 布局第 29 行，异常都是 `android.view.InflateException: Error inflating class TextView` → `Failed to resolve attribute at index 0`（4.4 报 `Can't convert to dimension: type=0x2`）；同一台模拟器上 1916 包两个系统都正常。
+  - **根因**：脚本 192-205 行用 `open(..., "w")` 整份重写 `values/themes_base.xml` 与 `values-notnight/themes_base.xml`，模板只留 `<style name="Base.Theme.BiliTerminal" parent="..." />` 一行。`9cba8715`（12-05 13:17「补上 ReBili 文字字号属性定义与经典覆盖值」）才把 30 项属性（含 6 个 `reBiliTextSize*`、16 个 `player*`）写进这两份文件，脚本没跟着更新；12-05 16:33:55 设置页图标那轮（会话 2a0b586c，产出 `2692bb77`）跑了一次脚本，37 项属性被清空，事后只 `git checkout --` 恢复了 drawable，没管 themes_base。
+  - **为什么必崩**：`app/src/main/res/values/styles_m3_pages.xml` 六个 `TextAppearance.ReBili.*` 的 `android:textSize` 全是 `?attr/reBiliTextSize*`，属性值只在这些主题的 style 体里给；删空后主题链上没有值，`TypedArray.getDimensionPixelSize` 拿到 TYPE_NULL 就抛。
+  - **改法（`tools/appearance/gen_light_mode.py`）**：新增 `ensure_theme_base(path, parent, comment)`——文件不存在才写模板；已存在则只用正则替换 `<style name="Base.Theme.BiliTerminal" ... parent="...">` 里的 parent 值，其余内容一行不动；找不到该 style 时 `raise SystemExit` 拒绝写入。已在临时副本上验过幂等：同 parent 再跑 `unchanged`、换 parent `updated` 且 30 项 item 与 6 个 `reBiliTextSize` 仍在、文件不存在 `created`、缺 style 拒绝写。
+  - **教训**：凡「整文件重写」的生成脚本，模板必须从现有文件派生或只做最小替换；往主题里新增属性后要同步检查生成脚本。打包前必须 `git status` 确认工作区没有别人未提交的 res 改动——本次就是把别人未恢复的 WIP 一起打进包才出事。
+
 - **26.12.05 「关于」→「赞赏」免责声明弹窗在小屏设备上首行被裁、按钮区整块不见（bug，用户原话「修复部分设备的显示问题」，控制台 #421「赞赏没有同意按键」）**：
   - **现象**：XTC / msm8937 / 320×360 / SDK 27 的设备上，点「关于」页的「赞赏」后弹窗里只剩标题、分隔线和正文：正文第一行只剩半截字形（上一行已被滚出可视区），底部「取消 / 同意」两个按钮连按钮区上方那条 1dp 分隔线一起整块看不到；面板下边缘离屏幕底还有 88px，**说明不是被屏幕裁掉，而是排版时按钮区就没进面板**。用户已排除两个设置项——「界面大小 0.4」与「弹窗按钮并排」开关开、关都试过，同样没有按钮，并说明「上下划不了」。
   - **根因**：面板高度不是算定值，而是「标题 + 分隔线 + 滚动区 wrap_content + 按钮区」按测量值顺次累加，滚动区视口本身也是 `WRAP_CONTENT`（`lpHeight=-2`）。这条链上只要 ScrollView 的内容测量值比预算多出几十像素（小屏、大字号、字体缩放、系统 inset 都会造成），多出来的部分就把按钮区顶出面板——面板自己不裁子 View，被顶出去的那一段就整块不可见，而且面板会跟着矮下去，看起来像「按钮不存在」。修复前在同一台 320×360@160dpi 的模拟器上抓到的正是这条链的第一个症状：面板 273 高、滚动区实高 181 而 `lpHeight=-2`、首行被滚出可视区。
