@@ -3,25 +3,46 @@ package com.RobinNotBad.BiliClient.util.watch
 /**
  * 「观看报告」的聚合规则（纯函数，无 Android 依赖，可 JVM 单测）。
  *
- * <h3>三个口径</h3>
- * - **今日 / 本周 / 本月**：按本地时区的「天」划分，本周 = 含今天在内的最近 7 天，
- *   本月 = 最近 30 天（不做自然周 / 自然月，手表上「最近 7 天」比「本周从周几算」更好懂）；
- * - **时段分布、UP Top、完播率、番剧占比**：统一只看最近 30 天，
- *   否则一个两年前的记录会把当下的画像冲淡；
- * - **合并**：本地会话记录优先，历史补档只补「本地没有的 (视频, 天)」，
- *   避免同一场观看被两个来源各算一遍。
+ * <h3>区间是滚动的，不是自然日 / 自然周</h3>
+ * 三档 [Range]（24 小时 / 7 天 / 30 天）都按「现在往前推」算：24 小时是**滚动 24 小时**，
+ * 不是「今天 0 点以后」。这样用户晚上 11 点看的视频，第二天早上 1 点看报告时仍算在
+ * 「最近 24 小时」里，不会因为跨了自然日就凭空消失。
+ *
+ * 页面上所有指标（时长、条数、时段、UP Top、完播、番剧占比）都吃同一个窗口，
+ * 换档只换 [Range]，不换算法。
+ *
+ * <h3>合并</h3>
+ * 本地会话记录优先，历史补档只补「本地没有的 (视频, 天)」，避免同一场观看被两个来源各算一遍。
  */
 object WatchReport {
 
-    /** 一周算几天。 */
-    const val WEEK_DAYS: Int = 7
+    /**
+     * 统计区间。
+     *
+     * @param hours 往前推多少小时
+     */
+    enum class Range(val hours: Long) {
+        LAST_24_HOURS(24L),
+        LAST_7_DAYS(24L * 7L),
+        LAST_30_DAYS(24L * 30L);
 
-    /** 一个月按多少天算。 */
-    const val MONTH_DAYS: Int = 30
+        /** 窗口长度（毫秒）。 */
+        val windowMs: Long
+            get() = hours * 3_600_000L
 
-    /** 一段统计：总秒数 + 条数。 */
-    data class Totals(val seconds: Long, val count: Int) {
-        val isEmpty: Boolean get() = count == 0
+        companion object {
+
+            /** 默认档：7 天（原来「本周」的粒度，大多数人的观看节奏落在这一档）。 */
+            val DEFAULT: Range = LAST_7_DAYS
+
+            /**
+             * 从存档名解析；空 / 不认识一律回落 [DEFAULT]。
+             *
+             * 用枚举名而不是序号存：以后插入新档位时，序号会整体错位，把用户的选择变成另一档。
+             */
+            @JvmStatic
+            fun of(name: String?): Range = values().firstOrNull { it.name == name } ?: DEFAULT
+        }
     }
 
     /** 某个 UP 的观看次数与时长。 */
@@ -48,22 +69,22 @@ object WatchReport {
     }
 
     /**
-     * 一次汇总的结果。
+     * 一次汇总的结果，全部限定在 [range] 这个窗口内。
      *
-     * @param total        合并后的记录总条数（含 30 天以前的，用来判「有没有数据」）
-     * @param hourly       24 个格子的观看条数（最近 30 天）
-     * @param topUps       最常看的 UP（最近 30 天，按条数降序、同条数按时长降序）
-     * @param finishedCount 看完的条数（最近 30 天）
-     * @param quitCount    秒退的条数（最近 30 天）
-     * @param judgedCount  总时长已知、能参与完播判定的条数（最近 30 天）
-     * @param pgcCount     番剧 / 影视条数（最近 30 天）
-     * @param archiveCount 投稿视频条数（最近 30 天）
+     * @param total        窗口内的观看条数
+     * @param seconds      窗口内的观看秒数
+     * @param hourly       24 个格子的观看条数（按本地钟点）
+     * @param topUps       最常看的 UP（按条数降序、同条数按时长降序）
+     * @param finishedCount 看完的条数
+     * @param quitCount    秒退的条数
+     * @param judgedCount  总时长已知、能参与完播判定的条数
+     * @param pgcCount     番剧 / 影视条数
+     * @param archiveCount 投稿视频条数
      */
     data class Summary(
+        val range: Range,
         val total: Int,
-        val today: Totals,
-        val week: Totals,
-        val month: Totals,
+        val seconds: Long,
         val hourly: List<Int>,
         val topUps: List<UpStat>,
         val finishedCount: Int,
@@ -71,7 +92,9 @@ object WatchReport {
         val judgedCount: Int,
         val pgcCount: Int,
         val archiveCount: Int
-    )
+    ) {
+        val isEmpty: Boolean get() = total == 0
+    }
 
     /**
      * 合并两个来源。
@@ -104,29 +127,23 @@ object WatchReport {
         record.identity + "#" + WatchReportPolicy.dayIndex(record.atMs, offsetMs)
 
     /**
-     * 汇总。
+     * 按 [range] 汇总。
      *
      * @param nowMs    当前时刻
-     * @param offsetMs 本地时区偏移（毫秒）
+     * @param offsetMs 本地时区偏移（毫秒），只影响「时段」归到哪个钟点
      * @param topN     最多列几个 UP
      */
     fun summarize(
         records: List<WatchRecord>?,
         nowMs: Long,
         offsetMs: Long,
+        range: Range,
         topN: Int = 10
     ): Summary {
-        val todayDay = WatchReportPolicy.dayIndex(nowMs, offsetMs)
-        val weekFrom = todayDay - (WEEK_DAYS - 1)
-        val monthFrom = todayDay - (MONTH_DAYS - 1)
+        val cutoff = nowMs - range.windowMs
 
-        var todaySeconds = 0L
-        var todayCount = 0
-        var weekSeconds = 0L
-        var weekCount = 0
-        var monthSeconds = 0L
-        var monthCount = 0
-
+        var seconds = 0L
+        var count = 0
         val hourly = IntArray(24)
         val upCounts = HashMap<Long, Int>()
         val upSeconds = HashMap<Long, Long>()
@@ -137,40 +154,31 @@ object WatchReport {
         var archiveCount = 0
 
         for (record in records.orEmpty()) {
-            // 设备时钟被拨快时会出现「未来」的记录：归到今天，别让它从所有窗口里漏掉
-            val day = WatchReportPolicy.dayIndex(record.atMs, offsetMs).coerceAtMost(todayDay)
-            val seconds = record.seconds.coerceAtLeast(0L)
+            // 窗口外直接跳过；「未来」的记录（设备时钟被拨快）天然满足 atMs >= cutoff，
+            // 照样计入，不会从任何一档里漏掉
+            if (record.atMs < cutoff) continue
 
-            if (day >= weekFrom) {
-                weekSeconds += seconds
-                weekCount++
+            val itemSeconds = record.seconds.coerceAtLeast(0L)
+            seconds += itemSeconds
+            count++
+
+            hourly[WatchReportPolicy.hourOf(record.atMs, offsetMs)]++
+
+            if (record.upMid > 0L) {
+                upCounts[record.upMid] = (upCounts[record.upMid] ?: 0) + 1
+                upSeconds[record.upMid] = (upSeconds[record.upMid] ?: 0L) + itemSeconds
             }
-            if (day >= monthFrom) {
-                monthSeconds += seconds
-                monthCount++
-                if (day == todayDay) {
-                    todaySeconds += seconds
-                    todayCount++
-                }
 
-                hourly[WatchReportPolicy.hourOf(record.atMs, offsetMs)]++
-
-                if (record.upMid > 0L) {
-                    upCounts[record.upMid] = (upCounts[record.upMid] ?: 0) + 1
-                    upSeconds[record.upMid] = (upSeconds[record.upMid] ?: 0L) + seconds
-                }
-
-                if (record.durationSeconds > 0L) {
-                    judgedCount++
-                    if (WatchReportPolicy.isFinished(seconds, record.durationSeconds, record.finished)) finishedCount++
-                    if (WatchReportPolicy.isQuitEarly(seconds, record.durationSeconds)) quitCount++
-                } else if (record.finished) {
-                    // 总时长未知但接口明确说看完了：算看完，但不算进「可判定」的分母
-                    finishedCount++
-                }
-
-                if (record.pgc) pgcCount++ else archiveCount++
+            if (record.durationSeconds > 0L) {
+                judgedCount++
+                if (WatchReportPolicy.isFinished(itemSeconds, record.durationSeconds, record.finished)) finishedCount++
+                if (WatchReportPolicy.isQuitEarly(itemSeconds, record.durationSeconds)) quitCount++
+            } else if (record.finished) {
+                // 总时长未知但接口明确说看完了：算看完，但不进「可判定」的分母
+                finishedCount++
             }
+
+            if (record.pgc) pgcCount++ else archiveCount++
         }
 
         val topUps = upCounts.entries
@@ -181,10 +189,9 @@ object WatchReport {
             .map { UpStat(upMid = it.key, count = it.value, seconds = upSeconds[it.key] ?: 0L) }
 
         return Summary(
-            total = records?.size ?: 0,
-            today = Totals(todaySeconds, todayCount),
-            week = Totals(weekSeconds, weekCount),
-            month = Totals(monthSeconds, monthCount),
+            range = range,
+            total = count,
+            seconds = seconds,
             hourly = hourly.toList(),
             topUps = topUps,
             finishedCount = finishedCount,

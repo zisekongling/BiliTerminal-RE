@@ -1949,6 +1949,9 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **单次位置差要封顶**：会话累计用 `WatchReportPolicy.deltaSeconds`（上限 60 秒）。播放页每 15 秒（番剧 5 秒）上报一次，正常差值就是间隔本身；不封顶的话用户拖一次进度条就凭空多出几分钟观看时长。往回拖算 0、不算负。
 - **合并口径是「本地优先、按 (身份, 天) 去重」**：`WatchReport.merge(local, history, offsetMs)` 先收本地全部，历史只补本地没有的同一视频同一天。身份取 `bvid → aid → 标题` 三级回退（`WatchRecord.identity`），天按**本地时区**的 `floorDiv(atMs + offset, 86400000)` 算——设备时钟被拨到 1970 之前时截断除法会把同一天算错，必须用 `Math.floorDiv`。
 - **时钟被拨快的记录归到今天**：`summarize` 里 `day.coerceAtMost(todayDay)`，否则「未来」的记录会从今日/本周/本月三个窗口里同时漏掉。
+- **区间是滚动窗口，且换档不重新联网**：`WatchReport.Range`（24 小时 / 7 天 / 30 天）按 `nowMs - windowMs` 取窗口，不是自然日 / 自然周；24 小时因此跨零点仍连续。合并后的记录留在页面的 `mergedRecords` 里，换档只重算 `summarize`（纯内存），**不重新拉历史**。选择存 `watch_report_range`，值存**枚举名**而不是序号——以后插入新档位时序号会整体错位，把用户的选择悄悄变成另一档；`Range.of` 对空值 / 不认识的值一律回落 `DEFAULT`（7 天）。
+- **区间条用现成的 `SegmentedBarStyle`**：`applyTrack(bar)` 画玻璃轨道、`applyItem(item, selected)` 刷选中态、`installDrag(bar)` 给整条按住横扫切档，与筛选条 / 排序条同一套手感。三格顺序必须与 `RANGE_ORDER` 一致（按 `childIndex` 刷选中态），布局里加一格忘了同步就会选错档。
+- **某一档为空时区间条不能跟着藏**：空态只隐藏数字卡与各明细区，`watch_range_bar` 要保持可见，否则用户选了 24 小时而当天没看，就再也没法切回 30 天。
 - **入口两处必须同步**：`MySpaceMenu.ITEMS` 与 `MySpaceConfig.ALL_ITEMS`（`MySpaceConfigTest.allItems_andMenuKeys_match` 守着），老用户存储里没有这个 key 时 `resolve` 会把它补到主列表末尾，不会重置自定义顺序。清单 `exported="false"` + `screenOrientation="locked"`，并在 `app/src/debug/AndroidManifest.xml` 补一条 `exported=true` + `DUMP`（漏了 `DebugActivityExportTest` 直接红）。
 - **已知边界**：本地缓存（离线）播放走 `saveLocalProgressNow` 那条链路，不进进度上报，因此不计入观看报告；UP 昵称只从补档的 `author_name` 回填，取不到时显示「UP &lt;mid&gt;」，不为此单独联网查主页。
 

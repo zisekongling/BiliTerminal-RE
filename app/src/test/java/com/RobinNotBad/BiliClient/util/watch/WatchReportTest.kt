@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 观看报告的纯函数层：判定口径、会话累计、来源合并、汇总。
+ * 观看报告的纯函数层：判定口径、会话累计、来源合并、区间汇总。
  *
- * 这些规则在真机上极难复现（要凑出「跨天」「拖动进度条」「同一天看两遍」「设备时钟被拨快」），
- * 所以全部收敛成纯函数在这里钉住。
+ * 这些规则在真机上极难复现（要凑出「跨天」「拖动进度条」「同一天看两遍」「设备时钟被拨快」
+ * 「区间边界刚好卡住」），所以全部收敛成纯函数在这里钉住。
  */
 class WatchReportTest {
 
@@ -100,6 +100,26 @@ class WatchReportTest {
         assertTrue(WatchReport.splitDuration(0L).isZero)
         // 负数按 0 处理，不出现「-1 小时」
         assertTrue(WatchReport.splitDuration(-5L).isZero)
+    }
+
+    // ==================== 区间 ====================
+
+    @Test
+    fun range_ofParsesNameAndFallsBackToDefault() {
+        assertEquals(WatchReport.Range.LAST_24_HOURS, WatchReport.Range.of("LAST_24_HOURS"))
+        assertEquals(WatchReport.Range.LAST_30_DAYS, WatchReport.Range.of("LAST_30_DAYS"))
+        // 空 / 不认识 / 旧版本残留的值一律回落默认档，绝不抛
+        assertEquals(WatchReport.Range.DEFAULT, WatchReport.Range.of(null))
+        assertEquals(WatchReport.Range.DEFAULT, WatchReport.Range.of(""))
+        assertEquals(WatchReport.Range.DEFAULT, WatchReport.Range.of("LAST_90_DAYS"))
+        assertEquals(WatchReport.Range.DEFAULT, WatchReport.Range.of("0"))
+    }
+
+    @Test
+    fun range_windowLengths() {
+        assertEquals(24L * 3_600_000L, WatchReport.Range.LAST_24_HOURS.windowMs)
+        assertEquals(7L * 24L * 3_600_000L, WatchReport.Range.LAST_7_DAYS.windowMs)
+        assertEquals(30L * 24L * 3_600_000L, WatchReport.Range.LAST_30_DAYS.windowMs)
     }
 
     // ==================== 会话累计 ====================
@@ -196,32 +216,54 @@ class WatchReportTest {
         assertEquals(1, WatchReport.merge(listOf(rec(0L, bvid = "BV1")), null, 0L).size)
     }
 
-    // ==================== 汇总 ====================
+    // ==================== 区间汇总 ====================
+
+    private fun summarize(records: List<WatchRecord>, range: WatchReport.Range, topN: Int = 10) =
+        WatchReport.summarize(records, base, 0L, range, topN)
 
     @Test
-    fun summarize_windowsByDay() {
+    fun summarize_24hKeepsOnlyRollingDay() {
         val records = listOf(
-            rec(0L, seconds = 100L),   // 今天
-            rec(-1L, seconds = 200L),  // 昨天：本周 + 本月
-            rec(-10L, seconds = 300L), // 10 天前：只算本月
-            rec(-40L, seconds = 400L)  // 40 天前：哪一档都不算
+            rec(0L, hour = 13, seconds = 100L),  // 1 小时前
+            rec(-1L, hour = 12, seconds = 200L), // 正好 24 小时前：边界含
+            rec(-1L, hour = 11, seconds = 400L)  // 25 小时前：窗口外
         )
-        val summary = WatchReport.summarize(records, base, 0L)
-        assertEquals(100L, summary.today.seconds)
-        assertEquals(1, summary.today.count)
-        assertEquals(300L, summary.week.seconds)
-        assertEquals(2, summary.week.count)
-        assertEquals(600L, summary.month.seconds)
-        assertEquals(3, summary.month.count)
-        assertEquals(4, summary.total)
+        val summary = summarize(records, WatchReport.Range.LAST_24_HOURS)
+        assertEquals(2, summary.total)
+        assertEquals(300L, summary.seconds)
     }
 
     @Test
-    fun summarize_clampsFutureRecordsIntoToday() {
-        // 设备时钟被拨快：这条「明天」的记录不能从所有窗口里漏掉
-        val summary = WatchReport.summarize(listOf(rec(1L, seconds = 60L)), base, 0L)
-        assertEquals(60L, summary.today.seconds)
-        assertEquals(1, summary.today.count)
+    fun summarize_7dKeepsOnlyRollingWeek() {
+        val records = listOf(
+            rec(0L, seconds = 100L),
+            rec(-7L, hour = 12, seconds = 200L), // 正好 7 天前：边界含
+            rec(-7L, hour = 11, seconds = 400L), // 7 天零 1 小时前：窗口外
+            rec(-10L, seconds = 800L)            // 10 天前：窗口外
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(2, summary.total)
+        assertEquals(300L, summary.seconds)
+    }
+
+    @Test
+    fun summarize_30dIsTheWidestWindow() {
+        val records = listOf(
+            rec(-10L, seconds = 100L),
+            rec(-30L, hour = 12, seconds = 200L), // 正好 30 天前：边界含
+            rec(-30L, hour = 11, seconds = 400L)  // 窗口外
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_30_DAYS)
+        assertEquals(2, summary.total)
+        assertEquals(300L, summary.seconds)
+    }
+
+    @Test
+    fun summarize_includesFutureRecords() {
+        // 设备时钟被拨快：这条「明天」的记录仍在窗口内，不能漏
+        val summary = summarize(listOf(rec(1L, seconds = 60L)), WatchReport.Range.LAST_24_HOURS)
+        assertEquals(1, summary.total)
+        assertEquals(60L, summary.seconds)
     }
 
     @Test
@@ -231,7 +273,7 @@ class WatchReportTest {
             rec(0L, hour = 9, seconds = 60L),
             rec(0L, hour = 21, seconds = 60L)
         )
-        val summary = WatchReport.summarize(records, base, 0L)
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
         assertEquals(24, summary.hourly.size)
         assertEquals(2, summary.hourly[9])
         assertEquals(1, summary.hourly[21])
@@ -243,10 +285,10 @@ class WatchReportTest {
         val records = listOf(
             rec(0L, upMid = 1L, seconds = 10L),
             rec(0L, upMid = 1L, seconds = 10L),
-            rec(0L, upMid = 2L, seconds = 500L), // 条数少但时长长：排在 1 后面
+            rec(0L, upMid = 2L, seconds = 500L),
             rec(0L, upMid = 3L, seconds = 900L)
         )
-        val summary = WatchReport.summarize(records, base, 0L)
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
         // 先按条数降序；条数相同再按时长降序，所以 3（900 秒）排在 2（500 秒）前面
         assertEquals(listOf(1L, 3L, 2L), summary.topUps.map { it.upMid })
         assertEquals(2, summary.topUps.first().count)
@@ -256,7 +298,7 @@ class WatchReportTest {
     @Test
     fun summarize_topUpsRespectsLimitAndSkipsUnknownUp() {
         val records = (1L..20L).map { rec(0L, upMid = it) } + rec(0L, upMid = 0L)
-        val summary = WatchReport.summarize(records, base, 0L, topN = 3)
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS, topN = 3)
         assertEquals(3, summary.topUps.size)
         assertTrue("mid=0 无法聚合，不参与排行", summary.topUps.none { it.upMid == 0L })
     }
@@ -264,12 +306,12 @@ class WatchReportTest {
     @Test
     fun summarize_finishedAndQuitOnlyCountJudgedRecords() {
         val records = listOf(
-            rec(0L, seconds = 100L, duration = 100L),          // 看完
-            rec(0L, seconds = 5L, duration = 120L),            // 秒退
-            rec(0L, seconds = 50L, duration = 0L),             // 时长未知：不参与判定
+            rec(0L, seconds = 100L, duration = 100L),            // 看完
+            rec(0L, seconds = 5L, duration = 120L),              // 秒退
+            rec(0L, seconds = 50L, duration = 0L),               // 时长未知：不参与判定
             rec(0L, seconds = 0L, duration = 0L, finished = true) // 时长未知但明确看完
         )
-        val summary = WatchReport.summarize(records, base, 0L)
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
         assertEquals(2, summary.judgedCount)
         assertEquals(2, summary.finishedCount)
         assertEquals(1, summary.quitCount)
@@ -282,18 +324,28 @@ class WatchReportTest {
             rec(0L, pgc = true),
             rec(0L, pgc = false)
         )
-        val summary = WatchReport.summarize(records, base, 0L)
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
         assertEquals(2, summary.pgcCount)
         assertEquals(1, summary.archiveCount)
     }
 
     @Test
-    fun summarize_emptyInputIsAllZero() {
-        val summary = WatchReport.summarize(emptyList(), base, 0L)
+    fun summarize_emptyInputIsEmpty() {
+        val summary = summarize(emptyList(), WatchReport.Range.LAST_30_DAYS)
+        assertTrue(summary.isEmpty)
         assertEquals(0, summary.total)
-        assertTrue(summary.today.isEmpty)
+        assertEquals(0L, summary.seconds)
         assertEquals(24, summary.hourly.size)
         assertTrue(summary.topUps.isEmpty())
         assertEquals(0, summary.judgedCount)
+        assertEquals(WatchReport.Range.LAST_30_DAYS, summary.range)
+    }
+
+    @Test
+    fun summarize_allOutsideWindowIsEmpty() {
+        // 有记录、但都在 24 小时之外：这一档应当是空态（页面上保留区间条让用户换档）
+        val records = listOf(rec(-2L, seconds = 500L), rec(-5L, seconds = 500L))
+        assertTrue(summarize(records, WatchReport.Range.LAST_24_HOURS).isEmpty)
+        assertFalse(summarize(records, WatchReport.Range.LAST_7_DAYS).isEmpty)
     }
 }

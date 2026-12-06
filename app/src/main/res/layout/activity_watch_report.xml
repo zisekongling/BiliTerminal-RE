@@ -5,6 +5,9 @@
     版式照 activity_feedback_stats.xml：顶栏（pageName + TextClock）+ 可转动的滚动区。
     手表屏只有 300×300，所以一屏只放一张卡，其余靠滚动；图表一律用「柱条 + 一行文字」
     自绘，不引入任何图表库（AGENTS.md：不轻易引入新第三方库）。
+
+    顶部那排 24 小时 / 7 天 / 30 天是 SegmentedBarStyle 的玻璃分段条（与筛选条、排序条同源），
+    选中哪档，整页所有指标都跟着变；三格用 autoSize 兜住窄屏，不折行。
     数据与口径见 util/watch/WatchReport。
 -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -67,7 +70,75 @@
                 android:text="@string/watch_report_loading"
                 android:textSize="13sp" />
 
-            <!-- 今日 / 本周 / 本月 -->
+            <!-- 统计区间：24 小时 / 7 天 / 30 天。轨道背景由 SegmentedBarStyle.applyTrack 设 -->
+            <LinearLayout
+                android:id="@+id/watch_range_bar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/watch_range_24h"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:minHeight="@dimen/segmented_bar_min"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingVertical="0dp"
+                    android:text="@string/watch_report_range_24h"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="@dimen/text_body"
+                    app:autoSizeMaxTextSize="@dimen/text_body"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform" />
+
+                <TextView
+                    android:id="@+id/watch_range_7d"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:minHeight="@dimen/segmented_bar_min"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingVertical="0dp"
+                    android:text="@string/watch_report_range_7d"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="@dimen/text_body"
+                    app:autoSizeMaxTextSize="@dimen/text_body"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform" />
+
+                <TextView
+                    android:id="@+id/watch_range_30d"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:minHeight="@dimen/segmented_bar_min"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingVertical="0dp"
+                    android:text="@string/watch_report_range_30d"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="@dimen/text_body"
+                    app:autoSizeMaxTextSize="@dimen/text_body"
+                    app:autoSizeMinTextSize="8sp"
+                    app:autoSizeStepGranularity="1sp"
+                    app:autoSizeTextType="uniform" />
+            </LinearLayout>
+
+            <!-- 当前区间内的观看时长与条数 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/watch_totals_card"
                 android:layout_width="match_parent"
@@ -91,42 +162,19 @@
                         android:orientation="vertical">
 
                         <TextView
-                            android:id="@+id/watch_today"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            tools:text="42 分" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:alpha="0.7"
-                            android:text="@string/watch_report_today"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/watch_week"
+                            android:id="@+id/watch_duration"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:textColor="?attr/colorPrimary"
-                            android:textSize="15sp"
+                            android:textSize="16sp"
                             android:textStyle="bold"
-                            tools:text="5 小时" />
+                            tools:text="5 小时 12 分" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.7"
-                            android:text="@string/watch_report_week"
+                            android:text="@string/watch_report_duration_label"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -138,18 +186,18 @@
                         android:orientation="vertical">
 
                         <TextView
-                            android:id="@+id/watch_month"
+                            android:id="@+id/watch_count"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="15sp"
+                            android:textSize="16sp"
                             android:textStyle="bold"
-                            tools:text="21 小时" />
+                            tools:text="37 条" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:alpha="0.7"
-                            android:text="@string/watch_report_month"
+                            android:text="@string/watch_report_count_label"
                             android:textSize="11sp" />
                     </LinearLayout>
                 </LinearLayout>

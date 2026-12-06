@@ -8,8 +8,10 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.WatchHistoryApi
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.recommend.RecommendTasteStore
 import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
@@ -29,24 +31,40 @@ import java.util.TimeZone
  *
  * 本地优先：同一个视频同一天，本地那条算数，历史那条被丢掉（[WatchReport.merge] 的注释）。
  *
+ * <h3>区间切换不重新联网</h3>
+ * 顶部那排 24 小时 / 7 天 / 30 天只改 [WatchReport.Range]：合并后的记录已经留在
+ * [mergedRecords] 里，换档就地重算一遍（纯内存、毫秒级），**不重新拉历史**。
+ * 选择会落盘，下次进来还是那一档。
+ *
  * <h3>为什么 UP 昵称要单独补</h3>
  * 本地记录里只有作者 mid（播放器拿得到 mid，拿不到昵称），昵称从历史补档的
  * `author_name` 建一张 mid→昵称的表来填；填不到的显示「UP &lt;mid&gt;」，
  * 宁可难看也不联网查一次用户主页。
- *
- * <h3>加载态 / 失败态 / 空态共用 watch_status 一个文字位</h3>
- * 与「反馈统计」页同一套做法：手表屏小，不另做骨架屏，点文字即重试。
  */
 class WatchReportActivity : BaseActivity() {
 
     /** 防重复请求：连点重试时不要叠两份统计。 */
     private var loading: Boolean = false
 
+    /** 合并后的记录（本地 + 补档）；换区间只重算它，不重新联网。 */
+    private var mergedRecords: List<WatchRecord> = emptyList()
+
+    /** mid → 昵称，来自历史补档。 */
+    private var upNames: Map<Long, String> = emptyMap()
+
+    /** 推荐画像（纯本地）。 */
+    private var upScores: Map<Long, Double> = emptyMap()
+    private var negativeCount: Int = 0
+
+    /** 当前区间。 */
+    private var currentRange: WatchReport.Range = WatchReport.Range.DEFAULT
+
     private var statusView: TextView? = null
+    private var rangeBar: View? = null
+    private var rangeItems: List<TextView> = emptyList()
     private var totalsCard: View? = null
-    private var todayView: TextView? = null
-    private var weekView: TextView? = null
-    private var monthView: TextView? = null
+    private var durationView: TextView? = null
+    private var countView: TextView? = null
     private var hourTitle: View? = null
     private var hourChart: LinearLayout? = null
     private var hourAxis: View? = null
@@ -68,9 +86,8 @@ class WatchReportActivity : BaseActivity() {
 
         statusView = findViewById(R.id.watch_status)
         totalsCard = findViewById(R.id.watch_totals_card)
-        todayView = findViewById(R.id.watch_today)
-        weekView = findViewById(R.id.watch_week)
-        monthView = findViewById(R.id.watch_month)
+        durationView = findViewById(R.id.watch_duration)
+        countView = findViewById(R.id.watch_count)
         hourTitle = findViewById(R.id.watch_hour_title)
         hourChart = findViewById(R.id.watch_hour_chart)
         hourAxis = findViewById(R.id.watch_hour_axis)
@@ -83,7 +100,47 @@ class WatchReportActivity : BaseActivity() {
         profileList = findViewById(R.id.watch_profile_list)
         definitionView = findViewById(R.id.watch_definition)
 
+        setupRangeBar()
+        currentRange = WatchReport.Range.of(SharedPreferencesUtil.getString(KEY_RANGE, null))
         load()
+    }
+
+    /**
+     * 三档区间条：玻璃轨道 + 三格，按 [SegmentedBarStyle] 的统一做法刷选中态。
+     *
+     * 注意顺序：`applyTrack` 要在三格都已在父容器里之后再调（它按父容器宽度画轨道）；
+     * `installDrag` 让整条可以按住横扫切档，和筛选条 / 排序条同一套手感。
+     */
+    private fun setupRangeBar() {
+        val bar = findViewById<LinearLayout>(R.id.watch_range_bar) ?: return
+        rangeBar = bar
+        rangeItems = listOf(
+            findViewById(R.id.watch_range_24h),
+            findViewById(R.id.watch_range_7d),
+            findViewById(R.id.watch_range_30d)
+        )
+        SegmentedBarStyle.applyTrack(bar)
+        rangeItems.forEachIndexed { index, item ->
+            item.setOnClickListener { selectRange(RANGE_ORDER[index]) }
+        }
+        SegmentedBarStyle.installDrag(bar)
+        refreshRangeItems()
+    }
+
+    /** 按 [currentRange] 刷三格的选中态。 */
+    private fun refreshRangeItems() {
+        rangeItems.forEachIndexed { index, item ->
+            SegmentedBarStyle.applyItem(item, RANGE_ORDER[index] == currentRange)
+        }
+    }
+
+    /** 换区间：落盘 + 刷选中态 + 就地重算（不联网）。 */
+    private fun selectRange(range: WatchReport.Range) {
+        if (range == currentRange) return
+        currentRange = range
+        SharedPreferencesUtil.putString(KEY_RANGE, range.name)
+        refreshRangeItems()
+        if (mergedRecords.isNotEmpty()) renderRange()
     }
 
     private fun load() {
@@ -111,7 +168,7 @@ class WatchReportActivity : BaseActivity() {
             }
 
             // 推荐画像同样是纯本地读取
-            val upScores = try {
+            val scores = try {
                 RecommendTasteStore.snapshot()?.upScores ?: emptyMap()
             } catch (e: Exception) {
                 emptyMap()
@@ -138,33 +195,39 @@ class WatchReportActivity : BaseActivity() {
 
                 val nowMs = System.currentTimeMillis()
                 val offsetMs = TimeZone.getDefault().getOffset(nowMs).toLong()
-                val merged = WatchReport.merge(local, historyRecords, offsetMs)
-                render(
-                    summary = WatchReport.summarize(merged, nowMs, offsetMs),
-                    upNames = history?.upNames ?: emptyMap(),
-                    upScores = upScores,
-                    negativeCount = negative.size
-                )
+                mergedRecords = WatchReport.merge(local, historyRecords, offsetMs)
+                upNames = history?.upNames ?: emptyMap()
+                upScores = scores
+                negativeCount = negative.size
+                // 有数据之后区间条才出现：空态时它没有可切换的东西，白占一行
+                rangeBar?.visibility = View.VISIBLE
+                renderRange()
             }
         }
     }
 
-    private fun render(
-        summary: WatchReport.Summary,
-        upNames: Map<Long, String>,
-        upScores: Map<Long, Double>,
-        negativeCount: Int
-    ) {
+    /** 按 [currentRange] 重算并重画整页。 */
+    private fun renderRange() {
+        val nowMs = System.currentTimeMillis()
+        val offsetMs = TimeZone.getDefault().getOffset(nowMs).toLong()
+        val summary = WatchReport.summarize(mergedRecords, nowMs, offsetMs, currentRange)
+
+        if (summary.isEmpty) {
+            // 这一档里没有记录，但别的档可能有：保留区间条，让用户自己换一档
+            showStatus(getString(R.string.watch_report_empty), retry = true)
+            hideDetails()
+            return
+        }
+
         statusView?.visibility = View.GONE
         totalsCard?.visibility = View.VISIBLE
-        todayView?.text = formatDuration(summary.today.seconds)
-        weekView?.text = formatDuration(summary.week.seconds)
-        monthView?.text = formatDuration(summary.month.seconds)
+        durationView?.text = formatDuration(summary.seconds)
+        countView?.text = getString(R.string.watch_report_count_value, summary.total)
 
         renderHourly(summary.hourly)
         renderQuality(summary)
-        renderTopUps(summary.topUps, upNames)
-        renderProfile(upScores, upNames, negativeCount)
+        renderTopUps(summary.topUps)
+        renderProfile()
         definitionView?.visibility = View.VISIBLE
     }
 
@@ -224,7 +287,7 @@ class WatchReportActivity : BaseActivity() {
         )
     }
 
-    private fun renderTopUps(topUps: List<WatchReport.UpStat>, upNames: Map<Long, String>) {
+    private fun renderTopUps(topUps: List<WatchReport.UpStat>) {
         val container = upList ?: return
         container.removeAllViews()
         if (topUps.isEmpty()) {
@@ -240,7 +303,7 @@ class WatchReportActivity : BaseActivity() {
                     getString(
                         R.string.watch_report_up_row,
                         index + 1,
-                        nameOf(stat.upMid, upNames),
+                        nameOf(stat.upMid),
                         stat.count
                     )
                 )
@@ -248,11 +311,10 @@ class WatchReportActivity : BaseActivity() {
         }
     }
 
-    private fun renderProfile(
-        upScores: Map<Long, Double>,
-        upNames: Map<Long, String>,
-        negativeCount: Int
-    ) {
+    /**
+     * 推荐画像与区间无关（它是「X 式重排」在用的长期偏好），所以不吃 [currentRange]。
+     */
+    private fun renderProfile() {
         val container = profileList ?: return
         container.removeAllViews()
         profileTitle?.visibility = View.VISIBLE
@@ -269,7 +331,7 @@ class WatchReportActivity : BaseActivity() {
                         buildRow(
                             getString(
                                 R.string.watch_report_profile_row,
-                                nameOf(entry.key, upNames),
+                                nameOf(entry.key),
                                 String.format(Locale.getDefault(), "%.1f", entry.value)
                             )
                         )
@@ -282,7 +344,7 @@ class WatchReportActivity : BaseActivity() {
     }
 
     /** 昵称优先用历史补档里的 `author_name`，取不到就退回「UP <mid>」。 */
-    private fun nameOf(upMid: Long, upNames: Map<Long, String>): String {
+    private fun nameOf(upMid: Long): String {
         val name = upNames[upMid]
         return if (!name.isNullOrEmpty()) name else getString(R.string.watch_report_up_unknown, upMid)
     }
@@ -342,5 +404,15 @@ class WatchReportActivity : BaseActivity() {
     companion object {
         /** 画像里最多列几个 UP（再多手表上就滚不完了）。 */
         private const val PROFILE_TOP_N = 5
+
+        /** 区间选择的存储键；值存枚举名而不是序号（插入新档位时序号会错位）。 */
+        private const val KEY_RANGE = "watch_report_range"
+
+        /** 三格的顺序必须与布局里 `watch_range_24h / 7d / 30d` 的摆放顺序一致。 */
+        private val RANGE_ORDER = listOf(
+            WatchReport.Range.LAST_24_HOURS,
+            WatchReport.Range.LAST_7_DAYS,
+            WatchReport.Range.LAST_30_DAYS
+        )
     }
 }
