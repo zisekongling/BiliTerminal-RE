@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.06 关于页「旧聊群」群号改为 1590（用户需求）**：用户原话「关于-旧聊群号改为1590」。
+  - **改前**：群号只写在 `app/src/main/res/values/strings.xml:18` 的 `about_legacy_group_number`（`translatable="false"`），原值是 `GRP-A9TZLX`，在关于页「旧聊群」卡片上显示，点卡片复制。
+  - **改法**：①只把这条字符串改成 `1590`，其余五条文案（标题 / QQ 群号 / 「点按复制群号」/ 「群号已复制」）不动，`AboutActivity.bindGroupCopyCard` 按资源 id 取值，代码零改动；②`app/src/main/res/layout/activity_setting_about.xml:261` 的注释原先又抄了一份旧数字（违反「群号只写一处」），改成不再重复数字；③`docs/copy-inventory/01-app-identity.md` A-026 的原文摘录同步为 1590。
+  - **未验证（L2，交人工）**：真机关于页「旧聊群」卡片显示 1590、点按后剪贴板里是 1590。
+
 - **26.12.06 播放器新增「后台播放通知条」开关（功能，控制台反馈 #241，用户原话「#241修一下」）**：
   - **来路**：控制台反馈 #241（suggestion，XTC / monaco_go / 320×360 / SDK 30 / 26.11.17-beta.2）原话「息屏后台播放建议增加取消挂出通知栏消息开关，小天才容易误触导致应用整体关闭」；开发在反馈里答复「可以的」，用户追问「大佬，这个啥时候修🙃」并附图，开发再答「我知道，因为我也用小天才（」。按「用户已确认要做的功能」处理，不是 bug。
   - **现象（缺开关，不是坏逻辑）**：开着「后台/熄屏继续播放」（`SettingsKeys.PLAYER_BACKGROUND`）时退到后台会起 `service/PlaybackService` 并 `startForeground()` 挂一条「后台播放」常驻通知（条上有暂停 / 关闭两个 action）；播放页另有 `PlayerActivity.postMediaControlNotification()` 挂的「音乐播放」媒体控件常驻通知（给系统媒体控件配对用）。手表屏幕小，两条都容易误触，一点「关闭」就把整个应用关掉。此前唯一能关掉它们的办法是把「后台/熄屏继续播放」一起关掉——那是用户不想付的代价。

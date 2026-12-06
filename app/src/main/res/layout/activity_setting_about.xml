@@ -258,7 +258,7 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 旧聊群（26.11.30）：同上。群号 GRP-A9TZLX 只写在 about_legacy_group_number。 -->
+            <!-- 旧聊群（26.11.30）：同上。群号只写在 about_legacy_group_number，这里不再抄一份数字（换群只改 strings.xml）。 -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/legacy_group_entry"
                 android:layout_marginTop="6dp"
