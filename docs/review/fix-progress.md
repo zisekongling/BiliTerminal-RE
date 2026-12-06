@@ -3190,6 +3190,14 @@
   - **可观测性（一并改）**：反馈 #368 里用户按要求发来了日志，但**一条缓存页记录都没有**——`Logu.i` 是 info 级，客户端上报只带 W/E（`Logu.w` 不检查开关）。所以把三条关键耗时改成 **W 级**并带毫秒数：`进入缓存页`（含 `reusedSnapshot`、条目数、夹数）、`loadData 耗时`、`文件夹页 {复用快照|真重算} 耗时`（`logFolderPageCost`）。每次进页面至多两条，不刷屏。下次再有人报「缓存页慢」，日志里直接有数字，不用靠猜。
   - **未验证（L2，交人工）**：没有 `MANAGE_EXTERNAL_STORAGE` 的真机上，文件夹页进入耗时是否从「10 秒级」降到「可感知内」——本机模拟器有全盘权限，复现不出那档延迟。**验证方法**：发版后请 #211 / #366 的反馈者复测，日志里直接看 `文件夹页 … 耗时=…ms`。
   - **没做（记在案）**：快照落盘（跨进程复用）能让冷启动也秒开，但要给 `ScanSnapshot`（含 `List<LocalVideo>`）手写序列化，改动面比本轮大，留作下一步。
+  - **26.12.07 第四轮：空夹不再触发全量恢复**：`folderScanTitles` 原先把 `titles.ifEmpty { null }` 当「索引不可用」，合法空夹因此会扫完整缓存根；扫描结果为空时又走一次全量恢复。现在直接复用本轮 `folderList` 里的 `VideoFolder.videoTitles`：已知空夹返回**空集合**，只列根目录而不读取任何视频目录；只有已知非空夹限定扫描后仍为空才执行一次本机 + 外部全量恢复。
+  - **索引三态**：新增 `FolderManager.readFoldersAt` 与 `CacheMigrator.readFolderIndex`，区分文件缺失、内容有效、内容损坏；缺失不等于空夹，损坏时保留反馈 #254 的旧缓存恢复能力。旧 `getAllFoldersAt` / `folderIndex` 的返回口径不变。
+  - **白名单前置**：`LocalCacheScanner` 先按清洗后的目录名判断是否属于 `onlyTitles`，再调用 `File.isDirectory`；白名单外目录不再触发 MediaProvider 状态查询。`shouldRecoverFull` 把「合法空夹不恢复、非空夹空结果才恢复」收成可单测判据。
+  - **文件夹列表整页复用**：每轮只读一次本机 JSON、每个外部根的索引与目录名；各夹直接复用 `VideoFolder.videoTitles` 和 `CacheTitleExistence.Index`，不再逐夹重读 JSON、外部索引和根目录列表。封面仍只取本机记录里的第一条有效缓存，候选路径和计数口径不变。
+  - **结构化耗时**：缓存页 W 级日志增加 `模式`（快照复用 / 限定空夹 / 限定扫描 / 索引恢复 / 全量恢复 / 全量）、白名单数量，以及索引、本机扫描、外部扫描、全量恢复、元数据、快照、总耗时；文件夹页区分复用快照 / 真重算，并记录索引、计数、封面阶段。新日志不记录路径或标题。
+  - **L0（26.12.07）**：`LocalCacheScannerTest`、`CacheMigratorTest`、`CacheTitleExistenceTest` 专项 **35 例 / 0 失败**；覆盖空白名单、白名单预过滤、恢复边界、索引缺失 / 空表 / 损坏，以及整页目录索引复用。完整 `:app:assembleDebug`、`:app:testStandardDebugUnitTest`、`:app:testCoexistDebugUnitTest` 同次执行 **BUILD SUCCESSFUL in 32s**（135 个任务，双 flavor），两 flavor 各 **391 套件 / 4257 用例 / 0 失败 0 错误**。
+  - **L1（26.12.07，环境阻断）**：本轮 standard x86 Debug 包已覆盖安装到 API 21 模拟器，直达夹页 `am start` 返回 `Status: ok`；但前置空夹索引写入报 `mkdir failed for /sdcard/Android/, Read-only file system`，随后 `emulator-5556` 断连且设备列表为空，因此**未取得有效的空夹扫描日志，不把这次启动算作行为验证通过**。按 L1 止损规则不再重启模拟器反复尝试；日志字段与模式仍待设备复核。
+  - **未验证（L2）**：无 `MANAGE_EXTERNAL_STORAGE` 真机的实际耗时与流畅度仍待人工验收，见 [`l2-pending.md`](l2-pending.md) §CE；跨进程快照落盘本轮仍不做。
 - **26.12.01 番剧 / 电影页加「搜索」页签（反馈 #350）**：用户「电影和番剧里可以加一个搜索」。搜索功能本身早就有了（`activity/search/SearchBangumiFragment`，`search_type=media_bangumi`，**电影也会出现在结果里**），缺的只是入口——原来必须退出到搜索页再切「番剧」页签。
   - **改法**：`BangumiActivity` 的页签条加第四格「搜索」（`MovieActivity` 继承父类自动有，电影页因为没有「追番」所以是三格）。页签宽度由 `layout_weight` 自动均分，不用改布局比例。点进去是独立的 `searchPanel`（输入框 + 「搜索」按钮 + `FragmentContainerView`），结果列表直接复用 `SearchBangumiFragment`，下拉刷新与翻页都跟着走；Fragment 懒建、切走再切回不重搜。
   - **为什么不塞进 `refreshes` / `recyclers` 两套数组**：那两个数组各只有三份（推荐 / 追番 / 索引），搜索页签的列表由 Fragment 自己带，所以新增 `LIST_TABS` 常量专门给这两套控件用；`activeTabs` 仍管「哪些页签参与显示」（电影页跳过「追番」），两套口径分开后 `switchTab` 不会越界。

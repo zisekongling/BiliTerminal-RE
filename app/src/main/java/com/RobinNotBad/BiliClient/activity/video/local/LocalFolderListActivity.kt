@@ -42,7 +42,7 @@ import java.util.concurrent.Executor
  *
  * <h3>数据全部本地</h3>
  * 文件夹本身来自 `FolderManager.getAllFolders()`（`.folders_info.json`），每个夹的视频数按
- * [countExistingTitles] 现算（记录条数不可信：外部删掉目录后记录不会同步，反馈 #209），封面取夹内
+ * [CacheTitleExistence] 现算（记录条数不可信：外部删掉目录后记录不会同步，反馈 #209），封面取夹内
  * **第一条**视频目录里的 `cover.png`。
  * 都在 [loadFolders] 的后台线程里算好，再一次性交给 adapter——`bindViewHolder` 里不读盘。
  *
@@ -58,7 +58,7 @@ class LocalFolderListActivity : RefreshListActivity() {
     /**
      * 「缓存页自动刷新」关着时复用的一份行数据（反馈 #211）。
      *
-     * 本页每行的「视频数」与封面都要按 [countExistingTitles] / [firstCover] 逐个候选路径 stat
+     * 本页每行的「视频数」与封面都要按 [CacheTitleExistence] / [firstCover] 检查磁盘
      * （夹多、缓存多时就是用户说的那 5 秒），所以这份结果值得留一次：磁盘指纹没变就用它。
      */
     private class RowsSnapshot(
@@ -99,6 +99,8 @@ class LocalFolderListActivity : RefreshListActivity() {
 
     /** 当前显示的行（文件夹层改过东西时用来判断「有没有东西可选」）。 */
     private var rows: List<FolderRow> = emptyList()
+    /** 最近一次真重算的分阶段耗时；快照复用时不拼进日志。 */
+    private var lastRowsDiagnostics = ""
 
     private var adapter: LocalFolderAdapter? = null
 
@@ -247,20 +249,42 @@ class LocalFolderListActivity : RefreshListActivity() {
      * 只在每次进页面记一条，不要往这条路径上加更多 W 级日志。
      */
     private fun logFolderPageCost(how: String, startedAt: Long, rowCount: Int) {
+        val stages = if (how == "真重算") " " + lastRowsDiagnostics else ""
         Logu.w(
             "cache-page",
-            "文件夹页 $how 耗时=${SystemClock.elapsedRealtime() - startedAt}ms 行数=$rowCount"
+            "文件夹页 模式=$how 总耗时=${SystemClock.elapsedRealtime() - startedAt}ms 行数=$rowCount$stages"
         )
     }
 
     /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。[root] 由调用方取好，避免与指纹用的不是同一个根。 */
     private fun buildRows(root: File): List<FolderRow> {
+        val indexStartedAt = SystemClock.elapsedRealtime()
         val folders = FolderManager.getAllFolders()
+        val externalRoots = ExternalCacheRoots.candidateRoots(root)
+        // 一轮列表只读一次本机 JSON、每个外部根的 JSON 与每个根的目录名。
+        val externalIndexes = externalRoots.map { CacheMigrator.folderIndex(it) }
+        val existence = CacheTitleExistence.prepare(root, externalRoots)
+        val indexCost = SystemClock.elapsedRealtime() - indexStartedAt
+        var countCost = 0L
+        var coverCost = 0L
         val result = ArrayList<FolderRow>(folders.size)
         for (folder in folders) {
-            val titles = FolderManager.getFolderVideos(folder.name)
-            result.add(FolderRow(folder.name, countExistingTitles(root, folder.name), firstCover(root, titles)))
+            val localTitles: List<String> = folder.videoTitles ?: emptyList()
+            val titles = LinkedHashSet<String>()
+            for (title in localTitles) if (title.isNotEmpty()) titles.add(title)
+            for (index in externalIndexes) {
+                for ((title, name) in index) if (name == folder.name) titles.add(title)
+            }
+            val countStartedAt = SystemClock.elapsedRealtime()
+            val count = existence.countExisting(titles)
+            countCost += SystemClock.elapsedRealtime() - countStartedAt
+            val coverStartedAt = SystemClock.elapsedRealtime()
+            val cover = firstCover(root, localTitles)
+            coverCost += SystemClock.elapsedRealtime() - coverStartedAt
+            result.add(FolderRow(folder.name, count, cover))
         }
+        lastRowsDiagnostics = "索引=" + indexCost + "ms 计数=" + countCost + "ms" +
+            " 封面=" + coverCost + "ms 外部根=" + externalRoots.size
         return result
     }
 
@@ -271,7 +295,7 @@ class LocalFolderListActivity : RefreshListActivity() {
      * 原始标题），与缓存页找条目目录用的是同一套规则，不做第二套拼法。
      */
     private fun firstCover(root: File, titles: List<String>): String? {
-        // 第一条可能就是被外部删掉的那条（见 [countExistingTitles]），所以往后找第一条真有封面的
+        // 第一条可能已被外部删掉，所以往后找第一条真有封面的。
         for (title in titles) {
             for (path in CachePathResolver.videoDirCandidates(root.path, title)) {
                 val cover = File(path, DownloadPathSpec.FILE_COVER)
@@ -279,34 +303,6 @@ class LocalFolderListActivity : RefreshListActivity() {
             }
         }
         return null
-    }
-
-    /**
-     * 夹里**当下真的还在盘上**的视频数（反馈 #209：外部删掉目录后夹上数字不会变）。
-     *
-     * 白名单与夹页扫描用的是同一份：本机记录 `FolderManager.getFolderVideos(name)` ∪ 各外部缓存根
-     * `CacheMigrator.folderIndex(ext)` 里夹名等于 [folderName] 的标题——夹页
-     * （`LocalListActivity.folderScanTitles`）正是按这份集合去扫目录，所以这里数出来的就是
-     * 「点进去能看到的条数」。只做目录存在性判断，不读 `.video_meta.json`，本页保持原来的「不扫盘」口径。
-     *
-     * 判定本身交给 [CacheTitleExistence]：它把「每个标题 × 每条候选路径」的上千次 stat
-     * 压成「每个根 list() 一次 + 命中项补一次类型确认」（反馈 #211 那 10 秒的来源）。
-     *
-     * 已知取舍：目录还在、但里面的成品被删光的残骸仍会被数进去（夹页不显示它），与 #211
-     * 白名单的取舍同源——宁可数字少算一点点，也不为此把整盘扫一遍。
-     */
-    private fun countExistingTitles(root: File, folderName: String): Int {
-        val titles = LinkedHashSet<String>()
-        for (title in FolderManager.getFolderVideos(folderName)) {
-            if (title.isNotEmpty()) titles.add(title)
-        }
-        val externalRoots = ExternalCacheRoots.candidateRoots(root)
-        for (ext in externalRoots) {
-            for ((title, name) in CacheMigrator.folderIndex(ext)) {
-                if (name == folderName) titles.add(title)
-            }
-        }
-        return CacheTitleExistence.countExisting(root, externalRoots, titles)
     }
 
     private fun bindList(computed: List<FolderRow>) {

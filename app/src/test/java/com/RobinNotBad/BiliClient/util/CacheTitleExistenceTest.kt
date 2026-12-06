@@ -87,4 +87,17 @@ class CacheTitleExistenceTest {
 
         assertEquals(0, CacheTitleExistence.countExisting(missing, emptyList(), listOf("x")))
     }
+
+    @Test
+    fun 整页索引复用创建时的根目录列表() {
+        val root = temp.newFolder("root")
+        File(root, "已有").mkdirs()
+        val index = CacheTitleExistence.prepare(root, emptyList())
+        File(root, "后创建").mkdirs()
+
+        assertEquals(1, index.countExisting(listOf("已有")))
+        assertEquals(0, index.countExisting(listOf("后创建")))
+        // 新一轮显式重建索引仍能看到新目录，快照不是全局缓存。
+        assertEquals(1, CacheTitleExistence.countExisting(root, emptyList(), listOf("后创建")))
+    }
 }

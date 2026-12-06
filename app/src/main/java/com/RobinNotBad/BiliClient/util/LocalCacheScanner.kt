@@ -89,8 +89,9 @@ object LocalCacheScanner {
         )
         val startedAt = System.currentTimeMillis()
         for (video in entries) {
+            // 先按名字过滤，再碰目录状态：白名单外条目不应产生任何 MediaProvider 查询。
+            if (!shouldInspectEntry(video.name, onlyTitles)) continue
             if (!video.isDirectory) continue
-            if (onlyTitles != null && FileUtil.stringToFile(video.name) !in onlyTitles) continue
             scanDir(video, externalRoot, videos, probes, audioRepairs)
         }
         // 耗时日志（反馈 #324）：续播标记是全量读盘的，L1 靠这条判断要不要改成「可见范围懒读」
@@ -101,6 +102,14 @@ object LocalCacheScanner {
         )
         return ScanResult(videos, probes, audioRepairs.toList())
     }
+
+    /** 是否值得读取这个根目录子项的状态；空集合是合法的「一个也不要读」。 */
+    internal fun shouldInspectEntry(entryName: String, onlyTitles: Collection<String>?): Boolean =
+        onlyTitles == null || FileUtil.stringToFile(entryName) in onlyTitles
+
+    /** 只有已知非空夹在本轮一个也找不到时，才保留旧缓存的全量恢复兜底。 */
+    internal fun shouldRecoverFull(onlyTitles: Collection<String>?, scannedCount: Int): Boolean =
+        !onlyTitles.isNullOrEmpty() && scannedCount == 0
 
     /**
      * 只重建**一个**缓存条目，不扫它的兄弟目录。

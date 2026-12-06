@@ -190,10 +190,41 @@ class CacheMigratorTest {
     fun `没有 folders_info 时索引为空`() {
         val source = tempDir("mig-folders-none")
 
-        val index = CacheMigrator.folderIndex(source)
+        val index = CacheMigrator.readFolderIndex(source)
 
-        assertTrue(index.isEmpty())
-        assertEquals("", CacheMigrator.folderOf(index, "第一集"))
+        assertTrue(index.usable)
+        assertTrue(index.titles.isEmpty())
+        assertEquals("", CacheMigrator.folderOf(index.titles, "第一集"))
+    }
+
+    @Test
+    fun `合法空 folders_info 不能当成索引损坏`() {
+        val source = tempDir("mig-folders-empty")
+        writeFolders(source)
+
+        val index = CacheMigrator.readFolderIndex(source)
+
+        assertTrue(index.usable)
+        assertTrue(index.titles.isEmpty())
+    }
+
+    @Test
+    fun `损坏 folders_info 不允许把旧缓存夹判成空`() {
+        val source = tempDir("mig-folders-corrupt")
+        File(source, ".folders_info.json").writeText("{不是合法数组")
+
+        val index = CacheMigrator.readFolderIndex(source)
+
+        assertFalse(index.usable)
+        assertTrue(index.titles.isEmpty())
+    }
+
+    @Test
+    fun `空白 folders_info 按写入残骸处理`() {
+        val source = tempDir("mig-folders-blank")
+        File(source, ".folders_info.json").writeText("  \n")
+
+        assertFalse(CacheMigrator.readFolderIndex(source).usable)
     }
 
     @Test

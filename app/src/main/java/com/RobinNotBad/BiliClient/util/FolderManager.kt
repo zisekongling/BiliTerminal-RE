@@ -13,6 +13,15 @@ object FolderManager {
 
     private const val FOLDERS_FILE = ".folders_info.json"
 
+    /** 夹记录文件的读取状态：缺失与合法空表都不是损坏。 */
+    enum class FoldersFileState { MISSING, VALID, CORRUPT }
+
+    /** 一次读取的完整结果，供必须区分「合法空夹」与「索引损坏」的调用方使用。 */
+    data class FoldersReadResult(
+        @JvmField val folders: ArrayList<VideoFolder>,
+        @JvmField val state: FoldersFileState
+    )
+
     /**
      * 获取文件夹信息文件的路径
      */
@@ -36,22 +45,33 @@ object FolderManager {
      * 只读：写回仍然只走本机根的 [saveAllFolders]。
      */
     @JvmStatic
-    fun getAllFoldersAt(root: File): ArrayList<VideoFolder> {
+    fun getAllFoldersAt(root: File): ArrayList<VideoFolder> = readFoldersAt(root).folders
+
+    /**
+     * 读取任意根目录的夹记录，并保留文件状态。
+     *
+     * 旧接口只能返回空表，导致「用户真的建了空夹」与「JSON 写到一半」无法区分；前者不该触发
+     * 全量扫描，后者仍须保留反馈 #254 的旧缓存恢复能力。文件不存在是正常的未使用状态。
+     */
+    @JvmStatic
+    fun readFoldersAt(root: File): FoldersReadResult {
         val folders = ArrayList<VideoFolder>()
         val file = File(root, FOLDERS_FILE)
-        if (!file.exists()) return folders
 
-        try {
+        if (!file.exists()) return FoldersReadResult(folders, FoldersFileState.MISSING)
+
+        return try {
             val content = file.readText()
-            if (content.isBlank()) return folders
+            if (content.isBlank()) return FoldersReadResult(folders, FoldersFileState.CORRUPT)
             val jsonArray = JSONArray(content)
             for (i in 0 until jsonArray.length()) {
                 folders.add(VideoFolder.fromJson(jsonArray.getJSONObject(i)))
             }
+            FoldersReadResult(folders, FoldersFileState.VALID)
         } catch (e: Exception) {
             e.printStackTrace()
+            FoldersReadResult(folders, FoldersFileState.CORRUPT)
         }
-        return folders
     }
 
     /**

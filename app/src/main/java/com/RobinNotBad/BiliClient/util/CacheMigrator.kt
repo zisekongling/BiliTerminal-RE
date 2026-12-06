@@ -19,6 +19,9 @@ import java.io.File
  */
 object CacheMigrator {
 
+    /** 外部夹索引；[usable] = false 表示文件存在但损坏，不能据此把夹判成空。 */
+    data class FolderIndex(@JvmField val titles: Map<String, String>, @JvmField val usable: Boolean)
+
     /** 复制时的目录层数上限，防意外的巨大嵌套把扫描卡死。 */
     private const val MAX_COPY_DEPTH = 12
 
@@ -85,9 +88,16 @@ object CacheMigrator {
      */
     @JvmStatic
     @JvmOverloads
-    fun folderIndex(root: File, normalize: (String) -> String = { FileUtil.stringToFile(it) }): Map<String, String> {
+    fun folderIndex(root: File, normalize: (String) -> String = { FileUtil.stringToFile(it) }): Map<String, String> =
+        readFolderIndex(root, normalize).titles
+
+    /** 读取外部夹索引并保留可用状态；文件缺失可视为空，文件损坏不可视为空。 */
+    @JvmStatic
+    @JvmOverloads
+    fun readFolderIndex(root: File, normalize: (String) -> String = { FileUtil.stringToFile(it) }): FolderIndex {
+        val readResult = FolderManager.readFoldersAt(root)
         val index = HashMap<String, String>()
-        for (folder in FolderManager.getAllFoldersAt(root)) {
+        for (folder in readResult.folders) {
             val name = folder.name
             if (name.isNullOrEmpty()) continue
             val titles = folder.videoTitles ?: continue
@@ -96,7 +106,7 @@ object CacheMigrator {
                 index[normalize(title)] = name
             }
         }
-        return index
+        return FolderIndex(index, readResult.state != FolderManager.FoldersFileState.CORRUPT)
     }
 
     /** 这条标题在 [index] 里属于哪个夹，找不到返回空串（= 未分类）。 */

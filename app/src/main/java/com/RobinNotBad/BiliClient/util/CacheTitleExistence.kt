@@ -40,13 +40,24 @@ internal object CacheTitleExistence {
      */
     fun countExisting(root: File, externalRoots: List<File>, titles: Collection<String>): Int {
         if (titles.isEmpty()) return 0
-        val rootChildren = namesOf(root)
-        val externalIndex = externalRoots.map { it to namesOf(it) }
-        var count = 0
-        for (title in titles) {
-            if (existsIn(root, rootChildren, externalIndex, title)) count++
+        return prepare(root, externalRoots).countExisting(titles)
+    }
+
+    /** 建一份整页共享的目录名索引，多个夹复用同一批 list() 结果。 */
+    fun prepare(root: File, externalRoots: List<File>): Index = Index(root, externalRoots)
+
+    /** 同一轮文件夹列表使用的目录快照。 */
+    class Index internal constructor(private val root: File, externalRoots: List<File>) {
+        private val rootChildren = namesOf(root)
+        private val externalIndex = externalRoots.map { it to namesOf(it) }
+
+        fun countExisting(titles: Collection<String>): Int {
+            var count = 0
+            for (title in titles) {
+                if (existsIn(root, rootChildren, externalIndex, title)) count++
+            }
+            return count
         }
-        return count
     }
 
     /** 单条标题是否在任一候选位置有目录。判据与重构前的 `existsVideoDir` 完全一致。 */
