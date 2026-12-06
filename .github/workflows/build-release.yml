@@ -351,11 +351,19 @@ jobs:
           # 撞 60 分钟上限被取消，第二次 18 分钟仍未出结果），而同源码在 ci.yml 里 8 分钟内编完——
           # 两边的实质差异只有「配置缓存开/关」与堆大小。这里按 ci.yml 实测可用的组合取值：
           # Gradle daemon 3 G（R8 与 standard/coexist 两个 release 编译并行时 2 G 太紧），
-          # Kotlin daemon 仍 2 G 并恢复 G1（此前整行替换把 -XX:+UseG1GC 丢掉了）。
+          # Kotlin daemon 3 G 并恢复 G1（此前整行替换把 -XX:+UseG1GC 丢掉了）。
+          # 2026-12-07：发版构建在 :app:compileStandardReleaseKotlin / compileCoexistReleaseKotlin
+          # 报 `Back-end (JVM) Internal error ... Caused by: java.lang.OutOfMemoryError: Java heap space`
+          # ——Kotlin daemon 2 G 且两个 flavor 并行编译时挤爆。改为与 ci.yml 同一条已验证路径：
+          # Kotlin daemon 3 G + 构建加 --no-parallel --max-workers=2（见下面的 assembleRelease）。
           sed -i -E 's/^org\.gradle\.jvmargs=.*/org.gradle.jvmargs=-Xmx3072m -Xms1024m -XX:+UseG1GC -Dfile.encoding=UTF-8/' gradle.properties
-          sed -i -E 's/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx2048m -XX:+UseG1GC/' gradle.properties
+          sed -i -E 's/^kotlin\.daemon\.jvmargs=.*/kotlin.daemon.jvmargs=-Xmx3072m -XX:+UseG1GC/' gradle.properties
           if ! grep -qE '^org\.gradle\.jvmargs=-Xmx3072m' gradle.properties; then
             echo "::error::org.gradle.jvmargs 未被替换成 -Xmx3072m，Gradle daemon 堆内存设置没生效"
+            exit 1
+          fi
+          if ! grep -qE '^kotlin\.daemon\.jvmargs=-Xmx3072m' gradle.properties; then
+            echo "::error::kotlin.daemon.jvmargs 未被替换成 -Xmx3072m，两个 release 编译并行时会把 Kotlin daemon 挤爆（26.12.07 发版失败即此）"
             exit 1
           fi
           echo "CI 实际生效的 JVM 参数："
@@ -483,8 +491,10 @@ jobs:
           # 显式 --no-configuration-cache：与 ci.yml（CI 编译与单测自检，跑同一条 assembleRelease）
           # 保持同一条已验证路径。配置缓存会把上一次构建的输入快照写进 build/，
           # 2026-11-18 两次卡死在 compileStandardReleaseKotlin 都发生在这条开着配置缓存的老路径上。
+          # 同时显式 --no-parallel --max-workers=2：两个 flavor 的 Kotlin 编译并行会挤在同一个
+          # kotlin daemon 里抢内存（ci.yml 同一处注释），26.12.07 发版就是在这里 OOM 失败。
           ./gradlew :app:assembleRelease -Pchannel="$channel" -Pseq="$seq" \
-            --no-configuration-cache --stacktrace --console=plain
+            --no-configuration-cache --no-parallel --max-workers=2 --stacktrace --console=plain
 
       # 崩溃堆栈解混淆（R8 retrace）需要「这一版、这个 flavor、这个构建变体」的 mapping。
       # 注意：mapping 里含私有功能的类名/方法名，**绝不能**作为公开仓库的 artifact 上传，
