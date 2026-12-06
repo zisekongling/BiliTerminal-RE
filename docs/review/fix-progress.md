@@ -5193,13 +5193,13 @@
 - **改法**：
   1. 新增 `player/TextureFilterPolicy.kt`：`BIAS_SCALE = 1.0001f`（万分之一，肉眼不可见）、`FIRST_FILTERING_SDK = 21`、`defaultEnabled(sdkInt) = sdkInt < FIRST_FILTERING_SDK`、`isNeeded(enabled, sdkInt, useTextureView)`、`scaleFactor(...)`，把所有判断收在一处便于单测。
   2. `PlayerActivity.applyTextureFilterBias()`（`:5670`）：`matrix.setScale(scale, scale, w / 2f, h / 2f)` 后 `setTransform`，调用点在控件创建后与 `onResume` 末尾；只有 4.x + TextureView + 开关打开才动手。
-  3. 竖屏短视频 `activity/video/ShortVideoPlayerActivity.kt:1370` 的 `applyScale()` 把 bias 直接乘进捏合倍数（`refreshTransform()` 统一刷），拖动缩放不会把偏置丢回去；`ShortVideoPagerAdapter.refreshTextureFilter()` 供播放中切换时立即重刷。
+  3. 竖屏短视频 `activity/video/ShortVideoPlayerActivity.kt:1370` 的 `applyScale()` 把 bias 直接乘进捏合倍数（`refreshTransform()` 统一刷），拖动缩放不会把偏置丢回去；`ShortVideoPagerAdapter.refreshTextureFilter()` 由 `ShortVideoPlayerActivity.kt:231`（`onResume`）调用，回播放页时给当前可见那条短视频重刷一次。
   4. 开关进「设置 → 播放器兼容 → 纹理线性过滤」（`activity/settings/SettingGroupActivity.kt:1152`），默认值取 `TextureFilterPolicy.defaultEnabled(Build.VERSION.SDK_INT)`——**4.x 默认开、5.0 及以上默认关**，设置搜索索引同步补一条；文案 `desc_player_texture_linear_filter` 写明「4.4 及以下默认打开，5.0 及以上默认关闭（在这些版本上开关无效）」。
 - **调用顺序的坑**：`applyTextureFilterBias()` 必须排在几何重排（`reapplyVideoGeometry() → changeVideoSize()`）之后，否则会被那一轮的布局改动冲掉。反过来 `applySoftwareRotationLayout()`（`:5733`）是先 `getTransform(matrix)` 读回再 `postRotate(0f)`，**不会**抹掉偏置——一开始怀疑是它覆盖的，读实现后排除，避免了改错地方。
 - **怎么验「矩阵真的到达合成器」**：API 19 的模拟器 GL 路径本身就在做线性过滤，截图比对看不出 NEAREST→LINEAR 的差别（本轮实测两帧几乎一致）。可用判据是把 `BIAS_SCALE` 临时改成 `0.5f`，视频矩形应从 480×270 缩成 240×135——实测正是如此，说明 `setTransform` 确实进了画布；探针用完已回滚成 `1.0001f`。
 - **验证 · L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest`（`--no-configuration-cache -Pkotlin.daemon.jvmargs="-Xmx4096m" --max-workers=2`）→ `BUILD SUCCESSFUL in 8m 5s`，4201 用例 0 失败。第一次跑时两个 flavor 并行编译撞到 `Backend Internal error: Exception during IR lowering` / `java.lang.OutOfMemoryError`（Kotlin 守护进程堆不够，不是代码错），放大堆并降并发后复跑通过。
 - **验证 · L1（emulator-5554，API 19 x86 / 480×800 / density 240，Debug 包 + `file:///data/local/tmp/p.mp4`）**：日志有 `V/PlayerActivity>applyTextureFilterBias( 2408): texturefilter>4.x 纹理过滤偏置: scale=1.0001, 画面 0.0x0.0`（控件创建与 onResume 各一次），随后 `changeVideoSize: video>1280x720`、`改变视频区域大小>480x270`、`改变视频位置>0,265`、`FFP_MSG_VIDEO_RENDERING_START`；把 `player_texture_linear_filter` 写进 `default.xml`（true / false 各一次）重进播放器，两次截图（`outputs/texturefilter/on_0.png` / `off_0.png`）在模拟器上无法区分——与预期一致，模拟器验不出这件事，改由 L2 真机判。
-- **未验证（L2）**：真 4.4 手表上开关打开后画面是否真的变清晰、关掉是否明显更糊；播放中切换是否立即生效；竖屏短视频同样效果；缩放无可见缩小或黑边。验法见 `docs/review/l2-pending.md` §BY。
+- **未验证（L2）**：真 4.4 手表上开关打开后画面是否真的变清晰、关掉是否明显更糊；改完开关回到播放页后是否生效（两个播放页都没挂偏好监听，播着原地切换不会实时变）；竖屏短视频同样效果；缩放无可见缩小或黑边。验法见 `docs/review/l2-pending.md` §BY。
 
 ## 4. 历史章节索引
 
