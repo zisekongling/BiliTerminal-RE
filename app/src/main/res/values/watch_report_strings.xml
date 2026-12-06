@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    观看报告页的文案（26.12.06 新增）。
+    单独成文件是为了不和 strings.xml 里其它正在改动的条目撞车（沿用
+    follow_port_strings.xml / msg_read_strings.xml / storage_port_strings.xml 的做法）。
+    键前缀统一 watch_report_ / pagename_watch_report。
+-->
+<resources>
+
+    <string name="pagename_watch_report">观看报告</string>
+
+    <string name="watch_report_loading">正在统计…</string>
+    <string name="watch_report_fail">统计失败，点我重试</string>
+    <string name="watch_report_empty">还没有观看记录，看几个视频再回来</string>
+
+    <string name="watch_report_today">今日</string>
+    <string name="watch_report_week">本周</string>
+    <string name="watch_report_month">本月</string>
+
+    <!-- 时长文案：按秒 / 分 / 小时三档挑一个，不出现「0 小时 3 分」这种 -->
+    <string name="watch_report_duration_seconds">%1$d 秒</string>
+    <string name="watch_report_duration_minutes">%1$d 分</string>
+    <string name="watch_report_duration_hours">%1$d 小时 %2$d 分</string>
+
+    <string name="watch_report_hour_title">观看时段（最近 30 天）</string>
+    <string name="watch_report_hour_axis">0 点 → 23 点，柱高＝条数</string>
+
+    <string name="watch_report_quality_title">完播与来源</string>
+    <string name="watch_report_quality_text">看完 %1$d 条 · 秒退 %2$d 条（可判定 %3$d 条）</string>
+    <string name="watch_report_quality_no_duration">这些记录都没有总时长，无法判断完播</string>
+    <string name="watch_report_source_text">番剧 %1$d 条 · 投稿 %2$d 条</string>
+
+    <string name="watch_report_up_title">最常看的 UP（最近 30 天）</string>
+    <string name="watch_report_up_row">%1$d. %2$s · %3$d 次</string>
+    <string name="watch_report_up_unknown">UP %1$d</string>
+
+    <string name="watch_report_profile_title">推荐画像</string>
+    <string name="watch_report_profile_empty">还没有画像：开启「X 式重排」后会自动生成</string>
+    <string name="watch_report_profile_row">%1$s · 偏好 %2$s</string>
+    <string name="watch_report_profile_negative">已屏蔽 %1$d 位 UP</string>
+
+    <string name="watch_report_definition">时长按本机播放记录累计；历史补档只补本机没记过的观看，其时长取「看到第几秒」，可能偏大。所有统计只在本机计算，不上传。</string>
+
+</resources>

@@ -170,6 +170,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
+import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.google.android.material.snackbar.Snackbar
@@ -4184,7 +4185,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun maybeReportProgress() {
         if (destroyed || !isPrepared || !isPlaying || isSeeking) return
         if (!isOnlineVideo || isLiveMode) return
-        if (!canReportProgress()) return
         // 位置没走够就不报。初值 -1 意味着开播/切P后播满一个上报间隔才首报
         if (Math.abs(video_now.toLong() - lastReportedProgressMs) < progressReportIntervalMs) return
         val progressSec = video_now / 1000L
@@ -4193,6 +4193,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (progressSec <= 0) return
         lastReportedProgressMs = video_now.toLong()
         lastReportedProgressSec = progressSec
+        // 观看报告是纯本机统计，**不依赖登录态**，所以放在登录检查之前记
+        recordLocalWatchNow(progressSec, flush = false)
+        // 往服务端报进度才需要登录：没有 csrf 的请求发了也是白费（见 HistoryApi 的注释）
+        if (!canReportProgress()) return
         sendProgressReport(progressSec, UiText.of("周期上报"))
     }
 
@@ -4276,7 +4280,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun reportProgressNow(force: Boolean, reason: String): Boolean {
         if (destroyed || !isOnlineVideo || isLiveMode) return false
-        if (!canReportProgress()) return false
         // 取内存里的 video_now，而不是 ijkPlayer.currentPosition：后者是取原生锁的 JNI 调用，
         // seek/缓冲期间可能长时间不返回，放在退出路径上就是 ANR。
         // video_now 由 progressChange 每 250ms 刷新，差半秒对进度上报无影响。
@@ -4300,6 +4303,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         lastReportedProgressMs = video_now.toLong()
         lastReportedProgressSec = progressSec
+        // 观看报告是纯本机统计，不依赖登录态：退出 / 暂停 / 切P 这拍立刻落盘
+        recordLocalWatchNow(progressSec, flush = true)
+        // 往服务端报进度才需要登录
+        if (!canReportProgress()) return false
         // 每集独立进度：本地同步记一份（不依赖网络结果），服务端写失败/离线时仍能续播
         if (epid != 0L && !isLiveMode) {
             BangumiProgressStore.remember(
@@ -4370,6 +4377,50 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 } else {
                     Logu.d("进度上报", "仍失败（第 " + progressReportFailCount + " 次）：" + e.message)
                 }
+            }
+        }
+    }
+
+    /**
+     * 把这一次进度写进「观看报告」的本地会话日志（26.12.06 新增）。
+     *
+     * <h3>为什么单独一个入口，而不是塞进 sendProgressReport</h3>
+     * [sendProgressReport] 只在**登录后**才会被调用（没有 csrf 的请求发了也是白费），
+     * 而观看报告是纯本机统计，未登录也该记。所以这里由 [maybeReportProgress] /
+     * [reportProgressNow] 在登录检查**之前**调用。
+     *
+     * <h3>线程</h3>
+     * 调用方都在主线程，这里只做字段快照，真正的读写 SharedPreferences 丢给
+     * [CenterThreadPool]（AGENTS.md：网络与耗时操作不许压主线程）。
+     *
+     * @param flush true 表示立刻落盘（退出 / 暂停 / 切 P 那几拍）；周期上报传 false，
+     *              由 [WatchLogStore] 自己按 60 秒节流，免得每 15 秒重写一份 JSON
+     */
+    private fun recordLocalWatchNow(progressSec: Long, flush: Boolean) {
+        // 这些字段都是主线程状态，必须在切线程前抓好快照：切 P / 退出时它们可能已经被改掉
+        val atMs = System.currentTimeMillis()
+        val itemAid = aid
+        val itemBvid = bvid
+        val itemTitle = playerTitleRaw
+        val itemUpMid = uploaderMid
+        val pgc = isPgcPlayback()
+        val durationSeconds = video_all / 1000L
+        CenterThreadPool.run {
+            // 统计失败绝不能影响播放与进度上报：吞掉所有异常，只记一条 warn
+            try {
+                WatchLogStore.record(
+                    atMs = atMs,
+                    aid = itemAid,
+                    bvid = itemBvid,
+                    title = itemTitle,
+                    upMid = itemUpMid,
+                    pgc = pgc,
+                    durationSeconds = durationSeconds,
+                    positionSeconds = progressSec,
+                    flush = flush
+                )
+            } catch (e: Exception) {
+                Logu.w("观看记录", "写本地观看记录失败：" + e.message)
             }
         }
     }
