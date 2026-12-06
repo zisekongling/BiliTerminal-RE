@@ -54,6 +54,7 @@ class AboutActivity : BaseActivity() {
             Developer("紫色空灵", "", R.mipmap.avatar_zise, 591904067L, R.string.about_dev_trae_desc),
             Developer("千awa", "", R.mipmap.avatar_qianawa, 1786791133L, R.string.about_dev_qianawa),
             Developer("Kuinone", "", R.mipmap.avatar_kuinone, 475731079L, R.string.about_dev_kuinone_desc),
+            Developer("Steve1623", "", R.mipmap.avatar_steve1623, 3493088974605157L, R.string.about_dev_steve1623_desc),
         )
 
         /** 主要开发者。 */
@@ -69,6 +70,13 @@ class AboutActivity : BaseActivity() {
             Developer("达达", "", -1, 432128342L, R.string.settingtext_aboutactivity_008),
             Developer("huanli233", "", R.mipmap.avatar_huanli, 673815151L, R.string.settingtext_aboutactivity_009),
             Developer("Jank000.h", "", R.mipmap.avatar_jank, 661403494L, R.string.settingtext_aboutactivity_010),
+        )
+
+        /** 测试员。界元宝没有小字，descRes 给 0、简介位留空。 */
+        private val TESTERS = listOf(
+            Developer("一只可爱的小傅", "", R.mipmap.avatar_xiaofu, 3546844961442428L, R.string.about_tester_xiaofu_desc),
+            Developer("界元宝", "", R.mipmap.avatar_jieyuanbao, 3632318879107813L),
+            Developer("纯洁のkekewhere", "", R.mipmap.avatar_kekewhere, 1320389496L, R.string.about_tester_kekewhere_desc),
         )
     }
 
@@ -128,11 +136,12 @@ class AboutActivity : BaseActivity() {
             }
 
             // 开发者卡片：数据驱动动态创建（模板见 res/layout/cell_developer.xml），
-            // 新增开发者只需往下面三个列表里加一项，不用再改布局。
-            // 顺序与布局里的三个小标题一致：RE 版主要开发者 → 主要开发者 → 联合开发者。
+            // 新增开发者只需往下面四个列表里加一项，不用再改布局。
+            // 顺序与布局里的四个小标题一致：RE 版主要开发者 → 主要开发者 → 联合开发者 → 测试员。
             bindDevelopers(findViewById(R.id.developer_re_container), DEVELOPERS_RE)
             bindDevelopers(findViewById(R.id.developer_main_container), DEVELOPERS_MAIN)
             bindDevelopers(findViewById(R.id.developer_joint_container), DEVELOPERS_JOINT)
+            bindDevelopers(findViewById(R.id.tester_container), TESTERS)
 
             findViewById<View>(R.id.author_words).setOnClickListener {
                 eggClickAuthorWords++
