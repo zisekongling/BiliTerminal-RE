@@ -452,21 +452,24 @@ class MenuActivity : BaseActivity() {
         }
         val well = FrameLayout(this).apply {
             background = roundedRect(dp(13).toFloat(), withAlpha(onSurface(), 0x0C))
-            // 未读徽标要骑在圆角框的左上角上，越出去那半截不能被裁掉
+        }
+        well.addView(iconView(key), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+        // 未读徽标挂在比圆角框更宽的 holder 上，而不是挂在圆角框里。
+        // 挂圆角框里时它要越出左边界才不压图标，而子 View 越界会被裁掉半截
+        // （2026.12.06 用户截图上「58」左边是齐的直线，就是被裁的）；挂 holder 上，
+        // 它整枚都落在 holder 内，既裁不到，也只在圆角框的右上角骑一点点。
+        val holder = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
         }
-        well.addView(iconView(key), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+        holder.addView(well, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
         val badge = unreadBadge()
-        well.addView(
+        holder.addView(
             badge,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP or Gravity.START)
-                .apply {
-                    topMargin = -dp(5)
-                    marginStart = -dp(5)
-                }
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP or Gravity.END)
         )
-        content.addView(well, LinearLayout.LayoutParams(dp(36), dp(36)))
+        // 高度压到 40dp：格子只有 60dp，还要给下面那行字留出位置（40 + 4 + 一行字）
+        content.addView(holder, LinearLayout.LayoutParams(dp(60), dp(40)))
         val label = TextView(this).apply {
             text = base
             textSize = 12f

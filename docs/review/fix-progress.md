@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.06 宫格菜单的未读角标不再被裁、不再压住图标（bug，用户截图报「现在菜单有那种问题」）**：
+  - **现象**：菜单样式选「宫格」时，「动态」「消息」的数字角标（用户截图上 58 / 3）贴在图标左上角，**左边是一条被切掉的直线**（「5」缺了半边），而且压在图标本身（RSS 弧线 / 气泡）上。
+  - **根因**：`activity/MenuActivity.kt` 的 `gridCell()` 把角标加成 36dp 圆角底衬（`well`）的子 View，用 `topMargin = -dp(5)`、`marginStart = -dp(5)` 骑左上角——要不压图标就必须越出底衬边界，而**子 View 越界会被父布局裁掉**，所以左边被切成直线（底衬上虽写了 `clipChildren = false`，实测仍被裁）。
+  - **改法**：`gridCell()` 里新增 `holder`（`clipChildren = false` / `clipToPadding = false`），底衬（36dp）居中放进 holder，角标改挂 holder 上、`Gravity.TOP or Gravity.END`、高 18dp、不再用负 margin；`content` 加的是 `holder`（60×40dp，高度压到 40 是为了给下面那行字留位置——格子只有 60dp）。角标与图标不再重叠，只骑在底衬右上角。
+  - **只改宫格**：素列 / 相切 / 聚焦 / 图标行 / 纯文字五档的角标位置一个字没动。
+  - **核对（做在 466×466 圆屏模拟器上）**：把 `menu_style` 置为 `grid` 后截了三版几何逐一比对——角标挂底衬+负 margin（左边直线，复现用户现象）→ 挂 holder 右端（完整胶囊，但压在图标右上角）→ 现在的 60dp holder（完整胶囊、与图标留出间隙）；取证图见 `outputs/tmp/m8.png`（全屏）与 `outputs/tmp/m8-zoom.png`（4× 局部）。截图期间临时把角标文案写死为「58」并置 VISIBLE 便于观察，**提交前已删掉那两行**（`git diff` 里没有）。
+  - **L0**：`:app:assembleDebug` **BUILD SUCCESSFUL in 54s**；`:app:testStandardDebugUnitTest` + `:app:testCoexistDebugUnitTest` 均通过（0 失败）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BZ——真机一位数 / 两位数 / 99+ 三种角标在高密度屏上的成形、右列角标离屏幕右缘的距离、以及五档样式回归，只能看画面。
+  - **文档**：`docs/review/l2-pending.md` 新增 §BZ；只改宫格一处布局，不涉及接口、架构与功能总表。
 - **26.12.06 关于页「旧聊群」群号改为 1590（用户需求）**：用户原话「关于-旧聊群号改为1590」。
   - **改前**：群号只写在 `app/src/main/res/values/strings.xml:18` 的 `about_legacy_group_number`（`translatable="false"`），原值是 `GRP-A9TZLX`，在关于页「旧聊群」卡片上显示，点卡片复制。
   - **改法**：①只把这条字符串改成 `1590`，其余五条文案（标题 / QQ 群号 / 「点按复制群号」/ 「群号已复制」）不动，`AboutActivity.bindGroupCopyCard` 按资源 id 取值，代码零改动；②`app/src/main/res/layout/activity_setting_about.xml:261` 的注释原先又抄了一份旧数字（违反「群号只写一处」），改成不再重复数字；③`docs/copy-inventory/01-app-identity.md` A-026 的原文摘录同步为 1590。
