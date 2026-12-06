@@ -3208,6 +3208,22 @@
   - **L0**：`:app:assembleDebug` 双 flavor 通过；两 flavor 各 **347 套件 / 3818 用例 / 0 失败 0 错误**（本分支从 main `d4899e4f` 切出，基线一致）；markdownlint 0 错误。
   - **未验证（L2）**：手表上软键盘弹出时列表还剩多少可视高度、翻页手感；电影结果与番剧结果混在同一个列表里是否需要分组——这两条都得看画面，交人工。
 
+- **26.12.07 控制台崩溃四类守卫 + 历史更新页页签裁边（反馈 #415，覆盖 20 条崩溃）**：按「能立刻修」清单落地 4 类崩溃守卫，并修掉 #415 的页签溢出。改动在 `e0571b63` 之后，**已改未发版**。
+  - **根因① 弹窗 BadTokenException（2 条，`Y0.b.onClick:446`，sdk25/27）**：`TerminalDialog` 的工厂方法只「构造 + 排版」，`show()` 由调用方自己发（全仓约 100 处 `TerminalDialog.confirm(...).show()`），而这些调用常发生在网络回来、定时触发的回调里，等它执行时宿主 Activity 已经 finish，窗口没有地方可挂。
+  - **根因② Glide「You cannot start a load for a destroyed activity」（4 条，`S1.m.d:85`，sdk30）**：5 处用 `Glide.with(Activity)` / `Glide.with(context)` 绑 Activity 生命周期，异步取图回来时页面已销毁。
+  - **根因③ 手动 recycle 共用 bitmap（11 条，`F1.y.c:39` / `A2.e.handleMessage:17`）**：取证后判定已由 26.11.18 的 `EmoteUtil` 修复覆盖（`EngineResource.recycle()` 只在 acquired>0 时抛），本轮不改代码。
+  - **根因④ 弹幕 seek 越界（2 条 `NoSuchElementException` + 1 条 `ConcurrentModificationException`）**：DFM 把 seek 转成渲染线程的 SEEK_POS，`DrawTask.seek` 取 `Danmakus.last()` 做时间对轴；弹幕还没灌进来时那次取尾元素抛 `NoSuchElementException`（`Danmakus.last` ← `DrawTask.seek` ← `DrawHandler.handleMessage`，26.11.16 及更早），而且抛在 DFM 自己的线程上我们接不住。
+  - **根因⑤ #415 页签溢出屏幕宽度**：TabLayout 是 HorizontalScrollView，滚动时只按 View 自己的矩形裁剪；而玻璃轨道是背景 Drawable，两端各内缩 2dp（`TRACK_EDGE_DP`）并带 10dp 圆角（`RADIUS_DP`）。两套边界不重合，页签滑到中间就露在条外——poc21（320×480 / API 21）上横拖可稳定复现「半个页签探出左圆角」。
+  - **修法①**：`app/src/main/java/com/RobinNotBad/BiliClient/util/TerminalDialog.kt:689-726` 新增 `SafeAlertDialog : AlertDialog(context, 0)`，`show()` 先沿 ContextWrapper 找宿主 Activity（`findHostActivity`，:1415-1425），`isFinishing || isDestroyed` 就记日志 `宿主页面已结束，弹窗放弃显示` 并 return，否则 `try super.show() catch (WindowManager.BadTokenException)` 记 `窗口 token 已失效`。守卫放在唯一构造点 `Sheet.dialog`（:737），所以全部调用点零改动，`Progress` 内部那次 `show()` 也一并覆盖。
+  - **修法②**：5 处改为 `GlideUtil.with(视图)`（`util/GlideUtil.java:283`：主线程且找得到未销毁 Activity 时用 Activity 级管理器，否则回落 Application 级，与改动前行为一致、不会抛 destroyed）：`activity/EmoteActivity.kt:107-112`、`activity/dynamic/send/SendDynamicActivity.kt:648` 与 `:710`、`activity/user/EditProfileActivity.kt:47` / `:157-158` / `:193`、`activity/vote/VoteInfoActivity.kt:226` 与 `:369`、`adapter/dynamic/DynamicHolder.kt:713`。
+  - **修法④**：`activity/player/PlayerActivity.kt:8221-8245` 新增 `private fun seekDanmakuTo(ms: Long)`——先走 `danmakuManager.seekTo`（自带 `isPrepared` 守卫与 try/catch），管理器为空时退 `mDanmakuView?.takeIf { it.isPrepared }?.seekTo` 并兜住异常；6 个调用点（`:3646`、`:3667`、`:5070`、`:5076`、`:7245`、`:11016`）全部收进来，不再直接调 `mDanmakuView.seekTo`。
+  - **修法⑤**：`ui/appearance/SegmentedBarStyle.kt` 新增 `clipTabsToTrack(tabs)`（:359-386）：API 21+ 用 `ViewOutlineProvider` 把轨道圆角矩形设为 outline 再 `clipToOutline`，API 19/20 退回 `ViewCompat.setClipBounds` 矩形裁剪（`applyRectClip`）；几何公式抽成 `trackBox(host, density, out: RectF)`（:403-413），`TrackDrawable.updateGeometry()` 改成共用同一份（:482 起），保证「裁在哪」与「玻璃条画在哪」永远一致。`styleTabs` 在设完背景之后调用（:331-332）。
+  - **为什么不照 T90 加单行缩字**：版本号是 8 字符定长（`26.12.01`），本来不会换行，自动缩字也缩不窄可滚动页签；#415 真正的问题是内容被画到了轨道之外。也没走 MODE_FIXED（27 个版本放不下），也没去掉 `TrackDrawable` 的 `side` 内缩（会改掉全站分段条的观感）。
+  - **影响面**：`SegmentedBarStyle.styleTabs` 全仓只被 `activity/settings/UpdateHistoryActivity.kt:149` 与 `activity/emote/EmoteActivity.kt:93` 调用，表情面板是 MODE_FIXED 不溢出，裁剪对它没有可见影响。
+  - **L0（26.12.07 本机实测，HEAD `e0571b63` + 本轮 8 文件）**：`:app:assembleDebug` **BUILD SUCCESSFUL**；`:app:testStandardDebugUnitTest` 与 `:app:testCoexistDebugUnitTest` 两 flavor 各 **391 套件 / 4257 用例 / 0 失败 0 错误**（单测结果时间戳 07:24:46，晚于最后一次改源码 07:20:21）。8 文件合计 172 插入 / 27 删除。
+  - **L1（26.12.07，poc21 320×480 / API 21 x86）**：装 Debug 包横拖版本页签条，**修复前**可稳定复现「半个页签探出左圆角」；修复后未再启动模拟器复核（该模拟器的截图像素与显示管线不一致，见同节上文口径），所以不把观感算作 L1 通过。
+  - **未验证（L2）**：版本页签两端的裁剪观感、表情面板外观是否回归、播放器 seek 与图片密集页不闪退，见 [`l2-pending.md`](l2-pending.md) §CF。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）

@@ -44,7 +44,7 @@ class EditProfileActivity : BaseActivity() {
 
         val currentAvatar = SharedPreferencesUtil.getString("avatar", "")
         if (currentAvatar.isNotEmpty()) {
-            Glide.with(this)
+            GlideUtil.with(avatarIcon)
                 .load(GlideUtil.url(currentAvatar))
                 .apply(RequestOptions.circleCropTransform())
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -154,7 +154,8 @@ class EditProfileActivity : BaseActivity() {
                                 val faceUrl = data.optString("url", "")
                                 if (faceUrl.isNotEmpty()) {
                                     SharedPreferencesUtil.putString("avatar", faceUrl)
-                                    Glide.with(this@EditProfileActivity)
+                                    // 上传回调可能晚于页面结束，交给 GlideUtil 在页面已销毁时回落 Application 级
+                                    GlideUtil.with(avatarIcon)
                                         .load(GlideUtil.url(faceUrl))
                                         .apply(RequestOptions.circleCropTransform())
                                         .diskCacheStrategy(DiskCacheStrategy.NONE)

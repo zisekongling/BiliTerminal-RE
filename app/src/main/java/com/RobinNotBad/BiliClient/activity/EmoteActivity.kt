@@ -104,11 +104,12 @@ class EmoteActivity : BaseActivity() {
                             }
 
                             try {
-                                val drawable: Drawable = Glide.with(this@EmoteActivity).asDrawable()
+                                // 后台线程同步取图标：不绑 Activity 生命周期，页面销毁也不会抛 destroyed activity
+                                val drawable: Drawable = GlideUtil.with(tabLayout).asDrawable()
                                     .transition(GlideUtil.getTransitionOptions())
                                     .load(packages[finalI].url)
                                     .submit().get()
-                                runOnUiThread { tabLayout.getTabAt(finalI)!!.setIcon(drawable) }
+                                runOnUiThread { tabLayout.getTabAt(finalI)?.setIcon(drawable) }
                             } catch (e: java.util.concurrent.ExecutionException) {
                                 MsgUtil.err(UiText.of("加载表情列表图标时出现错误："), e)
                                 e.printStackTrace()

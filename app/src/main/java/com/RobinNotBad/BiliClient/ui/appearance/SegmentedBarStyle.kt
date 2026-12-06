@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -14,9 +15,11 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.core.view.ViewCompat
@@ -325,6 +328,8 @@ object SegmentedBarStyle {
         val density = tabs.resources.displayMetrics.density
         val colors = barColors()
         ViewCompat.setBackground(tabs, TrackDrawable(tabs, colors, density))
+        // 玻璃条是背景 Drawable，比 View 两端各内缩再带圆角；不裁的话页签滑到中间就露在条外（#415）
+        clipTabsToTrack(tabs)
         // 先按官方接口置色：TabView 内部 update() 会拿这份 ColorStateList 重刷文字，
         // 只改子 View 的话下一次选中/取消选中又会被覆盖回去。
         tabs.setTabTextColors(colors.textUnselected, colors.textSelected)
@@ -336,6 +341,75 @@ object SegmentedBarStyle {
             override fun onTabReselected(tab: TabLayout.Tab) = refreshTabs(tabs)
         })
         refreshTabs(tabs)
+    }
+
+    /**
+     * 把页签的内容裁到玻璃轨道以内（反馈 #415：历史更新界面上方版本号向左拖动后，按钮超出边缘）。
+     *
+     * TabLayout 是 HorizontalScrollView：横向滚动时子 View 只被 **View 自己的矩形**裁掉，
+     * 而玻璃轨道是背景 Drawable——两端各内缩 [TRACK_EDGE_DP]、还带 [RADIUS_DP] 圆角。
+     * 两套边界不重合，于是版本页签滚到中间位置时，最左/最右那半个页签（文字连胶囊）
+     * 就画在玻璃条外面，看起来就是「按钮跑到框外去了」。
+     *
+     * 这里把裁剪轮廓钉成轨道形状：API 21+ 走圆角外轮廓 + `clipToOutline`；
+     * API 19/20 没有 `clipToOutline`，退回矩形 `clipBounds`——圆角处差几个像素，但不会再露到条外。
+     *
+     * 只对可滚动页签有意义；固定页签（表情面板）本来就排得下，裁了也没有可见变化。
+     */
+    @JvmStatic
+    fun clipTabsToTrack(tabs: TabLayout) {
+        val density = tabs.resources.displayMetrics.density
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            tabs.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val box = RectF()
+                    val radius = trackBox(view, density, box)
+                    if (box.width() <= 0f || box.height() <= 0f) return
+                    outline.setRoundRect(
+                        box.left.toInt(),
+                        box.top.toInt(),
+                        box.right.toInt(),
+                        box.bottom.toInt(),
+                        radius
+                    )
+                }
+            }
+            tabs.clipToOutline = true
+        } else {
+            // API 19/20 的 clipBounds 是「设一次算一次」，调用点还在 onCreate 里、容器宽高是 0，
+            // 所以先按当前尺寸算一遍，再挂布局监听在真正落定后补一次（转屏、字号变化同样走这里）。
+            applyRectClip(tabs, density)
+            tabs.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                applyRectClip(view, density)
+            }
+        }
+    }
+
+    private fun applyRectClip(view: View, density: Float) {
+        val box = RectF()
+        trackBox(view, density, box)
+        val clip = if (box.width() > 0f && box.height() > 0f)
+            Rect(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+        else null
+        ViewCompat.setClipBounds(view, clip)
+    }
+
+    /**
+     * 玻璃轨道的矩形（写回 [out]）与圆角半径（返回值），按 [host] 的**内容区**算。
+     *
+     * 背景 Drawable 画它、页签内容也按它裁（[clipTabsToTrack]），两处共用这一条公式：
+     * 各算各的话，裁剪边界会和画出来的玻璃条错开一两个 dp，#415 那半个页签又会露出来。
+     */
+    private fun trackBox(host: View, density: Float, out: RectF): Float {
+        val side = TRACK_EDGE_DP * density
+        val left = host.paddingLeft + side
+        val right = host.width - host.paddingRight - side
+        val top = host.paddingTop + side
+        val bottom = host.height - host.paddingBottom - side
+        val height = minOf(BAR_HEIGHT_DP * density, bottom - top)
+        val vInset = ((bottom - top) - height) / 2f
+        out.set(left, top + vInset, right, bottom - vInset)
+        return minOf(RADIUS_DP * density, maxOf(0f, height) / 2f)
     }
 
     /**
@@ -405,15 +479,8 @@ object SegmentedBarStyle {
          * 当前 bounds + padding 重算一遍（几个加减，不在热路径上）。
          */
         private fun updateGeometry() {
-            val side = TRACK_EDGE_DP * density
-            val left = bounds.left + host.paddingLeft + side
-            val right = bounds.right - host.paddingRight - side
-            val top = bounds.top + host.paddingTop + side
-            val bottom = bounds.bottom - host.paddingBottom - side
-            val height = minOf(BAR_HEIGHT_DP * density, bottom - top)
-            val vInset = ((bottom - top) - height) / 2f
-            track.set(left, top + vInset, right, bottom - vInset)
-            radius = minOf(RADIUS_DP * density, maxOf(0f, height) / 2f)
+            // 与 clipTabsToTrack 共用同一条几何公式，保证「画在哪」和「裁在哪」永远一致
+            radius = trackBox(host, density, track)
         }
 
         override fun draw(canvas: Canvas) {

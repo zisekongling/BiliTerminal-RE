@@ -223,7 +223,7 @@ class VoteInfoActivity : BaseActivity() {
             if (!option.img_url.isNullOrEmpty()) {
                 val thumb = optionView.findViewById<ImageView>(R.id.option_thumb)
                 thumb.visibility = View.VISIBLE
-                Glide.with(this)
+                GlideUtil.with(thumb)
                     .load(option.img_url)
                     .apply(GlideUtil.thumbOptionsCover(thumb))
                     .apply(RequestOptions().format(DecodeFormat.PREFER_RGB_565).centerCrop())

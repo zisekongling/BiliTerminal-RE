@@ -645,7 +645,7 @@ class SendDynamicActivity : BaseActivity() {
                         renderPicsPreview()
                     }
                 }
-                Glide.with(this).load(uri).centerCrop()
+                GlideUtil.with(imageView).load(uri).centerCrop()
                     .apply(GlideUtil.thumbOptionsCover(imageView))
                     .into(imageView)
                 picsPreview.addView(imageView)

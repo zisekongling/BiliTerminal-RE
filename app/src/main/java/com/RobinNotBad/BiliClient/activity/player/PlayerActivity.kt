@@ -3643,7 +3643,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 弹幕也还在按片尾对轴。
                     markSeekTarget(0L)
                     ijkPlayer!!.seekTo(0)
-                    if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(0L)
+                    if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                     ijkPlayer!!.start()
                     return@setOnCompletionListener
                 }
@@ -3664,7 +3664,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 同 REPEAT_ONE：不更新 video_now 会把这条重播记成一次假「位置回跳」。
                 markSeekTarget(0L)
                 ijkPlayer!!.seekTo(0)
-                if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(0L)
+                if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                 ijkPlayer!!.start()
             } else if (auto_next_enabled && hasMultiplePages() && currentPageIndex < pagenames!!.size - 1) {
                 switchToPage(currentPageIndex + 1)
@@ -5067,13 +5067,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     if (!questionShown) {
                         markSeekTarget(0L)
                         ijkPlayer!!.seekTo(0)
-                        if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(0L)
+                        if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                         Logu.v("播完重播")
                     }
                 } else {
                     markSeekTarget(0L)
                     ijkPlayer!!.seekTo(0)
-                    if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(0L)
+                    if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                     Logu.v("播完重播")
                 }
             }
@@ -7242,7 +7242,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }, SEEK_LANDING_CHECK_MS)
-        if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(position)
+        if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(position)
         // #143：跳转之后弹幕必须按新位置重新对轴。
         // - 跨段（片头 → 片尾这种）：只「补缺段」不够，DFM 的绘制子集与缓存窗口还钉在旧位置，
         //   补进来的段进不了当前窗口，用户看到的就是「跳过去之后弹幕明显变少」——整体重建；
@@ -8216,6 +8216,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
         }
         return false
+    }
+
+    /**
+     * 弹幕视图 seek 的唯一入口。
+     *
+     * 不要直接调 `mDanmakuView.seekTo(...)`：DFM 把 seek 转成渲染线程（HandlerThread）上的
+     * SEEK_POS 消息，`DrawTask.seek` 里要取 `Danmakus.last()` 做时间对轴；弹幕还没灌进来时
+     * 那次取尾元素抛 `java.util.NoSuchElementException`（线上崩溃：`Danmakus.last` ←
+     * `DrawTask.seek` ← `DrawHandler.handleMessage`，26.11.16 及更早版本），而且抛在 DFM
+     * 自己的线程上，我们**接不住**。
+     *
+     * 走 [DanmakuManager.seekTo] 至少有两层好处：它自带 `isPrepared` 守卫（未就绪不发 seek）
+     * 与 try/catch；弹幕视图已释放（管理器为 null）时也不会再往死视图上发消息。
+     */
+    private fun seekDanmakuTo(ms: Long) {
+        val manager = danmakuManager
+        if (manager != null) {
+            manager.seekTo(ms)
+            return
+        }
+        try {
+            mDanmakuView?.takeIf { it.isPrepared }?.seekTo(ms)
+        } catch (e: Exception) {
+            Logu.w("danmaku", "弹幕 seek 失败: ${e.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -10988,7 +11013,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 只有"按历史进度续播"才提示；恢复现场（系统重建）不该再提示一次
                 if (explicitSeek <= 0 && !restoredFromSaveState) runOnUiThread { MsgUtil.showMsg(UiText.of("已从上次的位置播放")) }
             }
-            if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.seekTo(resumeTarget)
+            if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(resumeTarget)
         }
 
         loading_info.visibility = View.GONE

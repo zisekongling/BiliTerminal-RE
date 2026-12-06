@@ -2,7 +2,9 @@ package com.RobinNotBad.BiliClient.util
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.Rect
@@ -685,6 +687,44 @@ object TerminalDialog {
     }
 
     /**
+     * 弹窗本体：比 [AlertDialog] 只多一件「show 之前先判活」。
+     *
+     * 崩溃簇（26.11.01 / 26.11.02 / 26.11.07 / 26.11.16 等多个版本、sdk 25–27，共 2 条为例）：
+     * `WindowManager$BadTokenException: Unable to add window -- token android.os.BinderProxy@… is not
+     * valid; is your activity running?`，栈落在点击回调里。原因是本文件的约定——工厂方法只
+     * 「构造 + 排版」，真正的 `show()` 由调用方自己发（全仓约 100 处，形如
+     * `TerminalDialog.confirm(...).show()`），而这些调用常常发生在网络回来、定时触发的回调里，
+     * 等它执行时宿主 Activity 已经 finish，窗口没有地方可挂。
+     *
+     * 守卫放在**唯一的构造点**（[Sheet.dialog]），所以所有调用点零改动都受保护；[Progress]
+     * 内部那次 `show()` 也一并覆盖。
+     *
+     * 为什么不用 `AlertDialog.Builder(context).create()`：那样拿不到 show 的入口。appcompat 的
+     * `AlertDialog(context, themeResId)` 是 protected，子类可调，内部与 Builder 走的是同一个三参
+     * 构造、同样按 `alertDialogTheme` 解析主题；而 [Sheet] 的标题 / 正文 / 按钮全是自绘的，没有
+     * 依赖 Builder 的任何内容 setter。
+     */
+    private class SafeAlertDialog(context: Context) : AlertDialog(context, 0) {
+
+        private val hostContext = context
+
+        override fun show() {
+            val activity = findHostActivity(hostContext)
+            if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
+                Logu.w("dialog", "宿主页面已结束，弹窗放弃显示")
+                return
+            }
+            try {
+                super.show()
+            } catch (e: WindowManager.BadTokenException) {
+                // 判活到 show 之间还有一小段窗口（页面恰在这一瞬 finish），兜住即可：
+                // 用户已经离开页面，弹窗没有出现的意义，但绝不能因此崩掉进程。
+                Logu.w("dialog", "窗口 token 已失效，弹窗放弃显示：${e.message}")
+            }
+        }
+    }
+
+    /**
      * 一个弹窗的可变状态。
      *
      * 公开出来只为让 [singleChoice] 的调用方能在回调里改选中态 —— 其余场景不需要碰它。
@@ -694,7 +734,7 @@ object TerminalDialog {
         title: String?
     ) {
 
-        val dialog: AlertDialog = AlertDialog.Builder(context).create()
+        val dialog: AlertDialog = SafeAlertDialog(context)
         val rows = ArrayList<Row>()
 
         private val inflater = LayoutInflater.from(context)
@@ -1371,4 +1411,15 @@ object TerminalDialog {
         val text: TextView,
         val state: TextView
     )
+}
+
+/**
+ * 沿 ContextWrapper 链找宿主 Activity；挂在 Application 上下文上时返回 null。
+ *
+ * 与 `GlideUtil` 里那份同口径（那边是 private，这里给弹窗守卫再留一份）。
+ */
+private fun findHostActivity(context: Context): Activity? = when (context) {
+    is Activity -> context
+    is ContextWrapper -> findHostActivity(context.baseContext)
+    else -> null
 }
