@@ -40,6 +40,7 @@
   - **映射**：关注 = `common-person-follow-line-24`、稍后再看 = `common-video-archive-line-24`、收藏 = `common-star-favorite-line-24`、订阅 = `common-folder-null-line-24`、历史记录 = `common-clock-history-line-24`、创作中心 = `common-pen-write-square-line-24`、大会员 = `common-bigmember-line-24`（圆圈 + 大）、登录记录 = `common-phone-desktop-shortcuts-line-24`、硬币变化记录 = `common-coin-text-line-24`、经验变化记录 = `common-cap-campus-line-24`、编辑个人资料 = `common-person-user-info-line-24`。**「追番列表」在官方这套字体里没有对应字形**（`bangumi` / `later` 都没有），沿用菜单页那枚自绘猫耳屏。
   - **为什么进私有仓**：字形轮廓是从官方客户端字体里取的，属逆向资源，按 `AGENTS.md` §私有功能仓库 只能留在 `private/`；公开仓库只留命名约定与回退，没有 `private/` 时公开构建照常编译、图标回退旧的。
   - **尺寸口径**：行高卡里图标约 21dp（`cell_myspace_item.xml` 的 `constraintHeight_percent=0.4`），矢量按 24 网格出，96/48/24/21/18 五档都读得出。
+  - **字形占比（同日二改）**：用户反馈「太大了」——官方字体自带的字宽是 30 单位、字形外接框接近满格，铺满 24 会比旧 iconfont 图标大一圈。改成**字形占 24 网格的 78%**（外接框 18.7 单位、四周各留 2.64），比旧图标（实测约 20/24 = 83%）再小一点；`design/myspace-icons/official_font.py` 里 `MARGIN` 由 0.7 改为按 `TARGET*0.78` 反算。同尺寸对拍页 `design/myspace-icons/size-mock.html`（21dp 图标 + 15sp 文字，左旧右新）。
   - **L0**：`:app:assembleDebug` **BUILD SUCCESSFUL in 1m 21s**；`:app:testStandardDebugUnitTest` 与 `:app:testCoexistDebugUnitTest` 均 **BUILD SUCCESSFUL**（0 失败）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AY——真机「我的」页 21dp 下这 11 枚是否都读得出，尤其「登录记录（设备 + 加号）」会不会被读成「添加设备」、「经验变化记录（学士帽）」是否被读成「校园」。
   - **文档**：`docs/FEATURES.md` §17.1j；`docs/optional-features.md` 补 `icon_myspace_<key>` 命名约定。
