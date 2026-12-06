@@ -365,6 +365,14 @@ object SettingsKeys {
     /** 旧「洗脑循环」开关；已被 [PLAYER_DEFAULT_LOOP] 取代，仅用于迁移默认模式。 */
     const val PLAYER_LOOP = "player_loop"
     const val PLAYER_BACKGROUND = "player_background"
+    /**
+     * 「后台播放通知」开关（控制台反馈 #241）。
+     *
+     * 关掉后不再挂退到后台时的常驻通知条（前台服务与播放页的媒体控件通知两条都算），
+     * 前台服务随之起不来、后台保活一起关，退到后台即暂停。默认开。决策见
+     * `util/PlaybackNotificationPolicy.kt`。
+     */
+    const val PLAYBACK_NOTIFICATION = "playback_notification"
     /** 旧「默认横屏」开关；已被 [PLAYER_DEFAULT_ORIENTATION] 取代，仅用于迁移默认方向。 */
     const val PLAYER_AUTOLANDSCAPE = "player_autolandscape"
     const val PLAYER_FROM_LAST = "player_from_last"

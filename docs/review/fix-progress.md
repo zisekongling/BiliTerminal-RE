@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.06 播放器新增「后台播放通知条」开关（功能，控制台反馈 #241，用户原话「#241修一下」）**：
+  - **来路**：控制台反馈 #241（suggestion，XTC / monaco_go / 320×360 / SDK 30 / 26.11.17-beta.2）原话「息屏后台播放建议增加取消挂出通知栏消息开关，小天才容易误触导致应用整体关闭」；开发在反馈里答复「可以的」，用户追问「大佬，这个啥时候修🙃」并附图，开发再答「我知道，因为我也用小天才（」。按「用户已确认要做的功能」处理，不是 bug。
+  - **现象（缺开关，不是坏逻辑）**：开着「后台/熄屏继续播放」（`SettingsKeys.PLAYER_BACKGROUND`）时退到后台会起 `service/PlaybackService` 并 `startForeground()` 挂一条「后台播放」常驻通知（条上有暂停 / 关闭两个 action）；播放页另有 `PlayerActivity.postMediaControlNotification()` 挂的「音乐播放」媒体控件常驻通知（给系统媒体控件配对用）。手表屏幕小，两条都容易误触，一点「关闭」就把整个应用关掉。此前唯一能关掉它们的办法是把「后台/熄屏继续播放」一起关掉——那是用户不想付的代价。
+  - **口径（用户在本轮提问卡上拍板）**：形态取「连保活一起关」（开关关掉后不后台保活、退到后台即暂停）；范围取「两条都关」（`PlaybackService` 的前台服务通知 + 播放页的媒体控件通知）；默认取「开」，老用户行为不变。
+  - **改法（策略纯函数 + 三处挂点）**：新增 `app/src/main/java/com/RobinNotBad/BiliClient/util/PlaybackNotificationPolicy.kt`（`object`：`KEY` / `DEFAULT_ENABLED = true` / `enum BackgroundAction { PAUSE, KEEP_ALIVE, KEEP }` / `decideOnPause(backgroundPlaybackEnabled, notificationEnabled, canKeepAlive)`——后台关→`PAUSE`、通知关→`PAUSE`、两者都开且能保活→`KEEP_ALIVE`、否则 `KEEP`——与 `shouldPostMediaControl(enabled)`），配 `app/src/test/java/com/RobinNotBad/BiliClient/util/PlaybackNotificationPolicyTest.kt` 6 例（含 key 字面量与默认值守卫）。`util/SettingsKeys.kt:375` 加 `PLAYBACK_NOTIFICATION = "playback_notification"`；`player/PlayerSettingsGroups.kt:214-217` 的 `gesture()` 在「后台/熄屏继续播放」后加一条 switch（默认 `"true"`）；`res/values/strings.xml:3429-3430` 加 `setting_player_playback_notification`（「后台播放通知条」）与 `desc_setting_player_playback_notification`；`activity/settings/SettingsIndex.kt:606-607` 在播放器叶子清单尾部登记该项（名字与 `SettingSection.name` 同源，教训 T45）。
+  - **挂点（`activity/player/PlayerActivity.kt`）**：`onPause` 原三分支换成按 `PlaybackNotificationPolicy.decideOnPause(backgroundPlaybackEnabled = …, notificationEnabled = playbackNotificationEnabled(), canKeepAlive = !isFinishing && isPrepared && !finishWatching && isPlaying)` 的 `when`；`onPause` 末尾在开关关着时 `cancelMediaControlNotification()`（从设置页关掉再按 Home 不经过 `onResume` 的补撤路径，否则会留一条指着已暂停会话的通知）；`onResume` 新增 `syncPlaybackNotificationSetting()`，只在开关值与上次应用值不同时才补挂或撤掉（元数据没变不会重走 `updateMediaSessionMetadata`，但也不必每次 `onResume` 都重发）；`postMediaControlNotification()` 开头判开关，关着就撤旧通知并 `return`。
+  - **守住的两条**：默认值开 + 「后台/熄屏继续播放」关着时，退后台行为与改动前逐字一致（§BX 第 6 条专门验这个）；新开关只作用于本应用挂的那两条通知，不动系统媒体控件本身。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 32s**（增量；首跑全量 2m 12s），386 个测试类 / 4195 例、0 失败，新增的 `PlaybackNotificationPolicyTest` 6 例在结果里。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BX——两条通知到底出没出现、关掉后播放是不是真停、设置项在圆屏上挤不挤、从设置页关掉再返回会不会立刻撤掉，只能看画面。
+  - **文档**：`docs/review/l2-pending.md` 新增 §BX（7 条验法 + 7 个勾选项）；本轮只加一层设置与两处挂点，不涉及接口、架构与功能总表，`architecture-map.md` / `FEATURES.md` / `bilibili-api-notes.md` 无需改。
+
 - **26.12.06 「我的」页 12 个入口的图标换成官方 iconfont 字形，追番列表仍用自绘猫耳屏（功能，用户原话「直接用官方的」）**：
   - **原状**：12 行里「大会员 / 登录记录 / 硬币变化记录 / 经验变化记录 / 编辑个人资料」五行共用同一枚 `icon_info`（圆圈 i），「稍后再看」借 `icon_play_12` 播放，「订阅」借 `icon_folder`；一屏里四个一样的图标。
   - **改法**：新增 `design/myspace-icons/official_font.py`，用 `fontTools` 把官方 iconfont（`assets/iconfont.ttf`，`common-*-line-24` 那套）里对应字形的轮廓取出来，经 `TransformPen` 缩放到 24 网格（留 0.7 边距）写进 **`private/res/drawable/icon_myspace_<key>.xml`**；公开侧在 `activity/user/MySpaceMenu.iconOf(context, item)` 里按 `icon_myspace_<key>` 取，取不到回退 `Item.iconRes`，`MySpaceActivity` 与 `MySpaceMoreActivity` 两个绑定点都改用它。

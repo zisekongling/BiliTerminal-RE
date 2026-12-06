@@ -161,6 +161,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
@@ -6226,16 +6227,28 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 本地视频的续播位置只存在磁盘上，切后台是"可能回不来"的第一个时点，先落一次
         saveLocalProgressNow("切后台")
         savePlaySessionNow("切后台")
-        if (!SharedPreferencesUtil.getBoolean("player_background", false)) {
-            playerPause()
-        } else if (!isFinishing && isPrepared && !finishWatching && isPlaying) {
-            // 开了"后台/熄屏继续播放"：交给前台服务保活，同时挂出通知栏遥控。
-            // 起前台服务放在 onPause 是刻意的——此时应用还有可见界面，落在 Android 12
-            // 后台启动限制的豁免范围内；退到完全后台后再起会被平台直接拒绝。
-            // 暂停态不必起服务：没有声音要保活，通知也无事可报；若起了，onResume 会立刻
-            // PlaybackService.stop 掉，等于白起白停一次（还闪一下通知）。
-            PlaybackService.start(this, this)
+        // 退后台怎么处理交给 PlaybackNotificationPolicy：后台播放开关关着、或者通知开关关着都按暂停；
+        // 只有「继续播放」且已就绪、正在播、不在收尾时才起前台服务保活。
+        when (PlaybackNotificationPolicy.decideOnPause(
+            backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, false),
+            notificationEnabled = playbackNotificationEnabled(),
+            canKeepAlive = !isFinishing && isPrepared && !finishWatching && isPlaying
+        )) {
+            PlaybackNotificationPolicy.BackgroundAction.PAUSE -> playerPause()
+            PlaybackNotificationPolicy.BackgroundAction.KEEP_ALIVE -> {
+                // 开了"后台/熄屏继续播放"：交给前台服务保活，同时挂出通知栏遥控。
+                // 起前台服务放在 onPause 是刻意的——此时应用还有可见界面，落在 Android 12
+                // 后台启动限制的豁免范围内；退到完全后台后再起会被平台直接拒绝。
+                // 暂停态不必起服务：没有声音要保活，通知也无事可报；若起了，onResume 会立刻
+                // PlaybackService.stop 掉，等于白起白停一次（还闪一下通知）。
+                PlaybackService.start(this, this)
+            }
+            // 本来就没在播、或正在收尾：不额外多停一次，交给原来的时序收尾
+            PlaybackNotificationPolicy.BackgroundAction.KEEP -> Unit
         }
+        // 开关关着时把播放页的媒体控件通知一并撤掉：从设置页关掉再直接按 Home 的话，
+        // onResume 那条补撤路径不会经过，通知会留下来指着已暂停的会话
+        if (!playbackNotificationEnabled()) cancelMediaControlNotification()
     }
 
     override fun onResume() {
@@ -6246,6 +6259,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         ImmersiveMode.apply(this)
         // 回到前台后通知栏遥控没有存在意义，服务持有的弱引用也不再需要
         PlaybackService.stop(this)
+        // 「后台播放通知」开关可能刚在设置页里被改过：改了才补挂/撤掉媒体控件通知
+        syncPlaybackNotificationSetting()
         // 设置页里改完「字幕字号大小」返回播放页立即生效。
         // findview() 在异步 inflate 回调里才跑，onResume 可能先到，必须判初始化。
         if (::text_subtitle.isInitialized) applySubtitleTextSize()
@@ -6606,6 +6621,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 进度由 PlaybackState 提供，通知上不放进度条。
      */
     private fun postMediaControlNotification() {
+        if (!playbackNotificationEnabled()) {
+            // 开关关掉了（反馈 #241）：连在播的旧通知一起撤掉，别让用户关完还看到一条
+            cancelMediaControlNotification()
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val session = mediaSessionOrNull() as? MediaSession ?: return
         val notifyManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -6639,6 +6659,43 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             Logu.e("媒体通知", e.message ?: "挂媒体控件通知失败")
         }
     }
+
+    /** 撤掉播放页的媒体控件通知（开关关掉时用，页面销毁那条走 onDestroy 自己的分支）。 */
+    private fun cancelMediaControlNotification() {
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+            ?.cancel(NOTIFY_ID_MEDIA_CONTROL)
+    }
+
+    /** 本页上一次应用到的「后台播放通知」开关值；null 表示还没处理过。 */
+    private var appliedNotificationEnabled: Boolean? = null
+
+    /**
+     * 设置页里可能刚改过「后台播放通知」开关，回到前台时按新值补挂或撤掉媒体控件通知。
+     * 只在与上次应用值不同时才动手：元数据没变时 [updateMediaSessionMetadata] 不会再发通知，
+     * 但也别每次 onResume 都重发一遍。
+     */
+    private fun syncPlaybackNotificationSetting() {
+        val enabled = playbackNotificationEnabled()
+        if (appliedNotificationEnabled == enabled) return
+        appliedNotificationEnabled = enabled
+        if (enabled) {
+            if (videoTitle != null) postMediaControlNotification()
+        } else {
+            cancelMediaControlNotification()
+        }
+    }
+
+    /**
+     * 「后台播放通知」开关（控制台反馈 #241），默认开。
+     *
+     * 关掉后：退后台不再起前台服务保活（也就没有那条「后台播放」通知），播放页的媒体控件
+     * 通知也不挂，退到后台即暂停。判定规则与默认值在 [PlaybackNotificationPolicy]。
+     */
+    private fun playbackNotificationEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(
+            SettingsKeys.PLAYBACK_NOTIFICATION,
+            PlaybackNotificationPolicy.DEFAULT_ENABLED
+        )
 
     /**
      * 拖动预览的缩略图数据由 `PlayerNewUiController` 持有（它要按当前位置换格子）。

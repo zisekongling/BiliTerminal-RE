@@ -3451,6 +3451,8 @@
     <string name="setting_player_doubletap_seek_seconds">快进快退秒数</string>
     <string name="setting_player_background">后台/熄屏继续播放</string>
     <string name="desc_setting_player_background">退到后台或熄屏时继续播放，并挂出通知栏遥控</string>
+    <string name="setting_player_playback_notification">后台播放通知条</string>
+    <string name="desc_setting_player_playback_notification">退到后台时挂出的通知条（含系统媒体控件）；关掉后通知条不再出现，退到后台即暂停、不再后台保活</string>
 
     <!-- 播放默认值：三态与「沿用上次」的公共选项名（顺序与 PlayerSettingsGroups.triStateNames 一致） -->
     <string name="setting_player_option_on">开</string>

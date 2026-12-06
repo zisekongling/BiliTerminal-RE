@@ -602,7 +602,9 @@ object SettingsIndex {
             text(R.string.setting_player_danmaku_shortvideo_separate),
             text(R.string.setting_player_danmaku_shortvideo_maxline),
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),
-            text(R.string.setting_player_danmaku_speed)
+            text(R.string.setting_player_danmaku_speed),
+            // 反馈 #241「后台播放通知条」：名字与 PlayerSettingsGroups 里的 SettingSection.name 同源。
+            text(R.string.setting_player_playback_notification)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。
