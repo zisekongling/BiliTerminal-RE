@@ -1940,6 +1940,23 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **容器复用的坑**：`ListView` 会把同一份视图复用给另一条动态，异步回调回来必须比对身份（私有侧用 view tag 记动态 id）再挂视图，否则 A 条的探测结果会挂到 B 条上；`isAttachedToWindow` 判不了这件事——复用中的视图一直是 attached。
 - **教训**：改「详情页里为什么没有 X」这类问题，第一步不是看渲染代码，而是从入口函数（这里是 `TerminalContext`）把「点了以后到底起哪个 Activity」读出来；本项目里同一份内容有两个详情页（opus 与 dynamic），只按模型类型猜会挂错。
 
+### 7.101 观看报告：本机会话日志 + 历史补档两路合并，三处口径必须对齐（26.12.06）
+
+- **结构**：纯函数层 `util/watch/`（`WatchRecord` 数据 + `WatchReportPolicy` 判定口径 + `advanceSession` 会话累计 + `WatchReport` 合并与汇总 + `WatchLogCodec` 编解码）、存储 `WatchLogStore`、补档 `api/WatchHistoryApi.java`、页面 `activity/user/WatchReportActivity.kt`（布局 `activity_watch_report.xml`，文案 `values/watch_report_strings.xml`）。
+- **写入点必须放在登录检查之前**：本地记录由 `PlayerActivity.recordLocalWatchNow()` 在 `maybeReportProgress()` / `reportProgressNow()` 里调用。**不能**塞进 `sendProgressReport()`——那条链路前面有 `canReportProgress()`，未登录（没有 csrf）时整段被挡掉，于是「纯本机统计」变成「必须登录才有」，页面在未登录时永远是空的。现在网络上报仍走原闸门，只有本地统计提前。
+- **`HistoryApi.getHistory` 不能直接拿来算时长**：它的 `card.progress` **只在 `business=pgc` 分支被赋值**（投稿视频恒为 0），且不保留 `author_mid`（报告要按 UP 聚合、还要用 mid 回填昵称）。所以补档另起 `WatchHistoryApi`（同接口、不同投影，先例是 `RecommendTasteApi`），**不改 `HistoryApi`**——那边的 `card.progress` 会被 `VideoCardHolder` 当续播位置用，替投稿填上会改续播行为。
+- **番剧 `progress = -1` 是「已看完」，不是负一秒**：补档解析时按整段 `duration` 记秒数，否则「看完的番」在时长统计里会变成 0。
+- **单次位置差要封顶**：会话累计用 `WatchReportPolicy.deltaSeconds`（上限 60 秒）。播放页每 15 秒（番剧 5 秒）上报一次，正常差值就是间隔本身；不封顶的话用户拖一次进度条就凭空多出几分钟观看时长。往回拖算 0、不算负。
+- **合并口径是「本地优先、按 (身份, 天) 去重」**：`WatchReport.merge(local, history, offsetMs)` 先收本地全部，历史只补本地没有的同一视频同一天。身份取 `bvid → aid → 标题` 三级回退（`WatchRecord.identity`），天按**本地时区**的 `floorDiv(atMs + offset, 86400000)` 算——设备时钟被拨到 1970 之前时截断除法会把同一天算错，必须用 `Math.floorDiv`。
+- **时钟被拨快的记录归到今天**：`summarize` 里 `day.coerceAtMost(todayDay)`，否则「未来」的记录会从今日/本周/本月三个窗口里同时漏掉。
+- **两页拆分（26.12.06）**：`WatchReportActivity`（时长页：时长 / 条数、完播、UP Top、推荐画像）与 `WatchTimeActivity`（时段页：分桶图表）都继承 `WatchReportBaseActivity`。基类只做取数（本机会话日志 + 历史补档）、区间切换、算出 `Summary` 再调子类的 `render(summary)`；两个布局都 include `watch_range_bar.xml`，基类里 `findViewById` 对两者都成立。两页互跳用 `startActivity`，区间选择共用存档键 `watch_report_range`，在一页切了另一页跟着变。
+- **图表分桶跟区间走，不是固定 24 格钟点**：`Range` 带 `bucketCount` / `bucketHours`（24 小时 24 格每格 1 小时、7 天 7 格 / 30 天 30 格每格 1 天）。`bucketIndex(atMs, nowMs)` 按「距现在多久」算格子并夹到 `[0, bucketCount-1]`（时钟被拨快到未来时夹到最后一格）。`summarize` 产 `buckets: List<Int>` 而不是 `hourly`；`offsetMs` 已不参与分桶，但保留在签名里不破坏调用方。30 格在手表窄屏上每格只有几像素，柱条之间不再留 gap。
+- **区间是滚动窗口，且换档不重新联网**：`WatchReport.Range`（24 小时 / 7 天 / 30 天）按 `nowMs - windowMs` 取窗口，不是自然日 / 自然周；24 小时因此跨零点仍连续。合并后的记录留在页面的 `mergedRecords` 里，换档只重算 `summarize`（纯内存），**不重新拉历史**。选择存 `watch_report_range`，值存**枚举名**而不是序号——以后插入新档位时序号会整体错位，把用户的选择悄悄变成另一档；`Range.of` 对空值 / 不认识的值一律回落 `DEFAULT`（7 天）。
+- **区间条用现成的 `SegmentedBarStyle`**：`applyTrack(bar)` 画玻璃轨道、`applyItem(item, selected)` 刷选中态、`installDrag(bar)` 给整条按住横扫切档，与筛选条 / 排序条同一套手感。三格顺序必须与 `RANGE_ORDER` 一致（按 `childIndex` 刷选中态），布局里加一格忘了同步就会选错档。
+- **某一档为空时区间条不能跟着藏**：空态只隐藏数字卡与各明细区，`watch_range_bar` 要保持可见，否则用户选了 24 小时而当天没看，就再也没法切回 30 天。
+- **入口两处必须同步**：`MySpaceMenu.ITEMS` 与 `MySpaceConfig.ALL_ITEMS`（`MySpaceConfigTest.allItems_andMenuKeys_match` 守着），老用户存储里没有这个 key 时 `resolve` 会把它补到主列表末尾，不会重置自定义顺序。清单 `exported="false"` + `screenOrientation="locked"`，并在 `app/src/debug/AndroidManifest.xml` 补一条 `exported=true` + `DUMP`（漏了 `DebugActivityExportTest` 直接红）。
+- **已知边界**：本地缓存（离线）播放走 `saveLocalProgressNow` 那条链路，不进进度上报，因此不计入观看报告；UP 昵称只从补档的 `author_name` 回填，取不到时显示「UP &lt;mid&gt;」，不为此单独联网查主页。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
