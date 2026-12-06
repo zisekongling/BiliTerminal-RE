@@ -10,25 +10,23 @@
 
 <resources>
 
-    <!-- ===== 卡片：MaterialComponents 卡 + 1dp 描边，取代 M3 的填充式容器 ===== -->
+    <!-- ===== 卡片：MaterialComponents 卡 + 1dp 描边，取代 M3 的填充式容器 =====
+         颜色一律引用 M3 颜色角色，由 UiStyle 叠的经典配色调色板按当前配色给值。
+         写死 @color/*（如 card_dark / divider_dark / pink）会让经典风格只对默认的粉色配色
+         成立，切到知乎蓝等其它配色时卡片与按钮仍是粉色套的颜色，即「主题颜色设置失效」。 -->
     <style name="CardStyle.Classic" parent="Widget.MaterialComponents.CardView">
-        <item name="rippleColor">@color/bili_secondary</item>
+        <item name="rippleColor">?attr/colorControlHighlight</item>
         <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">@color/card_dark</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
         <item name="cardCornerRadius">@dimen/card_round</item>
         <item name="cardElevation">0dp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
-        <item name="strokeColor">@color/divider_dark</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
         <item name="strokeWidth">1dp</item>
     </style>
 
-    <style name="CardStyle.Classic.Light" parent="CardStyle.Classic">
-        <item name="cardBackgroundColor">@color/card_light</item>
-        <item name="strokeColor">@color/divider_color</item>
-    </style>
-
-    <!-- ===== 按钮：MaterialComponents 实心按钮，粉色底 + 2dp 阴影 ===== -->
+    <!-- ===== 按钮：MaterialComponents 实心按钮 + 2dp 阴影 ===== -->
     <style name="ButtonStyleBase.Classic" parent="Widget.MaterialComponents.Button">
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
@@ -39,9 +37,9 @@
     </style>
 
     <style name="ButtonStyle.Classic" parent="ButtonStyleBase.Classic">
-        <item name="backgroundTint">@color/pink</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
         <item name="cornerRadius">@dimen/card_round</item>
-        <item name="android:textColor">@color/pink_btn_text</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
         <item name="android:insetTop">2dp</item>
         <item name="android:insetBottom">2dp</item>
         <item name="android:paddingLeft">16dp</item>
@@ -49,11 +47,7 @@
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
         <item name="elevation">2dp</item>
-        <item name="rippleColor">@color/bili_primary_light</item>
-    </style>
-
-    <style name="ButtonStyle.Classic.Light" parent="ButtonStyle.Classic">
-        <item name="android:textColor">@android:color/white</item>
+        <item name="rippleColor">?attr/colorControlHighlight</item>
     </style>
 
     <!-- ===== 单选：MaterialComponents 单选圈 ===== -->
@@ -84,7 +78,9 @@
         <item name="playerAvatarRing">@drawable/short_video_avatar_ring_classic</item>
         <item name="playerSurfaceContainer">#DD262626</item>
         <item name="playerSurfaceContainerHigh">#DD262626</item>
-        <item name="playerOutlineVariant">@color/divider_dark</item>
+        <!-- 浮层描边跟配色走：播放器面板的底始终是深色浮层（上面两条写死是刻意的），
+             但描边在 PR #48 之前取自当前配色的分隔线，切主题时应一起变。 -->
+        <item name="playerOutlineVariant">?attr/colorOutlineVariant</item>
 
         <!-- 文本：字族退回 sans-serif、字距归零，即 TextAppearance.ReBili.* 改前（PR #48 之前）的观感。
              字重不在这里动：旧布局里该粗的地方各自写着 android:textStyle="bold"，那些声明还在。 -->
@@ -112,8 +108,6 @@
     </style>
 
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Light" parent="ThemeOverlay.ReBili.UiStyle.Classic">
-        <item name="materialCardViewStyle">@style/CardStyle.Classic.Light</item>
-        <item name="materialButtonStyle">@style/ButtonStyle.Classic.Light</item>
         <item name="switchStyle">@style/SwitchCompatStyleLight</item>
     </style>
 
