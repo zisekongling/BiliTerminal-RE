@@ -56,6 +56,10 @@ class MenuStyleTest {
         assertEquals(MenuStyle.FOLLOW, MenuStyle.normalize(MenuStyle.FOLLOW))
         assertEquals(MenuStyle.ICON, MenuStyle.normalize(MenuStyle.ICON))
         assertEquals(MenuStyle.TEXT, MenuStyle.normalize(MenuStyle.TEXT))
+        assertEquals(MenuStyle.LINE, MenuStyle.normalize(MenuStyle.LINE))
+        assertEquals(MenuStyle.GRID, MenuStyle.normalize(MenuStyle.GRID))
+        assertEquals(MenuStyle.CIRCLE, MenuStyle.normalize(MenuStyle.CIRCLE))
+        assertEquals(MenuStyle.FOCUS, MenuStyle.normalize(MenuStyle.FOCUS))
     }
 
     @Test
@@ -81,7 +85,14 @@ class MenuStyleTest {
         )
         assertEquals(MenuStyle.VALUES.size, MenuStyle.VALUES.distinct().size)
         assertEquals(MenuStyle.DISPLAY_NAMES.size, MenuStyle.DISPLAY_NAMES.distinct().size)
-        assertEquals(listOf(MenuStyle.FOLLOW, MenuStyle.ICON, MenuStyle.TEXT), MenuStyle.VALUES)
+        assertEquals(
+            listOf(
+                MenuStyle.FOLLOW, MenuStyle.ICON,
+                MenuStyle.LINE, MenuStyle.GRID, MenuStyle.CIRCLE, MenuStyle.FOCUS,
+                MenuStyle.TEXT
+            ),
+            MenuStyle.VALUES
+        )
         assertEquals("默认档必须排第一，列表里它才是预选项", MenuStyle.DEFAULT, MenuStyle.VALUES.first())
     }
 
@@ -122,16 +133,27 @@ class MenuStyleTest {
 
     @Test
     fun resolve_neverReturnsFollow() {
-        // 行结构只能落在这两种具体形态上；返回 FOLLOW 意味着页面拿到了「没决定」的答案
+        // 「跟随」必须落到两种具体形态之一；其余档位各自原样返回
         val resolved = MenuStyle.VALUES.flatMap { style ->
             UiStyle.VALUES.map { uiStyle -> MenuStyle.resolve(style, uiStyle) }
         }
-        assertTrue(resolved.all { it == MenuStyle.ICON || it == MenuStyle.TEXT })
+        assertFalse("不允许把「没决定」交给页面", resolved.contains(MenuStyle.FOLLOW))
+        MenuStyle.VALUES.filter { it != MenuStyle.FOLLOW }.forEach { style ->
+            assertTrue(
+                "显式档位 $style 必须原样返回，不能被界面风格改写",
+                UiStyle.VALUES.all { uiStyle -> MenuStyle.resolve(style, uiStyle) == style }
+            )
+        }
         // 覆盖页面上真正用到的那个判断入口
         assertTrue(MenuStyle.showsIcon(MenuStyle.ICON, UiStyle.CLASSIC))
         assertFalse(MenuStyle.showsIcon(MenuStyle.TEXT, UiStyle.M3))
         assertFalse(MenuStyle.showsIcon(MenuStyle.FOLLOW, UiStyle.CLASSIC))
         assertTrue(MenuStyle.showsIcon(MenuStyle.FOLLOW, UiStyle.M3))
+        // 26.12.06 新增的四档自己造行（素列/宫格/相切/聚焦），不走图标行布局
+        assertFalse(MenuStyle.showsIcon(MenuStyle.LINE, UiStyle.M3))
+        assertFalse(MenuStyle.showsIcon(MenuStyle.GRID, UiStyle.M3))
+        assertFalse(MenuStyle.showsIcon(MenuStyle.CIRCLE, UiStyle.M3))
+        assertFalse(MenuStyle.showsIcon(MenuStyle.FOCUS, UiStyle.M3))
     }
 
     @Test

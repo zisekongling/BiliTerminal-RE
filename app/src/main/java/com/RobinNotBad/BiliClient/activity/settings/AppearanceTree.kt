@@ -147,7 +147,7 @@ object AppearanceTree {
         Node(
             "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,
             R.string.desc_setting_index_menu_style, MenuStyle.KEY, default = MenuStyle.DEFAULT,
-            effect = Effect.MENU_STYLE, options = Options.MENU_STYLE, keywords = "菜单 图标行"
+            effect = Effect.MENU_STYLE, options = Options.MENU_STYLE, keywords = "菜单 图标行 素列 宫格 相切 聚焦"
         ),
         Node(
             "card_corner", GROUP_THEME, Kind.LIST, R.string.settingtext_settinggroupactivity_035,

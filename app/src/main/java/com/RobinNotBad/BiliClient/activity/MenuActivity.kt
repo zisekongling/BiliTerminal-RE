@@ -4,13 +4,26 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
+import android.text.TextUtils
 import android.util.Log
 import android.util.Pair
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
@@ -40,15 +53,19 @@ import com.RobinNotBad.BiliClient.util.MenuConfig
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
+import kotlin.math.abs
 
 class MenuActivity : BaseActivity() {
 
     private var from: String? = null
-    private var dynamicButton: MaterialButton? = null
-    private var messageButton: MaterialButton? = null
+
+    /** 「动态」「消息」两项跟着未读数变；其余项建完就不再动。折叠区里的同名项不登记（同时只能有一个实例）。 */
+    private var dynamicItem: MenuItem? = null
+    private var messageItem: MenuItem? = null
 
     /**
      * 未读刷新回到主线程后的回调。
@@ -151,14 +168,58 @@ class MenuActivity : BaseActivity() {
     private lateinit var hiddenGroup: LinearLayout
     private lateinit var hiddenButtons: LinearLayout
 
-    /** 列表末尾那个「更多 / 收起」按钮（由 [buildMenu] 现造，没有可折叠项时是 null）。 */
-    private var moreButton: MaterialButton? = null
+    /** 列表末尾那个「更多 / 收起」（由 [buildMenu] 现造，没有可折叠项时是 null）。 */
+    private var moreLabel: TextView? = null
 
     /** 本轮的「继续播放」意图（构建按钮与点击回调共用一份，避免每次点都重算）。 */
     private var resumeIntent: Intent? = null
 
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
+
+    /** 聚焦样式：参与排队的行、去抖的 Runnable、上一帧的焦点项、监听是否已经挂过。 */
+    private val focusRows = ArrayList<View>()
+    private var focusedRow: View? = null
+    private val focusUpdater = Runnable { applyFocus() }
+    private var focusListenerInstalled = false
+
+    /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
+    private var basePaddingTop = -1
+    private var basePaddingBottom = -1
+
+    /** 未读文案的格式串（`%1$s (%2$d)`）：动态和消息共用。 */
+    private val unreadFormat: String by lazy { getString(R.string.social_menu_unread_label) }
+
+    /**
+     * 菜单里的一项。
+     *
+     * <p>五种样式（图标行 / 纯文字 / 素列 / 宫格 / 相切）长相差得远，但对页面只有两件事要管：
+     * 「改文案」和「改未读」。原来的写法是页面各处攥着 MaterialButton 再 setText，
+     * 加了非按钮的行（素列是自造行、相切干脆没有文字）以后那套就接不上了，收成这个薄壳。
+     *
+     * @param label 文字控件。图标行/纯文字的按钮本身就是 TextView，所以也走这里。
+     * @param badge 数字徽标。有它就说明未读写徽标、文字本身不动（素列 / 宫格 / 相切）。
+     */
+    private class MenuItem(
+        val view: View,
+        /** 未读为 0 时该显示的字面量（[setUnread] 拿它拼成「动态 (3)」）。 */
+        val base: String,
+        val label: TextView?,
+        val badge: TextView? = null
+    ) {
+        fun setUnread(count: Int, format: String) {
+            if (badge != null) {
+                if (count > 0) {
+                    badge.text = if (count > 99) "99+" else count.toString()
+                    badge.visibility = View.VISIBLE
+                } else {
+                    badge.visibility = View.GONE
+                }
+                return
+            }
+            label?.text = MessageUnreadRefresh.formatCountLabel(base, count, format)
+        }
+    }
 
     /**
      * 按当前配置重建整套按钮：主列表 → 折叠区 → 末尾的「更多」。
@@ -194,34 +255,60 @@ class MenuActivity : BaseActivity() {
 
         val showMore = SharedPreferencesUtil.loadMenuMoreButton()
         val hidden = hiddenCandidates(enabledMenu, loggedIn)
+        val style = MenuStyle.resolve()
 
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-
-        dynamicButton = null
-        messageButton = null
-        moreButton = null
+        dynamicItem = null
+        messageItem = null
+        moreLabel = null
+        focusRows.clear()
+        focusedRow = null
+        menuScroll.removeCallbacks(focusUpdater)
 
         menuLayout.removeAllViews()
-        for (key in btnList) menuLayout.addView(createButton(key, hiddenItem = false), params)
+        hiddenButtons.removeAllViews()
+        applyMenuFrame(style)
+
+        // 宫格 / 相切是「一屏铺满」的样式，行内切块；其余样式还是一行一项往下排。
+        when (style) {
+            MenuStyle.GRID -> {
+                addGridRows(menuLayout, btnList, hiddenItem = false)
+                addGridRows(hiddenButtons, hidden, hiddenItem = true)
+            }
+            MenuStyle.CIRCLE -> {
+                addCircleRows(menuLayout, btnList, hiddenItem = false)
+                addCircleRows(hiddenButtons, hidden, hiddenItem = true)
+            }
+            else -> {
+                addStackedRows(menuLayout, btnList, style, hiddenItem = false)
+                addStackedRows(hiddenButtons, hidden, style, hiddenItem = true)
+            }
+        }
 
         // 折叠区排在主列表之后（同一滚动区里），展开时滚到它
         if (hidden.isEmpty()) hiddenExpanded = false
-        hiddenButtons.removeAllViews()
-        for (key in hidden) hiddenButtons.addView(createButton(key, hiddenItem = true), params)
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         menuLayout.addView(hiddenGroup)
 
-        // 「更多」就是列表里的最后一个普通按钮：尺寸、行高、滚动行为都跟上面那些完全一样，
-        // 只是落在列表末尾（要翻到底才看得见），不是浮在屏幕上的悬浮条。
+        // 「更多」就是列表里的最后一项：尺寸、滚动行为都跟上面那些一样，只是落在末尾
+        //（要翻到底才看得见），不是浮在屏幕上的悬浮条。
         if (showMore && hidden.isNotEmpty()) {
-            val more = menuRow(R.drawable.icon_menu)
-            more.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
-            more.setOnClickListener { toggleHidden() }
-            menuLayout.addView(more, params)
-            moreButton = more
+            val more = createMoreRow(style)
+            more.view.setOnClickListener { toggleHidden() }
+            menuLayout.addView(
+                more.view,
+                if (style == MenuStyle.ICON || style == MenuStyle.TEXT)
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
+            )
+            moreLabel = more.label
+        }
+
+        if (style == MenuStyle.FOCUS) {
+            if (!focusListenerInstalled) {
+                focusListenerInstalled = true
+                menuScroll.viewTreeObserver.addOnScrollChangedListener { scheduleFocus() }
+            }
+            menuScroll.post { applyFocus() }
         }
     }
 
@@ -250,7 +337,7 @@ class MenuActivity : BaseActivity() {
     private fun toggleHidden() {
         hiddenExpanded = !hiddenExpanded
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
-        moreButton?.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
+        moreLabel?.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
         if (hiddenExpanded) {
             hiddenGroup.post {
                 if (!isFinishing && !isDestroyed) menuScroll.smoothScrollTo(0, hiddenGroup.top)
@@ -259,45 +346,338 @@ class MenuActivity : BaseActivity() {
     }
 
     /**
-     * 造一个菜单按钮。「退出」「继续播放」是动作项，不走 [killAndJump]（它要往页面栈里跳）。
+     * 造菜单里的一项，并按档位选长相。
      *
-     * @param hiddenItem 折叠区里的按钮：不接管动态/消息的未读文案刷新（那两个只能有一个实例）
+     * @param hiddenItem 折叠区里的项：不接管动态/消息的未读刷新（那两个只能有一个实例）
      */
-    private fun createButton(btn: String, hiddenItem: Boolean): MaterialButton {
-        val materialButton = menuRow(iconFor(btn))
-        when (btn) {
-            "login" -> materialButton.text = UiText.of("登录")
-            MenuConfig.EXIT -> materialButton.text = getString(R.string.btn_exit)
-            MenuConfig.RESUME -> materialButton.text = getString(R.string.player_queue_resume_last)
-            "dynamic" -> {
-                var btnText = btnNames[btn]!!.first
-                if (!hiddenItem) {
-                    dynamicButton = materialButton
-                    val updateNum = SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
-                    if (updateNum > 0) {
-                        btnText = "$btnText ($updateNum)"
-                    }
-                }
-                materialButton.text = btnText
-            }
-            "message" -> {
-                if (!hiddenItem) messageButton = materialButton
-                materialButton.text =
-                    messageLabel(SharedPreferencesUtil.getInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0))
-            }
-            else -> materialButton.text = btnNames[btn]?.first ?: btn
+    private fun createItem(key: String, hiddenItem: Boolean, style: String): MenuItem {
+        val base = initialLabel(key)
+        val item = when (style) {
+            MenuStyle.LINE, MenuStyle.FOCUS -> lineRow(key, base)
+            MenuStyle.GRID -> gridCell(key, base)
+            MenuStyle.CIRCLE -> circleCell(key, base)
+            else -> buttonRow(key, base)
         }
-        materialButton.setOnClickListener {
-            when {
-                btn == MenuConfig.EXIT -> exitAppCompletely()
-                btn == MenuConfig.RESUME -> {
-                    resumeIntent?.let { startActivity(it) }
-                    finish()
-                }
-                else -> killAndJump(btn)
-            }
+        if (!hiddenItem && (key == "dynamic" || key == "message")) {
+            if (key == "dynamic") dynamicItem = item else messageItem = item
+            val count = SharedPreferencesUtil.getInt(
+                if (key == "dynamic") SharedPreferencesUtil.DYNAMIC_UPDATE_NUM
+                else SharedPreferencesUtil.MESSAGE_UPDATE_NUM,
+                0
+            )
+            item.setUnread(count, unreadFormat)
         }
-        return materialButton
+        return item
+    }
+
+    /** 未读为 0 时这一项显示什么：「登录」「退出」「继续播放」是动作项，其余取 [btnNames]。 */
+    private fun initialLabel(key: String): String = when (key) {
+        "login" -> UiText.of("登录")
+        MenuConfig.EXIT -> getString(R.string.btn_exit)
+        MenuConfig.RESUME -> getString(R.string.player_queue_resume_last)
+        else -> btnNames[key]?.first ?: key
+    }
+
+    /** 点了一项：「退出」「继续播放」是动作，其余按菜单项跳页（[killAndJump]）。 */
+    private fun onMenuClick(key: String) {
+        when {
+            key == MenuConfig.EXIT -> exitAppCompletely()
+            key == MenuConfig.RESUME -> {
+                resumeIntent?.let { startActivity(it) }
+                finish()
+            }
+            else -> killAndJump(key)
+        }
+    }
+
+    /** 图标行 / 纯文字：还是原来那两种 MaterialButton，文案改由 [initialLabel] 给。 */
+    private fun buttonRow(key: String, base: String): MenuItem {
+        val button = menuRow(iconFor(key))
+        button.text = base
+        button.setOnClickListener { onMenuClick(key) }
+        return MenuItem(button, base, button)
+    }
+
+    /**
+     * 素列 / 聚焦的行：图标 + 文字 + 未读徽标。
+     *
+     * <p>用自造行而不是 MaterialButton：要的是行间那根 1px 细线（左边从 48dp 起）、整行按下的
+     * 13% 粉底——这两样都得落在行自己身上，按钮自带的 M3 底会把按下态盖住。高度由调用方给。
+     */
+    private fun lineRow(key: String, base: String): MenuItem {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(12), 0)
+            isClickable = true
+            isFocusable = true
+            background = pressable(dp(12), withAlpha(accentColor(), 0x21))
+        }
+        row.addView(iconView(key), LinearLayout.LayoutParams(dp(20), dp(20)))
+        val label = TextView(this).apply {
+            text = base
+            textSize = 15f
+            setTextColor(onSurface())
+            includeFontPadding = false
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        row.addView(
+            label,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12) }
+        )
+        val badge = unreadBadge()
+        row.addView(
+            badge,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18)).apply { marginStart = dp(6) }
+        )
+        row.setOnClickListener { onMenuClick(key) }
+        return MenuItem(row, base, label, badge)
+    }
+
+    /**
+     * 宫格的一格：36dp 圆角底 + 图标 + 下方 12sp 标签，未读徽标压在格的右上角。
+     *
+     * <p>格子本身是 FrameLayout（徽标要能压在内容上面），里面那层竖排 LinearLayout 才是居中的内容。
+     */
+    private fun gridCell(key: String, base: String): MenuItem {
+        val cell = FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            background = pressable(dp(13), withAlpha(accentColor(), 0x2E), baseColor = withAlpha(onSurface(), 0x00))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val well = FrameLayout(this).apply {
+            background = roundedRect(dp(13).toFloat(), withAlpha(onSurface(), 0x0C))
+            // 未读徽标要骑在圆角框的左上角上，越出去那半截不能被裁掉
+            clipChildren = false
+            clipToPadding = false
+        }
+        well.addView(iconView(key), FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER))
+        val badge = unreadBadge()
+        well.addView(
+            badge,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP or Gravity.START)
+                .apply {
+                    topMargin = -dp(5)
+                    marginStart = -dp(5)
+                }
+        )
+        content.addView(well, LinearLayout.LayoutParams(dp(36), dp(36)))
+        val label = TextView(this).apply {
+            text = base
+            textSize = 12f
+            setTextColor(withAlpha(onSurface(), 0xE0))
+            includeFontPadding = false
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        content.addView(
+            label,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(4) }
+        )
+        cell.addView(
+            content,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        cell.setOnClickListener { onMenuClick(key) }
+        return MenuItem(cell, base, label, badge)
+    }
+
+    /**
+     * 相切的圆：只有图标、没有文字；未读徽标贴在圆的右上。
+     *
+     * <p>圆径见 [circleDiameter]（方屏铺满宽度；圆屏还得让整块的外接圆进屏幕）。
+     * 相邻两圆之间**不留间距**——「相切」就是这个样式的全部意思。
+     */
+    private fun circleCell(key: String, base: String): MenuItem {
+        val diameter = circleDiameter()
+        val cell = FrameLayout(this).apply {
+            isClickable = true
+            isFocusable = true
+            // 没有文字，读屏只能靠这一句
+            contentDescription = base
+            background = pressable(
+                0, withAlpha(accentColor(), 0x2E), oval = true, baseColor = withAlpha(onSurface(), 0x0F)
+            )
+        }
+        val iconSize = (diameter * 0.3f).toInt()
+        cell.addView(iconView(key), FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER))
+        val inset = (diameter * 0.06f).toInt()
+        val badge = unreadBadge()
+        cell.addView(
+            badge,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP or Gravity.END)
+                .apply {
+                    topMargin = inset
+                    marginEnd = inset
+                }
+        )
+        cell.setOnClickListener { onMenuClick(key) }
+        return MenuItem(cell, base, null, badge)
+    }
+
+    /** 一行一项往下排（图标行 / 纯文字 / 素列 / 聚焦）；素列在行与行之间补一根细线。 */
+    private fun addStackedRows(parent: LinearLayout, keys: List<String>, style: String, hiddenItem: Boolean) {
+        keys.forEachIndexed { index, key ->
+            if (style == MenuStyle.LINE && index > 0) parent.addView(divider())
+            val item = createItem(key, hiddenItem, style)
+            val height = if (style == MenuStyle.LINE) dp(50) else dp(48)
+            parent.addView(
+                item.view,
+                if (style == MenuStyle.LINE || style == MenuStyle.FOCUS)
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            if (style == MenuStyle.FOCUS) focusRows.add(item.view)
+        }
+    }
+
+    /** 宫格：两列，一行一行往 [parent] 里塞（行内两格等宽）。 */
+    private fun addGridRows(parent: LinearLayout, keys: List<String>, hiddenItem: Boolean) {
+        var row: LinearLayout? = null
+        keys.forEachIndexed { index, key ->
+            if (index % 2 == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    // 不写宽度的话行会缩成 wrap_content，格子里的 weight 就分不到宽度
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                parent.addView(row)
+            }
+            val item = createItem(key, hiddenItem, MenuStyle.GRID)
+            row!!.addView(
+                item.view,
+                LinearLayout.LayoutParams(0, dp(60), 1f).apply {
+                    if (index % 2 == 1) marginStart = dp(8)
+                }
+            )
+        }
+    }
+
+    /** 相切：三列，行内三圆紧挨着排（左对齐，圆径已按屏宽算过）。 */
+    private fun addCircleRows(parent: LinearLayout, keys: List<String>, hiddenItem: Boolean) {
+        val diameter = circleDiameter()
+        var row: LinearLayout? = null
+        keys.forEachIndexed { index, key ->
+            if (index % 3 == 0) {
+                row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                parent.addView(row)
+            }
+            val item = createItem(key, hiddenItem, MenuStyle.CIRCLE)
+            row!!.addView(item.view, LinearLayout.LayoutParams(diameter, diameter))
+        }
+    }
+
+    /**
+     * 相切圆的圆径。
+     *
+     * <p>方屏就是「三等分整屏宽」，圆点铺满；圆屏还得让 3×3 这一整块的外接圆进得去：
+     * 外接圆半径 = (3d/2)·√2，要求它不超过屏幕半径，所以 d ≤ R/2.12——227dp 表盘上约 50dp，
+     * 再大四个角的圆就会被弧线切掉一块。
+     */
+    private fun circleDiameter(): Int {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        if (!isRoundScreen()) return width / 3
+        val radius = minOf(metrics.widthPixels, metrics.heightPixels) / 2f - dp(6)
+        return minOf(width / 3f, radius / 2.1213f).toInt()
+    }
+
+    /** 圆屏判定：真正圆屏（API 23+ 的 `Configuration.isScreenRound`），或者用户手动开了圆屏适配。 */
+    private fun isRoundScreen(): Boolean =
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound) ||
+                SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+
+    /**
+     * 给 [R.id.menu_layout] 配内边距。
+     *
+     * <p>相切要贴满宽度（圆与圆才真的相切），左右内边距归零、上下把 3×3 居中；
+     * 其余样式还原成 XML 里的那一套。
+     */
+    private fun applyMenuFrame(style: String) {
+        if (basePaddingTop < 0) {
+            basePaddingTop = menuLayout.paddingTop
+            basePaddingBottom = menuLayout.paddingBottom
+        }
+        if (style != MenuStyle.CIRCLE) {
+            val side = resources.getDimensionPixelSize(R.dimen.activity_padding_horizontal)
+            menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom)
+            return
+        }
+        val metrics = resources.displayMetrics
+        // 顶栏占掉一条，剩下的高度里把 3×3 这块居中
+        val content = metrics.heightPixels - dp(30)
+        val top = maxOf(dp(4), (content - circleDiameter() * 3) / 2)
+        menuLayout.setPadding(0, top, 0, 0)
+    }
+
+    /** 末尾的「更多 / 收起」：图标行/纯文字沿用原来的按钮，新样式做成一枚居中的小字行。 */
+    private fun createMoreRow(style: String): MenuItem {
+        val caption = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
+        if (style == MenuStyle.ICON || style == MenuStyle.TEXT) {
+            val button = menuRow(R.drawable.icon_menu)
+            button.text = caption
+            return MenuItem(button, caption, button)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            background = pressable(dp(12), withAlpha(accentColor(), 0x21))
+        }
+        val label = TextView(this).apply {
+            text = caption
+            textSize = 13f
+            setTextColor(onSurfaceVariant())
+            includeFontPadding = false
+        }
+        row.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return MenuItem(row, caption, label)
+    }
+
+    /** 自造行里的图标：按下时跟行一起变粉（duplicateParentState 让它跟上父控件的 pressed 态）。 */
+    private fun iconView(key: String): ImageView = ImageView(this).apply {
+        setImageResource(iconFor(key))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        isDuplicateParentStateEnabled = true
+        imageTintList = iconColors()
+    }
+
+    /**
+     * 未读徽标：粉底深字的数字胶囊，一位数是个小圆、两位数自己撑长，超过 99 由 [MenuItem.setUnread] 写成 99+。
+     */
+    private fun unreadBadge(): TextView = TextView(this).apply {
+        visibility = View.GONE
+        textSize = 12f
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        minWidth = dp(18)
+        setPadding(dp(4), 0, dp(4), 0)
+        background = roundedRect(dp(9).toFloat(), accentColor())
+        setTextColor(onPrimary())
+    }
+
+    /** 素列的行间分隔线：从图标右侧起、离右边 12dp，用 9% 的前景色（深浅主题各自跟）。 */
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(withAlpha(onSurface(), 0x17))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+            marginStart = dp(48)
+            marginEnd = dp(12)
+        }
     }
 
     /**
@@ -362,6 +742,122 @@ class MenuActivity : BaseActivity() {
      */
     private fun textRow(): MaterialButton = MaterialButton(this)
 
+    // ==================== 样式底与颜色 ====================
+
+    /**
+     * 一个能按下去的底：静止态是 [baseColor]（可以全透明），按下去浮一层 [ripple]。
+     *
+     * <p>颜色一律在代码里按主题属性取，不走 drawable XML：minSdk 19 的 KitKat 读不了 `?attr/` 颜色，
+     * 而深浅色和几套换肤主题都靠 colorOnSurface / colorPrimary 这些属性切换，这样写才跟得上。
+     */
+    private fun pressable(
+        radiusDp: Int,
+        ripple: Int,
+        oval: Boolean = false,
+        baseColor: Int = Color.TRANSPARENT
+    ): Drawable {
+        val content = roundedRect(radiusDp.toFloat(), baseColor, oval)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return content
+        val mask = roundedRect(radiusDp.toFloat(), Color.WHITE, oval)
+        return RippleDrawable(ColorStateList.valueOf(ripple), content, mask)
+    }
+
+    private fun roundedRect(radiusDp: Float, color: Int, oval: Boolean = false): GradientDrawable =
+        GradientDrawable().apply {
+            shape = if (oval) GradientDrawable.OVAL else GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp.toInt()).toFloat()
+            setColor(color)
+        }
+
+    /**
+     * 聚焦行的「选中卡片」：抬起一层底色 + 一圈强调色描边。
+     *
+     * <p>和别的底一样在代码里按主题属性取色，深浅色与换肤主题都能跟上；描边用 1dp，
+     * 再细就看不见、再粗会在手表的小屏上变成一道边。
+     */
+    private fun focusCard(): Drawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(18).toFloat()
+        setColor(withAlpha(onSurface(), 0x14))
+        setStroke(dp(1), withAlpha(accentColor(), 0x66))
+    }
+
+    private fun themeColor(attr: Int, fallback: Int): Int {
+        val array = obtainStyledAttributes(intArrayOf(attr))
+        val color = array.getColor(0, fallback)
+        array.recycle()
+        return color
+    }
+
+    /** 正文色。 */
+    private fun onSurface(): Int =
+        themeColor(com.google.android.material.R.attr.colorOnSurface, 0xFFF0E8EC.toInt())
+
+    /** 次级色：图标静止态、行间细线、「更多」的文字都用它。 */
+    private fun onSurfaceVariant(): Int =
+        themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFB0A0AA.toInt())
+
+    /** 主题强调色：按下态与未读徽标的底色。 */
+    private fun accentColor(): Int =
+        themeColor(com.google.android.material.R.attr.colorPrimary, 0xFFFF6699.toInt())
+
+    /** 强调色上面的字（徽标里的数字）。 */
+    private fun onPrimary(): Int =
+        themeColor(com.google.android.material.R.attr.colorOnPrimary, 0xFF2A0713.toInt())
+
+    /** 图标的两档色：常态是次级色，按下跟着主题强调色走。 */
+    private fun iconColors(): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+        intArrayOf(accentColor(), onSurfaceVariant())
+    )
+
+    private fun withAlpha(color: Int, alpha: Int): Int = ColorUtils.setAlphaComponent(color, alpha)
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    // ==================== 聚焦样式 ====================
+
+    /** 滚动停下再算焦点：表冠是一格一格滚的，滚动途中一路算会抖。 */
+    private fun scheduleFocus() {
+        menuScroll.removeCallbacks(focusUpdater)
+        menuScroll.postDelayed(focusUpdater, 90)
+    }
+
+    /**
+     * 聚焦：离滚动区中线最近的那一行放大、其余缩小淡出。
+     *
+     * <p>**只改变换、不重排**——重排会让整串行在滚动时跳位；变换是画的时候套一层矩阵，
+     * 滚动位置不受影响。和 [com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect] 抢的是
+     * 同一批属性（scaleX/scaleY/alpha），所以两边都按「停下之后再动」的节奏来。
+     */
+    private fun applyFocus() {
+        if (isFinishing || isDestroyed || focusRows.isEmpty()) return
+        val middle = menuScroll.height / 2f
+        var best: View? = null
+        var bestDistance = Float.MAX_VALUE
+        for (row in focusRows) {
+            val distance = abs(row.top + row.height / 2f - menuScroll.scrollY - middle)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = row
+            }
+        }
+        if (best != null && best === focusedRow) return
+        focusedRow = best
+        for (row in focusRows) {
+            val focused = row === best
+            // 选中那行换成卡片底，其余退回只有涟漪的透明底
+            row.background = if (focused) focusCard() else pressable(dp(18), withAlpha(accentColor(), 0x21))
+            row.animate()
+                // 只往竖向放大：横向放大 1.1 倍就会顶出圆屏的弧线，卡片两边被切掉
+                .scaleX(if (focused) 1f else 0.94f)
+                .scaleY(if (focused) 1.14f else 0.94f)
+                .alpha(if (focused) 1f else 0.5f)
+                .setDuration(140)
+                .start()
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         Log.e("debug", "MenuActivity onStart in: ${System.currentTimeMillis() - time}")
@@ -375,15 +871,10 @@ class MenuActivity : BaseActivity() {
         // 「拖完回到菜单顺序没变」。所以每次回到前台都无条件按存档重排一次——
         // 按钮总共十几枚 MaterialButton，重排的开销可以忽略，胜过任何「指纹比对」的判据缺口。
         buildMenu()
-        if (dynamicButton != null) {
-            var btnText = btnNames["dynamic"]!!.first
-            val updateNum = SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
-            if (updateNum > 0) {
-                btnText = "$btnText ($updateNum)"
-            }
-            dynamicButton!!.text = btnText
-        }
-        if (messageButton != null) {
+        // 未读数在 buildMenu 里已经按存档画过一遍；这里补的是「刚从动态页/消息页回来、那边刚清零」
+        // 这种情况——建菜单那会儿读的也可能是新值，但动态页返回不走重建，重读一次最省心。
+        updateDynamicButtonText()
+        if (messageItem != null) {
             updateMessageButtonText()
         }
         // 未读提示（E）：回到菜单时做一次性的增量刷新——先把 SP 里的值画上（同步、无闪烁），
@@ -398,17 +889,16 @@ class MenuActivity : BaseActivity() {
         super.onPause()
     }
 
-    /** 「消息」按钮的文案：无未读时是按钮名，有未读时是「消息 (3)」。 */
-    private fun messageLabel(count: Int): String = MessageUnreadRefresh.formatCountLabel(
-        btnNames["message"]!!.first,
-        count,
-        getString(R.string.social_menu_unread_label)
-    )
+    /** 把未读数画到「动态」上（图标行/纯文字是「动态 (3)」，素列/宫格/相切是行尾的数字徽标）。 */
+    private fun updateDynamicButtonText() {
+        if (isFinishing || isDestroyed) return
+        dynamicItem?.setUnread(SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0), unreadFormat)
+    }
 
-    /** 把未读数画到按钮上。异步回调进来时页面可能已经在收尾，先判活再写 View。 */
+    /** 把未读数画到「消息」上。异步回调进来时页面可能已经在收尾，先判活再写 View。 */
     private fun applyMessageButtonText(count: Int) {
         if (isFinishing || isDestroyed) return
-        messageButton?.text = messageLabel(count)
+        messageItem?.setUnread(count, unreadFormat)
     }
 
     /** 按 SP 里当前的未读数刷新按钮文案（进消息页会清零，所以返回菜单要重读）。 */
