@@ -554,6 +554,12 @@
             android:exported="false"
             android:label="@string/pagename_watch_report"
             android:screenOrientation="locked" />
+        <!-- 26.12.06：观看时段页（观看报告的分桶图表页），从时长页进入 -->
+        <activity
+            android:name=".activity.user.WatchTimeActivity"
+            android:exported="false"
+            android:label="@string/pagename_watch_time"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.user.LoginRecordActivity"
             android:exported="false"

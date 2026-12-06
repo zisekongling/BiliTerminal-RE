@@ -1949,6 +1949,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **单次位置差要封顶**：会话累计用 `WatchReportPolicy.deltaSeconds`（上限 60 秒）。播放页每 15 秒（番剧 5 秒）上报一次，正常差值就是间隔本身；不封顶的话用户拖一次进度条就凭空多出几分钟观看时长。往回拖算 0、不算负。
 - **合并口径是「本地优先、按 (身份, 天) 去重」**：`WatchReport.merge(local, history, offsetMs)` 先收本地全部，历史只补本地没有的同一视频同一天。身份取 `bvid → aid → 标题` 三级回退（`WatchRecord.identity`），天按**本地时区**的 `floorDiv(atMs + offset, 86400000)` 算——设备时钟被拨到 1970 之前时截断除法会把同一天算错，必须用 `Math.floorDiv`。
 - **时钟被拨快的记录归到今天**：`summarize` 里 `day.coerceAtMost(todayDay)`，否则「未来」的记录会从今日/本周/本月三个窗口里同时漏掉。
+- **两页拆分（26.12.06）**：`WatchReportActivity`（时长页：时长 / 条数、完播、UP Top、推荐画像）与 `WatchTimeActivity`（时段页：分桶图表）都继承 `WatchReportBaseActivity`。基类只做取数（本机会话日志 + 历史补档）、区间切换、算出 `Summary` 再调子类的 `render(summary)`；两个布局都 include `watch_range_bar.xml`，基类里 `findViewById` 对两者都成立。两页互跳用 `startActivity`，区间选择共用存档键 `watch_report_range`，在一页切了另一页跟着变。
+- **图表分桶跟区间走，不是固定 24 格钟点**：`Range` 带 `bucketCount` / `bucketHours`（24 小时 24 格每格 1 小时、7 天 7 格 / 30 天 30 格每格 1 天）。`bucketIndex(atMs, nowMs)` 按「距现在多久」算格子并夹到 `[0, bucketCount-1]`（时钟被拨快到未来时夹到最后一格）。`summarize` 产 `buckets: List<Int>` 而不是 `hourly`；`offsetMs` 已不参与分桶，但保留在签名里不破坏调用方。30 格在手表窄屏上每格只有几像素，柱条之间不再留 gap。
 - **区间是滚动窗口，且换档不重新联网**：`WatchReport.Range`（24 小时 / 7 天 / 30 天）按 `nowMs - windowMs` 取窗口，不是自然日 / 自然周；24 小时因此跨零点仍连续。合并后的记录留在页面的 `mergedRecords` 里，换档只重算 `summarize`（纯内存），**不重新拉历史**。选择存 `watch_report_range`，值存**枚举名**而不是序号——以后插入新档位时序号会整体错位，把用户的选择悄悄变成另一档；`Range.of` 对空值 / 不认识的值一律回落 `DEFAULT`（7 天）。
 - **区间条用现成的 `SegmentedBarStyle`**：`applyTrack(bar)` 画玻璃轨道、`applyItem(item, selected)` 刷选中态、`installDrag(bar)` 给整条按住横扫切档，与筛选条 / 排序条同一套手感。三格顺序必须与 `RANGE_ORDER` 一致（按 `childIndex` 刷选中态），布局里加一格忘了同步就会选错档。
 - **某一档为空时区间条不能跟着藏**：空态只隐藏数字卡与各明细区，`watch_range_bar` 要保持可见，否则用户选了 24 小时而当天没看，就再也没法切回 30 天。

@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.widget.ListView
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.Nullable
@@ -481,6 +482,74 @@ open class BaseActivity : AppCompatActivity() {
         }
         // 顶栏高度是独立设置项（默认 0 = 跟随内容），开没开圆屏都要跑
         applyTopbarHeight()
+        // 方屏下把标题（含返回箭头）整体居中；圆屏模式 setRound 上面已经排成
+        // 「时钟在上、标题在下」的居中版式，这里不重复干预
+        centerTopbarTitle(!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false))
+    }
+
+    /**
+     * 把顶栏标题（`@id/pageName`，含 `drawableStart` 的返回 / 向上箭头）整体水平居中。
+     *
+     * <h3>为什么集中在这里做</h3>
+     * 53 份布局都有 pageName，写法分两派（`match_parent + toStartOf(clock)` 与
+     * `wrap_content + toStartOf(clock)`），逐个改布局既容易漏又会在下次新增页面时复发。
+     * 这里在 `setRound()` 末尾统一改 LayoutParams：普通布局在 `onStart` 走到，
+     * asyncInflate 的页面在 inflate 回调里也会补走一次（见 [asyncInflate]）。
+     *
+     * <h3>三条不变量</h3>
+     * 1. 只改 RelativeLayout 的子 View。顶栏现在都是 RelativeLayout；万一将来嵌套了别的容器，
+     *    给 LinearLayout 的子 View 塞 RelativeLayout.LayoutParams 会在 measure 阶段 ClassCastException
+     *    （线上崩溃 #68 的成因），所以这里按真实父容器判型，拿不到就安静跳过。
+     * 2. **清掉 `toStartOf(clock)`**：原来标题靠这条规则给右侧时钟让位，留着就没法相对父容器居中。
+     * 3. **时钟留在最右、标题缩字让路**：标题宽度限制为「父宽 - 2×侧边距」，并给右侧预留时钟宽度，
+     *    用 [TextViewCompat] 自动缩字（与下载列表同一套写法），长标题不会压到时钟 / 订阅胶囊。
+     *
+     * 圆屏模式（[center] = false）时主动摘掉上次可能加过的居中规则：设置里切回圆屏不必重启。
+     */
+    private fun centerTopbarTitle(center: Boolean) {
+        val pagename = findViewById<TextView>(R.id.pageName) ?: return
+        val parent = pagename.parent as? RelativeLayout ?: return
+        val params = pagename.layoutParams as? RelativeLayout.LayoutParams ?: return
+
+        val rules = params.getRules()
+        val wasCentered = rules.size > RelativeLayout.CENTER_HORIZONTAL && rules[RelativeLayout.CENTER_HORIZONTAL] != 0
+        if (!center) {
+            if (wasCentered) {
+                params.removeRule(RelativeLayout.CENTER_HORIZONTAL)
+                params.width = ViewGroup.LayoutParams.MATCH_PARENT
+                pagename.layoutParams = params
+            }
+            return
+        }
+        if (wasCentered) return // 避免每页 onStart 都白触发一次重布局
+
+        // 清掉给时钟让位的规则，改为相对整条顶栏居中
+        params.removeRule(RelativeLayout.START_OF)
+        params.removeRule(RelativeLayout.LEFT_OF)
+        params.removeRule(RelativeLayout.ALIGN_PARENT_START)
+        params.removeRule(RelativeLayout.ALIGN_PARENT_LEFT)
+        params.addRule(RelativeLayout.CENTER_HORIZONTAL)
+
+        val side = ToolsUtil.dp2px(TOPBAR_TITLE_SIDE_DP.toFloat())
+        // 标题居中后仍要给右侧时钟 / 订阅胶囊留位置：可用宽度 = 屏宽 - 两端各一份预留。
+        // 不能用 parent.width：setRound() 在 measure 之前就跑了，那会儿它还是 0，
+        // 拿 0 算会把 maxWidth 压成 1dp，标题直接消失。
+        val availableWidth = Math.max(1, window_width - side * 2)
+        params.width = ViewGroup.LayoutParams.WRAP_CONTENT
+        pagename.layoutParams = params
+        pagename.maxWidth = availableWidth
+
+        // 长标题自动缩字（保留原来的字号上限，缩到 10sp 为止），单行省略
+        pagename.maxLines = 1
+        pagename.ellipsize = TextUtils.TruncateAt.END
+        val originalSp = pagename.textSize / resources.displayMetrics.scaledDensity
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            pagename,
+            TOPBAR_TITLE_MIN_SP,
+            originalSp.toInt().coerceAtLeast(TOPBAR_TITLE_MIN_SP),
+            1,
+            TextViewCompat.AUTO_SIZE_TEXT_TYPE_UNIFORM
+        )
     }
 
     /**
@@ -983,6 +1052,17 @@ open class BaseActivity : AppCompatActivity() {
 
         /** 顶栏伪装延迟装载的重试间隔（毫秒）。 */
         const val DISGUISE_INSTALL_RETRY_MS = 50L
+
+        /**
+         * 标题水平居中时两端各预留的宽度（dp）。
+         *
+         * 右侧必须给时钟 / 订阅胶囊留位置（它们在最右），左侧对称留同样的宽度，
+         * 标题才真的落在屏幕正中；预留不足会让长标题压住时钟。
+         */
+        const val TOPBAR_TITLE_SIDE_DP = 68
+
+        /** 标题自动缩字的下限（sp），再小手表上就读不清了。 */
+        const val TOPBAR_TITLE_MIN_SP = 10
 
         /**
          * 同页既有全屏教程、又有页面滑动提示时，提示的首次尝试延迟（毫秒）。

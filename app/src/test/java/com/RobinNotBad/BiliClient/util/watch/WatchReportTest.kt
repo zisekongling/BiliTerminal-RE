@@ -267,17 +267,51 @@ class WatchReportTest {
     }
 
     @Test
-    fun summarize_hourlyBuckets() {
+    fun buckets_24hHas24HourlyCellsOldestFirst() {
+        val nowMs = base
+        // 23 小时前 → 第 0 格；1 小时前 → 第 22 格；现在 → 第 23 格
         val records = listOf(
-            rec(0L, hour = 9, seconds = 60L),
-            rec(0L, hour = 9, seconds = 60L),
-            rec(0L, hour = 21, seconds = 60L)
+            WatchRecord(nowMs - 23L * 3_600_000L, 60L, 0L, 0L, "", 0L, "", false, false),
+            WatchRecord(nowMs - 1L * 3_600_000L, 60L, 0L, 0L, "", 0L, "", false, false),
+            WatchRecord(nowMs, 60L, 0L, 0L, "", 0L, "", false, false)
         )
-        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
-        assertEquals(24, summary.hourly.size)
-        assertEquals(2, summary.hourly[9])
-        assertEquals(1, summary.hourly[21])
-        assertEquals(0, summary.hourly[0])
+        val summary = WatchReport.summarize(records, nowMs, 0L, WatchReport.Range.LAST_24_HOURS)
+        assertEquals(24, summary.buckets.size)
+        assertEquals(1, summary.buckets[0].count)
+        assertEquals(60L, summary.buckets[0].seconds)
+        assertEquals(1, summary.buckets[22].count)
+        assertEquals(1, summary.buckets[23].count)
+        assertTrue(summary.buckets[12].isEmpty)
+    }
+
+    @Test
+    fun buckets_7dHas7DailyCellsAnd30dHas30() {
+        val nowMs = base
+        val records = listOf(
+            WatchRecord(nowMs - 6L * 24L * 3_600_000L, 60L, 0L, 0L, "", 0L, "", false, false), // 6 天前 → 第 0 格
+            WatchRecord(nowMs - 3L * 24L * 3_600_000L, 60L, 0L, 0L, "", 0L, "", false, false), // 3 天前 → 第 3 格
+            WatchRecord(nowMs, 60L, 0L, 0L, "", 0L, "", false, false)                              // 今天 → 最后一格
+        )
+        val week = WatchReport.summarize(records, nowMs, 0L, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(7, week.buckets.size)
+        assertEquals(1, week.buckets[0].count)
+        assertEquals(60L, week.buckets[0].seconds)
+        assertEquals(1, week.buckets[3].count)
+        assertEquals(1, week.buckets[6].count)
+
+        val month = WatchReport.summarize(records, nowMs, 0L, WatchReport.Range.LAST_30_DAYS)
+        assertEquals(30, month.buckets.size)
+        assertEquals(1, month.buckets[23].count) // 6 天前：29 - 144/24 = 23
+        assertEquals(1, month.buckets[26].count) // 3 天前：29 - 72/24 = 26
+        assertEquals(1, month.buckets[29].count) // 今天
+    }
+
+    @Test
+    fun bucketIndex_clampsFutureRecordIntoLastCell() {
+        val nowMs = base
+        // 设备时钟被拨快：atMs > nowMs，ageHours 为负，必须夹到最后一格而不是越界
+        assertEquals(6, WatchReport.Range.LAST_7_DAYS.bucketIndex(nowMs + 3_600_000L, nowMs))
+        assertEquals(23, WatchReport.Range.LAST_24_HOURS.bucketIndex(nowMs + 3_600_000L, nowMs))
     }
 
     @Test
@@ -335,7 +369,7 @@ class WatchReportTest {
         assertTrue(summary.isEmpty)
         assertEquals(0, summary.total)
         assertEquals(0L, summary.seconds)
-        assertEquals(24, summary.hourly.size)
+        assertEquals(30, summary.buckets.size)
         assertTrue(summary.topUps.isEmpty())
         assertEquals(0, summary.judgedCount)
         assertEquals(WatchReport.Range.LAST_30_DAYS, summary.range)

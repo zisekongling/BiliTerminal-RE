@@ -21,14 +21,36 @@ object WatchReport {
      *
      * @param hours 往前推多少小时
      */
-    enum class Range(val hours: Long) {
-        LAST_24_HOURS(24L),
-        LAST_7_DAYS(24L * 7L),
-        LAST_30_DAYS(24L * 30L);
+    enum class Range(val hours: Long, val bucketCount: Int) {
+        /** 24 格，每格 1 小时。 */
+        LAST_24_HOURS(24L, 24),
+
+        /** 7 格，每格 1 天。 */
+        LAST_7_DAYS(24L * 7L, 7),
+
+        /** 30 格，每格 1 天。 */
+        LAST_30_DAYS(24L * 30L, 30);
 
         /** 窗口长度（毫秒）。 */
         val windowMs: Long
             get() = hours * 3_600_000L
+
+        /** 每格覆盖的小时数。 */
+        val bucketHours: Long
+            get() = hours / bucketCount
+
+        /**
+         * 一条记录落在本区间的哪一格（0-based）。
+         *
+         * 用「距窗口起点的小时数」算，不是 `atMs % 24h`：
+         * 7 天 / 30 天档的格子是「从最早那天数起」，换成钟点（0~23）就没法体现"哪一天"。
+         * 越界（时钟被拨快到未来）夹到最后一格。
+         */
+        fun bucketIndex(atMs: Long, nowMs: Long): Int {
+            val ageHours = (nowMs - atMs) / 3_600_000L
+            val index = (bucketCount - 1L) - (ageHours / bucketHours)
+            return index.coerceIn(0L, (bucketCount - 1L).toLong()).toInt()
+        }
 
         companion object {
 
@@ -68,12 +90,17 @@ object WatchReport {
         )
     }
 
+    /** 一个分桶（某个小时 / 某一天）的统计。 */
+    data class BucketStat(val count: Int, val seconds: Long) {
+        val isEmpty: Boolean get() = count == 0 && seconds <= 0L
+    }
+
     /**
      * 一次汇总的结果，全部限定在 [range] 这个窗口内。
      *
      * @param total        窗口内的观看条数
      * @param seconds      窗口内的观看秒数
-     * @param hourly       24 个格子的观看条数（按本地钟点）
+     * @param buckets      每个格子的统计：24 小时档每小时一格，7 天 / 30 天档每天一格
      * @param topUps       最常看的 UP（按条数降序、同条数按时长降序）
      * @param finishedCount 看完的条数
      * @param quitCount    秒退的条数
@@ -85,7 +112,7 @@ object WatchReport {
         val range: Range,
         val total: Int,
         val seconds: Long,
-        val hourly: List<Int>,
+        val buckets: List<BucketStat>,
         val topUps: List<UpStat>,
         val finishedCount: Int,
         val quitCount: Int,
@@ -130,7 +157,8 @@ object WatchReport {
      * 按 [range] 汇总。
      *
      * @param nowMs    当前时刻
-     * @param offsetMs 本地时区偏移（毫秒），只影响「时段」归到哪个钟点
+     * @param offsetMs 本地时区偏移（毫秒）；分桶改按「距现在多久」算后实际不再用到，
+     *                 保留在签名里是为了不破坏调用方，日后若要按自然日分桶可以接回来
      * @param topN     最多列几个 UP
      */
     fun summarize(
@@ -144,7 +172,9 @@ object WatchReport {
 
         var seconds = 0L
         var count = 0
-        val hourly = IntArray(24)
+        // 每格同时记条数与秒数：时段页要画「看了多久」的横条并写出具体时长，不能只给条数
+        val bucketCounts = IntArray(range.bucketCount)
+        val bucketSeconds = LongArray(range.bucketCount)
         val upCounts = HashMap<Long, Int>()
         val upSeconds = HashMap<Long, Long>()
         var finishedCount = 0
@@ -162,7 +192,9 @@ object WatchReport {
             seconds += itemSeconds
             count++
 
-            hourly[WatchReportPolicy.hourOf(record.atMs, offsetMs)]++
+            val index = range.bucketIndex(record.atMs, nowMs)
+            bucketCounts[index]++
+            bucketSeconds[index] += itemSeconds
 
             if (record.upMid > 0L) {
                 upCounts[record.upMid] = (upCounts[record.upMid] ?: 0) + 1
@@ -192,7 +224,7 @@ object WatchReport {
             range = range,
             total = count,
             seconds = seconds,
-            hourly = hourly.toList(),
+            buckets = bucketCounts.indices.map { BucketStat(bucketCounts[it], bucketSeconds[it]) },
             topUps = topUps,
             finishedCount = finishedCount,
             quitCount = quitCount,

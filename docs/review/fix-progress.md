@@ -18,6 +18,24 @@
 
 ## 1. 当前版本状态
 
+- **26.12.06 观看时段页改成逐行列表（改动，用户发截图「这样一点也不直观，不知道这个页面要表达什么」「很难知道具体是看了多久」）**：柱状图只有条数、没有时长与日期标签，手表小屏上「只有一个粉块、其他淡得看不见」。`WatchReport.BucketStat(count, seconds)` 让每格同时记条数与观看秒数（`Summary.buckets` 从 `List<Int>` 改成 `List<BucketStat>`），`WatchTimeActivity` 改成一行一格：左日期/钟点（24 小时档「14 时」、天档「12-05」/「今天」）+ 中横条（长度按这一格秒数 / 全局最大秒数）+ 右「X 小时 Y 分 · N 条」（没看的写「没看」）；顶部加「这段时间共看了 X 小时 Y 分」。单测的 buckets 断言改成查 `.count` / `.seconds` / `.isEmpty`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain --no-parallel --max-workers=2` → **BUILD SUCCESSFUL in 3m 6s**，单测 **3857 例 / 0 失败 / 0 错误**，两个 universal 包重出。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BW 补充验法——每行时长文字与横条长度是否对得上、7 天/30 天档的日期标签是否正确、30 行滚动是否顺、总时长卡是否一眼可读。
+
+- **26.12.06 观看报告拆成「观看时长 / 观看时段」两页 + 图表分桶跟区间走（改动，用户原话「不应该是改成7天或30天之后，图表的每一格都是按照天数吗」→「改成观看时长和观看时段两个页面」）**：
+  - **两页拆分**：`WatchReportBaseActivity` 收拢取数（本机会话日志 + 历史补档）、区间切换、汇总，子类只实现 `render(summary)` / `hideDetails()`。`WatchReportActivity`（时长页：时长 / 条数、完播、番剧占比、UP Top、推荐画像）与 `WatchTimeActivity`（时段页：分桶图表）都 include `watch_range_bar.xml`，互跳用 `startActivity`，区间存档键共用（一页切了另一页跟着变）。
+  - **图表分桶按区间走**：`Range` 加 `bucketCount` + `bucketHours`；24 小时 = 24 格（每格 1 小时）、7 天 = 7 格 / 30 天 = 30 格（每格 1 天）。`bucketIndex` 按「距现在多久」算并夹到 `[0, bucketCount-1]`，时钟拨快到未来时归最后一格。`Summary.hourly` 改名 `buckets`。**之前固定画 24 根钟点柱是错的**：用户点 30 天后那行仍写「0 点 → 23 点」，看着像没切换——其实是图表粒度没跟档位变，这次一并修掉。
+  - **清单**：`WatchTimeActivity` 主清单 `exported="false"` + `screenOrientation="locked"`，debug 清单补 `exported=true` + `DUMP`（漏了 `DebugActivityExportTest` 直接红）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain --no-parallel --max-workers=2` → **BUILD SUCCESSFUL in 34s**，单测 **3857 用例 / 0 失败 / 0 错误**（本轮把 `buckets_7dHas7DailyCellsAnd30dHas30` 的格号期望按公式重算：3 天前在 30 天档是第 26 格而不是 27）。两个 universal 包重出。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BW——①时长页与时段页互跳入口在、区间选择共用；②时段页切 24 小时出 24 格（每格 1 小时）、切 7 天出 7 格 / 30 天出 30 格（每格 1 天），从左到右由早到今天；③30 格在方屏上不会细到看不清；④时长页不再有图表、时段页不再有时长/UP/画像。
+
+- **26.12.06 所有页面顶栏标题（含返回箭头）整体居中（改动，用户原话「所有页面那个顶部的按钮由左边改为居中」→ 澄清后确认是「所有页面顶栏都居中」+「箭头和文字整体居中」+「时钟留在右边，标题缩字避免重叠」）**：
+  - **集中在一处改，不动 53 份布局**：`BaseActivity.centerTopbarTitle()` 在 `setRound()` 末尾调用；普通页面走 `onStart`、asyncInflate 页面走 inflate 回调里那次 `setRound()`，两条链路都覆盖。布局里 `@id/pageName` 共 53 处，写法分「`match_parent + toStartOf(clock)`」与「`wrap_content + toStartOf(clock)`」两派，逐个改既漏又会在新增页面时复发。
+  - **三条不变量**：① 只处理 `RelativeLayout.LayoutParams` 的子 View，拿不到就安静跳过——给别的容器塞 RelativeLayout 参数会在 measure 阶段 ClassCastException（线上 #68 的成因）；② 清掉 `START_OF/LEFT_OF(clock)` 与 `ALIGN_PARENT_START/LEFT`，改加 `CENTER_HORIZONTAL`，否则给时钟让位的规则会顶掉居中；③ 可用宽度按 `window_width - 2×68dp` 算（**不能用 `parent.width`**：`setRound()` 在 measure 之前跑，那时它还是 0，会把 `maxWidth` 压成 1dp 让标题消失），`pagename.maxWidth` 限宽 + `TextViewCompat` 自动缩字（10sp 下限，沿用下载列表那套写法），长标题缩字而不压到右侧时钟 / 订阅胶囊。
+  - **圆屏不干预**：圆屏模式 `setRound()` 本来就排成「时钟在上、标题在下」的居中版式，`centerTopbarTitle(false)` 只摘掉上次可能加过的居中规则、把宽度还原 `MATCH_PARENT`，不必重启就能在设置里来回切。53 份布局里没有任何 pageName 在 XML 带 `CENTER_HORIZONTAL`（只有播放器与首页时钟有），所以 `wasCentered` 标志不会误判。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain --no-parallel --max-workers=2` → **BUILD SUCCESSFUL in 1m 56s**，单测 **3855 用例 / 0 失败 / 0 错误**，两个 flavor 的 universal 包重出。中途快筛 `:app:compileStandardDebugKotlin` 报过两处编译错（`dp2px` 要 Float、`LayoutParams.maxWidth` 不存在），改 `dp2px(68f)` 与 `pagename.maxWidth` 后过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §BX——①主菜单页顶栏那行带 ↑ 的「菜单」是否真的整体居中；②返回页的 ← 箭头是否跟着标题一起居中；③右上角时钟是否仍在原位、长标题缩字后有没有压到时钟；④收藏夹 / 合集详情顶栏的「订阅」胶囊有没有和居中标题重叠；⑤圆屏模式下是否保持原来的「时钟在上、标题在下」（没被这次改动带歪）；⑥设置里圆屏开关来回切一次，方屏居中/圆屏原版式都能恢复；⑦300×300 方屏与 466×466 圆屏各看一遍，最长标题（如「播放器界面设置」）不折行、不出屏。
+
 - **26.12.06 观看报告（新功能，用户原话「看看这个项目，你觉得还有什么功能可以添加」→ 在我给的方向清单里选了「观看报告看板」，随后两题澄清卡里选定「混合：本地日志 + 历史接口补档」与「六项指标全要」）**：
   - **口径（用户拍板 2 条）**：① 数据源 = 本地会话日志（真实时长、不依赖登录）+ 历史接口补档（一装就有内容）；② 指标六项全做——今日/本周/本月时长与条数、观看时段分布、最常看的 UP Top10、完播率/秒退率、番剧 vs 投稿占比、当前推荐画像（偏好 UP / 已屏蔽）。页面底部写明「历史补档的时长取『看到第几秒』，可能偏大；所有统计只在本机算，不上传」。
   - **纯函数层（新增 `util/watch/`，全部可 JVM 单测）**：`WatchRecord`（一条记录 + `identity` 三级回退 `bvid → aid → 标题`）、`WatchReportPolicy`（`deltaSeconds` / `dayIndex` / `hourOf` / `isFinished` / `isQuitEarly` / `splitDuration`）、`WatchSessionState` + `advanceSession`（一场观看的累计状态机）、`WatchReport`（`merge` 合并两来源、`summarize` 汇总）、`WatchLogCodec`（JSON 编解码）。
