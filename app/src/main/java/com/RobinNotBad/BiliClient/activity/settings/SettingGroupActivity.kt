@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
@@ -1148,6 +1149,14 @@ class SettingGroupActivity : RefreshListActivity() {
 
         title("播放器兼容")
         switch("播放器旋屏兼容方案", getString(R.string.desc_player_rotate_software), SettingsKeys.DEV_PLAYER_ROTATE_SOFTWARE, false)
+        // 4.x 的纹理最近邻采样对策：只在 5.0 以下 + TextureView 时生效（判定在 TextureFilterPolicy）。
+        // 默认值随系统版本走：4.x 默认开（这台机器一定画糊），5.0 起默认关（系统本来就做线性过滤）。
+        switch(
+            "纹理线性过滤",
+            getString(R.string.desc_player_texture_linear_filter),
+            SettingsKeys.PLAYER_TEXTURE_LINEAR_FILTER,
+            TextureFilterPolicy.defaultEnabled(Build.VERSION.SDK_INT)
+        )
         switch("显示视频分段", getString(R.string.desc_player_viewpoints), SettingsKeys.PLAYER_SHOW_VIEWPOINTS, true)
         switch("系统媒体控件", getString(R.string.setting_lab_media_session), SharedPreferencesUtil.PLAYER_MEDIA_SESSION_ENABLE, false)
         switch("互动视频调试", getString(R.string.desc_player_interaction_debug), SettingsKeys.PLAYER_INTERACTION_DEBUG, false)

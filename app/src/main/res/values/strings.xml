@@ -1096,6 +1096,7 @@
     <string name="desc_player_rotate_software">在极少数手表上（如小米手表），系统旋屏存在显示不全的问题。打开此开关，播放器将会使用软件旋屏方法。</string>
     <string name="desc_player_viewpoints">显示视频的章节看点信息，可快速跳转到指定章节</string>
     <string name="desc_player_interaction_debug">在互动视频播放时，在左侧倍速按钮上方显示调试按钮，可以查看和修改互动视频的变量</string>
+    <string name="desc_player_texture_linear_filter">Android 4.4 上视频用 TextureView 显示时画面会发糊：系统的纹理绘制到 5.0 才开始自动做线性过滤，4.4 走最近邻采样。打开此开关后画面会被放大万分之一，迫使系统改用线性过滤，代价是四边各裁掉约 0.005% 的画面。4.4 及以下默认打开，5.0 及以上默认关闭（在这些版本上开关无效）。</string>
 
     <!-- ===== 更新与下载（12.4 文案迁移：一批） ===== -->
     <string name="pagename_update_check">检查更新</string>

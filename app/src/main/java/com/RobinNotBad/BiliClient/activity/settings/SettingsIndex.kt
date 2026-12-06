@@ -440,6 +440,11 @@ object SettingsIndex {
             "缓存页文件夹入口",
             text(R.string.settingtext_settingsindex_093)
         ) { a -> openGroup(a, "lab", groupLab, "缓存页文件夹入口") }
+        // 「纹理线性过滤」（26.12.06 补收录）：同上，页内是尚未进 strings.xml 的字面量，必须用同一字面量当匹配键。
+        list += Entry(
+            "纹理线性过滤",
+            text(R.string.desc_player_texture_linear_filter)
+        ) { a -> openGroup(a, "lab", groupLab, "纹理线性过滤") }
         // 注：圆屏列表 / 弹窗按钮并排 / 弹窗标题跑马灯 / 卡片显示时长 / 表情动图 这五项已随
         // 「界面与外观」重做并入 AppearanceTree（layout_size 的 round_list、details 的 dialog_row /
         // dialog_marquee / card_duration / emote），由 appearanceEntries() 派生，这里不再硬编码。

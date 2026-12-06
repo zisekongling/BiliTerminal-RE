@@ -2625,6 +2625,17 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **教训**：同一份 meta 有**两种读法**——「页目录」用于续播进度、画质（`LocalCacheScanner`、`LocalDurationStore`、`LocalPageChooseActivity`），「条目目录」用于详情跳转、弹幕、切换分辨率。以后新增读 meta 的入口，先问自己是「要这一页」还是「要这一部」；`readMeta` 的空对象兜底是静默的，读错层级不会报错，只会表现为「功能莫名其妙不可用」。
 - **剩余边界**：条目与分 P 目录**都没有** meta 的旧缓存仍为 aid=0（下载任务表 `aid` 列还在，本轮未做 DB 兜底）；`VideoMetaManager.updateVideoIds()` / `updateQuality()` 用 `FileUtil.getVideoDownloadPath() + 目录名` 拼路径、目录不在就静默 return，外置卷或改过根的缓存写不进去——这两个函数目前**零调用**，将来要用得先改成按真实目录写。
 
+### 7.99 4.4 的 TextureView 画面发糊：hwui 对「纯平移 + 尺寸相等」硬编码 GL_NEAREST，5.0 起才按变换挑过滤（26.12.06）
+
+- **现象**：Android 4.x 手表上 720P 视频缩到四百来像素宽，画面发糊、细密纹理满屏摩尔纹；同一台机器把显示方式换成 SurfaceView 就不糊。
+- **渲染路径（本仓库）**：`activity/player/PlayerActivity.kt:6838` 按 `usesTextureView()` 建 TextureView 或 SurfaceView，判据在 `player/PlayerDisplayModePolicy.kt:34` `defaultFor(sdkInt) = if (sdkInt < 26) TEXTURE_VIEW else SURFACE_VIEW`；TextureView 这条路把 `textureView.surfaceTexture` 的 Surface 交给 IJK（`PlayerActivity.kt:3473` `player.setSurface(target.surface)`），因此画面确实经过该 View 的硬件层，`TextureView.setTransform()` 对这个画面有效。
+- **根因（AOSP `android-4.4.4_r1` `libs/hwui/OpenGLRenderer.cpp`）**：`:1091` `drawTextureLayer()` 在 `:1112-1123` 判断——若 `currentTransform().isPureTranslate()` 且图层宽高正好等于目标矩形宽高，就 `:1118 layer->setFilter(GL_NEAREST)`（并走整数对齐的 `setupDrawModelView`），否则 `:1121 layer->setFilter(GL_LINEAR)`。`:53` 的 `#define FILTER(paint)` 只用于带 paint 的绘制，纹理层这条分支根本没读 paint 的 filterBitmap。「按变换自动挑过滤」是 5.0 才进来的行为，所以同一份代码在 4.4 上就是最近邻。`composeLayerRect`（`:1138-1152`）与 `composeLayerRegion`（`:1229-1238`）是同一套判据。
+- **为什么加一点缩放就够**：`:3063-3068` `drawLayer()` 在 `layer->isTextureLayer()` 且 `layer->getTransform()` 非单位矩阵时，把该矩阵 `multiply` 进画布变换——变换一旦不是纯平移，`isPureTranslate()` 为假，就落到 `GL_LINEAR` 分支。
+- **改法**：新增 `player/TextureFilterPolicy.kt`（`BIAS_SCALE = 1.0001f`、`FIRST_FILTERING_SDK = 21`、`defaultEnabled(sdkInt)`、`isNeeded(enabled, sdkInt, useTextureView)`、`scaleFactor(...)`）。主播放器 `PlayerActivity.applyTextureFilterBias()` 用 `matrix.setScale(scale, scale, w/2f, h/2f)` 叠一个万分之一缩放，调用点在控件创建后与 `onResume` 末尾；竖屏短视频 `ShortVideoPlayerActivity.applyScale()` 把 bias 直接乘进捏合倍数，所以拖动缩放时不会丢。开关在「设置 → 播放器兼容 → 纹理线性过滤」，默认值随系统版本走（4.x 开、5.0+ 关）。
+- **调用顺序的坑**：`applyTextureFilterBias()` 必须排在本类的几何重排（`reapplyVideoGeometry() → changeVideoSize()`）之后，否则会被那一轮布局改动冲掉；反过来 `applySoftwareRotationLayout()`（`:5733`）是先 `getTransform(matrix)` 读回再 `postRotate(0f)`，**不会**抹掉偏置——一开始怀疑是它覆盖的，读实现后排除。
+- **怎么验「矩阵真的到达合成器」**：模拟器（哪怕是 API 19 的 AVD）GL 路径本身就在做线性过滤，肉眼与像素指标都看不出 NEAREST→LINEAR 的差别。可用的判据是把 `BIAS_SCALE` 临时改成 `0.5f`，视频矩形应当从 480×270 缩成 240×135（实测正是如此）——这证明变换进了画布；判「4.4 真机上变清晰」只能靠人眼，见 `docs/review/l2-pending.md` §BY。
+- **教训**：这类「系统按变换选采样方式」的开关，先验的是**矩阵有没有到达合成器**（用夸张倍率量控件矩形，数字可读），再谈观感；在一台本来就线性过滤的机器上比截图，只会得出「没差别」的错误结论。
+
 ---
 
 ## 10. 动手前的检查清单

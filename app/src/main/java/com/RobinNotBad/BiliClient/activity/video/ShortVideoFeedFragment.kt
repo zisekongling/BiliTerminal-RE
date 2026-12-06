@@ -83,6 +83,11 @@ class ShortVideoFeedFragment : Fragment() {
     /** 当前活跃页的新版 UI；老布局返回 null，表冠换条据此不生效。 */
     fun activeNewUi(): ShortVideoNewUi? = feedAdapter?.activeNewUi()
 
+    /** 设置页改完「纹理线性过滤」返回本页时重放当前页的画面变换（4.x 最近邻偏置即时生效）。 */
+    fun refreshTextureFilter() {
+        feedAdapter?.refreshTextureFilter()
+    }
+
     /** 新版表冠换条：±1 页，复用 onPageSelected 的暂停 / 备播链路；到边界返回 false。 */
     fun switchVideo(offset: Int): Boolean {
         if (!::viewPager.isInitialized) return false

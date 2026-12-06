@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -61,6 +62,7 @@ import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.ShortVideoDanmakuPolicy
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceAction
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.bumptech.glide.Glide
 import master.flame.danmaku.ui.widget.DanmakuView
 import kotlinx.coroutines.CoroutineScope
@@ -225,6 +227,8 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         // 此时「回前台自动续播」已经把 isPlaying 置真；onStart 里那次算早一步，
         // 单靠它会出现「回到前台画面已经在播、亮屏标志却没加回来」的窗口。
         syncKeepScreenOn()
+        // 设置页里改完「纹理线性过滤」返回本页立即生效：把当前页的画面变换重放一次
+        if (::shellAdapter.isInitialized) shellAdapter.activeFeedFragment?.refreshTextureFilter()
     }
 
     override fun onStop() {
@@ -467,6 +471,11 @@ class ShortVideoPagerAdapter(
 
     /** 当前活跃页的新版 UI；老布局返回 null，表冠换条据此不生效。 */
     fun activeNewUi(): ShortVideoNewUi? = holders[lastVisiblePosition]?.newUi
+
+    /** 设置页改完「纹理线性过滤」返回本页时重放当前页的画面变换（4.x 最近邻偏置即时生效）。 */
+    fun refreshTextureFilter() {
+        holders[lastVisiblePosition]?.refreshTransform()
+    }
 
     override fun getItemCount(): Int = feedSource.getItemCount()
 
@@ -1355,11 +1364,28 @@ class ShortVideoPagerAdapter(
                 val maxTy = (currentScale - 1f).coerceAtLeast(0f) * h / 2f
                 translateX = translateX.coerceIn(-maxTx, maxTx)
                 translateY = translateY.coerceIn(-maxTy, maxTy)
+                // 4.x 的最近邻采样偏置（见 TextureFilterPolicy）：叠在捏合倍数上，
+                // 让纹理变换不再满足「纯平移 + 尺寸相等」，hwui 才会走线性过滤。
+                // 每次都现读开关，所以设置页改完回前台重放一次即生效。
+                val bias = TextureFilterPolicy.scaleFactor(
+                    SharedPreferencesUtil.getBoolean(
+                        SettingsKeys.PLAYER_TEXTURE_LINEAR_FILTER,
+                        TextureFilterPolicy.defaultEnabled(Build.VERSION.SDK_INT)
+                    ),
+                    Build.VERSION.SDK_INT,
+                    true
+                )
+                val drawScale = currentScale * bias
                 val matrix = Matrix()
-                matrix.setScale(currentScale, currentScale, w / 2f, h / 2f)
+                matrix.setScale(drawScale, drawScale, w / 2f, h / 2f)
                 matrix.postTranslate(translateX, translateY)
                 view.setTransform(matrix)
             }
+        }
+
+        /** 回前台 / 设置变更后重放一次画面变换（[applyScale] 的对外入口，偏置开关即时生效）。 */
+        fun refreshTransform() {
+            applyScale()
         }
 
         fun updateTitle() {

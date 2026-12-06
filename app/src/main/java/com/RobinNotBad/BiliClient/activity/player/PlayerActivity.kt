@@ -113,6 +113,7 @@ import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
+import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
@@ -5656,6 +5657,40 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             Build.VERSION.SDK_INT
         )
 
+    /**
+     * 给 TextureView 的画面加一个万分之一缩放的偏置（4.x 最近邻采样对策，见 [TextureFilterPolicy]）。
+     *
+     * 开关在设置页「播放器兼容 → 纹理线性过滤」，回播放页 onResume 重放一次即生效；
+     * 关掉时把变换清回空，避免残留裁边。
+     *
+     * 可以整体覆盖纹理变换：软件旋屏转的是根布局（applySoftwareRotationLayout 里对纹理只 postRotate(0f)），
+     * 纹理这一层本来就没有别的变换要保留。调用顺序也必须排在本类几何重排之后
+     * （onResume 里排在 reapplyVideoGeometry 后面），否则会被那一轮重排里的空旋转冲掉。
+     */
+    private fun applyTextureFilterBias() {
+        val view = textureView ?: return
+        val scale = TextureFilterPolicy.scaleFactor(
+            SharedPreferencesUtil.getBoolean(
+                SettingsKeys.PLAYER_TEXTURE_LINEAR_FILTER,
+                TextureFilterPolicy.defaultEnabled(Build.VERSION.SDK_INT)
+            ),
+            Build.VERSION.SDK_INT,
+            true
+        )
+        if (scale == 1f) {
+            // setTransform(null) = 不做任何变换
+            view.setTransform(null)
+            return
+        }
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        val matrix = Matrix()
+        if (w > 0f && h > 0f) matrix.setScale(scale, scale, w / 2f, h / 2f)
+        else matrix.setScale(scale, scale)
+        view.setTransform(matrix)
+        Logu.v("texturefilter", "4.x 纹理过滤偏置: scale=" + scale + ", 画面 " + w + "x" + h)
+    }
+
     private fun softwareRotate() {
         refreshScreenMetrics(swapIfSoftwareLandscape = true)
 
@@ -6274,6 +6309,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 窗口几何也可能已经变了，而画面区域是手算出来的（不随布局自适应），不重算就会歪。
         // 只重排布局，不动播放状态——后台播放、MediaSession、切清晰度都不受影响。
         reapplyVideoGeometry()
+        // 设置页里改完「纹理线性过滤」返回播放页立即生效（4.x 的最近邻偏置）
+        applyTextureFilterBias()
     }
 
     override fun onStop() {
@@ -6839,6 +6876,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             textureView = TextureView(this)
             binder.bindTextureView(textureView!!)
             layout_video.addView(textureView, params)
+            // 4.x 的纹理最近邻偏置（见 TextureFilterPolicy）：此刻还没量出宽高，
+            // 先按左上角放大，onResume 里会按真实尺寸再绕中心重放一次。
+            applyTextureFilterBias()
         } else {
             surfaceView = SurfaceView(this)
             binder.bindSurfaceView(surfaceView!!)
