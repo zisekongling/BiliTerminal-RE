@@ -18,13 +18,19 @@ import android.widget.RelativeLayout
  * （经典风格 `#70000000`、M3 `#D6000000`），底下那排锁定 / 更多按钮照样透得出来，
  * 位置正好压在屏幕正中的输入卡片上，看起来就是「按钮浮在卡片上面」。
  * 真正干净的做法是卡片打开期间把整层按钮收起来，见 `PlayerCardChromePolicy`。
+ *
+ * <p><b>为什么写三个次构造而不是 `@JvmOverloads` 主构造</b>：minSdk 19 下不能碰
+ * {@code RelativeLayout(context, attrs, defStyleAttr, defStyleRes)} 这个 4 参构造（API 21 才有），
+ * 而 `@JvmOverloads` 生成的 2 参构造体里调的正是它 —— 4.4 上一解析布局就崩。
+ * 与 `TextClock` 同一个坑，见 `app/src/main/java/com/RobinNotBad/BiliClient/ui/widget/TextClock.kt`。
  */
-class CardScrimLayout @JvmOverloads constructor(
-    context: Context,
-    attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0,
-    defStyleRes: Int = 0,
-) : RelativeLayout(context, attrs, defStyleAttr, defStyleRes) {
+class CardScrimLayout : RelativeLayout {
+
+    constructor(context: Context) : super(context)
+
+    constructor(context: Context, attrs: AttributeSet?) : super(context, attrs)
+
+    constructor(context: Context, attrs: AttributeSet?, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
     /** 遮罩从不可见变可见时为 true（= 有卡片打开）。为空时不回调（XML 膨胀阶段就是这个状态）。 */
     var onScrimVisibleChanged: ((Boolean) -> Unit)? = null

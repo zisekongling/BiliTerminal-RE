@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：浅色填充 → 深色 #3A3438。改图标时 drawable/ 与本目录两份一起改。 -->
+<!-- 灵动岛状态图标：未读消息（信封）。12dp，颜色由代码按状态 SRC_IN 着色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="12dp"
+    android:height="12dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3.5,6.5 L20.5,6.5 L20.5,18 L3.5,18 Z M3.5,7.2 L12,13.6 L20.5,7.2"
+        android:strokeColor="#3A3438"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2" />
+</vector>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：API 21+ 版：按主题正文色着色（?android:attr/colorForeground）。改图标时 drawable/ 与本目录两份一起改。 -->
+<!-- 灵动岛状态图标：充电（闪电）。12dp，颜色由代码按状态 SRC_IN 着色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tint="?android:attr/colorForeground"
+    android:width="12dp"
+    android:height="12dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#3A3438"
+        android:pathData="M13.5,2 L5,13.5 L11,13.5 L9.5,22 L18.5,10.5 L12.5,10.5 Z" />
+</vector>

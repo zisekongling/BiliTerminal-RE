@@ -189,20 +189,41 @@ open(ROOT + "values/colors_mode.xml", "w", encoding="utf-8").write('''<?xml vers
 ''')
 
 # ---------------------------------------------------------------- 主题父类按模式切换
-open(ROOT + "values/themes_base.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
-<!-- 7 套主题的公共父类：深浅色分别继承对应的 Material 3 基底。
-     亮色模式下由 values-notnight/themes_base.xml 换成 Material 3 亮色基底，
-     于是 textColorPrimary / colorOnSurface 等未在主题里显式设置的属性也跟着变深。 -->
-<resources>
-    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Dark.NoActionBar" />
-</resources>
-''')
-open(ROOT + "values-notnight/themes_base.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
-<!-- 亮色模式的主题父类，见 values/themes_base.xml。 -->
-<resources>
-    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Light.NoActionBar" />
-</resources>
-''')
+# 这两份 themes_base.xml 里除了父类，还堆着 reBili* 与 player* 等一批主题属性（26.12.05 的 9cba8715 起）。
+# 早期这里是「整份重写」，于是谁跑一次本脚本，就会把那些属性全部删空 —— 26.12.06 线上包
+# 在 4.4 / 5.0 上打开必崩（Failed to resolve attribute）即由此而来。现在改成幂等就地替换：
+# 文件不存在才写模板，存在则只改 Base.Theme.BiliTerminal 的 parent 值，其余内容一行不动。
+def ensure_theme_base(path, parent, comment):
+    """只改 Base.Theme.BiliTerminal 的 parent，绝不重写文件其余内容。"""
+    if not os.path.exists(path):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                    f'<!-- {comment} -->\n'
+                    '<resources>\n'
+                    f'    <style name="Base.Theme.BiliTerminal" parent="{parent}" />\n'
+                    '</resources>\n')
+        return "created"
+    with open(path, encoding="utf-8") as f:
+        src = f.read()
+    pat = re.compile(r'(<style name="Base\.Theme\.BiliTerminal"[^>]*parent=")([^"]*)(")')
+    if not pat.search(src):
+        raise SystemExit("[gen_light_mode] %s 里找不到 Base.Theme.BiliTerminal 的 parent，拒绝写入" % path)
+    new = pat.sub(lambda m: m.group(1) + parent + m.group(3), src, count=1)
+    if new != src:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(new)
+        return "updated"
+    return "unchanged"
+
+print("[gen_light_mode] themes_base:",
+      ensure_theme_base(ROOT + "values/themes_base.xml",
+                        "Theme.Material3.Dark.NoActionBar",
+                        "7 套主题的公共父类：深浅色分别继承对应的 Material 3 基底。\n"
+                        "     亮色模式下由 values-notnight/themes_base.xml 换成 Material 3 亮色基底，\n"
+                        "     于是 textColorPrimary / colorOnSurface 等未在主题里显式设置的属性也跟着变深。"),
+      ensure_theme_base(ROOT + "values-notnight/themes_base.xml",
+                        "Theme.Material3.Light.NoActionBar",
+                        "亮色模式的主题父类，见 values/themes_base.xml。"))
 
 # ---------------------------------------------------------------- 玻璃质感·亮色
 def mix(a, b, t):
