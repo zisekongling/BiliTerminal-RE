@@ -27,6 +27,7 @@
   - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → **BUILD SUCCESSFUL in 1m 45s**（128 actionable tasks: 14 executed / 114 up-to-date），日志 FAILED 计数 0；单测统计 `app/build/test-results/testStandardDebugUnitTest` 得 **4257 例 / 0 failures / 0 errors**（与改动前一致，用例数无增减）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CG——方屏靠左且时钟仍在右上、方屏长标题尾部省略而不缩字、圆屏「时钟在上标题在下」、设置里开关来回切立即正确无需重启、主菜单页与播放页顶栏一致，只能看画面。
   - **文档**：本条即 §1 记录；同文件 26.12.06「所有页面顶栏标题（含返回箭头）整体居中」条的「圆屏不干预」小节已就地更正（注明该居中逻辑已于 26.12.07 整套删除）。未触及接口与架构，`docs/architecture-map.md` / `docs/bilibili-api-notes.md` / `docs/FEATURES.md` 不动。
+  - **控制台标记（待补）**：#440 与 #441 尚未标 handled——操作那一轮的本会话工具目录里没有 rebili-console 的 `feedback_*` 工具（`deep_ptc_tools` 搜索也只返回浏览器工具），按用户决定攒到下次工具可用时一起补标并写内部备注。
 
 - **26.12.06 经典风格下卡片描边、按钮底色、播放器描边跟着「主题颜色」走（bug，用户原话「修复合并PR48之后切回经典风格后，主题颜色设置失效的问题」）**：
   - **现象**：界面风格切「经典」后，改「主题颜色」（粉 / 知乎蓝 / 爱奇艺绿 / 紫幻想 / 彩虹 / 经典终端…）只有文字与背景跟着变，**卡片那圈 1dp 描边、按钮底色、播放器面板描边始终是粉色套的颜色**（粉灰描边 #3A3640、粉按钮 #FF6699），看起来像「主题颜色设置失效」。
