@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.disguise
 import android.view.View
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 
@@ -27,11 +28,13 @@ import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 internal fun applyDisguiseRoundPadding(root: View) {
     val screen = physicalScreenSizePx(root.context)
     val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    val padding = PaddingSettings.readPercents()
     val insets = RoundInsets.compute(
         screen[0],
         screen[1],
-        SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0),
-        SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0),
+        padding.h,
+        padding.top,
+        padding.bottom,
         round
     )
     // 圆屏适配打开时四个角也要收进圆内（计算器键盘铺满全屏，角上按键否则点不到）。

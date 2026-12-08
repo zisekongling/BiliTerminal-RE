@@ -420,6 +420,14 @@ class SettingGroupActivity : RefreshListActivity() {
                     }
                 )
             )
+            AppearanceTree.Kind.TRIPLE_INT -> sections.add(
+                SettingSection(
+                    "triple_input", name, node.key, desc ?: "", "0",
+                    SettingsAdapter.TripleInputExtra(
+                        node.key, node.key2, node.key3, 0, 0, 0
+                    ) { which, raw -> onTripleInput(node, which, raw) }
+                )
+            )
             AppearanceTree.Kind.NAV -> nav(node.icon, name, desc ?: "") { onNavEffect(node) }
             AppearanceTree.Kind.BUTTON -> button(name) { onButtonEffect(node) }
         }
@@ -585,6 +593,22 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(if (which == 0) node.key else node.key2, value)
     }
 
+    /**
+     * 「界面边距」一行三个输入框（反馈 #480）：which=0 横向、1 上边距、2 下边距。
+     *
+     * 与 [onPairInput] 同一套门槛：超过 30 不保存（另挡掉负数与解析失败），三格各写各的键。
+     */
+    private fun onTripleInput(node: AppearanceTree.Node, which: Int, raw: String) {
+        val value = raw.toIntOrNull() ?: return
+        if (value !in 0..30) return
+        val key = when (which) {
+            0 -> node.key
+            1 -> node.key2
+            else -> node.key3
+        }
+        SharedPreferencesUtil.putInt(key, value)
+    }
+
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
@@ -613,7 +637,8 @@ class SettingGroupActivity : RefreshListActivity() {
     /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
         SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
@@ -632,11 +657,15 @@ class SettingGroupActivity : RefreshListActivity() {
      * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
      * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
      * 的一半来源。
+     *
+     * 配套边距（反馈 #480 起三格）：横向 5、上边距 3、下边距 0。下边距刻意留 0——圆屏开关
+     * 自己已经让出底部 3%（ROUND_EXTRA_BOTTOM_RATIO），再叠一个 3 就是重复算一次。
      */
     private fun applyRoundMode(enabled: Boolean) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
     }
 
     /**

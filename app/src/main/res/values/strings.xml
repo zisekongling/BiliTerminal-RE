@@ -39,7 +39,7 @@
     <string name="about_to_uncle">本软件开发的目的是使配置较低的安卓手表与老旧手机能够使用B站网页端提供的部分基本功能。本软件基于B站网页端接口运行，不会对任何接口进行恶意轰炸。软件默认开启一项匿名的使用统计（只包含随机生成的安装号、版本号与机型，不含账号、Cookie；为在同一台设备同时安装普通版与共存版时不重复计数，另有一个由系统匿名标识派生、不可逆的哈希短串，仅用于设备去重），你可以在「设置 - 关于与帮助」中随时关闭，关闭后不再上报；崩溃时也会自动上报一份错误报告，同样可以关闭；崩溃页与反馈页另提供「附带应用日志」的选项（默认分别为勾选 / 不勾选，可自行更改），日志在写入前已做脱敏——登录凭据这类敏感参数的值会被替换成占位符，不会明文外发。软件不存在付费功能，代码完全开源，收到的捐赠仅用于软件服务器的日常维护。如果您仍然认为本软件侵犯了您的权利，请联系我们（有事好商量呜呜呜）\n同时，我们也不对学生用户在不恰当的时间、地点使用本软件导致的财产损失（设备被没收）或精神伤害（？）负责。请尽量自控，不要影响到自己的学习和生活哦！</string>
 
     <string name="desc_setup_ui">首次使用，非常建议调整下界面哦~\n调整下面的选项，然后查看预览\n直到对布局满意为止</string>
-    <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为纵向边距，单位百分比。\n出于保护，数值超过30不会保存。</string>
+    <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为上、下边距（同时作用于上下），单位百分比。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">最低72，建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！\n注：此选项可能有其他问题，没有必要请不要修改。</string>
     <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
@@ -56,9 +56,12 @@
     <string name="setting_group_details">界面细节</string>
     <string name="setting_group_details_desc">动效、角标与弹窗样式</string>
 
-    <!-- 界面边距：横向与纵向并排一行 -->
+    <!-- 界面边距：横向 / 上边距 / 下边距三格并排一行（反馈 #480） -->
     <string name="setting_ui_padding_pair">界面边距</string>
     <string name="setting_ui_padding_hint_h">横向</string>
+    <string name="setting_ui_padding_hint_top">上边距</string>
+    <string name="setting_ui_padding_hint_bottom">下边距</string>
+    <!-- 引导页仍是两框，第二个框同时写上下，沿用旧 hint -->
     <string name="setting_ui_padding_hint_v">纵向</string>
 
     <string name="setting_splash_text_default">欢迎使用\nRE:哔哩终端</string>
@@ -1113,7 +1116,7 @@
     <string name="desc_myspace_more">更多列表</string>
     <string name="desc_myspace_footer">长按并拖动可调整顺序\n拖入另一区域可将其移入该列表\n点击更多列表项将其放回主列表末尾\n用户卡片固定在最顶部，「更多」与「退出登录」固定排最后两位\n更多列表为空时，页面上不显示「更多」按钮</string>
 
-    <string name="desc_setting_ui_padding">单位百分比，此选项可以用于圆屏适配。\n出于保护，数值超过30不会保存。</string>
+    <string name="desc_setting_ui_padding">三个输入框依次为横向 / 上边距 / 下边距，单位百分比，此选项可以用于圆屏适配。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_parallel_download">同时在后台并行下载的视频数量，推荐2-5个。网络环境良好时可以提高效率</string>
     <string name="desc_force_high_quality">强制在缓存分辨率选择中显示4K、1080P高码率、1080P等选项，即使该视频可能不支持这些分辨率</string>
     <string name="desc_high_performance">开启后将使用更多系统资源以提升运行速度。高性能手机自动启用；低性能手表建议关闭以获得更好的续航和稳定性。</string>
@@ -1434,7 +1437,7 @@
     <string name="settingtext_settinggroupactivity_014">Refresh Token：未获取</string>
     <string name="settingtext_settinggroupactivity_015">布局适配</string>
     <string name="settingtext_settinggroupactivity_016">界面边距（横向）</string>
-    <string name="settingtext_settinggroupactivity_017">界面边距（纵向）</string>
+    <string name="settingtext_settinggroupactivity_017">界面边距（上边距 / 下边距）</string>
     <string name="settingtext_settinggroupactivity_018">设置Density</string>
     <string name="settingtext_settinggroupactivity_019">外观设置</string>
     <string name="settingtext_settinggroupactivity_020">主题配色、卡片圆角、自定义字体</string>

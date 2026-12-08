@@ -47,6 +47,7 @@ object AppearanceTree {
         INPUT_FLOAT("input_float"),
         INPUT_TEXT("input_string"),
         PAIR_INT("pair_input"),
+        TRIPLE_INT("triple_input"),
         NAV("nav"),
         BUTTON("button")
     }
@@ -58,7 +59,7 @@ object AppearanceTree {
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, PADDING_PAIR, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT
     }
@@ -92,6 +93,8 @@ object AppearanceTree {
         @StringRes val desc: Int = 0,
         val key: String = "",
         val key2: String = "",
+        /** 第三个键：只有 [Kind.TRIPLE_INT]（一行三个输入框）用得上。 */
+        val key3: String = "",
         val default: String = "",
         val effect: Effect = Effect.NONE,
         val options: Options = Options.NONE,
@@ -232,10 +235,15 @@ object AppearanceTree {
             R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
+        // 反馈 #480：边距拆成横向 / 上 / 下三格，各自独立生效。
+        // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，
+        // 底边会跟着一起收，于是反馈要求「只应用上边距」。旧键的迁移见 util/view/PaddingSettings.kt
         Node(
-            "padding", GROUP_LAYOUT, Kind.PAIR_INT, R.string.setting_ui_padding_pair,
-            R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H, key2 = SettingsKeys.PADDING_V,
-            effect = Effect.PADDING_PAIR, keywords = "边距 留白 横向 纵向"
+            "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
+            R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,
+            key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
+            effect = Effect.PADDING_TRIPLE,
+            keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
         ),
         Node(
             "ui_density", GROUP_LAYOUT, Kind.INPUT_INT, R.string.settingtext_settinggroupactivity_018,

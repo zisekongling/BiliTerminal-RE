@@ -21,7 +21,20 @@ object SettingsKeys {
      * AnimatedImageDrawable，无论开关怎么设都只画静态帧，详见 util/EmoteAnimationPolicy.kt。
      */
     const val EMOTE_ANIMATED = "emote_animated"
+    /**
+     * 「界面边距」三格（反馈 #480 起）：横向 / 上边距 / 下边距，各自独立生效。
+     *
+     * 反馈原话是「大 R 角挡住时间和左上角，要『只应用上边距』」——旧实现只有一个「纵向」值，
+     * 上下被绑死，想给圆角让位就只能上下一起收，底部白白少一截。
+     *
+     * 三个值的读取与迁移只在 `util/view/PaddingSettings.kt` 里做一次；[PADDING_V] 已降级为
+     * **迁移来源**（老用户的那一个纵向值会在首次读取时同时写成上、下两个键）。
+     */
     const val PADDING_H = "paddingH_percent"
+    const val PADDING_TOP = "paddingTop_percent"
+    const val PADDING_BOTTOM = "paddingBottom_percent"
+
+    /** 旧的「纵向边距」键：只用于把老用户的值迁移到 [PADDING_TOP] / [PADDING_BOTTOM]，不再写它。 */
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
