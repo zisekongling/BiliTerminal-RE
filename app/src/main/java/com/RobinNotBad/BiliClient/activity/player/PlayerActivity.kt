@@ -162,6 +162,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
@@ -6343,6 +6344,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 沉浸式全屏：从设置页 /「关于」等页面回来时系统栏可能已经重新出现，这里按开关状态再压一次；
         // 开关刚被关掉时这一步也负责把导航栏放回来。
         ImmersiveMode.apply(this)
+        // 后台播放中断提示（控制台反馈 #476）：活命标记残留且此刻并没有在后台播，就提示一次。
+        // **必须排在下面 PlaybackService.stop() 之前**——stop() 会清掉服务持有的播放页弱引用，
+        // 之后 isBackgroundPlaying() 恒为 false，正常退后台再回来也会被误报成「被中断」。
+        PlaybackKeepAliveGuide.reportInterruptionIfNeeded(this)
         // 回到前台后通知栏遥控没有存在意义，服务持有的弱引用也不再需要
         PlaybackService.stop(this)
         // 「后台播放通知」开关可能刚在设置页里被改过：改了才补挂/撤掉媒体控件通知

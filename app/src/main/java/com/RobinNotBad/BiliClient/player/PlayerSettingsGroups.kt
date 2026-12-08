@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.DanmakuDiskCache
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.text.SimpleDateFormat
@@ -208,8 +209,15 @@ object PlayerSettingsGroups {
         SettingSection("input_int", context.getString(R.string.player_port_seek_step_name),
             SettingsKeys.PLAYER_SEEK_STEP_SECONDS,
             context.getString(R.string.player_port_seek_step_desc), "10"),
+        // 控制台反馈 #476：打开「后台/熄屏继续播放」时顺手补两件事——通知权限缺了当场申请并说明，
+        // 首次打开弹一次电池优化/自启动引导（只弹一次，见 PlaybackKeepAliveGuide.shouldShowBatteryGuide）。
+        // 用 SwitchExtra 的 onChange 而不是新开 Activity：落盘在 SettingsAdapter 里已经先做完，
+        // 回调只读新值，不回滚用户的选择。
         SettingSection("switch", context.getString(R.string.setting_player_background),
-            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "false"),
+            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "false",
+            SettingsAdapter.SwitchExtra { enabled ->
+                if (enabled) PlaybackKeepAliveGuide.onBackgroundPlaybackEnabled(context)
+            }),
         // 反馈 #241：小天才这类手表上，后台播放挂出的常驻通知条很容易被误触，一点就把应用关掉了。
         // 默认开（老行为不变）；关掉后通知条与后台保活一起去掉，见 PlaybackNotificationPolicy。
         SettingSection("switch", context.getString(R.string.setting_player_playback_notification),

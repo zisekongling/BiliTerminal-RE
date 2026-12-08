@@ -3453,6 +3453,23 @@
     <string name="setting_player_playback_notification">后台播放通知条</string>
     <string name="desc_setting_player_playback_notification">退到后台时挂出的通知条（含系统媒体控件）；关掉后通知条不再出现，退到后台即暂停、不再后台保活</string>
 
+    <!-- 后台播放保活（控制台反馈 #476）：通知权限自查 / 电池优化与无障碍引导 / 被掐断后的提示。
+         口径统一写成「提高存活概率」，不要出现「保证」「绝对」这类字样——播放核心仍在播放页里，
+         进程被掐断就一定会断，见 util/PlaybackKeepAliveGuide.kt 与 service/PlaybackKeepAliveAccessibilityService.kt。 -->
+    <string name="playback_notification_missing">通知权限未开启，后台播放的通知条不会显示（播放本身不受影响）</string>
+    <string name="playback_keepalive_guide_title">让后台播放更稳一点</string>
+    <string name="playback_keepalive_guide_message">后台播放能不能持续，主要取决于系统是否愿意保留本应用。这两项都能提高存活概率，但不是保证：</string>
+    <string name="playback_keepalive_guide_battery">关闭电池优化 / 打开自启动</string>
+    <string name="playback_keepalive_guide_accessibility">开启无障碍保活（可选）</string>
+    <string name="playback_keepalive_dismiss">知道了</string>
+    <string name="playback_keepalive_accessibility_title">开启无障碍保活</string>
+    <string name="playback_keepalive_accessibility_message">到系统设置的「无障碍」里找到本应用并开启。它不读屏幕、不点任何东西，只是让系统清后台时更倾向于保留本应用。不开启也不影响正常播放。</string>
+    <string name="playback_keepalive_go_settings">去设置</string>
+    <string name="playback_keepalive_settings_unavailable">这台设备打不开该设置页，请在系统设置里手动查找</string>
+    <string name="playback_interrupted_notice">上次的后台播放被系统中断了，可以在系统设置里把本应用加入电池优化白名单</string>
+    <string name="playback_keepalive_service_label">后台播放保活</string>
+    <string name="playback_keepalive_service_desc">让系统在清理后台时更倾向于保留本应用，提高后台播放的存活概率。不读取屏幕内容，也不操作其它应用。</string>
+
     <!-- 播放默认值：三态与「沿用上次」的公共选项名（顺序与 PlayerSettingsGroups.triStateNames 一致） -->
     <string name="setting_player_option_on">开</string>
     <string name="setting_player_option_off">关</string>

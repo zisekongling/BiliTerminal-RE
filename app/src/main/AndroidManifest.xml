@@ -87,6 +87,25 @@
         <service android:name=".service.PlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:enabled="true"/>
+        <!-- 后台播放保活用的无障碍服务（控制台反馈 #476）。
+             它不读屏幕、不点任何东西（canRetrieveWindowContent=false、事件回调为空实现），
+             只是借「本进程提供了无障碍服务」让 ROM 清后台时把它排得更靠后。
+
+             android:exported="true" 是无障碍框架的硬要求（系统要绑定这个组件），也是
+             release 包对外导出组件的第 4 个例外——理由与清单见 docs/agents/security.md。
+             它由 BIND_ACCESSIBILITY_SERVICE（签名级权限）保护，别的应用绑不上。 -->
+        <service
+            android:name=".service.PlaybackKeepAliveAccessibilityService"
+            android:exported="true"
+            android:label="@string/playback_keepalive_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/playback_keep_alive_accessibility" />
+        </service>
 
         <!-- authority 必须用 ${applicationId} 占位符：代码里是 `packageName + ".FileProvider"`，
              coexistence flavor 的包名带 .coexist 后缀，写死会让共存版的下载安装/分享直接崩。 -->

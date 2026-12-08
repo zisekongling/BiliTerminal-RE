@@ -375,6 +375,21 @@ object SettingsKeys {
      * `util/PlaybackNotificationPolicy.kt`。
      */
     const val PLAYBACK_NOTIFICATION = "playback_notification"
+    /**
+     * 后台播放的「活命标记」（控制台反馈 #476）。
+     *
+     * PlaybackService 的每秒 tick 在「服务活着且在播」时写入当前时间戳，暂停/正常收尾时清掉。
+     * 进程被 ROM 掐掉时来不及清，于是下次回到播放页「有标记 + 此刻没在后台播」就近似等于
+     * 「上次被系统中断」——这是启发式，不是事实记录，口径见 util/PlaybackKeepAliveGuide.kt。
+     */
+    const val PLAYBACK_ALIVE_MARKER = "playback_alive_marker"
+    /**
+     * 「电池优化/自启动」引导只弹一次的记账位（控制台反馈 #476）。
+     *
+     * 与 [PLAYBACK_ALIVE_MARKER] 不同，这个是**一次性**的：弹过就不再弹，免得每次打开
+     * 「后台/熄屏继续播放」都糊一张指南。清空存档（重装/清数据）后会再弹一次。
+     */
+    const val PLAYBACK_KEEPALIVE_GUIDE_SHOWN = "playback_keepalive_guide_shown"
     /** 旧「默认横屏」开关；已被 [PLAYER_DEFAULT_ORIENTATION] 取代，仅用于迁移默认方向。 */
     const val PLAYER_AUTOLANDSCAPE = "player_autolandscape"
     const val PLAYER_FROM_LAST = "player_from_last"
