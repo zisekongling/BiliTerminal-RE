@@ -343,6 +343,22 @@ public class FileUtil {
     }
 
     /**
+     * 本机默认的视频缓存目录（不读用户配置）。
+     *
+     * 反馈 #450：用户把路径改坏之后，设置里只显示那串坏路径，看不出「默认该是什么」，
+     * 只能用文件管理器一个个试。这里把「按 API 分档算出来的默认目录」单独暴露出来，
+     * 设置页在输入框下面显示它，并配一个「恢复默认存储路径」按钮一键写回。
+     *
+     * 与 [getConfiguredVideoDownloadPath] 的区别：那个会读 `save_path_video`、还会沿用老版本
+     * `Movies/哔哩终端` 里已有的内容；这里只算「这台机器、这个系统版本的默认位置」。
+     */
+    public static File getDefaultVideoDownloadPath() {
+        String mediaDir = legacyMediaDir();
+        return new File(StoragePathPolicy.defaultVideoDir(
+                Build.VERSION.SDK_INT, mediaDir, appExternalPath("video"), internalPath("video")));
+    }
+
+    /**
      * 视频缓存的降级目录：应用专属外部目录（任何版本、任何设备都免权限），
      * 取不到外部存储时退到内部 `filesDir/video`。
      */
