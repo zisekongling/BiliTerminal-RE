@@ -260,6 +260,7 @@
     <string name="desc_private_msg_notify_enable">发现新消息时在通知栏提醒\n仅在"打开应用检查未读"发现未读数变多时提醒一次，不做后台定时检查；点通知直接进消息页</string>
     <string name="desc_recent_up_display_enable">在动态页面显示最近更新的UP主列表</string>
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
+    <string name="desc_download_fail_notify">缓存任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
     <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息显示红色"未读"标记并置顶显示\n注意：开启后打开消息页面可能会加剧卡顿问题。</string>
     <string name="desc_private_msg_auto_read_enable">打开私信会话时自动将会话标记为已读</string>
     <string name="desc_private_msg_intercept_tip">进入私信页时提示「私信有可能被拦截」。嫌烦可以关掉，私信功能本身不受影响</string>
@@ -1237,6 +1238,7 @@
     <string name="msg_download_delete_file_left">已删除 %1$d 项，%2$d 项文件未能删除</string>
     <string name="msg_download_delete_partial_all">已删除 %1$d 项，%2$d 项失败，%3$d 项文件未能删除</string>
     <string name="channel_download">哔哩终端下载服务</string>
+    <string name="channel_download_fail">缓存失败提醒</string>
     <string name="channel_media_control">音乐播放</string>
     <string name="channel_media_control_desc">播放时的系统媒体控件通知</string>
     <!-- ===== 下载完成提示与通用「加载失败」（12.4 文案迁移：四批） ===== -->
@@ -3764,6 +3766,9 @@
     <string name="msg_blocked_authors_unblock_failed">不在屏蔽名单里</string>
     <string name="pagename_localfolderlist">文件夹</string>
     <string name="text_cache_folder_entry">文件夹 %1$d</string>
+    <string name="text_cache_entry_fail">下载列表 · %1$d 个失败</string>
+    <string name="msg_quick_cache_no_stream">拿不到可用的清晰度，缓存没有开始</string>
+    <string name="msg_quick_cache_no_audio">拿不到可用的音频清晰度，缓存没有开始</string>
     <string name="text_local_folder_video_count">%1$d 个视频</string>
     <string name="text_local_folder_empty">还没有文件夹</string>
     <string name="text_local_folder_sort_need_two">至少要有两个文件夹才能排序</string>

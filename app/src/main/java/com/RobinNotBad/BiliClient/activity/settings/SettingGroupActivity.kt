@@ -920,6 +920,8 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
             SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE, true)
+        switch("缓存失败提示", getString(R.string.desc_download_fail_notify),
+            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
     }
 
     /**

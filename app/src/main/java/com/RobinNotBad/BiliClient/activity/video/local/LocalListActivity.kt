@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
+import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
@@ -38,6 +39,7 @@ import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheFolderResolver
 import com.RobinNotBad.BiliClient.util.CacheListOrderStore
+import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
@@ -913,6 +915,20 @@ open class LocalListActivity : InstanceActivity() {
     private fun rootOf(video: LocalVideo): File =
         video.externalRoot?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: currentScanRoot()
 
+    /**
+     * 算一下下载列表里有几条失败 / 中断，写到「下载列表」入口行上（反馈 #468）。
+     *
+     * **必须在后台线程调用**（要读下载库）；本页的两个调用点都在扫盘的后台块里。
+     * 结果回到 UI 线程再交给适配器，适配器只刷那一行。
+     */
+    private fun refreshDownloadFailCount() {
+        val summary = DownloadFailSummary.count(DownloadService.getAll().orEmpty(), DownloadService.started)
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            adapter?.downloadFailCount = summary.failed
+        }
+    }
+
     @SuppressLint("NotifyDataSetChanged")
     private fun setupAdapter() {
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
@@ -948,6 +964,8 @@ open class LocalListActivity : InstanceActivity() {
         }
         // 列表后续会在后台原地重扫，交给 RecyclerView 的必须是本轮不可变快照。
         adapter!!.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+        // 首帧就把「下载列表」入口行上的失败数带上，别等第一次刷新才出现（反馈 #468）
+        refreshDownloadFailCount()
 
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
@@ -2570,6 +2588,8 @@ open class LocalListActivity : InstanceActivity() {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
             loadData()
+            // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
+            refreshDownloadFailCount()
 
             val currentFolder = adapter?.currentFolderName ?: ""
             // loadData 已经重读过未分类顺序；这里先交给适配器（磁盘上新增的缓存会被补到末尾），
