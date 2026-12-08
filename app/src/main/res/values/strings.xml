@@ -239,7 +239,7 @@
     <string name="desc_audio_only">开启后，进入播放器时默认使用听视频模式。\n禁用视频解码，只播放音频</string>
     <string name="desc_doublemove">大屏幕设备上会更好用，手表上可能会造成操作不便</string>
     <string name="desc_display">！如果视频播放异常/闪退/未响应/无法缩放，请尝试切换该选项！\n已知：KidoX3只能用表面视图，小天才只能用纹理视图，部分设备需要使用纹理视图才能进行缩放</string>
-    <string name="desc_videocodec">硬件解码：使用GPU解码，速度快，性能消耗小\n软件解码：使用CPU硬算，兼容性好，暖手必备</string>
+    <string name="desc_videocodec">硬件解码：使用GPU解码，速度快，性能消耗小\n软件解码：使用CPU硬算，兼容性好，暖手必备\n短视频同样生效；短视频硬解起播失败会自动回落一次软解</string>
     <string name="desc_audiocodec">通常使用AudioTrack即可，声音延迟或无法播放请尝试切换</string>
     <string name="desc_new_danmaku_api">开启后，内置播放器将通过新的弹幕接口实时获取视频弹幕。\n注意：该选项仅对内置播放器有效，且不支持高级弹幕</string>
     <string name="desc_danmaku_force_r2l">除了高级弹幕以外的弹幕都会被强制以滚动弹幕的形式展示，从而避免顶部弹幕和底部弹幕遮挡画面</string>
@@ -2996,6 +2996,8 @@
          #48（26.10.16）现场：dlopen libijksdl.so 报 Bad file descriptor，属于安装残留/存储异常一类
          的设备侧问题，客户端只能提示并退出播放页，没有系统播放器可回落。 -->
     <string name="msg_ijk_native_load_failed">播放器组件加载失败，无法播放视频，请重装应用后再试</string>
+    <!-- 反馈 #454：短视频硬解起播失败、这次自动换成软解重播时的一次性提示（不写存档） -->
+    <string name="msg_codec_fallback_software">硬解不可用，已切换软解</string>
     <string name="msg_player_native_failed_external">播放器组件不可用，已改用外部播放器打开</string>
 
     <!-- 26.12.05：选集页「下载全部分P」——先挑一次清晰度，再逐 P 入队；已缓存/已在队列的分P 跳过。 -->
