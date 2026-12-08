@@ -454,6 +454,11 @@
             android:label="@string/pagename_login_special"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.settings.login.BrowserLoginActivity"
+            android:exported="false"
+            android:label="@string/browser_login_page_name"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.settings.login.ExportAllAccountsActivity"
             android:exported="false"
             android:label="@string/pagename_export_all_accounts"
