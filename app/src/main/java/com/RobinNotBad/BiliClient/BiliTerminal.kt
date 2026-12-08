@@ -409,6 +409,11 @@ class BiliTerminal : Application() {
             val intent = Intent()
             intent.setClass(context, UserInfoActivity::class.java)
             intent.putExtra("mid", mid)
+            // 非 Activity 的 Context 必须带 NEW_TASK：深链的异步落点用的是应用 Context
+            // （入口页 GetIntentActivity 在 onCreate 里就 finish 了，见反馈 #478），不带会直接抛
+            if (context !is android.app.Activity) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(intent)
         }
 

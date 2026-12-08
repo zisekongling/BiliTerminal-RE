@@ -2172,6 +2172,7 @@
     <!-- 外链路由（util/DeepLinkRoute + util/DeepLinkDispatcher） -->
     <string name="uitext_deeplinkdispatcher_001">番剧信息获取失败</string>
     <string name="uitext_deeplinkdispatcher_002">暂不支持按链接打开短视频</string>
+    <string name="uitext_deeplinkdispatcher_003">链接可能已失效或无法识别</string>
     <string name="uitext_imagevieweractivity_001">超出内存，加载失败</string>
     <string name="uitext_imagevieweractivity_002">再次点击下载</string>
     <string name="uitext_imagevieweractivity_003">未收到图片数据</string>

@@ -328,6 +328,7 @@ object UiText {
         "链接无效：缺少必要参数" to R.string.uitext_getintentactivity_005,
         "番剧信息获取失败" to R.string.uitext_deeplinkdispatcher_001,
         "暂不支持按链接打开短视频" to R.string.uitext_deeplinkdispatcher_002,
+        "链接可能已失效或无法识别" to R.string.uitext_deeplinkdispatcher_003,
         "超出内存，加载失败" to R.string.uitext_imagevieweractivity_001,
         "再次点击下载" to R.string.uitext_imagevieweractivity_002,
         "未收到图片数据" to R.string.uitext_imagevieweractivity_003,
