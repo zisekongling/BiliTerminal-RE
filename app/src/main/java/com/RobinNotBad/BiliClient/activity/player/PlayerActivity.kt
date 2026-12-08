@@ -252,6 +252,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var bottom_group_scroll: HorizontalScrollView
     private lateinit var bottom_group_slots: LinearLayout
     private var buttonSlots: PlayerButtonSlots? = null
+
+    /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
+    private var capacityResolved = false
     private var newPlayerUi: PlayerNewUiController? = null
 
     /**
@@ -1273,6 +1276,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private val sponsorAskedKeys = HashSet<String>()
 
+    /**
+     * 已经为哪个 cid 提示过「这条没有社区标注的广告点」（0 = 还没提示过，反馈 #453）。
+     *
+     * 只在开了跳过广告、而标注拉回来是空表时提示一次，避免用户以为按钮坏了。
+     */
+    private var sponsorNoSegmentHintedCid = 0L
+
     /** 已经为哪个 cid 生成过整片标签胶囊（0 = 还没生成），每 P 只算一次。 */
     private var sponsorFullBadgeCid: Long = 0L
 
@@ -2046,6 +2056,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 展开/收起组会改变两侧列高，中线要重新对齐
         slots.onLayoutChanged = { alignLeftControlToRight() }
         applyPlayerButtonLayout()
+        // 格数按这台机器实际放得下几格来算（反馈 #453）：顶部标题栏与底栏都是 wrap_content，
+        // 首帧高度还是 0，所以放到 button_pool 的 post 里量一次；量到就写缓存并重摆一次。
+        if (!capacityResolved) button_pool.post { resolveButtonCapacities() }
     }
 
     /** 按存档的布局重摆按钮；设置页改完布局回来，onResume 会再走一遍。 */
@@ -2094,6 +2107,53 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         alignLeftControlToRight()
         // 重摆之后影子可能刚出现/刚消失，对齐定时器要跟着重新判断
         startMirrorSync()
+    }
+
+    /**
+     * 量一次「这台机器上四个区各放得下几格」，写进缓存后重摆一次（反馈 #453）。
+     *
+     * 原先容量是写死的（左右各 5 格、底部各 3 格）：手表屏幕小，多出来的格子被顶部标题栏和底栏
+     * 压住，表现成「按钮不显示 / 点了没反应」（下载按钮就常被压住）。这里按真实可用尺寸算：
+     *
+     * - 左右两列用可用高度（屏高 − 顶部标题栏 − 底部控制栏 − 上下各 8dp），格高 28dp；
+     * - 底部两区用可用宽度（(屏宽 − 中间播放键) / 2，再留一成余量），格宽 32dp + 相邻之间 6dp。
+     *
+     * 结果经 [PlayerUiLayout.capacityFor] 夹在 1..硬上限，手机 / 平板上与改动前没有区别；
+     * 只是「确定放不下的格子」不再渲染，被裁的槽位照旧留在存档里，按钮自然进「更多」收纳格
+     * （见 [PlayerButtonSlots.render]）。**格子尺寸仍是固定值**——26.11.08 被真机否掉的是
+     * 「按容器高度放大格子」那套，这里只减少格数。
+     */
+    private fun resolveButtonCapacities() {
+        if (capacityResolved) return
+        if (!::layout_top.isInitialized) return
+        val bottomControl = findViewById<View>(R.id.bottom_control) ?: return
+        val rootView = findViewById<View>(R.id.root_layout) ?: return
+        val screenW = if (rootView.width > 0) rootView.width else resources.displayMetrics.widthPixels
+        val screenH = if (rootView.height > 0) rootView.height else resources.displayMetrics.heightPixels
+        // 首帧这两个高度可能还是 0（都是 wrap_content）：量到有效值之前不写缓存，也不重摆
+        if (layout_top.height <= 0 || bottomControl.height <= 0 || screenW <= 0 || screenH <= 0) return
+        val density = resources.displayMetrics.density
+        val availableHeightDp = (screenH - layout_top.height - bottomControl.height) / density - 16f
+        val centerWidthPx =
+            if (::btn_control.isInitialized && btn_control.width > 0) btn_control.width
+            else (32f * density).toInt()
+        val availableWidthDp = ((screenW - centerWidthPx) / density / 2f) * 0.9f
+        for (region in PlayerUiLayout.Region.values()) {
+            val vertical =
+                region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
+            val availableDp = if (vertical) availableHeightDp else availableWidthDp
+            // 底部格子 32dp 宽 + 左右各 3dp 外边距（相邻两格之间 6dp）
+            val cellDp = if (vertical) 28f else 38f
+            val capacity = PlayerUiLayout.capacityFor(region, availableDp, cellDp)
+            SharedPreferencesUtil.putInt(PlayerUiLayout.capacityCacheKey(region), capacity)
+            Logu.d(
+                "slots",
+                "capacity " + region.name + "=" + capacity +
+                    " available=" + availableDp + "dp cell=" + cellDp + "dp"
+            )
+        }
+        capacityResolved = true
+        applyPlayerButtonLayout()
     }
 
     // ==================== 锁定按钮的临时落脚点 ====================
@@ -7614,6 +7674,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 结果是「条子不画、也不跳」——这就是「有的时候能跳过」那个偶发问题的根因。
                     applySponsorLevel(force = true)
                     applySponsorFullBadge(requestCid)
+                    // 反馈 #453：开了跳过广告却拿不到任何可跳片段时提示一次（不是按钮坏了）
+                    maybeHintNoSponsorSegment(requestCid, raw.size)
                     Logu.d(
                         "SponsorBlock",
                         "cid=" + requestCid + " 原始标注 " + raw.size + " 条，可跳 " + sponsorDecider.segments.size +
@@ -7631,6 +7693,22 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }
+    }
+
+    /**
+     * 「跳过广告没反应」的轻提示（反馈 #453）：这一条在社区标注里一条片段都没有，跳不过属正常。
+     *
+     * 每条视频（按 cid）只提示一次；三档全关时不提示——用户根本没开这个功能，提了是噪音。
+     * 触发点选在**标注拉取回来之后**而不是「起播 5 秒定时」：拉取是异步的，定时那会儿还不知道
+     * 有没有片段，晚到的标注会让那句提示变成误报。
+     */
+    private fun maybeHintNoSponsorSegment(segmentCid: Long, rawCount: Int) {
+        if (rawCount > 0) return
+        if (!SponsorSkipPrefs.isEnabled()) return
+        if (sponsorNoSegmentHintedCid == segmentCid) return
+        sponsorNoSegmentHintedCid = segmentCid
+        Logu.d("SponsorBlock", "本条没有社区标注 cid=" + segmentCid)
+        MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_no_skip_segment)))
     }
 
     /**
