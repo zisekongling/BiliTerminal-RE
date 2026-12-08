@@ -983,6 +983,9 @@ object UiText {
         "待回复" to R.string.feedback_state_waiting,
         "已回复" to R.string.feedback_state_replied,
         "电影" to R.string.pagename_movie,
+        // 正文行距两档（反馈 #464）：与 CornerStyle 同款，候选显示名也走资源
+        "标准" to R.string.uitext_textlinespacing_001,
+        "紧凑" to R.string.uitext_textlinespacing_002,
 // @INSERT
     )
 

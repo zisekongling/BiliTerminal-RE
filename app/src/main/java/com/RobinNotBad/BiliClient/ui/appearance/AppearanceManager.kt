@@ -145,6 +145,12 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /** 写入正文行距档位（已规整到合法值）。行距同样在内容视图遍历时覆盖，靠版本号让其它页面重建。 */
+    fun setTextLineSpacing(value: String) {
+        SharedPreferencesUtil.putStringSync(TextLineSpacing.KEY, TextLineSpacing.normalize(value))
+        bumpVersion()
+    }
+
     /** 写入自定义字体路径（已落盘的私有文件路径）。写完作废字体缓存。 */
     fun setFontPath(path: String) {
         SharedPreferencesUtil.putStringSync(FontStyle.KEY_PATH, path)

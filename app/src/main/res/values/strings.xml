@@ -3592,6 +3592,10 @@
     <string name="desc_setting_index_glass_preset">玻璃是主次分明、全部背景色还是全部主题色</string>
     <string name="setting_card_stroke">卡片描边</string>
     <string name="desc_setting_card_stroke">「跟随主题」保持现在的样子；「细」「明显」把卡片边框加粗，表上更容易看清卡片边界</string>
+    <string name="setting_text_line_spacing">正文行距</string>
+    <string name="desc_setting_text_line_spacing">「标准」就是现在的排版；「紧凑」把正文、卡片标题与说明文字的行距收一点。菜单行与弹窗不受影响</string>
+    <string name="uitext_textlinespacing_001">标准</string>
+    <string name="uitext_textlinespacing_002">紧凑</string>
     <string name="setting_index_background_image">背景图</string>
     <string name="desc_setting_index_background_image">给页面铺一张自己的图片</string>
     <string name="setting_index_background_fit">背景图适配方式</string>

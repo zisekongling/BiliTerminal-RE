@@ -125,6 +125,13 @@ object SettingsKeys {
      * 默认 `theme` = 不动任何卡片的描边（= 现状），此时 `AppearanceApplier` 整条短路、零开销。
      */
     const val UI_CARD_STROKE = "ui_card_stroke"
+    /**
+     * 正文行距档位（standard / compact），见 `ui/appearance/TextLineSpacing`（反馈 #464）。
+     *
+     * 只影响正文与卡片文字；「紧凑」档在内容视图遍历时给每个 TextView 收一点行距，
+     * 默认 standard = 不动（= 现状）。
+     */
+    const val UI_TEXT_LINE_SPACING = "ui_text_line_spacing"
     /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
     const val UI_STYLE = "ui_style"
     /** 菜单样式（follow / icon / text），见 `ui/appearance/MenuStyle`。 */

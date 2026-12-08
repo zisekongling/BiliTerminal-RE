@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -55,7 +56,7 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
@@ -67,7 +68,7 @@ object AppearanceTree {
     /** list_choose 的选项来源。 */
     enum class Options {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING,
         AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM
     }
 
@@ -163,6 +164,13 @@ object AppearanceTree {
             "card_stroke", GROUP_THEME, Kind.LIST, R.string.setting_card_stroke,
             R.string.desc_setting_card_stroke, CardStrokeStyle.KEY, default = CardStrokeStyle.DEFAULT,
             effect = Effect.CARD_STROKE, options = Options.CARD_STROKE, keywords = "描边 边框 卡片边界 粗细"
+        ),
+        // 正文行距（反馈 #464）：六个 TextAppearance 已经不再继承 Material 3 文本角色，行高回到
+        // 字体本身；这一档只给「仍觉得松」的人再收一点，默认「标准」= 不动（等于现状）。
+        Node(
+            "text_spacing", GROUP_THEME, Kind.LIST, R.string.setting_text_line_spacing,
+            R.string.desc_setting_text_line_spacing, TextLineSpacing.KEY, default = TextLineSpacing.DEFAULT,
+            effect = Effect.TEXT_SPACING, options = Options.TEXT_SPACING, keywords = "行距 行间距 文字 紧凑"
         ),
 
         // ───────── 视觉效果 ─────────

@@ -39,6 +39,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.FontStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
@@ -467,6 +468,7 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.Options.MENU_STYLE -> MenuStyle.DISPLAY_NAMES to MenuStyle.VALUES
         AppearanceTree.Options.CORNER -> CornerStyle.DISPLAY_NAMES to CornerStyle.VALUES
         AppearanceTree.Options.CARD_STROKE -> CardStrokeStyle.DISPLAY_NAMES to CardStrokeStyle.VALUES
+        AppearanceTree.Options.TEXT_SPACING -> TextLineSpacing.DISPLAY_NAMES to TextLineSpacing.VALUES
         AppearanceTree.Options.AMBIENT_SOURCE ->
             resources.getStringArray(R.array.ambient_glow_source_names).toList() to AmbientGlow.SOURCE_VALUES
         AppearanceTree.Options.GLASS_PRESET -> GlassPreset.DISPLAY_NAMES to GlassPreset.VALUES
@@ -539,6 +541,10 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.CARD_STROKE -> if (oldValue != newValue) {
                 AppearanceManager.setCardStroke(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.TEXT_SPACING -> if (oldValue != newValue) {
+                AppearanceManager.setTextLineSpacing(newValue)
                 recreate()
             }
             AppearanceTree.Effect.AMBIENT_GLOW_SOURCE -> if (oldValue != newValue) {
