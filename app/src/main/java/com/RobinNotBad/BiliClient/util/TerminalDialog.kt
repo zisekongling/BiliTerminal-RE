@@ -186,6 +186,61 @@ object TerminalDialog {
         return sheet.dialog
     }
 
+    /**
+     * 分组单选的一组规格：[header] 为不可点击的组头说明，[items] 为组内单选项，[checked] 为初始选中下标。
+     */
+    data class SingleChoiceGroup(
+        val header: CharSequence,
+        val items: List<String>,
+        val checked: Int = 0
+    )
+
+    /**
+     * 分组单选型：若干组「组头（[Sheet.addMessage]）+ 单选条目」，每组各自维护一个选中态。
+     *
+     * <p>用于空间投稿「排序 + 年份」合在一个弹窗里的场景：手表表盘放不下两个独立入口，
+     * 组头不可点击、次级灰，选中项走与 [singleChoice] 相同的「主色 + 加粗 + 右侧 ✓」。
+     * **不自动关闭**，由调用方在 [onPick] 里自行决定是否 dismiss。
+     */
+    fun singleGroupChoice(
+        context: Context,
+        title: String? = null,
+        groups: List<SingleChoiceGroup>,
+        onPick: (Sheet, groupIndex: Int, itemIndex: Int) -> Unit
+    ): AlertDialog {
+        val sheet = Sheet(context, title)
+        val groupRows = groups.map { group ->
+            if (group.header.isNotEmpty()) {
+                sheet.addMessage(group.header)
+            }
+            group.items.map { text -> sheet.addItem(text) {} }
+        }
+        fun paintGroup(groupIdx: Int, selectedIdx: Int) {
+            val rows = groupRows.getOrNull(groupIdx) ?: return
+            rows.forEachIndexed { index, row ->
+                val on = index == selectedIdx
+                row.text.setTextColor(if (on) sheet.primaryColor() else sheet.onSurfaceColor())
+                row.text.setTypeface(row.text.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+                row.state.text = if (on) GLYPH_CHECK else ""
+            }
+        }
+        groups.forEachIndexed { groupIdx, group ->
+            val rows = groupRows[groupIdx]
+            rows.forEachIndexed { itemIdx, row ->
+                row.root.setOnClickListener {
+                    paintGroup(groupIdx, itemIdx)
+                    onPick(sheet, groupIdx, itemIdx)
+                }
+            }
+            if (rows.isNotEmpty()) {
+                paintGroup(groupIdx, group.checked.coerceIn(0, rows.size - 1))
+            }
+        }
+        sheet.setHint(UiText.of("点空白处取消"))
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
     /** 分组多选时每组要记的界面状态：组头行、「全选本组」行、折叠时要一起藏起来的行。 */
     private class GroupUi(
         val indices: IntArray,
