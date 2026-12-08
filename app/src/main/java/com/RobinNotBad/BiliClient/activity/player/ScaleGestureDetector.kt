@@ -165,8 +165,11 @@ class ScaleGestureDetector {
         }
 
         val minSpan = if (inAnchoredScaleMode()) mSpanSlop else mMinSpan
+        // 反馈 #479：起手门槛改成「至少 mSpanSlop / 2，外加初始双指距离的 6%」。系统原实现用固定的
+        // mSpanSlop，小屏上两指初始距离本来就短，固定门槛会把小幅度捏合整个吃掉（「缩放不了」）。
+        val startThreshold = PlayerZoomPolicy.startThreshold(mInitialSpan, mSpanSlop / 2)
         if (!mInProgress && span >= minSpan &&
-            (wasInProgress || abs(span - mInitialSpan) > mSpanSlop)) {
+            (wasInProgress || abs(span - mInitialSpan) > startThreshold)) {
             mPrevSpanX = spanX
             mCurrSpanX = spanX
             mPrevSpanY = spanY

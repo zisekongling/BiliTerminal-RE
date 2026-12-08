@@ -104,6 +104,13 @@ class SettingPlayerUiActivity : BaseActivity() {
         applyListChooseResult(requestCode, resultCode, data, cardSections) { cardAdapter?.notifyItemChanged(it) }
     }
 
+    /** 这一区在这台机器上实际放几格（播放页量过就按缓存，没量到回落 3，见 [PlayerUiLayout.effectiveCapacity]）。 */
+    private fun regionCapacity(region: PlayerUiLayout.Region): Int =
+        PlayerUiLayout.effectiveCapacity(
+            region,
+            SharedPreferencesUtil.getInt(PlayerUiLayout.capacityCacheKey(region), 0)
+        )
+
     private fun reloadLayout() {
         layout = PlayerUiLayout.load(
             { key -> SharedPreferencesUtil.getString(key, "") },
@@ -122,11 +129,13 @@ class SettingPlayerUiActivity : BaseActivity() {
     private fun rebuildRows() {
         val rows = ArrayList<SettingSection>()
         for (region in PlayerUiLayout.Region.values()) {
+            // 容量按这台机器的实际值显示（反馈 #453）：播放页量过一次就按缓存，没量到回落 3 格
+            val capacity = regionCapacity(region)
             rows += noteSection(
                 getString(
                     R.string.setting_player_ui_region_title,
                     getString(regionNameRes(region)),
-                    region.capacity
+                    capacity
                 )
             )
             // 底部两区紧贴着中间那个播放/暂停键，光看「中间暂停键左侧」这几个字还是容易懵，
@@ -165,7 +174,14 @@ class SettingPlayerUiActivity : BaseActivity() {
                     }
                 }
             }
-            if (!PlayerUiLayout.isFull(layout, region)) {
+            if (slots.size > capacity) {
+                // 这台机器放不下这么多格：多出来的槽位不渲染，里面的按钮进了「更多」收纳格
+                rows += hintSection(
+                    getString(R.string.setting_player_ui_region_overflow, slots.size - capacity)
+                )
+            }
+            // 「加一组」按这台机器的实际容量判满：放了也显示不出来的格子不该让人往里加
+            if (slots.size < capacity) {
                 // 26.11.15 统一：每区末尾只剩这一个入口。加「一组按钮」就是加一格容器——
                 // 不选成员时它就是收纳格（自动收没摆进布局的按钮），选了成员就是固定组；
                 // 想摆单个按钮也是走这里（组里只放 1 个，照样不拆散）。

@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.DanmakuDiskCache
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.text.SimpleDateFormat
@@ -182,6 +183,10 @@ object PlayerSettingsGroups {
         ),
         SettingSection("switch", context.getString(R.string.setting_player_swipe_seek),
             SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "false"),
+        // 控制台反馈 #449：进度条阻尼（默认开）。放在「左右滑动控制进度」下面，因为它们改的是同一件事
+        // 的两种手势：横滑调进度、直接拖进度条。关掉回到原来「点哪跳哪」的绝对映射。
+        SettingSection("switch", context.getString(R.string.setting_player_seek_damping),
+            SettingsKeys.PLAYER_SEEK_DAMPING, context.getString(R.string.desc_player_seek_damping), "true"),
         // 反馈 #117 / #135 / #139②：播放页退不出去的根治开关。
         // **默认关**（26.11.14 按用户要求从默认开改成默认关；[PlayerActivity.backKeyExitEnabled]
         // 的兜底值必须同步改成 false，两处不一致会表现为「设置页显示关、实际按开走」）。
@@ -208,8 +213,15 @@ object PlayerSettingsGroups {
         SettingSection("input_int", context.getString(R.string.player_port_seek_step_name),
             SettingsKeys.PLAYER_SEEK_STEP_SECONDS,
             context.getString(R.string.player_port_seek_step_desc), "10"),
+        // 控制台反馈 #476：打开「后台/熄屏继续播放」时顺手补两件事——通知权限缺了当场申请并说明，
+        // 首次打开弹一次电池优化/自启动引导（只弹一次，见 PlaybackKeepAliveGuide.shouldShowBatteryGuide）。
+        // 用 SwitchExtra 的 onChange 而不是新开 Activity：落盘在 SettingsAdapter 里已经先做完，
+        // 回调只读新值，不回滚用户的选择。
         SettingSection("switch", context.getString(R.string.setting_player_background),
-            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "false"),
+            SettingsKeys.PLAYER_BACKGROUND, context.getString(R.string.desc_setting_player_background), "false",
+            SettingsAdapter.SwitchExtra { enabled ->
+                if (enabled) PlaybackKeepAliveGuide.onBackgroundPlaybackEnabled(context)
+            }),
         // 反馈 #241：小天才这类手表上，后台播放挂出的常驻通知条很容易被误触，一点就把应用关掉了。
         // 默认开（老行为不变）；关掉后通知条与后台保活一起去掉，见 PlaybackNotificationPolicy。
         SettingSection("switch", context.getString(R.string.setting_player_playback_notification),
@@ -320,6 +332,10 @@ object PlayerSettingsGroups {
             "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_scale),
             SettingsKeys.PLAYER_SCALE, context.getString(R.string.desc_scale), "true"))
+        // 紧挨着缩放开关（反馈 #479）：缩放到上下限时轻震一下，提示已经到头了
+        out.add(SettingSection("switch", context.getString(R.string.setting_player_zoom_boundary_hint),
+            SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT,
+            context.getString(R.string.desc_player_zoom_boundary_hint), "true"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_double_move),
             SettingsKeys.PLAYER_DOUBLEMOVE, context.getString(R.string.desc_doublemove),
             "true"))

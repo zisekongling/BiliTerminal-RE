@@ -359,6 +359,14 @@ object SettingsKeys {
      * 播放页每次横滑重读，设置页改完返回即生效。
      */
     const val PLAYER_SWIPE_SEEK_SCALE = "player_swipe_seek_scale"
+    /**
+     * 拖动进度条时是否启用平方阻尼（默认开，存档 "true"）。
+     *
+     * 控制台反馈 #449：进度条原来把手指的绝对位置直接映射成进度，手表上想调 3 秒要挪 0.2 dp，
+     * 根本调不准。开着时按住那一刻的进度当锚点、按平方阻尼微调（见 `player/PlayerSeekDamping.kt`）；
+     * 关掉即回到「点哪跳哪」的绝对映射，两种手感都留着，不用改代码就能切。
+     */
+    const val PLAYER_SEEK_DAMPING = "player_seek_damping"
     /** 播放页触摸锁定的首次提示是否已经展示过（纯记账，不出现在设置页）。 */
     const val PLAYER_LOCK_HINT_SHOWN = "player_lock_hint_shown"
     /** 双击有缩放时优先复位；保留旧键兼容已保存的开关，不再还原屏幕方向。 */
@@ -383,6 +391,21 @@ object SettingsKeys {
      * `util/PlaybackNotificationPolicy.kt`。
      */
     const val PLAYBACK_NOTIFICATION = "playback_notification"
+    /**
+     * 后台播放的「活命标记」（控制台反馈 #476）。
+     *
+     * PlaybackService 的每秒 tick 在「服务活着且在播」时写入当前时间戳，暂停/正常收尾时清掉。
+     * 进程被 ROM 掐掉时来不及清，于是下次回到播放页「有标记 + 此刻没在后台播」就近似等于
+     * 「上次被系统中断」——这是启发式，不是事实记录，口径见 util/PlaybackKeepAliveGuide.kt。
+     */
+    const val PLAYBACK_ALIVE_MARKER = "playback_alive_marker"
+    /**
+     * 「电池优化/自启动」引导只弹一次的记账位（控制台反馈 #476）。
+     *
+     * 与 [PLAYBACK_ALIVE_MARKER] 不同，这个是**一次性**的：弹过就不再弹，免得每次打开
+     * 「后台/熄屏继续播放」都糊一张指南。清空存档（重装/清数据）后会再弹一次。
+     */
+    const val PLAYBACK_KEEPALIVE_GUIDE_SHOWN = "playback_keepalive_guide_shown"
     /** 旧「默认横屏」开关；已被 [PLAYER_DEFAULT_ORIENTATION] 取代，仅用于迁移默认方向。 */
     const val PLAYER_AUTOLANDSCAPE = "player_autolandscape"
     const val PLAYER_FROM_LAST = "player_from_last"
@@ -390,6 +413,12 @@ object SettingsKeys {
     /** 旧「听视频模式」开关；已被 [PLAYER_DEFAULT_AUDIO_ONLY] 取代，仅用于迁移默认模式。 */
     const val PLAYER_AUDIO_ONLY = "player_audio_only"
     const val PLAYER_SCALE = "player_scale"
+    /**
+     * 缩放到上下限、手指继续往外推时是否轻震一下（反馈 #479）。默认开。
+     *
+     * 关掉后完全安静，只靠画面到极限就停住来判断——震动是可关的体验项，不是功能开关。
+     */
+    const val PLAYER_ZOOM_BOUNDARY_HINT = "player_zoom_boundary_hint"
     const val PLAYER_DOUBLEMOVE = "player_doublemove"
     const val PLAYER_DISPLAY = "player_display"
     const val PLAYER_CODEC = "player_codec"

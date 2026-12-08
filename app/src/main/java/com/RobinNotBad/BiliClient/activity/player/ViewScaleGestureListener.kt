@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import android.os.SystemClock
 import android.view.View
 
 /**
@@ -18,7 +19,12 @@ class ViewScaleGestureListener(
      * 26.11.21 反馈：锁定后仍能缩放——先堵掉两条触摸投喂路径，再把判据下沉到这里，
      * 以后投喂路径再多一条也绕不过同一道门。
      */
-    private val allowed: () -> Boolean = { true }
+    private val allowed: () -> Boolean = { true },
+    /**
+     * 缩放到上下限、手指还在继续往外推时的回调（反馈 #479：震一下告诉用户「到头了」）。
+     * 默认什么都不做；播放页按「缩放到头震动提示」这个开关决定要不要震。
+     */
+    private val onBoundary: (PlayerZoomPolicy.Boundary) -> Unit = {}
 ) : ScaleGestureDetector.SimpleOnScaleGestureListener() {
 
     @JvmField var scaling: Boolean = false
@@ -52,9 +58,12 @@ class ViewScaleGestureListener(
         val scaleFactor = detector.getScaleFactor()
 
         val currentScale = view.scaleX
-        val newScale = PlayerZoomPolicy.clampScale(currentScale * scaleFactor)
+        // 边界判据要看未夹取的目标值，夹完就永远落在区间内、判断不出「还在往外推」
+        val rawScale = currentScale * scaleFactor
+        val newScale = PlayerZoomPolicy.clampScale(rawScale)
         view.scaleX = newScale
         view.scaleY = newScale
+        reportBoundary(PlayerZoomPolicy.boundaryHint(currentScale, rawScale))
         onScaleChanged()
 
         return true
@@ -72,5 +81,28 @@ class ViewScaleGestureListener(
         diagEndCount++
         scaling = false
         super.onScaleEnd(detector)
+    }
+
+    // ---- 边界提示（反馈 #479）----
+
+    /** 上一次边界提示的时刻（SystemClock.elapsedRealtime），用于节流。 */
+    private var lastBoundaryAt: Long = 0L
+
+    /**
+     * 把边界命中报给宿主，并做节流。
+     *
+     * 顶到上限后手指还在动，[onScale] 会连着调很多次；不节流等于一直震，像来电话。
+     */
+    private fun reportBoundary(boundary: PlayerZoomPolicy.Boundary) {
+        if (boundary == PlayerZoomPolicy.Boundary.NONE) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBoundaryAt < BOUNDARY_HINT_INTERVAL_MS) return
+        lastBoundaryAt = now
+        onBoundary(boundary)
+    }
+
+    private companion object {
+        /** 两次边界提示的最小间隔（毫秒）。 */
+        const val BOUNDARY_HINT_INTERVAL_MS = 400L
     }
 }

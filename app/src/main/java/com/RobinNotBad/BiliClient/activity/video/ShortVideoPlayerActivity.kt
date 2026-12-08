@@ -55,6 +55,8 @@ import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.IjkOption
 import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
+import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
+import com.RobinNotBad.BiliClient.player.ShortVideoCodecFallbackPolicy
 import com.RobinNotBad.BiliClient.player.PlayerState
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
@@ -622,23 +624,70 @@ class ShortVideoPagerAdapter(
 
         private val playerBridge = IjkPlayerBridge(onError = { what, _ ->
             Logu.e("ShortVideo", "Player error: $what")
-            mainHandler.post {
-                lastBufferingVisible = false
-                bufferingIndicator.visibility = View.GONE
-                // 出错后必须清 isPlaying：它是「保持亮屏」的判据，留着 true 会让窗口长期挂着
-                // KEEP_SCREEN_ON（画面已经不动了却一直不熄屏）
-                isPlaying = false
-                playIcon.visibility = View.VISIBLE
-                buttonVideo?.setImageResource(R.drawable.btn_player_play)
-                newUi?.syncPlayback()
+            // 反馈 #454：硬解起播失败时自动回落软解一次。三件全真才回退——没回退过、用户选的
+            // 确实是硬解、错误是 IJK 的通用「未知媒体错误」壳（what = 1，与
+            // android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN 同值；真正的失败原因在 extra 里）。
+            // 回退只在内存里记一次、不写 player_codec 存档，用户选的档位保留原样。
+            val canFallbackSoftware = ShortVideoCodecFallbackPolicy.shouldFallback(
+                codecFallbackTried, userPrefersHardware(), what
+            )
+            if (canFallbackSoftware) {
+                codecFallbackTried = true
+                Logu.w("ShortVideo", "hardware decode failed, retry with software")
+                mainHandler.post {
+                    // playerReady 必须清掉：initPlayer 开头就是 if (playerReady) return，
+                    // 不清则这次「重建」什么也不会发生，画面永远停在缓冲圈上
+                    playerReady = false
+                    lastBufferingVisible = false
+                    bufferingIndicator.visibility = View.GONE
+                    // 重建前把上一份弹幕管理器收掉：initPlayer 会再 new 一个，留着旧的会在同一块
+                    // 画布上叠着画、还多跑一份时间轴
+                    try {
+                        danmakuManager?.release()
+                    } catch (e: Exception) {
+                        Logu.e("ShortVideo", "释放弹幕异常: ${e.message}")
+                    }
+                    danmakuManager = null
+                    danmakuView = null
+                    isPrepared = false
+                    // 软解从头播（不续播）：硬解失败的现场已经不可信，续播只会再失败一次
+                    currentItem?.let { item -> initPlayer(item) }
+                    MsgUtil.showMsg(UiText.of(activity.getString(R.string.msg_codec_fallback_software)))
+                }
+            } else {
+                mainHandler.post {
+                    lastBufferingVisible = false
+                    bufferingIndicator.visibility = View.GONE
+                    // 出错后必须清 isPlaying：它是「保持亮屏」的判据，留着 true 会让窗口长期挂着
+                    // KEEP_SCREEN_ON（画面已经不动了却一直不熄屏）
+                    isPlaying = false
+                    playIcon.visibility = View.VISIBLE
+                    buttonVideo?.setImageResource(R.drawable.btn_player_play)
+                    newUi?.syncPlayback()
+                }
+                // 地址已经拿到才报错（解码 / 传输），跟登录没关系：保持原文案，别把人往登录页带
+                MsgUtil.showMsg(UiText.of("播放错误"))
             }
-            // 地址已经拿到才报错（解码 / 传输），跟登录没关系：保持原文案，别把人往登录页带
-            MsgUtil.showMsg(UiText.of("播放错误"))
         })
         private val playerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
         private var stateJob: Job? = null
         private var playerReady = false
+        /**
+         * 反馈 #454：当前这条视频是否已经因硬解起播失败回退过一次软解。
+         *
+         * 只在内存里记，不写 SettingsKeys.PLAYER_CODEC 存档（用户选的档位要留着他自己改回去）；
+         * 换到另一条视频时在 bind() 里重置，新视频仍先按用户的解码设置起播。
+         */
+        private var codecFallbackTried = false
         private var textureView: TextureView? = null
+
+        /**
+         * 用户在设置里选的解码方式，口径与长视频一致（PlayerActivity.hardwareDecodeEnabled()）：
+         * 默认恒硬解，不按设备性能自动软解。反馈 #454 之前短视频的选项表把 mediacodec 写死 1，
+         * 这个开关在短视频里完全无效。
+         */
+        private fun userPrefersHardware(): Boolean =
+            SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_CODEC, true)
 
         /**
          * 当前 [textureView] 的 SurfaceTexture 包出来的 Surface。
@@ -758,7 +807,11 @@ class ShortVideoPagerAdapter(
         fun bind(item: ShortVideoItem, position: Int) {
             // bind 只保留与条目数据相关的内容：监听器、手势检测器已在 init 里随 holder 只建一次
             // holder 被复用到另一条视频时，把上一条的缩放 / 位移一起还原（反馈 #129）
-            if (currentItem !== item) resetScale()
+            if (currentItem !== item) {
+                resetScale()
+                // 上一条的软解回退不跟到新条目上（反馈 #454）
+                codecFallbackTried = false
+            }
             currentItem = item
 
             if (item.cover.isNotEmpty()) {
@@ -1498,7 +1551,11 @@ class ShortVideoPagerAdapter(
                 // UnsatisfiedLinkError，属于 Error，下面这个 catch (e: Exception) 兜不住）：
                 // 这里必须提前退出，否则后面 textureView / danmakuManager / setDataSource
                 // 全是对着空播放器操作。
-                if (!playerBridge.createPlayer(activity, shortVideoOptions)) {
+                // 解码方式与长视频同口径；已经回退过软解的这一次不再要求硬解（反馈 #454）
+                val useHardware = ShortVideoCodecFallbackPolicy.useHardware(
+                    userPrefersHardware(), codecFallbackTried
+                )
+                if (!playerBridge.createPlayer(activity, shortVideoOptions(useHardware))) {
                     lastBufferingVisible = false
                     bufferingIndicator.visibility = View.GONE
                     isPlaying = false
@@ -2096,10 +2153,16 @@ class ShortVideoPagerAdapter(
     companion object {
         private const val TAG = "ShortVideoAdapter"
 
-        // 短视频专属播放器选项：加速加载、减少缓冲延迟（与迁移前 setOption 块保持一致）
-        private val shortVideoOptions = listOf(
-            IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 1),
-            IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", 1),
+        /**
+         * 短视频专属播放器选项：加速加载、减少缓冲延迟（与迁移前 setOption 块保持一致）。
+         *
+         * @param useHardware 是否走 MediaCodec。反馈 #454：这两项过去写死 1，用户在「渲染与解码 →
+         *                    解码方式」里选软解对短视频毫无作用（长视频一直按设置走）。现在跟着同一份
+         *                    存档走，取值见 PageHolder.userPrefersHardware()；硬解起播失败会回落一次。
+         */
+        private fun shortVideoOptions(useHardware: Boolean): List<IjkOption> = listOf(
+            IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (useHardware) 1 else 0),
+            IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", if (useHardware) 1 else 0),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles", 0),
