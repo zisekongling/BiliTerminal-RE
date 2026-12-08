@@ -250,6 +250,14 @@ object SettingsKeys {
      * 纯逻辑见 `util/BangumiUpdateChecker.findUpdated`，项目不做后台定时检查。
      */
     const val BANGUMI_UPDATE_NOTIFY_ENABLE = "bangumi_update_notify_enable"
+    /**
+     * 缓存失败提醒开关（反馈 #468，默认**开**）。
+     *
+     * 下载失败的提醒要用带提示音 / 振动的高优先级通知，而进度与成功通知一直刻意静音；
+     * 两者共用一条通道做不到，故失败单开一条通道，这里只控制它响不响。
+     * 关掉后失败仍然写进下载列表（含原因），只是不再响。读取点见 `service/download/DownloadNotifier`。
+     */
+    const val DOWNLOAD_FAIL_NOTIFY_ENABLE = "download_fail_notify_enable"
 
     // ==================== 缓存与下载 ====================
     const val ARIA2_ENABLED = "aria2_enabled"

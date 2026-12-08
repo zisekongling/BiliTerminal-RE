@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 本机视频（反馈 #485）：顶栏与 activity_file_browser 同款，下面是可选提示行 + 列表 + 底部常驻「选片」。
+     底栏常驻而不藏进菜单：Android 13 起本应用列不出别的应用保存的视频，「选片」是那种情况下
+     唯一还能拿到片子的入口（走系统选择器，零权限）。 -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <RelativeLayout
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true">
+
+        <TextView
+            android:id="@+id/pageName"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentLeft="true"
+            android:layout_marginVertical="3dp"
+            android:layout_marginStart="8dp"
+            android:layout_toStartOf="@id/timeText"
+            android:layout_toLeftOf="@id/timeText"
+            android:lines="1"
+            android:text="@string/device_video_title"
+            android:textStyle="bold"
+            app:drawableStartCompat="@drawable/arrow_back" />
+
+        <com.RobinNotBad.BiliClient.ui.widget.TextClock
+            android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_marginVertical="3dp"
+            android:layout_alignParentRight="true"
+            android:layout_alignParentEnd="true" />
+
+    </RelativeLayout>
+
+    <!-- Android 13+ 的口径说明：页内明示，不只是空态时才说一句 -->
+    <TextView
+        android:id="@+id/limited_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/top"
+        android:layout_marginHorizontal="8dp"
+        android:paddingBottom="2dp"
+        android:text="@string/device_video_limited_hint"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/text_caption"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnPick"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_marginHorizontal="6dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:minHeight="@dimen/touch_min"
+        android:text="@string/device_video_pick"
+        android:textAllCaps="false"
+        android:textSize="12sp"
+        app:autoSizeMaxTextSize="12sp"
+        app:autoSizeMinTextSize="7sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+        android:id="@+id/recyclerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_above="@id/btnPick"
+        android:layout_below="@id/limited_hint" />
+
+    <TextView
+        android:id="@+id/empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_above="@id/btnPick"
+        android:layout_below="@id/limited_hint"
+        android:layout_marginHorizontal="12dp"
+        android:gravity="center"
+        android:textSize="@dimen/text_caption"
+        android:visibility="gone" />
+
+    <!-- 「正在准备…」：从 MediaStore 拿到的只是一个 Uri，播之前要换成真实文件路径，
+         分区存储下这一步可能是一整份复制（几百 MB），所以给一条明确的进度提示 -->
+    <TextView
+        android:id="@+id/preparing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:gravity="center"
+        android:text="@string/device_video_preparing"
+        android:textSize="@dimen/text_caption"
+        android:visibility="gone" />
+
+</RelativeLayout>

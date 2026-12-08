@@ -102,6 +102,9 @@
     <string name="desc_ui_rotatory_compat">开启后表冠完全按 26.11.16.4（最后一个正式版）的方式处理：滚轮类 ROM 的转动手感交回系统、应用不再换算，灵敏度设置与「单次转动 1～2 格」那套修法都不生效。\n本版默认开启，也就是装完就是老手感；想要这一版重做的表冠逻辑（按转动量级换算、内层滚不动改滚外层、单次 1～2 格）就把它关掉。\n之后你手动选的开关状态会一直保留。</string>
     <string name="setting_lab_path_video">缓存的视频将会保存到这个位置，若文件夹不存在会自动创建。之前缓存的视频请用文件管理器手动移动到新文件夹内。\n不保证会不会出现奇怪的问题。\n\n注意：从 Android 10 起，公共目录需要「所有文件访问」权限才能写入；手表等系统不提供该授权入口的设备，写不进去时会自动改存到应用专属目录（Android/data 或 Android/media 下），下载仍可正常完成。</string>
     <string name="setting_lab_path_pictures">下载的图片将会保存到这个位置，若文件夹不存在会自动创建。之前下载的图片请用文件管理器手动移动到新文件夹内。\n不保证会不会出现奇怪的问题。\n\n注意：写到公共相册目录需要「所有文件访问」权限；授权不到时图片会存到应用专属目录，此时系统相册看不到，需要用文件管理器查看。</string>
+    <string name="setting_lab_path_default">本机默认：%1$s</string>
+    <string name="setting_reset_storage_path">恢复默认存储路径</string>
+    <string name="msg_reset_storage_path">已恢复默认\n缓存：%1$s\n图片：%2$s</string>
     <string name="setting_btn_storage_permission">去系统设置授予「所有文件访问」</string>
     <string name="setting_desc_storage_permission">仅 Android 11 及以上、且系统提供该设置页时有效（手机一般可以）。手表等没有这个入口的设备会提示打不开，此时应用会自动改存到自己的专属目录，不影响下载。</string>
     <string name="setting_lab_marquee">关闭此开关后，将会全局禁用文字跑马灯，可能会提升性能但会导致部分文字显示不全。</string>
@@ -260,6 +263,7 @@
     <string name="desc_private_msg_notify_enable">发现新消息时在通知栏提醒\n仅在"打开应用检查未读"发现未读数变多时提醒一次，不做后台定时检查；点通知直接进消息页</string>
     <string name="desc_recent_up_display_enable">在动态页面显示最近更新的UP主列表</string>
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
+    <string name="desc_download_fail_notify">缓存任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
     <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息显示红色"未读"标记并置顶显示\n注意：开启后打开消息页面可能会加剧卡顿问题。</string>
     <string name="desc_private_msg_auto_read_enable">打开私信会话时自动将会话标记为已读</string>
     <string name="desc_private_msg_intercept_tip">进入私信页时提示「私信有可能被拦截」。嫌烦可以关掉，私信功能本身不受影响</string>
@@ -1237,6 +1241,7 @@
     <string name="msg_download_delete_file_left">已删除 %1$d 项，%2$d 项文件未能删除</string>
     <string name="msg_download_delete_partial_all">已删除 %1$d 项，%2$d 项失败，%3$d 项文件未能删除</string>
     <string name="channel_download">哔哩终端下载服务</string>
+    <string name="channel_download_fail">缓存失败提醒</string>
     <string name="channel_media_control">音乐播放</string>
     <string name="channel_media_control_desc">播放时的系统媒体控件通知</string>
     <!-- ===== 下载完成提示与通用「加载失败」（12.4 文案迁移：四批） ===== -->
@@ -1853,7 +1858,7 @@
     <string name="uitext_appinfoapi_001">更新包删除失败</string>
     <string name="uitext_appinfoapi_002">更新包已删除</string>
     <string name="uitext_appinfoapi_003">夜深了，要注意休息呐~</string>
-    <string name="uitext_fileutil_001">此设备打不开系统的「所有文件访问」设置页，请手动到 设置 → 应用 → 权限 里授予本应用存储权限</string>
+    <string name="uitext_fileutil_001">此设备打不开系统的设置页。看本机视频不用这个权限：回到缓存页，点底栏的「本机」；要把整个存储都浏览一遍，才需要到系统设置里给本应用开「所有文件访问」</string>
     <string name="uitext_linkurlutil_001">没有可处理此链接的应用！</string>
     <string name="uitext_biliterminal_001">此设备打不开悬浮窗权限设置页，UETool 调试悬浮窗不可用</string>
     <string name="uitext_playbackservice_001">后台播放启动失败</string>
@@ -2167,6 +2172,7 @@
     <!-- 外链路由（util/DeepLinkRoute + util/DeepLinkDispatcher） -->
     <string name="uitext_deeplinkdispatcher_001">番剧信息获取失败</string>
     <string name="uitext_deeplinkdispatcher_002">暂不支持按链接打开短视频</string>
+    <string name="uitext_deeplinkdispatcher_003">链接可能已失效或无法识别</string>
     <string name="uitext_imagevieweractivity_001">超出内存，加载失败</string>
     <string name="uitext_imagevieweractivity_002">再次点击下载</string>
     <string name="uitext_imagevieweractivity_003">未收到图片数据</string>
@@ -3764,9 +3770,28 @@
     <string name="msg_blocked_authors_unblock_failed">不在屏蔽名单里</string>
     <string name="pagename_localfolderlist">文件夹</string>
     <string name="text_cache_folder_entry">文件夹 %1$d</string>
+    <string name="text_cache_entry_fail">下载列表 · %1$d 个失败</string>
+    <string name="msg_quick_cache_no_stream">拿不到可用的清晰度，缓存没有开始</string>
+    <string name="msg_quick_cache_no_audio">拿不到可用的音频清晰度，缓存没有开始</string>
     <string name="text_local_folder_video_count">%1$d 个视频</string>
     <string name="text_local_folder_empty">还没有文件夹</string>
     <string name="text_local_folder_sort_need_two">至少要有两个文件夹才能排序</string>
+    <!-- 本机视频（反馈 #485）：缓存页底栏的「本机」入口与独立页面 -->
+    <string name="btn_device_video">本机</string>
+    <string name="device_video_title">本机视频</string>
+    <string name="device_video_pick">选片</string>
+    <string name="device_video_preparing">正在准备视频…</string>
+    <string name="device_video_empty">没有找到本机视频</string>
+    <string name="device_video_loading">正在读取本机视频…</string>
+    <string name="device_video_no_permission">没给读存储的权限，列不出媒体库里的视频。点「选片」可以直接从系统选择器挑一个。</string>
+    <string name="device_video_failed">读取本机视频失败</string>
+    <string name="device_video_limited_hint">Android 13 起本应用只能列出自己保存的视频；要看其它应用下载的，点「选片」</string>
+    <string name="device_video_subtitle">%1$s · %2$s · %3$s</string>
+    <string name="device_video_unknown">未知</string>
+    <string name="device_video_untitled">未命名视频</string>
+    <string name="device_video_no_picker">这台设备没有能选视频的页面，没法选片</string>
+    <string name="device_video_play_failed">打不开这个视频</string>
+    <string name="device_video_prepare_failed">视频准备失败：%1$s</string>
     <!-- 反馈 #164：多 P 缓存卡片标出「缓存了几集」，让用户知道第 2、3 集在条目里（点进去选页）。
          「已下载」判定与缓存列表同口径，找不到却不让重下的情况不再出现。 -->
     <string name="text_cache_list_pages">共%1$sP</string>

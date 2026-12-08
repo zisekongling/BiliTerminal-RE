@@ -772,6 +772,8 @@ class DownloadService : Service() {
     }
 
     val NOTIFICATION_CHANNEL_ID = "biliterminal_download"
+    /** 失败提醒的独立通道（反馈 #468）：与上面那条静音通道分开，这条带提示音与振动。 */
+    val NOTIFICATION_CHANNEL_ID_FAIL = "biliterminal_download_fail"
     val FOREGROUND_ID = 1027
     lateinit var statusBuilder: NotificationCompat.Builder
     lateinit var completionBuilder: NotificationCompat.Builder
@@ -927,10 +929,14 @@ class DownloadService : Service() {
                     refreshDownloadList()
 
                     exitCode = DownloadPathSpec.NORMAL
-                    exitMessage = if (batchStats.failed > 0)
-                        getString(R.string.text_download_some_failed, batchStats.failed)
-                    else
-                        getString(R.string.text_download_all_complete)
+                    if (batchStats.failed > 0) {
+                        exitMessage = getString(R.string.text_download_some_failed, batchStats.failed)
+                        // 反馈 #468：批次收尾有失败时补一条会响的提醒。此前这一批只是静悄悄结束，
+                        // 用户退出应用后就只知道"没下完"，不知道有几条坏了。全部成功时仍然安静。
+                        notifier.notifyBatchFailure(exitMessage!!)
+                    } else {
+                        exitMessage = getString(R.string.text_download_all_complete)
+                    }
                 }
             } catch (e: Throwable) {
                 // 必须捕 Throwable：NoClassDefFoundError / OutOfMemoryError 这类 Error 不是
@@ -1237,7 +1243,8 @@ class DownloadService : Service() {
                 ?: getString(R.string.text_download_fail_fetch_url)
             recordFailReason(downloadSection.id, reason)
             DownloadRepository.setState(downloadSection.id, "error")
-            notifier.notifyCompletion(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
+            // 反馈 #468：失败要用会响的提醒，别再用静音的成功/完成通道
+            notifier.notifyFailure(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
             section = null
             refreshDownloadList()
             return false
@@ -1279,7 +1286,8 @@ class DownloadService : Service() {
                 )
                 recordFailReason(downloadSection.id, reason)
                 DownloadRepository.setState(downloadSection.id, "error")
-                notifier.notifyCompletion(
+                // 反馈 #468：同上，失败走会响的提醒
+                notifier.notifyFailure(
                     getString(R.string.text_download_link_failed, downloadSection.name_short),
                     downloadSection.id.toInt()
                 )
@@ -2809,6 +2817,9 @@ class DownloadService : Service() {
         percent = -1f
         state = null
         getDownloadProgressMap().let { it.clear() }
+        // 收尾通知要不要响取决于本批次失败了几条（反馈 #468）：必须在这里先取走，
+        // 下一行就把统计清零了，等 notifyExit 时已经读不到。
+        val failCount = batchStats.failed
         batchStats.reset()
         DownloadProgressStore.resetBatchState()
         activeDownloadsCount = 0
@@ -2829,7 +2840,7 @@ class DownloadService : Service() {
             section = null
 
             CenterThreadPool.run {
-                notifier.notifyExit(exitMessage!!)
+                notifier.notifyExit(exitMessage!!, failCount)
                 if (exitCode != DownloadPathSpec.NORMAL) {
                     DownloadRepository.setState(id, "none")
                     // 注意：这里绝不能删整个任务目录。单 P 任务的目录（FileUtil.getVideoDownloadPath(title, null)）

@@ -399,6 +399,11 @@
             android:label="@string/pagename_localfolderlist"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.video.local.DeviceVideoListActivity"
+            android:exported="false"
+            android:label="@string/device_video_title"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.DownloadActivity"
             android:exported="false"
             android:label="@string/label_activity_no_19"

@@ -920,6 +920,8 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
             SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE, true)
+        switch("缓存失败提示", getString(R.string.desc_download_fail_notify),
+            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
     }
 
     /**
@@ -1040,11 +1042,41 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { startActivity(FileBrowserActivity.browse(this)) }
         // 这里显示「用户配置/按 API 分档的默认目录」，不是运行时降级目录：降级时设置页
         // 不该预填一个临时的应用专属路径，否则用户会以为自己配置的路径被覆盖了。
-        input("缓存路径", getString(R.string.setting_lab_path_video), SettingsKeys.SAVE_PATH_VIDEO, "input_string", FileUtil.getConfiguredVideoDownloadPath().toString())
+        // 反馈 #450：路径被改坏之后，设置页只显示那串坏路径，用户无从知道默认应该是什么，
+        // 只能在文件管理器里一个个试。这里把「本机默认」按当前 API 现算出来写在描述里，
+        // 与输入框里的实际值并列展示。
+        input(
+            "缓存路径",
+            getString(R.string.setting_lab_path_video) + "\n" +
+                getString(R.string.setting_lab_path_default, FileUtil.getDefaultVideoDownloadPath().toString()),
+            SettingsKeys.SAVE_PATH_VIDEO,
+            "input_string",
+            FileUtil.getConfiguredVideoDownloadPath().toString()
+        )
         // 图片默认目录在 Android 10+ 是应用专属（安全审计 P2-2：公共 Pictures/ 要全盘权限，
         // 手表 ROM 往往又打不开授权页），下载完成会经 MediaStore 发布进相册；
         // 这里展示的是「配置/默认」，用户手动改成公共目录时仍可走下面的授权页。
-        input("图片下载路径", getString(R.string.setting_lab_path_pictures), SettingsKeys.SAVE_PATH_PICTURES, "input_string", FileUtil.getConfiguredPictureDownloadPath().toString())
+        input(
+            "图片下载路径",
+            getString(R.string.setting_lab_path_pictures) + "\n" +
+                getString(R.string.setting_lab_path_default, FileUtil.getDefaultPictureDownloadPath().toString()),
+            SettingsKeys.SAVE_PATH_PICTURES,
+            "input_string",
+            FileUtil.getConfiguredPictureDownloadPath().toString()
+        )
+        // 一键写回默认值（反馈 #450）。写的是「默认路径字符串」而不是删键：删键后输入框会读到
+        // 空串、显示成一片空白，看起来比坏路径更让人心慌。
+        // 同时清掉 save_path_video_active 这条「上次实际用的根」记录，否则下次启动会认为
+        // 进程还在降级目录里、去搬文件。
+        button(getString(R.string.setting_reset_storage_path)) {
+            val videoDefault = FileUtil.getDefaultVideoDownloadPath().toString()
+            val pictureDefault = FileUtil.getDefaultPictureDownloadPath().toString()
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO, videoDefault)
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_PICTURES, pictureDefault)
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "")
+            MsgUtil.showMsgLong(getString(R.string.msg_reset_storage_path, videoDefault, pictureDefault))
+            refresh()
+        }
         // 公共目录在 Android 11+ 需要「所有文件访问」权限；手机一般能直达授权页，
         // 手表 ROM 往往没有该页面（issue #42），打不开时会提示，而下载链路已能自动降级。
         nav(
