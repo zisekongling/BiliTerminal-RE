@@ -268,6 +268,8 @@
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
     <string name="desc_download_fail_notify">缓存任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
     <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息显示红色"未读"标记并置顶显示\n注意：开启后打开消息页面可能会加剧卡顿问题。</string>
+    <string name="setting_private_msg_name_marquee">私信名字跑马灯</string>
+    <string name="desc_private_msg_name_marquee">私信会话列表与聊天页的昵称过长时自动滚动显示\n关掉则回落省略号（仍受「文字跑马灯」总开关约束，总开关关着时本项不生效）。</string>
     <string name="desc_private_msg_auto_read_enable">打开私信会话时自动将会话标记为已读</string>
     <string name="desc_private_msg_intercept_tip">进入私信页时提示「私信有可能被拦截」。嫌烦可以关掉，私信功能本身不受影响</string>
     <string name="desc_follow_group_mode">以分组形式展示关注列表</string>

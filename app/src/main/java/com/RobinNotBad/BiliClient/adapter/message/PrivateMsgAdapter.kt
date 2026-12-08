@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TimeUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.google.android.material.card.MaterialCardView
@@ -48,7 +49,8 @@ class PrivateMsgAdapter(
     private var selfUid: Long = -1
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        lateinit var nameTv: TextView
+        /** 昵称用 MarqueeTextView（反馈 #490）：昵称行改满宽后长名字走跑马灯，见绑定处的 setMarqueeEnabled。 */
+        lateinit var nameTv: MarqueeTextView
         lateinit var timeTv: TextView
         lateinit var textContentTv: TextView
         lateinit var tipTv: TextView
@@ -90,6 +92,14 @@ class PrivateMsgAdapter(
 
         try {
             holder.nameTv.text = msg.name
+            // 昵称跑马灯（反馈 #490）：昵称行从 wrap_content 改满宽、昵称吃 weight=1，
+            // 长名字不再顶出屏幕；跑马灯按「私信名字跑马灯」开关（默认开）绑定，
+            // 关掉回落省略号，仍受全局「文字跑马灯」约束。
+            holder.nameTv.setMarqueeEnabled(
+                SharedPreferencesUtil.getBoolean(
+                    SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, true
+                )
+            )
             // 反馈 #267：时间戳单位是秒（model/PrivateMessage.java），没时间就整块隐藏。
             val timeText = TimeUtil.formatChatTime(msg.timestamp * 1000L)
             holder.timeTv.text = timeText
@@ -97,12 +107,17 @@ class PrivateMsgAdapter(
             if (selfUid == -1L) {
                 selfUid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, -1)
             }
+            // 反馈 #490：昵称行改满宽后，「靠哪边」不再由 root.gravity 决定（满宽子 View 移不动），
+            // 所以昵称本身也要按发送方设一次 gravity；root 那两个 gravity 保留并补上垂直居中，
+            // 气泡那一层仍按原口径靠左/靠右。
             if (msg.uid == selfUid) {
-                holder.root.gravity = Gravity.END
+                holder.root.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                holder.nameTv.gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 holder.textContentCard.setCardBackgroundColor(ColorScheme.PRIMARY.toInt())
                 holder.textContentCard.strokeWidth = 0
             } else {
-                holder.root.gravity = Gravity.START
+                holder.root.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                holder.nameTv.gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 holder.textContentCard.setCardBackgroundColor(ColorScheme.SURFACE.toInt())
                 holder.textContentCard.strokeWidth = 1
             }

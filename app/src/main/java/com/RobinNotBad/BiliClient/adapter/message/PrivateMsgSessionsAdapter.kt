@@ -22,6 +22,7 @@ import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
 import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -151,6 +152,13 @@ class PrivateMsgSessionsAdapter(
             // 系统会话的未读记在 biz_msg_unread_count 里，只看 unread 的话永远显示 0 条未读
             val unread = msgContent.unreadTotal()
             holder.nameText.text = displayName
+            // 名字跑马灯（反馈 #490）：名字从「和时间抢一行」改成独占一行后，长名字仍可能超出，
+            // 这里按条目绑定时当前的开关再定一次——关掉就回落省略号，仍受全局「文字跑马灯」约束。
+            holder.nameText.setMarqueeEnabled(
+                SharedPreferencesUtil.getBoolean(
+                    SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, true
+                )
+            )
             // 未读角标（反馈 #397）：原先它是拼在昵称文本尾部的一个 ReplacementSpan，
             // 而昵称是 singleLine + ellipsize=end，名字一长就连角标一起被省略
             // （OPPO Watch SE 圆屏 + 0.87 缩放下只剩一竖）。现在角标是独立的一列 View，
@@ -447,7 +455,8 @@ class PrivateMsgSessionsAdapter(
 
     class PrivateMsgSessionsHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         lateinit var avatarView: ImageView
-        lateinit var nameText: TextView
+        /** 名字用 MarqueeTextView（反馈 #490）：名字独占一行后长名字走跑马灯，见绑定处的 setMarqueeEnabled。 */
+        lateinit var nameText: MarqueeTextView
         lateinit var contentText: TextView
         lateinit var timeText: TextView
         lateinit var badgeText: TextView

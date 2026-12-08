@@ -1195,6 +1195,14 @@ class SettingGroupActivity : RefreshListActivity() {
         // 旧存档一律不生效。恢复入口前先看那份文件顶部的说明。
         switch("新版弹幕获取方式", getString(R.string.desc_new_danmaku_api), SharedPreferencesUtil.NEW_DANMAKU_API, true)
         switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false)
+        // 私信名字跑马灯（反馈 #490）：默认开；关掉则名字过长时回落省略号，
+        // 但全局「文字跑马灯」总开关关着时本项依旧点不亮（见 ui/widget/MarqueeTextView.setMarqueeEnabled）。
+        switch(
+            getString(R.string.setting_private_msg_name_marquee),
+            getString(R.string.desc_private_msg_name_marquee),
+            SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE,
+            true
+        )
         // 虚拟合集拆成两个独立功能（26.11.01，用户要求）：
         // 「虚拟合集」= 只负责把同一文件夹/收藏夹的视频组成合集（选集切换 + 自动联播）；
         // 「收藏夹视频点击即播」= 点卡片直接起播（关着时点卡片进视频详情页）。
