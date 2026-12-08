@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.TextView
 
 import androidx.annotation.NonNull
 import androidx.annotation.StringRes
@@ -24,6 +25,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.YearFilter
 import com.google.android.material.appbar.AppBarLayout
 
 /** 空间投稿的一个排序档位：[labelRes] 是弹窗里的文案，[order] 直接就是接口参数值。 */
@@ -42,11 +44,14 @@ private data class SpaceVideoSortOption(@StringRes val labelRes: Int, val order:
 class UserVideoFragment : RefreshListFragment() {
 
     private var mid: Long = 0
+    /** 已从服务端拉取的全部投稿；[videoList] 只放经过年份筛选后的展示结果。 */
+    private val allLoadedVideos: ArrayList<VideoCard> = ArrayList()
     private var videoList: ArrayList<VideoCard> = ArrayList()
     private var adapter: UserVideoAdapter? = null
 
     private var keywordInput: EditText? = null
     private var sortButton: AppCompatImageButton? = null
+    private var yearChip: TextView? = null
     private var appBar: AppBarLayout? = null
 
     /** 当前关键词（已 trim）：空串 = 不过滤，等于「全部投稿」 */
@@ -55,6 +60,13 @@ class UserVideoFragment : RefreshListFragment() {
     /** 当前排序档位。**@Volatile**：主线程写、加载线程读，避免后台读到旧档位拉回旧排序 */
     @Volatile
     private var sortOrder: String = UserInfoApi.ORDER_PUBDATE
+
+    /** 当前选中的年份；[YearFilter.ALL_YEARS] 表示全部年份（不过滤）。 */
+    @Volatile
+    private var selectedYear: Int = YearFilter.ALL_YEARS
+
+    /** 是否正在为年份筛选自动续翻，避免重复发起并发续翻。 */
+    private var isAutoPagingYear: Boolean = false
 
     /**
      * 每次重拉第一页自增，迟到的旧响应直接丢弃。
@@ -78,6 +90,11 @@ class UserVideoFragment : RefreshListFragment() {
          * 不一起恢复的话，重建后会出现「排序按钮显示最新发布、列表还是按播放排序」。
          */
         private const val STATE_SORT_ORDER = "space_video_sort_order"
+        private const val STATE_YEAR = "space_video_year"
+
+        /** 年份自动续翻上限：防止早年投稿极多的 UP 主无限翻页触发风控。 */
+        private const val MAX_AUTO_YEAR_PAGE = 20
+        private const val MAX_AUTO_YEAR_ITEMS = 800
 
         fun newInstance(mid: Long): UserVideoFragment {
             val fragment = UserVideoFragment()
@@ -108,6 +125,7 @@ class UserVideoFragment : RefreshListFragment() {
     override fun onViewCreated(@NonNull view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        allLoadedVideos.clear()
         videoList = ArrayList()
         appBar = view.findViewById(R.id.videoSearchAppBar)
         initSearchBar(view)
@@ -120,25 +138,34 @@ class UserVideoFragment : RefreshListFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_SORT_ORDER, sortOrder)
+        outState.putInt(STATE_YEAR, selectedYear)
     }
 
     override fun onViewStateRestored(savedInstanceState: Bundle?) {
         super.onViewStateRestored(savedInstanceState)
-        // 主题 / 密度变化会重建页面：EditText 的文字由视图状态自动恢复，`keyword` / `sortOrder`
-        // 这两个字段不会。不同步的话会出现「输入框里是关键词、列表却是全部投稿」，
-        // 或者「排序按钮回到最新发布、列表还是按播放排序」。
+        // 主题 / 密度变化会重建页面：EditText 的文字由视图状态自动恢复，`keyword` / `sortOrder` /
+        // `selectedYear` 这三个字段不会。不同步的话会出现「输入框里是关键词、列表却是全部投稿」，
+        // 或者「筛选条件与列表不一致」。
         // onViewCreated 那次首屏请求已经发出，这里发现条件不一致就按恢复后的条件重拉一次——
         // loadFirstPage 会自增代次，旧请求的结果会被丢掉，不会覆盖新结果。
         val restoredKeyword = keywordInput?.text?.toString()?.trim().orEmpty()
         val restoredOrder = UserInfoApi.normalizeOrder(savedInstanceState?.getString(STATE_SORT_ORDER))
+        val restoredYear = savedInstanceState?.getInt(STATE_YEAR, YearFilter.ALL_YEARS) ?: YearFilter.ALL_YEARS
         val keywordChanged = restoredKeyword != keyword
         val orderChanged = restoredOrder != sortOrder
+        val yearChanged = restoredYear != selectedYear
         keyword = restoredKeyword
         if (orderChanged) {
             sortOrder = restoredOrder
+        }
+        if (yearChanged) {
+            selectedYear = restoredYear
+            updateYearChip()
+        }
+        if (orderChanged || yearChanged) {
             updateSortButton()
         }
-        if (keywordChanged || orderChanged) loadFirstPage()
+        if (keywordChanged || orderChanged || yearChanged) loadFirstPage()
     }
 
     // ==================== 搜索栏与排序入口 ====================
@@ -146,6 +173,7 @@ class UserVideoFragment : RefreshListFragment() {
     private fun initSearchBar(view: View) {
         keywordInput = view.findViewById(R.id.keywordInput)
         sortButton = view.findViewById(R.id.sortButton)
+        yearChip = view.findViewById(R.id.yearChip)
 
         // 软键盘右下角就是「搜索」：回车即搜，不用先点图标再收键盘
         keywordInput?.setOnEditorActionListener { _, actionId, _ ->
@@ -155,7 +183,9 @@ class UserVideoFragment : RefreshListFragment() {
             } else false
         }
         view.findViewById<View>(R.id.searchButton)?.setOnClickListener { submitSearch() }
-        sortButton?.setOnClickListener { showSortDialog() }
+        sortButton?.setOnClickListener { showFilterDialog() }
+        yearChip?.setOnClickListener { clearYearFilter() }
+        updateYearChip()
         updateSortButton()
     }
 
@@ -177,42 +207,103 @@ class UserVideoFragment : RefreshListFragment() {
     }
 
     /**
-     * 排序按钮：图标没有文字，用 contentDescription 把「排序：最多播放」读给读屏；
-     * 非默认档位时图标染成主题主色，一眼能看出当前不是「最新发布」。
+     * 筛选按钮：图标没有文字，用 contentDescription 把「排序：最多播放」读给读屏；
+     * 非默认档位或已选定年份时图标染成主题主色，一眼能看出当前有筛选生效。
      */
     private fun updateSortButton() {
         val button = sortButton ?: return
         val current = SORT_OPTIONS.firstOrNull { it.order == sortOrder } ?: SORT_OPTIONS[0]
         button.contentDescription =
             getString(R.string.text_space_video_sort_button, getString(current.labelRes))
+        val active = sortOrder != UserInfoApi.ORDER_PUBDATE || selectedYear != YearFilter.ALL_YEARS
         ImageViewCompat.setImageTintList(
             button,
-            if (sortOrder == UserInfoApi.ORDER_PUBDATE) null
+            if (!active) null
             else ColorStateList.valueOf(ColorScheme.PRIMARY)
         )
     }
 
+    private fun updateYearChip() {
+        val chip = yearChip ?: return
+        if (selectedYear <= YearFilter.ALL_YEARS) {
+            chip.visibility = View.GONE
+        } else {
+            chip.text = getString(R.string.text_year_chip, selectedYear)
+            chip.visibility = View.VISIBLE
+        }
+    }
+
+    /** 点击年份 chip：回到「全部年份」，直接复用已加载数据不重拉网络。 */
+    private fun clearYearFilter() {
+        if (selectedYear == YearFilter.ALL_YEARS) return
+        selectedYear = YearFilter.ALL_YEARS
+        isAutoPagingYear = false
+        updateYearChip()
+        updateSortButton()
+        applyYearFilter(scrollToTop = true)
+    }
+
     /**
-     * 排序选择弹窗：与搜索页同一款 [TerminalDialog.singleChoice]（选中项主色 + 加粗 + 右侧 ✓）。
+     * 筛选弹窗：上半「排序」+ 下半「年份」（只列已加载条目中出现过的年份，降序 + 常驻全部年份）。
      *
-     * <p>这个弹窗**不会自动关闭**（选集场景要在回调里做越界校验），所以这里自己 dismiss。
+     * <p>选具体年份时自动切回「最新发布」，因为只有时间倒序才能用「最后一条年份 &lt; 目标年」判据做续翻。
      */
-    private fun showSortDialog() {
+    private fun showFilterDialog() {
         val host = context ?: return
-        val labels = SORT_OPTIONS.map { getString(it.labelRes) }
-        val checked = SORT_OPTIONS.indexOfFirst { it.order == sortOrder }.coerceAtLeast(0)
-        TerminalDialog.singleChoice(
+        val sortLabels = SORT_OPTIONS.map { getString(it.labelRes) }
+        val sortChecked = SORT_OPTIONS.indexOfFirst { it.order == sortOrder }.coerceAtLeast(0)
+
+        val years = YearFilter.yearsOf(allLoadedVideos)
+        val yearOptions = listOf(YearFilter.ALL_YEARS) + years
+        val yearLabels = yearOptions.map { year ->
+            if (year == YearFilter.ALL_YEARS) getString(R.string.text_year_all)
+            else year.toString()
+        }
+        val yearChecked = yearOptions.indexOf(selectedYear).let { if (it >= 0) it else 0 }
+
+        TerminalDialog.singleGroupChoice(
             context = host,
-            title = getString(R.string.text_space_video_sort_title),
-            items = labels,
-            checked = checked
-        ) { sheet, which ->
+            title = getString(R.string.text_space_video_filter_title),
+            groups = listOf(
+                TerminalDialog.SingleChoiceGroup(
+                    header = getString(R.string.text_space_video_filter_group_sort),
+                    items = sortLabels,
+                    checked = sortChecked
+                ),
+                TerminalDialog.SingleChoiceGroup(
+                    header = getString(R.string.text_space_video_filter_group_year),
+                    items = yearLabels,
+                    checked = yearChecked
+                )
+            )
+        ) { sheet, groupIndex, itemIndex ->
             sheet.dialog.dismiss()
-            val picked = SORT_OPTIONS.getOrNull(which) ?: return@singleChoice
-            if (picked.order == sortOrder) return@singleChoice
-            sortOrder = picked.order
-            updateSortButton()
-            loadFirstPage()
+            if (groupIndex == 0) {
+                val picked = SORT_OPTIONS.getOrNull(itemIndex) ?: return@singleGroupChoice
+                if (picked.order == sortOrder) return@singleGroupChoice
+                sortOrder = picked.order
+                updateSortButton()
+                loadFirstPage()
+            } else if (groupIndex == 1) {
+                val pickedYear = yearOptions.getOrNull(itemIndex) ?: return@singleGroupChoice
+                if (pickedYear == selectedYear) return@singleGroupChoice
+                selectedYear = pickedYear
+                updateYearChip()
+                if (selectedYear == YearFilter.ALL_YEARS) {
+                    isAutoPagingYear = false
+                    updateSortButton()
+                    applyYearFilter(scrollToTop = true)
+                } else if (sortOrder != UserInfoApi.ORDER_PUBDATE) {
+                    // 选具体年份时强制切回最新发布并重拉，保证后续续翻按时间顺序推进
+                    sortOrder = UserInfoApi.ORDER_PUBDATE
+                    updateSortButton()
+                    loadFirstPage()
+                } else {
+                    updateSortButton()
+                    applyYearFilter(scrollToTop = true)
+                    ensureYearLoaded()
+                }
+            }
         }.show()
     }
 
@@ -221,6 +312,7 @@ class UserVideoFragment : RefreshListFragment() {
     /** 重拉第一页：换关键词 / 换排序 / 下拉刷新都走这里。 */
     private fun loadFirstPage() {
         val generation = ++loadGeneration
+        isAutoPagingYear = false
         val requestKeyword = keyword
         val requestOrder = sortOrder
         page = 1
@@ -239,27 +331,23 @@ class UserVideoFragment : RefreshListFragment() {
                         // 清掉等于「一次抖动整页消失」。页码也留在第 1 页（见下面异常分支的说明）。
                         setRefreshing(false)
                         page = 1
-                        if (videoList.isEmpty()) {
+                        if (allLoadedVideos.isEmpty()) {
                             showEmptyView(getString(R.string.text_space_video_empty_failed))
                         } else {
                             MsgUtil.showMsgLong(getString(R.string.text_load_failed))
                         }
                         return@runOnUiThread
                     }
-                    setRefreshing(false)
                     page = 1
-                    videoList.clear()
-                    videoList.addAll(list)
+                    allLoadedVideos.clear()
+                    allLoadedVideos.addAll(list)
                     bottom = result == 1
-                    adapter = UserVideoAdapter(requireContext(), mid, videoList)
-                    setAdapter(adapter!!)
-                    // 搜索/排序后要看到的一定是第一条结果，别停在上一批的滚动位置；
-                    // 列表回到顶部后搜索栏也要跟着展开（AppBar 的收起状态是滚出来的，
-                    // 程序滚回顶部不会自动展开，不展开的话搜索栏就一直看不见）
-                    recyclerView.scrollToPosition(0)
-                    appBar?.setExpanded(true, false)
-                    if (videoList.isEmpty()) showEmptyView(emptyMessage(result, requestKeyword))
-                    else hideEmptyView()
+                    applyYearFilter(scrollToTop = true)
+                    if (selectedYear > YearFilter.ALL_YEARS && sortOrder == UserInfoApi.ORDER_PUBDATE) {
+                        ensureYearLoaded()
+                    } else {
+                        setRefreshing(false)
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -270,10 +358,9 @@ class UserVideoFragment : RefreshListFragment() {
                     // 这里是「重拉第一页」，列表里留着的仍是第 1 页的内容，所以页码必须回到 1：
                     // 不然 page 变 0，之后触底时 goOnLoad 自增到 1，会把第 1 页整页**再追加一遍**。
                     page = 1
-                    // 只有「数据没上屏」时才能换成失败空态：下拉刷新 / 换排序失败时 videoList 里还留着
-                    // 上一批数据，无条件 showEmptyView 会把 recyclerView 设成 GONE，一次网络抖动
-                    // 就让整页投稿消失（参考实现同一位置同样以 videoList.isEmpty() 为守卫）。
-                    if (videoList.isEmpty()) showEmptyView(getString(R.string.text_space_video_empty_failed))
+                    // 只有「数据没上屏」时才能换成失败空态：下拉刷新 / 换排序失败时数据还留着，
+                    // 无条件 showEmptyView 会把 recyclerView 设成 GONE，一次网络抖动就让整页投稿消失。
+                    if (allLoadedVideos.isEmpty()) showEmptyView(getString(R.string.text_space_video_empty_failed))
                 }
             }
         }
@@ -297,19 +384,9 @@ class UserVideoFragment : RefreshListFragment() {
                         // 这一页空 = 到底了。不置 bottom 的话滚到底会反复请求同一个空页
                         bottom = true
                     } else {
-                        videoList.addAll(list)
-                        val current = adapter
-                        if (current == null) {
-                            // 首屏失败过（adapter 从未赋值）之后翻页又成功：补上 adapter 并收起空态
-                            adapter = UserVideoAdapter(requireContext(), mid, videoList)
-                            setAdapter(adapter!!)
-                            hideEmptyView()
-                        } else {
-                            // UserVideoAdapter 带 header（position-1 才是数据下标）：
-                            // 通知范围必须 +1 偏移，否则插入范围错位一格，出现重复/缺失 item
-                            current.notifyItemRangeInserted(videoList.size - list.size + 1, list.size)
-                        }
+                        allLoadedVideos.addAll(list)
                         if (result == 1) bottom = true
+                        applyYearFilter(scrollToTop = false)
                     }
                     setRefreshing(false)
                 }
@@ -321,9 +398,103 @@ class UserVideoFragment : RefreshListFragment() {
         }
     }
 
+    /**
+     * 选定具体年份且按最新发布排序时，自动续翻直到最后一条年份严格小于目标年、到底或达 20 页/800 条上限。
+     * 复用 SwipeRefreshLayout 的顶部刷新指示器，不遮挡列表交互。
+     */
+    private fun ensureYearLoaded() {
+        val targetYear = selectedYear
+        if (targetYear <= YearFilter.ALL_YEARS || sortOrder != UserInfoApi.ORDER_PUBDATE || bottom) return
+        if (isAutoPagingYear) return
+        if (page >= MAX_AUTO_YEAR_PAGE || allLoadedVideos.size >= MAX_AUTO_YEAR_ITEMS) return
+        val lastCreated = allLoadedVideos.lastOrNull()?.created ?: 0L
+        if (allLoadedVideos.isNotEmpty() && YearFilter.beyondYear(lastCreated, targetYear)) return
+
+        isAutoPagingYear = true
+        setRefreshing(true)
+        MsgUtil.showMsg(getString(R.string.text_year_loading_more, targetYear))
+        loadNextPageForYear(loadGeneration, targetYear, keyword, sortOrder)
+    }
+
+    private fun loadNextPageForYear(
+        generation: Int,
+        targetYear: Int,
+        requestKeyword: String,
+        requestOrder: String
+    ) {
+        val nextPage = page + 1
+        CenterThreadPool.run {
+            val list = ArrayList<VideoCard>()
+            try {
+                val result = UserInfoApi.getUserVideos(mid, nextPage, requestKeyword, requestOrder, list)
+                runOnUiThread {
+                    if (generation != loadGeneration || selectedYear != targetYear) {
+                        isAutoPagingYear = false
+                        return@runOnUiThread
+                    }
+                    if (result == -1 || list.isEmpty()) {
+                        if (result != -1) bottom = true
+                        isAutoPagingYear = false
+                        setRefreshing(false)
+                        applyYearFilter(scrollToTop = false)
+                        return@runOnUiThread
+                    }
+                    page = nextPage
+                    allLoadedVideos.addAll(list)
+                    if (result == 1) bottom = true
+                    applyYearFilter(scrollToTop = false)
+
+                    val lastCreated = allLoadedVideos.lastOrNull()?.created ?: 0L
+                    val shouldContinue = !bottom &&
+                        page < MAX_AUTO_YEAR_PAGE &&
+                        allLoadedVideos.size < MAX_AUTO_YEAR_ITEMS &&
+                        !YearFilter.beyondYear(lastCreated, targetYear)
+                    if (shouldContinue) {
+                        loadNextPageForYear(generation, targetYear, requestKeyword, requestOrder)
+                    } else {
+                        isAutoPagingYear = false
+                        setRefreshing(false)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (generation == loadGeneration) {
+                        isAutoPagingYear = false
+                        setRefreshing(false)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 按 [selectedYear] 从 [allLoadedVideos] 重建展示列表 [videoList]（关键词已由服务端过滤，二者自然叠加）。 */
+    private fun applyYearFilter(scrollToTop: Boolean) {
+        val filtered = if (selectedYear <= YearFilter.ALL_YEARS) {
+            allLoadedVideos
+        } else {
+            allLoadedVideos.filter { YearFilter.matchesYear(it.created, selectedYear) }
+        }
+        videoList.clear()
+        videoList.addAll(filtered)
+        val current = adapter
+        if (current == null) {
+            adapter = UserVideoAdapter(requireContext(), mid, videoList)
+            setAdapter(adapter!!)
+        } else {
+            current.notifyDataSetChanged()
+        }
+        if (scrollToTop) {
+            recyclerView.scrollToPosition(0)
+            appBar?.setExpanded(true, false)
+        }
+        if (videoList.isEmpty()) showEmptyView(emptyMessage(0, keyword))
+        else hideEmptyView()
+    }
+
     /** 空态/失败态文案：搜过和没搜过不是一回事，别让用户以为 TA 一条投稿都没有。 */
     private fun emptyMessage(result: Int, requestKeyword: String): CharSequence = when {
         result == -1 -> getString(R.string.text_space_video_empty_failed)
+        selectedYear > YearFilter.ALL_YEARS -> getString(R.string.text_space_video_empty_year)
         requestKeyword.isNotEmpty() -> getString(R.string.text_space_video_empty_search)
         else -> getString(R.string.text_space_video_empty)
     }
