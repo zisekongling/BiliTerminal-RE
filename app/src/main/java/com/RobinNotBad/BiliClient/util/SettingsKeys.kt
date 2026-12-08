@@ -405,6 +405,12 @@ object SettingsKeys {
     /** 旧「听视频模式」开关；已被 [PLAYER_DEFAULT_AUDIO_ONLY] 取代，仅用于迁移默认模式。 */
     const val PLAYER_AUDIO_ONLY = "player_audio_only"
     const val PLAYER_SCALE = "player_scale"
+    /**
+     * 缩放到上下限、手指继续往外推时是否轻震一下（反馈 #479）。默认开。
+     *
+     * 关掉后完全安静，只靠画面到极限就停住来判断——震动是可关的体验项，不是功能开关。
+     */
+    const val PLAYER_ZOOM_BOUNDARY_HINT = "player_zoom_boundary_hint"
     const val PLAYER_DOUBLEMOVE = "player_doublemove"
     const val PLAYER_DISPLAY = "player_display"
     const val PLAYER_CODEC = "player_codec"

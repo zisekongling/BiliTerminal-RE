@@ -159,6 +159,7 @@ import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.Haptics
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.Logu
@@ -857,6 +858,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var video_origX: Float = 0f
     private var video_origY: Float = 0f
     private var timestamp_click: Long = 0
+    /**
+     * 已排队、还没执行的双击副作用（暂停 / 快进 / 恢复缩放），见 [scheduleDoubleTapAction]。
+     */
+    private var pendingDoubleTap: Runnable? = null
     private var onLongClick: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
@@ -2279,32 +2284,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
                     zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
                     if (ijkPlayer != null && isPrepared && !isLiveMode) {
-                        val x = e.x
-                        val viewWidth = layout_control.width.toFloat()
-                        // 双击快进的起点取主线程进度定时器维护的 video_now，不读 ijkPlayer.currentPosition：
-                        // 后者是取 native 锁的 JNI 调用，缓冲/seek 期间可能阻塞主线程
-                        val currentPosition = video_now.toLong()
-                        val seekOffset = doubleTapSeekSeconds * 1000L
-
                         gesture_click_disabled = true
-
-                        val third = viewWidth / 3.0f
-                        when {
-                            x > third * 2 -> {
-                                var newPosition = currentPosition + seekOffset
-                                val duration = ijkPlayer!!.duration
-                                if (newPosition > duration) newPosition = duration
-                                seekToPosition(newPosition)
-                            }
-                            x < third -> {
-                                var newPosition = currentPosition - seekOffset
-                                if (newPosition < 0) newPosition = 0
-                                seekToPosition(newPosition)
-                            }
-                            else -> {
-                                handleDoubleTapAction()
-                            }
-                        }
+                        // 反馈 #479：双击正是缩放的起手式（第二次按下不抬手再上下拖），双击的副作用
+                        // 必须晚一个双击超时再执行，这期间只要认出缩放就整段取消，见 [scheduleDoubleTapAction]。
+                        scheduleDoubleTapAction(e.x)
                         return true
                     }
                     return false
@@ -2318,7 +2301,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             scaleGestureListener = ViewScaleGestureListener(
                 layout_video,
                 onScaleChanged = { clampVideoOffset() },
-                allowed = { PlayerLockPolicy.scaleAllowed(lockPhase) }
+                allowed = { PlayerLockPolicy.scaleAllowed(lockPhase) },
+                onBoundary = { boundary -> onZoomBoundaryHint(boundary) }
             )
             scaleGestureDetector = ScaleGestureDetector(this, scaleGestureListener!!)
 
@@ -2346,6 +2330,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 scaleFedByControlListener = true
                 scaleGestureDetector!!.onTouchEvent(event)
                 val gesture_scaling = scaleGestureListener!!.scaling
+                // 反馈 #479：一旦认出这是缩放手势，还没执行的双击副作用整段取消
+                if (gesture_scaling) cancelPendingDoubleTap()
 
                 if (!gesture_scaled && gesture_scaling) gesture_scaled = true
 
@@ -2508,7 +2494,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun clickUI() {
         val nowTimestamp = System.currentTimeMillis()
         if (nowTimestamp - timestamp_click < 300) {
-            handleDoubleTapAction()
+            // 300ms 内又点了一下＝双击。这里没有坐标，按「中间那一档」处理；副作用同样推迟执行，
+            // 免得双击完接着拖动缩放时先暂停一下（反馈 #479）。
+            scheduleDoubleTapAction(null)
         } else {
             timestamp_click = nowTimestamp
             if (layout_top.visibility == View.GONE) showcon()
@@ -2544,6 +2532,72 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
             PlayerDoubleTapPolicy.Action.IGNORE -> Unit
         }
+    }
+
+    /**
+     * 把双击的副作用推迟一个双击超时（约 300ms）再执行（反馈 #479：缩放卡住 / 缩放不了）。
+     *
+     * 这三百毫秒是判定窗口而不是纯延迟：窗口内只要 [ViewScaleGestureListener.scaling] 变成 true，
+     * 两条触摸投喂路径都会调 [cancelPendingDoubleTap]，暂停 / 快进 / 恢复缩放整段不执行。以前的
+     * 顺序是「双击先暂停 → 手指接着拖动缩放」，用户看到的就是「一点就暂停，然后缩不了」。
+     * 代价：双击响应晚约 300ms。
+     *
+     * @param tapX 双击落点的 x（像素，快进三分区用）；传 null 表示按中间那一档处理——
+     *             [clickUI] 只知道「300ms 内又点了一下」，没有坐标可用。
+     */
+    private fun scheduleDoubleTapAction(tapX: Float?) {
+        cancelPendingDoubleTap()
+        val handler = mainHandler ?: return
+        val runnable = Runnable {
+            pendingDoubleTap = null
+            if (tapX == null) {
+                handleDoubleTapAction()
+                return@Runnable
+            }
+            val player = ijkPlayer ?: return@Runnable
+            if (!isPrepared || isLiveMode) return@Runnable
+            val viewWidth = layout_control.width.toFloat()
+            if (viewWidth <= 0f) return@Runnable
+            // 起点取主线程进度定时器维护的 video_now，不读 player.currentPosition：
+            // 后者是取 native 锁的 JNI 调用，缓冲 / seek 期间可能阻塞主线程
+            val currentPosition = video_now.toLong()
+            // 秒数每跳一格都要读一次存档里的最新值（设置页改完立刻生效）
+            val seekOffset = SharedPreferencesUtil.getInt("player_doubletap_seek_seconds", 10) * 1000L
+            val third = viewWidth / 3.0f
+            when {
+                tapX > third * 2 -> {
+                    var newPosition = currentPosition + seekOffset
+                    val duration = player.duration
+                    if (newPosition > duration) newPosition = duration
+                    seekToPosition(newPosition)
+                }
+                tapX < third -> {
+                    var newPosition = currentPosition - seekOffset
+                    if (newPosition < 0) newPosition = 0
+                    seekToPosition(newPosition)
+                }
+                else -> handleDoubleTapAction()
+            }
+        }
+        pendingDoubleTap = runnable
+        handler.postDelayed(runnable, ViewConfiguration.getDoubleTapTimeout().toLong())
+    }
+
+    /** 取消还没执行的双击副作用；没排队时什么都不做。 */
+    private fun cancelPendingDoubleTap() {
+        pendingDoubleTap?.let { mainHandler?.removeCallbacks(it) }
+        pendingDoubleTap = null
+    }
+
+    /**
+     * 缩放到上下限时的提示（反馈 #479）。
+     *
+     * 震动在 [Haptics] 里做，这里只判开关；日志不管开关都打，方便 logcat 核对 400ms 节流。
+     */
+    private fun onZoomBoundaryHint(boundary: PlayerZoomPolicy.Boundary) {
+        Logu.d("zoom", "boundary " + boundary.name)
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, true)) return
+        Haptics.tick()
     }
 
     @SuppressLint("SetTextI18n")
@@ -6395,6 +6449,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             val detector = scaleGestureDetector
             if (detector != null && !scaleFedByControlListener) {
                 detector.onTouchEvent(ev)
+                // 兜底投喂同样要「认出缩放就取消待执行的双击」（反馈 #479）
+                if (scaleGestureListener?.scaling == true) cancelPendingDoubleTap()
             } else if (detector == null && ev.pointerCount >= 2 && !scaleOffHintShown) {
                 // 缩放开关关着时手势层根本没建，捏合完全没反应也没有任何提示，这里补一条说明。
                 scaleOffHintShown = true
