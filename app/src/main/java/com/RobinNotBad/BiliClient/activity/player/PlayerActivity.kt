@@ -13,10 +13,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
@@ -93,6 +95,7 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.CoverTintPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuDensityHighEnergy
+import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.VideoShotLoader
 import com.RobinNotBad.BiliClient.player.DanmakuXmlCounter
@@ -113,6 +116,7 @@ import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
+import com.RobinNotBad.BiliClient.player.PlayerSoftwareRotatePolicy
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
@@ -155,6 +159,7 @@ import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.Haptics
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.Logu
@@ -162,6 +167,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
@@ -249,6 +255,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var bottom_group_scroll: HorizontalScrollView
     private lateinit var bottom_group_slots: LinearLayout
     private var buttonSlots: PlayerButtonSlots? = null
+
+    /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
+    private var capacityResolved = false
     private var newPlayerUi: PlayerNewUiController? = null
 
     /**
@@ -849,6 +858,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var video_origX: Float = 0f
     private var video_origY: Float = 0f
     private var timestamp_click: Long = 0
+    /**
+     * 已排队、还没执行的双击副作用（暂停 / 快进 / 恢复缩放），见 [scheduleDoubleTapAction]。
+     */
+    private var pendingDoubleTap: Runnable? = null
     private var onLongClick: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
@@ -892,6 +905,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var swipeSeekScale: Float = PlayerSwipeSeekScalePolicy.DEFAULT_SCALE
     private lateinit var swipe_seek_overlay: View
     private lateinit var swipe_seek_text: TextView
+    /** 横划调进度时底部中央的「取消」胶囊（反馈 #449）。 */
+    private lateinit var seek_cancel_hint: TextView
+    /** 这次横划已经被划进「取消」胶囊作废，松手不跳转（反馈 #449）。 */
+    private var swipeSeekCancelled: Boolean = false
+    /** 上面那个胶囊的屏幕矩形，避免每个 MOVE 都去查一次视图树。 */
+    private val swipeSeekCancelRect = Rect()
 
     /**
      * 滑条的 8 个档位。反馈 #287 起它不再是「全部可选值」，只是滑条刻度；
@@ -1269,6 +1288,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 与片头片尾的 `askedSkipKeys` 分开：两套片段的键空间不同，混在一起会互相顶掉。
      */
     private val sponsorAskedKeys = HashSet<String>()
+
+    /**
+     * 已经为哪个 cid 提示过「这条没有社区标注的广告点」（0 = 还没提示过，反馈 #453）。
+     *
+     * 只在开了跳过广告、而标注拉回来是空表时提示一次，避免用户以为按钮坏了。
+     */
+    private var sponsorNoSegmentHintedCid = 0L
 
     /** 已经为哪个 cid 生成过整片标签胶囊（0 = 还没生成），每 P 只算一次。 */
     private var sponsorFullBadgeCid: Long = 0L
@@ -1823,6 +1849,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         applyCoverTint()
         swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
         swipe_seek_text = findViewById(R.id.swipe_seek_text)
+        seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
         loading_text0 = findViewById(R.id.loading_text0)
         loading_text1 = findViewById(R.id.loading_text1)
         text_title = findViewById(R.id.text_title)
@@ -2043,6 +2070,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 展开/收起组会改变两侧列高，中线要重新对齐
         slots.onLayoutChanged = { alignLeftControlToRight() }
         applyPlayerButtonLayout()
+        // 格数按这台机器实际放得下几格来算（反馈 #453）：顶部标题栏与底栏都是 wrap_content，
+        // 首帧高度还是 0，所以放到 button_pool 的 post 里量一次；量到就写缓存并重摆一次。
+        if (!capacityResolved) button_pool.post { resolveButtonCapacities() }
     }
 
     /** 按存档的布局重摆按钮；设置页改完布局回来，onResume 会再走一遍。 */
@@ -2091,6 +2121,53 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         alignLeftControlToRight()
         // 重摆之后影子可能刚出现/刚消失，对齐定时器要跟着重新判断
         startMirrorSync()
+    }
+
+    /**
+     * 量一次「这台机器上四个区各放得下几格」，写进缓存后重摆一次（反馈 #453）。
+     *
+     * 原先容量是写死的（左右各 5 格、底部各 3 格）：手表屏幕小，多出来的格子被顶部标题栏和底栏
+     * 压住，表现成「按钮不显示 / 点了没反应」（下载按钮就常被压住）。这里按真实可用尺寸算：
+     *
+     * - 左右两列用可用高度（屏高 − 顶部标题栏 − 底部控制栏 − 上下各 8dp），格高 28dp；
+     * - 底部两区用可用宽度（(屏宽 − 中间播放键) / 2，再留一成余量），格宽 32dp + 相邻之间 6dp。
+     *
+     * 结果经 [PlayerUiLayout.capacityFor] 夹在 1..硬上限，手机 / 平板上与改动前没有区别；
+     * 只是「确定放不下的格子」不再渲染，被裁的槽位照旧留在存档里，按钮自然进「更多」收纳格
+     * （见 [PlayerButtonSlots.render]）。**格子尺寸仍是固定值**——26.11.08 被真机否掉的是
+     * 「按容器高度放大格子」那套，这里只减少格数。
+     */
+    private fun resolveButtonCapacities() {
+        if (capacityResolved) return
+        if (!::layout_top.isInitialized) return
+        val bottomControl = findViewById<View>(R.id.bottom_control) ?: return
+        val rootView = findViewById<View>(R.id.root_layout) ?: return
+        val screenW = if (rootView.width > 0) rootView.width else resources.displayMetrics.widthPixels
+        val screenH = if (rootView.height > 0) rootView.height else resources.displayMetrics.heightPixels
+        // 首帧这两个高度可能还是 0（都是 wrap_content）：量到有效值之前不写缓存，也不重摆
+        if (layout_top.height <= 0 || bottomControl.height <= 0 || screenW <= 0 || screenH <= 0) return
+        val density = resources.displayMetrics.density
+        val availableHeightDp = (screenH - layout_top.height - bottomControl.height) / density - 16f
+        val centerWidthPx =
+            if (::btn_control.isInitialized && btn_control.width > 0) btn_control.width
+            else (32f * density).toInt()
+        val availableWidthDp = ((screenW - centerWidthPx) / density / 2f) * 0.9f
+        for (region in PlayerUiLayout.Region.values()) {
+            val vertical =
+                region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
+            val availableDp = if (vertical) availableHeightDp else availableWidthDp
+            // 底部格子 32dp 宽 + 左右各 3dp 外边距（相邻两格之间 6dp）
+            val cellDp = if (vertical) 28f else 38f
+            val capacity = PlayerUiLayout.capacityFor(region, availableDp, cellDp)
+            SharedPreferencesUtil.putInt(PlayerUiLayout.capacityCacheKey(region), capacity)
+            Logu.d(
+                "slots",
+                "capacity " + region.name + "=" + capacity +
+                    " available=" + availableDp + "dp cell=" + cellDp + "dp"
+            )
+        }
+        capacityResolved = true
+        applyPlayerButtonLayout()
     }
 
     // ==================== 锁定按钮的临时落脚点 ====================
@@ -2207,32 +2284,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
                     zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
                     if (ijkPlayer != null && isPrepared && !isLiveMode) {
-                        val x = e.x
-                        val viewWidth = layout_control.width.toFloat()
-                        // 双击快进的起点取主线程进度定时器维护的 video_now，不读 ijkPlayer.currentPosition：
-                        // 后者是取 native 锁的 JNI 调用，缓冲/seek 期间可能阻塞主线程
-                        val currentPosition = video_now.toLong()
-                        val seekOffset = doubleTapSeekSeconds * 1000L
-
                         gesture_click_disabled = true
-
-                        val third = viewWidth / 3.0f
-                        when {
-                            x > third * 2 -> {
-                                var newPosition = currentPosition + seekOffset
-                                val duration = ijkPlayer!!.duration
-                                if (newPosition > duration) newPosition = duration
-                                seekToPosition(newPosition)
-                            }
-                            x < third -> {
-                                var newPosition = currentPosition - seekOffset
-                                if (newPosition < 0) newPosition = 0
-                                seekToPosition(newPosition)
-                            }
-                            else -> {
-                                handleDoubleTapAction()
-                            }
-                        }
+                        // 反馈 #479：双击正是缩放的起手式（第二次按下不抬手再上下拖），双击的副作用
+                        // 必须晚一个双击超时再执行，这期间只要认出缩放就整段取消，见 [scheduleDoubleTapAction]。
+                        scheduleDoubleTapAction(e.x)
                         return true
                     }
                     return false
@@ -2246,7 +2301,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             scaleGestureListener = ViewScaleGestureListener(
                 layout_video,
                 onScaleChanged = { clampVideoOffset() },
-                allowed = { PlayerLockPolicy.scaleAllowed(lockPhase) }
+                allowed = { PlayerLockPolicy.scaleAllowed(lockPhase) },
+                onBoundary = { boundary -> onZoomBoundaryHint(boundary) }
             )
             scaleGestureDetector = ScaleGestureDetector(this, scaleGestureListener!!)
 
@@ -2274,6 +2330,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 scaleFedByControlListener = true
                 scaleGestureDetector!!.onTouchEvent(event)
                 val gesture_scaling = scaleGestureListener!!.scaling
+                // 反馈 #479：一旦认出这是缩放手势，还没执行的双击副作用整段取消
+                if (gesture_scaling) cancelPendingDoubleTap()
 
                 if (!gesture_scaled && gesture_scaling) gesture_scaled = true
 
@@ -2436,7 +2494,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun clickUI() {
         val nowTimestamp = System.currentTimeMillis()
         if (nowTimestamp - timestamp_click < 300) {
-            handleDoubleTapAction()
+            // 300ms 内又点了一下＝双击。这里没有坐标，按「中间那一档」处理；副作用同样推迟执行，
+            // 免得双击完接着拖动缩放时先暂停一下（反馈 #479）。
+            scheduleDoubleTapAction(null)
         } else {
             timestamp_click = nowTimestamp
             if (layout_top.visibility == View.GONE) showcon()
@@ -2472,6 +2532,72 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
             PlayerDoubleTapPolicy.Action.IGNORE -> Unit
         }
+    }
+
+    /**
+     * 把双击的副作用推迟一个双击超时（约 300ms）再执行（反馈 #479：缩放卡住 / 缩放不了）。
+     *
+     * 这三百毫秒是判定窗口而不是纯延迟：窗口内只要 [ViewScaleGestureListener.scaling] 变成 true，
+     * 两条触摸投喂路径都会调 [cancelPendingDoubleTap]，暂停 / 快进 / 恢复缩放整段不执行。以前的
+     * 顺序是「双击先暂停 → 手指接着拖动缩放」，用户看到的就是「一点就暂停，然后缩不了」。
+     * 代价：双击响应晚约 300ms。
+     *
+     * @param tapX 双击落点的 x（像素，快进三分区用）；传 null 表示按中间那一档处理——
+     *             [clickUI] 只知道「300ms 内又点了一下」，没有坐标可用。
+     */
+    private fun scheduleDoubleTapAction(tapX: Float?) {
+        cancelPendingDoubleTap()
+        val handler = mainHandler ?: return
+        val runnable = Runnable {
+            pendingDoubleTap = null
+            if (tapX == null) {
+                handleDoubleTapAction()
+                return@Runnable
+            }
+            val player = ijkPlayer ?: return@Runnable
+            if (!isPrepared || isLiveMode) return@Runnable
+            val viewWidth = layout_control.width.toFloat()
+            if (viewWidth <= 0f) return@Runnable
+            // 起点取主线程进度定时器维护的 video_now，不读 player.currentPosition：
+            // 后者是取 native 锁的 JNI 调用，缓冲 / seek 期间可能阻塞主线程
+            val currentPosition = video_now.toLong()
+            // 秒数每跳一格都要读一次存档里的最新值（设置页改完立刻生效）
+            val seekOffset = SharedPreferencesUtil.getInt("player_doubletap_seek_seconds", 10) * 1000L
+            val third = viewWidth / 3.0f
+            when {
+                tapX > third * 2 -> {
+                    var newPosition = currentPosition + seekOffset
+                    val duration = player.duration
+                    if (newPosition > duration) newPosition = duration
+                    seekToPosition(newPosition)
+                }
+                tapX < third -> {
+                    var newPosition = currentPosition - seekOffset
+                    if (newPosition < 0) newPosition = 0
+                    seekToPosition(newPosition)
+                }
+                else -> handleDoubleTapAction()
+            }
+        }
+        pendingDoubleTap = runnable
+        handler.postDelayed(runnable, ViewConfiguration.getDoubleTapTimeout().toLong())
+    }
+
+    /** 取消还没执行的双击副作用；没排队时什么都不做。 */
+    private fun cancelPendingDoubleTap() {
+        pendingDoubleTap?.let { mainHandler?.removeCallbacks(it) }
+        pendingDoubleTap = null
+    }
+
+    /**
+     * 缩放到上下限时的提示（反馈 #479）。
+     *
+     * 震动在 [Haptics] 里做，这里只判开关；日志不管开关都打，方便 logcat 核对 400ms 节流。
+     */
+    private fun onZoomBoundaryHint(boundary: PlayerZoomPolicy.Boundary) {
+        Logu.d("zoom", "boundary " + boundary.name)
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, true)) return
+        Haptics.tick()
     }
 
     @SuppressLint("SetTextI18n")
@@ -2532,6 +2658,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private val hidecon = Runnable {
         // 锁定期间由锁定状态自己管显隐，别让自动隐藏去动控制栏（会顶掉浮现中的锁定按钮）
         if (PlayerLockPolicy.isLocked(lockPhase)) return@Runnable
+        // 反馈 #449：正在拖进度条时绝不自动隐藏。控制栏一收起，进度条会被置 GONE，
+        // 拖到一半的触摸随之被系统 CANCEL，onStopTrackingTouch 不再回调，isSeeking 就永久卡在 true。
+        if (isSeeking) return@Runnable
         newPlayerUi?.let { ui ->
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
@@ -5748,10 +5877,37 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (isPrepared && !destroyed)
             runOnUiThread {
                 applySoftwareRotationLayout()
-                if (!usesTextureView())
-                    MsgUtil.showMsg(UiText.of("请切换为TextureView才能支持软件旋屏！"))
+                // 软件旋屏转的是根布局，只有纹理视图会跟着转（判据在 PlayerSoftwareRotatePolicy）；
+                // 用的还是表面视图时，这里直接把「显示方式」写成纹理视图，用户下次进播放器就真的能横过来。
+                // 刻意不在播放中重建视频控件——换一次 surface 要黑屏/闪断，代价比「等一次重进」大。
+                // enabled 传 true：softwareRotate() 只从旋转按钮进，那条分支已经确认兼容方案是开着的。
+                if (PlayerSoftwareRotatePolicy.needsTextureViewSwitch(true, usesTextureView())) {
+                    SharedPreferencesUtil.putString(
+                        SettingsKeys.PLAYER_DISPLAY,
+                        PlayerDisplayModePolicy.valueOf(true)
+                    )
+                    MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_rotate_switch_texture)))
+                }
             }
         changeVideoSize()
+    }
+
+    /**
+     * 点旋转后把「为什么转了 / 为什么没转」一次写全，对着日志就能判断是不是系统锁了自动旋转。
+     *
+     * 只查系统特性（[PackageManager.FEATURE_SENSOR_ACCELEROMETER]），不注册传感器、也不监听方向变化。
+     */
+    private fun logRotateDecision(softwareRotateEnabled: Boolean) {
+        Logu.d(
+            "screen",
+            "rotate target=" + (if (screen_landscape) "landscape" else "portrait") +
+                " software=" + softwareRotateEnabled +
+                " textureView=" + usesTextureView() +
+                " requestedOrientation=" + requestedOrientation +
+                " config=" + resources.configuration.orientation +
+                " rotation=" + windowManager.defaultDisplay.rotation +
+                " accelerometer=" + packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER)
+        )
     }
 
     /**
@@ -6293,6 +6449,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             val detector = scaleGestureDetector
             if (detector != null && !scaleFedByControlListener) {
                 detector.onTouchEvent(ev)
+                // 兜底投喂同样要「认出缩放就取消待执行的双击」（反馈 #479）
+                if (scaleGestureListener?.scaling == true) cancelPendingDoubleTap()
             } else if (detector == null && ev.pointerCount >= 2 && !scaleOffHintShown) {
                 // 缩放开关关着时手势层根本没建，捏合完全没反应也没有任何提示，这里补一条说明。
                 scaleOffHintShown = true
@@ -6343,6 +6501,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 沉浸式全屏：从设置页 /「关于」等页面回来时系统栏可能已经重新出现，这里按开关状态再压一次；
         // 开关刚被关掉时这一步也负责把导航栏放回来。
         ImmersiveMode.apply(this)
+        // 后台播放中断提示（控制台反馈 #476）：活命标记残留且此刻并没有在后台播，就提示一次。
+        // **必须排在下面 PlaybackService.stop() 之前**——stop() 会清掉服务持有的播放页弱引用，
+        // 之后 isBackgroundPlaying() 恒为 false，正常退后台再回来也会被误报成「被中断」。
+        PlaybackKeepAliveGuide.reportInterruptionIfNeeded(this)
         // 回到前台后通知栏遥控没有存在意义，服务持有的弱引用也不再需要
         PlaybackService.stop(this)
         // 「后台播放通知」开关可能刚在设置页里被改过：改了才补挂/撤掉媒体控件通知
@@ -6937,11 +7099,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
 
         btn_rotate.setOnClickListener {
-            Logu.v("点击旋转按钮")
             screen_landscape = !screen_landscape
-            if (SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)) softwareRotate()
+            // 兼容方案开着时走软件旋屏（转根布局，不依赖系统自动旋转）；否则请系统帮忙转屏幕。
+            // 系统「自动旋转」被用户锁掉时后一条会被无视，所以点完一定把现场写进日志（logRotateDecision）。
+            val softwareRotateEnabled =
+                SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)
+            if (softwareRotateEnabled) softwareRotate()
             else requestedOrientation = if (screen_landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            logRotateDecision(softwareRotateEnabled)
         }
 
         findViewById<View>(R.id.button_sound_add).setOnClickListener { changeVolume(true) }
@@ -7106,6 +7272,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
         })
 
+        // 反馈 #449：进度条阻尼（默认开、可关）。关掉时不装触摸监听，保持 SeekBar 原生的绝对映射。
+        if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SEEK_DAMPING, true)) attachDampedSeek(seekbar_progress)
+
         seekbar_speed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, position: Int, fromUser: Boolean) {
                 if (fromUser && externalAudioSpeedLocked) {
@@ -7141,6 +7310,98 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 rebuildDanmakuTimeline(video_now.toLong())
             }
         })
+    }
+
+    /**
+     * 给进度条装「平方阻尼」拖动（控制台反馈 #449，算法见 [PlayerSeekDamping]）。
+     *
+     * 为什么用 OnTouchListener：SeekBar 自己的拖动是「手指绝对位置 → 进度」，改不掉。装一层
+     * 触摸监听并返回 true 就把它接管过来——进度全部按位移算出来再写回 `progress`，写回仍会走
+     * OnSeekBarChangeListener 的 onProgressChanged，时间文案与拖动预览照旧跟着刷新。
+     *
+     * 点一下（位移不到 [PlayerSeekDamping.TAP_SLOP_DP]）保持原语义：跳到按下的位置。
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDampedSeek(bar: SeekBar) {
+        val slopPx = ToolsUtil.dp2px(PlayerSeekDamping.TAP_SLOP_DP).toFloat()
+        var downX = 0f
+        var anchorFraction = 0f
+        var tapFraction = 0f
+        var dragged = false
+        bar.setOnTouchListener { view, event ->
+            if (!view.isEnabled || bar.max <= 0) return@setOnTouchListener false
+            // 轨道宽度去掉左右内边距：进度只铺在轨道上，按在 padding 里不该算出负数
+            val trackPx = (bar.width - bar.paddingLeft - bar.paddingRight).toFloat()
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (trackPx <= 0f) return@setOnTouchListener true
+                    downX = event.x
+                    anchorFraction = bar.progress.toFloat() / bar.max
+                    tapFraction = ((event.x - bar.paddingLeft) / trackPx).coerceIn(0f, 1f)
+                    dragged = false
+                    // 按下就把自动隐藏压住：那个 4 秒定时器从这一刻起不再收控制栏
+                    startSeekDrag()
+                    Logu.d("seek", "damp down anchor=" + anchorFraction + " track=" + trackPx)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (trackPx <= 0f) return@setOnTouchListener true
+                    val dx = event.x - downX
+                    if (!dragged && abs(dx) >= slopPx) dragged = true
+                    if (dragged) {
+                        // 位移以「半个轨道」为单位：推满半条轨道就走满整条，再远由 fraction 钳位
+                        val ratio = dx / (trackPx / 2f)
+                        val fraction = PlayerSeekDamping.fraction(anchorFraction, ratio)
+                        bar.progress = (fraction * bar.max).toInt()
+                        Logu.d("seek", "damp move ratio=" + ratio + " fraction=" + fraction + " progress=" + bar.progress)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val target = if (dragged) bar.progress.toLong()
+                    else (tapFraction * bar.max).toInt().toLong()
+                    Logu.d("seek", "damp up target=" + target + " dragged=" + dragged)
+                    stopSeekDrag(bar, target, dragged)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // 触摸被父容器/系统收走：不跳转，只把拖动状态与预览收回来
+                    isSeeking = false
+                    newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
+                    autohideReset()
+                    Logu.d("seek", "damp cancel")
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** 进度条拖动开始：压住自动隐藏，并打开新版的拖动预览（反馈 #449）。 */
+    private fun startSeekDrag() {
+        isSeeking = true
+        layout_control.removeCallbacks(hidecon)
+        newPlayerUi?.setSeekPreview(true, seekbar_progress.progress.toLong(), video_now.toLong(), video_all.toLong())
+    }
+
+    /**
+     * 进度条拖动结束（反馈 #449）。
+     *
+     * @param fromDrag 这次是拖动（true）还是点一下（false）。**拖完立刻收起控件**是这条反馈的定案：
+     *   松手后画面马上回到全屏，用户不用再等那 4 秒（原来拖动中途控件被收走，进度条的触摸跟着断）。
+     *   点一下仍走原来的「4 秒后自动隐藏」——轻点一下进度条就整屏变空，看起来像点坏了。
+     */
+    private fun stopSeekDrag(bar: SeekBar, target: Long, fromDrag: Boolean) {
+        isSeeking = false
+        newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
+        if (bar.progress.toLong() != target) bar.progress = target.toInt()
+        if (isPrepared && !destroyed) seekToVideo(target)
+        if (fromDrag) {
+            newPlayerUi?.requestManualHide()
+            hidecon.run()
+        } else {
+            autohideReset()
+        }
     }
 
     /**
@@ -7576,6 +7837,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 结果是「条子不画、也不跳」——这就是「有的时候能跳过」那个偶发问题的根因。
                     applySponsorLevel(force = true)
                     applySponsorFullBadge(requestCid)
+                    // 反馈 #453：开了跳过广告却拿不到任何可跳片段时提示一次（不是按钮坏了）
+                    maybeHintNoSponsorSegment(requestCid, raw.size)
                     Logu.d(
                         "SponsorBlock",
                         "cid=" + requestCid + " 原始标注 " + raw.size + " 条，可跳 " + sponsorDecider.segments.size +
@@ -7593,6 +7856,22 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }
+    }
+
+    /**
+     * 「跳过广告没反应」的轻提示（反馈 #453）：这一条在社区标注里一条片段都没有，跳不过属正常。
+     *
+     * 每条视频（按 cid）只提示一次；三档全关时不提示——用户根本没开这个功能，提了是噪音。
+     * 触发点选在**标注拉取回来之后**而不是「起播 5 秒定时」：拉取是异步的，定时那会儿还不知道
+     * 有没有片段，晚到的标注会让那句提示变成误报。
+     */
+    private fun maybeHintNoSponsorSegment(segmentCid: Long, rawCount: Int) {
+        if (rawCount > 0) return
+        if (!SponsorSkipPrefs.isEnabled()) return
+        if (sponsorNoSegmentHintedCid == segmentCid) return
+        sponsorNoSegmentHintedCid = segmentCid
+        Logu.d("SponsorBlock", "本条没有社区标注 cid=" + segmentCid)
+        MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_no_skip_segment)))
     }
 
     /**
@@ -8013,6 +8292,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             MotionEvent.ACTION_DOWN -> {
                 swipeSeekStartX = event.x
                 swipeSeekActive = false
+                // 反馈 #449：每条手势都从「没取消」开始，胶囊等真正激活横滑时才出现
+                swipeSeekCancelled = false
                 // 拖动是"相对起点 + 位移"，起点用 video_now 即可，不必为了几十毫秒的精度在主线程上摸 native 锁
                 swipeSeekStartPos = video_now.toLong()
                 return false
@@ -8034,15 +8315,24 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     newPlayerUi?.requestManualHide()
                     hidecon.run()
                     swipe_seek_overlay.visibility = View.VISIBLE
+                    // 反馈 #449：横滑一开始就把底部中央的「取消」胶囊摆出来
+                    swipeSeekCancelled = false
+                    seek_cancel_hint.setText(R.string.player_seek_cancel)
+                    seek_cancel_hint.visibility = View.VISIBLE
+                    Logu.d("seek", "swipe active start=" + swipeSeekStartPos)
                 }
                 if (swipeSeekActive) {
                     val width = layout_control.width.toFloat().coerceAtLeast(1f)
                     val duration = ijkPlayer!!.duration
+                    // 反馈 #449：手指移到「取消」胶囊上就把目标退回起点，松手即放弃这次调整
+                    updateSwipeSeekCancelState(event.rawX, event.rawY)
                     // 倍率与 [0, duration] 的钳制都在纯函数里做，播放页只拿结果画浮层
-                    val target = PlayerSwipeSeekScalePolicy.targetMs(
+                    val target = if (swipeSeekCancelled) swipeSeekStartPos
+                    else PlayerSwipeSeekScalePolicy.targetMs(
                         swipeSeekStartPos, deltaX, width, duration, swipeSeekScale
                     )
                     swipeSeekTarget = target
+                    Logu.d("seek", "swipe move deltaX=" + deltaX + " target=" + target + " cancelled=" + swipeSeekCancelled)
                     seekbar_progress.progress = target.toInt()
                     updateSwipeSeekOverlay(target, duration)
                     return true
@@ -8053,8 +8343,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 if (swipeSeekActive) {
                     swipeSeekActive = false
                     swipe_seek_overlay.visibility = View.GONE
-                    if (isPrepared && ijkPlayer != null) {
+                    seek_cancel_hint.visibility = View.GONE
+                    if (swipeSeekCancelled) {
+                        // 划进胶囊再松手：进度条退回起点、不 seek，只提示一次
+                        swipeSeekCancelled = false
+                        seekbar_progress.progress = swipeSeekStartPos.toInt()
+                        MsgUtil.showMsg(UiText.of(getString(R.string.player_seek_cancelled)))
+                        Logu.d("seek", "swipe cancel restore=" + swipeSeekStartPos)
+                    } else if (isPrepared && ijkPlayer != null) {
                         seekToPosition(swipeSeekTarget)
+                        Logu.d("seek", "swipe commit target=" + swipeSeekTarget)
                     }
                     autohideReset()
                     return true
@@ -8280,6 +8578,25 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!swipeSeekActive && swipe_seek_overlay.visibility != View.VISIBLE) return
         swipeSeekActive = false
         swipe_seek_overlay.visibility = View.GONE
+        // 反馈 #449：作废标志与「取消」胶囊一起收，否则下一次横滑会带着上一轮的取消态进来
+        swipeSeekCancelled = false
+        seek_cancel_hint.visibility = View.GONE
+    }
+
+    /**
+     * 横划调进度时底部中央的「取消」胶囊（反馈 #449）。
+     *
+     * 手指压在胶囊上就作废这次调整：目标退回起点、胶囊文案换成「松开取消」；滑出去再恢复，
+     * 也就是「拖错了还能收回来」。只在横划里用，进度条拖动不提供取消。
+     */
+    private fun updateSwipeSeekCancelState(rawX: Float, rawY: Float) {
+        val overHint = seek_cancel_hint.visibility == View.VISIBLE &&
+            seek_cancel_hint.getGlobalVisibleRect(swipeSeekCancelRect) &&
+            swipeSeekCancelRect.contains(rawX.toInt(), rawY.toInt())
+        if (overHint == swipeSeekCancelled) return
+        swipeSeekCancelled = overHint
+        seek_cancel_hint.setText(if (overHint) R.string.player_seek_cancel_release else R.string.player_seek_cancel)
+        Logu.d("seek", "swipe cancel hint over=" + overHint)
     }
 
     @SuppressLint("SetTextI18n")

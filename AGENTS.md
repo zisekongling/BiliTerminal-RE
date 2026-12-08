@@ -90,7 +90,7 @@
 
 ## 安全红线（常驻摘要，细则见 `docs/agents/security.md`）
 
-- 新增 Activity 一律 `android:exported="false"`；Release 包全应用**只有 3 个**导出（`SplashActivity`、`GetIntentActivity`、`ExternalVideoActivity`，各自理由见 `docs/agents/security.md`）。
+- 新增 Activity 一律 `android:exported="false"`；Release 包全应用**只有 4 个导出组件**——3 个 Activity（`SplashActivity`、`GetIntentActivity`、`ExternalVideoActivity`）加 1 个无障碍 Service（后台播放保活，26.12.08 起；无障碍服务只能由 `system_server` 跨 UID 绑定，且被签名级权限 `BIND_ACCESSIBILITY_SERVICE` 保护）。各自理由见 `docs/agents/security.md`，**别照着给别的 Service 开 exported**。
 - 只走 https；明文域名白名单只放行 `bilibili.com` / `hdslb.com` / `bilivideo.com` / `afdiancdn.com`，加域名要写原因。
 - `android:allowBackup` 保持 `false`，并保留主清单的 `tools:replace="android:allowBackup"`。
 - 调试页只进 Debug 包，入口用编译期常量 `BuildConfig.DEBUG` 包住；Debug 包的外部可达组件必须挂 `android.permission.DUMP`。

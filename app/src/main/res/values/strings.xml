@@ -240,12 +240,14 @@
     <string name="desc_load_transition">打开此选项，图片和部分页面加载完成时会有渐入/渐出动画。</string>
     <string name="desc_fromlast">播放视频时如果有超过5秒的播放历史，将会自动从历史位置播放</string>
     <string name="desc_showonline">播放器右下角会显示当前视频的实时观看人数，在直播中则为观看过的人数和进入直播间提醒\n如果观看视频中途崩溃可以尝试关闭此开关\n该功能为内置播放器专属</string>
-    <string name="desc_scale">播放视频时可使用像查看照片一样的手势来缩放和移动视频；开启“有缩放时，双击优先恢复缩放”后，双击可恢复原大小且保持当前屏幕方向\n对于单点触控的设备，可以双击屏幕并在第二次按下时不抬手，然后上下拖动来缩放\n！若无法缩放，请切换下面的“显示方式”！\n特别感谢：凉腕播放器</string>
+    <string name="desc_scale">播放视频时可使用像查看照片一样的手势来缩放和移动视频；开启“有缩放时，双击优先恢复缩放”后，双击可恢复原大小且保持当前屏幕方向\n如果手指按住屏幕后再加一根手指，画面没反应或只认到一根，说明你的设备只支持单点触控，捏合缩放用不了，请按三步来：\n① 快速双击屏幕；② 第二次按下后不要抬手，直接上下拖动；③ 拖到想要的大小再抬手\n！若拖动时画面不动，或一抬手就弹回去，请切换下面的“显示方式”！\n特别感谢：凉腕播放器</string>
+    <string name="setting_player_zoom_boundary_hint">缩放到头震动提示</string>
+    <string name="desc_player_zoom_boundary_hint">放大或缩小到极限、手指还在继续推时轻震一下，提示已经到头了。关掉后完全安静。</string>
     <string name="desc_player_doubletap_restore_scale">开启后，画面有缩放时双击优先恢复原大小和居中位置；未缩放时双击播放/暂停。只切换横竖屏不算缩放，恢复缩放也不会改变当前方向。开启双击快进快退时，左右两侧仍用于快退/快进。</string>
     <string name="desc_audio_only">开启后，进入播放器时默认使用听视频模式。\n禁用视频解码，只播放音频</string>
     <string name="desc_doublemove">大屏幕设备上会更好用，手表上可能会造成操作不便</string>
     <string name="desc_display">！如果视频播放异常/闪退/未响应/无法缩放，请尝试切换该选项！\n已知：KidoX3只能用表面视图，小天才只能用纹理视图，部分设备需要使用纹理视图才能进行缩放</string>
-    <string name="desc_videocodec">硬件解码：使用GPU解码，速度快，性能消耗小\n软件解码：使用CPU硬算，兼容性好，暖手必备</string>
+    <string name="desc_videocodec">硬件解码：使用GPU解码，速度快，性能消耗小\n软件解码：使用CPU硬算，兼容性好，暖手必备\n短视频同样生效；短视频硬解起播失败会自动回落一次软解</string>
     <string name="desc_audiocodec">通常使用AudioTrack即可，声音延迟或无法播放请尝试切换</string>
     <string name="desc_new_danmaku_api">开启后，内置播放器将通过新的弹幕接口实时获取视频弹幕。\n注意：该选项仅对内置播放器有效，且不支持高级弹幕</string>
     <string name="desc_danmaku_force_r2l">除了高级弹幕以外的弹幕都会被强制以滚动弹幕的形式展示，从而避免顶部弹幕和底部弹幕遮挡画面</string>
@@ -1125,7 +1127,8 @@
     <string name="desc_recommend_dedup">过滤掉已经显示过的推荐视频，避免重复</string>
     <string name="desc_virtual_collection">开启后，在播放本地缓存视频或收藏夹视频时，会将同一文件夹/收藏夹的视频自动组成合集，支持切换和自动联播</string>
     <string name="desc_virtual_collection_click_play">开启后，在收藏夹里点视频卡片会直接开始播放；关闭时点卡片进入视频详情页。想不看详情直接连播整个收藏夹，可长按卡片选「以虚拟合集连播」</string>
-    <string name="desc_player_rotate_software">在极少数手表上（如小米手表），系统旋屏存在显示不全的问题。打开此开关，播放器将会使用软件旋屏方法。</string>
+    <string name="desc_player_rotate_software">在极少数手表上（如小米手表），系统旋屏存在显示不全的问题。打开此开关，播放器将会使用软件旋屏方法（旋转根布局，不依赖系统「自动旋转」）。注意：软件旋屏需要「显示方式」为纹理视图——用表面视图时画面不会跟着转，点一次旋转就会自动把显示方式改成纹理视图，下次进播放器生效。</string>
+    <string name="msg_player_rotate_switch_texture">已切换为纹理视图，重新进入播放器生效</string>
     <string name="desc_player_viewpoints">显示视频的章节看点信息，可快速跳转到指定章节</string>
     <string name="desc_player_interaction_debug">在互动视频播放时，在左侧倍速按钮上方显示调试按钮，可以查看和修改互动视频的变量</string>
     <string name="desc_player_texture_linear_filter">Android 4.4 上视频用 TextureView 显示时画面会发糊：系统的纹理绘制到 5.0 才开始自动做线性过滤，4.4 走最近邻采样。打开此开关后画面会被放大万分之一，迫使系统改用线性过滤，代价是四边各裁掉约 0.005% 的画面。4.4 及以下默认打开，5.0 及以上默认关闭（在这些版本上开关无效）。</string>
@@ -3006,6 +3009,8 @@
          #48（26.10.16）现场：dlopen libijksdl.so 报 Bad file descriptor，属于安装残留/存储异常一类
          的设备侧问题，客户端只能提示并退出播放页，没有系统播放器可回落。 -->
     <string name="msg_ijk_native_load_failed">播放器组件加载失败，无法播放视频，请重装应用后再试</string>
+    <!-- 反馈 #454：短视频硬解起播失败、这次自动换成软解重播时的一次性提示（不写存档） -->
+    <string name="msg_codec_fallback_software">硬解不可用，已切换软解</string>
     <string name="msg_player_native_failed_external">播放器组件不可用，已改用外部播放器打开</string>
 
     <!-- 26.12.05：选集页「下载全部分P」——先挑一次清晰度，再逐 P 入队；已缓存/已在队列的分P 跳过。 -->
@@ -3269,6 +3274,13 @@
     <!-- 设置项名：横滑调进度的倍率档位（存档键/档位表在 PlayerSwipeSeekScalePolicy） -->
     <string name="setting_player_swipe_seek_scale_name">滑动调进度灵敏度</string>
     <string name="setting_player_swipe_seek_scale_desc">左右滑动时划过整个屏幕对应的进度倍率；手表 dpi 低、手指一动就跳很多时调小，默认 1.0x</string>
+    <!-- 反馈 #449：进度条阻尼（默认开）。播放页只按这个开关决定装不装阻尼触摸，手感开关留给用户 -->
+    <string name="setting_player_seek_damping">进度条阻尼微调</string>
+    <string name="desc_player_seek_damping">拖动进度条时慢速起步、越推越快，方便调准位置；关掉恢复「点哪跳哪」</string>
+    <!-- 反馈 #449：横划调进度时底部中央的「取消」胶囊（滑上去前 / 滑上去后两种文案）与取消后的提示 -->
+    <string name="player_seek_cancel">取消</string>
+    <string name="player_seek_cancel_release">松开取消</string>
+    <string name="player_seek_cancelled">已取消调整</string>
     <!-- 播放器菜单项：打开输入框，输入时间点直接跳转（直播不显示） -->
     <string name="text_player_jump_to_time">跳到指定时间</string>
     <string name="hint_player_jump_to_time">秒数 / mm:ss / hh:mm:ss</string>
@@ -3291,6 +3303,8 @@
     <string name="player_sleep_timer_off">取消睡眠定时</string>
     <string name="player_sleep_timer_set">已设定：%1$d 分钟后暂停播放</string>
     <string name="player_sleep_timer_cancelled">已取消睡眠定时</string>
+    <!-- 反馈 #453：开了跳过广告、而这条视频在社区标注里一条片段都没有时提示一次（不是按钮坏了） -->
+    <string name="msg_player_no_skip_segment">这条视频没有社区标注的广告点，跳过广告无从触发</string>
     <string name="player_sleep_timer_fired">睡眠定时到，已暂停播放</string>
     <string name="player_coin_one">投 1 枚硬币</string>
     <string name="player_coin_two">投 2 枚硬币</string>
@@ -3430,6 +3444,8 @@
     <string name="setting_player_ui_add_group_empty">先不放按钮（就是一格收纳格）</string>
     <string name="setting_player_ui_may_hide">注意：有些视频里不显示</string>
     <string name="setting_player_ui_region_title">%1$s · %2$d 格</string>
+    <!-- 反馈 #453：这台机器按可用尺寸只放得下这么多格，多出来的槽位不渲染 -->
+    <string name="setting_player_ui_region_overflow">本机放不下 %1$d 格，已收进「更多」</string>
     <!-- 设置页底部卡片（上滑弹出面板）标题栏的关闭按钮 -->
     <string name="setting_player_ui_close">关闭</string>
     <string name="setting_player_ui_label_elements">画面元素</string>
@@ -3463,6 +3479,23 @@
     <string name="desc_setting_player_background">退到后台或熄屏时继续播放，并挂出通知栏遥控</string>
     <string name="setting_player_playback_notification">后台播放通知条</string>
     <string name="desc_setting_player_playback_notification">退到后台时挂出的通知条（含系统媒体控件）；关掉后通知条不再出现，退到后台即暂停、不再后台保活</string>
+
+    <!-- 后台播放保活（控制台反馈 #476）：通知权限自查 / 电池优化与无障碍引导 / 被掐断后的提示。
+         口径统一写成「提高存活概率」，不要出现「保证」「绝对」这类字样——播放核心仍在播放页里，
+         进程被掐断就一定会断，见 util/PlaybackKeepAliveGuide.kt 与 service/PlaybackKeepAliveAccessibilityService.kt。 -->
+    <string name="playback_notification_missing">通知权限未开启，后台播放的通知条不会显示（播放本身不受影响）</string>
+    <string name="playback_keepalive_guide_title">让后台播放更稳一点</string>
+    <string name="playback_keepalive_guide_message">后台播放能不能持续，主要取决于系统是否愿意保留本应用。这两项都能提高存活概率，但不是保证：</string>
+    <string name="playback_keepalive_guide_battery">关闭电池优化 / 打开自启动</string>
+    <string name="playback_keepalive_guide_accessibility">开启无障碍保活（可选）</string>
+    <string name="playback_keepalive_dismiss">知道了</string>
+    <string name="playback_keepalive_accessibility_title">开启无障碍保活</string>
+    <string name="playback_keepalive_accessibility_message">到系统设置的「无障碍」里找到本应用并开启。它不读屏幕、不点任何东西，只是让系统清后台时更倾向于保留本应用。不开启也不影响正常播放。</string>
+    <string name="playback_keepalive_go_settings">去设置</string>
+    <string name="playback_keepalive_settings_unavailable">这台设备打不开该设置页，请在系统设置里手动查找</string>
+    <string name="playback_interrupted_notice">上次的后台播放被系统中断了，可以在系统设置里把本应用加入电池优化白名单</string>
+    <string name="playback_keepalive_service_label">后台播放保活</string>
+    <string name="playback_keepalive_service_desc">让系统在清理后台时更倾向于保留本应用，提高后台播放的存活概率。不读取屏幕内容，也不操作其它应用。</string>
 
     <!-- 播放默认值：三态与「沿用上次」的公共选项名（顺序与 PlayerSettingsGroups.triStateNames 一致） -->
     <string name="setting_player_option_on">开</string>

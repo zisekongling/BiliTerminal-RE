@@ -1,5 +1,8 @@
 package com.RobinNotBad.BiliClient.player
 
+import java.util.Locale
+import kotlin.math.floor
+
 /**
  * 播放器控制按钮的**槽位布局**：左侧 / 右侧 / 底部左 / 底部右四个区域，每格放「一个按钮」或「一个组」。
  *
@@ -91,6 +94,43 @@ object PlayerUiLayout {
 
     /** 是否就是默认布局（供「恢复默认布局」按钮置灰用）。 */
     fun isDefault(layout: Layout): Boolean = layout == DEFAULT
+
+    // ==================== 容量（反馈 #453） ====================
+
+    /**
+     * 没量到这台机器的实际容量时的回落值。
+     *
+     * 播放页会在首帧量一次各区的可用尺寸并写进 [capacityCacheKey]；没量到（首帧还没布局完，
+     * 或者从没进过播放器就打开设置页）时按 3 格算——手表上左右两列通常只放得下 3 格。
+     */
+    const val CAPACITY_FALLBACK = 3
+
+    /** 各区实际容量的缓存键：播放页量一次写进来，设置页读它显示「最多 N 格」。 */
+    fun capacityCacheKey(region: Region): String = "player_ui_cap_" + region.name.lowercase(Locale.ROOT)
+
+    /**
+     * 渲染与设置页统一用的容量：读缓存，没有（<=0）时回落 [CAPACITY_FALLBACK]，并夹在 1..[Region.capacity]。
+     *
+     * 上界仍取硬上限，是因为缓存里可能留着旧版本写在更大屏幕上的值。
+     */
+    @JvmStatic
+    fun effectiveCapacity(region: Region, cached: Int): Int {
+        val base = if (cached <= 0) CAPACITY_FALLBACK else cached
+        return base.coerceIn(1, region.capacity)
+    }
+
+    /**
+     * 这台机器上某区实际能放几格：硬上限与「按可用尺寸除出来」取小，至少 1 格。
+     *
+     * @param availableDp 该方向的可用尺寸（左右两列给高度，底部两区给宽度）
+     * @param cellDp 一格的尺寸；<=0（没量到、或调用方传错）时退回硬上限，与改动前完全一致
+     */
+    @JvmStatic
+    fun capacityFor(region: Region, availableDp: Float, cellDp: Float): Int {
+        if (cellDp <= 0f) return region.capacity
+        val fits = floor(availableDp / cellDp).toInt()
+        return fits.coerceIn(1, region.capacity)
+    }
 
     // ==================== 区域读写 ====================
 

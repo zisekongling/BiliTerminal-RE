@@ -53,6 +53,39 @@ object PlayerZoomPolicy {
     fun clampScale(scale: Float): Float =
         if (scale.isNaN()) MIN_SCALE else max(MIN_SCALE, min(MAX_SCALE, scale))
 
+    /** 缩放到边界时的提示类型（反馈 #479）。 */
+    enum class Boundary { NONE, MIN, MAX }
+
+    /**
+     * 这次捏合是不是「已经到头了还在往外推」。
+     *
+     * 反馈 #479 的两位用户都说「缩放卡住」：其实比例早就顶到 [MIN_SCALE] / [MAX_SCALE]，
+     * 继续捏完全没有反馈，看起来就像手势失效。判据必须看**未夹取**的目标值，
+     * 夹取之后永远落在区间内，判断不出用户还想继续推。
+     *
+     * @param oldScale 变化前的比例
+     * @param attemptedScale 未夹取的目标比例（oldScale * scaleFactor）
+     */
+    fun boundaryHint(oldScale: Float, attemptedScale: Float): Boundary {
+        if (oldScale.isNaN() || attemptedScale.isNaN()) return Boundary.NONE
+        if (attemptedScale < MIN_SCALE && oldScale <= MIN_SCALE + SCALE_EPSILON) return Boundary.MIN
+        if (attemptedScale > MAX_SCALE && oldScale >= MAX_SCALE - SCALE_EPSILON) return Boundary.MAX
+        return Boundary.NONE
+    }
+
+    /** 起手门槛占初始双指距离的比例（见 [startThreshold]）。 */
+    private const val START_THRESHOLD_RATIO = 0.06f
+
+    /**
+     * 缩放手势的起手门槛。
+     *
+     * 系统原实现是固定的 ViewConfiguration.scaledTouchSlop * 2。手表屏幕小、两指初始距离本来就短
+     * （一两百像素），固定门槛会把小幅度捏合整个吃掉，用户看到的就是「缩放不了」。改成
+     * 「至少 [touchSlop]，外加初始距离的一小部分」——大屏设备上 6% 一般小于 slop，行为基本不变。
+     */
+    fun startThreshold(initialSpan: Float, touchSlop: Int): Float =
+        max(touchSlop.toFloat(), initialSpan * START_THRESHOLD_RATIO)
+
     /**
      * 画面放大后中心点相对原始位置的可移动半径（像素）。
      *
