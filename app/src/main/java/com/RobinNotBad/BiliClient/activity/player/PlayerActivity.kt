@@ -13,6 +13,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -113,6 +114,7 @@ import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
+import com.RobinNotBad.BiliClient.player.PlayerSoftwareRotatePolicy
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
@@ -5749,10 +5751,37 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (isPrepared && !destroyed)
             runOnUiThread {
                 applySoftwareRotationLayout()
-                if (!usesTextureView())
-                    MsgUtil.showMsg(UiText.of("请切换为TextureView才能支持软件旋屏！"))
+                // 软件旋屏转的是根布局，只有纹理视图会跟着转（判据在 PlayerSoftwareRotatePolicy）；
+                // 用的还是表面视图时，这里直接把「显示方式」写成纹理视图，用户下次进播放器就真的能横过来。
+                // 刻意不在播放中重建视频控件——换一次 surface 要黑屏/闪断，代价比「等一次重进」大。
+                // enabled 传 true：softwareRotate() 只从旋转按钮进，那条分支已经确认兼容方案是开着的。
+                if (PlayerSoftwareRotatePolicy.needsTextureViewSwitch(true, usesTextureView())) {
+                    SharedPreferencesUtil.putString(
+                        SettingsKeys.PLAYER_DISPLAY,
+                        PlayerDisplayModePolicy.valueOf(true)
+                    )
+                    MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_rotate_switch_texture)))
+                }
             }
         changeVideoSize()
+    }
+
+    /**
+     * 点旋转后把「为什么转了 / 为什么没转」一次写全，对着日志就能判断是不是系统锁了自动旋转。
+     *
+     * 只查系统特性（[PackageManager.FEATURE_SENSOR_ACCELEROMETER]），不注册传感器、也不监听方向变化。
+     */
+    private fun logRotateDecision(softwareRotateEnabled: Boolean) {
+        Logu.d(
+            "screen",
+            "rotate target=" + (if (screen_landscape) "landscape" else "portrait") +
+                " software=" + softwareRotateEnabled +
+                " textureView=" + usesTextureView() +
+                " requestedOrientation=" + requestedOrientation +
+                " config=" + resources.configuration.orientation +
+                " rotation=" + windowManager.defaultDisplay.rotation +
+                " accelerometer=" + packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER)
+        )
     }
 
     /**
@@ -6942,11 +6971,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
 
         btn_rotate.setOnClickListener {
-            Logu.v("点击旋转按钮")
             screen_landscape = !screen_landscape
-            if (SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)) softwareRotate()
+            // 兼容方案开着时走软件旋屏（转根布局，不依赖系统自动旋转）；否则请系统帮忙转屏幕。
+            // 系统「自动旋转」被用户锁掉时后一条会被无视，所以点完一定把现场写进日志（logRotateDecision）。
+            val softwareRotateEnabled =
+                SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)
+            if (softwareRotateEnabled) softwareRotate()
             else requestedOrientation = if (screen_landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            logRotateDecision(softwareRotateEnabled)
         }
 
         findViewById<View>(R.id.button_sound_add).setOnClickListener { changeVolume(true) }
