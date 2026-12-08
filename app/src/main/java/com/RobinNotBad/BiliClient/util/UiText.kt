@@ -986,6 +986,8 @@ object UiText {
         // 正文行距两档（反馈 #464）：与 CornerStyle 同款，候选显示名也走资源
         "标准" to R.string.uitext_textlinespacing_001,
         "紧凑" to R.string.uitext_textlinespacing_002,
+        // 视频卡片样式两档（反馈 #481）：「紧凑」与上面正文行距共用同一条显示名
+        "大图" to R.string.uitext_cardstyle_002,
 // @INSERT
     )
 

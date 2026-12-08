@@ -6,6 +6,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
+import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
@@ -56,7 +57,7 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
@@ -68,7 +69,7 @@ object AppearanceTree {
     /** list_choose 的选项来源。 */
     enum class Options {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM
     }
 
@@ -252,6 +253,15 @@ object AppearanceTree {
             key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
             effect = Effect.PADDING_TRIPLE,
             keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
+        ),
+        // 反馈 #481：首页视频卡片「上面大图、底下标题」（小米手环 9 Pro 那种）。
+        // 两档：紧凑 = 现在的左封面小卡（默认），大图 = 封面满宽 16:9 + 标题在下方。
+        // 布局选择在 ui/appearance/VideoCardLayouts.inflateCard 做，两个布局的 id 逐字相同。
+        Node(
+            "video_card_style", GROUP_LAYOUT, Kind.LIST, R.string.setting_video_card_style,
+            R.string.desc_setting_video_card_style, CardStyle.KEY, default = CardStyle.DEFAULT,
+            effect = Effect.CARD_STYLE, options = Options.CARD_STYLE,
+            keywords = "视频卡片 卡片样式 大图 紧凑 封面 首页"
         ),
         Node(
             "ui_density", GROUP_LAYOUT, Kind.INPUT_INT, R.string.settingtext_settinggroupactivity_018,

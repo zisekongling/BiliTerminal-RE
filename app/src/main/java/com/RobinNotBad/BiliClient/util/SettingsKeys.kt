@@ -132,6 +132,13 @@ object SettingsKeys {
      * 默认 standard = 不动（= 现状）。
      */
     const val UI_TEXT_LINE_SPACING = "ui_text_line_spacing"
+    /**
+     * 视频卡片样式（compact / big），见 `ui/appearance/CardStyle`（反馈 #481）。
+     *
+     * `compact` = 现在的左封面小卡（默认、与改造前逐字一致）；`big` = 封面满宽 16:9、标题在封面下方。
+     * 两个布局的 id 完全一致，换档只换 `res/layout/cell_video_big.xml` 与 `cell_video_list.xml`，见 `ui/appearance/VideoCardLayouts`。
+     */
+    const val UI_VIDEO_CARD_STYLE = "ui_video_card_style"
     /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
     const val UI_STYLE = "ui_style"
     /** 菜单样式（follow / icon / text），见 `ui/appearance/MenuStyle`。 */

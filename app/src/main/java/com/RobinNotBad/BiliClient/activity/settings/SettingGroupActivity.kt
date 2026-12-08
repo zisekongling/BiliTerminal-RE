@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
+import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -469,6 +470,7 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.Options.CORNER -> CornerStyle.DISPLAY_NAMES to CornerStyle.VALUES
         AppearanceTree.Options.CARD_STROKE -> CardStrokeStyle.DISPLAY_NAMES to CardStrokeStyle.VALUES
         AppearanceTree.Options.TEXT_SPACING -> TextLineSpacing.DISPLAY_NAMES to TextLineSpacing.VALUES
+        AppearanceTree.Options.CARD_STYLE -> CardStyle.DISPLAY_NAMES to CardStyle.VALUES
         AppearanceTree.Options.AMBIENT_SOURCE ->
             resources.getStringArray(R.array.ambient_glow_source_names).toList() to AmbientGlow.SOURCE_VALUES
         AppearanceTree.Options.GLASS_PRESET -> GlassPreset.DISPLAY_NAMES to GlassPreset.VALUES
@@ -545,6 +547,11 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.TEXT_SPACING -> if (oldValue != newValue) {
                 AppearanceManager.setTextLineSpacing(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.CARD_STYLE -> if (oldValue != newValue) {
+                // 卡片布局在条目 inflate 时决定，改完必须重建页面；其它已创建的列表靠外观版本号在 onResume 重建
+                AppearanceManager.setVideoCardStyle(newValue)
                 recreate()
             }
             AppearanceTree.Effect.AMBIENT_GLOW_SOURCE -> if (oldValue != newValue) {

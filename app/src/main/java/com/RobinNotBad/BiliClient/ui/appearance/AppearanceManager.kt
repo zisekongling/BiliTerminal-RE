@@ -164,6 +164,17 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /**
+     * 写入视频卡片样式（已规整到合法值）。
+     *
+     * 卡片布局在 `onCreateViewHolder` 里 inflate，已创建的列表靠外观版本号在 `onResume` 重建，
+     * 所以这里同样只递增版本号，不做任何运行时替换。
+     */
+    fun setVideoCardStyle(value: String) {
+        SharedPreferencesUtil.putStringSync(CardStyle.KEY, CardStyle.normalize(value))
+        bumpVersion()
+    }
+
     /** 写入弥散光晕的光源位置（已规整到合法值）。 */
     fun setAmbientGlowSource(source: String) {
         SharedPreferencesUtil.putStringSync(AmbientGlow.KEY_SOURCE, AmbientGlow.normalizeSource(source))
