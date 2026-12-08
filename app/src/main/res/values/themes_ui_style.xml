@@ -17,7 +17,10 @@
     <style name="CardStyle.Classic" parent="Widget.MaterialComponents.CardView">
         <item name="rippleColor">?attr/colorControlHighlight</item>
         <item name="android:foreground">?android:attr/selectableItemBackground</item>
-        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <!-- 反馈 #469 的例外：经典风格的卡片底固定回 #2A2A35（@color/card_dark），
+             不再跟 colorSurfaceContainer 走。M3 的 surfaceContainer 在深色下比页面黑底还亮，
+             用户反馈「经典下卡片背景发黑」——写死这一处是有意为之，其它颜色角色仍照旧。 -->
+        <item name="cardBackgroundColor">@color/card_dark</item>
         <item name="cardCornerRadius">@dimen/card_round</item>
         <item name="cardElevation">0dp</item>
         <item name="android:clickable">true</item>
@@ -26,7 +29,10 @@
         <item name="strokeWidth">1dp</item>
     </style>
 
-    <!-- ===== 按钮：MaterialComponents 实心按钮 + 2dp 阴影 ===== -->
+    <!-- ===== 按钮：MaterialComponents 实心按钮 + 2dp 阴影 =====
+         注意：覆盖层不再把 materialButtonStyle 指向 ButtonStyle.Classic（反馈 #469）——
+         经典风格的菜单要「纯文字」，实心粉按钮会把每一行都画成一个粉色块。
+         ButtonStyle.Classic 仍留给显式引用它的地方，别顺手删。 -->
     <style name="ButtonStyleBase.Classic" parent="Widget.MaterialComponents.Button">
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
@@ -58,7 +64,6 @@
     <!-- ===== 覆盖层：把上面这些样式挂到主题属性上 ===== -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic" parent="">
         <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
-        <item name="materialButtonStyle">@style/ButtonStyle.Classic</item>
         <item name="radioButtonStyle">@style/RadioButtonStyle.Classic</item>
         <item name="switchStyle">@style/SwitchCompatStyle</item>
 

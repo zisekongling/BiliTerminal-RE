@@ -37,7 +37,8 @@
             app:layout_constraintBottom_toTopOf="@+id/nav_desc"
             app:layout_constraintEnd_toStartOf="@+id/nav_arrow"
             app:layout_constraintStart_toEndOf="@+id/nav_icon"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toTopOf="parent"
+            android:textSize="?attr/reBiliTextSizeCardTitle" />
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/nav_desc"

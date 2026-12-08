@@ -40,7 +40,8 @@
             android:textStyle="bold"
             app:layout_constraintBottom_toTopOf="@+id/userDesc"
             app:layout_constraintStart_toEndOf="@id/userAvatar"
-            app:layout_constraintTop_toTopOf="@id/userAvatar" />
+            app:layout_constraintTop_toTopOf="@id/userAvatar"
+            android:textSize="?attr/reBiliTextSizeCardTitle" />
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/userDesc"

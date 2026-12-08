@@ -44,7 +44,9 @@
             android:layout_alignParentRight="true"
             android:layout_alignParentEnd="true"
             android:layout_marginVertical="3dp"
-            android:layout_marginEnd="8dp" />
+            android:layout_marginEnd="8dp"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </RelativeLayout>
 
@@ -74,7 +76,9 @@
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:text="@string/text_bangumi_tab_recommend" />
+                android:text="@string/text_bangumi_tab_recommend"
+                android:textSize="?attr/reBiliTextSizeSegmentedLabel"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <TextView
                 android:id="@+id/tabFollowing"
@@ -84,7 +88,9 @@
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:text="@string/text_bangumi_tab_following" />
+                android:text="@string/text_bangumi_tab_following"
+                android:textSize="?attr/reBiliTextSizeSegmentedLabel"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <TextView
                 android:id="@+id/tabIndex"
@@ -94,7 +100,9 @@
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:text="@string/text_bangumi_tab_index" />
+                android:text="@string/text_bangumi_tab_index"
+                android:textSize="?attr/reBiliTextSizeSegmentedLabel"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <!-- 反馈 #350：番剧/电影页内直接搜，不必先退出去搜索页再切页签。
                  电影页只隐藏「追番」，这一格两边都在，所以四等分 / 三等分都由 weight 自动处理。
@@ -107,7 +115,9 @@
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:text="@string/text_bangumi_tab_search" />
+                android:text="@string/text_bangumi_tab_search"
+                android:textSize="?attr/reBiliTextSizeSegmentedLabel"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
         </LinearLayout>
 
