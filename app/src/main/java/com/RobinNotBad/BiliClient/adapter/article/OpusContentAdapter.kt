@@ -23,6 +23,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.ArticleApi
+import com.RobinNotBad.BiliClient.api.CoinActionError
 import com.RobinNotBad.BiliClient.activity.vote.VoteInfoActivity
 import com.RobinNotBad.BiliClient.api.OpusApi
 import com.RobinNotBad.BiliClient.api.VoteApi
@@ -130,12 +131,17 @@ class OpusContentAdapter(
                         ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
                     }
                 } else {
-                    var msg = UiText.of("投币失败：") + result
-                    if (result == 34002) {
-                        msg = UiText.of("不能给自己投币哦！")
+                    val finalMsg = CoinActionError.coinMessage(result) ?: ApiErrorText.opFailed(result)
+                    if (result == 34005) {
+                        // 34005 说明远端已投满：就地记满并点亮图标，避免弹窗继续给出投币选项
+                        article.stats.coined = if (article.stats.coin_limit > 0) article.stats.coin_limit else CoinAmountPolicy.MAX_COIN
+                        context.runOnUiThread {
+                            ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                            MsgUtil.showMsg(finalMsg)
+                        }
+                    } else {
+                        context.runOnUiThread { MsgUtil.showMsg(finalMsg) }
                     }
-                    val finalMsg = msg
-                    context.runOnUiThread { MsgUtil.showMsg(finalMsg) }
                 }
             } catch (e: Exception) {
                 context.runOnUiThread { MsgUtil.err(e) }
