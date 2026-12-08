@@ -1858,7 +1858,7 @@
     <string name="uitext_appinfoapi_001">更新包删除失败</string>
     <string name="uitext_appinfoapi_002">更新包已删除</string>
     <string name="uitext_appinfoapi_003">夜深了，要注意休息呐~</string>
-    <string name="uitext_fileutil_001">此设备打不开系统的「所有文件访问」设置页，请手动到 设置 → 应用 → 权限 里授予本应用存储权限</string>
+    <string name="uitext_fileutil_001">此设备打不开系统的设置页。看本机视频不用这个权限：回到缓存页，点底栏的「本机」；要把整个存储都浏览一遍，才需要到系统设置里给本应用开「所有文件访问」</string>
     <string name="uitext_linkurlutil_001">没有可处理此链接的应用！</string>
     <string name="uitext_biliterminal_001">此设备打不开悬浮窗权限设置页，UETool 调试悬浮窗不可用</string>
     <string name="uitext_playbackservice_001">后台播放启动失败</string>
@@ -3775,6 +3775,22 @@
     <string name="text_local_folder_video_count">%1$d 个视频</string>
     <string name="text_local_folder_empty">还没有文件夹</string>
     <string name="text_local_folder_sort_need_two">至少要有两个文件夹才能排序</string>
+    <!-- 本机视频（反馈 #485）：缓存页底栏的「本机」入口与独立页面 -->
+    <string name="btn_device_video">本机</string>
+    <string name="device_video_title">本机视频</string>
+    <string name="device_video_pick">选片</string>
+    <string name="device_video_preparing">正在准备视频…</string>
+    <string name="device_video_empty">没有找到本机视频</string>
+    <string name="device_video_loading">正在读取本机视频…</string>
+    <string name="device_video_no_permission">没给读存储的权限，列不出媒体库里的视频。点「选片」可以直接从系统选择器挑一个。</string>
+    <string name="device_video_failed">读取本机视频失败</string>
+    <string name="device_video_limited_hint">Android 13 起本应用只能列出自己保存的视频；要看其它应用下载的，点「选片」</string>
+    <string name="device_video_subtitle">%1$s · %2$s · %3$s</string>
+    <string name="device_video_unknown">未知</string>
+    <string name="device_video_untitled">未命名视频</string>
+    <string name="device_video_no_picker">这台设备没有能选视频的页面，没法选片</string>
+    <string name="device_video_play_failed">打不开这个视频</string>
+    <string name="device_video_prepare_failed">视频准备失败：%1$s</string>
     <!-- 反馈 #164：多 P 缓存卡片标出「缓存了几集」，让用户知道第 2、3 集在条目里（点进去选页）。
          「已下载」判定与缓存列表同口径，找不到却不让重下的情况不再出现。 -->
     <string name="text_cache_list_pages">共%1$sP</string>

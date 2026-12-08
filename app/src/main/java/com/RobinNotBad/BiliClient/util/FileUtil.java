@@ -1,10 +1,10 @@
 package com.RobinNotBad.BiliClient.util;
 
-import com.RobinNotBad.BiliClient.util.UiText;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -12,6 +12,7 @@ import android.provider.Settings;
 import android.util.Log;
 
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.RobinNotBad.BiliClient.BiliTerminal;
 import com.RobinNotBad.BiliClient.R;
@@ -270,7 +271,8 @@ public class FileUtil {
      * 把发起页整个带崩（现场：`Unable to start activity ComponentInfo{…}`）。
      * 手表 ROM 普遍不带完整设置应用，这个 action 缺失是常态，所以必须兜底而不是直接 startActivity。
      *
-     * <p>三级降级：① 带包名直达本应用页面 → ② 通用的「所有文件访问」列表页 → ③ 只弹提示。
+     * <p>四级降级：① 带包名直达本应用页面 → ② 通用的「所有文件访问」列表页
+     * → ③ 本应用详情页（反馈 #485 补） → ④ 只弹提示。
      * 详见 docs/review/fix-progress.md §3.15。
      */
     public static void requestStoragePermission(Activity activity) {
@@ -283,11 +285,32 @@ public class FileUtil {
             if (startSettings(activity, new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))) {
                 return;
             }
-            MsgUtil.showMsgLong(UiText.of("此设备打不开系统的「所有文件访问」设置页，请手动到 设置 → 应用 → 权限 里授予本应用存储权限"));
+            // 反馈 #485：有些手表 ROM 连「所有文件访问」列表页都没有，但应用详情页一般都在
+            // （设置 → 应用 → 本应用 → 权限）。多这一级，用户至少能自己点进去开权限。
+            if (startSettings(activity, new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + activity.getPackageName())))) {
+                return;
+            }
+            MsgUtil.showMsgLong(activity.getString(R.string.uitext_fileutil_001));
         } else {
             // Android 10 及以下：请求旧存储权限
             ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, 100);
         }
+    }
+
+    /**
+     * 现在能不能靠「读存储」这件事看到共享存储里的媒体（反馈 #485）。
+     *
+     * <p>Android 13 起本应用清单里**没有** READ_MEDIA_VIDEO / READ_MEDIA_IMAGES（这是上一轮和用户
+     * 谈定的口径：不为「看本机视频」加媒体权限），所以 33 及以上恒为 false —— 别在这里假装有权限，
+     * 上层据此给出的应该是「本应用自己保存的视频 + 系统选择器」，而不是再弹一次申请。
+     * 32 及以下才查 READ_EXTERNAL_STORAGE（6.0 以下安装即授予，checkSelfPermission 恒为 GRANTED）。
+     */
+    public static boolean hasReadStorage(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return false;
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     /**

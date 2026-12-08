@@ -1,16 +1,13 @@
 package com.RobinNotBad.BiliClient.activity.file
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.view.View
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
@@ -112,7 +109,8 @@ class FileBrowserActivity : BaseActivity() {
         pageName.text = pageTitle
 
         // Android 10 及以下没有「所有文件访问」这一说，读外部存储靠运行时权限
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !hasLegacyReadPermission()) {
+        // （判定统一走 FileUtil.hasReadStorage：Android 13+ 没有媒体权限，那里恒为 false，反馈 #485）
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !FileUtil.hasReadStorage(this)) {
             FileUtil.requestStoragePermission(this)
         }
 
@@ -358,13 +356,6 @@ class FileBrowserActivity : BaseActivity() {
 
     private fun needsAllFilesAccess(): Boolean {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
-    }
-
-    private fun hasLegacyReadPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
     }
 
     // ---------------- 点击 ----------------
