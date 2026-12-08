@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.api;
 import android.util.Log;
 
 import com.RobinNotBad.BiliClient.model.ApiResult;
+import com.RobinNotBad.BiliClient.model.Stats;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
@@ -17,12 +18,45 @@ import java.util.Objects;
 public class LikeCoinFavApi {
 
     public static int triple(long aid) throws IOException, JSONException {
+        return triple(aid, null);
+    }
+
+    /**
+     * 一键三连并在成功时把服务端实际命中的 like / fav / coin 写回本地 stats，
+     * 避免界面与 LRU 缓存保留未投币/未点赞的旧状态。
+     */
+    public static int triple(long aid, Stats stats) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/web-interface/archive/like/triple";
         String per = "aid=" + aid + "&csrf=" + NetWorkUtil.currentCsrf();
 
         JSONObject result = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, per, NetWorkUtil.webHeaders).body()).string());
         Log.e("debug-三联", result.toString());
-        return result.getInt("code");
+        int code = result.getInt("code");
+        if (code == 0 && stats != null) {
+            JSONObject data = result.optJSONObject("data");
+            if (data != null) {
+                boolean liked = data.optBoolean("like", false);
+                boolean coined = data.optBoolean("coin", false);
+                boolean favored = data.optBoolean("fav", false);
+                int multiply = data.optInt("multiply", 2);
+                if (liked) {
+                    if (!stats.liked) stats.like += 1;
+                    stats.liked = true;
+                }
+                if (favored) {
+                    if (!stats.favoured) stats.favorite += 1;
+                    stats.favoured = true;
+                }
+                if (coined) {
+                    stats.coined += multiply;
+                    if (stats.coin_limit > 0) {
+                        stats.coined = Math.min(stats.coined, stats.coin_limit);
+                    }
+                    stats.coin += multiply;
+                }
+            }
+        }
+        return code;
     }
 
     public static int like(long aid, int likeState) throws IOException, JSONException {  //likeState 1点赞0取消
@@ -57,6 +91,8 @@ public class LikeCoinFavApi {
             videoInfo.stats.favoured = data.optBoolean("favorite");
             videoInfo.stats.coined = data.optInt("coin");
         } catch (Exception e) {
+            // 网络或解析异常时保证 code 非 0，避免调用方误判为查询成功
+            if (apiResult.code == 0) apiResult.code = -1;
             MsgUtil.err(apiResult.message, e);
         }
         return apiResult;
