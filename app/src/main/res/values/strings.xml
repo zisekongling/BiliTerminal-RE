@@ -3259,6 +3259,13 @@
     <!-- 设置项名：横滑调进度的倍率档位（存档键/档位表在 PlayerSwipeSeekScalePolicy） -->
     <string name="setting_player_swipe_seek_scale_name">滑动调进度灵敏度</string>
     <string name="setting_player_swipe_seek_scale_desc">左右滑动时划过整个屏幕对应的进度倍率；手表 dpi 低、手指一动就跳很多时调小，默认 1.0x</string>
+    <!-- 反馈 #449：进度条阻尼（默认开）。播放页只按这个开关决定装不装阻尼触摸，手感开关留给用户 -->
+    <string name="setting_player_seek_damping">进度条阻尼微调</string>
+    <string name="desc_player_seek_damping">拖动进度条时慢速起步、越推越快，方便调准位置；关掉恢复「点哪跳哪」</string>
+    <!-- 反馈 #449：横划调进度时底部中央的「取消」胶囊（滑上去前 / 滑上去后两种文案）与取消后的提示 -->
+    <string name="player_seek_cancel">取消</string>
+    <string name="player_seek_cancel_release">松开取消</string>
+    <string name="player_seek_cancelled">已取消调整</string>
     <!-- 播放器菜单项：打开输入框，输入时间点直接跳转（直播不显示） -->
     <string name="text_player_jump_to_time">跳到指定时间</string>
     <string name="hint_player_jump_to_time">秒数 / mm:ss / hh:mm:ss</string>

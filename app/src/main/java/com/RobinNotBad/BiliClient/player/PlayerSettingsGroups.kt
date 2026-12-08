@@ -183,6 +183,10 @@ object PlayerSettingsGroups {
         ),
         SettingSection("switch", context.getString(R.string.setting_player_swipe_seek),
             SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "false"),
+        // 控制台反馈 #449：进度条阻尼（默认开）。放在「左右滑动控制进度」下面，因为它们改的是同一件事
+        // 的两种手势：横滑调进度、直接拖进度条。关掉回到原来「点哪跳哪」的绝对映射。
+        SettingSection("switch", context.getString(R.string.setting_player_seek_damping),
+            SettingsKeys.PLAYER_SEEK_DAMPING, context.getString(R.string.desc_player_seek_damping), "true"),
         // 反馈 #117 / #135 / #139②：播放页退不出去的根治开关。
         // **默认关**（26.11.14 按用户要求从默认开改成默认关；[PlayerActivity.backKeyExitEnabled]
         // 的兜底值必须同步改成 false，两处不一致会表现为「设置页显示关、实际按开走」）。

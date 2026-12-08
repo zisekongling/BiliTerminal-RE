@@ -18,6 +18,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
@@ -94,6 +95,7 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.CoverTintPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuDensityHighEnergy
+import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.VideoShotLoader
 import com.RobinNotBad.BiliClient.player.DanmakuXmlCounter
@@ -898,6 +900,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var swipeSeekScale: Float = PlayerSwipeSeekScalePolicy.DEFAULT_SCALE
     private lateinit var swipe_seek_overlay: View
     private lateinit var swipe_seek_text: TextView
+    /** 横划调进度时底部中央的「取消」胶囊（反馈 #449）。 */
+    private lateinit var seek_cancel_hint: TextView
+    /** 这次横划已经被划进「取消」胶囊作废，松手不跳转（反馈 #449）。 */
+    private var swipeSeekCancelled: Boolean = false
+    /** 上面那个胶囊的屏幕矩形，避免每个 MOVE 都去查一次视图树。 */
+    private val swipeSeekCancelRect = Rect()
 
     /**
      * 滑条的 8 个档位。反馈 #287 起它不再是「全部可选值」，只是滑条刻度；
@@ -1836,6 +1844,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         applyCoverTint()
         swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
         swipe_seek_text = findViewById(R.id.swipe_seek_text)
+        seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
         loading_text0 = findViewById(R.id.loading_text0)
         loading_text1 = findViewById(R.id.loading_text1)
         text_title = findViewById(R.id.text_title)
@@ -2595,6 +2604,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private val hidecon = Runnable {
         // 锁定期间由锁定状态自己管显隐，别让自动隐藏去动控制栏（会顶掉浮现中的锁定按钮）
         if (PlayerLockPolicy.isLocked(lockPhase)) return@Runnable
+        // 反馈 #449：正在拖进度条时绝不自动隐藏。控制栏一收起，进度条会被置 GONE，
+        // 拖到一半的触摸随之被系统 CANCEL，onStopTrackingTouch 不再回调，isSeeking 就永久卡在 true。
+        if (isSeeking) return@Runnable
         newPlayerUi?.let { ui ->
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
@@ -7204,6 +7216,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
         })
 
+        // 反馈 #449：进度条阻尼（默认开、可关）。关掉时不装触摸监听，保持 SeekBar 原生的绝对映射。
+        if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SEEK_DAMPING, true)) attachDampedSeek(seekbar_progress)
+
         seekbar_speed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, position: Int, fromUser: Boolean) {
                 if (fromUser && externalAudioSpeedLocked) {
@@ -7239,6 +7254,98 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 rebuildDanmakuTimeline(video_now.toLong())
             }
         })
+    }
+
+    /**
+     * 给进度条装「平方阻尼」拖动（控制台反馈 #449，算法见 [PlayerSeekDamping]）。
+     *
+     * 为什么用 OnTouchListener：SeekBar 自己的拖动是「手指绝对位置 → 进度」，改不掉。装一层
+     * 触摸监听并返回 true 就把它接管过来——进度全部按位移算出来再写回 `progress`，写回仍会走
+     * OnSeekBarChangeListener 的 onProgressChanged，时间文案与拖动预览照旧跟着刷新。
+     *
+     * 点一下（位移不到 [PlayerSeekDamping.TAP_SLOP_DP]）保持原语义：跳到按下的位置。
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachDampedSeek(bar: SeekBar) {
+        val slopPx = ToolsUtil.dp2px(PlayerSeekDamping.TAP_SLOP_DP).toFloat()
+        var downX = 0f
+        var anchorFraction = 0f
+        var tapFraction = 0f
+        var dragged = false
+        bar.setOnTouchListener { view, event ->
+            if (!view.isEnabled || bar.max <= 0) return@setOnTouchListener false
+            // 轨道宽度去掉左右内边距：进度只铺在轨道上，按在 padding 里不该算出负数
+            val trackPx = (bar.width - bar.paddingLeft - bar.paddingRight).toFloat()
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (trackPx <= 0f) return@setOnTouchListener true
+                    downX = event.x
+                    anchorFraction = bar.progress.toFloat() / bar.max
+                    tapFraction = ((event.x - bar.paddingLeft) / trackPx).coerceIn(0f, 1f)
+                    dragged = false
+                    // 按下就把自动隐藏压住：那个 4 秒定时器从这一刻起不再收控制栏
+                    startSeekDrag()
+                    Logu.d("seek", "damp down anchor=" + anchorFraction + " track=" + trackPx)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (trackPx <= 0f) return@setOnTouchListener true
+                    val dx = event.x - downX
+                    if (!dragged && abs(dx) >= slopPx) dragged = true
+                    if (dragged) {
+                        // 位移以「半个轨道」为单位：推满半条轨道就走满整条，再远由 fraction 钳位
+                        val ratio = dx / (trackPx / 2f)
+                        val fraction = PlayerSeekDamping.fraction(anchorFraction, ratio)
+                        bar.progress = (fraction * bar.max).toInt()
+                        Logu.d("seek", "damp move ratio=" + ratio + " fraction=" + fraction + " progress=" + bar.progress)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val target = if (dragged) bar.progress.toLong()
+                    else (tapFraction * bar.max).toInt().toLong()
+                    Logu.d("seek", "damp up target=" + target + " dragged=" + dragged)
+                    stopSeekDrag(bar, target, dragged)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    // 触摸被父容器/系统收走：不跳转，只把拖动状态与预览收回来
+                    isSeeking = false
+                    newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
+                    autohideReset()
+                    Logu.d("seek", "damp cancel")
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** 进度条拖动开始：压住自动隐藏，并打开新版的拖动预览（反馈 #449）。 */
+    private fun startSeekDrag() {
+        isSeeking = true
+        layout_control.removeCallbacks(hidecon)
+        newPlayerUi?.setSeekPreview(true, seekbar_progress.progress.toLong(), video_now.toLong(), video_all.toLong())
+    }
+
+    /**
+     * 进度条拖动结束（反馈 #449）。
+     *
+     * @param fromDrag 这次是拖动（true）还是点一下（false）。**拖完立刻收起控件**是这条反馈的定案：
+     *   松手后画面马上回到全屏，用户不用再等那 4 秒（原来拖动中途控件被收走，进度条的触摸跟着断）。
+     *   点一下仍走原来的「4 秒后自动隐藏」——轻点一下进度条就整屏变空，看起来像点坏了。
+     */
+    private fun stopSeekDrag(bar: SeekBar, target: Long, fromDrag: Boolean) {
+        isSeeking = false
+        newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
+        if (bar.progress.toLong() != target) bar.progress = target.toInt()
+        if (isPrepared && !destroyed) seekToVideo(target)
+        if (fromDrag) {
+            newPlayerUi?.requestManualHide()
+            hidecon.run()
+        } else {
+            autohideReset()
+        }
     }
 
     /**
@@ -8129,6 +8236,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             MotionEvent.ACTION_DOWN -> {
                 swipeSeekStartX = event.x
                 swipeSeekActive = false
+                // 反馈 #449：每条手势都从「没取消」开始，胶囊等真正激活横滑时才出现
+                swipeSeekCancelled = false
                 // 拖动是"相对起点 + 位移"，起点用 video_now 即可，不必为了几十毫秒的精度在主线程上摸 native 锁
                 swipeSeekStartPos = video_now.toLong()
                 return false
@@ -8150,15 +8259,24 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     newPlayerUi?.requestManualHide()
                     hidecon.run()
                     swipe_seek_overlay.visibility = View.VISIBLE
+                    // 反馈 #449：横滑一开始就把底部中央的「取消」胶囊摆出来
+                    swipeSeekCancelled = false
+                    seek_cancel_hint.setText(R.string.player_seek_cancel)
+                    seek_cancel_hint.visibility = View.VISIBLE
+                    Logu.d("seek", "swipe active start=" + swipeSeekStartPos)
                 }
                 if (swipeSeekActive) {
                     val width = layout_control.width.toFloat().coerceAtLeast(1f)
                     val duration = ijkPlayer!!.duration
+                    // 反馈 #449：手指移到「取消」胶囊上就把目标退回起点，松手即放弃这次调整
+                    updateSwipeSeekCancelState(event.rawX, event.rawY)
                     // 倍率与 [0, duration] 的钳制都在纯函数里做，播放页只拿结果画浮层
-                    val target = PlayerSwipeSeekScalePolicy.targetMs(
+                    val target = if (swipeSeekCancelled) swipeSeekStartPos
+                    else PlayerSwipeSeekScalePolicy.targetMs(
                         swipeSeekStartPos, deltaX, width, duration, swipeSeekScale
                     )
                     swipeSeekTarget = target
+                    Logu.d("seek", "swipe move deltaX=" + deltaX + " target=" + target + " cancelled=" + swipeSeekCancelled)
                     seekbar_progress.progress = target.toInt()
                     updateSwipeSeekOverlay(target, duration)
                     return true
@@ -8169,8 +8287,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 if (swipeSeekActive) {
                     swipeSeekActive = false
                     swipe_seek_overlay.visibility = View.GONE
-                    if (isPrepared && ijkPlayer != null) {
+                    seek_cancel_hint.visibility = View.GONE
+                    if (swipeSeekCancelled) {
+                        // 划进胶囊再松手：进度条退回起点、不 seek，只提示一次
+                        swipeSeekCancelled = false
+                        seekbar_progress.progress = swipeSeekStartPos.toInt()
+                        MsgUtil.showMsg(UiText.of(getString(R.string.player_seek_cancelled)))
+                        Logu.d("seek", "swipe cancel restore=" + swipeSeekStartPos)
+                    } else if (isPrepared && ijkPlayer != null) {
                         seekToPosition(swipeSeekTarget)
+                        Logu.d("seek", "swipe commit target=" + swipeSeekTarget)
                     }
                     autohideReset()
                     return true
@@ -8396,6 +8522,25 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!swipeSeekActive && swipe_seek_overlay.visibility != View.VISIBLE) return
         swipeSeekActive = false
         swipe_seek_overlay.visibility = View.GONE
+        // 反馈 #449：作废标志与「取消」胶囊一起收，否则下一次横滑会带着上一轮的取消态进来
+        swipeSeekCancelled = false
+        seek_cancel_hint.visibility = View.GONE
+    }
+
+    /**
+     * 横划调进度时底部中央的「取消」胶囊（反馈 #449）。
+     *
+     * 手指压在胶囊上就作废这次调整：目标退回起点、胶囊文案换成「松开取消」；滑出去再恢复，
+     * 也就是「拖错了还能收回来」。只在横划里用，进度条拖动不提供取消。
+     */
+    private fun updateSwipeSeekCancelState(rawX: Float, rawY: Float) {
+        val overHint = seek_cancel_hint.visibility == View.VISIBLE &&
+            seek_cancel_hint.getGlobalVisibleRect(swipeSeekCancelRect) &&
+            swipeSeekCancelRect.contains(rawX.toInt(), rawY.toInt())
+        if (overHint == swipeSeekCancelled) return
+        swipeSeekCancelled = overHint
+        seek_cancel_hint.setText(if (overHint) R.string.player_seek_cancel_release else R.string.player_seek_cancel)
+        Logu.d("seek", "swipe cancel hint over=" + overHint)
     }
 
     @SuppressLint("SetTextI18n")
