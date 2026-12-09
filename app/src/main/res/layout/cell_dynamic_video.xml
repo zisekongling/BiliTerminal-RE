@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/videoCardView"
@@ -8,28 +9,49 @@
     app:layout_constraintStart_toStartOf="parent"
     app:layout_constraintTop_toTopOf="parent">
 
+    <!-- id 是跨包事实协议：img_cover / text_title / text_viewcount / text_upname / text_duration
+         由 adapter/video/VideoCardHolder 按 id findViewById，改任何一个都会同时打破
+         DynamicHolder、OpusContentAdapter、NoticeHolder。下面新增的容器只加新 id（cover_row），
+         上述 id 与控件集合一律不动。 -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingTop="2dp"
         android:paddingBottom="8dp">
 
-        <ImageView
-            android:contentDescription="@null"
-            android:id="@+id/img_cover"
-            android:importantForAccessibility="no"
-            android:layout_width="0dp"
-            android:layout_height="0dp"
-            android:layout_marginStart="8dp"
+        <!-- 封面行（26.12.09）：封面与标题单独包一层，标题在这一层里垂直居中。
+             原来标题只锁「顶边对齐封面」、底边留给 barrier，于是无论标题几行都贴着封面上沿，
+             右侧下面留一大片空白，就是「动态视频卡片文字不居中」。
+             这一层的高度由「封面（16:9 按宽度算出）」与「标题（最多 3 行）」中较高的一方决定：
+             标题短时在行内居中；标题高到超过封面时整行跟着长高，把下面的「播放量 / UP 名」顶下去。
+             于是 26.12.07 修过的两条——字重叠、第 3 行被裁——都不会复发。
+             封面自己仍然只锁顶边、不用上下双向约束：否则它会被拉伸到标题的高度而变形。
+             行高与旧版的 barrier_bottom 等价（都是「封面与标题中较高的底边」），
+             只是旧版把标题钉在上沿，新版把它居中。 -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/cover_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:layout_marginEnd="5dp"
-            android:adjustViewBounds="true"
-            app:layout_constraintDimensionRatio="16:9"
-            app:layout_constraintEnd_toStartOf="@+id/guideline2"
-            app:layout_constraintHorizontal_bias="0.0"
+            app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            android:src="@mipmap/placeholder" />
+            app:layout_constraintTop_toTopOf="parent">
+
+            <ImageView
+                android:contentDescription="@null"
+                android:id="@+id/img_cover"
+                android:importantForAccessibility="no"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="5dp"
+                android:adjustViewBounds="true"
+                app:layout_constraintDimensionRatio="16:9"
+                app:layout_constraintEnd_toStartOf="@+id/guideline2"
+                app:layout_constraintHorizontal_bias="0.0"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                android:src="@mipmap/placeholder" />
 
             <!-- 时长角标（26.11.25，控制台反馈 #303）：贴封面右下角，默认隐藏。
                  是否显示由 VideoCardHolder.showVideoCard 按「设置 → 界面与外观 → 卡片显示时长」
@@ -52,15 +74,36 @@
                 app:layout_constraintBottom_toBottomOf="@id/img_cover"
                 app:layout_constraintEnd_toEndOf="@id/img_cover" />
 
-        <!-- 封面与标题的分栏位置。26.12.03 按反馈 #208 把通用视频卡收窄到 42% 之后补齐：
-             `cell_video_list.xml` 的 42% 是「内容宽」（左右各有 8dp 内边距），这边没有水平内边距，
-             按「0.42 × (卡宽 - 16dp) + 13dp 外边距」折算回整卡宽度约为 0.44，两处封面宽度只差约 1dp。 -->
-        <androidx.constraintlayout.widget.Guideline
-            android:id="@+id/guideline2"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            app:layout_constraintGuide_percent="0.44" />
+            <!-- 封面与标题的分栏位置。26.12.03 按反馈 #208 把通用视频卡收窄到 42% 之后补齐：
+                 `cell_video_list.xml` 的 42% 是「内容宽」（左右各有 8dp 内边距），这边没有水平内边距，
+                 按「0.42 × (卡宽 - 16dp) + 13dp 外边距」折算回整卡宽度约为 0.44，两处封面宽度只差约 1dp。 -->
+            <androidx.constraintlayout.widget.Guideline
+                android:id="@+id/guideline2"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                app:layout_constraintGuide_percent="0.44" />
+
+            <!-- 标题：上下都锁在这一层（封面行）上，垂直居中；高度按需长高、最多 3 行。
+                 与 `cell_video_list.xml` 的 text_title 同一套做法（那边上下锁的是整行父容器）。 -->
+            <TextView
+                android:id="@+id/text_title"
+                android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="10dp"
+                android:ellipsize="end"
+                android:maxLines="3"
+                android:text="@string/text_celldynamicvideo_01"
+                android:textSize="12sp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="@+id/guideline2"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintVertical_bias="0.5" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <ImageView
             android:contentDescription="@null"
@@ -68,12 +111,13 @@
             android:importantForAccessibility="no"
             android:layout_width="wrap_content"
             android:layout_height="0dp"
+            android:layout_marginStart="8dp"
             android:layout_marginTop="1dp"
             android:layout_marginBottom="1dp"
             android:adjustViewBounds="true"
             android:alpha="0.5"
             app:layout_constraintBottom_toBottomOf="@+id/text_viewcount"
-            app:layout_constraintStart_toStartOf="@+id/img_cover"
+            app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="@+id/text_viewcount"
             app:layout_constraintVertical_bias="0.5"
             app:srcCompat="@drawable/icon_play_12" />
@@ -104,7 +148,7 @@
             android:textSize="12sp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintStart_toEndOf="@+id/imageView3"
-            app:layout_constraintTop_toBottomOf="@+id/barrier_bottom"
+            app:layout_constraintTop_toBottomOf="@+id/cover_row"
             app:layout_constraintVertical_bias="0.0" />
 
         <TextView
@@ -120,33 +164,6 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toEndOf="@+id/avatarIcon"
             app:layout_constraintTop_toTopOf="@+id/text_viewcount" />
-
-        <!-- 标题**按需长高**：只锁顶边到封面，不再和封面做上下双向约束。原来 wrap_content + 双向约束，
-             内容一变宽就多折一行、上压 UP 行、下压「播放量 / UP 名」行，即 26.12.07 控制台反馈的
-             「动态的字会重叠或显示不全」；而写死 0dp 高度虽然不重叠了，小屏手表上第 3 行又会被裁掉。
-             现在标题最多 3 行、需要多高就多高，下面的 barrier 把「播放量 / UP 名」一行顶下去，
-             卡片跟着长高：任何屏宽都不会重叠，也不会截断。 -->
-        <TextView
-            android:id="@+id/text_title"
-            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="10dp"
-            android:ellipsize="end"
-            android:maxLines="3"
-            android:text="@string/text_celldynamicvideo_01"
-            android:textSize="12sp"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="@+id/guideline2"
-            app:layout_constraintTop_toTopOf="@+id/img_cover" />
-
-        <androidx.constraintlayout.widget.Barrier
-            android:id="@+id/barrier_bottom"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:barrierDirection="bottom"
-            app:constraint_referenced_ids="img_cover,text_title" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 </com.google.android.material.card.MaterialCardView>
