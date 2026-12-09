@@ -663,12 +663,12 @@ class SettingGroupActivity : RefreshListActivity() {
                     BiliTerminal.DPI_FORCE_CHANGE = true
                 }
             }
-            AppearanceTree.Effect.UI_DENSITY -> {
-                val density = raw.toIntOrNull() ?: return
-                if (density >= 72) {
-                    // 不置 DPI_FORCE_CHANGE：换算结果与基线不同本来就会重建（与改造前一致）
-                    SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
-                }
+            // -1 是「恢复默认」的哨兵值，必须放行：这个框的默认值本身就是 -1，以前这里只认
+            // `>= 72`，于是用户照着默认值输入 -1 会被静默丢弃、存档永远停在旧值（线上反馈
+            // 「默认是 -1，可是设置不回去了」）。取值口径统一由 UiScaleInput.parseDensity 判定。
+            AppearanceTree.Effect.UI_DENSITY -> UiScaleInput.parseDensity(raw)?.let { density ->
+                // 不置 DPI_FORCE_CHANGE：换算结果与基线不同本来就会重建（与改造前一致）
+                SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
             }
             else -> Unit
         }

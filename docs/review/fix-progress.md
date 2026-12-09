@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 「设置Density」改回默认 -1 修好（用户反馈，L0 已验）**：
+  - **根因**：这一行的输入框默认值就是 `-1`（`AppearanceTree` 的 `default = "-1"`），读侧也按 `getInt(DENSITY, -1)` 回落，但写盘分支只认 `raw.toIntOrNull()` 且 `>= 72`（阈值还是裸写字面量），用户照着默认值回填 -1 会被静默丢弃、存档永远停在旧值——线上表现就是「这个默认是-1，可是设置不回去了」（该用户当时的值是 400）。
+  - **改法**：`util/UiScaleInput.kt` 新增 `DENSITY_UNSET = -1` 与 `parseDensity(text)`（只放行 -1 或 ≥ `DENSITY_MIN`，其余返回 null、调用方跳过写盘），`SettingGroupActivity.onInputEffect` 的 `UI_DENSITY` 分支改走它；`BiliTerminal.getFitDisplayContext` 的读侧默认值也改用同一常量，阈值与哨兵值各只有一处定义。
+  - **文案**：`res/values/strings.xml` 的 `desc_setting_ui_density` 补一句「填 -1 恢复默认」；`AppearanceTree` 那段「与改造前逐字一致」的注释同步注明 -1 的例外。
+  - **单测**：`util/UiScaleInputTest.kt` 新增 5 例——哨兵值（含前后空格）、合法绝对值与边界 72、71/0/-2/-100 一律拒绝、非数字与 null 不抛异常、-1 经 `resolveDensityDpi` 回落到基线 189 的整条回归链（对照 400 仍是绝对覆盖）。
+  - **L0**：主工作树当轮构建被同工作区另一会话的临时 Robolectric 依赖与并发 `R.jar` 竞态打断（`bcprov-jdk18on:1.86` → Jetifier `Unsupported class file major version 69`），按 `docs/agents/build.md` 的做法改为**隔离 worktree**（HEAD + 本改动、公开口径）验证：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=2` → **BUILD SUCCESSFUL in 3m 8s**，standard 单测 **392 套件 / 4171 例 / 0 failures / 0 errors / 0 skipped**。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CQ（CQ1–CQ2）——填 -1 后新页面确实回到默认密度、「还原默认」与绝对值原有行为不变。
+  - **文档**：`docs/FEATURES.md`（设置 Density 一条）、`docs/review/l2-pending.md`（§CQ）与本台账已同步。
 - **26.12.09 M3 开关再收一档到 32×20dp（用户要求「再调小一档」）**：
   - **改法**：`app/src/main/res/values/dimens_mtrl_switch.xml` 六个 dimen 由 40×24 收到 32×20——`m3_comp_switch_track_width`/`m3_comp_switch_track_height` 与 `mtrl_switch_track_width`/`mtrl_switch_track_height` 均 32dp/20dp，`mtrl_switch_thumb_size` 20dp，`mtrl_switch_thumb_icon_size` 10dp（约为 Material 原值的 0.62 倍，轨道长宽比仍保持 M3 的 1.6）。行高不由开关决定，仍由 `Widget.ReBili.SettingsSwitch` 的 `android:minHeight=@dimen/touch_min` 兜住，所以设置行高度不变。
   - **不受影响的面**：`values-w300dp/dimens.xml`（可用宽度 ≥300dp 的手机/平板）未动，仍是 Material 原值 52×32；「经典」风格由 `ui/appearance/ClassicSwitchFactory.kt` 换成裸 `SwitchMaterial`，本来就不读这几个 dimen。

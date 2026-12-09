@@ -251,7 +251,7 @@ class BiliTerminal : Application() {
             val baseDensityDpi = old.resources.displayMetrics.densityDpi
             val targetDensityDpi = UiScaleInput.resolveDensityDpi(
                 baseDensityDpi,
-                SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, -1),
+                SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleInput.DENSITY_UNSET),
                 SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1.0F)
             )
             val densityChanged = targetDensityDpi != baseDensityDpi

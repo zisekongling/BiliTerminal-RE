@@ -44,6 +44,23 @@ object UiScaleInput {
     fun parseTopbarHeight(text: CharSequence?): Int? =
         text?.toString()?.trim()?.toIntOrNull()
 
+    /**
+     * 解析「设置Density」（绝对 DPI）的输入；非法输入返回 `null`，调用方跳过写盘。
+     *
+     * 只有两种输入被接受：[DENSITY_UNSET]（-1，恢复默认）与 ≥ [DENSITY_MIN] 的绝对值。
+     *
+     * 为什么单独抽一条：这个框原先在 `SettingGroupActivity` 的写盘处直接
+     * `toIntOrNull()` + `>= 72` 判定（阈值还是裸写的字面量），于是「改回默认」这条路是断的——
+     * 默认值本身就是 -1，用户照着它输入 -1 会被静默丢弃，存档永远停在旧值（线上反馈
+     * 「默认是 -1，可是设置不回去了」即此）。现在阈值与哨兵值各只有一处定义。
+     */
+    @JvmStatic
+    fun parseDensity(text: CharSequence?): Int? {
+        val value = text?.toString()?.trim()?.toIntOrNull() ?: return null
+        if (value == DENSITY_UNSET) return DENSITY_UNSET
+        return value.takeIf { it >= DENSITY_MIN }
+    }
+
     // ---- 密度（反馈 #225：字体大小不统一） ----
 
     /**
@@ -54,6 +71,14 @@ object UiScaleInput {
      * 现在只在这里定义一次，读侧统一引用。
      */
     const val DENSITY_MIN = 72
+
+    /**
+     * 「设置Density」的「未设置」哨兵值：-1 表示不覆盖绝对 DPI，按默认密度（系统基线 × 界面大小）走。
+     *
+     * 它同时是读侧的默认口径（偏好缺失时 `getInt(DENSITY, -1)`）与写侧 [parseDensity] 接受的
+     * 「恢复默认」输入，两边必须同一个字面量。
+     */
+    const val DENSITY_UNSET = -1
 
     /**
      * 「当前该用多少 DPI」的**唯一**决策点。

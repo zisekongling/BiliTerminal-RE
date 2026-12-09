@@ -238,7 +238,8 @@ object AppearanceTree {
         // ───────── 布局与尺寸 ─────────
         // 「界面大小」（倍率）与「设置 Density」（绝对 DPI）按用户要求各自保留一行，不合并成档位：
         // 渲染层里绝对 Density 优先于倍率（见 `UiScaleInput.resolveDensityDpi`），两项都留着才看得见
-        // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前逐字一致。
+        // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前一致，唯一的例外是 -1：
+        // 它既是这里的 default（未设置），也是写侧认的「恢复默认」输入（见 `UiScaleInput.parseDensity`）。
         Node(
             "ui_size", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.section_ui_size,
             R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",

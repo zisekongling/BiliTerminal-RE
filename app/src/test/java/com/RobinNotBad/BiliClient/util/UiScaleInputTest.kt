@@ -81,4 +81,54 @@ class UiScaleInputTest {
         // 顺手收紧会改掉既有行为，属于另一件事。
         assertEquals(-1, UiScaleInput.parsePadding("-1"))
     }
+
+    // ---- 设置Density（绝对 DPI）：-1 是「恢复默认」的哨兵值 ----
+
+    @Test
+    fun parseDensity_acceptsUnsetSentinel() {
+        // 这个框的默认值本身就是 -1（`AppearanceTree` 的 default），它必须是合法输入，
+        // 否则用户照着默认值输一遍就等于什么都没干（线上反馈「默认是-1，可是设置不回去了」）。
+        assertEquals(UiScaleInput.DENSITY_UNSET, UiScaleInput.parseDensity("-1"))
+        assertEquals(UiScaleInput.DENSITY_UNSET, UiScaleInput.parseDensity("  -1 "))
+    }
+
+    @Test
+    fun parseDensity_acceptsAbsoluteDensity() {
+        assertEquals(400, UiScaleInput.parseDensity("400"))
+        assertEquals(189, UiScaleInput.parseDensity("189"))
+        assertEquals(220, UiScaleInput.parseDensity("  220  "))
+        // 边界值本身必须生效，与读侧 `resolveDensityDpi` 的 `>= DENSITY_MIN` 同口径
+        assertEquals(UiScaleInput.DENSITY_MIN, UiScaleInput.parseDensity(UiScaleInput.DENSITY_MIN.toString()))
+    }
+
+    @Test
+    fun parseDensity_rejectsBelowsFloorExceptSentinel() {
+        // 71 / 0 / -2 既不是哨兵也不到下限：跳过写盘，存档保持原值（与改造前一致）
+        assertNull(UiScaleInput.parseDensity("71"))
+        assertNull(UiScaleInput.parseDensity("0"))
+        assertNull(UiScaleInput.parseDensity("-2"))
+        assertNull(UiScaleInput.parseDensity("-100"))
+    }
+
+    @Test
+    fun parseDensity_rejectsNonNumericInsteadOfThrowing() {
+        assertNull(UiScaleInput.parseDensity("设置Density"))
+        assertNull(UiScaleInput.parseDensity("400px"))
+        assertNull(UiScaleInput.parseDensity("400.0"))
+        assertNull(UiScaleInput.parseDensity(""))
+        assertNull(UiScaleInput.parseDensity("   "))
+        assertNull(UiScaleInput.parseDensity(null))
+    }
+
+    @Test
+    fun parseDensity_resetToUnsetReachesDefaultDensity() {
+        // 整条回归链（反馈：默认是 -1 却改不回去）：
+        // 写侧放行 -1 → 读侧回落到「基线 × 界面大小」，界面回到默认密度。
+        val stored = UiScaleInput.parseDensity("-1")!!
+        assertEquals(UiScaleInput.DENSITY_UNSET, stored)
+        assertEquals(189, UiScaleInput.resolveDensityDpi(189, stored, 1.0f))
+        // 对照：改之前那个值（400）确实是绝对覆盖
+        val override = UiScaleInput.parseDensity("400")!!
+        assertEquals(400, UiScaleInput.resolveDensityDpi(189, override, 1.0f))
+    }
 }
