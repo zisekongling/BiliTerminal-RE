@@ -101,6 +101,8 @@ public class ArticleApi {
         stats.liked = data.optInt("like", 0) == 1;
         stats.favoured = data.optBoolean("favorite", false);
         stats.coined = data.optInt("coin", 0);
+        // 专栏投币上限固定为 2（见公开接口快照 bilibili-API/docs/article/action.md:72）
+        stats.coin_limit = 2;
         articleInfo.stats = stats;
         return articleInfo;
     }

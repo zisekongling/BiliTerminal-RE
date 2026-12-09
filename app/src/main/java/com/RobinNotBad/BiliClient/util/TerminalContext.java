@@ -156,6 +156,15 @@ public class TerminalContext {
         }
     }
 
+    /**
+     * 投币、三连等状态变更后写回缓存，避免退出详情页再进时从 LRU 读到旧 stats。
+     */
+    public void refreshCachedVideo(VideoInfo v) {
+        if (v != null) {
+            cacheVideo(v);
+        }
+    }
+
     //专栏详情页跳转
     public void enterArticleDetailPage(Context context, long cvid) {
         enterArticleDetailPage(context, cvid, -1);
