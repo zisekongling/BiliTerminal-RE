@@ -4010,4 +4010,16 @@
     <string name="browser_login_open">打开浏览器登录</string>
     <string name="browser_login_success">已登录；本方式无续期凭证，到期需重登</string>
     <string name="browser_login_unavailable">当前设备无法启动系统 WebView，请改用扫码或密码登录</string>
+
+    <!-- 空间投稿与历史记录按年份筛选（E3 #462） -->
+    <string name="text_space_video_filter_title">筛选</string>
+    <string name="text_space_video_filter_group_sort">排序</string>
+    <string name="text_space_video_filter_group_year">年份</string>
+    <string name="text_year_all">全部年份</string>
+    <string name="text_year_chip">%1$d ✕</string>
+    <string name="text_space_video_empty_year">该年份还没有加载到稿件~</string>
+    <string name="text_year_loading_more">正在加载 %1$d 年…</string>
+    <string name="text_history_year_entry">年份</string>
+    <string name="text_history_year_dialog_title">按年份筛选</string>
+    <string name="text_history_year_empty">该年份还没加载到记录</string>
 </resources>

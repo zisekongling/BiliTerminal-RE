@@ -53,6 +53,10 @@ public class VideoCard implements Parcelable, Serializable {
      * 0 时仍可发请求（服务端按 aid 定位），但「不想看此 UP 主」这类按 UP 主生效的原因就用不了。
      */
     public long upMid = 0;
+    /**
+     * 投稿发布时间戳（秒，与空间投稿接口 `vlist[].created` 一致）；0 表示缺失或未填充。
+     */
+    public long created = 0;
 
     public VideoCard(String title, String upName, String view, String cover, long aid, String bvid, String type) {
         this.title = title;
@@ -104,6 +108,7 @@ public class VideoCard implements Parcelable, Serializable {
         favType = in.readInt();
         trackId = in.readString();
         upMid = in.readLong();
+        created = in.readLong();
     }
 
     public static final Creator<VideoCard> CREATOR = new Creator<>() {
@@ -142,5 +147,6 @@ public class VideoCard implements Parcelable, Serializable {
         // 「减少推荐」的定位参数，追加在最后（与构造器读取顺序一致）
         parcel.writeString(trackId);
         parcel.writeLong(upMid);
+        parcel.writeLong(created);
     }
 }

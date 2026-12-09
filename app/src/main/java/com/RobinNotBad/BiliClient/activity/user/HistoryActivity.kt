@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FavoriteSearchPolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.YearFilter
 import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
 
 /**
@@ -48,6 +49,15 @@ class HistoryActivity : RefreshListActivity() {
     private val allHistory: ArrayList<VideoCard> = ArrayList()
     private var historyKeyword: String = ""
     private var historySearchBar: TextView? = null
+    private var selectedYear: Int = YearFilter.ALL_YEARS
+    private var historyYearChip: TextView? = null
+    private var yearFilterGeneration: Int = 0
+    private var isAutoPagingYear: Boolean = false
+
+    companion object {
+        /** 历史年份续翻上限：防止历史记录极长时无限请求。 */
+        private const val MAX_AUTO_YEAR_PAGES = 20
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,11 +141,37 @@ class HistoryActivity : RefreshListActivity() {
             setPadding(0, padV, 0, padV)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setOnClickListener { promptSearch() }
         }
         historySearchBar = bar
         filterBar.addView(bar)
         updateSearchBar()
+
+        // 年份筛选 chip 放在搜索条右侧：复用同款 30dp 高度，不新增 layout，不挤占搜索区
+        val dp4 = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics).toInt()
+        val dp10 = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 10f, resources.displayMetrics).toInt()
+        val dp30 = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 30f, resources.displayMetrics).toInt()
+        val chip = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp30).apply {
+                marginStart = dp4
+            }
+            gravity = Gravity.CENTER
+            setPadding(dp10, 0, dp10, 0)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            isSingleLine = true
+            setBackgroundResource(R.drawable.background_searchbar)
+            setOnClickListener {
+                if (selectedYear > YearFilter.ALL_YEARS) {
+                    applyYear(YearFilter.ALL_YEARS)
+                } else {
+                    showYearDialog()
+                }
+            }
+        }
+        historyYearChip = chip
+        filterBar.addView(chip)
+        updateYearChip()
     }
 
     private fun updateSearchBar() {
@@ -186,16 +222,126 @@ class HistoryActivity : RefreshListActivity() {
         applyHistoryFilter()
     }
 
-    /** 用 [historyKeyword] 重建 [videoList]（显示视图），并同步空态文案。 */
+    private fun updateYearChip() {
+        val chip = historyYearChip ?: return
+        chip.text =
+            if (selectedYear <= YearFilter.ALL_YEARS) getString(R.string.text_history_year_entry)
+            else getString(R.string.text_year_chip, selectedYear)
+    }
+
+    /** 历史年份选择：只列已加载记录中出现过的观看年份（降序）+ 全部年份。 */
+    private fun showYearDialog() {
+        val years = YearFilter.yearsOf(allHistory) { it.viewAt }
+        val options = listOf(YearFilter.ALL_YEARS) + years
+        val labels = options.map { y ->
+            if (y == YearFilter.ALL_YEARS) getString(R.string.text_year_all) else y.toString()
+        }
+        val checked = options.indexOf(selectedYear).let { if (it >= 0) it else 0 }
+        TerminalDialog.singleChoice(
+            context = this,
+            title = getString(R.string.text_history_year_dialog_title),
+            items = labels,
+            checked = checked
+        ) { sheet, which ->
+            sheet.dialog.dismiss()
+            val picked = options.getOrNull(which) ?: return@singleChoice
+            applyYear(picked)
+        }.show()
+    }
+
+    private fun applyYear(year: Int) {
+        if (year == selectedYear) return
+        selectedYear = year
+        yearFilterGeneration++
+        isAutoPagingYear = false
+        updateYearChip()
+        applyHistoryFilter()
+        if (selectedYear > YearFilter.ALL_YEARS) {
+            ensureHistoryYearLoaded()
+        }
+    }
+
+    /** 选定年份后自动续翻，直到最后一条观看年份严格小于目标年、到底或达到页数上限。 */
+    private fun ensureHistoryYearLoaded() {
+        val targetYear = selectedYear
+        if (targetYear <= YearFilter.ALL_YEARS || bottom || lastResult.isBottom || isAutoPagingYear) return
+        val lastViewAt = allHistory.lastOrNull()?.viewAt ?: 0L
+        if (allHistory.isNotEmpty() && YearFilter.beyondYear(lastViewAt, targetYear)) return
+
+        isAutoPagingYear = true
+        setRefreshing(true)
+        MsgUtil.showMsg(getString(R.string.text_year_loading_more, targetYear))
+        loadNextHistoryForYear(yearFilterGeneration, targetYear, 0)
+    }
+
+    private fun loadNextHistoryForYear(generation: Int, targetYear: Int, pagesFetched: Int) {
+        if (pagesFetched >= MAX_AUTO_YEAR_PAGES) {
+            isAutoPagingYear = false
+            setRefreshing(false)
+            onLoadComplete()
+            return
+        }
+        CenterThreadPool.run {
+            try {
+                val list: MutableList<VideoCard> = ArrayList()
+                val result = HistoryApi.getHistory(lastResult, list)
+                runOnUiThread {
+                    if (generation != yearFilterGeneration || selectedYear != targetYear) {
+                        isAutoPagingYear = false
+                        return@runOnUiThread
+                    }
+                    lastResult = result
+                    if (result.code == 0) {
+                        allHistory.addAll(list)
+                        if (result.isBottom) bottom = true
+                        applyHistoryFilter()
+                        val lastViewAt = allHistory.lastOrNull()?.viewAt ?: 0L
+                        val shouldContinue = !bottom &&
+                            !result.isBottom &&
+                            list.isNotEmpty() &&
+                            !YearFilter.beyondYear(lastViewAt, targetYear)
+                        if (shouldContinue) {
+                            loadNextHistoryForYear(generation, targetYear, pagesFetched + 1)
+                            return@runOnUiThread
+                        }
+                    }
+                    isAutoPagingYear = false
+                    setRefreshing(false)
+                    onLoadComplete()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (generation == yearFilterGeneration) {
+                        isAutoPagingYear = false
+                        loadFail(e)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 用 [historyKeyword] 与 [selectedYear] 重建 [videoList]（显示视图），并同步空态文案。 */
     private fun applyHistoryFilter() {
-        val filtered = FavoriteSearchPolicy.filter(allHistory, historyKeyword)
+        val byKeyword = FavoriteSearchPolicy.filter(allHistory, historyKeyword)
+        val filtered = if (selectedYear <= YearFilter.ALL_YEARS) {
+            byKeyword
+        } else {
+            byKeyword.filter { YearFilter.matchesYear(it.viewAt, selectedYear) }
+        }
         videoList.clear()
         videoList.addAll(filtered)
         videoCardAdapter?.updateList(videoList)
         if (videoList.isEmpty()) {
-            emptyView?.text =
-                if (historyKeyword.isEmpty()) getString(R.string.text_list_empty)
-                else getString(R.string.fav_port_history_search_empty)
+            emptyView?.text = when {
+                selectedYear > YearFilter.ALL_YEARS && historyKeyword.isNotEmpty() ->
+                    getString(R.string.fav_port_history_search_empty) + "\n" + getString(R.string.text_history_year_empty)
+                selectedYear > YearFilter.ALL_YEARS ->
+                    getString(R.string.text_history_year_empty)
+                historyKeyword.isNotEmpty() ->
+                    getString(R.string.fav_port_history_search_empty)
+                else ->
+                    getString(R.string.text_list_empty)
+            }
             showEmptyView()
         } else {
             hideEmptyView()
