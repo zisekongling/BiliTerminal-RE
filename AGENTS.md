@@ -152,6 +152,16 @@
 
 ## 构建
 
+**每次调用构建 / 单测工具前，先做两道检查再决定开不开跑**（26.12.09 起）——本机 32 GB，gradle daemon 4 G + kotlin daemon 2 G，两条构建并行就把余量吃光，硬上会撞成假编译错（`Not enough memory to run compilation`、`OutOfMemoryError: Java heap space`、`R.jar: 另一个程序正在使用此文件`），排查成本远大于等两分钟（实测见 `docs/agents/build.md`「环境坑」与「同工作区并发构建」）。`assembleDebug` / 单测 / 快筛 / `python build_tui.py` 都算一次构建，都受这条约束。
+
+1. **看内存**：
+   `powershell -NoProfile -Command '$os=Get-CimInstance Win32_OperatingSystem; "freeMB=" + [math]::Round($os.FreePhysicalMemory/1024)'`
+   → 可用物理内存**低于 6 GB（≈两个 daemon 的配额）即为紧张**。
+2. **看有没有别的构建在跑**（本机任一工作区、`outputs/worktrees/wt-*` 都算）：
+   `./gradlew.bat --status` 里有 `BUSY` 的 daemon，或
+   `powershell -NoProfile -Command 'Get-CimInstance Win32_Process | Where-Object { $_.Name -like "java*" } | Select-Object ProcessId,CommandLine'` 里出现 `GradleDaemon` / `GradleWrapperMain` / `KotlinCompileDaemon`。
+3. **判定**：两项都干净才开跑；**内存紧张或已有构建在跑 → 不构建**，等旧的结束再开（自己的构建一律后台起、`job_output` 收，别人的靠第 2 步复查到没有构建进程为止）。等待期间别用「先跑个快筛试试」顶上——快筛同样是 gradle，一样抢那份内存。
+
 ```bash
 ./gradlew.bat :app:assembleDebug                 # 本地编译验证（两个 flavor 都编）；CI 也跑这一步
 ./gradlew.bat :app:testStandardDebugUnitTest     # 纯 JVM 单测（普通版）

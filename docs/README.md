@@ -35,7 +35,7 @@
 | --- | --- | --- |
 | [`agents/dev-conventions.md`](agents/dev-conventions.md) | 列表页 / 菜单 / 横滑翻页 / 设置项与子页面 / 外观设置 / 弹窗 / 伪装页 / 排序分区 / 请求解析分离 / 用户可见文案 | 写界面与功能时 |
 | [`agents/security.md`](agents/security.md) | exported、https 与明文白名单、allowBackup、调试页只进 Debug、DUMP 权限、调试开关即改即生效 | 动清单 / 网络 / 备份 / 调试入口时 |
-| [`agents/build.md`](agents/build.md) | 构建任务名与 flavor、build_tui.py、adb / 模拟器、工具链、gradle.properties、build cache 回放、增量编译坏掉、量体积与 APK 构成、原生库 | 构建 / 单测 / 装包 / 构建报怪错时 |
+| [`agents/build.md`](agents/build.md) | 构建任务名与 flavor、构建前的机器检查（内存余量 + 并行构建）、build_tui.py、adb / 模拟器、工具链、gradle.properties、build cache 回放、增量编译坏掉、量体积与 APK 构成、原生库 | 构建 / 单测 / 装包 / 构建报怪错时 |
 | [`agents/release.md`](agents/release.md) | Release 说明硬要求、relay 中转、附件名白名单、老客户端 config.json、build_only、三通道发版规则 | 发版 / 改更新日志时 |
 | [`agents/workflow.md`](agents/workflow.md) | 一次改动的标准流程（带时间预算）、小步提交、一律推 main 与 commit 格式、改完必须验证的三级判据（L0/L1/L2，细则在 `testing.md`） | 准备提交 / 准备说"应该没问题"时 |
 | [`agents/testing.md`](agents/testing.md) | **验证分工**：唯一判据（结论能不能被机器读出来）、L0 静态 / L1 设备可观测 / L2 人工验收、L1 两轮止损预算（≤10 分钟、≤15 条 adb 命令）、AI 不做的事、人测交接单模板、结论落点 | 改完要验证 / 想上模拟器 / 决定交不交给人测时 |
