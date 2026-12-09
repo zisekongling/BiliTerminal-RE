@@ -71,6 +71,18 @@
         <item name="android:paddingStart">6dp</item>
         <item name="android:paddingEnd">6dp</item>
         <item name="switchPadding">6dp</item>
+
+        <!-- 开关的颜色语义（反馈 #461）。M3 默认「打开」时整条轨道是主题主色（本项目是
+             #FFB1C5 浅粉），在纯黑表盘上太跳；这里换成 Material 配套的容器色三件套：
+             轨道 colorPrimaryContainer（深玫）、滑块 colorOnPrimaryContainer（浅色）、
+             对勾再压回 colorPrimaryContainer（否则和浅色滑块同色，看不见）。
+             颜色表在 res/color/ 与 res/color-v21/ 各一份：主题属性在颜色资源里要 API 21+
+             才解析（本仓库既有先例也是把 ?attr 只放进 -v21），低版本走默认配色那一份。
+             关着的样子沿用 M3 默认（未选中轨道 colorSurfaceContainerHighest、滑块 colorOutline）。 -->
+        <item name="trackTint">@color/rebili_switch_track</item>
+        <item name="thumbTint">@color/rebili_switch_thumb</item>
+        <item name="thumbIconTint">@color/rebili_switch_check</item>
+        <item name="trackDecorationTint">@color/rebili_switch_check</item>
     </style>
 
 </resources>
