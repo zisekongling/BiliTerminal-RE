@@ -52,6 +52,15 @@
 - **CI 侧照着上一条治，别为了快把并行加回去**（26.11.22）：`.github/workflows/ci.yml` 的两条构建命令（`assembleDebug`、`assembleRelease` R8 冒烟）都带 `--no-parallel --max-workers=2`，`kotlin.daemon.jvmargs` 由 sed 设成 `-Xmx3072m -XX:+UseG1GC`（gradle daemon 仍是 2 G，合计 5 G）。起因是 CI 从 `a9d661b6` 之前连续三次红在「编译 Debug 包」，报 `java.lang.OutOfMemoryError: GC overhead limit exceeded`（`FastAnalyzer.<init>`），`:app:compileStandardDebugKotlin` 与 `:app:compileCoexistDebugKotlin` 各命中一次——同一个 2 G daemon 被两个 flavor 同时挤爆。`build-release.yml` 的 release 单 flavor 构建仍是 2 G，尚未跟着改。
 - 依赖仓库已在 `settings.gradle` 前置 aliyun 的 `google`/`public`/`gradle-plugin` 镜像；`copyApkToDesktop` 未挂在 `assembleRelease` 上，需手动跑。
 
+## 构建前的机器检查（26.12.09 起）
+
+每次开 gradle 之前先查两项，判定口径写在 `AGENTS.md` 的「构建」节，这里记怎么查：
+
+- **内存**：`powershell -NoProfile -Command '$os=Get-CimInstance Win32_OperatingSystem; "freeMB=" + [math]::Round($os.FreePhysicalMemory/1024)'`，可用 < 6 GB 视为紧张。**命令里只放 ASCII 字面量**——PS5.1 的 stdout 到管道按 GBK 输出，写中文标签会变成乱码（见全局 `AGENTS.md`「本机环境」）。
+- **并行构建**：`./gradlew.bat --status` 里有 `BUSY` 的 daemon，或 `Get-CimInstance Win32_Process` 里出现 `GradleDaemon` / `GradleWrapperMain` / `KotlinCompileDaemon`，就算有构建在跑（别的 worktree 也算，它们共用同一份 CPU 与内存）。
+- **紧张或有构建在跑就不开跑**：等旧的结束再来——自己起的用后台 job + `job_output` 收，别人的就隔一会儿复查上面两项到干净为止。别拿「快筛只编一个 flavor、应该不吃内存」当理由，它照样要起 gradle + kotlin daemon。
+- **代价参考**：26.11.14 那台 31 G 机器只剩 5.5 G 可用时，两 flavor 并行把 Kotlin daemon 顶到 `Not enough memory to run compilation`；26.11.15 同工作区并发撞 `R.jar` 被占用。两次都不是代码问题，白跑一轮。
+
 ## 同工作区并发构建（多个会话同时改这个仓库）
 
 26.11.15 实测：两个 agent 会话在**同一个工作区**同时跑 gradle（各一条 `assembleDebug`），会撞两类错误，**都不是代码问题**，改代码只会白跑：
