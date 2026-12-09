@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 手表端功耗优化（5 大块，提交见 `e31ee6d6` / `ba21118f` / `bfae3517`）**：
+  - **省电模式 + 灵动岛调度**：`util/PowerSavePolicy.kt` + `util/PowerSaveManager.kt` 新增「省电模式」总开关（默认关，与高性能模式互斥，入口 `SettingGroupActivity.buildLabGroup()`）；开启后关闭跑马灯（`MarqueeTextView` / `TerminalDialog`）、灵动岛动效与圆屏列表特效（`RoundListEffect`）。`ui/widget/IslandTickPolicy.kt` + `TopbarIsland.kt` 对齐整分钟刷新（最长 15s）并将播放呼吸动画节流至 ~15fps（默认态无观感损失）。
+  - **弹幕帧率与缓存池**：`DanmakuFlameMaster` 的 `DrawHandler` / `IDanmakuView` / `DanmakuView` 支持可配刷新间隔与缓存池上限，并修复 `updateInNewThread` 的 `sleep(1)` 忙等；`player/DanmakuRenderPolicy.kt` + `DanmakuManager.kt` 落地「弹幕刷新帧率」（自动=低配/普通 30fps、高性能 60fps、省电 24fps，可手调）与缓存池封顶（3/4/8/24MB），仅省电模式压低最大行数（≤6 行）。
+  - **长视频动态亮屏 / 后台与暂停清理 / 绘制与缓冲**：去掉 `activity_player.xml` 静态 `android:keepScreenOn="true"` 与 IJK `setScreenOnWhilePlaying(true)`，改为 `PlayerKeepScreenOnPolicy` 统一维护窗口 `FLAG_KEEP_SCREEN_ON`（仅前台播放/缓冲视频时亮屏）；`PlayerActivity` 切后台暂停弹幕、回前台恢复并对齐位置，`onlineTimer` 仅前台运行且间隔放宽到 15s，`progressChange` 暂停休眠（-1停轮询）、后台降频至 1000ms 并跳过 UI 重绘，`updateProgressText` 整秒去重；`HighEnergyProgressBar` 缓存波形/复用点标记 `Path`，`PlayerNewUiController.syncProgress` 整秒去重；`PlayerBufferPolicy` 分级长视频（3/5/8/15MB）与短视频（2/3/5/8MB）`max-buffer-size`；新增「后台播放自动转听视频」开关（默认关，由 `PlayerBackgroundAudioPolicy` 驱动，且纯音频重建跳过 `surfaceBinder?.await()`）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（379 suites / 4030 tests / 0 failures / 0 errors / 0 skipped，含 6 份新增 Policy 单测）。
+  - **未验证（L2，人工）**：长视频暂停/纯音频/播完/后台时 `dumpsys window windows` 验证 `KEEP_SCREEN_ON` 及时释放；弹幕 30/24fps 观感与倍速跟随；后台播放自动转听视频与回前台恢复画面衔接；省电模式与高性能模式互斥联动。
+
 - **26.12.09 控制台反馈 26.12 批（34 条：29 条实做 / 3 条结案并入 / 1 条不修 / 1 条已修复，分支 feat/fb2612-*，合并提交见 git log）**：
   - **A 组 播放器（A1 #476 / A2 #473 / A3 #453 / A4 #449 / A5 #454 / A7 #458；A6 #489 判定不修）**：
     - **现象**：息屏或切后台后连播被系统掐断，且掐断后用户不知道是系统干的（#476）；老机（s870_v / Android 4.4.2）开了旋转画面并不真的转 90°（#473）；G79 这类方形小表上播放器右列按钮被压、睡眠定时挤不进列（#453）；进度条一拖就跳，想微调几秒反而退回起手位置、按住稍久就被收走（#449）；短视频硬解黑屏只能自己去选项里切软解（#454）；OPPO Watch 2 42mm（屏宽 186dp）上底栏五颗按钮两端被切掉（#458）。
