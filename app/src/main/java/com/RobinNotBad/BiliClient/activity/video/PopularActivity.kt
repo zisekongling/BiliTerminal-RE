@@ -16,6 +16,8 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
 
 class PopularActivity : InstanceActivity() {
@@ -70,8 +72,19 @@ class PopularActivity : InstanceActivity() {
             val list = ArrayList<VideoCard>()
             RecommendApi.getPopular(list, page)
             page++
+            // 推荐屏蔽词（反馈 #467）：热门列表也在用户选定的作用范围内，按标题过滤。
+            // 必须放在 addAll **之前**：下面 notifyItemRangeInserted 的起点是「插入后的总数 - 本页条数」，
+            // 用未过滤的条数算会让范围比实际多出被滤掉的那几条，列表尾部直接空出几行。
+            val visible = RecommendFilter.withoutKeywords(list, BlockedKeywordStore.list())
             runOnUiThread {
-                videoCardList!!.addAll(list)
+                if (visible.isEmpty()) {
+                    // 整页都被滤掉：只复位转圈与 refreshing，别让 onScrolled 里的 !refreshing 判据
+                    // 把「加载更多」永久锁死（这是本文件以前踩过的坑，见下面的失败分支）
+                    refreshing = false
+                    swipeRefreshLayout.setRefreshing(false)
+                    return@runOnUiThread
+                }
+                videoCardList!!.addAll(visible)
                 swipeRefreshLayout.setRefreshing(false)
                 refreshing = false
                 if (firstRefresh) {
@@ -96,7 +109,7 @@ class PopularActivity : InstanceActivity() {
                         }
                     })
                 } else {
-                    videoCardAdapter!!.notifyItemRangeInserted(videoCardList!!.size - list.size, list.size)
+                    videoCardAdapter!!.notifyItemRangeInserted(videoCardList!!.size - visible.size, visible.size)
                 }
             }
         } catch (e: Exception) {

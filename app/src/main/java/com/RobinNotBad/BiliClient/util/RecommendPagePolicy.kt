@@ -147,4 +147,34 @@ object RecommendPagePolicy {
         }
         return fresh
     }
+
+    /**
+     * 本地过滤把**整页**搜索结果滤空时，最多连续自动往下翻几页（反馈 #467 / #472）。
+     *
+     * 只用来封顶：一页全被屏蔽不能判到底，但搜索服务端在深翻之后可能反复回同一批已滤内容，
+     * 无条件一直跳就成了"转圈转到天荒地老"的假死。
+     */
+    const val FILTER_SKIP_MAX: Int = 3
+
+    /**
+     * 一页结果被本地过滤后，该「继续往下翻一页」还是该「判到底」。
+     *
+     * 屏蔽词与屏蔽作者名单都只在客户端生效，服务端并不知道用户屏蔽了什么：一页 20 条全被滤掉时
+     * [originalSize] 非 0 而 [visibleSize] 为 0，这不是"没有更多结果"，下一页完全可能全是正常内容；
+     * 此时置 `bottom = true` 会让用户再也翻不动（#467 交付件「过滤后本页为空但原列表非空时不要判到底」）。
+     * 反过来 [originalSize] 本来就 0（服务端真的没给结果）才该判到底——这个条件不能省。
+     *
+     * @param originalSize 本页原始条数（本地过滤前）
+     * @param visibleSize  本地过滤后剩下的条数
+     * @param skipped      这一轮已经自动跳过的页数
+     * @param skipMax      封顶页数
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun shouldSkipFilteredPage(
+        originalSize: Int,
+        visibleSize: Int,
+        skipped: Int,
+        skipMax: Int = FILTER_SKIP_MAX
+    ): Boolean = visibleSize == 0 && originalSize > 0 && skipped < skipMax
 }

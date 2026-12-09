@@ -4022,4 +4022,24 @@
     <string name="text_history_year_entry">年份</string>
     <string name="text_history_year_dialog_title">按年份筛选</string>
     <string name="text_history_year_empty">该年份还没加载到记录</string>
+
+    <!-- 推荐屏蔽词（反馈 #467）：按标题的本地过滤。入口在「高级与实验 → 推荐」。
+         命中规则=包含即命中、忽略大小写、多词任一命中；
+         作用范围=首页推荐、热门、相关推荐与搜索结果（只匹配标题，接口没有标签字段）。 -->
+    <string name="setting_blocked_keywords">推荐屏蔽词</string>
+    <string name="desc_blocked_keywords">标题里带这些词的视频不会出现在首页推荐、热门、相关推荐和搜索结果里。点这里管理名单。</string>
+    <string name="text_blocked_keywords_empty">还没有添加屏蔽词</string>
+    <string name="desc_blocked_keywords_add">标题里出现这个词就不再显示：包含即命中、不分大小写；加多个词时任一命中即屏蔽。</string>
+    <string name="desc_blocked_keywords_item">点我删除</string>
+    <string name="btn_blocked_keywords_add">添加屏蔽词</string>
+    <string name="btn_blocked_keywords_add_confirm">添加</string>
+    <string name="hint_blocked_keywords_add">比如：剧透</string>
+    <string name="btn_blocked_keywords_remove">删除屏蔽词</string>
+    <string name="msg_blocked_keywords_added">已加入屏蔽词</string>
+    <string name="msg_blocked_keywords_added_failed">这个词已经在名单里了</string>
+    <string name="msg_blocked_keywords_removed">已删除屏蔽词</string>
+    <string name="msg_blocked_keywords_removed_failed">名单里没有这个词</string>
+
+    <!-- 搜索页长按「屏蔽作者」（反馈 #472）：未登录时名单只在本机生效，服务端那份要登录才发得出去 -->
+    <string name="msg_video_card_menu_block_author_local_only">已在本机屏蔽，登录后会同步给B站</string>
 </resources>

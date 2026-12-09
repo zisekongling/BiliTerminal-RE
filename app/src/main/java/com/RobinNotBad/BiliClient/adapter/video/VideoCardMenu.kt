@@ -185,6 +185,11 @@ object VideoCardMenu {
         val displayName = videoCard.upName?.takeIf { it.isNotBlank() }
             ?: context.getString(R.string.text_video_card_menu_block_author_fallback)
         MsgUtil.showMsg(context.getString(R.string.msg_video_card_menu_block_author_ok, displayName))
+        // 未登录也能本地屏蔽（反馈 #472 定案 B）：名单落在本机，但服务端那次「不想看此 UP 主」
+        // 一定要登录才会生效。补一句说明，免得用户以为登录之后会自动同步给 B 站。
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+            MsgUtil.showMsgLong(context.getString(R.string.msg_video_card_menu_block_author_local_only))
+        }
         onBlockAuthor?.invoke(videoCard)
         CenterThreadPool.run {
             try {
