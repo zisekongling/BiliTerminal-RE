@@ -68,6 +68,7 @@ import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
+import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import java.io.File
 
@@ -114,6 +115,15 @@ const val GROUP_BANGUMI = "bangumi"
  * 与清单注册（这页只有若干行「点一下解除屏蔽」，没有任何自定义交互）。
  */
 const val GROUP_RECOMMEND_BLOCK = "recommend_block"
+
+/**
+ * 「推荐屏蔽词」子页的 group_type 取值（反馈 #467）。
+ *
+ * <p>与「屏蔽的作者」同构：名单存在本地（[com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore]），
+ * 入口也在「高级与实验 → 推荐」里，做成**本页的另一个 group_type**——这一页只有「加一个词」与
+ * 「点一行删一个词」两种行，没有任何自定义交互，不值得独立 Activity 与清单注册。
+ */
+const val GROUP_RECOMMEND_KEYWORDS = "recommend_keywords"
 
 /**
  * 分组设置页：统一使用声明式 SettingSection 列表 + SettingsAdapter 渲染。
@@ -219,6 +229,7 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_FEEDBACK -> buildFeedbackGroup()
             GROUP_BANGUMI -> buildBangumiGroup()
             GROUP_RECOMMEND_BLOCK -> buildBlockedAuthorsGroup()
+            GROUP_RECOMMEND_KEYWORDS -> buildBlockedKeywordsGroup()
             "content" -> buildContentGroup()
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
@@ -1188,6 +1199,18 @@ class SettingGroupActivity : RefreshListActivity() {
                 putExtra("group_title", getString(R.string.setting_blocked_authors))
             })
         }
+        // 「推荐屏蔽词」（反馈 #467）：与上面的屏蔽作者并列放，用户找「不想看这类标题」时
+        // 天然会翻到「推荐」这一节，不必再往别处找。
+        nav(
+            R.drawable.icon_sort_filter,
+            getString(R.string.setting_blocked_keywords),
+            getString(R.string.desc_blocked_keywords)
+        ) {
+            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                putExtra("group_type", GROUP_RECOMMEND_KEYWORDS)
+                putExtra("group_title", getString(R.string.setting_blocked_keywords))
+            })
+        }
 
         title("功能开关")
         // 26.11.22 起新版播放器下线观察：三个入口（新版播放器 / 沉浸细进度线 / 界面形态）已整体移除，
@@ -1470,6 +1493,71 @@ class SettingGroupActivity : RefreshListActivity() {
                         )
                     )
                     rebuild(GROUP_RECOMMEND_BLOCK)
+                }.show()
+            }
+        }
+    }
+
+    /**
+     * 「推荐屏蔽词」子页（反馈 #467）。
+     *
+     * <p>与「屏蔽的作者」同构：名单在 [BlockedKeywordStore]（SP 里一段 JSON），没有网络请求，
+     * 所以不绕 [CenterThreadPool]，这页秒开。首行固定是「添加屏蔽词」——手表上没有能在列表里
+     * 直接打字的地方，用 [TerminalDialog.input] 弹一个单行输入框（与改昵称同一套），
+     * 限长取 [BlockedKeywordStore.MAX_LENGTH]，与落库时的截断一致，
+     * 免得用户打了 30 个字只存进 20 个还以为自己没输全。
+     *
+     * <p>命中规则（包含即命中 / 忽略大小写 / 多词任一命中）写在入口那行的 desc 里，
+     * 列表每一行只用「点我删除」，不逐行重复解释。
+     *
+     * <p>名单为空时仍然保留「添加」行，底下补一句说明——否则用户看到一个只有一行入口的页面，
+     * 会以为是没做完。
+     */
+    private fun buildBlockedKeywordsGroup() {
+        nav(
+            R.drawable.icon_sort_filter,
+            getString(R.string.btn_blocked_keywords_add),
+            getString(R.string.desc_blocked_keywords_add)
+        ) {
+            TerminalDialog.input(
+                this,
+                title = getString(R.string.btn_blocked_keywords_add),
+                hint = getString(R.string.hint_blocked_keywords_add),
+                maxLength = BlockedKeywordStore.MAX_LENGTH,
+                confirmText = getString(R.string.btn_blocked_keywords_add_confirm)
+            ) { text ->
+                val added = BlockedKeywordStore.add(text)
+                MsgUtil.showMsg(
+                    getString(
+                        if (added) R.string.msg_blocked_keywords_added
+                        else R.string.msg_blocked_keywords_added_failed
+                    )
+                )
+                // 不论成没成功都重建：失败时列表内容没变，重建一次也不会闪
+                rebuild(GROUP_RECOMMEND_KEYWORDS)
+            }.show()
+        }
+        val keywords = BlockedKeywordStore.list()
+        if (keywords.isEmpty()) {
+            title(getString(R.string.text_blocked_keywords_empty))
+            return
+        }
+        title(getString(R.string.setting_blocked_keywords))
+        for (word in keywords) {
+            nav(R.drawable.icon_search, word, getString(R.string.desc_blocked_keywords_item)) {
+                TerminalDialog.confirm(
+                    this,
+                    title = getString(R.string.btn_blocked_keywords_remove),
+                    message = word
+                ) {
+                    val removed = BlockedKeywordStore.remove(word)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (removed) R.string.msg_blocked_keywords_removed
+                            else R.string.msg_blocked_keywords_removed_failed
+                        )
+                    )
+                    rebuild(GROUP_RECOMMEND_KEYWORDS)
                 }.show()
             }
         }

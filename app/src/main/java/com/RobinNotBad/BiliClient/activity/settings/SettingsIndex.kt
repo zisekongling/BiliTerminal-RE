@@ -462,6 +462,12 @@ object SettingsIndex {
             text(R.string.setting_blocked_authors),
             text(R.string.desc_blocked_authors)
         ) { a -> openGroup(a, "recommend_block", text(R.string.setting_blocked_authors)) }
+        // 「推荐屏蔽词」（反馈 #467）同样是子页，且整页只有「添加」与「点一行删除」两类行，
+        // 没有可高亮的单条设置项，所以也直接打开子页。
+        list += Entry(
+            text(R.string.setting_blocked_keywords),
+            text(R.string.desc_blocked_keywords)
+        ) { a -> openGroup(a, "recommend_keywords", text(R.string.setting_blocked_keywords)) }
 
         // ---- 叶子设置项（独立设置页）----
         // 26.11.07：详情页动作区两个默认隐藏的入口。名字必须与 SettingInfoActivity 里

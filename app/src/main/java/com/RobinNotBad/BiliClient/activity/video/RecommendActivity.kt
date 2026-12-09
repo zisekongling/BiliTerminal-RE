@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
+import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendMixer
@@ -394,13 +395,26 @@ class RecommendActivity : RefreshMainActivity() {
     }
 
     /**
-     * 混完之后的统一后处理：屏蔽过滤 → X 式重排（关着时只做前一步）。
+     * 混完之后的统一后处理：屏蔽作者 → 屏蔽词 → X 式重排（后两步各自关着时跳过）。
      *
-     * 顺序不能反：先屏蔽再重排，被屏蔽的 UP 才不会因为「常看」拿到加分又被顶回前面；
+     * 顺序不能乱：先屏蔽再重排，被屏蔽的 UP / 命中屏蔽词的稿件才不会因为「常看」拿到加分
+     * 又被顶回前面（先加分再过滤等于白算一遍）。屏蔽词这一步必须**夹在两者中间**：
+     * 放在屏蔽作者之前，会先复制一遍马上又要被作者名单筛掉的列表；放在重排之后，
+     * 日志里的条数就与实际生效的过滤对不上，用户反馈「怎么少了 N 条」时没法对账。
+     *
      * 重排内部还会用画像里的 watchedBvids 剔掉已看过的稿件。
      */
     private fun postProcess(cards: List<VideoCard>, rerank: Boolean, recent: List<Long>): List<VideoCard> {
-        val visible = RecommendFilter.withoutBlocked(cards, BlockedAuthorStore.mids())
+        val filtered = RecommendFilter.withoutBlocked(cards, BlockedAuthorStore.mids())
+        // 名单每次现读：设置页加完词就生效，不必让推荐页重进（SP 读一次是内存操作，不是 IO）
+        val keywords = BlockedKeywordStore.list()
+        val visible = if (keywords.isEmpty()) filtered
+        else RecommendFilter.withoutKeywords(filtered, keywords)
+        if (visible.size != filtered.size) {
+            // 只留一条 debug 日志：屏蔽词是本机行为、界面上看不出来，
+            // 排查「怎么这一屏少了几条」时这是唯一的对账线索
+            Logu.d("recommend", "关键词屏蔽 " + (filtered.size - visible.size) + " 条")
+        }
         if (!rerank || visible.isEmpty()) return visible
         return RecommendRerank.rerank(visible, tasteSignal(), recent)
     }
