@@ -64,6 +64,13 @@ class SettingsKeysTest {
             // 详情页动作区的两个默认隐藏入口（26.11.07）
             "detail_note_entry" to SettingsKeys.DETAIL_NOTE_ENTRY,
             "detail_share_row" to SettingsKeys.DETAIL_SHARE_ROW,
+            // 常用快捷短语（26.12.08）
+            "quick_phrases" to SettingsKeys.QUICK_PHRASES,
+            // 未连耳机外放提醒（反馈 #501）
+            "player_speaker_warn" to SettingsKeys.PLAYER_SPEAKER_WARN,
+            // 主页面双击返回退出 & 退出到后台不关闭（反馈 #502）
+            "back_double_exit" to SettingsKeys.BACK_DOUBLE_EXIT,
+            "exit_to_background" to SettingsKeys.EXIT_TO_BACKGROUND,
         )
         for ((literal, actual) in expected) {
             assertEquals("键名被改会静默丢用户数据：$literal", literal, actual)

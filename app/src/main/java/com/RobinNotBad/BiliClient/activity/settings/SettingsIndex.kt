@@ -486,8 +486,55 @@ object SettingsIndex {
         addLeafItems(list, text(R.string.pagename_settingrepliesactivity_001), SettingRepliesActivity::class.java, listOf(
             text(R.string.settingtext_settingrepliesactivity_001),
             text(R.string.settingtext_settingrepliesactivity_002),
-            text(R.string.settingtext_settingrepliesactivity_003)
+            text(R.string.settingtext_settingrepliesactivity_003),
+            text(R.string.setting_reply_translate_enable)
         ))
+        val translateTitle = text(R.string.pagename_setting_translate)
+        list += Entry(
+            text(R.string.setting_translate_entry),
+            text(R.string.desc_translate_entry),
+            "评论翻译 Index-Translate 大模型 翻译引擎 语种"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle) }
+        list += Entry(
+            text(R.string.setting_translate_engine),
+            text(R.string.desc_translate_engine),
+            "Index-Translate gRPC 翻译接口 引擎"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_engine)) }
+        list += Entry(
+            text(R.string.setting_translate_target_lang),
+            text(R.string.desc_translate_target_lang),
+            "译文语言 目标语种 中文 英语 日语"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_target_lang)) }
+        list += Entry(
+            text(R.string.setting_translate_source_lang),
+            text(R.string.desc_translate_source_lang),
+            "源语种 原文语言 自动检测"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_source_lang)) }
+        list += Entry(
+            text(R.string.setting_translate_model),
+            text(R.string.desc_translate_model),
+            "model 35B 9B 2B 模型"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_model)) }
+        list += Entry(
+            text(R.string.setting_translate_instruction),
+            text(R.string.desc_translate_instruction),
+            "instruction prompt 提示词 指令约束"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_instruction)) }
+        list += Entry(
+            text(R.string.setting_translate_glossary),
+            text(R.string.desc_translate_glossary),
+            "glossary 专有名词 术语表"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_glossary)) }
+        list += Entry(
+            text(R.string.setting_translate_max_tokens),
+            text(R.string.desc_translate_max_tokens),
+            "max_tokens token 长度"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_max_tokens)) }
+        list += Entry(
+            text(R.string.setting_translate_temperature),
+            text(R.string.desc_translate_temperature),
+            "temperature 温度 随机性"
+        ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle, text(R.string.setting_translate_temperature)) }
         addLeafItems(list, text(R.string.settingtext_settinggroupactivity_046), SettingPrefActivity::class.java, listOf(
             text(R.string.settingtext_settingprefactivity_002),
             text(R.string.settingtext_settingprefactivity_003),
@@ -519,7 +566,17 @@ object SettingsIndex {
             // 没有对应的 settingtext_* 资源，按资源名逐条收录时漏掉了——设置首页搜「搜索历史」
             // 一条都不命中，用户只能靠「内容与浏览 → 通用偏好」一层层点进去。
             "搜索历史",
-            "表冠兼容模式"
+            "表冠兼容模式",
+            // 表冠缩放（26.12.08）：图片/视频两个开关 + 两条灵敏度，名字与页内 SettingSection.name 一致。
+            text(R.string.setting_crown_image_zoom_name),
+            text(R.string.setting_crown_video_zoom_name),
+            text(R.string.setting_crown_image_step_name),
+            text(R.string.setting_crown_video_step_name),
+            // 联动按键入口行（同一页的「交互优化」段）。
+            text(R.string.setting_key_binding_name),
+            // 主页面退出保护与退后台（26.12.09，反馈 #502）
+            text(R.string.setting_back_double_exit),
+            text(R.string.setting_exit_to_background)
         ))
         // 「通知设置」分组的叶子项：全局搜索要能找到这两个开关。
         // 跳转目标是 SettingGroupActivity（分组页），靠 highlight 按项名滚动定位——
@@ -532,6 +589,15 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_050),
             text(R.string.settingtext_settingsindex_043)
         ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.settingtext_settinggroupactivity_050)) }
+        // 低电量提醒（26.12.08）：阈值开关 + 档位选择，同样按项名高亮定位。
+        list += Entry(
+            text(R.string.setting_battery_low_name),
+            text(R.string.settingtext_settingsindex_042)
+        ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_battery_low_name)) }
+        list += Entry(
+            text(R.string.setting_battery_low_threshold_name),
+            text(R.string.settingtext_settingsindex_042)
+        ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_battery_low_threshold_name)) }
 
         addLeafItems(list, text(R.string.pagename_settingterminalplayeractivity_001), SettingTerminalPlayerActivity::class.java, listOf(
             // 组标题（页内按八组带标题展开，点组名直接滚到那一组开头）
@@ -609,7 +675,13 @@ object SettingsIndex {
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),
             text(R.string.setting_player_danmaku_speed),
             // 反馈 #241「后台播放通知条」：名字与 PlayerSettingsGroups 里的 SettingSection.name 同源。
-            text(R.string.setting_player_playback_notification)
+            text(R.string.setting_player_playback_notification),
+            // 静音播放组（26.12.08）：名字与 PlayerSettingsGroups.silent() 里的 SettingSection.name 同源
+            text(R.string.setting_player_mute_mode),
+            text(R.string.setting_player_default_mute),
+            text(R.string.setting_player_speaker_warn),
+            text(R.string.setting_player_volume_pause),
+            text(R.string.setting_player_volume_key_adjust)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。

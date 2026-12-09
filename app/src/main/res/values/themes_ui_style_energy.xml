@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「界面风格」的能量套。入口与开关见 ui/appearance/UiStyle.kt：
+     BaseActivity 在 setTheme 之后、GlassStyle 之前 theme.applyStyle(覆盖层)。
+
+     这一套只换「材料与形状」，不换任何色值：
+     - 颜色一律引用 M3 颜色角色（?attr/colorPrimary / colorOutlineVariant / colorSurfaceContainer），
+       于是 7 套配色 + 明暗两种模式自动跟着走，不需要像「经典」那样再叠一份调色板。
+     - 卡片从「纯色调填充」变成「填充 + 1dp 描边」：能量风格里卡片的边界是**画出来的**，
+       不是靠色调差暗示出来的；elevation 仍是 0（与 scripts/themes_glass 同一条约定：
+       半透明/静态描边的容器不参与逐帧阴影重算）。
+     - 按钮从「小圆角矩形」变成「胶囊」：cornerRadius 999dp 让系统按短边裁成半圆，
+       手表上两个按钮并排时不会出现「圆角大小随按钮宽度变化」的观感。
+     - 字号只收两处：页面标题 14sp→13sp、卡片标题 13sp→12sp，让一屏能多放一行内容；
+       其余字号沿用 Material 3 默认，不做整体缩水。
+     - 播放器皮肤不覆盖：播放器恒为暗色上下文，能量风格在播放器里的表达（焦点环、播放键发光）
+       需要按配色取值运行时着色，见 README 的「阶段二」，不在这一层做。
+
+     加新风格的约定（C5，见 themes_ui_style.xml 文件头）在这里同样适用：
+     新建本文件这样的「样式 + 覆盖层」定义文件，在 UiStyle 里加一个常量与一项显示名，再加一条文案；
+     布局与页面代码一律不动。 -->
+
+<resources>
+
+    <!-- ===== 卡片：M3 填充式容器 + 1dp 描边 ===== -->
+    <style name="CardStyle.Energy" parent="Widget.Material3.CardView.Filled">
+        <item name="rippleColor">?attr/colorControlHighlight</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="cardCornerRadius">@dimen/card_round</item>
+        <item name="cardElevation">0dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <!-- ===== 按钮：胶囊 + 主色填充 =====
+         父样式是 ButtonStyleBase（单行 + 自动字号 7～14sp），「放不下就缩字」的手感不变。
+         底色与字色取 M3 角色而不是某套配色的具体色名，切到知乎蓝等其它配色时一起变。 -->
+    <style name="ButtonStyle.Energy" parent="ButtonStyleBase">
+        <item name="cornerRadius">999dp</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <!-- ===== 覆盖层 ===== -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Energy" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Energy</item>
+        <item name="materialButtonStyle">@style/ButtonStyle.Energy</item>
+
+        <!-- 只收两处字号：页面标题、卡片标题。其余（正文 / 次要文字 / 分段条 / 时钟）与 M3 相同，
+             所以这里不列，漏列不会退回别的风格，只是保持基座默认值。 -->
+        <item name="reBiliTextSizePageTitle">@dimen/text_subtitle</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_body</item>
+    </style>
+
+    <!-- 明暗两种模式共用一份：本套没有按模式取值的东西（卡片描边、按钮胶囊、字号都与模式无关）。
+         保留这个 Light 变体是因为 UiStyle.overlayResId 按 light 分支返回，
+         以后要按模式微调（例如亮底把描边压深）只改这里。 -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Energy.Light" parent="ThemeOverlay.ReBili.UiStyle.Energy" />
+
+</resources>

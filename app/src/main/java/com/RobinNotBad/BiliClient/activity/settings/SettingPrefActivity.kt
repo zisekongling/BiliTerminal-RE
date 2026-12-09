@@ -102,6 +102,17 @@ class SettingPrefActivity : RefreshListActivity() {
 
             add(SettingSection("title", "交互优化", "", "", ""))
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
+            add(SettingSection("switch", getString(R.string.setting_back_double_exit), SettingsKeys.BACK_DOUBLE_EXIT, getString(R.string.desc_back_double_exit), "false"))
+            add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "false"))
+            // 联动按键入口（26.12.08）：绑定逻辑在 util/KeyActionBinder，配置页单独一个列表页。
+            // 这里只是跳转，行内不显示当前绑了几项——绑定的键名太长，塞进描述会把整行挤爆。
+            add(SettingSection("nav", getString(R.string.setting_key_binding_name), "",
+                getString(R.string.desc_key_binding), "",
+                SettingsAdapter.NavExtra(R.drawable.icon_setting_key, {
+                    this@SettingPrefActivity.startActivity(
+                        Intent(this@SettingPrefActivity, KeyBindingActivity::class.java)
+                    )
+                })))
             add(SettingSection("switch", "禁止视频在相册中显示", SettingsKeys.SAVE_BAN_GALLERY, getString(R.string.desc_ban_gallery), "true"))
             add(SettingSection("switch", "请求JPG格式图片", SettingsKeys.IMAGE_REQUEST_JPG,
                 getString(R.string.desc_img_request_jpg), "false"))
@@ -135,6 +146,18 @@ class SettingPrefActivity : RefreshListActivity() {
                 getString(R.string.desc_ui_rotatory_sensitivity), RotaryEncoderSupport.DEFAULT_MULTIPLE))
             add(SettingSection("input_float", "表冠适配灵敏度（Scroll）", SettingsKeys.UI_ROTATORY_SCROLL,
                 getString(R.string.desc_ui_rotatory_sensitivity), RotaryEncoderSupport.DEFAULT_MULTIPLE))
+
+            // 表冠缩放（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：图片 / 视频各一个开关 + 一条灵敏度。
+            // 灵敏度沿用 input_float + 默认 0 的写法——0 表示用默认值（1.15 / 1.08），
+            // 这样历史用户没填过时页面显示 0、实际生效的是默认倍率，不用额外迁移。
+            add(SettingSection("switch", getString(R.string.setting_crown_image_zoom_name), SettingsKeys.UI_ROTATORY_IMAGE_ZOOM,
+                getString(R.string.desc_crown_image_zoom), "false"))
+            add(SettingSection("switch", getString(R.string.setting_crown_video_zoom_name), SettingsKeys.UI_ROTATORY_VIDEO_ZOOM,
+                getString(R.string.desc_crown_video_zoom), "false"))
+            add(SettingSection("input_float", getString(R.string.setting_crown_image_step_name), SettingsKeys.UI_ROTATORY_IMAGE_ZOOM_STEP,
+                getString(R.string.desc_crown_image_step), "0"))
+            add(SettingSection("input_float", getString(R.string.setting_crown_video_step_name), SettingsKeys.UI_ROTATORY_VIDEO_ZOOM_STEP,
+                getString(R.string.desc_crown_video_step), "0"))
         }
 
         recyclerView.setHasFixedSize(true)

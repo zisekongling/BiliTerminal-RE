@@ -181,6 +181,26 @@ object SettingsKeys {
      */
     const val DETAIL_LIKE_CARD_RING = "detail_like_card_ring"
 
+    // ==================== 评论区与翻译 ====================
+    /** 是否在评论操作行显示「文A」翻译按钮（默认开，见 `util/TranslatePrefs`）。 */
+    const val REPLY_TRANSLATE_ENABLE = "reply_translate_enable"
+    /** 评论区翻译引擎（`"index"` = Index-Translate / `"grpc"` = B站评论官方 gRPC）。 */
+    const val TRANSLATE_ENGINE = "translate_engine"
+    /** Index-Translate 使用的模型名。 */
+    const val TRANSLATE_MODEL = "translate_model"
+    /** 源语言代码（`"auto"` = 自动检测）。 */
+    const val TRANSLATE_SOURCE_LANG = "translate_source_lang"
+    /** 目标语言代码（默认 `"zh"` 简体中文）。 */
+    const val TRANSLATE_TARGET_LANG = "translate_target_lang"
+    /** Index-Translate 的指令约束（支持多行）。 */
+    const val TRANSLATE_INSTRUCTION = "translate_instruction"
+    /** Index-Translate 的术语表（支持 JSON / 逗号或换行分隔）。 */
+    const val TRANSLATE_GLOSSARY = "translate_glossary"
+    /** Index-Translate 的 `max_tokens`（整数，默认 4096）。 */
+    const val TRANSLATE_MAX_TOKENS = "translate_max_tokens"
+    /** Index-Translate 的 `temperature`（浮点，默认 0.0）。 */
+    const val TRANSLATE_TEMPERATURE = "translate_temperature"
+
     // ==================== 偏好设置 ====================
     const val COPY_ENABLE = "copy_enable"
     /**
@@ -221,6 +241,10 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+    /** 主页面双击返回退出（反馈 #502）：开启后在主页面需 2 秒内按两次返回才退出，默认关。 */
+    const val BACK_DOUBLE_EXIT = "back_double_exit"
+    /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
+    const val EXIT_TO_BACKGROUND = "exit_to_background"
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"
@@ -231,6 +255,26 @@ object SettingsKeys {
     const val UI_ROTATORY_COMPAT = "ui_rotatory_compat"
     /** 兼容模式的「自动判定已跑过」标记，见 `RotaryEncoderSupport.maybeAutoEnableCompat`。 */
     const val UI_ROTATORY_COMPAT_AUTO = "ui_rotatory_compat_auto"
+
+    // ---- 表冠缩放（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）----
+    /** 看图页旋转表冠缩放当前图片；默认关，钳制范围与双指缩放同一个（1x~6.25x）。 */
+    const val UI_ROTATORY_IMAGE_ZOOM = "ui_rotatory_image_zoom"
+    /** 看图页表冠缩放灵敏度：每一格的放大倍数，0（默认）表示用 1.15。 */
+    const val UI_ROTATORY_IMAGE_ZOOM_STEP = "ui_rotatory_image_zoom_step"
+    /** 播放页旋转表冠缩放画面；默认关，钳制 1x~5x（与播放器的双指缩放同源）。 */
+    const val UI_ROTATORY_VIDEO_ZOOM = "ui_rotatory_video_zoom"
+    /** 播放页表冠缩放灵敏度：每一格的放大倍数，0（默认）表示用 1.08。 */
+    const val UI_ROTATORY_VIDEO_ZOOM_STEP = "ui_rotatory_video_zoom_step"
+
+    // ---- 联动按键（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）----
+    /** 实体按键绑定总开关；默认关，关着时按键原样透传。 */
+    const val KEY_BINDING_ENABLE = "key_binding_enable"
+    /** 联动按键绑定表："键码:动作;键码:动作"，解析见 util/KeyActionBinder。 */
+    const val KEY_BINDING_MAP = "key_binding_map"
+
+    // ---- 快捷短语（26.12.08）----
+    /** 评论 / 私信 / 动态 / 弹幕共用的常用短语列表（JSON 数组），读写见 util/QuickPhraseStore。 */
+    const val QUICK_PHRASES = "quick_phrases"
 
     // ==================== 通知 ====================
     /**
@@ -250,6 +294,14 @@ object SettingsKeys {
      * 纯逻辑见 `util/BangumiUpdateChecker.findUpdated`，项目不做后台定时检查。
      */
     const val BANGUMI_UPDATE_NOTIFY_ENABLE = "bangumi_update_notify_enable"
+    /**
+     * 低电量提醒开关（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：**默认开**——
+     * 手表掉电快，提醒一次比省一条通知更有用。监听只注册 ACTION_BATTERY_CHANGED 粘性广播，
+     * 不轮询、不加权限，见 util/BatteryLowAlert。
+     */
+    const val BATTERY_LOW_ALERT_ENABLE = "battery_low_alert_enable"
+    /** 低电量阈值，**存字符串的百分数本身**（"5"/"10"/"15"/"20"/"30"），默认 "20"。 */
+    const val BATTERY_LOW_THRESHOLD = "battery_low_threshold"
 
     // ==================== 缓存与下载 ====================
     const val ARIA2_ENABLED = "aria2_enabled"
@@ -386,6 +438,27 @@ object SettingsKeys {
     const val PLAYER_DISPLAY = "player_display"
     const val PLAYER_CODEC = "player_codec"
     const val PLAYER_AUDIO = "player_audio"
+
+    // ---- 静音播放（26.12.08）----
+    // 四项都只影响「播放时的音量入口」，不改变播放内容：
+    // 1) 静音方式：点「静音播放」时把哪里置零（软件增益 / 整机媒体音量）；
+    // 2) 默认静音：每次进播放器都静音起播；
+    // 3) 调音时暂停：打开无极调音面板时暂停视频，方便听准音量；
+    // 4) 调音支持按键 / 数值微调：面板打开时音量键 ±1%、点百分比直接输入数值。
+    /** 静音播放方式：[com.RobinNotBad.BiliClient.player.SilentPlayPolicy.MODE_GAIN] / MODE_SYSTEM。 */
+    const val PLAYER_MUTE_MODE = "player_mute_mode"
+
+    /** 每次进播放器都默认静音起播（详情页的「静音播放」按钮是**这一次**，与它无关）。 */
+    const val PLAYER_DEFAULT_MUTE = "player_default_mute"
+
+    /** 未连耳机且外放有声时，进播放页起播前弹窗提醒（默认关，对应反馈 #501）。 */
+    const val PLAYER_SPEAKER_WARN = "player_speaker_warn"
+
+    /** 打开无极调音面板时暂停视频，关面板自动恢复。 */
+    const val PLAYER_VOLUME_PAUSE_VIDEO = "player_volume_pause_video"
+
+    /** 调音面板打开时允许音量键 ±1% 与点百分比输入数值。 */
+    const val PLAYER_VOLUME_KEY_ADJUST = "player_volume_key_adjust"
     const val PLAYER_HIGH_ENERGY = "player_high_energy"
     /**
      * 自动跳过片头/片尾。数据来源是 `view_points` 里 `type=1`（片头）/`type=2`（片尾）的区间。

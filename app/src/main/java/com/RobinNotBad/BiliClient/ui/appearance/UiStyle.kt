@@ -38,16 +38,24 @@ object UiStyle {
     /** Material 3（PR #48 起的观感），默认。 */
     const val M3 = "m3"
 
+    /**
+     * 能量：卡片画边界（1dp 描边）、按钮成胶囊、标题收紧。
+     *
+     * 见 `res/values/themes_ui_style_energy.xml`。与「经典」的区别是**不叠调色板**：
+     * 它只换材料与形状，颜色一律取 M3 颜色角色，所以 7 套配色与明暗两种模式自动跟着走。
+     */
+    const val ENERGY = "energy"
+
     /** 经典：PR #48 之前的观感。 */
     const val CLASSIC = "classic"
 
     const val DEFAULT = M3
 
     /** 存进偏好里的取值，顺序即列表显示顺序。 */
-    val VALUES = listOf(M3, CLASSIC)
+    val VALUES = listOf(M3, ENERGY, CLASSIC)
 
     /** 列表里显示的档位名。 */
-    val DISPLAY_NAMES = listOf(UiText.of("Material 3"), UiText.of("经典"))
+    val DISPLAY_NAMES = listOf(UiText.of("Material 3"), UiText.of("能量"), UiText.of("经典"))
 
     /** 把存档值规整到合法档位；不认识的值一律当默认。 */
     fun normalize(value: String?): String = if (value != null && value in VALUES) value else DEFAULT
@@ -62,9 +70,13 @@ object UiStyle {
      * [light] 由调用方给：页面用 [ColorMode.isLight]；播放器与闪屏恒用暗色资源，必须显式传 false。
      */
     fun overlayResId(style: String = current(), light: Boolean = ColorMode.isLight()): Int {
-        if (!isClassic(style)) return 0
-        return if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
-        else R.style.ThemeOverlay_ReBili_UiStyle_Classic
+        return when (normalize(style)) {
+            CLASSIC -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
+            else R.style.ThemeOverlay_ReBili_UiStyle_Classic
+            ENERGY -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Energy_Light
+            else R.style.ThemeOverlay_ReBili_UiStyle_Energy
+            else -> 0
+        }
     }
 
     /**
@@ -75,14 +87,22 @@ object UiStyle {
      * 这里按当前配色挑一份把角色映射回 PR #48 之前取值的调色板，M3 一侧不叠。
      * 明暗共用一份：调色板引用的都是 `*_dark` 颜色名，`values-notnight` 已把它们整体重定义成浅色值。
      */
-    fun paletteResId(scheme: String = ColorScheme.getCurrentThemeName()): Int = when (scheme) {
-        ColorScheme.THEME_ZHIHU_BLUE -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Zhihu
-        ColorScheme.THEME_IQIYI_GREEN -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Iqiyi
-        ColorScheme.THEME_PURPLE_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_PurpleFantasy
-        ColorScheme.THEME_RAINBOW_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Rainbow
-        ColorScheme.THEME_CLASSIC_GRAY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_ClassicGray
-        ColorScheme.THEME_CLASSIC_TERMINAL -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Terminal
-        else -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Pink
+    fun paletteResId(
+        scheme: String = ColorScheme.getCurrentThemeName(),
+        style: String = current()
+    ): Int {
+        // 只有经典需要把 M3 颜色角色映射回 PR #48 之前的取值；能量与 M3 直接用角色本身，
+        // 返回 0 表示「不叠调色板」，调用方必须跳过 applyStyle(0)。
+        if (normalize(style) != CLASSIC) return 0
+        return when (scheme) {
+            ColorScheme.THEME_ZHIHU_BLUE -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Zhihu
+            ColorScheme.THEME_IQIYI_GREEN -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Iqiyi
+            ColorScheme.THEME_PURPLE_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_PurpleFantasy
+            ColorScheme.THEME_RAINBOW_FANTASY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Rainbow
+            ColorScheme.THEME_CLASSIC_GRAY -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_ClassicGray
+            ColorScheme.THEME_CLASSIC_TERMINAL -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Terminal
+            else -> R.style.ThemeOverlay_ReBili_UiStyle_Classic_Palette_Pink
+        }
     }
 
     /** 给 Activity 叠一次风格覆盖层（必须早于子类 setContentView）。 */
@@ -90,7 +110,9 @@ object UiStyle {
         val resId = overlayResId(style, light)
         if (resId == 0) return
         // 先叠调色板再叠形状：两者改的属性不重叠，顺序只为读起来顺。
-        activity.theme.applyStyle(paletteResId(), true)
+        // 能量没有调色板（paletteResId 返回 0），必须跳过——applyStyle(0) 会抛 NotFoundException。
+        val palette = paletteResId(style = style)
+        if (palette != 0) activity.theme.applyStyle(palette, true)
         activity.theme.applyStyle(resId, true)
     }
 }

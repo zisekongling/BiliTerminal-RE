@@ -61,6 +61,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
+import com.RobinNotBad.BiliClient.util.TranslatePrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
@@ -112,6 +113,9 @@ const val GROUP_BANGUMI = "bangumi"
  * 与清单注册（这页只有若干行「点一下解除屏蔽」，没有任何自定义交互）。
  */
 const val GROUP_RECOMMEND_BLOCK = "recommend_block"
+
+/** 「翻译设置」分组的 group_type 取值（26.12.08）。入口在评论区设置页及设置搜索。 */
+const val GROUP_TRANSLATE = "translate"
 
 /**
  * 分组设置页：统一使用声明式 SettingSection 列表 + SettingsAdapter 渲染。
@@ -217,6 +221,7 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_FEEDBACK -> buildFeedbackGroup()
             GROUP_BANGUMI -> buildBangumiGroup()
             GROUP_RECOMMEND_BLOCK -> buildBlockedAuthorsGroup()
+            GROUP_TRANSLATE -> buildTranslateGroup()
             "content" -> buildContentGroup()
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
@@ -250,6 +255,10 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun title(text: String) {
         sections.add(SettingSection("title", text, "", "", ""))
+    }
+
+    private fun note(desc: String) {
+        sections.add(SettingSection("note", "", "", desc, ""))
     }
 
     private fun switch(name: String, desc: String?, key: String, default: Boolean, onChange: ((Boolean) -> Unit)? = null) {
@@ -920,6 +929,24 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
             SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE, true)
+
+        // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
+        // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。
+        // 阈值以档位字符串存（"5".."30"），与参考实现一致；新功能默认开、默认 20%。
+        title("低电量")
+        switch(getString(R.string.setting_battery_low_name), getString(R.string.desc_battery_low),
+            SettingsKeys.BATTERY_LOW_ALERT_ENABLE, true)
+        listChoose(getString(R.string.setting_battery_low_threshold_name),
+            getString(R.string.desc_battery_low_threshold),
+            SettingsKeys.BATTERY_LOW_THRESHOLD, "20",
+            listOf(
+                getString(R.string.battery_low_percent_5),
+                getString(R.string.battery_low_percent_10),
+                getString(R.string.battery_low_percent_15),
+                getString(R.string.battery_low_percent_20),
+                getString(R.string.battery_low_percent_30)
+            ),
+            listOf("5", "10", "15", "20", "30"))
     }
 
     /**
@@ -1390,6 +1417,114 @@ class SettingGroupActivity : RefreshListActivity() {
                     rebuild(GROUP_RECOMMEND_BLOCK)
                 }.show()
             }
+        }
+    }
+
+    /**
+     * 「翻译设置」分组（26.12.08）：评论区翻译的双引擎、语言、模型、指令约束、术语表与采样参数。
+     *
+     * <p>切到旧 gRPC 引擎时收起 Index-Translate 专属参数并给出提示，减少手表屏上的无效干扰项。
+     */
+    private fun buildTranslateGroup() {
+        title(getString(R.string.setting_translate_group_basic))
+        listChoose(
+            getString(R.string.setting_translate_engine),
+            getString(R.string.desc_translate_engine),
+            SettingsKeys.TRANSLATE_ENGINE,
+            TranslatePrefs.DEFAULT_ENGINE,
+            listOf(
+                getString(R.string.translate_engine_index),
+                getString(R.string.translate_engine_grpc)
+            ),
+            listOf(TranslatePrefs.ENGINE_INDEX, TranslatePrefs.ENGINE_GRPC)
+        ) { oldValue, newValue ->
+            if (oldValue != newValue) rebuild(GROUP_TRANSLATE)
+        }
+
+        val langNames = TranslatePrefs.LANGUAGES.map { "${it.name} (${it.code})" }
+        val langCodes = TranslatePrefs.LANGUAGES.map { it.code }
+        listChoose(
+            getString(R.string.setting_translate_target_lang),
+            getString(R.string.desc_translate_target_lang),
+            SettingsKeys.TRANSLATE_TARGET_LANG,
+            TranslatePrefs.DEFAULT_TARGET_LANG,
+            langNames,
+            langCodes
+        )
+
+        if (TranslatePrefs.engine() == TranslatePrefs.ENGINE_GRPC) {
+            note(getString(R.string.desc_translate_grpc_note))
+        } else {
+            val sourceNames = listOf("${getString(R.string.translate_lang_auto)} (${TranslatePrefs.SOURCE_AUTO})") + langNames
+            val sourceCodes = listOf(TranslatePrefs.SOURCE_AUTO) + langCodes
+            listChoose(
+                getString(R.string.setting_translate_source_lang),
+                getString(R.string.desc_translate_source_lang),
+                SettingsKeys.TRANSLATE_SOURCE_LANG,
+                TranslatePrefs.SOURCE_AUTO,
+                sourceNames,
+                sourceCodes
+            )
+
+            listChoose(
+                getString(R.string.setting_translate_model),
+                getString(R.string.desc_translate_model),
+                SettingsKeys.TRANSLATE_MODEL,
+                TranslatePrefs.DEFAULT_MODEL,
+                TranslatePrefs.MODELS,
+                TranslatePrefs.MODELS
+            )
+
+            title(getString(R.string.setting_translate_group_advanced))
+            input(
+                getString(R.string.setting_translate_instruction),
+                getString(R.string.desc_translate_instruction),
+                SettingsKeys.TRANSLATE_INSTRUCTION,
+                "input_string",
+                ""
+            )
+            input(
+                getString(R.string.setting_translate_glossary),
+                getString(R.string.desc_translate_glossary),
+                SettingsKeys.TRANSLATE_GLOSSARY,
+                "input_string",
+                ""
+            )
+            input(
+                getString(R.string.setting_translate_max_tokens),
+                getString(R.string.desc_translate_max_tokens),
+                SettingsKeys.TRANSLATE_MAX_TOKENS,
+                "input_int",
+                TranslatePrefs.DEFAULT_MAX_TOKENS.toString()
+            ) { value ->
+                // 逐键回调：只在合法范围内写盘，不弹 toast
+                TranslatePrefs.normalizeMaxTokens(value)?.let {
+                    SharedPreferencesUtil.putInt(SettingsKeys.TRANSLATE_MAX_TOKENS, it)
+                }
+            }
+            input(
+                getString(R.string.setting_translate_temperature),
+                getString(R.string.desc_translate_temperature),
+                SettingsKeys.TRANSLATE_TEMPERATURE,
+                "input_float",
+                TranslatePrefs.DEFAULT_TEMPERATURE.toString()
+            ) { value ->
+                TranslatePrefs.normalizeTemperature(value)?.let {
+                    SharedPreferencesUtil.putFloat(SettingsKeys.TRANSLATE_TEMPERATURE, it)
+                }
+            }
+        }
+
+        button(getString(R.string.btn_translate_reset)) {
+            TerminalDialog.confirm(
+                this,
+                title = getString(R.string.title_translate_reset_confirm),
+                message = getString(R.string.msg_translate_reset_confirm)
+            ) {
+                TranslatePrefs.resetToDefaults()
+                MsgUtil.showMsg(getString(R.string.msg_translate_reset_done))
+                rebuild(GROUP_TRANSLATE)
+            }.show()
         }
     }
 

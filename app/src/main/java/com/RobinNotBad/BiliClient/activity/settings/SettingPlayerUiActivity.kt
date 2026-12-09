@@ -42,8 +42,13 @@ class SettingPlayerUiActivity : BaseActivity() {
 
     private var cardSections: List<SettingSection> = emptyList()
     private var cardAdapter: SettingsAdapter? = null
+    private val cardStack = ArrayDeque<CardEntry>()
 
     private var layout: PlayerUiLayout.Layout = PlayerUiLayout.DEFAULT
+    private var loadedRaw: String = ""
+
+    private data class CardContent(val title: String, val sections: List<SettingSection>)
+    private class CardEntry(val build: () -> CardContent)
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +62,9 @@ class SettingPlayerUiActivity : BaseActivity() {
             cardScrim = findViewById(R.id.cardScrim)
             cardScrim.setOnClickListener { hideCard() }
             findViewById<View>(R.id.cardClose).setOnClickListener { hideCard() }
+            cardTitle.setOnClickListener {
+                if (cardStack.size > 1) popCard()
+            }
 
             findViewById<View>(R.id.pageName).setOnClickListener { finish() }
             findViewById<View>(R.id.btnFull).setOnClickListener { openFullSettings() }
@@ -87,12 +95,17 @@ class SettingPlayerUiActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::contentList.isInitialized) reloadLayout()
+        if (::contentList.isInitialized) {
+            val currentRaw = SharedPreferencesUtil.getString(PlayerUiLayout.KEY, "")
+            if (currentRaw != loadedRaw) {
+                reloadLayout()
+            }
+        }
     }
 
     override fun onBackPressed() {
         if (::cardPanel.isInitialized && cardPanel.visibility == View.VISIBLE) {
-            hideCard()
+            popCard()
             return
         }
         super.onBackPressed()
@@ -109,6 +122,7 @@ class SettingPlayerUiActivity : BaseActivity() {
             { key -> SharedPreferencesUtil.getString(key, "") },
             { key, value -> SharedPreferencesUtil.putString(key, value) }
         )
+        loadedRaw = PlayerUiLayout.encode(layout)
         rebuildRows()
     }
 
@@ -153,7 +167,7 @@ class SettingPlayerUiActivity : BaseActivity() {
                             getString(R.string.setting_player_ui_group_empty),
                             getString(R.string.setting_player_ui_more_desc),
                             R.drawable.icon_setting_group_box
-                        ) { showGroupCard(region, index, slot) }
+                        ) { openGroupCard(region, index) }
                     } else {
                         navRow(
                             getString(R.string.setting_player_ui_group_count, slot.keys.size),
@@ -161,23 +175,25 @@ class SettingPlayerUiActivity : BaseActivity() {
                                 PlayerButtons.byKey(key)?.let { getString(it.nameRes) } ?: key
                             },
                             R.drawable.icon_setting_group_box
-                        ) { showGroupCard(region, index, slot) }
+                        ) { openGroupCard(region, index) }
                     }
                 }
             }
             if (!PlayerUiLayout.isFull(layout, region)) {
-                // 26.11.15 统一：每区末尾只剩这一个入口。加「一组按钮」就是加一格容器——
-                // 不选成员时它就是收纳格（自动收没摆进布局的按钮），选了成员就是固定组；
-                // 想摆单个按钮也是走这里（组里只放 1 个，照样不拆散）。
                 rows += navRow(
-                    getString(R.string.setting_player_ui_add_group),
-                    getString(R.string.setting_player_ui_add_group_desc),
-                    R.drawable.icon_setting_group_box
-                ) { showPicker(region, -1, PickMode.AddGroup) }
+                    getString(R.string.setting_player_ui_add_slot),
+                    getString(R.string.setting_player_ui_add_slot_desc),
+                    R.drawable.icon_setting_add
+                ) { openPicker(region, -1, PickMode.AddSlot) }
             }
         }
 
         rows += noteSection(getString(R.string.setting_player_ui_label_elements))
+        rows += navRow(
+            getString(R.string.setting_player_ui_label_topbar),
+            getString(R.string.setting_player_ui_element_desc),
+            R.drawable.icon_setting_ui
+        ) { onElementClick("topbar") }
         rows += navRow(
             getString(R.string.setting_player_ui_label_progress),
             getString(R.string.setting_player_ui_element_desc),
@@ -210,7 +226,11 @@ class SettingPlayerUiActivity : BaseActivity() {
             R.drawable.icon_setting_reset
         ) { resetLayout() }
 
+        val scrollState = contentList.layoutManager?.onSaveInstanceState()
         contentList.adapter = SettingsAdapter(this, rows)
+        if (scrollState != null) {
+            contentList.layoutManager?.onRestoreInstanceState(scrollState)
+        }
     }
 
     private fun regionNameRes(region: PlayerUiLayout.Region) = when (region) {
@@ -228,11 +248,8 @@ class SettingPlayerUiActivity : BaseActivity() {
     }
 
     private fun resetLayout() {
-        PlayerUiLayout.save(PlayerUiLayout.DEFAULT) { key, value ->
-            SharedPreferencesUtil.putString(key, value)
-        }
+        applyLayout(PlayerUiLayout.DEFAULT)
         hideCard()
-        reloadLayout()
     }
 
     private fun openFullSettings() {
@@ -242,37 +259,64 @@ class SettingPlayerUiActivity : BaseActivity() {
     // ---- 点按钮 ----
 
     private fun showSlotMenu(region: PlayerUiLayout.Region, index: Int) {
-        val slot = PlayerUiLayout.slots(layout, region).getOrNull(index) ?: return
-        val key = (slot as? PlayerUiLayout.Slot.Button)?.key ?: return
+        openRootCard(slotMenuEntry(region, index))
+    }
+
+    private fun slotMenuEntry(region: PlayerUiLayout.Region, index: Int): CardEntry = CardEntry {
+        val slots = PlayerUiLayout.slots(layout, region)
+        val key = (slots.getOrNull(index) as? PlayerUiLayout.Slot.Button)?.key
+            ?: return@CardEntry CardContent("", emptyList())
+        val button = PlayerButtons.byKey(key)
+        val name = button?.let { getString(it.nameRes) } ?: key
         val rows = ArrayList<SettingSection>()
+        if (button != null && (button.settingsGroup != null || button.action != null)) {
+            rows += navRow(
+                getString(R.string.setting_player_ui_group_member_settings, name),
+                if (button.mayHide) getString(R.string.setting_player_ui_may_hide) else "",
+                button.iconRes
+            ) { showButtonCard(key) }
+            rows += dividerSection()
+        }
         rows += editRow(getString(R.string.setting_player_ui_replace)) {
-            showPicker(region, index, PickMode.ReplaceSlot)
+            pushPicker(region, index, PickMode.ReplaceSlot)
         }
         rows += editRow(getString(R.string.setting_player_ui_make_group)) {
             applyLayout(PlayerUiLayout.replaceAt(layout, region, index, PlayerUiLayout.Slot.Group(listOf(key))))
+            replaceTopCard(groupCardEntry(region, index))
         }
-        rows += editRow(getString(R.string.setting_player_ui_move_up)) {
-            applyLayout(PlayerUiLayout.move(layout, region, index, index - 1))
+        if (index > 0) {
+            rows += editRow(getString(R.string.setting_player_ui_move_up)) {
+                applyLayout(PlayerUiLayout.move(layout, region, index, index - 1))
+                replaceTopCard(slotMenuEntry(region, index - 1))
+            }
         }
-        rows += editRow(getString(R.string.setting_player_ui_move_down)) {
-            applyLayout(PlayerUiLayout.move(layout, region, index, index + 1))
+        if (index < slots.lastIndex) {
+            rows += editRow(getString(R.string.setting_player_ui_move_down)) {
+                applyLayout(PlayerUiLayout.move(layout, region, index, index + 1))
+                replaceTopCard(slotMenuEntry(region, index + 1))
+            }
         }
         rows += editRow(getString(R.string.setting_player_ui_remove)) {
             applyLayout(PlayerUiLayout.removeAt(layout, region, index))
+            hideCard()
         }
-        showCard(
-            PlayerButtons.byKey(key)?.let { getString(it.nameRes) } ?: getString(R.string.setting_player_ui_group_title),
-            rows
-        )
+        CardContent(name, rows)
     }
 
     /**
-     * 一组按钮的管理卡：点成员进它的设置，另有加成员、移成员、挪位置、整组移除。
+     * 一组按钮的管理卡：点成员进它的设置，另有加成员、移成员、单成员拆回单按钮、挪位置、整组移除。
      *
      * 组成员为空时这一格就是**收纳格**（成员＝没摆进布局的按钮，跟着布局自动变），
      * 所以空组不给「移成员」（没成员可移），改成提示它的性质。
      */
-    private fun showGroupCard(region: PlayerUiLayout.Region, index: Int, slot: PlayerUiLayout.Slot.Group) {
+    private fun openGroupCard(region: PlayerUiLayout.Region, index: Int) {
+        openRootCard(groupCardEntry(region, index))
+    }
+
+    private fun groupCardEntry(region: PlayerUiLayout.Region, index: Int): CardEntry = CardEntry {
+        val slots = PlayerUiLayout.slots(layout, region)
+        val slot = slots.getOrNull(index) as? PlayerUiLayout.Slot.Group
+            ?: return@CardEntry CardContent(getString(R.string.setting_player_ui_group_title), emptyList())
         val rows = ArrayList<SettingSection>()
         if (slot.keys.isEmpty()) {
             rows += hintSection(getString(R.string.setting_player_ui_more_desc))
@@ -290,23 +334,37 @@ class SettingPlayerUiActivity : BaseActivity() {
         }
         rows += dividerSection()
         rows += editRow(getString(R.string.setting_player_ui_group_add_member)) {
-            showPicker(region, index, PickMode.AddGroupMember)
+            pushPicker(region, index, PickMode.AddGroupMember)
         }
         if (slot.keys.isNotEmpty()) {
             rows += editRow(getString(R.string.setting_player_ui_group_drop_member)) {
-                showGroupRemoveCard(region, index, slot)
+                pushGroupRemoveCard(region, index)
             }
         }
-        rows += editRow(getString(R.string.setting_player_ui_move_up)) {
-            applyLayout(PlayerUiLayout.move(layout, region, index, index - 1))
+        if (slot.keys.size == 1) {
+            rows += editRow(getString(R.string.setting_player_ui_unpack_group)) {
+                val singleKey = slot.keys.first()
+                applyLayout(PlayerUiLayout.replaceAt(layout, region, index, PlayerUiLayout.Slot.Button(singleKey)))
+                replaceTopCard(slotMenuEntry(region, index))
+            }
         }
-        rows += editRow(getString(R.string.setting_player_ui_move_down)) {
-            applyLayout(PlayerUiLayout.move(layout, region, index, index + 1))
+        if (index > 0) {
+            rows += editRow(getString(R.string.setting_player_ui_move_up)) {
+                applyLayout(PlayerUiLayout.move(layout, region, index, index - 1))
+                replaceTopCard(groupCardEntry(region, index - 1))
+            }
+        }
+        if (index < slots.lastIndex) {
+            rows += editRow(getString(R.string.setting_player_ui_move_down)) {
+                applyLayout(PlayerUiLayout.move(layout, region, index, index + 1))
+                replaceTopCard(groupCardEntry(region, index + 1))
+            }
         }
         rows += editRow(getString(R.string.setting_player_ui_remove)) {
             applyLayout(PlayerUiLayout.removeAt(layout, region, index))
+            hideCard()
         }
-        showCard(getString(R.string.setting_player_ui_group_title), rows)
+        CardContent(getString(R.string.setting_player_ui_group_title), rows)
     }
 
     /**
@@ -315,39 +373,61 @@ class SettingPlayerUiActivity : BaseActivity() {
      * 移掉最后一个成员时**这一格留着**、变成空组＝收纳格（26.11.15，用户定下的：
      * 组里 0 个按钮也不拆散）。用户想彻底删掉这一格，回上一张卡点「移除这一格」。
      */
-    private fun showGroupRemoveCard(region: PlayerUiLayout.Region, index: Int, slot: PlayerUiLayout.Slot.Group) {
-        val rows = slot.keys.map { key ->
-            val name = PlayerButtons.byKey(key)?.let { getString(it.nameRes) } ?: key
-            editRow(getString(R.string.setting_player_ui_group_remove_member, name)) {
-                applyLayout(
-                    PlayerUiLayout.replaceAt(
-                        layout, region, index,
-                        PlayerUiLayout.Slot.Group(slot.keys - key)
+    private fun pushGroupRemoveCard(region: PlayerUiLayout.Region, index: Int) {
+        pushCard(CardEntry {
+            val slot = PlayerUiLayout.slots(layout, region).getOrNull(index) as? PlayerUiLayout.Slot.Group
+                ?: return@CardEntry CardContent(getString(R.string.setting_player_ui_group_drop_member), emptyList())
+            val rows = slot.keys.map { key ->
+                val name = PlayerButtons.byKey(key)?.let { getString(it.nameRes) } ?: key
+                editRow(getString(R.string.setting_player_ui_group_remove_member, name)) {
+                    val nextKeys = slot.keys - key
+                    applyLayout(
+                        PlayerUiLayout.replaceAt(
+                            layout, region, index,
+                            PlayerUiLayout.Slot.Group(nextKeys)
+                        )
                     )
-                )
+                    if (nextKeys.isEmpty()) {
+                        popCard()
+                    } else {
+                        renderTopCard()
+                    }
+                }
             }
-        }
-        showCard(getString(R.string.setting_player_ui_group_drop_member), rows)
+            CardContent(getString(R.string.setting_player_ui_group_drop_member), rows)
+        })
     }
 
-    /** 选按钮卡：加一格（组 / 收纳格）/ 换掉某一格 / 往组里加成员，三种模式共用一张卡。 */
-    private fun showPicker(region: PlayerUiLayout.Region, index: Int, mode: PickMode) {
-        // 只有「新加一格」才会多占一格；换按钮、往已有组里加成员都不占新格子，
-        // 所以那一列满了也不该挡住它们（26.11.15 修：原写法会把满列上的加成员一并挡掉）。
-        if (mode == PickMode.AddGroup && PlayerUiLayout.isFull(layout, region)) {
+    /** 选按钮卡：新增单按钮或空组 / 换掉某一格 / 往组里加成员，三种模式共用一张卡。 */
+    private fun openPicker(region: PlayerUiLayout.Region, index: Int, mode: PickMode) {
+        if (mode == PickMode.AddSlot && PlayerUiLayout.isFull(layout, region)) {
             toast(getString(R.string.setting_player_ui_region_full))
             return
         }
+        openRootCard(pickerEntry(region, index, mode))
+    }
+
+    private fun pushPicker(region: PlayerUiLayout.Region, index: Int, mode: PickMode) {
+        pushCard(pickerEntry(region, index, mode))
+    }
+
+    private fun pickerEntry(region: PlayerUiLayout.Region, index: Int, mode: PickMode): CardEntry = CardEntry {
         val title = when (mode) {
-            PickMode.AddGroup -> getString(R.string.setting_player_ui_pick_button)
+            PickMode.AddSlot -> getString(R.string.setting_player_ui_pick_button)
             PickMode.ReplaceSlot -> getString(R.string.setting_player_ui_pick_button_replace)
             PickMode.AddGroupMember -> getString(R.string.setting_player_ui_group_add_member)
         }
         val rows = ArrayList<SettingSection>()
-        // 加一格时第一行是「先不放按钮」：这一格就是收纳格，空着也有用（自动收没摆进布局的按钮）
-        if (mode == PickMode.AddGroup) {
+        // 加一格时第一行是「新建一组按钮（空着就是收纳格）」
+        if (mode == PickMode.AddSlot) {
             rows += editRow(getString(R.string.setting_player_ui_add_group_empty)) {
+                val newIndex = PlayerUiLayout.slots(layout, region).size
                 applyLayout(PlayerUiLayout.add(layout, region, PlayerUiLayout.Slot.Group(emptyList())))
+                if (newIndex < region.capacity) {
+                    openRootCard(groupCardEntry(region, newIndex))
+                } else {
+                    hideCard()
+                }
             }
             rows += dividerSection()
         }
@@ -358,47 +438,53 @@ class SettingPlayerUiActivity : BaseActivity() {
                 button.iconRes
             ) {
                 when (mode) {
-                    PickMode.AddGroup -> applyLayout(
-                        PlayerUiLayout.add(layout, region, PlayerUiLayout.Slot.Group(listOf(button.key)))
-                    )
-                    PickMode.ReplaceSlot -> applyLayout(
-                        PlayerUiLayout.replaceAt(layout, region, index, PlayerUiLayout.Slot.Button(button.key))
-                    )
+                    PickMode.AddSlot -> {
+                        applyLayout(
+                            PlayerUiLayout.add(layout, region, PlayerUiLayout.Slot.Button(button.key))
+                        )
+                        hideCard()
+                    }
+                    PickMode.ReplaceSlot -> {
+                        applyLayout(
+                            PlayerUiLayout.replaceAt(layout, region, index, PlayerUiLayout.Slot.Button(button.key))
+                        )
+                        hideCard()
+                    }
                     PickMode.AddGroupMember -> {
                         val group = PlayerUiLayout.slots(layout, region).getOrNull(index) as? PlayerUiLayout.Slot.Group
                         when {
-                            group == null -> hideCard()
+                            group == null -> popCard()
                             // 同一按钮在一个组里只留一份：多份会渲染出多个影子，点了互相抢状态
                             button.key in group.keys -> toast(
                                 getString(R.string.setting_player_ui_group_member_exists, getString(button.nameRes))
                             )
-                            else -> applyLayout(
-                                PlayerUiLayout.replaceAt(
-                                    layout, region, index,
-                                    PlayerUiLayout.Slot.Group(group.keys + button.key)
+                            else -> {
+                                applyLayout(
+                                    PlayerUiLayout.replaceAt(
+                                        layout, region, index,
+                                        PlayerUiLayout.Slot.Group(group.keys + button.key)
+                                    )
                                 )
-                            )
+                                popCard()
+                            }
                         }
                     }
                 }
             }
         }.forEach { rows += it }
-        showCard(title, rows)
+        CardContent(title, rows)
     }
 
-    /** 布局改了就保存 + 重排列表 + 收起卡片（手表屏幕小，改完要马上看见结果）。 */
+    /** 布局改了就保存 + 重排列表（保留当前滚动位置）；卡片显隐由调用方决定。 */
     private fun applyLayout(newLayout: PlayerUiLayout.Layout) {
-        if (newLayout == layout) {
-            hideCard()
-            return
-        }
+        if (newLayout == layout) return
         layout = newLayout
+        loadedRaw = PlayerUiLayout.encode(layout)
         PlayerUiLayout.save(layout) { key, value -> SharedPreferencesUtil.putString(key, value) }
         rebuildRows()
-        hideCard()
     }
 
-    private enum class PickMode { AddGroup, ReplaceSlot, AddGroupMember }
+    private enum class PickMode { AddSlot, ReplaceSlot, AddGroupMember }
 
     private fun showButtonCard(key: String) {
         val button = PlayerButtons.byKey(key) ?: return
@@ -406,44 +492,66 @@ class SettingPlayerUiActivity : BaseActivity() {
             startActivity(Intent(this, SettingQualityActivity::class.java))
             return
         }
-        val groupKey = button.settingsGroup
-        val sections = if (groupKey != null) {
-            PlayerSettingsGroups.group(this, groupKey)?.sections.orEmpty()
-        } else {
-            emptyList()
-        }
-        showCard(
-            getString(button.nameRes),
-            sections.ifEmpty { listOf(noteSection(getString(R.string.setting_player_btn_nosettings))) }
-        )
+        pushCard(CardEntry {
+            val groupKey = button.settingsGroup
+            val sections = if (groupKey != null) {
+                PlayerSettingsGroups.group(this, groupKey)?.sections.orEmpty()
+            } else {
+                emptyList()
+            }
+            CardContent(
+                getString(button.nameRes),
+                sections.ifEmpty { listOf(noteSection(getString(R.string.setting_player_btn_nosettings))) }
+            )
+        })
     }
 
     // ---- 点没有按钮对应的元素 ----
 
     private fun onElementClick(element: String) {
-        when (element) {
-            "progress" -> showCard(
-                getString(R.string.setting_player_ui_label_progress),
-                pick(
-                    R.string.setting_player_high_energy,
-                    R.string.setting_player_swipe_seek,
-                    R.string.setting_player_swipe_seek_scale_name
+        val entry = when (element) {
+            "topbar" -> CardEntry {
+                CardContent(
+                    getString(R.string.setting_player_ui_label_topbar),
+                    pick(
+                        R.string.setting_player_ui_show_title,
+                        R.string.setting_player_ui_show_battery,
+                        R.string.setting_player_ui_show_clock
+                    )
                 )
-            )
-            "online" -> showCard(
-                getString(R.string.setting_player_ui_label_online),
-                pick(R.string.setting_player_show_online)
-            )
-            "blank" -> showCard(
-                getString(R.string.setting_player_ui_label_blank),
-                PlayerSettingsGroups.group(this, PlayerSettingsGroups.GESTURE)?.sections.orEmpty() +
-                    pick(R.string.setting_player_scale, R.string.setting_player_double_move)
-            )
-            "play" -> showCard(
-                getString(R.string.setting_player_ui_label_play),
-                PlayerSettingsGroups.group(this, PlayerSettingsGroups.DEFAULTS)?.sections.orEmpty()
-            )
+            }
+            "progress" -> CardEntry {
+                CardContent(
+                    getString(R.string.setting_player_ui_label_progress),
+                    pick(
+                        R.string.setting_player_high_energy,
+                        R.string.setting_player_swipe_seek,
+                        R.string.setting_player_swipe_seek_scale_name
+                    )
+                )
+            }
+            "online" -> CardEntry {
+                CardContent(
+                    getString(R.string.setting_player_ui_label_online),
+                    pick(R.string.setting_player_show_online)
+                )
+            }
+            "blank" -> CardEntry {
+                CardContent(
+                    getString(R.string.setting_player_ui_label_blank),
+                    PlayerSettingsGroups.group(this, PlayerSettingsGroups.GESTURE)?.sections.orEmpty() +
+                        pick(R.string.setting_player_scale, R.string.setting_player_double_move)
+                )
+            }
+            "play" -> CardEntry {
+                CardContent(
+                    getString(R.string.setting_player_ui_label_play),
+                    PlayerSettingsGroups.group(this, PlayerSettingsGroups.DEFAULTS)?.sections.orEmpty()
+                )
+            }
+            else -> return
         }
+        openRootCard(entry)
     }
 
     /**
@@ -490,29 +598,76 @@ class SettingPlayerUiActivity : BaseActivity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
-    // ---- 卡片 ----
+    // ---- 卡片（带返回栈，支持二级卡回退且切换不闪屏） ----
+
+    private fun openRootCard(entry: CardEntry) {
+        cardStack.clear()
+        cardStack.addLast(entry)
+        renderTopCard()
+    }
+
+    private fun pushCard(entry: CardEntry) {
+        cardStack.addLast(entry)
+        renderTopCard()
+    }
+
+    private fun replaceTopCard(entry: CardEntry) {
+        if (cardStack.isNotEmpty()) cardStack.removeLast()
+        cardStack.addLast(entry)
+        renderTopCard()
+    }
+
+    private fun popCard() {
+        if (cardStack.size > 1) {
+            cardStack.removeLast()
+            renderTopCard()
+        } else {
+            hideCard()
+        }
+    }
+
+    private fun renderTopCard() {
+        val top = cardStack.lastOrNull() ?: run {
+            hideCard()
+            return
+        }
+        val content = top.build()
+        if (content.sections.isEmpty()) {
+            popCard()
+            return
+        }
+        val titleText = if (cardStack.size > 1) "← ${content.title}" else content.title
+        showCard(titleText, content.sections)
+    }
 
     private fun showCard(title: String, sections: List<SettingSection>) {
         cardTitle.text = title
+        cardTitle.isClickable = cardStack.size > 1
         cardSections = sections
         val adapter = SettingsAdapter(this, sections)
         cardAdapter = adapter
         cardList.adapter = adapter
+        val alreadyVisible = cardPanel.visibility == View.VISIBLE
         // 上一次收起动画可能还在跑，它的 withEndAction 会把卡片设成 GONE，必须先掐掉
         cardPanel.animate().cancel()
         cardPanel.visibility = View.VISIBLE
         cardScrim.visibility = View.VISIBLE
-        cardScrim.bringToFront()
-        cardPanel.bringToFront()
-        // 卡片初始在屏幕外，量到高度后滑上来（GONE 期间 height 是 0，不能在 showCard 之前算）
-        cardPanel.post {
-            if (cardPanel.visibility != View.VISIBLE) return@post
-            cardPanel.translationY = cardPanel.height.toFloat()
-            cardPanel.animate().translationY(0f).setDuration(180L).start()
+        if (!alreadyVisible) {
+            cardScrim.bringToFront()
+            cardPanel.bringToFront()
+            // 卡片初始在屏幕外，量到高度后滑上来（GONE 期间 height 是 0，不能在 showCard 之前算）
+            cardPanel.post {
+                if (cardPanel.visibility != View.VISIBLE) return@post
+                cardPanel.translationY = cardPanel.height.toFloat()
+                cardPanel.animate().translationY(0f).setDuration(180L).start()
+            }
+        } else {
+            cardPanel.translationY = 0f
         }
     }
 
     private fun hideCard() {
+        cardStack.clear()
         if (cardPanel.visibility != View.VISIBLE) return
         cardPanel.animate().cancel()
         cardScrim.visibility = View.GONE

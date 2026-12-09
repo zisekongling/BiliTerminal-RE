@@ -828,6 +828,7 @@ object UiText {
         "经典终端" to R.string.settingtext_settinggroupactivity_033,
         "Material 3" to R.string.ui_style_m3,
         "经典" to R.string.ui_style_classic,
+        "能量" to R.string.ui_style_energy,
         "跟随界面风格" to R.string.menu_style_follow,
         "图标行" to R.string.menu_style_icon,
         "纯文字" to R.string.menu_style_text,

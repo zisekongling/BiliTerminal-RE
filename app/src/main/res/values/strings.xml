@@ -1095,6 +1095,7 @@
     <string name="desc_menu_fixed_hint">此项不可隐藏</string>
     <string name="msg_menu_exit_not_start">「退出」不能设为启动页</string>
     <string name="msg_menu_resume_not_start">「继续播放」不是页面，不能设为启动页</string>
+    <string name="msg_resume_detail_fail">找不到这条视频的详情页，可能是番剧信息没取到，请稍后重试</string>
     <string name="desc_menu_help_title">使用说明（点按展开）</string>
     <string name="desc_menu_help_body">启动页：勾选的那一项就是打开应用后直接进入的页面，点按已启用项即可改选（默认「推荐」）\n点按本说明可展开或收起；2 秒内连续长按两次可把它隐藏\n长按并拖动可调整菜单顺序\n拖入未启用区域可将其移入未启用列表，点按未启用项放回末尾\n推荐、设置、缓存、搜索固定不可隐藏</string>
     <string name="msg_menu_help_hide_hint">再长按一次即可隐藏说明</string>
@@ -3325,11 +3326,33 @@
     <!-- 「完整设置」页与假播放器的按钮设置卡片共用这七个组名（见 player/PlayerSettingsGroups.kt）。 -->
     <string name="setting_player_group_gesture">手势与滑动</string>
     <string name="setting_player_group_defaults">播放默认值</string>
+    <string name="setting_player_group_silent">静音播放</string>
     <string name="setting_player_group_display">画面与显示</string>
     <string name="setting_player_group_decode">渲染与解码</string>
     <string name="setting_player_group_danmaku">弹幕</string>
     <string name="setting_player_group_subtitle">字幕</string>
     <string name="setting_player_group_toolbar">界面按钮</string>
+    <!-- 静音播放（26.12.08）：详情页「静音播放」按钮的配套设置，四条 -->
+    <string name="uitext_mute_play">静音播放</string>
+    <string name="setting_player_mute_mode">静音播放方式</string>
+    <string name="desc_player_mute_mode">无极调音置零：只静本应用，调音滑条随时能拉回来；系统音量置零：连整机媒体音量一起关，离开播放页自动还原</string>
+    <string name="setting_player_mute_mode_gain">无极调音置零</string>
+    <string name="setting_player_mute_mode_system">系统音量置零</string>
+    <string name="setting_player_default_mute">默认静音播放</string>
+    <string name="desc_player_default_mute">每次进入播放页都先静音，适合公共场合</string>
+    <string name="setting_player_speaker_warn">未连耳机外放提醒</string>
+    <string name="desc_player_speaker_warn">没连耳机且未静音时，播视频前先弹窗确认，可选静音播放</string>
+    <string name="dialog_speaker_warn_title">外放提醒</string>
+    <string name="dialog_speaker_warn_message_vol">当前未连接耳机，媒体音量约 %1$d%%，要怎么播放？</string>
+    <string name="dialog_speaker_warn_message">当前未连接耳机且未静音，要怎么播放？</string>
+    <string name="dialog_speaker_warn_mute">静音播放</string>
+    <string name="dialog_speaker_warn_continue">继续播放</string>
+    <string name="dialog_speaker_warn_cancel">取消</string>
+    <string name="msg_speaker_warn_muted_short">已静音播放，按音量键可调节</string>
+    <string name="setting_player_volume_pause">调音时暂停视频</string>
+    <string name="desc_player_volume_pause">打开无极调音面板时先停住画面，收起面板后自动继续播放</string>
+    <string name="setting_player_volume_key_adjust">调音支持按键与数值微调</string>
+    <string name="desc_player_volume_key_adjust">调音面板打开时音量键逐格微调，点面板上的百分比可直接输入数值</string>
     <!-- 可自定义按钮的短名（假播放器设置页的候选列表与槽位用） -->
     <string name="setting_player_btn_lock">锁定</string>
     <string name="setting_player_btn_speed">倍速</string>
@@ -3375,6 +3398,7 @@
     <string name="setting_player_ui_choose_player">选择播放器</string>
     <string name="setting_player_ui_reset">恢复默认布局</string>
     <!-- 卡片标题：点了播放器上哪块地方 -->
+    <string name="setting_player_ui_label_topbar">标题栏</string>
     <string name="setting_player_ui_label_progress">进度条</string>
     <string name="setting_player_ui_label_online">在线人数</string>
     <string name="setting_player_ui_label_blank">播放手势</string>
@@ -3409,14 +3433,17 @@
     <string name="setting_player_ui_region_note_bottom_left">底部这一行整体居中：这几格排在屏幕正中那个播放/暂停键的左边，紧挨着它。</string>
     <string name="setting_player_ui_region_note_bottom_right">底部这一行整体居中：这几格排在屏幕正中那个播放/暂停键的右边，紧挨着它。</string>
     <string name="setting_player_ui_region_desc">%1$s · 第 %2$d 格</string>
-    <string name="setting_player_ui_region_empty">这一列还空着，点下面加一组</string>
+    <string name="setting_player_ui_region_empty">这一列还空着，点下面添加按钮或分组</string>
     <string name="setting_player_ui_group_count">一组按钮（%1$d 个）</string>
     <!-- 26.11.15 统一：收纳格就是一个没加成员的组，行标题与说明都按「一组按钮」来写 -->
     <string name="setting_player_ui_group_empty">一组按钮（0 个 = 收纳格）</string>
     <string name="setting_player_ui_more_desc">没加成员的一组按钮就是收纳格：收的是没摆进布局的按钮，一个都没空着时这一格不显示</string>
+    <string name="setting_player_ui_add_slot">＋ 添加按钮 / 分组</string>
+    <string name="setting_player_ui_add_slot_desc">直接添加单个按钮，或新建一组 / 收纳格</string>
     <string name="setting_player_ui_add_group">＋ 加一组按钮</string>
     <string name="setting_player_ui_add_group_desc">不放按钮就是个收纳格，自动收没摆进布局的按钮</string>
-    <string name="setting_player_ui_add_group_empty">先不放按钮（就是一格收纳格）</string>
+    <string name="setting_player_ui_add_group_empty">新建一组按钮（空着就是收纳格）</string>
+    <string name="setting_player_ui_unpack_group">拆成单个按钮</string>
     <string name="setting_player_ui_may_hide">注意：有些视频里不显示</string>
     <string name="setting_player_ui_region_title">%1$s · %2$d 格</string>
     <!-- 设置页底部卡片（上滑弹出面板）标题栏的关闭按钮 -->
@@ -3568,6 +3595,7 @@
     <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
     <string name="ui_style_m3">Material 3</string>
     <string name="ui_style_classic">经典</string>
+<string name="ui_style_energy">能量</string>
     <string name="setting_index_menu_style">菜单样式</string>
     <string name="desc_setting_index_menu_style">菜单页每一行的样子：跟随时经典为纯文字行、Material 3 为图标行；另有素列、宫格、相切、聚焦四种</string>
     <string name="setting_index_menu_style_keywords">菜单 菜单页 图标 纯文字 素列 宫格 相切 聚焦 行样式 导航样式</string>
@@ -3933,4 +3961,125 @@
     <string name="collection_download_all_audio_busy">正在加入下载队列，请稍候</string>
     <string name="collection_download_all_audio_no_dir">没有可用的下载目录，请先在设置里选择下载位置</string>
     <string name="collection_download_all_audio_result">已加入 %1$d 集，跳过 %2$d 集，失败 %3$d 集</string>
+
+    <!-- 26.12.08 表冠缩放（图片 / 视频，语义对齐 cyq114514/Re-BiliTerminal） -->
+    <string name="setting_crown_image_zoom_name">表冠缩放图片</string>
+    <string name="desc_crown_image_zoom">在看图页旋转表冠放大/缩小当前图片（1x~6.25x，与双指缩放同一个范围）</string>
+    <string name="setting_crown_video_zoom_name">表冠缩放视频</string>
+    <string name="desc_crown_video_zoom">在播放页旋转表冠放大/缩小画面（1x~5x，双击可复位）</string>
+    <string name="setting_crown_image_step_name">表冠缩放灵敏度（图片）</string>
+    <string name="desc_crown_image_step">每一格表冠放大/缩小的倍数。默认 1.15；越接近 1 越细腻，越大越快。填 0 表示用默认值</string>
+    <string name="setting_crown_video_step_name">表冠缩放灵敏度（视频）</string>
+    <string name="desc_crown_video_step">每一格表冠放大/缩小的倍数。默认 1.08；越接近 1 越细腻，越大越快。填 0 表示用默认值</string>
+
+    <!-- 26.12.08 低电量提醒 -->
+    <string name="setting_battery_low_name">低电量提醒</string>
+    <string name="desc_battery_low">电量低于阈值时发一条通知提醒充电；插上电或回到阈值以上后才会再次提醒</string>
+    <string name="setting_battery_low_threshold_name">低电量阈值</string>
+    <string name="desc_battery_low_threshold">电量掉到这个值以下才提醒</string>
+    <string name="battery_low_notify_title">电量低了</string>
+    <string name="battery_low_notify_text">电量剩 %1$d%%，记得充电</string>
+    <string name="battery_low_channel_name">低电量提醒</string>
+    <string name="battery_low_channel_desc">电量掉到设定阈值以下时提醒充电</string>
+    <string name="battery_low_percent_5">5%</string>
+    <string name="battery_low_percent_10">10%</string>
+    <string name="battery_low_percent_15">15%</string>
+    <string name="battery_low_percent_20">20%</string>
+    <string name="battery_low_percent_30">30%</string>
+
+    <!-- 26.12.08 联动按键 -->
+    <string name="setting_key_binding_name">联动按键</string>
+    <string name="desc_key_binding">识别实体按键并绑定返回、主菜单、搜索、刷新等动作，并拦截按键原本的作用（仅软件前台生效）</string>
+    <string name="pagename_key_binding">联动按键</string>
+    <string name="setting_key_binding_enable_name">启用联动按键</string>
+    <string name="key_binding_add_key">添加按键</string>
+    <string name="key_binding_add_desc">点一下后按下一个实体键完成绑定</string>
+    <string name="key_binding_press_hint">请按下要绑定的实体键（按返回键取消）</string>
+    <string name="key_binding_empty">还没有绑定任何按键</string>
+    <string name="key_binding_bound_desc">点一行可以换动作，长按解绑</string>
+    <string name="key_binding_unbind_title">解绑这个键？</string>
+    <string name="key_binding_unknown_key">键码 %1$d</string>
+    <string name="key_binding_already_bound">这个键已经绑定过了，换一个键试试</string>
+    <string name="key_action_back">返回上一级</string>
+    <string name="key_action_menu">打开主菜单</string>
+    <string name="key_action_exit">退出软件</string>
+    <string name="key_action_disguise">进入伪装模式</string>
+    <string name="key_action_search">搜索</string>
+    <string name="key_action_mine">我的</string>
+    <string name="key_action_favorite">收藏夹</string>
+    <string name="key_action_history">历史记录</string>
+    <string name="key_action_watching">稍后再看</string>
+    <string name="key_action_top">返回顶部</string>
+    <string name="key_action_refresh">刷新</string>
+    <string name="key_name_volume_up">音量+</string>
+    <string name="key_name_volume_down">音量-</string>
+    <string name="key_name_headset">耳机键</string>
+    <string name="key_name_menu">菜单键</string>
+    <string name="key_name_back">返回键</string>
+    <string name="key_name_camera">相机键</string>
+    <string name="key_name_f1">F1</string>
+    <string name="key_name_f2">F2</string>
+    <string name="key_name_f3">F3</string>
+    <string name="key_name_f4">F4</string>
+
+    <!-- 26.12.08 快捷短语与低电量转听视频 -->
+    <string name="btn_quick_phrase">快捷短语</string>
+    <string name="dialog_quick_phrase_title">快捷短语</string>
+    <string name="dialog_quick_phrase_manage">管理常用短语</string>
+    <string name="dialog_quick_phrase_add">＋ 添加常用短语</string>
+    <string name="dialog_quick_phrase_add_hint">输入常用短语（最多 32 字）</string>
+    <string name="dialog_quick_phrase_add_confirm">保存</string>
+    <string name="dialog_quick_phrase_reset">恢复默认短语</string>
+    <string name="dialog_quick_phrase_delete_title">删除这条短语？</string>
+    <string name="btn_quick_phrase_delete">删除</string>
+    <string name="msg_quick_phrase_added">已添加常用短语</string>
+    <string name="msg_quick_phrase_duplicate">这条短语已经有了</string>
+    <string name="msg_quick_phrase_limit">最多只能存 %1$d 条短语</string>
+    <string name="msg_quick_phrase_deleted">已删除</string>
+    <string name="msg_quick_phrase_reset">已恢复默认短语</string>
+    <string name="msg_quick_phrase_empty">还没有常用短语，点「管理常用短语」添加</string>
+    <string name="text_player_battery_audio_prompt">电量剩 %1$d%%，切为听视频省电？</string>
+    <string name="btn_battery_switch_audio_only">切换</string>
+    <string name="btn_battery_ignore">忽略</string>
+
+    <!-- 26.12.08 评论区翻译设置（Index-Translate + gRPC 双引擎） -->
+    <string name="pagename_setting_translate">翻译设置</string>
+    <string name="setting_reply_translate_enable">评论区翻译</string>
+    <string name="desc_reply_translate_enable">在评论操作行显示翻译按钮，点击可按需翻译单条评论</string>
+    <string name="setting_translate_entry">翻译设置</string>
+    <string name="desc_translate_entry">配置翻译引擎、语言、模型、指令约束与术语表</string>
+    <string name="setting_translate_group_basic">基础设置</string>
+    <string name="setting_translate_group_advanced">高级参数</string>
+    <string name="setting_translate_engine">翻译引擎</string>
+    <string name="desc_translate_engine">默认使用 Index-Translate（支持自定义参数）；也可切回 B 站评论官方 gRPC 翻译</string>
+    <string name="translate_engine_index">Index-Translate（推荐）</string>
+    <string name="translate_engine_grpc">B 站评论官方翻译（gRPC）</string>
+    <string name="desc_translate_grpc_note">当前使用 B 站评论 gRPC 翻译，仅目标语言生效，且需要 Android 5.0+</string>
+    <string name="setting_translate_target_lang">目标语言</string>
+    <string name="desc_translate_target_lang">点击翻译后输出的目标语种，默认中文</string>
+    <string name="setting_translate_source_lang">源语言</string>
+    <string name="desc_translate_source_lang">评论原文语言，默认自动检测</string>
+    <string name="translate_lang_auto">自动检测</string>
+    <string name="setting_translate_model">翻译模型</string>
+    <string name="desc_translate_model">选择 Index-Translate 模型，35B-A3B 质量最高，9B / 2B 响应更快</string>
+    <string name="setting_translate_instruction">指令约束（instruction）</string>
+    <string name="desc_translate_instruction">可选，支持多行；可加【硬性要求】/【注意】/【软性要求】前缀</string>
+    <string name="setting_translate_glossary">术语表（glossary）</string>
+    <string name="desc_translate_glossary">可选，如 源词:译词，逗号或换行分隔；也支持 JSON 对象</string>
+    <string name="setting_translate_max_tokens">最大输出 Token（max_tokens）</string>
+    <string name="desc_translate_max_tokens">限制单次翻译输出长度（1～32768），默认 4096</string>
+    <string name="setting_translate_temperature">采样温度（temperature）</string>
+    <string name="desc_translate_temperature">控制译文随机性（0.0～2.0），0.0 最稳定，默认 0.0</string>
+    <string name="btn_translate_reset">恢复默认设置</string>
+    <string name="title_translate_reset_confirm">恢复翻译默认设置？</string>
+    <string name="msg_translate_reset_confirm">将重置翻译引擎、语种、模型、指令约束、术语表与采样参数（保留「评论区翻译」总开关）</string>
+    <string name="msg_translate_reset_done">已恢复翻译默认设置</string>
+
+    <!-- 26.12.09 主页面返回退出保护与退后台（反馈 #502） -->
+    <string name="setting_back_double_exit">双击返回退出</string>
+    <string name="desc_back_double_exit">在主页面按返回时需 2 秒内连按两次才离开应用，减少误触退出。\n注：仅对返回键及模拟返回键的右滑生效，部分手表系统自带的窗口右滑返回可能不触发二次确认。</string>
+    <string name="setting_exit_to_background">退出到后台不关闭</string>
+    <string name="desc_exit_to_background">在主页面按返回时退回桌面并保留当前页面，下次打开不重置列表（被系统回收后推荐页仍可点「回到上一批」找回）。需要彻底关闭可在菜单中点「退出」。</string>
+    <string name="msg_back_double_exit">再按一次返回退出应用</string>
+    <string name="msg_back_double_to_background">再按一次返回退到后台</string>
 </resources>

@@ -20,12 +20,15 @@ import android.widget.RadioButton
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ListChooseActivity
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.util.view.SettingsHighlight
 import com.google.android.material.button.MaterialButton
 import androidx.appcompat.widget.SwitchCompat
@@ -251,9 +254,17 @@ class SettingsAdapter(
 
         fun bind(settingSection: SettingSection) {
             val extra = settingSection.extra as? NavExtra ?: return
-            icon.setImageResource(extra.iconRes)
-            title.text = SettingText.resolve(itemView.context, settingSection.name)
-            desc.text = SettingText.resolve(itemView.context, settingSection.desc)
+            val ctx = itemView.context
+            // 统一按当前主题前景色着色（兼容 API 19+，且不污染原 Drawable 的 ConstantState），
+            // 避免播放器按钮等原为视频遮罩设计的纯白图标或无亮色覆盖图标在浅色卡片上发白消失。
+            val tintColor = ThemeAttrs.color(
+                ctx,
+                android.R.attr.colorForeground,
+                ContextCompat.getColor(ctx, R.color.text_primary)
+            )
+            icon.setImageDrawable(ThemeTint.tinted(ctx, extra.iconRes, tintColor))
+            title.text = SettingText.resolve(ctx, settingSection.name)
+            desc.text = SettingText.resolve(ctx, settingSection.desc)
             itemView.setOnClickListener { extra.onClick(it) }
             itemView.setOnLongClickListener { extra.onLongClick?.invoke(it) ?: false }
         }

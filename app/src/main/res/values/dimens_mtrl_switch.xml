@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 开关（MaterialSwitch）的尺寸覆盖。
+
+     库（material 1.12.0）里这几个 dimen 决定轨道、圆钮与对勾的实际大小，
+     直接覆盖数值就能整体缩小，不用换控件类，也不影响「经典」风格用的 SwitchCompat。
+     库默认值：mtrl_switch_track_width 52dp / mtrl_switch_track_height 32dp /
+     mtrl_switch_thumb_size 32dp / mtrl_switch_thumb_icon_size 16dp。
+     四个 drawable（mtrl_switch_track、mtrl_switch_thumb、mtrl_switch_track_decoration）
+     的 android:width/height 都引用这些 dimen，所以一处改、轨道与圆钮同步缩放。
+
+     26.12.07：手表屏只有 300dp 量级，52dp 的轨道吃掉一整行近六分之一宽度，
+     设置项文字被挤得多折一行（用户反馈「缩小 M3 的按钮大小」）。这里收到 40×24，
+     即原尺寸的 0.75 左右，行高仍由 Widget.ReBili.SettingsSwitch 的 minHeight=48dp 兜住。 -->
+<resources>
+    <!-- 库里 mtrl_switch_track_width/height 指向 m3_comp_switch_track_width/height，
+         两个名字一起覆盖，免得将来库改指向时这里静默失效。 -->
+    <dimen name="m3_comp_switch_track_width">40dp</dimen>
+    <dimen name="m3_comp_switch_track_height">24dp</dimen>
+
+    <dimen name="mtrl_switch_track_width">40dp</dimen>
+    <dimen name="mtrl_switch_track_height">24dp</dimen>
+    <dimen name="mtrl_switch_thumb_size">24dp</dimen>
+    <dimen name="mtrl_switch_thumb_icon_size">12dp</dimen>
+</resources>
