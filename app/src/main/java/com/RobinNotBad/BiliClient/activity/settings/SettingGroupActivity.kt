@@ -54,6 +54,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
 import com.RobinNotBad.BiliClient.util.FontDownloader
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -116,6 +117,12 @@ const val GROUP_BANGUMI = "bangumi"
 const val GROUP_RECOMMEND_BLOCK = "recommend_block"
 
 /**
+ * M3 开关轨道/圆点过渡的量级在 200ms 上下，留到 280ms 兜住最长一档，
+ * 又短到用户察觉不出「点了没反应」（反馈 #447）。
+ */
+private const val SWITCH_ANIM_REBUILD_DELAY_MS = 280L
+
+/**
  * 分组设置页：统一使用声明式 SettingSection 列表 + SettingsAdapter 渲染。
  * 各分组的设置项全部以数据驱动，与详情页/评论区/偏好等设置页共用同一套渲染体系。
  */
@@ -124,6 +131,9 @@ class SettingGroupActivity : RefreshListActivity() {
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
     private val sections = ArrayList<SettingSection>()
+
+    /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
+    private var pendingRecreate = false
 
     /**
      * 自定义字体：从内置文件管理器挑一个字体文件。
@@ -489,16 +499,37 @@ class SettingGroupActivity : RefreshListActivity() {
 
     // ---- 节点副作用：落盘由 SettingsAdapter / applyListChooseResult 负责，这里只做联动 ----
 
+    /**
+     * 开关行专用重建（反馈 #447）。
+     *
+     * `recreate()` 会销毁整棵视图树，连 M3 开关自己那 200ms 上下的轨道/圆点过渡一起吞掉，
+     * 用户看到的就是「瞬开瞬关 + 一个白色刷新圈」。推迟到过渡播完再重建。
+     *
+     * 连点保护写在 [pendingRecreate] 上而不是 `removeCallbacks`：两个开关在 280ms 内各点一下时，
+     * 应当只重建一次、按第二次的值渲染；撤销前一次反而会让第一次的重建彻底丢掉。
+     */
+    private fun recreateAfterSwitchAnim() {
+        if (pendingRecreate) return
+        pendingRecreate = true
+        window.decorView.postDelayed({
+            pendingRecreate = false
+            if (!isFinishing && !isDestroyed) {
+                Logu.d("settings", "recreate after switch anim")
+                recreate()
+            }
+        }, SWITCH_ANIM_REBUILD_DELAY_MS)
+    }
+
     private fun onSwitchEffect(node: AppearanceTree.Node, checked: Boolean) {
         when (node.effect) {
             // 开关本身已由 SettingsAdapter 落盘；再走一次门面是为了递增外观版本号，让返回栈里的页面一起重建
             AppearanceTree.Effect.AMBIENT_GLOW -> {
                 AppearanceManager.setAmbientGlow(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             AppearanceTree.Effect.GLASS -> {
                 AppearanceManager.setGlassComponents(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
