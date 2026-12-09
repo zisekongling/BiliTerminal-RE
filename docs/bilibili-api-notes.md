@@ -188,21 +188,30 @@
 
 **批量写接口要带 `x-bili-gaia-vtoken`**（9.16.1 客户端静态分析）：`POST x/v3/fav/resource/batch-deal` 的请求头里有一个人机校验 token（`BiliApiException.mCode == 11211` 时官方客户端会单独处理、不弹通用错误）。这个 token 由风控链路下发，第三方拿不到——所以本项目走 `batch-deal` 时**偶发失败要优先怀疑它**，退路是逐条打 `x/v3/fav/resource/deal`（官方也保留着这条）。单条 `deal` 不需要该头。
 
-## 7. 评论区翻译：gRPC `TranslateReply`（26.10.26 实测）
+## 7. 评论区翻译：Index-Translate（默认）与 gRPC `TranslateReply`（26.12.08 更新）
 
-**结论**：这是目前唯一能“按需翻译单条评论”的接口，游客可用、不需要签名/登录；本项目实现见 `api/ReplyTranslateApi.java`，UI 见 `adapter/ReplyAdapter.kt`（每条评论操作行的「文A」按钮）。
+评论区「文A」按钮已于 26.12.08 重新开放（`ReplyTranslateApi.UI_ENABLED = true`，UI 显隐改由设置页「评论区翻译」`TranslatePrefs.isReplyTranslateEnabled()` 控制，默认开），UI 见 `adapter/ReplyAdapter.kt`（按条懒翻译，点击翻译、再点收起）。目前支持两套免登录引擎，可在「设置 → 内容与浏览 → 评论区设置 → 翻译设置」切换：
+
+### 7.1 Index-Translate（默认引擎，`api/IndexTranslateApi.kt`）
+
+- **接口**：`POST https://index-translate.bilibili.com/v1/chat/completions`（OpenAI Chat Completions 兼容 JSON，HTTPS、免登录、不附带 B 站 Cookie），单测与纯解析覆盖 Prompt 拼装、术语表、`<think>` 剥离与响应解析（`IndexTranslateApiTest.kt`）。
+- **请求载荷**：`model`（`Index-Translate-35B-A3B` / `9B` / `2B`）、`messages`（由目标语言、可选源语言、术语表、指令约束与源文按模板拼装）、`temperature`（0.0～2.0，默认 0.0）、`max_tokens`（1～32768，默认 4096）、`stream: false`、`chat_template_kwargs: {"enable_thinking": false}`。
+- **支持语言**：`TranslatePrefs.LANGUAGES` 共 32 种语种（常用中英日韩置顶，其余与官方脚本对齐），源语言额外支持 `auto`。
+- **与客户端约定**：置顶评论正文仅在 `reply.isTop == true` 时剥离 `[置顶]` 前缀后再送翻；主客户端默认 `readTimeout=16s` 偏短，本客户端通过 `NetWorkUtil.getOkHttpInstance().newBuilder()` 派生 `readTimeout=60s` / `writeTimeout=30s` 的客户端（共享连接池与 Android 4.4 TLS 兼容）。
+
+### 7.2 B 站评论官方 gRPC `TranslateReply`（备选引擎，26.10.26 实测）
+
+**结论**：这是目前 B 站评论协议内唯一能“按需翻译单条评论”的接口，游客可用、不需要签名/登录；本项目实现见 `api/ReplyTranslateApi.java`。
 
 - **调用**：`POST https://grpc.biliapi.net/bilibili.main.community.reply.v1.Reply/TranslateReply`，`content-type: application/grpc`、`te: trailers`、`grpc-accept-encoding: identity`。
 - **请求 protobuf**：`TranslateReplyReq { int64 type=1; int64 oid=2; repeated int64 rpids=3 (packed) }`。`type` 用 `ContentType` 的 typeCode（视频=1、动态=17、专栏=12、音频=14、课程=33…），`oid` 是对应的 aid/动态 id。一次 1~20 条。
 - **响应 protobuf**：`TranslateReplyResp { map<int64, ReplyInfo> translated_replies=1 }`；`ReplyInfo` 里取 `translated_content=17`（`Content`）的 `message=1`。**成功判据只看 `translated_content` 是否有非空文本**。
-- **目标语言**由请求头 `x-bili-locale-bin` 决定（base64 的 `Locale` protobuf）：`Locale { LocaleIds c_locale=1 { language=1; script=2; region=3 }; s_locale=2; ... }`。最小可用只写 `c_locale.language`，实测 en=`CgQKAmVu`、ja=`CgQKAmph`、zh=`CgQKAnpo`。**不发该头必然没有译文**。
+- **目标语言**由请求头 `x-bili-locale-bin` 决定（base64 的 `Locale` protobuf）：`Locale { LocaleIds c_locale=1 { language=1; script=2; region=3 }; s_locale=2; ... }`。最小可用只写 `c_locale.language`，实测 en=`CgQKAmVu`、ja=`CgQKAmph`、zh=`CgQKAnpo`。**不发该头必然没有译文**。切到此引擎时，将「翻译设置」所选目标语种经 `TranslatePrefs.toGrpcLocale()` 映射到 `Locale`（带脚本后缀的语种如 `ukr_cyrl` 自动映射为对应 ISO 语言码）。
 - **gRPC 帧**：1 字节 `0x00` + 4 字节大端长度 + protobuf body。
 - **错误形态**：HTTP 仍是 200。成功时 `grpc-status: 0`/`bili-status-code: 0` 在 trailers；`trailers-only` 业务错误时这两个头直接出现在响应头里（如 `bili-status-code=12002`「当前页面评论功能已关闭」）。OkHttp 4.12 的 `Response.trailers()` 可用，但保险做法是**先查响应头、body 读尽后再 best-effort 查 trailers**。
 - **空 map 不是错误**：评论已经是目标语言、或服务端判定不可译时都会返回空 map；`reply_control.translation_switch`（`ReplyInfo` field 37）只有 0/1/2/3 四态，且翻译成功时恒为 3（SHOW_ORIGIN），没有区分度。
 - **无法预判能否翻译**：REST `/x/v2/reply` 返回的 `translation_switch` 恒为 1（UNSUPPORTED 语义之外的占位），只有带 locale 头的 gRPC `MainList` 才会直接带译文。本项目列表走 REST，所以只能**点按钮时再调** `TranslateReply`。
-- **本仓库的取舍**：按条懒翻译（不预取整页、不批量）、目标语言**固定为简体中文 `zh`**（`ReplyTranslateApi.TARGET_LOCALE`；App 只有中文界面，不跟随系统语言）、不重试、失败只提示一次「翻译失败，请稍后再试」。
 - **实测边界**：`zh` 目标头只验证过「请求被接受、中文源评论返回空译文」（源=目标），**外语评论翻成中文尚未实测**（当时没有可用的外语评论样本）；en/ja 目标头有真实译文。
-- **当前 UI 状态**：入口暂时隐藏（`ReplyTranslateApi.UI_ENABLED = false`，26.10.26），接口实现与单测保留；恢复显示只需把开关改回 `true`。
 - **已知限制**：`grpc.biliapi.net` 只支持 HTTP/2；minSdk 19/20 的旧设备没有 ALPN，OkHttp 协商不出 h2 会直接抛 `IOException`（不会自动降级），UI 侧按普通网络失败提示。
 
 ## 8. 举报
