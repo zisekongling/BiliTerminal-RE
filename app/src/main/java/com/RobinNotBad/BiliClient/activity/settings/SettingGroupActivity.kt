@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
+import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
@@ -62,6 +63,7 @@ import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
@@ -189,6 +191,17 @@ class SettingGroupActivity : RefreshListActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 开屏文字编辑（反馈 #471）。借用写评论页当编辑器：那里有「换行」卡、多行输入与确认按钮，
+     * 而设置页的行内输入框在手表上既敲不出换行、也没有「确定」这个动作。
+     * 回来只需刷新这一行的摘要（描述里的当前文案）。
+     */
+    private val splashTextLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        rebuild(AppearanceTree.GROUP_DETAILS)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -452,6 +465,14 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
             getString(R.string.appearance_background_current_on)
         else getString(R.string.appearance_background_current_off)
+        // 开屏文字这一行不再显示固定的说明，而是「当前文案」压成一行（换行显示为 ⏎），
+        // 用户点进去之前就能确认自己上次写了什么（反馈 #471）
+        AppearanceTree.DynDesc.SPLASH_TEXT -> SplashTextPolicy.displayLine(
+            SharedPreferencesUtil.getString(
+                SettingsKeys.SPLASH_TEXT,
+                getString(R.string.setting_splash_text_default)
+            )
+        )
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
     }
 
@@ -631,6 +652,19 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /** 边距一行两个输入框：which=0 横向、1 纵向。超过 30 不保存（与旧实现一致，另挡掉负数）。 */
+    /**
+     * 启动开屏文字编辑器（反馈 #471）。
+     *
+     * 这一页只是本地编辑器：不请求接口、不读登录态（[WriteReplyActivity] 的登录闸门给这个模式让路），
+     * 确定后由它自己把文字写进 [SettingsKeys.SPLASH_TEXT]，回来重画这一行。
+     */
+    private fun launchSplashTextEditor() {
+        splashTextLauncher.launch(
+            Intent(this, WriteReplyActivity::class.java)
+                .putExtra(WriteReplyActivity.EXTRA_SPLASH_TEXT, true)
+        )
+    }
+
     private fun onPairInput(node: AppearanceTree.Node, which: Int, raw: String) {
         val value = raw.toIntOrNull() ?: return
         if (value !in 0..30) return
@@ -664,6 +698,8 @@ class SettingGroupActivity : RefreshListActivity() {
                     putExtra("group_title", getString(node.title))
                 }
             )
+            // 开屏文字改走写评论页那套编辑器（能换行、有确定），见 launchSplashTextEditor
+            AppearanceTree.Effect.SPLASH_TEXT -> launchSplashTextEditor()
             else -> Unit
         }
     }

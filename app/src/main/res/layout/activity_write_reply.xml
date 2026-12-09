@@ -160,7 +160,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
+                <!-- 发送 / 确定共用一个按钮：开屏文字模式下文案换成「确定」（反馈 #471），
+                     所以给它一个 id，供代码按模式改文案 -->
                 <TextView
+                    android:id="@+id/sendText"
                     android:layout_width="match_parent"
                     android:layout_height="35dp"
                     app:drawableEndCompat="@drawable/arrow_forward"

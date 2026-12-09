@@ -33,7 +33,9 @@ import com.RobinNotBad.BiliClient.util.FeedbackImage
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.TextInsertion
@@ -106,6 +108,16 @@ class WriteReplyActivity : BaseActivity() {
 
         /** 回传的图（uri 字符串数组），交给调用方自己压、自己传。 */
         const val RESULT_NOTE_IMAGES = "note_images"
+
+        /**
+         * 开屏文字编辑模式（反馈 #471）：带这条 extra 就是「设置 → 开屏文字」的编辑器。
+         *
+         * 为什么复用写评论页：手表输入法把回车当「完成」，正文里根本敲不出换行，而设置页的
+         * 行内输入框更不行；这个页面已经有「换行」卡、多行编辑框和发送按钮，等于现成的编辑器。
+         * 这个模式**不发任何请求**（也不需要登录态），只把文字写进
+         * [SettingsKeys.SPLASH_TEXT]，所以登录闸门要给它让路。
+         */
+        const val EXTRA_SPLASH_TEXT = "edit_splash_text"
     }
 
     private lateinit var editText: EditText
@@ -128,6 +140,9 @@ class WriteReplyActivity : BaseActivity() {
 
     /** 追加说明选好的图。这里只挑不传：压缩与上传由详情页统一做，重试链路在那边。 */
     private val noteImages = ArrayList<String>()
+
+    /** 开屏文字编辑模式（反馈 #471）。登录闸门要按它决定放不放行，所以必须在闸门之前读出来。 */
+    private var isSplashText: Boolean = false
 
     private val emoteLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val code = result.resultCode
@@ -201,12 +216,16 @@ class WriteReplyActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_write_reply)
 
-        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+        val intent = intent
+        // 开屏文字编辑器不请求任何接口，也就不需要登录态；这个 extra 必须在登录闸门**之前**读，
+        // 否则未登录用户点进「开屏文字」会被直接踢回上一页（反馈 #471）
+        isSplashText = intent.getBooleanExtra(EXTRA_SPLASH_TEXT, false)
+
+        if (!isSplashText && SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
             MsgUtil.showMsg(UiText.of("还没有登录喵~"))
             finish()
         }
 
-        val intent = intent
         // 追加说明模式：读登录态之后立刻取出来（上面那个 finish 没有 return，onCreate 仍会跑完，
         // 这是历史行为，别在这里顺手改）
         feedbackId = intent.getIntExtra(EXTRA_FEEDBACK_ID, 0)
@@ -223,6 +242,11 @@ class WriteReplyActivity : BaseActivity() {
         imageText = findViewById(R.id.imageText)
         val send = findViewById<MaterialCardView>(R.id.send)
 
+        // 开屏文字模式：换标题/提示/按钮文案，并把与开屏文字无关的卡片收起来。
+        // 放在这里而不是 onCreate 末尾：后面那几段只会在评论/私信/追加说明里把卡片置 GONE，
+        // 没有任何一处会把它们再置回 VISIBLE，所以先收起不会被覆盖。
+        if (isSplashText) setupSplashTextMode()
+
         if (isPrivateMsg) {
             // 复用同一个页面：只换标题与输入提示，发送链路在 sendPrivate 里单独走
             findViewById<TextView>(R.id.pageName).setText(R.string.pagename_write_private)
@@ -236,7 +260,8 @@ class WriteReplyActivity : BaseActivity() {
             TextInsertion.insertNewline(editText)
         }
 
-        if (parentSender != null && parentSender.isNotEmpty()) {
+        // 开屏文字模式不预填「回复 @某某」：这个页面在这里只是编辑器，没有任何被回复的对象
+        if (!isSplashText && parentSender != null && parentSender.isNotEmpty()) {
             // 回复某人本来就该是一条真 @：正文形态与提交参数都由可选功能负责（见 onReplyCompose），
             // 公开构建里没有这套功能，就只留一句普通文字
             editText.setText("回复 @$parentSender :")
@@ -253,6 +278,11 @@ class WriteReplyActivity : BaseActivity() {
             // 追加说明不进评论发送链路：收好内容回传，由详情页提交
             if (isFeedbackNote) {
                 submitFeedbackNote()
+                return@setOnClickListener
+            }
+            // 开屏文字：校验后直接落盘（这一页在这里只是本地编辑器，没有服务端可发）
+            if (isSplashText) {
+                submitSplashText()
                 return@setOnClickListener
             }
             if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
@@ -394,6 +424,79 @@ class WriteReplyActivity : BaseActivity() {
                 imageLauncher.launch(ImagePickerActivity.intent(this))
             }
         }
+    }
+
+    /**
+     * 进入「开屏文字」编辑模式（反馈 #471）。
+     *
+     * 以前这一行是 [com.RobinNotBad.BiliClient.adapter.SettingsAdapter.InputHolder] 的行内输入框：
+     * 手表输入法把回车当「完成」，敲不出换行；行内输入也没有「确定」这个动作，
+     * 加上 [com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity] 的 onInputEffect
+     * 根本没有 SPLASH_TEXT 分支，值只在行内活着、**从来没落盘**。
+     * 现在改成「点一行 → 进这一页编辑 → 确定」：换行卡、多行编辑、校验、落盘都在这里。
+     */
+    private fun setupSplashTextMode() {
+        findViewById<TextView>(R.id.pageName).setText(R.string.pagename_splash_text)
+        editText.hint = getString(R.string.hint_splash_text)
+        findViewById<TextView>(R.id.sendText).setText(R.string.btn_confirm_splash)
+
+        // 过滤器的上限比真规则松一档：换行符不占「字」，若卡在 48，
+        // 「两行各 24 字」会被提前截掉一个字。真正的判定在 submitSplashText（SplashTextPolicy.validate）。
+        editText.filters = arrayOf(
+            InputFilter.LengthFilter(SplashTextPolicy.MAX_LENGTH + SplashTextPolicy.MAX_LINES)
+        )
+
+        // 预填当前值（没存过就是默认文案），光标放到末尾，接着往下写
+        editText.setText(
+            SharedPreferencesUtil.getString(
+                SettingsKeys.SPLASH_TEXT,
+                getString(R.string.setting_splash_text_default)
+            )
+        )
+        editText.setSelection(editText.text.length)
+
+        // 表情 / @ / 图片与开屏文字无关，整块收起（留一个点了没反应的入口比没有更糟）。
+        // 「换行」卡保留：这里正是靠它打换行的唯一入口
+        for (id in intArrayOf(R.id.emote, R.id.at, R.id.image)) {
+            findViewById<android.view.View>(id).visibility = android.view.View.GONE
+        }
+        imageText.visibility = android.view.View.GONE
+        findViewById<android.view.View>(R.id.note_image_row).visibility = android.view.View.GONE
+    }
+
+    /**
+     * 校验并落盘开屏文字，然后关页（反馈 #471）。
+     *
+     * 清空 + 确定 = 恢复默认：手表上想把自定义文案去掉，唯一自然的动作就是把字删光，
+     * 所以空输入按「恢复默认」处理，而不是拒绝并留一句「不能为空」。
+     * 超出上限时**不关页面**，让用户就地删字——关掉再重进等于把刚打的字丢掉。
+     */
+    private fun submitSplashText() {
+        val text = SplashTextPolicy.normalize(editText.text.toString())
+        if (text.isBlank()) {
+            SharedPreferencesUtil.putStringSync(
+                SettingsKeys.SPLASH_TEXT,
+                getString(R.string.setting_splash_text_default)
+            )
+            MsgUtil.showMsg(getString(R.string.msg_splash_text_reset))
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
+        when (SplashTextPolicy.validate(text)) {
+            SplashTextPolicy.Reason.TOO_LONG -> {
+                MsgUtil.showMsg(getString(R.string.msg_splash_text_too_long))
+                return
+            }
+            SplashTextPolicy.Reason.TOO_MANY_LINES -> {
+                MsgUtil.showMsg(getString(R.string.msg_splash_text_too_many_lines))
+                return
+            }
+            null -> Unit
+        }
+        SharedPreferencesUtil.putStringSync(SettingsKeys.SPLASH_TEXT, text)
+        setResult(RESULT_OK)
+        finish()
     }
 
     /**
