@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 M3 开关再收一档到 32×20dp（用户要求「再调小一档」）**：
+  - **改法**：`app/src/main/res/values/dimens_mtrl_switch.xml` 六个 dimen 由 40×24 收到 32×20——`m3_comp_switch_track_width`/`m3_comp_switch_track_height` 与 `mtrl_switch_track_width`/`mtrl_switch_track_height` 均 32dp/20dp，`mtrl_switch_thumb_size` 20dp，`mtrl_switch_thumb_icon_size` 10dp（约为 Material 原值的 0.62 倍，轨道长宽比仍保持 M3 的 1.6）。行高不由开关决定，仍由 `Widget.ReBili.SettingsSwitch` 的 `android:minHeight=@dimen/touch_min` 兜住，所以设置行高度不变。
+  - **不受影响的面**：`values-w300dp/dimens.xml`（可用宽度 ≥300dp 的手机/平板）未动，仍是 Material 原值 52×32；「经典」风格由 `ui/appearance/ClassicSwitchFactory.kt` 换成裸 `SwitchMaterial`，本来就不读这几个 dimen。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 1m 27s**，standard 单测 **428 套件 / 4126 例 / 0 failures / 0 errors**（结果 XML 统计 + `failures="[1-9]\|errors="[1-9]"` 复查；构建时工作区另含其它未提交改动，按现状编译）。aapt2 复核已装 APK 资源表：基准档 `m3_comp_switch_track_width` 32dp / `mtrl_switch_thumb_size` 20dp / `mtrl_switch_thumb_icon_size` 10dp，`(w300dp)` 仍为 52dp / 32dp / 16dp。
+  - **L1（模拟器 Wear AVD `emulator-5554`，466×466 / density 320，Debug 包）**：「设置 → 界面与外观 → 布局与尺寸 → 圆屏适配」开关行截图，按像素实测开关整体 **65×40px（=32.5×20dp，64px 轨道加 1px 抗锯齿边缘）**、圆钮 **40×40px（=20dp）**，与 dimen 目标一致；行高、文字折行与左侧标题排版均未变化。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CP（CP1–CP5）——真机圆屏目视大小与对勾清晰度、点击命中、开关开启态配色、手机/平板原尺寸回归、经典风格不受影响。
 - **26.12.09 缓存页 / 文件夹页极速化改造与 #211 根因修复（反馈 #211，L0 + L1 真机已验）**：
   - **根因定位（设备实测 + 代码排查）**：① `LocalListActivity` 的 `onCreate` / `onResume` 每次都在主线程调 `FileUtil.resolveVideoDownloadDir()`，在缓存根目录建删 `.write_probe` 并改写根目录 `mtime`，直接击穿 `CacheTreeSignature` 导致「关闭自动刷新」几乎 100% 失配重扫；② 无 `MANAGE_EXTERNAL_STORAGE` 的设备上 `ExternalCacheRoots` 枚举 `Android/data/` 100+ 包目录及空扫不可读外部根占总耗时 86%；③ 单遍扫描未复用 `dirNames` 与 `.video_meta.json`，每条视频产生 20～30 次 FUSE stat/open 且 `.video_meta.json` 重复读盘 3 遍；④ 缓存页、文件夹列表页、文件夹内页互不共享内存/落盘索引，且 `FolderPagePrefs.DEFAULT_AUTO_REFRESH` 默认仍为 `true`。
   - **改法**：

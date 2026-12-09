@@ -12,15 +12,18 @@
      设置项文字被挤得多折一行（用户反馈「缩小 M3 的按钮大小」）。这里收到 40×24，
      即原尺寸的 0.75 左右，行高仍由 Widget.ReBili.SettingsSwitch 的 minHeight=48dp 兜住。
      26.12.09 合并：本文件是这几个 dimen 的唯一来源，手机/平板由 values-w300dp/dimens.xml
-     整体还原成 Material 原值；values/dimens.xml 里不再重复定义。 -->
+     整体还原成 Material 原值；values/dimens.xml 里不再重复定义。
+     26.12.09 再收一档：40×24 在圆屏上仍显得壮，按用户要求再小一档到 32×20
+     （圆钮 20dp、对勾 10dp，约为 Material 原值的 0.62 倍），轨道长宽比仍是 M3 的 1.6，
+     行高不受影响（仍由 minHeight 兜住）。 -->
 <resources>
     <!-- 库里 mtrl_switch_track_width/height 指向 m3_comp_switch_track_width/height，
          两个名字一起覆盖，免得将来库改指向时这里静默失效。 -->
-    <dimen name="m3_comp_switch_track_width">40dp</dimen>
-    <dimen name="m3_comp_switch_track_height">24dp</dimen>
+    <dimen name="m3_comp_switch_track_width">32dp</dimen>
+    <dimen name="m3_comp_switch_track_height">20dp</dimen>
 
-    <dimen name="mtrl_switch_track_width">40dp</dimen>
-    <dimen name="mtrl_switch_track_height">24dp</dimen>
-    <dimen name="mtrl_switch_thumb_size">24dp</dimen>
-    <dimen name="mtrl_switch_thumb_icon_size">12dp</dimen>
+    <dimen name="mtrl_switch_track_width">32dp</dimen>
+    <dimen name="mtrl_switch_track_height">20dp</dimen>
+    <dimen name="mtrl_switch_thumb_size">20dp</dimen>
+    <dimen name="mtrl_switch_thumb_icon_size">10dp</dimen>
 </resources>
