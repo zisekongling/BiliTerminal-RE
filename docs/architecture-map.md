@@ -2686,17 +2686,26 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **开关与默认值**：`SettingsKeys.DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"`，读侧统一走 `service/download/DownloadReconnectSettings.isEnabled()`（默认 `true`），设置入口在「缓存与下载 → 下载引擎」组的「使用旧版下载器」下面，并在 `activity/settings/SettingsIndex.kt` 的缓存与下载内联项里挂一条搜索入口。设置项名称直接传已解析的字符串（同 `aria2_enable` 写法），不需要进 `SettingText` 的生成 map——`SettingText.resolve` 只解析 map 里有的字面量（`activity/settings/SettingText.kt:397-401`）。
 - **单测**：`app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadReconnectPolicyTest.kt`（纯 JVM，11 例）覆盖状态码分类、四种非重试返回码、开关关闭 / 次数用尽、退避序列 1/2/4/8 秒与越界取首尾、以及「60 秒能被轮询间隔整除」这条不变量。
 
+### 7.104 「可见区域」与「触摸点」不是同一个坐标空间：`getGlobalVisibleRect` 是窗口坐标、`MotionEvent.rawX` 是屏幕坐标（26.12.09）
 
-### 7.103 下载「断线自动重连」的四个坑：状态文案会被进度上报锁住、断网直连会秒烧完额度、响应码决定值不值得重试、退避睡眠必须切片（26.12.09）
+- **背景**：横划调进度时底部会出现一颗「取消 / 松开取消」胶囊（反馈 #449），手指压上去就取消这次调进度。原判据是 `seek_cancel_hint.getGlobalVisibleRect(rect)` 之后 `rect.contains(rawX, rawY)`——看着毫无问题，实际只有「窗口左上角恰好在屏幕 (0,0)」的设备才碰巧对。用户报的就是「按钮和实际触摸区域不匹配」。
+- **坑 1：两套坐标混着比，整体差一个窗口原点。** `View.getGlobalVisibleRect` 给的是**窗口**坐标（内部走 `getChildVisibleRect`，会把所有祖先的平移 / 缩放 / 旋转矩阵累加进去，但**不含窗口自身在屏幕上的位置**）；`MotionEvent.rawX/rawY` 是**屏幕**坐标。状态栏没被全屏吃掉、挖孔 / 刘海屏窗口被下移、悬浮窗、分屏，都会让两者差一个固定偏移，症状是「压在按钮上不触发、离开按钮反而取消」。正确写法是先取窗口原点再换算：`decorView.getLocationOnScreen(origin)` → `x = rawX - origin[0]`、`y = rawY - origin[1]`，然后才和窗口坐标矩形比。
+- **坑 2：同一件事在别处早就踩过。** `ui/appearance/SegmentedBarStyle.indexAtX` 的命中判定用的是 `event.rawX` 比各格的 `getLocationOnScreen`（屏幕坐标对屏幕坐标），所以一直是对的；写新的命中判定时照它的口径来，别把 `getGlobalVisibleRect` 和 `rawX` 拼在一起。
+- **坑 3：`wrap_content` + 居中 + 会变文案的控件，命中矩形跟着文案跳。** 「取消」（2 字）与「松开取消」（4 字）宽度差约 24dp，命中区随 `setText` 变宽 / 变窄，进出阈值不对称（进去以后要退得更远才恢复），边缘还会因为 `setText` 触发的 `requestLayout` 而滞后一帧。给这类胶囊写死 `android:minWidth`（本案 84dp，两个文案都放得下）+ `android:gravity=center`，让几何全程不动。
+- **坑 4：`android:paddingHorizontal` / `paddingVertical` 是 API 26 属性。** 本项目 `minSdk = 19`，写这两个属性在老设备上会被**静默忽略**，胶囊缩成贴着文字的一条。一律写 `paddingStart/End/Top/Bottom`。
+- **实现**：判定抽成纯函数 `player/PlayerSeekCancelHitPolicy.kt` 的 `contains(left, top, right, bottom, windowOriginX, windowOriginY, screenX, screenY)`（右 / 下取开区间，与可见像素严格一致；宽高 ≤0 表示还没布局，判不命中），调用点 `PlayerActivity.isTouchOnSeekCancelHint`；单测 `app/src/test/java/com/RobinNotBad/BiliClient/player/PlayerSeekCancelHitPolicyTest.kt`（5 例，含窗口原点偏移 32 / 48 的用例）。
 
-- **背景**：单连接下载（`DownloadService.downFileSpeedSingle`）原来一次 IOException 就返回 `ERR_NETWORK`，候选线路只走一遍，网络抖一下整个缓存任务就失败。26.12.09 加了「原地重连续传」：判定逻辑抽成纯函数 `service/download/DownloadReconnectPolicy.kt`（`isRetryableStatus` / `shouldReconnect` / `delayFor`），`downFileSpeedSingle` 变成「尝试 → 判定 → 退避 → 再尝试」的循环，原函数体整体改名为 `singleAttempt` 并多带一个 `SingleAttemptOutcome` 出参回传 HTTP 状态码。
-- **坑 1（最容易漏）：`setDownloadState` 写进去的文案不会被进度上报冲掉，必须自己写回。** `DownloadProgressStore.reportFileProgress`（`service/download/DownloadProgressStore.kt:153-178`）取的是 `downloadProgressMap[id]?.state ?: fallbackState`——**已有 state 优先**，所以循环里写的「正在重连（2/4）」会一直挂在那一行，重连成功、字节继续涨也不变。凡是在重试循环里改过 state 的地方，成功接上后都要显式 `setDownloadState(sectionId, text_download_in_progress)`（`restoreDownloadingState`），否则用户看到的是「一直在重连」而实际已经下完了。
-- **坑 2：断网时不要立刻重试。** 网络断开的那几秒里 `executeGet` 会瞬间失败，4 次额度一秒烧光，退化成「立刻失败」——比不加还差（多了三条错误日志）。正确顺序是先 `NetWorkUtil.isNetworkAvailable(this)`（`util/NetWorkUtil.java:1097`）判一次，没网就进「等网」分支：每秒轮询一次、最多 `OFFLINE_WAIT_MS = 60_000`，期间状态写「网络已断开，等待恢复」，超时才落失败并 `recordFailReason`（`DownloadService.kt:807`，覆盖写，能盖掉 `singleAttempt` 早先写的「文件没下完」）。
-- **坑 3：重试与否看 HTTP 状态码，不看异常类型。** IOException 只说明「这次没下完」，值不值得再试全看有没有拿到响应：`status <= 0`（压根没连上）、`status < 400`（200/206/3xx 但流中途断了）、408、429、5xx 都可重试；403 / 404 / 416 / 400 重试多少次都是同一个结果，直接落失败并保留真实原因。**416 尤其不能重试**——它意味着 Range 起点已经越过文件尾，再发一次只会再 416 一次。
-- **坑 4：退避睡眠要切片，不能一口气 `Thread.sleep`。** 用户按暂停 / 取消时必须一秒内生效，否则「点了暂停没反应 8 秒」。`sleepBeforeReconnect` 按 `minOf(POLL_INTERVAL_MS, 剩余)` 分段睡，每段先判 `isPaused(sectionId)` 与 `started`，命中就提前返回 `PAUSED` / `STOPPED`；`InterruptedException` 统一走 `sleepQuietly` 复位中断位再返回 false，不要把中断标记吃掉。
-- **续传必须复用既有存档，不能 resetFile**：重连时文件里已经有半截数据，`singleAttempt` 原样走 `DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag, file.length())` + `DownloadRangeSpec.headerFor` 那条路，起点就是已下字节数——这也是为什么重连放在 `downFileSpeedSingle` 外层而不是重开一次下载任务。`resumeTag == null` 的旧版引擎分支（`downFileLegacy`）不做重连：它本来就是「失败即删、从头再来」的语义。
-- **开关与默认值**：`SettingsKeys.DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"`，读侧统一走 `service/download/DownloadReconnectSettings.isEnabled()`（默认 `true`），设置入口在「缓存与下载 → 下载引擎」组的「使用旧版下载器」下面，并在 `activity/settings/SettingsIndex.kt` 的缓存与下载内联项里挂一条搜索入口。设置项名称直接传已解析的字符串（同 `aria2_enable` 写法），不需要进 `SettingText` 的生成 map——`SettingText.resolve` 只解析 map 里有的字面量（`activity/settings/SettingText.kt:397-401`）。
-- **单测**：`app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadReconnectPolicyTest.kt`（纯 JVM，11 例）覆盖状态码分类、四种非重试返回码、开关关闭 / 次数用尽、退避序列 1/2/4/8 秒与越界取首尾、以及「60 秒能被轮询间隔整除」这条不变量。
+---
+
+### 7.105 第三方取源别把 404 当「没有数据」：多节点集群里它只说明这一台坏了；单点硬编码则是一死全废（26.12.09）
+
+- **背景**：自动跳过广告片段（SponsorBlock 那套社区标注）原来把根地址写死成 `https://bsbsb.top/api`，服务端换了集群之后那个域名直接 nginx 404，整个功能**静默失效**（§3 那条「失败静默」的设计让症状只剩「怎么不跳了」）。上游 BilibiliSponsorBlock/plugin 早已改成「多节点 + 健康路由」，服务清单是社区的 `https://nkbe.top/bilisponsorblock/servers.v4.json`（`schemaVersion` 4、9 台、`role` ∈ primary / mirror）。
+- **坑 1：404 的语义换了。** 新服务端**没有标注时返回 `200 []`，从不 404**；老实现里那句 `if (code == 404) return emptyList()` 在新集群下的真实含义是「这台机器的 `/api/skipSegments` 路由坏了 / 被前置代理吞了」，当成「没有数据」就会**把能用的节点一起判死**。现在分三级：2xx + 合法 JSON 数组 = 有数据（空数组 = 确实没有）；404 = 这台坏了，换下一台；其余（5xx / 408 / 非 JSON / 网络异常 / 空 body）= 失败可重试。**只有当所有节点都明确说「没有」时才返回空表**，只要出现过一次硬失败就该抛出去让调用方隔几秒重试。
+- **坑 2：清单永远不能只有一个来源。** 目录服务器本身也是社区自建的，会挂、会返回半坏结果。做法是「内置快照 + 运行时拉目录 + 距离上次成功超过 12 小时才更新 + 失败 30 分钟后再试」，并且**解析出的台数少于 3 就整份不采信、退回内置快照**——宁可不用新清单，也不要让「只解析出 1 台」把余下的选择余地砍掉（`SponsorBlockServers.chooseCached`）。
+- **坑 3：退避状态必须能跨进程留下来，全挂时还得继续轮转。** 每台记 `openUntil / backoffLevel / recoverySuccesses`，15 分钟 → 1 小时 → 6 小时 → 24 小时逐级拉长（带 0.9–1.1 抖动，别让全网在同一秒回弹），到期后**连续两次成功**才算恢复。状态存 `SharedPreferences`，否则每次冷启动都先撞一次死节点。若清单里一台健康的都没有，**必须**从「上次试过的那台」之后轮转着试——真正的原因经常是「手机刚才断了几秒网」，让整个功能停一小时是本末倒置。
+- **坑 4：自己写「恢复探测」很容易写出不可达分支。** 本仓库第一版把条件写成 `!isHealthy(address) && isRecoveryProbeDue(address)`——可 `isHealthy` 的定义就是「退避已到期」，两个条件互斥，这段永远不执行，等于白写。恢复期的判据应当是「`backoffLevel > 0`（进过退避）且 `openUntil <= now`（不再被排除）且 `recoverySuccesses` 还没凑够且距上次探测已过 5 分钟」，单测 `SponsorBlockRouterTest.` 里钉住的正是「退避到期后它排在首选之后、其它节点之前」。
+- **坑 5：缓存键用 BVID，别用哈希前缀。** 前缀只是查询手段（服务端因此不知道你在看哪个视频，见 `SponsorBlockApi` 类注释），同一个前缀会撞出**别的视频**的片段；命中后必须按 `videoID` 归位才不会串号。另外**空结果也要缓存**（10 分钟）——「这个视频没人标注」同样是一次有效查询，不缓存的话每进一次视频都要把 9 台节点问一遍。
+- **顺带一条**：这层别挂 `NetWorkUtil` 的主 `OkHttpClient`，那边的 `CookieSaveInterceptor` 会把登录 Cookie 发给第三方；独立客户端、不跟随重定向、单台 9 秒封顶、整次查询 15 秒预算——这是锦上添花的服务，卡住起播是本末倒置。
 
 ---
 

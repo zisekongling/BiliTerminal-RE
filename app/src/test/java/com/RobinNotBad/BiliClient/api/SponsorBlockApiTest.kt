@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.api
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -147,5 +148,62 @@ class SponsorBlockApiTest {
         assertTrue(SponsorBlockApi.fetchSegments("", 1L).isEmpty())
         // 会抛异常的版本也一样：bvid 为空不是「没查到」，不该让调用方去重试
         assertTrue(SponsorBlockApi.fetchSegmentsOrThrow("", 1L).isEmpty())
+    }
+
+    @Test
+    fun `查询键是八位小写十六进制`() {
+        // 实测 BV1koabzUEWh 在新服务端能查到数据，用它锚住"换源后前缀算法没变"
+        val prefix = SponsorBlockApi.hashPrefix("BV1koabzUEWh")
+        assertEquals("d5c239bf", prefix)
+        assertEquals(8, prefix.length)
+        assertTrue(prefix.all { it in "0123456789abcdef" })
+    }
+
+    // ---------- 响应分级（26.12 按新服务端行为重定口径） ----------
+
+    @Test
+    fun `2xx 的合法 JSON 数组算数据空数组也算`() {
+        // 新服务端"这个视频没人标注"就是 200 []，不是 404
+        assertEquals(SponsorBlockApi.ResponseKind.DATA, SponsorBlockApi.classify(200, "[]"))
+        assertEquals(
+            SponsorBlockApi.ResponseKind.DATA,
+            SponsorBlockApi.classify(200, """[{"videoID":"BV1GJ411x7h7","segments":[]}]""")
+        )
+    }
+
+    @Test
+    fun `404 说明这台节点坏了不是没有标注`() {
+        assertEquals(SponsorBlockApi.ResponseKind.NOT_FOUND, SponsorBlockApi.classify(404, "<html>404 Not Found</html>"))
+        assertEquals(SponsorBlockApi.ResponseKind.NOT_FOUND, SponsorBlockApi.classify(404, ""))
+        assertEquals(SponsorBlockApi.ResponseKind.NOT_FOUND, SponsorBlockApi.classify(404, null))
+    }
+
+    @Test
+    fun `其余状态码与坏响应体都算失败`() {
+        val kinds = listOf(
+            SponsorBlockApi.classify(500, "[]"),
+            SponsorBlockApi.classify(502, "<html>Bad Gateway</html>"),
+            SponsorBlockApi.classify(503, null),
+            SponsorBlockApi.classify(408, "[]"),
+            SponsorBlockApi.classify(301, "[]"),
+            SponsorBlockApi.classify(200, null),
+            SponsorBlockApi.classify(200, ""),
+            SponsorBlockApi.classify(200, "   "),
+            // 200 但 body 是 HTML：说明节点被反代换掉了，不能当成"没有标注"
+            SponsorBlockApi.classify(200, "<html>200 but hijacked</html>"),
+            SponsorBlockApi.classify(200, """{"error":"nope"}"""),
+            SponsorBlockApi.classify(200, "null"),
+        )
+        for (kind in kinds) assertEquals(SponsorBlockApi.ResponseKind.FAILURE, kind)
+    }
+
+    @Test
+    fun `isJsonArray 只认合法数组`() {
+        assertTrue(SponsorBlockApi.isJsonArray("[]"))
+        assertTrue(SponsorBlockApi.isJsonArray("""[{"videoID":"BV1GJ411x7h7","segments":[]}]"""))
+        assertFalse(SponsorBlockApi.isJsonArray(""))
+        assertFalse(SponsorBlockApi.isJsonArray("<html></html>"))
+        assertFalse(SponsorBlockApi.isJsonArray("""{"videoID":"BV1GJ411x7h7"}"""))
+        assertFalse(SponsorBlockApi.isJsonArray("null"))
     }
 }

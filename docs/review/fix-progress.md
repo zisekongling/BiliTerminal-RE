@@ -18,6 +18,36 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 空降助手（SponsorBlock）取源换到上游现行多节点集群：单域名一死全废的问题修掉（用户需求，L0 已验）**：
+  - **现象**：用户报「小电视空降助手死了」。本仓库把根地址写死成 `https://bsbsb.top/api`，该域名现在 nginx 直接 404，而 `fetchSegmentsOrThrow` 又把 404 当「没人标注」静默返回空表——功能于是**无声失效**：播放页从「跳广告」退化成什么也不做，日志里一行都不报。
+  - **根因（两条）**：
+    - **单一硬编码源**：上游社区那套服务早就换成 9 台节点的集群，对外目录是 `https://nkbe.top/bilisponsorblock/servers.v4.json`，我们粘死在一台已下线的机器上。
+    - **404 的语义变了**：新服务端没有标注时返回 `200 []`，从不 404。老代码那句 `if (code == 404) return emptyList()` 在新集群下的真实含义是「这台机器坏了」，等于**把坏节点当成没有数据**。
+  - **口径（用户 26.12.09 拍板，三选卡片）**：节点清单 = 内置快照 + 运行时拉社区目录更新（`builtin_plus_remote`）；不加设置入口、全自动选台与重试（`auto_only`）；哈希前缀保持 8 位（`keep8`）。
+  - **改法**：
+    - `app/src/main/java/com/RobinNotBad/BiliClient/api/SponsorBlockApi.kt` 重写：删 `BASE_URL`；`HASH_PREFIX_LENGTH = 8`、`TOTAL_BUDGET_MS = 15_000L`、`MAX_ATTEMPTS = SponsorBlockRouter.DEFAULT_MAX_ATTEMPTS`；新增 `classify(code, body)` 把响应分成 `DATA / NOT_FOUND / FAILURE`（2xx 且是合法 JSON 数组才算 DATA；404 记 NOT_FOUND 但同时算这台坏了；5xx / 408 / 非 JSON 的 2xx / 重定向 / 网络异常都是 FAILURE）；保留独立 `OkHttpClient`（connect 6s / read 8s / callTimeout 9s，不跟随重定向），**不挂 `NetWorkUtil` 的 Cookie 拦截器**——绝不把登录 Cookie 发给第三方。
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/api/SponsorBlockServers.kt`：`BUILT_IN` 9 台快照 + `refreshNow()` 拉社区目录（成功 12 小时内不再拉，失败 30 分钟后重试）；`parseCatalog` 兼容五种 JSON 形状，`normalizeServerUrl` 只放行 https 且不带凭据 / query / fragment；解析出的台数**少于 3 台就整份不采信**，宁可退回内置快照。
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/api/SponsorBlockRouter.kt`：按健康度排候选——首选上次成功那台，其余健康节点依次补位，退避到期的节点每 5 分钟探测一次、连续成功 2 次才恢复；失败按 15 分钟 / 1 小时 / 6 小时 / 24 小时逐级退避（带 0.9–1.1 抖动）；**全部节点都不可用时也从上次坏的那台之后轮转**，不直接放弃；状态存 SharedPreferences 跨进程留着，冷启动不必先撞死节点。
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/api/SponsorBlockSegmentCache.kt`：按 BVID 缓存 10 分钟（64 条 LRU），**空结果也缓存**——「这个视频确实没人标注」是有效答案，别每次进页面重查。
+    - `app/src/main/java/com/RobinNotBad/BiliClient/util/SettingsKeys.kt` 加 4 个键（`…_SERVERS_CACHE` / `…_SERVERS_CHECKED_AT` / `…_SERVERS_UPDATED_AT` / `…_ROUTER_STATE`）。
+  - **不改的地方**：跳过策略、类别三档、进度条标记、忽略集、详情页胶囊一行未动；调用方仍走 `fetchSegmentsOrThrow`——只有**所有尝试都失败**才抛异常，播放页原有的 15 秒冷却重试照旧。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL**（standard / coexist 两个 flavor 的 debug 包都出）；standard 单测 **433 套件 / 4602 例 / 0 failures / 0 errors / 0 skipped**，其中新增 `SponsorBlockRouterTest` 10 例、`SponsorBlockSegmentCacheTest` 5 例、`SponsorBlockServersTest` 13 例，`SponsorBlockApiTest` 扩到 14 例。
+  - **实测过的线上事实**：旧域名 `bsbsb.top` 现已 nginx 404；`servers.v4.json` 里 9 台全部可用；`BV1koabzUEWh` 的 8 位前缀 `d5c239bf` 有 1 条标注，`BV1GJ411x7h7`（`d5c2bf68`）返回 `200 []`。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CW——真机上「有标注的视频能跳」「没有标注的不再报错」「断网时能看到重试」三件事只能人看。
+  - **文档**：`docs/architecture-map.md` §7.105（404 语义 / 清单多来源 / 退避持久化 / 恢复探测不可达 / 缓存键用 BVID 五个坑）与 `docs/FEATURES.md:1133` 的数据源措辞已同步。
+- **26.12.09 横划调进度的「取消」胶囊：命中区改成与可见区域严格一致（用户反馈，L0 已验）**：
+  - **现象**：用户报「滑动调整进度的取消&松开取消的按钮和实际触摸区域不匹配」。这颗胶囊只在**横划调进度**（`handleSwipeSeekTouch`）时出现，压上去就取消这次调进度、进度回起点。
+  - **根因（两条）**：
+    - **坐标系混用**：胶囊矩形取自 `seek_cancel_hint.getGlobalVisibleRect(...)`，那是**窗口坐标**；判定却拿 `MotionEvent.rawX / rawY`（**屏幕坐标**）直接比。只有「窗口左上角恰好在屏幕 (0,0)」的设备才碰巧对——状态栏没被全屏吃掉、挖孔 / 刘海屏窗口被下移、悬浮窗、分屏时整体差一个固定偏移，症状就是**压在按钮上不触发、离开按钮反而进入取消态**。仓库既有的命中判定本来是同一口径（`ui/appearance/SegmentedBarStyle.indexAtX` 用 `event.rawX` 比 `getLocationOnScreen`），这处是唯一混着比的。
+    - **命中矩形随文案跳动**：胶囊是 `wrap_content` + `layout_centerHorizontal`，文案在「取消」（2 字）与「松开取消」（4 字）之间切换，宽度约 52dp ↔ 76dp，进出阈值不对称（进入后要退得更远才恢复），边缘来回抖；`setText` 触发的 `requestLayout` 还会让紧随其后的那次 MOVE 读到旧矩形。
+  - **改法**：
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/player/PlayerSeekCancelHitPolicy.kt`（`object`，纯函数）：`contains(left, top, right, bottom, windowOriginX, windowOriginY, screenX, screenY)`——先把屏幕坐标减掉窗口原点再比，右 / 下取开区间（与画出来的像素严格一致）；宽高 ≤ 0（刚 `VISIBLE`、还没布局）直接判不命中。刻意不收 `android.graphics.Rect` 作参数，为的是纯 JVM 单测能构造。
+    - `app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt`：`updateSwipeSeekCancelState` 的第三条判据改为调用新增的 `isTouchOnSeekCancelHint(rawX, rawY)`，后者用 `window.decorView.getLocationOnScreen(...)` 取窗口原点再交给策略类；`swipeSeekCancelRect` 的注释写明它是**窗口**坐标。
+    - `app/src/main/res/layout/activity_player.xml`：胶囊加 `android:minWidth="84dp"` + `gravity="center"` + `maxLines="1"`，两个文案都放得下、几何全程不动；`paddingHorizontal / paddingVertical`（**API 26** 属性）拆成 `paddingStart / paddingEnd / paddingTop / paddingBottom`——本项目 `minSdk = 19`，老设备上原属性会被静默忽略。
+  - **不改的地方**：横划调进度的其它行为一行未动——触发阈值、`swipeSeekActive`、进度条拖动与点按、`cancelSwipeSeekIfActive` 的收尾路径都保持原样；胶囊仍然只在横划时出现。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` → **BUILD SUCCESSFUL**（standard / coexist 两个 flavor 的 debug 包都出）；standard 单测 **430 套件 / 4569 例 / 0 failures / 0 errors / 0 skipped**，其中新增 `PlayerSeekCancelHitPolicyTest` **5 例全绿**（中心命中、可见四角内侧命中、可见区外不命中、窗口原点偏移 32 / 48 时按屏幕坐标正确换算、未布局的零尺寸矩形不命中）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CV（CV1–CV4）——真机上压上胶囊是否立刻变「松开取消」、压空白是否不误判、松开是否回起点、胶囊宽度是否不再随文案跳。手感只能人判，本轮没上模拟器硬试。
+  - **文档**：`docs/architecture-map.md` §7.104（窗口坐标 vs 屏幕坐标、`wrap_content` 变文案、`paddingHorizontal` 是 API 26 四个坑）与 `docs/review/l2-pending.md` §CV 已同步。
 - **26.12.09 缓存下载加「断线自动重连 + 自动重试」，网络抖一下不再整任务失败（用户需求，L0 已验）**：
   - **现象**：用户提需求「增加缓存下载的稳定性：通过中断自动重连和自动重试的功能」。当时单连接下载（`DownloadService.downFileSpeedSingle`）一次 `IOException` 就返回 `ERR_NETWORK`，候选线路循环（`downFile`）只走一遍且只对 `ERR_NETWORK` 换线，所以网络抖动、CDN 短暂 5xx、连接超时、流传到一半断开，都会让整段缓存直接落失败态，用户得手动重试。
   - **口径（用户 26.12.09 拍板）**：断网时**等网络恢复**（最多 60 秒）而不是立刻放弃；只做**文件级原地续传**重连，不做「任务级重新取流重排」；设置里加**开关，默认开**。

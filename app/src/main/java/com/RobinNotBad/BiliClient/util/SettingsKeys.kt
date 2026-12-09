@@ -605,6 +605,26 @@ object SettingsKeys {
      */
     const val PLAYER_SPONSOR_BLOCK_IGNORE_INDEX = "player_sponsor_block_ignore_index"
     /**
+     * 空降助手节点清单的本地缓存：换行分隔的根地址（形如 https://bsb.prts.cc，不带尾部斜杠）。
+     * 来源是社区目录 servers.v4.json + 内置快照的合并结果，读写见 `api/SponsorBlockServers.kt`。
+     * 值是空串或缺失时回落到内置快照，所以这个键坏了也不会让功能失效。
+     */
+    const val PLAYER_SPONSOR_BLOCK_SERVERS_CACHE = "player_sponsor_block_servers_cache"
+    /**
+     * 上次**尝试**拉社区目录的时间（毫秒）。成功与失败都记，用来做 12 小时 / 30 分钟的节流判断。
+     */
+    const val PLAYER_SPONSOR_BLOCK_SERVERS_CHECKED_AT = "player_sponsor_block_servers_checked_at"
+    /**
+     * 上次**成功**更新节点清单的时间（毫秒）。只用于日志与排查，不参与节流。
+     */
+    const val PLAYER_SPONSOR_BLOCK_SERVERS_UPDATED_AT = "player_sponsor_block_servers_updated_at"
+    /**
+     * 节点健康状态的持久化（JSON，结构见 `api/SponsorBlockRouter.kt` 的 exportState）。
+     * 跨进程保留「哪台在退避、退避到什么时候」，冷启动时不必先撞一次死节点。
+     * 解析失败会被当成空状态，不会阻断查询。
+     */
+    const val PLAYER_SPONSOR_BLOCK_ROUTER_STATE = "player_sponsor_block_router_state"
+    /**
      * 长按后上下划切换上一条/下一条视频，默认开。判据见 `player/LongPressSwitchPolicy.kt`。
      */
     const val PLAYER_LONGPRESS_SWITCH = "player_longpress_switch"
