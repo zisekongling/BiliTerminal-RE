@@ -31,6 +31,8 @@ import com.RobinNotBad.BiliClient.util.IslandSnapshot
 import com.RobinNotBad.BiliClient.util.IslandState
 import com.RobinNotBad.BiliClient.util.IslandStatus
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
+import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TimeUtil
@@ -206,12 +208,13 @@ object TopbarIsland {
                     running = false
                     return
                 }
+                var nextDelay = TICK_MS
                 try {
-                    render()
+                    nextDelay = render()
                 } catch (e: Throwable) {
                     Logu.e(TAG, "灵动岛渲染失败：${e.message}")
                 }
-                handler.postDelayed(this, TICK_MS)
+                handler.postDelayed(this, nextDelay)
             }
         }
 
@@ -358,19 +361,22 @@ object TopbarIsland {
             if (clock.isAttachedToWindow) clock.startTick() else clock.stopTick()
         }
 
-        private fun render() {
+        private fun render(): Long {
             // 屏幕不可见（锁屏 / 被全屏页盖住）时不渲染：省电，也避免在看不见的地方跑动画。
             // 页面级不可见（onStop）由 BaseActivity 直接 detach，比这里更彻底。
             if (!activity.window.decorView.isShown) {
                 stopRhythm()
                 // 恢复可见时强制重建图标并重启呼吸（applyState 只在图标变化时调 applyRhythm）。
                 lastIconKey = null
-                return
+                return IslandTickPolicy.PLAYING_TICK_MS
             }
 
             val now = SystemClock.uptimeMillis()
             val snapshot = IslandStatus.read(activity)
             filters = readFilters()
+            val rotateMs = IslandPolicy.rotateMsOf(
+                SharedPreferencesUtil.getString(SettingsKeys.ISLAND_ROTATE, "0")
+            )
             val decision = IslandPolicy.decide(
                 IslandInput(
                     nowMs = now,
@@ -381,14 +387,21 @@ object TopbarIsland {
                     filters = filters,
                     showBase = showBase,
                     phaseStartMs = phaseStart,
-                    rotateMs = IslandPolicy.rotateMsOf(
-                        SharedPreferencesUtil.getString(SettingsKeys.ISLAND_ROTATE, "0")
-                    )
+                    rotateMs = rotateMs
                 )
             )
             showBase = decision.showBase
             phaseStart = decision.phaseStartMs
             applyState(decision.state, snapshot)
+            return IslandTickPolicy.nextTickDelayMs(
+                state = decision.state,
+                hasBurst = snapshot.burst != null || snapshot.unreadBurst,
+                downloading = snapshot.downloading && filters.downloading,
+                charging = snapshot.charging,
+                rotateMs = rotateMs,
+                powerSave = PowerSaveManager.isEnabled(),
+                nowWallMs = System.currentTimeMillis()
+            )
         }
 
         /**
@@ -432,11 +445,15 @@ object TopbarIsland {
                 iconBlinkOn = true
                 applyRhythm(state)
             }
-            // 充电时闪电像充电宝指示灯一样慢闪：亮 1 秒、暗 1 秒交替（只在有图标时）。
+            // 充电时闪电像充电宝指示灯一样慢闪：亮 1 秒、暗 1 秒交替（只在有图标且非省电模式时）。
             if (state == IslandState.BATTERY && snapshot.charging) {
-                if (!iconChanged) iconBlinkOn = !iconBlinkOn
-                clock.compoundDrawablesRelative.firstOrNull()?.alpha = if (iconBlinkOn) 255 else 110
-                clock.invalidate()
+                if (PowerSaveManager.isEnabled()) {
+                    clock.compoundDrawablesRelative.firstOrNull()?.alpha = 255
+                } else {
+                    if (!iconChanged) iconBlinkOn = !iconBlinkOn
+                    clock.compoundDrawablesRelative.firstOrNull()?.alpha = if (iconBlinkOn) 255 else 110
+                    clock.invalidate()
+                }
             }
 
             if (state != lastState) {
@@ -484,13 +501,26 @@ object TopbarIsland {
             stopRhythm()
             if (state != IslandState.PLAYING) return
             val icon = clock.compoundDrawablesRelative.firstOrNull() ?: return
+            if (!PowerSavePolicy.allowIslandRhythm(PowerSaveManager.isEnabled())) {
+                icon.alpha = 255
+                clock.invalidate()
+                return
+            }
+            var lastDrawAt = -1L
+            var lastAlpha = -1
             breath = ValueAnimator.ofFloat(0.55f, 1f).apply {
                 duration = 900L
                 repeatMode = ValueAnimator.REVERSE
                 repeatCount = ValueAnimator.INFINITE
                 addUpdateListener {
-                    icon.alpha = ((it.animatedValue as Float) * 255).toInt()
-                    clock.invalidate()
+                    val alpha = ((it.animatedValue as Float) * 255).toInt()
+                    val now = SystemClock.uptimeMillis()
+                    if (IslandTickPolicy.shouldDrawBreathFrame(now, lastDrawAt, alpha, lastAlpha)) {
+                        lastDrawAt = now
+                        lastAlpha = alpha
+                        icon.alpha = alpha
+                        clock.invalidate()
+                    }
                 }
                 start()
             }

@@ -4062,4 +4062,18 @@
     <!-- 反馈 #452：玩具页右划返回单独一个开关，与上面「禁用返回键」分开。 -->
     <string name="setting_toy_no_swipe">玩具页禁用右划返回</string>
     <string name="desc_toy_no_swipe">只对内置玩具页生效，页面内滑动不受影响；没有内置玩具页时这条不起作用。</string>
+
+    <!-- 26.12.09 手表端功耗优化：省电模式 / 弹幕帧率 / 后台自动转听视频 -->
+    <string name="setting_power_save_mode">省电模式</string>
+    <string name="desc_power_save_mode">开启后将关闭跑马灯与灵动岛动效、压低弹幕帧率与行数并收紧播放缓冲，显著延长手表续航（与高性能模式互斥）</string>
+    <string name="msg_power_save_enabled">已开启省电模式</string>
+    <string name="msg_power_save_disabled">已关闭省电模式</string>
+    <string name="setting_player_danmaku_fps">弹幕刷新帧率</string>
+    <string name="desc_player_danmaku_fps">自动：普通/低配手表 30fps，高性能模式 60fps，省电模式 24fps；降帧可明显降低看视频时的功耗与发热（改完下次进播放页生效）</string>
+    <string name="danmaku_fps_auto">自动（推荐）</string>
+    <string name="danmaku_fps_60">60 fps（流畅）</string>
+    <string name="danmaku_fps_30">30 fps（均衡）</string>
+    <string name="danmaku_fps_24">24 fps（省电）</string>
+    <string name="setting_player_bg_auto_audio">后台播放自动转听视频</string>
+    <string name="desc_setting_player_bg_auto_audio">开启「后台/熄屏继续播放」后，切后台或熄屏时自动切为纯音频播放以大幅省电，回到前台自动恢复画面（切换时会有短暂停顿）</string>
 </resources>

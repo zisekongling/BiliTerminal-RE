@@ -4,6 +4,9 @@ import android.content.Context
 import android.text.TextUtils
 import android.util.AttributeSet
 import androidx.appcompat.widget.AppCompatTextView
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
+import com.RobinNotBad.BiliClient.util.PowerSavePolicy
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 // 基类用 AppCompatTextView 而不是原生 TextView：布局里给跑马灯标题加的图标走
@@ -39,7 +42,11 @@ class MarqueeTextView @JvmOverloads constructor(
 
     fun setMarquee() {
         if (!isInEditMode) {
-            if (SharedPreferencesUtil.getBoolean("marquee_enable", true)) {
+            val allow = PowerSavePolicy.allowMarquee(
+                SharedPreferencesUtil.getBoolean(SettingsKeys.MARQUEE_ENABLE, true),
+                PowerSaveManager.isEnabled()
+            )
+            if (allow) {
                 isSelected = true
                 ellipsize = TextUtils.TruncateAt.MARQUEE
                 setSingleLine()
@@ -47,6 +54,7 @@ class MarqueeTextView @JvmOverloads constructor(
                 isFocusable = true
                 isFocusableInTouchMode = true
             } else {
+                isSelected = false
                 ellipsize = TextUtils.TruncateAt.END
                 setSingleLine()
             }

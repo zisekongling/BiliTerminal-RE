@@ -914,7 +914,11 @@ object TerminalDialog {
          * <p>高度预算也受益：[measureParts] 里量到的就是一行的高度，长标题不再吃掉列表的空间。
          */
         private fun applyTitleMarquee(view: TextView) {
-            if (!SharedPreferencesUtil.getBoolean(SettingsKeys.DIALOG_TITLE_MARQUEE, true)) return
+            val allow = PowerSavePolicy.allowMarquee(
+                SharedPreferencesUtil.getBoolean(SettingsKeys.DIALOG_TITLE_MARQUEE, true),
+                PowerSaveManager.isEnabled()
+            )
+            if (!allow) return
             view.maxLines = 1
             view.ellipsize = TextUtils.TruncateAt.MARQUEE
             view.marqueeRepeatLimit = -1

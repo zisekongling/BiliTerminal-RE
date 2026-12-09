@@ -395,6 +395,11 @@ object SettingsIndex {
             text(R.string.settingtext_settingsindex_033)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_060)) }
         list += Entry(
+            text(R.string.setting_power_save_mode),
+            text(R.string.desc_power_save_mode),
+            "省电 功耗 续航 省电模式 电池"
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_power_save_mode)) }
+        list += Entry(
             text(R.string.settingtext_settinggroupactivity_062),
             text(R.string.settingtext_settingsindex_034)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_062)) }

@@ -782,6 +782,18 @@ object SettingsKeys {
      */
     const val DEV_AGENT_MODE = "dev_agent_mode"
 
+    /** 切换后台且开启后台播放时自动转为纯音频（省电，回前台恢复画面），默认 false。 */
+    const val PLAYER_BG_AUTO_AUDIO = "player_bg_auto_audio"
+
+    /** 弹幕刷新帧率模式（auto / 60 / 30 / 24），见 `player/DanmakuRenderPolicy`。 */
+    const val PLAYER_DANMAKU_FPS = "player_danmaku_fps"
+
+    /**
+     * 省电模式总开关（默认 false，与高性能模式互斥）。
+     * 开启后会关闭跑马灯与灵动岛动效、压低弹幕帧率/行数与播放缓冲。
+     */
+    const val POWER_SAVE_MODE = "power_save_mode"
+
     /** Agent 模式下是否把日志与 HTTP trace 落盘（默认开）。落盘位置见 `Logu.getLogDir()`。 */
     const val DEV_LOG_FILE = "dev_log_file"
 }

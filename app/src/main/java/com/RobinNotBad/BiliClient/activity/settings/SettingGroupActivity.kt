@@ -61,6 +61,7 @@ import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
@@ -1226,6 +1227,22 @@ class SettingGroupActivity : RefreshListActivity() {
                     else R.string.msg_settinggroupactivity_008
                 )
             )
+            if (isChecked) recyclerView.post { rebuild("lab") }
+        }
+        switch(
+            getString(R.string.setting_power_save_mode),
+            getString(R.string.desc_power_save_mode),
+            SettingsKeys.POWER_SAVE_MODE,
+            false
+        ) { isChecked ->
+            PowerSaveManager.setEnabled(isChecked)
+            MsgUtil.showMsg(
+                getString(
+                    if (isChecked) R.string.msg_power_save_enabled
+                    else R.string.msg_power_save_disabled
+                )
+            )
+            if (isChecked) recyclerView.post { rebuild("lab") }
         }
 
         title("推荐")
