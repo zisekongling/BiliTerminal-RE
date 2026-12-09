@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TimeUtil
@@ -38,7 +39,7 @@ class HistoryVideoCardAdapter(
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VideoCardHolder {
-        val view = LayoutInflater.from(context).inflate(R.layout.cell_video_list, parent, false)
+        val view = VideoCardLayouts.inflateCard(LayoutInflater.from(context), parent)
         return VideoCardHolder(view)
     }
 

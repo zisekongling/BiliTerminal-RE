@@ -6,17 +6,21 @@
     android:id="@+id/msg_layout">
 
     <!-- 昵称 + 时间（反馈 #267）。做成一行是为了不改变下面各气泡的排版；
-         时间默认 GONE，时间戳缺失时保持隐藏（见 adapter/message/PrivateMsgAdapter.kt）。 -->
+         时间默认 GONE，时间戳缺失时保持隐藏（见 adapter/message/PrivateMsgAdapter.kt）。
+         反馈 #490 起这一行改满宽：昵称吃满剩余宽度（weight=1）才不会把长名字挤出屏幕，
+         时间仍贴行尾；省号的宽度不够时昵称走 MarqueeTextView 跑马灯，
+         关掉「私信名字跑马灯」后回落省略号（接线在 PrivateMsgAdapter）。 -->
     <LinearLayout
         android:layout_height="wrap_content"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:layout_marginHorizontal="6dp">
 
-        <TextView
+        <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:layout_height="wrap_content"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
             android:textSize="11sp"
             android:maxLines="1"
             android:ellipsize="end"

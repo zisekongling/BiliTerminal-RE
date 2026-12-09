@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DurationText
@@ -405,7 +406,7 @@ class CollectionInfoActivity : RefreshListActivity() {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_collection_info, parent, false)
                 CollectionInfoHolder(view)
             } else {
-                val view = LayoutInflater.from(context).inflate(R.layout.cell_video_list, parent, false)
+                val view = VideoCardLayouts.inflateCard(LayoutInflater.from(context), parent)
                 VideoCardHolder(view)
             }
         }
@@ -564,7 +565,7 @@ class CollectionInfoActivity : RefreshListActivity() {
                     CollectionInfoHolder(view)
                 }
                 0 -> {
-                    val view = LayoutInflater.from(context).inflate(R.layout.cell_video_list, parent, false)
+                    val view = VideoCardLayouts.inflateCard(LayoutInflater.from(context), parent)
                     VideoCardHolder(view)
                 }
                 else -> SectionHolder(TextView(context))

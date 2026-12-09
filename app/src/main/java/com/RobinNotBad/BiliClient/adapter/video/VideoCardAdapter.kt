@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -176,7 +177,7 @@ class VideoCardAdapter(
         return if (viewType == TYPE_TOP_ROW)
             TopRowHolder(inflater.inflate(R.layout.cell_restore_batch, parent, false))
         else
-            VideoCardHolder(inflater.inflate(R.layout.cell_video_list, parent, false))
+            VideoCardHolder(VideoCardLayouts.inflateCard(inflater, parent))
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {

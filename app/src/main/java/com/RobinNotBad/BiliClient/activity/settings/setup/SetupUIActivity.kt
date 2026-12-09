@@ -29,9 +29,16 @@ class SetupUIActivity : BaseActivity() {
         uiScaleInput.setText(SharedPreferencesUtil.getFloat("dpi", 1.0F).toString())
 
         uiPaddingH = findViewById(R.id.ui_padding_horizontal)
-        uiPaddingH.setText(SharedPreferencesUtil.getInt("paddingH_percent", 0).toString())
+        uiPaddingH.setText(SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0).toString())
         uiPaddingV = findViewById(R.id.ui_padding_vertical)
-        uiPaddingV.setText(SharedPreferencesUtil.getInt("paddingV_percent", 0).toString())
+        // 「界面边距」拆成横向 / 上 / 下三格之后（反馈 #480），引导页仍只给「横向」与「纵向」两个框：
+        // 这里显示上边距（没设过就回落旧键），保存时把同一个值写进上、下两格。
+        uiPaddingV.setText(
+            SharedPreferencesUtil.getInt(
+                SettingsKeys.PADDING_TOP,
+                SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0)
+            ).toString()
+        )
 
         val round = findViewById<SwitchCompat>(R.id.switch_round)
         round.isChecked = SharedPreferencesUtil.getBoolean("player_ui_round", false)
@@ -64,8 +71,9 @@ class SetupUIActivity : BaseActivity() {
         }
 
         findViewById<android.view.View>(R.id.reset).setOnClickListener {
-            SharedPreferencesUtil.putInt("paddingH_percent", 0)
-            SharedPreferencesUtil.putInt("paddingV_percent", 0)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
             SharedPreferencesUtil.putFloat("dpi", 1.0f)
             // 「重置」必须连绝对 DPI 一起清（反馈 #225）：密度现在只有一个决策点
             // （UiScaleInput.resolveDensityDpi），绝对 DPI 在那里是**优先于**倍数的。
@@ -99,12 +107,14 @@ class SetupUIActivity : BaseActivity() {
         }
 
         UiScaleInput.parsePadding(uiPaddingH.text)?.let { paddingH ->
-            SharedPreferencesUtil.putInt("paddingH_percent", paddingH)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, paddingH)
             Logu.i("paddingH", paddingH.toString())
         }
 
+        // 引导页只有一个「纵向」框（表盘上没地方摆三格）：它的值同时写进上边距与下边距。
         UiScaleInput.parsePadding(uiPaddingV.text)?.let { paddingV ->
-            SharedPreferencesUtil.putInt("paddingV_percent", paddingV)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, paddingV)
+            SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, paddingV)
             Logu.i("paddingV", paddingV.toString())
         }
     }

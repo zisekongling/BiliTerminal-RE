@@ -145,6 +145,12 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /** 写入正文行距档位（已规整到合法值）。行距同样在内容视图遍历时覆盖，靠版本号让其它页面重建。 */
+    fun setTextLineSpacing(value: String) {
+        SharedPreferencesUtil.putStringSync(TextLineSpacing.KEY, TextLineSpacing.normalize(value))
+        bumpVersion()
+    }
+
     /** 写入自定义字体路径（已落盘的私有文件路径）。写完作废字体缓存。 */
     fun setFontPath(path: String) {
         SharedPreferencesUtil.putStringSync(FontStyle.KEY_PATH, path)
@@ -155,6 +161,17 @@ object AppearanceManager {
     /** 写入弥散光晕开关。下次创建 / 重建的页面按新值画背景。 */
     fun setAmbientGlow(enabled: Boolean) {
         SharedPreferencesUtil.putBooleanSync(AmbientGlow.KEY, enabled)
+        bumpVersion()
+    }
+
+    /**
+     * 写入视频卡片样式（已规整到合法值）。
+     *
+     * 卡片布局在 `onCreateViewHolder` 里 inflate，已创建的列表靠外观版本号在 `onResume` 重建，
+     * 所以这里同样只递增版本号，不做任何运行时替换。
+     */
+    fun setVideoCardStyle(value: String) {
+        SharedPreferencesUtil.putStringSync(CardStyle.KEY, CardStyle.normalize(value))
         bumpVersion()
     }
 

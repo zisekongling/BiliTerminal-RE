@@ -1,51 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- 手表文本沿用紧凑字号，清除手机端文本角色的固定行高。 -->
-    <style name="TextAppearance.ReBili.PageTitle" parent="TextAppearance.Material3.TitleMedium">
-        <item name="lineHeight">@null</item>
+    <!--
+        手表文本沿用紧凑字号；六个样式**不继承 Material 3 文本角色**（反馈 #464）。
+
+        26.12.03 曾把 lineHeight 写成不带 android: 命名空间的一条 <item name="lineHeight">@null</item>，
+        以为能清掉父角色写死的行高，实际清不掉：Material 3 的角色在 material-1.12.0.aar 的
+        res/values-v21/values-v21.xml 里用 android:lineHeight 定死了行高（14sp 标题配 20sp 行高、
+        正文 14sp 配 20sp……），只有 API 28+ 会读它，于是「sdk 30 的机器上文字超过一行就松」。
+        普通 TextView 只认 android:lineHeight，带命名空间写到本文件里又会被 linter 判为无效属性，
+        所以干脆 parent 留空、逐条写全行为：字号 / 颜色 / 字重 / 字族 / 字距全部显式声明，
+        行高回到字体本身的行距（= 修复前用户能看到的那种紧凑），需要再紧随时可以走「行距」设置。
+    -->
+    <style name="TextAppearance.ReBili.PageTitle" parent="">
         <item name="android:textSize">?attr/reBiliTextSizePageTitle</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:textAllCaps">false</item>
         <!-- 字族与字距走主题属性：Material 3 是父角色的值，「经典」风格下由覆盖层换成 sans-serif + 0。 -->
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingTitleMedium</item>
     </style>
 
-    <style name="TextAppearance.ReBili.PageClock" parent="TextAppearance.Material3.LabelSmall">
-        <item name="lineHeight">@null</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    <style name="TextAppearance.ReBili.PageClock" parent="">
         <item name="android:textSize">?attr/reBiliTextSizePageClock</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textAllCaps">false</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingLabelSmall</item>
     </style>
 
-    <style name="TextAppearance.ReBili.Body" parent="TextAppearance.Material3.BodyMedium">
-        <item name="lineHeight">@null</item>
+    <style name="TextAppearance.ReBili.Body" parent="">
         <item name="android:textSize">?attr/reBiliTextSizeBody</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textAllCaps">false</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingBodyMedium</item>
     </style>
 
-    <style name="TextAppearance.ReBili.CardTitle" parent="TextAppearance.Material3.TitleSmall">
-        <item name="lineHeight">@null</item>
+    <style name="TextAppearance.ReBili.CardTitle" parent="">
         <item name="android:textSize">?attr/reBiliTextSizeCardTitle</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textAllCaps">false</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingTitleSmall</item>
     </style>
 
-    <style name="TextAppearance.ReBili.CardCaption" parent="TextAppearance.Material3.BodySmall">
-        <item name="lineHeight">@null</item>
+    <style name="TextAppearance.ReBili.CardCaption" parent="">
         <item name="android:textSize">?attr/reBiliTextSizeCardCaption</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textAllCaps">false</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingBodySmall</item>
     </style>
 
-    <style name="TextAppearance.ReBili.SegmentedLabel" parent="TextAppearance.Material3.LabelMedium">
-        <item name="lineHeight">@null</item>
+    <style name="TextAppearance.ReBili.SegmentedLabel" parent="">
         <item name="android:textSize">?attr/reBiliTextSizeSegmentedLabel</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textStyle">normal</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingLabelMedium</item>

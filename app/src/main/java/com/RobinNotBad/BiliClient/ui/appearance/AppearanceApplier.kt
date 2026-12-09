@@ -8,11 +8,12 @@ import android.widget.TextView
 import androidx.cardview.widget.CardView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.RobinNotBad.BiliClient.util.Logu
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
- * 把当前外观（自定义字体 + 圆角档位 + 卡片描边）套到界面上。三者共用**同一次**遍历。
+ * 把当前外观（自定义字体 + 圆角档位 + 卡片描边 + 正文行距）套到界面上。四者共用**同一次**遍历。
  *
  * ## 为什么圆角也要走遍历（而不是主题属性）
  * 曾试过用主题属性做圆角的运行时切换：`<item name="cardCornerRadius">?attr/appCornerRadius</item>`
@@ -58,19 +59,30 @@ object AppearanceApplier {
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
         // 描边同理：默认「跟随主题」等于 XML 现值，只有选「细」/「明显」才在运行时覆盖卡片描边
         val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
-        if (typeface == null && radius == null && stroke == null) return
+        // 行距同理：默认「标准」= 不动（字号/字族之外没有任何属性可以承载行高，只能运行时设）
+        val spacing = if (TextLineSpacing.needsRuntimeOverride()) TextLineSpacing.multiplier() else null
+        if (typeface == null && radius == null && stroke == null && spacing == null) return
+        // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
+        if (spacing != null) Logu.d("appearance", "行距档位=compact，倍数=$spacing")
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
-        apply(root, typeface, radius, stroke)
+        apply(root, typeface, radius, stroke, spacing)
     }
 
-    private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?) {
-        if (typeface != null && view is TextView) applyToTextView(view, typeface)
+    private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
+        // 字体与行距都落在 TextView 上，但触发条件不同：字体可能没装、行距可能仍是默认档，
+        // 所以「任一非空」才进，别写成只看 typeface != null（那会让行距档整条失效）
+        if (view is TextView && (typeface != null || spacing != null)) {
+            // 行距不碰按钮：菜单行与整屏大按钮都是 MaterialButton（它本身是 TextView），
+            // 收行距会把单行按钮的基线挪位置，看着像「行没对齐」。字体不受这条限制。
+            val skipSpacing = view is MaterialButton
+            applyToTextView(view, typeface, if (skipSpacing) null else spacing)
+        }
         if (radius != null) applyRadius(view, radius)
         if (stroke != null) applyStroke(view, stroke)
         if (view is ViewGroup) {
-            hookGroup(view, typeface, radius, stroke)
-            for (i in 0 until view.childCount) apply(view.getChildAt(i), typeface, radius, stroke)
+            hookGroup(view, typeface, radius, stroke, spacing)
+            for (i in 0 until view.childCount) apply(view.getChildAt(i), typeface, radius, stroke, spacing)
         }
     }
 
@@ -86,12 +98,12 @@ object AppearanceApplier {
      * 全工程没有其它地方用 `setOnHierarchyChangeListener`（grep 确认），所以这里直接设置，
      * 不需要链式保留别人的回调。
      */
-    private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?, stroke: Float?) {
+    private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
         if (hookedGroups.containsKey(group)) return
         hookedGroups[group] = true
         group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View, child: View) {
-                apply(child, typeface, radius, stroke)
+                apply(child, typeface, radius, stroke, spacing)
             }
 
             override fun onChildViewRemoved(parent: View, child: View) = Unit
@@ -138,16 +150,24 @@ object AppearanceApplier {
     }
 
     /**
-     * 单独设置 TextView 的字体，**保留它原有的粗体/斜体**。
+     * 单独设置 TextView 的字体与行距。
      *
-     * 直接 `setTypeface(custom)` 会把 `android:textStyle="bold"` 的效果抹掉
-     * （自定义字体是按 NORMAL 解析的），所以要按原样式派生一份。
+     * 字体：**保留它原有的粗体/斜体**——直接 `setTypeface(custom)` 会把 `android:textStyle="bold"`
+     * 的效果抹掉（自定义字体是按 NORMAL 解析的），所以要按原样式派生一份。
+     *
+     * 行距：只改倍数（`setLineSpacing(0f, multiplier)`），不动附加像素。
+     * 两者都可能为 null（只开了其中一项），各管各的。
      */
-    private fun applyToTextView(textView: TextView, typeface: Typeface) {
-        val current = textView.typeface
-        val style = current?.style?.and(0x3) ?: Typeface.NORMAL
-        val target = styled(typeface, style)
-        if (current !== target) textView.typeface = target
+    private fun applyToTextView(textView: TextView, typeface: Typeface?, spacing: Float?) {
+        if (typeface != null) {
+            val current = textView.typeface
+            val style = current?.style?.and(0x3) ?: Typeface.NORMAL
+            val target = styled(typeface, style)
+            if (current !== target) textView.typeface = target
+        }
+        if (spacing != null && textView.lineSpacingMultiplier != spacing) {
+            textView.setLineSpacing(0f, spacing)
+        }
     }
 
     private fun styled(base: Typeface, style: Int): Typeface {

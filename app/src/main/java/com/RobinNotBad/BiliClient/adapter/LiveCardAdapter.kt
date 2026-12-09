@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.LiveRoom
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 class LiveCardAdapter(
@@ -28,7 +29,7 @@ class LiveCardAdapter(
 
     @NonNull
     override fun onCreateViewHolder(@NonNull parent: ViewGroup, viewType: Int): com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder {
-        val view = LayoutInflater.from(this.context).inflate(R.layout.cell_video_list, parent, false)
+        val view = VideoCardLayouts.inflateCard(LayoutInflater.from(this.context), parent)
         return com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder(view)
     }
 

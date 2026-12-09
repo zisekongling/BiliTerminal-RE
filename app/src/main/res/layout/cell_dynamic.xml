@@ -31,7 +31,8 @@
         android:text="@string/text_cellcollectioninfo_02"
         app:layout_constraintBottom_toTopOf="@+id/pubdate"
         app:layout_constraintStart_toEndOf="@id/avatar"
-        app:layout_constraintTop_toTopOf="@id/avatar" />
+        app:layout_constraintTop_toTopOf="@id/avatar"
+        android:textSize="?attr/reBiliTextSizeCardTitle" />
 
     <TextView
         android:id="@+id/pubdate"
@@ -137,7 +138,8 @@
     <TextView
         android:id="@+id/likes"
         android:layout_width="wrap_content"
-        android:layout_height="20dp"
+        android:layout_height="wrap_content"
+        android:minHeight="20dp"
         android:layout_marginTop="4dp"
         android:gravity="center_vertical"
         android:textColor="?android:attr/textColorSecondary"
@@ -155,7 +157,8 @@
     <TextView
         android:id="@+id/item_dynamic_comment"
         android:layout_width="wrap_content"
-        android:layout_height="20dp"
+        android:layout_height="wrap_content"
+        android:minHeight="20dp"
         android:layout_marginStart="4dp"
         android:alpha="0.7"
         android:gravity="center_vertical"
@@ -169,7 +172,8 @@
     <TextView
         android:id="@+id/item_dynamic_share"
         android:layout_width="wrap_content"
-        android:layout_height="20dp"
+        android:layout_height="wrap_content"
+        android:minHeight="20dp"
         android:layout_marginStart="4dp"
         android:textColor="?android:attr/textColorPrimary"
         android:gravity="center_vertical"
@@ -184,7 +188,8 @@
     <TextView
         android:id="@+id/item_dynamic_delete"
         android:layout_width="wrap_content"
-        android:layout_height="20dp"
+        android:layout_height="wrap_content"
+        android:minHeight="20dp"
         android:layout_marginStart="4dp"
         android:gravity="center_vertical"
         android:textColor="?android:attr/textColorPrimary"

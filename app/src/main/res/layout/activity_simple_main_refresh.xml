@@ -39,7 +39,9 @@
             android:layout_alignParentRight="true"
             android:layout_alignParentEnd="true"
             android:layout_marginEnd="8dp"
-            android:layout_marginVertical="3dp" />
+            android:layout_marginVertical="3dp"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </RelativeLayout>
 
