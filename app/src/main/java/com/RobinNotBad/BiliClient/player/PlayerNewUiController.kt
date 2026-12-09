@@ -1067,13 +1067,24 @@ class PlayerNewUiController(
         }
     }
 
+    private var lastSyncedElapsedSec = -1
+    private var lastSyncedDurationSec = -1
+
     fun syncProgress() {
         val value = seekbar.progress
         val max = seekbar.max
         arc?.setProgress(value, max)
         if (!round) {
-            elapsed.text = StringUtil.toTime(value / 1000)
-            duration.text = StringUtil.toTime(max / 1000)
+            val elapsedSec = value / 1000
+            if (elapsedSec != lastSyncedElapsedSec) {
+                lastSyncedElapsedSec = elapsedSec
+                elapsed.text = StringUtil.toTime(elapsedSec)
+            }
+            val durationSec = max / 1000
+            if (durationSec != lastSyncedDurationSec) {
+                lastSyncedDurationSec = durationSec
+                duration.text = StringUtil.toTime(durationSec)
+            }
             if (idleFill.visibility == View.VISIBLE) {
                 // 用 scaleX 而不是改 layoutParams：后者每次都触发 requestLayout，
                 // 进度回调约 1Hz、拖动时更密，是新版卡顿的另一个来源。

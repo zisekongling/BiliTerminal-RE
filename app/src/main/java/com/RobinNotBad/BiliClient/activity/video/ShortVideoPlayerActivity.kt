@@ -2186,7 +2186,15 @@ class ShortVideoPagerAdapter(
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 10L * 1000 * 1000),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "addrinfo_timeout", 5L * 1000 * 1000),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0),
-            IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 8 * 1024 * 1024),
+            IjkOption(
+                IjkMediaPlayer.OPT_CATEGORY_PLAYER,
+                "max-buffer-size",
+                com.RobinNotBad.BiliClient.player.PlayerBufferPolicy.maxBufferBytesShortVideo(
+                    com.RobinNotBad.BiliClient.util.PowerSaveManager.isEnabled(),
+                    com.RobinNotBad.BiliClient.util.PerformanceManager.isLowPerfDevice(),
+                    com.RobinNotBad.BiliClient.util.PerformanceManager.isEffectiveHighPerf()
+                )
+            ),
             IjkOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 5),
             // 原有一条 "max_cached_duration" = 3000 已删：实测本工程两个 .so（libijkplayer /
             // libijkffmpeg，arm64-v8a）里都找不到这个选项名，设了也不会生效，留着只会误导后来人

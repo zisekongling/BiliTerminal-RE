@@ -222,6 +222,9 @@ object PlayerSettingsGroups {
             SettingsAdapter.SwitchExtra { enabled ->
                 if (enabled) PlaybackKeepAliveGuide.onBackgroundPlaybackEnabled(context)
             }),
+        SettingSection("switch", context.getString(R.string.setting_player_bg_auto_audio),
+            SettingsKeys.PLAYER_BG_AUTO_AUDIO,
+            context.getString(R.string.desc_setting_player_bg_auto_audio), "false"),
         // 反馈 #241：小天才这类手表上，后台播放挂出的常驻通知条很容易被误触，一点就把应用关掉了。
         // 默认开（老行为不变）；关掉后通知条与后台保活一起去掉，见 PlaybackNotificationPolicy。
         SettingSection("switch", context.getString(R.string.setting_player_playback_notification),

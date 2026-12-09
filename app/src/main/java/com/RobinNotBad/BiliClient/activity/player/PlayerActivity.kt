@@ -45,6 +45,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -144,6 +145,7 @@ import com.RobinNotBad.BiliClient.player.LongPressSwitchPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuTimestampPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
+import com.RobinNotBad.BiliClient.player.PlayerBufferPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceTarget
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -170,8 +172,10 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
@@ -474,6 +478,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private var waitingThirdPartySource: Boolean = false
     private var isSeeking: Boolean = false
+    private var isBuffering: Boolean = false
+    private var isInForeground: Boolean = true
+    private var keepScreenOnApplied: Boolean = false
+    private var danmakuPausedForBackground: Boolean = false
+    private var autoAudioOnlyForBackground: Boolean = false
+    private var pendingInternalResumeMs: Long = -1L
+    private var lastProgressTextSec: Int = -1
+    private var lastProgressTextSponsorSaved: Long = -1L
+    private var lastProgressTextTotalMs: Long = -1L
+    private var lastProgressTextRound: Boolean = false
     private var isDanmakuVisible: Boolean = false
 
     /**
@@ -3564,7 +3578,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         if (isOnlineVideo) {
             ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1)
-            ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 15 * 1024 * 1024)
+            ijkPlayer!!.setOption(
+                IjkMediaPlayer.OPT_CATEGORY_PLAYER,
+                "max-buffer-size",
+                PlayerBufferPolicy.maxBufferBytesLongVideo(
+                    PowerSaveManager.isEnabled(),
+                    PerformanceManager.isLowPerfDevice(),
+                    PerformanceManager.isEffectiveHighPerf()
+                )
+            )
             ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "user_agent", NetWorkUtil.USER_AGENT_WEB)
             // 弱网韧性（详见 docs/superpowers/specs/2026-10-11-player-network-resilience.md 的 P0-1）：
             // 1) rw_timeout：默认 0 = "读可以永久阻塞"，而且卡住时 IJK 不会回调 onError，
@@ -3587,9 +3609,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
 
         Logu.v("准备设置显示")
-        // 事件驱动：surface 已就绪则同步立即挂载并 prepare，未就绪则等 surface 回调。
-        // 不再轮询、不再新建 Timer 线程，也不再有最长 200ms 的首帧等待。
-        surfaceBinder?.await()
+        // 纯音频模式下禁止视频解码且不渲染画面（切后台/熄屏时也没有可用 Surface），
+        // 跳过 surfaceBinder 直接开播，否则切后台自动转纯音频会永久卡在等 Surface。
+        if (isAudioOnlyMode) {
+            surfaceBinder?.cancelAwait()
+            runOnUiThread {
+                if (!destroyed && !isFinishing) startPrepare(video_url)
+            }
+        } else {
+            // 事件驱动：surface 已就绪则同步立即挂载并 prepare，未就绪则等 surface 回调。
+            // 不再轮询、不再新建 Timer 线程，也不再有最长 200ms 的首帧等待。
+            surfaceBinder?.await()
+        }
     }
 
     /** 把 IjkMediaPlayer 挂到当前 surface 上（SurfaceView 与 TextureView 两种模式）。 */
@@ -3752,6 +3783,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 checkEndInteractionQuestions()
                 if (questionShown) {
                     isPlaying = false
+                    isBuffering = false
+                    syncKeepScreenOn()
+                    pauseOnlineTimer()
                     releaseAudioTrack()
                     if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
                     btn_control.setImageResource(R.drawable.btn_player_play)
@@ -3776,6 +3810,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     ijkPlayer!!.seekTo(0)
                     if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                     ijkPlayer!!.start()
+                    syncKeepScreenOn()
+                    ensureProgressLoopRunning()
                     return@setOnCompletionListener
                 }
                 // 倒序/随机和顺序一样受「自动连播」开关管：用户关掉自动前进时，不该被队列偷跑
@@ -3797,6 +3833,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 ijkPlayer!!.seekTo(0)
                 if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                 ijkPlayer!!.start()
+                syncKeepScreenOn()
+                ensureProgressLoopRunning()
             } else if (auto_next_enabled && hasMultiplePages() && currentPageIndex < pagenames!!.size - 1) {
                 switchToPage(currentPageIndex + 1)
             } else if (auto_next_enabled && localPlaylist != null && localLayerIndex >= 0) {
@@ -3833,6 +3871,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             ijkPlayer!!.setOnInfoListener { _, what, _ ->
                 if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
                     runOnUiThread {
+                        isBuffering = true
+                        syncKeepScreenOn()
+                        ensureProgressLoopRunning()
                         loading_info.visibility = View.VISIBLE
                         anim_loading!!.start()
                         loading_text0.text = UiText.of("正在缓冲")
@@ -3841,16 +3882,22 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                 } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END) {
                     runOnUiThread {
+                        isBuffering = false
+                        syncKeepScreenOn()
                         loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
                         loading_info.visibility = View.GONE
                         anim_loading!!.stop()
-                        if (hasDanmaku && mDanmakuView != null && isPlaying) mDanmakuView!!.resume()
+                        if (hasDanmaku && mDanmakuView != null && isPlaying && isInForeground && !isAudioOnlyMode) {
+                            mDanmakuView!!.resume()
+                        }
                     }
                 }
                 false
             }
 
-        ijkPlayer!!.setScreenOnWhilePlaying(true)
+        // 统一由窗口 FLAG_KEEP_SCREEN_ON + PlayerKeepScreenOnPolicy 控制亮屏，
+        // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
+        ijkPlayer!!.setScreenOnWhilePlaying(false)
         ijkPlayer!!.prepareAsync()
         Logu.v("开始准备")
     }
@@ -4173,23 +4220,25 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     if (video_now_last != video_now) {
                         video_now_last = video_now
                         val currSec = video_now / 1000f
-                        if (isLiveMode) {
-                            text_progress.text = StringUtil.toTime(currSec.toInt())
-                            text_online.text = online_number
-                        } else {
-                            seekbar_progress.progress = video_now
-                            newPlayerUi?.syncProgress()
-                        }
-                        if (subtitles == null) text_subtitle.visibility = View.GONE
+                        if (isInForeground) {
+                            if (isLiveMode) {
+                                text_progress.text = StringUtil.toTime(currSec.toInt())
+                                text_online.text = online_number
+                            } else {
+                                seekbar_progress.progress = video_now
+                                newPlayerUi?.syncProgress()
+                            }
+                            if (subtitles == null) text_subtitle.visibility = View.GONE
 
-                        if (viewPointAdapter != null && viewPoints != null && viewPoints!!.isNotEmpty()) {
-                            viewPointAdapter!!.updateCurrentPosition(currSec.toInt())
+                            if (viewPointAdapter != null && viewPoints != null && viewPoints!!.isNotEmpty()) {
+                                viewPointAdapter!!.updateCurrentPosition(currSec.toInt())
+                            }
+                            if (subtitles != null) showSubtitle(currSec + subtitle_delta)
                         }
-                        // 复用同一个 250ms 主线程定时器做片头/片尾判定，不另起 Timer
+                        // 复用同一个主线程定时器做片头/片尾判定，不另起 Timer
                         maybeAutoSkipOpEd(currSec.toDouble())
                         // SponsorBlock 同理（广告片段是另一个数据源，判定与片头片尾完全分开）
                         maybeAutoSkipSponsor(currSec.toDouble())
-                        if (subtitles != null) showSubtitle(currSec + subtitle_delta)
 
                         // 只在整秒变化时上报，避免每 250ms 一次 MediaSession Binder IPC
                         if (video_now / 1000 != lastMediaSessionSecond) {
@@ -4199,12 +4248,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                             }
                         }
 
-                        // 复用这个已有的 250ms 主线程定时器做周期上报，不再另起 Timer/Handler：
+                        // 复用这个已有的主线程定时器做周期上报，不再另起 Timer/Handler：
                         // 位置没变化时进不来（暂停/缓冲/播完都停在上一个位置），天然不会空转上报
                         maybeReportProgress()
                         // 本地视频没有服务端心跳，靠这条周期落盘（15 秒节流）防止被系统杀进程后丢位置
                         maybeSaveLocalProgress()
-                        // 播放会话哨兵：同样借这个 250ms 定时器，墙钟 15 秒节流
+                        // 播放会话哨兵：同样借这个定时器，墙钟 15 秒节流
                         maybeSavePlaySession()
                         // 弹幕窗口：位置变化就核对一次"前后 2 段是否都在内存里"，
                         // 缺段才排后台补拉（DanmakuStreamLoader 内部串行去重，重复调用无副作用）
@@ -4213,10 +4262,48 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
                 // 停滞判定放在 if 之外：暂停/seek/未准备好时也需要复位计数器
                 checkStall()
-                if (!destroyed) mainHandler?.postDelayed(this, 250)
+                val nextInterval = PlayerBackgroundAudioPolicy.progressPollIntervalMs(
+                    inForeground = isInForeground,
+                    isPlaying = isPlaying,
+                    isBuffering = isBuffering
+                )
+                if (!destroyed && nextInterval > 0L) {
+                    mainHandler?.postDelayed(this, nextInterval)
+                } else {
+                    // 暂停/完播态停掉循环（零唤醒）；恢复播放或开始缓冲时由 ensureProgressLoopRunning() 拉起
+                    if (progressRunnable === this) progressRunnable = null
+                }
             }
         }
         mainHandler?.post(progressRunnable!!)
+    }
+
+    /** 若当前正在播放或缓冲且进度循环已休眠，则幂等重启（暂停恢复/回前台共用）。 */
+    private fun ensureProgressLoopRunning() {
+        if (destroyed || !isPrepared) return
+        if (!isPlaying && !isBuffering) return
+        if (progressRunnable == null) {
+            progressChange()
+        }
+    }
+
+    /** 按 [PlayerKeepScreenOnPolicy] 同步窗口亮屏标志，仅在状态变化时调用 Window API。 */
+    private fun syncKeepScreenOn() {
+        val want = PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
+            inForeground = isInForeground,
+            isPlaying = isPlaying,
+            isBuffering = isBuffering,
+            isAudioOnly = isAudioOnlyMode,
+            isLocalAudioFile = isLocalAudioFile,
+            finishWatching = finishWatching
+        )
+        if (want == keepScreenOnApplied) return
+        keepScreenOnApplied = want
+        if (want) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     /**
@@ -4561,6 +4648,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun onlineChange() {
         if (!SharedPreferencesUtil.getBoolean("player_show_online", false) || isLiveMode || aid == 0L || cid == 0L)
             return
+        if (destroyed || !isInForeground || !isPlaying) return
 
         onlineTimer?.cancel()
         onlineTimer = null
@@ -4585,7 +4673,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }
-        onlineTimer!!.schedule(task, 0, 5000)
+        // 在线人数本身存在服务端缓存延迟，15 秒拉取一次足以保持观感并减少射频唤醒
+        onlineTimer!!.schedule(task, 0, 15_000L)
+    }
+
+    private fun pauseOnlineTimer() {
+        onlineTimer?.cancel()
+        onlineTimer = null
+    }
+
+    private fun resumeOnlineTimerIfNeeded() {
+        if (destroyed || !isInForeground || !isPrepared || !isPlaying) return
+        if (onlineTimer == null) {
+            onlineChange()
+        }
     }
 
     private fun getSubtitle(subtitleUrl: String) {
@@ -5232,6 +5333,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 顺序：先摘状态标志，再 release，最后置空引用（理由同 toggleAudioOnlyMode）
                 isPrepared = false
                 isPlaying = false
+                isBuffering = false
+                syncKeepScreenOn()
                 releaseAudioTrack()
                 if (ijkPlayer != null) {
                     ijkPlayer!!.stop()
@@ -5257,6 +5360,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                         return@runOnUiThread
                     }
                     ijkPlayer = player
+                    pendingInternalResumeMs = resumePosition
                     progress_history = resumePosition
                     setDisplay()
                 }
@@ -5331,6 +5435,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!destroyed) {
             runOnUiThread {
                 isPlaying = false
+                isBuffering = false
+                syncKeepScreenOn()
+                pauseOnlineTimer()
                 releaseAudioTrack()
                 if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
                 btn_control.setImageResource(R.drawable.btn_player_play)
@@ -6235,6 +6342,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun playerPause(abandonFocus: Boolean = true) {
         isPlaying = false
+        isBuffering = false
+        syncKeepScreenOn()
+        pauseOnlineTimer()
         if (ijkPlayer != null && isPrepared) {
             ijkPlayer!!.pause()
             if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
@@ -6264,6 +6374,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
         resumeOnFocusGain = false
         isPlaying = true
+        syncKeepScreenOn()
+        ensureProgressLoopRunning()
+        resumeOnlineTimerIfNeeded()
         if (ijkPlayer != null && isPrepared) {
             ijkPlayer!!.start()
             if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.resume()
@@ -6503,6 +6616,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 暂停态不必起服务：没有声音要保活，通知也无事可报；若起了，onResume 会立刻
                 // PlaybackService.stop 掉，等于白起白停一次（还闪一下通知）。
                 PlaybackService.start(this, this)
+                // 可选「切后台自动转听视频」：停掉视频解码，节省后台熄屏解码功耗，回前台再恢复画面
+                if (PlayerBackgroundAudioPolicy.shouldSwitchToAudioOnBackground(
+                        autoAudioEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BG_AUTO_AUDIO, false),
+                        keepAliveAction = true,
+                        isAudioOnly = isAudioOnlyMode,
+                        isLocalAudioFile = isLocalAudioFile,
+                        isLiveMode = isLiveMode,
+                        isPrepared = isPrepared,
+                        isPlaying = isPlaying
+                    )
+                ) {
+                    autoAudioOnlyForBackground = true
+                    switchAudioOnlyModeInternal(targetAudioOnly = true, persistLastPref = false, silent = true)
+                }
             }
             // 本来就没在播、或正在收尾：不额外多停一次，交给原来的时序收尾
             PlaybackNotificationPolicy.BackgroundAction.KEEP -> Unit
@@ -6541,11 +6668,29 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         reapplyVideoGeometry()
         // 设置页里改完「纹理线性过滤」返回播放页立即生效（4.x 的最近邻偏置）
         applyTextureFilterBias()
+        if (PlayerBackgroundAudioPolicy.shouldRestoreVideoOnForeground(
+                switchedByBackground = autoAudioOnlyForBackground,
+                isAudioOnly = isAudioOnlyMode,
+                isLocalAudioFile = isLocalAudioFile,
+                isLiveMode = isLiveMode
+            )
+        ) {
+            autoAudioOnlyForBackground = false
+            switchAudioOnlyModeInternal(targetAudioOnly = false, persistLastPref = false, silent = true)
+        }
+        syncKeepScreenOn()
     }
 
     override fun onStop() {
         super.onStop()
         Logu.v("onStop")
+        isInForeground = false
+        syncKeepScreenOn()
+        pauseOnlineTimer()
+        if (hasDanmaku && mDanmakuView != null && isPlaying && !isAudioOnlyMode) {
+            mDanmakuView!!.pause()
+            danmakuPausedForBackground = true
+        }
         // onPause 之后位置不会再走，这里基本都会被去重拦掉；留一路是防 onPause 那条路径没走成
         reportProgressNow(false, "onStop")
         saveLocalProgressNow("onStop")
@@ -8062,14 +8207,29 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 其余情况沿用原格式（`03:12/08:41`，有可跳片段时带括号）。
      */
     private fun updateProgressText(positionMs: Int) {
+        val sec = positionMs / 1000
+        val saved = sponsorSavedMs
+        val totalMs = video_all.toLong()
         val controller = newPlayerUi
-        if (controller != null && screen_round) {
-            val saved = sponsorSavedMs
-            val totalMs = video_all.toLong()
+        val useRound = controller != null && screen_round
+        if (!isSeeking &&
+            sec == lastProgressTextSec &&
+            saved == lastProgressTextSponsorSaved &&
+            totalMs == lastProgressTextTotalMs &&
+            useRound == lastProgressTextRound
+        ) {
+            return
+        }
+        lastProgressTextSec = sec
+        lastProgressTextSponsorSaved = saved
+        lastProgressTextTotalMs = totalMs
+        lastProgressTextRound = useRound
+
+        if (useRound && controller != null) {
             val suffix = if (saved > 0L && totalMs > saved)
                 " (" + StringUtil.toTime(((totalMs - saved) / 1000L).toInt()) + ")" else ""
             text_progress.text = controller.roundProgressText(
-                StringUtil.toTime(positionMs / 1000),
+                StringUtil.toTime(sec),
                 progress_str,
                 suffix,
             )
@@ -8772,29 +8932,45 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun toggleAudioOnlyMode() {
+        autoAudioOnlyForBackground = false
+        switchAudioOnlyModeInternal(targetAudioOnly = !isAudioOnlyMode, persistLastPref = true, silent = false)
+    }
+
+    private fun switchAudioOnlyModeInternal(
+        targetAudioOnly: Boolean,
+        persistLastPref: Boolean,
+        silent: Boolean
+    ) {
+        if (isAudioOnlyMode == targetAudioOnly) return
         val oldMode = isAudioOnlyMode
-        isAudioOnlyMode = !isAudioOnlyMode
+        isAudioOnlyMode = targetAudioOnly
         // 「播放默认值 → 听视频模式 = 沿用上次」的记录位；切换失败会在下面 catch 里回滚
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, isAudioOnlyMode)
+        if (persistLastPref) {
+            SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, isAudioOnlyMode)
+        }
 
         if (isPrepared && ijkPlayer != null) {
             // 重建前的续播位置由 video_now 提供（与 retryAfterPlayerError 同一口径），
             // 不读 ijkPlayer.currentPosition：那是取 native 锁的 JNI 调用，主线程调它有卡死风险
             val currentPosition = video_now.toLong()
-            val wasPlaying = isPlaying
 
-            MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))
+            if (!silent) {
+                MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("正在切换到听视频模式...") else UiText.of("正在切换到普通模式..."))
+            }
 
             CenterThreadPool.run {
                 try {
                     runOnUiThread {
                         if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
+                        danmakuPausedForBackground = false
                         // 顺序要求：先把状态标志摘掉，再 release，最后置空引用。
                         // 若反过来（先 release 再摘 isPrepared），release 与下面 Thread.sleep 之间的窗口里，
                         // 弹幕渲染线程仍会认为播放器可用而 deref 已释放的 native 实例；
                         // 置空引用则是为了任何后续误用立刻暴露成 NPE / null 判断，而不是 use-after-release。
                         isPrepared = false
                         isPlaying = false
+                        isBuffering = false
+                        syncKeepScreenOn()
                         releaseAudioTrack()
                         if (ijkPlayer != null) {
                             ijkPlayer!!.stop()
@@ -8819,15 +8995,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                         if (destroyed || isFinishing()) return@runOnUiThread
                         // 原生库不可用时 helper 自己提示并 finish，这里只需停下重建
                         ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
+                        pendingInternalResumeMs = currentPosition
                         progress_history = currentPosition
                         setDisplay()
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        MsgUtil.showMsg(UiText.of("切换失败，请重试"))
+                        if (!silent) MsgUtil.showMsg(UiText.of("切换失败，请重试"))
                         isAudioOnlyMode = oldMode
                         // 切换失败就不该污染「沿用上次」的记录
-                        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, oldMode)
+                        if (persistLastPref) {
+                            SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_AUDIO_ONLY, oldMode)
+                        }
                         updateAudioOnlyButton()
                         updateAudioOnlyUI()
                         loading_info.visibility = View.GONE
@@ -8838,7 +9017,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         } else {
             updateAudioOnlyButton()
             updateAudioOnlyUI()
-            MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("已切换到听视频模式") else UiText.of("已切换到普通模式"))
+            if (!silent) {
+                MsgUtil.showMsg(if (isAudioOnlyMode) UiText.of("已切换到听视频模式") else UiText.of("已切换到普通模式"))
+            }
             audioDiagLog("audio-only")
         }
     }
@@ -8869,6 +9050,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             applyVolumeHintOffset()
             // 听视频模式会把 layout_video 设成 GONE（此时捏合必然被监听器忽略），状态变化留一条
             zoomDiagTraceState("audio_only")
+            syncKeepScreenOn()
         }
     }
 
@@ -8937,6 +9119,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onStart() {
         super.onStart()
+        isInForeground = true
+        syncKeepScreenOn()
+        if (danmakuPausedForBackground) {
+            danmakuPausedForBackground = false
+            if (isPrepared && isPlaying && !isAudioOnlyMode && isDanmakuVisible && hasDanmaku && mDanmakuView != null) {
+                seekDanmakuTo(video_now.toLong())
+                mDanmakuView!!.resume()
+            }
+        }
+        resumeOnlineTimerIfNeeded()
+        if (isPrepared && (isPlaying || isBuffering)) {
+            // 回到前台立即恢复 250ms 刷新并立刻补刷一次 UI 进度
+            progressChange()
+        }
         if (eventBusEnabled() && !eventBusInit) {
             EventBus.getDefault().register(this)
             Logu.v("event", "register")
@@ -9612,6 +9808,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun stopAfterCompletion() {
         isPlaying = false
+        isBuffering = false
+        syncKeepScreenOn()
+        pauseOnlineTimer()
         try { audioPlayer?.pause() } catch (_: Exception) {}
         if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
         btn_control.setImageResource(R.drawable.btn_player_play)
@@ -10367,7 +10566,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         loading_text0.text = UiText.fmt(UiText.of("加载P%1\$s"), pageIndex + 1)
         isPrepared = false
         isPlaying = false
+        isBuffering = false
+        danmakuPausedForBackground = false
         finishWatching = false
+        syncKeepScreenOn()
+        pauseOnlineTimer()
         progress_history = 0
         // 新的一P要从头开始计时：不重置的话旧P的位置（比如 300000ms）会一直满足 15 秒差值条件，
         // 新P播到 1 秒就被上报一次，把该P原本的续播进度冲掉
@@ -11049,7 +11252,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     loading_text0.text = UiText.of("加载互动分P")
                     isPrepared = false
                     isPlaying = false
+                    isBuffering = false
+                    danmakuPausedForBackground = false
                     finishWatching = false
+                    syncKeepScreenOn()
+                    pauseOnlineTimer()
                     progress_history = 0
                     subtitles = null
                     subtitleLinks = null
@@ -11331,11 +11538,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             //    压过下面两种历史进度，也不受"从上次位置播放"开关影响。取用后立刻清零。
             val explicitSeek = pendingExplicitSeekMs
             pendingExplicitSeekMs = 0L
+            val internalResume = pendingInternalResumeMs
+            pendingInternalResumeMs = -1L
             val resumeTarget = when {
                 explicitSeek > 0 -> explicitSeek
-                // ① 系统重建本页：必须回到原位，且不受"从上次位置播放"开关影响
+                // ① 本次会话内部重建（听视频切换 / 后台自动转纯音频 / 出错重试）必须无缝接回原位
+                internalResume >= 0 -> internalResume
+                // ② 系统重建本页：必须回到原位，且不受"从上次位置播放"开关影响
                 restoredFromSaveState -> progress_history
-                // ② 首次进入且开关开启：按历史进度续播
+                // ③ 首次进入且开关开启：按历史进度续播
                 SharedPreferencesUtil.getBoolean("player_from_last", true) -> progress_history
                 else -> 0L
             }
@@ -11352,8 +11563,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (resumeTarget > 5 || explicitSeek > 0) {
                 ijkPlayer!!.seekTo(resumeTarget)
                 Logu.d("进度跳转", resumeTarget.toString())
-                // 只有"按历史进度续播"才提示；恢复现场（系统重建）不该再提示一次
-                if (explicitSeek <= 0 && !restoredFromSaveState) runOnUiThread { MsgUtil.showMsg(UiText.of("已从上次的位置播放")) }
+                // 只有"按历史进度续播"才提示；恢复现场 / 内部模式切换不该再提示一次
+                if (explicitSeek <= 0 && internalResume < 0 && !restoredFromSaveState) {
+                    runOnUiThread { MsgUtil.showMsg(UiText.of("已从上次的位置播放")) }
+                }
             }
             if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(resumeTarget)
         }
@@ -11361,7 +11574,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         loading_info.visibility = View.GONE
         anim_loading!!.stop()
 
+        isBuffering = false
         isPlaying = true
+        syncKeepScreenOn()
 
         btn_control.setImageResource(if (isPlaying) R.drawable.btn_player_pause else R.drawable.btn_player_play)
 
