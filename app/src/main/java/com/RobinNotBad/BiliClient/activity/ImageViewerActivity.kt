@@ -20,6 +20,8 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerViewAdapter
 import com.RobinNotBad.BiliClient.ui.widget.BigImageView
 import com.RobinNotBad.BiliClient.ui.widget.PhotoViewpager
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
+import com.RobinNotBad.BiliClient.ui.widget.RotaryZoomPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -253,6 +255,14 @@ class ImageViewerActivity : BaseActivity() {
 
     /** 当前是否按圆屏排版（= 设置里的圆屏适配开关），每次 onStart 重算。 */
     private var roundLayout = false
+
+    /**
+     * 表冠缩放在 PhotoView 路径上的延迟校验任务（见 [rotaryZoomPhotoView]）。
+     *
+     * 只留最后一次：快速连转时每格都挂一个 240ms 的回调会把主线程队列塞满，而中间那些校验
+     * 的目标倍率早就过时了，补钉反而会把画面拽回去。
+     */
+    private var rotaryVerifyRunnable: Runnable? = null
 
     /**
      * 下载键的原始右边距（px，布局里给的 1dp——可见底靠 drawable 四周内缩 7dp，合计距屏边仍是 8dp）。
@@ -740,6 +750,86 @@ class ImageViewerActivity : BaseActivity() {
                 photoView.setScale(target, x, y, false)
             }
         }, ZOOM_VERIFY_DELAY_MS)
+    }
+
+    /**
+     * 表冠缩放图片（26.12.08，开关 [SettingsKeys.UI_ROTATORY_IMAGE_ZOOM]）。
+     *
+     * 只认「旋转表冠」这一种来源（[RotaryEventPolicy.isRotaryEvent]），其它 generic motion（手写笔悬停、
+     * 滚轮鼠标、摇杆）一律交回父类——本页此前没有任何表冠处理，开关关着时走的就是这条 super 路径，
+     * 与没有这段代码完全等价。
+     *
+     * 落地分两条路，与双击 [zoomAt] 同构：分块页交给 [BigImageView.zoomStep]（它自己按
+     * [ImageViewerZoomPolicy] 的范围夹倍率），普通页走 PhotoView；表冠没有触点，缩放中心取 view 中心。
+     * 到顶/到底时两路都返回 false，事件继续交给父类，不吞掉。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        // 先看开关：关着就完全不改变现状（连读其它配置都省了）
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROTATORY_IMAGE_ZOOM, false)) {
+            return super.onGenericMotionEvent(event)
+        }
+        if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
+            return super.onGenericMotionEvent(event)
+        }
+        val axis = RotaryEventPolicy.rawScrollRatio(
+            event.getAxisValue(MotionEvent.AXIS_SCROLL),
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        )
+        // 这一格没有滚动量（某些表冠在边界上会报 0）：不消费，交给父类
+        if (axis == 0f) return super.onGenericMotionEvent(event)
+        val step = RotaryZoomPolicy.resolveStep(
+            SharedPreferencesUtil.getFloat(SettingsKeys.UI_ROTATORY_IMAGE_ZOOM_STEP, 0f),
+            RotaryZoomPolicy.IMAGE_DEFAULT_STEP
+        )
+        val page = pages.getOrNull(viewPager.currentItem)
+            ?: return super.onGenericMotionEvent(event)
+        val big = page.bigView
+        if (page.mode == PAGE_BIG && big != null && big.hasImage() && big.zoomStep(axis, step)) {
+            return true
+        }
+        if (page.mode != PAGE_PHOTO) return super.onGenericMotionEvent(event)
+        return rotaryZoomPhotoView(page.photoView, axis, step)
+    }
+
+    /**
+     * 把一格表冠落到普通页的 [PhotoView] 上，返回是否真的消费了这次事件。
+     *
+     * 与双击不同，这里不走动画：表冠是连续小步进，动画会让后一格打断前一格。倍率范围直接用
+     * [ImageViewerZoomPolicy.DEFAULT_MIN_SCALE]～[DEFAULT_MAX_SCALE]（即 [PhotoView] 的
+     * `setScaleLevels` 那三档所在区间），与双指捏合看到的上下限一致。
+     *
+     * 落地后照样补一次校验（同 [zoomAt] 的 240ms 校验）：部分 ROM 上图片恰好在缩放期间加载完成，
+     * PhotoView 的 `updateBaseMatrix()` 会把矩阵重置回原比例，观感是「转了没反应」。
+     */
+    private fun rotaryZoomPhotoView(photoView: PhotoView, axis: Float, step: Float): Boolean {
+        val target = RotaryZoomPolicy.nextScale(
+            photoView.scale,
+            axis,
+            step,
+            ImageViewerZoomPolicy.DEFAULT_MIN_SCALE,
+            ImageViewerZoomPolicy.DEFAULT_MAX_SCALE
+        )
+        // 到顶/到底：倍率没变，不消费（父类也没有缩放逻辑，但语义上这格不属于我们）
+        if (abs(target - photoView.scale) <= ImageViewerZoomPolicy.EPSILON) return false
+        val centerX = photoView.width / 2f
+        val centerY = photoView.height / 2f
+        photoView.setScale(target, centerX, centerY, false)
+        // 快速连转时只留最后一次校验，避免每格都挂一个 delayed 回调
+        rotaryVerifyRunnable?.let { photoView.removeCallbacks(it) }
+        val verify = Runnable {
+            if (photoView.isAttachedToWindow &&
+                abs(photoView.scale - target) > ImageViewerZoomPolicy.EPSILON
+            ) {
+                Logu.d(
+                    "image-zoom",
+                    "表冠缩放被重置（current=${photoView.scale}, target=$target），补钉一次"
+                )
+                photoView.setScale(target, centerX, centerY, false)
+            }
+        }
+        rotaryVerifyRunnable = verify
+        photoView.postDelayed(verify, ZOOM_VERIFY_DELAY_MS)
+        return true
     }
 
     private companion object {

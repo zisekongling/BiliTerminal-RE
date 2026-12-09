@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.api.CookieRefreshApi
 import com.RobinNotBad.BiliClient.api.CookiesApi
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.AccountManager
+import com.RobinNotBad.BiliClient.util.BackExitPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.ClockSanity
 import com.RobinNotBad.BiliClient.util.MenuConfig
@@ -126,6 +127,17 @@ class SplashActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 若应用通过「退出到后台不关闭」留在了任务栈里，部分手表桌面再次点图标会叠起一个新 SplashActivity；
+        // 直接结束掉即可无缝回到后台保留的主页面，不会重置列表。
+        if (BackExitPolicy.shouldFinishDuplicateLauncher(
+                isTaskRoot = isTaskRoot,
+                action = intent?.action,
+                isLauncherCategory = intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true,
+            )
+        ) {
+            finish()
+            return
+        }
         applyTheme()
         setContentView(R.layout.activity_splash)
 

@@ -66,14 +66,13 @@ public class ReplyTranslateApi {
     public static final int MAX_BATCH_RPIDS = 20;
 
     /**
-     * 评论区「文A」翻译入口是否对用户可见。
+     * 评论区「文A」翻译入口的静态兜底开关。
      *
-     * <p>暂时关闭：接口对「外语评论 → 中文」这条链路没有找到样本做过真机验证，先把入口藏起来，
-     * 实现、单测与文档全部保留；验证通过后把这里改回 {@code true} 就恢复显示，不用再动 UI 代码。
-     *
-     * <p>入口关掉时 UI 侧不显示按钮、不显示译文区，也不会挂点击事件，用户看不到任何翻译痕迹。
+     * <p>已重新开放：UI 侧优先读取设置页的 {@code TranslatePrefs.isReplyTranslateEnabled()}，
+     * 默认开启。当前默认翻译引擎为 {@link IndexTranslateApi}（支持目标/源语言、模型、指令与术语表），
+     * 本类作为设置页可选的 B 站评论官方 gRPC 备选引擎保留。
      */
-    public static final boolean UI_ENABLED = false;
+    public static final boolean UI_ENABLED = true;
 
     /**
      * 评论区译文的目标语言：简体中文（{@code zh}）。

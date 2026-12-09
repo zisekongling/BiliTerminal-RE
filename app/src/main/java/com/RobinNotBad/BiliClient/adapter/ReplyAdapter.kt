@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyInfoActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
+import com.RobinNotBad.BiliClient.api.IndexTranslateApi
 import com.RobinNotBad.BiliClient.api.ReplyApi
 import com.RobinNotBad.BiliClient.api.ReplyTranslateApi
 import com.RobinNotBad.BiliClient.api.VoteApi
@@ -55,6 +56,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.TranslatePrefs
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.ReplyActionRow
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
@@ -904,14 +906,13 @@ class ReplyAdapter(
      * <p>请求在途时禁用点击并把 alpha 压到 0.35，避免用户在响应回来之前连点、重复发翻译请求。
      */
     private fun bindTranslation(reply: Reply, holder: ReplyHolder) {
-        // 入口暂时隐藏（ReplyTranslateApi.UI_ENABLED=false）：按钮与译文区一起收起来，
-        // 也不挂点击事件，界面上不出现任何翻译痕迹；开关打开后下面的绑定逻辑原样生效。
-        if (!ReplyTranslateApi.UI_ENABLED) {
+        if (!ReplyTranslateApi.UI_ENABLED || !TranslatePrefs.isReplyTranslateEnabled()) {
             holder.item_reply_translate.visibility = View.GONE
             holder.replyTranslation.visibility = View.GONE
             holder.item_reply_translate.setOnClickListener(null)
             return
         }
+        holder.item_reply_translate.visibility = View.VISIBLE
         holder.replyTranslation.text = reply.translatedMessage
         holder.replyTranslation.visibility =
             if (reply.translationShown && reply.hasTranslation()) View.VISIBLE else View.GONE
@@ -952,9 +953,14 @@ class ReplyAdapter(
 
         CenterThreadPool.run {
             try {
-                // 固定译成简体中文：App 只有中文界面，不跟随系统语言（见 ReplyTranslateApi.TARGET_LOCALE）
-                val header = ReplyTranslateApi.buildLocaleHeader(ReplyTranslateApi.TARGET_LOCALE)
-                val text = ReplyTranslateApi.translateReply(type, oid, reply.rpid, header)
+                val config = TranslatePrefs.currentConfig()
+                val text = if (config.engine == TranslatePrefs.ENGINE_GRPC) {
+                    val header = ReplyTranslateApi.buildLocaleHeader(TranslatePrefs.toGrpcLocale(config.targetLang))
+                    ReplyTranslateApi.translateReply(type, oid, reply.rpid, header)
+                } else {
+                    val plainText = IndexTranslateApi.extractTranslatableText(reply.message, reply.isTop)
+                    if (plainText.isEmpty()) null else IndexTranslateApi.translate(plainText, config)
+                }
                 CenterThreadPool.runOnUiThread {
                     reply.translationLoading = false
                     if (text.isNullOrEmpty())

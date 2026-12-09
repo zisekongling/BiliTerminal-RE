@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoNewUi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
+import com.RobinNotBad.BiliClient.util.AudioOutputDetector
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
@@ -51,7 +52,9 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.player.DanmakuManager
+import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.player.IjkOption
 import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
@@ -62,6 +65,8 @@ import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.ShortVideoDanmakuPolicy
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceAction
 import com.RobinNotBad.BiliClient.player.ShortVideoSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
+import com.RobinNotBad.BiliClient.player.SpeakerWarnPolicy
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.bumptech.glide.Glide
 import master.flame.danmaku.ui.widget.DanmakuView
@@ -155,6 +160,13 @@ class ShortVideoPlayerActivity : InstanceActivity() {
 
     /** 右侧详情三页当前对应的 aid；变化时调用 [onFeedAnchorChanged] 重绑。 */
     private var detailAnchorAid = 0L
+
+    /** 未连耳机外放提醒（反馈 #501）：本次进短视频流只查一次，滑到下一条不重复弹。 */
+    internal var speakerWarnChecked = false
+    internal var speakerWarnPending = false
+    internal var sessionMutedByWarn = false
+    private var speakerWarnMutedSystemVolume = -1
+    private var speakerWarnDialog: androidx.appcompat.app.AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -361,6 +373,126 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    internal fun isSystemMutedByWarn(): Boolean = speakerWarnMutedSystemVolume >= 0
+
+    internal fun activateSessionMuteByWarn() {
+        sessionMutedByWarn = true
+        val mode = SilentPlayPolicy.normalizeMode(
+            SharedPreferencesUtil.getString(SettingsKeys.PLAYER_MUTE_MODE, SilentPlayPolicy.DEFAULT_MODE)
+        )
+        if (mode == SilentPlayPolicy.MODE_SYSTEM) {
+            val manager = try {
+                getSystemService(AUDIO_SERVICE) as? AudioManager
+            } catch (_: Throwable) {
+                null
+            }
+            if (manager != null) {
+                try {
+                    val saved = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+                    speakerWarnMutedSystemVolume = saved
+                    MediaVolumeRestorer.remember(saved)
+                    Logu.d("静音播放", "短视频外放提醒置零系统音量，原值 $saved")
+                    return
+                } catch (t: Throwable) {
+                    Logu.e("静音播放", "短视频置零系统音量失败，退回软件增益：${t.message}")
+                    speakerWarnMutedSystemVolume = -1
+                }
+            }
+        }
+        speakerWarnMutedSystemVolume = -1
+    }
+
+    internal fun clearSessionMuteByWarn(dropOnFailure: Boolean = true) {
+        sessionMutedByWarn = false
+        val target = speakerWarnMutedSystemVolume
+        if (target < 0) return
+        speakerWarnMutedSystemVolume = -1
+        val restored = try {
+            val manager = getSystemService(AUDIO_SERVICE) as? AudioManager
+            manager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            manager != null
+        } catch (t: Throwable) {
+            Logu.e("静音播放", "短视频还原系统音量失败：${t.message}")
+            false
+        }
+        if (restored) {
+            MediaVolumeRestorer.clear()
+            Logu.d("静音播放", "短视频还原系统音量到 $target")
+        } else if (dropOnFailure) {
+            MediaVolumeRestorer.clear()
+        }
+    }
+
+    internal fun interceptSpeakerWarnIfNeeded(effectiveGainPercent: Int, onProceed: () -> Unit): Boolean {
+        if (speakerWarnChecked) return false
+        val audioState = AudioOutputDetector.inspect(this)
+        val shouldWarn = SpeakerWarnPolicy.shouldWarn(
+            enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SPEAKER_WARN, false),
+            alreadyPrompted = false,
+            headsetConnected = audioState.headsetConnected,
+            systemVolume = audioState.systemVolume,
+            effectiveGainPercent = effectiveGainPercent,
+            silentStart = sessionMutedByWarn
+        )
+        speakerWarnChecked = true
+        if (!shouldWarn) return false
+        if (isFinishing || isDestroyed) return false
+
+        speakerWarnPending = true
+        runCatching { speakerWarnDialog?.dismiss() }
+        val pct = SpeakerWarnPolicy.volumePercentOrNull(audioState.systemVolume, audioState.systemVolumeMax)
+        val message = if (pct != null) {
+            getString(R.string.dialog_speaker_warn_message_vol, pct)
+        } else {
+            getString(R.string.dialog_speaker_warn_message)
+        }
+        val items = listOf(
+            getString(R.string.dialog_speaker_warn_mute),
+            getString(R.string.dialog_speaker_warn_continue),
+            getString(R.string.dialog_speaker_warn_cancel)
+        )
+        var picked = false
+        val dialog = TerminalDialog.actionList(
+            this,
+            getString(R.string.dialog_speaker_warn_title),
+            message,
+            items
+        ) { index ->
+            picked = true
+            speakerWarnPending = false
+            speakerWarnDialog = null
+            if (isFinishing || isDestroyed) return@actionList
+            when (SpeakerWarnPolicy.choiceAt(index)) {
+                SpeakerWarnPolicy.Choice.MUTE_PLAY -> {
+                    activateSessionMuteByWarn()
+                    MsgUtil.showMsg(getString(R.string.msg_speaker_warn_muted_short))
+                    onProceed()
+                }
+                SpeakerWarnPolicy.Choice.CONTINUE -> onProceed()
+                SpeakerWarnPolicy.Choice.CANCEL -> finish()
+            }
+        }
+        dialog.setOnCancelListener {
+            if (!picked) {
+                speakerWarnPending = false
+                speakerWarnDialog = null
+                if (!isFinishing && !isDestroyed) finish()
+            }
+        }
+        speakerWarnDialog = dialog
+        dialog.show()
+        return true
+    }
+
+    override fun onDestroy() {
+        runCatching { speakerWarnDialog?.dismiss() }
+        speakerWarnDialog = null
+        speakerWarnPending = false
+        clearSessionMuteByWarn(dropOnFailure = false)
+        super.onDestroy()
     }
 }
 
@@ -1165,6 +1297,7 @@ class ShortVideoPagerAdapter(
          * 别的应用也一起变。每次按下都现读开关，改完即生效，不用重进页面。
          */
         internal fun changeVolume(addOrCut: Boolean) {
+            activity.clearSessionMuteByWarn(dropOnFailure = true)
             if (systemVolumeEnabled() && !activity.systemVolumeBlocked) {
                 changeSystemVolume(addOrCut)
                 return
@@ -1271,9 +1404,11 @@ class ShortVideoPagerAdapter(
          * 系统音量模式固定满格：否则「系统 100% × 上次在 App 里调到 40%」是双重衰减，
          * 用户把系统音量拉满还是小声。其余情况就是用户意图的 [volumeGainPercent]。
          */
-        private fun gainToSend(): Int =
-            if (systemVolumeEnabled() && !activity.systemVolumeBlocked) PlayerVolumePolicy.MAX_PERCENT
-            else PlayerVolumePolicy.clampPercent(volumeGainPercent)
+        private fun gainToSend(): Int = when {
+            activity.sessionMutedByWarn && !activity.isSystemMutedByWarn() -> SilentPlayPolicy.SILENT_PERCENT
+            systemVolumeEnabled() && !activity.systemVolumeBlocked -> PlayerVolumePolicy.MAX_PERCENT
+            else -> PlayerVolumePolicy.clampPercent(volumeGainPercent)
+        }
 
         /**
          * 幂等补发当前增益：每次「真正开始出声」之后调一次。
@@ -1598,10 +1733,27 @@ class ShortVideoPagerAdapter(
 
                     // 只有当前页面活跃时才自动播放，防止弱网延迟准备导致两个视频同时播放
                     if (isActive) {
-                        playerBridge.start()
-                        isPlaying = true
-                        buttonVideo?.setImageResource(R.drawable.btn_player_pause)
-                        // 不在这里 resume 弹幕：此刻 `loadDanmaku(item)` 还没跑，
+                        fun startPreparedNow() {
+                            reapplyVolumeGain()
+                            playerBridge.start()
+                            isPlaying = true
+                            buttonVideo?.setImageResource(R.drawable.btn_player_pause)
+                            playIcon.visibility = View.GONE
+                            newUi?.syncPlayback()
+                            activity.syncKeepScreenOn()
+                            danmakuManager?.resume()
+                        }
+                        val intercepted = activity.interceptSpeakerWarnIfNeeded(gainToSend()) {
+                            if (isActive && isPrepared) startPreparedNow()
+                        }
+                        if (!intercepted) {
+                            startPreparedNow()
+                        } else {
+                            isPlaying = false
+                            buttonVideo?.setImageResource(R.drawable.btn_player_play)
+                            playIcon.visibility = View.VISIBLE
+                        }
+                        // 不在这里提前 resume 弹幕：此刻 `loadDanmaku(item)` 还没跑，
                         // `DanmakuManager.resume()` 会因 isPrepared=false 直接返回（空操作）。
                         // 弹幕真正的起播由 `DanmakuManager.prepared()` 回调负责。
                     } else {
@@ -1944,6 +2096,7 @@ class ShortVideoPagerAdapter(
         }
 
         fun play() {
+            if (activity.speakerWarnPending) return
             // 还没 prepare 时 `start()` 是空操作，但以前这里仍把 isPlaying 标成 true：
             // 它是「保持亮屏」的判据，于是取流 / prepare 失败或还没完成时窗口会一直挂着
             // KEEP_SCREEN_ON。真正起播交给 onPrepared 的 isActive 分支。
@@ -1986,6 +2139,7 @@ class ShortVideoPagerAdapter(
         }
 
         fun resume() {
+            if (activity.speakerWarnPending) return
             if (isPrepared) {
                 // 手动点播放 / 回前台续播：surface 可能还没挂回来，先补好通道再 start，
                 // 否则只有声音没有画面（反馈 #167）
@@ -2015,7 +2169,7 @@ class ShortVideoPagerAdapter(
                 // 回滑回到这一页：它的 surface 可能已经随页面 detach 被摘掉，
                 // 这里先把画面通道补好再决定起播，否则 start() 出的是黑帧（反馈 #167）
                 ensureSurfaceReady()
-                if (isPrepared && !isPlaying) {
+                if (isPrepared && !isPlaying && !activity.speakerWarnPending) {
                     playerBridge.start()
                     reapplyVolumeGain()
                     isPlaying = true

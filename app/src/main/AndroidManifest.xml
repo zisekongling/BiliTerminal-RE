@@ -349,6 +349,11 @@
             android:label="@string/pagename_settingprefactivity_001"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.settings.KeyBindingActivity"
+            android:exported="false"
+            android:label="@string/pagename_key_binding"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.settings.SettingRepliesActivity"
             android:exported="false"
             android:label="@string/pagename_settingrepliesactivity_001"

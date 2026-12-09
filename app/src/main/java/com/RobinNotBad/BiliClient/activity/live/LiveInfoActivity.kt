@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.model.LivePlayInfo
 import com.RobinNotBad.BiliClient.model.LiveRoom
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.UserInfo
+import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.AnimationUtils
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -101,6 +102,7 @@ class LiveInfoActivity : BaseActivity() {
             val up_recyclerView = findViewById<RecyclerView>(R.id.up_recyclerView)
             val viewsCount = findViewById<TextView>(R.id.viewCount)
             val play = findViewById<MaterialButton>(R.id.play)
+        val mutePlay = findViewById<MaterialButton>(R.id.mute_play)
             val durationText = findViewById<TextView>(R.id.durationText)
             val idText = findViewById<TextView>(R.id.idText)
             val tags = findViewById<TextView>(R.id.tags)
@@ -213,7 +215,8 @@ class LiveInfoActivity : BaseActivity() {
                         else description.maxLines = 512
                         desc_expand = !desc_expand
                     }
-                    play.setOnClickListener {
+                    // 「播放 | 静音播放」两颗按钮统一由 SilentPlayEntry 接线（外部播放器时静音按钮收起）
+                    SilentPlayEntry.bind(play, mutePlay) { muted ->
                         CenterThreadPool.run {
                             try {
                                 // 取流候选由纯函数摊平（util/live/LiveStreamSelector，带 JVM 单测）：
@@ -233,6 +236,8 @@ class LiveInfoActivity : BaseActivity() {
                                 playerData.title = UiText.of("直播·") + room!!.title
                                 playerData.aid = room_id
                                 playerData.mid = SharedPreferencesUtil.getLong("mid", 0)
+                                // 「静音播放」只静音这一次：直播的 PlayerData 也是新建的，得单独置位
+                                playerData.muteOnStart = muted
                                 playerData.liveUrlCandidates = ArrayList(
                                     LiveStreamSelector.orderedForFailover(playInfo, selectedHost)
                                         .map { it.url })
@@ -263,6 +268,8 @@ class LiveInfoActivity : BaseActivity() {
                     if (LiveStreamSelector.first(playInfo) == null) {
                         MsgUtil.showMsg(UiText.of("直播已结束"))
                         play.visibility = View.GONE
+                        // 直播都结束了，静音播放也没有意义，一起收起
+                        mutePlay.visibility = View.GONE
                     } else {
                         val qualityAdapter = MediaEpisodeAdapter()
                         val qualityList = ArrayList<Bangumi.Episode>()

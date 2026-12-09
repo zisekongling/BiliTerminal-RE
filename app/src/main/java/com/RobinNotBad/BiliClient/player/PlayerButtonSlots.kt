@@ -10,6 +10,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
+import com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 
 /**
@@ -266,7 +269,8 @@ class PlayerButtonSlots(
 
     private fun mirrorOf(primary: View, region: Region): View {
         val mirror: View = if (primary is ImageButton) {
-            ImageButton(context).apply {
+            VectorImageButton(context).apply {
+                setPadding(0, 0, 0, 0)
                 scaleType = primary.scaleType
                 // 图标与背景都得复制一份：共用实例会让真身和影子互相改写 bounds / callback
                 setImageDrawable(cloneDrawable(primary.drawable, primary.resources))
@@ -281,6 +285,9 @@ class PlayerButtonSlots(
                     setTextColor(source.textColors)
                     gravity = source.gravity
                     setPadding(source.paddingLeft, source.paddingTop, source.paddingRight, source.paddingBottom)
+                    if (source.background != null) {
+                        setBackgroundDrawable(cloneDrawable(source.background, source.resources))
+                    }
                     // 阴影参数照抄真身，别用「3f/2f/黑」这种拍出来的值：真身的阴影来自布局或主题，
                     // 主题或截图改了以后影子就跟不上；真身本来没有阴影时也不该凭空多一层黑边。
                     if (source.shadowRadius > 0f) {
@@ -302,20 +309,19 @@ class PlayerButtonSlots(
         regionKey: PlayerUiLayout.Region,
         index: Int,
         keys: List<String>,
-    ): View = ImageButton(context).apply {
-        setImageResource(R.mipmap.morehide)
+    ): View = VectorImageButton(context).apply {
+        setImageResource(R.drawable.icon_player_more)
         val attr = android.util.TypedValue()
         if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, attr, true)) {
             setBackgroundResource(attr.resourceId)
         }
         // 显式清零内边距：selectableItemBackground 这类自带 padding/inset 的背景会被 View 转成
         // 控件内边距，图标就会被挤小、跟同行其它按钮对不上。
-        // **顺序不能反**：cellParams 会按「格子尺寸 - 图标尺寸」写回内边距（见 [:cellParams]），
-        // 先算 layoutParams 再清零，否则刚清掉的内边距又会被写回来。
+        // 必须在 cellParams 之前清零，再由 cellParams 按「格子尺寸 - 图标尺寸」写回正确内边距。
+        setPadding(0, 0, 0, 0)
         contentDescription = context.getString(R.string.desc_player_group_expand)
         tag = index
         layoutParams = cellParams(this, region)
-        setPadding(0, 0, 0, 0)
         setOnClickListener { toggleGroup(regionKey, index, keys) }
     }
 
@@ -338,11 +344,12 @@ class PlayerButtonSlots(
                 placedPrimaries.add(primary)
                 view = primary
             }
-            view.layoutParams = cellParams(view, region)
+            view.layoutParams = cellParams(view, region, inStrip = true)
             strip.addView(view)
         }
         region.openIndex = index
-        setStripVisible(region, strip.childCount > 0)
+        val hasVisible = (0 until strip.childCount).any { strip.getChildAt(it).visibility == View.VISIBLE }
+        setStripVisible(region, hasVisible)
         refreshMoreIcons(region)
         syncMirrors()
         onLayoutChanged?.invoke()
@@ -398,7 +405,11 @@ class PlayerButtonSlots(
             val child = container.getChildAt(i)
             val index = child.tag
             if (child is ImageButton && index is Int) {
-                child.setImageResource(if (index == region.openIndex) R.mipmap.moreshow else R.mipmap.morehide)
+                if (index == region.openIndex) {
+                    child.setImageDrawable(ThemeTint.tinted(context, R.drawable.icon_player_more, ColorScheme.PRIMARY))
+                } else {
+                    child.setImageResource(R.drawable.icon_player_more)
+                }
             }
         }
     }
@@ -436,8 +447,8 @@ class PlayerButtonSlots(
         (view.parent as? ViewGroup)?.removeView(view)
     }
 
-    /** 图标类槽位按区的单元格尺寸铺满；文字类（倍速/视频信息/跳转/连播）宽度交给文字自己。 */
-    private fun cellParams(view: View, region: Region): LinearLayout.LayoutParams {
+    /** 图标类槽位按区的单元格尺寸铺满；文字类（倍速/视频信息/±N秒）宽度交给文字自己。 */
+    private fun cellParams(view: View, region: Region, inStrip: Boolean = false): LinearLayout.LayoutParams {
         val w = ToolsUtil.dp2px(region.cellWidthDp)
         val h = ToolsUtil.dp2px(region.cellHeightDp)
         val params = if (view is TextView && view !is ImageButton) {
@@ -456,7 +467,8 @@ class PlayerButtonSlots(
                 val iconH = ToolsUtil.dp2px(region.iconHeightDp)
                 val padH = (w - iconW).coerceAtLeast(0)
                 val padV = ((h - iconH) / 2).coerceAtLeast(0)
-                when (region.iconAlign) {
+                val align = if (inStrip) IconAlign.CENTER else region.iconAlign
+                when (align) {
                     // 左列贴左边，多出来的宽度留在图标右边；右列反过来 —— 图标位置与改造前一致
                     IconAlign.START -> view.setPadding(0, padV, padH, padV)
                     IconAlign.END -> view.setPadding(padH, padV, 0, padV)
@@ -468,8 +480,9 @@ class PlayerButtonSlots(
             }
             LinearLayout.LayoutParams(w, h)
         }
-        // 底部行靠左右外边距凑出按钮之间的间距（11.02 是 6dp）；竖列传 0，保持 0 间距
-        val margin = ToolsUtil.dp2px(region.marginHorizontalDp)
+        // 底部行靠左右外边距凑出按钮之间的间距（11.02 是 6dp）；竖列展开条为横向排布，也至少留 2dp 避免按钮粘连
+        val marginDp = if (inStrip) maxOf(region.marginHorizontalDp, 2f) else region.marginHorizontalDp
+        val margin = ToolsUtil.dp2px(marginDp)
         if (margin > 0) {
             params.leftMargin = margin
             params.rightMargin = margin

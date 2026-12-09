@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.adapter.video.PageChooseAdapter
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoInfo
+import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
@@ -102,6 +103,9 @@ class MultiPageActivity : BaseActivity() {
                             val lastPlayTimeMs = playerData?.lastPlayTimeMs ?: 0L
                             val pageData = videoInfo.toPlayerData(position)
                             pageData.lastPlayTimeMs = lastPlayTimeMs
+                            // 「静音播放」从详情页一路带到这里：pageData 是新建对象，静音标记得单独拷一次；
+                            // 否则「点静音播放 → 进分P 选择页 → 点某一P」会变成有声起播。
+                            pageData.muteOnStart = playerData?.muteOnStart == true
                             // 分页起播同样要把 videoInfo 带进播放器：这一P 属于合集时，
                             // 选集卡片上才有「进入合集」，跳转页也靠它记合集续看。
                             if (videoInfo.collection != null) pageData.enterableInfo = videoInfo

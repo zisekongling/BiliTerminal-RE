@@ -29,6 +29,7 @@ import com.RobinNotBad.BiliClient.adapter.video.SeasonTabAdapter
 import com.RobinNotBad.BiliClient.api.BangumiApi
 import com.RobinNotBad.BiliClient.model.Bangumi
 import com.RobinNotBad.BiliClient.model.RepostCard
+import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -238,6 +239,7 @@ class BangumiInfoFragment : Fragment() {
     private fun initView() {
         val imageMediaCover = rootView!!.findViewById<ImageView>(R.id.image_media_cover)
         val playButton = rootView!!.findViewById<Button>(R.id.btn_play)
+        val mutePlayButton = rootView!!.findViewById<Button>(R.id.btn_mute_play)
         val title = rootView!!.findViewById<TextView>(R.id.text_title)
         val subtitle = rootView!!.findViewById<TextView>(R.id.text_subtitle)
         val areaType = rootView!!.findViewById<TextView>(R.id.text_area_type)
@@ -451,10 +453,11 @@ class BangumiInfoFragment : Fragment() {
         episodeRecyclerView!!.scrollToPosition(selectedEpisode)
         updateEpisodeStatusText()
 
-        playButton.setOnClickListener {
+        // 「播放 | 静音播放」两颗按钮统一由 SilentPlayEntry 接线（外部播放器时静音按钮收起）
+        SilentPlayEntry.bind(playButton, mutePlayButton) { muted ->
             // 用安全取值代替 direct 下标：选中的季为空/下标越界时返回 null 而不是抛 IndexOutOfBoundsException
-            val episode = currentEpisode() ?: return@setOnClickListener
-            startPlay(episode)
+            val episode = currentEpisode() ?: return@bind
+            startPlay(episode, muted)
         }
         playButton.setOnLongClickListener {
             val intent = Intent(it.context, SettingPlayerChooseActivity::class.java)
@@ -475,7 +478,7 @@ class BangumiInfoFragment : Fragment() {
      * 播放按钮的统一入口：先问可选私有功能要不要接管（会员集会打开「播放来源」面板让用户自己挑源），
      * 不接管时走原来的 B 站播放链路。
      */
-    private fun startPlay(episode: Bangumi.Episode) {
+    private fun startPlay(episode: Bangumi.Episode, muted: Boolean = false) {
         val title = bangumi?.info?.title.orEmpty()
         // 把这一集的真实集名（「第5话」）一起交给私有侧：它既要拿去显示标题，也要按集号
         // 对齐采集站的集列表——只传列表下标会在两边列表长度/顺序不一致时串集（26.11.05）
@@ -490,11 +493,11 @@ class BangumiInfoFragment : Fragment() {
         ) {
             return
         }
-        playOnBili(episode)
+        playOnBili(episode, muted)
     }
 
     /** 原 B 站播放链路（保持既有的进度/上报语义不变）。 */
-    private fun playOnBili(episode: Bangumi.Episode) {
+    private fun playOnBili(episode: Bangumi.Episode, muted: Boolean = false) {
         // 起播前不再无条件 clearMemory()：Glide 延迟回收时会抛 "Cannot recycle a resource while it is still acquired"
         val intent = Intent(requireContext(), JumpToPlayerActivity::class.java)
         // 必须带上 season_id 与季类型：番剧的观看进度要走心跳接口上报，
@@ -507,6 +510,8 @@ class BangumiInfoFragment : Fragment() {
         if (episode.id == targetEpid && targetProgressSec > 0) {
             data.progress = targetProgressSec * 1000
         }
+        // 「静音播放」只静音这一次：标记跟着 PlayerData 一路到播放页
+        SilentPlayEntry.requestMute(data, muted)
         intent.putExtra("data", data)
         startActivity(intent)
     }

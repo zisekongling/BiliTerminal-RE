@@ -208,15 +208,34 @@
                 </androidx.constraintlayout.widget.ConstraintLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/play"
+            <!-- 播放 / 静音播放并排各一半（26.12.08），与视频详情页同一排法；
+                 下方的人气/观看数仍以这一行为参照（见下面的 viewCount） -->
+            <LinearLayout
+                android:id="@+id/play_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="@string/uitext_playbackservice_006"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/hosts" />
+                app:layout_constraintTop_toBottomOf="@id/hosts">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/play"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/uitext_playbackservice_006" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mute_play"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/uitext_mute_play" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/viewCount"
@@ -229,7 +248,7 @@
                 android:textColor="?android:attr/textColorPrimary"
                 android:textSize="12sp"
                 app:layout_constraintStart_toEndOf="@+id/viewIcon"
-                app:layout_constraintTop_toBottomOf="@+id/play" />
+                app:layout_constraintTop_toBottomOf="@+id/play_row" />
 
             <ImageView
                 android:contentDescription="@null"

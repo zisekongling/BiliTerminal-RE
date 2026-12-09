@@ -10,8 +10,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -125,9 +127,15 @@ import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
 import com.RobinNotBad.BiliClient.player.QualityAccessPolicy
 import com.RobinNotBad.BiliClient.player.LocalAudioTrackPolicy
+import com.RobinNotBad.BiliClient.player.ForegroundResumeAction
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
+import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
+import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
+import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
+import com.RobinNotBad.BiliClient.player.SpeakerWarnPolicy
 import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.player.SkipOpEdPrefs
 import com.RobinNotBad.BiliClient.player.SkipOpEdPolicy
@@ -135,6 +143,7 @@ import com.RobinNotBad.BiliClient.player.SponsorCategoryLabels
 import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.player.LongPressSwitchPolicy
+import com.RobinNotBad.BiliClient.player.BatteryAudioSavePolicy
 import com.RobinNotBad.BiliClient.player.DanmakuTimestampPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
@@ -145,7 +154,11 @@ import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.BatteryView
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
+import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
+import com.RobinNotBad.BiliClient.ui.widget.RotaryZoomPolicy
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.AudioOutputDetector
+import com.RobinNotBad.BiliClient.util.BatteryLowPolicy
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CachePathResolver
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -155,6 +168,7 @@ import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.Logu
@@ -163,6 +177,8 @@ import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
+import com.RobinNotBad.BiliClient.util.QuickPhrasePolicy
+import com.RobinNotBad.BiliClient.util.QuickPhraseStore
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
@@ -175,6 +191,7 @@ import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
+import com.RobinNotBad.BiliClient.util.view.TextInsertion
 import com.google.android.material.snackbar.Snackbar
 import master.flame.danmaku.controller.IDanmakuView
 import master.flame.danmaku.danmaku.model.BaseDanmaku
@@ -348,6 +365,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var text_speed: TextView
     private lateinit var text_newspeed: TextView
 
+    /** 低电量切听视频提醒条（26.12.08）。 */
+    private lateinit var batteryAudioBanner: LinearLayout
+    private lateinit var batteryAudioBannerText: TextView
+    private var batteryPromptedThisSession = false
+    private var batteryReceiverRegistered = false
+    private var lastBatteryIntent: Intent? = null
+    private val hideBatteryBannerRunnable = Runnable { hideBatteryAudioBanner() }
+    private val batterySaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null || destroyed) return
+            lastBatteryIntent = intent
+            onBatteryChanged(intent)
+        }
+    }
+
     /**
      * 「无极调音」弹层（`layout_volume`）：软件增益滑条 0~100%，长按音量 +/- 打开。
      *
@@ -362,6 +394,26 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 当前软件增益（百分比 0~100），唯一真相；换算/钳制见 [PlayerVolumePolicy]。 */
     private var volumeGainPercent = PlayerVolumePolicy.DEFAULT_PERCENT
 
+    /** 这一次是「静音播放」进来的（详情页按钮或「默认静音播放」）：只影响本次播放，不落盘。 */
+    private var silentStart = false
+
+    /** 静音起播后用户动过调音（滑条 / 音量键 / 数值输入）：动了才允许把增益落盘。 */
+    private var volumeTouchedByUser = false
+
+    /** 被「静音播放」置零的系统媒体音量原值；-1 = 没有待还原的值。 */
+    private var mutedSystemVolume = -1
+
+    /** 调音面板为「听准音量」暂停了视频：收起面板时要恢复播放。 */
+    private var pausedByVolumePanel = false
+
+    /** 静音起播的提示只说一次：切清晰度/重试会重建播放器再走一遍 onPrepared。 */
+    private var silentHintShown = false
+
+    /** 未连耳机外放提醒（反馈 #501）：每次进播放页只判一次；弹窗等待期间暂停起播。 */
+    private var speakerWarnChecked = false
+    private var awaitingSpeakerConfirm = false
+    private var speakerWarnDialog: androidx.appcompat.app.AlertDialog? = null
+
     @JvmField var text_title: TextView? = null
     private lateinit var text_subtitle: TextView
     private lateinit var text_audio_title: TextView
@@ -372,6 +424,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var loadingRunnable: Runnable? = null
     private var onlineTimer: Timer? = null
     private var mainHandler: Handler? = null
+
+    private var speedHintOriginalParent: ViewGroup? = null
+    private var speedHintOriginalIndex: Int = -1
+    private var speedHintOriginalLp: ViewGroup.LayoutParams? = null
 
     /** 影子按钮的状态对齐定时器（同一按钮放多份时才有活干，见 [PlayerButtonSlots.syncMirrors]）。 */
     private var mirrorSyncTimer: Runnable? = null
@@ -450,6 +506,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var thirdPartyDanmakuAltTitle: String? = null
     private var isOnlineVideo: Boolean = false
     private var isLiveMode: Boolean = false
+
+    // ---- Surface 重建 / 暂停态重绘 / 直播后台恢复状态 ----
+    private var isInForeground: Boolean = false
+    private var surfaceDetached: Boolean = false
+    private var pausedByBackground: Boolean = false
+    private var liveWentBackground: Boolean = false
+    private var liveReconnectDeferred: Boolean = false
+    private var liveReconnectGeneration: Int = 0
+    private var isBuffering: Boolean = false
+    private var bufferingStartPosMs: Int = 0
+    private var bufferingAdvanceTicks: Int = 0
+    private var pausedSurfaceRepainting: Boolean = false
+    private var pausedSurfaceRepaintGeneration: Int = 0
+    private var pausedSurfaceRepaintTimeout: Runnable? = null
 
     /**
      * 是否在等私有侧解析「备用片源」（见 OptionalFeatures.requestThirdPartyResolve）。
@@ -1411,6 +1481,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         pgcPlaybackFlag = intent.getBooleanExtra("is_bangumi", false) ||
                 intent.getLongExtra("epid", 0L) > 0L
 
+        // 静音播放：详情页那颗「静音播放」按钮与设置里的「默认静音播放」已经由
+        // PlayerApi.buildTerminalPlayerIntent 并成一个布尔 extra（所有入口自动带上），
+        // 这里只负责接住。走 Intent 而不是 SP：它是一次性的，放进偏好会串到下一场播放。
+        silentStart = intent.getBooleanExtra(PlayerData.EXTRA_START_MUTED, false)
+
         progress_history = intent.getIntExtra("progress", 0).toLong()
         pendingExplicitSeekMs = intent.getIntExtra("seek_to_ms", 0).toLong()
         Logu.d("history", progress_history.toString())
@@ -1723,6 +1798,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 无极调音的滑条/存档在 findview() 之后、开始播放之前就位：无网络、无播放器依赖，
         // 只读一次 SharedPreferences 并接线，放这里与 initSeekbars 并列最直观。
         initVolumePanel()
+        // 倍速按钮在加载阶段就应按业务可见性显示，支持提前展开调整并显示预设倍速
+        initSpeedButton()
 
         if (isLiveMode) {
             btn_control.visibility = View.GONE
@@ -1738,6 +1815,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             CenterThreadPool.run {
                 if (isLiveMode) {
                     runOnUiThread {
+                        text_speed.visibility = View.GONE
                         btn_quality.visibility = View.GONE
                         btn_loop.visibility = View.GONE
                         btn_audio_only.visibility = View.GONE
@@ -1867,6 +1945,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         action_card = findViewById(R.id.action_card)
         action_card_title = findViewById(R.id.action_card_title)
         action_card_options = findViewById(R.id.action_card_options)
+        initBatteryAudioBanner()
 
         button_pool = findViewById(R.id.button_pool)
         left_column_slots = findViewById(R.id.left_column_slots)
@@ -2059,6 +2138,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun applyPlayerButtonLayout() {
+        unparkSpeedHintAfterLongPress()
         val newUi = newPlayerUi
         if (newUi != null) {
             playerUiLayout = PlayerUiLayout.load(
@@ -2414,10 +2494,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     ijkPlayer?.setSpeed(boostSpeed)
                     danmakuManager?.setSpeed(boostSpeed)
                     text_speed.text = PlayerLongPressPolicy.labelOf(boostSpeed)
-                    // task-14 ④：长按提示尺寸可调（80%~150%），且长按会先 hidecon 把提示一起藏掉，
-                    // 这里必须重新放出来——否则「倍速提示」只在控制栏可见时能看到。
+                    // task-14 ④：长按提示尺寸可调（80%~150%），且长按会先 hidecon 把控制层与左列藏掉，
+                    // 将 text_speed 临时停靠到 lock_holder，确保无论倍速按钮摆在哪一区甚至未摆进布局，都能看到提示。
                     applyLongPressHintScale()
-                    text_speed.visibility = View.VISIBLE
+                    parkSpeedHintForLongPress()
                     onLongClick = true
                     Logu.v("gesture", "longclick_down speed=$boostSpeed")
                     return@setOnLongClickListener true
@@ -2480,9 +2560,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (PlayerLockPolicy.isLocked(lockPhase)) return
         if (newPlayerUi != null) {
             newPlayerUi?.setControlsVisible(true)
-            if (isPrepared && !isLiveMode && !isAudioOnlyMode) {
+            if (!isLiveMode && !isAudioOnlyMode) {
                 text_speed.visibility = View.VISIBLE
-                updateDebugButtonVisibility()
+                if (isPrepared) updateDebugButtonVisibility()
             }
             lock_btn.visibility = View.VISIBLE
             setSubtitleBottomMargin(SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
@@ -2490,14 +2570,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             return
         }
         right_control.visibility = View.VISIBLE
+        left_control.visibility = View.VISIBLE
         layout_top.visibility = View.VISIBLE
         bottom_buttons.visibility = View.VISIBLE
         seekbar_progress.visibility = View.VISIBLE
         seekbar_progress.isEnabled = false
         seekbar_progress.postDelayed(progressbarEnable, 200)
-        if (isPrepared && !isLiveMode && !isAudioOnlyMode) {
+        if (!isLiveMode && !isAudioOnlyMode) {
             text_speed.visibility = View.VISIBLE
-            updateDebugButtonVisibility()
+            if (isPrepared) updateDebugButtonVisibility()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             batteryView.setPower(batteryManager!!.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
@@ -2514,6 +2595,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 控制栏浮现，字幕要抬高到控制栏之上，否则会被控制栏盖住
         setSubtitleBottomMargin(SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
 
+        buttonSlots?.syncMirrors()
         autohideReset()
     }
 
@@ -2545,6 +2627,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             return@Runnable
         }
         right_control.visibility = View.GONE
+        left_control.visibility = View.GONE
         layout_top.visibility = View.GONE
         bottom_buttons.visibility = View.GONE
         seekbar_progress.visibility = View.GONE
@@ -2555,10 +2638,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             persistVolumeGain()
         }
         if (isPrepared && !isAudioOnlyMode) {
-            text_speed.visibility = View.GONE
             btn_debug.visibility = View.GONE
         }
-        lock_btn.visibility = View.GONE
         // 控制栏收起后底下没了控制栏占位，字幕下沉到贴近屏幕底部；锁定态同样走这里，字幕保持可见且落在低位
         setSubtitleBottomMargin(SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP)
         if (screen_round) {
@@ -2690,6 +2771,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 没放就点不到、也就进不了锁定态，不再需要开关关闭时的死锁互斥。
         val target = phase
         lockPhase = target
+        if (PlayerLockPolicy.isLocked(target)) {
+            if (onLongClick) endLongPressBoost()
+            hideBatteryAudioBanner()
+        }
         mainHandler?.removeCallbacks(hideLockIcon)
         when (target) {
             PlayerLockPolicy.Phase.UNLOCKED -> {
@@ -2818,6 +2903,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun showJumpTimeCard() {
         // 同一时刻只留一张卡片：与「发送弹幕」互斥，否则两张卡片会叠在屏幕正中
+        hideBatteryAudioBanner()
         card_danmaku_send.visibility = View.GONE
         layout_card_bg.visibility = View.VISIBLE
         card_jump_time.visibility = View.VISIBLE
@@ -2898,6 +2984,23 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (::action_card.isInitialized) action_card.visibility = View.GONE
     }
 
+    private fun initSpeedButton() {
+        text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
+        text_speed.setOnClickListener { layout_speed.visibility = View.VISIBLE }
+        // 反馈 #287：长按倍速文字直接输数值；新 UI 那个小字是独立控件，点它也能进。
+        text_speed.setOnLongClickListener {
+            showSpeedInputDialog()
+            true
+        }
+        text_newspeed.setOnClickListener { showSpeedInputDialog() }
+        layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
+        if (!isLiveMode && !speedDefaultApplied) {
+            speedDefaultApplied = true
+            applyDefaultSpeed()
+        }
+        if (::button_pool.isInitialized) buttonSlots?.syncMirrors()
+    }
+
     /**
      * G02：接线「±N 秒快退 / 快进」两个文字按钮（兄弟分支 cyq 的 `player_seek_buttons`）。
      *
@@ -2923,6 +3026,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 也不会让 slot 渲染逻辑再多一套隐藏规则。
      */
     private fun initActionButtons() {
+        btn_sleep_timer.visibility = View.VISIBLE
+        btn_like.visibility = View.VISIBLE
+        btn_coin.visibility = View.VISIBLE
+        btn_favorite.visibility = View.VISIBLE
+        btn_download.visibility = View.VISIBLE
+        btn_prev_video.visibility = View.VISIBLE
+        btn_next_video.visibility = View.VISIBLE
+        btn_zoom.visibility = View.VISIBLE
         btn_sleep_timer.setOnClickListener { showSleepTimerCard() }
         btn_like.setOnClickListener { toggleLike() }
         btn_coin.setOnClickListener { showCoinCard() }
@@ -2961,6 +3072,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun showActionCard(title: CharSequence) {
         // 先全关：同一时刻只留一张卡片，否则两张会叠在屏幕正中
+        hideBatteryAudioBanner()
         hideAllCards()
         action_card_title.text = title
         action_card_options.removeAllViews()
@@ -3581,6 +3693,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun MPPrepare(nowurl: String) {
+        // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
+        cancelPausedSurfaceRepaint(restoreVolume = false)
+        isBuffering = false
+        bufferingAdvanceTicks = 0
         // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
         releaseAudioTrack()
         ijkPlayer!!.setOnPreparedListener(this)
@@ -3604,6 +3720,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         ijkPlayer!!.setOnCompletionListener { completedPlayer ->
             if (destroyed || completedPlayer !== ijkPlayer) return@setOnCompletionListener
+            if (pausedSurfaceRepainting) {
+                finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
+                return@setOnCompletionListener
+            }
             finishWatching = true
             // 看完立刻上报 -1（"已看完"）：退出路径补报的是当前位置，服务端只会记成
             // "看到最后几秒"，续播就停在本集末尾而不是接着看下一集。番剧（epid）才有这个语义
@@ -3698,26 +3818,67 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             seekbar_progress.secondaryProgress = percent * video_all / 100
         }
 
-        if (isOnlineVideo || isLiveMode)
-            ijkPlayer!!.setOnInfoListener { _, what, _ ->
-                if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) {
+        ijkPlayer!!.setOnInfoListener { infoPlayer, what, _ ->
+            if (destroyed || infoPlayer !== ijkPlayer) return@setOnInfoListener false
+            when (what) {
+                IMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START,
+                IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
                     runOnUiThread {
-                        loading_info.visibility = View.VISIBLE
-                        anim_loading!!.start()
-                        loading_text0.text = UiText.of("正在缓冲")
-                        showLoadingSpeed()
-                        if (hasDanmaku && mDanmakuView != null && isPlaying) mDanmakuView!!.pause()
-                    }
-                } else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                    runOnUiThread {
-                        loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
-                        loading_info.visibility = View.GONE
-                        anim_loading!!.stop()
-                        if (hasDanmaku && mDanmakuView != null && isPlaying) mDanmakuView!!.resume()
+                        if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                        if (pausedSurfaceRepainting) {
+                            finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
+                        }
+                        if (isBuffering) {
+                            hideBufferingOverlay(resumeDanmaku = true)
+                        }
                     }
                 }
-                false
+                IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE -> {
+                    runOnUiThread {
+                        if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                        if (pausedSurfaceRepainting) {
+                            schedulePausedRepaintFallback(
+                                pausedSurfaceRepaintGeneration,
+                                PlayerSurfaceRebindPolicy.PAUSED_REPAINT_POST_SEEK_DELAY_MS
+                            )
+                        }
+                    }
+                }
+                IMediaPlayer.MEDIA_INFO_BUFFERING_START -> {
+                    if (isOnlineVideo || isLiveMode) {
+                        runOnUiThread {
+                            if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                            // 暂停态或重绘出帧窗口不弹「正在缓冲」，避免退后台回来卡在假缓冲 UI
+                            if (!pausedSurfaceRepainting && isPlaying) {
+                                showBufferingOverlay()
+                            }
+                        }
+                    }
+                }
+                IMediaPlayer.MEDIA_INFO_BUFFERING_END -> {
+                    if (isOnlineVideo || isLiveMode) {
+                        runOnUiThread {
+                            if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                            hideBufferingOverlay(resumeDanmaku = true)
+                        }
+                    }
+                }
             }
+            false
+        }
+
+        ijkPlayer!!.setOnSeekCompleteListener { seekPlayer ->
+            if (destroyed || seekPlayer !== ijkPlayer) return@setOnSeekCompleteListener
+            runOnUiThread {
+                if (destroyed || seekPlayer !== ijkPlayer) return@runOnUiThread
+                if (pausedSurfaceRepainting) {
+                    schedulePausedRepaintFallback(
+                        pausedSurfaceRepaintGeneration,
+                        PlayerSurfaceRebindPolicy.PAUSED_REPAINT_POST_SEEK_DELAY_MS
+                    )
+                }
+            }
+        }
 
         ijkPlayer!!.setScreenOnWhilePlaying(true)
         ijkPlayer!!.prepareAsync()
@@ -4041,6 +4202,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     if (video_now_last != video_now) {
                         video_now_last = video_now
+                        if (isBuffering) {
+                            bufferingAdvanceTicks++
+                            if (PlayerSurfaceRebindPolicy.shouldClearStaleBuffering(
+                                    isBuffering = isBuffering,
+                                    currentPosMs = video_now,
+                                    bufferingStartPosMs = bufferingStartPosMs,
+                                    advanceTicks = bufferingAdvanceTicks
+                                )
+                            ) {
+                                hideBufferingOverlay(resumeDanmaku = true)
+                            }
+                        }
                         val currSec = video_now / 1000f
                         if (isLiveMode) {
                             text_progress.text = StringUtil.toTime(currSec.toInt())
@@ -5060,8 +5233,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
         if (isPlaying) {
             playerPause()
+        } else if (isLiveMode) {
+            reconnectLiveAfterBackground("手动恢复直播")
         } else {
-            if (video_now >= video_all - 250) {
+            if (PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(isLiveMode, video_now, video_all)) {
                 if (interactionData != null && interactionData!!.edges != null &&
                     interactionData!!.edges!!.questions != null && !questionShown) {
                     if (!questionShown) {
@@ -5082,6 +5257,148 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         autohideReset()
     }
 
+    /** 显示「正在缓冲」浮层并记录缓冲起点位置（供假缓冲兜底清理）。 */
+    private fun showBufferingOverlay() {
+        isBuffering = true
+        bufferingStartPosMs = video_now
+        bufferingAdvanceTicks = 0
+        loading_info.visibility = View.VISIBLE
+        anim_loading?.start()
+        loading_text0.text = UiText.of("正在缓冲")
+        showLoadingSpeed()
+        if (hasDanmaku && mDanmakuView != null && isPlaying) mDanmakuView!!.pause()
+    }
+
+    /** 统一收起缓冲浮层与 tcpSpeed 轮询，并清零假缓冲追踪计数。 */
+    private fun hideBufferingOverlay(resumeDanmaku: Boolean) {
+        isBuffering = false
+        bufferingAdvanceTicks = 0
+        loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
+        loadingRunnable = null
+        loading_info.visibility = View.GONE
+        anim_loading?.stop()
+        if (resumeDanmaku && hasDanmaku && mDanmakuView != null && isPlaying) {
+            mDanmakuView!!.resume()
+        }
+    }
+
+    /**
+     * 暂停态 Surface 重建后强制出一帧：
+     * 上游 IJK 内核在 `is->paused == 1` 时会跳过 `video_refresh()` 的渲染分支，只调 `seekTo`
+     * 不会把新帧刷到刚重建的 Surface 上。这里临时静音 `seekTo` + `start()`，拿到首个渲染帧
+     * （或兜底延时）后立即 `pause()` 并还原增益，整个过程 `isPlaying` 保持 `false`。
+     */
+    private fun repaintPausedSurfaceFrame(player: IjkMediaPlayer) {
+        cancelPausedSurfaceRepaint(restoreVolume = false)
+        val gen = ++pausedSurfaceRepaintGeneration
+        pausedSurfaceRepainting = true
+        val targetPos = PlayerSurfaceRebindPolicy.clampPausedRepaintPositionMs(
+            video_now.toLong(),
+            video_all.toLong()
+        )
+        runCatching { player.setVolume(0f, 0f) }
+        try {
+            player.seekTo(targetPos)
+            player.start()
+        } catch (e: Exception) {
+            Logu.e("surface", "暂停态重挂出帧启动失败：${e.message}")
+            finishPausedSurfaceRepaint(gen, pausePlayer = false)
+            return
+        }
+        schedulePausedRepaintFallback(gen, PlayerSurfaceRebindPolicy.PAUSED_REPAINT_HARD_TIMEOUT_MS)
+    }
+
+    private fun schedulePausedRepaintFallback(gen: Int, delayMs: Long) {
+        if (!pausedSurfaceRepainting || gen != pausedSurfaceRepaintGeneration) return
+        pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
+        val timeout = Runnable { finishPausedSurfaceRepaint(gen, pausePlayer = true) }
+        pausedSurfaceRepaintTimeout = timeout
+        mainHandler?.postDelayed(timeout, delayMs)
+    }
+
+    private fun finishPausedSurfaceRepaint(gen: Int, pausePlayer: Boolean) {
+        if (!pausedSurfaceRepainting || gen != pausedSurfaceRepaintGeneration) return
+        pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
+        pausedSurfaceRepaintTimeout = null
+        pausedSurfaceRepainting = false
+        if (pausePlayer && !destroyed && !isPlaying) {
+            runCatching { ijkPlayer?.pause() }
+        }
+        if (!destroyed) applyVolumeGain()
+        if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
+    }
+
+    private fun cancelPausedSurfaceRepaint(restoreVolume: Boolean) {
+        pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
+        pausedSurfaceRepaintTimeout = null
+        if (!pausedSurfaceRepainting) return
+        pausedSurfaceRepaintGeneration++
+        pausedSurfaceRepainting = false
+        if (restoreVolume && !destroyed) applyVolumeGain()
+    }
+
+    /**
+     * 直播从后台回前台 / Surface 重建后重建播放器并拉取最新流：
+     * 先在主线程解绑 Surface 并摘走旧播放器，切后台线程释放旧解码器（防止低端手表硬解槽位耗尽），
+     * 释放完回主线程确认仍在前台后重建并走 `setDisplay()` -> `surfaceBinder?.await()` 准备开播。
+     */
+    private fun reconnectLiveAfterBackground(reason: String) {
+        if (destroyed || isFinishing || !isLiveMode) return
+        val gen = ++liveReconnectGeneration
+        liveWentBackground = false
+        pausedByBackground = false
+        liveReconnectDeferred = false
+        playerError = false
+        isPrepared = false
+        isPlaying = false
+        cancelPausedSurfaceRepaint(restoreVolume = false)
+        resetStallTracking()
+        loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
+        loadingRunnable = null
+        isBuffering = false
+        bufferingAdvanceTicks = 0
+
+        detachSurface()
+        val oldPlayer = ijkPlayer
+        ijkPlayer = null
+        releaseAudioTrack()
+
+        loading_info.visibility = View.VISIBLE
+        anim_loading?.start()
+        loading_text0.text = getString(R.string.uitext_playeractivity_031)
+        loading_text1.text = "(≧∇≦)"
+        Logu.d("直播恢复", "重建直播播放器（原因=$reason）")
+
+        Thread({
+            try {
+                oldPlayer?.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                oldPlayer?.release()
+            } catch (_: Throwable) {
+            }
+            runOnUiThread {
+                if (destroyed || isFinishing || gen != liveReconnectGeneration) return@runOnUiThread
+                if (!isInForeground) {
+                    // 释放期间又退回后台：推迟到下一次 onResume 补齐，避免后台起解码器
+                    liveReconnectDeferred = true
+                    anim_loading?.stop()
+                    return@runOnUiThread
+                }
+                val player = createIjkPlayerOrBail()
+                if (player == null) {
+                    loading_info.visibility = View.GONE
+                    anim_loading?.stop()
+                    return@runOnUiThread
+                }
+                ijkPlayer = player
+                progress_history = 0L
+                setDisplay()
+            }
+        }, "ijk-live-reconnect").start()
+    }
+
     /**
      * 播放器报错后重新载入当前视频。
      * 之所以重建整个 IjkMediaPlayer 实例，而不是简单地 seekTo(0) + start()：IJK 出错后
@@ -5092,6 +5409,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun retryAfterPlayerError(resumePositionMs: Long = video_now.toLong()) {
         playerError = false
+        liveReconnectGeneration++
+        liveReconnectDeferred = false
+        cancelPausedSurfaceRepaint(restoreVolume = false)
         CenterThreadPool.run {
             // 与 toggleAudioOnlyMode 一致：重建用的续播位置由调用方给定（点播默认取主线程维护的 video_now），
             // 不在这里调 ijkPlayer.currentPosition（后台线程碰 jni 且此刻播放器正要被释放）。
@@ -5101,6 +5421,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 顺序：先摘状态标志，再 release，最后置空引用（理由同 toggleAudioOnlyMode）
                 isPrepared = false
                 isPlaying = false
+                loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
+                loadingRunnable = null
+                isBuffering = false
+                bufferingAdvanceTicks = 0
                 releaseAudioTrack()
                 if (ijkPlayer != null) {
                     ijkPlayer!!.stop()
@@ -5199,6 +5523,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         if (!destroyed) {
             runOnUiThread {
+                cancelPausedSurfaceRepaint(restoreVolume = false)
+                if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
                 isPlaying = false
                 releaseAudioTrack()
                 if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.pause()
@@ -5475,6 +5801,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 改成 1% 步进会出现「按十下才动一格」的体感倒退；细调走长按弹出的无极调音滑条。
         // 唯一要兜的坑：增益被拉到 0% 时系统音量再大也没声，用户会以为播放器坏了 ——
         // 所以短按「音量+」顺手把软件增益救回默认 100%（与手机上「音量+ 解除静音」的直觉一致）。
+        // 用户自己按了音量键：静音播放置零的系统音量先还回去（否则按「音量+」也听不见），
+        // 同时放弃「退出时还原」——音量从此归用户自己管
+        restoreMutedSystemVolume(dropOnFailure = true)
+        volumeTouchedByUser = true
         if (addOrCut && PlayerVolumePolicy.isMuted(volumeGainPercent)) {
             volumeGainPercent = PlayerVolumePolicy.DEFAULT_PERCENT
             persistVolumeGain()
@@ -5516,13 +5846,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun initVolumePanel() {
         // 走 PlayerVolumeStore：旧线性曲线下的存档会在这里按响度不变迁移到分贝曲线
         volumeGainPercent = PlayerVolumeStore.loadPercent()
-        text_volume_title.text = UiText.of("无极调音")
+        // 静音起播只影响这一次：增益压到 0（或系统音量归零），存档一个字都不动
+        if (silentStart) volumeGainPercent = beginSilentStart()
+        // 数值微调开着时才可点百分比数字，标题里点明这件事——手表上没有别的入口能提示
+        text_volume_title.text = if (volumeKeyAdjustEnabled())
+            UiText.of("无极调音（点数字可直接输入）") else UiText.of("无极调音")
         seekbar_volume.max = PlayerVolumePolicy.MAX_PERCENT
         syncVolumePanel()
 
         seekbar_volume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
+                // 用户亲手拖了滑条：静音播放置零的系统音量先还回去（否则拉到顶也没声），音量从此归他管
+                restoreMutedSystemVolume(dropOnFailure = true)
+                volumeTouchedByUser = true
                 volumeGainPercent = PlayerVolumePolicy.clampPercent(progress)
                 text_newvolume.text = volumePercentText(volumeGainPercent)
                 applyVolumeGain()
@@ -5548,6 +5885,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         // 点面板空白处关闭（与 layout_speed 同款交互），关闭时把当前百分比落盘。
         layout_volume.setOnClickListener { hideVolumePanel.run() }
+        // 点百分比数字直接打数值（0~100）：滑条一格 1%、方向键要按几十下，输入最快
+        text_newvolume.setOnClickListener {
+            if (volumeKeyAdjustEnabled()) showVolumeInputDialog()
+        }
         applyVolumeGain()
     }
 
@@ -5653,8 +5994,79 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 落盘当前百分比。拖动过程中不写，松手/关闭面板时各写一次。 */
     private fun persistVolumeGain() {
+        // 静音起播压出来的 0% 不是用户的选择：他没动过调音就不许写存档，
+        // 否则「这一次静音」会变成「以后每次播放都静音」
+        if (!SilentPlayPolicy.shouldPersistGain(silentStart, volumeTouchedByUser)) {
+            audioDiagLog("gain-skipped")
+            return
+        }
         PlayerVolumeStore.storePercent(volumeGainPercent)
         audioDiagLog("gain-saved")
+    }
+
+    /** 静音起播只提示一次：告知用户从长按音量按钮调回声音。 */
+    private fun showSilentStartHintIfNeeded() {
+        if (!silentStart || silentHintShown || !::text_volume.isInitialized) return
+        silentHintShown = true
+        text_volume.visibility = View.VISIBLE
+        text_volume.text = UiText.of("静音播放中，长按音量按钮可调节")
+        applyVolumeHintOffset()
+        text_volume.removeCallbacks(hideVolume)
+        text_volume.postDelayed(hideVolume, 4000)
+    }
+
+    /** 未连耳机外放提醒（反馈 #501）：在首次准备就绪且即将出声前拦截，供用户三选一。 */
+    private fun showSpeakerWarnDialog(audioState: AudioOutputDetector.AudioState) {
+        if (destroyed || isFinishing) return
+        runCatching { speakerWarnDialog?.dismiss() }
+        val pct = SpeakerWarnPolicy.volumePercentOrNull(audioState.systemVolume, audioState.systemVolumeMax)
+        val message = if (pct != null) {
+            getString(R.string.dialog_speaker_warn_message_vol, pct)
+        } else {
+            getString(R.string.dialog_speaker_warn_message)
+        }
+        val items = listOf(
+            getString(R.string.dialog_speaker_warn_mute),
+            getString(R.string.dialog_speaker_warn_continue),
+            getString(R.string.dialog_speaker_warn_cancel)
+        )
+        var picked = false
+        val dialog = TerminalDialog.actionList(
+            this,
+            getString(R.string.dialog_speaker_warn_title),
+            message,
+            items
+        ) { index ->
+            picked = true
+            awaitingSpeakerConfirm = false
+            speakerWarnDialog = null
+            if (destroyed || isFinishing) return@actionList
+            when (SpeakerWarnPolicy.choiceAt(index)) {
+                SpeakerWarnPolicy.Choice.MUTE_PLAY -> {
+                    silentStart = true
+                    volumeGainPercent = beginSilentStart()
+                    syncVolumePanel()
+                    applyVolumeGain()
+                    showSilentStartHintIfNeeded()
+                    if (isLiveMode || hasDanmaku) danmakuManager?.start(video_now.toLong())
+                    playerResume()
+                }
+                SpeakerWarnPolicy.Choice.CONTINUE -> {
+                    if (isLiveMode || hasDanmaku) danmakuManager?.start(video_now.toLong())
+                    playerResume()
+                }
+                SpeakerWarnPolicy.Choice.CANCEL -> finish()
+            }
+        }
+        dialog.setOnCancelListener {
+            if (!picked) {
+                awaitingSpeakerConfirm = false
+                speakerWarnDialog = null
+                if (!destroyed && !isFinishing) finish()
+            }
+        }
+        speakerWarnDialog = dialog
+        dialog.show()
     }
 
     /**
@@ -5669,6 +6081,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_volume.visibility = View.VISIBLE
         layout_volume.removeCallbacks(hideVolumePanel)
         layout_volume.postDelayed(hideVolumePanel, VOLUME_PANEL_AUTO_HIDE_MS)
+        // 「调音时暂停视频」（设置项，默认开）：面板挡着画面、片子还在走，用户在动态的声音里
+        // 根本听不准这一档和上一档的差别。恢复统一放在收起面板时（见 hideVolumePanelNow）。
+        if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_VOLUME_PAUSE_VIDEO, true) &&
+            !pausedByVolumePanel && isPlaying
+        ) {
+            pausedByVolumePanel = true
+            playerPause()
+        }
         autohideReset()
     }
 
@@ -5680,6 +6100,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_volume.removeCallbacks(hideVolumePanel)
         layout_volume.visibility = View.GONE
         persistVolumeGain()
+        // 为听准音量而暂停的，收起面板就把播放还回去；页面已销毁时不能再碰播放器
+        if (pausedByVolumePanel) {
+            pausedByVolumePanel = false
+            if (!destroyed) playerResume()
+        }
     }
 
     /** 无操作自动收起时长（毫秒）。 */
@@ -5687,6 +6112,141 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 松手后多久收起（毫秒）：留一点时间让用户看到调完的百分比。 */
     private val VOLUME_PANEL_HIDE_AFTER_TRACK_MS = 1_200L
+
+    // ==================== 静音播放 / 音量微调（26.12.08） ====================
+
+    /** 调音面板此刻是否开着：按键微调只在这时接管音量键。 */
+    private fun isVolumePanelVisible(): Boolean =
+        ::layout_volume.isInitialized && layout_volume.visibility == View.VISIBLE
+
+    /** 设置项「调音支持按键/数值微调」是否打开（默认开）。 */
+    private fun volumeKeyAdjustEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_VOLUME_KEY_ADJUST, true)
+
+    /**
+     * 静音起播：按设置里的「静音播放方式」决定这一次怎么静音，返回本次该用的软件增益。
+     *
+     * - 无极调音置零（默认）：增益压到 0%，系统音量不动 —— 只静本应用，退出播放页无需还原。
+     * - 系统音量置零：把整机媒体音量压到 0 —— 连外挂音轨、系统提示音一起静。原值记在
+     *   [MediaVolumeRestorer]，离开本页还原，进程被杀由启动兜底。
+     * - 置零失败（部分机型/专注模式会拒绝写音量）退回软件增益，不让「静音播放」变成没反应。
+     */
+    private fun beginSilentStart(): Int {
+        val mode = SilentPlayPolicy.normalizeMode(
+            SharedPreferencesUtil.getString(SettingsKeys.PLAYER_MUTE_MODE, SilentPlayPolicy.DEFAULT_MODE)
+        )
+        if (mode == SilentPlayPolicy.MODE_SYSTEM && muteSystemVolumeForStart()) {
+            // 系统音量已经归零，增益就保持存档值：退出时还原音量即为「原样还回去」
+            return PlayerVolumeStore.loadPercent()
+        }
+        return SilentPlayPolicy.SILENT_PERCENT
+    }
+
+    /** 把整机媒体音量置零；成功时记下原值待还原，失败由调用方退回软件增益。 */
+    private fun muteSystemVolumeForStart(): Boolean {
+        val manager = audioManager ?: return false
+        return try {
+            val saved = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+            mutedSystemVolume = saved
+            // 置零成功之后才记：反过来的顺序（参考实现）会让一次失败的置零留下「该还原」
+            // 的记录，退出时反而去改用户的音量
+            MediaVolumeRestorer.remember(saved)
+            Logu.d("静音播放", "系统媒体音量置零，原值 $saved")
+            true
+        } catch (t: Throwable) {
+            Logu.e("静音播放", "系统媒体音量置零失败，退回软件增益：${t.message}")
+            mutedSystemVolume = -1
+            false
+        }
+    }
+
+    /**
+     * 还原被「静音播放」置零的系统媒体音量。
+     *
+     * 调用点三个：离开播放页（onDestroy）、用户自己动了音量（放弃接管）、启动兜底
+     * （见 [MediaVolumeRestorer.restoreIfPending]）。
+     *
+     * @param dropOnFailure 写失败时是否也把落盘记录丢掉：用户已接手音量时丢（否则下次启动
+     *   会突然改他的音量），正常退出时留（下次启动还能再试一次）。
+     */
+    private fun restoreMutedSystemVolume(dropOnFailure: Boolean = false) {
+        val target = mutedSystemVolume
+        if (target < 0) return
+        mutedSystemVolume = -1
+        val restored = try {
+            audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            true
+        } catch (t: Throwable) {
+            Logu.e("静音播放", "系统媒体音量还原失败：${t.message}")
+            false
+        }
+        if (restored) {
+            MediaVolumeRestorer.clear()
+            Logu.d("静音播放", "系统媒体音量还原到 $target")
+        } else if (dropOnFailure) {
+            MediaVolumeRestorer.clear()
+        }
+    }
+
+    /**
+     * 音量键微调软件增益（±1%）。返回 true = 按键已被消费，不再交给系统去改系统音量。
+     *
+     * 只在「调音面板开着 + 设置项打开」时接管：面板没开时音量键保持老行为（短按调系统音量、
+     * 长按弹面板），手表上盲按音量键的肌肉记忆不能破。
+     */
+    private fun adjustGainByKey(keyCode: Int): Boolean {
+        if (!isVolumePanelVisible() || !volumeKeyAdjustEnabled()) return false
+        val step = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> PlayerVolumePolicy.FINE_STEP_PERCENT
+            KeyEvent.KEYCODE_VOLUME_DOWN -> -PlayerVolumePolicy.FINE_STEP_PERCENT
+            else -> return false
+        }
+        // 静音播放置零的系统音量先还回去，否则按「音量+」也听不见
+        restoreMutedSystemVolume(dropOnFailure = true)
+        volumeTouchedByUser = true
+        volumeGainPercent = PlayerVolumePolicy.clampPercent(volumeGainPercent + step)
+        applyVolumeGain()
+        persistVolumeGain()
+        syncVolumePanel()
+        layout_volume.removeCallbacks(hideVolumePanel)
+        layout_volume.postDelayed(hideVolumePanel, VOLUME_PANEL_AUTO_HIDE_MS)
+        autohideReset()
+        return true
+    }
+
+    /**
+     * 点面板上的百分比直接输入 0~100。
+     *
+     * 复用 [TerminalDialog.input]：主题色、数字键盘、按钮位置这些它已经统一处理过，
+     * 不必在这里再写一个一次性的输入弹窗。
+     */
+    private fun showVolumeInputDialog() {
+        if (destroyed) return
+        TerminalDialog.input(
+            this,
+            title = UiText.of("无极调音"),
+            hint = UiText.of("输入 0~100 的数值"),
+            initialText = volumeGainPercent.toString(),
+            maxLength = 3,
+            digitsOnly = true,
+            confirmText = UiText.of("确定"),
+            cancelText = UiText.of("取消")
+        ) { text ->
+            val percent = text.toIntOrNull()
+            if (percent == null) {
+                MsgUtil.showMsg(UiText.of("请输入 0~100 的数值"))
+                return@input
+            }
+            // 用户亲手写的数：静音起播的 0% 从此作废，按他的意思落盘
+            restoreMutedSystemVolume(dropOnFailure = true)
+            volumeTouchedByUser = true
+            volumeGainPercent = PlayerVolumePolicy.clampPercent(percent)
+            applyVolumeGain()
+            persistVolumeGain()
+            syncVolumePanel()
+        }
+    }
 
     /**
      * 手动旋转（「旋转按钮」+ `dev_player_rotate_software` 打开时走这条）。
@@ -6061,6 +6621,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 用户主动暂停、长期占用 `LOSS`、切后台暂停仍然会放弃焦点。
      */
     private fun playerPause(abandonFocus: Boolean = true) {
+        cancelPausedSurfaceRepaint(restoreVolume = true)
+        if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
         isPlaying = false
         if (ijkPlayer != null && isPrepared) {
             ijkPlayer!!.pause()
@@ -6085,6 +6647,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun playerResume() {
+        cancelPausedSurfaceRepaint(restoreVolume = true)
         // 恢复播放前重新申请焦点（暂停时已放弃）；被拒绝也照常播，
         // 焦点只决定「别人出声时我们让不让路」，不该成为播放的前置条件。
         requestAudioFocusForPlayback()
@@ -6272,6 +6835,97 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
+     * 表冠缩放的**优先入口**（26.12.08，开关 [SettingsKeys.UI_ROTATORY_VIDEO_ZOOM]）。
+     *
+     * 为什么要抢在 dispatch 这一层：本工程已有一条「页面级表冠兜底」装在 DecorView 上
+     * （[com.RobinNotBad.BiliClient.activity.base.BaseActivity] 的 installRotaryFallback），
+     * 而 DecorView 的 generic motion 监听器在冒泡到 Activity.`onGenericMotionEvent` **之前**
+     * 就会执行。播放页的布局里有横向滚动区与卡片列表，兜底会先把这一格当成「滚动」吃掉，
+     * 放大就再也轮不到。所以在 dispatch 层先给缩放一次优先权；没消费就原样交下去，
+     * 兜底该滚什么还滚什么（开关关着时 [rotaryZoom] 第一句就返回 false，等价于没写这段）。
+     */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (rotaryZoom(event)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    /**
+     * 常规入口：只有「在第一轮 dispatch 里没被消费」的事件会到这里。
+     *
+     * [rotaryZoom] 未消费时不会改任何状态（所有拦截分支都在落地之前返回），所以这里再问一次
+     * 不会出现「同一格放两次」。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (rotaryZoom(event)) return true
+        return super.onGenericMotionEvent(event)
+    }
+
+    /**
+     * 表冠缩放的实际处理体，返回 true 表示这一格已被消费。
+     *
+     * 只认「旋转表冠」这一种来源（[RotaryEventPolicy.isRotaryEvent]）：滚轮鼠标、手写笔悬停、
+     * 摇杆都不算，一律不消费。倍率落在 `layout_video`（R.id.videoArea）的 `scaleX/scaleY` 上
+     * ——与双指捏合、放大按钮同一条落地路径，所以位移夹取与按钮图标直接复用 [clampVideoOffset] /
+     * [refreshZoomIcon]，不另开一套。
+     *
+     * 比捏合拦得更严的三条（都不消费，交回上层）：「手势缩放」总开关关着（与放大按钮同一口径，
+     * 不给表冠开后门）、锁定态（捏合在锁定时被挡，表冠同样不该能缩放）、卡片遮罩开着
+     * （与 [dispatchTouchEvent] 的补喂一致，免得缩放穿透到视频上）。
+     *
+     * 到顶/到底时算出的倍率与当前**字面相同**（两边都来自同一个 [PlayerZoomPolicy] 区间），
+     * 这时不消费，避免把「已经没得放大了」的那一格算成我们的。
+     */
+    private fun rotaryZoom(event: MotionEvent): Boolean {
+        // 开关关着：完全不改变现状（一次配置读之外什么都不做，等价于没有这段代码）
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROTATORY_VIDEO_ZOOM, false)) {
+            return false
+        }
+        if (!::layout_video.isInitialized) return false
+        if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
+            return false
+        }
+        // 画面被藏起来时（纯音频页等）没有可缩的对象
+        if (layout_video.visibility != View.VISIBLE) return false
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true)) {
+            return false
+        }
+        if (!PlayerLockPolicy.scaleAllowed(lockPhase)) return false
+        if (::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE) {
+            return false
+        }
+        val axis = RotaryEventPolicy.rawScrollRatio(
+            event.getAxisValue(MotionEvent.AXIS_SCROLL),
+            event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        )
+        // 这一格没有滚动量（表冠转到头时有的机型报 0）：不消费
+        if (axis == 0f) return false
+        val step = RotaryZoomPolicy.resolveStep(
+            SharedPreferencesUtil.getFloat(SettingsKeys.UI_ROTATORY_VIDEO_ZOOM_STEP, 0f),
+            RotaryZoomPolicy.VIDEO_DEFAULT_STEP
+        )
+        // clampScale 先把「别的路径写进来的 NaN/越界值」收回区间，再按格步进
+        val current = PlayerZoomPolicy.clampScale(layout_video.scaleX)
+        val target = PlayerZoomPolicy.clampScale(
+            RotaryZoomPolicy.nextScale(
+                current,
+                axis,
+                step,
+                PlayerZoomPolicy.MIN_SCALE,
+                PlayerZoomPolicy.MAX_SCALE
+            )
+        )
+        if (target == current) return false
+        layout_video.scaleX = target
+        layout_video.scaleY = target
+        // 边界半径随倍率变，先夹一次位移（内含 refreshZoomIcon），顺序与 toggleVideoZoom 一致
+        clampVideoOffset()
+        refreshZoomIcon()
+        // 表冠也算「用户还在操作」，把控件自动隐藏的计时推后（同其它操作入口）
+        if (::layout_control.isInitialized) autohideReset()
+        return true
+    }
+
+    /**
      * 缩放的兜底入口（反馈 #184 / #128 / #102）。
      *
      * 手势判定原本只挂在 `layout_control` 的 OnTouchListener 上，而 View 的 OnTouchListener 只有
@@ -6315,13 +6969,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         savePlaySessionNow("切后台")
         // 退后台怎么处理交给 PlaybackNotificationPolicy：后台播放开关关着、或者通知开关关着都按暂停；
         // 只有「继续播放」且已就绪、正在播、不在收尾时才起前台服务保活。
+        val wasPlayingBeforePause = isPlaying
         when (PlaybackNotificationPolicy.decideOnPause(
             backgroundPlaybackEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_BACKGROUND, false),
             notificationEnabled = playbackNotificationEnabled(),
             canKeepAlive = !isFinishing && isPrepared && !finishWatching && isPlaying
         )) {
-            PlaybackNotificationPolicy.BackgroundAction.PAUSE -> playerPause()
+            PlaybackNotificationPolicy.BackgroundAction.PAUSE -> {
+                pausedByBackground = wasPlayingBeforePause
+                playerPause()
+            }
             PlaybackNotificationPolicy.BackgroundAction.KEEP_ALIVE -> {
+                pausedByBackground = false
                 // 开了"后台/熄屏继续播放"：交给前台服务保活，同时挂出通知栏遥控。
                 // 起前台服务放在 onPause 是刻意的——此时应用还有可见界面，落在 Android 12
                 // 后台启动限制的豁免范围内；退到完全后台后再起会被平台直接拒绝。
@@ -6330,7 +6989,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 PlaybackService.start(this, this)
             }
             // 本来就没在播、或正在收尾：不额外多停一次，交给原来的时序收尾
-            PlaybackNotificationPolicy.BackgroundAction.KEEP -> Unit
+            PlaybackNotificationPolicy.BackgroundAction.KEEP -> {
+                pausedByBackground = false
+            }
         }
         // 开关关着时把播放页的媒体控件通知一并撤掉：从设置页关掉再直接按 Home 的话，
         // onResume 那条补撤路径不会经过，通知会留下来指着已暂停的会话
@@ -6362,11 +7023,34 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         reapplyVideoGeometry()
         // 设置页里改完「纹理线性过滤」返回播放页立即生效（4.x 的最近邻偏置）
         applyTextureFilterBias()
+        // 直播从后台回到前台：若 Surface 丢失、被后台暂停、处于假缓冲或上次重连被推迟，直接重建重连最新流
+        val resumeAction = PlayerSurfaceRebindPolicy.decideOnResume(
+            isPrepared = isPrepared,
+            isLiveMode = isLiveMode,
+            isAudioOnly = isAudioOnlyMode || isLocalAudioFile,
+            playerError = playerError,
+            liveWentBackground = liveWentBackground,
+            surfaceDetached = surfaceDetached,
+            pausedByBackground = pausedByBackground,
+            isBuffering = isBuffering,
+            liveReconnectDeferred = liveReconnectDeferred
+        )
+        liveWentBackground = false
+        pausedByBackground = false
+        liveReconnectDeferred = false
+        if (resumeAction == ForegroundResumeAction.RECONNECT_LIVE) {
+            reconnectLiveAfterBackground("回前台重连")
+        }
     }
 
     override fun onStop() {
         super.onStop()
         Logu.v("onStop")
+        isInForeground = false
+        if (isLiveMode && (isPrepared || ijkPlayer != null)) {
+            liveWentBackground = true
+        }
+        unregisterBatteryAudioReceiver()
         // onPause 之后位置不会再走，这里基本都会被去重拦掉；留一路是防 onPause 那条路径没走成
         reportProgressNow(false, "onStop")
         saveLocalProgressNow("onStop")
@@ -6406,6 +7090,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         saveLocalProgressNow("销毁兜底")
         savePlaySessionNow("销毁兜底")
         destroyed = true
+        runCatching { speakerWarnDialog?.dismiss() }
+        speakerWarnDialog = null
+        awaitingSpeakerConfirm = false
         // 封面色取色用的是 `Glide.with(applicationContext)`：它的 RequestManager 挂在**进程级**，
         // 不会随 Activity 销毁自动清理，所以那个匿名 CustomTarget 必须自己 clear。
         // 不清的话，页面销毁后请求仍在跑、资源回来时 target 已无人引用却仍处于 acquired 状态，
@@ -6420,12 +7107,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         mainHandler?.removeCallbacks(danmakuRetryRunnable)
         // 睡眠定时的任务同理：留着会在页面销毁后调 playerPause() 去碰已释放的播放器
         cancelSleepTimer()
+        mainHandler?.removeCallbacks(hideBatteryBannerRunnable)
+        unregisterBatteryAudioReceiver()
 
         // 无论哪种退出原因（用户返回、被系统回收、后台通知里点"关闭"），
         // 后台播放服务与它的常驻通知都不能留存。
         PlaybackService.stop(this)
         // 本页销毁后不可能再有声音，焦点一定要还回去（后台播放靠服务保活时本页也不会走到这里）。
         abandonAudioFocus()
+        // 静音播放若把系统媒体音量压成 0，离开本页必须还原：否则用户会以为设备突然没声音了。
+        // 崩溃/被系统杀掉时本方法不执行，那条路由启动时的 MediaVolumeRestorer 兜底
+        restoreMutedSystemVolume()
 
         cancelAllTimers()
 
@@ -6506,6 +7198,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         progressRunnable = null
         loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
         loadingRunnable = null
+        pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
+        pausedSurfaceRepaintTimeout = null
+        pausedSurfaceRepainting = false
         // 用同一个 View 移除：runnable 是 layout_video.postDelayed 投递的，
         // 若当时未 attach 会进 per-view RunQueue，用别的 View 移除会失效
         resizePostRunnable?.let { layout_video.removeCallbacks(it) }
@@ -6571,6 +7266,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 listener.key = data.getString("token")
                 listener.playerActivity = this
 
+                if (destroyed) return@run
+                liveWebSocket?.close(1000, "")
+                liveWebSocket = null
                 liveWebSocket = okHttpClient!!.newWebSocket(request, listener)
             } catch (e: Exception) {
                 MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
@@ -6904,23 +7602,45 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val binder = PlayerSurfaceBinder(
             onReadyForPrepare = { target ->
                 // surface 就绪且正在等开播：挂载后立即 prepare
+                surfaceDetached = false
                 attachSurface(target)
                 startPrepare(video_url)
             },
             onSurfaceReattached = { target ->
                 // surface 重建（例如退到后台再回来）：播放器已经 prepare 过，只重新挂上，
-                // 绝不能重复 prepare。SurfaceView 还需要 seek 回当前位置强制出画面（与原实现一致）。
+                // 绝不能重复 prepare。
+                surfaceDetached = false
                 attachSurface(target)
-                if (isPrepared && !isLiveMode && target is SurfaceTarget.Holder) {
-                    // seek 目标用主线程维护的 video_now（播放状态真值），不用 seekbar_progress.progress：
-                    // 直播下进度条恒为 0（progressChange 只在非直播写它），拖拽/缓冲期间它也可能与真实位置不一致。
-                    ijkPlayer?.seekTo(video_now.toLong())
+                when (PlayerSurfaceRebindPolicy.decideOnSurfaceReattached(
+                    isPrepared = isPrepared,
+                    isLiveMode = isLiveMode,
+                    isAudioOnly = isAudioOnlyMode || isLocalAudioFile,
+                    isPlaying = isPlaying,
+                    playerError = playerError,
+                    finishWatching = finishWatching
+                )) {
+                    SurfaceReattachAction.ATTACH_ONLY -> Unit
+                    SurfaceReattachAction.SEEK_CURRENT -> {
+                        ijkPlayer?.seekTo(video_now.toLong())
+                    }
+                    SurfaceReattachAction.REPAINT_PAUSED -> {
+                        ijkPlayer?.let { repaintPausedSurfaceFrame(it) }
+                    }
+                    SurfaceReattachAction.RECONNECT_LIVE -> {
+                        reconnectLiveAfterBackground("Surface重建重连")
+                    }
                 }
                 // #31：Surface 重建时画面区域也要按新的窗口几何重排一次。
                 // 载入中切后台再回来最常走这条路径（onPrepared 早于回前台，布局停在旧的宽高比上）。
                 reapplyVideoGeometry()
             },
-            onSurfaceLost = { detachSurface() }
+            onSurfaceLost = {
+                surfaceDetached = true
+                if (pausedSurfaceRepainting) {
+                    finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
+                }
+                detachSurface()
+            }
         )
         surfaceBinder = binder
         if (usesTextureView()) {
@@ -6960,46 +7680,101 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_card_bg.setOnClickListener { hideAllCards() }
         btn_danmaku_send.setOnClickListener {
             // 两张输出型卡片（发弹幕 / 跳转时间）互斥：同时可见会叠在屏幕正中
+            hideBatteryAudioBanner()
             card_jump_time.visibility = View.GONE
+            refreshDanmakuPhraseBar()
             layout_card_bg.visibility = View.VISIBLE
             card_danmaku_send.visibility = View.VISIBLE
         }
         findViewById<View>(R.id.danmaku_send).setOnClickListener {
             val editText = findViewById<EditText>(R.id.danmaku_send_edit)
-            val text = editText.text.toString()
-            if (text.trim().isEmpty()) {
-                MsgUtil.showMsg(getString(R.string.msg_player_danmaku_empty))
+            submitDanmakuText(editText, editText.text.toString())
+        }
+    }
+
+    /** 刷新发弹幕卡片里的常用短语横条：点击插入，长按直发，为空时隐藏整行。 */
+    private fun refreshDanmakuPhraseBar() {
+        val scroll = findViewById<HorizontalScrollView>(R.id.danmaku_phrase_scroll) ?: return
+        val row = findViewById<LinearLayout>(R.id.danmaku_phrase_row) ?: return
+        val editText = findViewById<EditText>(R.id.danmaku_send_edit) ?: return
+        val phrases = QuickPhraseStore.load()
+        row.removeAllViews()
+        if (phrases.isEmpty()) {
+            scroll.visibility = View.GONE
+            return
+        }
+        val bgRes = ThemeAttrs.drawableRes(this, R.attr.playerActionBackground)
+        val padH = ToolsUtil.dp2px(8f)
+        val padV = ToolsUtil.dp2px(4f)
+        val gap = ToolsUtil.dp2px(4f)
+        for (phrase in phrases) {
+            val displayPhrase = if (isLiveMode) {
+                QuickPhrasePolicy.fitForLimit(phrase, LiveDanmakuApi.MAX_TEXT_LENGTH)
             } else {
-                layout_card_bg.visibility = View.GONE
-                card_danmaku_send.visibility = View.GONE
-
-                // 直播与录播是两个完全不同的接口：#156 之前直播页只有 WebSocket 收弹幕、
-                // 没有任何发送路径，点这里会走去视频弹幕接口（拿 aid/cid 当直播房间号用，必失败）
-                if (isLiveMode) {
-                    sendLiveDanmaku(editText, text)
-                    return@setOnClickListener
+                phrase
+            }
+            if (displayPhrase.isEmpty()) continue
+            val chip = TextView(this).apply {
+                text = displayPhrase
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setPadding(padH, padV, padH, padV)
+                maxLines = 1
+                if (bgRes != 0) setBackgroundResource(bgRes)
+                setOnClickListener { TextInsertion.insertAtCursor(editText, displayPhrase) }
+                setOnLongClickListener {
+                    submitDanmakuText(editText, displayPhrase)
+                    true
                 }
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = gap
+            }
+            row.addView(chip, lp)
+        }
+        scroll.visibility = if (row.childCount > 0) View.VISIBLE else View.GONE
+    }
 
-                CenterThreadPool.run {
-                    try {
-                        MsgUtil.showMsg(UiText.of("正在发送~"))
+    /** 发送弹幕（点击「发送」与长按短语胶囊共用）。 */
+    private fun submitDanmakuText(editText: EditText, rawText: String) {
+        if (rawText.trim().isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.msg_player_danmaku_empty))
+            return
+        }
+        layout_card_bg.visibility = View.GONE
+        card_danmaku_send.visibility = View.GONE
 
-                        val result = DanmakuApi.sendVideoDanmakuByAid(cid, editText.text.toString(), aid,
-                            video_now.toLong(), ToolsUtil.getRgb888(Color.WHITE), 1)
+        // 直播与录播是两个完全不同的接口：#156 之前直播页只有 WebSocket 收弹幕、
+        // 没有任何发送路径，点这里会走去视频弹幕接口（拿 aid/cid 当直播房间号用，必失败）
+        if (isLiveMode) {
+            sendLiveDanmaku(editText, rawText)
+            return
+        }
 
-                        if (result == 0) {
-                            MsgUtil.showMsg(UiText.of("发送成功喵~"))
-                            runOnUiThread {
-                                addDanmaku(editText.text.toString(), Color.WHITE)
-                                editText.setText("")
-                            }
-                        } else
-                            MsgUtil.showMsg(UiText.fmt(UiText.of("发送失败：%1\$s"), result))
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        MsgUtil.err(e)
+        CenterThreadPool.run {
+            try {
+                MsgUtil.showMsg(UiText.of("正在发送~"))
+
+                val result = DanmakuApi.sendVideoDanmakuByAid(
+                    cid, rawText, aid,
+                    video_now.toLong(), ToolsUtil.getRgb888(Color.WHITE), 1
+                )
+
+                if (result == 0) {
+                    MsgUtil.showMsg(UiText.of("发送成功喵~"))
+                    runOnUiThread {
+                        addDanmaku(rawText, Color.WHITE)
+                        if (editText.text.toString() == rawText) editText.setText("")
                     }
+                } else {
+                    MsgUtil.showMsg(UiText.fmt(UiText.of("发送失败：%1\$s"), result))
                 }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                MsgUtil.err(e)
             }
         }
     }
@@ -7152,6 +7927,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 正是平台那条 `shouldAdvanceFocusOnEnter()` 为真的形态，必须单独兜一次。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 联动按键：播放页直接继承 Activity（不经过 BaseActivity），基类那一层的挂点管不到这里，
+        // 所以在分发入口单独问一次。两个让位条件：
+        // - 焦点在输入框（发弹幕、跳转时间）：那时按键要照常打字，不能被绑定的动作抢走；
+        // - 播放器已锁定：锁定期间所有实体键都不响应（与 onKeyDown 的判据保持一致）。
+        if (currentFocus !is EditText &&
+            !PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase) &&
+            KeyActionBinder.handle(this, event.keyCode, event)
+        ) return true
         return try {
             super.dispatchKeyEvent(event)
         } catch (e: IllegalStateException) {
@@ -7163,6 +7946,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 锁定期间播放器按键（表冠/方向键/确认键）一律不响应，必须先解锁
         if (PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase)) return super.onKeyDown(keyCode, event)
+        // 调音面板开着时，音量键按 1% 微调并吃掉按键（见 adjustGainByKey）；
+        // 面板没开就还给系统，保持短按调系统音量、长按弹面板的老手感
+        if (adjustGainByKey(keyCode)) return true
         if (isPrepared)
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> controlVideo()
@@ -7213,6 +7999,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * @param userInitiated 见 [seekToPosition]：默认 true。自动跳过自身调用时必须传 false。
      */
     private fun seekToVideo(position: Long, userInitiated: Boolean = true) {
+        if (pausedSurfaceRepainting) {
+            finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
+        }
         // #143：跳转前后要比较「是否跨了分段」，所以必须在 markSeekTarget 改掉 video_now 之前取。
         val previousPosition = video_now.toLong()
         // 用户手动拖进片头/片尾就算「已处理」，否则下一轮定时器会立刻把他弹走。
@@ -8065,6 +8854,54 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         return false
     }
 
+    private fun parkSpeedHintForLongPress() {
+        if (!::text_speed.isInitialized || !::lock_holder.isInitialized) return
+        if (text_speed.parent !== lock_holder) {
+            val parent = text_speed.parent as? ViewGroup
+            if (parent != null) {
+                speedHintOriginalParent = parent
+                speedHintOriginalIndex = parent.indexOfChild(text_speed)
+                speedHintOriginalLp = text_speed.layoutParams
+                parent.removeView(text_speed)
+            } else {
+                speedHintOriginalParent = null
+                speedHintOriginalIndex = -1
+                speedHintOriginalLp = null
+            }
+            val lp = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL
+            )
+            lp.leftMargin = ToolsUtil.dp2px(4f)
+            text_speed.layoutParams = lp
+            lock_holder.addView(text_speed)
+        }
+        text_speed.visibility = View.VISIBLE
+    }
+
+    private fun unparkSpeedHintAfterLongPress() {
+        if (!::text_speed.isInitialized || !::lock_holder.isInitialized) return
+        if (text_speed.parent !== lock_holder) return
+        lock_holder.removeView(text_speed)
+        val origParent = speedHintOriginalParent
+        val origIndex = speedHintOriginalIndex
+        val origLp = speedHintOriginalLp
+        speedHintOriginalParent = null
+        speedHintOriginalIndex = -1
+        speedHintOriginalLp = null
+        if (origParent != null && origParent.isAttachedToWindowCompat()) {
+            if (origLp != null) text_speed.layoutParams = origLp
+            val safeIndex = origIndex.coerceIn(0, origParent.childCount)
+            origParent.addView(text_speed, safeIndex)
+        } else {
+            applyPlayerButtonLayout()
+        }
+    }
+
+    private fun View.isAttachedToWindowCompat(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) isAttachedToWindow else windowToken != null
+
     /**
      * 结束长按加速，恢复用户选中的倍速与文案。
      *
@@ -8077,9 +8914,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         onLongClick = false
         // 反馈 #287：还回去的是用户真正选的那个倍速，不一定是滑条档位（可能是 1.37）。
         applySpeed(currentSpeed)
-        // 长按提示只在控制栏可见时保留（showcon 会自己放出来）；控制栏收着就跟着收掉，
-        // 否则松手后「x 3.0」会孤零零挂在画面上，直到下一次自动隐藏。
-        if (layout_top.visibility != View.VISIBLE) text_speed.visibility = View.GONE
+        unparkSpeedHintAfterLongPress()
+        text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
     }
 
     /**
@@ -8430,6 +9266,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun toggleAudioOnlyMode() {
+        hideBatteryAudioBanner()
         val oldMode = isAudioOnlyMode
         isAudioOnlyMode = !isAudioOnlyMode
         // 「播放默认值 → 听视频模式 = 沿用上次」的记录位；切换失败会在下面 catch 里回滚
@@ -8516,7 +9353,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 mDanmakuView?.setVisibility(View.GONE)
                 refreshAudioOnlyCard()
             } else {
-                text_speed.visibility = View.VISIBLE
+                text_speed.visibility = if (!isLiveMode) View.VISIBLE else View.GONE
                 updateDebugButtonVisibility()
                 btn_danmaku.visibility = View.VISIBLE
                 layout_video.visibility = View.VISIBLE
@@ -8593,8 +9430,116 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (card.height > 0) place() else card.post { place() }
     }
 
+    private fun initBatteryAudioBanner() {
+        batteryAudioBanner = findViewById(R.id.battery_audio_banner)
+        batteryAudioBannerText = findViewById(R.id.battery_audio_banner_text)
+        if (screen_round) {
+            val lp = batteryAudioBanner.layoutParams as? RelativeLayout.LayoutParams
+            if (lp != null) {
+                val marginH = ToolsUtil.dp2px(28f)
+                lp.marginStart = marginH
+                lp.marginEnd = marginH
+                batteryAudioBanner.layoutParams = lp
+            }
+        }
+        findViewById<View>(R.id.battery_audio_banner_switch).setOnClickListener {
+            hideBatteryAudioBanner()
+            if (!isAudioOnlyMode && !isLocalAudioFile && !isLiveMode) {
+                toggleAudioOnlyMode()
+            }
+        }
+        findViewById<View>(R.id.battery_audio_banner_dismiss).setOnClickListener {
+            hideBatteryAudioBanner()
+        }
+    }
+
+    private fun registerBatteryAudioReceiver() {
+        if (batteryReceiverRegistered) return
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        try {
+            val sticky = try {
+                registerReceiver(batterySaveReceiver, filter)
+            } catch (e: SecurityException) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) throw e
+                registerReceiver(batterySaveReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            }
+            batteryReceiverRegistered = true
+            if (sticky != null) {
+                lastBatteryIntent = sticky
+                onBatteryChanged(sticky)
+            }
+        } catch (e: Exception) {
+            Logu.w("battery-save", "注册电量广播失败：${e.message}")
+        }
+    }
+
+    private fun unregisterBatteryAudioReceiver() {
+        if (!batteryReceiverRegistered) return
+        batteryReceiverRegistered = false
+        runCatching { unregisterReceiver(batterySaveReceiver) }
+    }
+
+    private fun onBatteryChanged(intent: Intent) {
+        val percent = BatteryLowPolicy.percentOf(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        )
+        if (percent < 0) return
+
+        val status = intent.getIntExtra(
+            BatteryManager.EXTRA_STATUS,
+            BatteryManager.BATTERY_STATUS_UNKNOWN
+        )
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val threshold = BatteryLowPolicy.parseThreshold(
+            SharedPreferencesUtil.getString(SettingsKeys.BATTERY_LOW_THRESHOLD, null)
+        )
+
+        if (BatteryAudioSavePolicy.shouldRearm(percent, charging, threshold)) {
+            batteryPromptedThisSession = false
+            hideBatteryAudioBanner()
+            return
+        }
+
+        val cardOpen = ::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE
+        val enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.BATTERY_LOW_ALERT_ENABLE, true)
+        if (!cardOpen && BatteryAudioSavePolicy.shouldPrompt(
+                enabled = enabled,
+                isAudioOnlyMode = isAudioOnlyMode,
+                isLocalAudioFile = isLocalAudioFile,
+                isLiveMode = isLiveMode,
+                isPrepared = isPrepared,
+                isLocked = PlayerLockPolicy.isLocked(lockPhase),
+                batteryPercent = percent,
+                charging = charging,
+                threshold = threshold,
+                alreadyPrompted = batteryPromptedThisSession
+            )
+        ) {
+            batteryPromptedThisSession = true
+            showBatteryAudioBanner(percent)
+        }
+    }
+
+    private fun showBatteryAudioBanner(percent: Int) {
+        if (destroyed || !::batteryAudioBanner.isInitialized) return
+        batteryAudioBannerText.text = getString(R.string.text_player_battery_audio_prompt, percent)
+        batteryAudioBanner.visibility = View.VISIBLE
+        mainHandler?.removeCallbacks(hideBatteryBannerRunnable)
+        mainHandler?.postDelayed(hideBatteryBannerRunnable, BatteryAudioSavePolicy.BANNER_AUTO_HIDE_MS)
+    }
+
+    private fun hideBatteryAudioBanner() {
+        mainHandler?.removeCallbacks(hideBatteryBannerRunnable)
+        if (::batteryAudioBanner.isInitialized) {
+            batteryAudioBanner.visibility = View.GONE
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        isInForeground = true
         if (eventBusEnabled() && !eventBusInit) {
             EventBus.getDefault().register(this)
             Logu.v("event", "register")
@@ -8608,6 +9553,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (DisguisePrefs.isEnabled()) DisguiseGesture.install(this, layout_top)
             else DisguiseGesture.detach(layout_top)
         }
+        registerBatteryAudioReceiver()
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)
@@ -10868,6 +11814,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         isPrepared = true
         video_all = ijkPlayer!!.duration.toInt()
+        lastBatteryIntent?.let(::onBatteryChanged)
 
         // G03（26.11.13）：真实时长到这一刻才知道，立刻回填给弹幕窗口加载器。
         // downdanmuNew() 是在 prepare 之前跑的，那时 ijkPlayer.duration 还是 0，
@@ -10876,16 +11823,32 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 这里只管回填，已加载的分段不会重拉（见 DanmakuStreamLoader.updateDuration）。
         if (video_all > 0) danmakuStreamLoader?.updateDuration(video_all / 1000)
 
-        // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）。
-        requestAudioFocusForPlayback()
+        // 反馈 #501：首次准备完成即将起播前，按开关与当前耳机/音量状态决定是否先弹窗确认
+        val audioState = if (!speakerWarnChecked) AudioOutputDetector.inspect(this) else null
+        val needSpeakerWarn = audioState != null && SpeakerWarnPolicy.shouldWarn(
+            enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SPEAKER_WARN, false),
+            alreadyPrompted = speakerWarnChecked,
+            headsetConnected = audioState.headsetConnected,
+            systemVolume = audioState.systemVolume,
+            effectiveGainPercent = volumeGainPercent,
+            silentStart = silentStart
+        )
+        speakerWarnChecked = true
+        awaitingSpeakerConfirm = needSpeakerWarn
+
+        // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）；待外放确认时暂不申请。
+        if (!needSpeakerWarn) requestAudioFocusForPlayback()
+
+        // 静音起播只说一次：否则用户只会以为播放器坏了。
+        showSilentStartHintIfNeeded()
 
         changeVideoSize()
 
         // 起播弹幕：走 DanmakuManager 并带上当前播放位置。
         // 不能裸调 `mDanmakuView.start()`——DFM 的 START 会把时间轴锚到 0，
         // 续播/直播已经跑了一段时再 start 会让弹幕跳回开头闪一下。
-        // 直播不绑媒体时钟，从头开始是正确的。
-        if (isLiveMode || hasDanmaku) danmakuManager?.start(video_now.toLong())
+        // 直播不绑媒体时钟，从头开始是正确的。待外放确认时延后到用户点播放再起。
+        if (!needSpeakerWarn && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
         // 26.11.06 起「弹幕按钮显不显示」由布局决定，这里只负责图标与点击
         // 数量保护抑制了自动加载时，按钮默认是「关」；点它 = 手动强制加载（见 onClick）。
         val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true
@@ -10928,13 +11891,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
             btn_loop.visibility = View.VISIBLE
 
-            // 「播放默认值 → 倍速」：首播套用默认值；之后（切清晰度/切听视频/重试的重建）
-            // 沿用本次会话里滑条上的选择，别掉回 1x。
+            // 「播放默认值 → 倍速」：首播套用默认值；之后（切清晰度/切听视频/重试/加载期间调整后）
+            // 沿用本次会话里选定的真值（含自定义倍速），别掉回 1x。
             if (!speedDefaultApplied) {
                 speedDefaultApplied = true
                 applyDefaultSpeed()
             } else {
-                applySpeedFromSeekbar()
+                applySpeed(currentSpeed)
             }
 
             if (isLocalAudioFile) {
@@ -11016,23 +11979,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(resumeTarget)
         }
 
-        loading_info.visibility = View.GONE
-        anim_loading!!.stop()
+        hideBufferingOverlay(resumeDanmaku = false)
 
-        isPlaying = true
+        isPlaying = !needSpeakerWarn
 
         btn_control.setImageResource(if (isPlaying) R.drawable.btn_player_pause else R.drawable.btn_player_play)
 
-        text_speed.visibility = layout_top.visibility
-        if (isLiveMode) text_speed.visibility = View.GONE
-        text_speed.setOnClickListener { layout_speed.visibility = View.VISIBLE }
-        // 反馈 #287：长按倍速文字直接输数值；新 UI 那个小字是独立控件，点它也能进。
-        text_speed.setOnLongClickListener {
-            showSpeedInputDialog()
-            true
-        }
-        text_newspeed.setOnClickListener { showSpeedInputDialog() }
-        layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
+        text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
 
         btn_debug.setOnClickListener { showInteractionDebugDialog() }
         updateDebugButtonVisibility()
@@ -11064,13 +12017,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_control.setOnClickListener { controlVideo() }
         btn_subtitle.setOnClickListener { CenterThreadPool.run { downSubtitle(true) } }
 
-        if (isShortVideoMode && ::btn_video_info.isInitialized) {
-            btn_video_info.visibility = View.VISIBLE
-            btn_video_info.setOnClickListener {
-                val intent = Intent(this, VideoInfoActivity::class.java)
-                intent.putExtra("aid", aid)
-                startActivity(intent)
+        if (::btn_video_info.isInitialized) {
+            if (isOnlineVideo && !isLiveMode && aid > 0) {
+                btn_video_info.visibility = View.VISIBLE
+                btn_video_info.setOnClickListener {
+                    val intent = Intent(this, VideoInfoActivity::class.java)
+                    intent.putExtra("aid", aid)
+                    startActivity(intent)
+                }
+            } else {
+                btn_video_info.visibility = View.GONE
             }
+        }
+
+        if (needSpeakerWarn && audioState != null && !destroyed && !isFinishing) {
+            showSpeakerWarnDialog(audioState)
         }
     }
 

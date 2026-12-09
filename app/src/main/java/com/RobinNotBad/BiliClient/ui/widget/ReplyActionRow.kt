@@ -14,8 +14,8 @@ import kotlin.math.roundToInt
  * 一条打包水平链（CHAIN_PACKED，bias 0.5），五个按钮紧挨成一组、整体落在屏幕中线，
  * 谁都碰不到弧线。方屏（开关关闭）一个约束都不碰，保持原样。
  *
- * <p>链里有两个成员经常是 GONE：[R.id.item_reply_translate] 目前恒隐藏
- * （ReplyTranslateApi.UI_ENABLED=false），[R.id.item_reply_delete] 只在本人或管理可见。
+ * <p>链里有两个成员可能处于 GONE：[R.id.item_reply_translate] 受「评论区翻译」设置开关控制
+ * （默认显示，关掉时 GONE），[R.id.item_reply_delete] 只在本人或管理可见。
  * ConstraintLayout 会把 GONE 的链成员按 0 尺寸塌缩并忽略其 margin，所以它们在不在都不影响居中。
  *
  * <p>[shouldCenter] 是纯判据，[CENTERED_CHAIN] 是链的成员与顺序，两者都能在 JVM 单测里钉住；

@@ -1,11 +1,17 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * [PlayerUiLayout]（播放器按钮槽位布局）的纯 JVM 单测。
@@ -444,5 +450,123 @@ class PlayerUiLayoutTest {
         assertEquals(PlayerButtons.QUALITY, PlayerButtons.byKey("quality")?.key)
         assertEquals(PlayerButtons.Action.OPEN_QUALITY, PlayerButtons.byKey("quality")?.action)
         assertEquals(PlayerSettingsGroups.DANMAKU, PlayerButtons.byKey("danmaku")?.settingsGroup)
+    }
+
+    @Test
+    fun `button settingsGroup mappings match PlayerSettingsGroups`() {
+        val validGroups = setOf(
+            PlayerSettingsGroups.GESTURE,
+            PlayerSettingsGroups.DEFAULTS,
+            PlayerSettingsGroups.SILENT,
+            PlayerSettingsGroups.SKIP,
+            PlayerSettingsGroups.DISPLAY,
+            PlayerSettingsGroups.DECODE,
+            PlayerSettingsGroups.DANMAKU,
+            PlayerSettingsGroups.SUBTITLE,
+            PlayerSettingsGroups.TOOLBAR
+        )
+        PlayerButtons.ALL.forEach { button ->
+            val group = button.settingsGroup
+            if (group != null) {
+                assertTrue("${button.key} 的 settingsGroup=$group 不在合法分组里", group in validGroups)
+            }
+        }
+        assertEquals(PlayerSettingsGroups.GESTURE, PlayerButtons.byKey(PlayerButtons.SEEK_BACK)?.settingsGroup)
+        assertEquals(PlayerSettingsGroups.GESTURE, PlayerButtons.byKey(PlayerButtons.SEEK_FORWARD)?.settingsGroup)
+        assertEquals(PlayerSettingsGroups.SILENT, PlayerButtons.byKey(PlayerButtons.SOUND_CUT)?.settingsGroup)
+        assertEquals(PlayerSettingsGroups.SILENT, PlayerButtons.byKey(PlayerButtons.SOUND_ADD)?.settingsGroup)
+        assertEquals(PlayerSettingsGroups.DISPLAY, PlayerButtons.byKey(PlayerButtons.ZOOM)?.settingsGroup)
+        assertEquals(PlayerSettingsGroups.DEFAULTS, PlayerButtons.byKey(PlayerButtons.ROTATE)?.settingsGroup)
+    }
+
+    private fun findPlayerLayoutXml(): File {
+        val candidates = listOf(
+            File("src/main/res/layout/activity_player.xml"),
+            File("app/src/main/res/layout/activity_player.xml")
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("找不到 activity_player.xml")
+    }
+
+    @Test
+    fun `action zoom and speed buttons in pool do not declare visibility gone`() {
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(findPlayerLayoutXml())
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        val targetIds = setOf(
+            "@+id/text_speed",
+            "@+id/btn_sleep_timer",
+            "@+id/btn_like",
+            "@+id/btn_coin",
+            "@+id/btn_favorite",
+            "@+id/btn_download",
+            "@+id/btn_prev_video",
+            "@+id/btn_next_video",
+            "@+id/btn_zoom"
+        )
+        val found = HashSet<String>()
+        val nodes = doc.getElementsByTagName("*")
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            val id = el.getAttributeNS(androidNs, "id")
+            if (id in targetIds) {
+                found += id
+                val vis = el.getAttributeNS(androidNs, "visibility")
+                assertFalse("$id 在 button_pool 里不能写 android:visibility=\"gone\"，否则添加到槽位或加载阶段不显示", vis == "gone")
+            }
+        }
+        assertEquals("应找到全部 9 个按钮", targetIds, found)
+    }
+
+    @Test
+    fun `seek back forward and jump time use distinct icons`() {
+        val jumpIcon = PlayerButtons.byKey(PlayerButtons.JUMP_TIME)?.iconRes
+        val backIcon = PlayerButtons.byKey(PlayerButtons.SEEK_BACK)?.iconRes
+        val forwardIcon = PlayerButtons.byKey(PlayerButtons.SEEK_FORWARD)?.iconRes
+        assertNotNull(jumpIcon)
+        assertNotNull(backIcon)
+        assertNotNull(forwardIcon)
+        assertNotEquals("快退不能与跳到指定时间共用同一图标", jumpIcon, backIcon)
+        assertNotEquals("快进不能与跳到指定时间共用同一图标", jumpIcon, forwardIcon)
+        assertNotEquals("快进与快退必须使用不同方向图标", backIcon, forwardIcon)
+        assertNotEquals(R.drawable.icon_player_clock_fading, backIcon)
+        assertNotEquals(R.drawable.icon_player_clock_fading, forwardIcon)
+    }
+
+    @Test
+    fun `player buttons avoid shadowed legacy mipmaps`() {
+        val legacyShadowed = setOf(
+            R.mipmap.danmakuoff,
+            R.mipmap.rotate,
+            R.mipmap.morehide
+        )
+        PlayerButtons.ALL.forEach { button ->
+            assertFalse(
+                "${button.key} 不得使用带写死灰影的旧 mipmap（亮色模式着色会糊成黑块）",
+                button.iconRes in legacyShadowed
+            )
+        }
+    }
+
+    @Test
+    fun `audio only button default xml drawable matches off state`() {
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+            .newDocumentBuilder().parse(findPlayerLayoutXml())
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        val appNs = "http://schemas.android.com/apk/res-auto"
+        val nodes = doc.getElementsByTagName("*")
+        var matched: Element? = null
+        for (i in 0 until nodes.length) {
+            val el = nodes.item(i) as? Element ?: continue
+            if (el.getAttributeNS(androidNs, "id") == "@+id/audio_only_btn") {
+                matched = el
+                break
+            }
+        }
+        assertNotNull("找不到 audio_only_btn", matched)
+        assertEquals(
+            "@drawable/icon_audio_only_off",
+            matched!!.getAttributeNS(appNs, "srcCompat")
+        )
     }
 }

@@ -27,11 +27,13 @@ import com.RobinNotBad.BiliClient.model.UpdateConfig
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.tutorial.TutorialStore
 import com.RobinNotBad.BiliClient.util.BangumiUpdateChecker
+import com.RobinNotBad.BiliClient.util.BatteryLowAlert
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
 import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
+import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
@@ -527,8 +529,19 @@ class BiliTerminal : Application() {
                 SharedPreferencesUtil.putString(SettingsKeys.PLAYER_DISPLAY, displayMigrated)
             }
 
+            // 静音播放「系统音量置零」的启动兜底：待还原记录还在 = 上次退出播放页没还原成
+            // （进程被杀/崩溃/直接 killProcess 都不会走 onDestroy）。记录是同步落盘的，
+            // 所以这里越早试越好，且失败不清记录、下次启动还能再试。
+            val muteVolumeRestored = MediaVolumeRestorer.restoreIfPending(this)
+            if (muteVolumeRestored >= 0) {
+                Logu.i("BiliTerminal", "静音播放遗留的系统媒体音量已还原到 $muteVolumeRestored")
+            }
+
             // 初始化性能管理器 - 设备检测与自适应优化
             PerformanceManager.init(this)
+
+            // 低电量提醒（26.12.08）：只注册 ACTION_BATTERY_CHANGED 粘性广播，不轮询、不加权限；install 幂等
+            BatteryLowAlert.install(this)
 
             forceUpdateBlocking = SharedPreferencesUtil.getBoolean("force_update_required", false)
             if (forceUpdateBlocking) {

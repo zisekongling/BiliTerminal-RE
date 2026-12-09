@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.constraintlayout.widget.Guideline
+import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.SplashActivity
@@ -152,6 +153,17 @@ class QRLoginFragment : BaseFragment() {
             startActivity(intent)
             stopPolling()
             if (isAdded) requireActivity().finish()
+        }
+
+        val switchToPwdBtn = view.findViewById<MaterialCardView>(R.id.switchToPwdBtn)
+        switchToPwdBtn.setOnClickListener {
+            // 与 PasswordLoginFragment / SMSLoginFragment 的页序约定一致：0=扫码、1=账密、2=短信验证码
+            activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 1
+        }
+
+        val switchToSmsBtn = view.findViewById<MaterialCardView>(R.id.switchToSmsBtn)
+        switchToSmsBtn.setOnClickListener {
+            activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 2
         }
 
         val loginModeSwitch = view.findViewById<MaterialCardView>(R.id.loginModeSwitch)

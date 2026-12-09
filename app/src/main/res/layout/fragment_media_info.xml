@@ -298,8 +298,9 @@
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 播放 / 追番并排：两个都是填充按钮、同款式（26.10.11 用户要求统一样式，别把追番改回描边），
-             追番只靠文字「追番 / 已追番」区分状态 -->
+        <!-- 播放 / 静音播放并排：两颗都是填充按钮。
+             静音播放是 26.12.08 新增的入口，只静音这一次起播；选定外部播放器时由 SilentPlayEntry
+             把它收起来（GONE），播放键自然占满整行 -->
         <LinearLayout
             android:id="@+id/btnRow"
             android:layout_width="match_parent"
@@ -319,19 +320,19 @@
                 android:text="@string/uitext_playbackservice_006" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_follow"
+                android:id="@+id/btn_mute_play"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
-                android:text="@string/uitext_dynamicactivity_007" />
+                android:text="@string/uitext_mute_play" />
         </LinearLayout>
 
-        <!-- 缓存与分享并排占一行，各一半。
-             缓存单独成行是 26.11.15 用户的要求（跟播放/追番挤一行时位置不对，文字被挤成一点点）；
-             26.11.23 用户拍板把这一行拆成「缓存 | 分享」两半，而不是把分享塞进「播放|追番」那一行——
-             那一行两个填充按钮已经各占一半，再塞第三个就会回到 26.11.15 被挤的老问题，
-             也不再加新行（番剧页竖着已经够长了）。两个按钮文字都只有两个字，300×300 方屏下放得下 -->
+        <!-- 追番 / 缓存 / 分享 三颗并排占一行，各三分之一。
+             26.12.08 用户拍板：静音播放占用上面「播放 | 追番」那一行的右半，追番和缓存、分享合成一行；
+             此前 26.11.15「缓存单独成行」、26.11.23「缓存 | 分享 各一半」的排法就此作废。
+             追番仍是填充按钮、同款式（26.10.11 用户要求统一样式，别把追番改回描边），只靠文字
+             「追番 / 已追番」区分状态。三颗文字都短，300×300 方屏下放得下，也没新增行——番剧页竖着已经够长了 -->
         <LinearLayout
             android:id="@+id/btnRow2"
             android:layout_width="0dp"
@@ -344,9 +345,17 @@
             app:layout_constraintTop_toBottomOf="@id/btnRow">
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_follow"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/uitext_dynamicactivity_007" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_cache"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:text="@string/uitext_bangumiinfofragment_025" />
 

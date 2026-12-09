@@ -278,6 +278,37 @@ class BigImageView @JvmOverloads constructor(
         return animateLevelTo(target, x, y)
     }
 
+    /**
+     * 表冠缩放一格（26.12.08）：用 [RotaryZoomPolicy.nextScale] 算新倍率，再交给 [applyLevel] 落地。
+     *
+     * 与 [zoomNextAt] 的区别：双击是三档跳变，走 [animateLevelTo] 的 180ms 动画；表冠是连续小步进，
+     * 若也走动画，快速连转时后一格会 cancel 前一轮 ValueAnimator，画面反而一截一截地跳——
+     * 所以这里**直接落地**，靠 [applyLevel] 自己的 invalidate + [scheduleTiles] 刷新分块采样率。
+     *
+     * @param axis 本次表冠滚动量（正为放大方向），见 [RotaryEventPolicy.rawScrollRatio]
+     * @param step 每格倍数，来自 [RotaryZoomPolicy.resolveStep]
+     * @return 倍率真的变了才返回 true；没有图、未完成布局、已到上下限（[applyLevel] 会忽略极小变化）
+     *   都返回 false，调用方据此决定这次事件要不要吃掉
+     */
+    fun zoomStep(axis: Float, step: Float): Boolean {
+        if (!hasImageFlag || destroyed || unavailableReported) return false
+        // 还没量出尺寸时 pivot 无从谈起，等下一格（applyLevel 会自己回落到 width/2f，但那时画面也是空的不值得算）
+        if (width <= 0 || height <= 0) return false
+        val target = RotaryZoomPolicy.nextScale(
+            level,
+            axis,
+            step,
+            ImageViewerZoomPolicy.DEFAULT_MIN_SCALE,
+            maxLevel
+        )
+        val before = level
+        applyLevel(target, width / 2f, height / 2f)
+        // applyLevel 对「变化 < 0.0001f」直接 return，所以到顶/到底时 level 不变，这里据实回报
+        if (abs(level - before) < 0.0001f) return false
+        scheduleTiles()
+        return true
+    }
+
     /** 切页/不再需要这张图时调用：丢弃在途解码、回收块位图、关闭 decoder。 */
     fun releaseImage() {
         if (!destroyed) releaseImageInternal(clearText = true)

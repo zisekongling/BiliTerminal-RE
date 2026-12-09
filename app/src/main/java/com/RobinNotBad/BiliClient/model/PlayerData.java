@@ -64,6 +64,19 @@ public class PlayerData implements Parcelable {
      * 再补回 {@link #progress}。其余入口不设它（=0）时行为完全不变。
      */
     public int seekToMs = 0;
+    /**
+     * 「这一次静音起播」的请求标记。
+     *
+     * <p>由详情页的「静音播放」按钮置 true，随 PlayerData 一起走 Intent（见
+     * {@code PlayerApi.buildTerminalPlayerIntent}）；播放页读 {@link #EXTRA_START_MUTED} 之后
+     * 按设置的「静音播放方式」把软件增益或系统媒体音量置零。
+     *
+     * <p>**为什么不放 SharedPreferences**：一次性标记在多P / 连续起播 / 中途取消之间会串场
+     * ——用户点了静音却去选集页转一圈，下一个视频也会莫名静音。
+     */
+    public boolean muteOnStart = false;
+    /** 携带 {@link #muteOnStart} 的 Intent extra 名（写入方 PlayerApi，读取方 PlayerActivity）。 */
+    public static final String EXTRA_START_MUTED = "start_muted";
     public long cidHistory = 0;
     /**
      * 服务端 `last_play_time` 的原值（毫秒，未做单位换算/合理性过滤前的数字）。
@@ -161,6 +174,7 @@ public class PlayerData implements Parcelable {
         bvid = in.readString();
         if (bvid == null) bvid = "";
         seekToMs = in.readInt();
+        muteOnStart = in.readInt() != 0;
         // dashData不序列化，下载时会重新获取
     }
 
@@ -215,6 +229,8 @@ public class PlayerData implements Parcelable {
         dest.writeString(bvid);
         // 章节跳播位置：跨 Intent 进 JumpToPlayerActivity 时不能丢
         dest.writeInt(seekToMs);
+        // 「这一次静音起播」同样要过 Intent：详情页 → 取流中转页 → 播放页
+        dest.writeInt(muteOnStart ? 1 : 0);
         // dashData不序列化，下载时会重新获取
     }
 

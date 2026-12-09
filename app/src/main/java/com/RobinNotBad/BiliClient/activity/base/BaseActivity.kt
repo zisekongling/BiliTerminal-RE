@@ -54,6 +54,7 @@ import com.RobinNotBad.BiliClient.util.AsyncLayoutInflaterX
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
+import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
@@ -584,6 +585,15 @@ open class BaseActivity : AppCompatActivity() {
      * 只吞「消息原文等于平台那句」的 ISE，其它异常照旧抛出——同名的 ISE 别处可能是真 bug。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 联动按键（设置项：联动按键 / 绑定表）：命中绑定就在这一层先吃掉，不再往下传。
+        // 必须排在 super 之前——音量键在视图树/窗口那一层就被消费了，晚一步永远吃不到。
+        // 开关关着或该键没绑定时 handle 立刻返回 false，事件原样走下面的老路径。
+        try {
+            if (KeyActionBinder.handle(this, event.keyCode, event)) return true
+        } catch (t: Throwable) {
+            // 动作抛异常只记日志，不许把按键路径上的异常抛给 ViewRootImpl（会崩进程）
+            Logu.e("联动按键", "dispatchKeyEvent 处理失败：" + t.message)
+        }
         return try {
             super.dispatchKeyEvent(event)
         } catch (e: IllegalStateException) {

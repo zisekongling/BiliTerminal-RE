@@ -169,6 +169,31 @@ class RecommendActivity : RefreshMainActivity() {
         addRecommend()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // 退出/切后台时把当前正在看的批次异步落盘（反馈 #502 追评 #599）：
+        // 此前只在下拉刷新时才写盘，用户没手动刷新直接退出，下次重进点「回到上一批」会回到
+        // 很久以前的旧快照。这里刻意不改内存里的 previousBatch——若只是暂时点进视频详情页再返回，
+        // 当前页面还活着，顶部「回到上一批」仍指向下拉刷新前的那批；只有销毁重建时才从盘读回这里存的批。
+        buildCurrentSnapshot()?.let { RecommendBatchStore.persistAsync(this, it) }
+    }
+
+    /**
+     * 按当前列表与游标构建一份可落盘的快照；列表为空（未加载完或刷新失败）返回 null。
+     */
+    private fun buildCurrentSnapshot(): RecommendBatchStore.Snapshot? {
+        val cards = videoCardList ?: return null
+        // 当前列表为空说明上次刷新没成功：这时存档还是好的，覆盖它等于把用户唯一回得去的那批删掉
+        if (!RecommendBatchPolicy.shouldRemember(cards.size)) return null
+        return RecommendBatchStore.Snapshot(
+            cards = ArrayList(RecommendBatchPolicy.fit(cards)),
+            nextPage = nextPage,
+            appCursor = appCursor,
+            freshType = freshType,
+            savedAt = System.currentTimeMillis()
+        )
+    }
+
     /**
      * 把「即将被刷新掉的那一批」存成上一批（控制台反馈 #311）。
      *
@@ -176,18 +201,9 @@ class RecommendActivity : RefreshMainActivity() {
      * 换回去之后一往下翻就会拿到「存档之后又刷过的那几页」，内容直接重复。
      */
     private fun rememberPreviousBatch() {
-        val cards = videoCardList ?: return
-        // 当前列表为空说明上次刷新没成功：这时存档还是好的，覆盖它等于把用户唯一回得去的那批删掉
-        if (!RecommendBatchPolicy.shouldRemember(cards.size)) return
-        val snapshot = RecommendBatchStore.Snapshot(
-            cards = ArrayList(cards),
-            nextPage = nextPage,
-            appCursor = appCursor,
-            freshType = freshType,
-            savedAt = System.currentTimeMillis()
-        )
+        val snapshot = buildCurrentSnapshot() ?: return
         previousBatch = snapshot
-        RecommendBatchStore.save(this, snapshot)
+        RecommendBatchStore.persistAsync(this, snapshot)
     }
 
     /** 让顶部卡片与 [previousBatch] 保持一致：有存档就显示，没有就收起。 */

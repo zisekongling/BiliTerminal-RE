@@ -40,6 +40,9 @@ object PlayerSettingsGroups {
     /** 播放默认值：开播时自动应用的一组初值。 */
     const val DEFAULTS = "defaults"
 
+    /** 静音播放：静音方式、默认静音、调音面板的两条配套开关（26.12.08 新增）。 */
+    const val SILENT = "silent"
+
     /** 自动跳过：片头片尾与 SponsorBlock 广告片段（26.11.11 从「画面与显示」拆出）。 */
     const val SKIP = "skip"
 
@@ -99,7 +102,7 @@ object PlayerSettingsGroups {
         SettingsAdapter.ListChooseHolder.ListChooseExtra(displayNames, actualValues)
     )
 
-    /** 全部八组，顺序即「完整设置」页的顺序。每次调用都重新生成（含读存档的默认值迁移）。 */
+    /** 全部九组，顺序即「完整设置」页的顺序。每次调用都重新生成（含读存档的默认值迁移）。 */
     fun build(context: Context): List<Group> {
         // 「播放默认值」各项的默认模式统一由**旧开关**迁移而来，保证升级后行为不变：
         // 旧开关为 true → 默认「开」，否则「关」。（旧键仍在 SettingsKeys 里，标了 legacy）
@@ -123,6 +126,7 @@ object PlayerSettingsGroups {
             Group(GESTURE, context.getString(R.string.setting_player_group_gesture), gesture(context)),
             Group(DEFAULTS, context.getString(R.string.setting_player_group_defaults),
                 defaults(context, loopDefault, audioOnlyDefault, orientationDefault)),
+            Group(SILENT, context.getString(R.string.setting_player_group_silent), silent(context)),
             Group(SKIP, context.getString(R.string.setting_player_group_skip), skip(context)),
             Group(DISPLAY, context.getString(R.string.setting_player_group_display), display(context)),
             Group(DECODE, context.getString(R.string.setting_player_group_decode), decode(context)),
@@ -149,6 +153,44 @@ object PlayerSettingsGroups {
         }
         return out
     }
+
+    /**
+     * 静音播放组（26.12.08）：详情页「静音播放」按钮的配套设置。
+     *
+     * 方式必须走 [listChoose] 按**字符串**存（[SilentPlayPolicy.MODE_GAIN] / [SilentPlayPolicy.MODE_SYSTEM]）：
+     * 用 choose 只能存布尔，播放页按字符串读会撞类型保险丝静默回落默认值
+     * （与「显示方式」当初踩的是同一个坑，见 [decode] 里的注释）。
+     */
+    private fun silent(context: Context) = listOf(
+        listChoose(
+            context.getString(R.string.setting_player_mute_mode),
+            SettingsKeys.PLAYER_MUTE_MODE,
+            context.getString(R.string.desc_player_mute_mode),
+            SilentPlayPolicy.DEFAULT_MODE,
+            listOf(
+                context.getString(R.string.setting_player_mute_mode_gain),
+                context.getString(R.string.setting_player_mute_mode_system)
+            ),
+            listOf(SilentPlayPolicy.MODE_GAIN, SilentPlayPolicy.MODE_SYSTEM)
+        ),
+        // 默认静音：播放页开播前并进「这一次要不要静音」的判据（见 PlayerApi.buildTerminalPlayerIntent）
+        SettingSection("switch", context.getString(R.string.setting_player_default_mute),
+            SettingsKeys.PLAYER_DEFAULT_MUTE, context.getString(R.string.desc_player_default_mute), "false"),
+        // 反馈 #501：未连耳机且有外放声音时，起播前弹窗确认（默认关闭，不打扰日常外放用户）
+        SettingSection(
+            "switch",
+            context.getString(R.string.setting_player_speaker_warn),
+            SettingsKeys.PLAYER_SPEAKER_WARN,
+            context.getString(R.string.desc_player_speaker_warn),
+            "false"
+        ),
+        SettingSection("switch", context.getString(R.string.setting_player_volume_pause),
+            SettingsKeys.PLAYER_VOLUME_PAUSE_VIDEO,
+            context.getString(R.string.desc_player_volume_pause), "true"),
+        SettingSection("switch", context.getString(R.string.setting_player_volume_key_adjust),
+            SettingsKeys.PLAYER_VOLUME_KEY_ADJUST,
+            context.getString(R.string.desc_player_volume_key_adjust), "true")
+    )
 
     private fun gesture(context: Context) = listOf(
         SettingSection("switch", context.getString(R.string.setting_player_longpress_boost),

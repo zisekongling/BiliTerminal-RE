@@ -350,7 +350,6 @@
                 android:id="@+id/right_group_scroll"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
                 android:background="?attr/playerHintSurface"
                 android:scrollbars="none"
                 android:visibility="gone">
@@ -628,6 +627,23 @@
                 android:singleLine="true"
                 android:textColor="?android:attr/textColorPrimary"
                 android:textColorHint="?attr/playerOnSurfaceWeak" />
+
+            <!-- 常用弹幕快捷短语条：点击插入输入框，长按直接发送，减少手表小屏打字 -->
+            <HorizontalScrollView
+                android:id="@+id/danmaku_phrase_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="4dp"
+                android:layout_marginBottom="4dp"
+                android:scrollbars="none"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:id="@+id/danmaku_phrase_row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <Button
                 android:id="@+id/danmaku_send"
@@ -957,7 +973,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            app:srcCompat="@drawable/icon_play_16"
+            app:srcCompat="@drawable/icon_audio_only_off"
             android:visibility="gone" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1091,6 +1107,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
+            android:gravity="center"
             android:paddingVertical="5dp"
             android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
@@ -1098,8 +1115,7 @@
             android:shadowRadius="3.0"
             android:text="x 1.0"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            android:textSize="14sp" />
 
         <!--
             G02 ±N 秒快退 / 快进（26.11.13，对应兄弟分支 cyq 的 player_seek_buttons）：
@@ -1113,6 +1129,8 @@
             android:layout_height="wrap_content"
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_seek_back"
+            android:gravity="center"
+            android:paddingHorizontal="4dp"
             android:paddingVertical="5dp"
             android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
@@ -1128,6 +1146,8 @@
             android:layout_height="wrap_content"
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_seek_forward"
+            android:gravity="center"
+            android:paddingHorizontal="4dp"
             android:paddingVertical="5dp"
             android:shadowColor="?attr/playerShadow"
             android:shadowDx="2.0"
@@ -1139,8 +1159,9 @@
 
         <!--
             26.11.15：睡眠定时 / 点赞 / 投币 / 收藏 / 下载 / 上一个 / 下一个。
-            七个都是「点一下就有动作」的按钮，默认不进任何槽位（收在「更多」收纳格里），
-            所以一律 visibility=gone，摆进槽位时由 PlayerButtonSlots 及其影子负责显示。
+            七个都是「点一下就有动作」的按钮，父容器 button_pool 本身 visibility=gone，
+            不能再给它们自己写 visibility=gone——否则 PlayerButtonSlots / 收纳格搬出去后会一直不可见，
+            还会导致空组被 refreshEmptyGroups() 判定成「没有可见成员」而隐藏。
             点赞与睡眠定时的图标会在运行时换（已赞/未赞、定时是否生效），
             因此本体必须用 VectorImageButton：它的 setImageResource 能解析矢量图。
         -->
@@ -1153,7 +1174,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_sleep_timer"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_time" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1165,7 +1185,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_like"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_like_0" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1177,7 +1196,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_coin"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_coin_0" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1189,7 +1207,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_favorite"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_fav_0" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1201,7 +1218,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_download"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_download" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1213,7 +1229,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_prev_video"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_player_prev" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1225,13 +1240,13 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_next_video"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/icon_player_next" />
 
         <!--
             26.11.29 放大（反馈 #293）：点一下把画面放大到 2 倍，再点一下复原。
             与上面七个动作类按钮不同的是它默认**连收纳格都不进**（PlayerButtons.overflowHidden），
             只有用户在「播放器按钮布局」里亲手摆进槽位才出现——缩放手势本来就能做这件事。
+            父容器 button_pool 本身 visibility=gone，按钮自身不能写 gone，否则摆进槽位后不可见。
             图标会随状态在 ic_player_zoom / ic_player_zoom_on 之间切换，所以同样用 VectorImageButton。
         -->
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -1243,7 +1258,6 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/setting_player_btn_zoom"
             android:scaleType="fitXY"
-            android:visibility="gone"
             app:srcCompat="@drawable/ic_player_zoom" />
 
     </LinearLayout>
@@ -1280,6 +1294,63 @@
         android:scaleType="fitCenter"
         app:srcCompat="@drawable/icon_debug"
         android:visibility="gone" />
+
+    <!--
+        低电量一键切听视频提醒条（26.12.08）：复用播放器面板样式（playerPanelBackground + playerActionBackground），
+        只在非听视频/非直播/未锁定时短暂浮现 8 秒，点「切换」不断播切入纯音频，点「忽略」或超时收起。
+        放在 lock_overlay 之前，确保锁定时遮罩仍盖住它。
+    -->
+    <LinearLayout
+        android:id="@+id/battery_audio_banner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="36dp"
+        android:background="?attr/playerPanelBackground"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="5dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/battery_audio_banner_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/battery_audio_banner_switch"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginStart="6dp"
+            android:background="?attr/playerActionBackground"
+            android:minWidth="44dp"
+            android:paddingHorizontal="8dp"
+            android:text="@string/btn_battery_switch_audio_only"
+            android:textAllCaps="false"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/battery_audio_banner_dismiss"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/playerActionBackground"
+            android:minWidth="40dp"
+            android:paddingHorizontal="6dp"
+            android:text="@string/btn_battery_ignore"
+            android:textAllCaps="false"
+            android:textColor="?attr/playerOnSurfaceWeak"
+            android:textSize="11sp" />
+    </LinearLayout>
 
     <!--
         播放页触摸锁定（防误触）：锁定时全屏的 lock_overlay 盖住所有控制元素并吞掉触摸，

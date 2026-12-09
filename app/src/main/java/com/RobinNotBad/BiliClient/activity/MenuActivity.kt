@@ -48,8 +48,13 @@ import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
 import com.RobinNotBad.BiliClient.activity.video.TimelineActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
+import com.RobinNotBad.BiliClient.player.PlaySessionStore
+import com.RobinNotBad.BiliClient.player.ResumeDetailIntents
+import com.RobinNotBad.BiliClient.player.ResumeDetailTarget
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.MenuConfig
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -390,11 +395,39 @@ class MenuActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 长按一项：只有「继续播放」有第二段语义——短按续播，长按看这条视频的详情页。
+     *
+     * <p>其余项返回 false，长按照旧走系统默认（松手仍算一次点击，与改动前完全一致）。
+     * 本地/缓存会话没有在线详情页（见 [ResumeDetailTarget.from]），同样返回 false，
+     * 于是长按自然回落成短按续播——这种会话不提示、也不跳别的页。
+     */
+    private fun onMenuLongClick(key: String): Boolean {
+        if (key != MenuConfig.RESUME) return false
+        val target = PlaySessionStore.last()?.let { ResumeDetailTarget.from(it) } ?: return false
+        // 番剧要先拿 media_id（同步网络请求），不能占主线程
+        CenterThreadPool.run {
+            val intent = ResumeDetailIntents.build(this, target)
+            CenterThreadPool.runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (intent == null) {
+                    MsgUtil.showMsg(getString(R.string.msg_resume_detail_fail))
+                    return@runOnUiThread
+                }
+                startActivity(intent)
+                // 与短按一致：进了下一页就把菜单收掉，返回时直接回上一页
+                finish()
+            }
+        }
+        return true
+    }
+
     /** 图标行 / 纯文字：还是原来那两种 MaterialButton，文案改由 [initialLabel] 给。 */
     private fun buttonRow(key: String, base: String): MenuItem {
         val button = menuRow(iconFor(key))
         button.text = base
         button.setOnClickListener { onMenuClick(key) }
+        button.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(button, base, button)
     }
 
@@ -432,6 +465,7 @@ class MenuActivity : BaseActivity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18)).apply { marginStart = dp(6) }
         )
         row.setOnClickListener { onMenuClick(key) }
+        row.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(row, base, label, badge)
     }
 
@@ -488,6 +522,7 @@ class MenuActivity : BaseActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         cell.setOnClickListener { onMenuClick(key) }
+        cell.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(cell, base, label, badge)
     }
 
@@ -521,6 +556,7 @@ class MenuActivity : BaseActivity() {
                 }
         )
         cell.setOnClickListener { onMenuClick(key) }
+        cell.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(cell, base, null, badge)
     }
 

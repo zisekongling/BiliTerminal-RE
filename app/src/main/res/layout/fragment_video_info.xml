@@ -240,12 +240,31 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/tags" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/play"
+        <!-- 播放 / 静音播放并排各一半（26.12.08）：与视频详情类页面的通行排法一致，
+             两颗都是填充按钮、同款式，静音播放只靠文字区分。 -->
+        <LinearLayout
+            android:id="@+id/play_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="@string/uitext_playbackservice_006" />
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/play"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/uitext_playbackservice_006" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mute_play"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="@string/uitext_mute_play" />
+        </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/like_coin_fav"

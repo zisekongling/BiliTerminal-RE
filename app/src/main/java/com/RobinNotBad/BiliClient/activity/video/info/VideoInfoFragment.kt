@@ -65,6 +65,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
+import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
@@ -685,7 +686,9 @@ class VideoInfoFragment : BaseFragment() {
             true
         }
 
-        play.setOnClickListener { playClick() }
+        // 「播放 | 静音播放」两颗按钮统一由 SilentPlayEntry 接线：静音按钮只在选定内置播放器时出现，
+        // 选定外部播放器时收起，「播放」自然占满整行（GONE 的兄弟节点不参与 LinearLayout 权重分配）。
+        SilentPlayEntry.bind(play, rootview.findViewById(R.id.mute_play)) { muted -> playClick(muted) }
         play.setOnLongClickListener {
             val ctx = context
             if (ctx != null)
@@ -1209,7 +1212,7 @@ class VideoInfoFragment : BaseFragment() {
         return tagStr
     }
 
-    private fun playClick() {
+    private fun playClick(muted: Boolean = false) {
         // Debug 包不弹「第一次点播放」的说明（见 BiliTerminal.isAutoPopupSuppressed）：
         // 既不弹窗也不吞掉这次点击，直接往下走正常起播。
         if (!BiliTerminal.isAutoPopupSuppressed() && SharedPreferencesUtil.getBoolean("first_play", true)) {
@@ -1231,6 +1234,10 @@ class VideoInfoFragment : BaseFragment() {
             MsgUtil.showMsg(UiText.of(playUrlError ?: "视频信息还在加载中"))
             return
         }
+
+        // 「静音播放」只静音这一次：先写进 PlayerData 再起播。三条起播分支里有两支会新建对象
+        // （下面的续播分支、以及分P 选择页），每个起播对象都要单独置位，不能只写全局标记。
+        SilentPlayEntry.requestMute(data, muted)
 
         // 26.11.13：删掉原先这一行无条件的 `Glide.get(getAppContext()).clearMemory()`（起播前腾内存）。
         // 清空内存缓存会让 Glide 把「仍被请求占用」的资源也排队回收，线上 02 版（26110902）
@@ -1269,6 +1276,8 @@ class VideoInfoFragment : BaseFragment() {
                 // timeStamp 归零：让 JumpToPlayerActivity 真正重拉一次 playurl，
                 // 续播位置由服务端按这个分P 现算（缓存十分钟的旧进度不能用）
                 resumeData.timeStamp = 0
+                // 续播分支是新建的 PlayerData，静音标记要跟着这一支再置一次
+                SilentPlayEntry.requestMute(resumeData, muted)
                 PlayerApi.startGettingUrl(resumeData)
                 MsgUtil.showMsg(getString(R.string.msg_player_resume_page, resumeIndex + 1))
             }

@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.player.LocalResumeSource;
 import com.RobinNotBad.BiliClient.player.PlaySession;
 import com.RobinNotBad.BiliClient.player.PlaySessionStore;
 import com.RobinNotBad.BiliClient.player.PlayUrlFallbackPolicy;
+import com.RobinNotBad.BiliClient.player.SilentPlayPolicy;
 import com.RobinNotBad.BiliClient.service.DownloadService;
 import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates;
 import com.RobinNotBad.BiliClient.util.CenterThreadPool;
@@ -890,6 +891,14 @@ public class PlayerApi {
         // type 恒为 2，被当成片尾一路跳过）。不复用上面的 epid： epid 是「进度上报走心跳」的
         // 维度，与「该不该有片头片尾」不是同一件事，由 type 标记单独承载更直白。
         intent.putExtra("is_bangumi", playerData.isBangumi());
+        // 「静音播放」：详情页点了静音（muteOnStart），或用户开了「默认静音播放」。
+        // 判定放在这里而不是各调用点——详情页、历史、缓存、本地文件、继续播放等所有入口
+        // 走内置播放器时都自动带上；真正的置零在播放页 initVolumePanel 里按
+        // 「静音播放方式」做（软件增益置零 / 系统媒体音量置零）。
+        if (SilentPlayPolicy.shouldStartMuted(playerData.muteOnStart,
+                SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DEFAULT_MUTE, false))) {
+            intent.putExtra(PlayerData.EXTRA_START_MUTED, true);
+        }
         if (playerData.qnStrList != null && playerData.qnValueList != null) {
             intent.putExtra("qnStrList", playerData.qnStrList);
             intent.putExtra("qnValueList", playerData.qnValueList);

@@ -18,7 +18,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
-import com.RobinNotBad.BiliClient.activity.EmoteActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.EmoteApi
@@ -36,7 +35,7 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
-import com.RobinNotBad.BiliClient.util.view.TextInsertion
+import com.RobinNotBad.BiliClient.util.view.ComposeInputTools
 import com.google.android.material.card.MaterialCardView
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONArray
@@ -129,13 +128,8 @@ class WriteReplyActivity : BaseActivity() {
     /** 追加说明选好的图。这里只挑不传：压缩与上传由详情页统一做，重试链路在那边。 */
     private val noteImages = ArrayList<String>()
 
-    private val emoteLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val code = result.resultCode
-        val data = result.data
-        if (code == RESULT_OK && data != null && data.hasExtra("text")) {
-            editText.append(data.getStringExtra("text"))
-        }
-    }
+    private val emoteLauncher: ActivityResultLauncher<Intent> =
+        ComposeInputTools.registerEmoteLauncher(this) { editText }
 
     private val imageList = ArrayList<String>()
     private val uploadDataList = ArrayList<ReplyApi.UploadImageData>()
@@ -231,10 +225,18 @@ class WriteReplyActivity : BaseActivity() {
 
         if (isFeedbackNote) setupFeedbackNoteMode(intent)
 
-        // 手表输入法把回车当「完成 / 下一项」，打不出换行，只能靠这张卡往光标处插一个
-        findViewById<android.view.View>(R.id.newline).setOnClickListener {
-            TextInsertion.insertNewline(editText)
-        }
+        // 公共输入辅助卡片组（换行 / 快捷短语 / 表情）：
+        // 私信走 IM 表情集，评论走 reply 表情集；反馈追加说明不需要快捷短语与表情
+        val emoteBusiness = if (isPrivateMsg) EmoteApi.BUSINESS_IM else EmoteApi.BUSINESS_REPLY
+        ComposeInputTools.bind(
+            activity = this,
+            root = window.decorView,
+            editText = editText,
+            emoteBusiness = emoteBusiness,
+            emoteLauncher = emoteLauncher,
+            showQuickPhrase = !isFeedbackNote,
+            showEmote = !isFeedbackNote
+        )
 
         if (parentSender != null && parentSender.isNotEmpty()) {
             // 回复某人本来就该是一条真 @：正文形态与提交参数都由可选功能负责（见 onReplyCompose），
@@ -343,15 +345,6 @@ class WriteReplyActivity : BaseActivity() {
             } else
                 MsgUtil.showDialog(getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed), -1)
         }
-
-        findViewById<android.view.View>(R.id.emote).setOnClickListener {
-            // 表情包分业务：私信要 IM 的，评论用 reply 的，不然发出去是另一个表情集
-            val business = if (isPrivateMsg) EmoteApi.BUSINESS_IM else EmoteApi.BUSINESS_REPLY
-            emoteLauncher.launch(Intent(this, EmoteActivity::class.java).putExtra("from", business))
-        }
-        // 追加说明不要表情（26.12.05 用户要求「隐藏表情界面」）：反馈是给开发者看的文字与截图，
-        // 表情在这里只会让正文更难读。整张卡收起来，而不是只禁点击 —— 否则留一个点了没反应的入口
-        if (isFeedbackNote) findViewById<android.view.View>(R.id.emote).visibility = android.view.View.GONE
 
         // 私信没有「评论 @」这回事；公开构建里也没有这套功能，两种情况都不露这张卡
         val atEntry = findViewById<android.view.View>(R.id.at)

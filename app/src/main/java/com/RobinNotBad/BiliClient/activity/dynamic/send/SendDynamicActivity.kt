@@ -17,7 +17,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
-import com.RobinNotBad.BiliClient.activity.EmoteActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
@@ -38,8 +37,8 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TimeUtil
+import com.RobinNotBad.BiliClient.util.view.ComposeInputTools
 import com.RobinNotBad.BiliClient.util.view.TextButtonColors
-import com.RobinNotBad.BiliClient.util.view.TextInsertion
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -92,13 +91,8 @@ class SendDynamicActivity : BaseActivity() {
      */
     private var editDynId: Long = -1L
 
-    private val emoteLauncher: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val code = result.resultCode
-        val data = result.data
-        if (code == RESULT_OK && data != null && data.hasExtra("text")) {
-            editText.append(data.getStringExtra("text"))
-        }
-    }
+    private val emoteLauncher: ActivityResultLauncher<Intent> =
+        ComposeInputTools.registerEmoteLauncher(this) { editText }
 
     /**
      * 选图。沿用本项目既有的图片选择方式（ACTION_GET_CONTENT 单选），
@@ -142,10 +136,14 @@ class SendDynamicActivity : BaseActivity() {
             addTimerText = findViewById(R.id.add_timer_text)
             picsPreview = findViewById(R.id.pics_preview)
 
-            // 手表输入法把回车当「完成 / 下一项」，打不出换行，只能靠这张卡往光标处插一个
-            findViewById<View>(R.id.newline).setOnClickListener {
-                TextInsertion.insertNewline(editText)
-            }
+            // 公共输入辅助卡片组（换行 / 快捷短语 / 表情）
+            ComposeInputTools.bind(
+                activity = this,
+                root = window.decorView,
+                editText = editText,
+                emoteBusiness = EmoteApi.BUSINESS_DYNAMIC,
+                emoteLauncher = emoteLauncher
+            )
 
             // 投票编辑区
             voteEditArea = findViewById(R.id.vote_edit_area)
@@ -332,9 +330,6 @@ class SendDynamicActivity : BaseActivity() {
                 }
             }
 
-            findViewById<View>(R.id.emote).setOnClickListener {
-                emoteLauncher.launch(Intent(this, EmoteActivity::class.java).putExtra("from", EmoteApi.BUSINESS_DYNAMIC))
-            }
         }
     }
 
