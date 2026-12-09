@@ -863,7 +863,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var gesture_click_disabled: Boolean = false
     private var video_origX: Float = 0f
     private var video_origY: Float = 0f
-    private var timestamp_click: Long = 0
     /**
      * 已排队、还没执行的双击副作用（暂停 / 快进 / 恢复缩放），见 [scheduleDoubleTapAction]。
      */
@@ -2281,25 +2280,27 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     @SuppressLint("ClickableViewAccessibility")
     private fun setVideoGestures() {
         val doubleTapSeekEnabled = SharedPreferencesUtil.getBoolean("player_doubletap_seek", false)
-        val doubleTapSeekSeconds = SharedPreferencesUtil.getInt("player_doubletap_seek_seconds", 10)
         swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
 
-        if (doubleTapSeekEnabled) {
-            doubleTapGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
-                    zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
-                    if (ijkPlayer != null && isPrepared && !isLiveMode) {
-                        gesture_click_disabled = true
-                        // 反馈 #479：双击正是缩放的起手式（第二次按下不抬手再上下拖），双击的副作用
-                        // 必须晚一个双击超时再执行，这期间只要认出缩放就整段取消，见 [scheduleDoubleTapAction]。
-                        scheduleDoubleTapAction(e.x)
-                        return true
-                    }
-                    return false
-                }
-            })
-        }
+        // 反馈 #479：双击判定只留这一条链路。以前 clickUI 还用自己记的时间戳再判一次，
+        // 两套判据会对同一次点击给出不同结论（比如两下隔着大半个屏幕也算双击）；
+        // 现在统一由 GestureDetector 认双击、副作用交给 scheduleDoubleTapAction 推迟执行，
+        // 没开「双击快进」时它照样要认双击，所以这个检测器**无条件创建**。
+        doubleTapGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
+                zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
+                val seekByZone = doubleTapSeekEnabled && ijkPlayer != null && isPrepared && !isLiveMode
+                // 「双击快进」开着但当前播放器还不能快进：保持旧行为——这次双击不生效，
+                // 也别把随后的单击吞掉（gesture_click_disabled 不能置位）。
+                if (doubleTapSeekEnabled && !seekByZone) return false
+                // 双击正是缩放的起手式（第二次按下不抬手再上下拖），副作用必须晚一个双击超时
+                // 再执行，这期间只要认出缩放就整段取消，见 [scheduleDoubleTapAction]。
+                gesture_click_disabled = true
+                scheduleDoubleTapAction(if (seekByZone) e.x else null)
+                return true
+            }
+        })
 
         if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true)) {
             // 锁定态连「双击后再拖动」的单指快速缩放也不许（26.11.21 反馈）：判据交给监听器，
@@ -2325,9 +2326,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     if (zoomDiag) zoomDiagOnGestureEnd()
                     return@setOnTouchListener true
                 }
-                if (doubleTapSeekEnabled && doubleTapGestureDetector != null) {
-                    doubleTapGestureDetector!!.onTouchEvent(event)
-                }
+                doubleTapGestureDetector?.onTouchEvent(event)
                 val action = event.actionMasked
                 val pointerCount = event.pointerCount
                 val singleTouch = pointerCount == 1
@@ -2448,9 +2447,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     if (zoomDiag) zoomDiagOnGestureEnd()
                     return@setOnTouchListener true
                 }
-                if (doubleTapSeekEnabled && doubleTapGestureDetector != null) {
-                    doubleTapGestureDetector!!.onTouchEvent(motionEvent)
-                }
+                doubleTapGestureDetector?.onTouchEvent(motionEvent)
                 handleSwipeSeekTouch(motionEvent)
                 if (motionEvent.action == MotionEvent.ACTION_UP ||
                     motionEvent.action == MotionEvent.ACTION_CANCEL
@@ -2497,20 +2494,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_control.postDelayed(hidecon, 4000)
     }
 
+    /**
+     * 单击：收放控制栏。**不再兼职判双击**（反馈 #479）。
+     *
+     * 双击只由 [doubleTapGestureDetector] 识别（副作用统一推迟到 [scheduleDoubleTapAction]），
+     * 这里要是再按自己的时间戳判一次，就变成两套判据：一次「看着像双击」的点击会被两处
+     * 各判一次，结论还可能相反——那正是双击暂停与双击后拖动缩放互相打架的来源。
+     */
     private fun clickUI() {
-        val nowTimestamp = System.currentTimeMillis()
-        if (nowTimestamp - timestamp_click < 300) {
-            // 300ms 内又点了一下＝双击。这里没有坐标，按「中间那一档」处理；副作用同样推迟执行，
-            // 免得双击完接着拖动缩放时先暂停一下（反馈 #479）。
-            scheduleDoubleTapAction(null)
-        } else {
-            timestamp_click = nowTimestamp
-            if (layout_top.visibility == View.GONE) showcon()
-            else {
-                // 新版：单击属于用户主动收起，暂停时也得收得掉（常驻只针对自动隐藏）。
-                newPlayerUi?.requestManualHide()
-                hidecon.run()
-            }
+        if (layout_top.visibility == View.GONE) showcon()
+        else {
+            // 新版：单击属于用户主动收起，暂停时也得收得掉（常驻只针对自动隐藏）。
+            newPlayerUi?.requestManualHide()
+            hidecon.run()
         }
     }
 
@@ -2548,8 +2544,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 顺序是「双击先暂停 → 手指接着拖动缩放」，用户看到的就是「一点就暂停，然后缩不了」。
      * 代价：双击响应晚约 300ms。
      *
-     * @param tapX 双击落点的 x（像素，快进三分区用）；传 null 表示按中间那一档处理——
-     *             [clickUI] 只知道「300ms 内又点了一下」，没有坐标可用。
+     * @param tapX 双击落点的 x（像素，快进三分区用）；传 null 表示按「中间那一档」处理
+     *             （恢复缩放 / 暂停续播）——没开「双击快进」时走的就是这条。
      */
     private fun scheduleDoubleTapAction(tapX: Float?) {
         cancelPendingDoubleTap()
@@ -6606,6 +6602,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         mainHandler?.removeCallbacks(danmakuRetryRunnable)
         // 睡眠定时的任务同理：留着会在页面销毁后调 playerPause() 去碰已释放的播放器
         cancelSleepTimer()
+        // 双击副作用（暂停 / 快进 / 恢复缩放）也推迟了一个双击超时才执行，而 ijkPlayer 就在下面
+        // 置 null（反馈 #479）：不撤掉的话，双击完立刻退出页面就可能在 300ms 后操作空播放器
+        cancelPendingDoubleTap()
 
         // 无论哪种退出原因（用户返回、被系统回收、后台通知里点"关闭"），
         // 后台播放服务与它的常驻通知都不能留存。
