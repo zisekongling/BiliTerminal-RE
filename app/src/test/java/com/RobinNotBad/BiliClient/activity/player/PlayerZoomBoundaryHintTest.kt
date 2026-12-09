@@ -40,6 +40,16 @@ class PlayerZoomBoundaryHintTest {
     }
 
     @Test
+    fun 起手门槛覆盖手表屏常见的三组初始跨度() {
+        // 466px 见方的表盘上，两指初始距离常见 80 / 200 / 300px；slop 按 mSpanSlop / 2 传入。
+        // 80 与 200 的 6%（4.8 / 12px）都没到 16px 的 slop，门槛取 slop；
+        // 300 的 6% 是 18px，超过 slop，门槛跟着初始距离抬起来。
+        assertEquals(16f, PlayerZoomPolicy.startThreshold(80f, 16), 0.01f)
+        assertEquals(16f, PlayerZoomPolicy.startThreshold(200f, 16), 0.01f)
+        assertEquals(18f, PlayerZoomPolicy.startThreshold(300f, 16), 0.01f)
+    }
+
+    @Test
     fun 起手门槛取固定slop与初始距离百分比里的较大者() {
         // 初始双指距离 200px，6% 只有 12px，比 slop 小 —— 门槛仍是 slop
         assertEquals(24f, PlayerZoomPolicy.startThreshold(200f, 24), 0.0f)
