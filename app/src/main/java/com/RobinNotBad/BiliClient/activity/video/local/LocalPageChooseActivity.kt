@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.LocalDurationStore
@@ -221,6 +222,7 @@ class LocalPageChooseActivity : BaseActivity() {
                                 // 时长表与 pageList 同下标，同样要摘掉这一项，否则下面几 P 的时长会错位一格
                                 if (position in pageDurations.indices) pageDurations.removeAt(position)
                                 MsgUtil.showMsg(UiText.of("删除成功"))
+                                CacheChangeSignal.markChanged()
                                 // 缓存页还停在旧列表上（它是本页下面那层），直接让它重扫——别只靠
                                 // onDestroy 的通知：用户删完立刻退出时后台删除可能还没跑完，
                                 // 通知就漏了，缓存页会一直显示已经删掉的条目（与 #58 同一类现象）。

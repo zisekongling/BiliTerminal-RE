@@ -7,7 +7,9 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -38,6 +40,7 @@ import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheFolderResolver
+import com.RobinNotBad.BiliClient.util.CacheIndexStore
 import com.RobinNotBad.BiliClient.util.CacheListOrderStore
 import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.CacheMigrator
@@ -69,39 +72,8 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import com.RobinNotBad.BiliClient.util.view.ScrollRetractDecider
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.IdentityHashMap
 import java.util.concurrent.Executor
-
-/**
- * 「缓存页自动刷新」关着时复用的一份扫描结果（反馈 #211）。
- *
- * 存的是**扫描产物**而不是 UI 状态：两个列表各是拷出来的 ArrayList，灌回
- * [LocalListActivity.folderList]/[LocalListActivity.videoList] 时整份替换，所以快照与当前列表
- * 不会互相牵连（适配器侧 [com.RobinNotBad.BiliClient.adapter.video.CacheListAdapter.setData] 也只是
- * 存引用 + rebuildFlatList，见 CacheListAdapter.kt:179-185）。
- */
-private class ScanSnapshot(
-    /**
-     * 扫描时用的缓存根路径。
-     *
-     * 不能恢复成「当前 getVideoDownloadPath()」：用户可能已经改过缓存路径，而删除是按条目来自哪个根
-     * 拼路径的（见 [LocalListActivity.rootAtLoad] 的说明，反馈 #58），用新根拼就会去删不存在的路径。
-     */
-    val rootPath: String,
-    /** 这份快照属于哪个文件夹页（顶层缓存页是空串）。 */
-    val folderPageName: String,
-    /** 扫描之前算的指纹（[CacheTreeSignature.of]），进页面时重算一次与它比。 */
-    val signature: Long,
-    /**
-     * 扫描时的 [com.RobinNotBad.BiliClient.util.CacheChangeSignal] 版本。
-     *
-     * 恢复快照后仍要记回 [LocalListActivity.cacheVersionAtLoad]：快照只代表「扫那次」的磁盘，之后
-     * 别处删过缓存（详情页长按清缓存）时，靠 [com.RobinNotBad.BiliClient.util.CacheChangeSignal] 的版本号
-     * 让 onResume 补一次重扫，而不是相信快照（反馈 #162）。
-     */
-    val cacheVersion: Long,
-    val folders: List<VideoFolder>,
-    val videos: List<LocalVideo>
-)
 
 open class LocalListActivity : InstanceActivity() {
 
@@ -118,33 +90,6 @@ open class LocalListActivity : InstanceActivity() {
 
         /** 底部条收放动画时长（毫秒）。与顶部工具条同款：手表屏小，收放要快，拖久了像卡顿。 */
         private const val BAR_ANIM_MS = 180L
-
-        /**
-         * 「缓存页自动刷新」关着时最多留几份扫描结果（反馈 #211）。
-         *
-         * 键是「缓存根路径 + 文件夹页名」，顶层缓存页与每个文件夹页各一份，互不覆盖；上限只是别让
-         * 换过几次缓存路径、翻过很多夹的机器把旧结果一直攥在内存里——反正指纹对不上就会重扫，留着也没用。
-         */
-        private const val SNAPSHOT_LIMIT = 4
-
-        /**
-         * 见 [SNAPSHOT_LIMIT]。
-         *
-         * 淘汰不用 removeEldestEntry 覆写：Kotlin 里覆写 java.util 的 protected 方法签名有类型映射坑，
-         * 本仓 [com.RobinNotBad.BiliClient.util.ReplyStateStore] 已经踩过一次并改成手动淘汰，这里沿用同一写法。
-         * 它是进程级静态表，而缓存页与文件夹页（都是本类，两层可以同时存活）各自在 `CenterThreadPool`
-         * 的后台线程里读写，[LinkedHashMap] 本身不是线程安全的，所以两处访问都套了 `synchronized`。
-         */
-        private val scanSnapshots = LinkedHashMap<String, ScanSnapshot>()
-
-        /**
-         * 「这次用的是上次结果」提示本进程只弹一次。
-         *
-         * 关掉自动刷新的用户往往是「文件夹点来点去」的重度用户（反馈 #211 原话是「点开一个卡一次」），
-         * 每次进页面都弹一条 Snackbar 等于把卡顿换成了打扰。第一次讲清楚「下拉 = 手动刷新」就够了，
-         * 之后静默沿用（本进程内不再弹，重启进程才会再出现一次）。
-         */
-        private var manualHintShown = false
 
         /**
          * 结束「本地缓存」这一整条页面链（缓存页 → 文件夹页）。
@@ -192,6 +137,9 @@ open class LocalListActivity : InstanceActivity() {
      * 只在 [loadData] 那个后台线程里读写：扫描时登记、末尾一次性取走，没有跨线程问题。
      */
     private val pendingDurationProbes = ArrayList<LocalCacheScanner.DurationProbe>()
+
+    /** 扫描阶段顺手读好的目录与元数据，供列表构建直接复用，避免再扫盘/二次读 .video_meta.json。 */
+    private val scannedMetas = IdentityHashMap<LocalVideo, LocalCacheScanner.ScannedMeta>()
 
 
     /**
@@ -245,23 +193,28 @@ open class LocalListActivity : InstanceActivity() {
      * 用户看到的还是「退出时卡一下」。
      */
     private val folderLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) refresh()
+        if (result.resultCode == RESULT_OK) CacheChangeSignal.markChanged()
     }
 
     /**
      * 顶部「文件夹 N」入口 → 独立文件夹页（设置里打开 `FolderPagePrefs.ENABLE` 后才有这一行）。
      *
      * 那页改的是同一份 `.folders_info.json`（改名 / 拆散 / 排序 / 新建），所以带 [RESULT_OK] 回来时
-     * 本页必须重扫：入口上写着文件夹数量，不重扫就一直显示旧数字。
+     * 标脏版本号，随后的 onResume 会统一只重扫一次。
      */
     private val folderListLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK) refreshAfterExternalChange()
+        if (result.resultCode == RESULT_OK) {
+            markFolderPageDirty()
+            CacheChangeSignal.markChanged()
+        }
     }
 
     private var started: Boolean = false
 
     /** 进页面时用的目录是否处于降级状态；onResume 据此判断「用户刚授完权回来，要换回正式目录」。 */
     private var fallbackAtLoad: Boolean = false
+    private var configuredRootAtLoad: String? = null
+    private var allFilesAccessAtLoad: Boolean = false
 
     /**
      * 最近一次重扫时用的缓存根目录。
@@ -411,59 +364,102 @@ open class LocalListActivity : InstanceActivity() {
             if (isFolderPage) finish() else menuClick.run()
         }
 
-        // 判据是「真正写入时目录能不能写」，不是「有没有 MANAGE_EXTERNAL_STORAGE」：
-        // 默认目录按 API 分档（高版本 Android/media/<包名>/、低版本 getExternalFilesDir），都免权限；
-        // 用户把路径改到公共目录后写不进去时自动降级到应用专属目录，不再跳系统设置页
-        //（手表 ROM 没有「所有文件访问」设置页，跳过去只会把下载挡死，issue #42）。
-        val resolvedDir = FileUtil.resolveVideoDownloadDir(this)
-        Logu.i("cache-page", "onCreate 解析缓存根 -> " + (resolvedDir?.absolutePath ?: "null")
-                + " fallback=" + FileUtil.isVideoFallbackActive())
-        if (resolvedDir == null) {
-            MsgUtil.showMsg(UiText.of("存储目录当前不可写，下载会失败"))
-        }
-        fallbackAtLoad = FileUtil.isVideoFallbackActive()
         folderPageEnabledAtLoad = FolderPagePrefs.enabled()
 
         cacheTasks.execute {
             val taskStartedAt = SystemClock.elapsedRealtime()
             Logu.i("cache-page", "后台扫描任务开始")
+            // 放到后台线程再解析根目录：带进程级写探针缓存，命中时几乎 0ms 且不再触盘改 mtime
+            val resolvedDir = FileUtil.resolveVideoDownloadDir(this)
+            Logu.i("cache-page", "解析缓存根 -> " + (resolvedDir?.absolutePath ?: "null")
+                    + " fallback=" + FileUtil.isVideoFallbackActive())
+            if (resolvedDir == null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("存储目录当前不可写，下载会失败"))
+                }
+            }
+            val root = resolvedDir ?: FileUtil.getVideoDownloadPath()
+            fallbackAtLoad = FileUtil.isVideoFallbackActive()
+            rootAtLoad = root.path
+            scannedRoot = root
+            configuredRootAtLoad = FileUtil.getConfiguredVideoDownloadPath().path
+            allFilesAccessAtLoad = hasAllFilesAccess()
+
+            // 先尝试用共享索引秒开（热切页面走内存 < 5ms，冷启动走应用私有 JSON < 20ms）
+            val hit = CacheIndexStore.loadWithOrigin(root.path)
+            if (hit != null) {
+                folderList.clear()
+                folderList.addAll(hit.snapshot.folders)
+                videoList.clear()
+                videoList.addAll(hit.snapshot.videos)
+                unclassifiedOrder = CacheListOrderStore.load(root.path)
+                cacheVersionAtLoad = hit.snapshot.cacheVersion
+                setupAdapter()
+                started = true
+                val firstFrameMs = SystemClock.elapsedRealtime() - taskStartedAt
+
+                val versionMatches = hit.snapshot.cacheVersion == CacheChangeSignal.snapshot()
+                if (hit.fromMemory && versionMatches && !FolderPagePrefs.autoRefresh()) {
+                    lastLoadDiagnostics = "模式=内存索引秒开"
+                    Logu.w(
+                        "cache-page",
+                        "进入缓存页 " + lastLoadDiagnostics +
+                            " 首帧=" + firstFrameMs + "ms" +
+                            " 总耗时=" + (SystemClock.elapsedRealtime() - taskStartedAt) + "ms" +
+                            " 条目数=" + videoList.size + " 夹数=" + folderList.size
+                    )
+                    return@execute
+                }
+
+                val externalRoots = ExternalCacheRoots.candidateRoots(root)
+                val signature = CacheTreeSignature.of(root, externalRoots)
+                if (versionMatches && !FolderPagePrefs.autoRefresh() && hit.snapshot.signature == signature) {
+                    lastLoadDiagnostics = "模式=私有索引+指纹一致"
+                    Logu.w(
+                        "cache-page",
+                        "进入缓存页 " + lastLoadDiagnostics +
+                            " 首帧=" + firstFrameMs + "ms" +
+                            " 总耗时=" + (SystemClock.elapsedRealtime() - taskStartedAt) + "ms" +
+                            " 条目数=" + videoList.size + " 夹数=" + folderList.size
+                    )
+                    return@execute
+                }
+
+                // 自动刷新开启，或冷启动/版本变化发现指纹失配：后台静默重扫校验，真有变动才局部/整表刷新
+                val oldFolders = ArrayList(folderList)
+                val oldVideos = ArrayList(videoList)
+                val oldOrder = unclassifiedOrder
+                loadData(preResolvedRoot = root, preResolvedExternalRoots = externalRoots)
+                if (hasSnapshotDifference(oldFolders, oldVideos, oldOrder, folderList, videoList, unclassifiedOrder)) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        adapter?.setUnclassifiedOrder(unclassifiedOrder)
+                        adapter?.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+                        pruneSelection()
+                        updateSelectionBar()
+                    }
+                }
+                Logu.w(
+                    "cache-page",
+                    "进入缓存页 模式=索引秒开+后台校验 首帧=" + firstFrameMs + "ms" +
+                        " " + lastLoadDiagnostics +
+                        " 总耗时=" + (SystemClock.elapsedRealtime() - taskStartedAt) + "ms" +
+                        " 条目数=" + videoList.size + " 夹数=" + folderList.size
+                )
+                return@execute
+            }
+
+            // 无可用索引（首次使用 / 索引已被失效）：显示转圈并首次全量扫描
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
-            // 反馈 #211「每次点开缓存文件夹都自动刷新、一卡 5 秒」的根因就在下面这一行以前无条件跑
-            // loadData()：每次进页面（新建本 Activity，onCreate 必然走这里）都要整盘扫一遍——
-            // 文件夹页先按 .folders_info.json 过滤出本夹的目录名（folderScanTitles），再逐个目录 list()、
-            // 读 .quality、按候选路径找封面（scanVideos），外部根还要各读一遍对方的索引（appendExternalSources），
-            // 最后适配器整表重绑、每张封面重新从磁盘解码
-            // （CacheListAdapter.kt:179-185）。
-            // 开关「设置 → 缓存与下载 → 缓存选项 → 缓存页自动刷新」默认仍是 true，所以默认行为不变；
-            // 关掉后先看能不能沿用上次结果（restoreScanSnapshot 会先验磁盘指纹，真下过新视频仍会重扫）。
-            val reusedSnapshot = !FolderPagePrefs.autoRefresh() && restoreScanSnapshot()
-            Logu.i("cache-page", "扫描分支 reusedSnapshot=" + reusedSnapshot)
-            if (reusedSnapshot) {
-                // 不复用上一次真扫描的诊断，否则 reusedSnapshot=true 却会显示旧的扫描模式。
-                lastLoadDiagnostics = "模式=快照复用"
-                // 用户会怀疑「到底刷没刷」，顺手把「下拉 = 手动刷新」讲清楚；
-                // 但只在本进程第一次复用时弹，之后静默（见 manualHintShown）
-                if (!manualHintShown) {
-                    manualHintShown = true
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint))
-                    }
-                }
-            } else {
-                loadData()
-            }
+            loadData(preResolvedRoot = root)
             setupAdapter()
             started = true
             Logu.i("cache-page", "后台扫描任务结束")
-            // W 级才会进用户上报的日志（反馈 #211 / #368：之前这里全是 info，用户发来的日志里
-            // 一条缓存页记录都没有）。带上耗时与条目数，下次有人报「缓存页慢」可以直接看数字，
-            // 不用靠猜——注意别加更多 w 级日志，这里每次进页面都会走一遍
             Logu.w(
                 "cache-page",
-                "进入缓存页 reusedSnapshot=" + reusedSnapshot +
-                    " " + lastLoadDiagnostics +
+                "进入缓存页 模式=首次扫描 " + lastLoadDiagnostics +
                     " 总耗时=" + (SystemClock.elapsedRealtime() - taskStartedAt) + "ms" +
                     " 条目数=" + videoList.size + " 夹数=" + folderList.size
             )
@@ -473,35 +469,46 @@ open class LocalListActivity : InstanceActivity() {
     override fun onResume() {
         super.onResume()
         if (!started) return
-        // 用户可能刚从系统设置里授权回来、或刚把「缓存路径」改到别处：重新判一次可写性，
-        // 降级状态或根目录变了就重扫——否则列表里的条目和当前根目录对不上，删除会删错路径。
-        FileUtil.resolveVideoDownloadDir(this)
-        val fallback = FileUtil.isVideoFallbackActive()
-        val rootNow = FileUtil.getVideoDownloadPath().path
-        if (fallback != fallbackAtLoad || rootNow != rootAtLoad) {
-            Logu.i("cache-page", "onResume 重扫：根/降级变化 root=" + rootNow + " fallback=" + fallback)
-            fallbackAtLoad = fallback
-            rootAtLoad = rootNow
+        // 纯内存/SP 轻量检查，主线程 0 磁盘 I/O；真有变化再进后台 refresh() 探测与重扫
+        val versionChanged = CacheChangeSignal.snapshot() != cacheVersionAtLoad
+        val folderPageChanged = FolderPagePrefs.enabled() != folderPageEnabledAtLoad
+        val configuredNow = FileUtil.getConfiguredVideoDownloadPath().path
+        val configuredChanged = configuredNow != configuredRootAtLoad
+        val allFilesNow = hasAllFilesAccess()
+        val allFilesChanged = allFilesNow != allFilesAccessAtLoad
+        if (configuredChanged || allFilesChanged) {
+            Logu.i("cache-page", "onResume 重扫：配置路径或全盘权限变化")
+            configuredRootAtLoad = configuredNow
+            allFilesAccessAtLoad = allFilesNow
+            FileUtil.invalidateVideoDirProbeCache()
             refresh()
             return
         }
-        // 详情页长按清过缓存、或别处改过磁盘文件（反馈 #162）：条目 / 计数 / 封面都得重扫才对得上
-        if (CacheChangeSignal.snapshot() != cacheVersionAtLoad) {
+        if (versionChanged) {
             Logu.i("cache-page", "onResume 重扫：缓存改动版本变化")
             refresh()
             return
         }
-        // 用户可能刚从「设置 → 高级与实验」把「缓存页文件夹入口」拨过：它决定本页有没有顶部
-        // 「文件夹 N」入口、文件夹分区还铺不铺在本页，所以必须重排整张表才看得到（不必重启）
-        val folderPageEnabled = FolderPagePrefs.enabled()
-        if (folderPageEnabled != folderPageEnabledAtLoad) {
+        if (folderPageChanged) {
             Logu.i("cache-page", "onResume 重扫：文件夹入口开关变化")
-            folderPageEnabledAtLoad = folderPageEnabled
+            folderPageEnabledAtLoad = FolderPagePrefs.enabled()
             refresh()
         }
     }
 
-    private fun loadData() {
+    private fun hasAllFilesAccess(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        return try {
+            Environment.isExternalStorageManager()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun loadData(
+        preResolvedRoot: File? = null,
+        preResolvedExternalRoots: List<File>? = null
+    ) {
         Logu.i("cache-page", "loadData 开始 folderPage=" + isFolderPage + " name=" + folderPageName)
         val loadStartedAt = SystemClock.elapsedRealtime()
         // 加载文件夹
@@ -509,25 +516,30 @@ open class LocalListActivity : InstanceActivity() {
         folderList.addAll(FolderManager.getAllFolders())
 
         // 扫描视频（根目录只取一次：getVideoDownloadPath 会顺带维护 .nomedia，扫描和后续解析必须同一个根）
-        val root = FileUtil.getVideoDownloadPath()
+        val root = preResolvedRoot ?: FileUtil.resolveVideoDownloadDir(this) ?: FileUtil.getVideoDownloadPath()
+        val externalRoots = preResolvedExternalRoots ?: ExternalCacheRoots.candidateRoots(root)
         Logu.i("cache-page", "loadData 根目录=" + root.absolutePath + " 夹数=" + folderList.size)
         // 「自动刷新」关着时靠这个指纹判断磁盘有没有变过（反馈 #211，见 CacheTreeSignature）。
         // 必须在扫描**之前**算：扫描过程中才发生的改动会让指纹偏掉，下次进页面宁可再扫一遍，
         // 也不要把半新半旧的结果当成「缓存没变」留着。
-        val signatureAtStart = CacheTreeSignature.of(root)
+        val signatureAtStart = CacheTreeSignature.of(root, externalRoots)
         // 记下这次真正扫描的是哪个根，onResume 才能判断「根目录换了要重扫」
         rootAtLoad = root.path
         scannedRoot = root
+        fallbackAtLoad = FileUtil.isVideoFallbackActive()
+        configuredRootAtLoad = FileUtil.getConfiguredVideoDownloadPath().path
+        allFilesAccessAtLoad = hasAllFilesAccess()
         // 记下扫描开始时的缓存改动版本：扫描期间 / 之后别处改了文件，回来时好重扫（反馈 #162）
         cacheVersionAtLoad = CacheChangeSignal.snapshot()
         videoList.clear()
+        scannedMetas.clear()
         // 上一轮扫描登记的探测请求随列表一起作废（它们指向的条目已经不在这个列表里了）
         pendingDurationProbes.clear()
         // 文件夹页整页只显示这一个夹的条目，全量扫等于把机器上所有缓存的目录都 stat + 读一遍
         // 元数据：夹多、缓存多时每次点进来都要卡几秒（反馈 #211）。所以夹页只扫记录里属于本夹的
         // 那些目录名（见 folderScanTitles）；缓存根页仍全量扫。
         val indexStartedAt = SystemClock.elapsedRealtime()
-        val onlyTitles = if (isFolderPage) folderScanTitles(root) else null
+        val onlyTitles = if (isFolderPage) folderScanTitles(root, externalRoots) else null
         val indexCost = SystemClock.elapsedRealtime() - indexStartedAt
         Logu.i("cache-page", "loadData 限定目录数=" + (onlyTitles?.size ?: -1))
         val localScanStartedAt = SystemClock.elapsedRealtime()
@@ -537,7 +549,7 @@ open class LocalListActivity : InstanceActivity() {
 
         // 别的分支的缓存目录：包名改没改都认，判据只看目录里有没有成品（见 ExternalCacheRoots）
         val externalScanStartedAt = SystemClock.elapsedRealtime()
-        appendExternalSources(root, onlyTitles)
+        appendExternalSources(root, onlyTitles, externalRoots)
         val externalScanCost = SystemClock.elapsedRealtime() - externalScanStartedAt
         Logu.i("cache-page", "loadData 含外部根扫描后条目数=" + videoList.size)
 
@@ -548,7 +560,7 @@ open class LocalListActivity : InstanceActivity() {
             val recoveryStartedAt = SystemClock.elapsedRealtime()
             Logu.i("cache-page", "loadData 夹页结果为空，退回全量扫描")
             scanVideos(root)
-            appendExternalSources(root, null)
+            appendExternalSources(root, null, externalRoots)
             recoveryCost = SystemClock.elapsedRealtime() - recoveryStartedAt
         }
 
@@ -576,10 +588,11 @@ open class LocalListActivity : InstanceActivity() {
         for (video in videoList) {
             metaIndex++
             try {
-                // 目录先解析出来复用：自愈要写到这条目录上，不能按「根/标题」再猜一次
-                val dir = resolveVideoDir(rootOf(video), video)
+                // 优先直接复用 LocalCacheScanner 阶段已经顺手读出的目录与元数据，免去二次 resolveVideoDir 与读盘
+                val scanned = scannedMetas[video]
+                val dir = scanned?.dir ?: resolveVideoDir(rootOf(video), video)
                 Logu.d("cache-page", "读元数据 " + metaIndex + "/" + videoList.size + " " + video.title + " -> " + dir.absolutePath)
-                val meta = VideoMetaManager.readMeta(dir)
+                val meta = scanned?.meta ?: VideoMetaManager.readMeta(dir)
                 if (video.externalRoot.isNullOrEmpty()) {
                     val recordName = recordIndex[FileUtil.stringToFile(video.title)] ?: ""
                     val resolved = CacheFolderResolver.resolve(recordName, meta.folderName, folderNames)
@@ -620,12 +633,41 @@ open class LocalListActivity : InstanceActivity() {
         // 必须在第一次 setData 之前读出来，否则进页面会先按扫描顺序画一遍再跳一下。
         unclassifiedOrder = CacheListOrderStore.load(root.path)
 
-        // 存一份本次结果，供「自动刷新」关着时下次进页面直接复用（反馈 #211）。
-        // 自愈刚写过 .folders_info.json 的话指纹已经变了，按当前盘面重算一次，
-        // 免得下次进页面把这份刚存下的结果当成「缓存变过」白扫一遍
-        val snapshotSignature = if (recordHealCount > 0) CacheTreeSignature.of(root) else signatureAtStart
+        // 存一份本次全量结果到共享内存 + 私有索引，供下次秒开（反馈 #211）。
+        // 单夹限定扫描的结果只含一个夹的子集，不能覆盖全局全量索引，但可以局部合并回已有的全量索引。
+        val snapshotSignature = if (recordHealCount > 0) CacheTreeSignature.of(root, externalRoots) else signatureAtStart
         val snapshotStartedAt = SystemClock.elapsedRealtime()
-        saveScanSnapshot(root, snapshotSignature)
+        val isFullScan = !isFolderPage || onlyTitles == null || recoveredFull
+        if (isFullScan) {
+            CacheIndexStore.save(
+                CacheIndexStore.CacheIndexSnapshot(
+                    rootPath = root.path,
+                    signature = snapshotSignature,
+                    cacheVersion = cacheVersionAtLoad,
+                    folders = folderList,
+                    videos = videoList,
+                    externalRootPaths = externalRoots.map { it.absolutePath }
+                )
+            )
+        } else {
+            CacheIndexStore.getInMemory(root.path)?.let { existing ->
+                val mergedVideos = ArrayList<LocalVideo>(existing.videos.size + videoList.size)
+                for (v in existing.videos) {
+                    if (v.folderName != folderPageName) mergedVideos.add(v)
+                }
+                mergedVideos.addAll(videoList)
+                CacheIndexStore.save(
+                    CacheIndexStore.CacheIndexSnapshot(
+                        rootPath = root.path,
+                        signature = snapshotSignature,
+                        cacheVersion = cacheVersionAtLoad,
+                        folders = folderList,
+                        videos = mergedVideos,
+                        externalRootPaths = externalRoots.map { it.absolutePath }
+                    )
+                )
+            }
+        }
         val snapshotCost = SystemClock.elapsedRealtime() - snapshotStartedAt
         val scanMode = when {
             !isFolderPage -> "全量"
@@ -695,8 +737,10 @@ open class LocalListActivity : InstanceActivity() {
                     while (durations.size <= job.pageIndex) durations.add(0L)
                     durations[job.pageIndex] = seconds
                     adapter?.notifyVideoDurationChanged(job.video)
+                    CacheIndexStore.updateDurationInMemory(currentScanRoot().path, job.video, flushDisk = false)
                 }
             }
+            if (probed > 0) CacheIndexStore.flushToDisk()
             Logu.i("cache-page", "时长探测完成，成功=" + probed + "/" + jobs.size)
         }
     }
@@ -716,65 +760,39 @@ open class LocalListActivity : InstanceActivity() {
         if (dirs.isNotEmpty()) CacheAudioRepair.enqueueAll(dirs)
     }
 
-    /**
-     * 尽量沿用上次扫描结果，跳过整盘重扫（反馈 #211 的「可选自动刷新」）。
-     *
-     * 判据只有一条：磁盘指纹（[CacheTreeSignature.of]）与快照记的一致。一致说明缓存目录的条目集合
-     * 与 .folders_info.json 都没动过，直接灌回上次结果；不一致（下过新视频 / 删过缓存 / 挪过文件夹 /
-     * 换过缓存路径）就返回 false，让调用方照常 [loadData] 重扫——这就是「关掉自动刷新后仍然看得见
-     * 新下载」的兜底，也是不能只认开关的原因：只认开关的话，用户关掉自动刷新、下完视频再进页面
-     * 就只剩旧列表，会以为缓存丢了。
-     *
-     * 指纹的盲区（往已存在的视频目录里重下、文件系统只记到秒时的同秒删建）写在 CacheTreeSignature
-     * 的 KDoc 里；这两种情况用户下拉一次即可，而 [refresh] 不看开关，永远是真重扫。
-     *
-     * @return true = 已把快照灌回 [folderList]/[videoList]，调用方不要再 [loadData]；
-     *         false = 没有可用快照或缓存已变，调用方按老路重扫。
-     */
-    private fun restoreScanSnapshot(): Boolean {
-        val root = FileUtil.getVideoDownloadPath()
-        // 快照表是进程级静态表：缓存页与文件夹页（同一类，两层同时存活）各自在自己的后台线程里读写，
-        // LinkedHashMap 不是线程安全的，裸读写可能丢条目甚至把链表搞坏，所以每次访问都加锁
-        val snapshot = synchronized(scanSnapshots) { scanSnapshots[snapshotKey(root)] } ?: return false
-        if (snapshot.signature != CacheTreeSignature.of(root)) return false
-        folderList.clear()
-        folderList.addAll(snapshot.folders)
-        videoList.clear()
-        videoList.addAll(snapshot.videos)
-        // 排序不跟快照走：拖拽排序写在 SharedPreferences（CacheListOrderStore），别的页面也可能改它，
-        // 现读一次最省事，也避免「快照里存着旧顺序、进页面先跳一下」的观感
-        unclassifiedOrder = CacheListOrderStore.load(root.path)
-        // 根目录与缓存改动版本照快照记回去：删除按「条目来自哪个根」拼路径，版本号供 onResume 比对
-        rootAtLoad = snapshot.rootPath
-        scannedRoot = File(snapshot.rootPath)
-        cacheVersionAtLoad = snapshot.cacheVersion
-        return true
-    }
-
-    /** 快照键：缓存根 + 文件夹页名（顶层缓存页是空串）。同一个根下每个夹各有一份，互不覆盖。 */
-    private fun snapshotKey(root: File): String = root.path + "|" + folderPageName
-
-    /** 存下这次扫描的结果，供「自动刷新」关着时下次进页面直接复用（反馈 #211）。 */
-    private fun saveScanSnapshot(root: File, signature: Long) {
-        val snapshot = ScanSnapshot(
-            rootPath = root.path,
-            folderPageName = folderPageName,
-            signature = signature,
-            cacheVersion = cacheVersionAtLoad,
-            folders = ArrayList(folderList),
-            videos = ArrayList(videoList)
-        )
-        // 同上：静态表，写入也要加锁；淘汰最老的那份也在锁内做（按插入顺序，先来的先丢）
-        synchronized(scanSnapshots) {
-            scanSnapshots[snapshotKey(root)] = snapshot
-            if (scanSnapshots.size > SNAPSHOT_LIMIT) {
-                val iterator = scanSnapshots.keys.iterator()
-                if (iterator.hasNext()) {
-                    iterator.next()
-                    iterator.remove()
-                }
-            }
+    /** 判断后台静默校验后列表数据是否真有变化，无变化时不动已渲染的列表（防封面整屏闪烁）。 */
+    private fun hasSnapshotDifference(
+        oldFolders: List<VideoFolder>,
+        oldVideos: List<LocalVideo>,
+        oldOrder: List<String>,
+        newFolders: List<VideoFolder>,
+        newVideos: List<LocalVideo>,
+        newOrder: List<String>
+    ): Boolean {
+        if (oldOrder != newOrder) return true
+        if (oldFolders.size != newFolders.size) return true
+        for (i in oldFolders.indices) {
+            if (oldFolders[i].name != newFolders[i].name ||
+                oldFolders[i].videoTitles != newFolders[i].videoTitles
+            ) return true
         }
+        if (oldVideos.size != newVideos.size) return true
+        val oldMap = HashMap<String, LocalVideo>(oldVideos.size * 2)
+        for (v in oldVideos) {
+            oldMap[(v.title ?: "") + "|" + (v.externalRoot ?: "")] = v
+        }
+        for (v in newVideos) {
+            val prev = oldMap[(v.title ?: "") + "|" + (v.externalRoot ?: "")] ?: return true
+            if (prev.folderName != v.folderName ||
+                prev.externalFolder != v.externalFolder ||
+                prev.size != v.size ||
+                prev.lastModified != v.lastModified ||
+                prev.resumeMs != v.resumeMs ||
+                prev.pageList != v.pageList ||
+                prev.durationList != v.durationList
+            ) return true
+        }
+        return false
     }
 
     /**
@@ -791,6 +809,7 @@ open class LocalListActivity : InstanceActivity() {
         videoList.addAll(result.videos)
         pendingDurationProbes.addAll(result.durationProbes)
         pendingAudioRepairDirs.addAll(result.audioRepairDirs)
+        scannedMetas.putAll(result.metaByVideo)
     }
 
     /**
@@ -804,7 +823,11 @@ open class LocalListActivity : InstanceActivity() {
      * 合集的落盘结构是「父目录 + 集名子目录」，改过缓存位置之后同一季的集常常一半在这边、
      * 一半留在那边，整条丢掉就是「第一季点开只有 6、7 两集」（反馈 #217）。
      */
-    private fun appendExternalSources(mainRoot: File, onlyTitles: Set<String>? = null) {
+    private fun appendExternalSources(
+        mainRoot: File,
+        onlyTitles: Set<String>? = null,
+        preResolvedExternalRoots: List<File>? = null
+    ) {
         // 标题 → 已在 videoList 里的下标。以前这里只记标题（HashSet），同名条目一律丢掉 ——
         // 反馈 #217 / #214 的根因就在这里：番剧与合集的落盘结构是「季名父目录 + 集名子目录」，
         // 改过缓存位置后一半集在本机根、一半留在旧根（判成外部来源），整条丢掉就只剩本机那几集。
@@ -814,7 +837,7 @@ open class LocalListActivity : InstanceActivity() {
             val title = videoList[index].title
             if (!title.isNullOrEmpty() && !indexByTitle.containsKey(title)) indexByTitle[title] = index
         }
-        val externalRoots = ExternalCacheRoots.candidateRoots(mainRoot)
+        val externalRoots = preResolvedExternalRoots ?: ExternalCacheRoots.candidateRoots(mainRoot)
         Logu.i("cache-page", "appendExternalSources 候选根数=" + externalRoots.size)
         for (dir in externalRoots) {
             Logu.i("cache-page", "appendExternalSources 扫描外部根 " + dir.absolutePath)
@@ -858,13 +881,13 @@ open class LocalListActivity : InstanceActivity() {
      * 已知夹记录为空时返回空集合：只列根目录，不读取任何视频目录，也不触发全量恢复。
      * 本机索引没有当前夹、或外部索引文件损坏时返回 null，保留旧缓存的全量恢复能力。
      */
-    private fun folderScanTitles(root: File): Set<String>? {
+    private fun folderScanTitles(root: File, externalRoots: List<File>): Set<String>? {
         val titles = HashSet<String>()
         val localFolder = folderList.firstOrNull { it.name == folderPageName }
         for (title in localFolder?.videoTitles.orEmpty()) {
             if (!title.isNullOrEmpty()) titles.add(FileUtil.stringToFile(title))
         }
-        for (external in ExternalCacheRoots.candidateRoots(root)) {
+        for (external in externalRoots) {
             val index = CacheMigrator.readFolderIndex(external)
             if (!index.usable) {
                 Logu.w("cache-page", "外部夹索引损坏，保留全量恢复")
@@ -1122,12 +1145,18 @@ open class LocalListActivity : InstanceActivity() {
         val order = adapter?.unclassifiedVideoOrder?.toList() ?: emptyList()
         val titles = folderList.find { it.name == inFolder }?.videoTitles?.toList() ?: emptyList()
         cacheTasks.execute {
-            folderNames?.let(FolderManager::saveFolderOrder)
+            if (folderNames != null) {
+                FolderManager.saveFolderOrder(folderNames)
+                CacheChangeSignal.markChanged()
+                cacheVersionAtLoad = CacheChangeSignal.snapshot()
+            }
             if (!videosChanged) return@execute
             if (inFolder.isEmpty()) {
                 CacheListOrderStore.save(rootPath, order)
             } else {
                 FolderManager.saveFolderVideoOrder(inFolder, titles)
+                CacheChangeSignal.markChanged()
+                cacheVersionAtLoad = CacheChangeSignal.snapshot()
             }
         }
     }
@@ -1375,6 +1404,7 @@ open class LocalListActivity : InstanceActivity() {
                     foldered++
                 }
             }
+            if (moved > 0) CacheChangeSignal.markChanged()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
@@ -1428,6 +1458,7 @@ open class LocalListActivity : InstanceActivity() {
             } else {
                 cacheTasks.execute {
                     val created = FolderManager.createFolder(name)
+                    if (created) CacheChangeSignal.markChanged()
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         MsgUtil.showMsg(UiText.of(if (created) "文件夹创建成功" else "文件夹名称已存在或创建失败"))
@@ -1452,6 +1483,7 @@ open class LocalListActivity : InstanceActivity() {
                 val oldName = folder.name
                 cacheTasks.execute {
                     val renamed = FolderManager.renameFolder(oldName, newName)
+                    if (renamed) CacheChangeSignal.markChanged()
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         MsgUtil.showMsg(UiText.of(if (renamed) "重命名成功" else "重命名失败（名称可能已存在）"))
@@ -1480,6 +1512,7 @@ open class LocalListActivity : InstanceActivity() {
         val name = folderList[folderIndex].name
         cacheTasks.execute {
             if (FolderManager.deleteFolder(name)) {
+                CacheChangeSignal.markChanged()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     MsgUtil.showMsg(UiText.of("文件夹已拆散"))
@@ -1911,6 +1944,7 @@ open class LocalListActivity : InstanceActivity() {
         if (!partial) {
             FolderManager.removeVideoFromAllFolders(video.title)
         }
+        if (firstFailed == null || partial) CacheChangeSignal.markChanged()
         return firstFailed
     }
 
@@ -1934,6 +1968,7 @@ open class LocalListActivity : InstanceActivity() {
                     val target = folders.getOrNull(which) ?: return@showListDialog
                     cacheTasks.execute {
                         if (FolderManager.addVideoToFolder(title, target.name)) {
+                            CacheChangeSignal.markChanged()
                             runOnUiThread {
                                 if (isFinishing || isDestroyed) return@runOnUiThread
                                 MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
@@ -1953,6 +1988,7 @@ open class LocalListActivity : InstanceActivity() {
 
         cacheTasks.execute {
             if (FolderManager.removeVideoFromFolder(title)) {
+                CacheChangeSignal.markChanged()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     MsgUtil.showMsg(UiText.of("已移出文件夹"))
@@ -2496,6 +2532,7 @@ open class LocalListActivity : InstanceActivity() {
                     val target = folders.getOrNull(which) ?: return@showListDialog
                     cacheTasks.execute {
                         for (title in titles) FolderManager.addVideoToFolder(title, target.name)
+                        CacheChangeSignal.markChanged()
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             exitSelectionMode()
@@ -2514,6 +2551,7 @@ open class LocalListActivity : InstanceActivity() {
         if (titles.isEmpty()) return
         cacheTasks.execute {
             for (title in titles) FolderManager.removeVideoFromFolder(title)
+            CacheChangeSignal.markChanged()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
@@ -2544,6 +2582,7 @@ open class LocalListActivity : InstanceActivity() {
         if (names.isEmpty()) return
         cacheTasks.execute {
             for (name in names) FolderManager.deleteFolder(name)
+            CacheChangeSignal.markChanged()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 exitSelectionMode()
@@ -2595,6 +2634,7 @@ open class LocalListActivity : InstanceActivity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
+            folderPageEnabledAtLoad = FolderPagePrefs.enabled()
             loadData()
             // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
             refreshDownloadFailCount()

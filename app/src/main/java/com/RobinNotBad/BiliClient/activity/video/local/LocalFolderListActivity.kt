@@ -14,6 +14,8 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter
 import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter.FolderRow
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal
+import com.RobinNotBad.BiliClient.util.CacheIndexStore
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePathResolver
 import com.RobinNotBad.BiliClient.util.CacheTitleExistence
@@ -49,53 +51,11 @@ import java.util.concurrent.Executor
  * <h3>刷新口径</h3>
  * 每次加载都**换一个全新 adapter**（与 `FavoriteFolderListActivity` 同一口径）：原地改已挂在
  * RecyclerView 上的那份列表会撞 `IndexOutOfBoundsException: Inconsistency detected`（控制台崩溃 #160）。
- * 从某个夹回来重算（夹内可能删了视频，视频数与封面都会变）；「缓存页自动刷新」关掉时只在磁盘指纹变了才真重算，
- * 否则沿用上次的行（反馈 #211，见 [loadFolders]）。
+ * 从某个夹回来重算（夹内可能删了视频，视频数与封面都会变）；「缓存页自动刷新」关掉时优先复用
+ * [CacheIndexStore]（秒开 + 0 次额外磁盘 I/O，反馈 #211，见 [loadFolders]）。
  * 本页改过东西就带着 `RESULT_OK` 退出，缓存页收到后重扫（缓存页自己的未分类分区也受影响）。
  */
 class LocalFolderListActivity : RefreshListActivity() {
-
-    /**
-     * 「缓存页自动刷新」关着时复用的一份行数据（反馈 #211）。
-     *
-     * 本页每行的「视频数」与封面都要按 [CacheTitleExistence] / [firstCover] 检查磁盘
-     * （夹多、缓存多时就是用户说的那 5 秒），所以这份结果值得留一次：磁盘指纹没变就用它。
-     */
-    private class RowsSnapshot(
-        /** 算这份行时用的缓存根路径。 */
-        val rootPath: String,
-        /** 算之前取到的指纹（[CacheTreeSignature.of]）。 */
-        val signature: Long,
-        val rows: List<FolderRow>
-    )
-
-    companion object {
-        /**
-         * 最多留几份快照。
-         *
-         * 本页只有「文件夹列表」这一层，正常情况下同一时刻只需要一份（键是缓存根路径）；
-         * 留几份是为了换过缓存路径、或缓存根页与文件夹页交替进入时不至于每次落空。
-         */
-        private const val SNAPSHOT_LIMIT = 4
-
-        /**
-         * 见 [SNAPSHOT_LIMIT]。
-         *
-         * 淘汰不用 removeEldestEntry 覆写：Kotlin 里覆写 java.util 的 protected 方法签名有类型映射坑，
-         * 本仓 [com.RobinNotBad.BiliClient.util.ReplyStateStore] 已经踩过一次并改成手动淘汰，这里沿用同一写法。
-         * 表是静态的、可能被多个后台线程访问，读写都套 `synchronized`。
-         */
-        private val rowsSnapshots = LinkedHashMap<String, RowsSnapshot>()
-
-        /**
-         * 「这次用的是上次结果」提示本进程只弹一次。
-         *
-         * 关掉自动刷新的人会来回进出本页（进夹、退回来），每次弹一条等于用打扰换卡顿；
-         * 第一次说清「下拉 = 手动刷新」就够，之后静默沿用（与
-         * [com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity] 同一口径）。
-         */
-        private var manualHintShown = false
-    }
 
     /** 当前显示的行（文件夹层改过东西时用来判断「有没有东西可选」）。 */
     private var rows: List<FolderRow> = emptyList()
@@ -181,59 +141,61 @@ class LocalFolderListActivity : RefreshListActivity() {
     /**
      * 读一遍文件夹信息并重绑列表。
      *
-     * @param mayUseSnapshot true = 允许在「缓存页自动刷新」关着且磁盘指纹没变时，直接沿用上次算好的行
-     *        （反馈 #211：每次进页面、每次从夹里退回来都要按 [countExistingTitles] 逐个候选路径 stat，
-     *        夹一多缓存一多就要卡好几秒）。进页面与「从夹里回来」传 true；
-     *        下拉刷新传 false —— 那个手势本身就是用户明确要求重算。
+     * @param mayUseSnapshot true = 优先使用 [CacheIndexStore] 内存/私有落盘索引秒开，再按开关与指纹决定是否静默重算
+     *        （反馈 #211）。进页面与「从夹里回来」传 true；下拉刷新传 false —— 那个手势本身就是用户明确要求重算。
      */
     private fun loadFolders(mayUseSnapshot: Boolean = false) {
         if (isFinishing || isDestroyed) return
-        setRefreshing(true)
+        if (!mayUseSnapshot) setRefreshing(true)
         folderTasks.refresh {
             val startedAt = SystemClock.elapsedRealtime()
-            val root = FileUtil.getVideoDownloadPath()
-            // 指纹在重算之前取：算的过程中才发生的改动会让它偏掉，下次进来宁可再算一遍
-            val signature = CacheTreeSignature.of(root)
-            // 兜底逻辑见 [CacheTreeSignature]：指纹不变才敢用上次的行；用户真下过新视频、真删过缓存时
-            // .folders_info.json 或缓存根条目会变，指纹对不上就走下面真重算的分支，不会出现「缓存没了」
-            // 快照表是静态的、会被多个后台线程访问，LinkedHashMap 不是线程安全的，读写都加锁
-            val snapshot = if (mayUseSnapshot && !FolderPagePrefs.autoRefresh()) {
-                synchronized(rowsSnapshots) { rowsSnapshots[root.path] }
-            } else null
-            if (snapshot != null && snapshot.signature == signature) {
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    rows = snapshot.rows
-                    bindList(snapshot.rows)
-                    setRefreshing(false)
-                    // 用户会怀疑「到底刷没刷」：说清这次用的是上次结果、下拉才是手动刷新。
-                    // 只在本进程第一次复用时弹（见 manualHintShown），否则进夹退回来每次都要挨一下
-                    if (!manualHintShown) {
-                        manualHintShown = true
-                        MsgUtil.showMsg(getString(R.string.storage_refresh_manual_hint))
+            val root = FileUtil.resolveVideoDownloadDir(this) ?: FileUtil.getVideoDownloadPath()
+
+            if (mayUseSnapshot) {
+                val hit = CacheIndexStore.loadWithOrigin(root.path)
+                if (hit != null && hit.snapshot.cacheVersion == CacheChangeSignal.snapshot()) {
+                    val derived = CacheIndexStore.deriveFolderRows(hit.snapshot)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        rows = derived
+                        bindList(derived)
+                        setRefreshing(false)
                     }
-                }
-                logFolderPageCost("复用快照", startedAt, snapshot.rows.size)
-            } else {
-                val computed = buildRows(root)
-                synchronized(rowsSnapshots) {
-                    rowsSnapshots[root.path] = RowsSnapshot(root.path, signature, computed)
-                    if (rowsSnapshots.size > SNAPSHOT_LIMIT) {
-                        val iterator = rowsSnapshots.keys.iterator()
-                        if (iterator.hasNext()) {
-                            iterator.next()
-                            iterator.remove()
+                    if (hit.fromMemory && !FolderPagePrefs.autoRefresh()) {
+                        logFolderPageCost("内存索引秒开", startedAt, derived.size)
+                        return@refresh
+                    }
+                    val externalRoots = ExternalCacheRoots.candidateRoots(root)
+                    val signature = CacheTreeSignature.of(root, externalRoots)
+                    if (!FolderPagePrefs.autoRefresh() && hit.snapshot.signature == signature) {
+                        logFolderPageCost("私有索引+指纹一致", startedAt, derived.size)
+                        return@refresh
+                    }
+                    // 自动刷新开启，或冷启动指纹失配：后台静默重算，仅当行数据真变化时才更新 UI
+                    val computed = buildRows(root, externalRoots)
+                    if (computed != derived) {
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            rows = computed
+                            bindList(computed)
                         }
                     }
+                    logFolderPageCost("索引秒开+后台校验", startedAt, computed.size)
+                    return@refresh
                 }
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    rows = computed
-                    bindList(computed)
-                    setRefreshing(false)
-                }
-                logFolderPageCost("真重算", startedAt, computed.size)
             }
+
+            // 没有可用索引或下拉手动刷新：走真重算
+            runOnUiThread { if (!isFinishing && !isDestroyed) setRefreshing(true) }
+            val externalRoots = ExternalCacheRoots.candidateRoots(root)
+            val computed = buildRows(root, externalRoots)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                rows = computed
+                bindList(computed)
+                setRefreshing(false)
+            }
+            logFolderPageCost("真重算", startedAt, computed.size)
         }
     }
 
@@ -249,18 +211,19 @@ class LocalFolderListActivity : RefreshListActivity() {
      * 只在每次进页面记一条，不要往这条路径上加更多 W 级日志。
      */
     private fun logFolderPageCost(how: String, startedAt: Long, rowCount: Int) {
-        val stages = if (how == "真重算") " " + lastRowsDiagnostics else ""
+        val stages = if (lastRowsDiagnostics.isNotEmpty() && (how == "真重算" || how == "索引秒开+后台校验")) {
+            " " + lastRowsDiagnostics
+        } else ""
         Logu.w(
             "cache-page",
             "文件夹页 模式=$how 总耗时=${SystemClock.elapsedRealtime() - startedAt}ms 行数=$rowCount$stages"
         )
     }
 
-    /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。[root] 由调用方取好，避免与指纹用的不是同一个根。 */
-    private fun buildRows(root: File): List<FolderRow> {
+    /** 算好每一行的数据（文件夹名 / 视频数 / 封面路径）。复用已算好的 [externalRoots]。 */
+    private fun buildRows(root: File, externalRoots: List<File>): List<FolderRow> {
         val indexStartedAt = SystemClock.elapsedRealtime()
         val folders = FolderManager.getAllFolders()
-        val externalRoots = ExternalCacheRoots.candidateRoots(root)
         // 一轮列表只读一次本机 JSON、每个外部根的 JSON 与每个根的目录名。
         val externalIndexes = externalRoots.map { CacheMigrator.folderIndex(it) }
         val existence = CacheTitleExistence.prepare(root, externalRoots)
@@ -279,7 +242,7 @@ class LocalFolderListActivity : RefreshListActivity() {
             val count = existence.countExisting(titles)
             countCost += SystemClock.elapsedRealtime() - countStartedAt
             val coverStartedAt = SystemClock.elapsedRealtime()
-            val cover = firstCover(root, localTitles)
+            val cover = firstCover(root, localTitles, existence)
             coverCost += SystemClock.elapsedRealtime() - coverStartedAt
             result.add(FolderRow(folder.name, count, cover))
         }
@@ -291,12 +254,12 @@ class LocalFolderListActivity : RefreshListActivity() {
     /**
      * 夹内第一条视频目录里的 `cover.png`。
      *
-     * 视频目录按标题反查，候选取 `CachePathResolver` 那三条（由媒体文件反推 / 清洗后的标题 /
-     * 原始标题），与缓存页找条目目录用的是同一套规则，不做第二套拼法。
+     * 先用 [existence] 过滤掉盘上根本不存在的目录，跳过无谓的 `cover.isFile` stat。
      */
-    private fun firstCover(root: File, titles: List<String>): String? {
+    private fun firstCover(root: File, titles: List<String>, existence: CacheTitleExistence.Index): String? {
         // 第一条可能已被外部删掉，所以往后找第一条真有封面的。
         for (title in titles) {
+            if (!existence.exists(title)) continue
             for (path in CachePathResolver.videoDirCandidates(root.path, title)) {
                 val cover = File(path, DownloadPathSpec.FILE_COVER)
                 if (cover.isFile) return cover.absolutePath
@@ -317,6 +280,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         newAdapter.onOrderDragFinished = { order ->
             // 拖动落盘的入口只此一处：clearView 里已经 post 过，这里可以安全写盘
             FolderManager.saveFolderOrder(order)
+            CacheChangeSignal.markChanged()
             dataChanged = true
         }
         newAdapter.setData(computed)
@@ -379,6 +343,7 @@ class LocalFolderListActivity : RefreshListActivity() {
             } else {
                 folderTasks.execute {
                     val created = FolderManager.createFolder(name)
+                    if (created) CacheChangeSignal.markChanged()
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         if (created) {
@@ -405,6 +370,7 @@ class LocalFolderListActivity : RefreshListActivity() {
             } else {
                 folderTasks.execute {
                     val renamed = FolderManager.renameFolder(oldName, newName)
+                    if (renamed) CacheChangeSignal.markChanged()
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         if (renamed) {
@@ -435,6 +401,7 @@ class LocalFolderListActivity : RefreshListActivity() {
     private fun disbandFolder(name: String) {
         folderTasks.execute {
             if (FolderManager.deleteFolder(name)) {
+                CacheChangeSignal.markChanged()
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     dataChanged = true
@@ -595,6 +562,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         if (names.isEmpty()) return
         folderTasks.execute {
             for (name in names) FolderManager.deleteFolder(name)
+            CacheChangeSignal.markChanged()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 dataChanged = true

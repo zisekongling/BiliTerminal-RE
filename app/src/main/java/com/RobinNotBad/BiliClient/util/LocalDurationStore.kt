@@ -54,6 +54,9 @@ object LocalDurationStore {
 
     private var loaded = false
 
+    /** 扫描期间从元数据回填内存表后延迟落盘，扫完再统一 flush 一次，避免 O(N²) 写 SharedPreferences。 */
+    private var dirty = false
+
     /** 读缓存过的时长（秒）。0 = 还不知道，调用方应排进后台探测。 */
     @Synchronized
     fun cachedSeconds(file: File): Long {
@@ -77,6 +80,41 @@ object LocalDurationStore {
             return fromMeta
         }
         return 0L
+    }
+
+    /**
+     * 纯内存查表版（零磁盘 I/O）：供单遍扫描复用已知的 [size]、[modified] 与已读出的 [metaDurationProbedMs]。
+     *
+     * 回填进私有索引时默认不立刻写盘，调用方在整轮扫描结束后统一调 [flushIfDirty]。
+     */
+    @Synchronized
+    fun cachedSeconds(
+        path: String,
+        size: Long,
+        modified: Long,
+        metaDurationProbedMs: Long
+    ): Long {
+        if (path.isEmpty()) return 0L
+        ensureLoaded()
+        val hit = entries[path]
+        if (hit != null) {
+            if (hit.size == size && hit.modified == modified && hit.seconds > 0L) return hit.seconds
+            entries.remove(path)
+        }
+        val fromMeta = if (metaDurationProbedMs > 0L) metaDurationProbedMs / 1000L else 0L
+        if (fromMeta > 0L) {
+            remember(path, size, modified, fromMeta, flushNow = false)
+            return fromMeta
+        }
+        return 0L
+    }
+
+    /** 若扫描过程中有新回填的时长条目，统一落盘一次。 */
+    @Synchronized
+    fun flushIfDirty() {
+        if (!dirty) return
+        flush()
+        dirty = false
     }
 
     /**
@@ -158,7 +196,13 @@ object LocalDurationStore {
     }
 
     @Synchronized
-    private fun remember(path: String, size: Long, modified: Long, seconds: Long) {
+    private fun remember(
+        path: String,
+        size: Long,
+        modified: Long,
+        seconds: Long,
+        flushNow: Boolean = true
+    ) {
         ensureLoaded()
         entries[path] = Entry(size, modified, seconds)
         if (entries.size > MAX_ENTRIES) {
@@ -167,7 +211,12 @@ object LocalDurationStore {
             entries.clear()
             for ((key, value) in keep) entries[key] = value
         }
-        flush()
+        if (flushNow) {
+            flush()
+            dirty = false
+        } else {
+            dirty = true
+        }
     }
 
     private fun ensureLoaded() {

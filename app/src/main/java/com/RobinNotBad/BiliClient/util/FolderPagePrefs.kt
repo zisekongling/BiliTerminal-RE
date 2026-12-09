@@ -60,8 +60,8 @@ object FolderPagePrefs {
      */
     const val AUTO_REFRESH = "cache_page_auto_refresh"
 
-    /** 默认开启：与「加开关之前的既有行为」一致。 */
-    const val DEFAULT_AUTO_REFRESH = true
+    /** 默认关闭（指纹优先：无改动直接沿用索引秒开，有改动或下拉再重扫，反馈 #211）。 */
+    const val DEFAULT_AUTO_REFRESH = false
 
     /** 缓存页进页面时是否自动整盘重扫。 */
     @JvmStatic
@@ -104,32 +104,47 @@ object CacheTreeSignature {
     /**
      * 算 [root] 这一整套缓存目录的指纹，含别的分支的候选根（[ExternalCacheRoots.candidateRoots]）。
      *
-     * 只看名字与 mtime：不 stat 子目录、不读文件，所以装着几百个缓存的机器上也只有几次 `list()`。
+     * 只看非隐藏目录项名字与 `.folders_info.json` 元信息：不 stat 子目录、不依赖易被 `.write_probe`
+     * 等临时文件污染的目录 `lastModified()`。
      */
     @JvmStatic
-    fun of(root: File): Long {
+    fun of(root: File): Long = of(root, ExternalCacheRoots.candidateRoots(root))
+
+    /** 复用已枚举好的 [externalRoots]，避免同一次加载流程重复扫描 `Android/media` 与 `Android/data`。 */
+    @JvmStatic
+    fun of(root: File, externalRoots: List<File>): Long {
         var h = 17L
         h = mix(h, root)
         // 文件夹记录单独混一次：夹名 / 夹内条目的改动都只落在这个文件上，而 LocalFolderListActivity
-        // 整页数据（夹名、视频数、封面）都由它派生。注意改文件内容**不会**改目录 mtime，所以这一步不能省。
-        h = h * 31 + File(root, FOLDERS_FILE_NAME).lastModified()
-        for (external in ExternalCacheRoots.candidateRoots(root)) {
+        // 整页数据（夹名、视频数、封面）都由它派生。注意改文件内容**不会**改子目录集合，所以这一步不能省。
+        val localFoldersFile = File(root, FOLDERS_FILE_NAME)
+        h = h * 31 + localFoldersFile.lastModified()
+        h = h * 31 + localFoldersFile.length()
+        for (external in externalRoots) {
             h = mix(h, external)
-            // 别的分支（改过包名的旧版本）也可能有自己的 .folders_info.json：本机侧要靠它把外部条目
-            // 归到同名文件夹（appendExternalSources / folderScanTitles / countExistingTitles 都读它），
-            // 只混目录 mtime 捕捉不到它的内容变化（改文件不改目录 mtime），所以单独混一次
-            h = h * 31 + File(external, FOLDERS_FILE_NAME).lastModified()
+            // 别的分支（改过包名的旧版本）也可能有自己的 .folders_info.json
+            val extFoldersFile = File(external, FOLDERS_FILE_NAME)
+            h = h * 31 + extFoldersFile.lastModified()
+            h = h * 31 + extFoldersFile.length()
         }
         return h
     }
 
-    /** 一个目录的贡献：mtime + 条目名字（用名字而不是条目数：删一个再建一个时数目不变） */
+    /**
+     * 一个目录的贡献：只混入非隐藏条目名字（跳过 `.write_probe` / `.nomedia` 等临时与系统标记，
+     * 也不混入易受临时文件与系统扫描影响的 `dir.lastModified()`）。
+     */
     private fun mix(seed: Long, dir: File): Long {
-        var h = seed * 31 + dir.lastModified()
         val names = dir.list()
-        h = h * 31 + (names?.size ?: -1)
+        if (names == null) return seed * 31 - 1
+        val visible = ArrayList<String>(names.size)
+        for (name in names) {
+            if (!name.startsWith(".")) visible.add(name)
+        }
+        var h = seed * 31 + visible.size
         // 排序后参与哈希：`list()` 的返回顺序在文件系统层面不保证稳定，不排会平白多出「变了」的误判
-        names?.sorted()?.forEach { h = h * 31 + it.hashCode() }
+        visible.sort()
+        for (name in visible) h = h * 31 + name.hashCode()
         return h
     }
 }

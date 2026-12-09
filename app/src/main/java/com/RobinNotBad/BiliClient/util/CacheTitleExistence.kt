@@ -54,10 +54,13 @@ internal object CacheTitleExistence {
         fun countExisting(titles: Collection<String>): Int {
             var count = 0
             for (title in titles) {
-                if (existsIn(root, rootChildren, externalIndex, title)) count++
+                if (exists(title)) count++
             }
             return count
         }
+
+        /** 单条标题在本机或外部候选根里是否存在目录。 */
+        fun exists(title: String): Boolean = existsIn(root, rootChildren, externalIndex, title)
     }
 
     /** 单条标题是否在任一候选位置有目录。判据与重构前的 `existsVideoDir` 完全一致。 */

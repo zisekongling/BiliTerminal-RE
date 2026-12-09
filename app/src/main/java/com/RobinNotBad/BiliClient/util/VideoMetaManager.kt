@@ -159,6 +159,8 @@ object VideoMetaManager {
             meta.progressMs = target
             meta.durationMs = if (target > 0L) durationMs else 0L
             saveMeta(videoFolder, meta)
+            // 同步更新共享索引中的续播标记，回到缓存页可 0ms 刷新显示而不必整盘重扫
+            CacheIndexStore.updateProgressInMemory(videoFolder.absolutePath, positionMs, durationMs)
         } catch (e: Exception) {
             e.printStackTrace()
         }

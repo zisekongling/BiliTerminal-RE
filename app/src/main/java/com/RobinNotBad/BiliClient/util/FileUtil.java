@@ -47,6 +47,24 @@ public class FileUtil {
     /** 图片下载（公共 Pictures/）的同类标记。 */
     private static volatile boolean pictureFallbackActive = false;
 
+    /**
+     * `.nomedia` 维护的进程级幂等键（`<路径>|<是否禁止相册>`）。
+     *
+     * 每次 `getVideoDownloadPath()` 都会走 `applyNoMedia`，缓存后可避免在每次读路径时都做一次 FUSE stat。
+     */
+    private static volatile String lastNoMediaKey = null;
+
+    /**
+     * `resolveVideoDownloadDir` 的进程级探测缓存（反馈 #211）。
+     *
+     * 以前每次进入/返回缓存页都会在根目录建删 `.write_probe`，既白白走 FUSE I/O，又会改写根目录 mtime。
+     * 只要配置路径与「所有文件访问」授权状态没变且上次目录仍在，直接复用结果，不再触碰磁盘写探针。
+     */
+    private static volatile String lastResolvedVideoConfiguredPath = null;
+    private static volatile String lastResolvedVideoResultPath = null;
+    private static volatile boolean lastResolvedVideoFallback = false;
+    private static volatile boolean lastResolvedVideoAllFilesGranted = false;
+
     public static void clearCache(Context context) {
         File cacheDir = context.getCacheDir();
         if (cacheDir.exists() && Objects.requireNonNull(cacheDir.listFiles()).length != 0)
@@ -361,7 +379,9 @@ public class FileUtil {
         String defaultPath = StoragePathPolicy.defaultVideoDir(
                 Build.VERSION.SDK_INT, mediaDir, appExternalPath("video"), internalPath("video"));
         String configured = SharedPreferencesUtil.getString(SettingsKeys.SAVE_PATH_VIDEO, "");
-        boolean legacyHasContent = StoragePathPolicy.hasRealContent(listNames(new File(mediaDir)));
+        // 仅当未配置自定义路径且默认目录不同于老目录时才检查老目录是否有内容，避免每次多余地 list 一次根目录
+        boolean needLegacyCheck = configured.trim().isEmpty() && !StoragePathPolicy.sameDir(defaultPath, mediaDir);
+        boolean legacyHasContent = needLegacyCheck && StoragePathPolicy.hasRealContent(listNames(new File(mediaDir)));
         return new File(StoragePathPolicy.chooseVideoDir(configured, mediaDir, legacyHasContent, defaultPath));
     }
 
@@ -410,8 +430,41 @@ public class FileUtil {
      *
      * @return 实际可写的目录；连应用专属目录都写不进去（存储满/只读）时返回 null
      */
+    /** 使进程级视频目录写探针缓存失效，下一次 `resolveVideoDownloadDir` 将重新实际探测。 */
+    public static void invalidateVideoDirProbeCache() {
+        lastResolvedVideoConfiguredPath = null;
+        lastResolvedVideoResultPath = null;
+        lastResolvedVideoFallback = false;
+        lastResolvedVideoAllFilesGranted = false;
+    }
+
+    /** 使 `.nomedia` 进程级缓存失效。 */
+    public static void invalidateNoMediaCache() {
+        lastNoMediaKey = null;
+    }
+
+    private static boolean isAllFilesAccessGranted() {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        try {
+            return Environment.isExternalStorageManager();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static File resolveVideoDownloadDir(Context context) {
         File configured = getConfiguredVideoDownloadPath();
+        boolean allFilesGranted = isAllFilesAccessGranted();
+        String configuredPath = configured.getAbsolutePath();
+        String cachedResult = lastResolvedVideoResultPath;
+        if (cachedResult != null
+                && configuredPath.equals(lastResolvedVideoConfiguredPath)
+                && allFilesGranted == lastResolvedVideoAllFilesGranted
+                && new File(cachedResult).isDirectory()) {
+            videoFallbackActive = lastResolvedVideoFallback;
+            return new File(cachedResult);
+        }
+
         File fallback = getFallbackVideoDownloadPath();
         boolean wasFallback = videoFallbackActive;
         // 上次进程**实际**用的是哪个根（落盘在 save_path_video_active）。
@@ -419,7 +472,7 @@ public class FileUtil {
         // 缓存重启后既不会被搬回、也不会被扫描 —— 反馈 #187「每一次更新以后缓存全被重置」。
         String savedDir = SharedPreferencesUtil.getString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "");
         boolean fallbackIsSaved = StoragePathPolicy.sameDir(savedDir, fallback.getAbsolutePath());
-        boolean sameRoot = StoragePathPolicy.sameDir(configured.getAbsolutePath(), fallback.getAbsolutePath());
+        boolean sameRoot = StoragePathPolicy.sameDir(configuredPath, fallback.getAbsolutePath());
 
         if (canWriteDirectory(configured)) {
             videoFallbackActive = false;
@@ -434,7 +487,11 @@ public class FileUtil {
                 Logu.d("storage-perm", "正式目录可写，搬回 " + moved + " 项缓存 -> " + configured);
             }
             rememberActiveVideoDir(configured);
-            Logu.i("storage-perm", "缓存根=正式目录 " + configured.getAbsolutePath());
+            lastResolvedVideoConfiguredPath = configuredPath;
+            lastResolvedVideoResultPath = configuredPath;
+            lastResolvedVideoFallback = false;
+            lastResolvedVideoAllFilesGranted = allFilesGranted;
+            Logu.i("storage-perm", "缓存根=正式目录 " + configuredPath);
             return configured;
         }
 
@@ -445,12 +502,18 @@ public class FileUtil {
                 showStorageMsg(context, R.string.msg_storage_fallback, fallback.getAbsolutePath());
             }
             rememberActiveVideoDir(fallback);
-            Logu.i("storage-perm", "缓存根=降级目录 " + fallback.getAbsolutePath());
+            String fallbackPath = fallback.getAbsolutePath();
+            lastResolvedVideoConfiguredPath = configuredPath;
+            lastResolvedVideoResultPath = fallbackPath;
+            lastResolvedVideoFallback = true;
+            lastResolvedVideoAllFilesGranted = allFilesGranted;
+            Logu.i("storage-perm", "缓存根=降级目录 " + fallbackPath);
             return fallback;
         }
 
         videoFallbackActive = false;
-        Logu.i("storage-perm", "缓存根不可写 configured=" + configured.getAbsolutePath()
+        invalidateVideoDirProbeCache();
+        Logu.i("storage-perm", "缓存根不可写 configured=" + configuredPath
                 + " fallback=" + fallback.getAbsolutePath());
         showStorageMsg(context, R.string.msg_storage_unavailable);
         return null;
@@ -585,11 +648,15 @@ public class FileUtil {
      * 会把它删掉，等于每次调用都在「建/删」之间来回切。这里按语义写成两个独立分支。
      */
     private static void applyNoMedia(File path) {
+        if (path == null) return;
         try {
             boolean banGallery = SharedPreferencesUtil.getBoolean(SettingsKeys.SAVE_BAN_GALLERY, true);
+            String key = path.getAbsolutePath() + "|" + banGallery;
+            if (key.equals(lastNoMediaKey)) return;
             File nomedia = new File(path, ".nomedia");
             if (banGallery && !nomedia.exists()) nomedia.createNewFile();
             else if (!banGallery && nomedia.exists()) nomedia.delete();
+            lastNoMediaKey = key;
         } catch (Exception ignored) {
         }
     }

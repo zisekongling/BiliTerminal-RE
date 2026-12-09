@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 缓存页 / 文件夹页极速化改造与 #211 根因修复（反馈 #211，L0 + L1 真机已验）**：
+  - **根因定位（设备实测 + 代码排查）**：① `LocalListActivity` 的 `onCreate` / `onResume` 每次都在主线程调 `FileUtil.resolveVideoDownloadDir()`，在缓存根目录建删 `.write_probe` 并改写根目录 `mtime`，直接击穿 `CacheTreeSignature` 导致「关闭自动刷新」几乎 100% 失配重扫；② 无 `MANAGE_EXTERNAL_STORAGE` 的设备上 `ExternalCacheRoots` 枚举 `Android/data/` 100+ 包目录及空扫不可读外部根占总耗时 86%；③ 单遍扫描未复用 `dirNames` 与 `.video_meta.json`，每条视频产生 20～30 次 FUSE stat/open 且 `.video_meta.json` 重复读盘 3 遍；④ 缓存页、文件夹列表页、文件夹内页互不共享内存/落盘索引，且 `FolderPagePrefs.DEFAULT_AUTO_REFRESH` 默认仍为 `true`。
+  - **改法**：
+    - `util/FileUtil.java`：`resolveVideoDownloadDir` 新增进程级写探针缓存（只在配置路径或全盘权限变化时探测，不再反复建删 `.write_probe`）、`applyNoMedia` 加幂等键缓存、`getConfiguredVideoDownloadPath` 在默认即老目录时跳过额外 `listNames`。
+    - `util/FolderPagePrefs.kt`：`DEFAULT_AUTO_REFRESH` 改为 `false`（指纹优先）；`CacheTreeSignature` 移除易受临时文件污染的目录 `lastModified()`（只混非隐藏目录项名 + `.folders_info.json` 的 mtime 与 size），新增复用 `externalRoots` 的 `of(root, externalRoots)` 重载。
+    - `util/ExternalCacheRoots.kt`、`util/LocalDurationStore.kt`、`util/LocalCacheScanner.kt`：无全盘权限时跳过 `Android/data/` 枚举，无权限外部根连续 5 个空目录且无命中早退熔断；单遍扫盘复用 `dirNames` 与单次读取的 `VideoMeta`（通过 `ScanResult.metaByVideo` 传给列表页）、延迟批量 `flushIfDirty()`，仅在 `cover.png` 存在时赋值 `cover`（配合 `CacheListAdapter` 空路径占位兜底）。
+    - 新增 `util/CacheIndexStore.kt`：实现进程内内存 + 应用专属内部目录 `files/cache_index_v1.json` 索引仓库（跨进程读回自动归一 `cacheVersion`）、`deriveFolderRows`（0 次磁盘 I/O 派生文件夹行）、`updateProgressInMemory` / `updateDurationInMemory`；`CacheChangeSignal.markChanged()`（联动 `VideoInfoFragment` / `DownloadService` / `LocalPageChooseActivity` / `LocalListActivity` / `LocalFolderListActivity`）同步作废索引；`VideoMetaManager.saveProgress` 原地更新内存续播标记。
+    - `LocalListActivity.kt`、`LocalFolderListActivity.kt`、`CacheTitleExistence.kt`：移除主线程磁盘 I/O，接入共享索引「首帧秒开 + 后台静默校验 + 无差异零重绘」，并避免夹内限定扫描覆盖全量索引。
+  - **L0**：新增 `util/CacheIndexStoreTest.kt`（5 例）与扩充 `util/LocalCacheScannerTest.kt`（+3 例）；`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --no-parallel --max-workers=2 --console=plain` → **BUILD SUCCESSFUL in 1m 31s**，共 **428 套件 / 4543 例 / 0 failures / 0 errors / 0 skipped**，standard 与 coexist 双 flavor Debug 包编译通过。
+  - **L1（已连接真机 `HWNOP` / `GTJ0220A17004229` 实测前后对比）**：
+    - 标准版（有全盘权限，62 条缓存）：首次全量扫盘 1194ms → **527ms**（本机 79→30ms、外部 828→345ms、元数据 210→41ms）；杀进程冷启动进缓存页 **首帧 73ms**（后台指纹校验总计 131ms）；热开独立文件夹列表页 107ms → **2ms**；热开夹内页 **10ms**（`内存索引秒开`）。
+    - 共存版（无 `MANAGE_EXTERNAL_STORAGE`，与 #211 同权限态）：首次全量扫盘 727ms → **215ms**（外部扫描 627→74ms）；杀进程冷启动进缓存页 **首帧 44ms**（总计 131ms）；热开独立文件夹列表页 **2ms**。
+  - **未验证（L2，交人工）**：真机滑屏/进出多级文件夹目视无闪屏与无转圈观感、增删缓存/改夹/播放后退回列表的直观同步手感。
+
 - **26.12.09 修复推荐页「回到上一批」退出保存与新增主页面防误触退出开关（反馈 #502）**：
   - **退出保存当前批（追评 #599）**：`util/recommend/RecommendBatchStore.kt` 增加 `ioLock`、进程内热缓存、`writeSeq` 序列号守卫及 `persistAsync`（先在主线程拷贝截断并刷新热缓存，再异步写盘，防止 `clear` 后过期写入复活）；`RecommendActivity.kt` 抽取 `buildCurrentSnapshot()` 并覆写 `onStop()` 异步持久化当前非空批次（不改动内存 `previousBatch`，避免进详情返回覆盖下拉刷新前的上一批）。
   - **主页面返回退出保护与退后台**：`SettingsKeys.kt` 新增 `BACK_DOUBLE_EXIT = "back_double_exit"` 与 `EXIT_TO_BACKGROUND = "exit_to_background"`（均在 `SettingsKeysTest.kt` 锁定，默认关闭）；新增纯逻辑 `util/BackExitPolicy.kt`；`InstanceActivity.kt` 覆写 `onBackPressed()` 按 `BackExitPolicy.decide` 分派提示/退出/`moveTaskToBack(true)`；`SplashActivity.kt` `onCreate` 开头补充 `shouldFinishDuplicateLauncher` 守卫防止退后台后重点图标叠起新启动页；`SettingPrefActivity.kt`（「交互优化」段）、`SettingsIndex.kt` 与 `res/values/strings.xml` 补齐入口、搜索索引及文案。
@@ -86,7 +100,6 @@
   - **L0**：`.\gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --console=plain --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:+UseG1GC"` → **BUILD SUCCESSFUL in 4m 3s**；`testStandardDebugUnitTest` 与 `testCoexistDebugUnitTest` 均为 **396 套件 / 4317 例 / 0 failures / 0 errors / 0 skipped**。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CI（CI1–CI4）——弹窗与短语卡片在各主题与圆/方屏上的观感、发弹幕短语横条长按直发手感、低电量横幅圆屏边距与不断播切听视频效果。
   - **文档**：`docs/FEATURES.md` §3.6 / §5.3 / §9.7 / §18.3 与 `docs/review/l2-pending.md` §CI 已同步。
-
 
 - **26.12.09 手表端功耗优化（5 大块，提交见 `e31ee6d6` / `ba21118f` / `bfae3517`）**：
   - **省电模式 + 灵动岛调度**：`util/PowerSavePolicy.kt` + `util/PowerSaveManager.kt` 新增「省电模式」总开关（默认关，与高性能模式互斥，入口 `SettingGroupActivity.buildLabGroup()`）；开启后关闭跑马灯（`MarqueeTextView` / `TerminalDialog`）、灵动岛动效与圆屏列表特效（`RoundListEffect`）。`ui/widget/IslandTickPolicy.kt` + `TopbarIsland.kt` 对齐整分钟刷新（最长 15s）并将播放呼吸动画节流至 ~15fps（默认态无观感损失）。
@@ -3647,7 +3660,7 @@
 
 - [ ] **#279 OPPO 表冠适配**（部分已修，震动一处都没有）：除设置页无震动、视频详情页转不动。要做先定**表冠震动默认开还是关**。
 
-- [ ] **#211 打开缓存文件夹卡 5–7 秒、点折叠夹卡 10 秒**（部分修，`指纹优先` 开关默认仍 true）：要改默认值得先定**缓存页「指纹优先」是否默认开**。
+- [x] ~~**#211 打开缓存文件夹卡 5–7 秒、点折叠夹卡 10 秒**~~ —— **26.12.09 已彻底修完并真机 L1 验证**（`FolderPagePrefs.DEFAULT_AUTO_REFRESH` 已改为 `false` 指纹优先，修复 `.write_probe` 污染 mtime 导致快照必失效的根因，并落地 `CacheIndexStore` 内存+私有落盘秒开索引与单遍扫盘/无权限外部根早退熔断，详见 §1）。
 
 - [ ] **26.11.23 更新日志两处口径对不上**（会话 6f0f104c 归档前指出）：第 16 条「崩溃 #346–#356 修复」是空壳（那 11 份报告实际分散在别的条目里），「崩溃报告 #212～#390 共 13 条」的计数也和实际对不上。当时只要求补四类，两处按原样保留；要改先定**是否重写这两条**——重写会与已发布的 Release 说明不一致，建议留原样、从下一版起改用新口径。
 

@@ -1,8 +1,12 @@
 package com.RobinNotBad.BiliClient.util
 
+import android.os.Build
+import android.os.Environment
 import com.RobinNotBad.BiliClient.model.LocalVideo
+import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import java.io.File
+import java.util.IdentityHashMap
 
 /**
  * 把一个缓存目录读成 [LocalVideo]：**缓存页与「继续播放」共用同一份扫描实现**。
@@ -32,6 +36,32 @@ import java.io.File
  */
 object LocalCacheScanner {
 
+    /** 无权限外部根连续遇到空目录时早退的阈值。 */
+    private const val UNREADABLE_EXTERNAL_ABORT_STREAK = 5
+
+    /** 扫描阶段已知不可能为分 P 子目录的常见文件名，避免在列合集子项时额外 stat 它们。 */
+    private val NON_PAGE_FILE_NAMES = hashSetOf(
+        DownloadPathSpec.FILE_COVER,
+        DownloadPathSpec.FILE_DANMAKU,
+        DownloadPathSpec.FILE_QUALITY,
+        DownloadPathSpec.FILE_VIDEO,
+        DownloadPathSpec.FILE_AUDIO,
+        CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP,
+        ".video_meta.json",
+        PageOrderStore.FILE_NAME,
+        DownloadPathSpec.FILE_DOWNLOADING,
+        ".nomedia",
+        "lyrics.json"
+    )
+
+    private const val META_FILE_NAME = ".video_meta.json"
+
+    /** 扫描顺带读出的条目目录与元数据，供列表页直接复用，免去二次读盘。 */
+    class ScannedMeta(
+        val dir: File,
+        val meta: VideoMeta
+    )
+
     /** 日志标签沿用缓存页原来的 cache-page，L1 看日志时口径不变。 */
     private const val TAG = "cache-page"
 
@@ -57,11 +87,13 @@ object LocalCacheScanner {
      * @param videos 扫出来的条目，与改动前 videoList 里追加的那批是**同一批对象**（探针按身份找它）
      * @param durationProbes 还没探到时长的文件，调用方拿去后台补
      * @param audioRepairDirs DASH 双文件、播放只能 1 倍速的目录，调用方拿去后台重封装
+     * @param metaByVideo 扫描阶段顺手读好的目录与元数据（按对象身份索引）
      */
     class ScanResult(
         val videos: List<LocalVideo>,
         val durationProbes: List<DurationProbe>,
-        val audioRepairDirs: List<File>
+        val audioRepairDirs: List<File>,
+        val metaByVideo: Map<LocalVideo, ScannedMeta> = emptyMap()
     )
 
     /**
@@ -78,29 +110,70 @@ object LocalCacheScanner {
         val videos = ArrayList<LocalVideo>()
         val probes = ArrayList<DurationProbe>()
         val audioRepairs = LinkedHashSet<File>()
+        val metaByVideo = IdentityHashMap<LocalVideo, ScannedMeta>()
         val entries = root.listFiles()
         if (entries == null) {
             Logu.w(TAG, "scanVideos 列目录失败 " + root.absolutePath)
-            return ScanResult(emptyList(), emptyList(), emptyList())
+            return ScanResult(emptyList(), emptyList(), emptyList(), emptyMap())
         }
         Logu.i(
             TAG, "scanVideos 开始 " + root.absolutePath + " external=" + (externalRoot ?: "-")
                     + " 限定=" + (onlyTitles?.size ?: -1)
         )
         val startedAt = System.currentTimeMillis()
+        val isExternalUnfiltered = externalRoot != null && onlyTitles == null
+        val allFilesAccess = if (isExternalUnfiltered) hasAllFilesAccess() else true
+        var consecutiveEmptyDirs = 0
         for (video in entries) {
             // 先按名字过滤，再碰目录状态：白名单外条目不应产生任何 MediaProvider 查询。
             if (!shouldInspectEntry(video.name, onlyTitles)) continue
             if (!video.isDirectory) continue
-            scanDir(video, externalRoot, videos, probes, audioRepairs)
+            val beforeCount = videos.size
+            val emptyDir = scanDir(video, externalRoot, videos, probes, audioRepairs, metaByVideo)
+            if (isExternalUnfiltered) {
+                if (videos.size > beforeCount || !emptyDir) {
+                    consecutiveEmptyDirs = 0
+                } else {
+                    consecutiveEmptyDirs++
+                    if (shouldAbortUnreadableExternalRoot(true, allFilesAccess, consecutiveEmptyDirs, videos.size)) {
+                        Logu.i(
+                            TAG,
+                            "外部根无读取权限，早退 " + root.absolutePath + " 空目录=" + consecutiveEmptyDirs
+                        )
+                        break
+                    }
+                }
+            }
         }
+        LocalDurationStore.flushIfDirty()
         // 耗时日志（反馈 #324）：续播标记是全量读盘的，L1 靠这条判断要不要改成「可见范围懒读」
         Logu.i(
             TAG, "scanVideos 结束 " + root.absolutePath + " 新增=" + videos.size
                     + " 耗时=" + (System.currentTimeMillis() - startedAt) + "ms"
                     + " 带标记=" + videos.count { it.resumeMs > 0L }
         )
-        return ScanResult(videos, probes, audioRepairs.toList())
+        return ScanResult(videos, probes, audioRepairs.toList(), metaByVideo)
+    }
+
+    /**
+     * 无全盘权限的 Android 11+ 设备在扫描他人 `Android/media/<pkg>` 时，能列出子目录名但看不到里面的媒体文件，
+     * 连续遇到多个空/不可读目录且尚未命中任何条目前提下早退，避免空扫上百个目录。
+     */
+    internal fun shouldAbortUnreadableExternalRoot(
+        isExternal: Boolean,
+        hasAllFilesAccess: Boolean,
+        consecutiveEmpty: Int,
+        foundCount: Int
+    ): Boolean = isExternal && !hasAllFilesAccess && foundCount == 0 &&
+        consecutiveEmpty >= UNREADABLE_EXTERNAL_ABORT_STREAK
+
+    private fun hasAllFilesAccess(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        return try {
+            Environment.isExternalStorageManager()
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /** 是否值得读取这个根目录子项的状态；空集合是合法的「一个也不要读」。 */
@@ -123,28 +196,38 @@ object LocalCacheScanner {
     fun readEntry(videoDir: File, externalRoot: String? = null): LocalVideo? {
         if (!videoDir.isDirectory) return null
         val videos = ArrayList<LocalVideo>()
-        scanDir(videoDir, externalRoot, videos, ArrayList(), LinkedHashSet())
+        scanDir(videoDir, externalRoot, videos, ArrayList(), LinkedHashSet(), IdentityHashMap())
+        LocalDurationStore.flushIfDirty()
         return videos.firstOrNull()
     }
 
     /**
      * 读一个缓存视频目录（单文件或多 P 合集），结果追加进 [videos]。
      *
-     * 与 Activity 版本唯一的语义差异是：原来那处 continue 跳的是「下一个目录」，
-     * 作用域收进本函数后变成 return。
+     * 单遍读盘：只做一次 `video.list()` 获取目录名集合，后续存在性判断全走内存 Set，
+     * `.video_meta.json` 最多读 1 次同时喂给元数据、续播位置和时长缓存。
+     *
+     * @return true = 目录空或不可读（供外部根无权限早退熔断使用）
      */
     private fun scanDir(
         video: File,
         externalRoot: String?,
         videos: MutableList<LocalVideo>,
         probes: MutableList<DurationProbe>,
-        audioRepairs: MutableCollection<File>
-    ) {
+        audioRepairs: MutableCollection<File>,
+        metaByVideo: MutableMap<LocalVideo, ScannedMeta>
+    ): Boolean {
         Logu.d(TAG, "扫描目录 " + video.absolutePath)
+        val dirNames = video.list()?.toList()
+        if (dirNames.isNullOrEmpty()) return true
+        val nameSet = dirNames.toHashSet()
+
         val localVideo = LocalVideo()
         localVideo.title = video.name
         localVideo.externalRoot = externalRoot
-        localVideo.cover = File(video, DownloadPathSpec.FILE_COVER).toString()
+        localVideo.cover = if (DownloadPathSpec.FILE_COVER in nameSet) {
+            File(video, DownloadPathSpec.FILE_COVER).toString()
+        } else ""
         localVideo.pageList = ArrayList()
         localVideo.danmakuFileList = ArrayList()
         localVideo.videoFileList = ArrayList()
@@ -155,9 +238,8 @@ object LocalCacheScanner {
         // 每页落在哪个根（反馈 #217）：合集可能一半在本机根、一半在别的分支的旧缓存根里
         localVideo.pageRootList = ArrayList()
 
-        val qualityFile = File(video, DownloadPathSpec.FILE_QUALITY)
-        val qualityStr = if (qualityFile.exists()) {
-            try { qualityFile.readText().trim() } catch (e: Exception) { "" }
+        val qualityStr = if (DownloadPathSpec.FILE_QUALITY in nameSet) {
+            try { File(video, DownloadPathSpec.FILE_QUALITY).readText().trim() } catch (_: Exception) { "" }
         } else ""
 
         val videoFile = File(video, DownloadPathSpec.FILE_VIDEO)
@@ -167,7 +249,6 @@ object LocalCacheScanner {
 
         // 优先使用合并后的视频文件，其次视频流，最后音频流。
         // 认哪些文件名、下载中算不算缓存，统一问 CacheMediaPolicy（反馈 #164：与「已下载」判据同源）
-        val dirNames = video.list()?.toList()
         val mediaName = CacheMediaPolicy.pickMediaName(dirNames)
         val mediaFile = when (mediaName) {
             null -> null
@@ -179,67 +260,87 @@ object LocalCacheScanner {
         }
 
         if (mediaFile != null) {
-            if (CacheMediaPolicy.isDownloading(dirNames)) return
+            if (CacheMediaPolicy.isDownloading(nameSet)) return false
 
-            localVideo.sizeList.add(mediaFile.length())
+            val mediaSize = mediaFile.length()
+            val mediaModified = mediaFile.lastModified()
+            localVideo.sizeList.add(mediaSize)
             // 「按更新时间」排序用（反馈 #94）：没有独立的更新时间字段，取媒体文件 mtime；
             // 0 表示未知，排序时会被当成最旧，不会让新缓存排到后面
-            localVideo.lastModified = mediaFile.lastModified()
+            localVideo.lastModified = mediaModified
             localVideo.videoFileList.add(mediaFile.toString())
             localVideo.danmakuFileList.add(danmakuFile.toString())
-            // 时长（26.11.29）：先读扫盘索引 / 同目录元数据，都没有就排后台探测
-            val mediaSeconds = LocalDurationStore.cachedSeconds(mediaFile)
+
+            // 单次读取 .video_meta.json，同时满足元数据、续播位置与探测时长缓存
+            val meta = if (META_FILE_NAME in nameSet) VideoMetaManager.readMeta(video) else VideoMeta()
+            val mediaSeconds = LocalDurationStore.cachedSeconds(
+                mediaFile.absolutePath, mediaSize, mediaModified, meta.durationProbedMs
+            )
             localVideo.durationList?.add(mediaSeconds)
             if (mediaSeconds <= 0L) {
                 probes.add(DurationProbe(localVideo, 0, mediaFile, externalRoot == null))
             }
 
             // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表供播放器使用
-            if (videoFile.exists() && audioFile.exists() && mediaFile == videoFile) {
+            val hasVideoFile = DownloadPathSpec.FILE_VIDEO in nameSet || mediaFile == videoFile
+            val hasAudioFile = DownloadPathSpec.FILE_AUDIO in nameSet
+            if (hasVideoFile && hasAudioFile && mediaFile == videoFile) {
                 localVideo.videoFileList.add(audioFile.toString())
                 // 反馈 #231：这种双文件播放时只能 1 倍速，排进后台重封装（外部根只读，绝不排）
                 if (externalRoot == null) audioRepairs.add(video)
             }
 
             // 「仅音频」这条文案与改动前逐字一致（缓存页的画质项，听歌队列也认这个标记）
-            if (qualityStr == DownloadPathSpec.TYPE_AUDIO_ONLY || (audioFile.exists() && !videoFile.exists())) {
+            if (qualityStr == DownloadPathSpec.TYPE_AUDIO_ONLY || (hasAudioFile && !hasVideoFile)) {
                 localVideo.qualityList.add(UiText.of("仅音频"))
             } else if (qualityStr.isNotEmpty()) {
-                val qn = try { qualityStr.toInt() } catch (e: Exception) { 0 }
+                val qn = try { qualityStr.toInt() } catch (_: Exception) { 0 }
                 val label = LocalVideo.getQualityLabel(qn)
                 if (label.isNotEmpty()) localVideo.qualityList.add(label)
             }
 
-            // 续播标记（反馈 #324）：单文件条目只有一页，读这一页的 .video_meta.json 就够
-            VideoMetaManager.readResumeMark(video)?.let { mark ->
-                localVideo.resumeMs = mark[0]
-                localVideo.resumeDurationMs = mark[1]
+            // 续播标记（反馈 #324）：直接复用刚才读出的 meta，不再二次读盘
+            val resumeTarget = LocalVideoProgress.resumeTargetMs(meta.progressMs, meta.durationMs)
+            if (resumeTarget > 0L) {
+                localVideo.resumeMs = resumeTarget
+                localVideo.resumeDurationMs = meta.durationMs.coerceAtLeast(0L)
                 localVideo.resumePageIndex = 0
             }
 
             localVideo.calcTotalSize()
+            metaByVideo[localVideo] = ScannedMeta(video, meta)
             videos.add(localVideo)
         } else {
-            // 合集视频：扫描子目录
-            val pages = video.listFiles() ?: return
-            // 反馈 #98：子目录的 listFiles() 顺序是文件系统顺序，不保证等于 UP 主发布合集的顺序，
-            // 所以缓存完整个合集后「1~10 集」会乱。下载入队时写下的 .page_order.json 才是合集顺序，
-            // 这里按它排；老缓存没有该文件时 orderedPages 原样返回扫描顺序（行为与改动前一致）。
-            val pageDirs = pages.filter { it.isDirectory }
+            // 合集视频：基于已取得的 dirNames 筛除已知文件后检查子目录，不再调用 video.listFiles()
+            val pageDirs = ArrayList<File>(dirNames.size)
+            for (name in dirNames) {
+                if (name.startsWith(".") || name in NON_PAGE_FILE_NAMES) continue
+                val child = File(video, name)
+                if (child.isDirectory) pageDirs.add(child)
+            }
+            if (pageDirs.isEmpty()) return false
+            // 反馈 #98：只有 .page_order.json 存在时才读取，否则直接用扫描顺序
+            val storedOrder = if (PageOrderStore.FILE_NAME in nameSet) {
+                PageOrderStore.read(video)
+            } else emptyList()
             val orderedNames = PageOrderStore.orderedPages(
                 pageDirs.map { it.name },
-                PageOrderStore.read(video)
+                storedOrder
             )
             val dirByName = pageDirs.associateBy { it.name }
-            // 反馈 #164：「这一页缓存好了没有」也走同一套判据（有成品且不在下载中），
-            // 不再每页各写一遍 exists() / 标记判断，免得与「已下载」提示走偏
+            // 每个分 P 子目录只 list() 一次并缓存结果，既供 pagesWithMedia 判断，又供下方存在性检查复用
+            val pageNamesMap = HashMap<String, List<String>?>(pageDirs.size * 2)
             val scannedPages = CacheMediaPolicy.pagesWithMedia(orderedNames) { name ->
-                dirByName[name]?.list()?.toList()
+                val list = dirByName[name]?.list()?.toList()
+                pageNamesMap[name] = list
+                list
             }
+            if (scannedPages.isEmpty()) return false
             // 合集里每页各有一份进度，最后按「位置最靠后」挑一页标出来（见 LocalResumeMarkPolicy）
             val resumeCandidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
             for (scannedPage in scannedPages) {
                 val page = dirByName[scannedPage.name] ?: continue
+                val pageNameSet = pageNamesMap[scannedPage.name]?.toHashSet() ?: emptySet()
                 val pageVideoFile = File(page, DownloadPathSpec.FILE_VIDEO)
                 val pageAudioFile = File(page, DownloadPathSpec.FILE_AUDIO)
                 val pageDanmakuFile = File(page, DownloadPathSpec.FILE_DANMAKU)
@@ -256,15 +357,24 @@ object LocalCacheScanner {
                 // 这一页真正落在哪个根：空串 = 本机下载根，否则是那个外部根。删除、写弹幕、
                 // 写续播都按它判断（见 CachePageSources），不再拿整条条目的 externalRoot 一刀切
                 localVideo.pageRootList?.add(externalRoot ?: "")
-                localVideo.sizeList.add(pageMediaFile.length())
+                val pageSize = pageMediaFile.length()
+                val pageModified = pageMediaFile.lastModified()
+                localVideo.sizeList.add(pageSize)
                 // 合集取「最近修改的那一页」当更新时间（反馈 #94 的「按更新时间」排序）
-                if (pageMediaFile.lastModified() > localVideo.lastModified) {
-                    localVideo.lastModified = pageMediaFile.lastModified()
+                if (pageModified > localVideo.lastModified) {
+                    localVideo.lastModified = pageModified
                 }
                 localVideo.videoFileList.add(pageMediaFile.toString())
                 localVideo.danmakuFileList.add(pageDanmakuFile.toString())
-                // 每页各自的时长（26.11.29）：合集卡片显示的是这些值的和
-                val pageSeconds = LocalDurationStore.cachedSeconds(pageMediaFile)
+
+                // 单次读取这一页的 .video_meta.json，同时给时长缓存和续播标记使用
+                val pageMeta = if (META_FILE_NAME in pageNameSet) VideoMetaManager.readMeta(page) else null
+                val pageSeconds = LocalDurationStore.cachedSeconds(
+                    pageMediaFile.absolutePath,
+                    pageSize,
+                    pageModified,
+                    pageMeta?.durationProbedMs ?: 0L
+                )
                 localVideo.durationList?.add(pageSeconds)
                 if (pageSeconds <= 0L) {
                     probes.add(
@@ -273,16 +383,18 @@ object LocalCacheScanner {
                 }
 
                 // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表
-                if (pageVideoFile.exists() && pageAudioFile.exists() && pageMediaFile == pageVideoFile) {
+                if ((DownloadPathSpec.FILE_VIDEO in pageNameSet || pageMediaFile == pageVideoFile) &&
+                    DownloadPathSpec.FILE_AUDIO in pageNameSet &&
+                    pageMediaFile == pageVideoFile
+                ) {
                     localVideo.videoFileList.add(pageAudioFile.toString())
                     // 反馈 #231：按「这一页」的根判断，本机根才排重封装
                     if (externalRoot == null) audioRepairs.add(page)
                 }
 
-                val pageQualityFile = File(page, DownloadPathSpec.FILE_QUALITY)
-                if (pageQualityFile.exists()) {
+                if (DownloadPathSpec.FILE_QUALITY in pageNameSet) {
                     try {
-                        val pqnStr = pageQualityFile.readText().trim()
+                        val pqnStr = File(page, DownloadPathSpec.FILE_QUALITY).readText().trim()
                         if (pqnStr == DownloadPathSpec.TYPE_AUDIO_ONLY) {
                             localVideo.qualityList.add(UiText.of("仅音频"))
                         } else {
@@ -294,11 +406,18 @@ object LocalCacheScanner {
                     } catch (_: Exception) { localVideo.qualityList.add("") }
                 } else { localVideo.qualityList.add("") }
 
-                // 这一页的续播位置（反馈 #324）；没有可续播位置时 readResumeMark 返回 null
-                VideoMetaManager.readResumeMark(page)?.let { mark ->
-                    resumeCandidates.add(
-                        LocalResumeMarkPolicy.Candidate(localVideo.pageList.size - 1, mark[0], mark[1])
-                    )
+                // 这一页的续播位置（反馈 #324）；复用刚读的 pageMeta
+                if (pageMeta != null) {
+                    val pageResume = LocalVideoProgress.resumeTargetMs(pageMeta.progressMs, pageMeta.durationMs)
+                    if (pageResume > 0L) {
+                        resumeCandidates.add(
+                            LocalResumeMarkPolicy.Candidate(
+                                localVideo.pageList.size - 1,
+                                pageResume,
+                                pageMeta.durationMs.coerceAtLeast(0L)
+                            )
+                        )
+                    }
                 }
             }
             LocalResumeMarkPolicy.pick(resumeCandidates)?.let { mark ->
@@ -307,7 +426,12 @@ object LocalCacheScanner {
                 localVideo.resumePageIndex = mark.pageIndex
             }
             localVideo.calcTotalSize()
-            if (localVideo.videoFileList.size > 0) videos.add(localVideo)
+            if (localVideo.videoFileList.size > 0) {
+                val parentMeta = if (META_FILE_NAME in nameSet) VideoMetaManager.readMeta(video) else VideoMeta()
+                metaByVideo[localVideo] = ScannedMeta(video, parentMeta)
+                videos.add(localVideo)
+            }
         }
+        return false
     }
 }

@@ -922,14 +922,20 @@ class CacheListAdapter(
                 }
             }
 
-            try {
-                GlideUtil.with(cover).asDrawable().load(video.cover)
-                    .apply(GlideUtil.thumbOptions(cover))
-                    .transition(GlideUtil.getTransitionOptions())
-                    .apply(RequestOptions.bitmapTransform(RoundedCorners(ToolsUtil.dp2px(5f))))
-                    .diskCacheStrategy(DiskCacheStrategy.NONE)
-                    .into(cover)
-            } catch (_: Exception) {}
+            if (video.cover.isNullOrEmpty()) {
+                cover.setImageDrawable(GlideUtil.placeholderDrawable(itemView.context, R.mipmap.placeholder))
+            } else {
+                try {
+                    GlideUtil.with(cover).asDrawable().load(video.cover)
+                        .apply(GlideUtil.thumbOptions(cover))
+                        .transition(GlideUtil.getTransitionOptions())
+                        .apply(RequestOptions.bitmapTransform(RoundedCorners(ToolsUtil.dp2px(5f))))
+                        .diskCacheStrategy(DiskCacheStrategy.NONE)
+                        .into(cover)
+                } catch (_: Exception) {
+                    cover.setImageDrawable(GlideUtil.placeholderDrawable(itemView.context, R.mipmap.placeholder))
+                }
+            }
         }
     }
 }

@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.SubtitleLink
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DownloadWakeLock
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
@@ -1708,6 +1709,7 @@ class DownloadService : Service() {
     }
 
     private fun refreshLocalList() {
+        CacheChangeSignal.markChanged()
         val instance = BiliTerminal.getInstanceActivityOnTop()
         if (instance is LocalListActivity && !instance.isDestroyed)
             (instance as LocalListActivity).refreshAfterExternalChange()

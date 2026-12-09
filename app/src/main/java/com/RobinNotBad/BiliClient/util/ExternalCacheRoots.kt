@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import android.os.Build
 import android.os.Environment
 import java.io.File
 
@@ -71,14 +72,31 @@ object ExternalCacheRoots {
             }
         }
 
-        // Android/data/<包名>/files[...]：容器多一层，候选根是那个子目录
-        val dataContainer = File(external, "Android/data")
-        val dataChildren = dataContainer.listFiles() ?: emptyArray()
-        for (pkgDir in dataChildren) {
-            if (!pkgDir.isDirectory) continue
-            for (sub in DATA_SUBDIRS) addRoot(File(pkgDir, sub), seen, out)
+        // Android/data/<包名>/files[...]：仅在有全盘访问权限（API < 30 或已授 MANAGE_EXTERNAL_STORAGE）时扫描，
+        // 无权限的 Android 11+ 设备上百个包目录全不可读，枚举只会白白触发数百次 stat
+        if (canAccessExternalAppData()) {
+            val dataContainer = File(external, "Android/data")
+            val dataChildren = dataContainer.listFiles() ?: emptyArray()
+            for (pkgDir in dataChildren) {
+                if (!pkgDir.isDirectory) continue
+                for (sub in DATA_SUBDIRS) addRoot(File(pkgDir, sub), seen, out)
+            }
         }
         return out
+    }
+
+    /**
+     * 当前进程是否有权读取其他应用在 `Android/data/<pkg>` 下的目录。
+     *
+     * API < 30（或纯 JVM 测试环境 SDK_INT == 0）放行；API 30+ 必须有 MANAGE_EXTERNAL_STORAGE。
+     */
+    internal fun canAccessExternalAppData(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return true
+        return try {
+            Environment.isExternalStorageManager()
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /**
@@ -87,15 +105,16 @@ object ExternalCacheRoots {
      * **只有 `<包名>` 自己不像缓存根时才展开**：它下面直接有媒体文件，或者有
      * `.folders_info.json`（文件夹记录），都说明标题就长在它下面，直接用它。
      *
-     * 已知取舍：真有视频标题叫 `video` 又会命中白名单，此时会被当成容器钻进去一层 ——
-     * 结果只是条目层级不同（视频还在，能播），比反过来漏扫一整批缓存轻。
+     * 先用 `list()` 拿纯文件名集合再做判断，避免每个包目录都产生一批 File 对象与额外 exists() stat。
      */
     private fun containerSubDirs(pkgDir: File): List<File> {
-        val children = pkgDir.listFiles() ?: return emptyList()
-        if (CacheMediaPolicy.pickMediaName(children.map { it.name }) != null) return emptyList()
-        if (File(pkgDir, FOLDERS_FILE_NAME).exists()) return emptyList()
+        val childNames = pkgDir.list() ?: return emptyList()
+        val nameSet = childNames.toHashSet()
+        if (CacheMediaPolicy.pickMediaName(nameSet) != null) return emptyList()
+        if (FOLDERS_FILE_NAME in nameSet) return emptyList()
         val out = ArrayList<File>()
         for (name in MEDIA_SUBDIRS) {
+            if (name !in nameSet) continue
             val sub = File(pkgDir, name)
             if (sub.isDirectory) out.add(sub)
         }

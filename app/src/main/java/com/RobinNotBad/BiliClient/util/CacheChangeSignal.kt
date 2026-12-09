@@ -17,10 +17,11 @@ object CacheChangeSignal {
 
     private val version = AtomicLong(0)
 
-    /** 缓存文件被改动过（删除、替换、外部搬走）——让还活着的列表页下次回来时重扫。 */
+    /** 缓存文件被改动过（删除、替换、外部搬走）——让还活着的列表页下次回来时重扫，并同步作废共享索引。 */
     @JvmStatic
     fun markChanged() {
         version.incrementAndGet()
+        CacheIndexStore.invalidate()
     }
 
     /** 当前版本号。列表页扫描完记一份，`onResume` 里拿来比对。 */
