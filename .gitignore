@@ -127,3 +127,6 @@ bin/
 # 构建日志（shots/ 与 scratch/）。都是「这一轮验证的证据」，不是客户端代码，体积还会随
 # 每轮截图涨；与 design/、outputs/ 同理用护栏忽略，防止一次 `git add -A` 就带进去。
 /.local/
+
+# DSH 会话的项目卡状态（agent 工作记忆，不是项目代码）
+/PROJECT-CARDS.md
