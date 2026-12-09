@@ -164,6 +164,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.login.SpecialLoginActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.settings.login.BrowserLoginActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.settings.login.ExportAllAccountsActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.user.FollowUsersActivity" android:exported="true" android:permission="android.permission.DUMP"
