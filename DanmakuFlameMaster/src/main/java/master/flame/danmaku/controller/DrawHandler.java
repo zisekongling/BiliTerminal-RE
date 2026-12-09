@@ -118,6 +118,12 @@ public class DrawHandler extends Handler {
 
     private long mFrameUpdateRate = 16;
 
+    /** 用户/性能档指定的自定义帧间隔（ms，0 = 默认 16ms）。 */
+    private long mCustomFrameUpdateRate = 0;
+
+    /** 弹幕绘制缓存池字节上限（0 = 使用默认 memoryClass / 3）。 */
+    private int mMaxCacheSize = 0;
+
     @SuppressWarnings("unused")
     private long mThresholdTime;
 
@@ -162,6 +168,20 @@ public class DrawHandler extends Handler {
 
     public void setCallback(Callback cb) {
         mCallback = cb;
+    }
+
+    /**
+     * 设置弹幕目标刷新帧间隔（毫秒）；传 <=0 恢复默认 16ms（60fps）。
+     * 会同步重算卡顿警戒线，避免降帧后误触发跳帧保护。
+     */
+    public void setFrameUpdateRate(long frameIntervalMs) {
+        mCustomFrameUpdateRate = frameIntervalMs > 0 ? Math.max(16L, Math.min(frameIntervalMs, 100L)) : 0L;
+        initRenderingConfigs();
+    }
+
+    /** 设置绘制缓存池上限（字节）；传 <=0 恢复按 memoryClass / 3 自动计算。 */
+    public void setMaxCacheSize(int maxCacheBytes) {
+        mMaxCacheSize = Math.max(0, maxCacheBytes);
     }
 
     public void quit() {
@@ -394,7 +414,7 @@ public class DrawHandler extends Handler {
                     dTime = SystemClock.uptimeMillis() - lastTime;
                     long diffTime = mFrameUpdateRate - dTime;
                     if (diffTime > 1) {
-                        SystemClock.sleep(1);
+                        SystemClock.sleep(Math.min(diffTime, 50L));
                         continue;
                     }
                     lastTime = startMS;
@@ -584,13 +604,13 @@ public class DrawHandler extends Handler {
     }
 
     private void initRenderingConfigs() {
-        long averageFrameConsumingTime = 16;
-        mCordonTime = Math.max(33, (long) (averageFrameConsumingTime * 2.5f));
+        long targetRate = mCustomFrameUpdateRate > 0 ? mCustomFrameUpdateRate : 16L;
+        mFrameUpdateRate = targetRate;
+        mCordonTime = Math.max(33, (long) (targetRate * 2.5f));
         mCordonTime2 = (long) (mCordonTime * 2.5f);
-        mFrameUpdateRate = Math.max(16, averageFrameConsumingTime / 15 * 15);
         mThresholdTime = mFrameUpdateRate + 3;
         // Log.i("DrawHandler", "initRenderingConfigs test-fps:" +
-        // averageFrameConsumingTime + "ms,mCordonTime:"
+        // targetRate + "ms,mCordonTime:"
         // + mCordonTime + ",mFrameRefreshingRate:" + mFrameUpdateRate);
     }
 
@@ -658,9 +678,10 @@ public class DrawHandler extends Handler {
                 displayMetrics.scaledDensity);
         mDisp.resetSlopPixel(mContext.scaleTextSize);
         mDisp.setHardwareAccelerated(isHardwareAccelerated);
+        int defaultCacheSize = 1024 * 1024 * AndroidUtils.getMemoryClass(context) / 3;
+        int cacheSize = mMaxCacheSize > 0 ? Math.min(defaultCacheSize, mMaxCacheSize) : defaultCacheSize;
         IDrawTask task = useDrwaingCache
-                ? new CacheManagingDrawTask(timer, mContext, taskListener,
-                        1024 * 1024 * AndroidUtils.getMemoryClass(context) / 3)
+                ? new CacheManagingDrawTask(timer, mContext, taskListener, cacheSize)
                 : new DrawTask(timer, mContext, taskListener);
         task.setParser(mParser);
         task.prepare();

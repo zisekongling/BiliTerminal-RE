@@ -32,6 +32,10 @@ public interface IDanmakuView {
 
     public boolean isDanmakuDrawingCacheEnabled();
 
+    public void setFrameUpdateRate(long frameIntervalMs);
+
+    public void setMaxDrawingCacheSize(int maxBytes);
+
     public void showFPS(boolean show);
     
     /**

@@ -500,6 +500,14 @@ object PlayerSettingsGroups {
         // 越大停留越久（Duration.java: value = initial * factor），叫「速度」会让人越调越反。
         SettingSection("input_float", context.getString(R.string.setting_player_danmaku_speed),
             SettingsKeys.PLAYER_DANMAKU_SPEED, context.getString(R.string.desc_player_danmaku_speed), "1.0"),
+        listChoose(
+            context.getString(R.string.setting_player_danmaku_fps),
+            SettingsKeys.PLAYER_DANMAKU_FPS,
+            context.getString(R.string.desc_player_danmaku_fps),
+            DanmakuRenderPolicy.MODE_AUTO,
+            DanmakuRenderPolicy.displayNameRes.map { context.getString(it) },
+            DanmakuRenderPolicy.storedValues
+        ),
         // 弹幕磁盘缓存上限（批次 2）：按 cid+360s 分段缓存弹幕，回看/重进视频不再重复请求。
         // LRU 淘汰与原子写在 util/DanmakuDiskCache；这里只落档位（存字符串 MB 数，与
         // LiveDanmakuFactorPolicy 等 list_choose 项同一套落盘格式）。

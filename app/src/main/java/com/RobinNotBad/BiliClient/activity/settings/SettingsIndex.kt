@@ -619,6 +619,7 @@ object SettingsIndex {
             text(R.string.setting_player_danmaku_shortvideo_maxline),
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),
             text(R.string.setting_player_danmaku_speed),
+            text(R.string.setting_player_danmaku_fps),
             // 反馈 #241「后台播放通知条」：名字与 PlayerSettingsGroups 里的 SettingSection.name 同源。
             text(R.string.setting_player_playback_notification)
         ))
