@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.util
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -230,13 +231,33 @@ object OptionalFeatures {
      *
      * 返回 true = 私有侧接手了（无论页面开没开成功）；false = 私有注入不在场，
      * 调用方据此退回系统浏览器——公开构建里就是这个行为，用户仍然看得到玩具。
+     *
+     * 26.12 起每次进来都记一条 `toy` 日志（反馈 #482）。页面上「要登录使用」有两种成因：
+     * 本来就没登录（站点的正常限制），或已登录但 WebView 没拿到 Cookie（真问题）。日志只留
+     * 判断依据——`mid` 是否为 0、URL 的 host、私有注入在不在场、最终返回值；
+     * **绝不写 Cookie / SESSDATA 等凭证**（口径见 docs/agents/security.md）。
      */
-    fun openToyFromUrl(context: Context, url: String): Boolean = try {
-        holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
-            ?.invoke(null, context, url) as? Boolean ?: false
-    } catch (e: Throwable) {
-        Logu.w("OptionalFeatures", "openToyFromUrl failed: " + e.message)
-        false
+    fun openToyFromUrl(context: Context, url: String): Boolean {
+        val result = try {
+            holder?.getMethod("openToyFromUrl", Context::class.java, String::class.java)
+                ?.invoke(null, context, url) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "openToyFromUrl failed: " + e.message)
+            false
+        }
+        // 只记结论，不记凭证：判断是「真的没登录」还是「登录了但 WebView 没拿到 Cookie」
+        val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
+        val host = try {
+            Uri.parse(url).host
+        } catch (e: Throwable) {
+            null
+        } ?: "(无host)"
+        Logu.d("toy",
+            "打开玩具链接：mid=" + (if (loggedIn) "非0（已登录）" else "0（未登录）") +
+                " host=" + host +
+                " 私有注入=" + (if (available) "在场" else "不在场") +
+                " 结果=" + result)
+        return result
     }
 
     // ==================== 番剧资料（Bgm）与第三方片源：门面 ====================
