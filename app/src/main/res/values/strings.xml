@@ -4020,4 +4020,7 @@
     <string name="msg_blocked_keywords_added_failed">这个词已经在名单里了</string>
     <string name="msg_blocked_keywords_removed">已删除屏蔽词</string>
     <string name="msg_blocked_keywords_removed_failed">名单里没有这个词</string>
+
+    <!-- 搜索页长按「屏蔽作者」（反馈 #472）：未登录时名单只在本机生效，服务端那份要登录才发得出去 -->
+    <string name="msg_video_card_menu_block_author_local_only">已在本机屏蔽，登录后会同步给B站</string>
 </resources>
