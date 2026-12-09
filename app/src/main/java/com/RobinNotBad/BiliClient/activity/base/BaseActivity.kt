@@ -65,6 +65,7 @@ import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
+import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 
 import org.greenrobot.eventbus.EventBus
@@ -184,11 +185,14 @@ open class BaseActivity : AppCompatActivity() {
         val scrW = metrics.widthPixels
         val scrH = metrics.heightPixels
         // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
+        // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
+        val padding = PaddingSettings.readPercents()
         val insets = RoundInsets.compute(
             scrW,
             scrH,
-            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0),
-            SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0),
+            padding.h,
+            padding.top,
+            padding.bottom,
             SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
         )
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，

@@ -328,6 +328,7 @@ object UiText {
         "链接无效：缺少必要参数" to R.string.uitext_getintentactivity_005,
         "番剧信息获取失败" to R.string.uitext_deeplinkdispatcher_001,
         "暂不支持按链接打开短视频" to R.string.uitext_deeplinkdispatcher_002,
+        "链接可能已失效或无法识别" to R.string.uitext_deeplinkdispatcher_003,
         "超出内存，加载失败" to R.string.uitext_imagevieweractivity_001,
         "再次点击下载" to R.string.uitext_imagevieweractivity_002,
         "未收到图片数据" to R.string.uitext_imagevieweractivity_003,
@@ -983,6 +984,11 @@ object UiText {
         "待回复" to R.string.feedback_state_waiting,
         "已回复" to R.string.feedback_state_replied,
         "电影" to R.string.pagename_movie,
+        // 正文行距两档（反馈 #464）：与 CornerStyle 同款，候选显示名也走资源
+        "标准" to R.string.uitext_textlinespacing_001,
+        "紧凑" to R.string.uitext_textlinespacing_002,
+        // 视频卡片样式两档（反馈 #481）：「紧凑」与上面正文行距共用同一条显示名
+        "大图" to R.string.uitext_cardstyle_002,
 // @INSERT
     )
 

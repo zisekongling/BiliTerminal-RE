@@ -227,6 +227,8 @@ public class UserInfoApi {
                     VideoCard videoCard = new VideoCard(title, upName, playStr, cover, aid, bvid);
                     // 空间投稿带的是 duration_text（"05:14"），不是 duration
                     videoCard.duration = DurationText.secondsOf(card);
+                    // 投稿时间戳（秒），用于空间页按年份客户端筛选；缺失记 0
+                    videoCard.created = card.optLong("created", 0);
                     videoList.add(videoCard);
                 }
                 return 0;

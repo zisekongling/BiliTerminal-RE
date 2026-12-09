@@ -39,7 +39,9 @@
             android:layout_alignParentRight="true"
             android:layout_alignParentEnd="true"
             android:layout_marginEnd="8dp"
-            android:layout_marginVertical="3dp" />
+            android:layout_marginVertical="3dp"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </RelativeLayout>
 
@@ -234,6 +236,22 @@
                 android:paddingHorizontal="@dimen/action_bar_item_padding_h"
                 android:paddingVertical="@dimen/action_bar_padding_v"
                 android:text="@string/btn_cache_search_clear"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <!-- 本机视频入口（反馈 #485）。这条布局被多个列表页共用，所以默认 gone，
+                 由 LocalListActivity 自己在 updateSelectionBar() 里决定显示。 -->
+            <TextView
+                android:id="@+id/btnDeviceVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_device_video"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/action_bar_text"
                 android:visibility="gone" />

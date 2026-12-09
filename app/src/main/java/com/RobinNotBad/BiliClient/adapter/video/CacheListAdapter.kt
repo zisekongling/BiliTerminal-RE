@@ -545,6 +545,21 @@ class CacheListAdapter(
         }
     }
 
+    /**
+     * 「下载列表」入口行上要显示的失败任务数（反馈 #468），由 Activity 在后台线程算好交进来。
+     *
+     * 适配器自己不读数据库：绑定发生在主线程，查 DB 会卡列表；而这一行只是个入口，
+     * 犯不着为它把 DB 访问搬进 bind。值变化时**只刷这一行**——封面用 DiskCacheStrategy.NONE，
+     * 整屏重绑会让所有封面闪一下。
+     */
+    var downloadFailCount: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            val index = flatItems.indexOfFirst { it.type == TYPE_GOTO_DOWNLOAD }
+            if (index >= 0) notifyItemChanged(index)
+        }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         if (position >= flatItems.size) return
         val item = flatItems[position]
@@ -552,7 +567,7 @@ class CacheListAdapter(
         when (item.type) {
             TYPE_GOTO_DOWNLOAD -> {
                 // 排序模式是「专心的整理态」：入口类点击先不响应，免得拖到一半跳去下载列表
-                (holder as GotoHolder).show(context) { !sortMode }
+                (holder as GotoHolder).show(context, downloadFailCount) { !sortMode }
             }
             TYPE_GOTO_FOLDERS -> {
                 // 文件夹数量取的是「全部文件夹」，不是搜索命中数：这一行是进独立页的入口，
@@ -787,8 +802,16 @@ class CacheListAdapter(
      */
     class GotoHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val textView: TextView = itemView.findViewById(R.id.text)
-        fun show(context: Context, clickEnabled: () -> Boolean = { true }) {
-            textView.text = UiText.of("下载列表")
+
+        /**
+         * @param failCount 失败任务数；大于 0 时把数字写进行文案（反馈 #468），
+         *   让用户不进页面也能看到"有几条坏了"。
+         */
+        fun show(context: Context, failCount: Int = 0, clickEnabled: () -> Boolean = { true }) {
+            textView.text = if (failCount > 0)
+                context.getString(R.string.text_cache_entry_fail, failCount)
+            else
+                UiText.of("下载列表")
             itemView.setOnClickListener {
                 if (clickEnabled()) context.startActivity(Intent(context, DownloadListActivity::class.java))
             }

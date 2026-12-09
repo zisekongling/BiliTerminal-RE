@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
+import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
@@ -38,6 +39,7 @@ import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheFolderResolver
 import com.RobinNotBad.BiliClient.util.CacheListOrderStore
+import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
@@ -356,6 +358,9 @@ open class LocalListActivity : InstanceActivity() {
     private lateinit var btnDrag: TextView
     private lateinit var btnSearch: TextView
     private lateinit var btnSearchClear: TextView
+
+    /** 底栏「本机」（反馈 #485）：进本机视频页。缓存页之外没人用这个 id，布局里默认 gone。 */
+    private lateinit var btnDeviceVideo: TextView
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -913,6 +918,20 @@ open class LocalListActivity : InstanceActivity() {
     private fun rootOf(video: LocalVideo): File =
         video.externalRoot?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: currentScanRoot()
 
+    /**
+     * 算一下下载列表里有几条失败 / 中断，写到「下载列表」入口行上（反馈 #468）。
+     *
+     * **必须在后台线程调用**（要读下载库）；本页的两个调用点都在扫盘的后台块里。
+     * 结果回到 UI 线程再交给适配器，适配器只刷那一行。
+     */
+    private fun refreshDownloadFailCount() {
+        val summary = DownloadFailSummary.count(DownloadService.getAll().orEmpty(), DownloadService.started)
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            adapter?.downloadFailCount = summary.failed
+        }
+    }
+
     @SuppressLint("NotifyDataSetChanged")
     private fun setupAdapter() {
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
@@ -948,6 +967,8 @@ open class LocalListActivity : InstanceActivity() {
         }
         // 列表后续会在后台原地重扫，交给 RecyclerView 的必须是本轮不可变快照。
         adapter!!.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+        // 首帧就把「下载列表」入口行上的失败数带上，别等第一次刷新才出现（反馈 #468）
+        refreshDownloadFailCount()
 
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1960,6 +1981,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag = findViewById(R.id.btnDrag)
         btnSearch = findViewById(R.id.btnSearch)
         btnSearchClear = findViewById(R.id.btnSearchClear)
+        btnDeviceVideo = findViewById(R.id.btnDeviceVideo)
 
         btnMultiSelect.setOnClickListener { enterSelectionMode() }
         btnMultiSelectAll.setOnClickListener { toggleSelectAllVisible() }
@@ -1970,6 +1992,10 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag.setOnClickListener { if (sortMode) exitSortMode() else enterSortMode() }
         btnSearch.setOnClickListener { showSearchDialog() }
         btnSearchClear.setOnClickListener { clearSearch() }
+        // 反馈 #485：从浏览器或别的应用下载的视频不在缓存目录里，这条路是它们唯一的入口
+        btnDeviceVideo.setOnClickListener {
+            startActivity(Intent(this, DeviceVideoListActivity::class.java))
+        }
     }
 
     /**
@@ -1977,7 +2003,8 @@ open class LocalListActivity : InstanceActivity() {
      *
      * - 多选态但已经没得勾了（比如在文件夹里删完最后一条）：先退出多选。
      * - 拖动模式：左边提示「长按条目拖动排序」，右边「拖动」变「完成」，其余按钮全藏，避免误触。
-     * - 没有任何可选项、也没在搜索：整条隐藏——否则「多选」是个点了没反应的死按钮。
+     * - 没有任何可选项、也没在搜索：只剩「本机」——缓存空着的时候，用户来这一页多半就是想看
+     *   本机视频（反馈 #485），整条藏掉等于把唯一出口堵了；只是别留「多选」那种点了没反应的死按钮。
      * - 搜索中即使 0 条也要显示：列表里只剩「没有匹配的缓存」，底部「清除」是唯一出口。
      * - 非多选：多选 / 排序 / 拖动 / 搜索 / 清除（只有搜索中才亮）同排；多选态把它们全藏起来，避免误触。
      */
@@ -1992,11 +2019,6 @@ open class LocalListActivity : InstanceActivity() {
             exitSortMode()
             return
         }
-        if (!canSelect && searchKeyword.isEmpty()) {
-            multiSelectBar.visibility = View.GONE
-            return
-        }
-
         // 从「整条藏起来」变回可见时先把高度还原：收回时被压成 0 的高度会留在 LayoutParams 上，
         // 不还原就是一条 0 高度、点不到的隐形条
         val wasHidden = multiSelectBar.visibility != View.VISIBLE
@@ -2018,6 +2040,7 @@ open class LocalListActivity : InstanceActivity() {
             btnDrag.text = getString(R.string.btn_cache_sort_done)
             btnSearch.visibility = View.GONE
             btnSearchClear.visibility = View.GONE
+            btnDeviceVideo.visibility = View.GONE
             return
         }
         if (!selectionMode) {
@@ -2032,6 +2055,8 @@ open class LocalListActivity : InstanceActivity() {
             btnDrag.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearch.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearchClear.visibility = if (searchKeyword.isNotEmpty()) View.VISIBLE else View.GONE
+            // 「本机」与缓存内容无关：一条缓存都没有时它才是唯一有用的入口（反馈 #485）
+            btnDeviceVideo.visibility = View.VISIBLE
             return
         }
 
@@ -2052,6 +2077,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag.visibility = View.GONE
         btnSearch.visibility = View.GONE
         btnSearchClear.visibility = View.GONE
+        btnDeviceVideo.visibility = View.GONE
         // 一条都没勾时「操作」压暗，点了也只会提示「先选几条吧~」（收藏夹多选的同款处理）
         btnMultiOperate.alpha = if (count == 0) 0.5f else 1f
     }
@@ -2570,6 +2596,8 @@ open class LocalListActivity : InstanceActivity() {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
             loadData()
+            // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
+            refreshDownloadFailCount()
 
             val currentFolder = adapter?.currentFolderName ?: ""
             // loadData 已经重读过未分类顺序；这里先交给适配器（磁盘上新增的缓存会被补到末尾），

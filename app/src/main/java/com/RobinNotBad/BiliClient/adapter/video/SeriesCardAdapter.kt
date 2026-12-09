@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.video.series.SeriesInfoActivity
 import com.RobinNotBad.BiliClient.model.Series
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 
 class SeriesCardAdapter(
     val context: Context,
@@ -19,7 +20,7 @@ class SeriesCardAdapter(
 ) : RecyclerView.Adapter<VideoCardHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VideoCardHolder {
-        val view = LayoutInflater.from(this.context).inflate(R.layout.cell_video_list, parent, false)
+        val view = VideoCardLayouts.inflateCard(LayoutInflater.from(this.context), parent)
         return VideoCardHolder(view)
     }
 

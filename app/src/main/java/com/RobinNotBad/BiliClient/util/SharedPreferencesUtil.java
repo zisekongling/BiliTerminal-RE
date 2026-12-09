@@ -75,6 +75,11 @@ public class SharedPreferencesUtil {
     public static final String BANGUMI_UPDATE_SNAPSHOT = "bangumi_update_snapshot";
     public static final String PRIVATE_MSG_UNREAD_BADGE_ENABLE = "private_msg_unread_badge_enable";
     public static final String PRIVATE_MSG_AUTO_READ_ENABLE = "private_msg_auto_read_enable";
+    /**
+     * 私信名字跑马灯（反馈 #490，默认开）。关掉后会话列表与聊天页的昵称回落省略号；
+     * 它只在这个前缀下起作用，仍受全局「文字跑马灯」（marquee_enable）总开关约束。
+     */
+    public static final String PRIVATE_MSG_NAME_MARQUEE = "private_msg_name_marquee";
     public static final String FOLLOW_GROUP_MODE = "follow_group_mode";
     public static final String NIGHT_REMINDER_ENABLE = "night_reminder_enable";
     public static final String SEARCH_DEFAULT_CONTENT_ENABLE = "search_default_content_enable";

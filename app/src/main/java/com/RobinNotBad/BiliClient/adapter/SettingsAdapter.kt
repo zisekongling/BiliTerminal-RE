@@ -114,6 +114,26 @@ class SettingsAdapter(
         }
     }
 
+    /**
+     * triple_input 行的附加参数：一行里三个输入框，各自对应一个 int 键（反馈 #480 的「界面边距」）。
+     *
+     * 与 [PairInputExtra] 同一套口径：Holder 只报「哪个框、改成了什么文本」，取值范围校验与
+     * 写盘交给 [save]；三个键来自 extra 而不是 SettingSection.id（id 只用于复用兜底比对）。
+     */
+    class TripleInputExtra(
+        val firstKey: String,
+        val secondKey: String,
+        val thirdKey: String,
+        val firstDefault: Int,
+        val secondDefault: Int,
+        val thirdDefault: Int,
+        val save: (Int, String) -> Unit
+    ) : Serializable {
+        companion object {
+            private const val serialVersionUID = 1L
+        }
+    }
+
     override fun getItemViewType(position: Int): Int {
         if (list.isEmpty() || position < 0 || position >= list.size) {
             return 0
@@ -133,6 +153,9 @@ class SettingsAdapter(
             )
             TYPE_PAIR_INPUT -> return PairInputHolder(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_pair_input, parent, false)
+            )
+            TYPE_TRIPLE_INPUT -> return TripleInputHolder(
+                LayoutInflater.from(this.context).inflate(R.layout.cell_setting_triple_input, parent, false)
             )
             TYPE_LIST_CHOOSE -> return ListChooseHolder(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_list_choose, parent, false)
@@ -188,6 +211,7 @@ class SettingsAdapter(
             is ChooseHolder -> holder.bind(settingSection)
             is InputHolder -> holder.bind(settingSection)
             is PairInputHolder -> holder.bind(settingSection)
+            is TripleInputHolder -> holder.bind(settingSection)
             is ListChooseHolder -> holder.bind(settingSection, position)
             is NavHolder -> holder.bind(settingSection)
             is ButtonHolder -> holder.bind(settingSection)
@@ -227,6 +251,9 @@ class SettingsAdapter(
         /** 一行两个输入框（pair_input）。合并的是「界面边距」那种 x / y 成对的设置，见 [PairInputExtra]。 */
         const val TYPE_PAIR_INPUT = 11
 
+        /** 一行三个输入框（triple_input）：反馈 #480 的「界面边距」横向 / 上 / 下三格，见 [TripleInputExtra]。 */
+        const val TYPE_TRIPLE_INPUT = 12
+
         /** list_choose 用 [ListChooseActivity] 选值时的请求码；承接结果的页面统一走 applyListChooseResult。 */
         const val REQUEST_CODE_LIST_CHOOSE = 1001
 
@@ -243,7 +270,8 @@ class SettingsAdapter(
             "divider" to TYPE_DIVIDER,
             "title" to TYPE_TITLE,
             "note" to TYPE_NOTE,
-            "pair_input" to TYPE_PAIR_INPUT
+            "pair_input" to TYPE_PAIR_INPUT,
+            "triple_input" to TYPE_TRIPLE_INPUT
         )
     }
 
@@ -526,6 +554,67 @@ class SettingsAdapter(
             // 两个键来自 extra 而不是 settingSection.id：一行管两个键，id 只用来做复用兜底比对。
             first.setText(SharedPreferencesUtil.getInt(extra.firstKey, extra.firstDefault).toString())
             second.setText(SharedPreferencesUtil.getInt(extra.secondKey, extra.secondDefault).toString())
+
+            boundId = settingSection.id
+            boundSection = settingSection
+        }
+    }
+
+    /**
+     * triple_input 行的 Holder：三个输入框各自绑一个 key，口径与 [PairInputHolder] 完全一致
+     * （监听器只在 init 装一次；灌值前先解绑，免得把「显示出来的当前值」当成用户输入报上去）。
+     */
+    class TripleInputHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val first: EditText = itemView.findViewById(R.id.setting_triple_first)
+        val second: EditText = itemView.findViewById(R.id.setting_triple_second)
+        val third: EditText = itemView.findViewById(R.id.setting_triple_third)
+        val name: TextView = itemView.findViewById(R.id.setting_triple_name)
+        val desc: TextView = itemView.findViewById(R.id.setting_triple_desc)
+
+        /** 当前绑定的设置项；`null` = 正在灌值，此时三个 watcher 都不上报。 */
+        private var boundSection: SettingSection? = null
+
+        /** 兜底（对齐 [ChooseHolder]）：万一被旧监听器串到别的行，宁可本次不报，也不写错键。 */
+        private var boundId: String? = null
+
+        private fun makeWatcher(which: Int) = object : TextWatcher {
+            override fun beforeTextChanged(charSequence: CharSequence, i: Int, i1: Int, i2: Int) {}
+            override fun onTextChanged(charSequence: CharSequence, i: Int, i1: Int, i2: Int) {}
+            override fun afterTextChanged(editable: Editable) {
+                val section = boundSection ?: return
+                if (boundId != section.id) return
+                val extra = section.extra as? TripleInputExtra ?: return
+                extra.save(which, editable.toString())
+            }
+        }
+
+        private val firstWatcher = makeWatcher(0)
+        private val secondWatcher = makeWatcher(1)
+        private val thirdWatcher = makeWatcher(2)
+
+        init {
+            first.addTextChangedListener(firstWatcher)
+            second.addTextChangedListener(secondWatcher)
+            third.addTextChangedListener(thirdWatcher)
+        }
+
+        fun bind(settingSection: SettingSection) {
+            if (SettingText.resolve(itemView.context, settingSection.desc).isNullOrEmpty())
+                desc.visibility = View.GONE
+            else {
+                desc.text = SettingText.resolve(itemView.context, settingSection.desc)
+                desc.visibility = View.VISIBLE
+            }
+            name.text = SettingText.resolve(itemView.context, settingSection.name)
+
+            // 先摘绑定再灌值：setText 会触发 watcher，不能让「显示出来的值」被当成用户输入报上去。
+            boundSection = null
+            boundId = null
+
+            val extra = settingSection.extra as? TripleInputExtra ?: return
+            first.setText(SharedPreferencesUtil.getInt(extra.firstKey, extra.firstDefault).toString())
+            second.setText(SharedPreferencesUtil.getInt(extra.secondKey, extra.secondDefault).toString())
+            third.setText(SharedPreferencesUtil.getInt(extra.thirdKey, extra.thirdDefault).toString())
 
             boundId = settingSection.id
             boundSection = settingSection

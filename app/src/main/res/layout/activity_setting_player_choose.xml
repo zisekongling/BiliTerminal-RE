@@ -36,7 +36,9 @@
             android:layout_marginEnd="8dp"
             android:layout_marginVertical="3dp"
             android:layout_alignParentRight="true"
-            android:layout_alignParentEnd="true" />
+            android:layout_alignParentEnd="true"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
     </RelativeLayout>
 
@@ -312,6 +314,34 @@
                     android:textAlignment="textEnd"
                     android:textSize="13sp"
                     android:visibility="visible"
+                    app:drawableEndCompat="@drawable/arrow_forward" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 声音输出（反馈 #460）：正常 / 仅蓝牙 / 完全静音，点击弹三档单选。
+                 结构与上面的「清晰度」卡一致：左侧标签 + 右侧当前档位摘要。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/audio_output_choose"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/desc_setting_audio_output_mode">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="35dp"
+                    android:layout_marginHorizontal="8dp"
+                    android:gravity="center_vertical"
+                    android:text="@string/setting_audio_output_mode"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/audio_output_tv"
+                    android:layout_width="match_parent"
+                    android:layout_height="35dp"
+                    android:layout_marginHorizontal="8dp"
+                    android:gravity="end|center_vertical"
+                    android:text="@string/audio_output_mode_normal"
+                    android:textAlignment="textEnd"
+                    android:textSize="13sp"
                     app:drawableEndCompat="@drawable/arrow_forward" />
             </com.google.android.material.card.MaterialCardView>
 

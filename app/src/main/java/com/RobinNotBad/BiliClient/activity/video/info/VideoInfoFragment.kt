@@ -51,6 +51,7 @@ import com.RobinNotBad.BiliClient.activity.video.collection.CollectionInfoActivi
 import com.RobinNotBad.BiliClient.adapter.user.UpListAdapter
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.BangumiApi
+import com.RobinNotBad.BiliClient.api.CoinActionError
 import com.RobinNotBad.BiliClient.api.DynamicApi
 import com.RobinNotBad.BiliClient.api.EmoteApi
 import com.RobinNotBad.BiliClient.api.HistoryApi
@@ -319,6 +320,10 @@ class VideoInfoFragment : BaseFragment() {
     @Volatile
     private var isTripleRequesting = false
 
+    /** 标记当前 videoInfo.stats 是否已在本次会话通过 archive/relation 刷新过，避免 LRU 旧缓存误导投币弹窗。 */
+    @Volatile
+    private var statsFresh = false
+
     companion object {
         @JvmStatic
         fun newInstance(aid: Long, bvid: String?): VideoInfoFragment {
@@ -382,6 +387,41 @@ class VideoInfoFragment : BaseFragment() {
         val ctx = activity ?: return
         // coin_label 是 initView 里的局部控件，投币成功要就地改它，只能先取出来传下去。
         val coinLabel = view?.findViewById<TextView>(R.id.coin_label) ?: return
+        if (!statsFresh) {
+            isCoinRequesting = true
+            CenterThreadPool.run {
+                try {
+                    val statsResult = LikeCoinFavApi.getVideoStats(info)
+                    isCoinRequesting = false
+                    if (statsResult.code == 0) {
+                        statsFresh = true
+                        TerminalContext.getInstance().refreshCachedVideo(info)
+                        runOnUiThread {
+                            if (!isAdded) return@runOnUiThread
+                            if (info.stats.coined > 0) ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                            if (info.stats.liked) ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
+                            if (info.stats.favoured) ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+                            openCoinAmountDialog(ctx, info, coinLabel)
+                        }
+                    } else {
+                        runOnUiThread {
+                            if (isAdded) MsgUtil.showMsg(UiText.of("暂时查不到这稿的投币状态，过一会儿再试"))
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (isAdded) MsgUtil.showMsg(UiText.of("暂时查不到这稿的投币状态，过一会儿再试"))
+                    }
+                } finally {
+                    isCoinRequesting = false
+                }
+            }
+            return
+        }
+        openCoinAmountDialog(ctx, info, coinLabel)
+    }
+
+    private fun openCoinAmountDialog(ctx: Context, info: VideoInfo, coinLabel: TextView) {
         val options = CoinAmountPolicy.options(info.stats.coin_limit, info.stats.coined)
         if (options.isEmpty()) {
             MsgUtil.showMsg(UiText.of("投币数量到达上限"))
@@ -434,19 +474,29 @@ class VideoInfoFragment : BaseFragment() {
                         info.stats.coined = info.stats.coined.coerceAtMost(info.stats.coin_limit)
                     }
                     info.stats.coin += count
+                    statsFresh = true
+                    TerminalContext.getInstance().refreshCachedVideo(info)
                     runOnUiThread {
+                        if (!isAdded) return@runOnUiThread
                         MsgUtil.showMsg(UiText.of("投币成功"))
                         coinLabel.text = StringUtil.toWan(info.stats.coin.toLong())
                         ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
                     }
-                } else if (isAdded) {
-                    var msg = UiText.of("投币失败：") + result
-                    if (result == -403) {
-                        msg = UiText.of("当前请求触发B站风控")
-                    } else if (result == 34002) {
-                        msg = UiText.of("不能给自己投币哦")
+                } else {
+                    val msg = CoinActionError.coinMessage(result) ?: ApiErrorText.opFailed(result)
+                    if (result == 34005) {
+                        // 34005 说明远端已投满：就地记满本地计数并点亮图标，避免下次再弹投币窗
+                        info.stats.coined = if (info.stats.coin_limit > 0) info.stats.coin_limit else CoinAmountPolicy.MAX_COIN
+                        statsFresh = true
+                        TerminalContext.getInstance().refreshCachedVideo(info)
+                        runOnUiThread {
+                            if (!isAdded) return@runOnUiThread
+                            ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                            MsgUtil.showMsg(msg)
+                        }
+                    } else if (isAdded) {
+                        MsgUtil.showMsg(msg)
                     }
-                    MsgUtil.showMsg(msg)
                 }
             } catch (e: Exception) {
                 MsgUtil.err(e)
@@ -952,15 +1002,24 @@ class VideoInfoFragment : BaseFragment() {
                         isTripleRequesting = true
                         CenterThreadPool.run {
                             try {
-                                val code = LikeCoinFavApi.triple(aid)
+                                val info = videoInfo ?: return@run
+                                val code = LikeCoinFavApi.triple(aid, info.stats)
                                 if (code == 0) {
+                                    statsFresh = true
+                                    TerminalContext.getInstance().refreshCachedVideo(info)
                                     runOnUiThread {
-                                        ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
-                                        ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
-                                        ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+                                        if (!isAdded) return@runOnUiThread
+                                        if (info.stats.coined > 0) ThemeTint.setActiveIcon(coin, R.drawable.icon_coin_1)
+                                        if (info.stats.liked) ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
+                                        if (info.stats.favoured) ThemeTint.setActiveIcon(fav, R.drawable.icon_fav_1)
+                                        likeLabel.text = StringUtil.toWan(info.stats.like.toLong())
+                                        coinLabel.text = StringUtil.toWan(info.stats.coin.toLong())
+                                        favLabel.text = StringUtil.toWan(info.stats.favorite.toLong())
+                                        MsgUtil.showMsg(UiText.of("三连成功"))
                                     }
-                                    MsgUtil.showMsg(UiText.of("三连成功"))
-                                } else MsgUtil.showMsg(UiText.fmt(UiText.of("三连失败，错误码：%1\$s"), code))
+                                } else if (isAdded) {
+                                    MsgUtil.showMsg(CoinActionError.tripleMessage(code) ?: ApiErrorText.opFailed(code))
+                                }
                             } catch (e: Exception) {
                                 MsgUtil.err(UiText.of("三连失败"), e)
                             } finally {

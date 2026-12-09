@@ -104,6 +104,10 @@ class SettingPrefActivity : RefreshListActivity() {
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
             add(SettingSection("switch", getString(R.string.setting_back_double_exit), SettingsKeys.BACK_DOUBLE_EXIT, getString(R.string.desc_back_double_exit), "false"))
             add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "false"))
+            // 默认值必须与消费方 OptionalFeatures.toySwipeBackDisabled() 一致（那边是 true）：
+            // 写 "false" 会显示「关」实际按「开」走，与「翻动时不加载图片」同款的坑。
+            add(SettingSection("switch", getString(R.string.setting_toy_no_swipe), SettingsKeys.TOY_NO_SWIPE,
+                getString(R.string.desc_toy_no_swipe), "true"))
             // 联动按键入口（26.12.08）：绑定逻辑在 util/KeyActionBinder，配置页单独一个列表页。
             // 这里只是跳转，行内不显示当前绑了几项——绑定的键名太长，塞进描述会把整行挤爆。
             add(SettingSection("nav", getString(R.string.setting_key_binding_name), "",

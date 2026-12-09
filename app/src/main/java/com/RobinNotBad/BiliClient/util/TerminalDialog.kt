@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.DialogSizing
 import com.RobinNotBad.BiliClient.util.view.MultiSelectGroup
 import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
+import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.MultiSelectModel
 import com.RobinNotBad.BiliClient.util.view.ToggleResult
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
@@ -71,7 +72,7 @@ import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
  * - 不要把按钮行加回菜单/单选：手表 300×300 表盘上纵向空间比一个「确定」值钱。
  *
  * 纯视图构造，无网络、不持有 Context 引用（Dialog 自己持有）。会**读**（不写）用户的两项界面
- * 设置：`SettingsKeys.PADDING_H/PADDING_V`（「界面边距」，与宿主页面同一套安全区，见
+ * 设置：`SettingsKeys.PADDING_H/PADDING_TOP/PADDING_BOTTOM`（「界面边距」三格，与宿主页面同一套安全区，见
  * [Sheet.prepareLayout]）。尺寸预算的算术在 `util/view/DialogSizing.kt`（纯函数，有 JVM 单测）
  * ——「低分辨率设备上弹窗显示不全」（26.10.20 用户反馈）的根因就在那几行。
  */
@@ -181,6 +182,61 @@ object TerminalDialog {
             row.root.setOnClickListener { onPick(sheet, index) }
         }
         sheet.paintSelection(checked.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
+        sheet.setHint(UiText.of("点空白处取消"))
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
+    /**
+     * 分组单选的一组规格：[header] 为不可点击的组头说明，[items] 为组内单选项，[checked] 为初始选中下标。
+     */
+    data class SingleChoiceGroup(
+        val header: CharSequence,
+        val items: List<String>,
+        val checked: Int = 0
+    )
+
+    /**
+     * 分组单选型：若干组「组头（[Sheet.addMessage]）+ 单选条目」，每组各自维护一个选中态。
+     *
+     * <p>用于空间投稿「排序 + 年份」合在一个弹窗里的场景：手表表盘放不下两个独立入口，
+     * 组头不可点击、次级灰，选中项走与 [singleChoice] 相同的「主色 + 加粗 + 右侧 ✓」。
+     * **不自动关闭**，由调用方在 [onPick] 里自行决定是否 dismiss。
+     */
+    fun singleGroupChoice(
+        context: Context,
+        title: String? = null,
+        groups: List<SingleChoiceGroup>,
+        onPick: (Sheet, groupIndex: Int, itemIndex: Int) -> Unit
+    ): AlertDialog {
+        val sheet = Sheet(context, title)
+        val groupRows = groups.map { group ->
+            if (group.header.isNotEmpty()) {
+                sheet.addMessage(group.header)
+            }
+            group.items.map { text -> sheet.addItem(text) {} }
+        }
+        fun paintGroup(groupIdx: Int, selectedIdx: Int) {
+            val rows = groupRows.getOrNull(groupIdx) ?: return
+            rows.forEachIndexed { index, row ->
+                val on = index == selectedIdx
+                row.text.setTextColor(if (on) sheet.primaryColor() else sheet.onSurfaceColor())
+                row.text.setTypeface(row.text.typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+                row.state.text = if (on) GLYPH_CHECK else ""
+            }
+        }
+        groups.forEachIndexed { groupIdx, group ->
+            val rows = groupRows[groupIdx]
+            rows.forEachIndexed { itemIdx, row ->
+                row.root.setOnClickListener {
+                    paintGroup(groupIdx, itemIdx)
+                    onPick(sheet, groupIdx, itemIdx)
+                }
+            }
+            if (rows.isNotEmpty()) {
+                paintGroup(groupIdx, group.checked.coerceIn(0, rows.size - 1))
+            }
+        }
         sheet.setHint(UiText.of("点空白处取消"))
         sheet.prepareLayout()
         return sheet.dialog
@@ -858,7 +914,11 @@ object TerminalDialog {
          * <p>高度预算也受益：[measureParts] 里量到的就是一行的高度，长标题不再吃掉列表的空间。
          */
         private fun applyTitleMarquee(view: TextView) {
-            if (!SharedPreferencesUtil.getBoolean(SettingsKeys.DIALOG_TITLE_MARQUEE, true)) return
+            val allow = PowerSavePolicy.allowMarquee(
+                SharedPreferencesUtil.getBoolean(SettingsKeys.DIALOG_TITLE_MARQUEE, true),
+                PowerSaveManager.isEnabled()
+            )
+            if (!allow) return
             view.maxLines = 1
             view.ellipsize = TextUtils.TruncateAt.MARQUEE
             view.marqueeRepeatLimit = -1
@@ -938,11 +998,14 @@ object TerminalDialog {
             // 建晚了就会拿旧形态（两行 vs 一行）的高度去算预算。
             renderButtons()
             val screen = physicalScreenSizePx(dialog.context)
+            // 「界面边距」三格（横向 / 上 / 下，反馈 #480 起）：弹窗与它后面那层页面共用同一套安全区
+            val padding = PaddingSettings.readPercents()
             val frame = DialogSizing.available(
                 screen[0],
                 screen[1],
-                SharedPreferencesUtil.getInt(SettingsKeys.PADDING_H, 0),
-                SharedPreferencesUtil.getInt(SettingsKeys.PADDING_V, 0)
+                padding.h,
+                padding.top,
+                padding.bottom
             )
             // 圆屏适配打开时再收一次：0.9 × 0.94 的框在圆形表盘上四角落在圆外，
             // 条目越多、弹窗越高，被表盘切掉的越多（见 DialogSizing.roundBox）。

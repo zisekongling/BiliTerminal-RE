@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerActivity
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.PlaybackWakeLock
 import com.RobinNotBad.BiliClient.util.PlaybackWakeLockPolicy
 import java.lang.ref.WeakReference
@@ -281,9 +282,13 @@ class PlaybackService : Service() {
         // （系统重建、通知栏按钮、弱引用重挂），所以这里再进一次，保证每次启动都以"已在前台"收尾
         // （重复 startForeground 无害）。26.11.17 起启动不再记「5 秒义务」，这条失败分支里
         // stopSelf() 只是放弃保活，不再崩进程。
+        //
+        // START_STICKY（控制台反馈 #476）：服务被系统回收后由系统重建一次，哪怕重建时播放页
+        // 已经不在了也无害——重建时 player() 为 null，一秒内 tick 就会自己 stopSelf()。
+        // 收益有限（真正被 ROM 整进程掐掉时重建也回不来），但成本只是一次空转，值得试。
         if (!enterForeground()) {
             stopSelf()
-            return START_NOT_STICKY
+            return START_STICKY
         }
 
         // 进场前就收到过 stop()：义务已经兑现，现在可以安全收尾了。
@@ -291,7 +296,7 @@ class PlaybackService : Service() {
         if (stopPending) {
             stopPending = false
             stopSelf()
-            return START_NOT_STICKY
+            return START_STICKY
         }
 
         // 定时器必须等进了前台再开：它 1 秒后就会尝试 stopSelf()，
@@ -306,7 +311,7 @@ class PlaybackService : Service() {
                 stopSelf()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -322,6 +327,8 @@ class PlaybackService : Service() {
         // 服务工作期间持着 CPU 锁（反馈 #305）：这里是所有收尾路径的汇合点
         // （播放页没了 / 通知栏关闭 / 划掉任务 / 进前台失败 stopSelf），必须放掉。
         PlaybackWakeLock.release()
+        // 服务正常收尾：清掉活命标记，免得下次回到播放页把它误报成「被系统中断」
+        PlaybackKeepAliveGuide.clearAliveMarker()
         playerRef = null
         // 复位进程级状态：服务已销毁，下一次 start() 从零开始
         foregrounded = false
@@ -446,6 +453,9 @@ class PlaybackService : Service() {
                             cancel()
                         } else {
                             syncWakeLock(a)
+                            // 活命标记（控制台反馈 #476）：在播就记时间戳，不在播就清掉。
+                            // 进程被掐时来不及清，这个残留就是「上次被中断」的判据。
+                            PlaybackKeepAliveGuide.markAlive(a.serviceIsPlaying())
                             // 内容没变就不重发：播放中大部分 tick 的指纹相同，每跳过一次就省一次
                             // binder 调用与一次完整通知重建（26.11.27，见 NOTICE_POSITION_BUCKET_MS）
                             val snapshot = noticeSnapshot(a)

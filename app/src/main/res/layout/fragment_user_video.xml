@@ -94,6 +94,23 @@
                 app:layout_constraintTop_toTopOf="@+id/keywordInput" />
 
         </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 选定具体年份时展示的 30dp 筛选 chip（默认隐藏；点击直接回全部年份，不重拉列表） -->
+        <TextView
+            android:id="@+id/yearChip"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginStart="@dimen/activity_padding_horizontal"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="2dp"
+            android:background="@drawable/background_searchbar"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:layout_scrollFlags="scroll|snap" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <!-- 列表区：交给 CoordinatorLayout 跟随 AppBar 一起滚 -->

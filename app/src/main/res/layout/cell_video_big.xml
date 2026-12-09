@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    视频卡片「大图」样式（反馈 #481）：封面满宽 16:9、标题在封面下方、播放数·UP 名再下一行。
+    用户要求「首页改成小米手环 9 Pro 那样：上面大图、底下标题」。
+
+    **id 必须与 cell_video_list.xml 逐字一致**（cardView / img_cover / text_title / text_viewcount /
+    text_upname / text_duration / extra_text）：adapter/video/VideoCardHolder 按 id findViewById，
+    这些 id 是跨包事实协议。两份布局的差异只在排布，不在控件集合。
+-->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardView"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical">
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/card_padding"
+        android:paddingVertical="8dp">
+
+        <!-- 封面满宽 + 固定 16:9：高度由比例算出来，列表滚动时不会因每张图自身比例而抖动 -->
+        <ImageView
+            android:id="@+id/img_cover"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:scaleType="centerCrop"
+            android:src="@mipmap/placeholder"
+            app:layout_constraintDimensionRatio="H,16:9"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <!-- 时长角标：贴封面右下角，默认隐藏，显隐由 VideoCardHolder.showVideoCard 决定 -->
+        <TextView
+            android:id="@+id/text_duration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="3dp"
+            android:layout_marginBottom="3dp"
+            android:background="@drawable/bg_cover_duration"
+            android:includeFontPadding="false"
+            android:paddingHorizontal="3dp"
+            android:paddingVertical="1dp"
+            android:textColor="@android:color/white"
+            android:textSize="9sp"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@id/img_cover"
+            app:layout_constraintEnd_toEndOf="@id/img_cover" />
+
+        <!-- 字号必须显式写：主题的 textViewStyle 带 textSize，会压过 textAppearance 自带的字号（同 cell_video_list.xml） -->
+        <TextView
+            android:id="@+id/text_title"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/text_cellsettingtitle_01"
+            android:textSize="?attr/reBiliTextSizeCardTitle"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/img_cover" />
+
+        <LinearLayout
+            android:id="@+id/extra_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:alpha="?attr/reBiliCardMetaAlpha"
+            android:orientation="horizontal"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/text_title">
+
+            <TextView
+                android:id="@+id/text_viewcount"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:text="@string/text_cellvideolist_01"
+                app:drawableStartCompat="@drawable/icon_play_12" />
+
+            <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+                android:id="@+id/text_upname"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:singleLine="true"
+                android:text="@string/text_celluplist_01"
+                app:drawableStartCompat="@drawable/icon_person" />
+
+        </LinearLayout>
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</com.google.android.material.card.MaterialCardView>

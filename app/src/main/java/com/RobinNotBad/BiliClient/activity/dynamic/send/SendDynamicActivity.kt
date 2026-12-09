@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.model.Dynamic
 import com.RobinNotBad.BiliClient.model.RepostCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.model.VoteDraft
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -179,7 +180,7 @@ class SendDynamicActivity : BaseActivity() {
                 val holder = DynamicHolder(childCard, this, false)
                 holder.showDynamic(this, forward, false)
             } else if (video != null) {
-                val holder = VideoCardHolder(LayoutInflater.from(this).inflate(R.layout.cell_video_list, extraCard))
+                val holder = VideoCardHolder(VideoCardLayouts.inflateCard(LayoutInflater.from(this), extraCard, true))
                 holder.showVideoCard(video.toCard(), this)
             } else if (repost != null) {
                 bindRepostCard(repost!!, extraCard)

@@ -508,4 +508,46 @@ class DeepLinkRouteTest {
             DeepLinkRoute.resolve("bilibili://browser?url=https%3A%2F%2Fexample.com%2Fa")
         )
     }
+
+    // ---------------- 动态（反馈 #478：t.bilibili.com 与 /dynamic/ 直链） ----------------
+
+    @Test
+    fun resolve_dynamicFromTSubdomain() {
+        // t.bilibili.com 是动态的分享短域名，路径只有一段 id
+        assertEquals(
+            DeepLinkRoute.Target.Dynamic(123456L),
+            DeepLinkRoute.resolve("https://t.bilibili.com/123456")
+        )
+        // 分享卡上的链接常带查询串与末尾斜杠，也要认
+        assertEquals(
+            DeepLinkRoute.Target.Dynamic(123456L),
+            DeepLinkRoute.resolve("https://t.bilibili.com/123456/?share_medium=android")
+        )
+    }
+
+    @Test
+    fun resolve_dynamicFromMainSitePath() {
+        assertEquals(
+            DeepLinkRoute.Target.Dynamic(123456L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/dynamic/123456")
+        )
+        // 移动站由 resolveWeb 的 else 分支转到 resolveMainSitePath，/mobile/ 前缀在那边剥掉
+        assertEquals(
+            DeepLinkRoute.Target.Dynamic(123456L),
+            DeepLinkRoute.resolve("https://m.bilibili.com/dynamic/123456")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Dynamic(123456L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/mobile/dynamic/123456")
+        )
+    }
+
+    @Test
+    fun resolve_dynamicNegative() {
+        // 没有 id、id 不是纯数字都不是动态：宁可提示「无法识别」，也别打开一个空页面
+        assertNull(DeepLinkRoute.resolve("https://t.bilibili.com/"))
+        assertNull(DeepLinkRoute.resolve("https://t.bilibili.com/abc"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/dynamic/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/dynamic/abc"))
+    }
 }

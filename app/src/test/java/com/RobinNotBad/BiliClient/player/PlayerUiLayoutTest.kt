@@ -569,4 +569,64 @@ class PlayerUiLayoutTest {
             matched!!.getAttributeNS(appNs, "srcCompat")
         )
     }
+
+    // ==================== 容量（反馈 #453） ====================
+
+    @Test
+    fun `capacity follows the available size`() {
+        // 一格 56dp 时：215dp 放得下 3 格、300dp 放得下 5 格（硬上限）、60dp 只放得下 1 格
+        assertEquals(3, layout.capacityFor(PlayerUiLayout.Region.LEFT, 215f, 56f))
+        assertEquals(5, layout.capacityFor(PlayerUiLayout.Region.LEFT, 300f, 56f))
+        assertEquals(1, layout.capacityFor(PlayerUiLayout.Region.LEFT, 60f, 56f))
+    }
+
+    @Test
+    fun `capacity clamps to the hard limit`() {
+        // 大屏上算出来再多也不能超过硬上限（否则脏缓存能把 5 格变 50 格）
+        assertEquals(
+            PlayerUiLayout.Region.LEFT.capacity,
+            layout.capacityFor(PlayerUiLayout.Region.LEFT, 4000f, 28f)
+        )
+        // 算出来放不下任何一格时仍保留 1 格，别让整列消失
+        assertEquals(1, layout.capacityFor(PlayerUiLayout.Region.RIGHT, 0f, 28f))
+        assertEquals(1, layout.capacityFor(PlayerUiLayout.Region.RIGHT, -50f, 28f))
+    }
+
+    @Test
+    fun `unknown cell size falls back to the hard limit`() {
+        // 没量到格子尺寸（0 或负数）＝不知道可用尺寸，按改动前的行为保留硬上限
+        assertEquals(
+            PlayerUiLayout.Region.BOTTOM_LEFT.capacity,
+            layout.capacityFor(PlayerUiLayout.Region.BOTTOM_LEFT, 200f, 0f)
+        )
+        assertEquals(
+            PlayerUiLayout.Region.BOTTOM_RIGHT.capacity,
+            layout.capacityFor(PlayerUiLayout.Region.BOTTOM_RIGHT, 200f, -8f)
+        )
+    }
+
+    @Test
+    fun `effective capacity reads the cache and falls back to three`() {
+        // 缓存里有值就按它（仍夹在 1..硬上限）
+        assertEquals(4, layout.effectiveCapacity(PlayerUiLayout.Region.LEFT, 4))
+        // 没量到（0 / 负数）时回落 3 格——手表上左右两列通常只放得下 3 格
+        assertEquals(3, layout.effectiveCapacity(PlayerUiLayout.Region.LEFT, 0))
+        assertEquals(3, layout.effectiveCapacity(PlayerUiLayout.Region.RIGHT, -1))
+        // 缓存里留着旧版本写在更大屏幕上的值时夹回硬上限
+        assertEquals(
+            PlayerUiLayout.Region.BOTTOM_LEFT.capacity,
+            layout.effectiveCapacity(PlayerUiLayout.Region.BOTTOM_LEFT, 99)
+        )
+        // 底部区硬上限本来就是 3，回落值与它相同
+        assertEquals(3, layout.effectiveCapacity(PlayerUiLayout.Region.BOTTOM_RIGHT, 0))
+    }
+
+    @Test
+    fun `capacity cache key is stable per region`() {
+        // 键名是播放页与设置页之间的约定（player_ui_cap_<region>），改名会让设置页永远读到回落值
+        assertEquals("player_ui_cap_left", layout.capacityCacheKey(PlayerUiLayout.Region.LEFT))
+        assertEquals("player_ui_cap_right", layout.capacityCacheKey(PlayerUiLayout.Region.RIGHT))
+        assertEquals("player_ui_cap_bottom_left", layout.capacityCacheKey(PlayerUiLayout.Region.BOTTOM_LEFT))
+        assertEquals("player_ui_cap_bottom_right", layout.capacityCacheKey(PlayerUiLayout.Region.BOTTOM_RIGHT))
+    }
 }

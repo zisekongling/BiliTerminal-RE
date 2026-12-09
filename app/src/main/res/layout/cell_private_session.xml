@@ -40,36 +40,22 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <!-- 昵称与时间同一行：时间贴右、singleLine，长昵称让位给时间（昵称本身已经是 ellipsize=end）。
-                 时间默认 GONE，会话没有 session_ts 时保持隐藏（见 PrivateMsgSessionsAdapter）。 -->
-            <LinearLayout
+            <!-- 名字独占一行（反馈 #490「私信页名字凭空消失」）：原先名字与时间挤在同一行，
+                 时间在最坏情况下是跨年格式 yyyy-MM-dd HH:mm，圆屏上（左右各留 18% 屏宽）
+                 会把 weight=1 的名字压成 0 宽——用户看到的就是「名字没了」。
+                 现在名字满宽一行、时间挪到下面预览那一行的右端（见下）。
+                 名字用跑马灯：长名字自动滚，关掉「私信名字跑马灯」时回落省略号
+                 （由 PrivateMsgSessionsAdapter 绑定时按当前开关决定）。 -->
+            <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+                android:id="@+id/userName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/userName"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:singleLine="true"
-                    android:textColor="?android:attr/textColorPrimary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/sessionTime"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:alpha="0.6"
-                    android:maxLines="1"
-                    android:textSize="10sp"
-                    android:visibility="gone" />
-
-            </LinearLayout>
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <!-- 最后一条消息的预览与未读角标同一行（反馈 #397）：预览是 weight=1 的那一个，
                  名字再长也只是把预览省略掉，压不到右端这一列的角标。
@@ -90,6 +76,18 @@
                     android:ellipsize="end"
                     android:singleLine="true"
                     android:textSize="12sp" />
+
+                <!-- 时间挪到这一行（反馈 #490）：名字那一行腾出来给名字用，时间与未读角标
+                     在同一行里各占一列，预览段让位。没有 session_ts 时保持 GONE、不占位。 -->
+                <TextView
+                    android:id="@+id/sessionTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:alpha="0.6"
+                    android:maxLines="1"
+                    android:textSize="10sp"
+                    android:visibility="gone" />
 
                 <!-- 未读角标：固定在条目右端一列，与昵称、时间互不重叠；没有未读时 GONE，不占位。
                      文案由适配器从 strings.xml 取，这里不写 android:text（布局里不许写死中文）。 -->

@@ -57,6 +57,10 @@ public class DanmakuView extends View implements IDanmakuView, IDanmakuViewContr
 
     private boolean mEnableDanmakuDrwaingCache = true;
 
+    private long mFrameUpdateRateMs = 0L;
+
+    private int mMaxDrawingCacheSize = 0;
+
     private OnDanmakuClickListener mOnDanmakuClickListener;
 
     private DanmakuTouchHelper mTouchHelper;
@@ -208,8 +212,15 @@ public class DanmakuView extends View implements IDanmakuView, IDanmakuViewContr
     }
 
     private void prepare() {
-        if (handler == null)
+        if (handler == null) {
             handler = new DrawHandler(getLooper(mDrawingThreadType), this, mDanmakuVisible);
+            if (mFrameUpdateRateMs > 0L) {
+                handler.setFrameUpdateRate(mFrameUpdateRateMs);
+            }
+            if (mMaxDrawingCacheSize > 0) {
+                handler.setMaxCacheSize(mMaxDrawingCacheSize);
+            }
+        }
     }
 
     @Override
@@ -466,6 +477,22 @@ public class DanmakuView extends View implements IDanmakuView, IDanmakuViewContr
     @Override
     public boolean isDanmakuDrawingCacheEnabled() {
         return mEnableDanmakuDrwaingCache;
+    }
+
+    @Override
+    public void setFrameUpdateRate(long frameIntervalMs) {
+        mFrameUpdateRateMs = frameIntervalMs;
+        if (handler != null) {
+            handler.setFrameUpdateRate(frameIntervalMs);
+        }
+    }
+
+    @Override
+    public void setMaxDrawingCacheSize(int maxBytes) {
+        mMaxDrawingCacheSize = maxBytes;
+        if (handler != null) {
+            handler.setMaxCacheSize(maxBytes);
+        }
     }
 
     @Override

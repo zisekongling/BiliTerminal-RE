@@ -199,6 +199,9 @@ object PerformanceManager {
         highPerformanceMode = enabled
         userSetHighPerf = true
         SharedPreferencesUtil.putBoolean(KEY_HIGH_PERFORMANCE_MODE, enabled)
+        if (enabled) {
+            PowerSaveManager.clearFromHighPerf()
+        }
         applyPerformanceSettings()
         Logu.i("PerformanceManager", "高性能模式: $enabled")
     }

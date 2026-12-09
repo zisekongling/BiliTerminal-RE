@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M3 开关圆点里那个对勾的底色（反馈 #461），走主题角色：选中与轨道同色，
+     于是对勾是「挖」出来的；未选中态对勾本身不画，颜色只在过渡里出现。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="?attr/colorOutlineVariant" />
+    <item android:state_checked="true" android:color="?attr/colorPrimaryContainer" />
+    <item android:color="?attr/colorOutline" />
+</selector>

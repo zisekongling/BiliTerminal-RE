@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
+import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -20,6 +21,7 @@ import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
+import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
@@ -39,6 +41,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.FontStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
@@ -52,13 +55,16 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
 import com.RobinNotBad.BiliClient.util.FontDownloader
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TranslatePrefs
@@ -67,6 +73,7 @@ import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
+import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import java.io.File
 
@@ -118,6 +125,23 @@ const val GROUP_RECOMMEND_BLOCK = "recommend_block"
 const val GROUP_TRANSLATE = "translate"
 
 /**
+ * 「推荐屏蔽词」子页的 group_type 取值（反馈 #467）。
+ *
+ * <p>与「屏蔽的作者」同构：名单存在本地（[com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore]），
+ * 入口也在「高级与实验 → 推荐」里，做成**本页的另一个 group_type**——这一页只有「加一个词」与
+ * 「点一行删一个词」两种行，没有任何自定义交互，不值得独立 Activity 与清单注册。
+ */
+const val GROUP_RECOMMEND_KEYWORDS = "recommend_keywords"
+
+/**
+ * 开关行重建的延迟（反馈 #447）。
+ *
+ * <p>M3 开关轨道/圆点过渡的量级在 200ms 上下，留到 280ms 兜住最长一档，
+ * 又短到用户察觉不出「点了没反应」。
+ */
+private const val SWITCH_ANIM_REBUILD_DELAY_MS = 280L
+
+/**
  * 分组设置页：统一使用声明式 SettingSection 列表 + SettingsAdapter 渲染。
  * 各分组的设置项全部以数据驱动，与详情页/评论区/偏好等设置页共用同一套渲染体系。
  */
@@ -126,6 +150,9 @@ class SettingGroupActivity : RefreshListActivity() {
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
     private val sections = ArrayList<SettingSection>()
+
+    /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
+    private var pendingRecreate = false
 
     /**
      * 自定义字体：从内置文件管理器挑一个字体文件。
@@ -183,6 +210,17 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
+    /**
+     * 开屏文字编辑（反馈 #471）。借用写评论页当编辑器：那里有「换行」卡、多行输入与确认按钮，
+     * 而设置页的行内输入框在手表上既敲不出换行、也没有「确定」这个动作。
+     * 回来只需刷新这一行的摘要（描述里的当前文案）。
+     */
+    private val splashTextLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        rebuild(AppearanceTree.GROUP_DETAILS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -222,6 +260,7 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_BANGUMI -> buildBangumiGroup()
             GROUP_RECOMMEND_BLOCK -> buildBlockedAuthorsGroup()
             GROUP_TRANSLATE -> buildTranslateGroup()
+            GROUP_RECOMMEND_KEYWORDS -> buildBlockedKeywordsGroup()
             "content" -> buildContentGroup()
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
@@ -429,6 +468,14 @@ class SettingGroupActivity : RefreshListActivity() {
                     }
                 )
             )
+            AppearanceTree.Kind.TRIPLE_INT -> sections.add(
+                SettingSection(
+                    "triple_input", name, node.key, desc ?: "", "0",
+                    SettingsAdapter.TripleInputExtra(
+                        node.key, node.key2, node.key3, 0, 0, 0
+                    ) { which, raw -> onTripleInput(node, which, raw) }
+                )
+            )
             AppearanceTree.Kind.NAV -> nav(node.icon, name, desc ?: "") { onNavEffect(node) }
             AppearanceTree.Kind.BUTTON -> button(name) { onButtonEffect(node) }
         }
@@ -441,6 +488,14 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
             getString(R.string.appearance_background_current_on)
         else getString(R.string.appearance_background_current_off)
+        // 开屏文字这一行不再显示固定的说明，而是「当前文案」压成一行（换行显示为 ⏎），
+        // 用户点进去之前就能确认自己上次写了什么（反馈 #471）
+        AppearanceTree.DynDesc.SPLASH_TEXT -> SplashTextPolicy.displayLine(
+            SharedPreferencesUtil.getString(
+                SettingsKeys.SPLASH_TEXT,
+                getString(R.string.setting_splash_text_default)
+            )
+        )
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
     }
 
@@ -468,6 +523,8 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.Options.MENU_STYLE -> MenuStyle.DISPLAY_NAMES to MenuStyle.VALUES
         AppearanceTree.Options.CORNER -> CornerStyle.DISPLAY_NAMES to CornerStyle.VALUES
         AppearanceTree.Options.CARD_STROKE -> CardStrokeStyle.DISPLAY_NAMES to CardStrokeStyle.VALUES
+        AppearanceTree.Options.TEXT_SPACING -> TextLineSpacing.DISPLAY_NAMES to TextLineSpacing.VALUES
+        AppearanceTree.Options.CARD_STYLE -> CardStyle.DISPLAY_NAMES to CardStyle.VALUES
         AppearanceTree.Options.AMBIENT_SOURCE ->
             resources.getStringArray(R.array.ambient_glow_source_names).toList() to AmbientGlow.SOURCE_VALUES
         AppearanceTree.Options.GLASS_PRESET -> GlassPreset.DISPLAY_NAMES to GlassPreset.VALUES
@@ -486,16 +543,37 @@ class SettingGroupActivity : RefreshListActivity() {
 
     // ---- 节点副作用：落盘由 SettingsAdapter / applyListChooseResult 负责，这里只做联动 ----
 
+    /**
+     * 开关行专用重建（反馈 #447）。
+     *
+     * `recreate()` 会销毁整棵视图树，连 M3 开关自己那 200ms 上下的轨道/圆点过渡一起吞掉，
+     * 用户看到的就是「瞬开瞬关 + 一个白色刷新圈」。推迟到过渡播完再重建。
+     *
+     * 连点保护写在 [pendingRecreate] 上而不是 `removeCallbacks`：两个开关在 280ms 内各点一下时，
+     * 应当只重建一次、按第二次的值渲染；撤销前一次反而会让第一次的重建彻底丢掉。
+     */
+    private fun recreateAfterSwitchAnim() {
+        if (pendingRecreate) return
+        pendingRecreate = true
+        window.decorView.postDelayed({
+            pendingRecreate = false
+            if (!isFinishing && !isDestroyed) {
+                Logu.d("settings", "recreate after switch anim")
+                recreate()
+            }
+        }, SWITCH_ANIM_REBUILD_DELAY_MS)
+    }
+
     private fun onSwitchEffect(node: AppearanceTree.Node, checked: Boolean) {
         when (node.effect) {
             // 开关本身已由 SettingsAdapter 落盘；再走一次门面是为了递增外观版本号，让返回栈里的页面一起重建
             AppearanceTree.Effect.AMBIENT_GLOW -> {
                 AppearanceManager.setAmbientGlow(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             AppearanceTree.Effect.GLASS -> {
                 AppearanceManager.setGlassComponents(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
@@ -540,6 +618,15 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.CARD_STROKE -> if (oldValue != newValue) {
                 AppearanceManager.setCardStroke(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.TEXT_SPACING -> if (oldValue != newValue) {
+                AppearanceManager.setTextLineSpacing(newValue)
+                recreate()
+            }
+            AppearanceTree.Effect.CARD_STYLE -> if (oldValue != newValue) {
+                // 卡片布局在条目 inflate 时决定，改完必须重建页面；其它已创建的列表靠外观版本号在 onResume 重建
+                AppearanceManager.setVideoCardStyle(newValue)
                 recreate()
             }
             AppearanceTree.Effect.AMBIENT_GLOW_SOURCE -> if (oldValue != newValue) {
@@ -588,10 +675,39 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /** 边距一行两个输入框：which=0 横向、1 纵向。超过 30 不保存（与旧实现一致，另挡掉负数）。 */
+    /**
+     * 启动开屏文字编辑器（反馈 #471）。
+     *
+     * 这一页只是本地编辑器：不请求接口、不读登录态（[WriteReplyActivity] 的登录闸门给这个模式让路），
+     * 确定后由它自己把文字写进 [SettingsKeys.SPLASH_TEXT]，回来重画这一行。
+     */
+    private fun launchSplashTextEditor() {
+        splashTextLauncher.launch(
+            Intent(this, WriteReplyActivity::class.java)
+                .putExtra(WriteReplyActivity.EXTRA_SPLASH_TEXT, true)
+        )
+    }
+
     private fun onPairInput(node: AppearanceTree.Node, which: Int, raw: String) {
         val value = raw.toIntOrNull() ?: return
         if (value !in 0..30) return
         SharedPreferencesUtil.putInt(if (which == 0) node.key else node.key2, value)
+    }
+
+    /**
+     * 「界面边距」一行三个输入框（反馈 #480）：which=0 横向、1 上边距、2 下边距。
+     *
+     * 与 [onPairInput] 同一套门槛：超过 30 不保存（另挡掉负数与解析失败），三格各写各的键。
+     */
+    private fun onTripleInput(node: AppearanceTree.Node, which: Int, raw: String) {
+        val value = raw.toIntOrNull() ?: return
+        if (value !in 0..30) return
+        val key = when (which) {
+            0 -> node.key
+            1 -> node.key2
+            else -> node.key3
+        }
+        SharedPreferencesUtil.putInt(key, value)
     }
 
     private fun onNavEffect(node: AppearanceTree.Node) {
@@ -605,6 +721,8 @@ class SettingGroupActivity : RefreshListActivity() {
                     putExtra("group_title", getString(node.title))
                 }
             )
+            // 开屏文字改走写评论页那套编辑器（能换行、有确定），见 launchSplashTextEditor
+            AppearanceTree.Effect.SPLASH_TEXT -> launchSplashTextEditor()
             else -> Unit
         }
     }
@@ -622,7 +740,8 @@ class SettingGroupActivity : RefreshListActivity() {
     /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
         SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
@@ -641,11 +760,15 @@ class SettingGroupActivity : RefreshListActivity() {
      * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
      * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
      * 的一半来源。
+     *
+     * 配套边距（反馈 #480 起三格）：横向 5、上边距 3、下边距 0。下边距刻意留 0——圆屏开关
+     * 自己已经让出底部 3%（ROUND_EXTRA_BOTTOM_RATIO），再叠一个 3 就是重复算一次。
      */
     private fun applyRoundMode(enabled: Boolean) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
-        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_V, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
+        SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
     }
 
     /**
@@ -947,6 +1070,8 @@ class SettingGroupActivity : RefreshListActivity() {
                 getString(R.string.battery_low_percent_30)
             ),
             listOf("5", "10", "15", "20", "30"))
+        switch("缓存失败提示", getString(R.string.desc_download_fail_notify),
+            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
     }
 
     /**
@@ -1067,11 +1192,41 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { startActivity(FileBrowserActivity.browse(this)) }
         // 这里显示「用户配置/按 API 分档的默认目录」，不是运行时降级目录：降级时设置页
         // 不该预填一个临时的应用专属路径，否则用户会以为自己配置的路径被覆盖了。
-        input("缓存路径", getString(R.string.setting_lab_path_video), SettingsKeys.SAVE_PATH_VIDEO, "input_string", FileUtil.getConfiguredVideoDownloadPath().toString())
+        // 反馈 #450：路径被改坏之后，设置页只显示那串坏路径，用户无从知道默认应该是什么，
+        // 只能在文件管理器里一个个试。这里把「本机默认」按当前 API 现算出来写在描述里，
+        // 与输入框里的实际值并列展示。
+        input(
+            "缓存路径",
+            getString(R.string.setting_lab_path_video) + "\n" +
+                getString(R.string.setting_lab_path_default, FileUtil.getDefaultVideoDownloadPath().toString()),
+            SettingsKeys.SAVE_PATH_VIDEO,
+            "input_string",
+            FileUtil.getConfiguredVideoDownloadPath().toString()
+        )
         // 图片默认目录在 Android 10+ 是应用专属（安全审计 P2-2：公共 Pictures/ 要全盘权限，
         // 手表 ROM 往往又打不开授权页），下载完成会经 MediaStore 发布进相册；
         // 这里展示的是「配置/默认」，用户手动改成公共目录时仍可走下面的授权页。
-        input("图片下载路径", getString(R.string.setting_lab_path_pictures), SettingsKeys.SAVE_PATH_PICTURES, "input_string", FileUtil.getConfiguredPictureDownloadPath().toString())
+        input(
+            "图片下载路径",
+            getString(R.string.setting_lab_path_pictures) + "\n" +
+                getString(R.string.setting_lab_path_default, FileUtil.getDefaultPictureDownloadPath().toString()),
+            SettingsKeys.SAVE_PATH_PICTURES,
+            "input_string",
+            FileUtil.getConfiguredPictureDownloadPath().toString()
+        )
+        // 一键写回默认值（反馈 #450）。写的是「默认路径字符串」而不是删键：删键后输入框会读到
+        // 空串、显示成一片空白，看起来比坏路径更让人心慌。
+        // 同时清掉 save_path_video_active 这条「上次实际用的根」记录，否则下次启动会认为
+        // 进程还在降级目录里、去搬文件。
+        button(getString(R.string.setting_reset_storage_path)) {
+            val videoDefault = FileUtil.getDefaultVideoDownloadPath().toString()
+            val pictureDefault = FileUtil.getDefaultPictureDownloadPath().toString()
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO, videoDefault)
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_PICTURES, pictureDefault)
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "")
+            MsgUtil.showMsgLong(getString(R.string.msg_reset_storage_path, videoDefault, pictureDefault))
+            refresh()
+        }
         // 公共目录在 Android 11+ 需要「所有文件访问」权限；手机一般能直达授权页，
         // 手表 ROM 往往没有该页面（issue #42），打不开时会提示，而下载链路已能自动降级。
         nav(
@@ -1099,6 +1254,22 @@ class SettingGroupActivity : RefreshListActivity() {
                     else R.string.msg_settinggroupactivity_008
                 )
             )
+            if (isChecked) recyclerView.post { rebuild("lab") }
+        }
+        switch(
+            getString(R.string.setting_power_save_mode),
+            getString(R.string.desc_power_save_mode),
+            SettingsKeys.POWER_SAVE_MODE,
+            false
+        ) { isChecked ->
+            PowerSaveManager.setEnabled(isChecked)
+            MsgUtil.showMsg(
+                getString(
+                    if (isChecked) R.string.msg_power_save_enabled
+                    else R.string.msg_power_save_disabled
+                )
+            )
+            if (isChecked) recyclerView.post { rebuild("lab") }
         }
 
         title("推荐")
@@ -1141,6 +1312,18 @@ class SettingGroupActivity : RefreshListActivity() {
                 putExtra("group_title", getString(R.string.setting_blocked_authors))
             })
         }
+        // 「推荐屏蔽词」（反馈 #467）：与上面的屏蔽作者并列放，用户找「不想看这类标题」时
+        // 天然会翻到「推荐」这一节，不必再往别处找。
+        nav(
+            R.drawable.icon_sort_filter,
+            getString(R.string.setting_blocked_keywords),
+            getString(R.string.desc_blocked_keywords)
+        ) {
+            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                putExtra("group_type", GROUP_RECOMMEND_KEYWORDS)
+                putExtra("group_title", getString(R.string.setting_blocked_keywords))
+            })
+        }
 
         title("功能开关")
         // 26.11.22 起新版播放器下线观察：三个入口（新版播放器 / 沉浸细进度线 / 界面形态）已整体移除，
@@ -1148,6 +1331,14 @@ class SettingGroupActivity : RefreshListActivity() {
         // 旧存档一律不生效。恢复入口前先看那份文件顶部的说明。
         switch("新版弹幕获取方式", getString(R.string.desc_new_danmaku_api), SharedPreferencesUtil.NEW_DANMAKU_API, true)
         switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false)
+        // 私信名字跑马灯（反馈 #490）：默认开；关掉则名字过长时回落省略号，
+        // 但全局「文字跑马灯」总开关关着时本项依旧点不亮（见 ui/widget/MarqueeTextView.setMarqueeEnabled）。
+        switch(
+            getString(R.string.setting_private_msg_name_marquee),
+            getString(R.string.desc_private_msg_name_marquee),
+            SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE,
+            true
+        )
         // 虚拟合集拆成两个独立功能（26.11.01，用户要求）：
         // 「虚拟合集」= 只负责把同一文件夹/收藏夹的视频组成合集（选集切换 + 自动联播）；
         // 「收藏夹视频点击即播」= 点卡片直接起播（关着时点卡片进视频详情页）。
@@ -1525,6 +1716,71 @@ class SettingGroupActivity : RefreshListActivity() {
                 MsgUtil.showMsg(getString(R.string.msg_translate_reset_done))
                 rebuild(GROUP_TRANSLATE)
             }.show()
+        }
+    }
+
+    /**
+     * 「推荐屏蔽词」子页（反馈 #467）。
+     *
+     * <p>与「屏蔽的作者」同构：名单在 [BlockedKeywordStore]（SP 里一段 JSON），没有网络请求，
+     * 所以不绕 [CenterThreadPool]，这页秒开。首行固定是「添加屏蔽词」——手表上没有能在列表里
+     * 直接打字的地方，用 [TerminalDialog.input] 弹一个单行输入框（与改昵称同一套），
+     * 限长取 [BlockedKeywordStore.MAX_LENGTH]，与落库时的截断一致，
+     * 免得用户打了 30 个字只存进 20 个还以为自己没输全。
+     *
+     * <p>命中规则（包含即命中 / 忽略大小写 / 多词任一命中）写在入口那行的 desc 里，
+     * 列表每一行只用「点我删除」，不逐行重复解释。
+     *
+     * <p>名单为空时仍然保留「添加」行，底下补一句说明——否则用户看到一个只有一行入口的页面，
+     * 会以为是没做完。
+     */
+    private fun buildBlockedKeywordsGroup() {
+        nav(
+            R.drawable.icon_sort_filter,
+            getString(R.string.btn_blocked_keywords_add),
+            getString(R.string.desc_blocked_keywords_add)
+        ) {
+            TerminalDialog.input(
+                this,
+                title = getString(R.string.btn_blocked_keywords_add),
+                hint = getString(R.string.hint_blocked_keywords_add),
+                maxLength = BlockedKeywordStore.MAX_LENGTH,
+                confirmText = getString(R.string.btn_blocked_keywords_add_confirm)
+            ) { text ->
+                val added = BlockedKeywordStore.add(text)
+                MsgUtil.showMsg(
+                    getString(
+                        if (added) R.string.msg_blocked_keywords_added
+                        else R.string.msg_blocked_keywords_added_failed
+                    )
+                )
+                // 不论成没成功都重建：失败时列表内容没变，重建一次也不会闪
+                rebuild(GROUP_RECOMMEND_KEYWORDS)
+            }.show()
+        }
+        val keywords = BlockedKeywordStore.list()
+        if (keywords.isEmpty()) {
+            title(getString(R.string.text_blocked_keywords_empty))
+            return
+        }
+        title(getString(R.string.setting_blocked_keywords))
+        for (word in keywords) {
+            nav(R.drawable.icon_search, word, getString(R.string.desc_blocked_keywords_item)) {
+                TerminalDialog.confirm(
+                    this,
+                    title = getString(R.string.btn_blocked_keywords_remove),
+                    message = word
+                ) {
+                    val removed = BlockedKeywordStore.remove(word)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (removed) R.string.msg_blocked_keywords_removed
+                            else R.string.msg_blocked_keywords_removed_failed
+                        )
+                    )
+                    rebuild(GROUP_RECOMMEND_KEYWORDS)
+                }.show()
+            }
         }
     }
 

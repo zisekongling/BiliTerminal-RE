@@ -7,7 +7,6 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:keepScreenOn="true"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     tools:context=".activity.player.PlayerActivity"
@@ -328,6 +327,26 @@
             </RelativeLayout>
 
         </LinearLayout>
+
+        <!--
+            反馈 #449：横划调进度时底部中央的「取消」胶囊。手指滑到它上面即作废这次调整，
+            松手回到起点。只在横划（滑动空降）时出现，点按进度条与进度条拖动都不提供取消。
+            文案在滑动过程中会换成「松开取消」（见 PlayerActivity.updateSwipeSeekCancelState）。
+        -->
+        <TextView
+            android:id="@+id/seek_cancel_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_seek_cancel_hint"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp"
+            android:text="@string/player_seek_cancel"
+            android:textColor="#FFFFB4C8"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/right_control"

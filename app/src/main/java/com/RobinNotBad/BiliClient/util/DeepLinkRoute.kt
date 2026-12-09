@@ -28,6 +28,15 @@ object DeepLinkRoute {
         /** 图文动态（opus/123）。 */
         data class Opus(val id: Long) : Target()
 
+        /**
+         * 动态详情（t.bilibili.com/123、bilibili.com/dynamic/123，反馈 #478）。
+         *
+         * 与 [Opus] 分开是因为落点不同：opus 直接开 OpusInfoActivity，而动态要先按 opus id 取一次
+         * 数据，老式动态还要在 OpusInfoActivity 里再转一次 DynamicInfoActivity——所以分派侧统一走
+         * TerminalContext.enterDynamicDetailPage，两种动态都能落。
+         */
+        data class Dynamic(val id: Long) : Target()
+
         /** 直播间。 */
         data class Live(val roomId: Long) : Target()
 
@@ -194,6 +203,11 @@ object DeepLinkRoute {
                 positiveLong(segmentsOf(parsed.path).firstOrNull())?.let { Target.Live(it) }
             }
 
+            // t.bilibili.com/<动态 id>：动态的分享短域名，也常在短链 Location 里出现。
+            // 这个域上地址就只有 id 一段，路径再花哨也只认首段的数字。
+            "t.bilibili.com" -> positiveLong(segmentsOf(parsed.path).firstOrNull())
+                ?.let { Target.Dynamic(it) }
+
             "search.bilibili.com" -> queryParam(parsed.query, "keyword")
                 ?.let(::decode)
                 ?.takeIf { it.isNotEmpty() }
@@ -264,6 +278,9 @@ object DeepLinkRoute {
             }
 
             "story" -> positiveLong(second)?.let { Target.Story(it) }
+
+            // /dynamic/123 与 /mobile/dynamic/123（mobile 前缀上面已剥掉）
+            "dynamic" -> positiveLong(second)?.let { Target.Dynamic(it) }
 
             else -> null
         }

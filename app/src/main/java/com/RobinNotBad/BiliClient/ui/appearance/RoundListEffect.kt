@@ -7,6 +7,8 @@ import android.widget.ListView
 import android.widget.ScrollView
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
+import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -33,10 +35,12 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  */
 object RoundListEffect {
 
-    /** 效果总开关：实验开关与圆屏模式（player_ui_round）都开才生效。 */
-    fun isEnabled(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false)
-                && SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    /** 效果总开关：实验开关、圆屏模式（player_ui_round）都开且未开省电模式才生效。 */
+    fun isEnabled(): Boolean = PowerSavePolicy.allowRoundListEffect(
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false),
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false),
+        PowerSaveManager.isEnabled()
+    )
 
     /**
      * 在 Activity 的窗口上挂效果。在 BaseActivity.onCreate 末尾调用（此时 decor 已就绪，

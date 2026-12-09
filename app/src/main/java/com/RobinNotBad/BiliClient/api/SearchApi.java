@@ -338,6 +338,11 @@ public class SearchApi {
         String playTimesStr = StringUtil.toWan(play) + "观看";
 
         VideoCard videoCard = new VideoCard(title, upName, playTimesStr, cover, aid, bvid, "video");
+        // 作者 mid（反馈 #472）：搜索接口的条目一直带着 mid，旧实现没取，upMid 恒为 0；
+        // 而「长按 → 屏蔽作者」要求 upMid != 0（VideoCardMenu.actionsFor），于是搜索页永远没有这一项。
+        // 字段名取自公开接口快照 bilibili-API/docs/search/search_response.md；缺字段（部分回退链路
+        // 可能不带）时按 0 处理——upMid 为 0 的卡片既不会进本地名单，也不会被名单误伤。
+        videoCard.upMid = card.optLong("mid", 0L);
         // 搜索结果的 duration 是 "MM:SS" 字符串（还不补零），DurationText 会按冒号解析
         videoCard.duration = DurationText.secondsOf(card);
         videoCardList.add(videoCard);

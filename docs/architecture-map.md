@@ -1957,6 +1957,14 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **入口两处必须同步**：`MySpaceMenu.ITEMS` 与 `MySpaceConfig.ALL_ITEMS`（`MySpaceConfigTest.allItems_andMenuKeys_match` 守着），老用户存储里没有这个 key 时 `resolve` 会把它补到主列表末尾，不会重置自定义顺序。清单 `exported="false"` + `screenOrientation="locked"`，并在 `app/src/debug/AndroidManifest.xml` 补一条 `exported=true` + `DUMP`（漏了 `DebugActivityExportTest` 直接红）。
 - **已知边界**：本地缓存（离线）播放走 `saveLocalProgressNow` 那条链路，不进进度上报，因此不计入观看报告；UP 昵称只从补档的 `author_name` 回填，取不到时显示「UP &lt;mid&gt;」，不为此单独联网查主页。
 
+### 7.102 播放器双击判定只允许一条链路（26.12.08，反馈 #479）
+
+- **症状**：双击快进 / 双击恢复缩放与单击显隐控制栏互相抢——双击被当成两次单击，或者要等一大截才响应；关掉「双击快进」后双击干脆不识别。
+- **根因**：曾经有两条判定链路——`PlayerActivity.clickUI()` 用 `timestamp_click` 自己算时间差，`GestureDetector` 又判一次 `onDoubleTap`。两条链路消费同一个触摸序列、窗口对不上，谁先拿走谁赢。
+- **现在的唯一链路**：`activity/player/PlayerActivity.kt:2285-2289` 的 `doubleTapGestureDetector` **无条件创建**（没开双击快进也照样要认双击，否则双击会退化成两次单击去显隐控制栏）；`:2504-2511` 的 `clickUI()` **只收放控制栏**、不再兼职判双击；`:2550-2586` 的 `scheduleDoubleTapAction` 用 `mainHandler.postDelayed(..., ViewConfiguration.getDoubleTapTimeout().toLong())`，延迟统一取系统值、不写自己的常量；`:2589-2592` `cancelPendingDoubleTap()`，`:6607` `onDestroy` 必须调（否则退出播放页后延时的回调还打在已销毁的视图上）。
+- **缩放与双击的交界**：两指按下会先被 `GestureDetector` 记成一次 tap，所以双击时动作要推迟一个双击超时（`:2297-2300`），真正进入缩放时再 `cancelPendingDoubleTap()` 撤销（`:2339`）。改手势时这两处必须一起看。
+- **别再写第二条时间戳判定**：谁想「顺手在 `clickUI` 里加个 `timestamp_click` 判双击」都会重现 #479——判定与执行必须共用同一个延时源（`ViewConfiguration.getDoubleTapTimeout()`）。
+
 ## 8. UI 基建速查（新增页面临摹用）
 
 ### 8.1 完整继承体系
@@ -2131,11 +2139,14 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | `ThemeTint.kt` | 给 XML 里只能写死颜色的 drawable（API 19 不能用 `?attr/`）在设置图片时按 `ColorScheme` 着色：点赞/投币/收藏激活态、私信发送按钮、投票选中框等 | — | — |
 | `RoundListEffect.kt` | 圆屏列表效果（实验性，26.10.31）：「圆屏模式 + 圆屏列表」都开时，给页面里全部竖向滚动容器（`RecyclerView` / `ListView` / `ScrollView` 家族，含 ViewPager2 页内竖向列表）的可见条目按纵向位置做等比缩放（圆弦长比，下限 0.50）与边缘淡出（t³ 曲线，系数 0.85）。`BaseActivity.onCreate` 末尾 `install`；全树容器扫描挂在 `OnGlobalLayoutListener`、变换挂在 `OnScrollChangedListener`，滚动回调零分配，横向容器 / 接近整屏高的内容（≥窗口高）不参与。**不走 AppearanceManager 版本机制**（开关在 `onCreate` 读取，改后重进页面生效；关闭时一个监听都不挂） | `ui_round_list_effect`（并要求圆屏模式 `player_ui_round`） | 开 / 关（默认关） |
 | `AppearanceApplier.kt` | 把外观（自定义字体等）落到视图树上：`applyToContentView`，由 `BaseActivity.kt:388` 调用 | — | — |
+| `CardStyle.kt` | 视频卡片样式（26.12.08）：`compact`（左封面小卡，默认）/ `big`（封面满宽 16:9、标题挪到封面下方）。注意与 `values/styles.xml:18` 里那个**卡片样式** `CardStyle`（`Widget.Material3.CardView.Filled`）同名但毫无关系，改哪边先看清是 `.kt` 还是 XML | `ui_video_card_style` | 两档 |
+| `VideoCardLayouts.kt` | 按 `CardStyle` 选 `res/layout/cell_video_big.xml` 或 `cell_video_list.xml` 的 `inflateCard()`。**两个布局的 id 必须完全一致**（`cardView` / `img_cover` / `text_title` / `text_viewcount` / `text_upname` / `text_duration` / `extra_text`），换布局不许换 id | — | — |
+| `TextLineSpacing.kt` | 正文行距（26.12.08）：`standard`（默认）/ `compact`（`COMPACT_MULTIPLIER = 0.92f`）。只作用于正文、卡片标题与说明，菜单行与弹窗仍走主题固定行高 | `ui_text_line_spacing` | 两档 |
 
 **分层约定（别打破）**
 
-- **模块**（`CornerStyle`/`FontStyle`）只放：候选值常量、显示名、纯函数（规整、档位→数值）、读取。
-  **不放写入**——写入一律走门面，这样「递增版本号」不会漏。
+- **模块**（`CornerStyle`/`FontStyle`/`CardStyle`/`TextLineSpacing`）只放：候选值常量、显示名、纯函数（规整、档位→数值）、读取。
+  **不放写入**——写入一律走门面，这样「递增版本号」不会漏。26.12.08 新加的 `CardStyle` / `TextLineSpacing` 就是照这条写的：模块里只有 `normalize` / `current` / `isBig` / `multiplier`，写入方法在门面上（`AppearanceManager.setTextLineSpacing` / `setVideoCardStyle`）。
 - **门面**只做「汇总快照 + 唯一写入 + 版本号」，**绝不做几何计算**（手表性能优先）。
 - **半透明底的组件一律 `elevation=0`**：底色不透明时阴影只是外面的暗晕，底色半透明时阴影会从底**下面**透出来——暗色底下看不出来，亮色纸底上就是沿轮廓一圈「比底色亮的脏边」。玻璃主题（`ButtonStyleTerminal.Glass` 等）从一开始就这么写；主主题的 `ButtonStyleTerminal` 26.10.30 也补上了（见 `docs/review/fix-progress.md` §3.82）。
 - **承载 Activity 的每个进程都要调 `ColorMode.applyGlobal()`，且必须早于任何 Activity 创建**：`:error_activity`（崩溃页 `CatchActivity`）26.11.29 之前就漏了这一句。AppCompat 的 `attachBaseContext2` 在「默认夜间模式未指定」时按**系统**夜间位重写 `uiMode`（手表与多数手机报 `NIGHT_NO`），资源于是命中 `values-notnight` 的亮色取值；而 `ColorScheme.applyWindowTheme` 仍按用户偏好画暗色窗口底 —— 症状是「黑底 + 亮卡片 + 深色文字」，崩溃页在暗色下几乎看不清。新增非主进程时照 `BiliTerminal.onCreate` 的主进程分支抄：`SharedPreferencesUtil` → `ColorMode.applyGlobal()` → `getFitDisplayContext(this)`（顺序不能反，`applyGlobal` 读的是偏好）。验证办法：`adb shell am start -n <包名>/.activity.CatchActivity --es stack "..."` 后 `screencap` 数像素，暗色应得纯黑底 + `#1B1B1B` 卡片 + `#EBE0E2` 文字，亮色应得 `#EBDFCF` / `#F8EBE2` / `#2A2326`。
@@ -2379,6 +2390,13 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - 弹幕恒定白字 + 黑阴影（`DanmakuManager.kt:157,168`）—— 不受主题控制是**刻意的可读性选择**，不要「顺手主题化」。
 
 **明确「不做」的：裸 `Activity` 收编**（`PlayerActivity` / `ImageViewerActivity` / `SplashActivity` / `GetIntentActivity`）。`PlayerActivity.kt:102` 是 `class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener`，**不继承 `BaseActivity`**，是全应用唯一这样的核心页。理由：播放器保持黑色系统栏是**有意为之**（继承 `BaseActivity` 会把顶栏与主题窗背景带进来），且该文件 3000+ 行，收益不抵回归风险。26.09.10 视觉报告已评估过一次并记为不做，别当漏改来「顺手统一」。其余视觉技术债（顶栏 45 份手抄、无障碍缺口、播放器热区、自适应图标）见 `docs/review/fix-progress.md` §2.4。
+
+### 8.8 26.12.08 新增的纯策略模块（按领域归位，别塞进外观）
+
+- `util/SplashTextPolicy.kt`：开屏文字的排版规则——`MAX_LENGTH = 48` / `MAX_LINES = 4` / `normalize` / `validate` / `resolve` / `displayLine`。纯 `object`、不碰 SharedPreferences（读写仍在 `activity/reply/WriteReplyActivity.kt`）。上限理由写在类注释：4 行 × 12 字，再多会压到小表盘上的版本号。
+- `player/AudioOutputPolicy.kt` + `player/PlaybackVolumeMode.kt` + `util/BluetoothOutput.kt`：声音输出三档（`normal` / `bt_only` / `mute`）。策略层只做判定（`effectivePercent(mode, gainPercent, bluetoothConnected)` / `isSilenced`），蓝牙连接判定单点在 `BluetoothOutput`，落盘与日志在 `PlaybackVolumeMode`（`audio-output` 同组合只打一行）。**音量最终仍走 `PlayerVolumePolicy.sanitize`**，静音档下发的是 `MIN_PERCENT`，没有另开「不发音频」的路径——「切回正常后增益还在」是自然结果，别在播放器里再拦一次。
+- `util/view/PaddingSettings.kt`：三格界面边距的唯一读数口（`readPercents()`）。旧键 `paddingV_percent` 只在迁移里读一次、此后不再写；读取与迁移算法在 `util/view/RoundInsets.kt`（纯 Kotlin，单测用假 Map 钉死）。三个消费点：`activity/base/BaseActivity.kt:188` 根布局、`activity/disguise/DisguiseRoundPadding.kt:31`、`util/TerminalDialog.kt:998`。**别在别处再 getInt 这三个键**，否则迁移只走一半。
+- `util/Haptics.kt`：全仓唯一的震动封装（`tick()`，30ms，无震动器 / 关震动 / 异常都静默）。业务里别再自己 `getSystemService(VIBRATOR_SERVICE)`；目前唯一调用点是播放器缩放到头提示（`PlayerActivity.kt:2602`）。
 
 ---
 

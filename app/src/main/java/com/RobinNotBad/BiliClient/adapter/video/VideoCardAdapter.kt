@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -41,8 +42,12 @@ class VideoCardAdapter(
      *
      * 名单本身写在 [com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore]（持久化 + 依赖
      * 上下文），菜单里点一下就落库了；这里拿到的回调只负责**页面侧的事**：把该作者的卡片从当前
-     * 列表里立刻移除，不用等下拉刷新。不设置（null）时菜单里不出现这一项——排行、搜索、收藏夹
-     * 这些列表屏蔽了也改变不了什么，给个按钮只会误导。
+     * 列表里立刻移除，不用等下拉刷新。不设置（null）时菜单里不出现这一项——排行、收藏夹这些
+     * 列表既不参与推荐流也不按名单过滤，屏蔽了改变不了什么，给个按钮只会误导。
+     *
+     * 搜索页从 26.12 起也挂这一项（反馈 #472）：搜索结果按本地名单过滤，屏蔽立刻生效。
+     * 页面要做的只有两件事——给适配器设这个回调、在拉回来的那一页上先过
+     * [com.RobinNotBad.BiliClient.util.recommend.RecommendFilter.withoutBlocked]。
      */
     var onBlockAuthor: ((VideoCard) -> Unit)? = null
 
@@ -176,7 +181,7 @@ class VideoCardAdapter(
         return if (viewType == TYPE_TOP_ROW)
             TopRowHolder(inflater.inflate(R.layout.cell_restore_batch, parent, false))
         else
-            VideoCardHolder(inflater.inflate(R.layout.cell_video_list, parent, false))
+            VideoCardHolder(VideoCardLayouts.inflateCard(inflater, parent))
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {

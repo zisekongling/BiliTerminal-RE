@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.Context
@@ -79,6 +80,11 @@ object VideoQuickCache {
                             val highestQn = qnValues.maxOrNull() ?: qnValues[0]
                             PlayerApi.startDownloading(videoInfo, 0, highestQn)
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("已开始缓存")) }
+                        } else {
+                            // 反馈 #468：以前这里什么都不做，用户点完「缓存」以为在排队，其实根本没开始
+                            CenterThreadPool.runOnUiThread {
+                                MsgUtil.showMsg(context.getString(R.string.msg_quick_cache_no_stream))
+                            }
                         }
                     } catch (e: Exception) {
                         CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("获取视频信息失败")) }
@@ -105,6 +111,11 @@ object VideoQuickCache {
                             }
                             PlayerApi.startDownloadingAudioOnly(videoInfo, 0, qnValues[0], playerData.audioUrl!!)
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("已开始缓存音频")) }
+                        } else {
+                            // 反馈 #468：同上，拿不到音频清晰度时给句提示，别静默
+                            CenterThreadPool.runOnUiThread {
+                                MsgUtil.showMsg(context.getString(R.string.msg_quick_cache_no_audio))
+                            }
                         }
                     } catch (e: Exception) {
                         CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("获取视频信息失败")) }

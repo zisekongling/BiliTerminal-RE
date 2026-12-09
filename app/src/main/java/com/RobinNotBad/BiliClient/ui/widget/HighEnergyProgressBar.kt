@@ -87,6 +87,14 @@ class HighEnergyProgressBar @JvmOverloads constructor(
     /** 点标记（可为空）。改动只走 [setPointMarks] / [clearPointMarks]，两者都会 invalidate。 */
     private var pointMarks: List<PointMark> = emptyList()
     private val pointMarkPaint = Paint().apply { isAntiAlias = true; style = Paint.Style.FILL }
+    private val pointPath = Path()
+
+    private val cachedLinePath = Path()
+    private val cachedFillPath = Path()
+    private var cachedPathValid = false
+    private var cachedWidth = -1
+    private var cachedHeight = -1
+    private var cachedMax = -1
 
     init {
         // 高能进度条此前写死旧版 B站粉（#FB7299），切主题不跟着变；
@@ -128,6 +136,7 @@ class HighEnergyProgressBar @JvmOverloads constructor(
     fun setHighEnergyData(data: FloatArray?, stepSec: Int) {
         this.highEnergyData = data
         this.stepSec = stepSec
+        this.cachedPathValid = false
         invalidate()
     }
 
@@ -151,7 +160,13 @@ class HighEnergyProgressBar @JvmOverloads constructor(
 
     fun clearHighEnergyData() {
         this.highEnergyData = null
+        this.cachedPathValid = false
         invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        cachedPathValid = false
     }
 
     /**
@@ -272,21 +287,20 @@ class HighEnergyProgressBar @JvmOverloads constructor(
         val tipHeight = 5f * density
         val startX = paddingLeft.toFloat()
         val bottom = (paddingTop + usableHeight).toFloat()
-        val path = Path()
 
         for (point in pointMarks) {
             val posMs = point.posMs.coerceIn(0, total)
             val centerX = (startX + posMs.toFloat() / total * usableWidth)
                 .coerceIn(startX + halfWidth, startX + usableWidth - halfWidth)
 
-            path.reset()
-            path.moveTo(centerX, bottom)
-            path.lineTo(centerX - halfWidth, bottom - tipHeight)
-            path.lineTo(centerX + halfWidth, bottom - tipHeight)
-            path.close()
+            pointPath.reset()
+            pointPath.moveTo(centerX, bottom)
+            pointPath.lineTo(centerX - halfWidth, bottom - tipHeight)
+            pointPath.lineTo(centerX + halfWidth, bottom - tipHeight)
+            pointPath.close()
 
             pointMarkPaint.color = point.color
-            canvas.drawPath(path, pointMarkPaint)
+            canvas.drawPath(pointPath, pointMarkPaint)
         }
     }
 
@@ -295,63 +309,69 @@ class HighEnergyProgressBar @JvmOverloads constructor(
 
     private fun drawHighEnergy(canvas: Canvas) {
         val data = highEnergyData ?: return
-        val width = width - paddingLeft - paddingRight
-        val height = height - paddingTop - paddingBottom
-        val max = max
+        val usableWidth = width - paddingLeft - paddingRight
+        val usableHeight = height - paddingTop - paddingBottom
+        val total = max
 
-        if (max <= 0 || width <= 0 || height <= 0) {
+        if (total <= 0 || usableWidth <= 0 || usableHeight <= 0) {
             return
         }
 
-        var maxValue = 0f
-        for (value in data) {
-            if (value > maxValue) {
-                maxValue = value
+        if (!cachedPathValid || cachedWidth != usableWidth || cachedHeight != usableHeight || cachedMax != total) {
+            cachedLinePath.reset()
+            cachedFillPath.reset()
+
+            var maxValue = 0f
+            for (value in data) {
+                if (value > maxValue) {
+                    maxValue = value
+                }
             }
-        }
-
-        if (maxValue <= 0) {
-            return
-        }
-
-        val startX = paddingLeft.toFloat()
-        val baselineY = (paddingTop + height).toFloat()
-        val maxWaveHeight = height * 0.8f
-
-        val linePath = Path()
-        val fillPath = Path()
-        var pathStarted = false
-
-        for (i in data.indices) {
-            val time = i * stepSec * 1000
-            if (time > max)
-                break
-
-            val x = startX + time.toFloat() / max * width
-
-            var density = data[i] / maxValue
-            density = density.toDouble().pow(0.7).toFloat()
-            val y = baselineY - maxWaveHeight * density
-
-            if (!pathStarted) {
-                linePath.moveTo(x, y)
-                fillPath.moveTo(x, baselineY)
-                fillPath.lineTo(x, y)
-                pathStarted = true
-            } else {
-                linePath.lineTo(x, y)
-                fillPath.lineTo(x, y)
+            if (maxValue <= 0f) {
+                cachedPathValid = false
+                return
             }
+
+            val startX = paddingLeft.toFloat()
+            val baselineY = (paddingTop + usableHeight).toFloat()
+            val maxWaveHeight = usableHeight * 0.8f
+            var pathStarted = false
+
+            for (i in data.indices) {
+                val time = i * stepSec * 1000
+                if (time > total) break
+
+                val x = startX + time.toFloat() / total * usableWidth
+                var density = data[i] / maxValue
+                density = density.toDouble().pow(0.7).toFloat()
+                val y = baselineY - maxWaveHeight * density
+
+                if (!pathStarted) {
+                    cachedLinePath.moveTo(x, y)
+                    cachedFillPath.moveTo(x, baselineY)
+                    cachedFillPath.lineTo(x, y)
+                    pathStarted = true
+                } else {
+                    cachedLinePath.lineTo(x, y)
+                    cachedFillPath.lineTo(x, y)
+                }
+            }
+
+            if (pathStarted) {
+                val lastIndex = min(data.size - 1, (total / (stepSec * 1000f)).toInt())
+                val lastX = startX + min(lastIndex * stepSec * 1000, total).toFloat() / total * usableWidth
+                cachedFillPath.lineTo(lastX, baselineY)
+                cachedFillPath.close()
+            }
+            cachedWidth = usableWidth
+            cachedHeight = usableHeight
+            cachedMax = total
+            cachedPathValid = pathStarted
         }
 
-        if (pathStarted) {
-            val lastIndex = min(data.size - 1, (max / (stepSec * 1000f)).toInt())
-            val lastX = startX + min(lastIndex * stepSec * 1000, max).toFloat() / max * width
-            fillPath.lineTo(lastX, baselineY)
-            fillPath.close()
-
-            canvas.drawPath(fillPath, fillPaint)
-            canvas.drawPath(linePath, linePaint)
+        if (cachedPathValid) {
+            canvas.drawPath(cachedFillPath, fillPaint)
+            canvas.drawPath(cachedLinePath, linePaint)
         }
     }
 }

@@ -98,7 +98,7 @@ public class TerminalContext {
         }
         intent.putExtra("seekReply", seekReply);
         //启动activity
-        context.startActivity(intent);
+        startActivitySafely(context, intent);
     }
 
     private Result<VideoInfo> fetchVideoInfoByAid(long aid, boolean saveToCache) {
@@ -156,6 +156,15 @@ public class TerminalContext {
         }
     }
 
+    /**
+     * 投币、三连等状态变更后写回缓存，避免退出详情页再进时从 LRU 读到旧 stats。
+     */
+    public void refreshCachedVideo(VideoInfo v) {
+        if (v != null) {
+            cacheVideo(v);
+        }
+    }
+
     //专栏详情页跳转
     public void enterArticleDetailPage(Context context, long cvid) {
         enterArticleDetailPage(context, cvid, -1);
@@ -165,7 +174,7 @@ public class TerminalContext {
         Intent intent = new Intent(context, OpusInfoActivity.class);
         intent.putExtra("id", cvid);
         intent.putExtra("seekReply", seekReply);
-        context.startActivity(intent);
+        startActivitySafely(context, intent);
     }
 
     //文章详情页跳转
@@ -177,7 +186,7 @@ public class TerminalContext {
         Intent intent = new Intent(context, OpusInfoActivity.class);
         intent.putExtra("id", id);
         intent.putExtra("seekReply", seekReply);
-        context.startActivity(intent);
+        startActivitySafely(context, intent);
     }
 
     private Result<ArticleInfo> fetchArticleInfo(long cvid, boolean saveToCache) {
@@ -190,6 +199,21 @@ public class TerminalContext {
         } catch (Exception t) {
             return Result.failure(t);
         }
+    }
+
+    /**
+     * 从任意 Context 拉起页面，非 Activity 的 Context 自动补 NEW_TASK。
+     *
+     * <p>为什么需要：深链的短链跟随、番剧 id 反查都是异步的，回调回来时入口 Activity
+     * （GetIntentActivity 在 onCreate 里就无条件 finish）可能已经没了，那时只能用应用 Context
+     * 跳转；而 Application 这类 Context 不带 NEW_TASK 会直接抛「Calling startActivity() from
+     * outside of an Activity context requires the FLAG_ACTIVITY_NEW_TASK flag」（反馈 #478）。
+     */
+    private static void startActivitySafely(Context context, Intent intent) {
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        context.startActivity(intent);
     }
 
     // 动态详情页跳转
@@ -206,7 +230,7 @@ public class TerminalContext {
         intent.putExtra("position", position);
         intent.putExtra("id", id);
         intent.putExtra("seekReply", seekReply);
-        context.startActivity(intent);
+        startActivitySafely(context, intent);
     }
 
     /*
@@ -252,7 +276,7 @@ public class TerminalContext {
     public void enterLiveDetailPage(Context context, long roomId) {
         Intent intent = new Intent(context, LiveInfoActivity.class);
         intent.putExtra("room_id", roomId);
-        context.startActivity(intent);
+        startActivitySafely(context, intent);
     }
 
     public Result<LiveInfo> fetchLiveInfo(long roomId, boolean saveToCache) {

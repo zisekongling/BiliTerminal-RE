@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  后台播放保活用的无障碍服务配置（控制台反馈 #476）。
+
+  刻意收紧到最小：
+  - canRetrieveWindowContent="false"：不获取任何窗口内容，隐私面为零；
+  - accessibilityEventTypes="typeWindowStateChanged"：只订阅窗口状态变化这一种事件；
+  - accessibilityFeedbackType="feedbackGeneric"：不提供任何反馈方式；
+  - notificationTimeout 拉大到 10 秒，进一步降低事件投递频率；
+  - packageNames 不填：本服务的事件回调是空实现，订阅范围再窄也不会带来行为差异，
+    而少一层过滤反而少一分被 ROM 判成「持续占用」的风险。
+  对应实现见 service/PlaybackKeepAliveAccessibilityService.kt。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/playback_keepalive_service_desc"
+    android:notificationTimeout="10000" />

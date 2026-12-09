@@ -29,6 +29,11 @@
          视觉尺寸不变，不影响紧凑观感） -->
     <dimen name="touch_min">48dp</dimen>
 
+    <!-- M3 开关（MaterialSwitch）的轨道与圆点尺寸不在这里定义：26.12.07 与 26.12.09
+         两条线各自修过同一处反馈 #455，合并后会把同一批 dimen 写两遍（构建报
+         Duplicate resources）。现统一收口到 values/dimens_mtrl_switch.xml（手表 40×24），
+         手机/平板仍在 values-w300dp/dimens.xml 写回 Material 原值。 -->
+
     <!-- 分段条 / 页签的行高。比 touch_min 矮 8dp：整条横条本身是一个可拖动控件
          （SegmentedBarStyle.installDrag），不需要每格各自 48dp 才点得准。 -->
     <dimen name="segmented_bar_min">40dp</dimen>

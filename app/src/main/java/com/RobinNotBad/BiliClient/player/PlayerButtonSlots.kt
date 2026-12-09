@@ -13,6 +13,8 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 
 /**
@@ -134,16 +136,25 @@ class PlayerButtonSlots(
         for (regionKey in PlayerUiLayout.Region.values()) {
             val region = regions[regionKey] ?: continue
             val slots = PlayerUiLayout.slots(layout, regionKey)
+            // 容量按这台机器实际放得下几格裁剪（反馈 #453）：被裁的槽位**不丢数据**，只是不渲染，
+            // 它们的按钮因此没进 placedPrimaries，于是自然进「更多」收纳格（见 [overflowKeys]）。
+            val capacity = effectiveCapacity(regionKey)
             for (index in slots.indices) {
-                if (index >= regionKey.capacity) break
+                if (index >= capacity) break
                 when (val slot = slots[index]) {
                     is PlayerUiLayout.Slot.Button -> placeButton(region, regionKey, slot.key)
                     is PlayerUiLayout.Slot.Group -> {
-                        // 空组＝收纳格（26.11.15 统一）：成员就是「没摆进任何槽位的按钮」，
-                        // 布局变了收纳内容跟着变；有成员的组照旧只展开它自己那几个成员。
-                        val keys = if (slot.keys.isEmpty()) overflowKeys(layout) else slot.keys
-                        groupCells.getOrPut(regionKey) { LinkedHashMap() }[index] = keys
-                        region.container.addView(moreButton(region, regionKey, index, keys))
+                        // 只有一个成员的组不建「更多」格：点开才见到那一颗，手表上看就是一条空棍
+                        // （反馈 #453）。只在渲染层折叠，存档里仍然是组，设置页照旧按组编辑。
+                        if (slot.keys.size == 1) {
+                            placeButton(region, regionKey, slot.keys.first())
+                        } else {
+                            // 空组＝收纳格（26.11.15 统一）：成员就是「没摆进任何槽位的按钮」，
+                            // 布局变了收纳内容跟着变；有成员的组照旧只展开它自己那几个成员。
+                            val keys = if (slot.keys.isEmpty()) overflowKeys(layout) else slot.keys
+                            groupCells.getOrPut(regionKey) { LinkedHashMap() }[index] = keys
+                            region.container.addView(moreButton(region, regionKey, index, keys))
+                        }
                     }
                 }
             }
@@ -250,8 +261,17 @@ class PlayerButtonSlots(
 
     // ==================== 摆放 ====================
 
+    /** 这个区实际能放几格：播放页量过一次就按缓存走，没量到时回落 [PlayerUiLayout.CAPACITY_FALLBACK]。 */
+    private fun effectiveCapacity(regionKey: PlayerUiLayout.Region): Int =
+        PlayerUiLayout.effectiveCapacity(
+            regionKey,
+            SharedPreferencesUtil.getInt(PlayerUiLayout.capacityCacheKey(regionKey), 0)
+        )
+
     private fun placeButton(region: Region, regionKey: PlayerUiLayout.Region, key: String) {
         val primary = primaryOf(key) ?: return
+        // 摆位日志（反馈 #453 的排查入口）：哪颗按钮、摆进哪个区的第几格，一眼能对上
+        Logu.d("slots", "place " + key + " → " + regionKey.name)
         val view: View
         if (placedPrimaries.contains(primary)) {
             // 真身已经在别的槽位里（同一个按钮放了两份）→ 复制一个影子

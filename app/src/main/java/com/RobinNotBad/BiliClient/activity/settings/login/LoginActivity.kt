@@ -25,6 +25,7 @@ class LoginActivity : BaseActivity() {
         fragmentList.add(QRLoginFragment.newInstance(from_setup))
         fragmentList.add(PasswordLoginFragment.newInstance(from_setup))
         fragmentList.add(SMSLoginFragment.newInstance(from_setup))
+        fragmentList.add(BrowserLoginFragment.newInstance(from_setup))
 
         viewPager.offscreenPageLimit = fragmentList.size
         val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)

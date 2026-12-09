@@ -434,11 +434,14 @@ public class NetWorkUtil {
      * 供手动跟随重定向（本类拦截器）与 OpusApi 手动跟跳复用：
      * 只有命中白名单才允许把带 Cookie 的请求发过去，否则一律停止跟随（fail-closed）。
      * 注意 bilibili.cn 是本项目在对方白名单之外额外放行的 B 站自有域名。
+     * 短链域（b23.tv / bili22.cn / bili23.cn / bili33.cn / bili2233.cn）统一问
+     * {@link DeepLinkPolicy#isShortLinkHost}：反馈 #478 之前这里只写了 b23.tv，
+     * 于是「短链 → 短链 → 站内」的多跳会在第二跳被白名单卡住。域名清单只留一处。
      */
     public static boolean isBilibiliHost(String host) {
         if (host == null) return false;
         String h = host.toLowerCase(Locale.ROOT);
-        return h.equals("b23.tv")
+        return DeepLinkPolicy.isShortLinkHost(h)
                 || h.equals("bilibili.com") || h.endsWith(".bilibili.com")
                 || h.equals("bilibili.cn") || h.endsWith(".bilibili.cn")
                 || h.endsWith(".bilivideo.com")

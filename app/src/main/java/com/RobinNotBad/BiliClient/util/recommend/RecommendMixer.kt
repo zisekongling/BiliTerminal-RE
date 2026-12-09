@@ -2,6 +2,8 @@ package com.RobinNotBad.BiliClient.util.recommend
 
 import com.RobinNotBad.BiliClient.model.VideoCard
 
+import java.util.Locale
+
 /**
  * 混合推荐（网页源 + APP 源）的合流策略（纯逻辑，便于 JVM 单测）。
  *
@@ -74,5 +76,52 @@ object RecommendFilter {
             kept.add(card)
         }
         return kept
+    }
+
+    /**
+     * 本地屏蔽词的**标题**过滤（纯逻辑，反馈 #467）。
+     *
+     * 只匹配 [VideoCard.title]：推荐接口（`x/web-interface/wbi/index/top/feed/rcmd`）的响应里
+     * 没有 tag / tname 字段，「按分区屏蔽」拿不到数据，所以用户选了「只匹配标题」这条口径。
+     *
+     * 命中规则：包含即命中（不是整词相等）、忽略大小写、多个词任一命中即剔除。
+     * 词表为空（或全是空白）时原样返回**同一个列表实例**——与 [withoutBlocked] 同口径，
+     * 调用方可以靠 `===` 判断「这一个过滤没动过列表」，页面侧据此少做一次无意义的复制。
+     *
+     * @param keywords 用户名单（[BlockedKeywordStore.list]），允许含空白/重复项，这里会自己归一
+     */
+    @JvmStatic
+    fun withoutKeywords(cards: List<VideoCard>?, keywords: List<String>?): List<VideoCard> {
+        if (cards.isNullOrEmpty()) return emptyList()
+        if (keywords.isNullOrEmpty()) return cards
+        // 归一一次就够：每次过滤都会走一遍标题，词表里的大小写/空白不该在循环里重复处理
+        val lowered = ArrayList<String>(keywords.size)
+        for (word in keywords) {
+            val trimmed = word?.trim().orEmpty()
+            if (trimmed.isEmpty()) continue
+            lowered.add(trimmed.lowercase(Locale.ROOT))
+        }
+        if (lowered.isEmpty()) return cards
+        val kept = ArrayList<VideoCard>(cards.size)
+        for (card in cards) {
+            if (hitsAnyKeyword(card, lowered)) continue
+            kept.add(card)
+        }
+        return kept
+    }
+
+    /**
+     * 这条卡片的标题是否命中 [loweredKeywords] 里的任意一个词（词必须已经小写）。
+     *
+     * 标题为 null / 空时不命中：没有标题的卡片（老数据、解析降级）不该被无故滤掉。
+     */
+    private fun hitsAnyKeyword(card: VideoCard?, loweredKeywords: List<String>): Boolean {
+        val raw = card?.title ?: ""
+        if (raw.isEmpty()) return false
+        val title = raw.lowercase(Locale.ROOT)
+        for (word in loweredKeywords) {
+            if (title.contains(word)) return true
+        }
+        return false
     }
 }

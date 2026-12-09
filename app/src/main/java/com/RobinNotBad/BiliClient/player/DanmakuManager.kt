@@ -7,6 +7,8 @@ import android.graphics.Color
 import com.RobinNotBad.BiliClient.model.DmSegMobileReply
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -325,7 +327,12 @@ class DanmakuManager(
             if (blockWords.isEmpty) baseParser else DanmakuBlockWordParser(baseParser, blockWords)
         danmakuParser = activeParser
 
-        val maxLinesPair = hashMapOf(BaseDanmaku.TYPE_SCROLL_RL to st.maxLines)
+        val powerSave = PowerSaveManager.isEnabled()
+        val lowPerf = PerformanceManager.isLowPerfDevice()
+        val highPerf = PerformanceManager.isEffectiveHighPerf()
+        val maxLinesPair = hashMapOf(
+            BaseDanmaku.TYPE_SCROLL_RL to DanmakuRenderPolicy.effectiveMaxLines(st.maxLines, powerSave)
+        )
         val overlap = hashMapOf(
             BaseDanmaku.TYPE_SCROLL_LR to st.allowOverlap,
             BaseDanmaku.TYPE_FIX_BOTTOM to st.allowOverlap
@@ -416,6 +423,15 @@ class DanmakuManager(
             override fun drawingFinished() {}
         })
 
+        val targetFps = DanmakuRenderPolicy.resolveTargetFps(
+            SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DANMAKU_FPS, DanmakuRenderPolicy.MODE_AUTO),
+            powerSave = powerSave,
+            highPerf = highPerf
+        )
+        danmakuView.setFrameUpdateRate(DanmakuRenderPolicy.frameIntervalMsForFps(targetFps))
+        danmakuView.setMaxDrawingCacheSize(
+            DanmakuRenderPolicy.maxCacheBytes(powerSave = powerSave, lowPerf = lowPerf, highPerf = highPerf)
+        )
         danmakuView.enableDanmakuDrawingCache(true)
         danmakuView.prepare(activeParser, danmakuContext)
         applyMediaClock()

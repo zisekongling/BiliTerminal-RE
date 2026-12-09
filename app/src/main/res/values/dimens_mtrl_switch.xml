@@ -10,7 +10,9 @@
 
      26.12.07：手表屏只有 300dp 量级，52dp 的轨道吃掉一整行近六分之一宽度，
      设置项文字被挤得多折一行（用户反馈「缩小 M3 的按钮大小」）。这里收到 40×24，
-     即原尺寸的 0.75 左右，行高仍由 Widget.ReBili.SettingsSwitch 的 minHeight=48dp 兜住。 -->
+     即原尺寸的 0.75 左右，行高仍由 Widget.ReBili.SettingsSwitch 的 minHeight=48dp 兜住。
+     26.12.09 合并：本文件是这几个 dimen 的唯一来源，手机/平板由 values-w300dp/dimens.xml
+     整体还原成 Material 原值；values/dimens.xml 里不再重复定义。 -->
 <resources>
     <!-- 库里 mtrl_switch_track_width/height 指向 m3_comp_switch_track_width/height，
          两个名字一起覆盖，免得将来库改指向时这里静默失效。 -->

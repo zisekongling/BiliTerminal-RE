@@ -116,6 +116,11 @@ class PlayerSurfaceBinder(
         else mainHandler.post { awaitOnMain() }
     }
 
+    /** 取消等待就绪（例如纯音频模式下不依赖 Surface，直接开播时调用）。 */
+    fun cancelAwait() {
+        awaiting = false
+    }
+
     /** 当前 surface 是否可用。 */
     fun isReady(): Boolean = currentTarget() != null
 

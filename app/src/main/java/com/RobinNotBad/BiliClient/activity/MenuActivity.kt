@@ -779,7 +779,13 @@ class MenuActivity : BaseActivity() {
      * 形状与配色不归这里管——它是主题里 `materialButtonStyle` 的事，经典覆盖层会把它换成
      * PR #48 之前那套按钮；这里只负责「不带图标、不用图标行布局」。
      */
-    private fun textRow(): MaterialButton = MaterialButton(this)
+    private fun textRow(): MaterialButton = MaterialButton(this).apply {
+        // 反馈 #469：经典风格的菜单要「纯文字居中」。按钮样式回落到主题自带那套之后，
+        // 文字默认靠左（MaterialButton 的 inset 与 gravity 一起决定），这里显式居中，
+        // 与 PR #48 之前那种整行居中的文字菜单一致。
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+    }
 
     // ==================== 样式底与颜色 ====================
 

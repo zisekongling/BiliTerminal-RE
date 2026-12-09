@@ -120,6 +120,28 @@ object DialogSizing {
         )
     }
 
+    /**
+     * 同上，但上下边距可以不同（反馈 #480 起「界面边距」拆成横向 / 上 / 下三格）。
+     *
+     * 弹窗本身是居中的，所以上下各扣各的实际影响只是「可用高度少一点」，不会真的把弹窗
+     * 顶到一边；这里按真实的两侧数值扣，避免上 5% / 下 0 时白白少算一截可用高度。
+     */
+    fun available(
+        widthPx: Int,
+        heightPx: Int,
+        padHPercent: Int,
+        padTopPercent: Int,
+        padBottomPercent: Int
+    ): Frame {
+        val padH = widthPx * padHPercent.coerceIn(0, MAX_PADDING_PERCENT) / 100
+        val padTop = heightPx * padTopPercent.coerceIn(0, MAX_PADDING_PERCENT) / 100
+        val padBottom = heightPx * padBottomPercent.coerceIn(0, MAX_PADDING_PERCENT) / 100
+        return Frame(
+            width = (widthPx - padH * 2).coerceAtLeast(1),
+            height = (heightPx - padTop - padBottom).coerceAtLeast(1)
+        )
+    }
+
     /** 窗口宽度：可用宽度的 [WIDTH_RATIO]，且永远不超过可用宽度。 */
     fun width(frame: Frame): Int =
         (frame.width * WIDTH_RATIO).toInt().coerceIn(1, frame.width.coerceAtLeast(1))

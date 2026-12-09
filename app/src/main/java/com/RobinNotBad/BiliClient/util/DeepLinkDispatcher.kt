@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import com.RobinNotBad.BiliClient.BiliTerminal
@@ -22,6 +23,9 @@ import com.RobinNotBad.BiliClient.api.BangumiApi
  */
 object DeepLinkDispatcher {
 
+    /** 深链日志统一用这个 tag（反馈 #478 要求「点了没反应」时能从日志看出走到哪一步）。 */
+    private const val TAG = "deeplink"
+
     /**
      * 打开一条外部链接。
      *
@@ -34,6 +38,7 @@ object DeepLinkDispatcher {
     fun open(context: Context, rawUrl: String?, fallbackToBrowser: Boolean): Boolean {
         val url = withScheme(rawUrl)
         if (url.isEmpty()) return false
+        Logu.d(TAG, "打开链接：" + url)
         val target = DeepLinkRoute.resolve(url) ?: return fallbackToBrowser(context, url, fallbackToBrowser)
         return dispatch(context, target, fallbackToBrowser)
     }
@@ -53,6 +58,13 @@ object DeepLinkDispatcher {
 
             is DeepLinkRoute.Target.Opus -> TerminalContext.getInstance().enterOpusDetailPage(context, target.id)
 
+            is DeepLinkRoute.Target.Dynamic -> {
+                // 动态详情统一走 TerminalContext：新式动态落 OpusInfoActivity，老式动态由它自己再转
+                // DynamicInfoActivity（两边的 id 是同一套），这里不直接点名 Activity
+                Logu.d(TAG, "分派：动态 " + target.id)
+                TerminalContext.getInstance().enterDynamicDetailPage(context, target.id, 0, -1L)
+            }
+
             is DeepLinkRoute.Target.Live -> TerminalContext.getInstance().enterLiveDetailPage(context, target.roomId)
 
             is DeepLinkRoute.Target.Space -> BiliTerminal.jumpToUser(context, target.mid)
@@ -60,13 +72,13 @@ object DeepLinkDispatcher {
             is DeepLinkRoute.Target.Search -> {
                 val intent = Intent(context, SearchActivity::class.java)
                 intent.putExtra("keyword", target.keyword)
-                context.startActivity(intent)
+                context.startActivitySafe(intent)
             }
 
             is DeepLinkRoute.Target.Page -> when (target.page) {
-                DeepLinkRoute.PageId.HISTORY -> context.startActivity(Intent(context, HistoryActivity::class.java))
-                DeepLinkRoute.PageId.WATCH_LATER -> context.startActivity(Intent(context, WatchLaterActivity::class.java))
-                DeepLinkRoute.PageId.MESSAGE -> context.startActivity(Intent(context, MessageActivity::class.java))
+                DeepLinkRoute.PageId.HISTORY -> context.startActivitySafe(Intent(context, HistoryActivity::class.java))
+                DeepLinkRoute.PageId.WATCH_LATER -> context.startActivitySafe(Intent(context, WatchLaterActivity::class.java))
+                DeepLinkRoute.PageId.MESSAGE -> context.startActivitySafe(Intent(context, MessageActivity::class.java))
             }
 
             is DeepLinkRoute.Target.Bangumi -> openBangumi(context, target)
@@ -130,20 +142,41 @@ object DeepLinkDispatcher {
      * 所以这里拿到什么就直接再解析一次；解析不出来就提示，不再往浏览器送。
      */
     private fun followShortLink(context: Context, url: String) {
+        // 入口页 GetIntentActivity 处理完同步分派就 finish 了，异步回调里很可能已经没有 Activity，
+        // 所以优先用应用 Context 兜住；跳转侧 startActivitySafe / TerminalContext.startActivitySafely
+        // 会补上 FLAG_ACTIVITY_NEW_TASK（反馈 #478）。
+        val host = BiliTerminal.context ?: context
         CenterThreadPool.run {
+            var followed = false
             try {
                 NetWorkUtil.get(url, NetWorkUtil.webHeaders) { location ->
+                    followed = true
+                    Logu.d(TAG, "短链命中，真实地址：" + location)
                     CenterThreadPool.runOnUiThread {
-                        if (!open(context, location, false)) {
+                        if (!open(host, location, false)) {
                             MsgUtil.showMsgLong(UiText.of("暂时无法识别这个链接"))
                         }
                     }
-                }?.use { }
+                }?.use { Logu.d(TAG, "短链响应码：" + it.code()) }
+                // 关键判活：短码不存在时短链服务返回的是 200 加一段 JSON（没有 Location），
+                // 跟随拦截器压根不回调——以前这种链接点了什么都不发生，用户只能看到"没反应"。
+                if (!followed) {
+                    Logu.w(TAG, "短链未返回可跟随的 Location：" + url)
+                    CenterThreadPool.runOnUiThread {
+                        MsgUtil.showMsgLong(UiText.of("链接可能已失效或无法识别"))
+                    }
+                }
             } catch (e: Exception) {
-                e.printStackTrace()
+                Logu.e(TAG, "短链请求失败：" + url, e)
                 CenterThreadPool.runOnUiThread { MsgUtil.showMsgLong(UiText.of("暂时无法识别这个链接")) }
             }
         }
+    }
+
+    /** 异步重分派时 context 可能已经不是 Activity，补上 NEW_TASK 再启动，否则会抛 AndroidRuntimeException。 */
+    private fun Context.startActivitySafe(intent: Intent) {
+        if (this !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     /**

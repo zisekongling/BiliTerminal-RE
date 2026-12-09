@@ -21,7 +21,20 @@ object SettingsKeys {
      * AnimatedImageDrawable，无论开关怎么设都只画静态帧，详见 util/EmoteAnimationPolicy.kt。
      */
     const val EMOTE_ANIMATED = "emote_animated"
+    /**
+     * 「界面边距」三格（反馈 #480 起）：横向 / 上边距 / 下边距，各自独立生效。
+     *
+     * 反馈原话是「大 R 角挡住时间和左上角，要『只应用上边距』」——旧实现只有一个「纵向」值，
+     * 上下被绑死，想给圆角让位就只能上下一起收，底部白白少一截。
+     *
+     * 三个值的读取与迁移只在 `util/view/PaddingSettings.kt` 里做一次；[PADDING_V] 已降级为
+     * **迁移来源**（老用户的那一个纵向值会在首次读取时同时写成上、下两个键）。
+     */
     const val PADDING_H = "paddingH_percent"
+    const val PADDING_TOP = "paddingTop_percent"
+    const val PADDING_BOTTOM = "paddingBottom_percent"
+
+    /** 旧的「纵向边距」键：只用于把老用户的值迁移到 [PADDING_TOP] / [PADDING_BOTTOM]，不再写它。 */
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
@@ -112,6 +125,20 @@ object SettingsKeys {
      * 默认 `theme` = 不动任何卡片的描边（= 现状），此时 `AppearanceApplier` 整条短路、零开销。
      */
     const val UI_CARD_STROKE = "ui_card_stroke"
+    /**
+     * 正文行距档位（standard / compact），见 `ui/appearance/TextLineSpacing`（反馈 #464）。
+     *
+     * 只影响正文与卡片文字；「紧凑」档在内容视图遍历时给每个 TextView 收一点行距，
+     * 默认 standard = 不动（= 现状）。
+     */
+    const val UI_TEXT_LINE_SPACING = "ui_text_line_spacing"
+    /**
+     * 视频卡片样式（compact / big），见 `ui/appearance/CardStyle`（反馈 #481）。
+     *
+     * `compact` = 现在的左封面小卡（默认、与改造前逐字一致）；`big` = 封面满宽 16:9、标题在封面下方。
+     * 两个布局的 id 完全一致，换档只换 `res/layout/cell_video_big.xml` 与 `cell_video_list.xml`，见 `ui/appearance/VideoCardLayouts`。
+     */
+    const val UI_VIDEO_CARD_STYLE = "ui_video_card_style"
     /** 界面风格（"m3" Material 3 / "classic" 经典），见 `ui/appearance/UiStyle`。 */
     const val UI_STYLE = "ui_style"
     /** 菜单样式（follow / icon / text），见 `ui/appearance/MenuStyle`。 */
@@ -245,6 +272,14 @@ object SettingsKeys {
     const val BACK_DOUBLE_EXIT = "back_double_exit"
     /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
     const val EXIT_TO_BACKGROUND = "exit_to_background"
+
+    /**
+     * 玩具页禁用右划返回（26.12.08，反馈 #452），默认开。
+     *
+     * 只影响内置玩具页：私有侧进来时读它决定要不要覆盖 `forceNoSwipeTheme`。
+     * 与 [BACK_DISABLE] 的全站「禁用返回键」分开——两个开关管的是不同的事，别合并。
+     */
+    const val TOY_NO_SWIPE = "toy_no_swipe"
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"
@@ -302,6 +337,15 @@ object SettingsKeys {
     const val BATTERY_LOW_ALERT_ENABLE = "battery_low_alert_enable"
     /** 低电量阈值，**存字符串的百分数本身**（"5"/"10"/"15"/"20"/"30"），默认 "20"。 */
     const val BATTERY_LOW_THRESHOLD = "battery_low_threshold"
+
+    /**
+     * 缓存失败提醒开关（反馈 #468，默认**开**）。
+     *
+     * 下载失败的提醒要用带提示音 / 振动的高优先级通知，而进度与成功通知一直刻意静音；
+     * 两者共用一条通道做不到，故失败单开一条通道，这里只控制它响不响。
+     * 关掉后失败仍然写进下载列表（含原因），只是不再响。读取点见 `service/download/DownloadNotifier`。
+     */
+    const val DOWNLOAD_FAIL_NOTIFY_ENABLE = "download_fail_notify_enable"
 
     // ==================== 缓存与下载 ====================
     const val ARIA2_ENABLED = "aria2_enabled"
@@ -403,6 +447,14 @@ object SettingsKeys {
      * 播放页每次横滑重读，设置页改完返回即生效。
      */
     const val PLAYER_SWIPE_SEEK_SCALE = "player_swipe_seek_scale"
+    /**
+     * 拖动进度条时是否启用平方阻尼（默认开，存档 "true"）。
+     *
+     * 控制台反馈 #449：进度条原来把手指的绝对位置直接映射成进度，手表上想调 3 秒要挪 0.2 dp，
+     * 根本调不准。开着时按住那一刻的进度当锚点、按平方阻尼微调（见 `player/PlayerSeekDamping.kt`）；
+     * 关掉即回到「点哪跳哪」的绝对映射，两种手感都留着，不用改代码就能切。
+     */
+    const val PLAYER_SEEK_DAMPING = "player_seek_damping"
     /** 播放页触摸锁定的首次提示是否已经展示过（纯记账，不出现在设置页）。 */
     const val PLAYER_LOCK_HINT_SHOWN = "player_lock_hint_shown"
     /** 双击有缩放时优先复位；保留旧键兼容已保存的开关，不再还原屏幕方向。 */
@@ -427,6 +479,21 @@ object SettingsKeys {
      * `util/PlaybackNotificationPolicy.kt`。
      */
     const val PLAYBACK_NOTIFICATION = "playback_notification"
+    /**
+     * 后台播放的「活命标记」（控制台反馈 #476）。
+     *
+     * PlaybackService 的每秒 tick 在「服务活着且在播」时写入当前时间戳，暂停/正常收尾时清掉。
+     * 进程被 ROM 掐掉时来不及清，于是下次回到播放页「有标记 + 此刻没在后台播」就近似等于
+     * 「上次被系统中断」——这是启发式，不是事实记录，口径见 util/PlaybackKeepAliveGuide.kt。
+     */
+    const val PLAYBACK_ALIVE_MARKER = "playback_alive_marker"
+    /**
+     * 「电池优化/自启动」引导只弹一次的记账位（控制台反馈 #476）。
+     *
+     * 与 [PLAYBACK_ALIVE_MARKER] 不同，这个是**一次性**的：弹过就不再弹，免得每次打开
+     * 「后台/熄屏继续播放」都糊一张指南。清空存档（重装/清数据）后会再弹一次。
+     */
+    const val PLAYBACK_KEEPALIVE_GUIDE_SHOWN = "playback_keepalive_guide_shown"
     /** 旧「默认横屏」开关；已被 [PLAYER_DEFAULT_ORIENTATION] 取代，仅用于迁移默认方向。 */
     const val PLAYER_AUTOLANDSCAPE = "player_autolandscape"
     const val PLAYER_FROM_LAST = "player_from_last"
@@ -434,6 +501,12 @@ object SettingsKeys {
     /** 旧「听视频模式」开关；已被 [PLAYER_DEFAULT_AUDIO_ONLY] 取代，仅用于迁移默认模式。 */
     const val PLAYER_AUDIO_ONLY = "player_audio_only"
     const val PLAYER_SCALE = "player_scale"
+    /**
+     * 缩放到上下限、手指继续往外推时是否轻震一下（反馈 #479）。默认开。
+     *
+     * 关掉后完全安静，只靠画面到极限就停住来判断——震动是可关的体验项，不是功能开关。
+     */
+    const val PLAYER_ZOOM_BOUNDARY_HINT = "player_zoom_boundary_hint"
     const val PLAYER_DOUBLEMOVE = "player_doublemove"
     const val PLAYER_DISPLAY = "player_display"
     const val PLAYER_CODEC = "player_codec"
@@ -459,6 +532,14 @@ object SettingsKeys {
 
     /** 调音面板打开时允许音量键 ±1% 与点百分比输入数值。 */
     const val PLAYER_VOLUME_KEY_ADJUST = "player_volume_key_adjust"
+
+    /**
+     * 声音输出三档（26.12.08，反馈 #460）：normal / bt_only / mute，取值定义在 [AudioOutputPolicy]。
+     *
+     * 与 [PLAYER_AUDIO] 不是一回事：那是「声音怎么解出来」（OpenSles / AudioTrack），
+     * 这是「声音从哪种输出放出来」。默认 normal，脏值也回落 normal。
+     */
+    const val AUDIO_OUTPUT = "audio_output"
     const val PLAYER_HIGH_ENERGY = "player_high_energy"
     /**
      * 自动跳过片头/片尾。数据来源是 `view_points` 里 `type=1`（片头）/`type=2`（片尾）的区间。
@@ -775,6 +856,18 @@ object SettingsKeys {
      * 默认 false：不改变任何既有用户的行为。
      */
     const val DEV_AGENT_MODE = "dev_agent_mode"
+
+    /** 切换后台且开启后台播放时自动转为纯音频（省电，回前台恢复画面），默认 false。 */
+    const val PLAYER_BG_AUTO_AUDIO = "player_bg_auto_audio"
+
+    /** 弹幕刷新帧率模式（auto / 60 / 30 / 24），见 `player/DanmakuRenderPolicy`。 */
+    const val PLAYER_DANMAKU_FPS = "player_danmaku_fps"
+
+    /**
+     * 省电模式总开关（默认 false，与高性能模式互斥）。
+     * 开启后会关闭跑马灯与灵动岛动效、压低弹幕帧率/行数与播放缓冲。
+     */
+    const val POWER_SAVE_MODE = "power_save_mode"
 
     /** Agent 模式下是否把日志与 HTTP trace 落盘（默认开）。落盘位置见 `Logu.getLogDir()`。 */
     const val DEV_LOG_FILE = "dev_log_file"

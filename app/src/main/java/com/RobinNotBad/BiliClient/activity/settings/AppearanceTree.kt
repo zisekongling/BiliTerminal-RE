@@ -6,11 +6,13 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
+import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.CornerStyle
 import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -47,6 +49,7 @@ object AppearanceTree {
         INPUT_FLOAT("input_float"),
         INPUT_TEXT("input_string"),
         PAIR_INT("pair_input"),
+        TRIPLE_INT("triple_input"),
         NAV("nav"),
         BUTTON("button")
     }
@@ -54,11 +57,11 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, PADDING_PAIR, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT
     }
@@ -66,7 +69,7 @@ object AppearanceTree {
     /** list_choose 的选项来源。 */
     enum class Options {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE,
+        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM
     }
 
@@ -74,7 +77,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE }
+    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT }
 
     data class GroupNode(
         val id: String,
@@ -92,6 +95,8 @@ object AppearanceTree {
         @StringRes val desc: Int = 0,
         val key: String = "",
         val key2: String = "",
+        /** 第三个键：只有 [Kind.TRIPLE_INT]（一行三个输入框）用得上。 */
+        val key3: String = "",
         val default: String = "",
         val effect: Effect = Effect.NONE,
         val options: Options = Options.NONE,
@@ -160,6 +165,13 @@ object AppearanceTree {
             "card_stroke", GROUP_THEME, Kind.LIST, R.string.setting_card_stroke,
             R.string.desc_setting_card_stroke, CardStrokeStyle.KEY, default = CardStrokeStyle.DEFAULT,
             effect = Effect.CARD_STROKE, options = Options.CARD_STROKE, keywords = "描边 边框 卡片边界 粗细"
+        ),
+        // 正文行距（反馈 #464）：六个 TextAppearance 已经不再继承 Material 3 文本角色，行高回到
+        // 字体本身；这一档只给「仍觉得松」的人再收一点，默认「标准」= 不动（等于现状）。
+        Node(
+            "text_spacing", GROUP_THEME, Kind.LIST, R.string.setting_text_line_spacing,
+            R.string.desc_setting_text_line_spacing, TextLineSpacing.KEY, default = TextLineSpacing.DEFAULT,
+            effect = Effect.TEXT_SPACING, options = Options.TEXT_SPACING, keywords = "行距 行间距 文字 紧凑"
         ),
 
         // ───────── 视觉效果 ─────────
@@ -232,10 +244,24 @@ object AppearanceTree {
             R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
+        // 反馈 #480：边距拆成横向 / 上 / 下三格，各自独立生效。
+        // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，
+        // 底边会跟着一起收，于是反馈要求「只应用上边距」。旧键的迁移见 util/view/PaddingSettings.kt
         Node(
-            "padding", GROUP_LAYOUT, Kind.PAIR_INT, R.string.setting_ui_padding_pair,
-            R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H, key2 = SettingsKeys.PADDING_V,
-            effect = Effect.PADDING_PAIR, keywords = "边距 留白 横向 纵向"
+            "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
+            R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,
+            key2 = SettingsKeys.PADDING_TOP, key3 = SettingsKeys.PADDING_BOTTOM,
+            effect = Effect.PADDING_TRIPLE,
+            keywords = "边距 留白 横向 上边距 顶部 下边距 底部 R角 圆角"
+        ),
+        // 反馈 #481：首页视频卡片「上面大图、底下标题」（小米手环 9 Pro 那种）。
+        // 两档：紧凑 = 现在的左封面小卡（默认），大图 = 封面满宽 16:9 + 标题在下方。
+        // 布局选择在 ui/appearance/VideoCardLayouts.inflateCard 做，两个布局的 id 逐字相同。
+        Node(
+            "video_card_style", GROUP_LAYOUT, Kind.LIST, R.string.setting_video_card_style,
+            R.string.desc_setting_video_card_style, CardStyle.KEY, default = CardStyle.DEFAULT,
+            effect = Effect.CARD_STYLE, options = Options.CARD_STYLE,
+            keywords = "视频卡片 卡片样式 大图 紧凑 封面 首页"
         ),
         Node(
             "ui_density", GROUP_LAYOUT, Kind.INPUT_INT, R.string.settingtext_settinggroupactivity_018,
@@ -319,10 +345,13 @@ object AppearanceTree {
             R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
             default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
         ),
+        // 开屏文字（反馈 #471）：原来是一行行内输入框，手表输入法敲不出换行、也没有「确定」，
+        // 值还从来没落盘。现在改成一行入口，点进去用写评论页当编辑器（换行卡 + 校验 + 确认），
+        // 这一行的描述改成「当前文案」的摘要（DynDesc.SPLASH_TEXT）。
         Node(
-            "splash_text", GROUP_DETAILS, Kind.INPUT_TEXT, R.string.settingtext_settinggroupactivity_022,
+            "splash_text", GROUP_DETAILS, Kind.NAV, R.string.settingtext_settinggroupactivity_022,
             R.string.setting_lab_splashtext, SettingsKeys.SPLASH_TEXT,
-            effect = Effect.SPLASH_TEXT, keywords = "开屏 欢迎语"
+            effect = Effect.SPLASH_TEXT, dynDesc = DynDesc.SPLASH_TEXT, keywords = "开屏 欢迎语"
         )
     )
 

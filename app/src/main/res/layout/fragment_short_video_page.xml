@@ -124,18 +124,25 @@
             android:paddingTop="4dp"
             android:paddingBottom="8dp">
 
+            <!-- 反馈 #458：这一行按固定 dp 排的话，OPPO Watch 2 42mm（屏宽 186dp）上
+                 五颗按钮 + 倍速的固定宽度加起来约 199dp，居中后两端被切掉。
+                 改成占满父宽、每颗按钮 0dp + 等分权重，屏再窄也只是各自变窄，不会溢出。 -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_centerInParent="true"
                 android:gravity="center"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingLeft="4dp"
+                android:paddingRight="4dp">
 
                 <ImageButton
                     android:id="@+id/button_quality"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
@@ -145,7 +152,9 @@
 
                 <ImageButton
                     android:id="@+id/button_sound_cut"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
@@ -155,9 +164,11 @@
 
                 <ImageButton
                     android:id="@+id/button_video"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
@@ -166,9 +177,11 @@
 
                 <ImageButton
                     android:id="@+id/button_sound_add"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
@@ -179,7 +192,7 @@
                     android:id="@+id/button_speed"
                     android:layout_width="wrap_content"
                     android:layout_height="37dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:gravity="center"
@@ -191,9 +204,11 @@
 
                 <ImageButton
                     android:id="@+id/button_danmaku"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"
@@ -202,9 +217,11 @@
 
                 <ImageButton
                     android:id="@+id/button_page_selector"
-                    android:layout_width="32dp"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:minWidth="24dp"
                     android:layout_height="37dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:adjustViewBounds="true"
                     android:background="?android:attr/selectableItemBackground"
                     android:scaleType="fitCenter"

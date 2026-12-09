@@ -395,6 +395,11 @@ object SettingsIndex {
             text(R.string.settingtext_settingsindex_033)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_060)) }
         list += Entry(
+            text(R.string.setting_power_save_mode),
+            text(R.string.desc_power_save_mode),
+            "省电 功耗 续航 省电模式 电池"
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_power_save_mode)) }
+        list += Entry(
             text(R.string.settingtext_settinggroupactivity_062),
             text(R.string.settingtext_settingsindex_034)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_062)) }
@@ -462,6 +467,12 @@ object SettingsIndex {
             text(R.string.setting_blocked_authors),
             text(R.string.desc_blocked_authors)
         ) { a -> openGroup(a, "recommend_block", text(R.string.setting_blocked_authors)) }
+        // 「推荐屏蔽词」（反馈 #467）同样是子页，且整页只有「添加」与「点一行删除」两类行，
+        // 没有可高亮的单条设置项，所以也直接打开子页。
+        list += Entry(
+            text(R.string.setting_blocked_keywords),
+            text(R.string.desc_blocked_keywords)
+        ) { a -> openGroup(a, "recommend_keywords", text(R.string.setting_blocked_keywords)) }
 
         // ---- 叶子设置项（独立设置页）----
         // 26.11.07：详情页动作区两个默认隐藏的入口。名字必须与 SettingInfoActivity 里
@@ -674,6 +685,7 @@ object SettingsIndex {
             text(R.string.setting_player_danmaku_shortvideo_maxline),
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),
             text(R.string.setting_player_danmaku_speed),
+            text(R.string.setting_player_danmaku_fps),
             // 反馈 #241「后台播放通知条」：名字与 PlayerSettingsGroups 里的 SettingSection.name 同源。
             text(R.string.setting_player_playback_notification),
             // 静音播放组（26.12.08）：名字与 PlayerSettingsGroups.silent() 里的 SettingSection.name 同源
@@ -681,7 +693,8 @@ object SettingsIndex {
             text(R.string.setting_player_default_mute),
             text(R.string.setting_player_speaker_warn),
             text(R.string.setting_player_volume_pause),
-            text(R.string.setting_player_volume_key_adjust)
+            text(R.string.setting_player_volume_key_adjust),
+            text(R.string.setting_player_bg_auto_audio)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。
