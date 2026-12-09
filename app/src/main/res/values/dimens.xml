@@ -29,6 +29,15 @@
          视觉尺寸不变，不影响紧凑观感） -->
     <dimen name="touch_min">48dp</dimen>
 
+    <!-- M3 开关（MaterialSwitch）的轨道与圆点尺寸（反馈 #455）。Material 按手机给
+         52×32dp，戴在手腕上就是一颗大胶囊。手表基准档收到 44×28dp：轨道 28dp 高，
+         圆点画布 28dp——内部 viewport 仍是 32，于是选中 21dp / 未选中 14dp，比例与 M3 一致。
+         整行点击热区不靠它，由 Widget.ReBili.SettingsSwitch 的 minHeight=touch_min 撑着。
+         手机/平板在 values-w300dp/dimens.xml 里写回 Material 原值。 -->
+    <dimen name="mtrl_switch_track_width">44dp</dimen>
+    <dimen name="mtrl_switch_track_height">28dp</dimen>
+    <dimen name="mtrl_switch_thumb_size">28dp</dimen>
+
     <!-- 分段条 / 页签的行高。比 touch_min 矮 8dp：整条横条本身是一个可拖动控件
          （SegmentedBarStyle.installDrag），不需要每格各自 48dp 才点得准。 -->
     <dimen name="segmented_bar_min">40dp</dimen>
