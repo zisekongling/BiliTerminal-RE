@@ -102,6 +102,10 @@ class SettingPrefActivity : RefreshListActivity() {
 
             add(SettingSection("title", "交互优化", "", "", ""))
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
+            // 默认值必须与消费方 OptionalFeatures.toySwipeBackDisabled() 一致（那边是 true）：
+            // 写 "false" 会显示「关」实际按「开」走，与「翻动时不加载图片」同款的坑。
+            add(SettingSection("switch", getString(R.string.setting_toy_no_swipe), SettingsKeys.TOY_NO_SWIPE,
+                getString(R.string.desc_toy_no_swipe), "true"))
             add(SettingSection("switch", "禁止视频在相册中显示", SettingsKeys.SAVE_BAN_GALLERY, getString(R.string.desc_ban_gallery), "true"))
             add(SettingSection("switch", "请求JPG格式图片", SettingsKeys.IMAGE_REQUEST_JPG,
                 getString(R.string.desc_img_request_jpg), "false"))

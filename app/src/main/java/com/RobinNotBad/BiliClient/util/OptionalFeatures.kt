@@ -260,6 +260,16 @@ object OptionalFeatures {
         return result
     }
 
+    /**
+     * 玩具页是否禁用右划返回（26.12.08，反馈 #452），默认开。
+     *
+     * 这一条是**公开开关、不是私有实现**：偏好由公开侧设置页读写，私有玩具页进来时
+     * 读它决定要不要覆盖 `forceNoSwipeTheme`，所以这里直接读偏好、不走反射转发。
+     * 公开构建里没有玩具页时它只是个孤立的读值，不产生任何行为。
+     */
+    fun toySwipeBackDisabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.TOY_NO_SWIPE, true)
+
     // ==================== 番剧资料（Bgm）与第三方片源：门面 ====================
     //
     // 实现全在 private/ 里；公开构建下这些方法全部是空操作 / null。

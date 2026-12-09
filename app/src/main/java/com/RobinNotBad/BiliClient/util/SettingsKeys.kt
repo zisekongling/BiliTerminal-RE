@@ -248,6 +248,14 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+
+    /**
+     * 玩具页禁用右划返回（26.12.08，反馈 #452），默认开。
+     *
+     * 只影响内置玩具页：私有侧进来时读它决定要不要覆盖 `forceNoSwipeTheme`。
+     * 与 [BACK_DISABLE] 的全站「禁用返回键」分开——两个开关管的是不同的事，别合并。
+     */
+    const val TOY_NO_SWIPE = "toy_no_swipe"
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"

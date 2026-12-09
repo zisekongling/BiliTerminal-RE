@@ -4019,4 +4019,8 @@
     <string name="audio_output_mode_normal">正常</string>
     <string name="audio_output_mode_bt_only">仅蓝牙</string>
     <string name="audio_output_mode_mute">完全静音</string>
+
+    <!-- 反馈 #452：玩具页右划返回单独一个开关，与上面「禁用返回键」分开。 -->
+    <string name="setting_toy_no_swipe">玩具页禁用右划返回</string>
+    <string name="desc_toy_no_swipe">只对内置玩具页生效，页面内滑动不受影响；没有内置玩具页时这条不起作用。</string>
 </resources>
