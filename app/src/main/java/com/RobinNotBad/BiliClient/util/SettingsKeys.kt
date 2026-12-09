@@ -248,6 +248,14 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+
+    /**
+     * 玩具页禁用右划返回（26.12.08，反馈 #452），默认开。
+     *
+     * 只影响内置玩具页：私有侧进来时读它决定要不要覆盖 `forceNoSwipeTheme`。
+     * 与 [BACK_DISABLE] 的全站「禁用返回键」分开——两个开关管的是不同的事，别合并。
+     */
+    const val TOY_NO_SWIPE = "toy_no_swipe"
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"
@@ -450,6 +458,13 @@ object SettingsKeys {
     const val PLAYER_DISPLAY = "player_display"
     const val PLAYER_CODEC = "player_codec"
     const val PLAYER_AUDIO = "player_audio"
+    /**
+     * 声音输出三档（26.12.08，反馈 #460）：normal / bt_only / mute，取值定义在 [AudioOutputPolicy]。
+     *
+     * 与 [PLAYER_AUDIO] 不是一回事：那是「声音怎么解出来」（OpenSles / AudioTrack），
+     * 这是「声音从哪种输出放出来」。默认 normal，脏值也回落 normal。
+     */
+    const val AUDIO_OUTPUT = "audio_output"
     const val PLAYER_HIGH_ENERGY = "player_high_energy"
     /**
      * 自动跳过片头/片尾。数据来源是 `view_points` 里 `type=1`（片头）/`type=2`（片尾）的区间。

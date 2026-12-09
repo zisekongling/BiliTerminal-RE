@@ -59,6 +59,7 @@ import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
 import com.RobinNotBad.BiliClient.player.ShortVideoCodecFallbackPolicy
 import com.RobinNotBad.BiliClient.player.PlayerState
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
+import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.ShortVideoDanmakuPolicy
@@ -1314,7 +1315,10 @@ class ShortVideoPagerAdapter(
          * 明显变响，而界面显示的还是系统档位百分比，正是反馈 #373「与调节音量的数值不符」。
          */
         private fun applyVolumeGain(percent: Int) {
-            val gain = PlayerVolumePolicy.percentToGain(percent)
+            // 声音输出档（反馈 #460）：完全静音、或「仅蓝牙」而蓝牙没连时下发 0。
+            // 只改下发值，[percent] 与存档都不动 —— 与系统音量模式那条（见 [gainToSend]）同一个道理。
+            val effective = PlaybackVolumeMode.effectivePercent(activity, percent)
+            val gain = PlayerVolumePolicy.percentToGain(effective)
             playerBridge.setVolume(gain, gain)
         }
 

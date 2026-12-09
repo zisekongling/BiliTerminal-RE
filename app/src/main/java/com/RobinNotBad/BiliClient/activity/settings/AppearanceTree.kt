@@ -77,7 +77,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE }
+    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT }
 
     data class GroupNode(
         val id: String,
@@ -345,10 +345,13 @@ object AppearanceTree {
             R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
             default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
         ),
+        // 开屏文字（反馈 #471）：原来是一行行内输入框，手表输入法敲不出换行、也没有「确定」，
+        // 值还从来没落盘。现在改成一行入口，点进去用写评论页当编辑器（换行卡 + 校验 + 确认），
+        // 这一行的描述改成「当前文案」的摘要（DynDesc.SPLASH_TEXT）。
         Node(
-            "splash_text", GROUP_DETAILS, Kind.INPUT_TEXT, R.string.settingtext_settinggroupactivity_022,
+            "splash_text", GROUP_DETAILS, Kind.NAV, R.string.settingtext_settinggroupactivity_022,
             R.string.setting_lab_splashtext, SettingsKeys.SPLASH_TEXT,
-            effect = Effect.SPLASH_TEXT, keywords = "开屏 欢迎语"
+            effect = Effect.SPLASH_TEXT, dynDesc = DynDesc.SPLASH_TEXT, keywords = "开屏 欢迎语"
         )
     )
 

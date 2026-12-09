@@ -112,7 +112,7 @@
     <string name="setting_desc_storage_permission">仅 Android 11 及以上、且系统提供该设置页时有效（手机一般可以）。手表等没有这个入口的设备会提示打不开，此时应用会自动改存到自己的专属目录，不影响下载。</string>
     <string name="setting_lab_marquee">关闭此开关后，将会全局禁用文字跑马灯，可能会提升性能但会导致部分文字显示不全。</string>
     <string name="setting_lab_download_old">若后台下载在你的设备上有问题，请打开此选项以换回旧版的前台下载器！</string>
-    <string name="setting_lab_splashtext">顾名思义，可以更改开屏文字，支持换行。开屏文字在网络请求完成后就会被打断。</string>
+    <string name="setting_lab_splashtext">点进去编辑，换行用页面里的「换行」卡，最多 4 行 48 字，清空即恢复默认。开屏文字在网络请求完成后就会被打断。</string>
     <string name="setting_lab_jsonerr_detailed">如果你遇到了某些接口问题，开发者可能会需要你打开这个以提供更详细的报错信息。\n——当然开发者调试的时候也可能会用到这个。</string>
     <string name="setting_lab_recyclererr_detailed">由于开发者技术稀烂（？），软件中的各种列表可能会偶尔出现报错且难以避免。\n虽然是偶尔出现，但很烦人很恶心。\n所以被逼疯的开发者把这个报错catch掉了，只留下一个“此错误无需上报”的提示框和这个用于调试的开关。</string>
     <string name="setting_lab_logv">打开此开关，将会允许输出verbose等级的log，仅对Logu生效。\n下面那两个开关同理，管的分别是debug和info等级\n*非开发者不需要看懂这段话，一般人不需要动这个开关。大量的日志输出可能会降低性能。\n——不过其实终端的代码里从一开始就是Log.e到处飞，很多地方根本没做限制（从小天才和小电视播放器学来的坏习惯），现在在逐步替换……</string>
@@ -4042,4 +4042,24 @@
 
     <!-- 搜索页长按「屏蔽作者」（反馈 #472）：未登录时名单只在本机生效，服务端那份要登录才发得出去 -->
     <string name="msg_video_card_menu_block_author_local_only">已在本机屏蔽，登录后会同步给B站</string>
+
+    <!-- 开屏文字编辑器（反馈 #471）：设置 → 界面与细节 → 开屏文字，点进去用写评论页编辑 -->
+    <string name="pagename_splash_text">开屏文字</string>
+    <string name="hint_splash_text">在这里编辑开屏文字</string>
+    <string name="btn_confirm_splash">确定</string>
+    <string name="msg_splash_text_reset">已恢复默认开屏文字</string>
+    <string name="msg_splash_text_too_long">开屏文字最多 48 个字</string>
+    <string name="msg_splash_text_too_many_lines">开屏文字最多 4 行</string>
+
+    <!-- 声音输出三档（反馈 #460）：设置 → 播放设置 → 声音输出。
+         文案与 player/AudioOutputPolicy.kt 的 labelRes 一一对应，改名要一起改。 -->
+    <string name="setting_audio_output_mode">声音输出</string>
+    <string name="desc_setting_audio_output_mode">正常：按系统音量和软件增益出声；仅蓝牙：只有连着蓝牙耳机或音箱才出声；完全静音：播放和通知都不出声，切回正常后原来的音量还在。</string>
+    <string name="audio_output_mode_normal">正常</string>
+    <string name="audio_output_mode_bt_only">仅蓝牙</string>
+    <string name="audio_output_mode_mute">完全静音</string>
+
+    <!-- 反馈 #452：玩具页右划返回单独一个开关，与上面「禁用返回键」分开。 -->
+    <string name="setting_toy_no_swipe">玩具页禁用右划返回</string>
+    <string name="desc_toy_no_swipe">只对内置玩具页生效，页面内滑动不受影响；没有内置玩具页时这条不起作用。</string>
 </resources>

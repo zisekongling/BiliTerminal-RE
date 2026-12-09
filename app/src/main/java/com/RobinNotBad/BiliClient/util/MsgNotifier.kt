@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.message.MessageActivity
 import com.RobinNotBad.BiliClient.activity.user.FollowingBangumisActivity
+import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
 
 /**
  * 新消息的通知栏通知（26.10.04 批次 5 的 C14）。
@@ -102,6 +103,14 @@ object MsgNotifier {
 
     const val BANGUMI_CHANNEL_ID = "bangumi_update_channel"
 
+    /**
+     * 「完全静音」档专用的静默通道（26.12.08，反馈 #460）。
+     *
+     * 通道的响铃属性建好之后改不了，所以不能复用 [BANGUMI_CHANNEL_ID]：另起一个
+     * IMPORTANCE_LOW + 无声无震的通道，静音档通知走它，通知本身照常显示。
+     */
+    const val SILENT_CHANNEL_ID = "biliterminal_silent"
+
     /** 1027 下载 / 1028 播放 / 1029 新消息已占用，追番更新用 1030，勿改。 */
     private const val BANGUMI_NOTIFICATION_ID = 1030
 
@@ -126,9 +135,13 @@ object MsgNotifier {
             val manager = NotificationManagerCompat.from(context)
             if (!manager.areNotificationsEnabled()) return
 
+            // 声音输出 = 完全静音时，通知照常显示但不该出声（反馈 #460）
+            val silent = PlaybackVolumeMode.isSilenced(context)
+            val channelId = if (silent) SILENT_CHANNEL_ID else BANGUMI_CHANNEL_ID
             ensureChannel(
-                context, BANGUMI_CHANNEL_ID, UiText.of("追番更新"),
-                UiText.of("追的番剧有更新时提醒（只在打开应用时检查）")
+                context, channelId, UiText.of("追番更新"),
+                UiText.of("追的番剧有更新时提醒（只在打开应用时检查）"),
+                silent = silent
             )
 
             val intent = Intent(context, FollowingBangumisActivity::class.java)
@@ -138,7 +151,7 @@ object MsgNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notification = NotificationCompat.Builder(context, BANGUMI_CHANNEL_ID)
+            val notification = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.mipmap.icon)
                 .setContentTitle(UiText.of("追番更新啦~"))
                 .setContentText(bangumiSummaryText(titles))
@@ -153,11 +166,22 @@ object MsgNotifier {
         }
     }
 
-    /** Android 8.0+ 必须先把通道建出来，重复创建同名通道是幂等的。 */
-    private fun ensureChannel(context: Context, id: String, name: String, description: String) {
+    /**
+     * Android 8.0+ 必须先把通道建出来，重复创建同名通道是幂等的。
+     *
+     * [silent] = true 时建一个不发声、不震动的低优先级通道（完全静音档用）。
+     */
+    private fun ensureChannel(
+        context: Context, id: String, name: String, description: String, silent: Boolean = false
+    ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT)
+        val importance = if (silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT
+        val channel = NotificationChannel(id, name, importance)
         channel.description = description
+        if (silent) {
+            channel.setSound(null, null)
+            channel.enableVibration(false)
+        }
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .createNotificationChannel(channel)
     }

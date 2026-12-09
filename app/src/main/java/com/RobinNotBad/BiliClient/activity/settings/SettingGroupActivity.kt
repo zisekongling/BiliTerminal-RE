@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
+import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
@@ -54,6 +55,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
 import com.RobinNotBad.BiliClient.util.FontDownloader
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -61,6 +63,7 @@ import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
@@ -126,6 +129,14 @@ const val GROUP_RECOMMEND_BLOCK = "recommend_block"
 const val GROUP_RECOMMEND_KEYWORDS = "recommend_keywords"
 
 /**
+ * 开关行重建的延迟（反馈 #447）。
+ *
+ * <p>M3 开关轨道/圆点过渡的量级在 200ms 上下，留到 280ms 兜住最长一档，
+ * 又短到用户察觉不出「点了没反应」。
+ */
+private const val SWITCH_ANIM_REBUILD_DELAY_MS = 280L
+
+/**
  * 分组设置页：统一使用声明式 SettingSection 列表 + SettingsAdapter 渲染。
  * 各分组的设置项全部以数据驱动，与详情页/评论区/偏好等设置页共用同一套渲染体系。
  */
@@ -134,6 +145,9 @@ class SettingGroupActivity : RefreshListActivity() {
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
     private val sections = ArrayList<SettingSection>()
+
+    /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
+    private var pendingRecreate = false
 
     /**
      * 自定义字体：从内置文件管理器挑一个字体文件。
@@ -189,6 +203,17 @@ class SettingGroupActivity : RefreshListActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 开屏文字编辑（反馈 #471）。借用写评论页当编辑器：那里有「换行」卡、多行输入与确认按钮，
+     * 而设置页的行内输入框在手表上既敲不出换行、也没有「确定」这个动作。
+     * 回来只需刷新这一行的摘要（描述里的当前文案）。
+     */
+    private val splashTextLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        rebuild(AppearanceTree.GROUP_DETAILS)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -453,6 +478,14 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
             getString(R.string.appearance_background_current_on)
         else getString(R.string.appearance_background_current_off)
+        // 开屏文字这一行不再显示固定的说明，而是「当前文案」压成一行（换行显示为 ⏎），
+        // 用户点进去之前就能确认自己上次写了什么（反馈 #471）
+        AppearanceTree.DynDesc.SPLASH_TEXT -> SplashTextPolicy.displayLine(
+            SharedPreferencesUtil.getString(
+                SettingsKeys.SPLASH_TEXT,
+                getString(R.string.setting_splash_text_default)
+            )
+        )
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
     }
 
@@ -500,16 +533,37 @@ class SettingGroupActivity : RefreshListActivity() {
 
     // ---- 节点副作用：落盘由 SettingsAdapter / applyListChooseResult 负责，这里只做联动 ----
 
+    /**
+     * 开关行专用重建（反馈 #447）。
+     *
+     * `recreate()` 会销毁整棵视图树，连 M3 开关自己那 200ms 上下的轨道/圆点过渡一起吞掉，
+     * 用户看到的就是「瞬开瞬关 + 一个白色刷新圈」。推迟到过渡播完再重建。
+     *
+     * 连点保护写在 [pendingRecreate] 上而不是 `removeCallbacks`：两个开关在 280ms 内各点一下时，
+     * 应当只重建一次、按第二次的值渲染；撤销前一次反而会让第一次的重建彻底丢掉。
+     */
+    private fun recreateAfterSwitchAnim() {
+        if (pendingRecreate) return
+        pendingRecreate = true
+        window.decorView.postDelayed({
+            pendingRecreate = false
+            if (!isFinishing && !isDestroyed) {
+                Logu.d("settings", "recreate after switch anim")
+                recreate()
+            }
+        }, SWITCH_ANIM_REBUILD_DELAY_MS)
+    }
+
     private fun onSwitchEffect(node: AppearanceTree.Node, checked: Boolean) {
         when (node.effect) {
             // 开关本身已由 SettingsAdapter 落盘；再走一次门面是为了递增外观版本号，让返回栈里的页面一起重建
             AppearanceTree.Effect.AMBIENT_GLOW -> {
                 AppearanceManager.setAmbientGlow(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             AppearanceTree.Effect.GLASS -> {
                 AppearanceManager.setGlassComponents(checked)
-                recreate()
+                recreateAfterSwitchAnim()
             }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
@@ -611,6 +665,19 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /** 边距一行两个输入框：which=0 横向、1 纵向。超过 30 不保存（与旧实现一致，另挡掉负数）。 */
+    /**
+     * 启动开屏文字编辑器（反馈 #471）。
+     *
+     * 这一页只是本地编辑器：不请求接口、不读登录态（[WriteReplyActivity] 的登录闸门给这个模式让路），
+     * 确定后由它自己把文字写进 [SettingsKeys.SPLASH_TEXT]，回来重画这一行。
+     */
+    private fun launchSplashTextEditor() {
+        splashTextLauncher.launch(
+            Intent(this, WriteReplyActivity::class.java)
+                .putExtra(WriteReplyActivity.EXTRA_SPLASH_TEXT, true)
+        )
+    }
+
     private fun onPairInput(node: AppearanceTree.Node, which: Int, raw: String) {
         val value = raw.toIntOrNull() ?: return
         if (value !in 0..30) return
@@ -644,6 +711,8 @@ class SettingGroupActivity : RefreshListActivity() {
                     putExtra("group_title", getString(node.title))
                 }
             )
+            // 开屏文字改走写评论页那套编辑器（能换行、有确定），见 launchSplashTextEditor
+            AppearanceTree.Effect.SPLASH_TEXT -> launchSplashTextEditor()
             else -> Unit
         }
     }
