@@ -21,6 +21,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
+import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -130,6 +131,7 @@ import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
 import com.RobinNotBad.BiliClient.player.QualityAccessPolicy
 import com.RobinNotBad.BiliClient.player.LocalAudioTrackPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
+import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
@@ -162,6 +164,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Haptics
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
+import com.RobinNotBad.BiliClient.util.BluetoothOutput
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
@@ -370,6 +373,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 当前软件增益（百分比 0~100），唯一真相；换算/钳制见 [PlayerVolumePolicy]。 */
     private var volumeGainPercent = PlayerVolumePolicy.DEFAULT_PERCENT
+
+    /** 「仅蓝牙」档（反馈 #460）要跟着蓝牙插拔重算增益，这个回调句柄在 onDestroy 里注销。 */
+    private var audioDeviceCallback: AudioDeviceCallback? = null
 
     @JvmField var text_title: TextView? = null
     private lateinit var text_subtitle: TextView
@@ -5677,6 +5683,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         // 点面板空白处关闭（与 layout_speed 同款交互），关闭时把当前百分比落盘。
         layout_volume.setOnClickListener { hideVolumePanel.run() }
+
+        // 「仅蓝牙」档（反馈 #460）：耳机插上/拔掉要当场重算。不重算的话，拔掉耳机那一刻
+        // 「该不该出声」的判断还停在旧状态上——正是这个档位想避免的外放。
+        audioDeviceCallback = BluetoothOutput.watch(this) {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) applyVolumeGain()
+            }
+        }
         applyVolumeGain()
     }
 
@@ -5702,7 +5716,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 那条也要一起调，否则会出现「视频有声、音轨没声」的一半静音。
      */
     private fun applyVolumeGain() {
-        val gain = PlayerVolumePolicy.percentToGain(volumeGainPercent)
+        // 声音输出档（反馈 #460）：静音 / 仅蓝牙未连接时下发 0，但 volumeGainPercent 这个
+        // 「用户意图」不动——切回正常档要能原样恢复。
+        val percent = PlaybackVolumeMode.effectivePercent(this, volumeGainPercent)
+        val gain = PlayerVolumePolicy.percentToGain(percent)
         try {
             ijkPlayer?.setVolume(gain, gain)
         } catch (e: Exception) {
@@ -5730,7 +5747,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         } catch (e: Exception) {
             Int.MAX_VALUE
         }
-        return AudioSeekVolumePolicy.isSilent(volumeGainPercent, systemVolume)
+        // 同样要看声音输出档：静音档下软件增益可能还是 60%，但此刻一个字都听不见
+        return AudioSeekVolumePolicy.isSilent(PlaybackVolumeMode.effectivePercent(this, volumeGainPercent), systemVolume)
     }
 
     /**
@@ -5782,6 +5800,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 落盘当前百分比。拖动过程中不写，松手/关闭面板时各写一次。 */
     private fun persistVolumeGain() {
+        // 完全静音档下不落盘（反馈 #460）：这时下发的是 0%，把 0 存进去等于把用户原来的
+        // 增益抹掉，切回「正常」就再也没声了。静音只是「现在不出声」，不是「音量是 0」。
+        if (PlaybackVolumeMode.isSilenced(this)) return
         PlayerVolumeStore.storePercent(volumeGainPercent)
         audioDiagLog("gain-saved")
     }
@@ -6568,6 +6589,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         saveLocalProgressNow("销毁兜底")
         savePlaySessionNow("销毁兜底")
         destroyed = true
+        // 蓝牙插拔回调跟着页面走，别留在 AudioManager 里操作已销毁的播放器
+        BluetoothOutput.unwatch(this, audioDeviceCallback)
+        audioDeviceCallback = null
         // 封面色取色用的是 `Glide.with(applicationContext)`：它的 RequestManager 挂在**进程级**，
         // 不会随 Activity 销毁自动清理，所以那个匿名 CustomTarget 必须自己 clear。
         // 不清的话，页面销毁后请求仍在跑、资源回来时 target 已无人引用却仍处于 acquired 状态，
@@ -8710,7 +8734,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         try {
             val player = android.media.MediaPlayer()
             audioPlayer = player
-            val gain = PlayerVolumePolicy.percentToGain(volumeGainPercent)
+            val gain = PlayerVolumePolicy.percentToGain(
+                PlaybackVolumeMode.effectivePercent(this, volumeGainPercent)
+            )
             // #41：**必须在 prepare/start 之前**把增益打上去。新建的 MediaPlayer 默认音量是 1.0，
             // 旧写法先 start() 再等 onPrepared 末尾的 applyVolumeGain()，这一段窗口里
             // 静音用户会听到一下声音（真实反馈就是"拖完响一小会"的同类窗口）。

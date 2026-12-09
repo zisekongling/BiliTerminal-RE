@@ -4011,4 +4011,12 @@
     <string name="msg_splash_text_reset">已恢复默认开屏文字</string>
     <string name="msg_splash_text_too_long">开屏文字最多 48 个字</string>
     <string name="msg_splash_text_too_many_lines">开屏文字最多 4 行</string>
+
+    <!-- 声音输出三档（反馈 #460）：设置 → 播放设置 → 声音输出。
+         文案与 player/AudioOutputPolicy.kt 的 labelRes 一一对应，改名要一起改。 -->
+    <string name="setting_audio_output_mode">声音输出</string>
+    <string name="desc_setting_audio_output_mode">正常：按系统音量和软件增益出声；仅蓝牙：只有连着蓝牙耳机或音箱才出声；完全静音：播放和通知都不出声，切回正常后原来的音量还在。</string>
+    <string name="audio_output_mode_normal">正常</string>
+    <string name="audio_output_mode_bt_only">仅蓝牙</string>
+    <string name="audio_output_mode_mute">完全静音</string>
 </resources>
