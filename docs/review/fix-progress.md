@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.09 缓存下载加「断线自动重连 + 自动重试」，网络抖一下不再整任务失败（用户需求，L0 已验）**：
+  - **现象**：用户提需求「增加缓存下载的稳定性：通过中断自动重连和自动重试的功能」。当时单连接下载（`DownloadService.downFileSpeedSingle`）一次 `IOException` 就返回 `ERR_NETWORK`，候选线路循环（`downFile`）只走一遍且只对 `ERR_NETWORK` 换线，所以网络抖动、CDN 短暂 5xx、连接超时、流传到一半断开，都会让整段缓存直接落失败态，用户得手动重试。
+  - **口径（用户 26.12.09 拍板）**：断网时**等网络恢复**（最多 60 秒）而不是立刻放弃；只做**文件级原地续传**重连，不做「任务级重新取流重排」；设置里加**开关，默认开**。
+  - **改法**：
+    - 新增 `service/download/DownloadReconnectPolicy.kt`（纯逻辑，可单测）：`MAX_RECONNECTS=4`、`BASE_DELAY_MS=1000`、`OFFLINE_WAIT_MS=60000`、`POLL_INTERVAL_MS=1000`；`isRetryableStatus(status)` 按响应码分流（`<=0` 没拿到响应 / `<400` 正常响应但流断了 / 408 / 429 / 5xx 可重试，403 / 404 / 416 / 400 不可）；`shouldReconnect(enabled, reconnects, resultCode, httpStatus)`；`delayFor(reconnect)` 给出 1 / 2 / 4 / 8 秒退避。
+    - 新增 `service/download/DownloadReconnectSettings.kt`：`isEnabled()` 读 `SettingsKeys.DOWNLOAD_AUTO_RECONNECT`，默认 `true`。
+    - `DownloadService.downFileSpeedSingle` 由「一次尝试」改成「尝试 → 判定 → 退避 → 再尝试」的循环：原函数体整体改名为 `singleAttempt`（逻辑一行未改），多带一个 `SingleAttemptOutcome` 出参回传 HTTP 状态码；循环里断网先 `NetWorkUtil.isNetworkAvailable` 判一次，没网就进等网分支（每秒轮询，状态写「网络已断开，等待恢复」，超时 `recordFailReason` 后落 `ERR_NETWORK`），有网则按 `delayFor` 退避，期间状态写「网络中断，正在重连（N/4）」。续传仍走原 `DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag, file.length())`，起点是已下字节数，不从头重下。
+    - 暂停 / 停止在等网与退避期间都要一秒内生效：`awaitNetwork` / `sleepBeforeReconnect` 按 `POLL_INTERVAL_MS` 切片，每片先判 `isPaused(sectionId)` 与 `started`；`sleepQuietly` 捕获 `InterruptedException` 后复位中断位。
+    - 重连 / 等网结束后显式 `restoreDownloadingState(sectionId)` 把文案改回「下载中」——`DownloadProgressStore.reportFileProgress` 是「已有 state 优先」，不写回的话该行会永久停在「正在重连」。
+    - 设置：`util/SettingsKeys.kt` 加 `DOWNLOAD_AUTO_RECONNECT`；`activity/settings/SettingGroupActivity.kt` 在「缓存与下载 → 下载引擎」组「使用旧版下载器」下面加开关；`activity/settings/SettingsIndex.kt` 缓存与下载内联项加搜索入口；`res/values/strings.xml` 加 2 条设置文案 + 3 条状态文案（`text_download_reconnecting` / `text_download_reconnect_offline` / `text_download_reconnect_offline_timeout`）。
+  - **不改的地方**：旧版引擎分支（`downFileLegacy`）不做重连——它本来就是「失败即删、从头再来」的语义；多段下载（`downFileSpeedSeg`）各分片原有「每片 3 次 + 500ms×次数」的重试保持不变，未叠加本次循环。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 1m 39s**（standard / coexist 两个 flavor 的 debug 包都出）；standard 单测 **429 套件 / 4564 例 / 0 failures / 0 errors / 0 skipped**，其中新增 `DownloadReconnectPolicyTest` **11 例全绿**（状态码分类、开关关闭 / 次数用尽 / 非网络错误不重连、退避序列与越界取值、60 秒可被轮询间隔整除）。
+  - **未验证（L2，交人工）**：真机断网续传的观感——飞行模式切断 / 恢复后是否真的自动接上并显示「正在重连（N/4）」、状态文案是否在重连成功后回到「下载中」、暂停按钮在退避期间是否一秒内响应、连续 4 次失败后是否保留进度并可手动续传。见 `docs/review/l2-pending.md` §CU（CU1–CU6）。
+  - **文档**：`docs/architecture-map.md` §7.103（四个坑：状态文案被进度上报锁住、断网直连会秒烧完额度、响应码决定值不值得重试、退避睡眠必须切片）、`docs/FEATURES.md` §10.5（用户可见功能一条）。
 - **26.12.09 「设置Density」改回默认 -1 修好（用户反馈，L0 已验）**：
   - **根因**：这一行的输入框默认值就是 `-1`（`AppearanceTree` 的 `default = "-1"`），读侧也按 `getInt(DENSITY, -1)` 回落，但写盘分支只认 `raw.toIntOrNull()` 且 `>= 72`（阈值还是裸写字面量），用户照着默认值回填 -1 会被静默丢弃、存档永远停在旧值——线上表现就是「这个默认是-1，可是设置不回去了」（该用户当时的值是 400）。
   - **改法**：`util/UiScaleInput.kt` 新增 `DENSITY_UNSET = -1` 与 `parseDensity(text)`（只放行 -1 或 ≥ `DENSITY_MIN`，其余返回 null、调用方跳过写盘），`SettingGroupActivity.onInputEffect` 的 `UI_DENSITY` 分支改走它；`BiliTerminal.getFitDisplayContext` 的读侧默认值也改用同一常量，阈值与哨兵值各只有一处定义。

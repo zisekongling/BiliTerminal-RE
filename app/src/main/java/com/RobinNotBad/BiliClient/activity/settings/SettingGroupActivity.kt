@@ -1136,6 +1136,15 @@ class SettingGroupActivity : RefreshListActivity() {
         switch("使用旧版下载器", getString(R.string.setting_lab_download_old), SettingsKeys.DEV_DOWNLOAD_OLD, false) {
             DownloadService.resetEngineFallback()
         }
+        // 断线自动重连（26.12.09）：下载中断后原地重连续传，断网时最多等 60 秒网络恢复。
+        // 放在「下载引擎」组而不是「缓存选项」：它改的是下载器怎么应对失败，与画质、并行数无关；
+        // 关掉即回到旧行为（一次失败直接返回，换线路由上层负责），不需要清引擎降级记录。
+        switch(
+            getString(R.string.download_auto_reconnect),
+            getString(R.string.download_auto_reconnect_desc),
+            SettingsKeys.DOWNLOAD_AUTO_RECONNECT,
+            true
+        )
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
         title("缓存选项")

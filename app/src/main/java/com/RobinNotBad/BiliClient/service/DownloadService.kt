@@ -31,6 +31,8 @@ import com.RobinNotBad.BiliClient.service.download.DownloadSegmentPlan
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressStore
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressInfo
 import com.RobinNotBad.BiliClient.service.download.DownloadRangeSpec
+import com.RobinNotBad.BiliClient.service.download.DownloadReconnectPolicy
+import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.DownloadResiduePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
@@ -76,6 +78,19 @@ private const val TAG = "DownloadService"
  * 上层看到的仍然是 [DownloadPathSpec.ERR_NETWORK]。
  */
 private const val ERR_ABANDON = -5
+
+/**
+ * 一次单连接尝试的结果载体。
+ *
+ * 结果码只能说明「失败了」，重连还要知道**为什么**失败：HTTP 403 重发同一个请求只会再 403，
+ * 而连接超时、流读到一半断开才值得重连。这个字段在拿到响应时写入，没拿到响应就保持 0。
+ */
+private class SingleAttemptOutcome {
+    var httpStatus: Int = 0
+}
+
+/** 等待类操作的结果：等到了 / 等超时 / 被暂停 / 服务已停。 */
+private enum class WaitOutcome { READY, TIMEOUT, PAUSED, STOPPED }
 
 class DownloadService : Service() {
 
@@ -2186,7 +2201,115 @@ class DownloadService : Service() {
     }
 
     /**
-     * 单连接下载：Aria2 关闭时的唯一实现，也是分片模式失败后的退化路径。
+     * 单连接下载（带**断线自动重连**）：Aria2 关闭时的唯一实现，也是分片模式失败后的退化路径。
+     *
+     * 重连语义（26.12.09）：一次尝试因网络原因失败时**不清空文件、不丢断点**，退避后从断点原地重发
+     * 同一个请求；断网时先等网络恢复（最多 [DownloadReconnectPolicy.OFFLINE_WAIT_MS]），等不到就按失败
+     * 结束，不在后台空转。判定与节奏全在 [DownloadReconnectPolicy]，这里只负责循环、状态文案，以及
+     * 让暂停 / 停止在一秒内生效。重连次数用尽即落失败态，半成品与断点存档照旧保留——交给上层换线路，
+     * 或用户点继续、几天后重新入队时接着下。
+     *
+     * 每次尝试的续传语义见 [singleAttempt]。
+     */
+    @Throws(IOException::class)
+    private fun downFileSpeedSingle(url: String, file: File, client: okhttp3.OkHttpClient,
+                                     headers: ArrayList<String>, totalSize: Long,
+                                     sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
+                                     resumeTag: String? = null): Int {
+        val autoReconnect = DownloadReconnectSettings.isEnabled()
+        var reconnects = 0
+        while (true) {
+            val outcome = SingleAttemptOutcome()
+            val result = singleAttempt(
+                url, file, client, headers, totalSize,
+                sectionId, baseProgress, endProgress, resumeTag, outcome
+            )
+            if (!DownloadReconnectPolicy.shouldReconnect(autoReconnect, reconnects, result, outcome.httpStatus)) {
+                if (result == DownloadPathSpec.ERR_NETWORK && reconnects > 0) {
+                    Logu.e("DownloadService", "已重连 $reconnects 次仍未成功，放弃：${file.name}")
+                }
+                return result
+            }
+            reconnects++
+            // 断网时先等网络回来：空转重试会在几毫秒内把 4 次机会烧光，用户还看不到任何原因
+            if (!NetWorkUtil.isNetworkAvailable(this)) {
+                Logu.w("DownloadService", "网络已断开，等待恢复（最多 ${DownloadReconnectPolicy.OFFLINE_WAIT_MS / 1000} 秒）：${file.name}")
+                if (sectionId > 0) setDownloadState(sectionId, getString(R.string.text_download_reconnect_offline))
+                when (awaitNetwork(sectionId, DownloadReconnectPolicy.OFFLINE_WAIT_MS)) {
+                    WaitOutcome.PAUSED -> return DownloadPathSpec.ERR_PAUSED
+                    WaitOutcome.STOPPED -> return DownloadPathSpec.ERR_UNKNOWN
+                    WaitOutcome.TIMEOUT -> {
+                        Logu.e("DownloadService", "等待网络恢复超时，本次下载结束：${file.name}")
+                        recordFailReason(sectionId, getString(R.string.text_download_reconnect_offline_timeout))
+                        return DownloadPathSpec.ERR_NETWORK
+                    }
+                    WaitOutcome.READY -> restoreDownloadingState(sectionId)
+                }
+            }
+            val delayMs = DownloadReconnectPolicy.delayFor(reconnects)
+            Logu.w("DownloadService", "下载中断，$delayMs 毫秒后第 $reconnects/${DownloadReconnectPolicy.MAX_RECONNECTS} 次重连：${file.name}")
+            if (sectionId > 0) {
+                setDownloadState(
+                    sectionId,
+                    getString(R.string.text_download_reconnecting, reconnects, DownloadReconnectPolicy.MAX_RECONNECTS)
+                )
+            }
+            when (sleepBeforeReconnect(sectionId, delayMs)) {
+                WaitOutcome.PAUSED -> return DownloadPathSpec.ERR_PAUSED
+                WaitOutcome.STOPPED -> return DownloadPathSpec.ERR_UNKNOWN
+                // 退避本身没有「超时失败」语义，等够了就重试
+                WaitOutcome.READY, WaitOutcome.TIMEOUT -> restoreDownloadingState(sectionId)
+            }
+        }
+    }
+
+    /** 重连 / 等网结束后把状态文案改回「下载中」：进度上报不会覆盖 setDownloadState 写进去的文案。 */
+    private fun restoreDownloadingState(sectionId: Long) {
+        if (sectionId > 0) setDownloadState(sectionId, getString(R.string.text_download_in_progress))
+    }
+
+    /**
+     * 断网时等网络恢复：每秒查一次，最多 [timeoutMs]。
+     *
+     * 暂停与服务停止优先于等待——用户在等网期间点暂停，要立刻停，不能等满一分钟。
+     */
+    private fun awaitNetwork(sectionId: Long, timeoutMs: Long): WaitOutcome {
+        if (NetWorkUtil.isNetworkAvailable(this)) return WaitOutcome.READY
+        var waited = 0L
+        while (waited < timeoutMs) {
+            if (isPaused(sectionId)) return WaitOutcome.PAUSED
+            if (!started) return WaitOutcome.STOPPED
+            if (!sleepQuietly(DownloadReconnectPolicy.POLL_INTERVAL_MS)) return WaitOutcome.STOPPED
+            waited += DownloadReconnectPolicy.POLL_INTERVAL_MS
+            if (NetWorkUtil.isNetworkAvailable(this)) return WaitOutcome.READY
+        }
+        return WaitOutcome.TIMEOUT
+    }
+
+    /** 重连前的退避等待；期间暂停 / 停止照样一秒内生效。 */
+    private fun sleepBeforeReconnect(sectionId: Long, delayMs: Long): WaitOutcome {
+        var slept = 0L
+        while (slept < delayMs) {
+            if (isPaused(sectionId)) return WaitOutcome.PAUSED
+            if (!started) return WaitOutcome.STOPPED
+            val step = minOf(DownloadReconnectPolicy.POLL_INTERVAL_MS, delayMs - slept)
+            if (!sleepQuietly(step)) return WaitOutcome.STOPPED
+            slept += step
+        }
+        return WaitOutcome.READY
+    }
+
+    /** 可被中断的睡眠；返回 false 表示线程被中断（服务要停了），调用方应尽快退出。 */
+    private fun sleepQuietly(ms: Long): Boolean = try {
+        Thread.sleep(ms)
+        true
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    }
+
+    /**
+     * 一次单连接尝试（不带重连），结果码与 HTTP 状态见 [SingleAttemptOutcome]。
      *
      * 断点续传（反馈 #250/#252/#253）：临时文件旁边有一份 [DownloadResumePolicy] 存档时，按文件长度
      * 算出断点，用 `Range: bytes=<断点>-` 接着下、以追加方式写盘。服务端忽略 Range（回 200 整份文件）
@@ -2196,10 +2319,10 @@ class DownloadService : Service() {
      * 只有不续传的调用（封面 / 字幕 / 多段分片，即 resumeTag == null）才保持老的"失败即删残片"语义。
      */
     @Throws(IOException::class)
-    private fun downFileSpeedSingle(url: String, file: File, client: okhttp3.OkHttpClient,
-                                     headers: ArrayList<String>, totalSize: Long,
-                                     sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
-                                     resumeTag: String? = null): Int {
+    private fun singleAttempt(url: String, file: File, client: okhttp3.OkHttpClient,
+                              headers: ArrayList<String>, totalSize: Long,
+                              sectionId: Long, baseProgress: Float, endProgress: Float,
+                              resumeTag: String?, outcome: SingleAttemptOutcome): Int {
         // 1) 续传判定（见 DownloadResumePolicy）：能接上断点就接着写，接不上才清空重来
         val plan = DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag ?: "", file.length())
         if (plan.action == DownloadResumePolicy.Action.COMPLETE) {
@@ -2236,6 +2359,8 @@ class DownloadService : Service() {
                 singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                 return singleResult
             }
+            // 记下这次拿到的状态码：重连判定要知道失败在「没连上」还是「服务器明确拒绝」
+            outcome.httpStatus = response.code()
             if (startBytes > 0L) {
                 // 续传请求必须落在 206 且总长对得上：200 说明服务端忽略了 Range（整份文件重发），
                 // 总长对不上说明这条线路给的是另一个文件。两种都不能接着写，关掉响应、清空、重发一次。
@@ -2253,6 +2378,7 @@ class DownloadService : Service() {
                         singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                         return singleResult
                     }
+                    outcome.httpStatus = response.code()
                 }
             }
             response.use {

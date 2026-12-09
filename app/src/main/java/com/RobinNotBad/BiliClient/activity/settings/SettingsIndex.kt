@@ -339,6 +339,11 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_052),
             text(R.string.settingtext_settingsindex_022)
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settinggroupactivity_052)) }
+        // 断线自动重连（26.12.09）：搜索也要能找到，否则关了开关的人想开回去只能凭记忆翻分组。
+        list += Entry(
+            text(R.string.download_auto_reconnect),
+            text(R.string.download_auto_reconnect_desc)
+        ) { a -> openGroup(a, "download", groupDownload, text(R.string.download_auto_reconnect)) }
         list += Entry(
             text(R.string.settingtext_settingsindex_023),
             text(R.string.settingtext_settingsindex_024)

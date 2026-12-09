@@ -2686,6 +2686,18 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **开关与默认值**：`SettingsKeys.DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"`，读侧统一走 `service/download/DownloadReconnectSettings.isEnabled()`（默认 `true`），设置入口在「缓存与下载 → 下载引擎」组的「使用旧版下载器」下面，并在 `activity/settings/SettingsIndex.kt` 的缓存与下载内联项里挂一条搜索入口。设置项名称直接传已解析的字符串（同 `aria2_enable` 写法），不需要进 `SettingText` 的生成 map——`SettingText.resolve` 只解析 map 里有的字面量（`activity/settings/SettingText.kt:397-401`）。
 - **单测**：`app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadReconnectPolicyTest.kt`（纯 JVM，11 例）覆盖状态码分类、四种非重试返回码、开关关闭 / 次数用尽、退避序列 1/2/4/8 秒与越界取首尾、以及「60 秒能被轮询间隔整除」这条不变量。
 
+
+### 7.103 下载「断线自动重连」的四个坑：状态文案会被进度上报锁住、断网直连会秒烧完额度、响应码决定值不值得重试、退避睡眠必须切片（26.12.09）
+
+- **背景**：单连接下载（`DownloadService.downFileSpeedSingle`）原来一次 IOException 就返回 `ERR_NETWORK`，候选线路只走一遍，网络抖一下整个缓存任务就失败。26.12.09 加了「原地重连续传」：判定逻辑抽成纯函数 `service/download/DownloadReconnectPolicy.kt`（`isRetryableStatus` / `shouldReconnect` / `delayFor`），`downFileSpeedSingle` 变成「尝试 → 判定 → 退避 → 再尝试」的循环，原函数体整体改名为 `singleAttempt` 并多带一个 `SingleAttemptOutcome` 出参回传 HTTP 状态码。
+- **坑 1（最容易漏）：`setDownloadState` 写进去的文案不会被进度上报冲掉，必须自己写回。** `DownloadProgressStore.reportFileProgress`（`service/download/DownloadProgressStore.kt:153-178`）取的是 `downloadProgressMap[id]?.state ?: fallbackState`——**已有 state 优先**，所以循环里写的「正在重连（2/4）」会一直挂在那一行，重连成功、字节继续涨也不变。凡是在重试循环里改过 state 的地方，成功接上后都要显式 `setDownloadState(sectionId, text_download_in_progress)`（`restoreDownloadingState`），否则用户看到的是「一直在重连」而实际已经下完了。
+- **坑 2：断网时不要立刻重试。** 网络断开的那几秒里 `executeGet` 会瞬间失败，4 次额度一秒烧光，退化成「立刻失败」——比不加还差（多了三条错误日志）。正确顺序是先 `NetWorkUtil.isNetworkAvailable(this)`（`util/NetWorkUtil.java:1097`）判一次，没网就进「等网」分支：每秒轮询一次、最多 `OFFLINE_WAIT_MS = 60_000`，期间状态写「网络已断开，等待恢复」，超时才落失败并 `recordFailReason`（`DownloadService.kt:807`，覆盖写，能盖掉 `singleAttempt` 早先写的「文件没下完」）。
+- **坑 3：重试与否看 HTTP 状态码，不看异常类型。** IOException 只说明「这次没下完」，值不值得再试全看有没有拿到响应：`status <= 0`（压根没连上）、`status < 400`（200/206/3xx 但流中途断了）、408、429、5xx 都可重试；403 / 404 / 416 / 400 重试多少次都是同一个结果，直接落失败并保留真实原因。**416 尤其不能重试**——它意味着 Range 起点已经越过文件尾，再发一次只会再 416 一次。
+- **坑 4：退避睡眠要切片，不能一口气 `Thread.sleep`。** 用户按暂停 / 取消时必须一秒内生效，否则「点了暂停没反应 8 秒」。`sleepBeforeReconnect` 按 `minOf(POLL_INTERVAL_MS, 剩余)` 分段睡，每段先判 `isPaused(sectionId)` 与 `started`，命中就提前返回 `PAUSED` / `STOPPED`；`InterruptedException` 统一走 `sleepQuietly` 复位中断位再返回 false，不要把中断标记吃掉。
+- **续传必须复用既有存档，不能 resetFile**：重连时文件里已经有半截数据，`singleAttempt` 原样走 `DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag, file.length())` + `DownloadRangeSpec.headerFor` 那条路，起点就是已下字节数——这也是为什么重连放在 `downFileSpeedSingle` 外层而不是重开一次下载任务。`resumeTag == null` 的旧版引擎分支（`downFileLegacy`）不做重连：它本来就是「失败即删、从头再来」的语义。
+- **开关与默认值**：`SettingsKeys.DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"`，读侧统一走 `service/download/DownloadReconnectSettings.isEnabled()`（默认 `true`），设置入口在「缓存与下载 → 下载引擎」组的「使用旧版下载器」下面，并在 `activity/settings/SettingsIndex.kt` 的缓存与下载内联项里挂一条搜索入口。设置项名称直接传已解析的字符串（同 `aria2_enable` 写法），不需要进 `SettingText` 的生成 map——`SettingText.resolve` 只解析 map 里有的字面量（`activity/settings/SettingText.kt:397-401`）。
+- **单测**：`app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadReconnectPolicyTest.kt`（纯 JVM，11 例）覆盖状态码分类、四种非重试返回码、开关关闭 / 次数用尽、退避序列 1/2/4/8 秒与越界取首尾、以及「60 秒能被轮询间隔整除」这条不变量。
+
 ---
 
 ## 10. 动手前的检查清单

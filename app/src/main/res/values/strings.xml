@@ -391,6 +391,10 @@
     <string name="aria2_enable">启用高速下载模式</string>
     <string name="aria2_enable_desc">启用后将使用多线程高速下载引擎，支持视频、音频和图片文件的快速下载。</string>
 
+    <!-- 断线自动重连（26.12.09）：单文件失败后原地重连续传，断网时等网络恢复 -->
+    <string name="download_auto_reconnect">断线自动重连</string>
+    <string name="download_auto_reconnect_desc">下载中断后自动重连并从断点续传；断网时最多等 60 秒网络恢复，连续失败 4 次后停止。</string>
+
     <string name="aria2_split">分片数</string>
     <string name="aria2_split_desc">单个文件下载时使用的分片数量，默认5。提高分片数可加速下载但会增加服务器负载</string>
 
@@ -1259,6 +1263,10 @@
     <string name="text_download_fallback_single">高速下载失败，改用单连接重试</string>
     <string name="text_download_fallback_legacy">仍然失败，改用旧版下载器重试</string>
     <string name="text_download_fail_incomplete">文件没下完（收到 %1$d/%2$d 字节）</string>
+    <!-- 断线自动重连的三种状态（见 DownloadReconnectPolicy）：重连中 / 等网络 / 等网超时 -->
+    <string name="text_download_reconnecting">网络中断，正在重连（%1$d/%2$d）</string>
+    <string name="text_download_reconnect_offline">网络已断开，等待恢复</string>
+    <string name="text_download_reconnect_offline_timeout">网络已断开，等待恢复超时</string>
     <string name="text_download_fail_join">分段拼接失败：%1$s</string>
     <string name="text_download_fail_fetch_url">获取播放地址失败</string>
     <string name="text_download_fail_network">网络错误</string>

@@ -350,6 +350,8 @@ object SettingsKeys {
     // ==================== 缓存与下载 ====================
     const val ARIA2_ENABLED = "aria2_enabled"
     const val DEV_DOWNLOAD_OLD = "dev_download_old"
+    /** 断线自动重连（默认开，26.12.09）：读取点见 service/download/DownloadReconnectSettings。 */
+    const val DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"
     const val ARIA2_SPLIT = "aria2_split"
     const val CACHE_QUICK_MODE = "cache_quick_mode"
     const val PARALLEL_DOWNLOAD_VIDEOS = "parallel_download_videos"
