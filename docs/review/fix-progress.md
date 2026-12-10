@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 倒计时弹窗文案进资源并统一 wait_time 传法，投币弹窗改用底部提示行（审查报告 D18 / D19，L0 已验）**：
+  - **背景**：审查报告 D18 指出 `DialogActivity` 的倒计时按钮文案 `知道了(Ns)` 是硬编码拼接，且 `wait_time` 有「显式传」与「不传」两种传法（D2 迁走 10 处纯提示后，只剩 `AppInfoApi.java` 一处不传）；D19 指出投币弹窗把「点空白处取消」写进正文，而其它弹窗都放在底部提示行。
+  - **改法**：
+    - D18：`strings.xml` 新增 `uitext_dialogactivity_002`（`知道了(%1$ds)`）；`DialogActivity` 两处倒计时文案与收尾的「知道了」都改读资源（`uitext_dialogactivity_002` / `uitext_dialogactivity_001`），去掉不再需要的 `SetTextI18n` 抑制与 `UiText` 导入；`AppInfoApi` 那处显式传 `-1`，`MsgUtil` 里因此不再有调用点的两参 `showDialog` 重载删掉（`private/` 零引用）。
+    - D19：`TerminalDialog.confirm` 新增可选 `hint` 参数（排在 `onConfirm` 之前，39 处尾随 lambda 与 13 处 `onConfirm =` 的调用点都不用改）；`VideoInfoFragment` 与 `OpusContentAdapter` 的两处投币弹窗正文去掉「，点空白处取消」，改由底部提示行显示 `uitext_terminaldialog_001`。
+  - **不改的地方**：`DialogActivity` 的倒计时逻辑与 `onBackPressed` 吞返回键的行为；四处带倒计时的调用（免责声明 5 秒、夜深了 3 秒 ×2、回复页 15 秒）；`TerminalDialog` 内部 `UiText.of("点空白处取消")` 的既有写法；菜单 / 单选 / 动作列表弹窗。
+  - **行为变化与已知局限**：投币弹窗的「点空白处取消」从正文挪到底部提示行（两处弹窗各多一行）；提示行本身可点，点它等于取消（与其它弹窗一致）。`MsgUtil.showDialog` 少了不传 `wait_time` 的重载，以后新增调用必须显式传 `-1` 或秒数。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了 `strings.xml`）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `2709dde8`）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DI（DI1–DI2）。
+
 - **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
   - **背景**：审查报告 P11 指出「稍后再看」页没有像收藏夹那样的虚拟合集连播入口（收藏夹在长按菜单里有「以虚拟合集连播」）。用户已定方向：稍后再看页加虚拟合集连播，来源复用收藏夹样板。
   - **改法**：
