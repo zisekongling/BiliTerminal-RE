@@ -390,6 +390,15 @@ object SettingText {
         "最近更新的UP主" to R.string.settingtext_settingprefactivity_011,
         "左右滑动控制进度" to R.string.settingtext_settingterminalplayeractivity_004,
         "作者的话" to R.string.settingtext_aboutactivity_012,
+        // 界面一致性审查：设置页里此前没进 strings.xml 的字面量名，映射到补上的资源（值与字面量逐字相同）。
+        "低电量" to R.string.setting_battery_low_group_title,
+        "下载失败提示" to R.string.setting_download_fail_notify_name,
+        "搜索历史" to R.string.setting_search_history_name,
+        "表冠兼容模式" to R.string.setting_ui_rotatory_compat_name,
+        "纹理线性过滤" to R.string.setting_player_texture_linear_filter_name,
+        "允许Logu.v" to R.string.setting_dev_logv_name,
+        "允许Logu.d" to R.string.setting_dev_logd_name,
+        "允许Logu.i" to R.string.setting_dev_logi_name,
     )
 
     /** 取显示文案；表里没有就原样返回（兼容以后新加的、还没登记的条目）。 */

@@ -4292,4 +4292,15 @@
     <string name="text_sv_choose_folder">选择收藏夹</string>
     <string name="msg_sv_favourited_to">已收藏到%1$s</string>
     <string name="msg_sv_quality_not_loaded">清晰度信息尚未加载</string>
+    <!-- 界面一致性审查（中-4）：设置索引 / 搜索 / 关键词映射补录用到的项名与分组名，值与设置页原文逐字一致 -->
+    <string name="setting_battery_low_group_title">低电量</string>
+    <string name="setting_download_fail_notify_name">下载失败提示</string>
+    <string name="setting_search_history_name">搜索历史</string>
+    <string name="setting_ui_rotatory_compat_name">表冠兼容模式</string>
+    <string name="setting_player_texture_linear_filter_name">纹理线性过滤</string>
+    <string name="setting_dev_logv_name">允许Logu.v</string>
+    <string name="setting_dev_logd_name">允许Logu.d</string>
+    <string name="setting_dev_logi_name">允许Logu.i</string>
+    <!-- 选择播放器页「终端播放器」卡片副标题：提示语放前面（单行 11sp，手表上只看得到开头） -->
+    <string name="text_activitysettingplayerchoose_07">长按进入终端播放器设置 | 支持互动视频、直播弹幕等特色功能</string>
 </resources>

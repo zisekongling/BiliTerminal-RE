@@ -1165,11 +1165,14 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
             SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE, true)
+        // 下载失败提示也会在通知栏响，与上面两项同属「通知开关」（原先误放在「低电量」组末尾）
+        switch(getString(R.string.setting_download_fail_notify_name), getString(R.string.desc_download_fail_notify),
+            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
 
         // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
         // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。
         // 阈值以档位字符串存（"5".."30"），与参考实现一致；新功能默认开、默认 20%。
-        title("低电量")
+        title(getString(R.string.setting_battery_low_group_title))
         switch(getString(R.string.setting_battery_low_name), getString(R.string.desc_battery_low),
             SettingsKeys.BATTERY_LOW_ALERT_ENABLE, true)
         listChoose(getString(R.string.setting_battery_low_threshold_name),
@@ -1183,8 +1186,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 getString(R.string.battery_low_percent_30)
             ),
             listOf("5", "10", "15", "20", "30"))
-        switch("下载失败提示", getString(R.string.desc_download_fail_notify),
-            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
     }
 
     /**
@@ -1481,7 +1482,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 4.x 的纹理最近邻采样对策：只在 5.0 以下 + TextureView 时生效（判定在 TextureFilterPolicy）。
         // 默认值随系统版本走：4.x 默认开（这台机器一定画糊），5.0 起默认关（系统本来就做线性过滤）。
         switch(
-            "纹理线性过滤",
+            getString(R.string.setting_player_texture_linear_filter_name),
             getString(R.string.desc_player_texture_linear_filter),
             SettingsKeys.PLAYER_TEXTURE_LINEAR_FILTER,
             TextureFilterPolicy.defaultEnabled(Build.VERSION.SDK_INT)
@@ -1910,9 +1911,9 @@ class SettingGroupActivity : RefreshListActivity() {
 
         title("调试日志")
         val debugBuild = BiliTerminal.isDebugBuild()
-        switch("允许Logu.v", getString(R.string.setting_lab_logv), SettingsKeys.DEV_LOGV, debugBuild) { applyLogSwitchesNow() }
-        switch("允许Logu.d", "", SettingsKeys.DEV_LOGD, debugBuild) { applyLogSwitchesNow() }
-        switch("允许Logu.i", "", SettingsKeys.DEV_LOGI, debugBuild) { applyLogSwitchesNow() }
+        switch(getString(R.string.setting_dev_logv_name), getString(R.string.setting_lab_logv), SettingsKeys.DEV_LOGV, debugBuild) { applyLogSwitchesNow() }
+        switch(getString(R.string.setting_dev_logd_name), "", SettingsKeys.DEV_LOGD, debugBuild) { applyLogSwitchesNow() }
+        switch(getString(R.string.setting_dev_logi_name), "", SettingsKeys.DEV_LOGI, debugBuild) { applyLogSwitchesNow() }
         switch("详细显示数据解析报错", getString(R.string.setting_lab_jsonerr_detailed), SettingsKeys.DEV_JSONERR_DETAILED, debugBuild)
         switch("详细显示列表报错", getString(R.string.setting_lab_recyclererr_detailed), SettingsKeys.DEV_RECYCLERERR_DETAILED, debugBuild)
 

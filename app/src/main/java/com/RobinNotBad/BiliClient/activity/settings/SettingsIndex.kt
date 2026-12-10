@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
+import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.SponsorCategoryLabels
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
@@ -147,10 +148,24 @@ object SettingsIndex {
         list += Entry(
             text(R.string.pagename_setting_player_ui),
             text(R.string.setting_player_ui_entry_desc),
-            "播放器按钮 按钮设置 按钮布局 界面按钮 播放界面布局 实验 实验性"
+            "播放器按钮 按钮设置 按钮布局 界面按钮 播放界面布局 实验 实验性 左列 右列 中间暂停键 画面元素 一组按钮 收纳格 更多"
         ) { a ->
             a.startActivity(Intent(a, SettingPlayerUiActivity::class.java))
         }
+        // 界面一致性审查：整页逐条补录，与终端播放器页同口径。收注册表里的全部按钮（选择器卡片里
+        // 每按钮一行）、五个画面元素行、「添加按钮 / 分组」与「恢复默认布局」；分区名这类行内文案
+        // 不是设置项，补在上面的 keywords 里。该页目前不读 "highlight" extra：点条目只是把页面
+        // 打开，不会滚到具体那一行。
+        addLeafItems(list, text(R.string.pagename_setting_player_ui), SettingPlayerUiActivity::class.java,
+            PlayerButtons.ALL.map { text(it.nameRes) } + listOf(
+                text(R.string.setting_player_ui_label_topbar),
+                text(R.string.setting_player_ui_label_progress),
+                text(R.string.setting_player_ui_label_online),
+                text(R.string.setting_player_ui_label_blank),
+                text(R.string.setting_player_ui_label_play),
+                text(R.string.setting_player_ui_add_slot),
+                text(R.string.setting_player_ui_reset)
+            ))
         list += Entry(text(R.string.settingtext_settingsindex_003), text(R.string.settingtext_settingsindex_004)) { a ->
             a.startActivity(Intent(a, SettingQualityActivity::class.java))
         }
@@ -449,11 +464,17 @@ object SettingsIndex {
             "缓存页文件夹入口",
             text(R.string.settingtext_settingsindex_093)
         ) { a -> openGroup(a, "lab", groupLab, "缓存页文件夹入口") }
-        // 「纹理线性过滤」（26.12.06 补收录）：同上，页内是尚未进 strings.xml 的字面量，必须用同一字面量当匹配键。
+        // 「纹理线性过滤」（26.12.06 补收录）：页内此前是尚未进 strings.xml 的字面量；界面一致性审查后
+        // 名字已补进 strings.xml，页内字面量同步换成同一资源（值逐字相同，按名高亮不受影响）。
         list += Entry(
-            "纹理线性过滤",
+            text(R.string.setting_player_texture_linear_filter_name),
             text(R.string.desc_player_texture_linear_filter)
-        ) { a -> openGroup(a, "lab", groupLab, "纹理线性过滤") }
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_player_texture_linear_filter_name)) }
+        // 「私信名字跑马灯」（界面一致性审查补收录）：在「功能开关」段，页内名字与 SettingSection.name 同源。
+        list += Entry(
+            text(R.string.setting_private_msg_name_marquee),
+            text(R.string.desc_private_msg_name_marquee)
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_private_msg_name_marquee)) }
         // 注：圆屏列表 / 弹窗按钮并排 / 弹窗标题跑马灯 / 卡片显示时长 / 表情动图 这五项已随
         // 「界面与外观」重做并入 AppearanceTree（layout_size 的 round_list、details 的 dialog_row /
         // dialog_marquee / card_duration / emote），由 appearanceEntries() 派生，这里不再硬编码。
@@ -577,11 +598,14 @@ object SettingsIndex {
             text(R.string.settingtext_settingprefactivity_027),
             // 「私信拦截提示」（26.11.15 补收录）：在「更新提醒」段里，此前漏收。
             text(R.string.settingtext_settingprefactivity_033),
-            // 「搜索历史」「表冠兼容模式」（26.11.23 补收录）：这两行的名字是直接写死的中文、
+            // 「搜索历史」「表冠兼容模式」（26.11.23 补收录）：这两行的名字此前是直接写死的中文、
             // 没有对应的 settingtext_* 资源，按资源名逐条收录时漏掉了——设置首页搜「搜索历史」
             // 一条都不命中，用户只能靠「内容与浏览 → 通用偏好」一层层点进去。
-            "搜索历史",
-            "表冠兼容模式",
+            // 界面一致性审查：名字已补进 strings.xml，页内字面量同步换成同一资源（值逐字相同）。
+            text(R.string.setting_search_history_name),
+            text(R.string.setting_ui_rotatory_compat_name),
+            // 「玩具页禁用右划返回」（界面一致性审查补收录）：名字与页内 SettingSection.name 同源。
+            text(R.string.setting_toy_no_swipe),
             // 表冠缩放（26.12.08）：图片/视频两个开关 + 两条灵敏度，名字与页内 SettingSection.name 一致。
             text(R.string.setting_crown_image_zoom_name),
             text(R.string.setting_crown_video_zoom_name),
@@ -607,12 +631,18 @@ object SettingsIndex {
         // 低电量提醒（26.12.08）：阈值开关 + 档位选择，同样按项名高亮定位。
         list += Entry(
             text(R.string.setting_battery_low_name),
-            text(R.string.settingtext_settingsindex_042)
+            text(R.string.desc_battery_low)
         ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_battery_low_name)) }
         list += Entry(
             text(R.string.setting_battery_low_threshold_name),
-            text(R.string.settingtext_settingsindex_042)
+            text(R.string.desc_battery_low_threshold)
         ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_battery_low_threshold_name)) }
+        // 「下载失败提示」（界面一致性审查补收录）：紧跟在「低电量」段后面一行，此前索引里没有。
+        // 名字必须与 buildNotifyGroup() 里的 SettingSection.name 严格一致。
+        list += Entry(
+            text(R.string.setting_download_fail_notify_name),
+            text(R.string.desc_download_fail_notify)
+        ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_download_fail_notify_name)) }
 
         addLeafItems(list, text(R.string.pagename_settingterminalplayeractivity_001), SettingTerminalPlayerActivity::class.java, listOf(
             // 组标题（页内按八组带标题展开，点组名直接滚到那一组开头）
@@ -698,7 +728,14 @@ object SettingsIndex {
             text(R.string.setting_player_speaker_warn),
             text(R.string.setting_player_volume_pause),
             text(R.string.setting_player_volume_key_adjust),
-            text(R.string.setting_player_bg_auto_audio)
+            text(R.string.setting_player_bg_auto_audio),
+            // 界面一致性审查补收录：手势组的「进度条阻尼微调」「短视频音量调系统音量」、
+            // 默认组的「合集：循环播放 / 自动连播」、显示组的「缩放到头震动提示」。
+            text(R.string.setting_player_seek_damping),
+            text(R.string.player_port_system_volume_name),
+            text(R.string.setting_player_default_loop_list),
+            text(R.string.setting_player_default_autonext_list),
+            text(R.string.setting_player_zoom_boundary_hint)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。
@@ -751,10 +788,14 @@ object SettingsIndex {
             list += Entry(text(R.string.settingtext_settinggroupactivity_086), text(R.string.settingtext_settinggroupactivity_087)) { a ->
                 a.startActivity(Intent(a, TodoListActivity::class.java))
             }
-            // 26.11.15 补收录的开发者项：三个 Logu 开关在页内是尚未进 strings.xml 的中文字面量，
-            // 索引必须用同一字面量当匹配键；其余四项都取资源，页内也是同一批资源。
+            // 26.11.15 补收录的开发者项：三个 Logu 开关的名字此前是尚未进 strings.xml 的中文字面量；
+            // 界面一致性审查后已补进 strings.xml，页内字面量同步换成同一资源（值逐字相同）。
             val devGroupTitle = text(R.string.settingtext_settingmainactivity_017)
-            for (logu in listOf("允许Logu.v", "允许Logu.d", "允许Logu.i")) {
+            for (logu in listOf(
+                text(R.string.setting_dev_logv_name),
+                text(R.string.setting_dev_logd_name),
+                text(R.string.setting_dev_logi_name)
+            )) {
                 list += Entry(logu, text(R.string.settingtext_settingsindex_096)) { a ->
                     openGroup(a, "dev", devGroupTitle, logu)
                 }

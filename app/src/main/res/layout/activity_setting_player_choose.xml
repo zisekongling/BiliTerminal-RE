@@ -104,7 +104,7 @@
                         android:layout_marginStart="6dp"
                         android:layout_marginBottom="10dp"
                         android:singleLine="true"
-                        android:text="@string/text_activitysettingplayerchoose_05"
+                        android:text="@string/text_activitysettingplayerchoose_07"
                         android:textSize="11sp"
                         app:layout_constraintBottom_toBottomOf="parent"
                         app:layout_constraintEnd_toEndOf="parent"

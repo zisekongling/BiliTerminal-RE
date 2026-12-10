@@ -77,6 +77,10 @@ class SettingSearchActivity : BaseActivity() {
         SharedPreferencesUtil.putString(SharedPreferencesUtil.SEARCH_CATEGORY_SORT, "")
 
         MsgUtil.showMsg(getString(R.string.msg_settingsearchactivity_001))
+
+        // 界面一致性审查：四个开关的勾选状态此前只改了内存里的 isChecked，要等 onDestroy 的 save() 才落盘；
+        // 这里直接落盘，免得用户点完「重置」后进程被系统回收时设置没存上。
+        save()
     }
 
     /**

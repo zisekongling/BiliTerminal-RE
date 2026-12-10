@@ -71,7 +71,7 @@ class SettingPrefActivity : RefreshListActivity() {
             // 26.11.21 反馈：没有关闭搜索历史的入口。26.11.23 起这个开关只控制**显示**
             // （用户口径：关掉仅隐藏历史区，该记录的还是记录），所以这里不再挂 clear() 回调——
             // 早先「关掉即清空」的做法已随 SearchHistoryStore 一起撤掉。
-            add(SettingSection("switch", "搜索历史", SettingsKeys.SEARCH_HISTORY_ENABLE,
+            add(SettingSection("switch", getString(R.string.setting_search_history_name), SettingsKeys.SEARCH_HISTORY_ENABLE,
                 getString(R.string.desc_search_history_enable), "true"))
             add(SettingSection("switch", "默认搜索内容", SharedPreferencesUtil.SEARCH_DEFAULT_CONTENT_ENABLE,
                 getString(R.string.desc_search_default_content_enable), "false"))
@@ -144,7 +144,7 @@ class SettingPrefActivity : RefreshListActivity() {
             // 反馈 #243：OPPO Watch 4 Pro 那类「表冠被报成鼠标滚轮」的机器，App 侧的手感怎么调都是猜；
             // 这个开关把表冠整体退回 26.11.16.4（最后一个正式版）的旧行为。26.11.23 起默认开启
             // （默认值必须与 RotaryEncoderSupport.isCompatMode() 里那个 `true` 一致）。
-            add(SettingSection("switch", "表冠兼容模式", SettingsKeys.UI_ROTATORY_COMPAT,
+            add(SettingSection("switch", getString(R.string.setting_ui_rotatory_compat_name), SettingsKeys.UI_ROTATORY_COMPAT,
                 getString(R.string.desc_ui_rotatory_compat), "true"))
             add(SettingSection("input_float", "表冠适配灵敏度（Recycler）", SettingsKeys.UI_ROTATORY_RECYCLER,
                 getString(R.string.desc_ui_rotatory_sensitivity), RotaryEncoderSupport.DEFAULT_MULTIPLE))
