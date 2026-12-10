@@ -167,6 +167,7 @@ import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryZoomPolicy
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.AudioOutputDetector
 import com.RobinNotBad.BiliClient.util.BatteryLowPolicy
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
@@ -1718,6 +1719,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // false，与「颜色模式」无关；覆盖层换的是播放器皮肤属性与卡片/按钮样式，见 UiStyle。
         UiStyle.applyTo(this, light = false)
         super.onCreate(savedInstanceState)
+
+        // 账号状态（登录 / 大会员）后台刷新一次：清晰度面板的锁态读 AccountStateStore.cached()，
+        // 而缓存此前只有清晰度设置页会刷新，大会员没进过那页就会被误锁 1080P60 / 4K。
+        // 面板仍然读缓存、不等网络；这里只是让缓存有机会在用户点开面板前更新（整个生命周期只调一次）。
+        CenterThreadPool.run { AccountStateStore.refresh() }
 
         // 「播放默认值 → 屏幕方向」：横屏/竖屏立即生效；「按视频分辨率选择」要先拿到视频宽高
         // （见 changeVideoSize），所以这里先按竖屏进，等 prepare 后再切过去。
@@ -11864,6 +11870,22 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             val qualitySelectorRecycler = findViewById<RecyclerView>(R.id.quality_selector_list)
             val adapter = QualitySelectorAdapter()
             adapter.setData(qnStrList!!, qnValueList!!, currentQuality)
+            // 高于账号权限的档位显示成上锁、点了只弹原因并收起面板：服务端按账号权限发流，
+            // 选了也只会拿到降级流，不如在列表里就说清楚（判据见 QualityAccessPolicy）。
+            // 账号状态读缓存（AccountStateStore.cached()）：面板是同步弹出的，不该等网络。
+            val accountState = AccountStateStore.cached()
+            adapter.lockedMaxQuality = QualityAccessPolicy.maxUnlockedQn(accountState.loggedIn, accountState.vip)
+            adapter.onLockedItemClickListener = { _ ->
+                MsgUtil.showMsg(
+                    getString(
+                        if (accountState.loggedIn) R.string.uitext_playeractivity_071
+                        else R.string.uitext_playeractivity_070
+                    )
+                )
+                // 提示弹完就收起面板，做法与普通点击一致
+                layout_card_bg.visibility = View.GONE
+                card_quality_selector.visibility = View.GONE
+            }
             adapter.setOnItemClickListener { index ->
                 layout_card_bg.visibility = View.GONE
                 card_quality_selector.visibility = View.GONE
