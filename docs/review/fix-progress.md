@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 未登录与凭证失效文案收敛到 ApiErrorText（审查报告 C2，L0 已验）**：
+  - **背景**：审查报告 C2——「没登录 / 登录失效」在 13 个文件里有 9 种说法（「请先登录」「账号未登录」「没有登录or登录信息有误？」「登录信息过期，请重新登录！」「需要重新登录」「未登录，无法追番」「请先登录再发弹幕」「你还木有登录哦！」…），另有 14 处直接硬编码统一句；`api/ApiErrorText.kt` 早就有 `loginRequired()`（「还没有登录喵~」）与 `tokenExpired()`（「登录凭证已失效，请重新登录」）两个纯函数。用户定的口径：全统一成「还没有登录喵~」一类，删掉「木有 / 哦」；带后果信息的句子保留后果。
+  - **改法**：
+    - 14 处硬编码「还没有登录喵~」改调 `ApiErrorText.loginRequired()`（显示不变）。
+    - -101 分支 5 处（4 处是「账号未登录」「没有登录or登录信息有误？」，1 处已是统一句）与 2 处「请先登录」统一为 `loginRequired()`。
+    - -111 的 2 处「需要重新登录」与启动页 3 处「登录信息过期，请重新登录！」统一为 `tokenExpired()`。
+    - 资源改值不改键：`btn_login_tip`（「你还木有登录哦！」→「还没有登录喵~」）、`uitext_bangumiinfofragment_003`（番剧追番）、`text_bangumi_empty_following_login`（追番列表空态）、`msg_live_danmaku_not_logged_in`（直播弹幕）。
+    - 番剧追番提示改走 `getString(R.string.uitext_bangumiinfofragment_003)`，不再经 `UiText` 映射。
+  - **不改的地方**：`ApiErrorText` 两个函数的文案本身；我的空间失败卡片的「加载失败，点我重新登录」（与「加载失败，点我重试」成对、带动作语义，用户定保留）；带 CSRF 语义的分支（`EditUserInfoActivity`「CSRF验证失败」、`EditSignActivity` / `EditProfileActivity`「CSRF校验失败」、`EditProfileActivity` 的 `-111 -> 图片格式不支持`）；`SplashActivity` 的 MISMATCH 分支「登录凭证无法自动续期，请重新登录」（语义不是失效）；`PrivateMsgApi` 抛的 `JSONException("请先登录后查看私信（code=-101）")`（不显示，`MsgUtil.err` 把 JSONException 映成「数据解析错误」）；`strings.xml` 里另外两处「还没有登录喵~」（别的文案）。
+  - **行为变化与已知局限**：
+    - 用户看到的句子变了：-101 的 6 处由「账号未登录」等变成「还没有登录喵~」，-111 与启动页 5 处变成「登录凭证已失效，请重新登录」；番剧追番、追番列表空态、直播弹幕三处按统一叫法改写并保留各自的后果（无法追番 / 无法获取追番列表 / 无法发送弹幕）。
+    - `btn_login_tip` 在公开源码与 `private/` 里都没有引用，改了当前构建里看不到。
+    - 留下 6 条无用的 `UiText` 映射（`uitext_dynamicholder_008` / `uitext_bangumiinfofragment_003` / `uitext_splashactivity_001` / `uitext_writereplyactivity_006` / `uitext_editsignactivity_004` / `uitext_voteinfoactivity_013`）与 5 条无引用的字符串（不改键、不删）；`at_need_login` 原本就无引用。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `9f836798`；两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DE（DE1–DE4）。
 - **26.12.10 「缓存 / 下载」叫法统一：动作与状态义全改「下载 / 已下载」（审查报告 C1，L0 已验）**：
   - **背景**：审查报告 C1——同一件事在界面上有两套叫法：主菜单与缓存列表页叫「缓存」，任务队列页、播放器、设置里的下载引擎叫「下载」，详情页按钮、番剧侧与快捷下载提示又各有说法。用户定的口径：动作与状态义全改成「下载 / 已下载」；指代页面与文件的名词（「缓存页」「缓存视频」「缓存文件夹」「缓存列表页」）保留；图片 / 列表 / 弹幕的真缓存与历史更新日志不动；缓存列表页叫「已下载」，任务队列页仍叫「下载列表」。
   - **改法**：
