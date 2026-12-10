@@ -15,7 +15,7 @@ import com.RobinNotBad.BiliClient.model.Dynamic
  *
  * 与用户空间动态列表（[UserDynamicAdapter]）同构：第 0 位是头部占位，
  * 动态从第 1 位起。之所以保留头部占位，是因为
- * [DynamicHolder.getManageListener] 的列表版重载按 `realPosition + 1`
+ * [DynamicHolder.getManageAction] 的列表版重载按 `realPosition + 1`
  * 反推需要刷新的位置（其余动态列表也都是 `data.size + 1`），
  * 少了头部就会刷错行；顺带用它显示话题名。
  */
@@ -65,8 +65,8 @@ class TopicDynamicAdapter(
             holder.cell_dynamic_child.visibility = View.GONE
         }
 
-        holder.item_dynamic_delete!!.setOnLongClickListener(
-            DynamicHolder.getManageListener(context as BaseActivity, dynamicList, realPosition, this)
+        holder.setManageAction(
+            DynamicHolder.getManageAction(context as BaseActivity, dynamicList, realPosition, this)
         )
         if (dynamic.canDelete || dynamic.canEdit)
             holder.item_dynamic_delete!!.visibility = View.VISIBLE

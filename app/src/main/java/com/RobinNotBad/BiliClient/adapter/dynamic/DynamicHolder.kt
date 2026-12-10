@@ -191,60 +191,6 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         ): () -> Unit = getManageAction(activity, dynamic, onEdited, null)
 
         /**
-         * 兼容入口：返回 `View.OnLongClickListener`。
-         *
-         * <p>保留是因为 `TopicDynamicAdapter`（不属于本次修改范围）仍在用它。
-         * 新代码请用 [getManageAction] + [setManageAction]，这样点击和长按才同源。
-         */
-        @JvmStatic
-        fun getManageListener(
-            activity: BaseActivity, dynamicList: List<Dynamic>,
-            finalPosition: Int, adapter: RecyclerView.Adapter<RecyclerView.ViewHolder>
-        ): View.OnLongClickListener {
-            return getManageListener(activity, dynamicList, finalPosition, adapter, false)
-        }
-
-        /** 兼容入口，见 [getManageListener] 的说明。 */
-        @JvmStatic
-        fun getManageListener(
-            activity: BaseActivity, dynamicList: List<Dynamic>,
-            finalPosition: Int, adapter: RecyclerView.Adapter<RecyclerView.ViewHolder>, showRecentUp: Boolean
-        ): View.OnLongClickListener {
-            val action = getManageAction(activity, dynamicList, finalPosition, adapter, showRecentUp)
-            return View.OnLongClickListener {
-                action()
-                true
-            }
-        }
-
-        /** 兼容入口，见 [getManageListener] 的说明。 */
-        @JvmStatic
-        fun getManageListener(activity: BaseActivity, dynamic: Dynamic): View.OnLongClickListener {
-            return getManageListener(activity, dynamic, null)
-        }
-
-        /** 兼容入口，见 [getManageListener] 的说明。 */
-        @JvmStatic
-        fun getManageListener(
-            activity: BaseActivity, dynamic: Dynamic, onEdited: ((String) -> Unit)?
-        ): View.OnLongClickListener {
-            return getManageListener(activity, dynamic, onEdited, null)
-        }
-
-        /** 兼容入口，见 [getManageListener] 的说明。 */
-        @JvmStatic
-        fun getManageListener(
-            activity: BaseActivity, dynamic: Dynamic,
-            onEdited: ((String) -> Unit)?, onChanged: (() -> Unit)?
-        ): View.OnLongClickListener {
-            val action = getManageAction(activity, dynamic, onEdited, onChanged)
-            return View.OnLongClickListener {
-                action()
-                true
-            }
-        }
-
-        /**
          * 动态的操作面板（「管理」按钮点击/长按、长按正文，都走这里）。
          *
          * <p>「复制」也是面板里的一项：长按正文不再直接把用户送进复制界面，而是先让他看见
