@@ -18,6 +18,29 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 补齐列表加载失败的收尾，并打开历史 / 会话页下拉刷新（审查报告 LL1–LL6，L0 已验）**：
+  - **背景**：审查报告 LL1–LL6——每周必看、排行榜、回复详情页、私信页、消息页、历史记录页在加载失败时没把「转圈 / refreshing / 页码 / 下拉开关」复位干净，或首屏失败只弹一句提示就停在那里。
+  - **改法**：
+    - 每周必看（`PreciousActivity`）与排行榜（`RankingActivity`）catch 里补 `refreshing = false` 与 `swipeRefreshLayout.setRefreshing(false)`（照热门视频页）。
+    - 回复详情页（`ReplyInfoActivity`）接口返回 -1 与异常两条路径都回退页码、复位转圈与 `refreshing`。
+    - 私信页（`PrivateMsgActivity`）翻页失败补 `isLoadingMore = false`。
+    - 消息页（`MessageActivity`）会话加载成功后重新放开下拉刷新（失败路径本来就放开）。
+    - 历史记录页（`HistoryActivity`）首屏抽成 `loadFirstPage()`，接 `setOnRefreshListener`；业务码非 0 时停转圈、空列表时显示空态并提示；刷新用新的 `ApiResult()` 游标，成功后清空重填 `allHistory`。
+  - **不改的地方**：没有新增字符串；空态文案仍是默认的「啥都木有~」，没接「点我重试」（按报告建议原文）；`ReplyApi` 一行未动。
+  - **行为变化与已知局限**：
+    - 历史记录页现在能下拉刷新；第一页就到底时底部「没有更多了」会出现约 2 秒（与基类设计一致：先设 `bottom` 再停转圈）。
+    - 历史记录页没有代数判断：刷新与在途的翻页 / 年份续翻并发时，旧游标的内容可能被追加（与其它 `RefreshListActivity` 页面同一形态）。
+    - 回复详情页的 `page--` 在「刷新与在途翻页并发」时可能减到 0（与基类 `loadFail` 同一形态）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测任务都实际执行并通过（提交 `1206c20c`；两个 flavor 均 BUILD SUCCESSFUL / EXIT=0；该提交没有增删用例，单测计数见下一条）。  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DC（DC1）。
+- **26.12.10 动态详情页分享与评论入口改本页行为，追番动态补卡片渲染（审查报告 E1 / E2 / R1，L0 已验）**：
+  - **背景**：审查报告 E1 / E2 / R1——动态详情页里的卡片没有分享入口；详情页里的评论入口会新开一层详情页再跳到评论；追番 / 影视动态（`MAJOR_TYPE_PGC`）接口已解析出番剧卡片但页面不渲染，只显示一条文字。
+  - **改法**：
+    - `DynamicHolder` 新增 `bindShareAction(dynamic)`（点按开分享面板、长按复制链接），详情页每次画完卡片单独调一次。
+    - 动态详情页的评论入口改为切本页 ViewPager 到评论页（`DynamicInfoActivity.showCommentPage()`），宿主不是详情页时点击无动作。
+    - `MAJOR_TYPE_PGC` 分支补上番剧卡片渲染（`VideoCardHolder.showVideoCard`），点击进番剧详情页（`type="media"`）；`major_object` 用安全转换，风控降级为 null 时保持空白而不是崩。
+  - **不改的地方**：列表里的动态卡片仍走 `showDynamic(clickable=true)`；管理菜单、点赞 / 评论 / 转发面板与文案都没动；发送动态页的预览卡分享按钮仍是死按钮（不在本批范围）。
+  - **行为变化**：报告 R1 里「顺手接上 `finalIsPgc`」这条建议经核实做不到——`isPgc` 改前就只在 PGC 分支置 true、只在 ARCHIVE 分支读，恒为 false。已把 `isPgc` 与 `finalIsPgc` 一并删掉，ARCHIVE 分支直接传 `null`（改前改后行为一致）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `f852a50b`；两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped）。  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DC（DC2）。
 - **26.12.10 话题动态页「管理」入口改走 `setManageAction`，点击 / 长按与另两页同源（审查报告 L2，L0 已验）**：
   - **背景**：审查报告 L2——话题动态页的「管理」按钮（`TopicDynamicAdapter`）用 `setOnLongClickListener` 覆盖式挂 `DynamicHolder.getManageListener(...)`，而这个 holder 的 `manageAction` 恒为 null，按钮点了没反应；动态列表页与用户空间动态页走的是 `setManageAction(DynamicHolder.getManageAction(...))`，点一下按钮（或开启「长按面板」后长按正文）弹同一个管理菜单。
   - **改法**：`TopicDynamicAdapter.kt` 改调 `holder.setManageAction(DynamicHolder.getManageAction(activity, dynamicList, realPosition, this))`；删掉 `DynamicHolder.getManageListener` 的 5 个重载（`app/src` 里已无引用）。
