@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.model
 
+import com.RobinNotBad.BiliClient.util.StringUtil
 import org.json.JSONObject
 
 data class ShortVideoItem(
@@ -76,7 +77,7 @@ data class ShortVideoItem(
             }
 
             val viewCount = when {
-                stat != null -> formatCount(stat.optLong("view", 0))
+                stat != null -> StringUtil.toWan(stat.optLong("view", 0))
                 json.has("cover_left_text_1") -> json.optString("cover_left_text_1", "")
                 json.has("sub_title") -> json.optString("sub_title", "")
                 json.has("view_content") -> json.optString("view_content", "")
@@ -84,7 +85,7 @@ data class ShortVideoItem(
             }
 
             val danmakuCount = when {
-                stat != null -> formatCount(stat.optLong("danmaku", 0))
+                stat != null -> StringUtil.toWan(stat.optLong("danmaku", 0))
                 else -> json.optString("cover_left_text_2", "")
             }
 
@@ -108,15 +109,6 @@ data class ShortVideoItem(
                 likeCount = likeCount,
                 desc = desc
             )
-        }
-
-        private fun formatCount(count: Long): String {
-            if (count <= 0) return ""
-            return when {
-                count >= 100000000 -> "${count / 100000000}.${(count % 100000000) / 10000000}亿"
-                count >= 10000 -> "${count / 10000}.${(count % 10000) / 1000}万"
-                else -> count.toString()
-            }
         }
     }
 }

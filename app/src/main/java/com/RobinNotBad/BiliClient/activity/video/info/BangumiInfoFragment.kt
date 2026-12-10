@@ -39,6 +39,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ShareSheet
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
@@ -312,15 +313,15 @@ class BangumiInfoFragment : Fragment() {
         if (bangumi!!.info.stat != null) {
             val statBuilder = StringBuilder()
             if (bangumi!!.info.stat!!.views > 0) {
-                statBuilder.append(UiText.of("播放：")).append(formatNumber(bangumi!!.info.stat!!.views))
+                statBuilder.append(UiText.of("播放：")).append(StringUtil.toWan(bangumi!!.info.stat!!.views.toLong()))
             }
             if (bangumi!!.info.stat!!.favorites > 0) {
                 if (statBuilder.isNotEmpty()) statBuilder.append(" ")
-                statBuilder.append(UiText.of("收藏：")).append(formatNumber(bangumi!!.info.stat!!.favorites))
+                statBuilder.append(UiText.of("收藏：")).append(StringUtil.toWan(bangumi!!.info.stat!!.favorites.toLong()))
             }
             if (bangumi!!.info.stat!!.series_follow > 0) {
                 if (statBuilder.isNotEmpty()) statBuilder.append(" ")
-                statBuilder.append(UiText.of("追番：")).append(formatNumber(bangumi!!.info.stat!!.series_follow))
+                statBuilder.append(UiText.of("追番：")).append(StringUtil.toWan(bangumi!!.info.stat!!.series_follow.toLong()))
             }
             if (statBuilder.isNotEmpty()) {
                 stats.text = statBuilder.toString()
@@ -1038,14 +1039,6 @@ class BangumiInfoFragment : Fragment() {
                 activity.crossFade(view)
             }
         } catch (ignored: Exception) {
-        }
-    }
-
-    private fun formatNumber(num: Int): String {
-        return when {
-            num >= 100000000 -> String.format(UiText.of("%.1f亿"), num / 100000000.0)
-            num >= 10000 -> String.format(UiText.of("%.1f万"), num / 10000.0)
-            else -> num.toString()
         }
     }
 }

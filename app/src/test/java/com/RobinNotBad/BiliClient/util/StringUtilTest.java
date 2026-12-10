@@ -7,7 +7,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * 行高与字号折算的纯函数测试。
+ * 行高、字号折算与万 / 亿数字格式化的纯函数测试。
  *
  * <p>为什么不再直接调 {@code getTextHeightWithSize(null)}：纯 JVM 下 {@code android.graphics.Paint}
  * 是桩，构造即抛 "not mocked"（{@code app/build.gradle} 未开启 {@code returnDefaultValues}），
@@ -37,6 +37,20 @@ public class StringUtilTest {
         assertEquals(13f, StringUtil.lineHeightOf(-3f, 10f), 0.001f);
         assertEquals(13f, StringUtil.lineHeightOf(-10.5f, 2.5f), 0.001f);
         assertTrue("ascent 为负时行高必须为正", StringUtil.lineHeightOf(-12f, 4f) > 0);
+    }
+
+    @Test
+    public void toWan_formatsByMagnitude() {
+        // 万 / 亿数字口径的唯一实现（C3，26.12.10 起短视频、热搜、番剧都走这里）：
+        // 不到一万原样输出，一万以上四舍五入到一位小数，一亿以上换单位。
+        assertEquals("0", StringUtil.toWan(0L));
+        assertEquals("9999", StringUtil.toWan(9999L));
+        assertEquals("1.0万", StringUtil.toWan(10000L));
+        assertEquals("1.2万", StringUtil.toWan(12345L));
+        assertEquals("2.0万", StringUtil.toWan(19999L));
+        assertEquals("1000.0万", StringUtil.toWan(9999999L));
+        assertEquals("1.0亿", StringUtil.toWan(100000000L));
+        assertEquals("1.2亿", StringUtil.toWan(123456789L));
     }
 
     @Test

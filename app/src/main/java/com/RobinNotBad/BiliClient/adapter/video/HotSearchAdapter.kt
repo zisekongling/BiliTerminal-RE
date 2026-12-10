@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
-import com.RobinNotBad.BiliClient.util.UiText
-
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -17,19 +15,12 @@ import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.model.HotSearchCard
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.StringUtil
 
 class HotSearchAdapter(
     val context: Context,
     val list: List<HotSearchCard>
 ) : RecyclerView.Adapter<HotSearchAdapter.Holder>() {
-
-    companion object {
-        @JvmStatic
-        fun formatHeat(heat: Long): String {
-            if (heat < 10000) return heat.toString()
-            return String.format(UiText.of("%.1f万"), heat / 10000.0)
-        }
-    }
 
     @NonNull
     override fun onCreateViewHolder(@NonNull parent: ViewGroup, viewType: Int): Holder {
@@ -50,7 +41,7 @@ class HotSearchAdapter(
         // setText 本身会让 TextView 重新排版并重开跑马灯。
         holder.keywordText.text = card.showName
         if (card.heatScore > 0) {
-            holder.heatText.text = formatHeat(card.heatScore)
+            holder.heatText.text = StringUtil.toWan(card.heatScore)
         } else {
             holder.heatText.text = ""
         }
