@@ -18,6 +18,32 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 话题动态页「管理」入口改走 `setManageAction`，点击 / 长按与另两页同源（审查报告 L2，L0 已验）**：
+  - **背景**：审查报告 L2——话题动态页的「管理」按钮（`TopicDynamicAdapter`）用 `setOnLongClickListener` 覆盖式挂 `DynamicHolder.getManageListener(...)`，而这个 holder 的 `manageAction` 恒为 null，按钮点了没反应；动态列表页与用户空间动态页走的是 `setManageAction(DynamicHolder.getManageAction(...))`，点一下按钮（或开启「长按面板」后长按正文）弹同一个管理菜单。
+  - **改法**：`TopicDynamicAdapter.kt` 改调 `holder.setManageAction(DynamicHolder.getManageAction(activity, dynamicList, realPosition, this))`；删掉 `DynamicHolder.getManageListener` 的 5 个重载（`app/src` 里已无引用）。
+  - **不改的地方**：管理菜单的选项、文案与危险项；按钮可见条件（`canDelete || canEdit`）；`getManageAction` 本身。
+  - **行为变化**：话题动态页点一下「管理」现在会弹菜单（此前没反应）；开启「长按面板」后长按正文也弹同一面板。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `77cfe81e`；两个 flavor 均 EXIT=0）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DB（DB1）。
+- **26.12.10 万 / 亿数字格式化统一走 `StringUtil.toWan`，删掉三处自造实现（审查报告 C3，L0 已验）**：
+  - **背景**：审查报告 C3——短视频信息流、番剧详情页、热搜榜各自实现万 / 亿格式化（`ShortVideoItem.formatCount` 与 `BangumiInfoFragment.formatNumber` 截断且计数 ≤0 时返回空串，`HotSearchAdapter.formatHeat` 把 ≥1 亿显示成「10000.0万」），与全仓通用的 `StringUtil.toWan`（四舍五入、≥1 亿用「亿」）不一致。
+  - **改法**：三处改调 `StringUtil.toWan`，删掉三个自造函数；`StringUtil.toWan` 一行未改。`HotSearchAdapterTest` 原只测 `formatHeat`，随实现一起删掉，`StringUtilTest` 新增 `toWan_formatsByMagnitude()`（8 条断言）顶上覆盖。
+  - **不改的地方**：调用点没有补 `> 0` 守卫（按报告建议原文执行）；`toWan` 的取整方式与文案没动。
+  - **行为变化**：短视频与番剧由截断改四舍五入（19999「1.9万」→「2.0万」）；短视频计数为 0 / 负时由空白变成「0」/「-5」；热搜 ≥1 亿由「10000.0万」变成「1.0亿」（C3 要修的可见 bug）；`toWan` 用 float 除法，x.x5 万 的边界值会差一档（10500「1.1万」→「1.0万」）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `f953a0c9`；两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped，`toWan_formatsByMagnitude` 确实执行）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DB（DB2）。
+- **26.12.10 列表页多选入口统一到底栏按钮与长按菜单（审查报告 L3，用户拍板，L0 已验）**：
+  - **背景**：审查报告 L3——六个列表页进多选的方式各不相同：下载列表长按直接进多选；收藏夹内容页长按 → 菜单里选「多选」；缓存列表 / 缓存文件夹点底栏按钮；多 P 缓存页一直可勾选、没有多选态；历史记录是弹窗式多选，只有长按菜单里的「多选删除」。用户拍板：四页保留长按条目菜单、菜单里留「多选」项，另给每页加底栏「多选」按钮；多 P 缓存页不动。
+  - **改法**：
+    - 共用布局 `activity_simple_refresh.xml` 在列表之后新增 `multiEntryBar` / `multiEntrySelect`（默认 `gone`，不影响共用这份布局的其它页）。
+    - 历史记录 / 收藏夹内容 / 下载列表三页点亮它：历史记录页点它打开既有的 `showBatchDeleteDialog(-1)`，另两页进各自已有的多选模式；下载列表保留「长按直接进多选」，底栏入口不预勾。
+    - 缓存列表 / 缓存文件夹的长按菜单加「多选」项（危险项下标现算 / 跟着挪到 2）；缓存列表的外部来源视频菜单也加「多选」（多选态里可批量「迁移到本应用」）。
+    - 历史记录页长按菜单的「多选删除」与新加的「多选」合成一项，长按仍预勾那一条。
+    - 三页的底栏入口在「列表为空 / 已在多选态」时隐藏；下载页在圆屏且弧形下载进度浮层亮着时也隐藏（避免叠字，此时仍可长按条目进多选）。
+  - **不改的地方**：多 P 缓存页一行未动；各页多选态里的批量操作、危险项与拖动排序都没动；没有新增字符串（「多选」复用 `uitext_favoritevideolistactivity_009`）。
+  - **行为变化**：历史记录页长按菜单由三项变两项，`social_history_delete_multi`（「多选删除」）此后无调用点、字符串保留未删；收藏夹内容页 / 下载列表页在列表为空时不再显示一个进了也没东西可选的「多选」。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `f0e4f504`；两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DB（DB3）。
 - **26.12.10 设置索引去掉两条失效条目并补旧叫法，两个设置页接上定位高亮（审查报告 S1 / S2，用户拍板，L0 已验）**：
   - **背景**：审查报告 S1——设置搜索的索引里有两条指向不存在的设置项（「最大同时下载数」/「同时进行的最大下载任务数量」与「默认缓存质量」/「缓存视频的默认清晰度」），搜到后点进去找不到对应项；S2——从索引跳进「跳过」与「标记分类」两个设置页时没有定位高亮，用户得自己往下翻。
   - **改法**：`SettingsIndex.kt` 删掉这两条（各 4 行）；给保留下来的「并行下载视频数」（`settingtext_settinggroupactivity_054`）与「默认缓存画质」（`cache_default_quality`）各补 `keywords` 旧叫法（「最大同时下载数」「默认缓存质量」），按旧叫法仍能搜到（用户拍板）；`SettingSkipActivity` 与 `SettingMarkCategoryActivity` 的 `onCreate` 在 `setRefreshing(false)` 之后调 `scrollToHighlight(sections, intent.getStringExtra("highlight"))`（标记页把 `buildSections()` 提成局部 `val`，传同一份列表）。
