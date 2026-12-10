@@ -1152,7 +1152,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 - **三个写接口**（都在 `api/FollowApi.java`，走 `application/x-www-form-urlencoded` + `csrf`）：创建 `POST x/relation/tag/create` 参数 `tag`（**最长 16 字符**，`TAG_NAME_MAX_LENGTH = 16`）→ `createFollowTag(name)`；重命名 `POST x/relation/tag/update` 参数 `tagid`/`name` → `renameFollowTag(tagid, name)`；删除 `POST x/relation/tag/del` 参数 `tagid` → `deleteFollowTag(tagid)`。三者都经私有 `postTag(url, formData)` 统一取值 `code`（缺 `code` 记 `-1`）。
 - **错误码文案集中在 `FollowApi.tagErrorMsg(code)`**：22101 名称有不允许字符 / 22102 分组数量超限 / 22103 分组名过长 / 22104 分组不存在 / 22106 同名分组已存在；本地预校验是纯函数 `FollowApi.checkTagName(name)`（空/全空白 → 「分组名不能为空」，trim 后 > 16 → 「分组名最多 16 个字」），两个纯函数都有 `api/FollowApiTest` 单测。
-- **不新建输入页**：创建与重命名都复用 `activity/InputDialogActivity.kt`（extras `title`/`initial_text`/`hint`，回传 `input_text`），调用点照抄 `activity/video/local/LocalListActivity.kt` 的 `pendingInputCallback` + `registerForActivityResult` 范式。改名/删除入口是**长按分组标题**弹 `AlertDialog` 两项菜单（`adapter/user/FollowGroupAdapter.kt` 新增 `setOnGroupLongClickListener`），不是新按钮。
+- **不新建输入页**：创建与重命名都复用 `activity/InputDialogActivity.kt`（extras `title`/`initial_text`/`hint`，回传 `input_text`），调用点照抄 `activity/video/local/LocalListActivity.kt` 的 `pendingInputCallback` + `registerForActivityResult` 范式。改名/删除入口是**长按分组标题**弹 `AlertDialog` 两项菜单（`adapter/user/FollowGroupAdapter.kt` 新增 `setOnGroupLongClickListener`），不是新按钮。（26.12.10 起输入弹窗统一走 `TerminalDialog.input`，`InputDialogActivity` 与 `pendingInputCallback` + `registerForActivityResult` 范式都已删除；改名/删除菜单现在是 `FollowUsersActivity.showGroupMenu()` 的 `TerminalDialog.menu`，「删除分组」进了 `danger`。）
 - **`groupBar` 是 `res/layout/activity_simple_refresh.xml` 里第四个默认 `gone` 的分组**（前三个见 §7.23/§7.24/§7.25），只有关注列表的「分组模式」才在 `setupGroupBar()` 里点亮。里面原本只有一格「+ 新建分组」，26.12.05 起 `FollowUsersActivity.setupSearchBar()` 在分组模式下**再塞一格「搜索关注」进去**（两格各 `layout_weight = 1`，容器铺 `SegmentedBarStyle.applyTrack`）——分组模式再单开一行搜索条，手表上列表就只剩一条的高度。那一格由搜索状态接管：有关键词时 `groupCreate` 置 `GONE`（建完分组会 `loadGroupMode()` 整页重拉，把搜索结果顶掉），清空关键词再放回来。
 - **系统分组不可编辑**：`isEditableTag(tag) = tag.tagid > 0`——默认分组（`tagid = 0`）与特别关注（`-10`）长按只提示「默认分组和特别关注不能改名或删除」。
 - **分组模式不再过滤 `count == 0` 的分组**：原先 `loadGroupMode()` 只 `addGroup` 关注数 > 0 的分组，导致刚建好的空分组在列表里看不到、也就没法改名/删除；现在全部列出（空分组展开为空）。
@@ -2050,9 +2050,9 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | Activity | 入参 | 返回 |
 | --- | --- | --- |
 | `DialogActivity` | title、content、wait_time | 无（只能点按钮） |
-| `ConfirmDialogActivity` | title、content | RESULT_OK / RESULT_CANCELED |
 | `ListDialogActivity` | title、`items`(StringArrayList) | `selected_position` |
-| `InputDialogActivity` | title、initial_text、hint | `input_text`（已 trim，不校验空） |
+
+`ConfirmDialogActivity`（无启动点）与 `InputDialogActivity`（调用点已迁到 `TerminalDialog.input`）都已于 26.12.10 删除：确认与输入都走上面的 `TerminalDialog`。
 
 ### 8.4b 重复项合并后的公共落点（26.09.11 新增，别再手抄）
 

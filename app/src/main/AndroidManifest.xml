@@ -673,12 +673,6 @@
             android:screenOrientation="locked"
             android:theme="@style/Theme.NoSwipe.AppCompat" />
         <activity
-            android:name=".activity.ConfirmDialogActivity"
-            android:exported="false"
-            android:label="@string/label_activity_no_08"
-            android:screenOrientation="locked"
-            android:theme="@style/Theme.NoSwipe.AppCompat" />
-        <activity
             android:name=".activity.ListDialogActivity"
             android:exported="false"
             android:label="@string/label_activity_no_07"
