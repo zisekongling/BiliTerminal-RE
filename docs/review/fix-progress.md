@@ -18,6 +18,46 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 提示类弹窗从整页 `DialogActivity` 迁到页内 `TerminalDialog.alert`（审查报告 D2，L0 已验）**：
+  - **背景**：审查报告 D2——纯提示（没有「取消」分支、也没有倒计时）仍走 `MsgUtil.showDialog` 起整页 `DialogActivity`，和全仓其余一百多处 `TerminalDialog` 弹窗是两套形态：整页弹窗占满屏、返回键关不掉（`DialogActivity.kt:77-78`）、样式与页内弹窗不一致。
+  - **改法**：10 处迁到 `TerminalDialog.alert(...)`（只有一个「知道了」按钮）：`SendDynamicActivity.kt:241`、`WriteReplyActivity.kt:376` / `:597`、`EditProfileActivity.kt:91`、`EditUserInfoActivity.kt:60`、`EditSignActivity.kt:76`、`SettingPlayerChooseActivity.kt:184` / `:189`（原是 `confirm(cancelText = "")`，统一成 `alert`）、`VideoInfoFragment.kt:1281` / `:1283`。
+  - **保留的**：`api/AppInfoApi.java:55/59/62` 与 `WriteReplyActivity.kt:311` 四处倒计时提示仍用 `showDialog`（页内弹窗没有倒计时）；`api/AppInfoApi.java:98` 的 beta / exp 通道包升级后首启警告按用户拍板保持整页——它由 `SplashActivity.kt:570` 在后台线程用应用 Context 起，页内弹窗没有宿主页面可挂。迁完之后两参数重载 `MsgUtil.showDialog(title, content)` 只剩这一个调用点，日后若要迁走得连带处理。
+  - **行为差异**：这 10 处原先整页弹窗返回键关不掉，现在点「知道了」关闭；它们都没用 `MsgUtil.onDialogActivityClosed / runAfterDialogClosed` 回调链，迁移不影响后续流程。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` → **BUILD SUCCESSFUL**；两个 flavor 单测各 **433 套件 / 4602 例 / 0 failures / 0 errors / 0 skipped**。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CY（CY1）——弹窗形态只能人看。
+  - **文档**：审查报告 `docs/review/ui-consistency-261209.md`、口径 `docs/review/ui-consistency-261209-fix-directions.md` 与本条。
+- **26.12.10 破坏性菜单项补危险色：拆散文件夹 / 屏蔽作者（审查报告 D3，L0 已验）**：
+  - **背景**：审查报告 D3——同一个破坏性动作在有的入口标了 `danger`（危险色）、有的入口没标，用户在菜单里看不出哪一项会删东西。
+  - **改法**：`TerminalDialog.menu(...)` 的 `danger` 参数补齐 5 处：`LocalListActivity.kt:1259`（文件夹菜单的「拆散文件夹」）、`LocalFolderListActivity.kt:328` 与 `:542`（同名的两处）、`LocalListActivity.kt` 批量菜单的文件夹分支（:2414，原先写死 `emptySet()`）、`VideoCardMenu.kt:138-142`（「屏蔽作者」；菜单项动态增减，所以用 `mapIndexedNotNull` 现算下标而不是写死）。
+  - **不改的地方**：`TerminalDialog.menu` 的签名与其余调用点、菜单项顺序、文案都没动；没有新增字符串。
+  - **L0**：同上一条（一次构建覆盖高-1 五批）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CY（CY2）。
+- **26.12.10 用户空间四个 tab 统一「下拉刷新 + 失败空态重试」（审查报告 LL7，用户拍板，L0 已验）**：
+  - **背景**：审查报告 LL7——用户空间四个 tab 里只有投稿 tab 能下拉刷新、失败时有「加载失败，请下拉重试」空态；动态 / 文章 / 收藏夹三个 tab 既不能下拉、失败后也没有重试入口（只能退出重进），收藏夹 tab 还把「接口报错」显示成「啥都木有~」。
+  - **改法**：
+    - 三个 tab 都注册 `setOnRefreshListener { loadFirstPage() }`，首屏抽成 `loadFirstPage()`；失败且数据没上屏时 `showEmptyView(getString(R.string.text_space_video_empty_failed))`（复用投稿页那句，**未新增字符串**），成功后 `hideEmptyView()`。下拉刷新失败时屏幕上原有的数据不清空——这一轮的数据先装进新 list，成功才换上去。
+    - **世代标记**：文章 tab 新增 `@Volatile loadGeneration`，动态 tab 沿用已有的并在翻页回调里补上 `target !== dynamicList` 判断；旧请求的响应、异常、收尾都不再改新一轮的状态（过期翻页的 `finally` 不再替新一轮收刷新圈，也不再替它放行 `loadingMore`）。
+    - **收藏夹接口第一页失败返回 null**（用户拍板）：`FavoriteApi.getUserFavoriteFolders` 在第一页就 `code != 0` 或没有 `data` 时返回 `null`（后面几页失败仍返回已经拿到的部分），`UserFavoriteFragment` 靠它区分「加载失败」和「真的没有公开收藏夹」，失败走 `loadFail()`（弹「加载失败」）加失败空态。
+    - **动态 tab 重试不再关页**：原先拿不到用户信息一律弹「用户不存在」并 `finish()` 宿主页面；现在只有第一次进页面才这样，之后（下拉重试）拿不到按加载失败处理。
+  - **行为变化**：文章 tab 首屏返回 -1 以前是静默空白，现在按失败处理（提示加失败空态）；动态 tab 首屏拿不到用户信息以外的情况不变。
+  - **不改的地方**：投稿 tab（`UserVideoFragment`）与基类 `RefreshListFragment` 一行未动；空态没有做「点击重试」按钮（投稿页也没有，加了反而要动基类或投稿页才能四 tab 对齐）。
+  - **发现但本批未改**：`FavoriteApi.getFavoriteFolders`（自己的收藏夹，5 处调用：`FavoriteFolderListActivity.kt:44`、`FavoriteVideoListActivity.kt:892/954/1311`、`ShortVideoNewUi.kt:1219/1243`）仍是「接口报错当空列表」；`UserArticleFragment.continueLoading` 翻页时接口返回 -1 仍然静默跳过（不回退页码，下一次触底会跳过失败的那一页）。
+  - **L0**：同上一条。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CY（CY3）——下拉刷新与空态只能人看；「空态下能下拉」是按投稿页同一布局的既有做法推的，没上模拟器。
+- **26.12.10 设置「单选 / 列表选择」行字号改走主题 token（审查报告 V1，L0 已验）**：
+  - **背景**：审查报告 V1——`cell_setting_choose.xml` 与 `cell_setting_list_choose.xml` 的标题写死 14sp、描述与当前值写死 12sp，与同页的导航行（走 `?attr/reBiliTextSizeCardTitle` / `CardCaption`）不一致，换风格或换宽屏时两行字号对不上。
+  - **改法**：5 处写死字号换成 token：两份布局的标题 → `?attr/reBiliTextSizeCardTitle`，描述 / 当前值 → `?attr/reBiliTextSizeCardCaption`（属性声明在 `values/attrs_ui_style.xml:58-59`，基座 `values/themes_base.xml:42-43` 与 `values-notnight/themes_base.xml:35-36` 都有；能量风格只覆盖 CardTitle，CardCaption 回落基座）。
+  - **观感变化**：标题 14sp → 经典 11sp / M3 13sp / 能量 12sp（宽屏 14 / 13 / 12），描述与当前值 12sp → 11sp（宽屏不变）。用户拍板只改报告列出的这两行。
+  - **不改的地方**：其余仍写死字号的设置行（`cell_setting_input.xml`、`cell_setting_pair_input.xml`、`cell_setting_triple_input.xml`、`cell_setting_note.xml`、`cell_setting_switch.xml` 与单选按钮标签）本批不动。
+  - **L0**：同上一条。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CY（CY4）。
+- **26.12.10 播放器清晰度面板给越权档上锁、提示原因并收起面板，进播放页后台刷新账号状态（审查报告 P1，用户拍板，L0 已验）**：
+  - **背景**：审查报告 P1——`QualitySelectorAdapter` 早就有 `lockedMaxQuality` 与 `onLockedItemClickListener`，但播放页从没设过，越权档点了没反应也没提示；而账号状态缓存 `AccountStateStore` 全仓只有 `SettingQualityActivity.kt:77` 调过 `refresh()`，没进过清晰度设置页的大会员会被误锁。
+  - **改法**：`PlayerActivity.showQualitySelectorCard()`（:11875-11887）在 `setData(...)` 之后设 `adapter.lockedMaxQuality = QualityAccessPolicy.maxUnlockedQn(accountState.loggedIn, accountState.vip)`（`accountState = AccountStateStore.cached()`），`onLockedItemClickListener` 弹 `R.string.uitext_playeractivity_070`（未登录）/ `071`（已登录非大会员）后把面板收起（与普通点击一致）；`onCreate` 里加 `CenterThreadPool.run { AccountStateStore.refresh() }`（:1723-1726），进播放页后台刷一次账号状态。
+  - **不改的地方**：`switchQuality()` 没加权限判据；新版播放器路径（`PlayerUiSwitch.EXPERIMENT_ENABLED = false`，当前不可达）仍无锁态；按用户拍板不补「大会员 4K 额外提示」。
+  - **已知局限**：面板是同步读缓存，起播后立刻点开可能读到刷新前的旧状态（最坏的「从未刷新过」已消除）；重建页面会再刷一次；无本地凭据时 `refresh()` 直接返回、不发请求。
+  - **L0**：同上一条。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CY（CY5）。
 - **26.12.09 播放页恢复链路加固：直播 prepare 看门狗、换线轮空后刷新流地址、暂停态重绘超时重做、点播暂停退后台回前台补绘（工作区收尾补记，L0 已验）**：
   - **背景**：这拨改动 12-09 14:37–22:43 由一个会话写进工作区但没提交，台账只记了其中「加载阶段按钮提前显示」（并进 26.12.08 那条），其余几项没有条目。26.12.10 收尾时按用户拍板「视为已改完，补台账后一起提交」补记于此。
   - **改法**：
