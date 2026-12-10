@@ -18,6 +18,48 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 设置索引去掉两条失效条目并补旧叫法，两个设置页接上定位高亮（审查报告 S1 / S2，用户拍板，L0 已验）**：
+  - **背景**：审查报告 S1——设置搜索的索引里有两条指向不存在的设置项（「最大同时下载数」/「同时进行的最大下载任务数量」与「默认缓存质量」/「缓存视频的默认清晰度」），搜到后点进去找不到对应项；S2——从索引跳进「跳过」与「标记分类」两个设置页时没有定位高亮，用户得自己往下翻。
+  - **改法**：`SettingsIndex.kt` 删掉这两条（各 4 行）；给保留下来的「并行下载视频数」（`settingtext_settinggroupactivity_054`）与「默认缓存画质」（`cache_default_quality`）各补 `keywords` 旧叫法（「最大同时下载数」「默认缓存质量」），按旧叫法仍能搜到（用户拍板）；`SettingSkipActivity` 与 `SettingMarkCategoryActivity` 的 `onCreate` 在 `setRefreshing(false)` 之后调 `scrollToHighlight(sections, intent.getStringExtra("highlight"))`（标记页把 `buildSections()` 提成局部 `val`，传同一份列表）。
+  - **不改的地方**：搜索仍只匹配 name / desc / keywords（忽略大小写）；其余索引条目、`SettingText.kt` 里那四条字面量→资源映射（`023/024/028/029`）没动，不会变成无引用资源；`keywords` 只参与匹配、不显示。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `5e016b0b`；两个 flavor 各 434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped；用例数含同分支上 8608f477 新增的那批）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DA（DA1）。
+- **26.12.10 列表长按统一走 `LongPressDelay.attachLongPress`，点击与长按互不误触（审查报告 R2，L0 已验）**：
+  - **背景**：审查报告 R2——历史记录、用户投稿、专栏三处列表自己拼长按，与 `VideoCardHolder.bindClick` 那套「长按后吞掉这次点击」的闸门各写一份，有的地方漏了标记，长按弹菜单松手时会把条目点开。
+  - **改法**：`util/view/LongPressDelay.kt` 新增 `attachLongPress(view, onClick, onLongPress)`——点击监听由它装（带闸门），触摸监听负责 600ms 延时（DOWN 先清标记再投递任务，UP / CANCEL 移除任务并延后清标记，全程返回 false）；`ArticleCardAdapter` 与 `UserVideoAdapter` 改为调用它；`HistoryVideoCardAdapter` 的点击走 `holder.bindClick(...)`（`VideoCardHolder` 自己装点击），长按改成 `bindClick` 的 `OnLongClickListener` 形参（写法照 `VideoCardAdapter.kt`），不再用 `attachLongPress`。
+  - **踩到的坑**：第一版想用 `view.getOnClickListener()` 去包住条目上已有的点击监听，compileSdk 34 的 `android.view.View` 没有这个方法（编译报错后改成由工具自己装点击监听）。
+  - **不改的地方**：`VideoCardHolder.bindClick` 本身与走它的适配器一行未动。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `03c15de9`；两个 flavor 各 434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DA（DA2）。
+- **26.12.10 短视频弹幕加载接入 `DanmakuLoadPolicy`，抑制时点弹幕按钮强制加载（审查报告 P2，用户拍板，L0 已验）**：
+  - **背景**：审查报告 P2——长视频的弹幕加载有「弹幕数量保护」（`DanmakuLoadPolicy`：条数 ≥5000 时先不加载、点弹幕按钮强制加载），短视频没有，信息流里一条弹幕上万的视频会把每条都拉一遍。
+  - **改法**：`ShortVideoPlayerActivity` 的 `PageHolder` 接 `player.DanmakuLoadPolicy`（共用长视频的 `KEY_PROTECT` 开关与 5000 条阈值，换视频时换新策略）：`loadDanmaku` 前若 `needsCount()` 先取该视频的弹幕数；`!shouldLoad()` 且被抑制时弹一次「点弹幕按钮可强制加载」并返回；`toggleDanmaku()` 开头若被抑制则改为强制加载。用户拍板：弹幕开关本来就关着时不弹这条提示（按钮图标同步照旧）。
+  - **不改的地方**：`PlayerActivity`、`DanmakuLoadPolicy`、`ShortVideoDanmakuPolicy` 一行未动；未新增字符串（复用 `player_port_danmaku_guard_hint` / `player_port_danmaku_force_loading`）。
+  - **发现但本批未改**：新版短视频 UI（`ShortVideoNewUi.kt`，实验开关关着、当前不可达）更多菜单的「弹幕」勾选态读 `isDanmakuVisible`，被抑制页仍显示「开」；保护开关打开时每条短视频多一次 `x/web-interface/view?aid=` 请求。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `bc6605f5`；两个 flavor 各 434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DA（DA3）。
+- **26.12.10 视频详情页长按下载按钮只清缓存状态、不删文件（审查报告 K1，用户拍板，L0 已验）**：
+  - **背景**：审查报告 K1——详情页长按下载按钮原本弹「清空文件」菜单（删文件），但缓存列表页里同一部视频「已下载」的页仍被锁着不能重新勾选，排队 / 失败的任务也还挂着；用户拍板把详情页改成「只清状态、不删文件」，删文件只去缓存列表页。
+  - **改法**：
+    - 新增 `service/download/VideoCacheClearStore.kt`（SharedPreferences + JSON，一次性）：记下被清过状态的 cid。
+    - `VideoInfoFragment` 长按下载按钮：记号 + 清掉 `DownloadService.getAll()` 里 `aid` 相同且不是番剧行（`epid <= 0 && seasonId <= 0`）的任务行（下载中的先 `abandonDownload`，再 `deleteSection` + `removeDownloadProgress`，与 `DownloadListActivity.deleteSectionData` 同一安全序列，只删数据库行、不碰文件），`CacheChangeSignal.markChanged()`，提示 `msg_video_cache_state_cleared`（清了几条、文件没删、要删去缓存列表页）。
+    - `MultiPageCacheActivity.loadLockStates()` 认记号：命中的页不再显示「已下载」；`enqueue()` 入队成功后撤销记号。
+    - 单 P 视频的「已下载完成」拦截认记号，放行重下时撤销；「已在下载队列」提示改成 `msg_video_download_queued`（指向下载列表页）。
+  - **已知局限**：单 P 记号在放行重下那一刻就撤销，用户在清晰度页取消后下次点下载又被「已下载完成」挡回；长按时视频信息未加载（cid 列表为空）只清任务行、不记号。
+  - **不改的地方**：番剧（`BangumiInfoFragment` / `BangumiCacheActivity`）一行未改（用户拍板）；`DownloadService` 的接口签名没动。旧文案 `uitext_videoinfofragment_029`（及 `UiText.kt` 的 MAP 项）已无调用方、`msg_cache_delete_*` 现只有 `util/CacheDeletePlan.kt` 用，都留着没删。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `62e22eae`；两个 flavor 各 434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DA（DA4）。
+- **26.12.10 输入弹窗统一到 `TerminalDialog.input` 并删除整页 `InputDialogActivity`，退出登录改确认弹窗（审查报告 D1 / D4，用户拍板，L0 已验）**：
+  - **背景**：审查报告 D1——全仓最后 7 处输入还走整页 `InputDialogActivity`（关注分组新建 / 重命名、缓存文件夹新建 / 重命名、缓存搜索），其余输入早已统一到 `TerminalDialog.input`；D4——「退出登录」是「再点一次退出登录！」的二次点击确认，与其它破坏性动作用确认弹窗的做法不一致。
+  - **改法**：
+    - 7 处调用点迁到 `TerminalDialog.input(...).show()`（确认按钮统一用 `uitext_favoritevideolistactivity_016`「确定」；关注分组 `maxLength = FollowApi.TAG_NAME_MAX_LENGTH`，文件夹沿用旧输入页写死的 30，对应 `FolderManager.isValidFolderName`），删掉三处 `pendingInputCallback` + `inputLauncher`。
+    - 删除 `InputDialogActivity.kt`、`res/layout/activity_input_dialog.xml`、主清单与 debug 清单里的两处注册（debug 那条是 `exported=true` + DUMP）；清理 `BaseActivity.kt`、`EditorEnterKeyGuard.kt`、`activity_player.xml` 与 `PlayerActivity.kt` 里提到它的注释 / import。
+    - `TerminalDialog.input` 新增 `allowEmpty: Boolean = false`（默认行为不变：空内容既不回调也不关窗）；缓存搜索弹窗打开它，保留旧输入页「留空确认 = 清除搜索」的行为（用户拍板）。
+    - `MySpaceActivity.handleLogout()` 改成 `TerminalDialog.confirm(...)`（标题与确认按钮「退出登录」，说明用新增的 `uitext_myspaceactivity_010`，危险色），删掉「再点一次退出登录！」分支与 `confirmLogout` 字段。
+  - **行为变化**：输入框由单行 48dp / 14sp 变成多行 3~6 行 13sp；分组名 / 文件夹名的「空名称提示名称无效」这条路径消失（空内容不回调不关窗）。
+  - **发现但本批未改**：`strings.xml` 的 `label_activity_no_06` 与 `uitext_myspaceactivity_002`（及 `UiText.kt` 的 MAP 项）已无引用；`EditorEnterKeyGuard.kt` 里「`TerminalDialog.input()` 全仓只有 2 处调用」在迁移前就已不准。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `eeb6622d`；两个 flavor 各 434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DA（DA5）。
 - **26.12.10 修两个回归：合集分 P 顺序失效、已下载的视频被判失败并反复重试（用户报告，L0 已验）**：
   - **现象**：用户报「你做完后出现了两个问题，一是缓存排序失效了，合集视频不会按照分P排序了，有些视频已经下载但是缓存直接判定他们失败并进行永远失败的重试」。现场答复：合集点进去的分 P 列表顺序乱了（原来按 P1、P2…）；只有这次新下载的合集乱；下载列表里任务显示失败（原因「网络异常」）、缓存页里条目消失；触发方式是用户在下载列表里点了失败的任务。
   - **根因（三条，都不是「重连」本身写错）**：
