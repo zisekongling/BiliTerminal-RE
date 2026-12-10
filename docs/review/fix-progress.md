@@ -28,7 +28,7 @@
     - `app/src/main/res/values/strings.xml` 加 `player_seek_delta_forward` / `player_seek_delta_backward` / `player_seek_position` 三条文案，`values/dimens.xml` 加 `swipe_seek_bar_width`。
   - **不改的地方**：横划触发阈值、灵敏度倍率、取消胶囊的位置与命中判定（上一轮 `PlayerSeekCancelHitPolicy`）、进度条拖动与点按、`cancelSwipeSeekIfActive` 收尾路径全部没动；胶囊仍只在横划时出现。
   - **L0**：`./gradlew.bat :app:assembleDebug` 通过（两个 flavor 都出包）；`./gradlew.bat :app:testStandardDebugUnitTest` 437 套件 / 4631 例 / 0 失败 0 跳过。注：默认 `kotlin.daemon.jvmargs=-Xmx2048m` 编测试源码时会 OOM（`Not enough memory to run compilation`），本次用 `-Pkotlin.daemon.jvmargs="-Xmx3072m -XX:+UseG1GC"` 跑过，`gradle.properties` 未改。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF 四条——矮屏上浮层不被胶囊压住 / 三排内容都对且跟手 / 划进胶囊时上排回到 +0 秒 / 两套界面风格下都看得清。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF 四条——矮屏上浮层不被胶囊压住 / 三排内容都对且跟手 / 划进胶囊时上排回到 +0 秒 / 两套界面风格下都看得清；验收单 `docs/review/manual-test-guide-261210-merge-l2.md` §一。
 - **26.12.10 评论详情页（楼层页）里的时间戳点了没反应（bug，L0 已验）**：
   - **现象**：视频详情页的评论区里 `01:23` 这样的时间戳点得动、能从那一秒起播；点进某条评论的评论详情页（楼层页）之后，同一条评论正文里的时间戳变回普通文字，点了没有任何反应。
   - **根因**：`CommentTimeStamps.linkify` 只在「有时长 + 有起播回调」时才跑（`util/CommentTimeStamps.kt` 里 `durationSec <= 0` 直接返回原文）。这两个条件挂在 `ReplyAdapter` 的 `onSeekToTime`（`adapter/ReplyAdapter.kt:97`）与 `videoDurationSec`（`:99`）上，原先只有视频详情页的 `VideoInfoActivity.bindCommentTimeJump`（`activity/video/info/VideoInfoActivity.kt:156`）会灌。楼层页 `ReplyInfoActivity` 建 adapter 的两处（`onCreate` 的 `:182` 一带、`refresh()` 的 `:327` 一带）一个字段都没灌，于是 `ReplyAdapter.kt:312-314`（根评论正文）与 `:438-439`（楼中楼预览）两个渲染分支都走原文分支。
@@ -41,7 +41,7 @@
   - **为什么不担心多一次网络**：楼层页只从视频详情页进（`ReplyAdapter.startReplyInfoActivity` 是全仓唯一入口，grep 确认过），而详情页刚取过这条视频的 `VideoInfo`，`TerminalContext` 的 `contentLruCache`（键 `"1_<aid>"`）基本必然命中，取到的就是内存里那一份。
   - **单测**：新增 `util/CommentTimeJumpTest`（`app/src/test/java/com/RobinNotBad/BiliClient/util/CommentTimeJumpTest.kt`）5 例：第 1P 优先、缺第 1P 退回时长字符串、两者都没有返回 0、分 P 表为 `null` 不崩、`1:02:03` 长格式。
   - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（437 套件 / 4631 例 / 0 失败 0 跳过，含新增的 `CommentTimeJumpTest` 5 例）。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AC 末尾 3 条——楼层页里同一条评论的时间戳仍可点、往下翻页新加载的楼中楼也可点、动态 / 消息 / 番剧的楼层页里照旧是普通文字。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AC 末尾 3 条——楼层页里同一条评论的时间戳仍可点、往下翻页新加载的楼中楼也可点、动态 / 消息 / 番剧的楼层页里照旧是普通文字；验收单 `docs/review/manual-test-guide-261210-merge-l2.md` §二。
 
 - **26.12.10 缓存增强：本地片段标记下载、离线渲染/提醒/跳过与缓存页更新入口（L0 已验）**：
   - **背景**：本地缓存视频此前无法使用 SponsorBlock 社区片段标记与 B 站官方分段 `view_points`，播放页在 `!isOnlineVideo` 下直接跳过加载。用户定稿方案：同时缓存 SponsorBlock（普通投稿）与 `view_points`（投稿章节 + 番剧片头片尾）；视频与纯音频缓存下载时默认顺手保存原始标记（不依赖当时跳过开关，失败静默不阻断下载）；缓存页长按与批量菜单新增「更新片段标记」，本地播放严格只读本地文件不主动联网，实时跟随用户当前设置执行提醒、跳过与渲染。
