@@ -5,7 +5,6 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -56,29 +55,15 @@ class UserVideoAdapter(
 
             videoCardHolder.showVideoCard(videoCard, context)
 
-            holder.itemView.setOnClickListener {
-                TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid)
-            }
-
-            var longPressRunnable: Runnable? = null
-            holder.itemView.setOnTouchListener { v, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        longPressRunnable = Runnable {
-                            if (SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true) && videoCard.type != "live") {
-                                VideoCardMenu.show(context, videoCard)
-                            }
-                        }
-                        v.postDelayed(longPressRunnable, LongPressDelay.CARD_MS)
-                        false
+            LongPressDelay.attachLongPress(
+                holder.itemView,
+                onClick = { TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid) },
+                onLongPress = {
+                    if (SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true) && videoCard.type != "live") {
+                        VideoCardMenu.show(context, videoCard)
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        longPressRunnable?.let { v.removeCallbacks(it) }
-                        false
-                    }
-                    else -> false
                 }
-            }
+            )
         }
     }
 
