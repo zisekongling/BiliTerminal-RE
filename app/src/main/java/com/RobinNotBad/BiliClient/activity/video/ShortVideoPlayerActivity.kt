@@ -53,6 +53,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
@@ -135,6 +136,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_DANMAKU, SettingsKeys.PLAYER_DEFAULT_MODE_LAST),
         SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
     )
+
+    /**
+     * 「弹幕过多已跳过自动加载」的提示，本次进页面只弹一次（与长视频同一口径）。
+     *
+     * 放在 Activity 而不是 PageHolder：短视频是一条接一条地刷，每条都弹一次会变成噪音。
+     * 被抑制的那一条仍然会把本页的弹幕视图与按钮同步成「关」，只有提示本身走这里。
+     */
+    internal var danmakuGuardHintShown = false
 
     /**
      * 圆屏适配开关（与 `BaseActivity.setRound()`、`PlayerActivity.initUI()` 读同一个 key）。
@@ -889,6 +898,11 @@ class ShortVideoPagerAdapter(
         private var isSeeking = false
         private var isActive = false         // 当前页面是否为活跃状态
         private var isLoadingDanmaku = false // 是否正在加载弹幕
+        // 弹幕数量保护（见 player/DanmakuLoadPolicy）：与长视频共用同一个开关与同一个阈值。
+        // 策略按条目换新：holder 会被复用到别的视频，上一条的手动强制加载不能带到这一条。
+        private var danmakuLoadPolicy: DanmakuLoadPolicy? = null
+        private var danmakuPolicyAid = 0L
+        private var danmakuPolicyCid = 0L
         // 弹幕开关在 Activity 上（跨条保持），见 ShortVideoPlayerActivity.isDanmakuVisible
         private var isDanmakuVisible: Boolean
             get() = activity.isDanmakuVisible
@@ -1310,6 +1324,11 @@ class ShortVideoPagerAdapter(
          * 切换弹幕显示/隐藏
          */
         internal fun toggleDanmaku() {
+            // 被数量保护跳过时，这次点击的语义是「强制加载」，而不是「显示一份从未加载的弹幕」
+            if (danmakuLoadPolicy?.isSuppressed() == true) {
+                forceLoadDanmaku()
+                return
+            }
             isDanmakuVisible = !isDanmakuVisible
             if (isDanmakuVisible) {
                 danmakuManager?.show()
@@ -1965,9 +1984,21 @@ class ShortVideoPagerAdapter(
             if (isLoadingDanmaku) return
             if (item.aid <= 0 || item.cid <= 0) return
 
+            // 弹幕数量保护：策略在调用线程取好（换条目就换一份），后台线程里只查数量与判定
+            val policy = danmakuPolicyFor(item)
+
             isLoadingDanmaku = true
             CenterThreadPool.run {
                 try {
+                    if (policy.needsCount()) {
+                        val count = DanmakuApi.getVideoDanmakuCount(item.aid)
+                        if (count >= 0) policy.setCount(count) else policy.setCountUnavailable()
+                    }
+                    if (!policy.shouldLoad()) {
+                        // 超过阈值：跳过自动加载，把本页弹幕同步成「关」并提示一次（点弹幕按钮可强制加载）
+                        if (policy.isSuppressed()) showDanmakuGuardHintOnce(policy.knownCount())
+                        return@run
+                    }
                     // 短视频时长通常几十秒到几分钟；取不到时长时按 10 分钟算，只会多请求 1 个分段
                     val durationSec = (playerBridge.state.value.duration / 1000).toInt()
                     val segments = DanmakuApi.getAllVideoDanmaku(
@@ -1989,6 +2020,69 @@ class ShortVideoPagerAdapter(
                     isLoadingDanmaku = false
                 }
             }
+        }
+
+        /**
+         * 取当前条目的弹幕数量保护策略；条目变了（holder 复用）就换一份新的。
+         *
+         * 与长视频共用同一个开关（DanmakuLoadPolicy.KEY_PROTECT）与同一个阈值。这里恒为
+         * 「要弹幕」：本页每条视频都会在 onPrepared 里加载弹幕数据，开关只决定显示与否、
+         * 不影响加载（与接入前一致），所以不能拿 isDanmakuVisible 当「要不要加载」。
+         */
+        private fun danmakuPolicyFor(item: ShortVideoItem): DanmakuLoadPolicy {
+            val current = danmakuLoadPolicy
+            if (current != null && danmakuPolicyAid == item.aid && danmakuPolicyCid == item.cid) {
+                return current
+            }
+            return DanmakuLoadPolicy(
+                requestedInitially = true,
+                protectLargeVideos = SharedPreferencesUtil.getBoolean(
+                    DanmakuLoadPolicy.KEY_PROTECT,
+                    DanmakuLoadPolicy.DEFAULT_PROTECT
+                )
+            ).also {
+                danmakuLoadPolicy = it
+                danmakuPolicyAid = item.aid
+                danmakuPolicyCid = item.cid
+            }
+        }
+
+        /**
+         * 「弹幕过多已跳过」的一次性提示，同时把本页的弹幕视图与按钮同步成「关」。
+         *
+         * 只动本页、不改 Activity 上那个跨条开关：一条被抑制不该把后面所有条目的弹幕都关掉。
+         * 后台线程可调（内部回主线程）。
+         */
+        private fun showDanmakuGuardHintOnce(count: Long) {
+            mainHandler.post {
+                if (activity.isFinishing || activity.isDestroyed) return@post
+                danmakuManager?.hide()
+                buttonDanmaku?.setImageResource(R.mipmap.danmakuoff)
+                // 弹幕开关本来就关着的用户没打算看弹幕，别拿「点按钮可强制加载」去打扰他（26.12.10 拍板）；
+                // 上面把本页视图与按钮同步成「关」照旧要做
+                if (!isDanmakuVisible) return@post
+                if (activity.danmakuGuardHintShown) return@post
+                activity.danmakuGuardHintShown = true
+                val shownCount = if (count > 0) count else DanmakuLoadPolicy.AUTO_LOAD_LIMIT
+                MsgUtil.showMsg(activity.getString(R.string.player_port_danmaku_guard_hint, shownCount))
+            }
+        }
+
+        /**
+         * 手动强制加载被数量保护跳过的弹幕（由弹幕按钮进入），语义与长视频一致：
+         * 手动选择优先，本条后续不再抑制。
+         */
+        private fun forceLoadDanmaku() {
+            val policy = danmakuLoadPolicy ?: return
+            val item = currentItem ?: return
+            policy.forceLoad()
+            activity.danmakuGuardHintShown = true
+            isDanmakuVisible = true
+            danmakuManager?.show()
+            buttonDanmaku?.setImageResource(R.mipmap.danmakuon)
+            SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
+            MsgUtil.showMsg(activity.getString(R.string.player_port_danmaku_force_loading))
+            loadDanmaku(item)
         }
 
         /** 旧版 XML 弹幕回退路径。 */
