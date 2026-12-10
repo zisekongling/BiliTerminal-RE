@@ -18,6 +18,52 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
+  - **背景**：审查报告 P11 指出「稍后再看」页没有像收藏夹那样的虚拟合集连播入口（收藏夹在长按菜单里有「以虚拟合集连播」）。用户已定方向：稍后再看页加虚拟合集连播，来源复用收藏夹样板。
+  - **改法**：
+    - `WatchLaterActivity.onItemLongClick` 的菜单改为动态构建：「视频详情」/（功能一「虚拟合集」开着时）「以虚拟合集连播」/「移除稍后再看」；「移除」的危险色下标改为 `items.size - 1` 现算，不再写死 `setOf(1)`。
+    - 新增 `playWatchLaterVirtualCollection(startPosition, startAid)`：当前展示列表 `shownList`（随「全部 / 未看完」筛选档）取快照 → `VirtualCollectionStart.resolveOnline` 定起播项（定不下来就提示，不猜第 0 条）→ `VideoInfoApi.getVideoInfo(firstAid)` 取首条 cid → `PlayerData(TYPE_VIDEO)` 带 `pagenames` / `cids`（装 aid）/ `currentPageIndex` / `virtualCollection = true` / `enterableInfo` / `uploaderMid` → 主线程 `PlayerApi.startGettingUrl`。逐步照 `FavoriteVideoListActivity.playFavoriteVirtualCollection`。
+    - 合集标题「稍后再看（虚拟合集）」；定位失败提示「无法定位起始视频，请重新选择」，取不到 cid 提示「获取视频信息失败」。
+  - **不改的地方**：`WatchLaterApi`（返回的 `VideoCard` 已带 aid / title）、`PlayQueue`（虚拟合集在播放器侧已映射到 `PlayQueueSource.FAVORITE`，不加枚举值）、点卡片行为（仍直接起播）、`strings.xml`（空列表守卫借用默认空态文案 `text_list_empty`）。
+  - **行为变化与已知局限**：
+    - 合集范围是当前展示列表而不是全部；只有 1 条时播放器不写合集字段（与收藏夹一致）。
+    - 起播进度沿用服务端 `last_play_time`，没用稍后再看卡片自带的 `progress`。
+    - **播放器里的连播来源标签仍是「收藏夹连播」**（`PlayQueueSource.FAVORITE` → `uitext_playeractivity_055`），稍后再看连播时会显示错。改它要动 `PlayerActivity.kt` / `strings.xml`，当时同一工作树里另两个会话正在改这两个文件，留到后续补。
+    - 列表里有已失效 / 已删除的视频时，切到那一条按 aid 现查会失败（与收藏夹同样表现）。
+    - 空列表守卫只在菜单开着时列表被刷新空才会走到。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` + 两个 flavor 单测通过（提交 `9271d509`；两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DH（DH1 / DH2）。
+  - **文档**：`docs/FEATURES.md` 补「稍后再看支持虚拟合集连播」一行，随本阶段文档提交一起入库。
+- **26.12.10 删除无启动点的 ConfirmDialogActivity 及其布局（审查报告 D17，L0 已验）**：
+  - **背景**：审查报告 D17 指出 `ConfirmDialogActivity` 是死代码（没有任何启动点，弹窗已统一走 `TerminalDialog`），且沿用废弃的按钮排布。用户已定方向：删掉类、布局和两处清单注册，不加「已废弃」注释。
+  - **改法**：
+    - 删 `activity/ConfirmDialogActivity.kt`（46 行）与 `res/layout/activity_confirm_dialog.xml`。
+    - 删 `app/src/main/AndroidManifest.xml` 与 `app/src/debug/AndroidManifest.xml` 里它的注册（debug 清单那条带 `exported="true"` + `android.permission.DUMP`，删掉后调试包的导出组件少一个）。
+    - `activity/base/BaseActivity.kt` 的注释计数 10 → 9，去掉 ConfirmDialog。
+    - `docs/architecture-map.md`：对话框表格去掉这一行；顺带订正 H02 遗留的 `InputDialogActivity` 行，以及 §7.26 里「复用 `InputDialogActivity` + `pendingInputCallback` 范式」的旧写法（两者都已删除，现在输入走 `TerminalDialog.input`、分组菜单走 `TerminalDialog.menu`）。
+  - **不改的地方**：`strings.xml` 的 `label_activity_no_08`（「确认」，删后无引用，留着不删）；`DialogActivity` / `ListDialogActivity`（仍有启动点）。
+  - **行为变化**：无（没有任何调用点，私有侧也没有引用）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（删了布局文件）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `a7d0fa14`）。
+  - **未验证（L2，交人工）**：纯删除，没有画面可看；回归项并进 `docs/review/l2-pending.md` §DH 的 DH3。
+  - **文档**：`docs/architecture-map.md` 已随代码提交。
+- **26.12.10 列表加载状态收口：搜索刷新复位 bottom、下拉圈配色、空态与后台线程 UI 复位（审查报告 LL8 / LL12 / LL14 / LL15 / LL16 / LL19 / LL20，L0 已验）**：
+  - **背景**：审查报告指出七处列表状态不一致——① 搜索用户 / 直播 / 文章 / 番剧四个分区下拉刷新后不复位 `bottom`，到底过一次就再也翻不动（LL8）；② `RefreshListFragment` 的下拉圈没接主题色（LL12）；③ 热门 / 入站必刷 / 排行 / 评论详情页布局里有 `emptyTip` 却从不显示（LL14）；④ 五个页面的 UI 复位散在后台线程（LL15）；⑤ 消息设置页空态写着「加载失败，请重试」却点不动（LL16）；⑥ 回复页加载完 0 条只弹 Toast、不显示空态（LL19）；⑦ 搜索翻页到底但列表为空时只弹「已经到底啦」（LL20）。
+  - **改法**：
+    - LL8：`SearchUserFragment` / `SearchLiveFragment` / `SearchArticleFragment` / `SearchBangumiFragment` 的 `refreshInternal()` 在 `page = 1` 后补 `bottom = false`（与视频分区一致）。
+    - LL12：`RefreshListFragment.onViewCreated` 补 `swipeRefreshLayout.setColorSchemeColors(ColorScheme.PRIMARY)`。
+    - LL14：`PopularActivity` / `PreciousActivity` / `RankingActivity` / `ReplyInfoActivity` 新增 `updateEmptyTip()`，列表为空时亮出 `emptyTip`、有数据时收起；只切 `emptyTip` 可见性、不藏列表。
+    - LL15：`FollowLiveActivity` / `RecommendLiveActivity` / `FollowingBangumisActivity` / `FavouriteOpusListActivity` / `SponsorActivity` 的 UI 复位调用包进 `runOnUiThread { if (isDestroyed) return@runOnUiThread; … }`。
+    - LL16：`MessageSettingsActivity` 空态补点击重试（先收空态、起转圈、再 `loadSettings()`）。
+    - LL19：`ReplyFragment` 三条「0 条」路径统一显示空态：主路径 `count > 0`（服务端说有评论却一条没刷出来）用带重试的文案 `reply_port_empty_retry`；`aid <= 0` 与 `PAGE_ERROR` 两个兜底同样处理，非空时先 `hideEmptyView()` 再弹原来的 Toast。
+    - LL20：`SearchFragment` 的 `bottom` setter 增加「翻页走到头但列表一条都没有 → 显示空态」，不再弹「已经到底啦」。
+  - **不改的地方**：`strings.xml`（`reply_port_empty_retry` 已存在，未新增字符串）；`ChatSettingsActivity`（唯一空态是 `uid <= 0` 的理论分支，重试会给不存在的会话铺出可操作的假开关）；`LocalFolderListActivity`（LL18：调 `showEmptyView()` 会把唯一的「新建文件夹」入口藏掉，报告说的「彻底空白」与源码不符）；空态不补点击重试（`emptyTip` 不可点、触摸穿透到 `SwipeRefreshLayout`，列表 GONE 时下拉照常触发刷新）。
+  - **行为变化与已知局限**：
+    - LL14 的四页只切 `emptyTip` 可见性：首屏失败且列表为空时「啥都木有~」与错误 Toast 会同时出现（布局注释写明「确属加载失败时由 MsgUtil.err 弹提示」，所以失败不另换文案）。
+    - LL15 只是写法对齐：基类方法内部本来就 `runOnUiThread`，报告里担心的 `CalledFromWrongThreadException` 是推测。
+    - LL19 主路径 `count > 0` 分支去掉了与空态同文案的 Toast（空态常驻显示同一句）；两个兜底在列表非空时保留原 Toast。
+    - **新发现（不在审查报告 256 条里）**：`ReplyInfoActivity` 首屏 `if (result != -1)` 没有 else 分支，接口明确返回 -1 时转圈不停、页面空白、也没有失败提示。本批未动。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `47dc098f`）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DH（DH4）。
 - **26.12.10 弹窗确认键去危险色、收藏夹单选回显、菜单标题不再截断并补迁 7 条文案（审查报告 D5 / D8 / D9 / D11 / D12 / D14 / D15，L0 已验）**：
   - **背景**：审查报告指出七处不一致——① 非破坏性的确认弹窗也用了危险色（D5：安装字体 / 解除屏蔽 / 迁移到本应用）；② 约定文档没写清 menu / singleChoice / actionList / Sheet 的分工（D8）；③ 短视频收藏夹单选的 `checked` 写死 0，不回显（D9）；④ 弹窗输入那条注释与实际行为不符（D11）；⑤ 9 行用户可见文案在 strings.xml 与 `UiText` 映射里都查不到（D12）；⑥ 提示 / 列表弹窗标题字号写死 17sp（D14）；⑦ 缓存页与文件夹页的菜单标题硬截断 12 字（D15）。
   - **改法**：
