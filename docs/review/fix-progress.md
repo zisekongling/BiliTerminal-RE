@@ -18,6 +18,31 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 缓存移动改菜单、排序改单选、输入弹窗补校验、破坏性确认键改动词（审查报告 D6 / D7 / D10 / D13，L0 已验）**：
+  - **背景**：审查报告指出四处不一致——① D6：「选一个目标」有四种弹窗形态，缓存页「移动到文件夹」走整页 `ListDialogActivity`（系统默认行），收藏夹 / 关注列表用 `TerminalDialog.menu`；② D7：「排序选择」有三种形态，缓存页排序用 `menu` 且靠二次点击切方向，其余页面用 `singleChoice` / `singleGroupChoice`；③ D10：输入校验失败后的收尾有四种（播放器自定义倍速失败后重开弹窗并带回原文本，其余是关窗后只 toast、交给下游校验、不校验）；④ D13：破坏性确认键有的用默认「确定」、有的用动词。用户已定方向：D6 两处都换 `TerminalDialog.menu`（当前夹写进标题）、D7 改 `singleChoice` 显示当前档、D10 给 `TerminalDialog.input` 加校验钩子（失败不关窗不丢文本）、D13 5 处确认键改动词。
+  - **改法**：
+    - D6：`LocalListActivity` 单条与批量两处「移动到文件夹」由 `showListDialog` 换成 `TerminalDialog.menu(this, getString(R.string.text_cache_move_to_folder_title, UiText.of("未分类视频")), folderNames) { which -> … }.show()`；删掉只服务这两处的死代码（`ListDialogActivity` 导入、`pendingListCallback`、`listLauncher`、`showListDialog()` 与那行分隔注释），全仓 `showListDialog|pendingListCallback|listLauncher` 命中 0。
+    - D7：缓存页排序由 `TerminalDialog.menu` 换成 `TerminalDialog.singleChoice(context = this, title = getString(R.string.text_cache_sort_menu_title), items = items, checked = fields.indexOf(cacheSortSpec.field)) { sheet, which -> … sheet.dialog.dismiss(); applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field)) }.show()`——`singleChoice` 不自动关窗，回调里自己关。
+    - D10：`TerminalDialog.input` 新增 `validate: ((String) -> String?)? = null`（排在 `allowEmpty` 之后、`onConfirm` 之前，尾随 lambda 不受影响）：返回 null 照常关窗回调，返回一句错误文案则不关窗、不动输入框，只写进输入框下面新加的只读错误行（`Sheet.addErrorRow()` / `Sheet.showError(row, message)`，初始 GONE、不占高度预算，显示时 `prepareLayout()` 重排一次）；空文本仍在 `validate` 之前短路。播放器自定义倍速与无极调音两处改用它（原来一个「失败重开弹窗」、一个「关窗后 toast」），并补上无极调音弹窗漏掉的 `.show()`（`showVolumeInputDialog()` 自 `9a6ed7c5` 引入起就没有 `.show()`，点百分比数字一直没反应）。
+    - D13：5 处破坏性确认键改动词——`StorageActivity` 清理图片 / 清理临时文件 / 删除安装包传 `storage_confirm_images_btn`（清理）/ `storage_confirm_temp_btn`（清理）/ `storage_confirm_apk_btn`（删除），`FeedbackActivity` 移除截图传 `btn_feedback_image_remove`（移除），`FavoriteVideoListActivity` 取消收藏由 `UiText.of("确定")` 改 `UiText.of("取消收藏")`（与标题同文）。
+  - **不改的地方**：其余「关窗后 toast」的输入弹窗（D10 口径只要求加钩子、现有调用不受影响）；`ListDialogActivity` 类、布局与两处清单注册（换完后已无任何代码调用点，是否像 D17 那样删掉待用户定）；`WriteReplyActivity` 的「移除已选截图」确认（不在本批）；`UiText.of("确定")` / `UiText.of("取消")` / `UiText.of("请输入 0~100 的数值")` 的既有写法。
+  - **行为变化与已知局限**：
+    - D6：菜单标题从「移动到文件夹」变成「移动到文件夹（当前：未分类视频）」（这两个入口只在顶层触发，顶层只列未分类条目，所以写死「未分类视频」）；`TerminalDialog.menu` 无选中态，当前所在文件夹只靠标题文字表达。
+    - D7：排序面板当前字段带勾（主色 + 加粗 + ✓）；点当前档位仍是切方向、点别的档位换过去并回到该字段的默认方向（`CacheSortOrder.pick` 口径不变），选完即关窗。
+    - D10：错误行只在点确认时更新，没加「输入一变就清掉错误」的监听——改对之前那行红字会一直留着；`validate` 只在两处启用，其余弹窗仍是关窗后 toast。
+    - D13：`取消收藏` 的确认键与标题同文。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `3f406ae2`：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DJ。
+
+- **26.12.10 搜索用户 / 直播分区防旧响应落地，文件浏览页补失败空态（审查报告 LL21 / LL22，L0 已验）**：
+  - **背景**：审查报告 LL21 指出搜索五个分区里只有视频 / 专栏 / 番剧做代次校验，用户与直播分区没有，连改两次关键词时先发的那轮结果可能混进新列表；LL22 指出文件浏览页读目录失败与「目录为空」表现完全相同，权限被拒、外置卷掉线时用户只看到空态，无法判断也无法重试。
+  - **改法**：
+    - LL21：`SearchUserFragment` / `SearchLiveFragment` 照视频分区补「代次 + 关键词」校验——发请求时抓 `genAtRequest` / `keywordAtRequest`，`fun stale()` 比对，结果落地前与异常分支各验一次；`refreshInternal()` 先 `invalidateInFlightRequests()`；直播分区收尾前再验一次。
+    - LL22：`FileBrowserActivity` 加 `loadFailed` 字段（`load(dir)` 开始置 false、catch 置 true、UI 线程回写）；`updateEmptyHint()` 加「失败且列表为空」分支，显示新文案 `file_browser_load_failed`（读取失败\n点我重试）并让整块空态可点重试 `load(currentDir)`，其余分支显式清掉可点状态。
+  - **不改的地方**：失败但列表非空时仍隐藏空态（按番剧页口径）；`dir.listFiles()` 返回 null 时仍走列表行「无法读取此目录」（与抛异常的失败空态并存）；`strings.xml` 只新增 `file_browser_load_failed` 一条（没有复用番剧页的 `text_load_failed_retry`，与本页「读取」措辞一致）。
+  - **行为变化与已知局限**：LL21 的触发条件是推测（取决于响应先后），旧响应回来时会被整批丢弃、不再追加；LL22 只覆盖「抛异常的失败且列表为空」，`listFiles()` 返回 null 的失败仍只在列表里多一行「无法读取此目录」。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `a1a3257d`（随 `3f406ae2` 一起检出）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK。
 - **26.12.10 倒计时弹窗文案进资源并统一 wait_time 传法，投币弹窗改用底部提示行（审查报告 D18 / D19，L0 已验）**：
   - **背景**：审查报告 D18 指出 `DialogActivity` 的倒计时按钮文案 `知道了(Ns)` 是硬编码拼接，且 `wait_time` 有「显式传」与「不传」两种传法（D2 迁走 10 处纯提示后，只剩 `AppInfoApi.java` 一处不传）；D19 指出投币弹窗把「点空白处取消」写进正文，而其它弹窗都放在底部提示行。
   - **改法**：
