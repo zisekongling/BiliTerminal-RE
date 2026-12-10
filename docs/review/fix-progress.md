@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 菜单页图标着色在 Android 4.4 上闪退：`imageTintList` 补 SDK 判断（控制台崩溃 id 492~495，L0 已验）**：
+  - **背景**：控制台 4 条 `java.lang.NoSuchMethodError: android.widget.ImageView.setImageTintList`（id 492 / 493 / 494 / 495），机型 Spreadtrum A20C1、Android 4.4（sdk19），最新包 26.12.07 仍在崩。`setImageTintList` 的 setter 是 API 21 才有的，minSdk 19 上直接调就是 `NoSuchMethodError`，一进菜单页就闪退。调用链 `MenuActivity.iconView` ← `gridCell` ← `createItem` ← `addGridRows` ← `buildMenu` ← `onCreate`。
+  - **改法**：`activity/MenuActivity.kt:693-706`（`iconView`）先取 `val tint = iconColors()`，再按 `Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP` 分流：21+ 仍是 `imageTintList = tint`，以下改走 `colorFilter = PorterDuffColorFilter(tint.getColorForState(intArrayOf(), Color.TRANSPARENT), PorterDuff.Mode.SRC_IN)`；补 `android.graphics.PorterDuff` / `android.graphics.PorterDuffColorFilter` 两个 import。
+  - **不改的地方**：`iconColors()`（`MenuActivity.kt:864`）返回的 `ColorStateList` 一行未改；其它界面的着色写法全部未动——全仓 `grep setImageTintList` 只有这一处漏了 SDK 判断，`ShortVideoNewUi.kt:798` 早就有同款写法。没用已废弃的 `setColorFilter(int, Mode)`（与 `TopbarIsland.kt:600` 注释约定一致），也没用 `ColorStateList.defaultColor`（API 24 才有）。
+  - **行为变化与已知局限**：21+ 设备执行路径一行未变；19/20 上变成单一静态色，**丢掉「按下时跟行一起变粉」这一层**（`getColorForState` 只能取默认态色，`ColorFilter` 也不跟 `duplicateParentState` 变）——低版本可接受的降级，代码注释已写明。
+  - **L0**：`:app:testStandardDebugUnitTest` 通过（433 套件 / 4175 例 / 0 failures / 0 errors / 0 skipped，`BUILD SUCCESSFUL in 5m 17s`）；`:app:assembleStandardDebug` + `:app:assembleCoexistDebug` 两个 flavor 都出包（各 4 个 ABI 分包，`BUILD SUCCESSFUL in 5m 7s`）。本机仅 8 GB 内存，两 flavor 一起编会撞 `Not enough memory to run compilation`，单 flavor + `--max-workers=1` + kotlin daemon 2.5 G 才过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DJ —— 手上没有 Android 4.4 真机，闪退是否消失、图标颜色对不对只能人看。
+  - **文档**：`docs/review/l2-pending.md` 新增 §DJ。
 - **26.12.10 静音播放设置并到一处：声音输出三档搬进「静音播放」组、调音两项挪回「手势与滑动」（反馈 #460 后续，L0 已验）**：
   - **背景**：用户反馈「静音播放相关的设置看不懂」。盘点下来「静音」在界面上有两条互不相干的入口：内置播放器设置里的「静音播放」组（静音播放方式 / 默认静音播放 / 未连耳机外放提醒，外加两条调音开关）与「选择播放器」页单独一行的「声音输出」（正常 / 仅蓝牙 / 完全静音）。想彻底静音的人要在两页之间来回找——在静音组里找不到「完全静音」，在声音输出里又看不到「怎么静」。
   - **改法**：

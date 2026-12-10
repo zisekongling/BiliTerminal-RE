@@ -6,6 +6,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -692,7 +694,15 @@ class MenuActivity : BaseActivity() {
         setImageResource(iconFor(key))
         scaleType = ImageView.ScaleType.FIT_CENTER
         isDuplicateParentStateEnabled = true
-        imageTintList = iconColors()
+        val tint = iconColors()
+        // imageTintList 的 setter 是 API 21 才有的，minSdk 19 上直接调会抛 NoSuchMethodError
+        //（26.12.07 在 Android 4.4 手表上打开菜单即崩，控制台 4 例）。低版本退回 colorFilter：
+        // 常态色一致，只丢掉「按下时跟行一起变粉」这一层。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            imageTintList = tint
+        } else {
+            colorFilter = PorterDuffColorFilter(tint.getColorForState(intArrayOf(), Color.TRANSPARENT), PorterDuff.Mode.SRC_IN)
+        }
     }
 
     /**
