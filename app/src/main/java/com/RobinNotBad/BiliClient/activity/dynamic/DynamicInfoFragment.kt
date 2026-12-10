@@ -94,18 +94,18 @@ class DynamicInfoFragment : BaseFragment() {
         scrollView.removeAllViews()
         scrollView.addView(pageContainer)
         val holder = DynamicHolder(dynamicView, (activity as BaseActivity?)!!, false)
-        holder.showDynamic(requireContext(), dynamic!!, false)
+        bindDetailCard(holder, dynamic!!)
         holder.setManageAction(
             DynamicHolder.getManageAction(
                 requireActivity() as BaseActivity, dynamic!!,
                 onEdited = { newText ->
                     // 详情页只有这一条动态，改完直接把这一张卡片重画一遍
                     dynamic!!.content = newText
-                    holder.showDynamic(requireContext(), dynamic!!, false)
+                    bindDetailCard(holder, dynamic!!)
                 },
                 onChanged = {
                     // 置顶状态变了：重画这张卡片，让「置顶」标记跟上
-                    holder.showDynamic(requireContext(), dynamic!!, false)
+                    bindDetailCard(holder, dynamic!!)
                 }
             )
         )
@@ -128,6 +128,23 @@ class DynamicInfoFragment : BaseFragment() {
             null
         )
 
+    }
+
+    /**
+     * 画详情页的这张卡片，并把两个入口改成本页自己的行为。
+     *
+     * <p>「分享」：[DynamicHolder.showDynamic] 传 `clickable=false` 时不会挂监听
+     * （那是给列表卡用的：整卡可点进详情页），详情页要单独挂一次。
+     *
+     * <p>「评论」：默认行为是再开一个详情页并切到它的评论页，而本页的 ViewPager 里
+     * 本来就挂着评论分页，页内切过去即可，不叠层。
+     */
+    private fun bindDetailCard(holder: DynamicHolder, dynamic: Dynamic) {
+        holder.showDynamic(requireContext(), dynamic, false)
+        holder.bindShareAction(dynamic)
+        holder.item_dynamic_comment?.setOnClickListener {
+            (activity as? DynamicInfoActivity)?.showCommentPage()
+        }
     }
 
 }

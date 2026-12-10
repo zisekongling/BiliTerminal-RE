@@ -25,6 +25,7 @@ class DynamicInfoActivity : BaseActivity() {
 
     private var rFragment: ReplyFragment? = null
     private var seek_reply: Long = -1
+    private var pager: ViewPager? = null
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +59,7 @@ class DynamicInfoActivity : BaseActivity() {
                     val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
                     val viewPager = findViewById<ViewPager>(R.id.viewPager)
                     viewPager.adapter = vpfAdapter
+                    pager = viewPager
                     val view = diFragment.view
                     if (view != null) view.visibility = View.GONE
                     if (seek_reply != -1L) viewPager.currentItem = 1
@@ -78,6 +80,16 @@ class DynamicInfoActivity : BaseActivity() {
                     (findViewById<View>(R.id.loading) as ImageView).setImageResource(R.mipmap.loading_2233_error)
                 }
             }
+    }
+
+    /**
+     * 切到本页的评论分页。
+     *
+     * <p>详情页卡片上的「评论」入口默认会再开一个详情页并切到它的评论页，
+     * 而这一页的 ViewPager 里本来就挂着评论分页，页内切过去即可，不叠层。
+     */
+    fun showCommentPage() {
+        pager?.currentItem = 1
     }
 
     override fun eventBusEnabled(): Boolean {

@@ -512,6 +512,29 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         return true
     }
 
+    /**
+     * 给操作栏的「分享」按钮挂上监听：点击直接开五项分享面板，长按直接复制链接——
+     * 与视频页转发图标同一套手感（26.11.25 对齐）。「转发到动态」不占一次点击，
+     * 改成面板里的「分享至动态」，组装 intent 的部分仍只在 [relayToDynamic] 一处。
+     *
+     * <p>[showDynamic] 只在 `clickable` 为 true（列表里的卡片）时自动挂一次；详情页传的是
+     * false（整卡不能再点进详情页），那里的分享按钮要单独调这个方法，否则是个死按钮。
+     */
+    fun bindShareAction(dynamic: Dynamic) {
+        val share = item_dynamic_share ?: return
+        share.setOnClickListener { showSharePanel(mActivity, dynamic) }
+        share.setOnLongClickListener {
+            val url = ShareTexts.dynamicUrl(dynamic.dynamicId)
+            if (url.isEmpty()) {
+                MsgUtil.showMsg(mActivity.getString(R.string.msg_share_url_missing))
+            } else {
+                StringUtil.copyText(mActivity, url)
+                MsgUtil.showMsg(mActivity.getString(R.string.msg_share_link_copied))
+            }
+            true
+        }
+    }
+
     init {
         if (isChild) {
             username = itemView.findViewById(R.id.child_username)
@@ -812,7 +835,6 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
             BiliTerminal.jumpToUser(context, dynamic.userInfo.mid)
         }
 
-        var isPgc = false
         if (!isChild) cell_dynamic_child.visibility = View.GONE
         cell_dynamic_video.visibility = View.GONE
         cell_dynamic_image.visibility = View.GONE
@@ -820,17 +842,33 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         cell_dynamic_vote?.visibility = View.GONE
         if (dynamic.major_type != null)
             when (dynamic.major_type) {
-                "MAJOR_TYPE_PGC" -> isPgc = true
+                "MAJOR_TYPE_PGC" -> {
+                    // 追番 / 影视动态：接口已经解析出 VideoCard（type="media_bangumi"），
+                    // 这里补上卡片渲染，点击进番剧详情页（type="media"）。
+                    // major_object 用安全转换：解析被风控降级时它是 null（见 DynamicApi 的 catch），
+                    // 无保护强转会把原来的「空白」变成崩溃。
+                    val pgcCard = dynamic.major_object as? VideoCard
+                    if (pgcCard != null) {
+                        if (videoCardHolder == null) {
+                            videoCardHolder = VideoCardHolder(cell_dynamic_video)
+                        }
+                        videoCardHolder!!.showVideoCard(pgcCard, context)
+                        cell_dynamic_video.setOnClickListener {
+                            TerminalContext.getInstance()
+                                .enterVideoDetailPage(context, pgcCard.aid, null, "media")
+                        }
+                        cell_dynamic_video.visibility = View.VISIBLE
+                    }
+                }
                 "MAJOR_TYPE_ARCHIVE", "MAJOR_TYPE_UGC_SEASON" -> {
                     val childVideoCard = dynamic.major_object as VideoCard
                     if (videoCardHolder == null) {
                         videoCardHolder = VideoCardHolder(cell_dynamic_video)
                     }
                     videoCardHolder!!.showVideoCard(childVideoCard, context)
-                    val finalIsPgc = isPgc
                     cell_dynamic_video.setOnClickListener {
                         TerminalContext.getInstance()
-                            .enterVideoDetailPage(context, childVideoCard.aid, "", if (finalIsPgc) "media" else null)
+                            .enterVideoDetailPage(context, childVideoCard.aid, "", null)
                     }
                     cell_dynamic_video.visibility = View.VISIBLE
                 }
@@ -954,21 +992,10 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         }
         content.ellipsize = TextUtils.TruncateAt.END
 
-        // 转发图标：点击直接开五项分享面板，长按直接复制链接——与视频页转发图标同一套手感
-        // （26.11.25 对齐）。「转发到动态」不再占一次点击，改成面板里的「分享至动态」，
-        // 组装 intent 的部分仍只在 [relayToDynamic] 一处。
+        // 转发图标：列表里的卡片（clickable）在这里挂上监听；详情页传的是 false，
+        // 由它自己调 [bindShareAction]。
         if (item_dynamic_share != null && clickable) {
-            item_dynamic_share!!.setOnClickListener { showSharePanel(mActivity, dynamic) }
-            item_dynamic_share!!.setOnLongClickListener {
-                val url = ShareTexts.dynamicUrl(dynamic.dynamicId)
-                if (url.isEmpty()) {
-                    MsgUtil.showMsg(mActivity.getString(R.string.msg_share_url_missing))
-                } else {
-                    StringUtil.copyText(mActivity, url)
-                    MsgUtil.showMsg(mActivity.getString(R.string.msg_share_link_copied))
-                }
-                true
-            }
+            bindShareAction(dynamic)
         }
 
         // 「管理」入口：点一下或长按都弹同一个菜单，最终都进 [showManage]。
