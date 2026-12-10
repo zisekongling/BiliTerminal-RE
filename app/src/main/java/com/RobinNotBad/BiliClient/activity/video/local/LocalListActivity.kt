@@ -1256,7 +1256,7 @@ open class LocalListActivity : InstanceActivity() {
         }
         ops.add(UiText.of("重命名") to { showRenameDialog(folderIndex) })
         ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
-        TerminalDialog.menu(this, menuTitle(folder.name), ops.map { it.first }) { which ->
+        TerminalDialog.menu(this, menuTitle(folder.name), ops.map { it.first }, danger = setOf(ops.lastIndex)) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
@@ -2407,11 +2407,11 @@ open class LocalListActivity : InstanceActivity() {
                 }
             )
         }
-        // 危险项只有「删除视频」；它在不在第 0 位取决于有没有外部条目可迁移
+        // 危险项：视频分支是「删除视频」（在不在第 0 位取决于有没有外部条目可迁移），文件夹分支是唯一的「拆散文件夹」
         val danger = if (selectedFolderNames.isEmpty()) {
             setOf(if (externalSelected.isNotEmpty()) 1 else 0)
         } else {
-            emptySet<Int>()
+            setOf(0)
         }
 
         TerminalDialog.menu(

@@ -135,7 +135,11 @@ object VideoCardMenu {
         )
         if (actions.isEmpty()) return false
         val labels = actions.map { label(context, it) }
-        TerminalDialog.menu(context, videoCard.title, labels) { index ->
+        // 「屏蔽作者」把这名 UP 主的全部内容都从信息流里拿掉，属破坏性操作，按弹窗约定进 danger
+        val danger = actions.mapIndexedNotNull { index, action ->
+            if (action == Action.BLOCK_AUTHOR) index else null
+        }.toSet()
+        TerminalDialog.menu(context, videoCard.title, labels, danger = danger) { index ->
             when (actions[index]) {
                 Action.WATCH_LATER -> addToWatchLater(context, videoCard)
                 Action.FAVORITE -> openFavoriteChooser(context, videoCard)

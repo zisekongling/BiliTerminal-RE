@@ -325,7 +325,7 @@ class LocalFolderListActivity : RefreshListActivity() {
     /** 长按文件夹：重命名 / 拆散（文案与缓存页一致）。 */
     private fun showFolderMenu(name: String) {
         val items = listOf(UiText.of("重命名"), UiText.of("拆散文件夹"))
-        TerminalDialog.menu(this, menuTitle(name), items) { which ->
+        TerminalDialog.menu(this, menuTitle(name), items, danger = setOf(1)) { which ->
             when (which) {
                 0 -> showRenameDialog(name)
                 1 -> showDisbandConfirmDialog(name)
@@ -539,7 +539,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         // 只有「拆散」一项：删除文件夹的语义就是拆散（视频回未分类，本页不删视频文件），
         // 再列一条「删除文件夹」会让人以为能连夹里的视频一起删
         val items = listOf(UiText.of("拆散文件夹"))
-        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), items) {
+        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), items, danger = setOf(0)) {
             confirmBatchDisband()
         }.show()
     }
