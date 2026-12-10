@@ -33,7 +33,8 @@ class SettingMenuActivity : BaseActivity() {
 
         val adapter = MenuSettingAdapter(enabled, start, helpHidden, moreButtonShown) { key ->
             when (key) {
-                // 「退出」「继续播放」不在 btnNames 里（它们是动作项不是页面），名字单独取
+                // 「听歌」「退出」「继续播放」不在 btnNames 里（它们是动作项不是页面），名字单独取
+                MenuConfig.AUDIO -> getString(R.string.menu_audio_player)
                 MenuConfig.EXIT -> getString(R.string.btn_exit)
                 MenuConfig.RESUME -> getString(R.string.player_queue_resume_last)
                 else -> MenuActivity.btnNames[key]?.first ?: key

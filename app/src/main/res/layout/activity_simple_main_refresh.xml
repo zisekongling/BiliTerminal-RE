@@ -240,6 +240,22 @@
                 android:textSize="@dimen/action_bar_text"
                 android:visibility="gone" />
 
+            <!-- 缓存页与缓存文件夹页「听全部」快捷入口（默认 gone，仅由 LocalListActivity/LocalFolderActivity 点亮） -->
+            <TextView
+                android:id="@+id/btnListenAll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/audio_entry_listen_all"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
             <!-- 本机视频入口（反馈 #485）。这条布局被多个列表页共用，所以默认 gone，
                  由 LocalListActivity 自己在 updateSelectionBar() 里决定显示。 -->
             <TextView

@@ -308,6 +308,8 @@ open class LocalListActivity : InstanceActivity() {
 
     /** 底栏「本机」（反馈 #485）：进本机视频页。缓存页之外没人用这个 id，布局里默认 gone。 */
     private lateinit var btnDeviceVideo: TextView
+    /** 底栏「听全部」：在缓存根目录与缓存文件夹内直接可见，一键进入听歌模式。 */
+    private lateinit var btnListenAll: TextView
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2126,6 +2128,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag = findViewById(R.id.btnDrag)
         btnSearch = findViewById(R.id.btnSearch)
         btnSearchClear = findViewById(R.id.btnSearchClear)
+        btnListenAll = findViewById(R.id.btnListenAll)
         btnDeviceVideo = findViewById(R.id.btnDeviceVideo)
 
         btnMultiSelect.setOnClickListener { enterSelectionMode() }
@@ -2137,6 +2140,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag.setOnClickListener { if (sortMode) exitSortMode() else enterSortMode() }
         btnSearch.setOnClickListener { showSearchDialog() }
         btnSearchClear.setOnClickListener { clearSearch() }
+        btnListenAll.setOnClickListener { listenCurrentPageAll() }
         // 反馈 #485：从浏览器或别的应用下载的视频不在缓存目录里，这条路是它们唯一的入口
         btnDeviceVideo.setOnClickListener {
             startActivity(Intent(this, DeviceVideoListActivity::class.java))
@@ -2185,6 +2189,7 @@ open class LocalListActivity : InstanceActivity() {
             btnDrag.text = getString(R.string.btn_cache_sort_done)
             btnSearch.visibility = View.GONE
             btnSearchClear.visibility = View.GONE
+            btnListenAll.visibility = View.GONE
             btnDeviceVideo.visibility = View.GONE
             return
         }
@@ -2200,8 +2205,10 @@ open class LocalListActivity : InstanceActivity() {
             btnDrag.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearch.visibility = if (canSelect) View.VISIBLE else View.GONE
             btnSearchClear.visibility = if (searchKeyword.isNotEmpty()) View.VISIBLE else View.GONE
+            // 无论在缓存文件夹内（LocalFolderActivity）还是缓存顶层页，只要有可听条目就显式亮出「听全部」
+            btnListenAll.visibility = if (videoList.isNotEmpty()) View.VISIBLE else View.GONE
             // 「本机」与缓存内容无关：一条缓存都没有时它才是唯一有用的入口（反馈 #485）
-            btnDeviceVideo.visibility = View.VISIBLE
+            btnDeviceVideo.visibility = if (isFolderPage) View.GONE else View.VISIBLE
             return
         }
 
@@ -2222,6 +2229,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDrag.visibility = View.GONE
         btnSearch.visibility = View.GONE
         btnSearchClear.visibility = View.GONE
+        btnListenAll.visibility = View.GONE
         btnDeviceVideo.visibility = View.GONE
         // 一条都没勾时「操作」压暗，点了也只会提示「先选几条吧~」（收藏夹多选的同款处理）
         btnMultiOperate.alpha = if (count == 0) 0.5f else 1f
@@ -2495,9 +2503,13 @@ open class LocalListActivity : InstanceActivity() {
             emptyList()
         }
         val ops = ArrayList<Pair<String, () -> Unit>>()
+        var dangerIdx = -1
         if (selectedFolderNames.isNotEmpty()) {
+            ops.add(getString(R.string.audio_entry_add_to_queue) to { addSelectedFoldersToAudioQueue() })
+            dangerIdx = ops.size
             ops.add(UiText.of("拆散文件夹") to { confirmBatchDisband() })
         } else {
+            ops.add(getString(R.string.audio_entry_add_to_queue) to { addSelectedVideosToAudioQueue() })
             if (externalSelected.isNotEmpty()) {
                 ops.add(
                     UiText.fmt("迁移到本应用（%1\$d 条）", externalSelected.size) to {
@@ -2505,6 +2517,7 @@ open class LocalListActivity : InstanceActivity() {
                     }
                 )
             }
+            dangerIdx = ops.size
             ops.add(UiText.of("删除视频") to { confirmBatchDelete() })
             // 纯音频条目没有弹幕可更新（反馈 #325）；只要勾选里有一条带画面，这项就还留着
             if (selectedVideos().any { !LocalAudioOnlyPolicy.isAudioOnly(it) }) {
@@ -2516,12 +2529,7 @@ open class LocalListActivity : InstanceActivity() {
                 }
             )
         }
-        // 危险项：视频分支是「删除视频」（在不在第 0 位取决于有没有外部条目可迁移），文件夹分支是唯一的「拆散文件夹」
-        val danger = if (selectedFolderNames.isEmpty()) {
-            setOf(if (externalSelected.isNotEmpty()) 1 else 0)
-        } else {
-            setOf(0)
-        }
+        val danger = if (dangerIdx >= 0) setOf(dangerIdx) else emptySet()
 
         TerminalDialog.menu(
             this,
@@ -2531,6 +2539,56 @@ open class LocalListActivity : InstanceActivity() {
         ) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
+    }
+
+    /** 缓存文件夹内或缓存根目录直接点底栏「听全部」。 */
+    private fun listenCurrentPageAll() {
+        if (isFolderPage) {
+            listenFolderInAudioPlayer(folderPageName, audioOnlyFilter = false, shuffle = false)
+            return
+        }
+        val tracks = buildAudioTracks(videoList)
+        if (tracks.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        val source = AudioPlaylistSource.localFolder(getString(R.string.audio_all_local_cache_title), false)
+        AudioPlayerService.startQueue(
+            context = this,
+            tracks = tracks,
+            startIndex = 0,
+            source = source,
+            tryResume = true,
+            openPlayerUi = true
+        )
+    }
+
+    private fun buildAudioTracks(videos: List<LocalVideo>): List<AudioTrack> {
+        val tracks = ArrayList<AudioTrack>(videos.size)
+        for (v in videos) {
+            val entry = LocalPlaylistEntry.build(
+                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
+            ) ?: continue
+            val track = toLocalAudioTrack(entry, !v.externalRoot.isNullOrEmpty()) ?: continue
+            tracks.add(track)
+        }
+        return tracks
+    }
+
+    private fun addSelectedVideosToAudioQueue() {
+        val tracks = buildAudioTracks(selectedVideos())
+        com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
+            exitSelectionMode()
+        }
+    }
+
+    private fun addSelectedFoldersToAudioQueue() {
+        val names = selectedFolderNames.toSet()
+        val matched = videoList.filter { it.folderName in names }
+        val tracks = buildAudioTracks(matched)
+        com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
+            exitSelectionMode()
+        }
     }
 
     // ---------- 批量删除 ----------

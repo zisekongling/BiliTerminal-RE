@@ -18,6 +18,9 @@ data class AudioPlaybackSnapshot(
     val durationMs: Long = 0L,
     val bufferedPercent: Int = 0,
     val track: AudioTrack? = null,
+    val queueId: String = AudioMultiQueueStore.DEFAULT_QUEUE_ID,
+    val queueName: String = "",
+    val queueCount: Int = 1,
     val sourceTitle: String = "",
     val layerTitle: String = "",
     val isInNestedLayer: Boolean = false,
@@ -29,6 +32,10 @@ data class AudioPlaybackSnapshot(
     val speed: Float = 1.0f,
     val volumePercent: Int = 100,
     val sleepTimer: SleepTimerState = SleepTimerState(),
+    val abLoop: AudioAbLoopState = AudioAbLoopState(),
+    val eqPreset: AudioEqPreset = AudioEqPreset.ORIGINAL,
+    val lyricOffsetMs: Long = 0L,
+    val isLiked: Boolean = false,
     val playingFromCache: Boolean = false,
     val statusText: String = "",
     val errorMessage: String? = null,
@@ -38,26 +45,25 @@ data class AudioPlaybackSnapshot(
 /**
  * 手表听歌页的圆屏 / 方屏几何与弧形进度换算纯函数（零 Android 依赖，可 JVM 单测）。
  *
- * 圆屏设计要点：
- * - 进度弧沿屏幕下半圆或外圈贴合表圈（起点 215° 逆时针扫到 325°，即经过 270° 正下方，
- *   共 110° 或外圈 220°），避免与顶部时钟/灵动岛及左右翻页手势冲突；
- * - 封面直径按 `min(widthDp, heightDp)` 动态缩放，确保任何 320px~480px 圆屏与 240px~360px 方屏
- *   都不会把标题、歌词或主控键挤出视口。
+ * 圆屏设计要点（严格对齐 v3 设计稿，零重叠）：
+ * - 底部贴表圈弧形进度条起止角：214° → 326°（共 112°，对称覆盖正下方 270°）；
+ * - 弧半径缩进 7.5dp，4 枚底部小圆按钮严格停在进度弧上方 ≥8dp 处，绝不交叠；
+ * - 主控播放键置于圆屏赤道正中，将封面唱片融进主控大圆底图，避免小屏叠出 6 行导致溢出。
  */
 object AudioUiSpec {
 
     /** 圆屏贴表圈弧形进度条起止角（数学角：0°正右、90°正上、180°正左、270°正下）。 */
-    const val ARC_START_DEGREE = 215f   // 左下方
-    const val ARC_SWEEP_DEGREE = 110f   // 逆时针经过正下方到 325°（右下方）
+    const val ARC_START_DEGREE = 214f   // 左下方
+    const val ARC_SWEEP_DEGREE = 112f   // 逆时针经过正下方到 326°（右下方）
 
     /** 圆屏外圈安全缩进（dp）。 */
-    const val ARC_INSET_DP = 5.5f
+    const val ARC_INSET_DP = 7.5f
     const val ARC_TOUCH_BAND_DP = 24f
 
-    /** 计算圆屏主控台唱片封面边长（dp）。 */
+    /** 计算圆屏主控台主播放键（含唱片底图）直径（dp）。 */
     fun roundCoverSizeDp(widthDp: Float, heightDp: Float): Float {
         val minSide = min(widthDp, heightDp)
-        return (minSide * 0.30f).coerceIn(52f, 96f)
+        return (minSide * 0.24f).coerceIn(48f, 64f)
     }
 
     /** 计算方屏主控台封面边长（dp）。 */
@@ -96,7 +102,7 @@ object AudioUiSpec {
         var deg = Math.toDegrees(atan2((cy - y).toDouble(), (x - cx).toDouble())).toFloat()
         if (deg < 0f) deg += 360f
 
-        val endDeg = ARC_START_DEGREE + ARC_SWEEP_DEGREE // 325°
+        val endDeg = ARC_START_DEGREE + ARC_SWEEP_DEGREE // 326°
         val tol = if (dragging) 25f else 10f
         if (deg < ARC_START_DEGREE - tol || deg > endDeg + tol) return null
         return ((deg - ARC_START_DEGREE) / ARC_SWEEP_DEGREE).coerceIn(0f, 1f)

@@ -306,19 +306,22 @@ class LocalFolderListActivity : RefreshListActivity() {
         folderLauncher.launch(intent)
     }
 
-    /** 长按文件夹：重命名 / 多选 / 拆散（文案与缓存页一致）。 */
+    /** 长按文件夹：听全部 / 加入听歌队列 / 重命名 / 多选 / 拆散。 */
     private fun showFolderMenu(name: String) {
-        // 「多选」与底栏同一个入口（不预勾），排在危险项「拆散文件夹」前面，danger 跟着挪到 2
         val items = listOf(
+            getString(R.string.audio_entry_listen_all),
+            getString(R.string.audio_entry_add_to_queue),
             UiText.of("重命名"),
             getString(R.string.uitext_favoritevideolistactivity_009),
             UiText.of("拆散文件夹")
         )
-        TerminalDialog.menu(this, name, items, danger = setOf(2)) { which ->
+        TerminalDialog.menu(this, name, items, danger = setOf(4)) { which ->
             when (which) {
-                0 -> showRenameDialog(name)
-                1 -> enterSelectionMode()
-                2 -> showDisbandConfirmDialog(name)
+                0 -> listenFolders(listOf(name), name)
+                1 -> addFoldersToAudioQueue(listOf(name))
+                2 -> showRenameDialog(name)
+                3 -> enterSelectionMode()
+                4 -> showDisbandConfirmDialog(name)
             }
         }.show()
     }
@@ -534,12 +537,100 @@ class LocalFolderListActivity : RefreshListActivity() {
             MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_026)) // 点条目勾选，再点「操作」
             return
         }
-        // 只有「拆散」一项：删除文件夹的语义就是拆散（视频回未分类，本页不删视频文件），
-        // 再列一条「删除文件夹」会让人以为能连夹里的视频一起删
-        val items = listOf(UiText.of("拆散文件夹"))
-        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), items, danger = setOf(0)) {
-            confirmBatchDisband()
+        val items = listOf(
+            getString(R.string.audio_entry_add_to_queue),
+            UiText.of("拆散文件夹")
+        )
+        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), items, danger = setOf(1)) { which ->
+            when (which) {
+                0 -> addFoldersToAudioQueue(selectedNames.toList(), exitSelectionAfter = true)
+                1 -> confirmBatchDisband()
+            }
         }.show()
+    }
+
+    private fun listenFolders(folderNames: List<String>, title: String) {
+        collectTracksForFolders(folderNames) { tracks ->
+            if (tracks.isEmpty()) {
+                MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+                return@collectTracksForFolders
+            }
+            val source = com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource.localFolder(title, false)
+            com.RobinNotBad.BiliClient.service.AudioPlayerService.startQueue(
+                context = this,
+                tracks = tracks,
+                startIndex = 0,
+                source = source,
+                tryResume = true,
+                openPlayerUi = true
+            )
+        }
+    }
+
+    private fun addFoldersToAudioQueue(folderNames: List<String>, exitSelectionAfter: Boolean = false) {
+        collectTracksForFolders(folderNames) { tracks ->
+            com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
+                if (exitSelectionAfter) exitSelectionMode()
+            }
+        }
+    }
+
+    private fun collectTracksForFolders(
+        folderNames: List<String>,
+        onReady: (List<com.RobinNotBad.BiliClient.player.audio.AudioTrack>) -> Unit
+    ) {
+        folderTasks.execute {
+            val folderSet = folderNames.toHashSet()
+            val wantedTitles = LinkedHashSet<String>()
+            for (folder in FolderManager.getAllFolders()) {
+                if (folder.name !in folderSet) continue
+                val list = folder.videoTitles
+                if (list != null) {
+                    for (t in list) {
+                        if (t.isNotEmpty()) wantedTitles.add(FileUtil.stringToFile(t))
+                    }
+                }
+            }
+            val tracks = ArrayList<com.RobinNotBad.BiliClient.player.audio.AudioTrack>()
+            val root = FileUtil.getVideoDownloadPath()
+            if (wantedTitles.isNotEmpty() && root.isDirectory) {
+                val res = com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(root, onlyTitles = wantedTitles)
+                for (v in res.videos) {
+                    val entry = com.RobinNotBad.BiliClient.model.LocalPlaylistEntry.build(
+                        v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
+                    ) ?: continue
+                    val first = entry.mediaAt(0) ?: continue
+                    val subs = if (entry.pageCount() > 1) {
+                        (0 until entry.pageCount()).mapNotNull { idx ->
+                            val m = entry.mediaAt(idx) ?: return@mapNotNull null
+                            com.RobinNotBad.BiliClient.player.audio.AudioTrack(
+                                title = entry.pageNames.getOrElse(idx) { "P${idx + 1}" },
+                                cover = entry.cover,
+                                localAudioPath = m.audioFile.ifEmpty { m.videoFile },
+                                localMediaDir = File(m.videoFile).parent ?: "",
+                                localReadOnly = !v.externalRoot.isNullOrEmpty()
+                            )
+                        }
+                    } else emptyList()
+                    tracks.add(
+                        com.RobinNotBad.BiliClient.player.audio.AudioTrack(
+                            title = entry.title,
+                            cover = entry.cover,
+                            localAudioPath = first.audioFile.ifEmpty { first.videoFile },
+                            localMediaDir = File(first.videoFile).parent ?: "",
+                            localReadOnly = !v.externalRoot.isNullOrEmpty(),
+                            subTracks = subs,
+                            enterableLabel = if (subs.size > 1) getString(R.string.audio_enter_pages, subs.size) else "",
+                            enterableKind = if (subs.size > 1) com.RobinNotBad.BiliClient.player.audio.AudioTrack.ENTERABLE_LOCAL_PAGES
+                            else com.RobinNotBad.BiliClient.player.audio.AudioTrack.ENTERABLE_NONE
+                        )
+                    )
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) onReady(tracks)
+            }
+        }
     }
 
     private fun confirmBatchDisband() {

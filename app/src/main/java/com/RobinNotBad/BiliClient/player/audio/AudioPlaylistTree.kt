@@ -200,6 +200,8 @@ class AudioPlaylistTree(
     val isInNestedLayer: Boolean get() = nestedList != null
     val currentLayerTitle: String get() = if (isInNestedLayer) nestedTitle else source.title
     val currentLayerTracks: List<AudioTrack> get() = (nestedList ?: rootList).toList()
+    fun rootTracksSnapshot(): List<AudioTrack> = rootList.toList()
+    val rootCurrentIndex: Int get() = rootIndex
     val currentIndex: Int get() = if (isInNestedLayer) nestedIndex else rootIndex
     val currentLayerSize: Int get() = (nestedList ?: rootList).size
     val rootSize: Int get() = rootList.size

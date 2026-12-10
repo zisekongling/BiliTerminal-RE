@@ -912,4 +912,7 @@ object SettingsKeys {
 
     /** 听歌模式上次使用的播放倍速（float，默认 1.0f）。 */
     const val AUDIO_PLAY_SPEED = "audio_play_speed"
+
+    /** 听歌模式音效均衡器预设（original / bass_boost / vocal_clear / night_soft）。 */
+    const val AUDIO_EQ_PRESET = "audio_eq_preset"
 }

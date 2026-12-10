@@ -17,7 +17,9 @@ enum class LyricSource(val storageValue: String) {
     NONE("none"),
     LOCAL_SUBTITLE("local_subtitle"),
     BILI_SUBTITLE("bili_subtitle"),
-    NETEASE("netease");
+    NETEASE("netease"),
+    /** 用户手输歌名并选定的歌词（落盘 `filesDir/audio_lyrics_bound/`，永久离线有效）。 */
+    NETEASE_MANUAL("netease_manual");
 
     companion object {
         fun fromStorage(value: String?): LyricSource =

@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
 import com.RobinNotBad.BiliClient.api.FavoriteApi
+import com.RobinNotBad.BiliClient.api.LikeCoinFavApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.Collection
 import com.RobinNotBad.BiliClient.model.VideoInfo
@@ -32,13 +33,20 @@ import com.RobinNotBad.BiliClient.player.PlayQueueMode
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
+import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState
+import com.RobinNotBad.BiliClient.player.audio.AudioEqController
+import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayStore
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
+import com.RobinNotBad.BiliClient.player.audio.AudioMultiQueueStore
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistTree
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchCachePolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
+import com.RobinNotBad.BiliClient.player.audio.AudioQueueSlot
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeCodec
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeRecord
 import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
@@ -106,9 +114,16 @@ class AudioPlayerService : Service() {
     private var speed: Float = 1.0f
     private var volumePercent: Int = PlayerVolumePolicy.DEFAULT_PERCENT
     private var sleepTimer: SleepTimerState = SleepTimerState()
+    private var abLoop: AudioAbLoopState = AudioAbLoopPolicy.reset()
+    private var eqPreset: AudioEqPreset = AudioEqPreset.ORIGINAL
+    private val eqController = AudioEqController()
+    private var currentQueueId: String = AudioMultiQueueStore.DEFAULT_QUEUE_ID
+    private var currentQueueName: String = ""
 
     /** 缓存每个 aid 拿到的 VideoInfo，用于队列页一键「进入分P / 进入合集」零额外请求。 */
     private val enterableInfoCache = ConcurrentHashMap<Long, VideoInfo>()
+    /** 本会话内已点赞状态缓存（aid -> liked），避免重复查接口。 */
+    private val likedAidMap = ConcurrentHashMap<Long, Boolean>()
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         mainHandler.post {
@@ -175,6 +190,12 @@ class AudioPlayerService : Service() {
 
         volumePercent = PlayerVolumeStore.loadPercent()
         speed = SharedPreferencesUtil.getFloat(SettingsKeys.AUDIO_PLAY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+        eqPreset = AudioEqPreset.fromStorage(
+            SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_PRESET, AudioEqPreset.ORIGINAL.storageValue)
+        )
+        val activeSlot = AudioMultiQueueStore.getActiveQueue()
+        currentQueueId = activeSlot.id
+        currentQueueName = activeSlot.name
 
         ensureChannel()
         enterForeground()
@@ -221,6 +242,8 @@ class AudioPlayerService : Service() {
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         saveResumeNow()
+        syncCurrentQueueToStore()
+        eqController.release()
         releasePlayer()
         abandonAudioFocus()
         unregisterNoisyReceiver()
@@ -316,7 +339,15 @@ class AudioPlayerService : Service() {
         } catch (_: Throwable) {
         }
 
-        val savedMode = req.initialMode ?: PlayQueueMode.fromStorage(
+        val targetQueueId = req.queueId ?: currentQueueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
+        val existingSlot = AudioMultiQueueStore.getQueue(targetQueueId)
+        currentQueueId = existingSlot?.id ?: targetQueueId
+        currentQueueName = req.queueName?.takeIf { it.isNotBlank() }
+            ?: existingSlot?.name?.takeIf { it.isNotBlank() }
+            ?: req.source.title.ifEmpty { getString(R.string.audio_default_queue_name) }
+        AudioMultiQueueStore.setActiveQueueId(currentQueueId)
+
+        val savedMode = req.initialMode ?: existingSlot?.mode ?: PlayQueueMode.fromStorage(
             SharedPreferencesUtil.getString(SettingsKeys.AUDIO_PLAY_MODE, PlayQueueMode.SEQUENTIAL.storageValue)
         )
         val tree = AudioPlaylistTree(
@@ -340,6 +371,7 @@ class AudioPlayerService : Service() {
 
         activeTree = tree
         consecutiveFailures = 0
+        syncCurrentQueueToStore()
         publishTreeMeta(statusText = getString(R.string.audio_status_loading))
 
         val first = tree.current()
@@ -410,6 +442,10 @@ class AudioPlayerService : Service() {
         currentCandidateIndex = 0
         prefetchedForTrackKey = ""
         albumArtBitmap = null
+        // 切歌立即清零 A-B 复读，并载入该曲目永久缓存的歌词延迟偏移
+        abLoop = AudioAbLoopPolicy.reset()
+        val trackOffsetMs = AudioLyricDelayStore.getOffsetMs(track.stableKey())
+        val trackLiked = if (track.aid > 0L) likedAidMap[track.aid] == true else false
 
         updateSnapshot {
             it.copy(
@@ -421,11 +457,16 @@ class AudioPlayerService : Service() {
                 durationMs = if (track.durationSec > 0) track.durationSec * 1000L else 0L,
                 bufferedPercent = 0,
                 track = track,
+                abLoop = abLoop,
+                eqPreset = eqPreset,
+                lyricOffsetMs = trackOffsetMs,
+                isLiked = trackLiked,
                 playingFromCache = track.isLocal || AudioPrefetchManager.isCached(this, track),
                 statusText = getString(R.string.audio_status_loading),
                 errorMessage = null
             )
         }
+        syncCurrentQueueToStore()
         publishTreeMeta()
         updateNotification(force = true)
 
@@ -464,6 +505,9 @@ class AudioPlayerService : Service() {
                     }
                 }
                 if (fetchedInfo != null) {
+                    if (fetchedInfo.stats != null && fetchedInfo.aid > 0L) {
+                        likedAidMap[fetchedInfo.aid] = fetchedInfo.stats.liked
+                    }
                     resolvedTrack = applyVideoInfoMetadata(resolvedTrack, fetchedInfo)
                 }
 
@@ -625,6 +669,11 @@ class AudioPlayerService : Service() {
 
                 try {
                     player.setSpeed(speed)
+                } catch (_: Throwable) {
+                }
+
+                try {
+                    eqController.attach(player.audioSessionId, eqPreset)
                 } catch (_: Throwable) {
                 }
 
@@ -797,12 +846,18 @@ class AudioPlayerService : Service() {
             val pos = try { mp.currentPosition.coerceAtLeast(0L) } catch (_: Throwable) { snap.positionMs }
             val dur = try { mp.duration.coerceAtLeast(snap.durationMs) } catch (_: Throwable) { snap.durationMs }
             val playing = isPlayerPlaying()
+            // A-B 复读到达 B 点自动回跳至 A 点
+            if (playing && AudioAbLoopPolicy.shouldLoopBack(abLoop, pos)) {
+                seekTo(abLoop.pointAMs)
+                return
+            }
             updateSnapshot {
                 it.copy(
                     isPlaying = playing,
                     positionMs = pos,
                     durationMs = dur,
-                    sleepTimer = sleepTimer
+                    sleepTimer = sleepTimer,
+                    abLoop = abLoop
                 )
             }
             if (playing) {
@@ -930,9 +985,212 @@ class AudioPlayerService : Service() {
         val tree = activeTree ?: return PlayQueueMode.SEQUENTIAL
         val next = tree.cycleMode()
         SharedPreferencesUtil.putString(SettingsKeys.AUDIO_PLAY_MODE, next.storageValue)
+        syncCurrentQueueToStore()
         publishTreeMeta()
         syncMediaSession(forceMetadata = false)
         return next
+    }
+
+    /** 三段切换 A-B 复读（关 → 设 A 点 → 设 B 点循环 → 关）。 */
+    fun cycleAbLoop(): AudioAbLoopState {
+        val snap = _snapshot.value
+        abLoop = AudioAbLoopPolicy.cycle(abLoop, snap.positionMs, snap.durationMs)
+        updateSnapshot { it.copy(abLoop = abLoop) }
+        return abLoop
+    }
+
+    fun clearAbLoop() {
+        abLoop = AudioAbLoopPolicy.reset()
+        updateSnapshot { it.copy(abLoop = abLoop) }
+    }
+
+    /** 切换音效 EQ 预设（立即生效并持久化）。 */
+    fun setEqPreset(preset: AudioEqPreset) {
+        eqPreset = preset
+        SharedPreferencesUtil.putString(SettingsKeys.AUDIO_EQ_PRESET, preset.storageValue)
+        val sid = try { ijkPlayer?.audioSessionId ?: 0 } catch (_: Throwable) { 0 }
+        if (sid > 0) {
+            eqController.attach(sid, preset)
+        } else {
+            eqController.applyPreset(preset)
+        }
+        updateSnapshot { it.copy(eqPreset = eqPreset) }
+    }
+
+    /** 微调当前曲目歌词延迟（毫秒），永久缓存到本地。 */
+    fun shiftLyricOffset(deltaMs: Long): Long {
+        val key = currentTrackRef?.stableKey().orEmpty()
+        if (key.isEmpty()) return 0L
+        val updated = AudioLyricDelayStore.shiftOffsetMs(key, deltaMs)
+        updateSnapshot { it.copy(lyricOffsetMs = updated) }
+        return updated
+    }
+
+    fun resetLyricOffset() {
+        val key = currentTrackRef?.stableKey().orEmpty()
+        if (key.isEmpty()) return
+        AudioLyricDelayStore.setOffsetMs(key, 0L)
+        updateSnapshot { it.copy(lyricOffsetMs = 0L) }
+    }
+
+    /** 应用用户手输选定的歌词结果并立即刷新。 */
+    fun applyManualBoundLyric(result: AudioLyricResult) {
+        if (currentTrackRef?.stableKey() == result.trackKey) {
+            lyricToken.incrementAndGet()
+            _lyrics.value = result
+        }
+    }
+
+    /** 点赞 / 取消点赞当前在线曲目。 */
+    fun toggleLikeCurrentTrack(callback: ((Boolean, String) -> Unit)? = null) {
+        val track = currentTrackRef
+        if (track == null || track.aid <= 0L) {
+            callback?.invoke(false, getString(R.string.audio_like_unavailable_local))
+            return
+        }
+        if (SharedPreferencesUtil.getLong("mid", 0L) <= 0L) {
+            callback?.invoke(false, getString(R.string.audio_like_need_login))
+            return
+        }
+        val aid = track.aid
+        val currentlyLiked = likedAidMap[aid] == true
+        CenterThreadPool.run {
+            try {
+                val code = LikeCoinFavApi.like(aid, if (currentlyLiked) 2 else 1)
+                mainHandler.post {
+                    when (code) {
+                        0 -> {
+                            val newLiked = !currentlyLiked
+                            likedAidMap[aid] = newLiked
+                            if (currentTrackRef?.aid == aid) {
+                                updateSnapshot { it.copy(isLiked = newLiked) }
+                            }
+                            callback?.invoke(
+                                true,
+                                getString(if (newLiked) R.string.audio_like_done else R.string.audio_like_cancelled)
+                            )
+                        }
+                        65006 -> {
+                            likedAidMap[aid] = true
+                            if (currentTrackRef?.aid == aid) {
+                                updateSnapshot { it.copy(isLiked = true) }
+                            }
+                            callback?.invoke(true, getString(R.string.audio_like_already))
+                        }
+                        else -> {
+                            callback?.invoke(false, getString(R.string.audio_like_failed, code))
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    callback?.invoke(false, t.message ?: getString(R.string.audio_like_failed, -1))
+                }
+            }
+        }
+    }
+
+    /** 多队列切换：先保存当前队列状态，再加载目标队列并从上次位置续播。 */
+    fun switchQueue(queueId: String, autoPlay: Boolean = true): Boolean {
+        val slot = AudioMultiQueueStore.getQueue(queueId) ?: return false
+        saveResumeNow()
+        syncCurrentQueueToStore()
+
+        currentQueueId = slot.id
+        currentQueueName = slot.name
+        AudioMultiQueueStore.setActiveQueueId(slot.id)
+        favPagingToken.incrementAndGet()
+
+        if (slot.tracks.isEmpty()) {
+            playToken.incrementAndGet()
+            releasePlayer()
+            activeTree = null
+            currentTrackRef = null
+            abLoop = AudioAbLoopPolicy.reset()
+            _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+            updateSnapshot {
+                it.copy(
+                    active = true,
+                    isPlaying = false,
+                    isPreparing = false,
+                    isBuffering = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    track = null,
+                    queueId = slot.id,
+                    queueName = slot.name,
+                    queueCount = AudioMultiQueueStore.listQueues().size,
+                    sourceTitle = slot.name,
+                    layerTitle = slot.name,
+                    isInNestedLayer = false,
+                    currentIndex = 0,
+                    layerSize = 0,
+                    canNext = false,
+                    canPrevious = false,
+                    mode = slot.mode,
+                    abLoop = abLoop,
+                    statusText = "",
+                    errorMessage = null,
+                    queueRevision = it.queueRevision + 1
+                )
+            }
+            updateNotification(force = true)
+            return true
+        }
+
+        val startIdx = slot.currentIndex.coerceIn(0, slot.tracks.lastIndex)
+        val tree = AudioPlaylistTree(
+            rootTracks = slot.tracks,
+            startIndex = startIdx,
+            source = slot.source,
+            mode = slot.mode
+        )
+        activeTree = tree
+        consecutiveFailures = 0
+        publishTreeMeta()
+        val first = tree.current()
+        if (first != null && autoPlay) {
+            playTrack(first, 0L)
+        }
+        return true
+    }
+
+    fun renameActiveOrTargetQueue(queueId: String, newName: String): Boolean {
+        val ok = AudioMultiQueueStore.renameQueue(queueId, newName)
+        if (ok && queueId == currentQueueId) {
+            currentQueueName = newName.trim()
+            publishTreeMeta()
+        } else if (ok) {
+            updateSnapshot { it.copy(queueCount = AudioMultiQueueStore.listQueues().size, queueRevision = it.queueRevision + 1) }
+        }
+        return ok
+    }
+
+    fun deleteTargetQueue(queueId: String): Boolean {
+        val deletingCurrent = queueId == currentQueueId
+        val ok = AudioMultiQueueStore.deleteQueue(queueId)
+        if (!ok) return false
+        if (deletingCurrent) {
+            val nextActive = AudioMultiQueueStore.getActiveQueue()
+            switchQueue(nextActive.id, autoPlay = nextActive.tracks.isNotEmpty())
+        } else {
+            updateSnapshot { it.copy(queueCount = AudioMultiQueueStore.listQueues().size, queueRevision = it.queueRevision + 1) }
+        }
+        return true
+    }
+
+    private fun syncCurrentQueueToStore() {
+        val tree = activeTree ?: return
+        val qId = currentQueueId.ifEmpty { AudioMultiQueueStore.DEFAULT_QUEUE_ID }
+        val qName = currentQueueName.ifEmpty { tree.source.title }
+        AudioMultiQueueStore.syncProgress(
+            queueId = qId,
+            currentIndex = tree.rootCurrentIndex.coerceAtLeast(0),
+            mode = tree.mode,
+            tracks = tree.rootTracksSnapshot(),
+            source = tree.source,
+            name = qName
+        )
     }
 
     fun setSpeed(newSpeed: Float) {
@@ -969,12 +1227,16 @@ class AudioPlayerService : Service() {
 
     fun enqueueNext(track: AudioTrack) {
         activeTree?.enqueueNext(track)
+        syncCurrentQueueToStore()
         publishTreeMeta()
     }
 
     fun removeQueueItem(index: Int): Boolean {
         val ok = activeTree?.removeAt(index) == true
-        if (ok) publishTreeMeta()
+        if (ok) {
+            syncCurrentQueueToStore()
+            publishTreeMeta()
+        }
         return ok
     }
 
@@ -1138,6 +1400,7 @@ class AudioPlayerService : Service() {
     }
 
     private fun releasePlayer() {
+        eqController.release()
         val mp = ijkPlayer
         ijkPlayer = null
         if (mp != null) {
@@ -1159,8 +1422,21 @@ class AudioPlayerService : Service() {
 
     private fun publishTreeMeta(statusText: String? = null) {
         val tree = activeTree
+        val queueCount = AudioMultiQueueStore.listQueues().size
+        val curTrack = currentTrackRef
+        val curLiked = if (curTrack != null && curTrack.aid > 0L) likedAidMap[curTrack.aid] == true else false
         updateSnapshot { cur ->
-            if (tree == null) cur else cur.copy(
+            if (tree == null) cur.copy(
+                queueId = currentQueueId,
+                queueName = currentQueueName,
+                queueCount = queueCount,
+                eqPreset = eqPreset,
+                abLoop = abLoop,
+                queueRevision = cur.queueRevision + 1
+            ) else cur.copy(
+                queueId = currentQueueId,
+                queueName = currentQueueName.ifEmpty { tree.source.title },
+                queueCount = queueCount,
                 sourceTitle = tree.source.title,
                 layerTitle = tree.currentLayerTitle,
                 isInNestedLayer = tree.isInNestedLayer,
@@ -1172,6 +1448,9 @@ class AudioPlayerService : Service() {
                 speed = speed,
                 volumePercent = volumePercent,
                 sleepTimer = sleepTimer,
+                abLoop = abLoop,
+                eqPreset = eqPreset,
+                isLiked = curLiked,
                 statusText = statusText ?: cur.statusText,
                 queueRevision = cur.queueRevision + 1
             )
@@ -1301,7 +1580,9 @@ class AudioPlayerService : Service() {
         val source: AudioPlaylistSource,
         val startPositionMs: Long = 0L,
         val tryResume: Boolean = false,
-        val initialMode: PlayQueueMode? = null
+        val initialMode: PlayQueueMode? = null,
+        val queueId: String? = null,
+        val queueName: String? = null
     )
 
     companion object {
@@ -1373,7 +1654,9 @@ class AudioPlayerService : Service() {
             startPositionMs: Long = 0L,
             tryResume: Boolean = false,
             initialMode: PlayQueueMode? = null,
-            openPlayerUi: Boolean = true
+            openPlayerUi: Boolean = true,
+            queueId: String? = null,
+            queueName: String? = null
         ) {
             if (tracks.isEmpty()) return
             pendingStartRequest = StartQueueRequest(
@@ -1382,7 +1665,9 @@ class AudioPlayerService : Service() {
                 source = source,
                 startPositionMs = startPositionMs,
                 tryResume = tryResume,
-                initialMode = initialMode
+                initialMode = initialMode,
+                queueId = queueId,
+                queueName = queueName
             )
             stopPending = false
             val appCtx = context.applicationContext
@@ -1400,13 +1685,68 @@ class AudioPlayerService : Service() {
             }
 
             if (openPlayerUi) {
-                val uiIntent = Intent(context, AudioPlayerActivity::class.java)
-                if (context !is android.app.Activity) {
-                    uiIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                uiIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                context.startActivity(uiIntent)
+                launchPlayerActivity(context)
             }
+        }
+
+        /** 主菜单「听歌」入口：已有会话直接回听歌页；无会话则自动恢复上次有曲目的队列，全空时仍打开听歌页供管理多队列。 */
+        @JvmStatic
+        fun openPlayerOrRestore(context: Context) {
+            if (isSessionAlive()) {
+                launchPlayerActivity(context)
+                return
+            }
+            val queues = AudioMultiQueueStore.listQueues()
+            val active = AudioMultiQueueStore.getActiveQueue()
+            val candidate = if (active.tracks.isNotEmpty()) active else queues.firstOrNull { it.tracks.isNotEmpty() }
+            if (candidate != null && candidate.tracks.isNotEmpty()) {
+                startQueue(
+                    context = context,
+                    tracks = candidate.tracks,
+                    startIndex = candidate.currentIndex.coerceIn(0, candidate.tracks.lastIndex),
+                    source = candidate.source,
+                    tryResume = true,
+                    initialMode = candidate.mode,
+                    openPlayerUi = true,
+                    queueId = candidate.id,
+                    queueName = candidate.name
+                )
+            } else {
+                launchPlayerActivity(context)
+            }
+        }
+
+        /** 批量将曲目追加到指定队列（多选列表一键加队列使用）；若该队列正在播放则即时生效。 */
+        @JvmStatic
+        fun enqueueTracksToQueue(queueId: String, tracks: List<AudioTrack>): Int {
+            if (tracks.isEmpty()) return 0
+            val (updated, added) = AudioMultiQueueStore.appendTracks(queueId, tracks)
+            val inst = runningInstance
+            if (inst != null && added > 0) {
+                inst.mainHandler.post {
+                    if (inst.currentQueueId == queueId) {
+                        val tree = activeTree
+                        if (tree != null) {
+                            tree.appendRootTracks(tracks)
+                            inst.publishTreeMeta()
+                        } else {
+                            inst.switchQueue(queueId, autoPlay = false)
+                        }
+                    } else {
+                        inst.publishTreeMeta()
+                    }
+                }
+            }
+            return added
+        }
+
+        private fun launchPlayerActivity(context: Context) {
+            val uiIntent = Intent(context, AudioPlayerActivity::class.java)
+            if (context !is android.app.Activity) {
+                uiIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            uiIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            context.startActivity(uiIntent)
         }
 
         fun instance(): AudioPlayerService? = runningInstance
@@ -1420,6 +1760,15 @@ class AudioPlayerService : Service() {
         fun dispatchSeekTo(posMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.seekTo(posMs) } }
         fun dispatchSeekDelta(deltaMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.seekByDelta(deltaMs) } }
         fun dispatchCycleMode() { runningInstance?.mainHandler?.post { runningInstance?.cycleMode() } }
+        fun dispatchCycleAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.cycleAbLoop() } }
+        fun dispatchClearAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.clearAbLoop() } }
+        fun dispatchSetEqPreset(preset: AudioEqPreset) { runningInstance?.mainHandler?.post { runningInstance?.setEqPreset(preset) } }
+        fun dispatchShiftLyricOffset(deltaMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.shiftLyricOffset(deltaMs) } }
+        fun dispatchResetLyricOffset() { runningInstance?.mainHandler?.post { runningInstance?.resetLyricOffset() } }
+        fun dispatchApplyManualLyric(result: AudioLyricResult) { runningInstance?.mainHandler?.post { runningInstance?.applyManualBoundLyric(result) } }
+        fun dispatchSwitchQueue(queueId: String, autoPlay: Boolean = true) {
+            runningInstance?.mainHandler?.post { runningInstance?.switchQueue(queueId, autoPlay) }
+        }
         fun dispatchSetSpeed(speed: Float) { runningInstance?.mainHandler?.post { runningInstance?.setSpeed(speed) } }
         fun dispatchSetVolume(percent: Int) { runningInstance?.mainHandler?.post { runningInstance?.setVolumePercent(percent) } }
         fun dispatchAdjustVolume(delta: Int) { runningInstance?.mainHandler?.post { runningInstance?.adjustVolume(delta) } }

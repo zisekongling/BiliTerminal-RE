@@ -18,14 +18,14 @@
 
 ## 1. 当前版本状态
 
-- **26.12.10 手表听歌模式上线（独立后台音频服务 + 圆屏/方屏三屏横滑 UI + 虚拟合集两层树全量联动，L0 已验）**：
+- **26.12.10 手表听歌模式 v3 重做（圆屏零重叠 UI + 多队列 + 手输选词永久缓存 + 字幕延迟 + 主菜单与缓存夹入口改造，L0 已验）**：
   - **改法**：
-    - 纯逻辑内核（`player/audio/`）：`AudioPlaylistTree`（保留虚拟合集根目录 ↔ 分P/合集子层手动进出、播完自动弹回根目录、收藏夹后台续拉分页平滑去重追加、随机稳定 seed、下一首插队）、`AudioResumeStore`（按收藏夹/缓存夹/合集独立断点，与视频 `PlaySessionStore` 完全隔离）、`AudioLyricParser`（B 站字幕 + LRC/双语译文解析 + 二分定位 + 网易云候选打分）、`AudioSleepTimerPolicy`、`AudioPrefetchCachePolicy`（默认 80MB LRU 淘汰保护当前播放文件）、`AudioUiSpec`（圆屏 215°→325° 表圈弧形进度换算与安全区缩放）；`AudioFocusPolicy` 新增 `shouldPauseOnNoisy`；`IjkAudioOptions` 封装 `vn=1` 纯音频解码参数；`AudioMediaSession` 独立封装防 API 19 类加载崩溃。
-    - 独立后台服务（`service/AudioPlayerService.kt`）：前台服务（`NOTIFICATION_ID = 1029`、`mediaPlayback`）、自持 `IjkMediaPlayer(vn=1)`、4.5 秒起播看门狗 + 多 CDN 自动换线、音频焦点（`AUDIOFOCUS_GAIN`，短打断自动恢复）+ 拔耳机自动暂停、`PlaybackWakeLock` 保活、在线收藏夹后台自动续拉后续分页、`AudioPrefetchManager` 智能音频文件预缓存、`AudioLyricProvider`（本地离线字幕 / 24h 缓存 / B 站 CC·AI 字幕 / 可选默认关闭的 HTTPS 网易云兜底）。
-    - 手表听歌页（`activity/player/AudioPlayerActivity.kt` + `AudioArcProgressView` + `AudioAmbientBackgroundView`）：三屏横滑（左：队列与虚拟合集层级 / 中：圆屏表圈弧形进度+旋转唱片+封面动态取色光晕 or 方屏紧凑卡片双套自适应 / 右：沉浸滚动歌词支持点击跳转）；主控台表冠调音量、队列/歌词页表冠滚列表；内置睡眠定时、倍速、软件音量、一键切回视频观看、离线缓存纯音频、收藏与详情入口；不挂 `FLAG_KEEP_SCREEN_ON`。
-    - 全量入口与联动：收藏夹底栏「听全部」+ 长按「从此处开始听歌 / 听全部（续播）」、本地缓存夹长按「听歌模式（纯音频/随机/整夹）」与单条「听歌模式播放」、合集详情页「听合集（纯音频）」、视频详情页「听歌」按钮与播放键长按菜单；`IslandStatus` 接入后台听歌状态、`TopbarIsland` 支持播放中点击胶囊一键回听歌页；`PlayerActivity` 起播视频自动暂停后台听歌；设置页新增「听歌模式」分组并进 `SettingsIndex`。
-  - **L0**：`:app:assembleDebug`（Standard + Coexist）与 `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿（含新增 `AudioPlaylistTreeTest` / `AudioCorePoliciesTest` 及全部安全/清单/无障碍/矢量图/规范守卫）。
-  - **未验证（L2，交人工）**：圆屏表圈弧形进度手感与安全区切角检查、方屏布局观感、表冠调音/滚列表手感、退回后台/息屏续播与拔耳机自动暂停、蓝牙切歌/锁屏遥控、多曲目连续听与缓存命中切歌听感、一键切回视频进度衔接。
+    - 纯逻辑内核（`player/audio/`）：`AudioPlaylistTree`（保留虚拟合集根目录 ↔ 分P/合集子层手动进出、播完自动弹回根目录、收藏夹后台续拉分页平滑去重追加）、`AudioMultiQueueStore` + `AudioMultiQueueCodec`（多队列持久化槽位、去重追加、新建/切换/重命名/删除）、`AudioLyricProvider`（永久绑定目录 `filesDir/audio_lyrics_bound/` 优先于 TTL 缓存，支持手输关键词多选候选并永久离线缓存）、`AudioLyricDelayStore` + `AudioLyricDelayCodec`（按曲目永久缓存 `±30s` 歌词延迟偏移）、`AudioAbLoopPolicy`（A-B 复读状态机与区间比例）、`AudioEqPreset` + `AudioEqController`（原声/重低音/人声清澈/深夜助眠，minSdk 19 硬件不支持静默降级）、`AudioResumeStore`、`AudioSleepTimerPolicy`、`AudioPrefetchCachePolicy`、`AudioUiSpec`（圆屏 214°→326° 共 112° 贴表圈进度弧）。
+    - 独立后台服务（`service/AudioPlayerService.kt`）：接入多队列切换与实时追加、`openPlayerOrRestore`（主菜单直达恢复）、A-B 复读自动回跳、硬件 EQ 预设绑定、歌词延迟持久化同步、手动绑定歌词刷新与在线曲目点赞。
+    - 手表听歌页（`AudioPlayerActivity.kt` + `AudioArcProgressView` + `AudioCapsuleProgressView` + `AudioAmbientBackgroundView`）：按 v3 设计稿彻底重做圆屏与方屏第一屏——圆屏零重叠安全弦宽、赤道主控大圆融合作转唱片封面、底部 4 枚精简圆钮严格在 112° 进度弧上方留白；方屏柔焦封面背景 + 毛玻璃信息卡 + 自绘胶囊进度条替换原生 SeekBar；4 套独立矢量图标随播放顺序动态切换（`ic_audio_mode_sequential/reverse/shuffle/repeat_one`）；彻底移除「切回视频」；工具箱集成睡眠定时/倍速/EQ/A-B 复读/软件音量/收藏/离线下载纯音频/防误触锁屏/停止服务；Page 0 增加多队列横滑标签栏与管理菜单；Page 2 增加「手输选词」与延迟校准条。
+    - 入口全面改造：主菜单新增 `MenuConfig.AUDIO`（「听歌」，紧跟「缓存」并对老用户一次性回填，不可设启动页）；移除视频详情页 `btn_listen_audio` 与播放键长按菜单；缓存根目录与缓存文件夹内（`LocalListActivity` / `LocalFolderActivity`）底栏显式提供「听全部」按钮，独立文件夹页（`LocalFolderListActivity`）长按菜单同步提供「听全部 / 加入听歌队列」；收藏夹与缓存列表多选态均支持一键「加入听歌队列」（`AudioQueuePickerHelper`，可选已有队列或新建队列）。
+  - **L0**：`:app:assembleDebug`（Standard + Coexist）与 `:app:testStandardDebugUnitTest` / `:app:testCoexistDebugUnitTest` 全绿（含 `AudioPlaylistTreeTest` / `AudioCorePoliciesTest` / `AudioV3FeaturesTest` / `MenuConfigTest` 及全部安全/清单/无障碍/矢量图/规范守卫）。
+  - **未验证（L2，交人工）**：圆屏（含 196dp 小表盘）第一屏零重叠观感与 112° 表圈弧拖拽手感、方屏柔焦卡片与胶囊进度条拖拽手感、4 套播放模式图标切换观感、多队列切换与多选加队列流程、手输歌名多选歌词与断网复用验证、歌词延迟校准同步感、EQ 听感与 A-B 复读、防误触锁屏长按解锁手感、缓存文件夹内「听全部」与主菜单「听歌」入口验证。
 - **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
   - **背景**：审查报告 P11 指出「稍后再看」页没有像收藏夹那样的虚拟合集连播入口（收藏夹在长按菜单里有「以虚拟合集连播」）。用户已定方向：稍后再看页加虚拟合集连播，来源复用收藏夹样板。
   - **改法**：

@@ -1,0 +1,197 @@
+package com.RobinNotBad.BiliClient.player.audio
+
+import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudioV3FeaturesTest {
+
+    // ==================== 多队列编解码与去重 ====================
+
+    @Test
+    fun multiQueueCodec_roundTripPreservesQueuesTracksAndSubTracks() {
+        val sub1 = AudioTrack(aid = 10L, cid = 101L, title = "P1 | 前奏", durationSec = 120)
+        val sub2 = AudioTrack(aid = 10L, cid = 102L, title = "P2 \\ 尾声", durationSec = 180)
+        val mainTrack = AudioTrack(
+            aid = 10L,
+            cid = 101L,
+            bvid = "BV1xx411c7mD",
+            title = "主标题 | 含特殊符号\\",
+            artist = "UP主",
+            cover = "https://example.com/a.jpg",
+            durationSec = 300,
+            localAudioPath = "/storage/a/audio.m4a",
+            localMediaDir = "/storage/a",
+            localReadOnly = true,
+            favType = 2,
+            subTracks = listOf(sub1, sub2),
+            enterableLabel = "本地多P（2集）",
+            enterableKind = AudioTrack.ENTERABLE_LOCAL_PAGES
+        )
+        val q1 = AudioQueueSlot(
+            id = "default",
+            name = "通勤歌单",
+            source = AudioPlaylistSource(
+                sourceType = AudioSourceType.FAVORITE,
+                sourceKey = "fav:12345",
+                title = "我的收藏",
+                mediaId = 12345L,
+                favOrder = "view",
+                favKeyword = "日语"
+            ),
+            tracks = listOf(mainTrack),
+            currentIndex = 0,
+            mode = PlayQueueMode.SHUFFLE,
+            updatedAt = 1700000000000L
+        )
+        val q2 = AudioQueueSlot(
+            id = "q_sleep",
+            name = "助眠白噪音",
+            source = AudioPlaylistSource(AudioSourceType.LOCAL_FOLDER, "local:助眠", "助眠"),
+            tracks = listOf(AudioTrack(aid = 99L, cid = 999L, title = "雨声", durationSec = 600)),
+            currentIndex = 99, // 越界应自动夹紧到 0
+            mode = PlayQueueMode.REPEAT_ONE,
+            updatedAt = 1700000001000L
+        )
+
+        val encoded = AudioMultiQueueCodec.encode(listOf(q1, q2))
+        val decoded = AudioMultiQueueCodec.decode(encoded)
+
+        assertEquals(2, decoded.size)
+        assertEquals("default", decoded[0].id)
+        assertEquals("通勤歌单", decoded[0].name)
+        assertEquals(PlayQueueMode.SHUFFLE, decoded[0].mode)
+        assertEquals(12345L, decoded[0].source.mediaId)
+        assertEquals("日语", decoded[0].source.favKeyword)
+        assertEquals(1, decoded[0].tracks.size)
+        val dt = decoded[0].tracks[0]
+        assertEquals("主标题 | 含特殊符号\\", dt.title)
+        assertTrue(dt.localReadOnly)
+        assertEquals(2, dt.subTracks.size)
+        assertEquals("P1 | 前奏", dt.subTracks[0].title)
+        assertEquals("P2 \\ 尾声", dt.subTracks[1].title)
+
+        assertEquals("q_sleep", decoded[1].id)
+        assertEquals(0, decoded[1].currentIndex) // 越界已夹紧
+        assertEquals(PlayQueueMode.REPEAT_ONE, decoded[1].mode)
+    }
+
+    @Test
+    fun multiQueueCodec_mergeTracksDedup_skipsExistingStableKeys() {
+        val t1 = AudioTrack(aid = 1L, cid = 11L, title = "A")
+        val t2 = AudioTrack(aid = 2L, cid = 22L, title = "B")
+        val t3 = AudioTrack(aid = 3L, cid = 33L, title = "C")
+
+        val (merged, added) = AudioMultiQueueCodec.mergeTracksDedup(
+            existing = listOf(t1, t2),
+            incoming = listOf(t2.copy(title = "B重复"), t3, t3)
+        )
+        assertEquals(1, added)
+        assertEquals(3, merged.size)
+        assertEquals("A", merged[0].title)
+        assertEquals("B", merged[1].title)
+        assertEquals("C", merged[2].title)
+    }
+
+    // ==================== A-B 复读状态机 ====================
+
+    @Test
+    fun abLoopPolicy_fullCycleAndLoopBack() {
+        var state = AudioAbLoopPolicy.reset()
+        assertEquals(AbLoopStage.OFF, state.stage)
+        assertFalse(state.isActive)
+
+        // 1. 设 A 点
+        state = AudioAbLoopPolicy.cycle(state, positionMs = 30_000L, durationMs = 200_000L)
+        assertEquals(AbLoopStage.POINT_A, state.stage)
+        assertEquals(30_000L, state.pointAMs)
+        assertFalse(AudioAbLoopPolicy.shouldLoopBack(state, 50_000L))
+
+        // 2. 设 B 点
+        state = AudioAbLoopPolicy.cycle(state, positionMs = 60_000L, durationMs = 200_000L)
+        assertEquals(AbLoopStage.ACTIVE, state.stage)
+        assertTrue(state.isActive)
+        assertEquals(30_000L, state.pointAMs)
+        assertEquals(60_000L, state.pointBMs)
+
+        // 检查回跳与比例
+        assertFalse(AudioAbLoopPolicy.shouldLoopBack(state, 59_999L))
+        assertTrue(AudioAbLoopPolicy.shouldLoopBack(state, 60_000L))
+        val range = AudioAbLoopPolicy.fractionRange(state, 200_000L)
+        assertNotNull(range)
+        assertEquals(0.15f, range!!.first, 0.001f)
+        assertEquals(0.30f, range.second, 0.001f)
+
+        // 3. 再次点击关闭
+        state = AudioAbLoopPolicy.cycle(state, positionMs = 45_000L, durationMs = 200_000L)
+        assertEquals(AbLoopStage.OFF, state.stage)
+        assertNull(AudioAbLoopPolicy.fractionRange(state, 200_000L))
+    }
+
+    @Test
+    fun abLoopPolicy_swapsWhenPointBBeforePointA() {
+        val afterA = AudioAbLoopPolicy.cycle(AudioAbLoopPolicy.reset(), 80_000L, 200_000L)
+        val active = AudioAbLoopPolicy.cycle(afterA, 20_000L, 200_000L)
+        assertEquals(AbLoopStage.ACTIVE, active.stage)
+        assertEquals(20_000L, active.pointAMs)
+        assertEquals(80_000L, active.pointBMs)
+    }
+
+    // ==================== 音效 EQ 预设 ====================
+
+    @Test
+    fun eqPreset_gainCurvesAndClamping() {
+        val minLv: Short = -1500
+        val maxLv: Short = 1500
+        assertEquals(0.toShort(), AudioEqPreset.ORIGINAL.bandLevelForHz(60, minLv, maxLv))
+        assertTrue(AudioEqPreset.BASS_BOOST.bandLevelForHz(60, minLv, maxLv) > 500)
+        assertTrue(AudioEqPreset.VOCAL_CLEAR.bandLevelForHz(2000, minLv, maxLv) > 500)
+        assertTrue(AudioEqPreset.NIGHT_SOFT.bandLevelForHz(8000, minLv, maxLv) < -500)
+
+        for (preset in AudioEqPreset.entries) {
+            assertEquals(preset, AudioEqPreset.fromStorage(preset.storageValue))
+            val lv = preset.bandLevelForHz(1000, minLv, maxLv)
+            assertTrue(lv in minLv..maxLv)
+        }
+    }
+
+    // ==================== 歌词延迟偏移与持久化编解码 ====================
+
+    @Test
+    fun lyricDelayCodec_effectivePositionAndRoundTrip() {
+        // 正延迟：歌词延后 → 匹配时间减小
+        assertEquals(9_500L, AudioLyricDelayCodec.effectivePositionMs(10_000L, 500L))
+        // 负延迟：歌词提前 → 匹配时间增大
+        assertEquals(10_500L, AudioLyricDelayCodec.effectivePositionMs(10_000L, -500L))
+        // 下界保护
+        assertEquals(0L, AudioLyricDelayCodec.effectivePositionMs(200L, 1_000L))
+
+        assertEquals("+0.5s", AudioLyricDelayCodec.formatOffsetSeconds(500L))
+        assertEquals("-1.2s", AudioLyricDelayCodec.formatOffsetSeconds(-1200L))
+        assertEquals("0.0s", AudioLyricDelayCodec.formatOffsetSeconds(0L))
+
+        val encoded = AudioLyricDelayCodec.encode(listOf("abc" to 800L, "def" to -1500L, "clamped" to 999_999L))
+        val decoded = AudioLyricDelayCodec.decode(encoded)
+        assertEquals(800L, decoded["abc"])
+        assertEquals(-1500L, decoded["def"])
+        assertEquals(AudioLyricDelayCodec.MAX_OFFSET_MS, decoded["clamped"])
+    }
+
+    // ==================== 圆屏 112° 表圈弧度验证 ====================
+
+    @Test
+    fun arcFraction_v3BezelAngles() {
+        // 圆心 (100, 100)，半径 90，正下方 (100, 190) 对应 270° → 比例 0.5
+        val mid = AudioUiSpec.arcFraction(100f, 190f, 100f, 100f, 90f, 24f, dragging = false)
+        assertNotNull(mid)
+        assertEquals(0.5f, mid!!, 0.02f)
+
+        // 圆心正上方 (100, 10) 对应 90° → 不在底部弧内
+        val top = AudioUiSpec.arcFraction(100f, 10f, 100f, 100f, 90f, 24f, dragging = false)
+        assertNull(top)
+    }
+}

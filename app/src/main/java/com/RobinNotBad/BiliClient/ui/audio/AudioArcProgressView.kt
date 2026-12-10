@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.ui.audio
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
@@ -13,150 +14,188 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * 圆屏听歌页专用的「贴表圈底部弧形进度条」。
+ * 圆屏手表贴表圈弧形进度条（底部 112° 对称弧，支持缓冲轨、A-B 复读黄色区间高亮与触控拖拽）。
  *
- * 几何与触控换算完全走纯函数 [AudioUiSpec]（215° → 325° 经过正下方 270°）：
- * - 不占用顶部表冠/时间区域，也不与左右翻页手势打架；
- * - 只有手指真正落在弧形触控带内才接管并禁止父级 ViewPager 拦截，其余空白区域照常横滑切屏；
- * - 拖动时弧线变粗并亮起拖动圆点，松手才触发真正 seek。
+ * 几何约定严格对齐 v3 设计稿：
+ * - 弧起止数学角：214° → 326°（对应 Canvas 角 146° 逆时针扫 -112° 经过正下方 90° 到 34°）；
+ * - 仅在弧形触控带内拦截事件，其余圆盘中央区域透传，不影响按钮点击与 ViewPager2 左右滑页。
  */
 class AudioArcProgressView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet? = null
-) : View(context, attrs) {
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
-    private var progressFraction = 0f
-    private var bufferFraction = 0f
-    private var dragging = false
+    var progress: Float = 0f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field != clamped) {
+                field = clamped
+                invalidate()
+            }
+        }
 
-    private var cx = 0f
-    private var cy = 0f
-    private var radius = 0f
-    private var touchBandPx = 0f
-    private var strokeNormalPx = 0f
-    private var strokeDragPx = 0f
-    private var thumbRadiusPx = 0f
+    var bufferedProgress: Float = 0f
+        set(value) {
+            val clamped = value.coerceIn(0f, 1f)
+            if (field != clamped) {
+                field = clamped
+                invalidate()
+            }
+        }
 
-    private val arcRect = RectF()
+    /** A-B 复读高亮区间 `[startFrac, endFrac]`；null 表示未启用。 */
+    var abRange: Pair<Float, Float>? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var accentColor: Int = Color.parseColor("#FFFB7299")
+        set(value) {
+            field = value
+            progressPaint.color = value
+            invalidate()
+        }
+
+    var onSeekPreview: ((Float) -> Unit)? = null
+    var onSeekCommit: ((Float) -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private val insetPx = AudioUiSpec.ARC_INSET_DP * density
+    private val touchBandPx = AudioUiSpec.ARC_TOUCH_BAND_DP * density
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0x38FFFFFF
+        strokeWidth = 3.5f * density
+        color = Color.argb(46, 255, 255, 255)
     }
+
     private val bufferPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0x55FFFFFF
+        strokeWidth = 3.5f * density
+        color = Color.argb(95, 255, 255, 255)
     }
-    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    private val abPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = 0xFFFB7299.toInt()
+        strokeWidth = 4.6f * density
+        color = Color.parseColor("#FFFFE082")
     }
+
+    private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 4.2f * density
+        color = accentColor
+    }
+
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFFFFFFF.toInt()
+        color = Color.WHITE
     }
 
-    private var onSeekListener: ((fraction: Float, finished: Boolean) -> Unit)? = null
-
-    fun setOnSeekListener(listener: (fraction: Float, finished: Boolean) -> Unit) {
-        onSeekListener = listener
+    private val thumbHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(85, 255, 255, 255)
     }
 
-    fun setAccentColor(color: Int) {
-        activePaint.color = color
-        invalidate()
-    }
-
-    fun setProgress(positionMs: Long, durationMs: Long, bufferedPercent: Int = 0) {
-        if (dragging) return
-        progressFraction = if (durationMs <= 0L) 0f else (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        bufferFraction = (bufferedPercent / 100f).coerceIn(0f, 1f)
-        invalidate()
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        val density = resources.displayMetrics.density
-        cx = w / 2f
-        cy = h / 2f
-        radius = (min(w, h) / 2f - AudioUiSpec.ARC_INSET_DP * density).coerceAtLeast(0f)
-        touchBandPx = AudioUiSpec.ARC_TOUCH_BAND_DP * density
-        strokeNormalPx = 3.2f * density
-        strokeDragPx = 5.5f * density
-        thumbRadiusPx = 5.5f * density
-    }
+    private val arcRect = RectF()
+    private var dragging = false
+    private var dragFraction = 0f
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (radius <= 0f) return
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val radius = (min(width, height) * 0.5f - insetPx).coerceAtLeast(8f)
         arcRect.set(cx - radius, cy - radius, cx + radius, cy + radius)
-        val sw = if (dragging) strokeDragPx else strokeNormalPx
-        trackPaint.strokeWidth = sw
-        bufferPaint.strokeWidth = sw
-        activePaint.strokeWidth = sw
 
-        // 数学角 215° 对应 Canvas 角 360 - 215 = 145°，逆时针扫 110° 即 Canvas 负扫角 -110°
-        val canvasStart = 360f - AudioUiSpec.ARC_START_DEGREE
-        val canvasSweep = -AudioUiSpec.ARC_SWEEP_DEGREE
+        // 数学角 214° → Canvas 角 146°；数学角逆时针 +112° → Canvas 顺时针 -112°
+        val canvasStart = 360f - AudioUiSpec.ARC_START_DEGREE // 146°
+        val canvasSweep = -AudioUiSpec.ARC_SWEEP_DEGREE       // -112°
 
+        // 1. 底轨
         canvas.drawArc(arcRect, canvasStart, canvasSweep, false, trackPaint)
-        if (bufferFraction > 0.005f) {
-            canvas.drawArc(arcRect, canvasStart, canvasSweep * bufferFraction, false, bufferPaint)
-        }
-        if (progressFraction > 0.001f) {
-            canvas.drawArc(arcRect, canvasStart, canvasSweep * progressFraction, false, activePaint)
+
+        // 2. 缓冲轨
+        if (bufferedProgress > 0.005f) {
+            canvas.drawArc(arcRect, canvasStart, canvasSweep * bufferedProgress, false, bufferPaint)
         }
 
-        // 画进度端圆点（拖动时加大）
-        val mathDeg = AudioUiSpec.ARC_START_DEGREE + AudioUiSpec.ARC_SWEEP_DEGREE * progressFraction
+        // 3. A-B 复读高亮段
+        val ab = abRange
+        if (ab != null) {
+            val startF = ab.first.coerceIn(0f, 1f)
+            val endF = ab.second.coerceIn(startF, 1f)
+            val segStart = canvasStart + canvasSweep * startF
+            val segSweep = canvasSweep * (endF - startF).coerceAtLeast(0.025f)
+            canvas.drawArc(arcRect, segStart, segSweep, false, abPaint)
+        }
+
+        // 4. 当前进度弧
+        val shown = if (dragging) dragFraction else progress
+        if (shown > 0.003f) {
+            canvas.drawArc(arcRect, canvasStart, canvasSweep * shown, false, progressPaint)
+        }
+
+        // 5. 滑块光晕 + 白色圆点
+        val mathDeg = AudioUiSpec.ARC_START_DEGREE + AudioUiSpec.ARC_SWEEP_DEGREE * shown
         val rad = Math.toRadians(mathDeg.toDouble())
         val tx = cx + (radius * cos(rad)).toFloat()
         val ty = cy - (radius * sin(rad)).toFloat()
-        val r = if (dragging) thumbRadiusPx else strokeNormalPx * 0.85f
-        canvas.drawCircle(tx, ty, r, thumbPaint)
+        val thumbR = (if (dragging) 5.2f else 3.6f) * density
+        if (dragging) {
+            canvas.drawCircle(tx, ty, thumbR * 1.9f, thumbHaloPaint)
+        }
+        canvas.drawCircle(tx, ty, thumbR, thumbPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isEnabled) return false
+        val cx = width * 0.5f
+        val cy = height * 0.5f
+        val radius = (min(width, height) * 0.5f - insetPx).coerceAtLeast(8f)
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val frac = AudioUiSpec.arcFraction(event.x, event.y, cx, cy, radius, touchBandPx, dragging = false)
-                    ?: return false
-                dragging = true
-                progressFraction = frac
-                parent?.requestDisallowInterceptTouchEvent(true)
-                invalidate()
-                onSeekListener?.invoke(frac, false)
-                return true
+                val f = AudioUiSpec.arcFraction(event.x, event.y, cx, cy, radius, touchBandPx, dragging = false)
+                if (f != null) {
+                    dragging = true
+                    dragFraction = f
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    onSeekPreview?.invoke(f)
+                    invalidate()
+                    return true
+                }
+                return false
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!dragging) return false
-                val frac = AudioUiSpec.arcFraction(event.x, event.y, cx, cy, radius, touchBandPx, dragging = true)
-                    ?: return true
-                progressFraction = frac
-                invalidate()
-                onSeekListener?.invoke(frac, false)
+                val f = AudioUiSpec.arcFraction(event.x, event.y, cx, cy, radius, touchBandPx, dragging = true)
+                if (f != null) {
+                    dragFraction = f
+                    onSeekPreview?.invoke(f)
+                    invalidate()
+                }
                 return true
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!dragging) return false
+                val committed = dragFraction
                 dragging = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
-                onSeekListener?.invoke(progressFraction, true)
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) return false
-                dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                invalidate()
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    onSeekCommit?.invoke(committed)
+                }
                 return true
             }
         }
-        return super.onTouchEvent(event)
+        return false
     }
 }

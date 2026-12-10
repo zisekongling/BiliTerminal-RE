@@ -326,7 +326,7 @@ class MenuActivity : BaseActivity() {
     private fun hiddenCandidates(enabledMenu: List<String>, loggedIn: Boolean): List<String> =
         MenuConfig.disabledFrom(enabledMenu).filter { key ->
             when (key) {
-                MenuConfig.EXIT -> true
+                MenuConfig.AUDIO, MenuConfig.EXIT -> true
                 MenuConfig.RESUME -> resumeIntent != null
                 "dynamic", "message", "myspace", MenuConfig.WATCH_LATER -> loggedIn && btnNames.containsKey(key)
                 else -> btnNames.containsKey(key)
@@ -375,17 +375,22 @@ class MenuActivity : BaseActivity() {
         return item
     }
 
-    /** 未读为 0 时这一项显示什么：「登录」「退出」「继续播放」是动作项，其余取 [btnNames]。 */
+    /** 未读为 0 时这一项显示什么：「登录」「听歌」「退出」「继续播放」是动作项，其余取 [btnNames]。 */
     private fun initialLabel(key: String): String = when (key) {
         "login" -> UiText.of("登录")
+        MenuConfig.AUDIO -> getString(R.string.menu_audio_player)
         MenuConfig.EXIT -> getString(R.string.btn_exit)
         MenuConfig.RESUME -> getString(R.string.player_queue_resume_last)
         else -> btnNames[key]?.first ?: key
     }
 
-    /** 点了一项：「退出」「继续播放」是动作，其余按菜单项跳页（[killAndJump]）。 */
+    /** 点了一项：「听歌」「退出」「继续播放」是动作，其余按菜单项跳页（[killAndJump]）。 */
     private fun onMenuClick(key: String) {
         when {
+            key == MenuConfig.AUDIO -> {
+                com.RobinNotBad.BiliClient.service.AudioPlayerService.openPlayerOrRestore(this)
+                finish()
+            }
             key == MenuConfig.EXIT -> exitAppCompletely()
             key == MenuConfig.RESUME -> {
                 resumeIntent?.let { startActivity(it) }
@@ -744,6 +749,7 @@ class MenuActivity : BaseActivity() {
         "dynamic" -> R.drawable.icon_menu_rss
         "message" -> R.drawable.icon_menu_message
         "local" -> R.drawable.icon_menu_folder
+        MenuConfig.AUDIO -> R.drawable.icon_menu_audio
         "settings" -> R.drawable.icon_menu_settings
         "timeline" -> R.drawable.icon_menu_clock
         MenuConfig.WATCH_LATER -> R.drawable.icon_menu_bookmark

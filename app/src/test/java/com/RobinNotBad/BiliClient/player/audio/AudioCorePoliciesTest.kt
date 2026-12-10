@@ -128,7 +128,7 @@ class AudioCorePoliciesTest {
         // 圆心附近不应误触发弧形进度
         assertNull(AudioUiSpec.arcFraction(100f, 100f, 100f, 100f, 90f, 24f, false))
 
-        assertTrue(AudioUiSpec.roundCoverSizeDp(200f, 200f) in 52f..96f)
+        assertTrue(AudioUiSpec.roundCoverSizeDp(200f, 200f) in 48f..64f)
         assertEquals("03:05", AudioUiSpec.formatTime(185_000L))
         assertEquals("1:01:01", AudioUiSpec.formatTime(3_661_000L))
     }
