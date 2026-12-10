@@ -4,6 +4,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
 import android.os.Bundle
+import androidx.recyclerview.widget.GridLayoutManager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -12,6 +13,9 @@ import com.RobinNotBad.BiliClient.api.FeedbackApi
 import com.RobinNotBad.BiliClient.api.RecommendApi
 import com.RobinNotBad.BiliClient.api.RecommendTasteApi
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
+import com.RobinNotBad.BiliClient.ui.appearance.VideoCardGrid
+import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -118,6 +122,10 @@ class RecommendActivity : RefreshMainActivity() {
 
         setPageName(UiText.of("推荐"))
 
+        // 「还原B站」档下本页是唯一的网格页（其余列表仍是横向卡）：列数按屏宽自适应，
+        // 顶部「回到上一批」卡片靠 spanSizeLookup 占满整行。其它档位这里什么都不做。
+        applyVideoCardGridStyle()
+
         recyclerView.setHasFixedSize(true)
 
         // 上一批的存档在首次刷新**之前**读：重启应用后第一次刷新就会把「存档里那一批」当成
@@ -127,6 +135,43 @@ class RecommendActivity : RefreshMainActivity() {
         // 教程（推荐页引导 + 主题说明）改由 BaseActivity 按 Tutorials 注册表集中触发
 
         refreshRecommend()
+    }
+
+    /**
+     * 按「还原B站」档把本页换成网格布局（26.12.10）。
+     *
+     * 只在 [CardStyle.isBili] 时动手：其它档位保持父类给的线性/横屏网格，与改动前完全一致。
+     * 单列（手表这类窄屏）时**不换管理器**——线性列表和单列网格的排版不差，少一层替换更稳。
+     *
+     * 注意 GridLayoutManager 是 LinearLayoutManager 的子类，父类滚动监听里
+     * `layoutManager as LinearLayoutManager` 的强转因此仍然安全。
+     */
+    private fun applyVideoCardGridStyle() {
+        if (!CardStyle.isBili()) return
+        val spanCount = VideoCardGrid.spanCount(screenWidthDp())
+        if (spanCount <= 1) return
+        val gridManager = CustomGridManager(this, spanCount)
+        gridManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int {
+                // 顶部「回到上一批」卡片横跨整行，其余每张卡占一格。
+                // 首屏刷新是异步的，查 span 时适配器可能还没建，此时按「没有顶部卡片」算。
+                val adapter = videoCardAdapter
+                return if (adapter != null && adapter.isTopRowPosition(position)) spanCount else 1
+            }
+        }
+        recyclerView.layoutManager = gridManager
+    }
+
+    /**
+     * 当前屏宽（dp）。
+     *
+     * 分屏/多窗口下 `screenWidthDp` 可能偏大，取不到（<= 0）时回落到实际像素 ÷ density。
+     */
+    private fun screenWidthDp(): Int {
+        val fromConfig = resources.configuration.screenWidthDp
+        if (fromConfig > 0) return fromConfig
+        val density = resources.displayMetrics.density
+        return if (density > 0) (resources.displayMetrics.widthPixels / density).toInt() else 0
     }
 
     // 26.10.04 批次 3（B5）：本页早已改用 notifyItemRangeRemoved/Inserted，
@@ -315,6 +360,9 @@ class RecommendActivity : RefreshMainActivity() {
                     if (firstRefresh) {
                         firstRefresh = false
                         videoCardAdapter = VideoCardAdapter(this, videoCardList!!)
+                        // 「还原B站」档的推荐页长「封面在上」的网格卡；其余档位这个标志为 false，
+                        // 保持各自那份布局（必须在 setAdapter 之前设，ViewHolder 创建时才读它）
+                        videoCardAdapter!!.gridCard = CardStyle.isBili()
                         // 长按菜单里的「减少推荐（不感兴趣）」：菜单只在回调非空时才显示该项，
                         // 所以本页必须注册（其它页面不注册就没有这一项）
                         videoCardAdapter!!.onReduceRecommend = { card -> reduceRecommend(card) }

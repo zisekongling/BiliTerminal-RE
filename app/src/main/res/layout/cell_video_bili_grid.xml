@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「还原B站」档的推荐页网格卡（26.12.10，照着手机端 B 站首页信息流做的）。
+     形态：16:9 封面满格宽 → 两行标题 → 作者行（播放量 + UP 名），作者行最右一个竖直三点。
+     三点和长按都弹同一个卡片菜单，接线在 adapter/video/VideoCardAdapter。
+
+     column 数由 RecommendActivity 决定（屏宽 >= 360dp 两列，否则单列），格子宽度由 GridLayoutManager 给，
+     所以这里横向 margin 用 space_xs：两列时中缝 = 2 * space_xs，单列时不至于贴边太紧。
+     外层仍是 MaterialCardView，底色与描边跟着主题走（与列表卡一致），不要在这里写死颜色。 -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardView"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/space_xs"
+    android:layout_marginVertical="@dimen/space_xs">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <!-- 封面固定 16:9、宽度吃满格子：行高不再由每张图自己的比例决定，避免滚动时高度抖动（同 cell_video_list 的教训） -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <ImageView
+                android:contentDescription="@null"
+                android:id="@+id/img_cover"
+                android:importantForAccessibility="no"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:scaleType="centerCrop"
+                android:src="@mipmap/placeholder"
+                app:layout_constraintDimensionRatio="16:9"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <!-- 时长角标：显示与否由 VideoCardHolder.showVideoCard 决定，holder 复用所以两支都要显式设置 -->
+            <TextView
+                android:id="@+id/text_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_cover_duration"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="3dp"
+                android:paddingVertical="1dp"
+                android:textColor="@android:color/white"
+                android:textSize="9sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="@id/img_cover"
+                app:layout_constraintEnd_toEndOf="@id/img_cover" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- 字号必须显式写：主题的 textViewStyle 带 android:textSize，会在解析时压过 textAppearance 自带的字号（PR #48） -->
+        <TextView
+            android:id="@+id/text_title"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="@string/text_cellsettingtitle_01"
+            android:textSize="@dimen/text_caption" />
+
+        <LinearLayout
+            android:id="@+id/extra_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:alpha="?attr/reBiliCardMetaAlpha"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/text_viewcount"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:drawableStartCompat="@drawable/icon_play_12"
+                android:singleLine="true"
+                android:text="@string/text_cellvideolist_01" />
+
+            <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+                android:id="@+id/text_upname"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                app:drawableStartCompat="@drawable/icon_person"
+                android:singleLine="true"
+                android:text="@string/text_celluplist_01" />
+
+            <!-- 竖直三点：点它开卡片菜单（与长按同一个），见 VideoCardAdapter.showCardMenu。
+                 24dp 是图标本身的大小，没有额外留白——格子本来就窄，再撑 touch_min 会把作者名挤没。 -->
+            <ImageView
+                android:id="@+id/btn_more"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@string/btn_menu_more"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/icon_vertical_more"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

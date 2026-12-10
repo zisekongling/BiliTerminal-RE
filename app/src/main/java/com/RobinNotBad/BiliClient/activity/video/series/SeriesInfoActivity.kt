@@ -24,10 +24,7 @@ import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.bumptech.glide.load.DecodeFormat
@@ -235,13 +232,14 @@ class SeriesInfoActivity : RefreshListActivity() {
                 // （稍后再看 / 收藏 / 缓存等），与订阅季详情、合集详情、视频列表用的是同一套；
                 // 点击改成宿主页的回调（记续播 + 照原样进详情页）。
                 holder.bindClick(videoCard, context, position, object : View.OnLongClickListener {
-                    override fun onLongClick(v: View): Boolean {
-                        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
-                        if (videoCard.type == "live" || OptionalFeatures.skipQuickCache(videoCard)) return false
-                        return VideoCardMenu.show(context, videoCard)
-                    }
+                    override fun onLongClick(v: View): Boolean =
+                        VideoCardMenu.availableFor(videoCard) && VideoCardMenu.show(context, videoCard)
                 })
                 holder.setCustomClickCallback { onCardClick(videoCard) }
+                // 右下角三点（26.12.10，「还原B站」布局才有）：与长按弹同一个菜单
+                holder.bindMoreButton(VideoCardMenu.availableFor(videoCard)) {
+                    VideoCardMenu.show(context, videoCard)
+                }
             } else if (holder is SeriesInfoHolder) {
                 val activity = context as SeriesInfoActivity
                 holder.name.text = activity.seriesName

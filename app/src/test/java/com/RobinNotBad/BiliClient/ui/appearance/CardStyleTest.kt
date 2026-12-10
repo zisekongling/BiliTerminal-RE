@@ -33,6 +33,17 @@ class CardStyleTest {
     fun knownValue_isKept() {
         assertEquals(CardStyle.BIG, CardStyle.normalize(CardStyle.BIG))
         assertEquals(CardStyle.COMPACT, CardStyle.normalize(CardStyle.COMPACT))
+        assertEquals(CardStyle.BILI, CardStyle.normalize(CardStyle.BILI))
+    }
+
+    @Test
+    fun isBili_onlyForBili() {
+        assertTrue(CardStyle.isBili(CardStyle.BILI))
+        assertFalse(CardStyle.isBili(CardStyle.COMPACT))
+        assertFalse(CardStyle.isBili(CardStyle.BIG))
+        // 「还原B站」是新增档、不是默认档：老用户存档不变，读到野值也不许落到这里
+        assertFalse(CardStyle.isBili("garbage"))
+        assertFalse(CardStyle.isBili())
     }
 
     @Test
@@ -53,6 +64,7 @@ class CardStyleTest {
     @Test
     fun valuesAndDisplayNames_matchOneToOne() {
         assertEquals(CardStyle.VALUES.size, CardStyle.DISPLAY_NAMES.size)
-        assertEquals(listOf(CardStyle.COMPACT, CardStyle.BIG), CardStyle.VALUES)
+        // 顺序即设置页里的显示顺序；「还原B站」排最后，默认档仍是第一项「紧凑」
+        assertEquals(listOf(CardStyle.COMPACT, CardStyle.BIG, CardStyle.BILI), CardStyle.VALUES)
     }
 }
