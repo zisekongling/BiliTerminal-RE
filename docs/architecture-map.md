@@ -860,6 +860,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
   与上游一致；`PlayerActivity` 没有 `launchMode`，所以 `onNewIntent` 里那句 `finish()` 是死代码，未改动。
   当前版本**没有 wakelock**（`WAKE_LOCK` 权限未声明、`IjkMediaPlayer.setWakeMode` 未调用），熄屏能否持续播放待真机确认。
 
+- **独立后台听歌服务（`service/AudioPlayerService.kt`，26.12.10 新增）**：与 `PlaybackService` 解耦，自持纯音频 `IjkMediaPlayer(vn=1)`，关闭 `AudioPlayerActivity` 后仍可在后台持续播放（`NOTIFICATION_ID = 1029`、`foregroundServiceType="mediaPlayback"`）。`MediaSession` 全部隔离在 `player/AudioMediaSession.kt`（Service 只持 `Any?`，守住 minSdk 19 不触发 D8/反射 `NoClassDefFoundError`）；音频焦点沿用 `AudioFocusPolicy` 并补上 `ACTION_AUDIO_BECOMING_NOISY` 拔耳机暂停；队列引擎 `player/audio/AudioPlaylistTree.kt` 原生承载虚拟合集两层目录树（根目录 ↔ 分P/合集子层），按列表独立断点走 `player/audio/AudioResumeStore.kt`（与视频 `PlaySessionStore` 隔离）；预缓存落 `cacheDir/audio_prefetch/`（默认 80MB LRU，由 `AudioPrefetchManager` 管理）；歌词走 `AudioLyricProvider`（本地离线字幕 → B 站 CC/AI 字幕 → 默认关闭的可选 HTTPS 网易云兜底，不新增明文域名白名单）。视频播放页 `PlayerActivity` 起播时会主动调 `AudioPlayerService.pauseIfPlaying()` 防止叠音；`IslandStatus.readPlaying()` 与 `TopbarIsland` 已接入播放状态与点击回跳。
+
 ### 7.6 更新日志页按版本分页（`activity/settings/UpdateHistoryActivity.kt`，26.09.25 新增）
 
 `res/values/strings.xml` 的 `R.array.update_log_current`（首行 = 当前版本）与 `R.array.update_history_log`

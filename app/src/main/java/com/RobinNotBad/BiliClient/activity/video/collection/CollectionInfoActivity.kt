@@ -27,6 +27,9 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
+import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -87,7 +90,7 @@ class CollectionInfoActivity : RefreshListActivity() {
                     finish()
                     return@onSuccess
                 }
-                sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { confirmDownloadAllAudio() })
+                sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { confirmDownloadAllAudio() }, { startListenCollection() })
                 val adapter: RecyclerView.Adapter<RecyclerView.ViewHolder> = sectionAdapter!!
 
                 loadedCollection = collection
@@ -175,6 +178,57 @@ class CollectionInfoActivity : RefreshListActivity() {
             collection.cards?.forEach { aids.add(it.aid) }
         }
         return aids
+    }
+
+    // ==================== 听合集（纯音频） ====================
+
+    private fun startListenCollection() {
+        val collection = loadedCollection ?: return
+        val tracks = ArrayList<AudioTrack>()
+        val sections = collection.sections
+        if (sections != null) {
+            for (sec in sections) {
+                for (ep in sec.episodes) {
+                    val arc = ep.arc
+                    tracks.add(
+                        AudioTrack(
+                            aid = ep.aid,
+                            bvid = arc.bvid ?: "",
+                            title = arc.title ?: "",
+                            cover = arc.cover ?: collection.cover ?: ""
+                        )
+                    )
+                }
+            }
+        } else {
+            collection.cards?.forEach { c ->
+                tracks.add(
+                    AudioTrack(
+                        aid = c.aid,
+                        bvid = c.bvid ?: "",
+                        title = c.title ?: "",
+                        artist = c.upName ?: "",
+                        cover = c.cover ?: collection.cover ?: ""
+                    )
+                )
+            }
+        }
+        if (tracks.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.collection_download_all_audio_empty))
+            return
+        }
+        val source = AudioPlaylistSource.collection(
+            seasonId = if (collection.id > 0) collection.id.toLong() else collection.title.hashCode().toLong(),
+            title = collection.title ?: getString(R.string.pagename_audio_player)
+        )
+        AudioPlayerService.startQueue(
+            context = this,
+            tracks = tracks,
+            startIndex = 0,
+            source = source,
+            tryResume = true,
+            openPlayerUi = true
+        )
     }
 
     // ==================== 下载全部（音频） ====================
@@ -386,7 +440,9 @@ class CollectionInfoActivity : RefreshListActivity() {
         /** 当前「上次看到」的那一集；每次绑定都重读，页面在前台时记录变了也能重画标记。 */
         private val resumeAidProvider: () -> Long,
         /** 信息卡里「下载全部（音频）」按钮的动作；为 null 时按钮不显示（本页适配器与订阅合集页共用同一份布局）。 */
-        private val onDownloadAllAudio: (() -> Unit)? = null
+        private val onDownloadAllAudio: (() -> Unit)? = null,
+        /** 信息卡里「听合集（纯音频）」按钮的动作；为 null 时按钮不显示。 */
+        private val onListenCollection: (() -> Unit)? = null
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private val data: List<Collection.Section> = collection.sections!!
@@ -523,6 +579,13 @@ class CollectionInfoActivity : RefreshListActivity() {
          * 这里再按回调有无兜一次，避免复用时露出一个点了没反应的按钮。
          */
         private fun bindDownloadAudio(holder: CollectionInfoHolder) {
+            val listenAction = onListenCollection
+            if (listenAction == null) {
+                holder.listenCollection.visibility = View.GONE
+            } else {
+                holder.listenCollection.visibility = View.VISIBLE
+                holder.listenCollection.setOnClickListener { listenAction() }
+            }
             val action = onDownloadAllAudio
             if (action == null) {
                 holder.downloadAudio.visibility = View.GONE
@@ -554,6 +617,7 @@ class CollectionInfoActivity : RefreshListActivity() {
             val desc: TextView = itemView.findViewById(R.id.desc)
             val playTimes: TextView = itemView.findViewById(R.id.playTimes)
             val cover: ImageView = itemView.findViewById(R.id.img_cover)
+            val listenCollection: TextView = itemView.findViewById(R.id.btn_listen_collection)
             val downloadAudio: TextView = itemView.findViewById(R.id.btn_download_audio)
         }
     }

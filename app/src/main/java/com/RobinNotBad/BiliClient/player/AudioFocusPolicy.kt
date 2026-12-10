@@ -86,4 +86,12 @@ object AudioFocusPolicy {
         isPlaying: Boolean,
         isFinishing: Boolean
     ): Boolean = !(backgroundPlaybackEnabled && isPlaying && !isFinishing)
+
+    /**
+     * 耳机拔出 / 蓝牙音频断开（`ACTION_AUDIO_BECOMING_NOISY`）时是否应当立刻暂停。
+     *
+     * 听歌模式下耳机断开必须立刻暂停防止公共场合突然外放；未在播放或已暂停时无需重复操作。
+     */
+    @JvmStatic
+    fun shouldPauseOnNoisy(isPlaying: Boolean): Boolean = isPlaying
 }

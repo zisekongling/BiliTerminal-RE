@@ -893,4 +893,23 @@ object SettingsKeys {
 
     /** Agent 模式下是否把日志与 HTTP trace 落盘（默认开）。落盘位置见 `Logu.getLogDir()`。 */
     const val DEV_LOG_FILE = "dev_log_file"
+
+    // ==================== 听歌模式（独立音频服务） ====================
+    /** 是否开启听歌智能预缓存（自动预取下一首并缓存已听音频），默认 true。 */
+    const val AUDIO_PREFETCH_ENABLE = "audio_prefetch_enable"
+
+    /** 听歌预缓存磁盘上限（字符串 MB，list_choose 用："40"/"80"/"160"/"300"，默认 "80"）。 */
+    const val AUDIO_PREFETCH_MAX_MB = "audio_prefetch_max_mb"
+
+    /** 是否启用网易云歌词兜底（仅当无 B 站 CC/AI 字幕时走 HTTPS 查询第三方歌词），默认 false。 */
+    const val AUDIO_LYRIC_NETEASE = "audio_lyric_netease_enable"
+
+    /** 是否按收藏夹/缓存夹/合集独立记住听歌断点续播，默认 true。 */
+    const val AUDIO_RESUME_ENABLE = "audio_resume_enable"
+
+    /** 听歌模式上次使用的队列播放模式（sequential/reverse/shuffle/repeat_one）。 */
+    const val AUDIO_PLAY_MODE = "audio_play_mode"
+
+    /** 听歌模式上次使用的播放倍速（float，默认 1.0f）。 */
+    const val AUDIO_PLAY_SPEED = "audio_play_speed"
 }

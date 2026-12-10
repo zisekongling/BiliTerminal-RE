@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/audio_main_round_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 贴表圈底部弧形进度条（仅在弧形触控带接管拖动，不干扰三屏横滑） -->
+    <com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
+        android:id="@+id/audio_round_arc"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 圆屏内接安全内容区 -->
+    <LinearLayout
+        android:id="@+id/audio_round_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="18dp">
+
+        <!-- 顶部：时间 + 队列计数/定时状态 + 三屏指示点 -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.RobinNotBad.BiliClient.ui.widget.TextClock
+                android:id="@+id/audio_round_clock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="HH:mm"
+                android:format24Hour="HH:mm"
+                android:textColor="#CCFFFFFF"
+                android:textSize="10sp" />
+
+            <TextView
+                android:id="@+id/audio_round_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_audio_pill"
+                android:maxLines="1"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="1dp"
+                android:textColor="#E6FFFFFF"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <!-- 唱片圆形封面（支持点击进入队列/切图） -->
+        <FrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp">
+
+            <ImageView
+                android:id="@+id/audio_round_cover"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:contentDescription="@string/audio_a11y_cover"
+                android:scaleType="centerCrop" />
+
+            <ProgressBar
+                android:id="@+id/audio_round_loading"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- 歌名跑马灯 + UP主/状态 -->
+        <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+            android:id="@+id/audio_round_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginTop="4dp"
+            android:ellipsize="marquee"
+            android:gravity="center"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:singleLine="true"
+            android:text="@string/pagename_audio_player"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/audio_round_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="#99FFFFFF"
+            android:textSize="10sp" />
+
+        <!-- 单行歌词预览（点一下直接切到右屏沉浸歌词） -->
+        <TextView
+            android:id="@+id/audio_round_lyric_preview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="#CCFFFFFF"
+            android:textSize="10sp" />
+
+        <!-- 主控区：模式 / 上一首 / 播放暂停 / 下一首 / 更多 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:baselineAligned="false"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/audio_round_btn_mode"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_audio_btn_subtle"
+                android:contentDescription="@string/audio_a11y_mode"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_player_more_loop" />
+
+            <ImageButton
+                android:id="@+id/audio_round_btn_prev"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_audio_btn_subtle"
+                android:contentDescription="@string/audio_a11y_prev"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_player_v2_prev" />
+
+            <ImageButton
+                android:id="@+id/audio_round_btn_play"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginHorizontal="8dp"
+                android:background="@drawable/bg_audio_play_circle"
+                android:contentDescription="@string/audio_a11y_play_pause"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_player_v2_play" />
+
+            <ImageButton
+                android:id="@+id/audio_round_btn_next"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_audio_btn_subtle"
+                android:contentDescription="@string/audio_a11y_next"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_player_v2_next" />
+
+            <ImageButton
+                android:id="@+id/audio_round_btn_more"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_audio_btn_subtle"
+                android:contentDescription="@string/audio_a11y_more"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_player_v2_more" />
+        </LinearLayout>
+
+        <!-- 底部时间简报 + 三屏提示 -->
+        <TextView
+            android:id="@+id/audio_round_time_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#B3FFFFFF"
+            android:textSize="9sp" />
+
+    </LinearLayout>
+</FrameLayout>

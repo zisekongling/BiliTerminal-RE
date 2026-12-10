@@ -67,6 +67,9 @@ import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.player.SilentPlayEntry
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
+import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -741,10 +744,24 @@ class VideoInfoFragment : BaseFragment() {
         // 「播放 | 静音播放」两颗按钮统一由 SilentPlayEntry 接线：静音按钮只在选定内置播放器时出现，
         // 选定外部播放器时收起，「播放」自然占满整行（GONE 的兄弟节点不参与 LinearLayout 权重分配）。
         SilentPlayEntry.bind(play, rootview.findViewById(R.id.mute_play)) { muted -> playClick(muted) }
+        rootview.findViewById<View?>(R.id.btn_listen_audio)?.setOnClickListener { listenCurrentVideo() }
         play.setOnLongClickListener {
             val ctx = context
-            if (ctx != null)
-                startActivity(Intent(ctx, SettingPlayerChooseActivity::class.java))
+            if (ctx != null) {
+                TerminalDialog.menu(
+                    ctx,
+                    videoInfo?.title ?: getString(R.string.pagename_audio_player),
+                    listOf(
+                        getString(R.string.audio_entry_listen_single),
+                        getString(R.string.audio_entry_choose_player)
+                    )
+                ) { which ->
+                    when (which) {
+                        0 -> listenCurrentVideo()
+                        1 -> startActivity(Intent(ctx, SettingPlayerChooseActivity::class.java))
+                    }
+                }.show()
+            }
             true
         }
 
@@ -1358,6 +1375,57 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         data.timeStamp = 0
+    }
+
+    /** 将当前视频（及其全部分P或所属合集）直接送入手表独立听歌模式。 */
+    private fun listenCurrentVideo() {
+        val ctx = context ?: return
+        val info = videoInfo ?: return
+        val artist = info.staff.firstOrNull()?.name ?: ""
+        val col = info.collection
+        val colItems = if (col != null) com.RobinNotBad.BiliClient.model.Collection.toPlaylist(col) else emptyList()
+        val hasCol = col != null && colItems.size > 1
+
+        val tracks: List<AudioTrack>
+        val source: AudioPlaylistSource
+        if (info.cids.size > 1) {
+            tracks = info.cids.indices.map { i ->
+                AudioTrack(
+                    aid = info.aid,
+                    cid = info.cids[i],
+                    bvid = info.bvid ?: "",
+                    title = info.pagenames.getOrElse(i) { "P${i + 1}" },
+                    artist = artist,
+                    cover = info.cover ?: "",
+                    durationSec = info.pageDurations?.getOrNull(i)?.toInt() ?: 0
+                )
+            }
+            source = AudioPlaylistSource.videoPages(info.aid, info.title ?: "")
+        } else {
+            val cid = info.cids.firstOrNull() ?: 0L
+            tracks = listOf(
+                AudioTrack(
+                    aid = info.aid,
+                    cid = cid,
+                    bvid = info.bvid ?: "",
+                    title = info.title ?: "",
+                    artist = artist,
+                    cover = info.cover ?: "",
+                    durationSec = info.pageDurations?.firstOrNull()?.toInt() ?: 0,
+                    enterableLabel = if (hasCol) getString(R.string.audio_enter_collection, col!!.title, colItems.size) else "",
+                    enterableKind = if (hasCol) AudioTrack.ENTERABLE_ONLINE_COLLECTION else AudioTrack.ENTERABLE_NONE
+                )
+            )
+            source = AudioPlaylistSource.single(info.aid, info.title ?: "")
+        }
+        AudioPlayerService.startQueue(
+            context = ctx,
+            tracks = tracks,
+            startIndex = 0,
+            source = source,
+            tryResume = info.cids.size > 1,
+            openPlayerUi = true
+        )
     }
 
     private fun downloadClick() {

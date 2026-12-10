@@ -112,6 +112,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.player.PlayerActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.player.AudioPlayerActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.article.OpusInfoActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.note.NoteActivity" android:exported="true" android:permission="android.permission.DUMP"
