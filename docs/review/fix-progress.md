@@ -18,6 +18,36 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 弹窗确认键去危险色、收藏夹单选回显、菜单标题不再截断并补迁 7 条文案（审查报告 D5 / D8 / D9 / D11 / D12 / D14 / D15，L0 已验）**：
+  - **背景**：审查报告指出七处不一致——① 非破坏性的确认弹窗也用了危险色（D5：安装字体 / 解除屏蔽 / 迁移到本应用）；② 约定文档没写清 menu / singleChoice / actionList / Sheet 的分工（D8）；③ 短视频收藏夹单选的 `checked` 写死 0，不回显（D9）；④ 弹窗输入那条注释与实际行为不符（D11）；⑤ 9 行用户可见文案在 strings.xml 与 `UiText` 映射里都查不到（D12）；⑥ 提示 / 列表弹窗标题字号写死 17sp（D14）；⑦ 缓存页与文件夹页的菜单标题硬截断 12 字（D15）。
+  - **改法**：
+    - D5：`FileBrowserActivity`（安装字体）、`SettingGroupActivity`（解除屏蔽）、`LocalListActivity`（迁移到本应用）三处 `TerminalDialog.confirm` 补 `confirmIsDanger = false`。
+    - D8：`docs/agents/dev-conventions.md` 弹窗节补一条「选哪种花色」，写明 menu / singleChoice / actionList / Sheet 的分工。
+    - D9：`ShortVideoNewUi.loadingFolderDialog` 的 `checked` 由 0 改为 `folders.indexOfFirst { it.mediaId == favouriteFolderId }`（找不到是 -1，`singleChoice` 内部会夹到合法范围）。
+    - D11：只改 `UserDynamicAdapter` 那句注释（确认键先关窗再回调、校验失败只弹 Toast）。
+    - D12：7 条文案迁进 `strings.xml`（`text_coin_dialog_one` / `text_coin_dialog_choose` / `text_player_volume_input_hint` / `msg_cache_migrating` / `text_sv_choose_folder` / `msg_sv_favourited_to` / `msg_sv_quality_not_loaded`），9 处调用改 `getString`。
+    - D14：`activity_dialog.xml` / `activity_list_dialog.xml` 标题 `17sp` → `@dimen/text_title`（窄屏 15sp / 宽屏 16sp）。
+    - D15：删掉 `LocalListActivity` / `LocalFolderListActivity` 的 `menuTitle()`（12 字硬截断），四处菜单标题直接传完整标题，长标题交给弹窗自带的跑马灯。
+  - **不改的地方**：`TerminalDialog` 自身；投币两句正文里的「点空白处取消」照原样迁（D19 另批处理）；`activity_confirm_dialog.xml` 的字号（`ConfirmDialogActivity` 无启动点，中-2 的 D17 会把整页删掉）；`PlayerActivity.kt` 里同一弹窗的「请输入 0~100 的数值」（不在报告列出的 9 行内，仍是 `UiText.of`）。
+  - **行为变化与已知局限**：
+    - D9 回显的是「本次会话里这条视频上一次收藏用的那个夹」（`favouriteFolderId` 在 `bind()` 时复位为 0），不是服务端回填的「这条视频当前所在收藏夹」——要后者得另查接口，超出本批；用收藏键取消收藏后旧值还在，再开选择框会预选刚被移出的那个夹。
+    - D15：关掉设置里的「弹窗标题跑马灯」开关时，长标题会多行显示（与其它弹窗一致，不再截断）。
+    - D5 的「迁移到本应用」搬完会删掉源目录（是搬不是删），按口径仍用普通色。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（本批改了布局与资源，直接读 `src/main/res/layout` 的那几个单测是未声明输入，不重跑会被 Gradle 判成无需执行）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `760882f0`）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DG。
+- **26.12.10 顶栏分享入口统一成文字按钮，消息三族形态补注，剧集卡左右间距对称（审查报告 V3 / V7 / V13，L0 已验）**：
+  - **背景**：审查报告 V7——顶栏动作按钮有两种形态：收藏夹等页的「分享」是文字按钮，直播页与专栏页是 `icon_share` 图标；`activity_simple_refresh` 的 btn_share 与 `activity_setting_player_ui` 的 btnFull 字号写死 12sp，不跟 `action_bar_text`。V13——剧集卡左右外边距 3dp / 7dp 不对称。V3——消息中心 / 私信会话 / 私信气泡三种条目形态不同，报告建议补注说明是刻意不同。
+  - **改法**：
+    - `activity_live_info.xml` / `activity_opus_info.xml` 的 `btn_share` 由 `ImageView` + `app:srcCompat="@drawable/icon_share"` 改成 `TextView`（`@string/share_entry`、`@dimen/action_bar_text`、`gravity=center` + `layout_centerVertical`），id、锚点、外边距、背景、可点属性与内边距全部保留。
+    - `activity_simple_refresh.xml` 的 btn_share、`activity_setting_player_ui.xml` 的 btnFull 的 `12sp` 改 `@dimen/action_bar_text`（窄屏 11sp / 宽屏 13sp）。
+    - `cell_episode_card.xml` 左右外边距 3dp / 7dp 改 5dp / 5dp。
+    - `cell_message.xml` / `cell_private_session.xml` / `cell_private_msg.xml` 各补一段注释，写明三族形态各自保留、不是漏改。
+  - **不改的地方**：`icon_share`（`cell_dynamic.xml` 仍在用）；`share_panel_title`（分享面板标题仍在用）；代码侧（四个调用点都是 `findViewById<View>`，无需改类型）；`fragment_media_info.xml` 里同名的 `btn_share`（番剧详情页自己的按钮，不属本族）；三种消息条目的形态本身。
+  - **行为变化与已知局限**：
+    - 直播页与专栏页顶栏的分享入口由图标变文字，按钮变宽，标题右边界自动收窄（两页标题是固定短文案，不会截断）。
+    - 竖直位置由「贴顶」改为「在顶栏里居中」，与收藏夹页运行时 `TopbarActions.anchorShare` 给 btn_share 加 `CENTER_VERTICAL` 的结果一致；圆屏下（时钟居中在上、标题另起一行）这颗按钮的落点需要看画面确认（见 L2）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（这批只改布局，直接读 `src/main/res/layout` 的那几个单测是未声明输入，不重跑会被 Gradle 判成无需执行）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `6bc64f3b`）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DG。
 - **26.12.10 未登录与凭证失效文案收敛到 ApiErrorText（审查报告 C2，L0 已验）**：
   - **背景**：审查报告 C2——「没登录 / 登录失效」在 13 个文件里有 9 种说法（「请先登录」「账号未登录」「没有登录or登录信息有误？」「登录信息过期，请重新登录！」「需要重新登录」「未登录，无法追番」「请先登录再发弹幕」「你还木有登录哦！」…），另有 14 处直接硬编码统一句；`api/ApiErrorText.kt` 早就有 `loginRequired()`（「还没有登录喵~」）与 `tokenExpired()`（「登录凭证已失效，请重新登录」）两个纯函数。用户定的口径：全统一成「还没有登录喵~」一类，删掉「木有 / 哦」；带后果信息的句子保留后果。
   - **改法**：
