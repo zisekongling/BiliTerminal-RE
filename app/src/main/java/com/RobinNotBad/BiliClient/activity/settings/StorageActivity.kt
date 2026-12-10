@@ -141,7 +141,8 @@ class StorageActivity : BaseActivity() {
         TerminalDialog.confirm(
             this,
             getString(R.string.storage_confirm_title),
-            getString(R.string.storage_confirm_images)
+            getString(R.string.storage_confirm_images),
+            confirmText = getString(R.string.storage_confirm_images_btn)
         ) { clearImages() }.show()
     }
 
@@ -162,7 +163,8 @@ class StorageActivity : BaseActivity() {
         TerminalDialog.confirm(
             this,
             getString(R.string.storage_confirm_title),
-            getString(R.string.storage_confirm_temp)
+            getString(R.string.storage_confirm_temp),
+            confirmText = getString(R.string.storage_confirm_temp_btn)
         ) { clearTemp() }.show()
     }
 
@@ -183,7 +185,8 @@ class StorageActivity : BaseActivity() {
         TerminalDialog.confirm(
             this,
             getString(R.string.storage_confirm_title),
-            getString(R.string.storage_confirm_apk)
+            getString(R.string.storage_confirm_apk),
+            confirmText = getString(R.string.storage_confirm_apk_btn)
         ) { deleteApk() }.show()
     }
 

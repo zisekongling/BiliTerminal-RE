@@ -380,6 +380,7 @@ class FeedbackActivity : BaseActivity() {
             this,
             getString(R.string.msg_feedback_image_remove_title),
             getString(R.string.msg_feedback_image_remove_body),
+            confirmText = getString(R.string.btn_feedback_image_remove),
             onConfirm = {
                 if (index < pickedImages.size) {
                     pickedImages.removeAt(index)

@@ -1025,7 +1025,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
             context = this,
             title = UiText.of("取消收藏"),
             message = UiText.fmt("确定把《%1\$s》从收藏夹里去掉吗？", card.title),
-            confirmText = UiText.of("确定")
+            confirmText = UiText.of("取消收藏")
         ) {
             CenterThreadPool.run {
                 try {

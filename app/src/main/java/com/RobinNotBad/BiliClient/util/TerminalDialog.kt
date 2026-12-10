@@ -632,6 +632,9 @@ object TerminalDialog {
      * @param maxLength 0 表示不限
      * @param digitsOnly 只允许输入数字（内测码等纯数字输入用）；会同时换数字键盘并过滤粘贴内容
      * @param allowEmpty 为 true 时空内容也回调并关窗（缓存搜索「留空确认 = 清除」用，26.12.10）；默认 false
+     * @param validate 校验钩子（界面一致性审查 D10）：返回 null = 通过，照常关窗并回调；返回一句错误文案 =
+     *   **不关窗、不动输入框**，只把它显示在输入框下面那行只读错误提示里。默认 null = 不校验，
+     *   现有调用点（尾随 lambda / `onConfirm =`）不受影响
      * @param onConfirm 回调拿到的是**已 trim 过**的内容；内容为空时既不回调也不关窗（[allowEmpty] 为 true 时照常回调）
      */
     fun input(
@@ -645,10 +648,14 @@ object TerminalDialog {
         cancelText: String = UiText.of("取消"),
         // 放在末尾：前面的参数已有按位置传的调用方，不能插队
         allowEmpty: Boolean = false,
+        // 同理：校验钩子也排在 onConfirm 之前（onConfirm 永远是最后一个参数，尾随 lambda 才不会错位）
+        validate: ((String) -> String?)? = null,
         onConfirm: (String) -> Unit
     ): AlertDialog {
         val sheet = Sheet(context, title)
         val edit = sheet.addInput(hint, initialText, maxLength)
+        // 校验失败时显示错误的那一行；没给校验钩子就不建（不加行 = 不占高度预算）
+        val errorRow: Row? = if (validate == null) null else sheet.addErrorRow()
 
         if (digitsOnly) {
             // 数字键盘只能挡住软键盘，粘贴/外接键盘照样能进非数字字符，所以要再加一层 InputFilter。
@@ -675,6 +682,13 @@ object TerminalDialog {
             // 空内容默认不关窗也不回调：用户多半是手滑点了发送，把输入框一起关掉就得重打一遍
             // （allowEmpty 的调用方自己把「空」当有效输入，例如缓存搜索的「留空 = 清除」）
             if (text.isEmpty() && !allowEmpty) return@addButton
+            val error = validate?.invoke(text)
+            if (error != null) {
+                // 校验失败：不关窗、不清输入框，只把错误写进那一行并重排一次
+                // （错误行从 GONE 变可见，滚动区自然高度变了，面板高度要跟着重算）
+                errorRow?.let { sheet.showError(it, error) }
+                return@addButton
+            }
             sheet.dialog.dismiss()
             onConfirm(text)
         }
@@ -1219,6 +1233,30 @@ object TerminalDialog {
             row.root.isClickable = false
             row.root.isFocusable = false
             row.root.background = null
+        }
+
+        /**
+         * 加一行**只读的错误提示**（[TerminalDialog.input] 的校验钩子用），初始 GONE，不占高度预算。
+         *
+         * 外观跟 [addMessage] 一样是说明文字（不可点、无按压反馈、可折行），只是换成危险色。
+         */
+        internal fun addErrorRow(): Row {
+            val row = addItem("", danger = true, onClick = {})
+            row.text.maxLines = Int.MAX_VALUE
+            makeReadOnly(row)
+            row.root.background = null
+            row.root.visibility = View.GONE
+            return row
+        }
+
+        /**
+         * 显示 [addErrorRow] 那一行并重排一次：错误行从 GONE 变可见，滚动区自然高度变了，
+         * 面板高度要跟着重算（见 [prepareLayout]）。
+         */
+        internal fun showError(row: Row, message: CharSequence) {
+            row.text.text = message
+            row.root.visibility = View.VISIBLE
+            prepareLayout()
         }
 
         /**

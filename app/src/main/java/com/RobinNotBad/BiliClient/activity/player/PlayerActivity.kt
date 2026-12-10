@@ -4259,14 +4259,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             hint = getString(R.string.player_speed_custom_hint),
             initialText = initialText,
             digitsOnly = false,
-            confirmText = getString(R.string.player_speed_custom_confirm)
-        ) { text ->
-            val parsed = PlayerSpeedPolicy.parse(text)
-            if (parsed == null) {
-                MsgUtil.showMsg(UiText.of(getString(R.string.player_speed_custom_invalid)))
-                showSpeedInputDialog(text.trim())
-                return@input
+            confirmText = getString(R.string.player_speed_custom_confirm),
+            // 解析失败不关窗、不丢已输入的文本：只把错误写进输入框下面那行（界面一致性审查 D10）
+            validate = { text ->
+                if (PlayerSpeedPolicy.parse(text) == null) getString(R.string.player_speed_custom_invalid) else null
             }
+        ) { text ->
+            val parsed = PlayerSpeedPolicy.parse(text) ?: return@input
             val speed = PlayerSpeedPolicy.clamp(parsed)
             if (abs(speed - parsed) > 0.001f) {
                 MsgUtil.showMsg(getString(R.string.player_speed_custom_clamped, PlayerSpeedPolicy.label(speed)))
@@ -6656,13 +6655,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             maxLength = 3,
             digitsOnly = true,
             confirmText = UiText.of("确定"),
-            cancelText = UiText.of("取消")
-        ) { text ->
-            val percent = text.toIntOrNull()
-            if (percent == null) {
-                MsgUtil.showMsg(UiText.of("请输入 0~100 的数值"))
-                return@input
+            cancelText = UiText.of("取消"),
+            // 解析失败不关窗、不丢已输入的文本（界面一致性审查 D10）
+            validate = { text ->
+                if (text.toIntOrNull() == null) UiText.of("请输入 0~100 的数值") else null
             }
+        ) { text ->
+            val percent = text.toIntOrNull() ?: return@input
             // 用户亲手写的数：静音起播的 0% 从此作废，按他的意思落盘
             restoreMutedSystemVolume(dropOnFailure = true)
             volumeTouchedByUser = true
@@ -6670,7 +6669,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             applyVolumeGain()
             persistVolumeGain()
             syncVolumePanel()
-        }
+        }.show()
     }
 
     /**

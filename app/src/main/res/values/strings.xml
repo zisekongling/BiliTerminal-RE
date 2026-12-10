@@ -1063,6 +1063,7 @@
     <string name="msg_feedback_image_limit">最多只能带 %1$d 张截图</string>
     <string name="msg_feedback_image_remove_title">移除这张截图？</string>
     <string name="msg_feedback_image_remove_body">移除后要重新挑一次。</string>
+    <string name="btn_feedback_image_remove">移除</string>
     <string name="feedback_image_uploading">正在上传截图 %1$d/%2$d…</string>
     <string name="feedback_image_unreadable">这张截图读不出来，换一张试试</string>
     <string name="feedback_image_fail">截图上传失败：%1$s</string>
@@ -2462,6 +2463,7 @@
          菜单一项一档，方向写进文案里，点同一项切方向。 -->
     <string name="btn_cache_drag">拖动</string>
     <string name="text_cache_sort_menu_title">排序方式</string>
+    <string name="text_cache_move_to_folder_title">移动到文件夹（当前：%1$s）</string>
     <string name="text_cache_sort_manual">手动顺序</string>
     <string name="text_cache_sort_name_asc">名字 A→Z</string>
     <string name="text_cache_sort_name_desc">名字 Z→A</string>

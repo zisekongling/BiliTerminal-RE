@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.ListDialogActivity
 import com.RobinNotBad.BiliClient.activity.video.QualityChooserActivity
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
@@ -162,19 +161,6 @@ open class LocalListActivity : InstanceActivity() {
      * 免得每次退回都把整表重绑一遍封面（那正是本反馈里「退出时卡住」的观感来源）。
      */
     private var folderPageDirty = false
-
-    // 对话框回调存储
-    private var pendingListCallback: ((Int) -> Unit)? = null
-
-    // Activity 结果启动器
-    private val listLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val cb = pendingListCallback
-        pendingListCallback = null
-        if (result.resultCode == RESULT_OK) {
-            val pos = result.data?.getIntExtra("selected_position", -1) ?: -1
-            cb?.invoke(pos)
-        }
-    }
 
     /**
      * 打开文件夹页；它带着 [RESULT_OK] 回来才说明里面删过 / 移走过视频，缓存页才需要重扫。
@@ -1068,19 +1054,28 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     /**
-     * 底部「排序」：弹字段菜单（26.12.03 反馈 #385）。
+     * 底部「排序」：弹字段单选（26.12.03 反馈 #385）。
      *
      * 一项一档，方向直接写进文案（「名字 A→Z」），手表上比另挂一个 ↑↓ 标记好读；
      * 点当前档位 = 切方向，点别的档位 = 换过去并回到该字段的默认方向（见 [CacheSortOrder.pick]）。
      * 排序是「看的顺序」，所以不额外进多选 / 拖动那种模式。
+     *
+     * 用 [TerminalDialog.singleChoice] 而不是 [TerminalDialog.menu]：当前档位要有选中态（主色 + 加粗 + ✓），
+     * 跟其余页面的「选排序」一致；singleChoice 不自动关窗，选完在这里自己 dismiss。
      */
     private fun showSortMenu() {
         val fields = sortMenuFields()
         val items = fields.map { sortMenuItemText(cacheSortSpec, it) }
         // TerminalDialog 的工厂方法只 create 不 show：漏掉 .show() 就是「点了完全没反应」，
         // 26.12.03 反馈 #385 那版正是这样（76c33299 引入，本函数补回）。
-        TerminalDialog.menu(this, getString(R.string.text_cache_sort_menu_title), items) { which ->
-            val field = fields.getOrNull(which) ?: return@menu
+        TerminalDialog.singleChoice(
+            context = this,
+            title = getString(R.string.text_cache_sort_menu_title),
+            items = items,
+            checked = fields.indexOf(cacheSortSpec.field)
+        ) { sheet, which ->
+            val field = fields.getOrNull(which) ?: return@singleChoice
+            sheet.dialog.dismiss()
             applyCacheSort(CacheSortOrder.pick(cacheSortSpec, field))
         }.show()
     }
@@ -1971,8 +1966,14 @@ open class LocalListActivity : InstanceActivity() {
                 val folderNames = folders.map {
                     UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
                 }
-                showListDialog(UiText.of("移动到文件夹"), folderNames) { which ->
-                    val target = folders.getOrNull(which) ?: return@showListDialog
+                // menu 没有选中态，当前所在位置写进标题：这两个入口只在顶层触发，
+                // 顶层只列未分类条目（见 CacheListAdapter 的 scopeIndices），所以「未分类视频」是实情。
+                TerminalDialog.menu(
+                    this,
+                    getString(R.string.text_cache_move_to_folder_title, UiText.of("未分类视频")),
+                    folderNames
+                ) { which ->
+                    val target = folders.getOrNull(which) ?: return@menu
                     cacheTasks.execute {
                         if (FolderManager.addVideoToFolder(title, target.name)) {
                             CacheChangeSignal.markChanged()
@@ -1984,7 +1985,7 @@ open class LocalListActivity : InstanceActivity() {
                             }
                         }
                     }
-                }
+                }.show()
             }
         }
     }
@@ -2535,8 +2536,13 @@ open class LocalListActivity : InstanceActivity() {
                 val folderNames = folders.map {
                     UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
                 }
-                showListDialog(UiText.of("移动到文件夹"), folderNames) { which ->
-                    val target = folders.getOrNull(which) ?: return@showListDialog
+                // 同单条：menu 无选中态，当前所在位置（未分类）写进标题。
+                TerminalDialog.menu(
+                    this,
+                    getString(R.string.text_cache_move_to_folder_title, UiText.of("未分类视频")),
+                    folderNames
+                ) { which ->
+                    val target = folders.getOrNull(which) ?: return@menu
                     cacheTasks.execute {
                         for (title in titles) FolderManager.addVideoToFolder(title, target.name)
                         CacheChangeSignal.markChanged()
@@ -2548,7 +2554,7 @@ open class LocalListActivity : InstanceActivity() {
                             MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
                         }
                     }
-                }
+                }.show()
             }
         }
     }
@@ -2722,15 +2728,5 @@ open class LocalListActivity : InstanceActivity() {
             cachePageRef?.get()?.takeIf { !it.isDestroyed }?.let { BiliTerminal.setInstance(it) }
         }
         super.onDestroy()
-    }
-
-    // ===================== 对话框辅助方法 =====================
-
-    private fun showListDialog(title: String, items: List<String>, onSelect: (Int) -> Unit) {
-        pendingListCallback = onSelect
-        val intent = Intent(this, ListDialogActivity::class.java)
-            .putExtra("title", title)
-            .putStringArrayListExtra("items", ArrayList(items))
-        listLauncher.launch(intent)
     }
 }
