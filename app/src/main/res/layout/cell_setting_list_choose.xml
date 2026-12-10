@@ -18,7 +18,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/text_cellsettinglistchoose_01"
-            android:textSize="14sp" />
+            android:textSize="?attr/reBiliTextSizeCardTitle" />
 
         <TextView
             android:id="@+id/setting_list_choose_value"
@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/uitext_settingsadapter_001"
-            android:textSize="12sp" />
+            android:textSize="?attr/reBiliTextSizeCardCaption" />
 
         <TextView
             android:id="@+id/setting_list_choose_desc"
@@ -37,7 +37,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:text="@string/text_activityliveinfo_01"
-            android:textSize="12sp" />
+            android:textSize="?attr/reBiliTextSizeCardCaption" />
 
     </LinearLayout>
 
