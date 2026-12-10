@@ -18,6 +18,55 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 设置搜索补录漏收开关与播放器界面页，下载失败提示归位通知开关，选择播放器页写明长按入口（审查报告 S3 / S4 / S5 / S7 / S8 / S10 / S15，L0 已验）**：
+  - **背景**：审查报告指出设置搜索与设置页七处不一致——① S3：索引里「低电量提醒」「低电量阈值」两条的说明都写成「新消息通知」的说明资源 `settingtext_settingsindex_042`（「发现新消息时在通知栏提醒」），页内用的却是各自的 `desc_battery_low` / `desc_battery_low_threshold`；② S4：「下载失败提示」（报告里还是旧名「缓存失败提示」）被排在「低电量」小标题下面，成了该段的第三行；③ S5：搜索设置页的「重置」只改界面状态，排序立即落盘，四个分类开关要等 `onDestroy` 里的 `save()`；④ S7：「播放器界面（实验性）」整页的设置项在搜索索引里一条都没有，同族的终端播放器页 68 项却逐条收录；⑤ S8：8 个开关页内有入口、索引里没有；⑥ S10：用户可见的项名还是字面量（报告按位置计 6 处、共 8 个字面量），既没进 `strings.xml` 也不在 `SettingText.MAP` 里，索引只能跟着用同一字面量当匹配键，改一处忘另一处就搜不到；⑦ S15：终端播放器设置只能长按「内置播放器」卡片进入，卡片上没有提示。用户已定方向：S4 归位到「通知开关」段末尾（不加新小标题）；S7 逐条补进搜索索引，与终端播放器页一致。
+  - **改法**：
+    - S3：`SettingsIndex` 两条低电量 Entry 的说明改用 `desc_battery_low` / `desc_battery_low_threshold`（与设置页同源）。
+    - S4：`SettingGroupActivity.buildNotifyGroup()` 把「下载失败提示」这一行从「低电量」组末尾挪到「追番更新提醒」之后（通知开关段末尾），不加小标题；项名改读 `setting_download_fail_notify_name`。
+    - S5：`SettingSearchActivity.resetToDefault()` 末尾直接调 `save()`。
+    - S7：`SettingsIndex` 给「播放器界面（实验性）」页加 `addLeafItems(...)`——注册表里的全部按钮名（`PlayerButtons.ALL` 的 `nameRes`，27 个；选择器卡片里每按钮一行，槽位行标题也是按钮名）、五个画面元素行（标题栏 / 进度条 / 在线人数 / 播放手势 / 播放与暂停）、「＋ 添加按钮 / 分组」与「恢复默认布局」；分区名（左列 / 右列 / 中间暂停键 / 画面元素 / 一组按钮 / 收纳格 / 更多）补进页级 keywords。
+    - S8：补 8 条索引——私信名字跑马灯（功能开关段）、玩具页禁用右划返回（通用偏好页）、下载失败提示（通知组）、终端播放器页 5 项（进度条阻尼微调、短视频音量调系统音量、合集：循环播放、合集：自动连播、缩放到头震动提示）。
+    - S10：8 个字面量项名补进 `strings.xml`（`setting_battery_low_group_title` 低电量、`setting_download_fail_notify_name` 下载失败提示、`setting_player_texture_linear_filter_name` 纹理线性过滤、`setting_dev_logv_name` / `setting_dev_logd_name` / `setting_dev_logi_name` 允许Logu.v / d / i、`setting_search_history_name` 搜索历史、`setting_ui_rotatory_compat_name` 表冠兼容模式），设置页、索引与 `SettingText.MAP` 三处共用同一份资源（值与原字面量逐字相同，按名高亮不受影响）。
+    - S15：`activity_setting_player_choose.xml` 里「内置播放器」卡片的副标题改用新文案 `text_activitysettingplayerchoose_07`（「长按进入终端播放器设置 | 支持互动视频、直播弹幕等特色功能」，提示语放前面）——副标题是单行 11sp 跑马灯，原文案把提示放在末尾，手表上看不到；`SettingPlayerChooseActivity` 保持原样（不再需要运行时覆盖）。
+  - **不改的地方**：「播放器界面」页不读 `"highlight"` extra（点搜索结果只把页面打开，不滚到具体那一行）；该页的动态行名与动作行没逐条收（空槽位的槽位 key、「更多」「分组 N 个按钮」这类状态行、「设置：%1$s」成员行、卡片编辑动作行、与别页同名的「选择播放器」行、顶栏「完整设置」）；「视频可缩放」「缩放时可移动」两个开关在终端播放器页与播放器界面页的「播放手势」元素卡片里都有入口，但搜索索引从未收录（报告没提，不在 256 条内），本批未动、是否补录待定；`text_activitysettingplayerchoose_05`（旧副标题文案）保留不动；`SettingText.MAP` 里其它既有映射不动；S4 不新增「下载通知」小标题（用户定）。
+  - **行为变化与已知局限**：
+    - S4：「下载失败提示」在设置页里从「低电量」段挪到「通知开关」段末尾，位置变了、开关本身不变。
+    - S5：点「重置」后四个分类开关立即落盘（之前要等离开页面）。
+    - S7：搜「播放器界面」下的按钮名与七个固定行能搜到，点进去只开页、不定位到行；动态行名仍搜不到。
+    - S10：项名从字面量改成资源后，设置页、索引、关键词映射三处共用一份，改文案不会再漏改一处。
+    - S15：副标题开头就是「长按进入终端播放器设置」，整句较长、后半句靠跑马灯滚动显示。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`（含 `78751a76`）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源与布局）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DL（DL1–DL6）。
+
+- **26.12.10 投票详情补加载态与失败重试，合集 / 系列详情补齐长按与续播定位，文章点赞挂整格并补风控特判（审查报告 E17 / E19 / E20 / E21 / E24，L0 已验）**：
+  - **背景**：审查报告指出五处不一致——① E17：投票详情没有加载态也没有空态，三种失败（返回 null / IOException / JSONException）与 voteId 无效都提示后 `finish()`，用户只看到页面直接退出，分不清是加载失败还是本来就没有内容；② E19：合集详情页与系列详情页的卡片只绑点击、没有长按菜单，订阅季详情页有；③ E20：合集详情页实际走的 `SectionAdapter` 信息卡没有长按复制与简介链接，带这两个能力的 `CardAdapter` 是死代码（`sections` 永远非 null，公开侧永远走不到它）；④ E21：系列详情页没有「上次看到」标记与自动定位，合集页与订阅季页都有，需要第三套 key 空间；⑤ E24：文章详情的点赞挂在图标按钮上、失败只有通用提示，视频详情挂在整格并有 `-403` / `65006` 两个特判。用户已定方向：E20 把两个能力补到 `SectionAdapter`，并删掉死代码 `CardAdapter`。
+  - **改法**：
+    - E17：`activity_vote_info.xml` 加 `loading`（`@mipmap/loading_2233`）与 `vote_empty`（`@string/text_load_failed_retry`，「加载失败 / 点我重试」两行）两个默认隐藏的控件；`VoteInfoActivity` 删掉 voteId 无效的提示 + `finish()`，请求前隐藏卡片、显示加载图，三种失败都改调 `showLoadFailed()`（停在页面显示空态，点一下整块重新 `loadVoteInfo()`），成功后 `AnimationUtils.crossFade(loadingView, voteCard)`。
+    - E19：`CollectionInfoActivity` 的 `SectionAdapter` 与 `SeriesInfoActivity` 的适配器都改走 `VideoCardHolder.bindClick(videoCard, context, position, longPress)`（默认点击进详情页，传了长按监听才装 600ms 长按）；长按菜单回落 `VideoCardMenu.show`，`CACHE_QUICK_MODE` 关、`type == "live"` 或 `OptionalFeatures.skipQuickCache` 为真时不出菜单。
+    - E20：`SectionAdapter` 的信息卡补 `StringUtil.setCopy(holder.name, holder.desc)` / `StringUtil.setLink(holder.desc)`；删掉死代码 `CardAdapter`（连同 `cardAdapter` 字段与 `findCardPosition` 分支）。
+    - E21：`CollectionResumeStore` 加第三套 key 空间 `series_resume_v1_`（`keyForSeries(type, mid, seriesId)` 只认 `series` / `season`，mid ≤ 0 或 sid ≤ 0 返回空串；`saveSeries` / `readSeries`）；`SeriesInfoActivity` 加 `resolveResumeAid`（走 `CollectionResumePolicy.resolveTargetAid`，本地记录与成员列表不匹配时回退到不定位）、`scrollToResumePosition()`、`onResume()` 重定位，卡片标题用 `ResumeMark.withTitle` 打「上次看到」标记，点卡片时 `saveSeries` 记下 aid。
+    - E24：`OpusContentAdapter` 的点赞图标关掉自身点击（`isClickable = false` / `isFocusable = false`），点击改挂整格 `layout_like`；失败分支补 `-403` → `uitext_videoinfofragment_019`（当前请求触发B站风控）、`65006` → `uitext_videoinfofragment_017`（已经点赞过了喵~），后者同时把图标置成已点赞态。
+  - **不改的地方**：`VideoCardHolder.bindClick` 的默认点击路由不变（仍按 `type` 分派）；`CollectionResumeStore` 原有的合集与订阅季两套 key 不动；视频详情的点赞不动；文章详情的收藏 / 投币不在本批（E5 另议）；`cell_collection_info` 布局不动。
+  - **行为变化与已知局限**：
+    - E17：无效 voteId 也会发一次请求（接口返回 null → 空态），不再提示「投票ID无效」后直接退出；加载中有加载图，失败后空态可点重试。
+    - E19：合集 / 系列详情页的卡片长按约 0.6 秒出快捷菜单（与订阅季页一致）；直播卡不出菜单。
+    - E20：合集详情页的合集名 / 简介长按可复制，简介里的链接可点。
+    - E21：系列详情页记住上次点开的那一集并自动滚过去；那条已不在成员列表里（被删 / 换季）时不定位、停在列表顶部；系列与合集共用 `CollectionResumePolicy`，key 前缀不同不会串。
+    - E24：文章点赞的热区从图标扩到整格；已点赞再点会提示「已经点赞过了喵~」并把图标置为已点赞（与视频详情一致）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`（含 `2956caaf`）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了布局）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DM（DM1–DM4）。
+
+- **26.12.10 删除已无调用点的 ListDialogActivity 及其布局（审查报告 D6 收尾，L0 已验）**：
+  - **背景**：D6 把缓存页单条与批量两处「移动到文件夹」迁到 `TerminalDialog.menu` 之后，`ListDialogActivity` 已没有任何代码调用点（中-3 条目里记为「待用户定」）。用户已定：像 D17 删 `ConfirmDialogActivity` 那样删掉类、布局与两处清单注册。
+  - **改法**：
+    - 删 `activity/ListDialogActivity.kt`（43 行）与 `res/layout/activity_list_dialog.xml`（42 行）。
+    - 删 `app/src/main/AndroidManifest.xml` 与 `app/src/debug/AndroidManifest.xml` 里它的注册（debug 那条带 `exported="true"` + `android.permission.DUMP`，删掉后调试包的导出组件再少一个）。
+    - `docs/architecture-map.md` §8.4 的对话框 Activity 表格去掉这一行，并在下一句里写明它也已删除（调用点已迁到 `TerminalDialog.menu` / `singleChoice`）。
+  - **不改的地方**：`DialogActivity` 保留（仍有调用点）；`strings.xml` 不动；`docs/review/*` 里提到它的历史记录不动。
+  - **行为变化**：无（公开侧与 `private/` 都没有引用）。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（删了布局文件）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：纯删除，没有新画面；回归项并进 `docs/review/l2-pending.md` §DL 的 DL6（缓存页两处「移动到文件夹」仍是底部菜单）。
+
 - **26.12.10 缓存移动改菜单、排序改单选、输入弹窗补校验、破坏性确认键改动词（审查报告 D6 / D7 / D10 / D13，L0 已验）**：
   - **背景**：审查报告指出四处不一致——① D6：「选一个目标」有四种弹窗形态，缓存页「移动到文件夹」走整页 `ListDialogActivity`（系统默认行），收藏夹 / 关注列表用 `TerminalDialog.menu`；② D7：「排序选择」有三种形态，缓存页排序用 `menu` 且靠二次点击切方向，其余页面用 `singleChoice` / `singleGroupChoice`；③ D10：输入校验失败后的收尾有四种（播放器自定义倍速失败后重开弹窗并带回原文本，其余是关窗后只 toast、交给下游校验、不校验）；④ D13：破坏性确认键有的用默认「确定」、有的用动词。用户已定方向：D6 两处都换 `TerminalDialog.menu`（当前夹写进标题）、D7 改 `singleChoice` 显示当前档、D10 给 `TerminalDialog.input` 加校验钩子（失败不关窗不丢文本）、D13 5 处确认键改动词。
   - **改法**：
@@ -43,6 +92,7 @@
   - **行为变化与已知局限**：LL21 的触发条件是推测（取决于响应先后），旧响应回来时会被整批丢弃、不再追加；LL22 只覆盖「抛异常的失败且列表为空」，`listFiles()` 返回 null 的失败仍只在列表里多一行「无法读取此目录」。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `a1a3257d`（随 `3f406ae2` 一起检出）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK。
+
 - **26.12.10 倒计时弹窗文案进资源并统一 wait_time 传法，投币弹窗改用底部提示行（审查报告 D18 / D19，L0 已验）**：
   - **背景**：审查报告 D18 指出 `DialogActivity` 的倒计时按钮文案 `知道了(Ns)` 是硬编码拼接，且 `wait_time` 有「显式传」与「不传」两种传法（D2 迁走 10 处纯提示后，只剩 `AppInfoApi.java` 一处不传）；D19 指出投币弹窗把「点空白处取消」写进正文，而其它弹窗都放在底部提示行。
   - **改法**：
