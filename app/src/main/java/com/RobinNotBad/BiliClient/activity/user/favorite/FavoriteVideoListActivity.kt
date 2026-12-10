@@ -25,6 +25,9 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.RepostCard
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
+import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -464,13 +467,33 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * （与缓存页「别留点了没反应的死按钮」一致；多选态由 manageBar 接管）。
      */
     private fun setupMultiEntryBar() {
-        if (!writable) return
-        findViewById<TextView>(R.id.multiEntrySelect).setOnClickListener { if (!selectionMode) enterSelectionMode() }
+        val bar = findViewById<LinearLayout>(R.id.multiEntryBar) ?: return
+        val selectBtn = findViewById<TextView>(R.id.multiEntrySelect)
+        if (writable) {
+            selectBtn.visibility = View.VISIBLE
+            selectBtn.setOnClickListener { if (!selectionMode) enterSelectionMode() }
+        } else {
+            selectBtn.visibility = View.GONE
+        }
+        // 在底栏补一颗「听全部」按钮，一键进入手表听歌页并按收藏夹独立断点续听（支持后台续拉分页）
+        val listenBtn = TextView(this).apply {
+            text = getString(R.string.audio_entry_listen_all)
+            gravity = Gravity.CENTER
+            minHeight = resources.getDimensionPixelSize(R.dimen.action_bar_min_height)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.action_bar_text))
+            setTextColor(ColorScheme.PRIMARY)
+            maxLines = 1
+            val pv = resources.getDimensionPixelSize(R.dimen.action_bar_padding_v)
+            val ph = resources.getDimensionPixelSize(R.dimen.action_bar_item_padding_h)
+            setPadding(ph, pv, ph, pv)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { listenFavoriteCollection(startPosition = 0, tryResume = true) }
+        }
+        bar.addView(listenBtn)
         updateMultiEntryBar()
     }
 
     private fun updateMultiEntryBar() {
-        if (!writable) return
         findViewById<View>(R.id.multiEntryBar).visibility =
             if (selectionMode || videoList.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -872,6 +895,12 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                 playFavoriteVirtualCollection(position, card.aid, mediaId, folderName)
             })
         }
+        actions.add(FavoriteAction(getString(R.string.audio_entry_listen_from_here), false) {
+            listenFavoriteCollection(startPosition = position, tryResume = false)
+        })
+        actions.add(FavoriteAction(getString(R.string.audio_entry_listen_all_resume), false) {
+            listenFavoriteCollection(startPosition = 0, tryResume = true)
+        })
         TerminalDialog.menu(
             context = this,
             title = card.title,
@@ -895,6 +924,12 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                 playFavoriteVirtualCollection(position, card.aid, mediaId, folderName)
             })
         }
+        actions.add(FavoriteAction(getString(R.string.audio_entry_listen_from_here), false) {
+            listenFavoriteCollection(startPosition = position, tryResume = false)
+        })
+        actions.add(FavoriteAction(getString(R.string.audio_entry_listen_all_resume), false) {
+            listenFavoriteCollection(startPosition = 0, tryResume = true)
+        })
         actions.add(FavoriteAction(UiText.of("复制到…"), false) { showTargetFolderPicker(card, false) })
         actions.add(FavoriteAction(UiText.of("移动到…"), false) { showTargetFolderPicker(card, true) })
         // 多选的入口。原来靠列表顶上一整行常亮的「多选」按钮，用户反馈那一行平时白占地方，
@@ -1126,6 +1161,42 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                 runOnUiThread { MsgUtil.err(e) }
             }
         }
+    }
+
+    /**
+     * 以手表听歌模式播放当前收藏夹（保留两层虚拟合集树、按收藏夹独立断点续听、后台自动续拉剩余分页）。
+     */
+    private fun listenFavoriteCollection(startPosition: Int, tryResume: Boolean) {
+        if (videoList.isEmpty()) {
+            MsgUtil.showMsg(UiText.of("收藏夹为空"))
+            return
+        }
+        val tracks = videoList.map { card ->
+            AudioTrack(
+                aid = card.aid,
+                bvid = card.bvid ?: "",
+                title = card.title ?: "",
+                artist = card.upName ?: "",
+                cover = card.cover ?: "",
+                favType = card.favType
+            )
+        }
+        val source = AudioPlaylistSource.favorite(
+            mediaId = if (mediaId > 0L) mediaId else folderName.hashCode().toLong(),
+            title = folderName,
+            order = sortOrder,
+            keyword = searchKeyword,
+            nextPage = (page + 1).coerceAtLeast(2),
+            hasMore = !bottom && !aggregateMode && mediaId > 0L
+        )
+        AudioPlayerService.startQueue(
+            context = this,
+            tracks = tracks,
+            startIndex = startPosition.coerceIn(0, tracks.lastIndex),
+            source = source,
+            tryResume = tryResume,
+            openPlayerUi = true
+        )
     }
 
     /**

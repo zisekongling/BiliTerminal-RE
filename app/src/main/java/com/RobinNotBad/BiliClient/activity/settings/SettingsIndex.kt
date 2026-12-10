@@ -698,7 +698,13 @@ object SettingsIndex {
             text(R.string.setting_player_speaker_warn),
             text(R.string.setting_player_volume_pause),
             text(R.string.setting_player_volume_key_adjust),
-            text(R.string.setting_player_bg_auto_audio)
+            text(R.string.setting_player_bg_auto_audio),
+            // 听歌模式组（26.12.10）：与 PlayerSettingsGroups.audioListen() 同源
+            text(R.string.setting_audio_prefetch_enable),
+            text(R.string.setting_audio_prefetch_max_mb),
+            text(R.string.setting_audio_prefetch_clear),
+            text(R.string.setting_audio_lyric_netease),
+            text(R.string.setting_audio_resume_enable)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。

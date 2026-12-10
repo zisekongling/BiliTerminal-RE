@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.ui.widget
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
@@ -26,6 +27,8 @@ import androidx.annotation.DrawableRes
 import androidx.appcompat.content.res.AppCompatResources
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.IslandSnapshot
 import com.RobinNotBad.BiliClient.util.IslandState
@@ -355,6 +358,8 @@ object TopbarIsland {
             clock.ellipsize = origEllipsize
             clock.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
             clock.alpha = origAlpha
+            clock.setOnClickListener(null)
+            clock.isClickable = false
             clock.externallyManaged = false
             // 页面正在销毁时不能在 detached view 上重新起 ticker：onDetachedFromWindow 已经跑过，
             // 再 startTick 会把一个每秒/每分钟的 Runnable 永久留在 Handler 里。
@@ -421,6 +426,19 @@ object TopbarIsland {
         private fun applyState(state: IslandState, snapshot: IslandSnapshot) {
             val text = textFor(state, snapshot)
             if (clock.text?.toString() != text.toString()) clock.text = text
+
+            // 后台听歌进行中时，点击灵动岛胶囊一键回到手表听歌页；其余状态不截留点击，保持冒泡到顶栏
+            if (state == IslandState.PLAYING && AudioPlayerService.isSessionAlive() && activity !is AudioPlayerActivity) {
+                clock.isClickable = true
+                clock.setOnClickListener {
+                    val intent = Intent(activity, AudioPlayerActivity::class.java)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    activity.startActivity(intent)
+                }
+            } else {
+                clock.setOnClickListener(null)
+                clock.isClickable = false
+            }
 
             // 左侧图标说明「这个数字是什么」；基础状态（时间）时电量图标并排到右侧。
             // 播放 + 下载同时进行时，右侧挂下载小图标且不参与轮换（26.11.14 用户口径）。

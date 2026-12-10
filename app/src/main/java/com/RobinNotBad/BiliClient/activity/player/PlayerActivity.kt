@@ -159,6 +159,7 @@ import com.RobinNotBad.BiliClient.player.PlayerBufferPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceTarget
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import com.RobinNotBad.BiliClient.ui.widget.BatteryView
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
@@ -1543,6 +1544,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         progress_history = intent.getIntExtra("progress", 0).toLong()
         pendingExplicitSeekMs = intent.getIntExtra("seek_to_ms", 0).toLong()
         Logu.d("history", progress_history.toString())
+        // 进入视频播放前先暂停后台听歌服务，防止双路叠音及抢占 MediaSession
+        AudioPlayerService.pauseIfPlaying()
 
         isLiveMode = intent.getBooleanExtra("live_mode", false)
         // 直播候选地址表（LiveInfoActivity 用 util/live/LiveStreamSelector 排好序后随 Intent 传入）：

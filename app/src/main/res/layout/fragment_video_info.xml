@@ -265,6 +265,14 @@
                 android:layout_marginStart="4dp"
                 android:layout_weight="1"
                 android:text="@string/uitext_mute_play" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_listen_audio"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="0.85"
+                android:text="@string/audio_entry_listen_video" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView

@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.SystemClock
 import com.RobinNotBad.BiliClient.BiliTerminal
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.PlaybackService
 import kotlin.math.roundToInt
@@ -120,7 +121,7 @@ object IslandStatus {
     }
 
     private fun readPlaying(): Boolean = try {
-        PlaybackService.isBackgroundPlaying()
+        PlaybackService.isBackgroundPlaying() || AudioPlayerService.isActivelyPlaying()
     } catch (e: Throwable) {
         Logu.w(TAG, "读取后台播放状态失败：${e.message}")
         false

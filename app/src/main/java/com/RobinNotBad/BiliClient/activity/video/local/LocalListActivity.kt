@@ -30,6 +30,10 @@ import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
+import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -1226,10 +1230,21 @@ open class LocalListActivity : InstanceActivity() {
                 }
             )
         }
-        // 缓存里的音乐（下载时选了「仅音频」）以前只能一条条点、播完就停：给一条队列，
-        // 再把随机播放带上，才算能用来听歌（控制台反馈 #220 / #324）
+        // 缓存里的音乐（下载时选了「仅音频」）与整夹视频均可直接进手表听歌模式（两层多P树 + 离线歌词）
         val audioOnlyCount = LocalAudioOnlyPolicy.countAudioOnly(members)
+        if (audioOnlyCount >= 1) {
+            ops.add(
+                getString(R.string.audio_entry_listen_folder_audio, audioOnlyCount) to {
+                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = false)
+                }
+            )
+        }
         if (audioOnlyCount >= 2) {
+            ops.add(
+                getString(R.string.audio_entry_listen_folder_shuffle, audioOnlyCount) to {
+                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = true)
+                }
+            )
             ops.add(
                 getString(R.string.cache_audio_play_all, audioOnlyCount) to {
                     playAudioOnlyCollection(folder.name, shuffle = false)
@@ -1238,6 +1253,13 @@ open class LocalListActivity : InstanceActivity() {
             ops.add(
                 getString(R.string.cache_audio_play_shuffle, audioOnlyCount) to {
                     playAudioOnlyCollection(folder.name, shuffle = true)
+                }
+            )
+        }
+        if (members.isNotEmpty() && members.size > audioOnlyCount) {
+            ops.add(
+                getString(R.string.audio_entry_listen_folder_all, members.size) to {
+                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = false, shuffle = false)
                 }
             )
         }
@@ -1275,7 +1297,8 @@ open class LocalListActivity : InstanceActivity() {
         // 留着这两项只会让人点了没反应（控制台反馈 #325）。条目数随内容变，所以照样用
         // 「文案 + 动作」列表，删除仍在最后一位
         val audioOnly = LocalAudioOnlyPolicy.isAudioOnly(video)
-        val ops = ArrayList<Pair<String, () -> Unit>>(5)
+        val ops = ArrayList<Pair<String, () -> Unit>>(6)
+        ops.add(getString(R.string.audio_entry_listen_single) to { listenSingleLocalVideo(video) })
         if (!audioOnly) {
             ops.add(UiText.of("更新弹幕") to { updateDanmaku(videoIndex) })
             ops.add(UiText.of("切换分辨率") to { switchQuality(videoIndex) })
@@ -1746,6 +1769,85 @@ open class LocalListActivity : InstanceActivity() {
         }
 
         startLocalCollection(folderName, entries, startPageIndex)
+    }
+
+    /** 把一条本地缓存虚拟合集项折成听歌曲目（优先取独立音轨 audio.m4a，保留本地多 P 子层）。 */
+    private fun toLocalAudioTrack(entry: LocalPlaylistEntry, readOnly: Boolean): AudioTrack? {
+        val first = entry.mediaAt(0) ?: return null
+        val primaryPath = first.audioFile.ifEmpty { first.videoFile }
+        val mediaDir = File(first.videoFile).parent ?: ""
+        val subs = if (entry.pageCount() > 1) {
+            (0 until entry.pageCount()).mapNotNull { idx ->
+                val m = entry.mediaAt(idx) ?: return@mapNotNull null
+                AudioTrack(
+                    title = entry.pageNames.getOrElse(idx) { "P${idx + 1}" },
+                    cover = entry.cover,
+                    localAudioPath = m.audioFile.ifEmpty { m.videoFile },
+                    localMediaDir = File(m.videoFile).parent ?: "",
+                    localReadOnly = readOnly
+                )
+            }
+        } else emptyList()
+        return AudioTrack(
+            title = entry.title,
+            cover = entry.cover,
+            localAudioPath = primaryPath,
+            localMediaDir = mediaDir,
+            localReadOnly = readOnly,
+            subTracks = subs,
+            enterableLabel = if (subs.size > 1) getString(R.string.audio_enter_pages, subs.size) else "",
+            enterableKind = if (subs.size > 1) AudioTrack.ENTERABLE_LOCAL_PAGES else AudioTrack.ENTERABLE_NONE
+        )
+    }
+
+    /** 文件夹整夹/纯音频进入独立手表听歌模式（离线零流量 + 按文件夹独立断点 + 两层多 P 树）。 */
+    private fun listenFolderInAudioPlayer(folderName: String, audioOnlyFilter: Boolean, shuffle: Boolean) {
+        val tracks = ArrayList<AudioTrack>()
+        for (v in videoList) {
+            if (v.folderName != folderName) continue
+            if (audioOnlyFilter && !LocalAudioOnlyPolicy.isAudioOnly(v)) continue
+            val entry = LocalPlaylistEntry.build(
+                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
+            ) ?: continue
+            val track = toLocalAudioTrack(entry, !v.externalRoot.isNullOrEmpty()) ?: continue
+            tracks.add(track)
+        }
+        if (tracks.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        val source = AudioPlaylistSource.localFolder(folderName, audioOnlyFilter)
+        AudioPlayerService.startQueue(
+            context = this,
+            tracks = tracks,
+            startIndex = 0,
+            source = source,
+            tryResume = !shuffle,
+            initialMode = if (shuffle) PlayQueueMode.SHUFFLE else null,
+            openPlayerUi = true
+        )
+    }
+
+    /** 单条本地缓存视频/纯音频进入手表听歌模式（多 P 自动带子层）。 */
+    private fun listenSingleLocalVideo(video: LocalVideo) {
+        val entry = LocalPlaylistEntry.build(
+            video.title, video.pageList, video.videoFileList, video.danmakuFileList, video.cover
+        )
+        val track = entry?.let { toLocalAudioTrack(it, !video.externalRoot.isNullOrEmpty()) }
+        if (track == null) {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
+            return
+        }
+        val list = if (track.subTracks.size > 1) track.subTracks else listOf(track)
+        val source = AudioPlaylistSource.localFolder(video.title, LocalAudioOnlyPolicy.isAudioOnly(video))
+        AudioPlayerService.startQueue(
+            context = this,
+            tracks = list,
+            startIndex = 0,
+            source = source,
+            tryResume = true,
+            openPlayerUi = true
+        )
     }
 
     /**

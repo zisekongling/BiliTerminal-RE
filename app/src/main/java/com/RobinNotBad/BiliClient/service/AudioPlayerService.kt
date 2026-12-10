@@ -1,0 +1,1436 @@
+package com.RobinNotBad.BiliClient.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
+import com.RobinNotBad.BiliClient.api.FavoriteApi
+import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.model.Collection
+import com.RobinNotBad.BiliClient.model.VideoInfo
+import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
+import com.RobinNotBad.BiliClient.player.AudioMediaSession
+import com.RobinNotBad.BiliClient.player.IjkAudioOptions
+import com.RobinNotBad.BiliClient.player.IjkNativeLibs
+import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
+import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
+import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistTree
+import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchCachePolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
+import com.RobinNotBad.BiliClient.player.audio.AudioResumeCodec
+import com.RobinNotBad.BiliClient.player.audio.AudioResumeRecord
+import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
+import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
+import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.player.audio.AudioUiSpec
+import com.RobinNotBad.BiliClient.player.audio.LyricSource
+import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
+import com.RobinNotBad.BiliClient.player.audio.SleepTimerState
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.PlaybackWakeLock
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import tv.danmaku.ijk.media.player.IMediaPlayer
+import tv.danmaku.ijk.media.player.IjkMediaPlayer
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 独立后台听歌前台服务。
+ *
+ * 与视频后台保活 [PlaybackService] 彻底分离：
+ * - 自持纯音频 `IjkMediaPlayer(vn=1)`，退出 [AudioPlayerActivity] 后继续播放，可边刷 B 站边听歌；
+ * - 独立隔离 `AudioMediaSession`（不向本类签名/字段暴露 API 21 类，守住 minSdk 19 兼容线）；
+ * - 持有两层虚拟合集树 [AudioPlaylistTree]，支持根目录 ↔ 分P/合集子层自由进出，并支持在线收藏夹后台自动续拉分页；
+ * - 支持智能音频预缓存（默认 80MB LRU）、多 CDN 自动换线、3.5 秒起播看门狗、音频焦点（来电短断自动恢复）、
+ *   拔耳机立刻暂停（`ACTION_AUDIO_BECOMING_NOISY`）、睡眠定时、按列表独立断点续听。
+ */
+class AudioPlayerService : Service() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var notifyManager: NotificationManager
+    private lateinit var audioManager: AudioManager
+
+    private var ijkPlayer: IjkMediaPlayer? = null
+    /** 隔离的 MediaSession 句柄：声明为 Any 防止 API 19 类加载校验崩溃。 */
+    private var mediaSessionHandle: Any? = null
+
+    private var hasAudioFocus = false
+    private var resumeOnFocusGain = false
+    private var noisyReceiverRegistered = false
+
+    private val playToken = AtomicInteger(0)
+    private val lyricToken = AtomicInteger(0)
+    private val favPagingToken = AtomicInteger(0)
+
+    private var consecutiveFailures = 0
+    private var currentCandidates: List<String> = emptyList()
+    private var currentCandidateIndex = 0
+    private var currentTrackRef: AudioTrack? = null
+    private var pendingSeekMs: Long = 0L
+    private var prefetchedForTrackKey: String = ""
+    private var lastResumeSaveElapsed = 0L
+    private var lastNotifyBucket = -1
+    private var lastNotifyKey = ""
+    private var albumArtBitmap: Bitmap? = null
+
+    private var speed: Float = 1.0f
+    private var volumePercent: Int = PlayerVolumePolicy.DEFAULT_PERCENT
+    private var sleepTimer: SleepTimerState = SleepTimerState()
+
+    /** 缓存每个 aid 拿到的 VideoInfo，用于队列页一键「进入分P / 进入合集」零额外请求。 */
+    private val enterableInfoCache = ConcurrentHashMap<Long, VideoInfo>()
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        mainHandler.post {
+            when (AudioFocusPolicy.actionFor(change)) {
+                AudioFocusPolicy.Action.PAUSE -> {
+                    resumeOnFocusGain = false
+                    if (isPlayerPlaying()) {
+                        pauseInternal(abandonFocus = true)
+                    }
+                }
+                AudioFocusPolicy.Action.PAUSE_AND_RESUME_ON_GAIN -> {
+                    if (isPlayerPlaying()) {
+                        resumeOnFocusGain = true
+                        pauseInternal(abandonFocus = false)
+                    }
+                }
+                AudioFocusPolicy.Action.NONE -> {
+                    if (change == AudioManager.AUDIOFOCUS_GAIN && resumeOnFocusGain) {
+                        resumeOnFocusGain = false
+                        resumeInternal()
+                    }
+                }
+            }
+        }
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (AudioFocusPolicy.shouldPauseOnNoisy(isPlayerPlaying())) {
+                    Logu.i(TAG, "检测到音频输出切换/拔耳机，自动暂停")
+                    pauseInternal(abandonFocus = true)
+                }
+            }
+        }
+    }
+
+    private val startupWatchdog = Runnable {
+        val snap = _snapshot.value
+        if (snap.isPreparing && !snap.isPlaying) {
+            Logu.w(TAG, "起播超过 ${STARTUP_WATCHDOG_MS}ms 未就绪，尝试切换备用线路")
+            tryNextCandidateOrFail(getString(R.string.audio_err_timeout))
+        }
+    }
+
+    private val tickRunnable = object : Runnable {
+        override fun run() {
+            try {
+                onTick()
+            } catch (t: Throwable) {
+                Logu.w(TAG, "tick 异常：${t.message}")
+            }
+            if (runningInstance === this@AudioPlayerService) {
+                mainHandler.postDelayed(this, TICK_INTERVAL_MS)
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        runningInstance = this
+        notifyManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+
+        volumePercent = PlayerVolumeStore.loadPercent()
+        speed = SharedPreferencesUtil.getFloat(SettingsKeys.AUDIO_PLAY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+
+        ensureChannel()
+        enterForeground()
+        registerNoisyReceiver()
+        initMediaSession()
+        mainHandler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!foregrounded) {
+            enterForeground()
+        }
+        if (stopPending) {
+            stopPending = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        when (intent?.action) {
+            ACTION_START_QUEUE -> {
+                val req = pendingStartRequest
+                pendingStartRequest = null
+                if (req != null) {
+                    applyStartRequest(req)
+                }
+            }
+            ACTION_TOGGLE -> togglePlayPause()
+            ACTION_NEXT -> skipNext(auto = false)
+            ACTION_PREV -> skipPrevious()
+            ACTION_STOP -> {
+                stopAndShutdown()
+                return START_NOT_STICKY
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // 划掉最近任务时停止听歌，避免重启应用后出现无出口幽灵会话
+        stopAndShutdown()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        saveResumeNow()
+        releasePlayer()
+        abandonAudioFocus()
+        unregisterNoisyReceiver()
+        AudioMediaSession.release(mediaSessionHandle)
+        mediaSessionHandle = null
+        PlaybackWakeLock.release()
+        AudioPrefetchManager.markProtected(null)
+
+        foregrounded = false
+        if (runningInstance === this) runningInstance = null
+        activeTree = null
+        _snapshot.value = AudioPlaybackSnapshot(active = false)
+        _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    getString(R.string.audio_notif_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = getString(R.string.audio_notif_channel_desc)
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                }
+                notifyManager.createNotificationChannel(ch)
+            } catch (t: Throwable) {
+                Logu.w(TAG, "创建通知渠道失败：${t.message}")
+            }
+        }
+    }
+
+    private fun enterForeground() {
+        val notification = buildNotification(_snapshot.value)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            foregrounded = true
+        } catch (t: Throwable) {
+            Logu.e(TAG, "进入前台服务失败：${t.message}")
+            foregrounded = false
+            stopSelf()
+        }
+    }
+
+    private fun initMediaSession() {
+        mediaSessionHandle = AudioMediaSession.createOrNull(this, object : AudioMediaSession.Listener {
+            override fun onPlay() { mainHandler.post { resumeInternal() } }
+            override fun onPause() { mainHandler.post { pauseInternal(abandonFocus = true) } }
+            override fun onSkipToNext() { mainHandler.post { skipNext(auto = false) } }
+            override fun onSkipToPrevious() { mainHandler.post { skipPrevious() } }
+            override fun onSeekTo(posMs: Long) { mainHandler.post { seekTo(posMs) } }
+            override fun onStop() { mainHandler.post { stopAndShutdown() } }
+        })
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        try {
+            registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            noisyReceiverRegistered = true
+        } catch (t: Throwable) {
+            Logu.w(TAG, "注册拔耳机监听失败：${t.message}")
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return
+        noisyReceiverRegistered = false
+        try {
+            unregisterReceiver(noisyReceiver)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ==================== 队列与虚拟合集控制 ====================
+
+    private fun applyStartRequest(req: StartQueueRequest) {
+        // 停掉视频后台播放，避免双路声音叠放
+        try {
+            if (PlaybackService.isBackgroundPlaying()) {
+                PlaybackService.stop(this)
+            }
+        } catch (_: Throwable) {
+        }
+
+        val savedMode = req.initialMode ?: PlayQueueMode.fromStorage(
+            SharedPreferencesUtil.getString(SettingsKeys.AUDIO_PLAY_MODE, PlayQueueMode.SEQUENTIAL.storageValue)
+        )
+        val tree = AudioPlaylistTree(
+            rootTracks = req.tracks,
+            startIndex = req.startIndex,
+            source = req.source,
+            mode = savedMode
+        )
+
+        var resumePosMs = req.startPositionMs
+        if (req.tryResume && AudioResumeStore.isEnabled() && req.startIndex == 0 && resumePosMs <= 0L) {
+            val rec = AudioResumeStore.readForSource(req.source.sourceKey)
+            if (rec != null) {
+                val found = tree.findRootIndexByKey(rec.trackKey, rec.aid, rec.cid)
+                if (found >= 0) {
+                    tree.jumpTo(found)
+                    resumePosMs = AudioResumeCodec.sanitizeResumePositionMs(rec.positionMs, rec.durationMs)
+                }
+            }
+        }
+
+        activeTree = tree
+        consecutiveFailures = 0
+        publishTreeMeta(statusText = getString(R.string.audio_status_loading))
+
+        val first = tree.current()
+        if (first != null) {
+            playTrack(first, resumePosMs)
+        }
+
+        // 若是在线收藏夹且还有后续分页，后台低速自动续拉，做到「整夹无缝连听」
+        if (req.source.sourceType == AudioSourceType.FAVORITE && req.source.hasMore && req.source.mediaId > 0L) {
+            startBackgroundFavoritePaging(req.source, tree)
+        }
+    }
+
+    private fun startBackgroundFavoritePaging(source: AudioPlaylistSource, tree: AudioPlaylistTree) {
+        val token = favPagingToken.incrementAndGet()
+        CenterThreadPool.run {
+            var page = source.nextPage.coerceAtLeast(2)
+            val maxPages = page + 14 // 最多自动续拉约 300 首，防止巨型收藏夹触发风控
+            while (page <= maxPages && favPagingToken.get() == token && activeTree === tree) {
+                try {
+                    Thread.sleep(650L)
+                    if (favPagingToken.get() != token || activeTree !== tree) break
+                    val pageRes = FavoriteApi.fetchFolderMedias(
+                        source.mediaId,
+                        page,
+                        source.favOrder.ifEmpty { FavoriteApi.ORDER_FAV_TIME },
+                        source.favKeyword.ifEmpty { null }
+                    )
+                    if (pageRes.code < 0 || pageRes.items.isEmpty()) break
+                    val newTracks = pageRes.items.map { media ->
+                        val c = media.card
+                        AudioTrack(
+                            aid = c.aid,
+                            bvid = c.bvid ?: "",
+                            title = c.title ?: "",
+                            artist = c.upName ?: "",
+                            cover = c.cover ?: "",
+                            favType = c.favType
+                        )
+                    }
+                    mainHandler.post {
+                        if (activeTree === tree && favPagingToken.get() == token) {
+                            val added = tree.appendRootTracks(newTracks)
+                            if (added > 0) {
+                                publishTreeMeta()
+                            }
+                        }
+                    }
+                    if (pageRes.code == 1) break
+                    page++
+                } catch (t: Throwable) {
+                    Logu.d(TAG, "收藏夹后台续拉停止（page=$page）：${t.message}")
+                    break
+                }
+            }
+        }
+    }
+
+    private fun playTrack(track: AudioTrack, seekMs: Long = 0L) {
+        val token = playToken.incrementAndGet()
+        mainHandler.removeCallbacks(startupWatchdog)
+        saveResumeNow()
+        releasePlayer()
+
+        currentTrackRef = track
+        pendingSeekMs = seekMs.coerceAtLeast(0L)
+        currentCandidates = emptyList()
+        currentCandidateIndex = 0
+        prefetchedForTrackKey = ""
+        albumArtBitmap = null
+
+        updateSnapshot {
+            it.copy(
+                active = true,
+                isPlaying = false,
+                isPreparing = true,
+                isBuffering = true,
+                positionMs = pendingSeekMs,
+                durationMs = if (track.durationSec > 0) track.durationSec * 1000L else 0L,
+                bufferedPercent = 0,
+                track = track,
+                playingFromCache = track.isLocal || AudioPrefetchManager.isCached(this, track),
+                statusText = getString(R.string.audio_status_loading),
+                errorMessage = null
+            )
+        }
+        publishTreeMeta()
+        updateNotification(force = true)
+
+        // 先尝试本地文件或已落盘的智能预缓存（0ms 瞬时开播！）
+        val cachedFile = if (track.isLocal) File(track.localAudioPath) else AudioPrefetchManager.getCachedFile(this, track)
+        if (cachedFile != null && cachedFile.isFile && cachedFile.length() > 0L) {
+            if (!track.isLocal) {
+                AudioPrefetchManager.markProtected(cachedFile.name)
+            } else {
+                AudioPrefetchManager.markProtected(null)
+            }
+            startIjkWithSource(
+                token = token,
+                dataSource = cachedFile.absolutePath,
+                isLocalFile = true,
+                track = track
+            )
+            // 本地/缓存命中后异步加载歌词，在线缓存顺便检查可进入子层元数据
+            loadLyricsAsync(track)
+            if (!track.isLocal && track.aid > 0L && track.enterableKind == AudioTrack.ENTERABLE_NONE) {
+                enrichOnlineMetadataAsync(token, track)
+            }
+            return
+        }
+
+        AudioPrefetchManager.markProtected(null)
+        // 在线曲目：后台拿 VideoInfo（若缺 cid / 顺带零额外请求拿分P与合集信息）+ DASH 音频流
+        CenterThreadPool.run {
+            try {
+                var resolvedTrack = track
+                var fetchedInfo: VideoInfo? = enterableInfoCache[track.aid]
+                if (resolvedTrack.aid > 0L && (resolvedTrack.cid <= 0L || fetchedInfo == null)) {
+                    fetchedInfo = VideoInfoApi.getVideoInfo(resolvedTrack.aid)
+                    if (fetchedInfo != null) {
+                        enterableInfoCache[resolvedTrack.aid] = fetchedInfo
+                    }
+                }
+                if (fetchedInfo != null) {
+                    resolvedTrack = applyVideoInfoMetadata(resolvedTrack, fetchedInfo)
+                }
+
+                if (playToken.get() != token) return@run
+
+                if (resolvedTrack.cid <= 0L) {
+                    mainHandler.post {
+                        if (playToken.get() == token) {
+                            onTrackFailed(getString(R.string.audio_err_video_info))
+                        }
+                    }
+                    return@run
+                }
+
+                // 回填拿到的 cid / 封面 / UP主 / 可进入分P或合集提示
+                mainHandler.post {
+                    if (playToken.get() == token) {
+                        currentTrackRef = resolvedTrack
+                        activeTree?.updateCurrent { resolvedTrack }
+                        publishTreeMeta()
+                    }
+                }
+
+                // 拿到 cid 后再查一次预缓存（收藏夹条目初始 cid=0，现在拿到真实 cid 可能正好命中缓存！）
+                val lateCached = AudioPrefetchManager.getCachedFile(this@AudioPlayerService, resolvedTrack)
+                if (lateCached != null && lateCached.isFile && lateCached.length() > 0L) {
+                    AudioPrefetchManager.markProtected(lateCached.name)
+                    mainHandler.post {
+                        if (playToken.get() == token) {
+                            updateSnapshot { it.copy(playingFromCache = true) }
+                            startIjkWithSource(token, lateCached.absolutePath, true, resolvedTrack)
+                            loadLyricsAsync(resolvedTrack)
+                        }
+                    }
+                    return@run
+                }
+
+                val stream = AudioPrefetchManager.resolveAudioStream(resolvedTrack)
+                if (playToken.get() != token) return@run
+                if (stream == null || stream.urls.isEmpty()) {
+                    mainHandler.post {
+                        if (playToken.get() == token) {
+                            onTrackFailed(getString(R.string.audio_err_no_stream))
+                        }
+                    }
+                    return@run
+                }
+
+                mainHandler.post {
+                    if (playToken.get() != token) return@post
+                    currentCandidates = stream.urls
+                    currentCandidateIndex = 0
+                    startIjkWithSource(token, stream.urls[0], false, resolvedTrack)
+                    loadLyricsAsync(resolvedTrack)
+                }
+
+                // 顺便在后台把当前正在听的音频也落盘缓存，回头再听或拖动进度条零流量
+                if (AudioPrefetchManager.isEnabled()) {
+                    AudioPrefetchManager.cacheToDisk(this@AudioPlayerService, resolvedTrack, stream.urls)
+                }
+            } catch (t: Throwable) {
+                Logu.e(TAG, "解析音频流失败：${t.message}")
+                mainHandler.post {
+                    if (playToken.get() == token) {
+                        onTrackFailed(t.message ?: getString(R.string.audio_err_no_stream))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enrichOnlineMetadataAsync(token: Int, track: AudioTrack) {
+        CenterThreadPool.run {
+            try {
+                val info = enterableInfoCache[track.aid] ?: VideoInfoApi.getVideoInfo(track.aid) ?: return@run
+                enterableInfoCache[track.aid] = info
+                val enriched = applyVideoInfoMetadata(track, info)
+                mainHandler.post {
+                    if (playToken.get() == token) {
+                        currentTrackRef = enriched
+                        activeTree?.updateCurrent { enriched }
+                        publishTreeMeta()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun applyVideoInfoMetadata(track: AudioTrack, info: VideoInfo): AudioTrack {
+        val cid = if (track.cid > 0L) track.cid else info.cids.firstOrNull() ?: 0L
+        val artist = track.artist.ifEmpty { info.staff.firstOrNull()?.name ?: "" }
+        val cover = track.cover.ifEmpty { info.cover ?: "" }
+        val durationSec = if (track.durationSec > 0) track.durationSec else {
+            info.pageDurations?.firstOrNull()?.toInt() ?: 0
+        }
+
+        var enterableLabel = track.enterableLabel
+        var enterableKind = track.enterableKind
+        // 仅在根目录层提示可进入子层：合集优先于分P（与本仓虚拟合集 §7.43 一致）
+        if (activeTree?.isInNestedLayer != true) {
+            val col = info.collection
+            val colItems = if (col != null) Collection.toPlaylist(col) else emptyList()
+            if (col != null && colItems.size > 1) {
+                enterableKind = AudioTrack.ENTERABLE_ONLINE_COLLECTION
+                enterableLabel = getString(R.string.audio_enter_collection, col.title, colItems.size)
+            } else if (info.cids.size > 1) {
+                enterableKind = AudioTrack.ENTERABLE_ONLINE_PAGES
+                enterableLabel = getString(R.string.audio_enter_pages, info.cids.size)
+            }
+        }
+        return track.copy(
+            cid = cid,
+            bvid = track.bvid.ifEmpty { info.bvid ?: "" },
+            artist = artist,
+            cover = cover,
+            durationSec = durationSec,
+            enterableLabel = enterableLabel,
+            enterableKind = enterableKind
+        )
+    }
+
+    private fun startIjkWithSource(token: Int, dataSource: String, isLocalFile: Boolean, track: AudioTrack) {
+        if (playToken.get() != token) return
+        if (!IjkNativeLibs.ensureLoaded(this)) {
+            onTrackFailed(getString(R.string.audio_err_native_lib))
+            return
+        }
+        releasePlayer()
+
+        val mp = try {
+            IjkMediaPlayer()
+        } catch (t: Throwable) {
+            IjkNativeLibs.reportCreateFailure(this, t)
+            onTrackFailed(getString(R.string.audio_err_native_lib))
+            return
+        }
+        ijkPlayer = mp
+        IjkAudioOptions.applyTo(mp, isLocalFile)
+        mp.setAudioStreamType(AudioManager.STREAM_MUSIC)
+
+        val gain = PlayerVolumePolicy.percentToGain(volumePercent)
+        mp.setVolume(gain, gain)
+
+        mp.setOnPreparedListener { player ->
+            mainHandler.post {
+                if (playToken.get() != token || ijkPlayer !== player) return@post
+                mainHandler.removeCallbacks(startupWatchdog)
+                consecutiveFailures = 0
+
+                val dur = player.duration.coerceAtLeast(0L)
+                if (pendingSeekMs in 1L until (dur - 1500L).coerceAtLeast(1L)) {
+                    try {
+                        player.seekTo(pendingSeekMs)
+                    } catch (_: Throwable) {
+                    }
+                }
+                pendingSeekMs = 0L
+
+                try {
+                    player.setSpeed(speed)
+                } catch (_: Throwable) {
+                }
+
+                requestAudioFocus()
+                player.start()
+                PlaybackWakeLock.acquire(this@AudioPlayerService)
+
+                updateSnapshot {
+                    it.copy(
+                        isPlaying = true,
+                        isPreparing = false,
+                        isBuffering = false,
+                        durationMs = dur,
+                        statusText = "",
+                        errorMessage = null
+                    )
+                }
+                syncMediaSession(forceMetadata = true)
+                updateNotification(force = true)
+            }
+        }
+
+        mp.setOnCompletionListener { player ->
+            mainHandler.post {
+                if (playToken.get() != token || ijkPlayer !== player) return@post
+                onTrackCompleted()
+            }
+        }
+
+        mp.setOnBufferingUpdateListener { player, percent ->
+            mainHandler.post {
+                if (playToken.get() != token || ijkPlayer !== player) return@post
+                updateSnapshot { it.copy(bufferedPercent = percent.coerceIn(0, 100)) }
+            }
+        }
+
+        mp.setOnInfoListener { player, what, _ ->
+            mainHandler.post {
+                if (playToken.get() != token || ijkPlayer !== player) return@post
+                when (what) {
+                    IMediaPlayer.MEDIA_INFO_BUFFERING_START ->
+                        updateSnapshot { it.copy(isBuffering = true, statusText = getString(R.string.audio_status_buffering)) }
+                    IMediaPlayer.MEDIA_INFO_BUFFERING_END ->
+                        updateSnapshot { it.copy(isBuffering = false, statusText = "") }
+                }
+            }
+            false
+        }
+
+        mp.setOnErrorListener { player, what, extra ->
+            mainHandler.post {
+                if (playToken.get() != token || ijkPlayer !== player) return@post
+                mainHandler.removeCallbacks(startupWatchdog)
+                Logu.w(TAG, "ijk 播放报错 what=$what extra=$extra source=${if (isLocalFile) "local" else "net"}")
+                if (!isLocalFile) {
+                    tryNextCandidateOrFail(getString(R.string.audio_err_play_code, what))
+                } else {
+                    onTrackFailed(getString(R.string.audio_err_local_file))
+                }
+            }
+            true
+        }
+
+        try {
+            if (isLocalFile) {
+                mp.dataSource = dataSource
+            } else {
+                val host = try { java.net.URI(dataSource).host ?: "" } catch (_: Throwable) { "" }
+                val headers = PlayerRequestPolicy.buildHeaders(
+                    thirdParty = false,
+                    bilibiliHost = NetWorkUtil.isBilibiliHost(host),
+                    secure = dataSource.startsWith("https://", ignoreCase = true),
+                    cookies = SharedPreferencesUtil.getString("cookies", ""),
+                    thirdPartyReferer = null,
+                    thirdPartyUserAgent = null
+                )
+                mp.setDataSource(dataSource, headers)
+                mainHandler.postDelayed(startupWatchdog, STARTUP_WATCHDOG_MS)
+            }
+            mp.prepareAsync()
+        } catch (t: Throwable) {
+            Logu.e(TAG, "设置数据源失败：${t.message}")
+            if (!isLocalFile) {
+                tryNextCandidateOrFail(t.message ?: getString(R.string.audio_err_no_stream))
+            } else {
+                onTrackFailed(getString(R.string.audio_err_local_file))
+            }
+        }
+    }
+
+    private fun tryNextCandidateOrFail(reason: String) {
+        val track = currentTrackRef
+        val nextIdx = currentCandidateIndex + 1
+        if (track != null && nextIdx in currentCandidates.indices) {
+            currentCandidateIndex = nextIdx
+            Logu.i(TAG, "切换备用 CDN 线路：${nextIdx + 1}/${currentCandidates.size}")
+            updateSnapshot { it.copy(statusText = getString(R.string.audio_status_switch_cdn)) }
+            startIjkWithSource(playToken.get(), currentCandidates[nextIdx], false, track)
+            return
+        }
+        onTrackFailed(reason)
+    }
+
+    private fun onTrackFailed(reason: String) {
+        releasePlayer()
+        PlaybackWakeLock.release()
+        consecutiveFailures++
+        updateSnapshot {
+            it.copy(
+                isPlaying = false,
+                isPreparing = false,
+                isBuffering = false,
+                statusText = "",
+                errorMessage = reason
+            )
+        }
+        syncMediaSession(forceMetadata = false)
+        updateNotification(force = true)
+
+        val tree = activeTree
+        if (tree != null && consecutiveFailures < AudioPrefetchCachePolicy.MAX_CONSECUTIVE_FAILURES && tree.canNext(auto = true)) {
+            Logu.w(TAG, "曲目失败($consecutiveFailures/${AudioPrefetchCachePolicy.MAX_CONSECUTIVE_FAILURES})，1.2 秒后自动跳下一首：$reason")
+            val token = playToken.get()
+            mainHandler.postDelayed({
+                if (playToken.get() == token) {
+                    skipNext(auto = true)
+                }
+            }, 1200L)
+        }
+    }
+
+    private fun onTrackCompleted() {
+        // 睡眠定时「播完本首停止」
+        if (sleepTimer.mode == SleepTimerMode.END_OF_TRACK) {
+            sleepTimer = AudioSleepTimerPolicy.off()
+            pauseInternal(abandonFocus = true)
+            updateSnapshot { it.copy(sleepTimer = sleepTimer, statusText = getString(R.string.audio_sleep_triggered)) }
+            return
+        }
+        val tree = activeTree ?: return
+        val step = tree.advance(auto = true)
+        if (step == null) {
+            pauseInternal(abandonFocus = true)
+            updateSnapshot { it.copy(positionMs = it.durationMs, statusText = getString(R.string.audio_status_queue_end)) }
+            return
+        }
+        if (step.replayCurrent) {
+            seekTo(0L)
+            resumeInternal()
+            return
+        }
+        playTrack(step.track, 0L)
+    }
+
+    private fun onTick() {
+        val snap = _snapshot.value
+        if (!snap.active) return
+
+        // 1. 睡眠定时检查
+        val now = SystemClock.elapsedRealtime()
+        if (sleepTimer.isExpired(now)) {
+            sleepTimer = AudioSleepTimerPolicy.off()
+            pauseInternal(abandonFocus = true)
+            updateSnapshot { it.copy(sleepTimer = sleepTimer, statusText = getString(R.string.audio_sleep_triggered)) }
+            return
+        }
+
+        val mp = ijkPlayer
+        if (mp != null && !snap.isPreparing) {
+            val pos = try { mp.currentPosition.coerceAtLeast(0L) } catch (_: Throwable) { snap.positionMs }
+            val dur = try { mp.duration.coerceAtLeast(snap.durationMs) } catch (_: Throwable) { snap.durationMs }
+            val playing = isPlayerPlaying()
+            updateSnapshot {
+                it.copy(
+                    isPlaying = playing,
+                    positionMs = pos,
+                    durationMs = dur,
+                    sleepTimer = sleepTimer
+                )
+            }
+            if (playing) {
+                PlaybackWakeLock.acquire(this)
+                maybeTriggerNextPrefetch(pos, dur)
+                if (now - lastResumeSaveElapsed >= RESUME_SAVE_INTERVAL_MS) {
+                    lastResumeSaveElapsed = now
+                    saveResumeNow()
+                }
+            } else {
+                PlaybackWakeLock.release()
+            }
+            syncMediaSession(forceMetadata = false)
+            updateNotification(force = false)
+        }
+    }
+
+    private fun maybeTriggerNextPrefetch(posMs: Long, durMs: Long) {
+        val curKey = currentTrackRef?.stableKey().orEmpty()
+        if (curKey.isEmpty() || prefetchedForTrackKey == curKey) return
+        if (!AudioPrefetchCachePolicy.shouldTriggerPrefetch(posMs, durMs)) return
+        val nextTrack = activeTree?.peekNext(auto = true) ?: return
+        if (nextTrack.isLocal) return
+        prefetchedForTrackKey = curKey
+        CenterThreadPool.run {
+            AudioPrefetchManager.prefetchTrack(this@AudioPlayerService, nextTrack)
+        }
+    }
+
+    // ==================== 外部控制 API ====================
+
+    fun togglePlayPause() {
+        if (isPlayerPlaying()) {
+            pauseInternal(abandonFocus = true)
+        } else {
+            val mp = ijkPlayer
+            if (mp != null && !_snapshot.value.isPreparing) {
+                resumeInternal()
+            } else {
+                currentTrackRef?.let { playTrack(it, _snapshot.value.positionMs) }
+            }
+        }
+    }
+
+    private fun resumeInternal() {
+        val mp = ijkPlayer ?: return
+        requestAudioFocus()
+        try {
+            mp.start()
+            PlaybackWakeLock.acquire(this)
+            updateSnapshot { it.copy(isPlaying = true, errorMessage = null, statusText = "") }
+            syncMediaSession(forceMetadata = false)
+            updateNotification(force = true)
+        } catch (t: Throwable) {
+            Logu.w(TAG, "恢复播放失败：${t.message}")
+        }
+    }
+
+    private fun pauseInternal(abandonFocus: Boolean) {
+        val mp = ijkPlayer
+        try {
+            if (mp != null && mp.isPlaying) mp.pause()
+        } catch (_: Throwable) {
+        }
+        if (abandonFocus) abandonAudioFocus()
+        PlaybackWakeLock.release()
+        saveResumeNow()
+        updateSnapshot { it.copy(isPlaying = false) }
+        syncMediaSession(forceMetadata = false)
+        updateNotification(force = true)
+    }
+
+    fun skipNext(auto: Boolean = false) {
+        val tree = activeTree ?: return
+        val step = tree.advance(auto = auto) ?: return
+        consecutiveFailures = 0
+        if (step.replayCurrent) {
+            seekTo(0L)
+            resumeInternal()
+            return
+        }
+        playTrack(step.track, 0L)
+    }
+
+    fun skipPrevious() {
+        val tree = activeTree ?: return
+        // 播放超过 5 秒且用户按上一首：若无法回退则重播本首；能回退则直接上一首（手表切歌更干脆）
+        val prev = tree.previous()
+        if (prev != null) {
+            consecutiveFailures = 0
+            playTrack(prev, 0L)
+        } else {
+            seekTo(0L)
+        }
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val tree = activeTree ?: return
+        val target = tree.jumpTo(index) ?: return
+        consecutiveFailures = 0
+        playTrack(target, 0L)
+    }
+
+    fun seekTo(posMs: Long) {
+        val dur = _snapshot.value.durationMs
+        val clamped = if (dur > 0L) posMs.coerceIn(0L, dur) else posMs.coerceAtLeast(0L)
+        val mp = ijkPlayer
+        if (mp != null && !_snapshot.value.isPreparing) {
+            try {
+                mp.seekTo(clamped)
+            } catch (_: Throwable) {
+            }
+        } else {
+            pendingSeekMs = clamped
+        }
+        updateSnapshot { it.copy(positionMs = clamped) }
+        syncMediaSession(forceMetadata = false)
+    }
+
+    fun seekByDelta(deltaMs: Long) {
+        seekTo(_snapshot.value.positionMs + deltaMs)
+    }
+
+    fun cycleMode(): PlayQueueMode {
+        val tree = activeTree ?: return PlayQueueMode.SEQUENTIAL
+        val next = tree.cycleMode()
+        SharedPreferencesUtil.putString(SettingsKeys.AUDIO_PLAY_MODE, next.storageValue)
+        publishTreeMeta()
+        syncMediaSession(forceMetadata = false)
+        return next
+    }
+
+    fun setSpeed(newSpeed: Float) {
+        speed = newSpeed.coerceIn(0.5f, 2.0f)
+        SharedPreferencesUtil.putFloat(SettingsKeys.AUDIO_PLAY_SPEED, speed)
+        try {
+            ijkPlayer?.setSpeed(speed)
+        } catch (_: Throwable) {
+        }
+        updateSnapshot { it.copy(speed = speed) }
+        syncMediaSession(forceMetadata = false)
+    }
+
+    fun setVolumePercent(percent: Int) {
+        volumePercent = PlayerVolumePolicy.clampPercent(percent)
+        PlayerVolumeStore.storePercent(volumePercent)
+        val gain = PlayerVolumePolicy.percentToGain(volumePercent)
+        try {
+            ijkPlayer?.setVolume(gain, gain)
+        } catch (_: Throwable) {
+        }
+        updateSnapshot { it.copy(volumePercent = volumePercent) }
+    }
+
+    fun adjustVolume(stepPercent: Int): Int {
+        setVolumePercent(volumePercent + stepPercent)
+        return volumePercent
+    }
+
+    fun setSleepTimer(newState: SleepTimerState) {
+        sleepTimer = newState
+        updateSnapshot { it.copy(sleepTimer = newState) }
+    }
+
+    fun enqueueNext(track: AudioTrack) {
+        activeTree?.enqueueNext(track)
+        publishTreeMeta()
+    }
+
+    fun removeQueueItem(index: Int): Boolean {
+        val ok = activeTree?.removeAt(index) == true
+        if (ok) publishTreeMeta()
+        return ok
+    }
+
+    /** 虚拟合集两层树：手动进入当前条目的分P / 在线合集 / 本地分P子层。 */
+    fun enterCurrentNestedLayer(): Boolean {
+        val tree = activeTree ?: return false
+        if (tree.isInNestedLayer) return false
+        val cur = tree.current() ?: return false
+
+        // 1. 本地多 P 缓存
+        if (cur.enterableKind == AudioTrack.ENTERABLE_LOCAL_PAGES && cur.subTracks.size > 1) {
+            val first = tree.enterNestedLayer(cur.title, cur.subTracks, 0) ?: return false
+            publishTreeMeta()
+            playTrack(first, 0L)
+            return true
+        }
+
+        // 2. 在线分P / 合集（利用已缓存的 VideoInfo）
+        val info = enterableInfoCache[cur.aid] ?: return false
+        if (cur.enterableKind == AudioTrack.ENTERABLE_ONLINE_COLLECTION) {
+            val col = info.collection ?: return false
+            val colItems = Collection.toPlaylist(col)
+            if (colItems.isEmpty()) return false
+            val tracks = ArrayList<AudioTrack>(colItems.size)
+            var startIdx = 0
+            for (i in colItems.indices) {
+                val item = colItems[i]
+                if (item.aid == cur.aid) startIdx = i
+                tracks.add(
+                    AudioTrack(
+                        aid = item.aid,
+                        cid = item.cid,
+                        title = item.title,
+                        artist = cur.artist,
+                        cover = cur.cover
+                    )
+                )
+            }
+            val first = tree.enterNestedLayer(col.title, tracks, startIdx) ?: return false
+            publishTreeMeta()
+            playTrack(first, 0L)
+            return true
+        } else if (cur.enterableKind == AudioTrack.ENTERABLE_ONLINE_PAGES && info.cids.size > 1) {
+            val tracks = ArrayList<AudioTrack>(info.cids.size)
+            for (i in info.cids.indices) {
+                tracks.add(
+                    AudioTrack(
+                        aid = cur.aid,
+                        cid = info.cids[i],
+                        bvid = cur.bvid,
+                        title = info.pagenames.getOrElse(i) { "P${i + 1}" },
+                        artist = cur.artist,
+                        cover = cur.cover,
+                        durationSec = info.pageDurations?.getOrNull(i)?.toInt() ?: 0
+                    )
+                )
+            }
+            val first = tree.enterNestedLayer(cur.title, tracks, 0) ?: return false
+            publishTreeMeta()
+            playTrack(first, 0L)
+            return true
+        }
+        return false
+    }
+
+    /** 虚拟合集两层树：手动退回根目录。 */
+    fun exitNestedLayer(): Boolean {
+        val tree = activeTree ?: return false
+        if (!tree.isInNestedLayer) return false
+        val restored = tree.exitNestedLayer() ?: return false
+        publishTreeMeta()
+        playTrack(restored, 0L)
+        return true
+    }
+
+    fun reloadLyrics(forceNetease: Boolean = false) {
+        val track = currentTrackRef ?: return
+        loadLyricsAsync(track, forceNetease = forceNetease, bypassCache = true)
+    }
+
+    private fun loadLyricsAsync(track: AudioTrack, forceNetease: Boolean = false, bypassCache: Boolean = false) {
+        val token = lyricToken.incrementAndGet()
+        _lyrics.value = AudioLyricResult(track.stableKey(), emptyList(), LyricSource.NONE)
+        CenterThreadPool.run {
+            val res = AudioLyricProvider.load(
+                context = this@AudioPlayerService,
+                track = track,
+                forceNetease = forceNetease,
+                bypassCache = bypassCache
+            )
+            if (lyricToken.get() == token) {
+                _lyrics.value = res
+            }
+        }
+    }
+
+    fun stopAndShutdown() {
+        playToken.incrementAndGet()
+        favPagingToken.incrementAndGet()
+        saveResumeNow()
+        releasePlayer()
+        PlaybackWakeLock.release()
+        abandonAudioFocus()
+        try {
+            stopForeground(true)
+        } catch (_: Throwable) {
+        }
+        stopSelf()
+    }
+
+    // ==================== 内部工具 ====================
+
+    private fun saveResumeNow() {
+        if (!AudioResumeStore.isEnabled()) return
+        val tree = activeTree ?: return
+        val track = currentTrackRef ?: return
+        val snap = _snapshot.value
+        AudioResumeStore.save(
+            AudioResumeRecord(
+                sourceKey = tree.source.sourceKey,
+                trackKey = track.stableKey(),
+                aid = track.aid,
+                cid = track.cid,
+                positionMs = snap.positionMs,
+                durationMs = snap.durationMs,
+                title = track.title,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    private fun requestAudioFocus() {
+        if (hasAudioFocus) return
+        try {
+            @Suppress("DEPRECATION")
+            val r = audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+            hasAudioFocus = r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (t: Throwable) {
+            Logu.w(TAG, "申请音频焦点失败：${t.message}")
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        if (!hasAudioFocus) return
+        hasAudioFocus = false
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(audioFocusListener)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun isPlayerPlaying(): Boolean = try {
+        ijkPlayer?.isPlaying == true
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun releasePlayer() {
+        val mp = ijkPlayer
+        ijkPlayer = null
+        if (mp != null) {
+            try {
+                mp.setOnPreparedListener(null)
+                mp.setOnCompletionListener(null)
+                mp.setOnErrorListener(null)
+                mp.setOnBufferingUpdateListener(null)
+                mp.setOnInfoListener(null)
+                mp.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                mp.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun publishTreeMeta(statusText: String? = null) {
+        val tree = activeTree
+        updateSnapshot { cur ->
+            if (tree == null) cur else cur.copy(
+                sourceTitle = tree.source.title,
+                layerTitle = tree.currentLayerTitle,
+                isInNestedLayer = tree.isInNestedLayer,
+                currentIndex = tree.currentIndex.coerceAtLeast(0),
+                layerSize = tree.currentLayerSize,
+                canNext = tree.canNext(auto = false),
+                canPrevious = tree.canPrevious(),
+                mode = tree.mode,
+                speed = speed,
+                volumePercent = volumePercent,
+                sleepTimer = sleepTimer,
+                statusText = statusText ?: cur.statusText,
+                queueRevision = cur.queueRevision + 1
+            )
+        }
+    }
+
+    private fun updateSnapshot(block: (AudioPlaybackSnapshot) -> AudioPlaybackSnapshot) {
+        _snapshot.value = block(_snapshot.value)
+    }
+
+    private fun syncMediaSession(forceMetadata: Boolean) {
+        val snap = _snapshot.value
+        val track = snap.track
+        if (forceMetadata && track != null) {
+            AudioMediaSession.updateMetadata(
+                handle = mediaSessionHandle,
+                title = track.title,
+                artist = track.artist.ifEmpty { snap.sourceTitle },
+                album = snap.layerTitle,
+                durationMs = snap.durationMs,
+                art = albumArtBitmap
+            )
+        }
+        AudioMediaSession.updateState(
+            handle = mediaSessionHandle,
+            isPlaying = snap.isPlaying,
+            isBuffering = snap.isPreparing || snap.isBuffering,
+            positionMs = snap.positionMs,
+            speed = snap.speed,
+            canNext = snap.canNext,
+            canPrev = snap.canPrevious
+        )
+    }
+
+    private fun updateNotification(force: Boolean) {
+        if (!foregrounded) return
+        val snap = _snapshot.value
+        val bucket = (snap.positionMs / 10_000L).toInt()
+        val key = "${snap.track?.stableKey()}|${snap.isPlaying}|${snap.isPreparing}|${snap.currentIndex}/${snap.layerSize}"
+        if (!force && bucket == lastNotifyBucket && key == lastNotifyKey) return
+        lastNotifyBucket = bucket
+        lastNotifyKey = key
+        try {
+            notifyManager.notify(NOTIFICATION_ID, buildNotification(snap))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun buildNotification(snap: AudioPlaybackSnapshot): Notification {
+        val openIntent = Intent(this, AudioPlayerActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val contentPi = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = snap.track?.title?.ifEmpty { getString(R.string.pagename_audio_player) }
+            ?: getString(R.string.pagename_audio_player)
+        val sub = buildString {
+            if (snap.layerSize > 0) append("${snap.currentIndex + 1}/${snap.layerSize}")
+            if (snap.durationMs > 0L) {
+                if (isNotEmpty()) append(" · ")
+                append(AudioUiSpec.formatTime(snap.positionMs))
+                append("/")
+                append(AudioUiSpec.formatTime(snap.durationMs))
+            } else if (snap.sourceTitle.isNotEmpty()) {
+                if (isNotEmpty()) append(" · ")
+                append(snap.sourceTitle)
+            }
+        }
+
+        val toggleLabel = if (snap.isPlaying) {
+            getString(R.string.audio_notif_pause)
+        } else {
+            getString(R.string.audio_notif_play)
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.icon)
+            .setContentTitle(title)
+            .setContentText(sub.ifEmpty { getString(R.string.audio_notif_channel_desc) })
+            .setContentIntent(contentPi)
+            .setOngoing(snap.isPlaying)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(
+                R.mipmap.icon,
+                getString(R.string.audio_notif_prev),
+                serviceActionPi(ACTION_PREV, 1)
+            )
+            .addAction(
+                R.mipmap.icon,
+                toggleLabel,
+                serviceActionPi(ACTION_TOGGLE, 2)
+            )
+            .addAction(
+                R.mipmap.icon,
+                getString(R.string.audio_notif_next),
+                serviceActionPi(ACTION_NEXT, 3)
+            )
+            .addAction(
+                R.mipmap.icon,
+                getString(R.string.audio_notif_stop),
+                serviceActionPi(ACTION_STOP, 4)
+            )
+            .build()
+    }
+
+    private fun serviceActionPi(action: String, reqCode: Int): PendingIntent {
+        val intent = Intent(this, AudioPlayerService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    // ==================== 静态门面（供 Activity / 灵动岛 / 入口直接调用） ====================
+
+    data class StartQueueRequest(
+        val tracks: List<AudioTrack>,
+        val startIndex: Int,
+        val source: AudioPlaylistSource,
+        val startPositionMs: Long = 0L,
+        val tryResume: Boolean = false,
+        val initialMode: PlayQueueMode? = null
+    )
+
+    companion object {
+        private const val TAG = "AudioPlayerService"
+        private const val CHANNEL_ID = "audio_playback_channel"
+        private const val NOTIFICATION_ID = 1029 // 1027=下载, 1028=视频后台播放
+        private const val TICK_INTERVAL_MS = 400L
+        private const val RESUME_SAVE_INTERVAL_MS = 10_000L
+        private const val STARTUP_WATCHDOG_MS = 4_500L
+
+        const val ACTION_START_QUEUE = "com.RobinNotBad.BiliClient.action.AUDIO_START_QUEUE"
+        const val ACTION_TOGGLE = "com.RobinNotBad.BiliClient.action.AUDIO_TOGGLE"
+        const val ACTION_NEXT = "com.RobinNotBad.BiliClient.action.AUDIO_NEXT"
+        const val ACTION_PREV = "com.RobinNotBad.BiliClient.action.AUDIO_PREV"
+        const val ACTION_STOP = "com.RobinNotBad.BiliClient.action.AUDIO_STOP"
+
+        @Volatile
+        private var runningInstance: AudioPlayerService? = null
+
+        @Volatile
+        private var foregrounded = false
+
+        @Volatile
+        private var stopPending = false
+
+        @Volatile
+        private var pendingStartRequest: StartQueueRequest? = null
+
+        @Volatile
+        var activeTree: AudioPlaylistTree? = null
+            private set
+
+        private val _snapshot = MutableStateFlow(AudioPlaybackSnapshot())
+        val snapshot: StateFlow<AudioPlaybackSnapshot> = _snapshot.asStateFlow()
+
+        private val _lyrics = MutableStateFlow(AudioLyricResult("", emptyList(), LyricSource.NONE))
+        val lyrics: StateFlow<AudioLyricResult> = _lyrics.asStateFlow()
+
+        /** 灵动岛「播放中」状态判据（只读内存字段，无 JNI 开销）。 */
+        @JvmStatic
+        fun isActivelyPlaying(): Boolean {
+            val snap = _snapshot.value
+            return runningInstance != null && snap.active && (snap.isPlaying || snap.isPreparing)
+        }
+
+        /** 听歌会话是否存活（用于顶栏灵动岛点击一键回听歌页）。 */
+        @JvmStatic
+        fun isSessionAlive(): Boolean =
+            runningInstance != null && _snapshot.value.active && _snapshot.value.track != null
+
+        /** 进入视频播放页前调用，避免与视频叠音及抢占 MediaSession。 */
+        @JvmStatic
+        fun pauseIfPlaying() {
+            val inst = runningInstance ?: return
+            inst.mainHandler.post {
+                if (inst.isPlayerPlaying()) {
+                    inst.pauseInternal(abandonFocus = true)
+                }
+            }
+        }
+
+        /** 统一启动入口：投递队列请求、拉起前台音频服务并可选打开听歌页。 */
+        @JvmStatic
+        fun startQueue(
+            context: Context,
+            tracks: List<AudioTrack>,
+            startIndex: Int = 0,
+            source: AudioPlaylistSource,
+            startPositionMs: Long = 0L,
+            tryResume: Boolean = false,
+            initialMode: PlayQueueMode? = null,
+            openPlayerUi: Boolean = true
+        ) {
+            if (tracks.isEmpty()) return
+            pendingStartRequest = StartQueueRequest(
+                tracks = tracks,
+                startIndex = startIndex.coerceIn(0, tracks.lastIndex),
+                source = source,
+                startPositionMs = startPositionMs,
+                tryResume = tryResume,
+                initialMode = initialMode
+            )
+            stopPending = false
+            val appCtx = context.applicationContext
+            val svcIntent = Intent(appCtx, AudioPlayerService::class.java).setAction(ACTION_START_QUEUE)
+            try {
+                try {
+                    appCtx.startService(svcIntent)
+                } catch (_: IllegalStateException) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        appCtx.startForegroundService(svcIntent)
+                    }
+                }
+            } catch (t: Throwable) {
+                Logu.e(TAG, "启动听歌服务失败：${t.message}")
+            }
+
+            if (openPlayerUi) {
+                val uiIntent = Intent(context, AudioPlayerActivity::class.java)
+                if (context !is android.app.Activity) {
+                    uiIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                uiIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                context.startActivity(uiIntent)
+            }
+        }
+
+        fun instance(): AudioPlayerService? = runningInstance
+
+        fun currentLayerTracks(): List<AudioTrack> = activeTree?.currentLayerTracks ?: emptyList()
+
+        fun dispatchToggle() { runningInstance?.mainHandler?.post { runningInstance?.togglePlayPause() } }
+        fun dispatchNext() { runningInstance?.mainHandler?.post { runningInstance?.skipNext(auto = false) } }
+        fun dispatchPrevious() { runningInstance?.mainHandler?.post { runningInstance?.skipPrevious() } }
+        fun dispatchJumpTo(index: Int) { runningInstance?.mainHandler?.post { runningInstance?.jumpToQueueIndex(index) } }
+        fun dispatchSeekTo(posMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.seekTo(posMs) } }
+        fun dispatchSeekDelta(deltaMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.seekByDelta(deltaMs) } }
+        fun dispatchCycleMode() { runningInstance?.mainHandler?.post { runningInstance?.cycleMode() } }
+        fun dispatchSetSpeed(speed: Float) { runningInstance?.mainHandler?.post { runningInstance?.setSpeed(speed) } }
+        fun dispatchSetVolume(percent: Int) { runningInstance?.mainHandler?.post { runningInstance?.setVolumePercent(percent) } }
+        fun dispatchAdjustVolume(delta: Int) { runningInstance?.mainHandler?.post { runningInstance?.adjustVolume(delta) } }
+        fun dispatchSetSleepTimer(state: SleepTimerState) { runningInstance?.mainHandler?.post { runningInstance?.setSleepTimer(state) } }
+        fun dispatchEnterNested() { runningInstance?.mainHandler?.post { runningInstance?.enterCurrentNestedLayer() } }
+        fun dispatchExitNested() { runningInstance?.mainHandler?.post { runningInstance?.exitNestedLayer() } }
+        fun dispatchEnqueueNext(track: AudioTrack) { runningInstance?.mainHandler?.post { runningInstance?.enqueueNext(track) } }
+        fun dispatchRemoveAt(index: Int) { runningInstance?.mainHandler?.post { runningInstance?.removeQueueItem(index) } }
+        fun dispatchReloadLyrics(forceNetease: Boolean = false) {
+            runningInstance?.mainHandler?.post { runningInstance?.reloadLyrics(forceNetease) }
+        }
+        fun dispatchStop() { runningInstance?.mainHandler?.post { runningInstance?.stopAndShutdown() } }
+    }
+}

@@ -13,6 +13,8 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerZoomLastSnapshot
 import com.RobinNotBad.BiliClient.activity.settings.SettingSkipActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchCachePolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
 import com.RobinNotBad.BiliClient.util.DanmakuDiskCache
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
@@ -61,6 +63,9 @@ object PlayerSettingsGroups {
 
     /** 界面按钮：播放器控制按钮的显隐（后续由按钮布局取代）。 */
     const val TOOLBAR = "toolbar"
+
+    /** 听歌模式：智能预缓存、网易云歌词兜底、按列表独立断点续听。 */
+    const val AUDIO_LISTEN = "audio_listen"
 
     /**
      * 一组设置。
@@ -133,6 +138,7 @@ object PlayerSettingsGroups {
             Group(DECODE, context.getString(R.string.setting_player_group_decode), decode(context)),
             Group(DANMAKU, context.getString(R.string.setting_player_group_danmaku), danmaku(context)),
             Group(SUBTITLE, context.getString(R.string.setting_player_group_subtitle), subtitle(context)),
+            Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context)),
             Group(TOOLBAR, context.getString(R.string.setting_player_group_toolbar), toolbar(context))
         )
     }
@@ -588,6 +594,57 @@ object PlayerSettingsGroups {
      * 旧键 [SettingsKeys.PLAYER_UI_SHOW_ROTATE_BTN] 等保留在存档里（不迁移、不读取），
      * 免得用户升级回来看到旧值被清空而疑惑。
      */
+    private fun audioListen(context: Context): List<SettingSection> {
+        val currentSize = AudioPrefetchCachePolicy.formatSizeMb(AudioPrefetchManager.totalCacheBytes(context))
+        return listOf(
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_prefetch_enable),
+                SettingsKeys.AUDIO_PREFETCH_ENABLE,
+                context.getString(R.string.desc_audio_prefetch_enable),
+                "true"
+            ),
+            listChoose(
+                context.getString(R.string.setting_audio_prefetch_max_mb),
+                SettingsKeys.AUDIO_PREFETCH_MAX_MB,
+                context.getString(R.string.desc_audio_prefetch_max_mb),
+                AudioPrefetchCachePolicy.DEFAULT_MAX_MB.toString(),
+                AudioPrefetchCachePolicy.LIMIT_OPTIONS_MB.map { "${it} MB" },
+                AudioPrefetchCachePolicy.LIMIT_OPTIONS_MB.map { it.toString() }
+            ),
+            SettingSection(
+                "nav",
+                context.getString(R.string.setting_audio_prefetch_clear),
+                "audio_prefetch_clear_btn",
+                context.getString(R.string.desc_audio_prefetch_clear, currentSize),
+                "",
+                SettingsAdapter.NavExtra(R.drawable.icon_menu, {
+                    val freed = AudioPrefetchManager.clearAllCache(context)
+                    MsgUtil.showMsg(
+                        context.getString(
+                            R.string.msg_audio_prefetch_cleared,
+                            AudioPrefetchCachePolicy.formatSizeMb(freed)
+                        )
+                    )
+                })
+            ),
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_lyric_netease),
+                SettingsKeys.AUDIO_LYRIC_NETEASE,
+                context.getString(R.string.desc_audio_lyric_netease),
+                "false"
+            ),
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_resume_enable),
+                SettingsKeys.AUDIO_RESUME_ENABLE,
+                context.getString(R.string.desc_audio_resume_enable),
+                "true"
+            )
+        )
+    }
+
     private fun toolbar(context: Context) = listOf(
         SettingSection("input_float", context.getString(R.string.setting_player_interaction_choice_size),
             SettingsKeys.PLAYER_INTERACTION_CHOICE_SIZE, "",
