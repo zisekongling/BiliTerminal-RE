@@ -160,6 +160,7 @@ import com.RobinNotBad.BiliClient.player.SurfaceTarget
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.PlaybackService
+import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.ui.widget.BatteryView
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
@@ -171,6 +172,7 @@ import com.RobinNotBad.BiliClient.util.AudioOutputDetector
 import com.RobinNotBad.BiliClient.util.BatteryLowPolicy
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CachePathResolver
+import com.RobinNotBad.BiliClient.util.CacheSegmentStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieDomainPolicy
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
@@ -1397,8 +1399,20 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 已经为哪个 cid 生成过整片标签胶囊（0 = 还没生成），每 P 只算一次。 */
     private var sponsorFullBadgeCid: Long = 0L
 
+    /** 整片标签胶囊是否已应用（本地缓存 cid 可能为 0，单靠 sponsorFullBadgeCid == 0 会误判）。 */
+    private var sponsorFullBadgeApplied: Boolean = false
+
     /** 整片标签胶囊的文字（已本地化、已去重）；空串 = 顶栏不挂胶囊。 */
     private var sponsorFullBadgeText: String = ""
+
+    /** 本地缓存视频当前分 P 的真实 cid（来自 `segments.json` / `.video_meta.json`，供忽略集与过滤用）。 */
+    private var localSegmentCid: Long = 0L
+
+    /** 本地缓存视频当前分 P 是否属于番剧/影视（用于控制 `view_points` 是否允许自动跳过片头片尾）。 */
+    private var localSegmentIsPgc: Boolean = false
+
+    /** 已完成本地 `segments.json` 加载的目录；用于换 P 去重与防迟到回灌。 */
+    private var localSegmentsLoadedDir: File? = null
 
     /**
      * 本 P 会被跳掉的片段总时长（毫秒），0 = 没有可跳的片段。
@@ -1904,6 +1918,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
                 if (!destroyed && isOnlineVideo && aid > 0 && cid > 0 && needViewPoints()) {
                     loadViewPoints()
+                } else if (!destroyed && !isOnlineVideo && !isLiveMode) {
+                    loadLocalSegments()
                 }
 
                 if (!destroyed && isOnlineVideo && aid > 0 && cid > 0) {
@@ -7492,6 +7508,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (::button_pool.isInitialized) applyPlayerButtonLayout()
         // 设置页里改完「快退/快进步长」返回播放页立即生效：按钮上的文字就是步长
         if (::seek_back_btn.isInitialized) refreshSeekButtons()
+        // 设置页里改完跳过策略 / 进度条标记开关返回播放页（含暂停态）立即生效
+        syncSegmentSettingsOnResume()
         // 同一个按钮放多份时，影子要跟真身的状态走；回到前台就开始定时对齐（没有影子就不挂）
         startMirrorSync()
         // #31：回前台重新应用画面尺寸/比例/旋转。载入中切后台再回来时，Surface 重建、
@@ -8893,6 +8911,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 sponsorAskSegments = emptyList()
                 sponsorDecider.applyLoaded(emptyList())
                 sponsorSavedMs = 0L
+                sponsorSegmentsKey = ""
                 updateSponsorMarks()
                 refreshViewPointButton()
                 refreshProgressText()
@@ -8945,14 +8964,115 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 用户不开这个功能时播放器不会为它发出任何第三方请求。
      */
     private fun ensureSponsorSegments() {
-        // 直播、本地文件、番剧（没有 bvid）都不查：SponsorBlock 只有 UGC 投稿稿件
-        if (!isOnlineVideo || aid <= 0 || cid <= 0 || isLiveMode || isPgcPlayback()) return
+        if (isLiveMode) return
+        // 本地缓存视频只读本地 segments.json，绝不主动联网；已加载后实时跟随用户当前设置重建片段表与色块
+        if (!isOnlineVideo) {
+            if (!localSegmentIsPgc && localSegmentsLoadedDir != null && localSegmentsLoadedDir == localMediaDir) {
+                applySponsorLevel()
+            }
+            return
+        }
+        // 直播、番剧（没有 bvid）都不查：SponsorBlock 只有 UGC 投稿稿件
+        if (aid <= 0 || cid <= 0 || isPgcPlayback()) return
         if (sponsorLoadCid != cid) {
             if (android.os.SystemClock.elapsedRealtime() < sponsorRetryAfterMs) return
             loadSponsorSegments()
             return
         }
         applySponsorLevel()
+    }
+
+    /**
+     * 当前用于 SponsorBlock 过滤与本地「不准」忽略集的有效 cid：
+     * 在线播放用 [cid]，本地缓存优先用从 `segments.json` / `.video_meta.json` 读到的 [localSegmentCid]。
+     */
+    private fun sponsorEffectiveCid(): Long =
+        if (isOnlineVideo) cid else if (localSegmentCid > 0L) localSegmentCid else cid
+
+    /**
+     * 从设置页返回播放页时（包括暂停态）立即把最新的跳过 / 标记 / 分段设置同步到界面上。
+     */
+    private fun syncSegmentSettingsOnResume() {
+        if (isLiveMode || !::seekbar_progress.isInitialized) return
+        if (!SponsorSkipPrefs.needsSegments()) {
+            if (sponsorMarkSegments.isNotEmpty() || sponsorPoiHighlights.isNotEmpty() ||
+                sponsorDecider.segments.isNotEmpty() || sponsorAskSegments.isNotEmpty()
+            ) {
+                sponsorMarkSegments = emptyList()
+                sponsorPoiHighlights = emptyList()
+                sponsorAskSegments = emptyList()
+                sponsorDecider.applyLoaded(emptyList())
+                sponsorSavedMs = 0L
+                sponsorSegmentsKey = ""
+                updateSponsorMarks()
+                refreshProgressText()
+            }
+        } else if (sponsorRawSegments.isNotEmpty()) {
+            applySponsorLevel()
+        }
+        refreshViewPointButton()
+    }
+
+    /**
+     * 读取本地缓存目录中的 `segments.json`（SponsorBlock 原始标注 + B站官方分段 `view_points`）。
+     *
+     * 严格只读本地文件、不主动联网；加载完成后直接套用用户当前的跳过 / 询问 / 标记渲染设置。
+     * 必须在后台线程或由调用方切后台执行（内部已包 [CenterThreadPool.run]）。
+     */
+    private fun loadLocalSegments() {
+        val targetDir = localMediaDir ?: return
+        CenterThreadPool.run {
+            val cached = CacheSegmentStore.read(targetDir) ?: return@run
+            val meta = VideoMetaManager.readMeta(targetDir)
+            val effectiveCid = if (cached.cid > 0L) cached.cid else meta.cid
+            val effectiveIsPgc = cached.isPgc ||
+                meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC ||
+                meta.mediaId > 0L ||
+                meta.epid > 0L
+
+            val loadedViewPoints = ArrayList(cached.viewPoints)
+            val opEdSegments = if (SkipOpEdPrefs.FEATURE_ENABLED && loadedViewPoints.isNotEmpty()) {
+                ViewPointSkip.buildSegments(
+                    loadedViewPoints.map {
+                        ViewPointSkip.Segment(it.type, it.from.toDouble(), it.to.toDouble(), it.content)
+                    },
+                    allowAutoSkip = effectiveIsPgc
+                )
+            } else {
+                emptyList()
+            }
+
+            runOnUiThread {
+                if (destroyed || isOnlineVideo || isLiveMode || localMediaDir != targetDir) {
+                    return@runOnUiThread
+                }
+                localSegmentCid = effectiveCid
+                localSegmentIsPgc = effectiveIsPgc
+                localSegmentsLoadedDir = targetDir
+
+                if (loadedViewPoints.isNotEmpty()) {
+                    viewPoints = loadedViewPoints
+                    skipDecider.applyLoaded(opEdSegments)
+                    if (effectiveIsPgc) maybeShowSkipGuide()
+                }
+
+                if (!effectiveIsPgc) {
+                    sponsorRawSegments = cached.sponsorSegments
+                    if (SponsorSkipPrefs.needsSegments()) {
+                        applySponsorLevel(force = true)
+                    }
+                    applySponsorFullBadge(effectiveCid, force = true)
+                }
+
+                refreshViewPointButton()
+                Logu.d(
+                    "本地片段标记",
+                    "加载完成 dir=${targetDir.name} cid=$effectiveCid pgc=$effectiveIsPgc " +
+                        "sponsor=${cached.sponsorSegments.size} viewPoints=${loadedViewPoints.size} " +
+                        "可跳=${sponsorDecider.segments.size} 询问=${sponsorAskSegments.size} 条子=${sponsorMarkSegments.size}"
+                )
+            }
+        }
     }
 
     /**
@@ -9064,17 +9184,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!force && key == sponsorSegmentsKey) return
         sponsorSegmentsKey = key
         val duration = video_all / 1000.0
+        val effectiveCid = sponsorEffectiveCid()
         val segments = SponsorSkipPolicy.buildSegments(
             sponsorRawSegments,
             autoCats,
-            cid,
+            effectiveCid,
             duration,
             ignored,
         ).filterNot { sponsorSegmentKey(it) in ignored }
         sponsorAskSegments = SponsorSkipPolicy.buildSegments(
             sponsorRawSegments,
             askCats,
-            cid,
+            effectiveCid,
             duration,
             ignored,
         ).filterNot { sponsorSegmentKey(it) in ignored }
@@ -9085,13 +9206,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             SponsorSkipPolicy.savedSeconds(sponsorAskSegments)) * 1000L
         // 条子用的是「标记」自己的类别集合，与上面两张跳转表无关——这正是"只显示不跳"的实现
         sponsorMarkSegments = if (marksOn) {
-            SponsorSkipPolicy.markSegments(sponsorRawSegments, markCats, cid, duration, ignored)
+            SponsorSkipPolicy.markSegments(sponsorRawSegments, markCats, effectiveCid, duration, ignored)
         } else {
             emptyList()
         }
         sponsorPoiHighlights = if (poiOn) {
             SponsorSkipPolicy
-                .highlights(sponsorRawSegments, cid, duration)
+                .highlights(sponsorRawSegments, effectiveCid, duration)
                 .filterNot { sponsorPoiKey(it) in sponsorPoiSeen }
         } else {
             emptyList()
@@ -9104,12 +9225,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /**
      * 当前的忽略集 = 存档里的（按 UUID，跨次播放有效）+ 本次播放内存里的（见 [sponsorSessionIgnores]）。
      */
-    private fun sponsorIgnoreSet(): Set<String> =
-        if (sponsorSessionIgnores.isEmpty()) {
-            SponsorSkipPrefs.ignoredUuids(cid)
+    private fun sponsorIgnoreSet(): Set<String> {
+        val effectiveCid = sponsorEffectiveCid()
+        return if (sponsorSessionIgnores.isEmpty()) {
+            SponsorSkipPrefs.ignoredUuids(effectiveCid)
         } else {
-            SponsorSkipPrefs.ignoredUuids(cid) + sponsorSessionIgnores
+            SponsorSkipPrefs.ignoredUuids(effectiveCid) + sponsorSessionIgnores
         }
+    }
 
     /**
      * 片段的内存忽略键：`类别|起点|终点`。
@@ -9131,6 +9254,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 加两条固定色块，反而看不出重点。
      */
     private fun updateSponsorMarks() {
+        if (!::seekbar_progress.isInitialized) return
         val marks = sponsorMarkSegments
         val points = sponsorPoiHighlights
         // 这一条是"进度条上为什么什么都没有"唯一的判据：三档或标记开着、标注也拿到了，
@@ -9275,9 +9399,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 不看档位：这类标注描述的是片子本身，与用户选了哪档要跳哪些类别无关。
      * 每 P 只算一次（`sponsorFullBadgeCid` 换了才重算）。
      */
-    private fun applySponsorFullBadge(requestCid: Long) {
-        if (requestCid == sponsorFullBadgeCid) return
+    private fun applySponsorFullBadge(requestCid: Long, force: Boolean = false) {
+        if (!force && sponsorFullBadgeApplied && requestCid == sponsorFullBadgeCid) return
         sponsorFullBadgeCid = requestCid
+        sponsorFullBadgeApplied = true
         val labels = SponsorSkipPolicy.fullVideoCategories(
             sponsorRawSegments,
             requestCid,
@@ -9368,12 +9493,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun markSponsorWrong(segment: ViewPointSkip.Segment) {
         val uuid = sponsorUuidOf(segment)
-        if (uuid.isEmpty()) {
-            // 上游没给 UUID 的老标注：只能本次播放内存忽略，落不了存档
+        val effectiveCid = sponsorEffectiveCid()
+        if (uuid.isEmpty() || effectiveCid <= 0L) {
+            // 上游没给 UUID 的老标注（或本地缓存缺少 cid）：只在本次播放内存忽略，落不了存档
             sponsorSessionIgnores.add(sponsorSegmentKey(segment))
-            Logu.d("SponsorBlock", "标注没有 UUID，只在本次播放内忽略")
+            Logu.d("SponsorBlock", "标注没有 UUID 或 cid，只在本次播放内忽略")
         } else {
-            SponsorSkipPrefs.ignoreSegment(cid, uuid)
+            SponsorSkipPrefs.ignoreSegment(effectiveCid, uuid)
         }
         applySponsorLevel()
     }
@@ -11778,7 +11904,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         sponsorRawSegments = emptyList()
         sponsorSessionIgnores.clear()
         sponsorFullBadgeCid = 0L
+        sponsorFullBadgeApplied = false
         sponsorFullBadgeText = ""
+        localSegmentCid = 0L
+        localSegmentIsPgc = false
+        localSegmentsLoadedDir = null
         sponsorPoiSeen.clear()
         sponsorPoiHighlights = emptyList()
         sponsorAskSegments = emptyList()
@@ -11788,11 +11918,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         sponsorLoadCid = 0L
         sponsorSegmentsKey = ""
         sponsorRetryAfterMs = 0L
-        // 进度条上的片段标记也是按 cid 画的，跟着一起清（否则新一P 会带着上一P 的色块起播）
-        if (::seekbar_progress.isInitialized) {
-            seekbar_progress.clearMarks()
-            seekbar_progress.clearPointMarks()
-        }
+        // 进度条上的片段标记也是按 cid 画的，跟着一起清（含圆屏弧形进度条，否则新一P 会带着上一P 的色块起播）
+        updateSponsorMarks()
+        renderPlayerTitle()
 
         interactionData = null
         currentEdgeId = 0
@@ -11828,6 +11956,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
                 if (!destroyed && isOnlineVideo && aid > 0 && cid > 0 && needViewPoints()) {
                     loadViewPoints()
+                } else if (!destroyed && !isOnlineVideo && !isLiveMode) {
+                    loadLocalSegments()
                 }
 
                 if (!destroyed && isOnlineVideo && aid > 0 && cid > 0) {
@@ -12735,11 +12865,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         seekbar_progress.max = video_all
         progress_str = StringUtil.toTime(video_all / 1000)
-        // 标注可能在起播前就到了（250ms 定时器比 prepare 更早开始跑），那时进度条的 max 还是 0，
-        // 记下的标记要等 max 变成真实时长才画得出来；这里再落一次，保证时长一就绪就能看见
-        updateSponsorMarks()
-        // 同理，括号里的"有效时长"也要等总时长就绪才算得出来
-        refreshProgressText()
+        // 标注可能在起播前就到了（尤其是本地 segments.json 读盘快于 prepare，或 250ms 定时器先跑完），
+        // 那时 video_all 与 seekbar_progress.max 还是 0；总时长就绪后按真实时长重新过滤并重绘色块与括号
+        if (sponsorRawSegments.isNotEmpty()) {
+            if (SponsorSkipPrefs.needsSegments()) {
+                applySponsorLevel(force = true)
+            }
+            applySponsorFullBadge(sponsorEffectiveCid(), force = true)
+        } else {
+            updateSponsorMarks()
+            refreshProgressText()
+        }
 
         if (isAudioOnlyMode) updateAudioOnlyUI()
 

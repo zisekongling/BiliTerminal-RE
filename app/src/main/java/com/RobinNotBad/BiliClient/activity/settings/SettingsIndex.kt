@@ -722,10 +722,15 @@ object SettingsIndex {
             text(R.string.setting_player_danmaku_fps),
             // 反馈 #241「后台播放通知条」：名字与 PlayerSettingsGroups 里的 SettingSection.name 同源。
             text(R.string.setting_player_playback_notification),
-            // 静音播放组（26.12.08）：名字与 PlayerSettingsGroups.silent() 里的 SettingSection.name 同源
+            // 静音播放组（26.12.08；26.12.10 起含「声音输出」三档）：名字与
+            // PlayerSettingsGroups.silent() 里的 SettingSection.name 同源。
+            // 「声音输出」原先在「选择播放器」页、这里没收录，导致搜「完全静音」「仅蓝牙」都搜不到。
+            text(R.string.setting_audio_output_mode),
             text(R.string.setting_player_mute_mode),
             text(R.string.setting_player_default_mute),
             text(R.string.setting_player_speaker_warn),
+            // 调音面板两项（26.12.10 从静音组挪回「手势与滑动」组）：索引本身是平铺的，
+            // 收录只看名字，位置只是阅读顺序，不影响搜索命中与定位。
             text(R.string.setting_player_volume_pause),
             text(R.string.setting_player_volume_key_adjust),
             text(R.string.setting_player_bg_auto_audio),

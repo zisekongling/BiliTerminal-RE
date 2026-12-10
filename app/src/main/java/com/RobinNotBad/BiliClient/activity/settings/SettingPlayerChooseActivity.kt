@@ -15,8 +15,6 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.google.android.material.card.MaterialCardView
-import com.RobinNotBad.BiliClient.player.AudioOutputPolicy
-import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 
 class SettingPlayerChooseActivity : BaseActivity() {
@@ -44,13 +42,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
             qnChoose = findViewById(R.id.qn_choose)
 
             qnChoose.setOnClickListener { handleQnChoose() }
-
-            // 26.12.08（反馈 #460）：声音输出三档（正常 / 仅蓝牙 / 完全静音）。
-            // 放在「播放器 / 播放器界面 / 跳过设置 / 清晰度」之后：它影响的是出声方式，
-            // 和这几项一样是「看视频之前先定好」的档位，不是播放中的临时操作。
-            findViewById<View>(R.id.audio_output_choose).setOnClickListener {
-                handleAudioOutputChoose()
-            }
 
             // 26.11.06：播放器界面（按钮布局与各处设置）单独一页，从这里进。
             findViewById<View>(R.id.player_ui_choose).setOnClickListener {
@@ -86,7 +77,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
             }
 
             updateQn()
-            updateAudioOutput()
             justCreate = false
 
             val scrollView = findViewById<View>(R.id.scrollView)
@@ -99,7 +89,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         updateQn()
-        updateAudioOutput()
     }
 
     /**
@@ -127,32 +116,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
     private fun handleQnChoose() {
         startActivity(Intent(this, SettingQualityActivity::class.java))
     }
-
-    /** 刷新「声音输出」摘要：显示当前档位名（正常 / 仅蓝牙 / 完全静音）。 */
-    private fun updateAudioOutput() {
-        val tv = findViewById<TextView>(R.id.audio_output_tv) ?: return
-        tv.setText(AudioOutputPolicy.labelRes(PlaybackVolumeMode.current(this)))
-    }
-
-    /**
-     * 声音输出三档单选（反馈 #460）。
-     *
-     * 选完立刻落盘：这一档在播放页/短视频页每次下发音量前都会重读，所以不用重进播放页，
-     * 也不用重启应用。改完只刷摘要，不重建页面。
-     */
-    private fun handleAudioOutputChoose() {
-        val modes = AudioOutputPolicy.MODES
-        val checked = modes.indexOf(PlaybackVolumeMode.current(this)).coerceAtLeast(0)
-        val labels = modes.map { getString(AudioOutputPolicy.labelRes(it)) }
-        TerminalDialog.singleChoice(
-            this, getString(R.string.setting_audio_output_mode), labels, checked
-        ) { sheet, index ->
-            sheet.dialog.dismiss()
-            PlaybackVolumeMode.setMode(this, modes[index])
-            updateAudioOutput()
-        }.show()
-    }
-
 
     private fun setOnClick() {
         for (i in cardViewList.indices) {

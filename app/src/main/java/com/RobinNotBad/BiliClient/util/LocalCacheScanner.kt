@@ -51,7 +51,8 @@ object LocalCacheScanner {
         PageOrderStore.FILE_NAME,
         DownloadPathSpec.FILE_DOWNLOADING,
         ".nomedia",
-        "lyrics.json"
+        "lyrics.json",
+        DownloadPathSpec.FILE_SEGMENTS
     )
 
     private const val META_FILE_NAME = ".video_meta.json"

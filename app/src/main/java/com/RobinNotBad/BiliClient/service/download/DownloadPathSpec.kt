@@ -28,6 +28,9 @@ internal object DownloadPathSpec {
     /** 字幕子目录名 */
     const val DIR_SUBTITLES = "subtitles"
 
+    /** 片段标记缓存文件名（SponsorBlock 社区标注 + B站官方分段 view_points） */
+    const val FILE_SEGMENTS = "segments.json"
+
     /** 视频成品文件名 */
     const val FILE_VIDEO = "video.mp4"
 

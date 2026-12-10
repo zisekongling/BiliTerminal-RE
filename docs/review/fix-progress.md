@@ -18,6 +18,41 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 缓存增强：本地片段标记下载、离线渲染/提醒/跳过与缓存页更新入口（L0 已验）**：
+  - **背景**：本地缓存视频此前无法使用 SponsorBlock 社区片段标记与 B 站官方分段 `view_points`，播放页在 `!isOnlineVideo` 下直接跳过加载。用户定稿方案：同时缓存 SponsorBlock（普通投稿）与 `view_points`（投稿章节 + 番剧片头片尾）；视频与纯音频缓存下载时默认顺手保存原始标记（不依赖当时跳过开关，失败静默不阻断下载）；缓存页长按与批量菜单新增「更新片段标记」，本地播放严格只读本地文件不主动联网，实时跟随用户当前设置执行提醒、跳过与渲染。
+  - **改法**：
+    - `util/BvidCodec.kt`：依据公开快照 `bilibili-API/docs/misc/bvid_desc.md` 实现 `aid` / `bvid` 离线换算，下载与刷新标记时省去额外详情请求。
+    - `util/CacheSegmentStore.kt` + `service/download/DownloadPathSpec.kt` + `util/LocalCacheScanner.kt`：在每个视频 / 分 P 目录原子读写 `segments.json`（原始 `RawSegment` + `ViewPoint` + `aid`/`cid`/`bvid`/`isPgc`），支持单源失败保留旧数据的合并口径，并加入扫描器非分 P 文件名表。
+    - `util/CacheSegmentFetcher.kt` + `service/DownloadService.kt`：`downloadAttachments()` 对视频与纯音频缓存统一拉取并落盘片段标记（番剧自动跳过 SponsorBlock），失败静默不阻断下载。
+    - `activity/player/PlayerActivity.kt`：本地起播与换 P 时后台读 `segments.json`（`.video_meta.json` 兜底 `cid`/`isPgc`），接通 `viewPoints` / `skipDecider` / `sponsorRawSegments` / `applySponsorLevel` / `updateSponsorMarks`（方屏进度条与圆屏弧形进度条）/ 有效时长括号 / 顶栏整片胶囊 / 按真实 `cid` 的「不准」持久化忽略；`onPrepared` 与 `onResume` 同步应用最新设置与真实时长，换 P 时同步清圆屏弧形标记。
+    - `activity/video/local/LocalListActivity.kt` + `res/values/strings.xml`：长按菜单（含纯音频）与多选批量菜单新增「更新片段标记」，多 P / 番剧多集逐页读各自 `.video_meta.json` 拉取并跳过外部只读页。
+  - **L0**：`:app:assembleDebug`（standard + coexist）+ `:app:testStandardDebugUnitTest` 全部通过（400 套件 / 4249 例 / 0 failures / 0 errors / 0 skipped；含新增 `BvidCodecTest` 4 例、`CacheSegmentStoreTest` 3 例、`CacheSegmentFetcherTest` 5 例）。
+  - **未验证（L2，交人工）**：真机/离线场景下的方屏与圆屏进度条色块及精彩时刻三角视觉呈现、自动跳过 / 询问提醒 / 撤回与「不准」交互手感、缓存页单条与批量「更新片段标记」实测（见交付验收单）。
+  - **文档**：已同步更新 `docs/FEATURES.md` §10.1。
+- **26.12.10 菜单页图标着色在 Android 4.4 上闪退：`imageTintList` 补 SDK 判断（控制台崩溃 id 492~495，L0 已验）**：
+  - **背景**：控制台 4 条 `java.lang.NoSuchMethodError: android.widget.ImageView.setImageTintList`（id 492 / 493 / 494 / 495），机型 Spreadtrum A20C1、Android 4.4（sdk19），最新包 26.12.07 仍在崩。`setImageTintList` 的 setter 是 API 21 才有的，minSdk 19 上直接调就是 `NoSuchMethodError`，一进菜单页就闪退。调用链 `MenuActivity.iconView` ← `gridCell` ← `createItem` ← `addGridRows` ← `buildMenu` ← `onCreate`。
+  - **改法**：`activity/MenuActivity.kt:693-706`（`iconView`）先取 `val tint = iconColors()`，再按 `Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP` 分流：21+ 仍是 `imageTintList = tint`，以下改走 `colorFilter = PorterDuffColorFilter(tint.getColorForState(intArrayOf(), Color.TRANSPARENT), PorterDuff.Mode.SRC_IN)`；补 `android.graphics.PorterDuff` / `android.graphics.PorterDuffColorFilter` 两个 import。
+  - **不改的地方**：`iconColors()`（`MenuActivity.kt:864`）返回的 `ColorStateList` 一行未改；其它界面的着色写法全部未动——全仓 `grep setImageTintList` 只有这一处漏了 SDK 判断，`ShortVideoNewUi.kt:798` 早就有同款写法。没用已废弃的 `setColorFilter(int, Mode)`（与 `TopbarIsland.kt:600` 注释约定一致），也没用 `ColorStateList.defaultColor`（API 24 才有）。
+  - **行为变化与已知局限**：21+ 设备执行路径一行未变；19/20 上变成单一静态色，**丢掉「按下时跟行一起变粉」这一层**（`getColorForState` 只能取默认态色，`ColorFilter` 也不跟 `duplicateParentState` 变）——低版本可接受的降级，代码注释已写明。
+  - **L0**：`:app:testStandardDebugUnitTest` 通过（433 套件 / 4175 例 / 0 failures / 0 errors / 0 skipped，`BUILD SUCCESSFUL in 5m 17s`）；`:app:assembleStandardDebug` + `:app:assembleCoexistDebug` 两个 flavor 都出包（各 4 个 ABI 分包，`BUILD SUCCESSFUL in 5m 7s`）。本机仅 8 GB 内存，两 flavor 一起编会撞 `Not enough memory to run compilation`，单 flavor + `--max-workers=1` + kotlin daemon 2.5 G 才过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DJ —— 手上没有 Android 4.4 真机，闪退是否消失、图标颜色对不对只能人看。
+  - **文档**：`docs/review/l2-pending.md` 新增 §DJ。
+- **26.12.10 静音播放设置并到一处：声音输出三档搬进「静音播放」组、调音两项挪回「手势与滑动」（反馈 #460 后续，L0 已验）**：
+  - **背景**：用户反馈「静音播放相关的设置看不懂」。盘点下来「静音」在界面上有两条互不相干的入口：内置播放器设置里的「静音播放」组（静音播放方式 / 默认静音播放 / 未连耳机外放提醒，外加两条调音开关）与「选择播放器」页单独一行的「声音输出」（正常 / 仅蓝牙 / 完全静音）。想彻底静音的人要在两页之间来回找——在静音组里找不到「完全静音」，在声音输出里又看不到「怎么静」。
+  - **改法**：
+    - `player/PlayerSettingsGroups.kt`：`silent()` 组内改成四行，顺序按用户实际要回答的三个问题排——① 声音输出（`SettingsKeys.AUDIO_OUTPUT`，`list_choose`，默认 `AudioOutputPolicy.MODE_NORMAL`，档位与显示名都取 `AudioOutputPolicy.MODES` / `labelRes`）② 静音播放方式 ③ 默认静音播放 ④ 未连耳机外放提醒；两条调音开关（调音时暂停视频 / 调音支持按键与数值微调）移到 `gesture()` 末尾，紧跟「短视频音量调系统音量」。组内注释按新口径重写（要不要出声 → 怎么静 → 什么时候静）。
+    - `activity/settings/SettingPlayerChooseActivity.kt`：删掉「声音输出」那一行的点击监听、`updateAudioOutput()` 与 `handleAudioOutputChoose()` 两个方法、`onCreate` / `onResume` 里的 `updateAudioOutput()` 调用，以及随之无用的两个 import。
+    - `res/layout/activity_setting_player_choose.xml`：删掉 `audio_output_choose` 整张卡片（标题 + 当前值两行 TextView）。
+    - `activity/settings/SettingsIndex.kt`：静音组叶子列表补收录 `setting_audio_output_mode`——此前没收录，搜「声音输出 / 完全静音 / 仅蓝牙」都搜不到。
+  - **不改的地方**：`AudioOutputPolicy` / `PlaybackVolumeMode` / `SettingsKeys.AUDIO_OUTPUT` 一行未改（存档键、档位字符串、判定逻辑全部照旧，老用户选过的档升级后照旧生效）；播放侧读取点（`PlayerActivity` / `ShortVideoPlayerActivity` / `MsgNotifier`）未动；「渲染与解码」组里的「音频输出」（OpenSL ES / AudioTrack）是另一件事，没动；详情页起播静音的按钮与 `player_default_mute` 的叠加逻辑未动。
+  - **行为变化与已知局限**：
+    - 声音输出从「选择播放器」页搬走，那一页少一行，两处入口变成一处；`list_choose` 仍是「选完立刻写存档」，播放页每次下发音量前重读，所以照旧即时生效。
+    - 组内顺序变了：调音两项不再在静音组里，改在手势组末尾（存档键没变，按名字搜仍能搜到）。
+    - 「静音播放方式」与「声音输出」仍是两个独立开关：前者决定「怎么静」，后者决定「要不要出声」；同时设成「完全静音」+「系统音量置零」时行为与改动前一致。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-silent-merge`，分支 `feat/mute-settings-merge`）：`assembleDebug`（两个 flavor 都出包）+ `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 通过——两个 flavor 各 397 套件 / 4237 例 / 0 failures / 0 errors / 0 skipped（提交 `58af20ad`）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DI（DI1–DI5）。
+  - **文档**：`docs/FEATURES.md` §14.13 的组数与组名订正为九个、声音输出三档的入口改成「内置播放器设置 → 静音播放」；`docs/review/l2-pending.md` 新增 §DI。
+
 - **26.12.10 设置搜索补录漏收开关与播放器界面页，下载失败提示归位通知开关，选择播放器页写明长按入口（审查报告 S3 / S4 / S5 / S7 / S8 / S10 / S15，L0 已验）**：
   - **背景**：审查报告指出设置搜索与设置页七处不一致——① S3：索引里「低电量提醒」「低电量阈值」两条的说明都写成「新消息通知」的说明资源 `settingtext_settingsindex_042`（「发现新消息时在通知栏提醒」），页内用的却是各自的 `desc_battery_low` / `desc_battery_low_threshold`；② S4：「下载失败提示」（报告里还是旧名「缓存失败提示」）被排在「低电量」小标题下面，成了该段的第三行；③ S5：搜索设置页的「重置」只改界面状态，排序立即落盘，四个分类开关要等 `onDestroy` 里的 `save()`；④ S7：「播放器界面（实验性）」整页的设置项在搜索索引里一条都没有，同族的终端播放器页 68 项却逐条收录；⑤ S8：8 个开关页内有入口、索引里没有；⑥ S10：用户可见的项名还是字面量（报告按位置计 6 处、共 8 个字面量），既没进 `strings.xml` 也不在 `SettingText.MAP` 里，索引只能跟着用同一字面量当匹配键，改一处忘另一处就搜不到；⑦ S15：终端播放器设置只能长按「内置播放器」卡片进入，卡片上没有提示。用户已定方向：S4 归位到「通知开关」段末尾（不加新小标题）；S7 逐条补进搜索索引，与终端播放器页一致。
   - **改法**：
@@ -36,7 +71,7 @@
     - S10：项名从字面量改成资源后，设置页、索引、关键词映射三处共用一份，改文案不会再漏改一处。
     - S15：副标题开头就是「长按进入终端播放器设置」，整句较长、后半句靠跑马灯滚动显示。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`（含 `78751a76`）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源与布局）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DL（DL1–DL6）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DN（DN1–DN6）。
 
 - **26.12.10 投票详情补加载态与失败重试，合集 / 系列详情补齐长按与续播定位，文章点赞挂整格并补风控特判（审查报告 E17 / E19 / E20 / E21 / E24，L0 已验）**：
   - **背景**：审查报告指出五处不一致——① E17：投票详情没有加载态也没有空态，三种失败（返回 null / IOException / JSONException）与 voteId 无效都提示后 `finish()`，用户只看到页面直接退出，分不清是加载失败还是本来就没有内容；② E19：合集详情页与系列详情页的卡片只绑点击、没有长按菜单，订阅季详情页有；③ E20：合集详情页实际走的 `SectionAdapter` 信息卡没有长按复制与简介链接，带这两个能力的 `CardAdapter` 是死代码（`sections` 永远非 null，公开侧永远走不到它）；④ E21：系列详情页没有「上次看到」标记与自动定位，合集页与订阅季页都有，需要第三套 key 空间；⑤ E24：文章详情的点赞挂在图标按钮上、失败只有通用提示，视频详情挂在整格并有 `-403` / `65006` 两个特判。用户已定方向：E20 把两个能力补到 `SectionAdapter`，并删掉死代码 `CardAdapter`。
@@ -54,7 +89,7 @@
     - E21：系列详情页记住上次点开的那一集并自动滚过去；那条已不在成员列表里（被删 / 换季）时不定位、停在列表顶部；系列与合集共用 `CollectionResumePolicy`，key 前缀不同不会串。
     - E24：文章点赞的热区从图标扩到整格；已点赞再点会提示「已经点赞过了喵~」并把图标置为已点赞（与视频详情一致）。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`（含 `2956caaf`）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了布局）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DM（DM1–DM4）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DO（DO1–DO4）。
 
 - **26.12.10 删除已无调用点的 ListDialogActivity 及其布局（审查报告 D6 收尾，L0 已验）**：
   - **背景**：D6 把缓存页单条与批量两处「移动到文件夹」迁到 `TerminalDialog.menu` 之后，`ListDialogActivity` 已没有任何代码调用点（中-3 条目里记为「待用户定」）。用户已定：像 D17 删 `ConfirmDialogActivity` 那样删掉类、布局与两处清单注册。
@@ -65,7 +100,7 @@
   - **不改的地方**：`DialogActivity` 保留（仍有调用点）；`strings.xml` 不动；`docs/review/*` 里提到它的历史记录不动。
   - **行为变化**：无（公开侧与 `private/` 都没有引用）。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `055b5974`：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（删了布局文件）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
-  - **未验证（L2，交人工）**：纯删除，没有新画面；回归项并进 `docs/review/l2-pending.md` §DL 的 DL6（缓存页两处「移动到文件夹」仍是底部菜单）。
+  - **未验证（L2，交人工）**：纯删除，没有新画面；回归项并进 `docs/review/l2-pending.md` §DN 的 DN6（缓存页两处「移动到文件夹」仍是底部菜单）。
 
 - **26.12.10 缓存移动改菜单、排序改单选、输入弹窗补校验、破坏性确认键改动词（审查报告 D6 / D7 / D10 / D13，L0 已验）**：
   - **背景**：审查报告指出四处不一致——① D6：「选一个目标」有四种弹窗形态，缓存页「移动到文件夹」走整页 `ListDialogActivity`（系统默认行），收藏夹 / 关注列表用 `TerminalDialog.menu`；② D7：「排序选择」有三种形态，缓存页排序用 `menu` 且靠二次点击切方向，其余页面用 `singleChoice` / `singleGroupChoice`；③ D10：输入校验失败后的收尾有四种（播放器自定义倍速失败后重开弹窗并带回原文本，其余是关窗后只 toast、交给下游校验、不校验）；④ D13：破坏性确认键有的用默认「确定」、有的用动词。用户已定方向：D6 两处都换 `TerminalDialog.menu`（当前夹写进标题）、D7 改 `singleChoice` 显示当前档、D10 给 `TerminalDialog.input` 加校验钩子（失败不关窗不丢文本）、D13 5 处确认键改动词。
@@ -81,7 +116,7 @@
     - D10：错误行只在点确认时更新，没加「输入一变就清掉错误」的监听——改对之前那行红字会一直留着；`validate` 只在两处启用，其余弹窗仍是关窗后 toast。
     - D13：`取消收藏` 的确认键与标题同文。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `3f406ae2`：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DJ。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DL。
 
 - **26.12.10 搜索用户 / 直播分区防旧响应落地，文件浏览页补失败空态（审查报告 LL21 / LL22，L0 已验）**：
   - **背景**：审查报告 LL21 指出搜索五个分区里只有视频 / 专栏 / 番剧做代次校验，用户与直播分区没有，连改两次关键词时先发的那轮结果可能混进新列表；LL22 指出文件浏览页读目录失败与「目录为空」表现完全相同，权限被拒、外置卷掉线时用户只看到空态，无法判断也无法重试。
@@ -91,7 +126,7 @@
   - **不改的地方**：失败但列表非空时仍隐藏空态（按番剧页口径）；`dir.listFiles()` 返回 null 时仍走列表行「无法读取此目录」（与抛异常的失败空态并存）；`strings.xml` 只新增 `file_browser_load_failed` 一条（没有复用番剧页的 `text_load_failed_retry`，与本页「读取」措辞一致）。
   - **行为变化与已知局限**：LL21 的触发条件是推测（取决于响应先后），旧响应回来时会被整批丢弃、不再追加；LL22 只覆盖「抛异常的失败且列表为空」，`listFiles()` 返回 null 的失败仍只在列表里多一行「无法读取此目录」。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）验证提交 `a1a3257d`（随 `3f406ae2` 一起检出）：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了资源）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DM。
 
 - **26.12.10 倒计时弹窗文案进资源并统一 wait_time 传法，投币弹窗改用底部提示行（审查报告 D18 / D19，L0 已验）**：
   - **背景**：审查报告 D18 指出 `DialogActivity` 的倒计时按钮文案 `知道了(Ns)` 是硬编码拼接，且 `wait_time` 有「显式传」与「不传」两种传法（D2 迁走 10 处纯提示后，只剩 `AppInfoApi.java` 一处不传）；D19 指出投币弹窗把「点空白处取消」写进正文，而其它弹窗都放在底部提示行。
@@ -101,7 +136,7 @@
   - **不改的地方**：`DialogActivity` 的倒计时逻辑与 `onBackPressed` 吞返回键的行为；四处带倒计时的调用（免责声明 5 秒、夜深了 3 秒 ×2、回复页 15 秒）；`TerminalDialog` 内部 `UiText.of("点空白处取消")` 的既有写法；菜单 / 单选 / 动作列表弹窗。
   - **行为变化与已知局限**：投币弹窗的「点空白处取消」从正文挪到底部提示行（两处弹窗各多一行）；提示行本身可点，点它等于取消（与其它弹窗一致）。`MsgUtil.showDialog` 少了不传 `wait_time` 的重载，以后新增调用必须显式传 `-1` 或秒数。
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了 `strings.xml`）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `2709dde8`）。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DI（DI1–DI2）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK（DK1–DK2）。
 
 - **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
   - **背景**：审查报告 P11 指出「稍后再看」页没有像收藏夹那样的虚拟合集连播入口（收藏夹在长按菜单里有「以虚拟合集连播」）。用户已定方向：稍后再看页加虚拟合集连播，来源复用收藏夹样板。

@@ -1238,6 +1238,7 @@
     <string name="text_download_cover">下载封面</string>
     <string name="text_download_subtitle">下载字幕</string>
     <string name="text_download_danmaku">下载弹幕</string>
+    <string name="text_download_segments">下载片段标记</string>
     <string name="text_download_in_progress">下载中</string>
     <string name="text_download_already_queued">该视频已在下载队列中</string>
     <string name="text_download_added">已添加下载</string>
@@ -1336,6 +1337,17 @@
     <string name="cache_audio_export_done">已导出 %1$d 首到 %2$s</string>
     <string name="cache_audio_export_partial">已导出 %1$d 首，%2$d 首失败</string>
     <string name="cache_audio_export_failed">导出失败：写不进公共目录，请检查存储权限</string>
+    <!-- 缓存页「更新片段标记」（SponsorBlock + 官方分段 view_points） -->
+    <string name="cache_update_segments">更新片段标记</string>
+    <string name="msg_cache_segments_updating">正在更新片段标记…</string>
+    <string name="msg_cache_segments_updated">片段标记已更新（%1$d 段标记，%2$d 个分段）</string>
+    <string name="msg_cache_segments_updated_empty">已更新：当前暂无片段标记</string>
+    <string name="msg_cache_segments_missing_meta">缺少视频信息，无法更新片段标记</string>
+    <string name="msg_cache_segments_failed">片段标记更新失败</string>
+    <string name="msg_cache_segments_batch_updating">正在更新 %1$d 条视频的片段标记…</string>
+    <string name="msg_cache_segments_batch_done">片段标记更新完成：成功 %1$d 条</string>
+    <string name="msg_cache_segments_batch_partial">片段标记更新完成：成功 %1$d 条，失败 %2$d 条</string>
+    <string name="msg_cache_segments_batch_skipped_external">没有可更新的本机缓存条目</string>
     <string name="msg_favorite_action_failed">收藏操作失败：</string>
     <string name="msg_cache_external_move_blocked">外部缓存不能加入文件夹</string>
     <string name="msg_cache_external_readonly">这条缓存在别的分支的目录里，只能播放；删除请到那个版本操作</string>
