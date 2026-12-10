@@ -105,6 +105,34 @@ class CacheMediaPolicyTest {
     }
 
     @Test
+    fun `重下中的页在缓存列表里仍然列出`() {
+        // 26.12.10：已下载的页被重新入队时目录里会多一个 .DOWNLOADING，旧成品仍完整可播
+        // （成品只会由「临时文件 → 替换」产生），缓存列表要继续显示它。
+        // 只有标记没有成品的页、只有封面的空页照样跳过。
+        val dirs = mapOf(
+            "P1" to listOf("video.mp4", ".DOWNLOADING"),
+            "P2" to listOf(".DOWNLOADING"),
+            "P3" to listOf("cover.png"),
+            "P4" to listOf("audio.m4a", ".DOWNLOADING")
+        )
+
+        val pages = CacheMediaPolicy.pagesWithMedia(listOf("P1", "P2", "P3", "P4"), includeDownloading = true) { dirs[it] }
+
+        assertEquals(listOf("P1", "P4"), pages.map { it.name })
+        assertEquals(listOf("video.mp4", "audio.m4a"), pages.map { it.mediaName })
+    }
+
+    @Test
+    fun `默认口径仍然跳过下载中的页`() {
+        // 不传 includeDownloading 的调用方（详情页等）保持「下载中不算缓存」的老口径
+        val dirs = mapOf("P1" to listOf("video.mp4", ".DOWNLOADING"), "P2" to listOf("video.mp4"))
+
+        val pages = CacheMediaPolicy.pagesWithMedia(listOf("P1", "P2")) { dirs[it] }
+
+        assertEquals(listOf("P2"), pages.map { it.name })
+    }
+
+    @Test
     fun `目录读不出来时整页跳过`() {
         val pages = CacheMediaPolicy.pagesWithMedia(listOf("P1", "P2")) { null }
 

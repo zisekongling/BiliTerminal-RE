@@ -18,6 +18,23 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 修两个回归：合集分 P 顺序失效、已下载的视频被判失败并反复重试（用户报告，L0 已验）**：
+  - **现象**：用户报「你做完后出现了两个问题，一是缓存排序失效了，合集视频不会按照分P排序了，有些视频已经下载但是缓存直接判定他们失败并进行永远失败的重试」。现场答复：合集点进去的分 P 列表顺序乱了（原来按 P1、P2…）；只有这次新下载的合集乱；下载列表里任务显示失败（原因「网络异常」）、缓存页里条目消失；触发方式是用户在下载列表里点了失败的任务。
+  - **根因（三条，都不是「重连」本身写错）**：
+    - **分 P 顺序**：缓存页的秒开索引（`util/CacheIndexStore.kt`，26.12.09 落地）只认 `CacheChangeSignal` 版本号与 `CacheTreeSignature` 指纹；`PageOrderStore.remember` 写 `.page_order.json` 时两者都不通知，指纹又只混非隐藏条目名，于是索引命中就一直沿用旧 `pageList`。另外播放页逐集下载（`PlayerActivity.startDownloadCurrentVideo`）这条入队链路根本不记页序。
+    - **已下载的条目消失 / 被判失败**：重新入队会在任务目录建 `.DOWNLOADING`，`LocalCacheScanner`（单文件分支）与 `CacheMediaPolicy.pagesWithMedia` 见到标记就把条目整条隐藏；任务重跑时不先查成品是否存在，取流 / 附件 / 空间检查任一步失败都会把「盘上已有成品」的任务落成 error。
+    - **永远重试**：`DownloadService.onDestroy` 不看该行当前状态，只要 `section != null && exitCode != NORMAL` 就 `setState(id, "none")`——并行批次里 `section` 是共享字段，已失败的任务会被复位成待下载，下次任何 `start()` 都重跑一遍；叠加 26.12.09 那版重连「预算按每次 `downFileSpeedSingle` 调用重置」（候选线路 × 引擎档 × 分段 × 音视频流各开一轮，每次断网最多等 60 秒），单条任务失败前能拖十几分钟，用户看到的就是「永远在重试」。
+  - **口径（用户 26.12.10 拍板）**：重下期间**继续显示旧文件**；任务仍显示失败，但原因后注明「已下载的旧文件仍在」；**整条任务最多重连 6 次、断网等待合计最多 60 秒**；页序三处都改。
+  - **改法**：
+    - `util/PageOrderStore.kt`：`save` 返回「是否真的改写」（先 `read` 比较，内容相同不写），`remember` 只在真改写时 `CacheChangeSignal.markChanged()`；`activity/player/PlayerActivity.kt` 多 P 下载补 `PageOrderStore.remember`；`util/CacheIndexStore.kt` 的 `INDEX_VERSION` 1→2，让存量旧索引下次进缓存页时丢弃重扫。
+    - `util/CacheMediaPolicy.kt`：`pagesWithMedia(pageNames, includeDownloading = false, namesOf)`（`namesOf` 必须留在末位，所有调用点都写尾随 lambda）；`util/LocalCacheScanner.kt` 单文件分支不再因 `.DOWNLOADING` 隐藏条目，合集传 `includeDownloading = true`；重下中的目录不排音频重封装。
+    - 新增 `service/download/DownloadReconnectBudget.kt`（纯逻辑）：整条任务一份预算，最多 6 次重连、断网等待合计 60 秒；`DownloadReconnectPolicy` 去掉 `MAX_RECONNECTS` / `shouldReconnect`，退避封顶改用 `MAX_DELAY_SHIFT = 3`。`DownloadService` 按 sectionId 记账（`reconnectBudgets`），`downFile` / `downFileOnce` / `downFileNormal` / `downFileSpeed` / `downFileSpeedSingle` 串可选预算参数，封面与字幕显式传任务预算；等待预算用完立刻落失败态，不再等满一分钟。
+    - 失败落库时 `annotateKeptFile`：任务目录里已有 `video.mp4` / `audio.m4a` 就在原因后拼「（已下载的旧文件仍在）」（新文案 `text_download_fail_old_file_kept`）。
+    - `onDestroy` 只有该行仍是 `downloading` 才复位成 `none`（`DownloadRepository` 新增 `getState(id)`）；`runDownloadSection` 结束时清掉指向自己的 `section`。
+  - **不改的地方**：开关、状态文案、续传口径、分段引擎的「每片 3 次」重试、旧版引擎不做重连都照旧；`VideoCacheUsage.isCacheEntry`（存储统计页）仍按老口径。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 1m 45s**（standard / coexist 两个 flavor 的 debug 包都出）；standard 单测 **434 套件 / 4615 例 / 0 failures / 0 errors / 0 skipped**，其中 `DownloadReconnectBudgetTest` **10 例**（新增）、`PageOrderStoreTest` **16 例**（新增 5 例 `save` 落盘行为）、`CacheMediaPolicyTest` **17 例**（新增 2 例缓存列表口径）、`DownloadReconnectPolicyTest` **7 例**（次数预算相关 4 例搬去预算套件）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CZ（CZ1–CZ5）——合集分 P 顺序、重下期间旧文件是否仍显示、失败原因文案、失败任务会不会自己重跑、重连额度是否 6 次 / 60 秒，都要真机点一次。
+  - **文档**：`docs/architecture-map.md` §7.105（三个盲区 + 预算按任务计）、`docs/FEATURES.md` §10.5（额度改任务级 + 重下期间旧文件照常显示）、`docs/review/l2-pending.md` §CU（数字口径）与 §CZ。
 - **26.12.10 提示类弹窗从整页 `DialogActivity` 迁到页内 `TerminalDialog.alert`（审查报告 D2，L0 已验）**：
   - **背景**：审查报告 D2——纯提示（没有「取消」分支、也没有倒计时）仍走 `MsgUtil.showDialog` 起整页 `DialogActivity`，和全仓其余一百多处 `TerminalDialog` 弹窗是两套形态：整页弹窗占满屏、返回键关不掉（`DialogActivity.kt:77-78`）、样式与页内弹窗不一致。
   - **改法**：10 处迁到 `TerminalDialog.alert(...)`（只有一个「知道了」按钮）：`SendDynamicActivity.kt:241`、`WriteReplyActivity.kt:376` / `:597`、`EditProfileActivity.kt:91`、`EditUserInfoActivity.kt:60`、`EditSignActivity.kt:76`、`SettingPlayerChooseActivity.kt:184` / `:189`（原是 `confirm(cancelText = "")`，统一成 `alert`）、`VideoInfoFragment.kt:1281` / `:1283`。
@@ -112,6 +129,7 @@
     - 暂停 / 停止在等网与退避期间都要一秒内生效：`awaitNetwork` / `sleepBeforeReconnect` 按 `POLL_INTERVAL_MS` 切片，每片先判 `isPaused(sectionId)` 与 `started`；`sleepQuietly` 捕获 `InterruptedException` 后复位中断位。
     - 重连 / 等网结束后显式 `restoreDownloadingState(sectionId)` 把文案改回「下载中」——`DownloadProgressStore.reportFileProgress` 是「已有 state 优先」，不写回的话该行会永久停在「正在重连」。
     - 设置：`util/SettingsKeys.kt` 加 `DOWNLOAD_AUTO_RECONNECT`；`activity/settings/SettingGroupActivity.kt` 在「缓存与下载 → 下载引擎」组「使用旧版下载器」下面加开关；`activity/settings/SettingsIndex.kt` 缓存与下载内联项加搜索入口；`res/values/strings.xml` 加 2 条设置文案 + 3 条状态文案（`text_download_reconnecting` / `text_download_reconnect_offline` / `text_download_reconnect_offline_timeout`）。
+  - **26.12.10 修订**：`MAX_RECONNECTS` / `shouldReconnect` 已移到 `service/download/DownloadReconnectBudget.kt`（整条任务最多 6 次重连、断网等待合计 60 秒），`DownloadReconnectPolicy` 只留状态码分类与退避；原因与改法见本节顶部 26.12.10 的回归修复条。
   - **不改的地方**：旧版引擎分支（`downFileLegacy`）不做重连——它本来就是「失败即删、从头再来」的语义；多段下载（`downFileSpeedSeg`）各分片原有「每片 3 次 + 500ms×次数」的重试保持不变，未叠加本次循环。
   - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` → **BUILD SUCCESSFUL in 1m 39s**（standard / coexist 两个 flavor 的 debug 包都出）；standard 单测 **429 套件 / 4564 例 / 0 failures / 0 errors / 0 skipped**，其中新增 `DownloadReconnectPolicyTest` **11 例全绿**（状态码分类、开关关闭 / 次数用尽 / 非网络错误不重连、退避序列与越界取值、60 秒可被轮询间隔整除）。
   - **未验证（L2，交人工）**：真机断网续传的观感——飞行模式切断 / 恢复后是否真的自动接上并显示「正在重连（N/4）」、状态文案是否在重连成功后回到「下载中」、暂停按钮在退避期间是否一秒内响应、连续 4 次失败后是否保留进度并可手动续传。见 `docs/review/l2-pending.md` §CU（CU1–CU6）。

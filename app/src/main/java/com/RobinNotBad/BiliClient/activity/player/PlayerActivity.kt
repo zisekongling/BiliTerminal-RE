@@ -190,6 +190,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.PageOrderStore
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.PlaybackKeepAliveGuide
 import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
@@ -3549,6 +3550,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
             if (childTitle.isNotEmpty()) {
                 // 分P/合集：带上父标题，落盘结构与详情页下载的多P目录一致
+                // 播放页逐集下载也要记页序（与 PlayerApi 的多P入口同口径），否则这条链路下的合集
+                // 没有 .page_order.json，缓存页只能按文件系统顺序排 —— 用户看到的就是「合集不按分P排序」
+                if (multiPage && names != null) PageOrderStore.remember(parentTitle, names)
                 DownloadService.startDownload(parentTitle, childTitle, targetAid, targetCid, cover, qn, "video", "")
             } else {
                 DownloadService.startDownload(parentTitle, targetAid, targetCid, cover, qn, "video", "")

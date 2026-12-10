@@ -8,8 +8,10 @@ import org.junit.Test
 /**
  * 断线自动重连判定规则的单测。
  *
- * 这几种判定直接决定「断网后是接着下还是白等一分钟」，也决定「403 会不会被无意义地重发四次」，
- * 所以逐条锁死：能重试的只有网络类失败，服务器明确拒绝的状态码必须立刻交给上层换线路。
+ * 这几种判定直接决定「断网后是接着下还是白等一分钟」，也决定「403 会不会被无意义地重发」，
+ * 所以逐条锁死：服务器明确拒绝的状态码必须立刻交给上层换线路。
+ *
+ * 「该不该重连 / 整条任务能重连几次」在 [DownloadReconnectBudgetTest]。
  */
 class DownloadReconnectPolicyTest {
 
@@ -42,33 +44,6 @@ class DownloadReconnectPolicyTest {
     }
 
     @Test
-    fun `网络失败才重连_暂停与写盘失败不重连`() {
-        assertTrue(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_NETWORK, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_PAUSED, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_UNKNOWN, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_FILE, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.NORMAL, 0))
-    }
-
-    @Test
-    fun `关掉开关就不再重连`() {
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(false, 0, DownloadPathSpec.ERR_NETWORK, 0))
-    }
-
-    @Test
-    fun `重连次数用尽后不再重连`() {
-        assertTrue(DownloadReconnectPolicy.shouldReconnect(true, DownloadReconnectPolicy.MAX_RECONNECTS - 1, DownloadPathSpec.ERR_NETWORK, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, DownloadReconnectPolicy.MAX_RECONNECTS, DownloadPathSpec.ERR_NETWORK, 0))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, DownloadReconnectPolicy.MAX_RECONNECTS + 3, DownloadPathSpec.ERR_NETWORK, 0))
-    }
-
-    @Test
-    fun `服务器明确拒绝时即使次数没用完也不重连`() {
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_NETWORK, 403))
-        assertFalse(DownloadReconnectPolicy.shouldReconnect(true, 0, DownloadPathSpec.ERR_NETWORK, 404))
-    }
-
-    @Test
     fun `退避时长按 1_2_4_8 秒递增`() {
         assertEquals(1_000L, DownloadReconnectPolicy.delayFor(1))
         assertEquals(2_000L, DownloadReconnectPolicy.delayFor(2))
@@ -94,9 +69,12 @@ class DownloadReconnectPolicyTest {
     }
 
     @Test
-    fun `总机会是首次尝试加重连次数`() {
-        // 文案里写的是「第 n/MAX 次重连」，所以 MAX_RECONNECTS 必须大于 0 且与退避表长度一致
-        assertTrue(DownloadReconnectPolicy.MAX_RECONNECTS > 0)
-        assertEquals(8_000L, DownloadReconnectPolicy.delayFor(DownloadReconnectPolicy.MAX_RECONNECTS))
+    fun `退避在任务级重连次数内始终封顶 8 秒`() {
+        // 文案里写的是「第 n/MAX 次重连」，任务级重连有 6 次，退避不能越拉越长
+        assertTrue(DownloadReconnectBudget.MAX_RECONNECTS > 0)
+        for (i in 1..DownloadReconnectBudget.MAX_RECONNECTS) {
+            assertTrue(DownloadReconnectPolicy.delayFor(i) <= 8_000L)
+        }
+        assertEquals(8_000L, DownloadReconnectPolicy.delayFor(DownloadReconnectBudget.MAX_RECONNECTS))
     }
 }

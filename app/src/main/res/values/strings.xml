@@ -1272,6 +1272,8 @@
     <string name="text_download_reconnecting">网络中断，正在重连（%1$d/%2$d）</string>
     <string name="text_download_reconnect_offline">网络已断开，等待恢复</string>
     <string name="text_download_reconnect_offline_timeout">网络已断开，等待恢复超时</string>
+    <!-- 任务失败但目录里已有能播的旧成品时，失败原因后缀（26.12.10） -->
+    <string name="text_download_fail_old_file_kept">已下载的旧文件仍在</string>
     <string name="text_download_fail_join">分段拼接失败：%1$s</string>
     <string name="text_download_fail_fetch_url">获取播放地址失败</string>
     <string name="text_download_fail_network">网络错误</string>

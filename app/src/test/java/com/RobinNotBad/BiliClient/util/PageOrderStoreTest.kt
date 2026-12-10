@@ -1,8 +1,11 @@
 package com.RobinNotBad.BiliClient.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 /**
  * 缓存合集页序（反馈 #98）的纯逻辑单测。
@@ -84,5 +87,64 @@ class PageOrderStoreTest {
         val ordered = PageOrderStore.orderedPages(scanned, stored)
         assertEquals(scanned.size, ordered.size)
         assertTrue(ordered.toSet() == scanned.toSet())
+    }
+
+    // ---------- save：真的改了才返回 true（调用方据此决定要不要通知缓存页作废索引） ----------
+
+    private fun withTempFolder(block: (File) -> Unit) {
+        val folder = Files.createTempDirectory("page_order_test").toFile()
+        try {
+            block(folder)
+        } finally {
+            folder.listFiles()?.forEach { it.delete() }
+            folder.delete()
+        }
+    }
+
+    @Test
+    fun save_firstWrite_returnsTrueAndIsReadable() {
+        withTempFolder { folder ->
+            assertTrue(PageOrderStore.save(folder, listOf("P2", "P1")))
+            assertEquals(listOf("P2", "P1"), PageOrderStore.read(folder))
+            assertTrue(File(folder, PageOrderStore.FILE_NAME).isFile)
+            assertFalse(File(folder, PageOrderStore.FILE_NAME + ".tmp").exists())
+        }
+    }
+
+    @Test
+    fun save_sameContent_returnsFalseAndKeepsFile() {
+        // 顺序没变就不该通知缓存页重扫（每次播放都记一次页序，不能每次都让用户多等一次全量扫描）
+        withTempFolder { folder ->
+            assertTrue(PageOrderStore.save(folder, listOf("P2", "P1")))
+            assertFalse(PageOrderStore.save(folder, listOf("P2", "P1")))
+            assertEquals(listOf("P2", "P1"), PageOrderStore.read(folder))
+        }
+    }
+
+    @Test
+    fun save_changedOrder_returnsTrue() {
+        withTempFolder { folder ->
+            PageOrderStore.save(folder, listOf("P2", "P1"))
+            assertTrue(PageOrderStore.save(folder, listOf("P1", "P2")))
+            assertEquals(listOf("P1", "P2"), PageOrderStore.read(folder))
+        }
+    }
+
+    @Test
+    fun save_singleOrEmpty_returnsFalseAndWritesNothing() {
+        withTempFolder { folder ->
+            assertFalse(PageOrderStore.save(folder, listOf("P1")))
+            assertFalse(PageOrderStore.save(folder, emptyList()))
+            assertFalse(File(folder, PageOrderStore.FILE_NAME).exists())
+        }
+    }
+
+    @Test
+    fun save_createsMissingParentFolder() {
+        withTempFolder { root ->
+            val folder = File(root, "合集")
+            assertTrue(PageOrderStore.save(folder, listOf("第二集", "第一集")))
+            assertEquals(listOf("第二集", "第一集"), PageOrderStore.read(folder))
+        }
     }
 }

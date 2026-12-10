@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadSegmentPlan
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressStore
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressInfo
 import com.RobinNotBad.BiliClient.service.download.DownloadRangeSpec
+import com.RobinNotBad.BiliClient.service.download.DownloadReconnectBudget
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
@@ -818,6 +819,16 @@ class DownloadService : Service() {
     private val failReasons: java.util.concurrent.ConcurrentHashMap<Long, String> =
         java.util.concurrent.ConcurrentHashMap()
 
+    /**
+     * 每条任务一份重连预算（26.12.10）：整条任务最多重连 [DownloadReconnectBudget.MAX_RECONNECTS] 次、
+     * 断网等待合计最多一分钟，候选线路 / 引擎档 / 分段 / 视频流 / 音频流 / 附件**共享**这一份。
+     *
+     * 由 [runDownloadSection] 在开跑前创建、跑完移除。带 sectionId 的下载在
+     * [downFileSpeedSingle] 里按 id 取；附件（sectionId <= 0）由调用方显式传进去。
+     */
+    private val reconnectBudgets: java.util.concurrent.ConcurrentHashMap<Long, DownloadReconnectBudget> =
+        java.util.concurrent.ConcurrentHashMap()
+
     /** 记下这次失败的原因（同时打日志），列表里会直接显示它。 */
     private fun recordFailReason(sectionId: Long, reason: String) {
         if (sectionId <= 0) return
@@ -1085,12 +1096,19 @@ class DownloadService : Service() {
      * 失败项目会被置为终态(error)：不会被再次拾取，也不会卡在"下载中"。
      */
     private fun runDownloadSection(downloadSection: DownloadSection): Boolean {
+        reconnectBudgets[downloadSection.id] = DownloadReconnectBudget()
         try {
             return runDownloadSectionLocked(downloadSection)
         } finally {
             // 「已删除」标记只对当时在跑的这个 worker 有效：退出即失效，
             // 否则 id 万一被复用，新任务会在第一个检查点就被误判成已删除。
             DownloadProgressStore.clearAbandon(downloadSection.id)
+            reconnectBudgets.remove(downloadSection.id)
+            // 并行批次里 `section` 是共享字段（最后写入者胜出）：这条任务已经收尾
+            // （成功 / 失败已落库 / 用户暂停）就别再让它指向自己。否则服务随后被销毁时，
+            // onDestroy 会把这条**已经失败**的任务复位成 "none"，下次启动又被自动重跑——
+            // 用户看到的就是「永远失败的重试」。
+            if (section?.id == downloadSection.id) section = null
         }
     }
 
@@ -1123,12 +1141,33 @@ class DownloadService : Service() {
             // 顺手把"为什么失败"落库（#87/#90）：列表不再只显示一句「下载出错」。
             // 原因由 processDownloadSection 的各个失败点写入（HTTP 码 / 第几段失败 / 校验不过）；
             // 没写过的回落到通用文案，与改动前的显示完全一致。
-            DownloadRepository.setFailReason(downloadSection.id, takeFailReason(downloadSection.id))
+            val failReason = takeFailReason(downloadSection.id)
             // 失败收尾必须收拾目录残留（反馈 #136）：留下来的 `.DOWNLOADING` 会让视频详情页
             // 一直以为"已在下载队列"，同一个视频从此再也点不进来。
             cleanFailedResidue(downloadSection.getPath())
+            // 收拾完再判「旧成品还在不在」（26.12.10 用户口径）：目录里已有能播的旧文件时，
+            // 这次失败只是没换成新文件，原因后面注明一句，免得用户以为缓存丢了。
+            DownloadRepository.setFailReason(downloadSection.id, annotateKeptFile(downloadSection, failReason))
         }
         return success
+    }
+
+    /**
+     * 失败原因后注明「已下载的旧文件仍在」（26.12.10 用户口径）。
+     *
+     * 任务目录里已经有能播的成品（`video.mp4` / `audio.m4a`）时，这次失败只是没换成新文件——
+     * 成品只会由「临时文件 → 替换」产生，不会是半截，所以它一定完整。缓存列表那边照常显示它
+     * （见 `CacheMediaPolicy.pagesWithMedia`），这里只是让下载列表的失败原因别吓人。
+     */
+    private fun annotateKeptFile(downloadSection: DownloadSection, reason: String): String {
+        return try {
+            val folder: File? = downloadSection.getPath()
+            val kept = folder != null && (File(folder, DownloadPathSpec.FILE_VIDEO).isFile ||
+                File(folder, DownloadPathSpec.FILE_AUDIO).isFile)
+            if (kept) "$reason（${getString(R.string.text_download_fail_old_file_kept)}）" else reason
+        } catch (e: Exception) {
+            reason
+        }
     }
 
     /** 恢复上次会话遗留的"下载中"记录、清理残留进度，并收拾历史失败任务的目录残留 */
@@ -1692,7 +1731,9 @@ class DownloadService : Service() {
             // 附件不参与任务的字节预算（预算只算视频流 + 音频流），所以不传 sectionId：
             // 传了的话封面/弹幕的字节会被算进进度分子，把进度条推过真实比例。
             // 代价只是暂停要等到下一个真正下载的流才会生效，附件本身只有几十 KB～几 MB。
-            val result = downFile(downloadSection.url_cover, coverFile)
+            // 重连预算则要传（26.12.10）：预算按任务记账，附件不该在任务之外另开一轮。
+            val result = downFile(downloadSection.url_cover, coverFile,
+                taskBudget = reconnectBudgets[downloadSection.id])
             if (result != DownloadPathSpec.NORMAL) {
                 exitCode = result
                 return false
@@ -1703,7 +1744,8 @@ class DownloadService : Service() {
             // 字幕
             state = getString(R.string.text_download_subtitle)
             setDownloadState(downloadSection.id, getString(R.string.text_download_subtitle))
-            downSubtitles(downloadSection.aid, downloadSection.cid, subtitleFolder)
+            downSubtitles(downloadSection.aid, downloadSection.cid, subtitleFolder,
+                reconnectBudgets[downloadSection.id])
 
             // 弹幕
             state = getString(R.string.text_download_danmaku)
@@ -1730,7 +1772,8 @@ class DownloadService : Service() {
             (instance as LocalListActivity).refreshAfterExternalChange()
     }
 
-    private fun downSubtitles(aid: Long, cid: Long, folder: File): Int {
+    private fun downSubtitles(aid: Long, cid: Long, folder: File,
+                              taskBudget: DownloadReconnectBudget? = null): Int {
         try {
             val subtitleLinks = PlayerApi.getSubtitleLinks(aid, cid)
             if (subtitleLinks.size <= 1)
@@ -1746,7 +1789,7 @@ class DownloadService : Service() {
                     val subtitleFile = File(subtitleFolder, subtitleLink.lang + ".json")
                     if (!resetFile(subtitleFile))
                         return DownloadPathSpec.ERR_FILE
-                    val result = downFile(subtitleLink.url, subtitleFile)
+                    val result = downFile(subtitleLink.url, subtitleFile, taskBudget = taskBudget)
                     if (result != DownloadPathSpec.NORMAL)
                         return result
                 }
@@ -1763,8 +1806,8 @@ class DownloadService : Service() {
     private fun downFile(
         url: String, file: File, sectionId: Long = -1,
         baseProgress: Float = 0f, endProgress: Float = 1.0f,
-        resumeTag: String? = null
-    ): Int = downFile(listOf(url), file, sectionId, baseProgress, endProgress, resumeTag)
+        resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
+    ): Int = downFile(listOf(url), file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
 
     /**
      * 断点续传的身份标识：**由内容派生**，不能用 sectionId。
@@ -1790,7 +1833,7 @@ class DownloadService : Service() {
     private fun downFile(
         urls: List<String>, file: File, sectionId: Long = -1,
         baseProgress: Float = 0f, endProgress: Float = 1.0f,
-        resumeTag: String? = null
+        resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
     ): Int {
         val candidates = urls.filter { it.isNotEmpty() }.ifEmpty { listOf("") }
         var lastResult = DownloadPathSpec.ERR_NETWORK
@@ -1801,7 +1844,7 @@ class DownloadService : Service() {
             if (index > 0) {
                 Logu.w("DownloadService", "下载失败，换备用线路重试（${index + 1}/${candidates.size}）：${file.name}")
             }
-            lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag)
+            lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
             if (lastResult != DownloadPathSpec.ERR_NETWORK) return lastResult
         }
         return lastResult
@@ -1906,12 +1949,12 @@ class DownloadService : Service() {
     private fun downFileOnce(
         url: String, file: File, sectionId: Long = -1,
         baseProgress: Float = 0f, endProgress: Float = 1.0f,
-        resumeTag: String? = null
+        resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
     ): Int {
         // 用户手动关掉「启用高速下载模式」：单连接就是他要的引擎，不进回退链。
         if (!Aria2Util.isEnabled()) {
             isSpeedMode = false
-            return downFileNormal(url, file, sectionId, baseProgress, endProgress, resumeTag)
+            return downFileNormal(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
         }
         isSpeedMode = true
 
@@ -1924,13 +1967,14 @@ class DownloadService : Service() {
             val segAttempt = SegmentAttempt()
             val result = when (engine) {
                 DownloadEngineFallbackPolicy.Engine.SEGMENT ->
-                    downFileSpeed(url, file, client, headers, segAttempt, sectionId, baseProgress, endProgress, resumeTag)
+                    downFileSpeed(url, file, client, headers, segAttempt, sectionId, baseProgress, endProgress,
+                        resumeTag, taskBudget)
 
                 DownloadEngineFallbackPolicy.Engine.SINGLE ->
                     downFileSpeedSingle(url, file, client, headers, -1L, sectionId, baseProgress, endProgress,
                         // 从分片降下来的这次是整文件重下：分片留下的文件是 setLength 出来的稀疏文件，
                         // 拿它的长度当断点只会写出错位字节（续传存档在分片失败时已经清掉）。
-                        if (degraded) null else resumeTag)
+                        if (degraded) null else resumeTag, taskBudget)
 
                 DownloadEngineFallbackPolicy.Engine.LEGACY ->
                     downFileLegacy(url, file, sectionId, baseProgress, endProgress)
@@ -2038,9 +2082,10 @@ class DownloadService : Service() {
     @Throws(IOException::class)
     private fun downFileNormal(url: String, file: File, sectionId: Long = -1,
                                baseProgress: Float = 0f, endProgress: Float = 1.0f,
-                               resumeTag: String? = null): Int =
+                               resumeTag: String? = null,
+                               taskBudget: DownloadReconnectBudget? = null): Int =
         downFileSpeedSingle(url, file, downloadClient(), NetWorkUtil.webHeaders,
-            -1L, sectionId, baseProgress, endProgress, resumeTag)
+            -1L, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
 
     /** 下载专用 OkHttpClient 的缓存（每个 Service 实例一份，随批创建随批回收）。 */
     @Volatile
@@ -2146,7 +2191,7 @@ class DownloadService : Service() {
         url: String, file: File, client: okhttp3.OkHttpClient, headers: ArrayList<String>,
         attempt: SegmentAttempt,
         sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
-        resumeTag: String? = null
+        resumeTag: String? = null, taskBudget: DownloadReconnectBudget? = null
     ): Int {
         // 这里不再 resetFile：能不能接着写由两个下游各自按续传存档判断（#250/#252/#253）。
         // 无条件清空正是"进度清零重下"的源头——暂停、断网、进程被杀之后，下次一进来就先删文件。
@@ -2157,7 +2202,8 @@ class DownloadService : Service() {
 
         return if (totalSize <= 0 || !supportsRange || totalSize <= 2 * 1024 * 1024) {
             // 小文件 / 不支持 Range：这一趟本来就是单连接，失败不算分片失败
-            downFileSpeedSingle(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress, resumeTag)
+            downFileSpeedSingle(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress,
+                resumeTag, taskBudget)
         } else {
             attempt.segmented = true
             downFileSpeedSeg(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress, resumeTag)
@@ -2204,10 +2250,13 @@ class DownloadService : Service() {
      * 单连接下载（带**断线自动重连**）：Aria2 关闭时的唯一实现，也是分片模式失败后的退化路径。
      *
      * 重连语义（26.12.09）：一次尝试因网络原因失败时**不清空文件、不丢断点**，退避后从断点原地重发
-     * 同一个请求；断网时先等网络恢复（最多 [DownloadReconnectPolicy.OFFLINE_WAIT_MS]），等不到就按失败
-     * 结束，不在后台空转。判定与节奏全在 [DownloadReconnectPolicy]，这里只负责循环、状态文案，以及
-     * 让暂停 / 停止在一秒内生效。重连次数用尽即落失败态，半成品与断点存档照旧保留——交给上层换线路，
-     * 或用户点继续、几天后重新入队时接着下。
+     * 同一个请求；断网时先等网络恢复，等不到就按失败结束，不在后台空转。判定与节奏全在
+     * [DownloadReconnectPolicy]，这里只负责循环、状态文案，以及让暂停 / 停止在一秒内生效。
+     *
+     * 重连次数是**任务级**的（26.12.10）：整条任务所有线路 / 引擎档 / 分段 / 音视频流共用一份
+     * [DownloadReconnectBudget]——最多 [DownloadReconnectBudget.MAX_RECONNECTS] 次重连、断网等待合计
+     * 最多 [DownloadReconnectPolicy.OFFLINE_WAIT_MS]。用尽即落失败态，半成品与断点存档照旧保留——
+     * 交给上层换线路，或用户点继续、几天后重新入队时接着下。
      *
      * 每次尝试的续传语义见 [singleAttempt]。
      */
@@ -2215,27 +2264,35 @@ class DownloadService : Service() {
     private fun downFileSpeedSingle(url: String, file: File, client: okhttp3.OkHttpClient,
                                      headers: ArrayList<String>, totalSize: Long,
                                      sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
-                                     resumeTag: String? = null): Int {
+                                     resumeTag: String? = null,
+                                     taskBudget: DownloadReconnectBudget? = null): Int {
         val autoReconnect = DownloadReconnectSettings.isEnabled()
-        var reconnects = 0
+        // 带 sectionId 的下载按任务 id 取预算；附件（sectionId <= 0）由调用方显式传进来
+        val budget = taskBudget ?: if (sectionId > 0) reconnectBudgets[sectionId] else null
         while (true) {
             val outcome = SingleAttemptOutcome()
             val result = singleAttempt(
                 url, file, client, headers, totalSize,
                 sectionId, baseProgress, endProgress, resumeTag, outcome
             )
-            if (!DownloadReconnectPolicy.shouldReconnect(autoReconnect, reconnects, result, outcome.httpStatus)) {
-                if (result == DownloadPathSpec.ERR_NETWORK && reconnects > 0) {
-                    Logu.e("DownloadService", "已重连 $reconnects 次仍未成功，放弃：${file.name}")
+            if (budget == null || !budget.canReconnect(autoReconnect, result, outcome.httpStatus)) {
+                if (result == DownloadPathSpec.ERR_NETWORK && budget != null && budget.usedReconnects > 0) {
+                    Logu.e("DownloadService", "任务已重连 ${budget.usedReconnects} 次仍未成功，放弃：${file.name}")
                 }
                 return result
             }
-            reconnects++
-            // 断网时先等网络回来：空转重试会在几毫秒内把 4 次机会烧光，用户还看不到任何原因
+            // 断网时先等网络回来：空转重试会在几毫秒内把重连机会烧光，用户还看不到任何原因。
+            // 等待时长从任务预算里扣（合计最多一分钟），扣完就按失败结束。
             if (!NetWorkUtil.isNetworkAvailable(this)) {
-                Logu.w("DownloadService", "网络已断开，等待恢复（最多 ${DownloadReconnectPolicy.OFFLINE_WAIT_MS / 1000} 秒）：${file.name}")
+                val waitMs = budget.remainingOfflineWaitMs()
+                if (waitMs <= 0L) {
+                    Logu.e("DownloadService", "断网等待预算已用完，本次下载结束：${file.name}")
+                    recordFailReason(sectionId, getString(R.string.text_download_reconnect_offline_timeout))
+                    return DownloadPathSpec.ERR_NETWORK
+                }
+                Logu.w("DownloadService", "网络已断开，等待恢复（本次最多 ${waitMs / 1000} 秒）：${file.name}")
                 if (sectionId > 0) setDownloadState(sectionId, getString(R.string.text_download_reconnect_offline))
-                when (awaitNetwork(sectionId, DownloadReconnectPolicy.OFFLINE_WAIT_MS)) {
+                when (awaitNetwork(sectionId, waitMs, budget)) {
                     WaitOutcome.PAUSED -> return DownloadPathSpec.ERR_PAUSED
                     WaitOutcome.STOPPED -> return DownloadPathSpec.ERR_UNKNOWN
                     WaitOutcome.TIMEOUT -> {
@@ -2246,12 +2303,13 @@ class DownloadService : Service() {
                     WaitOutcome.READY -> restoreDownloadingState(sectionId)
                 }
             }
+            val reconnects = budget.consumeReconnect()
             val delayMs = DownloadReconnectPolicy.delayFor(reconnects)
-            Logu.w("DownloadService", "下载中断，$delayMs 毫秒后第 $reconnects/${DownloadReconnectPolicy.MAX_RECONNECTS} 次重连：${file.name}")
+            Logu.w("DownloadService", "下载中断，$delayMs 毫秒后第 $reconnects/${budget.maxReconnects} 次重连：${file.name}")
             if (sectionId > 0) {
                 setDownloadState(
                     sectionId,
-                    getString(R.string.text_download_reconnecting, reconnects, DownloadReconnectPolicy.MAX_RECONNECTS)
+                    getString(R.string.text_download_reconnecting, reconnects, budget.maxReconnects)
                 )
             }
             when (sleepBeforeReconnect(sectionId, delayMs)) {
@@ -2269,11 +2327,11 @@ class DownloadService : Service() {
     }
 
     /**
-     * 断网时等网络恢复：每秒查一次，最多 [timeoutMs]。
+     * 断网时等网络恢复：每秒查一次，最多 [timeoutMs]；实际等了多久记进 [budget]（任务级合计上限）。
      *
      * 暂停与服务停止优先于等待——用户在等网期间点暂停，要立刻停，不能等满一分钟。
      */
-    private fun awaitNetwork(sectionId: Long, timeoutMs: Long): WaitOutcome {
+    private fun awaitNetwork(sectionId: Long, timeoutMs: Long, budget: DownloadReconnectBudget): WaitOutcome {
         if (NetWorkUtil.isNetworkAvailable(this)) return WaitOutcome.READY
         var waited = 0L
         while (waited < timeoutMs) {
@@ -2281,6 +2339,7 @@ class DownloadService : Service() {
             if (!started) return WaitOutcome.STOPPED
             if (!sleepQuietly(DownloadReconnectPolicy.POLL_INTERVAL_MS)) return WaitOutcome.STOPPED
             waited += DownloadReconnectPolicy.POLL_INTERVAL_MS
+            budget.addOfflineWait(DownloadReconnectPolicy.POLL_INTERVAL_MS)
             if (NetWorkUtil.isNetworkAvailable(this)) return WaitOutcome.READY
         }
         return WaitOutcome.TIMEOUT
@@ -2970,7 +3029,13 @@ class DownloadService : Service() {
             CenterThreadPool.run {
                 notifier.notifyExit(exitMessage!!, failCount)
                 if (exitCode != DownloadPathSpec.NORMAL) {
-                    DownloadRepository.setState(id, "none")
+                    // 只有仍在「下载中」的行才复位成 none 等下次续跑（26.12.10）。
+                    // 已经落库成 "error" 的行不能再复位：并行批次里 `section` 是共享字段，
+                    // 残留的失败任务被复位后，下次启动又被自动重跑——用户看到的就是
+                    // 「永远失败的重试」。暂停的行同理，保持用户的选择。
+                    if (DownloadRepository.getState(id) == "downloading") {
+                        DownloadRepository.setState(id, "none")
+                    }
                     // 注意：这里绝不能删整个任务目录。单 P 任务的目录（FileUtil.getVideoDownloadPath(title, null)）
                     // 就是 <下载根>/<标题> 本身，递归删除会把上一次成功下载好的视频/音频/封面/弹幕一起清掉，
                     // 属于真实数据丢失。批次非正常结束（服务被回收、用户停止、中途出错）时只摘掉

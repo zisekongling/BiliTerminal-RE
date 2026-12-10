@@ -3,10 +3,13 @@ package com.RobinNotBad.BiliClient.service.download
 /**
  * 「断线自动重连」的判定与节奏（纯逻辑，纯 JVM 可单测）。
  *
- * 只回答三个问题，具体怎么发请求、怎么续传由 [com.RobinNotBad.BiliClient.service.DownloadService] 负责：
- * 1. 这次失败该不该原地重连（结果码 + HTTP 状态 + 开关 + 已重连次数，见 [shouldReconnect]）；
- * 2. 重连前退避多久（[delayFor]：1s / 2s / 4s / 8s）；
- * 3. 断网时等网络恢复的上限与轮询间隔（[OFFLINE_WAIT_MS] / [POLL_INTERVAL_MS]）。
+ * 只回答两个问题，具体怎么发请求、怎么续传由 [com.RobinNotBad.BiliClient.service.DownloadService] 负责：
+ * 1. 这次失败值不值得重发同一个请求（HTTP 状态，见 [isRetryableStatus]）；
+ * 2. 节奏：重连前退避多久（[delayFor]：1s / 2s / 4s / 8s 封顶）、断网时等网络恢复的上限与轮询间隔
+ *    （[OFFLINE_WAIT_MS] / [POLL_INTERVAL_MS]）。
+ *
+ * 「整条任务最多重连几次」不在这里：那是**任务**的属性，由 [DownloadReconnectBudget] 记账
+ * （26.12.10 之前按每次调用计，叠加候选线路 × 引擎档 × 分段 × 音视频流后等于没有上限）。
  *
  * 口径（26.12.09 与用户确认）：只做**文件级**原地重连——同一个地址、同一份半成品、从断点接着下。
  * 换线路、重新取播放地址属于上层 `DownloadService.downFile` 的活，不在这里做。
@@ -14,11 +17,11 @@ package com.RobinNotBad.BiliClient.service.download
  */
 object DownloadReconnectPolicy {
 
-    /** 单个文件最多重连几次（不含首次尝试）：首次 + 4 次重连 = 5 次机会。 */
-    const val MAX_RECONNECTS = 4
-
     /** 退避起点：第 n 次重连前等 BASE_DELAY_MS * 2^(n-1)，即 1s / 2s / 4s / 8s。 */
     const val BASE_DELAY_MS = 1_000L
+
+    /** 退避最多翻几倍（封顶 8 秒）：任务级重连有 6 次，不能让后面几次退避越拉越长。 */
+    const val MAX_DELAY_SHIFT = 3
 
     /** 断网时等网络恢复的上限（用户口径：最多 60 秒）。 */
     const val OFFLINE_WAIT_MS = 60_000L
@@ -42,19 +45,9 @@ object DownloadReconnectPolicy {
         else -> false
     }
 
-    /**
-     * 该不该为这次失败再重连一次。
-     *
-     * [resultCode] 只认 [DownloadPathSpec.ERR_NETWORK]：暂停（ERR_PAUSED）、停止（ERR_UNKNOWN）、
-     * 写盘失败（ERR_FILE）都不是「网络断了」，重连只会把错误拖长。
-     */
-    fun shouldReconnect(enabled: Boolean, reconnects: Int, resultCode: Int, httpStatus: Int): Boolean =
-        enabled && reconnects < MAX_RECONNECTS &&
-            resultCode == DownloadPathSpec.ERR_NETWORK && isRetryableStatus(httpStatus)
-
     /** 第 [reconnect] 次重连前的退避时长（从 1 起算）；越界时取首尾，不会算出 0 或负数。 */
     fun delayFor(reconnect: Int): Long {
-        val step = (reconnect - 1).coerceIn(0, MAX_RECONNECTS - 1)
+        val step = (reconnect - 1).coerceIn(0, MAX_DELAY_SHIFT)
         return BASE_DELAY_MS shl step
     }
 }

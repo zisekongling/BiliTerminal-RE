@@ -25,7 +25,14 @@ import java.io.File
  */
 object CacheIndexStore {
 
-    private const val INDEX_VERSION = 1
+    /**
+     * 索引内容格式版本：读到的版本对不上就整份丢弃、重新全量扫。
+     *
+     * 2（26.12.10）：1 版快照里的 `pageList` 是「首次扫描时的文件系统顺序」，页序文件
+     * `.page_order.json` 之后才写入/改写时索引不会失效（见 [PageOrderStore.remember]），
+     * 存量 1 版索引会让合集一直乱序，必须作废。文件名沿用 `v1` 只是历史原因，以本常量为准。
+     */
+    private const val INDEX_VERSION = 2
     private const val INDEX_FILE_NAME = "cache_index_v1.json"
     private const val MAX_ROOTS = 4
 

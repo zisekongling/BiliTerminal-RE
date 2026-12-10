@@ -83,11 +83,15 @@ object PageOrderStore {
 
     /**
      * 写顺序表。先写临时文件再改名，避免写到一半被杀进程留下半截 JSON（只影响顺序，不丢缓存）。
+     *
+     * @return 记录里的顺序**真的变了**才返回 true（内容相同不写盘）；没写或写失败返回 false。
+     *         调用方据此决定要不要通知缓存页作废索引——顺序没变就不必让用户多等一次重扫。
      */
-    fun save(parentFolder: File, pages: List<String>) {
-        if (pages.size <= 1) return
-        try {
-            if (!parentFolder.exists() && !parentFolder.mkdirs()) return
+    fun save(parentFolder: File, pages: List<String>): Boolean {
+        if (pages.size <= 1) return false
+        return try {
+            if (!parentFolder.exists() && !parentFolder.mkdirs()) return false
+            if (read(parentFolder) == pages) return false
             val target = File(parentFolder, FILE_NAME)
             val temp = File(parentFolder, FILE_NAME + ".tmp")
             temp.writeText(serialize(pages))
@@ -96,8 +100,10 @@ object PageOrderStore {
                 target.writeText(serialize(pages))
                 temp.delete()
             }
+            true
         } catch (_: Exception) {
             // 顺序只是显示优化，写失败绝不能影响下载本身
+            false
         }
     }
 
@@ -106,6 +112,10 @@ object PageOrderStore {
      *
      * 只在多P（`pagenames.size > 1`）时写；单P视频没有「页序」概念。
      * 页名先过 [FileUtil.stringToFile]，与真正落盘的目录名保持一致。
+     *
+     * 顺序真的变了才通知缓存页作废索引：缓存索引只认 [CacheChangeSignal]，而树指纹
+     * （`CacheTreeSignature`）看不见隐藏文件——不通知的话，缓存页会一直沿用索引里那份旧页序，
+     * 表现就是「合集不按分P排序」。
      */
     @JvmStatic
     fun remember(parentTitle: String, pagenames: List<String>) {
@@ -116,6 +126,8 @@ object PageOrderStore {
             if (clean.isNotEmpty()) cleanNames.add(clean)
         }
         if (cleanNames.size <= 1) return
-        save(FileUtil.getVideoDownloadPath(parentTitle, null), cleanNames)
+        if (save(FileUtil.getVideoDownloadPath(parentTitle, null), cleanNames)) {
+            CacheChangeSignal.markChanged()
+        }
     }
 }

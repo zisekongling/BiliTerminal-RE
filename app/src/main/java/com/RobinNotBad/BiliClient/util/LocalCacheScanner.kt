@@ -260,7 +260,7 @@ object LocalCacheScanner {
         }
 
         if (mediaFile != null) {
-            if (CacheMediaPolicy.isDownloading(nameSet)) return false
+            // 不再因为 .DOWNLOADING 隐藏：成品在就是能播的（26.12.10：重下期间继续显示旧文件）
 
             val mediaSize = mediaFile.length()
             val mediaModified = mediaFile.lastModified()
@@ -286,8 +286,9 @@ object LocalCacheScanner {
             val hasAudioFile = DownloadPathSpec.FILE_AUDIO in nameSet
             if (hasVideoFile && hasAudioFile && mediaFile == videoFile) {
                 localVideo.videoFileList.add(audioFile.toString())
-                // 反馈 #231：这种双文件播放时只能 1 倍速，排进后台重封装（外部根只读，绝不排）
-                if (externalRoot == null) audioRepairs.add(video)
+                // 反馈 #231：这种双文件播放时只能 1 倍速，排进后台重封装（外部根只读，绝不排；
+                // 重下中的目录也不排：那份双文件是下载流程自己的中间态）
+                if (externalRoot == null && !CacheMediaPolicy.isDownloading(nameSet)) audioRepairs.add(video)
             }
 
             // 「仅音频」这条文案与改动前逐字一致（缓存页的画质项，听歌队列也认这个标记）
@@ -330,7 +331,8 @@ object LocalCacheScanner {
             val dirByName = pageDirs.associateBy { it.name }
             // 每个分 P 子目录只 list() 一次并缓存结果，既供 pagesWithMedia 判断，又供下方存在性检查复用
             val pageNamesMap = HashMap<String, List<String>?>(pageDirs.size * 2)
-            val scannedPages = CacheMediaPolicy.pagesWithMedia(orderedNames) { name ->
+            // includeDownloading = true：正在重新下载的页也列出，旧成品照常显示（26.12.10）
+            val scannedPages = CacheMediaPolicy.pagesWithMedia(orderedNames, includeDownloading = true) { name ->
                 val list = dirByName[name]?.list()?.toList()
                 pageNamesMap[name] = list
                 list
@@ -388,8 +390,8 @@ object LocalCacheScanner {
                     pageMediaFile == pageVideoFile
                 ) {
                     localVideo.videoFileList.add(pageAudioFile.toString())
-                    // 反馈 #231：按「这一页」的根判断，本机根才排重封装
-                    if (externalRoot == null) audioRepairs.add(page)
+                    // 反馈 #231：按「这一页」的根判断，本机根才排重封装（重下中的页不排）
+                    if (externalRoot == null && !CacheMediaPolicy.isDownloading(pageNameSet)) audioRepairs.add(page)
                 }
 
                 if (DownloadPathSpec.FILE_QUALITY in pageNameSet) {

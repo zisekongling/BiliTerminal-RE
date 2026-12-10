@@ -92,6 +92,30 @@ internal object DownloadRepository {
         }
     }
 
+    /**
+     * 读这一行当前的状态；行不存在（或查询失败）返回 null。
+     *
+     * 26.12.10 新增：`onDestroy` 原来不看状态就把「批次中断时手头那条任务」复位成 "none"，
+     * 已经落库成 "error" 的行也会被复位，于是下次启动又被自动重跑。复位前先问一句状态。
+     */
+    fun getState(id: Long): String? {
+        var cursor: Cursor? = null
+        var database: SQLiteDatabase? = null
+        return try {
+            val helper = DownloadSqlHelper(BiliTerminal.context)
+            database = helper.readableDatabase
+            cursor = database.rawQuery("select state from download where id=? limit 1", arrayOf(id.toString()))
+            if (cursor == null || cursor.count == 0 || !cursor.moveToFirst()) null
+            else cursor.getString(0)
+        } catch (e: Exception) {
+            MsgUtil.err(e)
+            null
+        } finally {
+            cursor?.close()
+            database?.close()
+        }
+    }
+
     fun deleteSection(id: Long) {
         var database: SQLiteDatabase? = null
         try {

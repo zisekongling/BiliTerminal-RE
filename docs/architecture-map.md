@@ -2695,6 +2695,15 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **坑 4：`android:paddingHorizontal` / `paddingVertical` 是 API 26 属性。** 本项目 `minSdk = 19`，写这两个属性在老设备上会被**静默忽略**，胶囊缩成贴着文字的一条。一律写 `paddingStart/End/Top/Bottom`。
 - **实现**：判定抽成纯函数 `player/PlayerSeekCancelHitPolicy.kt` 的 `contains(left, top, right, bottom, windowOriginX, windowOriginY, screenX, screenY)`（右 / 下取开区间，与可见像素严格一致；宽高 ≤0 表示还没布局，判不命中），调用点 `PlayerActivity.isTouchOnSeekCancelHint`；单测 `app/src/test/java/com/RobinNotBad/BiliClient/player/PlayerSeekCancelHitPolicyTest.kt`（5 例，含窗口原点偏移 32 / 48 的用例）。
 
+### 7.105 缓存页秒开索引的三个盲区：页序文件、`.DOWNLOADING` 标记、服务销毁时的失败行复位；重连预算必须按任务计（26.12.10）
+
+- **背景**：26.12.10 用户报「合集点进去的分 P 顺序乱了」「已经下载的视频被判定失败并永远重试」。三条链路各有一个盲区，都不在下载本身；外加 26.12.09 那版重连的预算口径偏松。
+- **盲区 1：索引认不出 `.page_order.json`。** 缓存页的秒开索引（`util/CacheIndexStore.kt`）命中条件只有两个——`CacheChangeSignal.snapshot()` 版本号与 `CacheTreeSignature.of(root, externalRoots)` 指纹（`util/FolderPagePrefs.kt:95-149`，只混**非隐藏**条目名）。`.page_order.json` 是视频目录里的隐藏文件：写入 / 改写它既不发信号也不改指纹，于是 `LocalListActivity` 走「索引命中」直接 return，沿用首次扫描时的 `pageList`（文件系统顺序），合集就不按分 P 排。修法：`PageOrderStore.save` 返回「是否真的改写」（先 `read` 比较，内容相同不写，避免每次播放都作废索引），`remember` 只在真改写时 `CacheChangeSignal.markChanged()`；`CacheIndexStore.INDEX_VERSION` 1→2 让存量旧索引丢弃重扫。**播放页逐集下载那条链路（`PlayerActivity.startDownloadCurrentVideo`）原本根本不记页序**，一并补上 `PageOrderStore.remember`。
+- **盲区 2：`.DOWNLOADING` 会把已下好的条目从缓存页藏起来。** `LocalCacheScanner` 单文件分支与 `CacheMediaPolicy.pagesWithMedia` 见到标记就跳过整条；重新入队（用户在下载列表点失败的任务、或长按清状态后重下）会立刻建标记，用户看到的就是「条目消失」。成品只可能由「临时文件 → 替换」（`replaceTempOrFail` / `replaceDashPairOrFail` / `mergeDashPair`）产生，所以「成品 + 标记」一定是完整的旧文件，可以放心显示：缓存列表传 `includeDownloading = true`，详情页等其余调用点保持默认 false。`pagesWithMedia` 的 `namesOf` **必须留在末位**——所有调用点都写尾随 lambda，参数顺序一变尾随 lambda 就绑到 `includeDownloading` 上（26.12.10 第一次编译就是这么挂的）。
+- **盲区 3：`onDestroy` 把已经失败的任务复位成待下载。** `DownloadService.onDestroy` 只看 `section != null && exitCode != NORMAL` 就 `DownloadRepository.setState(id, "none")`，不看该行当前状态；并行批次里 `section` 是多线程共享字段（最后写入者胜出），某条任务落成 error 后它仍留在 `section` 上，服务一被销毁就被复位，下次任何 `start()`（含 START_STICKY 续跑）都会重跑一遍——这就是「永远失败的重试」。修法：只有该行仍是 `downloading` 才复位（`DownloadRepository.getState(id)`），`runDownloadSection` 结束时清掉指向自己的 `section`。
+- **重连预算必须按任务计，不能按调用计。** 26.12.09 那版把次数放在 `downFileSpeedSingle` 的局部变量里，每次调用都从 0 开始；而一条任务会走过候选线路 × 引擎档（SEGMENT→SINGLE→LEGACY）× 分段 × 视频流 / 音频流 / 封面 / 字幕，每次断网还各自等满 60 秒——单条任务失败前能拖十几分钟。改法：`service/download/DownloadReconnectBudget.kt`（纯逻辑）按 sectionId 记账，整条任务最多 6 次重连、断网等待合计 60 秒（用户口径），等待预算用完立刻落失败态；`DownloadReconnectPolicy` 只留状态码分类与退避（`MAX_DELAY_SHIFT = 3`，第 4 次起封顶 8 秒）。
+- **失败原因别吓人**：任务目录里已有 `video.mp4` / `audio.m4a` 时，失败原因后拼「（已下载的旧文件仍在）」（`annotateKeptFile`），用户一眼知道旧文件没丢。
+
 ---
 
 ### 7.105 第三方取源别把 404 当「没有数据」：多节点集群里它只说明这一台坏了；单点硬编码则是一死全废（26.12.09）

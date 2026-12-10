@@ -63,8 +63,9 @@ object CacheMediaPolicy {
      * 「已经下好、只是 `.DOWNLOADING` 标记没来得及删」的残留。
      *
      * 成品是下载的最后一步被转正的，标记排在它之后删；进程被杀（更新、被系统回收）就会留下
-     * 「成品 + 标记」这种组合。缓存列表按 [isDownloading] 跳过它，用户看到的就是
-     * 「更新一次缓存全没」（反馈 #187），所以恢复流程要按这个判据把标记清掉。
+     * 「成品 + 标记」这种组合（反馈 #187「更新一次缓存全没」）。26.12.10 起缓存列表不再因为
+     * 这个标记隐藏条目（重下期间旧文件照常显示），但恢复流程仍要按这个判据把标记清掉，
+     * 否则详情页会一直以为它还在下载队列里。
      */
     @JvmStatic
     fun isStaleDownloadMarker(names: Collection<String>?): Boolean =
@@ -87,20 +88,26 @@ object CacheMediaPolicy {
      * 「扫到的分 P 目录名」→「真的有成品的那几页」，顺序保持传入顺序（调用方已按 `.page_order.json` 排好）。
      *
      * @param pageNames 一级目录下的子目录名（顺序即显示顺序）
-     * @param namesOf 取某个子目录里的文件名列表；目录读不出来时返回 null
+     * @param includeDownloading true 时「成品 + `.DOWNLOADING`」的页也列出：那是**正在重新下载**，
+     *        旧成品仍然完整可播（成品只会由「临时文件 → 替换」产生，不会是半截）。
+     *        缓存列表传 true（26.12.10 用户口径：重下期间继续显示旧文件）；默认 false 保持
+     *        「下载中不算缓存」的老口径。
+     * @param namesOf 取某个子目录里的文件名列表；目录读不出来时返回 null。
+     *        **必须留在末位**：所有调用点都写尾随 lambda，参数顺序一变尾随 lambda 就绑错。
      *
-     * 下载中的页、只有封面/顺序表/字幕的空页都会被跳过——和「点卡片播放」看到的页保持一致，
+     * 只有封面/顺序表/字幕的空页始终跳过——和「点卡片播放」看到的页保持一致，
      * 免得列表上有这一集、点进去却播不了（旧实现每页各写一遍 `exists()` 判断，容易与别处走偏）。
      */
     fun pagesWithMedia(
         pageNames: List<String>,
+        includeDownloading: Boolean = false,
         namesOf: (String) -> Collection<String>?
     ): List<ScannedPage> {
         val result = ArrayList<ScannedPage>(pageNames.size)
         for (name in pageNames) {
             val names = namesOf(name)
             val mediaName = pickMediaName(names) ?: continue
-            if (isDownloading(names)) continue
+            if (!includeDownloading && isDownloading(names)) continue
             result.add(ScannedPage(name, mediaName))
         }
         return result
