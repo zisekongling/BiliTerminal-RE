@@ -71,6 +71,9 @@ class FileBrowserActivity : BaseActivity() {
     private var showHidden = false
     private var loading = false
 
+    /** 上一次读目录是否抛了异常：失败态要跟「目录为空」区分开（权限被拒、外置卷掉线时用户要能判断并重试）。 */
+    private var loadFailed = false
+
     /**
      * 每次加载自增。读目录在后台线程上跑，连点两次可能两个任务都在飞——
      * 只让最后一次的结果落到界面上，否则列表会停在先发后到的那个目录。
@@ -206,18 +209,22 @@ class FileBrowserActivity : BaseActivity() {
     private fun load(dir: File?) {
         val token = ++loadToken
         loading = true
+        loadFailed = false
         updateEmptyHint()
         CenterThreadPool.run {
+            var failed = false
             val rows = try {
                 if (dir == null) rootRows() else dirRows(dir)
             } catch (e: Throwable) {
                 Logu.e(TAG, "读目录失败：" + dir, e)
+                failed = true
                 ArrayList<FileRow>()
             }
             CenterThreadPool.runOnUiThread {
                 if (isFinishing || token != loadToken) return@runOnUiThread
                 currentDir = dir
                 loading = false
+                loadFailed = failed
                 adapter.submit(rows)
                 updateTitle()
                 updateEmptyHint()
@@ -239,13 +246,28 @@ class FileBrowserActivity : BaseActivity() {
         when {
             loading && count == 0 -> {
                 emptyHint.setText(R.string.file_browser_loading)
+                emptyHint.isClickable = false
+                emptyHint.setOnClickListener(null)
+                emptyHint.visibility = View.VISIBLE
+            }
+            loadFailed && count == 0 -> {
+                // 读目录失败必须跟「目录为空」长得不一样：权限被拒、外置卷掉线时用户要能判断并重试
+                emptyHint.setText(R.string.file_browser_load_failed)
+                emptyHint.isClickable = true
+                emptyHint.setOnClickListener { load(currentDir) }
                 emptyHint.visibility = View.VISIBLE
             }
             count == 0 -> {
                 emptyHint.setText(R.string.file_browser_empty)
+                emptyHint.isClickable = false
+                emptyHint.setOnClickListener(null)
                 emptyHint.visibility = View.VISIBLE
             }
-            else -> emptyHint.visibility = View.GONE
+            else -> {
+                emptyHint.isClickable = false
+                emptyHint.setOnClickListener(null)
+                emptyHint.visibility = View.GONE
+            }
         }
     }
 

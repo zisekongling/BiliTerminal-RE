@@ -44,8 +44,14 @@ class SearchLiveFragment : SearchFragment() {
 
     private fun continueLoading(page: Int) {
         CenterThreadPool.run {
+            // 同 SearchVideoFragment：发请求时抓一份"当时是谁的结果"（代次 + 关键词），
+            // 网络慢的时候用户可能已经换了关键词，旧响应不该追加进新列表。
+            val genAtRequest = loadGeneration
+            val keywordAtRequest = keyword
+            fun stale() = genAtRequest != loadGeneration || keywordAtRequest != keyword
             try {
                 val result = SearchApi.searchType(keyword, page, "live")
+                if (stale()) return@run // 已换关键词，这批结果作废
                 if (result != null) {
                     if (page == 1) showEmptyView(false)
                     var jsonArray: JSONArray? = null
@@ -58,6 +64,8 @@ class SearchLiveFragment : SearchFragment() {
                     if (list.size == 0) bottom = true
                     else CenterThreadPool.runOnUiThread {
                         if (!isAdded || view == null) return@runOnUiThread
+                        // 检查通过到这一段真正执行之间状态可能又变了，落地前再验一次
+                        if (stale()) return@runOnUiThread
                         // 26.10.04 批次 3（B5）：起点 lastSize + 1 → lastSize（原写法第 2 页越界）
                         val lastSize = roomList.size
                         roomList.addAll(list)
@@ -66,8 +74,12 @@ class SearchLiveFragment : SearchFragment() {
                 } else bottom = true
             } catch (e: Exception) {
                 // 原先这里只 report(e)：失败后页面一片空白，用户只能退出搜索页重来（反馈 #364）
+                // 旧请求的失败同样不该动状态（见 SearchVideoFragment 同处注释）
+                if (stale()) return@run
                 loadFail(e)
             }
+            // 新一轮已经接手：别替它收尾（转圈与空态都归新一轮管）
+            if (stale()) return@run
             setRefreshing(false)
             // 失败态已经铺在那儿了，别再拿「啥都木有~」把它换掉
             if (!isLoadFailed() && bottom && roomList.isEmpty()) {
@@ -81,6 +93,8 @@ class SearchLiveFragment : SearchFragment() {
     override fun refreshInternal() {
         CenterThreadPool.runOnUiThread {
             if (!isAdded || view == null) return@runOnUiThread
+            // 作废所有在途请求：下拉刷新时上一轮还没回来的响应，落地后会把内容和顺序搅乱
+            invalidateInFlightRequests()
             page = 1
             // 刷新必须复位 bottom，否则到底过一次后再下拉也翻不动
             bottom = false

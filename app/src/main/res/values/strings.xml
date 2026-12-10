@@ -4042,6 +4042,7 @@
     <string name="file_browser_entry_desc">浏览内部存储、应用目录与外置存储，安装字体或播放本地媒体</string>
     <string name="file_browser_loading">正在读取…</string>
     <string name="file_browser_empty">这里没有可显示的文件</string>
+    <string name="file_browser_load_failed">读取失败\n点我重试</string>
     <string name="file_browser_root_internal">内部存储</string>
     <string name="file_browser_root_app_external">应用外部目录</string>
     <string name="file_browser_root_app_internal">应用私有目录</string>
