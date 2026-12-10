@@ -170,6 +170,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         pendingSelectMode = intent.getBooleanExtra("selectMode", false) && !aggregateMode
 
         setupManageBar()
+        setupMultiEntryBar()
         // 分享入口与「分享至动态」要用的封面/作者；聚合模式（全部收藏）没有单条链接，两者都不参与
         setupShareButton()
         loadFolderInfo()
@@ -434,8 +435,8 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 自动收回只认「可见且自然高度 > 0」的条，如果这条平时也常亮，滚动时会把它一起收走，
      * 多选时就点不到「删除」了。
      *
-     * 入口改为「长按条目 → 菜单里选『多选』」（见 [showManageMenu]）：常亮的一整行
-     * 只为了一个偶尔才用的功能占掉手表上宝贵的竖向空间，不划算。
+     * 进多选有两条路：底栏的「多选」入口（见 [setupMultiEntryBar]），以及
+     * 「长按条目 → 菜单里选『多选』」（见 [showManageMenu]）。
      */
     private fun setupManageBar() {
         if (!writable) return
@@ -451,6 +452,27 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         manageDelete?.setOnClickListener { confirmBatchDelete() }
         setupDownloadButton()
         updateManageBar()
+    }
+
+    /**
+     * 底栏的「多选」入口：只在「能写」时点亮（与 [setupManageBar] 同一个条件）。
+     *
+     * <p>点一下直接进多选、不预勾任何条目。已经在多选态时不再响应——[enterSelectionMode] 会
+     * 清空已勾选，多选态下再点一次等于把选好的全丢了。
+     *
+     * <p>显隐由 [updateMultiEntryBar] 收口：列表为空或已在多选态时隐藏
+     * （与缓存页「别留点了没反应的死按钮」一致；多选态由 manageBar 接管）。
+     */
+    private fun setupMultiEntryBar() {
+        if (!writable) return
+        findViewById<TextView>(R.id.multiEntrySelect).setOnClickListener { if (!selectionMode) enterSelectionMode() }
+        updateMultiEntryBar()
+    }
+
+    private fun updateMultiEntryBar() {
+        if (!writable) return
+        findViewById<View>(R.id.multiEntryBar).visibility =
+            if (selectionMode || videoList.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /**
@@ -580,6 +602,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
     }
 
     private fun updateManageBar() {
+        updateMultiEntryBar()
         findViewById<View>(R.id.manageBar).visibility = if (selectionMode) View.VISIBLE else View.GONE
         manageToggle?.text = if (selectionMode) UiText.of("退出多选") else UiText.of("多选")
         manageToggle?.setTextColor(if (selectionMode) ColorScheme.PRIMARY else unselectedColor)
@@ -641,6 +664,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         videoList.removeAll(removed)
         videoCardAdapter?.notifyDataSetChanged()
         if (videoList.isEmpty()) showEmptyView()
+        updateMultiEntryBar()
     }
 
     /**
@@ -684,6 +708,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         }
         setAdapter(videoCardAdapter!!)
         fillCollectionCardDurations(videoList)
+        updateMultiEntryBar()
     }
 
     /**
@@ -1030,6 +1055,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         videoCardAdapter?.notifyItemRemoved(index)
         videoCardAdapter?.notifyItemRangeChanged(index, videoList.size - index)
         if (videoList.isEmpty()) showEmptyView()
+        updateMultiEntryBar()
     }
 
     private fun continueLoading(page: Int) {
@@ -1055,6 +1081,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
                         applyCachedCollectionDurations(loaded)
                         videoList.addAll(loaded)
                         videoCardAdapter?.notifyItemRangeInserted(lastSize, loaded.size)
+                        updateMultiEntryBar()
                         if (result == 1) {
                             Log.e("debug", "到底了")
                             bottom = true

@@ -1251,6 +1251,8 @@ open class LocalListActivity : InstanceActivity() {
             )
         }
         ops.add(UiText.of("重命名") to { showRenameDialog(folderIndex) })
+        // 「多选」与底栏同一个入口（不预勾）；危险项「拆散文件夹」仍在最后一位，danger 下标不用动
+        ops.add(getString(R.string.uitext_favoritevideolistactivity_009) to { enterSelectionMode() })
         ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
         TerminalDialog.menu(this, menuTitle(folder.name), ops.map { it.first }, danger = setOf(ops.lastIndex)) { which ->
             ops.getOrNull(which)?.second?.invoke()
@@ -1264,8 +1266,16 @@ open class LocalListActivity : InstanceActivity() {
         if (!video.externalRoot.isNullOrEmpty()) {
             // 别的分支的目录只读（见 LocalVideo.externalRoot）：删除 / 换分辨率 / 更新弹幕全都要往
             // 对方目录写文件，所以这里只有一条路——把它搬进本应用，搬完就是本机条目，功能自然齐全。
-            TerminalDialog.menu(this, menuTitle(video.title), listOf(UiText.of("迁移到本应用"))) {
-                confirmMigrate(listOf(video))
+            TerminalDialog.menu(
+                this,
+                menuTitle(video.title),
+                listOf(UiText.of("迁移到本应用"), getString(R.string.uitext_favoritevideolistactivity_009))
+            ) { which ->
+                when (which) {
+                    0 -> confirmMigrate(listOf(video))
+                    // 「多选」与底栏同一个入口（不预勾）
+                    1 -> enterSelectionMode()
+                }
             }.show()
             return
         }
@@ -1291,6 +1301,8 @@ open class LocalListActivity : InstanceActivity() {
             ops.add(getString(R.string.cache_audio_export) to { exportAudio(videoIndex, audioDirs) })
         }
         ops.add(UiText.of("查看详情") to { viewVideoDetail(videoIndex) })
+        // 「多选」与底栏同一个入口（不预勾）；危险项「删除视频」仍在最后一位，danger 下标不用动
+        ops.add(getString(R.string.uitext_favoritevideolistactivity_009) to { enterSelectionMode() })
         ops.add(UiText.of("删除视频") to { deleteVideo(videoIndex) })
         TerminalDialog.menu(
             this,

@@ -365,6 +365,38 @@
             android:visibility="gone"
             tools:text="正在加载…" />
 
+        <!-- 底栏「多选」入口：默认 gone——这份布局被设置页 / 历史 / 下载 / 关注等大量列表页共用，
+             只有历史记录 / 收藏夹内容 / 下载列表三页在代码里点亮。点一下直接进该页已有的多选
+             模式且不预勾任何条目；进多选后由上面的 manageBar 照旧接管。三页都按「列表为空 / 已在
+             多选态」隐藏它（下载页在圆屏下载浮层亮着时也隐藏），别留点了没反应的死按钮。
+             只有一个按钮占满一行（weight=1），窄屏上也不会把底栏撑成两倍高。 -->
+        <LinearLayout
+            android:id="@+id/multiEntryBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/multiEntrySelect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/uitext_favoritevideolistactivity_009"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+        </LinearLayout>
+
     </LinearLayout>
 
     <!-- 空态：列表为空是正常状态（下载列表/收藏/历史/关注等），不放 loading_2233_error

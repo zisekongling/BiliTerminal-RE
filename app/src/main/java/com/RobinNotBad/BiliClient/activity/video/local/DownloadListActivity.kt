@@ -482,10 +482,14 @@ class DownloadListActivity : RefreshListActivity() {
         manageToggle?.setOnClickListener { exitSelectionMode() }
         manageSelectAll?.setOnClickListener { toggleSelectAll() }
         manageDelete?.setOnClickListener { confirmDeleteSelected() }
+        // 底栏的「多选」入口：点一下直接进多选、不预勾任何条目
+        // （长按条目进多选仍会勾中那一条，保持不变）
+        findViewById<TextView>(R.id.multiEntrySelect).setOnClickListener { enterSelectionMode(-1) }
         updateSelectionBar()
     }
 
     private fun updateSelectionBar() {
+        updateMultiEntryBar()
         val bar = findViewById<View>(R.id.manageBar) ?: return
         if (!selectionMode) {
             bar.visibility = View.GONE
@@ -506,6 +510,16 @@ class DownloadListActivity : RefreshListActivity() {
             else getString(R.string.uitext_favoritevideolistactivity_017, selectedIds.size)
         manageDelete?.alpha = if (selectedIds.isEmpty()) 0.5f else 1f
         manageDelete?.setTextColor(if (selectedIds.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
+    }
+
+    /**
+     * 底栏「多选」入口显隐：列表为空、已在多选态时不显示；圆屏下弧形进度浮层亮着时也不显示
+     * （浮层没有背景，叠上去会压住入口文字），此时仍可长按条目进多选。
+     */
+    private fun updateMultiEntryBar() {
+        val arcShowing = roundBarHeightPx > 0 && bottomBar?.visibility == View.VISIBLE
+        findViewById<View>(R.id.multiEntryBar).visibility =
+            if (selectionMode || sections.isNullOrEmpty() || arcShowing) View.GONE else View.VISIBLE
     }
 
     private fun enterSelectionMode(initialPosition: Int) {
@@ -650,6 +664,7 @@ class DownloadListActivity : RefreshListActivity() {
         val bar = bottomBar ?: return
         bar.visibility = if (visible) View.VISIBLE else View.GONE
         if (roundBarHeightPx > 0) setListBottomInset(if (visible) roundBarHeightPx else 0)
+        updateMultiEntryBar()
     }
 
     /** 列表底部留白 = 原本的内边距 + 底栏让出的高度；传 0 表示不留白。 */

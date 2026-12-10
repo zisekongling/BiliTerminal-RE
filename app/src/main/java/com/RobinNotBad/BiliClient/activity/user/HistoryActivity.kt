@@ -27,7 +27,8 @@ import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
  * 观看记录页。
  *
  * <p>批次 1 起，长按条目不再是「长按两次删除」的隐藏手势，而是弹出菜单：
- * 「删除这条记录」/「多选删除」。多选删除走 [TerminalDialog.multiChoice] 的通用多选型
+ * 「删除这条记录」/「多选」（26.12.10 起与底栏入口合成一项，长按会预勾这一条）。
+ * 多选删除走 [TerminalDialog.multiChoice] 的通用多选型
  * （26.12.05 起；此前是本页自己拼的勾选列表），一次最多删 [HistoryApi.MAX_BATCH_DELETE] 条。
  *
  * <p>删除只复用既有的单条删除接口 [HistoryApi.deleteHistory]（批量是循环调用），
@@ -68,6 +69,7 @@ class HistoryActivity : RefreshListActivity() {
 
         videoList = ArrayList()
         setupSearchBar()
+        setupMultiEntryBar()
 
         CenterThreadPool.run {
             try {
@@ -346,6 +348,25 @@ class HistoryActivity : RefreshListActivity() {
         } else {
             hideEmptyView()
         }
+        updateMultiEntryBar()
+    }
+
+    // ==================== 底栏「多选」入口 ====================
+
+    /**
+     * 底栏的「多选」入口：点一下直接开多选删除面板，**不预勾任何条目**
+     * （长按条目走菜单里的「多选」也是同一个面板，会预勾长按的那条）。
+     *
+     * <p>显隐跟着列表走：没有记录时隐藏（与缓存页「别留点了没反应的死按钮」一致）。
+     */
+    private fun setupMultiEntryBar() {
+        findViewById<TextView>(R.id.multiEntrySelect).setOnClickListener { showBatchDeleteDialog(-1) }
+        updateMultiEntryBar()
+    }
+
+    private fun updateMultiEntryBar() {
+        findViewById<View>(R.id.multiEntryBar).visibility =
+            if (videoList.isEmpty()) View.GONE else View.VISIBLE
     }
 
     // ==================== 长按菜单（批次 1） ====================
@@ -358,9 +379,10 @@ class HistoryActivity : RefreshListActivity() {
             title = card.title,
             items = listOf(
                 getString(R.string.social_history_delete_single),
-                getString(R.string.social_history_delete_multi)
+                // 与底栏同一个面板，区别只是这里会预勾长按的那条（26.12.10 起合成一项）
+                getString(R.string.uitext_favoritevideolistactivity_009)
             ),
-            // 0 = 删除这条记录，破坏性操作走危险色
+            // 0 = 删除这条记录，破坏性操作走危险色（「多选」追加在末尾，不动危险项的下标）
             danger = setOf(0)
         ) { which ->
             when (which) {

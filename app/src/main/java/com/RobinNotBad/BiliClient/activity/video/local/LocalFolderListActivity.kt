@@ -310,13 +310,19 @@ class LocalFolderListActivity : RefreshListActivity() {
     private fun menuTitle(title: String): String =
         if (title.length <= 12) title else title.take(12) + "…"
 
-    /** 长按文件夹：重命名 / 拆散（文案与缓存页一致）。 */
+    /** 长按文件夹：重命名 / 多选 / 拆散（文案与缓存页一致）。 */
     private fun showFolderMenu(name: String) {
-        val items = listOf(UiText.of("重命名"), UiText.of("拆散文件夹"))
-        TerminalDialog.menu(this, menuTitle(name), items, danger = setOf(1)) { which ->
+        // 「多选」与底栏同一个入口（不预勾），排在危险项「拆散文件夹」前面，danger 跟着挪到 2
+        val items = listOf(
+            UiText.of("重命名"),
+            getString(R.string.uitext_favoritevideolistactivity_009),
+            UiText.of("拆散文件夹")
+        )
+        TerminalDialog.menu(this, menuTitle(name), items, danger = setOf(2)) { which ->
             when (which) {
                 0 -> showRenameDialog(name)
-                1 -> showDisbandConfirmDialog(name)
+                1 -> enterSelectionMode()
+                2 -> showDisbandConfirmDialog(name)
             }
         }.show()
     }
