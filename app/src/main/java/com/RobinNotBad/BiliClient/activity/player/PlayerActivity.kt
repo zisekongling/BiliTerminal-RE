@@ -159,6 +159,7 @@ import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerBufferPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceTarget
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
+import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.service.PlaybackService
@@ -1011,6 +1012,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 浮层中排：进度条轨道（宽度定值）与按百分比改宽的填充条。 */
     private lateinit var swipe_seek_bar: FrameLayout
     private lateinit var swipe_seek_bar_fill: View
+    /** 浮层中排那根「当前播放位置」竖线（填充条是拖动目标，它是现在播到哪）。 */
+    private lateinit var swipe_seek_playhead: View
     /** 横划调进度时底部中央的「取消」胶囊（反馈 #449）。 */
     private lateinit var seek_cancel_hint: TextView
     /** 这次横划已经被划进「取消」胶囊作废，松手不跳转（反馈 #449）。 */
@@ -1989,6 +1992,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         swipe_seek_delta = findViewById(R.id.swipe_seek_delta)
         swipe_seek_bar = findViewById(R.id.swipe_seek_bar)
         swipe_seek_bar_fill = findViewById(R.id.swipe_seek_bar_fill)
+        swipe_seek_playhead = findViewById(R.id.swipe_seek_playhead)
         styleSwipeSeekBar()
         seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
         loading_text0 = findViewById(R.id.loading_text0)
@@ -4480,6 +4484,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     if (video_now_last != video_now) {
                         video_now_last = video_now
+                        // 横划浮层开着时，条上那道播放位置竖线要跟着一起走（不跟着变就成了死线）
+                        refreshSwipeSeekPlayheadIfVisible()
                         if (isBuffering) {
                             bufferingAdvanceTicks++
                             if (PlayerSurfaceRebindPolicy.shouldClearStaleBuffering(
@@ -10052,7 +10058,47 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             params.width = fillWidth
             swipe_seek_bar_fill.layoutParams = params
         }
+        updateSwipeSeekPlayhead(durationMs)
         keepSwipeSeekOverlayClearOfHint()
+    }
+
+    /**
+     * 把小进度条上那道「当前播放位置」竖线挪到 [video_now] 对应的位置。
+     *
+     * 中排填充条画的是**拖动目标**（手指推到哪），这根线画的是**现在播到哪**：
+     * 横划期间视频还在原位置放着，两道参照叠在同一条轨道上，才看得出这一下划了多远、
+     * 要往回划多少。换算交给 [SwipeSeekPlayheadPolicy]（纯函数，边界有单测）。
+     *
+     * 位置用 video_now 而不是拖动目标——目标那个数每隔一帧都在变，标上去等于第二根填充条。
+     */
+    /**
+     * 浮层开着时才刷新竖线：关着时每 250ms 算一次位置纯属浪费
+     * （progressChange 的闭包里拿不到 Activity 的绑定引用，所以这段判断单独成函数）。
+     */
+    private fun refreshSwipeSeekPlayheadIfVisible() {
+        if (!this::swipe_seek_overlay.isInitialized) return
+        if (swipe_seek_overlay.visibility != View.VISIBLE) return
+        updateSwipeSeekPlayhead(ijkPlayer?.duration ?: 0L)
+    }
+
+    private fun updateSwipeSeekPlayhead(durationMs: Long) {
+        val trackWidth = resources.getDimensionPixelSize(R.dimen.swipe_seek_bar_width)
+        // 宽度取布局参数里的值（3dp 在 xml 里写的），浮层还是 gone 时 width 仍是 0
+        val markerWidth = swipe_seek_playhead.layoutParams.width
+            .takeIf { it > 0 } ?: (3f * resources.displayMetrics.density).toInt()
+        val offset = SwipeSeekPlayheadPolicy.offsetX(
+            positionMs = video_now.toLong(),
+            durationMs = durationMs,
+            trackWidthPx = trackWidth,
+            markerWidthPx = markerWidth
+        )
+        if (offset == null) {
+            // 时长未知（边下边播刚开始、直播）没有百分比可算，收掉线比画在起点更诚实
+            swipe_seek_playhead.visibility = View.INVISIBLE
+            return
+        }
+        swipe_seek_playhead.visibility = View.VISIBLE
+        swipe_seek_playhead.translationX = offset
     }
 
     /** 先摘引用再释放，防止重载覆盖引用后，旧音频播放器失联且继续出声。 */

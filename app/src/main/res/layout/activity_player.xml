@@ -153,16 +153,27 @@
                 android:textStyle="bold"
                 tools:text="+15 秒" />
 
+            <!-- clipChildren=false：里面那根播放位置竖线比 5dp 的轨道高，要靠这里放行才不会被切掉上下两端。 -->
             <FrameLayout
                 android:id="@+id/swipe_seek_bar"
                 android:layout_width="@dimen/swipe_seek_bar_width"
                 android:layout_height="5dp"
-                android:layout_marginTop="7dp">
+                android:layout_marginTop="7dp"
+                android:clipChildren="false">
 
                 <View
                     android:id="@+id/swipe_seek_bar_fill"
                     android:layout_width="0dp"
                     android:layout_height="match_parent" />
+
+                <!-- 当前播放位置竖线：填充条表示「拖到哪」，这根线表示「现在播到哪」。
+                     宽度/高度都是 dp，位置由代码按播放进度换算（SwipeSeekPlayheadPolicy）。 -->
+                <com.RobinNotBad.BiliClient.ui.widget.SwipeSeekPlayheadView
+                    android:id="@+id/swipe_seek_playhead"
+                    android:layout_width="3dp"
+                    android:layout_height="11dp"
+                    android:layout_gravity="center_vertical"
+                    android:importantForAccessibility="no" />
             </FrameLayout>
 
             <TextView

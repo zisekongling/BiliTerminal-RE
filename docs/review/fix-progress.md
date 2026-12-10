@@ -28,7 +28,21 @@
     - `app/src/main/res/values/strings.xml` 加 `player_seek_delta_forward` / `player_seek_delta_backward` / `player_seek_position` 三条文案，`values/dimens.xml` 加 `swipe_seek_bar_width`。
   - **不改的地方**：横划触发阈值、灵敏度倍率、取消胶囊的位置与命中判定（上一轮 `PlayerSeekCancelHitPolicy`）、进度条拖动与点按、`cancelSwipeSeekIfActive` 收尾路径全部没动；胶囊仍只在横划时出现。
   - **L0**：`./gradlew.bat :app:assembleDebug` 通过（两个 flavor 都出包）；`./gradlew.bat :app:testStandardDebugUnitTest` 437 套件 / 4631 例 / 0 失败 0 跳过。注：默认 `kotlin.daemon.jvmargs=-Xmx2048m` 编测试源码时会 OOM（`Not enough memory to run compilation`），本次用 `-Pkotlin.daemon.jvmargs="-Xmx3072m -XX:+UseG1GC"` 跑过，`gradle.properties` 未改。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF 四条——矮屏上浮层不被胶囊压住 / 三排内容都对且跟手 / 划进胶囊时上排回到 +0 秒 / 两套界面风格下都看得清；验收单 `docs/review/manual-test-guide-261210-merge-l2.md` §一。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF——矮屏上浮层不被胶囊压住 / 三排内容都对且跟手 / 划进胶囊时上排回到 +0 秒 / 两套界面风格下都看得清（DF1–DF4），后加的中排播放位置竖线见 DF5；验收单 `docs/review/manual-test-guide-261210-merge-l2.md` §一。
+- **26.12.10 横划调进度的浮层：小进度条上加一道「现在播到哪」的竖线（用户需求，L0 已验）**：
+  - **需求**：用户要「横滑条进度的提示条中有一个微缩的进度条，内部请标出目前视频的播放位置，标一道亮眼的竖线即可」。原浮层中排的小进度条只画拖动目标（填充条跟着手指涨），看不出视频自己播到哪，也就看不出这一下划了多远。
+  - **口径**：填充条 = 拖动目标（`updateSwipeSeekOverlay` 里按 `percent` 改宽）；新竖线 = 当前真实播放位置（`video_now`）。横划期间视频仍在原位置播放，两道参照叠在同一条轨道上才可读。竖线**不跟皮肤取色**——两套风格的 `?attr/playerOnSurface` 是白 / 灰中性色，跟着换就成了同色看不见；改用亮琥珀 `0xFFFFD54F` + 深色细边 `0xA6000000` + 半透明光晕 `0x3DFFD54F`，深浅底都醒目。
+  - **改法**：
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/player/SwipeSeekPlayheadPolicy.kt`：纯函数 `offsetX(positionMs, durationMs, trackWidthPx, markerWidthPx): Float?`。时长未知（`<= 0`）或宽度非法返回 `null`；比例钳 0..1；竖线以**中心**对准播放位置，但整体钳在轨道内（0% 贴左端、100% 贴右端），否则半根线会跑到条外。
+    - 新增 `app/src/main/java/com/RobinNotBad/BiliClient/ui/widget/SwipeSeekPlayheadView.kt`：三层绘制（光晕 → 深色边 → 琥珀本体），光晕外扩 1.8dp、深色边外扩 0.8dp，端头半径取半宽做胶囊形。
+    - `app/src/main/res/layout/activity_player.xml`：`swipe_seek_bar` 加 `android:clipChildren="false"`（竖线 11dp 比 5dp 轨道高，不放行会被切掉上下两端），内加 `SwipeSeekPlayheadView @+id/swipe_seek_playhead`，3dp × 11dp、`layout_gravity=center_vertical`、`importantForAccessibility=no`。
+    - `app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt`：加字段 `swipe_seek_playhead` 与 `findViewById`；`updateSwipeSeekOverlay` 末尾调 `updateSwipeSeekPlayhead(durationMs)` 定位；新增 `refreshSwipeSeekPlayheadIfVisible()` 在 `progressChange` 的 `video_now_last != video_now` 分支调用，让竖线随播放走（浮层关着时直接 return）。时长未知时把竖线设 `INVISIBLE`，收掉比画在起点更诚实。
+    - 为什么判断单独成函数：那段代码在 `progressChange` 的 lambda 里，`this::swipe_seek_overlay` 解析成 lambda 的接收者，编译报 `Unresolved reference 'swipe_seek_overlay'`（第一次构建就是这么红的），挪回类内成员函数才拿得到 Activity 的绑定引用。
+  - **不改的地方**：横划触发阈值与灵敏度、取消胶囊命中判定、浮层三排文字的布局与内边距、底部 `seekbar_progress` 与圆屏弧形进度条全部没动——竖线只出现在浮层中排那条 120dp 的小进度条上。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/player/SwipeSeekPlayheadPolicyTest.kt` 7 例：时长未知 / 宽度非法 / 起点贴左端 / 终点贴右端 / 中点居中对位（58.5px）/ 越界钳制 / 竖线比轨道宽不崩。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（standard + coexist 都出包；单测 440 套件 / 4650 例 / 0 失败 0 错误 0 跳过，含新增 7 例）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF 新增的 DF5——竖线位置对不对、随播放走不走、两种界面风格下亮不亮，只能人看。
+
 - **26.12.10 评论详情页（楼层页）里的时间戳点了没反应（bug，L0 已验）**：
   - **现象**：视频详情页的评论区里 `01:23` 这样的时间戳点得动、能从那一秒起播；点进某条评论的评论详情页（楼层页）之后，同一条评论正文里的时间戳变回普通文字，点了没有任何反应。
   - **根因**：`CommentTimeStamps.linkify` 只在「有时长 + 有起播回调」时才跑（`util/CommentTimeStamps.kt` 里 `durationSec <= 0` 直接返回原文）。这两个条件挂在 `ReplyAdapter` 的 `onSeekToTime`（`adapter/ReplyAdapter.kt:97`）与 `videoDurationSec`（`:99`）上，原先只有视频详情页的 `VideoInfoActivity.bindCommentTimeJump`（`activity/video/info/VideoInfoActivity.kt:156`）会灌。楼层页 `ReplyInfoActivity` 建 adapter 的两处（`onCreate` 的 `:182` 一带、`refresh()` 的 `:327` 一带）一个字段都没灌，于是 `ReplyAdapter.kt:312-314`（根评论正文）与 `:438-439`（楼中楼预览）两个渲染分支都走原文分支。
