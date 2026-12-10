@@ -22,8 +22,10 @@ import com.RobinNotBad.BiliClient.api.ReplyApi
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.ContentType
 import com.RobinNotBad.BiliClient.model.Reply
+import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CommentTimeJump
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ReplyState
 import com.RobinNotBad.BiliClient.util.ReplyStateStore
@@ -62,6 +64,50 @@ class ReplyInfoActivity : BaseActivity() {
      */
     internal fun rootRpid(): Long = rpid
 
+    /**
+     * 「评论区时间戳点了从那一刻起播」要用的视频信息（见 [CommentTimeJump]）。
+     * 楼层页自己按 aid 取一次；上游视频详情页几乎必然已经把它留在 TerminalContext 的内存缓存里，
+     * 所以这里基本不花钱。拿不到就保持老行为：时间戳还是普通文字。
+     */
+    private var commentVideoInfo: VideoInfo? = null
+
+    /**
+     * 接上「评论里的时间戳可点」——与视频详情页同一份口径（时长按第 1P、起播走 seekToMs）。
+     *
+     * 只有从视频详情页进来时才会调这里（Intent 带了 EXTRA_VIDEO_DURATION）；
+     * 动态、消息、番剧的评论区没有视频上下文，不接，行为与从前完全一致。
+     * 起播由播放器盖在本页上，返回后仍停在楼层页，读评论的位置不会丢。
+     */
+    private fun bindCommentTimeJump() {
+        TerminalContext.getInstance().getVideoInfoByAidOrBvId(oid, null).observe(this) { result ->
+            result.onSuccess { info ->
+                commentVideoInfo = info
+                applyCommentTimeJump()
+            }
+        }
+    }
+
+    /**
+     * 把时长与起播回调灌给当前 adapter。
+     *
+     * adapter 可能还没建好（首屏还在加载），那就先记在 [commentVideoInfo] 上，
+     * 等 onCreate / refresh 里建完 adapter 后再调一次本方法补上。
+     */
+    private fun applyCommentTimeJump() {
+        val info = commentVideoInfo ?: return
+        val adapter = replyAdapter ?: return
+        val duration = CommentTimeJump.durationSec(info)
+        if (duration <= 0) return
+        // 已经在渲染之后才拿到时长（首次取视频信息时缓存未命中）：已渲染的行还是纯文本，
+        // 要整表重绑一次才会变回可点
+        val needRebind = adapter.videoDurationSec != duration || adapter.onSeekToTime == null
+        adapter.videoDurationSec = duration
+        adapter.onSeekToTime = { seconds -> CommentTimeJump.playFrom(info, seconds) }
+        if (needRebind && adapter.itemCount > 0) {
+            recyclerView.post { if (replyAdapter === adapter) adapter.notifyDataSetChanged() }
+        }
+    }
+
     // 跨页状态监听：列表页把某条楼中楼点赞/点踩/删掉后，这里立即同步
     private val storeListener: ReplyStateStore.Listener = object : ReplyStateStore.Listener {
         override fun onReplyStateChanged(state: ReplyState) {
@@ -92,6 +138,14 @@ class ReplyInfoActivity : BaseActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         emptyTip = findViewById(R.id.emptyTip)
         refreshLayout.setOnRefreshListener { refresh() }
+
+        // 评论里的时间戳：从视频详情页进来时上游才会带上「有时长」这个标记，
+        // 本页据此接上"从该秒起播"；没有视频上下文的入口不传，时间戳照旧是普通文字。
+        // 放在视图初始化之后调，缓存命中时 LiveData 是同步投递的，别让回调先摸到空的 recyclerView
+        val commentVideoDuration = intent.getIntExtra(CommentTimeJump.EXTRA_VIDEO_DURATION, 0)
+        if (commentVideoDuration > 0 && type == ContentType.Video) {
+            bindCommentTimeJump()
+        }
 
         setPageName(UiText.of("评论详情"))
 
@@ -130,6 +184,8 @@ class ReplyInfoActivity : BaseActivity() {
                         replyAdapter = ReplyAdapter(this, replyList!!, oid, up_mid, rpid, type.typeCode, sort, type.typeCode)
                         replyAdapter!!.isManager = isManager
                         replyAdapter!!.isDetail = true
+                        // 评论里的时间戳：从视频详情页进来时才有，建完 adapter 立刻接上
+                        applyCommentTimeJump()
                         setOnSortSwitch()
                         recyclerView.layoutManager = CustomLinearManager(this)
                         recyclerView.adapter = replyAdapter
@@ -292,6 +348,7 @@ class ReplyInfoActivity : BaseActivity() {
                                 replyAdapter!!.isDetail = true
                                 setOnSortSwitch()
                                 recyclerView.adapter = replyAdapter
+                                applyCommentTimeJump()
                             }
                             // 刷新拿回来的是服务端顺序，但用户可能正选着「热度排序」，要重排一次
                             applySort()

@@ -83,6 +83,10 @@
     <dimen name="card_round_large">12dp</dimen>
     <dimen name="card_stroke">0dp</dimen>
     <dimen name="round_small">4dp</dimen>
+    <!-- 播放器横划调进度浮层的中排进度条宽度：代码按百分比改填充条的宽度，
+         所以宽度必须是个定值（写成 wrap_content 会等父容器布局完，手指一滑就是空条）。
+         148dp 的卡片最小宽度扣掉左右 16dp 内边距，正好比它宽一圈。 -->
+    <dimen name="swipe_seek_bar_width">120dp</dimen>
 
     <!-- =========================================================== -->
     <!-- 弹窗 token（全部弹窗共用，走 themes.xml 的 alertDialogTheme）   -->

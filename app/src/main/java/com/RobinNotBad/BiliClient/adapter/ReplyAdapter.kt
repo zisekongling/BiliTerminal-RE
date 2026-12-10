@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CommentTimeJump
 import com.RobinNotBad.BiliClient.util.CommentTimeStamps
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -1089,6 +1090,12 @@ class ReplyAdapter(
         intent.putExtra("type", replyType)
         intent.putExtra("up_mid", up_mid)
         intent.putExtra("is_manager", isManager)
+        // 评论里的时间戳：本页有视频上下文（时长 + 起播回调都在）才能把"有时长"带进楼层页。
+        // 楼层页据此自己按 aid 取一次视频信息、接上"从该秒起播"；没有上下文的场景
+        // （动态、消息、番剧的评论区）不传，楼层页行为与从前完全一致。
+        if (videoDurationSec > 0 && onSeekToTime != null) {
+            intent.putExtra(CommentTimeJump.EXTRA_VIDEO_DURATION, videoDurationSec)
+        }
         context.startActivity(intent)
     }
 

@@ -14,13 +14,12 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.ReplyFragment
 import com.RobinNotBad.BiliClient.activity.video.info.BangumiInfoFragment
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
-import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.event.CloseAllVideoPagesEvent
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.util.AnimationUtils
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.DurationText
+import com.RobinNotBad.BiliClient.util.CommentTimeJump
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -149,29 +148,14 @@ class VideoInfoActivity : BaseActivity() {
     /**
      * 把「评论区时间戳点了从那一刻起播」接到评论列表上。
      *
+     * 时长与起播口径抽到 [CommentTimeJump]，评论详情页（楼层页）用的是同一份，
+     * 否则点进楼层页时间戳就变回普通文字（26.12.10 修）。
      * 时长按第 1P 算，与 AI 总结章节同一口径（章节时间戳本来就相对第 1P）。
      * 已知取舍：多 P 视频切到其它 P 之后，评论区仍按第 1P 校验，超出第 1P 时长的时间戳会被当普通文字。
      */
     private fun bindCommentTimeJump(info: VideoInfo) {
-        val duration = info.pageDurations?.getOrNull(0)?.toInt()?.takeIf { it > 0 }
-            ?: DurationText.parse(info.duration).toInt()
-        replyFragment?.videoDurationSec = duration
-        replyFragment?.onSeekToTime = { seconds -> playFromTime(info, seconds) }
-    }
-
-    /**
-     * 从指定秒数起播（评论里的时间戳）。
-     *
-     * 走 PlayerData.seekToMs 而不是 progress：progress 是"观看历史"语义，会被服务端
-     * last_play_time 覆盖、还受"从上次位置播放"开关影响；seekToMs 一路带到播放器的
-     * seek_to_ms，起播时优先级最高（见 PlayerActivity.onPrepared 里的 explicitSeek）。
-     */
-    private fun playFromTime(info: VideoInfo, seconds: Int) {
-        val data = info.toPlayerData(0)
-        // 起播就按指定位置来，不该再带着续播/会话还原用的时间戳走一遍
-        data.timeStamp = 0
-        if (seconds > 0) data.seekToMs = seconds * 1000
-        PlayerApi.startGettingUrl(data)
+        replyFragment?.videoDurationSec = CommentTimeJump.durationSec(info)
+        replyFragment?.onSeekToTime = { seconds -> CommentTimeJump.playFrom(info, seconds) }
     }
 
     /**

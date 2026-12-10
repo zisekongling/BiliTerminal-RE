@@ -18,6 +18,31 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 横划调进度的浮层改成屏幕正中三排卡片：矮屏上不再被「取消」胶囊压住（用户反馈，L0 已验）**：
+  - **现象**：用户报「太矮的屏幕，取消按钮会把滑动进度条面板覆盖住，导致看不清调整到时间」，并给了口径——参考新版播放器的样子重做提示框，把进度条面板放到中间、分三排：上排加减秒数、中排进度条、下排百分比。
+  - **根因**：浮层 `swipe_seek_overlay` 原先用 `layout_above="@id/bottom_control"` + 6dp 外距贴在底栏上沿，而「取消」胶囊 `seek_cancel_hint` 固定在屏幕底部中央（`layout_alignParentBottom` + 20dp 外距）。底栏一高、屏一矮，两者的竖向区间就叠在一起；胶囊在布局里声明在浮层之后、z 序更高，直接把那一行时间文字盖掉。
+  - **改法**：
+    - `app/src/main/res/layout/activity_player.xml`：浮层改 `layout_centerInParent` 的竖排三排卡片——`swipe_seek_delta`（上排加减秒数，12sp 粗体 `?attr/playerOnSurface`）、`swipe_seek_bar` + `swipe_seek_bar_fill`（中排进度条，轨道宽 `@dimen/swipe_seek_bar_width` = 120dp、高 5dp）、`swipe_seek_text`（下排「目标 / 总时长 · 百分比」，`?attr/playerOnSurfaceWeak`）；卡片 `minWidth=148dp`、内边距 16/10dp。内边距仍用 paddingStart/End/Top/Bottom——`paddingHorizontal` 是 API 26 属性，minSdk 19 的老设备上会被忽略。
+    - `app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt`：新增 `swipe_seek_delta` / `swipe_seek_bar` / `swipe_seek_bar_fill` 三个字段与 `styleSwipeSeekBar()`，轨道取 `?attr/playerOnSurface` 的 25% alpha、填充取实色、圆角取条高一半（不在 drawable 里写死白色——「经典」风格配浅底会看不见）。`updateSwipeSeekOverlay` 一次刷三排：下排 `player_seek_position`；上排取 `targetMs - swipeSeekStartPos` 的秒数（`player_seek_delta_forward` / `_backward`，划进胶囊时目标退回起点，自然显示 +0 秒）；中排按百分比改填充条宽度，宽度用定值 dimen 算，不等父容器布局、也不随文字长短抖。
+    - 新增 `keepSwipeSeekOverlayClearOfHint()`：极矮的长条屏（高约 100dp 那档）居中仍会压到胶囊，所以每次刷新时按两者的实际 top/bottom 把浮层往上顶，留 8dp 间隙；顶到父容器顶边就停（再顶会把上排的加减秒数切掉）。用同步计算而不是 `post{}`——`post` 可能在这次布局之前就跑，量到的是旧坐标。
+    - `app/src/main/res/values/strings.xml` 加 `player_seek_delta_forward` / `player_seek_delta_backward` / `player_seek_position` 三条文案，`values/dimens.xml` 加 `swipe_seek_bar_width`。
+  - **不改的地方**：横划触发阈值、灵敏度倍率、取消胶囊的位置与命中判定（上一轮 `PlayerSeekCancelHitPolicy`）、进度条拖动与点按、`cancelSwipeSeekIfActive` 收尾路径全部没动；胶囊仍只在横划时出现。
+  - **L0**：`./gradlew.bat :app:assembleDebug` 通过（两个 flavor 都出包）；`./gradlew.bat :app:testStandardDebugUnitTest` 437 套件 / 4631 例 / 0 失败 0 跳过。注：默认 `kotlin.daemon.jvmargs=-Xmx2048m` 编测试源码时会 OOM（`Not enough memory to run compilation`），本次用 `-Pkotlin.daemon.jvmargs="-Xmx3072m -XX:+UseG1GC"` 跑过，`gradle.properties` 未改。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DF 四条——矮屏上浮层不被胶囊压住 / 三排内容都对且跟手 / 划进胶囊时上排回到 +0 秒 / 两套界面风格下都看得清。
+- **26.12.10 评论详情页（楼层页）里的时间戳点了没反应（bug，L0 已验）**：
+  - **现象**：视频详情页的评论区里 `01:23` 这样的时间戳点得动、能从那一秒起播；点进某条评论的评论详情页（楼层页）之后，同一条评论正文里的时间戳变回普通文字，点了没有任何反应。
+  - **根因**：`CommentTimeStamps.linkify` 只在「有时长 + 有起播回调」时才跑（`util/CommentTimeStamps.kt` 里 `durationSec <= 0` 直接返回原文）。这两个条件挂在 `ReplyAdapter` 的 `onSeekToTime`（`adapter/ReplyAdapter.kt:97`）与 `videoDurationSec`（`:99`）上，原先只有视频详情页的 `VideoInfoActivity.bindCommentTimeJump`（`activity/video/info/VideoInfoActivity.kt:156`）会灌。楼层页 `ReplyInfoActivity` 建 adapter 的两处（`onCreate` 的 `:182` 一带、`refresh()` 的 `:327` 一带）一个字段都没灌，于是 `ReplyAdapter.kt:312-314`（根评论正文）与 `:438-439`（楼中楼预览）两个渲染分支都走原文分支。
+  - **口径**：与视频详情页完全一致——时长按第 1P（`pageDurations[0]` 优先，缺了退 `DurationText.parse(duration)`），起播走 `PlayerData.seekToMs`。楼层页里点时间戳，播放器盖在本页上起播，返回后仍停在楼层页、读评论的位置不丢。
+  - **改法**：
+    - 新增 `util/CommentTimeJump.kt`：把「按第 1P 取时长」「从第 N 秒起播」抽成共用口径（`durationSec()` / `playFrom()`），详情页与楼层页共用一份，免得两处各写一遍再走偏；顺带定义 Intent 键 `EXTRA_VIDEO_DURATION`。
+    - `VideoInfoActivity.bindCommentTimeJump`（`:156-158`）改成调 `CommentTimeJump`，删掉原 `playFromTime` 与随之无用的 `import ...api.PlayerApi` / `import ...util.DurationText`。
+    - `ReplyAdapter.startReplyInfoActivity`（`:1096-1097`）：只有本页确实有视频上下文（`videoDurationSec > 0 && onSeekToTime != null`）才往 Intent 里带 `EXTRA_VIDEO_DURATION`。动态、消息、番剧的评论区不带，楼层页在那里的行为与从前完全一致。
+    - `ReplyInfoActivity`：收到标记且 `type == ContentType.Video` 时，用 `TerminalContext.getVideoInfoByAidOrBvId(oid, null)` 取一次视频信息，把时长与起播回调灌给 adapter（`bindCommentTimeJump` / `applyCommentTimeJump`，`:78` / `:93`）；如果拿到得比首屏渲染晚，就 `notifyDataSetChanged()` 整表重绑一次，让已经渲染成纯文本的那些行也变回可点。
+  - **为什么不担心多一次网络**：楼层页只从视频详情页进（`ReplyAdapter.startReplyInfoActivity` 是全仓唯一入口，grep 确认过），而详情页刚取过这条视频的 `VideoInfo`，`TerminalContext` 的 `contentLruCache`（键 `"1_<aid>"`）基本必然命中，取到的就是内存里那一份。
+  - **单测**：新增 `util/CommentTimeJumpTest`（`app/src/test/java/com/RobinNotBad/BiliClient/util/CommentTimeJumpTest.kt`）5 例：第 1P 优先、缺第 1P 退回时长字符串、两者都没有返回 0、分 P 表为 `null` 不崩、`1:02:03` 长格式。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（437 套件 / 4631 例 / 0 失败 0 跳过，含新增的 `CommentTimeJumpTest` 5 例）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §AC 末尾 3 条——楼层页里同一条评论的时间戳仍可点、往下翻页新加载的楼中楼也可点、动态 / 消息 / 番剧的楼层页里照旧是普通文字。
+
 - **26.12.10 缓存增强：本地片段标记下载、离线渲染/提醒/跳过与缓存页更新入口（L0 已验）**：
   - **背景**：本地缓存视频此前无法使用 SponsorBlock 社区片段标记与 B 站官方分段 `view_points`，播放页在 `!isOnlineVideo` 下直接跳过加载。用户定稿方案：同时缓存 SponsorBlock（普通投稿）与 `view_points`（投稿章节 + 番剧片头片尾）；视频与纯音频缓存下载时默认顺手保存原始标记（不依赖当时跳过开关，失败静默不阻断下载）；缓存页长按与批量菜单新增「更新片段标记」，本地播放严格只读本地文件不主动联网，实时跟随用户当前设置执行提醒、跳过与渲染。
   - **改法**：

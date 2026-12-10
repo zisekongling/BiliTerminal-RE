@@ -3338,6 +3338,10 @@
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
+    <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
+    <string name="player_seek_delta_forward">+%1$d 秒</string>
+    <string name="player_seek_delta_backward">-%1$d 秒</string>
+    <string name="player_seek_position">%1$s / %2$s · %3$d%%</string>
     <!-- 播放器菜单项：打开输入框，输入时间点直接跳转（直播不显示） -->
     <string name="text_player_jump_to_time">跳到指定时间</string>
     <string name="hint_player_jump_to_time">秒数 / mm:ss / hh:mm:ss</string>

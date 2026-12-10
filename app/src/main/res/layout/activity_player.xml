@@ -114,32 +114,70 @@
         android:clipChildren="false"
         android:clipToPadding="false">
 
+        <!-- 横划调进度的浮层：屏幕正中一张竖排三行的卡片
+             （上排加减秒数 / 中排进度条 / 下排「目标 / 总时长 · 百分比」）。
+             原先它贴着底栏上沿，矮屏上会被底部中央的「取消」胶囊压住，
+             调到几分几秒根本看不清；挪到正中就与胶囊彻底分开了。
+             ① 用 layout_centerInParent 而不是 layout_above：不受底栏高度影响，矮屏也不会被挤出去。
+             ② 内边距用 paddingStart/End/Top/Bottom：paddingHorizontal/Vertical 是 API 26 才有的，
+                minSdk 19 的老设备上会被忽略。
+             ③ 进度条给固定宽度（@dimen/swipe_seek_bar_width）：宽度由代码按百分比改，
+                依赖父容器宽度会等一帧布局，手指一滑就是空条。 -->
         <LinearLayout
             android:id="@+id/swipe_seek_overlay"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_above="@id/bottom_control"
-            android:layout_centerHorizontal="true"
-            android:layout_marginBottom="6dp"
+            android:layout_centerInParent="true"
             android:background="?attr/playerHintSurface"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="8dp"
-            android:visibility="gone">
+            android:gravity="center_horizontal"
+            android:minWidth="148dp"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/swipe_seek_delta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:shadowColor="?attr/playerShadow"
+                android:shadowDx="1.0"
+                android:shadowDy="1.0"
+                android:shadowRadius="2.0"
+                android:textColor="?attr/playerOnSurface"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                tools:text="+15 秒" />
+
+            <FrameLayout
+                android:id="@+id/swipe_seek_bar"
+                android:layout_width="@dimen/swipe_seek_bar_width"
+                android:layout_height="5dp"
+                android:layout_marginTop="7dp">
+
+                <View
+                    android:id="@+id/swipe_seek_bar_fill"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/swipe_seek_text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:includeFontPadding="false"
                 android:shadowColor="?attr/playerShadow"
                 android:shadowDx="1.0"
                 android:shadowDy="1.0"
                 android:shadowRadius="2.0"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                tools:text="01:23 / 05:00 (27%)" />
+                android:textColor="?attr/playerOnSurfaceWeak"
+                android:textSize="12sp"
+                tools:text="01:23 / 05:00 · 27%" />
         </LinearLayout>
 
         <TextView

@@ -23,6 +23,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -1002,7 +1003,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 横滑调进度的灵敏度倍率（反馈 #94a）；每次手势激活时重读存档，见 [handleSwipeSeekTouch]。 */
     private var swipeSeekScale: Float = PlayerSwipeSeekScalePolicy.DEFAULT_SCALE
     private lateinit var swipe_seek_overlay: View
+    /** 浮层下排：「目标时间 / 总时长 · 百分比」。 */
     private lateinit var swipe_seek_text: TextView
+    /** 浮层上排：相对本次横划起点的加减秒数。 */
+    private lateinit var swipe_seek_delta: TextView
+    /** 浮层中排：进度条轨道（宽度定值）与按百分比改宽的填充条。 */
+    private lateinit var swipe_seek_bar: FrameLayout
+    private lateinit var swipe_seek_bar_fill: View
     /** 横划调进度时底部中央的「取消」胶囊（反馈 #449）。 */
     private lateinit var seek_cancel_hint: TextView
     /** 这次横划已经被划进「取消」胶囊作废，松手不跳转（反馈 #449）。 */
@@ -1976,6 +1983,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         applyCoverTint()
         swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
         swipe_seek_text = findViewById(R.id.swipe_seek_text)
+        swipe_seek_delta = findViewById(R.id.swipe_seek_delta)
+        swipe_seek_bar = findViewById(R.id.swipe_seek_bar)
+        swipe_seek_bar_fill = findViewById(R.id.swipe_seek_bar_fill)
+        styleSwipeSeekBar()
         seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
         loading_text0 = findViewById(R.id.loading_text0)
         loading_text1 = findViewById(R.id.loading_text1)
@@ -9974,12 +9985,71 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         )
     }
 
-    @SuppressLint("SetTextI18n")
+    /**
+     * 横划浮层中排进度条的配色：轨道半透明、填充实色，圆角取条高的一半（胶囊条）。
+     *
+     * 颜色走播放器皮肤属性 ?attr/playerOnSurface（M3 与「经典」两套风格各有一份取值），
+     * 不写死白色——「经典」风格在浅色主题下配的是浅底，白条会看不见。
+     */
+    private fun styleSwipeSeekBar() {
+        val base = ThemeAttrs.color(this, R.attr.playerOnSurface, Color.WHITE)
+        val radius = swipe_seek_bar.layoutParams.height / 2f
+        swipe_seek_bar.background = GradientDrawable().apply {
+            cornerRadius = radius
+            setColor((base and 0x00FFFFFF) or (0x40 shl 24))
+        }
+        swipe_seek_bar_fill.background = GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(base)
+        }
+    }
+
+    /**
+     * 极矮的屏（长条表那类高约 100dp 的）上，居中的卡片仍会压到底部「取消」胶囊上，
+     * 所以布局完之后再按两者的实际位置往上顶一顶，留 8dp 间隙。
+     *
+     * 两者都是 control_layout 的直接子 View，top / bottom 同一坐标系，直接比即可。
+     * 每次刷新内容时算一遍（不用 post：post 可能在这次布局之前就跑，量到的是旧坐标），
+     * 位移本身不参与布局，所以反复算的结果一致。
+     * 往上顶到超出父容器顶边就停（再顶会把上排的加减秒数切掉），此时剩下的重叠
+     * 由布局本身已经无法避免——真实表盘上这一档基本到不了。
+     */
+    private fun keepSwipeSeekOverlayClearOfHint() {
+        if (swipe_seek_overlay.visibility != View.VISIBLE) return
+        if (seek_cancel_hint.visibility != View.VISIBLE) return
+        val gap = (8 * resources.displayMetrics.density).toInt()
+        val overlap = swipe_seek_overlay.bottom + gap - seek_cancel_hint.top
+        swipe_seek_overlay.translationY =
+            if (overlap > 0) -minOf(overlap, swipe_seek_overlay.top).toFloat() else 0f
+    }
+
+    /**
+     * 刷新横划浮层的三排内容：上排加减秒数、中排进度条、下排「目标 / 总时长 · 百分比」。
+     *
+     * 浮层从「贴着底栏的一行文字」改成「屏幕正中的三排卡片」后，调到几分几秒不再被底部
+     * 「取消」胶囊盖住（矮屏上原来直接压在文字上）。
+     */
     private fun updateSwipeSeekOverlay(targetMs: Long, durationMs: Long) {
         val currentStr = StringUtil.toTime((targetMs / 1000).toInt())
         val totalStr = if (durationMs > 0) StringUtil.toTime((durationMs / 1000).toInt()) else "--:--"
         val percent = if (durationMs > 0) (targetMs * 100 / durationMs).toInt() else 0
-        swipe_seek_text.text = "$currentStr / $totalStr ($percent%)"
+        swipe_seek_text.text =
+            getString(R.string.player_seek_position, currentStr, totalStr, percent)
+        // 上排是相对本次横划起点的增量：划进「取消」胶囊时目标退回起点，这里自然回到 +0 秒
+        val deltaSec = ((targetMs - swipeSeekStartPos) / 1000).toInt()
+        swipe_seek_delta.text = if (deltaSec < 0)
+            getString(R.string.player_seek_delta_backward, -deltaSec)
+        else getString(R.string.player_seek_delta_forward, deltaSec)
+        // 中排填充条按百分比改宽：轨道宽度是定值（@dimen/swipe_seek_bar_width），
+        // 不等布局完成也不会随文字长短抖动。
+        val fullWidth = resources.getDimensionPixelSize(R.dimen.swipe_seek_bar_width)
+        val fillWidth = fullWidth * percent.coerceIn(0, 100) / 100
+        val params = swipe_seek_bar_fill.layoutParams
+        if (params.width != fillWidth) {
+            params.width = fillWidth
+            swipe_seek_bar_fill.layoutParams = params
+        }
+        keepSwipeSeekOverlayClearOfHint()
     }
 
     /** 先摘引用再释放，防止重载覆盖引用后，旧音频播放器失联且继续出声。 */
