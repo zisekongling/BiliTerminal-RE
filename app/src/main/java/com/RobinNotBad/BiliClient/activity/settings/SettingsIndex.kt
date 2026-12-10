@@ -740,7 +740,7 @@ object SettingsIndex {
             text(R.string.player_port_system_volume_name),
             text(R.string.setting_player_default_loop_list),
             text(R.string.setting_player_default_autonext_list),
-            text(R.string.setting_player_zoom_boundary_hint)
+            text(R.string.setting_player_zoom_boundary_hint),
             // 听歌模式组（26.12.10）：与 PlayerSettingsGroups.audioListen() 同源
             text(R.string.setting_audio_prefetch_enable),
             text(R.string.setting_audio_prefetch_max_mb),
