@@ -18,14 +18,17 @@ enum class SurfaceReattachAction {
 }
 
 /**
- * 播放页回到前台（[android.app.Activity.onResume]）时的直播恢复策略。
+ * 播放页回到前台（[android.app.Activity.onResume]）时的恢复策略。
  */
 enum class ForegroundResumeAction {
-    /** 无需额外重连。 */
+    /** 无需额外动作。 */
     NONE,
 
     /** 直播流退后台后需要重连最新流。 */
-    RECONNECT_LIVE
+    RECONNECT_LIVE,
+
+    /** 点播处于暂停态且使用了 TextureView（未触发 Surface 重建回调），回前台补绘一帧。 */
+    REPAINT_PAUSED
 }
 
 /**
@@ -43,11 +46,20 @@ enum class ForegroundResumeAction {
  */
 object PlayerSurfaceRebindPolicy {
 
-    /** 暂停态重绘出帧的硬超时（毫秒）：未收到渲染帧回调时也必须停下并还原音量。 */
-    const val PAUSED_REPAINT_HARD_TIMEOUT_MS = 1500L
+    /** 暂停态重绘出帧的硬超时（毫秒）：覆盖慢网 / 长 GOP / 软解 accurate-seek 的兜底上限。 */
+    const val PAUSED_REPAINT_HARD_TIMEOUT_MS = 4000L
 
-    /** 收到 `seekComplete` / `ACCURATE_SEEK_COMPLETE` 后等待渲染帧的兜底延迟（毫秒）。 */
-    const val PAUSED_REPAINT_POST_SEEK_DELAY_MS = 180L
+    /** 收到 `VIDEO_SEEK_RENDERING_START` / `VIDEO_RENDERING_START` 后留给 SurfaceFlinger 消费帧的短暂延时（毫秒）。 */
+    const val PAUSED_REPAINT_AFTER_RENDER_DELAY_MS = 60L
+
+    /** 收到 `MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE` 后等待渲染帧的兜底延迟（毫秒）。 */
+    const val PAUSED_REPAINT_POST_SEEK_DELAY_MS = 400L
+
+    /** 重建直播播放器时等待旧实例释放的上限（毫秒），防止死 TCP 连接阻塞新流建立。 */
+    const val LIVE_RELEASE_WAIT_TIMEOUT_MS = 300L
+
+    /** 直播 `prepareAsync` 超过此时间仍未就绪时触发换线或刷新流地址（毫秒）。 */
+    const val LIVE_PREPARE_TIMEOUT_MS = 10_000L
 
     /** 判定「假缓冲」所需的最少连续位置前进 tick 数。 */
     const val STALE_BUFFERING_MIN_TICKS = 2
@@ -74,14 +86,13 @@ object PlayerSurfaceRebindPolicy {
     }
 
     /**
-     * 播放页 `onResume()` 时是否需要重建重连直播。
-     *
-     * 覆盖三类场景：
-     * - 上次直播重连释放期间再次切回后台被推迟（[liveReconnectDeferred]），回前台立即补齐；
-     * - Surface 已丢失但 `surfaceCreated` 回调走在前/后或 `onPause` 曾暂停直播；
-     * - 开启后台播放退后台后虽保留纹理（如 `TextureView`），但回来时仍卡在缓冲态。
+     * 播放页 `onResume()` 时的后台恢复策略：
+     * - **直播**：只要退过后台（含 TextureView 未销毁纹理的场景）、丢失 Surface、被后台暂停、
+     *   处于缓冲中或上次重连被推迟，一律干净重连最新流；
+     * - **点播**：`TextureView` 退后台默认不销毁 SurfaceTexture，若暂停中退后台后回来，补绘一帧避免黑帧。
      */
     @JvmStatic
+    @JvmOverloads
     fun decideOnResume(
         isPrepared: Boolean,
         isLiveMode: Boolean,
@@ -91,16 +102,28 @@ object PlayerSurfaceRebindPolicy {
         surfaceDetached: Boolean,
         pausedByBackground: Boolean,
         isBuffering: Boolean,
-        liveReconnectDeferred: Boolean
+        liveReconnectDeferred: Boolean,
+        isPlaying: Boolean = true,
+        finishWatching: Boolean = false,
+        usesTextureView: Boolean = false,
+        vodWentBackgroundWhilePaused: Boolean = false
     ): ForegroundResumeAction {
-        if (!isLiveMode || isAudioOnly || playerError) return ForegroundResumeAction.NONE
-        if (liveReconnectDeferred) return ForegroundResumeAction.RECONNECT_LIVE
-        if (!isPrepared) return ForegroundResumeAction.NONE
-        return if (surfaceDetached || pausedByBackground || (liveWentBackground && isBuffering)) {
-            ForegroundResumeAction.RECONNECT_LIVE
-        } else {
-            ForegroundResumeAction.NONE
+        if (isAudioOnly || playerError) return ForegroundResumeAction.NONE
+        if (isLiveMode) {
+            if (liveReconnectDeferred) return ForegroundResumeAction.RECONNECT_LIVE
+            if (!isPrepared) return ForegroundResumeAction.NONE
+            return if (liveWentBackground || surfaceDetached || pausedByBackground || isBuffering) {
+                ForegroundResumeAction.RECONNECT_LIVE
+            } else {
+                ForegroundResumeAction.NONE
+            }
         }
+        if (isPrepared && !finishWatching && !isPlaying && usesTextureView &&
+            !surfaceDetached && vodWentBackgroundWhilePaused
+        ) {
+            return ForegroundResumeAction.REPAINT_PAUSED
+        }
+        return ForegroundResumeAction.NONE
     }
 
     /**

@@ -54,6 +54,13 @@ class PlayerSurfaceBinder(
     private var awaiting = false
 
     /**
+     * 当前 Surface 是否存活（由系统生命周期回调直接维护，只在主线程读写）。
+     * 避免部分 ROM 在 `surfaceDestroyed` 刚触发后短期内 `holder.surface.isValid` 仍为 true，
+     * 导致重建播放器走 `await()` 时误拿到垂死的旧 Surface。
+     */
+    private var surfaceAlive = false
+
+    /**
      * 从 TextureView 的 SurfaceTexture 包出来的 Surface。
      * `Surface(st)` 是 native 句柄的包装，不会因为 Java 对象被 GC 而归还：原来
      * `currentTarget()` 与 `onSurfaceTextureAvailable` 每次调用都新建一个、旧的无处释放，
@@ -64,6 +71,7 @@ class PlayerSurfaceBinder(
 
     private val textureListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+            surfaceAlive = true
             deliver(SurfaceTarget.Texture(obtainTextureSurface(st)))
         }
 
@@ -72,8 +80,9 @@ class PlayerSurfaceBinder(
         }
 
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-            // 纹理即将销毁：先让播放器松手，再放掉我们自己包出来的 Surface。
+            // 纹理即将销毁：先标记失活并让播放器松手，再放掉我们自己包出来的 Surface。
             // 返回 true 表示由框架释放 SurfaceTexture 本身
+            surfaceAlive = false
             onSurfaceLost()
             releaseTextureSurface()
             return true
@@ -84,6 +93,7 @@ class PlayerSurfaceBinder(
 
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
+            surfaceAlive = true
             deliver(SurfaceTarget.Holder(holder))
         }
 
@@ -91,6 +101,7 @@ class PlayerSurfaceBinder(
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             Logu.v("surface", "Holder没了")
+            surfaceAlive = false
             onSurfaceLost()
         }
     }
@@ -98,12 +109,14 @@ class PlayerSurfaceBinder(
     /** 绑定 TextureView（取代手工设置 `surfaceTextureListener`）。 */
     fun bindTextureView(view: TextureView) {
         textureView = view
+        surfaceAlive = view.isAvailable && view.surfaceTexture != null
         view.surfaceTextureListener = textureListener
     }
 
     /** 绑定 SurfaceView（取代手工 `holder.addCallback`）。 */
     fun bindSurfaceView(view: SurfaceView) {
         surfaceView = view
+        surfaceAlive = view.holder.surface?.isValid == true
         view.holder.addCallback(surfaceCallback)
     }
 
@@ -127,6 +140,7 @@ class PlayerSurfaceBinder(
     /** 解绑并停止回调，供 `onDestroy` 调用。 */
     fun release() {
         awaiting = false
+        surfaceAlive = false
         textureView?.surfaceTextureListener = null
         surfaceView?.holder?.removeCallback(surfaceCallback)
         mainHandler.removeCallbacksAndMessages(null)
@@ -157,8 +171,9 @@ class PlayerSurfaceBinder(
         }
     }
 
-    /** 取当前可用的渲染目标；不可用返回 null。只在主线程调用。 */
+    /** 取当前可用的渲染目标；不可用或已失活返回 null。只在主线程调用。 */
     private fun currentTarget(): SurfaceTarget? {
+        if (!surfaceAlive) return null
         textureView?.let { view ->
             val st = view.surfaceTexture
             return if (view.isAvailable && st != null) SurfaceTarget.Texture(obtainTextureSurface(st)) else null

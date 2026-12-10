@@ -218,9 +218,9 @@ class PlayerSurfaceRebindPolicyTest {
     }
 
     @Test
-    fun resume_liveTextureKeepAliveHealthy_returnsNone() {
+    fun resume_liveWentBackground_returnsReconnectEvenWhenTextureKeepAlive() {
         assertEquals(
-            ForegroundResumeAction.NONE,
+            ForegroundResumeAction.RECONNECT_LIVE,
             PlayerSurfaceRebindPolicy.decideOnResume(
                 isPrepared = true,
                 isLiveMode = true,
@@ -231,6 +231,126 @@ class PlayerSurfaceRebindPolicyTest {
                 pausedByBackground = false,
                 isBuffering = false,
                 liveReconnectDeferred = false
+            )
+        )
+    }
+
+    @Test
+    fun resume_liveNotWentBackgroundAndHealthy_returnsNone() {
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = true,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false
+            )
+        )
+    }
+
+    @Test
+    fun resume_vodPausedTextureViewWentBackground_returnsRepaintPaused() {
+        assertEquals(
+            ForegroundResumeAction.REPAINT_PAUSED,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                usesTextureView = true,
+                vodWentBackgroundWhilePaused = true
+            )
+        )
+    }
+
+    @Test
+    fun resume_vodPausedSurfaceViewOrFinishedOrPlayingOrDetached_returnsNone() {
+        // SurfaceView 交由 onSurfaceReattached 处理，不在 onResume 重复触发
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                usesTextureView = false,
+                vodWentBackgroundWhilePaused = true
+            )
+        )
+        // 已播完不重绘
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = true,
+                usesTextureView = true,
+                vodWentBackgroundWhilePaused = true
+            )
+        )
+        // 正在播不走暂停重绘
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = true,
+                finishWatching = false,
+                usesTextureView = true,
+                vodWentBackgroundWhilePaused = true
+            )
+        )
+        // surfaceDetached 时等 onSurfaceReattached
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = true,
+                pausedByBackground = false,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                usesTextureView = true,
+                vodWentBackgroundWhilePaused = true
             )
         )
     }

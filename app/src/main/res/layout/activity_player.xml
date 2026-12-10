@@ -332,6 +332,13 @@
             反馈 #449：横划调进度时底部中央的「取消」胶囊。手指滑到它上面即作废这次调整，
             松手回到起点。只在横划（滑动空降）时出现，点按进度条与进度条拖动都不提供取消。
             文案在滑动过程中会换成「松开取消」（见 PlayerActivity.updateSwipeSeekCancelState）。
+
+            两点别改回去：
+            ① minWidth=84dp：命中区就是这颗胶囊自己的矩形（PlayerSeekCancelHitPolicy），
+               文案从「取消」换成「松开取消」时如果宽度跟着变，手指停在同一处会一会儿命中、
+               一会儿不命中。84dp 容得下两个文案，几何全程不动。
+            ② 内边距必须用 paddingStart/End/Top/Bottom：paddingHorizontal/Vertical 是 API 26 才有的，
+               minSdk 19 的老设备上会被直接忽略，胶囊会缩成贴着文字的一条。
         -->
         <TextView
             android:id="@+id/seek_cancel_hint"
@@ -341,8 +348,13 @@
             android:layout_centerHorizontal="true"
             android:layout_marginBottom="20dp"
             android:background="@drawable/bg_seek_cancel_hint"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp"
+            android:gravity="center"
+            android:maxLines="1"
+            android:minWidth="84dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
             android:text="@string/player_seek_cancel"
             android:textColor="#FFFFB4C8"
             android:textSize="12sp"
@@ -935,8 +947,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitCenter"
-            app:srcCompat="@drawable/icon_folder"
-            android:visibility="gone" />
+            app:srcCompat="@drawable/icon_folder" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_danmaku_send"
@@ -992,8 +1003,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            app:srcCompat="@drawable/icon_audio_only_off"
-            android:visibility="gone" />
+            app:srcCompat="@drawable/icon_audio_only_off" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_auto_next"
@@ -1007,8 +1017,7 @@
             android:adjustViewBounds="true"
             android:background="?android:attr/selectableItemBackground"
             android:scaleType="fitXY"
-            app:srcCompat="@drawable/icon_auto_next_off"
-            android:visibility="gone" />
+            app:srcCompat="@drawable/icon_auto_next_off" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_viewpoint"
@@ -1034,8 +1043,7 @@
             android:paddingHorizontal="8dp"
             android:text="@string/uitext_videoinfoactivity_002"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:textSize="12sp" />
 
         <!--
             QQ#9 精确空降：点开输入时间点直接跳。
@@ -1055,8 +1063,7 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/text_player_jump_to_time"
             android:scaleType="fitXY"
-            app:srcCompat="@drawable/icon_player_clock_fading"
-            android:visibility="gone" />
+            app:srcCompat="@drawable/icon_player_clock_fading" />
 
         <!--
             连播队列按钮（批次 2）：有队列时点一下切模式（顺序/倒序/随机/单曲），
@@ -1076,8 +1083,7 @@
             android:background="?android:attr/selectableItemBackground"
             android:contentDescription="@string/player_queue_btn_label"
             android:scaleType="fitXY"
-            app:srcCompat="@drawable/icon_player_corner_down_right"
-            android:visibility="gone" />
+            app:srcCompat="@drawable/icon_player_corner_down_right" />
 
         <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:contentDescription="@string/setting_player_btn_danmaku"
@@ -1156,8 +1162,7 @@
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="13sp"
-            android:visibility="gone" />
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/text_seek_forward"
@@ -1173,8 +1178,7 @@
             android:shadowDy="0.0"
             android:shadowRadius="3.0"
             android:textColor="?android:attr/textColorPrimary"
-            android:textSize="13sp"
-            android:visibility="gone" />
+            android:textSize="13sp" />
 
         <!--
             26.11.15：睡眠定时 / 点赞 / 投币 / 收藏 / 下载 / 上一个 / 下一个。

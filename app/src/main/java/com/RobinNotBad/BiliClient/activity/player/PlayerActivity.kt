@@ -77,6 +77,7 @@ import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.api.HistoryApi
 import com.RobinNotBad.BiliClient.api.InteractionVideoApi
 import com.RobinNotBad.BiliClient.api.LikeCoinFavApi
+import com.RobinNotBad.BiliClient.api.LiveApi
 import com.RobinNotBad.BiliClient.api.LiveDanmakuApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.SponsorBlockApi
@@ -99,6 +100,7 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.CoverTintPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuDensityHighEnergy
+import com.RobinNotBad.BiliClient.player.PlayerSeekCancelHitPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.VideoShotLoader
@@ -178,6 +180,7 @@ import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Haptics
+import com.RobinNotBad.BiliClient.util.live.LiveStreamSelector
 import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.BluetoothOutput
@@ -227,6 +230,7 @@ import java.io.IOException
 import java.util.Locale
 import java.util.Timer
 import java.util.TimerTask
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
@@ -539,6 +543,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var pausedSurfaceRepainting: Boolean = false
     private var pausedSurfaceRepaintGeneration: Int = 0
     private var pausedSurfaceRepaintTimeout: Runnable? = null
+    private var pausedSurfaceRepaintStartMs: Long = 0L
+    private var vodWentBackgroundWhilePaused: Boolean = false
+    private var livePrepareWatchdog: Runnable? = null
+    private var liveUrlRefreshedInCycle: Boolean = false
 
     /**
      * 是否在等私有侧解析「备用片源」（见 OptionalFeatures.requestThirdPartyResolve）。
@@ -996,8 +1004,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var seek_cancel_hint: TextView
     /** 这次横划已经被划进「取消」胶囊作废，松手不跳转（反馈 #449）。 */
     private var swipeSeekCancelled: Boolean = false
-    /** 上面那个胶囊的屏幕矩形，避免每个 MOVE 都去查一次视图树。 */
+    /** 上面那个胶囊的**窗口**坐标矩形（`getGlobalVisibleRect` 的返回值），避免每个 MOVE 都去查一次视图树。 */
     private val swipeSeekCancelRect = Rect()
+    /** 窗口左上角在屏幕上的位置，用来把 `rawX/rawY`（屏幕坐标）换算成窗口坐标，见 [PlayerSeekCancelHitPolicy]。 */
+    private val swipeSeekWindowOrigin = IntArray(2)
 
     /**
      * 滑条的 8 个档位。反馈 #287 起它不再是「全部可选值」，只是滑条刻度；
@@ -1319,7 +1329,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /**
      * SponsorBlock（第三方社区标注的广告/推广片段）的状态机。
      *
-     * 与 [skipDecider] **结构相同但各自独立**：数据源不同（`view_points` vs bsbsb.top）、
+     * 与 [skipDecider] **结构相同但各自独立**：数据源不同（`view_points` vs 上游社区节点集群）、
      * 片段语义不同（片头片尾 vs 11 类广告），生命周期相同（换P 时两个都要 reset）。
      * 不能共用同一个实例：`SkipDecider` 的「已处理集合」和代次是全局的，混用会让
      * 同秒数的广告片段被片头判定吃掉，迟到响应也会互相作废。
@@ -3032,6 +3042,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 显隐不在这里定：直播没有「时间点」概念，等 onPrepared 拿到 duration 后再按 [isLiveMode] 决定。
      */
     private fun initJumpToTimeButton() {
+        jump_time_btn.visibility = if (isLiveMode) View.GONE else View.VISIBLE
         jump_time_btn.setOnClickListener { showJumpTimeCard() }
         findViewById<View>(R.id.jump_time_confirm).setOnClickListener { confirmJumpTime() }
     }
@@ -3154,6 +3165,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 显隐不在这里定：直播没有时间点，由 onPrepared 与「跳到指定时间」一起置 GONE/可见。
      */
     private fun initSeekButtons() {
+        val vis = if (isLiveMode) View.GONE else View.VISIBLE
+        seek_back_btn.visibility = vis
+        seek_forward_btn.visibility = vis
         seek_back_btn.setOnClickListener { seekByStep(-PlayerSeekStepPolicy.load()) }
         seek_forward_btn.setOnClickListener { seekByStep(PlayerSeekStepPolicy.load()) }
         refreshSeekButtons()
@@ -3185,9 +3199,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_prev_video.setOnClickListener { playPreviousVideo() }
         btn_next_video.setOnClickListener { playNextVideo() }
         btn_zoom.setOnClickListener { toggleVideoZoom() }
+
+        // 听视频 / 视频信息 / 分P / 自动连播在 initUI 阶段就能判定可用性，避免加载期间一直隐藏
+        if (!isLiveMode && !isLocalAudioFile) {
+            updateAudioOnlyButton()
+            btn_audio_only.setOnClickListener { toggleAudioOnlyMode() }
+            btn_audio_only.visibility = View.VISIBLE
+        } else {
+            btn_audio_only.visibility = View.GONE
+        }
+        if (isOnlineVideo && !isLiveMode && aid > 0) {
+            btn_video_info.visibility = View.VISIBLE
+            btn_video_info.setOnClickListener {
+                val intent = Intent(this, VideoInfoActivity::class.java)
+                intent.putExtra("aid", aid)
+                startActivity(intent)
+            }
+        } else {
+            btn_video_info.visibility = View.GONE
+        }
+        refreshPageNavButtons()
+
         refreshSleepTimerIcon()
         refreshLikeIcon()
         refreshZoomIcon()
+        if (::button_pool.isInitialized) buttonSlots?.syncMirrors()
     }
 
     /** 点赞 / 投币 / 收藏 / 下载只对在线视频有意义：直播没有稿件，本地文件没有 aid。 */
@@ -3855,6 +3891,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun MPPrepare(nowurl: String) {
         // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
         cancelPausedSurfaceRepaint(restoreVolume = false)
+        cancelLivePrepareWatchdog()
         isBuffering = false
         bufferingAdvanceTicks = 0
         // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
@@ -3992,8 +4029,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
                     runOnUiThread {
                         if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                        val elapsed = if (pausedSurfaceRepaintStartMs > 0L) {
+                            android.os.SystemClock.elapsedRealtime() - pausedSurfaceRepaintStartMs
+                        } else -1L
+                        Logu.d(
+                            "surface",
+                            "info what=$what repainting=$pausedSurfaceRepainting buffering=$isBuffering elapsed=${elapsed}ms"
+                        )
                         if (pausedSurfaceRepainting) {
-                            finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
+                            // 帧已送达渲染队列，留极短缓冲时间确保 SurfaceFlinger 消费后再暂停
+                            schedulePausedRepaintFallback(
+                                pausedSurfaceRepaintGeneration,
+                                PlayerSurfaceRebindPolicy.PAUSED_REPAINT_AFTER_RENDER_DELAY_MS
+                            )
                         }
                         if (isBuffering) {
                             hideBufferingOverlay(resumeDanmaku = true)
@@ -4003,6 +4051,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE -> {
                     runOnUiThread {
                         if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                        val elapsed = if (pausedSurfaceRepaintStartMs > 0L) {
+                            android.os.SystemClock.elapsedRealtime() - pausedSurfaceRepaintStartMs
+                        } else -1L
+                        Logu.d("surface", "accurateSeekComplete repainting=$pausedSurfaceRepainting elapsed=${elapsed}ms")
                         if (pausedSurfaceRepainting) {
                             schedulePausedRepaintFallback(
                                 pausedSurfaceRepaintGeneration,
@@ -4030,6 +4082,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     if (isOnlineVideo || isLiveMode) {
                         runOnUiThread {
                             if (destroyed || infoPlayer !== ijkPlayer) return@runOnUiThread
+                            if (pausedSurfaceRepainting) {
+                                // 网络缓冲结束后才真正开始出帧，顺延重绘超时防止提前按停
+                                schedulePausedRepaintFallback(
+                                    pausedSurfaceRepaintGeneration,
+                                    PlayerSurfaceRebindPolicy.PAUSED_REPAINT_HARD_TIMEOUT_MS
+                                )
+                            }
                             hideBufferingOverlay(resumeDanmaku = true)
                         }
                     }
@@ -4042,11 +4101,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (destroyed || seekPlayer !== ijkPlayer) return@setOnSeekCompleteListener
             runOnUiThread {
                 if (destroyed || seekPlayer !== ijkPlayer) return@runOnUiThread
+                // FFP_MSG_SEEK_COMPLETE 在 avformat_seek_file 后 ~10-30ms 即触发，远早于解码出帧；
+                // 绝不在此缩减 pausedSurfaceRepaint 的等待时间，只记录日志供排查。
                 if (pausedSurfaceRepainting) {
-                    schedulePausedRepaintFallback(
-                        pausedSurfaceRepaintGeneration,
-                        PlayerSurfaceRebindPolicy.PAUSED_REPAINT_POST_SEEK_DELAY_MS
-                    )
+                    val elapsed = if (pausedSurfaceRepaintStartMs > 0L) {
+                        android.os.SystemClock.elapsedRealtime() - pausedSurfaceRepaintStartMs
+                    } else -1L
+                    Logu.d("surface", "onSeekComplete repainting=true pos=${video_now}ms elapsed=${elapsed}ms")
                 }
             }
         }
@@ -4055,6 +4116,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
         ijkPlayer!!.setScreenOnWhilePlaying(false)
         ijkPlayer!!.prepareAsync()
+        if (isLiveMode) {
+            armLivePrepareWatchdog()
+        }
         Logu.v("开始准备")
     }
 
@@ -4258,8 +4322,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
 
         runOnUiThread {
-            layout_video.layoutParams = RelativeLayout.LayoutParams(video_width, video_height)
-            Logu.v("改变视频区域大小", video_width.toString() + "x" + video_height)
+            val cur = layout_video.layoutParams
+            if (cur == null || cur.width != video_width || cur.height != video_height) {
+                layout_video.layoutParams = RelativeLayout.LayoutParams(video_width, video_height)
+                Logu.v("改变视频区域大小", video_width.toString() + "x" + video_height)
+            }
             video_origX = (screen_width - video_width) / 2f
             video_origY = (screen_height - video_height) / 2f
 
@@ -4500,6 +4567,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             if (stallRetryCount > 0 && video_now - stallRetryPosition >= STALL_RECOVERED_MS) {
                 stallRetryCount = 0
                 stallGaveUp = false
+                liveUrlRefreshedInCycle = false
             }
             // -10000 的自动重试同理：重试之后能连续播一段，说明这条线路是好的，
             // 后面再遇到坏节点还应该能静默重试（否则一集里遇上两次坏节点就直接甩引导了）。
@@ -4544,11 +4612,45 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
-     * 直播换线路：按候选表顺序切到下一个地址后重建播放器。
-     * 候选表是进入播放器前就排好的（FLV 各线路在前、HLS 在后），所以这里不需要网络请求，
-     * 即使取流接口此刻不可用也能换 —— 这正是弱网下最需要的能力。
+     * 直播换线路：按候选表顺序切到下一个地址后重建播放器；
+     * 若单线路或已轮完一圈仍不可用且尚未刷新过本轮流地址，先后台拉一次最新播放地址再重试，
+     * 防止旧流鉴权过期或全部节点假死时原地用过期 URL 死磕。
      */
     private fun switchLiveCandidate() {
+        val nextIndex = if (liveUrlCandidates.size < 2) 0 else (liveCandidateIndex + 1) % liveUrlCandidates.size
+        val wrappedOrSingle = liveUrlCandidates.size < 2 || nextIndex == 0
+        if (wrappedOrSingle && !liveUrlRefreshedInCycle && aid > 0L) {
+            liveUrlRefreshedInCycle = true
+            val gen = ++liveReconnectGeneration
+            Logu.d("直播恢复", "候选已轮完或单线路，刷新直播房间流地址 aid=$aid")
+            MsgUtil.showMsg(getString(R.string.msg_player_live_refreshing))
+            CenterThreadPool.run {
+                val refreshed = try {
+                    val playInfo = LiveApi.getRoomPlayInfo(aid, 10000)
+                    LiveStreamSelector.orderedForFailover(playInfo, 0).map { it.url }
+                } catch (e: Exception) {
+                    Logu.w("直播恢复", "刷新直播流失败：${e.message}")
+                    emptyList()
+                }
+                runOnUiThread {
+                    if (destroyed || isFinishing || gen != liveReconnectGeneration) return@runOnUiThread
+                    if (refreshed.isNotEmpty()) {
+                        liveUrlCandidates = ArrayList(refreshed)
+                        liveCandidateIndex = 0
+                        video_url = liveUrlCandidates[0]
+                        Logu.d("直播恢复", "已刷新 ${liveUrlCandidates.size} 条直播线路，切到第 0 条")
+                        retryAfterPlayerError(0L)
+                    } else {
+                        advanceLiveCandidateOrFallback()
+                    }
+                }
+            }
+            return
+        }
+        advanceLiveCandidateOrFallback()
+    }
+
+    private fun advanceLiveCandidateOrFallback() {
         if (liveUrlCandidates.size < 2) {
             // 只有一条地址（或调用点没传候选表）：退化成原地重连
             Logu.d("停滞看门狗", "无备用直播线路，原地重连")
@@ -5487,6 +5589,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 显示「正在缓冲」浮层并记录缓冲起点位置（供假缓冲兜底清理）。 */
     private fun showBufferingOverlay() {
         isBuffering = true
+        bufferingStartPosMs = video_now
+        bufferingAdvanceTicks = 0
         // 缓冲态也算「在放」：亮屏标志要跟着重算，进度轮询若在后台被停掉也要拉起来
         // （两者都由 origin 侧的功耗优化引入，缓冲浮层统一到本函数后在这里补上）
         syncKeepScreenOn()
@@ -5519,13 +5623,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 不会把新帧刷到刚重建的 Surface 上。这里临时静音 `seekTo` + `start()`，拿到首个渲染帧
      * （或兜底延时）后立即 `pause()` 并还原增益，整个过程 `isPlaying` 保持 `false`。
      */
-    private fun repaintPausedSurfaceFrame(player: IjkMediaPlayer) {
+    private fun repaintPausedSurfaceFrame(player: IjkMediaPlayer, reason: String = "Surface重建") {
         cancelPausedSurfaceRepaint(restoreVolume = false)
         val gen = ++pausedSurfaceRepaintGeneration
         pausedSurfaceRepainting = true
+        pausedSurfaceRepaintStartMs = android.os.SystemClock.elapsedRealtime()
         val targetPos = PlayerSurfaceRebindPolicy.clampPausedRepaintPositionMs(
             video_now.toLong(),
             video_all.toLong()
+        )
+        Logu.d(
+            "surface",
+            "开始暂停态重绘($reason) target=${targetPos}ms hw=${hardwareDecodeEnabled()} texture=${usesTextureView()}"
         )
         runCatching { player.setVolume(0f, 0f) }
         try {
@@ -5533,7 +5642,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             player.start()
         } catch (e: Exception) {
             Logu.e("surface", "暂停态重挂出帧启动失败：${e.message}")
-            finishPausedSurfaceRepaint(gen, pausePlayer = false)
+            finishPausedSurfaceRepaint(gen, pausePlayer = false, reason = "启动异常")
             return
         }
         schedulePausedRepaintFallback(gen, PlayerSurfaceRebindPolicy.PAUSED_REPAINT_HARD_TIMEOUT_MS)
@@ -5542,16 +5651,29 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun schedulePausedRepaintFallback(gen: Int, delayMs: Long) {
         if (!pausedSurfaceRepainting || gen != pausedSurfaceRepaintGeneration) return
         pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
-        val timeout = Runnable { finishPausedSurfaceRepaint(gen, pausePlayer = true) }
+        val timeout = Runnable {
+            val tagReason = if (delayMs >= PlayerSurfaceRebindPolicy.PAUSED_REPAINT_HARD_TIMEOUT_MS) {
+                "超时${delayMs}ms"
+            } else {
+                "延时${delayMs}ms"
+            }
+            finishPausedSurfaceRepaint(gen, pausePlayer = true, reason = tagReason)
+        }
         pausedSurfaceRepaintTimeout = timeout
         mainHandler?.postDelayed(timeout, delayMs)
     }
 
-    private fun finishPausedSurfaceRepaint(gen: Int, pausePlayer: Boolean) {
+    private fun finishPausedSurfaceRepaint(gen: Int, pausePlayer: Boolean, reason: String = "完成") {
         if (!pausedSurfaceRepainting || gen != pausedSurfaceRepaintGeneration) return
         pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
         pausedSurfaceRepaintTimeout = null
         pausedSurfaceRepainting = false
+        cancelLivePrepareWatchdog()
+        val elapsed = if (pausedSurfaceRepaintStartMs > 0L) {
+            android.os.SystemClock.elapsedRealtime() - pausedSurfaceRepaintStartMs
+        } else -1L
+        pausedSurfaceRepaintStartMs = 0L
+        Logu.d("surface", "结束暂停态重绘($reason) pause=$pausePlayer elapsed=${elapsed}ms")
         if (pausePlayer && !destroyed && !isPlaying) {
             runCatching { ijkPlayer?.pause() }
         }
@@ -5565,13 +5687,36 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!pausedSurfaceRepainting) return
         pausedSurfaceRepaintGeneration++
         pausedSurfaceRepainting = false
+        pausedSurfaceRepaintStartMs = 0L
         if (restoreVolume && !destroyed) applyVolumeGain()
+    }
+
+    /** 直播 prepareAsync 卡住看门狗：避免重连时长期停留在「载入直播中」无响应。 */
+    private fun armLivePrepareWatchdog() {
+        cancelLivePrepareWatchdog()
+        if (!isLiveMode || destroyed) return
+        val gen = liveReconnectGeneration
+        val watchdog = Runnable {
+            livePrepareWatchdog = null
+            if (destroyed || isFinishing || isPrepared || !isLiveMode || !isInForeground) return@Runnable
+            if (gen != liveReconnectGeneration) return@Runnable
+            Logu.w("直播恢复", "直播 prepare 超过 ${PlayerSurfaceRebindPolicy.LIVE_PREPARE_TIMEOUT_MS}ms 未就绪，尝试换线或刷新地址")
+            switchLiveCandidate()
+        }
+        livePrepareWatchdog = watchdog
+        mainHandler?.postDelayed(watchdog, PlayerSurfaceRebindPolicy.LIVE_PREPARE_TIMEOUT_MS)
+    }
+
+    private fun cancelLivePrepareWatchdog() {
+        livePrepareWatchdog?.let { mainHandler?.removeCallbacks(it) }
+        livePrepareWatchdog = null
     }
 
     /**
      * 直播从后台回前台 / Surface 重建后重建播放器并拉取最新流：
-     * 先在主线程解绑 Surface 并摘走旧播放器，切后台线程释放旧解码器（防止低端手表硬解槽位耗尽），
-     * 释放完回主线程确认仍在前台后重建并走 `setDisplay()` -> `surfaceBinder?.await()` 准备开播。
+     * 先在主线程解绑 Surface 并摘走旧播放器，交给独立释放线程异步释放，
+     * 调度线程最多等待 [PlayerSurfaceRebindPolicy.LIVE_RELEASE_WAIT_TIMEOUT_MS] 即回主线程建新播放器，
+     * 避免被系统冻断/半开的旧 FLV 连接拖死在 native `stop()/release()` 里。
      */
     private fun reconnectLiveAfterBackground(reason: String) {
         if (destroyed || isFinishing || !isLiveMode) return
@@ -5579,10 +5724,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         liveWentBackground = false
         pausedByBackground = false
         liveReconnectDeferred = false
+        liveUrlRefreshedInCycle = false
         playerError = false
         isPrepared = false
         isPlaying = false
         cancelPausedSurfaceRepaint(restoreVolume = false)
+        cancelLivePrepareWatchdog()
         resetStallTracking()
         loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
         loadingRunnable = null
@@ -5600,15 +5747,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         loading_text1.text = "(≧∇≦)"
         Logu.d("直播恢复", "重建直播播放器（原因=$reason）")
 
+        val releaseDone = CountDownLatch(1)
+        if (oldPlayer != null) {
+            Thread({
+                try {
+                    oldPlayer.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    oldPlayer.release()
+                } catch (_: Throwable) {
+                } finally {
+                    releaseDone.countDown()
+                }
+            }, "ijk-player-release").start()
+        } else {
+            releaseDone.countDown()
+        }
+
         Thread({
-            try {
-                oldPlayer?.stop()
-            } catch (_: Throwable) {
+            val releasedInTime = try {
+                releaseDone.await(PlayerSurfaceRebindPolicy.LIVE_RELEASE_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                false
             }
-            try {
-                oldPlayer?.release()
-            } catch (_: Throwable) {
-            }
+            Logu.d("直播恢复", "旧播放器释放等待结束 released=$releasedInTime")
             runOnUiThread {
                 if (destroyed || isFinishing || gen != liveReconnectGeneration) return@runOnUiThread
                 if (!isInForeground) {
@@ -5643,6 +5806,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         liveReconnectGeneration++
         liveReconnectDeferred = false
         cancelPausedSurfaceRepaint(restoreVolume = false)
+        cancelLivePrepareWatchdog()
         CenterThreadPool.run {
             // 与 toggleAudioOnlyMode 一致：重建用的续播位置由调用方给定（点播默认取主线程维护的 video_now），
             // 不在这里调 ijkPlayer.currentPosition（后台线程碰 jni 且此刻播放器正要被释放）。
@@ -5757,6 +5921,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (!destroyed) {
             runOnUiThread {
                 cancelPausedSurfaceRepaint(restoreVolume = false)
+                cancelLivePrepareWatchdog()
                 if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
                 isPlaying = false
                 isBuffering = false
@@ -7327,7 +7492,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         reapplyVideoGeometry()
         // 设置页里改完「纹理线性过滤」返回播放页立即生效（4.x 的最近邻偏置）
         applyTextureFilterBias()
-        // 直播从后台回到前台：若 Surface 丢失、被后台暂停、处于假缓冲或上次重连被推迟，直接重建重连最新流
+        // 直播或 TextureView 暂停态从后台回到前台：由 PlayerSurfaceRebindPolicy 统一决策
         val resumeAction = PlayerSurfaceRebindPolicy.decideOnResume(
             isPrepared = isPrepared,
             isLiveMode = isLiveMode,
@@ -7337,13 +7502,32 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             surfaceDetached = surfaceDetached,
             pausedByBackground = pausedByBackground,
             isBuffering = isBuffering,
-            liveReconnectDeferred = liveReconnectDeferred
+            liveReconnectDeferred = liveReconnectDeferred,
+            isPlaying = isPlaying,
+            finishWatching = finishWatching,
+            usesTextureView = usesTextureView(),
+            vodWentBackgroundWhilePaused = vodWentBackgroundWhilePaused
         )
         liveWentBackground = false
         pausedByBackground = false
         liveReconnectDeferred = false
-        if (resumeAction == ForegroundResumeAction.RECONNECT_LIVE) {
-            reconnectLiveAfterBackground("回前台重连")
+        vodWentBackgroundWhilePaused = false
+        Logu.d(
+            "surface",
+            "onResume action=$resumeAction live=$isLiveMode prepared=$isPrepared playing=$isPlaying detached=$surfaceDetached buffering=$isBuffering"
+        )
+        when (resumeAction) {
+            ForegroundResumeAction.RECONNECT_LIVE -> {
+                reconnectLiveAfterBackground("回前台重连")
+            }
+            ForegroundResumeAction.REPAINT_PAUSED -> {
+                mainHandler?.post {
+                    if (!destroyed && !isPlaying && isPrepared && !isLiveMode && ijkPlayer != null) {
+                        repaintPausedSurfaceFrame(ijkPlayer!!, "TextureView回前台")
+                    }
+                }
+            }
+            ForegroundResumeAction.NONE -> Unit
         }
         if (PlayerBackgroundAudioPolicy.shouldRestoreVideoOnForeground(
                 switchedByBackground = autoAudioOnlyForBackground,
@@ -7364,6 +7548,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         isInForeground = false
         if (isLiveMode && (isPrepared || ijkPlayer != null)) {
             liveWentBackground = true
+        } else if (!isLiveMode && isPrepared && !isPlaying) {
+            vodWentBackgroundWhilePaused = true
         }
         unregisterBatteryAudioReceiver()
         syncKeepScreenOn()
@@ -7528,6 +7714,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         pausedSurfaceRepaintTimeout?.let { mainHandler?.removeCallbacks(it) }
         pausedSurfaceRepaintTimeout = null
         pausedSurfaceRepainting = false
+        cancelLivePrepareWatchdog()
         // 用同一个 View 移除：runnable 是 layout_video.postDelayed 投递的，
         // 若当时未 attach 会进 per-view RunQueue，用别的 View 移除会失效
         resizePostRunnable?.let { layout_video.removeCallbacks(it) }
@@ -7938,28 +8125,36 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 绝不能重复 prepare。
                 surfaceDetached = false
                 attachSurface(target)
-                when (PlayerSurfaceRebindPolicy.decideOnSurfaceReattached(
+                // #31：先于暂停重绘完成几何尺寸重排，避免先 start 出帧后被 layoutParams 重设触发多余的 surfaceChanged。
+                reapplyVideoGeometry()
+                val reattachAction = PlayerSurfaceRebindPolicy.decideOnSurfaceReattached(
                     isPrepared = isPrepared,
                     isLiveMode = isLiveMode,
                     isAudioOnly = isAudioOnlyMode || isLocalAudioFile,
                     isPlaying = isPlaying,
                     playerError = playerError,
                     finishWatching = finishWatching
-                )) {
+                )
+                Logu.d(
+                    "surface",
+                    "onSurfaceReattached action=$reattachAction prepared=$isPrepared playing=$isPlaying live=$isLiveMode texture=${usesTextureView()}"
+                )
+                when (reattachAction) {
                     SurfaceReattachAction.ATTACH_ONLY -> Unit
                     SurfaceReattachAction.SEEK_CURRENT -> {
                         ijkPlayer?.seekTo(video_now.toLong())
                     }
                     SurfaceReattachAction.REPAINT_PAUSED -> {
-                        ijkPlayer?.let { repaintPausedSurfaceFrame(it) }
+                        mainHandler?.post {
+                            if (!destroyed && !isPlaying && isPrepared && !isLiveMode && ijkPlayer != null) {
+                                repaintPausedSurfaceFrame(ijkPlayer!!, "Surface重建")
+                            }
+                        }
                     }
                     SurfaceReattachAction.RECONNECT_LIVE -> {
                         reconnectLiveAfterBackground("Surface重建重连")
                     }
                 }
-                // #31：Surface 重建时画面区域也要按新的窗口几何重排一次。
-                // 载入中切后台再回来最常走这条路径（onPrepared 早于回前台，布局停在旧的宽高比上）。
-                reapplyVideoGeometry()
             },
             onSurfaceLost = {
                 surfaceDetached = true
@@ -8666,7 +8861,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 自动跳过 SponsorBlock 标注的广告/推广片段（第三方社区数据，见 [SponsorSkipPolicy]）。
      *
      * 判定链路与 [maybeAutoSkipOpEd] 完全平行，但**数据源、档位、去重集合都是另一套**：
-     * - 片段从 bsbsb.top 按 BVID 查（[loadSponsorSegments]），懒加载：全部类别都是「关闭」时一次请求都不发；
+     * - 片段从上游社区节点集群按 BVID 的**哈希前缀**查（[loadSponsorSegments] 负责多节点重试与换台），
+     *   懒加载：全部类别都是「关闭」时一次请求都不发；
      * - 只处理 `actionType == "skip"` 的片段：类别为「自动跳转」的直接跳（`SponsorSkipPolicy.buildSegments`），
      *   类别为「询问我」的单独成表，到点只弹一次提示（26.11.14 起的逐类别三档）；
      * - 跳过的片段记在自己的 [sponsorDecider] 里，不与片头片尾互相干扰。
@@ -8755,7 +8951,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 查一次当前 cid 的标注（后台线程，失败静默）。
      *
      * 查询键是 **BVID 的 SHA-256 前缀**而不是 BVID 本身：服务端因此不知道用户在看的哪个视频
-     * （见 [SponsorBlockApi] 的类注释）。幂等：同一 cid 只查一次，失败则记一分钟冷却后重试。
+     * （见 [SponsorBlockApi] 的类注释）。幂等：同一 cid 只查一次，失败则记 15 秒冷却重试。
      */
     private fun loadSponsorSegments() {
         val requestAid = aid
@@ -8775,8 +8971,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     return@run
                 }
-                // 用会抛异常的版本：真正的网络失败要能走到下面的 catch 去安排重试，
-                // 而 404（这个视频没有标注）依然返回空表、不重试
+                // 用会抛异常的版本：真正的网络失败要能走到下面的 catch 去安排重试；
+                // 「确实没有标注」在接口层已经被判成空表（新服务端是 200 []，不是 404），
+                // 只有所有节点都试失败才会抛异常——那时重试才有意义
                 val raw = SponsorBlockApi.fetchSegmentsOrThrow(bv, requestCid)
                 runOnUiThread {
                     if (destroyed) return@runOnUiThread
@@ -9604,15 +9801,43 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      *
      * 手指压在胶囊上就作废这次调整：目标退回起点、胶囊文案换成「松开取消」；滑出去再恢复，
      * 也就是「拖错了还能收回来」。只在横划里用，进度条拖动不提供取消。
+     *
+     * 坐标口径：`getGlobalVisibleRect` 给的是**窗口坐标**，[rawX]/[rawY] 是**屏幕坐标**。
+     * 26.12.09 之前直接拿两者比，只在「窗口左上角正好在屏幕 (0,0)」的设备上碰巧正确；
+     * 状态栏没被全屏吃掉、挖孔屏窗口下移、悬浮窗/分屏的设备上命中区会整体平移，
+     * 表现就是「手指压在胶囊上不触发、离开胶囊反而取消」。现在先把窗口原点减掉再比，
+     * 换算与边界判定都在 [PlayerSeekCancelHitPolicy] 里（有单测）。
      */
     private fun updateSwipeSeekCancelState(rawX: Float, rawY: Float) {
         val overHint = seek_cancel_hint.visibility == View.VISIBLE &&
             seek_cancel_hint.getGlobalVisibleRect(swipeSeekCancelRect) &&
-            swipeSeekCancelRect.contains(rawX.toInt(), rawY.toInt())
+            isTouchOnSeekCancelHint(rawX, rawY)
         if (overHint == swipeSeekCancelled) return
         swipeSeekCancelled = overHint
         seek_cancel_hint.setText(if (overHint) R.string.player_seek_cancel_release else R.string.player_seek_cancel)
         Logu.d("seek", "swipe cancel hint over=" + overHint)
+    }
+
+    /**
+     * 屏幕坐标 ([rawX], [rawY]) 是否压在「取消」胶囊**画出来的那块**上。
+     *
+     * 胶囊矩形是窗口坐标，触摸点是屏幕坐标，两者之差就是窗口在屏幕上的原点——
+     * 用 `decorView` 的位置取它（DecorView 恒在窗口原点，窗口内边距落在内容视图上，不会带偏）。
+     * 这样命中区跟着窗口走，与胶囊真正被画出来的位置一致，不受状态栏 / 挖孔 / 悬浮窗影响。
+     */
+    private fun isTouchOnSeekCancelHint(rawX: Float, rawY: Float): Boolean {
+        val decorView = window?.decorView ?: return false
+        decorView.getLocationOnScreen(swipeSeekWindowOrigin)
+        return PlayerSeekCancelHitPolicy.contains(
+            left = swipeSeekCancelRect.left,
+            top = swipeSeekCancelRect.top,
+            right = swipeSeekCancelRect.right,
+            bottom = swipeSeekCancelRect.bottom,
+            windowOriginX = swipeSeekWindowOrigin[0],
+            windowOriginY = swipeSeekWindowOrigin[1],
+            screenX = rawX,
+            screenY = rawY
+        )
     }
 
     @SuppressLint("SetTextI18n")
@@ -12357,6 +12582,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 丢弃旧实例的迟到回调，不能让它重建外部音轨或启动新的当前播放器。
         if (destroyed || mediaPlayer !== ijkPlayer) return
 
+        cancelLivePrepareWatchdog()
+        liveUrlRefreshedInCycle = false
         isPrepared = true
         video_all = ijkPlayer!!.duration.toInt()
         lastBatteryIntent?.let(::onBatteryChanged)

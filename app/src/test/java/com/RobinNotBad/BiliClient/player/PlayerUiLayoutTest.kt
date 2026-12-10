@@ -495,6 +495,14 @@ class PlayerUiLayoutTest {
         val androidNs = "http://schemas.android.com/apk/res/android"
         val targetIds = setOf(
             "@+id/text_speed",
+            "@+id/text_seek_back",
+            "@+id/text_seek_forward",
+            "@+id/button_page_selector",
+            "@+id/audio_only_btn",
+            "@+id/auto_next_btn",
+            "@+id/video_info_btn",
+            "@+id/jump_time_btn",
+            "@+id/queue_mode_btn",
             "@+id/btn_sleep_timer",
             "@+id/btn_like",
             "@+id/btn_coin",
@@ -515,7 +523,7 @@ class PlayerUiLayoutTest {
                 assertFalse("$id 在 button_pool 里不能写 android:visibility=\"gone\"，否则添加到槽位或加载阶段不显示", vis == "gone")
             }
         }
-        assertEquals("应找到全部 9 个按钮", targetIds, found)
+        assertEquals("应找到全部 17 个按钮", targetIds, found)
     }
 
     @Test
