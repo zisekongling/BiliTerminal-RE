@@ -1,7 +1,7 @@
 {
   "identity": {"uuid": "49dea48b-b67a-45fb-88ef-e6afc75898f5"},
   "tasks": {
-    "20261210-0014-3c91-按审查报告修复界面一致性问题": {"category": "缺陷修复", "created": "2026-12-10 00:14:32", "creator": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "creator_name": "紫色空灵", "finished": null, "owner": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "owner_name": "紫色空灵", "started": "2026-12-10 00:14:32", "status": "doing", "tags": ["一致性", "交互", "视觉", "审查报告", "批量修复"], "title": "按审查报告修复界面一致性问题", "updated": "2026-12-10 08:06:32", "worklog": "worklog/202612/10-0014-3c91-按审查报告修复界面一致性问题.md"}
+    "20261210-0014-3c91-按审查报告修复界面一致性问题": {"category": "缺陷修复", "created": "2026-12-10 00:14:32", "creator": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "creator_name": "紫色空灵", "finished": null, "owner": "49dea48b-b67a-45fb-88ef-e6afc75898f5", "owner_name": "紫色空灵", "started": "2026-12-10 00:14:32", "status": "doing", "tags": ["一致性", "交互", "视觉", "审查报告", "批量修复"], "title": "按审查报告修复界面一致性问题", "updated": "2026-12-10 08:21:45", "worklog": "worklog/202612/10-0014-3c91-按审查报告修复界面一致性问题.md"}
   },
   "version": "20261022000000"
 }
