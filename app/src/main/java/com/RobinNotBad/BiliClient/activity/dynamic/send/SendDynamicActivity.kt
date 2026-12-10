@@ -238,7 +238,7 @@ class SendDynamicActivity : BaseActivity() {
 
             send.setOnClickListener {
                 if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
-                    MsgUtil.showDialog(getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed), -1)
+                    TerminalDialog.alert(this, getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed)).show()
                     return@setOnClickListener
                 }
                 if (sending) {

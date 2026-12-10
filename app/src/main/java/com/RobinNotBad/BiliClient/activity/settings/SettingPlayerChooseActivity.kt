@@ -8,7 +8,6 @@ import android.view.View
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
-import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -182,12 +181,12 @@ class SettingPlayerChooseActivity : BaseActivity() {
                         startActivity(Intent(this, SettingTerminalPlayerActivity::class.java))
                 }
                 "mtvPlayer" -> {
-                    MsgUtil.showDialog(SettingText.resolve(this, "提醒"), SettingText.resolve(this, "不再推荐使用小电视播放器，许多功能已不再支持，推荐使用内置播放器"), -1)
+                    TerminalDialog.alert(this, SettingText.resolve(this, "提醒"), SettingText.resolve(this, "不再推荐使用小电视播放器，许多功能已不再支持，推荐使用内置播放器")).show()
                 }
 
                 "aliangPlayer" -> {
                     if (Build.VERSION.SDK_INT <= 19)
-                        MsgUtil.showDialog(SettingText.resolve(this, "提醒"), SettingText.resolve(this, "您的安卓版本过低，可能无法使用凉腕播放器，可以使用内置播放器"), -1)
+                        TerminalDialog.alert(this, SettingText.resolve(this, "提醒"), SettingText.resolve(this, "您的安卓版本过低，可能无法使用凉腕播放器，可以使用内置播放器")).show()
                 }
             }
             playerCurr = playerList[checkPosition + 1]

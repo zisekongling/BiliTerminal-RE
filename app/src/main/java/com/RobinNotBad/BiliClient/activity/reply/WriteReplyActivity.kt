@@ -373,7 +373,7 @@ class WriteReplyActivity : BaseActivity() {
                     }
                 }
             } else
-                MsgUtil.showDialog(getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed), -1)
+                TerminalDialog.alert(this, getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed)).show()
         }
 
         // 私信没有「评论 @」这回事；公开构建里也没有这套功能，两种情况都不露这张卡
@@ -594,7 +594,7 @@ class WriteReplyActivity : BaseActivity() {
      */
     private fun sendPrivate() {
         if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
-            MsgUtil.showDialog(getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed), -1)
+            TerminalDialog.alert(this, getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed)).show()
             return
         }
         if (sending) {

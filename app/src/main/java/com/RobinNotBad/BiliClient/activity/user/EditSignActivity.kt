@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 
 import org.json.JSONException
@@ -72,7 +73,7 @@ class EditSignActivity : BaseActivity() {
             }
 
             if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
-                MsgUtil.showDialog(getString(R.string.text_cannot_submit), getString(R.string.msg_cookie_refresh_failed), -1)
+                TerminalDialog.alert(this, getString(R.string.text_cannot_submit), getString(R.string.msg_cookie_refresh_failed)).show()
                 return@setOnClickListener
             }
 

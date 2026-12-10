@@ -1278,9 +1278,9 @@ class VideoInfoFragment : BaseFragment() {
             SharedPreferencesUtil.putBoolean("first_play", false)
 
             if (SharedPreferencesUtil.getBoolean("cover_play_enable", true))
-                MsgUtil.showDialog(UiText.of("播放视频"), getString(R.string.tutorial_cover_play_enabled))
+                TerminalDialog.alert(requireContext(), UiText.of("播放视频"), getString(R.string.tutorial_cover_play_enabled)).show()
             else
-                MsgUtil.showDialog(UiText.of("播放视频"), getString(R.string.tutorial_cover_play_disabled))
+                TerminalDialog.alert(requireContext(), UiText.of("播放视频"), getString(R.string.tutorial_cover_play_disabled)).show()
 
             return
         }
