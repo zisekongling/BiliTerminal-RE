@@ -470,7 +470,7 @@ class UserDynamicAdapter(
                 onConfirm = { name ->
                     val check = FollowApi.checkTagName(name)
                     if (check.isNotEmpty()) {
-                        // 本地预校验失败不关窗、不回调：分组名太长的提示就在输入框上方弹一下
+                        // 走到这里说明点确认时输入框已经关了（input 的确认键先关窗再回调），校验失败只弹一句 Toast
                         MsgUtil.showMsg(check)
                     } else {
                         CenterThreadPool.run { createGroupThenJoin(userInfo, name) }

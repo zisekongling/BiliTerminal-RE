@@ -489,7 +489,8 @@ class FileBrowserActivity : BaseActivity() {
             this,
             getString(R.string.file_browser_install_font_title),
             getString(R.string.file_browser_install_font_message, file.name),
-            confirmText = getString(R.string.file_browser_install_font_confirm)
+            confirmText = getString(R.string.file_browser_install_font_confirm),
+            confirmIsDanger = false
         ) { installFont(file) }.show()
     }
 

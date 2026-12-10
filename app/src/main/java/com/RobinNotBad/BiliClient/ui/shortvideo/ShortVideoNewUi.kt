@@ -1243,7 +1243,8 @@ class ShortVideoNewUi(
             val folders = FavoriteApi.getFavoriteFolders(SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
             handler.post {
                 if (item?.aid != current.aid) return@post
-                TerminalDialog.singleChoice(root.context, UiText.of("选择收藏夹"), folders.map { it.name }, 0) { sheet, index ->
+                TerminalDialog.singleChoice(root.context, root.context.getString(R.string.text_sv_choose_folder), folders.map { it.name },
+                    folders.indexOfFirst { it.mediaId == favouriteFolderId }) { sheet, index ->
                     sheet.dialog.dismiss()
                     addToFolder(current, folders[index])
                 }.show()
@@ -1259,7 +1260,7 @@ class ShortVideoNewUi(
                     favouriteFolderId = folder.mediaId
                     state.setFavourite(true)
                     renderFavourite()
-                    MsgUtil.showMsg(UiText.of("已收藏到${folder.name}"))
+                    MsgUtil.showMsg(root.context.getString(R.string.msg_sv_favourited_to, folder.name))
                 } else MsgUtil.showMsg(UiText.of("操作失败（$code）"))
             }
         }
@@ -1504,7 +1505,7 @@ class ShortVideoNewUi(
         val names = current.qnStrList
         val values = current.qnValueList
         if (names == null || values == null || names.isEmpty() || values.isEmpty()) {
-            MsgUtil.showMsg(UiText.of("清晰度信息尚未加载"))
+            MsgUtil.showMsg(root.context.getString(R.string.msg_sv_quality_not_loaded))
             return
         }
         TerminalDialog.singleChoice(root.context, UiText.of("清晰度"), names.toList(),

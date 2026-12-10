@@ -1707,7 +1707,8 @@ class SettingGroupActivity : RefreshListActivity() {
                 TerminalDialog.confirm(
                     this,
                     title = getString(R.string.btn_blocked_authors_unblock),
-                    message = displayName
+                    message = displayName,
+                    confirmIsDanger = false
                 ) {
                     val removed = BlockedAuthorStore.unblock(author.mid)
                     MsgUtil.showMsg(

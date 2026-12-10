@@ -431,7 +431,7 @@ class VideoInfoFragment : BaseFragment() {
             TerminalDialog.confirm(
                 context = ctx,
                 title = UiText.of("投币"),
-                message = UiText.of("本次可投 1 枚硬币，点空白处取消"),
+                message = ctx.getString(R.string.text_coin_dialog_one),
                 confirmText = UiText.of("投 1 枚硬币"),
                 cancelText = "",
                 confirmIsDanger = false
@@ -440,7 +440,7 @@ class VideoInfoFragment : BaseFragment() {
             TerminalDialog.choice(
                 context = ctx,
                 title = UiText.of("投币"),
-                message = UiText.of("请选择要投的硬币数量，点空白处取消"),
+                message = ctx.getString(R.string.text_coin_dialog_choose),
                 primaryText = UiText.of("投 2 枚硬币"),
                 secondaryText = UiText.of("投 1 枚硬币"),
                 onPrimary = { requestCoin(2, coinLabel) },

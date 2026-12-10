@@ -6651,7 +6651,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         TerminalDialog.input(
             this,
             title = UiText.of("无极调音"),
-            hint = UiText.of("输入 0~100 的数值"),
+            hint = getString(R.string.text_player_volume_input_hint),
             initialText = volumeGainPercent.toString(),
             maxLength = 3,
             digitsOnly = true,

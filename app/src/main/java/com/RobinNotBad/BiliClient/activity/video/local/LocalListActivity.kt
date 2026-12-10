@@ -1206,15 +1206,6 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     /**
-     * 弹窗标题用的短标题。
-     *
-     * 表盘上一行只放得下十来个字，视频标题动辄三四十字，直接当标题会把整个弹窗撑到屏幕外
-     * （菜单项被挤到看不见）。这里只截前 12 个字，超出的用省略号。
-     */
-    private fun menuTitle(title: String): String =
-        if (title.length <= 12) title else title.take(12) + "…"
-
-    /**
      * 长按文件夹：整夹迁移（只有整夹都是外部条目时才给）/ 重命名 / 拆散。
      *
      * 夹内成员按 `video.folderName` 过滤（见 [orderedVideosInFolder]）。整夹都是外部条目时
@@ -1254,7 +1245,7 @@ open class LocalListActivity : InstanceActivity() {
         // 「多选」与底栏同一个入口（不预勾）；危险项「拆散文件夹」仍在最后一位，danger 下标不用动
         ops.add(getString(R.string.uitext_favoritevideolistactivity_009) to { enterSelectionMode() })
         ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
-        TerminalDialog.menu(this, menuTitle(folder.name), ops.map { it.first }, danger = setOf(ops.lastIndex)) { which ->
+        TerminalDialog.menu(this, folder.name, ops.map { it.first }, danger = setOf(ops.lastIndex)) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
@@ -1268,7 +1259,7 @@ open class LocalListActivity : InstanceActivity() {
             // 对方目录写文件，所以这里只有一条路——把它搬进本应用，搬完就是本机条目，功能自然齐全。
             TerminalDialog.menu(
                 this,
-                menuTitle(video.title),
+                video.title,
                 listOf(UiText.of("迁移到本应用"), getString(R.string.uitext_favoritevideolistactivity_009))
             ) { which ->
                 when (which) {
@@ -1306,7 +1297,7 @@ open class LocalListActivity : InstanceActivity() {
         ops.add(UiText.of("删除视频") to { deleteVideo(videoIndex) })
         TerminalDialog.menu(
             this,
-            menuTitle(video.title),
+            video.title,
             ops.map { it.first },
             danger = setOf(ops.lastIndex)
         ) { which ->
@@ -1373,7 +1364,7 @@ open class LocalListActivity : InstanceActivity() {
         } else {
             getString(R.string.msg_cache_migrate_confirm_many, targets.size)
         }
-        TerminalDialog.confirm(this, UiText.of("迁移到本应用"), message, UiText.of("迁移")) {
+        TerminalDialog.confirm(this, UiText.of("迁移到本应用"), message, UiText.of("迁移"), confirmIsDanger = false) {
             performMigrate(targets)
         }.show()
     }
@@ -1386,7 +1377,7 @@ open class LocalListActivity : InstanceActivity() {
      */
     private fun performMigrate(videos: List<LocalVideo>) {
         if (videos.isEmpty()) return
-        MsgUtil.showMsg(UiText.of("正在迁移..."))
+        MsgUtil.showMsg(getString(R.string.msg_cache_migrating))
         cacheTasks.execute {
             val destRoot = FileUtil.getVideoDownloadPath()
             var moved = 0

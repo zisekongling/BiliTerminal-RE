@@ -306,10 +306,6 @@ class LocalFolderListActivity : RefreshListActivity() {
         folderLauncher.launch(intent)
     }
 
-    /** 与缓存页同一个截断口径：弹窗标题不铺满一行。 */
-    private fun menuTitle(title: String): String =
-        if (title.length <= 12) title else title.take(12) + "…"
-
     /** 长按文件夹：重命名 / 多选 / 拆散（文案与缓存页一致）。 */
     private fun showFolderMenu(name: String) {
         // 「多选」与底栏同一个入口（不预勾），排在危险项「拆散文件夹」前面，danger 跟着挪到 2
@@ -318,7 +314,7 @@ class LocalFolderListActivity : RefreshListActivity() {
             getString(R.string.uitext_favoritevideolistactivity_009),
             UiText.of("拆散文件夹")
         )
-        TerminalDialog.menu(this, menuTitle(name), items, danger = setOf(2)) { which ->
+        TerminalDialog.menu(this, name, items, danger = setOf(2)) { which ->
             when (which) {
                 0 -> showRenameDialog(name)
                 1 -> enterSelectionMode()
