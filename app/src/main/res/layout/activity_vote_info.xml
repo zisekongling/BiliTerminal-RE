@@ -163,4 +163,34 @@
 
     </com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView>
 
+    <!-- 加载态：请求回来前盖住正文（与专栏详情页 activity_opus_info 同一套 loading_2233）。
+         排在 RotaryScrollView 之后 —— RelativeLayout 里后声明的画在上层。
+         默认 gone：请求发出前由 VoteInfoActivity.loadVoteInfo() 置为 VISIBLE，
+         这样只有布局、没有对应 Kotlin 改动时页面表现与从前一致（不会被图盖死）。 -->
+    <ImageView
+        android:id="@+id/loading"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:src="@mipmap/loading_2233"
+        android:visibility="gone" />
+
+    <!-- 失败态：取投票信息失败时停在页面，点整块重试（不再直接 finish；具体原因仍由提示给出）。
+         必须 layout_below="@id/top"，不能从屏幕顶端铺满 —— 否则点顶栏也变成重试、退出不了
+         （activity_simple_refresh 的 emptyTip 踩过这个坑）。 -->
+    <TextView
+        android:id="@+id/vote_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:gravity="center"
+        android:padding="@dimen/space_xl"
+        android:text="@string/text_load_failed_retry"
+        android:textAlignment="center"
+        android:textSize="14sp"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
 </RelativeLayout>

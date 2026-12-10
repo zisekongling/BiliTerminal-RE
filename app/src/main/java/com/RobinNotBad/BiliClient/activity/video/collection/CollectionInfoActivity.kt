@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
+import com.RobinNotBad.BiliClient.adapter.video.VideoCardMenu
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.SubscriptionApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
@@ -34,7 +35,9 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
@@ -54,7 +57,6 @@ class CollectionInfoActivity : RefreshListActivity() {
     private var fromAid = -1L
     private var loadedCollection: Collection? = null
     private var resumeAid = -1L
-    private var cardAdapter: CardAdapter? = null
     private var sectionAdapter: SectionAdapter? = null
     /** 「下载全部（音频）」正在跑，防止连点把同一批重复入队。 */
     private var downloadingAllAudio = false
@@ -77,22 +79,16 @@ class CollectionInfoActivity : RefreshListActivity() {
                     return@onSuccess
                 }
 
-                val adapter: RecyclerView.Adapter<RecyclerView.ViewHolder>
                 // 定位目标 = 「上次在这个合集里看的那一集」，没有记录/记录失效时回落到入口视频。
-                // 两个分支都要定位：以前只有 SectionAdapter 会滚，从「收藏的合集」那种
-                // 只有 cards 的形态进来时永远停在顶部（反馈 #105 / #108）。
-                if (collection.sections == null && collection.cards != null) {
-                    cardAdapter = CardAdapter(this, collection, { resumeAid }, { confirmDownloadAllAudio() })
-                    sectionAdapter = null
-                    adapter = cardAdapter!!
-                } else if (collection.sections != null) {
-                    sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { confirmDownloadAllAudio() })
-                    cardAdapter = null
-                    adapter = sectionAdapter!!
-                } else {
+                // 公开侧解析出来的合集一定带 sections（model/Collection 里已初始化成空列表，
+                // 只有 sections 的分支才会被赋到），原来那个「只有 cards」的分支对应的
+                // CardAdapter 是死代码，已随它一起删掉。
+                if (collection.sections == null) {
                     finish()
                     return@onSuccess
                 }
+                sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { confirmDownloadAllAudio() })
+                val adapter: RecyclerView.Adapter<RecyclerView.ViewHolder> = sectionAdapter!!
 
                 loadedCollection = collection
                 resumeAid = resolveResumeAid(collection, fromAid)
@@ -128,16 +124,13 @@ class CollectionInfoActivity : RefreshListActivity() {
         if (target == resumeAid) return
         resumeAid = target
         // 「上次看到」标记画在列表项上，目标变了要重画那一行
-        cardAdapter?.notifyDataSetChanged()
         sectionAdapter?.notifyDataSetChanged()
         scrollToResumePosition()
     }
 
     /** 把列表滚到「上次看到的那一集」；没有数据 / 记录失效 / 不在本合集时不动。 */
     private fun scrollToResumePosition() {
-        val position = cardAdapter?.findCardPosition(resumeAid)
-            ?: sectionAdapter?.findEpisodePosition(resumeAid)
-            ?: -1
+        val position = sectionAdapter?.findEpisodePosition(resumeAid) ?: -1
         if (position >= 0) recyclerView.layoutManager?.scrollToPosition(position)
     }
 
@@ -386,116 +379,13 @@ class CollectionInfoActivity : RefreshListActivity() {
         }
     }
 
-    class CardAdapter(
-        private val context: Context,
-        private val collection: Collection,
-        /** 当前「上次看到」的那一集；每次绑定都重读，页面在前台时记录变了也能重画标记。 */
-        private val resumeAidProvider: () -> Long,
-        /** 信息卡里「下载全部（音频）」按钮的动作；为 null 时按钮不显示（订阅合集页复用同一布局）。 */
-        private val onDownloadAllAudio: (() -> Unit)? = null
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-
-        private val data: List<VideoCard> = collection.cards!!
-
-        override fun getItemViewType(position: Int): Int {
-            return if (position == 0) -1 else 0
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return if (viewType == -1) {
-                val view = LayoutInflater.from(context).inflate(R.layout.cell_collection_info, parent, false)
-                CollectionInfoHolder(view)
-            } else {
-                val view = VideoCardLayouts.inflateCard(LayoutInflater.from(context), parent)
-                VideoCardHolder(view)
-            }
-        }
-
-        @SuppressLint("SetTextI18n")
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            if (holder is VideoCardHolder) {
-                var pos = position - 1
-                val videoCard = data[pos]
-                holder.itemView.setOnClickListener {
-                    TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid)
-                }
-                holder.showVideoCard(videoCard, context)
-                if (videoCard.aid == resumeAidProvider()) {
-                    // 标记文案与拼法统一走 ResumeMark（订阅合集详情、缓存列表用的是同一份），
-                    // 反馈 #324 要的就是「三处同一套规则、同一个标记样式」。
-                    // 它内部仍是 Spannable 拼接：showVideoCard 可能给标题套了颜色 span，
-                    // 一旦转成 String 再拼，颜色会整个丢掉。
-                    holder.title.text = ResumeMark.withTitle(context, holder.title.text)
-                }
-            } else if (holder is CollectionInfoHolder) {
-                holder.name.text = collection.title
-                holder.desc.text = if (TextUtils.isEmpty(collection.intro)) UiText.of("这里没有简介哦") else collection.intro
-                holder.playTimes.text = UiText.fmt(UiText.of("共%1\$s"), collection.view)
-                // 用 View 级 RequestManager：页面销毁后网络回调里再刷图不会抛
-                // IllegalArgumentException: You cannot start a load for a destroyed activity（反馈 #399）
-                GlideUtil.with(holder.cover).asDrawable().load(GlideUtil.url_hq(collection.cover))
-                    .apply(GlideUtil.thumbOptions(holder.cover))
-                    .transition(GlideUtil.getTransitionOptions())
-                    .apply(GlideUtil.withPlaceholder(holder.cover.context, R.mipmap.placeholder))
-                    .format(DecodeFormat.PREFER_RGB_565)
-                    .apply(RequestOptions.bitmapTransform(RoundedCorners(ToolsUtil.dp2px(5f))).sizeMultiplier(0.85f).dontAnimate())
-                    .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                    .into(holder.cover)
-                holder.cover.setOnClickListener {
-                    context.startActivity(Intent(context, ImageViewerActivity::class.java).putExtra("imageList", ArrayList(listOf(collection.cover))))
-                }
-                StringUtil.setCopy(holder.name, holder.desc)
-                StringUtil.setLink(holder.desc)
-                bindDownloadAudio(holder)
-            }
-        }
-
-        /**
-         * 信息卡里那颗「下载全部（音频）」按钮：只有宿主页接管了动作才显示。
-         *
-         * 同一个 cell_collection_info 也被订阅合集页复用（那边不传回调），按钮在布局里默认 gone，
-         * 这里再按回调有无兜一次，避免复用时露出一个点了没反应的按钮。
-         */
-        private fun bindDownloadAudio(holder: CollectionInfoHolder) {
-            val action = onDownloadAllAudio
-            if (action == null) {
-                holder.downloadAudio.visibility = View.GONE
-                return
-            }
-            holder.downloadAudio.visibility = View.VISIBLE
-            holder.downloadAudio.setOnClickListener { action() }
-        }
-
-        override fun getItemCount(): Int {
-            return data.size + 1
-        }
-
-        /**
-         * 目标 aid 在 Adapter 里的 item 下标；-1 表示这集不在本合集里。
-         *
-         * position 0 是合集信息卡，数据从 1 开始——与 [onBindViewHolder] 里的 `position - 1` 对应。
-         */
-        fun findCardPosition(aid: Long): Int {
-            val index = data.indexOfFirst { it.aid == aid }
-            return if (index < 0) -1 else index + 1
-        }
-
-        class CollectionInfoHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            val name: TextView = itemView.findViewById(R.id.name)
-            val desc: TextView = itemView.findViewById(R.id.desc)
-            val playTimes: TextView = itemView.findViewById(R.id.playTimes)
-            val cover: ImageView = itemView.findViewById(R.id.img_cover)
-            val downloadAudio: TextView = itemView.findViewById(R.id.btn_download_audio)
-        }
-    }
-
     class SectionAdapter(
         private val context: Context,
         private val collection: Collection,
         private val recyclerView: RecyclerView,
         /** 当前「上次看到」的那一集；每次绑定都重读，页面在前台时记录变了也能重画标记。 */
         private val resumeAidProvider: () -> Long,
-        /** 信息卡里「下载全部（音频）」按钮的动作；为 null 时按钮不显示（本页两个适配器共用）。 */
+        /** 信息卡里「下载全部（音频）」按钮的动作；为 null 时按钮不显示（本页适配器与订阅合集页共用同一份布局）。 */
         private val onDownloadAllAudio: (() -> Unit)? = null
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
@@ -583,9 +473,6 @@ class CollectionInfoActivity : RefreshListActivity() {
                 val videoCard = VideoCard(videoInfo.title, "", StringUtil.toWan(videoInfo.stats.view.toLong()), videoInfo.cover, videoInfo.aid, videoInfo.bvid)
                 // 每集的 arc 已由详情解析器填好格式化时长；这里保持原有的隐藏 UP 主行为。
                 videoCard.duration = DurationText.parse(videoInfo.duration)
-                holder.itemView.setOnClickListener {
-                    TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid)
-                }
                 holder.showVideoCard(videoCard, context)
                 if (videoCard.aid == resumeAidProvider()) {
                     // 标记文案与拼法统一走 ResumeMark（订阅合集详情、缓存列表用的是同一份），
@@ -594,6 +481,16 @@ class CollectionInfoActivity : RefreshListActivity() {
                     // 一旦转成 String 再拼，颜色会整个丢掉。
                     holder.title.text = ResumeMark.withTitle(context, holder.title.text)
                 }
+                // 点击与长按都交给 VideoCardHolder.bindClick：点击仍是进视频详情页（卡片 type 为
+                // 默认的 "video"，与原先的 enterVideoDetailPage 行为一致），长按回落「长按快捷操作」
+                // 菜单（稍后再看 / 收藏 / 缓存等），与订阅季详情、视频列表用的是同一套。
+                holder.bindClick(videoCard, context, position, object : View.OnLongClickListener {
+                    override fun onLongClick(v: View): Boolean {
+                        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
+                        if (OptionalFeatures.skipQuickCache(videoCard)) return false
+                        return VideoCardMenu.show(context, videoCard)
+                    }
+                })
             } else if (holder is CollectionInfoHolder) {
                 holder.name.text = collection.title
                 holder.desc.text = if (TextUtils.isEmpty(collection.intro)) UiText.of("这里没有简介哦") else collection.intro
@@ -611,6 +508,10 @@ class CollectionInfoActivity : RefreshListActivity() {
                 holder.cover.setOnClickListener {
                     context.startActivity(Intent(context, ImageViewerActivity::class.java).putExtra("imageList", ArrayList(listOf(collection.cover))))
                 }
+                // 长按复制标题 / 简介、点简介里的链接：原先只有死掉的 CardAdapter 有，
+                // 实际走到这里的 SectionAdapter 没有（E20）。
+                StringUtil.setCopy(holder.name, holder.desc)
+                StringUtil.setLink(holder.desc)
                 bindDownloadAudio(holder)
             }
         }

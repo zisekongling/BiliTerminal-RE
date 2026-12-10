@@ -187,4 +187,55 @@ object CollectionResumeStore {
             SharedPreferencesUtil.getString(keyForSubscription(seasonId), null)
         )
     }
+
+    /**
+     * 系列 / 季详情页（`SeriesInfoActivity`）的那一格用**第三套 key 前缀**。
+     *
+     * 为什么还要第三套：系列页的 `sid` 又是另一套各自编号的空间（`x/series/archives` 的
+     * `series_id` 与 `seasons_archives_list` 的 `season_id`），与 UP 主合集的 `ugc_season.id`、
+     * 订阅侧的 `season_id` 都可能撞数值；而同一个 sid 在 `series` 与 `season` 两种 type 下
+     * 又是两个不同的列表，所以 key 里还得带上 type 与 UP 主的 mid。
+     */
+    private const val KEY_PREFIX_SERIES = "series_resume_v1_"
+
+    /**
+     * 系列页的 key；type 只认 SeriesApi.getSeriesInfo 支持的那两种（series / season），
+     * mid / sid 非法时返回
+     * 空串（调用方据此不写不读，等于「没有记录」）。
+     */
+    fun keyForSeries(type: String, mid: Long, seriesId: Int): String {
+        if (type != "series" && type != "season") return ""
+        if (mid <= 0L || seriesId <= 0) return ""
+        return KEY_PREFIX_SERIES + type + "_" + mid + "_" + seriesId
+    }
+
+    /**
+     * 记下「这个系列停在 aid 这一集」。
+     *
+     * 记录复用 [CollectionResumeCodec]：`seasonId` 位存的是 sid，读取侧同样按 sid 校验，
+     * 因此 [CollectionResumePolicy.resolveTargetAid] 的 `record.seasonId != seasonId` 兜底仍然成立。
+     * 系列页没有「拿不到 id」以外可降级的地方，key 非法时不写。
+     */
+    fun saveSeries(
+        type: String,
+        mid: Long,
+        seriesId: Int,
+        aid: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    ) {
+        if (aid <= 0L) return
+        val key = keyForSeries(type, mid, seriesId)
+        if (key.isEmpty()) return
+        SharedPreferencesUtil.putString(
+            key,
+            CollectionResumeCodec.encode(CollectionResumeRecord(seriesId.toLong(), aid, updatedAt))
+        )
+    }
+
+    /** 读系列页的记录；没写过 / 坏数据 / type、mid、sid 非法时返回 null。 */
+    fun readSeries(type: String, mid: Long, seriesId: Int): CollectionResumeRecord? {
+        val key = keyForSeries(type, mid, seriesId)
+        if (key.isEmpty()) return null
+        return CollectionResumeCodec.decode(SharedPreferencesUtil.getString(key, null))
+    }
 }

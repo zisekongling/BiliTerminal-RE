@@ -16,11 +16,18 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
+import com.RobinNotBad.BiliClient.adapter.video.VideoCardMenu
 import com.RobinNotBad.BiliClient.api.SeriesApi
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
+import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.ResumeMark
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.bumptech.glide.load.DecodeFormat
@@ -38,6 +45,8 @@ class SeriesInfoActivity : RefreshListActivity() {
     private var seriesIntro: String = ""
     private var seriesTotal: String = ""
     private var adapter: SeriesVideoAdapter? = null
+    /** 「上次在这个系列里看到的那一集」；0 表示没有可用记录（不标、不定位）。 */
+    private var resumeAid = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,8 +85,16 @@ class SeriesInfoActivity : RefreshListActivity() {
                     }
 
                     runOnUiThread {
-                        adapter = SeriesVideoAdapter(this@SeriesInfoActivity, videoList)
+                        resumeAid = resolveResumeAid(videoList.map { it.aid })
+                        adapter = SeriesVideoAdapter(
+                            this@SeriesInfoActivity,
+                            videoList,
+                            { resumeAid },
+                            { card -> onCardClicked(card) }
+                        )
                         setAdapter(adapter!!)
+                        // 定位放在 setAdapter 之后：scrollToPosition 只是登记「下次布局时滚到哪」。
+                        scrollToResumePosition()
                         setRefreshing(false)
                         hideEmptyView()
                     }
@@ -86,6 +103,16 @@ class SeriesInfoActivity : RefreshListActivity() {
                         val oldSize = adapter?.itemCount ?: 0
                         adapter?.addData(videoList)
                         adapter?.notifyItemRangeInserted(oldSize, videoList.size)
+                        // 本页是分页加载的：「上次看到」的那一集可能在后一页，翻页后才第一次出现。
+                        // 只有目标真的变了才重画（与 onResume 同一口径），否则每次翻页都整表刷新。
+                        val current = adapter
+                        if (current != null) {
+                            val target = resolveResumeAid(current.loadedAids())
+                            if (target != resumeAid) {
+                                resumeAid = target
+                                current.notifyDataSetChanged()
+                            }
+                        }
                         onLoadComplete()
                         setRefreshing(false)
                     }
@@ -108,13 +135,76 @@ class SeriesInfoActivity : RefreshListActivity() {
         }
     }
 
+    /**
+     * 回到系列页时，只有「上次看到的那一集」真的变了才重新定位（与合集详情、订阅季详情同一口径）。
+     *
+     * 观看动作发生在别的页面（详情页 / 播放器），记录可能已经变了；但用户自己滑到第 20 集、
+     * 接个电话再回来时记录没变，不能也被拽回第 5 集。首次进入时数据还没回来，这里是 no-op。
+     */
+    override fun onResume() {
+        super.onResume()
+        val current = adapter ?: return
+        val target = resolveResumeAid(current.loadedAids())
+        if (target == resumeAid) return
+        resumeAid = target
+        // 「上次看到」标记画在列表项上，目标变了要重画那一行
+        current.notifyDataSetChanged()
+        scrollToResumePosition()
+    }
+
+    /**
+     * 进入系列页时该定位到哪一集。
+     *
+     * 判定逻辑全部在 [CollectionResumePolicy]（纯函数，有单测）：这里只负责把「本地记录」
+     * 和「本页已加载的全部 aid」两样现实数据喂进去。系列页没有「从哪个视频点进来」的入参，
+     * 回落值一律是 0（不标、不定位）。
+     */
+    private fun resolveResumeAid(memberAids: List<Long>): Long {
+        if (seriesId <= 0) return 0L
+        return CollectionResumePolicy.resolveTargetAid(
+            fromAid = 0L,
+            seasonId = seriesId.toLong(),
+            record = CollectionResumeStore.readSeries(seriesType, seriesMid, seriesId),
+            memberAids = memberAids
+        )
+    }
+
+    /** 把列表滚到「上次看到的那一集」；没有数据 / 记录失效 / 不在本系列时不动。 */
+    private fun scrollToResumePosition() {
+        val position = adapter?.positionOfAid(resumeAid) ?: -1
+        if (position >= 0) recyclerView.layoutManager?.scrollToPosition(position)
+    }
+
+    /** 点卡片：先记下「这个系列停在 aid 这一集」，再照原样进视频详情页。 */
+    private fun onCardClicked(videoCard: VideoCard) {
+        CollectionResumeStore.saveSeries(seriesType, seriesMid, seriesId, videoCard.aid)
+        TerminalContext.getInstance().enterVideoDetailPage(this, videoCard.aid, videoCard.bvid)
+    }
+
     class SeriesVideoAdapter(
         private val context: Context,
-        private val data: MutableList<VideoCard>
+        private val data: MutableList<VideoCard>,
+        /** 当前「上次看到」的那一集；每次绑定都重读，页面在前台时记录变了也能重画标记。 */
+        private val resumeAidProvider: () -> Long,
+        /** 点卡片时执行（宿主页负责记续播 + 跳转）。 */
+        private val onCardClick: (VideoCard) -> Unit
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         fun addData(newData: List<VideoCard>) {
             data.addAll(newData)
+        }
+
+        /** 本页已加载的全部 aid（按展示顺序）。 */
+        fun loadedAids(): List<Long> = data.map { it.aid }
+
+        /**
+         * 目标 aid 在 Adapter 里的 item 下标；-1 表示这集不在已加载的列表里。
+         *
+         * position 0 是系列信息卡，数据从 1 开始——与 [onBindViewHolder] 里的 `position - 1` 对应。
+         */
+        fun positionOfAid(aid: Long): Int {
+            val index = data.indexOfFirst { it.aid == aid }
+            return if (index < 0) -1 else index + 1
         }
 
         override fun getItemViewType(position: Int): Int {
@@ -135,10 +225,23 @@ class SeriesInfoActivity : RefreshListActivity() {
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             if (holder is VideoCardHolder) {
                 val videoCard = data[position - 1]
-                holder.itemView.setOnClickListener {
-                    TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid)
-                }
                 holder.showVideoCard(videoCard, context)
+                if (videoCard.aid == resumeAidProvider()) {
+                    // 标记文案与拼法统一走 ResumeMark（合集详情、订阅季详情、缓存列表用的是同一份），
+                    // 它内部是 Spannable 拼接：showVideoCard 可能给标题套了颜色 span，转成 String 会丢。
+                    holder.title.text = ResumeMark.withTitle(context, holder.title.text)
+                }
+                // 点击与长按都交给 VideoCardHolder.bindClick：长按回落「长按快捷操作」菜单
+                // （稍后再看 / 收藏 / 缓存等），与订阅季详情、合集详情、视频列表用的是同一套；
+                // 点击改成宿主页的回调（记续播 + 照原样进详情页）。
+                holder.bindClick(videoCard, context, position, object : View.OnLongClickListener {
+                    override fun onLongClick(v: View): Boolean {
+                        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
+                        if (videoCard.type == "live" || OptionalFeatures.skipQuickCache(videoCard)) return false
+                        return VideoCardMenu.show(context, videoCard)
+                    }
+                })
+                holder.setCustomClickCallback { onCardClick(videoCard) }
             } else if (holder is SeriesInfoHolder) {
                 val activity = context as SeriesInfoActivity
                 holder.name.text = activity.seriesName

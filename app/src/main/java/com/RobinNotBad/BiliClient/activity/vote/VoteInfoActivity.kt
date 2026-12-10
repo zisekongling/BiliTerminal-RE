@@ -23,6 +23,7 @@ import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.VoteInfo
 import com.RobinNotBad.BiliClient.model.VoteOption
+import com.RobinNotBad.BiliClient.util.AnimationUtils
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -52,6 +53,8 @@ class VoteInfoActivity : BaseActivity() {
     private lateinit var voteHint: TextView
     private lateinit var voteSubmitBtn: com.google.android.material.button.MaterialButton
     private lateinit var voteDeleteBtn: com.google.android.material.button.MaterialButton
+    private lateinit var loadingView: ImageView
+    private lateinit var voteEmpty: TextView
 
     private var voteId: Long = 0
     private var voteInfo: VoteInfo? = null
@@ -64,11 +67,6 @@ class VoteInfoActivity : BaseActivity() {
         setContentView(R.layout.activity_vote_info)
 
         voteId = intent.getLongExtra(EXTRA_VOTE_ID, 0)
-        if (voteId == 0L) {
-            MsgUtil.showMsg(UiText.of("投票ID无效"))
-            finish()
-            return
-        }
 
         setPageName(UiText.of("投票详情"))
 
@@ -82,6 +80,13 @@ class VoteInfoActivity : BaseActivity() {
         voteHint = findViewById(R.id.vote_hint)
         voteSubmitBtn = findViewById(R.id.vote_submit_btn)
         voteDeleteBtn = findViewById(R.id.vote_delete_btn)
+        loadingView = findViewById(R.id.loading)
+        voteEmpty = findViewById(R.id.vote_empty)
+
+        // 请求回来前先盖上加载图、正文先隐藏；失败时停在页面给「点我重试」，不再直接退出
+        voteCard.visibility = View.GONE
+        loadingView.visibility = View.VISIBLE
+        voteEmpty.setOnClickListener { loadVoteInfo() }
 
         // 删除投票按钮：仅投票发布者可删除
         voteDeleteBtn.setOnClickListener {
@@ -112,32 +117,46 @@ class VoteInfoActivity : BaseActivity() {
      * 从网络加载投票信息
      */
     private fun loadVoteInfo() {
+        // 重试时先把失败态换回加载图
+        voteEmpty.visibility = View.GONE
+        loadingView.visibility = View.VISIBLE
         CenterThreadPool.run {
             try {
                 val info = VoteApi.getVoteInfo(voteId)
                 if (info == null) {
                     runOnUiThread {
                         MsgUtil.showMsg(UiText.of("投票信息获取失败"))
-                        finish()
+                        showLoadFailed()
                     }
                     return@run
                 }
                 voteInfo = info
                 runOnUiThread {
                     bindVoteInfo(info)
+                    // 两参 crossFade 的实际行为是「隐藏第一个、显示第二个」（全仓调用点都是 crossFade(loading, content)）
+                    AnimationUtils.crossFade(loadingView, voteCard)
                 }
             } catch (e: IOException) {
                 runOnUiThread {
                     MsgUtil.err(UiText.of("网络错误"), e)
-                    finish()
+                    showLoadFailed()
                 }
             } catch (e: JSONException) {
                 runOnUiThread {
                     MsgUtil.err(UiText.of("数据解析错误"), e)
-                    finish()
+                    showLoadFailed()
                 }
             }
         }
+    }
+
+    /**
+     * 加载失败：停在页面，隐藏加载图与正文，点整块重试
+     */
+    private fun showLoadFailed() {
+        loadingView.visibility = View.GONE
+        voteCard.visibility = View.GONE
+        voteEmpty.visibility = View.VISIBLE
     }
 
     /**

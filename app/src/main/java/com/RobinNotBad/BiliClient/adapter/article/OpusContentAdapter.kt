@@ -335,14 +335,20 @@ class OpusContentAdapter(
                 ThemeTint.setToggleIcon(coin, article.stats.coined > 0, R.drawable.icon_coin_1, R.drawable.icon_coin_0)
                 ThemeTint.setToggleIcon(fav, article.stats.favoured, R.drawable.icon_fav_1, R.drawable.icon_fav_0)
 
-                holder.itemView.findViewById<View>(R.id.layout_like).visibility =
+                val likeLayout = holder.itemView.findViewById<View>(R.id.layout_like)
+                likeLayout.visibility =
                     if (article.stats.like_disabled) View.GONE else View.VISIBLE
                 holder.itemView.findViewById<View>(R.id.layout_coin).visibility =
                     if (article.stats.coin_disabled) View.GONE else View.VISIBLE
                 holder.itemView.findViewById<View>(R.id.layout_fav).visibility =
                     if (article.stats.fav_disabled) View.GONE else View.VISIBLE
 
-                like.setOnClickListener {
+                // 点赞的热区挂在整格 layout_like 上（与视频详情页一致）：ImageButton 构造时自己
+                // setClickable(true)，ACTION_DOWN 就把事件吃掉，监听留在图标上时点旁边的数字没反应。
+                // 所以让图标不再吞点击、也不再占焦点（否则会留下一个点了没动作的焦点）。
+                like.isClickable = false
+                like.isFocusable = false
+                likeLayout.setOnClickListener {
                     android.util.Log.e("debug-底部", "点击点赞: commentType=${article.commentType} id=${article.id} liked=${article.stats.liked} mid=${SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)}")
                     CenterThreadPool.run {
                         try {
@@ -368,7 +374,19 @@ class OpusContentAdapter(
                                     ThemeTint.setToggleIcon(like, article.stats.liked, R.drawable.icon_like_1, R.drawable.icon_like_0)
                                 }
                             } else {
-                                context.runOnUiThread { MsgUtil.showMsg(ApiErrorText.opFailedWithDetail(result)) }
+                                context.runOnUiThread {
+                                    // 失败提示与视频详情页同一套特判（-403 风控 / 65006 已经点过）。
+                                    var msg = ApiErrorText.opFailedWithDetail(result)
+                                    when (result) {
+                                        -403 -> msg = context.getString(R.string.uitext_videoinfofragment_019)
+                                        65006 -> {
+                                            msg = context.getString(R.string.uitext_videoinfofragment_017)
+                                            article.stats.liked = true
+                                            ThemeTint.setActiveIcon(like, R.drawable.icon_like_1)
+                                        }
+                                    }
+                                    MsgUtil.showMsg(msg)
+                                }
                             }
                         } catch (e: Exception) {
                             context.runOnUiThread { MsgUtil.err(e) }
