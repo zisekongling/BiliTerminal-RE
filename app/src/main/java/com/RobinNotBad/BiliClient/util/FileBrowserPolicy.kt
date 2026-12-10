@@ -62,6 +62,17 @@ object FileBrowserPolicy {
         }
     }
 
+    /**
+     * 解析「起始目录」：只有存在且是绝对路径的目录才认，否则返回 null 让调用方自己兜底。
+     * 相对路径一律不认——设置里那两处路径历史上允许手写，写成 "Download" 这种就该回默认位置。
+     */
+    fun existingDir(path: String?): File? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path.trim())
+        if (!file.isAbsolute) return null
+        return if (file.isDirectory) file else null
+    }
+
     /** 隐藏条目：以点开头的文件与目录（.7934039a、.BD_SAPI_CACHE 那一类）。 */
     fun isHidden(file: File): Boolean = file.name.startsWith(".")
 

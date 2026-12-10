@@ -154,6 +154,32 @@ class SettingGroupActivity : RefreshListActivity() {
     /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
     private var pendingRecreate = false
 
+    /** 正在等选择结果的存储路径设置项（缓存路径 / 图片下载路径），一个 launcher 服务两行。 */
+    private var pendingPathKey: String? = null
+    private var pendingPathMsg: Int = 0
+
+    /**
+     * 存储路径选择结果。走内置 [FileBrowserActivity] 的选目录模式——回传的是目录绝对路径字符串，
+     * 因为这两项设置存的就是路径本身（不是 SAF URI，见 FileUtil 那套读法）。
+     * 手表上没有系统的目录选择器（反馈 #272），系统选择器不参与。
+     */
+    private val pathPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val key = pendingPathKey ?: return@registerForActivityResult
+        val switchedMsg = pendingPathMsg
+        pendingPathKey = null
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        // 选目录页里点了「恢复默认路径」：没有路径，把这一项交回默认目录
+        if (result.data?.getBooleanExtra(FileBrowserActivity.EXTRA_RESULT_DEFAULT, false) == true) {
+            resetStoragePath(key)
+            return@registerForActivityResult
+        }
+        val path = result.data?.getStringExtra(FileBrowserActivity.EXTRA_RESULT_PATH)
+        if (path.isNullOrBlank()) return@registerForActivityResult
+        applyStoragePath(key, path, switchedMsg)
+    }
+
     /**
      * 自定义字体：从内置文件管理器挑一个字体文件。
      *
@@ -281,6 +307,93 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     // ==================== 单元格构造（薄封装，写入 SettingSection 列表） ====================
+
+    /**
+     * 「存储路径」分组里的一行：点开内置文件管理器选目录，选完立刻落盘并重建本页。
+     *
+     * 26.12.09 起这一页不再提供手写输入框，也没有长按手写入口——手写与「恢复默认」都挪到了选目录页里
+     * （那两行是这一项的入口，各给一份，见 FileBrowserActivity 的 pickManualRow / pickResetRow）；
+     * 两项路径原有的长说明保留在描述里，另外补上「当前」与「本机默认」两条——反馈 #450 里用户把
+     * 路径改坏后不知道该填什么。
+     *
+     * @param current 这一项当前的配置/默认目录，同时作为选择页的首屏落点
+     * @param defaultPath 本机默认目录，只用于展示
+     */
+    private fun storagePathRow(
+        name: String,
+        key: String,
+        detail: String,
+        current: File,
+        defaultPath: File,
+        switchedMsg: Int
+    ) {
+        val desc = getString(R.string.setting_lab_path_current, current.toString()) + "\n" +
+            getString(R.string.setting_lab_path_default, defaultPath.toString()) + "\n" +
+            detail + "\n" +
+            getString(R.string.setting_lab_path_pick_hint)
+        nav(R.drawable.icon_setting_folder_plain, name, desc) {
+            pendingPathKey = key
+            pendingPathMsg = switchedMsg
+            pathPickerLauncher.launch(FileBrowserActivity.pickDirectory(this, current.toString()))
+        }
+    }
+
+    /**
+     * 落盘新选中的目录。
+     *
+     * 先在后台探一次可写性（[FileUtil.canWriteDirectory] 顺手会把还不存在的目录建出来）：
+     * 写得进去就静默保存；写不进去**也照样保存**，只提示一句——下载链路会自己降级到应用专属目录
+     * （FileUtil.resolveVideoDownloadDir），路径不该被应用悄悄改掉。
+     */
+    private fun applyStoragePath(key: String, path: String, switchedMsg: Int) {
+        CenterThreadPool.run {
+            val writable = FileUtil.canWriteDirectory(File(path))
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                SharedPreferencesUtil.putString(key, path)
+                if (key == SettingsKeys.SAVE_PATH_VIDEO) {
+                    // 缓存根换了：把「上次进程实际用的目录」和写探针缓存一起作废，否则下次启动
+                    // 还按旧降级目录处理（与「恢复默认存储路径」按钮同一处理方式）
+                    SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "")
+                    FileUtil.invalidateVideoDirProbeCache()
+                }
+                // 只弹一个提示：不可写时把「已切换」与「会自动降级」合并成一条长提示，
+                // 免得连着两条 toast 排队、在手表上先看到后一条看不到前一条
+                if (writable) {
+                    MsgUtil.showMsg(getString(switchedMsg, path))
+                } else {
+                    MsgUtil.showMsgLong(
+                        getString(switchedMsg, path) + "\n" + getString(R.string.msg_storage_path_unwritable)
+                    )
+                }
+                rebuild("download")
+            }
+        }
+    }
+
+    /**
+     * 恢复这一项的默认目录：**删掉键**而不是写死默认字符串。
+     * 两项的「默认目录」本来就不是一个常量（缓存按 API 分档、图片在 Android 10+ 是应用专属目录），
+     * 交给 [FileUtil.getConfiguredVideoDownloadPath] / getConfiguredPictureDownloadPath 现算才对；
+     * 描述里的「当前」读的也是那两个方法，键为空时会自己回落到默认值，不会显示成一片空白。
+     *
+     * 视频这一项还要清掉「上次进程实际用的根」并作废写探针缓存，否则下次启动会以为还在降级目录、
+     * 去搬文件（与 [applyStoragePath] 同一套收尾）。
+     */
+    private fun resetStoragePath(key: String) {
+        val defaultPath = if (key == SettingsKeys.SAVE_PATH_PICTURES) {
+            FileUtil.getDefaultPictureDownloadPath()
+        } else {
+            FileUtil.getDefaultVideoDownloadPath()
+        }
+        SharedPreferencesUtil.putString(key, "")
+        if (key == SettingsKeys.SAVE_PATH_VIDEO) {
+            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "")
+            FileUtil.invalidateVideoDirProbeCache()
+        }
+        MsgUtil.showMsg(getString(R.string.msg_storage_path_reset, defaultPath.toString()))
+        rebuild("download")
+    }
 
     private fun nav(
         iconRes: Int,
@@ -1201,41 +1314,30 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { startActivity(FileBrowserActivity.browse(this)) }
         // 这里显示「用户配置/按 API 分档的默认目录」，不是运行时降级目录：降级时设置页
         // 不该预填一个临时的应用专属路径，否则用户会以为自己配置的路径被覆盖了。
-        // 反馈 #450：路径被改坏之后，设置页只显示那串坏路径，用户无从知道默认应该是什么，
-        // 只能在文件管理器里一个个试。这里把「本机默认」按当前 API 现算出来写在描述里，
-        // 与输入框里的实际值并列展示。
-        input(
+        // 26.12.09：这两项从手写输入框改成「点开内置文件管理器选目录」（手表上没有系统的
+        // 目录选择器，见 FileBrowserActivity 的类注释）。手写入口整条去掉，只剩选目录这一条路。
+        storagePathRow(
             "缓存路径",
-            getString(R.string.setting_lab_path_video) + "\n" +
-                getString(R.string.setting_lab_path_default, FileUtil.getDefaultVideoDownloadPath().toString()),
             SettingsKeys.SAVE_PATH_VIDEO,
-            "input_string",
-            FileUtil.getConfiguredVideoDownloadPath().toString()
+            getString(R.string.setting_lab_path_video),
+            FileUtil.getConfiguredVideoDownloadPath(),
+            FileUtil.getDefaultVideoDownloadPath(),
+            R.string.msg_storage_path_switched
         )
         // 图片默认目录在 Android 10+ 是应用专属（安全审计 P2-2：公共 Pictures/ 要全盘权限，
         // 手表 ROM 往往又打不开授权页），下载完成会经 MediaStore 发布进相册；
         // 这里展示的是「配置/默认」，用户手动改成公共目录时仍可走下面的授权页。
-        input(
+        storagePathRow(
             "图片下载路径",
-            getString(R.string.setting_lab_path_pictures) + "\n" +
-                getString(R.string.setting_lab_path_default, FileUtil.getDefaultPictureDownloadPath().toString()),
             SettingsKeys.SAVE_PATH_PICTURES,
-            "input_string",
-            FileUtil.getConfiguredPictureDownloadPath().toString()
+            getString(R.string.setting_lab_path_pictures),
+            FileUtil.getConfiguredPictureDownloadPath(),
+            FileUtil.getDefaultPictureDownloadPath(),
+            R.string.msg_picture_path_switched
         )
-        // 一键写回默认值（反馈 #450）。写的是「默认路径字符串」而不是删键：删键后输入框会读到
-        // 空串、显示成一片空白，看起来比坏路径更让人心慌。
-        // 同时清掉 save_path_video_active 这条「上次实际用的根」记录，否则下次启动会认为
-        // 进程还在降级目录里、去搬文件。
-        button(getString(R.string.setting_reset_storage_path)) {
-            val videoDefault = FileUtil.getDefaultVideoDownloadPath().toString()
-            val pictureDefault = FileUtil.getDefaultPictureDownloadPath().toString()
-            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO, videoDefault)
-            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_PICTURES, pictureDefault)
-            SharedPreferencesUtil.putString(SettingsKeys.SAVE_PATH_VIDEO_ACTIVE, "")
-            MsgUtil.showMsgLong(getString(R.string.msg_reset_storage_path, videoDefault, pictureDefault))
-            refresh()
-        }
+        // 「恢复默认」和「手动输入」从这一页挪进了选目录页（26.12.09 用户要求）：两项路径各自
+        // 有一条自己的恢复默认、一份自己的手写入口，都在 FileBrowserActivity 的选目录模式里，
+        // 这一页只留两行入口，不再放第三个按钮。
         // 公共目录在 Android 11+ 需要「所有文件访问」权限；手机一般能直达授权页，
         // 手表 ROM 往往没有该页面（issue #42），打不开时会提示，而下载链路已能自动降级。
         nav(

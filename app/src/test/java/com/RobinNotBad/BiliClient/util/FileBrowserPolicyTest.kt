@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.util
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -180,5 +181,31 @@ class FileBrowserPolicyTest {
     @Test
     fun `取不到大小时返回空串`() {
         assertEquals("", FileBrowserPolicy.formatSize(-1))
+    }
+
+    // ---------- existingDir（选目录模式的首屏落点） ----------
+
+    @Test
+    fun `空路径与相对路径都不认`() {
+        assertNull(FileBrowserPolicy.existingDir(null))
+        assertNull(FileBrowserPolicy.existingDir(""))
+        assertNull(FileBrowserPolicy.existingDir("   "))
+        // 历史上这两项允许手写，写成 "Download" 这种相对串就该回默认位置
+        assertNull(FileBrowserPolicy.existingDir("Download"))
+        assertNull(FileBrowserPolicy.existingDir("./video"))
+    }
+
+    @Test
+    fun `存在的目录才算数`() {
+        val dir = File(this.root, "video").apply { mkdirs() }
+        assertEquals(dir, FileBrowserPolicy.existingDir(dir.absolutePath))
+        // 前后空白由它自己 trim 掉
+        assertEquals(dir, FileBrowserPolicy.existingDir("  " + dir.absolutePath + "  "))
+
+        // 文件不是目录，不认
+        val file = File(this.root, "a.mp4").apply { writeText("x") }
+        assertNull(FileBrowserPolicy.existingDir(file.absolutePath))
+        // 不存在的路径不认，交给调用方兜底
+        assertNull(FileBrowserPolicy.existingDir(File(this.root, "not-there").absolutePath))
     }
 }

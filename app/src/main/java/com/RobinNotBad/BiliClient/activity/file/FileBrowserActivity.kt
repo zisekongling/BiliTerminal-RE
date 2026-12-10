@@ -38,6 +38,10 @@ import java.io.File
  * Uri.fromFile(file) 回传，调用方照旧用 contentResolver.openInputStream 读，
  * 所以设置页原来的安装链路一行都不用改。
  *
+ * 选目录模式：只列目录，列表第一行是「选择这个文件夹」，点中把 dir.absolutePath 回给调用方。
+ * 设置页的「缓存路径」「图片下载路径」用它——那两处存的是绝对路径字符串而不是 SAF URI
+ * （见 FileUtil.getConfiguredVideoDownloadPath 那一套读法），所以这里回传的也得是路径。
+ *
  * 为什么自己写而不是调系统的 DocumentsUI：Galaxy Watch 一类手表根本没有 DocumentsUI，
  * ACTION_GET_CONTENT 弹不出来（见 SettingGroupActivity 里「反馈 #272」那条注释），
  * 字体入口需要一个自带文件浏览的兜底页面。
@@ -48,7 +52,7 @@ import java.io.File
  */
 class FileBrowserActivity : BaseActivity() {
 
-    private enum class Mode { BROWSE, PICK }
+    private enum class Mode { BROWSE, PICK, PICK_DIR }
 
     private lateinit var pageName: TextView
     private lateinit var recyclerView: RecyclerView
@@ -80,7 +84,11 @@ class FileBrowserActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_file_browser)
 
-        mode = if (intent.getStringExtra(EXTRA_MODE) == MODE_PICK) Mode.PICK else Mode.BROWSE
+        mode = when (intent.getStringExtra(EXTRA_MODE)) {
+            MODE_PICK -> Mode.PICK
+            MODE_PICK_DIR -> Mode.PICK_DIR
+            else -> Mode.BROWSE
+        }
         filter = when (intent.getStringExtra(EXTRA_FILTER)) {
             FILTER_FONT -> FileBrowserPolicy.Filter.FONT
             FILTER_MEDIA -> FileBrowserPolicy.Filter.MEDIA
@@ -114,7 +122,7 @@ class FileBrowserActivity : BaseActivity() {
             FileUtil.requestStoragePermission(this)
         }
 
-        load(initialDir())
+        load(startDir())
     }
 
     override fun onResume() {
@@ -168,10 +176,10 @@ class FileBrowserActivity : BaseActivity() {
     }
 
     private fun defaultTitle(): String = getString(
-        if (filter == FileBrowserPolicy.Filter.FONT) {
-            R.string.file_browser_pick_font_title
-        } else {
-            R.string.file_browser_title
+        when {
+            mode == Mode.PICK_DIR -> R.string.file_browser_pick_dir_title
+            filter == FileBrowserPolicy.Filter.FONT -> R.string.file_browser_pick_font_title
+            else -> R.string.file_browser_title
         }
     )
 
@@ -184,6 +192,15 @@ class FileBrowserActivity : BaseActivity() {
     private fun initialDir(): File? {
         if (needsAllFilesAccess()) return null
         return runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+    }
+
+    /**
+     * 选目录模式的落点：调用方给的当前路径（用户已经设置过的那个目录）读得到就直接进去，
+     * 读不到再退回 [initialDir]。应用专属目录不受「所有文件访问」限制，所以这里能在没授权时也落到正确位置。
+     */
+    private fun startDir(): File? {
+        if (mode != Mode.PICK_DIR) return initialDir()
+        return FileBrowserPolicy.existingDir(intent.getStringExtra(EXTRA_START_PATH)) ?: initialDir()
     }
 
     private fun load(dir: File?) {
@@ -283,6 +300,14 @@ class FileBrowserActivity : BaseActivity() {
 
     private fun dirRows(dir: File): List<FileRow> {
         val rows = ArrayList<FileRow>()
+        // 选目录模式：确认按钮就是列表第一行——手表屏幕只有 300px 高，别让用户滚到目录末尾再找它。
+        // 紧接着是「手动输入路径」「恢复默认路径」两个入口：手写那条路在设置页已经撤了（26.12.09），
+        // 但老用户改路径、或者在选目录页里想直接贴一段路径时，只剩这一页能用，所以留在这里。
+        if (mode == Mode.PICK_DIR) {
+            rows.add(pickCurrentRow(dir))
+            rows.add(pickManualRow(dir))
+            rows.add(pickResetRow())
+        }
         if (needsAllFilesAccess()) rows.add(permissionRow())
 
         val children = dir.listFiles()
@@ -293,7 +318,7 @@ class FileBrowserActivity : BaseActivity() {
 
         val entries = ArrayList<FileRow>()
         val shown = children.filter { showHidden || !FileBrowserPolicy.isHidden(it) }
-            .filter { matchesFilter(it) }
+            .filter { if (mode == Mode.PICK_DIR) it.isDirectory else matchesFilter(it) }
         for (file in FileBrowserPolicy.sortFiles(shown)) {
             val kind = FileBrowserPolicy.kindOf(file)
             entries.add(
@@ -345,6 +370,62 @@ class FileBrowserActivity : BaseActivity() {
         )
     }
 
+    /** 选目录模式列表第一行：把当前目录作为结果交回去。 */
+    private fun pickCurrentRow(dir: File): FileRow.Action {
+        return FileRow.Action(
+            title = getString(R.string.file_browser_menu_pick_dir),
+            subtitle = dir.absolutePath,
+            iconRes = R.drawable.icon_file_folder,
+            onClick = { pickDirResult(dir) }
+        )
+    }
+
+    /** 选目录模式第二行：手写一个完整路径。 */
+    private fun pickManualRow(dir: File): FileRow.Action {
+        return FileRow.Action(
+            title = getString(R.string.file_browser_pick_manual),
+            subtitle = getString(R.string.file_browser_pick_manual_desc),
+            iconRes = R.drawable.icon_setting_key,
+            onClick = { askManualPath(dir) }
+        )
+    }
+
+    /**
+     * 手写路径：初值给当前目录，用户可以整段改掉。
+     *
+     * 这一页只判「像不像绝对路径」——目录存不存在、写不写得进去交给调用方
+     * （[FileUtil.canWriteDirectory] 会顺手把目录建出来），这里不替它下结论。
+     */
+    private fun askManualPath(dir: File) {
+        TerminalDialog.input(
+            this,
+            getString(R.string.file_browser_pick_manual),
+            getString(R.string.file_browser_pick_manual_hint),
+            initialText = dir.absolutePath,
+            confirmText = getString(R.string.file_browser_pick_manual_confirm)
+        ) { text ->
+            val target = File(text.trim())
+            if (!target.isAbsolute) {
+                MsgUtil.showMsg(getString(R.string.msg_storage_path_not_absolute))
+                return@input
+            }
+            pickDirResult(target)
+        }.show()
+    }
+
+    /**
+     * 选目录模式第三行：只说「用默认目录」，具体默认值由调用方按设置项算——
+     * 缓存路径与图片下载路径的默认目录不一样，这一页不该知道那套规则。
+     */
+    private fun pickResetRow(): FileRow.Action {
+        return FileRow.Action(
+            title = getString(R.string.file_browser_pick_reset),
+            subtitle = getString(R.string.file_browser_pick_reset_desc),
+            iconRes = R.drawable.icon_setting_reset,
+            onClick = { pickDefaultResult() }
+        )
+    }
+
     private fun unreadableRow(): FileRow.Action {
         return FileRow.Action(
             title = getString(R.string.file_browser_unreadable),
@@ -382,6 +463,24 @@ class FileBrowserActivity : BaseActivity() {
 
     private fun pickResult(file: File) {
         setResult(RESULT_OK, Intent().setData(Uri.fromFile(file)))
+        finish()
+    }
+
+    /**
+     * 选目录的结果同时放进 data(Uri)（照 file:// 的惯例）和 [EXTRA_RESULT_PATH]（字符串）。
+     * 调用方要的是路径原文，直接读 extra 就行，不用再拆 Uri。
+     */
+    private fun pickDirResult(dir: File) {
+        setResult(
+            RESULT_OK,
+            Intent().setData(Uri.fromFile(dir)).putExtra(EXTRA_RESULT_PATH, dir.absolutePath)
+        )
+        finish()
+    }
+
+    /** 「恢复默认路径」的结果：不带路径，只有一个标记，让调用方自己回到默认目录。 */
+    private fun pickDefaultResult() {
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_RESULT_DEFAULT, true))
         finish()
     }
 
@@ -459,6 +558,10 @@ class FileBrowserActivity : BaseActivity() {
             items.add(getString(R.string.file_browser_menu_pick))
             actions.add { pickResult(row.file) }
         }
+        if (mode == Mode.PICK_DIR && row.kind == FileBrowserPolicy.Kind.DIRECTORY) {
+            items.add(getString(R.string.file_browser_menu_pick_dir))
+            actions.add { pickDirResult(row.file) }
+        }
         if (row.kind == FileBrowserPolicy.Kind.FONT) {
             items.add(getString(R.string.file_browser_menu_install_font))
             actions.add { askInstallFont(row.file) }
@@ -472,21 +575,58 @@ class FileBrowserActivity : BaseActivity() {
     }
 
     private fun showPageMenu() {
-        val items = arrayListOf(
+        val items = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        items.add(
             getString(
                 if (showHidden) R.string.file_browser_menu_hide_hidden else R.string.file_browser_menu_show_hidden
-            ),
-            getString(R.string.file_browser_menu_roots),
-            getString(R.string.file_browser_menu_refresh)
+            )
         )
+        actions.add {
+            showHidden = !showHidden
+            load(currentDir)
+        }
+        // 新建文件夹只在选目录模式下给：停在「存储位置」这一层时没有落点，不给这条
+        if (mode == Mode.PICK_DIR && currentDir != null) {
+            items.add(getString(R.string.file_browser_menu_new_folder))
+            actions.add { createFolder() }
+        }
+        items.add(getString(R.string.file_browser_menu_roots))
+        actions.add { load(null) }
+        items.add(getString(R.string.file_browser_menu_refresh))
+        actions.add { load(currentDir) }
+
         TerminalDialog.menu(this, null, items) { index ->
-            when (index) {
-                0 -> {
-                    showHidden = !showHidden
-                    load(currentDir)
+            actions.getOrNull(index)?.invoke()
+        }.show()
+    }
+
+    /** 在当前目录下建一个空文件夹，建完留在原地刷新，用户接着点进去选它。 */
+    private fun createFolder() {
+        val dir = currentDir ?: return
+        TerminalDialog.input(
+            this,
+            getString(R.string.file_browser_new_folder_title),
+            getString(R.string.file_browser_new_folder_hint),
+            confirmText = getString(R.string.file_browser_new_folder_confirm)
+        ) { name ->
+            // 名字里带分隔符或写成 . / .. 会建到当前目录外面去，直接拒掉
+            if (name.any { it == '/' || it == '\\' } || name == "." || name == "..") {
+                MsgUtil.showMsg(getString(R.string.file_browser_new_folder_failed, name))
+                return@input
+            }
+            CenterThreadPool.run {
+                val target = File(dir, name)
+                val ok = runCatching { target.mkdir() || target.isDirectory }.getOrDefault(false)
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (ok) {
+                        load(dir)
+                    } else {
+                        MsgUtil.showMsg(getString(R.string.file_browser_new_folder_failed, name))
+                    }
                 }
-                1 -> load(null)
-                else -> load(currentDir)
             }
         }.show()
     }
@@ -498,8 +638,16 @@ class FileBrowserActivity : BaseActivity() {
         private const val EXTRA_FILTER = "filter"
         private const val EXTRA_TITLE = "title"
         private const val MODE_PICK = "pick"
+        private const val MODE_PICK_DIR = "pick_dir"
         private const val FILTER_FONT = "font"
         private const val FILTER_MEDIA = "media"
+        private const val EXTRA_START_PATH = "start_path"
+
+        /** 选目录结果里的路径原文（同一份也在 data(Uri) 里给了 file:// 形式）。 */
+        const val EXTRA_RESULT_PATH = "picked_path"
+
+        /** 选目录页里点了「恢复默认路径」：为 true 时没有路径，调用方把该项交回默认目录。 */
+        const val EXTRA_RESULT_DEFAULT = "picked_default"
 
         /** 设置页那条入口：纯浏览。 */
         fun browse(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)
@@ -513,6 +661,18 @@ class FileBrowserActivity : BaseActivity() {
             .putExtra(EXTRA_MODE, MODE_PICK)
             .putExtra(EXTRA_FILTER, FILTER_FONT)
             .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_font_title))
+
+        /**
+         * 选目录入口（设置页的缓存路径 / 图片下载路径用它）。
+         * 结果取 [EXTRA_RESULT_PATH] 是绝对路径字符串，与那两处设置项原来的存法一致。
+         *
+         * @param startPath 首屏落点，一般传当前设置里的那个路径；读不到就退回「存储位置」那一层
+         */
+        fun pickDirectory(context: Context, startPath: String? = null): Intent =
+            Intent(context, FileBrowserActivity::class.java)
+                .putExtra(EXTRA_MODE, MODE_PICK_DIR)
+                .putExtra(EXTRA_START_PATH, startPath)
+                .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_dir_title))
 
         /** 媒体选择入口（给以后「导入本地媒体」这类功能留的），选中的同样是 file:// Uri。 */
         fun pickMedia(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)
