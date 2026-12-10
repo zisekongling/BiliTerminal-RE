@@ -71,26 +71,48 @@ class HistoryActivity : RefreshListActivity() {
         setupSearchBar()
         setupMultiEntryBar()
 
+        setOnRefreshListener { loadFirstPage() }
+        loadFirstPage()
+    }
+
+    /**
+     * 拉第一页（首屏与下拉刷新共用）。
+     *
+     * <p>失败时也要收掉转圈：业务码非 0 时此前只弹一条提示，转圈会一直转、页面一片空白，
+     * 用户除了退出去重进没有别的办法——下拉刷新就是那个重试入口。
+     * 已经加载过内容时不清空列表（已经看到的内容比空白页有用），此时也不再显示空态。
+     */
+    private fun loadFirstPage() {
+        setRefreshing(true)
         CenterThreadPool.run {
             try {
                 val list: ArrayList<VideoCard> = ArrayList()
-                lastResult = HistoryApi.getHistory(lastResult, list)
-                if (lastResult.code == 0) {
+                // 下拉刷新要从第一页重拉：游标必须归零，否则拿旧游标请求回来的是「下一页」
+                val result = HistoryApi.getHistory(ApiResult(), list)
+                if (result.code == 0) {
+                    lastResult = result
                     runOnUiThread {
+                        allHistory.clear()
                         allHistory.addAll(list)
                         // 适配器在 UI 线程创建：它要绑的 videoList 刚被过滤视图填过
                         applyHistoryFilter()
-                        videoCardAdapter = HistoryVideoCardAdapter(this, videoList)
-                        videoCardAdapter!!.setOnLongClickListener { position ->
-                            showRecordMenu(position)
+                        if (videoCardAdapter == null) {
+                            videoCardAdapter = HistoryVideoCardAdapter(this, videoList)
+                            videoCardAdapter!!.setOnLongClickListener { position ->
+                                showRecordMenu(position)
+                            }
+                            setOnLoadMoreListener { page -> continueLoading(page) }
+                            setAdapter(videoCardAdapter!!)
                         }
-                        setOnLoadMoreListener { page -> continueLoading(page) }
+                        // 刷新后必须按新结果复位 bottom，否则到底过一次就再也翻不动
+                        bottom = result.isBottom
                         setRefreshing(false)
-                        setAdapter(videoCardAdapter!!)
-                        if (lastResult.isBottom) bottom = true
                     }
                 } else {
-                    MsgUtil.showMsg(lastResult.message)
+                    // 失败不覆盖 lastResult：失败的返回不带游标，刷新失败后再翻页会从第一页重拉、列表重复
+                    setRefreshing(false)
+                    if (allHistory.isEmpty()) showEmptyView()
+                    MsgUtil.showMsg(result.message)
                 }
 
             } catch (e: Exception) {

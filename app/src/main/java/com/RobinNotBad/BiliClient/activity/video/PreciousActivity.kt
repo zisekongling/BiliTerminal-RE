@@ -103,7 +103,14 @@ class PreciousActivity : InstanceActivity() {
                 }
             }
         } catch (e: Exception) {
-            runOnUiThread { MsgUtil.err(e) }
+            runOnUiThread {
+                // 失败时必须同时复位「转圈」和 refreshing 两个状态：
+                // 此前只弹了错误提示，swipeRefreshLayout 会一直转，refreshing 也永远是 true，
+                // 于是 onScrolled 里的 !refreshing 判定让「加载更多」被永久锁死。
+                refreshing = false
+                swipeRefreshLayout.setRefreshing(false)
+                MsgUtil.err(e)
+            }
         }
     }
 }

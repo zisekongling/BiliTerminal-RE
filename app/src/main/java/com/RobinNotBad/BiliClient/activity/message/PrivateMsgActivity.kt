@@ -415,6 +415,8 @@ class PrivateMsgActivity : BaseActivity() {
                     MsgUtil.showMsg(UiText.of("没有更多消息了"))
                 }
             } catch (e: Exception) {
+                // 失败也要复位：否则它一直为 true，滑到顶再也触发不了加载更多
+                isLoadingMore = false
                 runOnUiThread { MsgUtil.err(e) }
             }
         }

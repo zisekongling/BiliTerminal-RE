@@ -81,7 +81,12 @@ class RankingActivity : InstanceActivity() {
                 }
             }
         } catch (e: Exception) {
-            runOnUiThread { MsgUtil.err(e) }
+            runOnUiThread {
+                // 失败时必须同时复位「转圈」和 refreshing：此前只弹了错误提示，下拉刷新的圈会一直转
+                swipeRefreshLayout.setRefreshing(false)
+                refreshing = false
+                MsgUtil.err(e)
+            }
         }
     }
 }

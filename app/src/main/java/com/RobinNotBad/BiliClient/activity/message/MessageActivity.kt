@@ -111,7 +111,7 @@ class MessageActivity : InstanceActivity() {
 
         asyncInflate(R.layout.activity_message) { _, _ ->
             swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
-            // 下拉刷新只作为失败后的重试入口：首屏加载期间禁用，加载失败时才打开（见 loadSessions）。
+            // 下拉刷新：首屏加载期间先禁用，加载成功或失败后都打开（见 loadSessions / onSessionsFailed）。
             // 没有这个监听时，isEnabled 打开也拉不动，用户只能退出去重进。
             swipeRefreshLayout.setOnRefreshListener { loadSessions() }
             swipeRefreshLayout.isEnabled = false
@@ -360,6 +360,8 @@ class MessageActivity : InstanceActivity() {
                 // 晚到的旧响应直接丢，别把刚刷新出来的新顺序又盖回去
                 if (isDestroyed || generation != loadGeneration) return@runOnUiThread
                 swipeRefreshLayout.isRefreshing = false
+                // 成功路径同样要放开下拉刷新：只在失败时打开的话，首屏成功后它永远停在禁用态
+                swipeRefreshLayout.isEnabled = true
                 // #177：计数拉不到就保持按钮原样，不画「(0 未读)」
                 val unreadStats = stats
                 if (unreadStats != null) try {

@@ -222,9 +222,18 @@ class ReplyInfoActivity : BaseActivity() {
                 if (result == 1) {
                     bottom = true
                 }
+            } else {
+                // -1 是接口明确的失败码（ReplyApi.getReplies）：这一页没拿到，
+                // page 要退回去（page++ 在 try 之前），转圈也要停，否则会一直转
+                page--
+                runOnUiThread { refreshLayout.isRefreshing = false }
             }
             refreshing = false
         } catch (e: Exception) {
+            // 失败同样要退回 page 并复位 refreshing：只停转圈的话，
+            // onScrolled 里的 !refreshing 判定让「加载更多」被永久锁死
+            page--
+            refreshing = false
             runOnUiThread {
                 MsgUtil.err(e)
                 refreshLayout.isRefreshing = false
