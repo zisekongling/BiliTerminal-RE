@@ -2050,9 +2050,8 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 | Activity | 入参 | 返回 |
 | --- | --- | --- |
 | `DialogActivity` | title、content、wait_time | 无（只能点按钮） |
-| `ListDialogActivity` | title、`items`(StringArrayList) | `selected_position` |
 
-`ConfirmDialogActivity`（无启动点）与 `InputDialogActivity`（调用点已迁到 `TerminalDialog.input`）都已于 26.12.10 删除：确认与输入都走上面的 `TerminalDialog`。
+`ConfirmDialogActivity`（无启动点）、`InputDialogActivity`（调用点已迁到 `TerminalDialog.input`）与 `ListDialogActivity`（调用点已迁到 `TerminalDialog.menu` / `singleChoice`）都已于 26.12.10 删除：确认、输入与列表选择都走上面的 `TerminalDialog`。
 
 ### 8.4b 重复项合并后的公共落点（26.09.11 新增，别再手抄）
 
