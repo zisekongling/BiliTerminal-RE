@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.util.Log
 import android.view.View
 import android.widget.ImageView
 import androidx.annotation.ColorInt
@@ -33,6 +34,8 @@ import androidx.core.view.ViewCompat
  */
 object ThemeTint {
 
+    private const val TAG = "ThemeTint"
+
     /** 返回着色后的独立副本；[drawable] 为 null 时返回 null。 */
     @JvmStatic
     fun tinted(drawable: Drawable?, @ColorInt color: Int): Drawable? {
@@ -42,10 +45,27 @@ object ThemeTint {
         return wrapped
     }
 
-    /** 读取资源（兼容 API 19 的矢量图）并着色。 */
+    /** 读取资源（兼容 API 19 的矢量图）并着色；[resId] 非正时返回 null。 */
     @JvmStatic
     fun tinted(context: Context, @DrawableRes resId: Int, @ColorInt color: Int): Drawable? =
-        tinted(AppCompatResources.getDrawable(context, resId), color)
+        tinted(loadDrawable(TAG, context, resId), color)
+
+    /**
+     * 读一个图标资源，[resId] 非正时记一条 warn 后返回 null。
+     *
+     * 为什么不直接调 [AppCompatResources.getDrawable]：传 0 号 id 进去，Resources 会抛
+     * Resources$NotFoundException: Resource ID #0x0。本类的调用点全在列表绑定 / 状态切换里
+     * （onBindViewHolder），一次脏 id 就足以让滑动时整屏崩掉；而「图标画不出来」本可以降级成
+     * 「不画」。日志的 [tag] 保留来源，方便反查是哪一处传了空 id。
+     */
+    @JvmStatic
+    fun loadDrawable(tag: String, context: Context, @DrawableRes resId: Int): Drawable? {
+        if (resId <= 0) {
+            Log.w(tag, "资源 id 无效（" + resId + "），已跳过加载")
+            return null
+        }
+        return AppCompatResources.getDrawable(context, resId)
+    }
 
     /**
      * 用主题主色着色后设为 [view] 的图片（点赞 / 投币 / 收藏的「已激活」态）。
@@ -64,7 +84,7 @@ object ThemeTint {
     fun setInactiveIcon(view: ImageView, @DrawableRes resId: Int) {
         // 不能直接 setImageResource：它的实现取决于 view 是否 AppCompatImageView，
         // 传进来的可能只是原生 ImageView，那样在 API<21 加载矢量会崩
-        view.setImageDrawable(AppCompatResources.getDrawable(view.context, resId))
+        view.setImageDrawable(loadDrawable(TAG, view.context, resId))
         if (view.background is GlowDotDrawable) ViewCompat.setBackground(view, null)
     }
 

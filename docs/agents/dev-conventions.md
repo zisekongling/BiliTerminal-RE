@@ -82,6 +82,8 @@
 
 代码侧同理：加载图标用 `AppCompatResources.getDrawable`（统一入口是 `util/StringUtil.java` 的 `getDrawable`），**不要用** `ContextCompat.getDrawable` / `ResourcesCompat.getDrawable`（pre-21 走原生路径会抛）；给 TextView 设左右图标用 `TextViewCompat.setCompoundDrawables*WithIntrinsicBounds(view, drawable…)`，别传资源 id。守这条线的是单测 `app/src/test/java/com/RobinNotBad/BiliClient/ui/VectorDrawableCompatTest.kt`（白名单只剩 `drawable/player_selector_progress`，它只在 API≥21 才加载）。
 
+- **取图前先判资源 id 非正（26.12.09）**：`0`（含负值）交给 `Resources` 会抛 `Resources$NotFoundException: Resource ID #0x0`，而取图调用点大多在列表绑定 / 状态切换里（`onBindViewHolder`），一崩就是整屏——可「图标画不出来」本可以降级成「不画」。`util/StringUtil.java` 的 `getDrawable` 与 `ui/appearance/ThemeTint` 的 `loadDrawable` / `tinted` / `setActiveIcon` / `setInactiveIcon` 已内置这道兜底（非正时记一条 `Log.w` 并返回 null / 空图）；自己新写取图入口时照做，把 int 交给 `Glide.load` 同理要先判 `> 0`。
+
 ## 弹窗
 
 **统一走 `util/TerminalDialog.kt`，禁止在业务代码里裸写 `AlertDialog.Builder`。**（26.10.05 起完成迁移，见 `docs/archive/review/dialog-redesign-progress.md`；技术结论已并进 `docs/architecture-map.md` §8.7.0）

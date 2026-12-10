@@ -274,7 +274,8 @@ class AboutActivity : BaseActivity() {
             card.findViewById<TextView>(R.id.dev_desc).text =
                 if (dev.descRes != 0) getString(dev.descRes) else dev.desc
 
-            if (dev.avatarRes != -1) {
+            // 只认 > 0：模型里的 -1 与 0 都是「没头像」，而 0 直接交给 Glide.load 会退化成 0 号资源
+            if (dev.avatarRes > 0) {
                 try {
                     Glide.with(this).load(dev.avatarRes)
                         .transition(GlideUtil.getTransitionOptions())

@@ -27,6 +27,7 @@ import android.text.TextUtils;
 import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
+import android.util.Log;
 import android.util.Pair;
 import android.view.MotionEvent;
 import android.view.View;
@@ -481,6 +482,12 @@ public class StringUtil {
         // 必须走 AppCompatResources：本项目开了 vectorDrawables.useSupportLibrary，
         // API<21 没有 PNG 兜底，ResourcesCompat 在那里拿到的仍是原生加载路径，遇到 <vector> 会抛
         // Resources$NotFoundException（invalid drawable tag vector）。等级徽章等就是矢量。
+        // 0 号 id 交给 Resources 会抛 Resources$NotFoundException: Resource ID #0x0。
+        // 本方法的调用点全在列表绑定 / 文本构建里，一次脏 id 就会崩掉整屏；画不出来可以降级成空图。
+        if (res <= 0) {
+            Log.w("StringUtil.getDrawable", "资源 id 无效（" + res + "），已跳过加载");
+            return new BitmapDrawable();
+        }
         Drawable drawable = AppCompatResources.getDrawable(context, res);
         if (drawable != null) return drawable;
         else return new BitmapDrawable();
