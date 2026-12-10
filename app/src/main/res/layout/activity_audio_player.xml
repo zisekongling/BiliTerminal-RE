@@ -1,34 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/audio_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0A0B0F">
+    android:background="#FF08090F">
 
-    <!-- 封面动态取色氛围光晕背景 -->
-    <com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
-        android:id="@+id/audio_ambient_bg"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <!-- 三屏横滑：0=队列与虚拟合集层级 / 1=主控台(圆屏或方屏自适应) / 2=沉浸滚动歌词 -->
-    <com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
+    <!-- 三屏横向切换：0=多队列与虚拟合集 | 1=手表主控台(默认) | 2=同步歌词与延迟 -->
+    <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/audio_pager"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- 表冠/按键调音或弧形拖动进度时的中央浮层 HUD -->
-    <TextView
-        android:id="@+id/audio_hud_toast"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_audio_pill"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp"
-        android:textColor="#FFFFFFFF"
-        android:textSize="13sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+    <!-- 防误触锁屏蒙层：锁定后拦截全部触摸与滑动，长按 1 秒解锁 -->
+    <LinearLayout
+        android:id="@+id/audio_lock_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#CC05060B"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            app:srcCompat="@drawable/ic_audio_lock" />
+
+        <TextView
+            android:id="@+id/audio_lock_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/audio_lock_active_title"
+            android:textColor="#FFFFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/audio_lock_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:gravity="center"
+            android:text="@string/audio_lock_unlock_hint"
+            android:textColor="#B3FFFFFF"
+            android:textSize="11sp" />
+    </LinearLayout>
 
 </FrameLayout>

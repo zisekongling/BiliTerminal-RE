@@ -1,70 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/audio_queue_root"
+    android:id="@+id/audio_queue_page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="#FF0A0B10"
     android:orientation="vertical"
     android:paddingHorizontal="10dp"
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- 队列顶栏：层标题 + 当前模式胶囊 -->
+    <!-- 队列顶栏：当前队列标题 + 管理/新建多队列 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingBottom="4dp">
+        android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/audio_queue_title"
+            android:id="@+id/audio_queue_header"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="@string/audio_queue_title_default"
+            android:text="@string/audio_queue_title"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/audio_queue_mode_pill"
+            android:id="@+id/audio_queue_manage_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
             android:background="@drawable/bg_audio_pill"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
-            android:text="@string/audio_mode_sequential"
-            android:textColor="#E6FFFFFF"
-            android:textSize="10sp" />
+            android:text="@string/audio_queue_manage"
+            android:textColor="#FFFFFFFF"
+            android:textSize="10.5sp" />
     </LinearLayout>
 
-    <!-- 虚拟合集两层树进出条：根目录显示「进入分P / 进入合集」，子层显示「← 返回主合集」 -->
-    <TextView
-        android:id="@+id/audio_queue_nest_bar"
+    <!-- 多队列切换横条：点选切换队列，长按重命名/删除 -->
+    <HorizontalScrollView
+        android:id="@+id/audio_queue_tabs_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:background="@drawable/bg_audio_card"
+        android:layout_marginTop="5dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/audio_queue_tabs_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <!-- 虚拟合集两层切换条（仅在可进入分P/合集或已身处子层时显示） -->
+    <TextView
+        android:id="@+id/audio_queue_nest_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:background="@drawable/bg_audio_pill_accent"
         android:ellipsize="end"
-        android:gravity="center_vertical"
+        android:gravity="center"
         android:maxLines="1"
         android:paddingHorizontal="10dp"
-        android:paddingVertical="6dp"
-        android:textColor="#FFFB7299"
+        android:paddingVertical="5dp"
+        android:textColor="#FFFFFFFF"
         android:textSize="11sp"
-        android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- 播放队列列表（原生支持表冠滚动） -->
+    <!-- 队列列表 -->
     <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-        android:id="@+id/audio_queue_list"
+        android:id="@+id/audio_queue_recycler"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:clipToPadding="false" />
+
+    <TextView
+        android:id="@+id/audio_queue_empty"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:clipToPadding="false"
-        android:scrollbars="none" />
+        android:gravity="center"
+        android:padding="14dp"
+        android:text="@string/audio_queue_empty_tip"
+        android:textColor="#99FFFFFF"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
 
 </LinearLayout>

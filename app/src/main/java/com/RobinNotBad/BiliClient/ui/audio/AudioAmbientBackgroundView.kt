@@ -1,91 +1,118 @@
 package com.RobinNotBad.BiliClient.ui.audio
 
-import android.animation.ArgbEvaluator
-import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.max
 
 /**
- * 听歌页封面动态氛围光晕背景（纯 Canvas，兼容 API 19+，极低耗电）。
- *
- * 切歌时根据 [com.RobinNotBad.BiliClient.player.CoverTintPolicy] 提取的封面主色，
- * 平滑过渡顶/中部的柔和径向光晕，底色保持深邃暗调（OLED 手表更省电）。
+ * 手表听歌页氛围背景：
+ * - 常规模式：将缩小模糊后的封面图铺满底图 + 顶底 OLED 暗色渐晕 + 封面提取主色柔光，呈现高级流光沉浸感；
+ * - 省电模式：纯黑 OLED 底色，零光晕绘制开销，手表最省电。
  */
 class AudioAmbientBackgroundView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet? = null
-) : View(context, attrs) {
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
-    private var accentColor: Int = DEFAULT_ACCENT
-    private var animator: ValueAnimator? = null
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var cachedWidth = 0
-    private var cachedHeight = 0
+    private var accentColor: Int = Color.parseColor("#FF2A2044")
+    private var powerSave: Boolean = false
+    private var softBackdrop: Bitmap? = null
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dstRect = RectF()
+    private var lastW = 0
+    private var lastH = 0
 
-    fun setAccentColor(targetColor: Int, animate: Boolean = true) {
-        if (targetColor == accentColor) return
-        animator?.cancel()
-        if (!animate) {
-            accentColor = targetColor
-            rebuildShader()
+    fun setPowerSaveMode(enabled: Boolean) {
+        if (powerSave != enabled) {
+            powerSave = enabled
             invalidate()
-            return
         }
-        val from = accentColor
-        animator = ValueAnimator.ofObject(ArgbEvaluator(), from, targetColor).apply {
-            duration = 420L
-            addUpdateListener { anim ->
-                accentColor = anim.animatedValue as Int
-                rebuildShader()
-                invalidate()
+    }
+
+    /** 设置封面图：内部降采样到 24×24 小图再双线性放大绘制，零 RenderScript 依赖且在 API 19 上瞬时实现柔焦效果。 */
+    fun setBackdropBitmap(source: Bitmap?) {
+        softBackdrop = if (source == null || source.isRecycled) {
+            null
+        } else {
+            try {
+                Bitmap.createScaledBitmap(source, 24, 24, true)
+            } catch (_: Throwable) {
+                null
             }
-            start()
+        }
+        invalidate()
+    }
+
+    fun setAccentColor(color: Int) {
+        val darkTinted = Color.argb(
+            200,
+            (Color.red(color) * 0.48f).toInt().coerceIn(14, 150),
+            (Color.green(color) * 0.48f).toInt().coerceIn(14, 150),
+            (Color.blue(color) * 0.48f).toInt().coerceIn(22, 165)
+        )
+        if (accentColor != darkTinted) {
+            accentColor = darkTinted
+            rebuildShaders(width, height)
+            invalidate()
         }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        cachedWidth = w
-        cachedHeight = h
-        rebuildShader()
+        rebuildShaders(w, h)
     }
 
-    private fun rebuildShader() {
-        if (cachedWidth <= 0 || cachedHeight <= 0) return
-        val r = max(cachedWidth, cachedHeight) * 0.78f
-        val topGlow = (0x54 shl 24) or (accentColor and 0x00FFFFFF)
-        val midGlow = (0x24 shl 24) or (accentColor and 0x00FFFFFF)
-        val edge = 0xFF0A0B0F.toInt()
-        paint.shader = RadialGradient(
-            cachedWidth * 0.5f,
-            cachedHeight * 0.34f,
+    private fun rebuildShaders(w: Int, h: Int) {
+        lastW = w
+        lastH = h
+        if (w <= 0 || h <= 0) return
+        val r = max(w, h) * 0.78f
+        glowPaint.shader = RadialGradient(
+            w * 0.5f,
+            h * 0.34f,
             r,
-            intArrayOf(topGlow, midGlow, edge),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(accentColor, Color.argb(120, 12, 14, 24), Color.parseColor("#FF08090F")),
+            floatArrayOf(0f, 0.56f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        scrimPaint.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(Color.argb(165, 6, 8, 14), Color.argb(125, 8, 10, 18), Color.argb(215, 5, 6, 11)),
+            floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP
         )
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xFF0A0B0F.toInt())
-        if (paint.shader != null) {
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        super.onDraw(canvas)
+        if (powerSave) {
+            canvas.drawColor(Color.BLACK)
+            return
         }
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
-        super.onDetachedFromWindow()
-    }
-
-    companion object {
-        const val DEFAULT_ACCENT: Int = 0xFFFB7299.toInt()
+        if (width != lastW || height != lastH) {
+            rebuildShaders(width, height)
+        }
+        canvas.drawColor(Color.parseColor("#FF08090F"))
+        val bmp = softBackdrop
+        if (bmp != null && !bmp.isRecycled) {
+            dstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            bitmapPaint.alpha = 155
+            canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
+        } else {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glowPaint)
+        }
     }
 }

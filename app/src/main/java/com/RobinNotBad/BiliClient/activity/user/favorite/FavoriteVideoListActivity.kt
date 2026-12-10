@@ -110,6 +110,7 @@ class FavoriteVideoListActivity : RefreshListActivity() {
 
     /** 多选条里的「下载」按钮（程序化加进 manageBar，见 [setupManageBar]） */
     private var manageDownload: TextView? = null
+    private var manageAddQueue: TextView? = null
 
     /** 当前排序（x/v3/fav/resource/list 的 order 参数） */
     private var sortOrder: String = FavoriteApi.ORDER_FAV_TIME
@@ -442,7 +443,6 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 「长按条目 → 菜单里选『多选』」（见 [showManageMenu]）。
      */
     private fun setupManageBar() {
-        if (!writable) return
         manageToggle = findViewById(R.id.manageToggle)
         manageSelectAll = findViewById(R.id.manageSelectAll)
         manageDelete = findViewById(R.id.manageDelete)
@@ -452,29 +452,23 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         // 这里点亮它——手表屏窄，manageBar 每多一个格子就挤一分，能复用现成的就别新增。
         manageSelectAll?.visibility = View.VISIBLE
         manageSelectAll?.setOnClickListener { toggleSelectAllInFolder() }
-        manageDelete?.setOnClickListener { confirmBatchDelete() }
+        if (writable) {
+            manageDelete?.visibility = View.VISIBLE
+            manageDelete?.setOnClickListener { confirmBatchDelete() }
+        } else {
+            manageDelete?.visibility = View.GONE
+        }
+        setupAddQueueButton()
         setupDownloadButton()
         updateManageBar()
     }
 
-    /**
-     * 底栏的「多选」入口：只在「能写」时点亮（与 [setupManageBar] 同一个条件）。
-     *
-     * <p>点一下直接进多选、不预勾任何条目。已经在多选态时不再响应——[enterSelectionMode] 会
-     * 清空已勾选，多选态下再点一次等于把选好的全丢了。
-     *
-     * <p>显隐由 [updateMultiEntryBar] 收口：列表为空或已在多选态时隐藏
-     * （与缓存页「别留点了没反应的死按钮」一致；多选态由 manageBar 接管）。
-     */
     private fun setupMultiEntryBar() {
         val bar = findViewById<LinearLayout>(R.id.multiEntryBar) ?: return
         val selectBtn = findViewById<TextView>(R.id.multiEntrySelect)
-        if (writable) {
-            selectBtn.visibility = View.VISIBLE
-            selectBtn.setOnClickListener { if (!selectionMode) enterSelectionMode() }
-        } else {
-            selectBtn.visibility = View.GONE
-        }
+        // 所有收藏夹（含他人公开收藏夹）都开放多选，方便一键将选中的多首曲目加入听歌队列
+        selectBtn.visibility = View.VISIBLE
+        selectBtn.setOnClickListener { if (!selectionMode) enterSelectionMode() }
         // 在底栏补一颗「听全部」按钮，一键进入手表听歌页并按收藏夹独立断点续听（支持后台续拉分页）
         val listenBtn = TextView(this).apply {
             text = getString(R.string.audio_entry_listen_all)
@@ -567,6 +561,25 @@ class FavoriteVideoListActivity : RefreshListActivity() {
      * 样式从同条里的「删除」抄——写权限里没有 res/layout，而且手表屏幕上多开一行
      * 就少一条视频。真正入队复用现有下载工程（见 [enqueueBatchDownload]）。
      */
+    /** 多选条里的「加队列」按钮：一键把已勾选的条目加入指定或新建听歌队列。 */
+    private fun setupAddQueueButton() {
+        val manageBar = findViewById<LinearLayout>(R.id.manageBar) ?: return
+        val button = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER
+            minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
+            val padV = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics).toInt()
+            setPadding(0, padV, 0, padV)
+            background = manageDelete?.background
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            isSingleLine = true
+            setTextColor(unselectedColor)
+            setOnClickListener { addSelectedToAudioQueue() }
+        }
+        manageAddQueue = button
+        manageBar.addView(button)
+    }
+
     private fun setupDownloadButton() {
         val manageBar = findViewById<LinearLayout>(R.id.manageBar) ?: return
         val button = TextView(this).apply {
@@ -636,6 +649,10 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         // 没选东西时把「删除」压暗，点了给提示而不是弹一个空确认框
         manageDelete?.alpha = if (selectedAids.isEmpty()) 0.5f else 1f
         manageDelete?.setTextColor(if (selectedAids.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
+        manageAddQueue?.text = if (selectedAids.isEmpty()) getString(R.string.audio_entry_add_queue_short)
+        else getString(R.string.audio_entry_add_queue_short_count, selectedAids.size)
+        manageAddQueue?.alpha = if (selectedAids.isEmpty()) 0.5f else 1f
+        manageAddQueue?.setTextColor(if (selectedAids.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
         manageDownload?.text = if (selectedAids.isEmpty()) getString(R.string.fav_port_download_entry)
         else getString(R.string.fav_port_download_entry_count, selectedAids.size)
         manageDownload?.alpha = if (selectedAids.isEmpty()) 0.5f else 1f
@@ -997,11 +1014,47 @@ class FavoriteVideoListActivity : RefreshListActivity() {
             MsgUtil.showMsg(UiText.of("先选几条吧~"))
             return
         }
+        if (!writable) {
+            addSelectedToAudioQueue()
+            return
+        }
         TerminalDialog.menu(
             context = this,
             title = UiText.fmt("已选 %1\$d 条", selectedAids.size),
-            items = listOf(UiText.of("移动到…"), UiText.of("复制到…"))
-        ) { which -> showBulkTargetFolderPicker(which == 0) }.show()
+            items = listOf(
+                getString(R.string.audio_entry_add_to_queue),
+                UiText.of("移动到…"),
+                UiText.of("复制到…")
+            )
+        ) { which ->
+            when (which) {
+                0 -> addSelectedToAudioQueue()
+                1 -> showBulkTargetFolderPicker(move = true)
+                2 -> showBulkTargetFolderPicker(move = false)
+            }
+        }.show()
+    }
+
+    private fun addSelectedToAudioQueue() {
+        if (selectedAids.isEmpty()) {
+            MsgUtil.showMsg(UiText.of("先选几条吧~"))
+            return
+        }
+        val selected = videoList.filter { selectedAids.contains(it.aid) && it.aid > 0L }
+        val tracks = selected.map { card ->
+            AudioTrack(
+                aid = card.aid,
+                bvid = card.bvid ?: "",
+                title = card.title ?: "",
+                artist = card.upName ?: "",
+                cover = card.cover ?: "",
+                durationSec = card.duration.coerceAtLeast(0L).toInt(),
+                favType = card.favType
+            )
+        }
+        com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
+            exitSelectionMode()
+        }
     }
 
     private fun showBulkTargetFolderPicker(move: Boolean) {

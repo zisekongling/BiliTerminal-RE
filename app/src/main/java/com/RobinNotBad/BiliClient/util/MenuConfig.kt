@@ -14,7 +14,7 @@ object MenuConfig {
     private val BASE_ITEMS = listOf(
         "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
         "hotsearch", "live", "timeline", "search", "dynamic",
-        "myspace", WATCH_LATER, "message", "local", "settings"
+        "myspace", WATCH_LATER, "message", "local", AUDIO, "settings"
     )
 
     /**
@@ -71,23 +71,29 @@ object MenuConfig {
      */
     const val WATCH_LATER = "watch_later"
 
-    /** 全部动作项：不是页面，既不能当启动页，也不能按「页面」的默认值处理。 */
-    val ACTION_ITEMS: List<String> = listOf(EXIT, RESUME)
+    /**
+     * 动作项「听歌」的菜单 key：打开独立手表听歌播放器（或恢复上次歌单队列），不是常驻 InstanceActivity，
+     * 因此归入 [ACTION_ITEMS]（不可设为启动页），但默认启用并排在「缓存」之后方便直达。
+     */
+    const val AUDIO = "audio"
 
-    /** 全量菜单 key = 公共项 + 可选私有项 + 动作项（顺序即默认展示顺序）。 */
+    /** 全部动作项：不是页面，既不能当启动页，也不能按「页面」的默认值处理。 */
+    val ACTION_ITEMS: List<String> = listOf(AUDIO, EXIT, RESUME)
+
+    /** 全量菜单 key = 公共项 + 可选私有项 + 末尾动作项（顺序即默认展示顺序）。 */
     val ALL_ITEMS: List<String>
         get() = allItemsOf(OPTIONAL_ITEMS)
 
     /** [optionalItems] 版本的全量菜单 key（参数可注入，单测里替换成假的私有项）。 */
     private fun allItemsOf(optionalItems: List<String>): List<String> =
-        BASE_ITEMS + optionalItems + ACTION_ITEMS
+        BASE_ITEMS + optionalItems + ACTION_ITEMS.filter { it !in BASE_ITEMS }
 
     /** 固定不可隐藏的菜单项。 */
     val FIXED_ITEMS = setOf("recommend", "search", "local", "settings")
 
     /** 历史上有独立显隐开关的菜单项（menu_<key> 布尔）。 */
     val SWITCHABLE_KEYS =
-        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, WATCH_LATER)
+        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, WATCH_LATER, AUDIO)
 
     /** 上述开关的默认值（与旧 SettingMenuActivity 的 getBoolean 默认值一致）。 */
     val SWITCH_DEFAULTS = mapOf(
@@ -102,7 +108,9 @@ object MenuConfig {
         // 电影同番剧：新装默认在菜单里
         MOVIE to true,
         // 稍后再看默认关闭：入口本来就在「我的」里，菜单项按需自己开
-        WATCH_LATER to false
+        WATCH_LATER to false,
+        // 听歌入口：默认开启，紧跟「缓存」方便进入
+        AUDIO to true
     )
 
     /**
@@ -226,8 +234,9 @@ object MenuConfig {
             readString,
             writeString
         )
-        // 电影排在番剧之后：先补番剧再补电影，两者才都落在规范位置上
-        return ensureMovie(withBangumi, readString, writeString)
+        // 电影排在番剧之后：先补番剧再补电影，最后按规范位置补听歌（排在缓存之后）
+        val withMovie = ensureMovie(withBangumi, readString, writeString)
+        return ensureAudio(withMovie, readString, writeString)
     }
 
     /** 可选私有菜单项 [key] 的显隐保存标记键（"1"/"0"，缺省 = 没保存过）。 */
@@ -305,6 +314,23 @@ object MenuConfig {
         if (MOVIE in enabled) return enabled
         if (!readString(SharedPreferencesUtil.MENU_MOVIE_STATE).isNullOrBlank()) return enabled
         val completed = insertAtCanonicalPosition(enabled, MOVIE)
+        writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
+        return completed
+    }
+
+    /**
+     * 把「听歌」（[AUDIO]）补进启用列表——与 [ensureMovie] 同一套判据：
+     * 老用户没保存过 [SharedPreferencesUtil.MENU_AUDIO_STATE] 时按规范位置插在「缓存」之后，
+     * 若用户自己在菜单设置里关掉过则保持隐藏。
+     */
+    private fun ensureAudio(
+        enabled: List<String>,
+        readString: (String) -> String?,
+        writeString: (String, String) -> Unit
+    ): List<String> {
+        if (AUDIO in enabled) return enabled
+        if (!readString(SharedPreferencesUtil.MENU_AUDIO_STATE).isNullOrBlank()) return enabled
+        val completed = insertAtCanonicalPosition(enabled, AUDIO)
         writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
         return completed
     }
@@ -411,6 +437,8 @@ object MenuConfig {
         writeString(SharedPreferencesUtil.MENU_BANGUMI_STATE, if (BANGUMI in enabled) "1" else "0")
         // 同上，电影分区的回填判据（见 ensureMovie）
         writeString(SharedPreferencesUtil.MENU_MOVIE_STATE, if (MOVIE in enabled) "1" else "0")
+        // 同上，听歌入口的回填判据（见 ensureAudio）
+        writeString(SharedPreferencesUtil.MENU_AUDIO_STATE, if (AUDIO in enabled) "1" else "0")
         // 同上，可选私有项的回填判据（见 ensureOptionalItems）。逐项记：私有构建以后可能
         // 再加新的可选菜单项，那些 key 没有标记，仍然要补一次。
         for (key in optionalItems) {

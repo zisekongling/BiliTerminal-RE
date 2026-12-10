@@ -15,7 +15,7 @@ class MenuConfigTest {
         assertEquals(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", "myspace", "message", "local", "settings"
+                "dynamic", "myspace", "message", "local", MenuConfig.AUDIO, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             MenuConfig.DEFAULT_ENABLED
         )
@@ -52,7 +52,7 @@ class MenuConfigTest {
 
     @Test
     fun resolve_missingSwitchKeys_useDefaults() {
-        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;myspace;message;local;settings"
+        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;myspace;message;local;audio;settings"
         assertEquals(MenuConfig.DEFAULT_ENABLED, MenuConfig.resolveEnabledList(oldSort, emptyMap()))
     }
 
@@ -135,9 +135,10 @@ class MenuConfigTest {
         // 认识的 key 按用户原顺序保留；缺失的可选私有项补在末尾；未知 key 被清掉；
         // 「退出」是老数据里没有的项，也在末尾补上；
         // 「番剧」是 26.11.07 新增项，按规范顺序插到「推荐」之后（不是甩到列表最前面）；
-        // 「电影」是 26.11.29 新增项，规范位置在番剧之后
+        // 「电影」是 26.11.29 新增项，规范位置在番剧之后；
+        // 「听歌」在规范表里排在「搜索」「缓存」之后，按 insertAtCanonicalPosition 落在最后一个前驱（search）之后
         assertEquals(
-            listOf("settings", "recommend", "bangumi", "movie", "local", "search") +
+            listOf("settings", "recommend", "bangumi", "movie", "local", "search", MenuConfig.AUDIO) +
                 MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             result
         )
@@ -226,7 +227,7 @@ class MenuConfigTest {
         val valid = MenuConfig.serialize(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", "myspace", "message", "local", "settings"
+                "dynamic", "myspace", "message", "local", MenuConfig.AUDIO, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT
         )
         val result = MenuConfig.loadEnabled(
@@ -808,5 +809,47 @@ class MenuConfigTest {
         )
         assertEquals("recommend", result)
         assertEquals("recommend", written)
+    }
+
+    // ---- 动作项「听歌」（默认启用，位于缓存之后，不能当启动页，老用户回填一次） ----
+
+    @Test
+    fun loadEnabled_oldDataWithoutAudio_backfillsAfterLocal() {
+        val old = MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.AUDIO })
+        var written: String? = null
+        val result = MenuConfig.loadEnabled(
+            readString = { key -> if (key == SharedPreferencesUtil.MENU_ENABLED) old else null },
+            readBoolean = { null },
+            writeString = { _, value -> written = value }
+        )
+        assertEquals(MenuConfig.DEFAULT_ENABLED, result)
+        assertEquals(MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED), written)
+        assertEquals(result.indexOf("local") + 1, result.indexOf(MenuConfig.AUDIO))
+    }
+
+    @Test
+    fun loadEnabled_userDisabledAudio_doesNotAddItBack() {
+        val stored = MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.AUDIO })
+        var wrote = false
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> stored
+                    SharedPreferencesUtil.MENU_AUDIO_STATE -> "0"
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, _ -> wrote = true }
+        )
+        assertFalse(MenuConfig.AUDIO in result)
+        assertFalse(wrote)
+    }
+
+    @Test
+    fun resolveStart_audioIsNeverAStartPage() {
+        assertTrue(MenuConfig.AUDIO in MenuConfig.ACTION_ITEMS)
+        assertEquals("recommend", MenuConfig.resolveStart(MenuConfig.DEFAULT_ENABLED, MenuConfig.AUDIO))
+        assertEquals("recommend", MenuConfig.resolveStart(listOf(MenuConfig.AUDIO), null))
     }
 }

@@ -1,17 +1,14 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import android.animation.ObjectAnimator
+import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
-import android.view.InputDevice
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -22,968 +19,915 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.viewpager.widget.PagerAdapter
-import androidx.viewpager.widget.ViewPager
+import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.video.info.AddFavoriteActivity
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
-import com.RobinNotBad.BiliClient.model.PlayerData
-import com.RobinNotBad.BiliClient.player.CoverTintPolicy
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.audio.AbLoopStage
+import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayCodec
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricParser
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
+import com.RobinNotBad.BiliClient.player.audio.AudioMultiQueueStore
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
-import com.RobinNotBad.BiliClient.player.audio.AudioPrefetchManager
+import com.RobinNotBad.BiliClient.player.audio.AudioQueueSlot
 import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.player.audio.AudioUiSpec
 import com.RobinNotBad.BiliClient.player.audio.LyricLine
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
+import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
-import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
-import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
+import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-import com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.bitmap.CircleCrop
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
-import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.io.File
-import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * 手表专属听歌页（圆屏 + 方屏双套自适应，三屏横滑）。
+ * 手表端独立听歌主界面（v3 改版：圆屏零重叠贴表圈弧 / 方屏毛玻璃胶囊进度条 / 多队列 / 手输选词永久缓存 / 字幕延迟 / EQ / A-B 复读 / 防误触锁屏）。
  *
- * - **第 0 页（左）**：播放队列 & 虚拟合集两层目录树（根目录 ↔ 分P/合集子层），表冠直接滚列表；
- * - **第 1 页（中，默认）**：主控台（圆屏贴表圈弧形进度条 + 圆形旋转唱片 + 封面动态取色光晕；
- *   方屏紧凑卡片 + SeekBar + 底部快捷栏），表冠直接调软件音量；
- * - **第 2 页（右）**：沉浸滚动同步歌词（支持双语译文、点击任意句跳转、表冠滚歌词、无词一键搜索）。
- *
- * 刻意**不加 `FLAG_KEEP_SCREEN_ON`**：手表听歌的核心价值就是熄屏省电持续播，退出本页后
- * 播放仍由 [AudioPlayerService] 在后台继续运行。
+ * 三屏横向滑动架构：
+ * - Page 0：多队列切换与管理 + 虚拟合集两层目录树
+ * - Page 1（默认）：手表听歌主控台（圆屏 / 方屏两套原生精致布局）
+ * - Page 2：同步歌词 + 手输歌名多选永久绑定 + 字幕延迟微调缓存
  */
 class AudioPlayerActivity : BaseActivity() {
 
-    private lateinit var ambientBg: AudioAmbientBackgroundView
-    private lateinit var pager: SafeViewPager
-    private lateinit var hudToast: TextView
-
-    private var isRoundScreen = false
-    private var currentAccentColor: Int = AudioAmbientBackgroundView.DEFAULT_ACCENT
-    private var loadedCoverKey: String = ""
-    private var lastQueueRevision: Int = -1
-    private var lastLyricActiveIndex: Int = -2
-    private var lyricUserScrollUntilElapsed: Long = 0L
-    private var sqSeeking = false
-
-    private var discAnimator: ObjectAnimator? = null
-    private val uiHandler = Handler(Looper.getMainLooper())
-    private val hideHudRunnable = Runnable { hudToast.visibility = View.GONE }
-
-    // 第 0 页（队列）控件
-    private lateinit var queueView: View
-    private lateinit var queueTitle: TextView
-    private lateinit var queueModePill: TextView
-    private lateinit var queueNestBar: TextView
-    private lateinit var queueList: RotaryRecyclerView
-    private lateinit var queueAdapter: QueueAdapter
-
-    // 第 1 页（主控台：圆屏 / 方屏互斥初始化）
-    private lateinit var mainView: View
-    private var roundArc: AudioArcProgressView? = null
-    private var roundBadge: TextView? = null
-    private var roundCover: ImageView? = null
-    private var roundLoading: ProgressBar? = null
-    private var roundTitle: MarqueeTextView? = null
-    private var roundArtist: TextView? = null
-    private var roundLyricPreview: TextView? = null
-    private var roundBtnPlay: ImageButton? = null
-    private var roundBtnPrev: ImageButton? = null
-    private var roundBtnNext: ImageButton? = null
-    private var roundBtnMode: ImageButton? = null
-    private var roundBtnMore: ImageButton? = null
-    private var roundTimeText: TextView? = null
-
-    private var sqSource: TextView? = null
-    private var sqBadge: TextView? = null
-    private var sqCover: ImageView? = null
-    private var sqLoading: ProgressBar? = null
-    private var sqTitle: MarqueeTextView? = null
-    private var sqArtist: TextView? = null
-    private var sqTag: TextView? = null
-    private var sqLyricPreview: TextView? = null
-    private var sqSeekBar: SeekBar? = null
-    private var sqTimeCur: TextView? = null
-    private var sqTimeTotal: TextView? = null
-    private var sqBtnPlay: ImageButton? = null
-    private var sqBtnPrev: ImageButton? = null
-    private var sqBtnNext: ImageButton? = null
-    private var sqBtnMode: ImageButton? = null
-    private var sqBtnSleep: ImageButton? = null
-    private var sqBtnVideo: ImageButton? = null
-    private var sqBtnMore: ImageButton? = null
-
-    // 第 2 页（沉浸歌词）控件
-    private lateinit var lyricsView: View
-    private lateinit var lyricSourceTag: TextView
-    private lateinit var lyricBtnSearch: ImageButton
-    private lateinit var lyricBtnPlay: ImageButton
-    private lateinit var lyricList: RotaryRecyclerView
-    private lateinit var lyricEmptyBox: LinearLayout
-    private lateinit var lyricEmptyText: TextView
-    private lateinit var lyricTryNetease: TextView
-    private lateinit var lyricAdapter: LyricAdapter
-
+    /** 禁用右滑退出手势，避免与 ViewPager2 三屏左右滑冲突。 */
     override val forceNoSwipeTheme: Boolean = true
+
+    private var isRoundMode = false
+    private lateinit var pager: ViewPager2
+    private lateinit var lockOverlay: View
+    private var touchLocked = false
+
+    private var mainHolder: MainPageHolder? = null
+    private var queueHolder: QueuePageHolder? = null
+    private var lyricHolder: LyricPageHolder? = null
+
+    private var latestSnapshot: AudioPlaybackSnapshot = AudioPlayerService.snapshot.value
+    private var latestLyrics: AudioLyricResult = AudioPlayerService.lyrics.value
+    private var lastLoadedCoverUrl: String = ""
+    private var lastQueueRevision: Int = -1
+    private var lastActiveLyricIndex: Int = -1
+    private var lastRenderedMode: PlayQueueMode? = null
+    private var draggingSeek: Boolean = false
+
+    private var coverSpinAnimator: ObjectAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isRoundMode = SharedPreferencesUtil.getBoolean("player_ui_round", false)
         setContentView(R.layout.activity_audio_player)
 
-        isRoundScreen = detectRoundScreen()
-
-        ambientBg = findViewById(R.id.audio_ambient_bg)
         pager = findViewById(R.id.audio_pager)
-        hudToast = findViewById(R.id.audio_hud_toast)
+        lockOverlay = findViewById(R.id.audio_lock_overlay)
+        setupLockOverlay()
 
-        initPages()
-        setupPager()
-        observeServiceState()
+        pager.adapter = PagerAdapter()
+        pager.offscreenPageLimit = 2
+        // 有活跃播放默认停在主控台(1)；队列全空时停在多队列页(0)方便管理
+        val hasTrack = latestSnapshot.track != null
+        pager.setCurrentItem(if (hasTrack) PAGE_MAIN else PAGE_QUEUE, false)
+
+        observeServiceFlows()
+    }
+
+    private fun isPowerSaveEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.POWER_SAVE_MODE, false)
+
+    override fun onResume() {
+        super.onResume()
+        val powerSave = isPowerSaveEnabled()
+        mainHolder?.ambientBg?.setPowerSaveMode(powerSave)
+        if (latestSnapshot.isPlaying && !powerSave) {
+            startCoverSpin()
+        } else {
+            pauseCoverSpin()
+        }
+        queueHolder?.refreshTabs()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pauseCoverSpin()
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacksAndMessages(null)
-        discAnimator?.cancel()
-        discAnimator = null
+        coverSpinAnimator?.cancel()
+        coverSpinAnimator = null
         super.onDestroy()
     }
 
-    private fun detectRoundScreen(): Boolean {
-        if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return true
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (touchLocked) {
+            MsgUtil.showMsg(getString(R.string.audio_lock_unlock_hint))
+            return
+        }
+        if (pager.currentItem != PAGE_MAIN) {
+            pager.setCurrentItem(PAGE_MAIN, true)
+            return
+        }
+        super.onBackPressed()
     }
 
-    private fun initPages() {
-        val inflater = LayoutInflater.from(this)
-        val dm = resources.displayMetrics
-        val wDp = dm.widthPixels / dm.density
-        val hDp = dm.heightPixels / dm.density
-
-        // ---- 第 0 页：播放队列与虚拟合集层级 ----
-        queueView = inflater.inflate(R.layout.page_audio_queue, pager, false)
-        queueTitle = queueView.findViewById(R.id.audio_queue_title)
-        queueModePill = queueView.findViewById(R.id.audio_queue_mode_pill)
-        queueNestBar = queueView.findViewById(R.id.audio_queue_nest_bar)
-        queueList = queueView.findViewById(R.id.audio_queue_list)
-
-        if (isRoundScreen) {
-            val padV = ToolsUtil.dp2px(AudioUiSpec.roundListVerticalPaddingDp(hDp))
-            val padH = ToolsUtil.dp2px(AudioUiSpec.roundListHorizontalPaddingDp(wDp))
-            queueView.setPadding(padH, padV, padH, ToolsUtil.dp2px(8f))
-            queueList.setPadding(0, 0, 0, padV)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (touchLocked && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            return true
         }
-
-        queueAdapter = QueueAdapter(
-            onClick = { pos ->
-                AudioPlayerService.dispatchJumpTo(pos)
-                pager.setCurrentItem(PAGE_MAIN, true)
-            },
-            onLongClick = { pos, track -> showQueueItemMenu(pos, track) }
-        )
-        queueList.layoutManager = LinearLayoutManager(this)
-        queueList.adapter = queueAdapter
-
-        queueModePill.setOnClickListener {
-            AudioPlayerService.dispatchCycleMode()
-        }
-        queueNestBar.setOnClickListener {
-            val snap = AudioPlayerService.snapshot.value
-            if (snap.isInNestedLayer) {
-                AudioPlayerService.dispatchExitNested()
-            } else {
-                AudioPlayerService.dispatchEnterNested()
-            }
-        }
-
-        // ---- 第 1 页：主控台（圆屏 / 方屏双套独立布局） ----
-        if (isRoundScreen) {
-            mainView = inflater.inflate(R.layout.page_audio_main_round, pager, false)
-            bindRoundMain(wDp, hDp)
-        } else {
-            mainView = inflater.inflate(R.layout.page_audio_main_square, pager, false)
-            bindSquareMain(wDp, hDp)
-        }
-
-        // ---- 第 2 页：沉浸滚动歌词 ----
-        lyricsView = inflater.inflate(R.layout.page_audio_lyrics, pager, false)
-        lyricSourceTag = lyricsView.findViewById(R.id.audio_lyric_source_tag)
-        lyricBtnSearch = lyricsView.findViewById(R.id.audio_lyric_btn_search)
-        lyricBtnPlay = lyricsView.findViewById(R.id.audio_lyric_btn_play)
-        lyricList = lyricsView.findViewById(R.id.audio_lyric_list)
-        lyricEmptyBox = lyricsView.findViewById(R.id.audio_lyric_empty_box)
-        lyricEmptyText = lyricsView.findViewById(R.id.audio_lyric_empty_text)
-        lyricTryNetease = lyricsView.findViewById(R.id.audio_lyric_try_netease)
-
-        if (isRoundScreen) {
-            val padV = ToolsUtil.dp2px(AudioUiSpec.roundListVerticalPaddingDp(hDp))
-            val padH = ToolsUtil.dp2px(AudioUiSpec.roundListHorizontalPaddingDp(wDp))
-            lyricsView.setPadding(padH, padV, padH, ToolsUtil.dp2px(8f))
-            lyricList.setPadding(0, padV, 0, padV * 2)
-        } else {
-            val padV = ToolsUtil.dp2px(28f)
-            lyricList.setPadding(0, padV, 0, padV * 2)
-        }
-
-        lyricAdapter = LyricAdapter { line ->
-            AudioPlayerService.dispatchSeekTo(line.startMs)
-            showHud(AudioUiSpec.formatTime(line.startMs))
-        }
-        lyricList.layoutManager = LinearLayoutManager(this)
-        lyricList.adapter = lyricAdapter
-        lyricList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
-                    lyricUserScrollUntilElapsed = SystemClock.elapsedRealtime() + 3_500L
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    val v = AudioPlayerService.instance()?.adjustVolume(+10) ?: return super.dispatchKeyEvent(event)
+                    MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    val v = AudioPlayerService.instance()?.adjustVolume(-10) ?: return super.dispatchKeyEvent(event)
+                    MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
+                    return true
                 }
             }
-        })
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
-        lyricBtnPlay.setOnClickListener { AudioPlayerService.dispatchToggle() }
-        lyricBtnSearch.setOnClickListener { showLyricActionMenu() }
-        lyricTryNetease.setOnClickListener {
-            showHud(getString(R.string.audio_lyric_searching))
-            AudioPlayerService.dispatchReloadLyrics(forceNetease = true)
+    // ==================== 防误触锁屏 ====================
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupLockOverlay() {
+        // 长按 1 秒解锁，防止跑步/抬腕误触
+        lockOverlay.setOnLongClickListener {
+            setTouchLocked(false)
+            MsgUtil.showMsg(getString(R.string.audio_lock_unlocked))
+            true
+        }
+        lockOverlay.setOnClickListener {
+            MsgUtil.showMsg(getString(R.string.audio_lock_unlock_hint))
+        }
+        lockOverlay.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_MOVE) true else false
         }
     }
 
-    private fun bindRoundMain(wDp: Float, hDp: Float) {
-        roundArc = mainView.findViewById(R.id.audio_round_arc)
-        roundBadge = mainView.findViewById(R.id.audio_round_badge)
-        roundCover = mainView.findViewById(R.id.audio_round_cover)
-        roundLoading = mainView.findViewById(R.id.audio_round_loading)
-        roundTitle = mainView.findViewById(R.id.audio_round_title)
-        roundArtist = mainView.findViewById(R.id.audio_round_artist)
-        roundLyricPreview = mainView.findViewById(R.id.audio_round_lyric_preview)
-        roundBtnPlay = mainView.findViewById(R.id.audio_round_btn_play)
-        roundBtnPrev = mainView.findViewById(R.id.audio_round_btn_prev)
-        roundBtnNext = mainView.findViewById(R.id.audio_round_btn_next)
-        roundBtnMode = mainView.findViewById(R.id.audio_round_btn_mode)
-        roundBtnMore = mainView.findViewById(R.id.audio_round_btn_more)
-        roundTimeText = mainView.findViewById(R.id.audio_round_time_text)
-
-        // 动态按圆屏直径缩放唱片封面，防止任何尺寸挤出控键
-        val coverPx = ToolsUtil.dp2px(AudioUiSpec.roundCoverSizeDp(wDp, hDp))
-        roundCover?.layoutParams = roundCover?.layoutParams?.apply {
-            width = coverPx
-            height = coverPx
-        }
-
-        roundArc?.setOnSeekListener { fraction, finished ->
-            val dur = AudioPlayerService.snapshot.value.durationMs
-            val targetMs = (dur * fraction).toLong()
-            showHud("${AudioUiSpec.formatTime(targetMs)} / ${AudioUiSpec.formatTime(dur)}")
-            if (finished && dur > 0L) {
-                AudioPlayerService.dispatchSeekTo(targetMs)
-            }
-        }
-
-        roundCover?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
-        roundLyricPreview?.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
-        roundBtnPlay?.setOnClickListener { AudioPlayerService.dispatchToggle() }
-        roundBtnPrev?.setOnClickListener { AudioPlayerService.dispatchPrevious() }
-        roundBtnNext?.setOnClickListener { AudioPlayerService.dispatchNext() }
-        roundBtnMode?.setOnClickListener {
-            AudioPlayerService.dispatchCycleMode()
-            val mode = AudioPlayerService.snapshot.value.mode
-            showHud(modeLabel(mode))
-        }
-        roundBtnMore?.setOnClickListener { showToolsMenu() }
+    private fun setTouchLocked(locked: Boolean) {
+        touchLocked = locked
+        lockOverlay.visibility = if (locked) View.VISIBLE else View.GONE
+        pager.isUserInputEnabled = !locked
     }
 
-    private fun bindSquareMain(wDp: Float, hDp: Float) {
-        mainView.findViewById<ImageButton>(R.id.audio_sq_btn_back).setOnClickListener { finish() }
-        sqSource = mainView.findViewById(R.id.audio_sq_source)
-        sqBadge = mainView.findViewById(R.id.audio_sq_badge)
-        sqCover = mainView.findViewById(R.id.audio_sq_cover)
-        sqLoading = mainView.findViewById(R.id.audio_sq_loading)
-        sqTitle = mainView.findViewById(R.id.audio_sq_title)
-        sqArtist = mainView.findViewById(R.id.audio_sq_artist)
-        sqTag = mainView.findViewById(R.id.audio_sq_tag)
-        sqLyricPreview = mainView.findViewById(R.id.audio_sq_lyric_preview)
-        sqSeekBar = mainView.findViewById(R.id.audio_sq_seekbar)
-        sqTimeCur = mainView.findViewById(R.id.audio_sq_time_cur)
-        sqTimeTotal = mainView.findViewById(R.id.audio_sq_time_total)
-        sqBtnPlay = mainView.findViewById(R.id.audio_sq_btn_play)
-        sqBtnPrev = mainView.findViewById(R.id.audio_sq_btn_prev)
-        sqBtnNext = mainView.findViewById(R.id.audio_sq_btn_next)
-        sqBtnMode = mainView.findViewById(R.id.audio_sq_btn_mode)
-        sqBtnSleep = mainView.findViewById(R.id.audio_sq_btn_sleep)
-        sqBtnVideo = mainView.findViewById(R.id.audio_sq_btn_video)
-        sqBtnMore = mainView.findViewById(R.id.audio_sq_btn_more)
+    // ==================== 状态订阅 ====================
 
-        val coverPx = ToolsUtil.dp2px(AudioUiSpec.squareCoverSizeDp(wDp, hDp))
-        sqCover?.layoutParams = sqCover?.layoutParams?.apply {
-            width = coverPx
-            height = coverPx
-        }
-
-        sqCover?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
-        sqSource?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
-        sqLyricPreview?.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
-        sqBtnPlay?.setOnClickListener { AudioPlayerService.dispatchToggle() }
-        sqBtnPrev?.setOnClickListener { AudioPlayerService.dispatchPrevious() }
-        sqBtnNext?.setOnClickListener { AudioPlayerService.dispatchNext() }
-        sqBtnMode?.setOnClickListener {
-            AudioPlayerService.dispatchCycleMode()
-            showHud(modeLabel(AudioPlayerService.snapshot.value.mode))
-        }
-        sqBtnSleep?.setOnClickListener { showSleepTimerDialog() }
-        sqBtnVideo?.setOnClickListener { switchToVideoPlayer() }
-        sqBtnMore?.setOnClickListener { showToolsMenu() }
-
-        sqSeekBar?.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    val dur = AudioPlayerService.snapshot.value.durationMs
-                    val target = dur * progress / 1000L
-                    sqTimeCur?.text = AudioUiSpec.formatTime(target)
-                }
-            }
-
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {
-                sqSeeking = true
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                sqSeeking = false
-                val bar = seekBar ?: return
-                val dur = AudioPlayerService.snapshot.value.durationMs
-                if (dur > 0L) {
-                    AudioPlayerService.dispatchSeekTo(dur * bar.progress / 1000L)
-                }
-            }
-        })
-    }
-
-    private fun setupPager() {
-        val pages = listOf(queueView, mainView, lyricsView)
-        pager.offscreenPageLimit = 2
-        pager.adapter = object : PagerAdapter() {
-            override fun getCount(): Int = pages.size
-            override fun isViewFromObject(view: View, obj: Any): Boolean = view === obj
-            override fun instantiateItem(container: ViewGroup, position: Int): Any {
-                val v = pages[position]
-                if (v.parent != null) (v.parent as ViewGroup).removeView(v)
-                container.addView(v)
-                return v
-            }
-
-            override fun destroyItem(container: ViewGroup, position: Int, obj: Any) {
-                container.removeView(obj as View)
-            }
-        }
-        pager.setCurrentItem(PAGE_MAIN, false)
-        pager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageSelected(position: Int) {
-                if (position == PAGE_QUEUE) {
-                    val curIdx = AudioPlayerService.snapshot.value.currentIndex
-                    if (curIdx >= 0) queueList.scrollToPosition(curIdx)
-                } else if (position == PAGE_LYRICS && lastLyricActiveIndex >= 0) {
-                    scrollLyricToCenter(lastLyricActiveIndex)
-                }
-            }
-        })
-    }
-
-    private fun observeServiceState() {
+    private fun observeServiceFlows() {
         lifecycleScope.launch {
-            AudioPlayerService.snapshot.collectLatest { snap ->
-                renderSnapshot(snap)
-            }
-        }
-        lifecycleScope.launch {
-            AudioPlayerService.lyrics.collectLatest { lyricRes ->
-                renderLyricsResult(lyricRes)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    AudioPlayerService.snapshot.collectLatest { snap ->
+                        latestSnapshot = snap
+                        renderSnapshot(snap)
+                    }
+                }
+                launch {
+                    AudioPlayerService.lyrics.collectLatest { lyricRes ->
+                        latestLyrics = lyricRes
+                        renderLyrics(lyricRes)
+                    }
+                }
             }
         }
     }
 
     private fun renderSnapshot(snap: AudioPlaybackSnapshot) {
+        val main = mainHolder
         val track = snap.track
-        val title = track?.title?.ifEmpty { getString(R.string.pagename_audio_player) }
-            ?: getString(R.string.pagename_audio_player)
-        val artistLine = when {
-            !snap.errorMessage.isNullOrEmpty() -> snap.errorMessage
-            snap.statusText.isNotEmpty() -> snap.statusText
-            !track?.artist.isNullOrEmpty() -> track!!.artist
-            snap.sourceTitle.isNotEmpty() -> snap.sourceTitle
-            else -> ""
-        }
 
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val sleepShort = AudioSleepTimerPolicy.formatShort(snap.sleepTimer, nowElapsed)
-        val posBadge = buildString {
-            if (snap.layerSize > 0) append("${snap.currentIndex + 1}/${snap.layerSize}")
-            if (sleepShort.isNotEmpty()) {
-                if (isNotEmpty()) append(" · ")
-                append(sleepShort)
-            }
-        }
-        val playIconRes = if (snap.isPlaying) R.drawable.ic_player_v2_pause else R.drawable.ic_player_v2_play
+        if (main != null) {
+            main.title.text = track?.title?.ifEmpty { getString(R.string.audio_empty_queue) }
+                ?: getString(R.string.audio_empty_queue)
+            main.title.isSelected = true
 
-        // 1. 渲染主控台（圆屏 / 方屏）
-        if (isRoundScreen) {
-            roundTitle?.text = title
-            roundArtist?.text = artistLine
-            roundBadge?.text = posBadge
-            roundBadge?.visibility = if (posBadge.isEmpty()) View.GONE else View.VISIBLE
-            roundLoading?.visibility = if (snap.isPreparing || snap.isBuffering) View.VISIBLE else View.GONE
-            roundBtnPlay?.setImageResource(playIconRes)
-            roundArc?.setProgress(snap.positionMs, snap.durationMs, snap.bufferedPercent)
-            roundTimeText?.text = if (snap.durationMs > 0L) {
-                "${AudioUiSpec.formatTime(snap.positionMs)} / ${AudioUiSpec.formatTime(snap.durationMs)}"
-            } else {
-                AudioUiSpec.formatTime(snap.positionMs)
-            }
-            updateDiscRotation(snap.isPlaying)
-        } else {
-            sqSource?.text = snap.layerTitle.ifEmpty { getString(R.string.pagename_audio_player) }
-            sqBadge?.text = posBadge
-            sqBadge?.visibility = if (posBadge.isEmpty()) View.GONE else View.VISIBLE
-            sqTitle?.text = title
-            sqArtist?.text = artistLine
-            sqLoading?.visibility = if (snap.isPreparing || snap.isBuffering) View.VISIBLE else View.GONE
-            sqBtnPlay?.setImageResource(playIconRes)
-            sqTag?.text = buildSquareStatusTag(snap, sleepShort)
-            sqTag?.visibility = if (sqTag?.text.isNullOrEmpty()) View.GONE else View.VISIBLE
-            sqTimeTotal?.text = AudioUiSpec.formatTime(snap.durationMs)
-            if (!sqSeeking) {
-                sqTimeCur?.text = AudioUiSpec.formatTime(snap.positionMs)
-                val progress = if (snap.durationMs > 0L) {
-                    ((snap.positionMs * 1000L) / snap.durationMs).toInt().coerceIn(0, 1000)
-                } else 0
-                sqSeekBar?.progress = progress
-                sqSeekBar?.secondaryProgress = (snap.bufferedPercent * 10).coerceIn(0, 1000)
-            }
-        }
-
-        // 2. 封面与动态取色
-        if (track != null) {
-            val coverKey = "${track.stableKey()}|${track.cover}"
-            if (coverKey != loadedCoverKey) {
-                loadedCoverKey = coverKey
-                loadCoverAndTint(track)
-            }
-        }
-
-        // 3. 队列页与虚拟合集两层树
-        queueModePill.text = modeLabel(snap.mode)
-        queueTitle.text = if (snap.layerSize > 0) {
-            "${snap.layerTitle} (${snap.currentIndex + 1}/${snap.layerSize})"
-        } else {
-            snap.layerTitle.ifEmpty { getString(R.string.audio_queue_title_default) }
-        }
-        when {
-            snap.isInNestedLayer -> {
-                queueNestBar.visibility = View.VISIBLE
-                queueNestBar.text = getString(R.string.audio_exit_nested)
-            }
-            !track?.enterableLabel.isNullOrEmpty() -> {
-                queueNestBar.visibility = View.VISIBLE
-                queueNestBar.text = track!!.enterableLabel
-            }
-            else -> queueNestBar.visibility = View.GONE
-        }
-
-        if (snap.queueRevision != lastQueueRevision) {
-            lastQueueRevision = snap.queueRevision
-            queueAdapter.submit(
-                tracks = AudioPlayerService.currentLayerTracks(),
-                playingIdx = snap.currentIndex,
-                accentColor = currentAccentColor
-            )
-        } else {
-            queueAdapter.updateHighlight(snap.currentIndex, currentAccentColor)
-        }
-
-        // 4. 同步歌词高亮行
-        lyricBtnPlay.setImageResource(playIconRes)
-        syncLyricHighlight(snap.positionMs)
-    }
-
-    private fun buildSquareStatusTag(snap: AudioPlaybackSnapshot, sleepShort: String): String {
-        val parts = ArrayList<String>(3)
-        if (snap.track?.isLocal == true) {
-            parts.add(getString(R.string.audio_tag_local))
-        } else if (snap.playingFromCache) {
-            parts.add(getString(R.string.audio_tag_cached))
-        }
-        if (abs(snap.speed - 1.0f) > 0.02f) {
-            parts.add("${snap.speed}x")
-        }
-        if (sleepShort.isNotEmpty()) {
-            parts.add(getString(R.string.audio_tag_sleep, sleepShort))
-        }
-        return parts.joinToString(" · ")
-    }
-
-    private fun loadCoverAndTint(track: AudioTrack) {
-        val targetView = if (isRoundScreen) roundCover else sqCover
-        if (targetView == null) return
-        val cover = track.cover
-        val model: Any? = when {
-            cover.isEmpty() -> null
-            cover.startsWith("http", ignoreCase = true) -> GlideUtil.model(GlideUtil.url(cover))
-            File(cover).isFile -> File(cover)
-            else -> cover
-        }
-
-        val options = if (isRoundScreen) {
-            RequestOptions.bitmapTransform(CircleCrop())
-        } else {
-            RequestOptions.bitmapTransform(RoundedCorners(ToolsUtil.dp2px(8f)))
-        }
-
-        if (model == null) {
-            targetView.setImageDrawable(GlideUtil.placeholderDrawable(this, R.mipmap.placeholder))
-            applyAccentColor(AudioAmbientBackgroundView.DEFAULT_ACCENT)
-            return
-        }
-
-        Glide.with(this)
-            .load(model)
-            .apply(options)
-            .apply(GlideUtil.withPlaceholder(this, R.mipmap.placeholder))
-            .into(targetView)
-
-        // 异步提取封面主色（小尺寸采样 48×48，零卡顿）
-        Glide.with(this)
-            .asBitmap()
-            .load(model)
-            .override(48, 48)
-            .into(object : CustomTarget<Bitmap>() {
-                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                    CenterThreadPool.run {
-                        val pixels = IntArray(resource.width * resource.height)
-                        resource.getPixels(pixels, 0, resource.width, 0, 0, resource.width, resource.height)
-                        val color = CoverTintPolicy.fromPixels(pixels) ?: AudioAmbientBackgroundView.DEFAULT_ACCENT
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                applyAccentColor(color)
-                            }
-                        }
+            val subText = when {
+                !snap.errorMessage.isNullOrEmpty() -> snap.errorMessage
+                snap.statusText.isNotEmpty() -> snap.statusText
+                track == null -> getString(R.string.audio_empty_hint_tap_queue)
+                else -> buildString {
+                    if (track.artist.isNotEmpty()) append(track.artist)
+                    if (snap.playingFromCache) {
+                        if (isNotEmpty()) append(" · ")
+                        append(getString(R.string.audio_badge_cached))
+                    } else if (snap.sleepTimer.mode != SleepTimerMode.OFF) {
+                        if (isNotEmpty()) append(" · ")
+                        append(formatSleepShort(snap))
+                    } else if (snap.abLoop.stage != AbLoopStage.OFF) {
+                        if (isNotEmpty()) append(" · ")
+                        append(formatAbShort(snap))
                     }
+                    if (isEmpty()) append(snap.queueName.ifEmpty { snap.sourceTitle })
                 }
-
-                override fun onLoadCleared(placeholder: Drawable?) {}
-            })
-    }
-
-    private fun applyAccentColor(color: Int) {
-        currentAccentColor = color
-        ambientBg.setAccentColor(color, animate = true)
-        roundArc?.setAccentColor(color)
-        val playBg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color)
-        }
-        roundBtnPlay?.background = playBg
-        sqBtnPlay?.background = playBg
-        sqTag?.setTextColor(color)
-        queueNestBar.setTextColor(color)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            sqSeekBar?.progressTintList = ColorStateList.valueOf(color)
-            sqSeekBar?.thumbTintList = ColorStateList.valueOf(color)
-        } else {
-            sqSeekBar?.let { ViewCompat.setBackgroundTintList(it, null) }
-        }
-        queueAdapter.updateAccent(color)
-        lyricAdapter.updateAccent(color)
-    }
-
-    private fun updateDiscRotation(isPlaying: Boolean) {
-        val cover = roundCover ?: return
-        if (PowerSaveManager.isEnabled()) {
-            discAnimator?.cancel()
-            discAnimator = null
-            cover.rotation = 0f
-            return
-        }
-        if (isPlaying) {
-            val anim = discAnimator
-            if (anim == null) {
-                discAnimator = ObjectAnimator.ofFloat(cover, View.ROTATION, cover.rotation, cover.rotation + 360f).apply {
-                    duration = 22_000L
-                    repeatCount = ObjectAnimator.INFINITE
-                    interpolator = LinearInterpolator()
-                    start()
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT && anim.isPaused) {
-                anim.resume()
-            } else if (!anim.isRunning) {
-                anim.start()
             }
-        } else {
-            val anim = discAnimator ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                anim.pause()
+            main.subtitle.text = subText
+            main.sourceBadge?.text = snap.queueName.ifEmpty {
+                snap.sourceTitle.ifEmpty { getString(R.string.pagename_audio_player) }
+            }
+
+            main.pageIndicator.text = if (snap.layerSize > 0) {
+                "${snap.currentIndex + 1}/${snap.layerSize}"
             } else {
-                anim.cancel()
+                getString(R.string.audio_empty_short)
+            }
+
+            // 虚拟合集两层快捷微标
+            val nestText = when {
+                snap.isInNestedLayer -> getString(R.string.audio_exit_nested_short, snap.layerTitle)
+                track != null && track.enterableKind != AudioTrack.ENTERABLE_NONE && track.enterableLabel.isNotEmpty() ->
+                    track.enterableLabel
+                else -> ""
+            }
+            if (nestText.isNotEmpty()) {
+                main.btnNest.visibility = View.VISIBLE
+                main.btnNest.text = nestText
+            } else {
+                main.btnNest.visibility = View.GONE
+            }
+
+            // 播放/暂停图标与加载圈
+            val showLoading = snap.isPreparing || snap.isBuffering
+            main.loading.visibility = if (showLoading) View.VISIBLE else View.GONE
+            main.btnPlayIcon.visibility = if (showLoading) View.INVISIBLE else View.VISIBLE
+            main.btnPlayIcon.setImageResource(if (snap.isPlaying) R.drawable.ic_audio_pause else R.drawable.ic_audio_play)
+
+            // 需求 #7：切换播放顺序必须真实切换对应图标！
+            if (lastRenderedMode != snap.mode) {
+                lastRenderedMode = snap.mode
+                main.btnMode.setImageResource(modeIconRes(snap.mode))
+            }
+
+            // 点赞状态图标
+            main.btnLike.setImageResource(
+                if (snap.isLiked) R.drawable.ic_audio_heart_filled else R.drawable.ic_audio_heart_outline
+            )
+            main.btnLike.alpha = if (track != null && track.aid > 0L) 1f else 0.45f
+
+            // 睡眠定时图标激活态高亮
+            main.btnSleep.alpha = if (snap.sleepTimer.mode != SleepTimerMode.OFF) 1f else 0.72f
+
+            // 进度、缓冲与 A-B 复读黄色区间
+            val abRange = AudioAbLoopPolicy.fractionRange(snap.abLoop, snap.durationMs)
+            if (!draggingSeek) {
+                val frac = if (snap.durationMs > 0L) {
+                    (snap.positionMs.toFloat() / snap.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                val bufFrac = (snap.bufferedPercent / 100f).coerceIn(0f, 1f)
+                main.arcProgress?.let { arc ->
+                    arc.progress = frac
+                    arc.bufferedProgress = bufFrac
+                    arc.abRange = abRange
+                }
+                main.capsuleProgress?.let { cap ->
+                    cap.progress = frac
+                    cap.bufferedProgress = bufFrac
+                    cap.abRange = abRange
+                }
+                val posStr = AudioUiSpec.formatTime(snap.positionMs)
+                val durStr = AudioUiSpec.formatTime(snap.durationMs)
+                main.timeCombined?.text = "$posStr / $durStr"
+                main.timeCur?.text = posStr
+                main.timeDur?.text = durStr
+            }
+
+            // 封面图与柔焦流光背景
+            val coverUrl = track?.cover.orEmpty()
+            if (coverUrl != lastLoadedCoverUrl) {
+                lastLoadedCoverUrl = coverUrl
+                loadCoverAndBackdrop(main, coverUrl)
+            }
+
+            if (snap.isPlaying && !isPowerSaveEnabled() && isRoundMode) {
+                startCoverSpin()
+            } else {
+                pauseCoverSpin()
             }
         }
+
+        // 同步多队列页
+        queueHolder?.let { qh ->
+            if (snap.queueRevision != lastQueueRevision) {
+                lastQueueRevision = snap.queueRevision
+                qh.bind(snap)
+            } else {
+                qh.updateActiveRow(snap.currentIndex)
+            }
+        }
+
+        // 同步歌词延迟显示与高亮行（按偏移换算有效时间）
+        lyricHolder?.updateDelayDisplay(snap.lyricOffsetMs)
+        updateActiveLyricLine(snap.positionMs, snap.lyricOffsetMs)
     }
 
-    private fun renderLyricsResult(res: AudioLyricResult) {
-        lastLyricActiveIndex = -2
-        lyricSourceTag.text = when (res.source) {
-            LyricSource.LOCAL_SUBTITLE -> getString(R.string.audio_lyric_source_local)
-            LyricSource.BILI_SUBTITLE -> getString(R.string.audio_lyric_source_bili)
-            LyricSource.NETEASE -> getString(R.string.audio_lyric_source_netease)
+    private fun renderLyrics(result: AudioLyricResult) {
+        val lh = lyricHolder ?: return
+        lh.sourceLabel.text = when (result.source) {
+            LyricSource.LOCAL_SUBTITLE -> getString(R.string.audio_lyric_src_local)
+            LyricSource.BILI_SUBTITLE -> getString(R.string.audio_lyric_src_bili)
+            LyricSource.NETEASE -> getString(R.string.audio_lyric_src_netease)
+            LyricSource.NETEASE_MANUAL -> {
+                if (result.boundLabel.isNotEmpty()) {
+                    getString(R.string.audio_lyric_src_bound_named, result.boundLabel)
+                } else {
+                    getString(R.string.audio_lyric_src_bound)
+                }
+            }
             LyricSource.NONE -> getString(R.string.audio_lyric_title)
         }
-        lyricAdapter.submit(res.lines, currentAccentColor)
-
-        if (res.lines.isEmpty()) {
-            lyricEmptyBox.visibility = View.VISIBLE
-            lyricEmptyText.text = if (res.needsLoginHint) {
-                getString(R.string.audio_lyric_login_hint)
+        lh.adapter.submit(result.lines)
+        lastActiveLyricIndex = -1
+        if (result.lines.isEmpty()) {
+            lh.recycler.visibility = View.GONE
+            lh.emptyBox.visibility = View.VISIBLE
+            lh.emptyText.text = if (result.needsLoginHint) {
+                getString(R.string.audio_lyric_empty_login)
             } else {
                 getString(R.string.audio_lyric_empty)
             }
-            val previewHint = if (res.needsLoginHint) {
-                getString(R.string.audio_lyric_login_short)
-            } else {
-                getString(R.string.audio_lyric_tap_hint)
-            }
-            roundLyricPreview?.text = previewHint
-            sqLyricPreview?.text = previewHint
+            mainHolder?.lyricPreview?.visibility = View.GONE
         } else {
-            lyricEmptyBox.visibility = View.GONE
-            syncLyricHighlight(AudioPlayerService.snapshot.value.positionMs)
+            lh.recycler.visibility = View.VISIBLE
+            lh.emptyBox.visibility = View.GONE
+            updateActiveLyricLine(latestSnapshot.positionMs, latestSnapshot.lyricOffsetMs)
         }
     }
 
-    private fun syncLyricHighlight(positionMs: Long) {
-        val lines = AudioPlayerService.lyrics.value.lines
+    private fun updateActiveLyricLine(positionMs: Long, offsetMs: Long) {
+        val lines = latestLyrics.lines
         if (lines.isEmpty()) return
-        val idx = AudioLyricParser.findActiveIndex(lines, positionMs)
-        if (idx == lastLyricActiveIndex) return
-        lastLyricActiveIndex = idx
-        lyricAdapter.setActiveIndex(idx)
-
-        val previewText = if (idx in lines.indices) lines[idx].text else lines[0].text
-        roundLyricPreview?.text = previewText
-        sqLyricPreview?.text = previewText
-
-        if (idx >= 0 && pager.currentItem == PAGE_LYRICS && SystemClock.elapsedRealtime() > lyricUserScrollUntilElapsed) {
-            scrollLyricToCenter(idx)
+        val effectivePos = AudioLyricDelayCodec.effectivePositionMs(positionMs, offsetMs)
+        val idx = AudioLyricParser.findActiveIndex(lines, effectivePos)
+        if (idx == lastActiveLyricIndex) return
+        lastActiveLyricIndex = idx
+        val activeLine = lines.getOrNull(idx)
+        mainHolder?.lyricPreview?.let { tv ->
+            if (activeLine != null && activeLine.text.isNotEmpty()) {
+                tv.visibility = View.VISIBLE
+                tv.text = activeLine.text
+            } else {
+                tv.visibility = View.GONE
+            }
+        }
+        lyricHolder?.let { lh ->
+            lh.adapter.setActiveIndex(idx)
+            if (idx >= 0 && pager.currentItem == PAGE_LYRICS) {
+                val lm = lh.recycler.layoutManager as? LinearLayoutManager
+                val centerOffset = (lh.recycler.height * 0.36f).toInt().coerceAtLeast(16)
+                lm?.scrollToPositionWithOffset(idx, centerOffset)
+            }
         }
     }
 
-    private fun scrollLyricToCenter(index: Int) {
-        val lm = lyricList.layoutManager as? LinearLayoutManager ?: return
-        val offset = (lyricList.height / 3).coerceAtLeast(ToolsUtil.dp2px(32f))
-        lm.scrollToPositionWithOffset(index, offset)
+    private fun loadCoverAndBackdrop(main: MainPageHolder, url: String) {
+        val density = resources.displayMetrics.density
+        if (url.isEmpty()) {
+            main.cover.setImageDrawable(GlideUtil.placeholderDrawable(this, R.mipmap.placeholder))
+            main.ambientBg.setBackdropBitmap(null)
+            main.ambientBg.setAccentColor(Color.parseColor("#FF2A2044"))
+            return
+        }
+        val req = Glide.with(this)
+            .load(GlideUtil.url(url))
+            .apply(GlideUtil.withPlaceholder(this, R.mipmap.placeholder))
+        if (isRoundMode) {
+            req.transform(CircleCrop()).into(main.cover)
+        } else {
+            req.transform(RoundedCorners((10f * density).toInt())).into(main.cover)
+        }
+
+        // 异步取小图同时驱动柔焦底图与主色光晕（省电模式下仍跳过渲染）
+        Glide.with(this)
+            .asBitmap()
+            .load(GlideUtil.url(url))
+            .override(48, 48)
+            .into(object : CustomTarget<Bitmap>() {
+                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                    if (isFinishing || isDestroyed) return
+                    main.ambientBg.setBackdropBitmap(resource)
+                    val accent = extractAccentColor(resource)
+                    main.ambientBg.setAccentColor(accent)
+                    main.arcProgress?.accentColor = accent
+                    main.capsuleProgress?.accentColor = accent
+                }
+
+                override fun onLoadCleared(placeholder: Drawable?) = Unit
+            })
     }
 
-    // ==================== 表冠与物理按键交互 ====================
+    private fun extractAccentColor(bitmap: Bitmap): Int {
+        return try {
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var count = 0L
+            val stepX = (bitmap.width / 6).coerceAtLeast(1)
+            val stepY = (bitmap.height / 6).coerceAtLeast(1)
+            var y = 0
+            while (y < bitmap.height) {
+                var x = 0
+                while (x < bitmap.width) {
+                    val px = bitmap.getPixel(x, y)
+                    val r = Color.red(px)
+                    val g = Color.green(px)
+                    val b = Color.blue(px)
+                    if (r + g + b > 55) {
+                        rSum += r
+                        gSum += g
+                        bSum += b
+                        count++
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count == 0L) return Color.parseColor("#FFFB7299")
+            val r = ((rSum / count).toInt() + 45).coerceIn(95, 255)
+            val g = ((gSum / count).toInt() + 40).coerceIn(90, 245)
+            val b = ((bSum / count).toInt() + 50).coerceIn(105, 255)
+            Color.rgb(r, g, b)
+        } catch (_: Throwable) {
+            Color.parseColor("#FFFB7299")
+        }
+    }
 
-    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
-        // 停留在第 1 页（主控台）时，旋转表冠平滑调节软件音量；第 0 / 2 页交给 RotaryRecyclerView 滚列表
-        if (pager.currentItem == PAGE_MAIN && ev.action == MotionEvent.ACTION_SCROLL) {
-            val isRotary = RotaryEventPolicy.isRotaryEvent(ev.action, ev.source) ||
-                (ev.source and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE
-            if (isRotary) {
-                val ratio = RotaryEventPolicy.rawScrollRatio(
-                    ev.getAxisValue(MotionEvent.AXIS_SCROLL),
-                    ev.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                )
-                if (ratio != 0f) {
-                    val step = if (ratio > 0f) 5 else -5
-                    val cur = AudioPlayerService.snapshot.value.volumePercent
-                    val next = (cur + step).coerceIn(0, 100)
-                    AudioPlayerService.dispatchSetVolume(next)
-                    showHud(getString(R.string.audio_hud_volume, next))
-                    return true
+    private fun startCoverSpin() {
+        val cover = mainHolder?.cover ?: return
+        if (!isRoundMode) return
+        val anim = coverSpinAnimator ?: ObjectAnimator.ofFloat(cover, View.ROTATION, 0f, 360f).apply {
+            duration = 20_000L
+            repeatCount = ObjectAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            coverSpinAnimator = this
+        }
+        if (!anim.isStarted) {
+            anim.start()
+        } else if (anim.isPaused) {
+            anim.resume()
+        }
+    }
+
+    private fun pauseCoverSpin() {
+        val anim = coverSpinAnimator ?: return
+        if (anim.isRunning && !anim.isPaused) {
+            anim.pause()
+        }
+    }
+
+    // ==================== 需求 #1：手输歌名多选歌词并永久离线缓存 ====================
+
+    private fun openManualLyricSearchDialog() {
+        val track = latestSnapshot.track
+        if (track == null) {
+            MsgUtil.showMsg(getString(R.string.audio_empty_queue))
+            return
+        }
+        val suggested = AudioLyricParser.cleanTitleForSearch(track.title).ifEmpty { track.title }
+        TerminalDialog.input(
+            context = this,
+            title = getString(R.string.audio_lyric_manual_title),
+            hint = getString(R.string.audio_lyric_manual_hint),
+            initialText = suggested,
+            maxLength = 60,
+            confirmText = getString(R.string.audio_lyric_manual_confirm),
+            onConfirm = { query ->
+                val clean = query.trim()
+                if (clean.isEmpty()) {
+                    MsgUtil.showMsg(getString(R.string.audio_lyric_manual_hint))
+                } else {
+                    searchAndPickLyricCandidates(track, clean)
                 }
             }
-        }
-        return super.dispatchGenericMotionEvent(ev)
+        ).show()
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                AudioPlayerService.dispatchSeekDelta(-10_000L)
-                showHud("-10s")
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                AudioPlayerService.dispatchSeekDelta(10_000L)
-                showHud("+10s")
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                val next = (AudioPlayerService.snapshot.value.volumePercent + 10).coerceIn(0, 100)
-                AudioPlayerService.dispatchSetVolume(next)
-                showHud(getString(R.string.audio_hud_volume, next))
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                val next = (AudioPlayerService.snapshot.value.volumePercent - 10).coerceIn(0, 100)
-                AudioPlayerService.dispatchSetVolume(next)
-                showHud(getString(R.string.audio_hud_volume, next))
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
-                AudioPlayerService.dispatchToggle()
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                AudioPlayerService.dispatchNext()
-                return true
-            }
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                AudioPlayerService.dispatchPrevious()
-                return true
+    private fun searchAndPickLyricCandidates(track: AudioTrack, query: String) {
+        MsgUtil.showMsg(getString(R.string.audio_lyric_searching))
+        CenterThreadPool.run {
+            val candidates = AudioLyricProvider.searchNeteaseCandidates(query, track.durationSec, limit = 10)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (candidates.isEmpty()) {
+                    MsgUtil.showMsg(getString(R.string.audio_lyric_search_empty))
+                    return@runOnUiThread
+                }
+                val items = ArrayList<String>(candidates.size + 1)
+                for (c in candidates) items.add(c.displayTitle())
+                val hasBound = latestLyrics.source == LyricSource.NETEASE_MANUAL
+                if (hasBound) {
+                    items.add(getString(R.string.audio_lyric_clear_bound))
+                }
+                TerminalDialog.menu(
+                    context = this,
+                    title = getString(R.string.audio_lyric_pick_title, candidates.size),
+                    items = items
+                ) { which ->
+                    if (hasBound && which == candidates.size) {
+                        AudioLyricProvider.clearBoundLyric(this, track.stableKey())
+                        AudioPlayerService.dispatchReloadLyrics(forceNetease = false)
+                        MsgUtil.showMsg(getString(R.string.audio_lyric_bound_cleared))
+                        return@menu
+                    }
+                    val chosen = candidates.getOrNull(which) ?: return@menu
+                    MsgUtil.showMsg(getString(R.string.audio_lyric_binding))
+                    CenterThreadPool.run {
+                        val boundRes = AudioLyricProvider.bindNeteaseCandidate(this@AudioPlayerActivity, track, chosen)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            if (boundRes != null) {
+                                AudioPlayerService.dispatchApplyManualLyric(boundRes)
+                                MsgUtil.showMsg(getString(R.string.audio_lyric_bound_saved))
+                            } else {
+                                MsgUtil.showMsg(getString(R.string.audio_lyric_bind_empty))
+                            }
+                        }
+                    }
+                }.show()
             }
         }
-        return super.onKeyDown(keyCode, event)
     }
 
-    // ==================== 丰富工具弹窗（全走 TerminalDialog） ====================
+    // ==================== 需求 #2：字幕/歌词延迟精细调节（永久缓存） ====================
+
+    private fun openLyricDelayDialog() {
+        val current = AudioLyricDelayCodec.formatOffsetSeconds(latestSnapshot.lyricOffsetMs)
+        val options = listOf(
+            getString(R.string.audio_lyric_delay_opt_m1000),
+            getString(R.string.audio_lyric_delay_opt_m500),
+            getString(R.string.audio_lyric_delay_opt_m100),
+            getString(R.string.audio_lyric_delay_opt_reset),
+            getString(R.string.audio_lyric_delay_opt_p100),
+            getString(R.string.audio_lyric_delay_opt_p500),
+            getString(R.string.audio_lyric_delay_opt_p1000)
+        )
+        val deltas = longArrayOf(-1000L, -500L, -100L, 0L, 100L, 500L, 1000L)
+        TerminalDialog.menu(
+            context = this,
+            title = getString(R.string.audio_lyric_delay_dialog_title, current),
+            items = options
+        ) { which ->
+            val delta = deltas.getOrNull(which) ?: return@menu
+            if (delta == 0L) {
+                AudioPlayerService.dispatchResetLyricOffset()
+                MsgUtil.showMsg(getString(R.string.audio_lyric_delay_toast, "0.0s"))
+            } else {
+                AudioPlayerService.dispatchShiftLyricOffset(delta)
+                val next = AudioLyricDelayCodec.clamp(latestSnapshot.lyricOffsetMs + delta)
+                MsgUtil.showMsg(getString(R.string.audio_lyric_delay_toast, AudioLyricDelayCodec.formatOffsetSeconds(next)))
+            }
+        }.show()
+    }
+
+    // ==================== 需求 #6：多队列管理（新建 / 切换 / 重命名 / 删除） ====================
+
+    private fun openMultiQueueManagerDialog() {
+        val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
+        val activeSlot = AudioMultiQueueStore.getQueue(activeId) ?: AudioMultiQueueStore.getActiveQueue()
+        val items = listOf(
+            getString(R.string.audio_queue_action_create),
+            getString(R.string.audio_queue_action_rename),
+            getString(R.string.audio_queue_action_delete)
+        )
+        TerminalDialog.menu(
+            context = this,
+            title = activeSlot.name,
+            items = items,
+            danger = setOf(2)
+        ) { which ->
+            when (which) {
+                0 -> promptCreateQueue()
+                1 -> promptRenameQueue(activeSlot)
+                2 -> confirmDeleteQueue(activeSlot)
+            }
+        }.show()
+    }
+
+    private fun openQueueSlotMenu(slot: AudioQueueSlot) {
+        val items = listOf(
+            getString(R.string.audio_queue_action_switch),
+            getString(R.string.audio_queue_action_rename),
+            getString(R.string.audio_queue_action_delete)
+        )
+        TerminalDialog.menu(
+            context = this,
+            title = "${slot.name} (${slot.tracks.size})",
+            items = items,
+            danger = setOf(2)
+        ) { which ->
+            when (which) {
+                0 -> switchToQueueSlot(slot)
+                1 -> promptRenameQueue(slot)
+                2 -> confirmDeleteQueue(slot)
+            }
+        }.show()
+    }
+
+    private fun switchToQueueSlot(slot: AudioQueueSlot) {
+        val svc = AudioPlayerService.instance()
+        if (svc != null) {
+            AudioPlayerService.dispatchSwitchQueue(slot.id, autoPlay = slot.tracks.isNotEmpty())
+        } else if (slot.tracks.isNotEmpty()) {
+            AudioPlayerService.startQueue(
+                context = this,
+                tracks = slot.tracks,
+                startIndex = slot.currentIndex.coerceIn(0, slot.tracks.lastIndex),
+                source = slot.source,
+                tryResume = true,
+                initialMode = slot.mode,
+                openPlayerUi = false,
+                queueId = slot.id,
+                queueName = slot.name
+            )
+        } else {
+            AudioMultiQueueStore.setActiveQueueId(slot.id)
+            queueHolder?.refreshTabs()
+        }
+        MsgUtil.showMsg(getString(R.string.audio_queue_switched, slot.name))
+    }
+
+    private fun promptCreateQueue() {
+        TerminalDialog.input(
+            context = this,
+            title = getString(R.string.audio_queue_action_create),
+            hint = getString(R.string.audio_queue_name_hint),
+            maxLength = 20,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { name ->
+                val created = AudioMultiQueueStore.createQueue(name)
+                switchToQueueSlot(created)
+                queueHolder?.refreshTabs()
+            }
+        ).show()
+    }
+
+    private fun promptRenameQueue(slot: AudioQueueSlot) {
+        TerminalDialog.input(
+            context = this,
+            title = getString(R.string.audio_queue_action_rename),
+            hint = getString(R.string.audio_queue_name_hint),
+            initialText = slot.name,
+            maxLength = 20,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { newName ->
+                val svc = AudioPlayerService.instance()
+                val ok = if (svc != null) {
+                    svc.renameActiveOrTargetQueue(slot.id, newName)
+                } else {
+                    AudioMultiQueueStore.renameQueue(slot.id, newName)
+                }
+                if (ok) {
+                    queueHolder?.refreshTabs()
+                    MsgUtil.showMsg(getString(R.string.audio_queue_renamed))
+                }
+            }
+        ).show()
+    }
+
+    private fun confirmDeleteQueue(slot: AudioQueueSlot) {
+        TerminalDialog.confirm(
+            context = this,
+            title = getString(R.string.audio_queue_action_delete),
+            message = getString(R.string.audio_queue_delete_confirm, slot.name),
+            confirmText = getString(R.string.audio_queue_action_delete)
+        ) {
+            val svc = AudioPlayerService.instance()
+            if (svc != null) {
+                svc.deleteTargetQueue(slot.id)
+            } else {
+                AudioMultiQueueStore.deleteQueue(slot.id)
+            }
+            queueHolder?.refreshTabs()
+            MsgUtil.showMsg(getString(R.string.audio_queue_deleted))
+        }.show()
+    }
+
+    // ==================== 工具箱菜单（不含「切回视频」，需求 #8） ====================
 
     private fun showToolsMenu() {
-        val snap = AudioPlayerService.snapshot.value
+        val snap = latestSnapshot
         val track = snap.track
         val items = ArrayList<Pair<String, () -> Unit>>()
 
-        items.add(getString(R.string.audio_menu_sleep) to { showSleepTimerDialog() })
-        items.add(getString(R.string.audio_menu_speed, snap.speed) to { showSpeedDialog() })
-        items.add(getString(R.string.audio_menu_volume, snap.volumePercent) to { showVolumeDialog() })
-
-        if (track != null) {
-            items.add(getString(R.string.audio_menu_switch_video) to { switchToVideoPlayer() })
-            if (!track.isLocal && track.aid > 0L) {
-                items.add(getString(R.string.audio_menu_download_audio) to { downloadCurrentAudio(track) })
-                items.add(getString(R.string.audio_menu_favorite) to {
-                    val i = Intent(this, AddFavoriteActivity::class.java)
-                    i.putExtra("aid", track.aid)
-                    startActivity(i)
-                })
-                items.add(getString(R.string.audio_menu_detail) to {
-                    TerminalContext.getInstance().enterVideoDetailPage(this, track.aid, track.bvid, "video")
-                })
+        items.add(
+            getString(R.string.audio_tool_sleep_item, formatSleepShort(snap)) to { showSleepTimerDialog() }
+        )
+        items.add(
+            getString(R.string.audio_tool_speed_item, formatSpeed(snap.speed)) to { showSpeedDialog() }
+        )
+        items.add(
+            getString(R.string.audio_tool_eq_item, eqPresetLabel(snap.eqPreset)) to { showEqDialog() }
+        )
+        items.add(
+            getString(R.string.audio_tool_ab_item, formatAbShort(snap)) to {
+                val svc = AudioPlayerService.instance()
+                if (svc != null) {
+                    val next = svc.cycleAbLoop()
+                    MsgUtil.showMsg(formatAbToast(next))
+                }
             }
+        )
+        items.add(
+            getString(R.string.audio_tool_volume_item, snap.volumePercent) to { showVolumeDialog() }
+        )
+        if (track != null && track.aid > 0L) {
+            items.add(getString(R.string.audio_tool_favorite) to { openFavoritePicker(track) })
         }
-        items.add(getString(R.string.audio_menu_lyrics) to { showLyricActionMenu() })
-        items.add(getString(R.string.audio_menu_stop_service) to {
-            AudioPlayerService.dispatchStop()
-            finish()
-        })
+        if (track != null && !track.isLocal && track.aid > 0L) {
+            items.add(getString(R.string.audio_tool_download_audio) to { downloadCurrentAudioOnly(track) })
+        }
+        items.add(
+            getString(R.string.audio_tool_lock) to {
+                setTouchLocked(true)
+                MsgUtil.showMsg(getString(R.string.audio_lock_unlock_hint))
+            }
+        )
+        items.add(
+            getString(R.string.audio_tool_stop_service) to {
+                AudioPlayerService.dispatchStop()
+                finish()
+            }
+        )
 
+        val dangerIndex = items.lastIndex
         TerminalDialog.menu(
             context = this,
-            title = getString(R.string.audio_menu_title),
+            title = getString(R.string.audio_tools_title),
             items = items.map { it.first },
-            danger = setOf(items.lastIndex)
-        ) { which -> items.getOrNull(which)?.second?.invoke() }.show()
+            danger = setOf(dangerIndex)
+        ) { which ->
+            items.getOrNull(which)?.second?.invoke()
+        }.show()
     }
 
     private fun showSleepTimerDialog() {
-        val options = listOf(
+        val labels = listOf(
             getString(R.string.audio_sleep_off),
-            getString(R.string.audio_sleep_end_track),
+            getString(R.string.audio_sleep_end_of_track),
             getString(R.string.audio_sleep_minutes, 15),
             getString(R.string.audio_sleep_minutes, 30),
             getString(R.string.audio_sleep_minutes, 45),
             getString(R.string.audio_sleep_minutes, 60)
         )
-        val cur = AudioPlayerService.snapshot.value.sleepTimer
+        val cur = latestSnapshot.sleepTimer
+        val remainMin = ((cur.remainingMs(SystemClock.elapsedRealtime()) + 59_999L) / 60_000L).toInt()
         val checked = when (cur.mode) {
-            com.RobinNotBad.BiliClient.player.audio.SleepTimerMode.OFF -> 0
-            com.RobinNotBad.BiliClient.player.audio.SleepTimerMode.END_OF_TRACK -> 1
-            else -> 2
+            SleepTimerMode.OFF -> 0
+            SleepTimerMode.END_OF_TRACK -> 1
+            SleepTimerMode.COUNTDOWN -> when {
+                remainMin <= 15 -> 2
+                remainMin <= 30 -> 3
+                remainMin <= 45 -> 4
+                else -> 5
+            }
         }
         TerminalDialog.singleChoice(
             context = this,
-            title = getString(R.string.audio_menu_sleep),
-            items = options,
+            title = getString(R.string.audio_tool_sleep),
+            items = labels,
             checked = checked
-        ) { _, which ->
+        ) { sheet, idx ->
             val now = SystemClock.elapsedRealtime()
-            val state = when (which) {
+            val state = when (idx) {
                 0 -> AudioSleepTimerPolicy.off()
                 1 -> AudioSleepTimerPolicy.endOfTrack()
                 2 -> AudioSleepTimerPolicy.countdownMinutes(15, now)
                 3 -> AudioSleepTimerPolicy.countdownMinutes(30, now)
                 4 -> AudioSleepTimerPolicy.countdownMinutes(45, now)
-                else -> AudioSleepTimerPolicy.countdownMinutes(60, now)
+                5 -> AudioSleepTimerPolicy.countdownMinutes(60, now)
+                else -> AudioSleepTimerPolicy.off()
             }
             AudioPlayerService.dispatchSetSleepTimer(state)
-            showHud(options[which])
+            MsgUtil.showMsg(labels[idx])
+            sheet.dialog.dismiss()
         }.show()
     }
 
     private fun showSpeedDialog() {
         val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-        val labels = speeds.map { "${it}x" }
-        val cur = AudioPlayerService.snapshot.value.speed
-        val checked = speeds.indices.minByOrNull { abs(speeds[it] - cur) } ?: 2
+        val labels = speeds.map { "${formatSpeed(it)}x" }
+        val checked = speeds.indexOfFirst { kotlin.math.abs(it - latestSnapshot.speed) < 0.05f }.coerceAtLeast(2)
         TerminalDialog.singleChoice(
             context = this,
-            title = getString(R.string.audio_speed_title),
+            title = getString(R.string.audio_tool_speed),
             items = labels,
             checked = checked
-        ) { _, which ->
-            AudioPlayerService.dispatchSetSpeed(speeds[which])
-            showHud(labels[which])
+        ) { sheet, idx ->
+            AudioPlayerService.dispatchSetSpeed(speeds[idx])
+            sheet.dialog.dismiss()
+        }.show()
+    }
+
+    private fun showEqDialog() {
+        val presets = AudioEqPreset.entries
+        val labels = presets.map { eqPresetLabel(it) }
+        val checked = presets.indexOf(latestSnapshot.eqPreset).coerceAtLeast(0)
+        TerminalDialog.singleChoice(
+            context = this,
+            title = getString(R.string.audio_tool_eq),
+            items = labels,
+            checked = checked
+        ) { sheet, idx ->
+            AudioPlayerService.dispatchSetEqPreset(presets[idx])
+            MsgUtil.showMsg(getString(R.string.audio_tool_eq_item, labels[idx]))
+            sheet.dialog.dismiss()
         }.show()
     }
 
     private fun showVolumeDialog() {
-        val levels = intArrayOf(0, 20, 40, 60, 80, 100)
+        val levels = intArrayOf(30, 50, 75, 100, 125, 150)
         val labels = levels.map { "$it%" }
-        val cur = AudioPlayerService.snapshot.value.volumePercent
-        val checked = levels.indices.minByOrNull { abs(levels[it] - cur) } ?: 5
+        val checked = levels.indices.minByOrNull { kotlin.math.abs(levels[it] - latestSnapshot.volumePercent) } ?: 3
         TerminalDialog.singleChoice(
             context = this,
-            title = getString(R.string.audio_volume_title),
+            title = getString(R.string.audio_tool_volume),
             items = labels,
             checked = checked
-        ) { _, which ->
-            AudioPlayerService.dispatchSetVolume(levels[which])
-            showHud(getString(R.string.audio_hud_volume, levels[which]))
+        ) { sheet, idx ->
+            AudioPlayerService.dispatchSetVolume(levels[idx])
+            sheet.dialog.dismiss()
         }.show()
     }
 
-    private fun showLyricActionMenu() {
-        val items = listOf(
-            getString(R.string.audio_lyric_reload_bili),
-            getString(R.string.audio_lyric_try_netease)
-        )
-        TerminalDialog.menu(this, getString(R.string.audio_lyric_title), items) { which ->
-            showHud(getString(R.string.audio_lyric_searching))
-            AudioPlayerService.dispatchReloadLyrics(forceNetease = which == 1)
-        }.show()
-    }
-
-    private fun showQueueItemMenu(position: Int, track: AudioTrack) {
-        val curIdx = AudioPlayerService.snapshot.value.currentIndex
-        val ops = ArrayList<Pair<String, () -> Unit>>()
-        if (position != curIdx) {
-            ops.add(getString(R.string.audio_queue_play_next) to {
-                AudioPlayerService.dispatchEnqueueNext(track)
-                MsgUtil.showMsg(getString(R.string.audio_queue_added_next))
-            })
-        }
-        if (!track.isLocal && track.aid > 0L) {
-            ops.add(getString(R.string.audio_menu_detail) to {
-                TerminalContext.getInstance().enterVideoDetailPage(this, track.aid, track.bvid, "video")
-            })
-        }
-        var dangerSet = emptySet<Int>()
-        if (position != curIdx) {
-            dangerSet = setOf(ops.size)
-            ops.add(getString(R.string.audio_queue_remove) to {
-                AudioPlayerService.dispatchRemoveAt(position)
-            })
-        }
-        if (ops.isEmpty()) return
-        TerminalDialog.menu(this, track.title, ops.map { it.first }, danger = dangerSet) { which ->
-            ops.getOrNull(which)?.second?.invoke()
-        }.show()
-    }
-
-    /** 一键切回视频播放页观看画面（带当前精确进度 ms，并自动暂停后台听歌防叠音）。 */
-    private fun switchToVideoPlayer() {
-        val snap = AudioPlayerService.snapshot.value
-        val track = snap.track ?: return
-        val posMs = snap.positionMs
-        AudioPlayerService.pauseIfPlaying()
-
-        if (track.isLocal) {
-            val data = PlayerData(PlayerData.TYPE_LOCAL)
-            data.title = track.title
-            data.videoUrl = track.localAudioPath
-            data.progress = (posMs / 1000L).toInt()
-            try {
-                startActivity(PlayerApi.jumpToPlayer(data))
-            } catch (e: Exception) {
-                MsgUtil.err(e)
-            }
+    private fun openFavoritePicker(track: AudioTrack) {
+        if (SharedPreferencesUtil.getLong("mid", 0L) <= 0L) {
+            MsgUtil.showMsg(getString(R.string.audio_like_need_login))
             return
         }
-
-        if (track.aid <= 0L) return
-        CenterThreadPool.run {
-            try {
-                val info = VideoInfoApi.getVideoInfo(track.aid)
-                if (info == null || info.cids.isEmpty()) {
-                    runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_err_video_info)) }
-                    return@run
-                }
-                val pageIdx = info.cids.indexOf(track.cid).coerceAtLeast(0)
-                val data = info.toPlayerData(pageIdx)
-                data.progress = (posMs / 1000L).toInt()
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        PlayerApi.startGettingUrl(data)
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
-            }
-        }
+        val intent = Intent(this, AddFavoriteActivity::class.java)
+            .putExtra("aid", track.aid)
+            .putExtra("bvid", track.bvid)
+        startActivity(intent)
     }
 
-    /** 一键把当前正在听的在线音频永久下载到本地缓存。 */
-    private fun downloadCurrentAudio(track: AudioTrack) {
+    private fun downloadCurrentAudioOnly(track: AudioTrack) {
+        if (FileUtil.resolveVideoDownloadDir(this) == null) {
+            MsgUtil.showMsg(getString(R.string.fav_port_download_dir_failed))
+            return
+        }
         MsgUtil.showMsg(getString(R.string.audio_download_starting))
         CenterThreadPool.run {
             try {
                 val info = VideoInfoApi.getVideoInfo(track.aid)
-                if (info == null || info.cids.isEmpty()) {
+                if (info == null) {
                     runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_err_video_info)) }
                     return@run
                 }
-                val pageIdx = info.cids.indexOf(track.cid).coerceAtLeast(0)
+                val pageIdx = info.cids.indexOfFirst { it == track.cid }.coerceAtLeast(0)
                 val pd = info.toPlayerData(pageIdx)
+                PlayerApi.getVideo(pd, true)
                 PlayerApi.getVideoDash(pd)
                 val audioUrl = pd.audioUrl
-                if (audioUrl.isNullOrBlank()) {
+                val qn = pd.qnValueList?.firstOrNull() ?: 16
+                if (audioUrl.isNullOrEmpty()) {
                     runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_err_no_stream)) }
                     return@run
                 }
-                PlayerApi.startDownloadingAudioOnly(info, pageIdx, pd.qn, audioUrl)
-                runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_download_enqueued)) }
-            } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
+                PlayerApi.startDownloadingAudioOnly(info, pageIdx, qn, audioUrl)
+                runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_download_queued)) }
+            } catch (t: Throwable) {
+                runOnUiThread { MsgUtil.showMsg(t.message ?: getString(R.string.audio_err_no_stream)) }
             }
         }
+    }
+
+    // ==================== 文本与图标辅助 ====================
+
+    private fun modeIconRes(mode: PlayQueueMode): Int = when (mode) {
+        PlayQueueMode.SEQUENTIAL -> R.drawable.ic_audio_mode_sequential
+        PlayQueueMode.REVERSE -> R.drawable.ic_audio_mode_reverse
+        PlayQueueMode.SHUFFLE -> R.drawable.ic_audio_mode_shuffle
+        PlayQueueMode.REPEAT_ONE -> R.drawable.ic_audio_mode_repeat_one
     }
 
     private fun modeLabel(mode: PlayQueueMode): String = when (mode) {
@@ -993,147 +937,533 @@ class AudioPlayerActivity : BaseActivity() {
         PlayQueueMode.REPEAT_ONE -> getString(R.string.audio_mode_repeat_one)
     }
 
-    private fun showHud(text: String) {
-        hudToast.text = text
-        hudToast.visibility = View.VISIBLE
-        uiHandler.removeCallbacks(hideHudRunnable)
-        uiHandler.postDelayed(hideHudRunnable, 1400L)
+    private fun eqPresetLabel(preset: AudioEqPreset): String = when (preset) {
+        AudioEqPreset.ORIGINAL -> getString(R.string.audio_eq_original)
+        AudioEqPreset.BASS_BOOST -> getString(R.string.audio_eq_bass)
+        AudioEqPreset.VOCAL_CLEAR -> getString(R.string.audio_eq_vocal)
+        AudioEqPreset.NIGHT_SOFT -> getString(R.string.audio_eq_night)
     }
 
-    // ==================== 适配器 ====================
+    private fun formatSleepShort(snap: AudioPlaybackSnapshot): String = when (snap.sleepTimer.mode) {
+        SleepTimerMode.OFF -> getString(R.string.audio_sleep_off)
+        SleepTimerMode.END_OF_TRACK -> getString(R.string.audio_sleep_end_of_track)
+        SleepTimerMode.COUNTDOWN -> {
+            val min = ((snap.sleepTimer.remainingMs(SystemClock.elapsedRealtime()) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+            getString(R.string.audio_sleep_remain_min, min)
+        }
+    }
 
-    private inner class QueueAdapter(
-        private val onClick: (Int) -> Unit,
-        private val onLongClick: (Int, AudioTrack) -> Unit
-    ) : RecyclerView.Adapter<QueueAdapter.VH>() {
+    private fun formatAbShort(snap: AudioPlaybackSnapshot): String = when (snap.abLoop.stage) {
+        AbLoopStage.OFF -> getString(R.string.audio_ab_off)
+        AbLoopStage.POINT_A -> getString(R.string.audio_ab_point_a, AudioUiSpec.formatTime(snap.abLoop.pointAMs))
+        AbLoopStage.ACTIVE -> getString(
+            R.string.audio_ab_active,
+            AudioUiSpec.formatTime(snap.abLoop.pointAMs),
+            AudioUiSpec.formatTime(snap.abLoop.pointBMs)
+        )
+    }
 
+    private fun formatAbToast(state: com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState): String = when (state.stage) {
+        AbLoopStage.OFF -> getString(R.string.audio_ab_toast_off)
+        AbLoopStage.POINT_A -> getString(R.string.audio_ab_toast_a, AudioUiSpec.formatTime(state.pointAMs))
+        AbLoopStage.ACTIVE -> getString(
+            R.string.audio_ab_toast_active,
+            AudioUiSpec.formatTime(state.pointAMs),
+            AudioUiSpec.formatTime(state.pointBMs)
+        )
+    }
+
+    private fun formatSpeed(speed: Float): String =
+        if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0" else String.format("%.2f", speed).trimEnd('0')
+
+    // ==================== ViewPager2 三屏适配 ====================
+
+    private inner class PagerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount(): Int = 3
+        override fun getItemViewType(position: Int): Int = position
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return when (viewType) {
+                PAGE_QUEUE -> {
+                    val v = inflater.inflate(R.layout.page_audio_queue, parent, false)
+                    QueuePageHolder(v).also { queueHolder = it }
+                }
+                PAGE_MAIN -> {
+                    val layoutRes = if (isRoundMode) R.layout.page_audio_main_round else R.layout.page_audio_main_square
+                    val v = inflater.inflate(layoutRes, parent, false)
+                    MainPageHolder(v).also { mainHolder = it }
+                }
+                else -> {
+                    val v = inflater.inflate(R.layout.page_audio_lyrics, parent, false)
+                    LyricPageHolder(v).also { lyricHolder = it }
+                }
+            }
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (holder) {
+                is MainPageHolder -> {
+                    lastLoadedCoverUrl = ""
+                    lastRenderedMode = null
+                    renderSnapshot(latestSnapshot)
+                }
+                is QueuePageHolder -> holder.bind(latestSnapshot)
+                is LyricPageHolder -> {
+                    holder.updateDelayDisplay(latestSnapshot.lyricOffsetMs)
+                    renderLyrics(latestLyrics)
+                }
+            }
+        }
+    }
+
+    // ==================== Page 1：手表主控台 ====================
+
+    private inner class MainPageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val ambientBg: AudioAmbientBackgroundView = view.findViewById(R.id.audio_bg)
+        val arcProgress: AudioArcProgressView? = view.findViewById(R.id.audio_arc_progress)
+        val capsuleProgress: AudioCapsuleProgressView? = view.findViewById(R.id.audio_capsule_progress)
+        val cover: ImageView = view.findViewById(R.id.audio_cover)
+        val title: TextView = view.findViewById(R.id.audio_title)
+        val subtitle: TextView = view.findViewById(R.id.audio_subtitle)
+        val sourceBadge: TextView? = view.findViewById(R.id.audio_source_badge)
+        val pageIndicator: TextView = view.findViewById(R.id.audio_page_indicator)
+        val lyricPreview: TextView = view.findViewById(R.id.audio_lyric_preview)
+        val btnNest: TextView = view.findViewById(R.id.audio_btn_nest)
+        val btnPrev: ImageButton = view.findViewById(R.id.audio_btn_prev)
+        val playContainer: View = view.findViewById(R.id.audio_play_container)
+        val btnPlayIcon: ImageView = view.findViewById(R.id.audio_btn_play)
+        val loading: ProgressBar = view.findViewById(R.id.audio_loading)
+        val btnNext: ImageButton = view.findViewById(R.id.audio_btn_next)
+        val btnMode: ImageButton = view.findViewById(R.id.audio_btn_mode)
+        val btnLike: ImageButton = view.findViewById(R.id.audio_btn_like)
+        val btnSleep: ImageButton = view.findViewById(R.id.audio_btn_sleep)
+        val btnMore: ImageButton = view.findViewById(R.id.audio_btn_more)
+        val timeCombined: TextView? = view.findViewById(R.id.audio_time)
+        val timeCur: TextView? = view.findViewById(R.id.audio_time_cur)
+        val timeDur: TextView? = view.findViewById(R.id.audio_time_dur)
+
+        init {
+            ambientBg.setPowerSaveMode(isPowerSaveEnabled())
+            adaptDimensionsForWatchScreen(view)
+
+            playContainer.setOnClickListener {
+                if (latestSnapshot.track == null) {
+                    pager.setCurrentItem(PAGE_QUEUE, true)
+                } else {
+                    AudioPlayerService.dispatchToggle()
+                }
+            }
+            btnPrev.setOnClickListener { AudioPlayerService.dispatchPrevious() }
+            btnNext.setOnClickListener { AudioPlayerService.dispatchNext() }
+            btnPrev.setOnLongClickListener {
+                AudioPlayerService.dispatchSeekDelta(-15_000L)
+                MsgUtil.showMsg(getString(R.string.audio_seek_back_15s))
+                true
+            }
+            btnNext.setOnLongClickListener {
+                AudioPlayerService.dispatchSeekDelta(+15_000L)
+                MsgUtil.showMsg(getString(R.string.audio_seek_fwd_15s))
+                true
+            }
+
+            // 需求 #7：切模式并立即切换图标 + 弹出提示
+            btnMode.setOnClickListener {
+                val svc = AudioPlayerService.instance()
+                if (svc != null) {
+                    val next = svc.cycleMode()
+                    lastRenderedMode = next
+                    btnMode.setImageResource(modeIconRes(next))
+                    MsgUtil.showMsg(modeLabel(next))
+                }
+            }
+
+            btnLike.setOnClickListener {
+                val svc = AudioPlayerService.instance() ?: return@setOnClickListener
+                svc.toggleLikeCurrentTrack { _, msg ->
+                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(msg)
+                }
+            }
+
+            btnSleep.setOnClickListener { showSleepTimerDialog() }
+            btnMore.setOnClickListener { showToolsMenu() }
+
+            lyricPreview.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
+            sourceBadge?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
+            subtitle.setOnClickListener {
+                if (latestSnapshot.track == null) pager.setCurrentItem(PAGE_QUEUE, true)
+            }
+
+            btnNest.setOnClickListener {
+                if (latestSnapshot.isInNestedLayer) {
+                    AudioPlayerService.dispatchExitNested()
+                } else {
+                    AudioPlayerService.dispatchEnterNested()
+                }
+            }
+
+            // 圆屏 112° 表圈进度弧拖拽
+            arcProgress?.onSeekPreview = { frac ->
+                draggingSeek = true
+                val target = (latestSnapshot.durationMs * frac).toLong()
+                timeCombined?.text = "${AudioUiSpec.formatTime(target)} / ${AudioUiSpec.formatTime(latestSnapshot.durationMs)}"
+            }
+            arcProgress?.onSeekCommit = { frac ->
+                draggingSeek = false
+                val target = (latestSnapshot.durationMs * frac).toLong()
+                AudioPlayerService.dispatchSeekTo(target)
+            }
+
+            // 方屏胶囊进度条拖拽
+            capsuleProgress?.onSeekPreview = { frac ->
+                draggingSeek = true
+                val target = (latestSnapshot.durationMs * frac).toLong()
+                timeCur?.text = AudioUiSpec.formatTime(target)
+            }
+            capsuleProgress?.onSeekCommit = { frac ->
+                draggingSeek = false
+                val target = (latestSnapshot.durationMs * frac).toLong()
+                AudioPlayerService.dispatchSeekTo(target)
+            }
+        }
+
+        private fun adaptDimensionsForWatchScreen(root: View) {
+            val dm = resources.displayMetrics
+            val widthDp = dm.widthPixels / dm.density
+            val heightDp = dm.heightPixels / dm.density
+            val minDp = min(widthDp, heightDp)
+            if (isRoundMode && minDp < 210f) {
+                // 超小圆屏（如 196dp 表盘）等比收紧圆钮尺寸，确保 100% 零重叠
+                val playPx = (48f * dm.density).toInt()
+                playContainer.layoutParams = playContainer.layoutParams.apply {
+                    width = playPx
+                    height = playPx
+                }
+                val subBtnPx = (26f * dm.density).toInt()
+                for (b in listOf(btnMode, btnLike, btnSleep, btnMore)) {
+                    b.layoutParams = b.layoutParams.apply {
+                        width = subBtnPx
+                        height = subBtnPx
+                    }
+                }
+            } else if (!isRoundMode) {
+                val coverDp = AudioUiSpec.squareCoverSizeDp(widthDp, heightDp)
+                val px = (coverDp * dm.density).toInt().coerceAtMost((56f * dm.density).toInt())
+                cover.layoutParams = cover.layoutParams.apply {
+                    width = px
+                    height = px
+                }
+            }
+        }
+    }
+
+    // ==================== Page 0：多队列 + 虚拟合集 ====================
+
+    private inner class QueuePageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val header: TextView = view.findViewById(R.id.audio_queue_header)
+        val manageBtn: TextView = view.findViewById(R.id.audio_queue_manage_btn)
+        val tabsContainer: LinearLayout = view.findViewById(R.id.audio_queue_tabs_container)
+        val nestBtn: TextView = view.findViewById(R.id.audio_queue_nest_btn)
+        val recycler: RotaryRecyclerView = view.findViewById(R.id.audio_queue_recycler)
+        val emptyView: TextView = view.findViewById(R.id.audio_queue_empty)
+        val adapter = QueueListAdapter()
+
+        init {
+            recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
+            recycler.adapter = adapter
+            if (isRoundMode) {
+                val dm = resources.displayMetrics
+                val vPad = (AudioUiSpec.roundListVerticalPaddingDp(dm.heightPixels / dm.density) * dm.density).toInt()
+                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(dm.widthPixels / dm.density) * dm.density).toInt()
+                view.setPadding(hPad, vPad, hPad, vPad)
+            }
+            manageBtn.setOnClickListener { openMultiQueueManagerDialog() }
+            nestBtn.setOnClickListener {
+                if (latestSnapshot.isInNestedLayer) {
+                    AudioPlayerService.dispatchExitNested()
+                } else {
+                    AudioPlayerService.dispatchEnterNested()
+                }
+            }
+        }
+
+        fun refreshTabs() {
+            val queues = AudioMultiQueueStore.listQueues()
+            val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
+            val density = resources.displayMetrics.density
+            tabsContainer.removeAllViews()
+            for (slot in queues) {
+                val selected = slot.id == activeId
+                val chip = TextView(this@AudioPlayerActivity).apply {
+                    text = "${slot.name}(${slot.tracks.size})"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(if (selected) Color.WHITE else Color.argb(200, 255, 255, 255))
+                    setBackgroundResource(if (selected) R.drawable.bg_audio_queue_tab_active else R.drawable.bg_audio_queue_tab_idle)
+                    val ph = (9f * density).toInt()
+                    val pv = (4f * density).toInt()
+                    setPadding(ph, pv, ph, pv)
+                    maxLines = 1
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginEnd = (5f * density).toInt()
+                    }
+                    setOnClickListener {
+                        if (slot.id != activeId) switchToQueueSlot(slot)
+                    }
+                    setOnLongClickListener {
+                        openQueueSlotMenu(slot)
+                        true
+                    }
+                }
+                tabsContainer.addView(chip)
+            }
+            // 末尾加一枚快捷「+」胶囊，随时新建队列
+            val addChip = TextView(this@AudioPlayerActivity).apply {
+                text = "+"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(Color.WHITE)
+                setBackgroundResource(R.drawable.bg_audio_queue_tab_idle)
+                val ph = (9f * density).toInt()
+                val pv = (3.5f * density).toInt()
+                setPadding(ph, pv, ph, pv)
+                setOnClickListener { promptCreateQueue() }
+            }
+            tabsContainer.addView(addChip)
+        }
+
+        fun bind(snap: AudioPlaybackSnapshot) {
+            refreshTabs()
+            val tracks = AudioPlayerService.currentLayerTracks()
+            val displayTracks = if (tracks.isNotEmpty()) {
+                tracks
+            } else {
+                AudioMultiQueueStore.getQueue(snap.queueId)?.tracks ?: AudioMultiQueueStore.getActiveQueue().tracks
+            }
+            val title = snap.layerTitle.ifEmpty {
+                snap.queueName.ifEmpty { getString(R.string.audio_queue_title) }
+            }
+            header.text = "$title (${displayTracks.size})"
+
+            val cur = snap.track
+            when {
+                snap.isInNestedLayer -> {
+                    nestBtn.visibility = View.VISIBLE
+                    nestBtn.text = getString(R.string.audio_exit_nested_bar, snap.sourceTitle)
+                }
+                cur != null && cur.enterableKind != AudioTrack.ENTERABLE_NONE && cur.enterableLabel.isNotEmpty() -> {
+                    nestBtn.visibility = View.VISIBLE
+                    nestBtn.text = cur.enterableLabel
+                }
+                else -> nestBtn.visibility = View.GONE
+            }
+
+            if (displayTracks.isEmpty()) {
+                recycler.visibility = View.GONE
+                emptyView.visibility = View.VISIBLE
+            } else {
+                recycler.visibility = View.VISIBLE
+                emptyView.visibility = View.GONE
+            }
+            adapter.submit(displayTracks, snap.currentIndex)
+        }
+
+        fun updateActiveRow(index: Int) {
+            adapter.setActiveIndex(index)
+        }
+    }
+
+    private inner class QueueListAdapter : RecyclerView.Adapter<QueueListAdapter.RowHolder>() {
         private var items: List<AudioTrack> = emptyList()
-        private var playingIndex: Int = -1
-        private var accentColor: Int = AudioAmbientBackgroundView.DEFAULT_ACCENT
+        private var activeIdx: Int = -1
 
-        fun submit(tracks: List<AudioTrack>, playingIdx: Int, accentColor: Int) {
-            this.items = tracks
-            this.playingIndex = playingIdx
-            this.accentColor = accentColor
+        fun submit(newItems: List<AudioTrack>, activeIndex: Int) {
+            items = newItems
+            activeIdx = activeIndex
             notifyDataSetChanged()
         }
 
-        fun updateHighlight(playingIdx: Int, accentColor: Int) {
-            if (this.playingIndex == playingIdx && this.accentColor == accentColor) return
-            val old = this.playingIndex
-            this.playingIndex = playingIdx
-            this.accentColor = accentColor
+        fun setActiveIndex(index: Int) {
+            if (activeIdx == index) return
+            val old = activeIdx
+            activeIdx = index
             if (old in items.indices) notifyItemChanged(old)
-            if (playingIdx in items.indices) notifyItemChanged(playingIdx)
-        }
-
-        fun updateAccent(accentColor: Int) {
-            if (this.accentColor == accentColor) return
-            this.accentColor = accentColor
-            if (playingIndex in items.indices) notifyItemChanged(playingIndex)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_audio_queue, parent, false)
-            return VH(v)
+            if (activeIdx in items.indices) notifyItemChanged(activeIdx)
         }
 
         override fun getItemCount(): Int = items.size
 
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val track = items[position]
-            val active = position == playingIndex
-            holder.index.text = (position + 1).toString()
-            holder.index.visibility = if (active) View.GONE else View.VISIBLE
-            holder.playingIcon.visibility = if (active) View.VISIBLE else View.GONE
-            holder.title.text = track.title
-            holder.title.setTextColor(if (active) accentColor else 0xFFFFFFFF.toInt())
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowHolder {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_audio_queue, parent, false)
+            return RowHolder(v)
+        }
 
-            val cached = track.isLocal || AudioPrefetchManager.isCached(this@AudioPlayerActivity, track)
-            val subParts = ArrayList<String>(2)
-            if (track.artist.isNotEmpty()) subParts.add(track.artist)
-            if (track.isLocal) {
-                subParts.add(getString(R.string.audio_tag_local))
-            } else if (cached) {
-                subParts.add(getString(R.string.audio_tag_cached))
+        override fun onBindViewHolder(holder: RowHolder, position: Int) {
+            val item = items[position]
+            val playing = position == activeIdx
+            holder.index.text = if (playing) "▶" else "${position + 1}"
+            holder.index.setTextColor(if (playing) Color.parseColor("#FFFB7299") else Color.parseColor("#99FFFFFF"))
+            holder.title.text = item.title
+            holder.title.setTextColor(if (playing) Color.WHITE else Color.parseColor("#DDFFFFFF"))
+            holder.sub.text = buildString {
+                if (item.artist.isNotEmpty()) append(item.artist)
+                if (item.durationSec > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append(AudioUiSpec.formatTime(item.durationSec * 1000L))
+                }
+                if (item.enterableKind != AudioTrack.ENTERABLE_NONE) {
+                    if (isNotEmpty()) append(" · ")
+                    append(getString(R.string.audio_tag_has_sub))
+                }
             }
-            if (track.enterableLabel.isNotEmpty()) {
-                subParts.add(track.enterableLabel)
-            }
-            holder.sub.text = subParts.joinToString(" · ")
-            holder.sub.visibility = if (subParts.isEmpty()) View.GONE else View.VISIBLE
+            holder.itemView.setBackgroundResource(if (playing) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
 
-            holder.itemView.setOnClickListener { onClick(position) }
+            holder.itemView.setOnClickListener {
+                val svc = AudioPlayerService.instance()
+                if (svc != null && AudioPlayerService.activeTree != null) {
+                    AudioPlayerService.dispatchJumpTo(position)
+                } else {
+                    val slot = AudioMultiQueueStore.getActiveQueue()
+                    AudioPlayerService.startQueue(
+                        context = this@AudioPlayerActivity,
+                        tracks = items,
+                        startIndex = position,
+                        source = slot.source,
+                        tryResume = false,
+                        initialMode = slot.mode,
+                        openPlayerUi = false,
+                        queueId = slot.id,
+                        queueName = slot.name
+                    )
+                }
+                pager.setCurrentItem(PAGE_MAIN, true)
+            }
             holder.itemView.setOnLongClickListener {
-                onLongClick(position, track)
+                showQueueItemMenu(position, item)
                 true
             }
         }
 
-        inner class VH(view: View) : RecyclerView.ViewHolder(view) {
-            val index: TextView = view.findViewById(R.id.item_audio_index)
-            val playingIcon: ImageView = view.findViewById(R.id.item_audio_playing_icon)
-            val title: TextView = view.findViewById(R.id.item_audio_title)
-            val sub: TextView = view.findViewById(R.id.item_audio_sub)
+        private fun showQueueItemMenu(position: Int, track: AudioTrack) {
+            val ops = listOf(
+                getString(R.string.audio_queue_play_next),
+                getString(R.string.audio_queue_remove)
+            )
+            TerminalDialog.menu(
+                context = this@AudioPlayerActivity,
+                title = track.title,
+                items = ops,
+                danger = setOf(1)
+            ) { which ->
+                when (which) {
+                    0 -> {
+                        AudioPlayerService.dispatchEnqueueNext(track)
+                        MsgUtil.showMsg(getString(R.string.audio_queue_enqueued_next))
+                    }
+                    1 -> AudioPlayerService.dispatchRemoveAt(position)
+                }
+            }.show()
+        }
+
+        inner class RowHolder(v: View) : RecyclerView.ViewHolder(v) {
+            val index: TextView = v.findViewById(R.id.item_audio_index)
+            val title: TextView = v.findViewById(R.id.item_audio_title)
+            val sub: TextView = v.findViewById(R.id.item_audio_sub)
         }
     }
 
-    private inner class LyricAdapter(
-        private val onLineClick: (LyricLine) -> Unit
-    ) : RecyclerView.Adapter<LyricAdapter.VH>() {
+    // ==================== Page 2：同步歌词 + 手输选词 + 延迟调节 ====================
 
+    private inner class LyricPageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val sourceLabel: TextView = view.findViewById(R.id.audio_lyric_source)
+        val manualBtn: TextView = view.findViewById(R.id.audio_lyric_manual_btn)
+        val delayMinus: TextView = view.findViewById(R.id.audio_lyric_delay_minus)
+        val delayValue: TextView = view.findViewById(R.id.audio_lyric_delay_value)
+        val delayPlus: TextView = view.findViewById(R.id.audio_lyric_delay_plus)
+        val recycler: RotaryRecyclerView = view.findViewById(R.id.audio_lyric_recycler)
+        val emptyBox: View = view.findViewById(R.id.audio_lyric_empty_box)
+        val emptyText: TextView = view.findViewById(R.id.audio_lyric_empty_text)
+        val emptySearchBtn: TextView = view.findViewById(R.id.audio_lyric_empty_search)
+        val adapter = LyricListAdapter()
+
+        init {
+            recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
+            recycler.adapter = adapter
+            if (isRoundMode) {
+                val dm = resources.displayMetrics
+                val vPad = (AudioUiSpec.roundListVerticalPaddingDp(dm.heightPixels / dm.density) * dm.density).toInt()
+                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(dm.widthPixels / dm.density) * dm.density).toInt()
+                view.setPadding(hPad, vPad, hPad, vPad)
+            }
+            manualBtn.setOnClickListener { openManualLyricSearchDialog() }
+            emptySearchBtn.setOnClickListener { openManualLyricSearchDialog() }
+
+            delayMinus.setOnClickListener {
+                AudioPlayerService.dispatchShiftLyricOffset(-500L)
+            }
+            delayPlus.setOnClickListener {
+                AudioPlayerService.dispatchShiftLyricOffset(+500L)
+            }
+            delayValue.setOnClickListener { openLyricDelayDialog() }
+        }
+
+        fun updateDelayDisplay(offsetMs: Long) {
+            delayValue.text = getString(
+                R.string.audio_lyric_delay_chip,
+                AudioLyricDelayCodec.formatOffsetSeconds(offsetMs)
+            )
+        }
+    }
+
+    private inner class LyricListAdapter : RecyclerView.Adapter<LyricListAdapter.LineHolder>() {
         private var lines: List<LyricLine> = emptyList()
-        private var activeIndex: Int = -1
-        private var accentColor: Int = AudioAmbientBackgroundView.DEFAULT_ACCENT
+        private var activeIdx: Int = -1
 
-        fun submit(newLines: List<LyricLine>, accentColor: Int) {
-            this.lines = newLines
-            this.activeIndex = -1
-            this.accentColor = accentColor
+        fun submit(newLines: List<LyricLine>) {
+            lines = newLines
+            activeIdx = -1
             notifyDataSetChanged()
         }
 
         fun setActiveIndex(idx: Int) {
-            if (this.activeIndex == idx) return
-            val old = this.activeIndex
-            this.activeIndex = idx
+            if (activeIdx == idx) return
+            val old = activeIdx
+            activeIdx = idx
             if (old in lines.indices) notifyItemChanged(old)
-            if (idx in lines.indices) notifyItemChanged(idx)
-        }
-
-        fun updateAccent(accentColor: Int) {
-            if (this.accentColor == accentColor) return
-            this.accentColor = accentColor
-            if (activeIndex in lines.indices) notifyItemChanged(activeIndex)
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_audio_lyric, parent, false)
-            return VH(v)
+            if (activeIdx in lines.indices) notifyItemChanged(activeIdx)
         }
 
         override fun getItemCount(): Int = lines.size
 
-        override fun onBindViewHolder(holder: VH, position: Int) {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
+            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_audio_lyric, parent, false)
+            return LineHolder(v)
+        }
+
+        override fun onBindViewHolder(holder: LineHolder, position: Int) {
             val line = lines[position]
-            val active = position == activeIndex
+            val active = position == activeIdx
             holder.main.text = line.text
-            holder.main.textSize = if (active) 14f else 11.5f
-            holder.main.setTextColor(if (active) accentColor else 0x8CFFFFFF.toInt())
-            holder.main.alpha = if (active) 1f else 0.72f
+            holder.main.setTextColor(if (active) Color.WHITE else Color.parseColor("#88FFFFFF"))
+            holder.main.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (active) 14f else 11.5f)
             if (line.translation.isNotEmpty()) {
-                holder.trans.text = line.translation
                 holder.trans.visibility = View.VISIBLE
-                holder.trans.setTextColor(if (active) 0xE6FFFFFF.toInt() else 0x66FFFFFF)
+                holder.trans.text = line.translation
+                holder.trans.setTextColor(if (active) Color.parseColor("#DDFFFFFF") else Color.parseColor("#66FFFFFF"))
             } else {
                 holder.trans.visibility = View.GONE
             }
-            holder.itemView.setOnClickListener { onLineClick(line) }
+            // 点词跳转同步计入当前延迟偏移，保证所点即所唱
+            holder.itemView.setOnClickListener {
+                val targetMs = (line.startMs + latestSnapshot.lyricOffsetMs).coerceAtLeast(0L)
+                AudioPlayerService.dispatchSeekTo(targetMs)
+            }
         }
 
-        inner class VH(view: View) : RecyclerView.ViewHolder(view) {
-            val main: TextView = view.findViewById(R.id.item_lyric_main)
-            val trans: TextView = view.findViewById(R.id.item_lyric_trans)
+        inner class LineHolder(v: View) : RecyclerView.ViewHolder(v) {
+            val main: TextView = v.findViewById(R.id.item_lyric_main)
+            val trans: TextView = v.findViewById(R.id.item_lyric_trans)
         }
     }
 
