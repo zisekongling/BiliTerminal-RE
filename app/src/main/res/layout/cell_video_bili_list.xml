@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「还原B站」档的横向视频卡（26.12.10，照着手机端 B 站的搜索/收藏夹/历史这类列表行做的）。
+     形态：左封面 16:9 → 右侧两行标题，标题下是「播放量 + UP 名」→ 最右一个竖直三点。
+     三点和长按都弹同一个卡片菜单，接线在各自的适配器里（VideoCardHolder.bindMoreButton）。
+
+     与 cell_video_list 的差别：文字区收进右侧一列（元信息跟着标题走，不再横跨整行），
+     右边让出 24dp 给三点，所以封面比例从 42% 收到 38%，把省下的宽度还给标题。 -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardView"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/card_padding"
+        android:paddingVertical="8dp">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp">
+
+            <!-- 封面只锚定 start/top：行高由「封面 16:9」与「右侧文字列」里更高的那个决定，
+                 右边文字比封面高时不会把封面拉变形 -->
+            <ImageView
+                android:contentDescription="@null"
+                android:id="@+id/img_cover"
+                android:importantForAccessibility="no"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:scaleType="centerCrop"
+                android:src="@mipmap/placeholder"
+                app:layout_constraintDimensionRatio="16:9"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_percent="0.38" />
+
+            <TextView
+                android:id="@+id/text_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_cover_duration"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="3dp"
+                android:paddingVertical="1dp"
+                android:textColor="@android:color/white"
+                android:textSize="9sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="@id/img_cover"
+                app:layout_constraintEnd_toEndOf="@id/img_cover" />
+
+            <!-- 右侧一列：标题在上、元信息紧跟标题，整列在行内垂直居中（文字比封面矮时不出现在顶上） -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="2dp"
+                android:orientation="vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/btn_more"
+                app:layout_constraintStart_toEndOf="@id/img_cover"
+                app:layout_constraintTop_toTopOf="parent">
+
+                <TextView
+                    android:id="@+id/text_title"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/text_cellsettingtitle_01"
+                    android:textSize="@dimen/text_caption" />
+
+                <LinearLayout
+                    android:id="@+id/extra_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:alpha="?attr/reBiliCardMetaAlpha"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/text_viewcount"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                        android:textSize="?attr/reBiliTextSizeCardCaption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:drawableStartCompat="@drawable/icon_play_12"
+                        android:singleLine="true"
+                        android:text="@string/text_cellvideolist_01" />
+
+                    <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+                        android:id="@+id/text_upname"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                        android:textSize="?attr/reBiliTextSizeCardCaption"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        app:drawableStartCompat="@drawable/icon_person"
+                        android:singleLine="true"
+                        android:text="@string/text_celluplist_01" />
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <!-- 竖直三点：贴在行最右、垂直居中 -->
+            <ImageView
+                android:id="@+id/btn_more"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@string/btn_menu_more"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/icon_vertical_more"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

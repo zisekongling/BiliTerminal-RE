@@ -11,10 +11,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.TopRowOffsetPolicy
 
 class VideoCardAdapter(
@@ -62,6 +59,17 @@ class VideoCardAdapter(
      * 并在回前台时改一次再刷新，就够用。默认 0 时行为与改动前完全一致。
      */
     var resumeAid: Long = 0L
+
+    /**
+     * 是否按「还原B站」的网格卡形态 inflate（26.12.10）。
+     *
+     * 只有推荐页设 true：卡片长成手机端 B 站首页那种「封面在上、标题与作者在下」的格子，
+     * 列数由页面的 GridLayoutManager 决定；其余列表保持横向卡。
+     * 默认 false = 既有页面一个像素都不变。
+     *
+     * **要在挂上 RecyclerView 之前设**——onCreateViewHolder 只在第一次见到某个条目时读它。
+     */
+    var gridCard: Boolean = false
 
     /**
      * 顶部那张「回到上一批」卡片（控制台反馈 #311）。
@@ -176,12 +184,26 @@ class VideoCardAdapter(
         notifyItemRemoved(adapterPositionOfCard(cardIndex))
     }
 
+    /**
+     * [position] 是不是顶部那张「回到上一批」卡片。
+     *
+     * 网格布局（「还原B站」推荐页）靠它让顶部卡片占满整行，不然它只占第一列。
+     */
+    fun isTopRowPosition(position: Int): Boolean = topRow != null && position == 0
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
         val inflater = LayoutInflater.from(this.context)
         return if (viewType == TYPE_TOP_ROW)
             TopRowHolder(inflater.inflate(R.layout.cell_restore_batch, parent, false))
         else
-            VideoCardHolder(VideoCardLayouts.inflateCard(inflater, parent))
+            VideoCardHolder(
+                VideoCardLayouts.inflateCard(
+                    inflater,
+                    parent,
+                    attachToRoot = false,
+                    variant = if (gridCard) VideoCardLayouts.Variant.GRID else VideoCardLayouts.Variant.LIST
+                )
+            )
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -213,19 +235,13 @@ class VideoCardAdapter(
                 // 没有自定义长按的浏览类列表（推荐 / 排行 / 搜索等）才回落到「操作菜单」。
                 // 26.11.08 起这条回落路径不再是「直接快速缓存」：长按先弹菜单，
                 // 缓存只是菜单里的一项（VideoCardMenu.Action.CACHE），旧链路本身没变。
-                // 私有功能产出的卡片（没有 B 站 aid/cid）由门面判断跳过；直播间卡片没有投稿 aid。
-                if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
-                if (videoCard.type == "live" || OptionalFeatures.skipQuickCache(videoCard)) return false
-                return VideoCardMenu.show(
-                    context,
-                    videoCard,
-                    reduceRecommendAvailable = onReduceRecommend != null,
-                    onReduceRecommend = { onReduceRecommend?.invoke(videoCard) },
-                    blockAuthorAvailable = onBlockAuthor != null,
-                    onBlockAuthor = { onBlockAuthor?.invoke(videoCard) }
-                )
+                return showCardMenu(videoCard)
             }
         })
+        // 右下角三点（26.12.10，「还原B站」的两份布局才有这个控件）：与长按弹的是同一个菜单。
+        // 页面注册了自定义长按（稍后再看/收藏夹的两次删除）时三点照样给操作菜单——
+        // 「更多操作」本来就是显式入口，不该跟着长按一起消失。
+        cardHolder.bindMoreButton(quickMenuAvailable(videoCard)) { showCardMenu(videoCard) }
         // 如果设置了自定义点击监听器，覆盖默认行为
         if (onItemClickListener != null) {
             cardHolder.setCustomClickCallback { onItemClickListener!!.invoke(cardPosition, videoCard) }
@@ -233,6 +249,34 @@ class VideoCardAdapter(
 
         cardHolder.applySelection(selectionMode, selectedAids.contains(videoCard.aid))
     }
+
+    /**
+     * 长按 / 三点这个「卡片操作菜单」在这张卡上有没有内容。
+     *
+     * 三个排除条件都是既有行为：全局关掉了「长按快捷操作」、直播间卡片（没有投稿 aid）、
+     * 私有功能产出的卡片（没有 B 站 aid/cid，由门面判断跳过）。三种情况菜单都弹不出来，
+     * 所以三点也一起藏掉，不留一个点了没反应的图标。
+     */
+    private fun quickMenuAvailable(videoCard: VideoCard): Boolean =
+        VideoCardMenu.availableFor(
+            videoCard,
+            reduceRecommendAvailable = onReduceRecommend != null,
+            blockAuthorAvailable = onBlockAuthor != null
+        )
+
+    /**
+     * 弹卡片操作菜单。**长按与右下角三点共用这一个入口**，别在两处各拼一份参数——
+     * 「减少推荐 / 屏蔽作者」这两项是否出现取决于页面注入了什么回调，两份拼法迟早会对不上。
+     */
+    private fun showCardMenu(videoCard: VideoCard): Boolean =
+        VideoCardMenu.show(
+            context,
+            videoCard,
+            reduceRecommendAvailable = onReduceRecommend != null,
+            onReduceRecommend = { onReduceRecommend?.invoke(videoCard) },
+            blockAuthorAvailable = onBlockAuthor != null,
+            onBlockAuthor = { onBlockAuthor?.invoke(videoCard) }
+        )
 
     override fun getItemCount(): Int {
         val cards = if (videoCardList != null) videoCardList.size else 0

@@ -262,7 +262,7 @@ object AppearanceTree {
             "video_card_style", GROUP_LAYOUT, Kind.LIST, R.string.setting_video_card_style,
             R.string.desc_setting_video_card_style, CardStyle.KEY, default = CardStyle.DEFAULT,
             effect = Effect.CARD_STYLE, options = Options.CARD_STYLE,
-            keywords = "视频卡片 卡片样式 大图 紧凑 封面 首页"
+            keywords = "视频卡片 卡片样式 大图 紧凑 还原B站 封面 首页 三点"
         ),
         Node(
             "ui_density", GROUP_LAYOUT, Kind.INPUT_INT, R.string.settingtext_settinggroupactivity_018,

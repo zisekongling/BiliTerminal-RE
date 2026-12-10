@@ -38,9 +38,7 @@ import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
-import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
@@ -541,12 +539,13 @@ class CollectionInfoActivity : RefreshListActivity() {
                 // 默认的 "video"，与原先的 enterVideoDetailPage 行为一致），长按回落「长按快捷操作」
                 // 菜单（稍后再看 / 收藏 / 缓存等），与订阅季详情、视频列表用的是同一套。
                 holder.bindClick(videoCard, context, position, object : View.OnLongClickListener {
-                    override fun onLongClick(v: View): Boolean {
-                        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
-                        if (OptionalFeatures.skipQuickCache(videoCard)) return false
-                        return VideoCardMenu.show(context, videoCard)
-                    }
+                    override fun onLongClick(v: View): Boolean =
+                        VideoCardMenu.availableFor(videoCard) && VideoCardMenu.show(context, videoCard)
                 })
+                // 右下角三点（26.12.10，「还原B站」布局才有）：与长按弹同一个菜单
+                holder.bindMoreButton(VideoCardMenu.availableFor(videoCard)) {
+                    VideoCardMenu.show(context, videoCard)
+                }
             } else if (holder is CollectionInfoHolder) {
                 holder.name.text = collection.title
                 holder.desc.text = if (TextUtils.isEmpty(collection.intro)) UiText.of("这里没有简介哦") else collection.intro

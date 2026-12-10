@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.video.JumpToPlayerActivity
@@ -31,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.LongPressDelay
 import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.bumptech.glide.Glide
+import com.google.android.material.color.MaterialColors
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
@@ -52,6 +55,16 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
      * 不要为了它去要求每个布局都补一个。
      */
     private val durationText: TextView?
+
+    /**
+     * 卡片右下角的竖直三点（26.12.10，「还原B站」档）。
+     *
+     * 可空：只有 `cell_video_bili_grid.xml` 与 `cell_video_bili_list.xml` 带这个控件，
+     * 紧凑 / 大图两档、以及动态里的内嵌卡片都没有——拿不到就整块跳过，
+     * 所以 [bindMoreButton] 在所有适配器里都能安全调用。
+     */
+    private val moreButton: ImageView?
+
     private var lastCoverUrl: String? = null
     private var boundVideoCard: VideoCard? = null
     private var boundContext: Context? = null
@@ -62,6 +75,37 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
         viewCount = itemView.findViewById(R.id.text_viewcount)
         cover = itemView.findViewById(R.id.img_cover)
         durationText = itemView.findViewById(R.id.text_duration)
+        moreButton = itemView.findViewById(R.id.btn_more)
+        // 着色在这里做、不写进布局的 android:tint：本机 minSdk 19，那条属性是 API 21 才有的，
+        // 低版本上会被静默忽略，深色主题下三点直接看不见（同 ShortVideoNewUi 的兜底）。
+        moreButton?.let {
+            ImageViewCompat.setImageTintList(
+                it,
+                ColorStateList.valueOf(
+                    MaterialColors.getColor(it, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                )
+            )
+        }
+    }
+
+    /**
+     * 装或卸右下角的三点按钮（26.12.10）。
+     *
+     * 三点和长按走的是**同一个**菜单：调用方把「长按时用的那个函数」原样传进来，
+     * 别在两处各写一份动作表，否则两边迟早对不上。
+     *
+     * @param visible 这张卡有没有可做的动作；false 或控件不存在时一律隐藏，不留空白占位
+     * @param onClick 点击三点的动作；为 null 时同 hidden
+     */
+    fun bindMoreButton(visible: Boolean, onClick: (() -> Unit)?) {
+        val button = moreButton
+        if (!visible || onClick == null) {
+            button?.visibility = View.GONE
+            button?.setOnClickListener(null)
+            return
+        }
+        button?.visibility = View.VISIBLE
+        button?.setOnClickListener { onClick.invoke() }
     }
 
     private var longPressRunnable: Runnable? = null

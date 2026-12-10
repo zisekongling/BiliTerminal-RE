@@ -2,9 +2,13 @@ package com.RobinNotBad.BiliClient.adapter.video
 
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardMenu.Action
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
@@ -14,6 +18,12 @@ import org.junit.Test
  * 拿它们去调稍后再看/收藏只会得到 -400，所以这几条负例比正例更重要。
  */
 class VideoCardMenuTest {
+
+    @Before
+    fun setUp() {
+        // availableFor 要读「长按快捷操作」总开关，读不到存档会直接抛
+        SharedPreferencesUtil.sharedPreferences = FakeSharedPreferences()
+    }
 
     private fun card(type: String): VideoCard = VideoCard().apply {
         this.title = "标题"
@@ -75,5 +85,31 @@ class VideoCardMenuTest {
     fun actionsFor_未知type_保守不给() {
         // 认不出的 type 一律不给：宁可长按没反应，也不要发一个可能错位的 aid。
         assertTrue(VideoCardMenu.actionsFor(card("series"), true).isEmpty())
+    }
+
+    @Test
+    fun availableFor_默认开_普通视频能给() {
+        // 总开关默认是开的（与旧的 SharedPreferencesUtil.getBoolean(..., true) 一致）
+        assertTrue(VideoCardMenu.availableFor(card("video")))
+    }
+
+    @Test
+    fun availableFor_关掉长按快捷操作_不给() {
+        // 卡片右下角的三点按钮直接复用这个判据：关掉就不显示图标，别留一个点不开的装饰
+        SharedPreferencesUtil.putBoolean(SettingsKeys.CACHE_QUICK_MODE, false)
+        assertFalse(VideoCardMenu.availableFor(card("video")))
+    }
+
+    @Test
+    fun availableFor_直播卡片_不给() {
+        assertFalse(VideoCardMenu.availableFor(card("live")))
+    }
+
+    @Test
+    fun availableFor_信息流与普通列表的差异随参数走() {
+        // reduceRecommendAvailable / blockAuthorAvailable 决定动作表里多不多那两项，
+        // 它们都为空时也还剩下稍后再看等基础项，所以仍然可用
+        assertTrue(VideoCardMenu.availableFor(card("video"), reduceRecommendAvailable = false))
+        assertTrue(VideoCardMenu.availableFor(card("video"), reduceRecommendAvailable = true, blockAuthorAvailable = true))
     }
 }

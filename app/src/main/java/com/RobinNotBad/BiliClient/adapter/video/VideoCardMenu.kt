@@ -13,6 +13,8 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
@@ -108,6 +110,28 @@ object VideoCardMenu {
     private fun isNormalVideo(videoCard: VideoCard): Boolean {
         val type = videoCard.type
         return type == null || type.isEmpty() || type == "video"
+    }
+
+    /**
+     * 这张卡片上的「长按 / 三点」快捷菜单能不能用（26.12.10 把判据收到这里）。
+     *
+     * 三条排除口径都是既有行为，此前散在 [VideoCardAdapter]、[HistoryVideoCardAdapter]、
+     * [UserVideoAdapter] 里各写一份；卡片右下角加了三点之后要判的地方更多，
+     * 再各写一份必然走样，所以统一进来：
+     *  1. 全局关掉了「长按快捷操作」（设置 → 快捷操作）；
+     *  2. 直播间卡片没有投稿 aid，[actionsFor] 本来就是空的；
+     *  3. 私有功能产出的卡片没有 B 站 aid/cid，由门面 [OptionalFeatures.skipQuickCache] 挡掉。
+     *
+     * 返回 false 时调用方要把三点按钮藏起来——点不开的图标比没有图标更让人困惑。
+     */
+    fun availableFor(
+        videoCard: VideoCard,
+        reduceRecommendAvailable: Boolean = false,
+        blockAuthorAvailable: Boolean = false
+    ): Boolean {
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true)) return false
+        if (videoCard.type == "live" || OptionalFeatures.skipQuickCache(videoCard)) return false
+        return actionsFor(videoCard, reduceRecommendAvailable, blockAuthorAvailable).isNotEmpty()
     }
 
     /**

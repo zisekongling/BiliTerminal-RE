@@ -15,8 +15,6 @@ import com.RobinNotBad.BiliClient.activity.video.series.UserSeriesActivity
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.view.LongPressDelay
 
@@ -59,11 +57,13 @@ class UserVideoAdapter(
                 holder.itemView,
                 onClick = { TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid) },
                 onLongPress = {
-                    if (SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true) && videoCard.type != "live") {
-                        VideoCardMenu.show(context, videoCard)
-                    }
+                    if (VideoCardMenu.availableFor(videoCard)) VideoCardMenu.show(context, videoCard)
                 }
             )
+            // 右下角三点（26.12.10，「还原B站」布局才有）：与长按弹同一个菜单
+            videoCardHolder.bindMoreButton(VideoCardMenu.availableFor(videoCard)) {
+                VideoCardMenu.show(context, videoCard)
+            }
         }
     }
 

@@ -18,6 +18,24 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 视频卡片样式新增第三档「还原B站」：推荐页自适应网格卡、其余列表横向卡，右下角三点与长按同一个菜单（用户需求，L0 已验）**：
+  - **需求**：用户拿两张手机端 B 站截图说「参照这个制作新的视频卡片样式，右下角的三个点可以打开长按菜单，长按菜单也可以；只有推荐页面是第一张照片，其他视频卡片的走第二张照片的风格；只做视频卡片，其他的不动」。四项取舍由用户拍板：列数按屏宽自适应（宽屏两列、手表窄屏单列）；作为**新增档**且**不设为默认**，档名「还原B站」；范围覆盖所有显示视频卡片的列表；卡面沿用现有主题底色与描边（不照搬 B 站那套浅底）。
+  - **改法**：
+    - `ui/appearance/CardStyle.kt`：加 `const val BILI = "bili"`、`VALUES`/`DISPLAY_NAMES` 追加「还原B站」、`fun isBili(value: String = current())`；`DEFAULT` 仍是 `COMPACT`（老用户升级后列表不该变样）。
+    - `ui/appearance/VideoCardLayouts.kt`：加 `enum class Variant { LIST, GRID }`，`inflateCard(inflater, parent, attachToRoot = false, variant = Variant.LIST)` 按 `isBili() && GRID` → 新布局、`isBili()` → 横向卡、`isBig()` → 大图、否则紧凑。
+    - 新增 `res/layout/cell_video_bili_grid.xml`（图一：16:9 封面满格 + 时长角标 + 两行标题 + 作者行右端竖直三点）与 `res/layout/cell_video_bili_list.xml`（图二：左封面 38% + 右侧两行标题与「播放量 · UP 名」+ 行最右竖直三点）。两份都沿用 `cardView / img_cover / text_title / text_viewcount / text_upname / text_duration / extra_text` 这套 id 协议，只多一个可空的 `btn_more`。
+    - 新增 `res/drawable/icon_vertical_more.xml`（24dp Material more_vert；仓库原来只有横向三横线与播放器那种方框三点）。
+    - `adapter/video/VideoCardHolder.kt`：`moreButton: ImageView?`（`findViewById(R.id.btn_more)`，旧档位拿不到就整块跳过）+ `bindMoreButton(visible, onClick)`；着色在 init 里用 `ImageViewCompat.setImageTintList` + `MaterialColors.getColor(it, colorOnSurfaceVariant)` 做——**不写布局里的 `android:tint`**，那条属性 API 21 才有，本机 minSdk 19 上会被静默忽略、深色主题下三点直接看不见。
+    - `adapter/video/VideoCardMenu.kt`：判据收口成 `availableFor(videoCard, reduceRecommendAvailable, blockAuthorAvailable)`（关掉「长按快捷操作」/ 直播卡 / 私有功能卡 / `actionsFor` 为空 → false），原先散在三个适配器里的同一份判断删掉。
+    - `adapter/video/VideoCardAdapter.kt`：加 `gridCard` 标志（只有推荐页设 true，必须在上 RecyclerView 前设）+ `isTopRowPosition()` + 私有 `showCardMenu()`（长按与三点共用一份参数拼法）；`UserVideoAdapter` / `HistoryVideoCardAdapter` / `SeriesInfoActivity` / `CollectionInfoActivity` 各自接上三点，长按判据一并改用 `availableFor`（历史页长按仍是「两次确认删除」，三点照样给操作菜单）。
+    - 新增 `ui/appearance/VideoCardGrid.kt`：`spanCount(widthDp)` —— `>= 360dp` 两列、否则单列、上限两列；`RecommendActivity.applyVideoCardGridStyle()` 只在 bili 档且列数 > 1 时换成 `CustomGridManager`（单列不换管理器），`spanSizeLookup` 让顶部「回到上一批」卡片横跨整行。
+    - 文案与设置项：`strings.xml` 的 `desc_setting_video_card_style` 改写成三档说明，`AppearanceTree` 的 keywords 补「还原B站 / 三点」。
+  - **不改的地方**：紧凑 / 大图两档的布局与观感一字未动；设置页预览卡、私信页头部那两处仍是固定紧凑；**动态里内嵌的视频卡（`cell_dynamic_video`）保持原样**——它本来就是「左封面 + 右标题」形态，再套一层会变成双层卡面；播放器、评论、其余界面全部没碰。
+  - **踩到的坑**：两份新布局最初用 `android:src="@drawable/icon_vertical_more"` 引竖直三点，被既有护栏单测 `ui/VectorDrawableCompatTest` 拦下（`android:src` 由控件构造函数自己走 `Resources.getDrawable`，API<21 遇到 `<vector>` 直接崩），改成 `app:srcCompat`（与仓库另外 100 多处一致）。
+  - **单测**：`CardStyleTest` 补 `isBili` 与三档一一把；`VideoCardMenuTest` 补 `availableFor` 四例（默认能给 / 关掉开关不给 / 直播卡不给 / 信息流参数差异）；新增 `VideoCardGridTest` 7 例（360 / 411 / 800 两列，200 / 320 / 359 单列，0 与负数按单列）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（standard + coexist 都出包；单测 441 套件 / 4659 例 / 0 失败 0 错误 0 跳过，含新增 `VideoCardGridTest` 7 例与 `CardStyleTest` / `VideoCardMenuTest` 的补充）；`npx markdownlint-cli2` 0 错误。注：默认 `kotlin.daemon.jvmargs=-Xmx2048m` 编测试源码时会 OOM（`Not enough memory to run compilation`），本次与前一轮一样用 `-Pkotlin.daemon.jvmargs="-Xmx3072m -XX:+UseG1GC"` 跑过，`gradle.properties` 未改。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DP——推荐页两列且顶部卡横跨整行、手表单列、其余列表横向卡、三点与长按同一菜单、菜单不可用时三点隐藏、切回紧凑/大图不串味（DP1–DP6），都要看画面 + 真点一次。
+
 - **26.12.10 横划调进度的浮层改成屏幕正中三排卡片：矮屏上不再被「取消」胶囊压住（用户反馈，L0 已验）**：
   - **现象**：用户报「太矮的屏幕，取消按钮会把滑动进度条面板覆盖住，导致看不清调整到时间」，并给了口径——参考新版播放器的样子重做提示框，把进度条面板放到中间、分三排：上排加减秒数、中排进度条、下排百分比。
   - **根因**：浮层 `swipe_seek_overlay` 原先用 `layout_above="@id/bottom_control"` + 6dp 外距贴在底栏上沿，而「取消」胶囊 `seek_cancel_hint` 固定在屏幕底部中央（`layout_alignParentBottom` + 20dp 外距）。底栏一高、屏一矮，两者的竖向区间就叠在一起；胶囊在布局里声明在浮层之后、z 序更高，直接把那一行时间文字盖掉。

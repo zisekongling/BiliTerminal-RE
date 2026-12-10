@@ -8,8 +8,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TimeUtil
 import java.util.Locale
 
@@ -50,12 +48,17 @@ class HistoryVideoCardAdapter(
                 // 优先于「长按快捷操作」，没有自定义长按的列表才回落到操作菜单
                 if (onLongClickListener != null) {
                     onLongClickListener!!.invoke(position)
-                } else if (SharedPreferencesUtil.getBoolean(SettingsKeys.CACHE_QUICK_MODE, true) && videoCard.type != "live") {
+                } else if (VideoCardMenu.availableFor(videoCard)) {
                     VideoCardMenu.show(context, videoCard)
                 }
                 return true
             }
         })
+        // 右下角三点（26.12.10，「还原B站」布局才有）：与长按弹同一个菜单。
+        // 本页长按是「两次确认删除」，三点仍然给操作菜单——「更多操作」是显式入口。
+        holder.bindMoreButton(VideoCardMenu.availableFor(videoCard)) {
+            VideoCardMenu.show(context, videoCard)
+        }
 
         // 在进度文字后追加观看时间
         if (videoCard.viewAt > 0) {
