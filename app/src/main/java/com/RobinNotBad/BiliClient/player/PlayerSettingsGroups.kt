@@ -156,13 +156,33 @@ object PlayerSettingsGroups {
     }
 
     /**
-     * 静音播放组（26.12.08）：详情页「静音播放」按钮的配套设置。
+     * 静音播放组（26.12.08；26.12.10 把「声音输出」三档并进来）。
+     *
+     * 组内顺序按用户实际要回答的三个问题排，别再往里塞别的东西：
+     * 1. **要不要出声**——「声音输出」（正常 / 仅蓝牙 / 完全静音，存 [SettingsKeys.AUDIO_OUTPUT]）；
+     * 2. **静音时怎么静**——「静音播放方式」（无极调音置零 / 系统音量置零）；
+     * 3. **什么时候静**——「默认静音播放」「未连耳机外放提醒」。
      *
      * 方式必须走 [listChoose] 按**字符串**存（[SilentPlayPolicy.MODE_GAIN] / [SilentPlayPolicy.MODE_SYSTEM]）：
      * 用 choose 只能存布尔，播放页按字符串读会撞类型保险丝静默回落默认值
      * （与「显示方式」当初踩的是同一个坑，见 [decode] 里的注释）。
+     *
+     * 26.12.10：「调音时暂停视频」「调音支持按键与数值微调」两项挪回 [gesture]——它们管的是
+     * 调音面板，跟静音无关；留在静音组里正是「越看越糊涂」的来源之一。
      */
     private fun silent(context: Context) = listOf(
+        // 声音输出（反馈 #460，26.12.10 从「选择播放器」页搬进来）：原来它和静音方式分居两页，
+        // 用户在「静音播放」里找不到「完全静音」，在「选择播放器」里又看不到「怎么静」。
+        // 存的是字符串（normal / bt_only / mute），所以必须 list_choose；播放页每次下发音量前
+        // 都重读存档，选完立刻生效，不用重进播放页、也不用重启。
+        listChoose(
+            context.getString(R.string.setting_audio_output_mode),
+            SettingsKeys.AUDIO_OUTPUT,
+            context.getString(R.string.desc_setting_audio_output_mode),
+            AudioOutputPolicy.MODE_NORMAL,
+            AudioOutputPolicy.MODES.map { context.getString(AudioOutputPolicy.labelRes(it)) },
+            AudioOutputPolicy.MODES
+        ),
         listChoose(
             context.getString(R.string.setting_player_mute_mode),
             SettingsKeys.PLAYER_MUTE_MODE,
@@ -184,13 +204,7 @@ object PlayerSettingsGroups {
             SettingsKeys.PLAYER_SPEAKER_WARN,
             context.getString(R.string.desc_player_speaker_warn),
             "false"
-        ),
-        SettingSection("switch", context.getString(R.string.setting_player_volume_pause),
-            SettingsKeys.PLAYER_VOLUME_PAUSE_VIDEO,
-            context.getString(R.string.desc_player_volume_pause), "true"),
-        SettingSection("switch", context.getString(R.string.setting_player_volume_key_adjust),
-            SettingsKeys.PLAYER_VOLUME_KEY_ADJUST,
-            context.getString(R.string.desc_player_volume_key_adjust), "true")
+        )
     )
 
     private fun gesture(context: Context) = listOf(
@@ -275,7 +289,16 @@ object PlayerSettingsGroups {
         // 反馈 #191：短视频的音量键默认仍调 App 内增益（1% 一档），想要联动系统音量的人打开这一项。
         SettingSection("switch", context.getString(R.string.player_port_system_volume_name),
             SettingsKeys.SHORTVIDEO_SYSTEM_VOLUME,
-            context.getString(R.string.player_port_system_volume_desc), "false")
+            context.getString(R.string.player_port_system_volume_desc), "false"),
+        // 调音面板的两条配套开关（26.12.08 曾放在「静音播放」组，26.12.10 挪回来）。
+        // 它们改的是**调音**：打开调音面板要不要先暂停、音量键能不能微调，跟「静不静音」无关。
+        // 放在这一组末尾，紧挨着上面那条「短视频音量键联动系统音量」——都是「音量怎么调」。
+        SettingSection("switch", context.getString(R.string.setting_player_volume_pause),
+            SettingsKeys.PLAYER_VOLUME_PAUSE_VIDEO,
+            context.getString(R.string.desc_player_volume_pause), "true"),
+        SettingSection("switch", context.getString(R.string.setting_player_volume_key_adjust),
+            SettingsKeys.PLAYER_VOLUME_KEY_ADJUST,
+            context.getString(R.string.desc_player_volume_key_adjust), "true")
     )
 
     private fun defaults(

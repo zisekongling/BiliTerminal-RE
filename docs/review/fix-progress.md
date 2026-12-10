@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 静音播放设置并到一处：声音输出三档搬进「静音播放」组、调音两项挪回「手势与滑动」（反馈 #460 后续，L0 已验）**：
+  - **背景**：用户反馈「静音播放相关的设置看不懂」。盘点下来「静音」在界面上有两条互不相干的入口：内置播放器设置里的「静音播放」组（静音播放方式 / 默认静音播放 / 未连耳机外放提醒，外加两条调音开关）与「选择播放器」页单独一行的「声音输出」（正常 / 仅蓝牙 / 完全静音）。想彻底静音的人要在两页之间来回找——在静音组里找不到「完全静音」，在声音输出里又看不到「怎么静」。
+  - **改法**：
+    - `player/PlayerSettingsGroups.kt`：`silent()` 组内改成四行，顺序按用户实际要回答的三个问题排——① 声音输出（`SettingsKeys.AUDIO_OUTPUT`，`list_choose`，默认 `AudioOutputPolicy.MODE_NORMAL`，档位与显示名都取 `AudioOutputPolicy.MODES` / `labelRes`）② 静音播放方式 ③ 默认静音播放 ④ 未连耳机外放提醒；两条调音开关（调音时暂停视频 / 调音支持按键与数值微调）移到 `gesture()` 末尾，紧跟「短视频音量调系统音量」。组内注释按新口径重写（要不要出声 → 怎么静 → 什么时候静）。
+    - `activity/settings/SettingPlayerChooseActivity.kt`：删掉「声音输出」那一行的点击监听、`updateAudioOutput()` 与 `handleAudioOutputChoose()` 两个方法、`onCreate` / `onResume` 里的 `updateAudioOutput()` 调用，以及随之无用的两个 import。
+    - `res/layout/activity_setting_player_choose.xml`：删掉 `audio_output_choose` 整张卡片（标题 + 当前值两行 TextView）。
+    - `activity/settings/SettingsIndex.kt`：静音组叶子列表补收录 `setting_audio_output_mode`——此前没收录，搜「声音输出 / 完全静音 / 仅蓝牙」都搜不到。
+  - **不改的地方**：`AudioOutputPolicy` / `PlaybackVolumeMode` / `SettingsKeys.AUDIO_OUTPUT` 一行未改（存档键、档位字符串、判定逻辑全部照旧，老用户选过的档升级后照旧生效）；播放侧读取点（`PlayerActivity` / `ShortVideoPlayerActivity` / `MsgNotifier`）未动；「渲染与解码」组里的「音频输出」（OpenSL ES / AudioTrack）是另一件事，没动；详情页起播静音的按钮与 `player_default_mute` 的叠加逻辑未动。
+  - **行为变化与已知局限**：
+    - 声音输出从「选择播放器」页搬走，那一页少一行，两处入口变成一处；`list_choose` 仍是「选完立刻写存档」，播放页每次下发音量前重读，所以照旧即时生效。
+    - 组内顺序变了：调音两项不再在静音组里，改在手势组末尾（存档键没变，按名字搜仍能搜到）。
+    - 「静音播放方式」与「声音输出」仍是两个独立开关：前者决定「怎么静」，后者决定「要不要出声」；同时设成「完全静音」+「系统音量置零」时行为与改动前一致。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-silent-merge`，分支 `feat/mute-settings-merge`）：`assembleDebug`（两个 flavor 都出包）+ `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 通过——两个 flavor 各 397 套件 / 4237 例 / 0 failures / 0 errors / 0 skipped。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DI（DI1–DI5）。
+  - **文档**：`docs/FEATURES.md` §14.13 的组数与组名订正为九个、声音输出三档的入口改成「内置播放器设置 → 静音播放」；`docs/review/l2-pending.md` 新增 §DI。
 - **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
   - **背景**：审查报告 P11 指出「稍后再看」页没有像收藏夹那样的虚拟合集连播入口（收藏夹在长按菜单里有「以虚拟合集连播」）。用户已定方向：稍后再看页加虚拟合集连播，来源复用收藏夹样板。
   - **改法**：
