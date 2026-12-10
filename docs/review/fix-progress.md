@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.10 缓存增强：本地片段标记下载、离线渲染/提醒/跳过与缓存页更新入口（L0 已验）**：
+  - **背景**：本地缓存视频此前无法使用 SponsorBlock 社区片段标记与 B 站官方分段 `view_points`，播放页在 `!isOnlineVideo` 下直接跳过加载。用户定稿方案：同时缓存 SponsorBlock（普通投稿）与 `view_points`（投稿章节 + 番剧片头片尾）；视频与纯音频缓存下载时默认顺手保存原始标记（不依赖当时跳过开关，失败静默不阻断下载）；缓存页长按与批量菜单新增「更新片段标记」，本地播放严格只读本地文件不主动联网，实时跟随用户当前设置执行提醒、跳过与渲染。
+  - **改法**：
+    - `util/BvidCodec.kt`：依据公开快照 `bilibili-API/docs/misc/bvid_desc.md` 实现 `aid` / `bvid` 离线换算，下载与刷新标记时省去额外详情请求。
+    - `util/CacheSegmentStore.kt` + `service/download/DownloadPathSpec.kt` + `util/LocalCacheScanner.kt`：在每个视频 / 分 P 目录原子读写 `segments.json`（原始 `RawSegment` + `ViewPoint` + `aid`/`cid`/`bvid`/`isPgc`），支持单源失败保留旧数据的合并口径，并加入扫描器非分 P 文件名表。
+    - `util/CacheSegmentFetcher.kt` + `service/DownloadService.kt`：`downloadAttachments()` 对视频与纯音频缓存统一拉取并落盘片段标记（番剧自动跳过 SponsorBlock），失败静默不阻断下载。
+    - `activity/player/PlayerActivity.kt`：本地起播与换 P 时后台读 `segments.json`（`.video_meta.json` 兜底 `cid`/`isPgc`），接通 `viewPoints` / `skipDecider` / `sponsorRawSegments` / `applySponsorLevel` / `updateSponsorMarks`（方屏进度条与圆屏弧形进度条）/ 有效时长括号 / 顶栏整片胶囊 / 按真实 `cid` 的「不准」持久化忽略；`onPrepared` 与 `onResume` 同步应用最新设置与真实时长，换 P 时同步清圆屏弧形标记。
+    - `activity/video/local/LocalListActivity.kt` + `res/values/strings.xml`：长按菜单（含纯音频）与多选批量菜单新增「更新片段标记」，多 P / 番剧多集逐页读各自 `.video_meta.json` 拉取并跳过外部只读页。
+  - **L0**：`:app:assembleDebug`（standard + coexist）+ `:app:testStandardDebugUnitTest` 全部通过（400 套件 / 4249 例 / 0 failures / 0 errors / 0 skipped；含新增 `BvidCodecTest` 4 例、`CacheSegmentStoreTest` 3 例、`CacheSegmentFetcherTest` 5 例）。
+  - **未验证（L2，交人工）**：真机/离线场景下的方屏与圆屏进度条色块及精彩时刻三角视觉呈现、自动跳过 / 询问提醒 / 撤回与「不准」交互手感、缓存页单条与批量「更新片段标记」实测（见交付验收单）。
+  - **文档**：已同步更新 `docs/FEATURES.md` §10.1。
 - **26.12.10 菜单页图标着色在 Android 4.4 上闪退：`imageTintList` 补 SDK 判断（控制台崩溃 id 492~495，L0 已验）**：
   - **背景**：控制台 4 条 `java.lang.NoSuchMethodError: android.widget.ImageView.setImageTintList`（id 492 / 493 / 494 / 495），机型 Spreadtrum A20C1、Android 4.4（sdk19），最新包 26.12.07 仍在崩。`setImageTintList` 的 setter 是 API 21 才有的，minSdk 19 上直接调就是 `NoSuchMethodError`，一进菜单页就闪退。调用链 `MenuActivity.iconView` ← `gridCell` ← `createItem` ← `addGridRows` ← `buildMenu` ← `onCreate`。
   - **改法**：`activity/MenuActivity.kt:693-706`（`iconView`）先取 `val tint = iconColors()`，再按 `Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP` 分流：21+ 仍是 `imageTintList = tint`，以下改走 `colorFilter = PorterDuffColorFilter(tint.getColorForState(intArrayOf(), Color.TRANSPARENT), PorterDuff.Mode.SRC_IN)`；补 `android.graphics.PorterDuff` / `android.graphics.PorterDuffColorFilter` 两个 import。

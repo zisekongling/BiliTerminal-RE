@@ -45,6 +45,7 @@ import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
+import com.RobinNotBad.BiliClient.util.CacheSegmentFetcher
 import com.RobinNotBad.BiliClient.util.CacheSortOrder
 import com.RobinNotBad.BiliClient.util.CacheSortStore
 import com.RobinNotBad.BiliClient.util.CacheTreeSignature
@@ -1275,11 +1276,12 @@ open class LocalListActivity : InstanceActivity() {
         // 留着这两项只会让人点了没反应（控制台反馈 #325）。条目数随内容变，所以照样用
         // 「文案 + 动作」列表，删除仍在最后一位
         val audioOnly = LocalAudioOnlyPolicy.isAudioOnly(video)
-        val ops = ArrayList<Pair<String, () -> Unit>>(5)
+        val ops = ArrayList<Pair<String, () -> Unit>>(6)
         if (!audioOnly) {
             ops.add(UiText.of("更新弹幕") to { updateDanmaku(videoIndex) })
             ops.add(UiText.of("切换分辨率") to { switchQuality(videoIndex) })
         }
+        ops.add(getString(R.string.cache_update_segments) to { updateSegments(videoIndex) })
         ops.add(
             (if (isInFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
                 if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
@@ -1619,6 +1621,103 @@ open class LocalListActivity : InstanceActivity() {
         // 用户看到的是「更新成功」但播放时依旧没有弹幕 —— 和下载服务里的审计 M11-f 是同一类坑，
         // 现在失败即抛 IOException、由上层提示「弹幕更新失败」（调研清单第 1 条收口 4 份副本）。
         DanmakuFileFetcher.fetchToFile(url, file)
+    }
+
+    private data class SegmentUpdateSummary(
+        val hasValidTarget: Boolean,
+        val anySucceeded: Boolean,
+        val sponsorCount: Int,
+        val viewPointCount: Int,
+    )
+
+    private fun updateSegments(videoIndex: Int) {
+        if (videoIndex < 0 || videoIndex >= videoList.size) return
+        val video = videoList[videoIndex]
+
+        MsgUtil.showMsg(getString(R.string.msg_cache_segments_updating))
+        cacheTasks.execute {
+            val summary = try {
+                updateSegmentsFor(video)
+            } catch (_: Exception) {
+                SegmentUpdateSummary(hasValidTarget = true, anySucceeded = false, sponsorCount = 0, viewPointCount = 0)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when {
+                    !summary.hasValidTarget ->
+                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_missing_meta))
+                    !summary.anySucceeded ->
+                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_failed))
+                    summary.sponsorCount == 0 && summary.viewPointCount == 0 ->
+                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_updated_empty))
+                    else ->
+                        MsgUtil.showMsg(
+                            getString(
+                                R.string.msg_cache_segments_updated,
+                                summary.sponsorCount,
+                                summary.viewPointCount
+                            )
+                        )
+                }
+            }
+        }
+    }
+
+    /**
+     * 拉取并落盘一条缓存的片段标记（SponsorBlock 社区标注 + B站官方分段 `view_points`）。
+     *
+     * 多 P / 番剧多集逐页读各自子目录的 `.video_meta.json`（每页有自己的 cid，番剧每集连 aid 也不同），
+     * 并跳过外部分支的只读页，避免改动对方目录。
+     */
+    private fun updateSegmentsFor(video: LocalVideo): SegmentUpdateSummary {
+        val videoDir = resolveVideoDir(rootOf(video), video)
+        val pages = video.pageList
+        if (pages.isNullOrEmpty()) {
+            val meta = VideoMetaManager.readMeta(videoDir)
+            if (meta.aid <= 0L || meta.cid <= 0L) {
+                return SegmentUpdateSummary(hasValidTarget = false, anySucceeded = false, sponsorCount = 0, viewPointCount = 0)
+            }
+            val isPgc = meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC || meta.mediaId > 0L || meta.epid > 0L
+            val result = CacheSegmentFetcher.fetchAndSave(videoDir, meta.aid, meta.cid, isPgc)
+            return SegmentUpdateSummary(
+                hasValidTarget = true,
+                anySucceeded = result.anySucceeded,
+                sponsorCount = result.sponsorCount,
+                viewPointCount = result.viewPointCount,
+            )
+        }
+
+        val entryMeta = readVideoMeta(video)
+        var hasValidTarget = false
+        var anySucceeded = false
+        var totalSponsor = 0
+        var totalViewPoints = 0
+        for (i in 0 until pages.size) {
+            if (CachePageSources.rootOfPage(video, i).isNotEmpty()) continue
+            val pageDir = File(videoDir, pages[i])
+            val pageMeta = VideoMetaManager.readMeta(pageDir)
+            val pageAid = if (pageMeta.aid > 0L) pageMeta.aid else entryMeta.aid
+            val pageCid = pageMeta.cid
+            if (pageAid <= 0L || pageCid <= 0L) continue
+            hasValidTarget = true
+            val pageIsPgc = pageMeta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC ||
+                pageMeta.mediaId > 0L ||
+                pageMeta.epid > 0L ||
+                entryMeta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC ||
+                entryMeta.mediaId > 0L
+            val result = CacheSegmentFetcher.fetchAndSave(pageDir, pageAid, pageCid, pageIsPgc)
+            if (result.anySucceeded) {
+                anySucceeded = true
+                totalSponsor += result.sponsorCount
+                totalViewPoints += result.viewPointCount
+            }
+        }
+        return SegmentUpdateSummary(
+            hasValidTarget = hasValidTarget,
+            anySucceeded = anySucceeded,
+            sponsorCount = totalSponsor,
+            viewPointCount = totalViewPoints,
+        )
     }
 
     /**
@@ -2408,6 +2507,9 @@ open class LocalListActivity : InstanceActivity() {
             if (selectedVideos().any { !LocalAudioOnlyPolicy.isAudioOnly(it) }) {
                 ops.add(UiText.of("更新弹幕") to { performBatchUpdateDanmaku() })
             }
+            if (selectedVideos().any { it.externalRoot.isNullOrEmpty() }) {
+                ops.add(getString(R.string.cache_update_segments) to { performBatchUpdateSegments() })
+            }
             ops.add(
                 (if (inFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
                     if (inFolder) performBatchRemoveFromFolder() else showBatchMoveDialog()
@@ -2507,6 +2609,38 @@ open class LocalListActivity : InstanceActivity() {
                     MsgUtil.showMsg(UiText.of("弹幕更新成功"))
                 } else {
                     MsgUtil.showMsgLong(UiText.fmt("弹幕更新完成：成功 %1\$d 个，失败 %2\$d 个", ok, failed))
+                }
+            }
+        }
+    }
+
+    // ---------- 批量更新片段标记 ----------
+
+    private fun performBatchUpdateSegments() {
+        // 外部目录只读：片段标记要写入视频目录的 segments.json，与更新弹幕同一口径，跳过外部条目
+        val videos = selectedVideos().filter { it.externalRoot.isNullOrEmpty() }
+        if (videos.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_skipped_external))
+            return
+        }
+        MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_updating, videos.size))
+        cacheTasks.execute {
+            var ok = 0
+            var failed = 0
+            for (video in videos) {
+                try {
+                    if (updateSegmentsFor(video).anySucceeded) ok++ else failed++
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                exitSelectionMode()
+                if (failed == 0) {
+                    MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_done, ok))
+                } else {
+                    MsgUtil.showMsgLong(getString(R.string.msg_cache_segments_batch_partial, ok, failed))
                 }
             }
         }

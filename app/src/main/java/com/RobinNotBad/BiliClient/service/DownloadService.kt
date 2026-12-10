@@ -48,6 +48,7 @@ import com.RobinNotBad.BiliClient.model.SubtitleLink
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
+import com.RobinNotBad.BiliClient.util.CacheSegmentFetcher
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DownloadWakeLock
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
@@ -1756,6 +1757,25 @@ class DownloadService : Service() {
                 exitCode = result
                 return false
             }
+        }
+
+        // 片段标记（SponsorBlock 社区标注 + B站官方分段 view_points）：
+        // 视频与纯音频缓存均顺手保存原始数据，离线播放时按用户当前设置实时提醒、跳过与渲染；
+        // 属于增强附件，拉取失败或无标注静默放行，不阻断主下载流程。
+        if (started && !isPaused(downloadSection.id)) {
+            state = getString(R.string.text_download_segments)
+            setDownloadState(downloadSection.id, getString(R.string.text_download_segments))
+            val segResult = CacheSegmentFetcher.fetchAndSave(
+                mediaDir = subtitleFolder,
+                aid = downloadSection.aid,
+                cid = downloadSection.cid,
+                isPgc = downloadSection.isBangumi()
+            )
+            Logu.d(
+                TAG,
+                "片段标记落盘 aid=${downloadSection.aid} cid=${downloadSection.cid} pgc=${downloadSection.isBangumi()} " +
+                    "written=${segResult.written} sponsor=${segResult.sponsorCount} viewPoints=${segResult.viewPointCount}"
+            )
         }
         return true
     }
