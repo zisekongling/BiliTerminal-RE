@@ -7,6 +7,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -27,7 +28,7 @@ class EditUserInfoActivity : BaseActivity() {
         setContentView(R.layout.activity_edit_user_info)
 
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
             return
         }
@@ -103,7 +104,7 @@ class EditUserInfoActivity : BaseActivity() {
                                 finish()
                             } else {
                                 val errorMsg = when (code) {
-                                    -101 -> UiText.of("账号未登录")
+                                    -101 -> ApiErrorText.loginRequired()
                                     -111 -> UiText.of("CSRF验证失败")
                                     400 -> UiText.of("昵称违规或已被占用")
                                     412 -> UiText.of("修改频率过高，请稍后再试")

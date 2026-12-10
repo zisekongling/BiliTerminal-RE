@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
@@ -206,7 +207,7 @@ class PrivateMsgActivity : BaseActivity() {
         // 全部复用评论区那一套，这个页面只留入口——原来内联的输入行三个小按钮已经删掉
         writeMsgBtn.setOnClickListener {
             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) == 0L) {
-                MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+                MsgUtil.showMsg(ApiErrorText.loginRequired())
             } else {
                 writeMsgLauncher.launch(
                     Intent(this, WriteReplyActivity::class.java)

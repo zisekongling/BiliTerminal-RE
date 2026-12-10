@@ -13,6 +13,7 @@ import android.widget.TextView
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -37,7 +38,7 @@ class EditSignActivity : BaseActivity() {
         setContentView(R.layout.activity_edit_sign)
 
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
             return
         }
@@ -99,7 +100,7 @@ class EditSignActivity : BaseActivity() {
                             } else {
                                 var errorMsg = UiText.of("修改失败")
                                 if (code == -101) {
-                                    errorMsg = UiText.of("账号未登录")
+                                    errorMsg = ApiErrorText.loginRequired()
                                 } else if (code == -111) {
                                     errorMsg = UiText.of("CSRF校验失败")
                                 } else if (code == 40015) {

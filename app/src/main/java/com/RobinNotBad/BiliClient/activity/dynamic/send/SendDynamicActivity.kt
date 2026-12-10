@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.DynamicApi
 import com.RobinNotBad.BiliClient.api.EmoteApi
 import com.RobinNotBad.BiliClient.api.ImageApi
@@ -120,7 +121,7 @@ class SendDynamicActivity : BaseActivity() {
             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
                 setResult(RESULT_CANCELED)
                 finish()
-                MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+                MsgUtil.showMsg(ApiErrorText.loginRequired())
             }
 
             editText = findViewById(R.id.editText)

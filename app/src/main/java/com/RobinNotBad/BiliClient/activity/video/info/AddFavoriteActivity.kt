@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.favorite.FolderChooseAdapter
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -33,7 +34,7 @@ class AddFavoriteActivity : RefreshListActivity() {
         aid = intent.getLongExtra("aid", 0)
 
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
             return
         }

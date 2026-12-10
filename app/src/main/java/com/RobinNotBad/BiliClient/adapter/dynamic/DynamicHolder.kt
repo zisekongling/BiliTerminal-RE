@@ -723,7 +723,7 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         optionView.setOnClickListener { v ->
             // 未登录时提示
             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                MsgUtil.showMsg(UiText.of("请先登录"))
+                MsgUtil.showMsg(ApiErrorText.loginRequired())
                 return@setOnClickListener
             }
             v.isEnabled = false
@@ -762,7 +762,7 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
                         }
                     } else {
                         val msg = when (result) {
-                            -111 -> UiText.of("需要重新登录")
+                            -111 -> ApiErrorText.tokenExpired()
                             else -> UiText.fmt("投票失败：%1\$s", result)
                         }
                         (context as? Activity)?.runOnUiThread {

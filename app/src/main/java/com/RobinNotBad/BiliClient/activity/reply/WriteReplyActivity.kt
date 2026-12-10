@@ -51,7 +51,7 @@ class WriteReplyActivity : BaseActivity() {
 
     companion object {
         private val msgMap = mapOf(
-            -101 to UiText.of("没有登录or登录信息有误？"),
+            -101 to ApiErrorText.loginRequired(),
             -102 to UiText.of("账号被封禁！"),
             -509 to UiText.of("请求过于频繁！"),
             12015 to UiText.of("需要评论验证码...？"),
@@ -216,7 +216,7 @@ class WriteReplyActivity : BaseActivity() {
         isSplashText = intent.getBooleanExtra(EXTRA_SPLASH_TEXT, false)
 
         if (!isSplashText && SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
         }
 

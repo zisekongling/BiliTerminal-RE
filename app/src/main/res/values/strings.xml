@@ -328,7 +328,7 @@
     <string name="btn_newline">换行</string>
     <string name="btn_send">发送</string>
     <string name="btn_setup_init">哔哩终端，启动！</string>
-    <string name="btn_login_tip">你还木有登录哦！点击这里登录</string>
+    <string name="btn_login_tip">还没有登录喵~ 点击这里登录</string>
     <string name="btn_reset">恢复默认</string>
     <string name="btn_read">已阅</string>
     <string name="btn_copy_selected">复制选中</string>
@@ -2120,7 +2120,7 @@
     <string name="uitext_addfavoriteactivity_003">添加收藏</string>
     <string name="uitext_bangumiinfofragment_001">该季暂无剧集</string>
     <string name="uitext_bangumiinfofragment_002">操作失败，请稍后重试</string>
-    <string name="uitext_bangumiinfofragment_003">未登录，无法追番</string>
+    <string name="uitext_bangumiinfofragment_003">还没有登录喵~，无法追番</string>
     <string name="uitext_bangumiinfofragment_004">切换失败，请稍后重试</string>
     <string name="uitext_bangumiinfofragment_005">该季暂无内容</string>
     <string name="uitext_bangumiinfofragment_007">敬请期待</string>
@@ -3536,7 +3536,7 @@
     <string name="msg_live_danmaku_sent">弹幕已发送</string>
     <string name="msg_live_danmaku_too_long">直播弹幕最多 %1$d 个字</string>
     <string name="msg_live_danmaku_throttled">刚发过啦，等 %1$d 秒再发</string>
-    <string name="msg_live_danmaku_not_logged_in">请先登录再发弹幕</string>
+    <string name="msg_live_danmaku_not_logged_in">还没有登录喵~，无法发送弹幕</string>
     <string name="msg_live_danmaku_csrf_invalid">登录状态异常，请重新登录后再发</string>
     <string name="msg_live_danmaku_rate_limited">发得太频繁了，等一会儿再试</string>
     <string name="msg_live_danmaku_risk_control">发送被风控拦截了，稍后再试</string>
@@ -3774,7 +3774,7 @@
     <string name="text_bangumi_empty_recommend">番剧推荐加载失败\n点我重试</string>
     <string name="text_bangumi_empty_recommend_empty">暂时没有推荐的番剧～</string>
     <string name="text_bangumi_empty_following">还没有追番内容～</string>
-    <string name="text_bangumi_empty_following_login">未登录，无法获取追番列表\n点我去登录</string>
+    <string name="text_bangumi_empty_following_login">还没有登录喵~，无法获取追番列表\n点我去登录</string>
     <string name="text_bangumi_empty_following_failed">追番加载失败\n点我重试</string>
     <string name="text_bangumi_empty_index">没有符合筛选条件的番剧～</string>
     <string name="text_bangumi_empty_index_failed">索引加载失败\n点我重试</string>

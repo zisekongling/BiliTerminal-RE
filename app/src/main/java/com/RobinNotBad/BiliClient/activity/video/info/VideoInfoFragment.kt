@@ -380,7 +380,7 @@ class VideoInfoFragment : BaseFragment() {
             return
         }
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             return
         }
         val info = videoInfo ?: return
@@ -758,7 +758,7 @@ class VideoInfoFragment : BaseFragment() {
             CenterThreadPool.run {
                 try {
                     if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                        MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+                        MsgUtil.showMsg(ApiErrorText.loginRequired())
                         return@run
                     }
                     val result = LikeCoinFavApi.like(videoInfo!!.aid, if (videoInfo!!.stats.liked) 2 else 1)
@@ -1191,7 +1191,7 @@ class VideoInfoFragment : BaseFragment() {
      */
     private fun conclusionRejectedText(result: VideoInfoApi.ConclusionResult): String = when {
         result.code == -352 || result.code == -412 -> UiText.of("当前请求触发B站风控")
-        result.code == -101 -> UiText.of("还没有登录喵~")
+        result.code == -101 -> ApiErrorText.loginRequired()
         result.message.isNotEmpty() -> UiText.fmt(
             UiText.of("获取视频摘要被拒绝：%1\$s（错误码 %2\$s）"),
             result.message,

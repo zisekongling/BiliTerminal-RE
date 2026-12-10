@@ -687,7 +687,7 @@ class BangumiInfoFragment : Fragment() {
 
         button.setOnClickListener {
             if (!loggedIn) {
-                MsgUtil.showMsg(UiText.of("未登录，无法追番"))
+                MsgUtil.showMsg(getString(R.string.uitext_bangumiinfofragment_003))
                 return@setOnClickListener
             }
             val target = !followed

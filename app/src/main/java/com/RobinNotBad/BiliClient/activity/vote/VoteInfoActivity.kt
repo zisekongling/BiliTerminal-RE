@@ -19,6 +19,7 @@ import com.bumptech.glide.request.RequestOptions
 import com.google.android.material.card.MaterialCardView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.model.VoteInfo
 import com.RobinNotBad.BiliClient.model.VoteOption
@@ -294,7 +295,7 @@ class VoteInfoActivity : BaseActivity() {
     private fun doVote(info: VoteInfo, votes: List<Int>) {
         // 未登录时提示
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("请先登录"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             return
         }
         isVoting = true
@@ -311,7 +312,7 @@ class VoteInfoActivity : BaseActivity() {
                             runOnUiThread { bindVoteInfo(info) }
                         } else {
                             val msg = when (result) {
-                                -111 -> UiText.of("需要重新登录")
+                                -111 -> ApiErrorText.tokenExpired()
                                 else -> UiText.fmt("投票失败：%1\$s", result)
                             }
                             MsgUtil.showMsg(msg)

@@ -77,7 +77,7 @@ class OpusContentAdapter(
             return
         }
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+            context.runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
             return
         }
         val options = CoinAmountPolicy.options(article.stats.coin_limit, article.stats.coined)
@@ -345,7 +345,7 @@ class OpusContentAdapter(
                     CenterThreadPool.run {
                         try {
                             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                                context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+                                context.runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
                                 return@run
                             }
                             // 文章（评论类型 12）用专栏点赞接口，动态用 Opus 点赞接口
@@ -384,7 +384,7 @@ class OpusContentAdapter(
                     CenterThreadPool.run {
                         try {
                             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                                context.runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+                                context.runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
                                 return@run
                             }
                             // 专栏（comment_type=12）走专栏收藏接口；动态的 id 不是 cvid，

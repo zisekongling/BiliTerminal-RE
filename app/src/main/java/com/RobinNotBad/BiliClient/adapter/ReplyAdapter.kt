@@ -548,7 +548,7 @@ class ReplyAdapter(
                 CenterThreadPool.run {
                     try {
                         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                            (context as Activity).runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+                            (context as Activity).runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
                             return@run
                         }
                         if (!reply.liked) {
@@ -620,7 +620,7 @@ class ReplyAdapter(
                 CenterThreadPool.run {
                     try {
                         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                            (context as Activity).runOnUiThread { MsgUtil.showMsg(UiText.of("还没有登录喵~")) }
+                            (context as Activity).runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
                             return@run
                         }
                         val target = !reply.disliked

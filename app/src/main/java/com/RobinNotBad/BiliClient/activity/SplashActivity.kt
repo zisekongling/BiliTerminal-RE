@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.settings.UpdateHistoryActivity
 import com.RobinNotBad.BiliClient.activity.settings.setup.SetupUIActivity
 import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.AppInfoApi
 import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.api.AppTokenRefreshApi
@@ -224,7 +225,7 @@ class SplashActivity : Activity() {
                     // 以前这里直接 resetLogin——而 -101 也可能是并发刷新、confirm 发早了这类本地没理顺的
                     // 情况造成的，替用户清空凭证是唯一不可逆的动作，代价却是重新扫码。
                     // 现在只提示，并尝试用账号快照里更早那条会话回滚（回滚成功用户无感继续用）。
-                    MsgUtil.showMsgLong(UiText.of("登录信息过期，请重新登录！"))
+                    MsgUtil.showMsgLong(ApiErrorText.tokenExpired())
                     val recovered = try {
                         AccountManager.restoreRejectedSession(
                             SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
@@ -249,7 +250,7 @@ class SplashActivity : Activity() {
         // 这时才需要提示并清空登录态引导用户重新登录。
         // （Cookie 合并层已保证普通响应不会把 SESSDATA 抹掉，见 CookieJarPolicy）
         if (!hasLocalSession()) {
-            MsgUtil.showMsgLong(UiText.of("登录信息过期，请重新登录！"))
+            MsgUtil.showMsgLong(ApiErrorText.tokenExpired())
             resetLogin("本地 Cookie 里没有 SESSDATA")
         }
     }
@@ -516,7 +517,7 @@ class SplashActivity : Activity() {
                                                 // 26.11.22：-101 不再触发 resetLogin（见 checkCookieRefresh 里的说明）。
                                                 // 启动时的例行刷新还受 7 天间隔约束，正常情况下根本不会走到这里；
                                                 // 真走到了就只提示 + 试快照回滚，把清空凭证的决定权留给用户。
-                                                MsgUtil.showMsgLong(UiText.of("登录信息过期，请重新登录！"))
+                                                MsgUtil.showMsgLong(ApiErrorText.tokenExpired())
                                                 val recovered = try {
                                                     AccountManager.restoreRejectedSession(
                                                         SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")

@@ -11,6 +11,7 @@ import android.widget.ImageView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -33,7 +34,7 @@ class EditProfileActivity : BaseActivity() {
         setContentView(R.layout.activity_edit_profile)
 
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-            MsgUtil.showMsg(UiText.of("还没有登录喵~"))
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
             finish()
             return
         }
@@ -165,7 +166,7 @@ class EditProfileActivity : BaseActivity() {
                             }
                         } else {
                             val errorMsg = when (code) {
-                                -101 -> UiText.of("账号未登录")
+                                -101 -> ApiErrorText.loginRequired()
                                 -102 -> UiText.of("CSRF校验失败")
                                 -111 -> UiText.of("图片格式不支持")
                                 -112 -> UiText.of("图片过大")
