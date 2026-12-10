@@ -41,7 +41,7 @@
             android:paddingHorizontal="6dp"
             android:paddingVertical="3dp"
             android:text="@string/setting_player_ui_full"
-            android:textSize="12sp" />
+            android:textSize="@dimen/action_bar_text" />
 
     </RelativeLayout>
 

@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 私信气泡条目（V3，26.12.10 补注）：条目外层刻意「无容器、无分割线」，
+     气泡本身（文字卡 / 图片 / 视频卡）就是内容，条目只负责按类型显示其中一种，
+     外面再套一层卡片或分割线只会多一层框。
+     与消息中心的通栏行 + 分割线（cell_message）、会话卡的单层 FrameLayout + 圆角卡
+     （cell_private_session）三族形态各自保留，是刻意不同，不是漏改。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_height="wrap_content"
     android:layout_width="match_parent"

@@ -67,7 +67,7 @@
             android:paddingHorizontal="6dp"
             android:paddingVertical="3dp"
             android:text="@string/share_entry"
-            android:textSize="12sp"
+            android:textSize="@dimen/action_bar_text"
             android:visibility="gone"
             tools:visibility="visible" />
 

@@ -5,7 +5,10 @@
      这里的 id 名字与共用布局保持一致（userAvatar / userName / userDesc），适配器只管设值；
      互关与特别关注两个徽章是关注列表专用的，会话列表永远不显示，故不带过来。
      反馈 #397 又加了 unreadBadge（未读角标）：它原是昵称文本尾部的一段，被昵称的
-      ellipsize=end 一起省略掉，现在改成条目右端独立的一列（见下面预览那一行的注释）。 -->
+      ellipsize=end 一起省略掉，现在改成条目右端独立的一列（见下面预览那一行的注释）。
+     V3（26.12.10 补注）：会话卡是单层 FrameLayout + 圆角卡（bg_card_rounded），刻意为之，
+     不跟消息中心的通栏行 + 分割线（cell_message）、私信气泡的无容器（cell_private_msg）统一；
+     三族形态各自保留，是刻意不同，不是漏改。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

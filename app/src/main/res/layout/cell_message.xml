@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 消息中心条目（V3，26.12.10 补注）：这一族刻意是「通栏行 + 底部 1dp 分割线」，外面不套卡片容器，
+     消息中心是单列长列表，靠分割线分隔才不显得每条都占一块。
+     与私信会话卡（cell_private_session：单层 FrameLayout + 圆角卡）、私信气泡
+     （cell_private_msg：无容器无分割线）三族形态各自保留，是刻意不同，不是漏改。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:paddingHorizontal="@dimen/activity_padding_horizontal"
     android:paddingTop="4dp"
