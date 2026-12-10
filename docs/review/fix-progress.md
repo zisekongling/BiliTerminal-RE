@@ -30,7 +30,7 @@
     - 声音输出从「选择播放器」页搬走，那一页少一行，两处入口变成一处；`list_choose` 仍是「选完立刻写存档」，播放页每次下发音量前重读，所以照旧即时生效。
     - 组内顺序变了：调音两项不再在静音组里，改在手势组末尾（存档键没变，按名字搜仍能搜到）。
     - 「静音播放方式」与「声音输出」仍是两个独立开关：前者决定「怎么静」，后者决定「要不要出声」；同时设成「完全静音」+「系统音量置零」时行为与改动前一致。
-  - **L0**：独立 worktree（`outputs/worktrees/wt-silent-merge`，分支 `feat/mute-settings-merge`）：`assembleDebug`（两个 flavor 都出包）+ `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 通过——两个 flavor 各 397 套件 / 4237 例 / 0 failures / 0 errors / 0 skipped。
+  - **L0**：独立 worktree（`outputs/worktrees/wt-silent-merge`，分支 `feat/mute-settings-merge`）：`assembleDebug`（两个 flavor 都出包）+ `testStandardDebugUnitTest` / `testCoexistDebugUnitTest` 通过——两个 flavor 各 397 套件 / 4237 例 / 0 failures / 0 errors / 0 skipped（提交 `58af20ad`）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DI（DI1–DI5）。
   - **文档**：`docs/FEATURES.md` §14.13 的组数与组名订正为九个、声音输出三档的入口改成「内置播放器设置 → 静音播放」；`docs/review/l2-pending.md` 新增 §DI。
 - **26.12.10 稍后再看长按菜单新增「以虚拟合集连播」（审查报告 P11，L0 已验）**：
