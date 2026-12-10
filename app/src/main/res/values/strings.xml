@@ -1308,11 +1308,15 @@
     <string name="msg_picture_download_failed">图片下载失败，请检查网络或存储空间后重试</string>
     <!-- 缓存视频删除失败（反馈 #58）：删除结果必须如实反馈，不能再一律提示「删除成功」 -->
     <string name="msg_cache_delete_failed">删除失败：%1$s\n文件可能被占用，或当前没有该目录的写入权限，请用文件管理器删除</string>
-    <!-- 详情页长按清缓存的三档提示（反馈 #162）：定位目录改走 CachePathResolver 候选集合后，
-         成功 / 部分失败 / 没找到目录必须分开说，见 util/CacheDeletePlan.kt -->
+    <!-- 缓存列表页删除视频的三档提示（反馈 #162）：定位目录改走 CachePathResolver 候选集合后，
+         成功 / 部分失败 / 没找到目录必须分开说，见 util/CacheDeletePlan.kt。
+         详情页长按下载按钮自 26.12.10（K1）起只清状态、不删文件，用下面两条 msg_video_* -->
     <string name="msg_cache_delete_success">已清除此视频的缓存文件夹</string>
     <string name="msg_cache_delete_partial_failed">有缓存目录没删干净：%1$s\n文件可能被占用，或当前没有该目录的写入权限，请用文件管理器删除</string>
     <string name="msg_cache_delete_not_found">没有找到这个视频的缓存目录</string>
+    <!-- 详情页「下载」按钮长按（K1，26.12.10）：只清缓存状态，不删任何文件 -->
+    <string name="msg_video_cache_state_cleared">已清缓存状态：清掉 %1$d 条排队/失败任务\n文件未删除，已下载的页现在可以重新下载\n要删文件请到缓存列表页</string>
+    <string name="msg_video_download_queued">已在下载队列\n如有异常，请到下载列表页删除任务</string>
     <!-- 缓存页的「外部」只读来源（见 util/ExternalCacheRoots）：分叉仓库的缓存落在各自的
          Android/media/<包名> 或 Android/data/<包名>/files 下，能扫到、能播；但删除 / 换分辨率 /
          更新弹幕都会写进对方的目录，所以这类条目只给「查看详情」，写操作一律不给入口 -->

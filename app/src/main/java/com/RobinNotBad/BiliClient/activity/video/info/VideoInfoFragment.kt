@@ -69,16 +69,16 @@ import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
+import com.RobinNotBad.BiliClient.service.DownloadService
+import com.RobinNotBad.BiliClient.service.download.VideoCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
-import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CoinAmountPolicy
 import com.RobinNotBad.BiliClient.util.DetailEntryPrefs
 import com.RobinNotBad.BiliClient.util.FileUtil
-import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -823,29 +823,41 @@ class VideoInfoFragment : BaseFragment() {
         }
 
         download.setOnClickListener { downloadClick() }
-        // 反馈 #162：这条路径真的会删用户的缓存文件，结果必须按「删没删掉」分级提示。
-        // 旧写法按「根目录 + 标题」硬拼路径、`deleteFolder` 又吞掉返回值，
-        // 于是删的是一个不存在的目录也报「已清除」，缓存页的条目 / 计数 / 封面全是旧的。
+        // 26.12.10（K1）：长按不再删缓存文件——误触一次就把整部视频的缓存删掉，代价太大。
+        // 现在只清「缓存状态」：给这部视频的所有页记上号（多 P 缓存页遇到记过的页当没下过、能重新勾），
+        // 再把下载表里这部视频还挂着的排队 / 失败任务清掉；磁盘上的文件一个不动，
+        // 要删文件请到缓存列表页（长按视频 → 删除视频，带二次确认）。
         download.setOnLongClickListener {
             val ctx = context ?: return@setOnLongClickListener true
-            val title = videoInfo?.title
-            if (title.isNullOrEmpty()) return@setOnLongClickListener true
+            val info = videoInfo ?: return@setOnLongClickListener true
             CenterThreadPool.run {
-                // 详情页拿不到落盘文件名，没有 mediaFilePath 可用：多 P 合集靠
-                // CachePathResolver 的「根/标题」候选命中合集根目录，删掉整部合集
-                val result = CacheDeletePlan.execute(FileUtil.getVideoDownloadPath().path, title)
+                try {
+                    // 记号先落：纯本地写，后面的任务行查询才可能抛
+                    VideoCacheClearStore.clear(info.cids.toList())
 
-                // 文件真的没了才摘文件夹记录：失败时视频还在磁盘上，顺手移出文件夹等于又加一次意外
-                if (result.ok) FolderManager.removeVideoFromAllFolders(title)
-                // 缓存页压在返回栈下面、onResume 不会因为文件变了而重扫，靠这个信号让它回去时重扫，
-                // 否则就是「文件删了条目还在、计数虚高、封面一块黑」
-                if (result.outcome != CacheDeletePlan.Outcome.NOT_FOUND) CacheChangeSignal.markChanged()
+                    // 番剧任务的 aid 可能与投稿视频撞号（epid / seasonId 非 0），别碰
+                    val rows = DownloadService.getAll().orEmpty()
+                        .filter { it.aid == info.aid && it.epid <= 0 && it.seasonId <= 0 }
+                    var removed = 0
+                    for (row in rows) {
+                        // 正在下载的先 abandon 再删记录：abandon 是同步停止，pause 只置标志，
+                        // worker 回来还会往已删的任务上写（与下载列表页的删除同口径）
+                        if (row.state == "downloading" || DownloadService.getDownloadProgress(row.id) != null) {
+                            DownloadService.abandonDownload(row.id)
+                        }
+                        // 只删任务记录与进程内进度，不删任何文件、不动文件夹记录
+                        DownloadService.deleteSection(row.id)
+                        DownloadService.removeDownloadProgress(row.id)
+                        removed++
+                    }
 
-                val message = CacheDeletePlan.messageOf(result)
-                val text = if (message.arg == null) ctx.getString(message.resId)
-                else ctx.getString(message.resId, message.arg)
-                // 失败 / 部分失败的文案带原因，手表屏窄，用长提示（与缓存列表页的删除一致）
-                if (result.ok) MsgUtil.showMsg(text) else MsgUtil.showMsgLong(text)
+                    // 缓存页压在返回栈下面，onResume 不会因为状态变了而重扫，靠这个信号让它回去时重扫
+                    CacheChangeSignal.markChanged()
+
+                    MsgUtil.showMsgLong(ctx.getString(R.string.msg_video_cache_state_cleared, removed))
+                } catch (e: Exception) {
+                    MsgUtil.err(e)
+                }
             }
             true
         }
@@ -1367,14 +1379,23 @@ class VideoInfoFragment : BaseFragment() {
         // 「已下载完成」，缓存页里却看不到这个视频——和 MultiPageActivity 的分 P 判定一起改成
         // 与缓存列表同一套判据（有成品才算已下载，正在下载才算排队，其余放行重下）。
         val downNames = downPath.list()?.toList()
-        if (videoInfo!!.pagenames.size == 1 &&
+        val singlePage = videoInfo!!.pagenames.size == 1
+        // 26.12.10（K1）：被详情页长按清过状态的页当「没下过」——磁盘上的成品一个没删，
+        // 但用户已经明确要重下，这里必须放行，否则长按清状态就没有意义了
+        val singleCid = videoInfo!!.cids.firstOrNull() ?: 0L
+        val stateCleared = singlePage && VideoCacheClearStore.isCleared(singleCid)
+        if (singlePage && !stateCleared &&
             (CacheMediaPolicy.isDownloading(downNames) || CacheMediaPolicy.isCachedFolder(downNames))
         ) {
             MsgUtil.showMsg(
-                if (CacheMediaPolicy.isDownloading(downNames)) UiText.of("已在下载队列\n如有异常，长按可清空文件")
+                if (CacheMediaPolicy.isDownloading(downNames)) getString(R.string.msg_video_download_queued)
                 else UiText.of("已下载完成")
             )
         } else {
+            // 记号一次性：单 P 放行重下时就把记号撤掉（多 P 由缓存页入队后撤）。
+            // 这里撤而不是等真正入队，是因为单 P 的入队在清晰度页里做、详情页够不着；
+            // 代价是用户在清晰度页取消后，下一次点下载又会被「已下载完成」挡住（再长按一次即可）。
+            if (stateCleared) VideoCacheClearStore.restore(listOf(singleCid))
             if (videoInfo!!.pagenames.size > 1) {
                 // 26.12.05：多 P 的缓存入口改成番剧缓存页那套形态（清晰度只问一次、分 P 逐行勾、
                 // 一次批量入队），不再进 MultiPageActivity 的「下载模式」挨个点。

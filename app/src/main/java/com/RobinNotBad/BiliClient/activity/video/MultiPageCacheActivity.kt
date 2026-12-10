@@ -15,6 +15,7 @@ import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheDownloadIndex
 import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
+import com.RobinNotBad.BiliClient.service.download.VideoCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -164,6 +165,9 @@ class MultiPageCacheActivity : BaseActivity() {
      *
      * 判重口径与下载服务一致：已下载看缓存目录里有没有成品文件（下载表里成功的行会被删掉），
      * 队列中看下载表里还挂着的 cid。
+     *
+     * 被详情页「下载」按钮长按清过状态的页（[VideoCacheClearStore]，26.12.10）是个例外：
+     * 磁盘上就算有成品也当没下过，让用户能重新勾——那次长按只清状态、文件一个没删。
      */
     private fun loadLockStates() {
         val info = videoInfo ?: return
@@ -176,11 +180,16 @@ class MultiPageCacheActivity : BaseActivity() {
             val labels = arrayOfNulls<String>(names.size)
             try {
                 val queued = BangumiCacheDownloadIndex.queuedCids()
+                // 记号读一次就够（SharedPreferences），别在循环里反复读
+                val cleared = VideoCacheClearStore.load()
                 for (index in names.indices) {
                     val cid = cids.getOrNull(index) ?: 0L
                     if (cid <= 0L) continue
+                    val downloaded = BangumiCacheDownloadIndex.isDownloaded(title, names[index])
                     labels[index] = when {
-                        BangumiCacheDownloadIndex.isDownloaded(title, names[index]) -> downloadedLabel
+                        // 记过号的页优先当「没下过」：不画状态字、勾得动（文件还在，重下会覆盖）
+                        downloaded && cid in cleared -> null
+                        downloaded -> downloadedLabel
                         cid in queued -> queuedLabel
                         else -> null
                     }
@@ -215,6 +224,9 @@ class MultiPageCacheActivity : BaseActivity() {
         DownloadService.startDownloadMultiPage(
             info.aid, info.title, info.cover, qualityQn, pages, childNames.toList(), audioOnly
         )
+        // 入队成功就撤销这些页的「已清状态」记号：清一次只解锁一次，
+        // 下回再进页面按磁盘的真实状态画（与番剧缓存页 BangumiCacheClearStore.restore 同口径）
+        VideoCacheClearStore.restore(pages.map { it.cid })
         finish()
     }
 
