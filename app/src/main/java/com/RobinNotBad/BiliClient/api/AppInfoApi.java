@@ -95,7 +95,8 @@ public class AppInfoApi {
                 // 所以 debug 包里这条本来就不弹、只有 beta/exp 通道包才弹；再加一道
                 // isAutoPopupSuppressed 是为了让规则收敛到「debug 包一律不弹」。
                 if (ToolsUtil.isDebugBuild() && !BiliTerminal.isAutoPopupSuppressed())
-                    MsgUtil.showDialog("警告", context.getString(R.string.warning_debug));
+                    // -1 = 不倒计时（D18 起调用点一律显式传 wait_time）
+                    MsgUtil.showDialog("警告", context.getString(R.string.warning_debug), -1);
                 SharedPreferencesUtil.putInt("app_version_last", version);
             }
 

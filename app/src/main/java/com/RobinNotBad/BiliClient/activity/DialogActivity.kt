@@ -1,7 +1,5 @@
 package com.RobinNotBad.BiliClient.activity
 
-import com.RobinNotBad.BiliClient.util.UiText
-
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.widget.TextView
@@ -17,7 +15,7 @@ class DialogActivity : BaseActivity() {
     private var waitTime: Int = 0
     private var countdownTimer: Timer? = null
 
-    @SuppressLint("MissingInflatedId", "SetTextI18n")
+    @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dialog)
@@ -32,7 +30,7 @@ class DialogActivity : BaseActivity() {
             waitTime = waitSeconds
             closeBtn.isEnabled = false
             // 立刻渲染首个秒数，计时器延迟 1 秒才首次触发，这样显示的正好是 waitSeconds 秒
-            closeBtn.text = "知道了(${waitTime}s)"
+            closeBtn.text = getString(R.string.uitext_dialogactivity_002, waitTime)
             countdownTimer = Timer().apply {
                 scheduleAtFixedRate(object : TimerTask() {
                     override fun run() {
@@ -40,9 +38,9 @@ class DialogActivity : BaseActivity() {
                         runOnUiThread {
                             if (waitTime > 1) {
                                 waitTime--
-                                closeBtn.text = "知道了(${waitTime}s)"
+                                closeBtn.text = getString(R.string.uitext_dialogactivity_002, waitTime)
                             } else {
-                                closeBtn.text = UiText.of("知道了")
+                                closeBtn.text = getString(R.string.uitext_dialogactivity_001)
                                 closeBtn.isEnabled = true
                                 cancelCountdown()
                             }

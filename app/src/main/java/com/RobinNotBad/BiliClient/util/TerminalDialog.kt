@@ -542,6 +542,7 @@ object TerminalDialog {
      * 「确认/放弃」语义，必须留。两个按钮都撑到 44dp 触控下限。
      *
      * @param confirmIsDanger true 时确认按钮用危险色；纯提示型传 false
+     * @param hint 底部提示行（如「点空白处取消」）；null 不显示
      */
     fun confirm(
         context: Context,
@@ -550,6 +551,7 @@ object TerminalDialog {
         confirmText: String = UiText.of("确定"),
         cancelText: String = UiText.of("取消"),
         confirmIsDanger: Boolean = true,
+        hint: String? = null,
         onConfirm: () -> Unit
     ): AlertDialog {
         val sheet = Sheet(context, title)
@@ -566,6 +568,7 @@ object TerminalDialog {
             onConfirm()
         }
 
+        if (!hint.isNullOrEmpty()) sheet.setHint(hint)
         sheet.prepareLayout()
         return sheet.dialog
     }

@@ -92,7 +92,8 @@ class OpusContentAdapter(
                 message = context.getString(R.string.text_coin_dialog_one),
                 confirmText = UiText.of("投 1 枚硬币"),
                 cancelText = "",
-                confirmIsDanger = false
+                confirmIsDanger = false,
+                hint = context.getString(R.string.uitext_terminaldialog_001)
             ) { requestCoin(1, coin, coinLabel) }.show()
         } else {
             TerminalDialog.choice(
@@ -101,6 +102,7 @@ class OpusContentAdapter(
                 message = context.getString(R.string.text_coin_dialog_choose),
                 primaryText = UiText.of("投 2 枚硬币"),
                 secondaryText = UiText.of("投 1 枚硬币"),
+                hint = context.getString(R.string.uitext_terminaldialog_001),
                 onPrimary = { requestCoin(2, coin, coinLabel) },
                 onSecondary = { requestCoin(1, coin, coinLabel) }
             ).show()

@@ -434,7 +434,8 @@ class VideoInfoFragment : BaseFragment() {
                 message = ctx.getString(R.string.text_coin_dialog_one),
                 confirmText = UiText.of("投 1 枚硬币"),
                 cancelText = "",
-                confirmIsDanger = false
+                confirmIsDanger = false,
+                hint = ctx.getString(R.string.uitext_terminaldialog_001)
             ) { requestCoin(1, coinLabel) }.show()
         } else {
             TerminalDialog.choice(
@@ -443,6 +444,7 @@ class VideoInfoFragment : BaseFragment() {
                 message = ctx.getString(R.string.text_coin_dialog_choose),
                 primaryText = UiText.of("投 2 枚硬币"),
                 secondaryText = UiText.of("投 1 枚硬币"),
+                hint = ctx.getString(R.string.uitext_terminaldialog_001),
                 onPrimary = { requestCoin(2, coinLabel) },
                 onSecondary = { requestCoin(1, coinLabel) }
             ).show()

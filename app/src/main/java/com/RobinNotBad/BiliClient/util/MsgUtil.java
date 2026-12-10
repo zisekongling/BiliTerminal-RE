@@ -331,17 +331,6 @@ public class MsgUtil {
         }
     }
 
-    public static void showDialog(String title, String content) {
-        Context context = BiliTerminal.context;
-        if (context != null) {
-            Intent intent = new Intent(context, DialogActivity.class);
-            intent.putExtra("title", title);
-            intent.putExtra("content", content);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
-        }
-    }
-
     public static void showDialog(String title, String content, int wait_time) {
         Context context = BiliTerminal.context;
         if (context != null) {

@@ -2213,6 +2213,7 @@
     <string name="uitext_catchactivity_003">本次没有可附带的日志</string>
     <string name="uitext_copytextactivity_001">复制失败，请检查选择的范围</string>
     <string name="uitext_dialogactivity_001">知道了</string>
+    <string name="uitext_dialogactivity_002">知道了(%1$ds)</string>
     <string name="uitext_getintentactivity_001">链接无效：缺少视频参数</string>
     <string name="uitext_getintentactivity_002">暂时无法识别这个链接</string>
     <string name="uitext_getintentactivity_003">不支持打开该链接</string>
@@ -4280,9 +4281,9 @@
     <string name="setting_player_bg_auto_audio">后台播放自动转听视频</string>
     <string name="desc_setting_player_bg_auto_audio">开启「后台/熄屏继续播放」后，切后台或熄屏时自动切为纯音频播放以大幅省电，回到前台自动恢复画面（切换时会有短暂停顿）</string>
     <!-- 弹窗文案补迁（26.12.10）：原先散在代码里的 UiText.of，迁进资源统一维护。
-         投币那两句正文里的「点空白处取消」照原样保留，措辞另由对应批次处理。 -->
-    <string name="text_coin_dialog_one">本次可投 1 枚硬币，点空白处取消</string>
-    <string name="text_coin_dialog_choose">请选择要投的硬币数量，点空白处取消</string>
+         投币那两句正文原先带着「点空白处取消」，D19 起改由弹窗底部提示行显示（uitext_terminaldialog_001）。 -->
+    <string name="text_coin_dialog_one">本次可投 1 枚硬币</string>
+    <string name="text_coin_dialog_choose">请选择要投的硬币数量</string>
     <string name="text_player_volume_input_hint">输入 0~100 的数值</string>
     <string name="msg_cache_migrating">正在迁移...</string>
     <string name="text_sv_choose_folder">选择收藏夹</string>
