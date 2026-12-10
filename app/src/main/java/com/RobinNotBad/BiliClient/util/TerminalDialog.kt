@@ -628,7 +628,8 @@ object TerminalDialog {
      *
      * @param maxLength 0 表示不限
      * @param digitsOnly 只允许输入数字（内测码等纯数字输入用）；会同时换数字键盘并过滤粘贴内容
-     * @param onConfirm 回调拿到的是**已 trim 过**的内容；内容为空时既不回调也不关窗
+     * @param allowEmpty 为 true 时空内容也回调并关窗（缓存搜索「留空确认 = 清除」用，26.12.10）；默认 false
+     * @param onConfirm 回调拿到的是**已 trim 过**的内容；内容为空时既不回调也不关窗（[allowEmpty] 为 true 时照常回调）
      */
     fun input(
         context: Context,
@@ -639,6 +640,8 @@ object TerminalDialog {
         digitsOnly: Boolean = false,
         confirmText: String = UiText.of("发送"),
         cancelText: String = UiText.of("取消"),
+        // 放在末尾：前面的参数已有按位置传的调用方，不能插队
+        allowEmpty: Boolean = false,
         onConfirm: (String) -> Unit
     ): AlertDialog {
         val sheet = Sheet(context, title)
@@ -666,8 +669,9 @@ object TerminalDialog {
         }
         sheet.addButton(confirmText, sheet.primaryColor()) {
             val text = edit.text?.toString()?.trim().orEmpty()
-            // 空内容不关窗也不回调：用户多半是手滑点了发送，把输入框一起关掉就得重打一遍
-            if (text.isEmpty()) return@addButton
+            // 空内容默认不关窗也不回调：用户多半是手滑点了发送，把输入框一起关掉就得重打一遍
+            // （allowEmpty 的调用方自己把「空」当有效输入，例如缓存搜索的「留空 = 清除」）
+            if (text.isEmpty() && !allowEmpty) return@addButton
             sheet.dialog.dismiss()
             onConfirm(text)
         }

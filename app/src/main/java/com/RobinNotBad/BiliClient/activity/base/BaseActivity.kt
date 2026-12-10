@@ -734,8 +734,8 @@ open class BaseActivity : AppCompatActivity() {
      * `setContentView` 还没执行完，`findViewById(R.id.top)` 返回 null；直接 return 会让这些页面
      * 首次进入时手势完全无效（退出再进才生效）。
      *
-     * **为什么必须限次数**：有 11 个 `BaseActivity` 页面**布局里本来就没有** `R.id.top`
-     * （Dialog / ConfirmDialog / ListDialog / InputDialog / Catch / Tutorial / TutorialPager /
+     * **为什么必须限次数**：有 10 个 `BaseActivity` 页面**布局里本来就没有** `R.id.top`
+     * （Dialog / ConfirmDialog / ListDialog / Catch / Tutorial / TutorialPager /
      * CaptchaWebView / QRLoginRegister / JumpToPlayer / Download）。无上限的 `post` 会让这些页面
      * 每帧投递一次、一直耗电到页面结束——所以这里封顶 [DISGUISE_INSTALL_MAX_RETRIES] 次、
      * 每次间隔 [DISGUISE_INSTALL_RETRY_MS]，并在页面已经开始销毁时立刻停。

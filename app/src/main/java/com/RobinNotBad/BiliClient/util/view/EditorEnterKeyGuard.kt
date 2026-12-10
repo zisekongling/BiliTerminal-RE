@@ -32,7 +32,6 @@ import com.RobinNotBad.BiliClient.util.Logu
  * `setOnEditorActionListener` 一类「让平台不进那分支」的改法会改掉多行输入框的回车行为，属未验证的
  * 行为变更，本次都没做。`util/TerminalDialog.input()` 全仓只有 2 处调用（反馈回复、开发者工具），
  * 线上从未出现弹窗内回车导致的该崩溃，故记为已知缺口而非已修。
- * 另：`InputDialogActivity` 是普通 `BaseActivity` 页面，天然被本兜底覆盖。
  *
  * <h3>注意</h3>
  * - **软键盘的「完成 / 下一项」也被本兜底覆盖**：`BaseInputConnection.performEditorAction` 不直接调

@@ -240,8 +240,6 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.ListDialogActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
-        <activity android:name=".activity.InputDialogActivity" android:exported="true" android:permission="android.permission.DUMP"
-            tools:replace="android:exported" />
         <activity android:name=".activity.InteractionDebugActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.reply.ReplyInfoActivity" android:exported="true" android:permission="android.permission.DUMP"

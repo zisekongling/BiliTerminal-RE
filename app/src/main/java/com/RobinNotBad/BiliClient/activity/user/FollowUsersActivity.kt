@@ -3,7 +3,6 @@ package com.RobinNotBad.BiliClient.activity.user
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.Log
@@ -13,9 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.InputDialogActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.user.FollowGroupAdapter
 import com.RobinNotBad.BiliClient.adapter.user.UserListAdapter
@@ -51,16 +48,6 @@ class FollowUsersActivity : RefreshListActivity() {
     private val searchResults: ArrayList<UserInfo> = ArrayList()
     private var searchAdapter: UserListAdapter? = null
     private var searchBar: TextView? = null
-
-    // 分组增删改（C21）：InputDialogActivity 的回调槽，同一时刻只可能有一个在等结果
-    private var pendingInputCallback: ((String) -> Unit)? = null
-    private val inputLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val callback = pendingInputCallback
-        pendingInputCallback = null
-        if (result.resultCode == RESULT_OK) {
-            callback?.invoke(result.data?.getStringExtra("input_text") ?: "")
-        }
-    }
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -532,65 +519,69 @@ class FollowUsersActivity : RefreshListActivity() {
     }
 
     private fun showCreateGroupDialog() {
-        pendingInputCallback = { name ->
-            val check = FollowApi.checkTagName(name)
-            if (check.isNotEmpty()) {
-                MsgUtil.showMsg(check)
-            } else {
-                CenterThreadPool.run {
-                    try {
-                        val code = FollowApi.createFollowTag(name)
-                        runOnUiThread {
-                            if (code == 0) {
-                                MsgUtil.showMsg(UiText.of("分组已创建"))
-                                loadGroupMode()
-                            } else {
-                                MsgUtil.showMsg(FollowApi.tagErrorMsg(code))
+        TerminalDialog.input(
+            context = this,
+            title = UiText.of("新建分组"),
+            hint = UiText.fmt("请输入分组名（最多 %1\$d 个字）", FollowApi.TAG_NAME_MAX_LENGTH),
+            maxLength = FollowApi.TAG_NAME_MAX_LENGTH,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { name ->
+                val check = FollowApi.checkTagName(name)
+                if (check.isNotEmpty()) {
+                    MsgUtil.showMsg(check)
+                } else {
+                    CenterThreadPool.run {
+                        try {
+                            val code = FollowApi.createFollowTag(name)
+                            runOnUiThread {
+                                if (code == 0) {
+                                    MsgUtil.showMsg(UiText.of("分组已创建"))
+                                    loadGroupMode()
+                                } else {
+                                    MsgUtil.showMsg(FollowApi.tagErrorMsg(code))
+                                }
                             }
+                        } catch (e: Exception) {
+                            runOnUiThread { MsgUtil.err(UiText.of("创建分组失败"), e) }
                         }
-                    } catch (e: Exception) {
-                        runOnUiThread { MsgUtil.err(UiText.of("创建分组失败"), e) }
                     }
                 }
             }
-        }
-        inputLauncher.launch(
-            Intent(this, InputDialogActivity::class.java)
-                .putExtra("title", UiText.of("新建分组"))
-                .putExtra("hint", UiText.fmt("请输入分组名（最多 %1\$d 个字）", FollowApi.TAG_NAME_MAX_LENGTH))
-        )
+        ).show()
     }
 
     private fun showRenameGroupDialog(tag: FollowTag) {
-        pendingInputCallback = { name ->
-            val check = FollowApi.checkTagName(name)
-            if (check.isNotEmpty()) {
-                MsgUtil.showMsg(check)
-            } else if (name.trim() == tag.name) {
-                // 名字没变就别浪费一次请求
-            } else {
-                CenterThreadPool.run {
-                    try {
-                        val code = FollowApi.renameFollowTag(tag.tagid, name)
-                        runOnUiThread {
-                            if (code == 0) {
-                                MsgUtil.showMsg(UiText.fmt("已重命名为「%1\$s」", name.trim()))
-                                loadGroupMode()
-                            } else {
-                                MsgUtil.showMsg(FollowApi.tagErrorMsg(code))
+        TerminalDialog.input(
+            context = this,
+            title = UiText.of("重命名分组"),
+            initialText = tag.name,
+            maxLength = FollowApi.TAG_NAME_MAX_LENGTH,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { name ->
+                val check = FollowApi.checkTagName(name)
+                if (check.isNotEmpty()) {
+                    MsgUtil.showMsg(check)
+                } else if (name.trim() == tag.name) {
+                    // 名字没变就别浪费一次请求
+                } else {
+                    CenterThreadPool.run {
+                        try {
+                            val code = FollowApi.renameFollowTag(tag.tagid, name)
+                            runOnUiThread {
+                                if (code == 0) {
+                                    MsgUtil.showMsg(UiText.fmt("已重命名为「%1\$s」", name.trim()))
+                                    loadGroupMode()
+                                } else {
+                                    MsgUtil.showMsg(FollowApi.tagErrorMsg(code))
+                                }
                             }
+                        } catch (e: Exception) {
+                            runOnUiThread { MsgUtil.err(UiText.of("重命名分组失败"), e) }
                         }
-                    } catch (e: Exception) {
-                        runOnUiThread { MsgUtil.err(UiText.of("重命名分组失败"), e) }
                     }
                 }
             }
-        }
-        inputLauncher.launch(
-            Intent(this, InputDialogActivity::class.java)
-                .putExtra("title", UiText.of("重命名分组"))
-                .putExtra("initial_text", tag.name)
-        )
+        ).show()
     }
 
     private fun showDeleteGroupDialog(tag: FollowTag) {

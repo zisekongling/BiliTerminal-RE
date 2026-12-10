@@ -65,7 +65,6 @@ import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.InputDialogActivity
 import com.RobinNotBad.BiliClient.activity.InteractionDebugActivity
 import com.RobinNotBad.BiliClient.activity.video.MultiPageResumePolicy
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
@@ -3041,7 +3040,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 接线「跳到指定时间」：点开的是**页内输入卡片**（与「发送弹幕」同一套逻辑），确认后直接 seek。
      *
      * 为什么不再是另开 Activity（26.11.14 改）：以前这里 `startActivityForResult` 打开
-     * [InputDialogActivity]，播放页被盖住时 Surface 会被销毁，回来必须重新挂载并 seek 才可能出画；
+     * 一个整页的输入 Activity，播放页被盖住时 Surface 会被销毁，回来必须重新挂载并 seek 才可能出画；
      * 手表上这条恢复路径不一定成功，用户看到的就是「时间输完了、跳过去了，视频流没了」——
      * 和「离开播放器再回来画面消失」的既有毛病叠在一起，这个功能就完全没法用。
      * 卡片留在本页，Surface 不销毁，也就没有恢复问题。
@@ -3069,7 +3068,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_card_bg.visibility = View.VISIBLE
         card_jump_time.visibility = View.VISIBLE
         jump_time_edit.setText(PlayerJumpTimePolicy.prefillText(video_now.toLong()).orEmpty())
-        // 光标落在末尾（不整串选中），方便接着往后补位，与旧 InputDialogActivity 的行为一致
+        // 光标落在末尾（不整串选中），方便接着往后补位，与旧整页输入页的行为一致
         jump_time_edit.setSelection(jump_time_edit.text.length)
         autohideReset()
     }
@@ -3077,7 +3076,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /**
      * 确认「跳到指定时间」。
      *
-     * 校验规则与旧的 [InputDialogActivity] 路径保持一致：非法输入提示后**卡片留在原地**（方便改错），
+     * 校验规则与旧的整页输入页路径保持一致：非法输入提示后**卡片留在原地**（方便改错），
      * 合法但越界钳到末尾并明确告知，免得用户输入 99:99 却停在结尾、看起来像没生效。
      */
     private fun confirmJumpTime() {

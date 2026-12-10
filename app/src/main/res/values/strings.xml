@@ -2381,6 +2381,7 @@
     <string name="uitext_myspaceactivity_007">服务端注销失败，已清除本地登录状态</string>
     <string name="uitext_myspaceactivity_008">粉丝 </string>
     <string name="uitext_myspaceactivity_009">硬币</string>
+    <string name="uitext_myspaceactivity_010">确定退出登录吗？\n会清除本机的登录状态，需要重新登录。</string>
     <string name="uitext_myspacemenu_001">关注</string>
     <string name="uitext_myspacemenu_002">编辑个人资料</string>
     <string name="uitext_vipactivity_012"> (已满级)</string>

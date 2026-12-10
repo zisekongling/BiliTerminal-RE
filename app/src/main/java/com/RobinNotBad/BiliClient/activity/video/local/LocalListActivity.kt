@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.InputDialogActivity
 import com.RobinNotBad.BiliClient.activity.ListDialogActivity
 import com.RobinNotBad.BiliClient.activity.video.QualityChooserActivity
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
@@ -166,7 +165,6 @@ open class LocalListActivity : InstanceActivity() {
 
     // 对话框回调存储
     private var pendingListCallback: ((Int) -> Unit)? = null
-    private var pendingInputCallback: ((String) -> Unit)? = null
 
     // Activity 结果启动器
     private val listLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -175,14 +173,6 @@ open class LocalListActivity : InstanceActivity() {
         if (result.resultCode == RESULT_OK) {
             val pos = result.data?.getIntExtra("selected_position", -1) ?: -1
             cb?.invoke(pos)
-        }
-    }
-    private val inputLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val cb = pendingInputCallback
-        pendingInputCallback = null
-        if (result.resultCode == RESULT_OK) {
-            val text = result.data?.getStringExtra("input_text") ?: ""
-            cb?.invoke(text)
         }
     }
 
@@ -1185,15 +1175,21 @@ open class LocalListActivity : InstanceActivity() {
         return order.map { videoList[it] }
     }
 
-    /** 搜索：复用「新建文件夹」那套输入页；留空 = 清除（清空即恢复全量）。 */
+    /** 搜索：与「新建文件夹」同一套输入弹窗；留空确认 = 清除搜索（沿用旧输入页的行为，26.12.10）。 */
     private fun showSearchDialog() {
-        val intent = Intent(this, InputDialogActivity::class.java)
-            .putExtra("title", getString(R.string.text_cache_search_title))
-            .putExtra("hint", getString(R.string.text_cache_search_hint))
+        TerminalDialog.input(
+            context = this,
+            title = getString(R.string.text_cache_search_title),
+            hint = getString(R.string.text_cache_search_hint),
             // 带出当前词，用户想在原词上改一个字时不用重新敲
-            .putExtra("initial_text", searchKeyword)
-        pendingInputCallback = { text -> applySearchKeyword(text) }
-        inputLauncher.launch(intent)
+            initialText = searchKeyword,
+            // 沿用旧输入页写死的 30
+            maxLength = 30,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            // 留空确认 = 清除搜索：旧输入页空串也返回成功，这里必须放行（底部条的「清除」入口也留着）
+            allowEmpty = true,
+            onConfirm = { text -> applySearchKeyword(text) }
+        ).show()
     }
 
     private fun applySearchKeyword(raw: String) {
@@ -1449,50 +1445,58 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     private fun showNewFolderDialog() {
-        val intent = Intent(this, InputDialogActivity::class.java)
-            .putExtra("title", UiText.of("新建文件夹"))
-            .putExtra("hint", UiText.of("请输入文件夹名称"))
-        pendingInputCallback = { name ->
-            if (!FolderManager.isValidFolderName(name)) {
-                MsgUtil.showMsg(UiText.of("名称无效（不能为空、超过30字符或包含特殊字符）"))
-            } else {
-                cacheTasks.execute {
-                    val created = FolderManager.createFolder(name)
-                    if (created) CacheChangeSignal.markChanged()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        MsgUtil.showMsg(UiText.of(if (created) "文件夹创建成功" else "文件夹名称已存在或创建失败"))
-                        if (created) refresh()
+        TerminalDialog.input(
+            context = this,
+            title = UiText.of("新建文件夹"),
+            hint = UiText.of("请输入文件夹名称"),
+            // 沿用旧输入页写死的 30：本地文件夹名的上限在 FolderManager.isValidFolderName 里（30 字符 + 特殊字符），那边没有公开常量
+            maxLength = 30,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { name ->
+                if (!FolderManager.isValidFolderName(name)) {
+                    MsgUtil.showMsg(UiText.of("名称无效（不能为空、超过30字符或包含特殊字符）"))
+                } else {
+                    cacheTasks.execute {
+                        val created = FolderManager.createFolder(name)
+                        if (created) CacheChangeSignal.markChanged()
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            MsgUtil.showMsg(UiText.of(if (created) "文件夹创建成功" else "文件夹名称已存在或创建失败"))
+                            if (created) refresh()
+                        }
                     }
                 }
             }
-        }
-        inputLauncher.launch(intent)
+        ).show()
     }
 
     private fun showRenameDialog(folderIndex: Int) {
         if (folderIndex < 0 || folderIndex >= folderList.size) return
         val folder = folderList[folderIndex]
-        val intent = Intent(this, InputDialogActivity::class.java)
-            .putExtra("title", UiText.of("重命名文件夹"))
-            .putExtra("initial_text", folder.name)
-        pendingInputCallback = { newName ->
-            if (!FolderManager.isValidFolderName(newName)) {
-                MsgUtil.showMsg(UiText.of("名称无效"))
-            } else {
-                val oldName = folder.name
-                cacheTasks.execute {
-                    val renamed = FolderManager.renameFolder(oldName, newName)
-                    if (renamed) CacheChangeSignal.markChanged()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
-                        MsgUtil.showMsg(UiText.of(if (renamed) "重命名成功" else "重命名失败（名称可能已存在）"))
-                        if (renamed) refresh()
+        TerminalDialog.input(
+            context = this,
+            title = UiText.of("重命名文件夹"),
+            initialText = folder.name,
+            // 沿用旧输入页写死的 30：本地文件夹名的上限在 FolderManager.isValidFolderName 里（30 字符 + 特殊字符），那边没有公开常量
+            maxLength = 30,
+            confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+            onConfirm = { newName ->
+                if (!FolderManager.isValidFolderName(newName)) {
+                    MsgUtil.showMsg(UiText.of("名称无效"))
+                } else {
+                    val oldName = folder.name
+                    cacheTasks.execute {
+                        val renamed = FolderManager.renameFolder(oldName, newName)
+                        if (renamed) CacheChangeSignal.markChanged()
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
+                            MsgUtil.showMsg(UiText.of(if (renamed) "重命名成功" else "重命名失败（名称可能已存在）"))
+                            if (renamed) refresh()
+                        }
                     }
                 }
             }
-        }
-        inputLauncher.launch(intent)
+        ).show()
     }
 
     private fun showDisbandConfirmDialog(folderIndex: Int) {
