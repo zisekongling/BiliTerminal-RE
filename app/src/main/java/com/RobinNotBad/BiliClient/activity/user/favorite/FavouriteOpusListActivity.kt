@@ -26,8 +26,11 @@ class FavouriteOpusListActivity : RefreshListActivity() {
                 FavoriteApi.getFavouriteOpus(list, page)
                 adapter = OpusAdapter(this, list)
                 Log.e("", "amount:" + list.size)
-                setAdapter(adapter!!)
-                setRefreshing(false)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    setAdapter(adapter!!)
+                    setRefreshing(false)
+                }
             } catch (e: Exception) {
                 loadFail(e)
             }

@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.View
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -42,6 +44,7 @@ class ReplyInfoActivity : BaseActivity() {
     private lateinit var type: ContentType
     private lateinit var recyclerView: RecyclerView
     private lateinit var refreshLayout: SwipeRefreshLayout
+    private lateinit var emptyTip: TextView
     private var replyList: ArrayList<Reply>? = null
     private var replyAdapter: ReplyAdapter? = null
     private var bottom: Boolean = false
@@ -87,6 +90,7 @@ class ReplyInfoActivity : BaseActivity() {
 
         refreshLayout = findViewById(R.id.swipeRefreshLayout)
         recyclerView = findViewById(R.id.recyclerView)
+        emptyTip = findViewById(R.id.emptyTip)
         refreshLayout.setOnRefreshListener { refresh() }
 
         setPageName(UiText.of("评论详情"))
@@ -146,6 +150,7 @@ class ReplyInfoActivity : BaseActivity() {
                             }
                         })
                         refreshLayout.isRefreshing = false
+                        updateEmptyTip()
                         if (result == 1) {
                             bottom = true
                         }
@@ -165,6 +170,20 @@ class ReplyInfoActivity : BaseActivity() {
     private fun onPullDataFailed(e: Exception) {
         MsgUtil.err(e)
         refreshLayout.isRefreshing = false
+        updateEmptyTip()
+    }
+
+    /**
+     * 列表空了就把布局里的空态（「啥都木有~」）亮出来，有数据就收回去（26.12.10，LL14）。
+     *
+     * 只切 emptyTip 的可见性、不把 recyclerView 藏起来：本页没有空态点击重试，
+     * 下拉刷新是唯一的重试入口，藏掉列表会让 SwipeRefreshLayout 没有可滑动的子视图。
+     * 失败回调（CenterThreadPool.observe 的 onFailure）跑在后台线程，所以统一回主线程再碰视图。
+     */
+    private fun updateEmptyTip() {
+        runOnUiThread {
+            emptyTip.visibility = if (replyList?.isEmpty() != false) View.VISIBLE else View.GONE
+        }
     }
 
     /**
@@ -277,6 +296,7 @@ class ReplyInfoActivity : BaseActivity() {
                             // 刷新拿回来的是服务端顺序，但用户可能正选着「热度排序」，要重排一次
                             applySort()
                             refreshLayout.isRefreshing = false
+                            updateEmptyTip()
                         }
                         if (result == 1) {
                             bottom = true

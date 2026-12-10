@@ -30,13 +30,16 @@ class FollowingBangumisActivity : RefreshListActivity() {
                 val result = BangumiApi.getFollowingList(page, videoList)
                 if (result != -1) {
                     videoCardAdapter = VideoCardAdapter(this, videoList)
-                    setOnLoadMoreListener { page -> continueLoading(page) }
-                    setRefreshing(false)
-                    setAdapter(videoCardAdapter!!)
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        setOnLoadMoreListener { page -> continueLoading(page) }
+                        setRefreshing(false)
+                        setAdapter(videoCardAdapter!!)
 
-                    if (result == 1) {
-                        Log.e("debug", "到底了")
-                        bottom = true
+                        if (result == 1) {
+                            Log.e("debug", "到底了")
+                            bottom = true
+                        }
                     }
                 }
 

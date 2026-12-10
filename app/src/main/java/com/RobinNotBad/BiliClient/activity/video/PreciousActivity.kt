@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -23,6 +24,7 @@ class PreciousActivity : InstanceActivity() {
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
+    private lateinit var emptyTip: TextView
     private var videoCardList: ArrayList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
     private var firstRefresh = true
@@ -41,6 +43,7 @@ class PreciousActivity : InstanceActivity() {
         ImageAutoLoadScrollListener.installIfEnabled(recyclerView)
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setOnRefreshListener { loadPrecious() }
+        emptyTip = findViewById(R.id.emptyTip)
 
         val title = findViewById<TextView>(R.id.pageName)
         title.text = UiText.of("入站必刷")
@@ -77,6 +80,7 @@ class PreciousActivity : InstanceActivity() {
                 videoCardList!!.addAll(list)
                 swipeRefreshLayout.setRefreshing(false)
                 refreshing = false
+                updateEmptyTip()
                 if (firstRefresh) {
                     firstRefresh = false
                     videoCardAdapter = VideoCardAdapter(this, videoCardList!!)
@@ -109,8 +113,19 @@ class PreciousActivity : InstanceActivity() {
                 // 于是 onScrolled 里的 !refreshing 判定让「加载更多」被永久锁死。
                 refreshing = false
                 swipeRefreshLayout.setRefreshing(false)
+                updateEmptyTip()
                 MsgUtil.err(e)
             }
         }
+    }
+
+    /**
+     * 列表空了就把布局里的空态（「啥都木有~」）亮出来，有数据就收回去。
+     *
+     * 只切 emptyTip 的可见性、不把 recyclerView 藏起来：本页没有空态点击重试，
+     * 下拉刷新是唯一的重试入口，藏掉列表会让 SwipeRefreshLayout 没有可滑动的子视图。
+     */
+    private fun updateEmptyTip() {
+        emptyTip.visibility = if (videoCardList!!.isEmpty()) View.VISIBLE else View.GONE
     }
 }

@@ -43,6 +43,14 @@ class MessageSettingsActivity : BaseActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         recyclerView.layoutManager = LinearLayoutManager(this)
 
+        // 空态可点击重试：本页下拉刷新是关着的（isEnabled = false），空态是唯一的重试入口。
+        // 先收空态、再转圈、然后重拉，与 NoteActivity / FeedbackListActivity 的 setOnEmptyRetry 一致。
+        emptyView.setOnClickListener {
+            emptyView.visibility = View.GONE
+            swipeRefreshLayout.isRefreshing = true
+            loadSettings()
+        }
+
         settingsList = ArrayList()
         loadSettings()
     }

@@ -29,10 +29,13 @@ class FollowLiveActivity : RefreshListActivity() {
             try {
                 roomList = LiveApi.getFollowed(page)
                 adapter = LiveCardAdapter(this, roomList!!)
-                setOnLoadMoreListener { continueLoading(it) }
-                setRefreshing(false)
-                setAdapter(adapter!!)
-                if (roomList!!.size < 1) showEmptyView()
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    setOnLoadMoreListener { continueLoading(it) }
+                    setRefreshing(false)
+                    setAdapter(adapter!!)
+                    if (roomList!!.size < 1) showEmptyView()
+                }
             } catch (e: Exception) {
                 loadFail(e)
             }

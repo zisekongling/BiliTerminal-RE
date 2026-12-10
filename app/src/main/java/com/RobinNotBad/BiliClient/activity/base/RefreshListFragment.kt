@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.listener.OnLoadMoreListener
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -53,6 +54,7 @@ open class RefreshListFragment : BaseFragment() {
         emptyView = view.findViewById(R.id.emptyTip)
         emptyText = emptyView?.text
         swipeRefreshLayout = view.findViewById(R.id.swipeRefreshLayout)
+        swipeRefreshLayout.setColorSchemeColors(ColorScheme.PRIMARY)
         swipeRefreshLayout.isEnabled = false
         swipeRefreshLayout.isRefreshing = true
         recyclerView = view.findViewById(R.id.recyclerView)

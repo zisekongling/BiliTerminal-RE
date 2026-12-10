@@ -39,6 +39,8 @@ open class SearchFragment : Fragment() {
         set(value) {
             field = value
             if (page == 1) showEmptyView(value)
+            // 翻页走到头但列表一条都没有：再弹「已经到底啦」等于告诉用户空白就是全部，改走空态
+            else if (value && isListEmpty()) showEmptyView(true)
             else if (value && isAdded) {
                 MsgUtil.showMsg(UiText.of("已经到底啦OwO"))
             }

@@ -67,6 +67,8 @@ class SearchUserFragment : SearchFragment() {
 
     override fun refreshInternal() {
         page = 1
+        // 刷新必须复位 bottom，否则到底过一次后再下拉也翻不动
+        bottom = false
         CenterThreadPool.runOnUiThread {
             if (!isAdded || view == null) return@runOnUiThread
             val sizeOld = this.userInfoList.size

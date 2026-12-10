@@ -28,11 +28,14 @@ class SponsorActivity : RefreshListActivity() {
             try {
                 val result = AppInfoApi.getSponsors(userList, this.page)
                 adapter = UserListAdapter(this, userList)
-                setOnLoadMoreListener { continueLoading(it) }
-                setRefreshing(false)
-                setAdapter(adapter)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    setOnLoadMoreListener { continueLoading(it) }
+                    setRefreshing(false)
+                    setAdapter(adapter)
 
-                if (result == 1) bottom = true
+                    if (result == 1) bottom = true
+                }
             } catch (e: Exception) {
                 report(e)
                 runOnUiThread { MsgUtil.showMsg(getString(R.string.msg_sponsoractivity_001)) }

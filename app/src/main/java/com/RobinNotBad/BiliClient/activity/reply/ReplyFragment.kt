@@ -544,7 +544,14 @@ class ReplyFragment : RefreshListFragment() {
                         mergeLocalReplies()
                         ensureReplyAdapter()
                         setRefreshing(false)
-                        MsgUtil.showMsgLong(getString(R.string.reply_port_empty_retry))
+                        // 列表一条都没有：用空态区常驻显示这句话（26.12.10，LL19）；有本地评论时仍弹 Toast
+                        if (replyList!!.isEmpty()) {
+                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                        } else {
+                            // 之前空过一次、这次有本地评论了：先收回空态，否则列表会被一直盖着
+                            hideEmptyView()
+                            MsgUtil.showMsgLong(getString(R.string.reply_port_empty_retry))
+                        }
                     }
                     return@run
                 }
@@ -603,8 +610,12 @@ class ReplyFragment : RefreshListFragment() {
                         mergeLocalReplies()
                         ensureReplyAdapter()
                         setRefreshing(false)
-                        if (replyList!!.isEmpty()) MsgUtil.showMsgLong(getString(R.string.reply_port_empty_retry))
-                        else MsgUtil.showMsgLong(getString(R.string.reply_port_local_only))
+                        if (replyList!!.isEmpty()) {
+                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                        } else {
+                            hideEmptyView()
+                            MsgUtil.showMsgLong(getString(R.string.reply_port_local_only))
+                        }
                     }
                     return@run
                 }
@@ -645,8 +656,19 @@ class ReplyFragment : RefreshListFragment() {
                     }
                     mergeLocalReplies()
                     ensureReplyAdapter()
-                    if (replyList!!.isEmpty() && count > 0)
-                        MsgUtil.showMsgLong(getString(R.string.reply_port_empty_retry))
+                    // 列表一条都没有时亮空态，别让用户对着空白页猜是「没有评论」还是「没刷出来」：
+                    // count > 0 说明服务端声明有评论、只是没刷出来，用带重试的说法；真 0 条走默认空态。
+                    if (replyList!!.isEmpty()) {
+                        if (count > 0) {
+                            // 文案与空态区一致（空态常驻），不再叠一条同文案的 Toast
+                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                        } else {
+                            showEmptyView()
+                        }
+                    } else {
+                        // 之前空过一次、这次刷出来了：必须收回空态，否则列表会被一直盖着
+                        hideEmptyView()
+                    }
                     // 列表已经交给界面了，加载状态必须复位，否则翻页会永久卡死
                     setRefreshing(false)
                 }

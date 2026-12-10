@@ -39,13 +39,16 @@ class RecommendLiveActivity : RefreshMainActivity() {
         CenterThreadPool.run {
             try {
                 roomList = LiveApi.getRecommend(if (refresh) 1 else page)
-                // 无内容时给出空态（一级页此前完全没有空态）
-                if (roomList!!.isEmpty()) showEmptyView() else hideEmptyView()
-                if (refresh) page = 1
                 adapter = LiveCardAdapter(this, roomList!!)
-                setOnLoadMoreListener { continueLoading(it) }
-                setRefreshing(false)
-                setAdapter(adapter!!)
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    // 无内容时给出空态（一级页此前完全没有空态）
+                    if (roomList!!.isEmpty()) showEmptyView() else hideEmptyView()
+                    if (refresh) page = 1
+                    setOnLoadMoreListener { continueLoading(it) }
+                    setRefreshing(false)
+                    setAdapter(adapter!!)
+                }
             } catch (e: Exception) {
                 loadFail(e)
             }
