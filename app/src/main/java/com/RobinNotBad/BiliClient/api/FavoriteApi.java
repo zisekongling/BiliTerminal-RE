@@ -148,7 +148,10 @@ public class FavoriteApi {
      * 使用 x/v3/fav/folder/created/list 分页接口，可拿到封面（list-all 无封面字段）
      *
      * @param mid 目标用户mid
-     * @return 公开收藏夹列表（含mediaId与封面），私密收藏夹已被跳过
+     * @return 公开收藏夹列表（含mediaId与封面），私密收藏夹已被跳过；第一页就失败
+     *         （code != 0 或没有 data）时返回 null —— 调用方靠它区分「加载失败」和
+     *         「真的没有公开收藏夹」，失败时不能显示成「啥都木有~」。翻到后面几页才失败时
+     *         仍返回已经拿到的部分。
      */
     public static ArrayList<FavoriteFolder> getUserFavoriteFolders(long mid) throws IOException, JSONException {
         ArrayList<FavoriteFolder> folderList = new ArrayList<>();
@@ -161,9 +164,16 @@ public class FavoriteApi {
                     .put("pn", pn)
                     .put("ps", 100);
             JSONObject result = NetWorkUtil.getJson(url);
-            if (result.optInt("code", -1) != 0) break;
+            // 第一页就失败要让调用方知道（返回 null）；后面几页失败只当到底了，不能把已拿到的丢掉
+            if (result.optInt("code", -1) != 0) {
+                if (pn == 1) return null;
+                break;
+            }
             JSONObject data = result.optJSONObject("data");
-            if (data == null) break;
+            if (data == null) {
+                if (pn == 1) return null;
+                break;
+            }
             JSONArray list = data.optJSONArray("list");
             if (list == null || list.length() == 0) break;
             for (int i = 0; i < list.length(); i++) {
