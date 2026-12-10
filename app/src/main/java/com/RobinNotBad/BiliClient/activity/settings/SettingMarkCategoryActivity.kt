@@ -30,8 +30,11 @@ class SettingMarkCategoryActivity : RefreshListActivity() {
         setPageName(getString(R.string.player_mark_page_name))
 
         recyclerView.setHasFixedSize(true)
-        setAdapter(SettingsAdapter(this, buildSections()))
+        val sections = buildSections()
+        setAdapter(SettingsAdapter(this, sections))
         setRefreshing(false)
+
+        scrollToHighlight(sections, intent.getStringExtra("highlight"))
     }
 
     private fun buildSections(): List<SettingSection> {

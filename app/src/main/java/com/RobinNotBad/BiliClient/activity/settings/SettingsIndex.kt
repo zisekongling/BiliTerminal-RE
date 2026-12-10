@@ -345,10 +345,6 @@ object SettingsIndex {
             text(R.string.download_auto_reconnect_desc)
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.download_auto_reconnect)) }
         list += Entry(
-            text(R.string.settingtext_settingsindex_023),
-            text(R.string.settingtext_settingsindex_024)
-        ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settingsindex_023)) }
-        list += Entry(
             text(R.string.aria2_split),
             text(R.string.settingtext_settingsindex_025)
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.aria2_split)) }
@@ -356,14 +352,13 @@ object SettingsIndex {
             text(R.string.cache_quick_mode),
             text(R.string.settingtext_settingsindex_026)
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.cache_quick_mode)) }
+        // 26.12.10：原先另有一条指向不存在设置项的「最大同时下载数」索引，已删；旧叫法补进 keywords，
+        // 搜老说法仍能命中本条（keywords 只参与匹配、不显示）。
         list += Entry(
             text(R.string.settingtext_settinggroupactivity_054),
-            text(R.string.settingtext_settingsindex_027)
+            text(R.string.settingtext_settingsindex_027),
+            keywords = "最大同时下载数"
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settinggroupactivity_054)) }
-        list += Entry(
-            text(R.string.settingtext_settingsindex_028),
-            text(R.string.settingtext_settingsindex_029)
-        ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settingsindex_028)) }
         list += Entry(
             text(R.string.settingtext_settinggroupactivity_055),
             text(R.string.settingtext_settingsindex_030)
@@ -377,9 +372,11 @@ object SettingsIndex {
             text(R.string.settingtext_settingsindex_032)
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settinggroupactivity_058)) }
         // 26.11.15 补收录：默认缓存画质（长按缓存 / 批量下载都读它）与存储权限授权入口。
+        // 26.12.10：原先另有一条指向不存在设置项的「默认缓存质量」索引，已删；旧叫法补进 keywords。
         list += Entry(
             text(R.string.cache_default_quality),
-            text(R.string.settingtext_settingsindex_091)
+            text(R.string.settingtext_settingsindex_091),
+            keywords = "默认缓存质量"
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.cache_default_quality)) }
         list += Entry(
             text(R.string.setting_btn_storage_permission),

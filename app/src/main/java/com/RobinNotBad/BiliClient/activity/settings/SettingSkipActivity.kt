@@ -46,6 +46,8 @@ class SettingSkipActivity : RefreshListActivity() {
         settingsAdapter = adapter
         setAdapter(adapter)
         setRefreshing(false)
+
+        scrollToHighlight(sections, intent.getStringExtra("highlight"))
     }
 
     /**
