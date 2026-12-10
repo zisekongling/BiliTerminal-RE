@@ -10,13 +10,18 @@ import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
+import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.api.WatchLaterApi
+import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
+import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 
 /**
  * 稍后再看。
@@ -195,7 +200,7 @@ class WatchLaterActivity : RefreshMainActivity() {
     }
 
     /**
-     * 长按条目 → 管理菜单（视频详情 / 移除稍后再看）。
+     * 长按条目 → 管理菜单（视频详情 / 以虚拟合集连播 / 移除稍后再看）。
      *
      * 原来是「4 秒内连按两次长按」才删，且没有任何弹窗。那样做有两个问题：
      * ① 本页**没有任何入口进视频详情页**——点击条目会直接起播，也没有收藏夹那样的
@@ -203,21 +208,119 @@ class WatchLaterActivity : RefreshMainActivity() {
      * ② 手势不可发现，第一次长按只得到一句 toast，不知道长按能删。
      *
      * 「移除」是破坏性操作，菜单里标危险色，且再走一次确认（见 [confirmRemove]）。
+     *
+     * 「以虚拟合集连播」与收藏夹长按菜单同一把闸（功能一「虚拟合集」，见
+     * VirtualCollectionPrefs.collectionEnabled）：关着时这一项不出现，菜单退回两项。
+     * 因此「移除」的下标随菜单项增减变化，不能写死。
      */
     private fun onItemLongClick(position: Int) {
         val card = shownList.getOrNull(position) ?: return
+        val offerCollection = VirtualCollectionPrefs.collectionEnabled()
+        val items = ArrayList<String>()
+        items.add(UiText.of("视频详情"))
+        if (offerCollection) items.add(UiText.of("以虚拟合集连播"))
+        items.add(UiText.of("移除稍后再看"))
+        val collectionIndex = if (offerCollection) 1 else -1
+        val removeIndex = items.size - 1
         TerminalDialog.menu(
             context = this,
             title = card.title,
-            items = listOf(UiText.of("视频详情"), UiText.of("移除稍后再看")),
-            danger = setOf(1)
+            items = items,
+            danger = setOf(removeIndex)
         ) { which ->
             when (which) {
                 0 -> TerminalContext.getInstance()
                     .enterVideoDetailPage(this, card.aid, card.bvid, "video")
-                1 -> confirmRemove(card)
+                collectionIndex -> playWatchLaterVirtualCollection(position, card.aid)
+                removeIndex -> confirmRemove(card)
             }
         }.show()
+    }
+
+    /**
+     * 以虚拟合集连播：把**当前展示的列表**（「全部」或「未看完」，看筛选档）组成合集，交给播放器连播。
+     *
+     * 做法照收藏夹的 FavoriteVideoListActivity.playFavoriteVirtualCollection（样板，本页不引用它）：
+     * cids 里装的是各条的 **aid** 而不是 cid，靠 virtualCollection 标记让播放器切集时现查 cid。
+     *
+     * @param startPosition 长按的那条在展示列表里的位置（界面直接给的，权威值）
+     * @param startAid      长按的那条的 aid
+     */
+    private fun playWatchLaterVirtualCollection(startPosition: Int, startAid: Long) {
+        if (shownList.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.text_list_empty))
+            return
+        }
+
+        // 后台线程只读快照：菜单开着的时候列表可能已经刷新 / 换过筛选档，
+        // 直接迭代它会踩 ConcurrentModificationException，也拿不到一份前后一致的列表
+        val snapshot = ArrayList(shownList)
+
+        CenterThreadPool.run {
+            try {
+                val pagenames = ArrayList<String>()
+                val cids = ArrayList<Long>()
+                var firstCid: Long = 0
+
+                for (v in snapshot) {
+                    pagenames.add(v.title)
+                    cids.add(v.aid) // 装 aid 不是 cid：播放器切集时按 virtualCollection 标记现查
+                }
+
+                // 起播项：长按位置是权威值；列表刷新过（位置上对不上 aid）才按 aid 反查。
+                // 定不下来时明说，不猜第 0 条（见 VirtualCollectionStart）。
+                val startPageIndex = VirtualCollectionStart.resolveOnline(startPosition, startAid, cids)
+                if (startPageIndex < 0) {
+                    runOnUiThread {
+                        MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_034))
+                    }
+                    return@run
+                }
+
+                // 起播这条的 aid 必须与 startPageIndex 取自同一处，
+                // 否则会"选集高亮在第 3 条、实际播的是第 1 条"
+                val firstAid = snapshot[startPageIndex].aid
+                val videoInfo = VideoInfoApi.getVideoInfo(firstAid)
+                if (videoInfo != null && videoInfo.cids.isNotEmpty()) {
+                    firstCid = videoInfo.cids[0]
+                }
+
+                if (firstCid <= 0) {
+                    runOnUiThread { MsgUtil.showMsg(getString(R.string.uitext_videoquickcache_001)) }
+                    return@run
+                }
+
+                val playerData = PlayerData(PlayerData.TYPE_VIDEO)
+                playerData.title = UiText.fmt(
+                    getString(R.string.uitext_locallistactivity_035),
+                    getString(R.string.uitext_watchlateractivity_003)
+                )
+                playerData.aid = firstAid
+                playerData.cid = firstCid
+                playerData.pagenames = pagenames
+                playerData.cids = cids
+                playerData.currentPageIndex = startPageIndex
+                // 标记"cids 里装的是 aid 不是 cid"：播放器切集时必须靠这个标志走对分支，
+                // 否则会把 aid 当 cid（或反过来）去取流
+                playerData.virtualCollection = true
+                // 起播这条不走播放器的 switchToOnlinePage，它拿不到 videoInfo；顺手带过去，
+                // 这条要是多P 或属于某个真实合集，播放器的选集卡片上才会有「进入分P / 进入合集」
+                playerData.enterableInfo = videoInfo
+                // 连播「按 UP 主投稿」要的是这条视频的作者，不是登录账号的 mid（见 PlayerData#uploaderMid）
+                playerData.uploaderMid = videoInfo?.uploaderMid() ?: 0L
+
+                // 在主线程启动播放
+                runOnUiThread {
+                    try {
+                        PlayerApi.startGettingUrl(playerData)
+                    } catch (e: Exception) {
+                        MsgUtil.err(e)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { MsgUtil.err(e) }
+            }
+        }
     }
 
     /** 「移除稍后再看」——破坏性且不可撤销，先过二次确认，确认按钮走危险色。 */
