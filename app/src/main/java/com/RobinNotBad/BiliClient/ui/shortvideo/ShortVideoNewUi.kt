@@ -1317,7 +1317,7 @@ class ShortVideoNewUi(
         MoreEntry(R.drawable.ic_sv_later, null, UiText.of("稍后再看"), false) {
             addWatchLater(); false
         },
-        MoreEntry(R.drawable.ic_sv_dl, null, UiText.of("缓存"), false) {
+        MoreEntry(R.drawable.ic_sv_dl, null, activity.getString(R.string.btn_download), false) {
             download(); false
         },
         MoreEntry(R.drawable.ic_sv_ext, null, UiText.of("完整详情"), false) {

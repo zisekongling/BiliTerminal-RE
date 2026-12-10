@@ -32,7 +32,7 @@
     <string name="fav_port_download_entry_count">下载(%1$d)</string>
     <string name="fav_port_download_title">批量下载</string>
     <string name="fav_port_download_confirm">开始下载</string>
-    <string name="fav_port_download_message">将缓存 %1$d 条视频（清晰度：%2$s）</string>
+    <string name="fav_port_download_message">将下载 %1$d 条视频（清晰度：%2$s）</string>
     <string name="fav_port_download_skipped">\n\n另有 %1$d 条不支持下载或重复，已跳过</string>
     <string name="fav_port_download_no_supported">选中的条目都不支持下载</string>
     <string name="fav_port_download_quality_highest">最高可用</string>
@@ -40,7 +40,7 @@
     <string name="fav_port_download_quality_fixed">清晰度 %1$d</string>
     <string name="fav_port_download_dir_failed">下载目录不可用，已取消</string>
     <string name="fav_port_download_starting">正在提交 %1$d 条下载…</string>
-    <string name="fav_port_download_summary">已提交 %1$d 条，跳过已缓存 %2$d 条，失败 %3$d 条</string>
+    <string name="fav_port_download_summary">已提交 %1$d 条，跳过已下载 %2$d 条，失败 %3$d 条</string>
     <string name="fav_port_download_none">一条都没能提交，请检查网络或稍后再试</string>
 
     <!-- 历史记录搜索（客户端过滤已加载记录） -->

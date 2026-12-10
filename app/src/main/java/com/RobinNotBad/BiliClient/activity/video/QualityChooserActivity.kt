@@ -213,7 +213,7 @@ class QualityChooserActivity : BaseActivity() {
                                     mainHandler.postDelayed({ finish() }, 200)
                                 } else {
                                     runOnUiThread {
-                                        MsgUtil.showMsg("该视频不支持${qualityName}分辨率，缓存失败")
+                                        MsgUtil.showMsg("该视频不支持${qualityName}分辨率，下载失败")
                                     }
                                 }
                             } catch (e: Exception) {

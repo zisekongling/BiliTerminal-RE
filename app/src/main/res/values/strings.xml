@@ -103,12 +103,12 @@
     <string name="setting_lab_ui_rotatory">默认情况下此选项无需开启：应用会先让系统处理表冠，系统没滚够时自动补足差额，因此每个界面都能用表圈转，且每格的滚动距离与开启本选项时一致。\n只有需要自定义灵敏度、或系统滚动明显偏快偏慢（且改灵敏度也调不过来）时才需要开启。\n开启后由应用完全接管，可能会丢失表冠震动。\n下面的两项为灵敏度倍数，1.0 即应用内的标准滚动量（约为系统原始滚动量的两倍），默认 1.0；填 0 等于该类页面不响应表冠。\n改完立即生效，无需重进页面。</string>
     <string name="desc_ui_rotatory_sensitivity">范围 0.2–8，默认 1.0：越大每格转得越远，填 0 表示这类页面不响应表冠。\n以前系统把滚动基准压成 1px 的机型，要把这个值填到几百才转得动；那个问题已经修好，填回 1.0 即可，超出范围的旧值会自动收到 8 以内。</string>
     <string name="desc_ui_rotatory_compat">开启后表冠完全按 26.11.16.4（最后一个正式版）的方式处理：滚轮类 ROM 的转动手感交回系统、应用不再换算，灵敏度设置与「单次转动 1～2 格」那套修法都不生效。\n本版默认开启，也就是装完就是老手感；想要这一版重做的表冠逻辑（按转动量级换算、内层滚不动改滚外层、单次 1～2 格）就把它关掉。\n之后你手动选的开关状态会一直保留。</string>
-    <string name="setting_lab_path_video">缓存的视频将会保存到这个位置，若文件夹不存在会自动创建。之前缓存的视频请用文件管理器手动移动到新文件夹内。\n不保证会不会出现奇怪的问题。\n\n注意：从 Android 10 起，公共目录需要「所有文件访问」权限才能写入；手表等系统不提供该授权入口的设备，写不进去时会自动改存到应用专属目录（Android/data 或 Android/media 下），下载仍可正常完成。</string>
+    <string name="setting_lab_path_video">下载的视频将会保存到这个位置，若文件夹不存在会自动创建。之前下载的视频请用文件管理器手动移动到新文件夹内。\n不保证会不会出现奇怪的问题。\n\n注意：从 Android 10 起，公共目录需要「所有文件访问」权限才能写入；手表等系统不提供该授权入口的设备，写不进去时会自动改存到应用专属目录（Android/data 或 Android/media 下），下载仍可正常完成。</string>
     <string name="setting_lab_path_pictures">下载的图片将会保存到这个位置，若文件夹不存在会自动创建。之前下载的图片请用文件管理器手动移动到新文件夹内。\n不保证会不会出现奇怪的问题。\n\n注意：写到公共相册目录需要「所有文件访问」权限；授权不到时图片会存到应用专属目录，此时系统相册看不到，需要用文件管理器查看。</string>
     <string name="setting_lab_path_default">本机默认：%1$s</string>
     <string name="setting_lab_path_current">当前：%1$s</string>
     <string name="setting_lab_path_pick_hint">点击这一行，打开文件管理器选择目录。</string>
-    <string name="msg_storage_path_switched">已切换缓存路径：%1$s</string>
+    <string name="msg_storage_path_switched">已切换下载路径：%1$s</string>
     <string name="msg_picture_path_switched">已切换图片下载路径：%1$s</string>
     <string name="msg_storage_path_unwritable">这个目录当前写不进去，下载会自动改存到应用专属目录。要写到公共目录，请先授予「所有文件访问」。</string>
     <string name="msg_storage_path_reset">已恢复默认路径：%1$s</string>
@@ -231,7 +231,7 @@
     <string name="setting_migration_entry">数据迁移</string>
     <string name="desc_setting_migration_entry">把其他分支的已下载视频搬过来；有 root 时还能带上设置与登录状态</string>
     <string name="desc_creative_enable">打开此选项，在“我的”页面会显示创作中心（可查看投稿视频的数据变化情况）</string>
-    <string name="desc_ban_gallery">打开此选项，缓存的视频将不会出现在系统相册中</string>
+    <string name="desc_ban_gallery">打开此选项，下载的视频将不会出现在系统相册中</string>
     <string name="desc_copy_enable">打开此选项，长按一些文字（如视频描述或评论）可以打开复制界面以复制这些文本</string>
     <string name="desc_long_press_panel_enable">打开此选项，长按评论或动态的正文会弹出操作面板，复制和置顶/删除等都在面板里；关闭则长按直接打开复制界面</string>
     <string name="desc_topbar_long_press_mode">长按顶部标题栏时执行什么：\n「不响应」彻底关掉这个手势，长按不再有任何动作（也不会回落成单击）\n「仅视频详情页」只有视频详情页长按会关闭所有详情页，普通页面不响应\n「全部页面」普通页面长按打开菜单列表，视频详情页长按关闭所有详情页（默认）</string>
@@ -273,7 +273,7 @@
     <string name="desc_private_msg_notify_enable">发现新消息时在通知栏提醒\n仅在"打开应用检查未读"发现未读数变多时提醒一次，不做后台定时检查；点通知直接进消息页</string>
     <string name="desc_recent_up_display_enable">在动态页面显示最近更新的UP主列表</string>
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
-    <string name="desc_download_fail_notify">缓存任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
+    <string name="desc_download_fail_notify">下载任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
     <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息显示红色"未读"标记并置顶显示\n注意：开启后打开消息页面可能会加剧卡顿问题。</string>
     <string name="setting_private_msg_name_marquee">私信名字跑马灯</string>
     <string name="desc_private_msg_name_marquee">私信会话列表与聊天页的昵称过长时自动滚动显示\n关掉则回落省略号（仍受「文字跑马灯」总开关约束，总开关关着时本项不生效）。</string>
@@ -404,9 +404,9 @@
 
     <!-- 缓存设置 -->
     <string name="cache_quick_mode">启用长按快捷操作</string>
-    <string name="cache_quick_mode_desc">开启后，长按视频卡片弹出操作菜单（稍后再看 / 收藏 / 缓存 / 看封面等），长按专栏卡片直接缓存；关闭后长按不再响应。缓存页面与短视频界面中无效</string>
-    <string name="cache_default_quality">默认缓存画质</string>
-    <string name="cache_default_quality_desc">快捷缓存（长按菜单里的「缓存到本地」）使用的默认视频画质选项</string>
+    <string name="cache_quick_mode_desc">开启后，长按视频卡片弹出操作菜单（稍后再看 / 收藏 / 下载 / 看封面等），长按专栏卡片直接下载；关闭后长按不再响应。缓存页面与短视频界面中无效</string>
+    <string name="cache_default_quality">默认下载画质</string>
+    <string name="cache_default_quality_desc">快捷下载（长按菜单里的「下载到本地」）使用的默认视频画质选项</string>
     <string name="cache_quality_highest">最高画质</string>
     <string name="cache_quality_720p">720P</string>
     <string name="cache_quality_360p">360P</string>
@@ -1136,7 +1136,7 @@
     <string name="msg_menu_resume_not_start">「继续播放」不是页面，不能设为启动页</string>
     <string name="msg_resume_detail_fail">找不到这条视频的详情页，可能是番剧信息没取到，请稍后重试</string>
     <string name="desc_menu_help_title">使用说明（点按展开）</string>
-    <string name="desc_menu_help_body">启动页：勾选的那一项就是打开应用后直接进入的页面，点按已启用项即可改选（默认「推荐」）\n点按本说明可展开或收起；2 秒内连续长按两次可把它隐藏\n长按并拖动可调整菜单顺序\n拖入未启用区域可将其移入未启用列表，点按未启用项放回末尾\n推荐、设置、缓存、搜索固定不可隐藏</string>
+    <string name="desc_menu_help_body">启动页：勾选的那一项就是打开应用后直接进入的页面，点按已启用项即可改选（默认「推荐」）\n点按本说明可展开或收起；2 秒内连续长按两次可把它隐藏\n长按并拖动可调整菜单顺序\n拖入未启用区域可将其移入未启用列表，点按未启用项放回末尾\n推荐、设置、已下载、搜索固定不可隐藏</string>
     <string name="msg_menu_help_hide_hint">再长按一次即可隐藏说明</string>
     <string name="msg_menu_help_hidden">说明已隐藏，点上方「显示说明」可恢复</string>
     <string name="btn_menu_help_restore">显示说明</string>
@@ -1151,7 +1151,7 @@
 
     <string name="desc_setting_ui_padding">三个输入框依次为横向 / 上边距 / 下边距，单位百分比，此选项可以用于圆屏适配。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_parallel_download">同时在后台并行下载的视频数量，推荐2-5个。网络环境良好时可以提高效率</string>
-    <string name="desc_force_high_quality">强制在缓存分辨率选择中显示4K、1080P高码率、1080P等选项，即使该视频可能不支持这些分辨率</string>
+    <string name="desc_force_high_quality">强制在下载分辨率选择中显示4K、1080P高码率、1080P等选项，即使该视频可能不支持这些分辨率</string>
     <string name="desc_high_performance">开启后将使用更多系统资源以提升运行速度。高性能手机自动启用；低性能手表建议关闭以获得更好的续航和稳定性。</string>
     <string name="desc_recommend_dedup">过滤掉已经显示过的推荐视频，避免重复</string>
     <string name="desc_virtual_collection">开启后，在播放本地缓存视频或收藏夹视频时，会将同一文件夹/收藏夹的视频自动组成合集，支持切换和自动联播</string>
@@ -1173,6 +1173,7 @@
     <string name="btn_exit">退出</string>
     <string name="btn_exit_app">退出应用</string>
     <string name="btn_download_update">下载更新</string>
+    <string name="btn_download">下载</string>
     <string name="btn_cancel_download">取消下载</string>
     <string name="btn_retry_download">重试下载</string>
 
@@ -1240,13 +1241,13 @@
     <string name="text_download_already_queued">该视频已在下载队列中</string>
     <string name="text_download_added">已添加下载</string>
     <string name="text_download_added_audio">已添加音频下载</string>
-    <string name="text_download_bangumi_added">已缓存 %1$d 集</string>
-    <string name="text_download_bangumi_added_partial">已缓存 %1$d 集，%2$d 集已在队列中</string>
-    <string name="text_download_bangumi_all_queued">这些剧集都已加入缓存队列</string>
+    <string name="text_download_bangumi_added">已下载 %1$d 集</string>
+    <string name="text_download_bangumi_added_partial">已下载 %1$d 集，%2$d 集已在队列中</string>
+    <string name="text_download_bangumi_all_queued">这些剧集都已加入下载队列</string>
     <string name="text_download_bangumi_episode_unknown">未命名剧集</string>
-    <string name="text_download_multipage_added">已添加 %1$d 个分P到缓存队列</string>
+    <string name="text_download_multipage_added">已添加 %1$d 个分P到下载队列</string>
     <string name="text_download_multipage_added_partial">已添加 %1$d 个分P，%2$d 个已在队列中</string>
-    <string name="text_download_multipage_all_queued">这些分P都已加入缓存队列</string>
+    <string name="text_download_multipage_all_queued">这些分P都已加入下载队列</string>
     <string name="text_download_queue_running">下载队列已在进行中</string>
     <string name="text_download_service_start_failed">启动下载服务失败，请重试</string>
     <string name="text_download_all_complete">全部下载完成</string>
@@ -1285,7 +1286,7 @@
     <string name="msg_download_delete_file_left">已删除 %1$d 项，%2$d 项文件未能删除</string>
     <string name="msg_download_delete_partial_all">已删除 %1$d 项，%2$d 项失败，%3$d 项文件未能删除</string>
     <string name="channel_download">哔哩终端下载服务</string>
-    <string name="channel_download_fail">缓存失败提醒</string>
+    <string name="channel_download_fail">下载失败提醒</string>
     <string name="channel_media_control">音乐播放</string>
     <string name="channel_media_control_desc">播放时的系统媒体控件通知</string>
     <!-- ===== 下载完成提示与通用「加载失败」（12.4 文案迁移：四批） ===== -->
@@ -1315,7 +1316,7 @@
     <string name="msg_cache_delete_partial_failed">有缓存目录没删干净：%1$s\n文件可能被占用，或当前没有该目录的写入权限，请用文件管理器删除</string>
     <string name="msg_cache_delete_not_found">没有找到这个视频的缓存目录</string>
     <!-- 详情页「下载」按钮长按（K1，26.12.10）：只清缓存状态，不删任何文件 -->
-    <string name="msg_video_cache_state_cleared">已清缓存状态：清掉 %1$d 条排队/失败任务\n文件未删除，已下载的页现在可以重新下载\n要删文件请到缓存列表页</string>
+    <string name="msg_video_cache_state_cleared">已清除下载状态：清掉 %1$d 条排队/失败任务\n文件未删除，已下载的页现在可以重新下载\n要删文件请到缓存列表页</string>
     <string name="msg_video_download_queued">已在下载队列\n如有异常，请到下载列表页删除任务</string>
     <!-- 缓存页的「外部」只读来源（见 util/ExternalCacheRoots）：分叉仓库的缓存落在各自的
          Android/media/<包名> 或 Android/data/<包名>/files 下，能扫到、能播；但删除 / 换分辨率 /
@@ -1518,11 +1519,11 @@
     <string name="settingtext_settinggroupactivity_050">追番更新提醒</string>
     <string name="settingtext_settinggroupactivity_051">下载引擎</string>
     <string name="settingtext_settinggroupactivity_052">使用旧版下载器</string>
-    <string name="settingtext_settinggroupactivity_053">缓存选项</string>
+    <string name="settingtext_settinggroupactivity_053">下载选项</string>
     <string name="settingtext_settinggroupactivity_054">并行下载视频数</string>
     <string name="settingtext_settinggroupactivity_055">强制高分辨率选项</string>
     <string name="settingtext_settinggroupactivity_056">存储路径</string>
-    <string name="settingtext_settinggroupactivity_057">缓存路径</string>
+    <string name="settingtext_settinggroupactivity_057">下载路径</string>
     <string name="settingtext_settinggroupactivity_058">图片下载路径</string>
     <string name="settingtext_settinggroupactivity_059">性能</string>
     <string name="settingtext_settinggroupactivity_060">高性能模式</string>
@@ -1579,8 +1580,8 @@
     <string name="settingtext_settingmainactivity_008">菜单、搜索、详情页、评论区与偏好</string>
     <string name="settingtext_settingmainactivity_009">通知设置</string>
     <string name="settingtext_settingmainactivity_010">新消息、追番更新等通知栏提醒的开关</string>
-    <string name="settingtext_settingmainactivity_011">缓存与下载</string>
-    <string name="settingtext_settingmainactivity_012">下载引擎、缓存选项与存储路径</string>
+    <string name="settingtext_settingmainactivity_011">下载与存储</string>
+    <string name="settingtext_settingmainactivity_012">下载引擎、下载选项与存储路径</string>
     <string name="settingtext_settingmainactivity_013">高级与实验</string>
     <string name="settingtext_settingmainactivity_014">不保证能用或者用于开发调试的功能</string>
     <string name="settingtext_settingmainactivity_015">关于与帮助</string>
@@ -1650,12 +1651,12 @@
     <string name="settingtext_settingsindex_023">最大同时下载数</string>
     <string name="settingtext_settingsindex_024">同时进行的最大下载任务数量</string>
     <string name="settingtext_settingsindex_025">单个文件下载使用的分片数量</string>
-    <string name="settingtext_settingsindex_026">长按视频快速缓存</string>
+    <string name="settingtext_settingsindex_026">长按视频快速下载</string>
     <string name="settingtext_settingsindex_027">后台并行下载的视频数量</string>
-    <string name="settingtext_settingsindex_028">默认缓存质量</string>
-    <string name="settingtext_settingsindex_029">缓存视频的默认清晰度</string>
+    <string name="settingtext_settingsindex_028">默认下载质量</string>
+    <string name="settingtext_settingsindex_029">下载视频的默认清晰度</string>
     <string name="settingtext_settingsindex_030">强制显示4K、1080P高码率等选项</string>
-    <string name="settingtext_settingsindex_031">视频缓存保存路径</string>
+    <string name="settingtext_settingsindex_031">视频下载保存路径</string>
     <string name="settingtext_settingsindex_032">图片下载保存路径</string>
     <string name="settingtext_settingsindex_033">使用更多系统资源提升运行速度</string>
     <string name="settingtext_settingsindex_034">过滤重复的推荐视频</string>
@@ -1912,8 +1913,8 @@
     <string name="uitext_playbackservice_001">后台播放启动失败</string>
 
     <string name="uitext_articlecardadapter_001">获取专栏信息失败</string>
-    <string name="uitext_articlecardadapter_002">专栏已缓存</string>
-    <string name="uitext_articlecardadapter_003">该专栏已缓存</string>
+    <string name="uitext_articlecardadapter_002">专栏已下载</string>
+    <string name="uitext_articlecardadapter_003">该专栏已下载</string>
     <string name="uitext_opusadapter_001">内容失效，无法打开</string>
     <string name="uitext_opuscontentadapter_001">点击参与</string>
     <string name="uitext_opuscontentadapter_002">投票</string>
@@ -1950,11 +1951,11 @@
     <string name="uitext_uservideoadapter_001">视频系列</string>
     <string name="uitext_videocardholder_001">番剧信息获取失败</string>
     <string name="uitext_videoquickcache_001">获取视频信息失败</string>
-    <string name="uitext_videoquickcache_002">已开始缓存</string>
-    <string name="uitext_videoquickcache_003">该视频已缓存，请先删除原缓存文件</string>
-    <string name="uitext_videoquickcache_004">已开始缓存音频</string>
+    <string name="uitext_videoquickcache_002">已开始下载</string>
+    <string name="uitext_videoquickcache_003">该视频已下载，请先删除原缓存文件</string>
+    <string name="uitext_videoquickcache_004">已开始下载音频</string>
     <string name="uitext_videoquickcache_005">该视频没有可用的音频流</string>
-    <string name="uitext_videoquickcache_006">番剧暂不支持快速缓存</string>
+    <string name="uitext_videoquickcache_006">番剧暂不支持快速下载</string>
     <string name="uitext_settingsadapter_001">点击选择</string>
 
     <string name="uitext_opusinfoactivity_001">文章详情</string>
@@ -2162,7 +2163,7 @@
     <string name="uitext_locallistactivity_015">文件夹名称已存在或创建失败</string>
     <string name="uitext_locallistactivity_016">文件夹创建成功</string>
     <string name="uitext_locallistactivity_017">名称无效（不能为空、超过30字符或包含特殊字符）</string>
-    <string name="uitext_locallistactivity_018">缓存</string>
+    <string name="uitext_locallistactivity_018">已下载</string>
     <string name="uitext_localpagechooseactivity_001">请选择分页</string>
     <string name="uitext_userseriesactivity_001">投稿的系列</string>
     <string name="uitext_hotsearchactivity_001">网络异常，请稍后重试</string>
@@ -2611,7 +2612,7 @@
     <string name="uitext_tutorials_013">视频卡片</string>
     <string name="uitext_tutorials_014">进入详情页，</string>
     <string name="uitext_tutorials_015">长按</string>
-    <string name="uitext_tutorials_016">可以直接快速缓存（清晰度按设置里的「快捷缓存方式」决定）。</string>
+    <string name="uitext_tutorials_016">可以直接快速下载（清晰度按设置里的「默认下载画质」决定）。</string>
     <string name="uitext_tutorials_017">你可能会在后续看到很多这样的教程弹窗，我们承认这可能有些烦人，但这是必要的！我们不希望你成为下一位来问我们“评论区怎么看”这类已有教程的问题的人！</string>
     <string name="uitext_tutorials_018">主题说明</string>
     <string name="uitext_tutorials_019">本次更新说明</string>
@@ -2999,7 +3000,7 @@
     <string name="label_activity_no_17">初始设置</string>
     <string name="label_activity_no_18">界面预览</string>
     <string name="label_activity_no_19">下载</string>
-    <string name="label_activity_no_20">缓存分页</string>
+    <string name="label_activity_no_20">已下载分页</string>
     <string name="label_activity_no_21">使用哔哩终端打开</string>
     <string name="label_activity_no_22">崩溃捕捉</string>
     <string name="label_activity_no_23">直播详情页</string>
@@ -3058,7 +3059,7 @@
     <string name="multi_page_download_all_page">下载全部分P（共 %1$d 个）</string>
     <string name="multi_page_download_all_result">已加入 %1$d 个分P，跳过 %2$d 个</string>
     <string name="multi_page_download_all_failed">%1$d 个分P加入失败</string>
-    <string name="multi_page_download_all_nothing">这些分P都已缓存或在下载队列里，无需重复下载</string>
+    <string name="multi_page_download_all_nothing">这些分P都已下载或在下载队列里，无需重复下载</string>
 
     <!-- 26.11.04：播放页「先跳转、再解析备用片源」时，私有侧不在场（公开构建）或被拒绝接手的兜底提示。
          有私有片源功能时，失败提示由私有侧给（private/res/values/strings_feature_source.xml）。 -->
@@ -3165,38 +3166,38 @@
     <string name="uitext_bangumiinfofragment_022">选集 · %1$s</string>
     <string name="uitext_bangumiinfofragment_023">【%1$s】%2$s</string>
     <string name="uitext_bangumiinfofragment_024">%.1f亿</string>
-    <string name="uitext_bangumiinfofragment_025">缓存</string>
-    <string name="uitext_bangumiinfofragment_026">选择要缓存的季</string>
-    <string name="uitext_bangumiinfofragment_027">选择要缓存的剧集</string>
-    <string name="uitext_bangumiinfofragment_028">缓存清晰度</string>
+    <string name="uitext_bangumiinfofragment_025">下载</string>
+    <string name="uitext_bangumiinfofragment_026">选择要下载的季</string>
+    <string name="uitext_bangumiinfofragment_027">选择要下载的剧集</string>
+    <string name="uitext_bangumiinfofragment_028">下载清晰度</string>
     <string name="uitext_bangumiinfofragment_029">已选 %1$d 集</string>
     <string name="uitext_bangumiinfofragment_030">全选本季</string>
     <string name="uitext_bangumiinfofragment_031">取消全选</string>
-    <string name="uitext_bangumiinfofragment_032">开始缓存</string>
+    <string name="uitext_bangumiinfofragment_032">开始下载</string>
     <string name="uitext_bangumiinfofragment_033">未命名季</string>
-    <string name="uitext_bangumiinfofragment_034">该季没有可缓存的剧集</string>
+    <string name="uitext_bangumiinfofragment_034">该季没有可下载的剧集</string>
     <string name="uitext_bangumiinfofragment_035">获取剧集失败，请稍后重试</string>
-    <string name="uitext_bangumiinfofragment_036">在正片里勾选要缓存的剧集</string>
+    <string name="uitext_bangumiinfofragment_036">在正片里勾选要下载的剧集</string>
     <string name="uitext_bangumiinfofragment_037">正在获取剧集…</string>
-    <string name="uitext_bangumiinfofragment_038">已清除缓存状态，重新缓存会覆盖旧文件</string>
+    <string name="uitext_bangumiinfofragment_038">已清除下载状态，重新下载会覆盖旧文件</string>
     <!-- 番剧详情页「缓存 | 分享」那一行里的分享入口；面板里五项的文案归共享组件 ShareSheet 自己 -->
     <string name="uitext_bangumiinfofragment_039">分享</string>
-    <string name="uitext_bangumicache_001">番剧缓存</string>
+    <string name="uitext_bangumicache_001">番剧下载</string>
     <string name="uitext_bangumicache_002">清晰度：%1$s</string>
     <string name="uitext_bangumicache_003">加载失败，点此重试</string>
     <string name="uitext_bangumicache_004">共 %1$d 集</string>
     <string name="uitext_bangumicache_005">已选 %1$d/%2$d 集</string>
-    <string name="uitext_bangumicache_006">请先勾选要缓存的剧集</string>
+    <string name="uitext_bangumicache_006">请先勾选要下载的剧集</string>
     <string name="uitext_bangumicache_007">该季暂无剧集</string>
     <string name="uitext_bangumicache_008">已下载</string>
     <string name="uitext_bangumicache_009">队列中</string>
-    <string name="uitext_bangumicache_010">共 %1$d 集 · 已缓存 %2$d 集</string>
+    <string name="uitext_bangumicache_010">共 %1$d 集 · 已下载 %2$d 集</string>
     <string name="uitext_bangumicache_011">大会员</string>
     <!-- 多P投稿的缓存页（版式照番剧缓存页）。_001 标题；_002 全选行按钮；_003 全选行标题里的已选计数；_004 底栏点了却没勾任何P；_005 底栏左侧计数；_006 分P名为空时的兜底名 -->
-    <string name="uitext_multipagecache_001">选择要缓存的分P</string>
+    <string name="uitext_multipagecache_001">选择要下载的分P</string>
     <string name="uitext_multipagecache_002">全选</string>
     <string name="uitext_multipagecache_003">已选 %1$d/%2$d</string>
-    <string name="uitext_multipagecache_004">请先勾选要缓存的分P</string>
+    <string name="uitext_multipagecache_004">请先勾选要下载的分P</string>
     <string name="uitext_multipagecache_005">已选 %1$d / %2$d</string>
     <string name="uitext_multipagecache_006">P%1$d</string>
     <string name="uitext_videoinfofragment_028">播放视频</string>
@@ -3734,7 +3735,7 @@
          项的顺序见 adapter/video/VideoCardMenu.Action。 -->
     <string name="text_video_card_menu_watch_later">稍后再看</string>
     <string name="text_video_card_menu_favorite">收藏</string>
-    <string name="text_video_card_menu_cache">缓存到本地</string>
+    <string name="text_video_card_menu_cache">下载到本地</string>
     <string name="text_video_card_menu_view_cover">看封面</string>
     <string name="text_video_card_menu_reduce_recommend">减少推荐</string>
     <string name="msg_video_card_menu_watch_later_ok">添加成功</string>
@@ -3884,8 +3885,8 @@
     <string name="pagename_localfolderlist">文件夹</string>
     <string name="text_cache_folder_entry">文件夹 %1$d</string>
     <string name="text_cache_entry_fail">下载列表 · %1$d 个失败</string>
-    <string name="msg_quick_cache_no_stream">拿不到可用的清晰度，缓存没有开始</string>
-    <string name="msg_quick_cache_no_audio">拿不到可用的音频清晰度，缓存没有开始</string>
+    <string name="msg_quick_cache_no_stream">拿不到可用的清晰度，下载没有开始</string>
+    <string name="msg_quick_cache_no_audio">拿不到可用的音频清晰度，下载没有开始</string>
     <string name="text_local_folder_video_count">%1$d 个视频</string>
     <string name="text_local_folder_empty">还没有文件夹</string>
     <string name="text_local_folder_sort_need_two">至少要有两个文件夹才能排序</string>

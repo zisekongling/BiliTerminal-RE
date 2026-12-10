@@ -97,7 +97,7 @@ object SettingsIndex {
         ) { a ->
             openGroup(a, GROUP_DISGUISE, text(R.string.text_setting_disguise_group))
         }
-        list += Entry(groupDownload, text(R.string.settingtext_settingmainactivity_012)) { a -> openGroup(a, "download", groupDownload) }
+        list += Entry(groupDownload, text(R.string.settingtext_settingmainactivity_012), keywords = "缓存与下载") { a -> openGroup(a, "download", groupDownload) }
         list += Entry(groupLab, text(R.string.settingtext_settingsindex_001)) { a -> openGroup(a, "lab", groupLab) }
         list += Entry(groupAbout, text(R.string.settingtext_settingmainactivity_016)) { a -> openGroup(a, "about", groupAbout) }
         // 「番剧设置」（26.11.07）：组内两页都在 private/ 里，与设置页那张卡片用同一条判断。
@@ -350,7 +350,8 @@ object SettingsIndex {
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.aria2_split)) }
         list += Entry(
             text(R.string.cache_quick_mode),
-            text(R.string.settingtext_settingsindex_026)
+            text(R.string.settingtext_settingsindex_026),
+            keywords = "长按视频快速缓存"
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.cache_quick_mode)) }
         // 26.12.10：原先另有一条指向不存在设置项的「最大同时下载数」索引，已删；旧叫法补进 keywords，
         // 搜老说法仍能命中本条（keywords 只参与匹配、不显示）。
@@ -365,7 +366,8 @@ object SettingsIndex {
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settinggroupactivity_055)) }
         list += Entry(
             text(R.string.settingtext_settinggroupactivity_057),
-            text(R.string.settingtext_settingsindex_031)
+            text(R.string.settingtext_settingsindex_031),
+            keywords = "缓存路径 视频缓存保存路径"
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.settingtext_settinggroupactivity_057)) }
         list += Entry(
             text(R.string.settingtext_settinggroupactivity_058),
@@ -376,7 +378,7 @@ object SettingsIndex {
         list += Entry(
             text(R.string.cache_default_quality),
             text(R.string.settingtext_settingsindex_091),
-            keywords = "默认缓存质量"
+            keywords = "默认缓存质量 默认缓存画质"
         ) { a -> openGroup(a, "download", groupDownload, text(R.string.cache_default_quality)) }
         list += Entry(
             text(R.string.setting_btn_storage_permission),

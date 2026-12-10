@@ -1183,7 +1183,7 @@ class SettingGroupActivity : RefreshListActivity() {
                 getString(R.string.battery_low_percent_30)
             ),
             listOf("5", "10", "15", "20", "30"))
-        switch("缓存失败提示", getString(R.string.desc_download_fail_notify),
+        switch("下载失败提示", getString(R.string.desc_download_fail_notify),
             SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
     }
 
@@ -1317,7 +1317,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 26.12.09：这两项从手写输入框改成「点开内置文件管理器选目录」（手表上没有系统的
         // 目录选择器，见 FileBrowserActivity 的类注释）。手写入口整条去掉，只剩选目录这一条路。
         storagePathRow(
-            "缓存路径",
+            "下载路径",
             SettingsKeys.SAVE_PATH_VIDEO,
             getString(R.string.setting_lab_path_video),
             FileUtil.getConfiguredVideoDownloadPath(),

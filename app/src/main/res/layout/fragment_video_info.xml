@@ -384,7 +384,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="2dp"
                 android:layout_weight="0.5"
-                android:text="@string/uitext_locallistactivity_018" />
+                android:text="@string/btn_download" />
         </LinearLayout>
 
 

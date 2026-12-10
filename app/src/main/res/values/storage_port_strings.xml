@@ -43,7 +43,7 @@
     <!-- 确认对话框 -->
     <string name="storage_confirm_title">确认清理</string>
     <string name="storage_confirm_images">清理图片缓存？已下载的视频和图片不受影响，下次看视频会重新生成缩略图。</string>
-    <string name="storage_confirm_temp">清理临时文件？只清理应用缓存目录里的临时内容，已缓存的视频与正在播放的内容不受影响。</string>
+    <string name="storage_confirm_temp">清理临时文件？只清理应用缓存目录里的临时内容，已下载的视频与正在播放的内容不受影响。</string>
     <string name="storage_confirm_apk">删除已下载的更新安装包？下次检查更新会重新下载。</string>
 
     <!-- 结果提示 -->

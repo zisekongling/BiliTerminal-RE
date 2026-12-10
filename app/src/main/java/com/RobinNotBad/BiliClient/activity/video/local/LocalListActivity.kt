@@ -1642,7 +1642,7 @@ open class LocalListActivity : InstanceActivity() {
         // 拿它开投稿视频的清晰度页，切出来的流和这一集对不上。这类条目的分辨率要到
         // 番剧缓存页重新勾选下载（那边按季、按集走番剧自己的取流）。
         if (meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC || meta.mediaId > 0L) {
-            MsgUtil.showMsg(UiText.of("番剧缓存请在番剧缓存页切换分辨率"))
+            MsgUtil.showMsg(UiText.of("番剧下载请在番剧缓存页切换分辨率"))
             return
         }
 

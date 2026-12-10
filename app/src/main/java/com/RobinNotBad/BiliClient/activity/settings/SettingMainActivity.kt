@@ -247,7 +247,7 @@ class SettingMainActivity : InstanceActivity() {
         addGroup(
             R.drawable.icon_setting_download,
             "缓存与下载",
-            "下载引擎、缓存选项与存储路径",
+            "下载引擎、下载选项与存储路径",
             "download"
         )
     }
