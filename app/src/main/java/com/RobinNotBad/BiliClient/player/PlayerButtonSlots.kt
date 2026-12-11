@@ -68,7 +68,7 @@ class PlayerButtonSlots(
 
     private val regions = LinkedHashMap<PlayerUiLayout.Region, Region>()
 
-    /** 重摆/展开之后回调（播放页拿它对一次左右两列的中线）。 */
+    /** 重摆/展开/收起之后回调（播放页拿它对一次左右两列的中线，并按展开状态调整左列层级）。 */
     var onLayoutChanged: (() -> Unit)? = null
 
     /** 正在槽位里的「真身」，清场时要送回池子。 */
@@ -404,6 +404,8 @@ class PlayerButtonSlots(
         setStripVisible(region, false)
         region.openIndex = -1
         refreshMoreIcons(region)
+        // 收起同样要通知播放页（再点一次「更多」与控制层隐藏时的 collapseAll 都走这里）
+        onLayoutChanged?.invoke()
     }
 
     /**

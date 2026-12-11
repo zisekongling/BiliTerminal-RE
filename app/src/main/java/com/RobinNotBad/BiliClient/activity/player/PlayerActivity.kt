@@ -2255,8 +2255,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             32f, 37f, 32f, 37f, marginHorizontalDp = 3f
         )
         buttonSlots = slots
-        // 展开/收起组会改变两侧列高，中线要重新对齐
-        slots.onLayoutChanged = { alignLeftControlToRight() }
+        // 展开/收起组会改变两侧列高，中线要重新对齐；展开条的层级也要跟着调整（见 applyLeftControlOrder）
+        slots.onLayoutChanged = { alignLeftControlToRight(); applyLeftControlOrder() }
         applyPlayerButtonLayout()
         // 格数按这台机器实际放得下几格来算（反馈 #453）：顶部标题栏与底栏都是 wrap_content，
         // 首帧高度还是 0，所以放到 button_pool 的 post 里量一次；量到就写缓存并重摆一次。
@@ -2924,6 +2924,42 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun alignLeftControlToRight() {
         left_control.post { applyLeftControlAlignment() }
+    }
+
+    /**
+     * 按「哪条展开条开着」调整左列在 root 里的绘制次序（RelativeLayout 按子序绘制）。
+     *
+     * 左列 `left_control` 在 XML 里是 `root_layout` 的最后一个子 View，默认压在控制层 `control_layout`
+     * 之上；而右列 / 底部的「更多」展开条都长在控制层里面。窄屏上展开条会一路顶到屏幕左缘（默认右列
+     * 组 9 颗按钮约 296dp，手表 213dp 宽放不下），左列的锁定按钮与倍速文字就正好画在展开条最左边那
+     * 一格上面——用户看到的就是「更多展开的列表叠在普通按钮底下」。
+     *
+     * - 右列 / 底部的展开条开着：把左列挪到控制层**之前**，让展开条盖在左列上面；
+     * - 左列自己的展开条开着、或三条都没开：左列回到控制层**之后**（默认次序），随后把卡片层与锁定
+     *   两层重新提到最前（见 #514：它们必须一直压在左列上面）。
+     *
+     * 只改绘制次序，不动几何：左列对齐右列中线用的是 translationY，RelativeLayout 的锚点也只看布局
+     * 位置，所以屏幕上不会跳。
+     */
+    private fun applyLeftControlOrder() {
+        val root = left_control.parent as? ViewGroup ?: return
+        val controlIndex = root.indexOfChild(layout_control)
+        if (controlIndex < 0) return
+        val leftStripOpen = left_group_scroll.visibility == View.VISIBLE
+        val otherStripOpen = right_group_scroll.visibility == View.VISIBLE ||
+                bottom_group_scroll.visibility == View.VISIBLE
+        val wantAbove = leftStripOpen || !otherStripOpen
+        if (wantAbove == (root.indexOfChild(left_control) > controlIndex)) return
+        if (wantAbove) {
+            root.bringChildToFront(left_control)
+            layout_card_bg.bringToFront()
+            lock_overlay.bringToFront()
+            lock_holder.bringToFront()
+        } else {
+            // 只挪左列这一个 View，其余兄弟的次序不变
+            root.removeView(left_control)
+            root.addView(left_control, controlIndex)
+        }
     }
 
     /** 按「两条列中线差」平移左列；量不到（还没布局）就跳过。 */

@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 旧版播放界面「更多」展开的列表被左列的锁定按钮 / 倍速文字压住（用户报，L0 已验 + 模拟器已复现复验）**：
+  - **现象**：用户原话「由更多按钮展开的列表也会叠到普通视频按钮底下」（与 #514 是同一屏里的同一类问题）。在 320×408 px @240dpi（213×272dp，与用户的小天才 monaco_go 同宽）的模拟器上复现：点开右列「更多」后，展开条一路顶到屏幕左缘（x≈0..305），左列的锁定图标与「× 1.0」正画在展开条最左边那一格上，那一格被完全盖住。
+  - **根因**：`left_control`（左列）在 `activity_player.xml` 里是 `root_layout` 的**最后一个**子 View，RelativeLayout 按子序绘制 → 它恒压在 `control_layout` 之上；而右列与底部的「更多」展开条（`right_group_scroll` / `bottom_group_scroll`）都长在 `control_layout` 里面。窄屏上展开条会一路顶到屏幕左缘（默认右列组 9 颗按钮约 296dp，手表 213dp 宽放不下），左列就正好压在展开条最左那一格上。#514 只把卡片层 `card_bg` 提到左列之上，没有动左列与控制层之间的次序。
+  - **改法**（只改绘制次序，不动几何）：
+    - `PlayerActivity`：新增 `applyLeftControlOrder()`，与 `alignLeftControlToRight()` 一起挂在 `slots.onLayoutChanged` 上——右列 / 底部的展开条开着时把 `left_control` 挪到 `control_layout` 之前（展开条盖在左列上面）；左列自己的展开条开着、或三条都没开时回到默认次序（控制层之后），随后把 `card_bg` / `lock_overlay` / `lock_holder` 重新提到最前（保住 #514）。
+    - `PlayerButtonSlots`：`collapse(region)` 末尾补一次 `onLayoutChanged?.invoke()`——原来只有展开才通知播放页，收起（再点一次「更多」、控制层隐藏时的 `collapseAll()`）不通知，左列会停在错误的次序上。
+  - **不改的地方**：左列与展开条的几何（位置、尺寸、对齐右列中线的 translationY）一行未动；`PlayerNewUiController`（新版界面）没碰；按钮布局存档格式、槽位容量、默认布局没动；两侧同时展开时仍是左列的展开条在上（与改动前一致）。
+  - **已知影响**：右列 / 底部的展开条开着时，「无极调音」弹层（`layout_volume`，root 级全屏遮罩）与调速面板（`layout_speed`，控制层内的全屏遮罩）会连左列一起盖住；改动前左列是 root 的最后一个子 View，画在这两个遮罩上面。展开条收起后次序恢复，不受影响。
+  - **单测**：无新增（绘制次序是 View 层级，本仓只有 JUnit + org.json、没有 Robolectric）。
+  - **L0**：在只含本次两处源码改动的隔离工作树（`outputs/worktrees/wt-more-strip`，基线 `14026157`）里 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest`——`BUILD SUCCESSFUL`，两个 flavor 的 debug APK 都出包；单测两个 flavor 各 410 套件 / 4351 例、0 失败 0 错误 0 跳过。主工作区 17:17 那次（含别的会话未提交的改动）`assembleDebug` 也成功，单测两个 flavor 各 4767 例、1 例失败（`DebugActivityExportTest`：别的会话未提交的 `AndroidManifest.xml` 新增了 `.activity.follow.FollowActivity` 而 debug 清单没加对应声明；隔离工作树里没有那份清单改动，该例通过）。推送前又在 origin/main 基线上复跑一遍（`outputs/worktrees/wt-more-strip-origin`，基线 `6629b12d` + 本次 4 个文件）：`BUILD SUCCESSFUL in 3m 57s`，单测两个 flavor 各 412 套件 / 4368 例、0 失败 0 错误 0 跳过。
+  - **模拟器复验**（API 21，320×408 px @240dpi = 213×272dp，已装本次构建的 debug 包）：展开态 `dumpsys activity top` 里 root 的子序是 … `left_control` → `control_layout` … → `card_bg` → `lock_overlay` → `lock_holder`；收起后恢复成 … `control_layout` … → `left_control` → `card_bg` → …。截图对照（本地 `outputs/rb514/`，不进版本库）：修复前 `repro_expanded.png`（左列盖住最左一格）、修复后 `fix_expanded.png`（最左一格完整露出）；展开条开着时再点开「跳到指定时间」卡片 `fix_card.png`（卡片与遮罩仍压在展开条与左列之上，#514 没回归）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EE（EE1–EE7）——两侧同时展开、底部展开条与左列重叠、锁定态、展开条开着时再开「无极调音」/调速面板、真实手表上的观感都只能真机看。
+
 - **26.12.11 播放页弹 Toast 崩溃（`BadTokenException`）+ 自动重试后永久转圈：安全 Toast 封装 + 点播起播超时看门狗（控制台反馈 #511，L0 已验）**：
   - **现象**：用户原话「刚才我的终端崩溃了，我看视频的时候它就弹什么非常抱歉，以下的内容不能播放，然后放着放着就卡死了」（3gtc G79 / SDK 25 / 26.12.07 共存版）。用户拍板只修两件：① Toast 崩溃；② 自动重试后永久转圈；③「App 内反馈详情页看不到开发者回复」不修（已查明是服务端 `/feedback/mine` 没并入开发者回复，客户端没有丢条目的代码）。
   - **根因**：
