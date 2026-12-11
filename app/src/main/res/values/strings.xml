@@ -4439,6 +4439,8 @@
     <string name="desc_audio_lyric_netease">默认关闭；开启后，当 B 站视频没有 CC/AI 字幕时，通过 HTTPS 自动尝试匹配网易云歌词（不发送 B 站登录信息）</string>
     <string name="setting_audio_resume_enable">听歌独立断点续播</string>
     <string name="desc_audio_resume_enable">每个收藏夹、本地文件夹与合集独立记住上次听到哪首哪秒，与视频播放进度互不干扰</string>
+    <string name="setting_audio_crown_volume">表冠调音</string>
+    <string name="desc_audio_crown_volume">默认开启；关闭后听歌页不再把表冠滚动交给系统调音量，避免握着表就误触改音量（歌词、队列页仍可用表冠滚动）</string>
 
     <!-- 26.12.10 听歌模式 v3 改版：主菜单入口 / 多队列 / 手输选词永久缓存 / 字幕延迟 / EQ / A-B 复读 / 防误触锁屏 -->
     <string name="menu_audio_player">听歌</string>
@@ -4456,9 +4458,12 @@
     <string name="audio_seek_back_15s">快退 15 秒</string>
     <string name="audio_seek_fwd_15s">快进 15 秒</string>
     <string name="audio_volume_toast">软件音量 %1$d%%</string>
+    <string name="audio_volume_boost_unsupported">当前设备不支持音量放大，已按 100% 处理</string>
     <string name="audio_exit_nested_short">← 返回 · %1$s</string>
     <string name="audio_exit_nested_bar">← 返回上层：%1$s</string>
     <string name="audio_queue_title">多队列</string>
+    <!-- 听歌各页顶栏的返回箭头（整条顶栏点击即退出听歌页） -->
+    <string name="audio_cd_back">返回</string>
     <string name="audio_queue_manage">管理</string>
     <string name="audio_queue_empty_tip">当前歌单暂无曲目\n可在收藏夹或缓存页多选「加入听歌队列」</string>
     <string name="audio_queue_enqueued_next">已设为下一首播放</string>
@@ -4574,6 +4579,10 @@
     <string name="audio_queue_batch_cache_starting">正在解析并提交 %1$d 首纯音频缓存…</string>
     <string name="audio_queue_batch_cache_summary">已入队 %1$d 首，已缓存 %2$d 首，失败 %3$d 首</string>
     <string name="audio_queue_batch_cache_summary_folder">已入队 %1$d 首（归入「%2$s」），已缓存 %3$d 首，失败 %4$d 首</string>
+    <string name="audio_queue_batch_cache_to_existing_folder">添加到已有文件夹</string>
+    <string name="audio_queue_batch_cache_pick_folder_title">添加到哪个文件夹？</string>
+    <string name="audio_queue_batch_cache_no_folders">还没有文件夹，请先用「组成文件夹」新建一个</string>
+    <string name="audio_queue_batch_cache_folder_item">%1$s（%2$d 个视频）</string>
 
     <!-- 视频详情页自动跳番剧详情（控制台反馈 #515，默认开） -->
     <string name="setting_detail_auto_jump_bangumi">视频自动跳番剧详情</string>

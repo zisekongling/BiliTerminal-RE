@@ -28,6 +28,9 @@ internal object DownloadPathSpec {
     /** 字幕子目录名 */
     const val DIR_SUBTITLES = "subtitles"
 
+    /** 听歌页手动绑定的歌词随缓存页目录另存一份的文件名（见 AudioLyricProvider.exportBoundToDir） */
+    const val FILE_BOUND_LYRIC = "lyric_bound.json"
+
     /** 片段标记缓存文件名（SponsorBlock 社区标注 + B站官方分段 view_points） */
     const val FILE_SEGMENTS = "segments.json"
 

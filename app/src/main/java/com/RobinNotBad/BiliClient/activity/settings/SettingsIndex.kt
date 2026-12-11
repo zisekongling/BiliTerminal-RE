@@ -753,7 +753,8 @@ object SettingsIndex {
             text(R.string.setting_audio_prefetch_max_mb),
             text(R.string.setting_audio_prefetch_clear),
             text(R.string.setting_audio_lyric_netease),
-            text(R.string.setting_audio_resume_enable)
+            text(R.string.setting_audio_resume_enable),
+            text(R.string.setting_audio_crown_volume)
         ))
         // 「跳过设置」二级页（26.11.14）：片头片尾 + 广告片段逐类别三档 + 进度条标记 + 「不准」记录。
         // 名字必须与页内 SettingSection.name 严格一致（类别名直接取 SponsorCategoryLabels）。

@@ -45,6 +45,7 @@ import com.RobinNotBad.BiliClient.model.DownloadSection
 import com.RobinNotBad.BiliClient.model.DownloadSegment
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.SubtitleLink
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -1742,7 +1743,17 @@ class DownloadService : Service() {
             }
         }
 
-        if (!downloadSection.isAudioOnly) {
+        if (downloadSection.isAudioOnly) {
+            // 纯音频缓存也要下字幕：听歌页靠缓存目录里的字幕离线显示歌词，以前整段跳过、缓存出来的音频永远没词。
+            // 字幕属于增强附件：没有字幕、拉取失败或出任何意外都静默放行，不把已经下好的音频判成失败。
+            state = getString(R.string.text_download_subtitle)
+            setDownloadState(downloadSection.id, getString(R.string.text_download_subtitle))
+            try {
+                downSubtitles(downloadSection.aid, downloadSection.cid, subtitleFolder,
+                    reconnectBudgets[downloadSection.id])
+            } catch (_: Throwable) {
+            }
+        } else {
             // 字幕
             state = getString(R.string.text_download_subtitle)
             setDownloadState(downloadSection.id, getString(R.string.text_download_subtitle))
@@ -1776,6 +1787,12 @@ class DownloadService : Service() {
                 "片段标记落盘 aid=${downloadSection.aid} cid=${downloadSection.cid} pgc=${downloadSection.isBangumi()} " +
                     "written=${segResult.written} sponsor=${segResult.sponsorCount} viewPoints=${segResult.viewPointCount}"
             )
+        }
+
+        if (downloadSection.isAudioOnly) {
+            // 听歌页手动绑定的歌词按在线身份（bili:aid:cid / aid:aid）存在 filesDir 里；
+            // 随缓存页目录另存一份，缓存目录改名、移动或读不到 aid/cid 时仍然认得出来。
+            AudioLyricProvider.exportBoundToDir(this, downloadSection.aid, downloadSection.cid, subtitleFolder)
         }
         return true
     }

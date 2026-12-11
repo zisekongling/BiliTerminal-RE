@@ -937,4 +937,7 @@ object SettingsKeys {
 
     /** 听歌模式音效均衡器预设（original / bass_boost / vocal_clear / night_soft）。 */
     const val AUDIO_EQ_PRESET = "audio_eq_preset"
+
+    /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
+    const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
 }

@@ -668,6 +668,13 @@ object PlayerSettingsGroups {
                 SettingsKeys.AUDIO_RESUME_ENABLE,
                 context.getString(R.string.desc_audio_resume_enable),
                 "true"
+            ),
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_crown_volume),
+                SettingsKeys.AUDIO_CROWN_VOLUME,
+                context.getString(R.string.desc_audio_crown_volume),
+                "true"
             )
         )
     }

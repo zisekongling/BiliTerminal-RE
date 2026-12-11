@@ -50,9 +50,11 @@ import com.RobinNotBad.BiliClient.player.audio.LyricLine
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
+import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -106,10 +108,19 @@ class AudioPlayerActivity : BaseActivity() {
 
     private var coverSpinAnimator: ObjectAnimator? = null
 
+    /**
+     * 自己铺了不透明底色的根布局 → 它的原始底色。
+     *
+     * 软件背景（自定义背景图 / 弥散光晕）画在窗口层，开了背景时这些底色必须退回透明才透得出来；
+     * 关掉背景后要恢复原底色，所以原值留一份。背景设置可能在听歌页存活期间被改，onResume 会重新套一次。
+     */
+    private val backdropRoots = LinkedHashMap<View, Drawable?>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isRoundMode = SharedPreferencesUtil.getBoolean("player_ui_round", false)
         setContentView(R.layout.activity_audio_player)
+        registerBackdropRoot(findViewById(R.id.audio_root))
 
         pager = findViewById(R.id.audio_pager)
         lockOverlay = findViewById(R.id.audio_lock_overlay)
@@ -129,6 +140,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyBackdropRoots()
         val powerSave = isPowerSaveEnabled()
         mainHolder?.ambientBg?.setPowerSaveMode(powerSave)
         mainHolder?.ambientBg?.setFlowActive(latestSnapshot.isPlaying && !powerSave)
@@ -169,6 +181,25 @@ class AudioPlayerActivity : BaseActivity() {
         }
         super.onBackPressed()
     }
+
+    /**
+     * 「表冠调音」关掉后，吃掉听歌页里没人消费的表冠滚动事件。
+     *
+     * 表冠事件先到 DecorView 的兜底监听（列表滚动），没人消费才会走到这里；这里再不吃就会落给系统，
+     * 由系统调媒体音量——主控台没有可滚容器，于是转表冠等于改音量，握着表就容易误触。
+     * 歌词页、队列页的表冠滚动由各自的列表先吃掉，不会走到这里，不受影响。
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!isCrownVolumeEnabled()
+            && CrownSourcePolicy.kindOf(event.action, event.source) != CrownSourcePolicy.NONE
+        ) {
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun isCrownVolumeEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_CROWN_VOLUME, true)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (touchLocked && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
@@ -241,9 +272,12 @@ class AudioPlayerActivity : BaseActivity() {
         val track = snap.track
 
         if (main != null) {
-            main.title.text = track?.title?.ifEmpty { getString(R.string.audio_empty_queue) }
+            // 播放中每 0.4 秒来一次快照，文字没变就别重设——重设会把滚动复位，歌名就会来回乱跳。
+            val titleText = track?.title?.ifEmpty { getString(R.string.audio_empty_queue) }
                 ?: getString(R.string.audio_empty_queue)
-            main.title.isSelected = true
+            if (main.title.text?.toString() != titleText) {
+                main.title.text = titleText
+            }
 
             val subText = when {
                 !snap.errorMessage.isNullOrEmpty() -> snap.errorMessage
@@ -590,7 +624,7 @@ class AudioPlayerActivity : BaseActivity() {
                     items = items
                 ) { which ->
                     if (hasBound && which == candidates.size) {
-                        AudioLyricProvider.clearBoundLyric(this, track.stableKey(), track.aid)
+                        AudioLyricProvider.clearBoundLyric(this, track)
                         AudioPlayerService.dispatchReloadLyrics(forceNetease = false)
                         MsgUtil.showMsg(getString(R.string.audio_lyric_bound_cleared))
                         return@menu
@@ -1031,6 +1065,22 @@ class AudioPlayerActivity : BaseActivity() {
     private fun formatSpeed(speed: Float): String =
         if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0" else String.format("%.2f", speed).trimEnd('0')
 
+    // ==================== 软件背景透出 ====================
+
+    /** 登记一个自己铺了不透明底色的根布局，并立刻按当前软件背景设置套一次。 */
+    private fun registerBackdropRoot(root: View) {
+        backdropRoots[root] = root.background
+        applyBackdropRoots()
+    }
+
+    /** 开了软件背景就把登记过的根布局底色退回透明（透出窗口层背景），否则恢复原底色。 */
+    private fun applyBackdropRoots() {
+        val showBackdrop = ColorScheme.hasWindowBackdrop()
+        for ((root, original) in backdropRoots) {
+            root.background = if (showBackdrop) null else original
+        }
+    }
+
     // ==================== ViewPager2 三屏适配 ====================
 
     private inner class PagerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -1042,6 +1092,7 @@ class AudioPlayerActivity : BaseActivity() {
             return when (viewType) {
                 PAGE_QUEUE -> {
                     val v = inflater.inflate(R.layout.page_audio_queue, parent, false)
+                    registerBackdropRoot(v)
                     QueuePageHolder(v).also { queueHolder = it }
                 }
                 PAGE_MAIN -> {
@@ -1051,6 +1102,7 @@ class AudioPlayerActivity : BaseActivity() {
                 }
                 else -> {
                     val v = inflater.inflate(R.layout.page_audio_lyrics, parent, false)
+                    registerBackdropRoot(v)
                     LyricPageHolder(v).also { lyricHolder = it }
                 }
             }
@@ -1470,11 +1522,12 @@ class AudioPlayerActivity : BaseActivity() {
                 message = getString(R.string.audio_queue_batch_cache_folder_msg, onlineTracks.size),
                 items = listOf(
                     getString(R.string.audio_queue_batch_cache_with_folder),
-                    getString(R.string.audio_queue_batch_cache_no_folder)
+                    getString(R.string.audio_queue_batch_cache_no_folder),
+                    getString(R.string.audio_queue_batch_cache_to_existing_folder)
                 )
             ) { which ->
-                if (which == 0) {
-                    TerminalDialog.input(
+                when (which) {
+                    0 -> TerminalDialog.input(
                         context = this@AudioPlayerActivity,
                         title = getString(R.string.audio_queue_batch_cache_with_folder),
                         hint = getString(R.string.audio_queue_batch_cache_folder_hint),
@@ -1490,11 +1543,38 @@ class AudioPlayerActivity : BaseActivity() {
                             }
                         }
                     ).show()
-                } else {
-                    exitSelectionMode()
-                    runBatchAudioCache(onlineTracks, null)
+                    1 -> {
+                        exitSelectionMode()
+                        runBatchAudioCache(onlineTracks, null)
+                    }
+                    else -> promptPickExistingFolder(onlineTracks)
                 }
             }.show()
+        }
+
+        /** 选一个已有的本地缓存文件夹，把这批曲目直接归进去（不新建文件夹）。 */
+        private fun promptPickExistingFolder(tracks: List<AudioTrack>) {
+            CenterThreadPool.run {
+                val folders = FolderManager.getAllFolders()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (folders.isEmpty()) {
+                        MsgUtil.showMsg(getString(R.string.audio_queue_batch_cache_no_folders))
+                        return@runOnUiThread
+                    }
+                    TerminalDialog.menu(
+                        context = this@AudioPlayerActivity,
+                        title = getString(R.string.audio_queue_batch_cache_pick_folder_title),
+                        items = folders.map {
+                            getString(R.string.audio_queue_batch_cache_folder_item, it.name, it.getVideoCount())
+                        }
+                    ) { which ->
+                        val target = folders.getOrNull(which) ?: return@menu
+                        exitSelectionMode()
+                        runBatchAudioCache(tracks, target.name)
+                    }.show()
+                }
+            }
         }
 
         private fun runBatchAudioCache(tracks: List<AudioTrack>, folderName: String?) {

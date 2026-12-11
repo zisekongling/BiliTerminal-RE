@@ -2,10 +2,12 @@ package com.RobinNotBad.BiliClient.player.audio
 
 import android.content.Context
 import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -45,8 +47,9 @@ data class AudioLyricResult(
  * 听歌模式歌词提供器。
  *
  * 加载优先级：
- * 1. **用户手动选定并永久绑定的歌词**（`filesDir/audio_lyrics_bound/<hash>.json`，永不过期、断网可用）；
- * 2. 本地缓存目录里的离线字幕 JSON（缓存音频离线可直接显示歌词）；
+ * 1. **用户手动选定并永久绑定的歌词**（`filesDir/audio_lyrics_bound/<hash>.json`，永不过期、断网可用；
+ *    本地缓存曲目还会按缓存目录里的 aid/cid 找回在线身份下的那份，并读随目录另存的 `lyric_bound.json`）；
+ * 2. 本地缓存目录里的离线字幕 JSON（`subtitles/` 子目录，缓存音频离线可直接显示歌词）；
  * 3. 本机 24 小时磁盘缓存（`cacheDir/audio_lyrics/<hash>.json`；本地缓存音频永不过期）；
  * 4. B 站 CC / AI 字幕（优先中文人工 > 中文 AI > 其他人工 > 其他 AI，零新域名）；
  * 5. 可选网易云歌词兜底（**默认关闭**，仅当用户在设置里手动开启 [SettingsKeys.AUDIO_LYRIC_NETEASE]
@@ -76,12 +79,14 @@ object AudioLyricProvider {
         bypassCache: Boolean = false
     ): AudioLyricResult {
         val key = track.stableKey()
+        // 缓存成本地音频后，列表折出来的曲目不带 aid/cid；按缓存页目录里的 .video_meta.json 认回它原来的 B 站在线身份
+        val identified = withRecoveredIdentity(track)
 
         // 1. 用户手动选定并永久绑定的歌词：优先于一切自动结果，离线无网也能直接展示
         //    在线曲目起播前可能只有 aid（cid=0，key="aid:<aid>"），解析完 VideoInfo 后 key 变为 "bili:<aid>:<cid>"，
         //    这里同时回退查 "aid:<aid>"，彻底避免换 key 后读不到已绑定歌词。
         if (!bypassCache && !forceNetease) {
-            val bound = readBoundForTrack(context, track)
+            val bound = readBoundForTrack(context, identified)
             if (bound != null) return bound
         }
 
@@ -102,8 +107,8 @@ object AudioLyricProvider {
         val loggedIn = SharedPreferencesUtil.getLong("mid", 0L) > 0L
 
         // 4. B 站 CC / AI 字幕（需 aid & cid）
-        if (!forceNetease && track.aid > 0L && track.cid > 0L) {
-            val biliLines = tryLoadBiliSubtitles(track.aid, track.cid)
+        if (!forceNetease && identified.aid > 0L && identified.cid > 0L) {
+            val biliLines = tryLoadBiliSubtitles(identified.aid, identified.cid)
             if (biliLines.isNotEmpty()) {
                 val res = AudioLyricResult(key, biliLines, LyricSource.BILI_SUBTITLE)
                 writeJsonFile(cacheFileFor(context, key), res)
@@ -222,8 +227,16 @@ object AudioLyricProvider {
             // 写入永久绑定目录（不会因系统清 cacheDir 丢失）；
             // 若该曲目已解析出 cid，同时清理早期以 aid:<aid> 存下的旧文件，保持键唯一。
             writeJsonFile(boundFileFor(context, track.stableKey()), result)
-            if (track.aid > 0L && track.cid > 0L) {
-                val legacy = boundFileFor(context, "aid:${track.aid}")
+            // 本地缓存曲目：随缓存页目录再存一份，目录改名或移动后这份仍然跟着走
+            if (track.localMediaDir.isNotEmpty()) {
+                val mediaDir = File(track.localMediaDir)
+                if (mediaDir.isDirectory) {
+                    writeJsonFile(File(mediaDir, DownloadPathSpec.FILE_BOUND_LYRIC), result)
+                }
+            }
+            val identified = withRecoveredIdentity(track)
+            if (identified.aid > 0L && identified.cid > 0L) {
+                val legacy = boundFileFor(context, "aid:${identified.aid}")
                 if (legacy.exists()) legacy.delete()
             }
             result
@@ -249,35 +262,113 @@ object AudioLyricProvider {
         return false
     }
 
+    /**
+     * 本地缓存曲目认回它原来的 B 站在线身份：缓存页目录的 `.video_meta.json` 里记着 aid/cid，
+     * 而列表页折出来的本地曲目不带这两个值。读不到就原样返回。
+     */
+    private fun withRecoveredIdentity(track: AudioTrack): AudioTrack {
+        if (!track.isLocal || track.localMediaDir.isEmpty()) return track
+        if (track.aid > 0L && track.cid > 0L) return track
+        return try {
+            val meta = VideoMetaManager.readMeta(File(track.localMediaDir))
+            val aid = if (track.aid > 0L) track.aid else meta.aid
+            val cid = if (track.cid > 0L) track.cid else meta.cid
+            if (aid == track.aid && cid == track.cid) track else track.copy(aid = aid, cid = cid)
+        } catch (t: Throwable) {
+            Logu.d(TAG, "读取缓存目录元数据失败：${t.message}")
+            track
+        }
+    }
+
     private fun readBoundForTrack(context: Context, track: AudioTrack): AudioLyricResult? {
         val primaryKey = track.stableKey()
         readJsonFile(boundFileFor(context, primaryKey), primaryKey, ignoreTtl = true)?.let { return it }
-        if (!track.isLocal && track.aid > 0L && track.cid > 0L) {
-            val fallbackKey = "aid:${track.aid}"
-            readJsonFile(boundFileFor(context, fallbackKey), primaryKey, ignoreTtl = true)?.let { return it }
+        if (track.aid > 0L) {
+            // 缓存成本地音频后键变成 local:<路径>，但它仍是原来那首在线曲目：按 aid/cid 把在线身份下绑定的歌词找回来
+            if (track.cid > 0L) {
+                val biliKey = "bili:${track.aid}:${track.cid}"
+                readJsonFile(boundFileFor(context, biliKey), primaryKey, ignoreTtl = true)?.let { return it }
+            }
+            val aidKey = "aid:${track.aid}"
+            readJsonFile(boundFileFor(context, aidKey), primaryKey, ignoreTtl = true)?.let { return it }
+        }
+        // 随缓存页目录另存的那份（目录改名、移动或读不到 aid/cid 时仍然有效）
+        if (track.localMediaDir.isNotEmpty()) {
+            val dirFile = File(track.localMediaDir, DownloadPathSpec.FILE_BOUND_LYRIC)
+            readJsonFile(dirFile, primaryKey, ignoreTtl = true)?.let { return it }
         }
         return null
     }
 
-    /** 清除某首歌的手动绑定歌词（下次加载恢复自动匹配）。 */
-    fun clearBoundLyric(context: Context, trackKey: String, aid: Long = 0L) {
+    /**
+     * 清除某首歌的手动绑定歌词（下次加载恢复自动匹配）。
+     *
+     * 本地缓存曲目要连同在线身份下的那两份与缓存目录里另存的那份一起清，否则清完又会被找回来。
+     */
+    fun clearBoundLyric(context: Context, track: AudioTrack) {
+        val identified = withRecoveredIdentity(track)
+        val keys = LinkedHashSet<String>()
+        keys.add(track.stableKey())
+        if (identified.aid > 0L) {
+            keys.add("aid:${identified.aid}")
+            if (identified.cid > 0L) keys.add("bili:${identified.aid}:${identified.cid}")
+        }
         try {
-            val f = boundFileFor(context, trackKey)
-            if (f.exists()) f.delete()
-            if (aid > 0L) {
-                val legacy = boundFileFor(context, "aid:$aid")
-                if (legacy.exists()) legacy.delete()
+            for (key in keys) {
+                val f = boundFileFor(context, key)
+                if (f.exists()) f.delete()
+            }
+            if (track.localMediaDir.isNotEmpty()) {
+                val dirFile = File(track.localMediaDir, DownloadPathSpec.FILE_BOUND_LYRIC)
+                if (dirFile.exists()) dirFile.delete()
             }
         } catch (_: Throwable) {
         }
     }
 
+    /**
+     * 缓存音频时把该曲目已手动绑定的歌词另存一份到缓存页目录（`lyric_bound.json`）。
+     *
+     * 绑定歌词按在线身份（`bili:aid:cid` / `aid:aid`）存在 filesDir 里，缓存目录改名或移动后那个键就对不上了。
+     * 没有绑定时什么都不写。返回是否真的写了一份。
+     */
+    fun exportBoundToDir(context: Context, aid: Long, cid: Long, pageDir: File): Boolean {
+        if (aid <= 0L || !pageDir.isDirectory) return false
+        val keys = if (cid > 0L) listOf("bili:$aid:$cid", "aid:$aid") else listOf("aid:$aid")
+        for (key in keys) {
+            val src = boundFileFor(context, key)
+            if (!src.isFile) continue
+            return try {
+                src.copyTo(File(pageDir, DownloadPathSpec.FILE_BOUND_LYRIC), overwrite = true)
+                true
+            } catch (t: Throwable) {
+                Logu.d(TAG, "另存绑定歌词到缓存目录失败：${t.message}")
+                false
+            }
+        }
+        return false
+    }
+
     private fun tryLoadLocalFolderSubtitles(dir: File): List<LyricLine> {
         if (!dir.isDirectory) return emptyList()
+        // 字幕落在页目录的 subtitles/ 子目录里（与视频播放器、导出器同一套结构）；
+        // 先看子目录，再退回页目录本身（老缓存或别的落盘方式）。
+        val subDir = File(dir, DownloadPathSpec.DIR_SUBTITLES)
+        if (subDir.isDirectory) {
+            val fromSubDir = readFolderSubtitles(subDir)
+            if (fromSubDir.isNotEmpty()) return fromSubDir
+        }
+        return readFolderSubtitles(dir)
+    }
+
+    private fun readFolderSubtitles(folder: File): List<LyricLine> {
         return try {
-            val links = PlayerApi.getSubtitleLinks(dir)
-            val best = links.firstOrNull { it != null && it.id >= 0 && it.url.endsWith(".json", true) }
-                ?: return emptyList()
+            val links = PlayerApi.getSubtitleLinks(folder)
+            val valid = links.filter { it != null && it.id >= 0 && it.url.endsWith(".json", true) }
+            // 文件名就是字幕语种（lan_doc），多语种并存时与在线那条路一致：中文优先
+            val best = valid.minByOrNull { link ->
+                if (link.lang.contains("中文") || link.lang.contains("简体") || link.lang.contains("繁體")) 0 else 1
+            } ?: return emptyList()
             val subs = PlayerApi.getSubtitle(File(best.url))
             AudioLyricParser.fromBiliSubtitles(subs)
         } catch (t: Throwable) {

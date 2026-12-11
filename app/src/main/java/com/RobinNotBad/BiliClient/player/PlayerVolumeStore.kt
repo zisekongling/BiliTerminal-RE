@@ -35,6 +35,28 @@ object PlayerVolumeStore {
         return migrated
     }
 
+    /**
+     * 读增益百分比但**不按 0~100 钳制**：听歌页有 125% / 150% 的放大档（靠系统响度增强实现），
+     * 钳回 100 的话档位一重启就丢。视频播放器仍走 [loadPercent]，读到大于 100 的值会被钳回 100。
+     */
+    fun loadPercentAllowBoost(): Int {
+        val stored = SharedPreferencesUtil.getInt(
+            PlayerVolumePolicy.KEY_GAIN_PERCENT,
+            PlayerVolumePolicy.DEFAULT_PERCENT
+        )
+        if (SharedPreferencesUtil.getInt(KEY_CURVE_VERSION, 1) >= CURVE_VERSION) {
+            return stored
+        }
+        val migrated = PlayerVolumePolicy.migrateLinearPercent(stored)
+        persistPercent(migrated)
+        return migrated
+    }
+
+    /** 写入增益百分比但不钳制（听歌页的放大档要原样落盘）；调用方自己负责钳到合法范围。 */
+    fun storePercentAllowBoost(percent: Int) {
+        persistPercent(percent)
+    }
+
     /** 写入增益百分比（一定落在当前曲线口径上）。 */
     fun storePercent(percent: Int) {
         persistPercent(PlayerVolumePolicy.clampPercent(percent))

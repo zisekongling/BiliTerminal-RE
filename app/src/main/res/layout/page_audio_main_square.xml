@@ -35,9 +35,11 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:drawablePadding="4dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/pagename_audio_player"
+                app:drawableStartCompat="@drawable/arrow_back"
                 android:textColor="#CCFFFFFF"
                 android:textSize="10.5sp" />
 
@@ -98,14 +100,10 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
-                    <TextView
+                    <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
                         android:id="@+id/audio_title"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="marquee"
-                        android:focusable="true"
-                        android:focusableInTouchMode="true"
-                        android:marqueeRepeatLimit="marquee_forever"
                         android:singleLine="true"
                         android:text="@string/audio_empty_queue"
                         android:textColor="#FFFFFFFF"

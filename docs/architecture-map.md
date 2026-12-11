@@ -2754,6 +2754,31 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
 - **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
 
+### 7.110 听歌页的表冠事件有四层去向，「表冠调音」只能在 Activity 那层拦（26.12.11）
+
+- **背景**：用户报「表冠调音容易误触，要能在设置里关」。排查发现听歌页 App 侧根本没有「表冠→音量」代码——转表冠会改音量，是事件没人消费后落给系统的结果。
+- **四层去向**：① 焦点在歌词 / 队列页的 `RotaryRecyclerView` → 列表自己滚动；② 没人消费 → `BaseActivity.installRotaryFallback()` 挂在 DecorView 上的 `OnGenericMotionListener` → `RotaryEncoderSupport.handlePage(decor, event)`，`target == null` 时返回 false；③ 再到 `Activity.onGenericMotionEvent`；④ 还不吃就落给系统，由系统调媒体音量。主控台没有可滚容器，所以停在 ③→④。
+- **开关**：`SettingsKeys.AUDIO_CROWN_VOLUME`（默认 true）。关掉时 `AudioPlayerActivity.onGenericMotionEvent` 在 `CrownSourcePolicy.kindOf(event.action, event.source) != NONE` 时 `return true`。`kindOf` 先看 `action != ACTION_SCROLL` → NONE，再分 ENCODER / WHEEL，别把普通触摸当表冠。
+- **别改成吞 `KEYCODE_VOLUME_UP / DOWN`**：那会把实体音量键一起禁掉。
+
+---
+
+### 7.111 软件音量超过 100 不能靠播放器增益：ijk 的 setVolume 只收 0–1，放大要走 LoudnessEnhancer（26.12.11）
+
+- **背景**：听歌页音量档位有 125 / 150，但 `PlayerVolumePolicy.MAX_PERCENT = 100`，`clampPercent` 把它们夹回 100，选了没反应。
+- **坑 1：`PlayerVolumePolicy` / `PlayerVolumeStore` 是视频与听歌共用的**（`PlayerActivity`、`ShortVideoPlayerActivity` 读写，`PlayerVolumePolicyTest` 有 60+ 条 0..100 断言），抬 `MAX_PERCENT` 会波及视频与单测。所以另起 `AudioVolumeBoostPolicy`（BASE_PERCENT = 100、MAX_PERCENT = 150），只给听歌用；存档仍写同一个键，但走新加的 `loadPercentAllowBoost` / `storePercentAllowBoost`（不钳 0~100）。
+- **坑 2：`LoudnessEnhancer` 设备支持不一**。`AudioGainController` 全程 try/catch，建不起来或 `setTargetGain` 抛异常就静默降级，提示并按 100 处理；`audioSessionId <= 0`（还没 prepared）时先返回 true 留到 `onPrepared` 再套，否则会把「还没准备好」误判成「设备不支持」。
+- **坑 3：超过 100 有削波风险**，只能上机听。
+
+---
+
+### 7.112 缓存后的本地曲目没有在线身份：字幕在 subtitles/ 子目录，绑定歌词按在线键存（26.12.11）
+
+- **背景**：用户报缓存音频不会自动下 B 站歌词 / 已绑定的网易云歌词，也不会关联已选好的在线曲目。
+- **坑 1：仅音频下载整段跳过字幕**（`if (!downloadSection.isAudioOnly) { 字幕; 弹幕 }`），而字幕落在页目录的 `subtitles/` 子目录里（与视频播放器、导出器同一套结构），听歌侧 `AudioLyricProvider.tryLoadLocalFolderSubtitles` 只扫页目录本身 → 本地字幕歌词恒为空。
+- **坑 2：本地曲目的 `stableKey()` 是 `local:<路径>`**，列表折出来的本地曲目不带 aid/cid；手动绑定的歌词按 `bili:aid:cid` / `aid:aid` 存在 filesDir → 缓存后读不到。办法两条：按页目录 `.video_meta.json` 认回 aid/cid（多 P 的 cid 是每页的，必须按页目录读，条目级的 `LocalVideo.cid` 常为 0），并在缓存时把绑定歌词另存一份到页目录 `lyric_bound.json`（目录改名 / 移动后仍然跟着走）。
+- **坑 3：未登录时 `x/player/wbi/v2` 返回空字幕**，`downSubtitles` 直接返回成功 → 静默没歌词，不是 bug 但要提前说清。
+
 ### 7.113 短视频有「两个数据源」，换来源 = 换 `ShortVideoFeedSource` 实现，别改 Fragment 的翻页逻辑（26.12.11，反馈 #344）
 
 - **结构**：`activity/video/ShortVideoFeedFragment` 只认接口 `ShortVideoFeedSource`（`activity/video/ShortVideoFeedSource.kt`），三份实现：

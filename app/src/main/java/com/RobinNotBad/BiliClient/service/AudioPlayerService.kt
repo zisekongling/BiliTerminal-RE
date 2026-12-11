@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState
 import com.RobinNotBad.BiliClient.player.audio.AudioEqController
 import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
+import com.RobinNotBad.BiliClient.player.audio.AudioGainController
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayStore
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
@@ -58,6 +59,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.player.audio.AudioUiSpec
+import com.RobinNotBad.BiliClient.player.audio.AudioVolumeBoostPolicy
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.MusicOfftopicSegment
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
@@ -65,6 +67,7 @@ import com.RobinNotBad.BiliClient.player.audio.SleepTimerState
 import com.RobinNotBad.BiliClient.util.CacheSegmentStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.PlaybackWakeLock
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -133,6 +136,7 @@ class AudioPlayerService : Service() {
     private var abLoop: AudioAbLoopState = AudioAbLoopPolicy.reset()
     private var eqPreset: AudioEqPreset = AudioEqPreset.ORIGINAL
     private val eqController = AudioEqController()
+    private val gainController = AudioGainController()
     private var currentQueueId: String = AudioMultiQueueStore.DEFAULT_QUEUE_ID
     private var currentQueueName: String = ""
 
@@ -204,7 +208,7 @@ class AudioPlayerService : Service() {
         notifyManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
 
-        volumePercent = PlayerVolumeStore.loadPercent()
+        volumePercent = AudioVolumeBoostPolicy.clampPercent(PlayerVolumeStore.loadPercentAllowBoost())
         speed = SharedPreferencesUtil.getFloat(SettingsKeys.AUDIO_PLAY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
         eqPreset = AudioEqPreset.fromStorage(
             SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_PRESET, AudioEqPreset.ORIGINAL.storageValue)
@@ -697,6 +701,12 @@ class AudioPlayerService : Service() {
                 try {
                     eqController.attach(player.audioSessionId, eqPreset)
                 } catch (_: Throwable) {
+                }
+
+                // 超过 100 的放大档要等音频会话就绪才套得上；设备不支持就按 100 处理并提示
+                if (volumePercent > AudioVolumeBoostPolicy.BASE_PERCENT && !applyVolumeBoost(volumePercent)) {
+                    commitVolume(AudioVolumeBoostPolicy.BASE_PERCENT)
+                    notifyBoostUnsupported()
                 }
 
                 requestAudioFocus()
@@ -1318,15 +1328,49 @@ class AudioPlayerService : Service() {
         syncMediaSession(forceMetadata = false)
     }
 
+    /** 设置软件音量（0~150）。超过 100 的部分走系统响度增强；设备不支持时按 100 处理并提示。 */
     fun setVolumePercent(percent: Int) {
-        volumePercent = PlayerVolumePolicy.clampPercent(percent)
-        PlayerVolumeStore.storePercent(volumePercent)
-        val gain = PlayerVolumePolicy.percentToGain(volumePercent)
+        val requested = AudioVolumeBoostPolicy.clampPercent(percent)
+        if (applyVolumeBoost(requested)) {
+            commitVolume(requested)
+        } else {
+            commitVolume(AudioVolumeBoostPolicy.BASE_PERCENT)
+            notifyBoostUnsupported()
+        }
+    }
+
+    /**
+     * 把超过 100 的部分交给系统响度增强。
+     *
+     * 返回 false 只表示「确实需要放大、音频会话也在、但设备不支持」；不需要放大或还没音频会话
+     * （没在播）时都返回 true，放大留到 onPrepared 再套。
+     */
+    private fun applyVolumeBoost(percent: Int): Boolean {
+        val boost = AudioVolumeBoostPolicy.boostMillibels(percent)
+        val sid = try { ijkPlayer?.audioSessionId ?: 0 } catch (_: Throwable) { 0 }
+        if (sid <= 0) return true
+        return try {
+            gainController.attach(sid, boost)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** 落定一个音量百分比：写存档、套内核增益、推快照。 */
+    private fun commitVolume(percent: Int) {
+        volumePercent = percent
+        PlayerVolumeStore.storePercentAllowBoost(percent)
+        // 内核只吃 0~100：大于 100 的值在这里被钳成满格，放大全靠上面的响度增强
+        val gain = PlayerVolumePolicy.percentToGain(percent)
         try {
             ijkPlayer?.setVolume(gain, gain)
         } catch (_: Throwable) {
         }
         updateSnapshot { it.copy(volumePercent = volumePercent) }
+    }
+
+    private fun notifyBoostUnsupported() {
+        mainHandler.post { MsgUtil.showMsg(getString(R.string.audio_volume_boost_unsupported)) }
     }
 
     fun adjustVolume(stepPercent: Int): Int {
@@ -1571,6 +1615,7 @@ class AudioPlayerService : Service() {
 
     private fun releasePlayer() {
         eqController.release()
+        gainController.release()
         val mp = ijkPlayer
         ijkPlayer = null
         if (mp != null) {

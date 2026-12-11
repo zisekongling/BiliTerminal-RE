@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/audio_queue_page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -24,9 +25,11 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:drawablePadding="4dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/audio_queue_title"
+            app:drawableStartCompat="@drawable/arrow_back"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
