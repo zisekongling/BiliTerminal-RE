@@ -4147,6 +4147,9 @@
   - **L0**：在 rebase 到 `0ac55910` 之后的树上跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 全绿——`BUILD SUCCESSFUL in 4m`，单测 **415 类 / 4413 例 / 0 失败 / 0 错误 / 0 跳过**（其中 `BangumiLastWatchedTest` 14、`BangumiExitJumpTest` 4、`BangumiApiTest` 24、`HistoryApiTest` 16）。只证明纯函数与解析没写错，界面行为交给 L2。
   - **未验证（L2）**：见 [`l2-pending.md`](l2-pending.md) §EF。
   - **已知代价**：user/status 没给进度时每次进详情页最多翻 5 页观看记录；自动定位改了选中集会多一次评论区请求。
+  - **独立审查（review-516）必须改项**：① `docs/architecture-map.md` §7.38 当时还写着「B 明确不做」，与已实现的自动定位冲突，已改写成现状；② `docs/FEATURES.md` 补记三处用户可见功能（详情页自动定位、状态行「上次看到 …」、追番卡片「已看 N 集」与历史点番剧退出跳详情页）；③ `BangumiInfoFragment` 里两份一样的硬编码提示「已定位到上次观看的「%1$s」」抽成 `msg_bangumi_locate_last_watched` 进 `strings.xml`。另把审查建议的 EF10–EF14 补进 `l2-pending.md` §EF。
+  - **L0（本次审查返工）**：在最终树（`e4187373` + 本次改动）上跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 全绿——`BUILD SUCCESSFUL in 2m 18s`，单测 **417 类 / 4428 例 / 0 失败 / 0 错误 / 0 跳过**；markdownlint 99 文件 0 问题。
+  - **有意为之**：历史点番剧后即使没真播（「选择播放器」页直接返回、外部播放器没回结果）也会跳该番详情页——用户 26.12.11 拍板保持现状，不改代码，EF10 验收时确认落点。
 
 - **26.12.11 听歌页七项改动（顶栏返回图标 + 用户提的六项）——已改，L0 已过**：用户看着圆屏截图提的七件事，一次改完再统一验证；下面每项的「未验证」都指还没上机。
   - **① 听歌四套顶栏加返回箭头（提示点顶栏可返回）**：队列页 `page_audio_queue.xml` 的 `audio_queue_header`、歌词页 `page_audio_lyrics.xml` 的 `audio_lyric_source`、方屏主控台 `page_audio_main_square.xml` 的 `audio_source_badge` 各加 `android:drawablePadding="4dp"` + `app:drawableStartCompat="@drawable/arrow_back"`（沿用全应用顶栏约定，不新建图标）；圆屏主控台 `page_audio_main_round.xml` 因时钟是 `TextClock`（不能挂复合图标）在时钟左侧加独立 `ImageView @+id/audio_round_back`（11dp），右侧补等宽占位 `View` 保持时钟严格居中。四套顶栏本来就 `clickable` 且点击 `finish()`，箭头只是子视图，不需要改点击逻辑。新增文案 `audio_cd_back`。本项单独编过 `assembleDebug`（BUILD SUCCESSFUL in 2m 11s，双 flavor）。

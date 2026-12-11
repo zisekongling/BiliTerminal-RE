@@ -4594,4 +4594,5 @@
     <string name="text_bangumi_last_watched">上次看到 第 %1$s 话</string>
     <string name="text_bangumi_last_watched_titled">上次看到 %1$s</string>
     <string name="text_bangumi_watched_count">已看 %1$d 集</string>
+    <string name="msg_bangumi_locate_last_watched">已定位到上次观看的「%1$s」</string>
 </resources>

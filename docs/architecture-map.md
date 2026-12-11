@@ -1310,11 +1310,12 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.38 番剧详情页与番剧进度线（26.10.11 新增）
 
-对齐 `cyq114514/Re-BiliTerminal` 后补的三块（**A 详情页 UI + C 进度线 + D 历史卡片续播**；B 进详情页自动定位上次观看、E 实验室诊断页**明确不做**）。远端那个 `activity/video/BangumiActivity.java`（番剧主页：新番/追番/索引）在全部 tag 里都不在 manifest / `MenuActivity`，是死代码，**别照抄**。
+对齐 `cyq114514/Re-BiliTerminal` 后补的四块（**A 详情页 UI + B 进详情页自动定位上次观看 + C 进度线 + D 历史卡片续播**；E 实验室诊断页**明确不做**）。B 项 26.10.11 时决定不做，26.12.11 按控制台反馈 #516 补上了，做法见下面那条。远端那个 `activity/video/BangumiActivity.java`（番剧主页：新番/追番/索引）在全部 tag 里都不在 manifest / `MenuActivity`，是死代码，**别照抄**。
 
 - **详情页选集两套 adapter，别合并**：番剧详情页用 `adapter/video/EpisodeCardAdapter.kt`（两行卡片：集号 + `episode_playing` 声波 + 会员/限免角标 + 长标题），直播页的清晰度/线路仍在用 `adapter/video/MediaEpisodeAdapter.kt`（单行 MaterialButton）——语义不同，改一个不要顺手"统一"。季 tab 用 `adapter/video/SeasonTabAdapter.kt` + `res/layout/cell_season_tab.xml`（选中加粗上 `ColorScheme.getPrimary`）。
 - **`sections` 是运行期状态，不再直读 `bangumi.info.sectionList`**：`BangumiInfoFragment` 用 `sections`/`currentSeasonId`/`currentSeasonType` 三个字段当"当前展示的季"，切季时整体替换（`seasonCache` 缓存已加载的季，`seasonSelection` 记每季上次看的位置）。**只有一季时不显示季 tab 行**；当前季不在 `info.seasons` 里（剧场版等）时在首位补一个"正片" tab。播放必须用 `episode.toPlayerData(currentSeasonId, currentSeasonType)`——用 `info.season_id` 会把第二季的心跳记到主季上。
-- **`getSeasonDetail` 只发 `pgc/view/web/season`**（远端还额外查 `user/status` 拿季级 `last_ep_id` 自动定位，那属于不做的 B 项）。追番按钮的缓存键 **必须是 season_id**（`BangumiApi.FOLLOW_KEY_PREFIX`），远端追番列表页拿 media_id 写同一前缀，是它自己的 bug。
+- **`getSeasonDetail` 只发 `pgc/view/web/season`**；季级观看进度另走 `pgc/view/web/season/user/status`（`BangumiApi.getUserStatus`，与追番按钮共用同一趟，见下一条）。追番按钮的缓存键 **必须是 season_id**（`BangumiApi.FOLLOW_KEY_PREFIX`），远端追番列表页拿 media_id 写同一前缀，是它自己的 bug。
+- **进详情页自动定位上次观看的那一集（26.12.11，反馈 #516）**：首屏 `setupFollowButton(autoLocate = true)`，与追番按钮共用 `pgc/view/web/season/user/status` 那一趟，取 `result.progress.last_ep_id`（纯解析 `BangumiApi.parseUserStatus` / `BangumiLastWatched.parse`）；它没给进度时退到 `HistoryApi.findLastWatchedEpid`（在观看记录里找本季最近一条，最多 `LOCATE_MAX_PAGES = 5` 页、每页 20 条 = 最近 100 条）。判据是纯函数 `BangumiLastWatched.shouldApply(callerEpid, userPicked, located)`：调用方已传 epid（历史来路）或用户已手动点过集就不动；那一集在本季列表里找不到（换季 / 下架 / 数据异常）也静默保持默认。定位成功要把列表数据、高亮和滚动位置一起挪到目标集（`setData` 会把高亮重置到第 0 项），评论区跟着切；状态行追加「上次看到 …」（`BangumiLastWatched.indexLabel` / `statusStyle`，切季清空、切回不恢复）。切季 `autoLocateToken++` 作废在飞的那次定位；未登录不发请求，任何一步失败都不提示、不报错。
 - **进度上报的番剧专属口径**（`activity/player/PlayerActivity.kt` + `api/HistoryApi.java` + `api/PlayerApi.java`）：
   - 心跳间隔按类型分：`progressReportIntervalMs` 是 `get() = if (epid != 0L) 5000L else 15000L`；**投稿视频仍是 15 秒**。
   - `onCompletion` 立刻上报 `HistoryApi.PROGRESS_FINISHED = -1`（服务端约定的"已看完"），且退出路径的补报**必须继续报 -1**——改报当前位置会把服务端的"已看完"覆盖成"看到最后几秒"。`reportHistoryPgc` 的守卫是 `progress == 0`（**不是 `<= 0`**，否则 -1 被吃掉）。
@@ -1323,7 +1324,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
   - 详情页本身就是一次"打开观看"。`PlayerApi.getVideo` 之后**无条件不报**会让从没看过的视频永远进不了观看记录（用户 26.10.15 实测：点进详情页历史里什么都不多，只有真的播放了才出现一条——播放器那侧 `PlayerActivity` 自己会上报，所以这个缺口只有详情页这一处）。
   - 但也不能无条件报（26.10.02 的 `if (progress > 0)` 就是拿"有没有进度"当判据，把新视频的登记一起挡掉了）。`progress == 0` 有两种相反语义：`cidHistory == cid` 是"服务端对这个稿件**没有记录**"（getVideo 把 `last_play_cid == 0` 归一化成 `cidHistory = cid`、`progress = 0`），报 0 只是登记、无进度可覆盖；`cidHistory != cid` 则是"进度属于**别的分P**"（多P视频：上次看第 3P，详情页预取第 1P），报 0 会把第 3P 的续播抹成 0。
   - 所以判据收敛成一条 `cid != 0 && cidHistory == cid`：上报的 cid 用 `data.cid`（详情页打开的那一P），不用 `cidHistory`。
-- **历史卡片续播**：`adapter/video/VideoCardHolder.kt` 的 `media_bangumi` 分支在 `card.epid > 0` 时先 `BangumiApi.getEpisodeFromEpid`，成功就直接进 `JumpToPlayerActivity`（`card.progress` 是**秒**，要 ×1000 成 `PlayerData.progress` 的**毫秒 Int**），失败才退回详情页并提示。
+- **历史卡片续播**：`adapter/video/VideoCardHolder.kt` 的 `media_bangumi` 分支在 `card.epid > 0` 时先 `BangumiApi.getEpisodeFromEpid`，成功就直接进 `JumpToPlayerActivity`（`card.progress` 是**秒**，要 ×1000 成 `PlayerData.progress` 的**毫秒 Int**），失败才退回详情页并提示。26.12.11 起（反馈 #516）这条来路起播时还会带 `open_bangumi_detail` / `bangumi_media_id`，退出播放流程后落到该番详情页（`JumpToPlayerActivity.openBangumiDetailAfterPlay` + 纯判据 `BangumiExitJump.shouldOpenDetail`）；**在「选择播放器」页直接返回、外部播放器没回结果时也会跳**（用户 26.12.11 拍板保持现状）。
 
 ### 7.39 中央加载遮罩（`activity_simple_viewpager.xml` 的 `loading`）的收起时机（26.10.13）
 
