@@ -535,6 +535,7 @@ class SettingPlayerUiActivity : BaseActivity() {
                     pick(
                         R.string.setting_player_ui_show_title,
                         R.string.setting_player_ui_show_battery,
+                        R.string.setting_player_ui_battery_percent,
                         R.string.setting_player_ui_show_clock
                     )
                 )

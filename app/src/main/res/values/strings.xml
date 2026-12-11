@@ -3510,6 +3510,8 @@
     <!-- 标题栏那三个新开关 -->
     <string name="setting_player_ui_show_title">显示标题</string>
     <string name="setting_player_ui_show_battery">显示电量</string>
+    <string name="setting_player_ui_battery_percent">电量显示百分比</string>
+    <string name="desc_player_ui_battery_percent">把顶栏的电池图标换成百分比数字；充电时变绿并带闪电标记，低电量变红</string>
     <string name="setting_player_ui_show_clock">显示时钟</string>
     <!-- 布局编辑 -->
     <string name="setting_player_ui_pick_button">选一个按钮</string>

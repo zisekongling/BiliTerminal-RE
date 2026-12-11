@@ -399,6 +399,10 @@ object PlayerSettingsGroups {
             SettingsKeys.PLAYER_UI_SHOW_TITLE, "", "true"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_show_battery),
             SettingsKeys.PLAYER_UI_SHOW_BATTERY, "", "true"))
+        // 「电量显示百分比」：打开后顶栏用百分比数字顶替电池图标，默认关（与改造前一致）
+        out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_battery_percent),
+            SettingsKeys.PLAYER_UI_BATTERY_PERCENT,
+            context.getString(R.string.desc_player_ui_battery_percent), "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_show_clock),
             SettingsKeys.PLAYER_UI_SHOW_CLOCK, "", "true"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_show_online),

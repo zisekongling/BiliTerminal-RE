@@ -721,6 +721,13 @@ object SettingsKeys {
     const val PLAYER_UI_SHOW_TITLE = "player_ui_show_title"
     const val PLAYER_UI_SHOW_BATTERY = "player_ui_show_battery"
     const val PLAYER_UI_SHOW_CLOCK = "player_ui_show_clock"
+    /**
+     * 顶栏电量改用**百分比数字**显示（默认关 = 仍画电池图标）。
+     *
+     * 开了之后电池图标整个让位给「86%」这样的文字：充电时变绿并带闪电标记、低电变红，
+     * 配色与文本口径在纯函数 `player/BatteryDisplayPolicy.kt`。
+     */
+    const val PLAYER_UI_BATTERY_PERCENT = "player_ui_battery_percent"
     const val PLAYER_INTERACTION_CHOICE_SIZE = "player_interaction_choice_size"
     /**
      * 「互动选项字体大小」的默认值（sp）。

@@ -707,6 +707,7 @@ object SettingsIndex {
             // 顶部标题栏三件套（26.11.06 新增，名字与页内 SettingSection.name 严格一致）
             text(R.string.setting_player_ui_show_title),
             text(R.string.setting_player_ui_show_battery),
+            text(R.string.setting_player_ui_battery_percent),
             text(R.string.setting_player_ui_show_clock),
             // 26.11.15 补收录的 7 项：返回键退出、快进步长、弹幕屏蔽词、短视频弹幕三项、弹幕停留时长。
             // 名字与 PlayerSettingsGroups.kt 里的 SettingSection.name 严格一致（都取同一批资源）。

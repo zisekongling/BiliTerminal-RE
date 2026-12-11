@@ -20,6 +20,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
@@ -59,6 +60,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -156,6 +158,7 @@ import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.player.LongPressSwitchPolicy
 import com.RobinNotBad.BiliClient.player.BatteryAudioSavePolicy
+import com.RobinNotBad.BiliClient.player.BatteryDisplayPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuTimestampPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
@@ -407,6 +410,63 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             lastBatteryIntent = intent
             onBatteryChanged(intent)
         }
+    }
+
+    /**
+     * 顶栏电量的唯一接线点：决定显示电池图标还是百分比数字，并刷新数值与配色。
+     *
+     * 「显示电量」关掉、或 API 21 以下取不到电量时两个控件都藏；「电量显示百分比」打开时电池图标
+     * 让位给 [batteryPercentText]（文本与配色档位来自纯函数 [BatteryDisplayPolicy]，这里只负责取色与画闪电）。
+     * onResume、控制栏浮现与电量广播都会走一遍，所以在设置页里改完返回播放页立即生效。
+     */
+    private fun applyBatteryDisplay() {
+        if (!::batteryView.isInitialized || !::batteryPercentText.isInitialized) return
+        val manager = batteryManager
+        val show = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_BATTERY, true)
+        if (!show || manager == null) {
+            batteryView.visibility = View.GONE
+            batteryPercentText.visibility = View.GONE
+            return
+        }
+        val percent = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_BATTERY_PERCENT, false)) {
+            batteryView.setPower(percent)
+            batteryView.visibility = View.VISIBLE
+            batteryPercentText.visibility = View.GONE
+            return
+        }
+        batteryView.visibility = View.GONE
+        val text = BatteryDisplayPolicy.text(percent)
+        if (text == null) {
+            batteryPercentText.visibility = View.GONE
+            return
+        }
+        val charging = isBatteryCharging()
+        val colors = ColorScheme.darkColors()
+        val color = when (BatteryDisplayPolicy.tone(percent, charging)) {
+            BatteryDisplayPolicy.Tone.CHARGING -> colors.SUCCESS
+            BatteryDisplayPolicy.Tone.LOW -> colors.ERROR
+            BatteryDisplayPolicy.Tone.NORMAL -> colors.TEXT_PRIMARY
+        }
+        batteryPercentText.text = text
+        batteryPercentText.setTextColor(color)
+        val bolt = if (charging) StringUtil.getDrawable(this, R.drawable.island_icon_charging).mutate().apply {
+            setColorFilter(color, PorterDuff.Mode.SRC_IN)
+            val size = ToolsUtil.dp2px(8f)
+            setBounds(0, 0, size, size)
+        } else null
+        TextViewCompat.setCompoundDrawablesRelative(batteryPercentText, bolt, null, null, null)
+        batteryPercentText.visibility = View.VISIBLE
+    }
+
+    /** 是否在充电：优先用已经收到的电量广播，没有就现取一条粘性广播。 */
+    private fun isBatteryCharging(): Boolean {
+        val intent = lastBatteryIntent ?: runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull() ?: return false
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
+        return status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
     }
 
     /**
@@ -1123,6 +1183,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     private lateinit var batteryView: BatteryView
     private var batteryManager: BatteryManager? = null
+
+    /** 「电量显示百分比」开关打开时顶替 [batteryView] 的文字控件，两者互斥。 */
+    private lateinit var batteryPercentText: TextView
 
     private var danmakuFile: File? = null
 
@@ -1848,11 +1911,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 全都依赖 ijkPlayer 非空，所以这里直接 return，避免半初始化状态继续跑。
         ijkPlayer = createIjkPlayerOrBail() ?: return
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP)
             batteryManager = getSystemService(BATTERY_SERVICE) as BatteryManager
-            batteryView.setPower(batteryManager!!.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
-        } else
-            batteryView.visibility = View.GONE
+        // 电池图标 / 百分比数字谁上、显示多少，统一走 applyBatteryDisplay()
+        applyBatteryDisplay()
 
         // 「播放默认值」：开/关直接决定，沿用上次读 PLAYER_LAST_*；lastUsed 的默认值取各功能的
         // 原默认值（循环/听视频原本都是 false），于是"选了沿用上次但还没有历史"时行为与改造前一致。
@@ -2037,6 +2099,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_video = findViewById(R.id.videoArea)
         bindDanmakuView()
         batteryView = findViewById(R.id.battery)
+        batteryPercentText = findViewById(R.id.battery_percent)
 
         text_speed = findViewById(R.id.text_speed)
         layout_speed = findViewById(R.id.layout_speed)
@@ -2812,9 +2875,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             text_speed.visibility = View.VISIBLE
             if (isPrepared) updateDebugButtonVisibility()
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            batteryView.setPower(batteryManager!!.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
-        }
+        applyBatteryDisplay()
         if (screen_round) {
             text_progress.gravity = Gravity.NO_GRAVITY
             text_progress.setPadding(ToolsUtil.dp2px(24f), 0, 0, 0)
@@ -7875,6 +7936,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (::text_subtitle.isInitialized) applySubtitleTextSize()
         // 设置页里改完按钮布局返回播放页立即生效（不这样就得重启播放页）
         if (::button_pool.isInitialized) applyPlayerButtonLayout()
+        // 设置页里改完「电量显示百分比」返回播放页立即生效。排在按钮布局之后：
+        // 新版 UI 的 render() 会重排顶栏（removeAllViews 后重新 addView），先刷新再排也不影响，
+        // 但排在后面能保证百分比控件已经在树上、拿到的是最终状态。
+        applyBatteryDisplay()
         // 设置页里改完「快退/快进步长」返回播放页立即生效：按钮上的文字就是步长
         if (::seek_back_btn.isInitialized) refreshSeekButtons()
         // 设置页里改完跳过策略 / 进度条标记开关返回播放页（含暂停态）立即生效
@@ -8522,8 +8587,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             text_title!!.visibility = View.GONE
         if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_CLOCK, true))
             findViewById<View>(R.id.clock_layout).visibility = View.GONE
-        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_BATTERY, true))
-            batteryView.visibility = View.GONE
+        // 电量这一件（电池图标 / 百分比数字二选一）交给 applyBatteryDisplay()，它自己读开关
+        applyBatteryDisplay()
 
         if (!SharedPreferencesUtil.getBoolean("player_show_online", false) || aid == 0L || cid == 0L)
             text_online.visibility = View.GONE
@@ -10851,6 +10916,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun onBatteryChanged(intent: Intent) {
+        // 电量变了顶栏的百分比数字要跟着变（充电插拔、低电告警都走这条广播）
+        applyBatteryDisplay()
         val percent = BatteryLowPolicy.percentOf(
             intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
             intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)

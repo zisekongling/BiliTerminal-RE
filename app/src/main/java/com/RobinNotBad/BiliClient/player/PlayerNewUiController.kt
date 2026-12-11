@@ -686,6 +686,12 @@ class PlayerNewUiController(
     /** 方屏顶栏的返回箭头；重摆时复用，避免每轮叠一个新图标。 */
     private var backButton: ImageView? = null
 
+    /**
+     * 「电量显示百分比」的文字控件；重摆时复用同一个实例（理由同 [slotOf]：
+     * [arrangeTop] 每轮都 `removeAllViews`，引用不留下就再也找不回来）。
+     */
+    private var batteryPercentView: TextView? = null
+
     /** 已经解析到的槽位按钮本体，见 [slotOf]。 */
     private val resolvedSlots = HashMap<String, View>()
 
@@ -703,6 +709,10 @@ class PlayerNewUiController(
         val clockLayout = activity.findViewById<LinearLayout>(R.id.clock_layout) ?: return
         val clock = activity.findViewById<TextView>(R.id.clock)
         val battery = activity.findViewById<View>(R.id.battery)
+        // 与电池图标互斥（同一时刻只显示一个），但必须跟着一起重排：它一旦被 removeAllViews
+        // 摘掉且不再 addView 回去，「电量显示百分比」开着也什么都看不到。
+        val batteryPercent = batteryPercentView
+            ?: activity.findViewById<TextView>(R.id.battery_percent)?.also { batteryPercentView = it }
         val title = activity.findViewById<TextView>(R.id.text_title)
 
         (top as? ViewGroup)?.setPadding(0, 0, 0, 0)
@@ -717,6 +727,10 @@ class PlayerNewUiController(
             clockLayout.removeAllViews()
             clockLayout.addView(clock)
             clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14), dp(7)).apply { leftMargin = dp(4) })
+            batteryPercent?.let {
+                it.textSize = 9f
+                clockLayout.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
+            }
             clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, dp(15)).apply {
                 addRule(RelativeLayout.CENTER_HORIZONTAL)
                 topMargin = dp(8)
@@ -731,6 +745,10 @@ class PlayerNewUiController(
             // 电池在左、时间在右
             clockLayout.removeAllViews()
             clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14), dp(7)).apply { rightMargin = dp(4) })
+            batteryPercent?.let {
+                it.textSize = 9f
+                clockLayout.addView(it, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(4) })
+            }
             clockLayout.addView(clock)
             clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, dp(16)).apply {
                 addRule(RelativeLayout.ALIGN_PARENT_END)
