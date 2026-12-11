@@ -33,6 +33,10 @@ public class HistoryApi {
      *
      * <p>番剧心跳接口用 progress=-1 表示这一集已经看完，服务端据此把它标成"看完"
      * （下一集才能被当作"上次看到的那一集"的后续）。报真实位置（≈时长）只会得到"看到最后几秒"。
+     *
+     * <p>观看记录里的负数 progress（接口示例里是 -1，见 bilibili-API/docs/historytoview/history.md）
+     * 同样是"已看完"：按 cid 查进度时用同一个值当哨兵返回，调用方据此从头播，
+     * 而不是把它折叠成 0、让本地记住的旧位置继续生效。
      */
     public static final long PROGRESS_FINISHED = -1L;
 
@@ -371,7 +375,8 @@ public class HistoryApi {
      * business 为 archive/pgc 时 history.cid 是视频 cid，progress 单位是秒。
      *
      * @param cid 本次请求播放的分P cid；0 直接返回 0（宁可从头播，也不猜）
-     * @return 毫秒；未登录、无匹配记录或进度为 0/-1（已看完）时返回 0
+     * @return 毫秒；未登录、无匹配记录或进度为 0 时返回 0；
+     * 命中记录的 progress 为负（服务端「已看完」）时返回 {@link #PROGRESS_FINISHED}
      */
     public static long findProgressMsByAidAndCid(long aid, long cid) {
         if (cid == 0) return 0;
@@ -379,7 +384,8 @@ public class HistoryApi {
     }
 
     /**
-     * 一页观看记录的匹配规则：返回大于 0 的毫秒进度表示命中，否则继续翻页。
+     * 一页观看记录的匹配规则：返回非 0（大于 0 的毫秒进度，或 {@link #PROGRESS_FINISHED}）表示命中，
+     * 返回 0 表示这一页没有可用的记录、继续翻页。
      */
     private interface HistoryPageMatcher {
         long match(JSONArray list);
@@ -413,7 +419,10 @@ public class HistoryApi {
                 if (list == null) break;
 
                 long hit = matcher.match(list);
-                if (hit > 0) return hit;
+                //命中判据是"非 0"而不是"大于 0"：已看完哨兵是负数，必须在这里终止翻页，
+                //否则会越过"已看完"的那条记录、拿到更早的一条正数进度
+                //（其余匹配器只回 0 或正数，对它们来说两种写法一样）
+                if (hit != 0) return hit;
 
                 JSONObject cursor = data.optJSONObject("cursor");
                 if (list.length() == 0 || cursor == null) break;
@@ -499,7 +508,8 @@ public class HistoryApi {
      * 字段口径来自公开接口快照 bilibili-API/docs/historytoview/history.md
      * （business 为 archive/pgc 时 history.cid 是视频 cid，progress 单位是秒）。
      *
-     * @return 毫秒；list 为空、cid 为 0、没有匹配记录或 progress 为 0/-1（已看完）时返回 0
+     * @return 毫秒；list 为空、cid 为 0、没有匹配记录或 progress 为 0 时返回 0；
+     * 命中记录的 progress 为负（服务端「已看完」）时返回 {@link #PROGRESS_FINISHED}
      */
     public static long parseHistoryProgressMsByCid(JSONArray list, long aid, long cid) {
         if (list == null || cid == 0) return 0;
@@ -511,9 +521,12 @@ public class HistoryApi {
             if (history.optLong("oid", 0) != aid) continue;
             // cid 是"这一条记录属于哪一P"的身份：与本次请求的分P 不一致时必须丢弃
             if (history.optLong("cid", 0) != cid) continue;
-            //progress 单位是秒；0/-1 都没有可续播的位置
+            //progress 单位是秒；0 没有可续播的位置，继续往后找
             int progress = item.optInt("progress", 0);
             if (progress > 0) return progress * 1000L;
+            //负数是服务端"已看完"：按哨兵返回，别折叠成 0——
+            //折叠成 0 会被调用方当成"没有记录"，本机记住的旧位置就继续生效了
+            if (progress < 0) return PROGRESS_FINISHED;
         }
         return 0;
     }

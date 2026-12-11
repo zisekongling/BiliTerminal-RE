@@ -77,6 +77,7 @@ object MultiPageProgressCodec {
      * 合并「服务端三层给出的进度」与「本地按 aid+cid 记的进度」，返回最终续播位置（毫秒）。
      *
      * 规则（维护者拍板）：
+     * - 服务端（观看记录）明确记着**这一 cid** 已看完 → 一律从头，本地旧位置作废（调用方同时清掉本地条目）；
      * - 服务端三层（playurl / wbi v2 / 观看记录）都没给出**这一 cid** 的进度 → 用本地；本地记着已看完则从头；
      * - 服务端有值 → 取服务端与本地的较大者（本地已看完时按 0 参与比较）。
      *
@@ -86,10 +87,17 @@ object MultiPageProgressCodec {
      * @param serverMs        服务端给出的、已按 cid 校验过的进度（毫秒）；<= 0 表示没有
      * @param localPositionMs 本地记的位置（毫秒）；<= 0 表示没有
      * @param localCompleted  本地是否记着「这一 P 已看完」
+     * @param serverFinished  服务端（观看记录）是否明确记着「这一 P 已看完」；为 true 时不看其余参数，直接从头
      * @return 续播位置（毫秒）；0 表示从头播
      */
     @JvmStatic
-    fun resolveResumeMs(serverMs: Long, localPositionMs: Long, localCompleted: Boolean): Long {
+    fun resolveResumeMs(
+        serverMs: Long,
+        localPositionMs: Long,
+        localCompleted: Boolean,
+        serverFinished: Boolean
+    ): Long {
+        if (serverFinished) return 0L
         val local = if (localCompleted) 0L else localPositionMs.coerceAtLeast(0L)
         if (serverMs <= 0L) return local
         return maxOf(serverMs, local)

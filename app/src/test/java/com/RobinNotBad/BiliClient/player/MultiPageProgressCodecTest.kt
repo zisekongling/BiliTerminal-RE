@@ -105,37 +105,53 @@ class MultiPageProgressCodecTest {
 
     @Test
     fun resolveResumeMs_服务端没有_用本地() {
-        assertEquals(120_000L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, false))
+        assertEquals(120_000L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, false, false))
     }
 
     @Test
     fun resolveResumeMs_服务端没有且本地已看完_从头播() {
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 0L, true))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 0L, true, false))
         // 本地记着已看完时，即使还留着旧位置也按 0 参与
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, true))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, true, false))
     }
 
     @Test
     fun resolveResumeMs_服务端有值_取较大者() {
         // 本地更靠后：用本地（进度只前进）
-        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, false))
+        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, false, false))
         // 服务端更靠后（另一台设备看过更后面）：用服务端，不被本地旧值盖掉
-        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(300_000L, 120_000L, false))
+        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(300_000L, 120_000L, false, false))
         // 相等时取任一
-        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(300_000L, 300_000L, false))
+        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(300_000L, 300_000L, false, false))
     }
 
     @Test
     fun resolveResumeMs_服务端有值且本地已看完_本地按0参与() {
-        assertEquals(120_000L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, true))
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 300_000L, true))
+        assertEquals(120_000L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, true, false))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 300_000L, true, false))
     }
 
     @Test
     fun resolveResumeMs_两边都没有或本地为负_从头播() {
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 0L, false))
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, -5L, false))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 0L, false, false))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, -5L, false, false))
         // 服务端为负（脏数据）按没有处理
-        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(-1L, 0L, false))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(-1L, 0L, false, false))
+    }
+
+    @Test
+    fun resolveResumeMs_服务端已看完_一律从头并忽略本地() {
+        // 别的设备 / 网页把这一 P 看完了（观看记录 progress < 0）：本机旧位置作废
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, false, true))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 300_000L, true, true))
+        // 即使服务端还带了个正数（正常不会出现），也以「已看完」为准
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, false, true))
+    }
+
+    @Test
+    fun resolveResumeMs_服务端没看完_规则与三参时代一致() {
+        assertEquals(120_000L, MultiPageProgressCodec.resolveResumeMs(0L, 120_000L, false, false))
+        assertEquals(300_000L, MultiPageProgressCodec.resolveResumeMs(120_000L, 300_000L, false, false))
+        assertEquals(0L, MultiPageProgressCodec.resolveResumeMs(0L, 0L, true, false))
     }
 }

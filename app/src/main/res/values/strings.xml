@@ -4574,6 +4574,7 @@
     <string name="setting_detail_auto_jump_bangumi">视频自动跳番剧详情</string>
     <string name="desc_detail_auto_jump_bangumi">打开视频时自动进入它所属番剧的详情页；关闭后停在视频自己的详情页，可从「所属番剧」入口手动前往</string>
     <string name="text_belong_bangumi">所属番剧</string>
+    <string name="text_belong_bangumi_unavailable">没能打开所属番剧，可能已下架、受地区限制或网络不通</string>
 
     <!-- 反馈 #516：番剧详情页状态行的「上次看到 第 N 话 / 上次看到 {标题}」与追番列表卡片的「已看 N 集」 -->
     <string name="text_bangumi_last_watched">上次看到 第 %1$s 话</string>

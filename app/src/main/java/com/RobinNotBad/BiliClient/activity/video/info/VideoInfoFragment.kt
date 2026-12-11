@@ -216,9 +216,17 @@ class VideoInfoFragment : BaseFragment() {
      */
     private fun openBelongBangumi(epid: Long) {
         val context = context ?: return
+        // 提示文案在主线程先取好：反查是网络请求，等它回来时这个 Fragment 可能已经不在了
+        val unavailableTip = getString(R.string.text_belong_bangumi_unavailable)
         CenterThreadPool.run {
-            TerminalContext.getInstance()
-                .enterVideoDetailPage(context, BangumiApi.getMdidFromEpid(epid), null, "media")
+            val mdid = BangumiApi.getMdidFromEpid(epid)
+            if (mdid <= 0) {
+                // 番剧已下架 / 地区限制 / 需要大会员 / 网络不通时反查不到 media_id（getMdidFromEpid 失败返回 0，从不抛）：
+                // 照样跳过去只会得到一个空壳番剧页、用户不知道发生了什么，所以停在原地给一句提示
+                MsgUtil.showMsg(unavailableTip)
+                return@run
+            }
+            TerminalContext.getInstance().enterVideoDetailPage(context, mdid, null, "media")
         }
     }
 

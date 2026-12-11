@@ -756,7 +756,8 @@ public class PlayerApi {
      * </ol>
      *
      * <p>合并规则见 {@link MultiPageProgressCodec#resolveResumeMs}：服务端两层都没给出这一 cid 的进度
-     * 就用本地（本地已看完则从头）；服务端有值则取两者较大者（本地已看完按 0 参与比较）。
+     * 就用本地（本地已看完则从头）；服务端有值则取两者较大者（本地已看完按 0 参与比较）；
+     * 观看记录明确记着这一 cid 已看完（progress < 0）时一律从头，并清掉本地旧位置。
      *
      * <p>只在起播路径调用；详情页预取、下载、播放器内切 P 都不走这里。
      *
@@ -773,8 +774,16 @@ public class PlayerApi {
 
         long wbiMs = normalizeProgress(getLastPlayProgress(aid, cid), durationMs);
         long historyMs = 0;
+        boolean serverFinished = false;
         if (wbiMs <= 0) {
-            historyMs = normalizeProgress(HistoryApi.findProgressMsByAidAndCid(aid, cid), durationMs);
+            long historyRaw = HistoryApi.findProgressMsByAidAndCid(aid, cid);
+            if (historyRaw < 0) {
+                // 观看记录明确记着这一 P 已看完（progress < 0，见 HistoryApi.PROGRESS_FINISHED）：
+                // 不能当成「没有进度」而回落本地旧位置，否则别的设备 / 网页看完后本机还会从旧位置续播
+                serverFinished = true;
+            } else {
+                historyMs = normalizeProgress(historyRaw, durationMs);
+            }
         }
         long serverMs = Math.max(wbiMs, historyMs);
 
@@ -786,11 +795,14 @@ public class PlayerApi {
             localMs = normalizeProgress(local.getPositionMs(), durationMs);
         }
 
-        long resolved = MultiPageProgressCodec.resolveResumeMs(serverMs, localMs, localCompleted);
+        long resolved = MultiPageProgressCodec.resolveResumeMs(serverMs, localMs, localCompleted, serverFinished);
         if (resolved > 0) playerData.progress = (int) resolved;
+        if (serverFinished) MultiPageProgressStore.forget(aid, cid);
 
         String layer;
-        if (resolved <= 0) {
+        if (serverFinished) {
+            layer = "服务端已看完（从头播，已清本地）";
+        } else if (resolved <= 0) {
             layer = "无（从头播）";
         } else if (localMs > serverMs) {
             layer = "本地 aid:cid";
@@ -800,6 +812,7 @@ public class PlayerApi {
         Logu.d("history-last", "起播兜底结果 aid=" + aid + " cid=" + cid
                 + " wbi/v2=" + wbiMs + " 观看记录=" + historyMs
                 + " 本地=" + localMs + (localCompleted ? "(已看完)" : "")
+                + (serverFinished ? " 服务端=已看完" : "")
                 + " 采用=" + layer + " progress=" + playerData.progress);
     }
 

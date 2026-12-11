@@ -12,6 +12,9 @@ import org.junit.Test
  * [HistoryApi.parseHistoryProgressMs] 只按 oid（+可选 epid）匹配、不看 history.cid，
  * 同一 aid 的记录会命中"上一次看的那个 P"，所以多P 必须用按 cid 校验的变体。
  * 只测纯解析，不发网络请求。
+ *
+ * 另：服务端用 progress<0 标记"已看完"，本解析会返回 [HistoryApi.PROGRESS_FINISHED] 哨兵
+ * （与"没有进度"的 0 区分开），这几条也在下面覆盖。
  */
 class HistoryApiProgressByCidTest {
 
@@ -58,9 +61,36 @@ class HistoryApiProgressByCidTest {
     }
 
     @Test
-    fun parseHistoryProgressMsByCid_progress为0或已看完的负1_都不当作可续播位置() {
+    fun parseHistoryProgressMsByCid_progress为0_没有可续播位置() {
         assertEquals(0L, HistoryApi.parseHistoryProgressMsByCid(list(record(1001L, 2001L, 0)), 1001L, 2001L))
-        assertEquals(0L, HistoryApi.parseHistoryProgressMsByCid(list(record(1001L, 2001L, -1)), 1001L, 2001L))
+    }
+
+    @Test
+    fun parseHistoryProgressMsByCid_progress为负1_返回已看完哨兵() {
+        //服务端用 progress=-1 标记"这一P 已经看完"（bilibili-API/docs/historytoview/history.md），
+        //它不是"没有进度"：调用方要据此从头播并清掉本地旧位置，而不是拿本地位置续播
+        assertEquals(
+            HistoryApi.PROGRESS_FINISHED,
+            HistoryApi.parseHistoryProgressMsByCid(list(record(1001L, 2001L, -1)), 1001L, 2001L)
+        )
+        assertEquals(-1L, HistoryApi.PROGRESS_FINISHED)
+    }
+
+    @Test
+    fun parseHistoryProgressMsByCid_第一条命中就是已看完_不再往后取更早的进度() {
+        val ms = HistoryApi.parseHistoryProgressMsByCid(
+            list(record(1001L, 2001L, -1), record(1001L, 2001L, 300)), 1001L, 2001L
+        )
+        assertEquals(HistoryApi.PROGRESS_FINISHED, ms)
+    }
+
+    @Test
+    fun parseHistoryProgressMsByCid_第一条命中progress为0_后面同cid是已看完_返回已看完() {
+        //progress 为 0 按现状继续往后找；更早的那条说"已看完"就以它为准
+        val ms = HistoryApi.parseHistoryProgressMsByCid(
+            list(record(1001L, 2001L, 0), record(1001L, 2001L, -1)), 1001L, 2001L
+        )
+        assertEquals(HistoryApi.PROGRESS_FINISHED, ms)
     }
 
     @Test
