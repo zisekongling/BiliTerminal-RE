@@ -102,6 +102,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONArray
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 class VideoInfoFragment : BaseFragment() {
 
@@ -253,6 +254,18 @@ class VideoInfoFragment : BaseFragment() {
      */
     @Volatile
     private var playerData: PlayerData? = null
+
+    /**
+     * 本次进页后是否真的起过播（反馈 #517）。
+     *
+     * 只在 [playClick] 走完所有早退分支、真正要起播之前置 true；刷新续播依据时据此判断
+     * 「值不值得多打一次 playurl」——没播过就没什么可刷新的。
+     */
+    @Volatile
+    private var playedInThisVisit = false
+
+    /** 续播依据刷新是否正在跑（防重入：onResume 可能连着来两次）。 */
+    private val resumeRefreshRunning = AtomicBoolean(false)
 
     /**
      * 取流预取失败的具体原因（反馈 #80）。
@@ -520,6 +533,57 @@ class VideoInfoFragment : BaseFragment() {
         }
         aid = bundle.getLong("aid")
         bvid = bundle.getString("bvid")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshResumeBasisIfNeeded()
+    }
+
+    /**
+     * 从播放页回到详情页后，重新拉一次第 1P 的 playurl，只更新续播依据（反馈 #517）。
+     *
+     * 为什么必须刷：playerData 只在进页时赋值一次，而 [playClick] 末尾会把 timeStamp 归零、
+     * 播放器里又已经上报了新的观看记录。回到详情页时手里那份 cidHistory / lastPlayTimeMs
+     * 还是进页时的旧值：旧记录若指向另一分P，续播分支会起播旧的那一P，而重拉后服务端
+     * last_play_cid 已经是刚看的那一P —— 两边对不上，进度被 adoptLastPlayTime 归 0，
+     * 表现为「退出详情页后历史位置播放失效」。
+     *
+     * 只在「本次进页后真的起过播」且是多P 时才刷；单P / 没播过一律不动，不新增请求。
+     * 这里只读 playurl 的 last_play_*（两参 getVideo，不做按 cid 的兜底）：兜底只在真正起播时跑，
+     * 否则每次打开多P 详情页都要多打一串请求。**不重复上报观看记录**。
+     * 刷新失败（网络异常等）静默保留旧值，不弹提示、不崩。
+     */
+    private fun refreshResumeBasisIfNeeded() {
+        if (!playedInThisVisit) return
+        val info = videoInfo ?: return
+        val current = playerData ?: return
+        if (info.pagenames.size <= 1) return
+        if (current.aid != info.aid) return
+        // 防重入：同一时刻只跑一个刷新
+        if (!resumeRefreshRunning.compareAndSet(false, true)) return
+
+        CenterThreadPool.run {
+            try {
+                val fresh = info.toPlayerData(0)
+                // 明确归零：getVideo 开头有「十分钟内不重拉」的缓存判据，刷新必须是真请求
+                fresh.timeStamp = 0
+                PlayerApi.getVideo(fresh, false)
+                runOnUiThread {
+                    val target = playerData
+                    if (target != null && target.aid == fresh.aid) {
+                        target.cidHistory = fresh.cidHistory
+                        target.lastPlayTimeMs = fresh.lastPlayTimeMs
+                        target.progress = fresh.progress
+                    }
+                }
+            } catch (e: Exception) {
+                // 静默保留旧值：刷新只是「让续播依据跟上」，失败不该打断用户
+                Logu.e("VideoInfo", "刷新续播依据失败：" + e.message)
+            } finally {
+                resumeRefreshRunning.set(false)
+            }
+        }
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -1342,6 +1406,9 @@ class VideoInfoFragment : BaseFragment() {
             // 跳转页也靠它写合集续看记录（只有一P 的一集同样属于合集）。
             data.enterableInfo = videoInfo
         }
+
+        // 本次进页后确实起播了：回到详情页时要重新拉一次续播依据（见 refreshResumeBasisIfNeeded）
+        playedInThisVisit = true
 
         when {
             videoInfo!!.pagenames.size == 1 -> PlayerApi.startGettingUrl(data)

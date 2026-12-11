@@ -109,6 +109,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.DanmakuWindow
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore
+import com.RobinNotBad.BiliClient.player.MultiPageProgressStore
 import com.RobinNotBad.BiliClient.player.CollectionAutoPlayPolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.player.PlayQueue
@@ -3984,6 +3985,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 本地也记成"已看完"：服务端写失败（风控/离线）时下一集仍能从头开始
                 BangumiProgressStore.markCompleted(epid)
             }
+            // 多P 投稿看完：本地按 aid:cid 记成"已看完"，下次进来从头播（反馈 #517 第三层）
+            if (isMultiPageSubmission()) MultiPageProgressStore.markCompleted(aid, cid, video_all.toLong())
             // 本地视频没有服务端，直接落盘"看完"：下次进来从头播（loop/自动连播不受影响，
             // 重新播起来后周期落盘会再把真实位置写回去）
             if (!isOnlineVideo) saveLocalProgressNow("看完清零")
@@ -4824,9 +4827,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * @param force  true 表示"退出/切P前的最后一次"，即使进度比上次上报的小（用户往回 seek 过）也要报真实位置；
      *               false 用于切后台等场景，只报前进的进度，避免把服务端的较大记录覆盖成小值。
      * @param reason 只用于日志，便于区分是哪条退出路径上报的
+     * @param rememberLocal 是否顺带把多P 投稿的进度写进本地 aid:cid 记录（反馈 #517 第三层）。
+     *               播放器内切 P（切P前 / 返回主合集前）传 false：换 P 一律从头，不给旧 P 留本地位置。
      * @return 是否真的把请求发出去了（用于和 JumpToPlayerActivity 的退出上报去重）
      */
-    private fun reportProgressNow(force: Boolean, reason: String): Boolean {
+    private fun reportProgressNow(force: Boolean, reason: String, rememberLocal: Boolean = true): Boolean {
         if (destroyed || !isOnlineVideo || isLiveMode) return false
         // 取内存里的 video_now，而不是 ijkPlayer.currentPosition：后者是取原生锁的 JNI 调用，
         // seek/缓冲期间可能长时间不返回，放在退出路径上就是 ANR。
@@ -4853,6 +4858,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         lastReportedProgressSec = progressSec
         // 观看报告是纯本机统计，不依赖登录态：退出 / 暂停 / 切P 这拍立刻落盘
         recordLocalWatchNow(progressSec, flush = true)
+        // 多P 投稿：本地按 aid:cid 记一份（反馈 #517 第三层兜底）。同样不依赖登录态，
+        // 所以放在 canReportProgress() 之前——未登录 / 离线时服务端两层都拿不到，本地这份就是唯一依据。
+        // 播放器内切 P（切P前 / 返回主合集前）显式传 rememberLocal = false：换 P 一律从头，不留旧位置。
+        if (rememberLocal && isMultiPageSubmission()) {
+            MultiPageProgressStore.remember(
+                aid,
+                cid,
+                video_now.toLong(),
+                video_all.toLong(),
+                completed = finishWatching
+            )
+        }
         // 往服务端报进度才需要登录
         if (!canReportProgress()) return false
         // 每集独立进度：本地同步记一份（不依赖网络结果），服务端写失败/离线时仍能续播
@@ -4866,6 +4883,21 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
         sendProgressReport(progressSec, reason)
         return true
+    }
+
+    /**
+     * 当前是不是「多P 投稿」（反馈 #517 第三层本地进度的写入判据）。
+     *
+     * 单P 视频（cids 只有一个）、番剧（epid != 0）、收藏夹虚拟合集（cids 里装的是 aid）、
+     * 本地视频与直播一律不算：它们要么没有「跨 P」这回事，要么已有自己的进度链路。
+     * cids 必须真的包含当前 cid，避免 aid/cid 不同步时把进度写到别的分P 上。
+     */
+    private fun isMultiPageSubmission(): Boolean {
+        if (!isOnlineVideo || isLiveMode) return false
+        if (isVirtualCollectionMode || epid != 0L) return false
+        if (aid == 0L || cid == 0L) return false
+        val pageCids = cids ?: return false
+        return pageCids.size > 1 && pageCids.contains(cid)
     }
 
     /**
@@ -11598,7 +11630,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         // 切P之前先把"当前这一P"的进度报出去，否则这一P的尾部进度只有 15 秒周期上报兜底，
         // 切走时的最后十几秒会丢；必须在 currentPageIndex 被改写之前调用（aid/cid 还指向旧P）
-        reportProgressNow(true, UiText.of("切P前"))
+        reportProgressNow(true, UiText.of("切P前"), rememberLocal = false)
 
         currentPageIndex = pageIndex
         val newTitle = pagenames!![pageIndex]
@@ -11855,7 +11887,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val resume = (back.currentPageIndex + if (advance) 1 else 0)
             .coerceIn(0, backPages.size - 1)
 
-        reportProgressNow(true, UiText.of("返回主合集前"))
+        reportProgressNow(true, UiText.of("返回主合集前"), rememberLocal = false)
 
         // 返回栈里存的就是根目录层那条列表，它的 title 就是收藏夹名——拿它当根层标题，
         // 否则卡片会退化成"当前条目名"（见 rootTitle 的注释）

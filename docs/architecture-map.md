@@ -2720,6 +2720,19 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ---
 
+### 7.106 多P 续播链必须按 cid 校验；详情页返回后必须刷新续播依据（26.12.11）
+
+- **背景**：反馈 #517「分页视频除了第一个视频，其余视频在退出详情页后，历史位置播放失效」。链路是「详情页预取第 1P 的 playurl → 读服务端的 `last_play_cid` / `last_play_time` → 决定续播哪一 P 与续播位置」。
+- **坑 1：playurl 的 `last_play_cid` / `last_play_time` 是 aid 级的一对，不是「这一 P」的。** 进度只属于 `last_play_cid` 那一 P；请求的 cid 与它不一致时（多P 换 P 续播）`adoptLastPlayTime` 一律归 0——这是对的（换 P 一律从头），但**投稿多P 归 0 之后没有任何兜底**：番剧有三层，投稿侧一层都没有，于是「上次看 P2 到一半，退出再进 P2」只能从头播。
+- **坑 2：多P 续播链的每一层都必须校验 cid。** 现在的顺序是 playurl 的 `last_play_*` → `x/player/wbi/v2`（`getLastPlayProgress(aid, cid)`，内部已按 `last_play_cid != cid` 丢弃跨 P）→ 观看记录（`HistoryApi.findProgressMsByAidAndCid`，`history.oid == aid` **且** `history.cid == 请求 cid` 才采用）→ 本地 `MultiPageProgressStore`（按 `aid:cid`）。**任何一层都不许把别的分P 的进度套到这一 P 上。**
+- **坑 3：观看记录不能只按 oid 匹配。** `findProgressMsByAid` / `parseHistoryProgressMs(list, aid, epid)` 只看 `history.oid`（+可选 epid），同一 aid 的记录会命中「上一次看的那个 P」，所以它只能给番剧用；多P 要用按 cid 校验的变体 `parseHistoryProgressMsByCid`（纯函数，有单测）。翻页循环已抽成 `locateProgressMs(aid, matcher)`，两条链路共用，差别只在「怎么算命中」。
+- **坑 4：详情页的 `playerData` 只在进页时赋值一次，从播放页返回后是陈旧的。** `playClick` 末尾把 `timeStamp` 归零、播放器里又已经上报了新的观看记录，可详情页手里那份 `cidHistory` / `lastPlayTimeMs` 还是进页时的旧值：旧记录若指向另一分P，续播分支会起播旧的那一 P，而重拉后服务端 `last_play_cid` 已经是刚看的那一 P，两边对不上，进度被归 0。**所以「本次进页后播放过 + 多P」时回前台必须重拉一次第 1P 的 playurl、只更新续播依据**（`VideoInfoFragment.refreshResumeBasisIfNeeded`：后台线程、`timeStamp = 0` 强制真请求、只写回 `cidHistory` / `lastPlayTimeMs` / `progress`、不重复上报观看记录、失败静默、`AtomicBoolean` 防重入）。
+- **坑 5：兜底只能挂在真正起播的路径上。** `getVideo(playerData, download, resolvePageProgress)` 三参重载，两参版本原样保留；**只有 `JumpToPlayerActivity.requestVideo` 起播时传 true**，详情页预取 / 下载取流 / 清晰度选择一律不传——否则每次打开多P 详情页都要多打一串请求。`progress > 0`（playurl 已经对上）或不是多P 投稿时直接返回，单P / 番剧 / 虚拟合集不新增任何请求。
+- **坑 6：播放器内切 P 不写本地。** `reportProgressNow(force, reason, rememberLocal = true)`：切P前 / 返回主合集前两处显式传 `false`，换 P 一律从头，不给旧 P 留本地位置。
+- **实现与验证**：纯函数 `MultiPageProgressCodec`（编解码 + `resolveResumeMs(serverMs, localMs, localCompleted)`：服务端三层都没给出这一 cid 的进度就用本地、本地已看完则从头；服务端有值取较大者）与 `HistoryApi.parseHistoryProgressMsByCid`；单测 `MultiPageProgressCodecTest`（12 例）、`HistoryApiProgressByCidTest`（10 例）。起播兜底打 `Logu.d("history-last", …)`，记 playurl 原始 `last_play_cid` / `last_play_time`、各层结果与最终采用了哪一层（只含 aid / cid / 进度，不带凭据）——真机上一眼看出是哪一层给了进度。
+
+---
+
 ## 10. 动手前的检查清单
 
 1. 确认要改的类属于哪一层：`activity/`（UI）→ `api/`（网络+解析）→ `util/`（基建）→ `model/`（数据）。

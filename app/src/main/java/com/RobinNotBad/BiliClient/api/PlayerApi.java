@@ -24,6 +24,9 @@ import com.RobinNotBad.BiliClient.model.Subtitle;
 import com.RobinNotBad.BiliClient.model.SubtitleLink;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore;
+import com.RobinNotBad.BiliClient.player.MultiPageProgress;
+import com.RobinNotBad.BiliClient.player.MultiPageProgressCodec;
+import com.RobinNotBad.BiliClient.player.MultiPageProgressStore;
 import com.RobinNotBad.BiliClient.player.LocalResumeSource;
 import com.RobinNotBad.BiliClient.player.PlaySession;
 import com.RobinNotBad.BiliClient.player.PlaySessionStore;
@@ -202,6 +205,18 @@ public class PlayerApi {
      * @param playerData 传入aid、cid、qn等必要数据
      */
     public static void getVideoDash(PlayerData playerData) throws JSONException, IOException {
+        getVideoDash(playerData, false);
+    }
+
+    /**
+     * 同上，额外决定要不要按「本次请求的 cid」补一次续播进度兜底。
+     *
+     * <p>当前没有任何调用方传 true（DASH 只用于下载/预取/清晰度选择，不在起播路径上），
+     * 保留这个重载只是与 {@link #getVideo(PlayerData, boolean, boolean)} 保持对称。
+     *
+     * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
+     */
+    public static void getVideoDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
         String query = "?avid=" + playerData.aid
@@ -238,23 +253,29 @@ public class PlayerApi {
                     playerData.audioUrl,
                     audioStream == null ? null : audioStream.backupUrl);
         } else {
-            getVideo(playerData, true);
+            getVideo(playerData, true, resolvePageProgress);
             return;
         }
 
         //last_play_cid/last_play_time 是 aid 级"上次播放"数据：进度只属于 last_play_cid 那一P。
         //请求的 cid 与上次播放的 cid 不一致时（多P视频换P续播）不能把别的P的进度套在本P上，应从 0 开始
-        playerData.cidHistory = data.optLong("last_play_cid", 0);
-        playerData.progress = adoptLastPlayTime(playerData.cidHistory, playerData.cid, data.optLong("last_play_time", 0));
+        long rawLastPlayCid = data.optLong("last_play_cid", 0);
+        long rawLastPlayTime = data.optLong("last_play_time", 0);
+        playerData.cidHistory = rawLastPlayCid;
+        playerData.progress = adoptLastPlayTime(rawLastPlayCid, playerData.cid, rawLastPlayTime);
         // 「有没有上次观看记录」不能看 progress：上面那行在 last_play_cid != cid 时会把它丢成 0。
         // 多P 视频"续到上次那个P"要的就是这个原值（反馈 #83），判据见 MultiPageResumePolicy。
-        playerData.lastPlayTimeMs = Math.max(0L, data.optLong("last_play_time", 0));
+        playerData.lastPlayTimeMs = Math.max(0L, rawLastPlayTime);
 
         if (playerData.cidHistory == 0) {
             playerData.cidHistory = playerData.cid;
             playerData.progress = 0;
         }
         Logu.d("history", playerData.progress + "," + playerData.cidHistory);
+
+        if (resolvePageProgress) {
+            resolvePageProgressByCid(playerData, data.optLong("timelength", 0), rawLastPlayCid, rawLastPlayTime);
+        }
 
         JSONArray accept_description = data.getJSONArray("accept_description");
         JSONArray accept_quality = data.getJSONArray("accept_quality");
@@ -363,6 +384,18 @@ public class PlayerApi {
      * @param download   是否下载
      */
     public static void getVideo(PlayerData playerData, boolean download) throws JSONException, IOException {
+        getVideo(playerData, download, false);
+    }
+
+    /**
+     * 同上，额外决定要不要按「本次请求的 cid」补一次续播进度兜底（多P 投稿专用）。
+     *
+     * <p>只有真正起播的入口（JumpToPlayerActivity）传 true；详情页预取、下载、清晰度选择
+     * 一律走两参版本，不给这些路径新增任何请求。
+     *
+     * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
+     */
+    public static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress) throws JSONException, IOException {
         // 如果上一次获取在十分钟内就无需再次获取了
         if (System.currentTimeMillis() - playerData.timeStamp < 600000)
             return;
@@ -415,17 +448,24 @@ public class PlayerApi {
         playerData.timeStamp = System.currentTimeMillis();
         //last_play_cid/last_play_time 是 aid 级"上次播放"数据：进度只属于 last_play_cid 那一P。
         //请求的 cid 与上次播放的 cid 不一致时（多P视频换P续播）不能把别的P的进度套在本P上，应从 0 开始
-        playerData.cidHistory = data.optLong("last_play_cid", 0);
-        playerData.progress = adoptLastPlayTime(playerData.cidHistory, playerData.cid, data.optLong("last_play_time", 0));
+        long rawLastPlayCid = data.optLong("last_play_cid", 0);
+        long rawLastPlayTime = data.optLong("last_play_time", 0);
+        playerData.cidHistory = rawLastPlayCid;
+        playerData.progress = adoptLastPlayTime(rawLastPlayCid, playerData.cid, rawLastPlayTime);
         // 「有没有上次观看记录」不能看 progress：上面那行在 last_play_cid != cid 时会把它丢成 0。
         // 多P 视频"续到上次那个P"要的就是这个原值（反馈 #83），判据见 MultiPageResumePolicy。
-        playerData.lastPlayTimeMs = Math.max(0L, data.optLong("last_play_time", 0));
+        playerData.lastPlayTimeMs = Math.max(0L, rawLastPlayTime);
 
         if (playerData.cidHistory == 0) {
             playerData.cidHistory = playerData.cid;
             playerData.progress = 0;
         }
         Logu.d("history", playerData.progress + "," + playerData.cidHistory);
+
+        // 只在起播路径补兜底：详情页预取 / 下载取流都不传 true，否则每次打开多P 详情页都要多打一串请求
+        if (resolvePageProgress) {
+            resolvePageProgressByCid(playerData, data.optLong("timelength", 0), rawLastPlayCid, rawLastPlayTime);
+        }
 
         JSONArray accept_description = data.getJSONArray("accept_description");
         JSONArray accept_quality = data.getJSONArray("accept_quality");
@@ -684,6 +724,83 @@ public class PlayerApi {
     private static int adoptLastPlayTime(long lastPlayCid, long requestCid, long lastPlayTime) {
         if (lastPlayCid != requestCid || lastPlayTime <= 0) return 0;
         return (int) lastPlayTime;
+    }
+
+    /**
+     * 是不是「多P 投稿」——即本次请求的这一 P 值得做续播兜底。
+     *
+     * <p>单P 视频（cids 只有一个）、番剧（有 epid）、收藏夹虚拟合集（virtualCollection）一律不算：
+     * 它们要么本来就没有「跨 P」这回事，要么已经有自己的进度链路（番剧见 getBangumi）。
+     */
+    private static boolean isMultiPageSubmission(PlayerData playerData) {
+        if (playerData == null) return false;
+        if (playerData.aid <= 0 || playerData.cid <= 0) return false;
+        if (playerData.virtualCollection || playerData.epid != 0) return false;
+        List<Long> cids = playerData.cids;
+        return cids != null && cids.size() > 1 && cids.contains(playerData.cid);
+    }
+
+    /**
+     * 多P 投稿的起播进度兜底（反馈 #517：分P 视频除了第一P，退出详情页后历史位置播放失效）。
+     *
+     * <p>playurl 的 last_play_* 只在「上次播的正好是本次请求这一 P」时才给得出进度，
+     * 其余情况 {@link #adoptLastPlayTime} 一律归 0。这里在归 0 时依次再问三层，
+     * **每一层都校验 cid**：任何情况下都不把别的分P 的进度套到这一 P 上
+     * （「换 P 播放一律从头」是既定语义）。
+     * <ol>
+     *   <li>{@link #getLastPlayProgress}：x/player/wbi/v2 的 last_play_time，内部已按
+     *       last_play_cid != cid 丢弃跨 P 进度；</li>
+     *   <li>{@link HistoryApi#findProgressMsByAidAndCid}：观看记录里 oid == aid 且
+     *       cid == 本次请求 cid 的那一条；</li>
+     *   <li>{@link MultiPageProgressStore}：本地按 aid:cid 记的进度（退出前强制上报那次也写了）。</li>
+     * </ol>
+     *
+     * <p>合并规则见 {@link MultiPageProgressCodec#resolveResumeMs}：服务端两层都没给出这一 cid 的进度
+     * 就用本地（本地已看完则从头）；服务端有值则取两者较大者（本地已看完按 0 参与比较）。
+     *
+     * <p>只在起播路径调用；详情页预取、下载、播放器内切 P 都不走这里。
+     *
+     * @param durationMs playurl 的 timelength，进度取值统一走 {@link #normalizeProgress}
+     */
+    private static void resolvePageProgressByCid(PlayerData playerData, long durationMs,
+                                                 long rawLastPlayCid, long rawLastPlayTime) {
+        if (playerData.progress > 0) return;            // playurl 已经对上这一 P，不动
+        if (!isMultiPageSubmission(playerData)) return; // 单P / 番剧 / 虚拟合集不兜底，也不新增请求
+        long aid = playerData.aid;
+        long cid = playerData.cid;
+        Logu.d("history-last", "起播兜底 aid=" + aid + " cid=" + cid
+                + " playurl原始 last_play_cid=" + rawLastPlayCid + " last_play_time=" + rawLastPlayTime);
+
+        long wbiMs = normalizeProgress(getLastPlayProgress(aid, cid), durationMs);
+        long historyMs = 0;
+        if (wbiMs <= 0) {
+            historyMs = normalizeProgress(HistoryApi.findProgressMsByAidAndCid(aid, cid), durationMs);
+        }
+        long serverMs = Math.max(wbiMs, historyMs);
+
+        MultiPageProgress local = MultiPageProgressStore.progress(aid, cid);
+        long localMs = 0;
+        boolean localCompleted = false;
+        if (local != null) {
+            localCompleted = local.getCompleted();
+            localMs = normalizeProgress(local.getPositionMs(), durationMs);
+        }
+
+        long resolved = MultiPageProgressCodec.resolveResumeMs(serverMs, localMs, localCompleted);
+        if (resolved > 0) playerData.progress = (int) resolved;
+
+        String layer;
+        if (resolved <= 0) {
+            layer = "无（从头播）";
+        } else if (localMs > serverMs) {
+            layer = "本地 aid:cid";
+        } else {
+            layer = wbiMs >= historyMs ? "wbi/v2" : "观看记录";
+        }
+        Logu.d("history-last", "起播兜底结果 aid=" + aid + " cid=" + cid
+                + " wbi/v2=" + wbiMs + " 观看记录=" + historyMs
+                + " 本地=" + localMs + (localCompleted ? "(已看完)" : "")
+                + " 采用=" + layer + " progress=" + playerData.progress);
     }
 
     /**

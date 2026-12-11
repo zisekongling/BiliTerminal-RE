@@ -126,7 +126,9 @@ class JumpToPlayerActivity : BaseActivity() {
         CenterThreadPool.run {
             try {
                 if (playerData!!.isBangumi) PlayerApi.getBangumi(playerData!!)
-                else PlayerApi.getVideo(playerData!!, download != 0)
+                // 第三个参数：只有真正起播（download == 0）才按「本次请求的 cid」补续播进度兜底
+                // （多P 投稿反馈 #517）；下载取流、详情页预取、播放器内切 P 都不传，不新增请求。
+                else PlayerApi.getVideo(playerData!!, download != 0, download == 0)
 
                 // 「继续播放」入口带来的本地会话进度必须在取流之后补回：getVideo/getBangumi 会
                 // 用服务端 last_play_time 覆盖 playerData.progress（匿名态或没有观看记录时直接

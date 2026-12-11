@@ -357,6 +357,41 @@ public class HistoryApi {
      * @param epid 剧集 epid；0 表示不校验（投稿视频没有 epid）
      */
     public static long findProgressMsByAid(long aid, long epid) {
+        return locateProgressMs(aid, list -> parseHistoryProgressMs(list, aid, epid));
+    }
+
+    /**
+     * 同上，但按「稿件 aid + 分P cid」双重校验（多P 投稿续播兜底用，反馈 #517）。
+     *
+     * <p>{@link #findProgressMsByAid(long, long)} 只按 oid（+可选 epid）匹配，不看 history.cid，
+     * 所以不能直接拿来给多P 用：同一 aid 的观看记录会命中"上一次看的那个 P"，
+     * 把它套到本次请求的另一 P 上就等于从别的 P 的位置续播。
+     *
+     * <p>字段口径来自公开接口快照 bilibili-API/docs/historytoview/history.md：
+     * business 为 archive/pgc 时 history.cid 是视频 cid，progress 单位是秒。
+     *
+     * @param cid 本次请求播放的分P cid；0 直接返回 0（宁可从头播，也不猜）
+     * @return 毫秒；未登录、无匹配记录或进度为 0/-1（已看完）时返回 0
+     */
+    public static long findProgressMsByAidAndCid(long aid, long cid) {
+        if (cid == 0) return 0;
+        return locateProgressMs(aid, list -> parseHistoryProgressMsByCid(list, aid, cid));
+    }
+
+    /**
+     * 一页观看记录的匹配规则：返回大于 0 的毫秒进度表示命中，否则继续翻页。
+     */
+    private interface HistoryPageMatcher {
+        long match(JSONArray list);
+    }
+
+    /**
+     * 翻观看记录页，找到第一条命中 matcher 的记录为止。
+     *
+     * <p>翻页规则（游标不前进就停、最多 LOCATE_MAX_PAGES 页、异常退化为 0）各调用方共用，
+     * 差别只在"怎么算命中"，所以把匹配规则抽成参数而不是复制一份循环。
+     */
+    private static long locateProgressMs(long aid, HistoryPageMatcher matcher) {
         if (aid == 0) return 0;
         //未登录时没有观看记录，直接跳过，避免发无谓请求
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0) return 0;
@@ -373,7 +408,7 @@ public class HistoryApi {
                 JSONArray list = data.optJSONArray("list");
                 if (list == null) break;
 
-                long progress = parseHistoryProgressMs(list, aid, epid);
+                long progress = matcher.match(list);
                 if (progress > 0) return progress;
 
                 JSONObject cursor = data.optJSONObject("cursor");
@@ -412,6 +447,33 @@ public class HistoryApi {
             // epid 是"这一条记录属于哪一集"的身份：它与请求的剧集不一致时必须丢弃，
             // 否则看着这一集点开另一集会从上一集的位置起播
             if (epid != 0 && history.optLong("epid", 0) != epid) continue;
+            //progress 单位是秒；0/-1 都没有可续播的位置
+            int progress = item.optInt("progress", 0);
+            if (progress > 0) return progress * 1000L;
+        }
+        return 0;
+    }
+
+    /**
+     * 纯解析：在一页观看记录里找「oid == aid 且 cid == 请求 cid」那条的播放进度，单位毫秒。
+     *
+     * <p>与 {@link #parseHistoryProgressMs} 的区别就是多校验一个 history.cid：
+     * 多P 视频换 P 播放时必须从头，别的分P 的进度一律丢弃。
+     * 字段口径来自公开接口快照 bilibili-API/docs/historytoview/history.md
+     * （business 为 archive/pgc 时 history.cid 是视频 cid，progress 单位是秒）。
+     *
+     * @return 毫秒；list 为空、cid 为 0、没有匹配记录或 progress 为 0/-1（已看完）时返回 0
+     */
+    public static long parseHistoryProgressMsByCid(JSONArray list, long aid, long cid) {
+        if (list == null || cid == 0) return 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject history = item.optJSONObject("history");
+            if (history == null) continue;
+            if (history.optLong("oid", 0) != aid) continue;
+            // cid 是"这一条记录属于哪一P"的身份：与本次请求的分P 不一致时必须丢弃
+            if (history.optLong("cid", 0) != cid) continue;
             //progress 单位是秒；0/-1 都没有可续播的位置
             int progress = item.optInt("progress", 0);
             if (progress > 0) return progress * 1000L;
