@@ -79,6 +79,68 @@ class CookieRefreshPolicyTest {
         assertTrue("溢出成负数会让 shouldAttempt 永远返回 true", gap > 0)
     }
 
+    // ---------------- shouldForceRefresh：续期硬期限（反馈 #419） ----------------
+
+    @Test
+    fun 硬期限_没有记录时不强制() {
+        // 0 是「还没起算」（调度器第一次 tick 才写），不能当成「从 1970 年起就没刷过」
+        assertFalse(
+            CookieRefreshPolicy.shouldForceRefresh(
+                nowWallMs = 10_000_000_000L,
+                lastOkWallMs = CookieRefreshPolicy.NO_ATTEMPT
+            )
+        )
+    }
+
+    @Test
+    fun 硬期限_未到24小时不强制() {
+        val last = 1_700_000_000_000L
+        val hour = 60L * 60 * 1000
+        assertFalse(CookieRefreshPolicy.shouldForceRefresh(last + 23 * hour, last))
+        assertFalse(CookieRefreshPolicy.shouldForceRefresh(last, last))
+    }
+
+    @Test
+    fun 硬期限_到点与超过都强制() {
+        val last = 1_700_000_000_000L
+        assertTrue(
+            CookieRefreshPolicy.shouldForceRefresh(
+                nowWallMs = last + CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS,
+                lastOkWallMs = last
+            )
+        )
+        assertTrue(
+            "放了很久没刷（手表长期不重启）同样要强制",
+            CookieRefreshPolicy.shouldForceRefresh(
+                nowWallMs = last + 5L * 24 * 60 * 60 * 1000,
+                lastOkWallMs = last
+            )
+        )
+    }
+
+    @Test
+    fun 硬期限_系统时间回拨不强制() {
+        // 墙上时钟可被用户改；回拨只会让期限晚一点到，不能因此判成「已经过期很久」
+        val last = 1_700_000_000_000L
+        assertFalse(
+            CookieRefreshPolicy.shouldForceRefresh(
+                nowWallMs = last - 24L * 60 * 60 * 1000,
+                lastOkWallMs = last
+            )
+        )
+    }
+
+    @Test
+    fun 硬期限_必须明显短于最短凭据寿命() {
+        // 服务端可能把有效期压到 5 天（正常 100 天）：硬期限短于它，「到期前一定刷过」才成立
+        val fiveDays = 5L * 24 * 60 * 60 * 1000
+        assertTrue(CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS < fiveDays)
+        // 也不能短到频繁轮换一次性 refresh_token
+        assertTrue(
+            CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS >= 12L * 60 * 60 * 1000
+        )
+    }
+
     // ---------------- shouldAttempt：没试过 / 间隔不足 / 到点 ----------------
 
     @Test

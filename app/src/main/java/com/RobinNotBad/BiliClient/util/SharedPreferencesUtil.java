@@ -148,6 +148,13 @@ public class SharedPreferencesUtil {
      * 0 表示未知。
      */
     public static String app_token_expires_at = "app_token_expires_at_ms";
+    /**
+     * 上一次**成功**刷新 Web Cookie 的墙上时钟毫秒（反馈 #419）。
+     * 由 CookieRefreshScheduler 在刷新成功后写入，CookieRefreshPolicy.shouldForceRefresh 读：
+     * 服务端有时会把凭据有效期压到 5 天（正常 100 天），只等 cookieInfo 的 refresh 标记可能等不到，
+     * 所以按「距上次成功刷新多久」设一条硬期限，到点就无视标记强制刷一次。0 表示未知（尚未开始计）。
+     */
+    public static String cookie_refresh_last_ok = "cookie_refresh_last_ok_ms";
     public static String setup = "setup";
     /**
      * F4：上一次启动时的 versionCode，用于判断「更新后首次启动」。

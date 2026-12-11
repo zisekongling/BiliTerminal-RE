@@ -26,10 +26,12 @@ import java.net.SocketTimeoutException
 class MySpaceLoadErrorTextTest {
 
     @Test
-    fun reasonOf_withoutException_isNoData() {
+    fun reasonOf_withoutException_isRejected() {
+        // 反馈 #328：接口通了（code==0）却没给 data，只能算「这一次没拿到」。
+        // 以前这里归 NO_DATA → 卡片写「登录可能已失效」且点一下跳登录页，而用户其实还登录着。
         assertEquals(
-            "接口没抛异常＝没拿到账号数据（未登录 / code≠0 / 风控降级），要提示重新登录",
-            MySpaceLoadErrorText.Reason.NO_DATA,
+            "code==0 + 空 data 不等于凭证失效，该给重试而不是重新登录",
+            MySpaceLoadErrorText.Reason.REJECTED,
             MySpaceLoadErrorText.reasonOf(null)
         )
     }
@@ -164,10 +166,10 @@ class MySpaceLoadErrorTextTest {
     }
 
     @Test
-    fun tapActionOf_whenRequestDidNotThrow_goesToLogin() {
-        // 实际调用方就是这么串起来的：e == null → NO_DATA → 登录页
+    fun tapActionOf_whenRequestDidNotThrow_retries() {
+        // 实际调用方就是这么串起来的：e == null → REJECTED → 重试（反馈 #328）
         assertEquals(
-            MySpaceLoadErrorText.TapAction.LOGIN,
+            MySpaceLoadErrorText.TapAction.RETRY,
             MySpaceLoadErrorText.tapActionOf(MySpaceLoadErrorText.reasonOf(null))
         )
     }

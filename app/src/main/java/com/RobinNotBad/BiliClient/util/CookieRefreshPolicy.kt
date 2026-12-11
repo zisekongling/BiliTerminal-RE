@@ -99,6 +99,37 @@ object CookieRefreshPolicy {
     const val NO_ATTEMPT: Long = 0L
 
     /**
+     * 续期硬期限（反馈 #419：登录 5 天被踢）。
+     *
+     * <p>正常 SESSDATA 能用约 100 天，但刷新参数不对时服务端会把这份凭据的有效期压到 5 天。
+     * 客户端拿不到 SESSDATA 的到期时间（`Set-Cookie` 的 `Expires` 只被用来判断「有没有被删」，
+     * 见 [CookieMerge]），只能靠「距上次成功刷新过了多久」自己设一条底线：超过这个时长就
+     * 无视 `cookieInfo.refresh` 的结论强制刷一次，把「服务端说该刷了才刷」变成「到期前一定刷过」。
+     *
+     * <p>取 24 小时：5 天有效期留出 4 天余量；同时每天最多多一次刷新请求（3 个串行请求），
+     * 对手表的电量和流量都可忽略。
+     */
+    const val FORCE_REFRESH_DEADLINE_MS: Long = 24L * 60 * 60 * 1000
+
+    /**
+     * 距上次成功刷新是否已经超过硬期限，该强制刷新一次。
+     *
+     * 纯函数：墙上时钟由调用方注入，单测直接给值。
+     *
+     * @param nowWallMs 当前墙上时钟毫秒（`System.currentTimeMillis()`）
+     * @param lastOkWallMs 上一次成功刷新的时刻；[NO_ATTEMPT] 表示还没有记录（不强制，先让调度器起算）
+     * @return true 表示该跳过「服务端说不用刷」的判断，直接刷一次
+     */
+    @JvmStatic
+    fun shouldForceRefresh(nowWallMs: Long, lastOkWallMs: Long): Boolean {
+        if (lastOkWallMs <= NO_ATTEMPT) return false
+        val elapsed = nowWallMs - lastOkWallMs
+        // 系统时间被改过（回拨）时不据此判定：墙上时钟可被用户改，倒退只会让期限晚一点到，不强制
+        if (elapsed < 0L) return false
+        return elapsed >= FORCE_REFRESH_DEADLINE_MS
+    }
+
+    /**
      * 一次 Cookie 刷新在「本地落盘」时的判定结果（26.11.06.1 掉登录返工）。
      *
      * 背景：`CookieRefreshApi.refreshCookie()` 的刷新接口会通过 `Set-Cookie` 下发**新的**
