@@ -4098,6 +4098,18 @@
   - **L1（26.12.07，poc21 320×480 / API 21 x86）**：装 Debug 包横拖版本页签条，**修复前**可稳定复现「半个页签探出左圆角」；修复后未再启动模拟器复核（该模拟器的截图像素与显示管线不一致，见同节上文口径），所以不把观感算作 L1 通过。
   - **未验证（L2）**：版本页签两端的裁剪观感、表情面板外观是否回归、播放器 seek 与图片密集页不闪退，见 [`l2-pending.md`](l2-pending.md) §CF。
 
+- **26.12.11 番剧详情页自动定位上次观看的那一集 + 历史点番剧退出播放器跳详情页（控制台反馈 #516）**：用户报「菜单—番剧里的番剧无法同步最新的观看集，另外希望增加从我的—历史观看里点进去的番退出本集时能直接回到该番剧界面」（OPPO OWW261 / 26.12.09-beta.1，无日志无截图）。用户拍板本次做四件事：详情页自动定位上次观看的那一集；历史点番剧照旧直接播放、退出播放器后跳该番详情页；状态行追加「上次看到 第 N 话 / 上次看到 {标题}」；追番列表卡片显示「已看 N 集」并在返回时刷新。玩家续播取较新、详情页显示进度等其余几项不在本次范围。
+  - **根因①（无法同步最新观看集）**：详情页只在调用方传了 `epid`（历史卡片的兜底来路 `VideoCardHolder.openBangumiDetailPage`）时才定位；菜单—番剧 / 推荐 / 索引 / 搜索等入口 `targetEpid` 恒为 0，永远从第 1 集开始（`docs/architecture-map.md` §7.38 当时明确记着「B 不做」）。
+  - **修法①**：追番按钮那次 `pgc/view/web/season/user/status` 改成同时解析 `result.progress.last_ep_id`（`BangumiApi.getUserStatus` / 纯解析 `parseUserStatus`；`parseFollowStatus` 改走同一份解析，行为不变）。详情页剧集渲染完成后、调用方没传 epid 且已登录时，后台取「上次观看的那一集」，回主线程用既有 `locateEpisodeByEpid` 定位，与默认（第 1 季第 1 集）不同才高亮 + `scrollToPosition` + 状态行，并复用已有的「已定位到上次观看的「%1$s」」文案。user/status 正常返回但没给进度时，退到观看记录里找本季最近一条（`HistoryApi.findLastWatchedEpid` / 纯解析 `parseLastWatchedEpid`，与播放器续播同一套游标翻页、上限 5 页）。判据抽成纯函数 `util/BangumiLastWatched.kt`：`shouldApply(callerEpid, userPicked, located) = callerEpid <= 0 && !userPicked && located`。
+  - **失败一律静默**：未登录不发请求；接口报错 / 换季 / 下架 / 数据异常都保持默认选集，不崩、不白屏、不弹错；结果回来前用户已手动点过集就不抢；调用方已传 epid（历史来路）行为完全不变。
+  - **根因②（退出播放器回不到番剧页）**：历史卡片点番剧走 `BangumiApi.getEpisodeFromEpid` 后直接起 `JumpToPlayerActivity`，退出回到历史页。
+  - **修法②**：只有这一条来路在起播 Intent 上带 `open_bangumi_detail` / `bangumi_media_id`（media_id 取自同一趟季详情响应的 `result.media_id`，`EpisodeResult.mediaId`）。`JumpToPlayerActivity` 在 `finish()` 与兜底上报**之后**判 `BangumiExitJump.shouldOpenDetail(fromHistoryCard, epid, mediaId) = fromHistoryCard && epid > 0 && mediaId > 0`，通过才起 `VideoInfoActivity`（`type=media` + `epid` + `progress_sec`，走详情页已有的 `targetEpid` / `targetProgressSec` 通道）。详情页压在历史页之上，按返回回历史页；详情页里点播放不带标记，退出照旧回详情页。
+  - **状态行「上次看到 第 N 话 / 上次看到 {标题}」**：只要本页定位到了那一集（历史来路或自动定位）就追加；标签优先用那一集自己的标题，标题为空才退回接口的 `last_ep_index`。纯集号（只含 ASCII 数字，如 `5`、`05`）套「第…话」；标签里带别的字（`第5话`、`第五话`、`EP05`、`PV`、`5.5`、全角数字）就直接显示标签，不套「第…话」（用户拍板，避免出现「第 第5话 话」）。判据是纯函数 `BangumiLastWatched.isPlainIndex` / `statusStyle`。用户手动点别的集时它不变，切季清空。**没显示 mm:ss**：`pgc` 的 `progress.last_time` 单位没有公开快照可确证（快照里只有课程接口 `pugv/view/web/season` 写明「秒」），按约定不猜单位，进度留给播放器的续播链自己查。
+  - **追番列表「已看 N 集」**：`x/space/bangumi/follow/list` 的 `list[].progress`（字符串）解析成整数（`BangumiApi.parseWatchedCount`，空串 / 非数字 / 超 int 范围返回 0），大于 0 才显示这一行；接口给什么就显示什么，不自己拼文案，不为它多发请求。从详情页或播放器返回「菜单—番剧」时静默重拉已加载的页（`BangumiActivity.refreshFollowingSilently`），不转圈、不动下拉刷新 / 加载更多。
+  - **L0**：在 rebase 到 `0ac55910` 之后的树上跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 全绿——`BUILD SUCCESSFUL in 4m`，单测 **415 类 / 4413 例 / 0 失败 / 0 错误 / 0 跳过**（其中 `BangumiLastWatchedTest` 14、`BangumiExitJumpTest` 4、`BangumiApiTest` 24、`HistoryApiTest` 16）。只证明纯函数与解析没写错，界面行为交给 L2。
+  - **未验证（L2）**：见 [`l2-pending.md`](l2-pending.md) §EF。
+  - **已知代价**：user/status 没给进度时每次进详情页最多翻 5 页观看记录；自动定位改了选中集会多一次评论区请求。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）
