@@ -215,6 +215,20 @@ class RecommendActivity : RefreshMainActivity() {
         addRecommend()
     }
 
+    /**
+     * 顶部卡片右侧那枚「刷新」按钮（控制台反馈 #520）。
+     *
+     * 走和下拉刷新完全相同的路径：先亮转圈（[setRefreshing]），再调同一个 [refreshRecommend]，
+     * 收尾同样由 addRecommend / loadFail 里的 setRefreshing(false) 负责。
+     * 刷新进行中忽略点击——下拉刷新在转圈时同样不响应（SwipeRefreshLayout 自己拦掉），
+     * 这里照做，免得连点把 refreshRecommend 连着跑两遍、把刚存下的「上一批」覆盖掉。
+     */
+    private fun refreshFromRestoreRow() {
+        if (swipeRefreshLayout.isRefreshing) return
+        setRefreshing(true)
+        refreshRecommend()
+    }
+
     override fun onStop() {
         super.onStop()
         // 退出/切后台时把当前正在看的批次异步落盘（反馈 #502 追评 #599）：
@@ -269,8 +283,9 @@ class RecommendActivity : RefreshMainActivity() {
         adapter.showTopRow(
             VideoCardAdapter.TopRowSpec(
                 getString(R.string.recommend_restore_title),
-                getString(R.string.recommend_restore_desc, snapshot.cards.size)
-            ) { restorePreviousBatch() }
+                onClick = { restorePreviousBatch() },
+                onRefresh = { refreshFromRestoreRow() }
+            )
         )
     }
 

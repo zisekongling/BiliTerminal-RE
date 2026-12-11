@@ -3776,9 +3776,9 @@
     <string name="msg_video_card_menu_watch_later_ok">添加成功</string>
     <string name="msg_video_card_menu_watch_later_failed">添加失败，错误码：%1$s</string>
     <string name="msg_video_card_menu_reduce_ok">已减少推荐</string>
-    <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #311） -->
+    <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #311；#520 起右侧多一枚「刷新」按钮，副标题已去掉） -->
     <string name="recommend_restore_title">回到上一批</string>
-    <string name="recommend_restore_desc">换回刷新前的 %1$d 个视频</string>
+    <string name="recommend_restore_refresh">刷新</string>
     <string name="setting_recommend_restore_hide">隐藏「回到上一批」</string>
     <string name="desc_recommend_restore_hide">关掉推荐页顶部的「回到上一批」卡片：下拉刷新后不再在列表最上面插那一行，省的占位。默认关闭（照旧显示）。</string>
     <string name="msg_video_card_menu_reduce_failed">操作失败，错误码：%1$s</string>

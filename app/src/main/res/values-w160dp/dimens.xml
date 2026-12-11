@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 可用宽度 ≥ 160dp（240×240@240dpi 是这一档的下限；用户真机 180×180dp 也在内）：
+         顶部「回到上一批」卡片（#520）回到常规档——行内左右内距 8dp、图标 18dp + 8dp 间距、
+         刷新按钮 40×36（图标本身仍是 18dp，靠内距收）。
+         160dp 时内容宽 = 160 − 6×2 − 8×2 = 132dp，
+         标题 55 + 图标 26 + 间距 4 + 按钮 40 = 125dp，还剩 7dp，标题不会被截断。 -->
+    <dimen name="restore_row_padding_h">8dp</dimen>
+    <dimen name="restore_icon_size">18dp</dimen>
+    <dimen name="restore_icon_margin_start">8dp</dimen>
+    <dimen name="restore_refresh_width">40dp</dimen>
+    <dimen name="restore_refresh_height">36dp</dimen>
+    <dimen name="restore_refresh_padding">9dp</dimen>
+</resources>

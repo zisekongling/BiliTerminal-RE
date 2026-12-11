@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 可用宽度 ≥ 140dp：顶部「回到上一批」卡片（#520）把左侧历史图标放回来，18dp + 4dp 间距；
+         刷新按钮仍是 34×34、行内左右内距仍是 4dp。
+         140dp 时内容宽 = 140 − 6×2（卡片外边距）− 4×2（行内内距）= 120dp，
+         标题 55 + 图标 22 + 间距 4 + 按钮 34 = 115dp，还剩 5dp，标题不会被截断。
+         放不下的最窄屏（120dp）走 values/ 那档：图标收成 0dp。 -->
+    <dimen name="restore_icon_size">18dp</dimen>
+    <dimen name="restore_icon_margin_start">4dp</dimen>
+</resources>

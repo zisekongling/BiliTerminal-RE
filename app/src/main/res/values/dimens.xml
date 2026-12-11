@@ -101,4 +101,19 @@
     <dimen name="dialog_title_padding_top">13dp</dimen>
     <dimen name="dialog_title_padding_h">15dp</dimen>
     <dimen name="dialog_title_padding_bottom">9dp</dimen>
+
+    <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #520：左边回到上一批 + 右边刷新，一行）。
+         基础档按**最窄的屏**给：240×240@320dpi 只有 120dp 宽，扣掉卡片左右外边距 6dp×2
+         与行内左右内距 4dp×2，内容只剩 100dp——「回到上一批」5 个字 @11sp 约 55dp，
+         刷新按钮只能给到 34dp（34×34，图标靠 8dp 内距收成 18dp），所以这一档把左侧
+         历史图标收成 0dp（它只是装饰，没有无障碍语义）。
+         140dp / 160dp 两档见 values-w140dp、values-w160dp。 -->
+    <dimen name="restore_row_padding_h">4dp</dimen>
+    <dimen name="restore_row_padding_v">2dp</dimen>
+    <dimen name="restore_icon_size">0dp</dimen>
+    <dimen name="restore_icon_margin_start">0dp</dimen>
+    <dimen name="restore_refresh_width">34dp</dimen>
+    <dimen name="restore_refresh_height">34dp</dimen>
+    <dimen name="restore_refresh_margin_start">4dp</dimen>
+    <dimen name="restore_refresh_padding">8dp</dimen>
 </resources>

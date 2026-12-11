@@ -1,10 +1,13 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.R
@@ -13,6 +16,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.view.TopRowOffsetPolicy
+import com.google.android.material.color.MaterialColors
 
 class VideoCardAdapter(
     val context: Context,
@@ -72,15 +76,19 @@ class VideoCardAdapter(
     var gridCard: Boolean = false
 
     /**
-     * 顶部那张「回到上一批」卡片（控制台反馈 #311）。
+     * 顶部那张「回到上一批」卡片（控制台反馈 #311；26.12.11 按 #520 改成「左边回到上一批 + 右边刷新」）。
      *
      * 为什么做成适配器里的一种条目、而不是页面布局里加一行：用户选的口径是「列表最上面
      * 插一张卡片」，卡片要跟着列表一起滚走；做成固定行会一直占掉 300×300 上的一整条高度。
      *
      * 这个适配器被十几个列表页共用（排行/热门/搜索/收藏夹/稍后再看……），所以默认是
      * `null`（= 不插这一项），只有推荐页显式调用 [showTopRow] 才出现。
+     *
+     * #520 起卡片只有一行标题（副标题去掉了，卡片更矮），右侧多一枚「刷新」按钮：
+     * [onClick] 是卡片其余区域的点击（「回到上一批」，点一下就换回，不加防误触），
+     * [onRefresh] 是那枚按钮的点击。两者各自独立、互不触发。
      */
-    data class TopRowSpec(val title: String, val subtitle: String, val onClick: () -> Unit)
+    data class TopRowSpec(val title: String, val onClick: () -> Unit, val onRefresh: () -> Unit)
 
     private var topRow: TopRowSpec? = null
 
@@ -311,15 +319,30 @@ class VideoCardAdapter(
         return cards + if (topRow != null) 1 else 0
     }
 
-    /** 顶部「回到上一批」卡片（控制台反馈 #311）。只有一个文本块加两个图标，不需要单独的 ViewHolder 文件。 */
+    /**
+     * 顶部「回到上一批」卡片（控制台反馈 #311；#520 起右侧多一枚「刷新」按钮）。
+     * 只有一个文本加两个图标，不需要单独的 ViewHolder 文件。
+     */
     private class TopRowHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val title: TextView = view.findViewById(R.id.text_restore_title)
-        private val subtitle: TextView = view.findViewById(R.id.text_restore_desc)
+        private val refresh: ImageView = view.findViewById(R.id.btn_restore_refresh)
+
+        init {
+            // 刷新图标按主题前景色着色，走代码而不是布局属性：icon_update 在 API 21+ 的正本
+            // （drawable-v21）用的是 ?android:attr/colorForeground，而 minSdk 19 的兜底份写死成
+            // 暗色前景，亮色主题下会浅色压浅底；这里统一按同一属性重新着色，各版本一致。
+            ImageViewCompat.setImageTintList(
+                refresh,
+                ColorStateList.valueOf(MaterialColors.getColor(refresh, android.R.attr.colorForeground))
+            )
+        }
 
         fun bind(spec: TopRowSpec) {
             title.text = spec.title
-            subtitle.text = spec.subtitle
+            // 两个点击各自独立：按钮是可点的子视图，自己消费触摸事件，不会冒泡到卡片上，
+            // 所以点「刷新」不会顺手把上一批换回来。
             itemView.setOnClickListener { spec.onClick() }
+            refresh.setOnClickListener { spec.onRefresh() }
         }
     }
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  推荐页顶部那张「回到上一批」卡片（控制台反馈 #311）。
+  推荐页顶部那张「回到上一批」卡片（控制台反馈 #311；26.12.11 按 #520 改成「左边回到上一批 + 右边刷新」）。
 
   为什么是一张卡片而不是按钮：用户 2026-11-28 选的口径是「列表最上面插一张卡片」——
   顶栏在 300×300 上只剩「标题 + 时钟」两个位置，塞个文字按钮既挤又要改 6 个页面共用的布局；
@@ -8,6 +8,15 @@
 
   只在 RecommendActivity 里通过 VideoCardAdapter.showTopRow 注入，其它用同一个适配器的页面
   （推荐/排行/热门/搜索/收藏夹/稍后再看……）不设置就完全不出现这一项。
+
+  #520 的口径：卡片宽度不变、高度改低（去掉副标题，只留一行标题）；右侧加一枚「刷新」按钮；
+  卡片其余区域点击仍是「回到上一批」，点一下就换回、不加防误触。两个点击各自独立：
+  按钮是可点的子视图，自己消费触摸事件，不会冒泡到卡片上。
+  刷新走 RecommendActivity.refreshRecommend()，与下拉刷新同一条路径（含转圈状态）。
+
+  尺寸分档在 values / values-w140dp / values-w160dp 的 restore_* 里：「回到上一批」5 个字
+  @11sp 约 55dp，最窄的 120dp 屏（240×240@320dpi）扣掉外边距与内距后内容只剩 100dp，
+  那一档只能放「标题 + 刷新按钮」，左侧历史图标收成 0dp（它只是装饰，没有无障碍语义）。
 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -22,42 +31,41 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/card_padding"
-        android:paddingVertical="8dp">
+        android:paddingHorizontal="@dimen/restore_row_padding_h"
+        android:paddingVertical="@dimen/restore_row_padding_v">
 
         <ImageView
             android:id="@+id/img_restore"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
+            android:layout_width="@dimen/restore_icon_size"
+            android:layout_height="@dimen/restore_icon_size"
+            android:layout_marginStart="@dimen/restore_icon_margin_start"
             android:contentDescription="@null"
             android:importantForAccessibility="no"
             app:srcCompat="@drawable/icon_history" />
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/text_restore_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textSize="@dimen/text_caption" />
 
-            <TextView
-                android:id="@+id/text_restore_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textSize="@dimen/text_caption" />
-
-            <TextView
-                android:id="@+id/text_restore_desc"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:alpha="0.7"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textSize="@dimen/text_caption" />
-        </LinearLayout>
+        <ImageView
+            android:id="@+id/btn_restore_refresh"
+            android:layout_width="@dimen/restore_refresh_width"
+            android:layout_height="@dimen/restore_refresh_height"
+            android:layout_marginStart="@dimen/restore_refresh_margin_start"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/recommend_restore_refresh"
+            android:focusable="true"
+            android:padding="@dimen/restore_refresh_padding"
+            android:scaleType="fitCenter"
+            app:srcCompat="@drawable/icon_update" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
