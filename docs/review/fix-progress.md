@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：
+  - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。
+  - **根因（能读到的三条链）**：① 动态配图容器 `cell_dynamic_image` 在两个卡片布局里是用 `android:layout_height="match_parent"` 的 `<include>` 引入的——它自己的根是 `wrap_content`，被父布局给的测量上限限死，超高的图只能被截掉一段；② 动态首图的 Glide 请求带 `centerCrop()`（覆盖裁剪），而且解码尺寸没按图片比例给；③ 评论区 `imageCard` 与动态 `imageView` 都没显式写 `scaleType`，靠控件默认值——一旦某条链把控件量成非图片比例，`fitXY` 语义下就是压扁。
+  - **改法**：
+    - `util/ImagePreviewPolicy.kt`（新增，纯函数）：`decodeBoxPx(widthPx)`（解码框 = 控件宽 × `MAX_DECODE_ASPECT`=8，`CENTER_INSIDE` 保证等比——超高图只是变糊、比例永远对）、`previewHeightPx(widthPx, w, h)`（= 宽 × 图高/图宽，至少 1px；参数无效返回 0 表示别钉高度）。
+    - `util/ImagePreviewSizing.kt`（新增）：`useOriginalRatio()` 把控件设成 `FIT_CENTER` + `adjustViewBounds`；`applyPreviewHeight()` 在图片到手后按真实比例把**容器**高度钉成具体像素（动态那个容器是 `match_parent` 高度，钉在图片自己身上会被父布局截掉）。
+    - `util/GlideUtil.java`：新增 `previewOptions(view)` 与 `previewWidthPx(view)`——只按控件**宽度**推解码框，不碰控件当前高度（那张图多高不能由上一张图决定）。
+    - `adapter/ReplyAdapter.kt`（评论区首图）与 `adapter/dynamic/DynamicHolder.kt`（动态首图，含转发子动态）：开关开时走上面的原比例路径，并在 `onResourceReady` 里钉高度；关时**原代码原样**（`thumbOptions` / `thumbOptionsCover` + `centerCrop`）。
+    - 布局：`cell_reply_list.xml` 的 `imageCard`、`cell_dynamic_image.xml` 的 `imageView` 补 `android:scaleType="fitCenter"`，把语义写死、不再靠默认值。
+    - 设置：`SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL` + `UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true`；偏好设置「交互优化」段加「图片按原比例预览」；`SettingsIndex` 加可搜索条目；`strings.xml` 两条文案。
+  - **不改的地方**：视频卡（16:9 封面）、头像、专栏 / 笔记正文内嵌图、表情、看图页都未动；点首图仍然进图片查看器看全部图。
+  - **单测**：新增 `ImagePreviewPolicyTest` 6 例（解码框宽/下限/拿不到宽不 override、按比例算高度含 1:20 长图与 16:9 横图、极扁图至少 1px、参数无效不钉高度）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 58s**：420 个套件 / **4457 例 / 0 失败 / 0 错误**（`ImagePreviewPolicyTest` 6 例全绿），两个 flavor 的 debug APK 全部产出。路上踩到两个只跟本机/编译器有关的坑，都记在这里免得下次重踩：① 两个 Holder 里各内联一个 `RequestListener` 匿名对象时，Kotlin **IR lowering 直接 `OutOfMemoryError: Java heap space`**（不是代码错）——把回调抽成 `ImagePreviewSizing.ratioListener()`，同时给 `outputs/gradle-home/gradle.properties` 加 `org.gradle.jvmargs=-Xmx4g` / `kotlin.daemon.jvmargs=-Xmx3g`；② `ImagePreviewPolicy` 是 Kotlin `object`，Java 侧（`GlideUtil`）要调必须加 `@JvmStatic`，否则 `compileDebugJavaWithJavac` 报找不到符号。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EL（EL1–EL5：动态首图、评论首图、超高长图不压扁、回退开关与设置搜索、滚动与点击回归）。
+
 - **26.12.12 看图页长图改成「按宽填满屏宽」，并加设置回退（用户要求，L0 待填）**：
   - **来路**：用户原话「把查看长图的功能修改成缩放时取长图的宽填满屏幕宽度」。追问档位后拍板「改为 1 并在设置里加上回退选项」——长图（分块路径）**打开即按宽填满屏宽、不能再缩回整图**，同时在设置里留一个回到旧样子（整图适配）的开关。第二轮追问「1080×4000 这类没到分块阈值的中等长图要不要一起改」时拍板**一起改**（降判据让它们也走分块）。
   - **旧行为**：`BigImageView.baseScale` 取 `ImageTilePolicy.fitScale`（宽/高比例的较小者），1024×20000 的长图在 400 宽的屏上只有 0.02 倍，打开就是屏幕中间一条细线，要双击两次才看得清内容。

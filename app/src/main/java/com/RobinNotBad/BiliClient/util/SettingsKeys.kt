@@ -304,6 +304,18 @@ object SettingsKeys {
     /** [UI_LONG_IMAGE_WIDTH_FILL] 的默认值。 */
     const val UI_LONG_IMAGE_WIDTH_FILL_DEFAULT = true
 
+    /**
+     * 评论区 / 动态里的首图按原比例预览（26.12.12，默认开）。
+     *
+     * 开：按图片自身宽高比完整显示（不裁剪、不拉伸，超高图就按比例变高）。
+     * 关：回到原来的封面式逻辑——图被父布局的高度上限截成一条横幅、并按覆盖裁剪。
+     * 判据与换算见 `util/ImagePreviewPolicy`；消费方是 `ReplyAdapter` 与 `adapter/dynamic/DynamicHolder`。
+     */
+    const val UI_IMAGE_PREVIEW_ORIGINAL = "ui_image_preview_original"
+
+    /** [UI_IMAGE_PREVIEW_ORIGINAL] 的默认值。 */
+    const val UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true
+
     const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
     const val UI_ROTATORY_RECYCLER = "ui_rotatory_recycler"
     const val UI_ROTATORY_SCROLL = "ui_rotatory_scroll"

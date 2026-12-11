@@ -4144,6 +4144,10 @@
     <string name="setting_long_image_width_fill_name">长图按宽填满屏宽</string>
     <string name="desc_long_image_width_fill">看图时超长图（长截图、漫画长条）一打开就按图片宽度铺满屏幕，直接看内容、上下滑动浏览；关掉则回到先看整张缩略图的旧样子</string>
 
+    <!-- 26.12.12 评论区 / 动态首图按原比例预览（回退开关） -->
+    <string name="setting_image_preview_original_name">图片按原比例预览</string>
+    <string name="desc_image_preview_original">评论区、动态里的首图按图片自身宽高比完整显示（不裁剪、不拉伸，竖图就是竖的）；关掉则回到原来的封面式预览，图会被截成一条横幅</string>
+
     <!-- 26.12.08 低电量提醒 -->
     <string name="setting_battery_low_name">低电量提醒</string>
     <string name="desc_battery_low">电量低于阈值时发一条通知提醒充电；插上电或回到阈值以上后才会再次提醒</string>

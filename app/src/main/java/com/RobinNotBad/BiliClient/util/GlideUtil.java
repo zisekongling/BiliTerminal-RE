@@ -213,6 +213,48 @@ public class GlideUtil {
         return thumbOptions(view, DownsampleStrategy.CENTER_OUTSIDE);
     }
 
+    /**
+     * 评论区 / 动态首图「按原比例预览」的请求参数（26.12.12）。
+     *
+     * <p>与 {@link #thumbOptions(View)} 的区别只有解码框：这里按**控件宽度**给框
+     * （高 = 宽 × {@link ImagePreviewPolicy#MAX_DECODE_ASPECT}），再用 {@code CENTER_INSIDE}
+     * 等比缩进框里——比例永远不动，框只决定解出多少像素。
+     *
+     * <p>为什么不直接 {@code override(控件宽, 控件高)}：这两个控件的布局高度要么是
+     * {@code wrap_content}（还没量出来就是上一张图的高度）、要么被父布局按 `match_parent` 限死，
+     * 拿它当解码高度，等于让「这张图多高」由上一张图决定，正是首图被压扁的那条链。
+     */
+    public static RequestOptions previewOptions(View view) {
+        RequestOptions options = new RequestOptions().downsample(DownsampleStrategy.CENTER_INSIDE);
+        int[] box = ImagePreviewPolicy.decodeBoxPx(previewWidthPx(view));
+        if (box[0] > 0 && box[1] > 0) {
+            options = options.override(box[0], box[1]);
+        }
+        return options;
+    }
+
+    /**
+     * 原比例预览的解码宽度：实测宽 → 布局里的固定宽 → 屏幕宽，最后夹在屏幕宽以内。
+     *
+     * 与 {@link #thumbOptions(View)} 的那套换算不同，这里**只取宽度**：高度交给
+     * {@link ImagePreviewPolicy} 按「宽 × 倍数」推，不碰控件当前高度（原因见 previewOptions）。
+     */
+    private static int previewWidthPx(View view) {
+        if (view == null) return 0;
+        DisplayMetrics metrics = view.getResources().getDisplayMetrics();
+        int width = view.getMeasuredWidth() - view.getPaddingLeft() - view.getPaddingRight();
+        if (width <= 0) {
+            ViewGroup.LayoutParams params = view.getLayoutParams();
+            if (params != null && params.width > 0) {
+                width = params.width;
+            }
+        }
+        if (width <= 0) {
+            width = metrics.widthPixels;
+        }
+        return Math.min(width, metrics.widthPixels);
+    }
+
     private static RequestOptions thumbOptions(View view, DownsampleStrategy strategy) {
         RequestOptions options = new RequestOptions().downsample(strategy);
         int[] size = targetPixels(view);

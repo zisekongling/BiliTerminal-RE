@@ -8,6 +8,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
@@ -37,9 +38,11 @@ import com.RobinNotBad.BiliClient.api.VoteApi
 import com.RobinNotBad.BiliClient.util.EmoteAnimBinder
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.ImagePreviewSizing
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ShareSheet
@@ -916,16 +919,38 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
                         val firstImageUrl = pictureList[0]
                         if (firstImageUrl != lastImageUrl) {
                             lastImageUrl = firstImageUrl
+                            // 26.12.12（用户口径「默认不再强制压扁，而是按原比例预览」）：开时按图片
+                            // 自身宽高比完整显示——等比解码框 + FIT_CENTER + 按真实比例钉容器高度；
+                            // 关掉则走原来的封面参数（cover 采样 + centerCrop，回退开关）。
+                            val originalRatio = SharedPreferencesUtil.getBoolean(
+                                SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL,
+                                SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT
+                            )
+                            if (originalRatio) {
+                                ImagePreviewSizing.useOriginalRatio(imageView)
+                            }
                             // 动态配图：列表封面级尺寸，用 url_hq 且不写死 override，
                             // 否则 400×400 的绝对像素在大屏上被放大发虚
-                            GlideUtil.with(imageView).asDrawable().load(GlideUtil.url_hq(firstImageUrl))
-                                .apply(GlideUtil.thumbOptionsCover(imageView))
+                            val request = GlideUtil.with(imageView).asDrawable()
+                                .load(GlideUtil.url_hq(firstImageUrl))
+                                .apply(
+                                    if (originalRatio) GlideUtil.previewOptions(imageView)
+                                    else GlideUtil.thumbOptionsCover(imageView)
+                                )
                                 .transition(GlideUtil.getTransitionOptions())
                                 .apply(GlideUtil.withPlaceholder(imageView.context, R.mipmap.placeholder))
-                                .centerCrop()
                                 .format(DecodeFormat.PREFER_ARGB_8888)
                                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                                .into(imageView)
+                            if (originalRatio) {
+                                // 高度钉在**容器**上：容器在 cell_dynamic.xml 里是 match_parent 高度，
+                                // 父布局的测量上限会把超高图截掉一段，钉在图片自己身上没用。
+                                request.listener(
+                                    ImagePreviewSizing.ratioListener(cell_dynamic_image)
+                                )
+                            } else {
+                                request.centerCrop()
+                            }
+                            request.into(imageView)
                         }
                         val textView = cell_dynamic_image.findViewById<TextView>(R.id.imageCount)
                         textView.text = UiText.fmt(UiText.of("共%1\$s张图片"), pictureList.size)

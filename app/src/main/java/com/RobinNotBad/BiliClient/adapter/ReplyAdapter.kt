@@ -46,6 +46,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CommentTimeJump
 import com.RobinNotBad.BiliClient.util.CommentTimeStamps
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.ImagePreviewSizing
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.LongPressPrefs
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -480,13 +481,31 @@ class ReplyAdapter(
                 val firstImageUrl = GlideUtil.url(reply.pictureList!![0])
                 if (firstImageUrl != replyHolder.lastImageUrl) {
                     replyHolder.lastImageUrl = firstImageUrl
-                    GlideUtil.with(replyHolder.imageCard).asDrawable().load(firstImageUrl)
-                            .apply(GlideUtil.thumbOptions(replyHolder.imageCard))
+                    // 26.12.12（用户口径「默认不再强制压扁，而是按原比例预览」）：开时按图片自身
+                    // 宽高比完整显示——等比解码框 + FIT_CENTER + 按真实比例钉高度；关掉则走原来的
+                    // 缩略图参数（回退开关，见 SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL）。
+                    val originalRatio = SharedPreferencesUtil.getBoolean(
+                        SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL,
+                        SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT
+                    )
+                    if (originalRatio) {
+                        ImagePreviewSizing.useOriginalRatio(replyHolder.imageCard)
+                    }
+                    val request = GlideUtil.with(replyHolder.imageCard).asDrawable()
+                            .load(firstImageUrl)
+                            .apply(
+                                if (originalRatio) GlideUtil.previewOptions(replyHolder.imageCard)
+                                else GlideUtil.thumbOptions(replyHolder.imageCard)
+                            )
                             .transition(GlideUtil.getTransitionOptions())
                             .apply(GlideUtil.withPlaceholder(replyHolder.imageCard.context, R.mipmap.placeholder))
                             .format(DecodeFormat.PREFER_RGB_565)
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                            .into(replyHolder.imageCard)
+                    if (originalRatio) {
+                        // 位图到手才知道真实比例：按它把控件高度钉死，父布局的测量上限就截不到了
+                        request.listener(ImagePreviewSizing.ratioListener(replyHolder.imageCard))
+                    }
+                    request.into(replyHolder.imageCard)
                 }
 
                 replyHolder.imageCount.text = UiText.fmt(UiText.of("共%1\$s张图片"), reply.pictureList!!.size)

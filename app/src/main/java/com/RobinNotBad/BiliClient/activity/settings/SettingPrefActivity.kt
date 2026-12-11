@@ -129,6 +129,11 @@ class SettingPrefActivity : RefreshListActivity() {
             // 默认值必须与消费方 ImageViewerActivity 读的 SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL_DEFAULT 一致。
             add(SettingSection("switch", getString(R.string.setting_long_image_width_fill_name),
                 SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL, getString(R.string.desc_long_image_width_fill), "true"))
+            // 26.12.12：评论区 / 动态首图默认按图片自身宽高比完整预览（不再被压成横幅）；
+            // 关掉即回到原来的封面式预览。默认值必须与消费方（ReplyAdapter / DynamicHolder 读的
+            // SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT）一致。
+            add(SettingSection("switch", getString(R.string.setting_image_preview_original_name),
+                SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL, getString(R.string.desc_image_preview_original), "true"))
             add(SettingSection("switch", "异步加载布局", SharedPreferencesUtil.ASYNC_INFLATE_ENABLE,
                 getString(R.string.desc_async_inflate_enable), "true"))
             add(SettingSection("switch", "新提示信息显示方式", SharedPreferencesUtil.SNACKBAR_ENABLE,
