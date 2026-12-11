@@ -97,4 +97,14 @@ class AudioFocusPolicyTest {
             )
         )
     }
+
+    @Test
+    fun `回前台自动续播前必须别的应用没在出声且焦点申请成功`() {
+        assertTrue(AudioFocusPolicy.shouldAutoResumeAfterFocusProbe(false, true))
+        // 别的应用正在出声：不续播，也别去抢焦点
+        assertFalse(AudioFocusPolicy.shouldAutoResumeAfterFocusProbe(true, true))
+        // 焦点申请被拒（通话中 / 被长期占用）：不续播
+        assertFalse(AudioFocusPolicy.shouldAutoResumeAfterFocusProbe(false, false))
+        assertFalse(AudioFocusPolicy.shouldAutoResumeAfterFocusProbe(true, false))
+    }
 }

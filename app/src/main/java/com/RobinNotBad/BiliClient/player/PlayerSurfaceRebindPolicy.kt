@@ -34,10 +34,31 @@ enum class ForegroundResumeAction {
      * 点播「只是被退后台/被别的页面盖住而暂停」，回前台自动续播。
      *
      * 判据：onPause 时正在播、被后台策略暂停（[decideOnResume] 的 pausedByBackground），
-     * 且回前台时仍处于暂停态、已就绪、没播完、没报错、不是被音频焦点打断。
+     * 且回前台时仍处于暂停态、已就绪、没播完、没报错，
+     * 期间没有用户/别的应用的主动暂停（autoResumeVetoed），
+     * 此刻也拿得到音频焦点（audioFocusAvailable，续播前实测）。
      * 用户自己按过暂停的不走这一支——那属于「保持暂停 + 补绘一帧」。
      */
     RESUME_VOD
+}
+
+/**
+ * 点播回前台续播后「迟迟没有画面」时出帧看门狗的处置。
+ */
+enum class VodResumeWatchdogAction {
+    /** 播放器卡死在黑屏：重建并从当前位置续播。 */
+    REBUILD,
+
+    /**
+     * 正在缓冲（弱网下正常等数据）：不重建，再等一轮。
+     *
+     * 缓冲中既不出帧也不推进位置是正常的，10 秒就重建会丢掉已缓冲的数据、还绕过既有停滞看门狗的
+     * 重试预算；真卡住时由停滞看门狗（30 秒、带预算与冷却）兜底。
+     */
+    WAIT_BUFFERING,
+
+    /** 已经出过帧或位置在推进：不动，交给既有的停滞看门狗。 */
+    KEEP_PLAYER
 }
 
 /**
@@ -79,10 +100,17 @@ object PlayerSurfaceRebindPolicy {
     /**
      * 点播回前台续播后，等「出帧或位置推进」的上限（毫秒）。
      *
-     * 取 10 秒：续播时播放器本就已 prepared、缓冲也还在，正常情况下一两秒内就该出帧；
-     * 10 秒既短于点播停滞看门狗（30 秒才重建），又不会把弱网下的正常缓冲误判成卡死。
+     * 取 10 秒：续播时播放器本就已 prepared，正常情况下一两秒内就该出帧；
+     * 10 秒短于点播停滞看门狗（30 秒才重建），真卡死时能更早救回来。
+     *
+     * 这条看门狗**不负责判断弱网缓冲**：缓冲中不重建（见 [decideVodResumeWatchdog] 的
+     * `WAIT_BUFFERING`），最多再等 [VOD_RESUME_MAX_BUFFERING_WAITS] 轮就把处置权交给既有停滞
+     * 看门狗（30 秒、带重试预算与冷却），不会因为一次正常缓冲就丢掉已缓冲的数据。
      */
     const val VOD_RESUME_NO_FRAME_TIMEOUT_MS = 10_000L
+
+    /** 缓冲中最多再等几轮（每轮 [VOD_RESUME_NO_FRAME_TIMEOUT_MS]）就收手，交给既有停滞看门狗。 */
+    const val VOD_RESUME_MAX_BUFFERING_WAITS = 1
 
     /**
      * Surface 重建并重新挂回播放器后的动作判定。
@@ -107,10 +135,17 @@ object PlayerSurfaceRebindPolicy {
      * - **直播**：只要退过后台（含 TextureView 未销毁纹理的场景）、丢失 Surface、被后台暂停、
      *   处于缓冲中或上次重连被推迟，一律干净重连最新流；
      * - **点播**：
-     *   - 「退后台时正在播、被后台策略暂停」且回前台仍暂停（不是用户自己按的、也没被音频焦点打断）
-     *     → [ForegroundResumeAction.RESUME_VOD] 自动续播（反馈 #524：切后台再切回来进度条不动、黑屏不播）；
-     *   - 其余暂停态（用户自己按过暂停）保持现状：`TextureView` 退后台默认不销毁 SurfaceTexture，
-     *     回来补绘一帧避免黑帧；`SurfaceView` 交给 Surface 重建回调处理，这里不重复触发。
+     *   - 「退后台时正在播、被后台策略暂停」且回前台仍暂停、期间没有用户/别的应用的主动暂停、
+     *     此刻也拿得到音频焦点 → [ForegroundResumeAction.RESUME_VOD] 自动续播
+     *     （反馈 #524：切后台再切回来进度条不动、黑屏不播）；
+     *   - 其余暂停态（用户自己按过暂停、被别的应用打断、此刻别的应用正在出声）保持现状：
+     *     `TextureView` 退后台默认不销毁 SurfaceTexture，回来补绘一帧避免黑帧；
+     *     `SurfaceView` 交给 Surface 重建回调处理，这里不重复触发。
+     *
+     * @param autoResumeVetoed 退后台期间/之后有用户或别的应用主动暂停过（通知栏/手表媒体卡片暂停、
+     *   播放键与双击、睡眠定时、音量面板、音频焦点丢失、退出收尾）：回前台不得自动续播。
+     * @param audioFocusAvailable 续播前实测的音频焦点结论（别的应用正在出声、或申请被拒时为 false）：
+     *   通话中/别的应用在播时回前台不抢焦点、不出声。
      */
     @JvmStatic
     @JvmOverloads
@@ -128,7 +163,8 @@ object PlayerSurfaceRebindPolicy {
         finishWatching: Boolean = false,
         usesTextureView: Boolean = false,
         vodWentBackgroundWhilePaused: Boolean = false,
-        pausedByAudioFocus: Boolean = false
+        autoResumeVetoed: Boolean = false,
+        audioFocusAvailable: Boolean = true
     ): ForegroundResumeAction {
         if (isAudioOnly || playerError) return ForegroundResumeAction.NONE
         if (isLiveMode) {
@@ -142,8 +178,9 @@ object PlayerSurfaceRebindPolicy {
         }
         if (isPrepared && !finishWatching && !isPlaying) {
             // 只是被退后台/被别的页面盖住而暂停：回前台自动续播。
-            // 被音频焦点打断（来电、别的应用起播）不算——那是用户/别的应用主动打断，不硬续播。
-            if (pausedByBackground && !pausedByAudioFocus) {
+            // 用户自己按过暂停、或被别的应用打断（音频焦点）都不算——那是主动意图，不硬续播；
+            // 此刻别的应用正在出声或拿不到焦点（通话中）同样不续播，别回前台就抢焦点。
+            if (pausedByBackground && !autoResumeVetoed && audioFocusAvailable) {
                 return ForegroundResumeAction.RESUME_VOD
             }
             if (usesTextureView && !surfaceDetached && vodWentBackgroundWhilePaused) {
@@ -154,20 +191,26 @@ object PlayerSurfaceRebindPolicy {
     }
 
     /**
-     * 点播回前台续播后，[VOD_RESUME_NO_FRAME_TIMEOUT_MS] 内仍没有画面时，是否要重建播放器。
+     * 点播回前台续播后，[VOD_RESUME_NO_FRAME_TIMEOUT_MS] 内仍没有画面时看门狗怎么处置。
      *
-     * - Surface 到现在还没挂回来（回前台这么久仍 detached）→ 重建；重建后新实例会等 Surface 再起播；
-     * - 既没有渲染帧、位置也没推进 → 播放器卡死在黑屏，重建并从当前位置续播；
-     * - 已经出过帧、或位置在推进（有声有进度）→ 不动，交给既有的停滞看门狗。
+     * - Surface 到现在还没挂回来（回前台这么久仍 detached）→ [VodResumeWatchdogAction.REBUILD]，
+     *   重建后新实例会等 Surface 再起播；
+     * - 已经出过帧、或位置在推进（有声有进度）→ [VodResumeWatchdogAction.KEEP_PLAYER]；
+     * - 正在缓冲（弱网正常等数据）→ [VodResumeWatchdogAction.WAIT_BUFFERING]，不重建；
+     * - 既没有渲染帧、位置也没推进、也没在缓冲 → [VodResumeWatchdogAction.REBUILD]，
+     *   播放器卡死在黑屏，重建并从当前位置续播。
      */
     @JvmStatic
-    fun shouldRebuildAfterForegroundResume(
+    fun decideVodResumeWatchdog(
         surfaceDetached: Boolean,
         frameRendered: Boolean,
-        positionAdvanced: Boolean
-    ): Boolean {
-        if (surfaceDetached) return true
-        return !frameRendered && !positionAdvanced
+        positionAdvanced: Boolean,
+        isBuffering: Boolean
+    ): VodResumeWatchdogAction {
+        if (surfaceDetached) return VodResumeWatchdogAction.REBUILD
+        if (frameRendered || positionAdvanced) return VodResumeWatchdogAction.KEEP_PLAYER
+        if (isBuffering) return VodResumeWatchdogAction.WAIT_BUFFERING
+        return VodResumeWatchdogAction.REBUILD
     }
 
     /**

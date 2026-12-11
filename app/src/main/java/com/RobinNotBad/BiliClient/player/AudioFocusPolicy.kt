@@ -94,4 +94,19 @@ object AudioFocusPolicy {
      */
     @JvmStatic
     fun shouldPauseOnNoisy(isPlaying: Boolean): Boolean = isPlaying
+
+    /**
+     * 回前台自动续播前的音频焦点探测结论（反馈 #524）。
+     *
+     * `onPause` 走的是「放弃焦点」的路，listener 早被注销，退后台期间别的应用抢焦点时本应用
+     * 收不到任何回调；所以「此刻能不能出声」只能在回前台、真正续播之前实测一次：
+     * - [otherAudioActive] 别的应用正在出声（`AudioManager.isMusicActive`；此刻本应用是暂停态，
+     *   有声音就不是自己的）→ 不续播，也不去申请焦点；
+     * - [focusGranted] 这次焦点申请被拒（通话中、别的应用长期占用）→ 不续播，保持暂停。
+     *
+     * 两者都通过才自动续播，避免回前台就抢焦点 / 通话中出声。
+     */
+    @JvmStatic
+    fun shouldAutoResumeAfterFocusProbe(otherAudioActive: Boolean, focusGranted: Boolean): Boolean =
+        !otherAudioActive && focusGranted
 }

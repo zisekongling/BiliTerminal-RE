@@ -360,7 +360,7 @@ class PlayerSurfaceRebindPolicyTest {
     @Test
     fun resume_vodPausedByBackground_returnsResumeVod() {
         // 默认 SurfaceView（API 26 起默认）：退后台时正在播、被后台策略暂停 → 回前台续播。
-        // 这里不传 pausedByAudioFocus，顺带验证新参数默认 false 不影响续播。
+        // 这里不传 autoResumeVetoed / audioFocusAvailable，顺带验证默认值（false / true）不拦续播。
         assertEquals(
             ForegroundResumeAction.RESUME_VOD,
             PlayerSurfaceRebindPolicy.decideOnResume(
@@ -394,7 +394,7 @@ class PlayerSurfaceRebindPolicyTest {
                 finishWatching = false,
                 usesTextureView = true,
                 vodWentBackgroundWhilePaused = false,
-                pausedByAudioFocus = false
+                autoResumeVetoed = false
             )
         )
         // onResume 时 Surface 还没挂回来（回前台顺序是 onResume → surfaceCreated）也照样续播，
@@ -458,8 +458,8 @@ class PlayerSurfaceRebindPolicyTest {
     }
 
     @Test
-    fun resume_vodPausedByAudioFocus_doesNotForceResume() {
-        // 退后台期间被音频焦点打断（来电、别的应用起播）：不硬续播，SurfaceView 保持暂停
+    fun resume_vodAutoResumeVetoed_doesNotForceResume() {
+        // 退后台期间用户/别的应用主动暂停过（通知栏暂停、来电、别的应用起播）：不硬续播，SurfaceView 保持暂停
         assertEquals(
             ForegroundResumeAction.NONE,
             PlayerSurfaceRebindPolicy.decideOnResume(
@@ -474,7 +474,7 @@ class PlayerSurfaceRebindPolicyTest {
                 liveReconnectDeferred = false,
                 isPlaying = false,
                 finishWatching = false,
-                pausedByAudioFocus = true
+                autoResumeVetoed = true
             )
         )
         // 焦点打断 + TextureView 退后台：退回既有的补绘一帧
@@ -494,7 +494,67 @@ class PlayerSurfaceRebindPolicyTest {
                 finishWatching = false,
                 usesTextureView = true,
                 vodWentBackgroundWhilePaused = true,
-                pausedByAudioFocus = true
+                autoResumeVetoed = true
+            )
+        )
+    }
+
+    @Test
+    fun resume_vodAudioFocusUnavailable_doesNotForceResume() {
+        // 续播前实测焦点：别的应用正在出声 / 通话中申请被拒 → 不硬续播、不抢焦点，SurfaceView 保持暂停
+        assertEquals(
+            ForegroundResumeAction.NONE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = true,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                audioFocusAvailable = false
+            )
+        )
+        // 拿不到焦点 + TextureView 退后台：退回既有的补绘一帧
+        assertEquals(
+            ForegroundResumeAction.REPAINT_PAUSED,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = false,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = false,
+                surfaceDetached = false,
+                pausedByBackground = true,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                usesTextureView = true,
+                vodWentBackgroundWhilePaused = true,
+                audioFocusAvailable = false
+            )
+        )
+        // 拿不到焦点不影响直播重连（直播路径不看这个参数）
+        assertEquals(
+            ForegroundResumeAction.RECONNECT_LIVE,
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = true,
+                isLiveMode = true,
+                isAudioOnly = false,
+                playerError = false,
+                liveWentBackground = true,
+                surfaceDetached = false,
+                pausedByBackground = true,
+                isBuffering = false,
+                liveReconnectDeferred = false,
+                isPlaying = false,
+                finishWatching = false,
+                audioFocusAvailable = false
             )
         )
     }
@@ -612,25 +672,89 @@ class PlayerSurfaceRebindPolicyTest {
         )
     }
 
-    // --- shouldRebuildAfterForegroundResume ---
+    // --- decideVodResumeWatchdog ---
 
     @Test
-    fun shouldRebuildAfterForegroundResume_surfaceStillDetached_rebuilds() {
-        assertTrue(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(true, false, false))
-        // Surface 没挂回来就算出过帧也要重建（新实例会等 Surface 再起播）
-        assertTrue(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(true, true, true))
+    fun vodResumeWatchdog_surfaceStillDetached_rebuilds() {
+        assertEquals(
+            VodResumeWatchdogAction.REBUILD,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = true,
+                frameRendered = false,
+                positionAdvanced = false,
+                isBuffering = false
+            )
+        )
+        // Surface 没挂回来就算出过帧、正在缓冲也要重建（新实例会等 Surface 再起播）
+        assertEquals(
+            VodResumeWatchdogAction.REBUILD,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = true,
+                frameRendered = true,
+                positionAdvanced = true,
+                isBuffering = true
+            )
+        )
     }
 
     @Test
-    fun shouldRebuildAfterForegroundResume_noFrameNoAdvance_rebuilds() {
-        assertTrue(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(false, false, false))
+    fun vodResumeWatchdog_noFrameNoAdvance_rebuilds() {
+        assertEquals(
+            VodResumeWatchdogAction.REBUILD,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = false,
+                frameRendered = false,
+                positionAdvanced = false,
+                isBuffering = false
+            )
+        )
     }
 
     @Test
-    fun shouldRebuildAfterForegroundResume_frameOrAdvance_keepsPlayer() {
-        assertFalse(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(false, true, false))
-        assertFalse(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(false, false, true))
-        assertFalse(PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(false, true, true))
+    fun vodResumeWatchdog_buffering_waitsInsteadOfRebuilding() {
+        // 弱网下重新缓冲：既不出帧也不推进位置是正常的，重建会丢掉已缓冲的数据、
+        // 还绕过既有停滞看门狗的重试预算 → 不重建，再等一轮
+        assertEquals(
+            VodResumeWatchdogAction.WAIT_BUFFERING,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = false,
+                frameRendered = false,
+                positionAdvanced = false,
+                isBuffering = true
+            )
+        )
+    }
+
+    @Test
+    fun vodResumeWatchdog_frameOrAdvance_keepsPlayer() {
+        assertEquals(
+            VodResumeWatchdogAction.KEEP_PLAYER,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = false,
+                frameRendered = true,
+                positionAdvanced = false,
+                isBuffering = false
+            )
+        )
+        assertEquals(
+            VodResumeWatchdogAction.KEEP_PLAYER,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = false,
+                frameRendered = false,
+                positionAdvanced = true,
+                isBuffering = false
+            )
+        )
+        // 缓冲中但已经出过帧：同样不动
+        assertEquals(
+            VodResumeWatchdogAction.KEEP_PLAYER,
+            PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
+                surfaceDetached = false,
+                frameRendered = true,
+                positionAdvanced = true,
+                isBuffering = true
+            )
+        )
     }
 
     @Test

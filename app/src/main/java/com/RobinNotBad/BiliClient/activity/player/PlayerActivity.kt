@@ -140,6 +140,7 @@ import com.RobinNotBad.BiliClient.player.ForegroundResumeAction
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
+import com.RobinNotBad.BiliClient.player.VodResumeWatchdogAction
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
@@ -557,8 +558,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var liveUrlRefreshedInCycle: Boolean = false
 
     // ---- 点播回前台续播（反馈 #524）----
-    /** 退后台期间/之后被音频焦点打断过：回前台不硬续播，交给用户决定。 */
-    private var interruptedByAudioFocus: Boolean = false
+    /**
+     * 「用户或别的应用主动暂停过」：回前台不得自动续播。
+     *
+     * 覆盖通知栏/手表媒体卡片暂停、播放键与双击、睡眠定时、音量面板、音频焦点丢失、退出收尾；
+     * 只有 onPause 的后台策略暂停不算（那条路给 [playerPause] 传 byBackgroundPolicy = true）。
+     * 回前台决策后与 [playerResume] 里清掉。
+     */
+    private var autoResumeVetoed: Boolean = false
     /** 回前台续播后的「出帧看门狗」：迟迟没有画面就按既有手段重建播放器，别停在黑屏。 */
     private var vodResumeWatchdog: Runnable? = null
     private var vodResumeWatchdogGeneration: Int = 0
@@ -5824,7 +5831,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 既没出帧也没位置推进（或 Surface 一直没挂回来），就按既有手段 [retryAfterPlayerError] 重建播放器，
      * 重建后由 onPrepared 从当前位置续播——不另起一套平行恢复机制。
      *
-     * 判据在 [PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume]（纯函数、有单测），
+     * 缓冲中（弱网正常等数据）不重建：最多再等 [PlayerSurfaceRebindPolicy.VOD_RESUME_MAX_BUFFERING_WAITS]
+     * 轮，之后收手交给既有停滞看门狗（30 秒、带重试预算与冷却），别因为一次正常缓冲就丢掉已缓冲的数据。
+     *
+     * 判据在 [PlayerSurfaceRebindPolicy.decideVodResumeWatchdog]（纯函数、有单测），
      * 这里只负责记录状态与接线。
      */
     private fun armVodResumeWatchdog() {
@@ -5833,32 +5843,48 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val gen = ++vodResumeWatchdogGeneration
         vodResumeFrameRendered = false
         vodResumeStartPosMs = video_now
-        val watchdog = Runnable {
-            vodResumeWatchdog = null
-            if (gen != vodResumeWatchdogGeneration) return@Runnable
-            if (destroyed || isFinishing()) return@Runnable
-            if (isLiveMode || isAudioOnlyMode || isLocalAudioFile) return@Runnable
-            // 期间用户已暂停 / 换片 / 出错 / 播完：各有各的收尾，不该由这条看门狗再重建一次
-            if (!isPrepared || !isPlaying || playerError || finishWatching) return@Runnable
-            val positionAdvanced = video_now != vodResumeStartPosMs
-            if (!PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(
+        var bufferingWaits = 0
+        val watchdog = object : Runnable {
+            override fun run() {
+                vodResumeWatchdog = null
+                if (gen != vodResumeWatchdogGeneration) return
+                if (destroyed || isFinishing()) return
+                if (isLiveMode || isAudioOnlyMode || isLocalAudioFile) return
+                // 期间用户已暂停 / 换片 / 出错 / 播完：各有各的收尾，不该由这条看门狗再重建一次
+                if (!isPrepared || !isPlaying || playerError || finishWatching) return
+                val positionAdvanced = video_now != vodResumeStartPosMs
+                when (PlayerSurfaceRebindPolicy.decideVodResumeWatchdog(
                     surfaceDetached = surfaceDetached,
                     frameRendered = vodResumeFrameRendered,
-                    positionAdvanced = positionAdvanced
-                )
-            ) {
-                Logu.d(
-                    "surface",
-                    "回前台续播已出帧或位置在推进，无需重建 rendered=$vodResumeFrameRendered advanced=$positionAdvanced"
-                )
-                return@Runnable
+                    positionAdvanced = positionAdvanced,
+                    isBuffering = isBuffering
+                )) {
+                    VodResumeWatchdogAction.KEEP_PLAYER -> {
+                        Logu.d(
+                            "surface",
+                            "回前台续播已出帧或位置在推进，无需重建 rendered=$vodResumeFrameRendered advanced=$positionAdvanced"
+                        )
+                    }
+                    VodResumeWatchdogAction.WAIT_BUFFERING -> {
+                        if (bufferingWaits < PlayerSurfaceRebindPolicy.VOD_RESUME_MAX_BUFFERING_WAITS) {
+                            bufferingWaits++
+                            vodResumeWatchdog = this
+                            mainHandler?.postDelayed(this, PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS)
+                            Logu.d("surface", "回前台续播仍在缓冲，不重建，再等一轮（第 $bufferingWaits 轮）")
+                        } else {
+                            Logu.d("surface", "回前台续播仍在缓冲，收手交给既有停滞看门狗（30 秒、带重试预算）")
+                        }
+                    }
+                    VodResumeWatchdogAction.REBUILD -> {
+                        Logu.w(
+                            "surface",
+                            "回前台续播" + PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS +
+                                "ms仍无画面，重建播放器 detached=$surfaceDetached rendered=$vodResumeFrameRendered pos=$video_now"
+                        )
+                        retryAfterPlayerError()
+                    }
+                }
             }
-            Logu.w(
-                "surface",
-                "回前台续播" + PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS +
-                    "ms仍无画面，重建播放器 detached=$surfaceDetached rendered=$vodResumeFrameRendered pos=$video_now"
-            )
-            retryAfterPlayerError()
         }
         vodResumeWatchdog = watchdog
         mainHandler?.postDelayed(watchdog, PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS)
@@ -6065,6 +6091,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         liveReconnectDeferred = false
         cancelPausedSurfaceRepaint(restoreVolume = false)
         cancelLivePrepareWatchdog()
+        // 重建期间这条看门狗没有意义：它自己触发的重建更要撤掉，免得对着新实例再判一次
+        cancelVodResumeWatchdog()
         CenterThreadPool.run {
             // 与 toggleAudioOnlyMode 一致：重建用的续播位置由调用方给定（点播默认取主线程维护的 video_now），
             // 不在这里调 ijkPlayer.currentPosition（后台线程碰 jni 且此刻播放器正要被释放）。
@@ -6183,6 +6211,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             runOnUiThread {
                 cancelPausedSurfaceRepaint(restoreVolume = false)
                 cancelLivePrepareWatchdog()
+                cancelVodResumeWatchdog()
                 if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
                 isPlaying = false
                 isBuffering = false
@@ -6370,6 +6399,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun playUrlOnUi(url: String, playerData: PlayerData?, note: String) {
         playerError = false
+        // 换线/重新取流会把播放器整个换掉，回前台续播的出帧看门狗对着新实例没有意义
+        cancelVodResumeWatchdog()
         // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
         val currentPosition = video_now.toLong()
 
@@ -7327,11 +7358,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 输入法语音输入）只是「短暂借用」，一旦放弃焦点，listener 就被注销，对方的 `GAIN`
      * 再也送不到本应用——表现就是暂停后永远不会自己恢复（反馈 #411）。
      * 用户主动暂停、长期占用 `LOSS`、切后台暂停仍然会放弃焦点。
+     *
+     * [byBackgroundPolicy] 只有 onPause 的后台策略暂停传 true（那条路回前台要自动续播）；
+     * 其余入口（通知栏/手表媒体卡片、播放键与双击、睡眠定时、音量面板、音频焦点丢失、退出收尾）
+     * 一律否决「回前台自动续播」——那是用户或别的应用的主动意图（反馈 #524 返工）。
      */
-    private fun playerPause(abandonFocus: Boolean = true) {
+    private fun playerPause(abandonFocus: Boolean = true, byBackgroundPolicy: Boolean = false) {
         cancelPausedSurfaceRepaint(restoreVolume = true)
         // 已经暂停，回前台续播的出帧看门狗没有意义（重挂 Surface 时会另走暂停态重绘）
         cancelVodResumeWatchdog()
+        if (!byBackgroundPolicy) autoResumeVetoed = true
         if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
         isPlaying = false
         isBuffering = false
@@ -7372,8 +7408,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         requestAudioFocusForPlayback()
         // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
         resumeOnFocusGain = false
-        // 已经在播了，「被焦点打断」也就翻篇了：下一次退后台/回前台按正常判据走
-        interruptedByAudioFocus = false
+        // 已经在播了，「用户/别的应用主动暂停过」也就翻篇了：下一次退后台/回前台按正常判据走
+        autoResumeVetoed = false
         isPlaying = true
         syncKeepScreenOn()
         ensureProgressLoopRunning()
@@ -7400,10 +7436,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      *
      * 复用 [audioManager]（findview 里已取好的系统服务），走 API 8 就有的
      * `requestAudioFocus(listener, stream, gain)`；minSdk 19 不用 API 26 的 AudioFocusRequest。
+     *
+     * @return 此刻是否持有焦点（页面已销毁 / 没有 AudioManager / 被拒 / 抛异常都是 false）。
+     *   播放路径不看返回值（被拒也照常播），只有 [probeAudioFocusForAutoResume] 拿它当续播门槛。
      */
-    private fun requestAudioFocusForPlayback() {
-        if (hasAudioFocus || destroyed) return
-        val manager = audioManager ?: return
+    private fun requestAudioFocusForPlayback(): Boolean {
+        if (destroyed) return false
+        if (hasAudioFocus) return true
+        val manager = audioManager ?: return false
         try {
             val listener = audioFocusListener ?: AudioManager.OnAudioFocusChangeListener { change ->
                 handleAudioFocusChange(change)
@@ -7413,11 +7453,44 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             )
             hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             if (!hasAudioFocus) Logu.w("音频焦点", "申请被拒绝：$result")
+            return hasAudioFocus
         } catch (e: Exception) {
             // 个别 ROM 的 AudioManager 会抛 SecurityException / IllegalStateException。
             // 焦点失败只影响「别的应用出声时是否自动暂停」，绝不能因此不播。
             Logu.w("音频焦点", "申请异常：${e.message}")
+            return false
         }
+    }
+
+    /**
+     * 回前台自动续播前真探一次音频焦点（反馈 #524 返工）。
+     *
+     * onPause 走的是「放弃焦点」的路，listener 早被注销，退后台期间别的应用抢焦点本应用收不到回调；
+     * 所以不能只靠回调标记判断「此刻能不能播」，必须在续播前实测（判据见
+     * [AudioFocusPolicy.shouldAutoResumeAfterFocusProbe]）：
+     * 1. 别的应用正在出声（`AudioManager.isMusicActive`；此刻本应用是暂停态，有声音就不是自己的）
+     *    → 不续播，也不去申请焦点；
+     * 2. 真申请一次焦点，被拒（通话中、别的应用长期占用）→ 不续播，保持暂停。
+     *
+     * 返回 true 时焦点已经到手，[playerResume] 里的重复申请会直接短路。
+     */
+    @Suppress("DEPRECATION")
+    private fun probeAudioFocusForAutoResume(): Boolean {
+        if (destroyed) return false
+        val manager = audioManager ?: return false
+        val otherAudioActive = try {
+            manager.isMusicActive
+        } catch (e: Exception) {
+            Logu.w("音频焦点", "读取 isMusicActive 异常：${e.message}")
+            false
+        }
+        if (otherAudioActive) {
+            Logu.d("音频焦点", "别的应用正在出声，回前台不自动续播")
+            return false
+        }
+        val granted = requestAudioFocusForPlayback()
+        if (!granted) Logu.d("音频焦点", "焦点申请被拒（通话中或被别的应用占用），回前台不自动续播")
+        return AudioFocusPolicy.shouldAutoResumeAfterFocusProbe(otherAudioActive, granted)
     }
 
     /**
@@ -7446,9 +7519,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             return
         }
         if (!AudioFocusPolicy.shouldPause(change)) return
-        // 记下「被焦点打断过」：此刻若正好在后台（退后台时正在播、被后台策略暂停），
-        // 回前台时不能因为 pausedByBackground 就硬续播——那是别的应用/来电主动打断（反馈 #524）。
-        interruptedByAudioFocus = true
+        // 记下「被焦点打断过」：回前台时不能因为 pausedByBackground 就硬续播——那是别的应用/来电
+        // 主动打断（反馈 #524）。与通知栏暂停共用 autoResumeVetoed 这一套标记，不另留第二份；
+        // 这里不依赖 isPlaying，暂停态收到 LOSS 同样否决（下面 playerPause() 里还会再置一次）。
+        autoResumeVetoed = true
         val transient = AudioFocusPolicy.shouldResumeOnGain(change)
         audioDiagLog(if (transient) "focus-loss-transient" else "focus-loss")
         if (transient) {
@@ -7710,7 +7784,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         )) {
             PlaybackNotificationPolicy.BackgroundAction.PAUSE -> {
                 pausedByBackground = wasPlayingBeforePause
-                playerPause()
+                // 后台策略暂停：回前台要自动续播，不能被 playerPause 里的否决标记拦掉
+                playerPause(byBackgroundPolicy = true)
             }
             PlaybackNotificationPolicy.BackgroundAction.KEEP_ALIVE -> {
                 pausedByBackground = false
@@ -7777,27 +7852,36 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 设置页里改完「纹理线性过滤」返回播放页立即生效（4.x 的最近邻偏置）
         applyTextureFilterBias()
         // 直播或 TextureView 暂停态从后台回到前台：由 PlayerSurfaceRebindPolicy 统一决策
-        val resumeAction = PlayerSurfaceRebindPolicy.decideOnResume(
-            isPrepared = isPrepared,
-            isLiveMode = isLiveMode,
-            isAudioOnly = isAudioOnlyMode || isLocalAudioFile,
-            playerError = playerError,
-            liveWentBackground = liveWentBackground,
-            surfaceDetached = surfaceDetached,
-            pausedByBackground = pausedByBackground,
-            isBuffering = isBuffering,
-            liveReconnectDeferred = liveReconnectDeferred,
-            isPlaying = isPlaying,
-            finishWatching = finishWatching,
-            usesTextureView = usesTextureView(),
-            vodWentBackgroundWhilePaused = vodWentBackgroundWhilePaused,
-            pausedByAudioFocus = interruptedByAudioFocus
-        )
+        val decideResume = { audioFocusAvailable: Boolean ->
+            PlayerSurfaceRebindPolicy.decideOnResume(
+                isPrepared = isPrepared,
+                isLiveMode = isLiveMode,
+                isAudioOnly = isAudioOnlyMode || isLocalAudioFile,
+                playerError = playerError,
+                liveWentBackground = liveWentBackground,
+                surfaceDetached = surfaceDetached,
+                pausedByBackground = pausedByBackground,
+                isBuffering = isBuffering,
+                liveReconnectDeferred = liveReconnectDeferred,
+                isPlaying = isPlaying,
+                finishWatching = finishWatching,
+                usesTextureView = usesTextureView(),
+                vodWentBackgroundWhilePaused = vodWentBackgroundWhilePaused,
+                autoResumeVetoed = autoResumeVetoed,
+                audioFocusAvailable = audioFocusAvailable
+            )
+        }
+        var resumeAction = decideResume(true)
+        if (resumeAction == ForegroundResumeAction.RESUME_VOD && !probeAudioFocusForAutoResume()) {
+            // 此刻别的应用正在出声、或通话中拿不到焦点：不硬续播、保持暂停，
+            // 退回去走「用户暂停」那套（TextureView 补绘一帧，SurfaceView 等 Surface 回调）（反馈 #524 返工）
+            resumeAction = decideResume(false)
+        }
         liveWentBackground = false
         pausedByBackground = false
         liveReconnectDeferred = false
         vodWentBackgroundWhilePaused = false
-        interruptedByAudioFocus = false
+        autoResumeVetoed = false
         Logu.d(
             "surface",
             "onResume action=$resumeAction live=$isLiveMode prepared=$isPrepared playing=$isPlaying detached=$surfaceDetached buffering=$isBuffering"
@@ -8122,6 +8206,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             override fun onPause() {
                 super.onPause()
                 runOnUiThread {
+                    // 通知栏 / 手表媒体卡片按暂停：即使此刻已经被后台策略暂停，也是一次明确的「别播」，
+                    // 回前台不许自动续播——所以否决标记必须放在 if (isPlaying) 之外（反馈 #524 返工）
+                    autoResumeVetoed = true
                     if (isPlaying) {
                         playerPause()
                         updateMediaSessionPlaybackState()
