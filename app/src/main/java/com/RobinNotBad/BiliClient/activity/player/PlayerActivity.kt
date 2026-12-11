@@ -3775,7 +3775,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 1)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 4)
-        ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1)
+        // 起播时机由本类自己控：onPrepared 里 `if (isPlaying) ijkPlayer!!.start()`，续播走 playerResume()。
+        // 开着自动起播（1）时 prepare 一完成原生层就开播，会绕过「未连耳机外放提醒」（反馈 #501）的拦截——
+        // 弹窗还挂着、视频已经在放了。短视频 / IjkPlayerBridge / VideoPlayerCore 本来就设 0。
+        ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 100)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", 1)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "dns_cache_clear", 1)
@@ -5726,6 +5729,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * （或兜底延时）后立即 `pause()` 并还原增益，整个过程 `isPlaying` 保持 `false`。
      */
     private fun repaintPausedSurfaceFrame(player: IjkMediaPlayer, reason: String = "Surface重建") {
+        // 外放提醒弹窗挂起期间（反馈 #501）：别为了补一帧把视频放起来。
+        if (awaitingSpeakerConfirm) return
         cancelPausedSurfaceRepaint(restoreVolume = false)
         val gen = ++pausedSurfaceRepaintGeneration
         pausedSurfaceRepainting = true
@@ -6526,7 +6531,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val player = audioPlayer ?: return
         val action = AudioSeekVolumePolicy.actionFor(
             silent = isAudiblySilent(),
-            playbackWanted = isPlaying && isPrepared,
+            // 外放提醒弹窗挂起期间（反馈 #501）外挂音轨同样不许起播。
+            playbackWanted = isPlaying && isPrepared && !awaitingSpeakerConfirm,
             audioRunning = externalAudioRunning
         )
         when (action) {
@@ -7250,6 +7256,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun playerResume() {
+        // 外放提醒弹窗挂起期间（反馈 #501）：用户还没选，焦点恢复 / 回前台 / 媒体卡片按播放
+        // 都不能把视频偷偷放起来。弹窗三选一里会先清掉标记再调本函数。
+        if (awaitingSpeakerConfirm) {
+            Logu.d("外放提醒", "弹窗待确认，忽略续播")
+            return
+        }
         cancelPausedSurfaceRepaint(restoreVolume = true)
         // 恢复播放前重新申请焦点（暂停时已放弃）；被拒绝也照常播，
         // 焦点只决定「别人出声时我们让不让路」，不该成为播放的前置条件。
@@ -12884,7 +12896,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     private fun resumePlaybackIfPaused() {
         runOnUiThread {
-            if (currentQuestion != null && currentQuestion!!.pauseVideo == 1 && !isPlaying) {
+            if (currentQuestion != null && currentQuestion!!.pauseVideo == 1 && !isPlaying && !awaitingSpeakerConfirm) {
                 ijkPlayer!!.start()
                 isPlaying = true
                 btn_control.setImageResource(R.drawable.btn_player_pause)
@@ -13008,10 +13020,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             silentStart = silentStart
         )
         speakerWarnChecked = true
-        awaitingSpeakerConfirm = needSpeakerWarn
+        // 弹窗还挂着（用户没选）时又走了一遍 prepare（直播回前台重连、后台自动切纯音频等）：
+        // 不能因为「已经提醒过」就放行起播，否则弹窗期间照样出声。
+        val holdStart = needSpeakerWarn || awaitingSpeakerConfirm
+        awaitingSpeakerConfirm = holdStart
 
         // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）；待外放确认时暂不申请。
-        if (!needSpeakerWarn) requestAudioFocusForPlayback()
+        if (!holdStart) requestAudioFocusForPlayback()
 
         // 静音起播只说一次：否则用户只会以为播放器坏了。
         showSilentStartHintIfNeeded()
@@ -13022,7 +13037,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 不能裸调 `mDanmakuView.start()`——DFM 的 START 会把时间轴锚到 0，
         // 续播/直播已经跑了一段时再 start 会让弹幕跳回开头闪一下。
         // 直播不绑媒体时钟，从头开始是正确的。待外放确认时延后到用户点播放再起。
-        if (!needSpeakerWarn && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
+        if (!holdStart && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
         // 26.11.06 起「弹幕按钮显不显示」由布局决定，这里只负责图标与点击
         // 数量保护抑制了自动加载时，按钮默认是「关」；点它 = 手动强制加载（见 onClick）。
         val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true
@@ -13168,7 +13183,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         hideBufferingOverlay(resumeDanmaku = false)
 
         isBuffering = false
-        isPlaying = !needSpeakerWarn
+        isPlaying = !holdStart
         syncKeepScreenOn()
 
         btn_control.setImageResource(if (isPlaying) R.drawable.btn_player_pause else R.drawable.btn_player_play)

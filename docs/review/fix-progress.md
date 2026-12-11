@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 未连耳机外放提醒弹窗弹出时视频仍在播放（反馈 #501 的缺陷，L0 已验）**：
+  - **现象**：打开「未连耳机外放提醒」后进入长视频 / 直播页，外放提醒弹窗已经弹出，视频却照常在播。
+  - **根因**：`activity/player/PlayerActivity.kt` 的 `setDisplay()` 里设了 `ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1)`——IJK 在 prepare 完成时由原生层直接开播，绕过 `onPrepared` 末尾 `if (isPlaying) ijkPlayer!!.start()` 这道拦截；`awaitingSpeakerConfirm` 标记原来只写不读，任何续播口都没被它拦住。仓库其余播放器一律设 0（`ShortVideoPlayerActivity` / `IjkPlayerBridge` / `VideoPlayerCore` / `IjkAudioOptions`），短视频页核实无此问题。
+  - **改法**（只动 `PlayerActivity.kt`）：
+    - `start-on-prepared` 1 → 0：起播时机完全由 `onPrepared` 末尾的 `start()` 与 `playerResume()` 控制。
+    - `onPrepared`：`val holdStart = needSpeakerWarn || awaitingSpeakerConfirm`，`awaitingSpeakerConfirm = holdStart`；申请音频焦点、起弹幕、`isPlaying` 统一改按 `holdStart` 判——弹窗还挂着时又走一遍 prepare（直播回前台重连、后台自动切纯音频等）也不放行起播。
+    - 续播口全部加门禁：`playerResume()`（记一条 `外放提醒` 日志）与 `repaintPausedSurfaceFrame()` 开头 `if (awaitingSpeakerConfirm) return`；`resumePlaybackIfPaused()` 与 `syncExternalAudioPlayback()` 的起播条件加 `&& !awaitingSpeakerConfirm`。
+  - **不改的地方**：弹窗三选一行为不变（「静音播放」/「继续播放」清掉标记后起播，「取消」`finish()`）；`SpeakerWarnPolicy` 判据与单测、`ShortVideoPlayerActivity`、文案一行未动。`start-on-prepared` 改 0 不影响别的场景：凡是原来靠原生自动起播的路径，`onPrepared` 末尾本来就还会 `if (isPlaying) start()` 一次。
+  - **L0**：已验（在隔离工作树 `outputs/worktrees/wt-speaker`，HEAD `6f4a7ea1` + 本次 9 处改动上跑）：`:app:assembleDebug` 两个 flavor 均通过，`:app:testStandardDebugUnitTest` 4338 例全绿。主工作区当时有另一轮未提交改动，未在主树复跑。（验证时该工作树的 `kotlin.daemon.jvmargs` 调到 `-Xmx3072m`：与另一条构建共用 2 G 守护进程会 `OutOfMemoryError: Java heap space`。）
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §CN 的 CN4——弹窗挂起期间画面 / 声音 / 进度条是否真的停住，只能真机看；**没有上真机，不能说「已修好」**。
 - **26.12.11 视频详情页自动跳番剧详情：加开关（默认开）+ 详情页「所属番剧」入口（控制台反馈 #515，L0 已验）**：
   - **现象**：用户原话「我在B站观看视频时 有些视频点进去会自动关联/跳转到所属的番剧详情页 这就导致我不能单独看一个视频的数据 比如评论等 终端貌似也会自动跳转（或者说有什么关闭该功能的按钮） 希望您可以做一个控制是否跳转的开关」。案例 BV16ZCYz9EMQ（开心锤锤系列）。
   - **根因**：不是 bug，是既有行为，用户要的是开关。`api/VideoInfoApi.java:253-254` 解析 `redirect_url`（带 `bangumi` 的）时把 ep id 写进 `VideoInfo.epid`；不是番剧时在同文件 `:255` 的 `else` 与 `:258` 的 `catch` 里写 `-1`。`activity/video/info/VideoInfoFragment.kt` 详情页加载完后看到 `epid != -1L` 就直接 `enterVideoDetailPage(context, BangumiApi.getMdidFromEpid(epid), null, "media")` 并 `finish()` 自己（HEAD `a2d26231` 的 `:608-617`），用户因此看不到这个视频自己的详情页（评论、数据）。全仓只有这一处「视频 → 番剧详情」的自动跳转：`GetIntentActivity` / `ExternalVideoActivity` / `DeepLinkDispatcher` 都不按 `VideoInfo.epid` 自动跳。
