@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 去掉「没有社区标注的广告点」时的跳过广告提示（用户要求，L0 已验）**：
+  - **改法**：`PlayerActivity` 删掉 `maybeHintNoSponsorSegment()`、它的调用点与 `sponsorNoSegmentHintedCid` 字段，`strings.xml` 删掉 `msg_player_no_skip_segment`——开了跳过广告、而这条视频的社区标注是空表时不再弹那句提示（提交 `a082362e`）。跳过逻辑本身与点「不准」的反悔提示不变。L0：双 flavor `assembleDebug` + 各 4810 例单测全绿。
 - **26.12.11 圆屏顶栏 / 底栏适配 A 方案：顶栏标题两行限宽 + 底栏弦内避让（用户报，L0 已验 + 模拟器几何已验）**：
   - **现象**：用户要求「调查所有的底栏和顶栏，看看他们的圆屏适配和小屏占位的情况」；审计（`docs/review/topbar-bottombar-round-audit-2026-12-11.md`）确认两件事：①顶栏的圆屏行为全由 `BaseActivity.setRound()` 一处决定，但圆屏下把标题改成 `WRAP_CONTENT`+`CENTER_HORIZONTAL` 后长标题变成整体居中、两端（含返回箭头）一起被圆盘裁掉、`ellipsize` 打不出省略号；`setRound()` 里按屏宽 18% 算的横向内缩又被后面的 `setPadding(0,0,dp2px(5f),0)` 覆盖，那两行从来没生效。②14 份底栏里 13 份零圆屏处理，底栏贴底边只有 3% 补偿，180dp 表盘上底栏中线处弦宽只有屏宽 66%~75%，两端各 13~22dp 落在圆外；「已下载」页的多选条在 180dp 上要排 6~7 颗按钮、实测 190dp+，必然溢出。
   - **根因**：圆屏适配只认 `pageName` 与 `timeText` 两个控件，既没有「按弦宽限宽」的能力，也完全没有底栏的介入点。
