@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 旧版播放界面打开分P卡片时锁定按钮与倍速文字画在卡片上（控制台反馈 #514，L0 已验）**：
+  - **现象**：用户原话「ui优先级叠加问题」，附图一张：旧版播放界面打开「选择分P」卡片时，左侧锁定图标与「× 1.0」倍速文字画在分P列表项上面（26.12.07 包，SDK 30，无日志）。
+  - **根因**：`res/layout/activity_player.xml` 里 `root_layout`（RelativeLayout）的子 View 顺序是 … → `card_bg`（卡片遮罩，默认 gone）→ `button_pool` → `btn_debug` → `battery_audio_banner` → `lock_overlay` → `lock_holder` → `left_control`（**最后一个**），没有任何 `elevation` / `translationZ`；RelativeLayout 按子序绘制，所以左列恒压在遮罩之上。旧版按钮真身由 `PlayerButtonSlots.placeButton` 从 `button_pool` 挪进 `left_column_slots`（在 `left_control` 内），锁定按钮与倍速文字就在左列里。新版分支 `initButtonSlots()` 早有一句 `layout_card_bg.bringToFront()`，但总闸 `PlayerUiSwitch.EXPERIMENT_ENABLED = false`（26.11.22 起下线观察），那句线上走不到；旧版这条路径一直没做。`onCardScrimChanged` 上方的注释「旧界面不涉及：那里控制层是 card_bg 的兄弟节点、本来就在它下面」对 `control_layout` 成立、对 `left_control` 不成立。
+  - **改法**：`PlayerActivity.initButtonSlots()` 旧版分支（`PlayerButtonSlots(...)` 之前）补三句——`layout_card_bg.bringToFront()` 把遮罩整组提到最前（卡片全是 `card_bg` 的子 View，字幕 / 发弹幕 / 跳转 / 分P / 清晰度 / 看点 / 更多操作一次全修），再 `lock_overlay.bringToFront()`、`lock_holder.bringToFront()` 把锁定两层按 XML 原顺序放回最上面；顺手改掉 `onCardScrimChanged` 上方那句失效注释。
+  - **锁定两层为什么要放回去**：锁定态下卡片仍可能被异步打开（字幕列表加载完弹出字幕卡、播放报错弹窗里选「切换清晰度」），`lock_overlay` 的约定是「锁定时全屏盖住所有控制元素并吞掉触摸」、解锁键停在 `lock_holder` 上；不补这两句，锁定态弹卡时解锁键会被卡片盖住。未锁定时这两层 GONE，没有可见影响。
+  - **不改的地方**：新版控制器 `PlayerNewUiController` 一字未动；XML 子序没调（只在运行时提 z 序）；`onCardScrimChanged` 的行为没动（旧版仍是第一行 `newPlayerUi ?: return`）；卡片打开 / 关闭的逻辑、左列按钮的摆法都没碰。改完后 root 子序是 … → `card_bg` → `button_pool` → `btn_debug` → `battery_audio_banner` → `left_control` → `lock_overlay` → `lock_holder`。
+  - **单测**：无新增——z 序是 View 层级的事，本仓单测只有 JUnit + org.json、没有 Robolectric，写不了 JVM 单测；只跑现有单测做回归。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` 通过（standard + coexist 都出包）；单测 449 套件 / 4742 例 / 0 失败 0 错误 0 跳过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DY（DY1–DY5）——卡片有没有真的盖住左列、锁定态下解锁键还在不在最上面，只能真机看；**没有上真机，不能说「已修好」**。
 - **26.12.11 多P 视频除第一P 外退出详情页后历史位置播放失效：起播按 cid 补三层兜底 + 详情页返回后刷新续播依据（控制台反馈 #517，L0 已验）**：
   - **现象**：用户原话「在分页视频，除了第一个视频，其余视频在退出视频详情后，历史位置播放功能失效。好像其他的也有这个bug，不知道是不是通病。」（XTC sp9820e_xtc_i28 / SDK 19 / 26.12.07）
   - **根因**：

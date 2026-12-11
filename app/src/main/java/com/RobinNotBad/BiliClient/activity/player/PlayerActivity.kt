@@ -2205,6 +2205,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             applyPlayerButtonLayout()
             return
         }
+        // 26.12.11（反馈 #514）：旧版左列 left_control 在 XML 里是 root_layout 的**最后一个**子 View，
+        // RelativeLayout 按子序绘制 → 它恒压在遮罩 card_bg 之上，点开「选择分P」时左列里的锁定按钮与
+        // 倍速文字就画在分P列表上面。新版分支在上面早就把 card_bg 整组提到最前，但总闸
+        // PlayerUiSwitch.EXPERIMENT_ENABLED = false，那条分支线上走不到；旧版这条一直没做，在这里补上，
+        // 一次修好字幕 / 发弹幕 / 跳转 / 分P / 清晰度 / 看点所有卡片（卡片全是 card_bg 的子 View）。
+        layout_card_bg.bringToFront()
+        // 锁定态保持原样：全屏的 lock_overlay 要盖住所有控制元素并吞掉触摸（见 XML 里它的注释），
+        // 锁定按钮锁定时停在 lock_holder 上——两者必须仍在 card_bg 之上，否则锁定态下异步弹出的卡片
+        //（字幕列表回来、报错后选「切换清晰度」）会盖住解锁键。顺序与 XML 一致：遮罩在前、holder 在后。
+        lock_overlay.bringToFront()
+        lock_holder.bringToFront()
         val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
         // 左右两列：28×28dp，与 11.02 一致（图标与格子同大，不额外留内边距）。
         slots.bind(
@@ -3150,7 +3161,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 遮罩虽然已被 bringToFront 到 overlay 之上（0787a4e3），但它半透明（经典 #70000000 /
      * M3 #D6000000），底下那排锁定、更多按钮照样透出来，位置正好压在屏幕正中的输入卡片上。
      * 所以卡片打开期间把整层按钮收起，关掉再放回来——判定在 [PlayerCardChromePolicy] 里。
-     * 旧界面不涉及：那里控制层是 card_bg 的兄弟节点、本来就在它下面，且 [newPlayerUi] 为 null。
+     * 旧界面不涉及：[newPlayerUi] 为 null；那里的控制层在 XML 里声明在 card_bg 之前，本来就在它下面
+     * （只有左列 left_control 声明在它之后，靠 initButtonSlots 旧版分支的 bringToFront 才在下面，见 #514）。
      */
     private fun onCardScrimChanged(open: Boolean) {
         val ui = newPlayerUi ?: return
