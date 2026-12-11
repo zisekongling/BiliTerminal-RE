@@ -2754,6 +2754,19 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
 - **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
 
+---
+
+### 7.109 圆屏顶栏 / 底栏：贴边的控件只能靠「弦宽」限宽，wrap_content + 居中一定被弧线切（26.12.11）
+
+- **背景**：用户要求把全部顶栏 / 底栏在圆屏与小屏下的表现查一遍（审计见 `docs/review/topbar-bottombar-round-audit-2026-12-11.md`）。两类问题都出在同一个认知上——「圆盘里能用的宽度随纵向位置变化」，越靠上下两端越窄。
+- **坑 1：圆屏下把标题改成 `wrap_content` + `CENTER_HORIZONTAL`，长标题是「整体居中然后两头被切」，不是「省略号」。** `ellipsize` 只在**可读宽度小于文字宽度**时才生效，而 `wrap_content` 让上界变成整屏宽；圆盘边缘不在任何 `maxWidth` 里，于是文字照排到弧线上、左端连返回箭头一起被吃掉（箭头进的是 `drawableStartCompat`，跟着文字一起跑）。现在 `BaseActivity.setRound()` 用 `maxWidth = RoundGeometry.fitWidthPx(屏宽, 块宽, 标题行高)` 把「这一行所在高度的弦宽」显式交给它；块宽 = 116dp，顶栏里除标题与时钟外还有可见按钮时减 48dp（`hasTopbarRightSibling()`）。
+- **坑 2：同一个 View 上连写两次 `setPadding`，前一次是死代码，而且不会报错。** 早先 `setRound()` 先算 `paddingH = 屏宽 × 18%` 并 `pageName.setPadding(paddingH, paddingV, paddingH, 0)`，几行后又 `setPadding(0, 0, dp2px(5f), 0)` —— 横向 18% 内缩从来没生效过，也没人发现：视觉上只是「标题贴得比较靠边」。要做左右限宽请用 `maxWidth` 或父容器内边距。
+- **坑 3：底栏「贴底 3%」的全局补偿在圆屏上远远不够。** `RoundInsets` 给圆屏只加屏高 3% 的底内距（183dp 表盘上约 5.5dp），而底栏栏身中线处（距底边 ~26dp）弦宽只剩屏宽 74%，两端各 13dp 落在圆外；按钮越多、栏越高，露在弧线外的越多。现在 `ui/widget/RoundBottomBar.kt` 按**栏身中线**的弦宽把通栏底栏左右内缩到弦内，并把纯色背景换成两端 10% 渐隐（避免内缩后露出硬边），栏内左右内边距封顶 3dp。
+- **坑 4：取底栏纵向位置必须用窗口坐标。** `bar.top / bar.bottom` 是**相对父容器**的；底栏上面压着顶栏时直接拿 `屏幕高 − bar.top` 会把栏当成浮在屏幕中间，弦宽算成 313px（实测内缩只剩 3px，等于没内缩）。一律 `getLocationInWindow(IntArray(2))`。
+- **坑 5：圆屏下按钮排不下时别改 `visibility`。** 页面自己的收放动画（`ScrollRetractDecider`）与底栏可见性是同一件事的两个 owner，谁改了对方都会误判。`RoundBottomBar.Overflow` 只把按钮**压成 0 宽**、把「已选 N 项」这类 0dp + weight 标签收起来让宽度给动作，多余项进 `⋯`；`visibility` 一行不动。`⋯` 菜单里直接 `performClick()` 原按钮，不复制业务判断——否则按钮逻辑改一次要改两处。
+- **工具与单测**：`util/view/RoundGeometry.kt`（`chordWidthPx` / `distanceForWidthPx` / `fitWidthPx`，纯函数，不碰 View）+ `RoundGeometryTest`（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134）。同一套几何也给 `TopbarIsland.nudgeTitle()` 用：胶囊按「胶囊宽度对应的高度」下沉，而不是固定 3dp —— 固定值在胶囊自己就贴着弧线时必然被切。
+- **方屏不参与**：`setRound()` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar.install()` 先在 `isRound()` 处返回 null。
+
 ### 7.110 听歌页的表冠事件有四层去向，「表冠调音」只能在 Activity 那层拦（26.12.11）
 
 - **背景**：用户报「表冠调音容易误触，要能在设置里关」。排查发现听歌页 App 侧根本没有「表冠→音量」代码——转表冠会改音量，是事件没人消费后落给系统的结果。
@@ -2791,17 +2804,6 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页语义与 `RecommendMixer` 的配比是两边共同的依据。
 
 ---
-
-### 7.109 圆屏顶栏 / 底栏：贴边的控件只能靠「弦宽」限宽，wrap_content + 居中一定被弧线切（26.12.11）
-
-- **背景**：用户要求把全部顶栏 / 底栏在圆屏与小屏下的表现查一遍（审计见 `docs/review/topbar-bottombar-round-audit-2026-12-11.md`）。两类问题都出在同一个认知上——「圆盘里能用的宽度随纵向位置变化」，越靠上下两端越窄。
-- **坑 1：圆屏下把标题改成 `wrap_content` + `CENTER_HORIZONTAL`，长标题是「整体居中然后两头被切」，不是「省略号」。** `ellipsize` 只在**可读宽度小于文字宽度**时才生效，而 `wrap_content` 让上界变成整屏宽；圆盘边缘不在任何 `maxWidth` 里，于是文字照排到弧线上、左端连返回箭头一起被吃掉（箭头进的是 `drawableStartCompat`，跟着文字一起跑）。现在 `BaseActivity.setRound()` 用 `maxWidth = RoundGeometry.fitWidthPx(屏宽, 块宽, 标题行高)` 把「这一行所在高度的弦宽」显式交给它；块宽 = 116dp，顶栏里除标题与时钟外还有可见按钮时减 48dp（`hasTopbarRightSibling()`）。
-- **坑 2：同一个 View 上连写两次 `setPadding`，前一次是死代码，而且不会报错。** 早先 `setRound()` 先算 `paddingH = 屏宽 × 18%` 并 `pageName.setPadding(paddingH, paddingV, paddingH, 0)`，几行后又 `setPadding(0, 0, dp2px(5f), 0)` —— 横向 18% 内缩从来没生效过，也没人发现：视觉上只是「标题贴得比较靠边」。要做左右限宽请用 `maxWidth` 或父容器内边距。
-- **坑 3：底栏「贴底 3%」的全局补偿在圆屏上远远不够。** `RoundInsets` 给圆屏只加屏高 3% 的底内距（183dp 表盘上约 5.5dp），而底栏栏身中线处（距底边 ~26dp）弦宽只剩屏宽 74%，两端各 13dp 落在圆外；按钮越多、栏越高，露在弧线外的越多。现在 `ui/widget/RoundBottomBar.kt` 按**栏身中线**的弦宽把通栏底栏左右内缩到弦内，并把纯色背景换成两端 10% 渐隐（避免内缩后露出硬边），栏内左右内边距封顶 3dp。
-- **坑 4：取底栏纵向位置必须用窗口坐标。** `bar.top / bar.bottom` 是**相对父容器**的；底栏上面压着顶栏时直接拿 `屏幕高 − bar.top` 会把栏当成浮在屏幕中间，弦宽算成 313px（实测内缩只剩 3px，等于没内缩）。一律 `getLocationInWindow(IntArray(2))`。
-- **坑 5：圆屏下按钮排不下时别改 `visibility`。** 页面自己的收放动画（`ScrollRetractDecider`）与底栏可见性是同一件事的两个 owner，谁改了对方都会误判。`RoundBottomBar.Overflow` 只把按钮**压成 0 宽**、把「已选 N 项」这类 0dp + weight 标签收起来让宽度给动作，多余项进 `⋯`；`visibility` 一行不动。`⋯` 菜单里直接 `performClick()` 原按钮，不复制业务判断——否则按钮逻辑改一次要改两处。
-- **工具与单测**：`util/view/RoundGeometry.kt`（`chordWidthPx` / `distanceForWidthPx` / `fitWidthPx`，纯函数，不碰 View）+ `RoundGeometryTest`（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134）。同一套几何也给 `TopbarIsland.nudgeTitle()` 用：胶囊按「胶囊宽度对应的高度」下沉，而不是固定 3dp —— 固定值在胶囊自己就贴着弧线时必然被切。
-- **方屏不参与**：`setRound()` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar.install()` 先在 `isRound()` 处返回 null。
 
 ## 10. 动手前的检查清单
 
