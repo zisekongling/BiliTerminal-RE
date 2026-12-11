@@ -141,18 +141,27 @@ class QRLoginFragment : BaseFragment() {
 
         val jump = view.findViewById<MaterialCardView>(R.id.jump)
         jump.setOnClickListener {
-            if (from_setup) {
-                // 首启向导：保持原样，闪屏页自己会接着把向导走完
-                startActivity(Intent(requireContext(), SplashActivity::class.java))
-            } else {
-                // 非首启时栈里往往只剩登录页这一层（菜单入口、退出登录都会先结束自己那一页），
-                // 只 finish() 就直接退回手机桌面了（反馈 #519）。这里清掉整个任务栈再进闪屏页，
-                // 由闪屏页按用户设置的启动页分发（默认推荐页），绝不停在桌面上。
-                val intent = Intent(requireContext(), SplashActivity::class.java)
-                intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
-                startActivity(intent)
-            }
+            // 先停轮询再导航：stopPolling() 原来排在 startActivity 之后，在飞的那一拍若恰好扫码成功，
+            // 会再起一个不带 flag 的闪屏页（登录成功路径的监听不动，只把这里的顺序提前）
             stopPolling()
+            when (LoginRefusePolicy.decide(requireActivity().isTaskRoot, from_setup)) {
+                LoginRefusePolicy.Action.START_SPLASH_KEEP_TASK -> {
+                    // 首启向导：保持原样，闪屏页自己会接着把向导走完
+                    startActivity(Intent(requireContext(), SplashActivity::class.java))
+                }
+                LoginRefusePolicy.Action.START_SPLASH_CLEAR_TASK -> {
+                    // 只有退出登录（我的页 finish 自己）会让登录页成为栈底唯一一层；其余来路下面还有页面。
+                    // 栈底这一层只 finish() 就直接退回手机桌面了（反馈 #519），所以清掉整个任务栈再进闪屏页，
+                    // 由闪屏页按用户设置的启动页分发（默认推荐页），绝不停在桌面上。
+                    val intent = Intent(requireContext(), SplashActivity::class.java)
+                    intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
+                    startActivity(intent)
+                }
+                LoginRefusePolicy.Action.FINISH_ONLY -> {
+                    // 下面还有页面（菜单「登录」入口、账号切换、设置页、番剧页 openLogin）：
+                    // 回到下层页面本来就在软件内，不该清栈重跑闪屏
+                }
+            }
             if (isAdded) requireActivity().finish()
         }
 

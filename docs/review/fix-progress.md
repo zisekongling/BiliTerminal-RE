@@ -56,6 +56,19 @@
   - **L0**：在隔离 worktree `outputs/worktrees/wt-517`（detached HEAD `a2b36bde`，即当时的 origin/main，只有已提交内容）冷构建 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 -Pkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"` 全绿（`BUILD SUCCESSFUL in 3m 7s`，128 个任务：69 执行 / 59 命中缓存；409 个测试类 / 4338 例，0 失败 0 错误 0 跳过，其中本次新增 22 例；standard 与 coexist 两个 flavor 的 Debug APK 都产出）。此前在主工作区（当时还叠着别的代理的未提交改动）跑过同组任务也是全绿（448 类 / 4734 例）。
   - **已知局限**：播放器内切 P 前不写本地（换 P 一律从头是既定语义，想要旧 P 的尾部位置把那两处 `rememberLocal = false` 去掉即可）；服务端对「非首P 的 playurl 请求」到底回不回正确的 `last_play_cid` / `last_play_time` 仍未上真机确认——若它其实给对了，本次改动在起播路径上不会多打任何请求（`progress > 0` 直接返回）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DZ（DZ1–DZ10）——续播位置对不对只能真机看；验收时要顺手看 logcat 的 `history-last` 记下原始 `last_play_cid` / `last_play_time` 与最终采用了哪一层。**没有上真机，不能说「已修好」**。
+- **26.12.11 退出登录后点「但是我拒绝」退回桌面：只在登录页是栈底时清栈回启动页（控制台反馈 #519，L0 已验）**：
+  - **现象**：用户原话「退出登录后，在二维码那个页面点"但是我拒绝"会直接返回手机桌面，而不是回到软件内的推荐页面。」
+  - **根因**：`QRLoginFragment` 的 `jump`（「但是我拒绝」）与 `SpecialLoginActivity` 的 `refuse` 监听在非首启时只 `finish()` 登录页。「我的 → 退出登录」这条来路里 `MySpaceActivity.handleLogout()` 先 `jumpToLogin()` 再 `finish()` 自己，而菜单切「我的」时 `MenuActivity.killAndJump()` 已经把下层收掉，于是登录页成了任务栈里唯一一层——只 `finish()` 就等于退出应用，直接退回手机桌面。
+  - **改法**：
+    - 新增纯函数 `activity/settings/login/LoginRefusePolicy.kt`：`decide(isTaskRoot, fromSetup)` 返回 `START_SPLASH_KEEP_TASK`（首启向导：只起闪屏、不带 flag、不清栈）/ `START_SPLASH_CLEAR_TASK`（非首启且登录页是栈底唯一一层：清栈再起闪屏）/ `FINISH_ONLY`（非首启且下面还有页面：不起任何页面，只 `finish()` 回下层）。
+    - `QRLoginFragment.kt` 的 `jump` 监听与 `SpecialLoginActivity.kt` 的 `refuse` 监听都改成按这个判据分流；首启向导分支逐字不变，`SpecialLoginActivity` 原来非首启的 `else finish()`（回下层）保持。
+    - 首轮修复（`a2d26231`）非首启一律 `FLAG_ACTIVITY_CLEAR_TASK or FLAG_ACTIVITY_NEW_TASK` 起闪屏 = 清空整个任务栈，范围超出实际需要：菜单「登录」入口、账号切换的「添加新账号 / 导入账号数据」、设置页、番剧页 `openLogin()` 这些来路下面都还有页面，旧行为点拒绝是「回到底层页」，本来就在软件内，不该被清栈重跑闪屏。返工后只有栈底那一层才清栈。
+    - `QRLoginFragment` 的 `jump` 监听里 `stopPolling()` 从 `startActivity` 之后提到之前（在飞的一拍若恰好扫码成功，会再起一个不带 flag 的闪屏页）；**登录成功路径的监听没动**。
+  - **不改的地方**：首启向导（`from_setup`）分支逐字不变；登录成功路径（TV / web 两条）一字未动；`strings.xml` 与 `docs/FEATURES.md` 没碰。
+  - **单测**：新增 `LoginRefusePolicyTest` 6 例——七条来路逐条对动作、退出登录（栈底）必须清栈回启动页、下面还有页面只回下层页、首启向导不管栈底与否都只起闪屏不清栈、首启向导优先于栈底判断、四种组合一一对应。断言的是**行为**（哪条来路起闪屏、哪条只 finish），不碰 flag 常量。
+  - **L0**：隔离 worktree `outputs/worktrees/wt-519b`（detached HEAD `8a75686a` = 当时的 origin/main，只有本次 4 个文件）上 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest -Pkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC" --no-parallel --max-workers=1` 全绿（`BUILD SUCCESSFUL in 4m 47s`，128 个任务：51 执行 / 10 命中缓存 / 67 UP-TO-DATE；411 个测试类 / 4352 例，0 失败 0 错误 0 跳过，其中本次新增 6 例；standard 与 coexist 两个 flavor 的 Debug APK 都产出）。
+  - **已知局限（本次不修）**：栈底那条路进闪屏会重放动画并重跑 Cookie/Token 刷新、公告、匿名统计、版本检查，可能紧接着弹更新页；无掉登录风险。给闪屏加「轻量入口」是新功能，另议。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DX（DX1–DX9）——九种来路 / 状态下点拒绝到底落在哪一页，只能真机看；**没有上真机，不能说「已修好」**。
 - **26.12.11 点播退后台再回前台不续播、进度条不动且黑屏（控制台反馈 #524，L0 已验）**：
   - **现象**：用户原话「软件切到后台以后重新切回视频视频进度条不动且视频黑屏不播放」（OPPO OWW261，26.12.09-beta.1，无日志）。
   - **根因**：`PlayerActivity.onPause()` 在「后台播放」开关关着（默认关）时按 `PlaybackNotificationPolicy.BackgroundAction.PAUSE` 暂停并记下 `pausedByBackground = wasPlayingBeforePause`；但 `onResume()` 走 `PlayerSurfaceRebindPolicy.decideOnResume(...)` 时点播分支只有「TextureView + 暂停态退过后台 → 补绘一帧」，**没有任何续播动作**，随后 `pausedByBackground` 被直接清成 false。API 26 起默认显示方式又是 SurfaceView（`PlayerDisplayModePolicy.defaultFor`），于是默认配置下回来既不续播也不补绘 → 进度条不动 + 黑屏。短视频页（`ShortVideoPlayerActivity`）一直有「回前台自动续播」，主播放页没有。
