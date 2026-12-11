@@ -290,6 +290,20 @@ object SettingsKeys {
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"
+
+    /**
+     * 长图（分块渲染路径）打开时按宽填满屏宽（26.12.12，默认开）。
+     *
+     * 开：一进来就是可读宽度、上下滑动看内容；关：回到「整图适配」，先看到整张缩略图
+     * （1024×20000 的长图在 400 宽的屏上只有 0.02 倍，基本就是一条细线）。
+     * 默认值只写 [UI_LONG_IMAGE_WIDTH_FILL_DEFAULT] 一处，设置页与 `BigImageView` 共用，
+     * 免得改默认值时漏掉一边（漏掉就是「设置页显示关着、实际仍按新样子」）。
+     */
+    const val UI_LONG_IMAGE_WIDTH_FILL = "ui_long_image_width_fill"
+
+    /** [UI_LONG_IMAGE_WIDTH_FILL] 的默认值。 */
+    const val UI_LONG_IMAGE_WIDTH_FILL_DEFAULT = true
+
     const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
     const val UI_ROTATORY_RECYCLER = "ui_rotatory_recycler"
     const val UI_ROTATORY_SCROLL = "ui_rotatory_scroll"

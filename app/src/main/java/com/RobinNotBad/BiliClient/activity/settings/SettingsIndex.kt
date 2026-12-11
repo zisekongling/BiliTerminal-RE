@@ -617,6 +617,8 @@ object SettingsIndex {
             text(R.string.setting_crown_video_zoom_name),
             text(R.string.setting_crown_image_step_name),
             text(R.string.setting_crown_video_step_name),
+            // 长图按宽填满屏宽（26.12.12）：同一页「交互优化」段，名字与页内 SettingSection.name 同源。
+            text(R.string.setting_long_image_width_fill_name),
             // 联动按键入口行（同一页的「交互优化」段）。
             text(R.string.setting_key_binding_name),
             // 主页面退出保护与退后台（26.12.09，反馈 #502）

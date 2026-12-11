@@ -41,7 +41,7 @@ import kotlin.math.min
  * <h3>手势（与原 PhotoView 路径语义保持一致）</h3>
  * - 双击：**不在本 View 内识别**（[PhotoViewpager] 在最外层统一识别，见其类注释）；活动收到
  *   `onDoubleTap` 后调 [zoomNextAt]，档位同样走 [ImageViewerZoomPolicy.nextScale] 的
- *   「原比例 → 2x → 6.25x → 原比例」；
+ *   「基准档 → 2x → 6.25x → 基准档」（基准档见 [widthFillBase]：长图默认就是按宽填满屏宽）；
  * - 双指缩放 / 单指拖动滚图；
  * - 单击不消费（本 View 没有点击监听），下载入口仍是活动里那个 `btn_download` 的单击，
  *   「单击下载」这条交互不变；
@@ -117,6 +117,25 @@ class BigImageView @JvmOverloads constructor(
     /** 已自动降低分块清晰度时回调（只会回调一次，用于弹一次提示，别每块都弹）。 */
     var onTilesDegraded: (() -> Unit)? = null
 
+    /**
+     * 打开图片时的基准是「按宽填满屏宽」（true，默认）还是「整图适配」（false）。
+     *
+     * 26.12.12 用户口径：长图在整图适配下只有 0.02 倍，打开就是一条细线，得先双击两次才看得清
+     * 内容；改成按宽填满后一进来就是可读宽度、上下滑着看。回退开关是设置项
+     * [com.RobinNotBad.BiliClient.util.SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL]，由活动在挂图前写入；
+     * 万一在已经显示图片时被改，这里就地重排一次（复位到新基准倍率的第一档）。
+     */
+    var widthFillBase: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (hasImageFlag && !destroyed) {
+                resetLayout()
+                scheduleTiles()
+                invalidate()
+            }
+        }
+
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
         isAntiAlias = true
         isFilterBitmap = true
@@ -159,10 +178,10 @@ class BigImageView @JvmOverloads constructor(
     private var imageHeight = 0
     private var loadingText: CharSequence? = null
 
-    /** 整图适配 View 的倍率（与 PhotoView 的整图适配一致，通常 < 1）。 */
+    /** 打开时的基准倍率（默认按宽填满屏宽，通常 < 1；见 [widthFillBase]）。 */
     private var baseScale = 1f
 
-    /** 用户相对倍率，1f = 整图适配；双击档位在 1f/2f/6.25f 间轮换。 */
+    /** 用户相对倍率，1f = [baseScale]（默认即「宽填满屏宽」）；双击档位在 1f/2f/6.25f 间轮换。 */
     private var level = ImageViewerZoomPolicy.DEFAULT_MIN_SCALE
 
     private var offsetX = 0f
@@ -184,15 +203,18 @@ class BigImageView @JvmOverloads constructor(
 
     private var animator: ValueAnimator? = null
 
-    /** 最终显示倍率 = 适配倍率 × 相对倍率。 */
+    /** 最终显示倍率 = 基准倍率（默认按宽填满屏宽）× 相对倍率。 */
     private val renderScale: Float get() = baseScale * level
 
     /**
      * 这张图实际能放到的最大相对倍率。
      *
-     * 反馈 #270：「超长图只能放大一点点」——倍率相对整图适配算，超长图 baseScale 很小，
+     * 反馈 #270：「超长图只能放大一点点」——倍率相对基准倍率算，超长图 baseScale 很小，
      * 固定 6.25 倍到不了 1:1。这里交给纯函数按 baseScale 放宽（见
      * [ImageViewerZoomPolicy.maxLevelFor]），短片 / 普通图仍是 6.25。
+     *
+     * 26.12.12 基准改成「按宽填满屏宽」之后 baseScale 大了不少，多数长图 6.25 倍已经够到
+     * 远超 1:1，这条放宽规则照旧留着兜住「宽填满仍很糊」的极端长图。
      */
     private val maxLevel: Float get() = ImageViewerZoomPolicy.maxLevelFor(baseScale)
 
@@ -799,9 +821,15 @@ class BigImageView @JvmOverloads constructor(
 
     // ---------------------------------------------------------------- 偏移工具
 
-    /** 按当前倍率重新算「整图适配倍率」，并把相对倍率复位到 1（= 双击档位的第一档）。 */
+    /** 按当前基准重算倍率（[widthFillBase] ? 按宽填满屏宽 : 整图适配），并把相对倍率复位到 1。 */
     private fun resetLayout() {
-        baseScale = ImageTilePolicy.fitScale(imageWidth, imageHeight, width, height)
+        baseScale = ImageTilePolicy.baseScale(
+            imageWidth,
+            imageHeight,
+            width,
+            height,
+            widthFillBase
+        )
         level = ImageViewerZoomPolicy.DEFAULT_MIN_SCALE
         offsetX = 0f
         offsetY = 0f

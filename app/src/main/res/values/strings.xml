@@ -4140,6 +4140,10 @@
     <string name="setting_crown_video_step_name">表冠缩放灵敏度（视频）</string>
     <string name="desc_crown_video_step">每一格表冠放大/缩小的倍数。默认 1.08；越接近 1 越细腻，越大越快。填 0 表示用默认值</string>
 
+    <!-- 26.12.12 长图按宽填满屏宽（看图页回退开关） -->
+    <string name="setting_long_image_width_fill_name">长图按宽填满屏宽</string>
+    <string name="desc_long_image_width_fill">看图时超长图（长截图、漫画长条）一打开就按图片宽度铺满屏幕，直接看内容、上下滑动浏览；关掉则回到先看整张缩略图的旧样子</string>
+
     <!-- 26.12.08 低电量提醒 -->
     <string name="setting_battery_low_name">低电量提醒</string>
     <string name="desc_battery_low">电量低于阈值时发一条通知提醒充电；插上电或回到阈值以上后才会再次提醒</string>

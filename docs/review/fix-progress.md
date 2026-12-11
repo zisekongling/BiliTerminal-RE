@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 看图页长图改成「按宽填满屏宽」，并加设置回退（用户要求，L0 待填）**：
+  - **来路**：用户原话「把查看长图的功能修改成缩放时取长图的宽填满屏幕宽度」。追问档位后拍板「改为 1 并在设置里加上回退选项」——长图（分块路径）**打开即按宽填满屏宽、不能再缩回整图**，同时在设置里留一个回到旧样子（整图适配）的开关。第二轮追问「1080×4000 这类没到分块阈值的中等长图要不要一起改」时拍板**一起改**（降判据让它们也走分块）。
+  - **旧行为**：`BigImageView.baseScale` 取 `ImageTilePolicy.fitScale`（宽/高比例的较小者），1024×20000 的长图在 400 宽的屏上只有 0.02 倍，打开就是屏幕中间一条细线，要双击两次才看得清内容。
+  - **改法**：
+    - `util/ImageTilePolicy.kt`：新增 `widthFillScale(imageWidth, viewWidth)`（= `min(viewWidth/imageWidth, 1)`，不把源像素放大过 1:1，参数无效回落 1f）与选择器 `baseScale(..., widthFill)`；`fitScale` 原样保留（回退开关走它）。横图本来就受宽度约束，两种算法同值，观感不变。
+    - `util/ImageTilePolicy.kt`：新增「长图」判据 `isLongImage(width, height)`（高 ≥ 宽 × `LONG_IMAGE_ASPECT_RATIO`=2，且面积 ≥ `LONG_IMAGE_MIN_AREA_PX`=100 万像素）并并进 `shouldTile()`——**中等长图（如 1080×4000）改走分块路径**，这样它们才有「按宽填满」的基准（否则仍走整图适配、打开是一条细线），同时 17MB 的整图解码也省掉了；4:3 竖图、19.5:9 手机竖图、头像/表情这类小竖图都不受影响。
+    - `ui/widget/BigImageView.kt`：新增 `var widthFillBase`（默认 true；已挂图时改值就地重排 + 补块），`resetLayout()` 改走 `ImageTilePolicy.baseScale(..., widthFillBase)`；相对倍率仍复位到 1 = 新基准档，双击档位仍是「基准 / 2× / 6.25×」。
+    - `activity/ImageViewerActivity.kt`：`attachTiled()` 每次挂图前按设置写一次 `big.widthFillBase`（View 懒创建 + 复用，不能只在创建时写）。
+    - 设置：`SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL` + 默认常量 `UI_LONG_IMAGE_WIDTH_FILL_DEFAULT = true`；`SettingPrefActivity`「交互优化」段加开关；`SettingsIndex` 加可搜索条目；`strings.xml` 加名字与说明两条。
+  - **不改的地方**：PhotoView 整图路径（小图，以及分块失败时的回退）语义不变；双击三档、双指缩放、表冠缩放、翻页手势都没动（按宽填满时横向恰好铺满，`canPan` 为 false，左右滑仍是切图）。
+  - **单测**：`ImageTilePolicyTest` 新增 8 例（长图按宽填满 / 横图两法同值 / 不放大过 1:1 / 参数无效回落 / 开关切回整图适配 / 尺寸无效回落 / 中等长图也走分块 / 两种长图按宽填满后一轮块数 ≤ 24 块缓存）。
+  - **L0**：已验——`gradle.bat :app:testStandardDebugUnitTest :app:assembleDebug --no-daemon --no-parallel --max-workers=2 -I outputs/gradle/mirrors.init.gradle`：只改分块路径那轮 **BUILD SUCCESSFUL in 1m 32s**（4449 例 0 失败）；扩到「中等长图也走分块」后又跑两轮——中间一次 `ImageTilePolicyTest > 中等长图也走分块` 失败，是**用例自己写错**（把 1080×2000 当成 2:1，实际高宽比 1.85，判据没错），改成 1080×2400 后 **BUILD SUCCESSFUL in 23s**：419 套件 / **4451 例 / 0 失败 / 0 错误**（`ImageTilePolicyTest` 44 例），两个 flavor 的 8 个 debug APK 全部产出。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §O 新增的五项（打开即宽填满、中等长图也宽填满、横图不变、超窄长条不放大、回退开关与设置搜索）。
+
 - **26.12.12 两条「掉登录」反馈：#328 别把「没拿到数据」当掉登录 + #419 加续期硬期限（控制台反馈，L0 待填）**：
   - **来路**：`rebili-console` 待处理反馈里的两条 bug。#328（三星 freshbs / 26.11.23 / sdk 36）用户原话「未退出登陆却显示退出登陆并无法正常查看关注，但还可以查看收藏并观看720p视频」，两张截图里卡片写着「加载失败 / 登录可能已失效」；#419（OPPO OWW242 / 26.12.01 / sdk 30）用户原话「我登录了五天就弹回重新登录了，要像隔壁腕上哗哩一样登录之后不断登」。
   - **根因 A（#328）**：`api/UserInfoApi.java:167-172` 在 `code==0` 却没给 `data` 时返回 `mid=0` 的占位对象、**不抛异常**（注释自己写的是「属于接口异常」）；而 `activity/user/MySpaceActivity.kt:190-201` 见 `mid<=0` 就调 `renderUserInfoFailure(null)`，`util/MySpaceLoadErrorText.kt` 又把 `null` 归成 `NO_DATA` → 卡片写「登录可能已失效」、点一下跳登录页。用户其实还登录着（收藏、720P 全正常），这就是 #328 的现场：两处口径自相矛盾，把「这一次没拿到账号数据」断言成了「凭证失效」。

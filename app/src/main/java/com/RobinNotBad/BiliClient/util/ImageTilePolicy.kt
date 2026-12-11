@@ -15,7 +15,8 @@ import kotlin.math.floor
  *
  * <h3>坐标约定（本文件所有函数统一）</h3>
  * - 长度单位都是**图片源像素**（source px），与位图原始分辨率一一对应；
- * - `displayScale` 是「1 个源像素在屏幕上占多少像素」，等于 `fitScale × 用户放大倍率`；
+ * - `displayScale` 是「1 个源像素在屏幕上占多少像素」，等于 `baseScale × 用户放大倍率`
+ *   （[baseScale] 默认按宽填满屏宽，见 [widthFillScale]；关掉那条设置才是整图适配 [fitScale]）；
  *   屏幕坐标 → 源坐标：`source = (view - offset) / displayScale`；
  * - `offsetX/offsetY` 是图片左上角在 View 坐标系里的位置（px，可以为负）；
  * - 矩形一律「左闭右开」，即 `right/bottom` 是不包含的边界。
@@ -55,6 +56,20 @@ object ImageTilePolicy {
      */
     const val LARGE_AREA_PX: Long = 16_000_000L
 
+    /**
+     * 「高 ≥ 宽 × 该倍数」就算长图（长截图 / 漫画长条 / 竖版长海报）。
+     *
+     * 26.12.12 起长图也走分块路径：①内存上整图解码本来就亏（1080×4000 的 ARGB_8888 是 17MB，
+     * 分块上限只有 6MB）；②只有分块路径才有「按宽填满屏宽」的基准（见 [widthFillScale]），
+     * 走整图适配的长图打开就是屏幕中间一条细线。取 2 倍：16:9 / 4:3 的普通横竖图都进不来。
+     */
+    const val LONG_IMAGE_ASPECT_RATIO: Int = 2
+
+    /**
+     * 长图判据的面积下限（100 万像素）：头像、表情这类小竖图（高宽比可能很夸张）不为了它去分块。
+     */
+    const val LONG_IMAGE_MIN_AREA_PX: Long = 1_000_000L
+
     /** 一块矩形，坐标是图片源像素，左闭右开。 */
     data class TileRect(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
@@ -85,15 +100,32 @@ object ImageTilePolicy {
     fun isValidDimensions(width: Int, height: Int): Boolean = width > 0 && height > 0
 
     /**
-     * 这张图是否该走分块解码：单边 > [LARGE_SIDE_PX] 或面积 > [LARGE_AREA_PX]。
+     * 这张图是否是一张「长图」：高 ≥ 宽 × [LONG_IMAGE_ASPECT_RATIO]，且面积 ≥ [LONG_IMAGE_MIN_AREA_PX]。
+     *
+     * 与 [shouldTile] 的尺寸阈值是两件事：那条管「整图解码会不会 OOM」，这条管「这是不是一张
+     * 该按宽铺满、上下滑着看的图」（见 [widthFillScale]）。两边都成立时都走分块路径。
+     */
+    fun isLongImage(width: Int, height: Int): Boolean {
+        if (!isValidDimensions(width, height)) return false
+        if (width.toLong() * height.toLong() < LONG_IMAGE_MIN_AREA_PX) return false
+        return height.toLong() >= width.toLong() * LONG_IMAGE_ASPECT_RATIO
+    }
+
+    /**
+     * 这张图是否该走分块解码：单边 > [LARGE_SIDE_PX]、面积 > [LARGE_AREA_PX]，或者是一张长图
+     * （[isLongImage]）。
      *
      * 阈值是**硬边界**：恰好等于阈值不算「超过」（4096×4096 = 16M px 仍走整图，
      * 因为此时整图解码 64MB 已经是这套判定能接受的上限）。
+     *
+     * 为什么长图也算：见 [LONG_IMAGE_ASPECT_RATIO] 的说明——内存更省，而且只有分块路径能
+     * 按宽填满屏宽。
      */
     fun shouldTile(width: Int, height: Int): Boolean {
         if (!isValidDimensions(width, height)) return false
         if (width > LARGE_SIDE_PX || height > LARGE_SIDE_PX) return true
-        return width.toLong() * height.toLong() > LARGE_AREA_PX
+        if (width.toLong() * height.toLong() > LARGE_AREA_PX) return true
+        return isLongImage(width, height)
     }
 
     /**
@@ -122,6 +154,44 @@ object ImageTilePolicy {
     fun fitScale(imageWidth: Int, imageHeight: Int, viewWidth: Int, viewHeight: Int): Float {
         if (!isValidDimensions(imageWidth, imageHeight) || viewWidth <= 0 || viewHeight <= 0) return 1f
         return minOf(viewWidth.toFloat() / imageWidth, viewHeight.toFloat() / imageHeight)
+    }
+
+    /**
+     * 「按宽填满屏宽」的基准倍率：让图片宽度刚好铺满 View 宽度，高按比例往外撑。
+     *
+     * 26.12.12 用户口径「缩放时取长图的宽填满屏幕宽度」：长图（1024×20000）按 [fitScale]
+     * 整图适配只有 0.02 倍——打开就是屏幕中间一条细线，得先双击两次才看得清内容。按宽填满
+     * 后一进来就是可读宽度（400 屏上 0.39 倍），靠上下滑动看内容，这才是长截图 / 漫画长条
+     * 的读法。宽高比「偏宽」的图（横图、全景图）本来就受宽度约束，两种算法结果一样，
+     * 所以这条对它们没有任何影响。
+     *
+     * **不放大过 1:1**：图本身比 View 还窄时（极端窄长条）只按原生尺寸显示，不做插值放大——
+     * 插值放大只会先糊一层，用户再放大还得再糊一层。这类图本来就极少（分块路径的门槛是
+     * 单边 > 4096 或面积 > 16M px），退回「居中、两侧留边」是更合理的样子。
+     *
+     * 参数无效时返回 1f（与 [fitScale] 同一口径），调用方据此仍能画出东西，不会除零。
+     */
+    fun widthFillScale(imageWidth: Int, viewWidth: Int): Float {
+        if (imageWidth <= 0 || viewWidth <= 0) return 1f
+        return minOf(viewWidth.toFloat() / imageWidth, 1f)
+    }
+
+    /**
+     * 一张图**打开时**的基准倍率（用户相对倍率 1f 对应的显示比例）。
+     *
+     * @param widthFill true = 按宽填满屏宽（[widthFillScale]，长图默认，见设置项
+     *   `SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL`）；false = 整图适配（[fitScale]，旧行为 / 回退开关）
+     */
+    fun baseScale(
+        imageWidth: Int,
+        imageHeight: Int,
+        viewWidth: Int,
+        viewHeight: Int,
+        widthFill: Boolean
+    ): Float = if (widthFill) {
+        widthFillScale(imageWidth, viewWidth)
+    } else {
+        fitScale(imageWidth, imageHeight, viewWidth, viewHeight)
     }
 
     /**

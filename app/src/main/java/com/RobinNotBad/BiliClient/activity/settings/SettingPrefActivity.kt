@@ -124,6 +124,11 @@ class SettingPrefActivity : RefreshListActivity() {
             // 写 "false" 时界面显示「关」、实际却按「开」在省图，用户会以为图片加载不出来（26.11.08 修）。
             add(SettingSection("switch", "翻动时不加载图片", SettingsKeys.IMAGE_NO_LOAD_ONSCROLL,
                 getString(R.string.desc_img_no_load_onscroll), "true"))
+            // 26.12.12：长图（分块路径）打开时按宽填满屏宽，一进来就是可读宽度、上下滑着看；
+            // 关掉即回到「整图适配」的旧样子（先看整张缩略图，长图基本是一条细线）。
+            // 默认值必须与消费方 ImageViewerActivity 读的 SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL_DEFAULT 一致。
+            add(SettingSection("switch", getString(R.string.setting_long_image_width_fill_name),
+                SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL, getString(R.string.desc_long_image_width_fill), "true"))
             add(SettingSection("switch", "异步加载布局", SharedPreferencesUtil.ASYNC_INFLATE_ENABLE,
                 getString(R.string.desc_async_inflate_enable), "true"))
             add(SettingSection("switch", "新提示信息显示方式", SharedPreferencesUtil.SNACKBAR_ENABLE,
