@@ -2729,7 +2729,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **坑 4：详情页的 `playerData` 只在进页时赋值一次，从播放页返回后是陈旧的。** `playClick` 末尾把 `timeStamp` 归零、播放器里又已经上报了新的观看记录，可详情页手里那份 `cidHistory` / `lastPlayTimeMs` 还是进页时的旧值：旧记录若指向另一分P，续播分支会起播旧的那一 P，而重拉后服务端 `last_play_cid` 已经是刚看的那一 P，两边对不上，进度被归 0。**所以「本次进页后播放过 + 多P」时回前台必须重拉一次第 1P 的 playurl、只更新续播依据**（`VideoInfoFragment.refreshResumeBasisIfNeeded`：后台线程、`timeStamp = 0` 强制真请求、只写回 `cidHistory` / `lastPlayTimeMs` / `progress`、不重复上报观看记录、失败静默、`AtomicBoolean` 防重入）。
 - **坑 5：兜底只能挂在真正起播的路径上。** `getVideo(playerData, download, resolvePageProgress)` 三参重载，两参版本原样保留；**只有 `JumpToPlayerActivity.requestVideo` 起播时传 true**，详情页预取 / 下载取流 / 清晰度选择一律不传——否则每次打开多P 详情页都要多打一串请求。`progress > 0`（playurl 已经对上）或不是多P 投稿时直接返回，单P / 番剧 / 虚拟合集不新增任何请求。
 - **坑 6：播放器内切 P 不写本地。** `reportProgressNow(force, reason, rememberLocal = true)`：切P前 / 返回主合集前两处显式传 `false`，换 P 一律从头，不给旧 P 留本地位置。
-- **实现与验证**：纯函数 `MultiPageProgressCodec`（编解码 + `resolveResumeMs(serverMs, localMs, localCompleted)`：服务端三层都没给出这一 cid 的进度就用本地、本地已看完则从头；服务端有值取较大者）与 `HistoryApi.parseHistoryProgressMsByCid`；单测 `MultiPageProgressCodecTest`（12 例）、`HistoryApiProgressByCidTest`（10 例）。起播兜底打 `Logu.d("history-last", …)`，记 playurl 原始 `last_play_cid` / `last_play_time`、各层结果与最终采用了哪一层（只含 aid / cid / 进度，不带凭据）——真机上一眼看出是哪一层给了进度。
+- **实现与验证**：纯函数 `MultiPageProgressCodec`（编解码 + `resolveResumeMs(serverMs, localMs, localCompleted)`：服务端两层（wbi/v2 与观看记录）都没给出这一 cid 的进度就用本地、本地已看完则从头；服务端有值取较大者）与 `HistoryApi.parseHistoryProgressMsByCid`；单测 `MultiPageProgressCodecTest`（12 例）、`HistoryApiProgressByCidTest`（10 例）。起播兜底打 `Logu.d("history-last", …)`，记 playurl 原始 `last_play_cid` / `last_play_time`、各层结果与最终采用了哪一层（只含 aid / cid / 进度，不带凭据）——真机上一眼看出是哪一层给了进度。
 
 ---
 
