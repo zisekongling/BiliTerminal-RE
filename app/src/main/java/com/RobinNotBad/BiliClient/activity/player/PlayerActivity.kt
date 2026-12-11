@@ -1494,13 +1494,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private val sponsorAskedKeys = HashSet<String>()
 
-    /**
-     * 已经为哪个 cid 提示过「这条没有社区标注的广告点」（0 = 还没提示过，反馈 #453）。
-     *
-     * 只在开了跳过广告、而标注拉回来是空表时提示一次，避免用户以为按钮坏了。
-     */
-    private var sponsorNoSegmentHintedCid = 0L
-
     /** 已经为哪个 cid 生成过整片标签胶囊（0 = 还没生成），每 P 只算一次。 */
     private var sponsorFullBadgeCid: Long = 0L
 
@@ -9573,8 +9566,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     // 结果是「条子不画、也不跳」——这就是「有的时候能跳过」那个偶发问题的根因。
                     applySponsorLevel(force = true)
                     applySponsorFullBadge(requestCid)
-                    // 反馈 #453：开了跳过广告却拿不到任何可跳片段时提示一次（不是按钮坏了）
-                    maybeHintNoSponsorSegment(requestCid, raw.size)
                     Logu.d(
                         "SponsorBlock",
                         "cid=" + requestCid + " 原始标注 " + raw.size + " 条，可跳 " + sponsorDecider.segments.size +
@@ -9592,22 +9583,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
         }
-    }
-
-    /**
-     * 「跳过广告没反应」的轻提示（反馈 #453）：这一条在社区标注里一条片段都没有，跳不过属正常。
-     *
-     * 每条视频（按 cid）只提示一次；三档全关时不提示——用户根本没开这个功能，提了是噪音。
-     * 触发点选在**标注拉取回来之后**而不是「起播 5 秒定时」：拉取是异步的，定时那会儿还不知道
-     * 有没有片段，晚到的标注会让那句提示变成误报。
-     */
-    private fun maybeHintNoSponsorSegment(segmentCid: Long, rawCount: Int) {
-        if (rawCount > 0) return
-        if (!SponsorSkipPrefs.isEnabled()) return
-        if (sponsorNoSegmentHintedCid == segmentCid) return
-        sponsorNoSegmentHintedCid = segmentCid
-        Logu.d("SponsorBlock", "本条没有社区标注 cid=" + segmentCid)
-        MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_no_skip_segment)))
     }
 
     /**

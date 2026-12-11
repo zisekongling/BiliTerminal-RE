@@ -3383,8 +3383,6 @@
     <string name="player_sleep_timer_off">取消睡眠定时</string>
     <string name="player_sleep_timer_set">已设定：%1$d 分钟后暂停播放</string>
     <string name="player_sleep_timer_cancelled">已取消睡眠定时</string>
-    <!-- 反馈 #453：开了跳过广告、而这条视频在社区标注里一条片段都没有时提示一次（不是按钮坏了） -->
-    <string name="msg_player_no_skip_segment">这条视频没有社区标注的广告点，跳过广告无从触发</string>
     <string name="player_sleep_timer_fired">睡眠定时到，已暂停播放</string>
     <string name="player_coin_one">投 1 枚硬币</string>
     <string name="player_coin_two">投 2 枚硬币</string>
