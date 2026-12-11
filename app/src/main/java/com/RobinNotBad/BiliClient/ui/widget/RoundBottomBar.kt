@@ -1,0 +1,441 @@
+package com.RobinNotBad.BiliClient.ui.widget
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
+import java.util.WeakHashMap
+
+/**
+ * 底栏的圆屏适配（26.12.11，对应设计稿 `design/watch-bars/bottom.html` 的 A 方案「弦内避让」）。
+ *
+ * <h3>为什么底栏需要单独一套</h3>
+ * 圆屏适配（`SettingsKeys.UI_ROUND`）以前只管顶栏：`BaseActivity.setRound()` 只挪 pageName 与
+ * timeText，全仓**没有任何一处**处理底栏（唯一的例外是 `DownloadListActivity` 自己手写了一段
+ * 下载条浮层）。于是 13 份带底栏的布局在圆屏上原样贴着屏幕底边画：底边弦宽比屏宽窄得多，
+ * 两端按钮正好落在被圆切掉的那块里。
+ *
+ * <h3>两个动作</h3>
+ * 1. [inset]：把通栏底栏的左右内缩到「栏身中线所在高度的弦宽」，并在两侧做渐隐，
+ *    保证**整条底栏的内容**都落在圆内。方屏原样不动。
+ * 2. [Overflow.install]：圆屏下按钮排不下（180dp 表盘上底栏可用宽度约 134dp，而缓存页
+ *    非多选态要排 6~7 颗按钮，实测要 200dp+），按优先级与弦宽预算留几颗、其余收进 ⋯。
+ *    ⋯ 点开是工程统一的 [TerminalDialog] 菜单，条目直接复用原按钮的文字与点击逻辑
+ *    （`performClick()`），**不复制任何业务判断**。
+ *
+ * <h3>不改的东西</h3>
+ * 方屏一律直接 return，行为与改动前完全一致；底栏自身的可见性、动画、随列表收放都不受影响
+ * （页面每次改完可见性后调一次 [Overflow.refresh] 即可）。
+ */
+object RoundBottomBar {
+
+    /** 圆屏适配开关。与 `BaseActivity.setRound()`、`TopbarIsland` 读同一个键。 */
+    fun isRound(): Boolean = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+
+    /** 两侧渐隐占底栏宽度的比例（设计稿 A 方案约 10% 起淡）。 */
+    private const val FADE_FRACTION = 0.10f
+
+    /** 圆屏下底栏左右内边距的上限：布局里的 6dp 叠上弦宽内缩后会把 3 颗动作挤没。 */
+    private const val ROUND_SIDE_PADDING_DP = 3f
+
+    private val originals = WeakHashMap<View, IntArray>()
+    private val appliedInset = WeakHashMap<View, Int>()
+    private val faded = WeakHashMap<View, Boolean>()
+    private val installed = WeakHashMap<View, Boolean>()
+
+    /**
+     * 圆屏下底栏实际用的左右内边距：取布局原值与本文件上限 [ROUND_SIDE_PADDING_DP] 的较小者。
+     *
+     * 内缩量已经按弦宽算准了，栏内再垫 6dp 会把本就紧张的一行再吃掉 21px——实测 180dp 表盘上
+     * 就是「三颗动作放不下」和「放得下」的差别。
+     */
+    private fun sidePaddingPx(bar: View): Int {
+        val cap = (ROUND_SIDE_PADDING_DP * bar.resources.displayMetrics.density).toInt()
+        val orig = originals[bar]
+        val left = orig?.get(0) ?: bar.paddingLeft
+        return minOf(left, cap)
+    }
+
+    /**
+     * 把通栏底栏收进圆内：左右 padding 各加「(屏宽 − 栏底边弦宽) / 2」，并把纯色背景换成两侧渐隐。
+     *
+     * 只处理圆屏；方屏直接返回。可以在 `onCreate` 里调（内部等布局完成再算），重复调用无副作用。
+     */
+    fun inset(activity: BaseActivity, bar: View) {
+        if (!isRound()) return
+        val orig = originals.getOrPut(bar) {
+            intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
+        }
+        val compute = {
+            val w = activity.window_width
+            val h = activity.window_height
+            if (w > 0 && h > 0 && bar.height > 0 && bar.isAttachedToWindow) {
+                // 用栏身**中线**：底边贴着窗口底边时弦宽为 0（那一点根本不在屏上），按底边算
+                // 会把内容压成一列；顶边又是这条栏最宽的一行，按它算按钮会越过中线的弦。
+                // 按钮垂直居中、文字落在中线上，所以中线才是内容真正要待住的宽度。
+                // 坐标必须取**窗口坐标**：bar.top 是相对父容器的，底栏上面还压着顶栏时
+                // 直接相减会把栏当成浮在屏幕中间，弦宽算成 313（实测 3 内缩＝没内缩）。
+                val loc = IntArray(2)
+                bar.getLocationInWindow(loc)
+                val midFromBottom = h - (loc[1] + bar.height / 2f)
+                val fromBottom = midFromBottom.coerceAtLeast(0f)
+                val chord = RoundGeometry.chordWidthPx(w, fromBottom)
+                val inset = ((w - chord) / 2f).toInt().coerceAtLeast(0)
+                Logu.d("roundbar", "inset w=$w chord=$chord inset=$inset")
+                val side = sidePaddingPx(bar)
+                if (appliedInset[bar] != inset) {
+                    appliedInset[bar] = inset
+                    bar.setPadding(side + inset, orig[1], side + inset, orig[3])
+                }
+                applyFade(bar)
+            }
+        }
+        // 只挂一次布局监听：页面每次刷新可见性都会再调一遍 inset()，重复挂会攒一堆监听
+        if (installed[bar] == true) {
+            compute()
+            return
+        }
+        installed[bar] = true
+        bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> compute() }
+        bar.post { compute() }
+    }
+
+    /**
+     * 把底栏的纯色背景换成「中间实色、两端渐隐」的横向渐变。
+     *
+     * 圆盘上底栏两端本来就被表盘切掉了，硬边会正好落在弧线上；渐隐后视觉上是一条浮在弧里的条，
+     * 而不是一块被裁掉一角的方块。背景不是纯色（自定义 drawable / 图片）时保持原样。
+     */
+    private fun applyFade(bar: View) {
+        if (faded[bar] == true) return
+        val color = solidColorOf(bar.background) ?: return
+        faded[bar] = true
+        bar.background = FadeDrawable(color, FADE_FRACTION)
+    }
+
+    /**
+     * 从背景里取出纯色。
+     *
+     * 只认 `ColorDrawable`：`?attr/colorSurfaceContainer` 这类主题色属性在 XML 里展开成的就是它。
+     * 形状 drawable（`GradientDrawable`）、ripple（`RippleDrawable`）一律当作「不是纯色」跳过渐隐——
+     * 那两种背景铺在圆盘上边界照样由表盘裁切，只是没有淡出过渡，比猜错颜色（把描边色当底色）安全。
+     */
+    private fun solidColorOf(drawable: Drawable?): Int? = (drawable as? ColorDrawable)?.color
+
+    /** 横向渐隐：中间实色，两端 [fraction] 宽度淡出到透明。 */
+    private class FadeDrawable(private val color: Int, private val fraction: Float) : Drawable() {
+        private val paint = Paint()
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            val w = b.width().toFloat()
+            val edge = (fraction.coerceIn(0f, 0.45f) * w).coerceAtLeast(0.001f)
+            paint.shader = LinearGradient(
+                b.left.toFloat(), 0f, b.right.toFloat(), 0f,
+                intArrayOf(Color.TRANSPARENT, color, color, Color.TRANSPARENT),
+                floatArrayOf(0f, edge / w, 1f - edge / w, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(b, paint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+    /**
+     * 底栏的「⋯ 更多」收敛（圆屏专用）。
+     *
+     * <h3>为什么是「压宽度」而不是「藏起来」</h3>
+     * 底栏的可见性是页面在 `updateSelectionBar()` / `renderBottomBar()` 里自己算的，而且算完就
+     * `return`。这里如果把多出来的按钮 `GONE` 掉，下一次页面刷新时它看到的是「本来就不该显示」，
+     * 于是自己算出来的那套可见性判断就失真了。所以这里只改**宽度**：按钮仍是 `VISIBLE`（页面的
+     * 判断照旧成立），只是被压成 0 宽，肉眼看不见、也点不到；下次 [refresh] 先全部还原成本来的
+     * 宽度再重新算，状态永远由页面说了算。
+     *
+     * <h3>留哪几颗</h3>
+     * 按 [priorityIds] 的顺序保留 [maxPrimary] 颗（默认 3 颗），不在名单里的排最后。已选计数那种
+     * `0dp + weight` 的标签不算按钮、永远留在条上（它是信息不是操作，且不占挤压预算）。
+     *
+     * 用法：`onCreate` 里 `install(...)` 拿实例；之后**每次**改完按钮可见性调一次 [refresh]。
+     * 方屏下 `install` 返回 null，页面原逻辑一行都不用改。
+     */
+    class Overflow private constructor(
+        private val activity: BaseActivity,
+        private val bar: ViewGroup,
+        private val priorityIds: IntArray,
+        private val maxPrimary: Int,
+        private val moreText: CharSequence
+    ) {
+        /** 每个子 View 原本的宽度（0 表示「0dp + weight」，宽度由 weight 分配）。 */
+        private val origWidths = HashMap<View, Int>()
+
+        /** 每个子 View 原本的 weight（「多选」这种 0dp + weight 的按钮要连 weight 一起收回才压得掉）。 */
+        private val origWeights = HashMap<View, Float>()
+
+        /** 每个子 View 的自然宽度（WRAP_CONTENT 量出来的宽度，不含挤压），按需测量一次后缓存。 */
+        private val naturalWidths = HashMap<View, Int>()
+
+        /** 本轮被压进 ⋯ 的按钮，菜单现算时用它拿文字。 */
+        private var currentExtras: List<View> = emptyList()
+
+        /** 首帧预算为 0（条还没排版）时挂起，等下一次布局回调补算一次。 */
+        private var followUpPending = false
+
+        private val more: TextView
+
+        init {
+            for (i in 0 until bar.childCount) {
+                val child = bar.getChildAt(i)
+                origWidths[child] = child.layoutParams?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+                origWeights[child] = (child.layoutParams as? LinearLayout.LayoutParams)?.weight ?: 0f
+            }
+            more = createMoreButton()
+            // 首帧 refresh 时条多半还没排版（height = 0，预算算不出来），只能先按上限留几颗；
+            // 等条真正量出高度后补算一次，否则「按弦宽自适应」要等到下一次可见性变化才生效
+            bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                if (followUpPending && bar.height > 0) {
+                    followUpPending = false
+                    refresh()
+                }
+            }
+        }
+
+        private fun origWidthOf(view: View): Int =
+            origWidths[view] ?: view.layoutParams?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+
+        /**
+         * 设宽度；[collapse] 为真时连 weight 一起清零。
+         *
+         * 「多选」是 `0dp + weight`：只把宽度设成 0 没用，LinearLayout 会按 weight 重新分给它；
+         * 但还原时也不能因为原宽度是 0 就继续把 weight 清掉，否则它再也回不来（实测第二次进来
+         * 条上只剩排序 / 拖动）。所以「压掉」和「还原」必须是两个动作，不能靠 width==0 推断。
+         */
+        private fun setWidth(view: View, width: Int, collapse: Boolean) {
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+            val weight = (lp as? LinearLayout.LayoutParams)?.weight ?: 0f
+            val targetWeight = if (collapse) 0f else (origWeights[view] ?: 0f)
+            if (lp.width == width && weight == targetWeight) return
+            lp.width = width
+            (lp as? LinearLayout.LayoutParams)?.weight = targetWeight
+            view.layoutParams = lp
+        }
+
+        /**
+         * 按钮自己的自然宽度：WRAP_CONTENT 用 UNSPECIFIED 量一次，不受「被上一轮压成 0 宽」影响。
+         * 「0dp + weight」的按钮（多选）量出来是文字宽度，正好是它至少需要占的宽度。
+         */
+        private fun naturalWidthOf(view: View): Int {
+            naturalWidths[view]?.let { return it }
+            val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            view.measure(spec, spec)
+            val margins = (view.layoutParams as? ViewGroup.MarginLayoutParams)
+                ?.let { it.leftMargin + it.rightMargin } ?: 0
+            val width = view.measuredWidth + margins
+            naturalWidths[view] = width
+            return width
+        }
+
+        /**
+         * 条上这一行实际可用的宽度：栏身**中线**处的弦宽减去栏的左右内边距。
+         *
+         * 不能拿顶边的弦宽当预算——顶边只是这条栏最宽的那一行，按钮却是垂直居中的，
+         * 文字落在中线上，而中线的弦比顶边窄得多（180dp 表盘上 40dp 高的栏：顶边 117dp、
+         * 中线只有 93dp）。按顶边放得下的按钮，字会被表盘圆角切掉。
+         */
+        private fun contentBudgetPx(): Int {
+            val w = activity.window_width
+            val h = activity.window_height
+            if (w <= 0 || h <= 0 || bar.height <= 0) return 0
+            val loc = IntArray(2)
+            bar.getLocationInWindow(loc)
+            val midFromBottom = h - (loc[1] + bar.height / 2f)
+            val chord = RoundGeometry.chordWidthPx(w, midFromBottom.coerceAtLeast(0f))
+            val side = sidePaddingPx(bar)
+            return chord - side * 2
+        }
+
+        private fun createMoreButton(): TextView {
+            val view = TextView(activity)
+            view.id = View.generateViewId()
+            // 样式抄同排第一颗文字按钮：字号 / 字重 / 颜色 / 最小高度 / 内边距 / 背景，
+            // 让它看起来是这一族按钮里的一个，而不是新塞进来的控件
+            val sibling = firstButtonSibling()
+            if (sibling != null) {
+                view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sibling.textSize)
+                view.typeface = sibling.typeface
+                view.setTextColor(sibling.textColors)
+                view.minHeight = sibling.minHeight
+                view.setPadding(
+                    sibling.paddingLeft, sibling.paddingTop,
+                    sibling.paddingRight, sibling.paddingBottom
+                )
+                view.background = sibling.background?.constantState?.newDrawable()
+            } else {
+                val pad = (activity.resources.displayMetrics.density * 6f).toInt()
+                view.setPadding(pad, pad, pad, pad)
+            }
+            view.text = moreText
+            view.gravity = Gravity.CENTER
+            view.visibility = View.GONE
+            view.contentDescription = moreText
+            view.setOnClickListener { showMenu() }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.gravity = Gravity.CENTER_VERTICAL
+            bar.addView(view, lp)
+            origWidths[view] = ViewGroup.LayoutParams.WRAP_CONTENT
+            return view
+        }
+
+        /** 条上第一颗可见的文字按钮，用来给 ⋯ 抄样式。 */
+        private fun firstButtonSibling(): TextView? {
+            for (i in 0 until bar.childCount) {
+                val child = bar.getChildAt(i)
+                if (child === more) continue
+                if (child is TextView && child.visibility == View.VISIBLE &&
+                    child.text.isNotEmpty() && origWidthOf(child) != 0
+                ) {
+                    return child
+                }
+            }
+            return null
+        }
+
+        private fun labelOf(view: View): String {
+            val text = (view as? TextView)?.text?.toString().orEmpty().trim()
+            if (text.isNotEmpty()) return text
+            return view.contentDescription?.toString()?.trim().orEmpty()
+        }
+
+        private fun priorityIndexOf(view: View): Int {
+            val index = priorityIds.indexOf(view.id)
+            return if (index >= 0) index else Int.MAX_VALUE
+        }
+
+        /**
+         * 这一轮留几颗按钮：先受 [maxPrimary] 上限约束，再按弦宽预算逐颗往下砍。
+         *
+         * 固定留 3 颗是不够的：同样是 3 颗，「全选 / 操作 / 退出」比「多选 / 排序 / 拖动」宽出一截，
+         * 而表盘在不同高度上的弦宽又差很多。所以这里量一遍真实宽度，放不下就少留一颗、多出来的进 ⋯。
+         * 预算为 0（还没排版）时退回 [maxPrimary]，等下一次布局回调重算。
+         */
+        private fun resolveKeepCount(ordered: List<View>, budget: Int): Int {
+            val limit = minOf(ordered.size, maxPrimary)
+            if (budget <= 0) return limit
+            for (count in limit downTo 0) {
+                val keptWidth = ordered.take(count).sumOf { naturalWidthOf(it) }
+                val moreWidth = if (count < ordered.size) naturalWidthOf(more) else 0
+                if (keptWidth + moreWidth <= budget) return count
+            }
+            return 0
+        }
+
+        /**
+         * 每次页面改完底栏按钮可见性后调一次。
+         *
+         * 顺序：先把上一轮压掉的按钮宽度还原 → 按页面此刻的可见性挑出「可见的按钮」→ 按优先级与
+         * 弦宽预算决定留几颗（[resolveKeepCount]）→ 其余压成 0 宽 → 决定 ⋯ 显不显示。
+         * 整个过程不改任何可见性。
+         */
+        fun refresh() {
+            if (!isRound()) return
+            val children = ArrayList<View>(bar.childCount)
+            for (i in 0 until bar.childCount) {
+                val child = bar.getChildAt(i)
+                if (child !== more) children.add(child)
+            }
+            children.forEach { setWidth(it, origWidthOf(it), collapse = false) }
+
+            val visible = children.filter { it.visibility == View.VISIBLE && labelOf(it).isNotEmpty() }
+            // 「已选 N 项」这种 0dp + weight 的计数标签没有 id 在优先级名单里，是信息不是操作；
+            // 而「多选」也是 0dp + weight，却在名单里，必须当按钮算（否则它会被 weight 挤成一条缝）
+            val buttons = visible.filter { it.id in priorityIds || origWidthOf(it) != 0 }
+            val labels = visible.filter { it !in buttons }
+            val ordered = buttons.sortedBy { priorityIndexOf(it) }
+            val budget = contentBudgetPx()
+            if (budget <= 0) followUpPending = true
+            val keepCount = resolveKeepCount(ordered, budget)
+            val kept = ordered.take(keepCount).toSet()
+            val extras = ordered.drop(keepCount)
+
+            Logu.d(
+                "roundbar",
+                "refresh budget=$budget kept=${kept.map { labelOf(it) }} ext=${extras.size}"
+            )
+            extras.forEach { setWidth(it, 0, collapse = true) }
+            // 计数标签（「已选 N 项」）是 0dp + weight，会吃掉条上的剩余宽度。实测多选态下它被挤成 3px，
+            // 而「退出多选」被挤进 ⋯——两样都没用了。规则：条上还有 2 颗以上动作（或已经有东西进了 ⋯）
+            // 时它就收起，把宽度让给动作；只剩 1 颗动作时（拖动排序中的「完成」）留它当填充，
+            // 因为那时条上除了它没有别的状态提示。
+            val collapseLabels = kept.size >= 2 || extras.isNotEmpty()
+            labels.forEach { setWidth(it, if (collapseLabels) 0 else origWidthOf(it), collapse = collapseLabels) }
+            currentExtras = extras
+            more.visibility = if (extras.isEmpty()) View.GONE else View.VISIBLE
+            inset(activity, bar)
+        }
+
+        private fun showMenu() {
+            // 菜单条目在点开的这一刻现算：按钮文字会变（「全选 / 取消全选」「拖动 / 完成」），
+            // 缓存一份名字迟早显示过期文案
+            val items = currentExtras.filter { it.visibility == View.VISIBLE }
+            if (items.isEmpty()) {
+                more.visibility = View.GONE
+                return
+            }
+            val labels = items.map { labelOf(it) }
+            TerminalDialog.menu(activity, title = null, items = labels) { index ->
+                // 复用原按钮的点击逻辑：不复制任何业务判断，按钮改了这里自动跟上
+                items.getOrNull(index)?.performClick()
+                // 点完往往换了一个模式（比如「拖动」→ 进拖动模式），可见性由页面自己刷新，
+                // 这里只补一次收敛，免得菜单项对应的按钮被页面重新点亮后仍然埋在 ⋯ 里
+                bar.post { refresh() }
+            }.show()
+        }
+
+        companion object {
+            /**
+             * 圆屏下安装「⋯ 收敛」；方屏返回 null（调用方照常走原逻辑）。
+             *
+             * @param priorityIds 排不下时优先留在条上的按钮 id，**按想留下的顺序**排列（不是集合）
+             * @param maxPrimary 条上最多留几颗按钮（不含计数标签）；实际留几颗还要过弦宽预算，
+         *   放不下会少留几颗、多出来的进 ⋯
+             */
+            fun install(
+                activity: BaseActivity,
+                bar: ViewGroup,
+                priorityIds: IntArray,
+                maxPrimary: Int = 3,
+                moreText: CharSequence = "⋯"
+            ): Overflow? {
+                if (!isRound()) return null
+                inset(activity, bar)
+                return Overflow(activity, bar, priorityIds, maxPrimary, moreText)
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.video.local
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -533,8 +534,11 @@ class DownloadListActivity : RefreshListActivity() {
      */
     private fun updateMultiEntryBar() {
         val arcShowing = roundBarHeightPx > 0 && bottomBar?.visibility == View.VISIBLE
-        findViewById<View>(R.id.multiEntryBar).visibility =
+        val entryBar = findViewById<View>(R.id.multiEntryBar)
+        entryBar.visibility =
             if (selectionMode || sections.isNullOrEmpty() || arcShowing) View.GONE else View.VISIBLE
+        // 圆屏下这条通栏要收进圆内（方屏什么都不做）
+        RoundBottomBar.inset(this, entryBar)
     }
 
     private fun enterSelectionMode(initialPosition: Int) {

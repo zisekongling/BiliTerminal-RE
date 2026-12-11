@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TimeUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import java.util.WeakHashMap
 
 /**
@@ -202,6 +203,8 @@ object TopbarIsland {
         private var origAlpha = 1f
         private var origEllipsize: TextUtils.TruncateAt? = null
         private var origMaxLines = -1
+        /** 圆屏下胶囊按自身宽度把时钟整体下移，撤掉胶囊时要还回原位。 */
+        private var origClockTopMargin = 0
         private var origTitleTopMargin: Int? = null
 
         private val tick = object : Runnable {
@@ -279,6 +282,7 @@ object TopbarIsland {
             origAlpha = clock.alpha
             origEllipsize = clock.ellipsize
             origMaxLines = clock.maxLines
+            origClockTopMargin = (lp as? RelativeLayout.LayoutParams)?.topMargin ?: 0
             val title = top.findViewById<TextView>(R.id.pageName)
             val titleParams = title?.layoutParams as? RelativeLayout.LayoutParams
             if (titleParams != null) origTitleTopMargin = titleParams.topMargin
@@ -320,19 +324,43 @@ object TopbarIsland {
             clock.alpha = 1f
         }
 
+        /**
+         * 圆屏下把整条顶栏塞进圆内：胶囊按「自身宽度所需的弦深」下移，标题再顶到胶囊下方。
+         *
+         * 以前这里只给标题加 3dp，胶囊仍停在布局里的 3dp 处 —— 圆盘顶边 3dp 处弦宽只有 46dp，
+         * 而胶囊（72dp，小屏按屏宽 31% 封顶）横向要占 56dp，两头直接被圆切掉（审计 C1）。
+         * 现在胶囊上边距由 [RoundGeometry.distanceForWidthPx] 反解出「刚好放得下自己宽度」的深度，
+         * 标题则等布局完成后按胶囊的实际底边下推（胶囊高度随字体档位变，不能写死）。
+         */
         private fun nudgeTitle() {
             if (titleNudged) return
             // 只有圆屏适配把时钟居中、胶囊与标题上下叠在一起时才需要避让；
-            // 方屏时钟靠右，标题与胶囊在同一行不重叠，别平白把顶栏抬高 3dp。
+            // 方屏时钟靠右，标题与胶囊在同一行不重叠，别平白把顶栏抬高。
             if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
-            val title = top.findViewById<TextView>(R.id.pageName) ?: return
-            val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return
-            if (origTitleTopMargin == null) origTitleTopMargin = params.topMargin
-            // setRound() 每次 onStart 都会把 topMargin 重算回基准值，所以这里以"当前值"为基准，
-            // 只加一次；titleNudged 防止同一次 onStart 里重复加。
-            params.topMargin = params.topMargin + ToolsUtil.dp2px(TITLE_GAP_DP)
-            title.layoutParams = params
             titleNudged = true
+            val title = top.findViewById<TextView>(R.id.pageName)
+            if (title?.layoutParams is RelativeLayout.LayoutParams && origTitleTopMargin == null) {
+                origTitleTopMargin = (title.layoutParams as RelativeLayout.LayoutParams).topMargin
+            }
+            val clockParams = clock.layoutParams as? RelativeLayout.LayoutParams
+            if (clockParams != null) {
+                clockParams.topMargin =
+                    RoundGeometry.distanceForWidthPx(activity.window_width, pillWidthPx().toFloat()).toInt()
+                clockParams.bottomMargin = 0
+                clock.layoutParams = clockParams
+            }
+            if (title == null) return
+            // 胶囊高度要等布局完才知道：下一帧按实际底边把标题顶下去，且只下推不回拉，
+            // 避免短标题在首帧被拉回胶囊底下（setRound 的 19dp 基准已经够高时不必再动）。
+            clock.post {
+                if (!running) return@post
+                val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return@post
+                val belowPill = clock.top + clock.height + ToolsUtil.dp2px(TITLE_GAP_DP)
+                if (belowPill > params.topMargin) {
+                    params.topMargin = belowPill
+                    title.layoutParams = params
+                }
+            }
         }
 
         private fun restoreTitle() {
@@ -349,6 +377,7 @@ object TopbarIsland {
             val lp = clock.layoutParams ?: ViewGroup.LayoutParams(origWidth, origHeight)
             lp.width = origWidth
             lp.height = origHeight
+            if (lp is RelativeLayout.LayoutParams) lp.topMargin = origClockTopMargin
             clock.layoutParams = lp
             clock.gravity = origGravity
             clock.setTextColor(origTextColor)

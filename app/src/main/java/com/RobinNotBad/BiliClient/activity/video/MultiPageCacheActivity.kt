@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.video
 
 import android.app.Activity
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -89,6 +90,8 @@ class MultiPageCacheActivity : BaseActivity() {
 
         textSelected = findViewById(R.id.text_selected)
         val btnStart = findViewById<View>(R.id.btn_start)
+        // 圆屏下把底栏收进圆内（方屏什么都不做）
+        RoundBottomBar.inset(this, findViewById(R.id.cache_bottom_bar))
 
         // 清晰度口径与其它缓存入口一致：默认跟随全局播放清晰度；这里改的只是这一批，
         // 不写回全局设置，退出页面即失效

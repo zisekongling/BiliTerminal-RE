@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.video
 
 import android.app.Activity
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -109,6 +110,8 @@ class BangumiCacheActivity : BaseActivity() {
 
         textSelected = findViewById(R.id.text_selected)
         btnStart = findViewById(R.id.btn_start)
+        // 圆屏下把底栏收进圆内（方屏什么都不做）
+        RoundBottomBar.inset(this, findViewById(R.id.cache_bottom_bar))
 
         qualityQn = NetworkPlaybackQuality.defaultQn(this)
         qualityLabel = LocalVideo.getQualityLabel(qualityQn)

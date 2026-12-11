@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -264,7 +265,11 @@ open class LocalListActivity : InstanceActivity() {
     /** 勾中的文件夹，按名称记。 */
     private val selectedFolderNames = LinkedHashSet<String>()
 
-    private lateinit var multiSelectBar: View
+    private lateinit var multiSelectBar: ViewGroup
+
+    /** 圆屏下的底部条收敛器；方屏为 null（见 [RoundBottomBar]）。 */
+    private var selectionBarOverflow: RoundBottomBar.Overflow? = null
+
     private lateinit var textSelectedCount: TextView
     private lateinit var btnMultiSelect: TextView
 
@@ -2259,6 +2264,26 @@ open class LocalListActivity : InstanceActivity() {
         btnDeviceVideo.setOnClickListener {
             startActivity(Intent(this, DeviceVideoListActivity::class.java))
         }
+        // 圆屏下这条通栏要收进圆内、按钮要收敛（方屏返回 null，什么都不做）。优先级按状态排：
+        // 多选态只有「全选 / 操作 / 退出」三颗可见，它们排最前就正好全留（「退出」再靠前一位——
+        // 万一真放不下，进 ⋯ 的应该是「全选」而不是它）；平态是「多选 / 排序 / 拖动 / 搜索 /
+        // 听全部 / 本机」，前两颗是主操作，其余按常用度排进 ⋯。
+        selectionBarOverflow = RoundBottomBar.Overflow.install(
+            this,
+            multiSelectBar,
+            intArrayOf(
+                R.id.btnMultiExit,
+                R.id.btnMultiOperate,
+                R.id.btnMultiSelectAll,
+                R.id.btnMultiSelect,
+                R.id.btnSort,
+                R.id.btnDrag,
+                R.id.btnSearch,
+                R.id.btnSearchClear,
+                R.id.btnListenAll,
+                R.id.btnDeviceVideo
+            )
+        )
     }
 
     /**
@@ -2272,6 +2297,14 @@ open class LocalListActivity : InstanceActivity() {
      * - 非多选：多选 / 排序 / 拖动 / 搜索 / 清除（只有搜索中才亮）同排；多选态把它们全藏起来，避免误触。
      */
     private fun updateSelectionBar() {
+        applySelectionBarVisibility()
+        // 圆屏下条上排不下 6~7 颗按钮（180dp 表盘只有约 134dp 宽）：按优先级留几颗、其余压进 ⋯。
+        // 方屏时 selectionBarOverflow 为 null，这行是空操作，行为与改动前完全一致
+        selectionBarOverflow?.refresh()
+    }
+
+    /** [updateSelectionBar] 的本体：只按数据决定每颗按钮的可见性，不管圆屏怎么收敛。 */
+    private fun applySelectionBarVisibility() {
         val canSelect = hasSelectableItems()
         if (selectionMode && !canSelect) {
             exitSelectionMode()

@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.user
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 
 import android.os.Bundle
 import android.util.TypedValue
@@ -387,8 +388,10 @@ class HistoryActivity : RefreshListActivity() {
     }
 
     private fun updateMultiEntryBar() {
-        findViewById<View>(R.id.multiEntryBar).visibility =
-            if (videoList.isEmpty()) View.GONE else View.VISIBLE
+        val entryBar = findViewById<View>(R.id.multiEntryBar)
+        entryBar.visibility = if (videoList.isEmpty()) View.GONE else View.VISIBLE
+        // 圆屏下这条通栏要收进圆内（方屏什么都不做）
+        RoundBottomBar.inset(this, entryBar)
     }
 
     // ==================== 长按菜单（批次 1） ====================

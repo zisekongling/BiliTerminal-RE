@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 圆屏顶栏 / 底栏适配 A 方案：顶栏标题两行限宽 + 底栏弦内避让（用户报，L0 已验 + 模拟器几何已验）**：
+  - **现象**：用户要求「调查所有的底栏和顶栏，看看他们的圆屏适配和小屏占位的情况」；审计（`docs/review/topbar-bottombar-round-audit-2026-12-11.md`）确认两件事：①顶栏的圆屏行为全由 `BaseActivity.setRound()` 一处决定，但圆屏下把标题改成 `WRAP_CONTENT`+`CENTER_HORIZONTAL` 后长标题变成整体居中、两端（含返回箭头）一起被圆盘裁掉、`ellipsize` 打不出省略号；`setRound()` 里按屏宽 18% 算的横向内缩又被后面的 `setPadding(0,0,dp2px(5f),0)` 覆盖，那两行从来没生效。②14 份底栏里 13 份零圆屏处理，底栏贴底边只有 3% 补偿，180dp 表盘上底栏中线处弦宽只有屏宽 66%~75%，两端各 13~22dp 落在圆外；「已下载」页的多选条在 180dp 上要排 6~7 颗按钮、实测 190dp+，必然溢出。
+  - **根因**：圆屏适配只认 `pageName` 与 `timeText` 两个控件，既没有「按弦宽限宽」的能力，也完全没有底栏的介入点。
+  - **改法**（用户在设计稿三方案里回复「A」，即顶栏「两行限宽」+ 底栏「弦内避让」）：
+    - `util/view/RoundGeometry.kt`（新增）：`chordWidthPx(直径, 距该边距离)` = `2√(r²−(r−d)²)`（向下取整）、`distanceForWidthPx`、`fitWidthPx`。纯函数、不碰 View。
+    - `BaseActivity.setRound()`：时钟改成 `CENTER_HORIZONTAL` + `topMargin=4dp` + `11sp`（原来写的是 `12f`，而 `TextView.textSize` 收 px，320dpi 上只有 6sp）；标题摘掉 `START_OF`/`END_OF`、改 `CENTER_HORIZONTAL` + `WRAP_CONTENT`、`topMargin=19dp`，限宽交给 `maxWidth=RoundGeometry.fitWidthPx(屏宽, 块宽, 标题行高度)`（块宽 116dp；顶栏里除标题与时钟外还有可见按钮时减 48dp，由新增的 `hasTopbarRightSibling()` 判）；排完版再 `post{}` 一次按时钟底边把标题往下推（`时钟底 + 3dp`，只推不回拉）；圆屏关掉时把 `maxWidth` 复位成 `Int.MAX_VALUE`。删掉被覆盖的 `paddingH/paddingV` 死代码。
+    - `ui/widget/RoundBottomBar.kt`（新增）：`inset()` 取底栏栏身**中线**（`getLocationInWindow` 取窗口坐标——用 `bar.top/bar.bottom` 是相对父容器的，实测会把弦宽算成 313px、内缩只剩 3px）所在高度的弦宽，把通栏底栏左右内缩到弦内、并把纯色背景换成两端 10% 渐隐；栏内左右内边距封顶 3dp。`Overflow` 按「弦宽 − 侧内边距」做预算、量每颗按钮的自然宽度，超出就少留一颗、其余压成 0 宽并进 `⋯`（`TerminalDialog.menu` 列出，条目直接 `performClick()` 原按钮，不复制业务判断）；首帧条还未排版时挂一个布局回调补算一次；「已选 N 项」这种 0dp+weight 的标签在条上还有 2 颗以上动作时收起，把宽度让给动作。方屏 `install()` 直接返回 null。
+    - 接线 6 处：`LocalListActivity`（多选条 + `Overflow`，优先级「退出 / 操作 / 全选 / 多选 / 排序 / 拖动 / 搜索 / 清除 / 听全部 / 本机」）、`BangumiCacheActivity` 与 `MultiPageCacheActivity`（`cache_bottom_bar`）、`DownloadListActivity` / `HistoryActivity` / `FavoriteVideoListActivity`（`multiEntryBar`）。
+    - `ui/widget/TopbarIsland.kt`：`nudgeTitle()` 改成「先按胶囊宽度算下沉距离（`distanceForWidthPx`）、再把标题推到胶囊下沿 +3dp」；原来只给标题加 3dp，胶囊自己停在布局的 3dp 处而那里弦宽只有 46dp，必要被切。
+  - **不改的地方**：方屏行为与改动前完全一致（`setRound` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar` 全部入口先判 `isRound()`）；底栏自己的可见性、收放动画、`ScrollRetractDecider` 一行未动（`Overflow` 只改宽度、从不改 visibility，页面那套判断照旧成立）；`activity_player` / 短视频页 / 私信页 / `activity_device_video` 等审计里的 B3~B8、A4~A6 均未动。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/view/RoundGeometryTest.kt` 5 例（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134、`distanceForWidth(180,68)` 落在 6~7、`fitWidth(180,116,19)=110`、直径 0 时原样返回）。
+  - **L0**：主工作区 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 37s**（两个 flavor 都出包），单测全绿（4689 例）；清理诊断日志后又复跑一次，同样绿。
+  - **模拟器 L1（几何，已验）**：`poc21`（Android 5.0 x86）+ `wm size 320x320` + `wm density 280` ⇒ 窗口 320×311px @1.75 = **183dp**，`player_ui_round=true`。顶栏整条 92px（改前 67px），时钟 `[117,7][202,53]`、标题 `[108,58][211,92]`（按时钟底边下推）；标题 `maxWidth=194px`（=110dp），带右侧按钮的 `SettingPlayerUiActivity` 是 `wanted=119 max=119 sib=true`。底栏平态只剩「多选 / 排序」+ `⋯`、内容占 x `78..242` 而中线弦内区间是 x `67..253`（全部在圆内）；多选态剩「退出 / 操作」+ `⋯`；`⋯` 菜单点开是 `TerminalDialog` 列表、条目点击触发原按钮。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EH（EH1–EH7）——真圆屏上的两行观感、长标题是否真的出省略号（模拟器上页面标题都短，且 `uiautomator` 把中文写成 `?`，读不到文案）、带右侧按钮页面的实际落点、缓存页 / 下载列表 / 历史 / 收藏夹四处底栏、`⋯` 菜单手感、方屏回归、开灵动岛后的观感。
+
 - **26.12.11 旧版播放界面「更多」展开的列表被左列的锁定按钮 / 倍速文字压住（用户报，L0 已验 + 模拟器已复现复验）**：
   - **现象**：用户原话「由更多按钮展开的列表也会叠到普通视频按钮底下」（与 #514 是同一屏里的同一类问题）。在 320×408 px @240dpi（213×272dp，与用户的小天才 monaco_go 同宽）的模拟器上复现：点开右列「更多」后，展开条一路顶到屏幕左缘（x≈0..305），左列的锁定图标与「× 1.0」正画在展开条最左边那一格上，那一格被完全盖住。
   - **根因**：`left_control`（左列）在 `activity_player.xml` 里是 `root_layout` 的**最后一个**子 View，RelativeLayout 按子序绘制 → 它恒压在 `control_layout` 之上；而右列与底部的「更多」展开条（`right_group_scroll` / `bottom_group_scroll`）都长在 `control_layout` 里面。窄屏上展开条会一路顶到屏幕左缘（默认右列组 9 颗按钮约 296dp，手表 213dp 宽放不下），左列就正好压在展开条最左那一格上。#514 只把卡片层 `card_bg` 提到左列之上，没有动左列与控制层之间的次序。

@@ -66,12 +66,33 @@ import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
+import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 
+
+/**
+ * 圆屏顶栏（`player_ui_round`）的标题几何：距顶边距离、标题块目标宽度、右侧按钮预留宽度（dp）。
+ *
+ * 19dp 是设计稿 `design/watch-bars/spec.html` 定的两行布局：时钟行占 0~16dp、标题行 19~33dp。
+ * 块宽目标 116dp，实际取「该行弦宽」（180dp 圆盘上第 19dp 处弦宽约 110dp）；顶栏右侧另有关闭 /
+ * 分享 / 刷新按钮的页面再把块宽减掉 [ROUND_TITLE_SIBLING_DP]，避免标题居中后压到按钮上。
+ */
+private const val ROUND_TITLE_TOP_DP = 19f
+private const val ROUND_TITLE_BLOCK_DP = 116f
+private const val ROUND_TITLE_SIBLING_DP = 48f
+
+/** 圆屏顶栏时钟字号（sp）。方屏用主题给的 text_caption（11sp），这里对齐同一档。 */
+private const val ROUND_CLOCK_SP = 11f
+
+/** 圆屏下时钟距窗口顶的距离（dp）：圆盘最顶一行的弦宽是 0，时钟不能贴边。 */
+private const val ROUND_CLOCK_TOP_DP = 4f
+
+/** 圆屏下标题与时钟之间的间距（dp）。 */
+private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
     @JvmField var window_width: Int = 0
@@ -446,12 +467,8 @@ open class BaseActivity : AppCompatActivity() {
         if (pagename != null) {
             pagename.maxLines = 1
             pagename.ellipsize = TextUtils.TruncateAt.END
-            if (SharedPreferencesUtil.getBoolean("player_ui_round", false)) {
+            if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
                 try {
-                    val paddingH = (window_width * 0.18).toInt()
-                    val paddingV = (window_width * 0.03).toInt()
-                    pagename.setPadding(paddingH, paddingV, paddingH, 0)
-
                     // 时钟的宿主容器：现在所有布局里 top 都是 RelativeLayout、时钟直接挂在它下面。
                     // 但这里仍按【真实父容器】决定 LayoutParams 类型 —— 26.11.01 之前首页
                     // (`activity_simple_main_refresh`) 把时钟套在 menuArea(LinearLayout) 里，
@@ -462,26 +479,67 @@ open class BaseActivity : AppCompatActivity() {
                     // （ClassCastException，且抛在 measure 阶段，外面的 try 根本兜不住）。
                     clock?.let { clockView ->
                         val clockParams = newTopbarParams(clockView)
-                        if (clockParams is RelativeLayout.LayoutParams)
+                        if (clockParams is RelativeLayout.LayoutParams) {
                             clockParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
-                        clockView.layoutParams = clockParams
+                            // 圆盘最顶上一行的弦宽只有 0：把时钟往下挪一点点，别让它的大字上半截
+                            // 落在弧外。灵动岛开着时它自己还会按胶囊宽度再下沉一次（两处都只往下推）
+                            clockParams.topMargin = ToolsUtil.dp2px(ROUND_CLOCK_TOP_DP)
+                        }
                         clockView.alpha = 0.85f
-                        clockView.textSize = 12f
+                        clockView.layoutParams = clockParams
+                        // 这里一直是 12f ——那是 12 **px**（TextView.textSize 收的是 px），
+                        // 320dpi 上只有 6sp，圆屏时钟比方屏小一半；改成 sp 才和设计稿的 11sp 对上。
+                        clockView.textSize = ToolsUtil.sp2px(ROUND_CLOCK_SP).toFloat()
                     }
 
+                    // 标题块按「标题行所在高度的弦宽」限宽（26.12.11 圆屏适配 A 方案）。
+                    // 以前是 WRAP_CONTENT + 居中、不设宽度上限：长标题直接长出圆外、两端一起被切，
+                    // 连省略号都没有；上面那几行 padding 又被这里的 setPadding 整个覆盖，从来没生效过。
+                    val titleTopPx = ToolsUtil.dp2px(ROUND_TITLE_TOP_DP)
+                    val wantedPx = if (hasTopbarRightSibling(pagename, clock))
+                        ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP - ROUND_TITLE_SIBLING_DP)
+                    else ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP)
                     val pnParams = newTopbarParams(pagename)
-                    if (pnParams is RelativeLayout.LayoutParams)
+                    if (pnParams is RelativeLayout.LayoutParams) {
+                        // 有 5 份顶栏把标题约束在右侧按钮（分享 / 刷新 / 全屏）左边；圆屏下改成整体居中，
+                        // 这些约束必须摘掉，否则 CENTER_HORIZONTAL 与 toStartOf 打架、位置随厂商实现漂移。
+                        pnParams.removeRule(RelativeLayout.START_OF)
+                        pnParams.removeRule(RelativeLayout.END_OF)
                         pnParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
+                    }
                     pnParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
                     pnParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    pnParams.topMargin = (window_height * 0.01).toInt() + ToolsUtil.sp2px(12f)
-                    pnParams.bottomMargin = (window_height * 0.01).toInt()
+                    pnParams.marginStart = 0
+                    pnParams.marginEnd = 0
+                    pnParams.topMargin = titleTopPx
+                    pnParams.bottomMargin = 0
                     pagename.layoutParams = pnParams
-                    pagename.setPadding(0, 0, ToolsUtil.dp2px(5f), 0)
-                    Logu.d("round", "ok")
+                    // 限宽交给 maxWidth：短标题仍按内容宽度居中，长标题到块宽为止出省略号。
+                    pagename.maxWidth =
+                        RoundGeometry.fitWidthPx(window_width, wantedPx, titleTopPx.toFloat())
+                    pagename.setPadding(0, 0, 0, 0)
+                    // 时钟的真实高度由字体 / 主题决定（同一份布局在经典风格里时钟更大），
+                    // 固定 19dp 只是「时钟在最矮时」的下限：排完版再按时钟底边把标题往下推一次。
+                    pagename.post {
+                        val clockView = clock ?: return@post
+                        val lp = pagename.layoutParams as? RelativeLayout.LayoutParams ?: return@post
+                        val want = maxOf(lp.topMargin, clockView.bottom + ToolsUtil.dp2px(ROUND_TITLE_GAP_DP))
+                        if (want > lp.topMargin) {
+                            lp.topMargin = want
+                            pagename.layoutParams = lp
+                            Logu.d("round", "title pushed to $want (clock bottom=${clockView.bottom})")
+                        }
+                    }
+                    Logu.d(
+                        "round",
+                        "ok w=$window_width h=$window_height top=$titleTopPx wanted=$wantedPx max=${pagename.maxWidth} sib=${hasTopbarRightSibling(pagename, clock)}"
+                    )
                 } catch (e: Throwable) {
                     MsgUtil.err(UiText.of("圆屏适配执行错误："), e)
                 }
+            } else if (pagename.maxWidth != Int.MAX_VALUE) {
+                // 圆屏适配关掉后要把限宽摘掉，否则方屏仍按圆盘的窄块截标题
+                pagename.maxWidth = Int.MAX_VALUE
             }
         }
         // 顶栏高度是独立设置项（默认 0 = 跟随内容），开没开圆屏都要跑
@@ -545,6 +603,25 @@ open class BaseActivity : AppCompatActivity() {
             else params.removeRule(RelativeLayout.CENTER_VERTICAL)
             child.layoutParams = params
         }
+    }
+
+    /**
+     * 顶栏里除标题和时钟之外，还有没有别的可见控件（分享 / 刷新 / 全屏按钮）。
+     *
+     * 5 份布局把标题约束在右侧按钮左边（`layout_toStartOf`）：`activity_live_info`、
+     * `activity_opus_info`（btn_share）、`activity_private_msg`（refresh_btn）、
+     * `activity_setting_player_ui`（btnFull）、`activity_simple_refresh`（btn_sub / btn_share）。
+     * 圆屏下标题改成整体居中、那几条约束被摘掉，必须同时把块宽留出按钮的位置，否则长标题
+     * 会直接压在按钮上。判定放在这里而不是按布局枚举，是为了以后加按钮的页面不用再改 setRound。
+     */
+    private fun hasTopbarRightSibling(title: View, clock: View?): Boolean {
+        val bar = findViewById<ViewGroup>(R.id.top) ?: return false
+        for (i in 0 until bar.childCount) {
+            val child = bar.getChildAt(i)
+            if (child === title || child === clock) continue
+            if (child.visibility == View.VISIBLE) return true
+        }
+        return false
     }
 
     /**

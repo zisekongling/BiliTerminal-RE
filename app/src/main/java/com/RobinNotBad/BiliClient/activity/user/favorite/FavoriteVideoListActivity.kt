@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.user.favorite
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -515,8 +516,10 @@ class FavoriteVideoListActivity : RefreshListActivity() {
     }
 
     private fun updateMultiEntryBar() {
-        findViewById<View>(R.id.multiEntryBar).visibility =
-            if (selectionMode || videoList.isEmpty()) View.GONE else View.VISIBLE
+        val entryBar = findViewById<View>(R.id.multiEntryBar)
+        entryBar.visibility = if (selectionMode || videoList.isEmpty()) View.GONE else View.VISIBLE
+        // 圆屏下这条通栏要收进圆内（方屏什么都不做）
+        RoundBottomBar.inset(this, entryBar)
     }
 
     /**
