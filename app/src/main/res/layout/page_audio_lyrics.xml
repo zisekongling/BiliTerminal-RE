@@ -9,8 +9,9 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- 歌词顶栏：来源标签 + 手输选词 -->
+    <!-- 歌词顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角 -->
     <LinearLayout
+        android:id="@+id/audio_lyric_top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -32,6 +33,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_audio_pill_accent"
+            android:gravity="center"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_lyric_manual_btn"

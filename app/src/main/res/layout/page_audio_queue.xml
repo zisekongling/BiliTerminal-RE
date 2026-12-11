@@ -9,8 +9,9 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- 队列顶栏：当前队列标题 + 管理/新建多队列 -->
+    <!-- 队列顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角 -->
     <LinearLayout
+        android:id="@+id/audio_queue_top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
@@ -33,6 +34,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_queue_manage"
@@ -46,6 +48,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="5dp"
+        android:fillViewport="true"
         android:scrollbars="none">
 
         <LinearLayout

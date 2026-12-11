@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 听歌模式流光封面、圆屏顶栏居中适配与主屏音量按钮加回（用户反馈，L0 已验）**：
+  - **现象**：用户实机体验反馈三点：① 柔焦封面氛围底图观感不佳，改为纯流光封面；② 圆屏模式下顶栏文字与功能按键未居中适配，易贴边切角；③ 主控屏缺少直接调整音量的按钮。
+  - **改法**：
+    - `ui/audio/AudioAmbientBackgroundView.kt` + `AudioPlayerActivity.kt`：彻底移除低分辨率 `24×24` 模糊位图底图绘制，改为从封面上下半区提取主/副双色驱动双光斑弥散流光（播放时轻量 translate 缓流、零每帧 Shader 分配，暂停/省电自动停住，省电模式仍纯黑 OLED）。
+    - 圆屏顶栏全面居中适配：`page_audio_main_round.xml` 顶栏改为双行严格居中（顶部正中时钟 + 下方指示点与曲目序号），避开圆屏顶部左右弧角；`page_audio_queue.xml` 与 `page_audio_lyrics.xml` 在圆屏模式下自动将顶栏切换为上下居中堆叠（标题居中 + 「管理 / 手输选词」按钮居中置于下方，附带 `AudioUiSpec.roundTopHeaderHorizontalInsetDp` 左右安全留白，多队列标签条居中对齐）。
+    - 主屏加回正圆音量按钮：新增 `drawable/ic_audio_volume.xml`，在圆屏与方屏底部操作栏加入 `audio_btn_volume`（短按弹音量档位、长按一键静音/恢复 100%）。方屏 5 枚圆钮沿用 `AudioUiSpec.squareBottomButtonSizeDp(..., count = 5, gapDp = 4f)` 保持 1:1 正圆；圆屏 5 枚圆钮采用沿圆弧排布（左右最外侧两枚上提 9dp，按 `AudioUiSpec.roundBottomActionButtonSizeDp` 缩放 24–28dp），确保 233dp 与 196dp 圆屏均与底部 112° 表圈弧零重叠。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` 全绿（含新增 5 键方屏/圆屏几何与顶栏留白单测）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DT（流光封面观感、圆屏三屏顶栏居中无切角、圆屏/方屏音量键手感和零重叠）。
+
 - **26.12.11 方屏听歌页底部 4 枚操作键被拉伸成椭圆（用户反馈，L0 已验）**：
   - **现象**：用户报「听歌播放器的底部按钮是椭圆形的」。圆屏档正常，只有方屏档是椭圆。
   - **根因**：`res/layout/page_audio_main_square.xml` 底部那排 4 枚精简操作键（`audio_btn_mode` / `audio_btn_like` / `audio_btn_sleep` / `audio_btn_more`）写成 `android:layout_width="0dp"` + `android:layout_weight="1"` + `android:layout_height="32dp"`，被 weight 摊成整行 1/4 宽（约 47–105dp 宽 × 32dp 高）；而它们的背景 `drawable/bg_audio_circle_btn` 是 `shape=oval`，宽高不等就被画成椭圆（约 3:1）。圆屏同款按钮在 `page_audio_main_round.xml` 里是固定 30dp×30dp 正方形，所以只有方屏出问题。

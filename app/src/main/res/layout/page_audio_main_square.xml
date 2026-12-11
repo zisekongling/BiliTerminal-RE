@@ -246,9 +246,9 @@
                 app:srcCompat="@drawable/ic_audio_next" />
         </LinearLayout>
 
-        <!-- 底部 4 枚精简操作键：模式(4套动态图标) / 点赞 / 定时 / 工具箱（无切回视频）
+        <!-- 底部 5 枚正圆操作键：模式(4套动态图标) / 音量 / 点赞 / 定时 / 工具箱（无切回视频）
              背景 bg_audio_circle_btn 是 shape=oval，必须保持宽高 1:1 才是正圆；
-             早前写成 width=0dp + weight 铺满整行，被拉成约 3:1 的椭圆（26.12.11 修）。 -->
+             窄屏由 adaptDimensionsForWatchScreen 按实际屏宽等比缩放，确保正圆且不溢出。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -260,7 +260,7 @@
                 android:id="@+id/audio_btn_mode"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_play_mode"
                 android:padding="6.5dp"
@@ -268,10 +268,21 @@
                 app:srcCompat="@drawable/ic_audio_mode_sequential" />
 
             <ImageButton
+                android:id="@+id/audio_btn_volume"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginHorizontal="4dp"
+                android:background="@drawable/bg_audio_circle_btn"
+                android:contentDescription="@string/audio_tool_volume"
+                android:padding="6.5dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_audio_volume" />
+
+            <ImageButton
                 android:id="@+id/audio_btn_like"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_like"
                 android:padding="6.5dp"
@@ -282,7 +293,7 @@
                 android:id="@+id/audio_btn_sleep"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_tool_sleep"
                 android:padding="6.5dp"
@@ -293,7 +304,7 @@
                 android:id="@+id/audio_btn_more"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_tools"
                 android:padding="6.5dp"

@@ -148,6 +148,24 @@ class AudioCorePoliciesTest {
             assertTrue(side > 0f)
         }
 
+        // 5 枚圆钮（含音量键）：同样 1:1 正方形且窄屏自动缩放不超宽
+        for (rowWidth in listOf(240f, 213f, 196f, 176f, 160f, 140f)) {
+            val side = AudioUiSpec.squareBottomButtonSizeDp(
+                rowWidthDp = rowWidth,
+                count = 5,
+                gapDp = AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP
+            )
+            val total = side * 5 + AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP * 2f * 5
+            assertTrue("5键 rowWidth=$rowWidth total=$total 溢出", total <= rowWidth + 0.001f)
+            assertTrue(side > 0f && side <= AudioUiSpec.SQUARE_BOTTOM_BTN_MAX_DP)
+        }
+
+        // 圆屏底部 5 枚沿弧圆钮尺寸与圆屏顶栏安全留白
+        assertEquals(24f, AudioUiSpec.roundBottomActionButtonSizeDp(196f), 0.001f)
+        assertEquals(26f, AudioUiSpec.roundBottomActionButtonSizeDp(212f), 0.001f)
+        assertEquals(28f, AudioUiSpec.roundBottomActionButtonSizeDp(233f), 0.001f)
+        assertTrue(AudioUiSpec.roundTopHeaderHorizontalInsetDp(233f) in 22f..44f)
+
         // 非法入参兜底
         assertEquals(0f, AudioUiSpec.squareBottomButtonSizeDp(280f, 0), 0.001f)
     }

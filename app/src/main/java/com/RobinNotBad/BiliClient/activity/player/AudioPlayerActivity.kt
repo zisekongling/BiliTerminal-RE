@@ -9,6 +9,7 @@ import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -126,6 +127,7 @@ class AudioPlayerActivity : BaseActivity() {
         super.onResume()
         val powerSave = isPowerSaveEnabled()
         mainHolder?.ambientBg?.setPowerSaveMode(powerSave)
+        mainHolder?.ambientBg?.setFlowActive(latestSnapshot.isPlaying && !powerSave)
         if (latestSnapshot.isPlaying && !powerSave) {
             startCoverSpin()
         } else {
@@ -136,6 +138,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        mainHolder?.ambientBg?.setFlowActive(false)
         pauseCoverSpin()
     }
 
@@ -322,14 +325,16 @@ class AudioPlayerActivity : BaseActivity() {
                 main.timeDur?.text = durStr
             }
 
-            // 封面图与柔焦流光背景
+            // 封面图与流光氛围背景
             val coverUrl = track?.cover.orEmpty()
             if (coverUrl != lastLoadedCoverUrl) {
                 lastLoadedCoverUrl = coverUrl
                 loadCoverAndBackdrop(main, coverUrl)
             }
 
-            if (snap.isPlaying && !isPowerSaveEnabled() && isRoundMode) {
+            val powerSave = isPowerSaveEnabled()
+            main.ambientBg.setFlowActive(snap.isPlaying && !powerSave)
+            if (snap.isPlaying && !powerSave && isRoundMode) {
                 startCoverSpin()
             } else {
                 pauseCoverSpin()
@@ -414,8 +419,7 @@ class AudioPlayerActivity : BaseActivity() {
         val density = resources.displayMetrics.density
         if (url.isEmpty()) {
             main.cover.setImageDrawable(GlideUtil.placeholderDrawable(this, R.mipmap.placeholder))
-            main.ambientBg.setBackdropBitmap(null)
-            main.ambientBg.setAccentColor(Color.parseColor("#FF2A2044"))
+            main.ambientBg.setFlowColors(Color.parseColor("#FF584096"), Color.parseColor("#FF2A4D86"))
             return
         }
         val req = Glide.with(this)
@@ -427,7 +431,7 @@ class AudioPlayerActivity : BaseActivity() {
             req.transform(RoundedCorners((10f * density).toInt())).into(main.cover)
         }
 
-        // 异步取小图同时驱动柔焦底图与主色光晕（省电模式下仍跳过渲染）
+        // 异步取封面小图提取主/副流光配色（不绘低分辨率模糊底图，只用双色流光）
         Glide.with(this)
             .asBitmap()
             .load(GlideUtil.url(url))
@@ -435,51 +439,74 @@ class AudioPlayerActivity : BaseActivity() {
             .into(object : CustomTarget<Bitmap>() {
                 override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
                     if (isFinishing || isDestroyed) return
-                    main.ambientBg.setBackdropBitmap(resource)
-                    val accent = extractAccentColor(resource)
-                    main.ambientBg.setAccentColor(accent)
-                    main.arcProgress?.accentColor = accent
-                    main.capsuleProgress?.accentColor = accent
+                    val (primary, secondary) = extractFlowColors(resource)
+                    main.ambientBg.setFlowColors(primary, secondary)
+                    main.arcProgress?.accentColor = primary
+                    main.capsuleProgress?.accentColor = primary
                 }
 
                 override fun onLoadCleared(placeholder: Drawable?) = Unit
             })
     }
 
-    private fun extractAccentColor(bitmap: Bitmap): Int {
+    /** 从封面上下半区分别提取主色与副色，用于纯流光双光斑氛围渲染。 */
+    private fun extractFlowColors(bitmap: Bitmap): Pair<Int, Int> {
+        val defaultPrimary = Color.parseColor("#FFFB7299")
+        val defaultSecondary = Color.parseColor("#FF5A78E6")
         return try {
-            var rSum = 0L
-            var gSum = 0L
-            var bSum = 0L
-            var count = 0L
-            val stepX = (bitmap.width / 6).coerceAtLeast(1)
-            val stepY = (bitmap.height / 6).coerceAtLeast(1)
-            var y = 0
-            while (y < bitmap.height) {
-                var x = 0
-                while (x < bitmap.width) {
-                    val px = bitmap.getPixel(x, y)
-                    val r = Color.red(px)
-                    val g = Color.green(px)
-                    val b = Color.blue(px)
-                    if (r + g + b > 55) {
-                        rSum += r
-                        gSum += g
-                        bSum += b
-                        count++
-                    }
-                    x += stepX
-                }
-                y += stepY
+            val midY = (bitmap.height / 2).coerceAtLeast(1)
+            val topColor = sampleRegionColor(bitmap, 0, midY)
+            val bottomColor = sampleRegionColor(bitmap, midY, bitmap.height)
+            val primary = topColor ?: bottomColor ?: defaultPrimary
+            val secondary = bottomColor ?: topColor ?: defaultSecondary
+            // 若上下色差过小，自动对副色做轻度色相偏转保持双光斑流光层次
+            val diff = kotlin.math.abs(Color.red(primary) - Color.red(secondary)) +
+                kotlin.math.abs(Color.green(primary) - Color.green(secondary)) +
+                kotlin.math.abs(Color.blue(primary) - Color.blue(secondary))
+            if (diff < 45) {
+                val hsv = FloatArray(3)
+                Color.colorToHSV(primary, hsv)
+                hsv[0] = (hsv[0] + 42f) % 360f
+                hsv[1] = (hsv[1] * 0.88f).coerceIn(0.28f, 0.92f)
+                primary to Color.HSVToColor(hsv)
+            } else {
+                primary to secondary
             }
-            if (count == 0L) return Color.parseColor("#FFFB7299")
-            val r = ((rSum / count).toInt() + 45).coerceIn(95, 255)
-            val g = ((gSum / count).toInt() + 40).coerceIn(90, 245)
-            val b = ((bSum / count).toInt() + 50).coerceIn(105, 255)
-            Color.rgb(r, g, b)
         } catch (_: Throwable) {
-            Color.parseColor("#FFFB7299")
+            defaultPrimary to defaultSecondary
         }
+    }
+
+    private fun sampleRegionColor(bitmap: Bitmap, startY: Int, endY: Int): Int? {
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        val stepX = (bitmap.width / 6).coerceAtLeast(1)
+        val stepY = ((endY - startY) / 4).coerceAtLeast(1)
+        var y = startY
+        while (y < endY) {
+            var x = 0
+            while (x < bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                if (r + g + b > 50) {
+                    rSum += r
+                    gSum += g
+                    bSum += b
+                    count++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        if (count == 0L) return null
+        val r = ((rSum / count).toInt() + 45).coerceIn(95, 255)
+        val g = ((gSum / count).toInt() + 40).coerceIn(90, 245)
+        val b = ((bSum / count).toInt() + 50).coerceIn(105, 255)
+        return Color.rgb(r, g, b)
     }
 
     private fun startCoverSpin() {
@@ -1036,6 +1063,7 @@ class AudioPlayerActivity : BaseActivity() {
         val loading: ProgressBar = view.findViewById(R.id.audio_loading)
         val btnNext: ImageButton = view.findViewById(R.id.audio_btn_next)
         val btnMode: ImageButton = view.findViewById(R.id.audio_btn_mode)
+        val btnVolume: ImageButton = view.findViewById(R.id.audio_btn_volume)
         val btnLike: ImageButton = view.findViewById(R.id.audio_btn_like)
         val btnSleep: ImageButton = view.findViewById(R.id.audio_btn_sleep)
         val btnMore: ImageButton = view.findViewById(R.id.audio_btn_more)
@@ -1076,6 +1104,14 @@ class AudioPlayerActivity : BaseActivity() {
                     btnMode.setImageResource(modeIconRes(next))
                     MsgUtil.showMsg(modeLabel(next))
                 }
+            }
+
+            btnVolume.setOnClickListener { showVolumeDialog() }
+            btnVolume.setOnLongClickListener {
+                val target = if (latestSnapshot.volumePercent > 0) 0 else 100
+                AudioPlayerService.dispatchSetVolume(target)
+                MsgUtil.showMsg(getString(R.string.audio_volume_toast, target))
+                true
             }
 
             btnLike.setOnClickListener {
@@ -1132,32 +1168,43 @@ class AudioPlayerActivity : BaseActivity() {
             val widthDp = dm.widthPixels / dm.density
             val heightDp = dm.heightPixels / dm.density
             val minDp = min(widthDp, heightDp)
-            if (isRoundMode && minDp < 210f) {
-                // 超小圆屏（如 196dp 表盘）等比收紧圆钮尺寸，确保 100% 零重叠
-                val playPx = (48f * dm.density).toInt()
-                playContainer.layoutParams = playContainer.layoutParams.apply {
-                    width = playPx
-                    height = playPx
-                }
-                val subBtnPx = (26f * dm.density).toInt()
-                for (b in listOf(btnMode, btnLike, btnSleep, btnMore)) {
-                    b.layoutParams = b.layoutParams.apply {
-                        width = subBtnPx
-                        height = subBtnPx
+            val bottomButtons = listOf(btnMode, btnVolume, btnLike, btnSleep, btnMore)
+            if (isRoundMode) {
+                if (minDp < 210f) {
+                    val playPx = (46f * dm.density).toInt()
+                    playContainer.layoutParams = playContainer.layoutParams.apply {
+                        width = playPx
+                        height = playPx
                     }
                 }
-            } else if (!isRoundMode) {
+                val subBtnPx = (AudioUiSpec.roundBottomActionButtonSizeDp(minDp) * dm.density).toInt()
+                val gapPx = ((if (minDp < 205f) 2.5f else 3f) * dm.density).toInt()
+                val liftPx = (9f * dm.density).toInt()
+                bottomButtons.forEachIndexed { idx, b ->
+                    val lp = (b.layoutParams as? LinearLayout.LayoutParams) ?: return@forEachIndexed
+                    lp.width = subBtnPx
+                    lp.height = subBtnPx
+                    lp.marginStart = gapPx
+                    lp.marginEnd = gapPx
+                    // 最左与最右两枚沿圆弧上提，保持与底部 112° 进度弧安全间距
+                    lp.bottomMargin = if (idx == 0 || idx == bottomButtons.lastIndex) liftPx else 0
+                    b.layoutParams = lp
+                }
+            } else {
                 val coverDp = AudioUiSpec.squareCoverSizeDp(widthDp, heightDp)
                 val px = (coverDp * dm.density).toInt().coerceAtMost((56f * dm.density).toInt())
                 cover.layoutParams = cover.layoutParams.apply {
                     width = px
                     height = px
                 }
-                // 底部 4 枚圆钮：oval 背景必须 1:1，早前用 weight 铺满整行会被拉成椭圆（26.12.11 修）；
-                // 这里按实际屏宽重算正方形边长，小方表自动缩小而不是溢出。
-                val sidePx = (AudioUiSpec.squareBottomButtonSizeDp(widthDp - 20f) * dm.density).toInt()
-                val gapPx = (AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_DP * dm.density).toInt()
-                for (b in listOf(btnMode, btnLike, btnSleep, btnMore)) {
+                // 底部 5 枚圆钮：oval 背景必须 1:1，按实际屏宽重算正方形边长，小方表自动缩小而不是溢出。
+                val sidePx = (AudioUiSpec.squareBottomButtonSizeDp(
+                    rowWidthDp = widthDp - 20f,
+                    count = bottomButtons.size,
+                    gapDp = AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP
+                ) * dm.density).toInt()
+                val gapPx = (AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP * dm.density).toInt()
+                for (b in bottomButtons) {
                     val lp = (b.layoutParams as? LinearLayout.LayoutParams) ?: continue
                     lp.width = sidePx
                     lp.height = sidePx
@@ -1173,6 +1220,7 @@ class AudioPlayerActivity : BaseActivity() {
     // ==================== Page 0：多队列 + 虚拟合集 ====================
 
     private inner class QueuePageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val topBar: LinearLayout = view.findViewById(R.id.audio_queue_top_bar)
         val header: TextView = view.findViewById(R.id.audio_queue_header)
         val manageBtn: TextView = view.findViewById(R.id.audio_queue_manage_btn)
         val tabsContainer: LinearLayout = view.findViewById(R.id.audio_queue_tabs_container)
@@ -1186,9 +1234,31 @@ class AudioPlayerActivity : BaseActivity() {
             recycler.adapter = adapter
             if (isRoundMode) {
                 val dm = resources.displayMetrics
-                val vPad = (AudioUiSpec.roundListVerticalPaddingDp(dm.heightPixels / dm.density) * dm.density).toInt()
-                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(dm.widthPixels / dm.density) * dm.density).toInt()
-                view.setPadding(hPad, vPad, hPad, vPad)
+                val widthDp = dm.widthPixels / dm.density
+                val heightDp = dm.heightPixels / dm.density
+                val topPad = (AudioUiSpec.roundListVerticalPaddingDp(heightDp) * 0.65f * dm.density).toInt()
+                val bottomPad = (AudioUiSpec.roundListVerticalPaddingDp(heightDp) * dm.density).toInt()
+                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(widthDp) * dm.density).toInt()
+                view.setPadding(hPad, topPad, hPad, bottomPad)
+
+                // 圆屏顶栏适配：标题与「管理」按键改为上下居中堆叠，避开圆屏顶部左右切角
+                val headerInset = (AudioUiSpec.roundTopHeaderHorizontalInsetDp(widthDp) * dm.density).toInt()
+                topBar.orientation = LinearLayout.VERTICAL
+                topBar.gravity = Gravity.CENTER_HORIZONTAL
+                topBar.setPadding(headerInset, 0, headerInset, 0)
+                header.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                header.gravity = Gravity.CENTER
+                manageBtn.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (4f * dm.density).toInt()
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                tabsContainer.gravity = Gravity.CENTER
             }
             manageBtn.setOnClickListener { openMultiQueueManagerDialog() }
             nestBtn.setOnClickListener {
@@ -1389,6 +1459,7 @@ class AudioPlayerActivity : BaseActivity() {
     // ==================== Page 2：同步歌词 + 手输选词 + 延迟调节 ====================
 
     private inner class LyricPageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val topBar: LinearLayout = view.findViewById(R.id.audio_lyric_top_bar)
         val sourceLabel: TextView = view.findViewById(R.id.audio_lyric_source)
         val manualBtn: TextView = view.findViewById(R.id.audio_lyric_manual_btn)
         val delayMinus: TextView = view.findViewById(R.id.audio_lyric_delay_minus)
@@ -1405,9 +1476,30 @@ class AudioPlayerActivity : BaseActivity() {
             recycler.adapter = adapter
             if (isRoundMode) {
                 val dm = resources.displayMetrics
-                val vPad = (AudioUiSpec.roundListVerticalPaddingDp(dm.heightPixels / dm.density) * dm.density).toInt()
-                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(dm.widthPixels / dm.density) * dm.density).toInt()
-                view.setPadding(hPad, vPad, hPad, vPad)
+                val widthDp = dm.widthPixels / dm.density
+                val heightDp = dm.heightPixels / dm.density
+                val topPad = (AudioUiSpec.roundListVerticalPaddingDp(heightDp) * 0.65f * dm.density).toInt()
+                val bottomPad = (AudioUiSpec.roundListVerticalPaddingDp(heightDp) * dm.density).toInt()
+                val hPad = (AudioUiSpec.roundListHorizontalPaddingDp(widthDp) * dm.density).toInt()
+                view.setPadding(hPad, topPad, hPad, bottomPad)
+
+                // 圆屏顶栏适配：来源文字与「手输选词」按钮改为上下居中堆叠，避开圆屏顶部左右切角
+                val headerInset = (AudioUiSpec.roundTopHeaderHorizontalInsetDp(widthDp) * dm.density).toInt()
+                topBar.orientation = LinearLayout.VERTICAL
+                topBar.gravity = Gravity.CENTER_HORIZONTAL
+                topBar.setPadding(headerInset, 0, headerInset, 0)
+                sourceLabel.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                sourceLabel.gravity = Gravity.CENTER
+                manualBtn.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (4f * dm.density).toInt()
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
             }
             manualBtn.setOnClickListener { openManualLyricSearchDialog() }
             emptySearchBtn.setOnClickListener { openManualLyricSearchDialog() }

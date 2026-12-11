@@ -72,18 +72,36 @@ object AudioUiSpec {
     /** 方屏底部 4 枚圆钮之间的水平间距（dp，左右各一半）。 */
     const val SQUARE_BOTTOM_BTN_GAP_DP = 6f
 
+    /** 方屏底部 5 枚圆钮之间的水平间距（dp，左右各一半）。 */
+    const val SQUARE_BOTTOM_BTN_GAP_5_DP = 4f
+
     /**
      * 计算方屏底部圆钮边长（dp）。
      *
      * 背景 `bg_audio_circle_btn` 是 oval，宽高不等就会被拉成椭圆，所以宽高必须 1:1；
-     * 边长取 `(可用宽度 - 4 枚按钮的左右间距) / 数量` 与 [SQUARE_BOTTOM_BTN_MAX_DP] 的较小值，
+     * 边长取 `(可用宽度 - 全部按钮的左右间距) / 数量` 与 [SQUARE_BOTTOM_BTN_MAX_DP] 的较小值，
      * 窄屏（小方表）自动缩小而不是溢出。
      */
-    fun squareBottomButtonSizeDp(rowWidthDp: Float, count: Int = 4): Float {
+    fun squareBottomButtonSizeDp(
+        rowWidthDp: Float,
+        count: Int = 4,
+        gapDp: Float = SQUARE_BOTTOM_BTN_GAP_DP
+    ): Float {
         if (count <= 0) return 0f
-        val gaps = SQUARE_BOTTOM_BTN_GAP_DP * 2f * count
+        val gaps = gapDp * 2f * count
         return ((rowWidthDp - gaps) / count).coerceIn(0f, SQUARE_BOTTOM_BTN_MAX_DP)
     }
+
+    /** 计算圆屏底部 5 枚沿弧排布圆钮的 1:1 边长（dp）：大表盘 28dp，小表盘自动收紧防碰底弧。 */
+    fun roundBottomActionButtonSizeDp(minSideDp: Float): Float = when {
+        minSideDp < 205f -> 24f
+        minSideDp < 225f -> 26f
+        else -> 28f
+    }
+
+    /** 圆屏顶栏左右安全内边距（dp）：避开圆屏顶部左右两侧切角，保证居中标题与按钮不被表圈裁切。 */
+    fun roundTopHeaderHorizontalInsetDp(widthDp: Float): Float =
+        (widthDp * 0.14f).coerceIn(22f, 44f)
 
     /** 计算方屏主控台封面边长（dp）。 */
     fun squareCoverSizeDp(widthDp: Float, heightDp: Float): Float {
