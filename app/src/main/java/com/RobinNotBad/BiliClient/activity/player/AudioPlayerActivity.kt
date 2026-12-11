@@ -1153,6 +1153,19 @@ class AudioPlayerActivity : BaseActivity() {
                     width = px
                     height = px
                 }
+                // 底部 4 枚圆钮：oval 背景必须 1:1，早前用 weight 铺满整行会被拉成椭圆（26.12.11 修）；
+                // 这里按实际屏宽重算正方形边长，小方表自动缩小而不是溢出。
+                val sidePx = (AudioUiSpec.squareBottomButtonSizeDp(widthDp - 20f) * dm.density).toInt()
+                val gapPx = (AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_DP * dm.density).toInt()
+                for (b in listOf(btnMode, btnLike, btnSleep, btnMore)) {
+                    val lp = (b.layoutParams as? LinearLayout.LayoutParams) ?: continue
+                    lp.width = sidePx
+                    lp.height = sidePx
+                    lp.weight = 0f
+                    lp.marginStart = gapPx
+                    lp.marginEnd = gapPx
+                    b.layoutParams = lp
+                }
             }
         }
     }

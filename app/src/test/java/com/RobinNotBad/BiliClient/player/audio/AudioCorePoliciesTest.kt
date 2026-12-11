@@ -132,4 +132,23 @@ class AudioCorePoliciesTest {
         assertEquals("03:05", AudioUiSpec.formatTime(185_000L))
         assertEquals("1:01:01", AudioUiSpec.formatTime(3_661_000L))
     }
+
+    @Test
+    fun `方屏底部圆钮恒为正方形且不超宽`() {
+        // 常见方表宽度：圆钮一律封顶 32dp，保证 oval 背景画出来是正圆而不是椭圆
+        assertEquals(32f, AudioUiSpec.squareBottomButtonSizeDp(280f), 0.001f)
+        assertEquals(32f, AudioUiSpec.squareBottomButtonSizeDp(213f), 0.001f)
+        assertEquals(32f, AudioUiSpec.squareBottomButtonSizeDp(176f), 0.001f)
+
+        // 极窄方屏：缩到能放下 4 枚 + 间距为止，不溢出
+        for (rowWidth in listOf(196f, 176f, 160f, 140f, 120f)) {
+            val side = AudioUiSpec.squareBottomButtonSizeDp(rowWidth)
+            val total = side * 4 + AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_DP * 2f * 4
+            assertTrue("rowWidth=$rowWidth total=$total 溢出", total <= rowWidth + 0.001f)
+            assertTrue(side > 0f)
+        }
+
+        // 非法入参兜底
+        assertEquals(0f, AudioUiSpec.squareBottomButtonSizeDp(280f, 0), 0.001f)
+    }
 }

@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 方屏听歌页底部 4 枚操作键被拉伸成椭圆（用户反馈，L0 已验）**：
+  - **现象**：用户报「听歌播放器的底部按钮是椭圆形的」。圆屏档正常，只有方屏档是椭圆。
+  - **根因**：`res/layout/page_audio_main_square.xml` 底部那排 4 枚精简操作键（`audio_btn_mode` / `audio_btn_like` / `audio_btn_sleep` / `audio_btn_more`）写成 `android:layout_width="0dp"` + `android:layout_weight="1"` + `android:layout_height="32dp"`，被 weight 摊成整行 1/4 宽（约 47–105dp 宽 × 32dp 高）；而它们的背景 `drawable/bg_audio_circle_btn` 是 `shape=oval`，宽高不等就被画成椭圆（约 3:1）。圆屏同款按钮在 `page_audio_main_round.xml` 里是固定 30dp×30dp 正方形，所以只有方屏出问题。
+  - **改法**：
+    - `app/src/main/res/layout/page_audio_main_square.xml`：4 枚按钮改 `layout_width="32dp"` + `layout_height="32dp"`（去 `layout_weight`），`layout_marginHorizontal` 3dp → 6dp，整排仍是居中的 `LinearLayout`（`gravity="center"`）。
+    - `player/audio/AudioUiSpec.kt`：新增 `SQUARE_BOTTOM_BTN_MAX_DP = 32f`、`SQUARE_BOTTOM_BTN_GAP_DP = 6f` 与纯函数 `squareBottomButtonSizeDp(rowWidthDp, count = 4)`——边长取 `(可用宽度 − 4 枚的左右间距) / 4` 与 32dp 的较小值，窄屏自动缩小而不是溢出，非法 `count` 返回 0。
+    - `activity/player/AudioPlayerActivity.kt` 的 `adaptDimensionsForWatchScreen(root)` 方屏分支：设完封面后按实际屏宽（`widthDp - 20f`，扣掉两侧 10dp 内边距）重算这 4 枚的 `width/height`（同时把 `weight` 清零、`marginStart/End` 设 6dp），小方屏不会撑破。
+  - **不改的地方**：圆屏主控台（`page_audio_main_round.xml`）与它的 26dp/48dp 自适应一字未动；歌词页 `bg_audio_pill` 胶囊按钮、队列页、中央 48dp 播放键 `bg_audio_play_circle` 都没碰；点击事件与绑定逻辑未改。
+  - **单测**：`AudioCorePoliciesTest` 新增「方屏底部圆钮恒为正方形且不超宽」1 例——280/213/176dp 屏宽下恒为 32dp；196/176/160/140/120dp 下 `4×边长 + 8×间距 ≤ 屏宽` 且边长 > 0；`count = 0` 返回 0。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（standard + coexist 都出包，3m）；单测 442 套件 / 4670 例 / 0 失败 0 错误 0 跳过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DS——方屏（含最小方屏档）底部 4 枚是否已是正圆、直径一致、间距均匀、整行居中且命中区不变（DS1），要看画面。
+
 - **26.12.10 视频卡片样式新增第三档「还原B站」：推荐页自适应网格卡、其余列表横向卡，右下角三点与长按同一个菜单（用户需求，L0 已验）**：
   - **需求**：用户拿两张手机端 B 站截图说「参照这个制作新的视频卡片样式，右下角的三个点可以打开长按菜单，长按菜单也可以；只有推荐页面是第一张照片，其他视频卡片的走第二张照片的风格；只做视频卡片，其他的不动」。四项取舍由用户拍板：列数按屏宽自适应（宽屏两列、手表窄屏单列）；作为**新增档**且**不设为默认**，档名「还原B站」；范围覆盖所有显示视频卡片的列表；卡面沿用现有主题底色与描边（不照搬 B 站那套浅底）。
   - **改法**：

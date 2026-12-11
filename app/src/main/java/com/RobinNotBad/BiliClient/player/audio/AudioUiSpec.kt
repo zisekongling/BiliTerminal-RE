@@ -66,6 +66,25 @@ object AudioUiSpec {
         return (minSide * 0.24f).coerceIn(48f, 64f)
     }
 
+    /** 方屏底部 4 枚圆钮的边长上限（dp）：背景是 shape=oval，必须 1:1 才是正圆。 */
+    const val SQUARE_BOTTOM_BTN_MAX_DP = 32f
+
+    /** 方屏底部 4 枚圆钮之间的水平间距（dp，左右各一半）。 */
+    const val SQUARE_BOTTOM_BTN_GAP_DP = 6f
+
+    /**
+     * 计算方屏底部圆钮边长（dp）。
+     *
+     * 背景 `bg_audio_circle_btn` 是 oval，宽高不等就会被拉成椭圆，所以宽高必须 1:1；
+     * 边长取 `(可用宽度 - 4 枚按钮的左右间距) / 数量` 与 [SQUARE_BOTTOM_BTN_MAX_DP] 的较小值，
+     * 窄屏（小方表）自动缩小而不是溢出。
+     */
+    fun squareBottomButtonSizeDp(rowWidthDp: Float, count: Int = 4): Float {
+        if (count <= 0) return 0f
+        val gaps = SQUARE_BOTTOM_BTN_GAP_DP * 2f * count
+        return ((rowWidthDp - gaps) / count).coerceIn(0f, SQUARE_BOTTOM_BTN_MAX_DP)
+    }
+
     /** 计算方屏主控台封面边长（dp）。 */
     fun squareCoverSizeDp(widthDp: Float, heightDp: Float): Float {
         val minSide = min(widthDp, heightDp)
