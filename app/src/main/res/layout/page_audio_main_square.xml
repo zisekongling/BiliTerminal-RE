@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- 1. 全屏柔焦封面氛围背景 -->
+    <!-- 1. 全屏流光封面氛围背景 -->
     <com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
         android:id="@+id/audio_bg"
         android:layout_width="match_parent"
@@ -19,12 +19,16 @@
         android:paddingTop="8dp"
         android:paddingBottom="8dp">
 
-        <!-- 顶栏：多队列名 + 3 屏圆点 + 时钟 -->
+        <!-- 顶栏：多队列名 + 3 屏圆点 + 时钟（点击可退出听歌页） -->
         <LinearLayout
+            android:id="@+id/audio_square_top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingVertical="2dp">
 
             <TextView
                 android:id="@+id/audio_source_badge"
@@ -188,8 +192,9 @@
                 android:textSize="9.5sp" />
         </LinearLayout>
 
-        <!-- 播放主控行：上一首 | 播放/暂停 | 下一首 -->
+        <!-- 播放主控行：上一首 | 音量- | 播放/暂停 | 音量+ | 下一首（音量键放在播放按钮两边） -->
         <LinearLayout
+            android:id="@+id/audio_transport_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
@@ -198,19 +203,31 @@
 
             <ImageButton
                 android:id="@+id/audio_btn_prev"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginHorizontal="3dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_notif_prev"
-                android:padding="9dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:srcCompat="@drawable/ic_audio_prev" />
+
+            <ImageButton
+                android:id="@+id/audio_btn_vol_down"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginHorizontal="3dp"
+                android:background="@drawable/bg_audio_circle_btn"
+                android:contentDescription="@string/audio_cd_vol_down"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_audio_vol_down" />
 
             <FrameLayout
                 android:id="@+id/audio_play_container"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginHorizontal="18dp"
+                android:layout_marginHorizontal="5dp"
                 android:background="@drawable/bg_audio_play_circle"
                 android:clickable="true"
                 android:contentDescription="@string/audio_notif_play"
@@ -218,8 +235,8 @@
 
                 <ImageView
                     android:id="@+id/audio_btn_play"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:importantForAccessibility="no"
@@ -229,26 +246,36 @@
                 <ProgressBar
                     android:id="@+id/audio_loading"
                     style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_gravity="center"
                     android:visibility="gone" />
             </FrameLayout>
 
             <ImageButton
+                android:id="@+id/audio_btn_vol_up"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginHorizontal="3dp"
+                android:background="@drawable/bg_audio_circle_btn"
+                android:contentDescription="@string/audio_cd_vol_up"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                app:srcCompat="@drawable/ic_audio_vol_up" />
+
+            <ImageButton
                 android:id="@+id/audio_btn_next"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginHorizontal="3dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_notif_next"
-                android:padding="9dp"
+                android:padding="7dp"
                 android:scaleType="fitCenter"
                 app:srcCompat="@drawable/ic_audio_next" />
         </LinearLayout>
 
-        <!-- 底部 5 枚正圆操作键：模式(4套动态图标) / 音量 / 点赞 / 定时 / 工具箱（无切回视频）
-             背景 bg_audio_circle_btn 是 shape=oval，必须保持宽高 1:1 才是正圆；
-             窄屏由 adaptDimensionsForWatchScreen 按实际屏宽等比缩放，确保正圆且不溢出。 -->
+        <!-- 底部 4 枚正圆操作键：模式(4套动态图标) / 点赞 / 定时 / 工具箱（无切回视频，1:1 正圆） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -260,7 +287,7 @@
                 android:id="@+id/audio_btn_mode"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="4dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_play_mode"
                 android:padding="6.5dp"
@@ -268,21 +295,10 @@
                 app:srcCompat="@drawable/ic_audio_mode_sequential" />
 
             <ImageButton
-                android:id="@+id/audio_btn_volume"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="4dp"
-                android:background="@drawable/bg_audio_circle_btn"
-                android:contentDescription="@string/audio_tool_volume"
-                android:padding="6.5dp"
-                android:scaleType="fitCenter"
-                app:srcCompat="@drawable/ic_audio_volume" />
-
-            <ImageButton
                 android:id="@+id/audio_btn_like"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="4dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_like"
                 android:padding="6.5dp"
@@ -293,7 +309,7 @@
                 android:id="@+id/audio_btn_sleep"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="4dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_tool_sleep"
                 android:padding="6.5dp"
@@ -304,7 +320,7 @@
                 android:id="@+id/audio_btn_more"
                 android:layout_width="32dp"
                 android:layout_height="32dp"
-                android:layout_marginHorizontal="4dp"
+                android:layout_marginHorizontal="6dp"
                 android:background="@drawable/bg_audio_circle_btn"
                 android:contentDescription="@string/audio_cd_tools"
                 android:padding="6.5dp"

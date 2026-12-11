@@ -103,6 +103,26 @@ object AudioUiSpec {
     fun roundTopHeaderHorizontalInsetDp(widthDp: Float): Float =
         (widthDp * 0.14f).coerceIn(22f, 44f)
 
+    /**
+     * 主控行 5 键（上一首 / 音量- / 播放 / 音量+ / 下一首）的自适应尺寸规格（dp）。
+     *
+     * 所有按钮均为 1:1 正圆；在 196dp 小表与 233dp+ 常规表上自动收紧间距与直径，确保不越界。
+     */
+    data class TransportRowSizesDp(
+        val playDp: Float,
+        val skipDp: Float,
+        val volDp: Float,
+        val gapDp: Float
+    ) {
+        fun totalWidthDp(): Float = playDp + skipDp * 2f + volDp * 2f + gapDp * 8f
+    }
+
+    fun transportRowSizesDp(availableWidthDp: Float): TransportRowSizesDp = when {
+        availableWidthDp < 185f -> TransportRowSizesDp(playDp = 42f, skipDp = 24f, volDp = 22f, gapDp = 2f)
+        availableWidthDp < 210f -> TransportRowSizesDp(playDp = 46f, skipDp = 27f, volDp = 24f, gapDp = 2.5f)
+        else -> TransportRowSizesDp(playDp = 50f, skipDp = 30f, volDp = 26f, gapDp = 3.5f)
+    }
+
     /** 计算方屏主控台封面边长（dp）。 */
     fun squareCoverSizeDp(widthDp: Float, heightDp: Float): Float {
         val minSide = min(widthDp, heightDp)

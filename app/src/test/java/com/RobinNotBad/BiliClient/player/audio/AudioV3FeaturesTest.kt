@@ -1,6 +1,8 @@
 package com.RobinNotBad.BiliClient.player.audio
 
+import com.RobinNotBad.BiliClient.api.SponsorBlockApi
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -193,5 +195,169 @@ class AudioV3FeaturesTest {
         // 圆心正上方 (100, 10) 对应 90° → 不在底部弧内
         val top = AudioUiSpec.arcFraction(100f, 10f, 100f, 100f, 90f, 24f, dragging = false)
         assertNull(top)
+    }
+
+    // ==================== 在线曲目歌词键兼容（cid 解析前后） ====================
+
+    @Test
+    fun lyricMatchesTrack_bridgesAidOnlyAndResolvedCidKey() {
+        val unresolved = AudioTrack(aid = 12345L, cid = 0L, title = "曲目A")
+        val resolved = AudioTrack(aid = 12345L, cid = 67890L, title = "曲目A")
+        val other = AudioTrack(aid = 99999L, cid = 67890L, title = "曲目B")
+        val local = AudioTrack(
+            aid = 12345L,
+            cid = 0L,
+            title = "本地曲目",
+            localAudioPath = "/storage/song/audio.m4a",
+            localMediaDir = "/storage/song"
+        )
+
+        assertTrue(AudioLyricProvider.matchesTrack(resolved, "aid:12345"))
+        assertTrue(AudioLyricProvider.matchesTrack(unresolved, "bili:12345:67890"))
+        assertTrue(AudioLyricProvider.matchesTrack(resolved, resolved.stableKey()))
+        assertFalse(AudioLyricProvider.matchesTrack(other, "aid:12345"))
+        assertFalse(AudioLyricProvider.matchesTrack(other, "bili:12345:67890"))
+        // 本地曲目只能按自身 local stableKey 匹配，不误串在线 aid
+        assertFalse(AudioLyricProvider.matchesTrack(local, "aid:12345"))
+        assertTrue(AudioLyricProvider.matchesTrack(local, local.stableKey()))
+    }
+
+    // ==================== 队列批量删除（含当前曲目与全删） ====================
+
+    @Test
+    fun playlistTree_removeIndices_handlesNonCurrentCurrentAndAll() {
+        val tracks = (1..5).map { i ->
+            AudioTrack(aid = i.toLong(), cid = i * 10L, title = "第${i}首")
+        }
+        val tree = AudioPlaylistTree(
+            rootTracks = tracks,
+            startIndex = 2, // 第3首
+            source = AudioPlaylistSource(AudioSourceType.SINGLE, "q:test", "测试歌单"),
+            seed = 7L
+        )
+
+        // 1. 删除非当前曲目（第1首、第5首），当前应仍是第3首（下标前移到 1）
+        val r1 = tree.removeIndices(setOf(0, 4))
+        assertEquals(2, r1.removedCount)
+        assertFalse(r1.currentWasRemoved)
+        assertEquals(3L, r1.nextCurrent?.aid)
+        assertEquals(1, tree.currentIndex)
+        assertEquals(listOf(2L, 3L, 4L), tree.currentLayerTracks.map { it.aid })
+
+        // 2. 删除包含当前曲目（第3首）→ 应切到顺延的第4首
+        val r2 = tree.removeIndices(setOf(1))
+        assertEquals(1, r2.removedCount)
+        assertTrue(r2.currentWasRemoved)
+        assertEquals(4L, r2.nextCurrent?.aid)
+        assertEquals(listOf(2L, 4L), tree.currentLayerTracks.map { it.aid })
+
+        // 3. 全部删空 → nextCurrent 为 null 且列表为空
+        val r3 = tree.removeIndices(setOf(0, 1))
+        assertEquals(2, r3.removedCount)
+        assertTrue(r3.currentWasRemoved)
+        assertNull(r3.nextCurrent)
+        assertTrue(tree.isEmpty())
+    }
+
+    // ==================== 跳广告插件「非音乐段（music_offtopic）」跳过 ====================
+
+    @Test
+    fun musicSkipPolicy_modeFilteringAndHitDecision() {
+        // 1. 开关与 SponsorSkipPolicy 三档联动
+        assertFalse(AudioMusicSkipPolicy.isEnabledFromModes(emptyMap()))
+        assertFalse(
+            AudioMusicSkipPolicy.isEnabledFromModes(
+                mapOf(SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC to SponsorSkipPolicy.MODE_OFF)
+            )
+        )
+        assertTrue(
+            AudioMusicSkipPolicy.isEnabledFromModes(
+                mapOf(SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC to SponsorSkipPolicy.MODE_AUTO)
+            )
+        )
+        assertTrue(
+            AudioMusicSkipPolicy.isEnabledFromModes(
+                mapOf(SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC to SponsorSkipPolicy.MODE_ASK)
+            )
+        )
+
+        // 2. 只提取 music_offtopic + skip 且过滤 ignoredUuids 与不匹配 cid
+        val raw = listOf(
+            SponsorBlockApi.RawSegment(
+                cid = 100L,
+                category = SponsorSkipPolicy.CAT_SPONSOR,
+                actionType = "skip",
+                fromSec = 5.0,
+                toSec = 15.0,
+                videoDuration = 200.0,
+                votes = 5,
+                uuid = "u_sponsor"
+            ),
+            SponsorBlockApi.RawSegment(
+                cid = 100L,
+                category = SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC,
+                actionType = "skip",
+                fromSec = 0.0,
+                toSec = 25.0,
+                videoDuration = 200.0,
+                votes = 3,
+                uuid = "u_intro_chat"
+            ),
+            SponsorBlockApi.RawSegment(
+                cid = 100L,
+                category = SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC,
+                actionType = "skip",
+                fromSec = 80.0,
+                toSec = 95.0,
+                videoDuration = 200.0,
+                votes = 3,
+                uuid = "u_ignored"
+            ),
+            SponsorBlockApi.RawSegment(
+                cid = 999L, // 其他分 P
+                category = SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC,
+                actionType = "skip",
+                fromSec = 40.0,
+                toSec = 55.0,
+                videoDuration = 200.0,
+                votes = 3,
+                uuid = "u_wrong_cid"
+            ),
+            SponsorBlockApi.RawSegment(
+                cid = 100L,
+                category = SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC,
+                actionType = "skip",
+                fromSec = 185.0,
+                toSec = 199.5,
+                videoDuration = 200.0,
+                votes = 3,
+                uuid = "u_outro_chat"
+            )
+        )
+        val segs = AudioMusicSkipPolicy.extractSegments(
+            raw = raw,
+            cid = 100L,
+            currentDurationSec = 200.0,
+            ignoredUuids = setOf("u_ignored")
+        )
+        assertEquals(2, segs.size)
+        assertEquals(0L, segs[0].fromMs)
+        assertEquals(25_000L, segs[0].toMs)
+        assertEquals(185_000L, segs[1].fromMs)
+        assertEquals(199_500L, segs[1].toMs)
+
+        // 3. 命中前奏非音乐段 → 跳到 25s，不切歌；记录 key 后用户手动拖回不再反复跳过
+        val hit1 = AudioMusicSkipPolicy.findHit(segs, positionMs = 3_000L, durationMs = 200_000L, skippedKeys = emptySet())
+        assertNotNull(hit1)
+        assertFalse(hit1!!.skipToNextTrack)
+        assertEquals(25_000L, hit1.targetMs)
+        assertNull(
+            AudioMusicSkipPolicy.findHit(segs, positionMs = 3_000L, durationMs = 200_000L, skippedKeys = setOf(hit1.segment.key))
+        )
+
+        // 4. 命中片尾非音乐段（距曲尾 ≤ 1.5s）→ 直接切下一首避免卡尾
+        val hit2 = AudioMusicSkipPolicy.findHit(segs, positionMs = 186_000L, durationMs = 200_000L, skippedKeys = emptySet())
+        assertNotNull(hit2)
+        assertTrue(hit2!!.skipToNextTrack)
     }
 }

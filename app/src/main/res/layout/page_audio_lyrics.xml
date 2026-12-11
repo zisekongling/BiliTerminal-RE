@@ -9,11 +9,13 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- 歌词顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角 -->
+    <!-- 歌词顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角，点击退出听歌页 -->
     <LinearLayout
         android:id="@+id/audio_lyric_top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 

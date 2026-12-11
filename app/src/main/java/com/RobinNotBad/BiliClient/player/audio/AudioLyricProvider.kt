@@ -78,8 +78,10 @@ object AudioLyricProvider {
         val key = track.stableKey()
 
         // 1. 用户手动选定并永久绑定的歌词：优先于一切自动结果，离线无网也能直接展示
+        //    在线曲目起播前可能只有 aid（cid=0，key="aid:<aid>"），解析完 VideoInfo 后 key 变为 "bili:<aid>:<cid>"，
+        //    这里同时回退查 "aid:<aid>"，彻底避免换 key 后读不到已绑定歌词。
         if (!bypassCache && !forceNetease) {
-            val bound = readJsonFile(boundFileFor(context, key), key, ignoreTtl = true)
+            val bound = readBoundForTrack(context, track)
             if (bound != null) return bound
         }
 
@@ -217,8 +219,13 @@ object AudioLyricProvider {
                 needsLoginHint = false,
                 boundLabel = label
             )
-            // 写入永久绑定目录（不会因系统清 cacheDir 丢失）
+            // 写入永久绑定目录（不会因系统清 cacheDir 丢失）；
+            // 若该曲目已解析出 cid，同时清理早期以 aid:<aid> 存下的旧文件，保持键唯一。
             writeJsonFile(boundFileFor(context, track.stableKey()), result)
+            if (track.aid > 0L && track.cid > 0L) {
+                val legacy = boundFileFor(context, "aid:${track.aid}")
+                if (legacy.exists()) legacy.delete()
+            }
             result
         } catch (t: Throwable) {
             Logu.d(TAG, "拉取选定歌词失败：${t.message}")
@@ -226,11 +233,41 @@ object AudioLyricProvider {
         }
     }
 
+    /**
+     * 判断一份歌词结果的 [resultKey] 是否属于 [track]（兼容在线曲目解析 cid 前后的两种 stableKey）。
+     */
+    fun matchesTrack(track: AudioTrack?, resultKey: String): Boolean {
+        if (track == null || resultKey.isEmpty()) return false
+        if (track.stableKey() == resultKey) return true
+        if (!track.isLocal && track.aid > 0L) {
+            val aidOnly = "aid:${track.aid}"
+            val aidPrefix = "bili:${track.aid}:"
+            if (resultKey == aidOnly || resultKey.startsWith(aidPrefix)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun readBoundForTrack(context: Context, track: AudioTrack): AudioLyricResult? {
+        val primaryKey = track.stableKey()
+        readJsonFile(boundFileFor(context, primaryKey), primaryKey, ignoreTtl = true)?.let { return it }
+        if (!track.isLocal && track.aid > 0L && track.cid > 0L) {
+            val fallbackKey = "aid:${track.aid}"
+            readJsonFile(boundFileFor(context, fallbackKey), primaryKey, ignoreTtl = true)?.let { return it }
+        }
+        return null
+    }
+
     /** 清除某首歌的手动绑定歌词（下次加载恢复自动匹配）。 */
-    fun clearBoundLyric(context: Context, trackKey: String) {
+    fun clearBoundLyric(context: Context, trackKey: String, aid: Long = 0L) {
         try {
             val f = boundFileFor(context, trackKey)
             if (f.exists()) f.delete()
+            if (aid > 0L) {
+                val legacy = boundFileFor(context, "aid:$aid")
+                if (legacy.exists()) legacy.delete()
+            }
         } catch (_: Throwable) {
         }
     }

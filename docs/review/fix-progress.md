@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 听歌模式五项改进：音量键移至播放键两侧、修在线绑定歌词不显示、三屏顶栏点击退出、歌单多选连选批量操作、联动跳广告插件跳过非音乐段（用户反馈，L0 已验）**：
+  - **需求与现象**：用户反馈五点：① DT3 修改：将音量调节键放到主控播放键两侧（左降右升），底部回 4 枚精简圆钮；② 修复在线歌曲手动绑定歌词后页面不显示的 bug；③ 听歌页三屏顶栏支持点击退出；④ 歌单页长按菜单加入多选模式，支持一键删除、批量纯音频缓存（询问是否组成文件夹及文件夹名）、组成新歌单、全选/全不选，并接入滑动连续选中；⑤ 音乐播放器联动跳广告插件（SponsorBlock）的「非音乐段（`music_offtopic`）」跳过功能，本地缓存曲目使用本地已缓存的片段标记。
+  - **改法**：
+    - **音量键移至播放键两侧**：新增 `ic_audio_vol_down.xml` / `ic_audio_vol_up.xml`，`page_audio_main_round.xml` 与 `page_audio_main_square.xml` 主控行改为 5 键 `[上一首][音量-][播放][音量+][下一首]`（短按步进 ±10%、长按弹音量档位面板），底部操作栏恢复 4 枚 1:1 正圆；`AudioUiSpec.transportRowSizesDp` 按可用宽度自动缩放 5 键尺寸确保 196dp/233dp 表盘不越界。
+    - **在线绑定歌词不显示修复**：根因有两处——① 在线曲目起播前 `cid = 0`（`stableKey = "aid:<aid>"`），解析 `VideoInfo` 后 `currentTrackRef` 变为 `"bili:<aid>:<cid>"`，但 `AudioPlayerService.publishTreeMeta()` 未把新 `track` 同步进 `snapshot`，导致 UI 绑定生成的 `result.trackKey` 与服务端 `currentTrackRef.stableKey()` 不相等被静默丢弃、重进也读不到磁盘绑定文件；② `AudioPlayerActivity.updateActiveLyricLine` 在播放进度早于首句时间戳（`idx == -1`）时被 `idx == lastActiveLyricIndex` 拦下。现已补齐 `publishTreeMeta()` 同步 `track` 与 `lyricOffsetMs`，`AudioLyricProvider` 新增 `matchesTrack` 与 `readBoundForTrack`（兼容 `aid:<aid>` / `bili:<aid>:<cid>`），绑定成功后 UI 立即刷新并预显第 0 句。
+    - **三屏顶栏点击退出**：`page_audio_main_round.xml`、`page_audio_main_square.xml`、`page_audio_queue.xml`、`page_audio_lyrics.xml` 顶栏容器统一设为可点击并在 `AudioPlayerActivity` 绑定 `finish()`（保留后台播放与返回键行为）。
+    - **歌单多选模式 + 滑动连选**：`AudioPlaylistTree.removeIndices` 支持批量删除（含正在播放的曲目，自动切到下一首或清空停播），`AudioPlayerService.removeQueueItems` 落盘并同步多队列；`page_audio_queue.xml` 新增多选顶栏（退出 / 全选 / 操作）；`AudioPlayerActivity` 的 `QueuePageHolder` + `QueueListAdapter` 实现 `DragSelectTarget` 并接入 `DragSelectTouch`（长按起手、滑动连选/取消、边缘自动滚），长按菜单新增「多选管理」，批量操作支持「组成新歌单」「批量缓存（纯音频，弹窗询问是否组成文件夹及命名并调用 `FolderManager.ensureFolderAndAdd`）」「从歌单删除」。
+    - **联动跳广告插件「非音乐段（`music_offtopic`）」跳过**：新增纯策略 `player/audio/AudioMusicSkipPolicy.kt`；`AudioPlayerService` 与 `SponsorSkipPrefs` 的 `CAT_MUSIC_OFFTOPIC` 双向联动（工具箱新增一键开关），在线曲目后台查 `SponsorBlockApi.fetchSegments`，本地缓存曲目**仅读**目录内 `CacheSegmentStore.read`（绝不联网）；播放轮询命中后自动 `seekTo` 并提示「已跳过非音乐段」，延伸至曲尾的非音乐段直接切下一首避免卡尾，同段每首只跳一次避免拖回反复弹走。
+  - **单测**：`AudioV3FeaturesTest` 新增 `lyricMatchesTrack_bridgesAidOnlyAndResolvedCidKey`、`playlistTree_removeIndices_handlesNonCurrentCurrentAndAll`、`musicSkipPolicy_modeFilteringAndHitDecision`；`AudioCorePoliciesTest` 补 `AudioUiSpec.transportRowSizesDp` 各档屏宽不越界校验。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DT3（已更新为播放键两侧音量键）与 §DV（在线绑定歌词立显、三屏顶栏点退、歌单多选滑动连选与批量缓存建文件夹、在线/离线非音乐段跳过）。
 - **26.12.11 所有多选界面支持「长按后按住滑动连选」（用户需求，L0 已验）**：
   - **需求**：用户原话「所有的多选界面增加新的选择方法，进入多选后，长按某一条目，使此条目被选中，之后继续按住并滑动，经过的条目自动被选中」。四项取舍由用户拍板：①收藏夹页多选态长按原先弹「批量移动 / 复制」，这一手改给拖动，批量移动 / 复制挪到 manageBar 的「移动(n)」格；②滑过已选条目按开关语义**取消**（不是只加不减）；③非多选态长按仍只是「进入多选并选中该条」，同一次手势不续拖；④手指到列表上下边缘**自动滚动**，滚过去的条目继续参与。
   - **改法**：

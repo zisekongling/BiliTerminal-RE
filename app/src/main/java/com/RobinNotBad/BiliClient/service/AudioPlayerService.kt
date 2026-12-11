@@ -22,6 +22,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.AudioPlayerActivity
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.api.LikeCoinFavApi
+import com.RobinNotBad.BiliClient.api.SponsorBlockApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.Collection
 import com.RobinNotBad.BiliClient.model.VideoInfo
@@ -33,6 +34,8 @@ import com.RobinNotBad.BiliClient.player.PlayQueueMode
 import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
+import com.RobinNotBad.BiliClient.player.SponsorSkipPolicy
+import com.RobinNotBad.BiliClient.player.SponsorSkipPrefs
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState
 import com.RobinNotBad.BiliClient.player.audio.AudioEqController
@@ -41,6 +44,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioLyricDelayStore
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricProvider
 import com.RobinNotBad.BiliClient.player.audio.AudioLyricResult
 import com.RobinNotBad.BiliClient.player.audio.AudioMultiQueueStore
+import com.RobinNotBad.BiliClient.player.audio.AudioMusicSkipPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSnapshot
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistTree
@@ -55,8 +59,10 @@ import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.player.audio.AudioUiSpec
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
+import com.RobinNotBad.BiliClient.player.audio.MusicOfftopicSegment
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerState
+import com.RobinNotBad.BiliClient.util.CacheSegmentStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
@@ -98,7 +104,17 @@ class AudioPlayerService : Service() {
 
     private val playToken = AtomicInteger(0)
     private val lyricToken = AtomicInteger(0)
+    private val sponsorToken = AtomicInteger(0)
     private val favPagingToken = AtomicInteger(0)
+
+    /** 联动跳广告插件的非音乐段（music_offtopic）跳过区间与本曲已跳过集合。 */
+    private var currentMusicOfftopicSegments: List<MusicOfftopicSegment> = emptyList()
+    private val skippedMusicOfftopicKeys = HashSet<String>()
+    private val clearTransientStatus = Runnable {
+        updateSnapshot { cur ->
+            if (cur.statusText == getString(R.string.audio_sponsor_skipped_offtopic)) cur.copy(statusText = "") else cur
+        }
+    }
 
     private var consecutiveFailures = 0
     private var currentCandidates: List<String> = emptyList()
@@ -442,8 +458,12 @@ class AudioPlayerService : Service() {
         currentCandidateIndex = 0
         prefetchedForTrackKey = ""
         albumArtBitmap = null
-        // 切歌立即清零 A-B 复读，并载入该曲目永久缓存的歌词延迟偏移
+        // 切歌立即清零 A-B 复读与非音乐段跳过记录，并载入该曲目永久缓存的歌词延迟偏移
         abLoop = AudioAbLoopPolicy.reset()
+        currentMusicOfftopicSegments = emptyList()
+        skippedMusicOfftopicKeys.clear()
+        sponsorToken.incrementAndGet()
+        mainHandler.removeCallbacks(clearTransientStatus)
         val trackOffsetMs = AudioLyricDelayStore.getOffsetMs(track.stableKey())
         val trackLiked = if (track.aid > 0L) likedAidMap[track.aid] == true else false
 
@@ -484,8 +504,9 @@ class AudioPlayerService : Service() {
                 isLocalFile = true,
                 track = track
             )
-            // 本地/缓存命中后异步加载歌词，在线缓存顺便检查可进入子层元数据
+            // 本地/缓存命中后异步加载歌词与非音乐段跳过标注，在线缓存顺便检查可进入子层元数据
             loadLyricsAsync(track)
+            loadMusicOfftopicSegmentsAsync(track)
             if (!track.isLocal && track.aid > 0L && track.enterableKind == AudioTrack.ENTERABLE_NONE) {
                 enrichOnlineMetadataAsync(token, track)
             }
@@ -522,12 +543,13 @@ class AudioPlayerService : Service() {
                     return@run
                 }
 
-                // 回填拿到的 cid / 封面 / UP主 / 可进入分P或合集提示
+                // 回填拿到的 cid / 封面 / UP主 / 可进入分P或合集提示，并触发非音乐段标注查询
                 mainHandler.post {
                     if (playToken.get() == token) {
                         currentTrackRef = resolvedTrack
                         activeTree?.updateCurrent { resolvedTrack }
                         publishTreeMeta()
+                        loadMusicOfftopicSegmentsAsync(resolvedTrack)
                     }
                 }
 
@@ -851,6 +873,28 @@ class AudioPlayerService : Service() {
                 seekTo(abLoop.pointAMs)
                 return
             }
+            // 联动跳广告插件：自动跳过非音乐段（music_offtopic），片尾非音乐段直接无缝切下一首
+            if (playing && isMusicOfftopicSkipEnabled() && currentMusicOfftopicSegments.isNotEmpty()) {
+                val hit = AudioMusicSkipPolicy.findHit(
+                    segments = currentMusicOfftopicSegments,
+                    positionMs = pos,
+                    durationMs = dur,
+                    skippedKeys = skippedMusicOfftopicKeys
+                )
+                if (hit != null) {
+                    skippedMusicOfftopicKeys.add(hit.segment.key)
+                    if (hit.skipToNextTrack) {
+                        Logu.i(TAG, "命中片尾非音乐段，自动切下一首：${hit.segment.fromMs}..${hit.segment.toMs}")
+                        onTrackCompleted()
+                        return
+                    } else {
+                        Logu.i(TAG, "自动跳过非音乐段：${hit.segment.fromMs}ms -> ${hit.targetMs}ms")
+                        seekTo(hit.targetMs)
+                        showTransientStatus(getString(R.string.audio_sponsor_skipped_offtopic))
+                        return
+                    }
+                }
+            }
             updateSnapshot {
                 it.copy(
                     isPlaying = playing,
@@ -1033,11 +1077,81 @@ class AudioPlayerService : Service() {
         updateSnapshot { it.copy(lyricOffsetMs = 0L) }
     }
 
-    /** 应用用户手输选定的歌词结果并立即刷新。 */
+    /** 应用用户手输选定的歌词结果并立即刷新（兼容在线曲目解析 cid 前后的两种 stableKey）。 */
     fun applyManualBoundLyric(result: AudioLyricResult) {
-        if (currentTrackRef?.stableKey() == result.trackKey) {
+        if (AudioLyricProvider.matchesTrack(currentTrackRef, result.trackKey)) {
             lyricToken.incrementAndGet()
             _lyrics.value = result
+        }
+    }
+
+    /** 联动跳广告插件：查询/加载当前曲目的「非音乐段（music_offtopic）」标注。本地缓存只读本地 segments.json，绝不联网。 */
+    private fun loadMusicOfftopicSegmentsAsync(track: AudioTrack) {
+        if (!isMusicOfftopicSkipEnabled()) {
+            currentMusicOfftopicSegments = emptyList()
+            return
+        }
+        val token = sponsorToken.incrementAndGet()
+        CenterThreadPool.run {
+            val segments: List<MusicOfftopicSegment> = try {
+                if (track.isLocal) {
+                    // 本地缓存曲目：严格只读本地 segments.json，绝不主动联网
+                    val cached = if (track.localMediaDir.isNotEmpty()) {
+                        CacheSegmentStore.read(File(track.localMediaDir))
+                    } else null
+                    if (cached != null && cached.sponsorSegments.isNotEmpty()) {
+                        val durSec = if (track.durationSec > 0) track.durationSec.toDouble() else 0.0
+                        val ignored = SponsorSkipPrefs.ignoredUuids(cached.cid)
+                        AudioMusicSkipPolicy.extractSegments(
+                            raw = cached.sponsorSegments,
+                            cid = cached.cid,
+                            currentDurationSec = durSec,
+                            ignoredUuids = ignored
+                        )
+                    } else {
+                        emptyList()
+                    }
+                } else {
+                    val bvid = track.bvid
+                    if (bvid.isNotEmpty()) {
+                        val raw = SponsorBlockApi.fetchSegments(bvid, track.cid)
+                        val durSec = if (track.durationSec > 0) track.durationSec.toDouble() else 0.0
+                        val ignored = SponsorSkipPrefs.ignoredUuids(track.cid)
+                        AudioMusicSkipPolicy.extractSegments(
+                            raw = raw,
+                            cid = track.cid,
+                            currentDurationSec = durSec,
+                            ignoredUuids = ignored
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+            } catch (t: Throwable) {
+                Logu.d(TAG, "加载非音乐段标注失败（静默忽略）：${t.message}")
+                emptyList()
+            }
+            mainHandler.post {
+                if (sponsorToken.get() == token) {
+                    currentMusicOfftopicSegments = segments
+                }
+            }
+        }
+    }
+
+    private fun showTransientStatus(text: String) {
+        mainHandler.removeCallbacks(clearTransientStatus)
+        updateSnapshot { it.copy(statusText = text) }
+        mainHandler.postDelayed(clearTransientStatus, 2_500L)
+    }
+
+    /** 刷新非音乐段跳过设置（例如用户在工具箱一键切换后立即生效）。 */
+    fun refreshMusicOfftopicSkip() {
+        val cur = currentTrackRef
+        if (isMusicOfftopicSkipEnabled() && cur != null) {
+            loadMusicOfftopicSegmentsAsync(cur)
+        } else {
+            currentMusicOfftopicSegments = emptyList()
         }
     }
 
@@ -1240,6 +1354,62 @@ class AudioPlayerService : Service() {
         return ok
     }
 
+    /** 队列多选一键批量删除：支持删除含正在播放曲目在内的任意多条，自动切到剩余下一首或清空停止。 */
+    fun removeQueueItems(indices: Set<Int>): Int {
+        if (indices.isEmpty()) return 0
+        val tree = activeTree
+        if (tree == null) {
+            // 服务尚未起播但队列页展示了本地持久化歌单：直接从多队列存储剔除
+            val slot = AudioMultiQueueStore.getQueue(currentQueueId) ?: AudioMultiQueueStore.getActiveQueue()
+            val remaining = slot.tracks.filterIndexed { idx, _ -> idx !in indices }
+            val removed = slot.tracks.size - remaining.size
+            if (removed > 0) {
+                AudioMultiQueueStore.saveQueue(
+                    slot.copy(
+                        tracks = remaining,
+                        currentIndex = if (remaining.isEmpty()) 0 else slot.currentIndex.coerceIn(0, remaining.lastIndex)
+                    )
+                )
+                publishTreeMeta()
+            }
+            return removed
+        }
+        val res = tree.removeIndices(indices)
+        if (res.removedCount <= 0) return 0
+        syncCurrentQueueToStore()
+        if (res.currentWasRemoved) {
+            val next = res.nextCurrent
+            if (next != null) {
+                playTrack(next, 0L)
+            } else {
+                playToken.incrementAndGet()
+                releasePlayer()
+                currentTrackRef = null
+                abLoop = AudioAbLoopPolicy.reset()
+                currentMusicOfftopicSegments = emptyList()
+                _lyrics.value = AudioLyricResult("", emptyList(), LyricSource.NONE)
+                updateSnapshot {
+                    it.copy(
+                        isPlaying = false,
+                        isPreparing = false,
+                        isBuffering = false,
+                        positionMs = 0L,
+                        durationMs = 0L,
+                        track = null,
+                        abLoop = abLoop,
+                        statusText = "",
+                        errorMessage = null
+                    )
+                }
+                publishTreeMeta()
+                updateNotification(force = true)
+            }
+        } else {
+            publishTreeMeta()
+        }
+        return res.removedCount
+    }
+
     /** 虚拟合集两层树：手动进入当前条目的分P / 在线合集 / 本地分P子层。 */
     fun enterCurrentNestedLayer(): Boolean {
         val tree = activeTree ?: return false
@@ -1425,15 +1595,19 @@ class AudioPlayerService : Service() {
         val queueCount = AudioMultiQueueStore.listQueues().size
         val curTrack = currentTrackRef
         val curLiked = if (curTrack != null && curTrack.aid > 0L) likedAidMap[curTrack.aid] == true else false
+        val curOffsetMs = if (curTrack != null) AudioLyricDelayStore.getOffsetMs(curTrack.stableKey()) else 0L
         updateSnapshot { cur ->
             if (tree == null) cur.copy(
+                track = curTrack ?: cur.track,
                 queueId = currentQueueId,
                 queueName = currentQueueName,
                 queueCount = queueCount,
                 eqPreset = eqPreset,
                 abLoop = abLoop,
+                lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 queueRevision = cur.queueRevision + 1
             ) else cur.copy(
+                track = curTrack ?: cur.track,
                 queueId = currentQueueId,
                 queueName = currentQueueName.ifEmpty { tree.source.title },
                 queueCount = queueCount,
@@ -1450,6 +1624,7 @@ class AudioPlayerService : Service() {
                 sleepTimer = sleepTimer,
                 abLoop = abLoop,
                 eqPreset = eqPreset,
+                lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 isLiked = curLiked,
                 statusText = statusText ?: cur.statusText,
                 queueRevision = cur.queueRevision + 1
@@ -1776,7 +1951,28 @@ class AudioPlayerService : Service() {
         fun dispatchEnterNested() { runningInstance?.mainHandler?.post { runningInstance?.enterCurrentNestedLayer() } }
         fun dispatchExitNested() { runningInstance?.mainHandler?.post { runningInstance?.exitNestedLayer() } }
         fun dispatchEnqueueNext(track: AudioTrack) { runningInstance?.mainHandler?.post { runningInstance?.enqueueNext(track) } }
+        /** 联动跳广告插件：判断非音乐段（music_offtopic）跳过是否已开启。 */
+        @JvmStatic
+        fun isMusicOfftopicSkipEnabled(): Boolean =
+            SponsorSkipPrefs.FEATURE_ENABLED &&
+                AudioMusicSkipPolicy.isEnabledFromModes(SponsorSkipPrefs.modes())
+
+        /** 一键切换非音乐段跳过（直接读写跳广告插件的 CAT_MUSIC_OFFTOPIC 配置，双向同步）。 */
+        @JvmStatic
+        fun toggleMusicOfftopicSkip(): Boolean {
+            val enable = !isMusicOfftopicSkipEnabled()
+            SponsorSkipPrefs.storeMode(
+                SponsorSkipPolicy.CAT_MUSIC_OFFTOPIC,
+                if (enable) SponsorSkipPolicy.MODE_AUTO else SponsorSkipPolicy.MODE_OFF
+            )
+            runningInstance?.mainHandler?.post { runningInstance?.refreshMusicOfftopicSkip() }
+            return enable
+        }
+
         fun dispatchRemoveAt(index: Int) { runningInstance?.mainHandler?.post { runningInstance?.removeQueueItem(index) } }
+        fun dispatchRemoveIndices(indices: Set<Int>) {
+            runningInstance?.mainHandler?.post { runningInstance?.removeQueueItems(indices) }
+        }
         fun dispatchReloadLyrics(forceNetease: Boolean = false) {
             runningInstance?.mainHandler?.post { runningInstance?.reloadLyrics(forceNetease) }
         }

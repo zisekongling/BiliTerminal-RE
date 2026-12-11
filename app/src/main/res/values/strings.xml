@@ -4541,4 +4541,29 @@
     <string name="audio_lock_unlock_hint">长按屏幕解锁</string>
     <string name="audio_lock_unlocked">已解锁触控</string>
     <string name="audio_tool_stop_service">停止后台听歌</string>
+    <!-- 26.12.11 听歌体验增强：播放两侧音量键 / 歌单多选与滑动连选 / 跳广告非音乐段跳过 -->
+    <string name="audio_cd_vol_down">减小音量</string>
+    <string name="audio_cd_vol_up">增大音量</string>
+    <string name="audio_sponsor_skipped_offtopic">已跳过非音乐段</string>
+    <string name="audio_tool_sponsor_offtopic_item">跳过非音乐段 · %1$s</string>
+    <string name="audio_sponsor_offtopic_on">已开启</string>
+    <string name="audio_sponsor_offtopic_off">已关闭</string>
+    <string name="audio_queue_action_multi_select">多选管理</string>
+    <string name="audio_queue_select_hint">点选或长按上下滑动连续选中</string>
+    <string name="audio_queue_select_operate_count">操作(%1$d)</string>
+    <string name="audio_queue_batch_new_playlist">组成新歌单</string>
+    <string name="audio_queue_batch_cache">批量缓存（纯音频）</string>
+    <string name="audio_queue_batch_delete">从歌单删除</string>
+    <string name="audio_queue_batch_delete_confirm">确定从当前歌单移除选中的 %1$d 首曲目吗？</string>
+    <string name="audio_queue_batch_deleted">已从歌单移除 %1$d 首</string>
+    <string name="audio_queue_batch_cache_folder_title">缓存到文件夹？</string>
+    <string name="audio_queue_batch_cache_folder_msg">即将离线缓存选中的 %1$d 首在线曲目，是否把它们组成一个本地缓存文件夹？</string>
+    <string name="audio_queue_batch_cache_with_folder">组成文件夹</string>
+    <string name="audio_queue_batch_cache_no_folder">不建文件夹</string>
+    <string name="audio_queue_batch_cache_folder_hint">请输入文件夹名称</string>
+    <string name="audio_queue_batch_cache_folder_invalid">文件夹名称无效（不能为空、超 30 字或含非法字符）</string>
+    <string name="audio_queue_batch_cache_all_local">选中的曲目均为本地缓存，无需重复下载</string>
+    <string name="audio_queue_batch_cache_starting">正在解析并提交 %1$d 首纯音频缓存…</string>
+    <string name="audio_queue_batch_cache_summary">已入队 %1$d 首，已缓存 %2$d 首，失败 %3$d 首</string>
+    <string name="audio_queue_batch_cache_summary_folder">已入队 %1$d 首（归入「%2$s」），已缓存 %3$d 首，失败 %4$d 首</string>
 </resources>

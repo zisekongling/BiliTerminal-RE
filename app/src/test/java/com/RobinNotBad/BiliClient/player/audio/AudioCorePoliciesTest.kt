@@ -166,6 +166,16 @@ class AudioCorePoliciesTest {
         assertEquals(28f, AudioUiSpec.roundBottomActionButtonSizeDp(233f), 0.001f)
         assertTrue(AudioUiSpec.roundTopHeaderHorizontalInsetDp(233f) in 22f..44f)
 
+        // 主控行 5 键（上一首 / 音量- / 播放 / 音量+ / 下一首）在各档手表屏宽下均不越界
+        for (avail in listOf(176f, 184f, 196f, 209f, 210f, 233f, 280f)) {
+            val row = AudioUiSpec.transportRowSizesDp(avail)
+            assertTrue(
+                "avail=$avail total=${row.totalWidthDp()} 越界",
+                row.totalWidthDp() <= avail + 0.001f
+            )
+            assertTrue(row.playDp > row.skipDp && row.skipDp > row.volDp && row.volDp >= 22f)
+        }
+
         // 非法入参兜底
         assertEquals(0f, AudioUiSpec.squareBottomButtonSizeDp(280f, 0), 0.001f)
     }

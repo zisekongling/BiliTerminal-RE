@@ -470,6 +470,46 @@ class AudioPlaylistTree(
         upNextQueue.add(0, track)
     }
 
+    /** 批量删除结果（供多选一键删除使用）。 */
+    data class BatchRemoveResult(
+        val removedCount: Int,
+        val currentWasRemoved: Boolean,
+        val nextCurrent: AudioTrack?
+    )
+
+    /** 批量移除当前层的多个下标（支持同时删掉正在播放的那一首，自动定位新的当前曲目）。 */
+    fun removeIndices(indices: Set<Int>): BatchRemoveResult {
+        val list = nestedList ?: rootList
+        val valid = indices.filter { it in list.indices }.sortedDescending()
+        if (valid.isEmpty()) return BatchRemoveResult(0, false, current())
+
+        val curIdx = if (isInNestedLayer) nestedIndex else rootIndex
+        val currentRemoved = curIdx in indices
+        var newIdx = curIdx
+        for (idx in valid) {
+            list.removeAt(idx)
+            if (idx < newIdx) newIdx--
+        }
+        if (list.isEmpty()) {
+            newIdx = -1
+        } else {
+            newIdx = newIdx.coerceIn(0, list.lastIndex)
+        }
+
+        if (isInNestedLayer) {
+            nestedIndex = newIdx
+            nestedHistory.clear()
+            nestedShuffleOrder = if (list.isEmpty()) ArrayList() else buildShuffleOrder(list.size, seed xor 0x5A5A5A5AL, nestedIndex)
+            nestedShuffleCursor = 0
+        } else {
+            rootIndex = newIdx
+            rootHistory.clear()
+            rootShuffleOrder = if (list.isEmpty()) ArrayList() else buildShuffleOrder(list.size, seed, rootIndex)
+            rootShuffleCursor = 0
+        }
+        return BatchRemoveResult(valid.size, currentRemoved, current())
+    }
+
     /** 从当前层移除一条曲目（不允许删掉当前正在播的那一首，避免空指针与突变错位）。 */
     fun removeAt(index: Int): Boolean {
         val list = nestedList ?: rootList

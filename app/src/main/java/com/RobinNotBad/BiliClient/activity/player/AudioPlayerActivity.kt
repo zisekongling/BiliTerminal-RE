@@ -54,13 +54,17 @@ import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
+import com.RobinNotBad.BiliClient.util.FolderManager
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.view.DragSelectTarget
+import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.bitmap.CircleCrop
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
@@ -143,6 +147,7 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        queueHolder?.detachDragSelect()
         coverSpinAnimator?.cancel()
         coverSpinAnimator = null
         super.onDestroy()
@@ -152,6 +157,10 @@ class AudioPlayerActivity : BaseActivity() {
     override fun onBackPressed() {
         if (touchLocked) {
             MsgUtil.showMsg(getString(R.string.audio_lock_unlock_hint))
+            return
+        }
+        if (queueHolder?.selectionMode == true) {
+            queueHolder?.exitSelectionMode()
             return
         }
         if (pager.currentItem != PAGE_MAIN) {
@@ -385,18 +394,18 @@ class AudioPlayerActivity : BaseActivity() {
         } else {
             lh.recycler.visibility = View.VISIBLE
             lh.emptyBox.visibility = View.GONE
-            updateActiveLyricLine(latestSnapshot.positionMs, latestSnapshot.lyricOffsetMs)
+            updateActiveLyricLine(latestSnapshot.positionMs, latestSnapshot.lyricOffsetMs, force = true)
         }
     }
 
-    private fun updateActiveLyricLine(positionMs: Long, offsetMs: Long) {
+    private fun updateActiveLyricLine(positionMs: Long, offsetMs: Long, force: Boolean = false) {
         val lines = latestLyrics.lines
         if (lines.isEmpty()) return
         val effectivePos = AudioLyricDelayCodec.effectivePositionMs(positionMs, offsetMs)
         val idx = AudioLyricParser.findActiveIndex(lines, effectivePos)
-        if (idx == lastActiveLyricIndex) return
+        if (!force && idx == lastActiveLyricIndex) return
         lastActiveLyricIndex = idx
-        val activeLine = lines.getOrNull(idx)
+        val activeLine = lines.getOrNull(idx) ?: lines.firstOrNull()
         mainHolder?.lyricPreview?.let { tv ->
             if (activeLine != null && activeLine.text.isNotEmpty()) {
                 tv.visibility = View.VISIBLE
@@ -581,7 +590,7 @@ class AudioPlayerActivity : BaseActivity() {
                     items = items
                 ) { which ->
                     if (hasBound && which == candidates.size) {
-                        AudioLyricProvider.clearBoundLyric(this, track.stableKey())
+                        AudioLyricProvider.clearBoundLyric(this, track.stableKey(), track.aid)
                         AudioPlayerService.dispatchReloadLyrics(forceNetease = false)
                         MsgUtil.showMsg(getString(R.string.audio_lyric_bound_cleared))
                         return@menu
@@ -593,6 +602,8 @@ class AudioPlayerActivity : BaseActivity() {
                         runOnUiThread {
                             if (isFinishing || isDestroyed) return@runOnUiThread
                             if (boundRes != null) {
+                                latestLyrics = boundRes
+                                renderLyrics(boundRes)
                                 AudioPlayerService.dispatchApplyManualLyric(boundRes)
                                 MsgUtil.showMsg(getString(R.string.audio_lyric_bound_saved))
                             } else {
@@ -642,6 +653,7 @@ class AudioPlayerActivity : BaseActivity() {
         val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
         val activeSlot = AudioMultiQueueStore.getQueue(activeId) ?: AudioMultiQueueStore.getActiveQueue()
         val items = listOf(
+            getString(R.string.audio_queue_action_multi_select),
             getString(R.string.audio_queue_action_create),
             getString(R.string.audio_queue_action_rename),
             getString(R.string.audio_queue_action_delete)
@@ -650,12 +662,13 @@ class AudioPlayerActivity : BaseActivity() {
             context = this,
             title = activeSlot.name,
             items = items,
-            danger = setOf(2)
+            danger = setOf(3)
         ) { which ->
             when (which) {
-                0 -> promptCreateQueue()
-                1 -> promptRenameQueue(activeSlot)
-                2 -> confirmDeleteQueue(activeSlot)
+                0 -> queueHolder?.enterSelectionMode()
+                1 -> promptCreateQueue()
+                2 -> promptRenameQueue(activeSlot)
+                3 -> confirmDeleteQueue(activeSlot)
             }
         }.show()
     }
@@ -786,6 +799,21 @@ class AudioPlayerActivity : BaseActivity() {
         )
         items.add(
             getString(R.string.audio_tool_volume_item, snap.volumePercent) to { showVolumeDialog() }
+        )
+        val offtopicOn = AudioPlayerService.isMusicOfftopicSkipEnabled()
+        items.add(
+            getString(
+                R.string.audio_tool_sponsor_offtopic_item,
+                getString(if (offtopicOn) R.string.audio_sponsor_offtopic_on else R.string.audio_sponsor_offtopic_off)
+            ) to {
+                val nowOn = AudioPlayerService.toggleMusicOfftopicSkip()
+                MsgUtil.showMsg(
+                    getString(
+                        R.string.audio_tool_sponsor_offtopic_item,
+                        getString(if (nowOn) R.string.audio_sponsor_offtopic_on else R.string.audio_sponsor_offtopic_off)
+                    )
+                )
+            }
         )
         if (track != null && track.aid > 0L) {
             items.add(getString(R.string.audio_tool_favorite) to { openFavoritePicker(track) })
@@ -1047,6 +1075,7 @@ class AudioPlayerActivity : BaseActivity() {
     // ==================== Page 1：手表主控台 ====================
 
     private inner class MainPageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val topBar: View? = view.findViewById(if (isRoundMode) R.id.audio_round_top_bar else R.id.audio_square_top_bar)
         val ambientBg: AudioAmbientBackgroundView = view.findViewById(R.id.audio_bg)
         val arcProgress: AudioArcProgressView? = view.findViewById(R.id.audio_arc_progress)
         val capsuleProgress: AudioCapsuleProgressView? = view.findViewById(R.id.audio_capsule_progress)
@@ -1058,12 +1087,13 @@ class AudioPlayerActivity : BaseActivity() {
         val lyricPreview: TextView = view.findViewById(R.id.audio_lyric_preview)
         val btnNest: TextView = view.findViewById(R.id.audio_btn_nest)
         val btnPrev: ImageButton = view.findViewById(R.id.audio_btn_prev)
+        val btnVolDown: ImageButton = view.findViewById(R.id.audio_btn_vol_down)
         val playContainer: View = view.findViewById(R.id.audio_play_container)
         val btnPlayIcon: ImageView = view.findViewById(R.id.audio_btn_play)
         val loading: ProgressBar = view.findViewById(R.id.audio_loading)
+        val btnVolUp: ImageButton = view.findViewById(R.id.audio_btn_vol_up)
         val btnNext: ImageButton = view.findViewById(R.id.audio_btn_next)
         val btnMode: ImageButton = view.findViewById(R.id.audio_btn_mode)
-        val btnVolume: ImageButton = view.findViewById(R.id.audio_btn_volume)
         val btnLike: ImageButton = view.findViewById(R.id.audio_btn_like)
         val btnSleep: ImageButton = view.findViewById(R.id.audio_btn_sleep)
         val btnMore: ImageButton = view.findViewById(R.id.audio_btn_more)
@@ -1074,6 +1104,9 @@ class AudioPlayerActivity : BaseActivity() {
         init {
             ambientBg.setPowerSaveMode(isPowerSaveEnabled())
             adaptDimensionsForWatchScreen(view)
+
+            // 顶栏点击退出听歌页（与全应用其余页面保持一致）
+            topBar?.setOnClickListener { finish() }
 
             playContainer.setOnClickListener {
                 if (latestSnapshot.track == null) {
@@ -1095,6 +1128,34 @@ class AudioPlayerActivity : BaseActivity() {
                 true
             }
 
+            // 播放按钮两侧音量键：短按 ±10% 并提示，长按直达音量档位选择
+            btnVolDown.setOnClickListener {
+                val svc = AudioPlayerService.instance()
+                if (svc != null) {
+                    val v = svc.adjustVolume(-10)
+                    MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
+                } else {
+                    showVolumeDialog()
+                }
+            }
+            btnVolDown.setOnLongClickListener {
+                showVolumeDialog()
+                true
+            }
+            btnVolUp.setOnClickListener {
+                val svc = AudioPlayerService.instance()
+                if (svc != null) {
+                    val v = svc.adjustVolume(+10)
+                    MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
+                } else {
+                    showVolumeDialog()
+                }
+            }
+            btnVolUp.setOnLongClickListener {
+                showVolumeDialog()
+                true
+            }
+
             // 需求 #7：切模式并立即切换图标 + 弹出提示
             btnMode.setOnClickListener {
                 val svc = AudioPlayerService.instance()
@@ -1104,14 +1165,6 @@ class AudioPlayerActivity : BaseActivity() {
                     btnMode.setImageResource(modeIconRes(next))
                     MsgUtil.showMsg(modeLabel(next))
                 }
-            }
-
-            btnVolume.setOnClickListener { showVolumeDialog() }
-            btnVolume.setOnLongClickListener {
-                val target = if (latestSnapshot.volumePercent > 0) 0 else 100
-                AudioPlayerService.dispatchSetVolume(target)
-                MsgUtil.showMsg(getString(R.string.audio_volume_toast, target))
-                true
             }
 
             btnLike.setOnClickListener {
@@ -1125,7 +1178,6 @@ class AudioPlayerActivity : BaseActivity() {
             btnMore.setOnClickListener { showToolsMenu() }
 
             lyricPreview.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
-            sourceBadge?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
             subtitle.setOnClickListener {
                 if (latestSnapshot.track == null) pager.setCurrentItem(PAGE_QUEUE, true)
             }
@@ -1168,27 +1220,33 @@ class AudioPlayerActivity : BaseActivity() {
             val widthDp = dm.widthPixels / dm.density
             val heightDp = dm.heightPixels / dm.density
             val minDp = min(widthDp, heightDp)
-            val bottomButtons = listOf(btnMode, btnVolume, btnLike, btnSleep, btnMore)
+            val availTransportWidth = if (isRoundMode) minDp - 12f else widthDp - 20f
+            val ts = AudioUiSpec.transportRowSizesDp(availTransportWidth)
+            val playPx = (ts.playDp * dm.density).toInt()
+            val skipPx = (ts.skipDp * dm.density).toInt()
+            val volPx = (ts.volDp * dm.density).toInt()
+            val tGapPx = (ts.gapDp * dm.density).toInt()
+
+            fun sizeCircle(v: View, side: Int, marginH: Int) {
+                val lp = (v.layoutParams as? LinearLayout.LayoutParams) ?: return
+                lp.width = side
+                lp.height = side
+                lp.marginStart = marginH
+                lp.marginEnd = marginH
+                v.layoutParams = lp
+            }
+            sizeCircle(btnPrev, skipPx, tGapPx)
+            sizeCircle(btnVolDown, volPx, tGapPx)
+            sizeCircle(playContainer, playPx, tGapPx + (1f * dm.density).toInt())
+            sizeCircle(btnVolUp, volPx, tGapPx)
+            sizeCircle(btnNext, skipPx, tGapPx)
+
+            val bottomButtons = listOf(btnMode, btnLike, btnSleep, btnMore)
             if (isRoundMode) {
-                if (minDp < 210f) {
-                    val playPx = (46f * dm.density).toInt()
-                    playContainer.layoutParams = playContainer.layoutParams.apply {
-                        width = playPx
-                        height = playPx
-                    }
-                }
-                val subBtnPx = (AudioUiSpec.roundBottomActionButtonSizeDp(minDp) * dm.density).toInt()
-                val gapPx = ((if (minDp < 205f) 2.5f else 3f) * dm.density).toInt()
-                val liftPx = (9f * dm.density).toInt()
-                bottomButtons.forEachIndexed { idx, b ->
-                    val lp = (b.layoutParams as? LinearLayout.LayoutParams) ?: return@forEachIndexed
-                    lp.width = subBtnPx
-                    lp.height = subBtnPx
-                    lp.marginStart = gapPx
-                    lp.marginEnd = gapPx
-                    // 最左与最右两枚沿圆弧上提，保持与底部 112° 进度弧安全间距
-                    lp.bottomMargin = if (idx == 0 || idx == bottomButtons.lastIndex) liftPx else 0
-                    b.layoutParams = lp
+                val subBtnPx = ((if (minDp < 210f) 26f else 30f) * dm.density).toInt()
+                val gapPx = ((if (minDp < 210f) 3.5f else 4.5f) * dm.density).toInt()
+                for (b in bottomButtons) {
+                    sizeCircle(b, subBtnPx, gapPx)
                 }
             } else {
                 val coverDp = AudioUiSpec.squareCoverSizeDp(widthDp, heightDp)
@@ -1197,13 +1255,9 @@ class AudioPlayerActivity : BaseActivity() {
                     width = px
                     height = px
                 }
-                // 底部 5 枚圆钮：oval 背景必须 1:1，按实际屏宽重算正方形边长，小方表自动缩小而不是溢出。
-                val sidePx = (AudioUiSpec.squareBottomButtonSizeDp(
-                    rowWidthDp = widthDp - 20f,
-                    count = bottomButtons.size,
-                    gapDp = AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP
-                ) * dm.density).toInt()
-                val gapPx = (AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_5_DP * dm.density).toInt()
+                // 底部 4 枚圆钮：oval 背景必须 1:1 正圆，窄屏按屏宽自动缩小不溢出
+                val sidePx = (AudioUiSpec.squareBottomButtonSizeDp(widthDp - 20f, count = bottomButtons.size) * dm.density).toInt()
+                val gapPx = (AudioUiSpec.SQUARE_BOTTOM_BTN_GAP_DP * dm.density).toInt()
                 for (b in bottomButtons) {
                     val lp = (b.layoutParams as? LinearLayout.LayoutParams) ?: continue
                     lp.width = sidePx
@@ -1223,15 +1277,30 @@ class AudioPlayerActivity : BaseActivity() {
         val topBar: LinearLayout = view.findViewById(R.id.audio_queue_top_bar)
         val header: TextView = view.findViewById(R.id.audio_queue_header)
         val manageBtn: TextView = view.findViewById(R.id.audio_queue_manage_btn)
+        val tabsScroll: View = view.findViewById(R.id.audio_queue_tabs_scroll)
         val tabsContainer: LinearLayout = view.findViewById(R.id.audio_queue_tabs_container)
         val nestBtn: TextView = view.findViewById(R.id.audio_queue_nest_btn)
         val recycler: RotaryRecyclerView = view.findViewById(R.id.audio_queue_recycler)
         val emptyView: TextView = view.findViewById(R.id.audio_queue_empty)
+        val selectBar: View = view.findViewById(R.id.audio_queue_select_bar)
+        val selectExitBtn: TextView = view.findViewById(R.id.audio_queue_select_exit)
+        val selectAllBtn: TextView = view.findViewById(R.id.audio_queue_select_all)
+        val selectOperateBtn: TextView = view.findViewById(R.id.audio_queue_select_operate)
         val adapter = QueueListAdapter()
+
+        var selectionMode: Boolean = false
+            private set
+        val selectedIndices = LinkedHashSet<Int>()
+        private val dragSelectTouch: DragSelectTouch
 
         init {
             recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
             recycler.adapter = adapter
+            dragSelectTouch = DragSelectTouch(recycler) { adapter }
+            dragSelectTouch.attach()
+
+            // 顶栏点击退出听歌页（manageBtn 独立消费自身点击）
+            topBar.setOnClickListener { finish() }
             if (isRoundMode) {
                 val dm = resources.displayMetrics
                 val widthDp = dm.widthPixels / dm.density
@@ -1268,6 +1337,245 @@ class AudioPlayerActivity : BaseActivity() {
                     AudioPlayerService.dispatchEnterNested()
                 }
             }
+            selectExitBtn.setOnClickListener { exitSelectionMode() }
+            selectAllBtn.setOnClickListener { toggleSelectAll() }
+            selectOperateBtn.setOnClickListener { showBatchOperateMenu() }
+        }
+
+        fun detachDragSelect() {
+            dragSelectTouch.detach()
+        }
+
+        fun beginDragSelect(position: Int): Boolean = dragSelectTouch.begin(position)
+
+        fun enterSelectionMode(initialIndex: Int = -1) {
+            if (adapter.itemCount <= 0) {
+                MsgUtil.showMsg(getString(R.string.audio_empty_queue))
+                return
+            }
+            selectionMode = true
+            selectedIndices.clear()
+            if (initialIndex in 0 until adapter.itemCount) {
+                selectedIndices.add(initialIndex)
+            }
+            updateSelectUi()
+            adapter.notifyDataSetChanged()
+            MsgUtil.showMsg(getString(R.string.audio_queue_select_hint))
+        }
+
+        fun exitSelectionMode() {
+            if (!selectionMode) return
+            dragSelectTouch.cancel()
+            selectionMode = false
+            selectedIndices.clear()
+            updateSelectUi()
+            adapter.notifyDataSetChanged()
+        }
+
+        fun toggleSelected(position: Int) {
+            if (position !in 0 until adapter.itemCount) return
+            if (!selectedIndices.remove(position)) {
+                selectedIndices.add(position)
+            }
+            adapter.notifyItemChanged(position)
+            updateSelectUi()
+        }
+
+        private fun toggleSelectAll() {
+            val total = adapter.itemCount
+            if (total <= 0) return
+            if (selectedIndices.size >= total) {
+                selectedIndices.clear()
+            } else {
+                selectedIndices.clear()
+                for (i in 0 until total) selectedIndices.add(i)
+            }
+            adapter.notifyDataSetChanged()
+            updateSelectUi()
+        }
+
+        private fun updateSelectUi() {
+            selectBar.visibility = if (selectionMode) View.VISIBLE else View.GONE
+            tabsScroll.visibility = if (selectionMode) View.GONE else View.VISIBLE
+            val total = adapter.itemCount
+            val count = selectedIndices.size
+            selectAllBtn.text = getString(
+                if (total > 0 && count >= total) R.string.btn_unselect_all else R.string.btn_select_all
+            )
+            selectOperateBtn.text = if (count > 0) {
+                getString(R.string.audio_queue_select_operate_count, count)
+            } else {
+                getString(R.string.uitext_locallistactivity_023)
+            }
+            selectOperateBtn.alpha = if (count > 0) 1f else 0.5f
+        }
+
+        private fun showBatchOperateMenu() {
+            val indices = selectedIndices.filter { it in 0 until adapter.itemCount }.sorted()
+            if (indices.isEmpty()) {
+                MsgUtil.showMsg(getString(R.string.audio_add_queue_empty_selection))
+                return
+            }
+            val pickedTracks = adapter.tracksAt(indices)
+            val ops = listOf(
+                getString(R.string.audio_queue_batch_new_playlist),
+                getString(R.string.audio_queue_batch_cache),
+                getString(R.string.audio_queue_batch_delete)
+            )
+            TerminalDialog.menu(
+                context = this@AudioPlayerActivity,
+                title = getString(R.string.audio_queue_select_operate_count, pickedTracks.size),
+                items = ops,
+                danger = setOf(2)
+            ) { which ->
+                when (which) {
+                    0 -> promptCreatePlaylistFromSelection(pickedTracks)
+                    1 -> promptBatchCacheSelection(pickedTracks)
+                    2 -> confirmBatchDeleteSelection(indices.toSet())
+                }
+            }.show()
+        }
+
+        private fun promptCreatePlaylistFromSelection(tracks: List<AudioTrack>) {
+            TerminalDialog.input(
+                context = this@AudioPlayerActivity,
+                title = getString(R.string.audio_queue_batch_new_playlist),
+                hint = getString(R.string.audio_queue_name_hint),
+                maxLength = 20,
+                confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+                onConfirm = { name ->
+                    val created = AudioMultiQueueStore.createQueue(name, initialTracks = tracks)
+                    exitSelectionMode()
+                    refreshTabs()
+                    MsgUtil.showMsg(
+                        getString(R.string.audio_queue_created_with_tracks, created.name, created.tracks.size)
+                    )
+                }
+            ).show()
+        }
+
+        private fun promptBatchCacheSelection(tracks: List<AudioTrack>) {
+            val onlineTracks = tracks.filter { !it.isLocal && it.aid > 0L }
+            if (onlineTracks.isEmpty()) {
+                MsgUtil.showMsg(getString(R.string.audio_queue_batch_cache_all_local))
+                return
+            }
+            if (FileUtil.resolveVideoDownloadDir(this@AudioPlayerActivity) == null) {
+                MsgUtil.showMsg(getString(R.string.fav_port_download_dir_failed))
+                return
+            }
+            TerminalDialog.actionList(
+                context = this@AudioPlayerActivity,
+                title = getString(R.string.audio_queue_batch_cache_folder_title),
+                message = getString(R.string.audio_queue_batch_cache_folder_msg, onlineTracks.size),
+                items = listOf(
+                    getString(R.string.audio_queue_batch_cache_with_folder),
+                    getString(R.string.audio_queue_batch_cache_no_folder)
+                )
+            ) { which ->
+                if (which == 0) {
+                    TerminalDialog.input(
+                        context = this@AudioPlayerActivity,
+                        title = getString(R.string.audio_queue_batch_cache_with_folder),
+                        hint = getString(R.string.audio_queue_batch_cache_folder_hint),
+                        maxLength = 30,
+                        confirmText = getString(R.string.uitext_favoritevideolistactivity_016),
+                        onConfirm = { rawName ->
+                            val name = rawName.trim()
+                            if (!FolderManager.isValidFolderName(name)) {
+                                MsgUtil.showMsg(getString(R.string.audio_queue_batch_cache_folder_invalid))
+                            } else {
+                                exitSelectionMode()
+                                runBatchAudioCache(onlineTracks, name)
+                            }
+                        }
+                    ).show()
+                } else {
+                    exitSelectionMode()
+                    runBatchAudioCache(onlineTracks, null)
+                }
+            }.show()
+        }
+
+        private fun runBatchAudioCache(tracks: List<AudioTrack>, folderName: String?) {
+            MsgUtil.showMsg(getString(R.string.audio_queue_batch_cache_starting, tracks.size))
+            CenterThreadPool.run {
+                var queued = 0
+                var cached = 0
+                var failed = 0
+                var folderTouched = false
+                if (!folderName.isNullOrEmpty() && FolderManager.getAllFolders().none { it.name == folderName }) {
+                    FolderManager.createFolder(folderName)
+                    folderTouched = true
+                }
+                for (t in tracks) {
+                    try {
+                        val info = VideoInfoApi.getVideoInfo(t.aid)
+                        if (info == null) {
+                            failed++
+                            continue
+                        }
+                        if (!folderName.isNullOrEmpty()) {
+                            FolderManager.ensureFolderAndAdd(info.title, folderName)
+                            folderTouched = true
+                        }
+                        if (FileUtil.isVideoCached(info.title)) {
+                            cached++
+                            continue
+                        }
+                        val pageIdx = info.cids.indexOfFirst { it == t.cid }.coerceAtLeast(0)
+                        val pd = info.toPlayerData(pageIdx)
+                        PlayerApi.getVideo(pd, true)
+                        PlayerApi.getVideoDash(pd)
+                        val audioUrl = pd.audioUrl
+                        val qn = pd.qnValueList?.firstOrNull() ?: 16
+                        if (audioUrl.isNullOrEmpty()) {
+                            failed++
+                            continue
+                        }
+                        PlayerApi.startDownloadingAudioOnly(info, pageIdx, qn, audioUrl)
+                        queued++
+                    } catch (_: Throwable) {
+                        failed++
+                    }
+                }
+                if (folderTouched) CacheChangeSignal.markChanged()
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val msg = if (!folderName.isNullOrEmpty()) {
+                        getString(R.string.audio_queue_batch_cache_summary_folder, queued, folderName, cached, failed)
+                    } else {
+                        getString(R.string.audio_queue_batch_cache_summary, queued, cached, failed)
+                    }
+                    MsgUtil.showMsg(msg)
+                }
+            }
+        }
+
+        private fun confirmBatchDeleteSelection(indices: Set<Int>) {
+            TerminalDialog.confirm(
+                context = this@AudioPlayerActivity,
+                title = getString(R.string.audio_queue_batch_delete),
+                message = getString(R.string.audio_queue_batch_delete_confirm, indices.size),
+                confirmText = getString(R.string.audio_queue_batch_delete)
+            ) {
+                val svc = AudioPlayerService.instance()
+                if (svc != null) {
+                    AudioPlayerService.dispatchRemoveIndices(indices)
+                } else {
+                    val slot = AudioMultiQueueStore.getActiveQueue()
+                    val remaining = slot.tracks.filterIndexed { i, _ -> i !in indices }
+                    AudioMultiQueueStore.saveQueue(
+                        slot.copy(
+                            tracks = remaining,
+                            currentIndex = if (remaining.isEmpty()) 0 else slot.currentIndex.coerceIn(0, remaining.lastIndex)
+                        )
+                    )
+                    bind(latestSnapshot)
+                }
+                exitSelectionMode()
+                MsgUtil.showMsg(getString(R.string.audio_queue_batch_deleted, indices.size))
+            }.show()
         }
 
         fun refreshTabs() {
@@ -1345,11 +1653,16 @@ class AudioPlayerActivity : BaseActivity() {
             if (displayTracks.isEmpty()) {
                 recycler.visibility = View.GONE
                 emptyView.visibility = View.VISIBLE
+                if (selectionMode) exitSelectionMode()
             } else {
                 recycler.visibility = View.VISIBLE
                 emptyView.visibility = View.GONE
             }
             adapter.submit(displayTracks, snap.currentIndex)
+            if (selectionMode) {
+                selectedIndices.retainAll((0 until displayTracks.size).toSet())
+                updateSelectUi()
+            }
         }
 
         fun updateActiveRow(index: Int) {
@@ -1357,7 +1670,7 @@ class AudioPlayerActivity : BaseActivity() {
         }
     }
 
-    private inner class QueueListAdapter : RecyclerView.Adapter<QueueListAdapter.RowHolder>() {
+    private inner class QueueListAdapter : RecyclerView.Adapter<QueueListAdapter.RowHolder>(), DragSelectTarget {
         private var items: List<AudioTrack> = emptyList()
         private var activeIdx: Int = -1
 
@@ -1367,12 +1680,22 @@ class AudioPlayerActivity : BaseActivity() {
             notifyDataSetChanged()
         }
 
+        fun tracksAt(indices: List<Int>): List<AudioTrack> = indices.mapNotNull { items.getOrNull(it) }
+
         fun setActiveIndex(index: Int) {
             if (activeIdx == index) return
             val old = activeIdx
             activeIdx = index
             if (old in items.indices) notifyItemChanged(old)
             if (activeIdx in items.indices) notifyItemChanged(activeIdx)
+        }
+
+        override fun dragSelectAt(position: Int, anchor: Boolean): Boolean {
+            val qh = queueHolder ?: return false
+            if (!qh.selectionMode || position !in items.indices) return false
+            if (anchor && position in qh.selectedIndices) return true
+            qh.toggleSelected(position)
+            return true
         }
 
         override fun getItemCount(): Int = items.size
@@ -1384,11 +1707,25 @@ class AudioPlayerActivity : BaseActivity() {
 
         override fun onBindViewHolder(holder: RowHolder, position: Int) {
             val item = items[position]
+            val qh = queueHolder
+            val inSelect = qh?.selectionMode == true
+            val checked = inSelect && position in qh!!.selectedIndices
             val playing = position == activeIdx
-            holder.index.text = if (playing) "▶" else "${position + 1}"
-            holder.index.setTextColor(if (playing) Color.parseColor("#FFFB7299") else Color.parseColor("#99FFFFFF"))
-            holder.title.text = item.title
-            holder.title.setTextColor(if (playing) Color.WHITE else Color.parseColor("#DDFFFFFF"))
+
+            if (inSelect) {
+                holder.index.text = if (checked) "✓" else "○"
+                holder.index.setTextColor(if (checked) Color.parseColor("#FFFB7299") else Color.parseColor("#88FFFFFF"))
+                holder.title.text = item.title
+                holder.title.setTextColor(if (checked) Color.WHITE else Color.parseColor("#CCFFFFFF"))
+                holder.itemView.setBackgroundResource(if (checked) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
+            } else {
+                holder.index.text = if (playing) "▶" else "${position + 1}"
+                holder.index.setTextColor(if (playing) Color.parseColor("#FFFB7299") else Color.parseColor("#99FFFFFF"))
+                holder.title.text = item.title
+                holder.title.setTextColor(if (playing) Color.WHITE else Color.parseColor("#DDFFFFFF"))
+                holder.itemView.setBackgroundResource(if (playing) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
+            }
+
             holder.sub.text = buildString {
                 if (item.artist.isNotEmpty()) append(item.artist)
                 if (item.durationSec > 0) {
@@ -1400,18 +1737,23 @@ class AudioPlayerActivity : BaseActivity() {
                     append(getString(R.string.audio_tag_has_sub))
                 }
             }
-            holder.itemView.setBackgroundResource(if (playing) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
 
             holder.itemView.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                if (qh?.selectionMode == true) {
+                    qh.toggleSelected(pos)
+                    return@setOnClickListener
+                }
                 val svc = AudioPlayerService.instance()
                 if (svc != null && AudioPlayerService.activeTree != null) {
-                    AudioPlayerService.dispatchJumpTo(position)
+                    AudioPlayerService.dispatchJumpTo(pos)
                 } else {
                     val slot = AudioMultiQueueStore.getActiveQueue()
                     AudioPlayerService.startQueue(
                         context = this@AudioPlayerActivity,
                         tracks = items,
-                        startIndex = position,
+                        startIndex = pos,
                         source = slot.source,
                         tryResume = false,
                         initialMode = slot.mode,
@@ -1423,28 +1765,38 @@ class AudioPlayerActivity : BaseActivity() {
                 pager.setCurrentItem(PAGE_MAIN, true)
             }
             holder.itemView.setOnLongClickListener {
-                showQueueItemMenu(position, item)
-                true
+                val pos = holder.bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnLongClickListener true
+                if (qh?.selectionMode == true) {
+                    // 多选态长按起手滑动连续选中（接入公共 DragSelectTouch）
+                    if (!qh.beginDragSelect(pos)) qh.toggleSelected(pos)
+                    true
+                } else {
+                    showQueueItemMenu(pos, items[pos])
+                    true
+                }
             }
         }
 
         private fun showQueueItemMenu(position: Int, track: AudioTrack) {
             val ops = listOf(
                 getString(R.string.audio_queue_play_next),
+                getString(R.string.audio_queue_action_multi_select),
                 getString(R.string.audio_queue_remove)
             )
             TerminalDialog.menu(
                 context = this@AudioPlayerActivity,
                 title = track.title,
                 items = ops,
-                danger = setOf(1)
+                danger = setOf(2)
             ) { which ->
                 when (which) {
                     0 -> {
                         AudioPlayerService.dispatchEnqueueNext(track)
                         MsgUtil.showMsg(getString(R.string.audio_queue_enqueued_next))
                     }
-                    1 -> AudioPlayerService.dispatchRemoveAt(position)
+                    1 -> queueHolder?.enterSelectionMode(initialIndex = position)
+                    2 -> AudioPlayerService.dispatchRemoveAt(position)
                 }
             }.show()
         }
@@ -1474,6 +1826,8 @@ class AudioPlayerActivity : BaseActivity() {
         init {
             recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
             recycler.adapter = adapter
+            // 顶栏点击退出听歌页（manualBtn 独立消费自身点击）
+            topBar.setOnClickListener { finish() }
             if (isRoundMode) {
                 val dm = resources.displayMetrics
                 val widthDp = dm.widthPixels / dm.density

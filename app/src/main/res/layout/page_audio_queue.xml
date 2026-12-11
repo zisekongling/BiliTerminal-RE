@@ -9,11 +9,13 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- 队列顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角 -->
+    <!-- 队列顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角，点击退出听歌页 -->
     <LinearLayout
         android:id="@+id/audio_queue_top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -95,5 +97,55 @@
         android:textColor="#99FFFFFF"
         android:textSize="11.5sp"
         android:visibility="gone" />
+
+    <!-- 多选模式底部操作条：退出 / 全选(全不选) / 操作(N)，支持滑动连续选中 -->
+    <LinearLayout
+        android:id="@+id/audio_queue_select_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/audio_queue_select_exit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="@string/uitext_locallistactivity_025"
+            android:textColor="#E6FFFFFF"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/audio_queue_select_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="@string/btn_select_all"
+            android:textColor="#FFFFFFFF"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/audio_queue_select_operate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_pill_accent"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="@string/uitext_locallistactivity_023"
+            android:textColor="#FFFFFFFF"
+            android:textSize="10.5sp" />
+    </LinearLayout>
 
 </LinearLayout>
