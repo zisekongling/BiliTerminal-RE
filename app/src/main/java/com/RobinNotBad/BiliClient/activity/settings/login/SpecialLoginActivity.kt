@@ -59,9 +59,17 @@ class SpecialLoginActivity : BaseActivity() {
 
         if (intent.getBooleanExtra("login", true)) {
             refuse.setOnClickListener {
-                if (intent.getBooleanExtra("from_setup", false))
+                if (intent.getBooleanExtra("from_setup", false)) {
+                    // 首启向导：保持原样，只起闪屏页、不结束本页
                     startActivity(Intent(this, SplashActivity::class.java))
-                else finish()
+                } else {
+                    // 非首启时栈里往往只剩登录页这一层，只 finish() 就直接退回手机桌面了（反馈 #519）。
+                    // 清掉整个任务栈再进闪屏页，由它按用户设置的启动页分发（默认推荐页）。
+                    val splashIntent = Intent(this, SplashActivity::class.java)
+                    splashIntent.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
+                    startActivity(splashIntent)
+                    finish()
+                }
             }
 
             confirm.setOnClickListener {

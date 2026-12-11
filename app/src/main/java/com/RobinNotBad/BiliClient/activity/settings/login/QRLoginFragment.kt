@@ -141,7 +141,17 @@ class QRLoginFragment : BaseFragment() {
 
         val jump = view.findViewById<MaterialCardView>(R.id.jump)
         jump.setOnClickListener {
-            if (from_setup) startActivity(Intent(requireContext(), SplashActivity::class.java))
+            if (from_setup) {
+                // 首启向导：保持原样，闪屏页自己会接着把向导走完
+                startActivity(Intent(requireContext(), SplashActivity::class.java))
+            } else {
+                // 非首启时栈里往往只剩登录页这一层（菜单入口、退出登录都会先结束自己那一页），
+                // 只 finish() 就直接退回手机桌面了（反馈 #519）。这里清掉整个任务栈再进闪屏页，
+                // 由闪屏页按用户设置的启动页分发（默认推荐页），绝不停在桌面上。
+                val intent = Intent(requireContext(), SplashActivity::class.java)
+                intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
+                startActivity(intent)
+            }
             stopPolling()
             if (isAdded) requireActivity().finish()
         }
