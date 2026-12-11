@@ -142,6 +142,7 @@ import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
+import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
@@ -1055,6 +1056,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     // （ijkplayer-java/.../IjkMediaPlayer.java:1013-1017），于是"解码/加载失败"被伪装成"这集播完"，
     // 还会自动跳下一 P。置位后 controlVideo() 会把"点播放"当成重试，走 retryAfterPlayerError() 重新载入。
     private var playerError = false
+
+    // ---- 点播起播准备超时（反馈 #511）----
+    // prepareAsync() 既不回调 onPrepared 也不回调 onError（或者等 surface 一直等不到）时，
+    // 既有的停滞看门狗因为 !isPrepared 直接返回，界面会永远转圈。这里给「这一轮准备」兜一个上限，
+    // 判据在 VodPrepareTimeoutPolicy（纯函数、有单测），这里只放状态与计时。
+    /** 当前挂着的准备超时看门狗；null 表示没挂。 */
+    private var vodPrepareWatchdog: Runnable? = null
+    /** 换代计数：撤掉之后，迟到触发的那一条直接作废。 */
+    private var vodPrepareWatchdogGeneration = 0
+    /** 这一轮准备是否还没出结果；切后台撤掉看门狗后，回前台靠它决定要不要重新挂。 */
+    private var vodPreparePending = false
 
     // ---- -10000 的自动重试预算（26.11.30，反馈 #335）----
     // 在线视频遇到"线路没给数据"这类错误时先静默重试，重试用尽才弹引导。判据在 PlayerErrorPolicy，
@@ -3752,6 +3764,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun setDisplay() {
+        // 反馈 #511：这一轮「重新起播」从这里开始计时——等 surface 与 prepareAsync() 都在它后面，
+        // 超时仍没有结果就弹错误引导，不再无限转圈。
+        armVodPrepareWatchdog()
+
         Logu.v("创建播放器")
         Logu.v("url", video_url)
 
@@ -4193,6 +4209,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         ijkPlayer!!.prepareAsync()
         if (isLiveMode) {
             armLivePrepareWatchdog()
+        } else {
+            // 反馈 #511：真正开始 prepare 了，重新计时（等 surface 那段不占这 20 秒）
+            armVodPrepareWatchdog()
         }
         Logu.v("开始准备")
     }
@@ -5873,6 +5892,83 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
+     * 点播起播 / 重试后重新起播的准备超时看门狗（反馈 #511）。
+     *
+     * 既有的停滞看门狗（checkStall）在 `!isPrepared` 时直接返回，所以 prepareAsync() 既不回调
+     * onPrepared 也不回调 onError、或者等 surface 一直等不到时，界面会永远停在转圈。
+     * 这里给「等 surface + prepareAsync」这一轮准备兜一个上限：超时就走与播放器错误一致的
+     * 引导（重试 / 换清晰度 / 退出）。判据在 [VodPrepareTimeoutPolicy]，这里只管计时与接线。
+     */
+    private fun armVodPrepareWatchdog() {
+        // setDisplay 有可能从后台线程进来（onCreate 里的 CenterThreadPool），状态只在主线程碰
+        if (Looper.myLooper() === Looper.getMainLooper()) armVodPrepareWatchdogOnMain()
+        else CenterThreadPool.runOnUiThread { armVodPrepareWatchdogOnMain() }
+    }
+
+    private fun armVodPrepareWatchdogOnMain() {
+        cancelVodPrepareWatchdogOnMain()
+        if (!VodPrepareTimeoutPolicy.shouldArm(
+                isLiveMode = isLiveMode,
+                hasUrl = !PlayerErrorPolicy.isBlankUrl(video_url),
+                waitingThirdPartySource = waitingThirdPartySource
+            )
+        ) return
+        vodPreparePending = true
+        val gen = vodPrepareWatchdogGeneration
+        var rechecksUsed = 0
+        val watchdog = object : Runnable {
+            override fun run() {
+                if (gen != vodPrepareWatchdogGeneration) return
+                vodPrepareWatchdog = null
+                when (VodPrepareTimeoutPolicy.decide(
+                    destroyed = destroyed,
+                    finishing = isFinishing(),
+                    isLiveMode = isLiveMode,
+                    isPrepared = isPrepared,
+                    playerError = playerError,
+                    isInForeground = isInForeground,
+                    isSeeking = isSeeking,
+                    waitingThirdPartySource = waitingThirdPartySource,
+                    rechecksUsed = rechecksUsed
+                )) {
+                    VodPrepareTimeoutPolicy.Action.NONE -> Unit
+                    VodPrepareTimeoutPolicy.Action.RECHECK -> {
+                        rechecksUsed++
+                        vodPrepareWatchdog = this
+                        mainHandler?.postDelayed(this, VodPrepareTimeoutPolicy.RECHECK_DELAY_MS)
+                    }
+                    VodPrepareTimeoutPolicy.Action.SHOW_ERROR_GUIDE -> {
+                        vodPreparePending = false
+                        // 不再无限转圈：先把转圈收掉，再给引导
+                        loading_info.visibility = View.GONE
+                        anim_loading?.stop()
+                        Logu.w(
+                            "起播超时",
+                            "点播准备超过 ${VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS}ms 仍无结果，弹错误引导" +
+                                "（prepared=$isPrepared error=$playerError foreground=$isInForeground seeking=$isSeeking）"
+                        )
+                        showErrorGuide(VodPrepareTimeoutPolicy.guideKind(isOnlineVideo), 0, 0)
+                    }
+                }
+            }
+        }
+        vodPrepareWatchdog = watchdog
+        mainHandler?.postDelayed(watchdog, VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS)
+    }
+
+    /** 撤掉看门狗（换代 + 从 Handler 上摘掉）。不影响 [vodPreparePending]：回前台时还要靠它重新挂。 */
+    private fun cancelVodPrepareWatchdog() {
+        if (Looper.myLooper() === Looper.getMainLooper()) cancelVodPrepareWatchdogOnMain()
+        else CenterThreadPool.runOnUiThread { cancelVodPrepareWatchdogOnMain() }
+    }
+
+    private fun cancelVodPrepareWatchdogOnMain() {
+        vodPrepareWatchdogGeneration++
+        vodPrepareWatchdog?.let { mainHandler?.removeCallbacks(it) }
+        vodPrepareWatchdog = null
+    }
+
+    /**
      * 直播从后台回前台 / Surface 重建后重建播放器并拉取最新流：
      * 先在主线程解绑 Surface 并摘走旧播放器，交给独立释放线程异步释放，
      * 调度线程最多等待 [PlayerSurfaceRebindPolicy.LIVE_RELEASE_WAIT_TIMEOUT_MS] 即回主线程建新播放器，
@@ -5963,6 +6059,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun retryAfterPlayerError(resumePositionMs: Long = video_now.toLong()) {
         playerError = false
+        // 反馈 #511：重建要等一小段才出新实例，这段里旧的准备超时看门狗不能再判一次
+        cancelVodPrepareWatchdog()
         liveReconnectGeneration++
         liveReconnectDeferred = false
         cancelPausedSurfaceRepaint(restoreVolume = false)
@@ -6054,6 +6152,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // IJK 出错后可能连续回调：UI 停止每次都做，但「重试 / 引导」的决策只做第一次
         val firstError = !playerError
         playerError = true
+        // 反馈 #511：出错就是这一轮准备有结论了，准备超时看门狗不用再判
+        cancelVodPrepareWatchdog()
+        vodPreparePending = false
 
         val kind = PlayerErrorPolicy.classify(
             what = what,
@@ -6304,6 +6405,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int) {
         if (destroyed || isFinishing()) return
+        // 反馈 #511：引导已经给出，这一轮准备不再等结果
+        vodPreparePending = false
+        cancelVodPrepareWatchdog()
         runOnUiThread {
             if (destroyed || isFinishing() || retryGuideShown) return@runOnUiThread
             retryGuideShown = true
@@ -7586,6 +7690,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         Logu.v("onPause")
         // 又离开前台了：回前台续播的出帧看门狗撤掉，别在后台/保活态里重建播放器
         cancelVodResumeWatchdog()
+        // 反馈 #511：同理，准备超时看门狗也撤掉（回前台时若这一轮还没结果再重新挂）
+        cancelVodPrepareWatchdog()
         // 界面不可见了，影子对齐没必要再跑（onResume 会重新起）
         mirrorSyncTimer?.let { mainHandler?.removeCallbacks(it) }
         mirrorSyncTimer = null
@@ -7902,6 +8008,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         pausedSurfaceRepainting = false
         cancelLivePrepareWatchdog()
         cancelVodResumeWatchdog()
+        cancelVodPrepareWatchdog()
+        vodPreparePending = false
         // 用同一个 View 移除：runnable 是 layout_video.postDelayed 投递的，
         // 若当时未 attach 会进 per-view RunQueue，用别的 View 移除会失效
         resizePostRunnable?.let { layout_video.removeCallbacks(it) }
@@ -10680,6 +10788,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun onStart() {
         super.onStart()
         isInForeground = true
+        // 反馈 #511：切后台时撤掉的准备超时看门狗，回来时若这一轮还没结果就重新挂上
+        if (vodPreparePending) armVodPrepareWatchdog()
         syncKeepScreenOn()
         if (danmakuPausedForBackground) {
             danmakuPausedForBackground = false
@@ -12997,6 +13107,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (destroyed || mediaPlayer !== ijkPlayer) return
 
         cancelLivePrepareWatchdog()
+        // 反馈 #511：这一轮准备有结果了，准备超时看门狗撤掉
+        cancelVodPrepareWatchdog()
+        vodPreparePending = false
         liveUrlRefreshedInCycle = false
         isPrepared = true
         video_all = ijkPlayer!!.duration.toInt()

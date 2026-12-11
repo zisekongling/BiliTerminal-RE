@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 播放页弹 Toast 崩溃（`BadTokenException`）+ 自动重试后永久转圈：安全 Toast 封装 + 点播起播超时看门狗（控制台反馈 #511，L0 已验）**：
+  - **现象**：用户原话「刚才我的终端崩溃了，我看视频的时候它就弹什么非常抱歉，以下的内容不能播放，然后放着放着就卡死了」（3gtc G79 / SDK 25 / 26.12.07 共存版）。用户拍板只修两件：① Toast 崩溃；② 自动重试后永久转圈；③「App 内反馈详情页看不到开发者回复」不修（已查明是服务端 `/feedback/mine` 没并入开发者回复，客户端没有丢条目的代码）。
+  - **根因**：
+    - ① 控制台崩溃 #536（同一台设备，进播放页 45 秒后）与 #439（11-30，同机型同栈）是 `android.view.WindowManager$BadTokenException「Unable to add window -- token android.os.BinderProxy@… is not valid; is your activity running?」`，栈只有 `ViewRootImpl.setView ← WindowManagerGlobal.addView ← WindowManagerImpl.addView ← Toast$TN.handleShow ← Toast$TN$2.handleMessage ← Handler.dispatchMessage ← Looper.loop ← ActivityThread.main`，**没有调用点**。播放页里能弹 Toast 的只有 `MsgUtil.toast` / `toastLong`（应用上下文）与 `bailOnNativeFailure()`；用户引用的那句文案全仓库 0 命中，接口返回的 `message` 是 `throw new JSONException(message)` → `MsgUtil.err` → `showMsgLong` 出来的，播放页把全局 `SnackEvent` 一律转成 `MsgUtil.toast`。按 AOSP 7.1.2 的 `Toast.java` / `NotificationManagerService.java`（26.12.11 逐版核对了 5.0~14）核实：Toast 的窗口令牌由服务端每条单独发（`Binder token = new Binder()`），`handleShow` 里 `mParams.token = windowToken` 再 `addView`；主线程在 `show()` 之后被占住超过这条 Toast 的时长（短 2 秒 / 长 3.5 秒），服务端先超时撤令牌、主线程队列里的「显示」才执行，就抛这个异常——**与应用上下文还是页面上下文无关**（「令牌是 BinderProxy」也推不出用了 Activity 上下文），所以「改成应用上下文」本身挡不住，`try/catch` 包 `show()` 也包不住（异常在 Toast 自己的 Handler 里）。另外 API 21~24 的 `Toast.cancel()` 是 `hide()` 之后立刻同步撤令牌，「先 cancel 上一条再新建」在那种实现上第一条会崩（7.1.2 才修）。现场那台设备的 `Toast.java` 行号（355 / 490）与任何一版都对不上（厂商改过），属于哪一种无法确定。
+    - ② `checkStall()` 开头 `if (!isPrepared || !isPlaying || isSeeking || playerError) { resetStallTracking(); return }`——自动重试后既不回调 `onPrepared` 也不回调 `onError` 时，停滞看门狗完全不介入；点播起播 / 重试没有任何准备超时（只有直播的 `livePrepareWatchdog` 与回前台出帧的 `vodResumeWatchdog`），`PlayerSurfaceBinder.await()` 也没有超时，于是界面永远转圈。
+  - **改法**：
+    - ① 新增 `util/SafeToast.kt`，三件事：Toast 恒用应用上下文建；没有可见前台（`BiliTerminal.onCreate` 里装 `ActivityLifecycleCallbacks`，记可见 Activity 的弱引用，任一未销毁才算）就丢弃并记日志，**不判 finishing**（不少提示是「弹完就 `finish()`」的，判了会被吞掉）；用反射把 Toast 内部 `TN.mHandler` 换成包住 `dispatchMessage` 的 `GuardedHandler`，拦下 `handleShow` 里抛的异常（只吞 `Exception`，反射拿不到字段就静默降级、只记一次日志）。`MsgUtil.toast` / `toastLong`、`SettingPlayerUiActivity.toast()`、`SplashActivity` 未授予悬浮窗权限的提示都改走它。
+    - ② 新增 `player/VodPrepareTimeoutPolicy.kt`（纯函数）：点播一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就给错误引导（在线按「网络」、本地按「未知」），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂；超时走既有 `showErrorGuide`（重试 / 换清晰度 / 退出）。
+  - **不改的地方**：自动重试次数（`PlayerErrorPolicy.MAX_AUTO_RETRY = 2`）与线路切换逻辑一行未动；直播仍用 10 秒的 `livePrepareWatchdog`；没有新增字符串与枚举值；③ 反馈详情页那条没动。
+  - **单测**：新增 `VodPrepareTimeoutPolicyTest` 13 例（挂不挂 3、`decide` 7、`guideKind` 1、阈值 1）。
+- **L0**：隔离 worktree（`outputs/worktrees/wt-511`，基于 origin/main `f2b51aaa` + 本次改动）跑 `:app:assembleDebug` + `:app:testStandardDebugUnitTest`（`--no-parallel --max-workers=2 -Pkotlin.daemon.jvmargs=-Xmx3072m`）：BUILD SUCCESSFUL（128 个任务，16 执行 / 112 已是最新）；单测 412 个类 4365 例，失败 0、错误 0、跳过 0，其中 `VodPrepareTimeoutPolicyTest` 13 例全过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §ED（ED1–ED6）——崩溃到底还出不出、提示会不会被吞、起播超时后有没有出路，都只能真机看；**没有上真机，不能说「已修好」**。
+
 - **26.12.11 未连耳机外放提醒弹窗弹出时视频仍在播放（反馈 #501 的缺陷，L0 已验）**：
   - **现象**：打开「未连耳机外放提醒」后进入长视频 / 直播页，外放提醒弹窗已经弹出，视频却照常在播。
   - **根因**：`activity/player/PlayerActivity.kt` 的 `setDisplay()` 里设了 `ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1)`——IJK 在 prepare 完成时由原生层直接开播，绕过 `onPrepared` 末尾 `if (isPlaying) ijkPlayer!!.start()` 这道拦截；`awaitingSpeakerConfirm` 标记原来只写不读，任何续播口都没被它拦住。仓库其余播放器一律设 0（`ShortVideoPlayerActivity` / `IjkPlayerBridge` / `VideoPlayerCore` / `IjkAudioOptions`），短视频页核实无此问题。

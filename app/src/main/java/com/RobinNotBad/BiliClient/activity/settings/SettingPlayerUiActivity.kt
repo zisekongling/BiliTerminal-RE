@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.recyclerview.widget.RecyclerView
@@ -17,6 +16,7 @@ import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerSettingsGroups
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
+import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -614,7 +614,8 @@ class SettingPlayerUiActivity : BaseActivity() {
         SettingSection("button", text, "", "", "", SettingsAdapter.ButtonExtra { onClick() })
 
     private fun toast(text: String) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        // 反馈 #511：不再用 Activity 上下文建 Toast（页面收尾时令牌失效会抛 BadTokenException）
+        SafeToast.show(text)
     }
 
     // ---- 卡片（带返回栈，支持二级卡回退且切换不闪屏） ----

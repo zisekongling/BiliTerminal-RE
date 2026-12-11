@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.MenuConfig
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TelemetryReporter
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -371,15 +372,10 @@ class SplashActivity : Activity() {
                 // 授权成功：立即显示 UETool，然后继续原来的启动流程
                 Handler(Looper.getMainLooper()).postDelayed({ BiliTerminal.showUEToolMenu() }, 200L)
             } else {
-                // 用户未授予：Toast 提示，不阻塞启动
-                try {
-                    android.widget.Toast.makeText(
-                        this,
-                        UiText.of("未授予悬浮窗权限，UETool 调试悬浮窗不会显示"),
-                        android.widget.Toast.LENGTH_LONG
-                    ).show()
-                } catch (_: Throwable) {
-                }
+                // 用户未授予：Toast 提示，不阻塞启动。
+                // 反馈 #511：改走 SafeToast（应用上下文 + 前台判据）；原来用 Activity 上下文并在外面
+                // try/catch，异常其实抛在 Toast 自己的主线程 Handler 里，包不住。
+                SafeToast.show(UiText.of("未授予悬浮窗权限，UETool 调试悬浮窗不会显示"), true)
             }
             // 继续启动主流程
             proceedSplashFlowWithPrivacyGate()

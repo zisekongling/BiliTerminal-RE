@@ -2733,6 +2733,28 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ---
 
+### 7.107 Toast 崩溃（`BadTokenException`）的调用点不在栈里：能拦住它的只有包住 Toast 自己的 Handler（26.12.11）
+
+- **背景**：反馈 #511 / 控制台崩溃 #536、#439——播放页里弹了个 Toast，随后 `android.view.WindowManager$BadTokenException「Unable to add window -- token android.os.BinderProxy@… is not valid; is your activity running?」`，栈是 `ViewRootImpl.setView ← WindowManagerGlobal.addView ← WindowManagerImpl.addView ← Toast$TN.handleShow ← Toast$TN$2.handleMessage ← Handler.dispatchMessage ← Looper.loop ← ActivityThread.main`。
+- **坑 1：栈里没有调用点，`try/catch` 包 `show()` 没用。** 异常是 Toast 自己的 Handler 在主线程里执行 `handleShow` 时抛的，调用方早返回了；`Looper.loop()` 在 `dispatchMessage` 外面没有 try/catch，抛出去就是主线程崩溃。
+- **坑 2：「令牌是 BinderProxy」不能推出「这个 Toast 用了 Activity 上下文」，「改成应用上下文」也挡不住它。** 按 AOSP 7.1.2（26.12.11 逐版核对了 5.0~14）：令牌由服务端每条单独发（`NotificationManagerService.enqueueToast` 里 `Binder token = new Binder()`），`Toast$TN.handleShow(IBinder windowToken)` 用它覆盖 `mParams.token` 再 `addView`。主线程在 `show()` 之后被占住超过这条 Toast 的时长（短 2 秒 / 长 3.5 秒），服务端先超时 `removeWindowToken`、主线程队列里的 SHOW 才执行，就抛这个异常。
+- **坑 3：旧版系统的 `cancel()` 自己就是触发器。** API 21~24（5.0~7.1.1）的 `Toast.cancel()` 是 `mTN.hide()` 之后立刻同步 `getService().cancelToast()`，服务端当场撤令牌；上一条 Toast 的 SHOW 还排在主线程队列里时紧接着再弹一条（先 `cancel()` 旧的再新建），旧的那条 `addView` 就抛同样的异常（7.1.2 才改成先投 CANCEL 消息、处理完再撤）。设备 `Toast.java` 的行号若与任何一版都对不上（厂商改过），它属于哪一种无法确定。
+- **坑 4：接口返回的 `message` 会原样弹出来。** api 层普遍 `throw new JSONException(all.getString("message"))`，被 `MsgUtil.err` 拼成文案走 `showMsgLong`；播放页不继承 `BaseActivity`、把全局 `SnackEvent` 一律转成 `MsgUtil.toast`。所以「用户看到一句 App 里没有的文案」通常就是接口的 `message`，不是资源串。
+- **现在怎么做**：`util/SafeToast.kt`——恒用应用上下文建 Toast；没有可见前台（`BiliTerminal.onCreate` 里装 `ActivityLifecycleCallbacks`，记可见 Activity 的弱引用，任一未销毁才算）就丢弃并记日志，**不判 `finishing`**（不少提示是「弹完就 `finish()`」的，判了会被吞掉；也不用 `hasWindowFocus()`，弹窗占焦点时它是 false）；再用反射把 `Toast.mTN` 的 `mHandler` 换成包住 `dispatchMessage` 的 `GuardedHandler`（只吞 `Exception`，反射拿不到字段就静默降级、只记一次日志）。判据用**列表**而不是「最近 resumed 的那一个」：A 跳 B 且 A 立刻 `finish()` 时，B 的 `onCreate` 里「最近 resumed」的还是正在收尾的 A，会把 B 的提示全丢掉。`MsgUtil.toast` / `toastLong` 与两处 Activity 上下文的 Toast 都改走它。
+- **还没做的一步**：`SafeToast` 仍是「先 `cancel()` 上一条、再新建」，在坑 3 那种旧式实现上第一条会被兜底拦下、作废（不崩）；要连这个也消掉，得改成按长短各留一个实例、`setText` 复用、从不 `cancel()`。
+
+---
+
+### 7.108 点播起播 / 自动重试没有准备超时：`checkStall()` 在「没 prepared」时直接返回，于是永远转圈（26.12.11）
+
+- **背景**：反馈 #511「放着放着就卡死了」——`-10000` 触发自动重试后，播放器既不回调 `onPrepared` 也不回调 `onError`，界面一直转圈。
+- **坑 1：停滞看门狗的判据把「没准备好」当成「没事」。** `checkStall()` 开头 `if (!isPrepared || !isPlaying || isSeeking || playerError) { resetStallTracking(); return }`——自动重试后 `isPrepared` / `isPlaying` 都是 false，这条永远早退；进度循环在 `progressPollIntervalMs` 返回 0 时整个停掉，`checkStall()` 也就不再跑。
+- **坑 2：点播没有准备超时。** 直播有 `livePrepareWatchdog`（10 秒换线）、回前台有 `vodResumeWatchdog`（10 秒无帧重建），唯独点播起播 / 重试后重新起播没有任何超时；`PlayerSurfaceBinder.await()` 等 surface 也没有超时，surface 一直不来时 `startPrepare` 根本不会执行。
+- **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
+- **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
+
+---
+
 ## 10. 动手前的检查清单
 
 1. 确认要改的类属于哪一层：`activity/`（UI）→ `api/`（网络+解析）→ `util/`（基建）→ `model/`（数据）。

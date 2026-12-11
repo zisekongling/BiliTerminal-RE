@@ -13,7 +13,6 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import com.RobinNotBad.BiliClient.BiliTerminal;
 import com.RobinNotBad.BiliClient.R;
@@ -32,7 +31,6 @@ import java.io.StringWriter;
 import java.io.Writer;
 
 public class MsgUtil {
-    private static Toast toast;
 
     /**
      * 当前对话框关闭后要执行的动作（只保留一个）。
@@ -83,24 +81,17 @@ public class MsgUtil {
         }
     }
 
+    /**
+     * 短提示。统一走 {@link SafeToast}（反馈 #511）：应用上下文 + 弹之前判有没有可见前台，
+     * 不再自己建 Toast——用 Activity 上下文或后台弹出的 Toast 会在 addView 时抛 BadTokenException。
+     */
     public static void toast(String str) {
-        CenterThreadPool.runOnUiThread(() -> toastInternal(str, BiliTerminal.context));
+        SafeToast.show(str, false);
     }
 
+    /** 长提示，同 {@link #toast(String)}。 */
     public static void toastLong(String str) {
-        CenterThreadPool.runOnUiThread(() -> toastLongInternal(str, BiliTerminal.context));
-    }
-
-    private static void toastInternal(String str, Context context) {
-        if (toast != null) toast.cancel();
-        toast = Toast.makeText(context, str, Toast.LENGTH_SHORT);
-        toast.show();
-    }
-
-    private static void toastLongInternal(String str, Context context) {
-        if (toast != null) toast.cancel();
-        toast = Toast.makeText(context, str, Toast.LENGTH_LONG);
-        toast.show();
+        SafeToast.show(str, true);
     }
 
     public static void processSnackEvent(SnackEvent snackEvent, View view) {

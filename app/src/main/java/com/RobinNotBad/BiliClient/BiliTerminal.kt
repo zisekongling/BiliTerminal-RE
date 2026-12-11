@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.PublicLogRecorder
+import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
@@ -491,6 +492,10 @@ class BiliTerminal : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        // 反馈 #511：Toast 的「有没有可见前台」判据靠生命周期回调，必须在任何页面创建前装上；
+        // 错误进程分支也要装（崩溃页 CatchActivity 同样会弹提示），install 幂等。
+        SafeToast.install(this)
 
         // 26.10.04 批次 3（B8）：崩溃页跑在独立进程 :error_activity 里，这里只做**最小初始化**——
         // 够让崩溃页把堆栈显示出来即可。其余（教程键迁移、性能检测、强制更新、未读轮询、
