@@ -8,18 +8,20 @@
      没有 ?attr/ 传维度：cardCornerRadius 走 @dimen/card_round 直取（真机上 ?attr/ 间接层会让半径变 0，
      见 values/styles.xml 文件头注释）。 -->
 
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <!-- ===== 卡片：MaterialComponents 卡 + 1dp 描边，取代 M3 的填充式容器 =====
-         颜色一律引用 M3 颜色角色，由 UiStyle 叠的经典配色调色板按当前配色给值。
-         写死 @color/*（如 card_dark / divider_dark / pink）会让经典风格只对默认的粉色配色
-         成立，切到知乎蓝等其它配色时卡片与按钮仍是粉色套的颜色，即「主题颜色设置失效」。 -->
+         公共样式 CardStyle.Classic 是粉 / 知乎 / 爱奇艺 / 幻紫 / 彩虹 / 经典灰六套配色的经典卡片；
+         终端配色另有一份 CardStyle.Classic.Terminal（PR #48 之前的 CardStyleTerminal）。
+         两份都由各配色的经典调色板挂到 materialCardViewStyle 上（见下面「经典配色调色板」），
+         公共覆盖层不设这一项——覆盖层在调色板之后叠，会把按配色区分的样式盖掉。 -->
     <style name="CardStyle.Classic" parent="Widget.MaterialComponents.CardView">
         <item name="rippleColor">?attr/colorControlHighlight</item>
         <item name="android:foreground">?android:attr/selectableItemBackground</item>
         <!-- 反馈 #469 的例外：经典风格的卡片底固定回 #2A2A35（@color/card_dark），
              不再跟 colorSurfaceContainer 走。M3 的 surfaceContainer 在深色下比页面黑底还亮，
-             用户反馈「经典下卡片背景发黑」——写死这一处是有意为之，其它颜色角色仍照旧。 -->
+             用户反馈「经典下卡片背景发黑」——写死这一处是有意为之，其它颜色角色仍照旧。
+             终端配色不吃这一条，见下面的 CardStyle.Classic.Terminal。 -->
         <item name="cardBackgroundColor">@color/card_dark</item>
         <item name="cardCornerRadius">@dimen/card_round</item>
         <item name="cardElevation">0dp</item>
@@ -29,10 +31,23 @@
         <item name="strokeWidth">1dp</item>
     </style>
 
+    <!-- 经典终端的卡片：PR #48 之前的 CardStyleTerminal（08b29e90 的 themes.xml:797）。
+         与公共样式的全部差别只有两条：底色是 terminal_card_bg（#cc262626，半透明中性灰）
+         而不是 #469 写死的 #2A2A35；不描边（PR #48 之前终端卡没有 strokeWidth 一项）。
+         26.12.11 用户确认：经典终端要回到 PR #48 之前的观感，#469 的卡片底色结论在终端配色下不适用。
+         cardElevation 沿用 0dp：PR #48 之前没写这一项（走 MaterialComponents 的默认 1dp），
+         但黑底上那点阴影看不出来，不为它引入差别。 -->
+    <style name="CardStyle.Classic.Terminal" parent="CardStyle.Classic">
+        <item name="cardBackgroundColor">@color/terminal_card_bg</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
     <!-- ===== 按钮：MaterialComponents 实心按钮 + 2dp 阴影 =====
-         注意：覆盖层不再把 materialButtonStyle 指向 ButtonStyle.Classic（反馈 #469）——
+         注意：公共覆盖层不把 materialButtonStyle 指向 ButtonStyle.Classic（反馈 #469）——
          经典风格的菜单要「纯文字」，实心粉按钮会把每一行都画成一个粉色块。
-         ButtonStyle.Classic 仍留给显式引用它的地方，别顺手删。 -->
+         ButtonStyle.Classic 仍留给显式引用它的地方，别顺手删。
+         例外是终端配色：Palette.Terminal 把 materialButtonStyle 指向 ButtonStyle.Classic.Terminal
+         （PR #48 之前的 ButtonStyleTerminal），菜单行随之回到「整行半透明灰块 + 居中文字」。 -->
     <style name="ButtonStyleBase.Classic" parent="Widget.MaterialComponents.Button">
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
@@ -56,6 +71,29 @@
         <item name="rippleColor">?attr/colorControlHighlight</item>
     </style>
 
+    <!-- 经典终端的按钮：PR #48 之前的 ButtonStyleTerminal（08b29e90 的 themes.xml:806），逐项照搬。
+         26.12.11 用户确认：经典终端下按钮与菜单行回到 PR #48 之前的样子，
+         #469 的「经典菜单回纯文字」在终端配色下不适用。 -->
+    <style name="ButtonStyle.Classic.Terminal" parent="ButtonStyleBase.Classic">
+        <item name="backgroundTint">@color/terminal_card_bg</item>
+        <!-- 不描边：按钮底 = 卡片色（半透明），亮暗两版都靠底色差与页底区分。
+             26.10.26 曾给亮色补过 1dp @color/terminal_divider 描边，实测在旧纸底上是一圈显眼的深灰框，
+             与暗色版「无边框」的观感对不上，26.10.30 撤销。
+             也不能有 elevation：0dp 以外的阴影会从 80% 半透明的底下面透出来，在亮色纸底上沿按钮边缘
+             留一圈比纸底亮的「光边」（暗色底下阴影是黑的，看不出来）。与玻璃主题同一条教训。 -->
+        <item name="elevation">0dp</item>
+        <item name="android:elevation" tools:ignore="NewApi">0dp</item>
+        <item name="android:stateListAnimator" tools:ignore="NewApi">@null</item>
+        <item name="cornerRadius">@dimen/card_round</item>
+        <item name="android:textColor">@color/terminal_textwhite</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:paddingLeft">2dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
     <!-- ===== 单选：MaterialComponents 单选圈 ===== -->
     <style name="RadioButtonStyle.Classic" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
         <item name="android:minHeight">10dp</item>
@@ -63,7 +101,9 @@
 
     <!-- ===== 覆盖层：把上面这些样式挂到主题属性上 ===== -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic" parent="">
-        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <!-- materialCardViewStyle / materialButtonStyle 不在这里设：覆盖层在调色板之后叠
+             （UiStyle.applyTo），同名属性会把各配色调色板里按配色区分的样式盖掉。
+             卡片样式由各调色板给；按钮样式只有终端调色板给（见上面的按钮一节）。 -->
         <item name="radioButtonStyle">@style/RadioButtonStyle.Classic</item>
         <item name="switchStyle">@style/SwitchCompatStyle</item>
 
@@ -125,7 +165,10 @@
 
          颜色名一律取 *_dark 系列：values-notnight/colors_light.xml 已把同名颜色整体重定义成
          浅色值，所以一份样式同时管明暗两种模式（与老主题的做法一致）。
-         调色板与形状覆盖层改的属性不重叠，先后顺序不影响结果。
+         卡片样式（materialCardViewStyle）也挂在这里而不是公共覆盖层：覆盖层在调色板之后叠，
+         同名属性会被它盖掉。六套配色给 CardStyle.Classic，终端给 CardStyle.Classic.Terminal；
+         终端调色板另外把 materialButtonStyle 指向 ButtonStyle.Classic.Terminal。
+         其余属性与形状覆盖层不重叠，先后顺序不影响结果。
 
          例外：colorSurfaceContainerHigh / Highest 不压回 surface_dark。
          这两个角色恰好是「比卡片高一层」的面（开关未选中轨道、输入弹窗底）。
@@ -136,6 +179,7 @@
          终端配色的 High 本来就等于 M3 的取值，不需要改。 -->
     <!-- Pink -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Pink" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/pink_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/pink_light</item>
@@ -158,6 +202,7 @@
 
     <!-- Zhihu -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Zhihu" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/zhihu_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/zhihu_light</item>
@@ -180,6 +225,7 @@
 
     <!-- Iqiyi -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Iqiyi" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/iqiyi_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/iqiyi_light</item>
@@ -202,6 +248,7 @@
 
     <!-- PurpleFantasy -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.PurpleFantasy" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/purple_fantasy_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/purple_fantasy_light</item>
@@ -224,6 +271,7 @@
 
     <!-- Rainbow -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Rainbow" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/rainbow_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/rainbow_light</item>
@@ -246,6 +294,7 @@
 
     <!-- ClassicGray -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.ClassicGray" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
         <item name="colorPrimary">@color/classic_gray_brand</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/classic_gray_light</item>
@@ -268,6 +317,8 @@
 
     <!-- Terminal -->
     <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Terminal" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic.Terminal</item>
+        <item name="materialButtonStyle">@style/ButtonStyle.Classic.Terminal</item>
         <item name="colorPrimary">@color/terminal_accent</item>
         <item name="colorOnPrimary">@color/text_on_primary</item>
         <item name="colorSecondary">@color/terminal_low_pink</item>

@@ -32,6 +32,17 @@
   - **L0**：主工作区 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 37s**（两个 flavor 都出包），单测全绿（4689 例）；清理诊断日志后又复跑一次，同样绿。
   - **模拟器 L1（几何，已验）**：`poc21`（Android 5.0 x86）+ `wm size 320x320` + `wm density 280` ⇒ 窗口 320×311px @1.75 = **183dp**，`player_ui_round=true`。顶栏整条 92px（改前 67px），时钟 `[117,7][202,53]`、标题 `[108,58][211,92]`（按时钟底边下推）；标题 `maxWidth=194px`（=110dp），带右侧按钮的 `SettingPlayerUiActivity` 是 `wanted=119 max=119 sib=true`。底栏平态只剩「多选 / 排序」+ `⋯`、内容占 x `78..242` 而中线弦内区间是 x `67..253`（全部在圆内）；多选态剩「退出 / 操作」+ `⋯`；`⋯` 菜单点开是 `TerminalDialog` 列表、条目点击触发原按钮。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EH（EH1–EH7）——真圆屏上的两行观感、长标题是否真的出省略号（模拟器上页面标题都短，且 `uiautomator` 把中文写成 `?`，读不到文案）、带右侧按钮页面的实际落点、缓存页 / 下载列表 / 历史 / 收藏夹四处底栏、`⋯` 菜单手感、方屏回归、开灵动岛后的观感。
+- **26.12.11 经典风格 + 经典终端配色：卡片与按钮回 PR #48 之前（用户报，L0 已验）**：
+  - **现象**：用户原话「我觉得现在所有卡片都调成经典模式也找不回来以前那个终端的样式了，就是发生在M3pr之前的那个样式」。追问后确认范围：经典模式 + 经典终端配色下的**卡片**（底色 / 描边）与**按钮**。
+  - **根因**：两处都来自反馈 #469 的修复（`fb901b2c`）。① `CardStyle.Classic` 的 `cardBackgroundColor` 被写死成 `@color/card_dark`（`#2A2A35`，偏蓝、不透明），而终端配色 PR #48 之前是 `CardStyleTerminal` 的 `@color/terminal_card_bg`（`#cc262626`，中性灰、半透明）且不描边；② 覆盖层在 #469 之后不再设 `materialButtonStyle`，所有按钮停在 M3 tonal，而终端配色 PR #48 之前是 `ButtonStyleTerminal`（半透明灰块、无阴影、左右留 2dp、字色 `#ebe0e2`）。
+  - **改法**（用户拍板：卡片底回 #cc262626、菜单行一起回灰块 + 居中文字、只改经典终端）：
+    - `app/src/main/res/values/themes_ui_style.xml`：新增 `CardStyle.Classic.Terminal`（parent `CardStyle.Classic`，底色 `@color/terminal_card_bg`、不描边）与 `ButtonStyle.Classic.Terminal`（parent `ButtonStyleBase.Classic`，取值照搬 PR #48 之前 `themes.xml` 的 `ButtonStyleTerminal`）；`ThemeOverlay.ReBili.UiStyle.Classic` 不再设 `materialCardViewStyle` / `materialButtonStyle`，改由 7 份调色板各自给——六套配色仍指向 `CardStyle.Classic`、不带按钮样式，终端配色指向这两个。
+    - `app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/UiStyle.kt`：只改注释（说明卡片 / 按钮样式由调色板给）。
+    - 文档：`docs/architecture-map.md` §7.96 末条与 §7.97、`docs/review/l2-pending.md` §EC。
+  - **不改的地方**：`CardStyle.Classic` 本身（仍写死 `@color/card_dark`）与六套配色的观感；M3 / 能量两档；玻璃覆盖层；菜单样式四档的结构（菜单样式「跟随」在经典下走 `textRow()`，自然吃到终端的灰块按钮）。
+  - **单测**：无新增（纯资源改动）；现有单测照跑。
+  - **L0**：已验——隔离工作树 `outputs/worktrees/wt-classic-terminal`（HEAD `6bde4950` + 仅本次两个源文件）里 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` 全绿（`BUILD SUCCESSFUL in 3m 33s`）。主工作区同一条命令失败，原因是别的会话未跟踪的 `util/SafeToast.kt` 编译错（`onActivitySaveInstanceState` 覆写不匹配），与本次改动无关；资源合并阶段通过，说明 `themes_ui_style.xml` 合法。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EC（EC1–EC4）——经典终端的卡片底色与无描边、按钮与菜单行、六套配色与 M3 / 能量回归、亮色模式。
 
 - **26.12.11 旧版播放界面「更多」展开的列表被左列的锁定按钮 / 倍速文字压住（用户报，L0 已验 + 模拟器已复现复验）**：
   - **现象**：用户原话「由更多按钮展开的列表也会叠到普通视频按钮底下」（与 #514 是同一屏里的同一类问题）。在 320×408 px @240dpi（213×272dp，与用户的小天才 monaco_go 同宽）的模拟器上复现：点开右列「更多」后，展开条一路顶到屏幕左缘（x≈0..305），左列的锁定图标与「× 1.0」正画在展开条最左边那一格上，那一格被完全盖住。

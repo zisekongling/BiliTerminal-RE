@@ -22,11 +22,13 @@ import com.RobinNotBad.BiliClient.util.UiText
  *
  * ## 机制
  * [applyTo] 在 `BaseActivity.onCreate` 里（`setTheme` 之后、[GlassStyle] 之前）对 Activity 主题
- * `applyStyle(force = true)` 一次：覆盖层只替换 `materialCardViewStyle` / `materialButtonStyle` /
- * `radioButtonStyle` / `switchStyle` 四个具体样式引用与一批播放器皮肤属性（见 `attrs_ui_style.xml`）。
+ * `applyStyle(force = true)` 一次：经典覆盖层替换 `radioButtonStyle` / `switchStyle` 两个具体样式引用
+ * 与一批播放器皮肤属性（见 `attrs_ui_style.xml`）；`materialCardViewStyle` / `materialButtonStyle`
+ * 交给调色板给——覆盖层在调色板之后叠，同名属性会把它盖掉。能量没有调色板，这两项仍在它自己的覆盖层里。
  * 默认的 Material 3 不叠任何覆盖层，`overlayResId` 返回 0。
  * 经典还会先叠一层配色调色板（[paletteResId]）：PR #48 把不少颜色改成了 M3 颜色角色，
- * 形状覆盖层换不掉它们，得按当前 7 套配色把角色映射回旧值。
+ * 形状覆盖层换不掉它们，得按当前 7 套配色把角色映射回旧值；卡片样式按配色分两份
+ * （六套给 `CardStyle.Classic`，终端给 `CardStyle.Classic.Terminal`），按钮样式只有终端给。
  *
  * 开关控件本身的形状没法只靠样式换（MaterialSwitch 与旧 SwitchMaterial 是两个类），
  * 经典风格下由 [ClassicSwitchFactory] 在内容视图挂上之后把控件换掉，见它的注释。
@@ -84,7 +86,8 @@ object UiStyle {
      *
      * PR #48 把卡片、弹窗、搜索框、多选与订阅胶囊的颜色从「具体色名」改成了 M3 颜色角色，
      * 形状覆盖层换不掉这些角色，于是经典只剩形状回退、配色仍是 M3 的观感。
-     * 这里按当前配色挑一份把角色映射回 PR #48 之前取值的调色板，M3 一侧不叠。
+     * 这里按当前配色挑一份把角色映射回 PR #48 之前取值的调色板，M3 一侧不叠；
+     * 卡片与按钮的具体样式引用也写在这七份调色板里（按配色区分），公共覆盖层不设。
      * 明暗共用一份：调色板引用的都是 `*_dark` 颜色名，`values-notnight` 已把它们整体重定义成浅色值。
      */
     fun paletteResId(
@@ -109,7 +112,8 @@ object UiStyle {
     fun applyTo(activity: Activity, style: String = current(), light: Boolean = ColorMode.isLight()) {
         val resId = overlayResId(style, light)
         if (resId == 0) return
-        // 先叠调色板再叠形状：两者改的属性不重叠，顺序只为读起来顺。
+        // 先叠调色板再叠形状：顺序不能反——经典覆盖层后叠，它设的属性会盖掉调色板里的同名属性。
+        // 两者只在 materialCardViewStyle / materialButtonStyle 上可能撞名：这两项只由调色板设，覆盖层不设。
         // 能量没有调色板（paletteResId 返回 0），必须跳过——applyStyle(0) 会抛 NotFoundException。
         val palette = paletteResId(style = style)
         if (palette != 0) activity.theme.applyStyle(palette, true)
