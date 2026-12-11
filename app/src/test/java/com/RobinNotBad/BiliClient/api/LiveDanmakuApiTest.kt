@@ -213,4 +213,47 @@ class LiveDanmakuApiTest {
         throttle.reset()
         assertTrue("reset 之后视同从未发送", throttle.tryAcquire(1001L))
     }
+
+    // ------------------------------------------------ 配色（26.12.12 发彩色弹幕）
+
+    @Test
+    fun parseSendColors_只收可用色且白色排第一() {
+        val raw = """
+        {"code":0,"data":{"group":[
+          {"name":"默认","sort":0,"color":[
+            {"name":"红","color":"13749408","status":1},
+            {"name":"禁用的蓝","color":"5816798","status":0},
+            {"name":"白","color":"16777215","status":1}
+          ]},
+          {"name":"第二组","sort":1,"color":[
+            {"name":"白","color":"16777215","status":1},
+            {"name":"绿","color":"52480","status":1}
+          ]}
+        ]}}
+        """.trimIndent()
+        val colors = LiveDanmakuApi.parseSendColors(raw)
+        assertEquals(listOf(0xFFFFFF, 13749408, 52480), colors.map { it.color })
+    }
+
+    @Test
+    fun parseSendColors_异常输入返回空列表() {
+        assertTrue(LiveDanmakuApi.parseSendColors(null).isEmpty())
+        assertTrue(LiveDanmakuApi.parseSendColors("not json").isEmpty())
+        assertTrue(LiveDanmakuApi.parseSendColors("""{"code":-400,"data":{}}""").isEmpty())
+        // 只有不可用色 → 空列表（调用方会兜底成「只有白色」）
+        assertTrue(
+            LiveDanmakuApi.parseSendColors("""{"code":0,"data":{"group":[{"color":[{"color":"1","status":0}]}]}}""")
+                .isEmpty()
+        )
+        // 兜底列表永远有白色
+        assertEquals(listOf(0xFFFFFF), LiveDanmakuApi.defaultSendColors().map { it.color })
+    }
+
+    @Test
+    fun buildBody_颜色参数落进请求体() {
+        val body = LiveDanmakuApi.buildBody(1L, "hi", "csrf", 100L, 25, 0x00CD00, 1)
+        assertTrue("color 要按十进制写进请求体", body.contains("color=52480"))
+        // 默认参数版仍是白色（未登录时唯一可用色）
+        assertTrue(LiveDanmakuApi.buildBody(1L, "hi", "csrf", 100L).contains("color=16777215"))
+    }
 }

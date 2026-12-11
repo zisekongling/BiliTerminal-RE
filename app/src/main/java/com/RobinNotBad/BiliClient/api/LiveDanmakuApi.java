@@ -277,6 +277,19 @@ public class LiveDanmakuApi {
      * @param text   弹幕正文
      */
     public static Result send(long roomId, String text) {
+        return send(roomId, text, DEFAULT_COLOR);
+    }
+
+    /**
+     * 发送一条直播文本弹幕，指定颜色（26.12.12「发彩色弹幕」）。
+     *
+     * <p>颜色必须是**该直播间允许的配色**（`GetDMConfigByGroup` 的 `status == 1` 那一批，
+     * 见 {@link #getSendColors(long)}）；不在表里的颜色服务端一般会忽略或回落成白色，
+     * 所以界面上只展示接口给出的色，不自己造。
+     *
+     * @param color 十进制 RGB888；非法值（≤0 或超出 0xFFFFFF）按白色处理
+     */
+    public static Result send(long roomId, String text, int color) {
         TextCheck check = checkText(text);
         if (check == TextCheck.EMPTY) return new Result(Kind.EMPTY_TEXT, 0, "");
         if (check == TextCheck.TOO_LONG) return new Result(Kind.TOO_LONG, 0, "");
@@ -289,7 +302,9 @@ public class LiveDanmakuApi {
         }
 
         String msg = text.trim();
-        String body = buildBody(roomId, msg, csrf, System.currentTimeMillis() / 1000L);
+        int safeColor = (color > 0 && color <= 0xFFFFFF) ? color : DEFAULT_COLOR;
+        String body = buildBody(roomId, msg, csrf, System.currentTimeMillis() / 1000L,
+                DEFAULT_FONT_SIZE, safeColor, DEFAULT_MODE);
         String raw;
         try {
             raw = Objects.requireNonNull(
@@ -319,6 +334,103 @@ public class LiveDanmakuApi {
     /** 给界面层查询「还要等多久才能再发」，只用于提示，不参与判定。 */
     public static long remainingThrottleMs(long nowMs) {
         return THROTTLE.remainingMs(nowMs);
+    }
+
+    // ------------------------------------------------------------------
+    // 配色（发彩色弹幕，26.12.12）
+    // ------------------------------------------------------------------
+
+    /** 直播间「可发弹幕配置」接口（文档：`bilibili-API/docs/live/danmaku.md`）。 */
+    public static final String CONFIG_URL =
+            "https://api.live.bilibili.com/xlive/web-room/v1/dM/GetDMConfigByGroup";
+
+    /** 直播间允许的一条弹幕颜色。 */
+    public static final class SendColor {
+        /** 服务端给的显示名（可能为空，界面只用颜色本身）。 */
+        public final String name;
+        /** 十进制 RGB888，发给 {@link #send(long, String, int)} 用。 */
+        public final int color;
+
+        public SendColor(String name, int color) {
+            this.name = name == null ? "" : name;
+            this.color = color & 0xFFFFFF;
+        }
+
+        @Override
+        public String toString() {
+            return "SendColor{name=" + name + ", color=" + color + "}";
+        }
+    }
+
+    /** 没登录 / 接口失败时的兜底：只有白色（与文档「未登录颜色只有白色可用」一致）。 */
+    public static ArrayList<SendColor> defaultSendColors() {
+        ArrayList<SendColor> list = new ArrayList<>();
+        list.add(new SendColor("白色", DEFAULT_COLOR));
+        return list;
+    }
+
+    /**
+     * 拉取该直播间**允许发送**的弹幕颜色（**同步阻塞**，调用方包 `CenterThreadPool.run {}`）。
+     *
+     * <p>接口失败、返回体不是 JSON、一条可用色都没有时，一律退回
+     * {@link #defaultSendColors()}（只有白色）——界面上永远有得选，不会出现空配色条。
+     */
+    public static ArrayList<SendColor> getSendColors(long roomId) {
+        try {
+            String raw = Objects.requireNonNull(
+                    NetWorkUtil.get(CONFIG_URL + "?room_id=" + roomId, liveHeaders(NetWorkUtil.webHeaders))
+                            .body()).string();
+            ArrayList<SendColor> parsed = parseSendColors(raw);
+            return parsed.isEmpty() ? defaultSendColors() : parsed;
+        } catch (IOException | RuntimeException e) {
+            Logu.e("直播弹幕", "取配色失败：" + e.getMessage());
+            return defaultSendColors();
+        }
+    }
+
+    /**
+     * 纯解析：从 {@code GetDMConfigByGroup} 的返回里挑出**可用**颜色。
+     *
+     * <p>规则（对齐文档字段）：`data.group[].color[]` 里只收 `status == 1`（0 = 当前不可用），
+     * 按服务端顺序去重；白色永远排第一（默认选中项）。解析失败返回空列表，由调用方兜底。
+     */
+    public static ArrayList<SendColor> parseSendColors(String raw) {
+        ArrayList<SendColor> result = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return result;
+        try {
+            JSONObject json = new JSONObject(raw);
+            if (json.optInt("code", -1) != 0) return result;
+            JSONObject data = json.optJSONObject("data");
+            if (data == null) return result;
+            org.json.JSONArray groups = data.optJSONArray("group");
+            if (groups == null) return result;
+            java.util.LinkedHashSet<Integer> seen = new java.util.LinkedHashSet<>();
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject group = groups.optJSONObject(i);
+                if (group == null) continue;
+                org.json.JSONArray colors = group.optJSONArray("color");
+                if (colors == null) continue;
+                for (int j = 0; j < colors.length(); j++) {
+                    JSONObject item = colors.optJSONObject(j);
+                    if (item == null) continue;
+                    if (item.optInt("status", 0) != 1) continue;
+                    int rgb = item.optInt("color", -1);
+                    if (rgb < 0 || rgb > 0xFFFFFF) continue;
+                    if (seen.add(rgb)) result.add(new SendColor(item.optString("name", ""), rgb));
+                }
+            }
+            // 白色排第一：它是默认选中项，也是未登录唯一可用的颜色
+            for (int i = 0; i < result.size(); i++) {
+                if (result.get(i).color == DEFAULT_COLOR) {
+                    SendColor white = result.remove(i);
+                    result.add(0, white);
+                    break;
+                }
+            }
+            return result;
+        } catch (JSONException e) {
+            return new ArrayList<>();
+        }
     }
 
     /** 供单测重置节流状态。生产代码不要调用。 */

@@ -18,6 +18,24 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 弹幕加「等级屏蔽」与「发送彩色弹幕」（参考 PiliPlus，L0 已验）**：
+  - **来路**：用户原话「参考目录下piliplus的代码，给弹幕加上等级屏蔽和发送彩色弹幕功能」，随后补一句「piliplus不是有B站用户等级屏蔽吗，某等级以下的弹幕不看」。
+  - **关联反馈**：控制台 **#403（可能已解决，口径待确认）**——这条反馈具体要的是「等级屏蔽」还是「彩色弹幕」或两者，还没有答复；先按「可能解决」关联，等口径明确后再在提交说明与本节补精确描述（别当成已确认的修复来引用）。
+  - **参考到的东西**：PiliPlus 的「等级屏蔽」就是 `Pref.danmakuWeight`（`SettingBoxKey.danmakuWeight`，默认 0）——按每条弹幕的 `weight`（0-10）挡；发送彩色弹幕见 `PiliPlus/lib/http/danmaku.dart` 的 `shootDanmaku`（`color` + `colorful=60001` + `rnd`）与 `pages/video/send_danmaku/view.dart` 那排标准色。**这个快照里 PiliPlus 的 Dart 侧没有真正的过滤调用**（判定在它 fork 的 `canvas_danmaku` 里），所以过滤这一层由我们在 `DanmakuManager` 里自己实现。
+  - **为什么用 `weight` 而不是 XML 的 `p[8]`**：新版播放器走 protobuf 分段，`DanmakuElem` 里**没有单独的账号等级字段**；`weight`（0-10）就是客户端做「弹幕等级屏蔽」的那个维度（web 端 XML 里同含义的是 `p` 属性第 9 项）。要严格按账号等级只能拉整段 XML 再按 dmid 匹配，手表上不划算，也没必要。
+  - **改法**：
+    - `player/DanmakuLevelPolicy.kt`（新增，纯函数）：`sanitize/parseStored/fromPrefs`、`isBlocked(weight, min)`（0 = 不屏蔽，**等于阈值放行**）、`filterSegment/filterSegments`（不需要过滤时**原样返回入参**；需要时建新对象、不改入参——分段对象还被窗口加载器/缓存持有）。
+    - `player/DanmakuManager.kt`：`loadFromProtobufSegments`（首窗口，进解析器前就过滤）与 `appendSegments`（后续窗口，含 pending 队列）各过滤一次。
+    - 设置：`PlayerSettingsGroups.danmaku()` 加 `listChoose`「弹幕等级屏蔽」（不屏蔽 / Lv1–Lv10）；`SettingsIndex` 收录；文案进 `values/player_port_strings.xml`。
+    - `player/DanmakuSendColorPolicy.kt`（新增，纯函数）：web 那 12 个标准色、存档值兜底、渐变彩色的「请求色 / 回显色」口径。
+    - `api/DanmakuApi.java`：`sendVideoDanmakuByAid` / `ByBvid` 各加一个 `boolean colorful` 重载（带 `colorful=60001` 且 `color` 固定白色），旧 6 参签名保留转调。
+    - `api/LiveDanmakuApi.java`：`send(roomId, text, color)` 重载；新增 `getSendColors(roomId)`（`GetDMConfigByGroup`）+ 纯解析 `parseSendColors(json)`（只收 `status == 1`、按序去重、白色置顶）+ `defaultSendColors()` 兜底。
+    - `PlayerActivity` + `activity_player.xml`：发弹幕卡片里加一条可横滑的色块行（视频 = 标准色 + 渐变球；直播 = 接口给的配色），选中项用主题色描边；颜色落盘 `player_danmaku_send_color` / `player_danmaku_send_colorful`，视频发送与本地回显都带上。
+  - **不改的地方**：弹幕屏蔽词、本人弹幕边框、行数/字号/速度那一批一行未动；直播发送的字数 / 节流 / 错误码映射不变（只多一个颜色参数）。
+  - **单测**：新增 `DanmakuLevelPolicyTest` 8 例、`DanmakuSendColorPolicyTest` 4 例；`LiveDanmakuApiTest` 新增 3 例（配色解析含禁用色与去重、异常输入、`color` 落进请求体）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 47s**：422 套件 / **4476 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。中间踩一次：`getSendColors` 的 catch 里写了不会抛的 `JSONException`（Java 受检异常未抛出 → javac 报错），去掉即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EN（EN1–EN6）。
+
 - **26.12.12 短链跳转从「扫一扫」拆出来做成一级入口；反馈与建议提到设置首页（用户要求，L0 已验）**：
   - **来路**：用户原话「短链跳转与扫一扫分离，入口放到一级页面，反馈放到设置的首页」。三个细节都问过并拍板：①菜单加一项、进去是一个输入页；②只做公开侧（私有「扫一扫」里那条由用户自己改）；③反馈提到设置首页顶层、分组里那条删掉。
   - **改法**：

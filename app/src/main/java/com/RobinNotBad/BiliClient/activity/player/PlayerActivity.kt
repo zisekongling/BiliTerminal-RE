@@ -101,6 +101,7 @@ import com.RobinNotBad.BiliClient.model.ViewPoint
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.CoverTintPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
+import com.RobinNotBad.BiliClient.player.DanmakuSendColorPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuDensityHighEnergy
 import com.RobinNotBad.BiliClient.player.PlayerSeekCancelHitPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
@@ -325,6 +326,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var btn_rotate: ImageButton
     private lateinit var btn_subtitle: ImageButton
     private lateinit var btn_danmaku_send: ImageButton
+
+    // ---- 发彩色弹幕（26.12.12）----
+    /** 发弹幕选中的颜色（RGB888）；跨次记住，落盘键见 [SettingsKeys.PLAYER_DANMAKU_SEND_COLOR]。 */
+    private var danmakuSendColor: Int = DanmakuSendColorPolicy.DEFAULT_COLOR
+
+    /** 是否选了「渐变彩色」（`colorful=60001`，需要大会员）；只对视频弹幕有效。 */
+    private var danmakuSendColorful: Boolean = false
+
+    /** 直播可发颜色：首次打开发送卡片时异步拉一次（null = 还没拉到，先用只有白色的兜底）。 */
+    private var liveSendColors: List<LiveDanmakuApi.SendColor>? = null
+    private var liveSendColorsLoading = false
     private lateinit var btn_audio_only: ImageButton
     private lateinit var btn_page_selector: ImageButton
     private lateinit var btn_auto_next: ImageButton
@@ -8685,6 +8697,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             hideBatteryAudioBanner()
             card_jump_time.visibility = View.GONE
             refreshDanmakuPhraseBar()
+            // 26.12.12 发彩色弹幕：颜色条跟着卡片一起出现；直播的颜色要先问服务端拿
+            loadSavedDanmakuSendColor()
+            ensureLiveSendColors()
+            refreshDanmakuSendColorRow()
             layout_card_bg.visibility = View.VISIBLE
             card_danmaku_send.visibility = View.VISIBLE
         }
@@ -8740,9 +8756,136 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         scroll.visibility = if (row.childCount > 0) View.VISIBLE else View.GONE
     }
 
+    /**
+     * 读出上次发弹幕选的颜色（默认白色）。
+     *
+     * 每次打开卡片都重读一遍：一是颜色是「上次用的」，二是用户在别处改了设置也能对上。
+     */
+    private fun loadSavedDanmakuSendColor() {
+        danmakuSendColor = DanmakuSendColorPolicy.sanitize(
+            SharedPreferencesUtil.getInt(
+                SettingsKeys.PLAYER_DANMAKU_SEND_COLOR,
+                DanmakuSendColorPolicy.DEFAULT_COLOR
+            )
+        )
+        danmakuSendColorful = SharedPreferencesUtil.getBoolean(
+            SettingsKeys.PLAYER_DANMAKU_SEND_COLORFUL, false
+        )
+    }
+
+    /**
+     * 直播：拉一次该直播间**允许**的弹幕配色（`GetDMConfigByGroup`）。
+     *
+     * 未登录时接口只给白色；请求失败时 [LiveDanmakuApi.getSendColors] 自己兜底成「只有白色」，
+     * 所以这里不需要错误分支，界面上永远有得选。
+     */
+    private fun ensureLiveSendColors() {
+        if (!isLiveMode || liveSendColors != null || liveSendColorsLoading) return
+        liveSendColorsLoading = true
+        CenterThreadPool.run {
+            val colors = LiveDanmakuApi.getSendColors(aid)
+            runOnUiThread {
+                liveSendColorsLoading = false
+                if (destroyed) return@runOnUiThread
+                liveSendColors = colors
+                // 选中的颜色不在允许表里（多半是视频那套标准色）就回落白色
+                if (colors.none { it.color == (danmakuSendColor and 0xFFFFFF) }) {
+                    danmakuSendColor = DanmakuSendColorPolicy.DEFAULT_COLOR
+                    danmakuSendColorful = false
+                }
+                if (card_danmaku_send.visibility == View.VISIBLE) refreshDanmakuSendColorRow()
+            }
+        }
+    }
+
+    /**
+     * 刷新发弹幕卡片里的颜色条（26.12.12）。
+     *
+     * 视频用 B 站那套标准色 + 一个「渐变彩色」（`colorful=60001`，需要大会员）；
+     * 直播只能用**该直播间允许的配色**，所以色块来自 [liveSendColors]，拿不到就只显示白色。
+     * 色块本身不带文字，选中项用一圈主题色描边标出来。
+     */
+    private fun refreshDanmakuSendColorRow() {
+        val scroll = findViewById<HorizontalScrollView>(R.id.danmaku_color_scroll) ?: return
+        val row = findViewById<LinearLayout>(R.id.danmaku_color_row) ?: return
+        row.removeAllViews()
+        if (isLiveMode) {
+            // 渐变色只对视频弹幕有意义（直播接口没有这个参数）
+            danmakuSendColorful = false
+        }
+        val colors: List<Int> = if (isLiveMode) {
+            (liveSendColors ?: LiveDanmakuApi.defaultSendColors()).map { it.color }
+        } else {
+            DanmakuSendColorPolicy.VIDEO_COLORS
+        }
+        val size = ToolsUtil.dp2px(26f)
+        val gap = ToolsUtil.dp2px(6f)
+        for (color in colors) {
+            row.addView(
+                buildColorChip(color),
+                LinearLayout.LayoutParams(size, size).apply { marginEnd = gap }
+            )
+        }
+        if (!isLiveMode) {
+            row.addView(
+                buildGradientChip(),
+                LinearLayout.LayoutParams(size, size).apply { marginEnd = gap }
+            )
+        }
+        scroll.visibility = View.VISIBLE
+    }
+
+    /** 一个纯色色块；当前选中项用主题色描边标出。 */
+    private fun buildColorChip(color: Int): View = View(this).apply {
+        val rgb = color and 0xFFFFFF
+        val selected = !danmakuSendColorful && (danmakuSendColor and 0xFFFFFF) == rgb
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF000000.toInt() or rgb)
+            setStroke(
+                ToolsUtil.dp2px(if (selected) 2f else 1f),
+                if (selected) ColorScheme.PRIMARY else 0x55FFFFFF
+            )
+        }
+        contentDescription = getString(
+            R.string.a11y_danmaku_send_color,
+            UiText.fmt("#%1\$06X", rgb)
+        )
+        setOnClickListener { selectDanmakuSendColor(rgb, colorful = false) }
+    }
+
+    /** 渐变彩色色块（只给视频弹幕；需要大会员，非会员发送会被服务端拒绝并提示）。 */
+    private fun buildGradientChip(): View = View(this).apply {
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                0xFFFE0302.toInt(), 0xFFFFD302.toInt(), 0xFF00CD00.toInt(),
+                0xFF89D5FF.toInt(), 0xFF4266BE.toInt(), 0xFFCC0273.toInt()
+            )
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(
+                ToolsUtil.dp2px(if (danmakuSendColorful) 2f else 1f),
+                if (danmakuSendColorful) ColorScheme.PRIMARY else 0x55FFFFFF
+            )
+        }
+        contentDescription = getString(R.string.a11y_danmaku_send_colorful)
+        setOnClickListener { selectDanmakuSendColor(DanmakuSendColorPolicy.DEFAULT_COLOR, colorful = true) }
+    }
+
+    /** 选中一个颜色（或渐变），落盘并重画颜色条。 */
+    private fun selectDanmakuSendColor(color: Int, colorful: Boolean) {
+        danmakuSendColor = DanmakuSendColorPolicy.sanitize(color)
+        danmakuSendColorful = colorful && !isLiveMode
+        SharedPreferencesUtil.putInt(SettingsKeys.PLAYER_DANMAKU_SEND_COLOR, danmakuSendColor)
+        SharedPreferencesUtil.putBoolean(
+            SettingsKeys.PLAYER_DANMAKU_SEND_COLORFUL, danmakuSendColorful
+        )
+        refreshDanmakuSendColorRow()
+    }
+
     /** 发送弹幕（点击「发送」与长按短语胶囊共用）。 */
-    private fun submitDanmakuText(editText: EditText, rawText: String) {
-        if (rawText.trim().isEmpty()) {
+    private fun submitDanmakuText(editText: EditText, rawText: String) {        if (rawText.trim().isEmpty()) {
             MsgUtil.showMsg(getString(R.string.msg_player_danmaku_empty))
             return
         }
@@ -8760,15 +8903,24 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             try {
                 MsgUtil.showMsg(UiText.of("正在发送~"))
 
+                // 26.12.12 发彩色弹幕：带上选中的颜色；选「渐变彩色」时 color 固定白色、
+                // 额外带 colorful=60001（需要大会员，非会员由服务端拒绝，下面按返回码提示）
+                val sendColor = DanmakuSendColorPolicy.requestColor(
+                    danmakuSendColor, danmakuSendColorful
+                )
                 val result = DanmakuApi.sendVideoDanmakuByAid(
                     cid, rawText, aid,
-                    video_now.toLong(), ToolsUtil.getRgb888(Color.WHITE), 1
+                    video_now.toLong(), ToolsUtil.getRgb888(sendColor), 1, danmakuSendColorful
                 )
 
                 if (result == 0) {
                     MsgUtil.showMsg(UiText.of("发送成功喵~"))
                     runOnUiThread {
-                        addDanmaku(rawText, Color.WHITE)
+                        // 本地回显按选中的颜色画；渐变只回显白色（真实渐变要客户端渲染）
+                        addDanmaku(
+                            rawText,
+                            DanmakuSendColorPolicy.echoColor(danmakuSendColor, danmakuSendColorful)
+                        )
                         if (editText.text.toString() == rawText) editText.setText("")
                     }
                 } else {
@@ -8811,7 +8963,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
 
         CenterThreadPool.run {
-            val result = LiveDanmakuApi.send(aid, text)
+            // 26.12.12 发彩色弹幕：直播的颜色必须落在该直播间允许的配色表里，
+            // 没拿到配色时界面只展示白色，所以这里传过去的一定是白色的那份
+            val result = LiveDanmakuApi.send(aid, text, ToolsUtil.getRgb888(danmakuSendColor))
             when (result.kind) {
                 LiveDanmakuApi.Kind.SUCCESS -> runOnUiThread {
                     if (!destroyed) editText.setText("")

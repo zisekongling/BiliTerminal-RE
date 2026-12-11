@@ -669,6 +669,19 @@ object SettingsKeys {
      * 自己发的弹幕加边框（按登录 mid 的 CRC32 比对，只比自己的 hash），默认开。
      */
     const val PLAYER_DANMAKU_SELF_BORDER = "player_danmaku_self_border"
+
+    // ---- 发彩色弹幕（26.12.12，参考 PiliPlus 的发送配色）----
+    /**
+     * 上次发弹幕选的颜色（十进制 RGB888，默认白色 16777215）。
+     *
+     * 只影响**视频弹幕**发送：直播弹幕的颜色必须落在该直播间允许的配色表里
+     * （见 `LiveDanmakuApi.getSendColors`），不走这个键。
+     * 取值与钳制在 `player/DanmakuSendColorPolicy`。
+     */
+    const val PLAYER_DANMAKU_SEND_COLOR = "player_danmaku_send_color"
+
+    /** 上次发弹幕是否选了「渐变彩色」（`colorful=60001`，需要大会员），默认 false。 */
+    const val PLAYER_DANMAKU_SEND_COLORFUL = "player_danmaku_send_colorful"
     const val PLAYER_DANMAKU_ALLOW_OVERLAP = "player_danmaku_allowoverlap"
     const val PLAYER_DANMAKU_MERGE_DUPLICATE = "player_danmaku_mergeduplicate"
     const val PLAYER_DANMAKU_FORCE_R2L = "player_danmaku_forceR2L"

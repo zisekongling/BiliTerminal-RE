@@ -530,6 +530,16 @@ object PlayerSettingsGroups {
             context.getString(R.string.player_port_danmaku_block_words_name),
             SettingsKeys.PLAYER_DANMAKU_BLOCK_WORDS,
             context.getString(R.string.player_port_danmaku_block_words_desc), ""),
+        // 26.12.12 弹幕等级屏蔽（参考 PiliPlus 的 danmakuWeight）：低于所选档位的弹幕整段过滤掉。
+        // 判定与过滤在 player/DanmakuLevelPolicy + DanmakuManager，改完在下次加载弹幕时生效。
+        listChoose(
+            context.getString(R.string.player_port_danmaku_min_level_name),
+            DanmakuLevelPolicy.KEY,
+            context.getString(R.string.player_port_danmaku_min_level_desc),
+            DanmakuLevelPolicy.DEFAULT.toString(),
+            DanmakuLevelPolicy.displayNames,
+            DanmakuLevelPolicy.storedValues
+        ),
         SettingSection("switch", context.getString(R.string.setting_player_danmaku_show_sender),
             SettingsKeys.PLAYER_DANMAKU_SHOW_SENDER,
             context.getString(R.string.desc_danmaku_showsender), "true"),

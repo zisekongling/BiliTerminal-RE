@@ -257,9 +257,12 @@ class DanmakuManager(
     fun loadFromProtobufSegments(segments: List<DmSegMobileReply>) {
         if (!shouldLoadByPolicy()) return
         try {
+            // 26.12.12 等级屏蔽：阈值在这里读一次，整段先过滤再交给解析器——首窗口也走这条路，
+            // 所以「低于设定等级的弹幕」从一开始就不会进弹幕队列（与屏蔽词同一层，省内存）。
+            val minLevel = DanmakuLevelPolicy.fromPrefs()
             val parser = BiliProtobufDanmakuParser()
             parser.sharedPreferences = SharedPreferencesUtil.getSharedPreferences()
-            parser.setDanmakuSegments(segments)
+            parser.setDanmakuSegments(DanmakuLevelPolicy.filterSegments(segments, minLevel))
             configureAndPrepare(parser)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -489,14 +492,17 @@ class DanmakuManager(
     fun appendSegments(segments: List<DmSegMobileReply>) {
         if (segments.isEmpty()) return
         if (!shouldLoadByPolicy()) return
+        // 26.12.12 等级屏蔽：窗口追加的分段同样先过滤（首窗口在 loadFromProtobufSegments 里过滤）。
+        val filtered = DanmakuLevelPolicy.filterSegments(segments, DanmakuLevelPolicy.fromPrefs())
+        if (filtered.isEmpty()) return
 
         val ready = _state.value.isPrepared && danmakuContext != null
         if (!ready) {
-            synchronized(appendLock) { pendingSegments.addAll(segments) }
-            Logu.d("弹幕", "DFM 未就绪，${segments.size} 个分段先入待灌队列")
+            synchronized(appendLock) { pendingSegments.addAll(filtered) }
+            Logu.d("弹幕", "DFM 未就绪，${filtered.size} 个分段先入待灌队列")
             return
         }
-        for (segment in segments) {
+        for (segment in filtered) {
             appendSegmentInternal(segment)
         }
     }

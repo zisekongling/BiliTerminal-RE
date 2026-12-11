@@ -726,6 +726,8 @@ object SettingsIndex {
             text(R.string.setting_player_back_key_exit),
             text(R.string.player_port_seek_step_name),
             text(R.string.player_port_danmaku_block_words_name),
+            // 弹幕等级屏蔽（26.12.12）：与屏蔽词同一组，名字与页内 SettingSection.name 同源
+            text(R.string.player_port_danmaku_min_level_name),
             text(R.string.setting_player_danmaku_shortvideo_separate),
             text(R.string.setting_player_danmaku_shortvideo_maxline),
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),
