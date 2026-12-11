@@ -14,7 +14,7 @@ object MenuConfig {
     private val BASE_ITEMS = listOf(
         "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
         "hotsearch", "live", "timeline", "search", "dynamic", FOLLOW,
-        "myspace", WATCH_LATER, "message", "local", AUDIO, "settings"
+        "myspace", WATCH_LATER, "message", "local", AUDIO, SHORT_LINK, "settings"
     )
 
     /**
@@ -54,6 +54,15 @@ object MenuConfig {
      * 与 [BANGUMI] / [MOVIE] 同一条内容线：默认启用、对老用户回填一次（见 [ensureFollow]）。
      */
     const val FOLLOW = "follow"
+
+    /**
+     * 「短链跳转」菜单 key（26.12.12 新增，页面见 `activity/ShortLinkActivity`）。
+     *
+     * 用户要求：短链跳转与私有「扫一扫」**分开**，入口放到一级页面。它与 [BANGUMI] / [MOVIE] /
+     * [FOLLOW] 同一条规矩——默认启用、对老用户回填一次（见 [ensureShortLink]），否则新入口
+     * 只有新装用户看得见。位置在「设置」之前（工具类项聚在缓存 / 设置之间）。
+     */
+    const val SHORT_LINK = "short_link"
 
     /**
      * 动作项「退出」的菜单 key：不是页面（点了直接收摊），但和页面项一样进菜单配置——
@@ -248,7 +257,8 @@ object MenuConfig {
         // 最后按规范位置补听歌（排在缓存之后）
         val withMovie = ensureMovie(withBangumi, readString, writeString)
         val withFollow = ensureFollow(withMovie, readString, writeString)
-        return ensureAudio(withFollow, readString, writeString)
+        val withAudio = ensureAudio(withFollow, readString, writeString)
+        return ensureShortLink(withAudio, readString, writeString)
     }
 
     /** 可选私有菜单项 [key] 的显隐保存标记键（"1"/"0"，缺省 = 没保存过）。 */
@@ -366,6 +376,23 @@ object MenuConfig {
     }
 
     /**
+     * 把「短链跳转」（[SHORT_LINK]，26.12.12 用户要求）补进启用列表——与 [ensureAudio] 同一套判据：
+     * 老用户没保存过 [SharedPreferencesUtil.MENU_SHORT_LINK_STATE] 时按规范位置插在「设置」之前，
+     * 若用户自己在菜单设置里关掉过则保持隐藏。
+     */
+    private fun ensureShortLink(
+        enabled: List<String>,
+        readString: (String) -> String?,
+        writeString: (String, String) -> Unit
+    ): List<String> {
+        if (SHORT_LINK in enabled) return enabled
+        if (!readString(SharedPreferencesUtil.MENU_SHORT_LINK_STATE).isNullOrBlank()) return enabled
+        val completed = insertAtCanonicalPosition(enabled, SHORT_LINK)
+        writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
+        return completed
+    }
+
+    /**
      * 把 [key] 按 [canonical]（缺省 [DEFAULT_ENABLED]）的相对顺序插进 [enabled]：
      * 紧跟最后一个「规范顺序里排在它前面」的项。
      *
@@ -471,6 +498,8 @@ object MenuConfig {
         writeString(SharedPreferencesUtil.MENU_FOLLOW_STATE, if (FOLLOW in enabled) "1" else "0")
         // 同上，听歌入口的回填判据（见 ensureAudio）
         writeString(SharedPreferencesUtil.MENU_AUDIO_STATE, if (AUDIO in enabled) "1" else "0")
+        // 同上，「短链跳转」入口的回填判据（见 ensureShortLink）
+        writeString(SharedPreferencesUtil.MENU_SHORT_LINK_STATE, if (SHORT_LINK in enabled) "1" else "0")
         // 同上，可选私有项的回填判据（见 ensureOptionalItems）。逐项记：私有构建以后可能
         // 再加新的可选菜单项，那些 key 没有标记，仍然要补一次。
         for (key in optionalItems) {

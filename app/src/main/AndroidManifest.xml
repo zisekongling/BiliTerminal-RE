@@ -306,6 +306,13 @@
                     android:scheme="https" />
             </intent-filter>
         </activity>
+        <!-- 短链跳转页（26.12.12）：粘贴短链 / 站内链接后自己跟随 3xx 再跳。
+             入口只有主菜单那一项，不需要被外部拉起，故 exported=false。 -->
+        <activity
+            android:name=".activity.ShortLinkActivity"
+            android:exported="false"
+            android:label="@string/menu_short_link"
+            android:screenOrientation="locked" />
         <!-- 外部视频入口：全应用第二个有意导出的 Activity。
              导出理由：要在文件管理器 / 相册 / 分享菜单里作为「打开方式」被第三方拉起，
              exported=false 就收不到 ACTION_VIEW / ACTION_SEND。

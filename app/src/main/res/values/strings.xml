@@ -4146,7 +4146,14 @@
 
     <!-- 26.12.12 评论区 / 动态首图按原比例预览（回退开关） -->
     <string name="setting_image_preview_original_name">图片按原比例预览</string>
-    <string name="desc_image_preview_original">评论区、动态里的首图按图片自身宽高比完整显示（不裁剪、不拉伸，竖图就是竖的）；关掉则回到原来的封面式预览，图会被截成一条横幅</string>
+    <string name="desc_image_preview_original">评论区、动态里的首图按图片自身宽高比完整显示（不裁剪、不拉伸，竖图就是竖的）；关掉则回到原来的封面式预览，图会被压缩</string>
+
+    <!-- 26.12.12 短链跳转（一级菜单入口 + 独立页面，与私有「扫一扫」分开） -->
+    <string name="menu_short_link">短链跳转</string>
+    <string name="hint_short_link_input">粘贴短链或站内链接</string>
+    <string name="btn_short_link_open">打开</string>
+    <string name="desc_short_link_page">支持 b23.tv / bili22.cn / bili23.cn / bili33.cn / bili2233.cn 短链，也支持视频、专栏、动态、直播、番剧、用户空间等站内链接；整段分享文案也能直接粘进来</string>
+    <string name="msg_short_link_empty">先粘贴或输入一条链接</string>
 
     <!-- 26.12.08 低电量提醒 -->
     <string name="setting_battery_low_name">低电量提醒</string>

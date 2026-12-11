@@ -107,6 +107,8 @@ class MenuActivity : BaseActivity() {
             put(MenuConfig.WATCH_LATER, Pair(UiText.of("稍后再看"), WatchLaterActivity::class.java))
             put("message", Pair(UiText.of("消息"), MessageActivity::class.java))
             put("local", Pair(UiText.of("缓存"), LocalListActivity::class.java))
+            // 短链跳转（26.12.12 用户要求：与私有「扫一扫」分开、入口放到一级页面）
+            put(MenuConfig.SHORT_LINK, Pair(UiText.of("短链跳转"), ShortLinkActivity::class.java))
             put("settings", Pair(UiText.of("设置"), SettingMainActivity::class.java))
         }
 
@@ -765,6 +767,8 @@ class MenuActivity : BaseActivity() {
         "message" -> R.drawable.icon_menu_message
         "local" -> R.drawable.icon_menu_folder
         MenuConfig.AUDIO -> R.drawable.icon_menu_audio
+        // 「短链跳转」借链环图标（手写在 drawable/icon_menu_link.xml，见该文件注释）
+        MenuConfig.SHORT_LINK -> R.drawable.icon_menu_link
         "settings" -> R.drawable.icon_menu_settings
         "timeline" -> R.drawable.icon_menu_clock
         MenuConfig.WATCH_LATER -> R.drawable.icon_menu_bookmark

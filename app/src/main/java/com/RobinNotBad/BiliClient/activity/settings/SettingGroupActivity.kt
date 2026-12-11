@@ -1587,7 +1587,8 @@ class SettingGroupActivity : RefreshListActivity() {
         nav(
             R.drawable.icon_setting_chat_bars,
             "反馈与统计",
-            "反馈与建议、我的反馈、匿名统计与崩溃上报开关"
+            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
+            "我的反馈、匿名统计与崩溃上报开关"
         ) {
             startActivity(Intent(this, SettingGroupActivity::class.java).apply {
                 putExtra("group_type", GROUP_FEEDBACK)
@@ -1625,20 +1626,16 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /**
-     * 「反馈与统计」分组：自建反馈通道 + 匿名统计 / 崩溃上报的三个开关。
+     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
      *
      * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
      * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
      * 否则就是偷偷摸摸收集。
+     *
+     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
+     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
      */
     private fun buildFeedbackGroup() {
-        nav(
-            R.drawable.icon_setting_send,
-            getString(R.string.feedback_entry_title),
-            getString(R.string.feedback_entry_desc)
-        ) {
-            startActivity(Intent(this, FeedbackActivity::class.java))
-        }
         // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
         // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
         // （见 AGENTS.md「新增菜单页改三处」那条）。

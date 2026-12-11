@@ -573,6 +573,9 @@ object UiText {
         "我的" to R.string.pagename_myspace,
         "消息" to R.string.pagename_message,
         "设置" to R.string.pagename_setting_main,
+        // 26.12.12 一级菜单新增「短链跳转」：btnNames 在 companion 里建表，拿不到 getString，
+        // 按这张表的既有约定用字面量当键、显示值取 strings.xml。
+        "短链跳转" to R.string.menu_short_link,
         "未授予悬浮窗权限，UETool 调试悬浮窗不会显示" to R.string.uitext_splashactivity_003,
         "已阅(%ds)" to R.string.uitext_tutorialactivity_001,
         "共%d张图片" to R.string.uitext_opuscontentadapter_009,

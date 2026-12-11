@@ -322,7 +322,7 @@ AppCompatActivity
 - **MENU 键双重触发**：`InstanceActivity.onKeyDown` 打开 MenuActivity 后原本继续走 `super`，被 `BaseActivity.onKeyDown` 又 `finish()` 当前页。现在前者消费按键并 `return true`。
 - **`from` 参数传不出去**：`InstanceActivity.menuClick` 原本判的是刚 new 出来的空 Intent（恒 false），现改为读 `getIntent().getStringExtra("from")`。
 
-> 新增菜单跳转时仍要注意：`MenuActivity.btnNames`、`MenuConfig.ALL_ITEMS`、Manifest 三处必须同步（见 3.1）。
+> 新增菜单跳转时仍要注意：`MenuActivity.btnNames`、`MenuConfig`（`BASE_ITEMS` + 一条 `ensureXxx` 回填 + `saveEnabled` 记状态）、主清单与 debug 清单（后者那份「开放给 adb」的 `exported=true` + `DUMP` 声明，`DebugActivityExportTest` 会核对）四处必须同步（见 3.1 与 `docs/agents/dev-conventions.md`「新增菜单页」）。
 
 ---
 

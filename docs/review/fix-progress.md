@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 短链跳转从「扫一扫」拆出来做成一级入口；反馈与建议提到设置首页（用户要求，L0 已验）**：
+  - **来路**：用户原话「短链跳转与扫一扫分离，入口放到一级页面，反馈放到设置的首页」。三个细节都问过并拍板：①菜单加一项、进去是一个输入页；②只做公开侧（私有「扫一扫」里那条由用户自己改）；③反馈提到设置首页顶层、分组里那条删掉。
+  - **改法**：
+    - 新页 `activity/ShortLinkActivity.kt` + `res/layout/activity_short_link.xml`：输入框 + 「打开」按钮 + 一句说明（支持哪 5 个短链域）。解析**不另写一份**：`DeepLinkInput.extractLink`（整段分享文案也认）→ `DeepLinkDispatcher.open(..., fallbackToBrowser = false)`，与深链入口 / 搜索框长按同一条链路；三种失败各有提示（输入为空 / 抠不出链接 / 认不出目标），成功即关页。
+    - `MenuConfig`：新增 `SHORT_LINK = "short_link"`，`BASE_ITEMS` 里排在「设置」之前；`ensureShortLink` + `saveEnabled` 写 `SharedPreferencesUtil.MENU_SHORT_LINK_STATE`（与番剧/电影/关注/听歌同一套「老用户补一次、自己关掉就不再补」判据）。`MenuActivity.btnNames` 与图标映射同步；`UiText` 补字面量→资源映射；新增 `drawable/icon_menu_link.xml` 与 `drawable-notnight/` 那份（手写链环图标，24 网格 / 2.2 圆头描边，与其它菜单图标同一套语言；生成器 `design/menu-icons/` 里还没有这个造型）。
+    - 清单：`ShortLinkActivity` 挂 `exported=false` + 竖屏锁定；`app/src/debug/AndroidManifest.xml` 照规矩补一条 `exported=true` + `android.permission.DUMP`（`DebugActivityExportTest` 会核对两张清单是否走神）。
+    - 反馈：`SettingMainActivity` 在「关于与帮助」之前加一张直达卡（点开就是 `FeedbackActivity`）；`SettingGroupActivity.buildFeedbackGroup()` 里那条「反馈与建议」删掉，并把「关于与帮助 → 反馈与统计」入口的说明改成「我的反馈、匿名统计与崩溃上报开关」；`SettingsIndex` 里那条本来就是直达 `FeedbackActivity`，未改。
+  - **不改的地方**：私有「扫一扫」一行未动（本机没有 `private/`）；「我的反馈」与匿名统计 / 崩溃上报 / 反馈附 mid 三个开关仍在原分组；深链解析、短链跟随、五种短链白名单一行未动。
+  - **单测**：`MenuConfigTest` 新增 4 例（规范顺序里在「设置」前一格 / 老用户缺项回填到「设置」之前 / 用户关掉后不回填 / `saveEnabled` 记录状态），并按新菜单项改了两处既有断言（`DEFAULT_ENABLED` 期望列表、老数据回填的插入位置）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 19s**（增量）：420 套件 / **4461 例 / 0 失败 / 0 错误**（`MenuConfigTest` 65 例），两个 flavor 的 debug APK 全部产出。路上修了两类自己的错：① `MenuConfig.saveEnabled(enabled, writeString, optionalItems)` 有 `@JvmOverloads`，测试里用尾 lambda 会把 lambda 绑到 `optionalItems` 上，得写成 `writeString = { … }`；② 两条既有断言写死了老顺序（`DEFAULT_ENABLED` 列表、老数据回填后位置），补上新菜单项后要跟着改。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
+
 - **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：
   - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。
   - **根因（能读到的三条链）**：① 动态配图容器 `cell_dynamic_image` 在两个卡片布局里是用 `android:layout_height="match_parent"` 的 `<include>` 引入的——它自己的根是 `wrap_content`，被父布局给的测量上限限死，超高的图只能被截掉一段；② 动态首图的 Glide 请求带 `centerCrop()`（覆盖裁剪），而且解码尺寸没按图片比例给；③ 评论区 `imageCard` 与动态 `imageView` 都没显式写 `scaleType`，靠控件默认值——一旦某条链把控件量成非图片比例，`fitXY` 语义下就是压扁。

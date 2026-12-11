@@ -15,7 +15,8 @@ class MenuConfigTest {
         assertEquals(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO, "settings"
+                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO,
+                MenuConfig.SHORT_LINK, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             MenuConfig.DEFAULT_ENABLED
         )
@@ -52,7 +53,7 @@ class MenuConfigTest {
 
     @Test
     fun resolve_missingSwitchKeys_useDefaults() {
-        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;follow;myspace;message;local;audio;settings"
+        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;follow;myspace;message;local;audio;short_link;settings"
         assertEquals(MenuConfig.DEFAULT_ENABLED, MenuConfig.resolveEnabledList(oldSort, emptyMap()))
     }
 
@@ -137,10 +138,13 @@ class MenuConfigTest {
         // 「番剧」是 26.11.07 新增项，按规范顺序插到「推荐」之后（不是甩到列表最前面）；
         // 「电影」是 26.11.29 新增项，规范位置在番剧之后；
         // 「听歌」在规范表里排在「搜索」「缓存」之后，按 insertAtCanonicalPosition 落在最后一个前驱之后；
-        // 「关注」（反馈 #513）在规范表里排在「动态」之后，这里同样落在最后一个前驱（search）之后、听歌之前
+        // 「关注」（反馈 #513）在规范表里排在「动态」之后，这里同样落在最后一个前驱（search）之后、听歌之前；
+        // 「短链跳转」（26.12.12）规范位置在「设置」之前，这里按「最后一个前驱」插在听歌之后
         assertEquals(
-            listOf("settings", "recommend", "bangumi", "movie", "local", "search", MenuConfig.FOLLOW, MenuConfig.AUDIO) +
-                MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
+            listOf(
+                "settings", "recommend", "bangumi", "movie", "local", "search",
+                MenuConfig.FOLLOW, MenuConfig.AUDIO, MenuConfig.SHORT_LINK
+            ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             result
         )
         assertEquals(MenuConfig.serialize(result), written)
@@ -228,7 +232,8 @@ class MenuConfigTest {
         val valid = MenuConfig.serialize(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO, "settings"
+                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO,
+                MenuConfig.SHORT_LINK, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT
         )
         val result = MenuConfig.loadEnabled(
@@ -928,5 +933,61 @@ class MenuConfigTest {
         assertTrue(MenuConfig.AUDIO in MenuConfig.ACTION_ITEMS)
         assertEquals("recommend", MenuConfig.resolveStart(MenuConfig.DEFAULT_ENABLED, MenuConfig.AUDIO))
         assertEquals("recommend", MenuConfig.resolveStart(listOf(MenuConfig.AUDIO), null))
+    }
+
+    // ---- 「短链跳转」（26.12.12：与私有「扫一扫」分开、入口放到一级页面） ----
+
+    @Test
+    fun shortLink_sitsRightBeforeSettingsInCanonicalOrder() {
+        assertTrue(MenuConfig.SHORT_LINK in MenuConfig.ALL_ITEMS)
+        assertTrue(MenuConfig.SHORT_LINK in MenuConfig.DEFAULT_ENABLED)
+        // 工具类项聚在「缓存 / 设置」之间：短链跳转排在「设置」前一格
+        assertEquals(
+            MenuConfig.DEFAULT_ENABLED.indexOf("settings") - 1,
+            MenuConfig.DEFAULT_ENABLED.indexOf(MenuConfig.SHORT_LINK)
+        )
+    }
+
+    @Test
+    fun loadEnabled_oldDataWithoutShortLink_backfillsBeforeSettings() {
+        val old = MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.SHORT_LINK })
+        var written: String? = null
+        val result = MenuConfig.loadEnabled(
+            readString = { key -> if (key == SharedPreferencesUtil.MENU_ENABLED) old else null },
+            readBoolean = { null },
+            writeString = { _, value -> written = value }
+        )
+        assertEquals(MenuConfig.DEFAULT_ENABLED, result)
+        assertEquals(MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED), written)
+        assertEquals(result.indexOf("settings") - 1, result.indexOf(MenuConfig.SHORT_LINK))
+    }
+
+    @Test
+    fun loadEnabled_userDisabledShortLink_doesNotAddItBack() {
+        val stored = MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.SHORT_LINK })
+        var wrote = false
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> stored
+                    SharedPreferencesUtil.MENU_SHORT_LINK_STATE -> "0"
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, _ -> wrote = true }
+        )
+        assertFalse(MenuConfig.SHORT_LINK in result)
+        assertFalse(wrote)
+    }
+
+    @Test
+    fun saveEnabled_recordsShortLinkState() {
+        val written = HashMap<String, String>()
+        MenuConfig.saveEnabled(
+            listOf("recommend", "search", "local", "settings"),
+            writeString = { key, value -> written[key] = value }
+        )
+        assertEquals("0", written[SharedPreferencesUtil.MENU_SHORT_LINK_STATE])
     }
 }
