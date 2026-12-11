@@ -72,6 +72,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
+import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.RobinNotBad.BiliClient.util.view.ScrollRetractDecider
 import java.io.File
 import java.lang.ref.WeakReference
@@ -120,6 +121,14 @@ open class LocalListActivity : InstanceActivity() {
     private val folderList = ArrayList<VideoFolder>()
     private val videoList = ArrayList<LocalVideo>()
     private var adapter: CacheListAdapter? = null
+
+    /**
+     * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
+     *
+     * 本页 adapter 会随扫描整份重建（见 [setupAdapter]），所以手势只装一次、每个新 adapter
+     * 各自挂钩子；这里持有它只为退出多选 / 销毁时收尾。
+     */
+    private var dragSelect: DragSelectTouch? = null
 
     /** 本页的首载、扫描和删除共用一条后台队列：删除完成后的重扫不会被旧扫描覆盖。 */
     private val cacheTasks = SerialTaskQueue(
@@ -318,6 +327,8 @@ open class LocalListActivity : InstanceActivity() {
         // `swipeRefreshLayout.isEnabled = false`——这里直接给字段挂 listener 就是本类的正确写法，
         // 不要"顺手改成基类方法"（26.11.18 试过，编译不过）。
         swipeRefreshLayout.setOnRefreshListener { refresh() }
+        // 多选拖动连选（26.12.11）：长按由适配器回调起手，之后的 MOVE 由这里接管
+        dragSelect = DragSelectTouch(recyclerView) { adapter }.also { it.attach() }
 
         val pageName = findViewById<TextView>(R.id.pageName)
         if (isFolderPage) {
@@ -961,6 +972,9 @@ open class LocalListActivity : InstanceActivity() {
         adapter!!.onVideoPlayInVirtualCollection = { folderName, videoIdx -> playVirtualCollection(folderName, videoIdx) }
         adapter!!.onVideoToggle = { idx -> toggleVideoSelection(idx) }
         adapter!!.onFolderToggle = { idx -> toggleFolderSelection(idx) }
+        // 多选态长按起手拖动连选（26.12.11）：起不来（分区标题行等）就回落到原来的勾选。
+        // 滑过条目的翻转由 CacheListAdapter.dragSelectAt 直接调上面两个 toggle，不走基类那条通用路径
+        adapter!!.onSelectionDragStart = { position -> dragSelect?.begin(position) == true }
 
         // 先把持久化的顺序 / 搜索状态交给适配器：setData 重建列表时就直接按用户的顺序画，
         // 不会出现「先按扫描顺序画一遍、再跳成拖出来的顺序」的闪动
@@ -2547,6 +2561,8 @@ open class LocalListActivity : InstanceActivity() {
     private fun exitSelectionMode() {
         if (!selectionMode) return
         selectionMode = false
+        // 拖动到一半退出多选：手势与自动滚动一起收掉
+        dragSelect?.cancel()
         selectedVideoTitles.clear()
         selectedFolderNames.clear()
         adapter?.let { ad ->
@@ -3012,6 +3028,8 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     override fun onDestroy() {
+        dragSelect?.detach()
+        dragSelect = null
         // 删除若已入队仍要完成；未开始的冗余刷新丢弃，后台结果不再回填销毁后的界面。
         cacheTasks.close()
         // 文件夹页关掉后，把「最近实例」还给下面那层缓存页：菜单切换、下载完成都靠

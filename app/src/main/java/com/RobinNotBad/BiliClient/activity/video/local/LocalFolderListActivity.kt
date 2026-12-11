@@ -29,6 +29,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -75,6 +76,14 @@ class LocalFolderListActivity : RefreshListActivity() {
     /** 挂上去的拖动 helper：换 adapter 时先 detach 旧的，否则同一个 RecyclerView 会叠多个手势监听。 */
     private var touchHelper: ItemTouchHelper? = null
 
+    /**
+     * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
+     *
+     * 整个页面只装一次：它按触摸坐标现算压着哪一行，再问 [adapter] 这一行怎么改，
+     * 所以换 adapter 不用重装，只要把钩子重新挂到新 adapter 上。
+     */
+    private var dragSelect: DragSelectTouch? = null
+
     // 复用 activity_simple_refresh 的 manageBar 三个槽做本页的操作条：
     // 常态 [多选][排序]、多选态 [退出][全选/全不选][操作]、排序态 [退出]
     private lateinit var manageBar: View
@@ -112,6 +121,8 @@ class LocalFolderListActivity : RefreshListActivity() {
         manageToggle = findViewById(R.id.manageToggle)
         manageSelectAll = findViewById(R.id.manageSelectAll)
         manageOperate = findViewById(R.id.manageDelete)
+
+        dragSelect = DragSelectTouch(recyclerView) { adapter }.also { it.attach() }
 
         manageToggle.setOnClickListener { onManageToggleClick() }
         manageSelectAll.setOnClickListener { onManageSelectAllClick() }
@@ -188,6 +199,8 @@ class LocalFolderListActivity : RefreshListActivity() {
     }
 
     override fun onDestroy() {
+        dragSelect?.detach()
+        dragSelect = null
         folderTasks.close()
         super.onDestroy()
     }
@@ -265,6 +278,8 @@ class LocalFolderListActivity : RefreshListActivity() {
         newAdapter.onFolderMenu = { row -> showFolderMenu(row.name) }
         newAdapter.onCreateClick = { showNewFolderDialog() }
         newAdapter.onFolderToggle = { row -> toggleSelection(row.name) }
+        // 多选态长按起手拖动连选；begin 返回 false（按在「新建文件夹」行等）时回落到原来的勾选
+        newAdapter.onSelectionDragStart = { position -> dragSelect?.begin(position) == true }
         newAdapter.onOrderDragFinished = { order ->
             // 拖动落盘的入口只此一处：clearView 里已经 post 过，这里可以安全写盘
             FolderManager.saveFolderOrder(order)
@@ -452,6 +467,8 @@ class LocalFolderListActivity : RefreshListActivity() {
     private fun exitSelectionMode() {
         selectionMode = false
         selectedNames.clear()
+        // 拖动到一半点了「退出」：手势与自动滚动一起收掉，别让它在列表上继续勾
+        dragSelect?.cancel()
         adapter?.selectionMode = false
         adapter?.notifyDataSetChanged()
         updateBars()
@@ -484,6 +501,7 @@ class LocalFolderListActivity : RefreshListActivity() {
 
     private fun exitSortMode() {
         sortMode = false
+        dragSelect?.cancel()
         adapter?.sortMode = false
         updateBars()
     }

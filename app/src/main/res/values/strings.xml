@@ -2527,6 +2527,7 @@
     <string name="dialog_multi_collapse">收起</string>
     <string name="dialog_multi_limit_reached">最多选 %1$d 项</string>
     <string name="dialog_multi_empty_list">没有可选的条目</string>
+    <string name="dialog_multi_drag_hint">长按滑动连选，点空白处取消</string>
     <string name="uitext_seriesinfoactivity_001">系列详情</string>
     <string name="uitext_multipageactivity_001">已在下载队列</string>
     <string name="uitext_qualitychooseractivity_004">4K 超清</string>
@@ -3184,7 +3185,7 @@
     <string name="uitext_favoritevideolistactivity_028">读取收藏夹失败，稍后再试</string>
     <string name="uitext_favoritevideolistactivity_029">这个收藏夹是空的喵~</string>
     <string name="uitext_favoritevideolistactivity_030">已全选 %1$d 条（整个收藏夹）</string>
-    <string name="uitext_favoritevideolistactivity_031">点条目勾选，长按条目可批量移动/复制</string>
+    <string name="uitext_favoritevideolistactivity_031">点条目勾选，长按后滑动可连续勾选</string>
     <string name="uitext_favoritevideolistactivity_032">取消全选</string>
     <string name="uitext_favoritevideolistactivity_033">已选 %1$d 条</string>
     <string name="uitext_favoritevideolistactivity_034">已移动 %1$d 条</string>

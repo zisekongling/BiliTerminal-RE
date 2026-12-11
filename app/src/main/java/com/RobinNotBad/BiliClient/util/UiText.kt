@@ -919,7 +919,7 @@ object UiText {
         "读取收藏夹失败，稍后再试" to R.string.uitext_favoritevideolistactivity_028,
         "这个收藏夹是空的喵~" to R.string.uitext_favoritevideolistactivity_029,
         "已全选 %1\$d 条（整个收藏夹）" to R.string.uitext_favoritevideolistactivity_030,
-        "点条目勾选，长按条目可批量移动/复制" to R.string.uitext_favoritevideolistactivity_031,
+        "点条目勾选，长按后滑动可连续勾选" to R.string.uitext_favoritevideolistactivity_031,
         "取消全选" to R.string.uitext_favoritevideolistactivity_032,
         "已选 %1\$d 条" to R.string.uitext_favoritevideolistactivity_033,
         "已移动 %1\$d 条" to R.string.uitext_favoritevideolistactivity_034,

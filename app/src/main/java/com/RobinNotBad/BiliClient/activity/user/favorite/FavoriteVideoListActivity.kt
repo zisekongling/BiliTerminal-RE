@@ -45,6 +45,7 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import com.RobinNotBad.BiliClient.util.subscriptionErrorText
+import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
 import com.RobinNotBad.BiliClient.util.view.TopbarActions
 
@@ -112,6 +113,14 @@ class FavoriteVideoListActivity : RefreshListActivity() {
     private var manageDownload: TextView? = null
     private var manageAddQueue: TextView? = null
 
+    /**
+     * 多选条里的「移动」按钮（26.12.11）。
+     *
+     * <p>它的前身是多选态长按弹出的批量移动/复制菜单：那次长按已经改成「起手拖动连选」，
+     * 这两个入口就挪到条上，见 [setupTransferButton]。
+     */
+    private var manageTransfer: TextView? = null
+
     /** 当前排序（x/v3/fav/resource/list 的 order 参数） */
     private var sortOrder: String = FavoriteApi.ORDER_FAV_TIME
 
@@ -122,6 +131,14 @@ class FavoriteVideoListActivity : RefreshListActivity() {
     /** 多选删除：模式开关与已勾选的 aid（adapter 持有同一个集合引用） */
     private var selectionMode = false
     private val selectedAids = LinkedHashSet<Long>()
+
+    /**
+     * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
+     *
+     * <p>本页 adapter 会随排序 / 翻页整份重建（见 [showList]），所以手势只装一次、
+     * 每个新 adapter 各挂钩子；这里持有它只为退出多选 / 销毁时收尾。
+     */
+    private var dragSelect: DragSelectTouch? = null
 
     /**
      * 已选中条目的收藏内容类型（aid → favType）。
@@ -174,6 +191,9 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         pendingSelectMode = intent.getBooleanExtra("selectMode", false) && !aggregateMode
 
         setupManageBar()
+        // 多选拖动连选（26.12.11）：长按由适配器起手，之后的 MOVE 由这里接管。
+        // 列表 adapter 每页重建，所以手势挂在本页固定的 recyclerView 上、只装一次
+        dragSelect = DragSelectTouch(recyclerView) { videoCardAdapter }.also { it.attach() }
         setupMultiEntryBar()
         // 分享入口与「分享至动态」要用的封面/作者；聚合模式（全部收藏）没有单条链接，两者都不参与
         setupShareButton()
@@ -460,7 +480,14 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         }
         setupAddQueueButton()
         setupDownloadButton()
+        setupTransferButton()
         updateManageBar()
+    }
+
+    override fun onDestroy() {
+        dragSelect?.detach()
+        dragSelect = null
+        super.onDestroy()
     }
 
     private fun setupMultiEntryBar() {
@@ -598,6 +625,31 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         manageBar.addView(button)
     }
 
+    /**
+     * 多选条里的「移动」按钮（26.12.11）：弹 [移动到…, 复制到…]，目标夹由 [showBulkTargetFolderPicker] 选。
+     *
+     * <p>只给能写的收藏夹——别人的收藏夹没有可移动的目标。不选东西时点它只提示一句，
+     * 与同一排其它按钮的「压暗 + 提示」口径一致。
+     */
+    private fun setupTransferButton() {
+        if (!writable) return
+        val manageBar = findViewById<LinearLayout>(R.id.manageBar) ?: return
+        val button = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = Gravity.CENTER
+            minHeight = resources.getDimensionPixelSize(R.dimen.touch_min)
+            val padV = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 4f, resources.displayMetrics).toInt()
+            setPadding(0, padV, 0, padV)
+            background = manageDelete?.background
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            isSingleLine = true
+            setTextColor(unselectedColor)
+            setOnClickListener { showBulkTransferChooser() }
+        }
+        manageTransfer = button
+        manageBar.addView(button)
+    }
+
     private fun enterSelectionMode() {
         selectionMode = true
         selectedAids.clear()
@@ -608,11 +660,13 @@ class FavoriteVideoListActivity : RefreshListActivity() {
             it.notifyDataSetChanged()
         }
         updateManageBar()
-        MsgUtil.showMsg(UiText.of("点条目勾选，长按条目可批量移动/复制"))
+        MsgUtil.showMsg(UiText.of("点条目勾选，长按后滑动可连续勾选"))
     }
 
     private fun exitSelectionMode() {
         selectionMode = false
+        // 拖动到一半退出多选：手势与自动滚动一起收掉
+        dragSelect?.cancel()
         selectedAids.clear()
         selectedFavTypes.clear()
         allSelectedInFolder = false
@@ -657,6 +711,10 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         else getString(R.string.fav_port_download_entry_count, selectedAids.size)
         manageDownload?.alpha = if (selectedAids.isEmpty()) 0.5f else 1f
         manageDownload?.setTextColor(if (selectedAids.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
+        manageTransfer?.text = if (selectedAids.isEmpty()) getString(R.string.fav_port_move_entry)
+        else getString(R.string.fav_port_move_entry_count, selectedAids.size)
+        manageTransfer?.alpha = if (selectedAids.isEmpty()) 0.5f else 1f
+        manageTransfer?.setTextColor(if (selectedAids.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
     }
 
     /**
@@ -865,6 +923,10 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         }
 
         adapter.setOnLongClickListener { position -> onItemLongClick(position) }
+        // 多选态长按起手拖动连选（26.12.11）：滑过的卡片照样走 toggleSelected，
+        // 与单击勾选共用一处真相；锚点那条只加不减由 VideoCardAdapter 自己判断
+        adapter.onSelectionDragStart = { position -> dragSelect?.begin(position) == true }
+        adapter.onSelectionDragToggle = { position -> toggleSelected(position) }
     }
 
     /**
@@ -876,10 +938,12 @@ class FavoriteVideoListActivity : RefreshListActivity() {
         VirtualCollectionPrefs.collectionEnabled() && !VirtualCollectionPrefs.clickPlayEnabled()
 
     private fun onItemLongClick(position: Int): Boolean {
-        // 多选模式下长按改成「对已选中的全部做跨夹移动/复制」，
-        // 把这两个入口收在这里而不是塞进 manageBar（那条已经四格，手表上一格不到 60dp）
+        // 多选模式下长按 = 起手拖动连选（26.12.11）：真正的起手在适配器里
+        // （VideoCardAdapter.handleLongPress → DragSelectTouch.begin），批量移动/复制已经挪到
+        // manageBar 的「移动」格子。只有起手失败（占位行 / 没拿到按下位置）才落到这里，
+        // 此时按老习惯补一次勾选，免得长按完全没反应。
         if (selectionMode) {
-            showBulkTransferMenu()
+            toggleSelected(position)
             return true
         }
         // 自己的收藏夹：长按弹管理菜单（详情/复制/移动/多选/取消收藏）
@@ -1004,35 +1068,27 @@ class FavoriteVideoListActivity : RefreshListActivity() {
     }
 
     /**
-     * 多选态下长按任一条目：对**已选中的全部**做跨夹移动 / 复制。
+     * 多选条上的「移动」：对**已选中的全部**做跨夹移动 / 复制，先选动作再选目标夹。
+     *
+     * <p>它原来是多选态长按弹出的菜单（顺带一项「加队列」）；长按改成拖动连选之后
+     * 挪到 manageBar 上，加队列那一项与同一排的「加队列」格重复，已去掉。
      *
      * <p>目标集合用 {@link FavoriteApi.FavId}（id + 类型）表示，所以「全选整个收藏夹」时
      * 没加载过的那几百条也能一起搬走。
      */
-    private fun showBulkTransferMenu() {
+    private fun showBulkTransferChooser() {
         if (selectedAids.isEmpty()) {
             MsgUtil.showMsg(UiText.of("先选几条吧~"))
-            return
-        }
-        if (!writable) {
-            addSelectedToAudioQueue()
             return
         }
         TerminalDialog.menu(
             context = this,
             title = UiText.fmt("已选 %1\$d 条", selectedAids.size),
             items = listOf(
-                getString(R.string.audio_entry_add_to_queue),
-                UiText.of("移动到…"),
-                UiText.of("复制到…")
+                getString(R.string.uitext_favoritevideolistactivity_008),
+                getString(R.string.uitext_favoritevideolistactivity_007)
             )
-        ) { which ->
-            when (which) {
-                0 -> addSelectedToAudioQueue()
-                1 -> showBulkTargetFolderPicker(move = true)
-                2 -> showBulkTargetFolderPicker(move = false)
-            }
-        }.show()
+        ) { which -> showBulkTargetFolderPicker(move = which == 0) }.show()
     }
 
     private fun addSelectedToAudioQueue() {

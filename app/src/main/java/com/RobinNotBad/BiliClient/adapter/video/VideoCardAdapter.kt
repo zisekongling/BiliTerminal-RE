@@ -225,17 +225,23 @@ class VideoCardAdapter(
             cardHolder.title.text = ResumeMark.withTitle(context, cardHolder.title.text)
         cardHolder.bindClick(videoCard, context, cardPosition, object : View.OnLongClickListener {
             override fun onLongClick(v: View): Boolean {
-                // 页面显式注册的长按行为优先于「长按快捷操作」这个全局便利功能。
-                // 稍后再看 / 收藏夹等页面的「长按两次删除」是原版终端就有的功能，之前被快速缓存顶掉，
-                // 表现为长按只会弹出缓存清晰度选择页、删除功能消失（issue #2）。
-                if (longClickListener != null) {
-                    longClickListener!!.onItemLongClick(cardPosition)
-                    return true
+                // 多选态长按起手拖动连选（26.12.11）：行下标取现算的，卡片下标才是页面认的那个
+                handleLongPress(holder.bindingAdapterPosition) {
+                    // 页面显式注册的长按行为优先于「长按快捷操作」这个全局便利功能。
+                    // 稍后再看 / 收藏夹等页面的「长按两次删除」是原版终端就有的功能，之前被快速缓存顶掉，
+                    // 表现为长按只会弹出缓存清晰度选择页、删除功能消失（issue #2）。
+                    if (longClickListener != null) {
+                        longClickListener!!.onItemLongClick(cardPosition)
+                    } else {
+                        // 没有自定义长按的浏览类列表（推荐 / 排行 / 搜索等）才回落到「操作菜单」。
+                        // 26.11.08 起这条回落路径不再是「直接快速缓存」：长按先弹菜单，
+                        // 缓存只是菜单里的一项（VideoCardMenu.Action.CACHE），旧链路本身没变。
+                        showCardMenu(videoCard)
+                    }
                 }
-                // 没有自定义长按的浏览类列表（推荐 / 排行 / 搜索等）才回落到「操作菜单」。
-                // 26.11.08 起这条回落路径不再是「直接快速缓存」：长按先弹菜单，
-                // 缓存只是菜单里的一项（VideoCardMenu.Action.CACHE），旧链路本身没变。
-                return showCardMenu(videoCard)
+                // 长按已被消费：抬手后别再补发一次点击（进详情 / 播放）。VideoCardHolder 自己也会
+                // 用 suppressClickAfterLongPress 吞一次，这里返回 true 是让系统别再派发长按事件
+                return true
             }
         })
         // 右下角三点（26.12.10，「还原B站」的两份布局才有这个控件）：与长按弹的是同一个菜单。
@@ -248,6 +254,28 @@ class VideoCardAdapter(
         }
 
         cardHolder.applySelection(selectionMode, selectedAids.contains(videoCard.aid))
+    }
+
+    // ==================== 拖动连选（26.12.11） ====================
+
+    /**
+     * 拖动连选碰到第 position 行。
+     *
+     * 基类那套按行下标调 toggle 在这里不成立：本适配器的行下标可能被顶部「回到上一批」
+     * 卡片整体后移一位，而页面（收藏夹）的 toggle 收的是**卡片下标**。所以换算成卡片下标
+     * 再交给页面，勾选集合仍由页面维护。
+     */
+    override fun dragSelectAt(position: Int, anchor: Boolean): Boolean {
+        if (!selectionMode) return false
+        val cardPosition = cardIndex(position)
+        var card: VideoCard? = null
+        if (cardPosition >= 0 && cardPosition < videoCardList.size) card = videoCardList[cardPosition]
+        if (card == null) return false
+        val toggle = onSelectionDragToggle ?: return false
+        // 锚点只加不减：长按落在已勾选的卡片上就保持
+        if (anchor && selectedAids.contains(card.aid)) return true
+        toggle.invoke(cardPosition)
+        return true
     }
 
     /**

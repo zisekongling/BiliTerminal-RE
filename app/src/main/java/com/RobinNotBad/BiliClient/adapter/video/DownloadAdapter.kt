@@ -101,13 +101,20 @@ class DownloadAdapter(
         }
 
         holder.itemView.setOnLongClickListener {
-            if (longClickListener != null) {
-                longClickListener!!.onItemLongClick(position)
-                true
-            } else {
-                false
+            // 多选态长按起手拖动连选（26.12.11）；没装拖动连选时才回落到原来的一次切换
+            handleLongPress(position) {
+                longClickListener?.onItemLongClick(position)
             }
+            true
         }
+    }
+
+    /** 占位行（列表为空时那一行）不参与拖动连选。 */
+    override fun isSelectableRow(position: Int): Boolean = downloadList.getOrNull(position) != null
+
+    override fun isRowSelected(position: Int): Boolean {
+        val section = downloadList.getOrNull(position) ?: return false
+        return selectedIds.contains(section.id)
     }
 
     override fun getItemCount(): Int {

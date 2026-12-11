@@ -33,6 +33,7 @@ import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.view.DialogDragSelect
 import com.RobinNotBad.BiliClient.util.view.DialogSizing
 import com.RobinNotBad.BiliClient.util.view.MultiSelectGroup
 import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
@@ -451,6 +452,31 @@ object TerminalDialog {
             refresh()
         }
 
+        // 拖动连选（26.12.11）：长按某一条起手，按住滑过的条目按开关语义翻一遍。翻的动作用与点击
+        // 同一套 model.toggle，勾选数、上限提示、组头文案仍然只有一处真相。
+        fun applyDragToggle(index: Int) {
+            if (index !in flat.indices || !flat[index].selectable) return
+            when (model.toggle(index)) {
+                ToggleResult.CHECKED, ToggleResult.UNCHECKED -> refresh()
+                // 到上限了：这一条没勾上，提示一下继续走
+                ToggleResult.BLOCKED -> warnLimit()
+                ToggleResult.NOT_SELECTABLE -> Unit
+            }
+        }
+
+        /** 长按落点：只加不减。返回 false = 这一条不参与连选，行会退回普通点击。 */
+        fun applyDragAnchor(index: Int): Boolean {
+            if (index !in flat.indices || !flat[index].selectable) return false
+            if (!model.isChecked(index)) applyDragToggle(index)
+            return true
+        }
+
+        val dragSelect = DialogDragSelect(
+            scroll = sheet.scrollArea,
+            onAnchor = { index -> applyDragAnchor(index) },
+            onToggle = { index -> applyDragToggle(index) }
+        )
+
         groups.forEachIndexed { gi, group ->
             val indices = ranges[gi]
             val ui = GroupUi(
@@ -502,6 +528,8 @@ object TerminalDialog {
                             ToggleResult.NOT_SELECTABLE -> Unit
                         }
                     }
+                    // 同一条目再挂上「长按起手、按住滑动连选」；不可选的行不挂，长按在那里没有意义
+                    dragSelect.bind(row.root, i)
                 } else {
                     sheet.makeReadOnly(row)
                 }
@@ -527,7 +555,7 @@ object TerminalDialog {
         }
 
         refresh()
-        sheet.setHint(hint ?: UiText.of("点空白处取消"))
+        sheet.setHint(hint ?: context.getString(R.string.dialog_multi_drag_hint))
         sheet.prepareLayout()
         return sheet.dialog
     }
@@ -819,6 +847,9 @@ object TerminalDialog {
             inflater.inflate(R.layout.layout_dialog_terminal, null) as LinearLayout
         private val container: LinearLayout = content.findViewById(R.id.terminal_dialog_list)
         private val scroll: ScrollView = content.findViewById(R.id.terminal_dialog_scroll)
+
+        /** 滚动区：多选弹窗的拖动连选要在手指压到面板上下边缘时滚它（见 [buildMultiChoice]）。 */
+        internal val scrollArea: ScrollView get() = scroll
         private val titleView: TextView = content.findViewById(R.id.terminal_dialog_title)
         private val divider: View = content.findViewById(R.id.terminal_dialog_divider)
         private val hintView: TextView = content.findViewById(R.id.terminal_dialog_hint)

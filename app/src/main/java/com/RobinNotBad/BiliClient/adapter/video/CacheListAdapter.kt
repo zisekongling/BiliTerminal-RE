@@ -660,10 +660,14 @@ class CacheListAdapter(
             }
         }
         holder.itemView.setOnLongClickListener {
-            when {
-                selectionMode -> onFolderToggle?.invoke(folderIndex)
-                sortMode -> touchHelper?.startDrag(holder)
-                else -> onFolderMenu?.invoke(folderIndex)
+            // 多选态长按起手拖动连选（26.12.11），没装拖动连选时回落为切换这一条的勾选。
+            // 行下标用现算的 bindingAdapterPosition：拖动排序会挪行，绑定时捕获的位置会过时
+            handleLongPress(holder.bindingAdapterPosition) {
+                when {
+                    selectionMode -> onFolderToggle?.invoke(folderIndex)
+                    sortMode -> touchHelper?.startDrag(holder)
+                    else -> onFolderMenu?.invoke(folderIndex)
+                }
             }
             true
         }
@@ -685,12 +689,46 @@ class CacheListAdapter(
             }
         }
         holder.itemView.setOnLongClickListener {
-            when {
-                selectionMode -> onVideoToggle?.invoke(videoIndex)
-                sortMode -> touchHelper?.startDrag(holder)
-                else -> onVideoMenu?.invoke(videoIndex)
+            // 同 bindFolderItem：多选态长按起手拖动连选
+            handleLongPress(holder.bindingAdapterPosition) {
+                when {
+                    selectionMode -> onVideoToggle?.invoke(videoIndex)
+                    sortMode -> touchHelper?.startDrag(holder)
+                    else -> onVideoMenu?.invoke(videoIndex)
+                }
             }
             true
+        }
+    }
+
+    // ==================== 拖动连选（26.12.11） ====================
+
+    /**
+     * 拖动连选碰到第 position 行。
+     *
+     * 这里没法用基类那套「按行下标调 toggle」——本页的行下标是 [flatItems] 的位置，
+     * 而页面要的是原始下标（videoIndex / folderIndex，见文件头那段说明），所以在适配器里
+     * 自己翻译一层：分组头、入口行、空态行一概不参与，勾选动作仍交回页面的 toggle
+     * （选中集合、删除后的清理、提示栏都在那边维护）。
+     */
+    override fun dragSelectAt(position: Int, anchor: Boolean): Boolean {
+        if (!selectionMode) return false
+        val item = flatItems.getOrNull(position) ?: return false
+        return when (item.type) {
+            TYPE_FOLDER_ITEM -> {
+                val folder = folderList.getOrNull(item.folderIndex) ?: return false
+                val selected = selectedFolderNames.contains(folder.name)
+                // 锚点只加不减：长按落在已选中的条目上就保持，绝不把它取消了
+                if (!(anchor && selected)) onFolderToggle?.invoke(item.folderIndex)
+                true
+            }
+            TYPE_VIDEO_ITEM -> {
+                val video = videoList.getOrNull(item.videoIndex) ?: return false
+                val selected = selectedVideoTitles.contains(video.title)
+                if (!(anchor && selected)) onVideoToggle?.invoke(item.videoIndex)
+                true
+            }
+            else -> false
         }
     }
 

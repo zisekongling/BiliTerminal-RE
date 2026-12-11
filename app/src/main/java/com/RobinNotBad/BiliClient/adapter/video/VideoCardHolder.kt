@@ -185,6 +185,10 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
             itemView.setOnTouchListener { v, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
+                        // 新的一次按压从干净的标记开始：拖动连选一旦接管事件，本 View 收不到抬手，
+                        // 上一次长按立起的标记没人清，下一次点击就会被它吞掉一次（26.12.11）
+                        suppressClickAfterLongPress = false
+                        longPressRunnable?.let { v.removeCallbacks(it) }
                         longPressRunnable = Runnable {
                             // 标记必须在回调之前立起来：回调本身可能同步弹出菜单/切换选中态
                             suppressClickAfterLongPress = true

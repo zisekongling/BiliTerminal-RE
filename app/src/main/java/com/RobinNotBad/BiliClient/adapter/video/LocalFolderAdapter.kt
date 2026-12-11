@@ -141,10 +141,14 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
             }
         }
         holder.itemView.setOnLongClickListener {
-            when {
-                selectionMode -> onFolderToggle?.invoke(row)
-                sortMode -> touchHelper?.startDrag(holder)
-                else -> onFolderMenu?.invoke(row)
+            // 多选态长按起手拖动连选（26.12.11）；没装拖动连选时回落为切换这一条的勾选。
+            // 下标取现算的 bindingAdapterPosition，不用绑定时捕获的 position——排序落盘后会挪行
+            handleLongPress(holder.bindingAdapterPosition) {
+                when {
+                    selectionMode -> onFolderToggle?.invoke(row)
+                    sortMode -> touchHelper?.startDrag(holder)
+                    else -> onFolderMenu?.invoke(row)
+                }
             }
             true
         }
@@ -173,6 +177,22 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
         } catch (_: Exception) {
             image.setImageDrawable(GlideUtil.placeholderDrawable(context, R.mipmap.placeholder))
         }
+    }
+
+    // ==================== 拖动连选（26.12.11） ====================
+
+    /**
+     * 拖动连选碰到第 position 行。
+     *
+     * 本页行下标整体后移一位（第 0 行是「新建文件夹」），页面 toggle 收的又是 [FolderRow]，
+     * 所以不用基类那套「按行下标调 toggle」，在这里翻译成行对象再交回页面。
+     */
+    override fun dragSelectAt(position: Int, anchor: Boolean): Boolean {
+        if (!selectionMode) return false
+        val row = items.getOrNull(position - 1) ?: return false
+        // 锚点只加不减：长按落在已勾选的文件夹上就保持
+        if (!(anchor && selectedNames.contains(row.name))) onFolderToggle?.invoke(row)
+        return true
     }
 
     // ==================== 拖动排序 ====================

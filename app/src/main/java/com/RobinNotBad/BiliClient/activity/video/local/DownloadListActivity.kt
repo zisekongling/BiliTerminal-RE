@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
 import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
 import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
@@ -78,6 +79,14 @@ class DownloadListActivity : RefreshListActivity() {
     private var manageDelete: TextView? = null
     private var unselectedColor = 0
 
+    /**
+     * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
+     *
+     * 本页 adapter 只建一次、之后整表换数据（见 [render] 那段注释），所以这里装一次就够，
+     * 钩子在建 adapter 时挂上。
+     */
+    private var dragSelect: DragSelectTouch? = null
+
     // 底栏视图
     private var bottomBar: LinearLayout? = null
     /** 圆屏弧形底栏的高度（px）；0 表示不用叠加层（方屏，或没拿到表盘尺寸）。 */
@@ -106,6 +115,8 @@ class DownloadListActivity : RefreshListActivity() {
         // 它崩在 GapWorker 的预取回调里，CustomLinearManager.onLayoutChildren 的 try/catch 兜不到。
         // 本页列表只有几行、又靠 notify 高频刷新，预取本来就没有收益，索性关掉这条路径。
         recyclerView.layoutManager?.isItemPrefetchEnabled = false
+
+        dragSelect = DragSelectTouch(recyclerView) { adapter }.also { it.attach() }
 
         setupSelectionBar()
 
@@ -376,6 +387,10 @@ class DownloadListActivity : RefreshListActivity() {
             adapter = DownloadAdapter(this, list).also {
                 it.selectedIds = selectedIds
                 it.selectionMode = selectionMode
+                // 多选态长按起手拖动连选（26.12.11）：起不来（占位行）就回落到原来的勾选；
+                // 滑过的行交给 toggleSelected，走与单击勾选同一条路径
+                it.onSelectionDragStart = { position -> dragSelect?.begin(position) == true }
+                it.onSelectionDragToggle = { position -> toggleSelected(position) }
                 it.setOnClickListener(object : OnItemClickListener {
                     override fun onItemClick(position: Int) {
                         // 多选态下点击 = 勾选/取消勾选，不再暂停/恢复任务
@@ -540,6 +555,8 @@ class DownloadListActivity : RefreshListActivity() {
         if (!selectionMode) return
         selectionMode = false
         selectedIds.clear()
+        // 拖动到一半退出多选：手势与自动滚动一起收掉
+        dragSelect?.cancel()
         adapter?.let {
             it.selectionMode = false
             it.notifyDataSetChanged()
@@ -769,6 +786,8 @@ class DownloadListActivity : RefreshListActivity() {
     }
 
     override fun onDestroy() {
+        dragSelect?.detach()
+        dragSelect = null
         if (timer != null)
             timer!!.cancel()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -30,6 +30,8 @@
     <!-- 收藏夹多选 → 批量下载 -->
     <string name="fav_port_download_entry">下载</string>
     <string name="fav_port_download_entry_count">下载(%1$d)</string>
+    <string name="fav_port_move_entry">移动</string>
+    <string name="fav_port_move_entry_count">移动(%1$d)</string>
     <string name="fav_port_download_title">批量下载</string>
     <string name="fav_port_download_confirm">开始下载</string>
     <string name="fav_port_download_message">将下载 %1$d 条视频（清晰度：%2$s）</string>
