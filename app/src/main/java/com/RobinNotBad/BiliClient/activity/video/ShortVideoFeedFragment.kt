@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
+import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoSourcePolicy
 
 /**
  * 短视频信息流（外壳横向 pager 的第 0 页）。
@@ -42,12 +43,20 @@ class ShortVideoFeedFragment : Fragment() {
     private lateinit var errorText: TextView
     private lateinit var audioManager: AudioManager
 
-    // 推荐流数据源：整个 Fragment 生命周期保持存活。「只看 TA」期间也不释放——
-    // 推荐列表与 StoryFeedPager 的 display_id / track_id / seenAids 原地保留，退出不重拉第一页。
-    private val recommendSource = RecommendFeedSource(VideoPreloadManager(preloadCount = 3))
+    // 原竖屏短视频流（设置里选「短视频流」时用）：整个 Fragment 生命周期保持存活。
+    private val storySource = RecommendFeedSource(VideoPreloadManager(preloadCount = 3))
 
-    // 当前生效的数据源：推荐 / 作者。翻页逻辑只认接口，换源 = 换实现 + 换 adapter。
-    private var feedSource: ShortVideoFeedSource = recommendSource
+    // 推荐页视频（控制台反馈 #344，默认）：与自己推荐页同源，跟随「推荐源」设置取数。
+    private val recommendPageSource = RecommendPageFeedSource()
+
+    // 默认数据源：按「短视频来源」设置二选一。两个源都建好、只有一个会拉数据，
+    // 因此「只看 TA」期间默认源照旧原地保留（列表与游标不丢），退出时不重拉第一页。
+    private val defaultSource: ShortVideoFeedSource =
+        if (ShortVideoSourcePolicy.configured() == ShortVideoSourcePolicy.Source.STORY) storySource
+        else recommendPageSource
+
+    // 当前生效的数据源：默认源 / 作者。翻页逻辑只认接口，换源 = 换实现 + 换 adapter。
+    private var feedSource: ShortVideoFeedSource = defaultSource
 
     // 进入「只看 TA」前记住的推荐流位置，退出时落到它的下一条
     private var authorSavedIndex = 0
@@ -104,7 +113,7 @@ class ShortVideoFeedFragment : Fragment() {
     }
 
     /** 当前是否处于「只看 TA」作者流。 */
-    fun isAuthorMode(): Boolean = feedSource !== recommendSource
+    fun isAuthorMode(): Boolean = feedSource !== defaultSource
 
     /**
      * 进入「只看 TA」：原地换数据源，不开新页面、不动 ViewPager2 结构。
@@ -139,15 +148,15 @@ class ShortVideoFeedFragment : Fragment() {
         if (!::viewPager.isInitialized || !isAdded) return
         if (!isAuthorMode()) return
         val old = feedSource
-        val target = ShortVideoAuthorPolicy.exitRestoreIndex(authorSavedIndex, recommendSource.getItemCount())
-        bindSource(recommendSource, target, 0L)
+        val target = ShortVideoAuthorPolicy.exitRestoreIndex(authorSavedIndex, defaultSource.getItemCount())
+        bindSource(defaultSource, target, 0L)
         old.release()
         MsgUtil.showMsg(getString(R.string.msg_sv_author_exit))
     }
 
     /**
      * 换数据源并重建 adapter（整列表替换必须换新 adapter，不能 notify 旧实例）。
-     * 推荐流期间 [recommendSource] 的列表与分页游标一直活着，这里只是重新挂上去。
+     * 「只看 TA」期间 [defaultSource] 的列表与分页游标一直活着，这里只是重新挂上去。
      */
     private fun bindSource(source: ShortVideoFeedSource, initialIndex: Int, initialSeekMs: Long) {
         pendingAdvanceAfterRelated = false
@@ -242,7 +251,7 @@ class ShortVideoFeedFragment : Fragment() {
 
         view.findViewById<TextView>(R.id.retryButton).setOnClickListener { loadFeed() }
 
-        attachSourceCallbacks(recommendSource)
+        attachSourceCallbacks(defaultSource)
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -322,8 +331,10 @@ class ShortVideoFeedFragment : Fragment() {
     }
 
     override fun onDestroy() {
-        recommendSource.release()
-        if (feedSource !== recommendSource) feedSource.release()
+        storySource.release()
+        recommendPageSource.release()
+        // 作者流是换源时临时建的，不属于上面两个默认源，单独释放
+        if (feedSource !== storySource && feedSource !== recommendPageSource) feedSource.release()
         super.onDestroy()
     }
 

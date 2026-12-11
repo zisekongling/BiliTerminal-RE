@@ -2754,6 +2754,17 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
 - **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
 
+### 7.113 短视频有「两个数据源」，换来源 = 换 `ShortVideoFeedSource` 实现，别改 Fragment 的翻页逻辑（26.12.11，反馈 #344）
+
+- **结构**：`activity/video/ShortVideoFeedFragment` 只认接口 `ShortVideoFeedSource`（`activity/video/ShortVideoFeedSource.kt`），三份实现：
+  - `RecommendFeedSource` —— 委托 `util/VideoPreloadManager`（内部 `StoryFeedPager`，走 `x/v2/feed/index/story`），即**原竖屏短视频流**；
+  - `RecommendPageFeedSource`（26.12.11 新增，**默认**）—— 首页推荐流（`RecommendApi` / `AppRecommendApi` / `RecommendMixer`，跟随「推荐源」设置），与推荐页同源，同样过 `RecommendFilter.withoutBlocked` / `withoutKeywords`；
+  - `AuthorFeedSource` —— 「只看 TA」作者投稿流，临时换源、退出时释放。
+- **选择点只有一处**：`util/shortvideo/ShortVideoSourcePolicy`（`SettingsKeys.SHORT_VIDEO_SOURCE`，`recommend_page` / `story`，默认 `recommend_page`）。Fragment 里 `defaultSource` 按它二选一，**两个源都建好但只有一个拉数据**，所以「只看 TA」期间默认源照旧原地保留、退出不重拉第一页。判「是不是作者流」必须用 `feedSource !== defaultSource`——**别再写死某个具体实现类**（`isAuthorMode()` 就这么判的）。
+- **到底语义两套**：`supportsRelated` 决定「播完最后一条」是拉相关推荐续接（`StoryFeedSource` 那套）还是直接 `loadMore()` 拉下一批（推荐页流，`isExhausted()` 恒 false，永不提示「到底了」）。右侧第 4 页「相关推荐」是 `ShortVideoDetailPageFragment` 按当前条 aid 独立取数（`VideoRcmdFragment`），**与数据源无关**，只受 `SettingsKeys.RELATED_ENABLE` 控制。
+- **写新来源时照抄 `RecommendPageFeedSource` 的四条硬约束**：① 追加数据 + `onItemsLoaded` + 预加载必须在**同一个主线程 turn** 里按序做（否则 ViewPager2 报 `Inconsistency detected`）；② 推荐接口不返回 `cid` / `owner.face`，取流前用 `VideoInfoApi.getVideoInfo(aid).cids` 补 cid（缓存进 `ConcurrentHashMap`），头像留空（新版 UI 判空不加载）；③ 一页可能被屏蔽规则整批滤空，要**接着往下翻**（`MAX_EMPTY_ATTEMPTS = 3`），回空会让列表停在最后一条；④ `Collections.newSetFromMap(ConcurrentHashMap())` 而不是 `newKeySet()`（API 24，见 §1 表）。
+- **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页语义与 `RecommendMixer` 的配比是两边共同的依据。
+
 ---
 
 ### 7.109 圆屏顶栏 / 底栏：贴边的控件只能靠「弦宽」限宽，wrap_content + 居中一定被弧线切（26.12.11）

@@ -413,6 +413,12 @@ object SettingsIndex {
             text(R.string.settingtext_settinggroupactivity_060),
             text(R.string.settingtext_settingsindex_033)
         ) { a -> openGroup(a, "lab", groupLab, text(R.string.settingtext_settinggroupactivity_060)) }
+        // 反馈 #344：短视频来源（默认「推荐页视频」）。放在索引里，搜索「短视频」「来源」都能直达。
+        list += Entry(
+            text(R.string.setting_short_video_source),
+            text(R.string.desc_short_video_source),
+            "短视频 来源 推荐 信息流 视频流"
+        ) { a -> openGroup(a, "lab", groupLab, text(R.string.setting_short_video_source)) }
         list += Entry(
             text(R.string.setting_power_save_mode),
             text(R.string.desc_power_save_mode),

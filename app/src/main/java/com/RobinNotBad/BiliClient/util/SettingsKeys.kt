@@ -672,6 +672,14 @@ object SettingsKeys {
      */
     const val SHORTVIDEO_SYSTEM_VOLUME = "shortvideo_system_volume"
     /**
+     * 短视频信息流的数据来源（控制台反馈 #344，默认推荐页视频）。
+     *
+     * 存的是 [com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoSourcePolicy] 的存档值
+     * （recommend_page / story），读取与默认值都收在那个纯函数对象里；
+     * 登记在这里只为「设置键集中一处」，别在业务类里另起同义键名。
+     */
+    const val SHORT_VIDEO_SOURCE = "short_video_source"
+    /**
      * 弹幕磁盘缓存上限（list_choose 存字符串，单位 MB）。
      *
      * 读写都在 util/DanmakuDiskCache，登记在这里只为「设置键集中一处」，

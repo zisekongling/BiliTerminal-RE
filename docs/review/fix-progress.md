@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 短视频来源改成「推荐页视频」，默认开启（控制台反馈 #344，L0 待填）**：
+  - **需求**：用户报「能把短视频改成自己的推荐页视频或是手机上的吗？一堆不感兴趣不太喜欢」，控制台回复「短视频改成自己的推荐页视频」。拍板四件事：设置里加「短视频来源」（推荐页视频 / 短视频流）；取数跟随现有「推荐源」（网页 / APP / 混合）；屏蔽作者与屏蔽词在短视频里同样生效；本轮不加「不感兴趣」入口。默认值＝推荐页视频（用户原话：「这个功能默认开启哦」）。
+  - **改法**：
+    - `util/shortvideo/ShortVideoSourcePolicy.kt`（新增）：唯一选择点。`decide(stored)` 只认 `"story"`，null / 空串 / 旧值 / 大小写不符 / 乱码一律 `RECOMMEND_PAGE`；`configured()` 读 `SettingsKeys.SHORT_VIDEO_SOURCE`（`"short_video_source"`）。
+    - `activity/video/RecommendPageFeedSource.kt`（新增，约 300 行）：`ShortVideoFeedSource` 的第三个实现。按「推荐源」取数——WEB 走 `RecommendApi.getRecommend(list, DEFAULT_FRESH_TYPE, page, PerformanceManager.getPageSize())`、APP 走 `AppRecommendApi.getRecommend(list, appCursor)`（失败退回网页源）、MIXED 两路都拉再 `RecommendMixer.mix`；`VideoCard → ShortVideoItem` 复用 `ShortVideoAuthorPolicy.itemFromCard(card, card.upMid, "")`；取完过 `RecommendFilter.withoutBlocked` + `withoutKeywords`（名单每次现读，改完即生效）。推荐流没有尽头，所以 `supportsRelated = false`、`isExhausted() = false`——播完最后一条 Fragment 走 `loadMore()` 续批，不弹「到底了」。整页被屏蔽规则滤空时最多连翻 3 页（`MAX_EMPTY_ATTEMPTS`）再放弃；`resolvePlayable` 与作者流同构（cid 缺失先 `VideoInfoApi.getVideoInfo` 补首 P，再 `ShortVideoFeedApi.fetchVideoUrl`，并把带 cid 的副本换回列表槽位）。
+    - `ShortVideoFeedFragment`：`recommendSource` 拆成 `storySource`（原 `RecommendFeedSource`）+ `recommendPageSource`，`defaultSource` 按设置二选一；`isAuthorMode()` / `exitAuthorMode()` 的判等对象改成 `defaultSource`；`onDestroy` 两个默认源都释放，作者流单独释放。**换默认源必须同时改这两处判等**（`feedSource !== defaultSource` 是「是否在作者流」的唯一依据）。
+    - 设置：`SettingGroupActivity.buildLabGroup` 在「推荐源」下加 `listChoose`「短视频来源」；`SettingsIndex` 加索引项（搜「短视频 / 来源 / 信息流」直达）；`strings.xml` 加 5 条文案。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/shortvideo/ShortVideoSourcePolicyTest.kt` 4 例（默认推荐页视频 / `story` 才回退 / 7 种脏值走默认 / 显示名与存档值一一对应且默认值在候选项里）。
+  - **L0**：`./gradlew.bat :app:assembleStandardDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 15s**（首轮编译在 `SettingGroupActivity` 报错：`@JvmField` 的 `storedValues` / `displayNameRes` 被当函数调用，改成字段访问后过）；最后一处改动（续批失败也上报）落盘后又增量复跑一次，**BUILD SUCCESSFUL in 32s**，单测全绿。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EK（EK1–EK6：默认就是推荐页视频、切回短视频流、屏蔽生效、播完不卡住、只看 TA 进出、设置索引搜得到）。
 - **26.12.11 去掉「没有社区标注的广告点」时的跳过广告提示（用户要求，L0 已验）**：
   - **改法**：`PlayerActivity` 删掉 `maybeHintNoSponsorSegment()`、它的调用点与 `sponsorNoSegmentHintedCid` 字段，`strings.xml` 删掉 `msg_player_no_skip_segment`——开了跳过广告、而这条视频的社区标注是空表时不再弹那句提示（提交 `a082362e`）。跳过逻辑本身与点「不准」的反悔提示不变。L0：双 flavor `assembleDebug` + 各 4810 例单测全绿。
 - **26.12.11 圆屏顶栏 / 底栏适配 A 方案：顶栏标题两行限宽 + 底栏弦内避让（用户报，L0 已验 + 模拟器几何已验）**：

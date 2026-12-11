@@ -76,6 +76,7 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
+import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoSourcePolicy
 import java.io.File
 
 /**
@@ -1405,6 +1406,16 @@ class SettingGroupActivity : RefreshListActivity() {
                 SharedPreferencesUtil.RECOMMEND_SOURCE_APP,
                 SharedPreferencesUtil.RECOMMEND_SOURCE_BOTH
             )
+        )
+        // 短视频来源（控制台反馈 #344）：默认「推荐页视频」，与自己首页推荐同源、跟随上面的「推荐源」；
+        // 想刷原来的竖屏信息流可以切回「短视频流」。下次进短视频页生效（源在 Fragment 创建时按设置选）。
+        listChoose(
+            getString(R.string.setting_short_video_source),
+            getString(R.string.desc_short_video_source),
+            ShortVideoSourcePolicy.KEY,
+            ShortVideoSourcePolicy.VALUE_RECOMMEND_PAGE,
+            ShortVideoSourcePolicy.displayNameRes.map { getString(it) },
+            ShortVideoSourcePolicy.storedValues
         )
         // X 式重排（26.11.21，对齐参考实现 rank.ts）：默认**关**，用户自己去开。
         // 关着时推荐页与以前完全一样（只多一层屏蔽过滤），开了才读历史画像重排。
