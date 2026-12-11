@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 两条「掉登录」反馈：#328 别把「没拿到数据」当掉登录 + #419 加续期硬期限（控制台反馈，L0 待填）**：
+  - **来路**：`rebili-console` 待处理反馈里的两条 bug。#328（三星 freshbs / 26.11.23 / sdk 36）用户原话「未退出登陆却显示退出登陆并无法正常查看关注，但还可以查看收藏并观看720p视频」，两张截图里卡片写着「加载失败 / 登录可能已失效」；#419（OPPO OWW242 / 26.12.01 / sdk 30）用户原话「我登录了五天就弹回重新登录了，要像隔壁腕上哗哩一样登录之后不断登」。
+  - **根因 A（#328）**：`api/UserInfoApi.java:167-172` 在 `code==0` 却没给 `data` 时返回 `mid=0` 的占位对象、**不抛异常**（注释自己写的是「属于接口异常」）；而 `activity/user/MySpaceActivity.kt:190-201` 见 `mid<=0` 就调 `renderUserInfoFailure(null)`，`util/MySpaceLoadErrorText.kt` 又把 `null` 归成 `NO_DATA` → 卡片写「登录可能已失效」、点一下跳登录页。用户其实还登录着（收藏、720P 全正常），这就是 #328 的现场：两处口径自相矛盾，把「这一次没拿到账号数据」断言成了「凭证失效」。
+  - **根因 B（#419）**：Web 凭据的有效期由服务端 `Set-Cookie` 决定，客户端**不解析也不记录**（`util/CookieMerge.kt:106-116` 只拦「删除 / 清空」，`expires` 只用于判删），所以拿不到「这份 SESSDATA 哪天到期」。而 `util/CookieRefreshScheduler.kt` 只在 `passport…/cookie/info` 回 `refresh==true` 时才真刷新——服务端一旦把有效期压到 5 天（开发者原话「刷新 cookie 时如果有参数错误，凭据就会直接掉到 5 天过期，正常 100 天」），等 refresh 标记亮起来可能已经过期了。
+  - **改法 A**：`MySpaceLoadErrorText.reasonOf(null)` 改判 `Reason.REJECTED`（文案「请求被拒绝，稍后再试」、点击＝重试）；**只有服务端明确 `-101`（`BiliApiException`）才算 `NO_DATA` 跳登录页**。同时更新类头注释与 `Reason.NO_DATA` 的语义说明。
+  - **改法 B**：新增纯策略 `CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS = 24h` 与 `shouldForceRefresh(nowWallMs, lastOkWallMs)`（没有记录 / 时钟回拨都不强制）；新增 SP 键 `SharedPreferencesUtil.cookie_refresh_last_ok`（`cookie_refresh_last_ok_ms`）。`CookieRefreshScheduler`：`tick()` 里首次（或刚换号）以当前时刻起算；`refreshNow()` 开头算出 `forceByDeadline`，APP 链 `force = 见过 -101 || 过硬期限`，web 链在 `refresh==false` 且已过期限时打印一行日志并强制走一轮；两链的 `OK` 各自推后硬期限——**APP 链只在 `force` 时记**（`force=false` 的 `OK` 可能只是「还没到续期时间」、什么都没做，记一笔等于白推后一天）；`onAccountChanged()` 把它清 0，期限按账号算。
+  - **不改的地方**：不放宽 `CookieRefreshPolicy.checkIssuedSession` 那套「响应必须真的给了新 SESSDATA 才 confirm」的落盘判据（那是 26.11.22 返工的成果，动它才是真掉登录）；不改 `MySpaceActivity` 的 `mid==0` 未登录分支；不改 `LoginStatePolicy`（`nav` 的 `code==0 && !isLogin` 是服务端明确表态，仍算失效）。**也没有去猜「刷新参数到底哪个错了」**——那属于对官方接口的实测结论，按公开仓红线不写进这里。
+  - **单测**：`CookieRefreshPolicyTest` 新增 5 例（无记录不强制 / 未到 24h 不强制 / 到点与放置很久都强制 / 系统时间回拨不强制 / 硬期限必须短于 5 天且不短于 12 小时）；`MySpaceLoadErrorTextTest` 改 2 例（`e==null` 归 `REJECTED`、点击走 `RETRY`）。
+  - **L0**：已验——`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 1s**（419 个测试套件 / **4442 例 / 0 失败 / 0 错误**，两个 flavor 的 8 个 APK 全部产出）。本机首次编译，环境坑见下。**环境备注**（与本次改动无关，换机器会再遇到）：① 本机没有 `JAVA_HOME`、`npx`、PATH 里的 `git`，且只装了 JDK 25 / 27（Gradle 8.14.5 + AGP 8.5.2 要 17），最终用从华为镜像下的 OpenJDK 17.0.2；② JDK 17 的 cacerts 不认 gradle 下载站（Let's Encrypt `YR2` 链），用 Windows 根证书导出成 PKCS12 当 trustStore；③ Gradle 发行包（138 MB）走境外源只有几 KB/s，换腾讯镜像 14 秒；④ Maven 依赖走阿里云镜像的临时 init 脚本（`RepositoriesMode.PREFER_SETTINGS`，只能加在 settings 层）；⑤ 子进程写不进 `C:\Users\Administrator`（`.gradle\native`、`.android\debug.keystore.lock`、Kotlin 的 Temp 都报 AccessDenied），把 `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TMP` 全部指到工作区的 `outputs/` 才通。这些临时件都在已 gitignore 的 `outputs/`，未进仓库。
+  - **未验证（L2，交人工）**：① 未登录 / 凭据异常时进「我的」，卡片应是「加载失败，点我重试」+「请求被拒绝，稍后再试」，点卡片只重发请求、**不再跳登录页**；真掉登录（服务端 -101）仍要能跳登录页。② 登录后放置 24 小时以上，日志里应出现「距上次成功刷新已超过 24 小时，服务端没说该刷也强制刷一次」（需真机常驻进程，无法用单测覆盖）。
+
 - **26.12.11 短视频来源改成「推荐页视频」，默认开启（控制台反馈 #344，L0 待填）**：
   - **需求**：用户报「能把短视频改成自己的推荐页视频或是手机上的吗？一堆不感兴趣不太喜欢」，控制台回复「短视频改成自己的推荐页视频」。拍板四件事：设置里加「短视频来源」（推荐页视频 / 短视频流）；取数跟随现有「推荐源」（网页 / APP / 混合）；屏蔽作者与屏蔽词在短视频里同样生效；本轮不加「不感兴趣」入口。默认值＝推荐页视频（用户原话：「这个功能默认开启哦」）。
   - **改法**：
