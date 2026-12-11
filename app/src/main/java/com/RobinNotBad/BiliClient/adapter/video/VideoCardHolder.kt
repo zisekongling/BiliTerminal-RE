@@ -65,6 +65,14 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
      */
     private val moreButton: ImageView?
 
+    /**
+     * 卡片上的「已看 N 集」（反馈 #516）。
+     *
+     * 可空：只有四份视频卡片布局带这个控件，动态里的内嵌卡片等没有——拿不到就整块跳过，
+     * 理由同 [durationText]。
+     */
+    private val watchedText: TextView?
+
     private var lastCoverUrl: String? = null
     private var boundVideoCard: VideoCard? = null
     private var boundContext: Context? = null
@@ -75,6 +83,7 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
         viewCount = itemView.findViewById(R.id.text_viewcount)
         cover = itemView.findViewById(R.id.img_cover)
         durationText = itemView.findViewById(R.id.text_duration)
+        watchedText = itemView.findViewById(R.id.text_watched)
         moreButton = itemView.findViewById(R.id.btn_more)
         // 着色在这里做、不写进布局的 android:tint：本机 minSdk 19，那条属性是 API 21 才有的，
         // 低版本上会被静默忽略，深色主题下三点直接看不见（同 ShortVideoNewUi 的兜底）。
@@ -162,6 +171,11 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
                                     if (card.progress > 0) data.progress = card.progress * 1000
                                     val intent = Intent(ctx, JumpToPlayerActivity::class.java)
                                     intent.putExtra("data", data)
+                                    // 反馈 #516：历史里点番剧照旧直接播放，退出播放器后落到该番剧的详情页。
+                                    // media_id 就在同一趟季详情响应里（EpisodeResult.mediaId），不用再反查一次；
+                                    // 没取到时 JumpToPlayerActivity 会按判据放弃跳转，不会跳到空白页。
+                                    intent.putExtra(JumpToPlayerActivity.EXTRA_OPEN_BANGUMI_DETAIL, true)
+                                    intent.putExtra(JumpToPlayerActivity.EXTRA_BANGUMI_MEDIA_ID, result.mediaId)
                                     ctx.startActivity(intent)
                                 } catch (e: Exception) {
                                     // 反查失败（网络异常/接口变更）时退回老口径：先反查 media_id 进详情页
@@ -267,6 +281,19 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
                 badge.text = DurationText.format(seconds)
             } else {
                 badge.visibility = View.GONE
+            }
+        }
+
+        // 「已看 N 集」（反馈 #516）：只有追番列表的卡片带这个值，0（接口没给 / 不是数字）就整行隐藏。
+        // holder 会被复用，显示与隐藏两支都要显式设置，理由同上面的 upName。
+        val watched = watchedText
+        if (watched != null) {
+            val count = videoCard.watchedCount
+            if (count > 0) {
+                watched.visibility = View.VISIBLE
+                watched.text = context.getString(R.string.text_bangumi_watched_count, count)
+            } else {
+                watched.visibility = View.GONE
             }
         }
 

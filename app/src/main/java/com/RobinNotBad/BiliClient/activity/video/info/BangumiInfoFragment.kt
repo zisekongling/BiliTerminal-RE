@@ -27,11 +27,13 @@ import com.RobinNotBad.BiliClient.activity.video.JumpToPlayerActivity
 import com.RobinNotBad.BiliClient.adapter.video.EpisodeCardAdapter
 import com.RobinNotBad.BiliClient.adapter.video.SeasonTabAdapter
 import com.RobinNotBad.BiliClient.api.BangumiApi
+import com.RobinNotBad.BiliClient.api.HistoryApi
 import com.RobinNotBad.BiliClient.model.Bangumi
 import com.RobinNotBad.BiliClient.model.RepostCard
 import com.RobinNotBad.BiliClient.player.SilentPlayEntry
 import com.RobinNotBad.BiliClient.service.download.BangumiCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.BangumiLastWatched
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.ForwardTargets
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -44,6 +46,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
 import com.bumptech.glide.load.engine.DiskCacheStrategy
+import org.json.JSONObject
 
 class BangumiInfoFragment : Fragment() {
     private var mediaId: Long = 0
@@ -53,6 +56,19 @@ class BangumiInfoFragment : Fragment() {
 
     /** 上面那一集的续播进度，单位秒（跟历史接口、VideoCard.progress 一致）；0 表示没有 */
     private var targetProgressSec: Int = 0
+
+    /**
+     * 自动定位（反馈 #516）的世代号：首屏发起一次，切季会让它作废。
+     * 与 followFetchToken 分开记——用户点追番按钮不该把在途的定位结果一起作废。
+     */
+    private var autoLocateToken = 0
+
+    /** 自动定位结果回来之前，用户是否已经手动点过集；点过就保留用户的选择，不抢 */
+    private var userPickedEpisode = false
+
+    /** 状态行里「上次看到 第 N 话」的 N；空串表示不显示（切季会清掉） */
+    private var lastWatchedLabel = ""
+
     private var selectedSection = 0
     private var selectedEpisode = 0
     private var dialog: Dialog? = null
@@ -391,8 +407,9 @@ class BangumiInfoFragment : Fragment() {
         val indexShow = rootView!!.findViewById<TextView>(R.id.indexShow)
         indexShow.text = bangumi!!.info.indexShow
 
-        // 追番按钮要在"有没有剧集"的分支之前接线：还没开播的番（敬请期待）恰恰是最需要点追番的时候
-        setupFollowButton()
+        // 追番按钮要在"有没有剧集"的分支之前接线：还没开播的番（敬请期待）恰恰是最需要点追番的时候。
+        // 首屏这一趟顺带取「上次观看的那一集」（同一个接口的同一份响应），调用方没指定 epid 时才自动定位
+        setupFollowButton(autoLocate = true)
 
         // 首屏这一季就是 info 里那一季；把它的数据放进缓存，切走再切回时无需重新请求
         currentSeasonId = bangumi!!.info.season_id
@@ -431,8 +448,11 @@ class BangumiInfoFragment : Fragment() {
         selectedEpisode = 0
         // 从历史列表进来时带着上次观看的 epid：定位到就直接选中那一集；
         // 定位失败（换季/下架/数据异常）保持第 1 集，不崩也不白屏
-        if (locateEpisodeByEpid(targetEpid) && (selectedSection != firstSection || selectedEpisode != 0)) {
-            MsgUtil.showMsg(UiText.fmt(UiText.of("已定位到上次观看的「%1\$s」"), currentEpisode()?.title ?: ""))
+        if (locateEpisodeByEpid(targetEpid)) {
+            rememberLastWatched("")
+            if (selectedSection != firstSection || selectedEpisode != 0) {
+                MsgUtil.showMsg(UiText.fmt(UiText.of("已定位到上次观看的「%1\$s」"), currentEpisode()?.title ?: ""))
+            }
         }
 
         setupSeasonTabs()
@@ -442,6 +462,8 @@ class BangumiInfoFragment : Fragment() {
         val adapter = EpisodeCardAdapter()
 
         adapter.setOnItemClickListener { index ->
+            // 用户明确点了集：首屏那次自动定位的结果再回来也不能抢（反馈 #516）
+            userPickedEpisode = true
             selectedEpisode = index
             refreshReplies()
         }
@@ -614,6 +636,11 @@ class BangumiInfoFragment : Fragment() {
     private fun applySeason(tabIndex: Int, tab: Bangumi.Season, meta: BangumiApi.SeasonMeta) {
         seasonSelection[currentSeasonId] = intArrayOf(selectedSection, selectedEpisode)
 
+        // 「上次看到 第 N 话」只属于定位到的那一季：切走后状态行不再带它，切回来也不恢复。
+        // 首屏那次自动定位的结果如果在途，说的是上一季，一并作废。
+        lastWatchedLabel = ""
+        autoLocateToken++
+
         currentSeasonId = tab.season_id
         currentSeasonType = if (meta.seasonType != 0) meta.seasonType else (bangumi?.info?.type ?: 0)
         tab.seasonType = currentSeasonType
@@ -662,9 +689,12 @@ class BangumiInfoFragment : Fragment() {
      * 缓存（{@code bangumi_follow_<season_id>}）只是为了让按钮别闪一下"追番"，
      * 真相以 {@code pgc/view/web/season/user/status} 为准；查询失败时保持缓存值不动。
      * 未登录不查询也不发请求（接口会返回 -101），直接提示。
+     *
+     * @param autoLocate 首屏进来时为 true：同一趟响应里的 result.progress 顺手用来定位
+     *                   「上次观看的那一集」（反馈 #516）。切季时不传——切季只管追番状态。
      */
     @SuppressLint("SetTextI18n")
-    private fun setupFollowButton() {
+    private fun setupFollowButton(autoLocate: Boolean = false) {
         val button = followButton ?: return
         // 必须用当前展示的季：首屏调用时 currentSeasonId 还没赋值（:0），此时退回 info 上的主季；
         // 切季后 currentSeasonId 已是目标季，继续用 info 会拿主季的状态去点亮别的季的按钮
@@ -723,19 +753,103 @@ class BangumiInfoFragment : Fragment() {
         if (!loggedIn) return
 
         val token = ++followFetchToken
+        val locateToken = if (autoLocate) ++autoLocateToken else 0
         CenterThreadPool.run {
             try {
-                val remote = BangumiApi.getFollowStatus(seasonId)
+                // 追番状态与「上次看到哪一集」是同一个接口的同一份响应，合成一趟请求
+                val status = BangumiApi.getUserStatus(seasonId)
+                val remote = status != null && status.optInt("follow", 0) == 1
                 CenterThreadPool.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
                     // 期间切过季、或用户点过按钮：这份响应说的是旧季/旧状态，丢弃
-                    if (token != followFetchToken || !isAdded) return@runOnUiThread
-                    applyFollowed(remote)
-                    SharedPreferencesUtil.putBoolean(BangumiApi.FOLLOW_KEY_PREFIX + seasonId, remote)
+                    if (token == followFetchToken) {
+                        applyFollowed(remote)
+                        SharedPreferencesUtil.putBoolean(BangumiApi.FOLLOW_KEY_PREFIX + seasonId, remote)
+                    }
+                    if (autoLocate && locateToken == autoLocateToken) {
+                        try {
+                            applyLastWatched(status, seasonId, locateToken)
+                        } catch (ignored: Exception) {
+                            // 自动定位只是锦上添花：任何意外都保持默认选集，不能把详情页带崩（反馈 #516）
+                        }
+                    }
                 }
             } catch (ignored: Exception) {
-                // 拉取失败就保持缓存值，不要把一个未知状态写成"未追番"
+                // 拉取失败就保持缓存值，不要把一个未知状态写成"未追番"；自动定位同样静默放弃
             }
         }
+    }
+
+    /**
+     * 把「上次观看的那一集」落到界面上（主线程，反馈 #516）。
+     *
+     * 首选 user/status 的 result.progress.last_ep_id；接口正常返回但没有进度（没追番 / 字段缺失）时，
+     * 再到后台翻观看记录找本季最近看过的那一集。任何一步失败都静默保持默认：不崩、不白屏、不弹错。
+     */
+    private fun applyLastWatched(status: JSONObject?, seasonId: Long, locateToken: Int) {
+        // 调用方已指定 epid（历史来路）时行为完全不变；用户已经手动点过集就不抢
+        if (!BangumiLastWatched.shouldApply(targetEpid, userPickedEpisode, located = true)) return
+        val record = BangumiLastWatched.parse(status)
+        if (record != null) {
+            locateAndShow(record, seasonId)
+            return
+        }
+        if (status == null) return // 接口本身报错：再翻观看记录只会再失败一次
+
+        // 兜底只认本季的剧集，避免把别的番 / 别的季的观看记录当成这一季的进度。
+        // 下标与分区列表都只在主线程读，收集完再交给后台。
+        val epIds = HashSet<Long>()
+        for (section in sections) {
+            section.episodeList?.forEach { epIds.add(it.id) }
+        }
+        if (epIds.isEmpty()) return
+        CenterThreadPool.run {
+            val epid = HistoryApi.findLastWatchedEpid(epIds)
+            CenterThreadPool.runOnUiThread {
+                if (!isAdded || locateToken != autoLocateToken) return@runOnUiThread
+                if (epid > 0L) {
+                    try {
+                        locateAndShow(BangumiLastWatched.Record(epid, ""), seasonId)
+                    } catch (ignored: Exception) {
+                        // 同上：兜底路径的意外也静默吞掉，保持默认选集
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 定位到 record 那一集并同步界面（主线程）。
+     *
+     * 换季 / 下架 / 数据异常导致找不到那一集时静默保持默认；定位到的就是默认的第 1 集时也不动界面，
+     * 只把「上次看到 第 N 话」记进状态行。
+     */
+    private fun locateAndShow(record: BangumiLastWatched.Record, seasonId: Long) {
+        if (seasonId != currentSeasonId) return
+        if (!BangumiLastWatched.shouldApply(targetEpid, userPickedEpisode, located = true)) return
+        if (!locateEpisodeByEpid(record.epid)) return
+        val defaultSection = firstSectionWithEpisodes()
+        val episode = currentEpisode()
+        rememberLastWatched(record.index)
+        if (selectedSection != defaultSection || selectedEpisode != 0) {
+            // setData 会把高亮重置到第 0 项，定位成功时要把列表数据、高亮和滚动位置一起挪到目标集
+            val adapter = episodeRecyclerView?.adapter as? EpisodeCardAdapter
+            adapter?.setData(sections[selectedSection].episodeList)
+            adapter?.selectedItemIndex = selectedEpisode
+            episodeRecyclerView?.scrollToPosition(selectedEpisode)
+            MsgUtil.showMsg(UiText.fmt(UiText.of("已定位到上次观看的「%1\$s」"), episode?.title ?: ""))
+            // 评论区跟着当前选中的集走，不同步的话高亮在第 5 集、评论还是第 1 集的
+            refreshReplies()
+        }
+        updateEpisodeStatusText()
+    }
+
+    /**
+     * 记下「上次看到」的那一集标签：属于当前季；优先用那一集自己的标题，标题为空才退回接口给的集号文案。
+     * 标签是纯集号还是带字的标题，由 [BangumiLastWatched.statusStyle] 决定状态行用哪种文案。
+     */
+    private fun rememberLastWatched(recordIndex: String) {
+        lastWatchedLabel = BangumiLastWatched.indexLabel(currentEpisode()?.title, recordIndex)
     }
 
     /** 当前季的分区列表里第一个真正含有剧集的分区下标；全都为空（或没有分区）时返回 -1。 */
@@ -799,8 +913,17 @@ class BangumiInfoFragment : Fragment() {
         val mainEpCount = mainSection?.episodeList?.size ?: 0
 
         val status = episodeStatusText(seasonDesc, infoDesc, isFinish, mainEpCount)
-        episodeChoose?.text =
-            if (status == STATUS_TEXT_FALLBACK) STATUS_TEXT_FALLBACK else UiText.fmt("选集 · %1\$s", status)
+        val base = if (status == STATUS_TEXT_FALLBACK) STATUS_TEXT_FALLBACK else UiText.fmt("选集 · %1\$s", status)
+        // 「上次看到」说的是上次看到哪一集，不是当前选中的那一集：用户手动点别的集时它不变；
+        // 切到别的季、那一季没有定位记录时就不显示（applySeason 会把它清掉）。
+        // 文案分两种（用户拍板）：纯集号套「第…话」；标签里带别的字（如「第5话」「PV」）就直接显示标签
+        episodeChoose?.text = when (BangumiLastWatched.statusStyle(lastWatchedLabel)) {
+            BangumiLastWatched.LastWatchedStyle.NONE -> base
+            BangumiLastWatched.LastWatchedStyle.INDEX ->
+                base + " · " + getString(R.string.text_bangumi_last_watched, lastWatchedLabel)
+            BangumiLastWatched.LastWatchedStyle.TITLED ->
+                base + " · " + getString(R.string.text_bangumi_last_watched_titled, lastWatchedLabel)
+        }
     }
 
     /**
@@ -814,6 +937,8 @@ class BangumiInfoFragment : Fragment() {
         val episodes = sections[sectionIndex].episodeList ?: return
         if (episodes.isEmpty()) return
 
+        // 用户明确选了集：首屏那次自动定位的结果再回来也不能抢（反馈 #516）
+        userPickedEpisode = true
         selectedSection = sectionIndex
         selectedEpisode = episodeIndex.coerceIn(0, episodes.size - 1)
 

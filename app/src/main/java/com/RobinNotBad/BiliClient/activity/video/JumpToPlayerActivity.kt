@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.DownloadActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.api.HistoryApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.model.PlayerData
@@ -19,6 +20,7 @@ import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.AccountStateStore
+import com.RobinNotBad.BiliClient.util.BangumiExitJump
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -57,6 +59,7 @@ class JumpToPlayerActivity : BaseActivity() {
         val reportedByPlayer = isOk && resultIntent!!.getBooleanExtra("progressReported", false)
         finish()
         if (!reportedByPlayer) reportProgressAsync(data, progress, finalCid)
+        openBangumiDetailAfterPlay(data, progress)
     }
 
     /**
@@ -86,6 +89,29 @@ class JumpToPlayerActivity : BaseActivity() {
                 MsgUtil.err(UiText.of("进度上报："), e)
             }
         }
+    }
+
+    /**
+     * 历史卡片点番剧：照旧直接播放，退出播放器后跳到该番剧的详情页（反馈 #516）。
+     *
+     * 只有那一条来路会带 [EXTRA_OPEN_BANGUMI_DETAIL]；详情页里点播放不带，退出照旧回详情页。
+     * 本页此时已经 finish，详情页直接压在历史页上面，按返回键回到历史页。
+     * 放在兜底上报之后调用，不影响 [reportProgressAsync]。
+     */
+    private fun openBangumiDetailAfterPlay(data: PlayerData?, progressMs: Int) {
+        if (data == null) return
+        val mediaId = intent.getLongExtra(EXTRA_BANGUMI_MEDIA_ID, 0L)
+        if (!BangumiExitJump.shouldOpenDetail(
+                intent.getBooleanExtra(EXTRA_OPEN_BANGUMI_DETAIL, false), data.epid, mediaId
+            )
+        ) return
+        val detail = Intent(this, VideoInfoActivity::class.java)
+        detail.putExtra("aid", mediaId)
+        detail.putExtra("type", "media")
+        detail.putExtra("epid", data.epid)
+        // 键名带 _sec 后缀，理由同 VideoCardHolder：播放器读的 "progress" 单位是毫秒，别混
+        detail.putExtra("progress_sec", progressMs / 1000)
+        startActivity(detail)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -210,5 +236,9 @@ class JumpToPlayerActivity : BaseActivity() {
     companion object {
         /** 本地会话续播进度（毫秒）：只有「继续播放」入口会带，见 PlayerApi.buildResumeIntent。 */
         const val EXTRA_RESUME_PROGRESS_MS = "resume_progress_ms"
+        /** 历史卡片的番剧起播时带：退出播放器后跳到该番剧的详情页（反馈 #516）。 */
+        const val EXTRA_OPEN_BANGUMI_DETAIL = "open_bangumi_detail"
+        /** 上面那条来路要跳的详情页入口（番剧 media_id）。 */
+        const val EXTRA_BANGUMI_MEDIA_ID = "bangumi_media_id"
     }
 }

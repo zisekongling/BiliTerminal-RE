@@ -146,6 +146,9 @@ open class BangumiActivity : InstanceActivity() {
     private var followingNotLogin = false
     private var followingGeneration = 0
 
+    /** 回到本页时的静默重拉是否在途（反馈 #516）；在途时不再叠一次 */
+    private var followingSilentRefreshing = false
+
     // ===== 索引 =====
     private val indexList = ArrayList<VideoCard>()
     private var indexAdapter: VideoCardAdapter? = null
@@ -265,6 +268,8 @@ open class BangumiActivity : InstanceActivity() {
             loaded[TAB_FOLLOWING] = false
             if (currentTab == TAB_FOLLOWING) loadFollowing(true)
         }
+        // 从详情页 / 播放器看完一集再回来，账号上的「已看 N 集」已经变了，列表要跟上（反馈 #516）
+        refreshFollowingSilently()
     }
 
     /**
@@ -556,6 +561,54 @@ open class BangumiActivity : InstanceActivity() {
                     followingAdapter?.notifyDataSetChanged()
                 }
                 renderEmpty()
+            }
+        }
+    }
+
+    /**
+     * 回到本页时静默重拉追番列表（反馈 #516）。
+     *
+     * 从详情页 / 播放器看完一集再返回，账号上的「已看 N 集」已经变了，列表要跟上；
+     * 但不能打断用户：不转圈、不清空旧列表、失败就当没发生（保留旧列表）。
+     * 只重拉已经加载过的那几页，下拉刷新与加载更多的既有逻辑一概不动。
+     */
+    @SuppressLint("NotifyDataSetChanged")
+    private fun refreshFollowingSilently() {
+        if (isFinishing || followingSilentRefreshing) return
+        if (!loaded[TAB_FOLLOWING] || followingLoading || followingNotLogin) return
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) == 0L) return
+        val pages = followingPage - 1
+        if (pages <= 0) return
+
+        followingSilentRefreshing = true
+        val generation = followingGeneration
+        CenterThreadPool.run {
+            var cards: List<VideoCard>? = null
+            var atEnd = false
+            try {
+                val list = ArrayList<VideoCard>()
+                for (page in 1..pages) {
+                    if (BangumiApi.getFollowingList(page, list) == 1) {
+                        atEnd = true
+                        break
+                    }
+                }
+                cards = list
+            } catch (ignored: Exception) {
+                // 静默：拉不到就保留旧列表，不提示
+            }
+            runOnUiThread {
+                followingSilentRefreshing = false
+                // 期间用户下拉刷新 / 触底续拉过（代际前进，或正在加载）：那份结果更新，直接丢弃这里的结果
+                if (isFinishing || generation != followingGeneration || followingLoading) return@runOnUiThread
+                val items = cards ?: return@runOnUiThread
+                followingList.clear()
+                followingList.addAll(items)
+                // 页数没变，followingPage 不动；到底状态按这次重拉的结果校正
+                followingEnd = atEnd || items.isEmpty()
+                followingError = false
+                followingAdapter?.notifyDataSetChanged()
+                if (currentTab == TAB_FOLLOWING) renderEmpty()
             }
         }
     }

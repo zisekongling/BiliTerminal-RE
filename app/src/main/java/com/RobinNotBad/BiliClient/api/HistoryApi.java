@@ -385,14 +385,18 @@ public class HistoryApi {
         long match(JSONArray list);
     }
 
+    private static long locateProgressMs(long aid, HistoryPageMatcher matcher) {
+        if (aid == 0) return 0;
+        return locateInHistory(matcher);
+    }
+
     /**
      * 翻观看记录页，找到第一条命中 matcher 的记录为止。
      *
-     * <p>翻页规则（游标不前进就停、最多 LOCATE_MAX_PAGES 页、异常退化为 0）各调用方共用，
+     * <p>翻页规则（未登录不发请求、游标不前进就停、最多 LOCATE_MAX_PAGES 页、异常退化为 0）各调用方共用，
      * 差别只在"怎么算命中"，所以把匹配规则抽成参数而不是复制一份循环。
      */
-    private static long locateProgressMs(long aid, HistoryPageMatcher matcher) {
-        if (aid == 0) return 0;
+    private static long locateInHistory(HistoryPageMatcher matcher) {
         //未登录时没有观看记录，直接跳过，避免发无谓请求
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0) return 0;
 
@@ -408,8 +412,8 @@ public class HistoryApi {
                 JSONArray list = data.optJSONArray("list");
                 if (list == null) break;
 
-                long progress = matcher.match(list);
-                if (progress > 0) return progress;
+                long hit = matcher.match(list);
+                if (hit > 0) return hit;
 
                 JSONObject cursor = data.optJSONObject("cursor");
                 if (list.length() == 0 || cursor == null) break;
@@ -450,6 +454,39 @@ public class HistoryApi {
             //progress 单位是秒；0/-1 都没有可续播的位置
             int progress = item.optInt("progress", 0);
             if (progress > 0) return progress * 1000L;
+        }
+        return 0;
+    }
+
+    /**
+     * 从观看记录里找「本季剧集里最近看过的那一集」的 epid（番剧详情页自动定位的兜底来源）。
+     *
+     * <p>为什么要有兜底：pgc/view/web/season/user/status 的 result.progress 只在该季有观看进度时下发，
+     * 缺字段时详情页无从得知上次看到哪一集；而观看记录按游标就能翻，登录过就能按 epid 反查。
+     *
+     * @param epIds 本季全部剧集的 epid；为空直接返回 0（不发请求）
+     * @return 最近一条命中记录的 epid；未登录、没有命中记录时返回 0
+     */
+    public static long findLastWatchedEpid(Set<Long> epIds) {
+        if (epIds == null || epIds.isEmpty()) return 0;
+        return locateInHistory(list -> parseLastWatchedEpid(list, epIds));
+    }
+
+    /**
+     * 纯解析：在一页观看记录里找第一条 {@code history.epid} 属于 epIds 的记录，返回它的 epid（没有则 0）。
+     *
+     * <p>接口从当前时间往回翻（view_at 默认为 0 即当前时间），所以第一条命中的就是最近的。
+     * 抽成纯函数是为了能被 JVM 单测覆盖——"只认本季的集"正是防串番的那道闸门。
+     */
+    public static long parseLastWatchedEpid(JSONArray list, Set<Long> epIds) {
+        if (list == null || epIds == null || epIds.isEmpty()) return 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject history = item.optJSONObject("history");
+            if (history == null) continue;
+            long epid = history.optLong("epid", 0);
+            if (epid > 0 && epIds.contains(epid)) return epid;
         }
         return 0;
     }

@@ -50,6 +50,8 @@ public class BangumiApi {
             card.title = bangumi.getString("title");
             card.cover = bangumi.getString("cover");
             card.view = StringUtil.toWan(bangumi.getJSONObject("stat").optInt("view"));
+            // 「已看 N 集」用接口给的 progress（字符串）；空串 / 非数字就不显示这一行
+            card.watchedCount = parseWatchedCount(bangumi.optString("progress", ""));
 
             cardList.add(card);
         }
@@ -128,8 +130,32 @@ public class BangumiApi {
      * @return true 表示已追番
      */
     public static boolean getFollowStatus(long seasonId) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/pgc/view/web/season/user/status?season_id=" + seasonId;
-        return parseFollowStatus(NetWorkUtil.getJson(url));
+        return parseFollowStatus(NetWorkUtil.getJson(userStatusUrl(seasonId)));
+    }
+
+    /**
+     * 查询某一季的用户状态：同一趟响应里既有追番状态（{@code result.follow}），也有观看进度
+     * （{@code result.progress.last_ep_id}）。
+     *
+     * <p>详情页的追番按钮与「上次看到哪一集」的自动定位共用这一趟请求——本来就是同一个接口，
+     * 各发一遍只是把同一份流量翻倍。
+     *
+     * @return 响应的 result 对象；接口报错或没有 result 时返回 null（调用方按"未知"处理，不弹错）
+     */
+    public static JSONObject getUserStatus(long seasonId) throws IOException, JSONException {
+        return parseUserStatus(NetWorkUtil.getJson(userStatusUrl(seasonId)));
+    }
+
+    private static String userStatusUrl(long seasonId) {
+        return "https://api.bilibili.com/pgc/view/web/season/user/status?season_id=" + seasonId;
+    }
+
+    /**
+     * 纯解析：user/status 响应 → result；code 非 0 或没有 result 时返回 null（抽出来给 JVM 单测覆盖）。
+     */
+    public static JSONObject parseUserStatus(JSONObject all) {
+        if (all == null || all.optInt("code", -1) != 0) return null;
+        return all.optJSONObject("result");
     }
 
     /**
@@ -137,9 +163,26 @@ public class BangumiApi {
      * 错误码一律按"未追番"处理：调用方只用它校正按钮显示，失败时保持原状更安全。
      */
     public static boolean parseFollowStatus(JSONObject all) {
-        if (all == null || all.optInt("code", -1) != 0) return false;
-        JSONObject result = all.optJSONObject("result");
+        JSONObject result = parseUserStatus(all);
         return result != null && result.optInt("follow", 0) == 1;
+    }
+
+    /**
+     * 纯解析：追番列表的 progress 字段（字符串）→ 已看集数。
+     *
+     * <p>接口给什么就显示什么，不自己拼文案；这里只接受纯数字：空串、缺字段、
+     * 「已看至第12话」这类非数字一律返回 0，卡片就不显示这一行。
+     */
+    public static int parseWatchedCount(String progress) {
+        if (progress == null) return 0;
+        String trimmed = progress.trim();
+        if (trimmed.isEmpty() || !trimmed.matches("\\d+")) return 0;
+        try {
+            return Integer.parseInt(trimmed);
+        } catch (NumberFormatException e) {
+            // 一串超出 int 范围的数字不可能是集数，当作没有
+            return 0;
+        }
     }
 
     /**
@@ -400,6 +443,8 @@ public class BangumiApi {
         public long seasonId;
         /** 该季类型（心跳上报的 sub_type）；0 表示没取到 */
         public int seasonType;
+        /** 该番剧的 media_id（详情页入口用）；0 表示没取到 */
+        public long mediaId;
     }
 
     /**
@@ -444,6 +489,8 @@ public class BangumiApi {
         episodeResult.episode = analyzeEpisode(target);
         episodeResult.seasonId = result.optLong("season_id", 0);
         episodeResult.seasonType = result.optInt("type", 0);
+        // 同一趟季详情响应里就带着 media_id：退出播放器后要跳详情页，带上它就不用再反查一次
+        episodeResult.mediaId = result.optLong("media_id", 0);
         return episodeResult;
     }
 

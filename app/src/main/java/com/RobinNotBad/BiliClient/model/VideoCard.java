@@ -57,6 +57,11 @@ public class VideoCard implements Parcelable, Serializable {
      * 投稿发布时间戳（秒，与空间投稿接口 `vlist[].created` 一致）；0 表示缺失或未填充。
      */
     public long created = 0;
+    /**
+     * 追番列表里的「已看 N 集」（x/space/bangumi/follow/list 的 progress 字段，字符串）。
+     * 0 表示接口没给 / 不是数字，卡片不显示这一行；其它来源的卡片一律为 0。
+     */
+    public int watchedCount = 0;
 
     public VideoCard(String title, String upName, String view, String cover, long aid, String bvid, String type) {
         this.title = title;
@@ -109,6 +114,7 @@ public class VideoCard implements Parcelable, Serializable {
         trackId = in.readString();
         upMid = in.readLong();
         created = in.readLong();
+        watchedCount = in.readInt();
     }
 
     public static final Creator<VideoCard> CREATOR = new Creator<>() {
@@ -148,5 +154,6 @@ public class VideoCard implements Parcelable, Serializable {
         parcel.writeString(trackId);
         parcel.writeLong(upMid);
         parcel.writeLong(created);
+        parcel.writeInt(watchedCount);
     }
 }

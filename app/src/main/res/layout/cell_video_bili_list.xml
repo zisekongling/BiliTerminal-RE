@@ -112,6 +112,19 @@
 
                 </LinearLayout>
 
+                <!-- 「已看 N 集」（反馈 #516）：只有追番列表的卡片有值，默认隐藏；
+                     显示与否由 VideoCardHolder.showVideoCard 决定，holder 复用所以两支都要显式设置。
+                     不写 android:text：没有值时整行是 gone，留个占位文字只会在复用时闪一下。 -->
+                <TextView
+                    android:id="@+id/text_watched"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                    android:textSize="?attr/reBiliTextSizeCardCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="?attr/reBiliCardMetaAlpha"
+                    android:singleLine="true"
+                    android:visibility="gone" />
+
             </LinearLayout>
 
             <!-- 竖直三点：贴在行最右、垂直居中 -->

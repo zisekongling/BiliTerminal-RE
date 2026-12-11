@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.api
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -217,5 +218,87 @@ class BangumiApiTest {
             JSONObject("""{"season_id":555,"type":1,"episodes":[${episodeJson(1)}]}"""),
             999L
         )
+    }
+
+    // ---------- 上次观看的那一集（反馈 #516） ----------
+
+    @Test
+    fun parseUserStatus_正常返回result() {
+        val result = BangumiApi.parseUserStatus(
+            JSONObject("""{"code":0,"result":{"follow":1,"progress":{"last_ep_id":123,"last_ep_index":"5"}}}""")
+        )
+
+        assertEquals(1, result?.optInt("follow", 0))
+        assertEquals(123L, result?.optJSONObject("progress")?.optLong("last_ep_id", 0L))
+    }
+
+    @Test
+    fun parseUserStatus_错误码或没有result_返回null() {
+        assertNull(BangumiApi.parseUserStatus(null))
+        assertNull(BangumiApi.parseUserStatus(JSONObject("""{"code":-101,"message":"账号未登录"}""")))
+        assertNull(BangumiApi.parseUserStatus(JSONObject("""{"code":0}""")))
+        assertNull(BangumiApi.parseUserStatus(JSONObject("""{"code":0,"result":null}""")))
+    }
+
+    @Test
+    fun parseFollowStatus_响应里带观看进度_追番状态不受影响() {
+        // 追番按钮与自动定位共用同一趟响应：多解析一个 progress 不能把按钮的状态判错
+        assertTrue(
+            BangumiApi.parseFollowStatus(
+                JSONObject("""{"code":0,"result":{"follow":1,"progress":{"last_ep_id":123}}}""")
+            )
+        )
+        assertTrue(
+            !BangumiApi.parseFollowStatus(
+                JSONObject("""{"code":0,"result":{"follow":0,"progress":{"last_ep_id":123}}}""")
+            )
+        )
+    }
+
+    // ---------- 追番列表的「已看 N 集」（反馈 #516） ----------
+
+    @Test
+    fun parseWatchedCount_纯数字_返回集数() {
+        assertEquals(12, BangumiApi.parseWatchedCount("12"))
+        assertEquals(12, BangumiApi.parseWatchedCount(" 12 "))
+        assertEquals(1, BangumiApi.parseWatchedCount("1"))
+    }
+
+    @Test
+    fun parseWatchedCount_空串或非数字_不显示这一行() {
+        assertEquals(0, BangumiApi.parseWatchedCount(""))
+        assertEquals(0, BangumiApi.parseWatchedCount("   "))
+        assertEquals(0, BangumiApi.parseWatchedCount(null))
+        assertEquals(0, BangumiApi.parseWatchedCount("已看至第12话"))
+        assertEquals(0, BangumiApi.parseWatchedCount("-3"))
+        assertEquals(0, BangumiApi.parseWatchedCount("3.5"))
+    }
+
+    @Test
+    fun parseWatchedCount_超出int范围的数字_当作没有() {
+        // 一串这么长的数字不可能是集数；Integer.parseInt 会抛 NumberFormatException，不能让它冒到界面上
+        assertEquals(0, BangumiApi.parseWatchedCount("99999999999"))
+    }
+
+    @Test
+    fun parseEpisodeResult_带回番剧mediaId_退出播放器后据此进详情页() {
+        val result = BangumiApi.parseEpisodeResult(
+            JSONObject(
+                """{"media_id":777,"season_id":555,"type":1,"episodes":[${episodeJson(1)},${episodeJson(2)}]}"""
+            ),
+            2L
+        )
+
+        assertEquals(777L, result.mediaId)
+    }
+
+    @Test
+    fun parseEpisodeResult_接口没给mediaId_为0而不是崩溃() {
+        val result = BangumiApi.parseEpisodeResult(
+            JSONObject("""{"season_id":555,"type":1,"episodes":[${episodeJson(1)}]}"""),
+            1L
+        )
+
+        assertEquals(0L, result.mediaId)
     }
 }

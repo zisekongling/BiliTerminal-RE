@@ -4,7 +4,7 @@
     用户要求「首页改成小米手环 9 Pro 那样：上面大图、底下标题」。
 
     **id 必须与 cell_video_list.xml 逐字一致**（cardView / img_cover / text_title / text_viewcount /
-    text_upname / text_duration / extra_text）：adapter/video/VideoCardHolder 按 id findViewById，
+    text_upname / text_duration / text_watched / extra_text）：adapter/video/VideoCardHolder 按 id findViewById，
     这些 id 是跨包事实协议。两份布局的差异只在排布，不在控件集合。
 -->
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -100,6 +100,22 @@
                 app:drawableStartCompat="@drawable/icon_person" />
 
         </LinearLayout>
+
+        <!-- 「已看 N 集」（反馈 #516）：只有追番列表的卡片有值，默认隐藏；
+             显示与否由 VideoCardHolder.showVideoCard 决定，holder 复用所以两支都要显式设置。
+             不写 android:text：没有值时整行是 gone，留个占位文字只会在复用时闪一下。 -->
+        <TextView
+            android:id="@+id/text_watched"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:alpha="?attr/reBiliCardMetaAlpha"
+            android:singleLine="true"
+            android:visibility="gone"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/extra_text" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 </com.google.android.material.card.MaterialCardView>
