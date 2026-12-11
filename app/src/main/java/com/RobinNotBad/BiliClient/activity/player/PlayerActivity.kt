@@ -554,6 +554,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var livePrepareWatchdog: Runnable? = null
     private var liveUrlRefreshedInCycle: Boolean = false
 
+    // ---- 点播回前台续播（反馈 #524）----
+    /** 退后台期间/之后被音频焦点打断过：回前台不硬续播，交给用户决定。 */
+    private var interruptedByAudioFocus: Boolean = false
+    /** 回前台续播后的「出帧看门狗」：迟迟没有画面就按既有手段重建播放器，别停在黑屏。 */
+    private var vodResumeWatchdog: Runnable? = null
+    private var vodResumeWatchdogGeneration: Int = 0
+    /** 续播后是否收到过渲染帧回调。 */
+    private var vodResumeFrameRendered: Boolean = false
+    /** 续播时的播放位置，用来看门狗触发时位置有没有推进。 */
+    private var vodResumeStartPosMs: Int = 0
+
     /**
      * 是否在等私有侧解析「备用片源」（见 OptionalFeatures.requestThirdPartyResolve）。
      *
@@ -3935,6 +3946,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 新建加载前中止上一次暂停重绘与残留缓冲计数，避免超时回调或进度判定误伤新实例
         cancelPausedSurfaceRepaint(restoreVolume = false)
         cancelLivePrepareWatchdog()
+        cancelVodResumeWatchdog()
         isBuffering = false
         bufferingAdvanceTicks = 0
         // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
@@ -4089,6 +4101,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                         if (isBuffering) {
                             hideBufferingOverlay(resumeDanmaku = true)
                         }
+                        // 回前台续播后的出帧看门狗靠这个标记判断「画面已经出来了」
+                        vodResumeFrameRendered = true
                     }
                 }
                 IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE -> {
@@ -5735,6 +5749,59 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (restoreVolume && !destroyed) applyVolumeGain()
     }
 
+    // ---- 点播回前台续播后的出帧看门狗（反馈 #524）----
+
+    /**
+     * 回前台续播后挂一次性看门狗：[PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS] 内
+     * 既没出帧也没位置推进（或 Surface 一直没挂回来），就按既有手段 [retryAfterPlayerError] 重建播放器，
+     * 重建后由 onPrepared 从当前位置续播——不另起一套平行恢复机制。
+     *
+     * 判据在 [PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume]（纯函数、有单测），
+     * 这里只负责记录状态与接线。
+     */
+    private fun armVodResumeWatchdog() {
+        cancelVodResumeWatchdog()
+        if (destroyed || isLiveMode || isAudioOnlyMode || isLocalAudioFile) return
+        val gen = ++vodResumeWatchdogGeneration
+        vodResumeFrameRendered = false
+        vodResumeStartPosMs = video_now
+        val watchdog = Runnable {
+            vodResumeWatchdog = null
+            if (gen != vodResumeWatchdogGeneration) return@Runnable
+            if (destroyed || isFinishing()) return@Runnable
+            if (isLiveMode || isAudioOnlyMode || isLocalAudioFile) return@Runnable
+            // 期间用户已暂停 / 换片 / 出错 / 播完：各有各的收尾，不该由这条看门狗再重建一次
+            if (!isPrepared || !isPlaying || playerError || finishWatching) return@Runnable
+            val positionAdvanced = video_now != vodResumeStartPosMs
+            if (!PlayerSurfaceRebindPolicy.shouldRebuildAfterForegroundResume(
+                    surfaceDetached = surfaceDetached,
+                    frameRendered = vodResumeFrameRendered,
+                    positionAdvanced = positionAdvanced
+                )
+            ) {
+                Logu.d(
+                    "surface",
+                    "回前台续播已出帧或位置在推进，无需重建 rendered=$vodResumeFrameRendered advanced=$positionAdvanced"
+                )
+                return@Runnable
+            }
+            Logu.w(
+                "surface",
+                "回前台续播" + PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS +
+                    "ms仍无画面，重建播放器 detached=$surfaceDetached rendered=$vodResumeFrameRendered pos=$video_now"
+            )
+            retryAfterPlayerError()
+        }
+        vodResumeWatchdog = watchdog
+        mainHandler?.postDelayed(watchdog, PlayerSurfaceRebindPolicy.VOD_RESUME_NO_FRAME_TIMEOUT_MS)
+    }
+
+    private fun cancelVodResumeWatchdog() {
+        vodResumeWatchdogGeneration++
+        vodResumeWatchdog?.let { mainHandler?.removeCallbacks(it) }
+        vodResumeWatchdog = null
+    }
+
     /** 直播 prepareAsync 卡住看门狗：避免重连时长期停留在「载入直播中」无响应。 */
     private fun armLivePrepareWatchdog() {
         cancelLivePrepareWatchdog()
@@ -7109,6 +7176,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun playerPause(abandonFocus: Boolean = true) {
         cancelPausedSurfaceRepaint(restoreVolume = true)
+        // 已经暂停，回前台续播的出帧看门狗没有意义（重挂 Surface 时会另走暂停态重绘）
+        cancelVodResumeWatchdog()
         if (isBuffering) hideBufferingOverlay(resumeDanmaku = false)
         isPlaying = false
         isBuffering = false
@@ -7143,6 +7212,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         requestAudioFocusForPlayback()
         // 已经在播了（用户自己点的播放，或焦点恢复触发的续播），不再需要「回来续播」标记
         resumeOnFocusGain = false
+        // 已经在播了，「被焦点打断」也就翻篇了：下一次退后台/回前台按正常判据走
+        interruptedByAudioFocus = false
         isPlaying = true
         syncKeepScreenOn()
         ensureProgressLoopRunning()
@@ -7215,6 +7286,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             return
         }
         if (!AudioFocusPolicy.shouldPause(change)) return
+        // 记下「被焦点打断过」：此刻若正好在后台（退后台时正在播、被后台策略暂停），
+        // 回前台时不能因为 pausedByBackground 就硬续播——那是别的应用/来电主动打断（反馈 #524）。
+        interruptedByAudioFocus = true
         val transient = AudioFocusPolicy.shouldResumeOnGain(change)
         audioDiagLog(if (transient) "focus-loss-transient" else "focus-loss")
         if (transient) {
@@ -7454,6 +7528,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun onPause() {
         super.onPause()
         Logu.v("onPause")
+        // 又离开前台了：回前台续播的出帧看门狗撤掉，别在后台/保活态里重建播放器
+        cancelVodResumeWatchdog()
         // 界面不可见了，影子对齐没必要再跑（onResume 会重新起）
         mirrorSyncTimer?.let { mainHandler?.removeCallbacks(it) }
         mirrorSyncTimer = null
@@ -7552,12 +7628,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             isPlaying = isPlaying,
             finishWatching = finishWatching,
             usesTextureView = usesTextureView(),
-            vodWentBackgroundWhilePaused = vodWentBackgroundWhilePaused
+            vodWentBackgroundWhilePaused = vodWentBackgroundWhilePaused,
+            pausedByAudioFocus = interruptedByAudioFocus
         )
         liveWentBackground = false
         pausedByBackground = false
         liveReconnectDeferred = false
         vodWentBackgroundWhilePaused = false
+        interruptedByAudioFocus = false
         Logu.d(
             "surface",
             "onResume action=$resumeAction live=$isLiveMode prepared=$isPrepared playing=$isPlaying detached=$surfaceDetached buffering=$isBuffering"
@@ -7572,6 +7650,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                         repaintPausedSurfaceFrame(ijkPlayer!!, "TextureView回前台")
                     }
                 }
+            }
+            ForegroundResumeAction.RESUME_VOD -> {
+                // 反馈 #524：只是被退后台/被别的页面盖住而暂停 → 回前台自动续播，
+                // 并挂一个「迟迟没画面就重建」的看门狗，别停在黑屏。
+                playerResume()
+                armVodResumeWatchdog()
             }
             ForegroundResumeAction.NONE -> Unit
         }
@@ -7761,6 +7845,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         pausedSurfaceRepaintTimeout = null
         pausedSurfaceRepainting = false
         cancelLivePrepareWatchdog()
+        cancelVodResumeWatchdog()
         // 用同一个 View 移除：runnable 是 layout_video.postDelayed 投递的，
         // 若当时未 attach 会进 per-view RunQueue，用别的 View 移除会失效
         resizePostRunnable?.let { layout_video.removeCallbacks(it) }

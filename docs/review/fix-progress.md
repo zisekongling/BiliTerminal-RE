@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 点播退后台再回前台不续播、进度条不动且黑屏（控制台反馈 #524，L0 已验）**：
+  - **现象**：用户原话「软件切到后台以后重新切回视频视频进度条不动且视频黑屏不播放」（OPPO OWW261，26.12.09-beta.1，无日志）。
+  - **根因**：`PlayerActivity.onPause()` 在「后台播放」开关关着（默认关）时按 `PlaybackNotificationPolicy.BackgroundAction.PAUSE` 暂停并记下 `pausedByBackground = wasPlayingBeforePause`；但 `onResume()` 走 `PlayerSurfaceRebindPolicy.decideOnResume(...)` 时点播分支只有「TextureView + 暂停态退过后台 → 补绘一帧」，**没有任何续播动作**，随后 `pausedByBackground` 被直接清成 false。API 26 起默认显示方式又是 SurfaceView（`PlayerDisplayModePolicy.defaultFor`），于是默认配置下回来既不续播也不补绘 → 进度条不动 + 黑屏。短视频页（`ShortVideoPlayerActivity`）一直有「回前台自动续播」，主播放页没有。
+  - **改法**：
+    - `player/PlayerSurfaceRebindPolicy.kt`：`ForegroundResumeAction` 新增 `RESUME_VOD`；`decideOnResume(...)` 末尾加带默认值的 `pausedByAudioFocus: Boolean = false`，点播分支改成「已就绪 + 没播完 + 回前台仍暂停」时：`pausedByBackground && !pausedByAudioFocus` → `RESUME_VOD` 自动续播，否则保留原来的 TextureView 补绘条件；直播 / 纯音频 / 报错分支一字未动。新增纯函数 `shouldRebuildAfterForegroundResume(surfaceDetached, frameRendered, positionAdvanced)`（Surface 还没挂回来 → 重建；既没出帧也没位置推进 → 重建）与常量 `VOD_RESUME_NO_FRAME_TIMEOUT_MS = 10_000L`。
+    - `activity/player/PlayerActivity.kt`：`onResume` 的 `when` 新增 `RESUME_VOD -> { playerResume(); armVodResumeWatchdog() }`；新增「被音频焦点打断」标记 `interruptedByAudioFocus`（`handleAudioFocusChange` 的 shouldPause 分支置 true，`playerResume()` 与 `onResume` 消费后清 false）——来电 / 别的应用起播打断的不硬续播；新增一次性出帧看门狗 `armVodResumeWatchdog()` / `cancelVodResumeWatchdog()`：续播后 10 秒内既没收到渲染帧回调（`MEDIA_INFO_VIDEO_RENDERING_START` / `SEEK_RENDERING_START` 置 `vodResumeFrameRendered`）也没位置推进、或 Surface 仍未挂回，就走**既有**的 `retryAfterPlayerError()` 重建播放器并从当前位置续播；看门狗在 `playerPause()` / `onPause()` / `MPPrepare()` / `cancelAllTimers()` 里撤掉，用户暂停、换片、报错、播完、再退后台都不会误触发。
+    - **兜底为什么选 `retryAfterPlayerError()`**：它正是点播停滞看门狗（30 秒）用的同一条路——release 旧实例 → `createIjkPlayerOrBail()` → `pendingInternalResumeMs` → `setDisplay()`（Surface 未就绪时 `surfaceBinder?.await()` 等回调再 attach + startPrepare）→ `onPrepared` 自动 seek + start，即「重建后从当前位置续播」，不新增平行恢复机制。10 秒这个上限短于停滞看门狗的 30 秒，又不至于把弱网下的正常缓冲误判成卡死。
+  - **不改的地方**：后台播放开关开着（KEEP_ALIVE）、直播重连、纯音频 / 本地音频、用户自己按过暂停后的「保持暂停 + 补绘一帧」、Surface 重建回调链，全部保持原样。
+  - **单测**：`PlayerSurfaceRebindPolicyTest` 新增 9 例（`resume_vodPausedByBackground_returnsResumeVod`、`resume_vodUserPaused_keepsPausedBehavior`、`resume_vodPausedByAudioFocus_doesNotForceResume`、`resume_vodNotResumable_returnsNone`、`resume_audioOnly_neverResumesVod`、`resume_livePausedByBackground_stillReconnectsNotResumeVod` 与 `shouldRebuildAfterForegroundResume` 三例），该类共 29 例全绿。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 通过（standard + coexist 都出包）；单测 444 套件 / 4698 例 / 0 失败 0 错误 0 跳过。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DW（DW1–DW6）——回前台是否真的自动续播、续播后有没有画面、用户自己暂停的是否仍保持暂停、音频焦点打断的是否不硬续播、后台播放开关开着时是否不变、迟迟无画面时是否自动重建。
 - **26.12.11 听歌模式五项改进：音量键移至播放键两侧、修在线绑定歌词不显示、三屏顶栏点击退出、歌单多选连选批量操作、联动跳广告插件跳过非音乐段（用户反馈，L0 已验）**：
   - **需求与现象**：用户反馈五点：① DT3 修改：将音量调节键放到主控播放键两侧（左降右升），底部回 4 枚精简圆钮；② 修复在线歌曲手动绑定歌词后页面不显示的 bug；③ 听歌页三屏顶栏支持点击退出；④ 歌单页长按菜单加入多选模式，支持一键删除、批量纯音频缓存（询问是否组成文件夹及文件夹名）、组成新歌单、全选/全不选，并接入滑动连续选中；⑤ 音乐播放器联动跳广告插件（SponsorBlock）的「非音乐段（`music_offtopic`）」跳过功能，本地缓存曲目使用本地已缓存的片段标记。
   - **改法**：
