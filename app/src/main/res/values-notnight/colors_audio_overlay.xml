@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 听歌页「队列页 / 歌词页」的亮色取值（暗色在 values/colors_audio_overlay.xml，注释写在那里）。
+     口径：白字换成同不透明度的深色字（基色取主界面正文色 #2B2026，层次不变）；
+     弱底 / 胶囊换成暖调米白叠层，主色小胶囊换成实心主色 + 白字（与亮色下别的按钮一致）。 -->
+<resources>
+    <color name="audio_page_bg">#FFF4E7DF</color>
+
+    <color name="audio_text_primary">#FF2B2026</color>
+    <color name="audio_text_playing">#DD2B2026</color>
+    <color name="audio_text_secondary">#CC2B2026</color>
+    <color name="audio_text_muted">#AA2B2026</color>
+    <color name="audio_text_tertiary">#992B2026</color>
+    <color name="audio_text_dim">#8C2B2026</color>
+    <color name="audio_text_quiet">#882B2026</color>
+    <color name="audio_text_faint">#662B2026</color>
+    <color name="audio_text_soft">#E62B2026</color>
+
+    <color name="audio_chip_fill">#CCFEF7F1</color>
+    <color name="audio_chip_stroke">#1F000000</color>
+    <color name="audio_row_fill">#CCFEF7F1</color>
+    <color name="audio_row_stroke">#1F000000</color>
+
+    <color name="audio_highlight_fill">#26E84B85</color>
+    <color name="audio_highlight_stroke">#66E84B85</color>
+
+    <color name="audio_chip_accent_fill">#FFE84B85</color>
+    <color name="audio_chip_accent_stroke">#FFE84B85</color>
+
+    <color name="audio_tab_active_fill">#FFE84B85</color>
+    <color name="audio_tab_active_stroke">#FFE84B85</color>
+
+    <color name="audio_index_accent">#FFE84B85</color>
+</resources>

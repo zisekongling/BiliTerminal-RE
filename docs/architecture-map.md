@@ -1310,11 +1310,12 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.38 番剧详情页与番剧进度线（26.10.11 新增）
 
-对齐 `cyq114514/Re-BiliTerminal` 后补的三块（**A 详情页 UI + C 进度线 + D 历史卡片续播**；B 进详情页自动定位上次观看、E 实验室诊断页**明确不做**）。远端那个 `activity/video/BangumiActivity.java`（番剧主页：新番/追番/索引）在全部 tag 里都不在 manifest / `MenuActivity`，是死代码，**别照抄**。
+对齐 `cyq114514/Re-BiliTerminal` 后补的四块（**A 详情页 UI + B 进详情页自动定位上次观看 + C 进度线 + D 历史卡片续播**；E 实验室诊断页**明确不做**）。B 项 26.10.11 时决定不做，26.12.11 按控制台反馈 #516 补上了，做法见下面那条。远端那个 `activity/video/BangumiActivity.java`（番剧主页：新番/追番/索引）在全部 tag 里都不在 manifest / `MenuActivity`，是死代码，**别照抄**。
 
 - **详情页选集两套 adapter，别合并**：番剧详情页用 `adapter/video/EpisodeCardAdapter.kt`（两行卡片：集号 + `episode_playing` 声波 + 会员/限免角标 + 长标题），直播页的清晰度/线路仍在用 `adapter/video/MediaEpisodeAdapter.kt`（单行 MaterialButton）——语义不同，改一个不要顺手"统一"。季 tab 用 `adapter/video/SeasonTabAdapter.kt` + `res/layout/cell_season_tab.xml`（选中加粗上 `ColorScheme.getPrimary`）。
 - **`sections` 是运行期状态，不再直读 `bangumi.info.sectionList`**：`BangumiInfoFragment` 用 `sections`/`currentSeasonId`/`currentSeasonType` 三个字段当"当前展示的季"，切季时整体替换（`seasonCache` 缓存已加载的季，`seasonSelection` 记每季上次看的位置）。**只有一季时不显示季 tab 行**；当前季不在 `info.seasons` 里（剧场版等）时在首位补一个"正片" tab。播放必须用 `episode.toPlayerData(currentSeasonId, currentSeasonType)`——用 `info.season_id` 会把第二季的心跳记到主季上。
-- **`getSeasonDetail` 只发 `pgc/view/web/season`**（远端还额外查 `user/status` 拿季级 `last_ep_id` 自动定位，那属于不做的 B 项）。追番按钮的缓存键 **必须是 season_id**（`BangumiApi.FOLLOW_KEY_PREFIX`），远端追番列表页拿 media_id 写同一前缀，是它自己的 bug。
+- **`getSeasonDetail` 只发 `pgc/view/web/season`**；季级观看进度另走 `pgc/view/web/season/user/status`（`BangumiApi.getUserStatus`，与追番按钮共用同一趟，见下一条）。追番按钮的缓存键 **必须是 season_id**（`BangumiApi.FOLLOW_KEY_PREFIX`），远端追番列表页拿 media_id 写同一前缀，是它自己的 bug。
+- **进详情页自动定位上次观看的那一集（26.12.11，反馈 #516）**：首屏 `setupFollowButton(autoLocate = true)`，与追番按钮共用 `pgc/view/web/season/user/status` 那一趟，取 `result.progress.last_ep_id`（纯解析 `BangumiApi.parseUserStatus` / `BangumiLastWatched.parse`）；它没给进度时退到 `HistoryApi.findLastWatchedEpid`（在观看记录里找本季最近一条，最多 `LOCATE_MAX_PAGES = 5` 页、每页 20 条 = 最近 100 条）。判据是纯函数 `BangumiLastWatched.shouldApply(callerEpid, userPicked, located)`：调用方已传 epid（历史来路）或用户已手动点过集就不动；那一集在本季列表里找不到（换季 / 下架 / 数据异常）也静默保持默认。定位成功要把列表数据、高亮和滚动位置一起挪到目标集（`setData` 会把高亮重置到第 0 项），评论区跟着切；状态行追加「上次看到 …」（`BangumiLastWatched.indexLabel` / `statusStyle`，切季清空、切回不恢复）。切季 `autoLocateToken++` 作废在飞的那次定位；未登录不发请求，任何一步失败都不提示、不报错。
 - **进度上报的番剧专属口径**（`activity/player/PlayerActivity.kt` + `api/HistoryApi.java` + `api/PlayerApi.java`）：
   - 心跳间隔按类型分：`progressReportIntervalMs` 是 `get() = if (epid != 0L) 5000L else 15000L`；**投稿视频仍是 15 秒**。
   - `onCompletion` 立刻上报 `HistoryApi.PROGRESS_FINISHED = -1`（服务端约定的"已看完"），且退出路径的补报**必须继续报 -1**——改报当前位置会把服务端的"已看完"覆盖成"看到最后几秒"。`reportHistoryPgc` 的守卫是 `progress == 0`（**不是 `<= 0`**，否则 -1 被吃掉）。
@@ -1323,7 +1324,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
   - 详情页本身就是一次"打开观看"。`PlayerApi.getVideo` 之后**无条件不报**会让从没看过的视频永远进不了观看记录（用户 26.10.15 实测：点进详情页历史里什么都不多，只有真的播放了才出现一条——播放器那侧 `PlayerActivity` 自己会上报，所以这个缺口只有详情页这一处）。
   - 但也不能无条件报（26.10.02 的 `if (progress > 0)` 就是拿"有没有进度"当判据，把新视频的登记一起挡掉了）。`progress == 0` 有两种相反语义：`cidHistory == cid` 是"服务端对这个稿件**没有记录**"（getVideo 把 `last_play_cid == 0` 归一化成 `cidHistory = cid`、`progress = 0`），报 0 只是登记、无进度可覆盖；`cidHistory != cid` 则是"进度属于**别的分P**"（多P视频：上次看第 3P，详情页预取第 1P），报 0 会把第 3P 的续播抹成 0。
   - 所以判据收敛成一条 `cid != 0 && cidHistory == cid`：上报的 cid 用 `data.cid`（详情页打开的那一P），不用 `cidHistory`。
-- **历史卡片续播**：`adapter/video/VideoCardHolder.kt` 的 `media_bangumi` 分支在 `card.epid > 0` 时先 `BangumiApi.getEpisodeFromEpid`，成功就直接进 `JumpToPlayerActivity`（`card.progress` 是**秒**，要 ×1000 成 `PlayerData.progress` 的**毫秒 Int**），失败才退回详情页并提示。
+- **历史卡片续播**：`adapter/video/VideoCardHolder.kt` 的 `media_bangumi` 分支在 `card.epid > 0` 时先 `BangumiApi.getEpisodeFromEpid`，成功就直接进 `JumpToPlayerActivity`（`card.progress` 是**秒**，要 ×1000 成 `PlayerData.progress` 的**毫秒 Int**），失败才退回详情页并提示。26.12.11 起（反馈 #516）这条来路起播时还会带 `open_bangumi_detail` / `bangumi_media_id`，退出播放流程后落到该番详情页（`JumpToPlayerActivity.openBangumiDetailAfterPlay` + 纯判据 `BangumiExitJump.shouldOpenDetail`）；**在「选择播放器」页直接返回、外部播放器没回结果时也会跳**（用户 26.12.11 拍板保持现状）。
 
 ### 7.39 中央加载遮罩（`activity_simple_viewpager.xml` 的 `loading`）的收起时机（26.10.13）
 
@@ -2755,6 +2756,19 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
 - **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
 
+---
+
+### 7.109 圆屏顶栏 / 底栏：贴边的控件只能靠「弦宽」限宽，wrap_content + 居中一定被弧线切（26.12.11）
+
+- **背景**：用户要求把全部顶栏 / 底栏在圆屏与小屏下的表现查一遍（审计见 `docs/review/topbar-bottombar-round-audit-2026-12-11.md`）。两类问题都出在同一个认知上——「圆盘里能用的宽度随纵向位置变化」，越靠上下两端越窄。
+- **坑 1：圆屏下把标题改成 `wrap_content` + `CENTER_HORIZONTAL`，长标题是「整体居中然后两头被切」，不是「省略号」。** `ellipsize` 只在**可读宽度小于文字宽度**时才生效，而 `wrap_content` 让上界变成整屏宽；圆盘边缘不在任何 `maxWidth` 里，于是文字照排到弧线上、左端连返回箭头一起被吃掉（箭头进的是 `drawableStartCompat`，跟着文字一起跑）。现在 `BaseActivity.setRound()` 用 `maxWidth = RoundGeometry.fitWidthPx(屏宽, 块宽, 标题行高)` 把「这一行所在高度的弦宽」显式交给它；块宽 = 116dp，顶栏里除标题与时钟外还有可见按钮时减 48dp（`hasTopbarRightSibling()`）。
+- **坑 2：同一个 View 上连写两次 `setPadding`，前一次是死代码，而且不会报错。** 早先 `setRound()` 先算 `paddingH = 屏宽 × 18%` 并 `pageName.setPadding(paddingH, paddingV, paddingH, 0)`，几行后又 `setPadding(0, 0, dp2px(5f), 0)` —— 横向 18% 内缩从来没生效过，也没人发现：视觉上只是「标题贴得比较靠边」。要做左右限宽请用 `maxWidth` 或父容器内边距。
+- **坑 3：底栏「贴底 3%」的全局补偿在圆屏上远远不够。** `RoundInsets` 给圆屏只加屏高 3% 的底内距（183dp 表盘上约 5.5dp），而底栏栏身中线处（距底边 ~26dp）弦宽只剩屏宽 74%，两端各 13dp 落在圆外；按钮越多、栏越高，露在弧线外的越多。现在 `ui/widget/RoundBottomBar.kt` 按**栏身中线**的弦宽把通栏底栏左右内缩到弦内，并把纯色背景换成两端 10% 渐隐（避免内缩后露出硬边），栏内左右内边距封顶 3dp。
+- **坑 4：取底栏纵向位置必须用窗口坐标。** `bar.top / bar.bottom` 是**相对父容器**的；底栏上面压着顶栏时直接拿 `屏幕高 − bar.top` 会把栏当成浮在屏幕中间，弦宽算成 313px（实测内缩只剩 3px，等于没内缩）。一律 `getLocationInWindow(IntArray(2))`。
+- **坑 5：圆屏下按钮排不下时别改 `visibility`。** 页面自己的收放动画（`ScrollRetractDecider`）与底栏可见性是同一件事的两个 owner，谁改了对方都会误判。`RoundBottomBar.Overflow` 只把按钮**压成 0 宽**、把「已选 N 项」这类 0dp + weight 标签收起来让宽度给动作，多余项进 `⋯`；`visibility` 一行不动。`⋯` 菜单里直接 `performClick()` 原按钮，不复制业务判断——否则按钮逻辑改一次要改两处。
+- **工具与单测**：`util/view/RoundGeometry.kt`（`chordWidthPx` / `distanceForWidthPx` / `fitWidthPx`，纯函数，不碰 View）+ `RoundGeometryTest`（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134）。同一套几何也给 `TopbarIsland.nudgeTitle()` 用：胶囊按「胶囊宽度对应的高度」下沉，而不是固定 3dp —— 固定值在胶囊自己就贴着弧线时必然被切。
+- **方屏不参与**：`setRound()` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar.install()` 先在 `isRound()` 处返回 null。
+
 ### 7.110 听歌页的表冠事件有四层去向，「表冠调音」只能在 Activity 那层拦（26.12.11）
 
 - **背景**：用户报「表冠调音容易误触，要能在设置里关」。排查发现听歌页 App 侧根本没有「表冠→音量」代码——转表冠会改音量，是事件没人消费后落给系统的结果。
@@ -2791,18 +2805,15 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **写新来源时照抄 `RecommendPageFeedSource` 的四条硬约束**：① 追加数据 + `onItemsLoaded` + 预加载必须在**同一个主线程 turn** 里按序做（否则 ViewPager2 报 `Inconsistency detected`）；② 推荐接口不返回 `cid` / `owner.face`，取流前用 `VideoInfoApi.getVideoInfo(aid).cids` 补 cid（缓存进 `ConcurrentHashMap`），头像留空（新版 UI 判空不加载）；③ 一页可能被屏蔽规则整批滤空，要**接着往下翻**（`MAX_EMPTY_ATTEMPTS = 3`），回空会让列表停在最后一条；④ `Collections.newSetFromMap(ConcurrentHashMap())` 而不是 `newKeySet()`（API 24，见 §1 表）。
 - **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页语义与 `RecommendMixer` 的配比是两边共同的依据。
 
+### 7.114 听歌页的「深底白字」是硬编码，透出软件背景后在亮色模式下必然看不清（26.12.12）
+
+- **现象**：亮色模式下进听歌页，多队列页（`page_audio_queue.xml`）与歌词页（`page_audio_lyrics.xml`）的字仍是白色，压在浅色背景上看不清。
+- **两个根因叠在一起**：① 这两页的页面底色、字色、卡片 / 胶囊底全是**字面量**（`#FF0A0B10` + `#FFFFFFFF` 系），从不读 `values/`（暗）与 `values-notnight/`（亮）；② 26.12.11 的「透出软件背景」（`AudioPlayerActivity.registerBackdropRoot` / `applyBackdropRoots`，判据 `ColorScheme.hasWindowBackdrop()`）在开着背景图或弥散光晕时把页面根背景置空，亮色模式下透出的就是浅色窗口背景。
+- **主控台不受影响、也别去改它**：`page_audio_main_square.xml` / `page_audio_main_round.xml` 底下是自绘的深色封面流光（`ui/audio/AudioAmbientBackgroundView`，没有任何 `isLight` 分支），两模式都固定深色，白字没问题；`bg_audio_pill_accent.xml`（主控台 `audio_btn_nest` 的底）在两模式都必须是深色叠层，跟着亮色改就会出现白底白字。
+- **改法**：新增 `res/values/colors_audio_overlay.xml`（暗色，取值与旧字面量 1:1）+ `res/values-notnight/colors_audio_overlay.xml`（亮色，米白底 + 深字），22 个 `audio_*` 语义色；`AudioPlayerActivity` 里按模式取色用 `ContextCompat.getColor(this, R.color.audio_*)`（三个适配器各预取一份）。
+- **改这两页时的硬规矩**：不许再往 `page_audio_queue.xml` / `page_audio_lyrics.xml` / `item_audio_queue.xml` / `item_audio_lyric.xml` 写 `#` 字面量色值，一律走 `audio_*` 语义色；新增文字或叠层时先在两份 `colors_audio_overlay.xml` 里加同一个名字（暗色写原值、亮色写深字 / 浅底）。压在主色实心胶囊上的字用 `audio_text_on_accent`（两模式都白，故意不进 `values-notnight/`）。
+
 ---
-
-### 7.109 圆屏顶栏 / 底栏：贴边的控件只能靠「弦宽」限宽，wrap_content + 居中一定被弧线切（26.12.11）
-
-- **背景**：用户要求把全部顶栏 / 底栏在圆屏与小屏下的表现查一遍（审计见 `docs/review/topbar-bottombar-round-audit-2026-12-11.md`）。两类问题都出在同一个认知上——「圆盘里能用的宽度随纵向位置变化」，越靠上下两端越窄。
-- **坑 1：圆屏下把标题改成 `wrap_content` + `CENTER_HORIZONTAL`，长标题是「整体居中然后两头被切」，不是「省略号」。** `ellipsize` 只在**可读宽度小于文字宽度**时才生效，而 `wrap_content` 让上界变成整屏宽；圆盘边缘不在任何 `maxWidth` 里，于是文字照排到弧线上、左端连返回箭头一起被吃掉（箭头进的是 `drawableStartCompat`，跟着文字一起跑）。现在 `BaseActivity.setRound()` 用 `maxWidth = RoundGeometry.fitWidthPx(屏宽, 块宽, 标题行高)` 把「这一行所在高度的弦宽」显式交给它；块宽 = 116dp，顶栏里除标题与时钟外还有可见按钮时减 48dp（`hasTopbarRightSibling()`）。
-- **坑 2：同一个 View 上连写两次 `setPadding`，前一次是死代码，而且不会报错。** 早先 `setRound()` 先算 `paddingH = 屏宽 × 18%` 并 `pageName.setPadding(paddingH, paddingV, paddingH, 0)`，几行后又 `setPadding(0, 0, dp2px(5f), 0)` —— 横向 18% 内缩从来没生效过，也没人发现：视觉上只是「标题贴得比较靠边」。要做左右限宽请用 `maxWidth` 或父容器内边距。
-- **坑 3：底栏「贴底 3%」的全局补偿在圆屏上远远不够。** `RoundInsets` 给圆屏只加屏高 3% 的底内距（183dp 表盘上约 5.5dp），而底栏栏身中线处（距底边 ~26dp）弦宽只剩屏宽 74%，两端各 13dp 落在圆外；按钮越多、栏越高，露在弧线外的越多。现在 `ui/widget/RoundBottomBar.kt` 按**栏身中线**的弦宽把通栏底栏左右内缩到弦内，并把纯色背景换成两端 10% 渐隐（避免内缩后露出硬边），栏内左右内边距封顶 3dp。
-- **坑 4：取底栏纵向位置必须用窗口坐标。** `bar.top / bar.bottom` 是**相对父容器**的；底栏上面压着顶栏时直接拿 `屏幕高 − bar.top` 会把栏当成浮在屏幕中间，弦宽算成 313px（实测内缩只剩 3px，等于没内缩）。一律 `getLocationInWindow(IntArray(2))`。
-- **坑 5：圆屏下按钮排不下时别改 `visibility`。** 页面自己的收放动画（`ScrollRetractDecider`）与底栏可见性是同一件事的两个 owner，谁改了对方都会误判。`RoundBottomBar.Overflow` 只把按钮**压成 0 宽**、把「已选 N 项」这类 0dp + weight 标签收起来让宽度给动作，多余项进 `⋯`；`visibility` 一行不动。`⋯` 菜单里直接 `performClick()` 原按钮，不复制业务判断——否则按钮逻辑改一次要改两处。
-- **工具与单测**：`util/view/RoundGeometry.kt`（`chordWidthPx` / `distanceForWidthPx` / `fitWidthPx`，纯函数，不碰 View）+ `RoundGeometryTest`（180dp 上 d=3/8/10/22/30 的弦宽 46/74/82/117/134）。同一套几何也给 `TopbarIsland.nudgeTitle()` 用：胶囊按「胶囊宽度对应的高度」下沉，而不是固定 3dp —— 固定值在胶囊自己就贴着弧线时必然被切。
-- **方屏不参与**：`setRound()` 的圆屏分支之外只多一次 `maxWidth` 复位；`RoundBottomBar.install()` 先在 `isRound()` 处返回 null。
 
 ## 10. 动手前的检查清单
 

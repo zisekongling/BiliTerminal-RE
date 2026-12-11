@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:lineSpacingExtra="2dp"
-        android:textColor="#99FFFFFF"
+        android:textColor="@color/audio_text_tertiary"
         android:textSize="12sp" />
 
     <TextView
@@ -22,7 +22,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="1dp"
         android:gravity="center"
-        android:textColor="#66FFFFFF"
+        android:textColor="@color/audio_text_faint"
         android:textSize="10sp"
         android:visibility="gone" />
 

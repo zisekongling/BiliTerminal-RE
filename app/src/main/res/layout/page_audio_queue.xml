@@ -4,7 +4,7 @@
     android:id="@+id/audio_queue_page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF0A0B10"
+    android:background="@color/audio_page_bg"
     android:orientation="vertical"
     android:paddingHorizontal="10dp"
     android:paddingTop="8dp"
@@ -30,7 +30,7 @@
             android:maxLines="1"
             android:text="@string/audio_queue_title"
             app:drawableStartCompat="@drawable/arrow_back"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_primary"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -43,7 +43,7 @@
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_queue_manage"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_primary"
             android:textSize="10.5sp" />
     </LinearLayout>
 
@@ -70,13 +70,13 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="5dp"
-        android:background="@drawable/bg_audio_pill_accent"
+        android:background="@drawable/bg_audio_chip_accent"
         android:ellipsize="end"
         android:gravity="center"
         android:maxLines="1"
         android:paddingHorizontal="10dp"
         android:paddingVertical="5dp"
-        android:textColor="#FFFFFFFF"
+        android:textColor="@color/audio_text_on_accent"
         android:textSize="11sp"
         android:visibility="gone" />
 
@@ -97,7 +97,7 @@
         android:gravity="center"
         android:padding="14dp"
         android:text="@string/audio_queue_empty_tip"
-        android:textColor="#99FFFFFF"
+        android:textColor="@color/audio_text_tertiary"
         android:textSize="11.5sp"
         android:visibility="gone" />
 
@@ -121,7 +121,7 @@
             android:paddingHorizontal="9dp"
             android:paddingVertical="4dp"
             android:text="@string/uitext_locallistactivity_025"
-            android:textColor="#E6FFFFFF"
+            android:textColor="@color/audio_text_soft"
             android:textSize="10.5sp" />
 
         <TextView
@@ -134,7 +134,7 @@
             android:paddingHorizontal="9dp"
             android:paddingVertical="4dp"
             android:text="@string/btn_select_all"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_primary"
             android:textSize="10.5sp" />
 
         <TextView
@@ -142,12 +142,12 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="3dp"
-            android:background="@drawable/bg_audio_pill_accent"
+            android:background="@drawable/bg_audio_chip_accent"
             android:gravity="center"
             android:paddingHorizontal="10dp"
             android:paddingVertical="4dp"
             android:text="@string/uitext_locallistactivity_023"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_on_accent"
             android:textSize="10.5sp" />
     </LinearLayout>
 

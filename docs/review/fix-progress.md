@@ -4,15 +4,15 @@
 > 什么时候写这里：修完一个 bug / 关掉一个待办 / 每轮真机验证后。**别再往下追加长流水**——超过一屏就并进 §4「历史章节索引」那一行（§3 是 26.11.06 之前就积下的旧流水，只读不追加）。
 > 架构与坑看 `docs/architecture-map.md`；功能清单看 `docs/FEATURES.md`；真机清单看 `docs/review/real-device-regression-checklist.md`（旧的 T/D 测试计划已归档为 `docs/archive/review/device-test-plan.md`，只在要查某条用例原文时翻）。
 
-**怎么读这份文件（26.11.08 实测：全文 ≈14.9 万 token / 1,814 行，别整份读）**：
+**怎么读这份文件（26.12.12 复核行号：全文 6,429 行，别整份读；token 那一列是 26.11.08 的旧估值，只作量级参考）**：
 
 | 章节 | 行 | token | 什么时候读 |
 | --- | --- | --- | --- |
-| §1 当前版本状态 | `19–164` | ≈17.9k | **每次改动前必读** |
-| §2 未完成待办 | `165–338` | ≈12.7k | 接线前扫一眼；按关键词 grep，别整节读 |
-| §3 状态快照 | `339–1671` | ≈9.2 万 | **纯流水**，只在要查「某轮改动到底怎么改的」时 grep 关键词 |
-| §4 历史章节索引 | `1672–1774` | ≈2.2 万 | 一般不用读 |
-| §5 待回迁长期结论 | `1775–1814` | ≈3.7k | 要查某个长期结论时 |
+| §1 当前版本状态 | `19–4248` | ≈17.9k（旧值，实际更大） | **每次改动前必读** |
+| §2 未完成待办 | `4249–4560` | ≈12.7k | 接线前扫一眼；按关键词 grep，别整节读 |
+| §3 状态快照 | `4561–6283` | ≈9.2 万 | **纯流水**，只在要查「某轮改动到底怎么改的」时 grep 关键词 |
+| §4 历史章节索引 | `6284–6389` | ≈2.2 万 | 一般不用读 |
+| §5 待回迁长期结论 | `6390–6429` | ≈3.7k | 要查某个长期结论时 |
 
 > 除 §1 外都不要通读：**先 `grep -n "关键词" docs/review/fix-progress.md` 拿到行号，再只读那一段**。行号随文件增长会漂移，对不上就用 `grep -n "^## [0-9]\."` 重新定位章节。
 
@@ -34,7 +34,7 @@
   - **不改的地方**：弹幕屏蔽词、本人弹幕边框、行数/字号/速度那一批一行未动；直播发送的字数 / 节流 / 错误码映射不变（只多一个颜色参数）。
   - **单测**：新增 `DanmakuLevelPolicyTest` 8 例、`DanmakuSendColorPolicyTest` 4 例；`LiveDanmakuApiTest` 新增 3 例（配色解析含禁用色与去重、异常输入、`color` 落进请求体）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 47s**：422 套件 / **4476 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。中间踩一次：`getSendColors` 的 catch 里写了不会抛的 `JSONException`（Java 受检异常未抛出 → javac 报错），去掉即可。
-  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EN（EN1–EN6）。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EO（EO1–EO6）。
 
 - **26.12.12 短链跳转从「扫一扫」拆出来做成一级入口；反馈与建议提到设置首页（用户要求，L0 已验）**：
   - **来路**：用户原话「短链跳转与扫一扫分离，入口放到一级页面，反馈放到设置的首页」。三个细节都问过并拍板：①菜单加一项、进去是一个输入页；②只做公开侧（私有「扫一扫」里那条由用户自己改）；③反馈提到设置首页顶层、分组里那条删掉。
@@ -47,7 +47,7 @@
   - **单测**：`MenuConfigTest` 新增 4 例（规范顺序里在「设置」前一格 / 老用户缺项回填到「设置」之前 / 用户关掉后不回填 / `saveEnabled` 记录状态），并按新菜单项改了两处既有断言（`DEFAULT_ENABLED` 期望列表、老数据回填的插入位置）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 19s**（增量）：420 套件 / **4461 例 / 0 失败 / 0 错误**（`MenuConfigTest` 65 例），两个 flavor 的 debug APK 全部产出。路上修了两类自己的错：① `MenuConfig.saveEnabled(enabled, writeString, optionalItems)` 有 `@JvmOverloads`，测试里用尾 lambda 会把 lambda 绑到 `optionalItems` 上，得写成 `writeString = { … }`；② 两条既有断言写死了老顺序（`DEFAULT_ENABLED` 列表、老数据回填后位置），补上新菜单项后要跟着改。
   - **补丁（26.12.12）**：首版漏了 `setMenuClick()` —— `BaseActivity` 只在 `asyncInflate` 那条路径里自动给 `InstanceActivity` 挂「点顶栏打开菜单」（`BaseActivity.kt:1019`），本页是普通 `setContentView`，所以顶栏点了没反应。已在 `onCreate` 里补上，并留了注释说明为什么必须自己挂。
-  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EN（EN1–EN5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
 
 - **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：
   - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。
@@ -62,7 +62,7 @@
   - **不改的地方**：视频卡（16:9 封面）、头像、专栏 / 笔记正文内嵌图、表情、看图页都未动；点首图仍然进图片查看器看全部图。
   - **单测**：新增 `ImagePreviewPolicyTest` 6 例（解码框宽/下限/拿不到宽不 override、按比例算高度含 1:20 长图与 16:9 横图、极扁图至少 1px、参数无效不钉高度）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 58s**：420 个套件 / **4457 例 / 0 失败 / 0 错误**（`ImagePreviewPolicyTest` 6 例全绿），两个 flavor 的 debug APK 全部产出。路上踩到两个只跟本机/编译器有关的坑，都记在这里免得下次重踩：① 两个 Holder 里各内联一个 `RequestListener` 匿名对象时，Kotlin **IR lowering 直接 `OutOfMemoryError: Java heap space`**（不是代码错）——把回调抽成 `ImagePreviewSizing.ratioListener()`，同时给 `outputs/gradle-home/gradle.properties` 加 `org.gradle.jvmargs=-Xmx4g` / `kotlin.daemon.jvmargs=-Xmx3g`；② `ImagePreviewPolicy` 是 Kotlin `object`，Java 侧（`GlideUtil`）要调必须加 `@JvmStatic`，否则 `compileDebugJavaWithJavac` 报找不到符号。
-  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EL（EL1–EL5：动态首图、评论首图、超高长图不压扁、回退开关与设置搜索、滚动与点击回归）。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：动态首图、评论首图、超高长图不压扁、回退开关与设置搜索、滚动与点击回归）。**编号说明**：合并上游后本节由 §EL 顺延为 §EM——上游 26.12.12 的「听歌亮色」那条先占了 §EL；本条与短链、弹幕那几条的提交说明里写的仍是旧编号。
 
 - **26.12.12 看图页长图改成「按宽填满屏宽」，并加设置回退（用户要求，L0 待填）**：
   - **来路**：用户原话「把查看长图的功能修改成缩放时取长图的宽填满屏幕宽度」。追问档位后拍板「改为 1 并在设置里加上回退选项」——长图（分块路径）**打开即按宽填满屏宽、不能再缩回整图**，同时在设置里留一个回到旧样子（整图适配）的开关。第二轮追问「1080×4000 这类没到分块阈值的中等长图要不要一起改」时拍板**一起改**（降判据让它们也走分块）。
@@ -88,6 +88,19 @@
   - **单测**：`CookieRefreshPolicyTest` 新增 5 例（无记录不强制 / 未到 24h 不强制 / 到点与放置很久都强制 / 系统时间回拨不强制 / 硬期限必须短于 5 天且不短于 12 小时）；`MySpaceLoadErrorTextTest` 改 2 例（`e==null` 归 `REJECTED`、点击走 `RETRY`）。
   - **L0**：已验——`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 1s**（419 个测试套件 / **4442 例 / 0 失败 / 0 错误**，两个 flavor 的 8 个 APK 全部产出）。本机首次编译，环境坑见下。**环境备注**（与本次改动无关，换机器会再遇到）：① 本机没有 `JAVA_HOME`、`npx`、PATH 里的 `git`，且只装了 JDK 25 / 27（Gradle 8.14.5 + AGP 8.5.2 要 17），最终用从华为镜像下的 OpenJDK 17.0.2；② JDK 17 的 cacerts 不认 gradle 下载站（Let's Encrypt `YR2` 链），用 Windows 根证书导出成 PKCS12 当 trustStore；③ Gradle 发行包（138 MB）走境外源只有几 KB/s，换腾讯镜像 14 秒；④ Maven 依赖走阿里云镜像的临时 init 脚本（`RepositoriesMode.PREFER_SETTINGS`，只能加在 settings 层）；⑤ 子进程写不进 `C:\Users\Administrator`（`.gradle\native`、`.android\debug.keystore.lock`、Kotlin 的 Temp 都报 AccessDenied），把 `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TMP` 全部指到工作区的 `outputs/` 才通。这些临时件都在已 gitignore 的 `outputs/`，未进仓库。
   - **未验证（L2，交人工）**：① 未登录 / 凭据异常时进「我的」，卡片应是「加载失败，点我重试」+「请求被拒绝，稍后再试」，点卡片只重发请求、**不再跳登录页**；真掉登录（服务端 -101）仍要能跳登录页。② 登录后放置 24 小时以上，日志里应出现「距上次成功刷新已超过 24 小时，服务端没说该刷也强制刷一次」（需真机常驻进程，无法用单测覆盖）。
+
+- **26.12.12 听歌队列页 / 歌词页在亮色模式下字还是白的（用户报，L0 已验）**：
+  - **现象**：用户原话「修复音乐播放器的队列页和歌词页的字体再亮色模式下依旧是白色的问题」（「再」＝「在」）。亮色模式下进听歌页，多队列页与歌词页的字仍是白色，压在浅色背景上看不清。
+  - **根因**：两个原因叠在一起。① 这两页的页面底色、字色、卡片 / 胶囊底全是**字面量**（深底 `#FF0A0B10` + `#FFFFFFFF` 系），从不读 `values/`（暗）与 `values-notnight/`（亮）那套资源覆盖；② 26.12.11 听歌七项里的「队列页 / 歌词页透出软件背景」（`AudioPlayerActivity.registerBackdropRoot` / `applyBackdropRoots`，判据 `ColorScheme.hasWindowBackdrop()`）在开着背景图或弥散光晕时把页面根背景置空，亮色模式下透出的正是浅色窗口背景，白字直接压在白底上。主控台那页有自绘深色封面流光（`ui/audio/AudioAmbientBackgroundView` 里没有任何 `isLight` 分支），两模式都固定深色，所以只有这两页出问题。
+  - **改法**（用户拍板「这两页跟随亮色模式」+ 确认自己开着弥散光晕）：
+    - `app/src/main/res/values/colors_audio_overlay.xml`（新增，暗色）与 `app/src/main/res/values-notnight/colors_audio_overlay.xml`（新增，亮色）：22 个语义色。暗色取值与改动前的字面量**逐项 1:1**（保证暗色观感不变）；亮色换成米白底 `#FFF4E7DF` + 深字基色 `#2B2026`（不透明度沿用 FF/DD/CC/AA/99/8C/88/66/E6 六档）、叠层底 `#CCFEF7F1` + 描边 `#1F000000`、行高亮 `#26E84B85` + `#66E84B85`、主色胶囊与选中页签实心 `#FFE84B85`。`audio_text_on_accent`（压在主色实心胶囊上的字）两模式都是白，故意不进亮色覆盖。
+    - 新增 `app/src/main/res/drawable/bg_audio_chip_accent.xml`（队列 / 歌词页的主色小胶囊，原来这两页直接套主控台的 `bg_audio_pill_accent`）与 `bg_audio_row_highlight.xml`（队列行「正在播放 / 已勾选」）；`bg_audio_card` / `bg_audio_pill` / `bg_audio_queue_tab_idle` / `bg_audio_queue_tab_active` 四个既有 drawable 换成语义色。
+    - `AudioPlayerActivity.kt`：10 处写死的字色 / 行底色赋值（8 处 `setTextColor` + 2 处行 `setBackgroundResource`，共 `Color.WHITE` / `Color.argb` / `Color.parseColor` 12 个字面量）改成 `ContextCompat.getColor(this, R.color.audio_*)`——页签、队列行、歌词行三处各自预取一份（适配器随页面重建，切模式后自然重取）。
+    - 4 份布局的硬编码色值清零：`page_audio_queue.xml`、`page_audio_lyrics.xml`、`item_audio_queue.xml`、`item_audio_lyric.xml` 的 `android:textColor` / `android:background` 改指上面的 `@color/…` 与 `@drawable/…`。
+  - **不改的地方**：`bg_audio_pill_accent.xml` 保持原样（加注释改成主控台专用）——主控台的 `audio_btn_nest` 是白字压在它上面，而主控台两模式都固定深色，跟着改就会在主控台出现白底白字；主控台各布局、`applyBackdropRoots` 的透出逻辑、暗色下这两页的观感（色值逐项对齐，只有两处初始值与绑定后的实际值差半档：`item_audio_queue` 的序号 `#80FFFFFF`→`#88FFFFFF`、队列页空闲页签字 `#C8FFFFFF`→`#CCFFFFFF`，绑定后都是同一个值）都没动。
+  - **L0**：`./gradlew.bat :app:assembleDebug` **BUILD SUCCESSFUL in 4m 29s**（两个 flavor 的 8 个 APK 全部重出）。本机物理内存只有 7 GB、系统提交上限 16 GB（pagefile 固定 8 GB），默认 4 G + 2 G 两个堆必挂，按 `docs/agents/build.md`「环境坑」改用 `-Dorg.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvmargs=-Xmx1792m` + `--no-parallel --max-workers=1` 才过；此前两轮报错（`Native memory allocation (malloc) failed … Chunk::new`、`java.lang.OutOfMemoryError: GC overhead limit exceeded`）全是 JVM 内存不足，与改动无关。`:app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 53s**，两 flavor 各 4321 例、合计 8642 例，0 失败 0 跳过。
+  - **产物核对（静态）**：`aapt2 dump resources app-standard-universal-debug.apk` 显示 22 个 `audio_` 颜色全部进包，其中 21 个带 `(notnight)` 亮色值——`audio_page_bg` 亮色 `#FFF4E7DF`、`audio_text_primary` 亮色 `#FF2B2026`、卡片底 `#CCFEF7F1`、行高亮 `#26E84B85`；`audio_text_on_accent` 只有单值 `#FFFFFFFF`（压主色实心胶囊，设计如此）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EL（EL1–EL4）——亮色下两页的字能看清、暗色回归不变、开着背景图 / 弥散光晕也清、主控台不被牵连。
 
 - **26.12.11 短视频来源改成「推荐页视频」，默认开启（控制台反馈 #344，L0 待填）**：
   - **需求**：用户报「能把短视频改成自己的推荐页视频或是手机上的吗？一堆不感兴趣不太喜欢」，控制台回复「短视频改成自己的推荐页视频」。拍板四件事：设置里加「短视频来源」（推荐页视频 / 短视频流）；取数跟随现有「推荐源」（网页 / APP / 混合）；屏蔽作者与屏蔽词在短视频里同样生效；本轮不加「不感兴趣」入口。默认值＝推荐页视频（用户原话：「这个功能默认开启哦」）。
@@ -4218,6 +4231,9 @@
   - **L0**：在 rebase 到 `0ac55910` 之后的树上跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 全绿——`BUILD SUCCESSFUL in 4m`，单测 **415 类 / 4413 例 / 0 失败 / 0 错误 / 0 跳过**（其中 `BangumiLastWatchedTest` 14、`BangumiExitJumpTest` 4、`BangumiApiTest` 24、`HistoryApiTest` 16）。只证明纯函数与解析没写错，界面行为交给 L2。
   - **未验证（L2）**：见 [`l2-pending.md`](l2-pending.md) §EF。
   - **已知代价**：user/status 没给进度时每次进详情页最多翻 5 页观看记录；自动定位改了选中集会多一次评论区请求。
+  - **独立审查（review-516）必须改项**：① `docs/architecture-map.md` §7.38 当时还写着「B 明确不做」，与已实现的自动定位冲突，已改写成现状；② `docs/FEATURES.md` 补记三处用户可见功能（详情页自动定位、状态行「上次看到 …」、追番卡片「已看 N 集」与历史点番剧退出跳详情页）；③ `BangumiInfoFragment` 里两份一样的硬编码提示「已定位到上次观看的「%1$s」」抽成 `msg_bangumi_locate_last_watched` 进 `strings.xml`。另把审查建议的 EF10–EF14 补进 `l2-pending.md` §EF。
+  - **L0（本次审查返工）**：在最终树（`e4187373` + 本次改动）上跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` 全绿——`BUILD SUCCESSFUL in 2m 18s`，单测 **417 类 / 4428 例 / 0 失败 / 0 错误 / 0 跳过**；markdownlint 99 文件 0 问题。
+  - **有意为之**：历史点番剧后即使没真播（「选择播放器」页直接返回、外部播放器没回结果）也会跳该番详情页——用户 26.12.11 拍板保持现状，不改代码，EF10 验收时确认落点。
 
 - **26.12.11 听歌页七项改动（顶栏返回图标 + 用户提的六项）——已改，L0 已过**：用户看着圆屏截图提的七件事，一次改完再统一验证；下面每项的「未验证」都指还没上机。
   - **① 听歌四套顶栏加返回箭头（提示点顶栏可返回）**：队列页 `page_audio_queue.xml` 的 `audio_queue_header`、歌词页 `page_audio_lyrics.xml` 的 `audio_lyric_source`、方屏主控台 `page_audio_main_square.xml` 的 `audio_source_badge` 各加 `android:drawablePadding="4dp"` + `app:drawableStartCompat="@drawable/arrow_back"`（沿用全应用顶栏约定，不新建图标）；圆屏主控台 `page_audio_main_round.xml` 因时钟是 `TextClock`（不能挂复合图标）在时钟左侧加独立 `ImageView @+id/audio_round_back`（11dp），右侧补等宽占位 `View` 保持时钟严格居中。四套顶栏本来就 `clickable` 且点击 `finish()`，箭头只是子视图，不需要改点击逻辑。新增文案 `audio_cd_back`。本项单独编过 `assembleDebug`（BUILD SUCCESSFUL in 2m 11s，双 flavor）。

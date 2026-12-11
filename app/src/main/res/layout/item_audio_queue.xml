@@ -15,7 +15,7 @@
         android:layout_width="22dp"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:textColor="#80FFFFFF"
+        android:textColor="@color/audio_text_quiet"
         android:textSize="10sp" />
 
     <ImageView
@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_primary"
             android:textSize="12sp" />
 
         <TextView
@@ -49,7 +49,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#8CFFFFFF"
+            android:textColor="@color/audio_text_dim"
             android:textSize="9sp" />
     </LinearLayout>
 

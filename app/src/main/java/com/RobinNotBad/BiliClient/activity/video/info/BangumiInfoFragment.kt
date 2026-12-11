@@ -451,7 +451,7 @@ class BangumiInfoFragment : Fragment() {
         if (locateEpisodeByEpid(targetEpid)) {
             rememberLastWatched("")
             if (selectedSection != firstSection || selectedEpisode != 0) {
-                MsgUtil.showMsg(UiText.fmt(UiText.of("已定位到上次观看的「%1\$s」"), currentEpisode()?.title ?: ""))
+                MsgUtil.showMsg(UiText.fmt(UiText.of(getString(R.string.msg_bangumi_locate_last_watched)), currentEpisode()?.title ?: ""))
             }
         }
 
@@ -837,7 +837,7 @@ class BangumiInfoFragment : Fragment() {
             adapter?.setData(sections[selectedSection].episodeList)
             adapter?.selectedItemIndex = selectedEpisode
             episodeRecyclerView?.scrollToPosition(selectedEpisode)
-            MsgUtil.showMsg(UiText.fmt(UiText.of("已定位到上次观看的「%1\$s」"), episode?.title ?: ""))
+            MsgUtil.showMsg(UiText.fmt(UiText.of(getString(R.string.msg_bangumi_locate_last_watched)), episode?.title ?: ""))
             // 评论区跟着当前选中的集走，不同步的话高亮在第 5 集、评论还是第 1 集的
             refreshReplies()
         }
