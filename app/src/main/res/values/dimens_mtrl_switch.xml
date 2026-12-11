@@ -13,17 +13,27 @@
      即原尺寸的 0.75 左右，行高仍由 Widget.ReBili.SettingsSwitch 的 minHeight=48dp 兜住。
      26.12.09 合并：本文件是这几个 dimen 的唯一来源，手机/平板由 values-w300dp/dimens.xml
      整体还原成 Material 原值；values/dimens.xml 里不再重复定义。
+     （这组宽屏还原已在 26.12.11 删除，见下。）
      26.12.09 再收一档：40×24 在圆屏上仍显得壮，按用户要求再小一档到 32×20
      （圆钮 20dp、对勾 10dp，约为 Material 原值的 0.62 倍），轨道长宽比仍是 M3 的 1.6，
-     行高不受影响（仍由 minHeight 兜住）。 -->
+     行高不受影响（仍由 minHeight 兜住）。
+     26.12.11 统一：用户反馈「M3 的开关还是太大，比经典风格大一点点就好」。经典风格
+     （SwitchCompat，AppCompat 1.6.1）按字节码与素材像素推算，屏幕上轨道约 54.5×14dp、
+     实心圆钮 19.5dp（此前把未拉伸素材的 20×14 当成了屏幕尺寸，基线偏小）；M3 是实心
+     填充，同宽会明显显重。用户看过等比对比图后选定 26×16（圆钮 16dp、对勾 8dp，
+     约为 Material 原值的一半）：轨道比经典的高 2dp、宽度只到经典的一半左右，
+     轨道长宽比仍是 M3 的 1.625。宽屏不再还原成 Material 原值
+     （values-w300dp/dimens.xml 里的那组覆盖已删）——经典开关本来就不随屏宽变化，
+     同一个尺寸在哪种屏上都是同一个观感。行高仍由 minHeight 兜住。
+     尺寸未上设备实测，由用户自行看真机验收。 -->
 <resources>
     <!-- 库里 mtrl_switch_track_width/height 指向 m3_comp_switch_track_width/height，
          两个名字一起覆盖，免得将来库改指向时这里静默失效。 -->
-    <dimen name="m3_comp_switch_track_width">32dp</dimen>
-    <dimen name="m3_comp_switch_track_height">20dp</dimen>
+    <dimen name="m3_comp_switch_track_width">26dp</dimen>
+    <dimen name="m3_comp_switch_track_height">16dp</dimen>
 
-    <dimen name="mtrl_switch_track_width">32dp</dimen>
-    <dimen name="mtrl_switch_track_height">20dp</dimen>
-    <dimen name="mtrl_switch_thumb_size">20dp</dimen>
-    <dimen name="mtrl_switch_thumb_icon_size">10dp</dimen>
+    <dimen name="mtrl_switch_track_width">26dp</dimen>
+    <dimen name="mtrl_switch_track_height">16dp</dimen>
+    <dimen name="mtrl_switch_thumb_size">16dp</dimen>
+    <dimen name="mtrl_switch_thumb_icon_size">8dp</dimen>
 </resources>

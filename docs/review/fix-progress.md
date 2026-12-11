@@ -4084,6 +4084,8 @@
 
 > **26.11.18 六批修复（崩溃 #366/#367/#368/#369/#370/#371、反馈 #197/#211/#223/#224/#225/#228）的验收步骤与判据见 [`manual-test-guide-261118.md`](manual-test-guide-261118.md)（H01~H08，8 条约 25 分钟）**，每条与 §1 里对应的「未验证（L2）」一一对应；其中 #370 需要一台 Android 8.0/8.1 设备，H05/H06 需要 OPPO Watch 4 Pro 与小米手表那两类表冠/机型。
 
+- [ ] **26.12.11 M3 开关收成 26×16 真机未验（L2，只能看画面，用户自行验收）**：L0 已过（`assembleDebug` 双 flavor BUILD SUCCESSFUL；两个 APK 里六个 dimen 均为 26/16/16/8dp 且只有 default 一个配置）。改动：`values/dimens_mtrl_switch.xml` 轨道 32×20→26×16、圆钮 20→16dp、对勾 10→8dp；删掉 `values-w300dp/dimens.xml` 里把开关还原成 52×32 的那组覆盖（宽屏此前仍是 Material 原值）。经典开关（SwitchCompat）按字节码与素材像素推算在屏幕上约 54.5×14dp 轨道 + 19.5dp 实心圆钮（未上设备量）；M3 是实心填充，同宽会明显显重，用户看过等比对比图后选定 26×16。需确认：①手表与宽屏上设置项里的 M3 开关都不再比经典风格大一圈；②开关仍能点、能切换，行高没有变化；③经典风格下的开关观感与改动前一致。
+
 - [ ] **26.11.21 玻璃质感预设三档真机未验（L2，只能看画面）**：L0 已过（`:app:testStandardDebugUnitTest` 3,203 例 0 失败、`:app:testCoexistDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL，见 §1 首条）。需确认：①「设置 → 外观」玻璃开关正下方多出的「玻璃质感预设」一行能选中三档、选完回上层再进来仍是选中那档；②「主次分明」与改动前逐像素一致（卡片米白 / 深灰、按钮与选中项主色淡底）；③「稳扎稳打」下卡片、按钮、三连卡片、用户列表行、私信列表行、楼中楼预览框、「UP主觉得很赞」全部变成背景色形态，主题色只剩描边，没有一处主色淡底；④「晶莹剔透」下上述全部变主色淡底，亮色主题（尤其 B 站粉 / 知乎蓝 / 爱奇艺绿）的按钮文字与描边仍清楚；⑤选中项在三种档位下都能一眼看出（稳扎稳打是主色淡底、晶莹剔透更浓一档）；⑥关掉玻璃质感开关后三档都不生效；⑦七套主题 × 亮 / 暗各扫一遍。
 
 - [ ] **26.11.18 表情页仍漏还 Glide 资源（待修，未开单）**：`app/src/main/java/com/RobinNotBad/BiliClient/activity/EmoteActivity.kt:110` 的 `.submit().get()` 取完图没有 `manager.clear(future)`，与 §1「表情 Glide 资源泄漏」修的是**同一个 EngineKey**（表情 URL）——虽然本轮把 `EmoteUtil` 侧的租约全部归还了，这一处仍会在反复进出表情页时留下 acquired 计数。判据同崩溃 #366 那批（`Cannot recycle a resource while it is still acquired`）。
