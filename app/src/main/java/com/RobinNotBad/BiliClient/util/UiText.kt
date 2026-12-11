@@ -130,6 +130,8 @@ object UiText {
         "正在发送中" to R.string.uitext_senddynamicactivity_009,
         "最多10个选项" to R.string.uitext_senddynamicactivity_010,
         "动态" to R.string.uitext_dynamicactivity_001,
+        // 「关注」菜单名（反馈 #513）：与页面标题共用 pagename_follow
+        "关注" to R.string.pagename_follow,
         "还没输入内容呢~" to R.string.uitext_dynamicactivity_002,
         "还在加载中OvO" to R.string.uitext_dynamicactivity_003,
         "转发失败" to R.string.uitext_dynamicactivity_004,

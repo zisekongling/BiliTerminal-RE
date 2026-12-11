@@ -454,6 +454,11 @@
             android:label="@string/uitext_dynamicactivity_001"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.follow.FollowActivity"
+            android:exported="false"
+            android:label="@string/pagename_follow"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.dynamic.DynamicTopicActivity"
             android:exported="false"
             android:label="@string/uitext_dynamictopicactivity_002"

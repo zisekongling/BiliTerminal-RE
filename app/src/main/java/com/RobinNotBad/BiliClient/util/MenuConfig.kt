@@ -13,7 +13,7 @@ object MenuConfig {
     /** 全量菜单 key，顺序即默认展示顺序（对应 MenuActivity.btnNames 的全部 key）。 */
     private val BASE_ITEMS = listOf(
         "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
-        "hotsearch", "live", "timeline", "search", "dynamic",
+        "hotsearch", "live", "timeline", "search", "dynamic", FOLLOW,
         "myspace", WATCH_LATER, "message", "local", AUDIO, "settings"
     )
 
@@ -46,6 +46,14 @@ object MenuConfig {
      * 否则新分区只有新装用户看得见。它复用番剧页的实现，只是内容类型换成电影。
      */
     const val MOVIE = "movie"
+
+    /**
+     * 「关注」菜单 key（26.12.11 新增，反馈 #513，页面见 `activity/follow/FollowActivity`）。
+     *
+     * 它和「动态」并存：「动态」是完整的动态流，这里只取**关注 UP 直接投稿的视频**。
+     * 与 [BANGUMI] / [MOVIE] 同一条内容线：默认启用、对老用户回填一次（见 [ensureFollow]）。
+     */
+    const val FOLLOW = "follow"
 
     /**
      * 动作项「退出」的菜单 key：不是页面（点了直接收摊），但和页面项一样进菜单配置——
@@ -93,7 +101,7 @@ object MenuConfig {
 
     /** 历史上有独立显隐开关的菜单项（menu_<key> 布尔）。 */
     val SWITCHABLE_KEYS =
-        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, WATCH_LATER, AUDIO)
+        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, FOLLOW, WATCH_LATER, AUDIO)
 
     /** 上述开关的默认值（与旧 SettingMenuActivity 的 getBoolean 默认值一致）。 */
     val SWITCH_DEFAULTS = mapOf(
@@ -107,6 +115,8 @@ object MenuConfig {
         BANGUMI to true,
         // 电影同番剧：新装默认在菜单里
         MOVIE to true,
+        // 关注没有历史开关，同番剧 / 电影：给 true 只是为了让「从 menu_sort 迁移」的老用户也能拿到它
+        FOLLOW to true,
         // 稍后再看默认关闭：入口本来就在「我的」里，菜单项按需自己开
         WATCH_LATER to false,
         // 听歌入口：默认开启，紧跟「缓存」方便进入
@@ -234,9 +244,11 @@ object MenuConfig {
             readString,
             writeString
         )
-        // 电影排在番剧之后：先补番剧再补电影，最后按规范位置补听歌（排在缓存之后）
+        // 电影排在番剧之后：先补番剧再补电影，再补「关注」（排在动态之后），
+        // 最后按规范位置补听歌（排在缓存之后）
         val withMovie = ensureMovie(withBangumi, readString, writeString)
-        return ensureAudio(withMovie, readString, writeString)
+        val withFollow = ensureFollow(withMovie, readString, writeString)
+        return ensureAudio(withFollow, readString, writeString)
     }
 
     /** 可选私有菜单项 [key] 的显隐保存标记键（"1"/"0"，缺省 = 没保存过）。 */
@@ -314,6 +326,24 @@ object MenuConfig {
         if (MOVIE in enabled) return enabled
         if (!readString(SharedPreferencesUtil.MENU_MOVIE_STATE).isNullOrBlank()) return enabled
         val completed = insertAtCanonicalPosition(enabled, MOVIE)
+        writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
+        return completed
+    }
+
+    /**
+     * 把「关注」（[FOLLOW]，反馈 #513）补进启用列表——与 [ensureMovie] 同一套判据：
+     * [SharedPreferencesUtil.MENU_FOLLOW_STATE] 被 [saveEnabled] 写过就说明用户动过菜单配置，
+     * 缺项即「他自己关掉的」，不再加回来；只有从没保存过才补，并按 [DEFAULT_ENABLED] 的
+     * 规范顺序插到「动态」之后（「我的」之前）。
+     */
+    private fun ensureFollow(
+        enabled: List<String>,
+        readString: (String) -> String?,
+        writeString: (String, String) -> Unit
+    ): List<String> {
+        if (FOLLOW in enabled) return enabled
+        if (!readString(SharedPreferencesUtil.MENU_FOLLOW_STATE).isNullOrBlank()) return enabled
+        val completed = insertAtCanonicalPosition(enabled, FOLLOW)
         writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
         return completed
     }
@@ -437,6 +467,8 @@ object MenuConfig {
         writeString(SharedPreferencesUtil.MENU_BANGUMI_STATE, if (BANGUMI in enabled) "1" else "0")
         // 同上，电影分区的回填判据（见 ensureMovie）
         writeString(SharedPreferencesUtil.MENU_MOVIE_STATE, if (MOVIE in enabled) "1" else "0")
+        // 同上，「关注」的回填判据（见 ensureFollow）
+        writeString(SharedPreferencesUtil.MENU_FOLLOW_STATE, if (FOLLOW in enabled) "1" else "0")
         // 同上，听歌入口的回填判据（见 ensureAudio）
         writeString(SharedPreferencesUtil.MENU_AUDIO_STATE, if (AUDIO in enabled) "1" else "0")
         // 同上，可选私有项的回填判据（见 ensureOptionalItems）。逐项记：私有构建以后可能

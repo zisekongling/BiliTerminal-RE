@@ -816,6 +816,103 @@ public class DynamicApi {
         return offset_new;
     }
 
+    /**
+     * 「关注」页的一页视频投稿（反馈 #513）：关注 UP 直接投稿的视频，沿用动态流的顺序与游标。
+     * <p>
+     * 走的是与 {@link #getDynamicList} 完全相同的动态流接口（type=video），区别只在过滤：
+     * 只留 {@link FollowFeedPolicy#isFollowVideo} 认的条目（UP 直接投稿、带 bvid 与标题、非广告），
+     * 转发、专栏、追番、广告一律不进列表。字段位置见 bilibili-API/docs/dynamic/all.md 的
+     * items[].modules.module_dynamic.major.archive 与 items[].modules.module_author。
+     *
+     * @param videoList 命中的稿件追加到这里（调用方负责清空）
+     * @param offset    上一页返回的游标；首页传 null 或空串
+     * @return 下一页游标；没有下一页时返回 null
+     */
+    public static String getFollowVideoList(List<VideoCard> videoList, String offset) throws IOException, JSONException {
+        String features = "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,forwardListHidden,decorationCard,commentsNewVersion,onlyfansAssetsV2,ugcDelete,onlyfansQaCard,avatarAutoTheme,sunflowerStyle,eva3CardOpus,eva3CardVideo,eva3CardComment";
+        boolean firstPage = offset == null || offset.isEmpty();
+        String url = "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video"
+                + (firstPage ? "" : "&offset=" + offset)
+                + "&features=" + features;
+
+        // 风控对抗：添加 dm_img 参数后再进行 WBI 签名
+        String signedUrl = ConfInfoApi.signWBI(DmImgParamUtil.getDmImgParamsUrl(url));
+        JSONObject all = NetWorkUtil.getJson(signedUrl);
+
+        if (all.getInt("code") != 0) throw new JSONException(all.getString("message"));
+
+        JSONObject data = all.getJSONObject("data");
+
+        boolean has_more = data.optBoolean("has_more", false);
+        if (!has_more) {
+            has_more = data.optInt("has_more", 0) == 1;
+        }
+        // 显式 null 不能用 optString 取：Android 上的 org.json 会把它变成字符串 "null"
+        String nextOffset = data.isNull("offset") ? "" : data.optString("offset", "");
+
+        JSONArray items = data.getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (!FollowFeedPolicy.isFollowVideo(item)) continue;
+            VideoCard videoCard = analyzeFollowVideo(item);
+            if (videoCard != null) videoList.add(videoCard);
+        }
+
+        return FollowFeedPolicy.hasMore(has_more, nextOffset, firstPage ? null : offset) ? nextOffset : null;
+    }
+
+    /**
+     * 把一条「关注视频」动态解析成视频卡片。
+     * <p>
+     * 只在 {@link FollowFeedPolicy#isFollowVideo} 判过之后调用，所以 archive 的 bvid 与 title 一定在。
+     * 弹幕数与 UP 头像 VideoCard 没有对应字段、卡片也不展示，这里不取。
+     */
+    private static VideoCard analyzeFollowVideo(JSONObject item) {
+        JSONObject archive = FollowFeedPolicy.archiveOf(item);
+        if (archive == null) return null;
+
+        JSONObject modules = item.optJSONObject("modules");
+        JSONObject author = modules != null ? modules.optJSONObject("module_author") : null;
+
+        String play = "";
+        JSONObject stat = archive.optJSONObject("stat");
+        if (stat != null) {
+            play = optText(stat, "play");
+            if (play.isEmpty()) play = String.valueOf(stat.optInt("view", 0));
+        }
+
+        long aid = 0;
+        try {
+            aid = Long.parseLong(optText(archive, "aid"));
+        } catch (NumberFormatException ignored) {
+            // aid 解析不出来就留 0，详情页可以靠 bvid 进
+        }
+
+        VideoCard videoCard = new VideoCard(
+                optText(archive, "title"),
+                optText(author, "name"),
+                play,
+                optText(archive, "cover"),
+                aid,
+                optText(archive, "bvid"));
+        videoCard.duration = DurationText.secondsOf(archive);
+        if (author != null) {
+            videoCard.upMid = author.optLong("mid", 0L);
+            videoCard.created = author.optLong("pub_ts", 0L);
+        }
+        return videoCard;
+    }
+
+    /**
+     * 取 obj 的 key 当字符串；obj 为 null、缺字段、显式 null 时返回空串。
+     * <p>
+     * 不直接用 optString：Android 上的 org.json 对显式 null 会返回字符串 "null"。
+     */
+    private static String optText(JSONObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) return "";
+        return obj.optString(key, "");
+    }
+
     public static Dynamic getDynamic(long id) throws JSONException, IOException {
         String url = "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?id=" + id
                 + "&timezone_offset=-480"

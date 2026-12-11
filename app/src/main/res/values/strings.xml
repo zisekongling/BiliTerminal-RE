@@ -356,6 +356,9 @@
     <string name="pagename_creative_center">创作中心</string>
     <string name="pagename_dialog">提示</string>
     <string name="pagename_emote">表情</string>
+    <!-- 关注 UP 的视频投稿（反馈 #513） -->
+    <string name="pagename_follow">关注</string>
+    <string name="text_follow_need_login">还没有登录喵~，无法获取关注的视频\n点我去登录</string>
     <string name="pagename_image_viewer">图片查看</string>
     <string name="pagename_login_special">特殊登录</string>
     <string name="pagename_export_all_accounts">导出全部账号</string>

@@ -31,6 +31,20 @@
   - **模拟器复验**（API 21，320×408 px @240dpi = 213×272dp，已装本次构建的 debug 包）：展开态 `dumpsys activity top` 里 root 的子序是 … `left_control` → `control_layout` … → `card_bg` → `lock_overlay` → `lock_holder`；收起后恢复成 … `control_layout` … → `left_control` → `card_bg` → …。截图对照（本地 `outputs/rb514/`，不进版本库）：修复前 `repro_expanded.png`（左列盖住最左一格）、修复后 `fix_expanded.png`（最左一格完整露出）；展开条开着时再点开「跳到指定时间」卡片 `fix_card.png`（卡片与遮罩仍压在展开条与左列之上，#514 没回归）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EE（EE1–EE7）——两侧同时展开、底部展开条与左列重叠、锁定态、展开条开着时再开「无极调音」/调速面板、真实手表上的观感都只能真机看。
 
+- **26.12.11 主菜单新增「关注」：关注 UP 的视频投稿流（控制台反馈 #513，L0 已过）**：
+  - **现象**：用户原话「菜单栏加入[关注]一栏，里面都是关注的up主的视频」（OPPO OWW261，26.12.09-beta.1）。
+  - **结论**：不是 bug，是缺功能。用户拍板四条：照 bilibili-margin 的「关注」做法做；菜单项默认启用并对老用户回填；现有「动态」保留，两项都留；只做视频流，不做「关注 UP 列表筛选」。
+  - **改法**：
+    - `util/MenuConfig.kt`：新增 `const val FOLLOW = "follow"`，加进 `BASE_ITEMS`（「动态」之后）、`SWITCHABLE_KEYS` 与 `SWITCH_DEFAULTS`（默认 `true`）；新增 `ensureFollow`（与 `ensureBangumi` / `ensureMovie` 同一套判据：已在启用列表里就跳过；`menu_follow_state` 有值说明用户自己动过就跳过；否则按规范顺序插到最后一个前驱之后并写回 `menu_enabled`），`loadEnabled` 串上它；`saveEnabled` 写 `MENU_FOLLOW_STATE`。`util/SharedPreferencesUtil.java` 新增 `MENU_FOLLOW_STATE = "menu_follow_state"`。
+    - `activity/MenuActivity.kt`：`btnNames` 新增 `FOLLOW → 「关注」 / FollowActivity`；未登录分支与 `hiddenCandidates` 把「关注」和「动态」一样按登录态隐藏；`iconFor` 暂借 `icon_menu_person`（见「未验证」）。
+    - `api/FollowFeedPolicy.kt`（新增纯函数，不读资源）：`isFollowVideo(item)` = `type == "DYNAMIC_TYPE_AV"` 且 `modules.module_dynamic.major.archive` 有非空 `bvid` 与 `title` 且不是广告（`is_ad == true`，或 `ad_info` / `business_info` 有内容）；`hasMore(hasMore, nextOffset, currentOffset)` = `hasMore && nextOffset 非空 && nextOffset != currentOffset`。
+    - `api/DynamicApi.java`：新增 `getFollowVideoList(List<VideoCard>, String offset)` 与 `analyzeFollowVideo(item)`——**同一个** `/x/polymer/web-dynamic/v1/feed/all?type=video` 接口、同样的 `features` / dm_img / WBI 签名（没有新接口、没有新域名），游标用字符串（首页不带 `offset`）；逐条过 `FollowFeedPolicy.isFollowVideo` 后转成 `VideoCard`（标题 / UP 名 / 播放数 / 封面 / aid / bvid / 时长 / UP mid / 发布时间戳）。
+    - `activity/follow/FollowActivity.kt`（新增）：继承 `RefreshMainActivity`；`VideoCardAdapter` 不设 `onItemClickListener`，点击进视频详情、长按弹操作菜单，与其它视频列表一致；下拉刷新 + 上滑加载更多，游标照 `hasMore` 判据；请求代际号丢弃过期响应；整页被过滤空且还有下一页时最多连翻 3 页；未登录（`mid == 0`）不请求，给「还没有登录喵~，无法获取关注的视频 / 点我去登录」空态，登录后回到页面自动重载。
+    - `AndroidManifest.xml` 注册 `FollowActivity`（`exported="false"` + `screenOrientation="locked"`）；`res/values/strings.xml` 新增 `pagename_follow` / `text_follow_need_login`；`app/src/debug/AndroidManifest.xml` 同步补一行（debug 包把主清单每个非导出页面对 adb 开放并挂 DUMP，`DebugActivityExportTest` 守这条）。
+  - **不改的地方**：「动态」页与 `DynamicApi.getDynamicList` / `analyzeDynamic` / `analyzeVideoCard` 一行未动；`VideoCard` / `VideoCardAdapter` / `VideoCardHolder` 没改（卡片上仍没有弹幕数与头像，与其它列表一致）；没有新增接口、域名或第三方库；没有做「关注 UP 列表筛选」。
+  - **单测**：新增 `FollowFeedPolicyTest` 8 例（正常 AV；FORWARD / ARTICLE / PGC / UGC_SEASON / DRAW 等非 AV 类型；缺 `bvid` / 缺 `title` / 显式 null；`is_ad` / `ad_info` / `business_info` 三种广告标记；无广告标记的边界；null 与逐层结构缺失；`archiveOf`；`hasMore` 五种组合）。`MenuConfigTest` 同步 `FOLLOW` 并新增 4 例（默认启用、老数据回填到规范位置、用户关掉后不回填、`saveEnabled` 写标记）。
+  - **L0**：已过。在隔离 worktree（基线 `3c6ad47d`，只应用本次改动；公开构建、没有 `private/`）跑 `./gradlew.bat :app:assembleDebug`（两个 flavor 都编过）与 `./gradlew.bat :app:testStandardDebugUnitTest`：BUILD SUCCESSFUL，413 个测试类共 4380 个单测全绿（其中 `FollowFeedPolicyTest` 8 例、`MenuConfigTest` 61 例）。中途红过两次，都已解决：一次是 worktree 里没有 `key.jks`（拷来的 `local.properties` 配了 `KEY_PATH`），去掉签名键回落到默认 debug 签名后通过；一次是 `DebugActivityExportTest` 抓到主清单新增的页面没在 debug 清单里补 DUMP 声明，补上后绿。之后变基到 `7e10a8a1`（该提交只动播放器与两份文档，不涉及本次改动的任何代码文件），合并树未单独重跑，由收尾提交统一验证。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EB（EB1–EB5）——菜单里的位置与排序、列表里只有视频投稿、刷新 / 加载 / 点卡片 / 长按、退出登录后入口消失、菜单图标暂借人像，都只能真机看；**没有上真机，不能说「已修好」**。
 - **26.12.11 播放页弹 Toast 崩溃（`BadTokenException`）+ 自动重试后永久转圈：安全 Toast 封装 + 点播起播超时看门狗（控制台反馈 #511，L0 已验）**：
   - **现象**：用户原话「刚才我的终端崩溃了，我看视频的时候它就弹什么非常抱歉，以下的内容不能播放，然后放着放着就卡死了」（3gtc G79 / SDK 25 / 26.12.07 共存版）。用户拍板只修两件：① Toast 崩溃；② 自动重试后永久转圈；③「App 内反馈详情页看不到开发者回复」不修（已查明是服务端 `/feedback/mine` 没并入开发者回复，客户端没有丢条目的代码）。
   - **根因**：

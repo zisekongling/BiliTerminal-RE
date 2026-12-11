@@ -37,6 +37,13 @@ public class SharedPreferencesUtil {
      */
     public static final String MENU_MOVIE_STATE = "menu_movie_state";
     /**
+     * 同 {@link #MENU_MOVIE_STATE}，管的是「关注」（反馈 #513）：区分「menu_enabled 里没有 follow」
+     * 是升级前的老数据（需要回填到「动态」之后）还是用户自己关掉了。
+     *
+     * @see com.RobinNotBad.BiliClient.util.MenuConfig
+     */
+    public static final String MENU_FOLLOW_STATE = "menu_follow_state";
+    /**
      * 同 {@link #MENU_MOVIE_STATE}，管的是「听歌」动作项：区分「menu_enabled 里没有 audio」
      * 是升级前的老数据（需要回填到「缓存」之后）还是用户自己关掉了。
      *

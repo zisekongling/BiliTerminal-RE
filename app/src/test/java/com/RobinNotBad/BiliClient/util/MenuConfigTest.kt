@@ -15,7 +15,7 @@ class MenuConfigTest {
         assertEquals(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", "myspace", "message", "local", MenuConfig.AUDIO, "settings"
+                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             MenuConfig.DEFAULT_ENABLED
         )
@@ -52,7 +52,7 @@ class MenuConfigTest {
 
     @Test
     fun resolve_missingSwitchKeys_useDefaults() {
-        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;myspace;message;local;audio;settings"
+        val oldSort = "recommend;short_video;popular;bangumi;movie;precious;ranking;hotsearch;live;timeline;search;dynamic;follow;myspace;message;local;audio;settings"
         assertEquals(MenuConfig.DEFAULT_ENABLED, MenuConfig.resolveEnabledList(oldSort, emptyMap()))
     }
 
@@ -136,9 +136,10 @@ class MenuConfigTest {
         // 「退出」是老数据里没有的项，也在末尾补上；
         // 「番剧」是 26.11.07 新增项，按规范顺序插到「推荐」之后（不是甩到列表最前面）；
         // 「电影」是 26.11.29 新增项，规范位置在番剧之后；
-        // 「听歌」在规范表里排在「搜索」「缓存」之后，按 insertAtCanonicalPosition 落在最后一个前驱（search）之后
+        // 「听歌」在规范表里排在「搜索」「缓存」之后，按 insertAtCanonicalPosition 落在最后一个前驱之后；
+        // 「关注」（反馈 #513）在规范表里排在「动态」之后，这里同样落在最后一个前驱（search）之后、听歌之前
         assertEquals(
-            listOf("settings", "recommend", "bangumi", "movie", "local", "search", MenuConfig.AUDIO) +
+            listOf("settings", "recommend", "bangumi", "movie", "local", "search", MenuConfig.FOLLOW, MenuConfig.AUDIO) +
                 MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT,
             result
         )
@@ -227,7 +228,7 @@ class MenuConfigTest {
         val valid = MenuConfig.serialize(
             listOf(
                 "recommend", "short_video", "popular", "bangumi", "movie", "hotsearch", "search",
-                "dynamic", "myspace", "message", "local", MenuConfig.AUDIO, "settings"
+                "dynamic", MenuConfig.FOLLOW, "myspace", "message", "local", MenuConfig.AUDIO, "settings"
             ) + MenuConfig.OPTIONAL_ITEMS + MenuConfig.EXIT
         )
         val result = MenuConfig.loadEnabled(
@@ -421,6 +422,82 @@ class MenuConfigTest {
             written[key] = value
         })
         assertEquals("0", written[SharedPreferencesUtil.MENU_MOVIE_STATE])
+    }
+
+    // ---- 关注分区（反馈 #513 新增菜单项）：与番剧 / 电影同一套回填口径 ----
+
+    @Test
+    fun follow_isSwitchablePageItemEnabledByDefault() {
+        // 「关注」与「动态」并存：两者都在全量表里、都能在菜单设置里排序 / 关掉、默认启用
+        assertTrue(MenuConfig.FOLLOW in MenuConfig.ALL_ITEMS)
+        assertTrue(MenuConfig.FOLLOW in MenuConfig.SWITCHABLE_KEYS)
+        assertTrue(MenuConfig.FOLLOW in MenuConfig.DEFAULT_ENABLED)
+        assertFalse(MenuConfig.FOLLOW in MenuConfig.FIXED_ITEMS)
+        assertFalse(MenuConfig.FOLLOW in MenuConfig.ACTION_ITEMS)
+        assertEquals(
+            true,
+            MenuConfig.DEFAULT_ENABLED.indexOf(MenuConfig.FOLLOW) == MenuConfig.DEFAULT_ENABLED.indexOf("dynamic") + 1
+        )
+        assertTrue("「动态」要保留", "dynamic" in MenuConfig.DEFAULT_ENABLED)
+    }
+
+    @Test
+    fun loadEnabled_oldDataWithoutFollow_backfillsAfterDynamic() {
+        // 老用户存下的 menu_enabled 里没有 follow：不回填的话，新装用户看得见「关注」、
+        // 老用户反而看不见（提这条反馈的人自己就是老用户）。回填必须落在规范位置（动态之后）。
+        val old = MenuConfig.serialize(
+            MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.FOLLOW }
+        )
+        var written: String? = null
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> old
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, value -> written = value }
+        )
+        assertEquals(MenuConfig.DEFAULT_ENABLED, result)
+        assertEquals(MenuConfig.serialize(MenuConfig.DEFAULT_ENABLED), written)
+        assertEquals(true, result.indexOf(MenuConfig.FOLLOW) == result.indexOf("dynamic") + 1)
+    }
+
+    @Test
+    fun loadEnabled_userDisabledFollow_doesNotAddItBack() {
+        // 用户自己在菜单设置里把关注关掉：保存时写过 MENU_FOLLOW_STATE，缺项不再是老数据
+        val stored = MenuConfig.serialize(
+            MenuConfig.DEFAULT_ENABLED.filter { it != MenuConfig.FOLLOW }
+        )
+        var wrote = false
+        val result = MenuConfig.loadEnabled(
+            readString = { key ->
+                when (key) {
+                    SharedPreferencesUtil.MENU_ENABLED -> stored
+                    SharedPreferencesUtil.MENU_FOLLOW_STATE -> "0"
+                    else -> null
+                }
+            },
+            readBoolean = { null },
+            writeString = { _, _ -> wrote = true }
+        )
+        assertEquals(false, MenuConfig.FOLLOW in result)
+        assertEquals(false, wrote)
+    }
+
+    @Test
+    fun saveEnabled_recordsFollowStateMarker() {
+        val written = HashMap<String, String>()
+        MenuConfig.saveEnabled(listOf("recommend", MenuConfig.FOLLOW, MenuConfig.EXIT), { key, value ->
+            written[key] = value
+        })
+        assertEquals("1", written[SharedPreferencesUtil.MENU_FOLLOW_STATE])
+        written.clear()
+        MenuConfig.saveEnabled(listOf("recommend", MenuConfig.EXIT), { key, value ->
+            written[key] = value
+        })
+        assertEquals("0", written[SharedPreferencesUtil.MENU_FOLLOW_STATE])
     }
 
     @Test

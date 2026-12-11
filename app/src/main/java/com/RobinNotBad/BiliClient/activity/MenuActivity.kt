@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
+import com.RobinNotBad.BiliClient.activity.follow.FollowActivity
 import com.RobinNotBad.BiliClient.activity.live.RecommendLiveActivity
 import com.RobinNotBad.BiliClient.activity.message.MessageActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
@@ -99,6 +100,8 @@ class MenuActivity : BaseActivity() {
             put("timeline", Pair(UiText.of("时间线"), TimelineActivity::class.java))
             put("search", Pair(UiText.of("搜索"), SearchActivity::class.java))
             put("dynamic", Pair(UiText.of("动态"), DynamicActivity::class.java))
+            // 关注 UP 的视频投稿（反馈 #513；与「动态」并存，各走各的）
+            put(MenuConfig.FOLLOW, Pair(UiText.of("关注"), FollowActivity::class.java))
             put("myspace", Pair(UiText.of("我的"), MySpaceActivity::class.java))
             // 稍后再看（26.11.25 新增，默认关闭；「我的」里的旧入口同时保留）
             put(MenuConfig.WATCH_LATER, Pair(UiText.of("稍后再看"), WatchLaterActivity::class.java))
@@ -255,6 +258,7 @@ class MenuActivity : BaseActivity() {
         if (!loggedIn) {
             btnList.add(0, "login")
             btnList.remove("dynamic")
+            btnList.remove(MenuConfig.FOLLOW)
             btnList.remove("message")
             btnList.remove("myspace")
             btnList.remove(MenuConfig.WATCH_LATER)
@@ -322,7 +326,7 @@ class MenuActivity : BaseActivity() {
     /**
      * 可折叠的隐藏项：配置里未启用、且当前确实能渲染出来的菜单 key。
      *
-     * <p>过滤口径与主列表一致——没登录时「动态/消息/我的」进不去，不该在折叠区里出现；
+     * <p>过滤口径与主列表一致——没登录时「动态/关注/消息/我的」进不去，不该在折叠区里出现；
      * 「继续播放」只有存在会话时才有意义；固定项本来就不会被藏，天然不在其中。
      */
     private fun hiddenCandidates(enabledMenu: List<String>, loggedIn: Boolean): List<String> =
@@ -330,7 +334,7 @@ class MenuActivity : BaseActivity() {
             when (key) {
                 MenuConfig.AUDIO, MenuConfig.EXIT -> true
                 MenuConfig.RESUME -> resumeIntent != null
-                "dynamic", "message", "myspace", MenuConfig.WATCH_LATER -> loggedIn && btnNames.containsKey(key)
+                "dynamic", "message", "myspace", MenuConfig.WATCH_LATER, MenuConfig.FOLLOW -> loggedIn && btnNames.containsKey(key)
                 else -> btnNames.containsKey(key)
             }
         }
@@ -755,7 +759,8 @@ class MenuActivity : BaseActivity() {
         MenuConfig.BANGUMI -> R.drawable.icon_menu_bangumi
         MenuConfig.MOVIE -> R.drawable.icon_menu_movie
         "live" -> R.drawable.icon_menu_live
-        "login", "myspace" -> R.drawable.icon_menu_person
+        // 「关注」暂借人像图标：菜单图标由 design/menu-icons/gen_icons.py 生成（不在仓库里），不在这里手写 vector
+        "login", "myspace", MenuConfig.FOLLOW -> R.drawable.icon_menu_person
         "dynamic" -> R.drawable.icon_menu_rss
         "message" -> R.drawable.icon_menu_message
         "local" -> R.drawable.icon_menu_folder
