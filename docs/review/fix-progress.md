@@ -28,6 +28,7 @@
   - **不改的地方**：私有「扫一扫」一行未动（本机没有 `private/`）；「我的反馈」与匿名统计 / 崩溃上报 / 反馈附 mid 三个开关仍在原分组；深链解析、短链跟随、五种短链白名单一行未动。
   - **单测**：`MenuConfigTest` 新增 4 例（规范顺序里在「设置」前一格 / 老用户缺项回填到「设置」之前 / 用户关掉后不回填 / `saveEnabled` 记录状态），并按新菜单项改了两处既有断言（`DEFAULT_ENABLED` 期望列表、老数据回填的插入位置）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 19s**（增量）：420 套件 / **4461 例 / 0 失败 / 0 错误**（`MenuConfigTest` 65 例），两个 flavor 的 debug APK 全部产出。路上修了两类自己的错：① `MenuConfig.saveEnabled(enabled, writeString, optionalItems)` 有 `@JvmOverloads`，测试里用尾 lambda 会把 lambda 绑到 `optionalItems` 上，得写成 `writeString = { … }`；② 两条既有断言写死了老顺序（`DEFAULT_ENABLED` 列表、老数据回填后位置），补上新菜单项后要跟着改。
+  - **补丁（26.12.12）**：首版漏了 `setMenuClick()` —— `BaseActivity` 只在 `asyncInflate` 那条路径里自动给 `InstanceActivity` 挂「点顶栏打开菜单」（`BaseActivity.kt:1019`），本页是普通 `setContentView`，所以顶栏点了没反应。已在 `onCreate` 里补上，并留了注释说明为什么必须自己挂。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
 
 - **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：

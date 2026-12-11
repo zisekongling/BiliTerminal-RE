@@ -29,6 +29,10 @@ class ShortLinkActivity : InstanceActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_short_link)
         setPageName(getString(R.string.menu_short_link))
+        // 顶栏点击「打开菜单」必须自己挂：BaseActivity 只在 asyncInflate 那条路径里自动挂
+        // （见 BaseActivity.asyncInflate 里的 `if (this is InstanceActivity) setMenuClick()`），
+        // 本页是普通 setContentView，漏了这一行就表现为「点最上面的菜单键没反应」。
+        setMenuClick()
 
         val input = findViewById<EditText>(R.id.short_link_input)
         val openButton = findViewById<MaterialButton>(R.id.btn_short_link_open)
