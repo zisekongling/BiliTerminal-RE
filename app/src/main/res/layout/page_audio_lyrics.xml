@@ -4,7 +4,7 @@
     android:id="@+id/audio_lyric_page_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF0A0B10"
+    android:background="@color/audio_page_bg"
     android:orientation="vertical"
     android:paddingHorizontal="10dp"
     android:paddingTop="8dp"
@@ -30,19 +30,19 @@
             android:maxLines="1"
             android:text="@string/audio_lyric_title"
             app:drawableStartCompat="@drawable/arrow_back"
-            android:textColor="#CCFFFFFF"
+            android:textColor="@color/audio_text_secondary"
             android:textSize="11.5sp" />
 
         <TextView
             android:id="@+id/audio_lyric_manual_btn"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_audio_pill_accent"
+            android:background="@drawable/bg_audio_chip_accent"
             android:gravity="center"
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_lyric_manual_btn"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_on_accent"
             android:textSize="10.5sp" />
     </LinearLayout>
 
@@ -63,7 +63,7 @@
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_lyric_delay_minus"
-            android:textColor="#E6FFFFFF"
+            android:textColor="@color/audio_text_soft"
             android:textSize="10sp" />
 
         <TextView
@@ -75,7 +75,7 @@
             android:paddingHorizontal="9dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_lyric_delay_zero"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_primary"
             android:textSize="10sp" />
 
         <TextView
@@ -86,7 +86,7 @@
             android:paddingHorizontal="8dp"
             android:paddingVertical="3dp"
             android:text="@string/audio_lyric_delay_plus"
-            android:textColor="#E6FFFFFF"
+            android:textColor="@color/audio_text_soft"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -116,7 +116,7 @@
             android:layout_height="wrap_content"
             android:gravity="center"
             android:text="@string/audio_lyric_empty"
-            android:textColor="#AAFFFFFF"
+            android:textColor="@color/audio_text_muted"
             android:textSize="11.5sp" />
 
         <TextView
@@ -124,11 +124,11 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@drawable/bg_audio_pill_accent"
+            android:background="@drawable/bg_audio_chip_accent"
             android:paddingHorizontal="12dp"
             android:paddingVertical="6dp"
             android:text="@string/audio_lyric_manual_search_cta"
-            android:textColor="#FFFFFFFF"
+            android:textColor="@color/audio_text_on_accent"
             android:textSize="11.5sp" />
     </LinearLayout>
 

@@ -2804,6 +2804,14 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **写新来源时照抄 `RecommendPageFeedSource` 的四条硬约束**：① 追加数据 + `onItemsLoaded` + 预加载必须在**同一个主线程 turn** 里按序做（否则 ViewPager2 报 `Inconsistency detected`）；② 推荐接口不返回 `cid` / `owner.face`，取流前用 `VideoInfoApi.getVideoInfo(aid).cids` 补 cid（缓存进 `ConcurrentHashMap`），头像留空（新版 UI 判空不加载）；③ 一页可能被屏蔽规则整批滤空，要**接着往下翻**（`MAX_EMPTY_ATTEMPTS = 3`），回空会让列表停在最后一条；④ `Collections.newSetFromMap(ConcurrentHashMap())` 而不是 `newKeySet()`（API 24，见 §1 表）。
 - **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页语义与 `RecommendMixer` 的配比是两边共同的依据。
 
+### 7.114 听歌页的「深底白字」是硬编码，透出软件背景后在亮色模式下必然看不清（26.12.12）
+
+- **现象**：亮色模式下进听歌页，多队列页（`page_audio_queue.xml`）与歌词页（`page_audio_lyrics.xml`）的字仍是白色，压在浅色背景上看不清。
+- **两个根因叠在一起**：① 这两页的页面底色、字色、卡片 / 胶囊底全是**字面量**（`#FF0A0B10` + `#FFFFFFFF` 系），从不读 `values/`（暗）与 `values-notnight/`（亮）；② 26.12.11 的「透出软件背景」（`AudioPlayerActivity.registerBackdropRoot` / `applyBackdropRoots`，判据 `ColorScheme.hasWindowBackdrop()`）在开着背景图或弥散光晕时把页面根背景置空，亮色模式下透出的就是浅色窗口背景。
+- **主控台不受影响、也别去改它**：`page_audio_main_square.xml` / `page_audio_main_round.xml` 底下是自绘的深色封面流光（`ui/audio/AudioAmbientBackgroundView`，没有任何 `isLight` 分支），两模式都固定深色，白字没问题；`bg_audio_pill_accent.xml`（主控台 `audio_btn_nest` 的底）在两模式都必须是深色叠层，跟着亮色改就会出现白底白字。
+- **改法**：新增 `res/values/colors_audio_overlay.xml`（暗色，取值与旧字面量 1:1）+ `res/values-notnight/colors_audio_overlay.xml`（亮色，米白底 + 深字），22 个 `audio_*` 语义色；`AudioPlayerActivity` 里按模式取色用 `ContextCompat.getColor(this, R.color.audio_*)`（三个适配器各预取一份）。
+- **改这两页时的硬规矩**：不许再往 `page_audio_queue.xml` / `page_audio_lyrics.xml` / `item_audio_queue.xml` / `item_audio_lyric.xml` 写 `#` 字面量色值，一律走 `audio_*` 语义色；新增文字或叠层时先在两份 `colors_audio_overlay.xml` 里加同一个名字（暗色写原值、亮色写深字 / 浅底）。压在主色实心胶囊上的字用 `audio_text_on_accent`（两模式都白，故意不进 `values-notnight/`）。
+
 ---
 
 ## 10. 动手前的检查清单

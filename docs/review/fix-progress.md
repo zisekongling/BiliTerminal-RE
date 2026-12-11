@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 听歌队列页 / 歌词页在亮色模式下字还是白的（用户报，L0 已验）**：
+  - **现象**：用户原话「修复音乐播放器的队列页和歌词页的字体再亮色模式下依旧是白色的问题」（「再」＝「在」）。亮色模式下进听歌页，多队列页与歌词页的字仍是白色，压在浅色背景上看不清。
+  - **根因**：两个原因叠在一起。① 这两页的页面底色、字色、卡片 / 胶囊底全是**字面量**（深底 `#FF0A0B10` + `#FFFFFFFF` 系），从不读 `values/`（暗）与 `values-notnight/`（亮）那套资源覆盖；② 26.12.11 听歌七项里的「队列页 / 歌词页透出软件背景」（`AudioPlayerActivity.registerBackdropRoot` / `applyBackdropRoots`，判据 `ColorScheme.hasWindowBackdrop()`）在开着背景图或弥散光晕时把页面根背景置空，亮色模式下透出的正是浅色窗口背景，白字直接压在白底上。主控台那页有自绘深色封面流光（`ui/audio/AudioAmbientBackgroundView` 里没有任何 `isLight` 分支），两模式都固定深色，所以只有这两页出问题。
+  - **改法**（用户拍板「这两页跟随亮色模式」+ 确认自己开着弥散光晕）：
+    - `app/src/main/res/values/colors_audio_overlay.xml`（新增，暗色）与 `app/src/main/res/values-notnight/colors_audio_overlay.xml`（新增，亮色）：22 个语义色。暗色取值与改动前的字面量**逐项 1:1**（保证暗色观感不变）；亮色换成米白底 `#FFF4E7DF` + 深字基色 `#2B2026`（不透明度沿用 FF/DD/CC/AA/99/8C/88/66/E6 六档）、叠层底 `#CCFEF7F1` + 描边 `#1F000000`、行高亮 `#26E84B85` + `#66E84B85`、主色胶囊与选中页签实心 `#FFE84B85`。`audio_text_on_accent`（压在主色实心胶囊上的字）两模式都是白，故意不进亮色覆盖。
+    - 新增 `app/src/main/res/drawable/bg_audio_chip_accent.xml`（队列 / 歌词页的主色小胶囊，原来这两页直接套主控台的 `bg_audio_pill_accent`）与 `bg_audio_row_highlight.xml`（队列行「正在播放 / 已勾选」）；`bg_audio_card` / `bg_audio_pill` / `bg_audio_queue_tab_idle` / `bg_audio_queue_tab_active` 四个既有 drawable 换成语义色。
+    - `AudioPlayerActivity.kt`：10 处写死的字色 / 行底色赋值（8 处 `setTextColor` + 2 处行 `setBackgroundResource`，共 `Color.WHITE` / `Color.argb` / `Color.parseColor` 12 个字面量）改成 `ContextCompat.getColor(this, R.color.audio_*)`——页签、队列行、歌词行三处各自预取一份（适配器随页面重建，切模式后自然重取）。
+    - 4 份布局的硬编码色值清零：`page_audio_queue.xml`、`page_audio_lyrics.xml`、`item_audio_queue.xml`、`item_audio_lyric.xml` 的 `android:textColor` / `android:background` 改指上面的 `@color/…` 与 `@drawable/…`。
+  - **不改的地方**：`bg_audio_pill_accent.xml` 保持原样（加注释改成主控台专用）——主控台的 `audio_btn_nest` 是白字压在它上面，而主控台两模式都固定深色，跟着改就会在主控台出现白底白字；主控台各布局、`applyBackdropRoots` 的透出逻辑、暗色下这两页的观感（色值逐项对齐，只有两处初始值与绑定后的实际值差半档：`item_audio_queue` 的序号 `#80FFFFFF`→`#88FFFFFF`、队列页空闲页签字 `#C8FFFFFF`→`#CCFFFFFF`，绑定后都是同一个值）都没动。
+  - **L0**：`./gradlew.bat :app:assembleDebug` **BUILD SUCCESSFUL in 4m 29s**（两个 flavor 的 8 个 APK 全部重出）。本机物理内存只有 7 GB、系统提交上限 16 GB（pagefile 固定 8 GB），默认 4 G + 2 G 两个堆必挂，按 `docs/agents/build.md`「环境坑」改用 `-Dorg.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m -Dkotlin.daemon.jvmargs=-Xmx1792m` + `--no-parallel --max-workers=1` 才过；此前两轮报错（`Native memory allocation (malloc) failed … Chunk::new`、`java.lang.OutOfMemoryError: GC overhead limit exceeded`）全是 JVM 内存不足，与改动无关。`:app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 53s**，两 flavor 各 4321 例、合计 8642 例，0 失败 0 跳过。
+  - **产物核对（静态）**：`aapt2 dump resources app-standard-universal-debug.apk` 显示 22 个 `audio_` 颜色全部进包，其中 21 个带 `(notnight)` 亮色值——`audio_page_bg` 亮色 `#FFF4E7DF`、`audio_text_primary` 亮色 `#FF2B2026`、卡片底 `#CCFEF7F1`、行高亮 `#26E84B85`；`audio_text_on_accent` 只有单值 `#FFFFFFFF`（压主色实心胶囊，设计如此）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EL（EL1–EL4）——亮色下两页的字能看清、暗色回归不变、开着背景图 / 弥散光晕也清、主控台不被牵连。
+
 - **26.12.11 短视频来源改成「推荐页视频」，默认开启（控制台反馈 #344，L0 待填）**：
   - **需求**：用户报「能把短视频改成自己的推荐页视频或是手机上的吗？一堆不感兴趣不太喜欢」，控制台回复「短视频改成自己的推荐页视频」。拍板四件事：设置里加「短视频来源」（推荐页视频 / 短视频流）；取数跟随现有「推荐源」（网页 / APP / 混合）；屏蔽作者与屏蔽词在短视频里同样生效；本轮不加「不感兴趣」入口。默认值＝推荐页视频（用户原话：「这个功能默认开启哦」）。
   - **改法**：

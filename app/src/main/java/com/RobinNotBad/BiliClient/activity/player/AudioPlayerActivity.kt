@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -1662,13 +1663,17 @@ class AudioPlayerActivity : BaseActivity() {
             val queues = AudioMultiQueueStore.listQueues()
             val activeId = latestSnapshot.queueId.ifEmpty { AudioMultiQueueStore.activeQueueId() }
             val density = resources.displayMetrics.density
+            // 文字与叠层底色随亮暗模式（暗色压深底 / 亮色压浅底，见 res/values{,-notnight}/colors_audio_overlay.xml）
+            val tabActiveText = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_on_accent)
+            val tabIdleText = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_secondary)
+            val tabAddText = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_primary)
             tabsContainer.removeAllViews()
             for (slot in queues) {
                 val selected = slot.id == activeId
                 val chip = TextView(this@AudioPlayerActivity).apply {
                     text = "${slot.name}(${slot.tracks.size})"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTextColor(if (selected) Color.WHITE else Color.argb(200, 255, 255, 255))
+                    setTextColor(if (selected) tabActiveText else tabIdleText)
                     setBackgroundResource(if (selected) R.drawable.bg_audio_queue_tab_active else R.drawable.bg_audio_queue_tab_idle)
                     val ph = (9f * density).toInt()
                     val pv = (4f * density).toInt()
@@ -1694,7 +1699,7 @@ class AudioPlayerActivity : BaseActivity() {
             val addChip = TextView(this@AudioPlayerActivity).apply {
                 text = "+"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(Color.WHITE)
+                setTextColor(tabAddText)
                 setBackgroundResource(R.drawable.bg_audio_queue_tab_idle)
                 val ph = (9f * density).toInt()
                 val pv = (3.5f * density).toInt()
@@ -1754,6 +1759,14 @@ class AudioPlayerActivity : BaseActivity() {
         private var items: List<AudioTrack> = emptyList()
         private var activeIdx: Int = -1
 
+        // 行内文字与序号色按亮暗模式取值（适配器随笔页面重建，切模式后自然重取）
+        private val indexAccent = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_index_accent)
+        private val rowTextPrimary = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_primary)
+        private val rowTextSecondary = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_secondary)
+        private val rowTextPlaying = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_playing)
+        private val rowTextTertiary = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_tertiary)
+        private val rowTextQuiet = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_quiet)
+
         fun submit(newItems: List<AudioTrack>, activeIndex: Int) {
             items = newItems
             activeIdx = activeIndex
@@ -1794,16 +1807,16 @@ class AudioPlayerActivity : BaseActivity() {
 
             if (inSelect) {
                 holder.index.text = if (checked) "✓" else "○"
-                holder.index.setTextColor(if (checked) Color.parseColor("#FFFB7299") else Color.parseColor("#88FFFFFF"))
+                holder.index.setTextColor(if (checked) indexAccent else rowTextQuiet)
                 holder.title.text = item.title
-                holder.title.setTextColor(if (checked) Color.WHITE else Color.parseColor("#CCFFFFFF"))
-                holder.itemView.setBackgroundResource(if (checked) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
+                holder.title.setTextColor(if (checked) rowTextPrimary else rowTextSecondary)
+                holder.itemView.setBackgroundResource(if (checked) R.drawable.bg_audio_row_highlight else R.drawable.bg_audio_pill)
             } else {
                 holder.index.text = if (playing) "▶" else "${position + 1}"
-                holder.index.setTextColor(if (playing) Color.parseColor("#FFFB7299") else Color.parseColor("#99FFFFFF"))
+                holder.index.setTextColor(if (playing) indexAccent else rowTextTertiary)
                 holder.title.text = item.title
-                holder.title.setTextColor(if (playing) Color.WHITE else Color.parseColor("#DDFFFFFF"))
-                holder.itemView.setBackgroundResource(if (playing) R.drawable.bg_audio_pill_accent else R.drawable.bg_audio_pill)
+                holder.title.setTextColor(if (playing) rowTextPrimary else rowTextPlaying)
+                holder.itemView.setBackgroundResource(if (playing) R.drawable.bg_audio_row_highlight else R.drawable.bg_audio_pill)
             }
 
             holder.sub.text = buildString {
@@ -1959,6 +1972,11 @@ class AudioPlayerActivity : BaseActivity() {
         private var lines: List<LyricLine> = emptyList()
         private var activeIdx: Int = -1
 
+        private val lineTextPrimary = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_primary)
+        private val lineTextPlaying = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_playing)
+        private val lineTextQuiet = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_quiet)
+        private val lineTextFaint = ContextCompat.getColor(this@AudioPlayerActivity, R.color.audio_text_faint)
+
         fun submit(newLines: List<LyricLine>) {
             lines = newLines
             activeIdx = -1
@@ -1984,12 +2002,12 @@ class AudioPlayerActivity : BaseActivity() {
             val line = lines[position]
             val active = position == activeIdx
             holder.main.text = line.text
-            holder.main.setTextColor(if (active) Color.WHITE else Color.parseColor("#88FFFFFF"))
+            holder.main.setTextColor(if (active) lineTextPrimary else lineTextQuiet)
             holder.main.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (active) 14f else 11.5f)
             if (line.translation.isNotEmpty()) {
                 holder.trans.visibility = View.VISIBLE
                 holder.trans.text = line.translation
-                holder.trans.setTextColor(if (active) Color.parseColor("#DDFFFFFF") else Color.parseColor("#66FFFFFF"))
+                holder.trans.setTextColor(if (active) lineTextPlaying else lineTextFaint)
             } else {
                 holder.trans.visibility = View.GONE
             }

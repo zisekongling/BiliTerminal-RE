@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 听歌页「队列页 / 歌词页」的文字与浅色叠层（队列行、胶囊、页签）。
+     这两页原来是写死的白字压深底 #0A0B10，不走亮暗两套资源；26.12.10 起这两页会把底色透出成软件背景
+     （ColorScheme.hasWindowBackdrop() 为真时把根布局底色置空），亮色模式下透出来的就是浅色底，
+     白字于是变成白压白看不见。这里把字色与叠层底色收成按模式切换的语义色。
+     本文件 = 暗色取值，与原字面量完全一致；亮色取值在 values-notnight/colors_audio_overlay.xml。
+     主控台页（page_audio_main_square / page_audio_main_round）是自绘的深色封面流光，两种模式都固定深色，
+     不吃这套颜色（它的胶囊仍用 bg_audio_pill_accent）。 -->
+<resources>
+    <!-- 页面底色：透出软件背景时由 AudioPlayerActivity.applyBackdropRoots() 置空 -->
+    <color name="audio_page_bg">#FF0A0B10</color>
+
+    <!-- 文字层次，由亮到暗。亮色下换成同透明度的深色字，层次关系不变 -->
+    <color name="audio_text_primary">#FFFFFFFF</color>
+    <color name="audio_text_playing">#DDFFFFFF</color>
+    <color name="audio_text_secondary">#CCFFFFFF</color>
+    <color name="audio_text_muted">#AAFFFFFF</color>
+    <color name="audio_text_tertiary">#99FFFFFF</color>
+    <color name="audio_text_dim">#8CFFFFFF</color>
+    <color name="audio_text_quiet">#88FFFFFF</color>
+    <color name="audio_text_faint">#66FFFFFF</color>
+    <color name="audio_text_soft">#E6FFFFFF</color>
+
+    <!-- 弱底：队列行、胶囊、未选中的队列页签 -->
+    <color name="audio_chip_fill">#1AFFFFFF</color>
+    <color name="audio_chip_stroke">#26FFFFFF</color>
+    <color name="audio_row_fill">#24FFFFFF</color>
+    <color name="audio_row_stroke">#33FFFFFF</color>
+
+    <!-- 高亮底：正在播放 / 已勾选的队列行（浅粉底 + 深色字） -->
+    <color name="audio_highlight_fill">#3DFB7299</color>
+    <color name="audio_highlight_stroke">#99FB7299</color>
+
+    <!-- 主色小胶囊（按钮型；亮色下是实心主色，配白字，见 audio_text_on_accent） -->
+    <color name="audio_chip_accent_fill">#3DFB7299</color>
+    <color name="audio_chip_accent_stroke">#99FB7299</color>
+
+    <!-- 选中的队列页签 -->
+    <color name="audio_tab_active_fill">#44FB7299</color>
+    <color name="audio_tab_active_stroke">#BBFB7299</color>
+
+    <!-- 序号 / 播放标记的粉色 -->
+    <color name="audio_index_accent">#FFFB7299</color>
+
+    <!-- 主色小胶囊上的字：亮色下胶囊是实心主色，字必须仍是白色，所以不进亮色覆盖 -->
+    <color name="audio_text_on_accent">#FFFFFFFF</color>
+</resources>

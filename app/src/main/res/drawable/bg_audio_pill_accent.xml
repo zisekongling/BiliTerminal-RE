@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 主控台页专用：那一页是自绘的深色封面流光，两种模式都固定深色，所以这个胶囊不做亮暗两套
+     （队列页 / 歌词页的主色胶囊用 bg_audio_chip_accent，行高亮用 bg_audio_row_highlight）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="#3DFB7299" />
