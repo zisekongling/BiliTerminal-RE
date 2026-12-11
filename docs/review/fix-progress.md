@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 所有多选界面支持「长按后按住滑动连选」（用户需求，L0 已验）**：
+  - **需求**：用户原话「所有的多选界面增加新的选择方法，进入多选后，长按某一条目，使此条目被选中，之后继续按住并滑动，经过的条目自动被选中」。四项取舍由用户拍板：①收藏夹页多选态长按原先弹「批量移动 / 复制」，这一手改给拖动，批量移动 / 复制挪到 manageBar 的「移动(n)」格；②滑过已选条目按开关语义**取消**（不是只加不减）；③非多选态长按仍只是「进入多选并选中该条」，同一次手势不续拖；④手指到列表上下边缘**自动滚动**，滚过去的条目继续参与。
+  - **改法**：
+    - 新增 `util/view/DragSelect.kt`：`DragSelectGesture`（纯逻辑状态机：`begin` / `moveTo` / `end` + `visited` 去重 + 区间补齐，快速滑动不漏行）、`DragSelectTarget`（`dragSelectAt(position, anchor): Boolean`，返回 false 表示这行不参与拖动）、`DragSelectTouch`（`RecyclerView.OnItemTouchListener`：长按起手后接管 MOVE，边缘带按屏高 1/6、逐帧 16ms 滚动 4–28px，起手时把长按那一行的按下态涟漪清掉——事件被接管后子 View 收不到抬手，不清会一直亮着）。
+    - 新增 `util/view/DialogDragSelect.kt`：同一套状态机给 `TerminalDialog` 的多选弹窗用——每行自己挂 `OnTouchListener` 管长按（`ViewConfiguration.getLongPressTimeout()`），起手后 `requestDisallowInterceptTouchEvent(true)` 防外层 ScrollView 抢事件，命中按屏幕矩形逐行算，同样带边缘自动滚动。
+    - `adapter/video/SelectionAdapter.kt`：接 `DragSelectTarget`，新增 `onSelectionDragStart` / `onSelectionDragToggle` 两个钩子与 `protected handleLongPress(rowPosition, ifNotDragging)`；`dragSelectAt` 收口成默认口径「非多选态 false / 锚点已选保持 / 其余交给 toggle」。
+    - 四个适配器（`CacheListAdapter` / `LocalFolderAdapter` / `DownloadAdapter` / `VideoCardAdapter`）的长按统一改走 `handleLongPress`，各自实现 `isSelectableRow` / `isRowSelected`。两处下标不同：`VideoCardAdapter` 传的是**卡片下标**（`cardIndex(position)` 换算）不是行下标；`CacheListAdapter` 一行可能是文件夹也可能是视频，`dragSelectAt` 按 `flatItems` 的类型还原成各自原始下标再交给页面。
+    - 四个页面（`LocalListActivity` / `LocalFolderListActivity` / `DownloadListActivity` / `FavoriteVideoListActivity`）在 `onCreate` 装一次 `DragSelectTouch`，`onSelectionDragStart` 里调它的 `begin(position)`；退出多选 / `onDestroy` 时 `cancel()` / `detach()`。
+    - `FavoriteVideoListActivity`：manageBar 新增「移动(n)」一格（程序化生成，样式照「加队列 / 下载」那两格），点开才是「移动到… / 复制到…」；原多选态长按弹的 `showBulkTransferMenu` 收成 `showBulkTransferChooser`（去掉与栏上重复的「加队列」）。
+    - `TerminalDialog.buildMultiChoice`：可选条目行 `bind` 手势，起手 = 已选保持、未选勾上，滑过 = toggle，与点击共用同一份 `model.toggle` + `refresh()`（上限提示、分组折叠、全选行都照旧）；底部提示换成新增的 `dialog_multi_drag_hint`（「长按滑动连选，点空白处取消」）。
+    - `adapter/video/VideoCardHolder.kt`：`ACTION_DOWN` 复位 `suppressClickAfterLongPress` 并撤掉未到点的长按定时器——拖动接管后本 View 收不到 UP，那个标记没人清，下一次点击会被白吞一次。
+  - **不改的地方**：单击切换、全选、分组折叠、上限提示、批量菜单的条目与上限（历史单批 100 条、收藏夹批量下载 20 条）一行未动；`VoteInfoActivity` 的投票多选与 `SearchActivity` 的搜索历史不属「进入多选」范畴，没碰；`multiGroupChoice` 当前无调用点，只跟着 `buildMultiChoice` 一起具备能力。
+  - **单测**：新增 `util/view/DragSelectGestureTest` 11 例——长按起手只勾落点、下滑 / 上滑区间补齐（含越界不抛异常）、滑过已选会取消、锚点自身不被取消、同一次手势每条只翻一次、抬手后状态清空可重开、移到同一行不算移动、不可参与的行起手失败、越界下标不起手、拖动中途列表变短不抛异常。
+  - **L0**：`./gradlew.bat :app:assembleStandardDebug :app:assembleCoexistDebug :app:testStandardDebugUnitTest` 通过（单测 4681 例 0 失败）；`npx markdownlint-cli2` 0 错误。注：本机双 flavor **并行**编译会 OOM（`Not enough memory to run compilation`），按台账老办法单 flavor 顺序 + `-Pkotlin.daemon.jvmargs="-Xmx3072m -XX:+UseG1GC"`，`gradle.properties` 未改。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DU——四个列表页与历史多选弹窗的长按起手、滑过勾选 / 取消、边缘自动滚动、按下态不乱亮、非多选态长按仍只进多选（DU1–DU9），要看画面 + 判手感。
 - **26.12.11 听歌模式流光封面、圆屏顶栏居中适配与主屏音量按钮加回（用户反馈，L0 已验）**：
   - **现象**：用户实机体验反馈三点：① 柔焦封面氛围底图观感不佳，改为纯流光封面；② 圆屏模式下顶栏文字与功能按键未居中适配，易贴边切角；③ 主控屏缺少直接调整音量的按钮。
   - **改法**：
