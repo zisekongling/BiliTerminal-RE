@@ -47,6 +47,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.Aria2Util
+import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
@@ -1412,6 +1413,17 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.desc_recommend_rerank),
             SettingsKeys.RECOMMEND_RERANK_ENABLE,
             RecommendPrefs.RERANK_DEFAULT
+        )
+
+        title("详情页")
+        // 视频详情页自动跳番剧详情（控制台反馈 #515）：默认**开** = 与现在完全一样，
+        // 老用户升级后行为不变；关掉后停在视频自己的详情页（评论、数据、播放都走这个视频本身），
+        // 详情页留一个「所属番剧」入口，想去番剧时手动点。判据在 util/BangumiAutoJumpPolicy.kt。
+        switch(
+            getString(R.string.setting_detail_auto_jump_bangumi),
+            getString(R.string.desc_detail_auto_jump_bangumi),
+            SettingsKeys.DETAIL_AUTO_JUMP_BANGUMI,
+            BangumiAutoJumpPolicy.DEFAULT_ENABLED
         )
 
         nav(

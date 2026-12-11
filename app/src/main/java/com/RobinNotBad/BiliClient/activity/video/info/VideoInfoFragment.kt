@@ -76,6 +76,7 @@ import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.VideoCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
+import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -203,6 +204,22 @@ class VideoInfoFragment : BaseFragment() {
         val intent = Intent()
         intent.setClass(requireContext(), ChooseFriendActivity::class.java)
         chooseFriendLauncher.launch(intent)
+    }
+
+    /**
+     * 「所属番剧」入口（反馈 #515）：关掉「视频自动跳番剧详情」后，用户从这里手动去番剧详情页。
+     *
+     * 跳转调用与自动跳转**完全一样**（同一个 [TerminalContext.enterVideoDetailPage] +
+     * [BangumiApi.getMdidFromEpid] + "media"），只有两点差别：
+     * 1. 这里是用户自己点的，所以**不 finish 当前页**——从番剧页按返回键回到的是这个视频自己的详情页；
+     * 2. 番剧 id 反查是网络请求，同样放 [CenterThreadPool]，不在主线程打接口。
+     */
+    private fun openBelongBangumi(epid: Long) {
+        val context = context ?: return
+        CenterThreadPool.run {
+            TerminalContext.getInstance()
+                .enterVideoDetailPage(context, BangumiApi.getMdidFromEpid(epid), null, "media")
+        }
     }
 
     /**
@@ -669,7 +686,10 @@ class VideoInfoFragment : BaseFragment() {
 
         rootview.visibility = View.GONE
 
-        if (videoInfo!!.epid != -1L) {
+        // 反馈 #515：自动跳番剧详情页由「设置 → 实验室 → 视频自动跳番剧详情」说了算。
+        // 默认开 = 与现在完全一样；关掉后停在视频自己的详情页（评论、数据、播放都走这个视频本身），
+        // 想去番剧时点详情页的「所属番剧」入口。判据在 util/BangumiAutoJumpPolicy.kt，别在这里写死。
+        if (BangumiAutoJumpPolicy.shouldAutoJumpToBangumi(videoInfo!!.epid, BangumiAutoJumpPolicy.isEnabled())) {
             val context = rootview.context ?: return
             CenterThreadPool.run {
                 TerminalContext.getInstance()
@@ -942,13 +962,18 @@ class VideoInfoFragment : BaseFragment() {
             val info = videoInfo ?: return@setOnClickListener
             val url = ShareTexts.videoUrl(info.bvid)
             val upName = info.staff?.firstOrNull()?.name
-            ShareSheet.panel(requireContext())
+            val panel = ShareSheet.panel(requireContext())
                 .copyLink(url)
                 .openInOtherApp(url)
                 .shareText(R.string.share_video, ShareTexts.videoShareText(info.title, info.bvid, upName), url)
                 .toDynamic { relayToDynamic() }
                 .toMessage { relayToFriend() }
-                .show()
+            // 反馈 #515：关掉「视频自动跳番剧详情」后，「所属番剧」入口挂在转发面板的最后一项。
+            // 只在这个视频确实关联了番剧（epid 不是「不是番剧」的哨兵值）时才加，普通视频不显示。
+            if (info.epid != BangumiAutoJumpPolicy.EPID_NONE) {
+                panel.customItem(getString(R.string.text_belong_bangumi)) { openBelongBangumi(info.epid) }
+            }
+            panel.show()
         }
         relay.setOnLongClickListener {
             StringUtil.copyText(requireContext(), "https://www.bilibili.com/" + videoInfo!!.bvid)

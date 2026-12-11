@@ -16,9 +16,13 @@ import com.RobinNotBad.BiliClient.util.view.ShareTexts
 /**
  * 「分享 / 转发」面板与它背后的几个动作。
  *
- * 面板固定五项，顺序与 PiliPlus 一致：
+ * 面板默认五项，顺序与 PiliPlus 一致：
  * 复制链接 / 其它app打开 / 分享视频（直播间、文章叫别的名字）/ 分享至动态 / 分享至消息。
  * 各页面只提供自己的链接、文案和两个回调，不再各写一套弹窗与兜底逻辑。
+ *
+ * 26.12.11 起（反馈 #515）**不再固定五项**：调用方可以用 [Panel.customItem] 在这五项之后
+ * 追加自己的条目（视频详情页用它加「所属番剧」）。追加项同样受下面第 2 条约束——
+ * 没有实现依据就不要加。
  *
  * 两条硬规矩（来自用户拍板）：
  * 1. 「其它app打开」「分享视频」都要**先探测有没有可用目标**，没有就提示并复制链接兜底，绝不静默失败；
@@ -147,7 +151,8 @@ object ShareSheet {
 
     /**
      * 面板本体。条目按调用顺序排列，所以调用方按
-     * 复制链接 → 其它app打开 → 分享 → （分享至动态）→ 分享至消息 的顺序链式调用即可。
+     * 复制链接 → 其它app打开 → 分享 → （分享至动态）→ 分享至消息 的顺序链式调用即可；
+     * 26.12.11 起可以在最后用 [customItem] 追加自定义条目，它排在已加的条目之后。
      */
     class Panel internal constructor(private val context: Context) {
 
@@ -185,6 +190,14 @@ object ShareSheet {
         /** 分享至消息；[action] 里通常是 [ShareSheet.requestFriend]。 */
         fun toMessage(action: () -> Unit): Panel =
             add(context.getString(R.string.share_to_message), action)
+
+        /**
+         * 追加一项自定义条目，排在已经加上的条目之后。
+         *
+         * 26.12.11（反馈 #515）视频详情页用它加「所属番剧」——只在视频确实关联了番剧时才加。
+         * 仍然受类注释第 2 条约束：没有实现依据的页面不要调它。
+         */
+        fun customItem(label: String, action: () -> Unit): Panel = add(label, action)
 
         /** 当前条目数（单测与自检用）。 */
         fun itemCount(): Int = labels.size

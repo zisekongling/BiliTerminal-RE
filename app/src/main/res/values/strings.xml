@@ -4566,4 +4566,9 @@
     <string name="audio_queue_batch_cache_starting">正在解析并提交 %1$d 首纯音频缓存…</string>
     <string name="audio_queue_batch_cache_summary">已入队 %1$d 首，已缓存 %2$d 首，失败 %3$d 首</string>
     <string name="audio_queue_batch_cache_summary_folder">已入队 %1$d 首（归入「%2$s」），已缓存 %3$d 首，失败 %4$d 首</string>
+
+    <!-- 视频详情页自动跳番剧详情（控制台反馈 #515，默认开） -->
+    <string name="setting_detail_auto_jump_bangumi">视频自动跳番剧详情</string>
+    <string name="desc_detail_auto_jump_bangumi">打开视频时自动进入它所属番剧的详情页；关闭后停在视频自己的详情页，可从「所属番剧」入口手动前往</string>
+    <string name="text_belong_bangumi">所属番剧</string>
 </resources>

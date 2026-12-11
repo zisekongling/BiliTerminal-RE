@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.11 视频详情页自动跳番剧详情：加开关（默认开）+ 详情页「所属番剧」入口（控制台反馈 #515，L0 已验）**：
+  - **现象**：用户原话「我在B站观看视频时 有些视频点进去会自动关联/跳转到所属的番剧详情页 这就导致我不能单独看一个视频的数据 比如评论等 终端貌似也会自动跳转（或者说有什么关闭该功能的按钮） 希望您可以做一个控制是否跳转的开关」。案例 BV16ZCYz9EMQ（开心锤锤系列）。
+  - **根因**：不是 bug，是既有行为，用户要的是开关。`api/VideoInfoApi.java:253-254` 解析 `redirect_url`（带 `bangumi` 的）时把 ep id 写进 `VideoInfo.epid`；不是番剧时在同文件 `:255` 的 `else` 与 `:258` 的 `catch` 里写 `-1`。`activity/video/info/VideoInfoFragment.kt` 详情页加载完后看到 `epid != -1L` 就直接 `enterVideoDetailPage(context, BangumiApi.getMdidFromEpid(epid), null, "media")` 并 `finish()` 自己（HEAD `a2d26231` 的 `:608-617`），用户因此看不到这个视频自己的详情页（评论、数据）。全仓只有这一处「视频 → 番剧详情」的自动跳转：`GetIntentActivity` / `ExternalVideoActivity` / `DeepLinkDispatcher` 都不按 `VideoInfo.epid` 自动跳。
+  - **改法**（用户拍板：开关默认开 = 老用户行为不变；关掉后停在视频自己的详情页，详情页留「所属番剧」入口；开关放「设置 → 实验室」）：
+    - 新增 `util/BangumiAutoJumpPolicy.kt`：`DEFAULT_ENABLED = true`、`EPID_NONE = -1L`、`isEnabled()`（读 `SettingsKeys.DETAIL_AUTO_JUMP_BANGUMI`，默认值与判据集中在这一个文件）、纯函数 `shouldAutoJumpToBangumi(epid, switchEnabled) = switchEnabled && epid != EPID_NONE`。
+    - `util/SettingsKeys.kt` 新增 `DETAIL_AUTO_JUMP_BANGUMI = "detail_auto_jump_bangumi"`。
+    - `activity/settings/SettingGroupActivity.kt` 的 `buildLabGroup()`（实验室组，页面上显示为「高级与实验」）末尾加 `title("详情页")` + 开关「视频自动跳番剧详情」，默认 `BangumiAutoJumpPolicy.DEFAULT_ENABLED`。
+    - `activity/video/info/VideoInfoFragment.kt`：原 `epid != -1L` 判据换成 `BangumiAutoJumpPolicy.shouldAutoJumpToBangumi(videoInfo!!.epid, BangumiAutoJumpPolicy.isEnabled())`，块内跳转调用一字未动。开关关掉时停在视频自己的详情页，播放键 / 评论 / 数据都走视频自己那条路。
+    - 「所属番剧」入口（用户拍板放转发面板，不新增 UI 形式）：`util/ShareSheet.kt` 的 `Panel` 新增 `customItem(label, action)`（类注释「固定五项」同步改成「默认五项」）；详情页转发监听里只在 `info.epid != EPID_NONE` 时在五项之后追加「所属番剧」，点了走和自动跳转**完全一样**的调用（新增私有 `openBelongBangumi(epid)`，同样 `enterVideoDetailPage(context, BangumiApi.getMdidFromEpid(epid), null, "media")`），差别只有两点：用户自己点的所以**不 finish 当前页**（番剧页按返回回到视频自己的详情页）、番剧 id 反查同样放 `CenterThreadPool`。
+    - 文案：`strings.xml` 加 `setting_detail_auto_jump_bangumi` / `desc_detail_auto_jump_bangumi` / `text_belong_bangumi`。
+  - **不改的地方**：播放路径（`PlayerActivity` / `JumpToPlayerActivity` / `PlayerApi` / `BangumiApi` / `BangumiInfoFragment`）一行未动；详情页布局、封面长按、转发面板原有五项都没碰；`VideoInfoFragment` 里那段「番剧任务的 aid 可能与投稿视频撞号（epid / seasonId 非 0），别碰」的下载记录过滤没动。`epid == 0`（未经 `getInfoByJson` 解析出来的 `VideoInfo` 实例）沿用改动前口径：开关开着照跳。
+  - **单测**：新增 `util/BangumiAutoJumpPolicyTest` 8 例——默认开（与改动前一致）、开关开 × 是番剧 → 跳、开关开 × 不是番剧 → 不跳、开关关 × 是番剧 → 不跳、开关关 × 不是番剧 → 不跳、`epid == 0` 开关开照跳 / 开关关不跳、哨兵值就是 -1。都是纯函数，不读资源、不发网络。
+  - **L0**：隔离 worktree（`outputs/worktrees/wt-515`，HEAD `6f4a7ea1` + 仅本次改动）跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **通过**（`BUILD SUCCESSFUL in 2m 59s`，128 个任务：31 执行 / 4 缓存 / 93 已是最新；standard 与 coexist 都出包）；单测 410 套件 / 4346 例 / 0 失败 0 错误 0 跳过，其中 `BangumiAutoJumpPolicyTest` 8 例全绿。前两次红与本次改动无关：Kotlin 编译守护进程 `java.lang.OutOfMemoryError: Java heap space`（`gradle.properties` 把 `kotlin.daemon.jvmargs` 写死成 `-Xmx2048m`，全新 worktree 的全量编译不够用），改用 `-Pkotlin.daemon.jvmargs="-Xmx4096m -XX:+UseG1GC"` 后通过。主工作区 14:02 那次绿不作数（混着别人未提交的改动）。代码 diff 与本次提交完全一致（origin/main 之后只多了别人的 docs 提交）。共存版单测（`testCoexistDebugUnitTest`）本次没跑。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EA（EA1–EA4）——开关开 / 关两种行为、「所属番剧」入口只在关联番剧的视频上出现、普通视频面板不变，都只能真机看；**没有上真机，不能说「已修好」**。
 - **26.12.11 旧版播放界面打开分P卡片时锁定按钮与倍速文字画在卡片上（控制台反馈 #514，L0 已验）**：
   - **现象**：用户原话「ui优先级叠加问题」，附图一张：旧版播放界面打开「选择分P」卡片时，左侧锁定图标与「× 1.0」倍速文字画在分P列表项上面（26.12.07 包，SDK 30，无日志）。
   - **根因**：`res/layout/activity_player.xml` 里 `root_layout`（RelativeLayout）的子 View 顺序是 … → `card_bg`（卡片遮罩，默认 gone）→ `button_pool` → `btn_debug` → `battery_audio_banner` → `lock_overlay` → `lock_holder` → `left_control`（**最后一个**），没有任何 `elevation` / `translationZ`；RelativeLayout 按子序绘制，所以左列恒压在遮罩之上。旧版按钮真身由 `PlayerButtonSlots.placeButton` 从 `button_pool` 挪进 `left_column_slots`（在 `left_control` 内），锁定按钮与倍速文字就在左列里。新版分支 `initButtonSlots()` 早有一句 `layout_card_bg.bringToFront()`，但总闸 `PlayerUiSwitch.EXPERIMENT_ENABLED = false`（26.11.22 起下线观察），那句线上走不到；旧版这条路径一直没做。`onCardScrimChanged` 上方的注释「旧界面不涉及：那里控制层是 card_bg 的兄弟节点、本来就在它下面」对 `control_layout` 成立、对 `left_control` 不成立。

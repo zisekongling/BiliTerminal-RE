@@ -207,6 +207,13 @@ object SettingsKeys {
      * 有用户觉得那圈粉边看着不舒服。判据在 `DetailEntryPrefs.isLikeCardRingEnabled()`。
      */
     const val DETAIL_LIKE_CARD_RING = "detail_like_card_ring"
+    /**
+     * 视频详情页加载完是否自动跳到所属番剧的详情页（控制台反馈 #515），**默认开**。
+     *
+     * 关掉后停在视频自己的详情页（评论、数据、播放都走这个视频本身），需要时再从详情页的
+     * 「所属番剧」入口过去。默认值与判据在 `util/BangumiAutoJumpPolicy.kt`，别在调用点写死。
+     */
+    const val DETAIL_AUTO_JUMP_BANGUMI = "detail_auto_jump_bangumi"
 
     // ==================== 评论区与翻译 ====================
     /** 是否在评论操作行显示「文A」翻译按钮（默认开，见 `util/TranslatePrefs`）。 */
