@@ -1575,6 +1575,13 @@ class ShortVideoNewUi(
         return true
     }
 
+    internal val inputOverlay: View?
+        get() = when {
+            moreLayer.visibility == View.VISIBLE -> moreLayer
+            state.panelVisible -> panelContent.parent as? ScrollView ?: panel
+            else -> null
+        }
+
     fun syncPlayback() {
         // 只在真变化时通知状态机：onPlayingChanged 会重置静置计时器，
         // 无条件调用会让「静置 3 秒自动进沉浸」永远差最后一步。

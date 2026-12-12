@@ -31,6 +31,7 @@ class RotaryNestedScrollView @JvmOverloads constructor(
 ) : NestedScrollView(context, attrs, defStyleAttr) {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 26.11.23 修反馈 #279（同一台 OPPO：设置页能滚、视频详情-简介整页转不动）：
         // 兼容模式把滚轮源整段让给框架，可本容器的框架实现（androidx NestedScrollView）只读
         // AXIS_SCROLL，把表冠报成滚轮的 ROM 把量放在 AXIS_VSCROLL 上——交过去等于交给一个不处理的人。

@@ -323,6 +323,15 @@ class BigImageView @JvmOverloads constructor(
             ImageViewerZoomPolicy.DEFAULT_MIN_SCALE,
             maxLevel
         )
+        return applyCenteredLevel(target)
+    }
+
+    internal fun scaleByFactor(factor: Float): Boolean {
+        if (!hasImageFlag || destroyed || unavailableReported || width <= 0 || height <= 0) return false
+        return applyCenteredLevel(level * factor)
+    }
+
+    private fun applyCenteredLevel(target: Float): Boolean {
         val before = level
         applyLevel(target, width / 2f, height / 2f)
         // applyLevel 对「变化 < 0.0001f」直接 return，所以到顶/到底时 level 不变，这里据实回报

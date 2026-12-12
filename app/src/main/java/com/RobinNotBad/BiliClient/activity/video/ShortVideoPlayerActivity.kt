@@ -278,6 +278,13 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     /** 外壳当前页号（0 = 信息流，1~3 = 详情/评论/相关推荐）；页面还没建好时按 0。 */
     internal fun currentShellPage(): Int = if (::pager.isInitialized) pager.currentItem else 0
 
+    /** 可选输入模块只应操作最上层的面板。 */
+    @androidx.annotation.Keep
+    fun currentInputOverlay(): View? {
+        if (!::pager.isInitialized || currentShellPage() != 0) return null
+        return (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.activeNewUi()?.inputOverlay
+    }
+
     /** 新版面板优先消费返回键；老版不挂控制器，行为完全不变。 */
     internal fun closeCurrentNewPanel(): Boolean {
         if (currentShellPage() != 0) return false
@@ -314,6 +321,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      * 用户关闭表冠时一律走 super，原分发链逐字节不变。
      */
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, ev, this)) return true
         if (::pager.isInitialized && currentShellPage() == 0) {
             val ui = (pager.adapter as? ShortVideoShellAdapter)?.activeFeedFragment?.activeNewUi()
             if (ui != null && ui.onRotaryEvent(ev)) return true

@@ -250,6 +250,19 @@ import java.util.regex.Pattern
 import kotlin.math.abs
 
 class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeatures.ResolveHintHost {
+    /** 可选输入模块通过反射调用，只负责应用页面已有的缩放限制。 */
+    @androidx.annotation.Keep
+    fun scaleContentBy(factor: Float): Boolean {
+        if (!factor.isFinite() || factor <= 0f) return false
+        if (!::layout_video.isInitialized || layout_video.visibility != View.VISIBLE ||
+            !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true) ||
+            !PlayerLockPolicy.scaleAllowed(lockPhase) ||
+            (::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE)
+        ) return false
+        val current = PlayerZoomPolicy.clampScale(layout_video.scaleX)
+        return applyVideoScale(current, PlayerZoomPolicy.clampScale(current * factor))
+    }
+
     // @Volatile：PlaybackService 的定时线程会读它（见下方「后台播放服务（PlaybackService）状态桥」），
     // 不加的话主线程写的值不保证被服务线程看见。
     @Volatile
@@ -7748,6 +7761,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 兜底该滚什么还滚什么（开关关着时 [rotaryZoom] 第一句就返回 false，等价于没写这段）。
      */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         if (rotaryZoom(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
@@ -7817,6 +7831,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 PlayerZoomPolicy.MAX_SCALE
             )
         )
+        return applyVideoScale(current, target)
+    }
+
+    private fun applyVideoScale(current: Float, target: Float): Boolean {
         if (target == current) return false
         layout_video.scaleX = target
         layout_video.scaleY = target

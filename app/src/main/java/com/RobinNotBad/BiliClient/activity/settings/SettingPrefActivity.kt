@@ -144,6 +144,7 @@ class SettingPrefActivity : RefreshListActivity() {
                 getString(R.string.desc_follow_group_mode), "false"))
 
             add(SettingSection("title", "表冠适配", "", "", ""))
+            com.RobinNotBad.BiliClient.util.OptionalFeatures.inputPreference(this@SettingPrefActivity)?.let { add(it) }
             add(SettingSection("switch", "启用表冠适配", SettingsKeys.UI_ROTATORY_ENABLE,
                 getString(R.string.setting_lab_ui_rotatory), "false"))
             // 26.11.18（反馈 #235 复测）：旧基准被 ROM 压成 1px 时，用户会把灵敏度填到几百才转得动；
