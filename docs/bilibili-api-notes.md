@@ -471,3 +471,16 @@
 - **`session_type` 用会话对象自己的值**：1 用户 / 2 粉丝团。`get_sessions` 请求参数用的是另一套口径（1 用户与系统 / 3 粉丝团），与会话对象里的 `session_type` 不是同一套值，别拿请求参数去读响应里的会话。粉丝团 id 比 mid 大得多、官方会话 talker_id 是合成 id，两者都照常 ack（26.11.30 实测官方合成 id 的 ack 回 code 0）。
 - **不要假装有置读接口**：回复/赞/@ 清本地角标后，下次 `MessageUnreadRefresh.fetch()` 会用服务端 `checkMessageUnread()` 的真值把角标写回——这是必然发生的，所以确认框与结果提示必须如实说明，不能说成「全部已读」。
 - **粉丝未读没有「只读/只置读」的版本（26.12.12 核对快照）**：`x/relation/followers/unread/count`（`docs/user/relation.md` §获取自己粉丝列表的未读状态）**读到 `count` 的同时就会把那一位未读重置**，快照里没有第二个「只查询不重置」或「稍后标记已读」的接口。所以想在消息页展示「新增粉丝数」又不动 B 站自己的红点，只能本地算（`util/FansNewCount.kt`：用粉丝明细的 `mtime` 对比上次看到的最新一条）；如果哪天要「服务端精确值」，唯一时机是**用户真正打开粉丝列表**时调它——那一刻清零本来就符合 B 站语义。
+
+## 24. 小黑屋（封禁公示）与它的评论区：`type=6` 实测有效（26.12.12）
+
+| 用途 | 接口 | 认证 | 出处 |
+| --- | --- | --- | --- |
+| 公示列表 | `GET x/credit/blocked/list?otype=0&pn=` | 匿名可调 | 快照 `docs/blackroom/banlist.md` |
+| 公示详情（裁决正文） | `GET x/credit/blocked/info?id=` | 匿名可调 | 同上 |
+| **公示的评论区** | `GET x/v2/reply?type=6&oid=<公示id>`（App 内走 `x/v2/reply/wbi/main`） | 匿名可读 | 快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行 |
+
+- **快照里那行标着「来源不明，有待验证」，26.12.12 实测确认有效**：未带 Cookie 直接请求 `x/v2/reply?type=6&oid=4539919&pn=1&sort=2` 返回 `code=0`、`data.page.count=22`、`replies` 非空，与同一条公示的 `commentSum=22` 对得上。所以小黑屋评论区不需要特殊接口，标准评论接口 + `type=6` 即可。
+- **`oid` 是封禁公示 id（`x/credit/blocked/list` 的 `id` 字段），不是被处罚用户的 mid**：拿 mid 去请求会落到一个不存在的评论区。
+- **`type=6` 不在 `ReplyFetchPolicy.FALLBACK_REPLY_TYPES` 里**：小黑屋评论首屏空且 `commentSum > 0` 时，`ReplyFragment` 的既有兜底会按 `[17, 12, 1]` 各试一次（都是错的 oid/type，返回空）。这只是多几次请求、不影响正确性，26.12.12 决定不改既有策略。
+- **匿名可读、发评论要登录**：列表、详情、评论列表都不需要登录；点赞 / 回复 / 发评论走标准评论写接口，需要 Cookie + csrf。小黑屋评论区是否允许某个账号发评论由服务端决定，客户端按错误码提示即可。

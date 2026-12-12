@@ -25,6 +25,7 @@
   - **不改的地方**：列表页、`BlackroomApi`、`ReplyFragment` / `ReplyApi` 的既有逻辑一行未动（只加了一个类型常量）。
   - **单测**：无新增（复用组件）；`ReplyFetchPolicy` 对未知 type 的兜底行为不变——小黑屋首屏空且 `commentSum > 0` 时会按 `[17, 12, 1]` 试一遍，属既有策略，不影响正确性。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 4s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（数据保留）。
+  - **L1（接口级，26.12.12 实测）**：未带 Cookie 请求 `x/credit/blocked/list?otype=0&pn=1` → `code=0`、10 条；取最新一条 `id=4539919`（`commentSum=22`），再请求 `x/v2/reply?type=6&oid=4539919&pn=1&sort=2` → `code=0`、`page.count=22`、`replies` 非空。确认快照里标着「来源不明，有待验证」的 `type=6` 有效，结论已记进 `docs/bilibili-api-notes.md` §24。
   - **未验证（L2，交人工）**：`l2-pending.md` §ET 的 ET7–ET9。
 
 - **26.12.12 主菜单加「小黑屋」（社区封禁公示）：列表 + 详情裁决正文（用户要求，L0 待填）**：
