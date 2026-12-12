@@ -437,20 +437,23 @@ UiText.fmt("共%1\$s张图片", count)            // 带占位符：原先是 "�
 
 ---
 
-## 9. 迁移完成后的现状（26.10.19）
+## 9. 迁移完成后的现状（26.10.19；数字每轮改动都要复核）
 
 **一句话**：用户可见文案现在只有一个来源——`app/src/main/res/values/strings.xml`。
 
-| 项 | 数值（26.10.20 实测复核；括号里是迁移当轮的数字） |
+| 项 | 数值（26.12.12 实测复核；括号里是迁移当轮的数字） |
 | --- | --- |
-| `strings.xml` 的 `<string>` | **1787** 条（1719；另有 5 个 `<string-array>`） |
-| 其中 `uitext_*` 键 | **764** 条（708） |
-| `util/UiText.kt` 映射表 | **814** 条（757，`字面量 → R.string.*`） |
-| `UiText.of` / `UiText.fmt` 调用点 | **1002** 处（1028，迁移后又清了死映射） |
+| `strings.xml` 的 `<string>` | **3556** 条（1719；另有 6 个 `<string-array>`） |
+| 其中 `uitext_*` 键 | **933** 条（708） |
+| `util/UiText.kt` 映射表 | **961** 条（757，`字面量 → R.string.*`） |
+| `UiText.of` / `UiText.fmt` 调用点 | **1255** / **106** 处（迁移当轮 1028；此后新页面一路沿用 `UiText.of`，映射与调用点同步变多） |
 | 布局 XML 里 `text`/`hint`/`contentDescription` 走 `@string/*` | **467** 处（迁移当轮新增 332 处，其余是原本就在资源里的） |
 | `AndroidManifest.xml` 的 `android:label` | **105** 个全部走 `@string/*`（103） |
 | 本轮改动规模 | 271 个文件，+3487 / −1725 行 |
 | 验证 | `:app:assembleDebug`、`:app:testStandardDebugUnitTest`、`:app:testCoexistDebugUnitTest` 全部通过 |
+
+**口径提醒**：§1 的 B10 行写着「742 条映射 / 935 处调用」，那是**那一轮结束时**的数字，不是现状；
+新建页面一律沿用 `UiText.of`，所以现状数字只认本表（与 `grep -c " to R.string" util/UiText.kt` 等命令复核的结果一致）。
 
 **以后改一句文案怎么做**：
 
