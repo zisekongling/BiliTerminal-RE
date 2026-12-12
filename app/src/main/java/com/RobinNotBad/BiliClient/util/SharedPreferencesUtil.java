@@ -192,6 +192,17 @@ public class SharedPreferencesUtil {
         return sharedPreferences;
     }
 
+    /** 迁移现为字符串的设置。只有旧类型才需要复制偏好表以保留原始类型。 */
+    public static Object readForStringMigration(String key) {
+        SharedPreferences prefs = sharedPreferences;
+        if (prefs == null) return null;
+        try {
+            return prefs.getString(key, null);
+        } catch (ClassCastException legacyType) {
+            return prefs.getAll().get(key);
+        }
+    }
+
     /**
      * 类型保险丝的 Debug 取证：同一个 key 被别的类型写过时记一行，方便现场（用户日志）定位
      * 「谁写错了类型」。只在 Debug 包打日志——Release 保持静默，避免刷屏；也不记值本身。

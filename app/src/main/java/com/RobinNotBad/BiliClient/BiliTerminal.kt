@@ -531,7 +531,7 @@ class BiliTerminal : Application() {
             // 老用户的存档是 Boolean，`getString` 会撞 SharedPreferencesUtil 的类型保险丝拿到空串、
             // 静默回落默认值（用户观感就是「设置失效」）。这里在启动时一次性改成规范字符串，
             // 已经是规范串或认不出来的原样不动（迁移规则见 PlayerDisplayModePolicy.migrateLegacy）。
-            val displayRaw = SharedPreferencesUtil.sharedPreferences?.all?.get(SettingsKeys.PLAYER_DISPLAY)
+            val displayRaw = SharedPreferencesUtil.readForStringMigration(SettingsKeys.PLAYER_DISPLAY)
             val displayMigrated = PlayerDisplayModePolicy.migrateLegacy(displayRaw)
             // Debug 包留一行取证：现场（用户日志/调试桥 logs）能看到这个键当初是什么类型、有没有迁成功
             if (BuildConfig.DEBUG) {

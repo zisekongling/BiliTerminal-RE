@@ -1,5 +1,8 @@
 package com.RobinNotBad.BiliClient.player
 
+import android.content.SharedPreferences
+import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +15,36 @@ import org.junit.Test
  * 读取必须按字符串判，认不出来时回落 `sdk < 26`。
  */
 class PlayerDisplayModePolicyTest {
+
+    @Test
+    fun 启动只在读到旧类型时取完整偏好表() {
+        val previous = SharedPreferencesUtil.sharedPreferences
+        val prefs = FakeSharedPreferences()
+        var copies = 0
+        SharedPreferencesUtil.sharedPreferences = object : SharedPreferences by prefs {
+            override fun getAll(): MutableMap<String, *> {
+                copies++
+                return prefs.all
+            }
+
+            override fun getString(key: String, defValue: String?): String? {
+                // 模拟 Android 对类型错误的处理，默认假实现会直接返回默认值。
+                if (key == "legacy") throw ClassCastException()
+                return prefs.getString(key, defValue)
+            }
+        }
+        try {
+            prefs.edit().putString("current", "SurfaceView").putBoolean("legacy", true).apply()
+            assertEquals(null, SharedPreferencesUtil.readForStringMigration("missing"))
+            assertEquals("SurfaceView", SharedPreferencesUtil.readForStringMigration("current"))
+            assertEquals(0, copies)
+            val legacy = SharedPreferencesUtil.readForStringMigration("legacy")
+            assertEquals("TextureView", PlayerDisplayModePolicy.migrateLegacy(legacy))
+            assertEquals(1, copies)
+        } finally {
+            SharedPreferencesUtil.sharedPreferences = previous
+        }
+    }
 
     @Test
     fun 规范取值按字符串判() {
