@@ -109,7 +109,13 @@ class WatchReportActivity : WatchReportBaseActivity() {
         rhythmAxisEnd = findViewById(R.id.watch_rhythm_axis_end)
         rhythmPeak = findViewById(R.id.watch_rhythm_peak)
         openTime = findViewById(R.id.watch_open_time)
-        openTime?.setOnClickListener { startActivity(Intent(this, WatchTimeActivity::class.java)) }
+        openTime?.setOnClickListener {
+            // REORDER_TO_FRONT：两页互相有这个入口，不这样写会一层层叠栈，返回要点很多次
+            startActivity(
+                Intent(this, WatchTimeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        }
 
         insightCard = findViewById(R.id.watch_insight_card)
         tilePeak = findViewById(R.id.watch_tile_peak)

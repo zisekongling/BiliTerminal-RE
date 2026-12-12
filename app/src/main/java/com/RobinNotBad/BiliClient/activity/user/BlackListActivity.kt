@@ -142,7 +142,7 @@ class BlackListActivity : RefreshListActivity() {
                 when {
                     error != null -> {
                         report(error)
-                        MsgUtil.showMsg(UiText.of(getString(R.string.black_list_unblock_failed)))
+                        MsgUtil.showMsg(getString(R.string.black_list_unblock_failed))
                     }
                     code == 0 -> {
                         val index = userList.indexOfFirst { it.mid == user.mid }
@@ -150,7 +150,7 @@ class BlackListActivity : RefreshListActivity() {
                             userList.removeAt(index)
                             adapter?.notifyItemRemoved(index)
                         }
-                        MsgUtil.showMsg(UiText.of(getString(R.string.black_list_unblocked, user.name)))
+                        MsgUtil.showMsg(getString(R.string.black_list_unblocked, user.name))
                         if (userList.isEmpty()) {
                             emptyView?.text = getString(R.string.black_list_empty)
                             showEmptyView()

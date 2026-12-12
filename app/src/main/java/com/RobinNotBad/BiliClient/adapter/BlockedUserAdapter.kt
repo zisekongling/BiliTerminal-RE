@@ -38,6 +38,8 @@ class BlockedUserAdapter(
         holder.name.text = user.name.ifEmpty { context.getString(R.string.blackroom_anonymous) }
         holder.punish.text = punishText(user)
         holder.punishTitle.text = user.punishTitle
+        holder.punishTitle.visibility =
+            if (user.punishTitle.isEmpty()) View.GONE else View.VISIBLE
         // 空行整行收掉：TextView 即使没字也占一行高，手表上一行 12sp 就是一块空白
         val reason = reasonText(user)
         holder.reason.text = reason

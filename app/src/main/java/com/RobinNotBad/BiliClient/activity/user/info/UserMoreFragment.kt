@@ -127,13 +127,10 @@ class UserMoreFragment : Fragment() {
         if (mid <= 0L) return
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) > 0L
         CenterThreadPool.run {
-            var name = ""
             var attribute = -1
-            try {
-                name = UserInfoApi.getUserName(mid)
-            } catch (e: Exception) {
-                Logu.w("用户更多", "取昵称失败：" + e.message)
-            }
+            // getUserName 内部已把请求异常吞成空串（api/UserInfoApi.java 的 getUserName），
+            // 这里再包一层 try/catch 永远进不去；getRelationAttribute 会抛，下面单独包
+            val name = UserInfoApi.getUserName(mid)
             if (loggedIn) {
                 try {
                     attribute = UserInfoApi.getRelationAttribute(mid)
@@ -183,11 +180,14 @@ class UserMoreFragment : Fragment() {
             .show()
     }
 
+    /** 关系操作在路上的闸（见 [applyBlock]）。 */
+    private var blockBusy = false
+
     /** 点拉黑 / 解除：先确认（拉黑是危险操作），再发请求。 */
     private fun onBlockClicked() {
         if (mid <= 0L) return
         if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) <= 0L) {
-            MsgUtil.showMsg(UiText.of(getString(R.string.user_more_need_login)))
+            MsgUtil.showMsg(getString(R.string.user_more_need_login))
             return
         }
         val target = !blocked
@@ -204,6 +204,10 @@ class UserMoreFragment : Fragment() {
 
     /** 调 `x/relation/modify`；成功才改本地状态，失败把错误码翻成人话。 */
     private fun applyBlock(target: Boolean) {
+        // 连点闸：确认弹窗可以连着点两次，第二次会在第一条请求还没回来时又发一遍，
+        // 两次结果谁后到谁生效，界面状态就与服务器对不上了。
+        if (blockBusy) return
+        blockBusy = true
         blockButton?.isEnabled = false
         CenterThreadPool.run {
             try {
@@ -213,6 +217,7 @@ class UserMoreFragment : Fragment() {
                     UserInfoApi.RELATION_RE_SRC_SPACE
                 )
                 CenterThreadPool.runOnUiThread {
+                    blockBusy = false
                     if (!isAdded) return@runOnUiThread
                     blockButton?.isEnabled = true
                     if (code == 0) {
@@ -220,25 +225,22 @@ class UserMoreFragment : Fragment() {
                         relationLoaded = true
                         refresh()
                         MsgUtil.showMsg(
-                            UiText.of(
-                                getString(
-                                    if (target) R.string.user_more_blocked else R.string.user_more_unblocked
-                                )
+                            getString(
+                                if (target) R.string.user_more_blocked else R.string.user_more_unblocked
                             )
                         )
                     } else {
                         val reason = UserInfoApi.relationErrorMsg(code)
-                        MsgUtil.showMsg(
-                            UiText.of(getString(R.string.user_more_block_failed, reason))
-                        )
+                        MsgUtil.showMsg(getString(R.string.user_more_block_failed, reason))
                     }
                 }
             } catch (e: Exception) {
                 Logu.w("用户更多", "关系操作失败：" + e.message)
                 CenterThreadPool.runOnUiThread {
+                    blockBusy = false
                     if (!isAdded) return@runOnUiThread
                     blockButton?.isEnabled = true
-                    MsgUtil.showMsg(UiText.of(getString(R.string.user_more_failed_retry)))
+                    MsgUtil.showMsg(getString(R.string.user_more_failed_retry))
                 }
             }
         }

@@ -40,7 +40,13 @@ class WatchTimeActivity : WatchReportBaseActivity() {
         bucketList = findViewById(R.id.watch_bucket_list)
         legend = findViewById(R.id.watch_bucket_legend)
         openReport = findViewById(R.id.watch_open_report)
-        openReport?.setOnClickListener { startActivity(Intent(this, WatchReportActivity::class.java)) }
+        openReport?.setOnClickListener {
+            // 同上：已经在栈里的报告页直接提上来，不开新的
+            startActivity(
+                Intent(this, WatchReportActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
+        }
     }
 
     override fun render(summary: WatchReport.Summary) {
