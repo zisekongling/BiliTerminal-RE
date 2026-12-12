@@ -1,12 +1,12 @@
 package com.RobinNotBad.BiliClient.activity.message
 
 import android.content.Context
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.ImageView
 import android.widget.TextView
-import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
 import com.RobinNotBad.BiliClient.model.UserInfo
@@ -19,28 +19,29 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiText
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
+import kotlin.math.abs
 
 /**
- * 私信会话「右滑显示用户卡片」手势（26.12.12，用户要求）。
+ * 私信会话「右滑显示用户卡片」手势（26.12.12，用户要求；同日修复「划不动」）。
  *
- * 只对**真实用户会话**生效：系统会话（UP主小助手等）与粉丝团会话的置顶 / 免打扰 / 主页接口
- * 都只支持用户会话（见 PrivateMsgSessionsAdapter.showSessionMenu 的同类判断），不给右滑。
+ * <h3>为什么不用 ItemTouchHelper</h3>
+ * 会话列表嵌在 `SwipeRefreshLayout → RotaryNestedScrollView → RecyclerView` 里。
+ * `ItemTouchHelper` 要先收到若干 ACTION_MOVE 才能判定 swipe，但外层 `NestedScrollView`
+ * 常在手表那点斜向滑动里先按纵向滚动拦截掉事件，swipe 永远触发不了（用户反馈「划不动」）。
+ * 这里改用项目里已验证可用的方案（同 `SwipePageLayout`）：在 [onInterceptTouchEvent] 判定为
+ * 明确右滑的那一刻立刻 `requestDisallowInterceptTouchEvent(true)` 让父容器放行，
+ * 事件直接被本 listener 消费弹出卡片——不跟手位移，也就不会有条目被划走要复位的问题。
  *
- * <h3>为什么用 ItemTouchHelper 而不是自己接 RecyclerView 的触摸</h3>
- * 消息页的 RecyclerView 嵌在 NestedScrollView 里，横向手势交给 ItemTouchHelper 最稳——
- * 它只吃横向滑动（[makeMovementFlags] 只给 [ItemTouchHelper.RIGHT]），竖向滚动不受影响。
- * `swipeThreshold` 设小一点（0.35），手表上短距离一划就能出卡片。
+ * <h3>只真实用户会话生效</h3>
+ * 系统会话 / 粉丝团会话的置顶 / 免打扰 / 主页接口都只支持用户会话，右滑直接忽略。
  *
- * <h3>卡片数据从哪来</h3>
- * 会话列表页已经把用户名片批量查好放进 userMap（头像 / 昵称 / 签名 / 粉丝 / 关注），
- * 这里直接读，**不另发请求**。查不到用户资料时退回会话自带的名字与占位头像。
+ * <h3>卡片数据</h3>
+ * 取消息页已有的 `userMap`（头像 / 昵称 / 签名 / 粉丝 / 关注），不额外发请求。
  *
  * <h3>三个操作</h3>
- * - 免打扰 / 置顶：复用 [PrivateMsgApi.setMsgDnd] / [PrivateMsgApi.setSessionTop]（公开快照有写接口）；
- * - 举报：走 [OptionalFeatures.userReport] 门面——举报用户的接口结论来自逆向，按仓库红线属私有功能，
- *   公开构建里 [OptionalFeatures.userReportLabel] 返回 null，这一项不显示。
- *
- * 操作成功后回调 [onChanged] 让消息页按服务端状态重拉一次列表。
+ * 免打扰 / 置顶复用 [PrivateMsgApi.setMsgDnd] / [PrivateMsgApi.setSessionTop]（公开快照有写接口）；
+ * 举报走 [OptionalFeatures.userReport] 门面——举报用户接口结论来自逆向，属私有功能，
+ * 公开构建里 [OptionalFeatures.userReportLabel] 返回 null，这一项不显示。
  */
 class PrivateSessionSwipeHelper(
     private val context: Context,
@@ -49,57 +50,75 @@ class PrivateSessionSwipeHelper(
     private val onChanged: () -> Unit
 ) {
 
-    /** 挂到会话 RecyclerView；返回 ItemTouchHelper 供页面持有（通常不用）。 */
-    fun attachTo(recyclerView: RecyclerView): ItemTouchHelper {
-        val helper = ItemTouchHelper(callback)
-        helper.attachToRecyclerView(recyclerView)
-        return helper
-    }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    private val callback = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.RIGHT) {
-        override fun onMove(
-            recyclerView: RecyclerView,
-            viewHolder: RecyclerView.ViewHolder,
-            target: RecyclerView.ViewHolder
-        ): Boolean = false
+    /** 挂到会话 RecyclerView；一个 listener 即可，lambda 读的是当前 sessionsList / userMap。 */
+    fun attachTo(recyclerView: RecyclerView) {
+        recyclerView.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+            private var downX = 0f
+            private var downY = 0f
+            private var decided = false
 
-        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-            val position = viewHolder.adapterPosition
-            val session = if (position == RecyclerView.NO_POSITION) null
-            else sessions().getOrNull(position)
-            // 右滑只是「呼出卡片」，不是删除：ItemTouchHelper 默认会把条目划走并保持位移，
-            // 这里通知重绑把它放回原位（否则那条会话会空着或错位，像被删了一样）。
-            if (position != RecyclerView.NO_POSITION) {
-                viewHolder.bindingAdapter?.notifyItemChanged(position)
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        downY = e.y
+                        decided = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (decided) return false
+                        val dx = e.x - downX
+                        val dy = e.y - downY
+                        // 明确向右、且横向位移是纵向的 1.5 倍以上才算右滑（避免竖向滚动误判）。
+                        // 阈值用 2×touchSlop，手表上短距离轻扫不触发，减少误触。
+                        if (dx > touchSlop * 2 && abs(dx) > abs(dy) * 1.5f) {
+                            decided = true
+                            val child = rv.findChildViewUnder(e.x, e.y)
+                            if (child == null) return false
+                            val position = rv.getChildAdapterPosition(child)
+                            if (position == RecyclerView.NO_POSITION) return false
+                            val session = sessions().getOrNull(position) ?: return false
+                            // 系统 / 粉丝团会话不响应；返回 false 把事件交还列表正常滚动
+                            if (session.isSystem || session.isFanGroup) return false
+                            // 关键：先让父容器（NestedScrollView / SwipeRefreshLayout）放行，
+                            // 否则这一 MOVE 之后它们仍会拦截，卡片弹不出来。
+                            rv.parent?.requestDisallowInterceptTouchEvent(true)
+                            showUserCard(session)
+                            // 消费这一串事件：避免松手时 item 的 OnClickListener 又打开会话页
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (decided) {
+                            // 这一串手势已被我们消费：松手也吃掉，并放开父容器拦截，
+                            // 否则父容器会一直保持 disallow 状态，后续竖向滚动失效。
+                            rv.parent?.requestDisallowInterceptTouchEvent(false)
+                            decided = false
+                            return true
+                        }
+                    }
+                }
+                return false
             }
-            if (session == null) return
-            // 只真实用户会话：系统 / 粉丝团不响应右滑（getSwipeDirs 已拦，这里再保一层）
-            if (session.isSystem || session.isFanGroup) return
-            showUserCard(session)
-        }
 
-        override fun getSwipeThreshold(viewHolder: RecyclerView.ViewHolder): Float = 0.35f
-
-        /**
-         * 只有真实用户会话可划。返回 0 等于这一项不响应右滑——
-         * 避免系统会话被划走半截又弹回、看着像卡住。
-         */
-        override fun getSwipeDirs(
-            recyclerView: RecyclerView,
-            viewHolder: RecyclerView.ViewHolder
-        ): Int {
-            val position = viewHolder.adapterPosition
-            val session = if (position == RecyclerView.NO_POSITION) null
-            else sessions().getOrNull(position)
-            return if (session != null && !session.isSystem && !session.isFanGroup)
-                ItemTouchHelper.RIGHT else 0
-        }
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                // onInterceptTouchEvent 返回 true 后这一串事件已全部归我；onTouchEvent 只是通知，
+                // 这里在 UP 时放开父容器拦截（SimpleOnItemTouchListener 的此方法是 Unit，不返回消费结果）。
+                if (e.actionMasked == MotionEvent.ACTION_UP ||
+                    e.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    rv.parent?.requestDisallowInterceptTouchEvent(false)
+                    decided = false
+                }
+            }
+        })
     }
 
     /**
      * 弹用户卡片 + 三个操作。
      *
-     * 条目顺序：免打扰开关、置顶开关、（私有构建才有的）举报。举报文案来自门面，
+     * 顺序：免打扰开关、置顶开关、（私有构建才有的）举报。举报文案来自门面，
      * 公开构建返回 null 就不加这一项——公开包与引入前完全一致。
      */
     private fun showUserCard(session: PrivateMsgSession) {
@@ -142,8 +161,8 @@ class PrivateSessionSwipeHelper(
                         .into(avatar)
                 }
                 header.findViewById<TextView>(R.id.card_name).text = name
-                val signView = header.findViewById<TextView>(R.id.card_sign)
-                signView.text = sign.ifEmpty { context.getString(R.string.text_private_session_card_no_sign) }
+                header.findViewById<TextView>(R.id.card_sign).text =
+                    sign.ifEmpty { context.getString(R.string.text_private_session_card_no_sign) }
                 header.findViewById<TextView>(R.id.card_counts).text =
                     context.getString(R.string.text_private_session_card_counts_fmt, fans, following)
             },

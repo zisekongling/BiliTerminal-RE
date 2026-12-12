@@ -25,8 +25,9 @@
   - **举报按红线处理**：复用已有的 `OptionalFeatures.userReportLabel` / `userReport` 门面——公开构建标签返回 null，这一项不显示；接口结论与实现仍在私有仓，**公开侧一行举报实现都没写**，也没有新增门面符号。
   - **不改的地方**：长按菜单、聊天设置页、会话列表数据源与排序未动；`TerminalDialog` 只加了两个 additive 方法，既有弹窗行为不变。
   - **单测**：无新增纯函数（本次为 UI 交互 + 既有 API 复用）；`ItemTouchHelper` 的阈值 / 可划判定是内联逻辑，交 L2 人工验收。
-  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 37s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（数据保留）。首轮编译红是漏加 `text_private_session_card_no_sign` 字符串，补上即可。
-  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）。
+  - **L0**：已验。首轮 `:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 37s**（4544 例 / 0 失败，两套 APK 全出，`adb install -r` 覆盖安装）；用户反馈「划不动」后换交互方案重验，见下。
+  - **「划不动」根因与修复（同日）**：会话列表嵌在 `SwipeRefreshLayout → RotaryNestedScrollView → RecyclerView` 里，`ItemTouchHelper` 要先吃几个 MOVE 才判 swipe，外层 `NestedScrollView` 常在手表那点斜向滑动里先按纵向滚动拦掉事件，swipe 永远不触发。改用项目里已验证的 `SwipePageLayout` 同款方案：`RecyclerView.addOnItemTouchListener`，在 ACTION_MOVE 判定为明确右滑（`dx > 2×touchSlop` 且 `|dx| > 1.5×|dy|`）的瞬间 `requestDisallowInterceptTouchEvent(true)` 让父容器放行、直接弹卡片并消费事件串（UP 时复位放行状态）；不再用 `ItemTouchHelper`，也就没有条目被划走要复位的问题。系统/粉丝团会话在判定时直接放行给列表滚动。编译首轮红是 `SimpleOnItemTouchListener.onTouchEvent` 返回 Unit 不是 Boolean，改签名即可。修复后重验 **BUILD SUCCESSFUL in 1m 2s**（4544 例 / 0 失败，两套 APK 全出，`adb install -r` 覆盖安装）。
+  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；换方案后重点重验 EU1（右滑能否弹出 + 条目不消失）与 EU4（系统/粉丝团不误触）。
 
 - **26.12.12 小黑屋详情加评论页签：左右滑第 2 页是评论区（用户要求，L0 待填）**：
   - **来路**：用户原话「加上查看评论功能」。先问清形态（详情页内左右滑 vs 底部按钮跳独立页），用户拍板：左右滑、评论与全站一致。
