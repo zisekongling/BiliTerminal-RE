@@ -269,9 +269,13 @@ class DanmakuManager(
     fun loadFromProtobufSegments(segments: List<DmSegMobileReply>) {
         if (!shouldLoadByPolicy()) return
         try {
+            // 26.12.12 弹幕等级屏蔽：阈值在这里读一次，整段先过滤再交给解析器——首窗口也走这条路，
+            // 所以「低于设定等级的弹幕」从一开始就不会进弹幕队列（与屏蔽词同一层，省内存）。
+            // 必须在这里做：解析层拿不到 weight（[DanmakuCloudFilterParser] 传的是 WEIGHT_UNKNOWN）。
+            val threshold = DanmakuCloudFilterPolicy.currentWeightThreshold()
             val parser = BiliProtobufDanmakuParser()
             parser.sharedPreferences = SharedPreferencesUtil.getSharedPreferences()
-            parser.setDanmakuSegments(segments)
+            parser.setDanmakuSegments(DanmakuCloudFilterPolicy.filterSegmentsByWeight(segments, threshold))
             configureAndPrepare(parser)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -508,7 +512,8 @@ class DanmakuManager(
     fun appendSegments(segments: List<DmSegMobileReply>) {
         if (segments.isEmpty()) return
         if (!shouldLoadByPolicy()) return
-
+        // 等级屏蔽这里不用再拦：后续窗口是逐条建实例的，[appendSegmentInternal] 里的
+        // cloudFilter.shouldDrop 已经拿到 weight、并按同一个阈值过滤（见那里的注释）。
         val ready = _state.value.isPrepared && danmakuContext != null
         if (!ready) {
             synchronized(appendLock) { pendingSegments.addAll(segments) }

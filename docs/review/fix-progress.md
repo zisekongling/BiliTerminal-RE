@@ -4,20 +4,248 @@
 > 什么时候写这里：修完一个 bug / 关掉一个待办 / 每轮真机验证后。**别再往下追加长流水**——超过一屏就并进 §4「历史章节索引」那一行（§3 是 26.11.06 之前就积下的旧流水，只读不追加）。
 > 架构与坑看 `docs/architecture-map.md`；功能清单看 `docs/FEATURES.md`；真机清单看 `docs/review/real-device-regression-checklist.md`（旧的 T/D 测试计划已归档为 `docs/archive/review/device-test-plan.md`，只在要查某条用例原文时翻）。
 
-**怎么读这份文件（26.11.08 实测：全文 ≈14.9 万 token / 1,814 行，别整份读）**：
+**怎么读这份文件（26.12.12 复核行号：全文 6,429 行，别整份读；token 那一列是 26.11.08 的旧估值，只作量级参考）**：
 
 | 章节 | 行 | token | 什么时候读 |
 | --- | --- | --- | --- |
-| §1 当前版本状态 | `19–164` | ≈17.9k | **每次改动前必读** |
-| §2 未完成待办 | `165–338` | ≈12.7k | 接线前扫一眼；按关键词 grep，别整节读 |
-| §3 状态快照 | `339–1671` | ≈9.2 万 | **纯流水**，只在要查「某轮改动到底怎么改的」时 grep 关键词 |
-| §4 历史章节索引 | `1672–1774` | ≈2.2 万 | 一般不用读 |
-| §5 待回迁长期结论 | `1775–1814` | ≈3.7k | 要查某个长期结论时 |
+| §1 当前版本状态 | `19–4248` | ≈17.9k（旧值，实际更大） | **每次改动前必读** |
+| §2 未完成待办 | `4249–4560` | ≈12.7k | 接线前扫一眼；按关键词 grep，别整节读 |
+| §3 状态快照 | `4561–6283` | ≈9.2 万 | **纯流水**，只在要查「某轮改动到底怎么改的」时 grep 关键词 |
+| §4 历史章节索引 | `6284–6389` | ≈2.2 万 | 一般不用读 |
+| §5 待回迁长期结论 | `6390–6429` | ≈3.7k | 要查某个长期结论时 |
 
 > 除 §1 外都不要通读：**先 `grep -n "关键词" docs/review/fix-progress.md` 拿到行号，再只读那一段**。行号随文件增长会漂移，对不上就用 `grep -n "^## [0-9]\."` 重新定位章节。
 
 ## 1. 当前版本状态
 
+- **26.12.12 审查上游 PR #57，就地修 8 条 P1；弹幕等级与云屏蔽合并成一份；列表长图加 4 倍上限（审查产出，L0 已验）**：
+  - **来路**：用户「同步远端代码，审查上游 PR」。完整审查报告在 `outputs/pr57/REVIEW.md`（`outputs/` 已 gitignore、不入库），这里只记**动过的代码**。基线 = `03607e98`（= 当时的 `origin/main`），审查与修改都在 `outputs/worktrees/wt-pr57-review` 的 `review/pr57` 分支上做，主工作树没动。
+  - **改法（逐条对应 REVIEW 的 P1 编号）**：
+    - **P1-1 / P1-2 列表刷新会跳页、后续页失败会丢页**：`activity/user/BlackListActivity.kt` 与 `activity/user/BlackroomActivity.kt` 的 `loadPage(page, refresh)` 在 `refresh` 分支补 `this.page = 1`——基类 `goOnLoad` 传进来的是 `page++` 之后的值，翻到第 N 页再下拉刷新就会去拉第 N+1 页；错误分支改调基类 `loadFail(error)`（`activity/base/RefreshListActivity.kt:276-281` 会 `page--` 并收起下拉状态），删掉原先「只 `MsgUtil.err` 弹一句、不回退页码」的分支，第一页额外回空视图。
+    - **P1-3 私信页可能抛 `Fragment not attached`**：`activity/message/PrivateChatFragment.kt` 13 处 `requireActivity().runOnUiThread { … }` 全部改成 `activity?.runOnUiThread { … }`；后台线程里那处 `this@PrivateChatFragment.requireActivity()` 改成 `val hostActivity = activity ?: return@run`，再用它建适配器。原先 `onDestroyView` 只 `cancel` 定时器，拦不住已经在跑的 task，一抛就是 `IllegalStateException: Fragment not attached`（进程直接被杀）。
+    - **P1-4 观看报告换档不重算**：`activity/user/WatchReportBaseActivity.kt` 的重算条件从 `mergedRecords.isNotEmpty()` 改成 `mergedRecords.isNotEmpty() || usageBuckets.isNotEmpty()`——只记到「App 使用时长」、没有历史记录时，切日期档位原先什么都不画。
+    - **P1-5 单张位图解码可能吃 37MB**：`util/ImagePreviewPolicy.decodeBoxPx` 加像素总量预算 `MAX_DECODE_PIXELS = 1_500_000`（≈6MB @ ARGB_8888），在原来的「宽 × 8 倍」上限之上再收紧一次；**只压高度、不动宽度**，等比关系不变。原先控件宽度拿不到时会回退屏幕宽，1080 宽 × 1:8 长图 = 9.33M px。
+    - **P1-6 长图在列表里能占十几屏**：新增 `MAX_PREVIEW_ASPECT = 4f`，`previewHeightPx` 按「宽 × 4」封顶，新增 `previewCropped(...)` 告诉调用方要不要裁；`util/ImagePreviewSizing.applyPreviewHeight(view, drawable, image)` 对超长图把里层 `ImageView` 设成 `CENTER_CROP` + 高度 `MATCH_PARENT`（居中裁剪、宽度铺满），`DynamicHolder` 传进容器里的那张 `imageView`。口径由用户拍板：「限到 4 倍宽，超出点进看图页看」。
+    - **P1-7 弹幕等级屏蔽有两份实现**：删 `player/DanmakuLevelPolicy.kt` 与其单测，判定与整段过滤并进 `player/DanmakuCloudFilterPolicy.kt`（`currentWeightThreshold()` / `filterSegmentByWeight()` / `filterSegmentsByWeight()`，`<= 0` 时原样返回入参、不改入参）；`DanmakuManager.loadFromProtobufSegments` 首窗口也按阈值过滤（此前解析层拿不到 `weight`，**首屏完全不受等级约束**），`appendSegments` 的后续窗口沿用 `cloudFilter.shouldDrop` 那条路。入口由用户拍板只留**播放器设置 →「弹幕」分组**（键统一 `DanmakuCloudFilterPolicy.KEY_WEIGHT`），`SettingGroupActivity` 的云屏蔽子页只剩开关 + 规则列表。
+    - **P1-8 用户可见文案硬编码**：档位名改由资源生成（`option_danmaku_cloud_weight_off` / `option_danmaku_cloud_weight_level`，顺带统一成「关闭 / N 级」）；`「黑名单」「小黑屋」` 走既有 `pagename_black_list` / `pagename_blackroom`（`UiText` 补两条映射，菜单里两处仍写 `UiText.of`，与相邻 15 条一致），「解除拉黑」新增 `black_list_unblock_title`。
+  - **不改的地方**：PR 的其余功能（小黑屋、私信卡片、观看报告重做、短链一级入口、每日领经验、彩色弹幕、番剧续播等）一行未动；`DanmakuCloudFilterPolicy.KEY_WEIGHT` 的存档键与取值范围没变，老用户的档位不会丢；`assembleRelease` 未跑（本机无 keystore，R8 与签名链路仍未验证）。
+  - **单测**：`DanmakuCloudFilterPolicyTest` +4 例（等级过滤丢低档且不改入参 / 不需要时原样返回含 -1 / 整段滤空 / 批量不动入参），`ImagePreviewPolicyTest` 新增 `超过四倍宽才算需要裁剪` 并把 1:20 长图的期望从 8000 改成 1600（= 400 × 4）；`DanmakuLevelPolicyTest` 8 例随合并删除。
+  - **L0**：已验——`:app:assembleStandardDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 9s**：**431 套件 / 4594 例 / 0 失败 / 0 错误 / 0 跳过**，`assembleStandardDebug` 出包。首轮红的原因是 `PlayerSettingsGroups.danmaku()` 里我把 `val weightNames` 写进了 `listOf(...)` 的参数表（Kotlin 不允许声明式语句做实参），改成在 `listChoose` 实参里直接 `map` 生成即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM3/§EM4（4 倍上限与居中裁剪、回退开关）、§EO1/§EO6（等级入口在播放器设置、云屏蔽开关关掉时等级不生效、首屏就变稀）。
+
+- **26.12.12 私信用户卡片搬家：会话列表右滑 → 聊天页左滑打开独立用户简略页（用户要求，L0 待填）**：
+  - **来路**：用户原话「私信聊天页左滑显示用户简略卡片，消息免打扰，举报聊天和置顶聊天」。此前已提交的是「会话列表右滑弹卡片」（本文件下一条），用户改主意，多轮问清后拍板：入口从会话列表**搬到聊天页**、方向改**左滑**、形态改**单开独立页面**（不是弹窗）、页面**极简**（头像 + 昵称 + 三个操作）、打开后**原聊天页保留**（返回键回聊天页）、沿用未提交的 `SwipePageLayout.swipeLeft` 改动、举报仍走私有门面。
+  - **改法**：
+    - `ui/widget/SwipePageLayout.kt`：补全 `swipeLeft`（用户未提交的那半截）的跟手 / 回弹 / 退出方向逻辑——新增 `reboundOnSwipe`（聊天页设 true：跟手左移、松手回弹原位、回调照常触发，原页留在栈里）；把左右滑位移计算抽成纯函数 `ui/widget/SwipeGestureMath.kt`（distance / translationX / isHorizontalSwipe / exitTranslationX），新增 `SwipeGestureMathTest` 7 例钉死方向（左滑写反在真机上很难一眼定位）。默认 `swipeLeft=false` / `reboundOnSwipe=false`，短视频页行为不变。
+    - 新增 `activity/message/ChatUserActivity.kt` + `res/layout/activity_chat_user.xml` + `res/values/chat_user_strings.xml`：头像 + 昵称 + 置顶 / 免打扰 / 举报三个按钮；置顶 / 免打扰状态由会话列表经聊天页带进来（`PrivateMsgActivity.EXTRA_TOP/EXTRA_DND`），头像昵称没带时补一次 `getUsersInfo`（单请求）；举报走 `OptionalFeatures.userReportLabel/userReport` 门面，公开构建返回 null、按钮保持 gone。改动成功 setResult(RESULT_OK) 一路往上传，会话列表重拉。
+    - `activity_private_msg.xml` 根布局换 `SwipePageLayout`（id `chat_root`）；`PrivateMsgActivity` 配 `swipeLeft=true` / `reboundOnSwipe=true` / `edgeExitCheck`（只真实用户会话），`onSwipe` 打开 `ChatUserActivity`；新增 `chatUserLauncher` 转发 RESULT_OK。
+    - `MessageActivity`：移除会话列表右滑动挂载（`PrivateSessionSwipeHelper`），但 `openSession` 多带 top/dnd 两个 extra 给聊天页。
+    - **死代码清理**（用户拍板）：删 `PrivateSessionSwipeHelper.kt`、`dialog_private_user_card.xml`，及专用文案 `text_private_session_card_no_sign` / `counts_fmt` / `counts_hint`；通用的头像 a11y 与默认昵称两条文案保留给新页复用。`TerminalDialog.addHeaderView/menuWithHeader` 是 additive 方法、留着不影响其它弹窗。
+    - 主 / debug 清单注册 `ChatUserActivity`（主 `exported=false` + 竖屏锁；debug 挂 DUMP，守 `DebugActivityExportTest`）。
+  - **不改的地方**：聊天设置页、长按菜单、会话列表数据源与排序、短视频页手势一行未动；举报门面符号没新增。
+  - **单测**：新增 `SwipeGestureMathTest` 7 例（左右方向 / 反向归零 / 横竖判据 / 反向退出终点）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 35s**：**430 套件 / 4551 例 / 0 失败 / 0 错误**（比上一版 4544 例多 7 例：`SwipeGestureMathTest` 7 条方向 / 判据守卫），standard / coexist 两套 debug APK 全出；首轮 8 条红全是我删 `PrivateSessionSwipeHelper` 时把 `MessageActivity` 的 `MessageApi` / `PrivateMsgSessionsAdapter` 两个 import 一起删掉了，补回后全绿。已装包（用户同意卸载后重装标准版 debug：`adb install -r` 先遇签名不一致 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，经用户拍板卸载旧包再装成功；设备上只剩 `com.RobinNotBad.BiliClient`）。
+  - **回归修复（同日，用户真机崩溃反馈）**：`kotlin.UninitializedPropertyAccessException: lateinit property sessionsView has not been initialized`（`MessageActivity.loadSessions$lambda$24$lambda$23:400`）——根因是删右滑入口时把紧邻的 `sessionsView = findViewById(R.id.sessions_list)` / `.isNestedScrollingEnabled = false` 一起删了，`loadSessions()` 回调里访问 `sessionsView` 崩溃。已恢复这两行；L0 重验 **BUILD SUCCESSFUL in 59s**（4551 例 / 0 失败），`adb install -r` 覆盖成功（这次签名一致、数据保留）。
+  - **回归修复 2（同日，用户真机反馈「左滑乱抖」+「要圆角卡片/简介/性别」）**：
+    - **乱抖根因**：`SwipePageLayout` 的 `reboundOnSwipe` 让整页跟手平移 + 回弹，和嵌套的消息列表竖向滚动抢手势。改法：新增 `fireOnDetect=true` 模式——判出明确横滑的**那一刻就回调一次、页面完全不位移、吃掉事件串**（UP/CANCEL 放开父容器，防误开会话）；`PrivateMsgActivity` 改用它，`reboundOnSwipe` 字段保留但通用默认值不变，短视频页行为不变。
+    - **卡片形态**：用户改口要「长方形圆角卡片 + 简介 + 性别」，`activity_chat_user.xml` 里资料区改成一个 `MaterialCardView`（圆角跟随主题 CardStyle、不写死）、内含头像 / 昵称 / 性别 / 简介四行；`ChatUserActivity` 资料加载从 `getUsersInfo`（只有头像昵称）换成 `UserInfoApi.getUserInfo`（card + 公告 + 空间信息，一次拿齐签名与性别）——性别取 `displaySex()`（保密/空则整行隐藏）、简介取 `sign`（空则隐藏）。三个操作按钮与举报门面不变。
+    - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 49s**（4551 例 / 0 失败、两套 APK 全出），`adb install -r` 覆盖成功（签名一致、数据保留）。
+    - **未验证（L2）**：`l2-pending.md` §EU 同步改成「判定即打开（不跟手）」+ 圆角卡片 / 简介 / 性别口径。
+    - **回归修复 4（同日，用户「这动画都不一样」——最终改成与视频详情页同一套 ViewPager）**：用户指出固定 220ms 的 Activity 转场跟视频详情页「手指跟手整页横移 + 松手吸附」的切页动画根本不是一回事。查证 `VideoInfoActivity` 用的就是经典 `ViewPager` + `ViewPagerFragmentAdapter`（评论是第 2 页）。最终改法：**`PrivateMsgActivity` 改成 ViewPager 两页宿主机**——第 0 页 `PrivateChatFragment`（消息列表 + 写私信，从原 Activity 拆出）、第 1 页 `PrivateUserCardFragment`（圆角卡片 + 三操作），`SafeViewPager` + `offscreenPageLimit`，顶栏不随页滑动、标题随当前页切换（对齐视频详情页）。手指横移/吸附由 ViewPager 原生处理，不再乱抖，动画与详情页完全一致。相应地：删除 `ChatUserActivity` / `activity_chat_user.xml` / 其清单项 / 转场 anim `anim_activity_in_right|out_right` / `SwipeGestureMath` 及单测；`SwipePageLayout` 用 git 恢复成引入聊天页手势前的原版（短视频页不受影响）。卡片页返回键=退出聊天页（与详情页行为一致），回聊天页靠右滑。
+    - **L0**：**BUILD SUCCESSFUL in 2m 19s**（429 套件 / 4544 例 / 0 失败、两套 APK 全出，回到删手势单测前的基线），`adb install -r` 覆盖成功。复核时补一条：系统 / 粉丝团会话让 ViewPager 只给 1 页（左滑自然切不动，对齐旧版「这些会话不响应左滑」口径），重验 **BUILD SUCCESSFUL in 58s**（4544 例 / 0 失败），`adb install -r` 覆盖成功。
+    - **未验证（L2）**：`l2-pending.md` §EU 已按「整页跟手横移 + 松手吸附 / 返回键退出」口径重写。
+  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；重点 EU1（左滑能否打开简略页 + 整页回弹）、EU4（系统/粉丝团不误触）、EU5（公开包无举报）。
+
+- **26.12.12 私信会话右滑显示用户卡片 + 免打扰 / 置顶 / 举报（用户要求，L0 待填）**：
+  - **来路**：用户原话「私信页右滑可以显示用户卡片，设置消息免打扰，举报，置顶聊天」。先问清三处岔路口，用户拍板：卡片 + 三个操作都收在右滑面板、举报留私有门面、只真实用户会话可滑。
+  - **接口核对**：`docs/message/private_msg.md` 确认免打扰 `POST link_setting/v1/link_setting/set_msg_dnd`（自己的 mid + `dnd_uid` + csrf）、置顶 `POST session_svr/v1/session_svr/set_top`；用户卡片用 `x/web-interface/card`（快照 `docs/user/info.md`「用户名片信息」），但**数据直接取消息页已有的 `userMap`**，零新增请求。
+  - **改法**：`TerminalDialog.Sheet` 加 `addHeaderView`（自定义头部插在条目列表最前），`TerminalDialog.menuWithHeader` 工厂（主题 / 尺寸 / 点空白取消全复用弹窗那套，避免裸 AlertDialog 的主题坑）；新增 `activity/message/PrivateSessionSwipeHelper.kt`——`ItemTouchHelper` 只吃 [RIGHT]、`getSwipeDirs` 对系统/粉丝团会话返回 0、右滑后 `notifyItemChanged` 把条目放回原位（不是删除），弹卡片（头像 / 昵称 / 签名 / 粉丝·关注）+ 免打扰 / 置顶两项；`MessageActivity` 挂一次 helper（lambda 读 sessionsList / userMap，刷新不用重挂）。
+  - **举报按红线处理**：复用已有的 `OptionalFeatures.userReportLabel` / `userReport` 门面——公开构建标签返回 null，这一项不显示；接口结论与实现仍在私有仓，**公开侧一行举报实现都没写**，也没有新增门面符号。
+  - **不改的地方**：长按菜单、聊天设置页、会话列表数据源与排序未动；`TerminalDialog` 只加了两个 additive 方法，既有弹窗行为不变。
+  - **单测**：无新增纯函数（本次为 UI 交互 + 既有 API 复用）；`ItemTouchHelper` 的阈值 / 可划判定是内联逻辑，交 L2 人工验收。
+  - **L0**：已验。首轮 `:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 37s**（4544 例 / 0 失败，两套 APK 全出，`adb install -r` 覆盖安装）；用户反馈「划不动」后换交互方案重验，见下。
+  - **「划不动」根因与修复（同日）**：会话列表嵌在 `SwipeRefreshLayout → RotaryNestedScrollView → RecyclerView` 里，`ItemTouchHelper` 要先吃几个 MOVE 才判 swipe，外层 `NestedScrollView` 常在手表那点斜向滑动里先按纵向滚动拦掉事件，swipe 永远不触发。改用项目里已验证的 `SwipePageLayout` 同款方案：`RecyclerView.addOnItemTouchListener`，在 ACTION_MOVE 判定为明确右滑（`dx > 2×touchSlop` 且 `|dx| > 1.5×|dy|`）的瞬间 `requestDisallowInterceptTouchEvent(true)` 让父容器放行、直接弹卡片并消费事件串（UP 时复位放行状态）；不再用 `ItemTouchHelper`，也就没有条目被划走要复位的问题。系统/粉丝团会话在判定时直接放行给列表滚动。编译首轮红是 `SimpleOnItemTouchListener.onTouchEvent` 返回 Unit 不是 Boolean，改签名即可。修复后重验 **BUILD SUCCESSFUL in 1m 2s**（4544 例 / 0 失败，两套 APK 全出，`adb install -r` 覆盖安装）。
+  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；换方案后重点重验 EU1（右滑能否弹出 + 条目不消失）与 EU4（系统/粉丝团不误触）。
+
+- **26.12.12 小黑屋详情加评论页签：左右滑第 2 页是评论区（用户要求，L0 待填）**：
+  - **来路**：用户原话「加上查看评论功能」。先问清形态（详情页内左右滑 vs 底部按钮跳独立页），用户拍板：左右滑、评论与全站一致。
+  - **接口**：小黑屋评论区就是标准评论接口，`type=6`（公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行：`6 | 小黑屋封禁信息 | 封禁公示 id`），`oid` 用封禁公示 id。`api/ReplyApi.java` 加 `REPLY_TYPE_BLACKROOM = 6`。
+  - **改法**：`BlackroomDetailActivity` 从「ScrollView 单页」改成 `activity_simple_viewpager` + `ViewPagerFragmentAdapter` 两页；新增 `BlackroomDetailFragment` + `fragment_blackroom_detail.xml`（原布局内容拆出来）；第 2 页直接复用 `ReplyFragment.newInstance(id, 6, commentSum, -1, 0)`，点赞 / 回复 / 发评论 / 楼中楼全部沿用全站评论区。删掉不再使用的 `activity_blackroom_detail.xml`。
+  - **「评论怎么这么少」的排查与修复（同日）**：用户反馈后实测同一条公示（`oid=4539919`、`commentSum=22`）的三个接口——旧接口 `x/v2/reply` 固定只给 3 条（换 10 条公示试过，22～948 条总数的全是 3 条）、`x/v2/reply/wbi/main` 匿名直接 `-403`、`x/v2/reply/main`（不带 wbi）给 12 条且结构与 wbi 版一致。改法：`ReplyApi.getRepliesLazy` 加 `useWbi` 重载（默认 true，其余调用点行为不变），`ReplyFragment` 加 `useWbi` 参数（默认 true），小黑屋传 `false` 走 `reply/main`。22 条里只可见 12 条是服务端行为（其余被删 / 折叠），客户端不做二次过滤。结论见 `bilibili-api-notes.md` §24。
+  - **不改的地方**：列表页、`BlackroomApi`、`ReplyFragment` / `ReplyApi` 的既有逻辑一行未动（只加了一个类型常量和一个 `useWbi` 开关，默认值保持原行为）。
+  - **单测**：无新增（复用组件）；`ReplyFetchPolicy` 对未知 type 的兜底行为不变——小黑屋首屏空且 `commentSum > 0` 时会按 `[17, 12, 1]` 试一遍，属既有策略，不影响正确性。
+  - **L0**：已验。首轮（评论页签）`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 4s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出。修复「评论少」后重跑 **BUILD SUCCESSFUL in 1m 6s**（4544 例 / 0 失败、两套 APK 全出），已两次 `adb install -r` 覆盖安装标准版 debug（数据保留）。
+  - **L1（接口级，26.12.12 实测）**：未带 Cookie 请求 `x/credit/blocked/list?otype=0&pn=1` → `code=0`、10 条；取最新一条 `id=4539919`（`commentSum=22`），再请求 `x/v2/reply?type=6&oid=4539919&pn=1&sort=2` → `code=0`、`page.count=22`、`replies` 非空。确认快照里标着「来源不明，有待验证」的 `type=6` 有效，结论已记进 `docs/bilibili-api-notes.md` §24。
+  - **未验证（L2，交人工）**：`l2-pending.md` §ET 的 ET7–ET9。
+
+- **26.12.12 主菜单加「小黑屋」（社区封禁公示）：列表 + 详情裁决正文（用户要求，L0 待填）**：
+  - **来路**：用户原话「给主菜单加上小黑屋功能」。先问清歧义——B 站语境里「小黑屋」指**社区封禁公示**（`x/credit/blocked/*`），不是「我的 → 黑名单」；用户拍板：做社区小黑屋、默认启用并回填老用户、要详情页。
+  - **改法**：
+    - `api/BlackroomApi.kt`：`getBlockedList(page, out)`（`GET x/credit/blocked/list?otype=0&pn=`，每页最多 10 条，靠「本页不满一页」判到底）、`getBlockedDetail(id)`（`GET x/credit/blocked/info?id=`）；解析抽成纯函数 `parseList` / `parseOne`，`id <= 0` 的条目跳过（详情页唯一入口）。
+    - `model/BlockedUser.kt`：公示条目（id / uid / 名字 / 处罚标题 / 处罚类型与天数 / 原因 / 来源 / 时间 / 评论数）。
+    - `util/BlockedHtmlText.kt`：裁决正文 HTML → 纯文本（`<br>` 折行、`</p>` 空行、`<li>` 加「· 」、去标签、实体反转义、压空行），纯函数。
+    - `adapter/BlockedUserAdapter.kt` + `res/layout/cell_blocked_user.xml`：一行四层文字（用户名 + 处罚 / 事由 / 原因与来源 / 时间），不加载头像。
+    - `activity/user/BlackroomActivity.kt`（`RefreshListActivity`：下拉刷新 + 滑到底翻页）与 `BlackroomDetailActivity.kt` + `res/layout/activity_blackroom_detail.xml`（详情：处罚信息 + 裁决正文，正文长按可复制）。
+    - 主菜单：`MenuConfig.BLACKROOM`（BASE_ITEMS 排在「时间线」之后 / SWITCHABLE_KEYS / SWITCH_DEFAULTS=true / `ensureBlackroom` 回填）、`SharedPreferencesUtil.MENU_BLACKROOM_STATE`、`MenuActivity.btnNames` + `iconFor`、新图标 `drawable(-notnight)/icon_menu_blackroom.xml`；文案 `values/blackroom_strings.xml`。
+    - 清单：主清单两页 `exported="false"` + 竖屏锁定；debug 清单补 `exported=true` + `DUMP`（`DebugActivityExportTest` 守着）。
+  - **不改的地方**：「我的 → 黑名单」（7.15）一行未动；`MySpaceConfig` / 我的页入口不涉及；其它菜单项顺序不变。
+  - **单测**：新增 `BlackroomApiTest`（字段映射、秒级时间戳不截断、`id<=0` 跳过、空安全）与 `BlockedHtmlTextTest`（折行/空行/列表/实体/真实正文样例）；`MenuConfigTest` 补 4 例（规范位置、老数据回填、用户关掉不补、保存状态）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 56s**：**4544 例 / 0 失败**（比上一版 4522 例多 22 例：`BlackroomApiTest` 8 + `BlockedHtmlTextTest` 10 + `MenuConfigTest` 4）；`:app:assembleDebug` **BUILD SUCCESSFUL in 1m 57s**，standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（与设备上现装包同为 `eb2621f7…` 证书，数据保留）。首轮 6 条红全是 `MenuConfigTest` 里硬编码的完整菜单列表没跟上新项（`defaultEnabled_matchesSpec` 等 4 处），改的是断言，不是实现；另 2 条是我自己新加的测试误把「时间线」当成默认启用项（它在 `DEFAULT_ENABLED` 里是关的），改断言即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ET（ET1–ET6）。
+
+- **26.12.12 我的页面加「黑名单」入口：列出拉黑的人、逐条解除（用户要求，L0 待填）**：
+  - **来路**：用户原话「我的页面加上黑名单入口，可以取消黑名单」。此前只有拉黑入口（用户主页「更多」、私信会话设置），没有地方看自己拉黑了谁、也没法解除。
+  - **改法**：
+    - `api/FollowApi.java`：新增 `getBlackList(page, userList)`——`GET x/relation/blacks`（出处 bilibili-API 公开快照 `docs/user/relation.md`「查询黑名单明细」），`ps` 与关注 / 粉丝列表同一个 20；`list` 是同一套「关系列表对象」，直接复用 `appendRelationUsers` 解析；返回 1 = 已到底（空列表或这一页不满）。
+    - `api/UserInfoApi.java`：`relationModify` 支持 `reSrc = 0`（不带这个可选参数），并加两参重载；黑名单页的「解除」用它——那个入口不在快照的 `re_src` 取值表里，宁可不带也不塞对不上的值。
+    - `adapter/user/UserListAdapter.kt`：新增 `rowActionLabel` / `rowAction`（与 `followBack` 互斥），让「每行都有动作」的列表（黑名单的「解除」）复用同一份行布局与点击逻辑。
+    - 新增 `activity/user/BlackListActivity.kt`：`RefreshListActivity` 那套下拉刷新 + 滑到底翻页；行尾「解除」先确认（`confirmIsDanger = false`），成功后 `notifyItemRemoved` 把该行去掉并提示「已解除拉黑「昵称」」，失败按关系接口错误码翻成人话。
+    - 入口：`MySpaceMenu.ITEMS` 加 `black_list`（图标 `icon_setting_person_blocked`）、`MySpaceConfig.ALL_ITEMS` 同步（`MySpaceConfigTest` 守着）、主清单 `exported="false"` + 竖屏锁定、`app/src/debug/AndroidManifest.xml` 补 `exported=true` + `DUMP`；文案 `values/black_list_strings.xml`。
+  - **不改的地方**：关注 / 粉丝列表、关注分组、搜索关注一行未动；`relationModify` 的三参调用点（私信设置、用户主页「更多」）行为不变（它们传的 `re_src` 都 > 0）。
+  - **单测**：`MySpaceConfigTest` 那条「老用户缺项补到主列表末尾」的断言按新入口补齐（`vip, subscription, black_list`）；ITEMS 与 ALL_ITEMS 对齐、key 不重复这两条守卫自动覆盖新项。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 52s**：**427 套件 / 4522 例 / 0 失败 / 0 错误**；首轮一条红是我把 `MySpaceConfigTest` 的断言改错了（那份老用户数据里 `black_list` 本来就在 more 列表、只有 subscription 缺），把断言改回 `vip, subscription` 并补一条 `more.contains("black_list")` 即可，实现没动。已 `install -r` 覆盖安装标准版 debug，数据保留。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ES（ES1–ES7）。
+
+- **26.12.12 用户主页加「更多」页：分享主页 / 拉黑（解除）/ 举报门面（用户要求，L0 待填）**：
+  - **来路**：用户原话「用户信息页面往右滑最后一个页面可以分享用户主页链接，拉黑用户及举报用户」。
+  - **先问后做**：「举报用户」在公开的 bilibili-API 快照里没有端点（只有举报评论 / 举报弹幕 / 小黑屋数据），按仓库红线属私有功能；用户拍板「先做分享 + 拉黑，举报留待私有仓」。
+  - **改法**：
+    - `api/UserInfoApi.java`：新增 `getRelationAttribute(mid)`（`GET x/relation?fid=` → `data.attribute`，未登录 / 失败返回 -1）、`isBlockedAttribute(attribute)`（纯函数，只有 128 算已拉黑）、`getUserName(mid)`（只打一次 `x/web-interface/card` 取昵称，给分享文案与对象行用——`getUserInfo` 会再打两次请求）；新增 `RELATION_RE_SRC_SPACE = 11`，并把 `RELATION_RE_SRC_IM` 由 11 修正为 118（公开快照 re_src 表：11 个人空间、118 私信；旧值只影响服务端归因）。
+    - `util/OptionalFeatures.kt`：新增 `userReportLabel(context)` / `userReport(context, mid)` 门面——公开构建返回 null，页面据此**不显示**举报项，公开包与引入前完全一致。
+    - 页面：新增 `activity/user/info/UserMoreFragment.kt` + `res/layout/fragment_user_more.xml`，挂在 `UserInfoActivity` 的 ViewPager 第 5 页（标题「用户信息-更多」）；分享走 `ShareSheet` 面板（复制链接 / 其它 app / 系统分享），拉黑走危险色确认框 + `relationModify(mid, act, 11)`，成功后按返回值更新按钮；看自己的主页时藏掉拉黑与举报，底部换成「这是你自己的主页」。
+    - 文案：新增 `values/user_more_strings.xml`（14 条）。
+  - **不改的地方**：前四页（动态 / 视频 / 专栏 / 收藏夹）与资料头部一行未动；`followUser`、私信会话设置里的拉黑路径未动（只改了 `RELATION_RE_SRC_IM` 这个归因常量的值）。
+  - **单测**：新增 `UserRelationBlockTest` 3 例（attribute 只有 128 算拉黑、`actForBlock` 5/6、re_src 11/107/118 与公开快照对齐）；`UserInfoApiTest` 里那条 `RELATION_RE_SRC_IM == 11` 的旧断言按新口径改成 118。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 51s**：**427 套件 / 4522 例 / 0 失败 / 0 错误**。首轮有一条红是既有断言 `RELATION_RE_SRC_IM == 11` 与本次按公开快照改成 118 冲突，改的是断言（文档有表，按表来），不是实现。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ER（ER1–ER9：第五页与标题、分享三项、拉黑与解除、失败提示、自己的主页、未登录、举报只在私有构建、方屏/圆屏排版）。
+
+- **26.12.12 观看报告加「用 App 的时间」（用户要求，L0 已验）**：
+  - **来路**：用户原话「应该加上使用该APP的时长统计」。
+  - **口径**：App 在前台（至少一个 Activity 处于 started）的秒数，**含看视频**；退到桌面 / 锁屏时系统会把 Activity stop 掉，计时自然停，不需要额外监听亮灭屏。观看时长是它的子集，两者相减才是「刷动态 / 翻评论 / 调设置」的时间。
+  - **改法**：
+    - `util/usage/AppUsage.kt`（新增，纯函数）：`hourIndex` / `dayIndex`（floorDiv，1970 之前的负数也对）、`add`、`trim`（保留 40 天）、`summarize`（窗口 = 最近 N 个整点含当前这一小时，产出 seconds / activeHours / activeDays / averagePerActiveDay）、`encode` / `decode`（JSON 对象，键是小时序号；脏键只丢自己）。
+    - `util/usage/AppUsageStore.kt`（新增）：SP 键 `app_usage_hours`，内存缓存 + `addSeconds` + `flush`；每次加完顺手 trim，读坏当没有。
+    - `util/usage/AppUsageTracker.kt`（新增）：`Application.ActivityLifecycleCallbacks` 数 started 的 Activity；用 `SystemClock.elapsedRealtime` 计时（不受用户改表 / 网络校时影响）；前台每 60 秒结算并落盘、退后台立刻结算，不足 1 秒的余量留到下一拍。
+    - `BiliTerminal.onCreate` 主进程段装 `AppUsageTracker.install(this)`（错误进程分支在上面就 return，崩溃页那几十秒不算使用）。
+    - 报告页：`activity_watch_report.xml` 加「用 App 的时间」卡（大数字 + 其中看视频 X（占 N%）+ 日均 · 在用天数/小时数）；`WatchReportActivity.renderUsage` 在「观看 > 使用」（历史补档早于统计起点）时**不写占比**、改标注「使用时长刚开始统计，比实际偏小」；`WatchReportBaseActivity` 一并读 `AppUsageStore`、按档位算 `usage`，并在「有使用时长、没观看记录」时仍渲染报告页（`showsUsageWithoutWatch()`，逐格明细页 false）。
+  - **不改的地方**：观看时长的采集链路（播放页进度上报 / 历史补档 / 合并去重）、三档区间、入口与清单，一行未动。
+  - **单测**：新增 `AppUsageTest` 9 例（floorDiv 的负数与时区、同格累加与非正数忽略、40 天裁剪、24 小时窗口与「未来」格子、7 天跨天与活跃天数、空窗口、往返编解码、脏 JSON、非正数编码丢弃）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 49s**：**426 套件 / 4519 例 / 0 失败 / 0 错误**。首轮有两条用例红，是**我自己的期望值算错**（23 小时前那一格其实落在前一天、7 天用例漏算今天那条），改的是断言而不是实现。
+  - **补丁（26.12.12，真机反馈「加了统计但页面上找不到」）**：前台计时每 60 秒才结算一次，若用户在**启动后第一分钟内**就进报告页，`AppUsageStore` 的内存缓存还是空的，使用卡整张不出现。补 `AppUsageTracker.flushNow()`（结算当前这一场 + 落盘，幂等），`WatchReportBaseActivity.load()` 读数据前先调它；`accumulate` 会把起点推进到「已计入的整秒」，不会与 60 秒 tick 重复计。重装后重新进页面即能看到。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §CA「补充验法 4」——使用时长是否随使用增长、退后台是否停、30 天档是否走「刚开始统计」、只有使用时长没有观看记录时页面是否仍显示使用卡。
+
+- **26.12.12 观看报告页按「报告」体例重做（用户要求，L0 已验）**：
+  - **来路**：用户原话「重新设计观看报告页面，按你自己的数据统计和页面设计的方式来」。
+  - **旧版的问题**：内容是「两页并列」（时长页 / 时段页），时长页还是一列 12sp 纯文字行——「看了多久」和「什么时候看」得靠翻页自己拼；指标只有时长 / 条数 / 完播 / UP Top / 画像，没有环比、没有高峰时段、也没有「最久的一条」这类能直接读出来的结论。
+  - **改法（数据层）**：`util/watch/WatchReport.kt` 的 `Summary` 新增一批**同一趟循环算完**的量——`previousSeconds/previousCount`（紧邻的上一档，做环比）、`activeDays`、`hourly`（固定 24 格钟点分布，跨天可比）、`peakHour/peakHourSeconds`、`longest`、`recent`（按 `identity` 去重取最新 5 条）、`streakDays`（跨区间、上限 30 天）、`finishPercent` + `finishedJudgedCount`、`watchedToday`；新增纯函数 `percentOf(part, whole)`（分母 <= 0 返回 0，不让页面各写一遍除法）。`finishPercent` 的分子**不是** `finishedCount`——后者还含「接口说看完了但没有总时长」的记录，拿它当分子会算出 >100%。
+  - **改法（页面）**：`activity/user/WatchReportActivity.kt` + `activity/watch_report.xml` 整份重排成「一页报告」：头条（大数字时长 + 环比 + 条数 / 条均 / 活跃）→ 观看节奏（24 / 7 / 30 根柱条 + 高峰说明 + 逐格明细入口）→ 四个指标块（高峰 / 完播 / 秒退 / 连续）+「看得最久」+ 番剧/投稿构成条 → UP Top（带占比条）→ 最近在看（5 条）→ 推荐画像（标「长期」）。柱图在代码里按数据建（`renderBars`：竖 `LinearLayout` weight 均分 + 按比例算高的 `View`），高度常量与布局里 `watch_rhythm_bars` 的 52dp 对齐；空格子留 1.5dp 小墩子当基线，高峰柱用不透明主色。
+  - **改法（明细页与共用件）**：`WatchTimeActivity` 保留为「逐格明细」（柱图读形状、列表读数字），入口文案改「逐格明细 →」；`formatDuration` / `bucketLabel` 从两个子类收进 `WatchReportBaseActivity`，避免两页口径走散。文案 `values/watch_report_strings.xml` 重写：删掉 6 条不再用的键（`quality_*`、`source_text`、`up_row`、`count_label`、`duration_label`），新增 30 余条。
+  - **不改的地方**：数据来源与合并口径（本机会话日志 + 历史补档、本地优先、按 (身份, 天) 去重）、三档区间与存档键 `watch_report_range`、`MySpaceMenu` / `MySpaceConfig` 入口、清单声明、X 式重排画像的读写，全部一行未动；`WatchTimeActivity` 的行列表逻辑也未改，只删了重复的文案函数。
+  - **单测**：`WatchReportTest` 新增 12 例（`percentOf` 除零与夹取、上一档窗口边界、活跃天数去重、钟点分布与高峰、无记录时高峰 -1、最久一条的并列取近、最近在看去重/排序/条数上限、连续天数含今天与断档、完播率只算可判定、无可判定时 -1）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 41s**：**425 套件 / 4510 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §CA 的「补充验法 3（报告页重做，26.12.12）」——头条/环比是否自洽、柱图与高峰是否对得上、四个指标块与「看得最久」是否与历史记录一致、方屏 / 圆屏挤不挤、滚到底能否看到口径说明。
+
+- **26.12.12 消息页加「关注了我」入口 + 回关（用户要求，L0 已验）**：
+  - **来路**：用户原话「给消息页面加上『关注了我』的入口，可以查看谁关注了我，并且可以回关」。
+  - **接口**（都以 bilibili-API 公开快照 `docs/user/relation.md` 为准）：`GET x/relation/followers`（粉丝明细，§查询用户粉丝明细（新）；`attribute` 0 未关注 / 2 已关注 / 6 互关 / 128 已拉黑）与 `POST x/relation/modify`（§操作用户关系：`act=1` 关注、`re_src=107` = H5 粉丝列表）。
+  - **改法**：
+    - `api/FollowApi.java`：新增纯函数 `isFollowingAttribute(attribute)`（2 / 6 = 已关注，0 / 128 = 未关注）；`appendRelationUsers` 里 `UserInfo.followed` 不再无条件写 `true`，改由 `attribute` 算——粉丝列表里「关注了我但没回关」的人从此是 false，回关按钮才有判据。互关徽章口径不动（仍要求「自己的列表」+ `attribute == 6`）。
+    - `api/UserInfoApi.java`：新增 `RELATION_ACT_FOLLOW` / `RELATION_ACT_UNFOLLOW`、`RELATION_RE_SRC_FANS_LIST = 107`，以及纯函数 `relationErrorMsg(code)`（22001 / 22002 / 22003 / 22008 / 22009 / 22013 / 22014 / 22120 / 40061 → 人话，未知码走 `ApiErrorText.opFailed`）。
+    - 消息页：`activity_message.xml` 在「收到的赞」之后加一张「关注了我」卡（与另外四张同构，图标 `icon_followings`）；`MessageActivity` 点击进 `FollowUsersActivity(mode=1, mid=自己)`，未登录时提示一句。
+    - 粉丝列表：`cell_user_list.xml` 加一颗默认 `GONE` 的「回关」`MaterialButton`；`UserListAdapter` 新增可选回调 `followBack`，只在「传了回调 && `!user.followed`」时显示，点击时位置现取（Holder 复用安全）；`FollowUsersActivity` 加 `selfFans = mode==1 && mid==自己`，这条路径标题叫「关注了我」（别人的仍叫「粉丝列表」），`requestFollowBack` 用 `relationModify(mid, 1, 107)`、`followBackPending` 防连点，成功后把该行 `followed = mutualFollow = true` 且只 `notifyItemChanged` 这一行（不整页重拉：粉丝列表可能上千人、重拉会丢滚动位置）。
+  - **不改的地方**：关注列表 / 别人的粉丝列表 / 搜索用户 / 赞助者列表的观感与行为一行未动（`followBack` 不传时按钮永远是 GONE）；关注分组模式、搜索关注、徽章口径未动。
+  - **补（26.12.12，同一入口）新增粉丝数**：用户追问「能不能显示新增粉丝数」，两个口径问过并拍板：① **本地算**，不调 `x/relation/followers/unread/count`（它一调就把 B 站的未读重置掉，打开消息页看一眼就吃红点）；② 数字写在「关注了我」卡片文字后面，与「回复我的 (N 未读)」同格式。
+    - `util/FansNewCount.kt`（新增）：纯函数 `countNew(users, sinceSec)`（`mtime` 严格大于基准才算新增，`mtime == 0` 不计）、`maxMtime`、`badgeText`（未知/0 → null、>99 → `99+`）；`markSeen(users)` 把基准推到这批粉丝里**最新一条的 `mtime`**（服务端时间，设备时钟不准也不会算错），`refresh(force)` 只翻前 5 页（20 条/页，最多 100 人），10 分钟缓存，失败保留旧数不抹角标。
+    - `FollowUsersActivity`：自己粉丝列表第一页加载成功后 `FansNewCount.markSeen(userList)`——「看过了」的时刻。
+    - `MessageActivity`：`refreshFansNewCount(force)` 先画缓存再后台重算，`onResume` 也重画（从粉丝列表返回时基准已变）；下拉刷新强制重算。`FollowApi` 补 `RELATION_PAGE_SIZE = 20` 供翻页判断用。
+    - 代价（已与用户确认）：只数前 5 页、从没打开过粉丝列表时没有基准（不显示数字）、换设备/清数据后从头算。
+  - **单测**：`FollowBackTest` 6 例（attribute→followed 四档、看别人列表也标 followed 但不标互关、错误码映射、未知码、码值常量）；`FansNewCountTest` 6 例（新增严格大于基准、缺 mtime 不计、无基准/空列表安全、maxMtime、角标隐藏未知与 0、99+ 上限）。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL**（首轮 2m 14s；补「新增粉丝数」那轮修完测试后 29s），两个 flavor 的 debug APK 全部产出；**425 套件 / 4498 例 / 0 失败 / 0 错误**（`FollowBackTest` 6 例、`FansNewCountTest` 6 例全绿）。本机跑全量单测记得把 `Q:\git\cmd` 放进 `PATH`，否则 `ConventionGuardTest` 那条 `git ls-files` 用例会误红（环境问题，与改动无关）。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EQ（EQ1–EQ6：入口出现并能进、回关真生效、按钮只对未回关的人显示、失败提示、别人的粉丝列表不出现按钮、新增粉丝数的出现与清零）。
+
+- **26.12.12 设置里加「每日自动领取大会员经验」，非大会员时禁用（用户要求，L0 待填）**：
+  - **来路**：用户原话「给设置里面加上每日自动领取大会员经验功能，当检测到用户不是大会员时，此功能按钮禁用」。四个岔路口都问过并拍板：① 打开应用时补领、一天最多一次（不引入后台定时）；② 放在「账号与登录」；③ 默认关闭；④ 只在失败时提示。
+  - **改法**：
+    - `util/VipDailyExperience.kt`（新增）：纯逻辑 `classify(code, isGrant)`（`0+is_grant`=领到、`69198` 与 `0` 无 grant=今日已领、`-101`/`-111`/`6034007`=静默跳过、其余=失败）+ `shouldAttempt(开关 / 登录 / 大会员 / 今天是否办完)` + `dayKey`；`runOnStartup()` 是冷启动钩子——先用 `AccountStateStore.cached()` 判一次（免掉一次 `nav` 请求），缓存说「不是」才 `refresh()`；成功或已领写 `vip_experience_done_day`，失败**不写**、下次启动重试。
+    - `BiliTerminal.onCreate`：在追番更新提醒之后 `CenterThreadPool.run { VipDailyExperience.runOnStartup() }`，与未读检查 / 追番提醒同一套「只在冷启动、不起后台定时器」的口径；开关关着时只是一次 SP 读 + 立刻返回。
+    - 设置：`SettingsKeys.VIP_EXPERIENCE_AUTO_CLAIM`（默认关）；`SettingGroupActivity` 账号分组末尾加「大会员」段与那一行开关（`switch()` 辅助函数新增 `enabled` 参数，放在 `onChange` 之前，尾随 lambda 的旧调用点一个都不用改）；`model/SettingSection.java` 新增 `enabled` 字段；`SettingsAdapter.SwitchHolder` 按它把整行灰掉（`DISABLED_ALPHA` = 0.45）并 `isEnabled=false`，**只改展示、不碰存档值**；`SettingsIndex` 收录可搜索条目；`strings.xml` 五条文案。
+    - 会员判据：与清晰度锁态同源（`AccountStateStore`，`nav` 的 `vip.status == 1`）。进设置页先按本地缓存画（不等网络），再在后台校准一次，状态变了才 `rebuild("account")`；`vipStateRefreshed` 闸门防止「重建 → 请求 → 重建」死循环。
+  - **不改的地方**：大会员详情页那个手动「领取每日经验」按钮原样保留；`VipApi.addExperience()` 一行未动（口径见公开快照 `bilibili-API/docs/vip/action.md` 的「大会员每日经验」一节）；没有引入 WorkManager / AlarmManager。
+  - **单测**：新增 `VipDailyExperienceTest` 10 例（开关关 / 未登录 / 非大会员 / 当天已办 / 条件齐备 / 空日期、返回码五档、日期键格式与「隔 24 小时必换一天」）。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL**（首轮 2m 13s，两个 flavor 的 debug APK 全部产出）：**423 套件 / 4486 例 / 0 失败 / 0 错误**（新增 `VipDailyExperienceTest` 10 例全绿）。**本机环境坑**：首轮 `ConventionGuardTest > 没有被强推入库的忽略文件` 失败，原因是 Gradle 子进程的 `PATH` 里没有 `git`（`Cannot run program "git": CreateProcess error=2`），本机 git 在 `Q:\git\cmd`；把它加进 `PATH` 后重跑 `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 24s**，全绿。与本次改动无关，但下次跑全量单测记得带上。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EP（EP1–EP6：整行禁用观感、大会员可勾、真自动领到、失败提示、设置搜索、到期/续费后存档仍保留）。
+
+- **26.12.12 弹幕加「等级屏蔽」与「发送彩色弹幕」（参考 PiliPlus，L0 已验）**：
+  - **来路**：用户原话「参考目录下piliplus的代码，给弹幕加上等级屏蔽和发送彩色弹幕功能」，随后补一句「piliplus不是有B站用户等级屏蔽吗，某等级以下的弹幕不看」。
+  - **关联反馈**：控制台 **#403（可能已解决，口径待确认）**——这条反馈具体要的是「等级屏蔽」还是「彩色弹幕」或两者，还没有答复；先按「可能解决」关联，等口径明确后再在提交说明与本节补精确描述（别当成已确认的修复来引用）。
+  - **参考到的东西**：PiliPlus 的「等级屏蔽」就是 `Pref.danmakuWeight`（`SettingBoxKey.danmakuWeight`，默认 0）——按每条弹幕的 `weight`（0-10）挡；发送彩色弹幕见 `PiliPlus/lib/http/danmaku.dart` 的 `shootDanmaku`（`color` + `colorful=60001` + `rnd`）与 `pages/video/send_danmaku/view.dart` 那排标准色。**这个快照里 PiliPlus 的 Dart 侧没有真正的过滤调用**（判定在它 fork 的 `canvas_danmaku` 里），所以过滤这一层由我们在 `DanmakuManager` 里自己实现。
+  - **为什么用 `weight` 而不是 XML 的 `p[8]`**：新版播放器走 protobuf 分段，`DanmakuElem` 里**没有单独的账号等级字段**；`weight`（0-10）就是客户端做「弹幕等级屏蔽」的那个维度（web 端 XML 里同含义的是 `p` 属性第 9 项）。要严格按账号等级只能拉整段 XML 再按 dmid 匹配，手表上不划算，也没必要。
+  - **改法**：
+    - `player/DanmakuCloudFilterPolicy.kt`（**合并后成为唯一实现**，纯函数）：`currentWeightThreshold()`（`isEnabled()` 为假返回 0，否则按 `clampWeight` 取 `KEY_WEIGHT`）、`filterSegmentByWeight/filterSegmentsByWeight`（`min <= 0` 时**原样返回入参**；需要时建新对象、不改入参——分段对象还被窗口加载器/缓存持有；`elem.weight in 0 until min` 判丢，等于阈值放行）。原先另起的 `DanmakuLevelPolicy.kt` 已删除合并进来，见本节末「合并」。
+    - `player/DanmakuManager.kt`：`loadFromProtobufSegments`（首窗口，进解析器前就按同一阈值过滤）与 `appendSegments`（后续窗口，含 pending 队列，逐条走 `cloudFilter.shouldDrop(content, midHash, weight)`）各过滤一次——首窗口原先拿不到 `weight`、等级只在后续窗口生效的老问题一并修掉。
+    - 设置：`PlayerSettingsGroups.danmaku()` 的 `listChoose`「弹幕等级屏蔽」（关闭 / 1 级–10 级，档位文案走 `option_danmaku_cloud_weight_off|level`）**与云屏蔽共用同一条设置**（`DanmakuCloudFilterPolicy.KEY_WEIGHT`）；`SettingsIndex` 收录；文案进 `values/player_port_strings.xml`。云屏蔽子页只留开关 + 规则列表，不再重复放等级。
+    - `player/DanmakuSendColorPolicy.kt`（新增，纯函数）：web 那 12 个标准色、存档值兜底、渐变彩色的「请求色 / 回显色」口径。
+    - `api/DanmakuApi.java`：`sendVideoDanmakuByAid` / `ByBvid` 各加一个 `boolean colorful` 重载（带 `colorful=60001` 且 `color` 固定白色），旧 6 参签名保留转调。
+    - `api/LiveDanmakuApi.java`：`send(roomId, text, color)` 重载；新增 `getSendColors(roomId)`（`GetDMConfigByGroup`）+ 纯解析 `parseSendColors(json)`（只收 `status == 1`、按序去重、白色置顶）+ `defaultSendColors()` 兜底。
+    - `PlayerActivity` + `activity_player.xml`：发弹幕卡片里加一条可横滑的色块行（视频 = 标准色 + 渐变球；直播 = 接口给的配色），选中项用主题色描边；颜色落盘 `player_danmaku_send_color` / `player_danmaku_send_colorful`，视频发送与本地回显都带上。
+  - **不改的地方**：弹幕屏蔽词、本人弹幕边框、行数/字号/速度那一批一行未动；直播发送的字数 / 节流 / 错误码映射不变（只多一个颜色参数）。
+  - **单测**：既有 `DanmakuCloudFilterPolicyTest` 追加 4 例（等级过滤丢掉低档弹幕且不改入参 / 不需要时原样返回含 -1 / 整段被滤空时返回空列表段 / 批量过滤不动入参），原 `DanmakuLevelPolicyTest` 的 8 例随合并迁入并收敛成这 4 条；`DanmakuSendColorPolicyTest` 4 例；`LiveDanmakuApiTest` 新增 3 例（配色解析含禁用色与去重、异常输入、`color` 落进请求体）。
+  - **合并（26.12.12 审查 PR #57 时，用户拍板）**：此前等级屏蔽与账号级云屏蔽各做了一份判定（前者 `KEY_MIN_LEVEL` + `DanmakuLevelPolicy.kt`、后者 `KEY_WEIGHT` + `DanmakuCloudFilterPolicy.kt`），两个设置入口、两套键，而且只有后续窗口生效。拍板合并成一份：只留**播放器设置 →「弹幕」分组**一个入口（键统一为 `KEY_WEIGHT`），判定落进 `DanmakuCloudFilterPolicy`，`DanmakuLevelPolicy.kt` 与其单测删除，云屏蔽子页只剩开关 + 规则列表；首窗口也按同一阈值过滤。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 47s**：422 套件 / **4476 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。中间踩一次：`getSendColors` 的 catch 里写了不会抛的 `JSONException`（Java 受检异常未抛出 → javac 报错），去掉即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EO（EO1–EO6）。
+
+- **26.12.12 短链跳转从「扫一扫」拆出来做成一级入口；反馈与建议提到设置首页（用户要求，L0 已验）**：
+  - **来路**：用户原话「短链跳转与扫一扫分离，入口放到一级页面，反馈放到设置的首页」。三个细节都问过并拍板：①菜单加一项、进去是一个输入页；②只做公开侧（私有「扫一扫」里那条由用户自己改）；③反馈提到设置首页顶层、分组里那条删掉。
+  - **改法**：
+    - 新页 `activity/ShortLinkActivity.kt` + `res/layout/activity_short_link.xml`：输入框 + 「打开」按钮 + 一句说明（支持哪 5 个短链域）。解析**不另写一份**：`DeepLinkInput.extractLink`（整段分享文案也认）→ `DeepLinkDispatcher.open(..., fallbackToBrowser = false)`，与深链入口 / 搜索框长按同一条链路；三种失败各有提示（输入为空 / 抠不出链接 / 认不出目标），成功即关页。
+    - `MenuConfig`：新增 `SHORT_LINK = "short_link"`，`BASE_ITEMS` 里排在「设置」之前；`ensureShortLink` + `saveEnabled` 写 `SharedPreferencesUtil.MENU_SHORT_LINK_STATE`（与番剧/电影/关注/听歌同一套「老用户补一次、自己关掉就不再补」判据）。`MenuActivity.btnNames` 与图标映射同步；`UiText` 补字面量→资源映射；新增 `drawable/icon_menu_link.xml` 与 `drawable-notnight/` 那份（手写链环图标，24 网格 / 2.2 圆头描边，与其它菜单图标同一套语言；生成器 `design/menu-icons/` 里还没有这个造型）。
+    - 清单：`ShortLinkActivity` 挂 `exported=false` + 竖屏锁定；`app/src/debug/AndroidManifest.xml` 照规矩补一条 `exported=true` + `android.permission.DUMP`（`DebugActivityExportTest` 会核对两张清单是否走神）。
+    - 反馈：`SettingMainActivity` 在「关于与帮助」之前加一张直达卡（点开就是 `FeedbackActivity`）；`SettingGroupActivity.buildFeedbackGroup()` 里那条「反馈与建议」删掉，并把「关于与帮助 → 反馈与统计」入口的说明改成「我的反馈、匿名统计与崩溃上报开关」；`SettingsIndex` 里那条本来就是直达 `FeedbackActivity`，未改。
+  - **不改的地方**：私有「扫一扫」一行未动（本机没有 `private/`）；「我的反馈」与匿名统计 / 崩溃上报 / 反馈附 mid 三个开关仍在原分组；深链解析、短链跟随、五种短链白名单一行未动。
+  - **单测**：`MenuConfigTest` 新增 4 例（规范顺序里在「设置」前一格 / 老用户缺项回填到「设置」之前 / 用户关掉后不回填 / `saveEnabled` 记录状态），并按新菜单项改了两处既有断言（`DEFAULT_ENABLED` 期望列表、老数据回填的插入位置）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 19s**（增量）：420 套件 / **4461 例 / 0 失败 / 0 错误**（`MenuConfigTest` 65 例），两个 flavor 的 debug APK 全部产出。路上修了两类自己的错：① `MenuConfig.saveEnabled(enabled, writeString, optionalItems)` 有 `@JvmOverloads`，测试里用尾 lambda 会把 lambda 绑到 `optionalItems` 上，得写成 `writeString = { … }`；② 两条既有断言写死了老顺序（`DEFAULT_ENABLED` 列表、老数据回填后位置），补上新菜单项后要跟着改。
+  - **补丁（26.12.12）**：首版漏了 `setMenuClick()` —— `BaseActivity` 只在 `asyncInflate` 那条路径里自动给 `InstanceActivity` 挂「点顶栏打开菜单」（`BaseActivity.kt:1019`），本页是普通 `setContentView`，所以顶栏点了没反应。已在 `onCreate` 里补上，并留了注释说明为什么必须自己挂。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EN（EN1–EN5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
+
+- **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：
+  - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。**审查 PR #57 时补定口径（用户拍板）**：列表里最高按**4 倍宽**算高（`MAX_PREVIEW_ASPECT`），比 4:1 更长的图按 4:1 居中裁剪、只露中间一段，点进看图页看全图——避免一张 1:20 的长截图在列表里占满十几屏。
+  - **根因（能读到的三条链）**：① 动态配图容器 `cell_dynamic_image` 在两个卡片布局里是用 `android:layout_height="match_parent"` 的 `<include>` 引入的——它自己的根是 `wrap_content`，被父布局给的测量上限限死，超高的图只能被截掉一段；② 动态首图的 Glide 请求带 `centerCrop()`（覆盖裁剪），而且解码尺寸没按图片比例给；③ 评论区 `imageCard` 与动态 `imageView` 都没显式写 `scaleType`，靠控件默认值——一旦某条链把控件量成非图片比例，`fitXY` 语义下就是压扁。
+  - **改法**：
+    - `util/ImagePreviewPolicy.kt`（新增，纯函数）：`decodeBoxPx(widthPx)`（解码框 = min(控件宽 × `MAX_DECODE_ASPECT`=8, `MAX_DECODE_PIXELS`/宽)，`CENTER_INSIDE` 保证等比——超高图只是变糊、比例永远对）、`previewHeightPx(widthPx, w, h)`（= 宽 × 图高/图宽，至少 1px；**上限为宽 × `MAX_PREVIEW_ASPECT`=4**；参数无效返回 0 表示别钉高度）、`previewCropped(...)`（给的是不是被截断的超长图）。
+    - `util/ImagePreviewSizing.kt`（新增）：`useOriginalRatio()` 把控件设成 `FIT_CENTER` + `adjustViewBounds`；`applyPreviewHeight(view, drawable, image)` 在图片到手后按真实比例把**容器**高度钉成具体像素（动态那个容器是 `match_parent` 高度，钉在图片自己身上会被父布局截掉），并按 `previewCropped` 把里层 `ImageView` 切成 `CENTER_CROP` + 高度 `MATCH_PARENT`（超长图只露中间一段）。
+    - `util/GlideUtil.java`：新增 `previewOptions(view)` 与 `previewWidthPx(view)`——只按控件**宽度**推解码框，不碰控件当前高度（那张图多高不能由上一张图决定）。
+    - `adapter/ReplyAdapter.kt`（评论区首图）与 `adapter/dynamic/DynamicHolder.kt`（动态首图，含转发子动态）：开关开时走上面的原比例路径，并在 `onResourceReady` 里钉高度；关时**原代码原样**（`thumbOptions` / `thumbOptionsCover` + `centerCrop`）。
+    - 布局：`cell_reply_list.xml` 的 `imageCard`、`cell_dynamic_image.xml` 的 `imageView` 补 `android:scaleType="fitCenter"`，把语义写死、不再靠默认值。
+    - 设置：`SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL` + `UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true`；偏好设置「交互优化」段加「图片按原比例预览」；`SettingsIndex` 加可搜索条目；`strings.xml` 两条文案。
+  - **不改的地方**：视频卡（16:9 封面）、头像、专栏 / 笔记正文内嵌图、表情、看图页都未动；点首图仍然进图片查看器看全部图。
+  - **单测**：新增 `ImagePreviewPolicyTest` 7 例（解码框宽/下限/拿不到宽不 override/像素总量上限、按比例算高度含 1:20 长图与 16:9 横图与 1.9 倍竖图、极扁图至少 1px、参数无效不钉高度、正好 4 倍不裁 vs 1:20 要裁）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 58s**：420 个套件 / **4457 例 / 0 失败 / 0 错误**（`ImagePreviewPolicyTest` 6 例全绿），两个 flavor 的 debug APK 全部产出。路上踩到两个只跟本机/编译器有关的坑，都记在这里免得下次重踩：① 两个 Holder 里各内联一个 `RequestListener` 匿名对象时，Kotlin **IR lowering 直接 `OutOfMemoryError: Java heap space`**（不是代码错）——把回调抽成 `ImagePreviewSizing.ratioListener()`，同时给 `outputs/gradle-home/gradle.properties` 加 `org.gradle.jvmargs=-Xmx4g` / `kotlin.daemon.jvmargs=-Xmx3g`；② `ImagePreviewPolicy` 是 Kotlin `object`，Java 侧（`GlideUtil`）要调必须加 `@JvmStatic`，否则 `compileDebugJavaWithJavac` 报找不到符号。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：动态首图、评论首图、超高长图不压扁、回退开关与设置搜索、滚动与点击回归）。**编号说明**：合并上游后本节由 §EL 顺延为 §EM——上游 26.12.12 的「听歌亮色」那条先占了 §EL；本条与短链、弹幕那几条的提交说明里写的仍是旧编号。
+
+- **26.12.12 看图页长图改成「按宽填满屏宽」，并加设置回退（用户要求，L0 待填）**：
+  - **来路**：用户原话「把查看长图的功能修改成缩放时取长图的宽填满屏幕宽度」。追问档位后拍板「改为 1 并在设置里加上回退选项」——长图（分块路径）**打开即按宽填满屏宽、不能再缩回整图**，同时在设置里留一个回到旧样子（整图适配）的开关。第二轮追问「1080×4000 这类没到分块阈值的中等长图要不要一起改」时拍板**一起改**（降判据让它们也走分块）。
+  - **旧行为**：`BigImageView.baseScale` 取 `ImageTilePolicy.fitScale`（宽/高比例的较小者），1024×20000 的长图在 400 宽的屏上只有 0.02 倍，打开就是屏幕中间一条细线，要双击两次才看得清内容。
+  - **改法**：
+    - `util/ImageTilePolicy.kt`：新增 `widthFillScale(imageWidth, viewWidth)`（= `min(viewWidth/imageWidth, 1)`，不把源像素放大过 1:1，参数无效回落 1f）与选择器 `baseScale(..., widthFill)`；`fitScale` 原样保留（回退开关走它）。横图本来就受宽度约束，两种算法同值，观感不变。
+    - `util/ImageTilePolicy.kt`：新增「长图」判据 `isLongImage(width, height)`（高 ≥ 宽 × `LONG_IMAGE_ASPECT_RATIO`=2，且面积 ≥ `LONG_IMAGE_MIN_AREA_PX`=100 万像素）并并进 `shouldTile()`——**中等长图（如 1080×4000）改走分块路径**，这样它们才有「按宽填满」的基准（否则仍走整图适配、打开是一条细线），同时 17MB 的整图解码也省掉了；4:3 竖图、19.5:9 手机竖图、头像/表情这类小竖图都不受影响。
+    - `ui/widget/BigImageView.kt`：新增 `var widthFillBase`（默认 true；已挂图时改值就地重排 + 补块），`resetLayout()` 改走 `ImageTilePolicy.baseScale(..., widthFillBase)`；相对倍率仍复位到 1 = 新基准档，双击档位仍是「基准 / 2× / 6.25×」。
+    - `activity/ImageViewerActivity.kt`：`attachTiled()` 每次挂图前按设置写一次 `big.widthFillBase`（View 懒创建 + 复用，不能只在创建时写）。
+    - 设置：`SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL` + 默认常量 `UI_LONG_IMAGE_WIDTH_FILL_DEFAULT = true`；`SettingPrefActivity`「交互优化」段加开关；`SettingsIndex` 加可搜索条目；`strings.xml` 加名字与说明两条。
+  - **不改的地方**：PhotoView 整图路径（小图，以及分块失败时的回退）语义不变；双击三档、双指缩放、表冠缩放、翻页手势都没动（按宽填满时横向恰好铺满，`canPan` 为 false，左右滑仍是切图）。
+  - **单测**：`ImageTilePolicyTest` 新增 8 例（长图按宽填满 / 横图两法同值 / 不放大过 1:1 / 参数无效回落 / 开关切回整图适配 / 尺寸无效回落 / 中等长图也走分块 / 两种长图按宽填满后一轮块数 ≤ 24 块缓存）。
+  - **L0**：已验——`gradle.bat :app:testStandardDebugUnitTest :app:assembleDebug --no-daemon --no-parallel --max-workers=2 -I outputs/gradle/mirrors.init.gradle`：只改分块路径那轮 **BUILD SUCCESSFUL in 1m 32s**（4449 例 0 失败）；扩到「中等长图也走分块」后又跑两轮——中间一次 `ImageTilePolicyTest > 中等长图也走分块` 失败，是**用例自己写错**（把 1080×2000 当成 2:1，实际高宽比 1.85，判据没错），改成 1080×2400 后 **BUILD SUCCESSFUL in 23s**：419 套件 / **4451 例 / 0 失败 / 0 错误**（`ImageTilePolicyTest` 44 例），两个 flavor 的 8 个 debug APK 全部产出。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §O 新增的五项（打开即宽填满、中等长图也宽填满、横图不变、超窄长条不放大、回退开关与设置搜索）。
+
+- **26.12.12 两条「掉登录」反馈：#328 别把「没拿到数据」当掉登录 + #419 加续期硬期限（控制台反馈，L0 待填）**：
+  - **来路**：`rebili-console` 待处理反馈里的两条 bug。#328（三星 freshbs / 26.11.23 / sdk 36）用户原话「未退出登陆却显示退出登陆并无法正常查看关注，但还可以查看收藏并观看720p视频」，两张截图里卡片写着「加载失败 / 登录可能已失效」；#419（OPPO OWW242 / 26.12.01 / sdk 30）用户原话「我登录了五天就弹回重新登录了，要像隔壁腕上哗哩一样登录之后不断登」。
+  - **根因 A（#328）**：`api/UserInfoApi.java:167-172` 在 `code==0` 却没给 `data` 时返回 `mid=0` 的占位对象、**不抛异常**（注释自己写的是「属于接口异常」）；而 `activity/user/MySpaceActivity.kt:190-201` 见 `mid<=0` 就调 `renderUserInfoFailure(null)`，`util/MySpaceLoadErrorText.kt` 又把 `null` 归成 `NO_DATA` → 卡片写「登录可能已失效」、点一下跳登录页。用户其实还登录着（收藏、720P 全正常），这就是 #328 的现场：两处口径自相矛盾，把「这一次没拿到账号数据」断言成了「凭证失效」。
+  - **根因 B（#419）**：Web 凭据的有效期由服务端 `Set-Cookie` 决定，客户端**不解析也不记录**（`util/CookieMerge.kt:106-116` 只拦「删除 / 清空」，`expires` 只用于判删），所以拿不到「这份 SESSDATA 哪天到期」。而 `util/CookieRefreshScheduler.kt` 只在 `passport…/cookie/info` 回 `refresh==true` 时才真刷新——服务端一旦把有效期压到 5 天（开发者原话「刷新 cookie 时如果有参数错误，凭据就会直接掉到 5 天过期，正常 100 天」），等 refresh 标记亮起来可能已经过期了。
+  - **改法 A**：`MySpaceLoadErrorText.reasonOf(null)` 改判 `Reason.REJECTED`（文案「请求被拒绝，稍后再试」、点击＝重试）；**只有服务端明确 `-101`（`BiliApiException`）才算 `NO_DATA` 跳登录页**。同时更新类头注释与 `Reason.NO_DATA` 的语义说明。
+  - **改法 B**：新增纯策略 `CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS = 24h` 与 `shouldForceRefresh(nowWallMs, lastOkWallMs)`（没有记录 / 时钟回拨都不强制）；新增 SP 键 `SharedPreferencesUtil.cookie_refresh_last_ok`（`cookie_refresh_last_ok_ms`）。`CookieRefreshScheduler`：`tick()` 里首次（或刚换号）以当前时刻起算；`refreshNow()` 开头算出 `forceByDeadline`，APP 链 `force = 见过 -101 || 过硬期限`，web 链在 `refresh==false` 且已过期限时打印一行日志并强制走一轮；两链的 `OK` 各自推后硬期限——**APP 链只在 `force` 时记**（`force=false` 的 `OK` 可能只是「还没到续期时间」、什么都没做，记一笔等于白推后一天）；`onAccountChanged()` 把它清 0，期限按账号算。
+  - **不改的地方**：不放宽 `CookieRefreshPolicy.checkIssuedSession` 那套「响应必须真的给了新 SESSDATA 才 confirm」的落盘判据（那是 26.11.22 返工的成果，动它才是真掉登录）；不改 `MySpaceActivity` 的 `mid==0` 未登录分支；不改 `LoginStatePolicy`（`nav` 的 `code==0 && !isLogin` 是服务端明确表态，仍算失效）。**也没有去猜「刷新参数到底哪个错了」**——那属于对官方接口的实测结论，按公开仓红线不写进这里。
+  - **单测**：`CookieRefreshPolicyTest` 新增 5 例（无记录不强制 / 未到 24h 不强制 / 到点与放置很久都强制 / 系统时间回拨不强制 / 硬期限必须短于 5 天且不短于 12 小时）；`MySpaceLoadErrorTextTest` 改 2 例（`e==null` 归 `REJECTED`、点击走 `RETRY`）。
+  - **L0**：已验——`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 1s**（419 个测试套件 / **4442 例 / 0 失败 / 0 错误**，两个 flavor 的 8 个 APK 全部产出）。本机首次编译，环境坑见下。**环境备注**（与本次改动无关，换机器会再遇到）：① 本机没有 `JAVA_HOME`、`npx`、PATH 里的 `git`，且只装了 JDK 25 / 27（Gradle 8.14.5 + AGP 8.5.2 要 17），最终用从华为镜像下的 OpenJDK 17.0.2；② JDK 17 的 cacerts 不认 gradle 下载站（Let's Encrypt `YR2` 链），用 Windows 根证书导出成 PKCS12 当 trustStore；③ Gradle 发行包（138 MB）走境外源只有几 KB/s，换腾讯镜像 14 秒；④ Maven 依赖走阿里云镜像的临时 init 脚本（`RepositoriesMode.PREFER_SETTINGS`，只能加在 settings 层）；⑤ 子进程写不进 `C:\Users\Administrator`（`.gradle\native`、`.android\debug.keystore.lock`、Kotlin 的 Temp 都报 AccessDenied），把 `GRADLE_USER_HOME` / `ANDROID_USER_HOME` / `TMP` 全部指到工作区的 `outputs/` 才通。这些临时件都在已 gitignore 的 `outputs/`，未进仓库。
+  - **未验证（L2，交人工）**：① 未登录 / 凭据异常时进「我的」，卡片应是「加载失败，点我重试」+「请求被拒绝，稍后再试」，点卡片只重发请求、**不再跳登录页**；真掉登录（服务端 -101）仍要能跳登录页。② 登录后放置 24 小时以上，日志里应出现「距上次成功刷新已超过 24 小时，服务端没说该刷也强制刷一次」（需真机常驻进程，无法用单测覆盖）。
 - **26.12.12 播放器组件加载失败：加载前自检 + 从安装包解压自愈 + 分情形文案（用户报）**：
   - **需求**：用户原话「你看播放器组件加载失败的bug能不能修」。控制台里这类 `UnsatisfiedLinkError` / 「原生播放库加载失败」的崩溃有 20 多条。拍板三件事（卡片回答）：**范围**＝自检 + 自愈 + 准确提示（不改播放内核、不换播放器）；**上报**＝保持现状（仍按崩溃上报一次，不改统计口径）；**文案**＝分情形（装错 ABI / 被改包 / 其余各一句）。
   - **根因**：装好的那个包里没有本机 ABI 的 `libijkffmpeg / libijksdl / libijkplayer.so`。三种现场：① 装错 ABI 分包（Android 4.4 安装时不校验 ABI，会静默装出空库目录，线上最多）；② 第三方二次打包 / 精简包把 `.so` 剥掉；③ 库文件在但 dlopen 打不开（#48 的 `Bad file descriptor`，副本大小常为 0，光判 `exists()` 会当成好文件、错过自愈）。都不是代码写错，本地复现不了。
@@ -31,7 +259,7 @@
     - `app/src/main/res/values/strings.xml`：新增 `msg_ijk_native_libs_wrong_abi`、`msg_ijk_native_libs_repacked`，删掉 `audio_err_native_lib`。
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/player/PlayerNativeLibPolicyTest.kt` 18 例（条目名挑 ABI 含前导斜杠与大小写、缺一件不算齐、`pickApkAbi` 按设备优先序、设备与包无交集、`classify` 覆盖五种现场、外来 `.so` 判据不误伤自家库与非 `.so` 残留、`recommendedAbi`、ABI 归一化）。
   - **L0**：`./gradlew.bat :app:assembleDebug` **BUILD SUCCESSFUL in 5m 27s**（standard + coexist 各出 4 个 ABI 包）；`:app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 52s**，两 flavor 各 **4871 例、0 失败 0 跳过**（本模块 `PlayerNativeLibPolicyTest` 18 例全绿；云屏蔽那轮 4853 例 + 本轮 18 例 = 4871）。本机物理内存 7.9 GB，按 `docs/agents/build.md`「环境坑」用低内存配方（`-Dorg.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m`、`-Dkotlin.daemon.jvmargs=-Xmx1792m`、`--no-parallel --max-workers=1`）后台跑。文档 `npx --yes markdownlint-cli2` 0 错误（110 文件）。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EO（EO1 正常设备回归 / EO2 缺库但包里有→自愈 / EO3 三种文案各自对 / EO4 诊断三行有内容）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EX（EX1 正常设备回归 / EX2 缺库但包里有→自愈 / EX3 三种文案各自对 / EX4 诊断三行有内容）。
 
 - **26.12.12 弹幕云屏蔽：账号规则（关键词 / 正则 / 用户）+ 智能云屏蔽等级（参照 PiliPlus，L0 已验）**：
   - **需求**：用户原话「参考 https://github.com/bggRGjQaUbCoE/PiliPlus 的仓库，实现弹幕云屏蔽功能，先分析该仓库中云屏蔽相关的实现逻辑，再按相同数据结构落地」。拍板三件事（卡片回答）：**范围**＝账号云屏蔽规则 + 智能云屏蔽等级两套都做；**入口**＝播放器设置「弹幕」组里加一行，点进去是规则管理与开关；**作用域**＝只过滤录播 / 视频弹幕，直播不过滤。
@@ -47,7 +275,7 @@
     - `util/SettingsKeys.kt` 新增三键：`player_danmaku_cloud_filter_enabled` / `_rules` / `_weight`；文案 33 条全部进 `app/src/main/res/values/player_port_strings.xml`（既有玩家端口文案分册）。
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/player/DanmakuCloudFilterPolicyTest.kt` 13 例（关键词区分大小写、正则剥壳后编译且不区分大小写、`weight` 未知不参与等级过滤、本人弹幕不屏蔽、UID 相比发送者哈希且前导零 / 大写无影响、等级越界钳到 0~10、坏正则只丢自己、超长正则不编译、规则 JSON 往返、坏 JSON 当空表、空快照判定、只设等级不算空快照）。
   - **L0**：`./gradlew.bat :app:assembleDebug` 两个 flavor 全出包（`app-standard-*` / `app-coexist-*` 各 4 个 ABI）；`:app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` **BUILD SUCCESSFUL in 40s**，两 flavor 各 **4853 例、0 失败 0 跳过**（本模块 `DanmakuCloudFilterPolicyTest` 13 例全绿）。过程中踩了三个坑：① `:app:processCoexistDebugResources` 报 `resources-coexistArm64-v8aDebug.ap_` 被占用（旧 daemon），`gradlew --stop` 后过；② 中断后 `compile_and_runtime_not_namespaced_r_class_jar/coexistDebug` 的 `R.jar` 未生成导致全仓 `Unresolved reference R`，`:app:processCoexistDebugResources --rerun-tasks` 补齐；③ 新增文件里注释误写了 `/**` 字面量，Kotlin 块注释可嵌套，内层把整份文件注掉、只有别处报 `Unresolved reference`，已改措辞。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EN（EN1–EN5）——云端规则真拉得下来、关键词 / 正则 / 用户三类各自生效、等级滑块即时生效、直播与本人弹幕不受影响、未登录时不崩。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EW（EW1–EW5）——云端规则真拉得下来、关键词 / 正则 / 用户三类各自生效、等级滑块即时生效、直播与本人弹幕不受影响、未登录时不崩。
 
 - **26.12.12 番剧增强：按集续播读服务端真值 + 片头片尾跳过两道护栏（参照 cyq114514/Re-BiliTerminal，L0 已验）**
   - **需求**：用户原话「参考 Re 哔哩终端（作者是 cyq114514) 的番剧功能，增强和优化我们关于番剧的功能」；拍板本轮只做两项（卡片回答「跳片头片尾和进度保存」），跳过档位**不加**参考实现的「手动跳过（常驻按钮）」第六档，15 秒余量护栏**同时约束**自动跳与询问两档，续播口径为**服务端为准、本地兜底**（用户原话「大不了再加个本地存番剧观看进度，服务端读不到就用本地兜底」），并**不做**参考侧的「进度诊断落盘文件」与设置开关。
@@ -60,7 +288,7 @@
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/player/PgcResumePolicyTest.kt`（14 例：v2 三元组、v1 无字段返回 null、三字段全 0、字段换位置按 key 兜底、本集优先于季级、同响应 `last_time` 采纳、别的集的 `last_time` 绝不套用、超时长丢弃、`serverConfirmsNoRecord` 四种组合、毫秒不换算、越界丢弃且不做按秒兜底、服务端为准本地兜底三档、本地已看完从头播、服务端越界回落本地）；`ViewPointSkipTest.kt` 补 5 例（余量不足 15 秒、位置异常、阈值可覆盖、终点越界、零头容差与总时长未知）。
   - **同步文档**：`docs/FEATURES.md` §2.8 补「按集续播更准」一条，§「自动跳过片头片尾」补「两道护栏」一条。
   - **L0**：`assembleDebug` BUILD SUCCESSFUL（standard + coexist 双 flavor 均出包）；`testStandardDebugUnitTest` + `testCoexistDebugUnitTest` 各 4840 例、0 失败（本模块 `PgcResumePolicyTest` 15 例、`ViewPointSkipTest` 19 例含本轮新增 5 例）。首轮构建失败过一次，**不是编译错**：同一工作区有两个 gradle 构建并行，`:app:compileCoexistDebugKotlin` 删不掉 `app/build/tmp/kotlin-classes/coexistDebug`（`java.io.IOException: Unable to delete directory`），停掉多余构建与 daemon 后单轮重跑即过。单测首轮另有 1 例红：断言写的是「毫秒越界则按秒换算」，与实际口径相反——顺带查出该分支数学上不可达，已连同断言一并改掉（见上面改法第 1 条）。
-  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EM。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EV。
 
 - **26.12.12 听歌队列页 / 歌词页在亮色模式下字还是白的（用户报，L0 已验）**：
   - **现象**：用户原话「修复音乐播放器的队列页和歌词页的字体再亮色模式下依旧是白色的问题」（「再」＝「在」）。亮色模式下进听歌页，多队列页与歌词页的字仍是白色，压在浅色背景上看不清。

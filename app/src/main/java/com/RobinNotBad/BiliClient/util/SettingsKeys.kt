@@ -12,6 +12,14 @@ object SettingsKeys {
     /** 当前登录用户 mid（0 表示未登录）。 */
     const val MID = "mid"
 
+    /**
+     * 每日自动领取大会员经验（26.12.12，**默认关**）。
+     *
+     * 打开后每次冷启动检查一次、一天最多领一次（不引入后台定时器，理由见 `util/VipDailyExperience`）。
+     * 非大会员时设置页里这一行直接禁用——判据是 `AccountStateStore`（`nav` 的 `vip.status`）。
+     */
+    const val VIP_EXPERIENCE_AUTO_CLAIM = "vip_experience_auto_claim"
+
     // ==================== 界面与外观 ====================
     /**
      * 表情动图（26.11.28，控制台反馈 #212）：开启时 GIF / 动图 WebP / APNG 表情会播放，
@@ -290,6 +298,32 @@ object SettingsKeys {
     const val SAVE_BAN_GALLERY = "save_ban_gallery"
     const val IMAGE_REQUEST_JPG = "image_request_jpg"
     const val IMAGE_NO_LOAD_ONSCROLL = "image_no_load_onscroll"
+
+    /**
+     * 长图（分块渲染路径）打开时按宽填满屏宽（26.12.12，默认开）。
+     *
+     * 开：一进来就是可读宽度、上下滑动看内容；关：回到「整图适配」，先看到整张缩略图
+     * （1024×20000 的长图在 400 宽的屏上只有 0.02 倍，基本就是一条细线）。
+     * 默认值只写 [UI_LONG_IMAGE_WIDTH_FILL_DEFAULT] 一处，设置页与 `BigImageView` 共用，
+     * 免得改默认值时漏掉一边（漏掉就是「设置页显示关着、实际仍按新样子」）。
+     */
+    const val UI_LONG_IMAGE_WIDTH_FILL = "ui_long_image_width_fill"
+
+    /** [UI_LONG_IMAGE_WIDTH_FILL] 的默认值。 */
+    const val UI_LONG_IMAGE_WIDTH_FILL_DEFAULT = true
+
+    /**
+     * 评论区 / 动态里的首图按原比例预览（26.12.12，默认开）。
+     *
+     * 开：按图片自身宽高比完整显示（不裁剪、不拉伸，超高图就按比例变高）。
+     * 关：回到原来的封面式逻辑——图被父布局的高度上限截成一条横幅、并按覆盖裁剪。
+     * 判据与换算见 `util/ImagePreviewPolicy`；消费方是 `ReplyAdapter` 与 `adapter/dynamic/DynamicHolder`。
+     */
+    const val UI_IMAGE_PREVIEW_ORIGINAL = "ui_image_preview_original"
+
+    /** [UI_IMAGE_PREVIEW_ORIGINAL] 的默认值。 */
+    const val UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true
+
     const val UI_ROTATORY_ENABLE = "ui_rotatory_enable"
     const val UI_ROTATORY_RECYCLER = "ui_rotatory_recycler"
     const val UI_ROTATORY_SCROLL = "ui_rotatory_scroll"
@@ -643,6 +677,19 @@ object SettingsKeys {
      * 自己发的弹幕加边框（按登录 mid 的 CRC32 比对，只比自己的 hash），默认开。
      */
     const val PLAYER_DANMAKU_SELF_BORDER = "player_danmaku_self_border"
+
+    // ---- 发彩色弹幕（26.12.12，参考 PiliPlus 的发送配色）----
+    /**
+     * 上次发弹幕选的颜色（十进制 RGB888，默认白色 16777215）。
+     *
+     * 只影响**视频弹幕**发送：直播弹幕的颜色必须落在该直播间允许的配色表里
+     * （见 `LiveDanmakuApi.getSendColors`），不走这个键。
+     * 取值与钳制在 `player/DanmakuSendColorPolicy`。
+     */
+    const val PLAYER_DANMAKU_SEND_COLOR = "player_danmaku_send_color"
+
+    /** 上次发弹幕是否选了「渐变彩色」（`colorful=60001`，需要大会员），默认 false。 */
+    const val PLAYER_DANMAKU_SEND_COLORFUL = "player_danmaku_send_colorful"
     const val PLAYER_DANMAKU_ALLOW_OVERLAP = "player_danmaku_allowoverlap"
     const val PLAYER_DANMAKU_MERGE_DUPLICATE = "player_danmaku_mergeduplicate"
     const val PLAYER_DANMAKU_FORCE_R2L = "player_danmaku_forceR2L"

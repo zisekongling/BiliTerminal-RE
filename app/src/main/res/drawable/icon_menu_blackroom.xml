@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 菜单图标 · 「小黑屋」（26.12.12）。沿用其余菜单图标的画法（24 网格 / 2.2 圆头描边）：
+     一扇被关上的窗——外框 + 中竖 + 中横，读作「关起来的小房间」。
+     注意：这一枚是**手写**的（design/menu-icons/gen_icons.py 那套生成器里还没有 blackroom 造型），
+     以后把它补进生成器时，两边坐标以生成器为准，别在这个文件里来回手调。
+     亮色模式版本在 drawable-notnight/ 下（描边 #3A3438，与同目录其它图标一致）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5.5 5.5H18.5V18.5H5.5Z"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12 5.5V18.5"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5.5 12H18.5"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

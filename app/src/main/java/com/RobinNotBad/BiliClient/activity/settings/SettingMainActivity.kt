@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.google.android.material.card.MaterialCardView
@@ -100,6 +101,7 @@ class SettingMainActivity : InstanceActivity() {
         buildDownloadGroup()
         buildMigrationGroup()
         buildLabGroup()
+        buildFeedbackEntry()
         buildAboutGroup()
         buildDevGroup()
     }
@@ -258,6 +260,24 @@ class SettingMainActivity : InstanceActivity() {
             "高级与实验",
             "不保证能用或者用于开发调试的功能",
             "lab"
+        )
+    }
+
+    /**
+     * 「反馈与建议」直达入口（26.12.12 用户要求「反馈放到设置的首页」）。
+     *
+     * 原先它埋在「关于与帮助 → 反馈与统计」二级分组里，发一条反馈要点三层；现在设置首页第一层
+     * 就能直接进。分组页里那条已删掉（两个入口会让人猜哪个才是「真」的），「我的反馈」与
+     * 匿名统计 / 崩溃上报那几个开关仍留在原分组。
+     */
+    private fun buildFeedbackEntry() {
+        addGroup(
+            R.drawable.icon_setting_send,
+            getString(R.string.pagename_feedback),
+            getString(R.string.feedback_entry_desc),
+            // 点击走 target 直接起页面，这个分组 id 只为占位（不会被拿去开 SettingGroupActivity）
+            "feedback_direct",
+            FeedbackActivity::class.java
         )
     }
 

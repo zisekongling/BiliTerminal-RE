@@ -1,10 +1,13 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.model.DanmakuElem
 import com.RobinNotBad.BiliClient.model.DanmakuFilterRule
 import com.RobinNotBad.BiliClient.model.DanmakuFilterRuleType
+import com.RobinNotBad.BiliClient.model.DmSegMobileReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -178,5 +181,53 @@ class DanmakuCloudFilterPolicyTest {
         assertTrue(DanmakuFilterRule.listFromJson(null as String?).isEmpty())
         assertTrue(DanmakuFilterRule.listFromJson("").isEmpty())
         assertTrue(DanmakuFilterRule.listFromJson("""{"rule":[]}""").isEmpty())
+    }
+
+    // ---------- 等级过滤分段（首窗口用：解析层拿不到 weight） ----------
+
+    private fun elem(weight: Int): DanmakuElem = DanmakuElem(
+        1L, 0, 1, 25, 0xFFFFFF, "hash", "text", 0L, weight, "", 0, "1", 0, ""
+    )
+
+    private fun segment(vararg weights: Int): DmSegMobileReply =
+        DmSegMobileReply(weights.map { elem(it) }.toMutableList())
+
+    @Test
+    fun `等级过滤丢掉低档弹幕且不改入参`() {
+        val source = segment(0, 5, 2, 10)
+        val filtered = DanmakuCloudFilterPolicy.filterSegmentByWeight(source, 3)
+        assertEquals(listOf(5, 10), filtered.elems.map { it.weight })
+        // 原分段不能被就地改：同一份还被窗口加载器 / 磁盘缓存持有
+        assertEquals(listOf(0, 5, 2, 10), source.elems.map { it.weight })
+    }
+
+    @Test
+    fun `等级过滤不需要时原样返回`() {
+        val source = segment(5, 6)
+        assertSame("阈值 0 不该新建对象", source, DanmakuCloudFilterPolicy.filterSegmentByWeight(source, 0))
+        assertSame("全部达标也不该新建对象", source, DanmakuCloudFilterPolicy.filterSegmentByWeight(source, 3))
+        // 负阈值（来源拿不到等级时的同口径）按 0 处理
+        assertSame(source, DanmakuCloudFilterPolicy.filterSegmentByWeight(source, -1))
+    }
+
+    @Test
+    fun `整段被滤空时返回空列表段`() {
+        val filtered = DanmakuCloudFilterPolicy.filterSegmentByWeight(segment(0, 1), 5)
+        assertTrue(filtered.elems.isEmpty())
+    }
+
+    @Test
+    fun `批量等级过滤同样不动入参`() {
+        val a = segment(0, 9)
+        val b = segment(1)
+        val filtered = DanmakuCloudFilterPolicy.filterSegmentsByWeight(listOf(a, b), 5)
+        assertEquals(listOf(9), filtered[0].elems.map { it.weight })
+        assertTrue(filtered[1].elems.isEmpty())
+        assertEquals(listOf(0, 9), a.elems.map { it.weight })
+        assertEquals(listOf(1), b.elems.map { it.weight })
+        // 阈值 0 / 空列表都原样返回
+        assertSame(a, DanmakuCloudFilterPolicy.filterSegmentByWeight(a, 0))
+        val empty = emptyList<DmSegMobileReply>()
+        assertSame(empty, DanmakuCloudFilterPolicy.filterSegmentsByWeight(empty, 5))
     }
 }

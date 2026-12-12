@@ -54,6 +54,29 @@ class ImageTilePolicyTest {
     }
 
     @Test
+    fun 中等长图也走分块() {
+        // 26.12.12 起长图（高 ≥ 2 倍宽且面积 ≥ 100 万像素）也走分块：内存更省，
+        // 而且只有分块路径有「按宽填满屏宽」的基准。1080×2400 旧判据（单边 4096 / 面积 16M）两条都不满足。
+        assertTrue(ImageTilePolicy.isLongImage(1080, 2400))
+        assertTrue(ImageTilePolicy.shouldTile(1080, 2400))
+        // 1080×4000 这种长截图：单边没超 4096、面积只有 4.3M，改动前走整图、打开是一条细线
+        assertTrue(ImageTilePolicy.shouldTile(1080, 4000))
+        // 面积不到 100 万像素的窄条不算长图（头像 / 表情不值得为它去分块）
+        assertFalse(ImageTilePolicy.isLongImage(100, 600))
+        assertFalse(ImageTilePolicy.shouldTile(100, 600))
+        // 高宽比不到 2 的竖图不是长图：4:3 竖图、很多手机竖屏截图都照旧走整图
+        assertFalse(ImageTilePolicy.isLongImage(1080, 1439))
+        assertFalse(ImageTilePolicy.shouldTile(1080, 1439))
+        assertFalse(ImageTilePolicy.isLongImage(1080, 2000))
+        // 边界：恰好 2:1 算长图，少 1 像素就不算
+        assertTrue(ImageTilePolicy.isLongImage(1080, 2160))
+        assertFalse(ImageTilePolicy.isLongImage(1080, 2159))
+        // 尺寸无效不算长图
+        assertFalse(ImageTilePolicy.isLongImage(0, 2000))
+        assertFalse(ImageTilePolicy.isLongImage(1080, -1))
+    }
+
+    @Test
     fun 只有静态图片格式能分块解码() {
         assertTrue(ImageTilePolicy.isTileableMime("image/jpeg"))
         assertTrue(ImageTilePolicy.isTileableMime("image/jpg"))
@@ -95,6 +118,64 @@ class ImageTilePolicyTest {
         assertEquals(1f, ImageTilePolicy.fitScale(0, 100, 400, 400), 0.0001f)
         assertEquals(1f, ImageTilePolicy.fitScale(100, 100, 0, 400), 0.0001f)
         assertEquals(1f, ImageTilePolicy.fitScale(100, 100, 400, 0), 0.0001f)
+    }
+
+    // ---------- 基准倍率：长图按宽填满屏宽（26.12.12） ----------
+
+    @Test
+    fun 长图按宽填满屏宽() {
+        // 1024×20000 在 400 宽的屏上：宽填满 = 400/1024 ≈ 0.39，是整图适配的 19.5 倍
+        assertEquals(0.390625f, ImageTilePolicy.widthFillScale(1024, 400), 0.0001f)
+        // 高度按比例撑出去（20000×0.39≈7812px），靠上下滑动看——这是长图该有的样子
+        assertTrue(20000 * ImageTilePolicy.widthFillScale(1024, 400) > 400f)
+    }
+
+    @Test
+    fun 横图的两种基准倍率一致() {
+        // 偏宽的图本来就受宽度约束：宽填满与整图适配算出来是同一个值，改基准不影响它们
+        assertEquals(
+            ImageTilePolicy.fitScale(4000, 1000, 400, 400),
+            ImageTilePolicy.widthFillScale(4000, 400),
+            0.0001f
+        )
+        assertEquals(
+            ImageTilePolicy.fitScale(4000, 1000, 400, 400),
+            ImageTilePolicy.baseScale(4000, 1000, 400, 400, widthFill = true),
+            0.0001f
+        )
+    }
+
+    @Test
+    fun 按宽填满不把源像素放大到一比一以上() {
+        // 比屏还窄的长图：宽填满本该 2 倍放大，这里夹到 1 倍（原生尺寸居中），不做插值放大
+        assertEquals(1f, ImageTilePolicy.widthFillScale(200, 400), 0.0001f)
+        // 恰好与屏同宽：1 倍
+        assertEquals(1f, ImageTilePolicy.widthFillScale(400, 400), 0.0001f)
+    }
+
+    @Test
+    fun 宽填满参数无效时回落到一比一() {
+        assertEquals(1f, ImageTilePolicy.widthFillScale(0, 400), 0.0001f)
+        assertEquals(1f, ImageTilePolicy.widthFillScale(-10, 400), 0.0001f)
+        assertEquals(1f, ImageTilePolicy.widthFillScale(1000, 0), 0.0001f)
+        assertEquals(1f, ImageTilePolicy.widthFillScale(1000, -1), 0.0001f)
+    }
+
+    @Test
+    fun 基准倍率开关切换回整图适配() {
+        // 开（默认）= 宽填满；关 = 整图适配（回退开关，老用户要看整张缩略图）
+        val widthFill = ImageTilePolicy.baseScale(1024, 20000, 400, 400, widthFill = true)
+        val wholeImage = ImageTilePolicy.baseScale(1024, 20000, 400, 400, widthFill = false)
+        assertEquals(0.390625f, widthFill, 0.0001f)
+        assertEquals(0.02f, wholeImage, 0.0001f)
+        assertTrue("宽填满必须比整图适配大（否则长图还是一根细线）", widthFill > wholeImage)
+    }
+
+    @Test
+    fun 基准倍率在尺寸无效时同样回落到一比一() {
+        assertEquals(1f, ImageTilePolicy.baseScale(0, 0, 400, 400, widthFill = true), 0.0001f)
+        assertEquals(1f, ImageTilePolicy.baseScale(1024, 20000, 0, 400, widthFill = true), 0.0001f)
+        assertEquals(1f, ImageTilePolicy.baseScale(0, 0, 400, 400, widthFill = false), 0.0001f)
     }
 
     // ---------- 采样率 ----------
@@ -369,6 +450,46 @@ class ImageTilePolicyTest {
         }
         // 修好之前这里会是 434 块（远大于 24 块的缓存上限 → 无限重解）
         assertEquals(3, total)
+    }
+
+    @Test
+    fun 长图按宽填满后一轮的块数装得进缓存() {
+        // 同一张 1024×20000 换成「按宽填满」（26.12.12 起的默认基准）：倍率 ≈0.39 → 采样率 2，
+        // 一屏只看得到上部约 1024 源像素高的一段，预取半屏后是 6 块，四层兜底各 1 块、共约 10 块。
+        val scale = ImageTilePolicy.baseScale(1024, 20000, 400, 400, widthFill = true)
+        val sample = ImageTilePolicy.sampleSizeFor(scale)
+        assertEquals(2, sample)
+        val visible = ImageTilePolicy.visibleRect(1024, 20000, 400, 400, scale, 0f, 0f)
+        val prefetch = ImageTilePolicy.prefetchRect(visible, 1024, 20000)
+        var total = 0
+        for (layer in ImageTilePolicy.fallbackSamples(sample)) {
+            val target = if (layer == sample) prefetch else visible
+            total += ImageTilePolicy.tileCount(
+                target, 1024, 20000, ImageTilePolicy.tileSourcePx(layer)
+            )
+        }
+        // 基准从 0.02 抬到 0.39 之后可见区反而更小：一轮的块数必须稳稳装进 24 块的缓存，
+        // 否则又会回到「解一块淘汰一块」的无限加载。
+        assertTrue("按宽填满后一轮要铺 $total 块，超出 24 块的缓存上限", total in 1..24)
+    }
+
+    @Test
+    fun 中等长图按宽填满后一轮的块数也装得进缓存() {
+        // 1080×4000 的长截图（26.12.12 起也走分块）：按宽填满 0.37 → 采样率 2，
+        // 一屏看到约 1080 源像素高的一段 + 半屏预取，配合四层兜底，一轮的块数同样得装得进缓存。
+        val scale = ImageTilePolicy.baseScale(1080, 4000, 400, 400, widthFill = true)
+        val sample = ImageTilePolicy.sampleSizeFor(scale)
+        assertEquals(2, sample)
+        val visible = ImageTilePolicy.visibleRect(1080, 4000, 400, 400, scale, 0f, 0f)
+        val prefetch = ImageTilePolicy.prefetchRect(visible, 1080, 4000)
+        var total = 0
+        for (layer in ImageTilePolicy.fallbackSamples(sample)) {
+            val target = if (layer == sample) prefetch else visible
+            total += ImageTilePolicy.tileCount(
+                target, 1080, 4000, ImageTilePolicy.tileSourcePx(layer)
+            )
+        }
+        assertTrue("中等长图按宽填满后一轮要铺 $total 块，超出 24 块的缓存上限", total in 1..24)
     }
 
     // ---------- 块数统计与缓存容量约束 ----------

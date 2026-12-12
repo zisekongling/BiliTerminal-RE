@@ -50,6 +50,8 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateManager
+import com.RobinNotBad.BiliClient.util.VipDailyExperience
+import com.RobinNotBad.BiliClient.util.usage.AppUsageTracker
 import me.ele.uetool.UETool
 import org.json.JSONException
 import java.io.IOException
@@ -553,6 +555,10 @@ class BiliTerminal : Application() {
             // 低电量提醒（26.12.08）：只注册 ACTION_BATTERY_CHANGED 粘性广播，不轮询、不加权限；install 幂等
             BatteryLowAlert.install(this)
 
+            // 使用时长统计（26.12.12）：「观看报告」里的「用 App 的时间」靠它，前台计时、按小时落格。
+            // 装在主进程（错误进程在上面就 return 了），崩溃页的时间不算使用；install 幂等
+            AppUsageTracker.install(this)
+
             forceUpdateBlocking = SharedPreferencesUtil.getBoolean("force_update_required", false)
             if (forceUpdateBlocking) {
                 forceUpdateVersionCode = SharedPreferencesUtil.getInt("force_update_version_code", 0)
@@ -686,6 +692,11 @@ class BiliTerminal : Application() {
                     }
                 }
             }
+
+            // 大会员每日经验自动领取（26.12.12，开关默认关）：同样只在冷启动勾一次、一天最多领一次。
+            // 开关 / 登录态 / 大会员判定 / 「今天是否已经领过」全在 VipDailyExperience 里，
+            // 未开启时这行只是一次 SP 读 + 立刻返回，不会碰网络。
+            CenterThreadPool.run { VipDailyExperience.runOnStartup() }
 
             checkAppUpdate()
             // 26.11.16：开发者回复后用户完全不知情（反馈详情只能自己点进去看），

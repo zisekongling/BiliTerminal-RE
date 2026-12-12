@@ -114,7 +114,9 @@ class MySpaceConfigTest {
             writeString = { key, value -> written[key] = value }
         )
         // 自定义分区与顺序原样保留，新入口补在主列表末尾
+        // （这份老用户数据只缺 subscription；black_list 已在 more 里，不会再补一遍）
         assertEquals(listOf("vip", "subscription"), result.main)
+        assertTrue(result.more.contains("black_list"))
         assertEquals(more, result.more)
         // 归一化结果已经落盘，下次读不再重复迁移
         assertEquals(MySpaceConfig.serialize(result.main), written[MySpaceConfig.KEY_MAIN])

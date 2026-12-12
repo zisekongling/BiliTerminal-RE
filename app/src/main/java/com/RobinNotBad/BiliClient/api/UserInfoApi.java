@@ -106,6 +106,28 @@ public class UserInfoApi {
         } else return null;
     }
 
+    /**
+     * 只取昵称（`GET x/web-interface/card` 的 `data.card.name`）。
+     *
+     * <p>与 {@link #getUserInfo(long)} 同一个端点，但那一份还会再打两次请求（公告 + 空间信息）；
+     * 「用户信息 · 更多」页只需要昵称来拼分享文案与对象行，不值得为三个请求。
+     *
+     * @return 昵称；未登录、请求失败、字段为空一律返回空串（调用方回落到「一位 B 站用户」）
+     */
+    public static String getUserName(long mid) {
+        try {
+            JSONObject all = NetWorkUtil.getJson("https://api.bilibili.com/x/web-interface/card?mid=" + mid);
+            if (all == null || all.optInt("code", -1) != 0) return "";
+            JSONObject data = all.optJSONObject("data");
+            if (data == null) return "";
+            JSONObject card = data.optJSONObject("card");
+            if (card == null) return "";
+            return card.optString("name", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public static JSONObject getUserSpaceInfo(long mid) throws JSONException, IOException {
         String url = "https://api.bilibili.com/x/space/wbi/acc/info?";
         url += "mid=" + mid;
@@ -333,15 +355,112 @@ public class UserInfoApi {
     public static final int RELATION_ACT_BLOCK = 5;
     public static final int RELATION_ACT_UNBLOCK = 6;
 
+    /** x/relation 的关系属性：128 = 已拉黑（拉黑会同时解除关注）。 */
+    public static final int RELATION_ATTR_BLOCKED = 128;
+
     /**
-     * 关系操作的来源标识（re_src）。11 = 私信会话，
-     * 与 PiliPlus 的 VideoHttp.relationMod(mid, act, reSrc) 在私信场景传的值一致。
+     * 关系属性 → 是否已拉黑（纯函数）。
+     *
+     * <p>码值见 bilibili-API 公开快照 `docs/user/relation.md`「关系属性对象」：
+     * 0 未关注 / 2 已关注 / 6 已互粉 / 128 已拉黑。其余值（含 -1「没查到」）一律按未拉黑处理——
+     * 拉黑的展示状态只影响按钮文案，猜错时最坏是让用户多点一次。
      */
-    public static final int RELATION_RE_SRC_IM = 11;
+    public static boolean isBlockedAttribute(int attribute) {
+        return attribute == RELATION_ATTR_BLOCKED;
+    }
+
+    /**
+     * 查询自己与某个用户的关系属性（`GET x/relation`，Cookie 认证）。
+     *
+     * <p>用途：「用户信息 · 更多」页要决定按钮写「拉黑」还是「解除拉黑」。
+     * 同一接口的另一种形态（`x/space/wbi/acc/relation`）要 wbi 签名，这里只需要 attribute，
+     * 用不带签名的那条更省事。
+     *
+     * @return attribute（0 / 2 / 6 / 128）；未登录、请求失败、data 为空一律返回 -1
+     */
+    public static int getRelationAttribute(long mid) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/relation?fid=" + mid;
+        JSONObject all = NetWorkUtil.getJson(url);
+        if (all == null || all.optInt("code", -1) != 0) return -1;
+        JSONObject data = all.optJSONObject("data");
+        if (data == null) return -1;
+        return data.optInt("attribute", -1);
+    }
+
+    /** x/relation/modify 的操作码：1 关注（含「回关」）、2 取关。 */
+    public static final int RELATION_ACT_FOLLOW = 1;
+    public static final int RELATION_ACT_UNFOLLOW = 2;
+
+    /**
+     * 关系操作的来源标识 `re_src`：107 = H5 粉丝列表。
+     *
+     * <p>取值表见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 「关注了我」页的回关就发生在粉丝列表里，所以带上这一条，服务端看得懂这次关注是从哪来的。
+     */
+    public static final int RELATION_RE_SRC_FANS_LIST = 107;
+
+    /**
+     * 关系操作的来源标识（re_src）。11 = 个人空间。
+     *
+     * <p>取值表见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     */
+    public static final int RELATION_RE_SRC_SPACE = 11;
+
+    /**
+     * 关系操作的来源标识（re_src）。118 = 私信会话。
+     *
+     * <p>取值表见公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 26.12.12 修正：这里原先写的是 11，但公开快照里 11 是「个人空间」、私信是 118；
+     * 旧值只是把拉黑记成了从空间发起的，不影响功能，这次按文档改回来。
+     */
+    public static final int RELATION_RE_SRC_IM = 118;
 
     /** 布尔转关系操作码（纯函数）：true→5 拉黑，false→6 解除。 */
     public static int actForBlock(boolean blocked) {
         return blocked ? RELATION_ACT_BLOCK : RELATION_ACT_UNBLOCK;
+    }
+
+    /**
+     * `x/relation/modify`（关注 / 取关 / 拉黑）的错误码文案。
+     *
+     * <p>纯函数（不读资源、不联网），供 UI 直接显示，也便于 JVM 单测钉住映射；
+     * 码值与含义见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 未列出的码走 [ApiErrorText.opFailed]，把码原样带上，用户报障时能对上日志。
+     *
+     * @return 0 返回空串（成功不需要提示）
+     */
+    public static String relationErrorMsg(int code) {
+        switch (code) {
+            case 0:
+                return "";
+            case -101:
+                return ApiErrorText.loginRequired();
+            case -102:
+            case -111:
+                return ApiErrorText.tokenExpired();
+            case -400:
+                return ApiErrorText.requestIllegal();
+            case 22001:
+                return "不能对自己进行这个操作";
+            case 22002:
+                return "因对方隐私设置，你还不能关注";
+            case 22003:
+                return "关注失败：请先把对方移出黑名单";
+            case 22008:
+                return "黑名单数量已达上限";
+            case 22009:
+                return "关注数已达上限，关注不了更多人了";
+            case 22013:
+                return "对方账号已注销，无法完成关注";
+            case 22014:
+                return "已经关注过对方了";
+            case 22120:
+                return "对方已经在你的黑名单里了";
+            case 40061:
+                return "对方账号不存在";
+            default:
+                return ApiErrorText.opFailed(code);
+        }
     }
 
     /**
@@ -350,16 +469,27 @@ public class UserInfoApi {
      * <p>和 {@link #followUser} 是同一个端点（x/relation/modify），只是 act 不同，
      * 并且多带一个 re_src 让服务端知道操作来自哪个入口。拉黑会同时解除关注关系。
      *
+     * @param reSrc 来源标识；传 0 表示不带这个可选参数（例如黑名单页的「解除」，不属于文档表里任何一个入口）
      * @return 接口返回码，0 表示成功
      */
     public static int relationModify(long mid, int act, int reSrc) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/relation/modify?";
         String arg = "fid=" + mid
                 + "&act=" + act
-                + "&re_src=" + reSrc
+                + (reSrc > 0 ? "&re_src=" + reSrc : "")
                 + "&csrf=" + NetWorkUtil.getInfoFromCookie("bili_jct", SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""));
         JSONObject all = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
         return all.getInt("code");
+    }
+
+    /**
+     * 不带来源标识的关系操作（`re_src` 是可选参数，见公开快照「操作用户关系」的参数表）。
+     *
+     * <p>黑名单页的「解除」用它：那个入口不在快照的 re_src 取值表里，与其塞一个对不上的值，
+     * 不如干脆不带。
+     */
+    public static int relationModify(long mid, int act) throws IOException, JSONException {
+        return relationModify(mid, act, 0);
     }
 
     /**

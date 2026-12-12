@@ -8,18 +8,17 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.watch.WatchReport
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 
 /**
- * 「观看报告 · 时段页」（26.12.06 新增）。
+ * 「观看报告 · 时段页」（26.12.06 新增，26.12.12 起是报告页的「逐格明细」）。
  *
  * 按区间分桶展示「每天 / 每小时看了多久」：24 小时 24 行（每小时一行）、
  * 7 天 7 行 / 30 天 30 行（每天一行）。每行左边日期/钟点、中间横条（长度＝观看时长）、
- * 右边直接写「X 小时 Y 分 · N 条」。原来画柱状图只有条数、看不出时长，在手表小屏上
- * 「只有一个粉块、其他都看不见」，表达不了信息，故改成列表。
+ * 右边直接写「X 小时 Y 分 · N 条」。
+ *
+ * 报告页已经把「形状」交给柱图（一眼看出高峰在哪），这一页负责「数字」——
+ * 柱图在 30 格时每根只有 7dp，读不出确切时长，两页分工是从这里来的。
+ * 时长文案与格子标签都走基类，避免两页口径走散。
  */
 class WatchTimeActivity : WatchReportBaseActivity() {
 
@@ -134,30 +133,6 @@ class WatchTimeActivity : WatchReportBaseActivity() {
             }
             row.addView(value)
             container.addView(row)
-        }
-    }
-
-    /** 每格左边的标签：24 小时档写钟点（如「14 时」），天档写日期（如「12-05」）。 */
-    private fun bucketLabel(range: WatchReport.Range, index: Int, nowMs: Long): String {
-        if (range == WatchReport.Range.LAST_24_HOURS) {
-            val atMs = nowMs - (range.bucketCount - 1L - index) * range.bucketHours * 3_600_000L
-            val cal = java.util.Calendar.getInstance()
-            cal.timeInMillis = atMs
-            return getString(R.string.watch_bucket_hour_label, cal.get(java.util.Calendar.HOUR_OF_DAY))
-        }
-        // 天档：从今天往前数
-        val daysAgo = range.bucketCount - 1 - index
-        val fmt = SimpleDateFormat("MM-dd", Locale.getDefault())
-        fmt.timeZone = TimeZone.getDefault()
-        return if (daysAgo == 0) getString(R.string.watch_bucket_today) else fmt.format(Date(nowMs - daysAgo * 86_400_000L))
-    }
-
-    private fun formatDuration(seconds: Long): String {
-        val parts = WatchReport.splitDuration(seconds)
-        return when {
-            parts.hours > 0 -> getString(R.string.watch_report_duration_hours, parts.hours, parts.minutes)
-            parts.minutes > 0 -> getString(R.string.watch_report_duration_minutes, parts.minutes)
-            else -> getString(R.string.watch_report_duration_seconds, parts.seconds)
         }
     }
 

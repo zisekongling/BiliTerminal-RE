@@ -61,6 +61,7 @@ private/
 | 启动页跳转 | `SplashActivity` 从 `btnNames` 取 Class | 无需改动 |
 | 视频详情页动作区 | `fragment_video_info.xml` 的 `@id/video_actions` + `VideoInfoFragment` 里的 `OptionalFeatures.attachDetailActionRow(...)` | 空操作，不多出按钮 |
 | 评论长按面板 | `adapter/ReplyAdapter.kt` 的 `showManageMenu`：`replyReportLabel(context)` 给文案、`replyReport(...)` 执行 | 文案为 null → **不加这一项**；别人的评论只剩「复制文字」，走「只剩一项就直接复制」的老捷径 |
+| 用户主页「更多」页 | `activity/user/info/UserMoreFragment.kt`：`userReportLabel(context)` 给文案、`userReport(context, mid)` 执行 | 文案为 null → 举报按钮保持 gone，这一页与引入私有功能前完全一致（公开构建里只有分享主页 / 拉黑解除） |
 | 消息卡片 | `api/MessageApi.java` 两个消息流的 `default` 分支（`fillOptionalMessage`）＋ `adapter/message/NoticeHolder.kt` 的点击（`openOptionalMessage`） | `false` → 照旧显示「无法识别这个类别」/ 不处理点击 |
 | 播放页接管片源 | `activity/player/PlayerActivity.kt`：intent 带 `third_party_pending=true` 时（`url` 可为空）停在载入中，再由 `beginPendingThirdPartyResolve()` 调 `OptionalFeatures.requestThirdPartyResolve(...)`，回调 `onResolved(url, referer)` / `onFailed()` | 返回 `false`（没有私有功能）→ 弹 `msg_third_party_no_source` 并结束播放页 |
 | 播放页第三方弹幕 | `PlayerActivity.getExtras()` 读 `third_party_danmaku` 等 extra；不下载 B 站弹幕，改为调 `OptionalFeatures.attachThirdPartyDanmaku(...)`，私有侧后台准备好 XML 后回调 `PlayerActivity.applyThirdPartyDanmaku(file)` | 返回 `false` 或无私有功能 → `hasDanmaku=false`，播放照常、只是没有弹幕 |

@@ -532,6 +532,22 @@ object PlayerSettingsGroups {
             context.getString(R.string.player_port_danmaku_block_words_name),
             SettingsKeys.PLAYER_DANMAKU_BLOCK_WORDS,
             context.getString(R.string.player_port_danmaku_block_words_desc), ""),
+        // 26.12.12 弹幕等级屏蔽（参考 PiliPlus 的 danmakuWeight）：低于所选档位的弹幕整段过滤掉。
+        // 与「弹幕云屏蔽」的智能等级是**同一个设置**（DanmakuCloudFilterPolicy.KEY_WEIGHT），
+        // 入口只放在这里——云屏蔽子页只管开关与规则，免得两处档位各存一份、互相对不上。
+        // 判定与整段过滤在 player/DanmakuCloudFilterPolicy + DanmakuManager，改完在下次加载弹幕时生效。
+        listChoose(
+            context.getString(R.string.player_port_danmaku_min_level_name),
+            DanmakuCloudFilterPolicy.KEY_WEIGHT,
+            context.getString(R.string.player_port_danmaku_min_level_desc),
+            DanmakuCloudFilterPolicy.DEFAULT_WEIGHT.toString(),
+            // 档位名直接复用云屏蔽那组文案（关闭 / N 级），两处口径不会漂。
+            (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { level ->
+                if (level == 0) context.getString(R.string.option_danmaku_cloud_weight_off)
+                else context.getString(R.string.option_danmaku_cloud_weight_level, level)
+            },
+            (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { it.toString() }
+        ),
         // 弹幕云屏蔽（26.12.12，参考 PiliPlus）：账号云屏蔽规则（关键词 / 正则 / 用户）+ 智能云屏蔽等级。
         // 开关、等级、规则列表都在这一页（SettingGroupActivity 的 GROUP_DANMAKU_CLOUD），
         // 播放器设置里只放一个入口——云规则要联网增删，塞进长列表只会让人误以为是本地开关。
@@ -549,6 +565,7 @@ object PlayerSettingsGroups {
                 view.context.startActivity(intent)
             })
         ),
+
         SettingSection("switch", context.getString(R.string.setting_player_danmaku_show_sender),
             SettingsKeys.PLAYER_DANMAKU_SHOW_SENDER,
             context.getString(R.string.desc_danmaku_showsender), "true"),

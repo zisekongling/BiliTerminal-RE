@@ -228,6 +228,13 @@ object SettingsIndex {
                 text(R.string.settingtext_settinggroupactivity_097)
             )
         }
+        // 「每日自动领取大会员经验」（26.12.12）：在「账号与登录」的大会员段里。
+        // 非大会员时页内那一行是禁用的，但搜索条目仍保留——用户搜「大会员 经验」找到它，
+        // 跳过去正好看到「仅大会员可用」的说明，比搜不到更解释得清。
+        list += Entry(
+            text(R.string.setting_vip_experience_auto_name),
+            text(R.string.desc_vip_experience_auto_claim)
+        ) { a -> openGroup(a, "account", groupAccount, text(R.string.setting_vip_experience_auto_name)) }
         list += Entry(text(R.string.pagename_setting_menu), text(R.string.settingtext_settinggroupactivity_041)) { a ->
             a.startActivity(Intent(a, SettingMenuActivity::class.java))
         }
@@ -617,6 +624,10 @@ object SettingsIndex {
             text(R.string.setting_crown_video_zoom_name),
             text(R.string.setting_crown_image_step_name),
             text(R.string.setting_crown_video_step_name),
+            // 长图按宽填满屏宽（26.12.12）：同一页「交互优化」段，名字与页内 SettingSection.name 同源。
+            text(R.string.setting_long_image_width_fill_name),
+            // 图片按原比例预览（26.12.12）：同一段，评论区 / 动态首图不再压成横幅。
+            text(R.string.setting_image_preview_original_name),
             // 联动按键入口行（同一页的「交互优化」段）。
             text(R.string.setting_key_binding_name),
             // 主页面退出保护与退后台（26.12.09，反馈 #502）
@@ -722,6 +733,8 @@ object SettingsIndex {
             text(R.string.setting_player_back_key_exit),
             text(R.string.player_port_seek_step_name),
             text(R.string.player_port_danmaku_block_words_name),
+            // 弹幕等级屏蔽（26.12.12）：与屏蔽词同一组，名字与页内 SettingSection.name 同源
+            text(R.string.player_port_danmaku_min_level_name),
             text(R.string.setting_player_danmaku_shortvideo_separate),
             text(R.string.setting_player_danmaku_shortvideo_maxline),
             text(R.string.setting_player_danmaku_shortvideo_allow_overlap),

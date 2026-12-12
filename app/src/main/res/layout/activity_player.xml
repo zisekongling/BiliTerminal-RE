@@ -721,6 +721,28 @@
                 android:textColor="?android:attr/textColorPrimary"
                 android:textColorHint="?attr/playerOnSurfaceWeak" />
 
+            <!-- 发彩色弹幕的颜色条（26.12.12）：色块在 PlayerActivity 里动态生成——
+                 视频用 B 站标准色 + 渐变彩色，直播只用该直播间允许的配色。 -->
+            <HorizontalScrollView
+                android:id="@+id/danmaku_color_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="4dp"
+                android:layout_marginBottom="4dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/danmaku_color_row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="2dp" />
+
+            </HorizontalScrollView>
+
             <!-- 常用弹幕快捷短语条：点击插入输入框，长按直接发送，减少手表小屏打字 -->
             <HorizontalScrollView
                 android:id="@+id/danmaku_phrase_scroll"

@@ -11,9 +11,10 @@
 
 ## 新增菜单页
 
-- 改三处：`MenuActivity.btnNames`、`MenuConfig.ALL_ITEMS`、`AndroidManifest.xml`。
-- **新菜单 key 对老用户不会自动出现**——`MenuConfig.loadEnabled` 对已存的 `menu_enabled` 直接返回，只能靠「菜单设置」手动开。
-- 想让所有人都能立刻用到入口，别加菜单项，挂到既有页面（如动态页动作卡片）。
+- 改四处：`MenuActivity.btnNames`、`MenuConfig`（BASE_ITEMS + 回填，见下一条）、`AndroidManifest.xml`，以及 debug 清单里那一条「把本页开放给 adb」的 `exported=true` + `DUMP` 声明（漏了 `DebugActivityExportTest` 当场红）。
+- **新菜单 key 对老用户默认不会自动出现**——`MenuConfig.loadEnabled` 对已存的 `menu_enabled` 直接返回，只能靠「菜单设置」手动开。
+- 想让老用户也立刻看到入口，加一条 `ensureXxx`：判据是 `SharedPreferencesUtil.MENU_XXX_STATE`（`saveEnabled` 写 `"1"/"0"`），缺项且从没保存过才按 `DEFAULT_ENABLED` 的规范位置插一次（范式：`ensureBangumi` / `ensureMovie` / `ensureFollow` / `ensureAudio` / `ensureShortLink`）。**不要**在容错分支里无脑追加——那就是反馈 #118「扫一扫关不掉」的成因。
+- 如果这个入口只是「让所有人马上能用」，别加菜单项，挂到既有页面（如动态页动作卡片）。
 
 ## 竖向列表里的横滑翻页
 

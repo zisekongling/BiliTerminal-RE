@@ -50,6 +50,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
+import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
@@ -76,6 +77,7 @@ import com.RobinNotBad.BiliClient.util.TranslatePrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
+import com.RobinNotBad.BiliClient.util.VipDailyExperience
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
@@ -181,6 +183,14 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
     private var pendingRecreate = false
+
+    /**
+     * 「大会员每日自动领取经验」那一行的会员状态是否已经向服务端问过一次（26.12.12）。
+     *
+     * 每个页面实例只问一次：这行建的时候会自动触发一次后台刷新，刷新回来若状态有变就重建整页，
+     * 而重建又会再走一遍建行逻辑——不设这道闸门就会无限「重建 → 请求 → 重建」。
+     */
+    private var vipStateRefreshed = false
 
     /** 正在等选择结果的存储路径设置项（缓存路径 / 图片下载路径），一个 launcher 服务两行。 */
     private var pendingPathKey: String? = null
@@ -442,9 +452,25 @@ class SettingGroupActivity : RefreshListActivity() {
         sections.add(SettingSection("note", "", "", desc, ""))
     }
 
-    private fun switch(name: String, desc: String?, key: String, default: Boolean, onChange: ((Boolean) -> Unit)? = null) {
+    /**
+     * 一行开关。
+     *
+     * [enabled] 是「当前能不能动」的展示判断（默认能动）：false 时整行灰掉、不许勾，但**不改存档值**
+     * ——典型用法是非大会员时的「每日自动领取大会员经验」，会员续回来后用户原来的选择还在。
+     * 参数顺序把 [onChange] 留在最后：全仓既有写法都是尾随 lambda，中间插一个带默认值的参数不会打断它。
+     */
+    private fun switch(
+        name: String,
+        desc: String?,
+        key: String,
+        default: Boolean,
+        enabled: Boolean = true,
+        onChange: ((Boolean) -> Unit)? = null
+    ) {
         val extra = if (onChange != null) SettingsAdapter.SwitchExtra(onChange = onChange) else null
-        sections.add(SettingSection("switch", name, key, desc ?: "", default.toString(), extra))
+        val section = SettingSection("switch", name, key, desc ?: "", default.toString(), extra)
+        section.enabled = enabled
+        sections.add(section)
     }
 
     private fun input(name: String, desc: String?, key: String, type: String, default: String, save: ((String) -> Unit)? = null) {
@@ -525,6 +551,47 @@ class SettingGroupActivity : RefreshListActivity() {
                 AccountAuditLog.clear()
                 MsgUtil.showMsg(getString(R.string.account_audit_cleared))
             }.show()
+        }
+
+        // ==================== 大会员（26.12.12） ====================
+        // 「每日自动领取大会员经验」：非大会员时这一行**灰掉、不许勾**（用户明确要求）。
+        // 判据与清晰度锁态同源（AccountStateStore，nav 的 vip.status）；先按本地缓存画，
+        // 再在后台问一次真实状态，变了才重建这一页——打开设置页不该等网络。
+        title(getString(R.string.setting_vip_group_title))
+        val vip = AccountStateStore.cached().vip
+        switch(
+            getString(R.string.setting_vip_experience_auto_name),
+            getString(
+                if (vip) R.string.desc_vip_experience_auto_claim
+                else R.string.desc_vip_experience_auto_claim_not_vip
+            ),
+            SettingsKeys.VIP_EXPERIENCE_AUTO_CLAIM,
+            VipDailyExperience.DEFAULT_ENABLED,
+            enabled = vip
+        )
+        refreshVipExperienceRow()
+    }
+
+    /**
+     * 后台问一次真实的大会员状态，和本地缓存不一致时重建「账号与登录」这一页。
+     *
+     * 每个页面实例只问一次（[vipStateRefreshed]）：否则开关一勾就 `rebuild("account")`，
+     * 又会再进这里、再发一次 nav 请求。
+     *
+     * 未登录时直接不问——`AccountStateStore.refresh` 没有凭证本来就会退成未登录。
+     */
+    private fun refreshVipExperienceRow() {
+        if (vipStateRefreshed) return
+        if (SharedPreferencesUtil.getLong(SettingsKeys.MID, 0L) == 0L) return
+        vipStateRefreshed = true
+        val before = AccountStateStore.cached().vip
+        CenterThreadPool.run {
+            val after = AccountStateStore.refresh()
+            if (after.vip == before) return@run
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                rebuild("account")
+            }
         }
     }
 
@@ -1614,7 +1681,8 @@ class SettingGroupActivity : RefreshListActivity() {
         nav(
             R.drawable.icon_setting_chat_bars,
             "反馈与统计",
-            "反馈与建议、我的反馈、匿名统计与崩溃上报开关"
+            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
+            "我的反馈、匿名统计与崩溃上报开关"
         ) {
             startActivity(Intent(this, SettingGroupActivity::class.java).apply {
                 putExtra("group_type", GROUP_FEEDBACK)
@@ -1652,20 +1720,16 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     /**
-     * 「反馈与统计」分组：自建反馈通道 + 匿名统计 / 崩溃上报的三个开关。
+     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
      *
      * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
      * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
      * 否则就是偷偷摸摸收集。
+     *
+     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
+     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
      */
     private fun buildFeedbackGroup() {
-        nav(
-            R.drawable.icon_setting_send,
-            getString(R.string.feedback_entry_title),
-            getString(R.string.feedback_entry_desc)
-        ) {
-            startActivity(Intent(this, FeedbackActivity::class.java))
-        }
         // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
         // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
         // （见 AGENTS.md「新增菜单页改三处」那条）。
@@ -1950,13 +2014,15 @@ class SettingGroupActivity : RefreshListActivity() {
     // ==================== 弹幕云屏蔽（26.12.12） ====================
 
     /**
-     * 「弹幕云屏蔽」子页：总开关 + 智能等级 + 账号规则列表。
+     * 「弹幕云屏蔽」子页：总开关 + 账号规则列表（智能等级不在这页，见下）。
      *
      * <p>两套东西在用户眼里是一个功能，所以放一页：
      * - **账号云屏蔽规则**（关键词 / 正则 / 用户）：离线也可以增删不了，但**过滤照常生效**
      *   （用的是本地缓存，见 [DanmakuCloudFilterPolicy.cachedRules]），
      *   否则一断网就"屏蔽失效"会让人以为设置没保存；
-     * - **智能云屏蔽等级**：纯本地的 weight 阈值，与网络无关。
+     * - **智能云屏蔽等级**：纯本地的 weight 阈值，与网络无关。**入口不在这一页**——
+     *   它在播放器设置 →「弹幕」分组（同一条 [DanmakuCloudFilterPolicy.KEY_WEIGHT]），
+     *   两处各摆一份只会让人怀疑哪份算数。
      *
      * <p>页面状态（[cloudRules] / [cloudLoading] / [cloudError]）在拉取、增删、重建之间共享，
      * 每次变更后统一 `rebuild(GROUP_DANMAKU_CLOUD)` 重画，不再就地改行——行是声明式的，改起来只会错位。
@@ -1971,19 +2037,8 @@ class SettingGroupActivity : RefreshListActivity() {
             // 与其它播放器设置一致：快照在下次 prepare 时刷新，这里只提示生效时机
             MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_effective_next_load))
         }
-        val weightNames = (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { level ->
-            if (level == 0) getString(R.string.option_danmaku_cloud_weight_off)
-            else getString(R.string.option_danmaku_cloud_weight_level, level)
-        }
-        listChoose(
-            getString(R.string.setting_danmaku_cloud_weight),
-            getString(R.string.desc_danmaku_cloud_weight),
-            DanmakuCloudFilterPolicy.KEY_WEIGHT,
-            DanmakuCloudFilterPolicy.DEFAULT_WEIGHT.toString(),
-            weightNames,
-            (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { it.toString() }
-        )
-
+        // 智能等级不在这页：入口在播放器设置 →「弹幕」（DanmakuCloudFilterPolicy.KEY_WEIGHT），
+        // 这里只留开关与规则列表，免得同一个阈值有两处写法。
         title(getString(R.string.text_danmaku_cloud_rules))
         nav(
             R.drawable.icon_sort_filter,

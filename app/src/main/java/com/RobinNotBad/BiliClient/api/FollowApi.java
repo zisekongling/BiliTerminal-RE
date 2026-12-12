@@ -68,13 +68,33 @@ public class FollowApi {
         return selfList && special == 1;
     }
 
+    /**
+     * 纯函数：`attribute` 是否表示「**我**关注了 TA」。
+     *
+     * <p>口径见 bilibili-API 公开快照 `docs/user/relation.md` §关系列表对象：
+     * `0` 未关注、`2` 已关注、`6` 已互粉、`128` 已拉黑（拉黑会同时解除关注）。
+     * 所以只有 2 / 6 算「我已关注」，128 也要落到 false——粉丝列表里那些「关注了我、
+     * 我还没回关」的人正是 `0`，靠这一条才分得清谁该显示「回关」。
+     */
+    public static boolean isFollowingAttribute(int attribute) {
+        return attribute == 2 || attribute == 6;
+    }
+
     /** 当前登录账号的 mid（未登录为 0）。抽出来只为让上面的纯函数不碰 SharedPreferences。 */
     private static long currentLoginMid() {
         return SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
     }
 
+    /**
+     * 关注 / 粉丝明细每页条数（`ps`）。
+     *
+     * <p>两个列表接口都用它；「新增粉丝」的本地统计也要靠它判断「这一页是不是满的」——
+     * 不满就说明已经到底，不用再翻下一页。
+     */
+    public static final int RELATION_PAGE_SIZE = 20;
+
     public static int getFollowingList(long mid, int page, List<UserInfo> userList) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/relation/followings?vmid=" + mid + "&pn=" + page + "&ps=20&order=desc&order_type=attention";
+        String url = "https://api.bilibili.com/x/relation/followings?vmid=" + mid + "&pn=" + page + "&ps=" + RELATION_PAGE_SIZE + "&order=desc&order_type=attention";
         JSONObject callback = NetWorkUtil.getJson(url);
         if (callback.optInt("code", -1) != 0)
             throw new JSONException(callback.optInt("code", -1) + "：" + callback.optString("message", "未知API错误"));
@@ -86,7 +106,7 @@ public class FollowApi {
     }
 
     public static int getFollowerList(long mid, int page, List<UserInfo> userList) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/relation/followers?vmid=" + mid + "&pn=" + page + "&ps=20&order=desc&order_type=attention";
+        String url = "https://api.bilibili.com/x/relation/followers?vmid=" + mid + "&pn=" + page + "&ps=" + RELATION_PAGE_SIZE + "&order=desc&order_type=attention";
         JSONObject callback = NetWorkUtil.getJson(url);
         if (callback.optInt("code", -1) != 0)
             throw new JSONException(callback.optInt("code", -1) + "：" + callback.optString("message", "未知API错误"));
@@ -95,6 +115,31 @@ public class FollowApi {
         if (list.length() == 0) return 1;
         appendRelationUsers(list, isSelfList(mid, currentLoginMid()), userList);
         return 0;
+    }
+
+    /**
+     * 查询自己的黑名单明细（`GET x/relation/blacks`，26.12.12 新增）。
+     *
+     * <p>参数与关注 / 粉丝明细同一套（`pn` 从 1 开始、`ps` 上限 50），返回的 `list`
+     * 也是同一个「关系列表对象」，所以解析直接复用 [appendRelationUsers]。
+     * 黑名单里每个人 `attribute` 恒为 128，因此 `followed` 恒为 false、两枚徽章都不会亮。
+     *
+     * <p>接口出处：bilibili-API 公开快照 `docs/user/relation.md`「查询黑名单明细」一节。
+     *
+     * @return 0 还有下一页；1 已经到底（空列表，或这一页不满一页）
+     */
+    public static int getBlackList(int page, List<UserInfo> userList) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/relation/blacks?pn=" + page + "&ps=" + RELATION_PAGE_SIZE;
+        JSONObject callback = NetWorkUtil.getJson(url);
+        int code = callback.optInt("code", -1);
+        if (code != 0)
+            throw new JSONException(code + "：" + callback.optString("message", "未知API错误"));
+        JSONObject data = callback.optJSONObject("data");
+        JSONArray list = data == null ? null : data.optJSONArray("list");
+        if (list == null || list.length() == 0) return 1;
+        // 「这一页不满」也算到底：服务端不保证有 has_more，靠条数判断最稳
+        int added = appendRelationUsers(list, true, userList);
+        return added == 0 || list.length() < RELATION_PAGE_SIZE ? 1 : 0;
     }
 
     /**
@@ -119,13 +164,14 @@ public class FollowApi {
             long uid = userInfo.optLong("mid", 0);
             // mid 是这几个接口唯一的硬字段：没有它就点不进主页，跳过而不是塞一行 -1 占位
             if (uid <= 0) continue;
+            int attribute = userInfo.optInt("attribute", 0);
             UserInfo user = new UserInfo(uid,
                     userInfo.optString("uname", ""),
                     userInfo.optString("face", ""),
                     userInfo.optString("sign", ""),
-                    0, 0, 0, true, "", 0, "",
+                    0, 0, 0, isFollowingAttribute(attribute), "", 0, "",
                     userInfo.optLong("mtime", 0), 0);
-            user.mutualFollow = isMutualFollow(selfList, userInfo.optInt("attribute", 0));
+            user.mutualFollow = isMutualFollow(selfList, attribute);
             user.specialFollow = isSpecialFollow(selfList, userInfo.optInt("special", 0));
             userList.add(user);
             added++;

@@ -165,6 +165,32 @@ object OptionalFeatures {
     }
 
     /**
+     * 用户主页「更多」页里「举报」条目的文案。
+     *
+     * 与 [replyReportLabel] 同一口径：私有构建返回自己的字符串、公开构建返回 null，
+     * 调用方据此决定**要不要加这一项**——公开构建里这一页与引入私有功能之前完全一致。
+     */
+    fun userReportLabel(context: Context): String? = try {
+        holder?.getMethod("userReportLabel", Context::class.java)?.invoke(null, context) as? String
+    } catch (e: Throwable) {
+        Logu.w("OptionalFeatures", "userReportLabel failed: " + e.message)
+        null
+    }
+
+    /** 打开可选私有的「举报用户」流程；[mid] 是被举报的用户。 */
+    fun userReport(context: Context, mid: Long) {
+        try {
+            holder?.getMethod(
+                "userReport",
+                Context::class.java,
+                java.lang.Long.TYPE
+            )?.invoke(null, context, mid)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "userReport failed: " + e.message)
+        }
+    }
+
+    /**
      * 用私有实现填充一条「可选类别」消息卡片（[itemJson] 是消息条目的原始 JSON）。
      *
      * 返回 false 表示私有侧不认识这条消息（或不在场），调用方按「无法识别这个类别」处理。

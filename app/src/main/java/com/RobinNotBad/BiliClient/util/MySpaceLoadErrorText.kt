@@ -18,6 +18,10 @@ import java.io.IOException
  * 抛出它（见反馈 #328——用户没退出登录，却被告知退出登录了：风控响应被当成了掉登录）。
  * **只有 -101 才算真掉登录**，其余 code 都是「这一次请求被拒绝」，给重试而不是给登录页。
  * code==0 却没有 data 时 API 层仍返回 `mid=0` 的占位对象且不抛异常，那种情形用 `e == null` 表示。
+ *
+ * **「接口通了但没给账号数据」不算掉登录**（反馈 #328 的复现路径就是它）：服务端风控降级、接口偶发
+ * 异常都可能给出 `code==0` + 空 `data`，而用户其实还登录着（收藏、播放、720P 全都正常）。真失效时
+ * 接口会回 -101，走 `BiliApiException` 那条分支，这才是唯一能给「重新登录」的理由。
  */
 object MySpaceLoadErrorText {
 
@@ -29,7 +33,7 @@ object MySpaceLoadErrorText {
         /** 响应解析失败（`JSONException`）。 */
         PARSE,
 
-        /** 真掉登录（code = -101），或者请求没抛异常但接口没给账号数据。 */
+        /** 真掉登录：服务端明确回 code = -101。除此之外任何情形都不归这一类。 */
         NO_DATA,
 
         /** 请求被服务端拒绝的其它 code（-352/-412 风控、普通业务错误）：这一次没成，但登录态还在。 */
@@ -49,7 +53,10 @@ object MySpaceLoadErrorText {
      */
     @JvmStatic
     fun reasonOf(e: Throwable?): Reason = when (e) {
-        null -> Reason.NO_DATA
+        // 反馈 #328：code==0 却没给 data（API 层返回 mid=0 占位对象）以前被归成掉登录，用户明明
+        // 还能刷收藏、看 720P，却被告知「登录可能已失效」，点一下还被踢去登录页。这种响应只能说明
+        // 「这一次没拿到账号数据」，断言不了凭证失效——真失效时接口回的是 -101，走下一行。
+        null -> Reason.REJECTED
         // 必须排在 IOException / else 之前：拿到了 code 就比「未知错误」具体得多，
         // 只有 -101 是真掉登录（反馈 #328：风控 -352/-412 曾被说成「登录可能已失效」）。
         is BiliApiException -> if (e.code == CODE_NEED_LOGIN) Reason.NO_DATA else Reason.REJECTED

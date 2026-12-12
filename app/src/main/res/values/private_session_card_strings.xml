@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     私信用户卡片的两条通用文案（26.12.12）。
+     头像无障碍描述与默认昵称现在由聊天页左滑的「用户简略页」复用；
+     原右滑弹窗专用的签名 / 粉丝关注文案随死代码一并删除。
+-->
+<resources>
+
+    <string name="a11y_private_session_card_avatar">用户头像</string>
+
+    <string name="text_private_session_card_name">B站用户</string>
+
+</resources>

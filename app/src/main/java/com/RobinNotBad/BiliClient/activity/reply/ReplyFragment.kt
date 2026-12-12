@@ -43,6 +43,15 @@ class ReplyFragment : RefreshListFragment() {
     private var seek: Long = 0
 
     /**
+     * 评论列表走不走 wbi 签名（默认走 `x/v2/reply/wbi/main`）。
+     *
+     * <p>小黑屋（`type=6`）传 false：它的评论区只有不带 wbi 的 `x/v2/reply/main` 能拿到完整一页
+     * （26.12.12 实测：旧接口只给 3 条、`wbi/main` 匿名 -403、`reply/main` 给 12 条）。
+     * 见 [ReplyApi.getRepliesLazy] 的 `useWbi` 重载。
+     */
+    private var useWbi = true
+
+    /**
      * 评论里的时间戳点了要往哪走（视频详情页注入成"从这里起播"）。
      * 没注入时评论区行为与从前完全一致——本 Fragment 也用在动态、消息等没有视频上下文的场景。
      * 带自定义 setter：adapter 可能先建、后注入（宿主拿到 VideoInfo 的时机晚于首屏渲染）。
@@ -165,6 +174,30 @@ class ReplyFragment : RefreshListFragment() {
             fragment.arguments = args
             return fragment
         }
+
+        /**
+         * 带 [useWbi] 的版本：小黑屋评论区传 false，走不带 wbi 的 `x/v2/reply/main`。
+         * 其余调用点用上面的重载，行为与从前完全一致。
+         */
+        fun newInstance(
+            aid: Long,
+            type: Int,
+            count: Int,
+            seek_rpid: Long,
+            up_mid: Long,
+            useWbi: Boolean
+        ): ReplyFragment {
+            val fragment = ReplyFragment()
+            val args = Bundle()
+            args.putLong("aid", aid)
+            args.putInt("count", count)
+            args.putInt("type", type)
+            args.putLong("seek", seek_rpid)
+            args.putLong("mid", up_mid)
+            args.putBoolean("useWbi", useWbi)
+            fragment.arguments = args
+            return fragment
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,6 +210,7 @@ class ReplyFragment : RefreshListFragment() {
             dontload = arguments!!.getBoolean("dontload", false)
             seek = arguments!!.getLong("seek", -1)
             mid = arguments!!.getLong("mid", -1)
+            useWbi = arguments!!.getBoolean("useWbi", true)
         }
     }
 
@@ -315,7 +349,7 @@ class ReplyFragment : RefreshListFragment() {
                     val read = ReplyStateStore.instance.beginRead()
 
                     val list = ArrayList<Reply>()
-                    val pageState = ReplyApi.getRepliesLazy(aid, 0, pagination, type, sort, list)
+                    val pageState = ReplyApi.getRepliesLazy(aid, 0, pagination, type, sort, list, useWbi)
                     val result = pageState.first
 
                     if (generation != loadGeneration) return@run
@@ -559,7 +593,7 @@ class ReplyFragment : RefreshListFragment() {
                 var workingType = type
                 var workingSort = sort
                 var list = ArrayList<Reply>()
-                var pageState = ReplyApi.getRepliesLazy(aid, seek, "", workingType, workingSort, list)
+                var pageState = ReplyApi.getRepliesLazy(aid, seek, "", workingType, workingSort, list, useWbi)
                 var result = pageState.first
 
                 // 计数兜底：列表接口不一定给出总数，补一次用来判断"空列表到底是真没有还是没刷出来"
@@ -580,7 +614,7 @@ class ReplyFragment : RefreshListFragment() {
                     for (attempt in ReplyFetchPolicy.firstPageFallbackPlan(type, sort)) {
                         if (attempt.type == workingType && attempt.sort == workingSort) continue
                         val retryList = ArrayList<Reply>()
-                        val retryState = ReplyApi.getRepliesLazy(aid, seek, "", attempt.type, attempt.sort, retryList)
+                        val retryState = ReplyApi.getRepliesLazy(aid, seek, "", attempt.type, attempt.sort, retryList, useWbi)
                         if (retryState.first != ReplyApi.PAGE_ERROR && retryList.isNotEmpty()) {
                             workingType = attempt.type
                             workingSort = attempt.sort

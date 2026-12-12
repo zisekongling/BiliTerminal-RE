@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    社区小黑屋（封禁公示）的文案（26.12.12 新增）。
+    单独成文件，理由同 black_list_strings.xml：不改 strings.xml 里正在被别的改动碰的那几段。
+-->
+<resources>
+
+    <string name="pagename_blackroom">小黑屋</string>
+    <string name="pagename_blackroom_detail">封禁公示</string>
+
+    <string name="blackroom_empty">暂时没有封禁公示</string>
+    <string name="blackroom_anonymous">未知用户</string>
+
+    <!-- 处理手段：接口通常会给 punishTypeName（「封禁」/「永久封禁」），这两个是它缺失时的兜底 -->
+    <string name="blackroom_punish">封禁</string>
+    <string name="blackroom_punish_forever">永久封禁</string>
+    <!-- 「封禁 · 15 天」 -->
+    <string name="blackroom_punish_with_days">%1$s · %2$d 天</string>
+
+    <string name="blackroom_punish_time">处罚时间：%1$s</string>
+    <string name="blackroom_reason">原因：%1$s</string>
+    <string name="blackroom_origin">来源：%1$s</string>
+    <string name="blackroom_reason_and_origin">原因：%1$s · 来源：%2$s</string>
+
+    <string name="blackroom_detail_content">裁决正文</string>
+    <string name="blackroom_detail_origin_title">来源标题：%1$s</string>
+    <string name="blackroom_detail_ctime">公示时间：%1$s</string>
+    <string name="blackroom_detail_comment">该条公示评论：%1$d</string>
+    <string name="blackroom_detail_load_failed">加载失败，请稍后再试</string>
+    <string name="blackroom_detail_no_content">（无正文）</string>
+
+    <!-- 布局预览用的占位文案（运行时由适配器 / 页面覆盖） -->
+    <string name="text_cellblockeduser_01">用户名</string>
+    <string name="text_cellblockeduser_02">封禁</string>
+    <string name="text_cellblockeduser_03">处罚标题</string>
+    <string name="text_cellblockeduser_04">原因：发布人身攻击言论 · 来源：评论</string>
+    <string name="text_cellblockeduser_05">处罚时间：2026-12-12 12:00</string>
+
+    <string name="text_blackroomdetail_01">用户名</string>
+    <string name="text_blackroomdetail_02">封禁 · 15 天</string>
+    <string name="text_blackroomdetail_03">处罚标题</string>
+    <string name="text_blackroomdetail_04">原因：发布人身攻击言论\n来源：评论\n来源标题：…</string>
+    <string name="text_blackroomdetail_05">裁决正文</string>
+
+</resources>

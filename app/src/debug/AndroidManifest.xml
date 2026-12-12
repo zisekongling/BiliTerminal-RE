@@ -236,6 +236,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.ImageViewerActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.ShortLinkActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.ImagePickerActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.DialogActivity" android:exported="true" android:permission="android.permission.DUMP"
@@ -327,6 +329,12 @@
         <activity android:name=".activity.user.WatchReportActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.user.WatchTimeActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity android:name=".activity.user.BlackListActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity android:name=".activity.user.BlackroomActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity android:name=".activity.user.BlackroomDetailActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
 
     </application>

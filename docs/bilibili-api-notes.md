@@ -470,8 +470,28 @@
 - **一键已读里 `ack_seqno` 取会话的 `max_seqno`，不是会话的 `ack_seqno` 字段**：`x/relation/*` 那套无关；这里 `update_ack` 的语义是「把这条及以前的消息设为已读」，#281 已证明传 0 服务端不认、未读消不掉。`PrivateMsgApi.markAllReadRequest` 把这个口径收成纯函数并钉了单测。
 - **`session_type` 用会话对象自己的值**：1 用户 / 2 粉丝团。`get_sessions` 请求参数用的是另一套口径（1 用户与系统 / 3 粉丝团），与会话对象里的 `session_type` 不是同一套值，别拿请求参数去读响应里的会话。粉丝团 id 比 mid 大得多、官方会话 talker_id 是合成 id，两者都照常 ack（26.11.30 实测官方合成 id 的 ack 回 code 0）。
 - **不要假装有置读接口**：回复/赞/@ 清本地角标后，下次 `MessageUnreadRefresh.fetch()` 会用服务端 `checkMessageUnread()` 的真值把角标写回——这是必然发生的，所以确认框与结果提示必须如实说明，不能说成「全部已读」。
+- **粉丝未读没有「只读/只置读」的版本（26.12.12 核对快照）**：`x/relation/followers/unread/count`（`docs/user/relation.md` §获取自己粉丝列表的未读状态）**读到 `count` 的同时就会把那一位未读重置**，快照里没有第二个「只查询不重置」或「稍后标记已读」的接口。所以想在消息页展示「新增粉丝数」又不动 B 站自己的红点，只能本地算（`util/FansNewCount.kt`：用粉丝明细的 `mtime` 对比上次看到的最新一条）；如果哪天要「服务端精确值」，唯一时机是**用户真正打开粉丝列表**时调它——那一刻清零本来就符合 B 站语义。
 
-## 24. 弹幕云屏蔽：`x/dm/filter/user` 三个写口与 UID 的 CRC32 口径（26.12.12）
+## 24. 小黑屋（封禁公示）与它的评论区：`type=6` 实测有效（26.12.12）
+
+| 用途 | 接口 | 认证 | 出处 |
+| --- | --- | --- | --- |
+| 公示列表 | `GET x/credit/blocked/list?otype=0&pn=` | 匿名可调 | 快照 `docs/blackroom/banlist.md` |
+| 公示详情（裁决正文） | `GET x/credit/blocked/info?id=` | 匿名可调 | 同上 |
+| **公示的评论区（完整一页）** | `GET x/v2/reply/main?type=6&oid=<公示id>&mode=&pagination_str=` | 匿名可读 | 快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行 |
+| 公示的评论区（旧接口，**只裁剪给 3 条**） | `GET x/v2/reply?type=6&oid=<公示id>&pn=&sort=` | 匿名可读 | 同上 |
+
+- **快照里那行标着「来源不明，有待验证」，26.12.12 实测确认有效**：`type=6` 就是小黑屋封禁信息，`oid` 用封禁公示 id，与同一条公示的 `commentSum` 对得上（`data.cursor.all_count` / `data.page.count` 都是 22）。
+- **三个评论接口对 `type=6` 的返回差很多（26.12.12 实测，同一条公示 `oid=4539919`、`commentSum=22`）**：
+  - 旧接口 `x/v2/reply`：**只返回 3 条**一级评论，且对所有公示都固定 3 条（换 10 条公示试过，22～948 条总数的全是 3 条）；`pn=2` 直接空页。这就是「评论怎么这么少」的直接原因——**别用它拉小黑屋评论**。
+  - `x/v2/reply/wbi/main`：匿名请求直接 `-403 访问权限不足`（App 带登录 Cookie 才可能通，但实测该 Cookie 已失效时同样 -403）。
+  - `x/v2/reply/main`（**不带 wbi**）：`code=0`、`replies=12`、`cursor.all_count=22`、`pagination_reply.next_offset` 有值，结构与 `wbi/main` 完全一致，`pagination_str={"offset":""}` 同样被接受。**小黑屋评论区走它**（`ReplyFragment` 传 `useWbi=false`）。
+- **22 条只可见 12 条是服务端行为**：`reply/main` 第一页给 12 条，`next=2` 第二页返回空、`is_end=true`。其余 10 条多半是被删除 / 折叠的，客户端不做二次过滤。
+- **`oid` 是封禁公示 id（`x/credit/blocked/list` 的 `id` 字段），不是被处罚用户的 mid**：拿 mid 去请求会落到一个不存在的评论区。
+- **`type=6` 不在 `ReplyFetchPolicy.FALLBACK_REPLY_TYPES` 里**：小黑屋评论首屏空且 `commentSum > 0` 时，`ReplyFragment` 的既有兜底会按 `[17, 12, 1]` 各试一次（都是错的 oid/type，返回空）。这只是多几次请求、不影响正确性，26.12.12 决定不改既有策略。
+- **匿名可读、发评论要登录**：列表、详情、评论列表都不需要登录；点赞 / 回复 / 发评论走标准评论写接口，需要 Cookie + csrf。小黑屋评论区是否允许某个账号发评论由服务端决定，客户端按错误码提示即可。
+
+## 25. 弹幕云屏蔽：`x/dm/filter/user` 三个写口与 UID 的 CRC32 口径（26.12.12）
 
 | 用途 | 接口 | 请求 |
 | --- | --- | --- |

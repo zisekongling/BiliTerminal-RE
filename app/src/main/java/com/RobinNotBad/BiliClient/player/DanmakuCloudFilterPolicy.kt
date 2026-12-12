@@ -1,7 +1,9 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.model.DanmakuElem
 import com.RobinNotBad.BiliClient.model.DanmakuFilterRule
 import com.RobinNotBad.BiliClient.model.DanmakuFilterRuleType
+import com.RobinNotBad.BiliClient.model.DmSegMobileReply
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.json.JSONArray
@@ -16,6 +18,8 @@ import org.json.JSONArray
  *    **不区分大小写**）、用户（比对弹幕的 `midHash`）。命中任一即不显示。
  * 2. 等级（`lib/pages/danmaku/view.dart`）：弹幕自带的 `weight`（0~10）低于设定等级就不显示，
  *    取 0 表示关闭。这一条**不需要联网**，只读设置。
+ *    入口只有一处：播放器设置 →「弹幕」分组里的「弹幕等级屏蔽」（同一条 [KEY_WEIGHT]），
+ *    云屏蔽子页只管开关与规则——等级与规则同属一套云屏蔽，但入口分开不重复。
  *
  * ## 为什么又是"快照 + 纯对象"
  *
@@ -205,6 +209,66 @@ object DanmakuCloudFilterPolicy {
     }
 
     fun isEnabled(): Boolean = SharedPreferencesUtil.getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
+
+    /**
+     * 当前生效的等级阈值（`0..MAX_WEIGHT`，0 = 不按等级过滤）。
+     *
+     * 口径与 [load] 一致：**总开关关掉时等级也不生效**（返回 0），
+     * 否则「关了云屏蔽、弹幕却还在被等级吞」会让人以为开关坏了。
+     *
+     * 之所以单独开一个读设置的入口：首窗口过滤发生在
+     * [DanmakuManager.loadFromProtobufSegments] 里，早于 [DanmakuManager.configureAndPrepare]
+     * 刷新快照（那时还是上一份快照 / [Snapshot.NONE]），只有直接读存档才拿得到这次的阈值。
+     */
+    fun currentWeightThreshold(): Int {
+        if (!isEnabled()) return 0
+        return clampWeight(SharedPreferencesUtil.getInt(KEY_WEIGHT, DEFAULT_WEIGHT))
+    }
+
+    /**
+     * 按等级过滤一个分段。
+     *
+     * 首窗口必须用它：那一层交给 [DanmakuCloudFilterParser]，而解析出来的 `BaseDanmaku`
+     * 拿不到 `weight`（那里传的是 [WEIGHT_UNKNOWN]），不在这里先筛一遍，首屏就完全不受等级约束。
+     *
+     * 阈值 `<= 0`、或没有一条需要丢时**原样返回入参**（不白建对象）；否则返回新的
+     * [DmSegMobileReply]，**不改入参**——同一份分段还被窗口加载器与磁盘缓存持有。
+     */
+    @JvmStatic
+    fun filterSegmentByWeight(segment: DmSegMobileReply, threshold: Int): DmSegMobileReply {
+        val min = clampWeight(threshold)
+        if (min <= 0) return segment
+        val elems = segment.elems ?: return segment
+        val kept = ArrayList<DanmakuElem>(elems.size)
+        var dropped = 0
+        for (elem in elems) {
+            // 与 [Snapshot.shouldDrop] 同口径：weight 为负表示来源拿不到等级，一样放过
+            if (elem != null && elem.weight in 0 until min) {
+                dropped++
+            } else if (elem != null) {
+                kept.add(elem)
+            }
+        }
+        return if (dropped == 0) segment else DmSegMobileReply(kept)
+    }
+
+    /** 过滤一批分段（阈值 `<= 0` 或空列表时原样返回）。 */
+    @JvmStatic
+    fun filterSegmentsByWeight(
+        segments: List<DmSegMobileReply>,
+        threshold: Int
+    ): List<DmSegMobileReply> {
+        val min = clampWeight(threshold)
+        if (min <= 0 || segments.isEmpty()) return segments
+        var changed = false
+        val result = ArrayList<DmSegMobileReply>(segments.size)
+        for (segment in segments) {
+            val filtered = filterSegmentByWeight(segment, min)
+            if (filtered !== segment) changed = true
+            result.add(filtered)
+        }
+        return if (changed) result else segments
+    }
 
     /** 本地缓存的规则（规则管理页首屏用它，免得每次进来都先转圈）。 */
     fun cachedRules(): List<DanmakuFilterRule> =

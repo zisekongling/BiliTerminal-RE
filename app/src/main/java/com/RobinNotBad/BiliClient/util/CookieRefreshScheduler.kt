@@ -116,6 +116,8 @@ object CookieRefreshScheduler {
         loginExpiredAtMs = CookieRefreshPolicy.NO_ATTEMPT
         // 换了账号就是换了一份凭据，「这份凭据本端续不了」的结论不能带到下一个账号
         appChainUnusable = false
+        // 硬期限按账号算：新账号下次 tick 重新起算，不要拿上一个账号的成功时刻推迟它的第一次续期
+        SharedPreferencesUtil.putLong(SharedPreferencesUtil.cookie_refresh_last_ok, 0L)
     }
 
     private fun tick() {
@@ -131,6 +133,16 @@ object CookieRefreshScheduler {
             val now = SystemClock.elapsedRealtime()
             if (!CookieRefreshPolicy.shouldAttempt(now, lastAttemptMs, consecutiveFailures, loginExpiredAtMs)) {
                 return
+            }
+            // 反馈 #419：硬期限要有个起点。第一次（或刚换过账号）以当前时刻起算，
+            // 否则「没有记录」会让 shouldForceRefresh 永远返回 false，期限形同虚设。
+            if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.cookie_refresh_last_ok, 0L)
+                <= CookieRefreshPolicy.NO_ATTEMPT
+            ) {
+                SharedPreferencesUtil.putLong(
+                    SharedPreferencesUtil.cookie_refresh_last_ok,
+                    System.currentTimeMillis()
+                )
             }
             // 先记「已尝试」再发请求：刷新很慢（两三个串行请求），这期间绝不能有第二次进来
             lastAttemptMs = now
@@ -188,12 +200,20 @@ object CookieRefreshScheduler {
             Logu.w(TAG, "补发 confirm 异常（不影响登录态）：" + e.message)
         }
 
+        // 反馈 #419：距上次**真正刷新成功**超过硬期限时，两条链都要被强制拉起。
+        // 「服务端说不用刷」不能当成绝对结论——凭据有效期可能被压到 5 天，等 refresh 标记亮起来
+        // 就已经过期了。所以先算好这个标志，APP 链与 web 链都按它决定要不要无视「未到期」。
+        val forceByDeadline = CookieRefreshPolicy.shouldForceRefresh(
+            System.currentTimeMillis(),
+            SharedPreferencesUtil.getLong(SharedPreferencesUtil.cookie_refresh_last_ok, 0L)
+        )
+
         // TV / APP 登录：refresh_token 同时能续 access_token 与 cookies，走统一的 APP 刷新。
         // 已经被服务端拒绝过续期的凭据不再重试（见 appChainUnusable），直接落到下面的 web 链
         if (!appChainUnusable && SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "").isNotEmpty()) {
             // 例行刷新的时机由 AppTokenRefreshPolicy 按到期时间决定（拿不到到期时间时退回固定间隔）；
-            // 只有「最近见过 code=-101」时才 force 强刷一次
-            val force = loginExpiredAtMs != CookieRefreshPolicy.NO_ATTEMPT
+            // 只有「最近见过 code=-101」或「已过续期硬期限」时才 force 强刷一次
+            val force = loginExpiredAtMs != CookieRefreshPolicy.NO_ATTEMPT || forceByDeadline
             // 与下面 Web 那条同一口径（26.11.16）：OK 才算成功；RETRY 保留登录态等退避重试；
             // NEED_LOGIN 是服务端明确说 refresh_token 没了——这时也不清本地凭证
             when (AppTokenRefreshApi.refreshAppToken(force)) {
@@ -205,6 +225,16 @@ object CookieRefreshScheduler {
                     // applyCredentials 会重置本调度器的节流状态（切号语义），成功后要把「刚试过」
                     // 重新记上，否则下一次 tick 会立刻再刷一遍
                     lastAttemptMs = SystemClock.elapsedRealtime()
+                    // APP 链也刷了 cookies，硬期限一起推后（反馈 #419）。
+                    // 只有 force 的情况下 OK 才代表「真的刷了一次」——force=false 时
+                    // refreshAppToken 会在「还没到续期时间」时直接返回 OK（什么都没做），
+                    // 那时记一笔等于把期限白白推后一天。
+                    if (force) {
+                        SharedPreferencesUtil.putLong(
+                            SharedPreferencesUtil.cookie_refresh_last_ok,
+                            System.currentTimeMillis()
+                        )
+                    }
                     Logu.i(TAG, if (force) "access_token 已强制刷新" else "access_token 已刷新（或未到续期时间）")
                     return true
                 }
@@ -241,7 +271,8 @@ object CookieRefreshScheduler {
             }
         }
 
-        // 网页登录：先问服务端到底需不需要刷新，不需要就别去动 Cookie
+        // 网页登录：先问服务端到底需不需要刷新，不需要就别去动 Cookie；
+        // 但已过硬期限时按上面 forceByDeadline 强制走一轮（见 refreshNow 开头）
         val cookieInfo = try {
             CookieRefreshApi.cookieInfo()
         } catch (e: Exception) {
@@ -249,7 +280,11 @@ object CookieRefreshScheduler {
             Logu.w(TAG, "cookieInfo 获取失败：" + e.message)
             return false
         }
-        if (!cookieInfo.optBoolean("refresh")) return true
+        if (!cookieInfo.optBoolean("refresh")) {
+            if (!forceByDeadline) return true
+            Logu.i(TAG, "距上次成功刷新已超过 ${CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS / 3_600_000} 小时，"
+                    + "服务端没说该刷也强制刷一次（反馈 #419）")
+        }
 
         val correspondPath = CookieRefreshApi.getCorrespondPath(cookieInfo.optLong("timestamp", 0L))
         val refreshCsrf = CookieRefreshApi.getRefreshCsrf(correspondPath)
@@ -275,6 +310,11 @@ object CookieRefreshScheduler {
             // applyCredentials 会重置本调度器的节流状态（切号语义），刷新成功后要把「刚试过」
             // 重新记上，否则下一次 tick 会立刻再刷一遍，变成每 5 分钟轮换一次口令
             lastAttemptMs = SystemClock.elapsedRealtime()
+            // 记下这次成功刷新的时刻：硬期限从这里重新起算（反馈 #419）
+            SharedPreferencesUtil.putLong(
+                SharedPreferencesUtil.cookie_refresh_last_ok,
+                System.currentTimeMillis()
+            )
             Logu.i(TAG, "Cookie 已刷新")
             return true
         }

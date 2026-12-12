@@ -28,10 +28,25 @@ public class DanmakuApi {
     // 发送弹幕
     public static int sendVideoDanmakuByBvid(long cid, String msg, String bvid, long progress, int color, int mode)
             throws IOException, JSONException {
+        return sendVideoDanmakuByBvid(cid, msg, bvid, progress, color, mode, false);
+    }
+
+    /**
+     * 发送视频弹幕（支持彩色）。
+     *
+     * @param color    十进制 RGB888（白色 16777215）；见 {@code DanmakuSendColorPolicy.VIDEO_COLORS}
+     * @param colorful true = 专属渐变彩色，请求带 {@code colorful=60001} 且 {@code color} 固定给白色
+     *                 （与 PiliPlus 的 {@code shootDanmaku} 一致）。**需要大会员**，非会员由服务端拒绝，
+     *                 返回值原样交给调用方提示。
+     */
+    public static int sendVideoDanmakuByBvid(long cid, String msg, String bvid, long progress, int color, int mode,
+                                             boolean colorful) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
-        String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&bvid=" + bvid + "&progress=" + progress + "&color=" + color
-                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000) + "&csrf="
-                + NetWorkUtil.currentCsrf();
+        String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&bvid=" + bvid + "&progress=" + progress
+                + "&color=" + (colorful ? 16777215 : color)
+                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000)
+                + (colorful ? "&colorful=60001" : "")
+                + "&csrf=" + NetWorkUtil.currentCsrf();
         JSONObject result = new JSONObject(
                 Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
         Logu.i(result.toString());
@@ -40,10 +55,18 @@ public class DanmakuApi {
 
     public static int sendVideoDanmakuByAid(long cid, String msg, long aid, long progress, int color, int mode)
             throws IOException, JSONException {
+        return sendVideoDanmakuByAid(cid, msg, aid, progress, color, mode, false);
+    }
+
+    /** 发送视频弹幕（支持彩色 / 渐变彩色），参数语义见 {@link #sendVideoDanmakuByBvid}。 */
+    public static int sendVideoDanmakuByAid(long cid, String msg, long aid, long progress, int color, int mode,
+                                            boolean colorful) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
-        String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&aid=" + aid + "&progress=" + progress + "&color=" + color
-                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000) + "&csrf="
-                + NetWorkUtil.currentCsrf();
+        String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&aid=" + aid + "&progress=" + progress
+                + "&color=" + (colorful ? 16777215 : color)
+                + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000)
+                + (colorful ? "&colorful=60001" : "")
+                + "&csrf=" + NetWorkUtil.currentCsrf();
         JSONObject result = new JSONObject(
                 Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
         Logu.i(result.toString());

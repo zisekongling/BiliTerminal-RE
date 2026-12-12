@@ -257,6 +257,13 @@ class SettingsAdapter(
         /** list_choose 用 [ListChooseActivity] 选值时的请求码；承接结果的页面统一走 applyListChooseResult。 */
         const val REQUEST_CODE_LIST_CHOOSE = 1001
 
+        /**
+         * 「这一行当前不可用」时整行的透明度（[SettingSection.enabled] = false）。
+         *
+         * 0.45 与设置页既有的「不可点」观感一致：文字仍读得清，但一眼能看出点不动。
+         */
+        const val DISABLED_ALPHA = 0.45f
+
         val typeMap: Map<String, Int> = mapOf(
             "switch" to TYPE_SWITCH,
             "choose" to TYPE_CHOOSE,
@@ -323,6 +330,12 @@ class SettingsAdapter(
             }
             switchMaterial.text = SettingText.resolve(itemView.context, settingSection.name)
             bindSwatch((settingSection.extra as? SwitchExtra)?.swatchColor ?: 0)
+            // 禁用行（例如非大会员时的「每日自动领取大会员经验」）：整行灰掉、开关不可勾。
+            // **只改展示，不碰存档值**——会员到期后开关仍保留原值，续费回来照常生效。
+            // 每次 bind 两个分支都写一遍，避免 RecyclerView 复用把灰态带到别的行上。
+            val rowEnabled = settingSection.enabled
+            itemView.alpha = if (rowEnabled) 1f else SettingsAdapter.DISABLED_ALPHA
+            switchMaterial.isEnabled = rowEnabled
             switchMaterial.setOnCheckedChangeListener(null)
             switchMaterial.isChecked = SharedPreferencesUtil.getBoolean(
                 settingSection.id,

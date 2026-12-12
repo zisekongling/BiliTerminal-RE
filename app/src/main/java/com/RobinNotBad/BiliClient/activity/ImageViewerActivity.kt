@@ -340,8 +340,9 @@ class ImageViewerActivity : BaseActivity() {
         // 26.10.27 性能：原来 onCreate 里一次性把**所有**图按原尺寸（SIZE_ORIGINAL）解码，
         // 九宫格动态就是 9 张 1024w ARGB 位图同时进内存，手表上容易 OOM（而且 Glide 的异步 OOM
         // 根本不会落到这里的 catch）。现在只加载当前页和左右各一页，翻页时再补。
-        // 26.11.06 大图：加载前先异步探一次「文件尺寸 + 格式」——单边 >4096 或面积 >16M 的图
-        // 走 BigImageView 分块解码（见 ImageTilePolicy），否则仍走原来的 PhotoView 整图路径。
+        // 26.11.06 大图：加载前先异步探一次「文件尺寸 + 格式」——单边 >4096、面积 >16M，
+        // 或是一张长图（高 ≥ 2 倍宽且 ≥100 万像素，26.12.12 起）走 BigImageView 分块解码
+        // （见 ImageTilePolicy），否则仍走原来的 PhotoView 整图路径。
         val pageViews = ArrayList<View>(pages.size)
         for (page in pages) pageViews.add(page.container)
         viewPager.adapter = ViewPagerViewAdapter(pageViews)
@@ -516,7 +517,7 @@ class ImageViewerActivity : BaseActivity() {
         }
     }
 
-    /** 探测结束：大图且格式可分块 → 分块路径；否则（含探测失败）→ 原整图路径。 */
+    /** 探测结束：大图 / 长图且格式可分块 → 分块路径；否则（含探测失败）→ 原整图路径。 */
     private fun onProbed(page: ImagePage, index: Int, file: File?, bounds: ImageBounds) {
         if (file == null || !ImageTilePolicy.isTileableMime(bounds.mimeType) ||
             !ImageTilePolicy.shouldTile(bounds.width, bounds.height)
@@ -547,6 +548,12 @@ class ImageViewerActivity : BaseActivity() {
             page.bigView = created
         }
         page.photoView.visibility = View.GONE
+        // 长图打开时的基准：默认「按宽填满屏宽」（26.12.12），设置里可以退回整图适配。
+        // 每次挂图都读一遍，改了设置再进看图页立刻生效（该 View 是懒创建 + 复用的，不能只在创建时写）。
+        big.widthFillBase = SharedPreferencesUtil.getBoolean(
+            SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL,
+            SettingsKeys.UI_LONG_IMAGE_WIDTH_FILL_DEFAULT
+        )
         // 底下那张整图不再需要：清掉它，别让「整图位图 + 分块位图」同时占内存（分块的初衷）。
         // 26.11.09：改成「只清这一页真发起过的那次整图请求，且只清一次」——原来是无条件 clear，
         // 而本方法在 ViewPager 来回翻时会被反复调用（注释已写明它必须幂等），于是同一个 photoView

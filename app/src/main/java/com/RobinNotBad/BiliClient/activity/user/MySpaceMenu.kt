@@ -30,6 +30,8 @@ object MySpaceMenu {
         Item("history", R.drawable.icon_history, UiText.of("历史记录")),
         // 观看报告（26.12.06）：数据全在本机算，入口紧跟「历史记录」
         Item("watch_report", R.drawable.icon_menu_bars, UiText.of("观看报告")),
+        // 黑名单（26.12.12）：看自己拉黑了谁、逐条解除；与「关注」是同一类关系管理
+        Item("black_list", R.drawable.icon_setting_person_blocked, UiText.of("黑名单")),
         Item("creative", R.drawable.icon_creative_center, UiText.of("创作中心")),
         Item("vip", R.drawable.icon_info, UiText.of("大会员")),
         Item("login_record", R.drawable.icon_time, UiText.of("登录记录")),
@@ -69,6 +71,7 @@ object MySpaceMenu {
             "bangumi" -> activity.startActivity(Intent(activity, FollowingBangumisActivity::class.java))
             "history" -> activity.startActivity(Intent(activity, HistoryActivity::class.java))
             "watch_report" -> activity.startActivity(Intent(activity, WatchReportActivity::class.java))
+            "black_list" -> activity.startActivity(Intent(activity, BlackListActivity::class.java))
             "creative" -> activity.startActivity(Intent(activity, CreativeCenterActivity::class.java))
             "vip" -> activity.startActivity(Intent(activity, VipActivity::class.java))
             "login_record" -> activity.startActivity(Intent(activity, LoginRecordActivity::class.java))

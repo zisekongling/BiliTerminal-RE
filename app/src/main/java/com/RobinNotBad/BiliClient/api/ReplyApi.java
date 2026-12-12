@@ -45,6 +45,14 @@ public class ReplyApi {
     public static final int REPLY_TYPE_ARTICLE = 12;
     public static final int REPLY_TYPE_DYNAMIC_CHILD = 11;
     public static final int REPLY_TYPE_DYNAMIC = 17;
+    /**
+     * 小黑屋封禁信息（封禁公示）的评论区类型：`oid` 用封禁公示 id。
+     *
+     * <p>出处：bilibili-API 公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行
+     * （`6 | 小黑屋封禁信息 | 封禁公示 id`）。小黑屋详情页的评论页签用它，
+     * 接口本身与全站评论区同一条（`x/v2/reply/wbi/main`）。
+     */
+    public static final int REPLY_TYPE_BLACKROOM = 6;
     public static final String TOP_TIP = "[置顶]";
 
     /**
@@ -141,6 +149,20 @@ public class ReplyApi {
      */
     @NonNull
     public static Pair<Integer, String> getRepliesLazy(long oid, long rpid, String pagination, int type, int sort, List<Reply> replyArrayList) throws JSONException, IOException {
+        return getRepliesLazy(oid, rpid, pagination, type, sort, replyArrayList, true);
+    }
+
+    /**
+     * 同上，但可以指定走不走 wbi 签名（默认走）。
+     *
+     * <p>小黑屋（[REPLY_TYPE_BLACKROOM]）是例外：它的评论区走 `x/v2/reply/main`（不带 wbi）
+     * 才能拿到完整一页——26.12.12 实测同一条公示（`commentSum=22`）：
+     * 旧接口 `x/v2/reply` 只给 3 条（对所有公示都固定 3 条）、`x/v2/reply/main` 给 12 条，
+     * 而 `x/v2/reply/wbi/main` 对匿名请求直接 `-403 访问权限不足`。
+     * 传 `false` 时改用不带 wbi 的 `x/v2/reply/main`。
+     */
+    @NonNull
+    public static Pair<Integer, String> getRepliesLazy(long oid, long rpid, String pagination, int type, int sort, List<Reply> replyArrayList, boolean useWbi) throws JSONException, IOException {
 
         NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
                 .setUrlParam(true)
@@ -151,11 +173,11 @@ public class ReplyApi {
                 .put("mode", sort);
         reqData.put("pagination_str", new JSONObject().put("offset", TextUtils.isEmpty(pagination) ? "" : pagination));
         if (rpid > 0) reqData.put("seek_rpid", rpid);
-        String url = "https://api.bilibili.com/x/v2/reply/wbi/main" + reqData;
+        String url = "https://api.bilibili.com/x/v2/reply" + (useWbi ? "/wbi/main" : "/main") + reqData;
 
         //Log.e("debug-评论区链接", url);
 
-        JSONObject all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
+        JSONObject all = NetWorkUtil.getJson(useWbi ? ConfInfoApi.signWBI(url) : url);
 
         //Log.e("debug-评论区",all.toString());
 

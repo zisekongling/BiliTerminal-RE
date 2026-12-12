@@ -97,6 +97,23 @@
 
         </LinearLayout>
 
+        <!--
+            「回关」（26.12.12）：只在**自己的粉丝列表**里，对「关注了我、我还没回关」的人显示。
+            默认 GONE，其它四个用这份布局的列表（他人关注/粉丝、搜索用户、赞助者）一条都不占宽度。
+            显隐判据与点击回调都在 UserListAdapter（`followBack` 回调 + `UserInfo.followed`）。
+        -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/followBackBtn"
+            style="@style/ButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:minWidth="0dp"
+            android:paddingLeft="10dp"
+            android:paddingRight="10dp"
+            android:text="@string/btn_follow_back"
+            android:visibility="gone" />
+
     </LinearLayout>
 
 </FrameLayout>

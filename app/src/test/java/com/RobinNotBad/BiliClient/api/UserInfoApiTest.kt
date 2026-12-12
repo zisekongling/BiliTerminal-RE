@@ -62,8 +62,10 @@ class UserInfoApiTest {
         assertEquals(6, UserInfoApi.actForBlock(false))
         assertEquals(UserInfoApi.RELATION_ACT_BLOCK, UserInfoApi.actForBlock(true))
         assertEquals(UserInfoApi.RELATION_ACT_UNBLOCK, UserInfoApi.actForBlock(false))
-        // 私信入口的来源标识
-        assertEquals(11, UserInfoApi.RELATION_RE_SRC_IM)
+        // 私信入口的来源标识：公开快照「操作用户关系」的 re_src 表里 118 = 私信、11 = 个人空间。
+        // 26.12.12 修正：旧值写的是 11（来自第三方客户端口径），服务端只会把它记成「从空间发起」，
+        // 不影响功能，但既然是公开快照有表，就按表来。
+        assertEquals(118, UserInfoApi.RELATION_RE_SRC_IM)
     }
 
     /**
