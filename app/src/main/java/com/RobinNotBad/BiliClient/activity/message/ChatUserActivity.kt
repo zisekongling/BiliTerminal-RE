@@ -128,6 +128,12 @@ class ChatUserActivity : BaseActivity() {
         }
     }
 
+    override fun onBackPressed() {
+        super.onBackPressed()
+        // 返回聊天页：整页向右滑出（与进入动画配对，26.12.12）
+        overridePendingTransition(0, R.anim.anim_activity_out_right)
+    }
+
     private fun readStateFromIntent() {
         isTop = intent.getBooleanExtra(EXTRA_TOP, false)
         isDnd = intent.getBooleanExtra(EXTRA_DND, false)

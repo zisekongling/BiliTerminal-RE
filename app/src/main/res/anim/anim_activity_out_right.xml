@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 从用户卡片页返回聊天页：整页从左侧滑出（与 anim_activity_in_right 配对，26.12.12）。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <translate
+        android:duration="220"
+        android:fromXDelta="0"
+        android:toXDelta="100%p" />
+</set>

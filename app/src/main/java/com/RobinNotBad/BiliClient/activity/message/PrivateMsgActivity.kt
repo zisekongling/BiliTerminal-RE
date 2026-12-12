@@ -272,6 +272,9 @@ class PrivateMsgActivity : BaseActivity() {
                 isTop, isDnd, sessionType
             )
         )
+        // 整页从右侧滑入，观感对齐视频详情页左滑切到评论页（26.12.12）。
+        // 用户在设置里关掉全局转场时 PageMotion 会用 (0,0) 压掉它。
+        overridePendingTransition(R.anim.anim_activity_in_right, 0)
     }
 
     /**

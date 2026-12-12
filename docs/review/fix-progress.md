@@ -36,6 +36,7 @@
     - **卡片形态**：用户改口要「长方形圆角卡片 + 简介 + 性别」，`activity_chat_user.xml` 里资料区改成一个 `MaterialCardView`（圆角跟随主题 CardStyle、不写死）、内含头像 / 昵称 / 性别 / 简介四行；`ChatUserActivity` 资料加载从 `getUsersInfo`（只有头像昵称）换成 `UserInfoApi.getUserInfo`（card + 公告 + 空间信息，一次拿齐签名与性别）——性别取 `displaySex()`（保密/空则整行隐藏）、简介取 `sign`（空则隐藏）。三个操作按钮与举报门面不变。
     - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 49s**（4551 例 / 0 失败、两套 APK 全出），`adb install -r` 覆盖成功（签名一致、数据保留）。
     - **未验证（L2）**：`l2-pending.md` §EU 同步改成「判定即打开（不跟手）」+ 圆角卡片 / 简介 / 性别口径。
+    - **回归修复 3（同日，用户要「对齐视频详情页左滑切评论的动画」+「卡片横向排版/跑马灯」）**：用户嫌「判定即打开」几乎无动画，要求整页从右侧滑入（观感对齐视频详情页 ViewPager 整页横移）。改法：新增 `res/anim/anim_activity_in_right.xml`（新页从右边缘进）+ `anim_activity_out_right.xml`（返回向右滑出），`PrivateMsgActivity.openChatUserPage` 打开后 `overridePendingTransition(in_right, 0)`、`ChatUserActivity.onBackPressed` 返回时 `overridePendingTransition(0, out_right)`；全局「关闭转场动画」开关由 `PageMotion` 用 `(0,0)` 压掉，尊重用户设置。卡片排版改成横向：头像居左，右侧 `MarqueeTextView` 名字（17sp 大字）+ 性别（11sp）+ 简介（12sp 小字跑马灯，遵守全局文字跑马灯开关 / 省电模式）。**L0**：**BUILD SUCCESSFUL in 1m 10s**（4551 例 / 0 失败、两套 APK 全出），`adb install -r` 覆盖成功。
   - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；重点 EU1（左滑能否打开简略页 + 整页回弹）、EU4（系统/粉丝团不误触）、EU5（公开包无举报）。
 
 - **26.12.12 私信会话右滑显示用户卡片 + 免打扰 / 置顶 / 举报（用户要求，L0 待填）**：
