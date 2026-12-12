@@ -490,3 +490,18 @@
 - **`oid` 是封禁公示 id（`x/credit/blocked/list` 的 `id` 字段），不是被处罚用户的 mid**：拿 mid 去请求会落到一个不存在的评论区。
 - **`type=6` 不在 `ReplyFetchPolicy.FALLBACK_REPLY_TYPES` 里**：小黑屋评论首屏空且 `commentSum > 0` 时，`ReplyFragment` 的既有兜底会按 `[17, 12, 1]` 各试一次（都是错的 oid/type，返回空）。这只是多几次请求、不影响正确性，26.12.12 决定不改既有策略。
 - **匿名可读、发评论要登录**：列表、详情、评论列表都不需要登录；点赞 / 回复 / 发评论走标准评论写接口，需要 Cookie + csrf。小黑屋评论区是否允许某个账号发评论由服务端决定，客户端按错误码提示即可。
+
+## 25. 弹幕云屏蔽：`x/dm/filter/user` 三个写口与 UID 的 CRC32 口径（26.12.12）
+
+| 用途 | 接口 | 请求 |
+| --- | --- | --- |
+| 拉当前账号的规则 | `GET https://api.bilibili.com/x/dm/filter/user` | 无参（带 Cookie）；响应 `data.rule` / `data.rule1` / `data.rule2` 三个数组 |
+| 加一条规则 | `POST …/x/dm/filter/user/add` | form-urlencoded：`type` + `filter` + `csrf` |
+| 删一条规则 | `POST …/x/dm/filter/user/del` | form-urlencoded：`ids` + `csrf` |
+
+- **`type` 就是分类索引**：0 关键词 / 1 正则 / 2 用户，与响应里 `rule` / `rule1` / `rule2` 一一对应（拉取时按 `item.type` 分桶，不要按数组位置猜）。
+- **UID 规则提交的是哈希，不是 UID 本身**：服务端存的是弹幕接口里那个 `midHash` 口径——**把 UID 的十进制字符串逐字符喂 CRC32**，再取小写十六进制（本仓库 `player/DanmakuSelfStylePolicy.hexHash`）。所以界面上可以填数字 UID，提交前必须转成哈希；拉回来的 UID 规则也只能显示成哈希（没有反查接口）。
+- **正则用 `/…/` 外壳**：加规则时把模式包在两条斜杠里提交，服务端原样存；读回来要先剥壳再编译，匹配按**不区分大小写**（与服务端和官方客户端一致）。关键词则相反——**区分大小写的朴素 `contains`**，和服务端同一口径，不做分词、不做归一化。
+- **`code` 非 0 即失败**，`message` 可直接展示给用户。
+- **口径来源**：三个接口的路径、参数与 UID 哈希做法取自第三方开源客户端 PiliPlus 的公开实现（`lib/http/danmaku_block.dart`、`lib/pages/danmaku_block/controller.dart`）；本节**没有本机实测回包**（需要登录态，本机没有），字段名与分桶方式按那份实现记录的响应形状写。真机首次联调时若某类规则落到别的桶里，先打印 `data` 原文核对，不要改三处分桶的对应关系去凑。
+- **直播侧不做**：直播弹幕走长连接、没有 `midHash` / `weight` 这两个字段，账号规则那套判据在直播里无从下手，所以播放器只在录播模式加载云屏蔽。

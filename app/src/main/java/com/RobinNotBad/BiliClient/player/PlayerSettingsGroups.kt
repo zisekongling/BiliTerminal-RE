@@ -10,6 +10,8 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerLongPressPolicy
 import com.RobinNotBad.BiliClient.activity.player.PlayerSwipeSeekScalePolicy
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomDiagnostics
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomLastSnapshot
+import com.RobinNotBad.BiliClient.activity.settings.GROUP_DANMAKU_CLOUD
+import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingSkipActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.model.SettingSection
@@ -540,6 +542,24 @@ object PlayerSettingsGroups {
             DanmakuLevelPolicy.displayNames,
             DanmakuLevelPolicy.storedValues
         ),
+        // 弹幕云屏蔽（26.12.12，参考 PiliPlus）：账号云屏蔽规则（关键词 / 正则 / 用户）+ 智能云屏蔽等级。
+        // 开关、等级、规则列表都在这一页（SettingGroupActivity 的 GROUP_DANMAKU_CLOUD），
+        // 播放器设置里只放一个入口——云规则要联网增删，塞进长列表只会让人误以为是本地开关。
+        // 判定与快照在 player/DanmakuCloudFilterPolicy，生效粒度同"下一次加载弹幕"。
+        SettingSection(
+            "nav",
+            context.getString(R.string.danmaku_cloud_entry_name),
+            "",
+            context.getString(R.string.danmaku_cloud_entry_desc),
+            "",
+            SettingsAdapter.NavExtra(R.drawable.icon_menu, { view ->
+                val intent = Intent(view.context, SettingGroupActivity::class.java)
+                intent.putExtra("group_type", GROUP_DANMAKU_CLOUD)
+                intent.putExtra("group_title", view.context.getString(R.string.danmaku_cloud_entry_name))
+                view.context.startActivity(intent)
+            })
+        ),
+
         SettingSection("switch", context.getString(R.string.setting_player_danmaku_show_sender),
             SettingsKeys.PLAYER_DANMAKU_SHOW_SENDER,
             context.getString(R.string.desc_danmaku_showsender), "true"),

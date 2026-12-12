@@ -739,6 +739,27 @@ object SettingsKeys {
      * 解析与判定在 player/DanmakuBlockWordPolicy，登记在这里只为「设置键集中一处」。
      */
     const val PLAYER_DANMAKU_BLOCK_WORDS = "player_danmaku_block_words"
+    /**
+     * 弹幕云屏蔽总开关（26.12.12，参考 PiliPlus 的 `danmakuFilter` 与 `danmakuWeight`）。
+     *
+     * 关掉时既不读规则、也不按智能等级过滤；规则列表本身仍缓存在下面那个键里。
+     * 解析与判定在 player/DanmakuCloudFilterPolicy，登记在这里只为「设置键集中一处」。
+     */
+    const val PLAYER_DANMAKU_CLOUD_FILTER_ENABLED = "player_danmaku_cloud_filter_enabled"
+    /**
+     * 账号云屏蔽规则的本地缓存：一段 JSON 数组，元素结构与服务端
+     * `/x/dm/filter/user` 的 `data.rule` 完全一致（`{id,type,filter}`）。
+     *
+     * 存原样 JSON 而不是拆成三份字符串列表：规则管理页要按 id 删除、要显示原串，
+     * 服务端也可能新增字段——保留原始结构最省事，也最不容易与接口漂移。
+     */
+    const val PLAYER_DANMAKU_CLOUD_FILTER_RULES = "player_danmaku_cloud_filter_rules"
+    /**
+     * 智能云屏蔽等级（0~10，0 = 关闭）：弹幕自带 weight 低于该值的就不显示。
+     *
+     * 与 PiliPlus 的 `danmakuWeight` 同一个含义、同一个默认值（0）。
+     */
+    const val PLAYER_DANMAKU_CLOUD_FILTER_WEIGHT = "player_danmaku_cloud_filter_weight"
     const val PLAYER_SUBTITLE_AUTOSHOW = "player_subtitle_autoshow"
     const val PLAYER_SUBTITLE_AI_ALLOWED = "player_subtitle_ai_allowed"
     const val PLAYER_SUBTITLE_DELTA = "player_subtitle_delta"

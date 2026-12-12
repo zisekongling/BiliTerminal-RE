@@ -9434,6 +9434,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 刚跳过一次：等 IJK 的异步 seek 落地再判，否则 video_now 回弹到旧位置会再判一次
         if (android.os.SystemClock.elapsedRealtime() < skipQuietUntilMs) return
         val segment = ViewPointSkip.segmentAt(positionSec, skipDecider.segments) ?: return
+        // 两道护栏（与参考实现同口径，自动跳与询问两档都受约束）：
+        // ① 离片段结束不足 15 秒：跳了几乎没收益，却会打断缓冲让画面抖一下——续播落在片头中段时
+        //    最常触发（例如从 84s 继续播 0–89s 的片头，只剩 5 秒）。
+        // ② 片段终点超出视频总时长（上游脏数据）：照它跳会直接落到播放器末尾，等于「一开播就播完」。
+        //    总时长取 video_all（毫秒）优先，它没就绪时退回播放器自己的 duration。
+        val totalDurationSec = if (video_all > 0) video_all / 1000.0 else (ijkPlayer?.duration ?: 0L) / 1000.0
+        if (!ViewPointSkip.hasEnoughRemaining(positionSec, segment)) return
+        if (ViewPointSkip.isBeyondDuration(segment, totalDurationSec)) {
+            Logu.w("跳过片头片尾", "片段终点超出总时长，忽略：" + segment.fromSec + "s -> " + segment.toSec + "s / 总时长 " + totalDurationSec + "s")
+            return
+        }
         if (SkipOpEdPolicy.shouldAutoSkip(mode, segment.type)) {
             val decided = skipDecider.decide(positionSec) ?: return
             Logu.d("跳过片头片尾", "跳过 type=" + decided.type + " " + decided.fromSec + "s -> " + decided.toSec + "s")

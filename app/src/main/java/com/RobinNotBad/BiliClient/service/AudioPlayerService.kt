@@ -659,7 +659,8 @@ class AudioPlayerService : Service() {
     private fun startIjkWithSource(token: Int, dataSource: String, isLocalFile: Boolean, track: AudioTrack) {
         if (playToken.get() != token) return
         if (!IjkNativeLibs.ensureLoaded(this)) {
-            onTrackFailed(getString(R.string.audio_err_native_lib))
+            // 26.12.12：与播放页同一套分情形文案（装错 ABI / 被改包 / 安装损坏）
+            onTrackFailed(IjkNativeLibs.failureText(this))
             return
         }
         releasePlayer()
@@ -668,7 +669,7 @@ class AudioPlayerService : Service() {
             IjkMediaPlayer()
         } catch (t: Throwable) {
             IjkNativeLibs.reportCreateFailure(this, t)
-            onTrackFailed(getString(R.string.audio_err_native_lib))
+            onTrackFailed(IjkNativeLibs.failureText(this))
             return
         }
         ijkPlayer = mp

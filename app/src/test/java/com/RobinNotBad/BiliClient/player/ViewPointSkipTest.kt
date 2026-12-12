@@ -202,4 +202,71 @@ class ViewPointSkipTest {
             ViewPointSkip.buildSegments(raw, allowAutoSkip = true) == ViewPointSkip.buildSegments(raw)
         )
     }
+
+    // ---- 护栏一：离片段结束不足 15 秒不做任何动作（自动跳与询问两档共用）----
+    //
+    // 现场：用户续播落在片头中段（0–89s 的片头，从 84s 继续播），剩 5 秒还跳一次，
+    // 收益为零却会打断缓冲。参考实现（Re-BiliTerminal 的 SegmentSkipController）用同一阈值。
+
+    @Test
+    fun `余量不足15秒时不给跳`() {
+        val op = Segment(ViewPointSkip.TYPE_OP, 0.0, 89.0, "片头")
+        assertFalse(
+            "只剩 5 秒：跳了没意义",
+            ViewPointSkip.hasEnoughRemaining(84.0, op)
+        )
+        assertFalse(
+            "正好差 15 秒也算不足（要求大于等于 15）",
+            ViewPointSkip.hasEnoughRemaining(89.0 - 15.0 + 0.1, op)
+        )
+        assertTrue(
+            "刚进片段：余量充足",
+            ViewPointSkip.hasEnoughRemaining(1.0, op)
+        )
+        assertTrue(
+            "恰好 15 秒：允许跳",
+            ViewPointSkip.hasEnoughRemaining(89.0 - 15.0, op)
+        )
+    }
+
+    @Test
+    fun `位置异常时不跳`() {
+        val ed = Segment(ViewPointSkip.TYPE_ED, 1300.0, 1440.0, "片尾")
+        assertFalse("负数位置视为不可用", ViewPointSkip.hasEnoughRemaining(-1.0, ed))
+        assertFalse("NaN 视为不可用", ViewPointSkip.hasEnoughRemaining(Double.NaN, ed))
+    }
+
+    @Test
+    fun `阈值可被调用方覆盖`() {
+        val op = Segment(ViewPointSkip.TYPE_OP, 0.0, 20.0, "片头")
+        assertTrue(ViewPointSkip.hasEnoughRemaining(1.0, op, minRemainingSec = 5.0))
+        assertFalse(ViewPointSkip.hasEnoughRemaining(18.0, op, minRemainingSec = 5.0))
+    }
+
+    // ---- 护栏二：片段终点超出视频总时长视为脏数据 ----
+    //
+    // 现场：上游偶尔把整集下发成一个片尾区间，照它跳会直接落到播放器末尾，
+    // 表现为「一开播就播完了」。MAX_SEGMENT_SECONDS 只挡区间过长，挡不住整体越界。
+
+    @Test
+    fun `终点超出总时长判为越界`() {
+        val ed = Segment(ViewPointSkip.TYPE_ED, 1300.0, 1440.0, "片尾")
+        assertFalse("1440 <= 1500：正常", ViewPointSkip.isBeyondDuration(ed, 1500.0))
+        assertTrue("1440 > 1200：整段越界", ViewPointSkip.isBeyondDuration(ed, 1200.0))
+    }
+
+    @Test
+    fun `终点与总时长差个零头不算越界`() {
+        val ed = Segment(ViewPointSkip.TYPE_ED, 1300.0, 1440.0, "片尾")
+        assertFalse("差 0.5 秒：容差内", ViewPointSkip.isBeyondDuration(ed, 1439.5))
+        assertFalse("等于时长", ViewPointSkip.isBeyondDuration(ed, 1440.0))
+        assertTrue("超出 1 秒以上才算越界", ViewPointSkip.isBeyondDuration(ed, 1438.0))
+    }
+
+    @Test
+    fun `总时长未知时不判越界`() {
+        val ed = Segment(ViewPointSkip.TYPE_ED, 1300.0, 1440.0, "片尾")
+        assertFalse("总时长 0 = 还没就绪，交给别的护栏", ViewPointSkip.isBeyondDuration(ed, 0.0))
+        assertFalse(ViewPointSkip.isBeyondDuration(ed, Double.NaN))
+    }
 }

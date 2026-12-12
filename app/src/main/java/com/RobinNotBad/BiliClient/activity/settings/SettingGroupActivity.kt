@@ -27,7 +27,11 @@ import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
+import com.RobinNotBad.BiliClient.api.DanmakuFilterApi
 import com.RobinNotBad.BiliClient.api.TerminalApi
+import com.RobinNotBad.BiliClient.model.DanmakuFilterRule
+import com.RobinNotBad.BiliClient.model.DanmakuFilterRuleType
+import com.RobinNotBad.BiliClient.player.DanmakuCloudFilterPolicy
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -138,6 +142,18 @@ const val GROUP_TRANSLATE = "translate"
 const val GROUP_RECOMMEND_KEYWORDS = "recommend_keywords"
 
 /**
+ * 「弹幕云屏蔽」子页的 group_type 取值（26.12.12，参考 PiliPlus 的 danmakuFilter / danmakuWeight）。
+ *
+ * <p>规则是**账号级**的（`/x/dm/filter/user`），跨端同步，所以这一页必须联网增删；
+ * 本地只缓存一份规则副本供断网时继续过滤，判定在
+ * [com.RobinNotBad.BiliClient.player.DanmakuCloudFilterPolicy]。
+ *
+ * <p>同样做成**本页的另一个 group_type**：这一页只有开关、等级、几个「点一行删一条」的行，
+ * 不值得独立 Activity 与清单注册。入口在播放器设置「弹幕」组（见 PlayerSettingsGroups.danmaku）。
+ */
+const val GROUP_DANMAKU_CLOUD = "danmaku_cloud"
+
+/**
  * 开关行重建的延迟（反馈 #447）。
  *
  * <p>M3 开关轨道/圆点过渡的量级在 200ms 上下，留到 280ms 兜住最长一档，
@@ -154,6 +170,16 @@ class SettingGroupActivity : RefreshListActivity() {
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
     private val sections = ArrayList<SettingSection>()
+
+    /**
+     * 云屏蔽规则缓存：null 表示还没拉过，首屏会自动拉一次。
+     *
+     * 页面状态放在字段而不是 rebuild 的入参里：拉取、增删、重建三步是异步交错的，
+     * 只有一份状态才能保证「拉取回来重建时看到的还是同一份数据」。
+     */
+    private var cloudRules: List<DanmakuFilterRule>? = null
+    private var cloudLoading = false
+    private var cloudError: String? = null
 
     /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
     private var pendingRecreate = false
@@ -299,6 +325,7 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_RECOMMEND_BLOCK -> buildBlockedAuthorsGroup()
             GROUP_TRANSLATE -> buildTranslateGroup()
             GROUP_RECOMMEND_KEYWORDS -> buildBlockedKeywordsGroup()
+            GROUP_DANMAKU_CLOUD -> buildDanmakuCloudGroup()
             "content" -> buildContentGroup()
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
@@ -1980,6 +2007,242 @@ class SettingGroupActivity : RefreshListActivity() {
                     )
                     rebuild(GROUP_RECOMMEND_KEYWORDS)
                 }.show()
+            }
+        }
+    }
+
+    // ==================== 弹幕云屏蔽（26.12.12） ====================
+
+    /**
+     * 「弹幕云屏蔽」子页：总开关 + 智能等级 + 账号规则列表。
+     *
+     * <p>两套东西在用户眼里是一个功能，所以放一页：
+     * - **账号云屏蔽规则**（关键词 / 正则 / 用户）：离线也可以增删不了，但**过滤照常生效**
+     *   （用的是本地缓存，见 [DanmakuCloudFilterPolicy.cachedRules]），
+     *   否则一断网就"屏蔽失效"会让人以为设置没保存；
+     * - **智能云屏蔽等级**：纯本地的 weight 阈值，与网络无关。
+     *
+     * <p>页面状态（[cloudRules] / [cloudLoading] / [cloudError]）在拉取、增删、重建之间共享，
+     * 每次变更后统一 `rebuild(GROUP_DANMAKU_CLOUD)` 重画，不再就地改行——行是声明式的，改起来只会错位。
+     */
+    private fun buildDanmakuCloudGroup() {
+        switch(
+            getString(R.string.setting_danmaku_cloud_enable),
+            getString(R.string.desc_danmaku_cloud_enable),
+            DanmakuCloudFilterPolicy.KEY_ENABLED,
+            DanmakuCloudFilterPolicy.DEFAULT_ENABLED
+        ) {
+            // 与其它播放器设置一致：快照在下次 prepare 时刷新，这里只提示生效时机
+            MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_effective_next_load))
+        }
+        val weightNames = (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { level ->
+            if (level == 0) getString(R.string.option_danmaku_cloud_weight_off)
+            else getString(R.string.option_danmaku_cloud_weight_level, level)
+        }
+        listChoose(
+            getString(R.string.setting_danmaku_cloud_weight),
+            getString(R.string.desc_danmaku_cloud_weight),
+            DanmakuCloudFilterPolicy.KEY_WEIGHT,
+            DanmakuCloudFilterPolicy.DEFAULT_WEIGHT.toString(),
+            weightNames,
+            (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { it.toString() }
+        )
+
+        title(getString(R.string.text_danmaku_cloud_rules))
+        nav(
+            R.drawable.icon_sort_filter,
+            getString(R.string.btn_danmaku_cloud_add),
+            getString(R.string.desc_danmaku_cloud_add)
+        ) { promptAddCloudRule() }
+        nav(
+            R.drawable.icon_menu,
+            getString(R.string.btn_danmaku_cloud_refresh),
+            getString(R.string.desc_danmaku_cloud_refresh)
+        ) { reloadCloudRules() }
+
+        val rules = cloudRules
+        if (rules == null) {
+            // 首屏：先显示"加载中"，同时起一次拉取；拉回来会 rebuild 成本页
+            if (!cloudLoading) reloadCloudRules()
+            title(getString(R.string.text_danmaku_cloud_loading))
+            return
+        }
+        if (cloudLoading) note(getString(R.string.text_danmaku_cloud_loading))
+        val error = cloudError
+        if (error != null) note(error)
+        if (rules.isEmpty()) {
+            title(getString(R.string.text_danmaku_cloud_empty))
+            return
+        }
+        appendCloudRuleRows(rules)
+    }
+
+    /** 按类型分三节列出规则，每行点一下删一条（与服务端类型顺序一致：关键词 / 正则 / 用户）。 */
+    private fun appendCloudRuleRows(rules: List<DanmakuFilterRule>) {
+        // 局部变量别叫 sections：本类有个同名字段（行列表），撞上只会让人读错
+        val groups = listOf(
+            DanmakuFilterRuleType.KEYWORD to getString(R.string.btn_danmaku_cloud_add_keyword),
+            DanmakuFilterRuleType.REGEX to getString(R.string.btn_danmaku_cloud_add_regex),
+            DanmakuFilterRuleType.UID to getString(R.string.btn_danmaku_cloud_add_uid)
+        )
+        for ((type, label) in groups) {
+            val group = rules.filter { it.type == type }
+            if (group.isEmpty()) continue
+            title(getString(R.string.text_danmaku_cloud_section, label, group.size))
+            for (rule in group) {
+                nav(R.drawable.icon_search, rule.filter, getString(R.string.desc_danmaku_cloud_rule_delete)) {
+                    TerminalDialog.confirm(
+                        this,
+                        title = getString(R.string.title_danmaku_cloud_delete),
+                        message = rule.filter
+                    ) { deleteCloudRule(rule) }.show()
+                }
+            }
+        }
+    }
+
+    /** 从账号重新拉一轮规则；失败时退回本地缓存并保留错误提示（不把已有列表清空）。 */
+    private fun reloadCloudRules() {
+        if (cloudLoading) return
+        cloudLoading = true
+        cloudError = null
+        // 先把"加载中"画出来：这一步 rebuild 不会再次触发拉取（cloudLoading 已为 true）
+        rebuild(GROUP_DANMAKU_CLOUD)
+        val failedTip = getString(R.string.msg_danmaku_cloud_fetch_failed)
+        CenterThreadPool.run {
+            var fetched: List<DanmakuFilterRule>? = null
+            var error: String? = null
+            try {
+                val response = DanmakuFilterApi.fetch()
+                if (response.isSuccess) fetched = response.rules
+                else error = response.message.ifBlank { failedTip }
+            } catch (e: Exception) {
+                error = e.message ?: failedTip
+                Logu.w("云屏蔽", "拉取规则失败：" + e.message)
+            }
+            runOnUiThread {
+                cloudLoading = false
+                val list = fetched
+                if (list != null) {
+                    cloudRules = list
+                    DanmakuCloudFilterPolicy.cache(list)
+                } else {
+                    cloudError = error
+                    // 断网 / 未登录时也要有东西看：本地缓存就是"上次拉到的规则"，
+                    // 过滤用的也是它，所以这里不清空、只补一句"这是缓存"。
+                    if (cloudRules == null) {
+                        cloudRules = DanmakuCloudFilterPolicy.cachedRules()
+                        cloudError = getString(R.string.text_danmaku_cloud_offline)
+                    }
+                }
+                if (!isDestroyed) rebuild(GROUP_DANMAKU_CLOUD)
+            }
+        }
+    }
+
+    /** 三选一后弹输入框；UID 走数字键盘并要求能转成合法 hash（服务端只认 CRC32 十六进制）。 */
+    private fun promptAddCloudRule() {
+        val items = listOf(
+            getString(R.string.btn_danmaku_cloud_add_keyword),
+            getString(R.string.btn_danmaku_cloud_add_regex),
+            getString(R.string.btn_danmaku_cloud_add_uid)
+        )
+        TerminalDialog.menu(this, title = getString(R.string.title_danmaku_cloud_add), items = items) { index ->
+            when (index) {
+                0 -> TerminalDialog.input(
+                    this,
+                    title = getString(R.string.btn_danmaku_cloud_add_keyword),
+                    hint = getString(R.string.hint_danmaku_cloud_keyword)
+                ) { text -> submitCloudRule(DanmakuFilterRuleType.KEYWORD, text) }.show()
+
+                1 -> TerminalDialog.input(
+                    this,
+                    title = getString(R.string.btn_danmaku_cloud_add_regex),
+                    hint = getString(R.string.hint_danmaku_cloud_regex),
+                    maxLength = DanmakuCloudFilterPolicy.MAX_REGEX_LENGTH
+                ) { text -> submitCloudRule(DanmakuFilterRuleType.REGEX, text) }.show()
+
+                else -> TerminalDialog.input(
+                    this,
+                    title = getString(R.string.btn_danmaku_cloud_add_uid),
+                    hint = getString(R.string.hint_danmaku_cloud_uid),
+                    digitsOnly = true,
+                    maxLength = 20,
+                    validate = { raw ->
+                        if (DanmakuCloudFilterPolicy.uidToFilter(raw) == null) {
+                            getString(R.string.msg_danmaku_cloud_uid_invalid)
+                        } else {
+                            null
+                        }
+                    }
+                ) { text -> submitCloudRule(DanmakuFilterRuleType.UID, text) }.show()
+            }
+        }.show()
+    }
+
+    /** 提交一条新规则；成功后重新拉一次列表（新增接口不回 id，服务端列表才是权威）。 */
+    private fun submitCloudRule(type: Int, raw: String) {
+        val filter = if (type == DanmakuFilterRuleType.UID) {
+            // 服务端存的是 mid 的 CRC32 十六进制，不是 mid 本身（PiliPlus 同样先转再提交）
+            DanmakuCloudFilterPolicy.uidToFilter(raw) ?: return
+        } else {
+            raw
+        }
+        CenterThreadPool.run {
+            var error: String? = null
+            var latest: List<DanmakuFilterRule>? = null
+            try {
+                val response = DanmakuFilterApi.add(type, filter)
+                if (response.isSuccess) {
+                    val refreshed = DanmakuFilterApi.fetch()
+                    if (refreshed.isSuccess) latest = refreshed.rules
+                    else error = refreshed.message.ifBlank { "code=" + refreshed.code }
+                } else {
+                    error = response.message.ifBlank { "code=" + response.code }
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "code=-1"
+                Logu.w("云屏蔽", "新增规则失败：" + e.message)
+            }
+            val failure = error
+            val updated = latest
+            runOnUiThread {
+                if (failure != null) {
+                    MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_add_failed, failure))
+                    return@runOnUiThread
+                }
+                if (updated != null) {
+                    cloudRules = updated
+                    DanmakuCloudFilterPolicy.cache(updated)
+                }
+                MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_added))
+                if (!isDestroyed) rebuild(GROUP_DANMAKU_CLOUD)
+            }
+        }
+    }
+
+    /** 删一条规则：服务端成功才动本地列表，避免"界面删了、下次进来又回来"。 */
+    private fun deleteCloudRule(rule: DanmakuFilterRule) {
+        CenterThreadPool.run {
+            var error: String? = null
+            try {
+                val response = DanmakuFilterApi.delete(rule.id)
+                if (!response.isSuccess) error = response.message.ifBlank { "code=" + response.code }
+            } catch (e: Exception) {
+                error = e.message ?: "code=-1"
+                Logu.w("云屏蔽", "删除规则失败：" + e.message)
+            }
+            val failure = error
+            runOnUiThread {
+                if (failure != null) {
+                    MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_delete_failed, failure))
+                    return@runOnUiThread
+                }
+                val remain = (cloudRules ?: emptyList()).filter { it.id != rule.id }
+                cloudRules = remain
+                DanmakuCloudFilterPolicy.cache(remain)
+                MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_deleted))
+                if (!isDestroyed) rebuild(GROUP_DANMAKU_CLOUD)
             }
         }
     }
