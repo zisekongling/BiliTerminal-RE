@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 观看报告页按「报告」体例重做（用户要求，L0 已验）**：
+  - **来路**：用户原话「重新设计观看报告页面，按你自己的数据统计和页面设计的方式来」。
+  - **旧版的问题**：内容是「两页并列」（时长页 / 时段页），时长页还是一列 12sp 纯文字行——「看了多久」和「什么时候看」得靠翻页自己拼；指标只有时长 / 条数 / 完播 / UP Top / 画像，没有环比、没有高峰时段、也没有「最久的一条」这类能直接读出来的结论。
+  - **改法（数据层）**：`util/watch/WatchReport.kt` 的 `Summary` 新增一批**同一趟循环算完**的量——`previousSeconds/previousCount`（紧邻的上一档，做环比）、`activeDays`、`hourly`（固定 24 格钟点分布，跨天可比）、`peakHour/peakHourSeconds`、`longest`、`recent`（按 `identity` 去重取最新 5 条）、`streakDays`（跨区间、上限 30 天）、`finishPercent` + `finishedJudgedCount`、`watchedToday`；新增纯函数 `percentOf(part, whole)`（分母 <= 0 返回 0，不让页面各写一遍除法）。`finishPercent` 的分子**不是** `finishedCount`——后者还含「接口说看完了但没有总时长」的记录，拿它当分子会算出 >100%。
+  - **改法（页面）**：`activity/user/WatchReportActivity.kt` + `activity/watch_report.xml` 整份重排成「一页报告」：头条（大数字时长 + 环比 + 条数 / 条均 / 活跃）→ 观看节奏（24 / 7 / 30 根柱条 + 高峰说明 + 逐格明细入口）→ 四个指标块（高峰 / 完播 / 秒退 / 连续）+「看得最久」+ 番剧/投稿构成条 → UP Top（带占比条）→ 最近在看（5 条）→ 推荐画像（标「长期」）。柱图在代码里按数据建（`renderBars`：竖 `LinearLayout` weight 均分 + 按比例算高的 `View`），高度常量与布局里 `watch_rhythm_bars` 的 52dp 对齐；空格子留 1.5dp 小墩子当基线，高峰柱用不透明主色。
+  - **改法（明细页与共用件）**：`WatchTimeActivity` 保留为「逐格明细」（柱图读形状、列表读数字），入口文案改「逐格明细 →」；`formatDuration` / `bucketLabel` 从两个子类收进 `WatchReportBaseActivity`，避免两页口径走散。文案 `values/watch_report_strings.xml` 重写：删掉 6 条不再用的键（`quality_*`、`source_text`、`up_row`、`count_label`、`duration_label`），新增 30 余条。
+  - **不改的地方**：数据来源与合并口径（本机会话日志 + 历史补档、本地优先、按 (身份, 天) 去重）、三档区间与存档键 `watch_report_range`、`MySpaceMenu` / `MySpaceConfig` 入口、清单声明、X 式重排画像的读写，全部一行未动；`WatchTimeActivity` 的行列表逻辑也未改，只删了重复的文案函数。
+  - **单测**：`WatchReportTest` 新增 12 例（`percentOf` 除零与夹取、上一档窗口边界、活跃天数去重、钟点分布与高峰、无记录时高峰 -1、最久一条的并列取近、最近在看去重/排序/条数上限、连续天数含今天与断档、完播率只算可判定、无可判定时 -1）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 41s**：**425 套件 / 4510 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §CA 的「补充验法 3（报告页重做，26.12.12）」——头条/环比是否自洽、柱图与高峰是否对得上、四个指标块与「看得最久」是否与历史记录一致、方屏 / 圆屏挤不挤、滚到底能否看到口径说明。
+
 - **26.12.12 消息页加「关注了我」入口 + 回关（用户要求，L0 已验）**：
   - **来路**：用户原话「给消息页面加上『关注了我』的入口，可以查看谁关注了我，并且可以回关」。
   - **接口**（都以 bilibili-API 公开快照 `docs/user/relation.md` 为准）：`GET x/relation/followers`（粉丝明细，§查询用户粉丝明细（新）；`attribute` 0 未关注 / 2 已关注 / 6 互关 / 128 已拉黑）与 `POST x/relation/modify`（§操作用户关系：`act=1` 关注、`re_src=107` = H5 粉丝列表）。

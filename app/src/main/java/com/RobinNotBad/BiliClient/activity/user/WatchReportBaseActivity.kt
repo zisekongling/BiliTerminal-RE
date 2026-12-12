@@ -14,6 +14,9 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.watch.WatchRecord
 import com.RobinNotBad.BiliClient.util.watch.WatchReport
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -152,6 +155,41 @@ abstract class WatchReportBaseActivity : BaseActivity() {
         }
         statusView?.visibility = View.GONE
         render(computed)
+    }
+
+    /**
+     * 时长文案：按秒 / 分 / 小时挑一档。
+     *
+     * 两页原本各抄了一份，26.12.12 重做报告页时收到基类，避免两处口径走散
+     * （比如一页显示「5 小时 12 分」、另一页显示「5.2 小时」）。
+     */
+    protected fun formatDuration(seconds: Long): String {
+        val parts = WatchReport.splitDuration(seconds)
+        return when {
+            parts.hours > 0L -> getString(R.string.watch_report_duration_hours, parts.hours, parts.minutes)
+            parts.minutes > 0L -> getString(R.string.watch_report_duration_minutes, parts.minutes)
+            else -> getString(R.string.watch_report_duration_seconds, parts.seconds)
+        }
+    }
+
+    /**
+     * 一格左边的标签：24 小时档写钟点（如「14 时」），天档写日期（如「12-05」）。
+     *
+     * 同样收到基类：节奏图的高峰说明与时段页的逐行明细必须是同一套标签。
+     */
+    protected fun bucketLabel(range: WatchReport.Range, index: Int, nowMs: Long): String {
+        if (range == WatchReport.Range.LAST_24_HOURS) {
+            val atMs = nowMs - (range.bucketCount - 1L - index) * range.bucketHours * 3_600_000L
+            val cal = java.util.Calendar.getInstance()
+            cal.timeInMillis = atMs
+            return getString(R.string.watch_bucket_hour_label, cal.get(java.util.Calendar.HOUR_OF_DAY))
+        }
+        // 天档：从今天往前数
+        val daysAgo = range.bucketCount - 1 - index
+        val fmt = SimpleDateFormat("MM-dd", Locale.getDefault())
+        fmt.timeZone = TimeZone.getDefault()
+        return if (daysAgo == 0) getString(R.string.watch_bucket_today)
+        else fmt.format(Date(nowMs - daysAgo * 86_400_000L))
     }
 
     /** 显示状态文字；retry = true 时点它重新统计一次。 */

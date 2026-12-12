@@ -382,4 +382,154 @@ class WatchReportTest {
         assertTrue(summarize(records, WatchReport.Range.LAST_24_HOURS).isEmpty)
         assertFalse(summarize(records, WatchReport.Range.LAST_7_DAYS).isEmpty)
     }
+
+    // ==================== 26.12.12 报告页重做时新增的指标 ====================
+
+    @Test
+    fun percentOf_guardsZeroAndClamps() {
+        assertEquals(50, WatchReport.percentOf(50L, 100L))
+        assertEquals(33, WatchReport.percentOf(1L, 3L))
+        assertEquals(100, WatchReport.percentOf(300L, 200L))
+        // 分母为 0 时不能除零、也不能凭空算出 100%
+        assertEquals(0, WatchReport.percentOf(0L, 0L))
+        assertEquals(0, WatchReport.percentOf(5L, 0L))
+        assertEquals(0, WatchReport.percentOf(-5L, 100L))
+    }
+
+    @Test
+    fun summarize_previousWindowIsTheAdjacentOne() {
+        val records = listOf(
+            rec(0L, seconds = 100L),                 // 当前档
+            rec(-7L, hour = 12, seconds = 200L),     // 正好 7 天前：窗口边界含在当前档
+            rec(-8L, hour = 12, seconds = 400L),     // 上一档
+            rec(-14L, hour = 12, seconds = 800L),    // 上一档的另一端（边界含）
+            rec(-14L, hour = 11, seconds = 1600L)    // 上一档之外，两边都不算
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(1200L, summary.previousSeconds)
+        assertEquals(2, summary.previousCount)
+        assertEquals(300L, summary.seconds)
+    }
+
+    @Test
+    fun summarize_previousWindowMayBeEmpty() {
+        val summary = summarize(listOf(rec(0L, seconds = 100L)), WatchReport.Range.LAST_7_DAYS)
+        assertEquals(0L, summary.previousSeconds)
+        assertEquals(0, summary.previousCount)
+    }
+
+    @Test
+    fun summarize_activeDaysCountsDistinctLocalDays() {
+        val records = listOf(
+            rec(0L, hour = 9, seconds = 10L),
+            rec(0L, hour = 20, seconds = 10L),  // 同一天两条只算一天
+            rec(-1L, seconds = 10L),
+            rec(-3L, seconds = 10L),
+            rec(-10L, seconds = 10L)            // 7 天档之外
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(3, summary.activeDays)
+        assertEquals(4, summary.total)
+        // 条均：40 秒 / 4 条
+        assertEquals(10L, summary.averageSeconds)
+    }
+
+    @Test
+    fun summarize_hourlyDistributionIgnoresDateAndFindsPeak() {
+        val records = listOf(
+            rec(0L, hour = 21, seconds = 100L),
+            rec(-1L, hour = 21, seconds = 200L),
+            rec(0L, hour = 9, seconds = 50L)
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(24, summary.hourly.size)
+        assertEquals(2, summary.hourly[21].count)
+        assertEquals(300L, summary.hourly[21].seconds)
+        assertEquals(1, summary.hourly[9].count)
+        assertTrue(summary.hourly[3].isEmpty)
+        assertEquals(21, summary.peakHour)
+        assertEquals(300L, summary.peakHourSeconds)
+        assertEquals(2, summary.activeHours)
+    }
+
+    @Test
+    fun summarize_peakHourIsMinusOneWhenNothingWatched() {
+        val summary = summarize(emptyList(), WatchReport.Range.LAST_24_HOURS)
+        assertEquals(-1, summary.peakHour)
+        assertEquals(0L, summary.peakHourSeconds)
+        assertEquals(0, summary.activeHours)
+    }
+
+    @Test
+    fun summarize_longestPicksBySecondsThenByRecency() {
+        val records = listOf(
+            rec(0L, hour = 10, seconds = 100L, title = "短的"),
+            rec(0L, hour = 11, seconds = 300L, title = "今天最久"),
+            rec(-1L, seconds = 300L, title = "昨天同样久"),  // 秒数并列时取更近的
+            rec(0L, hour = 12, seconds = 0L, title = "刚点开没看") // 0 秒不参与
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals("今天最久", summary.longest?.title)
+    }
+
+    @Test
+    fun summarize_recentDedupesByVideoAndSortsNewestFirst() {
+        val records = listOf(
+            rec(-1L, hour = 9, seconds = 60L, title = "同一视频（昨天）", bvid = "BV1"),
+            rec(0L, hour = 13, seconds = 60L, title = "同一视频（今天）", bvid = "BV1"),
+            rec(0L, hour = 11, seconds = 60L, title = "另一个视频", bvid = "BV2"),
+            rec(0L, hour = 12, seconds = 60L, title = "") // 没标题，进不了「最近在看」
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(listOf("同一视频（今天）", "另一个视频"), summary.recent.map { it.title })
+    }
+
+    @Test
+    fun summarize_recentRespectsLimit() {
+        val records = (0..6).map { rec(0L, hour = 10 + it, seconds = 60L, title = "v$it", bvid = "BV$it") }
+        val summary = WatchReport.summarize(records, base, 0L, WatchReport.Range.LAST_7_DAYS, recentLimit = 3)
+        assertEquals(3, summary.recent.size)
+        assertEquals("v6", summary.recent.first().title)
+    }
+
+    @Test
+    fun summarize_streakCountsBackFromToday() {
+        val threeDays = summarize(
+            listOf(rec(0L), rec(-1L), rec(-2L), rec(-4L)),
+            WatchReport.Range.LAST_30_DAYS
+        )
+        assertEquals(3, threeDays.streakDays)
+
+        // 今天还没看：从昨天往前数，连续记录仍然成立
+        val upToYesterday = summarize(
+            listOf(rec(-1L), rec(-2L)),
+            WatchReport.Range.LAST_30_DAYS
+        )
+        assertEquals(2, upToYesterday.streakDays)
+
+        // 昨天没看：连续断在今天，不再往前数
+        assertEquals(1, summarize(listOf(rec(0L), rec(-2L)), WatchReport.Range.LAST_30_DAYS).streakDays)
+        assertEquals(0, summarize(emptyList(), WatchReport.Range.LAST_30_DAYS).streakDays)
+    }
+
+    @Test
+    fun summarize_finishPercentOnlyCountsJudgedRecords() {
+        val records = listOf(
+            rec(0L, seconds = 100L, duration = 100L),               // 看完（可判定）
+            rec(0L, seconds = 5L, duration = 120L),                 // 秒退（可判定）
+            rec(0L, seconds = 0L, duration = 0L, finished = true)    // 看完但没有总时长
+        )
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        // 3 条都算「看完」的两条里，只有 1 条进得了可判定分母 → 50%
+        assertEquals(2, summary.finishedCount)
+        assertEquals(2, summary.judgedCount)
+        assertEquals(50, summary.finishPercent)
+        assertEquals(1, summary.quitCount)
+    }
+
+    @Test
+    fun summarize_finishPercentIsMinusOneWhenNothingJudged() {
+        val summary = summarize(listOf(rec(0L, seconds = 30L, duration = 0L)), WatchReport.Range.LAST_7_DAYS)
+        assertEquals(-1, summary.finishPercent)
+    }
 }
