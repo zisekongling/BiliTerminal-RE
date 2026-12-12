@@ -125,6 +125,19 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 
 结论：**DASH 不构成换 so 的理由**，换成 4.4.8 的 `dash` demuxer 在本项目也没有调用入口。
 
+### 4.4.1 实测补充（2026-12-12）：就算自己造 MPD 也不行
+
+「fork 有 `dash` demuxer，那我们自己把 JSON 拼成 MPD 不就行了」——这条路我实测走不通，证据如下：
+
+- **B 站的 DASH 不是分片清单，是「单文件 + sidx」形态。** 一条真实 `playurl`（未登录，`fnval=4048`，`qn=32`）返回 6 条视频轨 + 3 条音频轨，每轨为 `SegmentBase`：`Initialization` 形如 `0-1085`、`indexRange` 形如 `1086-1633`，**没有 `SegmentTemplate` / `SegmentList`**，也没有 `.mpd`。
+- **FFmpeg 的 `dash` demuxer 根本不认 `SegmentBase`。** 我在 ffmpeg 官方仓库逐版核对 `libavformat/dashdec.c`：`n4.0` / `n4.4` / `n5.1` / `n6.0` / `n7.1` / `master` 全文都没有 `SegmentBase`、`indexRange` 的实现（grep 无匹配）。fork 用的 4.4.8 属同一份上游代码。
+- **行为实测（桌面 ffmpeg 7.1）**：把两条真实 URL 写成最小 MPD，demuxer 打开了，但日志是 `DASH request for url 'v.m4s', offset 0` —— 它把整个 `BaseURL` 当**一个分段**丢给 mov demuxer，sidx 索引被忽略。也就是说它并不是「按 MPD 分片拉流」，只是「整文件顺序读 + 内层 mov 解析」。
+- **签名 URL 还会被改坏。** B 站现在的播放直链带 `upsig` / `uparams` 签名（CDN 响应头 `X-Upsig-Version: 20261118`），`dashdec` 拼 URL 时会吃掉 `?` 里那个空值参数后的 `&`：实测 `?e=ig8euxM=&deadline=...` 被拼成 `?e=ig8euxM=deadline=...`，签名一坏就是 403（复现时 CDN 确实返回 403）。相对路径的 BaseURL 也会被错误地拼到带 query 的父 URL 后面。
+- **我们自己的产物里连 `dash` 都没有。** 三个 ABI 的 `libijkffmpeg.so` 里只有 `webm_dash_manifest`（`grep -a` 复核），`dash` demuxer 未编入；也就是说「MPD 路线」现在连入口都没有，而 fork 补上的 `dash` 恰好就是上面这份「不认 SegmentBase、还会改坏签名 URL」的实现。
+- **顺带记两条会影响任何内核方案的事实**：`mcdn` 那一类 CDN（`*.edge.mountaintoys.cn`）要求带 `buvid3` / `buvid4` cookie 才给 206，`upos-*.bilivideo.com` 只要 `Referer: https://www.bilibili.com/`；这些 header 必须由播放器**逐请求**带上，而 `dashdec` 拉子分段时用的是另一套连接参数。纯视频轨用 `ffmpeg -i <baseUrl>` 直接播是通的（mov demuxer + HTTP range seek），这也说明单轨没问题，问题全在「两轨合成一个时钟」。
+
+结论强化：**DASH 不但不是换 so 的理由，换成 fork 也解决不了它。** 要让内核吃两条流只有两条路：应用层合流（26.10.30 试过、已退回），或者自己写 C 层的 demuxer / data source（那就不是「换 so」而是「改内核」，工作量与风险都是另一个量级）。
+
 ## 5. 代价与风险
 
 ### 5.1 必须自己编，且是本项目历史上最贵的一次自建
@@ -172,7 +185,7 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 | 音频缓冲可配 | 无旋钮 | 可配 | 有 |
 | ijk 上游修复 | 仅到 0.8.8 那代 | 上游 master（behind 0） | 不换 fork 也能拿 |
 | 纯视频倍速 | 无（已退回） | **仍无** | 无变化 |
-| DASH 播放 | 应用层合流（Exo 已退回），不走内核 demuxer | 多了 `dash` demuxer，但无调用入口 | 无实际变化 |
+| DASH 播放 | 应用层合流（Exo 已退回），不走内核 demuxer | 多了 `dash` demuxer，但无调用入口，且该 demuxer 不认 B 站的 `SegmentBase` 形态（§4.4.1） | 无实际变化，也不能靠它解决 |
 | 本地 WebM/VP9/VP6/FLV1 | 可解（上游带这些解码器） | **解码器被去掉** | 变差 |
 | arm64 最低 API | 19（NDK r21 产物） | **21** | 口径后退 |
 | 包体积 | 18.33 MB | 未知，历史同类自建 +31% | 主要风险 |
@@ -216,6 +229,10 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 - `ff_ffplay.c` 的 `compute_target_delay()` 无倍速缩放
 - `IjkMediaPlayer.java` 两份差异与 31 个 native 声明一致（md5：fork `bad66927921d5895e12e712e8fa42449` / 本仓 `253d0ec2c53d91ee631a8cb909a81c15`）
 - 本仓库 so 体积、FFmpeg 版本字符串、arm64 `p_align = 0x1000`
+- `dashdec.c` 各版本无 `SegmentBase` 实现：`raw.githubusercontent.com/FFmpeg/FFmpeg/{n4.0,n4.4,n5.1,n6.0,n7.1,master}/libavformat/dashdec.c`（本地 grep 复核）
+- 最小 MPD 试播与 URL 拼接行为：桌面 ffmpeg 7.1 实跑，日志 `DASH request for url '...', offset 0`
+- 一条真实 `playurl` 的轨道形态（6 视频 + 3 音频、`SegmentBase` 区间）、CDN 的 cookie / Referer 要求、`X-Upsig-Version: 20261118`
+- 三个 ABI 的 `libijkffmpeg.so` 只含 `webm_dash_manifest`、不含 `dash`：`grep -a` 复核
 
 **未验证**
 
