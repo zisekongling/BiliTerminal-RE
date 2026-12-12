@@ -70,12 +70,16 @@ class ShortVideoArcProgressView @JvmOverloads constructor(
     fun setProgress(value: Int, max: Int) {
         // 拖动中不被播放回调拉回：松手前画面以手指为准（与 SeekBar 的 isPressed 判据同义）。
         if (dragging) return
-        fraction = if (max <= 0) 0f else (value.toFloat() / max).coerceIn(0f, 1f)
+        val next = if (max <= 0) 0f else (value.toFloat() / max).coerceIn(0f, 1f)
+        if (next == fraction) return
+        fraction = next
         invalidate()
     }
 
     /** 沉浸态：细弧（1.5dp、75% 不透明度），并强制结束拖动。 */
     fun setIdle(isIdle: Boolean) {
+        // 即使已在沉浸态，仍要保留原来结束拖动的处理。
+        if (idle == isIdle && !(isIdle && dragging)) return
         idle = isIdle
         if (isIdle) dragging = false
         invalidate()

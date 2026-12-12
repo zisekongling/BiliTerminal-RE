@@ -65,7 +65,7 @@ class ShortVideoNewUi(
     private val root: View,
     private val activity: ShortVideoPlayerActivity,
     private val host: Host
-) {
+) : View.OnAttachStateChangeListener {
     interface Host {
         fun isPlaying(): Boolean
         fun pause()
@@ -102,6 +102,7 @@ class ShortVideoNewUi(
     private val moreButton = root.findViewById<View>(R.id.shortNewMore)
     private val actionBar = root.findViewById<View>(R.id.shortNewRight)
     private val authorRow = root.findViewById<View>(R.id.shortNewAuthorRow)
+    private val authorAvatar = root.findViewById<ImageView>(R.id.shortNewAvatar)
     private val playCenter = root.findViewById<View>(R.id.playIcon)
     private val panel = root.findViewById<View>(R.id.shortNewPanel)
     private val moreLayer = root.findViewById<View>(R.id.shortNewMoreLayer)
@@ -156,11 +157,22 @@ class ShortVideoNewUi(
 
     private val tick = object : Runnable {
         override fun run() {
-            clock.text = clockFormat.format(Date())
-            state.hideForIdle(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            if (state.shouldUpdateClock(now)) clock.text = clockFormat.format(Date(now))
+            state.hideForIdle(now)
             renderControls()
             handler.postDelayed(this, 500L)
         }
+    }
+
+    // 翻页后仍可能留在 RecyclerView 的缓存里。只停本地刷新，不干预业务回调。
+    override fun onViewAttachedToWindow(v: View) {
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
+
+    override fun onViewDetachedFromWindow(v: View) {
+        handler.removeCallbacks(tick)
     }
 
     // 持有引用以便 release 时摘掉：holder 复用会重建实例，旧实例不该再响应共享 root 的布局
@@ -186,9 +198,8 @@ class ShortVideoNewUi(
         moreClose.setOnClickListener { hideMore() }
         descriptionCell.setOnClickListener { showDescription() }
         commentsCell.setOnClickListener { showComments() }
-        root.findViewById<View>(R.id.shortNewAuthorRow).setOnClickListener { showAuthor() }
-        root.findViewById<View>(R.id.shortNewAvatar).setOnClickListener { showAuthor() }
-        scrim.setOnClickListener { closePanel() }
+        authorRow.setOnClickListener { showAuthor() }
+        authorAvatar.setOnClickListener { showAuthor() }
         favourite.setOnClickListener { toggleFavourite() }
         favourite.setOnLongClickListener { chooseFolder(); true }
         // 面板外的空白也要能关闭
@@ -233,7 +244,8 @@ class ShortVideoNewUi(
             group.addView(arcProgress, index, FrameLayout.LayoutParams(-1, -1))
             group.addView(idleLine, index, FrameLayout.LayoutParams(0, 0))
         }
-        handler.post(tick)
+        root.addOnAttachStateChangeListener(this)
+        if (root.isAttachedToWindow) onViewAttachedToWindow(root)
     }
 
     /**
@@ -269,7 +281,7 @@ class ShortVideoNewUi(
         arcProgress.setProgress(0, 0)
         idleFill.scaleX = 0f
         if (item.authorFace.isNotEmpty() && GlideUtil.canLoad(root)) {
-            GlideUtil.requestRound(root.findViewById(R.id.shortNewAvatar), item.authorFace, R.mipmap.placeholder)
+            GlideUtil.requestRound(authorAvatar, item.authorFace, R.mipmap.placeholder)
         }
         renderFavourite()
         closePanel(resume = false)
@@ -554,11 +566,11 @@ class ShortVideoNewUi(
     }
 
     private fun applyAvatar(size: Float) {
-        (root.findViewById<View>(R.id.shortNewAvatar).layoutParams as? LinearLayout.LayoutParams)?.let {
+        (authorAvatar.layoutParams as? LinearLayout.LayoutParams)?.let {
             val s = dp(size)
             it.width = s
             it.height = s
-            root.findViewById<View>(R.id.shortNewAvatar).layoutParams = it
+            authorAvatar.layoutParams = it
         }
     }
 
@@ -573,7 +585,7 @@ class ShortVideoNewUi(
         val current = item ?: return
         val m = metrics
         val row = authorRow as? LinearLayout ?: return
-        val avatarView = root.findViewById<ImageView>(R.id.shortNewAvatar)
+        val avatarView = authorAvatar
         if (host.isAuthorMode()) {
             author.text = root.context.getString(R.string.text_sv_author_chip, current.authorName)
             author.typeface = Typeface.DEFAULT_BOLD
@@ -1573,8 +1585,22 @@ class ShortVideoNewUi(
 
     fun release() {
         generation++
+        item = null
+        root.removeOnAttachStateChangeListener(this)
         handler.removeCallbacksAndMessages(null)
         root.removeOnLayoutChangeListener(layoutListener)
+        // 共享布局会留在回收池。解除旧控制器的引用，并归还动态创建的面板内容。
+        progress.setOnSeekBarChangeListener(null)
+        favourite.setOnLongClickListener(null)
+        for (view in arrayOf(backButton, moreButton, moreDim, moreClose, descriptionCell,
+            commentsCell, authorRow, authorClose, authorAvatar,
+            favourite, scrim)) {
+            view.setOnClickListener(null)
+        }
+        scrim.visibility = View.GONE
+        moreLayer.visibility = View.GONE
+        panelContent.removeAllViews()
+        moreGrid.removeAllViews()
         // 画面层子 View 是本实例插进去的：holder 复用重建新实例前先摘掉，避免叠两层弧/细线
         (arcProgress.parent as? ViewGroup)?.removeView(arcProgress)
         (idleLine.parent as? ViewGroup)?.removeView(idleLine)

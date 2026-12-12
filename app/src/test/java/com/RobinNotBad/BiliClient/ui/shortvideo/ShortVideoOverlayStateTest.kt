@@ -7,6 +7,16 @@ import org.junit.Test
 
 class ShortVideoOverlayStateTest {
     @Test
+    fun 半秒检查一次只在分钟变化时写时钟() {
+        val state = ShortVideoOverlayState()
+        assertEquals(1, (0L until 60_000L step 500L).count { state.shouldUpdateClock(it) })
+        assertTrue(state.shouldUpdateClock(60_000))
+        assertFalse(state.shouldUpdateClock(60_500))
+        assertTrue(state.shouldUpdateClock(30_000))
+        assertTrue(state.shouldUpdateClock(300_000))
+    }
+
+    @Test
     fun singleTapTogglesControlsButPanelOwnsTheScreen() {
         val state = ShortVideoOverlayState()
         state.onPlayingChanged(true, 100)

@@ -2,6 +2,16 @@ package com.RobinNotBad.BiliClient.ui.shortvideo
 
 /** 新版短视频覆盖层与面板的纯状态；把时间推进留在 JVM 中验证。 */
 class ShortVideoOverlayState {
+    private var displayedMinute = Long.MIN_VALUE
+
+    /** 时钟只显示到分钟。系统校时回拨也要刷新，同一分钟内复用现有文字。 */
+    fun shouldUpdateClock(now: Long): Boolean {
+        val minute = now / 60_000L
+        if (minute == displayedMinute) return false
+        displayedMinute = minute
+        return true
+    }
+
     var controlsVisible = true
         private set
     var panelVisible = false
