@@ -80,6 +80,17 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 - **不是 ExoPlayer / Media3 替代方案**，也不解决 DASH 双流的应用层问题。
 - **不提供预编译 so**，拿不到「下载即用」。
 
+### 3.3 FFmpeg 配置差异（实测 diff `config/module-lite.sh`）
+
+| 配置项 | 上游 bilibili/ijkplayer | AktuelleKamera fork |
+| --- | --- | --- |
+| `--enable-demuxer=dash`（MPEG-DASH / MPD） | 无 | **有** |
+| `--enable-demuxer=webm_dash_manifest`（WebM DASH） | 有 | 去掉（被 `dash` 顶掉） |
+| `--enable-demuxer=live_flv` | 有 | 去掉（并入 `flv`，注释称 IJK prefers the HTTP FLV feed for live rooms） |
+| `--enable-decoder=flv` / `vp6f` / `vp8` / `vp9` | 有 | 去掉 |
+
+一句话：fork 用「**dash**」替掉了「**webm_dash_manifest + live_flv + VP8/VP9/FLV1 解码器**」。这是真实的开关差异（不是 README 话术），但方向对本项目不利：换来的 `dash` 我们用不上（见 §4.4），去掉的 WebM/VP9/VP6 本地播放能力是真损失。
+
 ## 4. 能带来什么好处
 
 ### 4.1 确定能拿到的
@@ -102,6 +113,17 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 - **mips / mips64 / riscv64 / x86_64**：我们只出三个 ABI。
 - **共享 surface 弹幕叠加（`2e69f375`）**：我们的弹幕是 DanmakuFlameMaster 独立 View 叠在 SurfaceView 上，不用 ijk 内建渲染器；要吃到这条得连 Java 层一起换（见 §5.4）。
 - **WolfSSL 内嵌 B 站 CA（`0ed5e6a4`）**：我们的 HTTP/TLS 在应用层，媒体流 URL 由应用层取好交给 ijk，ijk 的 TLS 只影响「直接把 https 媒体地址喂给内核」的场景，当前形态用不到。
+
+### 4.4 「他支持 DASH」这条对本项目不成立
+
+这是最容易被误读的一条，单独说明：
+
+- **我们的 DASH 链路里没有 MPD。** `api/PlayerApi.java` 用 `fnval=4048` 拿到的是 B 站 API 的 **JSON**，由 `model/DashData.java` 解析出 `video[]` / `audio[]` / `dolby` / `flac` 各轨的 `baseUrl`。喂给内核的是若干条**独立的 fMP4/mp4 地址**，走 mov demuxer。
+- **26.10.30-31 的做法是应用层合流。** DASH 双流用 ExoPlayer 的 `MergingMediaSource` 合成一个时钟（`player/UnifiedDashPlayer.java`，已随退回删除）；IJK 只负责本地视频、直播 HLS、合一 MP4（见 `e65cab73` 的提交说明）。更早一版是「`IjkMediaPlayer` 播视频 + `android.media.MediaPlayer` 播音频」，两套时钟靠每 250ms 采样加偏差超阈值 `seekTo` 硬拉。
+- **所以从来没有人把 `.mpd` 交给 ijk。** FFmpeg 的 `dash` demuxer 只在「把 MPD 地址直接 `setDataSource`」时才会被选中，这个入口在本项目里不存在，也没有意义：B 站不返回 MPD 文件，只返回 JSON 里的分轨 URL。
+- **当时 DASH 播不了的根因也不在 demuxer。** 是音画不同步 / 音轨不加载 / 听视频模式用 `vn=1` 去解纯视频流报 `-10000` —— 应用层时钟与轨道选择问题。现在播放形态是 `fnval=1` 合一 MP4，DASH 整批退回，暂时根本不在路径上。
+
+结论：**DASH 不构成换 so 的理由**，换成 4.4.8 的 `dash` demuxer 在本项目也没有调用入口。
 
 ## 5. 代价与风险
 
@@ -150,6 +172,8 @@ NDK r21e 产物全部按 4 KB 页对齐。Android 15 起有设备按 16 KB 页�
 | 音频缓冲可配 | 无旋钮 | 可配 | 有 |
 | ijk 上游修复 | 仅到 0.8.8 那代 | 上游 master（behind 0） | 不换 fork 也能拿 |
 | 纯视频倍速 | 无（已退回） | **仍无** | 无变化 |
+| DASH 播放 | 应用层合流（Exo 已退回），不走内核 demuxer | 多了 `dash` demuxer，但无调用入口 | 无实际变化 |
+| 本地 WebM/VP9/VP6/FLV1 | 可解（上游带这些解码器） | **解码器被去掉** | 变差 |
 | arm64 最低 API | 19（NDK r21 产物） | **21** | 口径后退 |
 | 包体积 | 18.33 MB | 未知，历史同类自建 +31% | 主要风险 |
 | 获取方式 | 已提交在库 | 自己编 3 ABI | 成本高 |
