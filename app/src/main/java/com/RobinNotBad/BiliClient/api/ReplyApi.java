@@ -45,6 +45,14 @@ public class ReplyApi {
     public static final int REPLY_TYPE_ARTICLE = 12;
     public static final int REPLY_TYPE_DYNAMIC_CHILD = 11;
     public static final int REPLY_TYPE_DYNAMIC = 17;
+    /**
+     * 小黑屋封禁信息（封禁公示）的评论区类型：`oid` 用封禁公示 id。
+     *
+     * <p>出处：bilibili-API 公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行
+     * （`6 | 小黑屋封禁信息 | 封禁公示 id`）。小黑屋详情页的评论页签用它，
+     * 接口本身与全站评论区同一条（`x/v2/reply/wbi/main`）。
+     */
+    public static final int REPLY_TYPE_BLACKROOM = 6;
     public static final String TOP_TIP = "[置顶]";
 
     /**

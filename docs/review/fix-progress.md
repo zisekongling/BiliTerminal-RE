@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 小黑屋详情加评论页签：左右滑第 2 页是评论区（用户要求，L0 待填）**：
+  - **来路**：用户原话「加上查看评论功能」。先问清形态（详情页内左右滑 vs 底部按钮跳独立页），用户拍板：左右滑、评论与全站一致。
+  - **接口**：小黑屋评论区就是标准评论接口，`type=6`（公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行：`6 | 小黑屋封禁信息 | 封禁公示 id`），`oid` 用封禁公示 id。`api/ReplyApi.java` 加 `REPLY_TYPE_BLACKROOM = 6`。
+  - **改法**：`BlackroomDetailActivity` 从「ScrollView 单页」改成 `activity_simple_viewpager` + `ViewPagerFragmentAdapter` 两页；新增 `BlackroomDetailFragment` + `fragment_blackroom_detail.xml`（原布局内容拆出来）；第 2 页直接复用 `ReplyFragment.newInstance(id, 6, commentSum, -1, 0)`，点赞 / 回复 / 发评论 / 楼中楼全部沿用全站评论区。删掉不再使用的 `activity_blackroom_detail.xml`。
+  - **不改的地方**：列表页、`BlackroomApi`、`ReplyFragment` / `ReplyApi` 的既有逻辑一行未动（只加了一个类型常量）。
+  - **单测**：无新增（复用组件）；`ReplyFetchPolicy` 对未知 type 的兜底行为不变——小黑屋首屏空且 `commentSum > 0` 时会按 `[17, 12, 1]` 试一遍，属既有策略，不影响正确性。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 4s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（数据保留）。
+  - **未验证（L2，交人工）**：`l2-pending.md` §ET 的 ET7–ET9。
+
 - **26.12.12 主菜单加「小黑屋」（社区封禁公示）：列表 + 详情裁决正文（用户要求，L0 待填）**：
   - **来路**：用户原话「给主菜单加上小黑屋功能」。先问清歧义——B 站语境里「小黑屋」指**社区封禁公示**（`x/credit/blocked/*`），不是「我的 → 黑名单」；用户拍板：做社区小黑屋、默认启用并回填老用户、要详情页。
   - **改法**：
