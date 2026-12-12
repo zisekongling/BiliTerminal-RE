@@ -138,7 +138,7 @@ class PrivateUserCardFragment : Fragment() {
                 null
             }
             if (user == null) return@run
-            requireActivity().runOnUiThread {
+            activity?.runOnUiThread {
                 if (!isAdded || isDetached) return@runOnUiThread
                 if (user.name.isNotEmpty()) {
                     name = user.name
@@ -162,13 +162,19 @@ class PrivateUserCardFragment : Fragment() {
         }
     }
 
+    /** 置顶 / 免打扰请求在路上的闸：两个按钮各自连点都会发重复请求，改完本地状态还可能互相覆盖。 */
+    private var toggleBusy = false
+
     private fun toggleDnd() {
+        if (toggleBusy) return
+        toggleBusy = true
         val next = !isDnd
         val ownUid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
         CenterThreadPool.run {
             try {
                 val code = PrivateMsgApi.setMsgDnd(ownUid, uid, next)
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
+                    toggleBusy = false
                     if (!isAdded || isDetached) return@runOnUiThread
                     if (code == 0) {
                         isDnd = next
@@ -178,17 +184,23 @@ class PrivateUserCardFragment : Fragment() {
                     } else showError(code)
                 }
             } catch (e: Exception) {
-                requireActivity().runOnUiThread { if (isAdded) MsgUtil.err(e) }
+                activity?.runOnUiThread {
+                    toggleBusy = false
+                    if (isAdded) MsgUtil.err(e)
+                }
             }
         }
     }
 
     private fun toggleTop() {
+        if (toggleBusy) return
+        toggleBusy = true
         val next = !isTop
         CenterThreadPool.run {
             try {
                 val code = PrivateMsgApi.setSessionTop(uid, sessionType, next)
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
+                    toggleBusy = false
                     if (!isAdded || isDetached) return@runOnUiThread
                     if (code == 0) {
                         isTop = next
@@ -198,7 +210,10 @@ class PrivateUserCardFragment : Fragment() {
                     } else showError(code)
                 }
             } catch (e: Exception) {
-                requireActivity().runOnUiThread { if (isAdded) MsgUtil.err(e) }
+                activity?.runOnUiThread {
+                    toggleBusy = false
+                    if (isAdded) MsgUtil.err(e)
+                }
             }
         }
     }

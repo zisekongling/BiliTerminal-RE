@@ -70,7 +70,7 @@ class PrivateMsgActivity : BaseActivity(),
         setContentView(R.layout.activity_private_msg)
 
         val intent = intent
-        uid = intent.getLongExtra("uid", 114514)
+        uid = intent.getLongExtra("uid", 0L)
         maxSeqno = intent.getLongExtra(EXTRA_MAX_SEQNO, 0)
         sessionType = intent.getIntExtra(EXTRA_SESSION_TYPE, PrivateMsgApi.SESSION_TYPE_USER)
         isTop = intent.getBooleanExtra(EXTRA_TOP, false)
@@ -80,7 +80,12 @@ class PrivateMsgActivity : BaseActivity(),
         isSystemSession = systemName.isNotEmpty()
         sessionName = systemName.ifEmpty { intent.getStringExtra(EXTRA_SESSION_NAME).orEmpty() }
         mainTitle = sessionName.ifEmpty { getString(R.string.pagename_private_message) }
-        setPageName(UiText.of(mainTitle))
+        // 没带 uid 的入口（旧版本手拼 Intent / 外部跳转）直接退出：uid=0 拿去请求是一串必失败的接口
+        if (uid <= 0L && !isSystemSession) {
+            Log.w("私信", "缺少 uid，退出会话页")
+            finish()
+            return
+        }
 
         // 反馈 #121：进会话的拦截提示（系统 / 粉丝团不弹；debug 自动提示 suppression 也不弹）
         if (!isSystemSession && sessionType == PrivateMsgApi.SESSION_TYPE_USER
@@ -105,11 +110,12 @@ class PrivateMsgActivity : BaseActivity(),
         viewPager.addOnPageChangeListener(object : ViewPager.OnPageChangeListener {
             override fun onPageScrolled(p: Int, o: Float, x: Int) {}
             override fun onPageSelected(position: Int) {
-                setPageName(UiText.of(if (position == 0) mainTitle else getString(R.string.text_chat_user_title)))
+                setPageName(if (position == 0) mainTitle else getString(R.string.text_chat_user_title))
             }
             override fun onPageScrollStateChanged(state: Int) {}
         })
-        setPageName(UiText.of(mainTitle))
+        // 标题在这里设一次就够（前面的 setPageName 会与监听器里的重复设置打架）
+        setPageName(mainTitle)
 
         findViewById<android.view.View>(R.id.refresh_btn).setOnClickListener {
             // 手动刷新只在消息页第 0 页有意义

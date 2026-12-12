@@ -94,8 +94,15 @@ object FansNewCount {
         return if (at > 0L) count else UNKNOWN
     }
 
+    /** 正在算的闸：消息页下拉刷新与卡片刷新会同时进来，翻页循环重复发请求既慢又容易被风控。 */
+    @Volatile
+    private var inFlight = false
+
     /**
      * 算一次新增粉丝数（会发网络请求，必须在后台线程调）。
+     *
+     * 同一时刻只算一次：已经在算就直接返回缓存值（没有缓存返回 [UNKNOWN]），
+     * 不排队、不等待，调用方拿到的是「上次的数字」，不会有重复请求。
      *
      * @param force true = 忽略缓存直接重算（下拉刷新用）
      * @return 新增人数；[UNKNOWN] 表示没有基准或这次没算出来
@@ -115,6 +122,8 @@ object FansNewCount {
         val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
         if (mid <= 0L) return UNKNOWN
 
+        if (inFlight) return cached()
+        inFlight = true
         return try {
             var count = 0
             var page = 1
@@ -136,6 +145,8 @@ object FansNewCount {
             // 隐私设置（22118）、断网、风控都会走到这里：保留上次的数字，别把角标抹掉
             Logu.w(TAG, "新增粉丝计算失败：${e.message}")
             UNKNOWN
+        } finally {
+            inFlight = false
         }
     }
 
