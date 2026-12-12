@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    黑名单页的文案（26.12.12 新增）。
+    单独成文件，理由同 watch_report_strings.xml / user_more_strings.xml：
+    不改 strings.xml 里正在被别的改动碰的那几段。
+-->
+<resources>
+
+    <string name="pagename_black_list">黑名单</string>
+
+    <!-- 每行行尾的动作按钮：解除拉黑 -->
+    <string name="black_list_unblock">解除</string>
+    <string name="black_list_unblock_confirm">把「%1$s」移出黑名单？</string>
+    <string name="black_list_unblocked">已解除拉黑「%1$s」</string>
+    <string name="black_list_unblock_failed">解除失败，请稍后再试</string>
+
+    <string name="black_list_empty">黑名单是空的，你拉黑的人会出现在这里</string>
+
+</resources>

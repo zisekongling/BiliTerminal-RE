@@ -617,6 +617,12 @@
             android:exported="false"
             android:label="@string/pagename_watch_time"
             android:screenOrientation="locked" />
+        <!-- 26.12.12：黑名单（我的 → 黑名单）：列自己拉黑的人，逐条解除 -->
+        <activity
+            android:name=".activity.user.BlackListActivity"
+            android:exported="false"
+            android:label="@string/pagename_black_list"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.user.LoginRecordActivity"
             android:exported="false"

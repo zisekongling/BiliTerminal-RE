@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 我的页面加「黑名单」入口：列出拉黑的人、逐条解除（用户要求，L0 待填）**：
+  - **来路**：用户原话「我的页面加上黑名单入口，可以取消黑名单」。此前只有拉黑入口（用户主页「更多」、私信会话设置），没有地方看自己拉黑了谁、也没法解除。
+  - **改法**：
+    - `api/FollowApi.java`：新增 `getBlackList(page, userList)`——`GET x/relation/blacks`（出处 bilibili-API 公开快照 `docs/user/relation.md`「查询黑名单明细」），`ps` 与关注 / 粉丝列表同一个 20；`list` 是同一套「关系列表对象」，直接复用 `appendRelationUsers` 解析；返回 1 = 已到底（空列表或这一页不满）。
+    - `api/UserInfoApi.java`：`relationModify` 支持 `reSrc = 0`（不带这个可选参数），并加两参重载；黑名单页的「解除」用它——那个入口不在快照的 `re_src` 取值表里，宁可不带也不塞对不上的值。
+    - `adapter/user/UserListAdapter.kt`：新增 `rowActionLabel` / `rowAction`（与 `followBack` 互斥），让「每行都有动作」的列表（黑名单的「解除」）复用同一份行布局与点击逻辑。
+    - 新增 `activity/user/BlackListActivity.kt`：`RefreshListActivity` 那套下拉刷新 + 滑到底翻页；行尾「解除」先确认（`confirmIsDanger = false`），成功后 `notifyItemRemoved` 把该行去掉并提示「已解除拉黑「昵称」」，失败按关系接口错误码翻成人话。
+    - 入口：`MySpaceMenu.ITEMS` 加 `black_list`（图标 `icon_setting_person_blocked`）、`MySpaceConfig.ALL_ITEMS` 同步（`MySpaceConfigTest` 守着）、主清单 `exported="false"` + 竖屏锁定、`app/src/debug/AndroidManifest.xml` 补 `exported=true` + `DUMP`；文案 `values/black_list_strings.xml`。
+  - **不改的地方**：关注 / 粉丝列表、关注分组、搜索关注一行未动；`relationModify` 的三参调用点（私信设置、用户主页「更多」）行为不变（它们传的 `re_src` 都 > 0）。
+  - **单测**：`MySpaceConfigTest` 那条「老用户缺项补到主列表末尾」的断言按新入口补齐（`vip, subscription, black_list`）；ITEMS 与 ALL_ITEMS 对齐、key 不重复这两条守卫自动覆盖新项。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 52s**：**427 套件 / 4522 例 / 0 失败 / 0 错误**；首轮一条红是我把 `MySpaceConfigTest` 的断言改错了（那份老用户数据里 `black_list` 本来就在 more 列表、只有 subscription 缺），把断言改回 `vip, subscription` 并补一条 `more.contains("black_list")` 即可，实现没动。已 `install -r` 覆盖安装标准版 debug，数据保留。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ES（ES1–ES7）。
+
 - **26.12.12 用户主页加「更多」页：分享主页 / 拉黑（解除）/ 举报门面（用户要求，L0 待填）**：
   - **来路**：用户原话「用户信息页面往右滑最后一个页面可以分享用户主页链接，拉黑用户及举报用户」。
   - **先问后做**：「举报用户」在公开的 bilibili-API 快照里没有端点（只有举报评论 / 举报弹幕 / 小黑屋数据），按仓库红线属私有功能；用户拍板「先做分享 + 拉黑，举报留待私有仓」。

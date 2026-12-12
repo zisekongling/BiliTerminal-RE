@@ -469,16 +469,27 @@ public class UserInfoApi {
      * <p>和 {@link #followUser} 是同一个端点（x/relation/modify），只是 act 不同，
      * 并且多带一个 re_src 让服务端知道操作来自哪个入口。拉黑会同时解除关注关系。
      *
+     * @param reSrc 来源标识；传 0 表示不带这个可选参数（例如黑名单页的「解除」，不属于文档表里任何一个入口）
      * @return 接口返回码，0 表示成功
      */
     public static int relationModify(long mid, int act, int reSrc) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/relation/modify?";
         String arg = "fid=" + mid
                 + "&act=" + act
-                + "&re_src=" + reSrc
+                + (reSrc > 0 ? "&re_src=" + reSrc : "")
                 + "&csrf=" + NetWorkUtil.getInfoFromCookie("bili_jct", SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""));
         JSONObject all = new JSONObject(Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
         return all.getInt("code");
+    }
+
+    /**
+     * 不带来源标识的关系操作（`re_src` 是可选参数，见公开快照「操作用户关系」的参数表）。
+     *
+     * <p>黑名单页的「解除」用它：那个入口不在快照的 re_src 取值表里，与其塞一个对不上的值，
+     * 不如干脆不带。
+     */
+    public static int relationModify(long mid, int act) throws IOException, JSONException {
+        return relationModify(mid, act, 0);
     }
 
     /**

@@ -118,6 +118,31 @@ public class FollowApi {
     }
 
     /**
+     * 查询自己的黑名单明细（`GET x/relation/blacks`，26.12.12 新增）。
+     *
+     * <p>参数与关注 / 粉丝明细同一套（`pn` 从 1 开始、`ps` 上限 50），返回的 `list`
+     * 也是同一个「关系列表对象」，所以解析直接复用 [appendRelationUsers]。
+     * 黑名单里每个人 `attribute` 恒为 128，因此 `followed` 恒为 false、两枚徽章都不会亮。
+     *
+     * <p>接口出处：bilibili-API 公开快照 `docs/user/relation.md`「查询黑名单明细」一节。
+     *
+     * @return 0 还有下一页；1 已经到底（空列表，或这一页不满一页）
+     */
+    public static int getBlackList(int page, List<UserInfo> userList) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/relation/blacks?pn=" + page + "&ps=" + RELATION_PAGE_SIZE;
+        JSONObject callback = NetWorkUtil.getJson(url);
+        int code = callback.optInt("code", -1);
+        if (code != 0)
+            throw new JSONException(code + "：" + callback.optString("message", "未知API错误"));
+        JSONObject data = callback.optJSONObject("data");
+        JSONArray list = data == null ? null : data.optJSONArray("list");
+        if (list == null || list.length() == 0) return 1;
+        // 「这一页不满」也算到底：服务端不保证有 has_more，靠条数判断最稳
+        int added = appendRelationUsers(list, true, userList);
+        return added == 0 || list.length() < RELATION_PAGE_SIZE ? 1 : 0;
+    }
+
+    /**
      * 把 `x/relation/followings` / `x/relation/followers` / `x/relation/followings/search`
      * 三处共用的 `list` 数组解析进 {@code userList}。
      *
