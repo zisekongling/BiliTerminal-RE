@@ -154,6 +154,47 @@ object ViewPointSkip {
         if (!allowAutoSkip) emptyList() else buildSegments(raw)
 
     /**
+     * 离片段结束不足这么多秒时**不做任何动作**（既不自动跳、也不弹询问）。
+     *
+     * 为什么要这条：用户续播落在片头中段（例如从 84s 继续播 0–89s 的片头）时，
+     * 剩下不到 15 秒还要跳一次，收益为零，却会打断缓冲、让画面卡一下——真机上表现为
+     * 「一进播放器就抖一下」。参考实现（Re-BiliTerminal 的 SegmentSkipController）用的是同一个
+     * 15 秒阈值，这里沿用同一口径。
+     */
+    const val MIN_REMAINING_SECONDS = 15.0
+
+    /**
+     * 当前位置离片段结束还有没有「值得跳」的余量（见 [MIN_REMAINING_SECONDS]）。
+     *
+     * @param positionSec 当前播放位置（秒）
+     * @param segment 当前落在其中的片段
+     * @return true = 余量足够，可以跳 / 可以问；false = 快到头了，什么都不做
+     */
+    fun hasEnoughRemaining(
+        positionSec: Double,
+        segment: Segment,
+        minRemainingSec: Double = MIN_REMAINING_SECONDS,
+    ): Boolean {
+        if (positionSec.isNaN() || positionSec < 0) return false
+        return segment.toSec - positionSec >= minRemainingSec
+    }
+
+    /**
+     * 片段是否已经**超出视频总时长**（脏数据，不能据此跳）。
+     *
+     * 上游偶尔会把整集当成一个片尾区间下发，或者终点比真实时长还大；照它跳会直接落到
+     * 播放器末尾（表现为「一开播就播完了」）。[MAX_SEGMENT_SECONDS] 只挡「区间太长」，
+     * 挡不住「区间整体越界」，所以要在判定时用当前总时长再校验一次。
+     *
+     * @param durationSec 当前视频总时长（秒）；<= 0 表示未知（此时不判定，交给别的护栏）
+     */
+    fun isBeyondDuration(segment: Segment, durationSec: Double): Boolean {
+        if (durationSec <= 0.0 || durationSec.isNaN()) return false
+        // 容差 1 秒：上游的终点常与真实时长差个零头，等于时长本身时仍应允许跳过
+        return segment.toSec > durationSec + 1.0
+    }
+
+    /**
      * [positionSec] 落在哪个片段里。
      *
      * 区间是**左闭右开** `[fromSec, toSec)`：跳过之后播放位置正好落在 `toSec`，

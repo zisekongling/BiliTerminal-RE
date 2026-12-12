@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 番剧增强：按集续播读服务端真值 + 片头片尾跳过两道护栏（参照 cyq114514/Re-BiliTerminal，L0 已验）**
+  - **需求**：用户原话「参考 Re 哔哩终端（作者是 cyq114514) 的番剧功能，增强和优化我们关于番剧的功能」；拍板本轮只做两项（卡片回答「跳片头片尾和进度保存」），跳过档位**不加**参考实现的「手动跳过（常驻按钮）」第六档，15 秒余量护栏**同时约束**自动跳与询问两档，续播口径为**服务端为准、本地兜底**（用户原话「大不了再加个本地存番剧观看进度，服务端读不到就用本地兜底」），并**不做**参考侧的「进度诊断落盘文件」与设置开关。
+  - **根因**：① 续播长期只拿到**季级**数据——`pgc/player/web/playurl` 的 v1 响应里没有「这一集看到哪」，只能读 `x/player/wbi/v2` 的 `last_play_time`，而服务端每季只维护一条「最近观看」，「上次看第 3 集」会被套到「这次看第 5 集」上；v2 取流（`pgc/player/web/v2/playurl`）的 `result.play_view_business_info.user_status.watch_progress.current_watch_progress` 才是本集真值，我们从不解析它（全仓 grep `watch_progress` 改名前后 0 命中）。② 跳过侧缺两道护栏：续播落在片头中段时只剩几秒还跳一次（收益为零、打断缓冲），以及上游下发终点越界的脏片段会把人直接甩到播放器末尾。
+  - **改法**：
+    - `app/src/main/java/com/RobinNotBad/BiliClient/player/PgcResumePolicy.kt`（新增，纯逻辑、全 `@JvmStatic`）：`MAX_PROGRESS_MS=24h`；数据类 `WatchProgress(currentMs,lastEpid,lastTimeMs)` / `Choice(ms,source,overDurationDiscarded)`；`extractWatchProgress(body)`（先走文档路径，取不到按 key 递归兜底，深度上限 6，三字段全 0 返回 null）；`episodeCid(body)` + `cidMatches(responseCid, requestedCid)`（响应里的 cid 与本次请求不符时丢弃这条进度，免得「点第 5 集从第 3 集位置开始播」；任一为 0 不校验）；`select(...)`（`current_watch_progress` 优先、超时长丢弃；否则仅当 `last_ep_id == 本集 epid` 才用 `last_time`）；`serverConfirmsNoRecord(...)`；`normalize(raw,durationMs)`（只认毫秒：越界 / 超 24h / 非正数一律丢弃；原先那条「越界则按秒再试」的分支 26.12.12 复核实为**不可达**，已删）；`resolve(serverMs,localMs,localCompleted,callerMs,durationMs)`（服务端 > 本地 > 调用方，本地「已看完」返回 0）。
+    - `api/PlayerApi.java` `getBangumi`：`season_type` 不再写死 1（`playerData.seasonType != 0 ? … : 1`），`ep_id` / `season_id` 按需带上；取到 `watch_progress` 后先用 `cidMatches` 校验它属于本次 cid（不符则打 warn 并丢弃）；续播取数整段改成 ① watch_progress ② `getLastPlayProgress` ③ 观看记录扫描（`serverConfirmsNoRecord` 为真则跳过，避免多集共享 aid 时把别的集套过来）④ 调用方 ⑤ 本地 epid 记录，最终写回 `playerData.progress` 并打一行汇总日志。
+    - `player/ViewPointSkip.kt`：新增 `MIN_REMAINING_SECONDS = 15.0`、`hasEnoughRemaining(positionSec, segment, minRemainingSec)`、`isBeyondDuration(segment, durationSec)`（时长未知不判、容差 1 秒）。
+    - `activity/player/PlayerActivity.kt` `maybeAutoSkipOpEd`：取到片段后先过两道护栏再分支，总时长取 `video_all / 1000.0`（毫秒字段），未就绪时退回 `ijkPlayer?.duration`；越界时打一行 warn 并 return。两档共用同一处判定，所以「询问我」在余量不足时也不再弹。
+  - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/player/PgcResumePolicyTest.kt`（14 例：v2 三元组、v1 无字段返回 null、三字段全 0、字段换位置按 key 兜底、本集优先于季级、同响应 `last_time` 采纳、别的集的 `last_time` 绝不套用、超时长丢弃、`serverConfirmsNoRecord` 四种组合、毫秒不换算、越界丢弃且不做按秒兜底、服务端为准本地兜底三档、本地已看完从头播、服务端越界回落本地）；`ViewPointSkipTest.kt` 补 5 例（余量不足 15 秒、位置异常、阈值可覆盖、终点越界、零头容差与总时长未知）。
+  - **同步文档**：`docs/FEATURES.md` §2.8 补「按集续播更准」一条，§「自动跳过片头片尾」补「两道护栏」一条。
+  - **L0**：`assembleDebug` BUILD SUCCESSFUL（standard + coexist 双 flavor 均出包）；`testStandardDebugUnitTest` + `testCoexistDebugUnitTest` 各 4840 例、0 失败（本模块 `PgcResumePolicyTest` 15 例、`ViewPointSkipTest` 19 例含本轮新增 5 例）。首轮构建失败过一次，**不是编译错**：同一工作区有两个 gradle 构建并行，`:app:compileCoexistDebugKotlin` 删不掉 `app/build/tmp/kotlin-classes/coexistDebug`（`java.io.IOException: Unable to delete directory`），停掉多余构建与 daemon 后单轮重跑即过。单测首轮另有 1 例红：断言写的是「毫秒越界则按秒换算」，与实际口径相反——顺带查出该分支数学上不可达，已连同断言一并改掉（见上面改法第 1 条）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §EM。
+
 - **26.12.12 听歌队列页 / 歌词页在亮色模式下字还是白的（用户报，L0 已验）**：
   - **现象**：用户原话「修复音乐播放器的队列页和歌词页的字体再亮色模式下依旧是白色的问题」（「再」＝「在」）。亮色模式下进听歌页，多队列页与歌词页的字仍是白色，压在浅色背景上看不清。
   - **根因**：两个原因叠在一起。① 这两页的页面底色、字色、卡片 / 胶囊底全是**字面量**（深底 `#FF0A0B10` + `#FFFFFFFF` 系），从不读 `values/`（暗）与 `values-notnight/`（亮）那套资源覆盖；② 26.12.11 听歌七项里的「队列页 / 歌词页透出软件背景」（`AudioPlayerActivity.registerBackdropRoot` / `applyBackdropRoots`，判据 `ColorScheme.hasWindowBackdrop()`）在开着背景图或弥散光晕时把页面根背景置空，亮色模式下透出的正是浅色窗口背景，白字直接压在白底上。主控台那页有自绘深色封面流光（`ui/audio/AudioAmbientBackgroundView` 里没有任何 `isLight` 分支），两模式都固定深色，所以只有这两页出问题。

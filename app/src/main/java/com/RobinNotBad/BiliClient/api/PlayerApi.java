@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.player.MultiPageProgress;
 import com.RobinNotBad.BiliClient.player.MultiPageProgressCodec;
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore;
 import com.RobinNotBad.BiliClient.player.LocalResumeSource;
+import com.RobinNotBad.BiliClient.player.PgcResumePolicy;
 import com.RobinNotBad.BiliClient.player.PlaySession;
 import com.RobinNotBad.BiliClient.player.PlaySessionStore;
 import com.RobinNotBad.BiliClient.player.PlayUrlFallbackPolicy;
@@ -488,6 +489,10 @@ public class PlayerApi {
      * @param playerData 传入aid、cid、qn等必要数据
      */
     public static void getBangumi(PlayerData playerData) throws JSONException, IOException {
+        // season_type 不能写死 1：番剧=1、电影=2、国创/电视剧/综艺/纪录片各有自己的值，
+        // 传错时服务端可能直接不返回 v2 的 play_view_business_info（于是「本集进度」整段缺失，
+        // 续播只能退回季级的 last_play_time）。调用方没带季类型时才回落到 1。
+        int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
         NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
                 .setUrlParam(true)
                 .put("aid", playerData.aid)
@@ -495,11 +500,15 @@ public class PlayerApi {
                 .put("fnval", 1)
                 .put("fnvar", 0)
                 .put("qn", playerData.qn)
-                .put("season_type", 1)
+                .put("season_type", seasonType)
                 .put("session",
                         ToolsUtil.md5(
                                 String.valueOf(System.currentTimeMillis() - SystemClock.currentThreadTimeMillis())))
                 .put("platform", "pc");
+        // ep_id / season_id 只在番剧/影视里有值：带上它们，服务端才会按「这一集」回
+        // play_view_business_info.user_status.watch_progress（本集进度），而不是只给季级数据。
+        if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
+        if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
 
         // 先试 v2（播放数据在 result.video_info），不可用再回退 v1（播放数据在 result）。
         // 回退判据见 PlayUrlFallbackPolicy 的 classifyBangumiBody。
@@ -540,36 +549,69 @@ public class PlayerApi {
         // 番剧不走「续到上次那个分P」的判据（那是分P 维度，番剧是季/集维度，由 PGC 心跳负责），
         // 这里显式置 0，避免调用方复用一个带脏值的 PlayerData。
         playerData.lastPlayTimeMs = 0;
-        long lastProgress = getLastPlayProgress(playerData.aid, playerData.cid);
-        if (lastProgress <= 0) {
-            //WBI 接口(密钥/风控/未登录)取不到时兜底走观看记录列表，否则续播会永远从 0 开始。
-            //带上 epid 一起校验：观看记录里的 oid 只是剧集 avid，光按 aid 匹配会把别的集的进度套过来
-            lastProgress = HistoryApi.findProgressMsByAid(playerData.aid, playerData.epid);
-            if (lastProgress > 0) Logu.w("history-last", "WBI 进度不可用，使用观看记录兜底: " + lastProgress + "ms");
+        // 本集自己的进度：只有 v2 响应的 result.play_view_business_info.user_status.watch_progress
+        // 里才有（老 v1 的 result 完全没有这些字段），判据与常量口径见 PgcResumePolicy。
+        long timelength = data.optLong("timelength", 0);
+        PgcResumePolicy.WatchProgress watchProgress = PgcResumePolicy.extractWatchProgress(body);
+        // 这条进度必须属于本次请求的这一集：切集时 aid 不变、cid 变，上游若把隔壁那集的进度
+        // 塞进来，直接采用就成了「点第 5 集从第 3 集的位置开始播」。判据在 PgcResumePolicy。
+        long responseCid = PgcResumePolicy.episodeCid(body);
+        if (watchProgress != null && !PgcResumePolicy.cidMatches(responseCid, playerData.cid)) {
+            Logu.w("history-last", "watch_progress 属于 cid=" + responseCid
+                    + "，与本次 cid=" + playerData.cid + " 不符，已丢弃");
+            watchProgress = null;
         }
-        //注意不能无条件赋值：调用方（番剧详情页从历史列表进来时）可能已经把已知进度塞进
-        //playerData.progress，若这里查不到就赋 0，会把那份已知进度抹掉，用户又从头看起。
-        //查到就用服务端的（按 aid+cid 查，粒度就是这个剧集），查不到才沿用调用方传入的值。
-        int resolvedProgress = normalizeProgress(lastProgress, data.optLong("timelength", 0));
-        if (resolvedProgress > 0) {
-            playerData.progress = resolvedProgress;
-        } else if (playerData.progress > 0) {
-            Logu.w("history-last", "服务端番剧进度不可用，沿用调用方传入的 " + playerData.progress + "ms");
-        } else {
-            playerData.progress = 0;
+        PgcResumePolicy.Choice episodeChoice = watchProgress == null ? null
+                : PgcResumePolicy.select(
+                        watchProgress.getCurrentMs(),
+                        watchProgress.getLastEpid(),
+                        watchProgress.getLastTimeMs(),
+                        playerData.epid,
+                        timelength);
+        long serverEpisodeMs = episodeChoice == null ? 0L : episodeChoice.getMs();
+        if (episodeChoice != null && episodeChoice.getOverDurationDiscarded()) {
+            Logu.w("history-last", "服务端按集进度超过总时长已丢弃："
+                    + watchProgress.getCurrentMs() + " / " + timelength);
+        }
+        if (episodeChoice != null && episodeChoice.getSource() != null) {
+            Logu.d("history-last", "本集进度来源=" + episodeChoice.getSource() + " → " + serverEpisodeMs + "ms");
         }
 
-        // 每集独立进度：服务端的 last_play_time 有延迟、离线/风控时还会整段丢失，
-        // 所以本地按 epid 记一份并优先采用。resumePositionMs：>0 续播位置，-1 表示这一集已看完。
-        long localEpidProgress = BangumiProgressStore.resumePositionMs(playerData.epid);
-        if (localEpidProgress > 0) {
-            playerData.progress = normalizeProgress(localEpidProgress, data.optLong("timelength", 0));
-            Logu.d("history-last", "采用本地 epid 进度：" + localEpidProgress + "ms → " + playerData.progress + "ms, epid=" + playerData.epid);
-        } else if (localEpidProgress < 0) {
-            // 本地记着已看完：不要从末尾续播，从头开始这一集
-            playerData.progress = 0;
-            Logu.d("history-last", "本地记录本集已看完，从头播放, epid=" + playerData.epid);
+        // 取数顺序（服务端为准，本地兜底）：
+        //   ① v2 的 watch_progress（本集真值）→ ② 季级 last_play_time（last_play_cid 配对才采纳）
+        //   → ③ 观看记录列表扫描 → ④ 调用方传入值 → ⑤ 本地 epid 记录（只有前几步都没有时才用）
+        long lastProgress = serverEpisodeMs;
+        if (lastProgress <= 0) lastProgress = getLastPlayProgress(playerData.aid, playerData.cid);
+        if (lastProgress <= 0) {
+            //WBI 接口(密钥/风控/未登录)取不到时兜底走观看记录列表，否则续播会永远从 0 开始。
+            //带上 epid 一起校验：观看记录里的 oid 只是剧集 avid，光按 aid 匹配会把别的集的进度套过来。
+            //但「服务端确认本集没有记录」时不必再扫一遍：多集共享 aid 的番剧切集后 current 会被清零，
+            //这时扫出来的记录属于别的集。
+            boolean serverSaysNoRecord = PgcResumePolicy.serverConfirmsNoRecord(
+                    watchProgress == null ? 0L : watchProgress.getCurrentMs(),
+                    watchProgress == null ? 0L : watchProgress.getLastEpid(),
+                    playerData.epid);
+            if (!serverSaysNoRecord) {
+                lastProgress = HistoryApi.findProgressMsByAid(playerData.aid, playerData.epid);
+                if (lastProgress > 0) Logu.w("history-last", "服务端进度不可用，使用观看记录兜底: " + lastProgress + "ms");
+            } else {
+                Logu.d("history-last", "服务端确认本集无记录，跳过观看记录扫描, epid=" + playerData.epid);
+            }
         }
+
+        // 本地按 epid 记的一份只做兜底（服务端读不到时才用）：
+        // resumePositionMs：>0 续播位置，-1 表示这一集已看完。合并判据在 PgcResumePolicy.resolve。
+        long localEpidProgress = BangumiProgressStore.resumePositionMs(playerData.epid);
+        long chosenProgress = PgcResumePolicy.resolve(
+                normalizeProgress(lastProgress, timelength),
+                Math.max(0L, localEpidProgress),
+                localEpidProgress < 0,
+                Math.max(0, playerData.progress),
+                timelength);
+        playerData.progress = (int) chosenProgress;
+        Logu.d("history-last", "续播位置=" + chosenProgress + "ms（服务端本集=" + serverEpisodeMs
+                + " 季级/兜底=" + lastProgress + " 本地=" + localEpidProgress
+                + " 时长=" + timelength + " epid=" + playerData.epid + "）");
 
         // v2 的清晰度列表可能在 result 顶层、播放数据在 result.video_info；两处都找一遍。
         // 找不到时只让清晰度按钮空着，不抛异常把整次播放弄挂（v1 从未缺过，v2 不能保证）。
