@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 观看报告加「用 App 的时间」（用户要求，L0 已验）**：
+  - **来路**：用户原话「应该加上使用该APP的时长统计」。
+  - **口径**：App 在前台（至少一个 Activity 处于 started）的秒数，**含看视频**；退到桌面 / 锁屏时系统会把 Activity stop 掉，计时自然停，不需要额外监听亮灭屏。观看时长是它的子集，两者相减才是「刷动态 / 翻评论 / 调设置」的时间。
+  - **改法**：
+    - `util/usage/AppUsage.kt`（新增，纯函数）：`hourIndex` / `dayIndex`（floorDiv，1970 之前的负数也对）、`add`、`trim`（保留 40 天）、`summarize`（窗口 = 最近 N 个整点含当前这一小时，产出 seconds / activeHours / activeDays / averagePerActiveDay）、`encode` / `decode`（JSON 对象，键是小时序号；脏键只丢自己）。
+    - `util/usage/AppUsageStore.kt`（新增）：SP 键 `app_usage_hours`，内存缓存 + `addSeconds` + `flush`；每次加完顺手 trim，读坏当没有。
+    - `util/usage/AppUsageTracker.kt`（新增）：`Application.ActivityLifecycleCallbacks` 数 started 的 Activity；用 `SystemClock.elapsedRealtime` 计时（不受用户改表 / 网络校时影响）；前台每 60 秒结算并落盘、退后台立刻结算，不足 1 秒的余量留到下一拍。
+    - `BiliTerminal.onCreate` 主进程段装 `AppUsageTracker.install(this)`（错误进程分支在上面就 return，崩溃页那几十秒不算使用）。
+    - 报告页：`activity_watch_report.xml` 加「用 App 的时间」卡（大数字 + 其中看视频 X（占 N%）+ 日均 · 在用天数/小时数）；`WatchReportActivity.renderUsage` 在「观看 > 使用」（历史补档早于统计起点）时**不写占比**、改标注「使用时长刚开始统计，比实际偏小」；`WatchReportBaseActivity` 一并读 `AppUsageStore`、按档位算 `usage`，并在「有使用时长、没观看记录」时仍渲染报告页（`showsUsageWithoutWatch()`，逐格明细页 false）。
+  - **不改的地方**：观看时长的采集链路（播放页进度上报 / 历史补档 / 合并去重）、三档区间、入口与清单，一行未动。
+  - **单测**：新增 `AppUsageTest` 9 例（floorDiv 的负数与时区、同格累加与非正数忽略、40 天裁剪、24 小时窗口与「未来」格子、7 天跨天与活跃天数、空窗口、往返编解码、脏 JSON、非正数编码丢弃）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 49s**：**426 套件 / 4519 例 / 0 失败 / 0 错误**。首轮有两条用例红，是**我自己的期望值算错**（23 小时前那一格其实落在前一天、7 天用例漏算今天那条），改的是断言而不是实现。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §CA「补充验法 4」——使用时长是否随使用增长、退后台是否停、30 天档是否走「刚开始统计」、只有使用时长没有观看记录时页面是否仍显示使用卡。
+
 - **26.12.12 观看报告页按「报告」体例重做（用户要求，L0 已验）**：
   - **来路**：用户原话「重新设计观看报告页面，按你自己的数据统计和页面设计的方式来」。
   - **旧版的问题**：内容是「两页并列」（时长页 / 时段页），时长页还是一列 12sp 纯文字行——「看了多久」和「什么时候看」得靠翻页自己拼；指标只有时长 / 条数 / 完播 / UP Top / 画像，没有环比、没有高峰时段、也没有「最久的一条」这类能直接读出来的结论。

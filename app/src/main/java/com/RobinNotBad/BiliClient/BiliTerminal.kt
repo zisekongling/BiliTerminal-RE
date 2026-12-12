@@ -51,6 +51,7 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VipDailyExperience
+import com.RobinNotBad.BiliClient.util.usage.AppUsageTracker
 import me.ele.uetool.UETool
 import org.json.JSONException
 import java.io.IOException
@@ -553,6 +554,10 @@ class BiliTerminal : Application() {
 
             // 低电量提醒（26.12.08）：只注册 ACTION_BATTERY_CHANGED 粘性广播，不轮询、不加权限；install 幂等
             BatteryLowAlert.install(this)
+
+            // 使用时长统计（26.12.12）：「观看报告」里的「用 App 的时间」靠它，前台计时、按小时落格。
+            // 装在主进程（错误进程在上面就 return 了），崩溃页的时间不算使用；install 幂等
+            AppUsageTracker.install(this)
 
             forceUpdateBlocking = SharedPreferencesUtil.getBoolean("force_update_required", false)
             if (forceUpdateBlocking) {

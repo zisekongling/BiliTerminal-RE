@@ -228,6 +228,65 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- ========== 用 App 的时间：前台计时，含看视频 ========== -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/watch_usage_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/watch_usage_title"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/watch_usage_value"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="1dp"
+                        android:maxLines="1"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
+                        app:autoSizeMaxTextSize="18sp"
+                        app:autoSizeMinTextSize="12sp"
+                        app:autoSizeStepGranularity="1sp"
+                        app:autoSizeTextType="uniform"
+                        tools:text="6 小时 40 分" />
+
+                    <TextView
+                        android:id="@+id/watch_usage_video"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textSize="10sp"
+                        tools:text="其中看视频 5 小时 12 分（占 78%）" />
+
+                    <TextView
+                        android:id="@+id/watch_usage_daily"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:alpha="0.7"
+                        android:textSize="9sp"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        tools:text="日均 2 小时 13 分 · 3 天在用" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- ========== 观看节奏：一张能看出「什么时候在看」的柱图 ========== -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/watch_rhythm_card"

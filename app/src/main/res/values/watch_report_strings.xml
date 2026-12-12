@@ -42,6 +42,15 @@
     <string name="watch_report_trend_flat">和前 %1$s 差不多</string>
     <string name="watch_report_trend_new">前 %1$s 还没有记录</string>
 
+    <!-- 用 App 的时间（前台计时，含看视频） -->
+    <string name="watch_usage_title">用 App 的时间</string>
+    <string name="watch_usage_video_share">其中看视频 %1$s（占 %2$d%%）</string>
+    <string name="watch_usage_video_only">其中看视频 %1$s</string>
+    <string name="watch_usage_video_none">其中还没看视频</string>
+    <string name="watch_usage_daily_days">日均 %1$s · %2$d 天在用</string>
+    <string name="watch_usage_daily_hours">日均 %1$s · %2$d 小时在用</string>
+    <string name="watch_usage_partial">使用时长刚开始统计，比实际偏小</string>
+
     <!-- 观看节奏：柱图 + 轴标 + 高峰 -->
     <string name="watch_report_rhythm_title">观看节奏</string>
     <string name="watch_report_rhythm_unit_hour">每小时</string>
@@ -95,7 +104,7 @@
     <string name="watch_report_profile_row">%1$s · 偏好 %2$s</string>
     <string name="watch_report_profile_negative">已屏蔽 %1$d 位 UP</string>
 
-    <string name="watch_report_definition">时长按本机播放记录累计；历史补档只补本机没记过的观看，其时长取「看到第几秒」，可能偏大。区间是滚动的（24 小时不是自然日），「连续观看」跨区间统计。所有统计只在本机计算，不上传。</string>
+    <string name="watch_report_definition">时长按本机播放记录累计；历史补档只补本机没记过的观看，其时长取「看到第几秒」，可能偏大。区间是滚动的（24 小时不是自然日），「连续观看」跨区间统计。使用时长按 App 在前台的秒数统计（按整点落格，从 26.12.12 起记录）。所有统计只在本机计算，不上传。</string>
 
     <!-- 时段页：每格一行，直接写出看了多久 -->
     <string name="watch_time_total_label">这段时间共看了</string>

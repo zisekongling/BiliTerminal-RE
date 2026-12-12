@@ -50,6 +50,11 @@ class WatchReportActivity : WatchReportBaseActivity() {
     private var heroActive: TextView? = null
     private var heroActiveLabel: TextView? = null
 
+    private var usageCard: View? = null
+    private var usageValue: TextView? = null
+    private var usageVideo: TextView? = null
+    private var usageDaily: TextView? = null
+
     private var rhythmCard: View? = null
     private var rhythmUnit: TextView? = null
     private var rhythmBars: LinearLayout? = null
@@ -91,6 +96,11 @@ class WatchReportActivity : WatchReportBaseActivity() {
         heroActive = findViewById(R.id.watch_hero_active)
         heroActiveLabel = findViewById(R.id.watch_hero_active_label)
 
+        usageCard = findViewById(R.id.watch_usage_card)
+        usageValue = findViewById(R.id.watch_usage_value)
+        usageVideo = findViewById(R.id.watch_usage_video)
+        usageDaily = findViewById(R.id.watch_usage_daily)
+
         rhythmCard = findViewById(R.id.watch_rhythm_card)
         rhythmUnit = findViewById(R.id.watch_rhythm_unit)
         rhythmBars = findViewById(R.id.watch_rhythm_bars)
@@ -124,13 +134,70 @@ class WatchReportActivity : WatchReportBaseActivity() {
     }
 
     override fun render(summary: WatchReport.Summary) {
-        renderHero(summary)
-        renderRhythm(summary)
-        renderInsights(summary)
-        renderTopUps(summary)
-        renderRecent(summary)
-        renderProfile()
+        // 这一档没有观看记录、但有使用时长时（基类只在报告页会这么调），
+        // 只画使用卡；观看相关的卡片全部收起，免得出现一堆「0 秒 / —」。
+        val hasWatch = !summary.isEmpty
+        if (hasWatch) {
+            renderHero(summary)
+            renderRhythm(summary)
+            renderInsights(summary)
+            renderTopUps(summary)
+            renderRecent(summary)
+            renderProfile()
+        } else {
+            hideWatchCards()
+        }
+        renderUsage()
         definitionView?.visibility = View.VISIBLE
+    }
+
+    /** 报告页在没有观看记录时也要画使用卡（逐格明细页不需要）。 */
+    override fun showsUsageWithoutWatch(): Boolean = true
+
+    // ==================== 用 App 的时间 ====================
+
+    /**
+     * 使用时长卡。
+     *
+     * 与观看时长的关系要写清楚：**使用时长包含看视频**，两者相减才是「刷动态 / 翻评论」的时间。
+     * 但观看记录能靠历史补档补到本机没记过的日子，使用时长只从装上这一版开始记，所以
+     * 会出现「观看时长 > 使用时长」——那时不写占比（会算出 >100%），改写成一句
+     * 「刚开始统计」的说明，别让用户以为数字算错了。
+     */
+    private fun renderUsage() {
+        val card = usageCard ?: return
+        if (usage.isEmpty) {
+            card.visibility = View.GONE
+            return
+        }
+        card.visibility = View.VISIBLE
+        usageValue?.text = formatDuration(usage.seconds)
+
+        val watchSeconds = summary?.seconds ?: 0L
+        usageVideo?.text = when {
+            watchSeconds <= 0L -> getString(R.string.watch_usage_video_none)
+            watchSeconds <= usage.seconds -> getString(
+                R.string.watch_usage_video_share,
+                formatDuration(watchSeconds),
+                WatchReport.percentOf(watchSeconds, usage.seconds)
+            )
+            else -> getString(R.string.watch_usage_video_only, formatDuration(watchSeconds))
+        }
+
+        usageDaily?.text = when {
+            // 观看补档跨到了统计开始之前：日均会被摊薄，这一档只说明情况
+            watchSeconds > usage.seconds -> getString(R.string.watch_usage_partial)
+            currentRange == WatchReport.Range.LAST_24_HOURS -> getString(
+                R.string.watch_usage_daily_hours,
+                formatDuration(usage.averagePerActiveDay),
+                usage.activeHours
+            )
+            else -> getString(
+                R.string.watch_usage_daily_days,
+                formatDuration(usage.averagePerActiveDay),
+                usage.activeDays
+            )
+        }
     }
 
     // ==================== 头条 ====================
@@ -586,13 +653,19 @@ class WatchReportActivity : WatchReportBaseActivity() {
     // ==================== 状态 ====================
 
     override fun hideDetails() {
+        hideWatchCards()
+        usageCard?.visibility = View.GONE
+        definitionView?.visibility = View.GONE
+    }
+
+    /** 收起所有「观看」相关卡片（使用卡与底部口径不在此列）。 */
+    private fun hideWatchCards() {
         heroCard?.visibility = View.GONE
         rhythmCard?.visibility = View.GONE
         insightCard?.visibility = View.GONE
         upCard?.visibility = View.GONE
         recentCard?.visibility = View.GONE
         profileCard?.visibility = View.GONE
-        definitionView?.visibility = View.GONE
     }
 
     /** 「21–22 时」：格子覆盖 `h:00` 到 `h+1:00`，23 点档写「23–24 时」。 */
