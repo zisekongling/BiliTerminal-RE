@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.usage.AppUsage
 import com.RobinNotBad.BiliClient.util.usage.AppUsageStore
+import com.RobinNotBad.BiliClient.util.usage.AppUsageTracker
 import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.watch.WatchRecord
 import com.RobinNotBad.BiliClient.util.watch.WatchReport
@@ -117,6 +118,14 @@ abstract class WatchReportBaseActivity : BaseActivity() {
             } catch (e: Exception) {
                 Logu.w("观看报告", "读取本地观看记录失败：" + e.message)
                 emptyList()
+            }
+
+            // 先立刻结算一次使用时长：否则「刚打开 App 就进报告页」时，当前这一场还在内存里、
+            // 没到第一个 60 秒结算点，读出来是空的，页面上连使用卡都不出现
+            try {
+                AppUsageTracker.flushNow()
+            } catch (e: Exception) {
+                Logu.w("观看报告", "结算使用时长失败：" + e.message)
             }
 
             // 使用时长是本机另存的一份（AppUsageStore），读失败就当没有，不影响观看统计

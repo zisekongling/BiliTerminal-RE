@@ -89,6 +89,19 @@ object AppUsageTracker : Application.ActivityLifecycleCallbacks {
     }
 
     /**
+     * 立即结算并落盘（26.12.12 补）。
+     *
+     * 报告页读数据前必须先调它：前台计时每 60 秒才结算一次，若用户在启动后的第一分钟内
+     * 就进「观看报告」，读到的会是还没写入内存缓存的空表——页面上一张使用卡都没有，
+     * 看起来就像「这个功能没做」。结算本身是幂等的，多调几次只会把余量往前推。
+     */
+    @Synchronized
+    fun flushNow() {
+        accumulate()
+        AppUsageStore.flush()
+    }
+
+    /**
      * 把「上次结算到现在」的毫秒折算成秒落盘。
      *
      * 只推进「已计入的整秒」而不是直接把起点设成 now：不足 1 秒的余量留到下一拍，
