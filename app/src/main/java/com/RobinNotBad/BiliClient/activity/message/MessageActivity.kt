@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.ui.widget.RotaryNestedScrollView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FansNewCount
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgNotifier
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -114,7 +115,7 @@ class MessageActivity : InstanceActivity() {
             swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
             // 下拉刷新：首屏加载期间先禁用，加载成功或失败后都打开（见 loadSessions / onSessionsFailed）。
             // 没有这个监听时，isEnabled 打开也拉不动，用户只能退出去重进。
-            swipeRefreshLayout.setOnRefreshListener { loadSessions() }
+            swipeRefreshLayout.setOnRefreshListener { loadSessions(refreshFans = true) }
             swipeRefreshLayout.isEnabled = false
             swipeRefreshLayout.isRefreshing = true
 
@@ -300,8 +301,9 @@ class MessageActivity : InstanceActivity() {
      *
      * @param scrollToListTop 刷新后是否滚回列表顶部。只在「发完私信返回」时为 true，
      *                        让刚聊过的那个人露在最上面（反馈 #166）。
+     * @param refreshFans     是否忽略「新增粉丝数」的缓存重算一次（下拉刷新 = 用户主动要最新值）。
      */
-    private fun loadSessions(scrollToListTop: Boolean = false) {
+    private fun loadSessions(scrollToListTop: Boolean = false, refreshFans: Boolean = false) {
         val generation = ++loadGeneration
         CenterThreadPool.run {
             // #177：四个请求以前挤在同一个 try 里，任何一个挂了整页就是空白。
@@ -414,8 +416,53 @@ class MessageActivity : InstanceActivity() {
                 // 第一页撑不满一屏就先续下一页：内容不够高时滚不动，
                 // 光靠滚动监听永远触发不了加载（#166）
                 sessionsView.post { maybeLoadMoreIfNearBottom() }
+                // 「关注了我」卡片上的新增粉丝数：独立于会话列表，慢一点回来也不影响这一页
+                refreshFansNewCount(refreshFans)
             }
         }
+    }
+
+    /**
+     * 刷新「关注了我」卡片上的新增粉丝数（26.12.12）。
+     *
+     * <p>数字是**本地口径**（上次打开粉丝列表之后新增的人），不是服务端那个会重置未读的接口，
+     * 口径与代价见 [com.RobinNotBad.BiliClient.util.FansNewCount]。这里只管把结果画上去：
+     * `null`（没有基准 / 没算出来）就退回纯「关注了我」，不画一个假的 0。
+     */
+    private fun refreshFansNewCount(force: Boolean) {
+        val label = findViewById<TextView>(R.id.fans_text) ?: return
+        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) == 0L) {
+            label.text = getString(R.string.text_message_fans)
+            return
+        }
+        // 先把上次的结果画上（不发请求），再后台更新：反复进出消息页时数字不会闪一下空白
+        paintFansNewCount(label, FansNewCount.cached())
+        CenterThreadPool.run {
+            val count = FansNewCount.refresh(force)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                paintFansNewCount(label, count)
+            }
+        }
+    }
+
+    /** 把「关注了我」的角标画上去：[count] 为 [FansNewCount.UNKNOWN]（或 0）时只留纯文字。 */
+    private fun paintFansNewCount(label: TextView, count: Int) {
+        val badge = FansNewCount.badgeText(count)
+        label.text = if (badge == null) {
+            getString(R.string.text_message_fans)
+        } else {
+            getString(R.string.text_message_fans) + getString(R.string.msg_fans_new_badge, badge)
+        }
+    }
+
+    /**
+     * 从「关注了我」页返回时重画一次数字：那一页会把基准推到现在看到的最新一条，
+     * 刚看过的那些不该再算作「新增」。走缓存（[FansNewCount.cached] 的那一路），不发请求。
+     */
+    override fun onResume() {
+        super.onResume()
+        if (::swipeRefreshLayout.isInitialized) refreshFansNewCount(force = false)
     }
 
     /**

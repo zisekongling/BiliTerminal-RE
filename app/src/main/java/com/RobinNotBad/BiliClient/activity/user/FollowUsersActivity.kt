@@ -22,6 +22,7 @@ import com.RobinNotBad.BiliClient.model.FollowTag
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FansNewCount
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -445,6 +446,11 @@ class FollowUsersActivity : RefreshListActivity() {
                 setOnLoadMoreListener { page -> continueLoading(page) }
                 setRefreshing(false)
                 setAdapter(adapter!!)
+
+                // 「关注了我」这一页看过了：把「新增粉丝数」的基准推到现在看到的最新一条。
+                // 用 mtime 而不是本机时间（两端都是服务端时间，设备时钟不准也不会算错），
+                // 详见 FansNewCount.markSeen。
+                if (selfFans) FansNewCount.markSeen(userList)
 
                 if (result == 1) {
                     Log.e("debug", "到底了")

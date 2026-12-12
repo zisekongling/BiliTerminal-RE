@@ -4211,6 +4211,7 @@
     <string name="msg_follow_back_done">已回关「%1$s」</string>
     <string name="msg_follow_back_failed">回关「%1$s」失败</string>
     <string name="msg_fans_need_login">登录后才能查看谁关注了你</string>
+    <string name="msg_fans_new_badge">（%1$s 新粉丝）</string>
 
     <!-- 26.12.12 大会员每日经验自动领取（账号与登录 → 大会员；非大会员时整行禁用） -->
     <string name="setting_vip_group_title">大会员</string>

@@ -85,8 +85,16 @@ public class FollowApi {
         return SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
     }
 
+    /**
+     * 关注 / 粉丝明细每页条数（`ps`）。
+     *
+     * <p>两个列表接口都用它；「新增粉丝」的本地统计也要靠它判断「这一页是不是满的」——
+     * 不满就说明已经到底，不用再翻下一页。
+     */
+    public static final int RELATION_PAGE_SIZE = 20;
+
     public static int getFollowingList(long mid, int page, List<UserInfo> userList) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/relation/followings?vmid=" + mid + "&pn=" + page + "&ps=20&order=desc&order_type=attention";
+        String url = "https://api.bilibili.com/x/relation/followings?vmid=" + mid + "&pn=" + page + "&ps=" + RELATION_PAGE_SIZE + "&order=desc&order_type=attention";
         JSONObject callback = NetWorkUtil.getJson(url);
         if (callback.optInt("code", -1) != 0)
             throw new JSONException(callback.optInt("code", -1) + "：" + callback.optString("message", "未知API错误"));
@@ -98,7 +106,7 @@ public class FollowApi {
     }
 
     public static int getFollowerList(long mid, int page, List<UserInfo> userList) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/relation/followers?vmid=" + mid + "&pn=" + page + "&ps=20&order=desc&order_type=attention";
+        String url = "https://api.bilibili.com/x/relation/followers?vmid=" + mid + "&pn=" + page + "&ps=" + RELATION_PAGE_SIZE + "&order=desc&order_type=attention";
         JSONObject callback = NetWorkUtil.getJson(url);
         if (callback.optInt("code", -1) != 0)
             throw new JSONException(callback.optInt("code", -1) + "：" + callback.optString("message", "未知API错误"));
