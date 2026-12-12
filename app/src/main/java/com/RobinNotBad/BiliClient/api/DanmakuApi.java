@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.api;
 
 import com.RobinNotBad.BiliClient.model.DmSegMobileReply;
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy;
+import com.RobinNotBad.BiliClient.player.DanmakuSendColorPolicy;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.ProtobufParser;
@@ -43,9 +44,10 @@ public class DanmakuApi {
                                              boolean colorful) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
         String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&bvid=" + bvid + "&progress=" + progress
-                + "&color=" + (colorful ? 16777215 : color)
+                // 渐变色占位与 colorful 参数都取策略类常量：这两个值各只该有一处定义（26.12.12）
+                + "&color=" + (colorful ? DanmakuSendColorPolicy.DEFAULT_COLOR : color)
                 + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000)
-                + (colorful ? "&colorful=60001" : "")
+                + (colorful ? "&colorful=" + DanmakuSendColorPolicy.COLORFUL_PARAM : "")
                 + "&csrf=" + NetWorkUtil.currentCsrf();
         JSONObject result = new JSONObject(
                 Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());
@@ -63,9 +65,10 @@ public class DanmakuApi {
                                             boolean colorful) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/v2/dm/post";
         String arg = "type=1&oid=" + cid + "&msg=" + URLEncoder.encode(msg, "UTF-8") + "&aid=" + aid + "&progress=" + progress
-                + "&color=" + (colorful ? 16777215 : color)
+                // 渐变色占位与 colorful 参数都取策略类常量：这两个值各只该有一处定义（26.12.12）
+                + "&color=" + (colorful ? DanmakuSendColorPolicy.DEFAULT_COLOR : color)
                 + "&mode=" + mode + "&rnd=" + (System.currentTimeMillis() * 1000000)
-                + (colorful ? "&colorful=60001" : "")
+                + (colorful ? "&colorful=" + DanmakuSendColorPolicy.COLORFUL_PARAM : "")
                 + "&csrf=" + NetWorkUtil.currentCsrf();
         JSONObject result = new JSONObject(
                 Objects.requireNonNull(NetWorkUtil.post(url, arg, NetWorkUtil.webHeaders).body()).string());

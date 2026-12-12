@@ -29,7 +29,7 @@
 
     <!-- 26.12.12 弹幕等级屏蔽（参考 PiliPlus 的 danmakuWeight 档位） -->
     <string name="player_port_danmaku_min_level_name">弹幕等级屏蔽</string>
-    <string name="player_port_danmaku_min_level_desc">低于所选档位的弹幕不显示（默认不屏蔽）。档位就是弹幕自带的 0-10 权重/屏蔽等级，与“弹幕云屏蔽”是同一个开关下的设置（云屏蔽关掉时不生效），改完在下次加载弹幕时生效</string>
+    <string name="player_port_danmaku_min_level_desc">低于所选档位的弹幕不显示（默认不屏蔽）。档位就是弹幕自带的 0-10 权重/屏蔽等级，与“弹幕云屏蔽”是同一个开关下的设置（云屏蔽关掉时不生效），改完在下次加载弹幕时生效。本地弹幕文件不带等级信息，只对在线弹幕生效</string>
 
     <!-- 26.12.12 发彩色弹幕：颜色条上每个色块的无障碍描述 -->
     <string name="a11y_danmaku_send_color">弹幕颜色 %1$s</string>

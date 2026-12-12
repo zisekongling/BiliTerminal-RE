@@ -8885,7 +8885,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /** 发送弹幕（点击「发送」与长按短语胶囊共用）。 */
-    private fun submitDanmakuText(editText: EditText, rawText: String) {        if (rawText.trim().isEmpty()) {
+    private fun submitDanmakuText(editText: EditText, rawText: String) {
+        if (rawText.trim().isEmpty()) {
             MsgUtil.showMsg(getString(R.string.msg_player_danmaku_empty))
             return
         }
