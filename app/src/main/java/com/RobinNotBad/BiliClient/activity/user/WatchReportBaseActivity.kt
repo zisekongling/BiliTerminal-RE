@@ -104,7 +104,8 @@ abstract class WatchReportBaseActivity : BaseActivity() {
         currentRange = range
         SharedPreferencesUtil.putString(KEY_RANGE, range.name)
         refreshRangeItems()
-        if (mergedRecords.isNotEmpty()) renderRange()
+        // 只有使用时长、没有观看记录的那一档也要重算：否则「用了 40 分钟」的档切过去仍显示上一档的数字
+        if (mergedRecords.isNotEmpty() || usageBuckets.isNotEmpty()) renderRange()
     }
 
     private fun load() {

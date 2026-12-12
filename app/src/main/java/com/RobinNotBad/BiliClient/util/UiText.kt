@@ -994,6 +994,9 @@ object UiText {
         "紧凑" to R.string.uitext_textlinespacing_002,
         // 视频卡片样式两档（反馈 #481）：「紧凑」与上面正文行距共用同一条显示名
         "大图" to R.string.uitext_cardstyle_002,
+        // 黑名单 / 小黑屋（26.12.12）：菜单名与页面标题共用同一条资源
+        "黑名单" to R.string.pagename_black_list,
+        "小黑屋" to R.string.pagename_blackroom,
 // @INSERT
     )
 

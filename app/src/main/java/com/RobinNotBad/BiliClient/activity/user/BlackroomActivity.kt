@@ -53,6 +53,8 @@ class BlackroomActivity : RefreshMainActivity() {
         if (refresh) {
             // 下拉刷新时先把「已到底」放开，否则翻页监听会以为没数据了
             bottom = false
+            // 同 BlackListActivity：基类 goOnLoad 是 page++ 之后传进来的，刷新必须把页码复位
+            this.page = 1
             setRefreshing(true)
         }
         CenterThreadPool.run {
@@ -68,13 +70,11 @@ class BlackroomActivity : RefreshMainActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 setRefreshing(false)
                 if (error != null) {
+                    // 一律交基类：page-- 回退这一页、结束刷新、报出异常；第一页额外回到空视图
+                    loadFail(error)
                     if (page <= 1) {
-                        loadFail(error)
                         emptyView?.text = getString(R.string.blackroom_empty)
                         showEmptyView()
-                    } else {
-                        // 后续页失败只是这一页没拿到，列表保持原样、提示一句即可
-                        MsgUtil.err(getString(R.string.text_load_failed), error)
                     }
                     return@runOnUiThread
                 }

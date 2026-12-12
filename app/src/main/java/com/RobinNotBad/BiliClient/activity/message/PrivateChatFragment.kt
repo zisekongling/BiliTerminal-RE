@@ -86,13 +86,14 @@ class PrivateChatFragment : Fragment() {
                 list = PrivateMsgApi.getPrivateMsgList(allMsg)
                 Collections.reverse(list)
                 emoteArray = PrivateMsgApi.getEmoteJsonArray(allMsg)
-                adapter = PrivateMsgAdapter(list, emoteArray, this@PrivateChatFragment.requireActivity())
+                val hostActivity = activity ?: return@run
+                adapter = PrivateMsgAdapter(list, emoteArray, hostActivity)
                 adapter!!.onRecall = { msg -> recallMessage(msg) }
 
                 if (maxSeqno > 0) ackTo(maxSeqno, uid, sessionType)
                 else Log.w("PrivateChatFragment", "缺 max_seqno，跳过自动已读")
 
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
                     if (!isAdded || isDetached) return@runOnUiThread
                     val manager = CustomLinearManager(requireContext())
                     manager.stackFromEnd = true
@@ -111,7 +112,7 @@ class PrivateChatFragment : Fragment() {
                                         animTimer = Timer()
                                         animTimer!!.schedule(object : TimerTask() {
                                             override fun run() {
-                                                requireActivity().runOnUiThread {
+                                                activity?.runOnUiThread {
                                                     if (!isAdded) return@runOnUiThread
                                                     writeMsgBtn.startAnimation(
                                                         getViewAnimation(writeMsgBtn, true, true)
@@ -135,7 +136,7 @@ class PrivateChatFragment : Fragment() {
                     })
                 }
             } catch (e: Exception) {
-                requireActivity().runOnUiThread { if (isAdded) MsgUtil.err(e) }
+                activity?.runOnUiThread { if (isAdded) MsgUtil.err(e) }
             }
         }
 
@@ -167,7 +168,7 @@ class PrivateChatFragment : Fragment() {
                 val result = PrivateMsgApi.recallMsg(
                     SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L), uid, msg.msgId
                 )
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
                     if (!isAdded) return@runOnUiThread
                     if (result.optInt("code", -1) == 0) {
                         MsgUtil.showMsg(getString(R.string.msg_private_msg_recalled))
@@ -179,7 +180,7 @@ class PrivateChatFragment : Fragment() {
                     }
                 }
             } catch (e: Exception) {
-                requireActivity().runOnUiThread { if (isAdded) MsgUtil.err(e) }
+                activity?.runOnUiThread { if (isAdded) MsgUtil.err(e) }
             }
         }
     }
@@ -220,7 +221,7 @@ class PrivateChatFragment : Fragment() {
                     val emotes = PrivateMsgApi.getEmoteJsonArray(firstMsg)
                     Collections.reverse(firstList)
                     allMsg = firstMsg
-                    requireActivity().runOnUiThread {
+                    activity?.runOnUiThread {
                         if (!isAdded) return@runOnUiThread
                         for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
                         list.clear()
@@ -236,12 +237,12 @@ class PrivateChatFragment : Fragment() {
                 val result = PrivateMsgApi.getPrivateMsg(uid, sessionType, 50, lastSeqno, 0)
                 val newList = PrivateMsgApi.getPrivateMsgList(result)
                 if (newList.isEmpty()) {
-                    if (manual) requireActivity().runOnUiThread { MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息")) }
+                    if (manual) activity?.runOnUiThread { MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息")) }
                     return@run
                 }
                 val emotes = PrivateMsgApi.getEmoteJsonArray(result)
                 Collections.reverse(newList)
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
                     if (!isAdded) return@runOnUiThread
                     for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
                     for (msg in newList) {
@@ -253,7 +254,7 @@ class PrivateChatFragment : Fragment() {
                 }
                 ackTo(newList.last().msgSeqno, uid, sessionType)
             } catch (e: Exception) {
-                requireActivity().runOnUiThread {
+                activity?.runOnUiThread {
                     if (!isAdded) return@runOnUiThread
                     if (manual) MsgUtil.err(e) else Log.e("PrivateChatFragment", "刷新私信失败", e)
                 }
@@ -270,7 +271,7 @@ class PrivateChatFragment : Fragment() {
                 if (ack.optInt("code", -1) != 0) {
                     Log.w("PrivateChatFragment", "自动已读返回 $ack")
                 } else {
-                    requireActivity().runOnUiThread {
+                    activity?.runOnUiThread {
                         if (isAdded) host().onAcked()
                     }
                 }
@@ -293,19 +294,19 @@ class PrivateChatFragment : Fragment() {
                     for (i in 0 until PrivateMsgApi.getEmoteJsonArray(allMsg).length()) {
                         emoteArray.put(PrivateMsgApi.getEmoteJsonArray(allMsg).getJSONObject(i))
                     }
-                    requireActivity().runOnUiThread {
+                    activity?.runOnUiThread {
                         if (!isAdded) return@runOnUiThread
                         adapter!!.addItem(newList)
                         MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已加载更多消息！"))
                     }
                     isLoadingMore = false
-                } else requireActivity().runOnUiThread {
+                } else activity?.runOnUiThread {
                     isLoadingMore = false
                     if (isAdded) MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("没有更多消息了"))
                 }
             } catch (e: Exception) {
                 isLoadingMore = false
-                requireActivity().runOnUiThread { if (isAdded) MsgUtil.err(e) }
+                activity?.runOnUiThread { if (isAdded) MsgUtil.err(e) }
             }
         }
     }

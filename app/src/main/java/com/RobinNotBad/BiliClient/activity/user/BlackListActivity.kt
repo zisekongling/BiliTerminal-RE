@@ -40,7 +40,7 @@ class BlackListActivity : RefreshListActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setPageName(UiText.of("黑名单"))
+        setPageName(getString(R.string.pagename_black_list))
         emptyView?.text = getString(R.string.black_list_empty)
 
         setOnRefreshListener { loadPage(1, refresh = true) }
@@ -57,6 +57,9 @@ class BlackListActivity : RefreshListActivity() {
         if (refresh) {
             // 下拉刷新时先把「已到底」放开，否则翻页监听会以为没数据了
             bottom = false
+            // 也要把基类页码复位：goOnLoad 是 page++ 后把新值传进来的，
+            // 只在刷新里拉第一页而不动 page，翻到第 5 页再刷新，滚一下就会去拉第 6 页
+            this.page = 1
             setRefreshing(true)
         }
         CenterThreadPool.run {
@@ -73,13 +76,12 @@ class BlackListActivity : RefreshListActivity() {
                 onLoadComplete()
                 setRefreshing(false)
                 if (error != null) {
+                    // 一律交基类：它会 page-- 把这一页退回去（否则这一页永久丢失）、
+                    // 结束刷新状态并把异常报出来；第一页额外回到空视图
+                    loadFail(error)
                     if (page <= 1) {
-                        loadFail(error)
                         emptyView?.text = getString(R.string.black_list_empty)
                         showEmptyView()
-                    } else {
-                        // 后续页失败只是这一页没拿到，列表保持原样、提示一句即可
-                        MsgUtil.err(getString(R.string.text_load_failed), error)
                     }
                     return@runOnUiThread
                 }
@@ -116,7 +118,7 @@ class BlackListActivity : RefreshListActivity() {
     private fun confirmUnblock(user: UserInfo) {
         TerminalDialog.confirm(
             this,
-            title = UiText.of("解除拉黑"),
+            title = getString(R.string.black_list_unblock_title),
             message = getString(R.string.black_list_unblock_confirm, user.name),
             confirmText = getString(R.string.black_list_unblock),
             confirmIsDanger = false

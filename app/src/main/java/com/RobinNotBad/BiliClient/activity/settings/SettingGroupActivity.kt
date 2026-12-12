@@ -2014,13 +2014,15 @@ class SettingGroupActivity : RefreshListActivity() {
     // ==================== 弹幕云屏蔽（26.12.12） ====================
 
     /**
-     * 「弹幕云屏蔽」子页：总开关 + 智能等级 + 账号规则列表。
+     * 「弹幕云屏蔽」子页：总开关 + 账号规则列表（智能等级不在这页，见下）。
      *
      * <p>两套东西在用户眼里是一个功能，所以放一页：
      * - **账号云屏蔽规则**（关键词 / 正则 / 用户）：离线也可以增删不了，但**过滤照常生效**
      *   （用的是本地缓存，见 [DanmakuCloudFilterPolicy.cachedRules]），
      *   否则一断网就"屏蔽失效"会让人以为设置没保存；
-     * - **智能云屏蔽等级**：纯本地的 weight 阈值，与网络无关。
+     * - **智能云屏蔽等级**：纯本地的 weight 阈值，与网络无关。**入口不在这一页**——
+     *   它在播放器设置 →「弹幕」分组（同一条 [DanmakuCloudFilterPolicy.KEY_WEIGHT]），
+     *   两处各摆一份只会让人怀疑哪份算数。
      *
      * <p>页面状态（[cloudRules] / [cloudLoading] / [cloudError]）在拉取、增删、重建之间共享，
      * 每次变更后统一 `rebuild(GROUP_DANMAKU_CLOUD)` 重画，不再就地改行——行是声明式的，改起来只会错位。
@@ -2035,19 +2037,8 @@ class SettingGroupActivity : RefreshListActivity() {
             // 与其它播放器设置一致：快照在下次 prepare 时刷新，这里只提示生效时机
             MsgUtil.showMsg(getString(R.string.msg_danmaku_cloud_effective_next_load))
         }
-        val weightNames = (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { level ->
-            if (level == 0) getString(R.string.option_danmaku_cloud_weight_off)
-            else getString(R.string.option_danmaku_cloud_weight_level, level)
-        }
-        listChoose(
-            getString(R.string.setting_danmaku_cloud_weight),
-            getString(R.string.desc_danmaku_cloud_weight),
-            DanmakuCloudFilterPolicy.KEY_WEIGHT,
-            DanmakuCloudFilterPolicy.DEFAULT_WEIGHT.toString(),
-            weightNames,
-            (0..DanmakuCloudFilterPolicy.MAX_WEIGHT).map { it.toString() }
-        )
-
+        // 智能等级不在这页：入口在播放器设置 →「弹幕」（DanmakuCloudFilterPolicy.KEY_WEIGHT），
+        // 这里只留开关与规则列表，免得同一个阈值有两处写法。
         title(getString(R.string.text_danmaku_cloud_rules))
         nav(
             R.drawable.icon_sort_filter,

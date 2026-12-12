@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 审查上游 PR #57，就地修 8 条 P1；弹幕等级与云屏蔽合并成一份；列表长图加 4 倍上限（审查产出，L0 已验）**：
+  - **来路**：用户「同步远端代码，审查上游 PR」。完整审查报告在 `outputs/pr57/REVIEW.md`（`outputs/` 已 gitignore、不入库），这里只记**动过的代码**。基线 = `03607e98`（= 当时的 `origin/main`），审查与修改都在 `outputs/worktrees/wt-pr57-review` 的 `review/pr57` 分支上做，主工作树没动。
+  - **改法（逐条对应 REVIEW 的 P1 编号）**：
+    - **P1-1 / P1-2 列表刷新会跳页、后续页失败会丢页**：`activity/user/BlackListActivity.kt` 与 `activity/user/BlackroomActivity.kt` 的 `loadPage(page, refresh)` 在 `refresh` 分支补 `this.page = 1`——基类 `goOnLoad` 传进来的是 `page++` 之后的值，翻到第 N 页再下拉刷新就会去拉第 N+1 页；错误分支改调基类 `loadFail(error)`（`activity/base/RefreshListActivity.kt:276-281` 会 `page--` 并收起下拉状态），删掉原先「只 `MsgUtil.err` 弹一句、不回退页码」的分支，第一页额外回空视图。
+    - **P1-3 私信页可能抛 `Fragment not attached`**：`activity/message/PrivateChatFragment.kt` 13 处 `requireActivity().runOnUiThread { … }` 全部改成 `activity?.runOnUiThread { … }`；后台线程里那处 `this@PrivateChatFragment.requireActivity()` 改成 `val hostActivity = activity ?: return@run`，再用它建适配器。原先 `onDestroyView` 只 `cancel` 定时器，拦不住已经在跑的 task，一抛就是 `IllegalStateException: Fragment not attached`（进程直接被杀）。
+    - **P1-4 观看报告换档不重算**：`activity/user/WatchReportBaseActivity.kt` 的重算条件从 `mergedRecords.isNotEmpty()` 改成 `mergedRecords.isNotEmpty() || usageBuckets.isNotEmpty()`——只记到「App 使用时长」、没有历史记录时，切日期档位原先什么都不画。
+    - **P1-5 单张位图解码可能吃 37MB**：`util/ImagePreviewPolicy.decodeBoxPx` 加像素总量预算 `MAX_DECODE_PIXELS = 1_500_000`（≈6MB @ ARGB_8888），在原来的「宽 × 8 倍」上限之上再收紧一次；**只压高度、不动宽度**，等比关系不变。原先控件宽度拿不到时会回退屏幕宽，1080 宽 × 1:8 长图 = 9.33M px。
+    - **P1-6 长图在列表里能占十几屏**：新增 `MAX_PREVIEW_ASPECT = 4f`，`previewHeightPx` 按「宽 × 4」封顶，新增 `previewCropped(...)` 告诉调用方要不要裁；`util/ImagePreviewSizing.applyPreviewHeight(view, drawable, image)` 对超长图把里层 `ImageView` 设成 `CENTER_CROP` + 高度 `MATCH_PARENT`（居中裁剪、宽度铺满），`DynamicHolder` 传进容器里的那张 `imageView`。口径由用户拍板：「限到 4 倍宽，超出点进看图页看」。
+    - **P1-7 弹幕等级屏蔽有两份实现**：删 `player/DanmakuLevelPolicy.kt` 与其单测，判定与整段过滤并进 `player/DanmakuCloudFilterPolicy.kt`（`currentWeightThreshold()` / `filterSegmentByWeight()` / `filterSegmentsByWeight()`，`<= 0` 时原样返回入参、不改入参）；`DanmakuManager.loadFromProtobufSegments` 首窗口也按阈值过滤（此前解析层拿不到 `weight`，**首屏完全不受等级约束**），`appendSegments` 的后续窗口沿用 `cloudFilter.shouldDrop` 那条路。入口由用户拍板只留**播放器设置 →「弹幕」分组**（键统一 `DanmakuCloudFilterPolicy.KEY_WEIGHT`），`SettingGroupActivity` 的云屏蔽子页只剩开关 + 规则列表。
+    - **P1-8 用户可见文案硬编码**：档位名改由资源生成（`option_danmaku_cloud_weight_off` / `option_danmaku_cloud_weight_level`，顺带统一成「关闭 / N 级」）；`「黑名单」「小黑屋」` 走既有 `pagename_black_list` / `pagename_blackroom`（`UiText` 补两条映射，菜单里两处仍写 `UiText.of`，与相邻 15 条一致），「解除拉黑」新增 `black_list_unblock_title`。
+  - **不改的地方**：PR 的其余功能（小黑屋、私信卡片、观看报告重做、短链一级入口、每日领经验、彩色弹幕、番剧续播等）一行未动；`DanmakuCloudFilterPolicy.KEY_WEIGHT` 的存档键与取值范围没变，老用户的档位不会丢；`assembleRelease` 未跑（本机无 keystore，R8 与签名链路仍未验证）。
+  - **单测**：`DanmakuCloudFilterPolicyTest` +4 例（等级过滤丢低档且不改入参 / 不需要时原样返回含 -1 / 整段滤空 / 批量不动入参），`ImagePreviewPolicyTest` 新增 `超过四倍宽才算需要裁剪` 并把 1:20 长图的期望从 8000 改成 1600（= 400 × 4）；`DanmakuLevelPolicyTest` 8 例随合并删除。
+  - **L0**：已验——`:app:assembleStandardDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 9s**：**431 套件 / 4594 例 / 0 失败 / 0 错误 / 0 跳过**，`assembleStandardDebug` 出包。首轮红的原因是 `PlayerSettingsGroups.danmaku()` 里我把 `val weightNames` 写进了 `listOf(...)` 的参数表（Kotlin 不允许声明式语句做实参），改成在 `listChoose` 实参里直接 `map` 生成即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM3/§EM4（4 倍上限与居中裁剪、回退开关）、§EO1/§EO6（等级入口在播放器设置、云屏蔽开关关掉时等级不生效、首屏就变稀）。
+
 - **26.12.12 私信用户卡片搬家：会话列表右滑 → 聊天页左滑打开独立用户简略页（用户要求，L0 待填）**：
   - **来路**：用户原话「私信聊天页左滑显示用户简略卡片，消息免打扰，举报聊天和置顶聊天」。此前已提交的是「会话列表右滑弹卡片」（本文件下一条），用户改主意，多轮问清后拍板：入口从会话列表**搬到聊天页**、方向改**左滑**、形态改**单开独立页面**（不是弹窗）、页面**极简**（头像 + 昵称 + 三个操作）、打开后**原聊天页保留**（返回键回聊天页）、沿用未提交的 `SwipePageLayout.swipeLeft` 改动、举报仍走私有门面。
   - **改法**：
@@ -166,15 +181,16 @@
   - **参考到的东西**：PiliPlus 的「等级屏蔽」就是 `Pref.danmakuWeight`（`SettingBoxKey.danmakuWeight`，默认 0）——按每条弹幕的 `weight`（0-10）挡；发送彩色弹幕见 `PiliPlus/lib/http/danmaku.dart` 的 `shootDanmaku`（`color` + `colorful=60001` + `rnd`）与 `pages/video/send_danmaku/view.dart` 那排标准色。**这个快照里 PiliPlus 的 Dart 侧没有真正的过滤调用**（判定在它 fork 的 `canvas_danmaku` 里），所以过滤这一层由我们在 `DanmakuManager` 里自己实现。
   - **为什么用 `weight` 而不是 XML 的 `p[8]`**：新版播放器走 protobuf 分段，`DanmakuElem` 里**没有单独的账号等级字段**；`weight`（0-10）就是客户端做「弹幕等级屏蔽」的那个维度（web 端 XML 里同含义的是 `p` 属性第 9 项）。要严格按账号等级只能拉整段 XML 再按 dmid 匹配，手表上不划算，也没必要。
   - **改法**：
-    - `player/DanmakuLevelPolicy.kt`（新增，纯函数）：`sanitize/parseStored/fromPrefs`、`isBlocked(weight, min)`（0 = 不屏蔽，**等于阈值放行**）、`filterSegment/filterSegments`（不需要过滤时**原样返回入参**；需要时建新对象、不改入参——分段对象还被窗口加载器/缓存持有）。
-    - `player/DanmakuManager.kt`：`loadFromProtobufSegments`（首窗口，进解析器前就过滤）与 `appendSegments`（后续窗口，含 pending 队列）各过滤一次。
-    - 设置：`PlayerSettingsGroups.danmaku()` 加 `listChoose`「弹幕等级屏蔽」（不屏蔽 / Lv1–Lv10）；`SettingsIndex` 收录；文案进 `values/player_port_strings.xml`。
+    - `player/DanmakuCloudFilterPolicy.kt`（**合并后成为唯一实现**，纯函数）：`currentWeightThreshold()`（`isEnabled()` 为假返回 0，否则按 `clampWeight` 取 `KEY_WEIGHT`）、`filterSegmentByWeight/filterSegmentsByWeight`（`min <= 0` 时**原样返回入参**；需要时建新对象、不改入参——分段对象还被窗口加载器/缓存持有；`elem.weight in 0 until min` 判丢，等于阈值放行）。原先另起的 `DanmakuLevelPolicy.kt` 已删除合并进来，见本节末「合并」。
+    - `player/DanmakuManager.kt`：`loadFromProtobufSegments`（首窗口，进解析器前就按同一阈值过滤）与 `appendSegments`（后续窗口，含 pending 队列，逐条走 `cloudFilter.shouldDrop(content, midHash, weight)`）各过滤一次——首窗口原先拿不到 `weight`、等级只在后续窗口生效的老问题一并修掉。
+    - 设置：`PlayerSettingsGroups.danmaku()` 的 `listChoose`「弹幕等级屏蔽」（关闭 / 1 级–10 级，档位文案走 `option_danmaku_cloud_weight_off|level`）**与云屏蔽共用同一条设置**（`DanmakuCloudFilterPolicy.KEY_WEIGHT`）；`SettingsIndex` 收录；文案进 `values/player_port_strings.xml`。云屏蔽子页只留开关 + 规则列表，不再重复放等级。
     - `player/DanmakuSendColorPolicy.kt`（新增，纯函数）：web 那 12 个标准色、存档值兜底、渐变彩色的「请求色 / 回显色」口径。
     - `api/DanmakuApi.java`：`sendVideoDanmakuByAid` / `ByBvid` 各加一个 `boolean colorful` 重载（带 `colorful=60001` 且 `color` 固定白色），旧 6 参签名保留转调。
     - `api/LiveDanmakuApi.java`：`send(roomId, text, color)` 重载；新增 `getSendColors(roomId)`（`GetDMConfigByGroup`）+ 纯解析 `parseSendColors(json)`（只收 `status == 1`、按序去重、白色置顶）+ `defaultSendColors()` 兜底。
     - `PlayerActivity` + `activity_player.xml`：发弹幕卡片里加一条可横滑的色块行（视频 = 标准色 + 渐变球；直播 = 接口给的配色），选中项用主题色描边；颜色落盘 `player_danmaku_send_color` / `player_danmaku_send_colorful`，视频发送与本地回显都带上。
   - **不改的地方**：弹幕屏蔽词、本人弹幕边框、行数/字号/速度那一批一行未动；直播发送的字数 / 节流 / 错误码映射不变（只多一个颜色参数）。
-  - **单测**：新增 `DanmakuLevelPolicyTest` 8 例、`DanmakuSendColorPolicyTest` 4 例；`LiveDanmakuApiTest` 新增 3 例（配色解析含禁用色与去重、异常输入、`color` 落进请求体）。
+  - **单测**：既有 `DanmakuCloudFilterPolicyTest` 追加 4 例（等级过滤丢掉低档弹幕且不改入参 / 不需要时原样返回含 -1 / 整段被滤空时返回空列表段 / 批量过滤不动入参），原 `DanmakuLevelPolicyTest` 的 8 例随合并迁入并收敛成这 4 条；`DanmakuSendColorPolicyTest` 4 例；`LiveDanmakuApiTest` 新增 3 例（配色解析含禁用色与去重、异常输入、`color` 落进请求体）。
+  - **合并（26.12.12 审查 PR #57 时，用户拍板）**：此前等级屏蔽与账号级云屏蔽各做了一份判定（前者 `KEY_MIN_LEVEL` + `DanmakuLevelPolicy.kt`、后者 `KEY_WEIGHT` + `DanmakuCloudFilterPolicy.kt`），两个设置入口、两套键，而且只有后续窗口生效。拍板合并成一份：只留**播放器设置 →「弹幕」分组**一个入口（键统一为 `KEY_WEIGHT`），判定落进 `DanmakuCloudFilterPolicy`，`DanmakuLevelPolicy.kt` 与其单测删除，云屏蔽子页只剩开关 + 规则列表；首窗口也按同一阈值过滤。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 47s**：422 套件 / **4476 例 / 0 失败 / 0 错误**，两个 flavor 的 debug APK 全部产出。中间踩一次：`getSendColors` 的 catch 里写了不会抛的 `JSONException`（Java 受检异常未抛出 → javac 报错），去掉即可。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EO（EO1–EO6）。
 
@@ -192,17 +208,17 @@
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EN（EN1–EN5：菜单入口与输入页、三种链接都能跳、菜单顺序可排序/关掉、老用户回填位置、反馈卡在设置首页且分组里不再重复）。
 
 - **26.12.12 评论区 / 动态首图改成「按原比例预览」，加设置回退（用户要求，L0 待填）**：
-  - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。
+  - **来路**：用户原话「评论区，动态之类的有图的地方，默认不再强制压扁，而是使用原比例预览，并在设置里加回退开关」。追问现象时确认是「图片被拉伸变形（长宽比不对）」；超高图的策略选「按原比例，多高就多高」。**审查 PR #57 时补定口径（用户拍板）**：列表里最高按**4 倍宽**算高（`MAX_PREVIEW_ASPECT`），比 4:1 更长的图按 4:1 居中裁剪、只露中间一段，点进看图页看全图——避免一张 1:20 的长截图在列表里占满十几屏。
   - **根因（能读到的三条链）**：① 动态配图容器 `cell_dynamic_image` 在两个卡片布局里是用 `android:layout_height="match_parent"` 的 `<include>` 引入的——它自己的根是 `wrap_content`，被父布局给的测量上限限死，超高的图只能被截掉一段；② 动态首图的 Glide 请求带 `centerCrop()`（覆盖裁剪），而且解码尺寸没按图片比例给；③ 评论区 `imageCard` 与动态 `imageView` 都没显式写 `scaleType`，靠控件默认值——一旦某条链把控件量成非图片比例，`fitXY` 语义下就是压扁。
   - **改法**：
-    - `util/ImagePreviewPolicy.kt`（新增，纯函数）：`decodeBoxPx(widthPx)`（解码框 = 控件宽 × `MAX_DECODE_ASPECT`=8，`CENTER_INSIDE` 保证等比——超高图只是变糊、比例永远对）、`previewHeightPx(widthPx, w, h)`（= 宽 × 图高/图宽，至少 1px；参数无效返回 0 表示别钉高度）。
-    - `util/ImagePreviewSizing.kt`（新增）：`useOriginalRatio()` 把控件设成 `FIT_CENTER` + `adjustViewBounds`；`applyPreviewHeight()` 在图片到手后按真实比例把**容器**高度钉成具体像素（动态那个容器是 `match_parent` 高度，钉在图片自己身上会被父布局截掉）。
+    - `util/ImagePreviewPolicy.kt`（新增，纯函数）：`decodeBoxPx(widthPx)`（解码框 = min(控件宽 × `MAX_DECODE_ASPECT`=8, `MAX_DECODE_PIXELS`/宽)，`CENTER_INSIDE` 保证等比——超高图只是变糊、比例永远对）、`previewHeightPx(widthPx, w, h)`（= 宽 × 图高/图宽，至少 1px；**上限为宽 × `MAX_PREVIEW_ASPECT`=4**；参数无效返回 0 表示别钉高度）、`previewCropped(...)`（给的是不是被截断的超长图）。
+    - `util/ImagePreviewSizing.kt`（新增）：`useOriginalRatio()` 把控件设成 `FIT_CENTER` + `adjustViewBounds`；`applyPreviewHeight(view, drawable, image)` 在图片到手后按真实比例把**容器**高度钉成具体像素（动态那个容器是 `match_parent` 高度，钉在图片自己身上会被父布局截掉），并按 `previewCropped` 把里层 `ImageView` 切成 `CENTER_CROP` + 高度 `MATCH_PARENT`（超长图只露中间一段）。
     - `util/GlideUtil.java`：新增 `previewOptions(view)` 与 `previewWidthPx(view)`——只按控件**宽度**推解码框，不碰控件当前高度（那张图多高不能由上一张图决定）。
     - `adapter/ReplyAdapter.kt`（评论区首图）与 `adapter/dynamic/DynamicHolder.kt`（动态首图，含转发子动态）：开关开时走上面的原比例路径，并在 `onResourceReady` 里钉高度；关时**原代码原样**（`thumbOptions` / `thumbOptionsCover` + `centerCrop`）。
     - 布局：`cell_reply_list.xml` 的 `imageCard`、`cell_dynamic_image.xml` 的 `imageView` 补 `android:scaleType="fitCenter"`，把语义写死、不再靠默认值。
     - 设置：`SettingsKeys.UI_IMAGE_PREVIEW_ORIGINAL` + `UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true`；偏好设置「交互优化」段加「图片按原比例预览」；`SettingsIndex` 加可搜索条目；`strings.xml` 两条文案。
   - **不改的地方**：视频卡（16:9 封面）、头像、专栏 / 笔记正文内嵌图、表情、看图页都未动；点首图仍然进图片查看器看全部图。
-  - **单测**：新增 `ImagePreviewPolicyTest` 6 例（解码框宽/下限/拿不到宽不 override、按比例算高度含 1:20 长图与 16:9 横图、极扁图至少 1px、参数无效不钉高度）。
+  - **单测**：新增 `ImagePreviewPolicyTest` 7 例（解码框宽/下限/拿不到宽不 override/像素总量上限、按比例算高度含 1:20 长图与 16:9 横图与 1.9 倍竖图、极扁图至少 1px、参数无效不钉高度、正好 4 倍不裁 vs 1:20 要裁）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 58s**：420 个套件 / **4457 例 / 0 失败 / 0 错误**（`ImagePreviewPolicyTest` 6 例全绿），两个 flavor 的 debug APK 全部产出。路上踩到两个只跟本机/编译器有关的坑，都记在这里免得下次重踩：① 两个 Holder 里各内联一个 `RequestListener` 匿名对象时，Kotlin **IR lowering 直接 `OutOfMemoryError: Java heap space`**（不是代码错）——把回调抽成 `ImagePreviewSizing.ratioListener()`，同时给 `outputs/gradle-home/gradle.properties` 加 `org.gradle.jvmargs=-Xmx4g` / `kotlin.daemon.jvmargs=-Xmx3g`；② `ImagePreviewPolicy` 是 Kotlin `object`，Java 侧（`GlideUtil`）要调必须加 `@JvmStatic`，否则 `compileDebugJavaWithJavac` 报找不到符号。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EM（EM1–EM5：动态首图、评论首图、超高长图不压扁、回退开关与设置搜索、滚动与点击回归）。**编号说明**：合并上游后本节由 §EL 顺延为 §EM——上游 26.12.12 的「听歌亮色」那条先占了 §EL；本条与短链、弹幕那几条的提交说明里写的仍是旧编号。
 

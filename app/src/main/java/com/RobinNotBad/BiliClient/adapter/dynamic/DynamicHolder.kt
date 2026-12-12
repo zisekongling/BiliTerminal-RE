@@ -945,7 +945,7 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
                                 // 高度钉在**容器**上：容器在 cell_dynamic.xml 里是 match_parent 高度，
                                 // 父布局的测量上限会把超高图截掉一段，钉在图片自己身上没用。
                                 request.listener(
-                                    ImagePreviewSizing.ratioListener(cell_dynamic_image)
+                                    ImagePreviewSizing.ratioListener(cell_dynamic_image, imageView)
                                 )
                             } else {
                                 request.centerCrop()

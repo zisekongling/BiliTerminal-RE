@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.util
 
 import android.graphics.drawable.Drawable
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import com.bumptech.glide.load.DataSource
 import com.bumptech.glide.load.engine.GlideException
@@ -29,23 +30,43 @@ object ImagePreviewSizing {
     }
 
     /**
-     * 按 [drawable] 的宽高比把 [view] 的高度钉成「宽 × 高/宽」。
+     * 按 [drawable] 的宽高比把 [view] 的高度钉成「宽 × 高/宽」，最多宽 × [ImagePreviewPolicy.MAX_PREVIEW_ASPECT]。
      *
      * 高度用 `layoutParams.height` 的**具体像素**表达（不是 `wrap_content`），父布局才会按
-     * 这个尺寸排；图还没量出宽度、比例无效或已经对得上时什么都不做。
+     * 这个尺寸排；图还没量出宽度、比例无效时什么都不做。
+     *
+     * 超过上限（[ImagePreviewPolicy.previewCropped]）时改成**居中裁剪**：宽度铺满、纵向只看中段。
+     * 仍用 `FIT_CENTER` 的话，1:20 的长截图会缩成一条窄柱（高度到顶、宽度只剩两成），
+     * 比裁掉一段更难认——想看全图点进看图页。
+     *
+     * @param image 真正显示位图的那张 [ImageView]；动态卡片钉高度的是**外层容器**，这里必须传进来，
+     *              否则缩放方式改了也落不到图片上（[ReplyAdapter] 钉的就是图片自己，可以不传）
      */
-    fun applyPreviewHeight(view: View, drawable: Drawable?) {
+    @JvmStatic
+    @JvmOverloads
+    fun applyPreviewHeight(view: View, drawable: Drawable?, image: ImageView? = null) {
         val d = drawable ?: return
-        val height = ImagePreviewPolicy.previewHeightPx(
-            view.width,
-            d.intrinsicWidth,
-            d.intrinsicHeight
-        )
+        val width = view.width
+        val height = ImagePreviewPolicy.previewHeightPx(width, d.intrinsicWidth, d.intrinsicHeight)
         if (height <= 0) return
+        val cropped = ImagePreviewPolicy.previewCropped(width, d.intrinsicWidth, d.intrinsicHeight)
         val params = view.layoutParams ?: return
-        if (params.height == height) return
-        params.height = height
-        view.layoutParams = params
+        if (params.height != height) {
+            params.height = height
+            view.layoutParams = params
+        }
+        val iv = image ?: (view as? ImageView) ?: return
+        if (iv !== view) {
+            // 容器高度被钉死之后，里面的图片要撑满容器，裁剪才有意义（布局里它是 wrap_content）
+            val lp = iv.layoutParams
+            if (lp != null && lp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                iv.layoutParams = lp
+            }
+        }
+        iv.scaleType =
+            if (cropped) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+        iv.adjustViewBounds = !cropped
     }
 
     /**
@@ -55,9 +76,11 @@ object ImagePreviewSizing {
      * 再内联匿名类会把 Kotlin IR 撑到编译期 `IR lowering` 直接 OOM（本机实测踩过一次）。
      *
      * @param container 要钉高度的控件（动态那条链钉的是**容器**，见 [applyPreviewHeight] 的说明）
+     * @param image     容器里真正显示位图的 [ImageView]；省略时认为容器自己就是图片
      */
     @JvmStatic
-    fun ratioListener(container: View): RequestListener<Drawable> =
+    @JvmOverloads
+    fun ratioListener(container: View, image: ImageView? = null): RequestListener<Drawable> =
         object : RequestListener<Drawable> {
             override fun onLoadFailed(
                 e: GlideException?,
@@ -73,7 +96,7 @@ object ImagePreviewSizing {
                 dataSource: DataSource,
                 isFirstResource: Boolean
             ): Boolean {
-                applyPreviewHeight(container, resource)
+                applyPreviewHeight(container, resource, image)
                 return false
             }
         }

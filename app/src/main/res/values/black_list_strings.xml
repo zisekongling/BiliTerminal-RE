@@ -10,6 +10,8 @@
 
     <!-- 每行行尾的动作按钮：解除拉黑 -->
     <string name="black_list_unblock">解除</string>
+    <!-- 确认弹窗标题 -->
+    <string name="black_list_unblock_title">解除拉黑</string>
     <string name="black_list_unblock_confirm">把「%1$s」移出黑名单？</string>
     <string name="black_list_unblocked">已解除拉黑「%1$s」</string>
     <string name="black_list_unblock_failed">解除失败，请稍后再试</string>
