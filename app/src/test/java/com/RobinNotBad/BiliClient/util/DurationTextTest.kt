@@ -11,6 +11,22 @@ import org.junit.Test
 class DurationTextTest {
 
     @Test
+    fun missingAndNullFieldsFallThrough() {
+        assertEquals(65L, DurationText.secondsOf(JSONObject("""{"duration":null,"length":"1:05"}""")))
+        assertEquals(0L, DurationText.secondsOf(JSONObject()))
+    }
+
+    @Test
+    fun playPositionKeepsZeroAndTruncatesMilliseconds() {
+        assertEquals("00:00", TimeUtil.formatPlayPosition(Long.MIN_VALUE))
+        assertEquals("00:00", TimeUtil.formatPlayPosition(999L))
+        assertEquals("00:01", TimeUtil.formatPlayPosition(1000L))
+        assertEquals("59:59", TimeUtil.formatPlayPosition(3_599_999L))
+        assertEquals("1:00:00", TimeUtil.formatPlayPosition(3_600_000L))
+        assertEquals("100:09:10", DurationText.format(360_550L))
+    }
+
+    @Test
     fun secondsOf_readsNumericSeconds() {
         // 热门 / 排行 / 推荐这一批：duration 是数值秒
         assertEquals(754L, DurationText.secondsOf(JSONObject("""{"duration":754}""")))

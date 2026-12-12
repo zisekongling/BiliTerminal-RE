@@ -193,7 +193,8 @@ android {
             }
 
             zipAlignEnabled true
-            crunchPngs false
+            // 两个正式版共用 AAPT2 的无损 PNG 压缩，调试构建仍跳过。
+            crunchPngs true
         }
         debug {
             buildConfigField "boolean", "BETA", String.valueOf(appChannel != 'stable')

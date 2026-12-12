@@ -82,12 +82,8 @@ object TimeUtil {
      */
     @JvmStatic
     fun formatPlayPosition(millis: Long): String {
-        val totalSec = if (millis <= 0L) 0L else millis / 1000
-        val hour = totalSec / 3600
-        val minute = totalSec % 3600 / 60
-        val second = totalSec % 60
-        return if (hour > 0) String.format(Locale.US, "%d:%02d:%02d", hour, minute, second)
-        else String.format(Locale.US, "%02d:%02d", minute, second)
+        // 角标会隐藏零时长，播放位置则始终显示到秒。
+        return if (millis < 1000L) "00:00" else DurationText.format(millis / 1000)
     }
 
     /** `yyyy-MM-dd HH:mm` */

@@ -1,7 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * 视频卡片时长：把各列表接口五花八门的时长字段收敛成「秒」，再按需渲染成 `MM:SS`。
@@ -72,7 +71,6 @@ object DurationText {
     /** 在 [json] 里按 [keys] 的顺序找第一个能解析成正数的时长，全都没有就返回 0。 */
     private fun secondsIn(json: JSONObject, keys: Array<String>): Long {
         for (key in keys) {
-            if (!json.has(key) || json.isNull(key)) continue
             val seconds = when (val raw = json.opt(key)) {
                 is Number -> raw.toLong()
                 is String -> parse(raw)
@@ -117,10 +115,13 @@ object DurationText {
         val hours = seconds / 3600
         val minutes = (seconds % 3600) / 60
         val secs = seconds % 60
-        return if (hours > 0L) {
-            String.format(Locale.CHINA, "%d:%02d:%02d", hours, minutes, secs)
-        } else {
-            String.format(Locale.CHINA, "%02d:%02d", minutes, secs)
+        // 滚动时每张卡片都要格式化时长，直接补零可省去格式串解析和数字装箱。
+        return buildString(8) {
+            if (hours > 0) append(hours).append(':')
+            if (minutes < 10) append('0')
+            append(minutes).append(':')
+            if (secs < 10) append('0')
+            append(secs)
         }
     }
 }
