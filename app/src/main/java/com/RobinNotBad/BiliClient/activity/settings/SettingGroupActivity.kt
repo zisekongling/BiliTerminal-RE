@@ -46,6 +46,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
+import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
@@ -72,6 +73,7 @@ import com.RobinNotBad.BiliClient.util.TranslatePrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
+import com.RobinNotBad.BiliClient.util.VipDailyExperience
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
 import com.RobinNotBad.BiliClient.util.recommend.BlockedAuthorStore
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
@@ -155,6 +157,14 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 已经排过一次延迟重建：280ms 内连点两下开关也只重建一次（#447）。 */
     private var pendingRecreate = false
+
+    /**
+     * 「大会员每日自动领取经验」那一行的会员状态是否已经向服务端问过一次（26.12.12）。
+     *
+     * 每个页面实例只问一次：这行建的时候会自动触发一次后台刷新，刷新回来若状态有变就重建整页，
+     * 而重建又会再走一遍建行逻辑——不设这道闸门就会无限「重建 → 请求 → 重建」。
+     */
+    private var vipStateRefreshed = false
 
     /** 正在等选择结果的存储路径设置项（缓存路径 / 图片下载路径），一个 launcher 服务两行。 */
     private var pendingPathKey: String? = null
@@ -415,9 +425,25 @@ class SettingGroupActivity : RefreshListActivity() {
         sections.add(SettingSection("note", "", "", desc, ""))
     }
 
-    private fun switch(name: String, desc: String?, key: String, default: Boolean, onChange: ((Boolean) -> Unit)? = null) {
+    /**
+     * 一行开关。
+     *
+     * [enabled] 是「当前能不能动」的展示判断（默认能动）：false 时整行灰掉、不许勾，但**不改存档值**
+     * ——典型用法是非大会员时的「每日自动领取大会员经验」，会员续回来后用户原来的选择还在。
+     * 参数顺序把 [onChange] 留在最后：全仓既有写法都是尾随 lambda，中间插一个带默认值的参数不会打断它。
+     */
+    private fun switch(
+        name: String,
+        desc: String?,
+        key: String,
+        default: Boolean,
+        enabled: Boolean = true,
+        onChange: ((Boolean) -> Unit)? = null
+    ) {
         val extra = if (onChange != null) SettingsAdapter.SwitchExtra(onChange = onChange) else null
-        sections.add(SettingSection("switch", name, key, desc ?: "", default.toString(), extra))
+        val section = SettingSection("switch", name, key, desc ?: "", default.toString(), extra)
+        section.enabled = enabled
+        sections.add(section)
     }
 
     private fun input(name: String, desc: String?, key: String, type: String, default: String, save: ((String) -> Unit)? = null) {
@@ -498,6 +524,47 @@ class SettingGroupActivity : RefreshListActivity() {
                 AccountAuditLog.clear()
                 MsgUtil.showMsg(getString(R.string.account_audit_cleared))
             }.show()
+        }
+
+        // ==================== 大会员（26.12.12） ====================
+        // 「每日自动领取大会员经验」：非大会员时这一行**灰掉、不许勾**（用户明确要求）。
+        // 判据与清晰度锁态同源（AccountStateStore，nav 的 vip.status）；先按本地缓存画，
+        // 再在后台问一次真实状态，变了才重建这一页——打开设置页不该等网络。
+        title(getString(R.string.setting_vip_group_title))
+        val vip = AccountStateStore.cached().vip
+        switch(
+            getString(R.string.setting_vip_experience_auto_name),
+            getString(
+                if (vip) R.string.desc_vip_experience_auto_claim
+                else R.string.desc_vip_experience_auto_claim_not_vip
+            ),
+            SettingsKeys.VIP_EXPERIENCE_AUTO_CLAIM,
+            VipDailyExperience.DEFAULT_ENABLED,
+            enabled = vip
+        )
+        refreshVipExperienceRow()
+    }
+
+    /**
+     * 后台问一次真实的大会员状态，和本地缓存不一致时重建「账号与登录」这一页。
+     *
+     * 每个页面实例只问一次（[vipStateRefreshed]）：否则开关一勾就 `rebuild("account")`，
+     * 又会再进这里、再发一次 nav 请求。
+     *
+     * 未登录时直接不问——`AccountStateStore.refresh` 没有凭证本来就会退成未登录。
+     */
+    private fun refreshVipExperienceRow() {
+        if (vipStateRefreshed) return
+        if (SharedPreferencesUtil.getLong(SettingsKeys.MID, 0L) == 0L) return
+        vipStateRefreshed = true
+        val before = AccountStateStore.cached().vip
+        CenterThreadPool.run {
+            val after = AccountStateStore.refresh()
+            if (after.vip == before) return@run
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                rebuild("account")
+            }
         }
     }
 

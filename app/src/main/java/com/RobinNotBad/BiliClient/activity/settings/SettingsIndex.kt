@@ -228,6 +228,13 @@ object SettingsIndex {
                 text(R.string.settingtext_settinggroupactivity_097)
             )
         }
+        // 「每日自动领取大会员经验」（26.12.12）：在「账号与登录」的大会员段里。
+        // 非大会员时页内那一行是禁用的，但搜索条目仍保留——用户搜「大会员 经验」找到它，
+        // 跳过去正好看到「仅大会员可用」的说明，比搜不到更解释得清。
+        list += Entry(
+            text(R.string.setting_vip_experience_auto_name),
+            text(R.string.desc_vip_experience_auto_claim)
+        ) { a -> openGroup(a, "account", groupAccount, text(R.string.setting_vip_experience_auto_name)) }
         list += Entry(text(R.string.pagename_setting_menu), text(R.string.settingtext_settinggroupactivity_041)) { a ->
             a.startActivity(Intent(a, SettingMenuActivity::class.java))
         }

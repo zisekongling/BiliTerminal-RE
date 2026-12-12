@@ -12,6 +12,14 @@ object SettingsKeys {
     /** 当前登录用户 mid（0 表示未登录）。 */
     const val MID = "mid"
 
+    /**
+     * 每日自动领取大会员经验（26.12.12，**默认关**）。
+     *
+     * 打开后每次冷启动检查一次、一天最多领一次（不引入后台定时器，理由见 `util/VipDailyExperience`）。
+     * 非大会员时设置页里这一行直接禁用——判据是 `AccountStateStore`（`nav` 的 `vip.status`）。
+     */
+    const val VIP_EXPERIENCE_AUTO_CLAIM = "vip_experience_auto_claim"
+
     // ==================== 界面与外观 ====================
     /**
      * 表情动图（26.11.28，控制台反馈 #212）：开启时 GIF / 动图 WebP / APNG 表情会播放，

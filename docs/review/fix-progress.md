@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 设置里加「每日自动领取大会员经验」，非大会员时禁用（用户要求，L0 待填）**：
+  - **来路**：用户原话「给设置里面加上每日自动领取大会员经验功能，当检测到用户不是大会员时，此功能按钮禁用」。四个岔路口都问过并拍板：① 打开应用时补领、一天最多一次（不引入后台定时）；② 放在「账号与登录」；③ 默认关闭；④ 只在失败时提示。
+  - **改法**：
+    - `util/VipDailyExperience.kt`（新增）：纯逻辑 `classify(code, isGrant)`（`0+is_grant`=领到、`69198` 与 `0` 无 grant=今日已领、`-101`/`-111`/`6034007`=静默跳过、其余=失败）+ `shouldAttempt(开关 / 登录 / 大会员 / 今天是否办完)` + `dayKey`；`runOnStartup()` 是冷启动钩子——先用 `AccountStateStore.cached()` 判一次（免掉一次 `nav` 请求），缓存说「不是」才 `refresh()`；成功或已领写 `vip_experience_done_day`，失败**不写**、下次启动重试。
+    - `BiliTerminal.onCreate`：在追番更新提醒之后 `CenterThreadPool.run { VipDailyExperience.runOnStartup() }`，与未读检查 / 追番提醒同一套「只在冷启动、不起后台定时器」的口径；开关关着时只是一次 SP 读 + 立刻返回。
+    - 设置：`SettingsKeys.VIP_EXPERIENCE_AUTO_CLAIM`（默认关）；`SettingGroupActivity` 账号分组末尾加「大会员」段与那一行开关（`switch()` 辅助函数新增 `enabled` 参数，放在 `onChange` 之前，尾随 lambda 的旧调用点一个都不用改）；`model/SettingSection.java` 新增 `enabled` 字段；`SettingsAdapter.SwitchHolder` 按它把整行灰掉（`DISABLED_ALPHA` = 0.45）并 `isEnabled=false`，**只改展示、不碰存档值**；`SettingsIndex` 收录可搜索条目；`strings.xml` 五条文案。
+    - 会员判据：与清晰度锁态同源（`AccountStateStore`，`nav` 的 `vip.status == 1`）。进设置页先按本地缓存画（不等网络），再在后台校准一次，状态变了才 `rebuild("account")`；`vipStateRefreshed` 闸门防止「重建 → 请求 → 重建」死循环。
+  - **不改的地方**：大会员详情页那个手动「领取每日经验」按钮原样保留；`VipApi.addExperience()` 一行未动（口径见公开快照 `bilibili-API/docs/vip/action.md` 的「大会员每日经验」一节）；没有引入 WorkManager / AlarmManager。
+  - **单测**：新增 `VipDailyExperienceTest` 10 例（开关关 / 未登录 / 非大会员 / 当天已办 / 条件齐备 / 空日期、返回码五档、日期键格式与「隔 24 小时必换一天」）。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL**（首轮 2m 13s，两个 flavor 的 debug APK 全部产出）：**423 套件 / 4486 例 / 0 失败 / 0 错误**（新增 `VipDailyExperienceTest` 10 例全绿）。**本机环境坑**：首轮 `ConventionGuardTest > 没有被强推入库的忽略文件` 失败，原因是 Gradle 子进程的 `PATH` 里没有 `git`（`Cannot run program "git": CreateProcess error=2`），本机 git 在 `Q:\git\cmd`；把它加进 `PATH` 后重跑 `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 24s**，全绿。与本次改动无关，但下次跑全量单测记得带上。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EP（EP1–EP6：整行禁用观感、大会员可勾、真自动领到、失败提示、设置搜索、到期/续费后存档仍保留）。
+
 - **26.12.12 弹幕加「等级屏蔽」与「发送彩色弹幕」（参考 PiliPlus，L0 已验）**：
   - **来路**：用户原话「参考目录下piliplus的代码，给弹幕加上等级屏蔽和发送彩色弹幕功能」，随后补一句「piliplus不是有B站用户等级屏蔽吗，某等级以下的弹幕不看」。
   - **关联反馈**：控制台 **#403（可能已解决，口径待确认）**——这条反馈具体要的是「等级屏蔽」还是「彩色弹幕」或两者，还没有答复；先按「可能解决」关联，等口径明确后再在提交说明与本节补精确描述（别当成已确认的修复来引用）。

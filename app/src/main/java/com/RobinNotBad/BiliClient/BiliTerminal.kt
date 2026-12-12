@@ -50,6 +50,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateManager
+import com.RobinNotBad.BiliClient.util.VipDailyExperience
 import me.ele.uetool.UETool
 import org.json.JSONException
 import java.io.IOException
@@ -686,6 +687,11 @@ class BiliTerminal : Application() {
                     }
                 }
             }
+
+            // 大会员每日经验自动领取（26.12.12，开关默认关）：同样只在冷启动勾一次、一天最多领一次。
+            // 开关 / 登录态 / 大会员判定 / 「今天是否已经领过」全在 VipDailyExperience 里，
+            // 未开启时这行只是一次 SP 读 + 立刻返回，不会碰网络。
+            CenterThreadPool.run { VipDailyExperience.runOnStartup() }
 
             checkAppUpdate()
             // 26.11.16：开发者回复后用户完全不知情（反馈详情只能自己点进去看），
