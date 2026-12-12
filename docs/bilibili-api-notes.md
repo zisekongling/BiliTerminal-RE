@@ -470,3 +470,4 @@
 - **一键已读里 `ack_seqno` 取会话的 `max_seqno`，不是会话的 `ack_seqno` 字段**：`x/relation/*` 那套无关；这里 `update_ack` 的语义是「把这条及以前的消息设为已读」，#281 已证明传 0 服务端不认、未读消不掉。`PrivateMsgApi.markAllReadRequest` 把这个口径收成纯函数并钉了单测。
 - **`session_type` 用会话对象自己的值**：1 用户 / 2 粉丝团。`get_sessions` 请求参数用的是另一套口径（1 用户与系统 / 3 粉丝团），与会话对象里的 `session_type` 不是同一套值，别拿请求参数去读响应里的会话。粉丝团 id 比 mid 大得多、官方会话 talker_id 是合成 id，两者都照常 ack（26.11.30 实测官方合成 id 的 ack 回 code 0）。
 - **不要假装有置读接口**：回复/赞/@ 清本地角标后，下次 `MessageUnreadRefresh.fetch()` 会用服务端 `checkMessageUnread()` 的真值把角标写回——这是必然发生的，所以确认框与结果提示必须如实说明，不能说成「全部已读」。
+- **粉丝未读没有「只读/只置读」的版本（26.12.12 核对快照）**：`x/relation/followers/unread/count`（`docs/user/relation.md` §获取自己粉丝列表的未读状态）**读到 `count` 的同时就会把那一位未读重置**，快照里没有第二个「只查询不重置」或「稍后标记已读」的接口。所以想在消息页展示「新增粉丝数」又不动 B 站自己的红点，只能本地算（`util/FansNewCount.kt`：用粉丝明细的 `mtime` 对比上次看到的最新一条）；如果哪天要「服务端精确值」，唯一时机是**用户真正打开粉丝列表**时调它——那一刻清零本来就符合 B 站语义。
