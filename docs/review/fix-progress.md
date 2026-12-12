@@ -31,6 +31,11 @@
   - **单测**：新增 `SwipeGestureMathTest` 7 例（左右方向 / 反向归零 / 横竖判据 / 反向退出终点）。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 35s**：**430 套件 / 4551 例 / 0 失败 / 0 错误**（比上一版 4544 例多 7 例：`SwipeGestureMathTest` 7 条方向 / 判据守卫），standard / coexist 两套 debug APK 全出；首轮 8 条红全是我删 `PrivateSessionSwipeHelper` 时把 `MessageActivity` 的 `MessageApi` / `PrivateMsgSessionsAdapter` 两个 import 一起删掉了，补回后全绿。已装包（用户同意卸载后重装标准版 debug：`adb install -r` 先遇签名不一致 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，经用户拍板卸载旧包再装成功；设备上只剩 `com.RobinNotBad.BiliClient`）。
   - **回归修复（同日，用户真机崩溃反馈）**：`kotlin.UninitializedPropertyAccessException: lateinit property sessionsView has not been initialized`（`MessageActivity.loadSessions$lambda$24$lambda$23:400`）——根因是删右滑入口时把紧邻的 `sessionsView = findViewById(R.id.sessions_list)` / `.isNestedScrollingEnabled = false` 一起删了，`loadSessions()` 回调里访问 `sessionsView` 崩溃。已恢复这两行；L0 重验 **BUILD SUCCESSFUL in 59s**（4551 例 / 0 失败），`adb install -r` 覆盖成功（这次签名一致、数据保留）。
+  - **回归修复 2（同日，用户真机反馈「左滑乱抖」+「要圆角卡片/简介/性别」）**：
+    - **乱抖根因**：`SwipePageLayout` 的 `reboundOnSwipe` 让整页跟手平移 + 回弹，和嵌套的消息列表竖向滚动抢手势。改法：新增 `fireOnDetect=true` 模式——判出明确横滑的**那一刻就回调一次、页面完全不位移、吃掉事件串**（UP/CANCEL 放开父容器，防误开会话）；`PrivateMsgActivity` 改用它，`reboundOnSwipe` 字段保留但通用默认值不变，短视频页行为不变。
+    - **卡片形态**：用户改口要「长方形圆角卡片 + 简介 + 性别」，`activity_chat_user.xml` 里资料区改成一个 `MaterialCardView`（圆角跟随主题 CardStyle、不写死）、内含头像 / 昵称 / 性别 / 简介四行；`ChatUserActivity` 资料加载从 `getUsersInfo`（只有头像昵称）换成 `UserInfoApi.getUserInfo`（card + 公告 + 空间信息，一次拿齐签名与性别）——性别取 `displaySex()`（保密/空则整行隐藏）、简介取 `sign`（空则隐藏）。三个操作按钮与举报门面不变。
+    - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 49s**（4551 例 / 0 失败、两套 APK 全出），`adb install -r` 覆盖成功（签名一致、数据保留）。
+    - **未验证（L2）**：`l2-pending.md` §EU 同步改成「判定即打开（不跟手）」+ 圆角卡片 / 简介 / 性别口径。
   - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；重点 EU1（左滑能否打开简略页 + 整页回弹）、EU4（系统/粉丝团不误触）、EU5（公开包无举报）。
 
 - **26.12.12 私信会话右滑显示用户卡片 + 免打扰 / 置顶 / 举报（用户要求，L0 待填）**：

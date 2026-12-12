@@ -10,6 +10,8 @@ import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
+import com.RobinNotBad.BiliClient.api.UserInfoApi
+import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
@@ -22,14 +24,15 @@ import com.bumptech.glide.request.RequestOptions
 /**
  * 从私信聊天页左滑进入的「用户简略页」（26.12.12）。
  *
- * 只显示头像 + 昵称 + 三个操作：消息免打扰、置顶聊天、（私有构建才有）举报。
- * 不展示签名 / 粉丝数等详情——那些在完整用户主页里看，这里要的是一屏能按完的中间页。
+ * 一张长方形圆角的 MaterialCardView：头像 + 昵称 + 性别 + 简介（个性签名）。
+ * 卡片下面三个操作：消息免打扰、置顶聊天、（私有构建才有）举报。
  *
  * 状态口径：
  * - 置顶 / 免打扰的当前值由会话列表经聊天页一路带进来（[EXTRA_TOP] / [EXTRA_DND]），
  *   不额外发请求；聊天页不是从会话列表进来时按 false 兜底。
- * - 头像 / 昵称优先用进页面时带的 [EXTRA_AVATAR] / [EXTRA_NAME]；没带时后台补一次
- *   `x/account/v1/user/cards`（只取头像昵称，比 getUserInfo 的三个请求轻）。
+ * - 头像 / 昵称优先用进页面时带的 [EXTRA_AVATAR] / [EXTRA_NAME]；性别和简介必须现拉，
+ *   所以无论带没带都会后台走一次 `getUserInfo`（card + 公告 + 空间信息），失败时性别/简介
+ *   两行隐藏、头像昵称退回传入值或占位，不打扰用户。
  * - 举报走 [OptionalFeatures.userReportLabel] 门面：公开构建返回 null，按钮保持 gone，
  *   公开包与引入前完全一致（红线：举报用户接口属私有实现，公开侧一行都不写）。
  *
@@ -72,6 +75,8 @@ class ChatUserActivity : BaseActivity() {
 
     private lateinit var avatarView: ImageView
     private lateinit var nameView: TextView
+    private lateinit var sexView: TextView
+    private lateinit var signView: TextView
     private lateinit var dndBtn: TextView
     private lateinit var topBtn: TextView
 
@@ -88,6 +93,8 @@ class ChatUserActivity : BaseActivity() {
 
         avatarView = findViewById(R.id.chat_user_avatar)
         nameView = findViewById(R.id.chat_user_name)
+        sexView = findViewById(R.id.chat_user_sex)
+        signView = findViewById(R.id.chat_user_sign)
         dndBtn = findViewById(R.id.chat_user_dnd)
         topBtn = findViewById(R.id.chat_user_top)
         val reportBtn = findViewById<TextView>(R.id.chat_user_report)
@@ -95,9 +102,12 @@ class ChatUserActivity : BaseActivity() {
         nameView.text = name.ifEmpty { getString(R.string.text_private_session_card_name) }
         bindAvatar(avatar)
         repaintButtons()
+        // 性别 / 简介必须先隐藏：接口回来前不摆一个假的「保密 / 没有简介」
+        sexView.visibility = View.GONE
+        signView.visibility = View.GONE
 
-        // 没带头像昵称时补一次轻量请求；失败保持占位不打扰用户
-        if (name.isEmpty() || avatar.isEmpty()) loadUserBrief()
+        // 性别 + 简介必须现拉；头像昵称即使带进来了也一并让这次请求刷新成权威值
+        if (uid > 0L) loadUserBrief()
 
         dndBtn.setOnClickListener { toggleDnd() }
         topBtn.setOnClickListener { toggleTop() }
@@ -145,27 +155,44 @@ class ChatUserActivity : BaseActivity() {
             .into(avatarView)
     }
 
-    /** 补取头像昵称：`getUsersInfo` 只打一个 cards 接口，不取公告 / 空间信息。 */
+    /**
+     * 拉完整名片：`getUserInfo` 一次拿齐头像 / 昵称 / 签名（简介）/ 性别。
+     *
+     * 比 `getUsersInfo` 多两个请求（公告 + 空间信息），但性别只在 acc/info 里、简介只在 card 里，
+     * 要同时显示这两项就没有更轻的公开接口。失败只让性别 / 简介两行继续隐藏。
+     */
     private fun loadUserBrief() {
         CenterThreadPool.run {
-            try {
-                val list = java.util.ArrayList<Long>().apply { add(uid) }
-                val user = PrivateMsgApi.getUsersInfo(list)[uid]
-                if (user == null) return@run
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    if (user.name.isNotEmpty()) {
-                        name = user.name
-                        nameView.text = name
-                        setPageName(name)
-                    }
-                    if (user.avatar.isNotEmpty()) {
-                        avatar = user.avatar
-                        bindAvatar(avatar)
-                    }
-                }
+            val user: UserInfo? = try {
+                UserInfoApi.getUserInfo(uid)
             } catch (e: Exception) {
-                Logu.w("ChatUserActivity", "补取用户资料失败：" + e.message)
+                Logu.w("ChatUserActivity", "加载用户名片失败：" + e.message)
+                null
+            }
+            if (user == null) return@run
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (user.name.isNotEmpty()) {
+                    name = user.name
+                    nameView.text = name
+                    setPageName(name)
+                }
+                if (user.avatar.isNotEmpty()) {
+                    avatar = user.avatar
+                    bindAvatar(avatar)
+                }
+                // 性别：保密 / 空串时 displaySex() 返回空，整行隐藏
+                val sex = user.displaySex()
+                if (sex.isNotEmpty()) {
+                    sexView.text = getString(R.string.social_user_sex_format, sex)
+                    sexView.visibility = View.VISIBLE
+                }
+                // 简介 = 个性签名；空串时隐藏，不摆假的「这个人很懒」
+                val sign = user.sign.orEmpty().trim()
+                if (sign.isNotEmpty()) {
+                    signView.text = sign
+                    signView.visibility = View.VISIBLE
+                }
             }
         }
     }

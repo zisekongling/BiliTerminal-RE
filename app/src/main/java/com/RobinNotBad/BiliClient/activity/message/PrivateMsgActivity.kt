@@ -138,12 +138,12 @@ class PrivateMsgActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_private_msg)
 
-        // 26.12.12：聊天页明确左滑打开「用户简略页」（不是弹窗）。SwipePageLayout 跟手左移、
-        // 松手回弹到原位并回调；原聊天页留在返回栈里，用户返回回到这里。
+        // 26.12.12：聊天页明确左滑打开「用户简略页」（不是弹窗）。用 fireOnDetect —— 判出明确
+        // 横滑就立刻打开，页面不跟手、不位移（跟手平移会和消息列表竖向滚动抢手势导致乱抖）。
         // 系统 / 粉丝团会话没有置顶 / 免打扰 / 主页接口，左滑不响应。
         findViewById<SwipePageLayout>(R.id.chat_root)?.apply {
             swipeLeft = true
-            reboundOnSwipe = true
+            fireOnDetect = true
             edgeExitCheck = { !isSystemSession && sessionType == PrivateMsgApi.SESSION_TYPE_USER }
             onSwipe = { openChatUserPage() }
         }

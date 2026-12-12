@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    私信聊天页左滑进入的「用户简略页」（26.12.12）：只有头像 + 昵称 + 三个操作。
+    私信聊天页左滑进入的「用户简略页」（26.12.12）：一张长方形圆角卡片（头像 / 昵称 / 性别 /
+    简介）+ 三个操作。卡片圆角跟随主题 materialCardViewStyle（CardStyle），不写死。
     返回级页面——顶栏用 arrow_back，标题必须有右边界（TopbarTitleRoomTest / TopbarBackArrowTest）。
     举报按钮默认 gone，由 OptionalFeatures.userReportLabel 决定是否显示（公开包不显示）。
 -->
@@ -56,30 +57,75 @@
             android:layout_height="wrap_content"
             android:layout_below="@id/top"
             android:orientation="vertical"
-            android:gravity="center_horizontal"
             android:paddingHorizontal="@dimen/activity_padding_horizontal"
-            android:paddingVertical="16dp">
+            android:paddingVertical="12dp">
 
-            <ImageView
-                android:id="@+id/chat_user_avatar"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:contentDescription="@string/a11y_private_session_card_avatar"
-                android:src="@mipmap/akari"
-                app:srcCompat="@mipmap/akari" />
-
-            <TextView
-                android:id="@+id/chat_user_name"
+            <!-- 长方形圆角用户卡片：头像 / 昵称 / 性别 / 简介 -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="2"
-                android:text="@string/text_private_session_card_name"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                app:cardElevation="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:gravity="center_horizontal"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="16dp">
+
+                    <ImageView
+                        android:id="@+id/chat_user_avatar"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:contentDescription="@string/a11y_private_session_card_avatar"
+                        android:src="@mipmap/akari"
+                        app:srcCompat="@mipmap/akari" />
+
+                    <TextView
+                        android:id="@+id/chat_user_name"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="2"
+                        android:text="@string/text_private_session_card_name"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/chat_user_sex"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        tools:text="性别：女"
+                        tools:visibility="visible" />
+
+                    <TextView
+                        android:id="@+id/chat_user_sign"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center"
+                        android:maxLines="4"
+                        android:ellipsize="end"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        tools:text="这个人的个性签名"
+                        tools:visibility="visible" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/chat_user_dnd"
