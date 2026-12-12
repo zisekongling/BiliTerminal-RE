@@ -623,6 +623,17 @@
             android:exported="false"
             android:label="@string/pagename_black_list"
             android:screenOrientation="locked" />
+        <!-- 26.12.12：社区小黑屋（封禁公示）：主菜单入口，列违规用户公示；点一行进详情看裁决正文 -->
+        <activity
+            android:name=".activity.user.BlackroomActivity"
+            android:exported="false"
+            android:label="@string/pagename_blackroom"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.BlackroomDetailActivity"
+            android:exported="false"
+            android:label="@string/pagename_blackroom_detail"
+            android:screenOrientation="locked" />
         <activity
             android:name=".activity.user.LoginRecordActivity"
             android:exported="false"

@@ -13,7 +13,7 @@ object MenuConfig {
     /** 全量菜单 key，顺序即默认展示顺序（对应 MenuActivity.btnNames 的全部 key）。 */
     private val BASE_ITEMS = listOf(
         "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
-        "hotsearch", "live", "timeline", "search", "dynamic", FOLLOW,
+        "hotsearch", "live", "timeline", BLACKROOM, "search", "dynamic", FOLLOW,
         "myspace", WATCH_LATER, "message", "local", AUDIO, SHORT_LINK, "settings"
     )
 
@@ -54,6 +54,16 @@ object MenuConfig {
      * 与 [BANGUMI] / [MOVIE] 同一条内容线：默认启用、对老用户回填一次（见 [ensureFollow]）。
      */
     const val FOLLOW = "follow"
+
+    /**
+     * 「小黑屋」菜单 key（26.12.12 新增，页面见 `activity/user/BlackroomActivity`）。
+     *
+     * 这里的「小黑屋」是 B 站**社区小黑屋 = 封禁公示**（违规用户公示，`x/credit/blocked/list`，
+     * 匿名可调），不是「我的 → 黑名单」那种个人数据——两者名字像，别混。
+     * 它属于内容型栏目，与 [BANGUMI] / [MOVIE] / [FOLLOW] 同一条线：默认启用、对老用户回填一次
+     * （见 [ensureBlackroom]）。位置在「时间线」之后、「搜索」之前：内容浏览类聚在一起。
+     */
+    const val BLACKROOM = "blackroom"
 
     /**
      * 「短链跳转」菜单 key（26.12.12 新增，页面见 `activity/ShortLinkActivity`）。
@@ -110,7 +120,7 @@ object MenuConfig {
 
     /** 历史上有独立显隐开关的菜单项（menu_<key> 布尔）。 */
     val SWITCHABLE_KEYS =
-        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, FOLLOW, WATCH_LATER, AUDIO)
+        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, FOLLOW, BLACKROOM, WATCH_LATER, AUDIO)
 
     /** 上述开关的默认值（与旧 SettingMenuActivity 的 getBoolean 默认值一致）。 */
     val SWITCH_DEFAULTS = mapOf(
@@ -126,6 +136,8 @@ object MenuConfig {
         MOVIE to true,
         // 关注没有历史开关，同番剧 / 电影：给 true 只是为了让「从 menu_sort 迁移」的老用户也能拿到它
         FOLLOW to true,
+        // 小黑屋（封禁公示）同番剧 / 电影 / 关注：默认在菜单里
+        BLACKROOM to true,
         // 稍后再看默认关闭：入口本来就在「我的」里，菜单项按需自己开
         WATCH_LATER to false,
         // 听歌入口：默认开启，紧跟「缓存」方便进入
@@ -258,7 +270,8 @@ object MenuConfig {
         val withMovie = ensureMovie(withBangumi, readString, writeString)
         val withFollow = ensureFollow(withMovie, readString, writeString)
         val withAudio = ensureAudio(withFollow, readString, writeString)
-        return ensureShortLink(withAudio, readString, writeString)
+        val withShortLink = ensureShortLink(withAudio, readString, writeString)
+        return ensureBlackroom(withShortLink, readString, writeString)
     }
 
     /** 可选私有菜单项 [key] 的显隐保存标记键（"1"/"0"，缺省 = 没保存过）。 */
@@ -393,6 +406,23 @@ object MenuConfig {
     }
 
     /**
+     * 把「小黑屋」（[BLACKROOM]，26.12.12 用户要求）补进启用列表——与 [ensureShortLink] 同一套判据：
+     * 老用户没保存过 [SharedPreferencesUtil.MENU_BLACKROOM_STATE] 时按规范位置插在「时间线」之后，
+     * 若用户自己在菜单设置里关掉过则保持隐藏。
+     */
+    private fun ensureBlackroom(
+        enabled: List<String>,
+        readString: (String) -> String?,
+        writeString: (String, String) -> Unit
+    ): List<String> {
+        if (BLACKROOM in enabled) return enabled
+        if (!readString(SharedPreferencesUtil.MENU_BLACKROOM_STATE).isNullOrBlank()) return enabled
+        val completed = insertAtCanonicalPosition(enabled, BLACKROOM)
+        writeString(SharedPreferencesUtil.MENU_ENABLED, serialize(completed))
+        return completed
+    }
+
+    /**
      * 把 [key] 按 [canonical]（缺省 [DEFAULT_ENABLED]）的相对顺序插进 [enabled]：
      * 紧跟最后一个「规范顺序里排在它前面」的项。
      *
@@ -500,6 +530,8 @@ object MenuConfig {
         writeString(SharedPreferencesUtil.MENU_AUDIO_STATE, if (AUDIO in enabled) "1" else "0")
         // 同上，「短链跳转」入口的回填判据（见 ensureShortLink）
         writeString(SharedPreferencesUtil.MENU_SHORT_LINK_STATE, if (SHORT_LINK in enabled) "1" else "0")
+        // 同上，「小黑屋」入口的回填判据（见 ensureBlackroom）
+        writeString(SharedPreferencesUtil.MENU_BLACKROOM_STATE, if (BLACKROOM in enabled) "1" else "0")
         // 同上，可选私有项的回填判据（见 ensureOptionalItems）。逐项记：私有构建以后可能
         // 再加新的可选菜单项，那些 key 没有标记，仍然要补一次。
         for (key in optionalItems) {

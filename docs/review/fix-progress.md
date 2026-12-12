@@ -18,6 +18,21 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 主菜单加「小黑屋」（社区封禁公示）：列表 + 详情裁决正文（用户要求，L0 待填）**：
+  - **来路**：用户原话「给主菜单加上小黑屋功能」。先问清歧义——B 站语境里「小黑屋」指**社区封禁公示**（`x/credit/blocked/*`），不是「我的 → 黑名单」；用户拍板：做社区小黑屋、默认启用并回填老用户、要详情页。
+  - **改法**：
+    - `api/BlackroomApi.kt`：`getBlockedList(page, out)`（`GET x/credit/blocked/list?otype=0&pn=`，每页最多 10 条，靠「本页不满一页」判到底）、`getBlockedDetail(id)`（`GET x/credit/blocked/info?id=`）；解析抽成纯函数 `parseList` / `parseOne`，`id <= 0` 的条目跳过（详情页唯一入口）。
+    - `model/BlockedUser.kt`：公示条目（id / uid / 名字 / 处罚标题 / 处罚类型与天数 / 原因 / 来源 / 时间 / 评论数）。
+    - `util/BlockedHtmlText.kt`：裁决正文 HTML → 纯文本（`<br>` 折行、`</p>` 空行、`<li>` 加「· 」、去标签、实体反转义、压空行），纯函数。
+    - `adapter/BlockedUserAdapter.kt` + `res/layout/cell_blocked_user.xml`：一行四层文字（用户名 + 处罚 / 事由 / 原因与来源 / 时间），不加载头像。
+    - `activity/user/BlackroomActivity.kt`（`RefreshListActivity`：下拉刷新 + 滑到底翻页）与 `BlackroomDetailActivity.kt` + `res/layout/activity_blackroom_detail.xml`（详情：处罚信息 + 裁决正文，正文长按可复制）。
+    - 主菜单：`MenuConfig.BLACKROOM`（BASE_ITEMS 排在「时间线」之后 / SWITCHABLE_KEYS / SWITCH_DEFAULTS=true / `ensureBlackroom` 回填）、`SharedPreferencesUtil.MENU_BLACKROOM_STATE`、`MenuActivity.btnNames` + `iconFor`、新图标 `drawable(-notnight)/icon_menu_blackroom.xml`；文案 `values/blackroom_strings.xml`。
+    - 清单：主清单两页 `exported="false"` + 竖屏锁定；debug 清单补 `exported=true` + `DUMP`（`DebugActivityExportTest` 守着）。
+  - **不改的地方**：「我的 → 黑名单」（7.15）一行未动；`MySpaceConfig` / 我的页入口不涉及；其它菜单项顺序不变。
+  - **单测**：新增 `BlackroomApiTest`（字段映射、秒级时间戳不截断、`id<=0` 跳过、空安全）与 `BlockedHtmlTextTest`（折行/空行/列表/实体/真实正文样例）；`MenuConfigTest` 补 4 例（规范位置、老数据回填、用户关掉不补、保存状态）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 56s**：**4544 例 / 0 失败**（比上一版 4522 例多 22 例：`BlackroomApiTest` 8 + `BlockedHtmlTextTest` 10 + `MenuConfigTest` 4）；`:app:assembleDebug` **BUILD SUCCESSFUL in 1m 57s**，standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（与设备上现装包同为 `eb2621f7…` 证书，数据保留）。首轮 6 条红全是 `MenuConfigTest` 里硬编码的完整菜单列表没跟上新项（`defaultEnabled_matchesSpec` 等 4 处），改的是断言，不是实现；另 2 条是我自己新加的测试误把「时间线」当成默认启用项（它在 `DEFAULT_ENABLED` 里是关的），改断言即可。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ET（ET1–ET6）。
+
 - **26.12.12 我的页面加「黑名单」入口：列出拉黑的人、逐条解除（用户要求，L0 待填）**：
   - **来路**：用户原话「我的页面加上黑名单入口，可以取消黑名单」。此前只有拉黑入口（用户主页「更多」、私信会话设置），没有地方看自己拉黑了谁、也没法解除。
   - **改法**：

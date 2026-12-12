@@ -2408,11 +2408,11 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ---
 
-## 9. API 层映射表（48 个文件，改功能时定位用）
+## 9. API 层映射表（68 个文件，改功能时定位用）
 
 > **注意**：本节末尾三节 `### 7.56` / `### 7.57` / `### 7.59` 是误放在这里的坑点内容（本属 §7），不是 API 映射；只用映射表读到 `### 视频与播放` 之前的分组即可，那三节按坑点单独查。
 
-按功能域分组。`api/` 下 42 个 Java + 7 个 Kotlin（`ApiErrorText.kt`、`BangumiIndexApi.kt`、`HotSearchApi.kt`、`ServerTimeApi.kt`、`ShortVideoFeedApi.kt`、`StoryFeedQuery.kt`、`StorySeenStore.kt`）（26.11.07 实测；`BilibiliIDConverter` 已删除，见下）。`ApiErrorText`（共用错误文案）与 `StorySeenStore`（短视频跨会话去重记忆）不是接口类，未单独列行。
+按功能域分组。`api/` 下 48 个 Java + 20 个 Kotlin（26.12.12 实测；`BilibiliIDConverter` 已删除，见下）。`ApiErrorText`（共用错误文案）与 `StorySeenStore`（短视频跨会话去重记忆）不是接口类，未单独列行。
 
 ### 视频与播放
 
@@ -2461,6 +2461,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 | `VipApi` | 大会员 | `getVipInfo`、`addExperience` |
 | `CreativeCenterApi` | 创作中心 | `getVideoStat`、`getBeUPTime` |
 | `ExpLogApi` / `CoinLogApi` / `ElectricApi` / `LoginRecordApi` | 经验/硬币/充电/登录记录流水 | 各自一个 `getXxx()` |
+| `BlackroomApi.kt` | 社区小黑屋（封禁公示，26.12.12 新增，主菜单入口；快照 `docs/blackroom/banlist.md`） | `getBlockedList`、`getBlockedDetail`、`parseList`/`parseOne`（纯函数，有 JVM 单测） |
 
 ### 收藏与直播
 

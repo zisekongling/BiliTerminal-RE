@@ -39,6 +39,7 @@ import com.RobinNotBad.BiliClient.activity.message.MessageActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
+import com.RobinNotBad.BiliClient.activity.user.BlackroomActivity
 import com.RobinNotBad.BiliClient.activity.user.MySpaceActivity
 import com.RobinNotBad.BiliClient.activity.user.WatchLaterActivity
 import com.RobinNotBad.BiliClient.activity.video.BangumiActivity
@@ -98,6 +99,8 @@ class MenuActivity : BaseActivity() {
             put("hotsearch", Pair(UiText.of("热搜"), HotSearchActivity::class.java))
             put("live", Pair(UiText.of("直播"), RecommendLiveActivity::class.java))
             put("timeline", Pair(UiText.of("时间线"), TimelineActivity::class.java))
+            // 社区小黑屋 = 封禁公示（26.12.12，内容型栏目；与「我的 → 黑名单」是两回事）
+            put(MenuConfig.BLACKROOM, Pair(UiText.of("小黑屋"), BlackroomActivity::class.java))
             put("search", Pair(UiText.of("搜索"), SearchActivity::class.java))
             put("dynamic", Pair(UiText.of("动态"), DynamicActivity::class.java))
             // 关注 UP 的视频投稿（反馈 #513；与「动态」并存，各走各的）
@@ -771,6 +774,7 @@ class MenuActivity : BaseActivity() {
         MenuConfig.SHORT_LINK -> R.drawable.icon_menu_link
         "settings" -> R.drawable.icon_menu_settings
         "timeline" -> R.drawable.icon_menu_clock
+        MenuConfig.BLACKROOM -> R.drawable.icon_menu_blackroom
         MenuConfig.WATCH_LATER -> R.drawable.icon_menu_bookmark
         "precious" -> R.drawable.icon_menu_star
         MenuConfig.RESUME -> R.drawable.icon_menu_play
