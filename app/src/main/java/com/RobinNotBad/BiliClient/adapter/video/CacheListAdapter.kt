@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
+import com.bumptech.glide.RequestManager
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import com.bumptech.glide.request.RequestOptions
@@ -562,6 +563,11 @@ class CacheListAdapter(
             if (index >= 0) notifyItemChanged(index)
         }
 
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is VideoItemHolder) holder.recycle()
+        super.onViewRecycled(holder)
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
         // 多次勾选和时长回填可被合并。换行、复用或收到未知通知时仍走完整绑定。
         if (holder !is VideoItemHolder || payloads.isEmpty() ||
@@ -925,6 +931,7 @@ class CacheListAdapter(
             private set
         var boundIndex = RecyclerView.NO_POSITION
             private set
+        private var coverLoader: RequestManager? = null
 
         fun showVideo(video: LocalVideo, videoIndex: Int) {
             boundVideo = video
@@ -993,18 +1000,37 @@ class CacheListAdapter(
             }
         }
 
+        fun recycle() {
+            boundVideo = null
+            boundIndex = RecyclerView.NO_POSITION
+            itemView.setOnClickListener(null)
+            itemView.setOnLongClickListener(null)
+            clearCover()
+        }
+
+        private fun clearCover() {
+            // 这里只加载本地文件。先解除旧请求，避免迟到的解码结果覆盖下一行的占位图。
+            coverLoader?.clear(cover)
+            coverLoader = null
+            cover.setImageDrawable(null)
+        }
+
         private fun showCover(video: LocalVideo) {
             if (video.cover.isNullOrEmpty()) {
+                clearCover()
                 cover.setImageDrawable(GlideUtil.placeholderDrawable(itemView.context, R.mipmap.placeholder))
             } else {
                 try {
-                    GlideUtil.with(cover).asDrawable().load(video.cover)
+                    val loader = GlideUtil.with(cover)
+                    coverLoader = loader
+                    loader.asDrawable().load(video.cover)
                         .apply(GlideUtil.thumbOptions(cover))
                         .transition(GlideUtil.getTransitionOptions())
                         .apply(RequestOptions.bitmapTransform(RoundedCorners(ToolsUtil.dp2px(5f))))
                         .diskCacheStrategy(DiskCacheStrategy.NONE)
                         .into(cover)
                 } catch (_: Exception) {
+                    clearCover()
                     cover.setImageDrawable(GlideUtil.placeholderDrawable(itemView.context, R.mipmap.placeholder))
                 }
             }

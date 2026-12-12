@@ -1568,6 +1568,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.58 短视频画面尺寸必须由播放器状态驱动，不能只在 `onPrepared` 算一次（26.11.01）
 
+- 新版短视频的 `ShortVideoNewUi` 在根视图挂到窗口后每 500 毫秒检查控件状态，时钟只在分钟变化时写入。脱离窗口时只撤掉本地刷新任务，重新挂载时立即检查。回收时解除监听并清空动态面板，下一条视频会重建控制器。
 - **症状**：短视频画面「被强行拉伸成全屏」。根因链：`PageHolder` 的 `setOnPrepared` 里只从 `PlayerState` 快照读一次 `videoWidth/videoHeight`，`adjustVideoSize()` 在 `videoWidth == 0` 时**静默早退**，而 `TextureView` 的初始 layoutParams 是 `MATCH_PARENT` → 尺寸未知时画面就一直铺满整页（连顶栏/底栏背后一起铺满）。
 - **为什么尺寸会未知**：`IjkPlayerBridge.setOnVideoSizeChangedListener` 一直在更新 `PlayerState`，但**全仓没有消费者**（断头路，自 initial commit 起）。vendored ijk 的尺寸消息取容器 `codecpar`（`outputs/ijk-src/.../ff_ffplay.c` 里先发 `FFP_MSG_VIDEO_SIZE_CHANGED` 再发 `FFP_MSG_PREPARED`）：moov 带分辨率就正常、不带就是 0；而 mediacodec 路径下解码器的补发被注释掉（`ffpipenode_android_mediacodec_vdec.c` 的 `// ffp_notify_msg3(ffp, FFP_MSG_VIDEO_SIZE_CHANGED, ...)`），所以 0 一旦出现就是**永久 0**。短视频为了起播快而设的 `probesize=1024` / `analyzeduration=1` 会放大这个概率。
 - **改法**：把 `PlayerState` 当唯一数据源 —— `PageHolder.applyVideoSizeFromState()` 在 `startStateCollection()` 每轮采样里检查尺寸（去重，真变了才重摆），`onPrepared` 与 `onConfigurationChanged`（经 `ShortVideoFeedFragment.onHostScreenSizeChanged()`）走同一入口；`releasePlayer()` 复位尺寸与去重字段。尺寸为 0 时用 `fallbackRatio`（上一条有效比例，默认 16:9）退化，**绝不留 `MATCH_PARENT`**。
@@ -1758,6 +1759,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **写元数据前必须确认文件已存在**：`readMeta` 在 `.video_meta.json` 缺失时会 `new VideoMeta()`（`folderName` 为空），紧接着 `saveMeta` 就把目录名冲成空串——正是反馈 #254 的形态。`LocalDurationStore.writeMeta` 只在 `File(dir, META_FILE).isFile` 为真时才写；外部缓存根（`externalRoot != null`）的探测结果只进索引，一个字节都不回写别人的分支目录（`probeAndStore(file, persist = false)`）。
 - **时长按视频回填**：`LocalCacheScanner.probeDurations` 逐文件串行探测，合并连续属于同一视频对象的成功结果，保留原页号。主线程核对对象仍在列表后更新时长和内存索引，最后一条回填之后才调度后台保存快照，避免漏掉队尾结果。
 - **缓存视频行局部刷新**：勾选只更新选中样式，时长回填同时刷新角标与副标题（续播标记会去重），两者都跳过封面请求。收到空或未知 payload、对象或下标不符时走完整绑定，防止列表重扫后沿用旧的点击监听。
+- 缓存视频行进入回收池时，通过发起本地文件加载的 `RequestManager` 清掉封面，并解除绑定对象和点击监听。直接重绑到无封面的条目时，先清掉上一个文件的加载任务再设占位图。
 - **合集总时长是「逐页求和 + 双上限 + 7 天缓存」**：`api/SeriesApi.getSeasonTotalDurationSeconds(seasonId)` 走 `x/polymer/web-space/seasons_archives_list`（`mid=0` 即可，实测 mid 被忽略），`SEASON_SUM_PAGE_SIZE=30`、`SEASON_SUM_MAX_PAGES=10`；`total > 300`、任一分集 `duration <= 0`、`code != 0` 一律返回 `-1`（不显示、也不缓存），避免上千个请求与「少算几集」的假数字。结果经 `util/CollectionDurationStore.kt`（`collection_duration_v1`，200 条上限、7 天 TTL）缓存在本机，同一 season 只求一次（`loadOrFetch` 里的 in-flight 集合防止两个页面同时开求）；`SubscriptionListActivity` 与 `FavoriteVideoListActivity` 都先 `peek` 缓存再建 adapter，回填时按 `id/type` 或对象身份定位再 `notifyItemChanged`。
 - **收藏夹里合集条目的 `aid` 就是 season_id**：`x/v3/fav/resource/list` 的 `type=21`（视频合集）条目，`id` 字段是 season_id 而不是 avid——`FavoriteApi.fetchFolderMedias` 的注释与 `VideoCard.favType` 口径同源，求总时长直接用 `card.aid`，不必另开字段；删除/移动那条合集走的也是 `deleteFavorite(card.aid, card.favType, mediaId)`。
 - **选集行右侧的时长是同一个布局的两用**：`res/layout/cell_choose.xml` 里 `@+id/text_page_duration` 默认 `gone`，只有 `PageChooseAdapter` 传了 `durationList` 才显示；这个布局还被搜索建议、搜索历史、清晰度选择、`ListChooseActivity` 复用，它们不赋值就保持隐藏——别在布局里给它默认文字。
