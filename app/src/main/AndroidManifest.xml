@@ -536,12 +536,6 @@
             android:exported="false"
             android:label="@string/uitext_chatsettingsactivity_001"
             android:screenOrientation="locked" />
-        <!-- 聊天页左滑进入的用户简略页（26.12.12）：只由聊天页拉起，不导出 -->
-        <activity
-            android:name=".activity.message.ChatUserActivity"
-            android:exported="false"
-            android:label="@string/text_chat_user_title"
-            android:screenOrientation="locked" />
         <activity
             android:name=".activity.message.NoticeActivity"
             android:exported="false"

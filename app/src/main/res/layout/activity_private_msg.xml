@@ -1,31 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  顶栏不铺底色、列表排在顶栏下方（而不是全屏列表 + 不透明顶栏盖在上面）：
-  原先的 ?android:attr/colorBackground 在开启弥散光晕时会把顶部最亮的那块光晕盖成一条纯色横带，
-  而且经典终端下它取主题 XML 的 #1B1B24，与运行时背景 #000000 本就不一致。
-
-  根布局换成 SwipePageLayout（26.12.12）：聊天页明确左滑打开「用户简略页」。
-  swipeLeft / reboundOnSwipe / edgeExitCheck 由 PrivateMsgActivity 在代码里设置；
-  默认（不设 edgeExitCheck）时它永不拦截，短视频页等其它复用方行为不变。
+  私信聊天页宿主（26.12.12）：经典 ViewPager 两页——第 0 页消息列表、第 1 页用户圆角卡片。
+  与视频详情页「左滑切评论」同一套机制：手指跟手整页横移、松手吸附。
+  顶栏不随页滑动，标题由 PrivateMsgActivity 随当前页更新（对齐视频详情页）。
 -->
-<com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/chat_root"
-    android:layout_height="match_parent"
-    android:layout_width="match_parent">
-
-    <RelativeLayout
-        android:layout_height="match_parent"
-        android:layout_width="match_parent">
-
-    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-        android:id="@+id/msg_view"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_below="@+id/top"
-        android:clipToPadding="false"
-        android:paddingTop="4dp"
-        android:paddingBottom="60dp" />
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
 
     <RelativeLayout
         android:id="@+id/top"
@@ -62,12 +44,7 @@
             android:textSize="?attr/reBiliTextSizePageClock"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
-        <!--
-          手动刷新按钮（26.11.23）：会话页原来每 15 秒自己拉一次新消息，切后台也不停，
-          手表上纯粹是白耗电；改成手动后必须给个入口。
-          不套 SwipeRefreshLayout 是因为本列表 stackFromEnd、滑到顶部已经是「加载更早的历史」，
-          再叠一个下拉手势会同时触发两个方向相反的请求。
-        -->
+        <!-- 手动刷新按钮（26.11.23）：15 秒定时已去掉，刷新只走这里 / 写完私信返回 -->
         <ImageButton
             android:id="@+id/refresh_btn"
             android:layout_width="30dp"
@@ -84,22 +61,10 @@
 
     </RelativeLayout>
 
-
-    <!--
-      底部只留一个铺满的「写私信」按钮：点开写评论页的私信模式，输入框、表情、图片、换行、发送
-      全部复用评论区那一套。原来这一行是「输入框 + 表情/图片/发送三个 38dp 图标」，
-      宽度还得按权重分给输入框（#157），手表上真正好按的其实是一个整行按钮。
-      按钮保留输入行的滚动收起动画（PrivateMsgActivity 按 writeMsgBtn 做动画）。
-    -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/write_msg_btn"
+    <com.RobinNotBad.BiliClient.ui.widget.SafeViewPager
+        android:id="@+id/viewPager"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:layout_marginStart="@dimen/activity_padding_horizontal"
-        android:layout_marginEnd="@dimen/activity_padding_horizontal"
-        android:layout_marginBottom="4dp"
-        android:text="@string/pagename_write_private" />
-    </RelativeLayout>
+        android:layout_height="match_parent"
+        android:layout_below="@id/top" />
 
-</com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout>
+</RelativeLayout>
