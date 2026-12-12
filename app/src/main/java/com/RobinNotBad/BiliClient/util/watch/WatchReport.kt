@@ -45,6 +45,10 @@ object WatchReport {
         val bucketHours: Long
             get() = hours / bucketCount
 
+        /** 窗口折合的天数（24 小时档按 1 天算）；给「活跃天数」封顶用，见 [Summary.activeDays]。 */
+        val windowDays: Int
+            get() = (hours / 24L).toInt().coerceAtLeast(1)
+
         /**
          * 一条记录落在本区间的哪一格（0-based）。
          *
@@ -127,7 +131,8 @@ object WatchReport {
      * @param archiveCount 投稿视频条数
      * @param previousSeconds 紧邻的**上一个同长度窗口**的秒数（环比用）
      * @param previousCount   上一个同长度窗口的条数
-     * @param activeDays      窗口内有记录的自然日个数（本地时区）
+     * @param activeDays      窗口内有记录的自然日个数（本地时区），最多到窗口折合的天数
+     *                        （7 天档跨两个自然日会数出 8 天，显示上夹到 7）
      * @param hourly          24 个钟点（本地时区）的分布，与区间长短无关，只看「几点在看」
      * @param peakHour        秒数最多的钟点（0..23），窗口里没有任何记录时 -1
      * @param peakHourSeconds 那个钟点的秒数
@@ -350,7 +355,9 @@ object WatchReport {
             archiveCount = archiveCount,
             previousSeconds = previousSeconds,
             previousCount = previousCount,
-            activeDays = activeDays.size,
+            // 滚动窗口会横跨「窗口天数 + 1」个自然日（如 7 天档从周二 15:00 到周二 15:00），
+            // 直接给 size 会让 7 天档显示「活跃 8 天」；夹到窗口天数才和标题口径一致。
+            activeDays = activeDays.size.coerceAtMost(range.windowDays),
             hourly = hourCounts.indices.map { BucketStat(hourCounts[it], hourSeconds[it]) },
             peakHour = peakHour,
             peakHourSeconds = peakHourSeconds,

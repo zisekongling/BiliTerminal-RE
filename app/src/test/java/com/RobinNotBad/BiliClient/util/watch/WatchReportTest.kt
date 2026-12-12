@@ -435,6 +435,22 @@ class WatchReportTest {
     }
 
     @Test
+    fun summarize_activeDaysCappedByWindowDays() {
+        // 滚动窗口横跨 8 个自然日：今天 12:00 往前到 7 天前 12:00，两端各占一天边角
+        val records = (0L downTo -7L).map { rec(it, seconds = 10L) }
+        val summary = summarize(records, WatchReport.Range.LAST_7_DAYS)
+        assertEquals(8, summary.total)
+        // 8 个自然日都落在窗口里，但「近 7 天」不该显示「活跃 8 天」
+        assertEquals(7, summary.activeDays)
+        // 24 小时档折合 1 天：跨两个自然日也只算 1
+        val daySummary = summarize(
+            listOf(rec(0L, hour = 13, seconds = 10L), rec(-1L, hour = 12, seconds = 10L)),
+            WatchReport.Range.LAST_24_HOURS
+        )
+        assertEquals(1, daySummary.activeDays)
+    }
+
+    @Test
     fun summarize_hourlyDistributionIgnoresDateAndFindsPeak() {
         val records = listOf(
             rec(0L, hour = 21, seconds = 100L),
