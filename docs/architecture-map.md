@@ -959,6 +959,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.10 设备档位参数的唯一出口：`PerformanceManager`（26.10.04 批次 3 整理）
 
+- `GlideUtil.resize` 统一处理列表、详情和可缩放大图。先排除 GIF、已有缩放参数、非图床地址及已符合格式偏好的图片，再按用途读取质量和宽度。图片格式设置每次请求时读取，切换后立即生效。
 - **图片质量/宽度、分页大小都必须从 `PerformanceManager` 取**，不要再在调用点写死：`GlideUtil.url()` 走 `getImageQuality()`/`getImageMaxWidth()`（列表图：低端 320w/50q，其余 512w/60q），`GlideUtil.url_hq()` 走 `getHqImageQuality()`/`getHqImageMaxWidth()`（低端 512w/60q，其余 1024w/80q）。`GlideUtil` 原有的 `QUALITY_*` / `MAX_W_*` 四个常量已删除——**再引入一份常量就等于恢复"两处真相"**。
 - 档位计算是 `@JvmStatic` 纯函数（`levelFromScore` / `isLowPerfLevel` / `listImageQuality` / `listImageMaxWidth` / `hqImageQuality` / `hqImageMaxWidth`），接收 `(level, highPerformanceMode)`，因此可被 JVM 单测直接覆盖；对应的"喂当前状态"getter 只是转调。
 - **`getPageSize()` 只对 3 个接口生效**（`RecommendApi` popular/precious、`SeriesApi` 用户系列）。其余硬编码 `ps`/`page_size` **是有意为之**（`FavoriteApi.java:106 ps=100` 一次拉全、`MessageApi.java:380 page_size=35` 是 cursor 分页、`EmoteApi` 表情面板等），改它们要先确认分页语义。
@@ -1751,7 +1752,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.78 卡片时长：缓存扫盘、合集求和、选集行三处新数据源（26.11.29 新增）
 
-- 卡片和播放位置共用 `DurationText.format`，入参为秒，满一小时显示不补零的小时位。卡片遇到非正时长返回空串，`TimeUtil.formatPlayPosition` 接收毫秒，不足一秒单独返回 `00:00`。列表绑定直接补零，避免每行都解析格式串。
+- 时长共用 `DurationText` 的数字拼接逻辑。卡片用 `format`（秒），非正时长返回空串。`TimeUtil.formatPlayPosition` 接收毫秒，不足一秒返回 `00:00`。满一小时后，前两者显示 `1:00:00`，播放器的 `StringUtil.toTime`（秒）经 `formatPlayer` 显示 `01:00:00`。
 - **缓存卡片的时长只能自己探**：`.video_meta.json` 的 `durationMs` 只在「播放并保存过进度」时才有（`util/VideoMetaManager.kt` 的 `saveProgress`），下载完没点开过的缓存一条都没有；`LocalVideo` 原来也没有时长字段。现在首次进缓存页由 `activity/video/local/LocalListActivity.kt` 的 `scanVideos` 把未探过的文件登记进 `pendingDurationProbes`，`loadData` 末尾的 `fillDurations()` 在 `CenterThreadPool.run` 里串行 `LocalDurationStore.probeAndStore(file, persist)`：`MediaMetadataRetriever` 读一次 → 写私有索引（`cache_duration_index_v1`，按 path + size + mtime 校验，文件换了会重探）→ 回写该目录 `.video_meta.json` 的 `durationProbedMs`。**`durationProbedMs` 不能复用 `durationMs`**：后者被续播逻辑当「看到哪」，把扫盘值写进去会让没看过的视频一打开就「已看完」。
 - **写元数据前必须确认文件已存在**：`readMeta` 在 `.video_meta.json` 缺失时会 `new VideoMeta()`（`folderName` 为空），紧接着 `saveMeta` 就把目录名冲成空串——正是反馈 #254 的形态。`LocalDurationStore.writeMeta` 只在 `File(dir, META_FILE).isFile` 为真时才写；外部缓存根（`externalRoot != null`）的探测结果只进索引，一个字节都不回写别人的分支目录（`probeAndStore(file, persist = false)`）。
 - **探测结果只影响展示，不影响列表内容**：回填时按对象身份 `videoList.contains(job.video)` 判活（探测期间可能已经重扫，列表里是另一批对象），命中才补 `LocalVideo.durationList` 并调 `CacheListAdapter.notifyVideoDurationChanged(video)` 只刷那一行——整表 `notifyDataSetChanged` 会让 `DiskCacheStrategy.NONE` 的封面全部重绑，肉眼可见地闪。

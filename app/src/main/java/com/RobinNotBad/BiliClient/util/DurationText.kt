@@ -106,18 +106,26 @@ object DurationText {
      * 秒 → 角标上的字：不到一小时是 `MM:SS`，满一小时是 `H:MM:SS`。
      *
      * 不足 1 秒 / 未知（<= 0）返回空串，由调用方据此隐藏角标。
-     * 与 [StringUtil.toTime] 的区别：那边固定两位小时（`00:MM:SS`），角标位置太窄，
-     * 这里把小时位收成不补零。
+     * 满一小时后，[StringUtil.toTime] 至少显示两位小时，角标省略前导零。
      */
     @JvmStatic
-    fun format(seconds: Long): String {
-        if (seconds <= 0L) return ""
+    fun format(seconds: Long): String =
+        if (seconds <= 0L) "" else clock(seconds, padHours = false)
+
+    /** 保留播放器的零时长和两位小时格式。 */
+    @JvmStatic
+    fun formatPlayer(seconds: Int): String = clock(seconds.toLong(), padHours = true)
+
+    private fun clock(seconds: Long, padHours: Boolean): String {
         val hours = seconds / 3600
         val minutes = (seconds % 3600) / 60
         val secs = seconds % 60
         // 滚动时每张卡片都要格式化时长，直接补零可省去格式串解析和数字装箱。
         return buildString(8) {
-            if (hours > 0) append(hours).append(':')
+            if (hours > 0) {
+                if (padHours && hours < 10) append('0')
+                append(hours).append(':')
+            }
             if (minutes < 10) append('0')
             append(minutes).append(':')
             if (secs < 10) append('0')

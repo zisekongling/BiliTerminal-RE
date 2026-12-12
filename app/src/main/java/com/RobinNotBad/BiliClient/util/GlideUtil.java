@@ -39,66 +39,39 @@ public class GlideUtil {
     private static final DrawableCrossFadeFactory CROSS_FADE_FACTORY =
             new DrawableCrossFadeFactory.Builder(300).setCrossFadeEnabled(true).build();
 
-    /**
-     * 这条图片地址能不能拼 `@0e_75q_640w.webp` 这种缩放后缀。
-     *
-     * 26.11.06 起改成按主机白名单判定（[ImageRequestPolicy.supportsResizeSuffix]，纯函数、有单测）：
-     * 以前是「凡是 http 图片都拼」，站外地址会被拼坏——关于页「赞赏」那张 gitee 收款码被拼成
-     * `ma.jpg@0e_75q_640w.webp`，直接 404、图空白。gif 本来也不能拼，已经带过 `@` 的别重复拼。
-     */
-    private static boolean canAppendResizeSuffix(String url) {
-        return !url.endsWith("gif")
-                && !url.contains("@")
-                && ImageRequestPolicy.supportsResizeSuffix(url);
-    }
+    private enum ImageSize { LIST, DETAIL, ZOOM }
 
     public static String url(String url) {
-        if (!canAppendResizeSuffix(url))
-            return url;
-        final int quality = PerformanceManager.getImageQuality();
-        final int maxWidth = PerformanceManager.getImageMaxWidth();
-        if (SharedPreferencesUtil.getBoolean("image_request_jpg", false)) {
-            if (url.endsWith("jpeg") || url.endsWith("jpg")) return url;
-            return url + "@0e_"
-                    + quality + "q_"
-                    //+ MAX_H_LOW + "h_"
-                    + maxWidth + "w.jpeg";
-        } else {
-            if (url.endsWith("webp")) return url;
-            return url + "@0e_"
-                    + quality + "q_"
-                    //+ MAX_H_LOW + "h_"
-                    + maxWidth + "w.webp";
-        }
+        return resize(url, ImageSize.LIST);
     }
 
-    /** 详情 / 卡片大图：宽度已按屏幕长边封顶（手表上不会再请求 1024w）。 */
+    /** 详情和卡片大图按屏幕长边封顶。 */
     public static String url_hq(String url) {
-        return hqUrl(url, PerformanceManager.getHqImageMaxWidth());
+        return resize(url, ImageSize.DETAIL);
     }
 
-    /** 可缩放查看的大图（图片查看器）：不按屏幕封顶，放大后仍清晰。 */
+    /** 图片查看器允许放大，不按屏幕封顶。 */
     public static String url_zoom(String url) {
-        return hqUrl(url, PerformanceManager.getZoomImageMaxWidth());
+        return resize(url, ImageSize.ZOOM);
     }
 
-    private static String hqUrl(String url, int maxWidth) {
-        if (!canAppendResizeSuffix(url))
+    private static String resize(String url, ImageSize size) {
+        // 原图、已有缩放参数和站外地址直接返回，避免改坏外链或多读屏幕尺寸。
+        if (url.endsWith("gif") || url.contains("@") || !ImageRequestPolicy.supportsResizeSuffix(url)) {
             return url;
-        final int quality = PerformanceManager.getHqImageQuality();
-        if (SharedPreferencesUtil.getBoolean("image_request_jpg", false)) {
-            if (url.endsWith("jpeg") || url.endsWith("jpg")) return url;
-            return url + "@0e_"
-                    + quality + "q_"
-                    //+ MAX_H_HIGH + "h_"
-                    + maxWidth + "w.jpeg";
-        } else {
-            if (url.endsWith("webp")) return url;
-            return url + "@0e_"
-                    + quality + "q_"
-                    //+ MAX_H_HIGH + "h_"
-                    + maxWidth + "w.webp";
         }
+        boolean jpeg = SharedPreferencesUtil.getBoolean("image_request_jpg", false);
+        if (jpeg ? url.endsWith("jpeg") || url.endsWith("jpg") : url.endsWith("webp")) {
+            return url;
+        }
+
+        int quality = size == ImageSize.LIST
+                ? PerformanceManager.getImageQuality() : PerformanceManager.getHqImageQuality();
+        int width;
+        if (size == ImageSize.LIST) width = PerformanceManager.getImageMaxWidth();
+        else if (size == ImageSize.DETAIL) width = PerformanceManager.getHqImageMaxWidth();
+        else width = PerformanceManager.getZoomImageMaxWidth();
+        return url + "@0e_" + quality + "q_" + width + (jpeg ? "w.jpeg" : "w.webp");
     }
 
     /**

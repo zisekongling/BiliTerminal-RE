@@ -11,6 +11,16 @@ import org.junit.Test
 class DurationTextTest {
 
     @Test
+    fun playerPadsHoursWithoutChangingBadges() {
+        assertEquals("00:00", StringUtil.toTime(0))
+        assertEquals("59:59", StringUtil.toTime(3599))
+        assertEquals("01:02:03", StringUtil.toTime(3723))
+        assertEquals("1:02:03", DurationText.format(3723))
+        assertEquals("10:00:00", StringUtil.toTime(36000))
+        assertEquals("100:00:00", StringUtil.toTime(360000))
+    }
+
+    @Test
     fun missingAndNullFieldsFallThrough() {
         assertEquals(65L, DurationText.secondsOf(JSONObject("""{"duration":null,"length":"1:05"}""")))
         assertEquals(0L, DurationText.secondsOf(JSONObject()))

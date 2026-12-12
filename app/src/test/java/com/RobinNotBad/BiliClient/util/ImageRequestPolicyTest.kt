@@ -164,6 +164,29 @@ class ImageRequestPolicyTest {
     // ---------------- supportsResizeSuffix：只有 B 站图床认 @…w.webp 缩放后缀 ----------------
 
     @Test
+    fun originalUrlsRemainUnchangedForAllSizes() {
+        for (url in listOf("https://example.com/a.jpg", "https://i0.hdslb.com/a.gif",
+            "https://i0.hdslb.com/a.jpg@320w.png", "https://i0.hdslb.com/a.webp")) {
+            assertEquals(url, GlideUtil.url(url))
+            assertEquals(url, GlideUtil.url_hq(url))
+            assertEquals(url, GlideUtil.url_zoom(url))
+        }
+    }
+
+    @Test
+    fun resizeUsesCurrentFormatAndSizePolicy() {
+        val url = "https://i0.hdslb.com/a.jpg"
+        val list = PerformanceManager.getImageQuality()
+        val hq = PerformanceManager.getHqImageQuality()
+        assertEquals("${url}@0e_${list}q_${PerformanceManager.getImageMaxWidth()}w.webp", GlideUtil.url(url))
+        assertEquals("${url}@0e_${hq}q_${PerformanceManager.getHqImageMaxWidth()}w.webp", GlideUtil.url_hq(url))
+        SharedPreferencesUtil.sharedPreferences.edit().putBoolean("image_request_jpg", true).apply()
+        assertEquals(url, GlideUtil.url(url))
+        val png = "https://i0.hdslb.com/a.png"
+        assertEquals("${png}@0e_${hq}q_${PerformanceManager.getZoomImageMaxWidth()}w.jpeg", GlideUtil.url_zoom(png))
+    }
+
+    @Test
     fun supportsResizeSuffix_bilibiliCdn_true() {
         listOf(
             "https://i0.hdslb.com/bfs/archive/cover.jpg",
