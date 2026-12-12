@@ -470,3 +470,18 @@
 - **一键已读里 `ack_seqno` 取会话的 `max_seqno`，不是会话的 `ack_seqno` 字段**：`x/relation/*` 那套无关；这里 `update_ack` 的语义是「把这条及以前的消息设为已读」，#281 已证明传 0 服务端不认、未读消不掉。`PrivateMsgApi.markAllReadRequest` 把这个口径收成纯函数并钉了单测。
 - **`session_type` 用会话对象自己的值**：1 用户 / 2 粉丝团。`get_sessions` 请求参数用的是另一套口径（1 用户与系统 / 3 粉丝团），与会话对象里的 `session_type` 不是同一套值，别拿请求参数去读响应里的会话。粉丝团 id 比 mid 大得多、官方会话 talker_id 是合成 id，两者都照常 ack（26.11.30 实测官方合成 id 的 ack 回 code 0）。
 - **不要假装有置读接口**：回复/赞/@ 清本地角标后，下次 `MessageUnreadRefresh.fetch()` 会用服务端 `checkMessageUnread()` 的真值把角标写回——这是必然发生的，所以确认框与结果提示必须如实说明，不能说成「全部已读」。
+
+## 24. 弹幕云屏蔽：`x/dm/filter/user` 三个写口与 UID 的 CRC32 口径（26.12.12）
+
+| 用途 | 接口 | 请求 |
+| --- | --- | --- |
+| 拉当前账号的规则 | `GET https://api.bilibili.com/x/dm/filter/user` | 无参（带 Cookie）；响应 `data.rule` / `data.rule1` / `data.rule2` 三个数组 |
+| 加一条规则 | `POST …/x/dm/filter/user/add` | form-urlencoded：`type` + `filter` + `csrf` |
+| 删一条规则 | `POST …/x/dm/filter/user/del` | form-urlencoded：`ids` + `csrf` |
+
+- **`type` 就是分类索引**：0 关键词 / 1 正则 / 2 用户，与响应里 `rule` / `rule1` / `rule2` 一一对应（拉取时按 `item.type` 分桶，不要按数组位置猜）。
+- **UID 规则提交的是哈希，不是 UID 本身**：服务端存的是弹幕接口里那个 `midHash` 口径——**把 UID 的十进制字符串逐字符喂 CRC32**，再取小写十六进制（本仓库 `player/DanmakuSelfStylePolicy.hexHash`）。所以界面上可以填数字 UID，提交前必须转成哈希；拉回来的 UID 规则也只能显示成哈希（没有反查接口）。
+- **正则用 `/…/` 外壳**：加规则时把模式包在两条斜杠里提交，服务端原样存；读回来要先剥壳再编译，匹配按**不区分大小写**（与服务端和官方客户端一致）。关键词则相反——**区分大小写的朴素 `contains`**，和服务端同一口径，不做分词、不做归一化。
+- **`code` 非 0 即失败**，`message` 可直接展示给用户。
+- **口径来源**：三个接口的路径、参数与 UID 哈希做法取自第三方开源客户端 PiliPlus 的公开实现（`lib/http/danmaku_block.dart`、`lib/pages/danmaku_block/controller.dart`）；本节**没有本机实测回包**（需要登录态，本机没有），字段名与分桶方式按那份实现记录的响应形状写。真机首次联调时若某类规则落到别的桶里，先打印 `data` 原文核对，不要改三处分桶的对应关系去凑。
+- **直播侧不做**：直播弹幕走长连接、没有 `midHash` / `weight` 这两个字段，账号规则那套判据在直播里无从下手，所以播放器只在录播模式加载云屏蔽。

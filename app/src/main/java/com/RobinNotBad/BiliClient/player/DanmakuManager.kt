@@ -125,6 +125,18 @@ class DanmakuManager(
     private var blockWords: DanmakuBlockWordPolicy.Snapshot = DanmakuBlockWordPolicy.Snapshot.NONE
 
     /**
+     * 云屏蔽（账号规则 + 智能等级）的判定快照。
+     *
+     * 同一个理由：[DanmakuCloudFilterPolicy.load] 会在主线程做一次 SharedPreferences IO，
+     * 并把规则编译成正则；判定却发生在渲染线程与逐条追加路径上，那里只能读这个不可变对象。
+     * 快照同样在 [configureAndPrepare] 里刷新，于是"改完在下次加载弹幕时生效"。
+     *
+     * 直播不过滤（[isLiveMode] 时强制 [DanmakuCloudFilterPolicy.Snapshot.NONE]）：
+     * 直播弹幕是实时流，本就没有"重新加载"这个动作，屏蔽规则突然生效/失效都很突兀。
+     */
+    private var cloudFilter: DanmakuCloudFilterPolicy.Snapshot = DanmakuCloudFilterPolicy.Snapshot.NONE
+
+    /**
      * 已加载弹幕的时间点（毫秒），G07「高能进度条本地兜底」用。
      *
      * 官方 pbp 接口拿不到数据时，播放页用这批时间点自己算一条密度曲线
@@ -316,6 +328,9 @@ class DanmakuManager(
 
         // G01：刷新弹幕屏蔽词快照（同样只能在主线程做一次 IO）。
         blockWords = DanmakuBlockWordPolicy.load()
+        // 云屏蔽（26.12.12）：同一时机、同一粒度。直播模式下直接置空，见字段注释。
+        cloudFilter =
+            if (isLiveMode) DanmakuCloudFilterPolicy.Snapshot.NONE else DanmakuCloudFilterPolicy.load()
 
         val st = _state.value
         // E2：强制为滚动弹幕开启时，解析结果里的顶部/底部弹幕要换成滚动弹幕
@@ -323,8 +338,12 @@ class DanmakuManager(
         val baseParser: BaseDanmakuParser = if (st.forceScroll) ForceScrollParser(parser) else parser
         // G01：屏蔽词非空时再包一层，命中词的弹幕在解析阶段就被丢掉（见 [DanmakuBlockWordParser]）。
         // 顺序固定为「先强制滚动、再屏蔽词」：反过来会让即将被丢弃的条目白重建一次。
-        val activeParser: BaseDanmakuParser =
+        val wordParser: BaseDanmakuParser =
             if (blockWords.isEmpty) baseParser else DanmakuBlockWordParser(baseParser, blockWords)
+        // 云屏蔽再包在最外层：它最贵（正则），放在最后处理的条目最少。
+        // 注意解析层只按规则过滤，智能等级过滤在 [appendSegmentInternal]（那里才有 weight）。
+        val activeParser: BaseDanmakuParser =
+            if (cloudFilter.isEmpty) wordParser else DanmakuCloudFilterParser(wordParser, cloudFilter)
         danmakuParser = activeParser
 
         val powerSave = PowerSaveManager.isEnabled()
@@ -605,6 +624,10 @@ class DanmakuManager(
                 // G01：窗口追加的分段不经过 parser（这里逐条建实例），屏蔽词必须单独拦一次，
                 // 否则「视频后半段的弹幕不受屏蔽词约束」。
                 if (blockWords.isBlocked(content)) continue
+                // 云屏蔽：同一个理由必须在这里补拦一次——后续窗口不经过 parser，
+                // 否则"视频后半段的弹幕不受云规则约束"。这里还能拿到 weight，所以智能等级
+                // 过滤也在这条路径上生效（解析层没有 weight，见 [DanmakuCloudFilterParser]）。
+                if (cloudFilter.shouldDrop(content, elem.midHash, elem.weight)) continue
                 val type = DanmakuStylePolicy.effectiveType(st.forceScroll, elem.mode)
                 val item = context.mDanmakuFactory.createDanmaku(type, context) ?: continue
                 item.time = elem.progress.toLong()

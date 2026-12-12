@@ -2812,6 +2812,15 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **改法**：新增 `res/values/colors_audio_overlay.xml`（暗色，取值与旧字面量 1:1）+ `res/values-notnight/colors_audio_overlay.xml`（亮色，米白底 + 深字），22 个 `audio_*` 语义色；`AudioPlayerActivity` 里按模式取色用 `ContextCompat.getColor(this, R.color.audio_*)`（三个适配器各预取一份）。
 - **改这两页时的硬规矩**：不许再往 `page_audio_queue.xml` / `page_audio_lyrics.xml` / `item_audio_queue.xml` / `item_audio_lyric.xml` 写 `#` 字面量色值，一律走 `audio_*` 语义色；新增文字或叠层时先在两份 `colors_audio_overlay.xml` 里加同一个名字（暗色写原值、亮色写深字 / 浅底）。压在主色实心胶囊上的字用 `audio_text_on_accent`（两模式都白，故意不进 `values-notnight/`）。
 
+### 7.115 云屏蔽有两个字段只在一处拿得到：weight 不在解析层、账号规则不能读 SP（26.12.12）
+
+- **`weight` 只有追加路径拿得到**：账号云屏蔽的等级过滤要看弹幕自带的风控权重 `weight`，它来自分段 protobuf（`DmSegMobileReply` → `model/DanmakuElem.weight`）。DFM 解析层（`DanmakuBlockWordParser` / `DanmakuCloudFilterParser` 覆写 `parse()` 那个位置）拿到的是 `BaseDanmaku`，**没有 weight 也没有 midHash**，所以等级过滤与 UID 规则都不能只放解析层：解析层只做「文本 + 发送者哈希」能判的那部分（`DanmakuCloudFilterParser` 用 `danmaku.userHash` 对 UID 规则），`weight` 必须留在 `DanmakuManager.appendSegmentInternal` 里那条 `cloudFilter.shouldDrop(content, elem.midHash, elem.weight)`。两处都调同一个 `Snapshot.shouldDrop`，只是权重参数传 `WEIGHT_UNKNOWN = -1` 表示「这一层不知道权重」，`shouldDrop` 遇到负值跳过等级判据而不是判成 0——传 0 会把整段弹幕全吞掉（proto3 里缺省就是 0）。
+- **渲染线程不许读 SharedPreferences**：判定发生在 DFM 渲染线程，`configureAndPrepare` 里一次性 `DanmakuCloudFilterPolicy.load()` 出不可变 `Snapshot`（与 `DanmakuBlockWordPolicy` 同一套路）。规则改完不会自己生效，类注释里明写「下次加载弹幕时生效」，设置页也照这个口径提示用户。
+- **`weight == 0` 的含义要留神**：按官方客户端与 PiliPlus 的同一口径，`0 < 等级` 一律丢弃，所以等级开高时「服务端没给权重」的那批会一起被拦；改这个行为要先确认服务端是否真的每条都带 weight，别凭一次样本改判据。
+- **UID 规则比对的是 `midHash` 口径的 CRC32**：服务端存的是「UID 十进制字符串逐字符 CRC32 → 小写十六进制」，与播放器里认「本人弹幕」用的 `DanmakuSelfStylePolicy.hexHash` / `normalize` 同一口径，所以本人哈希集合可以直接塞进快照，用于「自己的弹幕不被自己规则吞掉」。
+- **直播侧整体跳过**：`isLiveMode` 时 `cloudFilter` 固定为 `Snapshot.NONE`——直播弹幕走长连接，没有 `midHash` / `weight`，账号规则那套判据在直播里无据可依（PiliPlus 同样只在录播侧生效）。
+- **解析器链顺序是有成本的**：`baseParser`（强制滚动）→ `DanmakuBlockWordParser`（本地屏蔽词）→ `DanmakuCloudFilterParser`（账号规则），越靠后越贵——本地屏蔽词是几百条子串比较，账号规则是上百条正则。新增过滤层请往后追加，别插到最里层。
+
 ---
 
 ## 10. 动手前的检查清单

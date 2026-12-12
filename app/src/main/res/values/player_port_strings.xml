@@ -59,4 +59,39 @@
     <string name="player_port_fetch_retry_hint">换一档清晰度或稍后重试；一直失败可以在设置里反馈</string>
     <string name="player_port_fetch_broken">接口返回异常，没能解析出播放地址。稍后重试；一直失败可以在设置里反馈</string>
 
+    <!-- 弹幕云屏蔽（26.12.12）：账号云屏蔽规则 + 智能云屏蔽等级，入口在播放器设置“弹幕”组 -->
+    <string name="danmaku_cloud_entry_name">弹幕云屏蔽</string>
+    <string name="danmaku_cloud_entry_desc">账号级云屏蔽规则（关键词 / 正则 / 用户）与智能云屏蔽等级；改完在下次加载弹幕时生效</string>
+    <string name="setting_danmaku_cloud_enable">启用弹幕云屏蔽</string>
+    <string name="desc_danmaku_cloud_enable">关掉后既不用账号云屏蔽规则、也不按智能等级过滤；规则本身仍留在账号里</string>
+    <string name="setting_danmaku_cloud_weight">智能云屏蔽等级</string>
+    <string name="desc_danmaku_cloud_weight">等级越高屏蔽越狠：弹幕权重低于所选等级的就不显示；“关闭”表示不按等级过滤</string>
+    <string name="option_danmaku_cloud_weight_off">关闭</string>
+    <string name="option_danmaku_cloud_weight_level">%1$d 级</string>
+    <string name="text_danmaku_cloud_rules">账号云屏蔽规则</string>
+    <string name="text_danmaku_cloud_section">%1$s · %2$d 条</string>
+    <string name="text_danmaku_cloud_loading">正在拉取云屏蔽规则…</string>
+    <string name="text_danmaku_cloud_empty">这个账号还没有云屏蔽规则，点上面的“添加规则”新建一条</string>
+    <string name="text_danmaku_cloud_offline">当前显示的是本地缓存的规则，联网后可点“重新拉取”更新</string>
+    <string name="btn_danmaku_cloud_refresh">重新拉取</string>
+    <string name="desc_danmaku_cloud_refresh">从账号重新拉取规则；断网时仍按本地缓存过滤</string>
+    <string name="btn_danmaku_cloud_add">添加规则</string>
+    <string name="desc_danmaku_cloud_add">关键词 / 正则 / 用户三选一，提交后同步到账号</string>
+    <string name="title_danmaku_cloud_add">添加云屏蔽规则</string>
+    <string name="btn_danmaku_cloud_add_keyword">关键词</string>
+    <string name="btn_danmaku_cloud_add_regex">正则</string>
+    <string name="btn_danmaku_cloud_add_uid">用户 UID</string>
+    <string name="hint_danmaku_cloud_keyword">输入要屏蔽的关键词</string>
+    <string name="hint_danmaku_cloud_regex">输入正则，例如 233+</string>
+    <string name="hint_danmaku_cloud_uid">输入用户 UID（数字）</string>
+    <string name="desc_danmaku_cloud_rule_delete">点一下删除这条规则</string>
+    <string name="title_danmaku_cloud_delete">删除这条规则？</string>
+    <string name="msg_danmaku_cloud_fetch_failed">拉取云屏蔽规则失败</string>
+    <string name="msg_danmaku_cloud_added">规则已添加</string>
+    <string name="msg_danmaku_cloud_add_failed">添加失败：%1$s</string>
+    <string name="msg_danmaku_cloud_deleted">规则已删除</string>
+    <string name="msg_danmaku_cloud_delete_failed">删除失败：%1$s</string>
+    <string name="msg_danmaku_cloud_uid_invalid">UID 应该是正整数</string>
+    <string name="msg_danmaku_cloud_effective_next_load">改完在下次加载弹幕时生效</string>
+
 </resources>
