@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 用户主页加「更多」页：分享主页 / 拉黑（解除）/ 举报门面（用户要求，L0 待填）**：
+  - **来路**：用户原话「用户信息页面往右滑最后一个页面可以分享用户主页链接，拉黑用户及举报用户」。
+  - **先问后做**：「举报用户」在公开的 bilibili-API 快照里没有端点（只有举报评论 / 举报弹幕 / 小黑屋数据），按仓库红线属私有功能；用户拍板「先做分享 + 拉黑，举报留待私有仓」。
+  - **改法**：
+    - `api/UserInfoApi.java`：新增 `getRelationAttribute(mid)`（`GET x/relation?fid=` → `data.attribute`，未登录 / 失败返回 -1）、`isBlockedAttribute(attribute)`（纯函数，只有 128 算已拉黑）、`getUserName(mid)`（只打一次 `x/web-interface/card` 取昵称，给分享文案与对象行用——`getUserInfo` 会再打两次请求）；新增 `RELATION_RE_SRC_SPACE = 11`，并把 `RELATION_RE_SRC_IM` 由 11 修正为 118（公开快照 re_src 表：11 个人空间、118 私信；旧值只影响服务端归因）。
+    - `util/OptionalFeatures.kt`：新增 `userReportLabel(context)` / `userReport(context, mid)` 门面——公开构建返回 null，页面据此**不显示**举报项，公开包与引入前完全一致。
+    - 页面：新增 `activity/user/info/UserMoreFragment.kt` + `res/layout/fragment_user_more.xml`，挂在 `UserInfoActivity` 的 ViewPager 第 5 页（标题「用户信息-更多」）；分享走 `ShareSheet` 面板（复制链接 / 其它 app / 系统分享），拉黑走危险色确认框 + `relationModify(mid, act, 11)`，成功后按返回值更新按钮；看自己的主页时藏掉拉黑与举报，底部换成「这是你自己的主页」。
+    - 文案：新增 `values/user_more_strings.xml`（14 条）。
+  - **不改的地方**：前四页（动态 / 视频 / 专栏 / 收藏夹）与资料头部一行未动；`followUser`、私信会话设置里的拉黑路径未动（只改了 `RELATION_RE_SRC_IM` 这个归因常量的值）。
+  - **单测**：新增 `UserRelationBlockTest` 3 例（attribute 只有 128 算拉黑、`actForBlock` 5/6、re_src 11/107/118 与公开快照对齐）；`UserInfoApiTest` 里那条 `RELATION_RE_SRC_IM == 11` 的旧断言按新口径改成 118。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 51s**：**427 套件 / 4522 例 / 0 失败 / 0 错误**。首轮有一条红是既有断言 `RELATION_RE_SRC_IM == 11` 与本次按公开快照改成 118 冲突，改的是断言（文档有表，按表来），不是实现。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ER（ER1–ER9：第五页与标题、分享三项、拉黑与解除、失败提示、自己的主页、未登录、举报只在私有构建、方屏/圆屏排版）。
+
 - **26.12.12 观看报告加「用 App 的时间」（用户要求，L0 已验）**：
   - **来路**：用户原话「应该加上使用该APP的时长统计」。
   - **口径**：App 在前台（至少一个 Activity 处于 started）的秒数，**含看视频**；退到桌面 / 锁屏时系统会把 Activity stop 掉，计时自然停，不需要额外监听亮灭屏。观看时长是它的子集，两者相减才是「刷动态 / 翻评论 / 调设置」的时间。

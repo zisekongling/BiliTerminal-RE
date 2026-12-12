@@ -43,6 +43,8 @@ class UserInfoActivity : BaseActivity() {
         fragmentList.add(acFragment)
         val ufFragment = UserFavoriteFragment.newInstance(mid)
         fragmentList.add(ufFragment)
+        // 最后一页「更多」（26.12.12）：分享主页 / 拉黑（解除）/ 举报（仅私有构建）
+        fragmentList.add(UserMoreFragment.newInstance(mid))
         viewPager.offscreenPageLimit = fragmentList.size
 
         val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
@@ -71,6 +73,7 @@ class UserInfoActivity : BaseActivity() {
             1 -> UiText.of("视频")
             2 -> UiText.of("专栏")
             3 -> UiText.of("收藏夹")
+            4 -> UiText.of("更多")
             else -> ""
         }
         setPageName(if (sub.isEmpty()) UiText.of("用户信息") else UiText.fmt("用户信息-%1\$s", sub))

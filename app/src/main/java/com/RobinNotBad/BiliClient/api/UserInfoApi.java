@@ -106,6 +106,28 @@ public class UserInfoApi {
         } else return null;
     }
 
+    /**
+     * 只取昵称（`GET x/web-interface/card` 的 `data.card.name`）。
+     *
+     * <p>与 {@link #getUserInfo(long)} 同一个端点，但那一份还会再打两次请求（公告 + 空间信息）；
+     * 「用户信息 · 更多」页只需要昵称来拼分享文案与对象行，不值得为三个请求。
+     *
+     * @return 昵称；未登录、请求失败、字段为空一律返回空串（调用方回落到「一位 B 站用户」）
+     */
+    public static String getUserName(long mid) {
+        try {
+            JSONObject all = NetWorkUtil.getJson("https://api.bilibili.com/x/web-interface/card?mid=" + mid);
+            if (all == null || all.optInt("code", -1) != 0) return "";
+            JSONObject data = all.optJSONObject("data");
+            if (data == null) return "";
+            JSONObject card = data.optJSONObject("card");
+            if (card == null) return "";
+            return card.optString("name", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public static JSONObject getUserSpaceInfo(long mid) throws JSONException, IOException {
         String url = "https://api.bilibili.com/x/space/wbi/acc/info?";
         url += "mid=" + mid;
@@ -333,6 +355,38 @@ public class UserInfoApi {
     public static final int RELATION_ACT_BLOCK = 5;
     public static final int RELATION_ACT_UNBLOCK = 6;
 
+    /** x/relation 的关系属性：128 = 已拉黑（拉黑会同时解除关注）。 */
+    public static final int RELATION_ATTR_BLOCKED = 128;
+
+    /**
+     * 关系属性 → 是否已拉黑（纯函数）。
+     *
+     * <p>码值见 bilibili-API 公开快照 `docs/user/relation.md`「关系属性对象」：
+     * 0 未关注 / 2 已关注 / 6 已互粉 / 128 已拉黑。其余值（含 -1「没查到」）一律按未拉黑处理——
+     * 拉黑的展示状态只影响按钮文案，猜错时最坏是让用户多点一次。
+     */
+    public static boolean isBlockedAttribute(int attribute) {
+        return attribute == RELATION_ATTR_BLOCKED;
+    }
+
+    /**
+     * 查询自己与某个用户的关系属性（`GET x/relation`，Cookie 认证）。
+     *
+     * <p>用途：「用户信息 · 更多」页要决定按钮写「拉黑」还是「解除拉黑」。
+     * 同一接口的另一种形态（`x/space/wbi/acc/relation`）要 wbi 签名，这里只需要 attribute，
+     * 用不带签名的那条更省事。
+     *
+     * @return attribute（0 / 2 / 6 / 128）；未登录、请求失败、data 为空一律返回 -1
+     */
+    public static int getRelationAttribute(long mid) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/relation?fid=" + mid;
+        JSONObject all = NetWorkUtil.getJson(url);
+        if (all == null || all.optInt("code", -1) != 0) return -1;
+        JSONObject data = all.optJSONObject("data");
+        if (data == null) return -1;
+        return data.optInt("attribute", -1);
+    }
+
     /** x/relation/modify 的操作码：1 关注（含「回关」）、2 取关。 */
     public static final int RELATION_ACT_FOLLOW = 1;
     public static final int RELATION_ACT_UNFOLLOW = 2;
@@ -346,10 +400,20 @@ public class UserInfoApi {
     public static final int RELATION_RE_SRC_FANS_LIST = 107;
 
     /**
-     * 关系操作的来源标识（re_src）。11 = 私信会话，
-     * 与 PiliPlus 的 VideoHttp.relationMod(mid, act, reSrc) 在私信场景传的值一致。
+     * 关系操作的来源标识（re_src）。11 = 个人空间。
+     *
+     * <p>取值表见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
      */
-    public static final int RELATION_RE_SRC_IM = 11;
+    public static final int RELATION_RE_SRC_SPACE = 11;
+
+    /**
+     * 关系操作的来源标识（re_src）。118 = 私信会话。
+     *
+     * <p>取值表见公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 26.12.12 修正：这里原先写的是 11，但公开快照里 11 是「个人空间」、私信是 118；
+     * 旧值只是把拉黑记成了从空间发起的，不影响功能，这次按文档改回来。
+     */
+    public static final int RELATION_RE_SRC_IM = 118;
 
     /** 布尔转关系操作码（纯函数）：true→5 拉黑，false→6 解除。 */
     public static int actForBlock(boolean blocked) {
