@@ -18,6 +18,20 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 私信用户卡片搬家：会话列表右滑 → 聊天页左滑打开独立用户简略页（用户要求，L0 待填）**：
+  - **来路**：用户原话「私信聊天页左滑显示用户简略卡片，消息免打扰，举报聊天和置顶聊天」。此前已提交的是「会话列表右滑弹卡片」（本文件下一条），用户改主意，多轮问清后拍板：入口从会话列表**搬到聊天页**、方向改**左滑**、形态改**单开独立页面**（不是弹窗）、页面**极简**（头像 + 昵称 + 三个操作）、打开后**原聊天页保留**（返回键回聊天页）、沿用未提交的 `SwipePageLayout.swipeLeft` 改动、举报仍走私有门面。
+  - **改法**：
+    - `ui/widget/SwipePageLayout.kt`：补全 `swipeLeft`（用户未提交的那半截）的跟手 / 回弹 / 退出方向逻辑——新增 `reboundOnSwipe`（聊天页设 true：跟手左移、松手回弹原位、回调照常触发，原页留在栈里）；把左右滑位移计算抽成纯函数 `ui/widget/SwipeGestureMath.kt`（distance / translationX / isHorizontalSwipe / exitTranslationX），新增 `SwipeGestureMathTest` 7 例钉死方向（左滑写反在真机上很难一眼定位）。默认 `swipeLeft=false` / `reboundOnSwipe=false`，短视频页行为不变。
+    - 新增 `activity/message/ChatUserActivity.kt` + `res/layout/activity_chat_user.xml` + `res/values/chat_user_strings.xml`：头像 + 昵称 + 置顶 / 免打扰 / 举报三个按钮；置顶 / 免打扰状态由会话列表经聊天页带进来（`PrivateMsgActivity.EXTRA_TOP/EXTRA_DND`），头像昵称没带时补一次 `getUsersInfo`（单请求）；举报走 `OptionalFeatures.userReportLabel/userReport` 门面，公开构建返回 null、按钮保持 gone。改动成功 setResult(RESULT_OK) 一路往上传，会话列表重拉。
+    - `activity_private_msg.xml` 根布局换 `SwipePageLayout`（id `chat_root`）；`PrivateMsgActivity` 配 `swipeLeft=true` / `reboundOnSwipe=true` / `edgeExitCheck`（只真实用户会话），`onSwipe` 打开 `ChatUserActivity`；新增 `chatUserLauncher` 转发 RESULT_OK。
+    - `MessageActivity`：移除会话列表右滑动挂载（`PrivateSessionSwipeHelper`），但 `openSession` 多带 top/dnd 两个 extra 给聊天页。
+    - **死代码清理**（用户拍板）：删 `PrivateSessionSwipeHelper.kt`、`dialog_private_user_card.xml`，及专用文案 `text_private_session_card_no_sign` / `counts_fmt` / `counts_hint`；通用的头像 a11y 与默认昵称两条文案保留给新页复用。`TerminalDialog.addHeaderView/menuWithHeader` 是 additive 方法、留着不影响其它弹窗。
+    - 主 / debug 清单注册 `ChatUserActivity`（主 `exported=false` + 竖屏锁；debug 挂 DUMP，守 `DebugActivityExportTest`）。
+  - **不改的地方**：聊天设置页、长按菜单、会话列表数据源与排序、短视频页手势一行未动；举报门面符号没新增。
+  - **单测**：新增 `SwipeGestureMathTest` 7 例（左右方向 / 反向归零 / 横竖判据 / 反向退出终点）。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 35s**：**430 套件 / 4551 例 / 0 失败 / 0 错误**（比上一版 4544 例多 7 例：`SwipeGestureMathTest` 7 条方向 / 判据守卫），standard / coexist 两套 debug APK 全出；首轮 8 条红全是我删 `PrivateSessionSwipeHelper` 时把 `MessageActivity` 的 `MessageApi` / `PrivateMsgSessionsAdapter` 两个 import 一起删掉了，补回后全绿。已装包（用户同意卸载后重装标准版 debug：`adb install -r` 先遇签名不一致 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，经用户拍板卸载旧包再装成功；设备上只剩 `com.RobinNotBad.BiliClient`）。
+  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）；重点 EU1（左滑能否打开简略页 + 整页回弹）、EU4（系统/粉丝团不误触）、EU5（公开包无举报）。
+
 - **26.12.12 私信会话右滑显示用户卡片 + 免打扰 / 置顶 / 举报（用户要求，L0 待填）**：
   - **来路**：用户原话「私信页右滑可以显示用户卡片，设置消息免打扰，举报，置顶聊天」。先问清三处岔路口，用户拍板：卡片 + 三个操作都收在右滑面板、举报留私有门面、只真实用户会话可滑。
   - **接口核对**：`docs/message/private_msg.md` 确认免打扰 `POST link_setting/v1/link_setting/set_msg_dnd`（自己的 mid + `dnd_uid` + csrf）、置顶 `POST session_svr/v1/session_svr/set_top`；用户卡片用 `x/web-interface/card`（快照 `docs/user/info.md`「用户名片信息」），但**数据直接取消息页已有的 `userMap`**，零新增请求。

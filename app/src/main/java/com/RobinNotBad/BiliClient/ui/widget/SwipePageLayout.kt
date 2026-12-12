@@ -42,6 +42,20 @@ class SwipePageLayout @JvmOverloads constructor(
     /** 是否允许边缘退出：返回 true 时才接管右滑手势。不设则永不拦截。 */
     var edgeExitCheck: (() -> Boolean)? = null
 
+    /**
+     * 退出方向（26.12.12）：true = 左滑退出（聊天页用），false = 右滑退出（默认，短视频页）。
+     * 默认 false，短视频页及其它复用方行为完全不变。
+     */
+    var swipeLeft: Boolean = false
+
+    /**
+     * 越过阈值后回弹到原位、不滑出屏幕（26.12.12，聊天页左滑用）。
+     *
+     * 短视频页保持默认 false：滑出屏幕后回调宿主退出本页。聊天页打开「用户简略页」后自己
+     * 还要留在返回栈里（用户返回回到聊天页），所以设 true——跟手左移、松手回弹，回调照常触发。
+     */
+    var reboundOnSwipe: Boolean = false
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private var downX = 0f
@@ -61,15 +75,16 @@ class SwipePageLayout @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (decided) return dragging
                 if (blockedByChild) return false
-                val dx = ev.x - downX
+                val dx = SwipeGestureMath.distance(ev.x - downX, swipeLeft)
                 val dy = ev.y - downY
                 if (abs(dx) < touchSlop && abs(dy) < touchSlop) return false
                 decided = true
-                dragging = edgeExitCheck?.invoke() == true && dx > 0f && abs(dx) > abs(dy) * 2
+                dragging = edgeExitCheck?.invoke() == true && SwipeGestureMath.isHorizontalSwipe(dx, dy)
                 if (dragging) {
-                    // 从子 View 手里接过手势，并从当前点重新起算位移
+                    // 从子 View 手里接过手势。锚点保持 DOWN 时的原值（rawDx 两种方向回算回来
+                    // 都等于原 downX），translationX 由接下来的首个 MOVE 用累计位移补上。
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    downX = ev.x - dx
+                    downX = ev.x - (if (swipeLeft) -dx else dx)
                     translationX = 0f
                 }
                 return dragging
@@ -83,15 +98,25 @@ class SwipePageLayout @JvmOverloads constructor(
         if (!dragging) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                translationX = (ev.x - downX).coerceAtLeast(0f)
+                translationX = SwipeGestureMath.translationX(ev.x - downX, swipeLeft)
             }
             MotionEvent.ACTION_UP -> {
-                if (translationX > width * SWIPE_MIN_RATIO) {
-                    animate().translationX(width.toFloat())
-                        .setDuration(EXIT_DURATION_MS)
-                        .setInterpolator(DecelerateInterpolator())
-                        .withEndAction { onSwipe?.invoke(1) }
-                        .start()
+                val distance = SwipeGestureMath.distance(ev.x - downX, swipeLeft)
+                if (distance > width * SWIPE_MIN_RATIO) {
+                    if (reboundOnSwipe) {
+                        // 回弹也要触发回调（聊天页据此打开新页）；withEndAction 在 start 之前挂上
+                        animate().translationX(0f)
+                            .setDuration(SNAP_BACK_DURATION_MS)
+                            .setInterpolator(DecelerateInterpolator())
+                            .withEndAction { onSwipe?.invoke(1) }
+                            .start()
+                    } else {
+                        animate().translationX(SwipeGestureMath.exitTranslationX(width, swipeLeft))
+                            .setDuration(EXIT_DURATION_MS)
+                            .setInterpolator(DecelerateInterpolator())
+                            .withEndAction { onSwipe?.invoke(1) }
+                            .start()
+                    }
                 } else {
                     animate().translationX(0f)
                         .setDuration(SNAP_BACK_DURATION_MS)

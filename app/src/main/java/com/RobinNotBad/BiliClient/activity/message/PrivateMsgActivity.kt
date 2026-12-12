@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
+import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -63,6 +64,13 @@ class PrivateMsgActivity : BaseActivity() {
          * 以前两处都写死 1，粉丝团会话一条消息都拉不出来、未读也消不掉。
          */
         const val EXTRA_SESSION_TYPE = "session_type"
+
+        /**
+         * 会话的置顶 / 免打扰状态（26.12.12）：左滑打开「用户简略页」时直接带过去，
+         * 那页据此显示按钮初始文案，不再发请求。由消息页 openSession 写入。
+         */
+        const val EXTRA_TOP = "top"
+        const val EXTRA_DND = "dnd"
     }
 
     var allMsg = JSONObject()
@@ -78,6 +86,11 @@ class PrivateMsgActivity : BaseActivity() {
 
     /** 本会话的类型（[EXTRA_SESSION_TYPE]）：1 用户会话、2 粉丝团。拉消息与已读都按它走。 */
     var sessionType: Int = PrivateMsgApi.SESSION_TYPE_USER
+
+    /** 置顶 / 免打扰状态（26.12.12）：左滑打开「用户简略页」时带过去，不额外请求。 */
+    private var isTop = false
+    private var isDnd = false
+
     var isLoadingMore = false
     var animTimer: Timer? = null
 
@@ -110,9 +123,30 @@ class PrivateMsgActivity : BaseActivity() {
             }
         }
 
+    /**
+     * 左滑进入的「用户简略页」结果回调（26.12.12）。
+     *
+     * 在那个页面改了置顶 / 免打扰就往上传一层 RESULT_OK，消息页收到后重拉会话列表；
+     * 单纯看一眼返回不会触发，所以不会每次都整表刷新。
+     */
+    private val chatUserLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) setResult(RESULT_OK)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_private_msg)
+
+        // 26.12.12：聊天页明确左滑打开「用户简略页」（不是弹窗）。SwipePageLayout 跟手左移、
+        // 松手回弹到原位并回调；原聊天页留在返回栈里，用户返回回到这里。
+        // 系统 / 粉丝团会话没有置顶 / 免打扰 / 主页接口，左滑不响应。
+        findViewById<SwipePageLayout>(R.id.chat_root)?.apply {
+            swipeLeft = true
+            reboundOnSwipe = true
+            edgeExitCheck = { !isSystemSession && sessionType == PrivateMsgApi.SESSION_TYPE_USER }
+            onSwipe = { openChatUserPage() }
+        }
 
         msgView = findViewById(R.id.msg_view)
         // 底部铺满的「写私信」按钮（原来是一整行输入框 + 表情/图片/发送三个小按钮）
@@ -122,6 +156,8 @@ class PrivateMsgActivity : BaseActivity() {
         uid = intent.getLongExtra("uid", 114514)
         maxSeqno = intent.getLongExtra(EXTRA_MAX_SEQNO, 0)
         sessionType = intent.getIntExtra(EXTRA_SESSION_TYPE, PrivateMsgApi.SESSION_TYPE_USER)
+        isTop = intent.getBooleanExtra(EXTRA_TOP, false)
+        isDnd = intent.getBooleanExtra(EXTRA_DND, false)
         Log.e("", uid.toString())
 
         // 系统会话只能读：没有真实 mid，私信发不出去；标题也用它自带的账号名（默认是「私信」）
@@ -218,6 +254,24 @@ class PrivateMsgActivity : BaseActivity() {
 
         // 手动刷新（26.11.23）：15 秒定时器已经去掉，新消息只在这个按钮和「写完私信返回」时拉
         findViewById<View>(R.id.refresh_btn).setOnClickListener { refresh(manual = true) }
+    }
+
+    /**
+     * 左滑打开「用户简略页」（26.12.12）。
+     *
+     * 昵称 / 头像取消息列表里刚解析好的消息（ sender 的 name / uid 对应头像不必单独查，
+     * 那页拿不到时会自己补一次轻量请求），置顶 / 免打扰用会话列表带进来的状态。
+     */
+    private fun openChatUserPage() {
+        if (isFinishing || isDestroyed) return
+        // 取最近一条对方发来的消息里的昵称；自己发的那条 name 可能是自己，宁可留空让目标页补取
+        val peerName = list.firstOrNull { it.uid == uid && it.name.isNotEmpty() }?.name.orEmpty()
+        chatUserLauncher.launch(
+            ChatUserActivity.intentFor(
+                this, uid, peerName, "",
+                isTop, isDnd, sessionType
+            )
+        )
     }
 
     /**

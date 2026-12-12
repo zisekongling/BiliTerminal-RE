@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 私信聊天页左滑「用户简略页」的文案（26.12.12 新增）。单独成文件，避免碰 strings.xml 正在被别的改动碰的那几段。 -->
+<resources>
+
+    <string name="text_chat_user_title">用户信息</string>
+    <string name="text_chat_user_dnd_on">消息免打扰</string>
+    <string name="text_chat_user_dnd_off">取消免打扰</string>
+    <string name="text_chat_user_top_on">置顶聊天</string>
+    <string name="text_chat_user_top_off">取消置顶</string>
+
+    <string name="msg_chat_user_dnd_on">已开启免打扰</string>
+    <string name="msg_chat_user_dnd_off">已取消免打扰</string>
+    <string name="msg_chat_user_top_on">已置顶</string>
+    <string name="msg_chat_user_top_off">已取消置顶</string>
+    <string name="msg_chat_user_failed">操作失败，请重试</string>
+
+</resources>
