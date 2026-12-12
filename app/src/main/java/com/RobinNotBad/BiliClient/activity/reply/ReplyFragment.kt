@@ -530,8 +530,11 @@ class ReplyFragment : RefreshListFragment() {
                 list.add(insertIndex, reply)
                 val adapterPos = insertIndex + 1
                 if (wasEmpty) {
-                    // 空态行随首条评论一起撤掉（setEmptyHint 内部已整表刷新）
-                    setEmptyHint(null)
+                    // 空态行要跟首条评论一起撤掉。这里不走 setEmptyHint()——它在提示文案没有
+                    // 变化时会提前返回以免多余重绑，但这条路径必须重绑（新评论要显示出来）
+                    emptyHint = null
+                    adapter.emptyMessage = null
+                    adapter.notifyDataSetChanged()
                     scrollToFirstDataRow()
                 } else {
                     adapter.notifyItemInserted(adapterPos)

@@ -27,7 +27,8 @@
     - 文案不新增：真 0 条沿用 `text_list_empty`（「啥都木有~」），服务端声明有评论却没刷出来沿用 `reply_port_empty_retry`；`isDetail`（楼中楼详情）不加空态行。
   - **不改的地方**：基类 `RefreshListFragment` / `RefreshListActivity` 的空态机制一行未动（其它二十来个列表页依赖它）；评论数据流、翻页、状态合并（`ReplyStateStore`）、`strings.xml` 都没有增删；视频详情 / 动态 / 专栏 / 小黑屋 / 短视频五处宿主页面不用改，改 Fragment 即全覆盖。
   - **单测**：无新增（adapter 行为要真实 `Context` + `RecyclerView`，仓里没有 Robolectric；这段没有可测的纯函数），靠 L0 编译 + L2 看画面。
-  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 47s**：**468 套件 / 4976 例 / 0 失败 / 0 错误**，standard / coexist 两套 debug APK 全出。
+  - **自查补修（同一次改动里）**：`notifyReplyInserted` 的 `wasEmpty` 分支原本调 `setEmptyHint(null)`，而它「文案没变就提前返回」——空列表里插进第一条评论时，如果此前还没设过文案（楼中楼详情那种列表本来就空、或首屏响应还没回来），这一步会连重绑一起跳过、新评论不显示。改成直接 `emptyHint = null` + `adapter.emptyMessage = null` + `notifyDataSetChanged()`，不依赖文案是否变化。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 47s**：**468 套件 / 4976 例 / 0 失败 / 0 错误**，standard / coexist 两套 debug APK 全出；补上上面那处修正后重跑 **BUILD SUCCESSFUL in 49s**（468 套件 / 4976 例 / 0 失败 / 0 错误，增量编译）。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §DH4 第 ④ 项（0 条评论时写评论按钮仍在且可点、提示行位置、下拉刷新后提示行消失）。
 
 - **26.12.12 审查上游 PR #57，就地修 8 条 P1；弹幕等级与云屏蔽合并成一份；列表长图加 4 倍上限（审查产出，L0 已验）**：
