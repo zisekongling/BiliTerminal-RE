@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 评论区 0 条时「写评论」按钮消失（用户报告 bug，L0 已验）**：
+  - **来路**：用户原话「修复若评论区是0人评论时，写评论按钮消失的bug」。这是 26.12.10 LL19 那批「给回复区补空态」的回归：空态是盖住整页的浮层，它把整个列表设成 GONE，0 条评论时连「写评论」这一行一起消失了。
+  - **根因**：「写评论」按钮并不是独立控件，而是 `ReplyAdapter` 的第 0 项（写评论行）。`ReplyFragment` 六处「列表为空」的分支走的是基类 `RefreshListFragment.showEmptyView()`（`activity/base/RefreshListFragment.kt:126-134`）——它做的是 `recyclerView.visibility = View.GONE` 再用全屏 `emptyTip` 顶上（`res/layout/fragment_simple_refresh.xml`），于是写评论行跟着整个列表一起不可见，用户既看不到「共 0 条评论」也发不出第一条评论。
+  - **改法（沿用仓库既有做法，不再隐藏列表）**：
+    - `adapter/ReplyAdapter.kt`：新增 `var emptyMessage: CharSequence?` 与 `hasEmptyRow()`（`!isDetail && replyList.isEmpty() && emptyMessage != null`），`getItemCount` 为空时多算一行、`getItemViewType` 末位返回新常量 `VIEW_TYPE_EMPTY_TIP = 2`，新增 `EmptyTipHolder`；空态行直接复用缓存页那套 `res/layout/cell_empty_tip.xml`（一行文字、随列表滚动，缓存页 26.10.20 就是从浮层改成行的）。
+    - `activity/reply/ReplyFragment.kt`：新增 `emptyHint` 字段与 `setEmptyHint(message)`（写 `adapter.emptyMessage` + 整表刷新，文案没变就不重绑、免得头像重载闪一下），把原来 :545 / :583 / :586 / :648 / :650 / :698 / :700 / :704 八处 `showEmptyView` / `hideEmptyView` 全换成它；`ensureReplyAdapter()` 新建/复用 adapter 时补上当前 `emptyHint`（空态可能先于 adapter 到达）；空列表里发出第一条评论（`notifyReplyInserted` 的 `wasEmpty` 分支）时撤掉空态行。
+    - 文案不新增：真 0 条沿用 `text_list_empty`（「啥都木有~」），服务端声明有评论却没刷出来沿用 `reply_port_empty_retry`；`isDetail`（楼中楼详情）不加空态行。
+  - **不改的地方**：基类 `RefreshListFragment` / `RefreshListActivity` 的空态机制一行未动（其它二十来个列表页依赖它）；评论数据流、翻页、状态合并（`ReplyStateStore`）、`strings.xml` 都没有增删；视频详情 / 动态 / 专栏 / 小黑屋 / 短视频五处宿主页面不用改，改 Fragment 即全覆盖。
+  - **单测**：无新增（adapter 行为要真实 `Context` + `RecyclerView`，仓里没有 Robolectric；这段没有可测的纯函数），靠 L0 编译 + L2 看画面。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 47s**：**468 套件 / 4976 例 / 0 失败 / 0 错误**，standard / coexist 两套 debug APK 全出。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §DH4 第 ④ 项（0 条评论时写评论按钮仍在且可点、提示行位置、下拉刷新后提示行消失）。
+
 - **26.12.12 审查上游 PR #57，就地修 8 条 P1；弹幕等级与云屏蔽合并成一份；列表长图加 4 倍上限（审查产出，L0 已验）**：
   - **来路**：用户「同步远端代码，审查上游 PR」。完整审查报告在 `outputs/pr57/REVIEW.md`（`outputs/` 已 gitignore、不入库），这里只记**动过的代码**。基线 = `03607e98`（= 当时的 `origin/main`），审查与修改都在 `outputs/worktrees/wt-pr57-review` 的 `review/pr57` 分支上做，主工作树没动。
   - **改法（逐条对应 REVIEW 的 P1 编号）**：

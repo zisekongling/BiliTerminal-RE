@@ -288,6 +288,8 @@ class ReplyFragment : RefreshListFragment() {
             val adapter = ReplyAdapter(requireContext(), list, aid, mid, 0L, replyType, sort, replyType)
             adapter.count = count.toLong()
             adapter.isManager = isManager
+            // 空态可能先于 adapter 到来（如首屏还没回来就判定为空），重建时一起补上
+            adapter.emptyMessage = emptyHint
             // 时间戳跳播的两个注入值要跟着新 adapter 走，否则重建后点了没反应
             adapter.onSeekToTime = onSeekToTime
             adapter.videoDurationSec = videoDurationSec
@@ -298,8 +300,28 @@ class ReplyFragment : RefreshListFragment() {
             existing!!.sort = sort
             // 计数可能是 getReplyCount 补回来的，adapter 上的旧值要跟着更新（"共 N 条评论"）
             existing.count = count.toLong()
+            existing.emptyMessage = emptyHint
             existing.notifyDataSetChanged()
         }
+    }
+
+    /** 当前要显示的空态提示；null 表示不显示。见 [ReplyAdapter.emptyMessage]。 */
+    private var emptyHint: CharSequence? = null
+
+    /**
+     * 设置评论列表的空态提示，null 表示收起。
+     *
+     * <p>空态做成列表里的一行（带评论写评论行的下面），而不是基类那个盖住整页的浮层：
+     * 浮层会把整个 RecyclerView 设成 GONE，于是 0 条评论时「写评论」按钮跟着消失——
+     * 用户不但看不到「共 0 条评论」，也没法发第一条评论（26.12.12 修复）。
+     */
+    private fun setEmptyHint(message: CharSequence?) {
+        emptyHint = message
+        val adapter = replyAdapter ?: return
+        // 文案没变就不重绑：刷新路径刚做完一次整表刷新，再刷一遍会让头像/图片重载、画面闪一下
+        if (adapter.emptyMessage == message) return
+        adapter.emptyMessage = message
+        adapter.notifyDataSetChanged()
     }
 
     /**
@@ -508,7 +530,8 @@ class ReplyFragment : RefreshListFragment() {
                 list.add(insertIndex, reply)
                 val adapterPos = insertIndex + 1
                 if (wasEmpty) {
-                    adapter.notifyDataSetChanged()
+                    // 空态行随首条评论一起撤掉（setEmptyHint 内部已整表刷新）
+                    setEmptyHint(null)
                     scrollToFirstDataRow()
                 } else {
                     adapter.notifyItemInserted(adapterPos)
@@ -542,7 +565,7 @@ class ReplyFragment : RefreshListFragment() {
         if (!adapter.applyState(state)) return
         // 删除后列表可能空了，收起"正在加载"并给一句提示，别让用户对着空白页以为崩了
         if (replyList?.isEmpty() == true) {
-            showEmptyView()
+            setEmptyHint(getString(R.string.text_list_empty))
         }
     }
 
@@ -578,12 +601,12 @@ class ReplyFragment : RefreshListFragment() {
                         mergeLocalReplies()
                         ensureReplyAdapter()
                         setRefreshing(false)
-                        // 列表一条都没有：用空态区常驻显示这句话（26.12.10，LL19）；有本地评论时仍弹 Toast
+                        // 列表一条都没有：用列表里的空态行常驻显示这句话（26.12.10，LL19）；有本地评论时仍弹 Toast
                         if (replyList!!.isEmpty()) {
-                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                            setEmptyHint(getString(R.string.reply_port_empty_retry))
                         } else {
-                            // 之前空过一次、这次有本地评论了：先收回空态，否则列表会被一直盖着
-                            hideEmptyView()
+                            // 之前空过一次、这次有本地评论了：先收回空态，否则空态行会一直挂着
+                            setEmptyHint(null)
                             MsgUtil.showMsgLong(getString(R.string.reply_port_empty_retry))
                         }
                     }
@@ -645,9 +668,9 @@ class ReplyFragment : RefreshListFragment() {
                         ensureReplyAdapter()
                         setRefreshing(false)
                         if (replyList!!.isEmpty()) {
-                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                            setEmptyHint(getString(R.string.reply_port_empty_retry))
                         } else {
-                            hideEmptyView()
+                            setEmptyHint(null)
                             MsgUtil.showMsgLong(getString(R.string.reply_port_local_only))
                         }
                     }
@@ -694,14 +717,14 @@ class ReplyFragment : RefreshListFragment() {
                     // count > 0 说明服务端声明有评论、只是没刷出来，用带重试的说法；真 0 条走默认空态。
                     if (replyList!!.isEmpty()) {
                         if (count > 0) {
-                            // 文案与空态区一致（空态常驻），不再叠一条同文案的 Toast
-                            showEmptyView(getString(R.string.reply_port_empty_retry))
+                            // 文案与空态行一致（空态常驻），不再叠一条同文案的 Toast
+                            setEmptyHint(getString(R.string.reply_port_empty_retry))
                         } else {
-                            showEmptyView()
+                            setEmptyHint(getString(R.string.text_list_empty))
                         }
                     } else {
-                        // 之前空过一次、这次刷出来了：必须收回空态，否则列表会被一直盖着
-                        hideEmptyView()
+                        // 之前空过一次、这次刷出来了：必须收回空态，否则空态行会一直挂着
+                        setEmptyHint(null)
                     }
                     // 列表已经交给界面了，加载状态必须复位，否则翻页会永久卡死
                     setRefreshing(false)

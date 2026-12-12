@@ -75,6 +75,9 @@ import org.json.JSONException
  */
 private const val UP_BADGE_COLOR = 0xFFF44336.toInt()
 
+/** 列表里的空态提示行的 viewType（另一项是 0=写评论行、1=评论行）。 */
+private const val VIEW_TYPE_EMPTY_TIP = 2
+
 @SuppressLint("ClickableViewAccessibility")
 class ReplyAdapter(
     val context: Context,
@@ -91,6 +94,17 @@ class ReplyAdapter(
     var isManager: Boolean = false
     var count: Long = -1
     var listener: OnItemClickListener? = null
+
+    /**
+     * 评论列表为空时要显示的一句提示；null 表示不显示空态行。
+     *
+     * <p>空态做成列表里的一行（[R.layout.cell_empty_tip]）而不是盖住整页的浮层：以前走的是
+     * RefreshListFragment.showEmptyView()，它把整个 RecyclerView 设成 GONE，于是作为第 0 项的
+     * 「写评论」行跟着消失——0 条评论的稿件上既看不到「共 0 条评论」，也点不到写评论（26.12.12 修复）。
+     * 缓存页早先踩过同一个坑，同样是改成列表行的，见 cell_empty_tip 的文件头注释。
+     */
+    var emptyMessage: CharSequence? = null
+
     /**
      * 评论里的时间戳点了要往哪走（宿主页面注入：视频详情页注入成"从该秒起播"）。
      * 没注入时正文原样展示，行为与从前一致——评论区也用在动态、消息等拿不到视频时长的场景。
@@ -177,6 +191,9 @@ class ReplyAdapter(
         if (viewType == 0) {
             val view = LayoutInflater.from(this.context).inflate(R.layout.cell_reply_action, parent, false)
             return WriteReply(view)
+        } else if (viewType == VIEW_TYPE_EMPTY_TIP) {
+            val view = LayoutInflater.from(this.context).inflate(R.layout.cell_empty_tip, parent, false)
+            return EmptyTipHolder(view)
         } else {
             val view = LayoutInflater.from(this.context).inflate(R.layout.cell_reply_list, parent, false)
             // 圆屏时把点赞/点踩/翻译/删除/回复连成一组居中；方屏原样不动
@@ -187,6 +204,10 @@ class ReplyAdapter(
 
     @SuppressLint("SetTextI18n")
     override fun onBindViewHolder(@NonNull holder: RecyclerView.ViewHolder, @SuppressLint("RecyclerView") position: Int) {
+        if (holder is EmptyTipHolder) {
+            holder.text.text = emptyMessage
+            return
+        }
         if (holder is WriteReply) {
             val writeReply = holder as WriteReply
             writeReply.write_reply.setOnClickListener {
@@ -1127,8 +1148,17 @@ class ReplyAdapter(
         context.startActivity(intent)
     }
 
+    /**
+     * 列表为空时是否要显示空态行。
+     *
+     * 详情页（楼中楼）不加：那里的第 1 项本身就是被点开的根评论，不会为空；
+     * 也避免和详情页「position 1 是写评论行」的下标规则打架。
+     */
+    private fun hasEmptyRow(): Boolean = !isDetail && replyList.isEmpty() && emptyMessage != null
+
     override fun getItemCount(): Int {
-        return if (replyList != null) replyList.size + 1 else 1
+        // 第 0 项永远是「写评论」行；空列表时在它下面补一行空态提示
+        return replyList.size + 1 + if (hasEmptyRow()) 1 else 0
     }
 
     override fun getItemViewType(position: Int): Int {
@@ -1137,7 +1167,16 @@ class ReplyAdapter(
         } else if (!isDetail && position == 0) {
             return 0
         }
+        // 空态行恒在最后一项（写评论行是第 0 项，评论占 1..size）
+        if (hasEmptyRow() && position == replyList.size + 1) {
+            return VIEW_TYPE_EMPTY_TIP
+        }
         return 1
+    }
+
+    /** 空态提示行，复用缓存页那套 cell_empty_tip（一行文字，随列表一起滚动）。 */
+    class EmptyTipHolder(@NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val text: TextView = itemView.findViewById(R.id.text)
     }
 
     class ReplyHolder(@NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
