@@ -633,7 +633,7 @@ object SettingsIndex {
             // 主页面退出保护与退后台（26.12.09，反馈 #502）
             text(R.string.setting_back_double_exit),
             text(R.string.setting_exit_to_background)
-        ))
+        ) + listOfNotNull(OptionalFeatures.inputPreference(BiliTerminal.context!!)?.name))
         // 「通知设置」分组的叶子项：全局搜索要能找到这两个开关。
         // 跳转目标是 SettingGroupActivity（分组页），靠 highlight 按项名滚动定位——
         // 所以这里的名字必须与 buildNotifyGroup() 里的 SettingSection.name 严格一致。

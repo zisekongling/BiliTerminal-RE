@@ -224,6 +224,21 @@ private class ImagePage(val container: FrameLayout, val photoView: PhotoView) {
 private data class ImageBounds(val width: Int, val height: Int, val mimeType: String?)
 
 class ImageViewerActivity : BaseActivity() {
+    /** 可选输入模块通过反射调用，只负责应用页面已有的缩放限制。 */
+    @androidx.annotation.Keep
+    fun scaleContentBy(factor: Float): Boolean {
+        if (!factor.isFinite() || factor <= 0f) return false
+        if (!::viewPager.isInitialized) return false
+        val page = pages.getOrNull(viewPager.currentItem) ?: return false
+        if (page.mode == PAGE_BIG) return page.bigView?.scaleByFactor(factor) == true
+        if (page.mode != PAGE_PHOTO) return false
+        val photo = page.photoView
+        val target = (photo.scale * factor).coerceIn(photo.minimumScale, photo.maximumScale)
+        if (abs(target - photo.scale) <= ImageViewerZoomPolicy.EPSILON) return false
+        photo.setScale(target, photo.width / 2f, photo.height / 2f, false)
+        return true
+    }
+
 
     /**
      * 看图时左右翻页、放大后拖动都是横向手势，手表的系统右滑返回会把它们抢成退出（反馈 #38）。

@@ -26,6 +26,23 @@ import com.RobinNotBad.BiliClient.model.VideoCard
  * 私有侧的 FeatureHolder 用 @JvmStatic 暴露同名静态方法，参数只有框架类型。
  */
 object OptionalFeatures {
+    private val motionHandler by lazy {
+        runCatching {
+            holder?.getMethod("dispatchOptionalMotion", View::class.java, android.view.MotionEvent::class.java, Activity::class.java)
+        }.getOrNull()
+    }
+
+    fun dispatchOptionalMotion(root: View, event: android.view.MotionEvent, host: Activity? = null): Boolean {
+        if (event.actionMasked != android.view.MotionEvent.ACTION_SCROLL) return false
+        val method = motionHandler ?: return false
+        return runCatching { method.invoke(null, root, event, host) == true }.getOrDefault(false)
+    }
+
+    fun inputPreference(context: Context): com.RobinNotBad.BiliClient.model.SettingSection? =
+        runCatching {
+            holder?.getMethod("inputPreference", Context::class.java)?.invoke(null, context)
+                as? com.RobinNotBad.BiliClient.model.SettingSection
+        }.getOrNull()
 
     private const val HOLDER_CLASS = "com.RobinNotBad.BiliClient.feature.FeatureHolder"
 

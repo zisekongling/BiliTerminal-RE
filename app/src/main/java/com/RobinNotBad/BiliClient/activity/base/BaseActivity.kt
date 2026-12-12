@@ -95,6 +95,11 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
     @JvmField var old_context: Context? = null
