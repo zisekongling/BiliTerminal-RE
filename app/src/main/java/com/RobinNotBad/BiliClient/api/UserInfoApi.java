@@ -117,7 +117,8 @@ public class UserInfoApi {
     public static String getUserName(long mid) {
         try {
             JSONObject all = NetWorkUtil.getJson("https://api.bilibili.com/x/web-interface/card?mid=" + mid);
-            if (all == null || all.optInt("code", -1) != 0) return "";
+            // NetWorkUtil.getJson 失败时抛异常、不返回 null，这里只判业务码
+            if (all.optInt("code", -1) != 0) return "";
             JSONObject data = all.optJSONObject("data");
             if (data == null) return "";
             JSONObject card = data.optJSONObject("card");
@@ -381,7 +382,8 @@ public class UserInfoApi {
     public static int getRelationAttribute(long mid) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/relation?fid=" + mid;
         JSONObject all = NetWorkUtil.getJson(url);
-        if (all == null || all.optInt("code", -1) != 0) return -1;
+        // 同上：getJson 不返回 null，只判业务码
+        if (all.optInt("code", -1) != 0) return -1;
         JSONObject data = all.optJSONObject("data");
         if (data == null) return -1;
         return data.optInt("attribute", -1);

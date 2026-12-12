@@ -236,6 +236,22 @@ class LiveDanmakuApiTest {
     }
 
     @Test
+    fun parseSendColors_兼容颜色字段的三种写法() {
+        // 快照里 `color` 是十进制字符串、旁边还有 `color_hex`；实测也有裸整数，三种都要收
+        val raw = """
+        {"code":0,"data":{"group":[{"color":[
+          {"name":"粉","color":"","color_hex":"e33fff","status":1},
+          {"name":"青","color":"54eed8","status":1},
+          {"name":"绿","color":52480,"status":1}
+        ]}]}}
+        """.trimIndent()
+        assertEquals(
+            listOf(0xE33FFF, 0x54EED8, 52480),
+            LiveDanmakuApi.parseSendColors(raw).map { it.color }
+        )
+    }
+
+    @Test
     fun parseSendColors_异常输入返回空列表() {
         assertTrue(LiveDanmakuApi.parseSendColors(null).isEmpty())
         assertTrue(LiveDanmakuApi.parseSendColors("not json").isEmpty())

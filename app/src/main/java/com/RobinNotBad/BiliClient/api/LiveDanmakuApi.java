@@ -312,6 +312,8 @@ public class LiveDanmakuApi {
         } catch (IOException | RuntimeException e) {
             // post() 对非 2xx 直接抛 IOException（风控页常见 412 / 403）
             Logu.e("直播弹幕", "发送请求失败：" + e.getMessage());
+            // 没发出去就不算用掉这个窗口：归还节流，否则网络抖动一次要白等 3 秒
+            THROTTLE.reset();
             return new Result(Kind.ERROR, -1, e.getMessage());
         }
 
@@ -327,6 +329,8 @@ public class LiveDanmakuApi {
             // 返回体不是 JSON：多半是风控 HTML 页，截一段留给日志排查
             String snippet = raw.length() > 120 ? raw.substring(0, 120) : raw;
             Logu.e("直播弹幕", "返回体不是 JSON：" + snippet);
+            // 同上：请求本身没成功，窗口不该被占住
+            THROTTLE.reset();
             return new Result(Kind.ERROR, -1, snippet);
         }
     }
@@ -414,8 +418,8 @@ public class LiveDanmakuApi {
                     JSONObject item = colors.optJSONObject(j);
                     if (item == null) continue;
                     if (item.optInt("status", 0) != 1) continue;
-                    int rgb = item.optInt("color", -1);
-                    if (rgb < 0 || rgb > 0xFFFFFF) continue;
+                    int rgb = parseColorValue(item);
+                    if (rgb < 0) continue;
                     if (seen.add(rgb)) result.add(new SendColor(item.optString("name", ""), rgb));
                 }
             }
@@ -430,6 +434,40 @@ public class LiveDanmakuApi {
             return result;
         } catch (JSONException e) {
             return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 读一条配色对象里的颜色值。
+     *
+     * <p>快照 `bilibili-API/docs/live/danmaku.md` 的示例里 `color` 是**十进制字符串**
+     * （`"color": "16777215"`），旁边还有一个 `color_hex`（`"ffffff"`）；实测也有裸整数。
+     * 三种都收，解析不出来返回 -1。
+     */
+    private static int parseColorValue(JSONObject item) {
+        String color = item.optString("color", "").trim();
+        // 先按十进制（快照示例 "16777215"），失败再按十六进制：同一个字段实测两种写法都出现过
+        int value = parseRgb(color, 10);
+        if (value > 0) return value;
+        value = parseRgb(color, 16);
+        if (value > 0) return value;
+        String hex = item.optString("color_hex", "").trim();
+        if (hex.startsWith("#")) hex = hex.substring(1);
+        value = parseRgb(hex, 16);
+        if (value > 0) return value;
+        // 兜底：color 直接是裸整数（optInt 对数字字符串也能取到值）
+        int raw = item.optInt("color", -1);
+        return (raw > 0 && raw <= 0xFFFFFF) ? raw : -1;
+    }
+
+    /** 按指定进制解析成一个颜色值；解析不出来或不在 {@code 0x000001–0xFFFFFF} 内返回 -1。 */
+    private static int parseRgb(String text, int radix) {
+        if (text == null || text.isEmpty()) return -1;
+        try {
+            int value = Integer.parseInt(text, radix);
+            return (value > 0 && value <= 0xFFFFFF) ? value : -1;
+        } catch (NumberFormatException e) {
+            return -1;
         }
     }
 

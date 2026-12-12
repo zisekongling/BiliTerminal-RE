@@ -173,11 +173,17 @@ public class ReplyApi {
                 .put("mode", sort);
         reqData.put("pagination_str", new JSONObject().put("offset", TextUtils.isEmpty(pagination) ? "" : pagination));
         if (rpid > 0) reqData.put("seek_rpid", rpid);
-        String url = "https://api.bilibili.com/x/v2/reply" + (useWbi ? "/wbi/main" : "/main") + reqData;
-
-        //Log.e("debug-评论区链接", url);
+        String plainUrl = "https://api.bilibili.com/x/v2/reply/main" + reqData;
+        String url = useWbi ? "https://api.bilibili.com/x/v2/reply/wbi/main" + reqData : plainUrl;
 
         JSONObject all = NetWorkUtil.getJson(useWbi ? ConfInfoApi.signWBI(url) : url);
+        // wbi 那条对匿名 / 风控状态会回 -403（见上方 KDoc 的实测）。这时退回不带签名的 /main
+        // 再试一次：拿到的仍是同一页评论，比整段变空好；不带签名的接口本身也可能被风控，
+        // 那就照旧走下面的错误分支，不在这里重试第二次。
+        if (useWbi && all.optInt("code", 0) == -403) {
+            Log.i("debug-评论区", "wbi 签名被拒（-403），退回不带签名的 /main");
+            all = NetWorkUtil.getJson(plainUrl);
+        }
 
         //Log.e("debug-评论区",all.toString());
 
