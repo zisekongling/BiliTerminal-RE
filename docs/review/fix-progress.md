@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 私信会话右滑显示用户卡片 + 免打扰 / 置顶 / 举报（用户要求，L0 待填）**：
+  - **来路**：用户原话「私信页右滑可以显示用户卡片，设置消息免打扰，举报，置顶聊天」。先问清三处岔路口，用户拍板：卡片 + 三个操作都收在右滑面板、举报留私有门面、只真实用户会话可滑。
+  - **接口核对**：`docs/message/private_msg.md` 确认免打扰 `POST link_setting/v1/link_setting/set_msg_dnd`（自己的 mid + `dnd_uid` + csrf）、置顶 `POST session_svr/v1/session_svr/set_top`；用户卡片用 `x/web-interface/card`（快照 `docs/user/info.md`「用户名片信息」），但**数据直接取消息页已有的 `userMap`**，零新增请求。
+  - **改法**：`TerminalDialog.Sheet` 加 `addHeaderView`（自定义头部插在条目列表最前），`TerminalDialog.menuWithHeader` 工厂（主题 / 尺寸 / 点空白取消全复用弹窗那套，避免裸 AlertDialog 的主题坑）；新增 `activity/message/PrivateSessionSwipeHelper.kt`——`ItemTouchHelper` 只吃 [RIGHT]、`getSwipeDirs` 对系统/粉丝团会话返回 0、右滑后 `notifyItemChanged` 把条目放回原位（不是删除），弹卡片（头像 / 昵称 / 签名 / 粉丝·关注）+ 免打扰 / 置顶两项；`MessageActivity` 挂一次 helper（lambda 读 sessionsList / userMap，刷新不用重挂）。
+  - **举报按红线处理**：复用已有的 `OptionalFeatures.userReportLabel` / `userReport` 门面——公开构建标签返回 null，这一项不显示；接口结论与实现仍在私有仓，**公开侧一行举报实现都没写**，也没有新增门面符号。
+  - **不改的地方**：长按菜单、聊天设置页、会话列表数据源与排序未动；`TerminalDialog` 只加了两个 additive 方法，既有弹窗行为不变。
+  - **单测**：无新增纯函数（本次为 UI 交互 + 既有 API 复用）；`ItemTouchHelper` 的阈值 / 可划判定是内联逻辑，交 L2 人工验收。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 37s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（数据保留）。首轮编译红是漏加 `text_private_session_card_no_sign` 字符串，补上即可。
+  - **未验证（L2，交人工）**：`l2-pending.md` §EU（EU1–EU5）。
+
 - **26.12.12 小黑屋详情加评论页签：左右滑第 2 页是评论区（用户要求，L0 待填）**：
   - **来路**：用户原话「加上查看评论功能」。先问清形态（详情页内左右滑 vs 底部按钮跳独立页），用户拍板：左右滑、评论与全站一致。
   - **接口**：小黑屋评论区就是标准评论接口，`type=6`（公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行：`6 | 小黑屋封禁信息 | 封禁公示 id`），`oid` 用封禁公示 id。`api/ReplyApi.java` 加 `REPLY_TYPE_BLACKROOM = 6`。

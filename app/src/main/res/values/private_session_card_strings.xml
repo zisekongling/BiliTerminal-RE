@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    私信会话右滑用户卡片的文案（26.12.12 新增）。
+    单独成文件，理由同 black_list_strings.xml / blackroom_strings.xml：
+    不改 strings.xml 里正在被别的改动碰的那几段。
+-->
+<resources>
+
+    <string name="a11y_private_session_card_avatar">用户头像</string>
+
+    <string name="text_private_session_card_name">B站用户</string>
+    <string name="text_private_session_card_no_sign">这个人很懒，什么都没写</string>
+    <string name="text_private_session_card_counts_fmt">粉丝 %1$d · 关注 %2$d</string>
+    <!-- 布局预览用（运行时由代码覆盖成真实数字） -->
+    <string name="text_private_session_card_counts_hint" translatable="false">粉丝 — · 关注 —</string>
+
+</resources>

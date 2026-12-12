@@ -20,6 +20,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
+import com.RobinNotBad.BiliClient.activity.message.PrivateSessionSwipeHelper
 import com.RobinNotBad.BiliClient.api.MessageApi
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
@@ -49,6 +50,19 @@ class MessageActivity : InstanceActivity() {
     private var sessionsList = ArrayList<PrivateMsgSession>()
     private var userMap = HashMap<Long, UserInfo>()
     private var sessionAdapter: PrivateMsgSessionsAdapter? = null
+
+    /**
+     * 右滑用户卡片（26.12.12）：挂一次即可，helper 内部只从 [sessionsList] / [userMap] 读当前值，
+     * 刷新后不必重挂——那两个字段是引用，helper 拿的是 lambda。
+     */
+    private val sessionSwipeHelper: PrivateSessionSwipeHelper by lazy {
+        PrivateSessionSwipeHelper(
+            context = this,
+            sessions = { sessionsList },
+            userOf = { uid -> userMap[uid] },
+            onChanged = { loadSessions() }
+        )
+    }
 
     /** 服务端是否表示还有更多会话（`data.has_more`） */
     private var hasMore = false
@@ -182,6 +196,8 @@ class MessageActivity : InstanceActivity() {
 
             sessionsView = findViewById(R.id.sessions_list)
             sessionsView.isNestedScrollingEnabled = false
+            // 右滑用户卡片（26.12.12）：只吃横向手势，不影响外层 NestedScrollView 的竖向滚动
+            sessionSwipeHelper.attachTo(sessionsView)
 
             // 这一页实际的滚动容器是外层 NestedScrollView：里面的 RecyclerView 高度是
             // match_parent，被 ScrollView 用 UNSPECIFIED 量成整页高，自己滚不动。

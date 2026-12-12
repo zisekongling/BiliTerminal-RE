@@ -189,6 +189,43 @@ object TerminalDialog {
     }
 
     /**
+     * 头部自定义视图 + 一串动作项的菜单型弹窗（26.12.12 私信右滑用户卡片）。
+     *
+     * <p>与 [menu] 唯一差别是可以在条目上方放一张自定义视图（用户卡片）。**头部视图的填充
+     * 由调用方完成**：本方法创建后同步回调 [onBindHeader]，传入已 add 进弹窗的那张视图，
+     * 调用方自己 findViewById 塞头像 / 昵称。返回前会 prepareLayout，所以回调里改的内容
+     * 在显示时就位。
+     *
+     * @param headerLayout 头部视图的 layout 资源
+     * @param onBindHeader 拿到已 inflate 并插入的头部根视图
+     */
+    fun menuWithHeader(
+        context: Context,
+        title: String? = null,
+        headerLayout: Int,
+        items: List<String>,
+        danger: Set<Int> = emptySet(),
+        onBindHeader: (View) -> Unit,
+        onPick: (Int) -> Unit
+    ): AlertDialog {
+        val sheet = Sheet(context, title)
+        val header = LayoutInflater.from(context).inflate(headerLayout, null)
+        sheet.addHeaderView(header)
+        onBindHeader(header)
+        items.forEachIndexed { index, text ->
+            val on = index in danger
+            val row = sheet.addItem(text, danger = on) {
+                sheet.dialog.dismiss()
+                onPick(index)
+            }
+            if (!on) row.text.setTextColor(sheet.onSurfaceColor())
+        }
+        sheet.setHint(UiText.of("点空白处取消"))
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
+    /**
      * 分组单选的一组规格：[header] 为不可点击的组头说明，[items] 为组内单选项，[checked] 为初始选中下标。
      */
     data class SingleChoiceGroup(
@@ -1251,6 +1288,17 @@ object TerminalDialog {
             row.root.setOnClickListener(null)
             row.root.isClickable = false
             row.root.isFocusable = false
+        }
+
+        /**
+         * 把一个自定义视图插到条目列表最前面，作为弹窗头部（26.12.12 私信右滑用户卡片）。
+         *
+         * 只负责 addView —— 主题底色 / 圆角 / 窗口尺寸 / 点空白取消仍由 Sheet 统一管理，
+         * 调用方不要自己另起 AlertDialog（会踩主题与老设备 `?attr/` 那些坑）。
+         * 视图里的控件由调用方自己 findViewById 并填数据。
+         */
+        internal fun addHeaderView(view: View) {
+            container.addView(view, 0)
         }
 
         /** 加一段说明文字（确认型用）。不可点、次级灰。 */
