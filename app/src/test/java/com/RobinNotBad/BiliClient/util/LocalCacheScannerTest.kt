@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util
 
+import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,41 @@ import java.io.File
 
 /** 反馈 #211：夹页白名单、单遍扫盘、无权限外部根早退与指纹抗污染边界。 */
 class LocalCacheScannerTest {
+
+    @Test
+    fun 同名视频按对象分批且失败页不覆盖旧时长() {
+        val first = LocalVideo().apply { title = "同名" }
+        val second = LocalVideo().apply { title = "同名" }
+        val jobs = listOf(
+            LocalCacheScanner.DurationProbe(first, 0, File("11"), true),
+            LocalCacheScanner.DurationProbe(first, 1, File("0"), true),
+            LocalCacheScanner.DurationProbe(first, 3, File("22"), true),
+            LocalCacheScanner.DurationProbe(second, 0, File("33"), false),
+            LocalCacheScanner.DurationProbe(LocalVideo(), 0, File("0"), false)
+        )
+        val writes = mutableListOf<Boolean>()
+        val updates = mutableListOf<Pair<LocalVideo, List<Pair<Int, Long>>>>()
+        val count = LocalCacheScanner.probeDurations(jobs, { file, persist ->
+            writes.add(persist)
+            file.name.toLong()
+        }) { video, pages -> updates.add(video to pages) }
+        assertEquals(3, count)
+        assertEquals(listOf(true, true, true, false, false), writes)
+        assertEquals(listOf(first to listOf(0 to 11L, 3 to 22L), second to listOf(0 to 33L)), updates)
+    }
+
+    @Test
+    fun 百集合集只提交一次界面更新() {
+        val video = LocalVideo()
+        val jobs = List(100) { LocalCacheScanner.DurationProbe(video, it, File("视频"), true) }
+        var callbacks = 0
+        val count = LocalCacheScanner.probeDurations(jobs, { _, _ -> 60L }) { _, pages ->
+            callbacks++
+            assertEquals(100, pages.size)
+        }
+        assertEquals(100, count)
+        assertEquals(1, callbacks)
+    }
 
     @get:Rule
     val temp = TemporaryFolder()

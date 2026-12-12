@@ -84,6 +84,8 @@ class CacheListAdapter(
          * 加在末尾而不是插在中间：中间那些 0~6 的类型序是历史约定，别动。
          */
         private const val TYPE_GOTO_FOLDERS = 7
+        private val selectionChanged = Any()
+        private val durationChanged = Any()
 
     }
 
@@ -253,7 +255,7 @@ class CacheListAdapter(
      */
     fun notifyVideoSelectionChanged(videoIndex: Int) {
         val position = flatItems.indexOfFirst { it.type == TYPE_VIDEO_ITEM && it.videoIndex == videoIndex }
-        if (position >= 0) notifyItemChanged(position)
+        if (position >= 0) notifyItemChanged(position, selectionChanged)
     }
 
     fun notifyFolderSelectionChanged(folderIndex: Int) {
@@ -272,7 +274,7 @@ class CacheListAdapter(
         val videoIndex = videoList.indexOfFirst { it === video }
         if (videoIndex < 0) return
         val position = flatItems.indexOfFirst { it.type == TYPE_VIDEO_ITEM && it.videoIndex == videoIndex }
-        if (position >= 0) notifyItemChanged(position)
+        if (position >= 0) notifyItemChanged(position, durationChanged)
     }
 
     private fun rebuildFlatList() {
@@ -560,6 +562,24 @@ class CacheListAdapter(
             if (index >= 0) notifyItemChanged(index)
         }
 
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        // 多次勾选和时长回填可被合并。换行、复用或收到未知通知时仍走完整绑定。
+        if (holder !is VideoItemHolder || payloads.isEmpty() ||
+            payloads.any { it !== selectionChanged && it !== durationChanged }
+        ) return onBindViewHolder(holder, position)
+
+        val item = flatItems.getOrNull(position)
+        val video = holder.boundVideo
+        if (video == null || item?.type != TYPE_VIDEO_ITEM || item.videoIndex != holder.boundIndex ||
+            videoList.getOrNull(item.videoIndex) !== video
+        ) return onBindViewHolder(holder, position)
+
+        if (durationChanged in payloads) holder.showDetails(video)
+        if (selectionChanged in payloads) {
+            applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
+        }
+    }
+
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         if (position >= flatItems.size) return
         val item = flatItems[position]
@@ -677,7 +697,7 @@ class CacheListAdapter(
         if (videoIndex < 0 || videoIndex >= videoList.size) return
         val video = videoList[videoIndex]
 
-        holder.showVideo(video)
+        holder.showVideo(video, videoIndex)
         applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
 
         // 同文件夹条目：监听器里现读多选 / 排序状态（理由见 bindFolderItem）
@@ -901,9 +921,21 @@ class CacheListAdapter(
         /** 封面右下角的时长角标（26.11.29）。布局里新增的，找不到就当没有，不抛。 */
         val duration: TextView? = itemView.findViewById(R.id.text_duration)
 
-        @SuppressLint("SetTextI18n")
-        fun showVideo(video: LocalVideo) {
+        var boundVideo: LocalVideo? = null
+            private set
+        var boundIndex = RecyclerView.NO_POSITION
+            private set
+
+        fun showVideo(video: LocalVideo, videoIndex: Int) {
+            boundVideo = video
+            boundIndex = videoIndex
             title.text = video.title
+            showDetails(video)
+            showCover(video)
+        }
+
+        @SuppressLint("SetTextI18n")
+        fun showDetails(video: LocalVideo) {
             val size = String.format(Locale.CHINA, "%.1f", video.size / 1000000f) + "MB"
             val qualityTag = if (video.qualityList != null && video.qualityList!!.isNotEmpty())
                 " [" + video.qualityList!![0] + "]" else ""
@@ -959,7 +991,9 @@ class CacheListAdapter(
                     badge.visibility = View.GONE
                 }
             }
+        }
 
+        private fun showCover(video: LocalVideo) {
             if (video.cover.isNullOrEmpty()) {
                 cover.setImageDrawable(GlideUtil.placeholderDrawable(itemView.context, R.mipmap.placeholder))
             } else {

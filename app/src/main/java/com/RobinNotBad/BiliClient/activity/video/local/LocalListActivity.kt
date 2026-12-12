@@ -706,7 +706,7 @@ open class LocalListActivity : InstanceActivity() {
      * - 扫的时候先用 [LocalDurationStore.cachedSeconds] 查一次（查表 + 偶尔读个小 JSON），
      *   老缓存第二次进来就都命中了；
      * - 剩下的等列表画出来之后才交给 [CenterThreadPool]，**一次一个文件串行**读，
-     *   读完一条回填一条，只刷那一行（[CacheListAdapter.notifyVideoDurationChanged]）。
+     *   同一视频各页合并回填，只更新该行的副标题和时长角标。
      *
      * 开关关着时整批跳过：用户不要这个角标，就没必要为了它把所有缓存文件读一遍。
      */
@@ -723,23 +723,23 @@ open class LocalListActivity : InstanceActivity() {
         }
         Logu.i("cache-page", "开始后台探测时长，待探=" + jobs.size)
         CenterThreadPool.run {
-            var probed = 0
-            for (job in jobs) {
-                val seconds = LocalDurationStore.probeAndStore(job.file, job.persist)
-                if (seconds <= 0L) continue
-                probed++
+            val probed = LocalCacheScanner.probeDurations(jobs, LocalDurationStore::probeAndStore) { video, pages ->
                 CenterThreadPool.runOnUiThread {
                     // 扫描之后列表可能已被重扫整份换掉：对象还在才回填，否则改的是一份没人看的对象
-                    if (!videoList.contains(job.video)) return@runOnUiThread
-                    val durations = job.video.durationList
-                        ?: ArrayList<Long>().also { job.video.durationList = it }
-                    while (durations.size <= job.pageIndex) durations.add(0L)
-                    durations[job.pageIndex] = seconds
-                    adapter?.notifyVideoDurationChanged(job.video)
-                    CacheIndexStore.updateDurationInMemory(currentScanRoot().path, job.video, flushDisk = false)
+                    if (videoList.none { it === video }) return@runOnUiThread
+                    val durations = video.durationList ?: ArrayList<Long>().also { video.durationList = it }
+                    for ((page, seconds) in pages) {
+                        while (durations.size <= page) durations.add(0L)
+                        durations[page] = seconds
+                    }
+                    adapter?.notifyVideoDurationChanged(video)
+                    CacheIndexStore.updateDurationInMemory(currentScanRoot().path, video, flushDisk = false)
                 }
             }
-            if (probed > 0) CacheIndexStore.flushToDisk()
+            // 同一主线程队列里排在全部回填之后，再把快照复制和写盘交回后台。
+            if (probed > 0) CenterThreadPool.runOnUiThread {
+                CenterThreadPool.run { CacheIndexStore.flushToDisk(async = false) }
+            }
             Logu.i("cache-page", "时长探测完成，成功=" + probed + "/" + jobs.size)
         }
     }

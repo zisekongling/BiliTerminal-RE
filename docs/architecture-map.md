@@ -208,6 +208,7 @@ BiliTerminal.onCreate()
    │    └─ 主进程继续
    ├─ SharedPreferencesUtil.sharedPreferences = getSharedPreferences("default")
    ├─ context = getFitDisplayContext(this)      ← DPI 缩放包装 Context
+   ├─ 迁移 PLAYER_DISPLAY：先按字符串读取，遇到旧类型才取整张偏好表核对原值
    ├─ PerformanceManager.init(this)             ← 设备分级（26.10.04 起：有缓存直接读，
    │                                                首次先落中档、检测丢 CenterThreadPool）
    ├─ 强制更新拦截：注册 ActivityLifecycleCallbacks，
@@ -1755,7 +1756,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - 时长共用 `DurationText` 的数字拼接逻辑。卡片用 `format`（秒），非正时长返回空串。`TimeUtil.formatPlayPosition` 接收毫秒，不足一秒返回 `00:00`。满一小时后，前两者显示 `1:00:00`，播放器的 `StringUtil.toTime`（秒）经 `formatPlayer` 显示 `01:00:00`。
 - **缓存卡片的时长只能自己探**：`.video_meta.json` 的 `durationMs` 只在「播放并保存过进度」时才有（`util/VideoMetaManager.kt` 的 `saveProgress`），下载完没点开过的缓存一条都没有；`LocalVideo` 原来也没有时长字段。现在首次进缓存页由 `activity/video/local/LocalListActivity.kt` 的 `scanVideos` 把未探过的文件登记进 `pendingDurationProbes`，`loadData` 末尾的 `fillDurations()` 在 `CenterThreadPool.run` 里串行 `LocalDurationStore.probeAndStore(file, persist)`：`MediaMetadataRetriever` 读一次 → 写私有索引（`cache_duration_index_v1`，按 path + size + mtime 校验，文件换了会重探）→ 回写该目录 `.video_meta.json` 的 `durationProbedMs`。**`durationProbedMs` 不能复用 `durationMs`**：后者被续播逻辑当「看到哪」，把扫盘值写进去会让没看过的视频一打开就「已看完」。
 - **写元数据前必须确认文件已存在**：`readMeta` 在 `.video_meta.json` 缺失时会 `new VideoMeta()`（`folderName` 为空），紧接着 `saveMeta` 就把目录名冲成空串——正是反馈 #254 的形态。`LocalDurationStore.writeMeta` 只在 `File(dir, META_FILE).isFile` 为真时才写；外部缓存根（`externalRoot != null`）的探测结果只进索引，一个字节都不回写别人的分支目录（`probeAndStore(file, persist = false)`）。
-- **探测结果只影响展示，不影响列表内容**：回填时按对象身份 `videoList.contains(job.video)` 判活（探测期间可能已经重扫，列表里是另一批对象），命中才补 `LocalVideo.durationList` 并调 `CacheListAdapter.notifyVideoDurationChanged(video)` 只刷那一行——整表 `notifyDataSetChanged` 会让 `DiskCacheStrategy.NONE` 的封面全部重绑，肉眼可见地闪。
+- **时长按视频回填**：`LocalCacheScanner.probeDurations` 逐文件串行探测，合并连续属于同一视频对象的成功结果，保留原页号。主线程核对对象仍在列表后更新时长和内存索引，最后一条回填之后才调度后台保存快照，避免漏掉队尾结果。
+- **缓存视频行局部刷新**：勾选只更新选中样式，时长回填同时刷新角标与副标题（续播标记会去重），两者都跳过封面请求。收到空或未知 payload、对象或下标不符时走完整绑定，防止列表重扫后沿用旧的点击监听。
 - **合集总时长是「逐页求和 + 双上限 + 7 天缓存」**：`api/SeriesApi.getSeasonTotalDurationSeconds(seasonId)` 走 `x/polymer/web-space/seasons_archives_list`（`mid=0` 即可，实测 mid 被忽略），`SEASON_SUM_PAGE_SIZE=30`、`SEASON_SUM_MAX_PAGES=10`；`total > 300`、任一分集 `duration <= 0`、`code != 0` 一律返回 `-1`（不显示、也不缓存），避免上千个请求与「少算几集」的假数字。结果经 `util/CollectionDurationStore.kt`（`collection_duration_v1`，200 条上限、7 天 TTL）缓存在本机，同一 season 只求一次（`loadOrFetch` 里的 in-flight 集合防止两个页面同时开求）；`SubscriptionListActivity` 与 `FavoriteVideoListActivity` 都先 `peek` 缓存再建 adapter，回填时按 `id/type` 或对象身份定位再 `notifyItemChanged`。
 - **收藏夹里合集条目的 `aid` 就是 season_id**：`x/v3/fav/resource/list` 的 `type=21`（视频合集）条目，`id` 字段是 season_id 而不是 avid——`FavoriteApi.fetchFolderMedias` 的注释与 `VideoCard.favType` 口径同源，求总时长直接用 `card.aid`，不必另开字段；删除/移动那条合集走的也是 `deleteFavorite(card.aid, card.favType, mediaId)`。
 - **选集行右侧的时长是同一个布局的两用**：`res/layout/cell_choose.xml` 里 `@+id/text_page_duration` 默认 `gone`，只有 `PageChooseAdapter` 传了 `durationList` 才显示；这个布局还被搜索建议、搜索历史、清晰度选择、`ListChooseActivity` 复用，它们不赋值就保持隐藏——别在布局里给它默认文字。

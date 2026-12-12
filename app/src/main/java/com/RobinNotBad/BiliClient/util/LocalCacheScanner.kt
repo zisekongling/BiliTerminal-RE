@@ -82,6 +82,30 @@ object LocalCacheScanner {
         val persist: Boolean
     )
 
+    /** 扫描器按视频连续登记各页。串行读文件，同一条目的成功结果只交给主线程一次。 */
+    internal fun probeDurations(
+        jobs: List<DurationProbe>,
+        probe: (File, Boolean) -> Long,
+        onReady: (LocalVideo, List<Pair<Int, Long>>) -> Unit
+    ): Int {
+        var success = 0
+        var index = 0
+        while (index < jobs.size) {
+            val video = jobs[index].video
+            val pages = ArrayList<Pair<Int, Long>>(1)
+            do {
+                val job = jobs[index++]
+                val seconds = probe(job.file, job.persist)
+                if (seconds > 0L) pages.add(job.pageIndex to seconds)
+            } while (index < jobs.size && jobs[index].video === video)
+            if (pages.isNotEmpty()) {
+                success += pages.size
+                onReady(video, pages)
+            }
+        }
+        return success
+    }
+
     /**
      * 一次扫描的产物。
      *
