@@ -520,6 +520,8 @@ class ReplyAdapter(
                             )
                             .transition(GlideUtil.getTransitionOptions())
                             .apply(GlideUtil.withPlaceholder(replyHolder.imageCard.context, R.mipmap.placeholder))
+                            // 这里 RGB_565、动态卡片那处 ARGB_8888：两处是各自的历史口径，本轮不统一
+                            // （回复卡片是单图缩略图，省一半内存；动态卡片带圆角遮罩，565 会把半透明边缘啃掉）
                             .format(DecodeFormat.PREFER_RGB_565)
                             .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                     if (originalRatio) {
@@ -1095,6 +1097,13 @@ class ReplyAdapter(
             val replyHolder = holder as ReplyHolder
             replyHolder.lastAvatarUrl = null
             replyHolder.lastImageUrl = null
+            // 原比例预览会给首图钉死高度（ImagePreviewSizing.applyPreviewHeight）；
+            // 不还原的话，复用这条 holder 的下一条评论会顶着上一条图的高度。
+            val cardParams = replyHolder.imageCard.layoutParams
+            if (cardParams != null && cardParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                cardParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                replyHolder.imageCard.layoutParams = cardParams
+            }
         }
         super.onViewRecycled(holder)
     }

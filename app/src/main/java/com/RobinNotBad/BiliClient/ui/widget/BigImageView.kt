@@ -821,14 +821,21 @@ class BigImageView @JvmOverloads constructor(
 
     // ---------------------------------------------------------------- 偏移工具
 
-    /** 按当前基准重算倍率（[widthFillBase] ? 按宽填满屏宽 : 整图适配），并把相对倍率复位到 1。 */
+    /**
+     * 按当前基准重算倍率（[widthFillBase] ? 按宽填满屏宽 : 整图适配），并把相对倍率复位到 1。
+     *
+     * 设置项名叫「长图按宽填满」，所以只有真正的长图（[ImageTilePolicy.isLongImage]）才按宽铺满；
+     * 单边超 4096 的普通比例大图（全景图、超高分辨率横图）仍走整图适配——把它们裁到屏宽，
+     * 打开就只剩中间一条，与设置项的承诺不符。
+     */
     private fun resetLayout() {
+        val widthFill = widthFillBase && ImageTilePolicy.isLongImage(imageWidth, imageHeight)
         baseScale = ImageTilePolicy.baseScale(
             imageWidth,
             imageHeight,
             width,
             height,
-            widthFillBase
+            widthFill
         )
         level = ImageViewerZoomPolicy.DEFAULT_MIN_SCALE
         offsetX = 0f

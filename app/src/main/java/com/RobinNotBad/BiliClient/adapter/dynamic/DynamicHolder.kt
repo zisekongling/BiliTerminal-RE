@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -483,6 +484,14 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
     fun clearImageCache() {
         lastAvatarUrl = null
         lastImageUrl = null
+        // 原比例预览把容器高度钉成了具体像素（见 ImagePreviewSizing.applyPreviewHeight），
+        // 复用给「没有配图」或比例不同的下一条动态前必须还原成 wrap_content，
+        // 否则那条会顶着上一条图的高度留下大片空白。
+        val lp = cell_dynamic_image.layoutParams
+        if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            cell_dynamic_image.layoutParams = lp
+        }
     }
 
     /**
@@ -939,6 +948,8 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
                                 )
                                 .transition(GlideUtil.getTransitionOptions())
                                 .apply(GlideUtil.withPlaceholder(imageView.context, R.mipmap.placeholder))
+                                // ARGB_8888 而不是 565：卡片圆角遮罩要走 alpha，565 没有 alpha 通道，
+                                // 边缘会出现黑边 / 锯齿（回复卡片那处是单图缩略图，口径不同，见 ReplyAdapter）
                                 .format(DecodeFormat.PREFER_ARGB_8888)
                                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                             if (originalRatio) {

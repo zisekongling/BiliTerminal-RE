@@ -45,8 +45,27 @@ object ImagePreviewSizing {
     @JvmStatic
     @JvmOverloads
     fun applyPreviewHeight(view: View, drawable: Drawable?, image: ImageView? = null) {
+        applyPreviewHeight(view, drawable, image, allowRetry = true)
+    }
+
+    /** [applyPreviewHeight] 的本体；[allowRetry] 只允许重试一次，避免控件一直没量出宽度时反复 post。 */
+    private fun applyPreviewHeight(
+        view: View,
+        drawable: Drawable?,
+        image: ImageView?,
+        allowRetry: Boolean
+    ) {
         val d = drawable ?: return
         val width = view.width
+        if (width <= 0) {
+            // 命中内存缓存时 Glide 的 onResourceReady 是**同步回调**（就在 into() 里），此刻控件
+            // 还没量过、width 恒为 0。直接返回就再也不会钉高度了，那张图会被父布局的测量上限截一段
+            // ——等一帧量完再算一次。
+            if (allowRetry && view.isAttachedToWindow) {
+                view.post { applyPreviewHeight(view, d, image, allowRetry = false) }
+            }
+            return
+        }
         val height = ImagePreviewPolicy.previewHeightPx(width, d.intrinsicWidth, d.intrinsicHeight)
         if (height <= 0) return
         val cropped = ImagePreviewPolicy.previewCropped(width, d.intrinsicWidth, d.intrinsicHeight)
