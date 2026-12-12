@@ -18,6 +18,19 @@
 
 ## 1. 当前版本状态
 
+- **26.12.12 消息页加「关注了我」入口 + 回关（用户要求，L0 已验）**：
+  - **来路**：用户原话「给消息页面加上『关注了我』的入口，可以查看谁关注了我，并且可以回关」。
+  - **接口**（都以 bilibili-API 公开快照 `docs/user/relation.md` 为准）：`GET x/relation/followers`（粉丝明细，§查询用户粉丝明细（新）；`attribute` 0 未关注 / 2 已关注 / 6 互关 / 128 已拉黑）与 `POST x/relation/modify`（§操作用户关系：`act=1` 关注、`re_src=107` = H5 粉丝列表）。
+  - **改法**：
+    - `api/FollowApi.java`：新增纯函数 `isFollowingAttribute(attribute)`（2 / 6 = 已关注，0 / 128 = 未关注）；`appendRelationUsers` 里 `UserInfo.followed` 不再无条件写 `true`，改由 `attribute` 算——粉丝列表里「关注了我但没回关」的人从此是 false，回关按钮才有判据。互关徽章口径不动（仍要求「自己的列表」+ `attribute == 6`）。
+    - `api/UserInfoApi.java`：新增 `RELATION_ACT_FOLLOW` / `RELATION_ACT_UNFOLLOW`、`RELATION_RE_SRC_FANS_LIST = 107`，以及纯函数 `relationErrorMsg(code)`（22001 / 22002 / 22003 / 22008 / 22009 / 22013 / 22014 / 22120 / 40061 → 人话，未知码走 `ApiErrorText.opFailed`）。
+    - 消息页：`activity_message.xml` 在「收到的赞」之后加一张「关注了我」卡（与另外四张同构，图标 `icon_followings`）；`MessageActivity` 点击进 `FollowUsersActivity(mode=1, mid=自己)`，未登录时提示一句。
+    - 粉丝列表：`cell_user_list.xml` 加一颗默认 `GONE` 的「回关」`MaterialButton`；`UserListAdapter` 新增可选回调 `followBack`，只在「传了回调 && `!user.followed`」时显示，点击时位置现取（Holder 复用安全）；`FollowUsersActivity` 加 `selfFans = mode==1 && mid==自己`，这条路径标题叫「关注了我」（别人的仍叫「粉丝列表」），`requestFollowBack` 用 `relationModify(mid, 1, 107)`、`followBackPending` 防连点，成功后把该行 `followed = mutualFollow = true` 且只 `notifyItemChanged` 这一行（不整页重拉：粉丝列表可能上千人、重拉会丢滚动位置）。
+  - **不改的地方**：关注列表 / 别人的粉丝列表 / 搜索用户 / 赞助者列表的观感与行为一行未动（`followBack` 不传时按钮永远是 GONE）；关注分组模式、搜索关注、徽章口径未动；**没有**做「新粉丝未读数」——`x/relation/followers/unread/count` 一调就会把 B 站的未读重置掉，打开消息页看一眼就吃红点，副作用太大。
+  - **单测**：新增 `FollowBackTest` 6 例（attribute→followed 四档、看别人列表也标 followed 但不标互关、错误码映射、未知码、码值常量）。
+  - **L0**：已验——`:app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 14s**，两个 flavor 的 debug APK 全部产出；**424 套件 / 4492 例 / 0 失败 / 0 错误**（新增 `FollowBackTest` 6 例全绿）。本机跑全量单测记得把 `Q:\git\cmd` 放进 `PATH`，否则 `ConventionGuardTest` 那条 `git ls-files` 用例会误红（环境问题，与改动无关）。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EQ（EQ1–EQ5：入口出现并能进、回关真生效、按钮只对未回关的人显示、失败提示、别人的粉丝列表不出现按钮）。
+
 - **26.12.12 设置里加「每日自动领取大会员经验」，非大会员时禁用（用户要求，L0 待填）**：
   - **来路**：用户原话「给设置里面加上每日自动领取大会员经验功能，当检测到用户不是大会员时，此功能按钮禁用」。四个岔路口都问过并拍板：① 打开应用时补领、一天最多一次（不引入后台定时）；② 放在「账号与登录」；③ 默认关闭；④ 只在失败时提示。
   - **改法**：

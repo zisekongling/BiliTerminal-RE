@@ -333,6 +333,18 @@ public class UserInfoApi {
     public static final int RELATION_ACT_BLOCK = 5;
     public static final int RELATION_ACT_UNBLOCK = 6;
 
+    /** x/relation/modify 的操作码：1 关注（含「回关」）、2 取关。 */
+    public static final int RELATION_ACT_FOLLOW = 1;
+    public static final int RELATION_ACT_UNFOLLOW = 2;
+
+    /**
+     * 关系操作的来源标识 `re_src`：107 = H5 粉丝列表。
+     *
+     * <p>取值表见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 「关注了我」页的回关就发生在粉丝列表里，所以带上这一条，服务端看得懂这次关注是从哪来的。
+     */
+    public static final int RELATION_RE_SRC_FANS_LIST = 107;
+
     /**
      * 关系操作的来源标识（re_src）。11 = 私信会话，
      * 与 PiliPlus 的 VideoHttp.relationMod(mid, act, reSrc) 在私信场景传的值一致。
@@ -342,6 +354,49 @@ public class UserInfoApi {
     /** 布尔转关系操作码（纯函数）：true→5 拉黑，false→6 解除。 */
     public static int actForBlock(boolean blocked) {
         return blocked ? RELATION_ACT_BLOCK : RELATION_ACT_UNBLOCK;
+    }
+
+    /**
+     * `x/relation/modify`（关注 / 取关 / 拉黑）的错误码文案。
+     *
+     * <p>纯函数（不读资源、不联网），供 UI 直接显示，也便于 JVM 单测钉住映射；
+     * 码值与含义见 bilibili-API 公开快照 `docs/user/relation.md`「操作用户关系」一节。
+     * 未列出的码走 [ApiErrorText.opFailed]，把码原样带上，用户报障时能对上日志。
+     *
+     * @return 0 返回空串（成功不需要提示）
+     */
+    public static String relationErrorMsg(int code) {
+        switch (code) {
+            case 0:
+                return "";
+            case -101:
+                return ApiErrorText.loginRequired();
+            case -102:
+            case -111:
+                return ApiErrorText.tokenExpired();
+            case -400:
+                return ApiErrorText.requestIllegal();
+            case 22001:
+                return "不能对自己进行这个操作";
+            case 22002:
+                return "因对方隐私设置，你还不能关注";
+            case 22003:
+                return "关注失败：请先把对方移出黑名单";
+            case 22008:
+                return "黑名单数量已达上限";
+            case 22009:
+                return "关注数已达上限，关注不了更多人了";
+            case 22013:
+                return "对方账号已注销，无法完成关注";
+            case 22014:
+                return "已经关注过对方了";
+            case 22120:
+                return "对方已经在你的黑名单里了";
+            case 40061:
+                return "对方账号不存在";
+            default:
+                return ApiErrorText.opFailed(code);
+        }
     }
 
     /**

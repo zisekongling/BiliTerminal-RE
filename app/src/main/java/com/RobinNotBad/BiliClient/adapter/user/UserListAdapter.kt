@@ -18,10 +18,20 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
+import com.google.android.material.button.MaterialButton
 
+/**
+ * 用户列表（关注 / 粉丝 / 搜索用户 / 赞助者共用）。
+ *
+ * [followBack] 非空时，每一行右侧会出现「回关」按钮——**只对「我还没关注」的人显示**
+ * （判据是 `UserInfo.followed`，由 `FollowApi.appendRelationUsers` 按 `attribute` 算出来）。
+ * 这个回调由页面自己决定传不传：目前只有「关注了我」（自己的粉丝列表）会传，
+ * 其余四处列表不传，按钮就一直是 GONE，不会多占一行宽度。
+ */
 open class UserListAdapter(
     val context: Context,
-    val userList: List<UserInfo>
+    val userList: List<UserInfo>,
+    private val followBack: ((UserInfo) -> Unit)? = null
 ) : RecyclerView.Adapter<UserListAdapter.Holder>() {
 
     companion object {
@@ -57,6 +67,11 @@ open class UserListAdapter(
         // cell_up_list 没有这个控件（UpListAdapter 复用本 Holder），所以用可空引用。
         holder.badge?.visibility = if (user.mutualFollow) View.VISIBLE else View.GONE
         holder.specialBadge?.visibility = if (user.specialFollow) View.VISIBLE else View.GONE
+
+        // 「回关」：没传回调（其它列表）或已经关注过，都不显示。
+        // 两个分支每次 bind 都写一遍——Holder 是复用的，上一条的按钮不清会残留到别人行上。
+        holder.followBackBtn?.visibility =
+            if (followBack != null && !user.followed) View.VISIBLE else View.GONE
 
         if (user.avatar.isNullOrEmpty()) {
             holder.avatar.visibility = View.GONE
@@ -99,6 +114,9 @@ open class UserListAdapter(
         /** 特别关注徽章；换布局时同样为 null，语义同 [badge]。 */
         val specialBadge: TextView? = itemView.findViewById(R.id.specialBadge)
 
+        /** 「回关」按钮；只有 cell_user_list 有它，子类换布局（cell_up_list）时为 null。 */
+        val followBackBtn: MaterialButton? = itemView.findViewById(R.id.followBackBtn)
+
         // 缓存上次解析的颜色值和原始字符串，避免重复调用 Color.parseColor
         private var cachedColorString: String? = null
         private var cachedColor: Int = ColorScheme.TEXT_PRIMARY
@@ -131,6 +149,13 @@ open class UserListAdapter(
                 if (user.mid != -1L) {
                     BiliTerminal.jumpToUser(context, user.mid)
                 }
+            }
+            // 「回关」按钮：位置现取现用（列表在请求返回前可能被翻页/刷新换过内容）
+            followBackBtn?.setOnClickListener {
+                val position = bindingAdapterPosition
+                if (position == RecyclerView.NO_POSITION) return@setOnClickListener
+                val user = userList.getOrNull(position) ?: return@setOnClickListener
+                if (!user.followed) followBack?.invoke(user)
             }
         }
     }

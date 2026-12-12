@@ -68,6 +68,18 @@ public class FollowApi {
         return selfList && special == 1;
     }
 
+    /**
+     * 纯函数：`attribute` 是否表示「**我**关注了 TA」。
+     *
+     * <p>口径见 bilibili-API 公开快照 `docs/user/relation.md` §关系列表对象：
+     * `0` 未关注、`2` 已关注、`6` 已互粉、`128` 已拉黑（拉黑会同时解除关注）。
+     * 所以只有 2 / 6 算「我已关注」，128 也要落到 false——粉丝列表里那些「关注了我、
+     * 我还没回关」的人正是 `0`，靠这一条才分得清谁该显示「回关」。
+     */
+    public static boolean isFollowingAttribute(int attribute) {
+        return attribute == 2 || attribute == 6;
+    }
+
     /** 当前登录账号的 mid（未登录为 0）。抽出来只为让上面的纯函数不碰 SharedPreferences。 */
     private static long currentLoginMid() {
         return SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
@@ -119,13 +131,14 @@ public class FollowApi {
             long uid = userInfo.optLong("mid", 0);
             // mid 是这几个接口唯一的硬字段：没有它就点不进主页，跳过而不是塞一行 -1 占位
             if (uid <= 0) continue;
+            int attribute = userInfo.optInt("attribute", 0);
             UserInfo user = new UserInfo(uid,
                     userInfo.optString("uname", ""),
                     userInfo.optString("face", ""),
                     userInfo.optString("sign", ""),
-                    0, 0, 0, true, "", 0, "",
+                    0, 0, 0, isFollowingAttribute(attribute), "", 0, "",
                     userInfo.optLong("mtime", 0), 0);
-            user.mutualFollow = isMutualFollow(selfList, userInfo.optInt("attribute", 0));
+            user.mutualFollow = isMutualFollow(selfList, attribute);
             user.specialFollow = isSpecialFollow(selfList, userInfo.optInt("special", 0));
             userList.add(user);
             added++;

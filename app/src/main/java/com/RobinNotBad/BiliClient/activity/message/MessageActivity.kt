@@ -18,6 +18,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
 import com.RobinNotBad.BiliClient.api.MessageApi
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
@@ -143,6 +144,22 @@ class MessageActivity : InstanceActivity() {
                 intent.putExtra("type", "like")
                 startActivity(intent)
                 (findViewById<TextView>(R.id.like_text)).text = UiText.of("收到的赞")
+            }
+
+            // 「关注了我」（26.12.12）：自己的粉丝列表 + 回关，页内判据见 FollowUsersActivity.selfFans。
+            // 刻意**不显示未读数、也不调** `x/relation/followers/unread/count`：那个接口一调就会把
+            // B 站自己的「新粉丝」未读重置掉，只是看一眼消息页就把红点吃掉，副作用太大。
+            findViewById<MaterialCardView>(R.id.fans).setOnClickListener {
+                val selfMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
+                if (selfMid == 0L) {
+                    MsgUtil.showMsg(getString(R.string.msg_fans_need_login))
+                    return@setOnClickListener
+                }
+                startActivity(
+                    Intent(this, FollowUsersActivity::class.java)
+                        .putExtra("mid", selfMid)
+                        .putExtra("mode", 1)
+                )
             }
 
             val at = findViewById<MaterialCardView>(R.id.at)

@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.user.FollowGroupAdapter
 import com.RobinNotBad.BiliClient.adapter.user.UserListAdapter
 import com.RobinNotBad.BiliClient.api.FollowApi
+import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.FollowTag
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
@@ -33,6 +34,17 @@ class FollowUsersActivity : RefreshListActivity() {
     private var groupAdapter: FollowGroupAdapter? = null
     private var mode: Int = 0
     private var groupMode: Boolean = false
+
+    /**
+     * 是不是「自己的粉丝列表」——也就是消息页那个「关注了我」入口进来的。
+     *
+     * 只有这一种情况下每一行才给「回关」：看别人的粉丝列表时 `attribute` 表达的是
+     * 「那个人关注了谁」，跟我没有关系，给「回关」会把人误导到关注一个陌生人。
+     */
+    private var selfFans: Boolean = false
+
+    /** 正在请求回关的 mid：连点两下时后一下直接忽略，免得服务端回一个 22014「已经关注过」。 */
+    private val followBackPending = HashSet<Long>()
 
     // ---------- 关注列表搜索（26.12.05，服务端 keyword） ----------
 
@@ -63,8 +75,16 @@ class FollowUsersActivity : RefreshListActivity() {
 
         val currentUserMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
         groupMode = mode == 0 && mid == currentUserMid && SharedPreferencesUtil.getBoolean("follow_group_mode", false)
+        selfFans = mode == 1 && mid == currentUserMid && currentUserMid > 0
 
-        setPageName(if (mode == 0) UiText.of("关注列表") else UiText.of("粉丝列表"))
+        // 标题：自己的粉丝列表从消息页进来叫「关注了我」，别人的仍叫「粉丝列表」
+        setPageName(
+            when {
+                mode == 0 -> UiText.of("关注列表")
+                selfFans -> getString(R.string.text_message_fans)
+                else -> UiText.of("粉丝列表")
+            }
+        )
 
         recyclerView.setHasFixedSize(true)
 
@@ -369,6 +389,46 @@ class FollowUsersActivity : RefreshListActivity() {
         showEmptyView()
     }
 
+    /**
+     * 「回关」：对自己的粉丝列表里「我还没关注」的人发一次 `x/relation/modify`（act=1）。
+     *
+     * <p>来源标识带 `re_src=107`（H5 粉丝列表，取值见 bilibili-API 公开快照
+     * `docs/user/relation.md`「操作用户关系」一节），与服务端看到的入口一致。
+     *
+     * <p>成功后就地把这一行改成「已关注 + 互关」并只刷这一行，**不整页重拉**：
+     * 重拉会丢滚动位置，而粉丝列表可能上千人。他本来就是我的粉丝，回关之后就是互关，
+     * 所以两个字段一起置 true 才是真实状态；服务端真值下次进页面自然会校准。
+     */
+    private fun requestFollowBack(user: UserInfo) {
+        if (!followBackPending.add(user.mid)) return
+        CenterThreadPool.run {
+            try {
+                val code = UserInfoApi.relationModify(
+                    user.mid, UserInfoApi.RELATION_ACT_FOLLOW, UserInfoApi.RELATION_RE_SRC_FANS_LIST
+                )
+                runOnUiThread {
+                    followBackPending.remove(user.mid)
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    // 22014「已经关注过」按成功处理：本地状态旧了而已，结果就是已经关注
+                    if (code == 0 || code == 22014) {
+                        user.followed = true
+                        user.mutualFollow = true
+                        val index = userList.indexOf(user)
+                        if (index >= 0) adapter?.notifyItemChanged(index)
+                        MsgUtil.showMsg(getString(R.string.msg_follow_back_done, user.name))
+                    } else {
+                        MsgUtil.showMsg(UserInfoApi.relationErrorMsg(code))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    followBackPending.remove(user.mid)
+                    MsgUtil.err(getString(R.string.msg_follow_back_failed, user.name), e)
+                }
+            }
+        }
+    }
+
     private fun loadNormalMode() {
         CenterThreadPool.run {
             try {
@@ -381,7 +441,7 @@ class FollowUsersActivity : RefreshListActivity() {
                     setRefreshing(false)
                     return@run
                 }
-                adapter = UserListAdapter(this, userList)
+                adapter = UserListAdapter(this, userList, if (selfFans) ::requestFollowBack else null)
                 setOnLoadMoreListener { page -> continueLoading(page) }
                 setRefreshing(false)
                 setAdapter(adapter!!)

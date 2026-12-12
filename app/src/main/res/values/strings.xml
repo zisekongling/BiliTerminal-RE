@@ -4205,6 +4205,13 @@
     <string name="desc_short_link_page">支持 b23.tv / bili22.cn / bili23.cn / bili33.cn / bili2233.cn 短链，也支持视频、专栏、动态、直播、番剧、用户空间等站内链接；整段分享文案也能直接粘进来</string>
     <string name="msg_short_link_empty">先粘贴或输入一条链接</string>
 
+    <!-- 26.12.12 消息页「关注了我」+ 回关（自己的粉丝列表） -->
+    <string name="text_message_fans">关注了我</string>
+    <string name="btn_follow_back">回关</string>
+    <string name="msg_follow_back_done">已回关「%1$s」</string>
+    <string name="msg_follow_back_failed">回关「%1$s」失败</string>
+    <string name="msg_fans_need_login">登录后才能查看谁关注了你</string>
+
     <!-- 26.12.12 大会员每日经验自动领取（账号与登录 → 大会员；非大会员时整行禁用） -->
     <string name="setting_vip_group_title">大会员</string>
     <string name="setting_vip_experience_auto_name">每日自动领取大会员经验</string>
