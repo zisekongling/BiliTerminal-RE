@@ -3143,6 +3143,12 @@
     <!-- 反馈 #454：短视频硬解起播失败、这次自动换成软解重播时的一次性提示（不写存档） -->
     <string name="msg_codec_fallback_software">硬解不可用，已切换软解</string>
     <string name="msg_player_native_failed_external">播放器组件不可用，已改用外部播放器打开</string>
+    <!-- 26.12.12：装错 ABI 分包的兜底提示——自检发现「安装包里没有本机 ABI 的 .so」时，
+         比笼统的「重装应用」更能让用户换对包。参数＝设备自己那套 ABI（armeabi-v7a / arm64-v8a / x86）。 -->
+    <string name="msg_ijk_native_libs_wrong_abi">当前安装包不含本机（%1$s）的播放器组件，请改装 %1$s 或通用安装包后再试</string>
+    <!-- 26.12.12：库目录里有不属于本项目的 .so（如改包工具塞的 libgame.so）＝包被二次打包/精简，提示换回官方包。
+         正常情况下不翻日志的用户很难理解这句话，所以只说「已被修改」+「换回官方安装包」。 -->
+    <string name="msg_ijk_native_libs_repacked">当前安装包已被修改（缺少播放器组件），请换回官方安装包后再试</string>
 
     <!-- 26.12.05：选集页「下载全部分P」——先挑一次清晰度，再逐 P 入队；已缓存/已在队列的分P 跳过。 -->
     <string name="multi_page_download_all_page">下载全部分P（共 %1$d 个）</string>
@@ -4411,7 +4417,6 @@
     <string name="audio_err_timeout">线路超时，请重试</string>
     <string name="audio_err_video_info">获取视频信息失败</string>
     <string name="audio_err_no_stream">无法获取音频流（可能需要登录或受限）</string>
-    <string name="audio_err_native_lib">播放内核初始化失败</string>
     <string name="audio_err_local_file">本地音频文件无法读取</string>
     <string name="audio_err_play_code">播放失败（错误码 %1$d）</string>
     <string name="audio_enter_pages">进入分P（%1$d 个）</string>

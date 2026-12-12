@@ -57,6 +57,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
+import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.IjkOption
 import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
 import com.RobinNotBad.BiliClient.player.PlayerErrorPolicy
@@ -1718,7 +1719,8 @@ class ShortVideoPagerAdapter(
                     lastBufferingVisible = false
                     bufferingIndicator.visibility = View.GONE
                     isPlaying = false
-                    MsgUtil.showMsgLong(activity.getString(R.string.msg_ijk_native_load_failed))
+                    // 26.12.12：与长视频 / 听歌同一套分情形文案（装错 ABI / 被改包 / 安装损坏）
+                    MsgUtil.showMsgLong(IjkNativeLibs.failureText(activity))
                     return
                 }
 
