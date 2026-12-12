@@ -180,6 +180,9 @@ class MessageActivity : InstanceActivity() {
                 startActivity(intent)
             }
 
+            sessionsView = findViewById(R.id.sessions_list)
+            sessionsView.isNestedScrollingEnabled = false
+
             // 这一页实际的滚动容器是外层 NestedScrollView：里面的 RecyclerView 高度是
             // match_parent，被 ScrollView 用 UNSPECIFIED 量成整页高，自己滚不动。
             // 所以「加载更多」挂在它的滚动上，而不是 RecyclerView 上（反馈 #166）。
