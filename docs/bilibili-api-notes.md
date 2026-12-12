@@ -478,9 +478,15 @@
 | --- | --- | --- | --- |
 | 公示列表 | `GET x/credit/blocked/list?otype=0&pn=` | 匿名可调 | 快照 `docs/blackroom/banlist.md` |
 | 公示详情（裁决正文） | `GET x/credit/blocked/info?id=` | 匿名可调 | 同上 |
-| **公示的评论区** | `GET x/v2/reply?type=6&oid=<公示id>`（App 内走 `x/v2/reply/wbi/main`） | 匿名可读 | 快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行 |
+| **公示的评论区（完整一页）** | `GET x/v2/reply/main?type=6&oid=<公示id>&mode=&pagination_str=` | 匿名可读 | 快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行 |
+| 公示的评论区（旧接口，**只裁剪给 3 条**） | `GET x/v2/reply?type=6&oid=<公示id>&pn=&sort=` | 匿名可读 | 同上 |
 
-- **快照里那行标着「来源不明，有待验证」，26.12.12 实测确认有效**：未带 Cookie 直接请求 `x/v2/reply?type=6&oid=4539919&pn=1&sort=2` 返回 `code=0`、`data.page.count=22`、`replies` 非空，与同一条公示的 `commentSum=22` 对得上。所以小黑屋评论区不需要特殊接口，标准评论接口 + `type=6` 即可。
+- **快照里那行标着「来源不明，有待验证」，26.12.12 实测确认有效**：`type=6` 就是小黑屋封禁信息，`oid` 用封禁公示 id，与同一条公示的 `commentSum` 对得上（`data.cursor.all_count` / `data.page.count` 都是 22）。
+- **三个评论接口对 `type=6` 的返回差很多（26.12.12 实测，同一条公示 `oid=4539919`、`commentSum=22`）**：
+  - 旧接口 `x/v2/reply`：**只返回 3 条**一级评论，且对所有公示都固定 3 条（换 10 条公示试过，22～948 条总数的全是 3 条）；`pn=2` 直接空页。这就是「评论怎么这么少」的直接原因——**别用它拉小黑屋评论**。
+  - `x/v2/reply/wbi/main`：匿名请求直接 `-403 访问权限不足`（App 带登录 Cookie 才可能通，但实测该 Cookie 已失效时同样 -403）。
+  - `x/v2/reply/main`（**不带 wbi**）：`code=0`、`replies=12`、`cursor.all_count=22`、`pagination_reply.next_offset` 有值，结构与 `wbi/main` 完全一致，`pagination_str={"offset":""}` 同样被接受。**小黑屋评论区走它**（`ReplyFragment` 传 `useWbi=false`）。
+- **22 条只可见 12 条是服务端行为**：`reply/main` 第一页给 12 条，`next=2` 第二页返回空、`is_end=true`。其余 10 条多半是被删除 / 折叠的，客户端不做二次过滤。
 - **`oid` 是封禁公示 id（`x/credit/blocked/list` 的 `id` 字段），不是被处罚用户的 mid**：拿 mid 去请求会落到一个不存在的评论区。
 - **`type=6` 不在 `ReplyFetchPolicy.FALLBACK_REPLY_TYPES` 里**：小黑屋评论首屏空且 `commentSum > 0` 时，`ReplyFragment` 的既有兜底会按 `[17, 12, 1]` 各试一次（都是错的 oid/type，返回空）。这只是多几次请求、不影响正确性，26.12.12 决定不改既有策略。
 - **匿名可读、发评论要登录**：列表、详情、评论列表都不需要登录；点赞 / 回复 / 发评论走标准评论写接口，需要 Cookie + csrf。小黑屋评论区是否允许某个账号发评论由服务端决定，客户端按错误码提示即可。

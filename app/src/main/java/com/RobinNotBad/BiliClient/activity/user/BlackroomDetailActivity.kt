@@ -79,14 +79,17 @@ class BlackroomDetailActivity : BaseActivity() {
         detail.user = user
         fragments.add(detail)
 
-        // 评论页：小黑屋评论区 type=6，oid 就是公示 id；没有「UP 主」概念，up_mid 传 0
+        // 评论页：小黑屋评论区 type=6，oid 就是公示 id；没有「UP 主」概念，up_mid 传 0。
+        // useWbi=false：小黑屋评论区只有不带 wbi 的 `x/v2/reply/main` 能拿到完整一页
+        // （wbi/main 匿名 -403、旧接口只裁剪给 3 条，26.12.12 实测）。
         fragments.add(
             ReplyFragment.newInstance(
                 user.id,
                 ReplyApi.REPLY_TYPE_BLACKROOM,
                 user.commentSum,
                 -1L,
-                0L
+                0L,
+                useWbi = false
             )
         )
 

@@ -22,9 +22,10 @@
   - **来路**：用户原话「加上查看评论功能」。先问清形态（详情页内左右滑 vs 底部按钮跳独立页），用户拍板：左右滑、评论与全站一致。
   - **接口**：小黑屋评论区就是标准评论接口，`type=6`（公开快照 `docs/comment/readme.md`「评论区类型代码」表第 6 行：`6 | 小黑屋封禁信息 | 封禁公示 id`），`oid` 用封禁公示 id。`api/ReplyApi.java` 加 `REPLY_TYPE_BLACKROOM = 6`。
   - **改法**：`BlackroomDetailActivity` 从「ScrollView 单页」改成 `activity_simple_viewpager` + `ViewPagerFragmentAdapter` 两页；新增 `BlackroomDetailFragment` + `fragment_blackroom_detail.xml`（原布局内容拆出来）；第 2 页直接复用 `ReplyFragment.newInstance(id, 6, commentSum, -1, 0)`，点赞 / 回复 / 发评论 / 楼中楼全部沿用全站评论区。删掉不再使用的 `activity_blackroom_detail.xml`。
-  - **不改的地方**：列表页、`BlackroomApi`、`ReplyFragment` / `ReplyApi` 的既有逻辑一行未动（只加了一个类型常量）。
+  - **「评论怎么这么少」的排查与修复（同日）**：用户反馈后实测同一条公示（`oid=4539919`、`commentSum=22`）的三个接口——旧接口 `x/v2/reply` 固定只给 3 条（换 10 条公示试过，22～948 条总数的全是 3 条）、`x/v2/reply/wbi/main` 匿名直接 `-403`、`x/v2/reply/main`（不带 wbi）给 12 条且结构与 wbi 版一致。改法：`ReplyApi.getRepliesLazy` 加 `useWbi` 重载（默认 true，其余调用点行为不变），`ReplyFragment` 加 `useWbi` 参数（默认 true），小黑屋传 `false` 走 `reply/main`。22 条里只可见 12 条是服务端行为（其余被删 / 折叠），客户端不做二次过滤。结论见 `bilibili-api-notes.md` §24。
+  - **不改的地方**：列表页、`BlackroomApi`、`ReplyFragment` / `ReplyApi` 的既有逻辑一行未动（只加了一个类型常量和一个 `useWbi` 开关，默认值保持原行为）。
   - **单测**：无新增（复用组件）；`ReplyFetchPolicy` 对未知 type 的兜底行为不变——小黑屋首屏空且 `commentSum > 0` 时会按 `[17, 12, 1]` 试一遍，属既有策略，不影响正确性。
-  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 4s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出；已 `adb install -r` 覆盖安装标准版 debug（数据保留）。
+  - **L0**：已验。首轮（评论页签）`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 2m 4s**：单测 4544 例 / 0 失败；standard / coexist 两套 debug APK 全出。修复「评论少」后重跑 **BUILD SUCCESSFUL in 1m 6s**（4544 例 / 0 失败、两套 APK 全出），已两次 `adb install -r` 覆盖安装标准版 debug（数据保留）。
   - **L1（接口级，26.12.12 实测）**：未带 Cookie 请求 `x/credit/blocked/list?otype=0&pn=1` → `code=0`、10 条；取最新一条 `id=4539919`（`commentSum=22`），再请求 `x/v2/reply?type=6&oid=4539919&pn=1&sort=2` → `code=0`、`page.count=22`、`replies` 非空。确认快照里标着「来源不明，有待验证」的 `type=6` 有效，结论已记进 `docs/bilibili-api-notes.md` §24。
   - **未验证（L2，交人工）**：`l2-pending.md` §ET 的 ET7–ET9。
 
