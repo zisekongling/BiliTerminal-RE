@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 菜单「继续播放」按内容类型分流：番剧 / 电影 / 纪录片进详情页、直播回直播间（用户需求）**：
+  - **来路**：用户原话「继续播放按钮可以读取番剧，电影，纪录片，直播的内容并自动跳转到对应的详情页或播放页」。现状是这条入口只会起播器：`PlayerApi.buildResumeIntent` 对 PGC 直接按 `PlayerData(TYPE_BANGUMI)` 起播（拿到的是单集、不经过详情页），对直播一律 `return null`（根本不记会话），而用户要的是「按类型落到该去的地方」。拍板：短按按类型自动跳；直播看满 5 秒才记；投稿保持直接续播。
+  - **改法**：
+    - 资格判定抽成纯函数 `player/ResumeEligibility.kt`：`isMeaningful()` + 7 天有效期 + 5 秒门槛；直播用 `aid > 0`（aid 存 room_id）判有效，位置门槛来自播放页后台累计的「实际观看时长」。`PlayerApi.buildResumeIntent` 改用它，并保留直播 `return null`（直播改由新分流接管）。
+    - 新增 `player/ResumeEntry.kt`：`ResumeEntryResolver.resolve(context)` → `ResumeEntry.Play(Intent)` / `MediaDetail(ResumeDetailTarget)` / `LiveRoom(roomId)`；纯函数 `routeOf(session)`：LIVE → LIVE_ROOM（缺 room_id 为 null）、BANGUMI → MEDIA_DETAIL（取得到 `ResumeDetailTarget` 时，否则退回 PLAY）、其余 → PLAY。
+    - `MenuActivity` 的 `resumeIntent: Intent?` 换成 `resumeEntry: ResumeEntry?`，`buildMenu` / `hiddenCandidates` / 点击三处共用同一份结果；短按：Play 起播、MediaDetail 走既有的 `openResumeDetail`（网络 + UI 线程逻辑从长按里抽成方法，长按继续复用）、LiveRoom 走 `TerminalContext.getInstance().enterLiveDetailPage(this, roomId)`；三种都 `finish()` 收菜单。
+    - `PlayerActivity` 直播不再「完全不留会话」：新增 `liveWatchedMs`（只在 `progressChange` 播放分支按墙钟累计，单拍超过 `LIVE_WATCH_TICK_GAP_MS = 2000` 视为循环停过、只重新计时），`buildPlaySession` 的 `positionMs` 直播改用这个值；`savePlaySessionNow` 在直播时先累计、不足 5 秒不写，退出 / 切后台 / 销毁照旧落盘；`maybeSavePlaySession` 的周期落盘仍只针对点播（直播没有进度可丢）。
+  - **不改的地方**：`PlaySession` 编码（`PLAYSESSION1` 18 字段、append-only）、`PlaySessionStore`、`ResumeDetailTarget` / `ResumeDetailIntents`（长按进详情页那套）、`PlayerApi.jumpToPlayer` 与 `JumpToPlayerActivity` 的续播位置参数一行未动；PGC 短按进详情页后用 `progress_sec` 定位上次位置是详情页既有逻辑。直播不记「看不满 5 秒」的会话，所以不会看两眼就长期占着按钮。
+  - **单测**：新增 `player/ResumeEligibilityTest`（9 例：无会话 / 4999 与 5000 边界 / 位置归零 / 7 天整与 7 天零 1ms / `updatedAt=0` 旧会话 / 番剧与本地 / 直播三态含 room_id 为 0 / 未知类型）与 `player/ResumeEntryResolverTest`（6 例：投稿与本地 PLAY、番剧 MEDIA_DETAIL（含只有 epid）、番剧缺 id 退回 PLAY、直播 LIVE_ROOM、直播缺 room_id 为 null）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 1m 21s**，standard / coexist 两套 Debug APK 全出；普通版 **470 套件 / 5,007 例 / 0 失败 / 0 错误 / 0 跳过**，新用例已执行（`ResumeEligibilityTest` 9、`ResumeEntryResolverTest` 6）。
+  - **未验证（L2，交人工）**：直播「看满 5 秒」在真机上的落盘时机（切后台 / 被系统杀是否仍计入）、番剧 / 电影 / 纪录片点一下进详情页的观感与 `progress_sec` 是否真定位到上次那一集、直播回跳是否落在直播间页、圆屏 / 方屏上菜单项排版——见 `docs/review/l2-pending.md` §FA。
+
 - **26.12.13 主菜单「关注」改用自己的图标（用户要求重新设计）**：
   - **来路**：用户原话「菜单「关注」栏的svg重新设计」。26.12.11 加「关注」入口时它暂借 `icon_menu_person`（`MenuActivity.iconFor` 里 `"login", "myspace", MenuConfig.FOLLOW` 共用一个分支），同一列里「登录 / 我的 / 关注」三行轮廓一模一样，看不出谁是谁。
   - **改法**：按 `design/menu-icons/gen_icons.py` 那套语言（24 网格、2.2 圆头描边）新画一枚 `follow`＝**人像 + 右上加号**——人像整体左移缩一圈（头圆心 9/8.5、半径 3.5；肩弧 x 2.8–15.2、底 y 20.8），把右上让给加号（竖臂 y 6.3–11.7、横臂 x 16.3–21.7，中心与头圆心同高 y=9，三笔统一 2.2 描边）；`gen_android.py` 转出 `drawable/icon_menu_follow.xml`，`tools/appearance/gen_light_mode.py` 生成 `drawable-notnight/`（#3A3438）与 `drawable-notnight-v21/`（带 `?android:attr/colorForeground`）两份；`MenuActivity.iconFor` 把 `MenuConfig.FOLLOW` 单独拆出来指向新资源。

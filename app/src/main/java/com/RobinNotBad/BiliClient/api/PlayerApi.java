@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.player.PgcResumePolicy;
 import com.RobinNotBad.BiliClient.player.PlaySession;
 import com.RobinNotBad.BiliClient.player.PlaySessionStore;
 import com.RobinNotBad.BiliClient.player.PlayUrlFallbackPolicy;
+import com.RobinNotBad.BiliClient.player.ResumeEligibility;
 import com.RobinNotBad.BiliClient.player.SilentPlayPolicy;
 import com.RobinNotBad.BiliClient.service.DownloadService;
 import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates;
@@ -1101,29 +1102,25 @@ public class PlayerApi {
     }
 
     /**
-     * 「继续播放」：把会话哨兵（{@link PlaySessionStore}）里上次的播放会话还原成一次跳转。
+     * 「继续播放」的播放型入口：把会话哨兵（{@link PlaySessionStore}）里上次的播放会话还原成一次
+     * 进播放器的跳转（投稿视频 / 本地缓存）。
      *
-     * 入口在 {@link com.RobinNotBad.BiliClient.activity.MenuActivity} 的「继续播放」菜单项：
-     * <pre>
-     * val resumeIntent = PlayerApi.buildResumeIntent(this)
-     * if (resumeIntent != null) startActivity(resumeIntent)
-     * </pre>
+     * <p>番剧/电影/纪录片与直播不再走这里：{@link com.RobinNotBad.BiliClient.player.ResumeEntryResolver}
+     * 会按类型把 PGC 分流到详情页、把直播分流回直播间页面。本方法仍能构造 PGC 的续播 Intent，
+     * 作为脏会话（缺 season_id/epid）的兜底。
+     *
+     * <p>入口在 {@link com.RobinNotBad.BiliClient.activity.MenuActivity} 的「继续播放」菜单项。
      * 走 {@link JumpToPlayerActivity} 而不是直接起播放器，是因为续播时还没有 playurl：
-     * 跳转页会按 PlayerData 的类型（投稿/番剧/直播/本地）重新取流，再进播放器；
-     * progress 一并带过去，起播就落在上次的位置。
+     * 跳转页会按 PlayerData 的类型重新取流，再进播放器；progress 一并带过去，起播就落在上次的位置。
      *
      * @return 没有可续播的会话时返回 null（调用方不要起 Activity）
      */
     public static Intent buildResumeIntent(Context context) {
         PlaySession session = PlaySessionStore.INSTANCE.last();
-        if (session == null || !session.isMeaningful()) return null;
-        // 看完（位置 0）或纯直播（没有位置概念）不提供续播入口
-        if (session.getPositionMs() <= 0 || session.getType() == PlayerData.TYPE_LIVE) return null;
-        // 只看了几秒就退出不算「没看完」，别在主页占一个入口
-        if (session.getPositionMs() < 5000L) return null;
-        // 会话太旧（超过 7 天）也不再提示：位置早就不作数了
-        if (session.getUpdatedAt() > 0L
-                && System.currentTimeMillis() - session.getUpdatedAt() > 7L * 24L * 60L * 60L * 1000L) return null;
+        // 能不能续播的口径统一在 ResumeEligibility（短按/长按/直播/本地共用同一套规则）
+        if (!ResumeEligibility.INSTANCE.isResumable(session, System.currentTimeMillis())) return null;
+        // 直播没有可续播的进度：回直播间而不是播放器，类型分流由 ResumeEntryResolver 负责
+        if (session.getType() == PlayerData.TYPE_LIVE) return null;
 
         // 本地/缓存会话不能走下面那条 PlayerData + JumpToPlayerActivity 的路：跳转页只会按 aid
         // 调 getVideo/getBangumi 现取流，而缓存文件没有 aid 可查，进去必然播不到东西（反馈 #324）。
