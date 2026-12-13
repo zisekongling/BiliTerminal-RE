@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 小黑屋（封禁公示）页顶栏点击打不开菜单（用户报告 bug）**：
+  - **来路**：用户原话「修复点击小黑屋顶栏无法打开菜单的问题」。
+  - **根因**：`activity/user/BlackroomActivity.kt` 继承 `RefreshMainActivity`（基类 `onCreate` 里同步 `setContentView`），而「点顶栏开菜单」只有 `BaseActivity.asyncInflate` 的回调里自动装（`activity/base/BaseActivity.kt:1024`）；`InstanceActivity` 刻意不在 `onCreate` 自动绑（架构图 §8.5 第 1 条）。本页 `onCreate` 漏调 `setMenuClick()`，`R.id.top` 整条没有点击监听。其它一级页（热门 / 热搜 / 动态 / 关注 / 推荐 / 时间线 / 排行榜 / 直播 / 短链 / 稍后再看）都显式调了，全仓仅此一处。
+  - **改法**：`BlackroomActivity.onCreate` 在 `setPageName` 之后补 `setMenuClick()`（与同类页同一位置），并留注释说明基类不会替同步 `setContentView` 的页面装顶栏监听。
+  - **不改的地方**：基类 `RefreshMainActivity` / `InstanceActivity` 一行未动——稍后再看是双角色页（有 `from` 才开菜单，否则点顶栏返回，`WatchLaterActivity.kt:65`），把 `setMenuClick()` 塞进基类会改掉它的返回语义。
+  - **单测**：无新增（顶栏监听是 Android 运行时行为，仓里没有 Robolectric）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL（128 tasks），普通版 468 套件 / 4,987 例、0 失败。
+  - **L1（设备可观测，已通过）**：API 19 模拟器（480×800）装 standard Debug 包，`am start` 直接进 `BlackroomActivity`，点顶栏 `R.id.top` 后 `dumpsys activity activities` 的 `mResumedActivity` 变为 `MenuActivity`；`KEYCODE_BACK` 退回小黑屋后再点顶栏，`mResumedActivity` 再次变为 `MenuActivity`。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ET10 的观感部分（点顶栏后图标变成朝下箭头、菜单渲染）；点击行为本身已由上面的 L1 覆盖。
+
 - **26.12.13 更新页「保存到下载文件夹」**：更新页按钮区多一行「保存到下载文件夹」，点＝下完只保存到系统 Download（`util/ApkDownloadStore.kt` 的 MediaStore 路径，10 以下先申请写权限）并停在页面上、主按钮变「立即安装」；长按＝应用内文件选择器选目录（新增 `ApkDownloadStore.saveToDirectory` 直接写，目录写不进去先拉起授权页，回来再点一次即可）。长按选了别的目录时本次下载跳过「顺手另存一份到 Download」（`UpdateManager.downloadApk(saveToDownloads = targetDir == null)`），免得 Download 里两份；强制更新不显示该按钮。改 `activity/settings/UpdateActivity.kt`、`res/layout/activity_update.xml`、`values/strings.xml`（6 条新文案），`docs/FEATURES.md` §14.15 已同步。L0：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL，普通版 468 套件 / 4,447 例全绿（共存版同源码只编包）。未验证（L2，交人工）：300×300 / 380×380 手表上的三按钮排版与点按、长按手感，授权页往返后回来再点一次的保存，以及保存后在文件管理器里看到那个包的完整性（ADB 无设备）。
 - **26.12.12 短视频和缓存行回收**：新版短视频按分钟刷新时钟，脱离窗口撤掉本地定时任务，回收时清理动态面板和监听。缓存视频行回收时释放本地封面。未验证：短视频反复翻页后的时钟、面板和进度弧拖动，缓存页快速滚动后的封面与占位图（ADB 无设备）。
 - **26.12.12 启动与缓存列表**：显示设置迁移优先读单键，多 P 时长按视频回填，缓存视频行勾选和时长更新跳过封面请求。未验证：手表冷启动耗时、缓存页多选时封面稳定性、时长回填与重进后的显示（ADB 无设备）。
