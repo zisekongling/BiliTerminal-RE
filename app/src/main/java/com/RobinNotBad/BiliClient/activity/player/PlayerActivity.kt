@@ -121,6 +121,7 @@ import com.RobinNotBad.BiliClient.player.PlayQueueMode
 import com.RobinNotBad.BiliClient.player.PlayQueueSource
 import com.RobinNotBad.BiliClient.player.PlaySession
 import com.RobinNotBad.BiliClient.player.PlaySessionStore
+import com.RobinNotBad.BiliClient.player.ResumeEligibility
 import com.RobinNotBad.BiliClient.player.PlayerQueueAuthorPolicy
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayerDefaults
@@ -584,6 +585,16 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 上一次播放会话落盘的时间（墙钟），用于 15 秒节流 */
     private var lastSessionSaveAt = 0L
 
+    /**
+     * 直播的"实际看了多久"（毫秒）。直播没有进度可续，但看过 5 秒以上仍值得给「继续播放」
+     * 一个回直播间的入口。
+     *
+     * 只在 [progressChange] 的播放分支里按墙钟累计：暂停/缓冲时那个循环会停掉，
+     * 恢复后的第一拍间隔超过 [LIVE_WATCH_TICK_GAP_MS] 就只当重新计时，不把停着的那段算进来。
+     */
+    private var liveWatchedMs = 0L
+    private var liveWatchTickAt = 0L
+
     /** Intent/会话恢复带进来的队列 token，等 pagenames/cids 就绪后再 decode */
     private var pendingQueueToken: String? = null
 
@@ -956,6 +967,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
          * 省得多（SharedPreferences 的 apply 虽然是异步的，但序列化 + 队列压力仍在主线程）。
          */
         private const val SESSION_SAVE_INTERVAL_MS = 15_000L
+
+        /**
+         * 直播观看时长累计允许的单拍最大间隔（毫秒）。
+         *
+         * progressChange 后台保活时降频到 1 秒一拍（[PlayerBackgroundAudioPolicy.POLL_BACKGROUND_MS]），
+         * 取 2 秒留足余量；超过它说明循环停过（暂停/缓冲），只当重新计时。
+         */
+        private const val LIVE_WATCH_TICK_GAP_MS = 2_000L
 
         /** 连播队列 token 的 Intent 键：会话恢复时由 [PlaySessionStore] 取出后带进来 */
         private const val EXTRA_PLAY_QUEUE_TOKEN = "play_queue_token"
@@ -4705,7 +4724,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                         maybeReportProgress()
                         // 本地视频没有服务端心跳，靠这条周期落盘（15 秒节流）防止被系统杀进程后丢位置
                         maybeSaveLocalProgress()
-                        // 播放会话哨兵：同样借这个定时器，墙钟 15 秒节流
+                        // 直播观看时长：借同一个定时器按墙钟累计，满 5 秒才写进「继续播放」
+                        accumulateLiveWatching()
+                        // 播放会话哨兵（点播）：同样借这个定时器，墙钟 15 秒节流
                         maybeSavePlaySession()
                         // 弹幕窗口：位置变化就核对一次"前后 2 段是否都在内存里"，
                         // 缺段才排后台补拉（DanmakuStreamLoader 内部串行去重，重复调用无副作用）
@@ -11865,7 +11886,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             seasonType = seasonType,
             type = type,
             title = videoTitle ?: "",
-            positionMs = video_now.toLong().coerceAtLeast(0L),
+            // 直播没有进度：positionMs 记"实际看了多久"，让 ResumeEligibility 的 5 秒门槛同样生效
+            positionMs = if (isLiveMode) liveWatchedMs else video_now.toLong().coerceAtLeast(0L),
             durationMs = video_all.toLong().coerceAtLeast(0L),
             source = playQueue?.source ?: detectQueueSource(),
             pageIndex = currentPageIndex,
@@ -11878,7 +11900,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         )
     }
 
-    /** 15 秒墙钟节流（挂在 progressChange 的 250ms 定时器上）。直播没有可续播的位置，跳过。 */
+    /** 15 秒墙钟节流（挂在 progressChange 的 250ms 定时器上）。直播没有进度可丢，改在退出/切后台时落盘。 */
     private fun maybeSavePlaySession() {
         if (destroyed || isLiveMode) return
         val now = System.currentTimeMillis()
@@ -11888,12 +11910,33 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     /**
+     * 累计直播的"实际看了多久"（[liveWatchedMs]）。
+     *
+     * 只在 [progressChange] 的播放分支里调用，所以暂停/缓冲/后台停循环时不累计；恢复后的第一拍
+     * 间隔可能很大，超过 [LIVE_WATCH_TICK_GAP_MS] 就只当重新计时。
+     */
+    private fun accumulateLiveWatching() {
+        if (!isLiveMode || destroyed) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = liveWatchTickAt
+        if (last > 0L) {
+            val delta = now - last
+            if (delta in 1..LIVE_WATCH_TICK_GAP_MS) liveWatchedMs += delta
+        }
+        liveWatchTickAt = now
+    }
+
+    /**
      * 立即落盘会话（退出/切后台/销毁）。
      *
      * 非周期落盘时顺带写队列 token：token 可能几十 KB，只在"要走了"这种低频时机更新。
      */
     private fun savePlaySessionNow(reason: String) {
-        if (isLiveMode) return
+        // 直播没有进度：记的是"实际看了多久"，满 5 秒才值得给入口（用户点它回的是直播间页面）
+        if (isLiveMode) {
+            accumulateLiveWatching()
+            if (liveWatchedMs < ResumeEligibility.MIN_RESUME_POSITION_MS) return
+        }
         val session = buildPlaySession() ?: return
         PlaySessionStore.save(session)
         if (reason != "周期落盘") persistQueueToken()

@@ -37,6 +37,10 @@ class BlackroomActivity : RefreshMainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setPageName(getString(R.string.pagename_blackroom))
+        // 本页是一级菜单页，顶栏单击要开菜单。基类只在 asyncInflate 回调里自动装这个监听
+        // （BaseActivity 的 asyncInflate 回调），RefreshMainActivity 是同步 setContentView，必须自己调；
+        // 漏掉时顶栏整条没有点击事件——26.12.13 用户反馈「点小黑屋顶栏打不开菜单」即此。
+        setMenuClick()
         emptyView?.text = getString(R.string.blackroom_empty)
 
         setOnRefreshListener { loadPage(1, refresh = true) }

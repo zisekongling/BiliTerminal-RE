@@ -1075,7 +1075,7 @@ class ShortVideoPagerAdapter(
                 override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                     isScaling = true
                     // parent 在 init 阶段可能还没挂到 ViewPager2 上，这里保持回调内按需取，并容错 null
-                    itemView.parent?.requestDisallowInterceptTouchEvent(true)
+                    updateSwipeLock()
                     return true
                 }
 
@@ -1096,7 +1096,7 @@ class ShortVideoPagerAdapter(
                         translateY = 0f
                     }
                     applyScale()
-                    itemView.parent?.requestDisallowInterceptTouchEvent(false)
+                    updateSwipeLock()
                 }
             })
 
@@ -1313,6 +1313,9 @@ class ShortVideoPagerAdapter(
         private fun startSpeedBoost() {
             if (speedBoosted || isScaling) return
             speedBoosted = true
+            // 按住期间锁住翻页：3 倍速要求手指停在原地，但手一抖就会被 pager 当成上下滑
+            // （或横滑去详情页），视频当场被切走。锁到松手 / 被打断为止。
+            updateSwipeLock()
             applySpeedToPlayers(boostSpeed)
             buttonSpeed?.text = "${boostSpeed}x"
 
@@ -1324,9 +1327,24 @@ class ShortVideoPagerAdapter(
         private fun endSpeedBoost() {
             if (!speedBoosted) return
             speedBoosted = false
+            updateSwipeLock()
             applySpeedToPlayers(currentSpeed)
             buttonSpeed?.text = "${currentSpeed}x"
             speedBoostHint?.visibility = View.GONE
+        }
+
+        /**
+         * 翻页锁的统一出口：长按倍速、捏合、双指平移任一还在就继续锁，全结束才放开。
+         *
+         * 不能各处直接 `requestDisallowInterceptTouchEvent(true/false)`：第二根手指按下时
+         * [onScaleBegin] 与 [endSpeedBoost] 会在同一次事件里前后脚执行，后写的 false 会把
+         * 捏合刚拿到的锁解开，于是捏合到一半视频先被 pager 翻走。1 倍速下的双指拖动不锁，
+         * 保持「没放大时双指也能上下滑切视频」的老手感。
+         */
+        private fun updateSwipeLock() {
+            itemView.parent?.requestDisallowInterceptTouchEvent(
+                speedBoosted || isScaling || (panning && currentScale > minScale)
+            )
         }
 
         /**
@@ -1530,6 +1548,7 @@ class ShortVideoPagerAdapter(
                     // 先认下「两根手指」这件事；能不能真的平移看当前的缩放倍数，
                     // 缩放往往在按下之后才发生，所以这里不能只在捏合前放行
                     panning = true
+                    updateSwipeLock()
                 }
 
                 MotionEvent.ACTION_MOVE -> {
@@ -1537,7 +1556,7 @@ class ShortVideoPagerAdapter(
                     val fy = focusOf(event) { i -> event.getY(i) }
                     if (panning && event.pointerCount >= 2 && currentScale > minScale) {
                         // 先抢在 pager 之前吃掉这次拖动，否则画面没动、视频先翻页了
-                        itemView.parent?.requestDisallowInterceptTouchEvent(true)
+                        updateSwipeLock()
                         translateX += fx - lastFocusX
                         translateY += fy - lastFocusY
                         applyScale()
@@ -1547,8 +1566,15 @@ class ShortVideoPagerAdapter(
                 }
 
                 // 少一根手指就不再平移：剩下的那根要还给「上下滑切视频」
-                MotionEvent.ACTION_POINTER_UP -> panning = false
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> panning = false
+                MotionEvent.ACTION_POINTER_UP -> {
+                    panning = false
+                    updateSwipeLock()
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    panning = false
+                    updateSwipeLock()
+                }
             }
         }
 
@@ -1568,26 +1594,41 @@ class ShortVideoPagerAdapter(
         }
 
         /**
-         * 把缩放与位移写进 TextureView 的变换矩阵。
+         * 把缩放与位移落到 TextureView 上。
          *
-         * 缩放绕画面中心做，位移是屏幕像素；放大后内容比可视区多出来的那一半
-         * （[(currentScale] - 1) × 尺寸 / 2）就是能拖动的上限，越界直接夹住，
-         * 保证拖到头时画面边缘不会离开表盘（反馈 #129）。
+         * 缩放 / 位移走 View 自身的 `scaleX/scaleY/translationX/translationY`，**不能**写进
+         * [TextureView.setTransform]：纹理矩阵只决定「这张纹理怎么采样进本 View 的矩形」，
+         * 绘制结果仍被裁在这块「视频内接矩形」里——放大后四周留黑一点没少，观感就是
+         * 「被视频自己的黑边框住」。View 级缩放由父容器（整页，match_parent）裁剪，
+         * 放大后的画面才能盖住留黑并铺满屏幕。
+         *
+         * 缩放绕 View 中心做；放大后画面比可视区多出来的那一半就是可拖动余量
+         * （[ShortVideoLayoutMath.maxTranslate]），越界夹住，拖到头时画面边缘不会离开表盘
+         * （反馈 #129）。
          */
         private fun applyScale() {
             textureView?.let { view ->
                 val w = view.width.toFloat()
                 val h = view.height.toFloat()
                 if (w <= 0f || h <= 0f) return@let
-                // coerceAtLeast 兜底：currentScale 理论上不小于 1，真缩到 1 以下时上限会是负数，
-                // 而 coerceIn(min, max) 在 min > max 时会直接抛 IllegalArgumentException
-                val maxTx = (currentScale - 1f).coerceAtLeast(0f) * w / 2f
-                val maxTy = (currentScale - 1f).coerceAtLeast(0f) * h / 2f
-                translateX = translateX.coerceIn(-maxTx, maxTx)
-                translateY = translateY.coerceIn(-maxTy, maxTy)
-                // 4.x 的最近邻采样偏置（见 TextureFilterPolicy）：叠在捏合倍数上，
-                // 让纹理变换不再满足「纯平移 + 尺寸相等」，hwui 才会走线性过滤。
-                // 每次都现读开关，所以设置页改完回前台重放一次即生效。
+                // 可视区取整页而不是这块内接矩形：多出来的画面要能挪进四周的留黑里
+                val areaW =
+                    (if (itemView.width > 0) itemView.width else activity.contentWidth).toFloat()
+                val areaH =
+                    (if (itemView.height > 0) itemView.height else activity.contentHeight).toFloat()
+                if (areaW > 0f) {
+                    translateX = ShortVideoLayoutMath.clampTranslate(translateX, currentScale, w, areaW)
+                }
+                if (areaH > 0f) {
+                    translateY = ShortVideoLayoutMath.clampTranslate(translateY, currentScale, h, areaH)
+                }
+                view.scaleX = currentScale
+                view.scaleY = currentScale
+                view.translationX = translateX
+                view.translationY = translateY
+                // 4.x 的最近邻采样偏置（见 TextureFilterPolicy）：纹理矩阵里只留这一层。
+                // 1.0001 的缩放让 hwui 不再走「纯平移 + 尺寸相等」的最近邻快路径；偏置关掉时
+                // 写回单位矩阵，覆盖上一次可能留下的偏置（设置页改完回前台重放一次即生效）。
                 val bias = TextureFilterPolicy.scaleFactor(
                     SharedPreferencesUtil.getBoolean(
                         SettingsKeys.PLAYER_TEXTURE_LINEAR_FILTER,
@@ -1596,10 +1637,10 @@ class ShortVideoPagerAdapter(
                     Build.VERSION.SDK_INT,
                     true
                 )
-                val drawScale = currentScale * bias
                 val matrix = Matrix()
-                matrix.setScale(drawScale, drawScale, w / 2f, h / 2f)
-                matrix.postTranslate(translateX, translateY)
+                if (bias != 1f) {
+                    matrix.setScale(bias, bias, w / 2f, h / 2f)
+                }
                 view.setTransform(matrix)
             }
         }

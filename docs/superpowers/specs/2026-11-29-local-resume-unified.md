@@ -111,6 +111,7 @@
 ## 5. 明确不做（避免范围蔓延）
 
 - 不重做「继续播放」的形态（#130 / #149 的诉求另案）：本方案只给它补字段，`MenuConfig.RESUME` 维持默认不显示。
+  > 26.12.13 补：那个「另案」已落地为 `player/ResumeEntry.kt` 的按内容类型分流（PGC 进详情页、直播看满 5 秒回直播间、投稿与缓存仍直接续播），资格判定抽到 `player/ResumeEligibility.kt`；`MenuConfig.RESUME` 仍默认不显示。见 `docs/FEATURES.md` §1.2 与 `docs/review/fix-progress.md` §1。
 - 不做独立听歌页（`2026-11-13-audio-mode.md` 的 M1：独立音频服务、播放页、歌词、音频焦点）——那是另一个量级的活，本节只解决「缓存里的仅音频能连起来听」。
 - 不改在线续播的服务端口径（`last_play_cid` / `last_play_time`）。
 

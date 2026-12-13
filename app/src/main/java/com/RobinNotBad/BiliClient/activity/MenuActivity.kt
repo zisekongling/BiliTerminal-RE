@@ -29,7 +29,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.lifecycle.Lifecycle
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
@@ -55,6 +54,8 @@ import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
 import com.RobinNotBad.BiliClient.player.PlaySessionStore
 import com.RobinNotBad.BiliClient.player.ResumeDetailIntents
 import com.RobinNotBad.BiliClient.player.ResumeDetailTarget
+import com.RobinNotBad.BiliClient.player.ResumeEntry
+import com.RobinNotBad.BiliClient.player.ResumeEntryResolver
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.MenuConfig
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -63,6 +64,7 @@ import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresher
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
@@ -186,8 +188,8 @@ class MenuActivity : BaseActivity() {
     /** 列表末尾那个「更多 / 收起」（由 [buildMenu] 现造，没有可折叠项时是 null）。 */
     private var moreLabel: TextView? = null
 
-    /** 本轮的「继续播放」意图（构建按钮与点击回调共用一份，避免每次点都重算）。 */
-    private var resumeIntent: Intent? = null
+    /** 本轮「继续播放」的目的地（构建按钮、点击、长按共用一份，避免每次点都重算）。 */
+    private var resumeEntry: ResumeEntry? = null
 
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
@@ -248,17 +250,18 @@ class MenuActivity : BaseActivity() {
     private fun buildMenu() {
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
-        resumeIntent = PlayerApi.buildResumeIntent(this)
+        resumeEntry = ResumeEntryResolver.resolve(this)
 
         // 会话哨兵：上次有没看完的视频时，主页顶部给一个「继续播放」入口。
         // 这里刻意不做「一启动就续播」——手表上打开应用往往是想去别处，被播放器抢前台很烦；
-        // 菜单项既不打扰又比藏在二级页好找。会话在 PlayerApi.buildResumeIntent 里做过期/过短过滤。
+        // 菜单项既不打扰又比藏在二级页好找。会话的过期/过短过滤在 ResumeEligibility 里，
+        // 类型分流（PGC→详情页、直播→直播间、投稿/本地→续播）在 ResumeEntryResolver 里。
         //
         // 26.11.07：这一项和「退出」同待遇，进菜单配置（见 MenuConfig.RESUME）——默认不启用，
         // 用户想留就在「菜单设置」里打开；启用且有会话时依旧置顶，没会话时连空位都不留。
         val btnList = ArrayList(enabledMenu)
         btnList.remove(MenuConfig.RESUME)
-        if (resumeIntent != null && MenuConfig.RESUME in enabledMenu) btnList.add(0, MenuConfig.RESUME)
+        if (resumeEntry != null && MenuConfig.RESUME in enabledMenu) btnList.add(0, MenuConfig.RESUME)
 
         if (!loggedIn) {
             btnList.add(0, "login")
@@ -338,7 +341,7 @@ class MenuActivity : BaseActivity() {
         MenuConfig.disabledFrom(enabledMenu).filter { key ->
             when (key) {
                 MenuConfig.AUDIO, MenuConfig.EXIT -> true
-                MenuConfig.RESUME -> resumeIntent != null
+                MenuConfig.RESUME -> resumeEntry != null
                 "dynamic", "message", "myspace", MenuConfig.WATCH_LATER, MenuConfig.FOLLOW -> loggedIn && btnNames.containsKey(key)
                 else -> btnNames.containsKey(key)
             }
@@ -404,24 +407,41 @@ class MenuActivity : BaseActivity() {
             }
             key == MenuConfig.EXIT -> exitAppCompletely()
             key == MenuConfig.RESUME -> {
-                resumeIntent?.let { startActivity(it) }
-                finish()
+                when (val entry = resumeEntry) {
+                    is ResumeEntry.Play -> {
+                        startActivity(entry.intent)
+                        finish()
+                    }
+                    is ResumeEntry.LiveRoom -> {
+                        // 回直播间页面而不是直接起播：直播地址会过期，进页面后由用户自己点播放
+                        TerminalContext.getInstance().enterLiveDetailPage(this, entry.roomId)
+                        finish()
+                    }
+                    // 番剧/电影/纪录片：先进详情页（定位上次那一集），由用户自己点播放
+                    is ResumeEntry.MediaDetail -> openResumeDetail(entry.target)
+                    null -> Unit
+                }
             }
             else -> killAndJump(key)
         }
     }
 
     /**
-     * 长按一项：只有「继续播放」有第二段语义——短按续播，长按看这条视频的详情页。
+     * 长按一项：只有「继续播放」有第二段语义——看这条视频的详情页（26.12.09 起）。
      *
      * <p>其余项返回 false，长按照旧走系统默认（松手仍算一次点击，与改动前完全一致）。
-     * 本地/缓存会话没有在线详情页（见 [ResumeDetailTarget.from]），同样返回 false，
-     * 于是长按自然回落成短按续播——这种会话不提示、也不跳别的页。
+     * 本地/缓存会话没有在线详情页（见 [ResumeDetailTarget.from]），直播也没有「视频详情」这一说
+     * （短按本来就回直播间），这两类同样返回 false，于是长按自然回落成短按——不提示、也不跳别的页。
      */
     private fun onMenuLongClick(key: String): Boolean {
         if (key != MenuConfig.RESUME) return false
         val target = PlaySessionStore.last()?.let { ResumeDetailTarget.from(it) } ?: return false
-        // 番剧要先拿 media_id（同步网络请求），不能占主线程
+        openResumeDetail(target)
+        return true
+    }
+
+    /** 进 PGC 详情页：番剧要先换 media_id（同步网络请求），不能占主线程。 */
+    private fun openResumeDetail(target: ResumeDetailTarget) {
         CenterThreadPool.run {
             val intent = ResumeDetailIntents.build(this, target)
             CenterThreadPool.runOnUiThread {
@@ -435,7 +455,6 @@ class MenuActivity : BaseActivity() {
                 finish()
             }
         }
-        return true
     }
 
     /** 图标行 / 纯文字：还是原来那两种 MaterialButton，文案改由 [initialLabel] 给。 */
@@ -764,8 +783,10 @@ class MenuActivity : BaseActivity() {
         MenuConfig.BANGUMI -> R.drawable.icon_menu_bangumi
         MenuConfig.MOVIE -> R.drawable.icon_menu_movie
         "live" -> R.drawable.icon_menu_live
-        // 「关注」暂借人像图标：菜单图标由 design/menu-icons/gen_icons.py 生成（不在仓库里），不在这里手写 vector
-        "login", "myspace", MenuConfig.FOLLOW -> R.drawable.icon_menu_person
+        "login", "myspace" -> R.drawable.icon_menu_person
+        // 26.12.13 前「关注」借的是上面那枚人像，菜单里「登录 / 我的 / 关注」三行轮廓一样；
+        // 现在单独一枚「人像 + 加号」（几何同样在 design/menu-icons/gen_icons.py）
+        MenuConfig.FOLLOW -> R.drawable.icon_menu_follow
         "dynamic" -> R.drawable.icon_menu_rss
         "message" -> R.drawable.icon_menu_message
         "local" -> R.drawable.icon_menu_folder

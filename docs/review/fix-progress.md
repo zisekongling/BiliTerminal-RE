@@ -29,7 +29,7 @@
   - **设置页文案**：摘要从「当前：已设置」改为「当前：N 张，每次启动换一张」，选图入口从单选改多选，加图成功提示「已加入 N 张背景图」。
   - **单测**：`BackgroundImageTest` 新增 7 例覆盖 `parseList` / `joinList` / `nextIndex`（含 0 张、负序号、大序号）/ `appendCapped`（超限淘汰、去重、空加入、上限为 0）/ `MAX_IMAGES == 10`；另把 `setBackgroundPath_persistsAndBumpsVersion` 改成用真实临时文件（新语义下老键只在文件真的存在时才迁移），并加断言「迁移只发生一次、不额外顶版本号」。
   - **L0**：已验——首轮 `:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD FAILED in 1m 11s**：**5,000 例 / 3 失败**，三条都在本轮引入、已修：① `DebugActivityExportTest` 报「`.activity.settings.BackgroundImagesActivity` 在 debug 包里缺 `exported=true` 或 `permission=android.permission.DUMP`」——新页面没登记进 `src/debug/AndroidManifest.xml`（该测试要求主清单里每个非导出页面在 debug 清单里都挂 DUMP），补上后绿；② `File.createTempFile("bg", …)` 前缀不足 3 字符抛 `IllegalArgumentException`，改 `"bgtmp"`；③ `appendCapped(…, max = 0)` 的用例断言写反——实现把 `max <= 0` 当「不设上限」（宁可多留也不误删用户的图），用例改为断言这一点。修完重跑 **BUILD SUCCESSFUL in 13s**（编译全 up-to-date，只重跑单测与打包）：**469 套件 / 5,000 例 / 0 失败 / 0 错误 / 0 跳过**，standard / coexist 共 8 个 debug APK 全部重新生成（结果 XML 与 APK 时间戳均为 16:46）。
-  - **未验证（L2，交人工）**：多选勾选手感、管理页删图、冷启动真的换图、张数多时的内存与启动耗时，见 `docs/review/l2-pending.md` §FB。
+  - **未验证（L2，交人工）**：多选勾选手感、管理页删图、冷启动真的换图、张数多时的内存与启动耗时，见 `docs/review/l2-pending.md` §FE。
 - **26.12.14 私信用户卡片可点进用户主页（用户要求，L0 已验）**：
   - **来路**：用户原话「私信第一页的那个用户卡片点击可以进用户主页」。
   - **改法**：`res/layout/fragment_private_user_card.xml` 给那张 `MaterialCardView` 加 `@+id/chat_user_card`；`activity/message/PrivateUserCardFragment.kt` 在 `onViewCreated` 里对 `uid > 0` 的会话把卡片设成可点（`isClickable` / `isFocusable` + `OnClickListener`），点了 `startActivity(Intent(…, UserInfoActivity::class.java).putExtra("mid", uid))`——与评论区点头像、短视频点作者进的是同一页。
@@ -37,7 +37,7 @@
   - **不动手势**：只在卡片上挂 `OnClickListener`，不接管触摸事件，ViewPager 的左右滑（回聊天页 / 进卡片页）一行未改；卡片的跑马灯用的是 `isSelected`，与卡片获得焦点互不干扰。
   - **单测**：无新增——Fragment 的点击要真实 `Context` + 启动 Activity，仓里没有 Robolectric。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 43s**：**469 套件 / 4,993 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 与 8 个 debug APK 均为 12/13 16:31 重跑产物）。比上一轮 #528 的 471/5,008 少 2 套件 15 例，是因为这一轮在 `main` 上跑、`feat/danmaku-tap-menu` 分支的 `DanmakuTapMenuPolicyTest` / `DanmakuBlockUserPolicyTest` 不在这个分支里，不是用例丢失。
-  - **未验证（L2，交人工）**：点卡片的落点与手感（是不是整张卡片都能点、误触率、水波纹是否被圆角裁掉），见 `docs/review/l2-pending.md` §FA。
+  - **未验证（L2，交人工）**：点卡片的落点与手感（是不是整张卡片都能点、误触率、水波纹是否被圆角裁掉），见 `docs/review/l2-pending.md` §FD。
 - **26.12.14 开屏文字不跟随自定义字体（控制台反馈 #528，L0 已验）**：
   - **来路**：控制台待处理反馈 #528（HUAWEI Simba-AL00，26.12.x）原话「开屏画面的字体跟自主选择的字体不一致」。
   - **根因**：全工程唯一不继承 `BaseActivity` 的页面就是开屏页（`activity/SplashActivity.kt` 里 `class SplashActivity : Activity()`，首屏刻意走最轻的 Activity），而自定义字体 / 圆角 / 描边 / 行距的套用挂在 `BaseActivity.onContentChanged()`（`activity/base/BaseActivity.kt:946-948` → `ui/appearance/AppearanceApplier.applyToContentView`）。开屏页没有这条链路，`res/layout/activity_splash.xml` 的 `splashText` 就一直是系统字体。
@@ -45,7 +45,48 @@
   - **代价**：未装自定义字体时 `FontStyle.typeface()` 返回 null、`AppearanceApplier` 入口立即短路，一次遍历都不做；装了字体则把「首次解析字体文件」从第一个 `BaseActivity` 页提前到开屏这一屏，总工作量不变（进程级缓存，只解析一次）。
   - **单测**：无新增——Activity 生命周期 + 真实 `Typeface`，仓里没有 Robolectric，这段没有可测的纯函数，靠 L0 编译 + L2 看画面。
   - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL**：**471 套件 / 5,008 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 时间戳 12/13 16:23，全部为本次重跑），standard / coexist 两套 debug APK 共 8 个全出。首轮曾红一条 `ConventionGuardTest > 没有被强推入库的忽略文件`：它用 `ProcessBuilder("git", …)` 起子进程，而本机 PATH 里没有 git（`git.exe` 在 `Q:\git\cmd`），`.start()` 直接抛 `IOException`——把 `Q:\git\cmd` 加进 PATH 后重跑即绿；`git ls-files -ci --exclude-standard` 本身输出为空、退出码 0，不是代码问题。
-  - **未验证（L2，交人工）**：① 装一个自定义字体后，开屏文字是否真的换成该字体、打字机逐字上屏时文字块不再上下跳；② 冷启动首帧有没有肉眼可见的变慢（尤其字体文件较大时）。三条验收步骤见 `docs/review/l2-pending.md` §EZ。
+  - **未验证（L2，交人工）**：① 装一个自定义字体后，开屏文字是否真的换成该字体、打字机逐字上屏时文字块不再上下跳；② 冷启动首帧有没有肉眼可见的变慢（尤其字体文件较大时）。三条验收步骤见 `docs/review/l2-pending.md` §FC。
+- **26.12.13 菜单「继续播放」按内容类型分流：番剧 / 电影 / 纪录片进详情页、直播回直播间（用户需求）**：
+  - **来路**：用户原话「继续播放按钮可以读取番剧，电影，纪录片，直播的内容并自动跳转到对应的详情页或播放页」。现状是这条入口只会起播器：`PlayerApi.buildResumeIntent` 对 PGC 直接按 `PlayerData(TYPE_BANGUMI)` 起播（拿到的是单集、不经过详情页），对直播一律 `return null`（根本不记会话），而用户要的是「按类型落到该去的地方」。拍板：短按按类型自动跳；直播看满 5 秒才记；投稿保持直接续播。
+  - **改法**：
+    - 资格判定抽成纯函数 `player/ResumeEligibility.kt`：`isMeaningful()` + 7 天有效期 + 5 秒门槛；直播用 `aid > 0`（aid 存 room_id）判有效，位置门槛来自播放页后台累计的「实际观看时长」。`PlayerApi.buildResumeIntent` 改用它，并保留直播 `return null`（直播改由新分流接管）。
+    - 新增 `player/ResumeEntry.kt`：`ResumeEntryResolver.resolve(context)` → `ResumeEntry.Play(Intent)` / `MediaDetail(ResumeDetailTarget)` / `LiveRoom(roomId)`；纯函数 `routeOf(session)`：LIVE → LIVE_ROOM（缺 room_id 为 null）、BANGUMI → MEDIA_DETAIL（取得到 `ResumeDetailTarget` 时，否则退回 PLAY）、其余 → PLAY。
+    - `MenuActivity` 的 `resumeIntent: Intent?` 换成 `resumeEntry: ResumeEntry?`，`buildMenu` / `hiddenCandidates` / 点击三处共用同一份结果；短按：Play 起播、MediaDetail 走既有的 `openResumeDetail`（网络 + UI 线程逻辑从长按里抽成方法，长按继续复用）、LiveRoom 走 `TerminalContext.getInstance().enterLiveDetailPage(this, roomId)`；三种都 `finish()` 收菜单。
+    - `PlayerActivity` 直播不再「完全不留会话」：新增 `liveWatchedMs`（只在 `progressChange` 播放分支按墙钟累计，单拍超过 `LIVE_WATCH_TICK_GAP_MS = 2000` 视为循环停过、只重新计时），`buildPlaySession` 的 `positionMs` 直播改用这个值；`savePlaySessionNow` 在直播时先累计、不足 5 秒不写，退出 / 切后台 / 销毁照旧落盘；`maybeSavePlaySession` 的周期落盘仍只针对点播（直播没有进度可丢）。
+  - **不改的地方**：`PlaySession` 编码（`PLAYSESSION1` 18 字段、append-only）、`PlaySessionStore`、`ResumeDetailTarget` / `ResumeDetailIntents`（长按进详情页那套）、`PlayerApi.jumpToPlayer` 与 `JumpToPlayerActivity` 的续播位置参数一行未动；PGC 短按进详情页后用 `progress_sec` 定位上次位置是详情页既有逻辑。直播不记「看不满 5 秒」的会话，所以不会看两眼就长期占着按钮。
+  - **单测**：新增 `player/ResumeEligibilityTest`（9 例：无会话 / 4999 与 5000 边界 / 位置归零 / 7 天整与 7 天零 1ms / `updatedAt=0` 旧会话 / 番剧与本地 / 直播三态含 room_id 为 0 / 未知类型）与 `player/ResumeEntryResolverTest`（6 例：投稿与本地 PLAY、番剧 MEDIA_DETAIL（含只有 epid）、番剧缺 id 退回 PLAY、直播 LIVE_ROOM、直播缺 room_id 为 null）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 1m 21s**，standard / coexist 两套 Debug APK 全出；普通版 **470 套件 / 5,007 例 / 0 失败 / 0 错误 / 0 跳过**，新用例已执行（`ResumeEligibilityTest` 9、`ResumeEntryResolverTest` 6）。
+  - **未验证（L2，交人工）**：直播「看满 5 秒」在真机上的落盘时机（切后台 / 被系统杀是否仍计入）、番剧 / 电影 / 纪录片点一下进详情页的观感与 `progress_sec` 是否真定位到上次那一集、直播回跳是否落在直播间页、圆屏 / 方屏上菜单项排版——见 `docs/review/l2-pending.md` §FA。
+
+- **26.12.13 主菜单「关注」改用自己的图标（用户要求重新设计）**：
+  - **来路**：用户原话「菜单「关注」栏的svg重新设计」。26.12.11 加「关注」入口时它暂借 `icon_menu_person`（`MenuActivity.iconFor` 里 `"login", "myspace", MenuConfig.FOLLOW` 共用一个分支），同一列里「登录 / 我的 / 关注」三行轮廓一模一样，看不出谁是谁。
+  - **改法**：按 `design/menu-icons/gen_icons.py` 那套语言（24 网格、2.2 圆头描边）新画一枚 `follow`＝**人像 + 右上加号**——人像整体左移缩一圈（头圆心 9/8.5、半径 3.5；肩弧 x 2.8–15.2、底 y 20.8），把右上让给加号（竖臂 y 6.3–11.7、横臂 x 16.3–21.7，中心与头圆心同高 y=9，三笔统一 2.2 描边）；`gen_android.py` 转出 `drawable/icon_menu_follow.xml`，`tools/appearance/gen_light_mode.py` 生成 `drawable-notnight/`（#3A3438）与 `drawable-notnight-v21/`（带 `?android:attr/colorForeground`）两份；`MenuActivity.iconFor` 把 `MenuConfig.FOLLOW` 单独拆出来指向新资源。
+  - **选型**：先做了三版候选（人像+加号 / 人像+勾 / 双人像）放在 `design/follow-icon/`，在 1:1（18dp）、2×、48–16px 阶梯与亮色底上逐一对照后取加号版——勾版在 18dp 偏小像个小钩，双人版两个头在 18dp 会挤在一起。
+  - **不改的地方**：「登录 / 我的」继续用人像；「我的」页面里「关注」那项用的 `icon_followings`（960 viewport 群组图标）没动，那是另一个入口；其它 20 枚菜单图标一个字节没变（重跑生成器与亮色脚本后已把无关改动全部回滚，`git status` 只剩 follow 三份新资源）。
+  - **单测**：无新增（纯矢量资源 + 一处图标映射，没有可断言的逻辑）；`./gradlew.bat :app:testStandardDebugUnitTest` 照跑一遍回归 → **BUILD SUCCESSFUL**，468 套件 / 4,992 例 / 0 失败。
+  - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 37s**，两个 flavor 的 Debug 包均出（`app-standard-*-debug.apk` 时间戳 16:11）；`standardDebug` 的 `R.txt` 里能看到 `int drawable icon_menu_follow 0x7f080147`，确认新资源真的并进包。
+  - **未验证（L2，交人工）**：18dp 实机上的辨识度、深浅主题下描边粗细、与相邻两行放一起是否还分得开——只能看画面，见 `docs/review/l2-pending.md` §EB5（ADB 无设备，未上模拟器）。
+
+- **26.12.13 短视频：捏合放大被视频自身黑边限制 + 长按 3 倍速时仍能滑动切视频（用户报告）**：
+  - **来路**：用户原话「修复短视频缩放时会被视频本身的黑边框住，且长按三倍速时依旧可以滑动切换视频的问题」。
+  - **根因一（黑边框）**：`ShortVideoPagerAdapter.applyScale`（`activity/video/ShortVideoPlayerActivity.kt`）把捏合倍数与位移写进 `TextureView.setTransform` 的矩阵。纹理矩阵只决定「这张纹理如何采样进本 View」，绘制结果被裁在「视频内接矩形」里——`adjustVideoSize` 早把这 View 按 `ShortVideoLayoutMath.fit` 缩成无黑边的内接尺寸，于是放大只是在内接矩形里放大，四周留黑一点没少，观感就是「被视频自己的黑边框住」。
+  - **根因二（长按能翻页）**：长按触发 `startSpeedBoost()` 只改了倍速与提示，没有任何事件层拦截；RecyclerView/ViewPager2 的上下拖照常被父级当成翻页手势吃掉，视频当场被切走。
+  - **改法**：①缩放/位移改走 View 级 `scaleX/scaleY` + `translationX/translationY`（由 `videoContainer` 整页裁剪，放大后能盖住留黑铺满屏幕），纹理矩阵只保留 `TextureFilterPolicy` 的 1.0001 采样偏置（关掉时写回单位矩阵）；平移夹取抽成纯函数 `ShortVideoLayoutMath.maxTranslate` / `clampTranslate`，可视区取整页 `itemView` 而不是内接矩形。②新增 `updateSwipeLock()` 统一出口：`itemView.parent?.requestDisallowInterceptTouchEvent(speedBoosted || isScaling || (panning && currentScale > minScale))`，长按开始/结束、捏合开始/结束、双指平移按下/移动/抬起各点都改调它——不能各处直接写 true/false：第二根手指按下时 `onScaleBegin` 与 `endSpeedBoost` 会在同一次事件里前后脚执行，后写的 false 会把捏合刚拿到的锁解开。
+  - **不改的地方**：`adjustVideoSize` 的内接尺寸不变；1 倍速下双指拖动仍不锁翻页（保持「没放大时双指也能上下滑切视频」的老手感）；1 倍速单指上下滑切视频照旧；`TextureFilterPolicy` 的采样偏置机制与设置开关不动。
+  - **单测**：`ShortVideoLayoutMathTest` 新增 5 例（`zoomAtOriginalScale_hasNoPanRoom`、`zoomBeyondArea_computesHalfOfOverflow`、`zoomStillSmallerThanArea_keepsCentered`、`clampTranslate_stopsAtAreaEdge`、`clampTranslate_neverThrowsForIllegalInputs`），套件 10 → 15 例。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` BUILD SUCCESSFUL（两个 flavor 的 Debug APK 都出包；普通版 / 共存版各 468 套件 / 4,992 例、0 失败）。首轮 `clampTranslate_stopsAtAreaEdge` 红过一次，是我自己的断言把方向算反（写成 `viewport/2 == max + scale*content/2`，应为 `0 == viewport/2 - scale*content/2 + max`），修断言后全绿；另有两轮 `compileXxxDebugKotlin` 的 `Not enough memory to run compilation` 属本机 kotlin daemon 堆不够（非代码问题），降 daemon 堆后通过。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EZ1–EZ4 的看画面 / 判手感项（放大是否真的盖住左右黑边、拖到边缘是否露底、缩回 1 倍是否回正中、长按 3 倍速时滑动是否不切视频、松手后是否恢复）；ADB 无设备，未上模拟器。
+
+- **26.12.13 小黑屋（封禁公示）页顶栏点击打不开菜单（用户报告 bug）**：
+  - **来路**：用户原话「修复点击小黑屋顶栏无法打开菜单的问题」。
+  - **根因**：`activity/user/BlackroomActivity.kt` 继承 `RefreshMainActivity`（基类 `onCreate` 里同步 `setContentView`），而「点顶栏开菜单」只有 `BaseActivity.asyncInflate` 的回调里自动装（`activity/base/BaseActivity.kt:1024`）；`InstanceActivity` 刻意不在 `onCreate` 自动绑（架构图 §8.5 第 1 条）。本页 `onCreate` 漏调 `setMenuClick()`，`R.id.top` 整条没有点击监听。其它一级页（热门 / 热搜 / 动态 / 关注 / 推荐 / 时间线 / 排行榜 / 直播 / 短链 / 稍后再看）都显式调了，全仓仅此一处。
+  - **改法**：`BlackroomActivity.onCreate` 在 `setPageName` 之后补 `setMenuClick()`（与同类页同一位置），并留注释说明基类不会替同步 `setContentView` 的页面装顶栏监听。
+  - **不改的地方**：基类 `RefreshMainActivity` / `InstanceActivity` 一行未动——稍后再看是双角色页（有 `from` 才开菜单，否则点顶栏返回，`WatchLaterActivity.kt:65`），把 `setMenuClick()` 塞进基类会改掉它的返回语义。
+  - **单测**：无新增（顶栏监听是 Android 运行时行为，仓里没有 Robolectric）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL（128 tasks），普通版 468 套件 / 4,987 例、0 失败。
+  - **L1（设备可观测，已通过）**：API 19 模拟器（480×800）装 standard Debug 包，`am start` 直接进 `BlackroomActivity`，点顶栏 `R.id.top` 后 `dumpsys activity activities` 的 `mResumedActivity` 变为 `MenuActivity`；`KEYCODE_BACK` 退回小黑屋后再点顶栏，`mResumedActivity` 再次变为 `MenuActivity`。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §ET10 的观感部分（点顶栏后图标变成朝下箭头、菜单渲染）；点击行为本身已由上面的 L1 覆盖。
+
 - **26.12.13 更新页「保存到下载文件夹」**：更新页按钮区多一行「保存到下载文件夹」，点＝下完只保存到系统 Download（`util/ApkDownloadStore.kt` 的 MediaStore 路径，10 以下先申请写权限）并停在页面上、主按钮变「立即安装」；长按＝应用内文件选择器选目录（新增 `ApkDownloadStore.saveToDirectory` 直接写，目录写不进去先拉起授权页，回来再点一次即可）。长按选了别的目录时本次下载跳过「顺手另存一份到 Download」（`UpdateManager.downloadApk(saveToDownloads = targetDir == null)`），免得 Download 里两份；强制更新不显示该按钮。改 `activity/settings/UpdateActivity.kt`、`res/layout/activity_update.xml`、`values/strings.xml`（6 条新文案），`docs/FEATURES.md` §14.15 已同步。L0：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL，普通版 468 套件 / 4,447 例全绿（共存版同源码只编包）。未验证（L2，交人工）：300×300 / 380×380 手表上的三按钮排版与点按、长按手感，授权页往返后回来再点一次的保存，以及保存后在文件管理器里看到那个包的完整性（ADB 无设备）。
 - **26.12.12 短视频和缓存行回收**：新版短视频按分钟刷新时钟，脱离窗口撤掉本地定时任务，回收时清理动态面板和监听。缓存视频行回收时释放本地封面。未验证：短视频反复翻页后的时钟、面板和进度弧拖动，缓存页快速滚动后的封面与占位图（ADB 无设备）。
 - **26.12.12 启动与缓存列表**：显示设置迁移优先读单键，多 P 时长按视频回填，缓存视频行勾选和时长更新跳过封面请求。未验证：手表冷启动耗时、缓存页多选时封面稳定性、时长回填与重进后的显示（ADB 无设备）。
