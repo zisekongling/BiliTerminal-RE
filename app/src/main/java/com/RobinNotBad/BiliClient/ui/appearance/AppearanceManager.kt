@@ -207,6 +207,16 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /**
+     * 写入整份背景图列表（多张轮换，26.12.14）。写完作废解码缓存。
+     * 空列表等于「没有背景图」，与 [clearBackgroundPath] 等价。
+     */
+    fun setBackgroundList(paths: List<String>) {
+        SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_LIST, BackgroundImage.joinList(paths))
+        BackgroundImage.invalidateCache()
+        bumpVersion()
+    }
+
     /** 清除自定义背景图，回到纯色 / 弥散光晕背景。 */
     fun clearBackgroundPath() {
         SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_PATH, "")

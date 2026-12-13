@@ -18,6 +18,18 @@
 
 ## 1. 当前版本状态
 
+- **26.12.14 背景图支持多张轮换（用户要求，L0 已验）**：
+  - **来路**：用户原话「2，可以让用户选很多张图」。口径由用户逐条拍板：**冷启动换一张 / 选图页多选 / 上限 10 张 / 旧图自动并入 / 管理页做缩略图网格**。
+  - **数据层**：单张路径 → 路径列表（新键 `appearance_background_list`，换行分隔）+ 轮换序号（`appearance_background_seq`）。落盘目录从 `filesDir/appearance/background.img` 改为 `filesDir/appearance/bg/bg_<nanoTime>.img`——文件名用 nanoTime，同一次多选里连着加两张不会撞名。
+  - **轮换**：`BackgroundImage.currentPath()` 先按 `nextIndex(seq, size)` 取模算出本次下标，再把序号 +1 落盘，于是**每次冷启动换下一张**；同一次使用期间序号只在首次询问时前进，页面之间不跳图。解码缓存仍是**一份**（键为「路径+大小+修改时间」），张数变多不涨内存。
+  - **上限**：`appendCapped` 纯函数，超过 10 张时淘汰**最早加入**的那张（列表头部），被淘汰的文件同时删掉，不留垃圾。
+  - **迁移**：第一次读列表时若列表为空，把旧键 `appearance_background_path` 的那张并进列表（升级后背景不变）；`clear()` 会把旧键一并清掉，否则下次又会迁回来。文件被外部删掉（清存储）时 `paths()` 顺手剔掉死路径。
+  - **选图**：`ImagePickerActivity` 新增**多选模式**（`intentMulti`）：点击=勾选（缩略图上叠一层半透明主题色，手表格子里画边框看不清），底部「完成（N）」一次回 `EXTRA_RESULT_URIS`；系统选择器那条路也支持 clipData 多图。**单选契约一行未改**——反馈 / 发动态 / 写回复 / 换头像四处仍走 `intent`。
+  - **管理页**：新增 `activity/settings/BackgroundImagesActivity`（清单里 `exported=false` + `screenOrientation=locked`）：三列缩略图，点一张删一张（`TerminalDialog.confirm` 确认），底部「添加图片」继续加，删空了显示空态。设置页「背景与字体」多一行「管理已选背景图」入口，回来会 `rebuild + recreate` 刷新张数摘要与窗口背景。
+  - **设置页文案**：摘要从「当前：已设置」改为「当前：N 张，每次启动换一张」，选图入口从单选改多选，加图成功提示「已加入 N 张背景图」。
+  - **单测**：`BackgroundImageTest` 新增 7 例覆盖 `parseList` / `joinList` / `nextIndex`（含 0 张、负序号、大序号）/ `appendCapped`（超限淘汰、去重、空加入、上限为 0）/ `MAX_IMAGES == 10`；另把 `setBackgroundPath_persistsAndBumpsVersion` 改成用真实临时文件（新语义下老键只在文件真的存在时才迁移），并加断言「迁移只发生一次、不额外顶版本号」。
+  - **L0**：已验——首轮 `:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD FAILED in 1m 11s**：**5,000 例 / 3 失败**，三条都在本轮引入、已修：① `DebugActivityExportTest` 报「`.activity.settings.BackgroundImagesActivity` 在 debug 包里缺 `exported=true` 或 `permission=android.permission.DUMP`」——新页面没登记进 `src/debug/AndroidManifest.xml`（该测试要求主清单里每个非导出页面在 debug 清单里都挂 DUMP），补上后绿；② `File.createTempFile("bg", …)` 前缀不足 3 字符抛 `IllegalArgumentException`，改 `"bgtmp"`；③ `appendCapped(…, max = 0)` 的用例断言写反——实现把 `max <= 0` 当「不设上限」（宁可多留也不误删用户的图），用例改为断言这一点。修完重跑 **BUILD SUCCESSFUL in 13s**（编译全 up-to-date，只重跑单测与打包）：**469 套件 / 5,000 例 / 0 失败 / 0 错误 / 0 跳过**，standard / coexist 共 8 个 debug APK 全部重新生成（结果 XML 与 APK 时间戳均为 16:46）。
+  - **未验证（L2，交人工）**：多选勾选手感、管理页删图、冷启动真的换图、张数多时的内存与启动耗时，见 `docs/review/l2-pending.md` §FB。
 - **26.12.14 私信用户卡片可点进用户主页（用户要求，L0 已验）**：
   - **来路**：用户原话「私信第一页的那个用户卡片点击可以进用户主页」。
   - **改法**：`res/layout/fragment_private_user_card.xml` 给那张 `MaterialCardView` 加 `@+id/chat_user_card`；`activity/message/PrivateUserCardFragment.kt` 在 `onViewCreated` 里对 `uid > 0` 的会话把卡片设成可点（`isClickable` / `isFocusable` + `OnClickListener`），点了 `startActivity(Intent(…, UserInfoActivity::class.java).putExtra("mid", uid))`——与评论区点头像、短视频点作者进的是同一页。

@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.File
 
 /**
  * [BackgroundImage] 的纯 JVM 单测。
@@ -262,13 +263,25 @@ class BackgroundImageTest {
 
     @Test
     fun setBackgroundPath_persistsAndBumpsVersion() {
-        AppearanceManager.setBackgroundPath(backgroundPath)
-        assertEquals(backgroundPath, BackgroundImage.currentPath())
-        assertEquals(backgroundPath, AppearanceManager.snapshot().backgroundPath)
-        assertEquals(
-            "外观写入必须递增版本号，否则其它页面 onResume 不会重建",
-            AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version()
-        )
+        // 26.12.14 起 currentPath() 走列表：老键只在「文件真的存在」时被迁移进来（见 migrateLegacy），
+        // 所以这里造一个真实临时文件，而不是用那条假路径。
+        // createTempFile 要求前缀至少 3 个字符，所以别写 "bg"
+        val real = File.createTempFile("bgtmp", ".img").apply { writeBytes(ByteArray(16) { 7 }) }
+        try {
+            AppearanceManager.setBackgroundPath(real.absolutePath)
+            assertEquals(real.absolutePath, BackgroundImage.currentPath())
+            assertEquals(real.absolutePath, AppearanceManager.snapshot().backgroundPath)
+            assertEquals(
+                "外观写入必须递增版本号，否则其它页面 onResume 不会重建",
+                AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version()
+            )
+            // 迁移是「一次性」的：旧键已被静默清掉，再读不会重复迁移、也不会把版本号再顶上去
+            assertEquals("", SharedPreferencesUtil.getString(BackgroundImage.KEY_PATH, ""))
+            assertEquals(real.absolutePath, BackgroundImage.currentPath())
+            assertEquals(AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version())
+        } finally {
+            real.delete()
+        }
     }
 
     @Test
@@ -330,5 +343,65 @@ class BackgroundImageTest {
     @Test
     fun scrimPercents_areTheSettingsPageSteps() {
         assertEquals(listOf(0, 25, 50, 75), BackgroundImage.SCRIM_PERCENTS.toList())
+    }
+
+    // ==================== 多张轮换（26.12.14） ====================
+
+    @Test
+    fun parseList_splitsTrimsAndDropsBlank() {
+        val raw = "/a/1.img\n  /b/2.img  \n\n/c/3.img\n"
+        assertEquals(listOf("/a/1.img", "/b/2.img", "/c/3.img"), BackgroundImage.parseList(raw))
+        assertTrue(BackgroundImage.parseList(null).isEmpty())
+        assertTrue(BackgroundImage.parseList("").isEmpty())
+    }
+
+    @Test
+    fun joinList_roundTripsThroughParseList() {
+        val list = listOf("/a/1.img", "/b/2.img")
+        assertEquals(list, BackgroundImage.parseList(BackgroundImage.joinList(list)))
+        // 空项在写的时候就丢掉，不留给下次读再去重
+        assertEquals("/a/1.img", BackgroundImage.joinList(listOf("/a/1.img", "")))
+    }
+
+    @Test
+    fun nextIndex_cyclesAndHandlesEdgeCases() {
+        // 3 张图：序号 0..5 依次落到 0,1,2,0,1,2
+        assertEquals(listOf(0, 1, 2, 0, 1, 2), (0L until 6L).map { BackgroundImage.nextIndex(it, 3) })
+        // 一张都没有：永远 0，不越界
+        assertEquals(0, BackgroundImage.nextIndex(7L, 0))
+        // 负序号也落到合法区间（防御脏数据）
+        assertEquals(2, BackgroundImage.nextIndex(-1L, 3))
+        // 序号远大于张数
+        assertEquals(1, BackgroundImage.nextIndex(100L, 3))
+    }
+
+    @Test
+    fun appendCapped_evictsOldestWhenOverLimit() {
+        val (kept, evicted) = BackgroundImage.appendCapped(listOf("a", "b", "c"), "d", 3)
+        assertEquals(listOf("b", "c", "d"), kept)
+        assertEquals(listOf("a"), evicted)
+    }
+
+    @Test
+    fun appendCapped_keepsOrderAndIgnoresDuplicates() {
+        val (kept, evicted) = BackgroundImage.appendCapped(listOf("a", "b"), "c", 10)
+        assertEquals(listOf("a", "b", "c"), kept)
+        assertTrue(evicted.isEmpty())
+        // 同一张再加一次不会变成两条
+        assertEquals(listOf("a", "b") to emptyList<String>(), BackgroundImage.appendCapped(listOf("a", "b"), "a", 10))
+    }
+
+    @Test
+    fun appendCapped_emptyAddedOrZeroLimitDoesNotCrash() {
+        assertEquals(listOf("a") to emptyList<String>(), BackgroundImage.appendCapped(listOf("a"), "", 10))
+        // max <= 0 视为「不设上限」：宁可多留一张，也不要把用户选的图全删了
+        val (kept, evicted) = BackgroundImage.appendCapped(listOf("a", "b"), "c", 0)
+        assertEquals(listOf("a", "b", "c"), kept)
+        assertTrue(evicted.isEmpty())
+    }
+
+    @Test
+    fun maxImages_isTen() {
+        assertEquals(10, BackgroundImage.MAX_IMAGES)
     }
 }

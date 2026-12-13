@@ -86,11 +86,26 @@
 
     </LinearLayout>
 
+    <!-- 多选模式的「完成」按钮：只在 EXTRA_MULTI 时显示（26.12.14，背景图一次选多张用）。
+         GONE 时高度为 0，下面的网格仍然紧贴 action_bar，单选模式观感不变。 -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_done"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_below="@id/action_bar"
+        android:layout_marginHorizontal="6dp"
+        android:minHeight="@dimen/touch_min"
+        android:text="@string/text_image_picker_done_empty"
+        android:textAllCaps="false"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
         android:id="@+id/recyclerView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_below="@id/action_bar"
+        android:layout_below="@id/btn_done"
         android:clipToPadding="false"
         android:paddingHorizontal="4dp"
         android:paddingBottom="12dp" />

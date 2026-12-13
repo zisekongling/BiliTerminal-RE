@@ -22,6 +22,8 @@ import java.io.File
  * 设计取舍：
  *
  * - **只存一份**：选中的图在 [install] 里拷进 `filesDir/appearance/background.img`，不留 URI。
+ * - **存副本、可多张**（26.12.14）：选中的图在 [install] 里拷进 `filesDir/appearance/bg/bg_<序号>.img`，
+ *   不留 URI；最多 [MAX_IMAGES] 张，超出淘汰最早加入的那张，每次冷启动换一张（见 [currentPath]）。
  *   本类**不申请存储权限**：读图权限由内置选图页（`activity/ImagePickerActivity.kt`）按需申请，
  *   拷完就不再需要原 URI。不用 cacheDir 是因为「设置 → 存储空间」页允许清临时文件，
  *   把用户精挑的图放那儿会被一键清掉。
@@ -39,6 +41,12 @@ object BackgroundImage {
 
     /** 背景图绝对路径。空串 = 未设置。键名统一收在 [SettingsKeys]，这里只做别名。 */
     const val KEY_PATH = SettingsKeys.UI_BACKGROUND_PATH
+
+    /** 多张列表（换行分隔的绝对路径），见 [paths]。空串 = 未设置。 */
+    const val KEY_LIST = SettingsKeys.UI_BACKGROUND_LIST
+
+    /** 轮换序号：每次冷启动自增，取模决定本次用第几张，见 [sessionSlot]。 */
+    const val KEY_SEQ = SettingsKeys.UI_BACKGROUND_SEQ
 
     /** 单张图上限 16MB。手表端再大就没意义了，也避免拷大文件把内部存储塞满。 */
     const val MAX_BYTES = 16L * 1024 * 1024
@@ -67,6 +75,12 @@ object BackgroundImage {
 
     private const val DIR_NAME = "appearance"
     private const val FILE_NAME = "background.img"
+
+    /** 最多保留几张（26.12.14 用户定 10 张）。超出后淘汰最早加入的那张。 */
+    const val MAX_IMAGES = 10
+
+    /** 多张背景图的子目录（相对 `filesDir/appearance/`）。 */
+    private const val LIST_DIR_NAME = "bg"
     private const val TEMP_SUFFIX = ".tmp"
     private const val COPY_BUFFER = 64 * 1024
 
@@ -76,16 +90,110 @@ object BackgroundImage {
     @Volatile
     private var cachedBitmap: Bitmap? = null
 
+    /** 本进程选中的下标；-1 = 还没决定（见 [sessionSlot]）。 */
+    @Volatile
+    private var sessionSlotIndex = -1
+
     /** 当前是否设置了可用的背景图（只看文件在不在、非空；不校验图片能否解码，避免每次进页面都解码）。 */
-    fun isEnabled(): Boolean {
-        val path = currentPath()
-        if (path.isEmpty()) return false
-        val file = File(path)
-        return file.isFile && file.length() > 0L
+    fun isEnabled(): Boolean = paths().isNotEmpty()
+
+    /**
+     * 本次进程该用哪张（每次冷启动前进一格）；一张都没有时返回空串。
+     *
+     * 只决定「哪张」，解码仍只有一份缓存（见 [loadBitmap]），所以张数变多不会涨内存。
+     */
+    fun currentPath(): String {
+        val list = paths()
+        if (list.isEmpty()) return ""
+        return list[sessionSlot(list.size)]
     }
 
-    /** 已设置的绝对路径；未设置返回空串。 */
-    fun currentPath(): String = SharedPreferencesUtil.getString(KEY_PATH, "")
+    /**
+     * 已选背景图列表（顺序 = 加入顺序）。
+     *
+     * 文件被外部删掉（清存储、卸载残留）时顺手把死路径剔掉；老版本的单张图在第一次读时自动并入。
+     */
+    fun paths(): List<String> {
+        val stored = parseList(SharedPreferencesUtil.getString(KEY_LIST, ""))
+        if (stored.isEmpty()) return migrateLegacy()
+        val alive = stored.filter { File(it).let { f -> f.isFile && f.length() > 0L } }
+        if (alive.size != stored.size) writeListSilently(alive)
+        return alive
+    }
+
+    /** 本进程选中的下标。第一次问的时候把偏好里的序号 +1 并落盘，于是每次冷启动都会换一张。 */
+    private fun sessionSlot(size: Int): Int {
+        val cached = sessionSlotIndex
+        if (cached in 0 until size) return cached
+        val seq = SharedPreferencesUtil.getLong(KEY_SEQ, 0L)
+        val index = nextIndex(seq, size)
+        SharedPreferencesUtil.putLongSync(KEY_SEQ, seq + 1)
+        sessionSlotIndex = index
+        return index
+    }
+
+    /**
+     * 老版本只存了一张（[KEY_PATH]）：第一次读列表时把它并进来，升级后背景不变。
+     *
+     * 两个关键点：
+     * 1. 文件必须真的在——否则迁进来的是一条死路径；
+     * 2. 迁完**静默清掉旧键**，否则「列表为空 → 又读到旧键 → 又迁移」会来回循环。
+     * 这里用 [writeListSilently] 而不是 [writeList]：迁移发生在读路径里，
+     * 不该顺手把外观版本号往上顶（那会让其它页面的 onResume 白重建一次）。
+     */
+    private fun migrateLegacy(): List<String> {
+        val legacy = SharedPreferencesUtil.getString(KEY_PATH, "")
+        if (legacy.isEmpty()) return emptyList()
+        val file = File(legacy)
+        if (!file.isFile || file.length() <= 0L) {
+            SharedPreferencesUtil.putStringSync(KEY_PATH, "")
+            return emptyList()
+        }
+        writeListSilently(listOf(legacy))
+        SharedPreferencesUtil.putStringSync(KEY_PATH, "")
+        return listOf(legacy)
+    }
+
+    /** 业务写入（加图 / 删图 / 清空）：要 bump 外观版本，让其它页面重建。 */
+    private fun writeList(list: List<String>) {
+        AppearanceManager.setBackgroundList(list)
+        invalidateCache()
+    }
+
+    /** 读路径上的内部整理（迁移、剔死路径）：只改偏好，不动版本号。 */
+    private fun writeListSilently(list: List<String>) {
+        SharedPreferencesUtil.putStringSync(KEY_LIST, joinList(list))
+        invalidateCache()
+    }
+
+    // ==================== 纯逻辑（JVM 单测覆盖） ====================
+
+    /** 偏好里的列表文本 → 路径列表：按行切、去空白、丢空项。 */
+    fun parseList(raw: String?): List<String> =
+        raw.orEmpty().split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** 路径列表 → 偏好里的文本。 */
+    fun joinList(paths: List<String>): String = paths.filter { it.isNotEmpty() }.joinToString("\n")
+
+    /** 轮换下标：序号自增取模。`size <= 0` 返回 0，负序号也能落到合法区间。 */
+    fun nextIndex(seq: Long, size: Int): Int {
+        if (size <= 0) return 0
+        val mod = (seq % size).toInt()
+        return if (mod < 0) mod + size else mod
+    }
+
+    /**
+     * 追加一张并裁到上限：返回 `[保留的列表, 被淘汰掉的路径]`。
+     *
+     * 淘汰的是**最早加入**的那张（列表头部），与「加入顺序即轮换顺序」一致。
+     */
+    fun appendCapped(current: List<String>, added: String, max: Int): Pair<List<String>, List<String>> {
+        if (added.isEmpty()) return current to emptyList()
+        val merged = (current + added).distinct()
+        if (max <= 0 || merged.size <= max) return merged to emptyList()
+        val overflow = merged.size - max
+        return merged.drop(overflow) to merged.take(overflow)
+    }
 
     /** 当前适配方式（[FIT_COVER] / [FIT_CONTAIN]），非法值回落填满。 */
     fun currentFit(): String = normalizeFit(SharedPreferencesUtil.getString(KEY_FIT, DEFAULT_FIT))
@@ -98,6 +206,9 @@ object BackgroundImage {
     /** 落盘位置：`filesDir/appearance/background.img`。 */
     fun imageFile(context: Context): File = File(File(context.filesDir, DIR_NAME), FILE_NAME)
 
+    /** 多张背景图的目录：`filesDir/appearance/bg/`。 */
+    fun listDir(context: Context): File = File(File(context.filesDir, DIR_NAME), LIST_DIR_NAME)
+
     /**
      * 把用户选中的图拷进私有目录并设为当前背景。
      *
@@ -105,11 +216,12 @@ object BackgroundImage {
      * 与 [FontStyle.install] 一样是同步阻塞方法，调用方应放到后台线程。
      */
     fun install(context: Context, uri: Uri): String? {
-        val target = imageFile(context)
-        val dir = target.parentFile ?: return UiText.of("无法创建背景图目录")
+        val dir = listDir(context)
         if (!dir.isDirectory && !dir.mkdirs()) return UiText.of("无法创建背景图目录")
 
-        val temp = File(dir, FILE_NAME + TEMP_SUFFIX)
+        // 文件名用 nanoTime：同一次多选里连着加两张也不会撞名
+        val target = File(dir, "bg_" + System.nanoTime() + ".img")
+        val temp = File(dir, target.name + TEMP_SUFFIX)
         temp.delete()
 
         var copied = 0L
@@ -165,18 +277,38 @@ object BackgroundImage {
             return UiText.of("保存背景图失败")
         }
 
-        AppearanceManager.setBackgroundPath(target.absolutePath)
-        invalidateCache()
+        // 追加进列表；超上限时淘汰最早那张，文件也删掉，别留垃圾
+        val (kept, evicted) = appendCapped(paths(), target.absolutePath, MAX_IMAGES)
+        writeList(kept)
+        evicted.forEach { File(it).delete() }
         return null
     }
 
     /** 清除背景图：删文件 + 清偏好 + 丢解码缓存（由调用方负责重建界面）。 */
     fun clear(context: Context) {
-        val file = imageFile(context)
-        file.delete()
-        File(file.parentFile, FILE_NAME + TEMP_SUFFIX).delete()
-        invalidateCache()
+        listDir(context).listFiles()?.forEach { it.delete() }
+        val legacy = imageFile(context)
+        legacy.delete()
+        File(legacy.parentFile, FILE_NAME + TEMP_SUFFIX).delete()
+        writeList(emptyList())
+        // 老键一并清掉，否则下次读列表又会把它迁回来
         AppearanceManager.clearBackgroundPath()
+    }
+
+    /** 一次加入多张：返回 null 表示全部成功，否则是第一条失败原因（成功的那些已保留）。 */
+    fun installMany(context: Context, uris: List<Uri>): String? {
+        var firstError: String? = null
+        for (uri in uris) {
+            val error = install(context, uri)
+            if (error != null && firstError == null) firstError = error
+        }
+        return firstError
+    }
+
+    /** 删掉其中一张（文件 + 列表项）。 */
+    fun remove(context: Context, path: String) {
+        File(path).delete()
+        writeList(paths().filter { it != path })
     }
 
     /** 丢弃解码好的位图引用（不 recycle：窗口背景可能还拿着它画）。 */
