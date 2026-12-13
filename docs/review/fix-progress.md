@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 主菜单「关注」改用自己的图标（用户要求重新设计）**：
+  - **来路**：用户原话「菜单「关注」栏的svg重新设计」。26.12.11 加「关注」入口时它暂借 `icon_menu_person`（`MenuActivity.iconFor` 里 `"login", "myspace", MenuConfig.FOLLOW` 共用一个分支），同一列里「登录 / 我的 / 关注」三行轮廓一模一样，看不出谁是谁。
+  - **改法**：按 `design/menu-icons/gen_icons.py` 那套语言（24 网格、2.2 圆头描边）新画一枚 `follow`＝**人像 + 右上加号**——人像整体左移缩一圈（头圆心 9/8.5、半径 3.5；肩弧 x 2.8–15.2、底 y 20.8），把右上让给加号（竖臂 y 6.3–11.7、横臂 x 16.3–21.7，中心与头圆心同高 y=9，三笔统一 2.2 描边）；`gen_android.py` 转出 `drawable/icon_menu_follow.xml`，`tools/appearance/gen_light_mode.py` 生成 `drawable-notnight/`（#3A3438）与 `drawable-notnight-v21/`（带 `?android:attr/colorForeground`）两份；`MenuActivity.iconFor` 把 `MenuConfig.FOLLOW` 单独拆出来指向新资源。
+  - **选型**：先做了三版候选（人像+加号 / 人像+勾 / 双人像）放在 `design/follow-icon/`，在 1:1（18dp）、2×、48–16px 阶梯与亮色底上逐一对照后取加号版——勾版在 18dp 偏小像个小钩，双人版两个头在 18dp 会挤在一起。
+  - **不改的地方**：「登录 / 我的」继续用人像；「我的」页面里「关注」那项用的 `icon_followings`（960 viewport 群组图标）没动，那是另一个入口；其它 20 枚菜单图标一个字节没变（重跑生成器与亮色脚本后已把无关改动全部回滚，`git status` 只剩 follow 三份新资源）。
+  - **单测**：无新增（纯矢量资源 + 一处图标映射，没有可断言的逻辑）；`./gradlew.bat :app:testStandardDebugUnitTest` 照跑一遍回归 → **BUILD SUCCESSFUL**，468 套件 / 4,992 例 / 0 失败。
+  - **L0**：`./gradlew.bat :app:assembleDebug` → **BUILD SUCCESSFUL in 1m 37s**，两个 flavor 的 Debug 包均出（`app-standard-*-debug.apk` 时间戳 16:11）；`standardDebug` 的 `R.txt` 里能看到 `int drawable icon_menu_follow 0x7f080147`，确认新资源真的并进包。
+  - **未验证（L2，交人工）**：18dp 实机上的辨识度、深浅主题下描边粗细、与相邻两行放一起是否还分得开——只能看画面，见 `docs/review/l2-pending.md` §EB5（ADB 无设备，未上模拟器）。
+
 - **26.12.13 短视频：捏合放大被视频自身黑边限制 + 长按 3 倍速时仍能滑动切视频（用户报告）**：
   - **来路**：用户原话「修复短视频缩放时会被视频本身的黑边框住，且长按三倍速时依旧可以滑动切换视频的问题」。
   - **根因一（黑边框）**：`ShortVideoPagerAdapter.applyScale`（`activity/video/ShortVideoPlayerActivity.kt`）把捏合倍数与位移写进 `TextureView.setTransform` 的矩阵。纹理矩阵只决定「这张纹理如何采样进本 View」，绘制结果被裁在「视频内接矩形」里——`adjustVideoSize` 早把这 View 按 `ShortVideoLayoutMath.fit` 缩成无黑边的内接尺寸，于是放大只是在内接矩形里放大，四周留黑一点没少，观感就是「被视频自己的黑边框住」。

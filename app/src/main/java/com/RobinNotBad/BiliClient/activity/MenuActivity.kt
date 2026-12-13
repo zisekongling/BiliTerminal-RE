@@ -764,8 +764,10 @@ class MenuActivity : BaseActivity() {
         MenuConfig.BANGUMI -> R.drawable.icon_menu_bangumi
         MenuConfig.MOVIE -> R.drawable.icon_menu_movie
         "live" -> R.drawable.icon_menu_live
-        // 「关注」暂借人像图标：菜单图标由 design/menu-icons/gen_icons.py 生成（不在仓库里），不在这里手写 vector
-        "login", "myspace", MenuConfig.FOLLOW -> R.drawable.icon_menu_person
+        "login", "myspace" -> R.drawable.icon_menu_person
+        // 26.12.13 前「关注」借的是上面那枚人像，菜单里「登录 / 我的 / 关注」三行轮廓一样；
+        // 现在单独一枚「人像 + 加号」（几何同样在 design/menu-icons/gen_icons.py）
+        MenuConfig.FOLLOW -> R.drawable.icon_menu_follow
         "dynamic" -> R.drawable.icon_menu_rss
         "message" -> R.drawable.icon_menu_message
         "local" -> R.drawable.icon_menu_folder
