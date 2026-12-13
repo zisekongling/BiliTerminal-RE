@@ -122,4 +122,53 @@ class ShortVideoLayoutMathTest {
         assertNull(ShortVideoLayoutMath.fitRound(16f / 9f, 0, area, area))
         assertNull(ShortVideoLayoutMath.fitRound(16f / 9f, area, 0, area))
     }
+
+    // 缩放 / 平移的上限：可视区是整页，不是视频内接矩形。
+    // 钉住「放大后被视频自己的黑边框住」这个缺陷：可拖动余量必须按整页算，
+    // 否则 16:9 视频放大后仍被锁在 466x262 里面。
+
+    @Test
+    fun zoomAtOriginalScale_hasNoPanRoom() {
+        // 1 倍时画面就是内接矩形：横竖都不该能动，否则会把留黑拖得不均匀
+        assertEquals(0f, ShortVideoLayoutMath.maxTranslate(1f, 466f, 466f), 0.001f)
+        assertEquals(0f, ShortVideoLayoutMath.maxTranslate(1f, 262f, 466f), 0.001f)
+    }
+
+    @Test
+    fun zoomBeyondArea_computesHalfOfOverflow() {
+        // 9:16 视频（宽 262）放大 2 倍后宽 524，比整页 466 多 58，左右各 29 的可拖余量
+        assertEquals(29f, ShortVideoLayoutMath.maxTranslate(2f, 262f, 466f), 0.001f)
+        // 满宽 / 满高的画面放大后同样会溢出：16:9 视频的宽 466 放大 2 倍后多出 466，
+        // 左右各 233——这正是「放大后要能盖住留黑」的余量
+        assertEquals(233f, ShortVideoLayoutMath.maxTranslate(2f, 466f, 466f), 0.001f)
+    }
+
+    @Test
+    fun zoomStillSmallerThanArea_keepsCentered() {
+        // 放大到 1.5 倍还没盖满整页（262 * 1.5 = 393 < 466）：不许平移
+        assertEquals(0f, ShortVideoLayoutMath.maxTranslate(1.5f, 262f, 466f), 0.001f)
+    }
+
+    @Test
+    fun clampTranslate_stopsAtAreaEdge() {
+        val scale = 2f
+        val content = 262f
+        val viewport = 466f
+        val max = ShortVideoLayoutMath.maxTranslate(scale, content, viewport)
+
+        assertEquals(max, ShortVideoLayoutMath.clampTranslate(10_000f, scale, content, viewport), 0.001f)
+        assertEquals(-max, ShortVideoLayoutMath.clampTranslate(-10_000f, scale, content, viewport), 0.001f)
+        // 中间值原样保留
+        assertEquals(7f, ShortVideoLayoutMath.clampTranslate(7f, scale, content, viewport), 0.001f)
+        // 拖到上限（正方向）时画面左边缘正好贴住可视区左边缘：center - 半宽 + 位移 = 0
+        assertEquals(0f, viewport / 2f - scale * content / 2f + max, 0.001f)
+    }
+
+    @Test
+    fun clampTranslate_neverThrowsForIllegalInputs() {
+        // 区域没量出来 / 缩到 1 以下：一律归零，不能出现 min > max 的区间
+        assertEquals(0f, ShortVideoLayoutMath.clampTranslate(50f, 2f, 262f, 0f), 0.001f)
+        assertEquals(0f, ShortVideoLayoutMath.clampTranslate(50f, 2f, 0f, 466f), 0.001f)
+        assertEquals(0f, ShortVideoLayoutMath.clampTranslate(50f, 0.5f, 262f, 466f), 0.001f)
+    }
 }

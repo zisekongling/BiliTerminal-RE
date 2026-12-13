@@ -68,4 +68,29 @@ object ShortVideoLayoutMath {
         }
         return intArrayOf(width, height).takeIf { it[0] > 0 && it[1] > 0 }
     }
+
+    /**
+     * 缩放后画面单边能平移的最大距离（px）。
+     *
+     * 画面按 [scale] 绕自身中心放大，比可视区 [areaSize] 多出来的那一半就是可拖动余量：
+     * 拖到这个上限时画面边缘刚好贴住可视区边缘，再拖就会露底。画面还没盖满可视区时
+     * （放大不够）返回 0，画面保持居中。`areaSize` 传整页尺寸而不是内接矩形——四周的
+     * 留黑也是可视区的一部分（反馈「放大后被视频自己的黑边框住」）。
+     */
+    fun maxTranslate(scale: Float, contentSize: Float, areaSize: Float): Float {
+        if (contentSize <= 0f || areaSize <= 0f) return 0f
+        val extra = scale * contentSize - areaSize
+        return if (extra > 0f) extra / 2f else 0f
+    }
+
+    /**
+     * 把平移量夹进 [maxTranslate] 允许的对称范围。
+     *
+     * `coerceIn(-0f, 0f)` 与 `coerceIn(0f, 0f)` 都合法，所以 [scale] ≤ 1 时结果恒为 0，
+     * 不会出现区间上下限反了抛 `IllegalArgumentException` 的情况。
+     */
+    fun clampTranslate(translate: Float, scale: Float, contentSize: Float, areaSize: Float): Float {
+        val max = maxTranslate(scale, contentSize, areaSize)
+        return translate.coerceIn(-max, max)
+    }
 }

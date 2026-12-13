@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 短视频：捏合放大被视频自身黑边限制 + 长按 3 倍速时仍能滑动切视频（用户报告）**：
+  - **来路**：用户原话「修复短视频缩放时会被视频本身的黑边框住，且长按三倍速时依旧可以滑动切换视频的问题」。
+  - **根因一（黑边框）**：`ShortVideoPagerAdapter.applyScale`（`activity/video/ShortVideoPlayerActivity.kt`）把捏合倍数与位移写进 `TextureView.setTransform` 的矩阵。纹理矩阵只决定「这张纹理如何采样进本 View」，绘制结果被裁在「视频内接矩形」里——`adjustVideoSize` 早把这 View 按 `ShortVideoLayoutMath.fit` 缩成无黑边的内接尺寸，于是放大只是在内接矩形里放大，四周留黑一点没少，观感就是「被视频自己的黑边框住」。
+  - **根因二（长按能翻页）**：长按触发 `startSpeedBoost()` 只改了倍速与提示，没有任何事件层拦截；RecyclerView/ViewPager2 的上下拖照常被父级当成翻页手势吃掉，视频当场被切走。
+  - **改法**：①缩放/位移改走 View 级 `scaleX/scaleY` + `translationX/translationY`（由 `videoContainer` 整页裁剪，放大后能盖住留黑铺满屏幕），纹理矩阵只保留 `TextureFilterPolicy` 的 1.0001 采样偏置（关掉时写回单位矩阵）；平移夹取抽成纯函数 `ShortVideoLayoutMath.maxTranslate` / `clampTranslate`，可视区取整页 `itemView` 而不是内接矩形。②新增 `updateSwipeLock()` 统一出口：`itemView.parent?.requestDisallowInterceptTouchEvent(speedBoosted || isScaling || (panning && currentScale > minScale))`，长按开始/结束、捏合开始/结束、双指平移按下/移动/抬起各点都改调它——不能各处直接写 true/false：第二根手指按下时 `onScaleBegin` 与 `endSpeedBoost` 会在同一次事件里前后脚执行，后写的 false 会把捏合刚拿到的锁解开。
+  - **不改的地方**：`adjustVideoSize` 的内接尺寸不变；1 倍速下双指拖动仍不锁翻页（保持「没放大时双指也能上下滑切视频」的老手感）；1 倍速单指上下滑切视频照旧；`TextureFilterPolicy` 的采样偏置机制与设置开关不动。
+  - **单测**：`ShortVideoLayoutMathTest` 新增 5 例（`zoomAtOriginalScale_hasNoPanRoom`、`zoomBeyondArea_computesHalfOfOverflow`、`zoomStillSmallerThanArea_keepsCentered`、`clampTranslate_stopsAtAreaEdge`、`clampTranslate_neverThrowsForIllegalInputs`），套件 10 → 15 例。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest` BUILD SUCCESSFUL（两个 flavor 的 Debug APK 都出包；普通版 / 共存版各 468 套件 / 4,992 例、0 失败）。首轮 `clampTranslate_stopsAtAreaEdge` 红过一次，是我自己的断言把方向算反（写成 `viewport/2 == max + scale*content/2`，应为 `0 == viewport/2 - scale*content/2 + max`），修断言后全绿；另有两轮 `compileXxxDebugKotlin` 的 `Not enough memory to run compilation` 属本机 kotlin daemon 堆不够（非代码问题），降 daemon 堆后通过。
+  - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EZ1–EZ4 的看画面 / 判手感项（放大是否真的盖住左右黑边、拖到边缘是否露底、缩回 1 倍是否回正中、长按 3 倍速时滑动是否不切视频、松手后是否恢复）；ADB 无设备，未上模拟器。
+
 - **26.12.13 小黑屋（封禁公示）页顶栏点击打不开菜单（用户报告 bug）**：
   - **来路**：用户原话「修复点击小黑屋顶栏无法打开菜单的问题」。
   - **根因**：`activity/user/BlackroomActivity.kt` 继承 `RefreshMainActivity`（基类 `onCreate` 里同步 `setContentView`），而「点顶栏开菜单」只有 `BaseActivity.asyncInflate` 的回调里自动装（`activity/base/BaseActivity.kt:1024`）；`InstanceActivity` 刻意不在 `onCreate` 自动绑（架构图 §8.5 第 1 条）。本页 `onCreate` 漏调 `setMenuClick()`，`R.id.top` 整条没有点击监听。其它一级页（热门 / 热搜 / 动态 / 关注 / 推荐 / 时间线 / 排行榜 / 直播 / 短链 / 稍后再看）都显式调了，全仓仅此一处。
