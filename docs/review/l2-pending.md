@@ -4356,6 +4356,8 @@ L1 已在 wear5（Android 14）共存版 Debug 包验证合法空夹：控件树
 
 ## FC. 开屏文字跟随自定义字体（26.12.14，看画面 + 判手感）
 
+> FC / FD / FE 的主项已汇总成一份可执行交接单：`docs/review/manual-test-guide-261213-pr60.md`（8 条，含 AI 断言）；下面保留全部 12 条的细口径。
+
 出处 `fix-progress.md` §1「26.12.14 开屏文字不跟随自定义字体（控制台反馈 #528）」。根因：开屏页是唯一不继承 `BaseActivity` 的页面，`BaseActivity.onContentChanged()` 里那次外观套用（`AppearanceApplier.applyToContentView`）在它身上缺失，于是装了自定义字体也不生效。改法是在 `setContentView` 之后、`reserveTypewriterHeight()` 之前补一次同样的调用。下面三条只能靠看画面判断（L0 见 `fix-progress.md` §1）。
 
 - [ ] FC1 **开屏文字用的是自定义字体**
