@@ -149,6 +149,15 @@ class MenuActivity : BaseActivity() {
 
     private var time: Long = 0
 
+    /**
+     * onCreate 里已经建过一次 [buildMenu]，紧随其后的第一次 onResume 不必再建。
+     *
+     * <p>以前是「onCreate 建一遍 + 第一次 onResume 再建一遍」，进菜单这一下把十几枚
+     * MaterialButton、矢量图标、Ripple 底全造两次，慢机上就是一两帧的纯浪费；
+     * 之后每次回到前台照旧无条件重建（菜单编排可能被改过，见 onResume 注释）。
+     */
+    private var skipNextResumeBuild = false
+
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -174,6 +183,8 @@ class MenuActivity : BaseActivity() {
         hiddenButtons = findViewById(R.id.menu_hidden_buttons)
 
         buildMenu()
+        // onCreate 建完紧接着就是第一次 onResume，那一次不用重复建
+        skipNextResumeBuild = true
 
         Log.e("debug", "MenuActivity onCreate in: ${System.currentTimeMillis() - time}")
     }
@@ -248,6 +259,7 @@ class MenuActivity : BaseActivity() {
      * 比对指纹那种判据反而容易留缝。
      */
     private fun buildMenu() {
+        val buildStart = System.currentTimeMillis()
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
         resumeEntry = ResumeEntryResolver.resolve(this)
@@ -283,6 +295,8 @@ class MenuActivity : BaseActivity() {
         focusedRow = null
         menuScroll.removeCallbacks(focusUpdater)
 
+        // 主题色每轮只解一次（见 resetThemeColorCache 的注释）
+        resetThemeColorCache()
         menuLayout.removeAllViews()
         hiddenButtons.removeAllViews()
         applyMenuFrame(style)
@@ -329,6 +343,10 @@ class MenuActivity : BaseActivity() {
             }
             menuScroll.post { applyFocus() }
         }
+        Log.e(
+            "debug-perf",
+            "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} took=${System.currentTimeMillis() - buildStart}ms"
+        )
     }
 
     /**
@@ -884,27 +902,62 @@ class MenuActivity : BaseActivity() {
         return color
     }
 
+    /**
+     * 主题色在一轮 [buildMenu] 里只解一次。
+     *
+     * <p>解析主题属性要 allocate 一个 TypedArray，而竖列/宫格/相切三种样式每建一行都要问
+     * [onSurface]、[onSurfaceVariant]、[accentColor]、[onPrimary] 好几遍（十几到二十几行 × 每行数次），
+     * 慢机上光这一项就是几十毫秒。值是主题里来的、同一实例内不会变（换外观会 recreate 整个页面），
+     * 缓存只在 [buildMenu] 开头清空。
+     */
+    private var cachedOnSurface = 0
+    private var cachedOnSurfaceVariant = 0
+    private var cachedAccent = 0
+    private var cachedOnPrimary = 0
+    private var cachedIconColors: ColorStateList? = null
+
+    private fun resetThemeColorCache() {
+        cachedOnSurface = 0
+        cachedOnSurfaceVariant = 0
+        cachedAccent = 0
+        cachedOnPrimary = 0
+        cachedIconColors = null
+    }
+
     /** 正文色。 */
-    private fun onSurface(): Int =
-        themeColor(com.google.android.material.R.attr.colorOnSurface, 0xFFF0E8EC.toInt())
+    private fun onSurface(): Int {
+        if (cachedOnSurface == 0)
+            cachedOnSurface = themeColor(com.google.android.material.R.attr.colorOnSurface, 0xFFF0E8EC.toInt())
+        return cachedOnSurface
+    }
 
     /** 次级色：图标静止态、行间细线、「更多」的文字都用它。 */
-    private fun onSurfaceVariant(): Int =
-        themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFB0A0AA.toInt())
+    private fun onSurfaceVariant(): Int {
+        if (cachedOnSurfaceVariant == 0)
+            cachedOnSurfaceVariant =
+                themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFB0A0AA.toInt())
+        return cachedOnSurfaceVariant
+    }
 
     /** 主题强调色：按下态与未读徽标的底色。 */
-    private fun accentColor(): Int =
-        themeColor(com.google.android.material.R.attr.colorPrimary, 0xFFFF6699.toInt())
+    private fun accentColor(): Int {
+        if (cachedAccent == 0)
+            cachedAccent = themeColor(com.google.android.material.R.attr.colorPrimary, 0xFFFF6699.toInt())
+        return cachedAccent
+    }
 
     /** 强调色上面的字（徽标里的数字）。 */
-    private fun onPrimary(): Int =
-        themeColor(com.google.android.material.R.attr.colorOnPrimary, 0xFF2A0713.toInt())
+    private fun onPrimary(): Int {
+        if (cachedOnPrimary == 0)
+            cachedOnPrimary = themeColor(com.google.android.material.R.attr.colorOnPrimary, 0xFF2A0713.toInt())
+        return cachedOnPrimary
+    }
 
     /** 图标的两档色：常态是次级色，按下跟着主题强调色走。 */
-    private fun iconColors(): ColorStateList = ColorStateList(
+    private fun iconColors(): ColorStateList = cachedIconColors ?: ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf()),
         intArrayOf(accentColor(), onSurfaceVariant())
-    )
+    ).also { cachedIconColors = it }
 
     private fun withAlpha(color: Int, alpha: Int): Int = ColorUtils.setAlphaComponent(color, alpha)
 
@@ -961,11 +1014,16 @@ class MenuActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         Log.e("debug", "MenuActivity onResume in: ${System.currentTimeMillis() - time}")
-        // 从「菜单设置」改完编排回来：这个实例可能压根没重建过（长按顶栏回菜单走
-        // CLEAR_TOP|SINGLE_TOP，栈里有实例就直接复用），留着旧的按钮顺序就是用户报的
-        // 「拖完回到菜单顺序没变」。所以每次回到前台都无条件按存档重排一次——
-        // 按钮总共十几枚 MaterialButton，重排的开销可以忽略，胜过任何「指纹比对」的判据缺口。
-        buildMenu()
+        if (skipNextResumeBuild) {
+            // 首次进入：onCreate 刚建完，别再建一遍
+            skipNextResumeBuild = false
+        } else {
+            // 从「菜单设置」改完编排回来：这个实例可能压根没重建过（长按顶栏回菜单走
+            // CLEAR_TOP|SINGLE_TOP，栈里有实例就直接复用），留着旧的按钮顺序就是用户报的
+            // 「拖完回到菜单顺序没变」。所以每次回到前台都无条件按存档重排一次——
+            // 按钮总共十几枚 MaterialButton，重排的开销可以忽略，胜过任何「指纹比对」的判据缺口。
+            buildMenu()
+        }
         // 未读数在 buildMenu 里已经按存档画过一遍；这里补的是「刚从动态页/消息页回来、那边刚清零」
         // 这种情况——建菜单那会儿读的也可能是新值，但动态页返回不走重建，重读一次最省心。
         updateDynamicButtonText()

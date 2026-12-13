@@ -2,9 +2,12 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
@@ -14,14 +17,22 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
 
 class SettingMainActivity : InstanceActivity() {
 
     private lateinit var settingsContainer: LinearLayout
     private lateinit var searchInput: EditText
-    private val entries: List<SettingsIndex.Entry> = SettingsIndex.build()
+    /**
+     * 搜索索引（把全工程的设置项拍平成一张表，见 [SettingsIndex]）。
+     *
+     * <p>以前是字段初始化就 [SettingsIndex.build]，也就是 Activity 一构造就无条件建整张表，
+     * 哪怕用户根本不用搜索框——首层设置页打开会卡，这份构建是其中一块。改成首次搜索时才建。
+     */
+    private val entries: List<SettingsIndex.Entry> by lazy { SettingsIndex.build() }
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,17 +48,24 @@ class SettingMainActivity : InstanceActivity() {
                     filter(s.toString())
                 }
             })
-            buildGroups()
+            // 首屏这 13 张卡片允许在后台建（页面此刻还处在淡入里，看不见空窗）
+            buildGroups(useBackground = true)
+            // 搜索索引顺手也在后台建好：它是 [entries] 的懒加载，真要等用户敲第一个字才建，
+            // 那一次输入就会明显掉帧（以前是构造期同步建，代价落在打开设置页上，见 [entries] 注释）。
+            CenterThreadPool.run { entries }
             findViewById<View>(R.id.scrollView).requestFocus()
         }
     }
 
     /** 根据搜索词重新渲染设置项列表：空则显示分组，否则显示匹配项。 */
     private fun filter(query: String) {
+        // 清空列表会让正在后台建的那批卡片作废（见 flushGroups 的 generation 判断）
+        groupsGeneration++
         settingsContainer.removeAllViews()
         val q = query.trim()
         if (q.isEmpty()) {
-            buildGroups()
+            // 走同步路径：同一帧内清空又填满，用户看不到「空一下」的闪烁
+            buildGroups(useBackground = false)
             return
         }
         var hit = 0
@@ -90,7 +108,8 @@ class SettingMainActivity : InstanceActivity() {
         settingsContainer.addView(header)
     }
 
-    private fun buildGroups() {
+    private fun buildGroups(useBackground: Boolean) {
+        pendingGroups.clear()
         buildPlayerGroup()
         buildAccountGroup()
         buildUIGroup()
@@ -104,6 +123,120 @@ class SettingMainActivity : InstanceActivity() {
         buildFeedbackEntry()
         buildAboutGroup()
         buildDevGroup()
+        flushGroups(useBackground)
+    }
+
+    /**
+     * 一张待装载的分组卡片：主线程只收集规格，卡片本身交给 [flushGroups] 去建。
+     *
+     * <p>13 张 MaterialCardView 一起在主线程 inflate + 取主题属性，慢机上就是几十毫秒的一次性卡顿；
+     * 改成「先收规格、再统一建」之后，后台建好的那批和同步建的共用同一段装载逻辑。
+     */
+    private class GroupSpec(
+        val iconRes: Int,
+        val title: String,
+        val desc: String,
+        val groupType: String,
+        val target: Class<*>?,
+        val onClick: (() -> Unit)?
+    )
+
+    private val pendingGroups = ArrayList<GroupSpec>(13)
+
+    /** 批次号：清空列表 / 重新搜索会让在途的那批作废，避免旧卡片插到新列表里。 */
+    private var groupsGeneration = 0
+
+    /**
+     * 把 [pendingGroups] 里的卡片建出来并装进列表。
+     *
+     * @param useBackground 是否允许在后台线程 inflate。首屏为 true；搜索框清空时走 false
+     *（那条路径要同一帧填回去，否则先空一下再蹦出来）。6.0 以下一律同步：
+     * 后台与主线程并发 inflate 会共享 StateListAnimator 克隆用的临时槽位、稳定复现 NPE，
+     * 口径与 [com.RobinNotBad.BiliClient.util.AsyncLayoutInflaterX] 一致。
+     */
+    @SuppressLint("InflateParams")
+    private fun flushGroups(useBackground: Boolean) {
+        if (pendingGroups.isEmpty()) return
+        val generation = ++groupsGeneration
+        val specs = ArrayList(pendingGroups)
+        pendingGroups.clear()
+        val background = useBackground &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.ASYNC_INFLATE_ENABLE, true)
+        if (!background) {
+            inflateGroups(specs, generation, layoutInflater, 0)
+            return
+        }
+        // 主线程先把 inflater 抓在手里：LayoutInflater 的 mConstructorArgs 是实例字段，
+        // 复制一份在后台用，别碰 Activity 自己那一个。
+        val source = layoutInflater
+        CenterThreadPool.run {
+            val inflater = source.cloneInContext(this)
+            inflateGroups(specs, generation, inflater, System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * 建卡片 + 回主线程装载。
+     *
+     * @param startMs 后台路径传开始时间（用于把「建」与「装」两段耗时分开记日志）；0 表示同步路径
+     */
+    @SuppressLint("InflateParams")
+    private fun inflateGroups(
+        specs: List<GroupSpec>,
+        generation: Int,
+        inflater: LayoutInflater,
+        startMs: Long
+    ) {
+        val views = ArrayList<View>(specs.size)
+        for (spec in specs) {
+            views.add(inflater.inflate(R.layout.cell_group_header, settingsContainer, false))
+        }
+        if (startMs == 0L) {
+            attachGroups(specs, views, generation)
+            return
+        }
+        val inflateCost = System.currentTimeMillis() - startMs
+        CenterThreadPool.runOnUiThread { attachGroups(specs, views, generation, inflateCost) }
+    }
+
+    /** 主线程：逐张绑字、挂点击、插进列表；批次已作废就整批丢掉。 */
+    private fun attachGroups(
+        specs: List<GroupSpec>,
+        views: List<View>,
+        generation: Int,
+        inflateCost: Long = 0L
+    ) {
+        if (generation != groupsGeneration || isFinishing || isDestroyed) return
+        if (inflateCost > 0L) Log.e("debug-perf", "settings groups: ${specs.size} headers inflated in ${inflateCost}ms")
+        for (i in specs.indices) {
+            val header = views[i] as MaterialCardView
+            bindGroupHeader(header, specs[i])
+            settingsContainer.addView(header)
+        }
+    }
+
+    /** 把一张卡片填满：图标、标题、副标题、箭头、点击目标。 */
+    private fun bindGroupHeader(header: MaterialCardView, spec: GroupSpec) {
+        header.findViewById<ImageView>(R.id.group_icon).setImageResource(spec.iconRes)
+        header.findViewById<TextView>(R.id.group_title).text = SettingText.resolve(this, spec.title)
+        header.findViewById<TextView>(R.id.group_desc).text = spec.desc
+        // 箭头始终向前，表示跳转
+        header.findViewById<ImageView>(R.id.group_arrow).setImageResource(R.drawable.arrow_forward)
+
+        header.setOnClickListener {
+            if (spec.onClick != null) {
+                // 私有注入里的页面：公开侧拿不到那个 Class，只能走 OptionalFeatures 门面
+                spec.onClick.invoke()
+            } else if (spec.target != null) {
+                startActivity(Intent(this, spec.target))
+            } else {
+                val intent = Intent(this, SettingGroupActivity::class.java)
+                intent.putExtra("group_type", spec.groupType)
+                intent.putExtra("group_title", SettingText.resolve(this, spec.title))
+                startActivity(intent)
+            }
+        }
     }
 
     /**
@@ -117,28 +250,7 @@ class SettingMainActivity : InstanceActivity() {
         target: Class<*>? = null,
         onClick: (() -> Unit)? = null
     ) {
-        val header = layoutInflater.inflate(R.layout.cell_group_header, settingsContainer, false) as MaterialCardView
-        header.findViewById<ImageView>(R.id.group_icon).setImageResource(iconRes)
-        header.findViewById<TextView>(R.id.group_title).text = SettingText.resolve(this, title)
-        header.findViewById<TextView>(R.id.group_desc).text = desc
-        // 箭头始终向前，表示跳转
-        header.findViewById<ImageView>(R.id.group_arrow).setImageResource(R.drawable.arrow_forward)
-
-        header.setOnClickListener {
-            if (onClick != null) {
-                // 私有注入里的页面：公开侧拿不到那个 Class，只能走 OptionalFeatures 门面
-                onClick()
-            } else if (target != null) {
-                startActivity(Intent(this, target))
-            } else {
-                val intent = Intent(this, SettingGroupActivity::class.java)
-                intent.putExtra("group_type", groupType)
-                intent.putExtra("group_title", SettingText.resolve(this, title))
-                startActivity(intent)
-            }
-        }
-
-        settingsContainer.addView(header)
+        pendingGroups.add(GroupSpec(iconRes, title, desc, groupType, target, onClick))
     }
 
     // ==================== 各分组入口构建 ====================

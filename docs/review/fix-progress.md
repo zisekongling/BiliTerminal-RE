@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 菜单页 / 设置首层首帧构建开销（用户反馈「svg 图标多的地方掉帧、打开菜单和设置第一层会卡」，L1 已测）**：
+  - **来路**：用户原话「优化在 svg 图标多的地方会出现掉帧的问题 / 比如打开菜单会卡，打开设置第一层会卡 / 请重点排查渲染性能」。
+  - **实测归因（poc21 = API21 / 320×480 / swiftshader；wear5 = API34 / 466×466）**：菜单 `buildMenu` 主线程耗时 16 行 39–93ms（API21）、19 行 488ms 冷 / 80ms 热（API34）；把 `menu_style` 依次改成 line / text / grid 对比同一份代码，buildMenu icon 42–93ms、text 26–65ms、line 5–15ms、grid 7–33ms（API21），菜单创建 TotalTime icon 133–188ms vs line 71–94ms ⇒ **贵的是 16~19 枚 MaterialButton 的构造，不是矢量图**（line 样式同样 16 枚矢量图标，只要 5–15ms）。滚动本身不丢帧：Choreographer 逐帧采样 259 帧 p50=17ms、>33ms 仅 3 帧，icon 与 line 两个样式一样。
+  - **改法 1（菜单不再建两遍）**：`MenuActivity.onCreate` 建过一次后置 `skipNextResumeBuild = true`，紧随的第一次 `onResume` 跳过 `buildMenu()`（以前每次进页面都把整套行造两遍）；之后每次回前台照旧重建（菜单编排可能被改过，反馈 #86 的判据保留）。
+  - **改法 2（主题色只解一次）**：`onSurface()/onSurfaceVariant()/accentColor()/onPrimary()/iconColors()` 加实例级缓存，`buildMenu` 开头 `resetThemeColorCache()` 清一次——行级代码以前每建一行就 `obtainStyledAttributes` 好几遍；换外观会 `recreate()`，实例内主题不变。
+  - **改法 3（设置首层：索引懒加载 + 卡片后台建）**：`SettingMainActivity.entries`（`SettingsIndex.build()` 把全工程设置项拍平成一张表）从「构造期字段初始化」改成 `by lazy`（打开设置页不再无条件建整张表），并在首屏回调里丢后台预热；13 张 `MaterialCardView` 由 `buildGroups()` 收规格进 `pendingGroups`、`flushGroups()` 统一建：6.0+ 且 `async_inflate_enable` 打开时用 `layoutInflater.cloneInContext(this)` 在 `CenterThreadPool` 后台 inflate（实测 13 张 337–462ms 全在 IO 线程），回主线程只 `addView` + 绑字；批次号 `groupsGeneration` 让清空搜索时的在途那批作废。6.0 以下一律同步（与 `AsyncLayoutInflaterX` 同一条闸：5.x 后台与主线程并发 inflate 会共享 `StateListAnimator` 克隆槽位、稳定 NPE）。
+  - **不做**：没改任何视觉（行仍是 MaterialButton、卡片仍是 MaterialCardView），没动矢量图标资产。**没做**「ICON 样式换轻量行」与「API<24 矢量图光栅化」——前者要换掉首页观感、后者只影响 5.x 滚动，都留作候选待用户拍板。
+  - **L0**：`:app:assembleStandardDebug` BUILD SUCCESSFUL，改动只落在 `activity/MenuActivity.kt` 与 `activity/settings/SettingMainActivity.kt`。
+  - **L1 已测**：API21 模拟器 3 轮「冷启菜单 → 设置 → 回菜单 → BACK 后重建」：warmSettings 877/650 → 441/483/606（第 1 轮被重装 dexopt 污染）；菜单每进一次 buildMenu 从 2 次降到 1 次（同一协议每轮 3 次 vs 基线 4 次）。API34 手表模拟器上设置页 13 张卡片后台 inflate 337–462ms、页面正常渲染（截图确认），点卡片仍进得去分组页。
+  - **未验证（L2，交人工）**：真机上「打开菜单」「打开设置首层」的手感是否明显变好；改装扮 / 换深浅色后菜单配色是否仍立即跟上（主题色缓存是否漏清）；设置页首屏后台建卡片时会不会闪一下空列表；搜索框第一次输入是否还顿（索引预热是否来得及）。
+
 - **26.12.13 播放器「按键装不下」：被容量裁掉的槽位不再静默消失 + 旧系统顶栏电量回来（用户反馈，L0 已验）**：
   - **来路**：用户原话「修复某些版本播放器显示成这样的问题」并附小屏表实拍：右列只剩 2 颗、底栏左右各 1 颗、右上角电量不见；追问后补「就是有的反馈说按键装不下」「以及右上角的电量消失了」两处口径。
   - **根因 1（按钮消失）**：`PlayerButtonSlots.render` 按 `effectiveCapacity` 截断槽位后直接 `break`，而被裁的槽位**仍摆在布局里**——所以它们既不上屏、也不在 `PlayerUiLayout.overflowKeys`（那是「没摆进任何槽位」的按钮）里，用户再也点不到；原来的注释还写着「自然进更多收纳格」，与实现相反。叠加 `resolveButtonCapacities` 的容量偏小（屏高减掉顶栏底栏后又多扣 16dp、底部宽度再乘 0.9 余量），小屏机上右列只量到 2 格、底栏只量到 1 格，于是 9 颗的收纳格与底栏各 1 颗一起消失。
