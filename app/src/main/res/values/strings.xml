@@ -282,10 +282,6 @@
     <string name="desc_follow_group_mode">以分组形式展示关注列表</string>
     <string name="desc_night_reminder">在23:00-03:00期间打开应用时显示休息提醒</string>
     <string name="section_ui_size">界面大小</string>
-    <string name="setting_font_size_scale">字体大小倍率</string>
-    <string name="setting_font_size_scale_current">当前 %1$s× · 仅调整文字</string>
-    <string name="setting_font_size_scale_hint">0.5～2.0；输入 1.0 恢复默认</string>
-    <string name="setting_font_size_scale_invalid">请输入 0.5 到 2.0 之间的数字</string>
     <string name="desc_setup_ui_size">有效范围：0.25倍-5.00倍，建议少量多次调节</string>
     <string name="text_ui_padding_horizontal">横向</string>
     <string name="text_ui_padding_vertical">纵向</string>
@@ -493,7 +489,7 @@
         <item>4、圆屏适配：表盘顶栏两行居中、底栏收进圆内；表冠适配预设（OPPO / 华为 / 小米手表 5）；表冠缩放图片 1×～6.25×、视频 1×～5×。</item>
         <item>5、主菜单新增「关注」栏（#513，只收关注 UP 主直接投稿）与「小黑屋」（社区封禁公示）；短链跳转独立成一级入口；「反馈与建议」移到设置首页。</item>
         <item>6、消息相关：新增「关注了我」（可当场回关）；私信左滑打开对方卡片（免打扰 / 置顶 / 举报）；用户主页「更多」页与「我的」黑名单入口。</item>
-        <item>7、观看报告重做（新增「用 App 的时间」，活跃天数按档位封顶）；设置新增「每日自动领取大会员经验」，非大会员禁用。</item>
+        <item>7、设置新增「每日自动领取大会员经验」，非大会员禁用。</item>
         <item>8、弹幕三项升级：按等级屏蔽、彩色弹幕、云屏蔽。</item>
         <item>9、播放页：省电提示（跌破阈值浮出 8 秒，可转听视频）；省电模式与弹幕帧率；横划调进度改正中三排卡片；评论楼层时间戳可点起播；顶栏电量可换百分比数字。</item>
         <item>10、缓存与下载：本地片段标记下载与离线渲染；断线重连与失败重试（修复合集分 P 乱序、反复重试）；片头片尾取源多节点换台；缓存页极速化（#211）冷启动先出画面；本机视频列出本地视频；下载目录可选文件夹。</item>
@@ -509,7 +505,7 @@
         <item>20、外观与开屏：开屏文字跟随自定义字体（#528）；背景图支持多张轮换（冷启动换一张、可多选、上限 10 张），新增背景图管理页。</item>
         <item>21、伪装模式：进入伪装页时自动静音设备并隐藏本应用通知，退出后恢复原状。</item>
         <item>22、私信聊天页点对方卡片可直接进用户主页；主菜单「关注」换成头像＋加号的独立图标。</item>
-        <item>23、听歌页歌词支持双语两行显示，手动翻看后 2 秒自动恢复跟行。</item>
+        <item>23、听歌页手动翻看歌词后，2 秒自动恢复跟行。</item>
         <item>24、「继续播放」按内容类型分流（番剧 / 电影 / 纪录片进详情页、直播回直播间）；视频详情「发现《歌名》」长按可复制歌名；修复合屋顶栏点击打不开菜单。</item>
 </string-array>
 
@@ -1794,7 +1790,6 @@
     <string name="settingtext_settingsindex_098">把日志与 HTTP 追踪写入文件，便于事后取证</string>
     <string name="settingtext_settingsindex_099">打开后数据解析报错会显示得更详细</string>
     <string name="settingtext_settingsindex_100">打开后列表报错会显示得更详细</string>
-    <string name="settingtext_settingsindex_101">进入伪装页时静音并撤掉本应用通知（默认开）</string>
     <string name="settingtext_settingterminalplayeractivity_001">开</string>
     <string name="settingtext_settingterminalplayeractivity_002">关</string>
     <string name="settingtext_settingterminalplayeractivity_003">沿用上次</string>
@@ -3306,8 +3301,6 @@
     <string name="desc_setting_disguise_index">双击顶栏切到伪装页（假计算器 / 假蓝牙提示），默认关闭</string>
     <string name="text_setting_disguise_enabled">双击顶栏伪装</string>
     <string name="desc_setting_disguise_enabled">开启后双击有顶栏的页面顶部标题栏，立刻切到伪装页（默认关）</string>
-    <string name="text_setting_disguise_silent">进入时静音并隐藏通知</string>
-    <string name="desc_setting_disguise_silent">进入伪装页时把媒体音量调到 0，并撤掉本应用的通知（播放与下载的常驻通知除外），退出后还原（默认开）</string>
     <string name="text_setting_disguise_style">伪装样式</string>
     <string name="desc_setting_disguise_style">伪装页显示成什么</string>
     <string name="text_setting_disguise_style_calculator">计算器（暗号退出）</string>

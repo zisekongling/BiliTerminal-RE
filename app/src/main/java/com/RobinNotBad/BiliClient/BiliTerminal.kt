@@ -32,7 +32,6 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
 import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
-import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.util.Logu
@@ -52,7 +51,6 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VipDailyExperience
-import com.RobinNotBad.BiliClient.util.usage.AppUsageTracker
 import me.ele.uetool.UETool
 import org.json.JSONException
 import java.io.IOException
@@ -259,16 +257,10 @@ class BiliTerminal : Application() {
                 SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1.0F)
             )
             val densityChanged = targetDensityDpi != baseDensityDpi
-            val systemFontScale = old.resources.configuration.fontScale
-            val targetFontScale = UiScaleInput.resolveFontScale(
-                systemFontScale,
-                densityChanged,
-                SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
-            )
             // DPI_FORCE_CHANGE 是「刚在设置里改过界面大小」的一次性标记（SettingGroupActivity
             // 的「界面大小」分支置位）：那条通路只写盘、不重建 context，所以即使换算结果恰好
             // 与基线相同也要重建一次，否则改了没反应。语义与改造前一致。
-            val needRebuild = DPI_FORCE_CHANGE || densityChanged || targetFontScale != systemFontScale
+            val needRebuild = DPI_FORCE_CHANGE || densityChanged
             // 暗色 / 亮色模式：由我们决定 uiMode 的夜间位（亮色命中 -notnight 资源），见 ColorMode。
             // 手表系统普遍报 NIGHT_NO，所以暗色模式也必须显式写 NIGHT_YES。
             val night = ColorMode.nightBits(forceDark)
@@ -278,8 +270,14 @@ class BiliTerminal : Application() {
                 // 拷贝一份再改：此前直接改 resources.configuration（宿主 Resources 的活配置对象）
                 val configuration = Configuration(old.resources.configuration)
                 configuration.densityDpi = targetDensityDpi
-                // 在原有字号基准上应用倍率；只缩放 sp，不改布局的 dp。
-                configuration.fontScale = targetFontScale
+                // 字号与密度**同进同退**：应用一旦接管了密度，sp 的换算基准也得跟着接管，
+                // 否则页面里的 sp（Activity 的 Resources，已被压成 1f）与 `ToolsUtil.sp2px` /
+                // Toast 正文（Application context，仍是系统 fontScale）之间会再差一个系统
+                // 字体缩放倍数——这正是 #225「大小不统一」的另一半来源。
+                // 没有接管密度时**不动** fontScale：这类用户本来就该跟系统字号走
+                // （`docs/agents/dev-conventions.md` 要求自测时把系统字体调到最大，
+                // 说明跟系统字号是有意的默认行为）。
+                if (densityChanged) configuration.fontScale = 1f
                 configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
                 old.createConfigurationContext(configuration)
             } catch (e: Exception) {
@@ -545,24 +543,17 @@ class BiliTerminal : Application() {
             // 静音播放「系统音量置零」的启动兜底：待还原记录还在 = 上次退出播放页没还原成
             // （进程被杀/崩溃/直接 killProcess 都不会走 onDestroy）。记录是同步落盘的，
             // 所以这里越早试越好，且失败不清记录、下次启动还能再试。
+            MediaVolumeRestorer.restoreLegacyDisguiseVolume(this)
             val muteVolumeRestored = MediaVolumeRestorer.restoreIfPending(this)
             if (muteVolumeRestored >= 0) {
                 Logu.i("BiliTerminal", "静音播放遗留的系统媒体音量已还原到 $muteVolumeRestored")
             }
-
-            // 伪装静音的同款兜底（26.12.13）：伪装页被杀/崩溃时它的 onDestroy 不会跑，
-            // 媒体音量就停在 0。记录同样是同步落盘的，这里尽早还原一次。
-            DisguiseSilencer.resetOnProcessStart(this)
 
             // 初始化性能管理器 - 设备检测与自适应优化
             PerformanceManager.init(this)
 
             // 低电量提醒（26.12.08）：只注册 ACTION_BATTERY_CHANGED 粘性广播，不轮询、不加权限；install 幂等
             BatteryLowAlert.install(this)
-
-            // 使用时长统计（26.12.12）：「观看报告」里的「用 App 的时间」靠它，前台计时、按小时落格。
-            // 装在主进程（错误进程在上面就 return 了），崩溃页的时间不算使用；install 幂等
-            AppUsageTracker.install(this)
 
             forceUpdateBlocking = SharedPreferencesUtil.getBoolean("force_update_required", false)
             if (forceUpdateBlocking) {

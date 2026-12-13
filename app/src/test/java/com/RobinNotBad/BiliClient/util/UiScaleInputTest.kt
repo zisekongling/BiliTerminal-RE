@@ -12,29 +12,6 @@ import org.junit.Test
  */
 class UiScaleInputTest {
 
-    @Test
-    fun parseFontScale_acceptsEndpointsAndDecimals() {
-        assertEquals(0.5f, UiScaleInput.parseFontScale("0.5"))
-        assertEquals(2.0f, UiScaleInput.parseFontScale("2.0"))
-        assertEquals(1.25f, UiScaleInput.parseFontScale(" 1,25 "))
-    }
-
-    @Test
-    fun parseFontScale_rejectsInvalidValues() {
-        for (input in listOf("", "abc", "0.49", "2.01", "NaN", "Infinity", "-1")) {
-            assertNull(input, UiScaleInput.parseFontScale(input))
-        }
-    }
-
-    @Test
-    fun resolveFontScale_preservesExistingBaselineAndValidatesPreference() {
-        assertEquals(1.3f, UiScaleInput.resolveFontScale(1.3f, false, 1f))
-        assertEquals(1f, UiScaleInput.resolveFontScale(1.3f, true, 1f))
-        assertEquals(1.5f, UiScaleInput.resolveFontScale(1.2f, false, 1.25f), 0.0001f)
-        assertEquals(2f, UiScaleInput.resolveFontScale(1.3f, true, 2f))
-        assertEquals(1.3f, UiScaleInput.resolveFontScale(1.3f, false, Float.NaN))
-    }
-
     // ---- 界面缩放倍数 ----
 
     @Test

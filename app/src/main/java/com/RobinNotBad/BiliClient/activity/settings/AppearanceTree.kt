@@ -62,7 +62,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT
     }
@@ -78,7 +78,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE }
+    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT }
 
     data class GroupNode(
         val id: String,
@@ -124,7 +124,7 @@ object AppearanceTree {
         ),
         GroupNode(
             GROUP_LAYOUT, R.string.setting_group_layout_size, R.string.setting_group_layout_size_desc,
-            R.drawable.icon_setting_layout_size, "布局 尺寸 缩放 大小 字体 字号 边距 圆屏 横屏 全屏 顶栏 灵动岛"
+            R.drawable.icon_setting_layout_size, "布局 尺寸 缩放 大小 边距 圆屏 横屏 全屏 顶栏 灵动岛"
         ),
         GroupNode(
             GROUP_DETAILS, R.string.setting_group_details, R.string.setting_group_details_desc,
@@ -250,11 +250,6 @@ object AppearanceTree {
             "ui_size", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.section_ui_size,
             R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
-        ),
-        Node(
-            "font_size_scale", GROUP_LAYOUT, Kind.NAV, R.string.setting_font_size_scale,
-            dynDesc = DynDesc.FONT_SIZE_SCALE, icon = R.drawable.icon_setting_font,
-            effect = Effect.FONT_SIZE_SCALE, keywords = "字体大小 字号 文字 缩放 倍率"
         ),
         // 反馈 #480：边距拆成横向 / 上 / 下三格，各自独立生效。
         // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，

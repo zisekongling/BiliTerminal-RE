@@ -249,9 +249,6 @@ object BatteryLowAlert {
      * @return 是否真的交给了系统（没通知权限时返回 false，调用方据此决定要不要落「已提醒」）
      */
     private fun notifyLow(context: Context, percent: Int): Boolean {
-        // 伪装期间不弹（26.12.13）。返回 false 的后果与"没通知权限"相同：调用方不落
-        // 「已提醒」标记，退出伪装后下一次电量变化还会补一次，不会把这条提醒吞掉。
-        if (DisguiseSilencer.isActive()) return false
         return try {
             val manager = NotificationManagerCompat.from(context)
             // 13+ 未授予 POST_NOTIFICATIONS、或用户在系统设置里关掉了，直接放弃

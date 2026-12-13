@@ -428,7 +428,6 @@ class AudioPlayerActivity : BaseActivity() {
                 getString(R.string.audio_lyric_empty)
             }
             mainHolder?.lyricPreview?.visibility = View.GONE
-            mainHolder?.lyricTrans?.visibility = View.GONE
         } else {
             lh.recycler.visibility = View.VISIBLE
             lh.emptyBox.visibility = View.GONE
@@ -444,20 +443,10 @@ class AudioPlayerActivity : BaseActivity() {
         if (!force && idx == lastActiveLyricIndex) return
         lastActiveLyricIndex = idx
         val activeLine = lines.getOrNull(idx) ?: lines.firstOrNull()
-        // 主控台预览：原文 + 译文两行；双语歌词才显示译文，单语时译文行收起不占位
         mainHolder?.lyricPreview?.let { tv ->
             if (activeLine != null && activeLine.text.isNotEmpty()) {
                 tv.visibility = View.VISIBLE
                 tv.text = activeLine.text
-            } else {
-                tv.visibility = View.GONE
-            }
-        }
-        mainHolder?.lyricTrans?.let { tv ->
-            val trans = activeLine?.translation.orEmpty()
-            if (trans.isNotEmpty()) {
-                tv.text = trans
-                tv.visibility = View.VISIBLE
             } else {
                 tv.visibility = View.GONE
             }
@@ -1152,7 +1141,6 @@ class AudioPlayerActivity : BaseActivity() {
         val sourceBadge: TextView? = view.findViewById(R.id.audio_source_badge)
         val pageIndicator: TextView = view.findViewById(R.id.audio_page_indicator)
         val lyricPreview: TextView = view.findViewById(R.id.audio_lyric_preview)
-        val lyricTrans: TextView = view.findViewById(R.id.audio_lyric_trans)
         val btnNest: TextView = view.findViewById(R.id.audio_btn_nest)
         val btnPrev: ImageButton = view.findViewById(R.id.audio_btn_prev)
         val btnVolDown: ImageButton = view.findViewById(R.id.audio_btn_vol_down)
@@ -1246,8 +1234,6 @@ class AudioPlayerActivity : BaseActivity() {
             btnMore.setOnClickListener { showToolsMenu() }
 
             lyricPreview.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
-            // 双语歌词两行都能点进歌词页
-            lyricTrans.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
             subtitle.setOnClickListener {
                 if (latestSnapshot.track == null) pager.setCurrentItem(PAGE_QUEUE, true)
             }

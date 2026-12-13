@@ -189,7 +189,6 @@ import com.RobinNotBad.BiliClient.util.CookieDomainPolicy
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
-import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
@@ -219,7 +218,6 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
-import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.TextInsertion
@@ -4959,8 +4957,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (progressSec <= 0) return
         lastReportedProgressMs = video_now.toLong()
         lastReportedProgressSec = progressSec
-        // 观看报告是纯本机统计，**不依赖登录态**，所以放在登录检查之前记
-        recordLocalWatchNow(progressSec, flush = false)
         // 往服务端报进度才需要登录：没有 csrf 的请求发了也是白费（见 HistoryApi 的注释）
         if (!canReportProgress()) return
         sendProgressReport(progressSec, UiText.of("周期上报"))
@@ -5071,8 +5067,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
         lastReportedProgressMs = video_now.toLong()
         lastReportedProgressSec = progressSec
-        // 观看报告是纯本机统计，不依赖登录态：退出 / 暂停 / 切P 这拍立刻落盘
-        recordLocalWatchNow(progressSec, flush = true)
         // 多P 投稿：本地按 aid:cid 记一份（反馈 #517 第三层兜底）。同样不依赖登录态，
         // 所以放在 canReportProgress() 之前——未登录 / 离线时服务端两层都拿不到，本地这份就是唯一依据。
         // 播放器内切 P（切P前 / 返回主合集前）显式传 rememberLocal = false：换 P 一律从头，不留旧位置。
@@ -5172,50 +5166,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 } else {
                     Logu.d("进度上报", "仍失败（第 " + progressReportFailCount + " 次）：" + e.message)
                 }
-            }
-        }
-    }
-
-    /**
-     * 把这一次进度写进「观看报告」的本地会话日志（26.12.06 新增）。
-     *
-     * <h3>为什么单独一个入口，而不是塞进 sendProgressReport</h3>
-     * [sendProgressReport] 只在**登录后**才会被调用（没有 csrf 的请求发了也是白费），
-     * 而观看报告是纯本机统计，未登录也该记。所以这里由 [maybeReportProgress] /
-     * [reportProgressNow] 在登录检查**之前**调用。
-     *
-     * <h3>线程</h3>
-     * 调用方都在主线程，这里只做字段快照，真正的读写 SharedPreferences 丢给
-     * [CenterThreadPool]（AGENTS.md：网络与耗时操作不许压主线程）。
-     *
-     * @param flush true 表示立刻落盘（退出 / 暂停 / 切 P 那几拍）；周期上报传 false，
-     *              由 [WatchLogStore] 自己按 60 秒节流，免得每 15 秒重写一份 JSON
-     */
-    private fun recordLocalWatchNow(progressSec: Long, flush: Boolean) {
-        // 这些字段都是主线程状态，必须在切线程前抓好快照：切 P / 退出时它们可能已经被改掉
-        val atMs = System.currentTimeMillis()
-        val itemAid = aid
-        val itemBvid = bvid
-        val itemTitle = playerTitleRaw
-        val itemUpMid = uploaderMid
-        val pgc = isPgcPlayback()
-        val durationSeconds = video_all / 1000L
-        CenterThreadPool.run {
-            // 统计失败绝不能影响播放与进度上报：吞掉所有异常，只记一条 warn
-            try {
-                WatchLogStore.record(
-                    atMs = atMs,
-                    aid = itemAid,
-                    bvid = itemBvid,
-                    title = itemTitle,
-                    upMid = itemUpMid,
-                    pgc = pgc,
-                    durationSeconds = durationSeconds,
-                    positionSeconds = progressSec,
-                    flush = flush
-                )
-            } catch (e: Exception) {
-                Logu.w("观看记录", "写本地观看记录失败：" + e.message)
             }
         }
     }
@@ -8013,11 +7963,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         PlaybackService.stop(this)
         // 「后台播放通知」开关可能刚在设置页里被改过：改了才补挂/撤掉媒体控件通知
         syncPlaybackNotificationSetting()
-        // 伪装期间被压住的媒体控件通知：从伪装页回来时补挂（只在自己压过、且已不在伪装里时补）
-        if (notificationSuppressedByDisguise) {
-            notificationSuppressedByDisguise = false
-            if (!DisguiseSilencer.isActive()) postMediaControlNotification()
-        }
         // 设置页里改完「字幕字号大小」返回播放页立即生效。
         // findview() 在异步 inflate 回调里才跑，onResume 可能先到，必须判初始化。
         if (::text_subtitle.isInitialized) applySubtitleTextSize()
@@ -8496,13 +8441,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             cancelMediaControlNotification()
             return
         }
-        if (DisguiseSilencer.isActive()) {
-            // 伪装页在前台（26.12.13）：这条通知的标题就是正在看的视频名，必须撤掉；
-            // 记一笔，回到前台时由 onResume 补挂，免得退出伪装后媒体控件一直不回来
-            notificationSuppressedByDisguise = true
-            cancelMediaControlNotification()
-            return
-        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val session = mediaSessionOrNull() as? MediaSession ?: return
         val notifyManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -8545,9 +8483,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 本页上一次应用到的「后台播放通知」开关值；null 表示还没处理过。 */
     private var appliedNotificationEnabled: Boolean? = null
-
-    /** 伪装期间把媒体控件通知压住了（见 [postMediaControlNotification]），回到前台要补挂一次。 */
-    private var notificationSuppressedByDisguise = false
 
     /**
      * 设置页里可能刚改过「后台播放通知」开关，回到前台时按新值补挂或撤掉媒体控件通知。

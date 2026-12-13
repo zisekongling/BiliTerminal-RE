@@ -165,15 +165,6 @@
                 android:textSize="10sp"
                 android:visibility="gone" />
 
-            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
-                android:id="@+id/audio_lyric_trans"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:singleLine="true"
-                android:textColor="#B3C2D4FF"
-                android:textSize="9sp"
-                android:visibility="gone" />
         </LinearLayout>
 
         <!-- 赤道主控区：上一首 | 音量- | 唱片封面融入主播放大圆 | 音量+ | 下一首（音量键紧贴播放按钮两侧） -->

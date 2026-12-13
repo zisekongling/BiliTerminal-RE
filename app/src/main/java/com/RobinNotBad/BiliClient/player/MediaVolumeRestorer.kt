@@ -22,6 +22,24 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  */
 object MediaVolumeRestorer {
 
+    /** 仅清理旧版升级时遗留的媒体音量，不覆盖用户已经主动调整的音量。 */
+    fun restoreLegacyDisguiseVolume(context: Context) {
+        val key = "disguise_saved_volume"
+        try {
+            val saved = SharedPreferencesUtil.getInt(key, NO_PENDING)
+            if (saved >= 0) {
+                val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                if (manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && saved > 0) {
+                    val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    manager.setStreamVolume(AudioManager.STREAM_MUSIC, saved.coerceIn(0, max), 0)
+                }
+                SharedPreferencesUtil.putIntSync(key, NO_PENDING)
+            }
+        } catch (t: Throwable) {
+            Logu.e("音量迁移", "恢复旧版媒体音量失败：" + t.message)
+        }
+    }
+
     /** 待还原的系统媒体音量；-1 表示没有待还原的值。 */
     const val KEY_PENDING_VOLUME = "player_mute_pending_volume"
 

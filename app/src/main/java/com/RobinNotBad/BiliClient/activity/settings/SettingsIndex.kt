@@ -344,10 +344,6 @@ object SettingsIndex {
             text(R.string.settingtext_settingsindex_088)
         ) { a -> openGroup(a, GROUP_DISGUISE, text(R.string.text_setting_disguise_group), text(R.string.text_setting_disguise_enabled)) }
         list += Entry(
-            text(R.string.text_setting_disguise_silent),
-            text(R.string.settingtext_settingsindex_101)
-        ) { a -> openGroup(a, GROUP_DISGUISE, text(R.string.text_setting_disguise_group), text(R.string.text_setting_disguise_silent)) }
-        list += Entry(
             text(R.string.text_setting_disguise_style),
             text(R.string.settingtext_settingsindex_089)
         ) { a -> openGroup(a, GROUP_DISGUISE, text(R.string.text_setting_disguise_group), text(R.string.text_setting_disguise_style)) }

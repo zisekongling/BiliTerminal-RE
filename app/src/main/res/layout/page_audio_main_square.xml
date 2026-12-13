@@ -148,16 +148,6 @@
                 android:textSize="10.5sp"
                 android:visibility="gone" />
 
-            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
-                android:id="@+id/audio_lyric_trans"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:gravity="center"
-                android:singleLine="true"
-                android:textColor="#B3C2D4FF"
-                android:textSize="9.5sp"
-                android:visibility="gone" />
         </LinearLayout>
 
         <!-- 自绘胶囊进度条（替代原生 SeekBar，含缓冲 + A-B 复读高亮） -->

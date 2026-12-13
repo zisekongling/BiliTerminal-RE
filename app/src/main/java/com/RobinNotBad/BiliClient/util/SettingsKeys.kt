@@ -46,7 +46,6 @@ object SettingsKeys {
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
-    const val FONT_SIZE_SCALE = "font_size_scale"
 
     const val UI_ROUND = "player_ui_round"
     /**
@@ -285,13 +284,6 @@ object SettingsKeys {
     const val DISGUISE_STYLE = "disguise_style"
     /** 退出伪装用的数字暗号，长度 4~8。 */
     const val DISGUISE_CODE = "disguise_code"
-    /**
-     * 伪装时是否静音并隐藏通知（26.12.13，默认开）。
-     *
-     * 默认值在 `util/DisguisePrefs.DEFAULT_SILENT_ENABLED`，读写统一走 `DisguisePrefs.silentEnabled()`
-     * 与 `util/DisguiseSilencer`，别在调用点写死默认值。
-     */
-    const val DISGUISE_SILENT_ENABLED = "disguise_silent_enabled"
     const val CREATIVE_ENABLE = "creative_enable"
     const val SEARCH_SUGGESTIONS_ENABLE = "search_suggestions_enable"
 
