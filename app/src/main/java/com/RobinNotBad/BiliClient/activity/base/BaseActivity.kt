@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Display
 import android.view.KeyEvent
 import android.view.View
@@ -492,9 +493,8 @@ open class BaseActivity : AppCompatActivity() {
                         }
                         clockView.alpha = 0.85f
                         clockView.layoutParams = clockParams
-                        // 这里一直是 12f ——那是 12 **px**（TextView.textSize 收的是 px），
-                        // 320dpi 上只有 6sp，圆屏时钟比方屏小一半；改成 sp 才和设计稿的 11sp 对上。
-                        clockView.textSize = ToolsUtil.sp2px(ROUND_CLOCK_SP).toFloat()
+                        // 直接传 sp，让 TextView 只做一次字号换算。
+                        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, ROUND_CLOCK_SP)
                     }
 
                     // 标题块按「标题行所在高度的弦宽」限宽（26.12.11 圆屏适配 A 方案）。
