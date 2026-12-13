@@ -210,18 +210,21 @@ object AppearanceManager {
     /**
      * 写入整份背景图列表（多张轮换，26.12.14）。写完作废解码缓存。
      * 空列表等于「没有背景图」，与 [clearBackgroundPath] 等价。
+     *
+     * @param bump 是否递增外观版本号。读路径上的内部整理（剔死路径、老图迁移）传 false，
+     *   否则每进一次页面就把所有页面的重建版本往上顶一次。
      */
-    fun setBackgroundList(paths: List<String>) {
+    fun setBackgroundList(paths: List<String>, bump: Boolean = true) {
         SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_LIST, BackgroundImage.joinList(paths))
         BackgroundImage.invalidateCache()
-        bumpVersion()
+        if (bump) bumpVersion()
     }
 
     /** 清除自定义背景图，回到纯色 / 弥散光晕背景。 */
-    fun clearBackgroundPath() {
+    fun clearBackgroundPath(bump: Boolean = true) {
         SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_PATH, "")
         BackgroundImage.invalidateCache()
-        bumpVersion()
+        if (bump) bumpVersion()
     }
 
     /** 设置背景图适配方式（填满 / 适应）。非法值由 [BackgroundImage.normalizeFit] 归一化。 */

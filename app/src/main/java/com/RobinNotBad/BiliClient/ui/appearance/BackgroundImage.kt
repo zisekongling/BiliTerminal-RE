@@ -94,6 +94,15 @@ object BackgroundImage {
     @Volatile
     private var sessionSlotIndex = -1
 
+    /**
+     * 本进程实际选中的那张路径；null = 还没决定。
+     *
+     * 为什么缓存路径而不只缓存下标：同一次运行里列表可能变短（管理页删图），
+     * 下标即使仍落在区间内也会指向**另一张**——那正是规格禁止的「本次使用期间跳图」。
+     */
+    @Volatile
+    private var sessionPath: String? = null
+
     /** 当前是否设置了可用的背景图（只看文件在不在、非空；不校验图片能否解码，避免每次进页面都解码）。 */
     fun isEnabled(): Boolean = paths().isNotEmpty()
 
@@ -105,7 +114,11 @@ object BackgroundImage {
     fun currentPath(): String {
         val list = paths()
         if (list.isEmpty()) return ""
-        return list[sessionSlot(list.size)]
+        val cached = sessionPath
+        if (cached != null && list.contains(cached)) return cached
+        val chosen = list[sessionSlot(list.size)]
+        sessionPath = chosen
+        return chosen
     }
 
     /**
@@ -157,13 +170,11 @@ object BackgroundImage {
     /** 业务写入（加图 / 删图 / 清空）：要 bump 外观版本，让其它页面重建。 */
     private fun writeList(list: List<String>) {
         AppearanceManager.setBackgroundList(list)
-        invalidateCache()
     }
 
     /** 读路径上的内部整理（迁移、剔死路径）：只改偏好，不动版本号。 */
     private fun writeListSilently(list: List<String>) {
-        SharedPreferencesUtil.putStringSync(KEY_LIST, joinList(list))
-        invalidateCache()
+        AppearanceManager.setBackgroundList(list, bump = false)
     }
 
     // ==================== 纯逻辑（JVM 单测覆盖） ====================
@@ -292,23 +303,34 @@ object BackgroundImage {
         File(legacy.parentFile, FILE_NAME + TEMP_SUFFIX).delete()
         writeList(emptyList())
         // 老键一并清掉，否则下次读列表又会把它迁回来
-        AppearanceManager.clearBackgroundPath()
+        AppearanceManager.clearBackgroundPath(bump = false)
     }
 
-    /** 一次加入多张：返回 null 表示全部成功，否则是第一条失败原因（成功的那些已保留）。 */
-    fun installMany(context: Context, uris: List<Uri>): String? {
+    /** 一次加入多张的结果：[added] 是真正落盘成功的张数，[firstError] 是第一条失败原因（全成功为 null）。 */
+    class AddResult(val added: Int, val firstError: String?)
+
+    /**
+     * 一次加入多张。
+     *
+     * 必须回真实成功张数：只回「第一条错误」时调用方只好拿选集长度当成功数，
+     * 于是三张全失败也会提示「已加入 3 张」——那是说假话。
+     */
+    fun installMany(context: Context, uris: List<Uri>): AddResult {
+        var added = 0
         var firstError: String? = null
         for (uri in uris) {
             val error = install(context, uri)
-            if (error != null && firstError == null) firstError = error
+            if (error == null) added++ else if (firstError == null) firstError = error
         }
-        return firstError
+        return AddResult(added, firstError)
     }
 
     /** 删掉其中一张（文件 + 列表项）。 */
     fun remove(context: Context, path: String) {
         File(path).delete()
-        writeList(paths().filter { it != path })
+        // 直接读原始列表再写：走 [paths] 会先静默剔一遍死路径、再带版本写一遍，同样的内容写两次
+        val stored = parseList(SharedPreferencesUtil.getString(KEY_LIST, ""))
+        writeList(stored.filter { it != path })
     }
 
     /** 丢弃解码好的位图引用（不 recycle：窗口背景可能还拿着它画）。 */

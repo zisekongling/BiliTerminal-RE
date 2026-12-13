@@ -53,15 +53,18 @@ class BackgroundImagesActivity : BaseActivity() {
         if (picked.isEmpty()) return@registerForActivityResult
         // 拷图（最多 16MB / 张）+ 尺寸校验都在后台，别卡手表 UI 线程
         CenterThreadPool.run {
-            val error = BackgroundImage.installMany(this, picked)
+            val addResult = BackgroundImage.installMany(this, picked)
+            val added = addResult.added
+            val error = addResult.firstError
             runOnUiThread {
-                if (error != null) {
-                    MsgUtil.showMsg(
-                        getString(R.string.appearance_background_added_partial, picked.size, error)
-                    )
-                } else {
-                    MsgUtil.showMsg(getString(R.string.appearance_background_added, picked.size))
-                }
+                // 张数一律用真实成功数：部分 / 全部失败时不能说「已加入 N 张」
+                MsgUtil.showMsg(
+                    when {
+                        error == null -> getString(R.string.appearance_background_added, added)
+                        added > 0 -> getString(R.string.appearance_background_added_partial, added, error)
+                        else -> getString(R.string.appearance_background_failed, error)
+                    }
+                )
                 refresh()
             }
         }
