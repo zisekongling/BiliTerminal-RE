@@ -413,9 +413,10 @@ object PlayerSettingsGroups {
         out.add(SettingSection("switch", context.getString(R.string.setting_player_scale),
             SettingsKeys.PLAYER_SCALE, context.getString(R.string.desc_scale), "true"))
         // 紧挨着缩放开关（反馈 #479）：缩放到上下限时轻震一下，提示已经到头了
+        // 默认关（26.12.14 由用户拍板从「开」改回「关」）：默认就震会在日常拖动进度/缩放时频繁误触。
         out.add(SettingSection("switch", context.getString(R.string.setting_player_zoom_boundary_hint),
             SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT,
-            context.getString(R.string.desc_player_zoom_boundary_hint), "true"))
+            context.getString(R.string.desc_player_zoom_boundary_hint), "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_double_move),
             SettingsKeys.PLAYER_DOUBLEMOVE, context.getString(R.string.desc_doublemove),
             "true"))
@@ -696,7 +697,7 @@ object PlayerSettingsGroups {
                 context.getString(R.string.setting_audio_lyric_netease),
                 SettingsKeys.AUDIO_LYRIC_NETEASE,
                 context.getString(R.string.desc_audio_lyric_netease),
-                "false"
+                "true"
             ),
             SettingSection(
                 "switch",

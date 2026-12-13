@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.14 两处设置项默认值调整（用户逐项确认后拍板）**：
+  - **「听歌 → 网易云歌词兜底」默认由关改开**：设置行 `player/PlayerSettingsGroups.kt` 的 default 与消费方 `player/audio/AudioLyricProvider.isNeteaseFallbackEnabled()` 的 `getBoolean(..., false)` **必须同时改**，两处现已同为 `true`；`desc_audio_lyric_netease` 文案与 `AudioLyricProvider` 头部注释里的「默认关闭」同步改为默认开。行为后果：B 站无 CC/AI 字幕时默认就走第三方 HTTPS 匹配（仍不带 B 站 Cookie、未新增明文域名白名单，已有护栏不变）。
+  - **「画面与显示 → 缩放到头震动提示」默认由开改关**：同样两处齐改——`PlayerSettingsGroups` 的 default 与 `PlayerActivity.onZoomBoundaryHint()` 里的 `getBoolean(..., true)`，现同为 `false`；`docs/FEATURES.md`（§3.6 缩放手势段与 §14 播放器设置段）两处「默认开」文案同步。
+  - **没改的**：其余 47 项新设置项的默认值一律保持原样（用户原话「其他不变即可」）。
+  - **验证**：L0 —— `:app:assembleDebug` + 相关单测（`PlayerZoomBoundaryHintTest` 只覆盖纯函数，不含默认值断言）。
+
 - **26.12.13 菜单页 / 设置首层首帧构建开销（用户反馈「svg 图标多的地方掉帧、打开菜单和设置第一层会卡」，L1 已测）**：
   - **来路**：用户原话「优化在 svg 图标多的地方会出现掉帧的问题 / 比如打开菜单会卡，打开设置第一层会卡 / 请重点排查渲染性能」。
   - **实测归因（poc21 = API21 / 320×480 / swiftshader；wear5 = API34 / 466×466）**：菜单 `buildMenu` 主线程耗时 16 行 39–93ms（API21）、19 行 488ms 冷 / 80ms 热（API34）；把 `menu_style` 依次改成 line / text / grid 对比同一份代码，buildMenu icon 42–93ms、text 26–65ms、line 5–15ms、grid 7–33ms（API21），菜单创建 TotalTime icon 133–188ms vs line 71–94ms ⇒ **贵的是 16~19 枚 MaterialButton 的构造，不是矢量图**（line 样式同样 16 枚矢量图标，只要 5–15ms）。滚动本身不丢帧：Choreographer 逐帧采样 259 帧 p50=17ms、>33ms 仅 3 帧，icon 与 line 两个样式一样。

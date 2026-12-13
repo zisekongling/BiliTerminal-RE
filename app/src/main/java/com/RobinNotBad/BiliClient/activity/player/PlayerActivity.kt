@@ -2919,7 +2919,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun onZoomBoundaryHint(boundary: PlayerZoomPolicy.Boundary) {
         Logu.d("zoom", "boundary " + boundary.name)
-        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, true)) return
+        // 默认关，与设置页 PlayerSettingsGroups.zoomBoundaryHint 的默认值必须一致
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, false)) return
         Haptics.tick()
     }
 

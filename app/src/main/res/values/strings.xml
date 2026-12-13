@@ -4512,7 +4512,7 @@
     <string name="desc_audio_prefetch_clear">当前已占用 %1$s，点击清空所有听歌临时预缓存（不影响已下载的本地缓存）</string>
     <string name="msg_audio_prefetch_cleared">已清理 %1$s 听歌预缓存</string>
     <string name="setting_audio_lyric_netease">网易云歌词兜底</string>
-    <string name="desc_audio_lyric_netease">默认关闭；开启后，当 B 站视频没有 CC/AI 字幕时，通过 HTTPS 自动尝试匹配网易云歌词（不发送 B 站登录信息）</string>
+    <string name="desc_audio_lyric_netease">默认开启；当 B 站视频没有 CC/AI 字幕时，通过 HTTPS 自动尝试匹配网易云歌词（不发送 B 站登录信息）。关掉后只用手动选定的歌词</string>
     <string name="setting_audio_resume_enable">听歌独立断点续播</string>
     <string name="desc_audio_resume_enable">每个收藏夹、本地文件夹与合集独立记住上次听到哪首哪秒，与视频播放进度互不干扰</string>
     <string name="setting_audio_crown_volume">表冠调音</string>

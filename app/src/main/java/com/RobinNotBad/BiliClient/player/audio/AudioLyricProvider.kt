@@ -52,8 +52,8 @@ data class AudioLyricResult(
  * 2. 本地缓存目录里的离线字幕 JSON（`subtitles/` 子目录，缓存音频离线可直接显示歌词）；
  * 3. 本机 24 小时磁盘缓存（`cacheDir/audio_lyrics/<hash>.json`；本地缓存音频永不过期）；
  * 4. B 站 CC / AI 字幕（优先中文人工 > 中文 AI > 其他人工 > 其他 AI，零新域名）；
- * 5. 可选网易云歌词兜底（**默认关闭**，仅当用户在设置里手动开启 [SettingsKeys.AUDIO_LYRIC_NETEASE]
- *    或手动点击「手输歌名选词 / 搜索歌词」时才走纯 HTTPS 访问，绝不携带 B 站 Cookie）。
+ * 5. 可选网易云歌词兜底（**默认开启**，[SettingsKeys.AUDIO_LYRIC_NETEASE] 可在设置里关掉；
+ *    只要走到这一步就走纯 HTTPS 访问第三方接口，绝不携带 B 站 Cookie）。
  */
 object AudioLyricProvider {
     private const val TAG = "AudioLyricProvider"
@@ -70,7 +70,8 @@ object AudioLyricProvider {
     }
 
     fun isNeteaseFallbackEnabled(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_LYRIC_NETEASE, false)
+        // 默认开（26.12.14 用户拍板），与设置页 PlayerSettingsGroups 里那一行的默认值必须一致
+        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_LYRIC_NETEASE, true)
 
     fun load(
         context: Context,
