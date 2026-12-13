@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
-import android.util.TypedValue
 import android.view.Display
 import android.view.KeyEvent
 import android.view.View
@@ -85,9 +84,6 @@ import org.greenrobot.eventbus.ThreadMode
 private const val ROUND_TITLE_TOP_DP = 19f
 private const val ROUND_TITLE_BLOCK_DP = 116f
 private const val ROUND_TITLE_SIBLING_DP = 48f
-
-/** 圆屏顶栏时钟字号（sp）。方屏用主题给的 text_caption（11sp），这里对齐同一档。 */
-private const val ROUND_CLOCK_SP = 11f
 
 /** 圆屏下时钟距窗口顶的距离（dp）：圆盘最顶一行的弦宽是 0，时钟不能贴边。 */
 private const val ROUND_CLOCK_TOP_DP = 4f
@@ -493,8 +489,7 @@ open class BaseActivity : AppCompatActivity() {
                         }
                         clockView.alpha = 0.85f
                         clockView.layoutParams = clockParams
-                        // 直接传 sp，让 TextView 只做一次字号换算。
-                        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, ROUND_CLOCK_SP)
+                        // 只调整位置，字号与非圆屏模式一样沿用布局和主题。
                     }
 
                     // 标题块按「标题行所在高度的弦宽」限宽（26.12.11 圆屏适配 A 方案）。
