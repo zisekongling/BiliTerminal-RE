@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -50,11 +52,28 @@ class ImagePickerActivity : BaseActivity() {
         /** 拉起内置选图页的 Intent，替代原来的 `Intent(ACTION_GET_CONTENT).setType(image)`。 */
         @JvmStatic
         fun intent(context: Context): Intent = Intent(context, ImagePickerActivity::class.java)
+
+        /** 多选模式开关（26.12.14）：true 时点击=勾选，底部「完成」一次返回多张。 */
+        private const val EXTRA_MULTI = "extra_multi"
+
+        /** 多选结果：`ArrayList<Uri>`。单选模式仍然走 `setData(uri)`，契约一行未改。 */
+        const val EXTRA_RESULT_URIS = "extra_result_uris"
+
+        /** 多选模式的入口：只有背景图用它，反馈 / 发动态 / 写回复三处仍走 [intent]。 */
+        @JvmStatic
+        fun intentMulti(context: Context): Intent = intent(context).putExtra(EXTRA_MULTI, true)
     }
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var emptyText: TextView
     private lateinit var albumBtn: MaterialButton
+    private lateinit var doneBtn: MaterialButton
+
+    /** 是否多选（见 [intentMulti]）。 */
+    private val multi: Boolean by lazy { intent?.getBooleanExtra(EXTRA_MULTI, false) == true }
+
+    /** 多选模式里已勾中的图（LinkedHashSet 保序，返回顺序 = 勾选顺序）。 */
+    private val selected = LinkedHashSet<Uri>()
 
     private var allPhotos: List<Photo> = emptyList()
     private var currentAlbum: String? = null
@@ -70,8 +89,22 @@ class ImagePickerActivity : BaseActivity() {
     /** 系统选择器的结果直接转交给调用方（同一个 Uri，读权限一并带上）。 */
     private val systemLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val uri = result.data?.data
-            if (result.resultCode == Activity.RESULT_OK && uri != null) finishWith(uri)
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            val data = result.data ?: return@registerForActivityResult
+            if (!multi) {
+                val uri = data.data
+                if (uri != null) finishWith(uri)
+                return@registerForActivityResult
+            }
+            // 多选：系统选择器可能一次给多个（clipData），也可能只给一个（data）
+            val picked = ArrayList<Uri>()
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { picked.add(it) }
+            }
+            if (picked.isEmpty()) data.data?.let { picked.add(it) }
+            if (picked.isEmpty()) return@registerForActivityResult
+            selected.addAll(picked)
+            finishMulti()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,10 +114,17 @@ class ImagePickerActivity : BaseActivity() {
         recyclerView = findViewById(R.id.recyclerView)
         emptyText = findViewById(R.id.empty)
         albumBtn = findViewById(R.id.btn_album)
+        doneBtn = findViewById(R.id.btn_done)
         findViewById<View>(R.id.btn_system).setOnClickListener { openSystemPicker() }
         albumBtn.setOnClickListener { showAlbumChooser() }
         // TextButton 状态列表里的 ?attr 在 API 21/22 解析不了（会退成框架哨兵红），在这里统一兜住
         TextButtonColors.apply(albumBtn, findViewById(R.id.btn_system))
+
+        if (multi) {
+            doneBtn.visibility = View.VISIBLE
+            doneBtn.setOnClickListener { finishMulti() }
+            updateDoneLabel()
+        }
 
         recyclerView.layoutManager = CustomGridManager(this, SPAN_COUNT)
         recyclerView.adapter = adapter
@@ -175,6 +215,7 @@ class ImagePickerActivity : BaseActivity() {
             val intent = Intent(Intent.ACTION_GET_CONTENT)
             intent.type = "image/*"
             intent.addCategory(Intent.CATEGORY_OPENABLE)
+            if (multi) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             systemLauncher.launch(intent)
         } catch (e: Exception) {
             // 精简手表 ROM 可能连 GET_CONTENT 都没人处理
@@ -188,6 +229,30 @@ class ImagePickerActivity : BaseActivity() {
             Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         )
         finish()
+    }
+
+    /** 多选：把勾中的图一次交回调用方。一张都没勾时只提示，不关页面。 */
+    private fun finishMulti() {
+        if (selected.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.msg_image_picker_none_selected))
+            return
+        }
+        // 读权限：媒体库的图靠 READ_EXTERNAL_STORAGE 就能读；系统选择器给的那几个是临时授权，
+        // 调用方要在本任务内立刻拷走（背景图就是拷进私有目录，见 BackgroundImage.install）。
+        setResult(
+            Activity.RESULT_OK,
+            Intent().putParcelableArrayListExtra(EXTRA_RESULT_URIS, ArrayList(selected))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+        finish()
+    }
+
+    private fun updateDoneLabel() {
+        doneBtn.text = if (selected.isEmpty()) {
+            getString(R.string.text_image_picker_done_empty)
+        } else {
+            getString(R.string.text_image_picker_done, selected.size)
+        }
     }
 
     private inner class PhotoAdapter : RecyclerView.Adapter<PhotoAdapter.Holder>() {
@@ -226,7 +291,29 @@ class ImagePickerActivity : BaseActivity() {
                 .format(DecodeFormat.PREFER_RGB_565)
                 .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
                 .into(holder.image)
-            holder.image.setOnClickListener { finishWith(uri) }
+            if (!multi) {
+                holder.image.setOnClickListener { finishWith(uri) }
+                return
+            }
+            // 多选：点一下勾选 / 取消。选中态用一层主题色叠色标记——
+            // 手表格子里只有 60dp 左右，画边框看不清。
+            val picked = selected.contains(uri)
+            holder.image.colorFilter = if (picked) {
+                PorterDuffColorFilter(0x6600A1FF, PorterDuff.Mode.SRC_OVER)
+            } else {
+                null
+            }
+            holder.image.contentDescription = if (picked) {
+                getString(R.string.text_image_picker_item) + " ✓"
+            } else {
+                getString(R.string.text_image_picker_item)
+            }
+            holder.image.setOnClickListener {
+                if (selected.contains(uri)) selected.remove(uri) else selected.add(uri)
+                @Suppress("NotifyDataSetChanged")
+                notifyDataSetChanged()
+                updateDoneLabel()
+            }
         }
 
         override fun getItemCount(): Int = items.size

@@ -179,6 +179,16 @@ object SettingsKeys {
      */
     const val UI_BACKGROUND_SCRIM = "appearance_background_scrim"
     /**
+     * 背景图**列表**（多张轮换，26.12.14）：换行分隔的绝对路径，顺序即加入顺序；空串 = 未设置。
+     * 老的单张键 [UI_BACKGROUND_PATH] 只在迁移时读一次。
+     */
+    const val UI_BACKGROUND_LIST = "appearance_background_list"
+    /**
+     * 背景图轮换序号：每次冷启动自增，取模得到本次用第几张。
+     * 存在偏好里而不是内存里，才能做到「每次启动换一张」。
+     */
+    const val UI_BACKGROUND_SEQ = "appearance_background_seq"
+    /**
      * 是否关闭全局页面转场动画（默认 false = 保留动画）。
      *
      * 手表小屏上转场那 200ms 什么都不能做，所以给一个总开关。执行层在 `util/PageMotion`：

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.message
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -10,6 +11,7 @@ import androidx.fragment.app.Fragment
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.user.info.UserInfoActivity
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.UserInfo
@@ -79,6 +81,7 @@ class PrivateUserCardFragment : Fragment() {
         dndBtn = view.findViewById(R.id.chat_user_dnd)
         topBtn = view.findViewById(R.id.chat_user_top)
         val reportBtn = view.findViewById<TextView>(R.id.chat_user_report)
+        val cardView = view.findViewById<View>(R.id.chat_user_card)
 
         nameView.text = name.ifEmpty { getString(R.string.text_private_session_card_name) }
         bindAvatar(avatar)
@@ -103,6 +106,19 @@ class PrivateUserCardFragment : Fragment() {
             dndBtn.isEnabled = false
             topBtn.isEnabled = false
             reportBtn.isEnabled = false
+        } else {
+            // 26.12.14：点卡片进这个人的主页。系统 / 粉丝团会话本来就拿不到这一页
+            // （PrivateMsgActivity 只给真实用户会话加第 1 页），这里再按 uid 兜一次：
+            // 拿不到 mid 时保持不可点，免得点下去只有水波纹、没有任何反应。
+            // 只在 View 上挂 OnClickListener，不接管触摸事件，ViewPager 的左右滑不受影响。
+            cardView.isClickable = true
+            cardView.isFocusable = true
+            cardView.setOnClickListener {
+                startActivity(
+                    Intent(requireContext(), UserInfoActivity::class.java)
+                        .putExtra("mid", uid)
+                )
+            }
         }
     }
 

@@ -774,6 +774,12 @@
             android:exported="false"
             android:label="@string/storage_page_title"
             android:screenOrientation="locked" />
+        <!-- 已选背景图管理页（26.12.14）：只被「背景与字体 → 管理已选背景图」拉起，不导出。 -->
+        <activity
+            android:name=".activity.settings.BackgroundImagesActivity"
+            android:exported="false"
+            android:label="@string/pagename_background_images"
+            android:screenOrientation="locked" />
         <!-- 文件管理器：设置页「存储路径」入口与字体选择共用一页，只被应用内部启动。
              不导出、锁竖屏（与其它设置页一致）；标签用本页专属字符串。 -->
         <activity

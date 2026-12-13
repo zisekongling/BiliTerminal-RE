@@ -33,7 +33,36 @@
   - **无障碍**：`a11y_music_entry` 补「长按可复制歌名」，让读屏用户知道这个隐藏手势。
   - **L0**：`:app:assembleDebug` 两 flavor 通过（BUILD SUCCESSFUL）；`:app:testStandardDebugUnitTest --rerun` 真实重跑 471 套件 / 5,015 例，0 失败 0 错误 0 跳过。
   - **未验证（L2，交人工）**：手表上长按这一行的手感与命中（会不会被列表滚动 / 点按抢走）、提示文案观感、剪贴板里是否确实是裸歌名。
-
+- **26.12.14 背景图支持多张轮换（用户要求，L0 已验）**：
+  - **来路**：用户原话「2，可以让用户选很多张图」。口径由用户逐条拍板：**冷启动换一张 / 选图页多选 / 上限 10 张 / 旧图自动并入 / 管理页做缩略图网格**。
+  - **数据层**：单张路径 → 路径列表（新键 `appearance_background_list`，换行分隔）+ 轮换序号（`appearance_background_seq`）。落盘目录从 `filesDir/appearance/background.img` 改为 `filesDir/appearance/bg/bg_<nanoTime>.img`——文件名用 nanoTime，同一次多选里连着加两张不会撞名。
+  - **轮换**：`BackgroundImage.currentPath()` 先按 `nextIndex(seq, size)` 取模算出本次下标，再把序号 +1 落盘，于是**每次冷启动换下一张**；同一次使用期间序号只在首次询问时前进，页面之间不跳图。解码缓存仍是**一份**（键为「路径+大小+修改时间」），张数变多不涨内存。
+  - **上限**：`appendCapped` 纯函数，超过 10 张时淘汰**最早加入**的那张（列表头部），被淘汰的文件同时删掉，不留垃圾。
+  - **迁移**：第一次读列表时若列表为空，把旧键 `appearance_background_path` 的那张并进列表（升级后背景不变）；`clear()` 会把旧键一并清掉，否则下次又会迁回来。文件被外部删掉（清存储）时 `paths()` 顺手剔掉死路径。
+  - **选图**：`ImagePickerActivity` 新增**多选模式**（`intentMulti`）：点击=勾选（缩略图上叠一层半透明主题色，手表格子里画边框看不清），底部「完成（N）」一次回 `EXTRA_RESULT_URIS`；系统选择器那条路也支持 clipData 多图。**单选契约一行未改**——反馈 / 发动态 / 写回复 / 换头像四处仍走 `intent`。
+  - **管理页**：新增 `activity/settings/BackgroundImagesActivity`（清单里 `exported=false` + `screenOrientation=locked`）：三列缩略图，点一张删一张（`TerminalDialog.confirm` 确认），底部「添加图片」继续加，删空了显示空态。设置页「背景与字体」多一行「管理已选背景图」入口，回来会 `rebuild + recreate` 刷新张数摘要与窗口背景。
+  - **设置页文案**：摘要从「当前：已设置」改为「当前：N 张，每次启动换一张」，选图入口从单选改多选，加图成功提示「已加入 N 张背景图」。
+  - **单测**：`BackgroundImageTest` 新增 7 例覆盖 `parseList` / `joinList` / `nextIndex`（含 0 张、负序号、大序号）/ `appendCapped`（超限淘汰、去重、空加入、上限为 0）/ `MAX_IMAGES == 10`；另把 `setBackgroundPath_persistsAndBumpsVersion` 改成用真实临时文件（新语义下老键只在文件真的存在时才迁移），并加断言「迁移只发生一次、不额外顶版本号」。
+  - **L0**：已验——首轮 `:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD FAILED in 1m 11s**：**5,000 例 / 3 失败**，三条都在本轮引入、已修：① `DebugActivityExportTest` 报「`.activity.settings.BackgroundImagesActivity` 在 debug 包里缺 `exported=true` 或 `permission=android.permission.DUMP`」——新页面没登记进 `src/debug/AndroidManifest.xml`（该测试要求主清单里每个非导出页面在 debug 清单里都挂 DUMP），补上后绿；② `File.createTempFile("bg", …)` 前缀不足 3 字符抛 `IllegalArgumentException`，改 `"bgtmp"`；③ `appendCapped(…, max = 0)` 的用例断言写反——实现把 `max <= 0` 当「不设上限」（宁可多留也不误删用户的图），用例改为断言这一点。修完重跑 **BUILD SUCCESSFUL in 13s**（编译全 up-to-date，只重跑单测与打包）：**469 套件 / 5,000 例 / 0 失败 / 0 错误 / 0 跳过**，standard / coexist 共 8 个 debug APK 全部重新生成（结果 XML 与 APK 时间戳均为 16:46）。
+  - **审查修正（26.12.13，合入前）**：① `installMany` 改回 `AddResult(added, firstError)`，两个调用方按真实成功数出文案，全失败不再说「已加入 N 张」（复用 `appearance_background_failed`）；② 「本次使用期间不跳图」改为缓存选中的 path 而不是下标，管理页删图后不再跳到另一张；③ 列表写入统一走 `AppearanceManager.setBackgroundList(bump = false)`，模块不再直接写偏好，`clear()` 只 bump 一次、`remove()` 一次写入。审查报告见 `outputs/pr60/REVIEW.md`。
+  - **合并后 L0（26.12.13，合并 `4b2a4923` / 交接单 `46411ee2`）**：`:app:testStandardDebugUnitTest --rerun` **BUILD SUCCESSFUL in 3m 36s**——433 个结果文件 / **4,632 例 / 0 失败 / 0 错误 / 0 跳过**；`:app:assembleDebug` 两 flavor **BUILD SUCCESSFUL in 1m 45s**，8 个 debug APK 全出。本机另有 gradle daemon 并行时，`kotlin.daemon.jvmargs=-Xmx2048m` 会撞 `Not enough memory to run compilation` / `OutOfMemoryError: Java heap space`；本次临时把 `gradle.properties:72` 调到 `-Xmx3584m` 并加 `--no-parallel --max-workers=2` 才跑过，**该临时改动已还原、未进提交**（要让本机默认能单跑，得单独评估调 `gradle.properties` 的内存余量）。
+  - **未验证（L2，交人工）**：多选勾选手感、管理页删图、冷启动真的换图、张数多时的内存与启动耗时，见 `docs/review/l2-pending.md` §FE。
+- **26.12.14 私信用户卡片可点进用户主页（用户要求，L0 已验）**：
+  - **来路**：用户原话「私信第一页的那个用户卡片点击可以进用户主页」。
+  - **改法**：`res/layout/fragment_private_user_card.xml` 给那张 `MaterialCardView` 加 `@+id/chat_user_card`；`activity/message/PrivateUserCardFragment.kt` 在 `onViewCreated` 里对 `uid > 0` 的会话把卡片设成可点（`isClickable` / `isFocusable` + `OnClickListener`），点了 `startActivity(Intent(…, UserInfoActivity::class.java).putExtra("mid", uid))`——与评论区点头像、短视频点作者进的是同一页。
+  - **为什么按 uid 判而不是按会话类型判**：卡片页本来就只给真实用户会话（`PrivateMsgActivity` 的 `canShowCard` 已排除系统会话与粉丝团），这里再用 `uid > 0` 兜一次，拿不到 mid 时保持不可点——免得点下去只有水波纹、没有任何反应。
+  - **不动手势**：只在卡片上挂 `OnClickListener`，不接管触摸事件，ViewPager 的左右滑（回聊天页 / 进卡片页）一行未改；卡片的跑马灯用的是 `isSelected`，与卡片获得焦点互不干扰。
+  - **单测**：无新增——Fragment 的点击要真实 `Context` + 启动 Activity，仓里没有 Robolectric。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 43s**：**469 套件 / 4,993 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 与 8 个 debug APK 均为 12/13 16:31 重跑产物）。比上一轮 #528 的 471/5,008 少 2 套件 15 例，是因为这一轮在 `main` 上跑、`feat/danmaku-tap-menu` 分支的 `DanmakuTapMenuPolicyTest` / `DanmakuBlockUserPolicyTest` 不在这个分支里，不是用例丢失。
+  - **未验证（L2，交人工）**：点卡片的落点与手感（是不是整张卡片都能点、误触率、水波纹是否被圆角裁掉），见 `docs/review/l2-pending.md` §FD。
+- **26.12.14 开屏文字不跟随自定义字体（控制台反馈 #528，L0 已验）**：
+  - **来路**：控制台待处理反馈 #528（HUAWEI Simba-AL00，26.12.x）原话「开屏画面的字体跟自主选择的字体不一致」。
+  - **根因**：全工程唯一不继承 `BaseActivity` 的页面就是开屏页（`activity/SplashActivity.kt` 里 `class SplashActivity : Activity()`，首屏刻意走最轻的 Activity），而自定义字体 / 圆角 / 描边 / 行距的套用挂在 `BaseActivity.onContentChanged()`（`activity/base/BaseActivity.kt:946-948` → `ui/appearance/AppearanceApplier.applyToContentView`）。开屏页没有这条链路，`res/layout/activity_splash.xml` 的 `splashText` 就一直是系统字体。
+  - **改法**：`SplashActivity.onCreate` 在 `setContentView(R.layout.activity_splash)` 之后补一次 `AppearanceApplier.applyToContentView(this)`。**位置必须在 `reserveTypewriterHeight()` 之前**——那段按 `splashTextView.lineHeight` 预留打字机文字区高度，用系统字体行高算出来的框换成自定义字体后会矮一截，文字块又开始上下跳（正是 `reserveTypewriterHeight` 注释里想避免的现象）。
+  - **代价**：未装自定义字体时 `FontStyle.typeface()` 返回 null、`AppearanceApplier` 入口立即短路，一次遍历都不做；装了字体则把「首次解析字体文件」从第一个 `BaseActivity` 页提前到开屏这一屏，总工作量不变（进程级缓存，只解析一次）。
+  - **单测**：无新增——Activity 生命周期 + 真实 `Typeface`，仓里没有 Robolectric，这段没有可测的纯函数，靠 L0 编译 + L2 看画面。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL**：**471 套件 / 5,008 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 时间戳 12/13 16:23，全部为本次重跑），standard / coexist 两套 debug APK 共 8 个全出。首轮曾红一条 `ConventionGuardTest > 没有被强推入库的忽略文件`：它用 `ProcessBuilder("git", …)` 起子进程，而本机 PATH 里没有 git（`git.exe` 在 `Q:\git\cmd`），`.start()` 直接抛 `IOException`——把 `Q:\git\cmd` 加进 PATH 后重跑即绿；`git ls-files -ci --exclude-standard` 本身输出为空、退出码 0，不是代码问题。
+  - **未验证（L2，交人工）**：① 装一个自定义字体后，开屏文字是否真的换成该字体、打字机逐字上屏时文字块不再上下跳；② 冷启动首帧有没有肉眼可见的变慢（尤其字体文件较大时）。三条验收步骤见 `docs/review/l2-pending.md` §FC。
 - **26.12.13 菜单「继续播放」按内容类型分流：番剧 / 电影 / 纪录片进详情页、直播回直播间（用户需求）**：
   - **来路**：用户原话「继续播放按钮可以读取番剧，电影，纪录片，直播的内容并自动跳转到对应的详情页或播放页」。现状是这条入口只会起播器：`PlayerApi.buildResumeIntent` 对 PGC 直接按 `PlayerData(TYPE_BANGUMI)` 起播（拿到的是单集、不经过详情页），对直播一律 `return null`（根本不记会话），而用户要的是「按类型落到该去的地方」。拍板：短按按类型自动跳；直播看满 5 秒才记；投稿保持直接续播。
   - **改法**：

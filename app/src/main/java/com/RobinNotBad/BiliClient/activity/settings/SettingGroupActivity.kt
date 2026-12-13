@@ -257,21 +257,39 @@ class SettingGroupActivity : RefreshListActivity() {
     private val backgroundPickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null) return@registerForActivityResult
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val data = result.data ?: return@registerForActivityResult
+        // 多选模式回列表；单选（系统选择器那条老路径）仍可能只给 data.data
+        @Suppress("DEPRECATION")
+        val picked: List<Uri> = data.getParcelableArrayListExtra<Uri>(ImagePickerActivity.EXTRA_RESULT_URIS)
+            ?: listOfNotNull(data.data)
+        if (picked.isEmpty()) return@registerForActivityResult
         // 拷贝（最多 16MB）+ 尺寸校验放后台，别卡手表的 UI 线程
         CenterThreadPool.run {
-            val error = BackgroundImage.install(this, uri)
+            val addResult = BackgroundImage.installMany(this, picked)
+            val added = addResult.added
+            val error = addResult.firstError
             runOnUiThread {
-                if (error != null) {
-                    MsgUtil.showMsg(getString(R.string.appearance_background_failed, error))
-                } else {
-                    MsgUtil.showMsg(getString(R.string.appearance_background_applied))
-                    rebuild(AppearanceTree.GROUP_BACKDROP)
-                    recreate()
-                }
+                // 张数一律用真实成功数：部分 / 全部失败时不能说「已加入 N 张」
+                MsgUtil.showMsg(
+                    when {
+                        error == null -> getString(R.string.appearance_background_added, added)
+                        added > 0 -> getString(R.string.appearance_background_added_partial, added, error)
+                        else -> getString(R.string.appearance_background_failed, error)
+                    }
+                )
+                rebuild(AppearanceTree.GROUP_BACKDROP)
+                recreate()
             }
         }
+    }
+
+    /** 管理页回来要刷新张数摘要与窗口背景（删过图就变了，且可能删掉的正是本次轮换到的那张）。 */
+    private val backgroundManageLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        rebuild(AppearanceTree.GROUP_BACKDROP)
+        recreate()
     }
 
     /**
@@ -695,7 +713,7 @@ class SettingGroupActivity : RefreshListActivity() {
             ?.let { getString(R.string.setting_font_current, it) }
             ?: getString(R.string.settingtext_settinggroupactivity_039)
         AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
-            getString(R.string.appearance_background_current_on)
+            getString(R.string.appearance_background_current_on_multi, BackgroundImage.paths().size)
         else getString(R.string.appearance_background_current_off)
         // 开屏文字这一行不再显示固定的说明，而是「当前文案」压成一行（换行显示为 ⏎），
         // 用户点进去之前就能确认自己上次写了什么（反馈 #471）
@@ -924,6 +942,8 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
+            AppearanceTree.Effect.MANAGE_BACKGROUND ->
+                backgroundManageLauncher.launch(Intent(this, BackgroundImagesActivity::class.java))
             AppearanceTree.Effect.OPEN_ISLAND -> startActivity(
                 Intent(this, SettingGroupActivity::class.java).apply {
                     putExtra("group_type", GROUP_ISLAND)
@@ -1201,7 +1221,8 @@ class SettingGroupActivity : RefreshListActivity() {
      */
     private fun pickBackgroundImage() {
         try {
-            backgroundPickerLauncher.launch(ImagePickerActivity.intent(this))
+            // 多选：一次挑多张，加入列表（上限 10 张，超出淘汰最早的）
+            backgroundPickerLauncher.launch(ImagePickerActivity.intentMulti(this))
         } catch (e: Throwable) {
             // 选图页就在本包内，正常不会触发；留兜底避免个别 ROM 的 Activity 启动限制
             MsgUtil.showMsg(getString(R.string.appearance_background_no_picker))
