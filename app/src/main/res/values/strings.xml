@@ -1218,6 +1218,11 @@
     <string name="desc_player_rotate_software">在极少数手表上（如小米手表），系统旋屏存在显示不全的问题。打开此开关，播放器将会使用软件旋屏方法（旋转根布局，不依赖系统「自动旋转」）。注意：软件旋屏需要「显示方式」为纹理视图——用表面视图时画面不会跟着转，点一次旋转就会自动把显示方式改成纹理视图，下次进播放器生效。</string>
     <string name="msg_player_rotate_switch_texture">已切换为纹理视图，重新进入播放器生效</string>
     <string name="msg_player_live_refreshing">网络不佳，正在刷新直播流</string>
+    <!-- 直播间「刷新」键（控制台反馈）：直播从后台切回时会从切出那一帧继续播、不是最新帧，
+         需要一颗刷新键把画面校准到最新帧。按钮就摆在进度条原来的位置。 -->
+    <string name="player_live_refresh">刷新</string>
+    <string name="msg_player_live_refreshing_manual">正在刷新直播流</string>
+    <string name="msg_player_live_refresh_failed">没拿到新地址，已重连当前线路</string>
     <string name="desc_player_viewpoints">显示视频的章节看点信息，可快速跳转到指定章节</string>
     <string name="desc_player_interaction_debug">在互动视频播放时，在左侧倍速按钮上方显示调试按钮，可以查看和修改互动视频的变量</string>
     <string name="desc_player_texture_linear_filter">Android 4.4 上视频用 TextureView 显示时画面会发糊：系统的纹理绘制到 5.0 才开始自动做线性过滤，4.4 走最近邻采样。打开此开关后画面会被放大万分之一，迫使系统改用线性过滤，代价是四边各裁掉约 0.005% 的画面。4.4 及以下默认打开，5.0 及以上默认关闭（在这些版本上开关无效）。</string>

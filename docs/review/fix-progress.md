@@ -502,6 +502,13 @@
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/shortvideo/ShortVideoSourcePolicyTest.kt` 4 例（默认推荐页视频 / `story` 才回退 / 7 种脏值走默认 / 显示名与存档值一一对应且默认值在候选项里）。
   - **L0**：`./gradlew.bat :app:assembleStandardDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 15s**（首轮编译在 `SettingGroupActivity` 报错：`@JvmField` 的 `storedValues` / `displayNameRes` 被当函数调用，改成字段访问后过）；最后一处改动（续批失败也上报）落盘后又增量复跑一次，**BUILD SUCCESSFUL in 32s**，单测全绿。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EK（EK1–EK6：默认就是推荐页视频、切回短视频流、屏蔽生效、播完不卡住、只看 TA 进出、设置索引搜得到）。
+- **26.12.11 直播间播放器：去掉进度条、换成「刷新」键（控制台反馈，L0 已验，L2 待人工）**：
+  - **来路**：控制台反馈原话「还有直播间的那个进度条删掉吧」「换个刷新键」——理由是从后台切回直播间时，直播从切出那一帧继续播、不是最新帧，需要一颗键手动校准。
+  - **改法**：`PlayerActivity.showcon()` 里直播时不再放 `seekbar_progress`，改为露出新增的 `btn_live_refresh`（`activity_player.xml` 的 `bottom_control` 顶部，占进度条原位置，`?attr/playerActionBackground` 圆角、24dp 高、`minWidth 76dp`）；`hidecon()` 一并收起。点击走新增的 `refreshLiveStream()`：1.5 秒冷却（`player/LiveRefreshPolicy.shouldAcceptTap`，`SystemClock.elapsedRealtime()` 计时）→ `++liveReconnectGeneration` 代际守卫 → 后台 `LiveApi.getRoomPlayInfo(aid, 10000)` + `LiveStreamSelector.orderedForFailover` 换新候选表（同时把 `liveUrlRefreshedInCycle` 复位，让自动容错还能再刷一次地址）→ `retryAfterPlayerError(0L)` 从最新流位置重建。没有房间号或接口失败时提示「没拿到新地址，已重连当前线路」并原地重连兜底；空串地址由 `LiveRefreshPolicy.usableCandidates` 滤掉（避免 IJK 吃一个 -10000）。
+  - **文案**：`strings.xml` 新增 `player_live_refresh`（刷新）、`msg_player_live_refreshing_manual`（正在刷新直播流）、`msg_player_live_refresh_failed`（没拿到新地址，已重连当前线路）。
+  - **不做**：没动自动容错的 `switchLiveCandidate()` 轮候选逻辑，也没碰点播路径——普通视频的进度条、拖动、倍速与改前一致。
+  - **L0**：双 flavor `:app:assembleDebug` 成功 + `:app:testStandardDebugUnitTest` 全绿（新增 `LiveRefreshPolicyTest` 4 例）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §FF 的 7 项（进度条消失、刷新键观感、刷新是否真校准到最新帧、连点冷却、断网兜底、点播回归、锁定态与自动隐藏）。
 - **26.12.11 去掉「没有社区标注的广告点」时的跳过广告提示（用户要求，L0 已验）**：
   - **改法**：`PlayerActivity` 删掉那句空表提示的判定方法、它的调用点与该提示的去重字段，`strings.xml` 删掉对应文案——开了跳过广告、而这条视频的社区标注是空表时不再弹那句提示（提交 `a082362e`）。跳过逻辑本身与点「不准」的反悔提示不变。L0：双 flavor `assembleDebug` + 各 4810 例单测全绿。
 - **26.12.11 圆屏顶栏 / 底栏适配 A 方案：顶栏标题两行限宽 + 底栏弦内避让（用户报，L0 已验 + 模拟器几何已验）**：

@@ -141,6 +141,7 @@ import com.RobinNotBad.BiliClient.player.LocalAudioTrackPolicy
 import com.RobinNotBad.BiliClient.player.ForegroundResumeAction
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.LiveRefreshPolicy
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.VodResumeWatchdogAction
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
@@ -354,6 +355,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private lateinit var seekbar_progress: HighEnergyProgressBar
     private lateinit var seekbar_speed: SeekBar
     private lateinit var text_progress: TextView
+    /**
+     * 直播间「刷新」键（控制台反馈）：直播时顶替进度条的那颗小胶囊，只在直播页出现。
+     *
+     * 存在的理由：直播从后台切回时会从切出那一帧继续播、不是最新帧，回前台的自动重连
+     * 也不保证落在最新位置，用户需要一颗能手动校准的键（见 [refreshLiveStream]）。
+     */
+    private lateinit var btn_live_refresh: TextView
     /** 连播队列按钮：图标按钮，当前模式写在 contentDescription 里（见 [updateQueueModeButton]）。 */
     private lateinit var queue_mode_btn: ImageButton
     /**
@@ -669,6 +677,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var vodWentBackgroundWhilePaused: Boolean = false
     private var livePrepareWatchdog: Runnable? = null
     private var liveUrlRefreshedInCycle: Boolean = false
+    /** 上次被接受的「手动刷新直播流」时刻（`SystemClock.elapsedRealtime()`，0 = 还没点过），见 [refreshLiveStream]。 */
+    private var liveRefreshTapMs: Long = 0L
 
     // ---- 点播回前台续播（反馈 #524）----
     /**
@@ -2037,6 +2047,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             btn_control.visibility = View.GONE
             seekbar_progress.visibility = View.GONE
             seekbar_progress.isEnabled = false
+            // 进页面时控制栏本身是可见的（XML 默认，到点才自动收），刷新键要一起露出来
+            btn_live_refresh.visibility = View.VISIBLE
             prepareDanmaku { it.prepareEmpty() }
             // 新版直播态（设计稿 A2）：弧 / 进度行让位给「直播 pill + 人数」，中心键保留。
             // 必须放在上面 btn_control 置 GONE 之后——setLiveMode 会把中心键重新放出来。
@@ -2132,6 +2144,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_quality = findViewById(R.id.button_quality)
         btn_viewpoint = findViewById(R.id.viewpoint_btn)
         seekbar_progress = findViewById(R.id.videoprogress)
+        btn_live_refresh = findViewById(R.id.btn_live_refresh)
+        btn_live_refresh.setOnClickListener { refreshLiveStream() }
         applyCoverTint()
         swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
         swipe_seek_text = findViewById(R.id.swipe_seek_text)
@@ -2936,9 +2950,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         left_control.visibility = View.VISIBLE
         layout_top.visibility = View.VISIBLE
         bottom_buttons.visibility = View.VISIBLE
-        seekbar_progress.visibility = View.VISIBLE
-        seekbar_progress.isEnabled = false
-        seekbar_progress.postDelayed(progressbarEnable, 200)
+        if (isLiveMode) {
+            // 直播没有进度概念：进度条整条让位给「刷新」键（控制台反馈——从后台切回时
+            // 画面会停在切出那一帧，用户要一颗能手动校准到最新帧的键）
+            seekbar_progress.visibility = View.GONE
+            btn_live_refresh.visibility = View.VISIBLE
+        } else {
+            btn_live_refresh.visibility = View.GONE
+            seekbar_progress.visibility = View.VISIBLE
+            seekbar_progress.isEnabled = false
+            seekbar_progress.postDelayed(progressbarEnable, 200)
+        }
         if (!isLiveMode && !isAudioOnlyMode) {
             text_speed.visibility = View.VISIBLE
             if (isPrepared) updateDebugButtonVisibility()
@@ -2995,6 +3017,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         layout_top.visibility = View.GONE
         bottom_buttons.visibility = View.GONE
         seekbar_progress.visibility = View.GONE
+        btn_live_refresh.visibility = View.GONE
         // 控制栏自动隐藏时，无极调音弹层也要收掉：它盖住画面且拦截触摸，留着就点不到播放区。
         if (::layout_volume.isInitialized && layout_volume.visibility == View.VISIBLE) {
             layout_volume.removeCallbacks(hideVolumePanel)
@@ -4952,6 +4975,59 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         MsgUtil.showMsg(UiText.of("网络不佳，正在切换线路"))
         // 直播不续播位置：从最新的流位置重新开始
         retryAfterPlayerError(0L)
+    }
+
+    /**
+     * 直播间「刷新」键（控制台反馈）：手动重取播放地址，再从最新流位置重建播放器。
+     *
+     * 为什么需要它：直播从后台切回时会从**切出那一帧**继续播，不是最新帧；[reconnectLiveAfterBackground]
+     * 虽然会重连最新流，但它只在「退过后台 / Surface 掉了 / 缓冲中」等条件成立时才动手，
+     * 用户看到的仍是旧画面时就少一条自救的路。这颗键不判条件，点了就重新拉地址重连。
+     *
+     * 与 [switchLiveCandidate] 的区别：那条是「按候选表轮线路、轮完一圈才刷新地址」的自动容错，
+     * 这里是无条件刷新——用户点了就认，不再看他手里是不是还有别的线路可切。
+     * 拿不到房间号（[aid] 为 0）或接口失败时退化成原地重建，至少能把卡住的那一帧甩掉。
+     */
+    private fun refreshLiveStream() {
+        if (!isLiveMode) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!LiveRefreshPolicy.shouldAcceptTap(now, liveRefreshTapMs)) return
+        liveRefreshTapMs = now
+        Logu.d("直播恢复", "用户手动刷新直播流 aid=$aid")
+        MsgUtil.showMsg(getString(R.string.msg_player_live_refreshing_manual))
+        if (aid <= 0L) {
+            Logu.w("直播恢复", "没有房间号，手动刷新退化为原地重连")
+            retryAfterPlayerError(0L)
+            return
+        }
+        // 与 switchLiveCandidate 共用代际守卫：这期间若已经由别处触发过重建，这次的结果就作废
+        val gen = ++liveReconnectGeneration
+        CenterThreadPool.run {
+            val refreshed = try {
+                val playInfo = LiveApi.getRoomPlayInfo(aid, 10000)
+                LiveStreamSelector.orderedForFailover(playInfo, 0).map { it.url }
+            } catch (e: Exception) {
+                Logu.w("直播恢复", "手动刷新直播流失败：${e.message}")
+                emptyList()
+            }
+            runOnUiThread {
+                if (destroyed || isFinishing || gen != liveReconnectGeneration) return@runOnUiThread
+                val usable = LiveRefreshPolicy.usableCandidates(refreshed)
+                if (usable.isNotEmpty()) {
+                    liveUrlCandidates = ArrayList(usable)
+                    liveCandidateIndex = 0
+                    video_url = liveUrlCandidates[0]
+                    // 候选表整个换了新的：新一轮从「本周期还没刷新过」开始，
+                    // 这样它要是也起不来，自动容错还能再拉一次地址，而不是干耗旧表。
+                    liveUrlRefreshedInCycle = false
+                    Logu.d("直播恢复", "手动刷新拿到 ${liveUrlCandidates.size} 条线路，切到第 0 条")
+                } else {
+                    MsgUtil.showMsg(getString(R.string.msg_player_live_refresh_failed))
+                }
+                // 无论有没有新地址都重建一次：没有新地址时这是「甩掉卡住的那一帧」的兜底
+                retryAfterPlayerError(0L)
+            }
+        }
     }
 
     /**
