@@ -1198,6 +1198,16 @@ class VideoInfoFragment : BaseFragment() {
                 label.text = getString(R.string.uitext_videoinfofragment_036, name)
                 label.contentDescription = getString(R.string.a11y_music_entry, name)
                 row.setOnClickListener { openMusicDetail(bgm) }
+                // 长按复制歌名：行上显示的是「发现《…》」，这里只把裸歌名送进剪贴板，
+                // 方便直接粘到音乐 App 里搜。与同页 BV 号的长按复制一致——直接复制 + 一句提示，
+                // 不走「长按复制」开关那个选段页面（那是给长文本用的）。
+                row.setOnLongClickListener {
+                    val ctx = context
+                    if (ctx == null || name.isEmpty()) return@setOnLongClickListener true
+                    StringUtil.copyText(ctx, name)
+                    MsgUtil.showMsg(getString(R.string.msg_music_name_copied))
+                    true
+                }
                 row.visibility = View.VISIBLE
             }
         }

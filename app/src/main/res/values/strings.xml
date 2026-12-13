@@ -3314,7 +3314,8 @@
     <string name="uitext_videoinfofragment_035">打不开系统设置，请手动在系统设置中允许通知</string>
     <string name="uitext_videoinfofragment_036">发现《%1$s》</string>
     <string name="uitext_videoinfofragment_037">当前版本暂不支持查看音乐详情</string>
-    <string name="a11y_music_entry">背景音乐：%1$s</string>
+    <string name="msg_music_name_copied">歌名已复制</string>
+    <string name="a11y_music_entry">背景音乐：%1$s，长按可复制歌名</string>
     <string name="text_activitysenddynamic_06">仅自己可见</string>
     <string name="text_activitysenddynamic_07">关闭评论</string>
     <string name="text_activityplayer_09">无极调音</string>

@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 视频详情「发现《歌名》」一行支持长按复制歌名（用户要求）**：
+  - **来路**：用户原话「长按视频详情里的发现歌曲按钮可以复制歌名，添加这个功能」。
+  - **改法**：`activity/video/info/VideoInfoFragment.kt` 的 `loadMusicEntry()` 在给 `R.id.music_entry` 装点击的同时补 `setOnLongClickListener`——把已经过 `MusicEntryText.songName()` 归一的裸歌名用 `StringUtil.copyText` 送进剪贴板，再提示「歌名已复制」（新增 `strings.xml` 的 `msg_music_name_copied`）。点按仍是进音乐详情，两者互不影响；`music_title` 为空（有 music_id 但没标题）时只吞掉长按、不复制空串。
+  - **不做**：没走「长按复制」开关的选段页（`StringUtil.setCopy` 那条路径），而是与同页 BV 号的长按复制一致：直接复制 + 一句提示；这一行是短文本，弹选段页反而多一步。
+  - **无障碍**：`a11y_music_entry` 补「长按可复制歌名」，让读屏用户知道这个隐藏手势。
+  - **L0**：`:app:assembleDebug` 两 flavor 通过（BUILD SUCCESSFUL）；`:app:testStandardDebugUnitTest --rerun` 真实重跑 471 套件 / 5,015 例，0 失败 0 错误 0 跳过。
+  - **未验证（L2，交人工）**：手表上长按这一行的手感与命中（会不会被列表滚动 / 点按抢走）、提示文案观感、剪贴板里是否确实是裸歌名。
+
 - **26.12.13 菜单「继续播放」按内容类型分流：番剧 / 电影 / 纪录片进详情页、直播回直播间（用户需求）**：
   - **来路**：用户原话「继续播放按钮可以读取番剧，电影，纪录片，直播的内容并自动跳转到对应的详情页或播放页」。现状是这条入口只会起播器：`PlayerApi.buildResumeIntent` 对 PGC 直接按 `PlayerData(TYPE_BANGUMI)` 起播（拿到的是单集、不经过详情页），对直播一律 `return null`（根本不记会话），而用户要的是「按类型落到该去的地方」。拍板：短按按类型自动跳；直播看满 5 秒才记；投稿保持直接续播。
   - **改法**：
