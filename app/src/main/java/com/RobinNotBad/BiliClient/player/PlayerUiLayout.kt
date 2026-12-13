@@ -231,6 +231,51 @@ object PlayerUiLayout {
         return unplacedKeys(layout).filter { PlayerButtons.byKey(it)?.overflowHidden != true }
     }
 
+    // ==================== 一帧的渲染计划（用户反馈：有的机器按键装不下） ====================
+
+    /** 一个区这一帧要画的槽位，外加**被容量裁掉、必须另找地方**的按钮 key。 */
+    data class RenderPlan(val slots: List<Slot>, val droppedKeys: List<String>)
+
+    /** 一格槽位里的全部按钮 key（单按钮一格；组是它的成员，空组没有成员）。 */
+    fun keysOf(slot: Slot): List<String> = when (slot) {
+        is Slot.Button -> listOf(slot.key)
+        is Slot.Group -> slot.keys
+    }
+
+    /**
+     * 算某区这一帧画什么（用户反馈：小屏机器上「按钮少了几颗」）。
+     *
+     * 容量（[capacityFor]）是按可用尺寸量出来的，小屏手表上默认布局的第 3 格 / 底部第 2 格确实放不下；
+     * 但**「放不下」不等于「可以弄丢」**：渲染层原来直接 `break` 掉，那些按钮既不上屏、也不进收纳格
+     * （收纳格只收「没摆进槽位」的 key，见 [overflowKeys]），用户再也点不到它们。
+     *
+     * 这里的口径是被裁的槽位把 key 交出来，由播放页收进本区的收纳格：
+     *
+     * - 本区已经有收纳格（空组）→ 直接并进去，格数不变；
+     * - 没有收纳格 → 把**最后一格**换成收纳格，它原来那些按钮也一起收进去。格数仍然不超过容量，
+     *   小屏上不会凭空多出一格压到顶栏 / 底栏。
+     *
+     * 容量够用时原样返回，与改动前完全一致。
+     */
+    fun renderPlan(layout: Layout, region: Region, capacity: Int): RenderPlan {
+        val all = slots(layout, region)
+        val limit = capacity.coerceAtLeast(1)
+        if (all.size <= limit) return RenderPlan(all, emptyList())
+        val visible = all.take(limit).toMutableList()
+        val clipped = all.drop(limit)
+        val dropped = clipped.flatMap { keysOf(it) }
+        // 被裁的槽位本身没有成员（只剩一个空组＝收纳格）时，裁掉它不影响任何按钮，放行即可；
+        // 它其实就是在说「这一区已经有一个收纳格」，下面「本区已有收纳格」那条会走并进去的分支。
+        if (dropped.isEmpty() && clipped.none { it is Slot.Group && it.keys.isEmpty() }) {
+            return RenderPlan(visible, emptyList())
+        }
+        if (visible.any { it is Slot.Group && it.keys.isEmpty() }) {
+            return RenderPlan(visible, dropped)
+        }
+        val replaced = visible.removeAt(visible.lastIndex)
+        return RenderPlan(visible + Slot.Group(emptyList()), keysOf(replaced) + dropped)
+    }
+
     // ==================== 编解码 ====================
 
     /** 编码成存储串。 */

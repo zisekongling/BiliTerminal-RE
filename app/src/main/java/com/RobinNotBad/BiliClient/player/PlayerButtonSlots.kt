@@ -135,13 +135,12 @@ class PlayerButtonSlots(
         groupCells.clear()
         for (regionKey in PlayerUiLayout.Region.values()) {
             val region = regions[regionKey] ?: continue
-            val slots = PlayerUiLayout.slots(layout, regionKey)
-            // 容量按这台机器实际放得下几格裁剪（反馈 #453）：被裁的槽位**不丢数据**，只是不渲染，
-            // 它们的按钮因此没进 placedPrimaries，于是自然进「更多」收纳格（见 [overflowKeys]）。
-            val capacity = effectiveCapacity(regionKey)
-            for (index in slots.indices) {
-                if (index >= capacity) break
-                when (val slot = slots[index]) {
+            // 容量按这台机器实际放得下几格裁剪（反馈 #453）。放不下的槽位不能直接丢掉（用户反馈：有的机器按键装不下）：
+            // 它们仍然摆在这份布局里，所以既不上屏、也不会被当作「没摆进槽位」收进收纳格，
+            // 用户再也点不到。renderPlan 会把它们的 key 交出来，下面交给本区的收纳格兜住。
+            val plan = PlayerUiLayout.renderPlan(layout, regionKey, effectiveCapacity(regionKey))
+            for (index in plan.slots.indices) {
+                when (val slot = plan.slots[index]) {
                     is PlayerUiLayout.Slot.Button -> placeButton(region, regionKey, slot.key)
                     is PlayerUiLayout.Slot.Group -> {
                         // 只有一个成员的组不建「更多」格：点开才见到那一颗，手表上看就是一条空棍
@@ -150,8 +149,11 @@ class PlayerButtonSlots(
                             placeButton(region, regionKey, slot.keys.first())
                         } else {
                             // 空组＝收纳格（26.11.15 统一）：成员就是「没摆进任何槽位的按钮」，
-                            // 布局变了收纳内容跟着变；有成员的组照旧只展开它自己那几个成员。
-                            val keys = if (slot.keys.isEmpty()) overflowKeys(layout) else slot.keys
+                            // 布局变了收纳内容跟着变；这一帧被容量裁掉的也一并收进来（用户反馈：有的机器按键装不下）。
+                            // 有成员的组照旧只展开它自己那几个成员。
+                            val keys =
+                                if (slot.keys.isEmpty()) overflowKeys(layout, plan.droppedKeys)
+                                else slot.keys
                             groupCells.getOrPut(regionKey) { LinkedHashMap() }[index] = keys
                             region.container.addView(moreButton(region, regionKey, index, keys))
                         }
@@ -171,8 +173,12 @@ class PlayerButtonSlots(
      * 再按 `primaryOf != null` 过一遍：直播页 / 本地文件这些场景会把某些按钮从池子里摘掉，
      * 没有真身的 key 收进来只会渲染成一个点不动的空格子。
      */
-    private fun overflowKeys(layout: PlayerUiLayout.Layout): List<String> =
-        PlayerUiLayout.overflowKeys(layout).filter { primaryOf(it) != null }
+    private fun overflowKeys(
+        layout: PlayerUiLayout.Layout,
+        extra: List<String> = emptyList(),
+    ): List<String> = (PlayerUiLayout.overflowKeys(layout) + extra)
+        .distinct()
+        .filter { primaryOf(it) != null }
 
     /** 收起所有展开的组（控制栏自动隐藏时调用，跟原来「更多」收起的手感一致）。 */
     fun collapseAll() {

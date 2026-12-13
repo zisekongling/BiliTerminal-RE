@@ -637,4 +637,62 @@ class PlayerUiLayoutTest {
         assertEquals("player_ui_cap_bottom_left", layout.capacityCacheKey(PlayerUiLayout.Region.BOTTOM_LEFT))
         assertEquals("player_ui_cap_bottom_right", layout.capacityCacheKey(PlayerUiLayout.Region.BOTTOM_RIGHT))
     }
+
+    // ==================== 一帧的渲染计划（用户反馈：有的机器按键装不下） ====================
+
+    @Test
+    fun `render plan leaves a layout that fits untouched`() {
+        // 容量够用（手机 / 平板）时计划必须与改动前完全一致：原样返回、什么都不算丢
+        val plan = layout.renderPlan(layout.default(), PlayerUiLayout.Region.RIGHT, 5)
+        assertEquals(layout.default().right, plan.slots)
+        assertTrue(plan.droppedKeys.isEmpty())
+    }
+
+    @Test
+    fun `clipped slot hands its keys to the collector`() {
+        // 小屏手表（用户反馈照片那台）：右列只放得下 2 格，默认布局第 3 格是 9 颗的组。
+        // 原来第 3 格直接不渲染，那 9 颗既不在槽位里、也不进收纳格，用户再也点不到。
+        val plan = layout.renderPlan(layout.default(), PlayerUiLayout.Region.RIGHT, 2)
+        assertEquals(
+            listOf<PlayerUiLayout.Slot>(
+                PlayerUiLayout.Slot.Button("danmaku"),
+                PlayerUiLayout.Slot.Group(emptyList())
+            ),
+            plan.slots
+        )
+        // 被挤掉的那颗（rotate）和被裁掉的整组都要交出来，顺序：先被换掉的、再被裁的
+        assertEquals(listOf("rotate") + PlayerButtons.DEFAULT_RIGHT_GROUP, plan.droppedKeys)
+    }
+
+    @Test
+    fun `existing collector absorbs clipped keys without adding a cell`() {
+        // 本区已经有收纳格：把被裁的 key 并进去就行，格数保持不变（小屏上不会多一格压到顶栏）
+        val withCollector = layout.parse("1;;danmaku,rotate,{},lock;;")
+        val plan = layout.renderPlan(withCollector, PlayerUiLayout.Region.RIGHT, 3)
+        assertEquals(
+            listOf<PlayerUiLayout.Slot>(
+                PlayerUiLayout.Slot.Button("danmaku"),
+                PlayerUiLayout.Slot.Button("rotate"),
+                PlayerUiLayout.Slot.Group(emptyList())
+            ),
+            plan.slots
+        )
+        assertEquals(listOf("lock"), plan.droppedKeys)
+    }
+
+    @Test
+    fun `clipped single member group hands that button over`() {
+        // 单成员组在渲染层会被折叠成一颗按钮，被裁时同样要交出来
+        val single = layout.parse("1;;danmaku,rotate,{subtitle};;")
+        val plan = layout.renderPlan(single, PlayerUiLayout.Region.RIGHT, 2)
+        assertEquals(listOf("rotate", "subtitle"), plan.droppedKeys)
+    }
+
+    @Test
+    fun `bottom region clipping keeps every button reachable`() {
+        // 底部只放得下 1 格：默认那两格并成一个收纳格，两颗按钮都在里面，一颗都不能丢
+        val plan = layout.renderPlan(layout.default(), PlayerUiLayout.Region.BOTTOM_LEFT, 1)
+        assertEquals(listOf<PlayerUiLayout.Slot>(PlayerUiLayout.Slot.Group(emptyList())), plan.slots)
+        assertEquals(listOf("quality", "sound_cut"), plan.droppedKeys)
+    }
 }

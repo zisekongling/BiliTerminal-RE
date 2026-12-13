@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 播放器「按键装不下」：被容量裁掉的槽位不再静默消失 + 旧系统顶栏电量回来（用户反馈，L0 已验）**：
+  - **来路**：用户原话「修复某些版本播放器显示成这样的问题」并附小屏表实拍：右列只剩 2 颗、底栏左右各 1 颗、右上角电量不见；追问后补「就是有的反馈说按键装不下」「以及右上角的电量消失了」两处口径。
+  - **根因 1（按钮消失）**：`PlayerButtonSlots.render` 按 `effectiveCapacity` 截断槽位后直接 `break`，而被裁的槽位**仍摆在布局里**——所以它们既不上屏、也不在 `PlayerUiLayout.overflowKeys`（那是「没摆进任何槽位」的按钮）里，用户再也点不到；原来的注释还写着「自然进更多收纳格」，与实现相反。叠加 `resolveButtonCapacities` 的容量偏小（屏高减掉顶栏底栏后又多扣 16dp、底部宽度再乘 0.9 余量），小屏机上右列只量到 2 格、底栏只量到 1 格，于是 9 颗的收纳格与底栏各 1 颗一起消失。
+  - **根因 2（电量消失）**：`applyBatteryDisplay()` 只要 `batteryManager == null` 就把 `batteryView` / `batteryPercentText` 一起设成 `GONE`，而 `BatteryManager` 是 API 21+ 才有——安卓 4.4 及更旧的舱表顶栏电量恒不显示，尽管系统电池广播一直读得到百分比。
+  - **改法（按钮）**：`PlayerUiLayout` 新增纯函数 `renderPlan(layout, region, capacity)` → `RenderPlan(slots, droppedKeys)`：放不下的槽位不再静默丢弃，本区已有收纳格就把它们的 key 并进去，没有就把最后一格换成收纳格（「装不下」也一定点得到）；`PlayerButtonSlots.render` 改按 `renderPlan` 画，收纳格内容 = `overflowKeys(layout) + droppedKeys`。`resolveButtonCapacities` 改成用 `right_control` 的**实测高度**算列容量（不再减 16dp），**底部两区不再按宽度裁**——底栏本来就是横向滚动条（26.11.08），格子多了只是整行横滑，按宽度裁只会把按钮藏起来。
+  - **改法（电量）**：新增 `currentBatteryPercent()`——先 `BatteryManager.getIntProperty(BATTERY_PROPERTY_CAPACITY)`，取不到（含 API < 21 时 manager 为 null）就退回系统粘性广播 `ACTION_BATTERY_CHANGED` 的 `EXTRA_LEVEL / EXTRA_SCALE`，经既有 `BatteryLowPolicy.percentOf` 归一；两路都拿不到才 `GONE`。
+  - **不做**：没动格子尺寸（26.11.08 被真机否掉的是「按容器高度放大格子」）；没改布局格式与设置页、也没动「空组＝收纳格」的存量语义；没给电量加新开关（沿用 `player_ui_show_battery`）。
+  - **单测**：`PlayerUiLayoutTest` 新增 5 例——容量够用时计划原样返回、被裁槽位的 key 交给收纳格、本区已有收纳格时不加格、单成员组被裁时交出那颗按钮、底部只剩 1 格时两颗按钮都进收纳格。
+  - **L0**：`:app:testStandardDebugUnitTest` 全量 **5,035 例 / 472 套件 / 0 失败 0 跳过**；`:app:assembleDebug` 两 flavor **BUILD SUCCESSFUL**。
+  - **未验证（L2，交人工）**：小屏方表上右列是否摆回 3 格（弹幕 / 旋转 / 更多）、底栏两颗「更多」是否不再挤掉中间播放键；安卓 4.4 表上顶栏是否出现电量；`x 1.0` 与进度条是否还压着视频区。
+
 - **26.12.13 听歌页主控台双语歌词 + 超长跑马灯，歌词页手动翻看后 2 秒恢复跟行（用户要求）**：
   - **来路**：用户原话「如果音乐歌词是双语，则播放页中间界面可以显示双语字幕，且如果中间页的字幕过长，则以跑马灯显示；歌词回滚（也就是我主动滑动查看歌词会自动恢复的功能）停住的时间改为2秒」。口径当场问清：双语=上下两行（原文 + 译文）、两行各自独立跑马灯、回滚=手动滑动/表冠翻看停止后 2 秒恢复自动居中。
   - **双语**：主控台 `page_audio_main_round.xml` / `page_audio_main_square.xml` 的 `@id/audio_lyric_preview` 由 `TextView` 换成本仓库现成的 `PauseMarqueeTextView`（`singleLine`、超长滚到头停 3 秒再下一轮，受跑马灯总开关与省电策略管），其后新增 `@id/audio_lyric_trans` 译文行（圆屏 9sp / 方屏 9.5sp）；`AudioPlayerActivity.updateActiveLyricLine` 在原文之外把 `LyricLine.translation` 写进译文行，**只有当前句确有译文才 `VISIBLE`**，单语歌词不占位。两行共用同一份点击行为（进歌词页）。

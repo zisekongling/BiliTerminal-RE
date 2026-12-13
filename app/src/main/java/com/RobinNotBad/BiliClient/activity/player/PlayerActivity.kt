@@ -448,14 +448,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun applyBatteryDisplay() {
         if (!::batteryView.isInitialized || !::batteryPercentText.isInitialized) return
-        val manager = batteryManager
+        // 取不到电量时（「显示电量」关掉，或这台机器两个来源都读不到）两个控件都藏：
+        // 开关只负责「用户不想看」，读不到电量不该把数字画成 0%。
         val show = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_BATTERY, true)
-        if (!show || manager == null) {
+        val percent = if (show) currentBatteryPercent() else -1
+        if (percent < 0) {
             batteryView.visibility = View.GONE
             batteryPercentText.visibility = View.GONE
             return
         }
-        val percent = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_BATTERY_PERCENT, false)) {
             batteryView.setPower(percent)
             batteryView.visibility = View.VISIBLE
@@ -486,11 +487,42 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         batteryPercentText.visibility = View.VISIBLE
     }
 
+    /**
+     * 当前电量百分比，取不到返回 -1。
+     *
+     * 主路径是 API 21 起才有的 [BatteryManager.getIntProperty]；**21 以下 `getSystemService` 拿不到
+     * BatteryManager**（[batteryManager] 恒为 null），26.12.13 反馈里安卓 4.4 定制儿童表的顶栏电量
+     * 就整个不见了。这时退回 ACTION_BATTERY_CHANGED 粘性广播的 EXTRA_LEVEL / EXTRA_SCALE，
+     * 与低电量提醒同一条 [BatteryLowPolicy.percentOf] 口径（不能把 level 直接当百分比）。
+     */
+    private fun currentBatteryPercent(): Int {
+        val manager = batteryManager
+        if (manager != null) {
+            // 个别设备支持但没实现 BATTERY_PROPERTY_CAPACITY，返回 Int.MIN_VALUE 或直接抛
+            val value = runCatching {
+                manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            }.getOrDefault(-1)
+            if (value >= 0) return value
+        }
+        val intent = stickyBatteryIntent() ?: return -1
+        return BatteryLowPolicy.percentOf(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1),
+        )
+    }
+
+    /**
+     * 已经收到过的电量广播；还没有就现取一条粘性广播。
+     *
+     * `registerReceiver(null, …)` 只读粘性值、不留下监听（返回后立即失效），正好用来补首帧那一次取值。
+     */
+    private fun stickyBatteryIntent(): Intent? = lastBatteryIntent ?: runCatching {
+        registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+
     /** 是否在充电：优先用已经收到的电量广播，没有就现取一条粘性广播。 */
     private fun isBatteryCharging(): Boolean {
-        val intent = lastBatteryIntent ?: runCatching {
-            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        }.getOrNull() ?: return false
+        val intent = stickyBatteryIntent() ?: return false
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
         return status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
@@ -2417,43 +2449,47 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 量一次「这台机器上四个区各放得下几格」，写进缓存后重摆一次（反馈 #453）。
      *
      * 原先容量是写死的（左右各 5 格、底部各 3 格）：手表屏幕小，多出来的格子被顶部标题栏和底栏
-     * 压住，表现成「按钮不显示 / 点了没反应」（下载按钮就常被压住）。这里按真实可用尺寸算：
+     * 压住，表现成「按钮不显示 / 点了没反应」（下载按钮就常被压住）。这里按**容器自己的实测尺寸**算：
      *
-     * - 左右两列用可用高度（屏高 − 顶部标题栏 − 底部控制栏 − 上下各 8dp），格高 28dp；
-     * - 底部两区用可用宽度（(屏宽 − 中间播放键) / 2，再留一成余量），格宽 32dp + 相邻之间 6dp。
+     * - 左右两列用右列 `right_control` 的高度（它正好锚在顶栏下沿与控制栏上沿之间），格高 28dp；
+     * - **底部两区不做裁剪**：底栏本来就是横向滚动条（26.11.08），格子多了只是整行横滑，不会被旁边的
+     *   控件压住；按宽度裁只会把按钮藏进收纳格、平白多一次点击（用户反馈：有的机器按键装不下）。
      *
-     * 结果经 [PlayerUiLayout.capacityFor] 夹在 1..硬上限，手机 / 平板上与改动前没有区别；
-     * 只是「确定放不下的格子」不再渲染，被裁的槽位照旧留在存档里，按钮自然进「更多」收纳格
-     * （见 [PlayerButtonSlots.render]）。**格子尺寸仍是固定值**——26.11.08 被真机否掉的是
-     * 「按容器高度放大格子」那套，这里只减少格数。
+     * 26.12.13（用户反馈：有的机器按键装不下）删掉了原实现凭屏高再减 16dp、宽度再乘 0.9 余量这两处缩水：容器量出来多少
+     * 就是多少，小屏机器因此能多放一格。**格子尺寸仍是固定值**——26.11.08 被真机否掉的是
+     * 「按容器高度放大格子」那套，这里只算格数。
+     *
+     * 放不下的槽位也不会再无声消失：被裁的按钮由 [PlayerButtonSlots.render] 收进本区收纳格
+     * （见 [PlayerUiLayout.renderPlan]）。
      */
     private fun resolveButtonCapacities() {
         if (capacityResolved) return
         if (!::layout_top.isInitialized) return
         val bottomControl = findViewById<View>(R.id.bottom_control) ?: return
+        val rightControl = findViewById<View>(R.id.right_control) ?: return
         val rootView = findViewById<View>(R.id.root_layout) ?: return
         val screenW = if (rootView.width > 0) rootView.width else resources.displayMetrics.widthPixels
         val screenH = if (rootView.height > 0) rootView.height else resources.displayMetrics.heightPixels
         // 首帧这两个高度可能还是 0（都是 wrap_content）：量到有效值之前不写缓存，也不重摆
         if (layout_top.height <= 0 || bottomControl.height <= 0 || screenW <= 0 || screenH <= 0) return
         val density = resources.displayMetrics.density
-        val availableHeightDp = (screenH - layout_top.height - bottomControl.height) / density - 16f
-        val centerWidthPx =
-            if (::btn_control.isInitialized && btn_control.width > 0) btn_control.width
-            else (32f * density).toInt()
-        val availableWidthDp = ((screenW - centerWidthPx) / density / 2f) * 0.9f
+        // 两列：右列高度就是「顶栏下沿到控制栏上沿」，不必再从屏高里减一遍、也不用额外躲 8dp
+        val columnHeightPx =
+            if (rightControl.height > 0) rightControl.height
+            else screenH - layout_top.height - bottomControl.height
+        val availableHeightDp = columnHeightPx / density
         for (region in PlayerUiLayout.Region.values()) {
             val vertical =
                 region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
-            val availableDp = if (vertical) availableHeightDp else availableWidthDp
-            // 底部格子 32dp 宽 + 左右各 3dp 外边距（相邻两格之间 6dp）
-            val cellDp = if (vertical) 28f else 38f
-            val capacity = PlayerUiLayout.capacityFor(region, availableDp, cellDp)
+            val capacity =
+                if (vertical) PlayerUiLayout.capacityFor(region, availableHeightDp, 28f)
+                else region.capacity
             SharedPreferencesUtil.putInt(PlayerUiLayout.capacityCacheKey(region), capacity)
             Logu.d(
                 "slots",
                 "capacity " + region.name + "=" + capacity +
-                    " available=" + availableDp + "dp cell=" + cellDp + "dp"
+                    if (vertical) " available=" + availableHeightDp + "dp cell=28dp"
+                    else " 横向滚动，不裁"
             )
         }
         capacityResolved = true
