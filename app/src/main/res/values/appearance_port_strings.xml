@@ -5,15 +5,14 @@
 -->
 <resources>
     <string name="appearance_background_pick">选择背景图</string>
-    <string name="appearance_background_current_on">当前：已设置</string>
     <string name="appearance_background_current_off">当前：未设置（纯色 / 弥散光晕）</string>
     <string name="appearance_background_clear">清除背景图</string>
-    <string name="appearance_background_applied">已设置背景图</string>
     <string name="appearance_background_cleared">已清除背景图</string>
     <string name="appearance_background_none">当前没有背景图</string>
     <string name="appearance_background_no_picker">无法打开选图页</string>
     <string name="appearance_background_failed">设置失败：%1$s</string>
     <!-- 多张背景图（26.12.14）：一次多选、冷启动换一张、最多 10 张 -->
+    <string name="appearance_background_current_on_single">当前：1 张</string>
     <string name="appearance_background_current_on_multi">当前：%1$d 张，每次启动换一张</string>
     <string name="appearance_background_manage">管理已选背景图</string>
     <string name="appearance_background_manage_desc">看已选的图、删单张或清空</string>
@@ -23,7 +22,6 @@
     <string name="appearance_background_removed">已删除这张背景图</string>
     <string name="appearance_background_remove_confirm">删除这张背景图？</string>
     <string name="appearance_background_empty">还没选背景图，点下面的「添加图片」</string>
-    <string name="appearance_background_limit">最多 %1$d 张，超出会自动淘汰最早加入的那张</string>
     <string name="pagename_background_images">已选背景图</string>
     <!-- 背景图档位：适配方式与遮罩强度 -->
     <string name="appearance_background_fit_title">适配方式</string>

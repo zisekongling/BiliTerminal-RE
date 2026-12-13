@@ -200,16 +200,9 @@ object AppearanceManager {
         bumpVersion()
     }
 
-    /** 写入自定义背景图路径（[BackgroundImage.install] 落盘后调用）。写完作废解码缓存。 */
-    fun setBackgroundPath(path: String) {
-        SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_PATH, path)
-        BackgroundImage.invalidateCache()
-        bumpVersion()
-    }
-
     /**
      * 写入整份背景图列表（多张轮换，26.12.14）。写完作废解码缓存。
-     * 空列表等于「没有背景图」，与 [clearBackgroundPath] 等价。
+     * 空列表等于「没有背景图」。
      *
      * @param bump 是否递增外观版本号。读路径上的内部整理（剔死路径、老图迁移）传 false，
      *   否则每进一次页面就把所有页面的重建版本往上顶一次。

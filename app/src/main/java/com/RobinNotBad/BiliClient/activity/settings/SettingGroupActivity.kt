@@ -258,11 +258,8 @@ class SettingGroupActivity : RefreshListActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-        val data = result.data ?: return@registerForActivityResult
-        // 多选模式回列表；单选（系统选择器那条老路径）仍可能只给 data.data
-        @Suppress("DEPRECATION")
-        val picked: List<Uri> = data.getParcelableArrayListExtra<Uri>(ImagePickerActivity.EXTRA_RESULT_URIS)
-            ?: listOfNotNull(data.data)
+        // 多选模式回 EXTRA_RESULT_URIS，单选（系统选择器那条老路径）仍可能只给 data.data
+        val picked: List<Uri> = ImagePickerActivity.pickedUris(result.data)
         if (picked.isEmpty()) return@registerForActivityResult
         // 拷贝（最多 16MB）+ 尺寸校验放后台，别卡手表的 UI 线程
         CenterThreadPool.run {
@@ -284,10 +281,15 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
-    /** 管理页回来要刷新张数摘要与窗口背景（删过图就变了，且可能删掉的正是本次轮换到的那张）。 */
+    /**
+     * 管理页回来要刷新张数摘要与窗口背景（删过图就变了，且可能删掉的正是本次轮换到的那张）。
+     * 没改过就什么都不做：这一页能只进不出，无脑 `recreate()` 会把回来变成一次闪屏重建。
+     */
     private val backgroundManageLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
+    ) { result ->
+        val changed = result.data?.getBooleanExtra(BackgroundImagesActivity.EXTRA_CHANGED, false) == true
+        if (result.resultCode != Activity.RESULT_OK || !changed) return@registerForActivityResult
         rebuild(AppearanceTree.GROUP_BACKDROP)
         recreate()
     }
@@ -712,9 +714,15 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.CURRENT_FONT -> FontStyle.currentFileName()
             ?.let { getString(R.string.setting_font_current, it) }
             ?: getString(R.string.settingtext_settinggroupactivity_039)
-        AppearanceTree.DynDesc.BACKGROUND_STATE -> if (BackgroundImage.isEnabled())
-            getString(R.string.appearance_background_current_on_multi, BackgroundImage.paths().size)
-        else getString(R.string.appearance_background_current_off)
+        AppearanceTree.DynDesc.BACKGROUND_STATE -> {
+            val count = BackgroundImage.paths().size
+            when {
+                count <= 0 -> getString(R.string.appearance_background_current_off)
+                // 只有一张时谈不上「每次启动换一张」，说了就是假话
+                count == 1 -> getString(R.string.appearance_background_current_on_single)
+                else -> getString(R.string.appearance_background_current_on_multi, count)
+            }
+        }
         // 开屏文字这一行不再显示固定的说明，而是「当前文案」压成一行（换行显示为 ⏎），
         // 用户点进去之前就能确认自己上次写了什么（反馈 #471）
         AppearanceTree.DynDesc.SPLASH_TEXT -> SplashTextPolicy.displayLine(

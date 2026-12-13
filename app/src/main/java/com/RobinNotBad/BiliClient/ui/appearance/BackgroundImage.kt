@@ -84,6 +84,9 @@ object BackgroundImage {
     private const val TEMP_SUFFIX = ".tmp"
     private const val COPY_BUFFER = 64 * 1024
 
+    /** 清孤儿文件时只删这么旧之前的：另一次拷贝可能正在写它的临时文件。 */
+    private const val ORPHAN_AGE_MS = 5 * 60 * 1000L
+
     @Volatile
     private var cachedKey: String? = null
 
@@ -227,8 +230,28 @@ object BackgroundImage {
      * 与 [FontStyle.install] 一样是同步阻塞方法，调用方应放到后台线程。
      */
     fun install(context: Context, uri: Uri): String? {
+        val copy = copyImage(context, uri)
+        val error = copy.error
+        if (error != null) return error
+        val (kept, evicted) = appendCapped(paths(), copy.path, MAX_IMAGES)
+        writeList(kept)
+        evicted.forEach { File(it).delete() }
+        sweepOrphans(context, kept)
+        return null
+    }
+
+    /** 单张拷贝的结果：[path] 落盘后的绝对路径（失败为空串），[error] 失败原因（成功为 null）。 */
+    private class CopyResult(val path: String, val error: String?)
+
+    /**
+     * 只做「读源 → 校验 → 拷进 `bg/`」，**不动偏好列表**。
+     *
+     * 抽出来是为了让 [installMany] 能把「写列表」合并成一次：以前每拷一张就写一遍列表，
+     * 一次性加 5 张会把外观版本号顶 5 次，所有页面跟着白重建 5 次。
+     */
+    private fun copyImage(context: Context, uri: Uri): CopyResult {
         val dir = listDir(context)
-        if (!dir.isDirectory && !dir.mkdirs()) return UiText.of("无法创建背景图目录")
+        if (!dir.isDirectory && !dir.mkdirs()) return CopyResult("", UiText.of("无法创建背景图目录"))
 
         // 文件名用 nanoTime：同一次多选里连着加两张也不会撞名
         val target = File(dir, "bg_" + System.nanoTime() + ".img")
@@ -239,7 +262,7 @@ object BackgroundImage {
         var oversize = false
         try {
             val input = context.contentResolver.openInputStream(uri)
-                ?: return UiText.of("无法读取该文件")
+                ?: return CopyResult("", UiText.of("无法读取该文件"))
             input.use { ins ->
                 val out = temp.outputStream()
                 try {
@@ -261,12 +284,12 @@ object BackgroundImage {
             }
         } catch (t: Throwable) {
             temp.delete()
-            return UiText.fmt("复制图片失败：%1\$s", t.message ?: t.javaClass.simpleName)
+            return CopyResult("", UiText.fmt("复制图片失败：%1\$s", t.message ?: t.javaClass.simpleName))
         }
 
         if (oversize) {
             temp.delete()
-            return UiText.fmt("图片不能超过 %1\$dMB", MAX_BYTES / 1024 / 1024)
+            return CopyResult("", UiText.fmt("图片不能超过 %1\$dMB", MAX_BYTES / 1024 / 1024))
         }
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -274,25 +297,20 @@ object BackgroundImage {
             BitmapFactory.decodeFile(temp.absolutePath, bounds)
         } catch (t: Throwable) {
             temp.delete()
-            return UiText.of("无法识别该图片")
+            return CopyResult("", UiText.of("无法识别该图片"))
         }
 
         rejectReason(copied, bounds.outWidth, bounds.outHeight)?.let {
             temp.delete()
-            return it
+            return CopyResult("", it)
         }
 
         target.delete()
         if (!temp.renameTo(target)) {
             temp.delete()
-            return UiText.of("保存背景图失败")
+            return CopyResult("", UiText.of("保存背景图失败"))
         }
-
-        // 追加进列表；超上限时淘汰最早那张，文件也删掉，别留垃圾
-        val (kept, evicted) = appendCapped(paths(), target.absolutePath, MAX_IMAGES)
-        writeList(kept)
-        evicted.forEach { File(it).delete() }
-        return null
+        return CopyResult(target.absolutePath, null)
     }
 
     /** 清除背景图：删文件 + 清偏好 + 丢解码缓存（由调用方负责重建界面）。 */
@@ -318,11 +336,44 @@ object BackgroundImage {
     fun installMany(context: Context, uris: List<Uri>): AddResult {
         var added = 0
         var firstError: String? = null
+        val targets = ArrayList<String>(uris.size)
         for (uri in uris) {
-            val error = install(context, uri)
-            if (error == null) added++ else if (firstError == null) firstError = error
+            val copy = copyImage(context, uri)
+            val error = copy.error
+            if (error == null) {
+                targets.add(copy.path)
+                added++
+            } else if (firstError == null) {
+                firstError = error
+            }
+        }
+        if (targets.isNotEmpty()) {
+            // 列表只写一次：一次多选就是一次外观变更，版本号也只该顶一次
+            var list = paths()
+            val evicted = ArrayList<String>()
+            for (target in targets) {
+                val (kept, dropped) = appendCapped(list, target, MAX_IMAGES)
+                list = kept
+                evicted.addAll(dropped)
+            }
+            writeList(list)
+            evicted.forEach { File(it).delete() }
+            sweepOrphans(context, list)
         }
         return AddResult(added, firstError)
+    }
+
+    /**
+     * 清掉 `bg/` 下不在列表里的残留：拷到一半被杀留下的 `.tmp`、崩溃时来不及登记的孤儿文件。
+     *
+     * 只删 [ORPHAN_AGE_MS] 之前的——今次刚拷出来还没来得及写列表的文件不能动。
+     */
+    private fun sweepOrphans(context: Context, keep: List<String>) {
+        val cutoff = System.currentTimeMillis() - ORPHAN_AGE_MS
+        listDir(context).listFiles()?.forEach { file ->
+            if (file.absolutePath in keep) return@forEach
+            if (file.lastModified() < cutoff) file.delete()
+        }
     }
 
     /** 删掉其中一张（文件 + 列表项）。 */

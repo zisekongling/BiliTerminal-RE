@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,17 +19,17 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ImageGridAdapter
+import com.RobinNotBad.BiliClient.ui.appearance.loadThumbnail
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.ImagePickerAlbums
 import com.RobinNotBad.BiliClient.util.ImagePickerAlbums.Photo
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.TextButtonColors
-import com.bumptech.glide.load.DecodeFormat
-import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.google.android.material.button.MaterialButton
 
 /**
@@ -62,6 +61,27 @@ class ImagePickerActivity : BaseActivity() {
         /** 多选模式的入口：只有背景图用它，反馈 / 发动态 / 写回复三处仍走 [intent]。 */
         @JvmStatic
         fun intentMulti(context: Context): Intent = intent(context).putExtra(EXTRA_MULTI, true)
+
+        /**
+         * 从选图结果 `data` 里取 Uri（本页自己用，背景图两处调用点也用）。
+         *
+         * 四种形态都见过：本页多选写 `EXTRA_RESULT_URIS`、系统选择器多选走 `clipData`、
+         * 单选 / 部分 ROM 只给 `data`、个别 ROM 两个都给且重复。
+         * 以前这段在内联里抄了三份（各认其中一两种），所以只能有一份实现，改一次全都对。
+         */
+        @JvmStatic
+        fun pickedUris(data: Intent?): List<Uri> {
+            if (data == null) return emptyList()
+            @Suppress("DEPRECATION")
+            val extra = data.getParcelableArrayListExtra<Uri>(EXTRA_RESULT_URIS)
+            if (!extra.isNullOrEmpty()) return extra
+            val picked = ArrayList<Uri>()
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { picked.add(it) }
+            }
+            if (picked.isEmpty()) data.data?.let { picked.add(it) }
+            return picked.distinct()
+        }
     }
 
     private lateinit var recyclerView: RecyclerView
@@ -77,7 +97,9 @@ class ImagePickerActivity : BaseActivity() {
 
     private var allPhotos: List<Photo> = emptyList()
     private var currentAlbum: String? = null
-    private val adapter = PhotoAdapter()
+    private val adapter = ImageGridAdapter<Photo>(this, SPAN_COUNT, { window_width }) { photo, _, image ->
+        bindPhoto(photo, image)
+    }
 
     private val unnamedBucket: String by lazy { getString(R.string.text_image_picker_other) }
 
@@ -90,19 +112,12 @@ class ImagePickerActivity : BaseActivity() {
     private val systemLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
-            val data = result.data ?: return@registerForActivityResult
+            val picked = pickedUris(result.data)
+            if (picked.isEmpty()) return@registerForActivityResult
             if (!multi) {
-                val uri = data.data
-                if (uri != null) finishWith(uri)
+                finishWith(picked.first())
                 return@registerForActivityResult
             }
-            // 多选：系统选择器可能一次给多个（clipData），也可能只给一个（data）
-            val picked = ArrayList<Uri>()
-            data.clipData?.let { clip ->
-                for (i in 0 until clip.itemCount) clip.getItemAt(i)?.uri?.let { picked.add(it) }
-            }
-            if (picked.isEmpty()) data.data?.let { picked.add(it) }
-            if (picked.isEmpty()) return@registerForActivityResult
             selected.addAll(picked)
             finishMulti()
         }
@@ -255,67 +270,31 @@ class ImagePickerActivity : BaseActivity() {
         }
     }
 
-    private inner class PhotoAdapter : RecyclerView.Adapter<PhotoAdapter.Holder>() {
-        private var items: List<Photo> = emptyList()
-
-        fun submit(list: List<Photo>) {
-            items = list
+    private fun bindPhoto(photo: Photo, image: ImageView) {
+        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photo.id)
+        loadThumbnail(image, uri)
+        if (!multi) {
+            image.setOnClickListener { finishWith(uri) }
+            return
+        }
+        // 多选：点一下勾选 / 取消。选中态用一层主题色叠色标记——
+        // 手表格子里只有 60dp 左右，画边框看不清。
+        val picked = selected.contains(uri)
+        image.colorFilter = if (picked) {
+            PorterDuffColorFilter(ColorScheme.withPrimaryAlpha(0x66), PorterDuff.Mode.SRC_OVER)
+        } else {
+            null
+        }
+        image.contentDescription = if (picked) {
+            getString(R.string.text_image_picker_item) + " ✓"
+        } else {
+            getString(R.string.text_image_picker_item)
+        }
+        image.setOnClickListener {
+            if (selected.contains(uri)) selected.remove(uri) else selected.add(uri)
             @Suppress("NotifyDataSetChanged")
-            notifyDataSetChanged()
+            adapter.notifyDataSetChanged()
+            updateDoneLabel()
         }
-
-        inner class Holder(val image: ImageView) : RecyclerView.ViewHolder(image)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            // 正方形格子：边长 = 可用宽度 / 列数（RecyclerView 的左右 padding 要扣掉）。
-            // 列表还没布局完时 width 为 0，退回内容区宽度（BaseActivity 已扣掉界面边距）
-            val width = parent.width.takeIf { it > 0 } ?: window_width
-            val size = ((width - parent.paddingLeft - parent.paddingRight) / SPAN_COUNT).coerceAtLeast(1)
-            val image = ImageView(parent.context)
-            image.layoutParams = ViewGroup.MarginLayoutParams(size, size)
-            image.scaleType = ImageView.ScaleType.CENTER_CROP
-            image.setPadding(2, 2, 2, 2)
-            image.contentDescription = getString(R.string.text_image_picker_item)
-            return Holder(image)
-        }
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, items[position].id)
-            val size = holder.image.layoutParams.width.coerceAtLeast(1)
-            GlideUtil.with(holder.image)
-                .asDrawable()
-                .load(uri)
-                .override(size, size)
-                .centerCrop()
-                // 手表内存小：缩略图用 RGB_565，与列表封面一致
-                .format(DecodeFormat.PREFER_RGB_565)
-                .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
-                .into(holder.image)
-            if (!multi) {
-                holder.image.setOnClickListener { finishWith(uri) }
-                return
-            }
-            // 多选：点一下勾选 / 取消。选中态用一层主题色叠色标记——
-            // 手表格子里只有 60dp 左右，画边框看不清。
-            val picked = selected.contains(uri)
-            holder.image.colorFilter = if (picked) {
-                PorterDuffColorFilter(0x6600A1FF, PorterDuff.Mode.SRC_OVER)
-            } else {
-                null
-            }
-            holder.image.contentDescription = if (picked) {
-                getString(R.string.text_image_picker_item) + " ✓"
-            } else {
-                getString(R.string.text_image_picker_item)
-            }
-            holder.image.setOnClickListener {
-                if (selected.contains(uri)) selected.remove(uri) else selected.add(uri)
-                @Suppress("NotifyDataSetChanged")
-                notifyDataSetChanged()
-                updateDoneLabel()
-            }
-        }
-
-        override fun getItemCount(): Int = items.size
     }
 }

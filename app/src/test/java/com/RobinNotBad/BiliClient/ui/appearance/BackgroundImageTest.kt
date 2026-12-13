@@ -262,23 +262,23 @@ class BackgroundImageTest {
     }
 
     @Test
-    fun setBackgroundPath_persistsAndBumpsVersion() {
+    fun legacyPath_isMigratedOutOfOldKeyOnce() {
         // 26.12.14 起 currentPath() 走列表：老键只在「文件真的存在」时被迁移进来（见 migrateLegacy），
         // 所以这里造一个真实临时文件，而不是用那条假路径。
         // createTempFile 要求前缀至少 3 个字符，所以别写 "bg"
         val real = File.createTempFile("bgtmp", ".img").apply { writeBytes(ByteArray(16) { 7 }) }
         try {
-            AppearanceManager.setBackgroundPath(real.absolutePath)
+            // 老键由旧版本写入；现在生产代码已经不再提供写入它的 API，这里直接写偏好模拟旧版本
+            SharedPreferencesUtil.putStringSync(BackgroundImage.KEY_PATH, real.absolutePath)
             assertEquals(real.absolutePath, BackgroundImage.currentPath())
             assertEquals(real.absolutePath, AppearanceManager.snapshot().backgroundPath)
-            assertEquals(
-                "外观写入必须递增版本号，否则其它页面 onResume 不会重建",
-                AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version()
-            )
             // 迁移是「一次性」的：旧键已被静默清掉，再读不会重复迁移、也不会把版本号再顶上去
             assertEquals("", SharedPreferencesUtil.getString(BackgroundImage.KEY_PATH, ""))
             assertEquals(real.absolutePath, BackgroundImage.currentPath())
-            assertEquals(AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version())
+            assertEquals(
+                "读路径上的迁移不该递增版本号，否则每进一次页面所有页面白重建一次",
+                AppearanceManager.INITIAL_VERSION, AppearanceManager.version()
+            )
         } finally {
             real.delete()
         }
@@ -286,10 +286,11 @@ class BackgroundImageTest {
 
     @Test
     fun clearBackgroundPath_resetsAndBumpsVersion() {
-        AppearanceManager.setBackgroundPath(backgroundPath)
+        AppearanceManager.setBackgroundList(listOf(backgroundPath))
         AppearanceManager.clearBackgroundPath()
         assertEquals("", BackgroundImage.currentPath())
         assertEquals("", AppearanceManager.snapshot().backgroundPath)
+        // setBackgroundList 一次 + clearBackgroundPath 一次
         assertEquals(AppearanceManager.INITIAL_VERSION + 2, AppearanceManager.version())
     }
 
