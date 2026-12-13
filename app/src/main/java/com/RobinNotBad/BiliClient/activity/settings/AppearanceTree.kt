@@ -60,6 +60,7 @@ object AppearanceTree {
         COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
+        MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
@@ -203,6 +204,11 @@ object AppearanceTree {
             "bg_pick", GROUP_BACKDROP, Kind.NAV, R.string.appearance_background_pick,
             dynDesc = DynDesc.BACKGROUND_STATE, icon = R.drawable.icon_setting_image,
             effect = Effect.PICK_BACKGROUND, keywords = "壁纸 背景图片"
+        ),
+        Node(
+            "bg_manage", GROUP_BACKDROP, Kind.NAV, R.string.appearance_background_manage,
+            R.string.appearance_background_manage_desc, icon = R.drawable.icon_setting_image,
+            effect = Effect.MANAGE_BACKGROUND, keywords = "背景图 列表 删除 轮换"
         ),
         Node(
             "bg_clear", GROUP_BACKDROP, Kind.BUTTON, R.string.appearance_background_clear,

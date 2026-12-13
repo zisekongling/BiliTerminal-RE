@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.api.AppTokenRefreshApi
 import com.RobinNotBad.BiliClient.api.CookieRefreshApi
 import com.RobinNotBad.BiliClient.api.CookiesApi
+import com.RobinNotBad.BiliClient.ui.appearance.AppearanceApplier
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.BackExitPolicy
@@ -142,6 +143,16 @@ class SplashActivity : Activity() {
         }
         applyTheme()
         setContentView(R.layout.activity_splash)
+
+        // 反馈 #528：开屏页是唯一不继承 BaseActivity 的页面（首屏刻意走最轻的 Activity），
+        // BaseActivity.onContentChanged 里那次「套用自定义字体」在这里缺失，于是用户装了自定义
+        // 字体，开屏文字却还是系统字体。这里补一次同样的调用。
+        //
+        // 必须在 reserveTypewriterHeight() 之前套：那段按 splashTextView.lineHeight 预留文字区
+        // 高度，用系统字体的行高算出来的框换成自定义字体后会矮一截，打字机一开始整块就上下跳
+        // ——正是那段注释想避免的现象。未装自定义字体时 FontStyle.typeface 返回 null，
+        // AppearanceApplier 立即短路，这里零开销。
+        AppearanceApplier.applyToContentView(this)
 
         splashTextView = findViewById(R.id.splashText)
         splashText = SharedPreferencesUtil.getString("ui_splashtext", "欢迎使用\nRE:哔哩终端")

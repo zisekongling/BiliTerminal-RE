@@ -3378,6 +3378,10 @@
     <string name="text_image_picker_load_failed">读取相册失败，可以点上方「系统选择器」选图</string>
     <!-- 缩略图的读屏文字 -->
     <string name="text_image_picker_item">图片</string>
+    <!-- 多选模式（26.12.14）：背景图一次选多张时用，单选模式不显示这两个 -->
+    <string name="text_image_picker_done">完成（%1$d）</string>
+    <string name="text_image_picker_done_empty">完成</string>
+    <string name="msg_image_picker_none_selected">先选至少一张图片</string>
 
     <!-- ==================== 播放器：#61 长按倍速档位 / #83 分P 续播 ==================== -->
     <!-- 设置项名：与既有的「长按倍速」开关区分开，那一项管开关、这一项管倍率 -->
