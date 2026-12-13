@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -15,10 +16,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.model.UpdateConfig
 import com.RobinNotBad.BiliClient.util.ApkDownloadStore
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -48,11 +51,28 @@ class UpdateActivity : BaseActivity() {
     private lateinit var retryBtn: View
     private lateinit var descScroll: View
     private lateinit var weseeBtn: View
+    private lateinit var saveBtn: View
 
     private var updateConfig: UpdateConfig? = null
     private var isDownloading: Boolean = false
     private var downloadFinished: Boolean = false
     private var downloadedFile: File? = null
+
+    /** 26.12.13：最近一次长按选过的保存目录；下次打开文件选择器从这里起，省得每次从头翻。 */
+    private var lastChosenDir: File? = null
+
+    /** 「只保存」时 downloadApk 顺手另存到 Download 的路径；为空说明那份没存成。 */
+    private var savedPath: String? = null
+
+    /** 正在把缓存包复制到用户选的目录，避免连点两次并行写同一个文件。 */
+    private var isSaving: Boolean = false
+
+    /**
+     * 26.12.13：失败后点「重试下载」要按**上次那次**的意图重来——从「保存」起头的不能变成直接安装。
+     * 两个值都在 [startDownload] 入口刷新，内测模式重解析地址时也会带过去。
+     */
+    private var retryOnlySave: Boolean = false
+    private var retryTargetDir: File? = null
 
     /**
      * Android 9 及以下的存储权限申请（26.11.18：更新包另存到 Download 需要它）。
@@ -62,6 +82,32 @@ class UpdateActivity : BaseActivity() {
     private val storagePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) Logu.i(TAG, "未授予存储权限，本次不另存到 Download")
+        }
+
+    /**
+     * 长按「保存到下载文件夹」→ 应用内文件选择器（[FileBrowserActivity] 的选目录模式）。
+     *
+     * 结果两种：带 [FileBrowserActivity.EXTRA_RESULT_PATH] 的是用户选的目录；
+     * 带 [FileBrowserActivity.EXTRA_RESULT_DEFAULT] 的是「恢复默认路径」，按存系统 Download 处理。
+     */
+    private val folderPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != RESULT_OK) return@registerForActivityResult
+            val data = result.data ?: return@registerForActivityResult
+            if (data.getBooleanExtra(FileBrowserActivity.EXTRA_RESULT_DEFAULT, false)) {
+                Logu.i(TAG, "选择器回了「恢复默认路径」，按存系统 Download 处理")
+                saveCachedOrDownload(null)
+                return@registerForActivityResult
+            }
+            val path = data.getStringExtra(FileBrowserActivity.EXTRA_RESULT_PATH)
+            val dir = path?.trim().orEmpty().takeIf { it.isNotEmpty() }?.let { File(it) }
+            if (dir == null) {
+                Logu.i(TAG, "选择器没有回路径，视为取消")
+                return@registerForActivityResult
+            }
+            lastChosenDir = dir
+            Logu.i(TAG, "选定保存目录：" + dir.absolutePath)
+            saveCachedOrDownload(dir)
         }
 
     /** 内测模式：非空表示本页是从「长按检查更新 → 输入内测码」进来的。 */
@@ -93,9 +139,18 @@ class UpdateActivity : BaseActivity() {
         retryBtn = findViewById(R.id.retry_btn)
         descScroll = findViewById(R.id.desc_scroll)
         weseeBtn = findViewById(R.id.wesee_btn)
+        saveBtn = findViewById(R.id.save_btn)
 
         cancelBtn.setOnClickListener { finish() }
-        downloadBtn.setOnClickListener { startDownload() }
+        // 26.12.13：「只保存」下完一版后这个按钮变成「立即安装」——包已经验过签，直接装，不必重下几十兆
+        downloadBtn.setOnClickListener {
+            val cached = downloadedFile
+            if (downloadFinished && cached != null && cached.exists()) {
+                installApk(cached)
+            } else {
+                startDownload()
+            }
+        }
         cancelDownloadBtn.setOnClickListener {
             UpdateManager.cancelDownload()
             isDownloading = false
@@ -107,7 +162,27 @@ class UpdateActivity : BaseActivity() {
         }
         retryBtn.setOnClickListener {
             // 内测模式下重试要重新解析：分享站的下载地址带签名/时间窗，旧地址可能已经失效
-            if (betaCode != null) resolveBeta() else startDownload()
+            if (betaCode != null) {
+                resolveBeta(retryOnlySave, retryTargetDir)
+            } else {
+                startDownload(retryOnlySave, retryTargetDir)
+            }
+        }
+
+        // 26.12.13：点＝下完只保存到系统 Download；长按＝用应用内文件选择器换个保存位置
+        saveBtn.setOnClickListener { saveCachedOrDownload(null) }
+        saveBtn.setOnLongClickListener {
+            if (isDownloading) {
+                // 下载中换目录没有意义：包还没下完，这次下载的保存目标在点「保存」时就定了
+                return@setOnLongClickListener true
+            }
+            try {
+                folderPickerLauncher.launch(FileBrowserActivity.pickDirectory(this, pickerStartPath()))
+            } catch (e: Exception) {
+                Logu.w(TAG, "打开文件选择器失败：" + e.message)
+                MsgUtil.showMsg(getString(R.string.msg_update_save_picker_failed))
+            }
+            true
         }
 
         findViewById<View>(R.id.top).setOnClickListener { onBackPressed() }
@@ -145,7 +220,7 @@ class UpdateActivity : BaseActivity() {
     /**
      * 内测模式：解析内测码 → 立刻开始下载，不做版本比较（内测包版本号可能等于当前版本）。
      */
-    private fun resolveBeta() {
+    private fun resolveBeta(onlySave: Boolean = false, targetDir: File? = null) {
         val code = betaCode ?: return
         showLoading(true, getString(R.string.text_update_beta_checking))
         UpdateManager.resolveBetaShare(
@@ -162,7 +237,7 @@ class UpdateActivity : BaseActivity() {
                     betaFileSize = file.size
                     updateConfig = UpdateConfig(0, file.name, null, file.downloadUrl, false)
                     showBetaInfo()
-                    startDownload()
+                    startDownload(onlySave, targetDir)
                     kotlin.Unit
                 }
             },
@@ -280,6 +355,7 @@ class UpdateActivity : BaseActivity() {
         retryBtn.visibility = View.GONE
         cancelDownloadBtn.visibility = View.GONE
         weseeBtn.visibility = View.GONE
+        saveBtn.visibility = View.GONE
         (cancelBtn as TextView).text = getString(R.string.btn_update_latest_close)
         cancelBtn.setOnClickListener { finish() }
     }
@@ -310,6 +386,10 @@ class UpdateActivity : BaseActivity() {
         descScroll.visibility = View.VISIBLE
         buttonContainer.visibility = View.VISIBLE
         progressContainer.visibility = View.GONE
+        // 26.12.13：强制更新只留「下载更新 / 退出应用」，不提供「只保存」这条岔路
+        saveBtn.visibility = if (updateConfig!!.isForceUpdate) View.GONE else View.VISIBLE
+        downloadBtn.visibility = View.VISIBLE
+        (downloadBtn as TextView).text = getString(R.string.btn_download_update)
 
         if (updateConfig!!.isForceUpdate) {
             (cancelBtn as TextView).text = getString(R.string.btn_exit_app)
@@ -387,8 +467,19 @@ class UpdateActivity : BaseActivity() {
         false
     }
 
-    private fun startDownload() {
+    /**
+     * 下载更新包。
+     *
+     * @param onlySave  true 表示只保存不安装（「保存到下载文件夹」走这条）：下完不跳系统安装器，
+     *                  而是把按钮区恢复成「立即安装」，并按 [targetDir] 另存一份
+     * @param targetDir 长按选定的保存目录；null 表示系统 Download——那份由 [UpdateManager.downloadApk]
+     *                  顺手另存，这里不再重复复制
+     */
+    private fun startDownload(onlySave: Boolean = false, targetDir: File? = null) {
         if (isDownloading) return
+        // 26.12.13：记下这次的意图，失败后「重试下载」照原样再来一次（别在保存请求后跳安装器）
+        retryOnlySave = onlySave
+        retryTargetDir = targetDir
         // 下载地址可能为空：强制更新拦截是从 SP 里取 force_update_download_url 再塞进 intent 的，
         // 那个键没有值时读出 null（BiliTerminal.kt 的 getString(..., null)），页面照样会显示
         // 「下载」按钮。旧代码在这里 `updateConfig!!.downloadUrl!!` 直接 NPE（线上实测 5 例，
@@ -402,7 +493,9 @@ class UpdateActivity : BaseActivity() {
         // Android 6–9 得先拿到 WRITE_EXTERNAL_STORAGE，这里问一次——用户拒绝也**照常下载安装**，
         // 只是那份拷贝不落 Download（用户 26.11.18 选定：申请一次、拒绝才跳过）。
         // 放在开始下载之前问，是因为下载要几十秒到几分钟，等权限回来基本赶得上复制那一刻。
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.M until Build.VERSION_CODES.Q &&
+        savedPath = null
+        // 26.12.13：长按选了别的目录时这次不碰系统 Download（由 saveApkAsync 直接写用户目录），也不用问权限
+        if (targetDir == null && Build.VERSION.SDK_INT in Build.VERSION_CODES.M until Build.VERSION_CODES.Q &&
             !ApkDownloadStore.canSave(this)
         ) {
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -442,7 +535,18 @@ class UpdateActivity : BaseActivity() {
                 cancelDownloadBtn.visibility = View.GONE
                 retryBtn.visibility = View.GONE
                 isDownloading = false
-                installApk(file)
+                if (onlySave) {
+                    // 26.12.13「只保存」：不跳系统安装器。存系统 Download 的那份已经由 downloadApk 顺手做完
+                    // （onSaved 提示过了），存用户目录的这里补做一次，然后把按钮区恢复成「立即安装」
+                    if (targetDir != null) {
+                        saveApkAsync(file, targetDir)
+                    } else if (savedPath == null) {
+                        MsgUtil.showMsg(getString(R.string.msg_update_save_failed))
+                    }
+                    showSavedReady()
+                } else {
+                    installApk(file)
+                }
                 kotlin.Unit
             },
             { error ->
@@ -459,9 +563,107 @@ class UpdateActivity : BaseActivity() {
             versionName = updateConfig?.versionName,
             onSaved = { path ->
                 // 只在真的存下来了才提示，且不打断安装流程（这条 Toast 会和「下载完成」前后脚出现）
+                savedPath = path
                 MsgUtil.showMsg(getString(R.string.msg_update_saved_to_download, path))
-            }
+            },
+            // 26.12.13：保存目标由用户指定时不碰系统 Download，免得同一版本存两份
+            saveToDownloads = targetDir == null
         )
+    }
+
+    /** 安装包在 Download / 用户目录里用的文件名，口径与静默下载那份一致（见 [ApkDownloadStore.fileName]）。 */
+    private fun apkFileName(): String =
+        ApkDownloadStore.fileName(updateConfig?.versionName, BuildConfig.COEXIST)
+
+    /**
+     * 文件选择器的首屏落点：上次选过的目录 → 系统 Download → 交给选择器自己落到存储根。
+     *
+     * getExternalStoragePublicDirectory 在 Android 10 起被标记废弃（公共目录改走 MediaStore），
+     * 但这里只要一个**给用户看的起点路径**，读它不涉及写入，各版本都还能用。
+     */
+    @Suppress("DEPRECATION")
+    private fun pickerStartPath(): String? {
+        lastChosenDir?.takeIf { it.isDirectory }?.let { return it.absolutePath }
+        return try {
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+        } catch (e: Throwable) {
+            Logu.w(TAG, "取下载目录失败：" + e.message)
+            null
+        }
+    }
+
+    /**
+     * 「保存到下载文件夹」的统一入口：手上已经有下完并验过签的包就直接存，
+     * 没有就先走一遍下载（[startDownload] 的只保存模式），下完再存。
+     *
+     * @param dir 用户长按选的目录；null 表示系统 Download
+     */
+    private fun saveCachedOrDownload(dir: File?) {
+        if (isDownloading || isSaving) return
+        val cached = downloadedFile
+        if (downloadFinished && cached != null && cached.exists()) {
+            saveApkAsync(cached, dir)
+            return
+        }
+        startDownload(onlySave = true, targetDir = dir)
+    }
+
+    /**
+     * 把已经验签通过的包复制到 [dir]（null = 系统 Download），复制放后台，结果用 Toast 报。
+     *
+     * 存系统 Download 走 [ApkDownloadStore.saveToDownloads]（Android 10+ 是 MediaStore，免权限）；
+     * 存用户选的目录先过一遍 [FileUtil.ensureDirectoryWritable]——它自己会拉起授权页，
+     * 用户回来再点一次即可，这里不排队等那个回调。
+     */
+    private fun saveApkAsync(file: File, dir: File?) {
+        if (dir == null) {
+            isSaving = true
+            CenterThreadPool.run {
+                val path = ApkDownloadStore.saveToDownloads(this@UpdateActivity, file, apkFileName())
+                CenterThreadPool.runOnUiThread {
+                    isSaving = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (path != null) {
+                        MsgUtil.showMsg(getString(R.string.msg_update_saved_to_download, path))
+                    } else {
+                        MsgUtil.showMsg(getString(R.string.msg_update_save_failed))
+                    }
+                }
+            }
+            return
+        }
+        if (!FileUtil.ensureDirectoryWritable(this, dir)) {
+            Logu.i(TAG, "目标目录还写不了，已拉起授权页：" + dir.absolutePath)
+            MsgUtil.showMsg(getString(R.string.msg_update_save_need_permission))
+            return
+        }
+        isSaving = true
+        CenterThreadPool.run {
+            val saved = ApkDownloadStore.saveToDirectory(this@UpdateActivity, file, dir, apkFileName())
+            CenterThreadPool.runOnUiThread {
+                isSaving = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (saved != null) {
+                    MsgUtil.showMsg(getString(R.string.msg_update_saved_to_folder, saved))
+                } else {
+                    MsgUtil.showMsg(getString(R.string.msg_update_save_failed))
+                }
+            }
+        }
+    }
+
+    /**
+     * 「只保存」下完后的页面形态：进度条收掉、按钮区回来，主按钮改成「立即安装」。
+     * 保存按钮留着，用户可以再存一份到别的目录（缓存里的包还在）。
+     */
+    private fun showSavedReady() {
+        buttonContainer.visibility = View.VISIBLE
+        progressContainer.visibility = View.GONE
+        downloadBtn.visibility = View.VISIBLE
+        cancelDownloadBtn.visibility = View.GONE
+        retryBtn.visibility = View.GONE
+        saveBtn.visibility = if (updateConfig?.isForceUpdate == true) View.GONE else View.VISIBLE
+        (downloadBtn as TextView).text = getString(R.string.btn_silent_update_install)
     }
 
     private fun installApk(apkFile: File) {

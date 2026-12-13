@@ -117,6 +117,65 @@ object ApkDownloadStore {
     }
 
     /**
+     * 把 [source] 复制到用户自己选的文件夹（26.12.13：更新页「保存到下载文件夹」长按选位置）。
+     *
+     * 与 [saveToDownloads] 的区别：目标目录完全由用户给，既不能走 MediaStore（它只认公共集合，
+     * 不接受任意相对路径），也不能替用户猜权限——能不能写由调用方先用 [FileUtil.canWriteDirectory]
+     * 判一次（更新页用的是 [FileUtil.ensureDirectoryWritable]），这里只负责复制。
+     *
+     * @param dir      用户选定的目录（不存在则尝试创建）
+     * @param fileName 目标文件名，一般来自 [fileName]
+     * @return 成功时返回保存后的绝对路径，失败返回 null
+     */
+    @JvmStatic
+    fun saveToDirectory(context: Context, source: File, dir: File, fileName: String): String? {
+        if (!source.isFile || source.length() <= 0L) {
+            Logu.w(TAG, "源文件不存在或为空，跳过另存：" + source.absolutePath)
+            return null
+        }
+        if (fileName.isBlank()) return null
+        if (!dir.exists() && !dir.mkdirs()) {
+            Logu.w(TAG, "目标目录建不出来：" + dir.absolutePath)
+            return null
+        }
+        if (!dir.isDirectory) {
+            Logu.w(TAG, "目标不是文件夹：" + dir.absolutePath)
+            return null
+        }
+
+        val target = File(dir, fileName)
+        // 同名旧包先删：用户多半是重存同一版本，留着会被部分文件管理器改名成「xxx (1).apk」
+        try {
+            if (target.exists() && !target.delete()) {
+                Logu.w(TAG, "同名旧包删不掉，覆盖写入继续：" + target.absolutePath)
+            }
+        } catch (e: Exception) {
+            Logu.w(TAG, "删除同名旧包失败：" + e.message)
+        }
+
+        return try {
+            source.inputStream().use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            try {
+                MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(APK_MIME), null)
+            } catch (e: Exception) {
+                Logu.w(TAG, "扫描媒体库失败：" + e.message)
+            }
+            Logu.i(TAG, "已保存到所选目录：" + target.absolutePath)
+            target.absolutePath
+        } catch (e: Exception) {
+            Logu.e(TAG, "写入所选目录失败：" + e.message)
+            // 没权限（EACCES）或空间不足时会走到这里，半截文件必须删掉，否则用户以为存好了
+            try {
+                target.delete()
+            } catch (ignored: Exception) {
+            }
+            null
+        }
+    }
+
+    /**
      * Android 10+：经 MediaStore 写公共 Download。
      *
      * 结构与 [PictureMediaStore.publishToGallery] 一致——先插一行 IS_PENDING=1 的记录拿到 uri，再往里写

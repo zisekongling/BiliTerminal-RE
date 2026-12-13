@@ -1261,6 +1261,13 @@
     <string name="btn_cancel_download">取消下载</string>
     <string name="btn_retry_download">重试下载</string>
 
+    <!-- 26.12.13：更新页「保存到下载文件夹」——点击＝下完存系统 Download，长按＝用应用内选择器换目录 -->
+    <string name="btn_save_update_apk">保存到下载文件夹</string>
+    <string name="msg_update_saved_to_folder">安装包已保存到 %1$s</string>
+    <string name="msg_update_save_failed">安装包保存失败，请换个文件夹再试</string>
+    <string name="msg_update_save_need_permission">没有该文件夹的写入权限，已打开授权页；授权后回来再点一次「保存到下载文件夹」</string>
+    <string name="msg_update_save_picker_failed">打不开文件选择器</string>
+
     <!-- ===== 内测码更新（26.10.21） ===== -->
     <string name="text_update_beta_code_title">输入内测码</string>
     <string name="text_update_beta_code_hint">纯数字内测码</string>

@@ -18,6 +18,7 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 更新页「保存到下载文件夹」**：更新页按钮区多一行「保存到下载文件夹」，点＝下完只保存到系统 Download（`util/ApkDownloadStore.kt` 的 MediaStore 路径，10 以下先申请写权限）并停在页面上、主按钮变「立即安装」；长按＝应用内文件选择器选目录（新增 `ApkDownloadStore.saveToDirectory` 直接写，目录写不进去先拉起授权页，回来再点一次即可）。长按选了别的目录时本次下载跳过「顺手另存一份到 Download」（`UpdateManager.downloadApk(saveToDownloads = targetDir == null)`），免得 Download 里两份；强制更新不显示该按钮。改 `activity/settings/UpdateActivity.kt`、`res/layout/activity_update.xml`、`values/strings.xml`（6 条新文案），`docs/FEATURES.md` §14.15 已同步。L0：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL，普通版 468 套件 / 4,447 例全绿（共存版同源码只编包）。未验证（L2，交人工）：300×300 / 380×380 手表上的三按钮排版与点按、长按手感，授权页往返后回来再点一次的保存，以及保存后在文件管理器里看到那个包的完整性（ADB 无设备）。
 - **26.12.12 短视频和缓存行回收**：新版短视频按分钟刷新时钟，脱离窗口撤掉本地定时任务，回收时清理动态面板和监听。缓存视频行回收时释放本地封面。未验证：短视频反复翻页后的时钟、面板和进度弧拖动，缓存页快速滚动后的封面与占位图（ADB 无设备）。
 - **26.12.12 启动与缓存列表**：显示设置迁移优先读单键，多 P 时长按视频回填，缓存视频行勾选和时长更新跳过封面请求。未验证：手表冷启动耗时、缓存页多选时封面稳定性、时长回填与重进后的显示（ADB 无设备）。
 - **26.12.12 播放进度与图片地址**：普通版和共存版各 4,983 项单测通过，覆盖两位小时、原图直返、格式开关和三种图片宽度策略。未验证：手表拖动进度条的流畅度、切换图片格式后列表和大图的实际加载（ADB 无设备）。

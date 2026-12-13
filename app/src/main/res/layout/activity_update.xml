@@ -113,30 +113,48 @@
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
         android:layout_marginBottom="16dp"
-        android:baselineAligned="false"
-        android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/activity_padding_horizontal"
-        android:gravity="center">
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/activity_padding_horizontal">
+
+        <!-- 26.12.13：「保存到下载文件夹」另起一行，动作按钮那一行保持原样（取消 / 下载） -->
+        <LinearLayout
+            android:id="@+id/button_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/cancel_btn"
+                style="?attr/materialButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:text="@string/btn_cancel"
+                android:backgroundTint="?attr/secondaryButtonTint"
+                android:textColor="?android:attr/textColorSecondary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/download_btn"
+                style="?attr/materialButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:text="@string/btn_download_update" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/cancel_btn"
+            android:id="@+id/save_btn"
             style="?attr/materialButtonStyle"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginEnd="4dp"
-            android:text="@string/btn_cancel"
+            android:layout_marginTop="8dp"
             android:backgroundTint="?attr/secondaryButtonTint"
+            android:text="@string/btn_save_update_apk"
             android:textColor="?android:attr/textColorSecondary" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/download_btn"
-            style="?attr/materialButtonStyle"
-            android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:text="@string/btn_download_update" />
     </LinearLayout>
 
     <LinearLayout

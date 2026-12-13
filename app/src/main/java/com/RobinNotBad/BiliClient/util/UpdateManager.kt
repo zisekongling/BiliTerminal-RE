@@ -462,6 +462,8 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
      * @param versionName 版本号，只用于拼 Download 里的文件名；null 时用「未知版本」兜底
      * @param onSaved     另存成功后的回调，参数是给用户看的路径（Download/RE哔哩终端-26.11.17.apk）。
      *                    另存失败不会回调，也不影响更新本身的任何一步
+     * @param saveToDownloads 验签通过后是否自动另存一份到系统 Download，默认 true。更新页的
+     *                    「保存到下载文件夹」长按选了别的目录时传 false，免得同一版本在 Download 里留两份
      */
     fun downloadApk(
         url: String,
@@ -470,7 +472,8 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
         onComplete: (File) -> Unit,
         onError: (String) -> Unit,
         versionName: String? = null,
-        onSaved: (String) -> Unit = {}
+        onSaved: (String) -> Unit = {},
+        saveToDownloads: Boolean = true
     ) {
         downloadCanceled = false
         CenterThreadPool.run {
@@ -531,18 +534,21 @@ private const val BETA_TEXT_MAX_BYTES = 2L * 1024 * 1024
                 // 26.11.18：验签通过后另存一份到系统 Download，方便用户在文件管理器里找到这个包。
                 // 缓存里那份继续留着（续传、静默更新的「已下载」判断、存储空间页都靠它），
                 // 所以这里只复制不移动；复制失败只记日志，绝不能挡住安装。
-                try {
-                    val savedPath = ApkDownloadStore.saveToDownloads(
-                        context,
-                        result,
-                        ApkDownloadStore.fileName(versionName, BuildConfig.COEXIST)
-                    )
-                    if (savedPath != null) {
-                        Logu.i(TAG, "安装包已另存到 " + savedPath)
-                        CenterThreadPool.runOnUiThread { onSaved(savedPath) }
+                // 26.12.13：调用方自己指定了保存目录（saveToDownloads=false）时跳过，由它自己复制
+                if (saveToDownloads) {
+                    try {
+                        val savedPath = ApkDownloadStore.saveToDownloads(
+                            context,
+                            result,
+                            ApkDownloadStore.fileName(versionName, BuildConfig.COEXIST)
+                        )
+                        if (savedPath != null) {
+                            Logu.i(TAG, "安装包已另存到 " + savedPath)
+                            CenterThreadPool.runOnUiThread { onSaved(savedPath) }
+                        }
+                    } catch (e: Exception) {
+                        Logu.e(TAG, "另存到下载目录失败：" + e.message)
                     }
-                } catch (e: Exception) {
-                    Logu.e(TAG, "另存到下载目录失败：" + e.message)
                 }
 
                 CenterThreadPool.runOnUiThread { onComplete(result) }
