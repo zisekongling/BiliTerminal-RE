@@ -14,6 +14,10 @@ package com.RobinNotBad.BiliClient.util
  * 不该强迫所有用户承担。手势层只在开启时安装（`BaseActivity` 每次 `onStart` 判断一次），
  * 关闭时立刻摘掉监听器，关闭状态下单击顶栏与改动前完全一致。
  *
+ * <h3>静音并隐藏通知</h3>
+ * 伪装页在前台时默认把系统媒体音量置 0、并撤掉本应用的通知（26.12.13，[DEFAULT_SILENT_ENABLED]）——
+ * 只换屏幕内容还不够，声音和通知栏比屏幕更容易露馅。动作与还原都在 `util/DisguiseSilencer`。
+ *
  * <h3>暗号</h3>
  * 暗号只允许 [CODE_MIN_LENGTH]~[CODE_MAX_LENGTH] 位数字：计算器上能敲出来的只有这些字符，
  * 否则"暗号"永远输不进去（配了 `abc` 就再也退不出伪装页，只能强杀应用）。
@@ -35,6 +39,14 @@ object DisguisePrefs {
 
     /** 默认暗号。 */
     const val DEFAULT_CODE = "1234"
+
+    /**
+     * 伪装时是否顺带静音 + 隐藏通知，**默认开**（26.12.13）。
+     *
+     * 默认开是因为它的代价只是"伪装期间听不到声音、看不到通知"，而这正是伪装想要的效果；
+     * 不想要的人（比如靠通知表看消息）可以在设置里关掉，关掉后伪装只剩下换页面。
+     */
+    const val DEFAULT_SILENT_ENABLED = true
 
     const val CODE_MIN_LENGTH = 4
     const val CODE_MAX_LENGTH = 8
@@ -94,4 +106,15 @@ object DisguisePrefs {
     @JvmStatic
     fun isValidStyle(value: String?): Boolean =
         value == STYLE_CALCULATOR || value == STYLE_BLUETOOTH
+
+    /**
+     * 进入伪装页时是否静音并隐藏通知（默认开）。
+     *
+     * 读取侧统一走这里，真正的动作在 `util/DisguiseSilencer`。
+     */
+    @JvmStatic
+    fun silentEnabled(): Boolean = SharedPreferencesUtil.getBoolean(
+        SettingsKeys.DISGUISE_SILENT_ENABLED,
+        DEFAULT_SILENT_ENABLED
+    )
 }

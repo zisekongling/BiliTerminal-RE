@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.CalculatorEngine
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
+import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.Logu
 
 /**
@@ -54,6 +55,16 @@ class CalculatorDisguiseActivity : AppCompatActivity() {
         applyDisguiseRoundPadding(findViewById(R.id.disguise_root))
         fitTextSizes()
         render()
+
+        // 静音 + 隐藏通知（设置里可关）。放在布局之后：真出异常时页面没建起来，
+        // 但 onDestroy 照样会跑，音量不会卡在 0
+        DisguiseSilencer.enter(this)
+    }
+
+    /** 退出伪装（暗号命中 / 被系统回收）时把音量还原回去；配置变更（旋转）不算退出。 */
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!isChangingConfigurations) DisguiseSilencer.exit(this)
     }
 
     /**

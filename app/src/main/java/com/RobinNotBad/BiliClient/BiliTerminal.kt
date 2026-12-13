@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
 import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
+import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.util.Logu
@@ -548,6 +549,10 @@ class BiliTerminal : Application() {
             if (muteVolumeRestored >= 0) {
                 Logu.i("BiliTerminal", "静音播放遗留的系统媒体音量已还原到 $muteVolumeRestored")
             }
+
+            // 伪装静音的同款兜底（26.12.13）：伪装页被杀/崩溃时它的 onDestroy 不会跑，
+            // 媒体音量就停在 0。记录同样是同步落盘的，这里尽早还原一次。
+            DisguiseSilencer.resetOnProcessStart(this)
 
             // 初始化性能管理器 - 设备检测与自适应优化
             PerformanceManager.init(this)

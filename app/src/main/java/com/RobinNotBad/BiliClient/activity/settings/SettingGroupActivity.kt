@@ -1334,6 +1334,15 @@ class SettingGroupActivity : RefreshListActivity() {
             if (isChecked) MsgUtil.showMsg(getString(R.string.msg_setting_disguise_hint))
         }
 
+        // 静音 + 隐藏通知（26.12.13，默认开）：进入伪装页时把媒体音量置 0 并撤掉本应用通知。
+        // 与总开关并列而不是套在里面：样式/暗号也都是平铺的，套一层会让这一项看起来要求"先开总开关"。
+        switch(
+            getString(R.string.text_setting_disguise_silent),
+            getString(R.string.desc_setting_disguise_silent),
+            SettingsKeys.DISGUISE_SILENT_ENABLED,
+            DisguisePrefs.DEFAULT_SILENT_ENABLED
+        )
+
         listChoose(
             getString(R.string.text_setting_disguise_style),
             getString(R.string.desc_setting_disguise_style),

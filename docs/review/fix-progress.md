@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 伪装模式自带「静音并隐藏通知」：默认开启，进伪装页生效、退出还原（用户需求）**：
+  - **来路**：用户原话「新功能，默认开启，进入伪装模式后会静音设备并隐藏通知，退出后恢复正常」。三个岔路口当场问清并逐条选定：静音只置系统媒体音量（不动勿扰 / 铃声）、隐藏通知只撤本应用的（前台服务常驻通知不撤）、新子开关默认开。
+  - **改法**：新增 `util/DisguiseSilencer.kt`——进入时把媒体音量置零并把原值落盘、撤掉本应用已挂出的通知，退出时还原，进程被杀后重启兜底重置；纯判据（什么时候置零 / 什么时候还原 / 哪些通知能撤）放 `util/DisguiseSilencePolicy.kt` 便于单测。`util/DisguisePrefs.kt` 加 `silentEnabled()`（键 `disguise_silent_enabled`，默认 `true`）。两个伪装页 `onCreate` 末尾接 `enter`、`onDestroy` 判 `isChangingConfigurations` 后 `exit`（它们不继承 `BaseActivity`，只能自己接生命周期）；`BiliTerminal.onCreate` 在 `MediaVolumeRestorer.restoreIfPending` 之后兜底重置。五处通知出口（新消息、追番更新、低电量、下载完成 / 失败、播放器媒体控件通知）在伪装期间直接不发，播放器回前台补挂媒体控件通知；低电量那条不落「已提醒」标记，退出后还能正常提醒。
+  - **不做**：不动勿扰 / 铃声（那要走 `NotificationManager` 改全局策略，没权限也不好还原）、不撤前台服务通知（要压住它只能借任务栈魔术，代价与收益不成比例）、不申请任何新权限、不主动补发撤掉的通知。
+  - **单测**：新增 `DisguiseSilencePolicyTest` 8 例——音量置零 / 还原的边界（本来就是静音、用户自己调回来、没记过原值、原值为零）与前台服务标记的通知要不要放过。
+  - **L0**：`:app:assembleDebug` 两 flavor 通过（BUILD SUCCESSFUL）；两 flavor 单测各 472 套件 / 5,023 例，0 失败 0 错误 0 跳过；8 个 Debug APK 全部产出。
+  - **未验证（L2，交人工）**：真机进出计算器 / 蓝牙伪装页时媒体音量是否即刻置零、退出是否回原值；通知栏里本应用既有通知是否被清干净；伪装期间微信 / 短信等**别家**通知是否照常到达（只该撤我们自己的）；播放页被压住的通知返回播放器后是否补挂；划掉最近任务重开是否不残留静音。
+
 - **26.12.13 视频详情「发现《歌名》」一行支持长按复制歌名（用户要求）**：
   - **来路**：用户原话「长按视频详情里的发现歌曲按钮可以复制歌名，添加这个功能」。
   - **改法**：`activity/video/info/VideoInfoFragment.kt` 的 `loadMusicEntry()` 在给 `R.id.music_entry` 装点击的同时补 `setOnLongClickListener`——把已经过 `MusicEntryText.songName()` 归一的裸歌名用 `StringUtil.copyText` 送进剪贴板，再提示「歌名已复制」（新增 `strings.xml` 的 `msg_music_name_copied`）。点按仍是进音乐详情，两者互不影响；`music_title` 为空（有 music_id 但没标题）时只吞掉长按、不复制空串。

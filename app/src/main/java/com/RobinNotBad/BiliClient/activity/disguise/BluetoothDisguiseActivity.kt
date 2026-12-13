@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
+import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.Logu
 
 /**
@@ -59,6 +60,15 @@ class BluetoothDisguiseActivity : AppCompatActivity() {
         }
 
         setupExitGesture()
+
+        // 静音 + 隐藏通知（设置里可关），与计算器那款同一个入口
+        DisguiseSilencer.enter(this)
+    }
+
+    /** 退出伪装（长按标题）时还原音量；配置变更不算退出。 */
+    override fun onDestroy() {
+        super.onDestroy()
+        if (!isChangingConfigurations) DisguiseSilencer.exit(this)
     }
 
     /**

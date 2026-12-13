@@ -1785,6 +1785,7 @@
     <string name="settingtext_settingsindex_098">把日志与 HTTP 追踪写入文件，便于事后取证</string>
     <string name="settingtext_settingsindex_099">打开后数据解析报错会显示得更详细</string>
     <string name="settingtext_settingsindex_100">打开后列表报错会显示得更详细</string>
+    <string name="settingtext_settingsindex_101">进入伪装页时静音并撤掉本应用通知（默认开）</string>
     <string name="settingtext_settingterminalplayeractivity_001">开</string>
     <string name="settingtext_settingterminalplayeractivity_002">关</string>
     <string name="settingtext_settingterminalplayeractivity_003">沿用上次</string>
@@ -3296,6 +3297,8 @@
     <string name="desc_setting_disguise_index">双击顶栏切到伪装页（假计算器 / 假蓝牙提示），默认关闭</string>
     <string name="text_setting_disguise_enabled">双击顶栏伪装</string>
     <string name="desc_setting_disguise_enabled">开启后双击有顶栏的页面顶部标题栏，立刻切到伪装页（默认关）</string>
+    <string name="text_setting_disguise_silent">进入时静音并隐藏通知</string>
+    <string name="desc_setting_disguise_silent">进入伪装页时把媒体音量调到 0，并撤掉本应用的通知（播放与下载的常驻通知除外），退出后还原（默认开）</string>
     <string name="text_setting_disguise_style">伪装样式</string>
     <string name="desc_setting_disguise_style">伪装页显示成什么</string>
     <string name="text_setting_disguise_style_calculator">计算器（暗号退出）</string>
