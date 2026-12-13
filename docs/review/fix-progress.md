@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.14 私信用户卡片可点进用户主页（用户要求，L0 已验）**：
+  - **来路**：用户原话「私信第一页的那个用户卡片点击可以进用户主页」。
+  - **改法**：`res/layout/fragment_private_user_card.xml` 给那张 `MaterialCardView` 加 `@+id/chat_user_card`；`activity/message/PrivateUserCardFragment.kt` 在 `onViewCreated` 里对 `uid > 0` 的会话把卡片设成可点（`isClickable` / `isFocusable` + `OnClickListener`），点了 `startActivity(Intent(…, UserInfoActivity::class.java).putExtra("mid", uid))`——与评论区点头像、短视频点作者进的是同一页。
+  - **为什么按 uid 判而不是按会话类型判**：卡片页本来就只给真实用户会话（`PrivateMsgActivity` 的 `canShowCard` 已排除系统会话与粉丝团），这里再用 `uid > 0` 兜一次，拿不到 mid 时保持不可点——免得点下去只有水波纹、没有任何反应。
+  - **不动手势**：只在卡片上挂 `OnClickListener`，不接管触摸事件，ViewPager 的左右滑（回聊天页 / 进卡片页）一行未改；卡片的跑马灯用的是 `isSelected`，与卡片获得焦点互不干扰。
+  - **单测**：无新增——Fragment 的点击要真实 `Context` + 启动 Activity，仓里没有 Robolectric。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL in 1m 43s**：**469 套件 / 4,993 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 与 8 个 debug APK 均为 12/13 16:31 重跑产物）。比上一轮 #528 的 471/5,008 少 2 套件 15 例，是因为这一轮在 `main` 上跑、`feat/danmaku-tap-menu` 分支的 `DanmakuTapMenuPolicyTest` / `DanmakuBlockUserPolicyTest` 不在这个分支里，不是用例丢失。
+  - **未验证（L2，交人工）**：点卡片的落点与手感（是不是整张卡片都能点、误触率、水波纹是否被圆角裁掉），见 `docs/review/l2-pending.md` §FA。
 - **26.12.14 开屏文字不跟随自定义字体（控制台反馈 #528，L0 已验）**：
   - **来路**：控制台待处理反馈 #528（HUAWEI Simba-AL00，26.12.x）原话「开屏画面的字体跟自主选择的字体不一致」。
   - **根因**：全工程唯一不继承 `BaseActivity` 的页面就是开屏页（`activity/SplashActivity.kt` 里 `class SplashActivity : Activity()`，首屏刻意走最轻的 Activity），而自定义字体 / 圆角 / 描边 / 行距的套用挂在 `BaseActivity.onContentChanged()`（`activity/base/BaseActivity.kt:946-948` → `ui/appearance/AppearanceApplier.applyToContentView`）。开屏页没有这条链路，`res/layout/activity_splash.xml` 的 `splashText` 就一直是系统字体。

@@ -21,6 +21,7 @@
 
         <!-- 长方形圆角用户卡片：头像居左，右侧名字大字 + 性别小字 + 简介小字 -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/chat_user_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:cardElevation="0dp">
