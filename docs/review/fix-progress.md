@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.14 开屏文字不跟随自定义字体（控制台反馈 #528，L0 已验）**：
+  - **来路**：控制台待处理反馈 #528（HUAWEI Simba-AL00，26.12.x）原话「开屏画面的字体跟自主选择的字体不一致」。
+  - **根因**：全工程唯一不继承 `BaseActivity` 的页面就是开屏页（`activity/SplashActivity.kt` 里 `class SplashActivity : Activity()`，首屏刻意走最轻的 Activity），而自定义字体 / 圆角 / 描边 / 行距的套用挂在 `BaseActivity.onContentChanged()`（`activity/base/BaseActivity.kt:946-948` → `ui/appearance/AppearanceApplier.applyToContentView`）。开屏页没有这条链路，`res/layout/activity_splash.xml` 的 `splashText` 就一直是系统字体。
+  - **改法**：`SplashActivity.onCreate` 在 `setContentView(R.layout.activity_splash)` 之后补一次 `AppearanceApplier.applyToContentView(this)`。**位置必须在 `reserveTypewriterHeight()` 之前**——那段按 `splashTextView.lineHeight` 预留打字机文字区高度，用系统字体行高算出来的框换成自定义字体后会矮一截，文字块又开始上下跳（正是 `reserveTypewriterHeight` 注释里想避免的现象）。
+  - **代价**：未装自定义字体时 `FontStyle.typeface()` 返回 null、`AppearanceApplier` 入口立即短路，一次遍历都不做；装了字体则把「首次解析字体文件」从第一个 `BaseActivity` 页提前到开屏这一屏，总工作量不变（进程级缓存，只解析一次）。
+  - **单测**：无新增——Activity 生命周期 + 真实 `Typeface`，仓里没有 Robolectric，这段没有可测的纯函数，靠 L0 编译 + L2 看画面。
+  - **L0**：已验——`:app:testStandardDebugUnitTest :app:assembleDebug` **BUILD SUCCESSFUL**：**471 套件 / 5,008 例 / 0 失败 / 0 错误 / 0 跳过**（结果 XML 时间戳 12/13 16:23，全部为本次重跑），standard / coexist 两套 debug APK 共 8 个全出。首轮曾红一条 `ConventionGuardTest > 没有被强推入库的忽略文件`：它用 `ProcessBuilder("git", …)` 起子进程，而本机 PATH 里没有 git（`git.exe` 在 `Q:\git\cmd`），`.start()` 直接抛 `IOException`——把 `Q:\git\cmd` 加进 PATH 后重跑即绿；`git ls-files -ci --exclude-standard` 本身输出为空、退出码 0，不是代码问题。
+  - **未验证（L2，交人工）**：① 装一个自定义字体后，开屏文字是否真的换成该字体、打字机逐字上屏时文字块不再上下跳；② 冷启动首帧有没有肉眼可见的变慢（尤其字体文件较大时）。三条验收步骤见 `docs/review/l2-pending.md` §EZ。
 - **26.12.13 更新页「保存到下载文件夹」**：更新页按钮区多一行「保存到下载文件夹」，点＝下完只保存到系统 Download（`util/ApkDownloadStore.kt` 的 MediaStore 路径，10 以下先申请写权限）并停在页面上、主按钮变「立即安装」；长按＝应用内文件选择器选目录（新增 `ApkDownloadStore.saveToDirectory` 直接写，目录写不进去先拉起授权页，回来再点一次即可）。长按选了别的目录时本次下载跳过「顺手另存一份到 Download」（`UpdateManager.downloadApk(saveToDownloads = targetDir == null)`），免得 Download 里两份；强制更新不显示该按钮。改 `activity/settings/UpdateActivity.kt`、`res/layout/activity_update.xml`、`values/strings.xml`（6 条新文案），`docs/FEATURES.md` §14.15 已同步。L0：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest` BUILD SUCCESSFUL，普通版 468 套件 / 4,447 例全绿（共存版同源码只编包）。未验证（L2，交人工）：300×300 / 380×380 手表上的三按钮排版与点按、长按手感，授权页往返后回来再点一次的保存，以及保存后在文件管理器里看到那个包的完整性（ADB 无设备）。
 - **26.12.12 短视频和缓存行回收**：新版短视频按分钟刷新时钟，脱离窗口撤掉本地定时任务，回收时清理动态面板和监听。缓存视频行回收时释放本地封面。未验证：短视频反复翻页后的时钟、面板和进度弧拖动，缓存页快速滚动后的封面与占位图（ADB 无设备）。
 - **26.12.12 启动与缓存列表**：显示设置迁移优先读单键，多 P 时长按视频回填，缓存视频行勾选和时长更新跳过封面请求。未验证：手表冷启动耗时、缓存页多选时封面稳定性、时长回填与重进后的显示（ADB 无设备）。
