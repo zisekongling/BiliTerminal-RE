@@ -711,6 +711,8 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     private fun descOf(node: AppearanceTree.Node): String? = when (node.dynDesc) {
+        AppearanceTree.DynDesc.FONT_SIZE_SCALE ->
+            getString(R.string.setting_font_size_scale_current, currentFontSizeScale().toString())
         AppearanceTree.DynDesc.CURRENT_FONT -> FontStyle.currentFileName()
             ?.let { getString(R.string.setting_font_current, it) }
             ?: getString(R.string.settingtext_settinggroupactivity_039)
@@ -948,6 +950,7 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
+            AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -974,12 +977,39 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
+    private fun currentFontSizeScale(): Float = UiScaleInput.validFontScale(
+        SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
+    )
+
+    private fun showFontSizeScaleDialog() {
+        TerminalDialog.input(
+            this,
+            title = getString(R.string.setting_font_size_scale),
+            hint = getString(R.string.setting_font_size_scale_hint),
+            initialText = currentFontSizeScale().toString(),
+            confirmText = getString(android.R.string.ok),
+            validate = { raw ->
+                if (UiScaleInput.parseFontScale(raw) == null) getString(R.string.setting_font_size_scale_invalid)
+                else null
+            }
+        ) { raw ->
+            val newValue = UiScaleInput.parseFontScale(raw) ?: return@input
+            if (newValue != currentFontSizeScale()) {
+                SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, newValue)
+                BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                recreate()
+            }
+        }.show()
+    }
+
     /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
+        val fontChanged = currentFontSizeScale() != UiScaleInput.FONT_SCALE_DEFAULT
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
         SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
+        SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
         SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
@@ -987,6 +1017,10 @@ class SettingGroupActivity : RefreshListActivity() {
         BiliTerminal.DPI_FORCE_CHANGE = true
         rebuild(AppearanceTree.GROUP_LAYOUT)
         ImmersiveMode.apply(this)
+        if (fontChanged) {
+            BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+            recreate()
+        }
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 

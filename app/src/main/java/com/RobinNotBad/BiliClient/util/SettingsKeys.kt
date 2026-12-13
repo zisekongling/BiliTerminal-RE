@@ -46,6 +46,7 @@ object SettingsKeys {
     const val PADDING_V = "paddingV_percent"
     const val DPI = "dpi"
     const val DENSITY = "density"
+    const val FONT_SIZE_SCALE = "font_size_scale"
 
     const val UI_ROUND = "player_ui_round"
     /**

@@ -282,6 +282,10 @@
     <string name="desc_follow_group_mode">以分组形式展示关注列表</string>
     <string name="desc_night_reminder">在23:00-03:00期间打开应用时显示休息提醒</string>
     <string name="section_ui_size">界面大小</string>
+    <string name="setting_font_size_scale">字体大小倍率</string>
+    <string name="setting_font_size_scale_current">当前 %1$s× · 仅调整文字</string>
+    <string name="setting_font_size_scale_hint">0.5～2.0；输入 1.0 恢复默认</string>
+    <string name="setting_font_size_scale_invalid">请输入 0.5 到 2.0 之间的数字</string>
     <string name="desc_setup_ui_size">有效范围：0.25倍-5.00倍，建议少量多次调节</string>
     <string name="text_ui_padding_horizontal">横向</string>
     <string name="text_ui_padding_vertical">纵向</string>

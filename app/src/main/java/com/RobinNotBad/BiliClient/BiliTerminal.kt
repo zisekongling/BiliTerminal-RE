@@ -259,10 +259,16 @@ class BiliTerminal : Application() {
                 SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1.0F)
             )
             val densityChanged = targetDensityDpi != baseDensityDpi
+            val systemFontScale = old.resources.configuration.fontScale
+            val targetFontScale = UiScaleInput.resolveFontScale(
+                systemFontScale,
+                densityChanged,
+                SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
+            )
             // DPI_FORCE_CHANGE 是「刚在设置里改过界面大小」的一次性标记（SettingGroupActivity
             // 的「界面大小」分支置位）：那条通路只写盘、不重建 context，所以即使换算结果恰好
             // 与基线相同也要重建一次，否则改了没反应。语义与改造前一致。
-            val needRebuild = DPI_FORCE_CHANGE || densityChanged
+            val needRebuild = DPI_FORCE_CHANGE || densityChanged || targetFontScale != systemFontScale
             // 暗色 / 亮色模式：由我们决定 uiMode 的夜间位（亮色命中 -notnight 资源），见 ColorMode。
             // 手表系统普遍报 NIGHT_NO，所以暗色模式也必须显式写 NIGHT_YES。
             val night = ColorMode.nightBits(forceDark)
@@ -272,14 +278,8 @@ class BiliTerminal : Application() {
                 // 拷贝一份再改：此前直接改 resources.configuration（宿主 Resources 的活配置对象）
                 val configuration = Configuration(old.resources.configuration)
                 configuration.densityDpi = targetDensityDpi
-                // 字号与密度**同进同退**：应用一旦接管了密度，sp 的换算基准也得跟着接管，
-                // 否则页面里的 sp（Activity 的 Resources，已被压成 1f）与 `ToolsUtil.sp2px` /
-                // Toast 正文（Application context，仍是系统 fontScale）之间会再差一个系统
-                // 字体缩放倍数——这正是 #225「大小不统一」的另一半来源。
-                // 没有接管密度时**不动** fontScale：这类用户本来就该跟系统字号走
-                // （`docs/agents/dev-conventions.md` 要求自测时把系统字体调到最大，
-                // 说明跟系统字号是有意的默认行为）。
-                if (densityChanged) configuration.fontScale = 1f
+                // 在原有字号基准上应用倍率；只缩放 sp，不改布局的 dp。
+                configuration.fontScale = targetFontScale
                 configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
                 old.createConfigurationContext(configuration)
             } catch (e: Exception) {

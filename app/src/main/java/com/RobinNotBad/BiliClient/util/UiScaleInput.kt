@@ -21,6 +21,22 @@ object UiScaleInput {
     const val DPI_MIN = 0.1f
     const val DPI_MAX = 10.0f
 
+    const val FONT_SCALE_MIN = 0.5f
+    const val FONT_SCALE_MAX = 2.0f
+    const val FONT_SCALE_DEFAULT = 1.0f
+
+    fun parseFontScale(text: String): Float? =
+        text.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in FONT_SCALE_MIN..FONT_SCALE_MAX }
+
+    fun validFontScale(value: Float): Float =
+        value.takeIf { it in FONT_SCALE_MIN..FONT_SCALE_MAX } ?: FONT_SCALE_DEFAULT
+
+    /** 1× 保留原行为：接管密度时基准是 1，否则保留系统字体设置。 */
+    fun resolveFontScale(systemFontScale: Float, densityChanged: Boolean, multiplier: Float): Float {
+        val base = if (densityChanged) 1f else systemFontScale
+        return base * validFontScale(multiplier)
+    }
+
     /** 边距只卡上限，与旧代码一致（负值照旧放行，避免顺手改行为）。 */
     const val PADDING_MAX = 30
 

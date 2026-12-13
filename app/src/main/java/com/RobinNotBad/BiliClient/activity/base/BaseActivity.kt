@@ -995,7 +995,11 @@ open class BaseActivity : AppCompatActivity() {
         // 拷贝一份再改：见上面 KDoc 第二段（不要就地改活配置对象）
         val configuration = Configuration(current)
         configuration.densityDpi = targetDensityDpi
-        configuration.fontScale = 1f
+        configuration.fontScale = UiScaleInput.resolveFontScale(
+            current.fontScale,
+            densityChanged = true,
+            multiplier = SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
+        )
         @Suppress("DEPRECATION")
         resources.updateConfiguration(configuration, resources.displayMetrics)
     }
