@@ -153,17 +153,26 @@
                 android:textSize="9.5sp"
                 android:visibility="gone" />
 
-            <!-- 极简 1 行当前歌词（居中，点一下直达歌词页） -->
-            <TextView
+            <!-- 当前歌词预览：原文 + 译文两行（居中，点一下直达歌词页）；放不下时各自跑马灯滚动 -->
+            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
                 android:id="@+id/audio_lyric_preview"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2.5dp"
-                android:ellipsize="end"
                 android:gravity="center"
-                android:maxLines="1"
+                android:singleLine="true"
                 android:textColor="#D9E2ECFF"
                 android:textSize="10sp"
+                android:visibility="gone" />
+
+            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
+                android:id="@+id/audio_lyric_trans"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:singleLine="true"
+                android:textColor="#B3C2D4FF"
+                android:textSize="9sp"
                 android:visibility="gone" />
         </LinearLayout>
 

@@ -137,16 +137,26 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 单行歌词预览（点击跳转歌词页） -->
-            <TextView
+            <!-- 当前歌词预览：原文 + 译文两行（点击跳转歌词页）；放不下时各自跑马灯滚动 -->
+            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
                 android:id="@+id/audio_lyric_preview"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:ellipsize="end"
-                android:maxLines="1"
+                android:singleLine="true"
                 android:textColor="#E0E6F0FF"
                 android:textSize="10.5sp"
+                android:visibility="gone" />
+
+            <com.RobinNotBad.BiliClient.ui.widget.PauseMarqueeTextView
+                android:id="@+id/audio_lyric_trans"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:gravity="center"
+                android:singleLine="true"
+                android:textColor="#B3C2D4FF"
+                android:textSize="9.5sp"
                 android:visibility="gone" />
         </LinearLayout>
 

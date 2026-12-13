@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.13 听歌页主控台双语歌词 + 超长跑马灯，歌词页手动翻看后 2 秒恢复跟行（用户要求）**：
+  - **来路**：用户原话「如果音乐歌词是双语，则播放页中间界面可以显示双语字幕，且如果中间页的字幕过长，则以跑马灯显示；歌词回滚（也就是我主动滑动查看歌词会自动恢复的功能）停住的时间改为2秒」。口径当场问清：双语=上下两行（原文 + 译文）、两行各自独立跑马灯、回滚=手动滑动/表冠翻看停止后 2 秒恢复自动居中。
+  - **双语**：主控台 `page_audio_main_round.xml` / `page_audio_main_square.xml` 的 `@id/audio_lyric_preview` 由 `TextView` 换成本仓库现成的 `PauseMarqueeTextView`（`singleLine`、超长滚到头停 3 秒再下一轮，受跑马灯总开关与省电策略管），其后新增 `@id/audio_lyric_trans` 译文行（圆屏 9sp / 方屏 9.5sp）；`AudioPlayerActivity.updateActiveLyricLine` 在原文之外把 `LyricLine.translation` 写进译文行，**只有当前句确有译文才 `VISIBLE`**，单语歌词不占位。两行共用同一份点击行为（进歌词页）。
+  - **跑马灯**：不新造控件，直接复用 `PauseMarqueeTextView`；主控台自绘深色流光底，译文行取半透明白而不是主题色，避免深色主题下看不清。
+  - **回滚**：「手动翻看」判据同时盖住触摸与表冠——`addOnItemTouchListener` 的 `ACTION_DOWN` 即停跟、`ACTION_UP/CANCEL` 起计时，`OnScrollListener.onScrolled` 的 `dy != 0` 兜住转表冠（它走 `smoothScrollBy`，不走触摸事件）；滑动/惯性期间每次 `removeCallbacks` 重排，停止操作满 `FOLLOW_RESUME_DELAY_MS = 2_000L` 后 `force` 把当前句追回中线。换歌/换词 `resetFollow()` 清掉手动状态，`onDestroy` 里 `releaseFollow()` 撤掉挂起任务。
+  - **不做**：没动歌词页列表项（它本来就有原文 + 译文两行）；没改跑马灯控件本身（省电/开关策略沿用既有）。
+  - **L0**：`:app:assembleStandardDebug` 与 `:app:assembleCoexistDebug` 串行通过；`:app:testStandardDebugUnitTest` 全量通过，0 失败。本机内存紧张，两 flavor 并行会撞 Kotlin daemon OOM，须 `--no-parallel --max-workers=1` 并把两个 daemon 堆压到 1024m / 1792m。
+  - **未验证（L2，交人工）**：双语歌词在主控台是否「原文上、译文下」且不把下面的进度条/按钮挤变形（圆屏本来就紧）；超长句两行是否各自跑马灯、跑马灯关掉时是否退回省略号；手指滑动 / 转表冠翻看后松手 2 秒是否自动回到当前句、且翻看期间不再被拽回；换歌后新歌词是否直接居中；两行点进歌词页是否都能点。
+
 - **26.12.13 伪装模式自带「静音并隐藏通知」：默认开启，进伪装页生效、退出还原（用户需求）**：
   - **来路**：用户原话「新功能，默认开启，进入伪装模式后会静音设备并隐藏通知，退出后恢复正常」。三个岔路口当场问清并逐条选定：静音只置系统媒体音量（不动勿扰 / 铃声）、隐藏通知只撤本应用的（前台服务常驻通知不撤）、新子开关默认开。
   - **改法**：新增 `util/DisguiseSilencer.kt`——进入时把媒体音量置零并把原值落盘、撤掉本应用已挂出的通知，退出时还原，进程被杀后重启兜底重置；纯判据（什么时候置零 / 什么时候还原 / 哪些通知能撤）放 `util/DisguiseSilencePolicy.kt` 便于单测。`util/DisguisePrefs.kt` 加 `silentEnabled()`（键 `disguise_silent_enabled`，默认 `true`）。两个伪装页 `onCreate` 末尾接 `enter`、`onDestroy` 判 `isChangingConfigurations` 后 `exit`（它们不继承 `BaseActivity`，只能自己接生命周期）；`BiliTerminal.onCreate` 在 `MediaVolumeRestorer.restoreIfPending` 之后兜底重置。五处通知出口（新消息、追番更新、低电量、下载完成 / 失败、播放器媒体控件通知）在伪装期间直接不发，播放器回前台补挂媒体控件通知；低电量那条不落「已提醒」标记，退出后还能正常提醒。

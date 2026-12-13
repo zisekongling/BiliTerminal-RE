@@ -161,6 +161,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onDestroy() {
         queueHolder?.detachDragSelect()
+        lyricHolder?.releaseFollow()
         coverSpinAnimator?.cancel()
         coverSpinAnimator = null
         super.onDestroy()
@@ -416,6 +417,7 @@ class AudioPlayerActivity : BaseActivity() {
             LyricSource.NONE -> getString(R.string.audio_lyric_title)
         }
         lh.adapter.submit(result.lines)
+        lh.resetFollow()
         lastActiveLyricIndex = -1
         if (result.lines.isEmpty()) {
             lh.recycler.visibility = View.GONE
@@ -426,6 +428,7 @@ class AudioPlayerActivity : BaseActivity() {
                 getString(R.string.audio_lyric_empty)
             }
             mainHolder?.lyricPreview?.visibility = View.GONE
+            mainHolder?.lyricTrans?.visibility = View.GONE
         } else {
             lh.recycler.visibility = View.VISIBLE
             lh.emptyBox.visibility = View.GONE
@@ -441,6 +444,7 @@ class AudioPlayerActivity : BaseActivity() {
         if (!force && idx == lastActiveLyricIndex) return
         lastActiveLyricIndex = idx
         val activeLine = lines.getOrNull(idx) ?: lines.firstOrNull()
+        // 主控台预览：原文 + 译文两行；双语歌词才显示译文，单语时译文行收起不占位
         mainHolder?.lyricPreview?.let { tv ->
             if (activeLine != null && activeLine.text.isNotEmpty()) {
                 tv.visibility = View.VISIBLE
@@ -449,9 +453,19 @@ class AudioPlayerActivity : BaseActivity() {
                 tv.visibility = View.GONE
             }
         }
+        mainHolder?.lyricTrans?.let { tv ->
+            val trans = activeLine?.translation.orEmpty()
+            if (trans.isNotEmpty()) {
+                tv.text = trans
+                tv.visibility = View.VISIBLE
+            } else {
+                tv.visibility = View.GONE
+            }
+        }
         lyricHolder?.let { lh ->
             lh.adapter.setActiveIndex(idx)
-            if (idx >= 0 && pager.currentItem == PAGE_LYRICS) {
+            // 手动翻看歌词期间不抢滚动，松手 2 秒后由 followResume 追回当前句
+            if (idx >= 0 && pager.currentItem == PAGE_LYRICS && lh.isFollowingActiveLine()) {
                 val lm = lh.recycler.layoutManager as? LinearLayoutManager
                 val centerOffset = (lh.recycler.height * 0.36f).toInt().coerceAtLeast(16)
                 lm?.scrollToPositionWithOffset(idx, centerOffset)
@@ -1138,6 +1152,7 @@ class AudioPlayerActivity : BaseActivity() {
         val sourceBadge: TextView? = view.findViewById(R.id.audio_source_badge)
         val pageIndicator: TextView = view.findViewById(R.id.audio_page_indicator)
         val lyricPreview: TextView = view.findViewById(R.id.audio_lyric_preview)
+        val lyricTrans: TextView = view.findViewById(R.id.audio_lyric_trans)
         val btnNest: TextView = view.findViewById(R.id.audio_btn_nest)
         val btnPrev: ImageButton = view.findViewById(R.id.audio_btn_prev)
         val btnVolDown: ImageButton = view.findViewById(R.id.audio_btn_vol_down)
@@ -1231,6 +1246,8 @@ class AudioPlayerActivity : BaseActivity() {
             btnMore.setOnClickListener { showToolsMenu() }
 
             lyricPreview.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
+            // 双语歌词两行都能点进歌词页
+            lyricTrans.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
             subtitle.setOnClickListener {
                 if (latestSnapshot.track == null) pager.setCurrentItem(PAGE_QUEUE, true)
             }
@@ -1916,9 +1933,67 @@ class AudioPlayerActivity : BaseActivity() {
         val emptySearchBtn: TextView = view.findViewById(R.id.audio_lyric_empty_search)
         val adapter = LyricListAdapter()
 
+        // 手动翻看歌词期间暂停自动跟行；停止操作 2 秒后自动恢复跟随当前句
+        private var manualScrolling = false
+        private val followResume = Runnable {
+            if (!manualScrolling) return@Runnable
+            manualScrolling = false
+            // 这段时间可能已跑过好几句，强制把当前句追回中线
+            updateActiveLyricLine(latestSnapshot.positionMs, latestSnapshot.lyricOffsetMs, force = true)
+        }
+        private val followScrollListener = object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                when (newState) {
+                    RecyclerView.SCROLL_STATE_DRAGGING,
+                    RecyclerView.SCROLL_STATE_SETTLING -> manualScrolling = true
+                    RecyclerView.SCROLL_STATE_IDLE -> scheduleFollowResume()
+                }
+            }
+
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                // 转表冠滚动不会走触摸事件，按滚动增量判定为手动翻看
+                if (dy != 0) scheduleFollowResume()
+            }
+        }
+
+        /** 当前是否处在自动跟随当前句的状态（玩家手动翻看时为 false） */
+        fun isFollowingActiveLine(): Boolean = !manualScrolling
+
+        /** 重置恢复计时器：滑动/松手过程中反复调用，松手满 2 秒才会真正恢复 */
+        fun scheduleFollowResume() {
+            if (!manualScrolling) return
+            recycler.removeCallbacks(followResume)
+            recycler.postDelayed(followResume, FOLLOW_RESUME_DELAY_MS)
+        }
+
+        /** 页面销毁前撤掉挂起的恢复任务，避免回调打死 activity */
+        fun releaseFollow() {
+            recycler.removeCallbacks(followResume)
+        }
+
+        /** 换歌/换词后回到自动跟随（新歌词不该继承上一首的手动翻看状态） */
+        fun resetFollow() {
+            manualScrolling = false
+            recycler.removeCallbacks(followResume)
+        }
+
         init {
             recycler.layoutManager = LinearLayoutManager(this@AudioPlayerActivity)
             recycler.adapter = adapter
+            recycler.addOnScrollListener(followScrollListener)
+            // 手指一按下就停跟，别等它真的滚起来（否则第一帧仍会被拉回中线）
+            recycler.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+                override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            manualScrolling = true
+                            recycler.removeCallbacks(followResume)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scheduleFollowResume()
+                    }
+                    return false
+                }
+            })
             // 顶栏点击退出听歌页（manualBtn 独立消费自身点击）
             topBar.setOnClickListener { finish() }
             if (isRoundMode) {
@@ -2028,5 +2103,8 @@ class AudioPlayerActivity : BaseActivity() {
         private const val PAGE_QUEUE = 0
         private const val PAGE_MAIN = 1
         private const val PAGE_LYRICS = 2
+
+        /** 手动翻看歌词后，停止操作多久恢复自动跟随（毫秒） */
+        private const val FOLLOW_RESUME_DELAY_MS = 2_000L
     }
 }
