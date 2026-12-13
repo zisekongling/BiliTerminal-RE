@@ -56,6 +56,9 @@ object MsgNotifier {
      * 发通知。任何异常都只记日志——通知失败绝不能影响未读检查本身。
      */
     fun notifyNewMessages(context: Context, privateMsgUnread: Int, otherUnread: Int) {
+        // 伪装页在前台时一律不弹（26.12.13）：通知栏里冒出"有新私信"比屏幕内容更容易露馅，
+        // 通知本身也不补发——退出伪装后未读数仍在，下次检查自然会再提醒。
+        if (DisguiseSilencer.isActive()) return
         try {
             val manager = NotificationManagerCompat.from(context)
             // 13+ 未授予 POST_NOTIFICATIONS，或用户在系统设置里关掉了，直接放弃
@@ -131,6 +134,8 @@ object MsgNotifier {
      */
     fun notifyBangumiUpdates(context: Context, titles: List<String>) {
         if (titles.isEmpty()) return
+        // 伪装期间不弹（同 notifyNewMessages）；追番快照已经写过，退出后不会重复提醒
+        if (DisguiseSilencer.isActive()) return
         try {
             val manager = NotificationManagerCompat.from(context)
             if (!manager.areNotificationsEnabled()) return

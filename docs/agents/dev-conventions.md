@@ -105,6 +105,7 @@
 - **返回键必须吃掉**（计算器只当 `C`，蓝牙页完全不响应），并且要一起拦 `KEYCODE_ESCAPE`：用「模拟返回键」实现右滑的手表 ROM 到应用侧就是一个 `KEYCODE_BACK`，不拦就等于给伪装页开了个后门。
 - **入口只写 `DisguiseLauncher.launch(context)`**，别在调用点自己 `startActivity`——样式判定只该有一份。启动失败只记日志、**不弹 Toast**：弹一句「打开伪装页失败」比不伪装更显眼。
 - **`util/` 里那三个纯逻辑文件不许读资源**：`DisguisePrefs` 与 `CalculatorEngine` 会被 JVM 单测直接调用（本仓库无 Robolectric，单测里没有 Context），`getString` 必然空指针。`CalculatorEngine` 的 `ERROR = "错误"` 是结果值，属于已知破例。
+- **静音 / 隐藏通知要自己接生命周期**（26.12.13）：因为不继承 `BaseActivity`，拿不到基类钩子，`onCreate` 末尾必须调 `DisguiseSilencer.enter(this)`，`onDestroy` 里 `if (!isChangingConfigurations) DisguiseSilencer.exit(this)`。新增伪装页照这两个现有页抄，别只改布局忘了这一步——忘了的表现是「进了伪装页声音照旧」。判据（该不该置零 / 该不该还原 / 哪条通知可撤）全在 `util/DisguiseSilencePolicy.kt` 的纯函数里，改动先看那里的注释与单测。
 
 ## 页面级排序 / 分区配置
 

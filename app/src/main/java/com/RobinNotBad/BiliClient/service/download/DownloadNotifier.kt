@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.video.local.DownloadListActivity
 import com.RobinNotBad.BiliClient.service.DownloadService
+import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -164,6 +165,9 @@ internal class DownloadNotifier(private val service: DownloadService) {
      * @param failId  任务 id，通知 id 取 `900 + failId % 100`
      */
     fun notifyFailure(content: String, failId: Int) {
+        // 伪装期间连提示语都不许冒出来（toast 会盖在伪装页上），通知也不补发——
+        // 失败的任务留在下载列表里，用户退出伪装后自己看得到。
+        if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
         postFailure(content, FAIL_ID_BASE + failId % 100)
     }
@@ -175,6 +179,7 @@ internal class DownloadNotifier(private val service: DownloadService) {
      * 每次收尾覆盖上一条，不会在通知栏里堆一串总结。
      */
     fun notifyBatchFailure(content: String) {
+        if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
         postFailure(content, FAIL_ID_BASE)
     }
@@ -196,8 +201,11 @@ internal class DownloadNotifier(private val service: DownloadService) {
      * - 失败提醒被用户关掉时退回原来那条静音通知，别让人连"这批结束了、失败了几条"都看不到。
      */
     fun notifyExit(content: String, failCount: Int = 0) {
-        MsgUtil.showMsg(content)
+        // 前台通知必须撤掉（服务已经结束，留着就是一条僵尸通知），哪怕是伪装期间
         service.notifyManager.cancel(service.FOREGROUND_ID)
+        // 收尾的完成 / 失败提醒 + toast 在伪装期间全部跳过，理由同 notifyFailure
+        if (DisguiseSilencer.isActive()) return
+        MsgUtil.showMsg(content)
         if (failCount > 0 && postFailure(content, FAIL_ID_BASE)) return
         service.completionBuilder.setContentTitle(service.getString(R.string.text_download_end))
         service.completionBuilder.setContentText(content)
@@ -207,6 +215,7 @@ internal class DownloadNotifier(private val service: DownloadService) {
 
     /** 单个任务完成/失败时的通知，id 由任务 id 派生（`id % 100 + 100`）。 */
     fun notifyCompletion(content: String, id: Int) {
+        if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
         service.completionBuilder.setContentText(content)
         service.notifyManager.notify(id % 100 + 100, service.completionBuilder.build())

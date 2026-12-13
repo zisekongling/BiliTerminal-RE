@@ -189,6 +189,7 @@ import com.RobinNotBad.BiliClient.util.CookieDomainPolicy
 import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
 import com.RobinNotBad.BiliClient.util.DisguiseGesture
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
+import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
@@ -7975,6 +7976,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         PlaybackService.stop(this)
         // 「后台播放通知」开关可能刚在设置页里被改过：改了才补挂/撤掉媒体控件通知
         syncPlaybackNotificationSetting()
+        // 伪装期间被压住的媒体控件通知：从伪装页回来时补挂（只在自己压过、且已不在伪装里时补）
+        if (notificationSuppressedByDisguise) {
+            notificationSuppressedByDisguise = false
+            if (!DisguiseSilencer.isActive()) postMediaControlNotification()
+        }
         // 设置页里改完「字幕字号大小」返回播放页立即生效。
         // findview() 在异步 inflate 回调里才跑，onResume 可能先到，必须判初始化。
         if (::text_subtitle.isInitialized) applySubtitleTextSize()
@@ -8453,6 +8459,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             cancelMediaControlNotification()
             return
         }
+        if (DisguiseSilencer.isActive()) {
+            // 伪装页在前台（26.12.13）：这条通知的标题就是正在看的视频名，必须撤掉；
+            // 记一笔，回到前台时由 onResume 补挂，免得退出伪装后媒体控件一直不回来
+            notificationSuppressedByDisguise = true
+            cancelMediaControlNotification()
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val session = mediaSessionOrNull() as? MediaSession ?: return
         val notifyManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -8495,6 +8508,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** 本页上一次应用到的「后台播放通知」开关值；null 表示还没处理过。 */
     private var appliedNotificationEnabled: Boolean? = null
+
+    /** 伪装期间把媒体控件通知压住了（见 [postMediaControlNotification]），回到前台要补挂一次。 */
+    private var notificationSuppressedByDisguise = false
 
     /**
      * 设置页里可能刚改过「后台播放通知」开关，回到前台时按新值补挂或撤掉媒体控件通知。

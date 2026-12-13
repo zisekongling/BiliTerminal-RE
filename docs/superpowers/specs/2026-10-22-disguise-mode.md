@@ -54,11 +54,12 @@
 
 ### 2.5 设置入口
 
-新增设置分组「伪装与安全」，三项：
+新增设置分组「伪装与安全」，四项：
 
 1. `双击顶栏伪装`（开关，默认关）——打开时 Toast 提示怎么退出；
-2. `伪装样式`（二选一，默认计算器）；
-3. `退出暗号`（输入框，失焦/完成时校验，数字键盘）。
+2. `进入时静音并隐藏通知`（开关，默认开，26.12.13 追加，见 §6）；
+3. `伪装样式`（二选一，默认计算器）；
+4. `退出暗号`（输入框，失焦/完成时校验，数字键盘）。
 
 ## 3. 验收标准
 
@@ -135,3 +136,45 @@
 - **`DisguiseGesture` 用 `WeakHashMap` 记已安装的 View**：目的是 RecyclerView item 顶栏被回收后能自然释放；别换成强引用集合，会泄漏。
 - **11 个页面布局里没有 `R.id.top`**（下载 / 崩溃页 / 教程 / 教程分页 / 跳转播放 / 输入对话框 / 验证码 / 扫码登录 / 确认对话框 / 通用对话框 / 列表对话框），这些页面上没有该手势，`FEATURES.md` 与设置文案都写的是「有顶栏的页面」而不是「任意页面」。
 - **仍未做**：手表上「单击多等的 0.3 秒」与「半透明蓝牙页在圆屏上的布局」只有维护者肉眼结论，没有截图/日志证据；如需补齐，按 `docs/review/agent-test-guide.md` 抓 `dumpsys` 与截图后写进 `docs/review/fix-progress.md`。
+
+## 6. 追加需求（26.12.13）：进入时静音并隐藏通知
+
+### 6.1 需求口径（与用户确认后）
+
+- **默认开启**，设置里一个子开关可以关掉；
+- 进入伪装页 → **静音设备 + 隐藏通知**；退出伪装页 → 恢复正常。总开关关着时此子项不生效。
+- 静音只置**系统媒体音量（STREAM_MUSIC）**：不碰铃声 / 闹钟，也不申请勿扰（那要弹无扰授权，太重）。
+- 隐藏通知**只撤本应用通知**（`NotificationManager.activeNotifications` 只看得到自己的，不需要任何权限），**不撤前台服务通知**（播放 / 下载的常驻通知）。
+- 已知边界：伪装期间播放 / 下载的**常驻**通知仍显示（只写「正在播放 / 正在下载」，不露内容）；伪装结束后被撤掉的通知不自动补发，播放页的媒体控件通知在回到播放页时补挂。
+
+### 6.2 实现位置
+
+| 文件 | 职责 |
+| --- | --- |
+| `util/DisguiseSilencePolicy.kt` | 纯判定：该不该置零 / 该不该还原 / 哪条通知可撤（JVM 单测 `DisguiseSilencePolicyTest`） |
+| `util/DisguiseSilencer.kt` | 事件：`enter` / `exit` / `resetOnProcessStart`，读写音量与撤销通知 |
+| `util/DisguisePrefs.kt` + `util/SettingsKeys.kt` | 子开关 `disguise_silent_enabled`，默认 `true` |
+| `activity/disguise/*Activity.kt` | `onCreate` → `enter`；`onDestroy`（非配置变更）→ `exit` |
+| `BiliTerminal.onCreate` | 进程启动兜底 `resetOnProcessStart`（进程被杀时 `onDestroy` 不跑） |
+| `util/MsgNotifier` / `util/BatteryLowAlert` / `service/download/DownloadNotifier` / `PlayerActivity.postMediaControlNotification` | 伪装期间的发通知点，一律先问 `DisguiseSilencer.isActive()` |
+
+### 6.3 存储
+
+- `disguise_silent_enabled`（设置项，默认 `true`）；
+- `disguise_silence_active`（运行态：是否处于伪装静音中，进程启动兜底的判据）；
+- `disguise_saved_volume`（进入前的媒体音量；`-1` = 无待还原值）。**不复用** `player/MediaVolumeRestorer.KEY_PENDING_VOLUME`——播放页的「系统音量静音」用那个键记原值，共用会把原值改写成 0，退出后播放页静音再也还原不回来。
+
+### 6.4 验收
+
+1. 开着子开关进伪装页：音量键显示媒体音量为 0、设备无声；通知栏里本应用的通知（先让 `MsgNotifier` 发过一条）消失；后台播放中则播放通知仍在。
+2. 退出伪装页：媒体音量回到进入前的值；`dumpsys audio` 可见 `STREAM_MUSIC` 复原。
+3. 伪装期间来一条新消息：**不弹通知、不响**；退出后新消息照常提醒。
+4. 伪装期间用户自己把音量调上去：退出时**不**被盖回旧值。
+5. 伪装页上强杀应用再启动：音量**不**为 0（进程启动兜底生效）。
+6. 子开关关掉后进伪装页：音量与通知都**不**变。
+
+### 6.5 取舍
+
+- 不撤前台服务通知是刻意的：撤了会让系统认为服务不再前台，部分 ROM 直接杀服务，播放/下载进度条也会消失 —— 比起"通知栏里多一行正在下载"，代价更大。
+- 伪装期间静音靠系统音量，**不是**播放器的软件增益：播放器那条链路（`SilentPlayPolicy`）只影响本应用音频，设备上别的应用照样出声，达不到"静音设备"的目的。
+- 伪装期间被压住的媒体控件通知不主动重发，只在回到播放页时补挂：伪装点可能来自任何页面，硬补只会补出一堆过期通知。
