@@ -157,15 +157,46 @@ public class CookiesApi {
         put("PVID", "1");
     }};
 
-    public static void checkCookies() throws JSONException, IOException {
-        // 这次请求只为让服务端下发 Set-Cookie，响应内容不需要。
-        // 不读 body 必须显式关闭：OkHttp 只在 body 读到 EOF 时才把连接还给连接池。
-        // 启动、登录、切换账号都会走这里，漏一条就是稳定漏一个连接。
-        try (Response ignored = NetWorkUtil.get("https://www.bilibili.com/")) {
-            // 故意留空
-        }
+    /** 上一次真正走首页 GET 的时间戳（毫秒），见 {@link #checkCookies(boolean)} 的节流说明。 */
+    private static final String KEY_COOKIE_CHECK_TIME = "cookie_check_time";
 
+    /** 首页 GET 的节流窗口：24 小时。 */
+    private static final long COOKIE_CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
+
+    /**
+     * 冷启动路径的默认入口：带 24 小时节流。
+     *
+     * <p>原实现每次冷启动都无条件 GET 一次 https://www.bilibili.com/ ，只为拿服务端下发的
+     * Set-Cookie。但 buvid3 / buvid4 一旦落地就是长期有效的设备标识，本地已有值时这一次请求
+     * 纯属白花一个 RTT，还会跟首屏推荐抢同一个域的连接槽。
+     *
+     * <p>登录、切换账号必须用 {@link #checkCookies(boolean)} 传 true：那是真要靠服务端
+     * Set-Cookie 重建会话的时刻。
+     */
+    public static void checkCookies() throws JSONException, IOException {
+        checkCookies(false);
+    }
+
+    /**
+     * @param force 为 true 时无条件走一次首页 GET（登录 / 切换账号 / 手动刷新用）
+     */
+    public static void checkCookies(boolean force) throws JSONException, IOException {
         Cookies cookies = NetWorkUtil.getCookies();
+        boolean hasBuvid = cookies.containsKey("buvid3") && cookies.containsKey("buvid4");
+        long last = SharedPreferencesUtil.getLong(KEY_COOKIE_CHECK_TIME, 0L);
+        boolean throttled = !force && hasBuvid
+                && System.currentTimeMillis() - last < COOKIE_CHECK_INTERVAL_MS;
+        if (!throttled) {
+            // 这次请求只为让服务端下发 Set-Cookie，响应内容不需要。
+            // 不读 body 必须显式关闭：OkHttp 只在 body 读到 EOF 时才把连接还给连接池。
+            // 启动、登录、切换账号都会走这里，漏一条就是稳定漏一个连接。
+            try (Response ignored = NetWorkUtil.get("https://www.bilibili.com/")) {
+                // 故意留空
+            }
+            SharedPreferencesUtil.putLong(KEY_COOKIE_CHECK_TIME, System.currentTimeMillis());
+            // 重新取一份：上面那次请求可能刚被 CookieSaveInterceptor 存进新的 Set-Cookie
+            cookies = NetWorkUtil.getCookies();
+        }
 
         // _uuid
         if (!cookies.containsKey("_uuid")) {

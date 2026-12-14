@@ -269,7 +269,7 @@ class QRLoginFragment : BaseFragment() {
                     CenterThreadPool.runOnUiThread { scanStat.text = getAppContext().getString(R.string.text_qr_stat_getting) }
                     // checkCookies 失败不应阻塞登录流程，内部捕获异常
                     try {
-                        CookiesApi.checkCookies()
+                        CookiesApi.checkCookies(true)
                     } catch (e: IOException) {
                         Log.e("QRLogin", "checkCookies网络请求失败: ${e.message}")
                     } catch (e: JSONException) {

@@ -57,6 +57,15 @@ class RecommendActivity : RefreshMainActivity() {
     private var firstRefresh = true
 
     /**
+     * 首屏第一批卡片真正上屏后，只报一次 [reportFullyDrawn]。
+     *
+     * 系统日志里 `Displayed` 是首帧（TTID），`Fully drawn` 才是「用户真看到内容」（TTFD）；
+     * 两者的差就是「点开之后干等的那几秒」。量它才能证明启动优化到底有没有生效：
+     * `adb shell am start -W` 的 TotalTime 对应 TTID，logcat 的 `Fully drawn` 对应这里。
+     */
+    private var fullyDrawnReported = false
+
+    /**
      * 这一批数据落地后是否要回到列表顶部（控制台反馈 #349）。
      *
      * 刷新会把列表清空重填，而「回到上一批」卡片又占着第 0 项：只靠 notifyItem* 的范围通知，
@@ -334,6 +343,19 @@ class RecommendActivity : RefreshMainActivity() {
         setRefreshing(false)
     }
 
+    /**
+     * 首屏内容上屏后报一次 fully drawn（只报一次，后续翻页不再报）。
+     *
+     * 必须 post 到下一帧：notifyItemRangeInserted 只是把 View 标记为脏，这一帧还没画出来，
+     * 立刻调会把时间戳读早一帧。
+     */
+    private fun reportFullyDrawnOnce() {
+        if (fullyDrawnReported) return
+        if (videoCardList.isNullOrEmpty()) return
+        fullyDrawnReported = true
+        recyclerView.post { reportFullyDrawn() }
+    }
+
     private fun addRecommend() {
         if (loading) return
         loading = true
@@ -402,6 +424,7 @@ class RecommendActivity : RefreshMainActivity() {
                     // 而推荐流本来就没有尽头，置 bottom = true 只会永久掐断翻页并弹「没有更多了」。
                     loading = false
                     setRefreshing(false)
+                    reportFullyDrawnOnce()
                 }
             } catch (e: Exception) {
                 runOnUiThread {

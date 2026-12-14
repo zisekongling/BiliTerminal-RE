@@ -18,6 +18,16 @@
 
 ## 1. 当前版本状态
 
+- **26.12.14 启动路径四项低风险优化（用户要求「可以直接采纳的就采纳」，L0 已过、L1 未做）**：
+  - **来路**：用户贴了一份第三方「启动速度深度诊断」报告要求审查，审查后答复「可以直接采纳的就采纳，能推私有仓库吗」。只采纳报告里**不牵动页面行为、不需要产品拍板**的四项，其余按审查结论搁置（见本条末「没做」）。
+  - **改法 1（修 OkHttp 单例并发构造竞态）**：`util/NetWorkUtil.java` 的 `getOkHttpInstance()` 原来是 `while (INSTANCE.get() == null) { compareAndSet(...) }` 自旋，冷启动十几个线程同时进来会各自 `new OkHttpClient.Builder()` 建连接池/Dispatcher，只留一个、其余全丢弃。改为 `volatile` 字段 + 双重检查锁（`:53`、`:237`）；Builder 链一字未改（8s/16s 超时、有意不设 callTimeout、`Inet4Selector`、Cookie 拦截器都保持原样）。
+  - **改法 2（`CookiesApi.checkCookies()` 24 小时节流）**：原来每次调用都无条件 `GET https://www.bilibili.com/` 整页 HTML（`SplashActivity` 冷启动必发一次，纯为让服务端种 cookie）。改为 `checkCookies(boolean force)`：本地已有 `buvid3`+`buvid4` 且距上次成功不足 24 小时就跳过那次请求，后面 8 个「缺哪个补哪个」的分支一字未改；新增 `cookie_check_time` 记时间戳。**登录/切号必须强制刷新**，所以 `SMSLoginFragment`、`QRLoginFragment`、`PasswordLoginFragment` 三处改传 `true`；`SplashActivity` 两处保持无参走节流。
+  - **改法 3（首屏上报 Fully drawn）**：`activity/video/RecommendActivity.kt` 在推荐卡片**真正上屏**（`addRecommend()` 成功回调、`setRefreshing(false)` 之后）调一次 `reportFullyDrawn()`，`fullyDrawnReported` 保证只报一次。以前没人调，`adb logcat` 里的 `Fully drawn` 只能靠系统在 `onResume` 后 5 秒兜底打印，等于没有可用的首屏内容时间点。
+  - **没做（连同理由记下来，避免下轮重复评估）**：① `SplashActivity` 跳板改成 `windowBackground` + 主题解耦——需要把 `start` 属性改成类名字符串并做迁移、还要兼容打回旧版后的 `MenuConfig`，属产品取舍，要用户拍板；② 启动任务分阶段调度（`IdleHandler` / 阶梯延迟）——会改未读角标、红点、公告的出现时机，是用户可见的行为变化；③ 推荐页「先出快照再静默刷新」——会改变「每次打开是否看到同一批视频」的产品语义；④ `multiSelectBar` 换 `ViewStub`、EventBus 换轻量监听、去掉 `EmojiCompatInitializer`、Baseline Profile（仓库里没有 `app/src/main/baseline-prof.txt`，现有 `merged_baseline_prof.txt` 是 AGP 从依赖 aar 抽的 2059 行、对本工程命中 0）——收益小，且要改布局/清单/构建或要真机 A/B 才敢说有效。
+  - **Glide 那条按坑点记、不按「优化」记**：报告建议给 `CustomGlideModule` 加 `isManifestParsingEnabled() = false`，看着是低风险项，实际会把图片请求换到另一个 OkHttp client（`OkHttpGlideModule` 当前才是生效的那个，§7.74 靠 UA 判定），详见 `docs/architecture-map.md` §7.115。
+  - **L0**：`:app:assembleDebug` + `:app:testStandardDebugUnitTest` BUILD SUCCESSFUL（4m33s，4301 例 0 失败，日志 `outputs/build-check.log`）。注意**必须加 `--no-parallel --max-workers=1`**：默认并行时两个 flavor 的 Kotlin 编译同时跑会把 daemon 挤爆，报 `Not enough memory to run compilation`（不是代码错）。
+  - **未验证（L2，交人工）**：本机没有在线设备（只有 4 个 AVD），下面三条没测——① `adb logcat | findstr /i "Displayed Fully"` 看冷启动 `Fully drawn` 是否真的落在首屏卡片上屏时刻；② 节流后 cookie 是否仍完整（`buvid3`/`buvid4`/`bili_ticket` 都在），连续冷启两次时第二次应不再请求首页；③ 登录/切号后账号能正常识别（三处强制刷新是否覆盖到）。
+
 - **26.12.14 两处设置项默认值调整（用户逐项确认后拍板）**：
   - **「听歌 → 网易云歌词兜底」默认由关改开**：设置行 `player/PlayerSettingsGroups.kt` 的 default 与消费方的读取处 **必须同时改**，两处现已同为 `true`；`对应的设置文案键` 文案与歌词回落实现（私有仓）头部注释里的「默认关闭」同步改为默认开。行为后果：B 站无 CC/AI 字幕时默认就走第三方 HTTPS 匹配（仍不带 B 站 Cookie、未新增明文域名白名单，已有护栏不变）。
   - **「画面与显示 → 缩放到头震动提示」默认由开改关**：同样两处齐改——`PlayerSettingsGroups` 的 default 与 `PlayerActivity.onZoomBoundaryHint()` 里的 `getBoolean(..., true)`，现同为 `false`；`docs/FEATURES.md`（§3.6 缩放手势段与 §14 播放器设置段）两处「默认开」文案同步。

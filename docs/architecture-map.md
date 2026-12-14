@@ -334,7 +334,7 @@ AppCompatActivity
 | Application 级 Context / 工具 | `BiliTerminal.context`（**静态字段**，`@JvmField`，直接引用） | `BiliTerminal.kt:48` |
 | 当前栈顶 Activity | `BiliTerminal.getInstanceActivityOnTop()`（`WeakReference`） | `BiliTerminal.kt:90` |
 | 内容缓存 / 数据源 | `TerminalContext.getInstance()`（`InstanceHolder` 懒汉单例） | `TerminalContext.java:371` |
-| 网络客户端 | `NetWorkUtil.getOkHttpInstance()`（`AtomicReference` 双检） | `NetWorkUtil.java:85` |
+| 网络客户端 | `NetWorkUtil.getOkHttpInstance()`（`volatile` 字段 + 双重检查锁，26.12.14 由 CAS 自旋改来） | `NetWorkUtil.java:53,237` |
 | 设置读写 | `SharedPreferencesUtil` 静态方法（`sharedPreferences` 静态字段） | `util/SharedPreferencesUtil.java` |
 | 跨页事件 | **EventBus**（greenrobot），`SnackEvent` 为 sticky | `BaseActivity.kt:291-297,355-358` |
 | 线程/协程 | `CenterThreadPool` 静态方法 | `util/CenterThreadPool.java` |
@@ -2796,6 +2796,13 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **主控台不受影响、也别去改它**：`page_audio_main_square.xml` / `page_audio_main_round.xml` 底下是自绘的深色封面流光（`ui/audio/AudioAmbientBackgroundView`，没有任何 `isLight` 分支），两模式都固定深色，白字没问题；`bg_audio_pill_accent.xml`（主控台 `audio_btn_nest` 的底）在两模式都必须是深色叠层，跟着亮色改就会出现白底白字。
 - **改法**：新增 `res/values/colors_audio_overlay.xml`（暗色，取值与旧字面量 1:1）+ `res/values-notnight/colors_audio_overlay.xml`（亮色，米白底 + 深字），22 个 `audio_*` 语义色；`AudioPlayerActivity` 里按模式取色用 `ContextCompat.getColor(this, R.color.audio_*)`（三个适配器各预取一份）。
 - **改这两页时的硬规矩**：不许再往 `page_audio_queue.xml` / `page_audio_lyrics.xml` / `item_audio_queue.xml` / `item_audio_lyric.xml` 写 `#` 字面量色值，一律走 `audio_*` 语义色；新增文字或叠层时先在两份 `colors_audio_overlay.xml` 里加同一个名字（暗色写原值、亮色写深字 / 浅底）。压在主色实心胶囊上的字用 `audio_text_on_accent`（两模式都白，故意不进 `values-notnight/`）。
+
+### 7.115 别给 `CustomGlideModule` 加 `isManifestParsingEnabled() = false`（26.12.14）
+
+- **来路**：启动优化报告把「关掉 Glide 清单扫描，省一次 `PackageManager.getApplicationInfo(GET_META_DATA)` 的 Binder」列成低风险项。单看收益确实只有一次 Binder，但这一行会连带改掉**图片请求走哪个 OkHttpClient**。
+- **为什么不能顺手关**：`okhttp3-integration-4.16.0` 的 aar 在清单里注册了 `OkHttpGlideModule`（合并清单 `meta-data android:name="com.bumptech.glide.integration.okhttp3.OkHttpGlideModule"`）。当前它的 `registry.replace(GlideUrl → InputStream, ...)` 最终生效，所以我们 `CustomGlideModule.registerComponents` 里那个带 `sessionFilter` 的 client **根本没被用到**（§7.74 就是靠 UA 是 `Dalvik/2.1.0` 而不是 desktop Chrome 判出来的）。一旦关掉清单扫描，清单模块不再实例化，选中权立刻回到我们那个 client 上：B 站域名的图片会开始带 `Cookie` / `Origin` / desktop UA，超时也换成 8s/16s。
+- **要关就得连带验收**：这不是「省一次 Binder」，而是换掉整条图片请求链路。真要做，得先在真机上确认三件事——B 站图床（`i0.hdslb.com` 等）带 Cookie 后不出 403、站外图床（`afdiancdn.com`）仍然只带 UA、反馈附图（`X-Install-Id`）仍能读出来。收益是毫秒级，风险是全线图片，**不做**。
+- **顺带记下的事实**：`@GlideModule` 写在 **Kotlin** 类上，而 `app/build.gradle` 用的是 `annotationProcessor`（javac 的处理器，不处理 Kotlin 源）。当前 `GeneratedAppGlideModuleImpl` 确实出现在 APK 里（`classes3.dex` 字节可搜到，`CustomGlideModule` 在 `classes2.dex`），所以模块是生效的；但如果哪天把它改成「不生效」，第一个症状就是 `applyOptions` 里的 RGB_565 / 缓存尺寸全部失效。
 
 ---
 

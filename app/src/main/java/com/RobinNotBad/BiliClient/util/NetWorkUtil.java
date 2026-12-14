@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.Inflater;
 
 import okhttp3.ConnectionSpec;
@@ -50,7 +49,8 @@ import okhttp3.TlsVersion;
  */
 
 public class NetWorkUtil {
-    private static final AtomicReference<OkHttpClient> INSTANCE = new AtomicReference<>();
+    /** 全 App 唯一的 OkHttpClient。volatile + 双重检查锁，见 {@link #getOkHttpInstance()}。 */
+    private static volatile OkHttpClient INSTANCE;
     private static volatile String cachedCookies = null;
 
     /**
@@ -235,8 +235,15 @@ public class NetWorkUtil {
     }
 
     public static OkHttpClient getOkHttpInstance() {
-        while (INSTANCE.get() == null) {
-            INSTANCE.compareAndSet(null, setOkHttpSsl(new OkHttpClient.Builder())
+        OkHttpClient client = INSTANCE;
+        if (client != null) return client;
+        // 双重检查锁：冷启动时十来个线程会同时进来（首屏请求、后台任务、Glide 都走这里）。
+        // 原来的 CAS 自旋写法会让每个抢锁失败的线程都把整个 Builder 构造一遍再丢掉——
+        // 连接池、Dispatcher、SSLContext、四个拦截器全部白建，纯属启动期的 CPU 与 GC 尖峰。
+        synchronized (NetWorkUtil.class) {
+            client = INSTANCE;
+            if (client == null) {
+                client = setOkHttpSsl(new OkHttpClient.Builder())
                     .followRedirects(false)
                     .addInterceptor(chain -> {
                         Request request = chain.request();
@@ -293,13 +300,15 @@ public class NetWorkUtil {
                     .pingInterval(8, TimeUnit.SECONDS)
                     .connectTimeout(8, TimeUnit.SECONDS)
                     .readTimeout(16, TimeUnit.SECONDS)
-                    .writeTimeout(16, TimeUnit.SECONDS).build());
-            // 有意不设 callTimeout：本实例是全 App 唯一的 OkHttpClient，既跑普通 API，也跑
-            // DownloadActivity / UpdateManager 的大文件流式下载；callTimeout 覆盖"整个调用含读完 body"，
-            // 一旦设置就会把耗时正常的长下载一并掐断。单次调用的时长上限交给
-            // connectTimeout/readTimeout，以及下载侧自己的进度/取消逻辑。
+                    .writeTimeout(16, TimeUnit.SECONDS).build();
+                // 有意不设 callTimeout：本实例是全 App 唯一的 OkHttpClient，既跑普通 API，也跑
+                // DownloadActivity / UpdateManager 的大文件流式下载；callTimeout 覆盖"整个调用含读完 body"，
+                // 一旦设置就会把耗时正常的长下载一并掐断。单次调用的时长上限交给
+                // connectTimeout/readTimeout，以及下载侧自己的进度/取消逻辑。
+                INSTANCE = client;
+            }
         }
-        return INSTANCE.get();
+        return client;
     }
 
     /**

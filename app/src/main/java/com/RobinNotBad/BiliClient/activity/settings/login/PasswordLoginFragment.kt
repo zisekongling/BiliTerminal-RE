@@ -119,7 +119,7 @@ class PasswordLoginFragment : BaseFragment() {
             try {
                 // checkCookies 失败不应阻塞登录，内部捕获异常
                 try {
-                    CookiesApi.checkCookies()
+                    CookiesApi.checkCookies(true)
                 } catch (e: IOException) {
                     android.util.Log.e("PasswordLogin", "checkCookies网络请求失败: ${e.message}")
                 } catch (e: JSONException) {
