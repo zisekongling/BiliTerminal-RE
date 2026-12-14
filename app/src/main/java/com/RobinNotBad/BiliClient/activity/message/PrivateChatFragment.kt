@@ -156,8 +156,7 @@ class PrivateChatFragment : Fragment() {
     fun refreshManually() = refresh(manual = true)
 
     /** 供卡片页取一个对方昵称兜底（自己发的消息 name 可能是自己，只取对方发的）。 */
-    fun firstPeerName(): String {
-        val uid = host().privateMsgUid()
+    fun firstPeerName(uid: Long): String {
         return list.firstOrNull { it.uid == uid && it.name.isNotEmpty() }?.name.orEmpty()
     }
 

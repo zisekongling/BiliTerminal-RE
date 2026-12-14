@@ -26,25 +26,33 @@ object TextInsertion {
      * 一律归一到 `0..length` 再算，不会抛异常。
      */
     fun insert(source: String, start: Int, end: Int, insert: String): Inserted {
-        val length = source.length
+        val (lo, hi) = bounds(source.length, start, end)
+        val text = source.substring(0, lo) + insert + source.substring(hi)
+        return Inserted(text, cursorAfterReplace(text.length, source.length - hi))
+    }
+
+    private fun bounds(length: Int, start: Int, end: Int): Pair<Int, Int> {
         val from = start.coerceIn(0, length)
         val to = end.coerceIn(0, length)
         val lo = minOf(from, to)
         val hi = maxOf(from, to)
-        return Inserted(source.substring(0, lo) + insert + source.substring(hi), lo + insert.length)
+        return lo to hi
     }
 
-    /** 在 [editText] 光标处插入 [insert]；结果整体写回，顺带把光标放到插入内容之后。 */
+    /** 过滤器可能截短或拒绝插入，按写回后的长度扣除原选区右边保留的文字。 */
+    internal fun cursorAfterReplace(length: Int, suffix: Int): Int =
+        (length - suffix).coerceIn(0, length)
+
+    /** 只替换选区，避免字数上限把原文末尾截掉。 */
     fun insertAtCursor(editText: EditText, insert: String) {
         val editable = editText.text ?: return
-        val source = editable.toString()
+        val length = editable.length
         // 没有焦点时 selectionStart/End 是 -1，当作「插到末尾」，不然 coerce 之后会插到开头
-        val start = if (editText.selectionStart < 0) source.length else editText.selectionStart
-        val end = if (editText.selectionEnd < 0) source.length else editText.selectionEnd
-        val result = insert(source, start, end, insert)
-        // 整段写回：这几个输入框都是纯文本，没有需要保留的 span；比逐段 delete/insert 少一次状态不一致
-        editable.replace(0, editable.length, result.text)
-        editText.setSelection(result.cursor.coerceIn(0, result.text.length))
+        val start = editText.selectionStart.takeIf { it in 0..length } ?: length
+        val end = editText.selectionEnd.takeIf { it in 0..length } ?: length
+        val (lo, hi) = bounds(length, start, end)
+        editable.replace(lo, hi, insert)
+        editText.setSelection(cursorAfterReplace(editText.length(), length - hi))
         if (!editText.hasFocus()) editText.requestFocus()
     }
 

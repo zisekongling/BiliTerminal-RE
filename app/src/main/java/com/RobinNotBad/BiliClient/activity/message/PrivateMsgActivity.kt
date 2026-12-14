@@ -150,7 +150,7 @@ class PrivateMsgActivity : BaseActivity(),
 
     override fun cardUid(): Long = uid
     override fun cardName(): String =
-        sessionName.ifEmpty { chatFragment?.firstPeerName().orEmpty() }
+        sessionName.ifEmpty { chatFragment?.firstPeerName(uid).orEmpty() }
     override fun cardAvatar(): String = ""
     override fun cardTop(): Boolean = isTop
     override fun cardDnd(): Boolean = isDnd

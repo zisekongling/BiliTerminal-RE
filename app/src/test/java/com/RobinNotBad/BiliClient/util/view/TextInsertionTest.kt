@@ -18,6 +18,13 @@ class TextInsertionTest {
     // ---------- 正常插入 ----------
 
     @Test
+    fun 达到上限后按实际长度定位并保留右侧文字() {
+        assertEquals(52, TextInsertion.cursorAfterReplace(52, 0))
+        assertEquals(48, TextInsertion.cursorAfterReplace(52, 4))
+        assertEquals(0, TextInsertion.cursorAfterReplace(0, 4))
+    }
+
+    @Test
     fun 光标在末尾时追加并停在末尾之后() {
         val result = insert("第一行", 3, 3, "\n")
         assertEquals("第一行\n", result.text)

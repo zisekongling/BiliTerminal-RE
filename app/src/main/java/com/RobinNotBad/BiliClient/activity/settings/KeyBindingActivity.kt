@@ -23,7 +23,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 
-import com.google.android.material.materialswitch.MaterialSwitch
+import android.widget.CompoundButton
 
 /**
  * 联动按键的绑定管理子页。
@@ -107,7 +107,8 @@ class KeyBindingActivity : BaseActivity() {
      * 免得用户在功能关着时白绑一堆键。
      */
     private fun setUpEnableSwitch() {
-        val switch = findViewById<MaterialSwitch>(R.id.enableSwitch)
+        // 经典样式会替换布局里的开关，两种实现共用 CompoundButton。
+        val switch = findViewById<CompoundButton>(R.id.enableSwitch)
         switch.isChecked = KeyActionBinder.isEnabled()
         applyEnabled(switch.isChecked)
         switch.setOnCheckedChangeListener { _, checked ->
