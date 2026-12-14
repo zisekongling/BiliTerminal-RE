@@ -17,6 +17,7 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.video.UserVideoAdapter
 import com.RobinNotBad.BiliClient.api.UserInfoApi
@@ -172,6 +173,7 @@ class UserVideoFragment : RefreshListFragment() {
 
     private fun initSearchBar(view: View) {
         keywordInput = view.findViewById(R.id.keywordInput)
+        keywordInput?.let { WearShapes.search(it) }
         sortButton = view.findViewById(R.id.sortButton)
         yearChip = view.findViewById(R.id.yearChip)
 

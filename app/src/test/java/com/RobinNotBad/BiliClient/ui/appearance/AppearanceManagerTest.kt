@@ -4,6 +4,8 @@ import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -31,7 +33,51 @@ class AppearanceManagerTest {
 
     @After
     fun tearDown() {
+        ColorScheme.invalidateCache()
         SharedPreferencesUtil.sharedPreferences = null
+    }
+
+    @Test
+    fun strictStyle_usesWearColorsAndRestoresCustomAppearance() {
+        AppearanceManager.setColorMode(ColorMode.LIGHT)
+        AppearanceManager.setTheme(ColorScheme.THEME_ZHIHU_BLUE)
+        AppearanceManager.setGlassComponents(true)
+        AppearanceManager.setAmbientGlow(true)
+        AppearanceManager.setCornerRadius(CornerStyle.ROUNDED)
+        val before = AppearanceManager.snapshot()
+        val primary = ColorScheme.PRIMARY
+        val background = ColorScheme.BACKGROUND
+
+        AppearanceManager.setUiStyle(UiStyle.STRICT)
+        assertTrue(UiStyle.isStrict())
+        assertFalse(ColorMode.isLight())
+        assertFalse(GlassStyle.isEnabled())
+        assertFalse(ColorScheme.hasWindowBackdrop())
+        assertEquals(0xFF000000.toInt(), ColorScheme.BACKGROUND)
+        assertEquals(0xFFE9DDFF.toInt(), ColorScheme.PRIMARY)
+        assertEquals(ColorScheme.PRIMARY, ColorScheme.darkColors().PRIMARY)
+        assertEquals(ColorMode.LIGHT, ColorMode.current())
+        assertEquals(before.cornerRadius, CornerStyle.current())
+
+        AppearanceManager.setUiStyle(before.uiStyle)
+        assertTrue(ColorMode.isLight())
+        assertTrue(GlassStyle.isEnabled())
+        assertTrue(ColorScheme.hasWindowBackdrop())
+        assertEquals(primary, ColorScheme.PRIMARY)
+        assertEquals(background, ColorScheme.BACKGROUND)
+    }
+
+    @Test
+    fun strictStyle_hasItsOwnSlotAndPreservesExistingKeys() {
+        assertEquals(UiStyle.VALUES.size, UiStyle.DISPLAY_NAMES.size)
+        assertEquals(UiStyle.M3, UiStyle.normalize(null))
+        assertEquals(UiStyle.M3, UiStyle.normalize("unknown"))
+        for (style in listOf("m3", "classic", "energy", "m3_strict")) {
+            assertEquals(style, UiStyle.normalize(style))
+        }
+        val overlay = UiStyle.overlayResId(UiStyle.STRICT, light = false)
+        assertTrue(overlay != 0)
+        assertEquals(overlay, UiStyle.overlayResId(UiStyle.STRICT, light = true))
     }
 
     // ==================== 版本号 ====================

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 常规手表使用 Wear Material 3 字号。 -->
+<resources>
+    <dimen name="strict_title_medium">16sp</dimen>
+    <dimen name="strict_title_small">14sp</dimen>
+    <dimen name="strict_label_medium">15sp</dimen>
+    <dimen name="strict_label_small">13sp</dimen>
+    <dimen name="strict_body_medium">14sp</dimen>
+    <dimen name="strict_body_small">12sp</dimen>
+</resources>

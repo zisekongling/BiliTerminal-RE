@@ -16,6 +16,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -23,6 +24,7 @@ import android.view.ViewOutlineProvider
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.core.view.ViewCompat
+import com.RobinNotBad.BiliClient.R
 import com.google.android.material.tabs.TabLayout
 
 /**
@@ -160,6 +162,10 @@ object SegmentedBarStyle {
      */
     @JvmStatic
     fun applyTrack(bar: View) {
+        if (UiStyle.isStrict()) {
+            ViewCompat.setBackground(bar, WearShapes.pill(ColorScheme.SURFACE))
+            return
+        }
         val density = bar.resources.displayMetrics.density
         ViewCompat.setBackground(bar, TrackDrawable(bar, barColors(), density))
     }
@@ -173,6 +179,10 @@ object SegmentedBarStyle {
     @JvmStatic
     @JvmOverloads
     fun itemBackground(context: Context, selected: Boolean, accentSides: Int = ACCENT_NONE): Drawable {
+        if (UiStyle.isStrict()) {
+            val fill = if (selected) ColorScheme.PRIMARY_DARK else Color.TRANSPARENT
+            return WearShapes.action(fill, ColorScheme.CARD)
+        }
         val colors = barColors()
         val density = context.resources.displayMetrics.density
         val normal: Drawable = if (selected) {
@@ -202,11 +212,19 @@ object SegmentedBarStyle {
         ViewCompat.setBackground(item, itemBackground(item.context, selected, sides))
         item.setTextColor(if (selected) ColorScheme.TEXT_PRIMARY else ColorScheme.TEXT_SECONDARY)
         // 不换 typeface：工程里 FontStyle 给全局换过字体，Typeface.BOLD 会把它顶掉
-        item.paint.isFakeBoldText = selected
+        applyLabel(item, selected)
         // 假粗体会让文字变宽：开了自动缩字的格子（筛选条、收藏夹排序条）只在测量时重算字号，
         // 只 invalidate 的话切到选中时字会被截断、取消选中后又缩不回来，所以补一次重新测量。
         item.requestLayout()
         item.invalidate()
+    }
+
+    private fun applyLabel(label: TextView, selected: Boolean) {
+        val strict = UiStyle.isStrict()
+        label.paint.isFakeBoldText = selected && !strict
+        if (strict) {
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.resources.getDimension(R.dimen.strict_label_small))
+        }
     }
 
     /**
@@ -325,9 +343,8 @@ object SegmentedBarStyle {
      */
     @JvmStatic
     fun styleTabs(tabs: TabLayout) {
-        val density = tabs.resources.displayMetrics.density
         val colors = barColors()
-        ViewCompat.setBackground(tabs, TrackDrawable(tabs, colors, density))
+        applyTrack(tabs)
         // 玻璃条是背景 Drawable，比 View 两端各内缩再带圆角；不裁的话页签滑到中间就露在条外（#415）
         clipTabsToTrack(tabs)
         // 先按官方接口置色：TabView 内部 update() 会拿这份 ColorStateList 重刷文字，
@@ -432,7 +449,7 @@ object SegmentedBarStyle {
                 val child = tabView.getChildAt(j)
                 if (child is TextView) {
                     child.setTextColor(color)
-                    child.paint.isFakeBoldText = selected
+                    applyLabel(child, selected)
                 }
             }
         }

@@ -54,6 +54,8 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
+        // 严格档的卡片、按钮各自使用主题形状，避免统一改圆角时把胶囊按钮也改成卡片。
+        if (UiStyle.isStrict()) return
         val typeface = FontStyle.typeface(activity)
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null

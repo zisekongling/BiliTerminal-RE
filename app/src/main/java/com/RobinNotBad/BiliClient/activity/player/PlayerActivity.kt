@@ -309,6 +309,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
     private var capacityResolved = false
     private var newPlayerUi: PlayerNewUiController? = null
+    private val strictStyle by lazy { UiStyle.isStrict() }
+    private val sideCellDp get() = if (strictStyle) 48f else 28f
 
     /**
      * 封面色取色的 Glide 目标。
@@ -2128,7 +2130,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         btn_quality = findViewById(R.id.button_quality)
         btn_viewpoint = findViewById(R.id.viewpoint_btn)
         seekbar_progress = findViewById(R.id.videoprogress)
-        applyCoverTint()
+        // 严格档让波形和进度条共用固定主色。
+        if (!strictStyle) applyCoverTint()
         swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
         swipe_seek_text = findViewById(R.id.swipe_seek_text)
         swipe_seek_delta = findViewById(R.id.swipe_seek_delta)
@@ -2195,6 +2198,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         bottom_right_slots = findViewById(R.id.bottom_right_slots)
         bottom_group_scroll = findViewById(R.id.bottom_group_scroll)
         bottom_group_slots = findViewById(R.id.bottom_group_slots)
+        if (strictStyle) {
+            btn_control.layoutParams = btn_control.layoutParams.apply {
+                width = resources.getDimensionPixelSize(R.dimen.touch_min)
+                height = width
+            }
+            seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
+            seek_cancel_hint.setTextColor(ColorScheme.WearStrict.PRIMARY)
+            text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
+            text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
+            setSubtitleBottomMargin(SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
+        }
         isolateSharedBackgrounds(findViewById(R.id.root_layout))
         initButtonSlots()
         // 新版播放器把弹幕视口收进视频画面。设计稿的顶栏 / 底栏渐变要压在弹幕之上，但弹幕是
@@ -2348,23 +2362,31 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         lock_overlay.bringToFront()
         lock_holder.bringToFront()
         val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
-        // 左右两列：28×28dp，与 11.02 一致（图标与格子同大，不额外留内边距）。
+        // 严格档用 48dp 触控区、24dp 居中图标。两列容纳的格数也要按同一高度计算。
+        val sideIcon = if (strictStyle) 24f else sideCellDp
         slots.bind(
             PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
-            28f, 28f, 28f, 28f, PlayerButtonSlots.IconAlign.START
+            sideCellDp, sideCellDp, sideIcon, sideIcon,
+            if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.START
         )
         slots.bind(
             PlayerUiLayout.Region.RIGHT, right_column_slots, right_group_scroll, right_group_slots,
-            28f, 28f, 28f, 28f, PlayerButtonSlots.IconAlign.END
+            sideCellDp, sideCellDp, sideIcon, sideIcon,
+            if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
         )
-        // 底部两区：32×37dp，左右各 3dp 外边距 → 相邻按钮之间 6dp（11.02 的间距）
+        // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
+        val bottomWidth = if (strictStyle) 48f else 32f
+        val bottomHeight = if (strictStyle) 48f else 37f
+        val iconWidth = if (strictStyle) 24f else bottomWidth
+        val iconHeight = if (strictStyle) 24f else bottomHeight
+        val gap = if (strictStyle) 2f else 3f
         slots.bind(
             PlayerUiLayout.Region.BOTTOM_LEFT, bottom_left_slots, bottom_group_scroll, bottom_group_slots,
-            32f, 37f, 32f, 37f, marginHorizontalDp = 3f
+            bottomWidth, bottomHeight, iconWidth, iconHeight, marginHorizontalDp = gap
         )
         slots.bind(
             PlayerUiLayout.Region.BOTTOM_RIGHT, bottom_right_slots, bottom_group_scroll, bottom_group_slots,
-            32f, 37f, 32f, 37f, marginHorizontalDp = 3f
+            bottomWidth, bottomHeight, iconWidth, iconHeight, marginHorizontalDp = gap
         )
         buttonSlots = slots
         // 展开/收起组会改变两侧列高，中线要重新对齐；展开条的层级也要跟着调整（见 applyLeftControlOrder）
@@ -2430,7 +2452,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 原先容量是写死的（左右各 5 格、底部各 3 格）：手表屏幕小，多出来的格子被顶部标题栏和底栏
      * 压住，表现成「按钮不显示 / 点了没反应」（下载按钮就常被压住）。这里按**容器自己的实测尺寸**算：
      *
-     * - 左右两列用右列 `right_control` 的高度（它正好锚在顶栏下沿与控制栏上沿之间），格高 28dp；
+     * - 左右两列用右列 `right_control` 的高度（它正好锚在顶栏下沿与控制栏上沿之间），格高见 [sideCellDp]；
      * - **底部两区不做裁剪**：底栏本来就是横向滚动条（26.11.08），格子多了只是整行横滑，不会被旁边的
      *   控件压住；按宽度裁只会把按钮藏进收纳格、平白多一次点击（用户反馈：有的机器按键装不下）。
      *
@@ -2461,18 +2483,25 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             val vertical =
                 region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
             val capacity =
-                if (vertical) PlayerUiLayout.capacityFor(region, availableHeightDp, 28f)
+                if (vertical) PlayerUiLayout.capacityFor(region, availableHeightDp, sideCellDp)
                 else region.capacity
             SharedPreferencesUtil.putInt(PlayerUiLayout.capacityCacheKey(region), capacity)
             Logu.d(
                 "slots",
                 "capacity " + region.name + "=" + capacity +
-                    if (vertical) " available=" + availableHeightDp + "dp cell=28dp"
+                    if (vertical) " available=${availableHeightDp}dp cell=${sideCellDp}dp"
                     else " 横向滚动，不裁"
             )
         }
         capacityResolved = true
         applyPlayerButtonLayout()
+        // 窄屏的横向滚动条默认停在最左侧，自定义左侧三键时播放键会落在首屏外。
+        if (strictStyle) {
+            val scroll = findViewById<HorizontalScrollView>(R.id.bottom_scroll)
+            scroll.post {
+                scroll.scrollTo(btn_control.left + (btn_control.width - scroll.width) / 2, 0)
+            }
+        }
     }
 
     // ==================== 锁定按钮的临时落脚点 ====================
@@ -2494,7 +2523,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val side = ToolsUtil.dp2px(4f)
         // 贴在底部时要躲开底部的按钮行，别压在一起
         val bottom = if (gravity and Gravity.BOTTOM != 0) ToolsUtil.dp2px(12f) else side
-        val lp = FrameLayout.LayoutParams(ToolsUtil.dp2px(28f), ToolsUtil.dp2px(28f), gravity)
+        val sidePx = ToolsUtil.dp2px(sideCellDp)
+        val lp = FrameLayout.LayoutParams(sidePx, sidePx, gravity)
         lp.setMargins(side, side, side, bottom)
         lock_btn.layoutParams = lp
         (lock_btn.parent as? ViewGroup)?.removeView(lock_btn)
@@ -2952,7 +2982,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun setSubtitleBottomMargin(marginDp: Float) {
         val lp = text_subtitle.layoutParams as RelativeLayout.LayoutParams
-        lp.bottomMargin = ToolsUtil.dp2px(marginDp)
+        // 严格档播放键比旧布局高 11dp，进度文字也跟随手表字号。
+        val extra = if (strictStyle && marginDp == SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) 11f else 0f
+        lp.bottomMargin = ToolsUtil.dp2px(marginDp + extra)
         text_subtitle.layoutParams = lp
     }
 
@@ -3498,7 +3530,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun addActionRow(text: CharSequence, enabled: Boolean = true, onClick: () -> Unit) {
         val row = Button(this)
         row.text = text
-        row.textSize = 13f
+        if (strictStyle) {
+            row.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_label_medium))
+            row.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+        } else {
+            row.textSize = 13f
+        }
         row.isAllCaps = false
         row.gravity = Gravity.CENTER
         row.isEnabled = enabled
@@ -3508,8 +3545,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (actionBackground != 0) row.setBackgroundResource(actionBackground)
         row.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            resources.getDimensionPixelSize(R.dimen.touch_min)
-        )
+            if (strictStyle) ViewGroup.LayoutParams.WRAP_CONTENT else resources.getDimensionPixelSize(R.dimen.touch_min)
+        ).apply {
+            if (strictStyle) row.minHeight = resources.getDimensionPixelSize(R.dimen.strict_button_height)
+            if (strictStyle && action_card_options.childCount > 0) {
+                topMargin = resources.getDimensionPixelSize(R.dimen.space_xs)
+            }
+        }
         if (enabled) row.setOnClickListener { onClick() }
         action_card_options.addView(row)
     }

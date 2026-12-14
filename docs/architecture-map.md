@@ -2619,7 +2619,11 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **同类排查（26.12.03）**：全仓 `app/src` 的 `.kt` 里 `[:` 只出现在 `util/CommentTimeStamps.kt` 的两条正则上（`ui/widget/PlayerButtonSlots.kt:313` 的 `[:cellParams]` 是 KDoc 引用，不是正则）；Java 侧同类写法未扫到。
 - **旁证**：仓库里 `docs/review/fix-progress.md` §1 顶部的 26.12.03 条记着这次崩溃的完整取证（mapping 解混淆、14 条拆分矩阵、设备探针工程）。
 
-### 7.96 界面风格（Material 3 / 能量 / 经典）：样式靠主题覆盖层换，开关「形状」只能靠换控件类（26.12.04，26.12.08 加能量）
+### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
+
+- **严格 M3（26.12.14）** 使用 `ui_style=m3_strict`。默认 M3 的存档值仍是 `m3`。颜色按 AndroidX Wear Compose Material 3 的 `ColorTokens`、`PaletteTokens` 映射到 `themes_ui_style_strict.xml` 与自绘用的 `ColorScheme.WearStrict`。切换风格由 `AppearanceManager.setUiStyle` 使色表缓存失效，跨明暗时刷新全局 Context 和 AppCompat 夜间位。
+- 严格档通过 `ColorMode.isLight()` 和外观应用入口暂时屏蔽常规档的颜色、材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
+- 长短视频进度控件共用 `PlayerControlBar`，播放键共用 `PlayerPlayButton`。严格档的控件色与形状来自 `ThemeOverlay.ReBili.Player.Strict` 和严格档的主覆盖层。侧栏可用格数与按钮高度共用同一尺寸，底栏按需横滑。
 
 - **要解决的问题**：用户要「M3 与经典两套外观」可切，且经典要把卡片 / 按钮 / 开关形状 / 播放器全部还原成 PR #48 之前的样子，同时以后加新风格（苹果等）成本要低。
 - **机制（三层，按应用顺序）**：

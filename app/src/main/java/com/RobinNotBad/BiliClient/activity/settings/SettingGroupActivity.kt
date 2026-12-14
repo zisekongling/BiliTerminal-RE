@@ -617,8 +617,15 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
     private fun buildTreeGroup(groupId: String) {
+        val strict = UiStyle.isStrict()
+        if (strict && (groupId == AppearanceTree.GROUP_VISUAL || groupId == AppearanceTree.GROUP_BACKDROP)) {
+            note(getString(R.string.strict_style_preferences))
+        }
         for (node in AppearanceTree.nodesOf(groupId)) {
             if (gateOpen(node.gate)) renderNode(node)
+            if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
+                note(getString(R.string.strict_style_preferences))
+            }
         }
     }
 
@@ -804,7 +811,16 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.UI_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setUiStyle(newValue)
-                recreate()
+                // 选择器已先写入新值。按回传的两个档位判断夜间位变化，避免重建两次。
+                val strictChanged = UiStyle.isStrict(oldValue) != UiStyle.isStrict(newValue)
+                if (strictChanged) {
+                    BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                }
+                if (strictChanged && ColorMode.current() == ColorMode.LIGHT) {
+                    ColorMode.applyGlobal()
+                } else {
+                    recreate()
+                }
             }
             AppearanceTree.Effect.MENU_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setMenuStyle(newValue)

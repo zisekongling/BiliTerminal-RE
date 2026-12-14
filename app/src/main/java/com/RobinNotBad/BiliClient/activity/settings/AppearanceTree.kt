@@ -148,7 +148,7 @@ object AppearanceTree {
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
             R.string.desc_setting_index_ui_style, UiStyle.KEY, default = UiStyle.DEFAULT,
-            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格"
+            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格 严格 M3 Material 3 Wear"
         ),
         Node(
             "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,

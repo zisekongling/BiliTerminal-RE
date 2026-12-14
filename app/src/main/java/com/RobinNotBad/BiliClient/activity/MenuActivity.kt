@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.Log
 import android.util.Pair
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -66,6 +67,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
 import kotlin.math.abs
@@ -157,12 +159,21 @@ class MenuActivity : BaseActivity() {
      * 之后每次回到前台照旧无条件重建（菜单编排可能被改过，见 onResume 注释）。
      */
     private var skipNextResumeBuild = false
+    private val strictMenu by lazy { UiStyle.isStrict() }
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContentView(R.layout.activity_menu)
+        if (strictMenu) {
+            findViewById<TextView>(R.id.pageName).setTextSize(
+                TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_medium)
+            )
+            findViewById<TextView>(R.id.timeText).setTextSize(
+                TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small)
+            )
+        }
 
         time = System.currentTimeMillis()
         Log.e("debug", "MenuActivity onCreate: $time")
@@ -286,7 +297,8 @@ class MenuActivity : BaseActivity() {
 
         val showMore = SharedPreferencesUtil.loadMenuMoreButton()
         val hidden = hiddenCandidates(enabledMenu, loggedIn)
-        val style = MenuStyle.resolve()
+        // 严格档固定用 Wear 图标行，切出后恢复用户原先选的宫格、相切等排版。
+        val style = if (strictMenu) MenuStyle.ICON else MenuStyle.resolve()
 
         dynamicItem = null
         messageItem = null
@@ -479,6 +491,10 @@ class MenuActivity : BaseActivity() {
     private fun buttonRow(key: String, base: String): MenuItem {
         val button = menuRow(iconFor(key))
         button.text = base
+        if (strictMenu && key == from) {
+            button.isSelected = true
+            button.isActivated = true
+        }
         button.setOnClickListener { onMenuClick(key) }
         button.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(button, base, button)
@@ -704,6 +720,13 @@ class MenuActivity : BaseActivity() {
             basePaddingTop = menuLayout.paddingTop
             basePaddingBottom = menuLayout.paddingBottom
         }
+        if (strictMenu) {
+            // 圆屏给末项留出向上滚动的余地，避免标签和图标落在表盘下沿外。
+            val side = dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
+            val bottom = if (isRoundScreen()) dp(26) else dp(4)
+            menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom + bottom)
+            return
+        }
         if (style != MenuStyle.CIRCLE) {
             val side = resources.getDimensionPixelSize(R.dimen.activity_padding_horizontal)
             menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom)
@@ -831,8 +854,13 @@ class MenuActivity : BaseActivity() {
      * `item_menu_destination.xml` 这个布局字面量，界面风格的覆盖层只能换样式引用、换不掉它，
      * 所以行结构必须由页面代码按档位自己选。
      */
-    private fun menuRow(icon: Int): MaterialButton =
-        if (MenuStyle.showsIcon()) navigationRow(icon) else textRow()
+    private fun menuRow(icon: Int): MaterialButton = when {
+        strictMenu -> (layoutInflater.inflate(R.layout.item_menu_wear, menuLayout, false) as MaterialButton).apply {
+            setIconResource(icon)
+        }
+        MenuStyle.showsIcon() -> navigationRow(icon)
+        else -> textRow()
+    }
 
     private fun navigationRow(icon: Int): MaterialButton =
         (layoutInflater.inflate(R.layout.item_menu_destination, menuLayout, false) as MaterialButton).apply {
