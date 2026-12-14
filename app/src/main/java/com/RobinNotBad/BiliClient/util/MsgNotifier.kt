@@ -77,7 +77,7 @@ object MsgNotifier {
             )
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.icon)
+                .setSmallIcon(R.drawable.notification_small_icon)
                 .setContentTitle(UiText.of("有新消息喵~"))
                 .setContentText(summaryText(privateMsgUnread, otherUnread))
                 .setAutoCancel(true)
@@ -157,7 +157,7 @@ object MsgNotifier {
             )
 
             val notification = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.icon)
+                .setSmallIcon(R.drawable.notification_small_icon)
                 .setContentTitle(UiText.of("追番更新啦~"))
                 .setContentText(bangumiSummaryText(titles))
                 .setAutoCancel(true)

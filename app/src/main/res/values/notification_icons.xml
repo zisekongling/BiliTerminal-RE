@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 4.4 的系统通知不能通过 AppCompat 加载矢量图。 -->
+    <item type="drawable" name="notification_small_icon">@mipmap/icon</item>
+</resources>

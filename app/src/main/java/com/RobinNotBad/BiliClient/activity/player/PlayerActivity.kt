@@ -8544,7 +8544,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         builder.setContentTitle(videoTitle?.takeIf { it.isNotBlank() } ?: getString(R.string.uitext_playbackservice_004))
-            .setSmallIcon(R.mipmap.icon)
+            .setSmallIcon(R.drawable.notification_small_icon)
             .setContentIntent(contentIntent)
             .setOnlyAlertOnce(true)
             .setOngoing(true)

@@ -1696,7 +1696,7 @@ class AudioPlayerService : Service() {
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.icon)
+            .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(title)
             .setContentText(sub.ifEmpty { getString(R.string.audio_notif_channel_desc) })
             .setContentIntent(contentPi)

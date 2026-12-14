@@ -501,7 +501,7 @@ class PlaybackService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.icon)
+            .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(title)
             .setContentText("${formatTime(position)} / ${formatTime(duration)}")
             .setContentIntent(contentIntent)
@@ -525,7 +525,7 @@ class PlaybackService : Service() {
      */
     private fun buildFallbackNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.icon)
+            .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(UiText.of("RE：哔哩终端正在播放"))
             .setOnlyAlertOnce(true)
             .setOngoing(true)

@@ -268,7 +268,7 @@ object BatteryLowAlert {
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 // 小图标沿用仓库既有通知的 mipmap 位图：矢量图在 minSdk 19 的状态栏上画不出来
-                .setSmallIcon(R.mipmap.icon)
+                .setSmallIcon(R.drawable.notification_small_icon)
                 .setContentTitle(context.getString(R.string.battery_low_notify_title))
                 .setContentText(context.getString(R.string.battery_low_notify_text, percent))
                 .setAutoCancel(true)

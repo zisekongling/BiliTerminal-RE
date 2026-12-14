@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 系统按透明度着色，复用透明底小电视，避免桌面图标的实心背景。 -->
+    <item type="drawable" name="notification_small_icon">@drawable/player_tv_white</item>
+</resources>
