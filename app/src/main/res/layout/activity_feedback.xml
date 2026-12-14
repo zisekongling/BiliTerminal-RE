@@ -70,6 +70,13 @@
             android:paddingHorizontal="@dimen/activity_padding_horizontal"
             android:paddingVertical="4dp">
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/feedback_mine_entry"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/feedback_mine_entry_title" />
+
             <TextView
                 android:id="@+id/feedback_tip"
                 android:layout_width="match_parent"

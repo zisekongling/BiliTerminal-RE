@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity
 
 import android.content.Intent
+import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -120,6 +121,9 @@ class FeedbackActivity : BaseActivity() {
 
         asyncInflate(R.layout.activity_feedback) { _, _ ->
             setPageName(getString(R.string.pagename_feedback))
+            findViewById<View>(R.id.feedback_mine_entry).setOnClickListener {
+                startActivity(Intent(this, FeedbackListActivity::class.java))
+            }
 
             val categoryText = findViewById<TextView>(R.id.category_text)
             val categoryCard = findViewById<View>(R.id.category_card)

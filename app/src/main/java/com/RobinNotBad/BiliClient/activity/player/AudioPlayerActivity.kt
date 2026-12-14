@@ -301,6 +301,16 @@ class AudioPlayerActivity : BaseActivity() {
                 }
             }
             main.subtitle.text = subText
+            main.emptyEntry?.let { entry ->
+                val empty = track == null
+                entry.visibility = if (empty) View.VISIBLE else View.GONE
+                main.trackCard?.visibility = if (empty) View.GONE else View.VISIBLE
+                if (empty) {
+                    val hint = snap.errorMessage?.takeIf { it.isNotBlank() }
+                        ?: snap.statusText.ifBlank { getString(R.string.audio_empty_entry) }
+                    if (entry.text != hint) entry.text = hint
+                }
+            }
             main.sourceBadge?.text = snap.queueName.ifEmpty {
                 snap.sourceTitle.ifEmpty { getString(R.string.pagename_audio_player) }
             }
@@ -1080,6 +1090,8 @@ class AudioPlayerActivity : BaseActivity() {
     // ==================== Page 1：手表主控台 ====================
 
     private inner class MainPageHolder(view: View) : RecyclerView.ViewHolder(view) {
+        val emptyEntry: TextView? = view.findViewById(R.id.audio_empty_entry)
+        val trackCard: View? = view.findViewById(R.id.audio_track_card)
         val topBar: View? = view.findViewById(if (isRoundMode) R.id.audio_round_top_bar else R.id.audio_square_top_bar)
         val ambientBg: AudioAmbientBackgroundView = view.findViewById(R.id.audio_bg)
         val arcProgress: AudioArcProgressView? = view.findViewById(R.id.audio_arc_progress)
@@ -1184,6 +1196,7 @@ class AudioPlayerActivity : BaseActivity() {
             btnMore.setOnClickListener { showToolsMenu() }
 
             lyricPreview.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
+            emptyEntry?.setOnClickListener { pager.setCurrentItem(PAGE_QUEUE, true) }
             // 双语歌词两行都能点进歌词页
             lyricTrans.setOnClickListener { pager.setCurrentItem(PAGE_LYRICS, true) }
             subtitle.setOnClickListener {

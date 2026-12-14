@@ -37,7 +37,7 @@
         <item name="reBiliLetterSpacingLabelMedium">0</item>
         <item name="reBiliLetterSpacingLabelSmall">0</item>
         <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
-        <item name="reBiliTextSizePageClock">@dimen/text_caption</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_topbar</item>
         <item name="reBiliTextSizeBody">@dimen/text_body</item>
         <item name="reBiliTextSizeCardTitle">@dimen/text_subtitle</item>
         <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>

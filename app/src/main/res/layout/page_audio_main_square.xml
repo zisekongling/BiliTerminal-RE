@@ -68,8 +68,26 @@
                 android:textSize="10.5sp" />
         </LinearLayout>
 
+        <!-- 空队列时只保留一行入口，避免固定高度的封面把文字挤出卡片。 -->
+        <TextView
+            android:id="@+id/audio_empty_entry"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_audio_hero_card"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/audio_empty_entry"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- 毛玻璃核心信息卡：圆角封面 + 曲名 + UP主 + 虚拟合集微标 + 动态歌词 -->
         <LinearLayout
+            android:id="@+id/audio_track_card"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="6dp"
