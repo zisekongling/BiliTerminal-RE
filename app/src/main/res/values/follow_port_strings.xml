@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  关注列表搜索（26.12.05）的全部文案。
+
+  为什么不写进 res/values/strings.xml：该文件由并行批次占用，新增键集中在本文件避免冲突
+  （与 favorite_port_strings.xml 同一套做法）。命名前缀统一 follow_port_，加载入口是
+  activity/user/FollowUsersActivity——只有「关注列表」有搜索：粉丝列表没有对应的服务端接口，
+  分类/互关这些既有文案也不在这里。
+  文案里引用的动态值一律用带编号的占位符（%1$s / %1$d），避免多参数格式化时错位。
+-->
+<resources>
+
+    <!-- 搜索入口与关键词状态 -->
+    <string name="follow_port_search_entry">搜索关注</string>
+    <string name="follow_port_search_active">搜索：%1$s</string>
+    <string name="follow_port_search_dialog_title">搜索关注列表</string>
+    <string name="follow_port_search_hint">对方昵称里的关键词</string>
+    <string name="follow_port_search_confirm">搜索</string>
+    <string name="follow_port_search_current">正在搜索：%1$s</string>
+    <string name="follow_port_search_edit">修改关键词</string>
+    <string name="follow_port_search_clear">清除搜索</string>
+
+    <!-- 结果与上限 -->
+    <string name="follow_port_search_empty">没有匹配的关注：%1$s</string>
+    <string name="follow_port_search_limit">搜索结果最多只能翻到前 %1$d 人，换个更具体的关键词试试</string>
+
+</resources>

@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:foreground="?attr/selectableItemBackground"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <ImageView
+        android:contentDescription="@string/a11y_view_user"
+        android:id="@+id/replyAvatar"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginTop="12dp"
+        android:scaleType="centerCrop"
+        android:src="@mipmap/akari"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+        android:id="@+id/replyUsername"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:textSize="13sp"
+        android:text="@string/text_cellcollectioninfo_02"
+        app:layout_constraintBottom_toTopOf="@+id/replyPubDate"
+        app:layout_constraintStart_toEndOf="@+id/replyAvatar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/replyAvatar" />
+
+    <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+        android:id="@+id/replyPubDate"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:alpha="0.7"
+        android:text="11-45-14"
+        android:textSize="12sp"
+        app:layout_constraintBottom_toBottomOf="@+id/replyAvatar"
+        app:layout_constraintStart_toEndOf="@+id/replyAvatar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/replyUsername" />
+
+    <TextView
+        android:id="@+id/replyText"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/text_cellcollectioninfo_01"
+        android:textSize="13sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/replyAvatar"
+        tools:ignore="TouchTargetSizeCheck" />
+
+    <TextView
+        android:id="@+id/replyTranslation"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="?attr/colorPrimary"
+        android:textSize="13sp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/replyText"
+        tools:ignore="TouchTargetSizeCheck" />
+
+    <TextView
+        android:id="@+id/likes"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:alpha="0.7"
+        android:text="514"
+        android:textSize="13sp"
+        app:drawableStartCompat="@drawable/icon_reply_like0"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/imageCard" />
+
+    <ImageView
+        android:contentDescription="@string/a11y_reply_dislike"
+        android:id="@+id/dislikeBtn"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:layout_marginStart="6dp"
+        android:adjustViewBounds="true"
+        android:alpha="0.7"
+        android:scaleType="centerInside"
+        app:srcCompat="@drawable/icon_dislike"
+        app:layout_constraintBottom_toBottomOf="@+id/likes"
+        app:layout_constraintStart_toEndOf="@+id/likes"
+        app:layout_constraintTop_toTopOf="@+id/likes"
+        app:layout_constraintVertical_bias="0.5" />
+
+    <!-- 「文A」翻译按钮：尺寸/垂直位置照抄 dislikeBtn，点一下翻译或收起这条评论的译文 -->
+    <ImageView
+        android:id="@+id/item_reply_translate"
+        android:layout_width="wrap_content"
+        android:layout_height="0dp"
+        android:layout_marginStart="6dp"
+        android:adjustViewBounds="true"
+        android:alpha="0.7"
+        android:contentDescription="@string/text_reply_translate"
+        android:scaleType="centerInside"
+        app:srcCompat="@drawable/icon_translate"
+        app:layout_constraintBottom_toBottomOf="@+id/likes"
+        app:layout_constraintStart_toEndOf="@+id/dislikeBtn"
+        app:layout_constraintTop_toTopOf="@+id/likes"
+        app:layout_constraintVertical_bias="0.5" />
+
+    <!-- 过于使的布局 但是我不会写 -->
+    <!-- Re:给你修了下 -->
+    <!-- MMP哪个B在代码里设置了点赞的颜色害得我排除半天色调不对的问题 -->
+    <TextView
+        android:id="@+id/item_reply_delete"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:alpha="0.75"
+        android:gravity="center_vertical"
+        android:text="@string/settingtext_accountswitchactivity_003"
+        android:textSize="13sp"
+        android:textColor="?android:attr/textColorPrimary"
+        app:drawableStartCompat="@drawable/icon_delete"
+        app:layout_constraintStart_toEndOf="@+id/item_reply_translate"
+        app:layout_constraintTop_toTopOf="@+id/likes" />
+
+    <androidx.constraintlayout.utils.widget.ImageFilterView
+        android:id="@+id/imageCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:adjustViewBounds="true"
+        android:clickable="true"
+        android:focusable="true"
+        android:foreground="?android:attr/selectableItemBackground"
+        android:scaleType="fitCenter"
+        android:src="@mipmap/placeholder"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/replyTranslation"
+        app:round="@dimen/card_round" />
+
+
+    <TextView
+        android:id="@+id/imageCount"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="2dp"
+        android:layout_marginBottom="2dp"
+        android:background="#64555555"
+        android:text="@string/text_cellarticlehead_01"
+        android:textSize="12sp"
+        app:layout_constraintBottom_toBottomOf="@+id/imageCard"
+        app:layout_constraintEnd_toEndOf="@+id/imageCard" />
+
+
+    <TextView
+        android:id="@+id/upLiked"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/background_grey_cardview"
+        android:gravity="center"
+        android:paddingStart="12dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="5dp"
+        android:text="@string/text_cellreplylist_03"
+        android:textSize="12sp"
+        app:drawableStartCompat="@drawable/icon_reply_like0"
+        app:layout_constraintStart_toStartOf="@+id/replyText"
+        app:layout_constraintTop_toBottomOf="@+id/likes" />
+
+    <LinearLayout
+        android:id="@+id/repliesCard"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:paddingVertical="8dp"
+        android:paddingHorizontal="8dp"
+        android:background="@drawable/background_grey_cardview"
+        android:orientation="vertical"
+        app:layout_constraintEnd_toEndOf="@+id/replyText"
+        app:layout_constraintStart_toStartOf="@+id/replyText"
+        app:layout_constraintTop_toBottomOf="@+id/upLiked">
+
+        <LinearLayout
+            android:id="@+id/repliesList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:divider="@drawable/divider"
+            android:showDividers="middle"
+            android:orientation="vertical" />
+
+        <TextView
+            android:id="@+id/repliesControl"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/text_cellreplylist_02"
+            android:textColor="?attr/colorPrimary"
+            android:textSize="13sp"
+            app:drawableEndCompat="@drawable/arrow_forward_pink"
+            app:drawableTint="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/replyBtn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:alpha="0.7"
+        android:gravity="center"
+        android:text="@string/text_cellreplylist_01"
+        android:textSize="13sp"
+        app:drawableStartCompat="@drawable/icon_reply_btn"
+        app:layout_constraintBottom_toBottomOf="@+id/likes"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/likes"
+        app:layout_constraintVertical_bias="0.0" />
+
+    <View
+        android:id="@+id/divider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginStart="9dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="9dp"
+        android:layout_marginBottom="2dp"
+        android:background="@color/list_divider"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/repliesCard" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

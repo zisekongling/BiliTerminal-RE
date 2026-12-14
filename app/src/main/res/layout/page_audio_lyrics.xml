@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/audio_lyric_page_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/audio_page_bg"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
+
+    <!-- 歌词顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角，点击退出听歌页 -->
+    <LinearLayout
+        android:id="@+id/audio_lyric_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/audio_lyric_source"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:drawablePadding="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/audio_lyric_title"
+            app:drawableStartCompat="@drawable/arrow_back"
+            android:textColor="@color/audio_text_secondary"
+            android:textSize="11.5sp" />
+
+        <TextView
+            android:id="@+id/audio_lyric_manual_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_audio_chip_accent"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:textColor="@color/audio_text_on_accent"
+            android:textSize="10.5sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 字幕/歌词延迟校准栏（永久按曲目缓存，离线有效） -->
+    <LinearLayout
+        android:id="@+id/audio_lyric_delay_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/audio_lyric_delay_minus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_audio_pill"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:text="@string/audio_lyric_delay_minus"
+            android:textColor="@color/audio_text_soft"
+            android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/audio_lyric_delay_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/bg_audio_pill"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
+            android:text="@string/audio_lyric_delay_zero"
+            android:textColor="@color/audio_text_primary"
+            android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/audio_lyric_delay_plus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_audio_pill"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:text="@string/audio_lyric_delay_plus"
+            android:textColor="@color/audio_text_soft"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <!-- 歌词列表 -->
+    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+        android:id="@+id/audio_lyric_recycler"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="4dp"
+        android:layout_weight="1"
+        android:clipToPadding="false" />
+
+    <!-- 空态提示（附加的歌词源入口由可选功能在运行时注入，公开构建里不出现） -->
+    <LinearLayout
+        android:id="@+id/audio_lyric_empty_box"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/audio_lyric_empty_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/audio_lyric_empty"
+            android:textColor="@color/audio_text_muted"
+            android:textSize="11.5sp" />
+
+        <TextView
+            android:id="@+id/audio_lyric_empty_search"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_audio_chip_accent"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:textColor="@color/audio_text_on_accent"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+</LinearLayout>

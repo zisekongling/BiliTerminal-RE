@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    一行三个输入框的设置单元格（type = "triple_input"）。
+
+    为什么做成一行：反馈 #480 要求「界面边距」拆成横向 / 上边距 / 下边距三格各自独立，
+    但手表上竖着排三张卡片就是三屏高度。这里沿用 cell_setting_pair_input 的排版思路，
+    把三个框并排放进同一张卡片，标题与说明只写一份。
+
+    三个框都靠 weight=1 均分宽度：表盘可用宽度约 150dp 时每格约 50dp，
+    12sp 的 hint（三字约 36dp）放得下。
+-->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical">
+
+    <LinearLayout
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="4dp"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:focusable="true"
+        android:focusableInTouchMode="true">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:id="@+id/setting_triple_name"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
+
+        <!-- 三个输入框并排：各占三分之一（weight=1），彼此留 6dp。 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:baselineAligned="false">
+
+            <EditText
+                android:id="@+id/setting_triple_first"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:inputType="number"
+                android:imeOptions="actionDone"
+                android:hint="@string/setting_ui_padding_hint_h" />
+
+            <EditText
+                android:id="@+id/setting_triple_second"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:inputType="number"
+                android:imeOptions="actionDone"
+                android:hint="@string/setting_ui_padding_hint_top" />
+
+            <EditText
+                android:id="@+id/setting_triple_third"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:minHeight="0dp"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:inputType="number"
+                android:imeOptions="actionDone"
+                android:hint="@string/setting_ui_padding_hint_bottom" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/setting_triple_desc"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="12sp" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 亮色模式版本（tools/appearance/gen_light_mode.py 生成）：API 21+ 版：按主题正文色着色（?android:attr/colorForeground）。改图标时 drawable/ 与本目录两份一起改。 -->
+<!-- 设置图标 · B 站视觉语言版（24 网格 / 2.2 圆头描边，与菜单图标同一套语言）。
+     几何来自 design/settings-icons/gen_icons.py，经同目录 gen_android.py 转成 vector ——
+     改图标改那边再重跑，不要在这个文件里手调坐标（两处坐标会各走各的）。
+     一级分组卡（cell_group_header）图标高 = 卡高 35% ≈ 19dp；二级 nav 行
+     （cell_setting_nav）固定 24dp。亮色模式版本由 tools/appearance/gen_light_mode.py
+     生成到 drawable-notnight/，三份一起改。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:tint="?android:attr/colorForeground"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M20.6 3.8L3.6 10.6L10.6 13.8L13.8 20.6Z"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M20.6 3.8L10.6 13.8"
+        android:strokeColor="#3A3438"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

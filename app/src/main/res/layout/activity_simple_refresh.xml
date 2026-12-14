@@ -1,0 +1,413 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <RelativeLayout
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true">
+
+        <TextView
+            android:id="@+id/pageName"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentLeft="true"
+            android:layout_marginVertical="3dp"
+            android:layout_marginStart="8dp"
+            android:layout_toStartOf="@id/timeText"
+            android:layout_toLeftOf="@id/timeText"
+            android:lines="1"
+            android:text="@string/pagename_default"
+            android:textStyle="bold"
+            app:drawableStartCompat="@drawable/arrow_back" />
+
+        <!-- 顶栏「动作位」：一个默认 gone 的空容器，公开构建里永远是空的。
+             需要放点什么的页面自己往里加视图，再调 util/view/TopbarActions.showActionSlot()
+             选落点：方屏贴在时钟左边；圆屏在标题下方另起一行居中（圆屏下时钟被居中挪到上一行，
+             锚在时钟左边会压住标题）。
+             与灵动岛的边界：灵动岛只接管那颗时钟，这里绝不占用时钟本身的位置、不改标题 topMargin。 -->
+        <FrameLayout
+            android:id="@+id/topbarAction"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <!-- 26.11.23：顶栏右侧「分享」入口。**默认 gone**——activity_simple_refresh 被设置页/历史/
+             下载/关注等大量列表页共用，只有收藏夹详情页在代码里打开它。
+             这里的 toStartOf=timeText 只是不排队时的默认位置，实际锚点由
+             TopbarActions.anchorShare 统一改：有动作位在显示时分享排在它左边，否则留在时钟那一行，
+             免得跟着下移、或动作位被隐藏时浮在标题底下。标题的右边界同理交给 anchorTitle。 -->
+        <TextView
+            android:id="@+id/btn_share"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@id/timeText"
+            android:layout_toLeftOf="@id/timeText"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="3dp"
+            android:text="@string/share_entry"
+            android:textSize="@dimen/action_bar_text"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.RobinNotBad.BiliClient.ui.widget.TextClock
+            android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_marginVertical="3dp"
+            android:layout_alignParentRight="true"
+            android:layout_alignParentEnd="true"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+    </RelativeLayout>
+
+    <!-- 列表区 + 底部"正在加载…／没有更多了"状态条。
+         刻意不用 ConcatAdapter 把状态条做成列表项：那会重映射业务 adapter 的 viewType
+         （SettingsAdapter 等使用负数 viewType 的 adapter 会错配 Holder 而崩），也会改变
+         adapterPosition 语义。放在列表外最安全。 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:orientation="vertical">
+
+        <!-- 列表筛选条：默认隐藏，只有需要分类的页面（如「稍后再看」的 全部/未看完）才在代码里
+             设成 VISIBLE 并接管点击。和 loadMoreTip 一样放在列表外，避免改变业务 adapter 的
+             viewType 或 adapterPosition 语义。
+             26.11.21（反馈 #245）：三格一律单行 + 自动缩字（8sp~12sp）。小屏（OPPO Watch2 42mm）
+             三格分宽度只有 70dp 出头，「清除已看完」12sp 正好差一点就折行，折出的第二行会露到
+             SegmentedBarStyle 那条 32dp 的玻璃轨道外面——看起来就是「字掉出边框」。 -->
+        <LinearLayout
+            android:id="@+id/filterBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="0dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/filterAll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/uitext_dynamicadapter_001"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/text_body"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <TextView
+                android:id="@+id/filterUnfinished"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_05"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/text_body"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <!-- 「清除所有已看完」：只有「稍后再看」页会点亮（其它页面 findViewById 取到即为 gone）。
+                 破坏性操作，点击后仍要走 TerminalDialog.confirm 二次确认。 -->
+            <TextView
+                android:id="@+id/clearWatched"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_04"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/text_body"
+                android:visibility="gone"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform"
+                tools:visibility="visible" />
+
+        </LinearLayout>
+
+        <!-- 排序条：同样默认隐藏，只有收藏夹内容页（C19 的 收藏时间/播放量/投稿时间）在代码里点亮。
+             排序要重发请求，所以它和上方的筛选条是两回事（筛选是纯本地过滤）。
+             26.12.04（用户反馈：排序三项折成两行、下面的列表整体被顶下去）：和筛选条同一套做法——
+             单行 + 自动缩字（8sp~12sp）。三格分宽度只有一半屏宽的三分之一，系统字体放大后 12sp
+             的「收藏时间」一折行就会把 32dp 的玻璃轨道撑破，行高变大、列表跟着下移。 -->
+        <LinearLayout
+            android:id="@+id/sortBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="0dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/sortFavTime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_03"
+                android:textSize="@dimen/text_body"
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <TextView
+                android:id="@+id/sortView"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitycreativecenter_08"
+                android:textSize="@dimen/text_body"
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+            <TextView
+                android:id="@+id/sortPubtime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/segmented_bar_min"
+                android:paddingVertical="0dp"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_02"
+                android:textSize="@dimen/text_body"
+                android:textColor="?android:attr/textColorSecondary"
+                app:autoSizeMaxTextSize="@dimen/text_body"
+                app:autoSizeMinTextSize="8sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform" />
+
+        </LinearLayout>
+
+        <!-- 多选条：同样默认隐藏，只有收藏夹内容页在能写（自己的收藏夹 + 有 media_id）时才点亮。
+             「多选」进出多选模式，「删除(n)」把选中的条目一次从收藏夹里移除。
+             行高与字号走 action_bar_* 这组专用 dimen（默认 34dp / 11sp，宽度 ≥200dp 时
+             48dp / 13sp）——这三格以前硬写 touch_min（48dp）+ 13sp，小屏手表上一进多选态
+             整条突然顶上来很挡视线（反馈 #265）。另外钉死 maxLines=1 + ellipsize：
+             窄格里文字一换行会把条再撑高一倍。 -->
+        <LinearLayout
+            android:id="@+id/manageBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/manageToggle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/uitext_favoritevideolistactivity_009"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+            <!-- 「全选(n/n)」（26.11.11，反馈 #94）：只有下载列表页会点亮它（其它页面 findViewById
+                 取到即为 gone）。一键勾中当前列表全部条目，全勾中后文字变「全不选」，再点取消全部。 -->
+            <TextView
+                android:id="@+id/manageSelectAll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/btn_select_all"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/manageDelete"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/settingtext_accountswitchactivity_003"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+        </LinearLayout>
+
+        <!-- 分组管理条：同样默认隐藏，只有关注列表的「分组模式」（自己的关注 + 设置开关打开）才点亮。
+             一个「+ 新建分组」按钮；改名/删除走分组标题的长按菜单。 -->
+        <LinearLayout
+            android:id="@+id/groupBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/groupCreate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_01"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+        </LinearLayout>
+
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipeRefreshLayout"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <TextView
+            android:id="@+id/loadMoreTip"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingVertical="4dp"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="正在加载…" />
+
+        <!-- 底栏「多选」入口：默认 gone——这份布局被设置页 / 历史 / 下载 / 关注等大量列表页共用，
+             只有历史记录 / 收藏夹内容 / 下载列表三页在代码里点亮。点一下直接进该页已有的多选
+             模式且不预勾任何条目；进多选后由上面的 manageBar 照旧接管。三页都按「列表为空 / 已在
+             多选态」隐藏它（下载页在圆屏下载浮层亮着时也隐藏），别留点了没反应的死按钮。
+             只有一个按钮占满一行（weight=1），窄屏上也不会把底栏撑成两倍高。 -->
+        <LinearLayout
+            android:id="@+id/multiEntryBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/multiEntrySelect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/uitext_favoritevideolistactivity_009"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 空态：列表为空是正常状态（下载列表/收藏/历史/关注等），不放 loading_2233_error
+         报错插画，否则会被误认成"加载失败"。确属加载失败时由 MsgUtil.err 弹提示。
+
+         必须 layout_below="@id/top"，不能从屏幕顶端铺满：它在布局里排在 top 之后，
+         RelativeLayout 会把它画在顶栏上面，而点击命中也是从后往前派发的。以前它盖住整页，
+         `setOnEmptyRetry` 一给它装监听器就变成「顶栏那一块也归它」，于是点顶栏不退出、
+         而是在原地重拉列表 —— 「我的反馈」空态点顶栏变刷新就是这个（26.11.02 用户反馈）。
+         其余页面的空态虽然没装点击监听器、点顶栏能穿透到 top，但顶栏同样被文字压住，
+         一并收进 top 下方。 -->
+    <TextView
+        android:id="@+id/emptyTip"
+        android:padding="@dimen/space_xl"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:gravity="center"
+        android:text="@string/text_list_empty"
+        android:textAlignment="center"
+        android:textSize="14sp"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
+</RelativeLayout>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置图标 · B 站视觉语言版（24 网格 / 2.2 圆头描边）：添加按钮 / 分组行图标，与组槽位图标区分。
+     亮色模式版本同时维护在 drawable-notnight/ 与 drawable-notnight-v21/。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,5.5 V18.5 M5.5,12 H18.5"
+        android:strokeColor="#EBE0E2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2" />
+</vector>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    手表端输入页（评论 / 私信 / 动态等）的公共输入辅助卡片组：
+    换行 + 快捷短语 + 表情。
+    使用 <merge> 以便直接吃父 LinearLayout 的 divider/showDividers 间距，
+    接入方只需 <include layout="@layout/include_compose_tools" /> 并调用 ComposeInputTools.bind()。
+-->
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 换行：手表输入法把回车当「完成」，只能靠点这里往光标处插一个换行 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/newline"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="35dp"
+            app:drawableEndCompat="@drawable/arrow_forward"
+            android:layout_marginHorizontal="8dp"
+            android:gravity="center_vertical"
+            android:text="@string/btn_newline"
+            android:textAlignment="textEnd"
+            android:textSize="13sp"
+            android:visibility="visible"
+            tools:ignore="RtlCompat" />
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- 快捷短语：点击弹出常用语菜单，随时插入光标处并支持自定义管理 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/quick_phrase"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="35dp"
+            app:drawableEndCompat="@drawable/arrow_forward"
+            android:layout_marginHorizontal="8dp"
+            android:gravity="center_vertical"
+            android:text="@string/btn_quick_phrase"
+            android:textAlignment="textEnd"
+            android:textSize="13sp"
+            android:visibility="visible"
+            tools:ignore="RtlCompat" />
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- 表情选择 -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/emote"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="35dp"
+            app:drawableEndCompat="@drawable/arrow_forward"
+            android:layout_marginHorizontal="8dp"
+            android:gravity="center_vertical"
+            android:text="@string/btn_emote"
+            android:textAlignment="textEnd"
+            android:textSize="13sp"
+            android:visibility="visible"
+            tools:ignore="RtlCompat" />
+    </com.google.android.material.card.MaterialCardView>
+
+</merge>

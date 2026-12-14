@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    用户信息页「更多」页的文案（26.12.12 新增）。
+    单独成文件，理由同 watch_report_strings.xml / follow_port_strings.xml：
+    不改 strings.xml 里正在被别的改动碰的那几段。
+    键前缀统一 user_more_。
+-->
+<resources>
+
+    <!-- 头部：说明这一页在对谁操作 -->
+    <string name="user_more_target">对象：%1$s（UID %2$d）</string>
+    <string name="user_more_target_unknown">对象：UID %1$d</string>
+
+    <!-- 三个动作 -->
+    <string name="user_more_share">分享主页链接</string>
+    <string name="user_more_block">拉黑</string>
+    <string name="user_more_unblock">解除拉黑</string>
+
+    <!-- 分享面板里的条目名与文案：主页链接是拼出来的，不需要接口 -->
+    <string name="share_user_space">分享主页</string>
+    <string name="user_more_share_text">【%1$s】的个人空间：%2$s</string>
+    <string name="user_more_share_text_unknown">一位 B 站用户的个人空间：%1$s</string>
+
+    <!-- 拉黑确认与结果：拉黑会连带解除关注，必须先说清楚 -->
+    <string name="user_more_block_confirm">拉黑后会解除关注关系，对方无法再给你发私信。</string>
+    <string name="user_more_unblock_confirm">解除后对方可以重新关注你、给你发私信。</string>
+    <string name="user_more_blocked">已拉黑</string>
+    <string name="user_more_unblocked">已解除拉黑</string>
+    <string name="user_more_block_failed">操作失败：%1$s</string>
+    <string name="user_more_failed_retry">操作失败，请稍后重试</string>
+    <string name="user_more_need_login">需要登录后才能拉黑或解除拉黑</string>
+
+    <!-- 自己的主页 / 底部说明 -->
+    <string name="user_more_self">这是你自己的主页，拉黑与举报用不了</string>
+    <string name="user_more_note">拉黑只影响你自己的关系，随时可以在这里解除。</string>
+
+</resources>

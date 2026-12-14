@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 联动按键列表的一行：左边键名，右边动作名。卡片与内边距沿用设置单元格的写法。 -->
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical"
+    android:clickable="true"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="7dp">
+
+        <TextView
+            android:id="@+id/keyBindingKey"
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:lines="1"
+            android:textSize="14sp"
+            tools:text="音量+" />
+
+        <TextView
+            android:id="@+id/keyBindingAction"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:alpha="?attr/reBiliCardMetaAlpha"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:ellipsize="end"
+            android:lines="1"
+            android:textSize="12sp"
+            tools:text="刷新" />
+
+    </LinearLayout>
+
+</com.google.android.material.card.MaterialCardView>

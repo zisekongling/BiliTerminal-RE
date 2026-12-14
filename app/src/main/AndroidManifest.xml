@@ -1,0 +1,966 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-sdk tools:overrideLibrary="com.itsaky.androidide.logsender" />
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 审计 P2-2：默认图片/视频下载目录都不再依赖它（图片默认落应用专属目录并在
+         Android 10+ 发布进 MediaStore，视频默认挂 Android/media/<包名>），
+         只有用户把保存路径显式改到公共目录时才需要这枚权限；
+         申请入口仅保留在「设置 → 下载路径 → 授予存储权限」。 -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 内置选图页（反馈 #53）在 Android 13+ 读相册用；13 以下仍是上面的 READ_EXTERNAL_STORAGE。
+         不声明 READ_MEDIA_VISUAL_USER_SELECTED：Android 14 的「仅部分照片」按兼容模式处理即可。
+         只在点开选图页时申请，拒绝后退回系统选择器，不影响发图。 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 26.11.18：更新包另存到系统 Download 在 Android 9 及以下也要这枚权限（10+ 走 MediaStore 不需要）。
+         申请点只多一个「更新页开始下载前」，拒绝也不影响下载安装，只是那份拷贝不落 Download。 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 14 起前台服务必须声明类型，播放保活走 mediaPlayback -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 反馈 #91「图片和视频前台下载时能加个暂时不休眠吗」：屏幕熄灭后 CPU 休眠，网络 read() 被挂起、
+         下载停在原地。所以只在真的有活跃下载时（DownloadService 的后台批量下载、DownloadActivity 的
+         前台图片/视频下载）持一把 PARTIAL_WAKE_LOCK 保 CPU，顺手持 Wi-Fi 锁避免熄屏后速度掉到接近 0；
+         全部下载结束 / 服务停止时立刻释放，空闲绝不持有（常驻会吞掉待机续航）。
+         这里只需要 WAKE_LOCK：Wi-Fi 锁（WifiManager.createWifiLock）也只依赖 WAKE_LOCK，
+         不需要下面审计 M12-c 移除掉的 ACCESS_WIFI_STATE。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 审计 M12-c 收敛：
+         · 移除 ACCESS_WIFI_STATE —— 原注释写「Geetest」，但极验 SDK 已删除，全库没有需要它的 Wi-Fi 状态查询
+           （反馈 #91 的下载 Wi-Fi 锁只需要 WAKE_LOCK，别把这枚权限加回来）；
+         · 移除 READ_PHONE_STATE —— 全库无 TelephonyManager/getNetworkOperator 引用，属安装即索要的敏感权限；
+         · SYSTEM_ALERT_WINDOW 只服务 Debug 版 UETool 悬浮窗，已下移到 src/debug/AndroidManifest.xml，
+           发布包不再声明该权限。 -->
+
+    <!-- 26.11.22 审计补漏：只从本清单「删掉」READ_PHONE_STATE 是不够的。
+         `:ijkplayer-java` 的清单只写了 minSdk、没有 targetSdkVersion，清单合并按 targetSdk<4 把
+         这枚权限以 IMPLIED 方式带回最终 APK（证据见 build/outputs/logs/manifest-merger-*-report.txt）。
+         显式 remove 掉，这是唯一能挡住「库在构建期把权限加回来」的写法。 -->
+    <uses-permission
+        android:name="android.permission.READ_PHONE_STATE"
+        tools:node="remove" />
+
+    <!--
+      Android 11（API 30）起包可见性默认收紧：不在清单里声明 queries，queryIntentActivities()
+      只看得见自己。本应用有两处「挑一个别的应用来打开网页」的判断（util/DeepLinkDispatcher 的
+      openExternally、私有功能里的同类逻辑），不声明就恒返回空 —— 表现为「没有找到能打开网页的应用」。
+      targetSdk 已经是 34，所以这段是必需的，不是可选优化。
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".BiliTerminal"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/icon"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.BiliClient"
+        tools:ignore="LockedOrientationActivity,RtlEnabled"
+        tools:replace="android:allowBackup"
+        tools:targetApi="m">
+        <service android:name=".service.DownloadService"
+            android:foregroundServiceType="dataSync"
+            android:enabled="true"/>
+        <service android:name=".service.PlaybackService"
+            android:foregroundServiceType="mediaPlayback"
+            android:enabled="true"/>
+        <service android:name=".service.AudioPlayerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"
+            android:enabled="true"/>
+        <!-- 后台播放保活用的无障碍服务（控制台反馈 #476）。
+             它不读屏幕、不点任何东西（canRetrieveWindowContent=false、事件回调为空实现），
+             只是借「本进程提供了无障碍服务」让 ROM 清后台时把它排得更靠后。
+
+             android:exported="true" 是无障碍框架的硬要求（系统要绑定这个组件），也是
+             release 包对外导出组件的第 4 个例外——理由与清单见 docs/agents/security.md。
+             它由 BIND_ACCESSIBILITY_SERVICE（签名级权限）保护，别的应用绑不上。 -->
+        <service
+            android:name=".service.PlaybackKeepAliveAccessibilityService"
+            android:exported="true"
+            android:label="@string/playback_keepalive_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/playback_keep_alive_accessibility" />
+        </service>
+
+        <!-- authority 必须用 ${applicationId} 占位符：代码里是 `packageName + ".FileProvider"`，
+             coexistence flavor 的包名带 .coexist 后缀，写死会让共存版的下载安装/分享直接崩。 -->
+        <provider android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.FileProvider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 缓存/下载的本地视频交给外部播放器（凉腕等）时的只读共享通道。
+             FileProvider 的根是编译期资源、只能覆盖「主卷」（androidx 只取
+             getExternalMediaDirs()[0] 等数组第一项）；用户把缓存路径改到外置 SD 卡后
+             路径形如 /storage/XXXX-XXXX/Android/media/<包名>/...，FileProvider 会抛
+             IllegalArgumentException: Failed to find configured root 把页面带崩。
+             这个 provider 在运行时按「所有存储卷」算根，细节见 util/LocalFileProvider.kt。 -->
+        <provider android:name=".util.LocalFileProvider"
+            android:authorities="${applicationId}.LocalFileProvider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <activity
+            android:name=".activity.vote.VoteInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_voteinfoactivity_007"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.DownloadListActivity"
+            android:exported="false"
+            android:label="@string/uitext_cachelistadapter_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.series.SeriesInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_seriesinfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.series.UserSeriesActivity"
+            android:exported="false"
+            android:label="@string/uitext_userseriesactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.EmoteActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_24"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.collection.CollectionInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_collectioninfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.live.LiveInfoActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_23"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.live.FollowLiveActivity"
+            android:exported="false"
+            android:label="@string/uitext_followliveactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.live.RecommendLiveActivity"
+            android:exported="false"
+            android:label="@string/uitext_recommendliveactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.FollowingBangumisActivity"
+            android:exported="false"
+            android:label="@string/uitext_followingbangumisactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SponsorActivity"
+            android:exported="false"
+            android:label="@string/pagename_sponsoractivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.UpdateHistoryActivity"
+            android:exported="false"
+            android:label="@string/pagename_updatehistoryactivity_001"
+            android:screenOrientation="locked" />
+        <!-- 26.10.04 批次 3（B8）：崩溃页跑独立进程 :error_activity。
+             主进程此时已经处于"崩溃 + 即将 killProcess"的状态，同进程再启 Activity 很容易
+             因为内存/状态被破坏而二次崩溃；独立进程只做最小初始化，能把堆栈稳定显示出来。 -->
+        <activity
+            android:name=".activity.CatchActivity"
+            android:exported="false"
+            android:process=":error_activity"
+            android:label="@string/label_activity_no_22"
+            android:screenOrientation="locked" />
+        <!-- 26.10.09：自建反馈通道。与 B 站账号体系无关，不需要登录，故 exported=false 即可
+             （只从关于页 / 设置页进入）。 -->
+        <activity
+            android:name=".activity.FeedbackActivity"
+            android:exported="false"
+            android:label="@string/pagename_feedback"
+            android:screenOrientation="locked" />
+        <!-- 26.10.16：「我的反馈」列表 + 详情（详情页可追加说明，走自建服务器的反馈对话接口）。
+             入口只在设置「反馈与统计」分组，不需要被外部拉起，故 exported=false。
+             详情页整条数据由列表页以 Parcelable extra 传入。 -->
+        <activity
+            android:name=".activity.feedback.FeedbackListActivity"
+            android:exported="false"
+            android:label="@string/feedback_mine_entry_title"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.feedback.FeedbackDetailActivity"
+            android:exported="false"
+            android:label="@string/uitext_feedbackdetailactivity_002"
+            android:screenOrientation="locked" />
+        <!-- 26.12.05：反馈统计页。入口是「我的反馈」列表底部的「统计」条，不出现在设置里，
+             也不需要被外部拉起，故 exported=false。 -->
+        <activity
+            android:name=".activity.feedback.FeedbackStatsActivity"
+            android:exported="false"
+            android:label="@string/pagename_feedback_stats"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".tutorial.TutorialPagerActivity"
+            android:exported="false"
+            android:label="@string/pagename_tutorial"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.NoSwipe.AppCompat" />
+        <activity
+            android:name=".activity.GetIntentActivity"
+            android:exported="true"
+            android:label="@string/label_activity_no_21"
+            android:screenOrientation="locked">
+            <!-- 审计 P2-7：http/https 只接收 B 站域。
+                 之前只声明 scheme、不写 host，等于把本应用注册成任意网页的打开方式：
+                 用户点任何链接都可能弹本应用，且外部可用任意 URL 拉起本页。
+                 bilibili:// 是自定义 scheme，仍单独放行（页面内再做 host 校验）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="bilibili" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <!-- 通配符只匹配子域，裸域要单独写 -->
+                <data
+                    android:host="bilibili.com"
+                    android:scheme="http" />
+                <data
+                    android:host="*.bilibili.com"
+                    android:scheme="http" />
+                <data
+                    android:host="bilibili.com"
+                    android:scheme="https" />
+                <data
+                    android:host="*.bilibili.com"
+                    android:scheme="https" />
+                <!-- 短链域：与 DeepLinkPolicy.SHORT_LINK_HOSTS 逐条对应（都是精确主机名，没有子域）。
+                     原先只有 b23.tv，官方客户端接的另外 4 个域（bili22/23/33/2233.cn）分享出来的
+                     链接在终端里点开只会落到浏览器。白名单与这里必须同改，否则放行了也路由不出来。 -->
+                <data
+                    android:host="b23.tv"
+                    android:scheme="http" />
+                <data
+                    android:host="bili22.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili23.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili33.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="bili2233.cn"
+                    android:scheme="http" />
+                <data
+                    android:host="b23.tv"
+                    android:scheme="https" />
+                <data
+                    android:host="bili22.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili23.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili33.cn"
+                    android:scheme="https" />
+                <data
+                    android:host="bili2233.cn"
+                    android:scheme="https" />
+            </intent-filter>
+        </activity>
+        <!-- 短链跳转页（26.12.12）：粘贴短链 / 站内链接后自己跟随 3xx 再跳。
+             入口只有主菜单那一项，不需要被外部拉起，故 exported=false。 -->
+        <activity
+            android:name=".activity.ShortLinkActivity"
+            android:exported="false"
+            android:label="@string/menu_short_link"
+            android:screenOrientation="locked" />
+        <!-- 外部视频入口：全应用第二个有意导出的 Activity。
+             导出理由：要在文件管理器 / 相册 / 分享菜单里作为「打开方式」被第三方拉起，
+             exported=false 就收不到 ACTION_VIEW / ACTION_SEND。
+             安全边界：只接本地文件（content / file 且类型为 video/*），不接 http(s)——
+             否则任何网页链接都能把本应用拉起来。页面自己不解码，交给内置播放器，
+             且只读取调用方主动授权的那个 Uri（见 ExternalVideoActivity 注释）。 -->
+        <activity
+            android:name=".activity.player.ExternalVideoActivity"
+            android:exported="true"
+            android:label="@string/pagename_external_video"
+            android:screenOrientation="locked">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+
+                <data android:mimeType="video/*" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".activity.settings.AnnouncementsActivity"
+            android:exported="false"
+            android:label="@string/pagename_announcementsactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.ListChooseActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_07"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.player.PlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="@string/text_activitysettingplayerchoose_06"
+            android:theme="@style/Theme.NoSwipe" />
+        <activity
+            android:name=".activity.player.AudioPlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="@string/pagename_audio_player"
+            android:launchMode="singleTop"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.article.OpusInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_opusinfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.note.NoteActivity"
+            android:exported="false"
+            android:label="@string/uitext_noteactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.note.NoteDetailActivity"
+            android:exported="false"
+            android:label="@string/uitext_noteactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingPrefActivity"
+            android:exported="false"
+            android:label="@string/pagename_settingprefactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.KeyBindingActivity"
+            android:exported="false"
+            android:label="@string/pagename_key_binding"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingRepliesActivity"
+            android:exported="false"
+            android:label="@string/pagename_settingrepliesactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingInfoActivity"
+            android:exported="false"
+            android:label="@string/pagename_settinginfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingMenuActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_menu"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingMySpaceActivity"
+            android:exported="false"
+            android:label="@string/pagename_settingmyspaceactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingSearchActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_search"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SearchSortActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_search_sort"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.LocalPageChooseActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_20"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.LocalListActivity"
+            android:exported="false"
+            android:label="@string/uitext_locallistactivity_018"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.LocalFolderActivity"
+            android:exported="false"
+            android:label="@string/pagename_localfolder"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.LocalFolderListActivity"
+            android:exported="false"
+            android:label="@string/pagename_localfolderlist"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.local.DeviceVideoListActivity"
+            android:exported="false"
+            android:label="@string/device_video_title"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.DownloadActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_19"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.dynamic.DynamicInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_dynamicinfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.dynamic.DynamicActivity"
+            android:exported="false"
+            android:label="@string/uitext_dynamicactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.follow.FollowActivity"
+            android:exported="false"
+            android:label="@string/pagename_follow"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.dynamic.DynamicTopicActivity"
+            android:exported="false"
+            android:label="@string/uitext_dynamictopicactivity_002"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingTerminalPlayerActivity"
+            android:exported="false"
+            android:label="@string/pagename_settingterminalplayeractivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingSkipActivity"
+            android:exported="false"
+            android:label="@string/player_skip_page_name"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.UIPreviewActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_18"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.setup.SetupUIActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_17"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.setup.IntroductionActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_16"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.SpecialLoginActivity"
+            android:exported="false"
+            android:label="@string/pagename_login_special"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.BrowserLoginActivity"
+            android:exported="false"
+            android:label="@string/browser_login_page_name"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.ExportAllAccountsActivity"
+            android:exported="false"
+            android:label="@string/pagename_export_all_accounts"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.FollowUsersActivity"
+            android:exported="false"
+            android:label="@string/uitext_myspacemenu_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.message.MessageActivity"
+            android:exported="false"
+            android:label="@string/pagename_message"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.message.MessageSettingsActivity"
+            android:exported="false"
+            android:label="@string/uitext_messagesettingsactivity_005"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.message.NoticeActivity"
+            android:exported="false"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.ShowTextActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_15"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.CopyTextActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_14"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.info.AddFavoriteActivity"
+            android:exported="false"
+            android:label="@string/uitext_addfavoriteactivity_003"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingPlayerChooseActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_player_choose"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingPlayerUiActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_player_ui"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.JumpToPlayerActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_13"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.reply.WriteReplyActivity"
+            android:exported="false"
+            android:label="@string/pagename_write_reply"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.dynamic.send.SendDynamicActivity"
+            android:exported="false"
+            android:label="@string/pagename_send_dynamic"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.QualityChooserActivity"
+            android:exported="false"
+            android:label="@string/text_activityliveinfo_10"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.BangumiCacheActivity"
+            android:exported="false"
+            android:label="@string/uitext_bangumicache_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.MultiPageCacheActivity"
+            android:exported="false"
+            android:label="@string/uitext_multipagecache_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingQualityActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_12"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.HistoryActivity"
+            android:exported="false"
+            android:label="@string/uitext_historyactivity_002"
+            android:screenOrientation="locked" />
+        <!-- 26.12.06：观看报告页。入口是「我的 → 观看报告」，数据全在本机算，不需要被外部拉起 -->
+        <activity
+            android:name=".activity.user.WatchReportActivity"
+            android:exported="false"
+            android:label="@string/pagename_watch_report"
+            android:screenOrientation="locked" />
+        <!-- 26.12.06：观看时段页（观看报告的分桶图表页），从时长页进入 -->
+        <activity
+            android:name=".activity.user.WatchTimeActivity"
+            android:exported="false"
+            android:label="@string/pagename_watch_time"
+            android:screenOrientation="locked" />
+        <!-- 26.12.12：黑名单（我的 → 黑名单）：列自己拉黑的人，逐条解除 -->
+        <activity
+            android:name=".activity.user.BlackListActivity"
+            android:exported="false"
+            android:label="@string/pagename_black_list"
+            android:screenOrientation="locked" />
+        <!-- 26.12.12：社区小黑屋（封禁公示）：主菜单入口，列违规用户公示；点一行进详情看裁决正文 -->
+        <activity
+            android:name=".activity.user.BlackroomActivity"
+            android:exported="false"
+            android:label="@string/pagename_blackroom"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.BlackroomDetailActivity"
+            android:exported="false"
+            android:label="@string/pagename_blackroom_detail"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.LoginRecordActivity"
+            android:exported="false"
+            android:label="@string/uitext_loginrecordactivity_002"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.CoinLogActivity"
+            android:exported="false"
+            android:label="@string/uitext_coinlogactivity_003"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.ExpLogActivity"
+            android:exported="false"
+            android:label="@string/uitext_explogactivity_002"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.WatchLaterActivity"
+            android:exported="false"
+            android:label="@string/uitext_watchlateractivity_003"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.favorite.FavoriteVideoListActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_11"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.favorite.FavoriteFolderListActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_10"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.favorite.FavoriteFolderEditActivity"
+            android:exported="false"
+            android:label="@string/text_activityfavoritefolderedit_06"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.favorite.FavoriteFolderCreateActivity"
+            android:exported="false"
+            android:label="@string/uitext_favoritefoldercreateactivity_003"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.info.UserInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_userinfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.ImageViewerActivity"
+            android:exported="false"
+            android:label="@string/pagename_image_viewer"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.NoSwipe" />
+        <!-- 内置选图页（反馈 #53），只被应用内的发图入口拉起，不导出 -->
+        <activity
+            android:name=".activity.ImagePickerActivity"
+            android:exported="false"
+            android:label="@string/pagename_image_picker"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.DialogActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_09"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.NoSwipe.AppCompat" />
+        <activity
+            android:name=".activity.InteractionDebugActivity"
+            android:exported="false"
+            android:label="@string/settingtext_settingsindex_041"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.reply.ReplyInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_replyinfoactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.MultiPageActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_05"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.MySpaceActivity"
+            android:exported="false"
+            android:label="@string/pagename_myspace"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.MySpaceMoreActivity"
+            android:exported="false"
+            android:label="@string/uitext_myspaceactivity_005"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.MedalWallActivity"
+            android:exported="false"
+            android:label="@string/uitext_medalwallactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.VipActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_04"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.AboutActivity"
+            android:exported="false"
+            android:label="@string/pagename_about"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.OpenSourceActivity"
+            android:exported="false"
+            android:label="@string/pagename_opensource"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingMainActivity"
+            android:exported="false"
+            android:label="@string/pagename_setting_main"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.SettingGroupActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_03"
+            android:screenOrientation="locked" />
+        <!-- 存储空间页（批次 1）：只被设置页内部启动，不导出、锁竖屏（与其它设置页一致）。
+             label 用本页专属字符串（storage_port_strings.xml），不要借用 SettingGroupActivity 的。 -->
+        <activity
+            android:name=".activity.settings.StorageActivity"
+            android:exported="false"
+            android:label="@string/storage_page_title"
+            android:screenOrientation="locked" />
+        <!-- 已选背景图管理页（26.12.14）：只被「背景与字体 → 管理已选背景图」拉起，不导出。 -->
+        <activity
+            android:name=".activity.settings.BackgroundImagesActivity"
+            android:exported="false"
+            android:label="@string/pagename_background_images"
+            android:screenOrientation="locked" />
+        <!-- 文件管理器：设置页「存储路径」入口与字体选择共用一页，只被应用内部启动。
+             不导出、锁竖屏（与其它设置页一致）；标签用本页专属字符串。 -->
+        <activity
+            android:name=".activity.file.FileBrowserActivity"
+            android:exported="false"
+            android:label="@string/file_browser_title"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.TutorialManagerActivity"
+            android:exported="false"
+            android:label="@string/pagename_tutorial_manager"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.TodoListActivity"
+            android:exported="false"
+            android:label="@string/settingtext_settinggroupactivity_086"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.UpdateActivity"
+            android:exported="false"
+            android:label="@string/pagename_update_check"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.EditSignActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_02"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.EditProfileActivity"
+            android:exported="false"
+            android:label="@string/uitext_myspacemenu_002"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.EditUserInfoActivity"
+            android:exported="false"
+            android:label="@string/text_activityedituserinfo_07"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.CreativeCenterActivity"
+            android:exported="false"
+            android:label="@string/pagename_creative_center"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.search.SearchActivity"
+            android:exported="false"
+            android:label="@string/pagename_search"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.HotSearchActivity"
+            android:exported="false"
+            android:label="@string/uitext_hotsearchactivity_003"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.info.VideoInfoActivity"
+            android:exported="false"
+            android:label="@string/uitext_videoinfoactivity_002"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.MenuActivity"
+            android:exported="false"
+            android:label="@string/pagename_menu"
+            android:launchMode="singleTask"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.BangumiActivity"
+            android:exported="false"
+            android:label="@string/pagename_bangumi"
+            android:screenOrientation="locked" />
+        <!-- 电影分区（反馈 #291）：与番剧页同一实现，只是内容类型不同 -->
+        <activity
+            android:name=".activity.video.MovieActivity"
+            android:exported="false"
+            android:label="@string/pagename_movie"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.PreciousActivity"
+            android:exported="false"
+            android:label="@string/uitext_preciousactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.PopularActivity"
+            android:exported="false"
+            android:label="@string/uitext_popularactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.RankingActivity"
+            android:exported="false"
+            android:label="@string/uitext_rankingactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.ShortVideoPlayerActivity"
+            android:exported="false"
+            android:label="@string/uitext_menuactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.RecommendActivity"
+            android:exported="false"
+            android:label="@string/settingtext_settinggroupactivity_061"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.video.TimelineActivity"
+            android:exported="false"
+            android:label="@string/uitext_timelineactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.QRLoginHelpActivity"
+            android:exported="false"
+            android:label="@string/pagename_qrloginhelpactivity_001"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.LoginActivity"
+            android:exported="false"
+            android:label="@string/btn_login_confirm"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.AccountSwitchActivity"
+            android:exported="false"
+            android:label="@string/pagename_account_switch"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.AccountAuditActivity"
+            android:exported="false"
+            android:label="@string/pagename_account_audit"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.settings.login.CaptchaWebViewActivity"
+            android:exported="false"
+            android:label="@string/label_activity_no_01"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.message.PrivateMsgActivity"
+            android:exported="false"
+            android:label="@string/pagename_private_message"
+            android:screenOrientation="locked" />
+        <!-- 选好友页（反馈 #133）：只能由详情页的「发给好友」拉起，不导出 -->
+        <activity
+            android:name=".activity.message.ChooseFriendActivity"
+            android:exported="false"
+            android:label="@string/pagename_choose_friend"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".activity.user.favorite.FavouriteOpusListActivity"
+            android:exported="false"
+            android:label="@string/uitext_favoritefolderadapter_002"
+            android:screenOrientation="locked" />
+        <!--
+          伪装页（issue #22）。两个都 exported="false"：只能由本应用双击顶栏拉起，
+          绝不允许外部应用直接启动——否则伪装页本身就是一条「暴露这是 B 站客户端」的入口。
+          label 用与伪装内容一致的中文，避免最近任务里露出应用名。
+        -->
+        <activity
+            android:name=".activity.disguise.CalculatorDisguiseActivity"
+            android:exported="false"
+            android:label="@string/text_disguise_calc_label"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.BiliClient.Disguise" />
+        <!--
+          「蓝牙已断开」伪装（半透明浮层）：**刻意不声明 android:screenOrientation**。
+
+          崩溃 #370（sdk=26 / Android 8.0.0 / HUAWEI LEO-DLXXU，26.11.17 系列包，main 线程）：
+          启动即崩 `IllegalStateException: Only fullscreen opaque activities can request orientation`。
+          堆栈里的抛出点是 framework 的 `Activity.onCreate(Activity.java:986)`（下面
+          `super.onCreate(savedInstanceState)` 那一行）——系统在 super.onCreate 里就按清单声明的方向
+          施加一次方向，一发现窗口不是「全屏不透明」直接抛。
+
+          触发要两条同时成立：
+          1. 这里写了固定方向（原来就是 android:screenOrientation="locked"）；
+          2. 该 activity 的主题是 Theme.BiliClient.Disguise.Dialog，里面有 windowIsTranslucent=true
+             （res/values/themes.xml），窗口因此被判定为半透明。
+          而且只在 targetSdkVersion ≥ 26 的老系统上拦（本工程 targetSdk=34，见 app/build.gradle:75）；
+          8.1 之后这条校验被放宽，本仓库控制台至今只有这 1 条（total=1）——所以开发机、模拟器
+          永远不会暴露它，它才一直躺在清单里。
+
+          为什么选「去掉方向」而不是「把主题改成不透明」：半透明是这一款伪装的**全部意义**
+          （底下的页面要透出来，再压一层暗色遮罩，才像「系统提示框盖在当前画面上」，见
+          themes.xml 与 activity_disguise_bluetooth.xml 里的注释）；改成不透明等于只让老机型
+          换一副长相，伪装效果正好在最需要它的老设备上失效。而方向对这一页没有任何用处：
+          它是居中的一张卡片浮层，圆屏留白也按屏幕短边算（DisguiseRoundPadding），
+          转屏顶多让它跟着转，不会裁切。
+
+          **别再把 android:screenOrientation="locked" 加回来。** 仓库另一条规矩
+          「私有 Activity 必须 android:screenOrientation="locked"」只约束 private/ 仓库里那些被
+          反射调用的页面（AGENTS.md「私有仓库的规矩」）；本页是公开代码、直接继承 AppCompatActivity，
+          不受那条约束。这里的缺失是有意的，不是漏写。
+          exported="false" 仍然是红线，保持不变。
+        -->
+        <activity
+            android:name=".activity.disguise.BluetoothDisguiseActivity"
+            android:exported="false"
+            android:label="@string/text_disguise_bt_title"
+            android:theme="@style/Theme.BiliClient.Disguise.Dialog" />
+        <activity
+            android:name=".activity.SplashActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:screenOrientation="locked"
+            android:theme="@style/Theme.BiliClient.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="com.xtc.unbind.clearUserData.white_list"
+            android:value="true" />
+    </application>
+
+</manifest>

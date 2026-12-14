@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- =========================================================== -->
+    <!-- 视觉设计 token（基准 = 手表/紧凑）                            -->
+    <!--                                                             -->
+    <!-- 本项目主要跑在手表上（有表冠滚轮输入与圆屏适配），所以基础值   -->
+    <!-- 一律按紧凑屏幕给；手机等宽屏在 values-w300dp/dimens.xml 里覆盖。 -->
+    <!-- =========================================================== -->
+
+    <!-- 间距：4dp 基准栅格 -->
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+
+    <!-- 圆角：**真源**在这里。dimen 本身无法运行时切换，实际生效的是
+         styles.xml 里的 ?attr/appCornerRadius（由 ui/appearance/CornerStyle 驱动）。
+         曾经的 radius_card / radius_small / radius_chip 三个 token 全工程 0 引用，已删除。 -->
+
+    <!-- 字号：手表上比手机档位整体小一档 -->
+    <dimen name="text_topbar">14sp</dimen>
+    <dimen name="text_title">15sp</dimen>
+    <dimen name="text_subtitle">13sp</dimen>
+    <dimen name="text_body">12sp</dimen>
+    <dimen name="text_caption">11sp</dimen>
+
+    <!-- 触控：Material 最小可点尺寸（图标可点区域靠 minWidth/minHeight 撑开，
+         视觉尺寸不变，不影响紧凑观感） -->
+    <dimen name="touch_min">48dp</dimen>
+
+    <!-- M3 开关（MaterialSwitch）的轨道与圆点尺寸不在这里定义：26.12.07 与 26.12.09
+         两条线各自修过同一处反馈 #455，合并后会把同一批 dimen 写两遍（构建报
+         Duplicate resources）。现统一收口到 values/dimens_mtrl_switch.xml（手表 40×24），
+         手机/平板仍在 values-w300dp/dimens.xml 写回 Material 原值。 -->
+
+    <!-- 分段条 / 页签的行高。比 touch_min 矮 8dp：整条横条本身是一个可拖动控件
+         （SegmentedBarStyle.installDrag），不需要每格各自 48dp 才点得准。 -->
+    <dimen name="segmented_bar_min">40dp</dimen>
+
+    <!-- 列表操作条（缓存页「多选/排序/搜索」与多选态「全选/操作/退出」、下载列表管理条、
+         关注分组条等）。基础档按**比手表基准更窄的屏**给：用户真机的窗口只有
+         360×361px @320dpi，即约 180×180dp，48dp 的按钮行会吃掉屏高近 27%、把列表压成
+         一条缝（26.11.23 反馈）。values-w200dp 里恢复 48dp/13sp，
+         所以 200dp 以上的手表与手机观感完全不变。
+         阈值取 200dp：项目既有 values-w300dp 管手机，手表基准按 300×300 设计。 -->
+    <dimen name="action_bar_min_height">34dp</dimen>
+    <dimen name="action_bar_text">11sp</dimen>
+    <dimen name="action_bar_padding_v">2dp</dimen>
+    <dimen name="action_bar_item_padding_h">6dp</dimen>
+
+    <!-- 卡片 -->
+    <dimen name="card_padding">8dp</dimen>
+    <dimen name="card_padding_horizontal">12dp</dimen>
+
+    <!-- 顶栏：比手机窄屏顶栏矮一截 -->
+    <dimen name="topbar_height">30dp</dimen>
+
+    <!-- 表单行高（改前 36 处用 sp 当高度，会随系统字体缩放被压扁） -->
+    <dimen name="row_height">35dp</dimen>
+    <dimen name="row_height_tall">40dp</dimen>
+    <dimen name="row_height_short">30dp</dimen>
+
+    <!-- 图标 -->
+    <dimen name="icon_sm">16dp</dimen>
+    <dimen name="icon_md">20dp</dimen>
+    <dimen name="icon_lg">24dp</dimen>
+    <dimen name="icon_xl">32dp</dimen>
+
+    <!-- 分割线 -->
+    <dimen name="divider_thin">1dp</dimen>
+
+    <!-- =========================================================== -->
+    <!-- 以下为改造前既有 token：保持原值（手表观感就是基于它们调的）     -->
+    <!-- =========================================================== -->
+    <dimen name="activity_padding_horizontal">6dp</dimen>
+    <dimen name="list_margin_vertical">2dp</dimen>
+    <dimen name="linearlayout_divider">4dp</dimen>
+    <dimen name="grid_spacing">6dp</dimen>
+    <dimen name="card_round">6dp</dimen>
+    <!-- 第二档「圆角」：比「方角」大一倍。与 card_round 一样**全平台统一**，
+         不在 values-w300dp 放大——理由见那个文件里的注释。 -->
+    <dimen name="card_round_large">12dp</dimen>
+    <dimen name="card_stroke">0dp</dimen>
+    <dimen name="round_small">4dp</dimen>
+    <!-- 播放器横划调进度浮层的中排进度条宽度：代码按百分比改填充条的宽度，
+         所以宽度必须是个定值（写成 wrap_content 会等父容器布局完，手指一滑就是空条）。
+         148dp 的卡片最小宽度扣掉左右 16dp 内边距，正好比它宽一圈。 -->
+    <dimen name="swipe_seek_bar_width">120dp</dimen>
+
+    <!-- =========================================================== -->
+    <!-- 弹窗 token（全部弹窗共用，走 themes.xml 的 alertDialogTheme）   -->
+    <!-- =========================================================== -->
+    <!-- 圆角：**不要**在弹窗样式里写 ?attr/ 间接层，该间接层在真机上解析失败过
+         （见 docs/architecture-map.md §8.7.1）；直接沿用卡片的 card_round。 -->
+    <dimen name="dialog_item_padding_h">15dp</dimen>
+    <dimen name="dialog_item_padding_v">11dp</dimen>
+    <!-- 条目最小高度：手表上的触控下限（Material 建议 48dp，此处取紧凑档） -->
+    <dimen name="dialog_item_min_height">44dp</dimen>
+    <!-- 标题区内边距：上 / 左右 / 下 -->
+    <dimen name="dialog_title_padding_top">13dp</dimen>
+    <dimen name="dialog_title_padding_h">15dp</dimen>
+    <dimen name="dialog_title_padding_bottom">9dp</dimen>
+
+    <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #520：左边回到上一批 + 右边刷新，一行）。
+         基础档按**最窄的屏**给：240×240@320dpi 只有 120dp 宽，扣掉卡片左右外边距 6dp×2
+         与行内左右内距 4dp×2，内容只剩 100dp——「回到上一批」5 个字 @11sp 约 55dp，
+         刷新按钮只能给到 34dp（34×34，图标靠 8dp 内距收成 18dp），所以这一档把左侧
+         历史图标收成 0dp（它只是装饰，没有无障碍语义）。
+         140dp / 160dp 两档见 values-w140dp、values-w160dp。 -->
+    <dimen name="restore_row_padding_h">4dp</dimen>
+    <dimen name="restore_row_padding_v">2dp</dimen>
+    <dimen name="restore_icon_size">0dp</dimen>
+    <dimen name="restore_icon_margin_start">0dp</dimen>
+    <dimen name="restore_refresh_width">34dp</dimen>
+    <dimen name="restore_refresh_height">34dp</dimen>
+    <dimen name="restore_refresh_margin_start">4dp</dimen>
+    <dimen name="restore_refresh_padding">8dp</dimen>
+</resources>

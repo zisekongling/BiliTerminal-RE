@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  外观域新增文案（背景图）。前缀 appearance_，避免与 strings.xml、UiText 的中文映射冲突。
+  迁移说明：这些键最终应并入 strings.xml 的对应章节；现在单开一个文件是为了不与并行改动抢 strings.xml。
+-->
+<resources>
+    <string name="appearance_background_pick">选择背景图</string>
+    <string name="appearance_background_current_off">当前：未设置（纯色 / 弥散光晕）</string>
+    <string name="appearance_background_clear">清除背景图</string>
+    <string name="appearance_background_cleared">已清除背景图</string>
+    <string name="appearance_background_none">当前没有背景图</string>
+    <string name="appearance_background_no_picker">无法打开选图页</string>
+    <string name="appearance_background_failed">设置失败：%1$s</string>
+    <!-- 多张背景图（26.12.14）：一次多选、冷启动换一张、最多 10 张 -->
+    <string name="appearance_background_current_on_single">当前：1 张</string>
+    <string name="appearance_background_current_on_multi">当前：%1$d 张，每次启动换一张</string>
+    <string name="appearance_background_manage">管理已选背景图</string>
+    <string name="appearance_background_manage_desc">看已选的图、删单张或清空</string>
+    <string name="appearance_background_add">添加图片</string>
+    <string name="appearance_background_added">已加入 %1$d 张背景图</string>
+    <string name="appearance_background_added_partial">已加入 %1$d 张，另有失败：%2$s</string>
+    <string name="appearance_background_removed">已删除这张背景图</string>
+    <string name="appearance_background_remove_confirm">删除这张背景图？</string>
+    <string name="appearance_background_empty">还没选背景图，点下面的「添加图片」</string>
+    <string name="pagename_background_images">已选背景图</string>
+    <!-- 背景图档位：适配方式与遮罩强度 -->
+    <string name="appearance_background_fit_title">适配方式</string>
+    <string name="appearance_background_fit_cover">填满（裁切边缘）</string>
+    <string name="appearance_background_fit_contain">适应（显示全图，留底色）</string>
+    <string name="appearance_background_scrim_title">遮罩强度</string>
+    <string name="appearance_background_scrim_desc">遮罩越强背景越暗、文字越清楚；只影响背景图</string>
+    <string name="appearance_background_scrim_0">不遮罩</string>
+    <string name="appearance_background_scrim_25">25%</string>
+    <string name="appearance_background_scrim_50">50%（默认）</string>
+    <string name="appearance_background_scrim_75">75%</string>
+    <!-- 播放器设置页的「分辨率」摘要：配了 Wi-Fi / 移动数据分档时，标注这是按当前网络取的档 -->
+    <string name="appearance_net_quality_effective">当前网络：%1$s</string>
+    <!-- 全局转场动画开关（O7）：手表小屏上转场那一下什么都做不了，给一个总开关 -->
+    <string name="appearance_page_motion_title">转场动画</string>
+    <string name="appearance_page_motion_name">关闭页面转场动画</string>
+    <string name="appearance_page_motion_desc">页面切换时不再播放淡入/滑动动画，手表上切换更快</string>
+</resources>

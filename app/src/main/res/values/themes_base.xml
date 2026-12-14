@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 7 套主题的公共父类：深浅色分别继承对应的 Material 3 基底。
+     亮色模式下由 values-notnight/themes_base.xml 换成 Material 3 亮色基底，
+     于是 textColorPrimary / colorOnSurface 等未在主题里显式设置的属性也跟着变深。
+
+     播放器皮肤属性的默认值（Material 3 那套）也写在这里，见 values/attrs_ui_style.xml 的说明；
+     「界面风格 = 经典」时由 values/themes_ui_style.xml 的覆盖层换成 PR #48 之前的取值。 -->
+<resources>
+    <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="playerVideoBackground">@color/player_m3_video_background</item>
+        <item name="playerOnSurface">@color/player_m3_on_surface</item>
+        <item name="playerOnSurfaceWeak">@color/player_m3_on_surface_weak</item>
+        <item name="playerOnSurfaceVariant">@color/player_m3_on_surface_variant</item>
+        <item name="playerShadow">@color/player_m3_shadow</item>
+        <item name="playerScrim">@color/player_m3_scrim</item>
+        <item name="playerScrimStrong">@color/player_m3_scrim_strong</item>
+        <item name="playerHintSurface">@drawable/player_m3_hint_surface</item>
+        <item name="playerControlSurface">@drawable/player_m3_control_surface</item>
+        <item name="playerPanelBackground">@drawable/player_m3_panel_background</item>
+        <item name="playerActionBackground">@drawable/player_m3_action_background</item>
+        <item name="playerCenterButton">@drawable/short_video_center_button_bg</item>
+        <item name="playerAvatarRing">@drawable/short_video_avatar_ring</item>
+        <item name="playerSurfaceContainer">@color/player_m3_surface_container</item>
+        <item name="playerSurfaceContainerHigh">@color/player_m3_surface_container_high</item>
+        <item name="playerOutlineVariant">@color/player_m3_outline_variant</item>
+
+        <!-- 文本字族与字距的默认值。字族沿用 Material 3 的 sans-serif-medium，
+             但**字距一律 0**：Material 3 的类型档位自带正字距（TitleMedium 0.009375、
+             BodySmall 0.0333、LabelSmall 0.0455 em …），在手表这种极窄卡片里会把原本
+             两行的标题顶成三行，进而溢出封面、压住相邻控件——26.12.07 控制台反馈
+             「动态的字会重叠或显示不全」就是它。经典风格本来也是 0（见 themes_ui_style.xml）。 -->
+        <item name="reBiliTypefaceMedium">sans-serif-medium</item>
+        <item name="reBiliLetterSpacingTitleMedium">0</item>
+        <item name="reBiliLetterSpacingTitleSmall">0</item>
+        <item name="reBiliLetterSpacingBodyMedium">0</item>
+        <item name="reBiliLetterSpacingBodySmall">0</item>
+        <item name="reBiliLetterSpacingLabelMedium">0</item>
+        <item name="reBiliLetterSpacingLabelSmall">0</item>
+        <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_caption</item>
+        <item name="reBiliTextSizeBody">@dimen/text_body</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_subtitle</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/text_body</item>
+        <item name="reBiliCardMetaAlpha">1.0</item>
+    </style>
+</resources>

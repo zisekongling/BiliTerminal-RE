@@ -1,0 +1,132 @@
+*.iml
+.gradle
+/.idea/*
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.androidide
+
+# 构建产物（所有模块）
+**/build/
+
+# IDE / 工具目录
+.kotlin/
+.trae/
+.idea/
+
+# 签名密钥与凭据
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# JVM 崩溃日志
+hs_err_pid*.log
+replay_pid*.log
+
+# 本机构建日志（gradlew 重定向产物，不许进库；先例：PR #20 误提交 16 个 build-*.log）
+/build_*.txt
+build-*.log
+/release.log
+/test_log.txt
+
+# 临时克隆参考仓库
+/BiliTerminal_clone/
+
+  
+# ��ʱ����嵥�뱸��  
+review_filelist.txt  
+gradle.properties.bak 
+
+# local update config (deployed separately, not tracked)
+config.json
+
+# 本机 MCP 服务器配置：headers 里带控制台 API 的 Authorization 令牌，绝不能提交
+.mcp.json
+
+# 代理/编辑器脚手架目录（.dsh/）
+# 内容是真机排障产物：uiautomator 层级转储、设备截图、勘察输出 CSV、
+# 上游项目 tarball、一次性脚本、日志。**不是项目代码**，不入库。
+# 例外：本仓库自己的工作流技能（.dsh/skills/rebili-*，发版与反馈排查）属于团队知识，正常入库；
+# 第三方技能集（matt pocock 那套等）仍不入库。先忽略 .dsh 下一层再逐级放行，
+# 这样新增 rebili-* 技能不需要 git add -f。
+.dsh/*
+!.dsh/skills/
+.dsh/skills/*
+!.dsh/skills/rebili-*/
+# Python 脚本产物（.github/scripts/ 下会跑 py_compile）
+__pycache__/
+*.pyc
+
+# 项目官网页面（官网已独立为仓库，位于 DEVELOP 同级目录的 bili-terminal-site，
+# 不再随客户端仓库分发。png/ 因 readme 界面预览仍在引用，故不在此忽略）
+/index.html
+/legacy.html
+
+# 本地产物目录（从未跟踪过，且**不应**入库）
+# outputs/ 放的是发版 APK 与真机截图，实测 137MB —— 一旦进去就永久膨胀，且大文件删掉也
+#   只是「新提交里没有」，旧提交仍然背着它。
+# .workbuddy-ai/ 是 AI 工作目录（记忆、临时产物），与项目代码无关。
+# 这两条是**护栏**：靠「记得用显式路径 git add」防不住，一次 `git add -A` 就进去了。
+/outputs/
+/.workbuddy-ai/
+
+# 控制台 / 自建后端（26.10.14 起移出版本库）
+# 这套东西（FastAPI 后端 + console.html + selftest + nginx 配置 + systemd 单元）
+# 直接部署到服务器 /opt/rebiliterminal-api/，**改完即生效**：改前端只需覆盖文件
+# （后端按 mtime 缓存吐出），改后端重启一下服务即可。
+# 它有自己的发布节奏，跟 APK 发版没有关系 —— 混进发版提交只会让「这次发了什么」失真。
+server/
+# 控制台的设计文档同理（描述的正是 server/ 那套东西）
+docs/superpowers/specs/2026-10-14-console-v2-design.md
+
+# 界面设计稿（26.11.18 起统一放仓库根 design/，**不入库**）
+# 收的是「动手做界面之前先画出来的那类稿子」：可交互 HTML 预览、原型、截图，以及配套的
+# 文字 spec 草稿 —— 例如短视频播放器交互、播放器界面重设计那种一整套（HTML 稿 + 说明）。
+# 这类稿子迭代快、常有 v1/v2/v3 并存、单份 HTML 就几百 KB，进仓库只会让发版 diff 失真：
+# 先例是 26.11.18 的播放器重设计稿，入库（0e385912）后又要整体撤掉（0b74ce8c）。
+# 定稿后的取舍、验收口径与踩到的坑要回迁 docs/ 的活文档（architecture-map.md /
+# FEATURES.md / review/fix-progress.md / agents/*），过程稿本身留本机即可。
+# 新克隆 / CI 里没有 design/ 属预期，别当成缺文件；也别在 docs/ 下另建一个同名目录。
+/design/
+
+防止IDE配置误入版本库的配置目录
+.vscode/
+.idea/
+
+# 本地逆向分析工作区：biliapp/ 放 B 站官方 APK（tv.danmaku.bili 9.15.0/9.16.1）与其反编译产物。
+# 约 216 MB 的 iBiliPlayer-bili.apk + apktool/jadx 输出（jadx 全量反编译 539 MB / 12.6 万文件），
+# 以及四份笔记（逆向概览 / 收藏与分享 / 短视频推荐机制 / 评论区接口对照）和抽取出的接口表
+# （rest_api.tsv 1738 方法、grpc_api.tsv 743 方法、接口总表.md 5352 行）。
+# 结论已按「一份知识一个落点」摘进 docs/bilibili-api-notes.md 与 docs/FEATURES.md §8.5，
+# 本目录只作可复现的证据来源，**不入库**（体积过大且属第三方 APK）。
+/biliapp/
+
+# Java 语言服务器（vscode-java / JDT）会在模块根下建 bin/ 放 .class，
+# 那是 IDE 的编译产物，不是源码，也不该进版本库。
+# 只匹配模块根下的 bin/（`/**/bin/` 会误伤其它路径）。
+bin/
+
+# 宣传图制作工作区（promo/）：截图画布合成用的 HTML（index.html）、MuMu 抓图脚本
+# （cap.sh / ui.py）、成品截图（shots/、out/、out2/）与打包好的 promo.zip，合计约 18 MB。
+# 这是对外宣传素材的本地产物，不是客户端代码；zip 一入库就永久膨胀。
+# 与 outputs/ 同理，用护栏忽略，防止一次 `git add -A` 就带进去。
+/promo/
+
+# 可选私有功能源码（private/）：不进公开仓库的「扫码 / 视频二维码」等功能的实现，
+# 只在本机或 CI 注入后参与构建（app/build.gradle 检测到 private/src/main/java 才挂源集）。
+# 源码本体放在**私有仓库**，本地/发版时 checkout 到这里的 private/ 下。
+# 公共仓库里只有 util/OptionalFeatures 这个反射门面和几处条件注册，看不到实现。
+# 同理用护栏忽略，防止一次 `git add -A` 把私有源码推上 GitHub。
+/private/
+
+# 本机联调工作区（.local/）：adb 走查脚本、各分辨率×DPI 的对照截图、gradlew 重定向出来的
+# 构建日志（shots/ 与 scratch/）。都是「这一轮验证的证据」，不是客户端代码，体积还会随
+# 每轮截图涨；与 design/、outputs/ 同理用护栏忽略，防止一次 `git add -A` 就带进去。
+/.local/
+
+# DSH 会话的项目卡状态（agent 工作记忆，不是项目代码）
+/PROJECT-CARDS.md

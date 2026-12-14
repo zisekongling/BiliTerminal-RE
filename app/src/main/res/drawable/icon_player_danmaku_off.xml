@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 弹幕关闭态：与播放器 danmakuoff 同造型（气泡框 + 两条弹幕线 + 右下 ×），无灰影，
+         压在视频遮罩上保持纯白（@color/player_icon_on_scrim），设置页列表由 NavHolder 按前景色着色。 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M21,12.5 V7 A2.5,2.5 0 0 0 18.5,4.5 H5.5 A2.5,2.5 0 0 0 3,7 V15.5 A2.5,2.5 0 0 0 5.5,18 H6 V21 L10,18 H13"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M7,9 H12 M7,13 H15.5"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16,15 L21,20 M21,15 L16,20"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+</vector>

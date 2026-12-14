@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 消息中心条目（V3，26.12.10 补注）：这一族刻意是「通栏行 + 底部 1dp 分割线」，外面不套卡片容器，
+     消息中心是单列长列表，靠分割线分隔才不显得每条都占一块。
+     与私信会话卡（cell_private_session：单层 FrameLayout + 圆角卡）、私信气泡
+     （cell_private_msg：无容器无分割线）三族形态各自保留，是刻意不同，不是漏改。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:paddingHorizontal="@dimen/activity_padding_horizontal"
+    android:paddingTop="4dp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/avatar_list"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal" />
+
+    <TextView
+        android:id="@+id/action"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_marginTop="4dp"
+        android:textSize="13sp"
+        android:text="" />
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/extraCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" />
+
+    <TextView
+        android:id="@+id/pubdate"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:alpha="0.7"
+        android:text="11-45-14"
+        android:textSize="12sp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginHorizontal="2dp"
+        android:layout_marginTop="4dp"
+        android:background="@color/list_divider" />
+</LinearLayout>

@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「界面风格」的经典套（PR #48 之前的观感）。入口与开关见 ui/appearance/UiStyle.kt：
+     BaseActivity 在 setTheme 之后、GlassStyle 之前 theme.applyStyle(覆盖层)，于是卡片/按钮/单选/
+     开关样式与播放器皮肤属性一起被换掉；配色仍跟 7 套 ColorScheme 走，这里只换形状与层级。
+
+     加新风格的约定（C5）：新建一个本文件这样的「样式 + 覆盖层」定义文件，在 UiStyle 里加一个
+     常量与一项显示名，再加一条文案；布局与页面代码一律不动。
+     没有 ?attr/ 传维度：cardCornerRadius 走 @dimen/card_round 直取（真机上 ?attr/ 间接层会让半径变 0，
+     见 values/styles.xml 文件头注释）。 -->
+
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ===== 卡片：MaterialComponents 卡 + 1dp 描边，取代 M3 的填充式容器 =====
+         公共样式 CardStyle.Classic 是粉 / 知乎 / 爱奇艺 / 幻紫 / 彩虹 / 经典灰六套配色的经典卡片；
+         终端配色另有一份 CardStyle.Classic.Terminal（PR #48 之前的 CardStyleTerminal）。
+         两份都由各配色的经典调色板挂到 materialCardViewStyle 上（见下面「经典配色调色板」），
+         公共覆盖层不设这一项——覆盖层在调色板之后叠，会把按配色区分的样式盖掉。 -->
+    <style name="CardStyle.Classic" parent="Widget.MaterialComponents.CardView">
+        <item name="rippleColor">?attr/colorControlHighlight</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+        <!-- 反馈 #469 的例外：经典风格的卡片底固定回 #2A2A35（@color/card_dark），
+             不再跟 colorSurfaceContainer 走。M3 的 surfaceContainer 在深色下比页面黑底还亮，
+             用户反馈「经典下卡片背景发黑」——写死这一处是有意为之，其它颜色角色仍照旧。
+             终端配色不吃这一条，见下面的 CardStyle.Classic.Terminal。 -->
+        <item name="cardBackgroundColor">@color/card_dark</item>
+        <item name="cardCornerRadius">@dimen/card_round</item>
+        <item name="cardElevation">0dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <!-- 经典终端的卡片：PR #48 之前的 CardStyleTerminal（08b29e90 的 themes.xml:797）。
+         与公共样式的全部差别只有两条：底色是 terminal_card_bg（#cc262626，半透明中性灰）
+         而不是 #469 写死的 #2A2A35；不描边（PR #48 之前终端卡没有 strokeWidth 一项）。
+         26.12.11 用户确认：经典终端要回到 PR #48 之前的观感，#469 的卡片底色结论在终端配色下不适用。
+         cardElevation 沿用 0dp：PR #48 之前没写这一项（走 MaterialComponents 的默认 1dp），
+         但黑底上那点阴影看不出来，不为它引入差别。 -->
+    <style name="CardStyle.Classic.Terminal" parent="CardStyle.Classic">
+        <item name="cardBackgroundColor">@color/terminal_card_bg</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <!-- ===== 按钮：MaterialComponents 实心按钮 + 2dp 阴影 =====
+         注意：公共覆盖层不把 materialButtonStyle 指向 ButtonStyle.Classic（反馈 #469）——
+         经典风格的菜单要「纯文字」，实心粉按钮会把每一行都画成一个粉色块。
+         ButtonStyle.Classic 仍留给显式引用它的地方，别顺手删。
+         例外是终端配色：Palette.Terminal 把 materialButtonStyle 指向 ButtonStyle.Classic.Terminal
+         （PR #48 之前的 ButtonStyleTerminal），菜单行随之回到「整行半透明灰块 + 居中文字」。 -->
+    <style name="ButtonStyleBase.Classic" parent="Widget.MaterialComponents.Button">
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">7sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1sp</item>
+    </style>
+
+    <style name="ButtonStyle.Classic" parent="ButtonStyleBase.Classic">
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="cornerRadius">@dimen/card_round</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:paddingLeft">16dp</item>
+        <item name="android:paddingRight">16dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="elevation">2dp</item>
+        <item name="rippleColor">?attr/colorControlHighlight</item>
+    </style>
+
+    <!-- 经典终端的按钮：PR #48 之前的 ButtonStyleTerminal（08b29e90 的 themes.xml:806），逐项照搬。
+         26.12.11 用户确认：经典终端下按钮与菜单行回到 PR #48 之前的样子，
+         #469 的「经典菜单回纯文字」在终端配色下不适用。 -->
+    <style name="ButtonStyle.Classic.Terminal" parent="ButtonStyleBase.Classic">
+        <item name="backgroundTint">@color/terminal_card_bg</item>
+        <!-- 不描边：按钮底 = 卡片色（半透明），亮暗两版都靠底色差与页底区分。
+             26.10.26 曾给亮色补过 1dp @color/terminal_divider 描边，实测在旧纸底上是一圈显眼的深灰框，
+             与暗色版「无边框」的观感对不上，26.10.30 撤销。
+             也不能有 elevation：0dp 以外的阴影会从 80% 半透明的底下面透出来，在亮色纸底上沿按钮边缘
+             留一圈比纸底亮的「光边」（暗色底下阴影是黑的，看不出来）。与玻璃主题同一条教训。 -->
+        <item name="elevation">0dp</item>
+        <item name="android:elevation" tools:ignore="NewApi">0dp</item>
+        <item name="android:stateListAnimator" tools:ignore="NewApi">@null</item>
+        <item name="cornerRadius">@dimen/card_round</item>
+        <item name="android:textColor">@color/terminal_textwhite</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:paddingLeft">2dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- ===== 单选：MaterialComponents 单选圈 ===== -->
+    <style name="RadioButtonStyle.Classic" parent="Widget.MaterialComponents.CompoundButton.RadioButton">
+        <item name="android:minHeight">10dp</item>
+    </style>
+
+    <!-- ===== 覆盖层：把上面这些样式挂到主题属性上 ===== -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic" parent="">
+        <!-- materialCardViewStyle / materialButtonStyle 不在这里设：覆盖层在调色板之后叠
+             （UiStyle.applyTo），同名属性会把各配色调色板里按配色区分的样式盖掉。
+             卡片样式由各调色板给；按钮样式只有终端调色板给（见上面的按钮一节）。 -->
+        <item name="radioButtonStyle">@style/RadioButtonStyle.Classic</item>
+        <item name="switchStyle">@style/SwitchCompatStyle</item>
+
+        <!-- 播放器皮肤回到 PR #48 之前：纯黑底、#DDDDDD 文字、灰卡片浮层。 -->
+        <item name="playerVideoBackground">#FF000000</item>
+        <item name="playerOnSurface">#DDDDDD</item>
+        <item name="playerOnSurfaceWeak">#99FFFFFF</item>
+        <item name="playerOnSurfaceVariant">#DDDDDD</item>
+        <item name="playerShadow">#FF000000</item>
+        <item name="playerScrim">#50000000</item>
+        <item name="playerScrimStrong">#70000000</item>
+        <item name="playerHintSurface">@drawable/background_grey_cardview</item>
+        <item name="playerControlSurface">#348A8A8A</item>
+        <item name="playerPanelBackground">@drawable/background_card</item>
+        <item name="playerActionBackground">@drawable/background_card_borderless</item>
+        <item name="playerCenterButton">@drawable/short_video_center_button_bg_classic</item>
+        <item name="playerAvatarRing">@drawable/short_video_avatar_ring_classic</item>
+        <item name="playerSurfaceContainer">#DD262626</item>
+        <item name="playerSurfaceContainerHigh">#DD262626</item>
+        <!-- 浮层描边跟配色走：播放器面板的底始终是深色浮层（上面两条写死是刻意的），
+             但描边在 PR #48 之前取自当前配色的分隔线，切主题时应一起变。 -->
+        <item name="playerOutlineVariant">?attr/colorOutlineVariant</item>
+
+        <!-- 文本：字族退回 sans-serif、字距归零，即 TextAppearance.ReBili.* 改前（PR #48 之前）的观感。
+             字重不在这里动：旧布局里该粗的地方各自写着 android:textStyle="bold"，那些声明还在。 -->
+        <item name="reBiliTypefaceMedium">sans-serif</item>
+        <item name="reBiliLetterSpacingTitleMedium">0</item>
+        <item name="reBiliLetterSpacingTitleSmall">0</item>
+        <item name="reBiliLetterSpacingBodyMedium">0</item>
+        <item name="reBiliLetterSpacingBodySmall">0</item>
+        <item name="reBiliLetterSpacingLabelMedium">0</item>
+        <item name="reBiliLetterSpacingLabelSmall">0</item>
+
+        <!-- 字号也退回 PR #48 之前：那时卡片标题各页写 11sp（text_caption），
+             顶栏时钟没单独写字号、走主题默认的 14sp；页面标题、正文、卡片次要文字、
+             分段条本来就是这个值，列出来是为了让六个属性在覆盖层里一眼看全。 -->
+        <item name="reBiliTextSizePageTitle">@dimen/text_topbar</item>
+        <item name="reBiliTextSizePageClock">@dimen/text_topbar</item>
+        <item name="reBiliTextSizeBody">@dimen/text_body</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/text_caption</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/text_caption</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/text_body</item>
+
+        <!-- 卡片「观看数 + UP 名」这行：PR #48 之前整行是 70% 透明度，
+             M3 换成了不透明的次要色。经典风格还给 0.7。 -->
+        <item name="reBiliCardMetaAlpha">0.7</item>
+    </style>
+
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Light" parent="ThemeOverlay.ReBili.UiStyle.Classic">
+        <item name="switchStyle">@style/SwitchCompatStyleLight</item>
+    </style>
+
+    <!-- ===== 经典配色调色板（每个方案一份） =====
+         PR #48 把卡片、弹窗、搜索框、多选与顶栏动作位按钮的颜色从「每套配色的具体色名」改成了
+         M3 的颜色角色（?attr/colorPrimaryContainer、colorSurfaceContainerHigh…）。
+         形状覆盖层换不掉这些角色，于是「经典」只剩形状回退、配色还是 M3 的观感。
+         这里按 PR #48 之前的取值把角色映射回去；只由 UiStyle.applyTo 在经典风格下叠加，
+         M3 一侧完全不读这些样式。
+
+         颜色名一律取 *_dark 系列：values-notnight/colors_light.xml 已把同名颜色整体重定义成
+         浅色值，所以一份样式同时管明暗两种模式（与老主题的做法一致）。
+         卡片样式（materialCardViewStyle）也挂在这里而不是公共覆盖层：覆盖层在调色板之后叠，
+         同名属性会被它盖掉。六套配色给 CardStyle.Classic，终端给 CardStyle.Classic.Terminal；
+         终端调色板另外把 materialButtonStyle 指向 ButtonStyle.Classic.Terminal。
+         其余属性与形状覆盖层不重叠，先后顺序不影响结果。
+
+         例外：colorSurfaceContainerHigh / Highest 不压回 surface_dark。
+         这两个角色恰好是「比卡片高一层」的面（开关未选中轨道、输入弹窗底）。
+         PR #48 之前它们等同于 surface_dark，压平后就比卡片底（card_dark）更暗；
+         M3 一侧却是越往上越亮——同一套角色在两套风格下方向相反，观感就成了
+         「卡片里的东西凹进去了」。这里统一取 *_card_dark_secondary（正是 M3 主题
+         给 colorSurfaceContainerHigh 的值），两套风格方向一致。
+         终端配色的 High 本来就等于 M3 的取值，不需要改。 -->
+    <!-- Pink -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Pink" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/pink_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/pink_light</item>
+        <item name="colorControlActivated">@color/pink_brand</item>
+        <item name="colorControlNormal">@color/color_ripple</item>
+        <item name="colorControlHighlight">@color/bili_secondary</item>
+        <item name="colorPrimaryContainer">@color/pink_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/surface_dark</item>
+        <item name="colorSurfaceContainer">@color/card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary_dark</item>
+        <item name="colorOutline">@color/divider_dark</item>
+        <item name="colorOutlineVariant">@color/divider_dark</item>
+    </style>
+
+    <!-- Zhihu -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Zhihu" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/zhihu_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/zhihu_light</item>
+        <item name="colorControlActivated">@color/zhihu_brand</item>
+        <item name="colorControlNormal">@color/zhihu_color_ripple</item>
+        <item name="colorControlHighlight">@color/zhihu_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/zhihu_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/zhihu_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/zhihu_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/zhihu_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/zhihu_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/zhihu_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/zhihu_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/zhihu_card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/zhihu_text_secondary_dark</item>
+        <item name="colorOutline">@color/zhihu_divider_dark</item>
+        <item name="colorOutlineVariant">@color/zhihu_divider_dark</item>
+    </style>
+
+    <!-- Iqiyi -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Iqiyi" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/iqiyi_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/iqiyi_light</item>
+        <item name="colorControlActivated">@color/iqiyi_brand</item>
+        <item name="colorControlNormal">@color/iqiyi_color_ripple</item>
+        <item name="colorControlHighlight">@color/iqiyi_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/iqiyi_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/iqiyi_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/iqiyi_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/iqiyi_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/iqiyi_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/iqiyi_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/iqiyi_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/iqiyi_card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/iqiyi_text_secondary_dark</item>
+        <item name="colorOutline">@color/iqiyi_divider_dark</item>
+        <item name="colorOutlineVariant">@color/iqiyi_divider_dark</item>
+    </style>
+
+    <!-- PurpleFantasy -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.PurpleFantasy" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/purple_fantasy_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/purple_fantasy_light</item>
+        <item name="colorControlActivated">@color/purple_fantasy_brand</item>
+        <item name="colorControlNormal">@color/purple_fantasy_color_ripple</item>
+        <item name="colorControlHighlight">@color/purple_fantasy_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/purple_fantasy_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/purple_fantasy_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/purple_fantasy_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/purple_fantasy_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/purple_fantasy_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/purple_fantasy_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/purple_fantasy_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/purple_fantasy_card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/purple_fantasy_text_secondary_dark</item>
+        <item name="colorOutline">@color/purple_fantasy_divider_dark</item>
+        <item name="colorOutlineVariant">@color/purple_fantasy_divider_dark</item>
+    </style>
+
+    <!-- Rainbow -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Rainbow" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/rainbow_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/rainbow_light</item>
+        <item name="colorControlActivated">@color/rainbow_brand</item>
+        <item name="colorControlNormal">@color/rainbow_color_ripple</item>
+        <item name="colorControlHighlight">@color/rainbow_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/rainbow_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/rainbow_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/rainbow_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/rainbow_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/rainbow_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/rainbow_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/rainbow_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/rainbow_card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/rainbow_text_secondary_dark</item>
+        <item name="colorOutline">@color/rainbow_divider_dark</item>
+        <item name="colorOutlineVariant">@color/rainbow_divider_dark</item>
+    </style>
+
+    <!-- ClassicGray -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.ClassicGray" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic</item>
+        <item name="colorPrimary">@color/classic_gray_brand</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/classic_gray_light</item>
+        <item name="colorControlActivated">@color/classic_gray_brand</item>
+        <item name="colorControlNormal">@color/classic_gray_color_ripple</item>
+        <item name="colorControlHighlight">@color/classic_gray_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/classic_gray_brand</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/classic_gray_surface_dark</item>
+        <item name="colorOnSecondaryContainer">@color/classic_gray_text_primary_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/classic_gray_background_dark</item>
+        <item name="colorSurfaceContainerLow">@color/classic_gray_surface_dark</item>
+        <item name="colorSurfaceContainer">@color/classic_gray_card_dark</item>
+        <item name="colorSurfaceContainerHigh">@color/classic_gray_card_dark_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/classic_gray_card_dark_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/classic_gray_text_secondary_dark</item>
+        <item name="colorOutline">@color/classic_gray_divider_dark</item>
+        <item name="colorOutlineVariant">@color/classic_gray_divider_dark</item>
+    </style>
+
+    <!-- Terminal -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Classic.Palette.Terminal" parent="">
+        <item name="materialCardViewStyle">@style/CardStyle.Classic.Terminal</item>
+        <item name="materialButtonStyle">@style/ButtonStyle.Classic.Terminal</item>
+        <item name="colorPrimary">@color/terminal_accent</item>
+        <item name="colorOnPrimary">@color/text_on_primary</item>
+        <item name="colorSecondary">@color/terminal_low_pink</item>
+        <item name="colorControlActivated">@color/terminal_pink</item>
+        <item name="colorControlNormal">@color/terminal_color_ripple</item>
+        <item name="colorControlHighlight">@color/terminal_color_ripple</item>
+        <item name="colorPrimaryContainer">@color/terminal_accent</item>
+        <item name="colorOnPrimaryContainer">@color/text_on_primary</item>
+        <item name="colorSecondaryContainer">@color/terminal_surface</item>
+        <item name="colorOnSecondaryContainer">@color/terminal_text_primary</item>
+        <item name="colorSurfaceContainerLowest">@color/terminal_bgblack</item>
+        <item name="colorSurfaceContainerLow">@color/terminal_surface</item>
+        <item name="colorSurfaceContainer">@color/terminal_card_bg</item>
+        <item name="colorSurfaceContainerHigh">@color/terminal_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/terminal_surface</item>
+        <item name="colorOnSurfaceVariant">@color/terminal_text_secondary</item>
+        <item name="colorOutline">@color/terminal_divider</item>
+        <item name="colorOutlineVariant">@color/terminal_divider</item>
+    </style>
+
+</resources>

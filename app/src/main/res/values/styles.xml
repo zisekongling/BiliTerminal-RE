@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 卡片/按钮圆角统一取 @dimen/card_round（真源在 dimens.xml，宽屏由 values-w300dp 覆盖）。
+
+         为什么圆角**不用**主题属性做运行时切换：曾试过
+         `<item name="cardCornerRadius">?attr/appCornerRadius</item>` + `theme.applyStyle(覆盖样式)`，
+         真机实测半径变成 **0**（卡片角完全未裁，连原来的 6/10dp 都丢了）——
+         维度属性的 `?attr/` 间接层在这里没有解析成功。改用运行时套用，
+         见 `ui/appearance/CornerRadius.kt`：默认「方角」直接用这里的 dimen 值、零开销；
+         选「圆角」时才在 `BaseActivity.onContentChanged()` 里套一次 `card_round_large`。 -->
+
+    <!-- 卡片使用 M3 填充式容器，层次取自色调；玻璃预设可另加静态描边。
+         反馈 #273：列表滚动时表冠每帧都在改条目的 scaleX/scaleY（见 ui/appearance/RoundListEffect.kt
+         的圆屏列表效果），高 4dp 的卡片于是**逐帧按轮廓重算阴影**，用户看到的是「文字下面有条阴影
+         在跳」。阴影越厚（8dp 的顶栏/底栏那种）跳得越明显，而 1dp 描边是静态的，不参与重算。
+         这条与 themes_glass.xml、architecture-map「半透明底的组件一律 elevation=0」是同一条约定。 -->
+    <style name="CardStyle" parent="Widget.Material3.CardView.Filled">
+        <item name="rippleColor" tools:ignore="PrivateResource">?attr/colorControlHighlight</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="cardCornerRadius">@dimen/card_round</item>
+        <item name="cardElevation">0dp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+
+    <style name="CardStyleLight" parent="CardStyle">
+        <item name="cardBackgroundColor">@color/card_light</item>
+    </style>
+
+    <!--
+        按钮公共基线样式：所有主题的 ButtonStyle* / 玻璃变体都继承它。
+        手表屏只有 200dp 出头，两个按钮各占一半时内容区只有 70dp 上下；放 5～6 个汉字
+        的系统字体一放大就会折行。折行后同一行两个按钮高度不同，LinearLayout 默认的
+        基线对齐还会把较矮那个上下错开——用户看到的就是「按钮对不齐、界面崩坏」。
+        这里统一成：文字永远单行，放不下时自动缩小字号（7sp～14sp），不折行也不裁字。
+        autoSize* 是 AppCompat 的自动字号能力，API 19 起由 appcompat 兼容实现。
+        显式写死字号的小按钮（如 WebView 缩放键）在各自布局里用 autoSizeTextType=none 关掉。
+    -->
+    <style name="ButtonStyleBase" parent="Widget.Material3.Button.TonalButton">
+        <item name="cornerRadius">@dimen/card_round</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.LabelLarge</item>
+        <item name="android:textColor">@color/wear_button_label</item>
+        <item name="iconTint">@color/wear_button_label</item>
+        <item name="rippleColor">?attr/colorControlHighlight</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+        <item name="android:paddingLeft">12dp</item>
+        <item name="android:paddingRight">12dp</item>
+        <item name="elevation">0dp</item>
+        <item name="android:stateListAnimator" tools:ignore="NewApi">@null</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">7sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1sp</item>
+    </style>
+
+    <style name="ButtonStyle" parent="ButtonStyleBase">
+        <item name="backgroundTint">@color/wear_button_pink</item>
+    </style>
+
+    <style name="ButtonStyleLight" parent="ButtonStyle" />
+
+    <style name="EditTextStyle" parent="Widget.AppCompat.EditText">
+        <item name="android:textColorHighlight">@color/text_selection_highlight</item>
+        <item name="android:textColorHint">@color/text_tertiary_dark</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_drawable</item>
+        <item name="android:textColor">@color/text_primary_dark</item>
+    </style>
+
+    <style name="EditTextStyleLight" parent="Widget.AppCompat.EditText">
+        <item name="android:textColorHighlight">@color/text_selection_highlight</item>
+        <item name="android:textColorHint">@color/text_tertiary_light</item>
+        <item name="android:textCursorDrawable">@drawable/cursor_drawable</item>
+        <item name="android:textColor">@color/text_primary_light</item>
+    </style>
+
+    <style name="SwitchCompatStyle" parent="Widget.AppCompat.CompoundButton.Switch">
+        <item name="android:paddingLeft">6dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:background">@drawable/background_edittext_setting</item>
+        <item name="android:textColor">@color/text_primary_dark</item>
+    </style>
+
+    <style name="SwitchCompatStyleLight" parent="Widget.AppCompat.CompoundButton.Switch">
+        <item name="android:paddingLeft">6dp</item>
+        <item name="android:paddingRight">2dp</item>
+        <item name="android:textColor">@color/text_primary_light</item>
+    </style>
+
+    <style name="RadioButtonStyle" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="android:minHeight">10dp</item>
+    </style>
+
+    <style name="ListStyle">
+        <item name="android:descendantFocusability">afterDescendants</item>
+    </style>
+
+    <style name="TextViewStyle" parent="Widget.AppCompat.TextView">
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="TextViewStyleLight" parent="Widget.AppCompat.TextView">
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <!-- 分段条页签的文字样式：TabLayout 没有 tabTextSize 这个属性（只有 tabTextAppearance），
+         而这条横条要和其他排序/筛选条保持一致的字号，所以包一层 TextAppearance。 -->
+    <style name="TextAppearance.ReBili.SegmentedTab" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">?attr/reBiliTypefaceMedium</item>
+        <item name="android:letterSpacing">?attr/reBiliLetterSpacingLabelMedium</item>
+    </style>
+</resources>

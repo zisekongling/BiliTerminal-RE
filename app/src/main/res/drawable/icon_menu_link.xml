@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 菜单图标 · 「短链跳转」（26.12.12）。沿用其余菜单图标的画法（24 网格 / 2.2 圆头描边，
+     与 icon_menu_bookmark.xml 同一套视觉语言）：左右两个「链环」括号 + 中间一根连杆。
+     注意：这一枚是**手写**的（design/menu-icons/gen_icons.py 那套生成器里还没有 link 造型），
+     以后把它补进生成器时，两边坐标以生成器为准，别在这个文件里来回手调。
+     亮色模式版本在 drawable-notnight/ 下（描边 #3A3438，与同目录其它图标一致）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10 8H8.4A4 4 0 0 0 8.4 16H10"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M14 8H15.6A4 4 0 0 1 15.6 16H14"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M8.8 12H15.2"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

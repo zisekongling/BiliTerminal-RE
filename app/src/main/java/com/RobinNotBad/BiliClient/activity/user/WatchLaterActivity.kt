@@ -1,0 +1,362 @@
+package com.RobinNotBad.BiliClient.activity.user
+
+import com.RobinNotBad.BiliClient.util.UiText
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
+import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
+import com.RobinNotBad.BiliClient.api.PlayerApi
+import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.api.WatchLaterApi
+import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.TerminalContext
+import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.VirtualCollectionPrefs
+import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
+
+/**
+ * 稍后再看。
+ *
+ * 26.11.25 起它同时是「菜单」，所以基类从 [RefreshListActivity]（二级列表页）换成
+ * [RefreshMainActivity]（一级菜单页，顶栏点击开菜单）；布局改回带筛选条的
+ * activity_simple_refresh —— 一级页基类默认用 activity_simple_main_refresh，那边没有
+ * filterBar / clearWatched，本页的「全部 / 未看完 / 清除已看完」就没地方放了。
+ * 两个布局空态与翻页提示的 id 相同，滚动自动收回由基类统一提供。
+ *
+ * 顶栏左上角按**入口**分派（26.11.28 修）：菜单 / 启动页进来时本页是一级页，顶栏＝展开主菜单；
+ * 从「我的」或视频详情长按进来时是二级页，顶栏＝退出。判据见 onCreate 里的 from extra。
+ */
+class WatchLaterActivity : RefreshMainActivity() {
+
+    override fun contentLayoutRes(): Int = R.layout.activity_simple_refresh
+
+    /** 接口返回的完整列表（不受筛选影响），删除时两张表要同步改 */
+    private val allList = ArrayList<VideoCard>()
+
+    /** 当前展示给 adapter 的列表（= allList 或它的「未看完」子集），adapter 持有同一个引用 */
+    private val shownList = ArrayList<VideoCard>()
+
+    private var adapter: VideoCardAdapter? = null
+    private var showUnfinishedOnly = false
+
+    private lateinit var filterAll: TextView
+    private lateinit var filterUnfinished: TextView
+    private var clearWatchedEntry: TextView? = null
+
+    @SuppressLint("MissingInflatedId")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setPageName(UiText.of("稍后再看"))
+        // 顶栏左上角按入口分派：本页在 26.11.25 换成了菜单页基类，而 InstanceActivity 子类
+        // 不会自动获得顶栏监听（BaseActivity.onStart 只给非 InstanceActivity 装 setTopbarExit），
+        // 之前两处都没调，于是菜单入口进来点左上角毫无反应。
+        // 判据用 MenuActivity.killAndJump / SplashActivity 统一塞的 "from" extra：
+        // 带它的是菜单类入口（＝一级页，顶栏开菜单，图标同时被换成 arrow_down）；
+        // 不带的「我的」入口 / 视频详情长按入口仍是二级页，顶栏退出，图标保持布局里的 arrow_back。
+        if (getIntent()?.getStringExtra("from") != null) setMenuClick() else setTopbarExit()
+        recyclerView.setHasFixedSize(true)
+
+        // 筛选条：默认隐藏的分组，只有本页把它亮出来
+        val filterBar = findViewById<ViewGroup>(R.id.filterBar)
+        filterBar.visibility = View.VISIBLE
+        // 玻璃轨道把「全部 / 未看完 / 清除已看完」框成一组（设计稿 E 方案）
+        SegmentedBarStyle.applyTrack(filterBar)
+        // 列表一滚动就把这条收回去（手表屏小，收起来多露出一行视频）
+        setupAutoHideBars(filterBar)
+        filterAll = findViewById(R.id.filterAll)
+        filterUnfinished = findViewById(R.id.filterUnfinished)
+        filterAll.setOnClickListener {
+            if (showUnfinishedOnly) {
+                showUnfinishedOnly = false
+                reloadForFilter()
+            }
+        }
+        filterUnfinished.setOnClickListener {
+            if (!showUnfinishedOnly) {
+                showUnfinishedOnly = true
+                reloadForFilter()
+            }
+        }
+        updateFilterColors()
+
+        clearWatchedEntry = findViewById(R.id.clearWatched)
+        clearWatchedEntry?.let {
+            it.visibility = View.VISIBLE
+            // 「清除已看完」是动作不是筛选项：永远按未选中格子的样子画（保留按压反馈）
+            SegmentedBarStyle.applyItem(it, false)
+            it.setOnClickListener { confirmClearWatched() }
+        }
+        // 整条可以按住横向拖动切换选项；「清除已看完」是动作，排除在外（拖过去不该弹确认框）
+        SegmentedBarStyle.installDrag(filterBar, clearWatchedEntry)
+
+        loadWatchLater()
+    }
+
+    /**
+     * 切档位要**重新请求**：筛选是服务端 viewed 参数，不是本地过滤，本地那张表里
+     * 只有当前档位的数据（PiliPlus 同样每档一个 controller 各自请求）。
+     */
+    private fun reloadForFilter() {
+        applyFilter()          // 先更新高亮与「加载中」的空列表观感
+        // 切档位后列表从第一页重来，用户已经滚不回「上一屏」了，工具条必须回到位，
+        // 否则会一直收着，只能靠再滚一下才出来
+        expandAutoHideBars()
+        setRefreshing(true)
+        loadWatchLater()
+    }
+
+    private fun loadWatchLater() {
+        CenterThreadPool.run {
+            try {
+                val viewed = if (showUnfinishedOnly) {
+                    WatchLaterApi.VIEWED_UNFINISHED
+                } else {
+                    WatchLaterApi.VIEWED_ALL
+                }
+                val list = WatchLaterApi.getWatchLaterList(viewed)
+                runOnUiThread {
+                    // 切档位是并发请求，回来时档位可能已变，丢弃过期响应
+                    if (viewed != currentViewed()) return@runOnUiThread
+                    allList.clear()
+                    allList.addAll(list)
+                    if (adapter == null) {
+                        adapter = VideoCardAdapter(this, shownList).also { it.setOnLongClickListener(::onItemLongClick) }
+                        setAdapter(adapter!!)
+                    }
+                    applyFilter()
+                    setRefreshing(false)
+                }
+            } catch (e: Exception) {
+                loadFail(e)
+            }
+        }
+    }
+
+    private fun currentViewed(): Int =
+        if (showUnfinishedOnly) WatchLaterApi.VIEWED_UNFINISHED else WatchLaterApi.VIEWED_ALL
+
+    /**
+     * 「清除所有已看完」——破坏性且不可撤销，必须先过二次确认，确认按钮走危险色。
+     */
+    private fun confirmClearWatched() {
+        TerminalDialog.confirm(
+            context = this,
+            title = UiText.of("清除所有已看完"),
+            message = UiText.of("将把所有看完了的稿件从稍后再看里移除，此操作不可撤销。确定继续吗？"),
+            confirmText = UiText.of("清除")
+        ) {
+            clearWatched()
+        }.show()
+    }
+
+    private fun clearWatched() {
+        CenterThreadPool.run {
+            try {
+                val code = WatchLaterApi.clearWatched()
+                runOnUiThread {
+                    if (code == 0) {
+                        MsgUtil.showMsg(UiText.of("已清除所有已看完"))
+                        loadWatchLater()
+                    } else {
+                        MsgUtil.showMsg(UiText.fmt("清除失败，错误码：%1\$s", code))
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { MsgUtil.err(e) }
+            }
+        }
+    }
+
+    /**
+     * 用当前筛选档位重建展示列表。
+     *
+     * 「未看完」是**服务端**过滤（viewed=2），真实数据由 [loadWatchLater] 拉取，
+     * 这里只做一次本地兜底过滤：服务端若忽略了 viewed 参数、或返回了脏数据，
+     * 也不会把「已看完」的混进「未看完」档位。
+     */
+    private fun applyFilter() {
+        shownList.clear()
+        shownList.addAll(
+            WatchLaterApi.filterUnfinished(allList, showUnfinishedOnly)
+        )
+        updateFilterColors()
+        adapter?.notifyDataSetChanged()
+        if (shownList.isEmpty()) showEmptyView() else hideEmptyView()
+    }
+
+    private fun updateFilterColors() {
+        // 选中态 = 玻璃胶囊 + 主色竖条 + 亮文字，未选中 = 次级灰文字（外观全部由 SegmentedBarStyle 决定）
+        SegmentedBarStyle.applyItem(filterAll, !showUnfinishedOnly)
+        SegmentedBarStyle.applyItem(filterUnfinished, showUnfinishedOnly)
+    }
+
+    /**
+     * 长按条目 → 管理菜单（视频详情 / 以虚拟合集连播 / 移除稍后再看）。
+     *
+     * 原来是「4 秒内连按两次长按」才删，且没有任何弹窗。那样做有两个问题：
+     * ① 本页**没有任何入口进视频详情页**——点击条目会直接起播，也没有收藏夹那样的
+     *    「虚拟合集」开关可以关回去，用户想看某条的信息只能干瞪眼；
+     * ② 手势不可发现，第一次长按只得到一句 toast，不知道长按能删。
+     *
+     * 「移除」是破坏性操作，菜单里标危险色，且再走一次确认（见 [confirmRemove]）。
+     *
+     * 「以虚拟合集连播」与收藏夹长按菜单同一把闸（功能一「虚拟合集」，见
+     * VirtualCollectionPrefs.collectionEnabled）：关着时这一项不出现，菜单退回两项。
+     * 因此「移除」的下标随菜单项增减变化，不能写死。
+     */
+    private fun onItemLongClick(position: Int) {
+        val card = shownList.getOrNull(position) ?: return
+        val offerCollection = VirtualCollectionPrefs.collectionEnabled()
+        val items = ArrayList<String>()
+        items.add(UiText.of("视频详情"))
+        if (offerCollection) items.add(UiText.of("以虚拟合集连播"))
+        items.add(UiText.of("移除稍后再看"))
+        val collectionIndex = if (offerCollection) 1 else -1
+        val removeIndex = items.size - 1
+        TerminalDialog.menu(
+            context = this,
+            title = card.title,
+            items = items,
+            danger = setOf(removeIndex)
+        ) { which ->
+            when (which) {
+                0 -> TerminalContext.getInstance()
+                    .enterVideoDetailPage(this, card.aid, card.bvid, "video")
+                collectionIndex -> playWatchLaterVirtualCollection(position, card.aid)
+                removeIndex -> confirmRemove(card)
+            }
+        }.show()
+    }
+
+    /**
+     * 以虚拟合集连播：把**当前展示的列表**（「全部」或「未看完」，看筛选档）组成合集，交给播放器连播。
+     *
+     * 做法照收藏夹的 FavoriteVideoListActivity.playFavoriteVirtualCollection（样板，本页不引用它）：
+     * cids 里装的是各条的 **aid** 而不是 cid，靠 virtualCollection 标记让播放器切集时现查 cid。
+     *
+     * @param startPosition 长按的那条在展示列表里的位置（界面直接给的，权威值）
+     * @param startAid      长按的那条的 aid
+     */
+    private fun playWatchLaterVirtualCollection(startPosition: Int, startAid: Long) {
+        if (shownList.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.text_list_empty))
+            return
+        }
+
+        // 后台线程只读快照：菜单开着的时候列表可能已经刷新 / 换过筛选档，
+        // 直接迭代它会踩 ConcurrentModificationException，也拿不到一份前后一致的列表
+        val snapshot = ArrayList(shownList)
+
+        CenterThreadPool.run {
+            try {
+                val pagenames = ArrayList<String>()
+                val cids = ArrayList<Long>()
+                var firstCid: Long = 0
+
+                for (v in snapshot) {
+                    pagenames.add(v.title)
+                    cids.add(v.aid) // 装 aid 不是 cid：播放器切集时按 virtualCollection 标记现查
+                }
+
+                // 起播项：长按位置是权威值；列表刷新过（位置上对不上 aid）才按 aid 反查。
+                // 定不下来时明说，不猜第 0 条（见 VirtualCollectionStart）。
+                val startPageIndex = VirtualCollectionStart.resolveOnline(startPosition, startAid, cids)
+                if (startPageIndex < 0) {
+                    runOnUiThread {
+                        MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_034))
+                    }
+                    return@run
+                }
+
+                // 起播这条的 aid 必须与 startPageIndex 取自同一处，
+                // 否则会"选集高亮在第 3 条、实际播的是第 1 条"
+                val firstAid = snapshot[startPageIndex].aid
+                val videoInfo = VideoInfoApi.getVideoInfo(firstAid)
+                if (videoInfo != null && videoInfo.cids.isNotEmpty()) {
+                    firstCid = videoInfo.cids[0]
+                }
+
+                if (firstCid <= 0) {
+                    runOnUiThread { MsgUtil.showMsg(getString(R.string.uitext_videoquickcache_001)) }
+                    return@run
+                }
+
+                val playerData = PlayerData(PlayerData.TYPE_VIDEO)
+                playerData.title = UiText.fmt(
+                    getString(R.string.uitext_locallistactivity_035),
+                    getString(R.string.uitext_watchlateractivity_003)
+                )
+                playerData.aid = firstAid
+                playerData.cid = firstCid
+                playerData.pagenames = pagenames
+                playerData.cids = cids
+                playerData.currentPageIndex = startPageIndex
+                // 标记"cids 里装的是 aid 不是 cid"：播放器切集时必须靠这个标志走对分支，
+                // 否则会把 aid 当 cid（或反过来）去取流
+                playerData.virtualCollection = true
+                // 起播这条不走播放器的 switchToOnlinePage，它拿不到 videoInfo；顺手带过去，
+                // 这条要是多P 或属于某个真实合集，播放器的选集卡片上才会有「进入分P / 进入合集」
+                playerData.enterableInfo = videoInfo
+                // 连播「按 UP 主投稿」要的是这条视频的作者，不是登录账号的 mid（见 PlayerData#uploaderMid）
+                playerData.uploaderMid = videoInfo?.uploaderMid() ?: 0L
+
+                // 在主线程启动播放
+                runOnUiThread {
+                    try {
+                        PlayerApi.startGettingUrl(playerData)
+                    } catch (e: Exception) {
+                        MsgUtil.err(e)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { MsgUtil.err(e) }
+            }
+        }
+    }
+
+    /** 「移除稍后再看」——破坏性且不可撤销，先过二次确认，确认按钮走危险色。 */
+    private fun confirmRemove(card: VideoCard) {
+        TerminalDialog.confirm(
+            context = this,
+            title = UiText.of("移除稍后再看"),
+            message = UiText.fmt("确定把《%1\$s》从稍后再看里移除吗？", card.title),
+            confirmText = UiText.of("移除"),
+            confirmIsDanger = true
+        ) {
+            CenterThreadPool.run {
+                try {
+                    val result = WatchLaterApi.delete(card.aid)
+                    runOnUiThread {
+                        if (result == 0) {
+                            MsgUtil.showMsg(UiText.of("已移除"))
+                            // shownList 是筛选后的视图、allList 是接口全集，两边都要同步删。
+                            // 删的位置要按 aid 重新找：确认框还开着的时候列表可能已经刷新/换过筛选档，
+                            // 用长按那一刻记下的下标会删错行（甚至越界）。找不到就说明这行已经没了，只清接口侧数据。
+                            val index = shownList.indexOfFirst { it.aid == card.aid }
+                            allList.removeAll { it.aid == card.aid }
+                            if (index >= 0) {
+                                shownList.removeAt(index)
+                                adapter?.notifyItemRemoved(index)
+                                adapter?.notifyItemRangeChanged(index, shownList.size - index)
+                            }
+                            if (shownList.isEmpty()) showEmptyView()
+                        } else {
+                            MsgUtil.showMsg(UiText.fmt("移除失败，错误码：%1\$s", result))
+                        }
+                    }
+                } catch (e: Exception) {
+                    report(e)
+                }
+            }
+        }.show()
+    }
+}

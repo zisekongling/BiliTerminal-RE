@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 26.11.29 新增：播放页「放大」按钮的未放大态（反馈 #293，lucide 的 zoom-in 形状）。
+         播放页背景是视频画面，描边统一走语义色 @color/player_icon_on_scrim（亮暗两套同值），别写死色值。
+         放大后播放页会把它换成 ic_player_zoom_on（加号变减号），提示再点一下就复原。 -->
+    <!-- 镜片：圆心 11,11、半径 8（lucide 的 circle 写法，两段半弧拼整圆） -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3,11 A8,8 0 1 0 19,11 A8,8 0 1 0 3,11"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeWidth="2" />
+    <!-- 手柄：21,21 → 16.65,16.65 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M21,21 L16.65,16.65"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+    <!-- 镜片里的加号：11,8 → 11,14 与 8,11 → 14,11 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M11,8 L11,14 M8,11 L14,11"
+        android:strokeColor="@color/player_icon_on_scrim"
+        android:strokeLineCap="round"
+        android:strokeWidth="2" />
+</vector>

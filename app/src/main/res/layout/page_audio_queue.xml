@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/audio_queue_page_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/audio_page_bg"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingTop="8dp"
+    android:paddingBottom="8dp">
+
+    <!-- 队列顶栏：方屏左右排布；圆屏模式下自动改为上下居中堆叠避开表圈顶角，点击退出听歌页 -->
+    <LinearLayout
+        android:id="@+id/audio_queue_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/audio_queue_header"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:drawablePadding="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/audio_queue_title"
+            app:drawableStartCompat="@drawable/arrow_back"
+            android:textColor="@color/audio_text_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/audio_queue_manage_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:text="@string/audio_queue_manage"
+            android:textColor="@color/audio_text_primary"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+
+    <!-- 多队列切换横条：点选切换队列，长按重命名/删除 -->
+    <HorizontalScrollView
+        android:id="@+id/audio_queue_tabs_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/audio_queue_tabs_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <!-- 虚拟合集两层切换条（仅在可进入分P/合集或已身处子层时显示） -->
+    <TextView
+        android:id="@+id/audio_queue_nest_btn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:background="@drawable/bg_audio_chip_accent"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp"
+        android:textColor="@color/audio_text_on_accent"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <!-- 队列列表 -->
+    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+        android:id="@+id/audio_queue_recycler"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="5dp"
+        android:layout_weight="1"
+        android:clipToPadding="false" />
+
+    <TextView
+        android:id="@+id/audio_queue_empty"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:padding="14dp"
+        android:text="@string/audio_queue_empty_tip"
+        android:textColor="@color/audio_text_tertiary"
+        android:textSize="11.5sp"
+        android:visibility="gone" />
+
+    <!-- 多选模式底部操作条：退出 / 全选(全不选) / 操作(N)，支持滑动连续选中 -->
+    <LinearLayout
+        android:id="@+id/audio_queue_select_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/audio_queue_select_exit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="@string/uitext_locallistactivity_025"
+            android:textColor="@color/audio_text_soft"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/audio_queue_select_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_pill"
+            android:gravity="center"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="@string/btn_select_all"
+            android:textColor="@color/audio_text_primary"
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/audio_queue_select_operate"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="3dp"
+            android:background="@drawable/bg_audio_chip_accent"
+            android:gravity="center"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="@string/uitext_locallistactivity_023"
+            android:textColor="@color/audio_text_on_accent"
+            android:textSize="10.5sp" />
+    </LinearLayout>
+
+</LinearLayout>

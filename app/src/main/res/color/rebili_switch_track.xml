@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M3 开关的轨道底色（反馈 #461）：选中用主色的容器色，未选中/禁用用最高一层表面色。
+     API 19/20 上没有主题属性版（见 res/color-v21/ 下同名文件），这里退回默认配色，
+     至少是「能看清、能分辨开关状态」的颜色，而不是把 ?attr 引用当成色值画出来。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="@color/wear_highest_surface" />
+    <item android:state_checked="true" android:color="@color/wear_pink_primary_container" />
+    <item android:color="@color/wear_highest_surface" />
+</selector>

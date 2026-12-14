@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 菜单图标 · B 站视觉语言版（24 网格 / 2.2 圆头描边）。
+     几何来自 design/menu-icons/gen_icons.py，经同目录 gen_android.py 转成 vector —— 改图标改那边再重跑，
+     不要在这个文件里手调坐标（两处坐标会各走各的）。
+     只给菜单页（MenuActivity.iconFor）用；其它页面还在用旧的 iconfont 版同题图标，两套互不影响。
+     亮色模式版本由 tools/appearance/gen_light_mode.py 生成到 drawable-notnight/。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12.0 4.2L14.17 9.41L19.8 9.87L15.52 13.54L16.82 19.03L12.0 16.1L7.18 19.03L8.48 13.54L4.2 9.87L9.83 9.41Z"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

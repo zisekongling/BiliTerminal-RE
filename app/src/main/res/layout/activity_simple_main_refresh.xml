@@ -1,0 +1,299 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <RelativeLayout
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true">
+
+        <TextView
+            android:id="@+id/pageName"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentLeft="true"
+            android:layout_marginVertical="3dp"
+            android:layout_marginStart="8dp"
+            android:layout_toStartOf="@id/timeText"
+            android:lines="1"
+            android:text="@string/pagename_default"
+            android:textStyle="bold"
+            app:drawableStartCompat="@drawable/arrow_down" />
+
+        <!-- 时钟必须是 @id/top 的直系子 View，与 activity_simple_refresh.xml 等其余布局一致：
+             BaseActivity.setRound() 的圆屏适配是靠给时钟加 RelativeLayout.CENTER_HORIZONTAL
+             把它挪到顶栏正中的。此前这里套了一层 menuArea(LinearLayout)，时钟拿到的是
+             LinearLayout.LayoutParams，加不了 RelativeLayout 规则 → 圆屏模式下时钟仍被
+             alignParentRight 钉在最右，被圆盘切掉（26.11.01 修复）。 -->
+        <com.RobinNotBad.BiliClient.ui.widget.TextClock
+            android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentRight="true"
+            android:layout_alignParentEnd="true"
+            android:layout_marginEnd="8dp"
+            android:layout_marginVertical="3dp"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+    </RelativeLayout>
+
+    <!-- 列表区 + 底部"正在加载…／没有更多了"状态条（不用 ConcatAdapter，理由见 activity_simple_refresh.xml） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:orientation="vertical">
+
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipeRefreshLayout"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <TextView
+            android:id="@+id/loadMoreTip"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingVertical="4dp"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="正在加载…" />
+
+        <!-- 缓存页多选条（26.11.02）：贴在页面最底部，非多选态只有一个「多选」按钮，
+             多选态变成「已选 N 项 / 操作 / 退出」。
+             注意这个布局是**多个一级页共用**的（RefreshMainActivity / PopularActivity /
+             RankingActivity / PreciousActivity / LocalListActivity），所以这里必须默认 gone，
+             只有 LocalListActivity 在缓存页里点亮它；否则推荐、热门、排行页底部会多出一条死按钮。 -->
+        <LinearLayout
+            android:id="@+id/multiSelectBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurfaceContainer"
+            android:baselineAligned="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <!-- 计数是这条里唯一 weight=1 的控件，多选态的按钮挤过来时只剩几十 dp。
+                 不加 maxLines 就会被压折行、把整条撑高（反馈 #265，42mm 表上尤其明显）；
+                 再叠 autoSize 让「已选 100 项」这种长文案自动缩到 9sp 而不被截断。 -->
+            <TextView
+                android:id="@+id/textSelectedCount"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone"
+                app:autoSizeMaxTextSize="@dimen/action_bar_text"
+                app:autoSizeMinTextSize="9sp"
+                app:autoSizeStepGranularity="1sp"
+                app:autoSizeTextType="uniform"
+                tools:text="已选 3 项" />
+
+            <TextView
+                android:id="@+id/btnMultiSelect"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/uitext_favoritevideolistactivity_009"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text" />
+
+            <!-- 「全选 / 全不选」（26.11.11，反馈 #94）：只在缓存页多选态点亮，全勾中后文字变「全不选」。
+                 和其它按钮一样默认 gone——这个布局是多个一级页共用的。 -->
+            <TextView
+                android:id="@+id/btnMultiSelectAll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_select_all"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnMultiOperate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/uitext_locallistactivity_023"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnMultiExit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/uitext_locallistactivity_025"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <!-- 缓存页排序 / 拖动 / 搜索入口（26.11.02，反馈 #94；26.12.03 反馈 #385 把「排序」
+                 拆成「排序」+「拖动」两个按钮）：与上面的多选条同一排，非多选态显示，
+                 多选态由 LocalListActivity 藏起来。和其它按钮一样默认 gone——这个布局是多个一级页
+                 共用的，不加默认 gone 会让推荐 / 热门 / 排行页凭空多出四个死按钮。 -->
+            <TextView
+                android:id="@+id/btnSort"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_cache_sort"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnDrag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_cache_drag"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnSearch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_cache_search"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnSearchClear"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_cache_search_clear"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <!-- 缓存页与缓存文件夹页「听全部」快捷入口（默认 gone，仅由 LocalListActivity/LocalFolderActivity 点亮） -->
+            <TextView
+                android:id="@+id/btnListenAll"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/audio_entry_listen_all"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+            <!-- 本机视频入口（反馈 #485）。这条布局被多个列表页共用，所以默认 gone，
+                 由 LocalListActivity 自己在 updateSelectionBar() 里决定显示。 -->
+            <TextView
+                android:id="@+id/btnDeviceVideo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingHorizontal="@dimen/action_bar_item_padding_h"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:text="@string/btn_device_video"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/action_bar_text"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <!-- 空态：列表为空是正常状态，不放 loading_2233_error 报错插画，
+         否则会被误认成"加载失败"。确属加载失败时由 MsgUtil.err 弹提示。
+
+         layout_below="@id/top" 是硬要求（26.11.02）：它排在 top 之后，RelativeLayout 会把它
+         画在顶栏上面，点击也从后往前先给它。以前铺满整页，`setOnEmptyRetry`（推荐 / 动态 /
+         热搜 / 直播等页都调）一装监听器，顶栏那一条就变成「点一下重拉列表」——首页菜单栏
+         打不开、普通页面退不出去。具体成因见 activity_simple_refresh.xml 同一处注释。 -->
+    <TextView
+        android:id="@+id/emptyTip"
+        android:padding="@dimen/space_xl"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top"
+        android:gravity="center"
+        android:text="@string/text_list_empty"
+        android:textAlignment="center"
+        android:textSize="14sp"
+        android:textColor="?android:attr/textColorSecondary"
+        android:visibility="gone" />
+
+</RelativeLayout>

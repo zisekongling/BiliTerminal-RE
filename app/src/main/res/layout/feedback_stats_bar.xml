@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    我的反馈页底部的「统计」入口条（26.12.05 新增）。
+
+    挂法照 activity/video/local/DownloadListActivity 的底部条：取 swipeRefreshLayout 的父容器
+    （activity_simple_refresh.xml 里那个竖直 LinearLayout）addView 进来，末尾就是页面底部。
+    默认 GONE：列表为空时没有可统计的东西，由 FeedbackListActivity 按需显示。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/feedback_stats_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
+    android:elevation="8dp"
+    android:orientation="horizontal"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="6dp"
+    android:visibility="gone">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:text="@string/feedback_stats_entry"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        app:drawableEndCompat="@drawable/arrow_forward" />
+</LinearLayout>

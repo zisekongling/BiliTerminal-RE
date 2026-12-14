@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 原生播放控件的按压态也走具体资源色，使低版本系统可以直接绘制。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="@color/player_m3_outline_variant" />
+            <corners android:radius="@dimen/card_round" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@color/player_m3_surface_container_high" />
+            <corners android:radius="@dimen/card_round" />
+        </shape>
+    </item>
+</selector>

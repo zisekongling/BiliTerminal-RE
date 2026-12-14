@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    观看报告共用的区间条（24 小时 / 7 天 / 30 天）。
+    时长页与时段页都 include 这一份，选中档位共用同一个存档键（watch_report_range）。
+    三格顺序必须与 WatchReportBaseActivity.RANGE_ORDER 一致。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/watch_range_bar"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/watch_range_24h"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:background="?attr/selectableItemBackground"
+        android:paddingVertical="0dp"
+        android:text="@string/watch_report_range_24h"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/text_body"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <TextView
+        android:id="@+id/watch_range_7d"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:background="?attr/selectableItemBackground"
+        android:paddingVertical="0dp"
+        android:text="@string/watch_report_range_7d"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/text_body"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+
+    <TextView
+        android:id="@+id/watch_range_30d"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:minHeight="@dimen/segmented_bar_min"
+        android:background="?attr/selectableItemBackground"
+        android:paddingVertical="0dp"
+        android:text="@string/watch_report_range_30d"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/text_body"
+        app:autoSizeMaxTextSize="@dimen/text_body"
+        app:autoSizeMinTextSize="8sp"
+        app:autoSizeStepGranularity="1sp"
+        app:autoSizeTextType="uniform" />
+</LinearLayout>

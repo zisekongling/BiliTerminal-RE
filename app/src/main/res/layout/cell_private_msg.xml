@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 私信气泡条目（V3，26.12.10 补注）：条目外层刻意「无容器、无分割线」，
+     气泡本身（文字卡 / 图片 / 视频卡）就是内容，条目只负责按类型显示其中一种，
+     外面再套一层卡片或分割线只会多一层框。
+     与消息中心的通栏行 + 分割线（cell_message）、会话卡的单层 FrameLayout + 圆角卡
+     （cell_private_session）三族形态各自保留，是刻意不同，不是漏改。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_height="wrap_content"
+    android:layout_width="match_parent"
+    android:orientation="vertical"
+    android:id="@+id/msg_layout">
+
+    <!-- 昵称 + 时间（反馈 #267）。做成一行是为了不改变下面各气泡的排版；
+         时间默认 GONE，时间戳缺失时保持隐藏（见 adapter/message/PrivateMsgAdapter.kt）。
+         反馈 #490 起这一行改满宽：昵称吃满剩余宽度（weight=1）才不会把长名字挤出屏幕，
+         时间仍贴行尾；省号的宽度不够时昵称走 MarqueeTextView 跑马灯，
+         关掉「私信名字跑马灯」后回落省略号（接线在 PrivateMsgAdapter）。 -->
+    <LinearLayout
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginHorizontal="6dp">
+
+        <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:textSize="11sp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:id="@+id/msg_name"
+            android:textStyle="bold"
+            android:text="@string/text_cellelectricuser_02" />
+
+        <TextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_marginStart="6dp"
+            android:textSize="9sp"
+            android:alpha="0.6"
+            android:maxLines="1"
+            android:visibility="gone"
+            android:id="@+id/msg_time" />
+
+    </LinearLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        android:layout_height="wrap_content"
+        android:layout_width="wrap_content"
+        android:visibility="gone"
+        android:layout_margin="5dp"
+        android:id="@+id/msg_type_text_card">
+
+        <TextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_margin="8dp"
+            android:id="@+id/msg_text_content"
+            android:text="" />
+
+    </com.google.android.material.card.MaterialCardView>
+
+    <include
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:layout_margin="5dp"
+        android:visibility="gone"
+        layout="@layout/cell_video_list" />
+
+    <ImageView
+        android:contentDescription="@string/a11y_private_msg_picture"
+        android:layout_height="60dp"
+        android:layout_width="60dp"
+        android:layout_margin="5dp"
+        android:visibility="gone"
+        android:id="@+id/msg_type_pic" />
+
+    <TextView
+        android:layout_height="wrap_content"
+        android:layout_width="wrap_content"
+        android:id="@+id/msg_type_tip_text"
+        android:layout_marginBottom="4dp"
+        android:alpha="0.7"
+        android:textSize="11sp"
+        android:layout_gravity="center"
+        android:visibility="gone" />
+</LinearLayout>

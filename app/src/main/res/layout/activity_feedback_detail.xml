@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  「我的反馈」详情页（26.10.16 新增，只读）。
+
+  顶栏 + 可滚动的正文体，结构与 activity_feedback.xml 一致；滚动用工程既有的
+  RotaryScrollView（支持手表表冠），不引入任何新 drawable / 主题属性，7 套主题都要成立。
+
+  回复区（reply_section）默认 GONE：回复为空时整块不显示，别在页面上留一个空白标题。
+-->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".activity.feedback.FeedbackDetailActivity">
+
+    <RelativeLayout
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true">
+
+        <TextView
+            android:id="@+id/pageName"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_alignParentLeft="true"
+            android:layout_marginVertical="3dp"
+            android:layout_marginStart="8dp"
+            android:layout_toStartOf="@id/timeText"
+            android:layout_toLeftOf="@id/timeText"
+            android:lines="1"
+            android:text="@string/uitext_feedbackdetailactivity_002"
+            android:textStyle="bold"
+            app:drawableStartCompat="@drawable/arrow_back" />
+
+        <com.RobinNotBad.BiliClient.ui.widget.TextClock
+            android:id="@+id/timeText"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentRight="true"
+            android:layout_marginVertical="3dp"
+            android:layout_marginEnd="8dp"
+            android:textSize="?attr/reBiliTextSizePageClock"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+    </RelativeLayout>
+
+    <!-- id 是给「发送成功后滚到时间线末尾」用的（FeedbackDetailActivity.scrollToBottom）。 -->
+    <com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView
+        android:id="@+id/detail_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/top">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="4dp">
+
+            <!-- 第一行：分类 + 三态（待回复 / 已回复 / 已结束） -->
+            <TextView
+                android:id="@+id/detail_meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                tools:text="功能异常 · 已回复" />
+
+            <!--
+              26.11.27：状态行下面单独一行的动作胶囊（不塞进上面那行：13sp 粗体已经占满一行，
+              再挤一个可点元素在 300×300 的表盘上很容易误触）。
+              「已回复」时是「问题已解决？」的结案入口；「已结束」时只作提示、不可点；「待回复」时整块隐藏。
+            -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/detail_state_action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
+                android:visibility="gone"
+                app:cardCornerRadius="10dp"
+                app:cardElevation="0dp"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/detail_state_action_text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
+                    android:textSize="12sp"
+                    tools:text="问题已解决？" />
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:id="@+id/detail_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:alpha="0.7"
+                android:textSize="11sp"
+                tools:text="2026-10-09 21:19" />
+
+            <!-- 反馈完整正文（详情页不截断，全量显示） -->
+            <TextView
+                android:id="@+id/detail_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textSize="13sp"
+                tools:text="播放器在切集的时候会闪退，复现步骤：先播一个视频再点下一集。" />
+
+            <!-- 用户提交时带的截图（26.11.27 新增）：一行 48dp 缩略图，点开全屏看。没有图时 GONE。 -->
+            <LinearLayout
+                android:id="@+id/detail_images"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <!-- 联系方式：用户没填时在代码里置 GONE -->
+            <TextView
+                android:id="@+id/detail_contact"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:alpha="0.8"
+                android:textSize="11sp"
+                android:visibility="gone"
+                tools:text="联系方式：qq:123456"
+                tools:visibility="visible" />
+
+            <!-- 对话区：一条按时间交错的时间线（26.10.16 起两侧都有消息）。
+                 为空时整块 GONE，不留空白标题。 -->
+            <LinearLayout
+                android:id="@+id/reply_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <!-- 文案由代码按内容决定：只有开发者回复时叫「开发者回复」更具体，
+                     一旦有来回就叫「对话记录」。这里的文字只是布局预览用。 -->
+                <TextView
+                    android:id="@+id/reply_header"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    tools:text="对话记录" />
+
+                <LinearLayout
+                    android:id="@+id/reply_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+            </LinearLayout>
+
+            <!-- 「追加说明」入口（26.10.16 新增，26.12.05 改为跳发送页）。
+                 做成卡片而不是底部按钮：本页主体已经全是卡片，异形按钮会显得「不属于这一列」
+                 （同一个教训在反馈页的勾选框上吃过一次）。
+                 点它跳评论区的发送页（带图、带换行都在那边），本页不再内嵌输入框 ——
+                 手表上键盘会顶掉半屏，长文和配图在专用页面里才写得下去。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/add_note_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="8dp"
+                    android:layout_marginVertical="6dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/uitext_feedbackdetailactivity_008"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:alpha="0.7"
+                        android:text="@string/text_activityfeedbackdetail_01"
+                        android:textSize="11sp" />
+
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+        </LinearLayout>
+
+    </com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView>
+
+</RelativeLayout>

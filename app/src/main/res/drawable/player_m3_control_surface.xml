@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 沉浸式播放器控件使用 surface-container 的低透明度和细描边。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/player_m3_control_surface" />
+    <stroke android:width="1dp" android:color="@color/player_m3_outline_variant" />
+    <corners android:radius="@dimen/card_round" />
+</shape>

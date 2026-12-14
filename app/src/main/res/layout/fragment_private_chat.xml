@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  私信聊天页 ViewPager 第 0 页：消息列表 + 底部「写私信」按钮。
+  顶栏（标题 / 时钟 / 刷新）在宿主 PrivateMsgActivity 里，不随页滑动。
+-->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+        android:id="@+id/msg_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingTop="4dp"
+        android:paddingBottom="60dp" />
+
+    <!--
+      底部铺满的「写私信」按钮：点开写评论页的私信模式，输入框、表情、图片、换行、发送
+      全部复用评论区那一套。保留滚动时的收起动画。
+    -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/write_msg_btn"
+        style="@style/ButtonStyle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_marginStart="@dimen/activity_padding_horizontal"
+        android:layout_marginEnd="@dimen/activity_padding_horizontal"
+        android:layout_marginBottom="4dp"
+        android:text="@string/pagename_write_private" />
+
+</RelativeLayout>

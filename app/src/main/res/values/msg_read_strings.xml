@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  消息列表「一键已读」（26.12.05）的全部文案。
+
+  为什么不写进 res/values/strings.xml：该文件由并行批次占用，新增键集中在本文件避免冲突
+  （与 favorite_port_strings.xml / follow_port_strings.xml 同一套做法）。命名前缀统一 msg_read_，
+  加载入口是 activity/message/MessageActivity——私信会话逐条 update_ack、系统通知 acknowledgeSystem
+  都是真已读；回复 / 赞 / @ 没有服务端置读接口，只能清本地角标，且必须在结果提示里如实说明「刷新后会恢复」。
+  文案里引用的动态值一律用带编号的占位符（%1$d），避免多参数格式化时错位。
+-->
+<resources>
+
+    <!-- 入口 -->
+    <string name="msg_read_entry">一键已读消息</string>
+
+    <!-- 确认框 -->
+    <string name="msg_read_confirm_title">一键已读消息</string>
+    <string name="msg_read_confirm_message">把当前列表里 %1$d 个未读私信会话标为已读，并清掉系统通知与回复 / 赞 / @ 的角标？\n私信与系统通知是真已读；回复 / 赞 / @ 只在本地清角标，刷新后会恢复。此操作不可撤销。</string>
+    <string name="msg_read_confirm_action">全部已读</string>
+    <string name="msg_read_no_unread">当前没有未读消息</string>
+
+    <!-- 结果提示 -->
+    <string name="msg_read_result">私信已读 %1$d 个会话，失败 %2$d 个</string>
+    <string name="msg_read_system_failed">系统通知置读失败</string>
+    <string name="msg_read_fake_cleared">回复 / 赞 / @ 的角标已在本地清掉，但服务端未读不会消失，下次刷新会恢复</string>
+
+</resources>

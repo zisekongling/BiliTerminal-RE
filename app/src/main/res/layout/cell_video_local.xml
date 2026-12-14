@@ -1,0 +1,120 @@
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardView"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+    android:layout_marginVertical="@dimen/list_margin_vertical">
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <CheckBox
+            android:id="@+id/checkbox_select"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            android:layout_marginStart="4dp"
+            android:visibility="gone" />
+
+        <!-- 封面行改成 ConstraintLayout：原来把 app:layout_constraintDimensionRatio 写在 LinearLayout 里，
+             声明完全失效，行高由每张图自身比例决定（同 cell_video_list.xml 的问题） -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/linearLayout"
+            android:paddingVertical="14dp"
+            android:paddingHorizontal="12dp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_toEndOf="@id/checkbox_select">
+
+            <ImageView
+                android:contentDescription="@null"
+                android:id="@+id/img_cover"
+                android:importantForAccessibility="no"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:scaleType="centerCrop"
+                android:src="@mipmap/placeholder"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintDimensionRatio="16:9"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_percent="0.48" />
+
+            <!-- 时长角标（26.11.29，卡片时长功能）：样式与在线卡片 cell_video_list.xml 的
+                 text_duration 完全一致（同一个 bg_cover_duration），保证两种卡片视觉统一。
+                 是否显示由 CacheListAdapter.showVideo 按「设置 → 卡片显示时长」与本条缓存
+                 有没有探到时长共同决定；holder 会复用，显示与隐藏两支都要显式设置。 -->
+            <TextView
+                android:id="@+id/text_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="2dp"
+                android:layout_marginBottom="2dp"
+                android:background="@drawable/bg_cover_duration"
+                android:includeFontPadding="false"
+                android:paddingHorizontal="3dp"
+                android:paddingVertical="1dp"
+                android:textColor="@android:color/white"
+                android:textSize="9sp"
+                android:visibility="gone"
+                app:layout_constraintBottom_toBottomOf="@id/img_cover"
+                app:layout_constraintEnd_toEndOf="@id/img_cover" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:orientation="vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toEndOf="@id/img_cover"
+                app:layout_constraintTop_toTopOf="parent">
+
+                <TextView
+                    android:id="@+id/text_title"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/text_cellsettingtitle_01"
+                    android:textSize="@dimen/text_body" />
+
+                <TextView
+                    android:id="@+id/text_extra"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                    android:textSize="?attr/reBiliTextSizeCardCaption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="11.4M" />
+
+                <TextView
+                    android:id="@+id/text_speed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:alpha="0.9"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="@dimen/text_caption"
+                    android:visibility="gone"
+                    app:drawableStartCompat="@drawable/icon_download"
+                    android:drawablePadding="4dp" />
+            </LinearLayout>
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <View
+            android:id="@+id/progress"
+            android:layout_width="0px"
+            android:layout_height="0dp"
+            android:layout_alignTop="@+id/linearLayout"
+            android:layout_alignBottom="@id/linearLayout"
+            android:alpha="0.3"
+            android:background="@color/status_success"
+            android:visibility="gone" />
+    </RelativeLayout>
+
+
+</com.google.android.material.card.MaterialCardView>
