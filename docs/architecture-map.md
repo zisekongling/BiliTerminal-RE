@@ -1951,8 +1951,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 - **症状**：双击快进 / 双击恢复缩放与单击显隐控制栏互相抢——双击被当成两次单击，或者要等一大截才响应；关掉「双击快进」后双击干脆不识别。
 - **根因**：曾经有两条判定链路——`PlayerActivity.clickUI()` 用 `timestamp_click` 自己算时间差，`GestureDetector` 又判一次 `onDoubleTap`。两条链路消费同一个触摸序列、窗口对不上，谁先拿走谁赢。
-- **现在的唯一链路**：`activity/player/PlayerActivity.kt:2285-2289` 的 `doubleTapGestureDetector` **无条件创建**（没开双击快进也照样要认双击，否则双击会退化成两次单击去显隐控制栏）；`:2504-2511` 的 `clickUI()` **只收放控制栏**、不再兼职判双击；`:2550-2586` 的 `scheduleDoubleTapAction` 用 `mainHandler.postDelayed(..., ViewConfiguration.getDoubleTapTimeout().toLong())`，延迟统一取系统值、不写自己的常量；`:2589-2592` `cancelPendingDoubleTap()`，`:6607` `onDestroy` 必须调（否则退出播放页后延时的回调还打在已销毁的视图上）。
-- **缩放与双击的交界**：两指按下会先被 `GestureDetector` 记成一次 tap，所以双击时动作要推迟一个双击超时（`:2297-2300`），真正进入缩放时再 `cancelPendingDoubleTap()` 撤销（`:2339`）。改手势时这两处必须一起看。
+- **现在的唯一链路**：`PlayerActivity.doubleTapGestureDetector` 无条件创建，`clickUI()` 只收放控制栏。`scheduleDoubleTapAction` 在第二次按下时记住动作和系统双击窗口的截止时刻，`onDoubleTapEvent` 收到抬手才用 `postAtTime` 提交动作。
+- **缩放与双击的交界（#606）**：手指按住超过双击窗口后仍可拖动缩放。两条触摸路径一旦识别缩放就用 `cancelPendingDoubleTap()` 撤销动作。手势取消、页面暂停和销毁也要撤销。
 - **别再写第二条时间戳判定**：谁想「顺手在 `clickUI` 里加个 `timestamp_click` 判双击」都会重现 #479——判定与执行必须共用同一个延时源（`ViewConfiguration.getDoubleTapTimeout()`）。
 
 ## 8. UI 基建速查（新增页面临摹用）
@@ -2737,7 +2737,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **背景**：反馈 #511「放着放着就卡死了」——`-10000` 触发自动重试后，播放器既不回调 `onPrepared` 也不回调 `onError`，界面一直转圈。
 - **坑 1：停滞看门狗的判据把「没准备好」当成「没事」。** `checkStall()` 开头 `if (!isPrepared || !isPlaying || isSeeking || playerError) { resetStallTracking(); return }`——自动重试后 `isPrepared` / `isPlaying` 都是 false，这条永远早退；进度循环在 `progressPollIntervalMs` 返回 0 时整个停掉，`checkStall()` 也就不再跑。
 - **坑 2：点播没有准备超时。** 直播有 `livePrepareWatchdog`（10 秒换线）、回前台有 `vodResumeWatchdog`（10 秒无帧重建），唯独点播起播 / 重试后重新起播没有任何超时；`PlayerSurfaceBinder.await()` 等 surface 也没有超时，surface 一直不来时 `startPrepare` 根本不会执行。
-- **现在怎么做**：`player/VodPrepareTimeoutPolicy.kt`（纯函数）——一轮准备（等 surface / `prepareAsync`）20 秒内没 prepared 就走既有 `showErrorGuide`（在线按「网络」、本地按「未知」，不新增枚举值与字符串），拖动中最多再等 2 轮 × 5 秒；`PlayerActivity` 在 `setDisplay()` 与 `MPPrepare` 的 `prepareAsync()` 之后挂看门狗，`onPrepared` / `handlePlayerError` / `retryAfterPlayerError` / `onPause` / `cancelAllTimers` / `showErrorGuide` 取消或清标记，`onStart` 回前台时若仍 pending 就重挂。`setDisplay()` 可能在后台线程被调，arm / cancel 一律回到主线程再动状态。计时是「一轮准备」而不是「从点开算起」：surface 迟到、`prepareAsync` 才开始时重新计时，所以用户看到的总等待可能比 20 秒长。
+- **现在怎么做（#570、#603）**：`player/VodPrepareTimeoutPolicy.kt` 在每轮点播准备 20 秒后更新加载文字，60 秒后才显示重试等操作，拖动中最多再等 2 轮 × 5 秒。超时本身不判定网络错误。准备成功、确实出错、换轮和销毁时只收起对应的慢加载提示。等 surface 和实际开始 prepare 分别计时，回前台仍未就绪也会重新计时。
 - **不改的地方**：自动重试次数与线路切换逻辑不动——超时后只给错误引导，用户点「重试」时 `autoRetryUsed` 照旧归零。
 
 ---

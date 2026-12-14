@@ -1107,6 +1107,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 已排队、还没执行的双击副作用（暂停 / 快进 / 恢复缩放），见 [scheduleDoubleTapAction]。
      */
     private var pendingDoubleTap: Runnable? = null
+    private var doubleTapDueAt = 0L
     private var onLongClick: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
@@ -1208,6 +1209,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var autoRetryBaselineMs = 0L
     /** 本轮是否已经弹过引导：同一串 onError 回调不许连弹 */
     private var retryGuideShown = false
+    private var prepareTimeoutDialog: android.app.Dialog? = null
 
     private var loop_enabled: Boolean = false
     private var auto_next_enabled = false
@@ -2600,6 +2602,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 scheduleDoubleTapAction(if (seekByZone) e.x else null)
                 return true
             }
+
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                val action = pendingDoubleTap ?: return false
+                when (e.actionMasked) {
+                    // #606：第二次按住超过双击窗口再拖动，仍可能是单指缩放。
+                    // 抬手才允许执行，普通双击沿用原截止时刻，不额外多等一轮。
+                    MotionEvent.ACTION_UP -> mainHandler?.postAtTime(action, doubleTapDueAt)
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelPendingDoubleTap()
+                }
+                return true
+            }
         })
 
         if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SCALE, true)) {
@@ -2839,7 +2852,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /**
      * 把双击的副作用推迟一个双击超时（约 300ms）再执行（反馈 #479：缩放卡住 / 缩放不了）。
      *
-     * 这三百毫秒是判定窗口而不是纯延迟：窗口内只要 [ViewScaleGestureListener.scaling] 变成 true，
+     * 第二次按下后直到抬手，只要 [ViewScaleGestureListener.scaling] 变成 true，
      * 两条触摸投喂路径都会调 [cancelPendingDoubleTap]，暂停 / 快进 / 恢复缩放整段不执行。以前的
      * 顺序是「双击先暂停 → 手指接着拖动缩放」，用户看到的就是「一点就暂停，然后缩不了」。
      * 代价：双击响应晚约 300ms。
@@ -2849,7 +2862,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun scheduleDoubleTapAction(tapX: Float?) {
         cancelPendingDoubleTap()
-        val handler = mainHandler ?: return
+        doubleTapDueAt = android.os.SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout()
         val runnable = Runnable {
             pendingDoubleTap = null
             if (tapX == null) {
@@ -2882,7 +2895,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }
         }
         pendingDoubleTap = runnable
-        handler.postDelayed(runnable, ViewConfiguration.getDoubleTapTimeout().toLong())
     }
 
     /** 取消还没执行的双击副作用；没排队时什么都不做。 */
@@ -4368,7 +4380,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (isLiveMode) {
             armLivePrepareWatchdog()
         } else {
-            // 反馈 #511：真正开始 prepare 了，重新计时（等 surface 那段不占这 20 秒）
+            // 真正开始 prepare 后重新计时。
             armVodPrepareWatchdog()
         }
         Logu.v("开始准备")
@@ -6085,6 +6097,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     private fun armVodPrepareWatchdogOnMain() {
+        dismissPrepareTimeout()
         cancelVodPrepareWatchdogOnMain()
         if (!VodPrepareTimeoutPolicy.shouldArm(
                 isLiveMode = isLiveMode,
@@ -6095,6 +6108,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         vodPreparePending = true
         val gen = vodPrepareWatchdogGeneration
         var rechecksUsed = 0
+        var hintShown = false
         val watchdog = object : Runnable {
             override fun run() {
                 if (gen != vodPrepareWatchdogGeneration) return
@@ -6108,9 +6122,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     isInForeground = isInForeground,
                     isSeeking = isSeeking,
                     waitingThirdPartySource = waitingThirdPartySource,
-                    rechecksUsed = rechecksUsed
+                    rechecksUsed = rechecksUsed,
+                    hintShown = hintShown
                 )) {
                     VodPrepareTimeoutPolicy.Action.NONE -> Unit
+                    VodPrepareTimeoutPolicy.Action.SHOW_LOADING_HINT -> {
+                        hintShown = true
+                        loading_text0.setText(R.string.player_prepare_wait)
+                        vodPrepareWatchdog = this
+                        mainHandler?.postDelayed(this,
+                            VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS - VodPrepareTimeoutPolicy.LOADING_HINT_MS)
+                    }
                     VodPrepareTimeoutPolicy.Action.RECHECK -> {
                         rechecksUsed++
                         vodPrepareWatchdog = this
@@ -6118,21 +6140,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     VodPrepareTimeoutPolicy.Action.SHOW_ERROR_GUIDE -> {
                         vodPreparePending = false
-                        // 不再无限转圈：先把转圈收掉，再给引导
-                        loading_info.visibility = View.GONE
-                        anim_loading?.stop()
+                        // 底层仍在准备，用户收起重试框后继续显示加载状态。
                         Logu.w(
                             "起播超时",
                             "点播准备超过 ${VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS}ms 仍无结果，弹错误引导" +
                                 "（prepared=$isPrepared error=$playerError foreground=$isInForeground seeking=$isSeeking）"
                         )
-                        showErrorGuide(VodPrepareTimeoutPolicy.guideKind(isOnlineVideo), 0, 0)
+                        showErrorGuide(PlayerErrorPolicy.Kind.UNKNOWN, 0, 0, prepareTimeout = true)
                     }
                 }
             }
         }
         vodPrepareWatchdog = watchdog
-        mainHandler?.postDelayed(watchdog, VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS)
+        mainHandler?.postDelayed(watchdog, VodPrepareTimeoutPolicy.LOADING_HINT_MS)
     }
 
     /** 撤掉看门狗（换代 + 从 Handler 上摘掉）。不影响 [vodPreparePending]：回前台时还要靠它重新挂。 */
@@ -6330,6 +6350,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 记错误态（controlVideo 见到它会把「点播放」当重试）→ 有预算就静默重试 → 预算用完才弹引导。
      */
     private fun handlePlayerError(what: Int, extra: Int) {
+        runOnUiThread { dismissPrepareTimeout() }
         // IJK 出错后可能连续回调：UI 停止每次都做，但「重试 / 引导」的决策只做第一次
         val firstError = !playerError
         playerError = true
@@ -6587,16 +6608,17 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 之前这里只有一句「错误码：-10000」，等于把排查丢给用户。现在至少说清"是什么问题、还能做什么"；
      * 入口集合交给 PlayerErrorPolicy 决定（直播与本地没有换清晰度，单档视频也不给这种假选项）。
      */
-    private fun showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int) {
+    private fun showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int, prepareTimeout: Boolean = false) {
         if (destroyed || isFinishing()) return
         // 反馈 #511：引导已经给出，这一轮准备不再等结果
         vodPreparePending = false
         cancelVodPrepareWatchdog()
         runOnUiThread {
             if (destroyed || isFinishing() || retryGuideShown) return@runOnUiThread
+            if (prepareTimeout && (isPrepared || playerError || !isInForeground)) return@runOnUiThread
             retryGuideShown = true
 
-            val head = when (kind) {
+            val head = if (prepareTimeout) getString(R.string.player_prepare_retry) else when (kind) {
                 PlayerErrorPolicy.Kind.NO_URL -> getString(R.string.player_port_err_msg_no_url)
                 PlayerErrorPolicy.Kind.NO_FILE -> getString(R.string.player_port_err_msg_no_file)
                 PlayerErrorPolicy.Kind.SOURCE_REJECTED -> getString(R.string.player_port_err_msg_source)
@@ -6609,7 +6631,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             val code = if (what != 0) what else extra
             if (code != 0) lines.add(getString(R.string.player_port_err_code, code))
             if (autoRetryUsed > 0) lines.add(getString(R.string.player_port_err_retried, autoRetryUsed))
-            if (isOnlineVideo && mid == 0L) lines.add(getString(R.string.player_port_err_login_hint))
+            if (!prepareTimeout && isOnlineVideo && mid == 0L) lines.add(getString(R.string.player_port_err_login_hint))
 
             val actions = PlayerErrorPolicy.guideActions(isOnlineVideo, isLiveMode, qnValueList?.size ?: 0)
             val items = actions.map {
@@ -6620,9 +6642,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
             }
 
-            TerminalDialog.actionList(
+            val guide = TerminalDialog.actionList(
                 this,
-                getString(R.string.player_port_err_title),
+                getString(if (prepareTimeout) R.string.player_prepare_wait else R.string.player_port_err_title),
                 lines.joinToString("\n"),
                 items
             ) { index ->
@@ -6640,8 +6662,26 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                     PlayerErrorPolicy.Action.EXIT -> finish()
                 }
-            }.show()
+            }
+            if (prepareTimeout) {
+                prepareTimeoutDialog = guide
+                guide.setOnDismissListener {
+                    if (prepareTimeoutDialog === guide) {
+                        prepareTimeoutDialog = null
+                        retryGuideShown = false
+                    }
+                }
+            }
+            guide.show()
         }
+    }
+
+    /** 只收起慢加载提示，避免误关真正的播放错误。 */
+    private fun dismissPrepareTimeout() {
+        val guide = prepareTimeoutDialog ?: return
+        prepareTimeoutDialog = null
+        retryGuideShown = false
+        guide.dismiss()
     }
 
     @SuppressLint("SetTextI18n")
@@ -7898,6 +7938,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 能看到完整的多指序列。卡片打开时（[layout_card_bg] 的遮罩）不补喂，免得捏合穿透到视频上。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
+        if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
         scaleFedByControlListener = false
         val handled = super.dispatchTouchEvent(ev)
         val cardOpen = ::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE
@@ -7921,6 +7963,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onPause() {
         super.onPause()
+        cancelPendingDoubleTap()
         Logu.v("onPause")
         // 又离开前台了：回前台续播的出帧看门狗撤掉，别在后台/保活态里重建播放器
         cancelVodResumeWatchdog()
@@ -8121,6 +8164,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     override fun onDestroy() {
+        dismissPrepareTimeout()
         // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
         // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，
         // 泄漏的回调还会继续操作已销毁的 Activity。用 destroyed 标志防止重复释放。
@@ -12997,6 +13041,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         vodPreparePending = false
         liveUrlRefreshedInCycle = false
         isPrepared = true
+        runOnUiThread {
+            if (!destroyed && mediaPlayer === ijkPlayer) dismissPrepareTimeout()
+        }
         video_all = ijkPlayer!!.duration.toInt()
         lastBatteryIntent?.let(::onBatteryChanged)
 

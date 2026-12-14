@@ -23,7 +23,8 @@ class VodPrepareTimeoutPolicyTest {
         isInForeground: Boolean = true,
         isSeeking: Boolean = false,
         waitingThirdPartySource: Boolean = false,
-        rechecksUsed: Int = 0
+        rechecksUsed: Int = 0,
+        hintShown: Boolean = true
     ) = VodPrepareTimeoutPolicy.decide(
         destroyed = destroyed,
         finishing = finishing,
@@ -33,7 +34,8 @@ class VodPrepareTimeoutPolicyTest {
         isInForeground = isInForeground,
         isSeeking = isSeeking,
         waitingThirdPartySource = waitingThirdPartySource,
-        rechecksUsed = rechecksUsed
+        rechecksUsed = rechecksUsed,
+        hintShown = hintShown
     )
 
     // ---- 挂不挂 ----
@@ -135,23 +137,24 @@ class VodPrepareTimeoutPolicyTest {
         )
     }
 
-    // ---- 引导用哪类文案 ----
-
     @Test
-    fun `在线视频说网络不稳本地文件说播放器遇到了错误`() {
-        assertEquals(PlayerErrorPolicy.Kind.NETWORK, VodPrepareTimeoutPolicy.guideKind(isOnline = true))
-        assertEquals(PlayerErrorPolicy.Kind.UNKNOWN, VodPrepareTimeoutPolicy.guideKind(isOnline = false))
+    fun `首次到点只更新加载提示且成功后不再提示`() {
+        assertEquals(VodPrepareTimeoutPolicy.Action.SHOW_LOADING_HINT, decide(hintShown = false))
+        assertEquals(VodPrepareTimeoutPolicy.Action.NONE, decide(isPrepared = true, hintShown = false))
+        assertEquals(VodPrepareTimeoutPolicy.Action.NONE, decide(isPrepared = true, hintShown = true))
+        assertEquals(VodPrepareTimeoutPolicy.Action.SHOW_ERROR_GUIDE, decide(hintShown = true))
     }
 
     // ---- 阈值 ----
 
     @Test
     fun `总等待有上限`() {
-        assertEquals(20_000L, VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS)
+        assertEquals(20_000L, VodPrepareTimeoutPolicy.LOADING_HINT_MS)
+        assertEquals(60_000L, VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS)
         assertEquals(5_000L, VodPrepareTimeoutPolicy.RECHECK_DELAY_MS)
         assertTrue(VodPrepareTimeoutPolicy.MAX_RECHECKS == 2)
         val total = VodPrepareTimeoutPolicy.VOD_PREPARE_TIMEOUT_MS +
             VodPrepareTimeoutPolicy.RECHECK_DELAY_MS * VodPrepareTimeoutPolicy.MAX_RECHECKS
-        assertEquals(30_000L, total)
+        assertEquals(70_000L, total)
     }
 }

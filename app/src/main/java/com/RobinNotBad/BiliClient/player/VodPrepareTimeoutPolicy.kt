@@ -18,20 +18,22 @@ object VodPrepareTimeoutPolicy {
      * 点播一轮准备（等 surface + prepareAsync）的上限。
      *
      * 比直播的准备超时（[PlayerSurfaceRebindPolicy.LIVE_PREPARE_TIMEOUT_MS]，10 秒）宽：点播要先等
-     * surface 回调、再等首帧缓冲，弱网下十几秒才出结果并不少见；20 秒也和点播停滞看门狗的
-     * 30 秒同量级。
+     * surface 回调、再等首帧缓冲。长视频准备较慢，先更新加载提示，再给重试入口。
      */
-    const val VOD_PREPARE_TIMEOUT_MS = 20_000L
+    const val LOADING_HINT_MS = 20_000L
+    const val VOD_PREPARE_TIMEOUT_MS = 60_000L
 
     /** 用户正在拖动进度条时，延后再查一次的间隔。 */
     const val RECHECK_DELAY_MS = 5_000L
 
-    /** 最多再查几次；用完就必须给引导，保证总等待有上限（20 秒 + 2 × 5 秒）。 */
+    /** 拖动时最多额外等待两次。 */
     const val MAX_RECHECKS = 2
 
     enum class Action {
         /** 这一轮已经有别的结论（出错 / 已就绪 / 页面不在了），什么都不做。 */
         NONE,
+
+        SHOW_LOADING_HINT,
 
         /** 暂时不该下结论，再等一小段。 */
         RECHECK,
@@ -65,7 +67,8 @@ object VodPrepareTimeoutPolicy {
         isInForeground: Boolean,
         isSeeking: Boolean,
         waitingThirdPartySource: Boolean,
-        rechecksUsed: Int
+        rechecksUsed: Int,
+        hintShown: Boolean = true
     ): Action {
         if (destroyed || finishing) return Action.NONE
         if (isLiveMode) return Action.NONE
@@ -73,12 +76,9 @@ object VodPrepareTimeoutPolicy {
         if (playerError) return Action.NONE
         if (!isInForeground) return Action.NONE
         if (waitingThirdPartySource) return Action.NONE
+        if (!hintShown) return Action.SHOW_LOADING_HINT
         if (isSeeking && rechecksUsed < MAX_RECHECKS) return Action.RECHECK
         return Action.SHOW_ERROR_GUIDE
     }
 
-    /** 超时后引导用哪一类文案：在线视频说网络不稳，本地文件说播放器遇到了错误。 */
-    @JvmStatic
-    fun guideKind(isOnline: Boolean): PlayerErrorPolicy.Kind =
-        if (isOnline) PlayerErrorPolicy.Kind.NETWORK else PlayerErrorPolicy.Kind.UNKNOWN
 }

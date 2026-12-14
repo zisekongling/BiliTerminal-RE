@@ -168,9 +168,12 @@ class VideoInfoActivity : BaseActivity() {
 
             override fun onPageSelected(position: Int) {
                 updatePageName(mainTitle, position)
+                focusCurrentPage()
             }
 
-            override fun onPageScrollStateChanged(state: Int) {}
+            override fun onPageScrollStateChanged(state: Int) {
+                if (state == ViewPager.SCROLL_STATE_IDLE) focusCurrentPage()
+            }
         })
         updatePageName(mainTitle, viewPager.currentItem)
     }
@@ -198,13 +201,23 @@ class VideoInfoActivity : BaseActivity() {
 
     fun crossFade(fragmentView: View?) {
         AnimationUtils.crossFade(loading, fragmentView)
-        fragmentView?.post {
-            val scrollView = fragmentView.findViewById<View>(R.id.scrollView)
-            if (scrollView != null) {
-                scrollView.isFocusable = true
-                scrollView.isFocusableInTouchMode = true
-                scrollView.requestFocus()
-            }
+        focusCurrentPage()
+    }
+
+    /** 表冠沿焦点链分发。简介加载可能晚于翻页，不能把焦点从评论或推荐抢回去。 */
+    private fun focusCurrentPage() {
+        viewPager.post {
+            val adapter = viewPager.adapter as? ViewPagerFragmentAdapter ?: return@post
+            val page = adapter.getFragment(viewPager.currentItem) ?: return@post
+            val root = page.view ?: return@post
+            if (!root.isShown || root.hasFocus()) return@post
+            val target = when (page) {
+                is ReplyFragment, is VideoRcmdFragment -> root.findViewById<View>(R.id.recyclerView)
+                is VideoInfoFragment, is BangumiInfoFragment -> root.findViewById<View>(R.id.scrollView)
+                else -> null
+            } ?: return@post
+            target.isFocusableInTouchMode = true
+            target.requestFocus()
         }
     }
 

@@ -4515,4 +4515,6 @@
     <string name="player_skip_section_op_ed">片头片尾</string>
     <!-- 进度文案：当前位置 / 原片长（括号只在有可跳片段时出现） -->
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
+    <string name="player_prepare_wait">视频仍在加载中</string>
+    <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
 </resources>
