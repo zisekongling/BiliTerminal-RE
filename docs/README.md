@@ -69,7 +69,7 @@
 | [`review/fork-comparison-2026-11-20.md`](review/fork-comparison-2026-11-20.md) | **复核版**：实测三仓自 11-13 起 **0 个新提交**、逐条坐标仍有效；核对首批 9 项已落地且被新版播放器接住；把「还没做」的收成 R1–R19（各带现状坐标与成本）、第二批/第三批/大件排期与 4 个待拍板决策 | 想知道「还剩什么没移植、先做哪个」时读这份；逐条差异的来龙去脉仍查 11-13 版 |
 | [`review/fork-comparison-2026-11-13.md`](review/fork-comparison-2026-11-13.md) | **本轮（26.11.13 HEAD）三仓再对比**：G01–G32 去重后的差距总表（含成本/手表价值）、O1–O11 优化项、16 条不建议移植、**§5「已核对推翻的误报」**（大弹幕量保护与未读计数我方其实已有）、三批排期（小成本批量 / 动链路 / 单独立项）与 8 条待验；逐仓原始清单在 `review/forks/2026-11-13/` | 决定「从兄弟分支移植什么」时先读这份；逐仓细节按 `forks/2026-11-13/{revival,piano-ethan,cyq}.md` 查 |
 | [`superpowers/plans/2026-08-27-new-features-roadmap.md`](superpowers/plans/2026-08-27-new-features-roadmap.md) | 功能路线图 + 从各报告回迁的仍未落地项 | 排期 / 落地后 |
-| [外观系统路线图](superpowers/specs/2026-12-15-appearance-roadmap.md) · [主题审计规范](superpowers/specs/2026-12-15-appearance-audit.md) | 已确认方向，尚未实施。含 P0–P6 迁移、基线采样、Debug 展示页与离线报告验收 | 新增主题、调整外观优先级或规划视觉回归时 |
+| [外观系统路线图](superpowers/specs/2026-12-15-appearance-roadmap.md) · [主题审计规范](superpowers/specs/2026-12-15-appearance-audit.md) | P0 进行中，§2.5 介绍机型样本、静态清单与基线采集。后续含 Debug 展示页与离线报告验收 | 新增主题、调整外观优先级或规划视觉回归时 |
 | [`superpowers/specs/2026-10-20-menu-start-page.md`](superpowers/specs/2026-10-20-menu-start-page.md) | 菜单启动页与菜单设置说明改造：需求、验收标准、存储键与行结构设计 | 改菜单设置 / 启动流程时 |
 | [`superpowers/specs/2026-10-21-short-video-feed-protocol.md`](superpowers/specs/2026-10-21-short-video-feed-protocol.md) | 竖屏短视频取流协议修订：参数约定、会话级分页状态、横屏过滤、跨批去重、降级池与验收标准 | 改短视频取流 / 排查短视频页内容异常时 |
 | [`superpowers/specs/2026-10-22-disguise-mode.md`](superpowers/specs/2026-10-22-disguise-mode.md) | 伪装与安全：双击顶栏触发、两种样式与各自退出方式、三个存储键、手势层三个接线点、验收标准与已知取舍 | 改伪装页 / 顶栏双击手势时 |

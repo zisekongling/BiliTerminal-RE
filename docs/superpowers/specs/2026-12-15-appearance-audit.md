@@ -1,6 +1,6 @@
 # 主题审计规范（P0 与 P1）
 
-2026-12-15 初版，配套[外观系统路线图](2026-12-15-appearance-roadmap.md)。本规范定义待实施的检查和交付物。除下文明确记录的源码观察，尚无设备基线、性能结论或已通过的审计批次。
+2026-12-15 初版，配套[外观系统路线图](2026-12-15-appearance-roadmap.md)。P0 已开始，当前工具见 §2.5。阶段是否完成按 §2.4 逐项判断，P1 仍在规划中。
 
 ## 1. 审计对象与判断依据
 
@@ -73,6 +73,27 @@
 - 清单能从设置追到组件及对照项，未映射、例外和缺失设备都有位置和原因。
 - 两种主屏的最小起点均有可重放证据，T01–T04 各有观测或明确阻塞，至少一台手表具备可复测的性能样本。缺少最小样本时状态为未完成。
 - 基线带版本、环境与校验值，区分已确认规则、保留的旧行为、疑似问题、待人工判断。没有旧版证据的场景不得宣称兼容。
+
+### 2.5 首批工具与复现
+
+在仓库根目录使用 Python 3.10 以上版本。生成的清单和设备证据位于已忽略的 `outputs/theme-audit/`。采集不同版本时先保存旧清单，静态工具会重写同名输出。
+
+```powershell
+python tools/appearance/inventory.py
+python -m unittest discover -s tools/appearance
+python tools/appearance/device_samples.py "<本机机型统计 CSV>"
+```
+
+- `inventory/` 包含外观节点、关联设置键、候选代码引用、布局属性、样式继承、核心组合及摘要。用 `settings.json` 的 references 查 `references.json` 的文件和行号。模块引用仅供定位，脚本按当前 Kotlin 写法提取，无法证明实际调用、最终属性或资源限定符的胜出关系。
+- 机型统计以设备数加权，原始 CSV 和 `device-weights.json` 只留本地。脚本默认核对匿名样本，加 `--update` 才更新 [appearance-samples.tsv](../../../app/src/test/resources/watch-ui/appearance-samples.tsv)。仅保留形状、候选尺寸、物理 PPI 和 SDK 集合。SDK 列表不拆分计数，候选尺寸分别进入几何测试，统计仍按原行计一次。无分辨率只计入缺失量。
+- 首版 23 组匿名参数展开为 24 个尺寸用例。已知几何有 396、450、466、480 像素圆屏及 372×430、378×496、402×476 方屏。形状未知的窄长屏与候选分辨率只作压力样本。逻辑 DPI 从既有 [device-profiles.tsv](../../../app/src/test/resources/watch-ui/device-profiles.tsv) 或合成档读取，物理 PPI 不参与换算。SDK 集合不表示实际运行过对应 Android 版本。
+- `AppearanceDeviceSamplesTest` 随普通版 JVM 单测运行，核对边距、圆形弦宽、密度和矩阵关联。需要复测旧版界面时，按[构建规则](../../agents/build.md)在公开源码环境串行构建 `:app:assembleStandardDebug :app:assembleStandardDebugAndroidTest`，安装同一构建的普通版 Debug 和测试包，核对版本。只使用无账号、无个人文件、无自定义设置的隔离设备。
+
+```powershell
+python tools/appearance/capture.py "<设备序列号>" --clean-test-device --revision "<已安装的公开版提交>"
+```
+
+仪器用例按默认、经典、能量、能量加玻璃、再加粗描边和紧凑行距、亮色 M3、恢复默认的顺序启动下载列表和视觉设置页。圆形设备开启圆屏适配。每次读取标题，设置页另取首张开关卡片。连续两次采样一致后保存 JSON 和 PNG，结束时恢复并核对所写设置。脚本只接收本轮新增目录的 14 对文件并记录校验值。这里直接写入测试偏好，不涵盖设置页点击、进程重启、列表复用或真实手表性能。截图只供人工验收。
 
 ## 3. P1 建立可重复的审计
 
