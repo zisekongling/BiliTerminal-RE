@@ -143,6 +143,7 @@ public class HistoryBarsTest {
         View top = a.findViewById(R.id.top);
         View bottom = a.findViewById(R.id.multiEntryBar);
         TextView action = a.findViewById(R.id.multiEntrySelect);
+        WatchBarMetrics.checkCompact(bottom, adapted, "历史记录", mode, errors);
         RecyclerView list = a.getRecyclerView();
         Rect visible = new Rect();
         boolean has = action.getLocalVisibleRect(visible);

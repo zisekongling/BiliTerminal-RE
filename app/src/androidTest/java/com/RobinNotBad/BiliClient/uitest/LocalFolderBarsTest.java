@@ -164,6 +164,7 @@ public class LocalFolderBarsTest {
         RectF c = label(clock, dm, circle, false);
         check(!RectF.intersects(t, c), "标题和时钟重叠");
         check(bar.isShown() && bar.getHeight() > 0, "没有显示可操作的底栏");
+        WatchBarMetrics.checkCompact(bar, circle, "文件夹", phase, problems);
         RectF p = label(primary, dm, circle, false);
         check(primary != null && primary.isClickable() && primary.isEnabled() && !p.isEmpty(),
                 "当前状态的多选或退出操作不可达");

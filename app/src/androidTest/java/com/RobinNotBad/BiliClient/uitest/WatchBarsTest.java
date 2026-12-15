@@ -326,6 +326,7 @@ public class WatchBarsTest {
         View footer = requireView(a, R.id.multiEntryBar);
         View loading = requireView(a, R.id.loadMoreTip);
         View content = requireView(a, android.R.id.content);
+        WatchBarMetrics.checkCompact(footer, adapted, "收藏夹", fixture, failures);
         int inline = 0;
         int largestLine = 0;
         for (String action : favoriteFooterActions(a)) {
@@ -444,6 +445,7 @@ public class WatchBarsTest {
                         return;
                     }
                     if (list.isLayoutRequested() || card.isLayoutRequested()) return;
+                    WatchBarMetrics.checkCompact(bar, adapted, "缓存多选", fixture, failures);
                     View top = requireView(a, R.id.top);
                     RectF viewport = box(list);
                     RectF cardBox = box(card), topBox = box(top), bottomBox = box(bar);
@@ -575,6 +577,7 @@ public class WatchBarsTest {
         View top = requireView(a, R.id.top), bottom = requireView(a, R.id.manageBar);
         TextView title = requireView(a, R.id.pageName), clock = requireView(a, R.id.timeText);
         check(top.isShown() && bottom.isShown(), "顶栏或下载多选操作栏未显示");
+        WatchBarMetrics.checkCompact(bottom, adapted, "下载多选", fixture, failures);
         RectF t = text(a, title, dm, adapted, true), c = text(a, clock, dm, adapted, false);
         check(!RectF.intersects(t, c), "标题与时钟文字重叠：" + t + " / " + c);
         View action = a.findViewById(R.id.topbarAction);

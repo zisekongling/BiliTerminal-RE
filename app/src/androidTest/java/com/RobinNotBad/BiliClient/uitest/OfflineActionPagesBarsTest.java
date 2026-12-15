@@ -244,6 +244,7 @@ public class OfflineActionPagesBarsTest {
         View dock = view(a, R.id.cache_bottom_bar, View.class);
         TextView count = view(a, R.id.text_selected, TextView.class);
         TextView start = view(a, R.id.btn_start, TextView.class);
+        WatchBarMetrics.checkCompact(dock, adapted, "番剧/多P缓存", state, failures);
         verifyLabel(count, display, adapted, false, "底栏选中计数");
         verifyLabel(start, display, adapted, false, "开始缓存");
         hit(start, display, adapted, "开始缓存");
