@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from run_profile import load_profiles, load_required_cases, run_pages, wm_value
+from run_profile import PACKAGE, load_profiles, load_required_cases, run_pages, wm_value
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
@@ -94,6 +94,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--shard", type=int, choices=range(3), required=True)
+    parser.add_argument("--short-experiment", action="store_true")
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or args.serial != "emulator-5554":
         parser.error("拒绝操作非 CI 测试设备")
@@ -112,10 +113,17 @@ def main():
         parser.error("拒绝操作未识别的 AVD")
     sdk = int(adb("getprop", "ro.build.version.sdk").strip())
     shape_entries = [(key, row) for key, row in load_profiles().items() if row["shape"] == args.shape]
-    selection = dict(shape_entries[args.shard::3])
+    selectors = load_required_cases()
+    if args.short_experiment:
+        # 与正式包按全矩阵跑旧版不同：关闭中的新版只在两档代表性屏幕冒烟。
+        key = {"round": "round-466-320", "square": "square-378x496-320"}[args.shape]
+        selection = {name: row for name, row in shape_entries if name == key}
+        selectors = [PACKAGE + "ShortVideoBarsTest#shortVideoExperimentalBars"]
+    else:
+        selection = dict(shape_entries[args.shard::3])
     if not selection:
         parser.error("没有要运行的机型配置")
-    outcomes = run_lane(selection, sdk, adb, args.output, load_required_cases())
+    outcomes = run_lane(selection, sdk, adb, args.output, selectors)
     (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )

@@ -15,6 +15,6 @@
   {"id":"PlayerActivity","activity":"播放器","states":["离线本地视频；旧版控制条已展开"],"tests":["MediaBarsTest#localPlayerBars"]},
   {"id":"PrivateMsgActivity","activity":"私信会话","states":["普通会话；输入栏；末条消息"],"tests":["PeripheralBarsTest#chatComposerBars"]},
   {"id":"SettingPlayerUiActivity","activity":"播放器界面设置","states":["控件卡片打开；无配置修改"],"tests":["OtherSurfacesBarsTest#playerSettingsPanelBars"]},
-  {"id":"ShortVideoPlayerActivity","activity":"短视频播放器","states":["旧、新两种操作面板；合成播放流"],"blocker":"真实上下栏在信息流加载后生成，待接离线播放数据，空壳不算覆盖"},
+  {"id":"ShortVideoPlayerActivity","activity":"短视频播放器","states":["离线首帧后旧版控制层展开／收起／再打开","新版总闸关闭，独立实验测试包验证真实新版"],"tests":["ShortVideoBarsTest#shortVideoBars"]},
   {"id":"UpdateActivity","activity":"检查更新","states":["普通及强制更新提醒，不开始下载"],"tests":["OtherSurfacesBarsTest#updateOfferBars"]}
 ]

@@ -49,4 +49,11 @@ done
 adb -s "$serial" shell input keyevent 82
 adb -s "$serial" install -g "$packages/app.apk"
 adb -s "$serial" install -g "$packages/test.apk"
-python3 scripts/watch-ui/ci_profiles.py --shape "$shape" --serial "$serial" --output "$results" --shard "$shard"
+variant="${5:-production}"
+test_mode=()
+case "$variant" in
+  production) ;;
+  experiment) test_mode+=(--short-experiment) ;;
+  *) echo "::error::不支持的测试包类型"; exit 2 ;;
+esac
+python3 scripts/watch-ui/ci_profiles.py --shape "$shape" --serial "$serial" --output "$results" --shard "$shard" "${test_mode[@]}"
