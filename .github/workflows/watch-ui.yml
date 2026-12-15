@@ -46,7 +46,7 @@ jobs:
           if-no-files-found: error
 
   instrument:
-    name: 实际 View 测试 (${{ matrix.shape }})
+    name: 实际 View 测试 (${{ matrix.shape }} / ${{ matrix.shard }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -54,6 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         shape: [round, square]
+        shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,12 +77,13 @@ jobs:
       - name: 在干净手表模拟器上运行同屏形全部档位
         env:
           WATCH_SHAPE: ${{ matrix.shape }}
-        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui
+          WATCH_SHARD: ${{ matrix.shard }}
+        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
       - name: 上传断言日志与覆盖结果
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: watch-ui-results-${{ matrix.shape }}
+          name: watch-ui-results-${{ matrix.shape }}-${{ matrix.shard }}
           path: reports/watch-ui
           retention-days: 7
           if-no-files-found: error
@@ -106,7 +108,11 @@ jobs:
           python3 -m unittest discover -s scripts/watch-ui -v
           git fetch --no-tags --depth 1 https://github.com/zisekongling/BiliTerminal-RE.git b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
           python3 scripts/watch-ui/font_gate.py --baseline-ref b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
+      - name: 页面清单覆盖检查（未测试不是 UI 断言失败）
+        if: always()
+        run: python3 scripts/watch-ui/page_inventory.py check --require-complete
       - name: 公共矩阵全部执行且通过
+        if: always()
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           DEVICE_RESULT: ${{ needs.instrument.result }}
@@ -130,7 +136,11 @@ jobs:
           pattern: watch-ui-results-*
           path: reports/watch-ui
         continue-on-error: true
+      - name: 全量任务先确认页面已登记
+        if: always()
+        run: python3 scripts/watch-ui/page_inventory.py check --require-complete
       - name: 全表覆盖核对（不公开机型和安装数据）
+        if: always()
         env:
           WATCH_FLEET_CATALOG: ${{ secrets.WATCH_FLEET_CATALOG }}
         run: python3 scripts/watch-ui/fleet.py check --results reports/watch-ui --full

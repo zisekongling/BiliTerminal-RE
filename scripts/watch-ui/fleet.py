@@ -12,7 +12,7 @@ import re
 import sys
 
 from ci_profiles import SYSTEM_FONT_SCALES
-from run_profile import load_profiles
+from run_profile import load_profiles, load_required_cases
 
 SCHEMA = 1
 SHAPES = {"圆形": "round", "方形": "square", "长方形": "square", "矩形": "square"}
@@ -100,7 +100,7 @@ def load_results(root):
     return reports
 
 
-def result_for(results, key, api=None):
+def result_for(results, key, api=None, cases=None):
     row = results.get(key)
     if not isinstance(row, dict) or not posint(row.get("api")) or (api is not None and row["api"] != api):
         return "未跑"
@@ -109,12 +109,21 @@ def result_for(results, key, api=None):
         return "未跑"
     if any(type(value) is not int or value not in (0, 1, 2) for value in group.values()):
         return "未跑"
+    if cases is not None:
+        details = row.get("page_results")
+        if not isinstance(details, dict) or set(details) != set(group):
+            return "未跑"
+        for font, by_case in details.items():
+            if (not isinstance(by_case, dict) or set(by_case) != set(cases) or
+                    any(type(n) is not int or n not in (0, 1, 2) for n in by_case.values()) or
+                    max(by_case.values()) != group[font]):
+                return "未跑"
     if 2 in group.values():
         return "环境异常"
     return "界面失败" if 1 in group.values() else "通过"
 
 
-def cover(rows, profiles, results):
+def cover(rows, profiles, results, cases=None):
     index = profile_index(profiles)
     for n, (panel, apis, checked) in enumerate(rows, 1):
         candidates = index.get(tuple(panel or ()), ())
@@ -136,7 +145,7 @@ def cover(rows, profiles, results):
                 statuses.append("未配置模拟器档")
                 continue
             run_ids.update(matched)
-            statuses.extend(result_for(results, name, api) for name in matched)
+            statuses.extend(result_for(results, name, api, cases) for name in matched)
         status = next((state for state in ("环境异常", "界面失败", "未配置模拟器档", "未跑")
                        if state in statuses), "通过")
         yield n, status, ",".join(sorted(run_ids))
@@ -195,8 +204,9 @@ def main():
         return 0
 
     results = load_results(args.results)
+    cases = load_required_cases()
     if not args.full:
-        states = {name: result_for(results, name) for name in sorted(profiles)}
+        states = {name: result_for(results, name, cases=cases) for name in sorted(profiles)}
         for name, state in states.items():
             print(f"{name}: {state}")
         return int(any(state != "通过" for state in states.values()))
@@ -206,7 +216,7 @@ def main():
         return 2
     try:
         doc = json.loads(gzip.decompress(base64.b64decode(payload.strip(), validate=True)))
-        states = Counter(status for _, status, _ in cover(check_catalog(doc), profiles, results))
+        states = Counter(status for _, status, _ in cover(check_catalog(doc), profiles, results, cases))
     except (ValueError, TypeError, OSError, EOFError) as exc:
         # 不把 secret、机型或 JSON 解析时可能包含的原文写到公开日志。
         print(f"全表覆盖失败：私密目录无效（{type(exc).__name__}）", file=sys.stderr)

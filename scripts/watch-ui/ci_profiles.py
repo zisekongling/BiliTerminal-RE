@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from run_profile import load_profiles, run, wm_value
+from run_profile import load_profiles, load_required_cases, run_pages, wm_value
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
@@ -23,12 +23,12 @@ def wait_for_configuration(adb, dims, density):
     raise ValueError(f"模拟器未切到 {dims}/{density}")
 
 
-def run_lane(profiles, sdk, adb, output):
+def run_lane(profiles, sdk, adb, output, selectors):
     outcomes = {}
     output.mkdir(parents=True, exist_ok=True)
     for key, profile in profiles.items():
         dims = f'{profile["width_px"]}x{profile["height_px"]}'
-        results = {}
+        results, case_states = {}, {}
         for font, scale in SYSTEM_FONT_SCALES.items():
             with (output / f"{key}-{font}.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
                 try:
@@ -51,13 +51,16 @@ def run_lane(profiles, sdk, adb, output):
                     if abs(float(actual) - float(scale)) > 0.001:
                         raise ValueError(f"系统字号未切到 {scale}")
                     # 测试进程再读平台字号设置；实际画出的字体由 View 度量，不把应用覆盖的 fontScale 当作系统值。
-                    results[font] = run(profile, adb, extra_args=("-e", "watchSystemFontScale", scale))
+                    case_states[font] = run_pages(profile, adb, selectors,
+                                                extra_args=("-e", "watchSystemFontScale", scale))
+                    results[font] = max(case_states[font].values())
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     print(f"测试环境错误：{type(exc).__name__}: {exc}")
                     if isinstance(exc, subprocess.CalledProcessError) and exc.output:
                         print(exc.output)
                     results[font] = 2
-        outcomes[key] = {"api": sdk, "font_results": results}
+                    case_states[font] = dict.fromkeys(selectors, 2)
+        outcomes[key] = {"api": sdk, "font_results": results, "page_results": case_states}
     return outcomes
 
 
@@ -66,12 +69,13 @@ def main():
     parser.add_argument("--shape", choices=("round", "square"), required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--shard", type=int, choices=range(3), required=True)
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or args.serial != "emulator-5554":
         parser.error("拒绝操作非 CI 测试设备")
 
     def invoke(*parts):
-        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=180,
+        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=540,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               encoding="utf-8", errors="replace").stdout
 
@@ -82,11 +86,12 @@ def main():
     if avd != f"watch-ui-{args.shape}":
         parser.error("拒绝操作未识别的 AVD")
     sdk = int(adb("getprop", "ro.build.version.sdk").strip())
-    selection = {key: row for key, row in load_profiles().items() if row["shape"] == args.shape}
+    shape_entries = [(key, row) for key, row in load_profiles().items() if row["shape"] == args.shape]
+    selection = dict(shape_entries[args.shard::3])
     if not selection:
         parser.error("没有要运行的机型配置")
-    outcomes = run_lane(selection, sdk, adb, args.output)
-    (args.output / f"profiles-{args.shape}.json").write_text(
+    outcomes = run_lane(selection, sdk, adb, args.output, load_required_cases())
+    (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )
     bad = False

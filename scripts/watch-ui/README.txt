@@ -23,7 +23,7 @@
   adb shell pm list instrumentation
   adb shell wm size
   adb shell wm density
-  adb shell am instrument -w -r -e class com.RobinNotBad.BiliClient.uitest.WatchBarsTest     -e cleanTestDevice yes -e watchShape round -e watchWidthDp 233 -e watchDpi 320     -e watchWidthPx 466 com.RobinNotBad.BiliClient.test/androidx.test.runner.AndroidJUnitRunner
+  adb shell am instrument -w -r -e class com.RobinNotBad.BiliClient.uitest.WatchBarsTest#downloadBars     -e cleanTestDevice yes -e watchShape round -e watchWidthDp 233 -e watchDpi 320     -e watchWidthPx 466 com.RobinNotBad.BiliClient.test/androidx.test.runner.AndroidJUnitRunner
   adb logcat -d -s WatchBarsTest:I
   adb exec-out run-as com.RobinNotBad.BiliClient cat files/watch-ui/cache-expanded-round-233dp-320dpi-round-true-font-1.0.png > cache-round.png
 
@@ -90,3 +90,14 @@ PNG 只是现场证据，不自动生成作为 golden 的参考答案。
   仪器结果缺失和任一字号的断言失败，都会阻止全量通过。公开 AVD 目前实际运行 API 34，
   其它 API 不外推；要验证老系统需提供相应系统映像和同样可追溯的仪器结果。模拟只证明可复现的
   显示条件，不证明厂商 ROM、触控死区或实机帧率；真实机验证仍应单列。
+
+5. 逐页面而非逐布局取样
+- page-roster.json 从生产 XML、运行时底栏调用和实际宿主审查得到。共享布局不等于共享测试；
+  例如缓存页、缓存文件夹列表、夹内页各自有独立仪器用例。测试用例按页面单独计入设备报告。
+- 仪器 start、忽略、找不到测试、未返回终态、测试环境异常都不算通过；界面断言失败单独标识，
+  不能因一个宿主的断言盖掉别的宿主。PR 同时检查页面清单漂移，尚缺离线夹具的页面报覆盖缺口。
+- 移除按 34dp/76px 的一刀切高度失败规则。日志继续记录可用高度和底栏占位；验证的是已定位的
+  内容里是否能完整显示所选卡片、是否被操作栏遮住。允许正常滚动裁边、页面安全区、合法空态、
+  有意换行的状态说明和可以实际点开的“更多”。播放器/设置的控制条不套用视频卡片规则。
+- CI 每个屏形分三组 AVD；每个配置、每个系统字号都选择清单中全部已实现的方法并逐条取 JUnit
+  终态。清单记的是已写的具体状态，不代表同一页面所有业务路径都已测。

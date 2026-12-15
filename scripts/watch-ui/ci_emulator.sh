@@ -4,6 +4,7 @@ set -euo pipefail
 shape="${1:?需要屏形}"
 packages="${2:?需要 APK 目录}"
 results="${3:?需要输出目录}"
+shard="${4:?需要分片编号}"
 case "$shape" in round|square) ;; *) exit 2 ;; esac
 test "${GITHUB_ACTIONS:-}" = true  # wm 与 pm clear 仅限 CI 临时设备。
 mkdir -p "$results"
@@ -48,4 +49,4 @@ done
 adb -s "$serial" shell input keyevent 82
 adb -s "$serial" install -g "$packages/app.apk"
 adb -s "$serial" install -g "$packages/test.apk"
-python3 scripts/watch-ui/ci_profiles.py --shape "$shape" --serial "$serial" --output "$results"
+python3 scripts/watch-ui/ci_profiles.py --shape "$shape" --serial "$serial" --output "$results" --shard "$shard"

@@ -36,6 +36,12 @@ class FleetTest(unittest.TestCase):
         checks["p"]["font_results"]["large"] = 2
         self.assertEqual("环境异常", result_for(checks, "p"))
 
+    def test_aggregate_green_without_every_page_report_cannot_pass(self):
+        report = {"p": {"api": 34, "font_results": {"default": 0, "large": 0},
+                        "page_results": {"default": {"T#one": 0}, "large": {"T#one": 0}}}}
+        self.assertEqual("通过", result_for(report, "p", cases=["T#one"]))
+        self.assertEqual("未跑", result_for(report, "p", cases=["T#one", "T#two"]))
+
     def test_original_rows_kept_and_public_ppi_not_used_as_android_dpi(self):
         with TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.csv"
@@ -69,8 +75,8 @@ class FleetTest(unittest.TestCase):
             return ""
 
         with TemporaryDirectory() as tmp, patch("ci_profiles.wait_for_configuration"), \
-                patch("ci_profiles.run", side_effect=[1, 0]) as perform, contextlib.redirect_stdout(io.StringIO()):
-            outcome = run_lane(PROFILE, 34, adb, Path(tmp))
+                patch("ci_profiles.run_pages", side_effect=[{"T#page": 1}, {"T#page": 0}]) as perform, contextlib.redirect_stdout(io.StringIO()):
+            outcome = run_lane(PROFILE, 34, adb, Path(tmp), ["T#page"])
         self.assertEqual(["1.0", "1.30"], fonts)
         self.assertEqual(2, perform.call_count)
         self.assertEqual({"default": 1, "large": 0}, outcome["round-a"]["font_results"])

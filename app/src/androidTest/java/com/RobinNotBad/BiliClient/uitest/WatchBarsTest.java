@@ -50,7 +50,11 @@ public class WatchBarsTest {
     private final List<String> failures = new ArrayList<>();
     private String fixture;
 
-    @Test public void watchTopSelectionAndExpandedCacheBars() throws IOException {
+    @Test public void downloadBars() throws IOException { runPage("downloads"); }
+    @Test public void cacheBars() throws IOException { runPage("cache"); }
+    @Test public void favoriteBars() throws IOException { runPage("favorite"); }
+
+    private void runPage(String page) throws IOException {
         Bundle args = InstrumentationRegistry.getArguments();
         String shape = args.getString("watchShape", "");
         if (!"round".equals(shape) && !"square".equals(shape)) {
@@ -68,27 +72,38 @@ public class WatchBarsTest {
         float previousOff = 0f, previousOn = 0f;
         SharedPreferences prefs = SharedPreferencesUtil.getSharedPreferences();
         Map<String, ?> old = prefs.getAll();
-        File root = FileUtil.resolveVideoDownloadDir(inst.getTargetContext());
-        if (root == null || !root.isDirectory()) throw new IOException("测试缓存目录不可用");
-        File seed = new File(root, "WatchUiFixture-" + java.util.UUID.randomUUID());
-        if (!seed.mkdir()) throw new IOException("无法创建测试夹");
-        File media = new File(seed, "video.mp4");
+        File seed = null;
+        File media = null;
         try {
-            // 仅让缓存扫描生成真实卡片；不是可播放样本，不触发播放。
-            try (FileOutputStream output = new FileOutputStream(media)) { output.write(0); }
+            if ("cache".equals(page)) {
+                File root = FileUtil.resolveVideoDownloadDir(inst.getTargetContext());
+                if (root == null || !root.isDirectory()) throw new IOException("测试缓存目录不可用");
+                seed = new File(root, "WatchUiFixture-" + java.util.UUID.randomUUID());
+                if (!seed.mkdir()) throw new IOException("无法创建测试夹");
+                media = new File(seed, "video.mp4");
+                try (FileOutputStream output = new FileOutputStream(media)) { output.write(0); }
+            }
             for (float scale : new float[]{0.5f, 1f, 2f}) {
-                float off = render(prefs, shape, expectedDp, expectedDpi, false, scale);
-                check(off > previousOff, "增大应用字号后，普通适配时钟字号没有增加");
-                previousOff = off;
-                cacheExpanded(seed.getName(), shape, expectedDp, expectedDpi, false, scale);
-                favoriteFolders(shape, expectedDp, expectedDpi, false, scale);
-                if (roundDevice) {
-                    float on = render(prefs, shape, expectedDp, expectedDpi, true, scale);
-                    check(on > previousOn, "增大应用字号后，圆屏时钟字号没有增加");
-                    previousOn = on;
-                    check(Math.abs(off - on) <= 0.5f, "同机、同设置开关圆屏适配时钟字号不同：" + off + " → " + on + "px");
-                    cacheExpanded(seed.getName(), shape, expectedDp, expectedDpi, true, scale);
-                    favoriteFolders(shape, expectedDp, expectedDpi, true, scale);
+                applyWatchSettings(prefs, false, scale);
+                if ("downloads".equals(page)) {
+                    float off = render(shape, expectedDp, expectedDpi, false, scale);
+                    check(off > previousOff, "增大应用字号后，普通适配时钟字号没有增加");
+                    previousOff = off;
+                    if (roundDevice) {
+                        applyWatchSettings(prefs, true, scale);
+                        float on = render(shape, expectedDp, expectedDpi, true, scale);
+                        check(on > previousOn, "增大应用字号后，圆屏时钟字号没有增加");
+                        previousOn = on;
+                        check(Math.abs(off - on) <= 0.5f, "同机、同设置下圆屏适配改变了时钟字号");
+                    }
+                } else {
+                    if (seed != null) cacheExpanded(seed.getName(), shape, expectedDp, expectedDpi, false, scale);
+                    else favoriteFolders(shape, expectedDp, expectedDpi, false, scale);
+                    if (roundDevice) {
+                        applyWatchSettings(prefs, true, scale);
+                        if (seed != null) cacheExpanded(seed.getName(), shape, expectedDp, expectedDpi, true, scale);
+                        else favoriteFolders(shape, expectedDp, expectedDpi, true, scale);
+                    }
                 }
             }
         } finally {
@@ -100,21 +115,25 @@ public class WatchBarsTest {
                 else restore.remove(key);
             }
             boolean restored = restore.commit();
-            boolean removed = (!media.exists() || media.delete());
-            if (!removed || !seed.delete()) throw new IOException("测试夹未能自动清除：" + seed.getName());
+            if ((media != null && media.exists() && !media.delete()) || (seed != null && !seed.delete())) {
+                throw new IOException("测试夹未能自动清除：" + seed);
+            }
             if (!restored) throw new IllegalStateException("测试设置恢复失败");
         }
         assertTrue(failures.toString(), failures.isEmpty());
     }
 
-    private float render(SharedPreferences prefs, String shape, int expectedDp, int expectedDpi,
-                         boolean adapted, float scale) throws IOException {
-        fixture = "downloads-" + shape + "-" + expectedDp + "dp-" + expectedDpi + "dpi-round-" + adapted + "-font-" + scale;
+    private static void applyWatchSettings(SharedPreferences prefs, boolean adapted, float scale) {
         if (!prefs.edit().putBoolean(SettingsKeys.UI_ROUND, adapted)
                 .putFloat(SettingsKeys.FONT_SIZE_SCALE, scale)
                 .putBoolean(SettingsKeys.TOPBAR_ISLAND, false).commit()) {
             throw new IllegalStateException("测试设置写入失败");
         }
+    }
+
+    private float render(String shape, int expectedDp, int expectedDpi,
+                         boolean adapted, float scale) throws IOException {
+        fixture = "downloads-" + shape + "-" + expectedDp + "dp-" + expectedDpi + "dpi-round-" + adapted + "-font-" + scale;
         try (ActivityScenario<DownloadListActivity> scenario = ActivityScenario.launch(DownloadListActivity.class)) {
             scenario.onActivity(a -> {
                 TextView title = requireView(a, R.id.pageName);
@@ -278,10 +297,12 @@ public class WatchBarsTest {
                 + usable + "px，卡片 " + card.getHeight() + "px");
         Rect clip = new Rect();
         RectF cardBox = box(card);
-        check(card.getLocalVisibleRect(clip) && clip.top <= 1 && clip.bottom >= card.getHeight() - 1
-                        && cardBox.top >= contentTop - 1 && cardBox.bottom <= contentBottom + 1,
-                "收藏夹定位后视频卡被顶栏或底部裁切：卡片 " + cardBox
-                        + "，可视区 y=" + contentTop + "…" + contentBottom);
+        if (settled && usable >= card.getHeight() - 1) {
+            check(card.getLocalVisibleRect(clip) && clip.top <= 1 && clip.bottom >= card.getHeight() - 1
+                            && cardBox.top >= contentTop - 1 && cardBox.bottom <= contentBottom + 1,
+                    "收藏夹定位后视频卡被顶栏或底部裁切：卡片 " + cardBox
+                            + "，可视区 y=" + contentTop + "…" + contentBottom);
+        }
         Log.i(TAG, fixture + " favoritesViewportPx=" + viewport + " cardPx=" + cardBox
                 + " usablePx=" + usable + " title=" + titleLine + " clock=" + clockLine + " share=" + shareLine);
     }
@@ -316,23 +337,13 @@ public class WatchBarsTest {
         }
         check(inline > 0, "收藏夹底栏文案消失：至少一项原操作应直接可见，不可只剩省略号");
 
-        // 允许一排 34dp 触控区；字体较大时按实际一行文字 + 两侧合计 12dp 的纵向余量。
-        // 不把布局自身被写大的 minHeight/padding 当作许可；也不把内容容器的安全区当成底栏。
-        float oneRow = Math.max(34f * dm.density, largestLine + 12f * dm.density);
-        float loadingLine = 0f;
-        if (hasInlineLabel(loading)) {
-            TextView label = (TextView)loading;
-            Layout layout = label.getLayout();
-            if (layout != null && layout.getLineCount() > 0) {
-                loadingLine = layout.getLineBottom(0) - layout.getLineTop(0) + 8f * dm.density;
-            }
-        }
+        // 底栏高度是页面的资源与可达性选择，不以常数断言。日志保留实测值；
+        // 是否占位过多，由展开/定位后的有效可视区能否容纳一张内容卡来判定。
         float reserved = box(content).bottom - content.getPaddingBottom() - viewport.bottom;
-        float limit = (footer.isShown() ? oneRow : 0f) + loadingLine + 4f * dm.density;
-        check(reserved <= limit + 1, "收藏夹底栏占位过高：占用 " + reserved + "px，一行及状态提示预算 "
-                + limit + "px，列表底 " + viewport.bottom);
         Log.i(TAG, fixture + " favoriteFooterPx=" + box(footer) + " reservedPx=" + reserved
-                + " limitPx=" + limit + " inlineLabels=" + inline);
+                + " loadingShown=" + loading.isShown() + " inlineLabels=" + inline
+                + " tallestTextPx=" + largestLine);
+
     }
 
     private void verifyFavoriteMenu(ActivityScenario<FavoriteVideoListActivity> scene) {

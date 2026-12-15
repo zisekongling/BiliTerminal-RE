@@ -2,7 +2,17 @@ import contextlib
 import io
 import unittest
 
-from run_profile import command_args, load_profiles, result_code, run, wm_value
+from run_profile import DEFAULT_CASE, case_results, command_args, load_profiles, load_required_cases, result_code, run, wm_value
+
+
+def event(selector, code, error=""):
+    cls, method = selector.split("#")
+    stack = f"INSTRUMENTATION_STATUS: stack={error}\n" if error else ""
+    return (f"INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n"
+            f"{stack}INSTRUMENTATION_STATUS_CODE: {code}\n")
+
+
+FINAL = "INSTRUMENTATION_CODE: -1\n"
 
 
 class WatchProfilesTest(unittest.TestCase):
@@ -35,7 +45,7 @@ class WatchProfilesTest(unittest.TestCase):
         def adb(*args):
             calls.append(args)
             return {("wm", "size"): "Physical size: 378x496\n",
-                    ("wm", "density"): "Physical density: 320\n"}.get(args, "OK (1 test)\nINSTRUMENTATION_CODE: -1\n")
+                    ("wm", "density"): "Physical density: 320\n"}.get(args, "".join(event(name, 0) for name in load_required_cases()) + FINAL)
 
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, run(load_profiles()["square-378x496-320"], adb))
@@ -59,12 +69,14 @@ class WatchProfilesTest(unittest.TestCase):
         self.assertNotEqual(hi[hi.index("watchDpi") + 1], lo[lo.index("watchDpi") + 1])
 
     def test_instrumentation_zero_tests_and_runtime_failure_are_not_green(self):
-        self.assertEqual(2, result_code("OK (0 tests)\nINSTRUMENTATION_CODE: -1\n"))
-        self.assertEqual(2, result_code("OK (1 test)\n"))
-        self.assertEqual(2, result_code("INSTRUMENTATION_STATUS_CODE: -1\nFAILURES!!!\nINSTRUMENTATION_CODE: -1\n"))
-        self.assertEqual(2, result_code("java.lang.IllegalStateException: 无法加载测试卡\n"
-                                        "FAILURES!!!\nINSTRUMENTATION_CODE: -1\n"))
-        self.assertEqual(1, result_code("java.lang.AssertionError: [全展开后放不下一整张卡]\n"
-                                        " at com.RobinNotBad.BiliClient.uitest.WatchBarsTest."
-                                        "watchTopSelectionAndExpandedCacheBars(WatchBarsTest.java:95)\n"
-                                        "FAILURES!!!\nINSTRUMENTATION_CODE: -1\n"))
+        self.assertEqual(2, result_code("OK (0 tests)\n" + FINAL))
+        self.assertEqual(2, result_code(event(DEFAULT_CASE, 0)))
+        self.assertEqual(2, result_code(event(DEFAULT_CASE, -2, "java.lang.IllegalStateException: 无法加载") + FINAL))
+        self.assertEqual(1, result_code(event(DEFAULT_CASE, -2, "java.lang.AssertionError: [栏位异常]") + FINAL))
+
+    def test_case_reports_are_attributed_and_never_credit_omitted_or_ignored_methods(self):
+        cases = [DEFAULT_CASE, "Example#one", "Example#two", "Example#three"]
+        raw = (event(cases[0], 1) + event(cases[0], 0) + event(cases[1], -3)
+               + event(cases[2], -2, "java.lang.AssertionError: 唯一失败") + FINAL)
+        self.assertEqual(dict(zip(cases, (0, 2, 1, 2))), case_results(raw, cases))
+        self.assertEqual(2, case_results(event(cases[0], 0) * 2 + FINAL, [cases[0]])[cases[0]])

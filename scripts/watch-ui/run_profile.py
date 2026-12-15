@@ -1,13 +1,16 @@
 """检查已配置的设备，再运行手表 UI 测试；不安装、不改 wm、不清数据。"""
 import argparse
 import csv
+import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 MATRIX = Path(__file__).resolve().parents[2] / "app/src/test/resources/watch-ui/device-profiles.tsv"
-TEST_CLASS = "com.RobinNotBad.BiliClient.uitest.WatchBarsTest"
+PACKAGE = "com.RobinNotBad.BiliClient.uitest."
+DEFAULT_CASE = PACKAGE + "WatchBarsTest#downloadBars"
+PAGE_ROSTER = Path(__file__).with_name("page-roster.json")
 RUNNER = "com.RobinNotBad.BiliClient.test/androidx.test.runner.AndroidJUnitRunner"
 
 
@@ -29,38 +32,69 @@ def wm_value(output, label):
     raise ValueError(f"读取 wm {label} 失败：{output.strip()}")
 
 
-def result_code(output):
-    # am instrument 在单测失败时也可能返回 shell exit 0；无结果/未跑也不算绿。
+def case_results(output, selectors):
+    """只接受带类名、方法名和终态的仪器事件。失败、漏测、环境错区分开来。"""
+    states = {selector: 2 for selector in selectors}
     if not re.search(r"^INSTRUMENTATION_CODE: -1\s*$", output, re.M):
-        return 2
-    if re.search(r"^FAILURES!!!\s*$", output, re.M):
-        # 只把 WatchBarsTest 累积的布局断言当作产品红灯；异常/准备/清理失败另报。
-        return 1 if re.search(r"^java\.lang\.AssertionError: \[", output, re.M) and (
-            f"at {TEST_CLASS}.watchTopSelectionAndExpandedCacheBars(" in output
-        ) else 2
-    return 0 if re.search(r"^OK \(1 test\)\s*$", output, re.M) else 2
+        return states
+    seen, fields = set(), {}
+    for line in output.splitlines():
+        if match := re.fullmatch(r"INSTRUMENTATION_STATUS: (class|test|stack)=(.*)", line):
+            fields[match[1]] = match[2]
+        if match := re.fullmatch(r"INSTRUMENTATION_STATUS_CODE: ([-0-9]+)", line):
+            selector = f'{fields.get("class", "")}#{fields.get("test", "")}'
+            code = int(match[1])
+            if selector in states and code <= 0:
+                if selector in seen:
+                    states[selector] = 2
+                elif code == 0:
+                    states[selector] = 0
+                elif code in (-1, -2) and fields.get("stack", "").startswith(
+                    ("java.lang.AssertionError:", "junit.framework.AssertionFailedError:")
+                ):
+                    states[selector] = 1
+                seen.add(selector)
+            fields = {}
+    return states
 
 
-def command_args(profile):
+def result_code(output, selector=DEFAULT_CASE):
+    return case_results(output, [selector])[selector]
+
+
+def load_required_cases(path=PAGE_ROSTER):
+    roster = json.loads(path.read_text(encoding="utf-8"))
+    selectors = [selector if "." in selector.partition("#")[0] else PACKAGE + selector
+                 for page in roster for selector in page.get("tests", ())]
+    if not selectors or len(selectors) != len(set(selectors)):
+        raise ValueError("页面测试选择器为空或重复")
+    return selectors
+
+
+def command_args(profile, selectors=(DEFAULT_CASE,)):
     width, density = int(profile["width_px"]), int(profile["density_dpi"])
     # 等价于 Android 对正数的 Math.round，不使用 Python 的逢五取偶。
     width_dp = (width * 320 + density) // (2 * density)
     return [
-        "-e", "class", TEST_CLASS, "-e", "cleanTestDevice", "yes",
+        "-e", "class", ",".join(selectors), "-e", "cleanTestDevice", "yes",
         "-e", "watchShape", profile["shape"], "-e", "watchWidthDp", str(width_dp),
         "-e", "watchDpi", str(density), "-e", "watchWidthPx", str(width),
         "-e", "watchHeightPx", profile["height_px"],
     ]
 
 
-def run(profile, adb, extra_args=()):
+def run_pages(profile, adb, selectors, extra_args=()):
     dims = f'{profile["width_px"]}x{profile["height_px"]}'
     size, density = wm_value(adb("wm", "size"), "size"), wm_value(adb("wm", "density"), "density")
     if (size, density) != (dims, profile["density_dpi"]):
         raise ValueError(f'设备配置不符：{size}/{density}，所选档为 {dims}/{profile["density_dpi"]}')
-    output = adb("am", "instrument", "-w", "-r", *command_args(profile), *extra_args, RUNNER)
+    output = adb("am", "instrument", "-w", "-r", *command_args(profile, selectors), *extra_args, RUNNER)
     print(output, end="" if output.endswith("\n") else "\n")
-    return result_code(output)
+    return case_results(output, selectors)
+
+
+def run(profile, adb, extra_args=()):
+    return max(run_pages(profile, adb, load_required_cases(), extra_args).values())
 
 
 def main():
