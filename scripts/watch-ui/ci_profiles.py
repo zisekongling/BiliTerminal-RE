@@ -1,0 +1,104 @@
+"""只在独立 CI 模拟器上应用分辨率、逻辑密度并运行全部指定屏形的 UI 测试。"""
+import argparse
+import contextlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+
+from run_profile import load_profiles, run, wm_value
+
+APP = "com.RobinNotBad.BiliClient"
+SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
+
+
+def wait_for_configuration(adb, dims, density):
+    for _ in range(12):
+        # wm 持久设置生效后再给 WindowManager 一帧。应用内仍独立校验真实 metrics。
+        if (wm_value(adb("wm", "size"), "size"), wm_value(adb("wm", "density"), "density")) == (dims, density):
+            time.sleep(0.4)
+            return
+        time.sleep(0.25)
+    raise ValueError(f"模拟器未切到 {dims}/{density}")
+
+
+def run_lane(profiles, sdk, adb, output):
+    outcomes = {}
+    output.mkdir(parents=True, exist_ok=True)
+    for key, profile in profiles.items():
+        dims = f'{profile["width_px"]}x{profile["height_px"]}'
+        results = {}
+        for font, scale in SYSTEM_FONT_SCALES.items():
+            with (output / f"{key}-{font}.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
+                try:
+                    size = adb("wm", "size", dims)
+                    density = adb("wm", "density", profile["density_dpi"])
+                    if "Error" in size + density or "Exception" in size + density:
+                        raise ValueError("wm 修改失败")
+                    wait_for_configuration(adb, dims, profile["density_dpi"])
+                    if adb("pm", "clear", APP).strip() != "Success":
+                        raise ValueError("模拟器测试应用清理失败")
+                    # pm clear 会把 install -g 的运行时权限一起清掉；只授予 app 声明过的存储权限。
+                    # targetSdk 低版本下安装时权限兼容层会预授予，失败不误判为通过。
+                    for perm in ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"):
+                        try:
+                            adb("pm", "grant", APP, f"android.permission.{perm}")
+                        except subprocess.CalledProcessError as exc:
+                            print(f"存储权限命令未成功：{exc.output}")
+                    adb("settings", "put", "system", "font_scale", scale)
+                    actual = adb("settings", "get", "system", "font_scale").strip()
+                    if abs(float(actual) - float(scale)) > 0.001:
+                        raise ValueError(f"系统字号未切到 {scale}")
+                    # 测试进程再读平台字号设置；实际画出的字体由 View 度量，不把应用覆盖的 fontScale 当作系统值。
+                    results[font] = run(profile, adb, extra_args=("-e", "watchSystemFontScale", scale))
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    print(f"测试环境错误：{type(exc).__name__}: {exc}")
+                    if isinstance(exc, subprocess.CalledProcessError) and exc.output:
+                        print(exc.output)
+                    results[font] = 2
+        outcomes[key] = {"api": sdk, "font_results": results}
+    return outcomes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shape", choices=("round", "square"), required=True)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true" or args.serial != "emulator-5554":
+        parser.error("拒绝操作非 CI 测试设备")
+
+    def invoke(*parts):
+        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=180,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              encoding="utf-8", errors="replace").stdout
+
+    def adb(*parts):
+        return invoke("shell", *parts)
+
+    avd = invoke("emu", "avd", "name").splitlines()[0].strip()
+    if avd != f"watch-ui-{args.shape}":
+        parser.error("拒绝操作未识别的 AVD")
+    sdk = int(adb("getprop", "ro.build.version.sdk").strip())
+    selection = {key: row for key, row in load_profiles().items() if row["shape"] == args.shape}
+    if not selection:
+        parser.error("没有要运行的机型配置")
+    outcomes = run_lane(selection, sdk, adb, args.output)
+    (args.output / f"profiles-{args.shape}.json").write_text(
+        json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
+    )
+    bad = False
+    for key, item in outcomes.items():
+        failed = [font for font, val in item["font_results"].items() if val != 0]
+        if failed:
+            bad = True
+            print(f"::error::{key}: {','.join(failed)} 未通过；查看该配置的独立日志")
+        else:
+            print(f"{key}: 两个系统字号档均通过")
+    return int(bad)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

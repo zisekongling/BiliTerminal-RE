@@ -1,0 +1,17 @@
+id	shape	width_px	height_px	density_dpi	density_basis	physical_ppi	device_example	source
+round-466-320	round	466	466	320	reported		466×466 圆表	用户提供；Android 逻辑密度
+round-466-240	round	466	466	240	sweep		与 466×466/320 同面板，不同逻辑密度	合成密度档
+round-466-360	round	466	466	360	sweep		与 466×466/320 同面板，窄视口压力档	合成密度档
+round-378-320	round	378	378	320	sweep		小圆屏；与 378×496 方屏同宽 dp	合成对照，不对应机型
+round-480-320	round	480	480	320	sweep	312	Xiaomi Watch 5（M2505W1 / M2501W1）	https://www.mi.com/prod/xiaomi-watch-5/specs
+round-454-320	round	454	454	320	sweep		TicWatch Pro 3 GPS	https://www2.mobvoi.com/us/pages/ticwatchpro3gps
+round-450-320	round	450	450	320	sweep		Galaxy Watch5 Pro / Watch5 44 mm	https://news.samsung.com/global/samsung-leads-holistic-health-innovation-with-galaxy-watch5-and-galaxy-watch5-pro
+round-396-320	round	396	396	320	sweep		Galaxy Watch5 40 mm	https://news.samsung.com/global/samsung-leads-holistic-health-innovation-with-galaxy-watch5-and-galaxy-watch5-pro
+round-233-160	round	233	233	160	sweep		与 466×466/320 同 dp 对照	合成分辨率与密度
+square-378x496-320	square	378	496	320	sweep	326	OPPO Watch 4 Pro；统计中 Watch 3 Pro 同分辨率	https://www.oppo.com/cn/accessories/oppo-watch-4-pro/specs/
+square-372x430-320	square	372	430	320	sweep		OPPO Watch 2 42 mm；统计中多款同分辨率	https://www.oppo.com/cn/accessories/oppo-watch-2/specs/42mm/
+square-402x476-320	square	402	476	320	sweep		OPPO Watch 2 46 mm	https://www.oppo.com/cn/accessories/oppo-watch-2/specs/46mm/
+square-320x360-240	square	320	360	240	sweep		小天才 Z7 / Z8；窄方屏	https://developer.okii.com/docs/develop/00-model.html
+square-240-240	square	240	240	240	sweep		小天才 D3；低分辨率几何边界	https://developer.okii.com/docs/develop/00-model.html
+square-410x502-320	square	410	502	320	sweep		仅压力档；一个 CD_Watch_A 构建名及统计中的部分设备名含 410×502	https://github.com/bggRGjQaUbCoE/PiliPlus/issues/2631
+square-368x448-320	square	368	448	320	sweep		仅压力档；覆盖统计中的候选分辨率，不绑定 A6-A66 的所有变体	设备名仅提示分辨率
