@@ -10,8 +10,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.TextView;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
@@ -166,22 +168,20 @@ public class ShortVideoBarsTest {
                 throw new IllegalStateException(label + "：未观察到离线首帧或指定版式，不能判为 UI 失败");
             }
             int bar = newUi ? R.id.shortNewControls : R.id.bottom_control;
-            scene.onActivity(a -> {
-                verifyDevice(a, args);
-                if (!shown(a, bar)) tapVideo(a, newUi);
-            });
-            if (!waitFor(scene, a -> shown(a, bar), 1200)) {
+            scene.onActivity(a -> verifyDevice(a, args));
+            if (!waitFor(scene, a -> shown(a, bar), 100)) tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> shown(a, bar), 1600)) {
                 errors.add(label + "：轻点视频无法打开控制条");
                 return;
             }
             scene.onActivity(a -> measure(a, adapted, newUi, label, errors));
-            scene.onActivity(a -> tapVideo(a, newUi));
-            if (!waitFor(scene, a -> !shown(a, bar), 1200)) {
+            tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> !shown(a, bar), 1600)) {
                 errors.add(label + "：播放区轻点后控制层没有收起");
                 return;
             }
-            scene.onActivity(a -> tapVideo(a, newUi));
-            if (!waitFor(scene, a -> shown(a, bar), 1200)) {
+            tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> shown(a, bar), 1600)) {
                 errors.add(label + "：控制层收起后无法再打开");
             }
         } finally {
@@ -214,18 +214,35 @@ public class ShortVideoBarsTest {
         return v != null && v.isShown() && v.getWidth() > 0 && v.getHeight() > 0;
     }
 
-    private static void tapVideo(ShortVideoPlayerActivity a, boolean newUi) {
-        View item = a.findViewById(newUi ? R.id.shortVideoRoot : R.id.pageRoot);
-        // 偏左但仍在画面安全区的单击，避开居中的播放热区及右侧操作。
-        float x = item.getWidth() * 0.26f, y = item.getHeight() * 0.43f;
+    private void tapVideo(ActivityScenario<ShortVideoPlayerActivity> scene, boolean newUi) {
+        // 等过双击窗口后，通过 Activity 窗口分发独立的单击，不绕过页面中的覆盖层。
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+        float[] at = new float[2];
+        scene.onActivity(a -> {
+            View item = a.findViewById(newUi ? R.id.shortVideoRoot : R.id.pageRoot);
+            Rect visible = new Rect();
+            if (item == null || !item.getLocalVisibleRect(visible)) {
+                throw new IllegalStateException("离线短视频播放区没有可点击的可见区域");
+            }
+            int[] origin = new int[2];
+            item.getLocationInWindow(origin);
+            at[0] = origin[0] + visible.left + visible.width() * 0.26f;
+            at[1] = origin[1] + visible.top + visible.height() * 0.43f;
+        });
         long now = SystemClock.uptimeMillis();
-        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
-        MotionEvent up = MotionEvent.obtain(now, now + 10, MotionEvent.ACTION_UP, x, y, 0);
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, at[0], at[1], 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         try {
-            item.dispatchTouchEvent(down);
-            item.dispatchTouchEvent(up);
+            scene.onActivity(a -> a.dispatchTouchEvent(down));
         } finally {
             down.recycle();
+        }
+        SystemClock.sleep(40);
+        MotionEvent up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, at[0], at[1], 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            scene.onActivity(a -> a.dispatchTouchEvent(up));
+        } finally {
             up.recycle();
         }
     }
