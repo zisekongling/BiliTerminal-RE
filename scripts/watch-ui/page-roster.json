@@ -1,0 +1,20 @@
+[
+  {"id":"AudioPlayerActivity","activity":"听歌主控台","states":["空队列；固定栏与控制"],"tests":["MediaBarsTest#audioConsoleBars"]},
+  {"id":"BackgroundImagesActivity","activity":"背景图片管理","states":["空列表；添加按钮"],"tests":["PeripheralBarsTest#backgroundEmptyBars"]},
+  {"id":"BangumiCacheActivity","activity":"番剧选集缓存","states":["离线剧集；所选数量与开始按钮"],"tests":["OfflineActionPagesBarsTest#bangumiCacheBars"]},
+  {"id":"BluetoothDisguiseActivity","activity":"蓝牙伪装","states":["伪装页标题；重试与取消"],"tests":["OtherSurfacesBarsTest#bluetoothDisguiseBars"]},
+  {"id":"DeviceVideoListActivity","activity":"本机视频","states":["空数据；文件选择入口"],"tests":["OfflineActionPagesBarsTest#deviceVideoBars"]},
+  {"id":"DownloadListActivity","activity":"下载列表","states":["长标题；已进入多选，非下载进度浮层"],"tests":["WatchBarsTest#downloadBars"]},
+  {"id":"FavoriteVideoListActivity","activity":"收藏夹内容","states":["正常操作栏；工具条展开；滚动定位后"],"tests":["WatchBarsTest#favoriteBars"]},
+  {"id":"HistoryActivity","activity":"历史记录","states":["合成记录后出现多选入口"],"tests":["HistoryBarsTest#historyBars"]},
+  {"id":"ImageViewerActivity","activity":"图片查看","states":["单张本地图片；底部操作"],"tests":["OtherSurfacesBarsTest#imageViewerBars"]},
+  {"id":"LocalFolderActivity","activity":"缓存文件夹内","states":["普通；多选"],"tests":["LocalFolderBarsTest#folderContentsBars"]},
+  {"id":"LocalFolderListActivity","activity":"缓存文件夹列表","states":["普通；多选"],"tests":["LocalFolderBarsTest#folderListBars"]},
+  {"id":"LocalListActivity","activity":"缓存页","states":["有离线卡片；底栏展开"],"tests":["WatchBarsTest#cacheBars"]},
+  {"id":"MultiPageCacheActivity","activity":"分 P 缓存","states":["离线分 P；选择一集，不启动下载"],"tests":["OfflineActionPagesBarsTest#multiPageCacheBars"]},
+  {"id":"PlayerActivity","activity":"播放器","states":["离线本地视频；旧版控制条已展开"],"tests":["MediaBarsTest#localPlayerBars"]},
+  {"id":"PrivateMsgActivity","activity":"私信会话","states":["普通会话；输入栏；末条消息"],"tests":["PeripheralBarsTest#chatComposerBars"]},
+  {"id":"SettingPlayerUiActivity","activity":"播放器界面设置","states":["控件卡片打开；无配置修改"],"tests":["OtherSurfacesBarsTest#playerSettingsPanelBars"]},
+  {"id":"ShortVideoPlayerActivity","activity":"短视频播放器","states":["旧、新两种操作面板；合成播放流"],"blocker":"真实上下栏在信息流加载后生成，待接离线播放数据，空壳不算覆盖"},
+  {"id":"UpdateActivity","activity":"检查更新","states":["普通及强制更新提醒，不开始下载"],"tests":["OtherSurfacesBarsTest#updateOfferBars"]}
+]

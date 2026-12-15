@@ -1,0 +1,146 @@
+name: 手表 UI 回归
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建手表 UI 测试包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: 编译 Debug 和 AndroidTest
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest --no-configuration-cache --no-parallel --max-workers=2
+          mkdir -p dist/watch-ui
+          cp app/build/outputs/apk/standard/debug/app-standard-universal-debug.apk dist/watch-ui/app.apk
+          cp app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk dist/watch-ui/test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-ui-test-apks
+          path: dist/watch-ui
+          retention-days: 3
+          if-no-files-found: error
+
+  instrument:
+    name: 实际 View 测试 (${{ matrix.shape }} / ${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [round, square]
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-34;android-wear;x86_64'
+      - uses: actions/download-artifact@v4
+        with:
+          name: watch-ui-test-apks
+          path: dist/watch-ui
+      - name: 启用 KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: 在干净手表模拟器上运行同屏形全部档位
+        env:
+          WATCH_SHAPE: ${{ matrix.shape }}
+          WATCH_SHARD: ${{ matrix.shard }}
+        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-ui reports/watch-ui "$WATCH_SHARD"
+      - name: 上传断言日志与覆盖结果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-ui-results-${{ matrix.shape }}-${{ matrix.shard }}
+          path: reports/watch-ui
+          retention-days: 7
+          if-no-files-found: error
+
+  gate:
+    name: 手表 UI 覆盖门禁
+    needs: [build, instrument]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: watch-ui-results-*
+          path: reports/watch-ui
+        continue-on-error: true
+      - name: 检查测试脚本与字号规则
+        run: |
+          python3 -m unittest discover -s scripts/watch-ui -v
+          git fetch --no-tags --depth 1 https://github.com/zisekongling/BiliTerminal-RE.git b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
+          python3 scripts/watch-ui/font_gate.py --baseline-ref b8d7219816a8a9cddb54ca29f4daeb8d5b761fd6
+      - name: 页面清单覆盖检查（未测试不是 UI 断言失败）
+        if: always()
+        run: python3 scripts/watch-ui/page_inventory.py check --require-complete
+      - name: 公共矩阵全部执行且通过
+        if: always()
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEVICE_RESULT: ${{ needs.instrument.result }}
+        run: |
+          python3 scripts/watch-ui/fleet.py check --results reports/watch-ui
+          test "$BUILD_RESULT" = success
+          test "$DEVICE_RESULT" = success
+  private-fleet:
+    name: 手表全量机型门禁
+    needs: [build, instrument]
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: watch-fleet-private
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: watch-ui-results-*
+          path: reports/watch-ui
+        continue-on-error: true
+      - name: 全量任务先确认页面已登记
+        if: always()
+        run: python3 scripts/watch-ui/page_inventory.py check --require-complete
+      - name: 全表覆盖核对（不公开机型和安装数据）
+        if: always()
+        env:
+          WATCH_FLEET_CATALOG: ${{ secrets.WATCH_FLEET_CATALOG }}
+        run: python3 scripts/watch-ui/fleet.py check --results reports/watch-ui --full
