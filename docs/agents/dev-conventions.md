@@ -51,6 +51,7 @@
 - **列表类操作条一律用 4 个专用 token，别再写死 `@dimen/touch_min` 与 `13sp`**：`@dimen/action_bar_min_height`（行高）、`@dimen/action_bar_text`（字号）、`@dimen/action_bar_padding_v`（上下内距）、`@dimen/action_bar_item_padding_h`（条目左右内距）。
 - **分档口径**：`values/dimens.xml` 是**窄屏档**（34dp / 11sp / 2dp / 6dp），`values-w200dp/dimens.xml` 恢复 48dp / 13sp / 4dp / 12dp。也就是 **≥200dp 宽的设备（300×300 方屏、圆屏、手机）观感与从前完全一致**，只有比 200dp 还窄的机器（实测那台把窗口压到 360×361px @320dpi，即 180×180.5dp）才走矮档。
 - **`touch_min`（48dp）不要改**：它在 `activity_player.xml` 等约 30 处当点按热区用，改它等于改播放器手感。操作条只是「行高」不是「触控下限」，走上面那 4 个 token。
+- **圆屏底栏的竖向压缩**：`RoundBottomBar.inset()` 在圆屏下会把纯文字 `wrap_content` 按钮的 `minHeight` 归零（只留文字行高 + 原有 `action_bar_padding_v`），避免宽屏档 48dp 在圆表底部变成上下大段空白。新底栏仍按上面的 token 写，并让 `RoundBottomBar` 接管（`inset` / `Overflow.install`）；不要为此新写死高度，也不要把 `touch_min` 全局改小。
 - 覆盖范围：`activity_simple_main_refresh.xml` 的 `multiSelectBar`（缓存页 多选/排序/搜索、多选态 已选 N 项/全选/操作/退出）、`activity_simple_refresh.xml` 的 `manageBar`（下载列表/收藏夹管理条）、`groupBar`、`subBar`。新增同族操作条照这套 token 走。
 - 详单见 `docs/review/fix-progress.md` §1 的「26.11.23 低分辨率手表列表操作底栏」条。
 

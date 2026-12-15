@@ -17,6 +17,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import java.util.WeakHashMap
 
@@ -56,6 +57,27 @@ object RoundBottomBar {
     private val appliedInset = WeakHashMap<View, Int>()
     private val faded = WeakHashMap<View, Boolean>()
     private val installed = WeakHashMap<View, Boolean>()
+
+    /**
+     * 圆屏底栏去掉「宽屏档」给纯文字按钮多加的最小高度（26.12.15 反馈：横向能显示后仍觉底栏虚高）。
+     *
+     * 只处理直接子 View 里**恰好是 TextView** 的条目，且必须 `layout_height=wrap_content`：
+     * 列表操作条（多选 / 听全部 / 排序…）都是这种形态，原先靠 `minHeight=48dp` 居中，圆屏上
+     * 文字上下各空出一大截。去掉 minHeight 后高度回到文字行高 + 原有 padding，字号放大时仍能
+     * 跟着长高。`MaterialButton` 等自定义按钮不是纯 TextView，固定高度的条也不动——缓存页的
+     * `cache_bottom_bar` 因此保持原样。方屏根本不会进这里（[inset] 开头已按 isRound 返回）。
+     */
+    private fun compactTextButtons(bar: ViewGroup) {
+        for (i in 0 until bar.childCount) {
+            val child = bar.getChildAt(i)
+            if (child.javaClass != TextView::class.java) continue
+            val target = RoundBottomBarPolicy.compactedMinHeightPx(
+                child.minimumHeight,
+                child.layoutParams?.height == ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            if (child.minimumHeight != target) child.minimumHeight = target
+        }
+    }
 
     /**
      * 圆屏下底栏实际用的左右内边距：取布局原值与本文件上限 [ROUND_SIDE_PADDING_DP] 的较小者。
@@ -103,6 +125,7 @@ object RoundBottomBar {
      */
     fun inset(activity: BaseActivity, bar: View) {
         if (!isRound()) return
+        if (bar is ViewGroup) compactTextButtons(bar)
         val orig = originals.getOrPut(bar) {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
