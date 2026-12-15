@@ -23,6 +23,31 @@ def wait_for_configuration(adb, dims, density):
     raise ValueError(f"模拟器未切到 {dims}/{density}")
 
 
+def run_independent_cases(profile, adb, selectors, scale):
+    outcomes = {}
+    for selector in selectors:
+        print(f"\n=== {selector} ===")
+        try:
+            outcomes[selector] = run_pages(profile, adb, [selector],
+                                          extra_args=("-e", "watchSystemFontScale", scale))[selector]
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"{selector} 未完成：{type(exc).__name__}: {exc}")
+            output = getattr(exc, "output", None)
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", "replace")
+            if output:
+                print(output[-20000:])
+            outcomes[selector] = 2
+        if outcomes[selector] == 2:
+            # 只在本次 CI 的独立模拟器执行；上一页挂起时收掉仪器，仍尝试后面的页面。
+            for app_id in (APP + ".test", APP):
+                try:
+                    adb("am", "force-stop", app_id)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"清理超时仪器未完成：{exc}")
+    return outcomes
+
+
 def run_lane(profiles, sdk, adb, output, selectors):
     outcomes = {}
     output.mkdir(parents=True, exist_ok=True)
@@ -51,8 +76,7 @@ def run_lane(profiles, sdk, adb, output, selectors):
                     if abs(float(actual) - float(scale)) > 0.001:
                         raise ValueError(f"系统字号未切到 {scale}")
                     # 测试进程再读平台字号设置；实际画出的字体由 View 度量，不把应用覆盖的 fontScale 当作系统值。
-                    case_states[font] = run_pages(profile, adb, selectors,
-                                                extra_args=("-e", "watchSystemFontScale", scale))
+                    case_states[font] = run_independent_cases(profile, adb, selectors, scale)
                     results[font] = max(case_states[font].values())
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     print(f"测试环境错误：{type(exc).__name__}: {exc}")
@@ -75,7 +99,8 @@ def main():
         parser.error("拒绝操作非 CI 测试设备")
 
     def invoke(*parts):
-        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=540,
+        budget = 105 if parts[:3] == ("shell", "am", "instrument") else 30
+        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=budget,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               encoding="utf-8", errors="replace").stdout
 

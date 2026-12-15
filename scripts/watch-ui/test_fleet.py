@@ -1,12 +1,13 @@
 import contextlib
 import io
 import json
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from ci_profiles import run_lane
+from ci_profiles import run_independent_cases, run_lane
 from fleet import check_catalog, cover, import_csv, load_results, result_for
 
 PROFILE = {"round-a": {"shape": "round", "width_px": "466", "height_px": "466", "density_dpi": "320"}}
@@ -80,3 +81,15 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(["1.0", "1.30"], fonts)
         self.assertEqual(2, perform.call_count)
         self.assertEqual({"default": 1, "large": 0}, outcome["round-a"]["font_results"])
+
+    def test_stuck_page_is_unverified_and_other_pages_still_run(self):
+        calls = []
+
+        def adb(*args):
+            calls.append(args)
+
+        with patch("ci_profiles.run_pages", side_effect=[subprocess.TimeoutExpired("instrument", 1), {"T#other": 0}]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            result = run_independent_cases(next(iter(PROFILE.values())), adb, ["T#stuck", "T#other"], "1.0")
+        self.assertEqual({"T#stuck": 2, "T#other": 0}, result)
+        self.assertEqual(2, sum(args[:2] == ("am", "force-stop") for args in calls))
