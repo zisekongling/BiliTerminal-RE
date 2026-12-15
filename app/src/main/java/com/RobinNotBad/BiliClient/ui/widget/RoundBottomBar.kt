@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import java.util.WeakHashMap
 
 /**
@@ -61,7 +62,7 @@ object RoundBottomBar {
     /**
      * 圆屏底栏去掉「宽屏档」给纯文字按钮多加的最小高度（26.12.15 反馈：横向能显示后仍觉底栏虚高）。
      *
-     * 只处理直接子 View 里**恰好是 TextView** 的条目，且必须 `layout_height=wrap_content`：
+     * 只处理直接子 View 里的文字按钮，且必须 `layout_height=wrap_content`：
      * 列表操作条（多选 / 听全部 / 排序…）都是这种形态，原先靠 `minHeight=48dp` 居中，圆屏上
      * 文字上下各空出一大截。去掉 minHeight 后高度回到文字行高 + 原有 padding，字号放大时仍能
      * 跟着长高。`MaterialButton` 等自定义按钮不是纯 TextView，固定高度的条也不动——缓存页的
@@ -70,12 +71,26 @@ object RoundBottomBar {
     private fun compactTextButtons(bar: ViewGroup) {
         for (i in 0 until bar.childCount) {
             val child = bar.getChildAt(i)
-            if (child.javaClass != TextView::class.java) continue
+            if (child !is TextView) continue
             val target = RoundBottomBarPolicy.compactedMinHeightPx(
-                child.minimumHeight,
+                child.minHeight,
                 child.layoutParams?.height == ViewGroup.LayoutParams.WRAP_CONTENT
             )
+            // TextView.minHeight 与 View.minimumHeight 是两个独立字段：前者是 TextView
+            // 自己排版用的最小行高（XML android:minHeight 写的那个），只改后者不生效。
+            if (child.minHeight != target) child.minHeight = target
             if (child.minimumHeight != target) child.minimumHeight = target
+            if (target == 0) {
+                child.includeFontPadding = false
+                // 主题字体的额外行距仍会被 TextView 算进 wrap_content 高度；
+                // 单行按钮不需要它，留着就是底栏下方那截无名留白。
+                child.setLineSpacing(0f, 1f)
+                val padV = (2f * child.resources.displayMetrics.density).toInt()
+                if (child.paddingTop != padV || child.paddingBottom != padV) {
+                    child.setPadding(child.paddingLeft, padV, child.paddingRight, padV)
+                }
+                WatchChrome.trimCompactHeight(child)
+            }
         }
     }
 
@@ -124,30 +139,50 @@ object RoundBottomBar {
      * 只处理圆屏；方屏直接返回。可以在 `onCreate` 里调（内部等布局完成再算），重复调用无副作用。
      */
     fun inset(activity: BaseActivity, bar: View) {
+        val tight = WatchChrome.isTight(activity)
+        if (tight && bar is ViewGroup) compactTextButtons(bar)
         if (!isRound()) return
-        if (bar is ViewGroup) compactTextButtons(bar)
         val orig = originals.getOrPut(bar) {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
-        val compute = {
-            val chord = chordAtBarMiddlePx(activity, bar)
-            if (chord > 0 && bar.width > 0) {
-                // 用栏身**中线**：底边贴着窗口底边时弦宽为 0（那一点根本不在屏上），按底边算
-                // 会把内容压成一列；顶边又是这条栏最宽的一行，按它算按钮会越过中线的弦。
-                // 按钮垂直居中、文字落在中线上，所以中线才是内容真正要待住的宽度。
-                // 坐标必须取屏幕绝对坐标：bar.top 是相对父容器的，底栏上面还压着顶栏时
-                // 直接相减会把栏当成浮在屏幕中间，弦宽算成 313（实测 3 内缩＝没内缩）。
-                // 基准必须是物理屏幕，不能是已扣掉上下边距的 window_height（见 chordAtBarMiddlePx）。
-                val w = bar.width
-                val inset = ((w - chord) / 2f).toInt().coerceAtLeast(0)
-                Logu.d("roundbar", "inset bar=$w chord=$chord inset=$inset")
-                val side = sidePaddingPx(bar)
-                if (appliedInset[bar] != inset) {
-                    appliedInset[bar] = inset
-                    bar.setPadding(side + inset, orig[1], side + inset, orig[3])
+        val compute = compute@{
+            if (bar.width <= 0) return@compute
+            val screenW = activity.screen_width
+            val screenH = activity.screen_height
+            if (screenW <= 0 || screenH <= 0) return@compute
+
+            // 只按文字行框的上下边求圆弦：按钮本身可能垂直居中在一个较高的容器里，
+            // 拿栏身中线算出来的宽度会让字的上角或下角落在圆外（下载页顶栏和缓存页底栏都踩过）。
+            var minHalf = Float.MAX_VALUE
+            val loc = IntArray(2)
+            bar.getLocationOnScreen(loc)
+            var textLines = 0
+            val group = bar as? ViewGroup ?: return@compute
+            for (i in 0 until group.childCount) {
+                val c = group.getChildAt(i)
+                if (c.visibility != View.VISIBLE || c.width <= 0 || c.height <= 0 || c !is TextView) continue
+                val layout = c.layout ?: continue
+                if (layout.lineCount <= 0) continue
+                val top = loc[1] + c.top + c.totalPaddingTop - c.scrollY
+                for (line in 0 until layout.lineCount) {
+                    val lineTop = top + layout.getLineTop(line)
+                    val lineBottom = top + layout.getLineBottom(line)
+                    minHalf = minOf(minHalf, halfWidthAtY(screenW, screenH, lineTop.toFloat()),
+                        halfWidthAtY(screenW, screenH, lineBottom.toFloat()))
+                    textLines++
                 }
-                applyFade(bar)
             }
+            if (textLines == 0) return@compute
+            val centerX = screenW / 2f
+            val safeLeft = centerX - minHalf
+            val safeRight = centerX + minHalf
+            val side = sidePaddingPx(bar)
+            val left = maxOf(side, (safeLeft - loc[0]).toInt()).coerceAtLeast(0)
+            val right = maxOf(side, (loc[0] + bar.width - safeRight).toInt()).coerceAtLeast(0)
+            if (bar.paddingLeft != left || bar.paddingRight != right) {
+                bar.setPadding(left, orig[1], right, orig[3])
+            }
+            applyFade(bar)
         }
         // 只挂一次布局监听：页面每次刷新可见性都会再调一遍 inset()，重复挂会攒一堆监听
         if (installed[bar] == true) {
@@ -157,6 +192,13 @@ object RoundBottomBar {
         installed[bar] = true
         bar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> compute() }
         bar.post { compute() }
+    }
+
+    /** 椭圆表盘在屏幕绝对 y 处的半弦宽；圆盘就是按半径算的对称圆。 */
+    private fun halfWidthAtY(screenW: Int, screenH: Int, y: Float): Float {
+        val b = screenH / 2f
+        val dy = ((y - b) / b).coerceIn(-1f, 1f)
+        return (screenW / 2f) * kotlin.math.sqrt((1f - dy * dy).coerceAtLeast(0f))
     }
 
     /**
@@ -311,11 +353,8 @@ object RoundBottomBar {
          * 中线只有 93dp）。按顶边放得下的按钮，字会被表盘圆角切掉。
          */
         private fun contentBudgetPx(): Int {
-            val chord = chordAtBarMiddlePx(activity, bar)
-            if (chord <= 0 || bar.width <= 0) return 0
-            val side = sidePaddingPx(bar)
-            // 栏本身可能被横向「界面边距」收得比弦还窄，这时内缩为 0，预算按栏宽算
-            return (minOf(chord, bar.width) - side * 2).coerceAtLeast(0)
+            if (!isRound() || bar.width <= 0) return 0
+            return (bar.width - bar.paddingLeft - bar.paddingRight).coerceAtLeast(0)
         }
 
         private fun createMoreButton(): TextView {
@@ -418,6 +457,7 @@ object RoundBottomBar {
             val buttons = visible.filter { it.id in priorityIds || origWidthOf(it) != 0 }
             val labels = visible.filter { it !in buttons }
             val ordered = buttons.sortedBy { priorityIndexOf(it) }
+            inset(activity, bar)
             val budget = contentBudgetPx()
             if (budget <= 0) followUpPending = true
             val keepCount = resolveKeepCount(ordered, budget)

@@ -134,8 +134,9 @@
                  和其它按钮一样默认 gone——这个布局是多个一级页共用的。 -->
             <TextView
                 android:id="@+id/btnMultiSelectAll"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:ellipsize="end"
                 android:maxLines="1"
@@ -150,8 +151,9 @@
 
             <TextView
                 android:id="@+id/btnMultiOperate"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:ellipsize="end"
                 android:maxLines="1"
@@ -166,8 +168,9 @@
 
             <TextView
                 android:id="@+id/btnMultiExit"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:ellipsize="end"
                 android:maxLines="1"
@@ -186,8 +189,9 @@
                  共用的，不加默认 gone 会让推荐 / 热门 / 排行页凭空多出四个死按钮。 -->
             <TextView
                 android:id="@+id/btnSort"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:minHeight="@dimen/action_bar_min_height"
@@ -200,8 +204,9 @@
 
             <TextView
                 android:id="@+id/btnDrag"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:minHeight="@dimen/action_bar_min_height"
@@ -214,8 +219,9 @@
 
             <TextView
                 android:id="@+id/btnSearch"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:minHeight="@dimen/action_bar_min_height"
@@ -228,8 +234,9 @@
 
             <TextView
                 android:id="@+id/btnSearchClear"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:minHeight="@dimen/action_bar_min_height"
@@ -243,8 +250,9 @@
             <!-- 缓存页与缓存文件夹页「听全部」快捷入口（默认 gone，仅由 LocalListActivity/LocalFolderActivity 点亮） -->
             <TextView
                 android:id="@+id/btnListenAll"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:maxLines="1"
@@ -260,8 +268,9 @@
                  由 LocalListActivity 自己在 updateSelectionBar() 里决定显示。 -->
             <TextView
                 android:id="@+id/btnDeviceVideo"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
                 android:minHeight="@dimen/action_bar_min_height"

@@ -145,12 +145,28 @@ object TopbarActions {
         val share = activity.findViewById<View>(R.id.btn_share) ?: return
         val params = share.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE
-        val target = shareAnchorOf(isRoundMode(), slotVisible)
+        val round = isRoundMode()
+        val target = shareAnchorOf(round, slotVisible)
         params.removeRule(RelativeLayout.START_OF)
         params.removeRule(RelativeLayout.LEFT_OF)
-        params.addRule(RelativeLayout.START_OF, target)
-        params.addRule(RelativeLayout.LEFT_OF, target)
-        params.addRule(RelativeLayout.CENTER_VERTICAL)
+        params.removeRule(RelativeLayout.BELOW)
+        params.removeRule(RelativeLayout.ALIGN_TOP)
+        params.removeRule(RelativeLayout.ALIGN_PARENT_END)
+        if (round) {
+            // 圆屏顶部的弦很窄，时钟左右放不下第二段文字。分享移到时钟下一行、靠圆内右侧；
+            // 标题同一行靠左，二者由 BaseActivity.setRound() 一起约束，不再叠在时钟两角。
+            params.removeRule(RelativeLayout.CENTER_VERTICAL)
+            params.addRule(RelativeLayout.BELOW, target)
+            params.addRule(RelativeLayout.ALIGN_PARENT_END)
+            params.topMargin = ToolsUtil.dp2px(3f)
+            params.marginEnd = ToolsUtil.dp2px(46f)
+        } else {
+            params.addRule(RelativeLayout.START_OF, target)
+            params.addRule(RelativeLayout.LEFT_OF, target)
+            params.addRule(RelativeLayout.CENTER_VERTICAL)
+            params.topMargin = 0
+            params.marginEnd = ToolsUtil.dp2px(4f)
+        }
         share.layoutParams = params
     }
 

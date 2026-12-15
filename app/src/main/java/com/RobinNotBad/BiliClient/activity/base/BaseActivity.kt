@@ -68,6 +68,7 @@ import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -470,6 +471,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     fun setRound() {
+        WatchChrome.apply(this)
         val pagename = findViewById<TextView>(R.id.pageName)
         val clock = findViewById<TextView>(R.id.timeText)
         if (pagename != null) {
@@ -506,16 +508,23 @@ open class BaseActivity : AppCompatActivity() {
                         ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP - ROUND_TITLE_SIBLING_DP)
                     else ToolsUtil.dp2px(ROUND_TITLE_BLOCK_DP)
                     val pnParams = newTopbarParams(pagename)
+                    val shareVisible = findViewById<View>(R.id.btn_share)?.visibility == View.VISIBLE
                     if (pnParams is RelativeLayout.LayoutParams) {
                         // 有 5 份顶栏把标题约束在右侧按钮（分享 / 刷新 / 全屏）左边；圆屏下改成整体居中，
                         // 这些约束必须摘掉，否则 CENTER_HORIZONTAL 与 toStartOf 打架、位置随厂商实现漂移。
                         pnParams.removeRule(RelativeLayout.START_OF)
                         pnParams.removeRule(RelativeLayout.END_OF)
-                        pnParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
+                        if (shareVisible) {
+                            // 圆屏分享在时钟下一行靠右；标题同一行靠左，不居中压到分享。
+                            pnParams.removeRule(RelativeLayout.CENTER_HORIZONTAL)
+                            pnParams.addRule(RelativeLayout.ALIGN_PARENT_START)
+                        } else {
+                            pnParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
+                        }
                     }
                     pnParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
                     pnParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    pnParams.marginStart = 0
+                    pnParams.marginStart = if (shareVisible) ToolsUtil.dp2px(46f) else 0
                     pnParams.marginEnd = 0
                     pnParams.topMargin = titleTopPx
                     pnParams.bottomMargin = 0
@@ -529,11 +538,40 @@ open class BaseActivity : AppCompatActivity() {
                     pagename.post {
                         val clockView = clock ?: return@post
                         val lp = pagename.layoutParams as? RelativeLayout.LayoutParams ?: return@post
-                        val want = maxOf(lp.topMargin, clockView.bottom + ToolsUtil.dp2px(ROUND_TITLE_GAP_DP))
+                        // 标题下推要看整条顶栏的最下边，而不只是时钟：紧屏大字号时分享按钮
+                        // 可能比时钟高。topbarAction 本来就排在标题下面，不能反过来推高标题。
+                        var lowest = clockView.bottom
+                        val bar = findViewById<ViewGroup>(R.id.top)
+                        if (bar != null) {
+                            for (i in 0 until bar.childCount) {
+                                val child = bar.getChildAt(i)
+                                if (child === pagename || child.id == R.id.topbarAction ||
+                                    child.visibility != View.VISIBLE) continue
+                                lowest = maxOf(lowest, child.bottom)
+                            }
+                        }
+                        val share = findViewById<View>(R.id.btn_share)
+                        val shareRow = shareVisible && share != null && share.visibility == View.VISIBLE
+                        if (shareRow) {
+                            // 分享与标题同一行：下边只以时钟为准，右边界留给分享按钮。
+                            val want = maxOf(lp.topMargin,
+                                clockView.bottom + ToolsUtil.dp2px(ROUND_TITLE_GAP_DP))
+                            if (want > lp.topMargin) {
+                                lp.topMargin = want
+                                pagename.layoutParams = lp
+                            }
+                            val gap = ToolsUtil.dp2px(ROUND_TITLE_GAP_DP)
+                            val available = (share.left - gap - pagename.left).coerceAtLeast(0)
+                            if (available > 0 && pagename.maxWidth != available) {
+                                pagename.maxWidth = available
+                            }
+                            return@post
+                        }
+                        val want = maxOf(lp.topMargin, lowest + ToolsUtil.dp2px(ROUND_TITLE_GAP_DP))
                         if (want > lp.topMargin) {
                             lp.topMargin = want
                             pagename.layoutParams = lp
-                            Logu.d("round", "title pushed to $want (clock bottom=${clockView.bottom})")
+                            Logu.d("round", "title pushed to $want (lowest=$lowest)")
                         }
                     }
                     Logu.d(

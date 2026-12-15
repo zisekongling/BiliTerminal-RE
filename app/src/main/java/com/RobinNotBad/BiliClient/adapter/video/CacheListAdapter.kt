@@ -539,6 +539,7 @@ class CacheListAdapter(
             }
             TYPE_VIDEO_ITEM -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_video_local, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 VideoItemHolder(view)
             }
             else -> {

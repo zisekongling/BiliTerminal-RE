@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 
 /**
  * 视频卡片布局的唯一出口（反馈 #481）。
@@ -46,6 +47,6 @@ object VideoCardLayouts {
             CardStyle.isBig() -> R.layout.cell_video_big
             else -> R.layout.cell_video_list
         }
-        return inflater.inflate(layoutRes, parent, attachToRoot)
+        return inflater.inflate(layoutRes, parent, attachToRoot).also { WatchChrome.capDescendants(it) }
     }
 }

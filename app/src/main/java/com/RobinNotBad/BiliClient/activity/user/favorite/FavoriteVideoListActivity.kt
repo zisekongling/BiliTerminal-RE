@@ -174,6 +174,9 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         button.setOnClickListener { showSharePanel() }
         button.setOnLongClickListener { true }
         TopbarActions.layoutTopbar(this)
+        // 首次 onStart 时分享按钮还是 GONE，圆屏下标题按「没有分享」居中排；
+        // 按钮亮起后要重走一次标题落位，否则居中标题会和右侧分享相互遮挡。
+        setRound()
     }
 
     /**
