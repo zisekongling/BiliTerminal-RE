@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * 圆盘几何：直径 [diameterPx] 的圆形表盘上，距该边 [distancePx] 的那一行还能看见多宽。
+ * 圆盘几何：圆形 / 椭圆形表盘上，距底边 [distancePx] 的那一行还能看见多宽。
  *
  * <h3>为什么需要它</h3>
  * 圆屏适配（`player_ui_round`）以前靠「按屏宽百分比内缩」估一个宽度（`window_width * 0.18`），
@@ -13,6 +13,11 @@ import kotlin.math.sqrt
  *
  * 这里的公式是圆的弦长：`w(d) = 2·√(r² − (r − d)²)`，`r = 直径 / 2`。方屏没有圆盘，
  * 调用方直接按屏宽处理（本对象只做算术，不判断开关）。
+ *
+ * 圆屏不一定是正方分辨率（例如 OPPO Watch 4 Pro 是 378×496 的圆屏）：这时可见区域是
+ * 与屏幕四边相切的椭圆，半轴为 `a = 屏宽/2`、`b = 屏高/2`，距底边 d 的弦宽为
+ * `2a·√(1 − ((b − d)/b)²)`。只拿屏宽当直径套圆公式会高估底部的可见宽度（同一条底栏
+ * 在 378×496 上会多算二三十像素），两端仍可能越出圆弧，所以底栏用 [ellipseChordWidthPx]。
  *
  * 纯算术、无 Android 依赖，边界在 [RoundGeometryTest] 里钉死。
  */
@@ -25,10 +30,23 @@ object RoundGeometry {
      * 直径 <= 0（还没量到屏幕）时返回 0，由调用方兜底。
      */
     fun chordWidthPx(diameterPx: Int, distancePx: Float): Int {
-        if (diameterPx <= 0) return 0
-        val r = diameterPx / 2f
-        val d = distancePx.coerceIn(0f, r)
-        val half = sqrt(max(0f, r * r - (r - d) * (r - d)))
+        return ellipseChordWidthPx(diameterPx, diameterPx, distancePx)
+    }
+
+    /**
+     * 椭圆表盘的弦宽（px）：宽 [widthPx]、高 [heightPx] 的圆屏上，距底边 [distancePx] 处
+     * 还能看见多宽。宽高相等时就是 [chordWidthPx]；贴底为 0，过纵向半径等于屏宽，
+     * 超出纵向半径按屏宽算（上半部分与下半部分对称）。
+     *
+     * 任一边 <= 0（还没量到屏幕）时返回 0，由调用方兜底。
+     */
+    fun ellipseChordWidthPx(widthPx: Int, heightPx: Int, distancePx: Float): Int {
+        if (widthPx <= 0 || heightPx <= 0) return 0
+        val a = widthPx / 2f
+        val b = heightPx / 2f
+        val d = distancePx.coerceIn(0f, b)
+        val y = (b - d) / b
+        val half = a * sqrt(max(0f, 1f - y * y))
         return (half * 2f).toInt()
     }
 

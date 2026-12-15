@@ -71,7 +71,33 @@ object RoundBottomBar {
     }
 
     /**
-     * 把通栏底栏收进圆内：左右 padding 各加「(屏宽 − 栏底边弦宽) / 2」，并把纯色背景换成两侧渐隐。
+     * 底栏**中线**所在高度上表盘真正露出来的宽度（px，椭圆弦宽）。
+     *
+     * <h3>为什么用物理屏幕坐标，而不是 window_width / window_height</h3>
+     * `window_width/window_height` 是「界面边距」裁剪后的内容尺寸，而 `getLocationInWindow`
+     * 的 y 从整个窗口顶算起（包含内容容器的顶部 padding，以及非沉浸式时系统栏给根布局加的顶
+     * padding）。拿前者当屏高去减后者，等于把底栏到屏幕底边的距离少算了一整个顶部边距：
+     * 用户只把「界面边距 → 上」调大一点，底栏就会被当成贴在屏幕最底端，弦宽骤降到几十像素，
+     * 左右 inset 几乎把整条栏吃光，只剩「多选」被省略成「…」——26.12.15 圆屏反馈截图即此。
+     * 所以这里统一用物理屏幕 [BaseActivity.screen_width]×[BaseActivity.screen_height] 与
+     * `getLocationOnScreen`：顶/底边距、系统栏怎么挪，量到的都是底栏在中线上的真实位置。
+     *
+     * 圆屏也不一定是正方分辨率（如 378×496）：按椭圆算弦宽，不能用屏宽当直径套圆公式。
+     *
+     * @return 可见宽度 px；未布局 / 尺寸未知 / 已离屏时返回 0，由调用方决定兜底
+     */
+    private fun chordAtBarMiddlePx(activity: BaseActivity, bar: View): Int {
+        val screenW = activity.screen_width
+        val screenH = activity.screen_height
+        if (screenW <= 0 || screenH <= 0 || bar.height <= 0 || !bar.isAttachedToWindow) return 0
+        val loc = IntArray(2)
+        bar.getLocationOnScreen(loc)
+        val midFromBottom = screenH - (loc[1] + bar.height / 2f)
+        return RoundGeometry.ellipseChordWidthPx(screenW, screenH, midFromBottom.coerceAtLeast(0f))
+    }
+
+    /**
+     * 把通栏底栏收进圆内：左右 padding 各加「(栏宽 − 栏身中线处弦宽) / 2」，并把纯色背景换成两侧渐隐。
      *
      * 只处理圆屏；方屏直接返回。可以在 `onCreate` 里调（内部等布局完成再算），重复调用无副作用。
      */
@@ -81,21 +107,17 @@ object RoundBottomBar {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
         val compute = {
-            val w = activity.window_width
-            val h = activity.window_height
-            if (w > 0 && h > 0 && bar.height > 0 && bar.isAttachedToWindow) {
+            val chord = chordAtBarMiddlePx(activity, bar)
+            if (chord > 0 && bar.width > 0) {
                 // 用栏身**中线**：底边贴着窗口底边时弦宽为 0（那一点根本不在屏上），按底边算
                 // 会把内容压成一列；顶边又是这条栏最宽的一行，按它算按钮会越过中线的弦。
                 // 按钮垂直居中、文字落在中线上，所以中线才是内容真正要待住的宽度。
-                // 坐标必须取**窗口坐标**：bar.top 是相对父容器的，底栏上面还压着顶栏时
+                // 坐标必须取屏幕绝对坐标：bar.top 是相对父容器的，底栏上面还压着顶栏时
                 // 直接相减会把栏当成浮在屏幕中间，弦宽算成 313（实测 3 内缩＝没内缩）。
-                val loc = IntArray(2)
-                bar.getLocationInWindow(loc)
-                val midFromBottom = h - (loc[1] + bar.height / 2f)
-                val fromBottom = midFromBottom.coerceAtLeast(0f)
-                val chord = RoundGeometry.chordWidthPx(w, fromBottom)
+                // 基准必须是物理屏幕，不能是已扣掉上下边距的 window_height（见 chordAtBarMiddlePx）。
+                val w = bar.width
                 val inset = ((w - chord) / 2f).toInt().coerceAtLeast(0)
-                Logu.d("roundbar", "inset w=$w chord=$chord inset=$inset")
+                Logu.d("roundbar", "inset bar=$w chord=$chord inset=$inset")
                 val side = sidePaddingPx(bar)
                 if (appliedInset[bar] != inset) {
                     appliedInset[bar] = inset
@@ -266,15 +288,11 @@ object RoundBottomBar {
          * 中线只有 93dp）。按顶边放得下的按钮，字会被表盘圆角切掉。
          */
         private fun contentBudgetPx(): Int {
-            val w = activity.window_width
-            val h = activity.window_height
-            if (w <= 0 || h <= 0 || bar.height <= 0) return 0
-            val loc = IntArray(2)
-            bar.getLocationInWindow(loc)
-            val midFromBottom = h - (loc[1] + bar.height / 2f)
-            val chord = RoundGeometry.chordWidthPx(w, midFromBottom.coerceAtLeast(0f))
+            val chord = chordAtBarMiddlePx(activity, bar)
+            if (chord <= 0 || bar.width <= 0) return 0
             val side = sidePaddingPx(bar)
-            return chord - side * 2
+            // 栏本身可能被横向「界面边距」收得比弦还窄，这时内缩为 0，预算按栏宽算
+            return (minOf(chord, bar.width) - side * 2).coerceAtLeast(0)
         }
 
         private fun createMoreButton(): TextView {

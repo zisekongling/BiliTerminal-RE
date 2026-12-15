@@ -99,6 +99,10 @@ open class BaseActivity : AppCompatActivity() {
 
     @JvmField var window_width: Int = 0
     @JvmField var window_height: Int = 0
+    // 物理屏幕的宽高（未经「界面边距」裁剪）。圆屏底栏要按真实屏幕的椭圆算弦宽：
+    // window_width/window_height 已经减掉了边距，拿它们当表盘直径会把底栏越算越窄。
+    @JvmField var screen_width: Int = 0
+    @JvmField var screen_height: Int = 0
     @JvmField var old_context: Context? = null
     @JvmField val relayDynamicLauncher: ActivityResultLauncher<Intent> = DynamicActivity.getRelayDynamicLauncher(this)
     @JvmField val editDynamicLauncher: ActivityResultLauncher<Intent> = DynamicActivity.getEditDynamicLauncher(this)
@@ -207,6 +211,8 @@ open class BaseActivity : AppCompatActivity() {
 
         val scrW = metrics.widthPixels
         val scrH = metrics.heightPixels
+        screen_width = scrW
+        screen_height = scrH
         // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
         // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
         val padding = PaddingSettings.readPercents()

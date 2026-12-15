@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.15 圆屏底栏只剩「…」（用户报，L0 已验，待人工看图）**：收藏夹内容页底栏的两个入口都被挤没，只剩「多选」省略成的「…」。
+  - **根因**：`RoundBottomBar` 把已扣除界面边距的 `window_height`/`window_width` 当表盘，再用 `getLocationInWindow` 的 y 算距底距离。实际得到的是 `栏高/2 + 系统底 inset − 用户上边距`：圆屏「界面边距 → 上」一调大，底栏就被当成贴着表底，弦宽骤降，左右内缩吃掉整条栏（378 宽时弦宽从约 253px 可掉到个位数）。另有一套独立偏差：非正方圆屏（OPPO Watch 4 Pro 378×496）被按直径 378 的圆算，两端各越出圆弧约 14px。
+  - **改法**：`RoundGeometry` 新增 `ellipseChordWidthPx(width, height, distance)`，按半轴 a=宽/2、b=高/2 算弦宽，宽高相等时退回圆；`BaseActivity` 暴露 `getRealMetrics` 的物理 `screen_width/screen_height`；`RoundBottomBar.inset()` 改为 `getLocationOnScreen` + 物理屏算距底距离，`Overflow.contentBudgetPx()` 共用同一个 `chordAtBarMiddlePx()` 并按 `min(弦宽, 栏宽) − 2×侧内边距` 给预算。方屏仍由 `isRound()` 直接跳过，不动任何依赖 `window_*` 的既有页面。
+  - **单测**：`RoundGeometryTest` 新增 4 例（正方屏椭圆=圆、378×496 的 d=53 → 233 对比旧口径 262、单调性、非法尺寸返回 0），该类 9 例全过。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "...RoundGeometryTest" :app:assembleDebug` BUILD SUCCESSFUL，两种 flavor 的 Debug 都编过。
+  - **未验证（L2，交人工）**：真机圆屏把「界面边距 → 上」调大后打开收藏夹内容页，底栏「多选」「听全部」都应完整显示、不贴到弧线外；正方圆屏与小屏手机样式不变。本机没有圆屏设备，未跑 L1。
+
 - **26.12.14 小屏显示和反馈入口**：菜单与使用页面时钟属性的顶栏统一采用顶栏字号（#548、#572）。方屏听歌页空队列改为单行歌单入口（#546）。反馈表单顶部可打开「我的反馈」，保留原入口（#557、#573）。播放器设置说明去掉旧商店信息（#569）。未验证：真机大字体下的顶栏间距、方屏空队列提示与有曲目时的切换。
   - L1 已验证：Android 4.4 模拟器点击「我的反馈」进入列表，返回回到表单。方屏主控页控件树读到「暂无曲目，点此管理歌单」，点击后出现歌单列表根节点。
 

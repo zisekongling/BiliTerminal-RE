@@ -51,4 +51,43 @@ class RoundGeometryTest {
         assertEquals(180, RoundGeometry.fitWidthPx(180, 180, 90f))
         assertTrue(RoundGeometry.fitWidthPx(360, 116, 19f) == 116)
     }
+
+    @Test
+    fun `椭圆表盘按宽高各自算弦宽_正方时与圆公式一致`() {
+        for (d in floatArrayOf(0f, 3f, 8f, 10f, 22f, 30f, 90f, 200f)) {
+            assertEquals(
+                RoundGeometry.chordWidthPx(180, d),
+                RoundGeometry.ellipseChordWidthPx(180, 180, d)
+            )
+        }
+    }
+
+    @Test
+    fun `非正方圆屏底部的弦宽比按屏宽当直径更窄`() {
+        // 378×496 的圆屏：底栏中线距物理底边约 53px 时，椭圆弦宽 233px；
+        // 旧口径拿屏宽 378 当直径会算成 262px，两端各多出约 14px，越出圆弧。
+        assertEquals(233, RoundGeometry.ellipseChordWidthPx(378, 496, 53f))
+        assertEquals(262, RoundGeometry.chordWidthPx(378, 53f))
+        // 贴底为 0，到纵向半径（248px）达到最宽，再往上按最宽算
+        assertEquals(0, RoundGeometry.ellipseChordWidthPx(378, 496, 0f))
+        assertEquals(378, RoundGeometry.ellipseChordWidthPx(378, 496, 248f))
+        assertEquals(378, RoundGeometry.ellipseChordWidthPx(378, 496, 400f))
+    }
+
+    @Test
+    fun `椭圆弦宽随距底边距离单调不减`() {
+        var last = 0
+        for (d in 0..300) {
+            val chord = RoundGeometry.ellipseChordWidthPx(378, 496, d.toFloat())
+            assertTrue(chord >= last)
+            last = chord
+        }
+    }
+
+    @Test
+    fun `椭圆表盘尺寸未知时返回零`() {
+        assertEquals(0, RoundGeometry.ellipseChordWidthPx(0, 496, 50f))
+        assertEquals(0, RoundGeometry.ellipseChordWidthPx(378, 0, 50f))
+        assertEquals(0, RoundGeometry.ellipseChordWidthPx(-1, -1, 50f))
+    }
 }
