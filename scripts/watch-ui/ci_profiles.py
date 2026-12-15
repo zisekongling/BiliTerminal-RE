@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from run_profile import load_profiles, load_required_cases, run_pages, wm_value
+from run_profile import PACKAGE, load_profiles, load_required_cases, run_pages, wm_value
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
@@ -21,6 +21,31 @@ def wait_for_configuration(adb, dims, density):
             return
         time.sleep(0.25)
     raise ValueError(f"模拟器未切到 {dims}/{density}")
+
+
+def run_independent_cases(profile, adb, selectors, scale):
+    outcomes = {}
+    for selector in selectors:
+        print(f"\n=== {selector} ===")
+        try:
+            outcomes[selector] = run_pages(profile, adb, [selector],
+                                          extra_args=("-e", "watchSystemFontScale", scale))[selector]
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"{selector} 未完成：{type(exc).__name__}: {exc}")
+            output = getattr(exc, "output", None)
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", "replace")
+            if output:
+                print(output[-20000:])
+            outcomes[selector] = 2
+        if outcomes[selector] == 2:
+            # 只在本次 CI 的独立模拟器执行；上一页挂起时收掉仪器，仍尝试后面的页面。
+            for app_id in (APP + ".test", APP):
+                try:
+                    adb("am", "force-stop", app_id)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"清理超时仪器未完成：{exc}")
+    return outcomes
 
 
 def run_lane(profiles, sdk, adb, output, selectors):
@@ -51,8 +76,7 @@ def run_lane(profiles, sdk, adb, output, selectors):
                     if abs(float(actual) - float(scale)) > 0.001:
                         raise ValueError(f"系统字号未切到 {scale}")
                     # 测试进程再读平台字号设置；实际画出的字体由 View 度量，不把应用覆盖的 fontScale 当作系统值。
-                    case_states[font] = run_pages(profile, adb, selectors,
-                                                extra_args=("-e", "watchSystemFontScale", scale))
+                    case_states[font] = run_independent_cases(profile, adb, selectors, scale)
                     results[font] = max(case_states[font].values())
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     print(f"测试环境错误：{type(exc).__name__}: {exc}")
@@ -70,12 +94,14 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--shard", type=int, choices=range(3), required=True)
+    parser.add_argument("--short-experiment", action="store_true")
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or args.serial != "emulator-5554":
         parser.error("拒绝操作非 CI 测试设备")
 
     def invoke(*parts):
-        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=540,
+        budget = 105 if parts[:3] == ("shell", "am", "instrument") else 30
+        return subprocess.run(["adb", "-s", args.serial, *parts], check=True, timeout=budget,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               encoding="utf-8", errors="replace").stdout
 
@@ -87,10 +113,17 @@ def main():
         parser.error("拒绝操作未识别的 AVD")
     sdk = int(adb("getprop", "ro.build.version.sdk").strip())
     shape_entries = [(key, row) for key, row in load_profiles().items() if row["shape"] == args.shape]
-    selection = dict(shape_entries[args.shard::3])
+    selectors = load_required_cases()
+    if args.short_experiment:
+        # 与正式包按全矩阵跑旧版不同：关闭中的新版只在两档代表性屏幕冒烟。
+        key = {"round": "round-466-320", "square": "square-378x496-320"}[args.shape]
+        selection = {name: row for name, row in shape_entries if name == key}
+        selectors = [PACKAGE + "ShortVideoBarsTest#shortVideoExperimentalBars"]
+    else:
+        selection = dict(shape_entries[args.shard::3])
     if not selection:
         parser.error("没有要运行的机型配置")
-    outcomes = run_lane(selection, sdk, adb, args.output, load_required_cases())
+    outcomes = run_lane(selection, sdk, adb, args.output, selectors)
     (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )

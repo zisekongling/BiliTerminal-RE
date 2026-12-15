@@ -19,6 +19,7 @@ import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.activity.video.local.LocalFolderActivity;
 import com.RobinNotBad.BiliClient.activity.video.local.LocalFolderListActivity;
 import com.RobinNotBad.BiliClient.util.FileUtil;
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal;
 import com.RobinNotBad.BiliClient.util.SettingsKeys;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import java.io.File;
@@ -110,15 +111,25 @@ public class LocalFolderBarsTest {
 
     private void await(ActivityScenario<Activity> scene, Ready ready) {
         int stable = 0;
-        long end = SystemClock.uptimeMillis() + 5000;
+        String previous = "";
+        String latest = "";
+        long end = SystemClock.uptimeMillis() + 10000;
         while (SystemClock.uptimeMillis() < end) {
             boolean[] ok = {false};
-            scene.onActivity(a -> ok[0] = ready.test(a) && !a.findViewById(R.id.recyclerView).isLayoutRequested());
-            stable = ok[0] ? stable + 1 : 0;
+            String[] geometry = {""};
+            scene.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.recyclerView);
+                ok[0] = ready.test(a);
+                geometry[0] = bounds(list) + " adapter=" + (list.getAdapter() == null ? "-" : list.getAdapter().getItemCount())
+                        + " children=" + list.getChildCount() + " pending=" + list.isLayoutRequested();
+            });
+            latest = geometry[0];
+            stable = ok[0] && latest.equals(previous) ? stable + 1 : 0;
+            previous = latest;
             if (stable == 3) return;
             SystemClock.sleep(40);
         }
-        throw new IllegalStateException(phase + "：测试数据或布局未就绪");
+        throw new IllegalStateException(phase + "：测试数据或布局未就绪：" + latest);
     }
 
     private DisplayMetrics metrics(Activity a) {
@@ -229,7 +240,7 @@ public class LocalFolderBarsTest {
     private static final class Seed implements AutoCloseable {
         final String folder = "测试夹-" + UUID.randomUUID().toString().substring(0, 8);
         final String title = folder + "-视频";
-        final File dir, media, meta;
+        final File dir, media, meta, videoMeta;
         private boolean ownsMeta, ownsDir;
 
         Seed() throws Exception {
@@ -241,17 +252,23 @@ public class LocalFolderBarsTest {
             meta = new File(root, ".folders_info.json");
             dir = new File(root, title);
             media = new File(dir, "video.mp4");
+            videoMeta = new File(dir, ".video_meta.json");
             try {
                 ownsMeta = meta.createNewFile();
                 if (!ownsMeta) throw new IOException("已有文件夹索引；拒绝覆盖");
                 ownsDir = dir.mkdir();
                 if (!ownsDir) throw new IOException("无法创建夹具目录");
                 try (FileOutputStream out = new FileOutputStream(media)) { out.write(0); }
+                try (FileOutputStream out = new FileOutputStream(videoMeta)) {
+                    out.write(new JSONObject().put("title", title).put("folderName", folder)
+                            .toString().getBytes(Charset.forName("UTF-8")));
+                }
                 JSONObject record = new JSONObject().put("name", folder)
                         .put("videoTitles", new JSONArray().put(title));
                 try (FileOutputStream out = new FileOutputStream(meta)) {
                     out.write(new JSONArray().put(record).toString().getBytes(Charset.forName("UTF-8")));
                 }
+                CacheChangeSignal.markChanged();
             } catch (Exception e) {
                 try { close(); } catch (IOException cleanup) { e.addSuppressed(cleanup); }
                 throw e;
@@ -260,9 +277,11 @@ public class LocalFolderBarsTest {
 
         @Override public void close() throws IOException {
             boolean mediaGone = !ownsDir || !media.exists() || media.delete();
+            boolean videoMetaGone = !ownsDir || !videoMeta.exists() || videoMeta.delete();
             boolean folderGone = !ownsDir || dir.delete();
             boolean indexGone = !ownsMeta || meta.delete();
-            if (!mediaGone || !folderGone || !indexGone) throw new IOException("夹具未能清理");
+            if (ownsMeta || ownsDir) CacheChangeSignal.markChanged();
+            if (!mediaGone || !videoMetaGone || !folderGone || !indexGone) throw new IOException("夹具未能清理");
         }
     }
 }

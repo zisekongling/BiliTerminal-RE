@@ -1,0 +1,347 @@
+package com.RobinNotBad.BiliClient.uitest;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.widget.TextView;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitor;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
+import com.RobinNotBad.BiliClient.R;
+import com.RobinNotBad.BiliClient.activity.video.ShortVideoFeedFragment;
+import com.RobinNotBad.BiliClient.activity.video.ShortVideoFeedSource;
+import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity;
+import com.RobinNotBad.BiliClient.model.ShortVideoItem;
+import com.RobinNotBad.BiliClient.player.PlayerUiSwitch;
+import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.SettingsKeys;
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import kotlin.Unit;
+import kotlin.jvm.functions.Function1;
+import okhttp3.OkHttpClient;
+import org.junit.Test;
+import static org.junit.Assert.assertTrue;
+
+/** 先注入离线数据源，再走真实短视频页面、解码与控制层。 */
+public class ShortVideoBarsTest {
+    private static final String TITLE = "离线试播";
+    private final Instrumentation inst = InstrumentationRegistry.getInstrumentation();
+
+    @Test public void shortVideoBars() throws Exception {
+        exercise(false, false);
+    }
+
+    /** 仅由独立 CI 实验 APK 调用。不能把生产总闸关闭误判为新版通过。 */
+    @Test public void shortVideoExperimentalBars() throws Exception {
+        exercise(true, true);
+    }
+
+    private void exercise(boolean experimental, boolean newUi) throws Exception {
+        Bundle args = InstrumentationRegistry.getArguments();
+        String shape = args.getString("watchShape", "");
+        if (!"yes".equals(args.getString("cleanTestDevice")) || !("round".equals(shape) || "square".equals(shape))) {
+            throw new IllegalStateException("需要指定圆屏/方屏和干净的测试设备");
+        }
+        if (experimental && !PlayerUiSwitch.EXPERIMENT_ENABLED) {
+            throw new IllegalStateException("新版需要启用实验总闸的专用测试包");
+        }
+        SharedPreferences prefs = SharedPreferencesUtil.getSharedPreferences();
+        if (prefs.getLong(SharedPreferencesUtil.mid, 0L) != 0L
+                || !prefs.getString(SharedPreferencesUtil.cookies, "").isEmpty()) {
+            throw new IllegalStateException("禁止在已登录的设备上使用离线短视频夹具");
+        }
+        String[] keys = {SettingsKeys.UI_ROUND, SettingsKeys.FONT_SIZE_SCALE,
+                SettingsKeys.PLAYER_UI_NEW, SettingsKeys.PLAYER_SPEAKER_WARN};
+        Map<String, ?> previous = prefs.getAll();
+        List<String> errors = new ArrayList<>();
+        // 两个网络客户端均拒绝发网；条目的 aid=0 也不会进入观看上报。
+        Field primary = field(NetWorkUtil.class, "INSTANCE");
+        Field isolated = field(NetWorkUtil.class, "isolatedClient");
+        Object priorPrimary = primary.get(null);
+        Object priorIsolated = isolated.get(null);
+        OkHttpClient blocked = new OkHttpClient.Builder().addInterceptor(chain -> {
+            throw new IOException("离线短视频测试拒绝联网");
+        }).build();
+        File asset = File.createTempFile("watch_short_ui_", ".mp4", inst.getTargetContext().getCacheDir());
+        try {
+            try (InputStream input = inst.getContext().getAssets().open("fixture_watch_bars_silent.mp4");
+                 FileOutputStream output = new FileOutputStream(asset)) {
+                byte[] bytes = new byte[8192];
+                for (int n; (n = input.read(bytes)) >= 0;) output.write(bytes, 0, n);
+            }
+            primary.set(null, blocked);
+            isolated.set(null, blocked);
+            for (boolean adapted : "round".equals(shape) ? new boolean[]{false, true} : new boolean[]{false}) {
+                for (float scale : new float[]{0.5f, 1f, 2f}) {
+                    if (!prefs.edit().putBoolean(keys[0], adapted).putFloat(keys[1], scale)
+                            .putBoolean(keys[2], newUi).putBoolean(keys[3], false).commit()) {
+                        throw new IllegalStateException("短视频夹具设置写入失败");
+                    }
+                    if (PlayerUiSwitch.INSTANCE.isNewUiEnabled() != newUi) {
+                        throw new IllegalStateException("APK 的播放器总闸不符合该测试场景");
+                    }
+                    String label = (newUi ? "实验新版" : "短视频旧版") + "/" + shape
+                            + "/适配=" + adapted + "/字号=" + scale;
+                    runViewer(args, adapted, newUi, label, asset, errors);
+                }
+            }
+        } finally {
+            primary.set(null, priorPrimary);
+            isolated.set(null, priorIsolated);
+            SharedPreferences.Editor reset = prefs.edit();
+            for (String key : keys) {
+                Object old = previous.get(key);
+                if (old instanceof Boolean) reset.putBoolean(key, (Boolean)old);
+                else if (old instanceof Float) reset.putFloat(key, (Float)old);
+                else reset.remove(key);
+            }
+            boolean restored = reset.commit();
+            if (!asset.delete() || !restored) throw new IOException("短视频离线夹具未能清理");
+        }
+        assertTrue(errors.toString(), errors.isEmpty());
+    }
+
+    private void runViewer(Bundle args, boolean adapted, boolean newUi, String label,
+                           File media, List<String> errors) throws Exception {
+        Field defaultSource = field(ShortVideoFeedFragment.class, "defaultSource");
+        Field chosenSource = field(ShortVideoFeedFragment.class, "feedSource");
+        Field firstFrame = field(ShortVideoFeedFragment.class, "firstFrameOut");
+        AtomicReference<ShortVideoFeedFragment> fragment = new AtomicReference<>();
+        AtomicReference<RuntimeException> installError = new AtomicReference<>();
+        LocalFeed feed = new LocalFeed(new ShortVideoItem(0L, "", 0L, TITLE, "", 4L,
+                "离线作者", "", 0L, "", "", 0L, "", media.getAbsolutePath(), "", null, null, 0));
+        ActivityLifecycleCallback registration = (activity, stage) -> {
+            if (!(activity instanceof ShortVideoPlayerActivity) || stage != Stage.PRE_ON_CREATE) return;
+            ((ShortVideoPlayerActivity)activity).getSupportFragmentManager()
+                    .registerFragmentLifecycleCallbacks(new FragmentManager.FragmentLifecycleCallbacks() {
+                        @Override public void onFragmentPreAttached(FragmentManager manager, Fragment f, Context context) {
+                            if (!(f instanceof ShortVideoFeedFragment)) return;
+                            try {
+                                defaultSource.set(f, feed);
+                                chosenSource.set(f, feed);
+                                fragment.set((ShortVideoFeedFragment)f);
+                            } catch (IllegalAccessException e) {
+                                installError.set(new IllegalStateException("新版或旧版的数据夹具安装失败", e));
+                            }
+                        }
+                    }, false);
+        };
+        ActivityLifecycleMonitor monitor = ActivityLifecycleMonitorRegistry.getInstance();
+        inst.runOnMainSync(() -> monitor.addLifecycleCallback(registration));
+        try (ActivityScenario<ShortVideoPlayerActivity> scene = ActivityScenario.launch(ShortVideoPlayerActivity.class)) {
+            if (!waitFor(scene, a -> {
+                if (installError.get() != null) throw installError.get();
+                ShortVideoFeedFragment f = fragment.get();
+                View item = a.findViewById(newUi ? R.id.shortVideoRoot : R.id.pageRoot);
+                try {
+                    return f != null && firstFrame.getBoolean(f) && item != null && item.isLaidOut();
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                }
+            }, 9000)) {
+                throw new IllegalStateException(label + "：未观察到离线首帧或指定版式，不能判为 UI 失败");
+            }
+            int bar = newUi ? R.id.shortNewControls : R.id.bottom_control;
+            scene.onActivity(a -> verifyDevice(a, args));
+            if (!waitFor(scene, a -> shown(a, bar), 100)) tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> shown(a, bar), 1600)) {
+                errors.add(label + "：轻点视频无法打开控制条");
+                return;
+            }
+            scene.onActivity(a -> measure(a, adapted, newUi, label, errors));
+            tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> !shown(a, bar), 1600)) {
+                errors.add(label + "：播放区轻点后控制层没有收起");
+                return;
+            }
+            tapVideo(scene, newUi);
+            if (!waitFor(scene, a -> shown(a, bar), 1600)) {
+                errors.add(label + "：控制层收起后无法再打开");
+            }
+        } finally {
+            inst.runOnMainSync(() -> monitor.removeLifecycleCallback(registration));
+        }
+    }
+
+    private interface Condition { boolean ready(ShortVideoPlayerActivity a); }
+
+    private static boolean waitFor(ActivityScenario<ShortVideoPlayerActivity> scene, Condition condition,
+                                   long timeoutMs) {
+        long stop = SystemClock.uptimeMillis() + timeoutMs;
+        while (SystemClock.uptimeMillis() < stop) {
+            boolean[] state = {false};
+            scene.onActivity(a -> state[0] = condition.ready(a));
+            if (state[0]) return true;
+            SystemClock.sleep(40);
+        }
+        return false;
+    }
+
+    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
+        Field field = owner.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    private static boolean shown(ShortVideoPlayerActivity a, int id) {
+        View v = a.findViewById(id);
+        return v != null && v.isShown() && v.getWidth() > 0 && v.getHeight() > 0;
+    }
+
+    private void tapVideo(ActivityScenario<ShortVideoPlayerActivity> scene, boolean newUi) {
+        // 等过双击窗口后，通过 Activity 窗口分发独立的单击，不绕过页面中的覆盖层。
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout() + 60L);
+        float[] at = new float[2];
+        scene.onActivity(a -> {
+            View item = a.findViewById(newUi ? R.id.shortVideoRoot : R.id.pageRoot);
+            Rect visible = new Rect();
+            if (item == null || !item.getLocalVisibleRect(visible)) {
+                throw new IllegalStateException("离线短视频播放区没有可点击的可见区域");
+            }
+            int[] origin = new int[2];
+            item.getLocationInWindow(origin);
+            at[0] = origin[0] + visible.left + visible.width() * 0.26f;
+            at[1] = origin[1] + visible.top + visible.height() * 0.43f;
+        });
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, at[0], at[1], 0);
+        down.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            scene.onActivity(a -> a.dispatchTouchEvent(down));
+        } finally {
+            down.recycle();
+        }
+        SystemClock.sleep(40);
+        MotionEvent up = MotionEvent.obtain(now, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, at[0], at[1], 0);
+        up.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            scene.onActivity(a -> a.dispatchTouchEvent(up));
+        } finally {
+            up.recycle();
+        }
+    }
+
+    private static void verifyDevice(ShortVideoPlayerActivity a, Bundle args) {
+        DisplayMetrics dm = new DisplayMetrics();
+        a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        String scale = args.getString("watchSystemFontScale");
+        if (dm.widthPixels != Integer.parseInt(args.getString("watchWidthPx", "0"))
+                || dm.heightPixels != Integer.parseInt(args.getString("watchHeightPx", "0"))
+                || dm.densityDpi != Integer.parseInt(args.getString("watchDpi", "0"))
+                || (Build.VERSION.SDK_INT >= 23 && a.getResources().getConfiguration().isScreenRound()
+                    != "round".equals(args.getString("watchShape")))
+                || (scale != null && Math.abs(Float.parseFloat(scale) -
+                    android.provider.Settings.System.getFloat(a.getContentResolver(),
+                        android.provider.Settings.System.FONT_SCALE, 1f)) > 0.001f)) {
+            throw new IllegalStateException("短视频模拟器的屏形、分辨率、密度或字号档不符");
+        }
+    }
+
+    private static void measure(ShortVideoPlayerActivity a, boolean adapted, boolean newUi, String label,
+                                List<String> errors) {
+        DisplayMetrics dm = new DisplayMetrics();
+        a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        TextView title = a.findViewById(R.id.text_title);
+        View top = a.findViewById(R.id.top);
+        View seek = a.findViewById(R.id.videoprogress);
+        View main = a.findViewById(newUi ? R.id.shortNewBack : R.id.button_video);
+        View secondary = a.findViewById(newUi ? R.id.shortNewMore : R.id.button_speed);
+        if (top == null || !top.isShown() || title == null || !TITLE.contentEquals(title.getText())
+                || !visibleCenter(title, dm, adapted)) {
+            errors.add(label + "：展开后顶栏或当前视频标题不可见");
+        }
+        if (!visibleCenter(seek, dm, adapted) || !seek.isEnabled()) {
+            errors.add(label + "：展开后底部进度条的触点不可达");
+        }
+        if (!visibleCenter(main, dm, adapted) || !main.isClickable()
+                || !visibleCenter(secondary, dm, adapted) || !secondary.isClickable()) {
+            errors.add(label + "：展开后播放/倍速或返回/更多的控制中心不可达");
+        }
+        // 比较真正可见的控件，不拿铺满整屏的覆盖层外框当作遮挡。
+        Rect heading = new Rect(), progress = new Rect();
+        if (title != null && seek != null && title.getGlobalVisibleRect(heading)
+                && seek.getGlobalVisibleRect(progress) && Rect.intersects(heading, progress)) {
+            errors.add(label + "：标题和进度条的可交互区域相交");
+        }
+        if (newUi && !visibleCenter(a.findViewById(R.id.shortNewClock), dm, adapted)) {
+            errors.add(label + "：新版展开后时钟不可见");
+        }
+    }
+
+    private static boolean visibleCenter(View view, DisplayMetrics dm, boolean adapted) {
+        if (view == null || !view.isShown() || view.getWidth() == 0 || view.getHeight() == 0) return false;
+        Rect local = new Rect();
+        int x = view.getWidth() / 2, y = view.getHeight() / 2;
+        if (!view.getLocalVisibleRect(local) || !local.contains(x, y)) return false;
+        int[] point = new int[2];
+        view.getLocationOnScreen(point);
+        return WatchShape.point(point[0] + x, point[1] + y, dm.widthPixels, dm.heightPixels, adapted);
+    }
+
+    private static final class LocalFeed implements ShortVideoFeedSource {
+        private final ShortVideoItem item;
+        private volatile boolean loaded;
+        private volatile boolean closed;
+        private Function1<? super List<ShortVideoItem>, Unit> items;
+        private Function1<? super String, Unit> failure;
+        private Function1<? super List<ShortVideoItem>, Unit> related;
+
+        LocalFeed(ShortVideoItem item) { this.item = item; }
+        @Override public boolean getSupportsRelated() { return false; }
+        @Override public Function1<List<ShortVideoItem>, Unit> getOnItemsLoaded() { return cast(items); }
+        @Override public void setOnItemsLoaded(Function1<? super List<ShortVideoItem>, Unit> value) { items = value; }
+        @Override public Function1<String, Unit> getOnLoadError() { return cast(failure); }
+        @Override public void setOnLoadError(Function1<? super String, Unit> value) { failure = value; }
+        @Override public Function1<List<ShortVideoItem>, Unit> getOnRelatedLoaded() { return cast(related); }
+        @Override public void setOnRelatedLoaded(Function1<? super List<ShortVideoItem>, Unit> value) { related = value; }
+        @Override public int getItemCount() { return loaded && !closed ? 1 : 0; }
+        @Override public ShortVideoItem getItem(int index) { return getItemCount() == 1 && index == 0 ? item : null; }
+        @Override public void loadInitial() {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (loaded || closed) return;
+                loaded = true;
+                if (items != null) items.invoke(Collections.singletonList(item));
+            });
+        }
+        @Override public void loadMore() {}
+        @Override public void loadRelated(long aid) {}
+        @Override public void onSwipeToIndex(int index) {}
+        @Override public void preloadVideoUrl(int index) {}
+        @Override public ShortVideoItem resolvePlayable(ShortVideoItem requested, int quality) {
+            return requested == item ? item : null;
+        }
+        @Override public boolean isExhausted() { return true; }
+        @Override public void release() { closed = true; items = null; related = null; failure = null; }
+
+        @SuppressWarnings("unchecked")
+        private static <T> Function1<T, Unit> cast(Function1<? super T, Unit> fn) {
+            return (Function1<T, Unit>)fn;
+        }
+    }
+}

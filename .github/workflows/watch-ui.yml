@@ -88,6 +88,72 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  build-short-experiment:
+    name: 构建新版短视频实验测试包
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: 只在临时工作树启用实验总闸并构建测试包
+        run: bash scripts/watch-ui/build_short_experiment.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch-short-experiment-apks
+          path: dist/watch-short-experiment
+          retention-days: 3
+          if-no-files-found: error
+
+  short-experiment:
+    name: 新版短视频实验验证 (${{ matrix.shape }})
+    needs: build-short-experiment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shape: [round, square]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-34;android-wear;x86_64'
+      - uses: actions/download-artifact@v4
+        with:
+          name: watch-short-experiment-apks
+          path: dist/watch-short-experiment
+      - name: 启用 KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: 在独立模拟器跑新版短视频实验
+        env:
+          WATCH_SHAPE: ${{ matrix.shape }}
+        run: bash scripts/watch-ui/ci_emulator.sh "$WATCH_SHAPE" dist/watch-short-experiment reports/watch-short-experiment 0 experiment
+      - name: 上传新版实验日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-short-experiment-${{ matrix.shape }}
+          path: reports/watch-short-experiment
+          retention-days: 7
+          if-no-files-found: error
+
   gate:
     name: 手表 UI 覆盖门禁
     needs: [build, instrument]
