@@ -76,6 +76,8 @@
 
 ### 2.5 首批工具与复现
 
+复测设置交互与返回栈用 `AppearanceFlowTest`，覆盖 240dpi、非零边距输入以及真实选项点击。下载、缓存、收藏夹按 `scripts/watch-ui/README.txt` 运行 `WatchBarsTest`。已测范围、异常与缺口见[台账 §2.1](../../review/fix-progress.md)，真机与设计取舍见[P0 交接单](../../review/appearance-p0-handoff.md)。
+
 在仓库根目录使用 Python 3.10 以上版本。生成的清单和设备证据位于已忽略的 `outputs/theme-audit/`。采集不同版本时先保存旧清单，静态工具会重写同名输出。
 
 ```powershell
