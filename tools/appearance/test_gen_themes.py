@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import gen_themes
+import verify_single_source
 
 
 class GenThemesTest(unittest.TestCase):
@@ -60,6 +61,10 @@ class GenThemesTest(unittest.TestCase):
         self.assertIn('theme_trial_ocean', artifacts["kotlin/GeneratedSchemeIndex.kt"])
         # 新增 1 套配色自动扩容核心组合 7*24=168 -> 8*24=192 (+24)
         self.assertEqual(len(expanded["schemes"]) * 24 - len(self.source["schemes"]) * 24, 24)
+
+    def test_single_source_matches_production_color_scheme_and_overlays(self):
+        diffs = verify_single_source.verify_single_source()
+        self.assertEqual(diffs, [], "单一数据源与生产色表存在漂移：" + "; ".join(diffs))
 
 
 if __name__ == "__main__":

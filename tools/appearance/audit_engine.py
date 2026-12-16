@@ -759,10 +759,58 @@ def write_audit_bundle(out_dir, plan, eval_result, metrics=None, baseline_id=Non
     return manifest
 
 
+def import_showcase_sample(sample_json_path):
+    """导入 AppearanceShowcaseActivity 导出的 JSON 样本，同时产出 L1 观测与 T04 metrics 记录。"""
+    p = Path(sample_json_path)
+    data = json.loads(p.read_text(encoding="utf-8"))
+    cfg = data.get("config", {})
+    m = data.get("measured", {})
+    perf = data.get("perfT04", {})
+
+    obs = {}
+    if cfg.get("uiStyle") == "energy" and not cfg.get("glassEnabled"):
+        obs["L1.T01.downloads.pageTitle.energy.dark"] = dict(
+            actual=m.get("titleActualPx"),
+            declaredPx=m.get("titleDeclaredPx"),
+            unit="px",
+            source="AppearanceShowcaseActivity.pageName",
+            requireScreenshot=False,
+            evidence=[str(p)],
+            steps=["启动 AppearanceShowcaseActivity (energy/dark)", "读取 pageName 实测与声明字号"],
+        )
+    if cfg.get("uiStyle") == "classic":
+        obs["L1.T04.switch.classic.class"] = dict(
+            actual=m.get("switchWidgetClass"),
+            unit="class",
+            source="AppearanceShowcaseActivity.setting_switch",
+            requireScreenshot=False,
+            evidence=[str(p)],
+            steps=["启动 AppearanceShowcaseActivity (classic)", "读取 setting_switch 类名"],
+        )
+    metrics = []
+    if perf:
+        metrics.append(dict(
+            scene="AppearanceShowcaseActivity",
+            config=cfg,
+            api=data.get("api"),
+            model=data.get("model"),
+            unit="ns",
+            samples=1,
+            resolveTotalNs=perf.get("resolveTotalNs", 0),
+            traverseTotalNs=perf.get("traverseTotalNs", 0),
+            totalRuntimeNs=perf.get("totalRuntimeNs", 0),
+            visitedViews=perf.get("visitedViews", 0),
+            hookedGroups=perf.get("hookedGroups", 0),
+            replacedSwitches=perf.get("replacedSwitches", 0),
+        ))
+    return obs, metrics
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", help="输出目录（默认 outputs/theme-audit/audit-<timestamp>）")
     parser.add_argument("--capture-dir", help="导入 AppearanceBaselineTest 采集目录作为 L1 观测")
+    parser.add_argument("--showcase-json", action="append", default=[], help="导入 AppearanceShowcaseActivity 导出的 JSON 样本")
     parser.add_argument("--baseline-id", default=None, help="对比基线 ID")
     args = parser.parse_args()
 
@@ -771,10 +819,16 @@ def main():
     )
     plan = build_plan()
     device_obs = import_baseline_capture(args.capture_dir) if args.capture_dir else {}
+    metrics = []
+    for sj in args.showcase_json:
+        s_obs, s_metrics = import_showcase_sample(sj)
+        device_obs.update(s_obs)
+        metrics.extend(s_metrics)
     eval_result = evaluate_audit(plan, device_observations=device_obs)
-    manifest = write_audit_bundle(out_dir, plan, eval_result, baseline_id=args.baseline_id)
+    manifest = write_audit_bundle(out_dir, plan, eval_result, metrics=metrics, baseline_id=args.baseline_id)
     print(json.dumps(dict(out=str(out_dir), verdict=manifest["coverage"]["verdict"],
                           coreCount=plan["coreCount"],
+                          metricsCount=len(metrics),
                           pairwise=manifest["coverage"]["pairwise"],
                           byLayer=manifest["coverage"]["byLayer"]),
                      ensure_ascii=False, indent=2))

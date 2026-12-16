@@ -30,11 +30,11 @@
         "primaryLight": "#FFFF8CB0",
         "secondary": "#FFFFB3CA",
         "background": "#FF000000",
-        "surface": "#FF1B1B1B",
+        "surface": "#FF262626",
         "card": "#CC262626",
         "textPrimary": "#FFEBE0E2",
-        "textSecondary": "#B3EBE0E2",
-        "textTertiary": "#80EBE0E2",
+        "textSecondary": "#FFB8AEB2",
+        "textTertiary": "#FF8C868A",
         "link": "#FF66CCFF"
       },
       "light": {
@@ -89,14 +89,14 @@
       "dark": {
         "primary": "#FF056DE8",
         "primaryDark": "#FF0354B5",
-        "primaryLight": "#FF3B8DF0",
+        "primaryLight": "#FF3B8AF2",
         "secondary": "#FF6DB0FF",
         "background": "#FF1B1B24",
         "surface": "#FF24242E",
         "card": "#FF2A2A35",
-        "textPrimary": "#FFE8EEF5",
-        "textSecondary": "#FFA0AEBF",
-        "textTertiary": "#FF6A7A8C",
+        "textPrimary": "#FFF0F7FF",
+        "textSecondary": "#FF8BB8E8",
+        "textTertiary": "#FF5A7FA5",
         "link": "#FF6DB0FF"
       },
       "light": {
@@ -118,17 +118,17 @@
       "glassSuffix": "IQIYI",
       "tintLab": [-2.2, 0.6],
       "dark": {
-        "primary": "#FF00CC5C",
-        "primaryDark": "#FF00A84E",
-        "primaryLight": "#FF33D47A",
-        "secondary": "#FF7AE6A8",
+        "primary": "#FF00DC5A",
+        "primaryDark": "#FF00B347",
+        "primaryLight": "#FF33E67A",
+        "secondary": "#FF66F0A3",
         "background": "#FF1B1B24",
         "surface": "#FF24242E",
         "card": "#FF2A2A35",
-        "textPrimary": "#FFE8F5ED",
-        "textSecondary": "#FFA0BFA9",
-        "textTertiary": "#FF6A8C75",
-        "link": "#FF33D47A"
+        "textPrimary": "#FFE6FDF0",
+        "textSecondary": "#FF80E6AB",
+        "textTertiary": "#FF55B37A",
+        "link": "#FF66F0A3"
       },
       "light": {
         "primary": "#FF00A84E",
@@ -149,17 +149,17 @@
       "glassSuffix": "PurpleFantasy",
       "tintLab": [1.6, -2.2],
       "dark": {
-        "primary": "#FF9D4EDD",
-        "primaryDark": "#FF7B2CBF",
-        "primaryLight": "#FFC77DFF",
-        "secondary": "#FFE0AAFF",
+        "primary": "#FF7B2CBF",
+        "primaryDark": "#FF5A1F8F",
+        "primaryLight": "#FF9B59D0",
+        "secondary": "#FFBA7FE8",
         "background": "#FF1B1B24",
         "surface": "#FF24242E",
         "card": "#FF2A2A35",
-        "textPrimary": "#FFF0E8F8",
-        "textSecondary": "#FFB5A0CC",
-        "textTertiary": "#FF7E6A99",
-        "link": "#FFC77DFF"
+        "textPrimary": "#FFF5EBFC",
+        "textSecondary": "#FFC4A8E0",
+        "textTertiary": "#FF8B6BA8",
+        "link": "#FFC9A0F0"
       },
       "light": {
         "primary": "#FF7B2CBF",
@@ -181,16 +181,16 @@
       "tintLab": [1.6, 1.6],
       "dark": {
         "primary": "#FFFF6B6B",
-        "primaryDark": "#FFE04F4F",
+        "primaryDark": "#FFCC5555",
         "primaryLight": "#FFFFE66D",
-        "secondary": "#FF4ECDC4",
+        "secondary": "#FFFF8E8E",
         "background": "#FF1B1B24",
         "surface": "#FF24242E",
         "card": "#FF2A2A35",
-        "textPrimary": "#FFF8ECEC",
-        "textSecondary": "#FFC4A6A6",
-        "textTertiary": "#FF8C7070",
-        "link": "#FF4ECDC4"
+        "textPrimary": "#FFFFF5F5",
+        "textSecondary": "#FFFFAFAF",
+        "textTertiary": "#FFCC8888",
+        "link": "#FF45B7D1"
       },
       "light": {
         "primary": "#FFF25C5C",
@@ -211,16 +211,16 @@
       "glassSuffix": "ClassicGray",
       "tintLab": [0.6, -2.0],
       "dark": {
-        "primary": "#FF8E8EFF",
-        "primaryDark": "#FF6E6EE6",
-        "primaryLight": "#FFB3B3FF",
-        "secondary": "#FFD0D0FF",
+        "primary": "#FF8787FB",
+        "primaryDark": "#FF6B6BDC",
+        "primaryLight": "#FFA3A3FD",
+        "secondary": "#FFC8C8FF",
         "background": "#FF1B1B24",
         "surface": "#FF24242E",
         "card": "#FF2A2A35",
-        "textPrimary": "#FFECECF4",
-        "textSecondary": "#FFA8A8B8",
-        "textTertiary": "#FF727285",
+        "textPrimary": "#FFEBE0E2",
+        "textSecondary": "#FFA09098",
+        "textTertiary": "#FF706870",
         "link": "#FF66CCFF"
       },
       "light": {

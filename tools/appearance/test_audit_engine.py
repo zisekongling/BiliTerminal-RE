@@ -193,6 +193,21 @@ class AuditEngineTest(unittest.TestCase):
             self.assertNotIn("http://", html)
             self.assertEqual(manifest["coverage"]["byLayer"]["static"]["passed"], 169)
 
+    def test_import_showcase_sample_extracts_t01_and_t04_metrics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "showcase.json"
+            sample.write_text(json.dumps({
+                "api": 34, "model": "WearAVD",
+                "config": {"scheme": "theme_classic_terminal", "uiStyle": "energy", "glassEnabled": False},
+                "measured": {"titleDeclaredPx": 26.0, "titleActualPx": 28.0},
+                "perfT04": {"resolveTotalNs": 1200, "traverseTotalNs": 8800, "totalRuntimeNs": 10000, "visitedViews": 42},
+            }), encoding="utf-8")
+            obs, metrics = audit_engine.import_showcase_sample(sample)
+            self.assertIn("L1.T01.downloads.pageTitle.energy.dark", obs)
+            self.assertEqual(obs["L1.T01.downloads.pageTitle.energy.dark"]["actual"], 28.0)
+            self.assertEqual(len(metrics), 1)
+            self.assertEqual(metrics[0]["visitedViews"], 42)
+
 
 if __name__ == "__main__":
     unittest.main()
