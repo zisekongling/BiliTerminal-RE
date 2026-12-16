@@ -4636,6 +4636,13 @@
   - **L0**：**已过**（26.12.11）——在只含本次改动的隔离工作树（基线 `e91bf4b8`）里分 flavor 编：`assembleStandardDebug` + `testStandardDebugUnitTest` 48 秒、`assembleCoexistDebug` + `testCoexistDebugUnitTest` 2 分 53 秒，两个 flavor 各 456 个测试类 / 4819 例 / 0 失败 0 错误（含新增 `AudioVolumeBoostPolicyTest` 5 例）。此前在主工作树连编两个 flavor 的三轮都因 Kotlin daemon 堆溢出失败（没有任何指向源码的报错），所以改成一次只编一个 flavor，并把 daemon 堆临时提到 3 G。
   - **未验证（L2）**：全部七项，见 [`l2-pending.md`](l2-pending.md) §EJ。
 
+- **26.12.16 短视频新增「旋转画面」+ 放大后单指拖动（控制台反馈 #635，L0 已验）**：用户要「短视频能旋转和放大」；先问清后做成：「旋转」= 画面 90° 旋转按钮，「放大」= 放大后支持单指拖动（保留双指捏合 1–3 倍）。
+  - **旋转**：`ShortVideoPlayerActivity.kt` 的 PageHolder 新增 `currentRotation`（0/90/180/270）与 `internal fun rotateVideo()`：每点一次顺时针 +90°（纯函数 `ShortVideoLayoutMath.nextRotation` / `normalizeRotation`）；`applyScale()` 给 TextureView 设 `view.rotation`，90/270 时按交换后的视觉宽高做 `clampTranslate`；`adjustVideoSize()` 用旋转后的 `visualRatio` 调 `fitRound` / `fit`，再用 `ShortVideoLayoutMath.rotatedLayoutSize` 把布局宽高轴换回来（View 还没转，布局宽高要与视觉宽高相反，转完才正好落在适配矩形里）。`resetScale()` 复位角度并按新比例重摆，切条不把上一条的方向带过去。新增 `ShortVideoLayoutMath.isQuarterTurn`。
+  - **放大后单指拖动**：`handleTwoFingerPan` 重写为 `handlePan`：放大到 1 倍以上时单指也接管，超过 `touchSlop` 才认成拖动（越过前的位移不要，画面不跳）；第二根手指按下让位双指平移，抬起一根后可继续单指拖；1 倍时单指一律不参与，上下滑切条保持原样。`updateSwipeLock()` 在 `currentScale > minScale` 时从 ACTION_DOWN 就锁住 pager（等越过 slop 再锁会被 pager 先抢走手势）；放大时长按不再触发 3 倍速（`startSpeedBoost` 加 `currentScale > minScale`）。
+  - **入口与布局**：`ShortVideoNewUi` 的 Host 加 `rotateVideo()`，「更多」面板「完整详情」后新增「旋转画面」（新图标 `ic_sv_rotate`，drawable / drawable-notnight / drawable-notnight-v21 三份）。「更多」从 9 项变 10 项（4 行）：`ShortVideoLayoutSpec` 新增 `MORE_COLUMNS`、`moreFootTop`、`moreGridCellHeight`、`moreGridTop`，4 行时格高在标题下沿与底注上沿之间收拢（圆屏参考 46→34.5dp、方屏 58→45.5dp），不压标题与底注。手势说明文案补上「放大后单指 / 双指拖动画面」「更多 → 旋转画面：顺时针转 90°」「按住 3 倍速（放大时不生效）」。
+  - **L0（26.12.16 本机）**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1`：首轮单测 5140 例仅新增用例自身 1 处断言写错（`nextRotation(360)` 期望值），修正后重跑 `:app:testStandardDebugUnitTest` **BUILD SUCCESSFUL**（64 tasks，2 executed）；`ShortVideoLayoutMathTest` 19 例 0 失败、`ShortVideoLayoutSpecTest` 15 例 0 失败（含新增 4 + 2 例）；随后单独 `:app:assembleDebug` BUILD SUCCESSFUL（两 flavor UP-TO-DATE）。未上机做 L1。
+  - **未验证（L2）**：旋转后画面比例/方向、旋转+放大+拖动组合手感、放大后单指拖动与 1 倍回归、更多面板 10 项布局（圆屏/方屏）、切条复原、手势说明文案，见 [`l2-pending.md`](l2-pending.md) §FG。
+
 ## 2. 未完成待办
 
 ### 2.1 真机未验证（无设备 / 无登录态）

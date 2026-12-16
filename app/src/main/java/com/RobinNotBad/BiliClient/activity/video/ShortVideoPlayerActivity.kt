@@ -21,6 +21,7 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -940,6 +941,17 @@ class ShortVideoPagerAdapter(
         private var lastFocusY = 0f
         private var panning = false
 
+        /** 用户手动旋转角度（顺时针，0/90/180/270）；与容器元数据的自动旋转无关（反馈 #635）。 */
+        private var currentRotation = 0
+
+        /** 放大后的单指拖动：按下点、上一帧位置与是否已越过 touchSlop（反馈 #635）。 */
+        private var downX = 0f
+        private var downY = 0f
+        private var lastSingleX = 0f
+        private var lastSingleY = 0f
+        private var singlePanning = false
+        private var touchSlop = 0f
+
         var isInitialized = false
             private set
 
@@ -1051,6 +1063,7 @@ class ShortVideoPagerAdapter(
          * 故 findViewById 也可用。回调体内引用的 currentItem 等字段同样是延迟读取，不受影响。
          */
         init {
+            touchSlop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
             gestureDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                     if (newUi != null) newUi?.onPageTap(e.x, e.y) else toggleBottomControl()
@@ -1107,9 +1120,9 @@ class ShortVideoPagerAdapter(
 
                 scaleGestureDetector?.onTouchEvent(event)
                 gestureDetector?.onTouchEvent(event)
-                // 双指拖动平移（反馈 #129）：放大后用两根手指搓动画面看边角。
-                // 只认 ≥2 根手指，单指上下滑照旧交给竖向 pager 翻视频，两者不抢手势。
-                handleTwoFingerPan(event)
+                // 画面拖动：放大后单指拖画面（反馈 #635），双指平移照旧（反馈 #129）。
+                // 1 倍时单指不参与，上下滑照旧交给竖向 pager 翻视频，两者不抢手势。
+                handlePan(event)
                 // 长按加速是「按住生效」：抬手、被父容器打断（CANCEL）、或第二根手指按下
                 // （开始捏合缩放）都要立刻还原倍速，否则会一直停在 3 倍速上。
                 when (event.actionMasked) {
@@ -1190,6 +1203,7 @@ class ShortVideoPagerAdapter(
                 override fun changeVolume(add: Boolean) { this@PageHolder.changeVolume(add) }
                 override fun currentSpeed(): Float = this@PageHolder.currentSpeed
                 override fun currentVolumePercent(): Int = this@PageHolder.volumePercent()
+                override fun rotateVideo() { this@PageHolder.rotateVideo() }
                 override fun changeQuality(quality: Int) {
                     val video = currentItem ?: return
                     CenterThreadPool.run {
@@ -1311,7 +1325,8 @@ class ShortVideoPagerAdapter(
          * 否则长按一次就把底部按钮的倍速档位改掉了。
          */
         private fun startSpeedBoost() {
-            if (speedBoosted || isScaling) return
+            // 放大后单指是拖画面，长按不再触发 3 倍速（否则停住半秒就开始加速）
+            if (speedBoosted || isScaling || currentScale > minScale) return
             speedBoosted = true
             // 按住期间锁住翻页：3 倍速要求手指停在原地，但手一抖就会被 pager 当成上下滑
             // （或横滑去详情页），视频当场被切走。锁到松手 / 被打断为止。
@@ -1334,16 +1349,19 @@ class ShortVideoPagerAdapter(
         }
 
         /**
-         * 翻页锁的统一出口：长按倍速、捏合、双指平移任一还在就继续锁，全结束才放开。
+         * 翻页锁的统一出口：长按倍速、捏合、放大后拖动任一还在就继续锁，全结束才放开。
          *
          * 不能各处直接 `requestDisallowInterceptTouchEvent(true/false)`：第二根手指按下时
          * [onScaleBegin] 与 [endSpeedBoost] 会在同一次事件里前后脚执行，后写的 false 会把
          * 捏合刚拿到的锁解开，于是捏合到一半视频先被 pager 翻走。1 倍速下的双指拖动不锁，
          * 保持「没放大时双指也能上下滑切视频」的老手感。
+         *
+         * 放大到 1 倍以上就锁：单指从按下那一刻起就不能让 pager 抢走纵向滑动，
+         * 等越过 touchSlop 再锁就晚了（pager 先一步把这次手势当成翻条，之后只会收到 CANCEL）。
          */
         private fun updateSwipeLock() {
             itemView.parent?.requestDisallowInterceptTouchEvent(
-                speedBoosted || isScaling || (panning && currentScale > minScale)
+                speedBoosted || isScaling || currentScale > minScale
             )
         }
 
@@ -1534,15 +1552,28 @@ class ShortVideoPagerAdapter(
         }
 
         /**
-         * 双指拖动平移（反馈 #129）。
+         * 画面拖动：双指平移（反馈 #129）与放大后的单指拖动（反馈 #635）。
          *
-         * 直接把「两根手指重心」的位移累加到画面上：捏合改比例、这里改位移，两条路互不干扰。
-         * 单指一律不参与——竖向 pager 的「上下滑切视频」必须保持原样，
-         * 所以只在第二根手指按下的那一刻起接管，手指一少就立刻放手。
+         * 双指：直接把「两根手指重心」的位移累加到画面上，捏合改比例、这里改位移，互不干扰。
+         * 单指：只在放大到 1 倍以上时接管，超过 touchSlop 才认成拖动（之前那点位移不要，
+         * 免得画面跳一下）；单击 / 双击照旧交给 [gestureDetector]。1 倍时单指一律不参与——
+         * 竖向 pager 的「上下滑切视频」必须保持原样。
          */
-        private fun handleTwoFingerPan(event: MotionEvent) {
+        private fun handlePan(event: MotionEvent) {
             when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    lastSingleX = downX
+                    lastSingleY = downY
+                    singlePanning = false
+                    // 放大状态从按下就锁住 pager（1 倍时这里是空操作）
+                    updateSwipeLock()
+                }
+
                 MotionEvent.ACTION_POINTER_DOWN -> {
+                    // 第二根手指按下：交给双指平移，单指拖动让位
+                    singlePanning = false
                     lastFocusX = focusOf(event) { i -> event.getX(i) }
                     lastFocusY = focusOf(event) { i -> event.getY(i) }
                     // 先认下「两根手指」这件事；能不能真的平移看当前的缩放倍数，
@@ -1552,27 +1583,58 @@ class ShortVideoPagerAdapter(
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val fx = focusOf(event) { i -> event.getX(i) }
-                    val fy = focusOf(event) { i -> event.getY(i) }
-                    if (panning && event.pointerCount >= 2 && currentScale > minScale) {
-                        // 先抢在 pager 之前吃掉这次拖动，否则画面没动、视频先翻页了
-                        updateSwipeLock()
-                        translateX += fx - lastFocusX
-                        translateY += fy - lastFocusY
-                        applyScale()
+                    if (event.pointerCount >= 2) {
+                        val fx = focusOf(event) { i -> event.getX(i) }
+                        val fy = focusOf(event) { i -> event.getY(i) }
+                        if (panning && currentScale > minScale) {
+                            // 先抢在 pager 之前吃掉这次拖动，否则画面没动、视频先翻页了
+                            updateSwipeLock()
+                            translateX += fx - lastFocusX
+                            translateY += fy - lastFocusY
+                            applyScale()
+                        }
+                        lastFocusX = fx
+                        lastFocusY = fy
+                    } else if (event.pointerCount == 1 && currentScale > minScale && !isScaling) {
+                        val x = event.x
+                        val y = event.y
+                        if (singlePanning) {
+                            updateSwipeLock()
+                            translateX += x - lastSingleX
+                            translateY += y - lastSingleY
+                            lastSingleX = x
+                            lastSingleY = y
+                            applyScale()
+                        } else {
+                            val dx = x - downX
+                            val dy = y - downY
+                            if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                                singlePanning = true
+                                lastSingleX = x
+                                lastSingleY = y
+                                updateSwipeLock()
+                            }
+                        }
                     }
-                    lastFocusX = fx
-                    lastFocusY = fy
                 }
 
-                // 少一根手指就不再平移：剩下的那根要还给「上下滑切视频」
+                // 少一根手指就不再双指平移：放大时剩下的那根可以接着单指拖，1 倍时还给 pager
                 MotionEvent.ACTION_POINTER_UP -> {
                     panning = false
+                    singlePanning = false
+                    val remaining = if (event.actionIndex == 0) 1 else 0
+                    if (remaining < event.pointerCount) {
+                        downX = event.getX(remaining)
+                        downY = event.getY(remaining)
+                        lastSingleX = downX
+                        lastSingleY = downY
+                    }
                     updateSwipeLock()
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     panning = false
+                    singlePanning = false
                     updateSwipeLock()
                 }
             }
@@ -1590,7 +1652,26 @@ class ShortVideoPagerAdapter(
             translateX = 0f
             translateY = 0f
             panning = false
+            singlePanning = false
+            if (currentRotation != 0) {
+                currentRotation = 0
+                // 旋转过就按未旋转的比例重摆布局：换到新的一条时画面方向跟着复原（反馈 #635）
+                adjustVideoSize()
+            }
             applyScale()
+        }
+
+        /**
+         * 「更多 → 旋转画面」：每次点按把画面绕自身中心顺时针转 90°（反馈 #635）。
+         *
+         * 旋转后按旋转后的视觉比例重新适配屏幕（90/270 时布局宽高轴互换），再夹一次位移。
+         * 切到别的一条时由 [resetScale] 复原；同一条内重新绑定（如切清晰度）保持当前角度。
+         */
+        internal fun rotateVideo() {
+            currentRotation = ShortVideoLayoutMath.nextRotation(currentRotation)
+            adjustVideoSize()
+            applyScale()
+            MsgUtil.showMsg(UiText.of("画面已旋转 ${currentRotation}°"))
         }
 
         /**
@@ -1608,6 +1689,7 @@ class ShortVideoPagerAdapter(
          */
         private fun applyScale() {
             textureView?.let { view ->
+                view.rotation = currentRotation.toFloat()
                 val w = view.width.toFloat()
                 val h = view.height.toFloat()
                 if (w <= 0f || h <= 0f) return@let
@@ -1616,11 +1698,15 @@ class ShortVideoPagerAdapter(
                     (if (itemView.width > 0) itemView.width else activity.contentWidth).toFloat()
                 val areaH =
                     (if (itemView.height > 0) itemView.height else activity.contentHeight).toFloat()
+                // 手动旋转 90/270 时 View 转了个直角，视觉上的宽高与布局宽高相反（反馈 #635）
+                val quarterTurn = ShortVideoLayoutMath.isQuarterTurn(currentRotation)
+                val visualW = if (quarterTurn) h else w
+                val visualH = if (quarterTurn) w else h
                 if (areaW > 0f) {
-                    translateX = ShortVideoLayoutMath.clampTranslate(translateX, currentScale, w, areaW)
+                    translateX = ShortVideoLayoutMath.clampTranslate(translateX, currentScale, visualW, areaW)
                 }
                 if (areaH > 0f) {
-                    translateY = ShortVideoLayoutMath.clampTranslate(translateY, currentScale, h, areaH)
+                    translateY = ShortVideoLayoutMath.clampTranslate(translateY, currentScale, visualH, areaH)
                 }
                 view.scaleX = currentScale
                 view.scaleY = currentScale
@@ -2261,18 +2347,22 @@ class ShortVideoPagerAdapter(
             val ratio =
                 if (videoWidth > 0 && videoHeight > 0) videoWidth.toFloat() / videoHeight.toFloat()
                 else fallbackRatio
+            // 用户手动旋转 90/270 后视觉上的宽高比反过来（反馈 #635）
+            val visualRatio = if (ShortVideoLayoutMath.isQuarterTurn(currentRotation)) 1f / ratio else ratio
 
             // 尺寸计算是纯逻辑（`ShortVideoLayoutMath`，有 JVM 单测）：这里只负责取区域、
             // 写 layoutParams 并居中。圆屏直径取屏幕短边——圆屏手表是方形屏，短边即直径；
             // 非方形的手机/模拟器上取长边（例如 1440x2560 的 2560）会算出比屏幕还大的内接矩形。
-            val size =
+            val visual =
                 if (activity.roundAdapted) {
                     ShortVideoLayoutMath.fitRound(
-                        ratio, minOf(activity.screenWidth, activity.screenHeight), areaW, areaH
+                        visualRatio, minOf(activity.screenWidth, activity.screenHeight), areaW, areaH
                     )
                 } else {
-                    ShortVideoLayoutMath.fit(ratio, areaW, areaH)
+                    ShortVideoLayoutMath.fit(visualRatio, areaW, areaH)
                 } ?: return
+            // 返回的是 TextureView 旋转前的布局宽高：手动旋转 90/270 时与视觉宽高互换
+            val size = ShortVideoLayoutMath.rotatedLayoutSize(visual[0], visual[1], currentRotation)
 
             val width = size[0]
             val height = size[1]
