@@ -78,6 +78,8 @@
 | 2026-12-16 | `1fb1b752` | 文档/L1 | 回写 `rebili_watch37` 首次 L1 证据与进度文档 | 111 份 markdownlint 0 错误 |
 | 2026-12-16 | `fe2eda6d` | P3 | 升级 `verify_single_source.py` 覆检 7 套暗色 + 7 套亮色全量色表与 21 处玻璃覆盖层 | 28/28 Python 单测 + 0 漂移 |
 | 2026-12-16 | `87c47151` | P4/P6 | 合流单次树遍历、新增 5 大核心页 `appearancePageId`、管理页动态页面列表及 `ThemePluginEndToEndTest` | 双 flavor `assembleDebug` + `rebili_watch37` 端到端 2/2 全绿 + `poc21` API 21 0 崩溃 |
+| 2026-12-16 | `3c12241a` | 文档 | 同步 `architecture-map.md` §8.7.1、`FEATURES.md` §14.2/17.4 与 `fix-progress.md` 双 AVD L1 证据 | 111 份 markdownlint 0 错误 |
+| 2026-12-16 | `47bf9317` | P3/P4/P5 | 优化 `ClassicSwitchFactory` 替换顺序与惰性分配；`ComponentRenderer` 语义取色接入 `VideoCardHolder`（修静态色冻结 bug）/`ThemeTint`/`SegmentedBarStyle`/`DownloadListActivity`；新增 `SingleSourceColorGuardTest` | 双 flavor `assembleDebug` + 外观与安全/规范/Java8/Export 全套 JVM 单测绿 |
 
 ## 7. 下一步具体工作
 
