@@ -49,6 +49,8 @@ import com.RobinNotBad.BiliClient.util.view.TopbarActions
 
 class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.FavoriteSelectionHost {
 
+    override val appearancePageId: String = "favorite.videos"
+
     private var mid: Long = 0
     private var mediaId: Long = 0
     private var folderName: String = UiText.of("收藏夹")

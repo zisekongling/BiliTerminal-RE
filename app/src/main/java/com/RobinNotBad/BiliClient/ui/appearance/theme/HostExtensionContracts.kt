@@ -95,6 +95,46 @@ object DefaultHostExtensionRegistry : PageRegistry, ComponentRegistry, ActionReg
             requiredComponents = setOf("topbar_back"),
             allowedTemplates = setOf("default")
         ),
+        "menu.main" to PageDescriptor(
+            pageId = "menu.main",
+            moduleId = "navigation",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "user.history" to PageDescriptor(
+            pageId = "user.history",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "video_card", "action_bar"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "favorite.videos" to PageDescriptor(
+            pageId = "favorite.videos",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "video_card", "segmented_bar", "action_bar"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "message.center" to PageDescriptor(
+            pageId = "message.center",
+            moduleId = "message",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "card", "user_row"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "search.main" to PageDescriptor(
+            pageId = "search.main",
+            moduleId = "search",
+            allowedRegions = setOf("topbar", "search_bar", "tabs", "list"),
+            allowedComponents = setOf("topbar_title", "video_card", "segmented_bar", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
         "player.main" to PageDescriptor(
             pageId = "player.main",
             moduleId = "playback",

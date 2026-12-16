@@ -342,12 +342,16 @@ class ThemeManagerActivity : BaseActivity() {
     }
 
     private fun openPageThemeDialog() {
-        val pages = listOf(
+        val labelMap = mapOf(
             "home.recommend" to getString(R.string.text_theme_page_home),
             "video.detail" to getString(R.string.text_theme_page_video_detail),
             "downloads.list" to getString(R.string.text_theme_page_downloads),
             "settings.appearance" to getString(R.string.text_theme_page_settings)
         )
+        val pages = com.RobinNotBad.BiliClient.ui.appearance.theme.DefaultHostExtensionRegistry
+            .allPages()
+            .filter { !it.isolatedTheme && !it.forceDark }
+            .map { it.pageId to (labelMap[it.pageId] ?: it.pageId) }
         val store = AppThemeStore.get(filesDir)
         val overrides = store.currentConfig().pageThemeOverrides
         val items = pages.map { (pid, title) ->

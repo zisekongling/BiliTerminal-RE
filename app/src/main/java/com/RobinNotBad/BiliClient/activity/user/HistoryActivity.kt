@@ -37,6 +37,8 @@ import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
  */
 class HistoryActivity : RefreshListActivity() {
 
+    override val appearancePageId: String = "user.history"
+
     private var lastResult = ApiResult()
     private var videoList: ArrayList<VideoCard> = ArrayList()
     private var videoCardAdapter: HistoryVideoCardAdapter? = null

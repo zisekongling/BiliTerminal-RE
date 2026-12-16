@@ -1012,13 +1012,14 @@ open class BaseActivity : AppCompatActivity() {
      */
     override fun onContentChanged() {
         super.onContentChanged()
-        AppearanceApplier.applyToContentView(this)
-        // P4/P6：仅当用户安装了外部主题包、单页覆盖或组件混搭时才叠加策略渲染；默认内置用户零开销短路。
-        if (com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) {
-            findViewById<View>(android.R.id.content)?.let { contentRoot ->
-                AppearanceApplier.applyResolvedOverrides(contentRoot, resolvedAppearance())
-            }
+        // P4/P6：单次合流遍历，既覆盖静态子树也经同一 OnHierarchyChangeListener 覆盖异步与 RecyclerView 复用子视图；
+        // 普通内置用户未安装外部主题/单页/混搭时 pluginOverride=null，默认路径零开销短路。
+        val pluginOverride = if (com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) {
+            resolvedAppearance()
+        } else {
+            null
         }
+        AppearanceApplier.applyToContentView(this, pluginOverride)
         // 经典风格下开关要换成旧控件：MaterialSwitch 与 SwitchMaterial 是两个类，样式换不了形状。
         // 只能等内容视图 inflate 完再就地换（不能在 super.onCreate 之后装 LayoutInflater.Factory2，
         // AppCompat 已经装过，再装会抛 IllegalStateException）。

@@ -53,7 +53,10 @@ object AppearanceApplier {
      * 由 [com.RobinNotBad.BiliClient.activity.base.BaseActivity.onContentChanged] 调用——
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
-    fun applyToContentView(activity: Activity) {
+    fun applyToContentView(
+        activity: Activity,
+        resolvedOverride: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance? = null
+    ) {
         val trace = AppearancePerfStats.enabled
         val t0 = if (trace) System.nanoTime() else 0L
         val typeface = FontStyle.typeface(activity)
@@ -63,7 +66,7 @@ object AppearanceApplier {
         val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
         // 行距同理：默认「标准」= 不动（字号/字族之外没有任何属性可以承载行高，只能运行时设）
         val spacing = if (TextLineSpacing.needsRuntimeOverride()) TextLineSpacing.multiplier() else null
-        val skipped = typeface == null && radius == null && stroke == null && spacing == null
+        val skipped = typeface == null && radius == null && stroke == null && spacing == null && resolvedOverride == null
         if (trace) AppearancePerfStats.recordApplyStart(System.nanoTime() - t0, skipped)
         if (skipped) return
         // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
@@ -71,12 +74,23 @@ object AppearanceApplier {
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         val t1 = if (trace) System.nanoTime() else 0L
-        apply(root, typeface, radius, stroke, spacing)
+        apply(root, typeface, radius, stroke, spacing, resolvedOverride)
         if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t1)
     }
 
-    private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
+    private fun apply(
+        view: View,
+        typeface: Typeface?,
+        radius: Float?,
+        stroke: Float?,
+        spacing: Float?,
+        resolvedOverride: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance?
+    ) {
         if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
+        // P4/P6：先套用页面/组件级 ResolvedAppearance 策略，再叠用户显式旧版设置覆盖（保证用户显式设置优先）
+        if (resolvedOverride != null) {
+            applyResolvedSingleView(view, resolvedOverride)
+        }
         // 字体与行距都落在 TextView 上，但触发条件不同：字体可能没装、行距可能仍是默认档，
         // 所以「任一非空」才进，别写成只看 typeface != null（那会让行距档整条失效）
         if (view is TextView && (typeface != null || spacing != null)) {
@@ -88,8 +102,10 @@ object AppearanceApplier {
         if (radius != null) applyRadius(view, radius)
         if (stroke != null) applyStroke(view, stroke)
         if (view is ViewGroup) {
-            hookGroup(view, typeface, radius, stroke, spacing)
-            for (i in 0 until view.childCount) apply(view.getChildAt(i), typeface, radius, stroke, spacing)
+            hookGroup(view, typeface, radius, stroke, spacing, resolvedOverride)
+            for (i in 0 until view.childCount) {
+                apply(view.getChildAt(i), typeface, radius, stroke, spacing, resolvedOverride)
+            }
         }
     }
 
@@ -105,7 +121,14 @@ object AppearanceApplier {
      * 全工程没有其它地方用 `setOnHierarchyChangeListener`（grep 确认），所以这里直接设置，
      * 不需要链式保留别人的回调。
      */
-    private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
+    private fun hookGroup(
+        group: ViewGroup,
+        typeface: Typeface?,
+        radius: Float?,
+        stroke: Float?,
+        spacing: Float?,
+        resolvedOverride: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance?
+    ) {
         if (hookedGroups.containsKey(group)) return
         hookedGroups[group] = true
         if (AppearancePerfStats.enabled) AppearancePerfStats.recordGroupHooked()
@@ -118,7 +141,7 @@ object AppearanceApplier {
                 } else {
                     0L
                 }
-                apply(child, typeface, radius, stroke, spacing)
+                apply(child, typeface, radius, stroke, spacing, resolvedOverride)
                 if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t0)
             }
 
@@ -204,27 +227,10 @@ object AppearanceApplier {
         if (applied && AppearancePerfStats.enabled) AppearancePerfStats.recordTextApplied()
     }
 
-    /**
-     * P4/P6 扩展挂点：当用户启用了外部 `.rebtheme`、单页主题或组件混搭时，
-     * 将不可变 [com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance] 经由
-     * [com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer] 策略应用到视图树。
-     * 未启用外部覆盖时不会被调用，保证默认用户零开销。
-     */
-    fun applyResolvedOverrides(
-        root: View,
-        appearance: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance
-    ) {
-        val trace = AppearancePerfStats.enabled
-        val t0 = if (trace) System.nanoTime() else 0L
-        applyResolvedRecursive(root, appearance)
-        if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t0)
-    }
-
-    private fun applyResolvedRecursive(
+    private fun applyResolvedSingleView(
         view: View,
         appearance: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance
     ) {
-        if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
         when (view) {
             is MaterialCardView, is CardView -> {
                 val applyBg = appearance.cardColor.winner.layer !=
@@ -236,11 +242,6 @@ object AppearanceApplier {
             }
             is TextView -> {
                 com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyText(view, appearance)
-            }
-        }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                applyResolvedRecursive(view.getChildAt(i), appearance)
             }
         }
     }

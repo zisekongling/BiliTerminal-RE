@@ -39,6 +39,8 @@ import com.google.android.material.card.MaterialCardView
 import org.json.JSONObject
 
 class MessageActivity : InstanceActivity() {
+
+    override val appearancePageId: String = "message.center"
     private lateinit var sessionsView: RecyclerView
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
 

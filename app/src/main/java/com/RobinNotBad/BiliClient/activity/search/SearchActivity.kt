@@ -45,6 +45,8 @@ import com.RobinNotBad.BiliClient.util.ToolsUtil
 import java.util.Objects
 
 class SearchActivity : InstanceActivity() {
+
+    override val appearancePageId: String = "search.main"
     private var lastKeyword = "≠~`"
     private lateinit var historyRecyclerview: RecyclerView
     private lateinit var suggestionsRecyclerview: RecyclerView

@@ -72,6 +72,8 @@ import kotlin.math.abs
 
 class MenuActivity : BaseActivity() {
 
+    override val appearancePageId: String = "menu.main"
+
     private var from: String? = null
 
     /** 「动态」「消息」两项跟着未读数变；其余项建完就不再动。折叠区里的同名项不登记（同时只能有一个实例）。 */
