@@ -4,6 +4,9 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer
 import com.RobinNotBad.BiliClient.util.view.WatchChrome
 
 /**
@@ -41,6 +44,9 @@ object VideoCardLayouts {
         attachToRoot: Boolean = false,
         variant: Variant = Variant.LIST
     ): View {
+        tryInflateDslCard(inflater, parent, attachToRoot, variant)?.let {
+            return it.also { WatchChrome.capDescendants(it) }
+        }
         val layoutRes = when {
             CardStyle.isBili() && variant == Variant.GRID -> R.layout.cell_video_bili_grid
             CardStyle.isBili() -> R.layout.cell_video_bili_list
@@ -48,5 +54,39 @@ object VideoCardLayouts {
             else -> R.layout.cell_video_list
         }
         return inflater.inflate(layoutRes, parent, attachToRoot).also { WatchChrome.capDescendants(it) }
+    }
+
+    /**
+     * Layout DSL v2 整卡重画钩子：
+     * - 未安装/未启用外部主题包时在第一行零开销短路返回 null；
+     * - 支持按形态精准定制 `item.video_card.grid` / `item.video_card.list`，未配置时回落 `item.video_card`；
+     * - 解析后的文档取自 [ThemeAssetManager.loadLayout] 内存缓存，列表滚动零磁盘与 JSON 开销。
+     */
+    private fun tryInflateDslCard(
+        inflater: LayoutInflater,
+        parent: ViewGroup?,
+        attachToRoot: Boolean,
+        variant: Variant
+    ): View? {
+        val ctx = inflater.context ?: return null
+        val appearance = ComponentRenderer.activeAppearanceOrNull(ctx) ?: return null
+        val layouts = appearance.layoutOverrides
+        if (layouts.isEmpty()) return null
+        val variantKey = if (variant == Variant.GRID) "item.video_card.grid" else "item.video_card.list"
+        val relPath = layouts[variantKey] ?: layouts["item.video_card"] ?: return null
+        val filesDir = try {
+            ctx.filesDir
+        } catch (_: Throwable) {
+            return null
+        } ?: return null
+        val doc = ThemeAssetManager.loadLayout(filesDir, appearance.themeId, relPath) ?: return null
+        return ThemeLayoutRenderer.inflateVideoCard(
+            context = ctx,
+            parent = parent,
+            attachToRoot = attachToRoot,
+            doc = doc,
+            appearance = appearance,
+            filesDir = filesDir
+        )
     }
 }

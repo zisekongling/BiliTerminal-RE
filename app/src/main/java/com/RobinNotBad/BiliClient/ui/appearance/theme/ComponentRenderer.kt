@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
  */
 object ComponentRenderer {
 
-    private fun activeAppearanceOrNull(context: Context?): ResolvedAppearance? {
+    internal fun activeAppearanceOrNull(context: Context?): ResolvedAppearance? {
         if (context == null) return null
         val filesDir = try {
             context.filesDir
@@ -116,6 +116,7 @@ object ComponentRenderer {
 
     /** 按解析结果渲染卡片（圆角、描边宽度、底色、主色描边与零阴影约定）。 */
     fun applyCard(card: View, appearance: ResolvedAppearance, applyBackgroundColor: Boolean = false) {
+        if (card.getTag(R.id.tag_dsl_owned_view) == true) return
         val density = appearance.screen.effectiveDensity
         val radiusPx = appearance.cardRadiusDp.value * density
         val explicitBg = applyBackgroundColor && isExplicitPluginOverride(appearance.cardColor)
@@ -265,6 +266,7 @@ object ComponentRenderer {
 
     /** 按解析结果渲染正文/标题/副文 TextView（跳过 MaterialButton 行距与字色）。 */
     fun applyText(textView: TextView, appearance: ResolvedAppearance, isTitle: Boolean = false) {
+        if (textView.getTag(R.id.tag_dsl_owned_view) == true) return
         if (textView is MaterialButton) return
         val mult = appearance.lineSpacingMultiplier.value
         if (textView.lineSpacingMultiplier != mult) {
@@ -293,6 +295,7 @@ object ComponentRenderer {
 
     /** 按主题包 `icons` 映射直装包内自定义 SVG/PNG 图标（支持 tag `theme_icon:<key>`、控件 ID 资源名与通配 `*`）。 */
     fun applyIconOverride(imageView: ImageView, appearance: ResolvedAppearance, filesDir: File) {
+        if (imageView.getTag(R.id.tag_dsl_owned_view) == true) return
         if (appearance.iconOverrides.isEmpty()) return
         val key = resolveIconLookupKey(imageView) ?: return
         val relPath = appearance.iconOverrides[key] ?: appearance.iconOverrides["*"] ?: return

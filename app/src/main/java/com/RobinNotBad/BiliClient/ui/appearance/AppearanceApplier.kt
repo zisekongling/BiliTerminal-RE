@@ -97,8 +97,10 @@ object AppearanceApplier {
         resolvedOverride: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance?
     ) {
         if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
-        // P4/P6：先套用页面/组件级 ResolvedAppearance 策略，再叠用户显式旧版设置覆盖（保证用户显式设置优先）
-        if (resolvedOverride != null) {
+        val isDslOwned = view.getTag(com.RobinNotBad.BiliClient.R.id.tag_dsl_owned_view) == true
+        // P4/P6：先套用页面/组件级 ResolvedAppearance 策略，再叠用户显式旧版设置覆盖（保证用户显式设置优先）；
+        // Layout DSL v2 自建节点保持主题声明的精确配色/渐变/圆角，不被外层二次覆盖。
+        if (!isDslOwned && resolvedOverride != null) {
             applyResolvedSingleView(view, resolvedOverride)
         }
         // 字体与行距都落在 TextView 上，但触发条件不同：字体可能没装、行距可能仍是默认档，
@@ -106,11 +108,11 @@ object AppearanceApplier {
         if (view is TextView && (typeface != null || spacing != null)) {
             // 行距不碰按钮：菜单行与整屏大按钮都是 MaterialButton（它本身是 TextView），
             // 收行距会把单行按钮的基线挪位置，看着像「行没对齐」。字体不受这条限制。
-            val skipSpacing = view is MaterialButton
+            val skipSpacing = view is MaterialButton || isDslOwned
             applyToTextView(view, typeface, if (skipSpacing) null else spacing)
         }
-        if (radius != null) applyRadius(view, radius)
-        if (stroke != null) applyStroke(view, stroke)
+        if (!isDslOwned && radius != null) applyRadius(view, radius)
+        if (!isDslOwned && stroke != null) applyStroke(view, stroke)
         if (view is ViewGroup) {
             hookGroup(view, typeface, radius, stroke, spacing, resolvedOverride)
             for (i in 0 until view.childCount) {

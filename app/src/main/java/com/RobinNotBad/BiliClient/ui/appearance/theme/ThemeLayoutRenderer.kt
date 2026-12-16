@@ -245,6 +245,10 @@ object ThemeLayoutRenderer {
             view.clipChildren = node.clipChildren
             view.clipToPadding = node.clipChildren
         }
+        // 标记为 DSL 托管节点，防止外层 AppearanceApplier 二次覆写主题精准渐变/反色文字
+        if (node.type != "slot") {
+            view.setTag(R.id.tag_dsl_owned_view, true)
+        }
         node.id?.let { view.tag = "dsl:$it" }
 
         // 数据绑定 ID 映射
@@ -448,7 +452,7 @@ object ThemeLayoutRenderer {
             val iconView = buildSvg(
                 node.copy(svgTint = node.svgTint ?: if (node.textColor != null) node.textColor else formatArgb(defaultTextColor)),
                 ctx
-            )
+            ).apply { setTag(R.id.tag_dsl_owned_view, true) }
             row.addView(iconView, LinearLayout.LayoutParams(iconSize, iconSize))
             if (!node.text.isNullOrBlank()) {
                 val tv = buildText(
@@ -458,7 +462,7 @@ object ThemeLayoutRenderer {
                         singleLine = true
                     ),
                     ctx
-                )
+                ).apply { setTag(R.id.tag_dsl_owned_view, true) }
                 val lp = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT

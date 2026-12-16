@@ -3,4 +3,6 @@
     <!-- P6 卡片 SVG 装饰图层挂载标记，不占用业务 View 原有 tag -->
     <item name="tag_theme_card_svg" type="id" />
     <item name="tag_theme_card_svg_listener" type="id" />
+    <!-- Layout DSL v2 渲染出的节点标记：防止外层 AppearanceApplier 二次覆盖主题精准配色与渐变 -->
+    <item name="tag_dsl_owned_view" type="id" />
 </resources>

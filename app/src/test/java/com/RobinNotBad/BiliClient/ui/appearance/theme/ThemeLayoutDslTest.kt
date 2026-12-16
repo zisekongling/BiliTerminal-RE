@@ -205,6 +205,47 @@ class ThemeLayoutDslTest {
         }
     }
 
+    @Test
+    fun childThemeInheritsAndOverridesLayoutMappings() {
+        val parent = ThemeDefinition(
+            manifest = ThemeManifest(
+                id = "org.test.parent_dsl",
+                name = "父DSL",
+                author = "test",
+                version = "1.0.0",
+                source = ThemeSource.IMPORTED
+            ),
+            layoutOverrides = mapOf(
+                "item.video_card" to "layouts/base_card.json",
+                "home.recommend" to "layouts/base_home.json"
+            )
+        )
+        val child = ThemeDefinition(
+            manifest = ThemeManifest(
+                id = "org.test.child_dsl",
+                name = "子DSL",
+                author = "test",
+                version = "1.0.0",
+                extendsThemeId = "org.test.parent_dsl",
+                source = ThemeSource.IMPORTED
+            ),
+            layoutOverrides = mapOf(
+                "item.video_card.grid" to "layouts/grid_card.json",
+                "home.recommend" to "layouts/custom_home.json"
+            )
+        )
+        val registry = ThemeRegistry().apply {
+            register(parent)
+            register(child)
+        }
+        val resolved = ThemeResolver(registry).resolve(
+            ThemeResolveRequest(activeThemeId = "org.test.child_dsl", scope = AppearanceScope.Page("home.recommend"))
+        )
+        assertEquals("layouts/base_card.json", resolved.layoutOverrides["item.video_card"])
+        assertEquals("layouts/grid_card.json", resolved.layoutOverrides["item.video_card.grid"])
+        assertEquals("layouts/custom_home.json", resolved.layoutOverrides["home.recommend"])
+    }
+
     private fun buildZip(entries: Map<String, String>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->
