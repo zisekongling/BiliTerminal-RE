@@ -728,6 +728,7 @@ object SettingsIndex {
             text(R.string.setting_audio_prefetch_max_mb),
             text(R.string.setting_audio_prefetch_clear),
             text(R.string.setting_audio_resume_enable),
+            text(R.string.setting_audio_notification),
             text(R.string.setting_audio_crown_volume)
         ) + OptionalFeatures.audioLyricSettingSearchLabels(BiliTerminal.context!!)
             + OptionalFeatures.danmakuExtraSettingsRows(BiliTerminal.context!!).map { it.name })

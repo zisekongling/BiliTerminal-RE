@@ -666,6 +666,13 @@ object PlayerSettingsGroups {
             ),
             SettingSection(
                 "switch",
+                context.getString(R.string.setting_audio_notification),
+                SettingsKeys.AUDIO_NOTIFICATION,
+                context.getString(R.string.desc_audio_notification),
+                "true"
+            ),
+            SettingSection(
+                "switch",
                 context.getString(R.string.setting_audio_crown_volume),
                 SettingsKeys.AUDIO_CROWN_VOLUME,
                 context.getString(R.string.desc_audio_crown_volume),

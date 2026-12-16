@@ -389,6 +389,9 @@ class PlaybackService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             foregrounded = true
+            // 反馈 #621：进后台的一瞬间直接熄屏时，等不到定时器 1 秒后的第一跳，
+            // 设备已经休眠、解码线程停摆。进前台就立刻按当前是否在播取锁。
+            player()?.let { syncWakeLock(it) }
             logStartDelta("enterForeground")
             true
         } catch (e: Exception) {
@@ -424,9 +427,10 @@ class PlaybackService : Service() {
     /**
      * 按当前状态同步「CPU 不休眠」锁（反馈 #305）。
      *
-     * 由定时器每秒调一次：服务活着**且确实在放**才持锁，暂停就放掉。
-     * 不在 [enterForeground] 里直接取锁，是因为那时还不知道播放器在不在放；
-     * 一秒的窗口内屏幕多半还亮着（用户刚按返回/熄屏），不需要抢那一下。
+     * 进前台时立即调一次（[enterForeground]），之后定时器每秒再调：服务活着**且确实在放**
+     * 才持锁，暂停就放掉。以前只在定时器第一跳（1 秒后）取锁，用户在直播画面直接按电源键
+     * 熄屏时 CPU 在那一跳之前就睡了，后台播放随之中断（反馈 #621）；先按表冠回表盘再熄屏时
+     * 表盘亮着一秒，定时器已经取到锁，所以那种做法没事。
      * 释放的唯一兜底是 [onDestroy]，服务怎么结束都会走到。
      */
     private fun syncWakeLock(a: PlayerActivity) {

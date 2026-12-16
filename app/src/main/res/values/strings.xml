@@ -4391,6 +4391,10 @@
     <string name="msg_audio_prefetch_cleared">已清理 %1$s 听歌预缓存</string>
     <string name="setting_audio_resume_enable">听歌独立断点续播</string>
     <string name="desc_audio_resume_enable">每个收藏夹、本地文件夹与合集独立记住上次听到哪首哪秒，与视频播放进度互不干扰</string>
+    <string name="setting_audio_notification">听歌通知条</string>
+    <string name="desc_audio_notification">默认开启；关闭后听歌时不再显示常驻通知（Android 8 及以上仍会在后台继续播放，只是没有通知和系统媒体控件可用）</string>
+    <string name="audio_notif_channel_silent_name">听歌后台保活</string>
+    <string name="audio_notif_channel_silent_desc">关闭「听歌通知条」后用来在前台保活，渠道已静音且不展示</string>
     <string name="setting_audio_crown_volume">表冠调音</string>
     <string name="desc_audio_crown_volume">默认开启；关闭后听歌页不再把表冠滚动交给系统调音量，避免握着表就误触改音量（歌词、队列页仍可用表冠滚动）</string>
 

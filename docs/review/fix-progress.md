@@ -18,6 +18,27 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 听歌模式常驻通知反复弹出，新增「听歌通知条」开关（用户报 #655，L0 已验）**：
+  - **现象**：小天才手表听歌时通知一直弹，点一下要卡一会才进应用且歌会暂停；用户要求加设置把通知关掉。
+  - **根因**：`AudioPlayerService.updateNotification` 把播放进度按 10 秒分桶写进刷新键，通知正文里的时长也每 10 秒变一次，等于每 10 秒 `notify` 一次（配 `.setOnlyAlertOnce(true)` 仍会在手表上反复刷新/弹条）；而且没有单独关掉听歌通知的开关，原来的「后台播放通知条」只管视频页。
+  - **改法**：新增 `util/AudioNotificationPolicy` 纯决策（渠道、是否上前台、刷新键、是否重发）与 `SettingsKeys.AUDIO_NOTIFICATION`，在内置播放器设置 →「听歌模式」加「听歌通知条」开关（默认开）；`AudioPlayerService` 注册偏好监听，切换即时生效。关掉后 Android 8+ 走 `IMPORTANCE_NONE` 的静默渠道继续 `startForeground` 保活（不展示通知，后台照播），Android 8 以下退为普通后台服务；通知刷新键去掉播放进度，正文只留曲目/播放态/队列位置来源。
+  - **L0**：`AudioNotificationPolicyTest` 7 例全过；`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL（1m13s，两个 flavor 的 Debug 都编过）。
+  - **未验证（L2，交人工）**：真机上听歌时通知不再周期性弹条；开关关闭后通知与媒体控件消失、点通知卡顿与暂停不再出现在用户遇到的路径；Android 8+ 关通知后后台继续播放，Android 7.1 及以下关通知只剩普通后台服务（切到后台可能被系统收回）。
+
+- **26.12.16 直播画面直接熄屏后台音频中断（用户报 #621，L0 已验）**：
+  - **现象**：OPPO 手表，开着后台/熄屏播放，在直播画面直接按电源键熄屏就没有声音；先按表冠回表盘再熄屏则正常，用户说更新到测试版后才出现。
+  - **根因（推测）**：`PlaybackService` 的 `PARTIAL_WAKE_LOCK` 只在 `startUpdateTimer()` 的定时器里取，首次延迟 1 秒（`REFRESH_INTERVAL_MS`）。退到后台的瞬间直接熄屏时，这一跳还没跑到 CPU 就休眠、解码线程停摆；先回表盘时表盘画面会亮一会，第一跳已取到锁，之后熄屏就没事。即后台保活服务已在但 CPU 锁没来得及拿。
+  - **改法**：`PlaybackService.enterForeground()` 在 `startForeground` 成功、`foregrounded = true` 后立刻 `player()?.let { syncWakeLock(it) }`，仍按 `PlaybackWakeLockPolicy.shouldHold(serviceAlive=true, playing)` 决定取/放，之后定时器照旧每秒校正；同时更新 `syncWakeLock` 的注释（删掉「不在 enterForeground 取锁」的旧理由）。
+  - **L0**：`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL（两个 flavor 都编过；改动仅此一处 Kotlin）。
+  - **未验证（L2，交人工）**：真机在直播画面直接熄屏后音频继续、没有重新缓冲/退出，且暂停后不持锁；锁屏后台播放与视频页既有行为不回退（本机无在线设备）。
+
+- **26.12.16 菜单「聚焦」样式滚动时焦点不跟手（用户报 #651，L0 已验）**：
+  - **现象**：聚焦样式下滚动菜单，焦点行要等滚动停下后才切换，延迟大、不连贯；「大多按钮没有描边/玻璃质感」是样式设计取舍，本次不动。
+  - **根因**：`MenuActivity.scheduleFocus()` 用 `menuScroll.postDelayed(focusUpdater, 90)` 去抖，滚动过程中不重算最近中线的行；停下后 `applyFocus()` 再走 140ms 缩放动画，焦点整体滞后约 230ms。
+  - **改法**：`scheduleFocus()` 改为 `postOnAnimation` 每帧重算（`focusUpdatePosted` 让同一帧的多次滚动回调只排一次）；`applyFocus()` 动画时长 140ms→90ms，焦点行底卡与缩放立即切到当前最近中线的行；`buildMenu()` 重建时一并重置排队标记并移除回调。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.appearance.MenuStyleTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL（两个 flavor 的 Debug 都编过，`MenuStyleTest` 全过）。
+  - **未验证（L2，交人工）**：真机表冠快速滚动时焦点行逐帧连续跟随、停下无额外等待，缩放动画不抖；「玻璃质感/圆环动效」同时开启时的观感（两者都写 scale/alpha，旧台账已有冲突记录）。
+
 - **26.12.16 番剧下载页整季报「数据解析错误 No value for long_title」（用户截图反馈，L0 已验）**：
   - **根因**：`api/BangumiApi.java` 的 `analyzeEpisode` 对 `badge` / `long_title` 用 `getString` 强制取值；部分剧集缺这两个展示字段时抛 `JSONException`，`parseSeasonDetail` 整季解析中止，`BangumiCacheActivity.loadSeason` 捕获后该季显示「加载失败，点此重试」。展示层（`BangumiCacheAdapter.episodeName` / `badgeKind`）本来已允许这两项为空。
   - **改法**：`badge` / `long_title` 改用 `optString(..., "")`，缺失时留空，不再让整季或同季其他集一起失败；其余字段的严格解析未动。

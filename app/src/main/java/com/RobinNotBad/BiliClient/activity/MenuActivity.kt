@@ -205,10 +205,14 @@ class MenuActivity : BaseActivity() {
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
 
-    /** 聚焦样式：参与排队的行、去抖的 Runnable、上一帧的焦点项、监听是否已经挂过。 */
+    /** 聚焦样式：参与排队的行、上一帧的焦点项、这一帧是否已排队、监听是否已经挂过。 */
     private val focusRows = ArrayList<View>()
     private var focusedRow: View? = null
-    private val focusUpdater = Runnable { applyFocus() }
+    private var focusUpdatePosted = false
+    private val focusUpdater = Runnable {
+        focusUpdatePosted = false
+        applyFocus()
+    }
     private var focusListenerInstalled = false
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
@@ -293,6 +297,7 @@ class MenuActivity : BaseActivity() {
         moreLabel = null
         focusRows.clear()
         focusedRow = null
+        focusUpdatePosted = false
         menuScroll.removeCallbacks(focusUpdater)
 
         // 主题色每轮只解一次（见 resetThemeColorCache 的注释）
@@ -965,10 +970,17 @@ class MenuActivity : BaseActivity() {
 
     // ==================== 聚焦样式 ====================
 
-    /** 滚动停下再算焦点：表冠是一格一格滚的，滚动途中一路算会抖。 */
+    /**
+     * 每帧随滚动重算焦点（同一帧里的多次滚动回调只排一次）。
+     *
+     * <p>反馈 #651：原来是等滚动停下 90ms 才算、再走 140ms 动画，表冠滚动期间焦点行纹丝不动，
+     * 停下之后还要「追」上去，看起来就是延迟大、不连贯。现在跟着滚动的每一帧取当前最靠近
+     * 中线的那一行，焦点立即移动；动画只负责插值，不再承担等待。
+     */
     private fun scheduleFocus() {
-        menuScroll.removeCallbacks(focusUpdater)
-        menuScroll.postDelayed(focusUpdater, 90)
+        if (focusUpdatePosted) return
+        focusUpdatePosted = true
+        menuScroll.postOnAnimation(focusUpdater)
     }
 
     /**
@@ -976,7 +988,7 @@ class MenuActivity : BaseActivity() {
      *
      * <p>**只改变换、不重排**——重排会让整串行在滚动时跳位；变换是画的时候套一层矩阵，
      * 滚动位置不受影响。和 [com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect] 抢的是
-     * 同一批属性（scaleX/scaleY/alpha），所以两边都按「停下之后再动」的节奏来。
+     * 同一批属性（scaleX/scaleY/alpha），所以动画时长压短，切换更快跟上焦点。
      */
     private fun applyFocus() {
         if (isFinishing || isDestroyed || focusRows.isEmpty()) return
@@ -1001,7 +1013,7 @@ class MenuActivity : BaseActivity() {
                 .scaleX(if (focused) 1f else 0.94f)
                 .scaleY(if (focused) 1.14f else 0.94f)
                 .alpha(if (focused) 1f else 0.5f)
-                .setDuration(140)
+                .setDuration(90)
                 .start()
         }
     }

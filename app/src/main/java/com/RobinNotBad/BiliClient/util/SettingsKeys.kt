@@ -885,4 +885,7 @@ object SettingsKeys {
 
     /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
+
+    /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
+    const val AUDIO_NOTIFICATION = "audio_notification"
 }
