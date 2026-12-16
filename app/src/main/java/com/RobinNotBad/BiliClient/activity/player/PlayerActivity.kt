@@ -695,7 +695,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private var waitingThirdPartySource: Boolean = false
     private var isSeeking: Boolean = false
-    private var keepScreenOnApplied: Boolean = false
+    private var firstFrameSeen = false
+    private var firstFrameStartPosition: Int? = null
+    private var firstFrameRetryUsed = false
     private var danmakuPausedForBackground: Boolean = false
     private var autoAudioOnlyForBackground: Boolean = false
     private var pendingInternalResumeMs: Long = -1L
@@ -3867,6 +3869,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 注意：失败时**不抛异常**，所以调用方必须判空。
      */
     private fun createIjkPlayerOrBail(): IjkMediaPlayer? {
+        firstFrameSeen = false
+        firstFrameStartPosition = null
         if (!IjkNativeLibs.ensureLoaded(this)) {
             bailOnNativeFailure()
             return null
@@ -4306,6 +4310,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                             hideBufferingOverlay(resumeDanmaku = true)
                         }
                         // 回前台续播后的出帧看门狗靠这个标记判断「画面已经出来了」
+                        firstFrameSeen = true
+                        firstFrameRetryUsed = false
                         vodResumeFrameRendered = true
                     }
                 }
@@ -4763,6 +4769,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     }
                 }
                 // 停滞判定放在 if 之外：暂停/seek/未准备好时也需要复位计数器
+                syncKeepScreenOn()
                 checkStall()
                 val nextInterval = PlayerBackgroundAudioPolicy.progressPollIntervalMs(
                     inForeground = isInForeground,
@@ -4793,14 +4800,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun syncKeepScreenOn() {
         val want = PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
             inForeground = isInForeground,
-            isPlaying = isPlaying,
-            isBuffering = isBuffering,
+            playerError = playerError,
             isAudioOnly = isAudioOnlyMode,
             isLocalAudioFile = isLocalAudioFile,
             finishWatching = finishWatching
         )
-        if (want == keepScreenOnApplied) return
-        keepScreenOnApplied = want
+        if (want == ((window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0)) return
         if (want) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -4822,10 +4827,26 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         if (destroyed) return
         // 未准备/暂停/拖拽/已知错误态都不算停滞：这些都是"用户意图"或"已有处理路径"
         if (!isPrepared || !isPlaying || isSeeking || playerError) {
+            firstFrameStartPosition = null
             resetStallTracking()
             return
         }
         val now = android.os.SystemClock.elapsedRealtime()
+
+        // #646 部分设备只有音频推进，普通停滞检测无法发现。每次连续缺帧只重建一次。
+        if (isInForeground && !isLiveMode && !isAudioOnlyMode && !isLocalAudioFile &&
+            !surfaceDetached && !isBuffering && !firstFrameSeen && !firstFrameRetryUsed &&
+            !finishWatching && (ijkPlayer?.videoWidth ?: 0) > 0
+        ) {
+            val start = firstFrameStartPosition
+            if (start == null || video_now < start) firstFrameStartPosition = video_now
+            else if (video_now - start >= 8000) {
+                firstFrameRetryUsed = true
+                Logu.d("surface", "起播进度推进但未收到首帧，重建一次")
+                retryAfterPlayerError()
+                return
+            }
+        } else firstFrameStartPosition = null
 
         if (video_now != stallLastPosition) {
             stallLastPosition = video_now
