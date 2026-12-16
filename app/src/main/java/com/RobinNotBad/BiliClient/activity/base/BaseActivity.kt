@@ -1025,6 +1025,10 @@ open class BaseActivity : AppCompatActivity() {
             null
         }
         AppearanceApplier.applyToContentView(this, pluginOverride)
+        // P6：声明式页面布局（模板/非必要组件显隐/同容器安全重排），未声明时零开销短路
+        if (pluginOverride != null && !pluginOverride.pageLayout.isEmpty) {
+            com.RobinNotBad.BiliClient.ui.appearance.theme.DeclarativeLayoutApplier.apply(this, pluginOverride)
+        }
         // P6：当启用外部/单页主题包且非用户全局背景图时，按优先级直装包内背景图或插件显式窗口底色
         if (pluginOverride != null && !com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage.isEnabled()) {
             var bgApplied = false

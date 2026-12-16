@@ -238,10 +238,25 @@ class ThemeResolver(
         val backgroundAssetPath = resolveString(layers, "") { it.effects.backgroundAssetPath }
 
         val mergedIcons = LinkedHashMap<String, String>()
+        var resolvedLayout = ResolvedPageLayout()
         if (pageDesc?.isolatedTheme != true) {
             for (ancestor in chain) {
                 mergedIcons.putAll(ancestor.iconOverrides)
             }
+            var tpl: String? = null
+            val hidden = LinkedHashSet<String>()
+            var order: List<String> = emptyList()
+            for (ov in matchingPageOverrides) {
+                if (!ov.layoutTemplate.isNullOrBlank()) tpl = ov.layoutTemplate
+                hidden.addAll(ov.hiddenComponents)
+                if (ov.reorderedComponents.isNotEmpty()) order = ov.reorderedComponents
+            }
+            resolvedLayout = DeclarativeLayoutApplier.computeSafeLayoutPlan(
+                pageDesc = pageDesc,
+                rawHidden = hidden,
+                rawOrder = order,
+                rawTemplate = tpl
+            )
         }
 
         return ResolvedAppearance(
@@ -274,6 +289,7 @@ class ThemeResolver(
             fontAssetPath = fontAssetPath,
             backgroundAssetPath = backgroundAssetPath,
             iconOverrides = mergedIcons,
+            pageLayout = resolvedLayout,
             degradedReasons = degradedReasons
         )
     }

@@ -193,6 +193,15 @@ data class ThemeDefinition(
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }
 
+/** 已解析的页面声明式布局指令（模板 / 非必要组件显隐 / 同容器组件重排）。 */
+data class ResolvedPageLayout(
+    val layoutTemplate: String? = null,
+    val hiddenComponents: Set<String> = emptySet(),
+    val reorderedComponents: List<String> = emptyList()
+) {
+    val isEmpty: Boolean get() = layoutTemplate == null && hiddenComponents.isEmpty() && reorderedComponents.isEmpty()
+}
+
 /**
  * 解析后的不可变最终外观快照。
  * 每个核心属性都带 [TracedValue]，可独立测试、缓存并追溯完整覆盖链路。
@@ -235,5 +244,6 @@ data class ResolvedAppearance(
         emptyList()
     ),
     val iconOverrides: Map<String, String> = emptyMap(),
+    val pageLayout: ResolvedPageLayout = ResolvedPageLayout(),
     val degradedReasons: List<String> = emptyList()
 )

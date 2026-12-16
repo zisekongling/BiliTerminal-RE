@@ -176,6 +176,103 @@ class ThemePluginEndToEndTest {
         }
     }
 
+    @Test
+    fun themeSettingsDynamicFormAndDeclarativeSkinEndToEnd() {
+        requireCleanDevice()
+        val filesDir = inst.targetContext.filesDir
+        val themeDir = File(filesDir, "rebili_themes")
+        val themeId = "org.e2e.full_skin"
+        try {
+            val accentSetting = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingDef(
+                id = "accent",
+                title = "主色",
+                type = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingType.COLOR,
+                defaultValue = "#FF398BFF",
+                bindTarget = "colors.primary"
+            )
+            val radiusSetting = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingDef(
+                id = "radius",
+                title = "圆角",
+                type = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingType.SLIDER,
+                defaultValue = "12",
+                min = 0f,
+                max = 24f,
+                unit = "dp",
+                bindTarget = "shapes.cardRadiusDp"
+            )
+            val fullSkin = ThemeDefinition(
+                manifest = ThemeManifest(
+                    id = themeId,
+                    name = "全链路换肤与声明式布局",
+                    author = "E2E",
+                    version = "1.0.0",
+                    extendsThemeId = BuiltinThemeCatalog.STYLE_M3_ID,
+                    supportedScopes = setOf("global", "page"),
+                    source = ThemeSource.IMPORTED
+                ),
+                darkTokens = DesignTokens(
+                    colors = ColorTokens(
+                        primary = TokenValue.Explicit(0xFF398BFF.toInt()),
+                        background = TokenValue.Explicit(0xFF0D1726.toInt())
+                    )
+                ),
+                pageOverrides = listOf(
+                    PageOverrideDef(
+                        pageId = "downloads.list",
+                        layoutTemplate = "compact",
+                        hiddenComponents = setOf("topbar_clock")
+                    )
+                ),
+                settings = listOf(accentSetting, radiusSetting)
+            )
+            val imp = AppThemeStore.importAndPersist(filesDir, ThemePackageCodec.encodeZip(fullSkin))
+            assertTrue("导入应成功: ${imp.validation.errors}", imp.isSuccess)
+            val store = AppThemeStore.get(filesDir)
+            assertTrue(store.startTrial(themeId, nowMs = 1_000L))
+            assertTrue(store.confirmTrial())
+            // 通过专属设置修改主色与圆角
+            assertEquals(null, store.settingsStore.write(themeId, accentSetting, "#FF22C58B"))
+            assertEquals(null, store.settingsStore.write(themeId, radiusSetting, "18"))
+            AppThemeStore.persistCurrent(filesDir)
+
+            // 1. 拉起手表端动态设置表单页验证 0 崩溃且预览卡已渲染
+            val settingsIntent = com.RobinNotBad.BiliClient.activity.settings.ThemeSettingsActivity.createIntent(
+                inst.targetContext,
+                themeId
+            )
+            ActivityScenario.launch<com.RobinNotBad.BiliClient.activity.settings.ThemeSettingsActivity>(settingsIntent).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val container = act.findViewById<android.widget.LinearLayout>(
+                        com.RobinNotBad.BiliClient.R.id.themeSettingsContainer
+                    )
+                    assertEquals("动态表单应渲染 2 个声明式设置项", 2, container.childCount)
+                }
+            }
+
+            // 2. 启动真实 DownloadListActivity 验证整页换肤（顶栏主色+窗口底色）与声明式隐藏时钟（保留必留标题）
+            ActivityScenario.launch(DownloadListActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val pageName = act.findViewById<android.widget.TextView>(com.RobinNotBad.BiliClient.R.id.pageName)
+                    val clock = act.findViewById<android.view.View>(com.RobinNotBad.BiliClient.R.id.timeText)
+                    assertEquals("必留页面标题必须保持可见", android.view.View.VISIBLE, pageName.visibility)
+                    assertEquals("顶栏标题应命中专属设置覆写后的主色", 0xFF22C58B.toInt(), pageName.currentTextColor)
+                    assertEquals("非必要顶栏时钟应按声明式布局隐藏", android.view.View.GONE, clock.visibility)
+                    val bg = act.window.decorView.background
+                    assertTrue(
+                        "窗口背景应直装主题包显式底色",
+                        bg is android.graphics.drawable.ColorDrawable && bg.color == 0xFF0D1726.toInt()
+                    )
+                }
+            }
+        } finally {
+            AppThemeStore.uninstallAndPersist(filesDir, themeId)
+            AppThemeStore.get(filesDir).safeRecoverToBuiltinDefault()
+            themeDir.deleteRecursively()
+        }
+    }
+
     private fun snapToJson(s: AppearancePerfStats.Snapshot): JSONObject = JSONObject().apply {
         put("applyCalls", s.applyCalls)
         put("skippedDefaultCalls", s.skippedDefaultCalls)
