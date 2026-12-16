@@ -353,7 +353,7 @@ object RoundBottomBar {
          * 中线只有 93dp）。按顶边放得下的按钮，字会被表盘圆角切掉。
          */
         private fun contentBudgetPx(): Int {
-            if (!isRound() || bar.width <= 0) return 0
+            if (bar.width <= 0) return 0
             return (bar.width - bar.paddingLeft - bar.paddingRight).coerceAtLeast(0)
         }
 
@@ -443,7 +443,6 @@ object RoundBottomBar {
          * 整个过程不改任何可见性。
          */
         fun refresh() {
-            if (!isRound()) return
             val children = ArrayList<View>(bar.childCount)
             for (i in 0 until bar.childCount) {
                 val child = bar.getChildAt(i)
@@ -511,9 +510,10 @@ object RoundBottomBar {
                 bar: ViewGroup,
                 priorityIds: IntArray,
                 maxPrimary: Int = 3,
-                moreText: CharSequence = "⋯"
+                moreText: CharSequence = "⋯",
+                includeSquare: Boolean = false
             ): Overflow? {
-                if (!isRound()) return null
+                if (!includeSquare && !isRound()) return null
                 inset(activity, bar)
                 return Overflow(activity, bar, priorityIds, maxPrimary, moreText)
             }
