@@ -24,10 +24,12 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.WeiseMarket
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import java.io.File
 
 class UpdateActivity : BaseActivity() {
@@ -140,6 +142,23 @@ class UpdateActivity : BaseActivity() {
         descScroll = findViewById(R.id.desc_scroll)
         weseeBtn = findViewById(R.id.wesee_btn)
         saveBtn = findViewById(R.id.save_btn)
+        if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+            // 更新页底部是通栏 MaterialButton：2 倍字号下长文案会顶出圆弦，
+            // 紧屏按与其他页相同的 1.25 倍封顶并按按钮宽度自动缩字。
+            listOf(cancelBtn, downloadBtn, saveBtn, cancelDownloadBtn, retryBtn).forEach { button ->
+                (button as? TextView)?.let {
+                    WatchChrome.capText(it)
+                    WatchChrome.fitSingleLine(it)
+                }
+            }
+            // 圆弦在屏幕下缘收得最快：底部操作条再抬 8dp，让「取消 / 下载」两枚
+            // 半宽按钮的文字下角也落在圆内，同时给进度区的取消/重试留出同样的余量。
+            listOf(buttonContainer, progressContainer).forEach { container ->
+                val params = container.layoutParams as android.view.ViewGroup.MarginLayoutParams
+                params.bottomMargin = (24f * resources.displayMetrics.density).toInt()
+                container.layoutParams = params
+            }
+        }
 
         cancelBtn.setOnClickListener { finish() }
         // 26.12.13：「只保存」下完一版后这个按钮变成「立即安装」——包已经验过签，直接装，不必重下几十兆

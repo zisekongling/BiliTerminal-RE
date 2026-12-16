@@ -18,6 +18,24 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 番剧下载页整季报「数据解析错误 No value for long_title」（用户截图反馈，L0 已验）**：
+  - **根因**：`api/BangumiApi.java` 的 `analyzeEpisode` 对 `badge` / `long_title` 用 `getString` 强制取值；部分剧集缺这两个展示字段时抛 `JSONException`，`parseSeasonDetail` 整季解析中止，`BangumiCacheActivity.loadSeason` 捕获后该季显示「加载失败，点此重试」。展示层（`BangumiCacheAdapter.episodeName` / `badgeKind`）本来已允许这两项为空。
+  - **改法**：`badge` / `long_title` 改用 `optString(..., "")`，缺失时留空，不再让整季或同季其他集一起失败；其余字段的严格解析未动。
+  - **回归**：`BangumiApiTest` 新增 `parseSeasonDetail_缺longTitle与badge_仍能解析整季`（3 集：缺 `long_title`、正常、缺 `badge`）；修前红、修后绿，`BangumiApiTest` 25 例全过；`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.api.BangumiApiTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL（两个 flavor 的 Debug 均编过）。
+  - **未验证**：真实接口返回缺字段时，手表上番剧下载页展开该季、选集与入队的端到端表现（L0 只证明解析函数不再抛错）。
+
+- **26.12.16 Gitee 发行版更新元数据写反导致“检查不到更新”（已定位并修复，L0 已验）**：26.12.15.1 的 Gitee 发行版说明末尾写成 `versionCode=26.12.15.1 versionName=26121501`，客户端 `toIntOrNull()` 丢掉非法 `versionCode` 后回落到旧版 7 位算法（4 段 tag 只取前三段 → `2612150`），比当前安装包的 `26121501` 小，`hasUpdate` 判 false。已在 Gitee 发行版编辑页把元数据改为 `versionCode=26121501 versionName=26.12.15.1 forceUpdate=false`，并核对 `release.release.description` 尾部已生效（tag 注释消息里的旧注释不改，客户端读的是发行版正文，不是 tag message）。
+  - **客户端加固**：`util/UpdateRelease.kt` 的 `deriveVersionCode` 补齐三通道新编码 `YYMMDD × 100 + 渠道码 × 10 + 序号`（stable 无后缀 / `.N`，beta `-beta.N`，exp `-exp.N`；26.11.08 之前保留旧口径 `YYMMDD × 10`），并拒绝非法日期、越界序号和混用后缀；`parseMeta` 改为 tag 可解析时版本号与版本名一律以 tag 为准，元数据只保留 `forceUpdate` 并给无法解析的 tag 兜底。
+  - **单测**：`UpdateReleaseTest` 新增写反元数据、空 versionName、合法但错误的 code、tag 不可解析兜底、新方案 stable / beta / exp 与非法 tag 用例；L0 已验：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.util.UpdateReleaseTest" --console=plain --no-parallel --max-workers=1` 25 例全过，`./gradlew.bat :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL，两份文档 markdownlint 0 issues。
+
+- **26.12.16 UI 测试不通过项修复（L0、L1 已验，待真机观感确认）**：审查并复跑紧屏 / 圆屏 UI 测试，原先不通过集中在收藏夹、下载、缓存、多选底栏、离线操作页、蓝牙伪装页、更新页和播放器设置页；`TextClock` 在 0.5 字号「04:44」等分钟字形下还会被裁掉右侧 1px。已修：
+  - 圆屏顶栏与底栏：`TopbarActions` 把分享按钮右缘从 46dp 收到 56dp 落入圆内；`RoundBottomBar` 区分真实字形行框与定高单行按钮，紧屏收缩只执行一次、子项关闭基线对齐，并在圆屏改变 padding 后补一次布局；`WatchChrome` 收紧底栏按钮左右内边距和竖向内边距、统一对顶栏按钮与空态文字限字。
+  - 页面布局与文案：`activity_simple_refresh` 把多选 / 管理条固定到列表下方完成可用性布局，`activity_bangumi_cache` 的开始按钮改为均分宽度；收藏夹、下载和文件夹列表接入收紧后的底栏，蓝牙伪装页、更新页、播放器设置页给圆屏标题 / 按钮 / 底部操作区留出圆弦内空间，并限制极端字号自动撑出屏幕。
+  - `TextClock`：按实测给右内边距补 1px 兜住超出取整行宽的粗体墨迹；分钟未变化时不重复 `setText`，防止布局回调反复触发 tick。
+  - 验证：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` 通过，单测 456 个测试类、4841 个用例 0 失败 0 错误 0 跳过；标准版 Debug AndroidTest 包在 466×466 圆屏 320dpi（233dp）模拟器跑完标准 UI 套件 21 个用例全部通过（实验版专用 `ShortVideoBarsTest#shortVideoExperimentalBars` 不在标准包覆盖内）；`TextClock` 另在 04:44、04:45、08:08、11:11、12:38 五个分钟读数下复测通过。未验证：真机不同圆屏 / 方屏和系统大字号下的观感与触控。
+
+- **26.12.15 设置搜索项丢失 + 表冠灵敏度填 0 失效（用户报，L0 已验，待人工看图）**：26.12.14 从私有仓迁出后，公开 `SettingsIndex` 丢了迁移分支原本的接线——表冠各组只索引出组标题，翻译分组只剩入口、弹幕与听歌的可选附加行也不进搜索；同时表冠灵敏度保存 0（约定为关闭响应）后被回落成默认 1.0，表冠又重新接管。现已把翻译叶子项按 `translateSettingsSearchLabels` 逐条建成带同名高亮的搜索项，把 `danmakuExtraSettingsRows` 的 `SettingSection.name` 并入播放器搜索项；表冠各行按既有 `inputSettingsSearchLabels` 返回名收录，灵敏度 0 保留为关闭、只对 NaN/无穷回落默认。公开 L0：两 flavor Debug APK 生成成功，两 flavor 单测各 5051 例全过（新增公开 `SettingsIndexCoverageTest` 2 例）；私有侧明细见私有仓 README。**未验证（L2，交人工）**：真机上搜表冠 / 翻译 / 弹幕条目后点入能否滚动并高亮对应行，以及灵敏度填 0 后对应页面表冠是否确实不响应。
+
 - **26.12.15 圆屏底栏只剩「…」/ 虚高（用户报，L0 已验，待人工看图）**：收藏夹内容页底栏的两个入口先被挤没、只剩「多选」省略成的「…」；修完横向后用户再反馈文字上下仍空出一大截（红框标出「底栏太高」）。
   - **根因**：`RoundBottomBar` 把已扣除界面边距的 `window_height`/`window_width` 当表盘，再用 `getLocationInWindow` 的 y 算距底距离。实际得到的是 `栏高/2 + 系统底 inset − 用户上边距`：圆屏「界面边距 → 上」一调大，底栏就被当成贴着表底，弦宽骤降，左右内缩吃掉整条栏（378 宽时弦宽从约 253px 可掉到个位数）。另有一套独立偏差：非正方圆屏（OPPO Watch 4 Pro 378×496）被按直径 378 的圆算，两端各越出圆弧约 14px。
   - **改法**：`RoundGeometry` 新增 `ellipseChordWidthPx(width, height, distance)`，按半轴 a=宽/2、b=高/2 算弦宽，宽高相等时退回圆；`BaseActivity` 暴露 `getRealMetrics` 的物理 `screen_width/screen_height`；`RoundBottomBar.inset()` 改为 `getLocationOnScreen` + 物理屏算距底距离，`Overflow.contentBudgetPx()` 共用同一个 `chordAtBarMiddlePx()` 并按 `min(弦宽, 栏宽) − 2×侧内边距` 给预算。方屏仍由 `isRound()` 直接跳过，不动任何依赖 `window_*` 的既有页面。
@@ -486,6 +504,13 @@
   - **单测**：新增 `app/src/test/java/com/RobinNotBad/BiliClient/util/shortvideo/ShortVideoSourcePolicyTest.kt` 4 例（默认推荐页视频 / `story` 才回退 / 7 种脏值走默认 / 显示名与存档值一一对应且默认值在候选项里）。
   - **L0**：`./gradlew.bat :app:assembleStandardDebug :app:testStandardDebugUnitTest` **BUILD SUCCESSFUL in 2m 15s**（首轮编译在 `SettingGroupActivity` 报错：`@JvmField` 的 `storedValues` / `displayNameRes` 被当函数调用，改成字段访问后过）；最后一处改动（续批失败也上报）落盘后又增量复跑一次，**BUILD SUCCESSFUL in 32s**，单测全绿。
   - **未验证（L2，交人工）**：`docs/review/l2-pending.md` §EK（EK1–EK6：默认就是推荐页视频、切回短视频流、屏蔽生效、播完不卡住、只看 TA 进出、设置索引搜得到）。
+- **26.12.11 直播间播放器：去掉进度条、换成「刷新」键（控制台反馈，L0 已验，L2 待人工）**：
+  - **来路**：控制台反馈原话「还有直播间的那个进度条删掉吧」「换个刷新键」——理由是从后台切回直播间时，直播从切出那一帧继续播、不是最新帧，需要一颗键手动校准。
+  - **改法**：`PlayerActivity.showcon()` 里直播时不再放 `seekbar_progress`，改为露出新增的 `btn_live_refresh`（`activity_player.xml` 的 `bottom_control` 顶部，占进度条原位置，`?attr/playerActionBackground` 圆角、24dp 高、`minWidth 76dp`）；`hidecon()` 一并收起。点击走新增的 `refreshLiveStream()`：1.5 秒冷却（`player/LiveRefreshPolicy.shouldAcceptTap`，`SystemClock.elapsedRealtime()` 计时）→ `++liveReconnectGeneration` 代际守卫 → 后台 `LiveApi.getRoomPlayInfo(aid, 10000)` + `LiveStreamSelector.orderedForFailover` 换新候选表（同时把 `liveUrlRefreshedInCycle` 复位，让自动容错还能再刷一次地址）→ `retryAfterPlayerError(0L)` 从最新流位置重建。没有房间号或接口失败时提示「没拿到新地址，已重连当前线路」并原地重连兜底；空串地址由 `LiveRefreshPolicy.usableCandidates` 滤掉（避免 IJK 吃一个 -10000）。
+  - **文案**：`strings.xml` 新增 `player_live_refresh`（刷新）、`msg_player_live_refreshing_manual`（正在刷新直播流）、`msg_player_live_refresh_failed`（没拿到新地址，已重连当前线路）。
+  - **不做**：没动自动容错的 `switchLiveCandidate()` 轮候选逻辑，也没碰点播路径——普通视频的进度条、拖动、倍速与改前一致。
+  - **L0**：双 flavor `:app:assembleDebug` 成功 + `:app:testStandardDebugUnitTest` 全绿（新增 `LiveRefreshPolicyTest` 4 例）。
+  - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §FF 的 7 项（进度条消失、刷新键观感、刷新是否真校准到最新帧、连点冷却、断网兜底、点播回归、锁定态与自动隐藏）。
 - **26.12.11 去掉「没有社区标注的广告点」时的跳过广告提示（用户要求，L0 已验）**：
   - **改法**：`PlayerActivity` 删掉那句空表提示的判定方法、它的调用点与该提示的去重字段，`strings.xml` 删掉对应文案——开了跳过广告、而这条视频的社区标注是空表时不再弹那句提示（提交 `a082362e`）。跳过逻辑本身与点「不准」的反悔提示不变。L0：双 flavor `assembleDebug` + 各 4810 例单测全绿。
 - **26.12.11 圆屏顶栏 / 底栏适配 A 方案：顶栏标题两行限宽 + 底栏弦内避让（用户报，L0 已验 + 模拟器几何已验）**：

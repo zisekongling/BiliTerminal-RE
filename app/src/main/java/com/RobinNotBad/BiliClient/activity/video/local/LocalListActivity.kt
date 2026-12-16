@@ -2264,7 +2264,7 @@ open class LocalListActivity : InstanceActivity() {
         btnDeviceVideo.setOnClickListener {
             startActivity(Intent(this, DeviceVideoListActivity::class.java))
         }
-        // 圆屏下这条通栏要收进圆内、按钮要收敛（方屏返回 null，什么都不做）。优先级按状态排：
+        // 圆屏下这条通栏要收进圆内、按钮要收敛，方屏也按实际宽度折叠。优先级按状态排：
         // 多选态只有「全选 / 操作 / 退出」三颗可见，它们排最前就正好全留（「退出」再靠前一位——
         // 万一真放不下，进 ⋯ 的应该是「全选」而不是它）；平态是「多选 / 排序 / 拖动 / 搜索 /
         // 听全部 / 本机」，前两颗是主操作，其余按常用度排进 ⋯。
@@ -2282,7 +2282,9 @@ open class LocalListActivity : InstanceActivity() {
                 R.id.btnSearchClear,
                 R.id.btnListenAll,
                 R.id.btnDeviceVideo
-            )
+            ),
+            maxPrimary = if (RoundBottomBar.isRound()) 3 else Int.MAX_VALUE,
+            includeSquare = true
         )
     }
 
@@ -2299,7 +2301,7 @@ open class LocalListActivity : InstanceActivity() {
     private fun updateSelectionBar() {
         applySelectionBarVisibility()
         // 圆屏下条上排不下 6~7 颗按钮（180dp 表盘只有约 134dp 宽）：按优先级留几颗、其余压进 ⋯。
-        // 方屏时 selectionBarOverflow 为 null，这行是空操作，行为与改动前完全一致
+        // 方屏和圆屏都要在按钮显隐变化后重新计算宽度
         selectionBarOverflow?.refresh()
     }
 

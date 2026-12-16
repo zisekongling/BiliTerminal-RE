@@ -545,9 +545,10 @@ public class BangumiApi {
         episode.aid = jsonObject.getLong("aid");
         episode.cid = jsonObject.getLong("cid");
         episode.cover = jsonObject.getString("cover");
-        episode.badge = jsonObject.getString("badge");
+        // 附加分区的部分剧集可能缺 badge / long_title（展示字段），缺了按空处理，不能让整季解析失败
+        episode.badge = jsonObject.optString("badge", "");
         episode.title = jsonObject.getString("title");
-        episode.title_long = jsonObject.getString("long_title");
+        episode.title_long = jsonObject.optString("long_title", "");
 
         return episode;
     }

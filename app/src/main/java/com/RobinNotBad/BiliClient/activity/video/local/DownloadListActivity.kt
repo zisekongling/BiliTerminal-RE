@@ -500,6 +500,8 @@ class DownloadListActivity : RefreshListActivity() {
         manageToggle?.setOnClickListener { exitSelectionMode() }
         manageSelectAll?.setOnClickListener { toggleSelectAll() }
         manageDelete?.setOnClickListener { confirmDeleteSelected() }
+        // manageBar 在列表下方，圆屏下同样要把整条按钮收进底部弦宽内。
+        findViewById<View>(R.id.manageBar)?.let { RoundBottomBar.inset(this, it) }
         // 底栏的「多选」入口：点一下直接进多选、不预勾任何条目
         // （长按条目进多选仍会勾中那一条，保持不变）
         findViewById<TextView>(R.id.multiEntrySelect).setOnClickListener { enterSelectionMode(-1) }

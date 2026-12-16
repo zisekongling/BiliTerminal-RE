@@ -7,22 +7,11 @@ import org.junit.Test
 class PlayerKeepScreenOnPolicyTest {
 
     @Test
-    fun keepsScreenOnOnlyWhenForegroundPlayingOrBufferingVideo() {
+    fun keepsForegroundVideoAwakeIncludingLoadingAndPause() {
         assertTrue(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = true,
-                isPlaying = true,
-                isBuffering = false,
-                isAudioOnly = false,
-                isLocalAudioFile = false,
-                finishWatching = false
-            )
-        )
-        assertTrue(
-            PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
-                inForeground = true,
-                isPlaying = false,
-                isBuffering = true,
+                playerError = false,
                 isAudioOnly = false,
                 isLocalAudioFile = false,
                 finishWatching = false
@@ -31,12 +20,11 @@ class PlayerKeepScreenOnPolicyTest {
     }
 
     @Test
-    fun allowsScreenOffWhenPausedFinishedAudioOnlyOrBackground() {
+    fun allowsScreenOffWhenErrorFinishedAudioOnlyOrBackground() {
         assertFalse(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = true,
-                isPlaying = false,
-                isBuffering = false,
+                playerError = true,
                 isAudioOnly = false,
                 isLocalAudioFile = false,
                 finishWatching = false
@@ -45,8 +33,7 @@ class PlayerKeepScreenOnPolicyTest {
         assertFalse(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = false,
-                isPlaying = true,
-                isBuffering = false,
+                playerError = false,
                 isAudioOnly = false,
                 isLocalAudioFile = false,
                 finishWatching = false
@@ -55,8 +42,7 @@ class PlayerKeepScreenOnPolicyTest {
         assertFalse(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = true,
-                isPlaying = true,
-                isBuffering = false,
+                playerError = false,
                 isAudioOnly = true,
                 isLocalAudioFile = false,
                 finishWatching = false
@@ -65,8 +51,7 @@ class PlayerKeepScreenOnPolicyTest {
         assertFalse(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = true,
-                isPlaying = true,
-                isBuffering = false,
+                playerError = false,
                 isAudioOnly = false,
                 isLocalAudioFile = true,
                 finishWatching = false
@@ -75,8 +60,7 @@ class PlayerKeepScreenOnPolicyTest {
         assertFalse(
             PlayerKeepScreenOnPolicy.shouldKeepScreenOn(
                 inForeground = true,
-                isPlaying = true,
-                isBuffering = false,
+                playerError = false,
                 isAudioOnly = false,
                 isLocalAudioFile = false,
                 finishWatching = true

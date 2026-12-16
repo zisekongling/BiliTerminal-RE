@@ -9,6 +9,8 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /**
  * 伪装成「蓝牙已断开」的系统提示（issue #22 的第二种样式，双击顶栏触发）。
@@ -46,7 +48,31 @@ class BluetoothDisguiseActivity : AppCompatActivity() {
         setContentView(R.layout.activity_disguise_bluetooth)
 
         body = findViewById(R.id.disguise_bt_body)
-        applyDisguiseRoundPadding(findViewById(R.id.disguise_bt_root))
+        val root = findViewById<android.view.View>(R.id.disguise_bt_root)
+        applyDisguiseRoundPadding(root)
+        // 低密度手表上固定 sp 显得过小，按实际可用宽度放大。
+        // 圆屏适配时内接正方形已经把可用宽度收窄，此时也按同一目标封顶：
+        // 只放大不封顶会让 2 倍字号把卡片撑出视口，底部「重试 / 取消」被 ScrollView 裁掉。
+        val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        root.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val width = view.width - view.paddingLeft - view.paddingRight
+            val unit = (width / 220f).coerceAtMost(resources.displayMetrics.density * 1.6f)
+            fun fit(id: Int, size: Int) {
+                val label = findViewById<TextView>(id)
+                val target = size * unit
+                if (round) {
+                    if (label.textSize != target) {
+                        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target)
+                    }
+                } else if (target > label.textSize) {
+                    label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target)
+                }
+            }
+            fit(R.id.disguise_bt_title, 17)
+            fit(R.id.disguise_bt_body, 14)
+            fit(R.id.disguise_bt_retry, 14)
+            fit(R.id.disguise_bt_cancel, 14)
+        }
 
         findViewById<TextView>(R.id.disguise_bt_retry).setOnClickListener {
             // 假的：只换一行字，1.5 秒后回到原样

@@ -72,7 +72,8 @@ private/
 | 听歌页的可选歌词源 | `player/audio/AudioLyricProvider.kt` 的 `load()` 第 5 步兜底、`activity/player/AudioPlayerActivity.kt` 的来源角标与两个「手动选词」入口、`player/PlayerSettingsGroups.kt` 的听歌分组末行、`activity/settings/SettingsIndex.kt` 的搜索项 | 门面全按「没有这个来源」退化：`audioLyricsFallbackEnabled()` 为 `false`、`audioLyricsFetchAuto(...)` 返回空表（第 5 步等于不存在）、`audioLyricsManualEntryLabel(...)` 返回 `null` → 两个按钮 `visibility = GONE`、`audioLyricSettingsSections(...)` / `audioLyricSettingSearchLabels(...)` 返回空表 → 设置页不多那一行、搜索也搜不到；`openAudioLyricSearch(...)` 返回 `false`。歌词的缓存 / 绑定落盘仍在公开侧，来源标识改成中性枚举 `OPTIONAL_AUTO` / `OPTIONAL_BOUND`，旧标识由私有侧 `lyricSourceFromStorage(...)` 认回 |
 | 小黑屋详情页的评论页 | `activity/user/BlackroomDetailActivity.kt` 的 `render()`：`OptionalFeatures.blackroomCommentFragment(this)?.let { fragments.add(it) }`；公示 id 与评论数经宿主接口 `OptionalFeatures.BlackroomCommentHost`（`blackroomCommentOid()` / `blackroomCommentCount()`）交给私有页面 | 返回 `null` → 详情页只有处罚详情一页，与引入私有功能前完全一致 |
 | 表冠灵敏度 / 预设 | `ui/widget/RotaryEncoderSupport.kt` 的各入口在换算位移前取 `OptionalFeatures.inputScrollScale()` / `inputSensitivity(kind, fallback)` / `inputWheelMaxSteps(reading)` / `inputZoomStep(kind)` / `inputScrollFactor(view, raw)`；设置页「表冠适配」整段来自 `OptionalFeatures.inputSettingsSections(context)`，全局搜索项来自 `inputSettingsSearchLabels(context)` | 门面回落中性值（基准倍率 1、灵敏度用公开侧默认、单次封顶 1 格、缩放手感按公开侧常量），设置页不出现这一组、搜索也搜不到。**通用旋转输入控件与手势策略仍完整保留在公开侧**，只是它们不再自带可调参数 |
-| 翻译页入口 | 菜单里那一项（`OPTIONAL_ITEMS`）与设置页的「翻译」分组都由门面给显示名与内容：`translateEntryLabel(context)` / `translateEntryDesc(context)` / `translateGroupTitle(context)` / `translateGroupSections(...)` / `translateSettingSearchLabels(...)`；全屏翻译页与评论翻译的实现、文案、端点全在私有侧，公共侧只经 `translateAvailable` / `replyTranslateEnabled()` / `translateReply(...)` / `translateNoneText(...)` / `translateFailedText(...)` | 门面全按「没有翻译」退化：菜单不出现这一项、设置页没有这一组、全局搜索搜不到；`replyTranslateEnabled()` 为 `false` → 评论动作区不出现翻译按钮 |
+| 播放器设置「弹幕」附加行 | `player/PlayerSettingsGroups.kt` 的弹幕组末尾接 `OptionalFeatures.danmakuExtraSettingsRows(context)`；`activity/settings/SettingsIndex.kt` 把各行 `SettingSection.name` 一并收录为播放器搜索项 | 返回空表 → 设置页没有这两行、搜索也搜不到 |
+| 翻译页入口 | 菜单里那一项（`OPTIONAL_ITEMS`）与设置页的「翻译」分组都由门面给显示名与内容：`translateEntryLabel(context)` / `translateEntryDesc(context)` / `translateGroupTitle(context)` / `translateGroupSections(...)` / `translateSettingsSearchLabels(...)`（`SettingsIndex` 把每条名字收录为带同一高亮名的叶子搜索项）；全屏翻译页与评论翻译的实现、文案、端点全在私有侧，公共侧只经 `translateAvailable` / `replyTranslateEnabled()` / `translateReply(...)` / `translateNoneText(...)` / `translateFailedText(...)` | 门面全按「没有翻译」退化：菜单不出现这一项、设置页没有这一组、全局搜索搜不到；`replyTranslateEnabled()` 为 `false` → 评论动作区不出现翻译按钮 |
 | 新增粉丝数 | `activity/message/MessageActivity.kt` 的粉丝数卡片只负责展示数字，计数与「一读即重置」的口径经 `fansNewCountAvailable()` / `fansNewCountCached()` / `fansNewCountRefresh(boolean)` / `fansNewCountBadge(int)` / `fansNewCountMarkSeen(list)` / `fansNewBadgeLabel(context, badge)` | `fansNewCountAvailable()` 为 `false` → 卡片只显示总粉丝数，不出现「新增」角标、也没有刷新动作；访问用户列表后回写基线的那一步同样由门面决定 |
 
 私有侧菜单**可以挂多个入口**（26.11.27 起）。公共侧门面按下面的顺序逐个探测，全部缺失时等于「没有私有功能」：
@@ -126,6 +127,13 @@ python build_tui.py --sync-private --private-force   # 不问了，直接按私�
 
 TUI 里对应的是 `P 同步私有功能源码` 这一项（行式菜单里是 `[p]`），菜单和构建横幅都会显示
 `私有功能：已就位 / 未获取`——没同步时构建出来的就是公开版，不会报错。
+
+> **打包前核对私有仓库**（26.12.16 补）：`private/` 被 gitignore，每个 worktree 各有一份，互不通气；
+> 在别的 worktree 同步过，不代表当前目录也是新的。`assembleDebug` / `assembleRelease` 只检查
+> `private/src/main/java` 存不存在，不比较私有提交，旧的半成品也能静默编进去。构建带私有功能的包前先跑
+> `git -C private log -1 --format='%h %ci %s'` 与 `git -C private status -sb`，确认停在私有
+> `origin/main` 且工作区干净；落后时用 `--sync-private --private-force` 同步（会覆盖 `private/` 里
+> 未提交的内容，有改动先备份）。只显示「私有功能：已就位」不等于私有源码是最新的。
 
 配置键与 CI 完全同名，读的顺序是**环境变量优先、其次 `local.properties`**：
 

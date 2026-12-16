@@ -2,6 +2,13 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.media.MediaScannerConnection
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import com.RobinNotBad.BiliClient.util.FileUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.util.Log
 import com.RobinNotBad.BiliClient.R
@@ -16,8 +23,40 @@ import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 
 class SettingPrefActivity : RefreshListActivity() {
 
+    private var refreshingGallery = false
+
     /** 设置项全表。`list_choose` 的选择结果要靠它按 position 反查回写（见 [onActivityResult]）。 */
     private var sections: List<SettingSection> = emptyList()
+
+    private fun refreshGallery() {
+        if (refreshingGallery) return
+        refreshingGallery = true
+        lifecycleScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    FileUtil.invalidateNoMediaCache()
+                    val root = FileUtil.getVideoDownloadPath()
+                    val hidden = SharedPreferencesUtil.getBoolean(SettingsKeys.SAVE_BAN_GALLERY, true)
+                    check(root.isDirectory && root.canRead() && root.resolve(".nomedia").exists() == hidden)
+                    val paths = root.walkTopDown().onFail { _, error -> throw error }
+                        .filter { it.isFile && it.name.equals("video.mp4", true) }
+                        .map { it.absolutePath }.toList()
+                    // 目录标记变化后，通知系统重新检查已有视频，不移动文件。
+                    MediaScannerConnection.scanFile(applicationContext,
+                        (listOf(root.absolutePath) + paths).toTypedArray(), null, null)
+                    paths.size
+                }
+                Toast.makeText(this@SettingPrefActivity, "已请求系统刷新 $count 个视频，相册更新可能有延迟", Toast.LENGTH_LONG).show()
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@SettingPrefActivity, "刷新失败，请检查下载目录和存储权限", Toast.LENGTH_LONG).show()
+            } finally {
+                refreshingGallery = false
+            }
+        }
+    }
+
     private var settingsAdapter: SettingsAdapter? = null
 
     /** 长按顶部标题栏三模式的显示名与取值，顺序一一对应。显示名只是「键」，真正的文案在 strings.xml。 */
@@ -118,6 +157,9 @@ class SettingPrefActivity : RefreshListActivity() {
                     )
                 })))
             add(SettingSection("switch", "禁止视频在相册中显示", SettingsKeys.SAVE_BAN_GALLERY, getString(R.string.desc_ban_gallery), "true"))
+            add(SettingSection("nav", "刷新已下载视频的相册显示", "",
+                "按上方开关重新扫描当前下载目录，实际显示取决于系统相册", "",
+                SettingsAdapter.NavExtra(R.drawable.icon_setting_download, { refreshGallery() })))
             add(SettingSection("switch", "请求JPG格式图片", SettingsKeys.IMAGE_REQUEST_JPG,
                 getString(R.string.desc_img_request_jpg), "false"))
             // 默认值必须与消费方 ImageAutoLoadScrollListener 一致（那边是 getBoolean(..., true)）：

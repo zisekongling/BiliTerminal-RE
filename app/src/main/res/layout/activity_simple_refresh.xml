@@ -237,7 +237,57 @@
 
         </LinearLayout>
 
-        <!-- 多选条：同样默认隐藏，只有收藏夹内容页在能写（自己的收藏夹 + 有 media_id）时才点亮。
+        <!-- 分组管理条：同样默认隐藏，只有关注列表的「分组模式」（自己的关注 + 设置开关打开）才点亮。
+             一个「+ 新建分组」按钮；改名/删除走分组标题的长按菜单。 -->
+        <LinearLayout
+            android:id="@+id/groupBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="@dimen/activity_padding_horizontal"
+            android:paddingVertical="2dp"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/groupCreate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:text="@string/text_activitysimplerefresh_01"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
+        </LinearLayout>
+
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipeRefreshLayout"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+        <TextView
+            android:id="@+id/loadMoreTip"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingVertical="4dp"
+            android:textSize="11sp"
+            android:visibility="gone"
+            tools:text="正在加载…" />
+
+        <!-- 底栏多选条：放在列表下面，避免占用列表可视高度；默认隐藏，只有能写的收藏夹内容页、下载页和文件夹列表页才点亮。
              「多选」进出多选模式，「删除(n)」把选中的条目一次从收藏夹里移除。
              行高与字号走 action_bar_* 这组专用 dimen（默认 34dp / 11sp，宽度 ≥200dp 时
              48dp / 13sp）——这三格以前硬写 touch_min（48dp）+ 13sp，小屏手表上一进多选态
@@ -304,59 +354,9 @@
 
         </LinearLayout>
 
-        <!-- 分组管理条：同样默认隐藏，只有关注列表的「分组模式」（自己的关注 + 设置开关打开）才点亮。
-             一个「+ 新建分组」按钮；改名/删除走分组标题的长按菜单。 -->
-        <LinearLayout
-            android:id="@+id/groupBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingHorizontal="@dimen/activity_padding_horizontal"
-            android:paddingVertical="2dp"
-            android:orientation="horizontal"
-            android:visibility="gone"
-            tools:visibility="visible">
-
-            <TextView
-                android:id="@+id/groupCreate"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:minHeight="@dimen/action_bar_min_height"
-                android:paddingVertical="@dimen/action_bar_padding_v"
-                android:background="?attr/selectableItemBackground"
-                android:text="@string/text_activitysimplerefresh_01"
-                android:textSize="@dimen/action_bar_text"
-                android:textColor="?android:attr/textColorSecondary" />
-
-        </LinearLayout>
-
-        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-            android:id="@+id/swipeRefreshLayout"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
-                android:id="@+id/recyclerView"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
-
-        <TextView
-            android:id="@+id/loadMoreTip"
-            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:paddingVertical="4dp"
-            android:textSize="11sp"
-            android:visibility="gone"
-            tools:text="正在加载…" />
-
         <!-- 底栏「多选」入口：默认 gone——这份布局被设置页 / 历史 / 下载 / 关注等大量列表页共用，
              只有历史记录 / 收藏夹内容 / 下载列表三页在代码里点亮。点一下直接进该页已有的多选
-             模式且不预勾任何条目；进多选后由上面的 manageBar 照旧接管。三页都按「列表为空 / 已在
+             模式且不预勾任何条目；进多选后由下方的 manageBar 照旧接管。三页都按「列表为空 / 已在
              多选态」隐藏它（下载页在圆屏下载浮层亮着时也隐藏），别留点了没反应的死按钮。
              只有一个按钮占满一行（weight=1），窄屏上也不会把底栏撑成两倍高。 -->
         <LinearLayout

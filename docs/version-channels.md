@@ -102,6 +102,11 @@ versionCode = YYMMDD × 100 + 渠道码 × 10 + 当日序号
 2. **列表路径**（beta / exp）：`/releases?per_page=30`，按 tag 后缀过滤后取 `versionCode` 最大的一条。
    **不能依赖返回顺序**：Gitee 实测是升序、GitHub 是降序，两者相反。
 
+解析单条 Release 时（`UpdateRelease.parseMeta`）：**tag 可解析时 `versionCode` 与 `versionName` 一律由 tag 推导**
+（公式见 §2），元数据只用来读 `forceUpdate`；只有 tag 完全无法解析时才退回元数据里的 `versionCode` / `versionName`。
+这样即使发行版说明里的元数据缺失、写反或残留了旧值，也不会让客户端把新版本静默判成「没有更新」。
+新方案之前的旧 tag（`YY.MM.DD` / `YY.MM.DD.N`）仍按旧口径 `YYMMDD × 10` 兜底。
+
 「强制更新」不需要额外隔离逻辑：强制标记跟在**被选中的那条 release** 上，而选版已经按渠道过滤，测试版的强制
 更新天然落不到稳定用户头上。
 

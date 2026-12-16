@@ -76,7 +76,7 @@ object WatchChrome {
      * 不需要在每个页面手写测量或按文案长度猜字号。Android 8.0 以下没有平台自动字号，
      * 继续沿用封顶结果。
      */
-    private fun fitSingleLine(view: TextView) {
+    fun fitSingleLine(view: TextView) {
         if (!isTight(view)) return
         val target = cappedTextSizePx(view)
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
@@ -118,6 +118,10 @@ object WatchChrome {
         }
         collect(root)
         for (bar in bars) {
+            // 收口后子项高度被逐个定死；横向 LinearLayout 默认按基线对齐会把较矮的按钮
+            // 向下推、底部伸出父栏被 clipToPadding 裁掉（2 倍字号「退出」实测被切 2px）。
+            // 栏本身已按居中排版，关掉基线对齐让定高的子项稳定落在栏内。
+            (bar as? android.widget.LinearLayout)?.isBaselineAligned = false
             for (i in 0 until bar.childCount) {
                 val child = bar.getChildAt(i) as? TextView ?: continue
                 // TextView.minHeight 与 View.minimumHeight 是两个独立字段：
@@ -128,9 +132,16 @@ object WatchChrome {
                 // 再把字体内边距和上下 padding 收紧，给列表留出一张完整卡片的高度。
                 child.includeFontPadding = false
                 child.setLineSpacing(0f, 1f)
-                val padV = (2f * child.resources.displayMetrics.density).toInt()
-                if (child.paddingTop != padV || child.paddingBottom != padV) {
-                    child.setPadding(child.paddingLeft, padV, child.paddingRight, padV)
+                val density = child.resources.displayMetrics.density
+                val padV = (2f * density).toInt()
+                // 等宽按钮的自然宽度含左右内边距：6dp 时 233dp 屏、2 倍字号下六颗按钮
+                // 的总自然宽度会超过整条，LinearLayout 只能把最后一颗压成 0 宽。
+                // 紧屏统一收到 3dp，把宽度留给文字，非圆适配模式也能完整显示全部入口。
+                val padH = (3f * density).toInt()
+                if (child.paddingTop != padV || child.paddingBottom != padV ||
+                    child.paddingLeft != padH || child.paddingRight != padH
+                ) {
+                    child.setPadding(padH, padV, padH, padV)
                 }
                 fitSingleLine(child)
                 trimCompactHeight(child)
@@ -174,8 +185,12 @@ object WatchChrome {
         activity.findViewById<TextView>(R.id.timeText)?.let { capText(it) }
         activity.findViewById<TextView>(R.id.btn_share)?.let { capText(it) }
         // 全屏 / 刷新按钮与分享是同一类顶栏文字控件；存在则一并限制。
-        activity.findViewById<TextView>(R.id.btnFull)?.let { capText(it) }
-        activity.findViewById<TextView>(R.id.refresh_btn)?.let { capText(it) }
+        (activity.findViewById<View>(R.id.btnFull) as? TextView)?.let { capText(it) }
+        (activity.findViewById<View>(R.id.refresh_btn) as? TextView)?.let { capText(it) }
+        // 本机视频等页面的空态说明与口径提示都是整段多行文字；2 倍字号下会被
+        // 上下固定栏夹得放不下而截掉末尾，同样按紧屏上限收字。
+        (activity.findViewById<View>(R.id.empty) as? TextView)?.let { capText(it) }
+        (activity.findViewById<View>(R.id.limited_hint) as? TextView)?.let { capText(it) }
         compactSegmentedBars(activity)
     }
 }

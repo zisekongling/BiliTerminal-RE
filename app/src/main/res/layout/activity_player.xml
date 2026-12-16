@@ -301,6 +301,33 @@
                 tools:targetApi="lollipop" />
 
             <!--
+                直播间「刷新」键（控制台反馈）：直播没有进度概念，进度条整条让位给这颗小胶囊。
+                就摆在 videoprogress 原来的位置（bottom_control 顶部），控制栏浮现时随按钮行一起出现，
+                收起时一起藏（见 PlayerActivity.showcon / hidecon）。
+                点一下重新请求播放地址并重建播放器，把画面校准到最新帧——直播从后台切回时会从切出
+                那一帧继续播，光靠回前台的自动重连不保证落在最新位置。
+                圆角背景走 ?attr/playerActionBackground（带按压态），minSdk 19 下没有 paddingHorizontal，故写 paddingStart/End。
+            -->
+            <TextView
+                android:id="@+id/btn_live_refresh"
+                android:layout_width="wrap_content"
+                android:layout_height="24dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="2dp"
+                android:background="?attr/playerActionBackground"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:minWidth="76dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="@string/player_live_refresh"
+                android:textColor="?attr/playerOnSurface"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:ignore="SmallSp" />
+
+            <!--
                 底部组展开条：组按钮点开后，组内按钮排在这里（在按钮行上方）。
                 放在 bottom_control 里而不是 bottom_buttons 里，是因为 bottom_buttons 用
                 wrap_content 的 RelativeLayout 承载按钮行，一旦里面有贴底的子项它就会撑满父容器。

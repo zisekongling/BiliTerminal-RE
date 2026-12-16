@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -60,6 +61,7 @@ class SettingPlayerUiActivity : BaseActivity() {
             cardTitle = findViewById(R.id.cardTitle)
             cardList = findViewById(R.id.cardList)
             cardScrim = findViewById(R.id.cardScrim)
+            adaptRoundTopbar()
             cardScrim.setOnClickListener { hideCard() }
             findViewById<View>(R.id.cardClose).setOnClickListener { hideCard() }
             cardTitle.setOnClickListener {
@@ -75,6 +77,35 @@ class SettingPlayerUiActivity : BaseActivity() {
 
             reloadLayout()
         }
+    }
+
+    /**
+     * 圆屏下右上角已被圆弦收掉，「完整设置」不能再贴着 alignParentEnd 放。
+     * 把它挪到标题下方居中：既保留与标题不重叠，也保证整段文字落在圆内、点击中心可达。
+     * 仅在圆屏适配开启时改布局，方屏与其他页面的顶栏保持不变。
+     */
+    private fun adaptRoundTopbar() {
+        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+        val density = resources.displayMetrics.density
+        val title = findViewById<TextView>(R.id.pageName)
+        val full = findViewById<TextView>(R.id.btnFull)
+        val titleParams = title.layoutParams as RelativeLayout.LayoutParams
+        titleParams.removeRule(RelativeLayout.CENTER_VERTICAL)
+        titleParams.removeRule(RelativeLayout.START_OF)
+        titleParams.removeRule(RelativeLayout.LEFT_OF)
+        titleParams.marginEnd = (8f * density).toInt()
+        title.layoutParams = titleParams
+
+        val fullParams = full.layoutParams as RelativeLayout.LayoutParams
+        fullParams.removeRule(RelativeLayout.ALIGN_PARENT_END)
+        fullParams.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+        fullParams.removeRule(RelativeLayout.CENTER_VERTICAL)
+        fullParams.addRule(RelativeLayout.BELOW, R.id.pageName)
+        fullParams.addRule(RelativeLayout.CENTER_HORIZONTAL)
+        fullParams.marginEnd = 0
+        fullParams.rightMargin = 0
+        fullParams.topMargin = (2f * density).toInt()
+        full.layoutParams = fullParams
     }
 
     /**
