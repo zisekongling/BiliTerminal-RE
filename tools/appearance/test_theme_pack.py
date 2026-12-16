@@ -4,6 +4,7 @@ import json
 import unittest
 import zipfile
 
+import build_examples
 import theme_pack
 
 
@@ -101,6 +102,14 @@ class ThemePackSecurityTest(unittest.TestCase):
         bad_theme = dict(VALID_THEME, meta={"cookie": "SESSDATA=secret", "bg": "/storage/emulated/0/DCIM/me.jpg"})
         errors, _ = theme_pack.validate_manifest_and_theme(VALID_MANIFEST, bad_theme)
         self.assertTrue(any("敏感字段" in e for e in errors))
+
+    def test_all_seven_example_rebthemes_pack_and_validate(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = build_examples.build_all_examples(tmp)
+            self.assertEqual(len(summary), 7)
+            self.assertTrue(all(item["ok"] for item in summary))
+            self.assertEqual(len({item["id"] for item in summary}), 7)
 
 
 if __name__ == "__main__":
