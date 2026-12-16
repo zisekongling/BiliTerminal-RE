@@ -159,7 +159,9 @@ object TopbarActions {
             params.addRule(RelativeLayout.BELOW, target)
             params.addRule(RelativeLayout.ALIGN_PARENT_END)
             params.topMargin = ToolsUtil.dp2px(3f)
-            params.marginEnd = ToolsUtil.dp2px(46f)
+            // 46dp 时分享的右缘仍在圆弦外（233dp 屏上可见区右缘只有约 187dp），
+            // 收到 56dp 让文字笔画整段落在圆内；标题的可用宽度仍足够放常规页名。
+            params.marginEnd = ToolsUtil.dp2px(56f)
         } else {
             params.addRule(RelativeLayout.START_OF, target)
             params.addRule(RelativeLayout.LEFT_OF, target)

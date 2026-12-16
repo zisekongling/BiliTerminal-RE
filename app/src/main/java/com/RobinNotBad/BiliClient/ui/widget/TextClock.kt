@@ -31,6 +31,7 @@ class TextClock : TextView {
     }
 
     private var stopped = false
+    private var ticking = false
 
     /**
      * 是否由外部托管文字（顶栏灵动岛用）。
@@ -44,6 +45,9 @@ class TextClock : TextView {
 
     fun init() {
         typeface = Typeface.DEFAULT_BOLD
+        // 数字字形的墨迹右沿可能比行宽多出 1px（如 0.5 字号下的「04:44」），
+        // wrap_content 只按行宽取整会让最右一列被 View 边界裁掉；补 1px 右内边距兜住。
+        setPadding(paddingLeft, paddingTop, paddingRight + 1, paddingBottom)
     }
 
     private val ticker = object : Runnable {
@@ -51,8 +55,12 @@ class TextClock : TextView {
             removeCallbacks(this)
             if (stopped) return
 
+            ticking = true
             val now = System.currentTimeMillis()
-            text = TimeUtil.formatTime(now)
+            val nextText = TimeUtil.formatTime(now)
+            // 文本没变时不要 setText：TextView 会 requestLayout，而本控件在布局期间的
+            // onVisibilityAggregated 会再次 startTick，形成每帧重排的死循环。
+            if (text?.toString() != nextText) text = nextText
 
             val next = 60000 - now % 60000
             postDelayed(this, next)
@@ -61,12 +69,15 @@ class TextClock : TextView {
 
     fun startTick() {
         if (externallyManaged) return
+        // onVisibilityAggregated(true) 在每次布局都会回调；已经在走就不要再触发一次 setText。
+        if (!stopped && ticking) return
         stopped = false
         ticker.run()
     }
 
     fun stopTick() {
         stopped = true
+        ticking = false
         removeCallbacks(ticker)
     }
 

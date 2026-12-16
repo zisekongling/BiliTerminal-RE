@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter
 import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter.FolderRow
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.CacheIndexStore
 import com.RobinNotBad.BiliClient.util.CacheMigrator
@@ -121,6 +122,8 @@ class LocalFolderListActivity : RefreshListActivity() {
         manageToggle = findViewById(R.id.manageToggle)
         manageSelectAll = findViewById(R.id.manageSelectAll)
         manageOperate = findViewById(R.id.manageDelete)
+        // 多选条已挪到列表下方：圆屏底部弦宽很窄，不收紧两侧内边距会把「退出」等文字裁掉。
+        RoundBottomBar.inset(this, manageBar)
 
         dragSelect = DragSelectTouch(recyclerView) { adapter }.also { it.attach() }
 
