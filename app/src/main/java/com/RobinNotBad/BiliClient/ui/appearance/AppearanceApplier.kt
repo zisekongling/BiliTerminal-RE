@@ -54,6 +54,8 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
+        val trace = AppearancePerfStats.enabled
+        val t0 = if (trace) System.nanoTime() else 0L
         val typeface = FontStyle.typeface(activity)
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
@@ -61,15 +63,20 @@ object AppearanceApplier {
         val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
         // 行距同理：默认「标准」= 不动（字号/字族之外没有任何属性可以承载行高，只能运行时设）
         val spacing = if (TextLineSpacing.needsRuntimeOverride()) TextLineSpacing.multiplier() else null
-        if (typeface == null && radius == null && stroke == null && spacing == null) return
+        val skipped = typeface == null && radius == null && stroke == null && spacing == null
+        if (trace) AppearancePerfStats.recordApplyStart(System.nanoTime() - t0, skipped)
+        if (skipped) return
         // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
         if (spacing != null) Logu.d("appearance", "行距档位=compact，倍数=$spacing")
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
+        val t1 = if (trace) System.nanoTime() else 0L
         apply(root, typeface, radius, stroke, spacing)
+        if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t1)
     }
 
     private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
+        if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
         // 字体与行距都落在 TextView 上，但触发条件不同：字体可能没装、行距可能仍是默认档，
         // 所以「任一非空」才进，别写成只看 typeface != null（那会让行距档整条失效）
         if (view is TextView && (typeface != null || spacing != null)) {
@@ -101,9 +108,18 @@ object AppearanceApplier {
     private fun hookGroup(group: ViewGroup, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
         if (hookedGroups.containsKey(group)) return
         hookedGroups[group] = true
+        if (AppearancePerfStats.enabled) AppearancePerfStats.recordGroupHooked()
         group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View, child: View) {
+                val trace = AppearancePerfStats.enabled
+                val t0 = if (trace) {
+                    AppearancePerfStats.recordDynamicChildCallback()
+                    System.nanoTime()
+                } else {
+                    0L
+                }
                 apply(child, typeface, radius, stroke, spacing)
+                if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t0)
             }
 
             override fun onChildViewRemoved(parent: View, child: View) = Unit
@@ -123,11 +139,20 @@ object AppearanceApplier {
      */
     private fun applyRadius(view: View, radius: Float) {
         when (view) {
-            is MaterialCardView -> if (view.radius != radius) view.radius = radius
-            is CardView -> if (view.radius != radius) view.radius = radius
+            is MaterialCardView -> if (view.radius != radius) {
+                view.radius = radius
+                if (AppearancePerfStats.enabled) AppearancePerfStats.recordRadiusApplied()
+            }
+            is CardView -> if (view.radius != radius) {
+                view.radius = radius
+                if (AppearancePerfStats.enabled) AppearancePerfStats.recordRadiusApplied()
+            }
             is MaterialButton -> {
                 val px = radius.toInt()
-                if (view.cornerRadius != px) view.cornerRadius = px
+                if (view.cornerRadius != px) {
+                    view.cornerRadius = px
+                    if (AppearancePerfStats.enabled) AppearancePerfStats.recordRadiusApplied()
+                }
             }
         }
     }
@@ -146,7 +171,10 @@ object AppearanceApplier {
     private fun applyStroke(view: View, strokePx: Float) {
         if (view !is MaterialCardView) return
         val px = strokePx.roundToInt()
-        if (view.strokeWidth != px) view.strokeWidth = px
+        if (view.strokeWidth != px) {
+            view.strokeWidth = px
+            if (AppearancePerfStats.enabled) AppearancePerfStats.recordStrokeApplied()
+        }
     }
 
     /**
@@ -159,15 +187,21 @@ object AppearanceApplier {
      * 两者都可能为 null（只开了其中一项），各管各的。
      */
     private fun applyToTextView(textView: TextView, typeface: Typeface?, spacing: Float?) {
+        var applied = false
         if (typeface != null) {
             val current = textView.typeface
             val style = current?.style?.and(0x3) ?: Typeface.NORMAL
             val target = styled(typeface, style)
-            if (current !== target) textView.typeface = target
+            if (current !== target) {
+                textView.typeface = target
+                applied = true
+            }
         }
         if (spacing != null && textView.lineSpacingMultiplier != spacing) {
             textView.setLineSpacing(0f, spacing)
+            applied = true
         }
+        if (applied && AppearancePerfStats.enabled) AppearancePerfStats.recordTextApplied()
     }
 
     private fun styled(base: Typeface, style: Int): Typeface {

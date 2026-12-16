@@ -148,6 +148,105 @@ def references(sources):
     return hits
 
 
+def analyze_findings(sources, styles, layouts):
+    """静态提取 T01-T04 基线线索与布局硬编码字面量候选分类（不替代设备实测）。"""
+    # T01：能量主题 PageTitle 字号声明 vs TextAppearance.ReBili.PageTitle 继承链
+    page_title_styles = styles.get("TextAppearance.ReBili.PageTitle", [])
+    energy_overlay = styles.get("ThemeOverlay.ReBili.UiStyle.Energy", [])
+    t01_layouts = [
+        dict(file=file, id=v["id"], style=v["style"], textSize=v["attrs"].get("textSize"))
+        for file, views in layouts.items()
+        for v in views
+        if v["role"] == "@style/TextAppearance.ReBili.PageTitle"
+    ]
+    t01 = dict(
+        id="T01",
+        energyDeclaredPageTitle=energy_overlay[0]["items"].get("reBiliTextSizePageTitle") if energy_overlay else None,
+        textAppearanceEntries=page_title_styles,
+        referencingCount=len(t01_layouts),
+        withoutExplicitTextSize=sum(1 for x in t01_layouts if not x["textSize"]),
+    )
+
+    # T02：能量/经典覆盖层 vs 玻璃覆盖层的同名属性冲突
+    energy_items = energy_overlay[0]["items"] if energy_overlay else {}
+    glass_overlays = {
+        name: entries[0]["items"]
+        for name, entries in styles.items()
+        if (name.startswith("GlassOverlay.") or name.startswith("GlassPresetOverlay.")) and entries
+    }
+    conflicts = []
+    for overlay_name, items in sorted(glass_overlays.items()):
+        overridden = sorted(set(energy_items) & set(items))
+        if overridden:
+            conflicts.append(dict(
+                glassOverlay=overlay_name,
+                overriddenAttrs={
+                    attr: dict(energy=energy_items[attr], glass=items[attr])
+                    for attr in overridden
+                },
+            ))
+    t02 = dict(id="T02", energyOverlayAttrs=sorted(energy_items), conflictCount=len(conflicts), conflicts=conflicts)
+
+    # T03：AppearanceManager.Appearance 快照字段 vs set* 写入函数缺口
+    am_src = sources.get("ui/appearance/AppearanceManager.kt", "")
+    snap_match = re.search(r"data class Appearance\((.*?)\)", am_src, re.S)
+    snap_fields = re.findall(r"val\s+(\w+)\s*:", snap_match[1]) if snap_match else []
+    setter_names = sorted(set(re.findall(r"fun\s+(set\w+)\s*\(", am_src)))
+    setter_to_field = {
+        "setTheme": "themeKey", "setColorMode": "colorMode", "setUiStyle": "uiStyle",
+        "setMenuStyle": "menuStyle", "setCornerRadius": "cornerRadius", "setFontPath": "fontPath",
+        "setBackgroundList": "backgroundPath", "setBackgroundFit": "backgroundFit",
+        "setBackgroundScrim": "backgroundScrim", "setAmbientGlow": "ambientGlow",
+        "setAmbientGlowSource": "ambientGlowSource", "setGlassComponents": "glassComponents",
+        "setGlassPreset": "glassPreset", "setCardStroke": "cardStroke",
+        "setTextLineSpacing": "textLineSpacing", "setVideoCardStyle": "videoCardStyle",
+    }
+    missing_in_snapshot = [
+        dict(setter=s, expectedField=setter_to_field[s])
+        for s in setter_names
+        if s in setter_to_field and setter_to_field[s] not in snap_fields
+    ]
+    t03 = dict(
+        id="T03",
+        snapshotFields=snap_fields,
+        setters=setter_names,
+        missingInSnapshot=missing_in_snapshot,
+    )
+
+    # T04：运行时遍历/监听器/开关替换挂点与统计探针状态
+    applier_src = sources.get("ui/appearance/AppearanceApplier.kt", "")
+    switch_src = sources.get("ui/appearance/ClassicSwitchFactory.kt", "")
+    t04 = dict(
+        id="T04",
+        hasPerfStatsHook=("AppearancePerfStats" in applier_src and "AppearancePerfStats" in switch_src),
+        hierarchyListenerInApplier=("setOnHierarchyChangeListener" in applier_src),
+        switchReplacementInFactory=("removeViewAt" in switch_src and "addView" in switch_src),
+    )
+
+    # 布局硬编码字面量分类候选（区分播放器/叠层/状态色/字号/普通布局颜色）
+    literal_buckets = dict(player_or_overlay=[], text_size=[], color_candidate=[])
+    for file, views in sorted(layouts.items()):
+        is_media = any(k in file for k in ("player", "danmaku", "video_info", "image_viewer", "disguise"))
+        for v in views:
+            for attr in v["literals"]:
+                val = v["attrs"].get(attr, "")
+                entry = dict(file=file, id=v["id"], tag=v["tag"], attr=attr, value=val)
+                if val.endswith("sp"):
+                    literal_buckets["text_size"].append(entry)
+                elif is_media:
+                    literal_buckets["player_or_overlay"].append(entry)
+                else:
+                    literal_buckets["color_candidate"].append(entry)
+    return dict(
+        t01=t01,
+        t02=t02,
+        t03=t03,
+        t04=t04,
+        literalSummary={k: len(v) for k, v in literal_buckets.items()},
+        literals=literal_buckets,
+    )
+
+
 def main():
     sources = {p.relative_to(JAVA).as_posix(): p.read_text(encoding="utf-8")
                for p in sorted(JAVA.rglob("*")) if p.suffix in {".kt", ".java"}}
@@ -155,6 +254,7 @@ def main():
     styles, layouts = resources()
     plan = matrix(sources)
     hits = references(sources)
+    findings = analyze_findings(sources, styles, layouts)
     for item in settings.values():
         effect = item["effect"]
         item["branches"] = hits.get(f"AppearanceTree.Effect.{effect}", [])
@@ -167,10 +267,16 @@ def main():
     summary = dict(layouts=len(layouts), styles=len(styles), nodes=len(settings), unmapped=missing,
                    configurations=len(plan), titleWithoutSize=sum(
                        v["role"] == "@style/TextAppearance.ReBili.PageTitle" and "textSize" not in v["attrs"]
-                       for views in layouts.values() for v in views))
+                       for views in layouts.values() for v in views),
+                   energyGlassConflicts=findings["t02"]["conflictCount"],
+                   snapshotMissingFields=[x["expectedField"] for x in findings["t03"]["missingInSnapshot"]],
+                   hasT04PerfProbe=findings["t04"]["hasPerfStatsHook"],
+                   literalCounts=findings["literalSummary"])
     OUT.mkdir(parents=True, exist_ok=True)
     hashes = {}
-    for name, data in dict(settings=settings, styles=styles, layouts=layouts, references=hits, matrix=plan).items():
+    payloads = dict(settings=settings, styles=styles, layouts=layouts, references=hits,
+                    matrix=plan, findings=findings)
+    for name, data in payloads.items():
         raw = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True).encode()
         (OUT / f"{name}.json").write_bytes(raw)
         hashes[name] = hashlib.sha256(raw).hexdigest()

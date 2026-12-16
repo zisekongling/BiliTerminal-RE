@@ -41,6 +41,25 @@ class InventoryTest(unittest.TestCase):
         self.assertTrue(any(v["role"] == "@style/TextAppearance.ReBili.PageTitle"
                             for views in layouts.values() for v in views))
 
+    def test_analyze_findings_t01_to_t04(self):
+        sources = {
+            sub: (inventory.JAVA / sub).read_text(encoding="utf-8")
+            for sub in (
+                "ui/appearance/AppearanceManager.kt",
+                "ui/appearance/AppearanceApplier.kt",
+                "ui/appearance/ClassicSwitchFactory.kt",
+            )
+        }
+        styles, layouts = inventory.resources()
+        findings = inventory.analyze_findings(sources, styles, layouts)
+        self.assertEqual(findings["t01"]["energyDeclaredPageTitle"], "@dimen/text_subtitle")
+        self.assertGreaterEqual(findings["t01"]["withoutExplicitTextSize"], 50)
+        self.assertGreaterEqual(findings["t02"]["conflictCount"], 7)
+        missing_fields = {x["expectedField"] for x in findings["t03"]["missingInSnapshot"]}
+        self.assertTrue({"cardStroke", "textLineSpacing", "videoCardStyle"}.issubset(missing_fields))
+        self.assertTrue(findings["t04"]["hasPerfStatsHook"])
+        self.assertIn("color_candidate", findings["literalSummary"])
+
     def test_incomplete_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "samples.tar"

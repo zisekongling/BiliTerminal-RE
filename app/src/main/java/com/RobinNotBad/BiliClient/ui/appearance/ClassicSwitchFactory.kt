@@ -43,9 +43,19 @@ object ClassicSwitchFactory {
      */
     fun applyTo(root: View?) {
         if (root == null || !UiStyle.isClassic()) return
+        val trace = AppearancePerfStats.enabled
+        val t0 = if (trace) System.nanoTime() else 0L
         val targets = ArrayList<MaterialSwitch>()
         collect(root, targets)
+        val t1 = if (trace) System.nanoTime() else 0L
         targets.forEach { replace(it) }
+        if (trace) {
+            AppearancePerfStats.recordSwitchPass(
+                collectNs = t1 - t0,
+                replaceNs = System.nanoTime() - t1,
+                replacedCount = targets.size
+            )
+        }
     }
 
     private fun collect(view: View, out: MutableList<MaterialSwitch>) {
