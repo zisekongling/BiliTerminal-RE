@@ -26,11 +26,11 @@ class AuditEngineTest(unittest.TestCase):
         png = tmp_dir / "sample.png"
         png.write_bytes(VALID_PNG_HEADER)
         return {
-            "L1.T01.downloads.pageTitle.energy.dark": dict(
-                actual=26.0, declaredPx=26.0, unit="px", source="TextView.getTextSize",
+            "L1.T01.downloads.pageTitle.m3.dark": dict(
+                actual=28.0, declaredPx=28.0, unit="px", source="TextView.getTextSize",
                 requireScreenshot=True, evidence=[str(png)], steps=["打开下载页"],
             ),
-            "L1.T02.settings.card.energy.glass": dict(
+            "L1.T02.settings.card.m3.glass": dict(
                 actual=-123456, nonGlassColor=-654321, unit="argb", source="MaterialCardView",
                 statusOverride="pass", requireScreenshot=True, evidence=[str(png)], steps=["开关玻璃"],
             ),
@@ -57,10 +57,10 @@ class AuditEngineTest(unittest.TestCase):
             ),
         }
 
-    def test_plan_is_deterministic_168_core_and_full_pairwise(self):
+    def test_plan_is_deterministic_112_core_and_full_pairwise(self):
         plan1 = audit_engine.build_plan(self.sources, self.styles, self.layouts)
         plan2 = audit_engine.build_plan(self.sources, self.styles, self.layouts)
-        self.assertEqual(plan1["coreCount"], 168)
+        self.assertEqual(plan1["coreCount"], 112)
         self.assertEqual([c["checkId"] for c in plan1["checks"]], [c["checkId"] for c in plan2["checks"]])
         self.assertEqual(len(plan1["checks"]), len({c["checkId"] for c in plan1["checks"]}))
         self.assertEqual(plan1["pairwise"]["uncoveredPairs"], [])
@@ -89,24 +89,24 @@ class AuditEngineTest(unittest.TestCase):
         self.assertEqual(res["coverage"]["verdict"], "FAILED")
 
     def test_fixture_1b_missing_theme_glass_overlay_fails(self):
-        # 故意删除一个玻璃覆盖层，验证核心 168 矩阵能准确抓出缺失
+        # 故意删除一个玻璃覆盖层，验证核心 112 矩阵能准确抓出缺失
         bad_styles = copy.deepcopy(self.styles)
         bad_styles.pop("GlassOverlay.Zhihu")
         plan = audit_engine.build_plan(self.sources, bad_styles, self.layouts)
         res = audit_engine.evaluate_audit(plan, self.sources, bad_styles, self.layouts)
         failed = [r for r in res["results"] if r["category"] == "core_matrix" and r["status"] == "fail"]
-        # 1 个配色 × 3 风格 × 2 明暗 × 3 开启玻璃档 = 18 组必失败
-        self.assertEqual(len(failed), 18)
+        # 1 个配色 × 2 风格 × 2 明暗 × 3 开启玻璃档 = 12 组必失败
+        self.assertEqual(len(failed), 12)
         self.assertEqual(res["coverage"]["verdict"], "FAILED")
 
     def test_fixture_2_text_size_override_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
             obs = self._make_valid_device_obs(Path(tmp))
-            obs["L1.T01.downloads.pageTitle.energy.dark"]["actual"] = 28.0
-            obs["L1.T01.downloads.pageTitle.energy.dark"]["declaredPx"] = 26.0
+            obs["L1.T01.downloads.pageTitle.m3.dark"]["actual"] = 30.0
+            obs["L1.T01.downloads.pageTitle.m3.dark"]["declaredPx"] = 28.0
             plan = audit_engine.build_plan(self.sources, self.styles, self.layouts)
             res = audit_engine.evaluate_audit(plan, self.sources, self.styles, self.layouts, device_observations=obs)
-            row = next(r for r in res["results"] if r["checkId"] == "L1.T01.downloads.pageTitle.energy.dark")
+            row = next(r for r in res["results"] if r["checkId"] == "L1.T01.downloads.pageTitle.m3.dark")
             self.assertEqual(row["status"], "fail")
             self.assertEqual(row["ruleRef"], "R-TYPO-001")
             self.assertIn("字号被覆盖", row["reason"])
@@ -160,10 +160,10 @@ class AuditEngineTest(unittest.TestCase):
             self.assertEqual(res["coverage"]["verdict"], "INCOMPLETE")
 
     def test_counterexample_allowed_style_differences_not_flagged(self):
-        st1, msg1 = audit_engine.evaluate_style_difference("card", "strokeDp", "m3", 0, "energy", 1)
+        st1, msg1 = audit_engine.evaluate_style_difference("card", "strokeDp", "m3", 0, "classic", 1)
         st2, msg2 = audit_engine.evaluate_style_difference("switch", "widgetClass", "m3", "MaterialSwitch", "classic", "SwitchMaterial")
-        st3, msg3 = audit_engine.evaluate_style_difference("button", "cornerRadiusDp", "m3", 6, "energy", 999)
-        st_bad, msg_bad = audit_engine.evaluate_style_difference("card", "elevationDp", "m3", 0, "energy", 8)
+        st3, msg3 = audit_engine.evaluate_style_difference("menu", "rowStyle", "m3", "icon", "classic", "text")
+        st_bad, msg_bad = audit_engine.evaluate_style_difference("card", "elevationDp", "m3", 0, "classic", 8)
         self.assertEqual(st1, "pass", msg1)
         self.assertEqual(st2, "pass", msg2)
         self.assertEqual(st3, "pass", msg3)
@@ -191,20 +191,20 @@ class AuditEngineTest(unittest.TestCase):
             # 确保零外链资源
             self.assertNotIn("https://", html)
             self.assertNotIn("http://", html)
-            self.assertEqual(manifest["coverage"]["byLayer"]["static"]["passed"], 169)
+            self.assertEqual(manifest["coverage"]["byLayer"]["static"]["passed"], 113)
 
     def test_import_showcase_sample_extracts_t01_and_t04_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:
             sample = Path(tmp) / "showcase.json"
             sample.write_text(json.dumps({
                 "api": 34, "model": "WearAVD",
-                "config": {"scheme": "theme_classic_terminal", "uiStyle": "energy", "glassEnabled": False},
-                "measured": {"titleDeclaredPx": 26.0, "titleActualPx": 28.0},
+                "config": {"scheme": "theme_classic_terminal", "uiStyle": "m3", "glassEnabled": False},
+                "measured": {"titleDeclaredPx": 28.0, "titleActualPx": 28.0},
                 "perfT04": {"resolveTotalNs": 1200, "traverseTotalNs": 8800, "totalRuntimeNs": 10000, "visitedViews": 42},
             }), encoding="utf-8")
             obs, metrics = audit_engine.import_showcase_sample(sample)
-            self.assertIn("L1.T01.downloads.pageTitle.energy.dark", obs)
-            self.assertEqual(obs["L1.T01.downloads.pageTitle.energy.dark"]["actual"], 28.0)
+            self.assertIn("L1.T01.downloads.pageTitle.m3.dark", obs)
+            self.assertEqual(obs["L1.T01.downloads.pageTitle.m3.dark"]["actual"], 28.0)
             self.assertEqual(len(metrics), 1)
             self.assertEqual(metrics[0]["visitedViews"], 42)
 

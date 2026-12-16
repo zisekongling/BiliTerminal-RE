@@ -7,13 +7,12 @@ import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 
 /**
- * 内置主题目录：将现有 7 套配色（直接复用 [ColorScheme] 色表，零色值漂移）与 3 套基础风格
+ * 内置主题目录：将现有 7 套配色（直接复用 [ColorScheme] 色表，零色值漂移）与 2 套基础风格（Material 3 / 经典）
  * 表达为标准 [ThemeDefinition]，使内置主题与第三方 `.rebtheme` 共用同一套校验与解析链路。
  */
 object BuiltinThemeCatalog {
 
     const val STYLE_M3_ID = "builtin.material3"
-    const val STYLE_ENERGY_ID = "builtin.energy"
     const val STYLE_CLASSIC_ID = "builtin.classic"
 
     val SCHEME_KEY_TO_THEME_ID: Map<String, String> = linkedMapOf(
@@ -27,7 +26,6 @@ object BuiltinThemeCatalog {
     )
 
     fun styleThemeId(uiStyleKey: String): String = when (UiStyle.normalize(uiStyleKey)) {
-        UiStyle.ENERGY -> STYLE_ENERGY_ID
         UiStyle.CLASSIC -> STYLE_CLASSIC_ID
         else -> STYLE_M3_ID
     }
@@ -35,11 +33,11 @@ object BuiltinThemeCatalog {
     fun schemeThemeId(schemeKey: String): String =
         SCHEME_KEY_TO_THEME_ID[schemeKey] ?: SCHEME_KEY_TO_THEME_ID.getValue(ColorScheme.THEME_DEFAULT)
 
-    /** 构造全部内置主题（3 套风格基座 + 7 套配色定义）。 */
+    /** 构造全部内置主题（2 套风格基座 + 7 套配色定义）。 */
     fun buildAll(): List<ThemeDefinition> {
-        val list = ArrayList<ThemeDefinition>(10)
+        val list = ArrayList<ThemeDefinition>(9)
 
-        // 1. 三套基础风格
+        // 1. 两套基础风格
         list.add(
             ThemeDefinition(
                 manifest = ThemeManifest(
@@ -103,33 +101,6 @@ object BuiltinThemeCatalog {
                     )
                 ),
                 legacyUiStyleKey = UiStyle.M3
-            )
-        )
-
-        val energyTokens = DesignTokens(
-            typography = TypographyTokens(
-                pageTitleSp = TokenValue.Explicit(13f),
-                cardTitleSp = TokenValue.Explicit(12f)
-            ),
-            shapes = ShapeTokens(
-                buttonRadiusDp = TokenValue.Explicit(999f),
-                cardStrokeDp = TokenValue.Explicit(1f)
-            )
-        )
-        list.add(
-            ThemeDefinition(
-                manifest = ThemeManifest(
-                    id = STYLE_ENERGY_ID,
-                    name = "能量",
-                    author = "ReBiliClient",
-                    version = "1.0.0",
-                    extendsThemeId = STYLE_M3_ID,
-                    supportedScopes = setOf("global"),
-                    source = ThemeSource.BUILTIN
-                ),
-                darkTokens = energyTokens,
-                lightTokens = energyTokens,
-                legacyUiStyleKey = UiStyle.ENERGY
             )
         )
 

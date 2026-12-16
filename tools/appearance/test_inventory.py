@@ -37,7 +37,8 @@ class InventoryTest(unittest.TestCase):
 
     def test_style_candidates(self):
         styles, layouts = inventory.resources()
-        self.assertIn("materialCardViewStyle", styles["ThemeOverlay.ReBili.UiStyle.Energy"][0]["items"])
+        self.assertNotIn("ThemeOverlay.ReBili.UiStyle.Energy", styles)
+        self.assertIn("ThemeOverlay.ReBili.UiStyle.Classic", styles)
         self.assertTrue(any(v["role"] == "@style/TextAppearance.ReBili.PageTitle"
                             for views in layouts.values() for v in views))
 
@@ -52,9 +53,10 @@ class InventoryTest(unittest.TestCase):
         }
         styles, layouts = inventory.resources()
         findings = inventory.analyze_findings(sources, styles, layouts)
-        self.assertEqual(findings["t01"]["energyDeclaredPageTitle"], "@dimen/text_subtitle")
+        self.assertTrue(findings["t01"]["energyRetired"])
+        self.assertIsNone(findings["t01"]["energyDeclaredPageTitle"])
         self.assertGreaterEqual(findings["t01"]["withoutExplicitTextSize"], 50)
-        self.assertGreaterEqual(findings["t02"]["conflictCount"], 7)
+        self.assertEqual(findings["t02"]["conflictCount"], 0)
         missing_fields = {x["expectedField"] for x in findings["t03"]["missingInSnapshot"]}
         self.assertTrue({"cardStroke", "textLineSpacing", "videoCardStyle"}.issubset(missing_fields))
         self.assertTrue(findings["t04"]["hasPerfStatsHook"])

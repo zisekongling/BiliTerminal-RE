@@ -44,11 +44,10 @@ public class AppearanceBaselineTest {
         File dir = new File(inst.getTargetContext().getFilesDir(), "appearance-" + System.currentTimeMillis());
         assertTrue(dir.mkdir());
         try {
-            for (String id : new String[]{"default", "classic", "energy", "glass", "override", "light", "restore"}) {
-                boolean energy = id.equals("energy") || id.equals("glass") || id.equals("override");
+            for (String id : new String[]{"default", "classic", "glass", "override", "light", "restore"}) {
                 boolean custom = id.equals("override");
                 assertTrue(prefs.edit()
-                        .putString(KEYS[0], energy ? "energy" : id.equals("classic") ? "classic" : "m3")
+                        .putString(KEYS[0], id.equals("classic") ? "classic" : "m3")
                         .putBoolean(KEYS[1], id.equals("glass") || custom)
                         .putString(KEYS[2], id.equals("light") ? "light" : "dark")
                         .putString(KEYS[3], custom ? "bold" : "theme")

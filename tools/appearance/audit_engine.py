@@ -19,11 +19,9 @@ VALID_STATUSES = ("pass", "fail", "review", "blocked", "not_run", "not_applicabl
 
 # 合法风格差异白名单：防止跨风格审计把预期设计差异误报为失败（§3.5）
 ALLOWED_STYLE_DIFFERENCES = {
-    ("card", "strokeDp", "m3", "energy"): "能量风格默认卡片 1dp 描边，M3 默认 0dp",
     ("card", "strokeDp", "m3", "classic"): "经典风格默认卡片 1dp 描边，M3 默认 0dp",
     ("switch", "widgetClass", "m3", "classic"): "经典风格按设计替换为 SwitchMaterial，M3 为 MaterialSwitch",
-    ("switch", "widgetClass", "energy", "classic"): "经典风格按设计替换为 SwitchMaterial，能量为 MaterialSwitch",
-    ("button", "cornerRadiusDp", "m3", "energy"): "能量风格按钮为 999dp 胶囊，M3 为 @dimen/card_round",
+    ("menu", "rowStyle", "m3", "classic"): "经典风格菜单跟随为纯文字，M3 为图标行",
     ("window", "backgroundColor", "dark", "light"): "亮暗模式底色按设计不同",
 }
 
@@ -87,7 +85,7 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
         exemption="T03 已知历史缺口，P2 统一模型收口前标为 review",
     ))
 
-    # 2. L0 核心组合矩阵动态注册检查（当前 7×3×2×4=168，新增配色自动 +24）
+    # 2. L0 核心组合矩阵动态注册检查（当前 7×2×2×4=112，新增配色自动 +16）
     for idx, combo in enumerate(core_matrix):
         cid = (
             f"L0.core.{idx:03d}.{combo['ColorScheme']}.{combo['UiStyle']}"
@@ -108,10 +106,10 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
             exemption=None,
         ))
 
-    # 3. L1 必测设备检查项（§1.1 T01-T04 与 §3.2 高风险交互）
+    # 3. L1 必测设备检查项（§1.1 与 §3.2 高风险交互；能量主题已于 26.12.16 下线，T01/T02 改为 M3/经典基线校验）
     device_checks = [
         dict(
-            checkId="L1.T01.downloads.pageTitle.energy.dark",
+            checkId="L1.T01.downloads.pageTitle.m3.dark",
             ruleRef="R-TYPO-001",
             layer="device",
             category="real_page",
@@ -119,13 +117,13 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
             widgetId="pageName",
             property="textSizePx",
             state="default",
-            config=dict(uiStyle="energy", colorMode="dark", glassPreset="off"),
+            config=dict(uiStyle="m3", colorMode="dark", glassPreset="off"),
             expected="declaredPx",
             tolerance=0.5,
             exemption=None,
         ),
         dict(
-            checkId="L1.T02.settings.card.energy.glass",
+            checkId="L1.T02.settings.card.m3.glass",
             ruleRef="R-OVERLAY-001",
             layer="device",
             category="component_state",
@@ -133,10 +131,10 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
             widgetId="firstSwitchCard",
             property="cardBackgroundColor",
             state="default",
-            config=dict(uiStyle="energy", colorMode="dark", glassPreset="balanced"),
+            config=dict(uiStyle="m3", colorMode="dark", glassPreset="balanced"),
             expected="changed_from_non_glass",
             tolerance=None,
-            exemption="H02 风格取舍待人工确认，未确认前可标 review",
+            exemption=None,
         ),
         dict(
             checkId="L1.T03.settings.stroke.restore",
@@ -212,36 +210,8 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
     for item in device_checks:
         add_check(item)
 
-    # 4. L2 人工主观取舍项（§1.1 & 交接单 H01-H03）
+    # 4. L2 人工主观取舍项（H01/H02 随能量主题下线已关闭，仅保留 H03 实体手表性能基线）
     manual_checks = [
-        dict(
-            checkId="L2.H01.energy.title.hierarchy",
-            ruleRef="R-MANUAL-H01",
-            layer="manual",
-            category="real_page",
-            scene="downloads_and_settings",
-            widgetId="pageName",
-            property="visualHierarchy",
-            state="energy_vs_m3",
-            config=dict(compare="m3_vs_energy"),
-            expected="human_decision",
-            tolerance=None,
-            exemption=None,
-        ),
-        dict(
-            checkId="L2.H02.energy.glass.legibility",
-            ruleRef="R-MANUAL-H02",
-            layer="manual",
-            category="component_state",
-            scene="settings_and_dialogs",
-            widgetId="buttons_cards_dialogs",
-            property="legibilityAndStyle",
-            state="glass_presets",
-            config=dict(uiStyle="energy", glassPresets=["off", "balanced", "steady", "crystal"]),
-            expected="human_decision",
-            tolerance=None,
-            exemption=None,
-        ),
         dict(
             checkId="L2.H03.watch.real_device_perf",
             ruleRef="R-MANUAL-H03",
@@ -378,7 +348,6 @@ def evaluate_audit(plan, sources=None, styles=None, layouts=None, device_observa
     preset_to_suffix = {"steady": "Steady", "crystal": "Crystal"}
     style_to_overlay = {
         "m3": None,
-        "energy": "ThemeOverlay.ReBili.UiStyle.Energy",
         "classic": "ThemeOverlay.ReBili.UiStyle.Classic",
     }
 
@@ -637,37 +606,37 @@ def import_baseline_capture(capture_dir):
     """把既有 AppearanceBaselineTest 采集目录转成 audit_engine 可消费的 device_observations。"""
     cap = Path(capture_dir)
     obs = {}
-    energy_dl = cap / "energy-downloads.json"
-    energy_dl_png = cap / "energy-downloads.png"
-    if energy_dl.is_file():
-        data = json.loads(energy_dl.read_text(encoding="utf-8"))
-        obs["L1.T01.downloads.pageTitle.energy.dark"] = dict(
+    default_dl = cap / "default-downloads.json"
+    default_dl_png = cap / "default-downloads.png"
+    if default_dl.is_file():
+        data = json.loads(default_dl.read_text(encoding="utf-8"))
+        obs["L1.T01.downloads.pageTitle.m3.dark"] = dict(
             actual=data.get("titlePx"),
             declaredPx=data.get("declaredPx"),
             unit="px",
             source="TextView.getTextSize",
             requireScreenshot=True,
-            evidence=[str(energy_dl), str(energy_dl_png)],
-            steps=["启动 DownloadListActivity（energy/dark）", "读取 pageName 实际与声明字号"],
+            evidence=[str(default_dl), str(default_dl_png)],
+            steps=["启动 DownloadListActivity（m3/dark）", "读取 pageName 实际与声明字号"],
             originTrace=[
-                dict(layer="ThemeOverlay.ReBili.UiStyle.Energy", prop="reBiliTextSizePageTitle", value=data.get("declaredPx")),
+                dict(layer="Theme.ReBili.M3", prop="reBiliTextSizePageTitle", value=data.get("declaredPx")),
                 dict(layer="TextView.getTextSize", value=data.get("titlePx")),
             ],
         )
-    energy_set = cap / "energy-settings.json"
+    default_set = cap / "default-settings.json"
     glass_set = cap / "glass-settings.json"
     glass_set_png = cap / "glass-settings.png"
-    if energy_set.is_file() and glass_set.is_file():
-        e_data = json.loads(energy_set.read_text(encoding="utf-8"))
+    if default_set.is_file() and glass_set.is_file():
+        d_data = json.loads(default_set.read_text(encoding="utf-8"))
         g_data = json.loads(glass_set.read_text(encoding="utf-8"))
-        obs["L1.T02.settings.card.energy.glass"] = dict(
+        obs["L1.T02.settings.card.m3.glass"] = dict(
             actual=g_data.get("cardColor"),
-            nonGlassColor=e_data.get("cardColor"),
+            nonGlassColor=d_data.get("cardColor"),
             unit="argb",
             source="MaterialCardView.getCardBackgroundColor",
             requireScreenshot=True,
-            evidence=[str(energy_set), str(glass_set), str(glass_set_png)],
-            steps=["对比 energy 关玻璃与开玻璃时的首张设置卡片底色"],
+            evidence=[str(default_set), str(glass_set), str(glass_set_png)],
+            steps=["对比 m3 关玻璃与开玻璃时的首张设置卡片底色"],
         )
     classic_set = cap / "classic-settings.json"
     classic_set_png = cap / "classic-settings.png"
@@ -768,15 +737,15 @@ def import_showcase_sample(sample_json_path):
     perf = data.get("perfT04", {})
 
     obs = {}
-    if cfg.get("uiStyle") == "energy" and not cfg.get("glassEnabled"):
-        obs["L1.T01.downloads.pageTitle.energy.dark"] = dict(
+    if cfg.get("uiStyle") == "m3" and not cfg.get("glassEnabled"):
+        obs["L1.T01.downloads.pageTitle.m3.dark"] = dict(
             actual=m.get("titleActualPx"),
             declaredPx=m.get("titleDeclaredPx"),
             unit="px",
             source="AppearanceShowcaseActivity.pageName",
             requireScreenshot=False,
             evidence=[str(p)],
-            steps=["启动 AppearanceShowcaseActivity (energy/dark)", "读取 pageName 实测与声明字号"],
+            steps=["启动 AppearanceShowcaseActivity (m3/dark)", "读取 pageName 实测与声明字号"],
         )
     if cfg.get("uiStyle") == "classic":
         obs["L1.T04.switch.classic.class"] = dict(

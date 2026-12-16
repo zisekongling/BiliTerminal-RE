@@ -15,7 +15,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * P2 统一主题模型、优先级追踪、单页作用域、组件混搭、插件边界、.rebtheme 安全与 168 组新旧并行比对单测。
+ * P2 统一主题模型、优先级追踪、单页作用域、组件混搭、插件边界、.rebtheme 安全与 112 组新旧并行比对单测。
  */
 class ThemeSystemP2Test {
 
@@ -92,13 +92,13 @@ class ThemeSystemP2Test {
                 name = "直角无玻璃",
                 author = "tester",
                 version = "1.0.0",
-                extendsThemeId = BuiltinThemeCatalog.STYLE_ENERGY_ID,
+                extendsThemeId = BuiltinThemeCatalog.STYLE_CLASSIC_ID,
                 source = ThemeSource.IMPORTED
             ),
             darkTokens = DesignTokens(
                 shapes = ShapeTokens(
                     cardRadiusDp = TokenValue.ExplicitZero,
-                    buttonRadiusDp = TokenValue.Unspecified
+                    cardStrokeDp = TokenValue.Unspecified
                 ),
                 effects = EffectTokens(glassEnabled = TokenValue.ExplicitOff)
             )
@@ -108,7 +108,7 @@ class ThemeSystemP2Test {
             ThemeResolveRequest(activeThemeId = "org.test.sharp", styleThemeId = null)
         )
         assertEquals("显式零值必须覆盖父级为 0dp", 0f, resolved.cardRadiusDp.value, 0.001f)
-        assertEquals("未指定必须继承父级能量胶囊 999dp", 999f, resolved.buttonRadiusDp.value, 0.001f)
+        assertEquals("未指定必须继承父级经典描边 1dp", 1f, resolved.cardStrokeDp.value, 0.001f)
         assertFalse("显式关闭应生效", resolved.glassEnabled.value)
     }
 
@@ -350,14 +350,22 @@ class ThemeSystemP2Test {
     }
 
     @Test
-    fun legacyParity_all168CoreCombinationsMatchLegacyModules() {
+    fun legacyEnergyArchive_fallsBackSilentlyToMaterial3() {
+        assertEquals(UiStyle.M3, UiStyle.normalize("energy"))
+        assertEquals(0, UiStyle.overlayResId("energy", false))
+        assertEquals(0, UiStyle.overlayResId("energy", true))
+        assertEquals(BuiltinThemeCatalog.STYLE_M3_ID, BuiltinThemeCatalog.styleThemeId("energy"))
+    }
+
+    @Test
+    fun legacyParity_all112CoreCombinationsMatchLegacyModules() {
         val resolver = ThemeResolver()
         val schemes = BuiltinThemeCatalog.SCHEME_KEY_TO_THEME_ID.keys.toList()
         val styles = UiStyle.VALUES
         val modes = ColorMode.VALUES
         val glassStates = listOf("off") + GlassPreset.VALUES
         assertEquals(7, schemes.size)
-        assertEquals(3, styles.size)
+        assertEquals(2, styles.size)
         assertEquals(2, modes.size)
         assertEquals(4, glassStates.size)
 
@@ -404,7 +412,7 @@ class ThemeSystemP2Test {
                 }
             }
         }
-        assertEquals("必须完整比对全部 168 组核心组合", 168, checked)
+        assertEquals("必须完整比对全部 112 组核心组合", 112, checked)
     }
 
     private fun legacyPaletteFor(schemeKey: String, isLight: Boolean): ColorScheme.ThemeColors =

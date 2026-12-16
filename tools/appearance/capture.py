@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "com.RobinNotBad.BiliClient"
 TEST = PACKAGE + ".uitest.AppearanceBaselineTest"
 RUNNER = PACKAGE + ".test/androidx.test.runner.AndroidJUnitRunner"
-CASES = ("default", "classic", "energy", "glass", "override", "light", "restore")
+CASES = ("default", "classic", "glass", "override", "light", "restore")
 
 
 def unpack(archive):

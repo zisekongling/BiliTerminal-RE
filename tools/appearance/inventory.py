@@ -151,7 +151,7 @@ def references(sources):
 
 def analyze_findings(sources, styles, layouts):
     """静态提取 T01-T04 基线线索与布局硬编码字面量候选分类（不替代设备实测）。"""
-    # T01：能量主题 PageTitle 字号声明 vs TextAppearance.ReBili.PageTitle 继承链
+    # T01：能量主题已于 26.12.16 下线；保留 PageTitle 引用盘点字段向后兼容
     page_title_styles = styles.get("TextAppearance.ReBili.PageTitle", [])
     energy_overlay = styles.get("ThemeOverlay.ReBili.UiStyle.Energy", [])
     t01_layouts = [
@@ -162,13 +162,14 @@ def analyze_findings(sources, styles, layouts):
     ]
     t01 = dict(
         id="T01",
+        energyRetired=not bool(energy_overlay),
         energyDeclaredPageTitle=energy_overlay[0]["items"].get("reBiliTextSizePageTitle") if energy_overlay else None,
         textAppearanceEntries=page_title_styles,
         referencingCount=len(t01_layouts),
         withoutExplicitTextSize=sum(1 for x in t01_layouts if not x["textSize"]),
     )
 
-    # T02：能量/经典覆盖层 vs 玻璃覆盖层的同名属性冲突
+    # T02：能量覆盖层已下线，冲突应为 0（保留检测以防未来重新引入未协调覆盖层）
     energy_items = energy_overlay[0]["items"] if energy_overlay else {}
     glass_overlays = {
         name: entries[0]["items"]
@@ -186,7 +187,7 @@ def analyze_findings(sources, styles, layouts):
                     for attr in overridden
                 },
             ))
-    t02 = dict(id="T02", energyOverlayAttrs=sorted(energy_items), conflictCount=len(conflicts), conflicts=conflicts)
+    t02 = dict(id="T02", energyRetired=not bool(energy_overlay), energyOverlayAttrs=sorted(energy_items), conflictCount=len(conflicts), conflicts=conflicts)
 
     # T03：AppearanceManager.Appearance 快照字段 vs set* 写入函数缺口
     am_src = sources.get("ui/appearance/AppearanceManager.kt", "")

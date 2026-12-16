@@ -11,7 +11,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 data class ThemeResolveRequest(
     /** 当前生效的基础主题 ID（如 `builtin.scheme.bilibili_pink` 或第三方 `org.example.ocean`）。 */
     val activeThemeId: String = BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_DEFAULT),
-    /** 可选叠加风格主题 ID（如 `builtin.material3` / `builtin.energy` / `builtin.classic`）。 */
+    /** 可选叠加风格主题 ID（如 `builtin.material3` / `builtin.classic`）。 */
     val styleThemeId: String? = BuiltinThemeCatalog.STYLE_M3_ID,
     /** 全局明暗模式。 */
     val isLightMode: Boolean = false,
@@ -94,7 +94,7 @@ class ThemeResolver(
             )
         }
 
-        // 若有独立风格叠加（如 M3/能量/经典与配色正交组合），放入 CURRENT_THEME 下层
+        // 若有独立风格叠加（如 M3/经典与配色正交组合），放入 CURRENT_THEME 下层
         val styleDef = if (pageDesc?.isolatedTheme == true) null else request.styleThemeId?.let { registry.get(it) }
         if (styleDef != null && styleDef.manifest.id != activeTheme.manifest.id) {
             layers.add(

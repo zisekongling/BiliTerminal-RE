@@ -59,8 +59,8 @@ class GenThemesTest(unittest.TestCase):
         self.assertIn('name="GlassPresetOverlay.Gen.TrialOcean.Crystal"', themes_xml)
         self.assertIn("gen_trial_ocean_background", artifacts["res/values-notnight/colors_light_generated.xml"])
         self.assertIn('theme_trial_ocean', artifacts["kotlin/GeneratedSchemeIndex.kt"])
-        # 新增 1 套配色自动扩容核心组合 7*24=168 -> 8*24=192 (+24)
-        self.assertEqual(len(expanded["schemes"]) * 24 - len(self.source["schemes"]) * 24, 24)
+        # 新增 1 套配色自动扩容核心组合 7*16=112 -> 8*16=128 (+16)
+        self.assertEqual(len(expanded["schemes"]) * 16 - len(self.source["schemes"]) * 16, 16)
 
     def test_single_source_matches_production_color_scheme_and_overlays(self):
         diffs = verify_single_source.verify_single_source()
