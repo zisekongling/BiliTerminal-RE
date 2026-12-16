@@ -7,13 +7,18 @@
 ## 1. 当前状态总览
 
 - **当前分支**：`appearance_system_refactoring`
-- **已完成工程底座**：P0 自动化缺口补齐、P1 审计基础设施（离线引擎 + HTML 报告 + Debug 展示页）、P2 统一主题模型与插件契约、P3 单一数据源配色生成器、P4/P5 页面外观上下文缓存与策略渲染、P6 `.rebtheme` 本地主题全生命周期管理 + 独立安全恢复页 + 7 套示例包与作者文档。
+- **已完成工程底座**：P0 自动化缺口补齐、P1 审计基础设施（离线引擎 + HTML 报告 + Debug 展示页 + 展示页采样对接）、P2 统一主题模型与插件契约、P3 单一数据源配色生成器与生产色表双向守门、P4/P5 `BaseActivity` 页面级外观上下文缓存与策略渲染、P6 原子持久化 `ThemeStore` + 冷启崩溃自动回滚 + 手表端 `ThemeManagerActivity` 管理页 + 独立无依赖 `ThemeSafeRecoveryActivity` 安全恢复页 + 7 套示例包与作者文档。
 - **最新源码静态基线（2026-12-16 实测）**：
-  - 布局 XML：204 份；样式定义：181 个；外观设置节点：40 个（未映射 0 个）
+  - 布局 XML：205 份；样式定义：181 个；外观设置节点：41 个（未映射 0 个）
   - 核心主题组合：168 组（7 配色 × 3 风格 × 2 明暗 × 4 玻璃状态）；两两组合：234/234 合法值对 100% 覆盖
+  - 单一数据源双向一致性守门：`verify_single_source.py` 核对 7 套 10 项核心暗色色值 + 21 处玻璃覆盖层 + 设置选项键，0 漂移
   - Energy × Glass 静态覆盖冲突：21 处（7 套基础玻璃 + 14 套预设玻璃）
   - 匿名机型样本：23 组 / 24 个尺寸用例（48 项 JVM 机型单测）
-  - `tools/appearance` 全部 Python 单测：26 项通过；`check_text_styles.py` 通过
+  - `tools/appearance` 全部 Python 单测：28 项通过；`check_text_styles.py` 通过
+- **最新 L1 隔离设备验证（2026-12-16，`rebili_watch37` 只读快照，API 37，378×496 @ 320dpi，有效 192×168dp）**：
+  - 装包核对 `versionCode=26121400 / versionName=26.12.14 / lastUpdateTime=2026-12-16 03:37:24`；
+  - `AppearanceShowcaseActivity`、`ThemeManagerActivity`、`ThemeSafeRecoveryActivity` 均到达前台且 `com.RobinNotBad.BiliClient` 进程 0 崩溃；
+  - `AppearanceShowcaseActivity` 实测导出 `sample-1797392256300.json`：`titleDeclaredPx=28 / titleActualPx=28 / switchCardRadiusPx=12 / switchCardStrokePx=0 / switchWidgetClass=MaterialSwitch / bodyLineSpacing=1`；T04 探针实证默认配置 `applyCalls=1 / skippedDefaultCalls=1 / traverseTotalNs=0 / visitedViews=0 / hookedGroups=0 / replacedSwitches=0`，并已导入 `audit_engine.py` 生成离线报告 `outputs/theme-audit/l1-watch37-run/audit-report/index.html`（`metricsCount=1`）。
 
 ## 2. 分阶段任务清单与退出条件
 
@@ -64,10 +69,14 @@
 | 2026-12-16 | `4bbf57ea` | P2 | 定稿 `.rebtheme` Schema v1 与 `theme_pack.py` 安全打包校验工具 | 23/23 Python 单测 + markdownlint 0 错误 |
 | 2026-12-16 | `e5cbb415` | P2 | 统一主题模型、解析追踪、通用插件四接口契约、编解码器与 168 组合并比对 | 双 flavor `assembleDebug` + `Java8ApiGuardTest` + `ThemeSystemP2Test` 全绿 |
 | 2026-12-16 | `460f4be2` | P3/P6 | `themes_source.json` + 幂等配色生成器 `gen_themes.py` + 7 套示例 `.rebtheme` 生成器 | 26/26 Python 单测全绿 |
+| 2026-12-16 | `aa56009c` | P4–P6 | `fullSnapshot`、`PageAppearanceContext`、`ComponentRenderer`、`ThemeStore`、`ThemeSettingsStore`、`ThemeSafeRecoveryActivity` 与作者指南 | 双 flavor `assembleDebug` + 普通/共存单测全绿 |
+| 2026-12-16 | `0bfe8d61` | P6 | 原子持久化 `ThemeStorePersistence`、冷启崩溃自动回滚、手表端 `ThemeManagerActivity` 与外观设置入口 | 双 flavor `assembleDebug` + 9 套守门/外观单测 + `rebili_watch37` L1 前台 0 崩溃 |
+| 2026-12-16 | `b27efc78` | P1/P3 | 校准 7 套色值并补齐 `verify_single_source.py` 双向守门 + `audit_engine` 展示页样本与 T04 指标导入 | 28/28 Python 单测全绿 + 实采离线报告生成 |
+| 2026-12-16 | `28f3b3b8` | P4/P5 | `BaseActivity` 惰性页面外观上下文、返回栈版本号刷新、零开销短路策略渲染与 4 大核心页 `appearancePageId` 接入 | 双 flavor `assembleDebug` + 普通/共存单测 + `rebili_watch37` L1 验证通过 |
 
 ## 7. 下一步具体工作
 
-1. 在外观设置页挂载本地主题管理入口（查看当前/内置/已安装主题、本地 `.rebtheme` 导入、预览、15 秒试用倒计时与确认、单页主题绑定、组件混搭选择、主题专属设置自动渲染、导出与直达 `ThemeSafeRecoveryActivity`）。
-2. 将 P4 `ComponentRenderer` 与 `PageAppearanceContext` 逐类接入生产业务页面（按 文本 → 卡片 → 按钮 → 开关 → 弹窗 → 顶底栏 → 菜单 → 视频卡 → 用户动态 → 评论 → 播放器 顺序分步迁移，每类独立验证且可回退）。
-3. 将 P3 生成物与现有手写 `colors.xml`/`themes.xml`/`themes_glass.xml` 逐文件核对收敛，替换重复手工映射。
-4. 在 `poc19`（API 19）与 `wear5`（圆屏）AVD 上运行 `AppearanceShowcaseActivity` + `AppearanceFlowTest` 补采 L1 数据，收集人工反馈的 H01–H03 实机基线后再推进 P5 深度热路径优化。
+1. 在 `ThemeManagerActivity` 补齐用户侧真机交互回归（本地导入 7 套示例 `.rebtheme` → 15 秒试用倒计时 → 单页主题验证视频详情页独立生效不污染首页 → 导出 `.rebtheme` 验证），并在有空闲 API 19 隔离环境时补跑 `poc19` L1 兼容验证。
+2. 按组件类别继续将 P4 `ComponentRenderer` 迁入生产 Adapter/弹窗/顶底栏/视频卡/评论/播放器组件（逐类独立验证并保留回退）。
+3. 按 P3 单一数据源逐步替换手写 `colors.xml`/`themes.xml`/`themes_glass.xml` 中的重复配色表。
+4. 回收人工验收单 [appearance-p0-handoff.md](appearance-p0-handoff.md) 的 H01–H03 实机结论后，基于实测前后对比推进 P5 深度性能优化。
