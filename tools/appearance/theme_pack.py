@@ -31,6 +31,7 @@ KNOWN_HOST_CAPABILITIES = {
     "effects.ambient_glow",
     "effects.background_scrim",
     "layout.template",
+    "layout.dsl_v2",
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -39,6 +40,67 @@ KNOWN_HOST_CAPABILITIES = {
 
 ALLOWED_SCOPES = {"global", "module", "page", "region", "component"}
 ALLOWED_SETTING_TYPES = {"switch", "single_choice", "slider", "number", "color", "image", "font", "section"}
+ALLOWED_DSL_NODE_TYPES = {
+    "column", "row", "stack", "grid", "card", "text", "image", "svg", "button", "spacer", "slot"
+}
+ALLOWED_DSL_ACTIONS = {
+    "@action/back",
+    "@action/open_menu",
+    "@action/open_search",
+    "@action/open_recommend",
+    "@action/open_history",
+    "@action/open_downloads",
+    "@action/open_settings",
+    "@action/open_theme_manager",
+    "@action/refresh",
+}
+MAX_DSL_DEPTH = 12
+MAX_DSL_NODES = 80
+
+
+def _validate_dsl_layout(doc, file_label, errors):
+    if not isinstance(doc, dict):
+        errors.append(f"{file_label}: Layout DSL 必须是 JSON 对象")
+        return
+    ver = doc.get("dslVersion", 2)
+    if ver not in (1, 2):
+        errors.append(f"{file_label}: 不支持的 dslVersion={ver!r}")
+    root = doc.get("root", doc)
+    counter = [0]
+
+    def walk(node, depth, path):
+        if depth > MAX_DSL_DEPTH:
+            errors.append(f"{file_label}:{path}: 深度超过上限 {MAX_DSL_DEPTH}")
+            return
+        if not isinstance(node, dict):
+            errors.append(f"{file_label}:{path}: 节点必须是对象")
+            return
+        counter[0] += 1
+        if counter[0] > MAX_DSL_NODES:
+            errors.append(f"{file_label}:{path}: 节点总数超过上限 {MAX_DSL_NODES}")
+            return
+        ntype = str(node.get("type", "")).strip().lower()
+        if ntype not in ALLOWED_DSL_NODE_TYPES:
+            errors.append(f"{file_label}:{path}: 不支持的节点类型 {ntype!r}")
+            return
+        act = node.get("action")
+        if act is not None and str(act).strip() not in ("", *ALLOWED_DSL_ACTIONS):
+            errors.append(f"{file_label}:{path}: 不允许的宿主动作 {act!r}")
+        svg_asset = node.get("svgAsset")
+        if svg_asset is not None:
+            s = str(svg_asset).strip()
+            if s and (not s.startswith("assets/icons/") or ".." in s or not s.lower().endswith(".svg")):
+                errors.append(f"{file_label}:{path}: 非法 svgAsset 路径 {s!r}")
+        if ntype == "slot" and not str(node.get("slot", "")).strip():
+            errors.append(f"{file_label}:{path}: slot 节点缺少 slot 字段")
+        children = node.get("children") or []
+        if not isinstance(children, list):
+            errors.append(f"{file_label}:{path}: children 必须是数组")
+            return
+        for idx, ch in enumerate(children):
+            walk(ch, depth + 1, f"{path}.children[{idx}]")
+
+    walk(root, 1, "root")
 
 
 def _json_depth(obj, depth=0):
@@ -281,6 +343,22 @@ def validate_rebtheme_zip(zip_path_or_bytes):
     m_errors, m_warnings = validate_manifest_and_theme(manifest, theme)
     errors.extend(m_errors)
     warnings.extend(m_warnings)
+
+    # 校验 theme.json 声明的 layouts/*.json 存在且满足 Layout DSL v2 安全规范
+    for target_key, rel_path in (theme.get("layouts") or {}).items():
+        if not isinstance(rel_path, str) or not rel_path.startswith("layouts/") or not rel_path.endswith(".json") or ".." in rel_path:
+            errors.append(f"layouts.{target_key}: 路径非法 {rel_path!r}")
+            continue
+        if rel_path not in payloads:
+            errors.append(f"layouts.{target_key}: 缺少布局文件 {rel_path}")
+            continue
+        try:
+            dsl_doc = json.loads(payloads[rel_path].decode("utf-8"))
+        except Exception as exc:
+            errors.append(f"layouts.{target_key} ({rel_path}): JSON 解析失败: {exc}")
+            continue
+        _validate_dsl_layout(dsl_doc, rel_path, errors)
+
     return dict(ok=(len(errors) == 0), errors=errors, warnings=warnings, manifest=manifest, theme=theme)
 
 

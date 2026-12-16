@@ -24,7 +24,8 @@ object ThemeAssetManager {
     enum class AssetCategory(val prefix: String) {
         FONT("assets/fonts/"),
         BACKGROUND("assets/backgrounds/"),
-        ICON("assets/icons/")
+        ICON("assets/icons/"),
+        LAYOUT("layouts/")
     }
 
     private const val MAX_FONT_BYTES = 8 * 1024 * 1024
@@ -35,6 +36,7 @@ object ThemeAssetManager {
     private val lock = Any()
     private val fontCache = HashMap<String, Typeface?>()
     private val svgCache = HashMap<String, MiniSvgParser.SvgModel?>()
+    private val layoutCache = HashMap<String, LayoutDocument?>()
     private val bitmapCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
             size > MAX_BITMAP_CACHE
@@ -212,6 +214,31 @@ object ThemeAssetManager {
         return model
     }
 
+    /** 加载并缓存已解析的 Layout DSL v2 不可变文档（禁止在列表滚动中重复读磁盘与解析 JSON）。 */
+    fun loadLayout(filesDir: File, themeId: String, relativePath: String): LayoutDocument? {
+        val clean = relativePath.trim()
+        if (clean.isEmpty()) return null
+        val cacheKey = "$themeId|$clean"
+        synchronized(lock) {
+            if (layoutCache.containsKey(cacheKey)) return layoutCache[cacheKey]
+        }
+        val baseDir = File(filesDir, "rebili_themes")
+        val file = resolveAssetFile(baseDir, themeId, clean)
+        val doc = if (file != null) {
+            try {
+                ThemeLayoutParser.parse(file.readText(Charsets.UTF_8)).document
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        synchronized(lock) {
+            layoutCache[cacheKey] = doc
+        }
+        return doc
+    }
+
     private fun loadSampledDrawable(
         resources: Resources,
         filesDir: File,
@@ -263,6 +290,7 @@ object ThemeAssetManager {
         synchronized(lock) {
             fontCache.keys.filter { it.startsWith(prefix) }.forEach { fontCache.remove(it) }
             svgCache.keys.filter { it.startsWith(prefix) }.forEach { svgCache.remove(it) }
+            layoutCache.keys.filter { it.startsWith(prefix) }.forEach { layoutCache.remove(it) }
             bitmapCache.keys.filter { it.startsWith(prefix) }.forEach { bitmapCache.remove(it) }
         }
     }
@@ -271,6 +299,7 @@ object ThemeAssetManager {
         synchronized(lock) {
             fontCache.clear()
             svgCache.clear()
+            layoutCache.clear()
             bitmapCache.clear()
         }
     }
@@ -301,6 +330,11 @@ object ThemeAssetManager {
                     if (!lower.endsWith(".png") && !lower.endsWith(".webp")) return false
                     hasValidImageMagic(bytes)
                 }
+            }
+            AssetCategory.LAYOUT -> {
+                if (bytes.size > ThemeLayoutParser.MAX_LAYOUT_BYTES) return false
+                if (!lower.endsWith(".json")) return false
+                ThemeLayoutParser.parse(bytes.toString(Charsets.UTF_8)).isValid
             }
         }
     }

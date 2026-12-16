@@ -238,11 +238,13 @@ class ThemeResolver(
         val backgroundAssetPath = resolveString(layers, "") { it.effects.backgroundAssetPath }
 
         val mergedIcons = LinkedHashMap<String, String>()
+        val mergedLayouts = LinkedHashMap<String, String>()
         var resolvedCardSvg: CardSvgDecoration? = null
         var resolvedLayout = ResolvedPageLayout()
         if (pageDesc?.isolatedTheme != true) {
             for (ancestor in chain) {
                 mergedIcons.putAll(ancestor.iconOverrides)
+                mergedLayouts.putAll(ancestor.layoutOverrides)
                 if (ancestor.cardSvg != null) resolvedCardSvg = ancestor.cardSvg
             }
             var tpl: String? = null
@@ -292,6 +294,7 @@ class ThemeResolver(
             fontAssetPath = fontAssetPath,
             backgroundAssetPath = backgroundAssetPath,
             iconOverrides = mergedIcons,
+            layoutOverrides = mergedLayouts,
             cardSvg = resolvedCardSvg,
             pageLayout = resolvedLayout,
             degradedReasons = degradedReasons

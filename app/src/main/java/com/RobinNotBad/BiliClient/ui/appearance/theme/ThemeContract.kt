@@ -197,6 +197,7 @@ data class ThemeDefinition(
     val screenRules: List<ThemeScreenRule> = emptyList(),
     val settings: List<ThemeSettingDef> = emptyList(),
     val iconOverrides: Map<String, String> = emptyMap(),
+    val layoutOverrides: Map<String, String> = emptyMap(),
     val cardSvg: CardSvgDecoration? = null,
     val legacySchemeKey: String? = null,
     val legacyUiStyleKey: String? = null
@@ -255,6 +256,7 @@ data class ResolvedAppearance(
         emptyList()
     ),
     val iconOverrides: Map<String, String> = emptyMap(),
+    val layoutOverrides: Map<String, String> = emptyMap(),
     val cardSvg: CardSvgDecoration? = null,
     val pageLayout: ResolvedPageLayout = ResolvedPageLayout(),
     val degradedReasons: List<String> = emptyList()

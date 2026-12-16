@@ -37,6 +37,7 @@ object ThemeValidator {
         "effects.ambient_glow",
         "effects.background_scrim",
         "layout.template",
+        "layout.dsl_v2",
         "motion.transition",
         "settings.declarative",
         "scope.page",
@@ -123,6 +124,17 @@ object ThemeValidator {
                 }
             }
             validateTokens("page:${ov.pageId}", ov.tokens, errors)
+        }
+
+        // Layout DSL v2 声明映射校验（禁止覆写隔离页面、路径必须位于 layouts/*.json）
+        for ((targetKey, relPath) in definition.layoutOverrides) {
+            if (!relPath.startsWith("layouts/") || !relPath.endsWith(".json") || relPath.contains("..")) {
+                errors.add("layouts[$targetKey] 路径非法：$relPath")
+            }
+            val page = pageRegistry.getPage(targetKey)
+            if (page != null && page.isolatedTheme) {
+                errors.add("页面 $targetKey 属于独立隔离主题，禁止外部 Layout DSL 覆盖")
+            }
         }
 
         // 主题专属设置校验

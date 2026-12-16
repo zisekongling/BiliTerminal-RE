@@ -52,7 +52,21 @@ object ThemePackageCodec {
             val themeJson = JSONObject(themeText)
             val definition = decodeJson(manifestJson, themeJson, source)
             val validation = ThemeValidator.validateDefinition(definition, lookupTheme)
-            ThemeImportResult(if (validation.isValid) definition else null, validation)
+            val allErrors = ArrayList(validation.errors)
+            // 校验 ZIP 内所有声明与携带的 layouts/*.json 符合 Layout DSL v2 规范
+            for ((targetKey, relPath) in definition.layoutOverrides) {
+                val layoutBytes = entries[relPath]
+                if (layoutBytes == null) {
+                    allErrors.add("layouts[$targetKey] 声明的布局文件缺失：$relPath")
+                } else {
+                    val parsed = ThemeLayoutParser.parse(layoutBytes.toString(Charsets.UTF_8))
+                    if (!parsed.isValid) {
+                        allErrors.add("layouts[$targetKey] ($relPath) 校验失败：${parsed.errors.joinToString("; ")}")
+                    }
+                }
+            }
+            val mergedValidation = ThemeValidationResult(allErrors, validation.warnings)
+            ThemeImportResult(if (mergedValidation.isValid) definition else null, mergedValidation)
         } catch (e: Exception) {
             ThemeImportResult(null, ThemeValidationResult(listOf("JSON 解析异常：${e.message}"), emptyList()))
         }
@@ -183,6 +197,19 @@ object ThemePackageCodec {
             }
         }
 
+        val layoutOverrides = LinkedHashMap<String, String>()
+        val layoutsObj = themeObj.optJSONObject("layouts")
+        if (layoutsObj != null) {
+            val keys = layoutsObj.keys()
+            while (keys.hasNext()) {
+                val targetKey = keys.next().trim()
+                val relPath = layoutsObj.optString(targetKey, "").trim()
+                if (targetKey.isNotEmpty() && relPath.isNotEmpty()) {
+                    layoutOverrides[targetKey] = relPath
+                }
+            }
+        }
+
         return ThemeDefinition(
             manifest = manifest,
             darkTokens = darkTokens,
@@ -191,6 +218,7 @@ object ThemePackageCodec {
             screenRules = rules,
             settings = settings,
             iconOverrides = iconOverrides,
+            layoutOverrides = layoutOverrides,
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -337,6 +365,11 @@ object ThemePackageCodec {
             val iconsObj = JSONObject()
             for ((k, v) in def.iconOverrides) iconsObj.put(k, v)
             put("icons", iconsObj)
+        }
+        if (def.layoutOverrides.isNotEmpty()) {
+            val layoutsObj = JSONObject()
+            for ((k, v) in def.layoutOverrides) layoutsObj.put(k, v)
+            put("layouts", layoutsObj)
         }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
     }
