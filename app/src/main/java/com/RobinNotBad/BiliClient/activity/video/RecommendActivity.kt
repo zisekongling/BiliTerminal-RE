@@ -52,6 +52,8 @@ import kotlin.random.Random
 
 class RecommendActivity : RefreshMainActivity() {
 
+    override val appearancePageId: String = "home.recommend"
+
     private var videoCardList: MutableList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
     private var firstRefresh = true

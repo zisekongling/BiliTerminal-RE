@@ -43,6 +43,8 @@ import java.util.Timer
 import java.util.TimerTask
 
 class DownloadListActivity : RefreshListActivity() {
+
+    override val appearancePageId: String = "downloads.list"
     companion object {
         @JvmStatic
         var weakRef: WeakReference<DownloadListActivity>? = null

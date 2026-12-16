@@ -32,6 +32,8 @@ import java.util.concurrent.TimeUnit
 
 class VideoInfoActivity : BaseActivity() {
 
+    override val appearancePageId: String = "video.detail"
+
     private var aid: Long = 0
     private var bvid: String? = null
 

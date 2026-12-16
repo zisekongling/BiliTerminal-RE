@@ -213,17 +213,53 @@ object AppThemeStore {
     private var persistence: ThemeStorePersistence? = null
     @Volatile
     private var store: ThemeStore? = null
+    @Volatile
+    private var cachedHasOverrides: Boolean? = null
+    @Volatile
+    private var revisionCounter: Int = 0
     private val settingsBacking = LinkedHashMap<String, String>()
+
+    /** 内存级主题包配置版本号：供 BaseActivity.onResume 只比一个 Int 判断是否需要重建。 */
+    fun storeRevision(): Int = revisionCounter
+
+    /**
+     * 快速判定是否存在需要运行时套用的外部主题、单页主题或组件混搭。
+     * 未安装任何外部主题时仅首次检查一次文件存在性即缓存为 false，默认用户零开销。
+     */
+    fun hasActivePluginOverrides(filesDir: File): Boolean {
+        cachedHasOverrides?.let { return it }
+        val p = persistence ?: ThemeStorePersistence(File(filesDir, "rebili_themes"))
+        if (!p.hasPersistedState()) {
+            cachedHasOverrides = false
+            return false
+        }
+        val s = get(filesDir)
+        return recomputeOverrideFlag(s)
+    }
+
+    private fun recomputeOverrideFlag(s: ThemeStore): Boolean {
+        val cfg = s.currentConfig()
+        val activeDef = s.registry.get(cfg.activeThemeId)
+        val has = (activeDef != null && activeDef.manifest.source != ThemeSource.BUILTIN) ||
+            cfg.pageThemeOverrides.isNotEmpty() ||
+            cfg.componentMixins.isNotEmpty()
+        cachedHasOverrides = has
+        return has
+    }
 
     /** 冷启动自检：若从未写入过主题包状态则零 IO 立即返回；若上次试用异常退出则自动回滚。 */
     fun recoverOnColdStart(filesDir: File): Boolean {
         val dir = File(filesDir, "rebili_themes")
         val p = ThemeStorePersistence(dir)
-        if (!p.hasPersistedState()) return false
+        if (!p.hasPersistedState()) {
+            cachedHasOverrides = false
+            return false
+        }
         synchronized(lock) {
             persistence = p
             val report = p.load(nowMs = System.currentTimeMillis(), isColdStart = true)
             store = report.store
+            recomputeOverrideFlag(report.store)
             return report.recoveredFromTrialGuard || report.recoveredFromCorruption
         }
     }
@@ -237,6 +273,7 @@ object AppThemeStore {
             persistence = p
             val report = p.load(nowMs = System.currentTimeMillis(), isColdStart = false)
             store = report.store
+            recomputeOverrideFlag(report.store)
             return report.store
         }
     }
@@ -248,6 +285,8 @@ object AppThemeStore {
             synchronized(lock) {
                 persistence?.savePackageBytes(res.definition.manifest.id, zipBytes)
                 persistence?.saveState(s, settingsBacking)
+                recomputeOverrideFlag(s)
+                revisionCounter++
             }
             PageAppearanceContext.clearCache()
         }
@@ -258,6 +297,8 @@ object AppThemeStore {
         val s = get(filesDir)
         synchronized(lock) {
             persistence?.saveState(s, settingsBacking)
+            recomputeOverrideFlag(s)
+            revisionCounter++
         }
         PageAppearanceContext.clearCache()
     }
@@ -269,9 +310,22 @@ object AppThemeStore {
             synchronized(lock) {
                 persistence?.deletePackageFile(themeId)
                 persistence?.saveState(s, settingsBacking)
+                recomputeOverrideFlag(s)
+                revisionCounter++
             }
             PageAppearanceContext.clearCache()
         }
         return result
+    }
+
+    /** 仅用于单测重置内存状态。 */
+    internal fun resetForTest() {
+        synchronized(lock) {
+            persistence = null
+            store = null
+            cachedHasOverrides = null
+            revisionCounter = 0
+            settingsBacking.clear()
+        }
     }
 }

@@ -145,6 +145,30 @@ open class BaseActivity : AppCompatActivity() {
     // 记录本 Activity 创建时的「外观版本号」，用于返回前台时检测配色/圆角/字体任一项变更并即时重建。
     // 用单个 Int 而不是逐个比对各设置项：将来再加第 4 个外观模块时不需要改这里。
     private var appliedAppearanceVersion: Int = -1
+    private var appliedThemeStoreRevision: Int = -1
+
+    /**
+     * 页面稳定逻辑 ID（P2/P4 `PageRegistry` 约定，不暴露 Activity 类名）。
+     * 子类覆写后自动参与单页主题作用域解析；未覆写时按全局作用域解析。
+     */
+    protected open val appearancePageId: String? = null
+
+    /**
+     * 惰性获取本页当前生效的不可变外观快照（经 [PageAppearanceContext] O(1) 缓存）。
+     * 未调用时不触发任何额外解析；供业务页面与组件策略按语义角色取值。
+     */
+    fun resolvedAppearance(): com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance {
+        val scope = appearancePageId?.let {
+            com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope.Page(it)
+        } ?: com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope.Global
+        val store = com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.get(filesDir)
+        return store.resolveCurrent(
+            scope = scope,
+            isLightMode = com.RobinNotBad.BiliClient.ui.appearance.ColorMode.isLight(),
+            screen = com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory.fromContext(this),
+            appearanceVersion = AppearanceManager.version()
+        )
+    }
 
     // 记录本页面尚未完成的异步 inflate，供 onDestroy 取消。
     // asyncInflate 的布局是在后台线程池里解析的，页面可能在此之前就被关掉；
@@ -195,6 +219,7 @@ open class BaseActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         appliedAppearanceVersion = AppearanceManager.version()
+        appliedThemeStoreRevision = com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.storeRevision()
 
         ColorScheme.applyWindowTheme(this)
         // 界面风格：经典套把卡片 / 按钮 / 单选样式与播放器皮肤换成 PR #48 之前的取值。
@@ -944,7 +969,10 @@ open class BaseActivity : AppCompatActivity() {
         ImmersiveMode.apply(this)
         // 外观（配色/圆角/字体任一项）在别处被修改后，返回本页时即时重建以应用新外观。
         // 只比一个 Int：三个模块共用一个版本号，详见 AppearanceManager。
-        if (appliedAppearanceVersion >= 0 && appliedAppearanceVersion != AppearanceManager.version()) {
+        if ((appliedAppearanceVersion >= 0 && appliedAppearanceVersion != AppearanceManager.version()) ||
+            (appliedThemeStoreRevision >= 0 &&
+                appliedThemeStoreRevision != com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.storeRevision())
+        ) {
             recreate()
             return
         }
@@ -985,6 +1013,12 @@ open class BaseActivity : AppCompatActivity() {
     override fun onContentChanged() {
         super.onContentChanged()
         AppearanceApplier.applyToContentView(this)
+        // P4/P6：仅当用户安装了外部主题包、单页覆盖或组件混搭时才叠加策略渲染；默认内置用户零开销短路。
+        if (com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) {
+            findViewById<View>(android.R.id.content)?.let { contentRoot ->
+                AppearanceApplier.applyResolvedOverrides(contentRoot, resolvedAppearance())
+            }
+        }
         // 经典风格下开关要换成旧控件：MaterialSwitch 与 SwitchMaterial 是两个类，样式换不了形状。
         // 只能等内容视图 inflate 完再就地换（不能在 super.onCreate 之后装 LayoutInflater.Factory2，
         // AppCompat 已经装过，再装会抛 IllegalStateException）。

@@ -204,6 +204,47 @@ object AppearanceApplier {
         if (applied && AppearancePerfStats.enabled) AppearancePerfStats.recordTextApplied()
     }
 
+    /**
+     * P4/P6 扩展挂点：当用户启用了外部 `.rebtheme`、单页主题或组件混搭时，
+     * 将不可变 [com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance] 经由
+     * [com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer] 策略应用到视图树。
+     * 未启用外部覆盖时不会被调用，保证默认用户零开销。
+     */
+    fun applyResolvedOverrides(
+        root: View,
+        appearance: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance
+    ) {
+        val trace = AppearancePerfStats.enabled
+        val t0 = if (trace) System.nanoTime() else 0L
+        applyResolvedRecursive(root, appearance)
+        if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t0)
+    }
+
+    private fun applyResolvedRecursive(
+        view: View,
+        appearance: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance
+    ) {
+        if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
+        when (view) {
+            is MaterialCardView, is CardView -> {
+                val applyBg = appearance.cardColor.winner.layer !=
+                    com.RobinNotBad.BiliClient.ui.appearance.theme.ResolutionLayer.HOST_DEFAULT
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyCard(view, appearance, applyBg)
+            }
+            is MaterialButton -> {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyButton(view, appearance)
+            }
+            is TextView -> {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyText(view, appearance)
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                applyResolvedRecursive(view.getChildAt(i), appearance)
+            }
+        }
+    }
+
     private fun styled(base: Typeface, style: Int): Typeface {
         if (cachedBase !== base) {
             cachedBase = base

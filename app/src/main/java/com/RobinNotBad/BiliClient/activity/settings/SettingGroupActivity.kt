@@ -140,6 +140,8 @@ private const val SWITCH_ANIM_REBUILD_DELAY_MS = 280L
  */
 class SettingGroupActivity : RefreshListActivity() {
 
+    override val appearancePageId: String = "settings.appearance"
+
     private var eggClick: Int = 0
     private var adapter: SettingsAdapter? = null
     private val sections = ArrayList<SettingSection>()

@@ -69,4 +69,30 @@ class ThemeStorePersistenceTest {
             report.store.currentConfig().activeThemeId
         )
     }
+
+    @Test
+    fun appThemeStore_zeroOverheadShortCircuitWhenNoCustomOverrides() {
+        val filesDir = tempFolder.newFolder("app_files")
+        AppThemeStore.resetForTest()
+        try {
+            assertFalse("默认无外部主题时必须短路为 false", AppThemeStore.hasActivePluginOverrides(filesDir))
+            val rev0 = AppThemeStore.storeRevision()
+            val custom = ThemeDefinition(
+                manifest = ThemeManifest(
+                    id = "org.test.pageonly",
+                    name = "单页测试",
+                    author = "tester",
+                    version = "1.0.0",
+                    source = ThemeSource.IMPORTED
+                )
+            )
+            assertTrue(AppThemeStore.importAndPersist(filesDir, ThemePackageCodec.encodeZip(custom)).isSuccess)
+            assertTrue(AppThemeStore.storeRevision() > rev0)
+            AppThemeStore.get(filesDir).setPageTheme("video.detail", custom.manifest.id)
+            AppThemeStore.persistCurrent(filesDir)
+            assertTrue("绑定单页主题后必须激活覆盖钩子", AppThemeStore.hasActivePluginOverrides(filesDir))
+        } finally {
+            AppThemeStore.resetForTest()
+        }
+    }
 }
