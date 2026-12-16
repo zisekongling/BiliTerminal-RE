@@ -42,6 +42,21 @@ object ComponentRenderer {
         return null
     }
 
+    /** 仅在存在生效插件/单页覆盖时返回主色，供弹窗等保留 attr 回退链路的组件使用。 */
+    @JvmStatic
+    fun resolveOverridePrimaryOrNull(context: Context?): Int? =
+        activeAppearanceOrNull(context)?.primaryColor?.value
+
+    /** 仅在存在生效插件/单页覆盖时返回主文字色。 */
+    @JvmStatic
+    fun resolveOverrideTextPrimaryOrNull(context: Context?): Int? =
+        activeAppearanceOrNull(context)?.textPrimaryColor?.value
+
+    /** 仅在存在生效插件/单页覆盖时返回次文字色。 */
+    @JvmStatic
+    fun resolveOverrideTextSecondaryOrNull(context: Context?): Int? =
+        activeAppearanceOrNull(context)?.textSecondaryColor?.value
+
     /** 解析当前页面上下文主色（无外部/单页覆盖时零开销回退 [ColorScheme.PRIMARY]）。 */
     @JvmStatic
     @ColorInt

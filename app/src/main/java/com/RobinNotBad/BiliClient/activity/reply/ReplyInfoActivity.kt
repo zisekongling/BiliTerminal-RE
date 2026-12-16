@@ -38,6 +38,8 @@ import java.util.HashSet
 
 class ReplyInfoActivity : BaseActivity() {
 
+    override val appearancePageId: String = "reply.detail"
+
     private var oid: Long = 0
     private var rpid: Long = 0
     private var up_mid: Long = 0

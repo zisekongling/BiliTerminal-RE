@@ -79,6 +79,9 @@
 | 2026-12-16 | `87c47151` | P4/P6 | 合流单次树遍历、新增 5 大核心页 `appearancePageId`、管理页动态页面列表及 `ThemePluginEndToEndTest` | 双 flavor `assembleDebug` + `rebili_watch37` 端到端 2/2 全绿 + `poc21` API 21 0 崩溃 |
 | 2026-12-16 | `3c12241a` | 文档 | 同步 `architecture-map.md` §8.7.1、`FEATURES.md` §14.2/17.4 与 `fix-progress.md` 双 AVD L1 证据 | 111 份 markdownlint 0 错误 |
 | 2026-12-16 | `47bf9317` | P3/P4/P5 | 优化 `ClassicSwitchFactory` 替换顺序与惰性分配；`ComponentRenderer` 语义取色接入 `VideoCardHolder`（修静态色冻结 bug）/`ThemeTint`/`SegmentedBarStyle`/`DownloadListActivity`；新增 `SingleSourceColorGuardTest` | 双 flavor `assembleDebug` + 外观与安全/规范/Java8/Export 全套 JVM 单测绿 |
+| 2026-12-16 | `8d6db909` | 清理/P1 | 移除内置能量主题，老存档静默回落 Material 3；审计矩阵由 168 自动收敛至 112；关闭 H01/H02 | 双 flavor `assembleDebug` + AndroidTest + 外观/守门单测 + Python 28/28 + markdownlint 0 错误 |
+| 2026-12-16 | `03f869f3` | P6 | 实现手表端 `ThemeSettingsActivity` 全 8 种动态表单与实时预览，修复专属设置落盘缺口与缓存键，打通 `bindTarget` 实时解析 | 双 flavor `assembleDebug` + 265 项外观/顶栏/安全/导出守门单测全绿 |
+| 2026-12-16 | `145a89a6` | P6 | 新增 `ThemeAssetManager` 安全解包与有界采样缓存，打通 `.rebtheme` 包内字体/背景图/图标直装渲染与表单素材选择 | 双 flavor `assembleDebug` + `ThemeAssetManagerTest` 与全套守门单测全绿 |
 
 ## 7. 下一步具体工作
 

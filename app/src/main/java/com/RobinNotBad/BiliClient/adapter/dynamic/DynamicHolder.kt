@@ -714,14 +714,17 @@ class DynamicHolder(itemView: View, val mActivity: BaseActivity, val isChild: Bo
         val isSelected = voteInfo.my_votes.contains(option.opt_idx)
 
         if (isSelected) {
-            // 原 bg_vote_option_selected 写死 #FE679A，这里按主题主色现建（0.5dp 描边 + 12% 淡底 + 6dp 圆角，与原件一致）
-            optionView.background = ThemeTint.outlinedBox(context, ColorScheme.PRIMARY, 6f, 0.5f, 0x20)
+            val primary = com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(context)
+            // 原 bg_vote_option_selected 写死 #FE679A，这里按页面上下文主题主色现建（0.5dp 描边 + 12% 淡底 + 6dp 圆角）
+            optionView.background = ThemeTint.outlinedBox(context, primary, 6f, 0.5f, 0x20)
             optionIndicator.text = "✓"
-            optionIndicator.setTextColor(ColorScheme.PRIMARY)
+            optionIndicator.setTextColor(primary)
         } else {
             optionView.setBackgroundResource(R.drawable.bg_vote_option)
             optionIndicator.text = if (isSingleChoice(voteInfo)) "○" else "□"
-            optionIndicator.setTextColor(ColorScheme.TEXT_SECONDARY)
+            optionIndicator.setTextColor(
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveTextSecondaryColor(context)
+            )
         }
 
         // 投票结束或已投票时禁止点击

@@ -390,7 +390,11 @@ class ReplyAdapter(
 
             if (reply.childCount != 0 && !(realPosition == 0 && isDetail)) {
                 replyHolder.childReplyCard.visibility = View.VISIBLE
-                replyHolder.childCount.setTextColor(ColorScheme.PRIMARY)
+                replyHolder.childCount.setTextColor(
+                    com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(
+                        replyHolder.childCount.context
+                    )
+                )
 
                 if (reply.upReplied)
                     replyHolder.childCount.text = UiText.fmt(UiText.of("UP主在内 共%1\$s条回复"), reply.childCount)

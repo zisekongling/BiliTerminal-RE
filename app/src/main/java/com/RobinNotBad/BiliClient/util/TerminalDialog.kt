@@ -1513,13 +1513,19 @@ object TerminalDialog {
             }
         }
 
-        internal fun primaryColor() = attrColor(androidx.appcompat.R.attr.colorPrimary)
+        internal fun primaryColor() =
+            com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveOverridePrimaryOrNull(dialog.context)
+                ?: attrColor(androidx.appcompat.R.attr.colorPrimary)
 
-        internal fun onSurfaceColor() = attrColor(com.google.android.material.R.attr.colorOnSurface)
+        internal fun onSurfaceColor() =
+            com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveOverrideTextPrimaryOrNull(dialog.context)
+                ?: attrColor(com.google.android.material.R.attr.colorOnSurface)
 
         internal fun errorColor() = attrColor(com.google.android.material.R.attr.colorError)
 
-        internal fun secondaryColor() = attrColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        internal fun secondaryColor() =
+            com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveOverrideTextSecondaryOrNull(dialog.context)
+                ?: attrColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
 
         private fun dimen(resId: Int) = dialog.context.resources.getDimensionPixelSize(resId)
 

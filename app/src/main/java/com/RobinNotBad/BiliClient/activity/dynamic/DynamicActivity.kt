@@ -28,6 +28,8 @@ import java.util.regex.Pattern
 
 class DynamicActivity : RefreshMainActivity() {
 
+    override val appearancePageId: String = "dynamic.feed"
+
     private var dynamicList: ArrayList<Dynamic>? = null
     private var dynamicAdapter: DynamicAdapter? = null
     var recentUpList: List<DynamicApi.UpInfo>? = null

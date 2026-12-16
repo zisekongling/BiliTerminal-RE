@@ -135,6 +135,38 @@ object DefaultHostExtensionRegistry : PageRegistry, ComponentRegistry, ActionReg
             requiredComponents = setOf("topbar_back"),
             allowedTemplates = setOf("default", "compact")
         ),
+        "dynamic.feed" to PageDescriptor(
+            pageId = "dynamic.feed",
+            moduleId = "dynamic",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "card", "button", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "reply.detail" to PageDescriptor(
+            pageId = "reply.detail",
+            moduleId = "reply",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "user.profile" to PageDescriptor(
+            pageId = "user.profile",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "tabs", "list"),
+            allowedComponents = setOf("topbar_title", "card", "segmented_bar", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "user.myspace" to PageDescriptor(
+            pageId = "user.myspace",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "header", "list"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
         "player.main" to PageDescriptor(
             pageId = "player.main",
             moduleId = "playback",

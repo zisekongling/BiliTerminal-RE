@@ -18,6 +18,8 @@ import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 
 class UserInfoActivity : BaseActivity() {
 
+    override val appearancePageId: String = "user.profile"
+
     lateinit var udFragment: UserDynamicFragment
 
     @SuppressLint("MissingInflatedId", "InflateParams")

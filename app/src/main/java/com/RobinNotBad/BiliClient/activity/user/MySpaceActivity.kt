@@ -35,6 +35,8 @@ import com.google.android.material.card.MaterialCardView
 
 class MySpaceActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "user.myspace"
+
     private lateinit var userAvatar: ImageView
     private lateinit var userName: TextView
     private lateinit var userFans: TextView
