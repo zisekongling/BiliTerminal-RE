@@ -97,7 +97,7 @@ object DefaultHostExtensionRegistry : PageRegistry, ComponentRegistry, ActionReg
         ),
         "player.main" to PageDescriptor(
             pageId = "player.main",
-            moduleId = "player",
+            moduleId = "playback",
             forceDark = true,
             allowedRegions = setOf("controls_top", "controls_bottom", "controls_right", "overlay"),
             allowedComponents = setOf("player_controls", "player_panel"),

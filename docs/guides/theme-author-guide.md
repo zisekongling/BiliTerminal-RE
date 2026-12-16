@@ -1,0 +1,70 @@
+# RE:哔哩终端 `.rebtheme` 主题作者开发指南
+
+> 面向主题作者（无需掌握 Android 开发）。完整协议细则见[`.rebtheme` 协议规范](../superpowers/specs/2026-12-16-rebtheme-schema.md)。
+
+## 1. 5 分钟制作一个最小主题包
+
+一个最小 `.rebtheme` 只需新建目录并放入两份 JSON：
+
+### `manifest.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "org.example.ocean",
+  "name": "深海",
+  "author": "你的名字",
+  "version": "1.0.0",
+  "extends": "builtin.material3",
+  "requires": ["colors.semantic"],
+  "optional": [],
+  "supportedScopes": ["global"]
+}
+```
+
+### `theme.json`
+
+只写你需要改动的差异项，其余角色自动从父主题继承：
+
+```json
+{
+  "colors": {
+    "primary": "#398BFF",
+    "secondary": "#24C8D8"
+  },
+  "shapes": {
+    "cardRadiusDp": "12dp",
+    "cardStrokeDp": "1dp"
+  }
+}
+```
+
+## 2. 打包与本地校验
+
+在仓库根目录执行（仅需 Python 3.10+，无需安装 Android Studio）：
+
+```powershell
+# 打包并自动执行安全与协议校验
+python tools/appearance/theme_pack.py pack my-theme-dir/ ocean.rebtheme
+
+# 单独校验已有 .rebtheme 文件
+python tools/appearance/theme_pack.py validate ocean.rebtheme
+
+# 一键生成官方 7 套示例 .rebtheme 供参考（极简主色 / 自定义组件 / 完整明暗 / 单页详情 / 卡片混搭 / 圆窄屏自适应 / 独立设置项）
+python tools/appearance/build_examples.py
+```
+
+## 3. 进阶能力速查
+
+- **完整明暗双色**：在 `theme.json` 顶层写暗色，额外增加 `"light": { "colors": { ... } }` 声明亮色校正。
+- **单页独立主题**：在 `theme.json` 中使用 `"pages": { "video.detail": { ... } }`，仅影响目标页面，不会污染全局或首页。
+- **组件级混搭包**：在 `manifest.json` 声明 `"supportedScopes": ["component"]`，用户即可单独将你的卡片风格与其他主题混搭。
+- **圆屏与小屏自适应**：使用 `"rules"` 按 `shape`（`round`/`square`/`rect`）、`maxWidthDp`、`minFontScale`、`lowPowerOnly` 编写差异覆盖。
+- **主题专属设置**：使用 `"settings"` 声明开关、单选或滑动条，宿主自动生成手表端设置页并按主题 ID 隔离保存。
+
+## 4. 不可触碰的安全与边界红线
+
+1. **禁止携带可执行代码**：包内出现 `.dex`、`.apk`、`.so`、`.js`、`.lua`、脚本或二进制可执行文件一律拒绝。
+2. **禁止新增跨页入口或隐藏返回键**：在通用插件系统落地前，主题只能修饰和重排页面已有组件与操作。
+3. **禁止泄露隐私与本机路径**：请勿在主题包中写入任何账号凭据、Cookie 或 `/storage/...`、`C:\Users\...` 路径。
+4. **播放器与伪装页豁免**：播放器页面保持恒暗、伪装页保持独立主题，外部主题不会改写这两类页面。

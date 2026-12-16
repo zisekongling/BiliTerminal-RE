@@ -4518,4 +4518,13 @@
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
     <string name="player_prepare_wait">视频仍在加载中</string>
     <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
+
+    <!-- 外观主题安全恢复页（独立内置，不依赖外部主题） -->
+    <string name="pagename_theme_safe_recovery">主题安全恢复</string>
+    <string name="desc_theme_safe_recovery">本页面不依赖外部主题。若外观异常导致文字看不清或闪退，可一键恢复内置默认外观。</string>
+    <string name="btn_theme_safe_recover_default">恢复内置默认外观</string>
+    <string name="btn_theme_safe_clear_font_bg">仅清除自定义字体与背景</string>
+    <string name="btn_theme_safe_close">关闭</string>
+    <string name="msg_theme_safe_recovered">已恢复内置默认外观</string>
+    <string name="msg_theme_safe_cleared_font_bg">已清除自定义字体与背景</string>
 </resources>

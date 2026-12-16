@@ -69,6 +69,17 @@ object AppearanceManager {
         val version: Int
     )
 
+    /**
+     * 完整外观快照（T03 兼容补齐）：在不改变旧 [Appearance] 构造签名的前提下，
+     * 补齐 `cardStroke`、`textLineSpacing`、`videoCardStyle` 全部已接入设置项。
+     */
+    data class FullAppearance(
+        val base: Appearance,
+        val cardStroke: String,
+        val textLineSpacing: String,
+        val videoCardStyle: String
+    )
+
     // ==================== 版本号 ====================
 
     /** 当前外观版本号。 */
@@ -98,6 +109,14 @@ object AppearanceManager {
         glassComponents = GlassStyle.isEnabled(),
         glassPreset = GlassPreset.current(),
         version = version()
+    )
+
+    /** 读取完整外观快照（含描边、行距、视频卡片样式）。 */
+    fun fullSnapshot(): FullAppearance = FullAppearance(
+        base = snapshot(),
+        cardStroke = CardStrokeStyle.current(),
+        textLineSpacing = TextLineSpacing.current(),
+        videoCardStyle = CardStyle.current()
     )
 
     // ==================== 写入（唯一入口，统一递增版本号） ====================

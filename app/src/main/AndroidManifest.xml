@@ -947,6 +947,12 @@
             android:label="@string/text_disguise_bt_title"
             android:theme="@style/Theme.BiliClient.Disguise.Dialog" />
         <activity
+            android:name=".activity.settings.ThemeSafeRecoveryActivity"
+            android:exported="false"
+            android:label="@string/pagename_theme_safe_recovery"
+            android:screenOrientation="locked"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
+        <activity
             android:name=".activity.SplashActivity"
             android:exported="true"
             android:label="@string/app_name"

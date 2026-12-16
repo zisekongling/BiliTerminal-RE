@@ -1,83 +1,73 @@
 # 外观系统重构与主题插件系统进度
 
 > 本文件跟踪 RE:哔哩终端「外观系统重构与主题插件系统建设」全阶段进度。
-> 设计与规范依据：[外观系统重构路线图](../superpowers/specs/2026-12-15-appearance-roadmap.md)、[主题审计规范](../superpowers/specs/2026-12-15-appearance-audit.md)、[主题插件系统设计](../superpowers/specs/2026-12-16-theme-plugins.md)。
+> 设计与规范依据：[外观系统重构路线图](../superpowers/specs/2026-12-15-appearance-roadmap.md)、[主题审计规范](../superpowers/specs/2026-12-15-appearance-audit.md)、[主题插件系统设计](../superpowers/specs/2026-12-16-theme-plugins.md)、[`.rebtheme` 协议规范](../superpowers/specs/2026-12-16-rebtheme-schema.md)、[主题作者指南](../guides/theme-author-guide.md)。
 > 与全局活台账 [fix-progress.md](fix-progress.md) §2.1 相互引用，不重复抄录长流水；真机与人工取舍见 [P0 交接单](appearance-p0-handoff.md)。
 
 ## 1. 当前状态总览
 
-- **当前分支**：`appearance_system_refactoring`（基线提交 `8e5f26d6`）
-- **当前阶段**：P0 现状复核与缺口补齐 → 启动 P1 审计基础设施
-- **最新源码静态基线（2026-12-16 实测，`8e5f26d6`）**：
-  - 布局 XML：204 份
-  - 样式定义：181 个
-  - 外观设置节点：40 个（未映射 0 个）
-  - 核心主题组合：168 组（7 配色 × 3 风格 × 2 明暗 × 4 玻璃状态）
-  - 无显式 `textSize` 的 `PageTitle` 元素：54 处
+- **当前分支**：`appearance_system_refactoring`
+- **已完成工程底座**：P0 自动化缺口补齐、P1 审计基础设施（离线引擎 + HTML 报告 + Debug 展示页）、P2 统一主题模型与插件契约、P3 单一数据源配色生成器、P4/P5 页面外观上下文缓存与策略渲染、P6 `.rebtheme` 本地主题全生命周期管理 + 独立安全恢复页 + 7 套示例包与作者文档。
+- **最新源码静态基线（2026-12-16 实测）**：
+  - 布局 XML：204 份；样式定义：181 个；外观设置节点：40 个（未映射 0 个）
+  - 核心主题组合：168 组（7 配色 × 3 风格 × 2 明暗 × 4 玻璃状态）；两两组合：234/234 合法值对 100% 覆盖
+  - Energy × Glass 静态覆盖冲突：21 处（7 套基础玻璃 + 14 套预设玻璃）
   - 匿名机型样本：23 组 / 24 个尺寸用例（48 项 JVM 机型单测）
-  - `tools/appearance` 现有 Python 单测：6 项通过；`check_text_styles.py` 通过
+  - `tools/appearance` 全部 Python 单测：26 项通过；`check_text_styles.py` 通过
 
 ## 2. 分阶段任务清单与退出条件
 
 | 阶段 | 目标与核心产物 | 进入条件 | 退出条件 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| P0 现状复核 | 静态清单、设置映射、T01–T04 静态与运行时探针、双主屏基线、P0 交接单 | 仓库基线可编译 | 自动化清单与 T01–T04 静态/探针可复核；缺真机项保留交接单且不伪装通过 | 进行中（自动化缺口补齐中，真机 H01–H03 阻塞待人测） |
-| P1 审计基础设施 | 动态组合矩阵 + 两两组合引擎、故意异常测试夹具、离线 HTML 报告、Debug 真实组件展示页 | P0 自动化清单就绪 | 端到端跑通计划/采样/报告；5 类缺陷夹具准确检出且合法风格差异不误报；Release 包不含展示页 | 待开始 |
-| P2 统一主题模型与插件协议 | `ThemeDefinition`/`ThemeManifest`/`DesignTokens`/`ThemeResolver`/`ResolvedAppearance`/`ScreenProfile`/`ThemeRegistry`/`ThemeValidator`、通用插件预留接口（`PageRegistry`/`ComponentRegistry`/`ActionRegistry`/`ExtensionSlot`）、`.rebtheme` 协议与安全校验 | P1 审计引擎可运行 | 168 组新旧并行解析比对完成并记录差异；循环继承、越权新增操作、压缩炸弹/路径穿越校验全绿 | 待开始 |
-| P3 资源与配色生成 | 单一数据源配色定义 + 幂等生成工具（颜色/明暗/主题/玻璃/弹窗/索引），试验配色端到端验证 | P2 令牌与模型定稿 | 连续生成两次零差异；新增试验配色无需手改多处 XML/Kotlin 且测试矩阵自动增加 24 组 | 待开始 |
-| P4 组件与页面迁移 | 页面级外观上下文，逐类迁移文本/卡片/按钮/开关/单选多选/弹窗/顶底栏/菜单/视频卡/用户动态/评论/播放器 | P3 生成物稳定 | 业务代码消除散落主题分支；每类组件独立通过 L0 + 审计校验且可按类回退 | 待开始 |
-| P5 屏幕适配与性能优化 | `ScreenProfile` 自动适配、圆方窄屏与大字体规则、低功耗/效果降级、局部刷新与缓存、降低遍历分配 | P4 主要组件迁移完成 | 复用 `RoundGeometry`/`RoundInsets`；保留默认零开销路径；输出前后可复测性能数据 | 待开始 |
-| P6 主题插件开放 | 本地 `.rebtheme` 导入/校验/预览/试用（超时自动撤销）/原子确认/卸载/脱敏导出、单页主题与组件混搭、主题专属设置、独立安全恢复页、7 套示例主题包与开发者文档 | P2–P5 稳定通过 | 7 套真实示例包端到端通过；损坏包、依赖缺失、试用超时与崩溃恢复全绿 | 待开始 |
+| P0 现状复核 | 静态清单、T01–T04 结构化分析、`AppearancePerfStats` 零开销探针、双主屏基线、交接单 | 基线可编译 | 自动化清单与 T04 探针就绪；缺真机项保留交接单且不伪装通过 | 自动化已完成；H01–H03 待实体表/人工 |
+| P1 审计基础设施 | 动态 168+ 矩阵 + 234 值对两两组合 + 7 类高风险组合、5 类故意异常测试夹具、离线 HTML 三视图报告、`app/src/debug/` 真实组件展示页与隔离守门测试 | P0 自动化清单就绪 | 端到端冒烟产出离线 HTML；5 类缺陷准确检出且合法风格差异 0 误报；Release 零残留 | L0 + 离线端到端已完成（待模拟器批量扩展采样） |
+| P2 统一主题模型与插件协议 | `TokenValue`（6 语义）/`ScreenProfile`/`ThemeContract`/`HostExtensionContracts`（`PageRegistry`/`ComponentRegistry`/`ActionRegistry`/`ExtensionSlot`）/`ThemeValidator`/`ThemePackageCodec`/`BuiltinThemeCatalog`/`ThemeRegistry`/`ThemeResolver` | P1 审计引擎就绪 | 168 组核心组合与旧模块并行比对 100% 通过；循环继承、越权新增操作、ZIP 炸弹/路径穿越/可执行文件校验全绿 | L0 已完成（168/168 并行比对全绿） |
+| P3 资源与配色生成 | `themes_source.json` 单一数据源 + `gen_themes.py` 幂等生成工具（暗/亮/玻璃/弹窗/禁右滑/索引） | P2 模型定稿 | 连续生成两次 SHA-256 零差异；试验配色一键生成全部变体且测试矩阵自动 +24 | 工具链与验证已完成（待按模块逐步替换线上手写 XML） |
+| P4 组件与页面迁移 | `AppearanceManager.fullSnapshot()`（T03 补齐）、`PageAppearanceContext` 页面级上下文、`ComponentRenderer` 策略层 | P2/P3 稳定 | 保留旧实现可回退；页面与组件按类接入并独立验收 | 基础上下文与首批策略就绪；业务页面按类渐进迁移中 |
+| P5 屏幕适配与性能优化 | `ScreenProfileFactory`（复用 `PaddingSettings`/`RoundInsets`，禁用物理 PPI 推导）、LRU 解析缓存、低功耗/低端/API<21 静态效果降级 | P4 上下文就绪 | 缓存命中与版本号自动失效通过；前后性能须以实机基线对比 | 核心策略与缓存完成；真机前后性能对比待 H03 基线 |
+| P6 主题插件开放 | `ThemeStore`（导入/预览/试用超时自动撤销/冷启崩溃恢复/原子确认/卸载清理/脱敏导出）、`ThemeSettingsStore`、`ThemeSafeRecoveryActivity` 独立恢复页、`build_examples.py` 7 套真实示例包、`theme-author-guide.md` | P2–P5 核心稳定 | 7 套示例包端到端全生命周期测试通过；损坏包、越权包、试用超时与崩溃恢复全绿 | 核心引擎、恢复页、示例包与文档完成（待接入外观设置管理入口 UI 与 L1/L2 验收） |
 
-## 3. P0 基线核实与已知线索（T01–T04）
+## 3. P0 基线线索（T01–T04）核实状态
 
-| 编号 | 线索说明 | 现状核实（2026-12-16） | 验证级别与状态 |
+| 编号 | 线索说明 | 当前进展（2026-12-16） | 验证级别与状态 |
 | --- | --- | --- | --- |
-| T01 | `PageTitle` 能量声明 13sp（26px），基础控件样式写 14sp（28px） | 静态确认 54 处引用无显式 `textSize`；模拟器实测能量下声明 26px、实际 28px | L1 已取证；是否统一字号交人工（交接单 H01） |
-| T02 | `themes_ui_style_energy.xml` 与 `themes_glass.xml` 同写卡片/按钮样式，玻璃后应用覆盖能量 | 静态已确认覆盖顺序；首张设置卡已采底色/描边 | L1 部分取证；按钮与弹窗辨识度取舍交人工（交接单 H02），静态全量冲突表待补 |
-| T03 | `AppearanceManager.snapshot()` 缺失 `cardStroke`、`textLineSpacing`、`videoCardStyle` | 阅读 `AppearanceManager.kt` 实证三项均有 `set*` 与 `bumpVersion`，但未进入 `Appearance` 快照 | 源码实证；P0 清单自动检出，P2 统一快照收口（不借 P0 擅改旧签名破坏兼容） |
-| T04 | `AppearanceApplier` 遍历视图树与挂载 `OnHierarchyChangeListener`，`ClassicSwitchFactory` 就地替换开关 | `AppearanceApplier.kt` 与 `ClassicSwitchFactory.kt` 尚无分段耗时与计数采样点 | 待补零开销 Debug 统计探针（P0 自动化缺口） |
+| T01 | `PageTitle` 能量声明 13sp（26px），实际 14sp（28px） | 静态分析与离线审计引擎均可精确检出；未擅自改线上视觉 | L1 已取证；是否统一交人工（交接单 H01） |
+| T02 | Energy 与 Glass 同写卡片/按钮样式 | `inventory.py` 自动输出全部 21 处冲突明细 | L0 + L1 部分取证；辨识度取舍交人工（交接单 H02） |
+| T03 | `AppearanceManager.snapshot()` 缺失 3 项 | 保留旧 `Appearance` 签名零破坏，新增 `AppearanceManager.fullSnapshot()` 补齐 `cardStroke`/`textLineSpacing`/`videoCardStyle` | L0 单测通过 |
+| T04 | 遍历节点、监听器与开关替换无采集点 | 新增默认关闭零开销 `AppearancePerfStats` 并接入 `AppearanceApplier`/`ClassicSwitchFactory` 与 Debug 展示页 | L0 单测通过；真机分段耗时待 H03 采集 |
 
-## 4. 阻塞项与人工验收项
+## 4. 阻塞项与人工验收项（严禁伪装通过）
 
-下列条目依赖实体手表或人眼主观判断，**禁止伪装通过**，详情见 [P0 交接单](appearance-p0-handoff.md)：
+1. **H01（L2 人工取舍）**：能量风格标题保持统一 14sp，还是按能量声明缩小至 13sp（见 [P0 交接单](appearance-p0-handoff.md)）。
+2. **H02（L2 人工取舍）**：能量 × 玻璃三档及亮色背景图下的组件辨识度与风格边界。
+3. **H03（L2 真机性能基线）**：实体手表 4 档配置的冷启动、设置切换、滚动 `gfxinfo framestats` P95 与主观流畅度；P5 性能优化对比须基于此实机数据。
+4. **低版本实机（API 19–22）与设置管理入口真机体验**：本机仅有 `poc19`/`poc21`/`wear5`/`rebili_watch37` AVD，后续可在 AVD 补跑 L1 崩溃/控件树检查，真机观感仍由人工确认。
 
-1. **H01（L2 人工取舍）**：能量风格标题保持统一 14sp，还是按能量声明缩小至 13sp。
-2. **H02（L2 人工取舍）**：能量 × 玻璃三档（主次分明 / 稳扎稳打 / 晶莹剔透）及亮色背景图下按钮与弹窗的辨识度与风格保留边界。
-3. **H03（L2 真机性能基线）**：实体手表上 4 档配置的冷启动、设置切换、固定列表滚动（含 `gfxinfo framestats` P95 与帧数）及主观流畅度；模拟器耗时不替代真机性能基线。
-4. **低版本 Android 实机覆盖（API 19–22）**：当前尚缺真机实测；本机存在 `poc19`/`poc21` AVD，后续可补 L1 功能与崩溃兼容检查，但真机性能仍待实体设备。
-5. **旧版页面边界候选缺陷**：`WatchBarsTest` 在 2× 字号与圆屏下的 3 项历史失败（待结合 `2362e05f` 修复后在 P1 复测归因）。
+## 5. 重要文件索引
 
-## 5. 架构决策记录
+- 静态清点与审计工具：`tools/appearance/inventory.py`、`pairwise.py`、`audit_engine.py`、`report_html.py`、`theme_pack.py`、`gen_themes.py`、`build_examples.py`
+- Debug 专属展示页：`app/src/debug/java/com/RobinNotBad/BiliClient/debug/AppearanceShowcaseActivity.kt`、`app/src/debug/res/layout/activity_appearance_showcase.xml`
+- P2–P6 核心主题系统：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/theme/`（`TokenValue.kt`、`ScreenProfile.kt`、`ScreenProfileFactory.kt`、`ThemeContract.kt`、`HostExtensionContracts.kt`、`ThemeValidator.kt`、`ThemePackageCodec.kt`、`BuiltinThemeCatalog.kt`、`ThemeRegistry.kt`、`ThemeResolver.kt`、`PageAppearanceContext.kt`、`ComponentRenderer.kt`、`ThemeSettingsStore.kt`、`ThemeStore.kt`）
+- 独立安全恢复页：`app/src/main/java/com/RobinNotBad/BiliClient/activity/settings/ThemeSafeRecoveryActivity.kt`
+- 探针与快照扩展：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/AppearancePerfStats.kt`、`AppearanceManager.kt`
 
-- **公开仓 / 私有仓隔离**：外观重构与主题插件全部属于公开功能，严禁引入任何 `private/` 实现细节或逆向产物。
-- **Debug 隔离红线**：P1 组件展示页仅置于 `app/src/debug/`，清单声明挂 `android:permission="android.permission.DUMP"`，绝不修改 `app/src/main/AndroidManifest.xml`，确保 Release 包零残留。
-- **通用插件边界**：在通用插件系统正式落地前，主题插件仅可修饰和重排目标页面已有且允许调整的组件与操作，禁止跨页新增入口或执行任意代码；P2 预留 `PageRegistry`、`ComponentRegistry`、`ActionRegistry`、`ExtensionSlot` 契约。
-- **API 19 与双 Flavor 兼容**：纯 Kotlin / Android View / XML / `org.json`，不引入 Compose 或重型第三方依赖，每个小步验证 `standard` 与 `coexist` 双 flavor。
-
-## 6. 重要文件索引
-
-- 静态与审计工具：`tools/appearance/inventory.py`、`tools/appearance/capture.py`、`tools/appearance/device_samples.py`、`tools/appearance/check_text_styles.py`、`tools/appearance/gen_light_mode.py`
-- 外观核心源码：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/`
-- 仪器测试基线：`app/src/androidTest/java/com/RobinNotBad/BiliClient/uitest/AppearanceBaselineTest.java`、`AppearanceFlowTest.java`
-- 机型与纯函数单测：`app/src/test/java/com/RobinNotBad/BiliClient/ui/appearance/`
-- 匿名机型数据：`app/src/test/resources/watch-ui/appearance-samples.tsv`、`device-profiles.tsv`
-
-## 7. 提交与验证记录
+## 6. 提交与验证记录
 
 | 日期 | 提交 | 阶段 | 摘要 | 验证状态 |
 | --- | --- | --- | --- | --- |
-| 2026-12-15 | `f4f6f36c` | P0 | 确立外观重构路线图与 P0/P1 审计规范 | 文档提交 |
-| 2026-12-15 | `35dcd7e2` | P0 | 匿名机型样本与 48 项 JVM 几何密度单测 | L0 通过 |
-| 2026-12-15 | `a2a1da4d` | P0 | P0 静态清单与下载/设置页设备基线采样 | L0 + 双模拟器 L1 |
-| 2026-12-15 | `34271c4d` | P0 | 设置回显、列表复用、返回栈测试与 P0 交接单 | L0 + 双模拟器 L1 |
-| 2026-12-16 | `8e5f26d6` | P0 | 明确单页主题、组件混搭与通用插件扩展边界 | 文档提交 |
+| 2026-12-15 | `f4f6f36c`–`34271c4d` | P0 | 路线图、审计规范、匿名机型样本、基线与交互测试、P0 交接单 | L0 + 双模拟器 L1 |
+| 2026-12-16 | `8e5f26d6` | 规划 | 明确单页主题、组件混搭与通用插件扩展边界 | 文档提交 |
+| 2026-12-16 | `6afe5c12` | P0 | 建立持续进度文档并与 `fix-progress.md` 互链 | markdownlint 0 错误 |
+| 2026-12-16 | `7c321fb3` | P0 | 补齐 T01–T04 静态分析与默认零开销 `AppearancePerfStats` 探针 | 双 flavor `assembleDebug` + 外观单测 + Python 单测全绿 |
+| 2026-12-16 | `76f3445a` | P1 | 动态 168+ 矩阵、234 值对两两组合、5 类异常夹具与离线 HTML 报告 | 16/16 Python 单测 + 冒烟报告通过 |
+| 2026-12-16 | `a7ef446e` | P1 | `app/src/debug/` 专属真实组件展示页与 Release 隔离守门单测 | 双 flavor `assembleDebug` + 安全/规范/外观单测全绿 |
+| 2026-12-16 | `4bbf57ea` | P2 | 定稿 `.rebtheme` Schema v1 与 `theme_pack.py` 安全打包校验工具 | 23/23 Python 单测 + markdownlint 0 错误 |
+| 2026-12-16 | `e5cbb415` | P2 | 统一主题模型、解析追踪、通用插件四接口契约、编解码器与 168 组合并比对 | 双 flavor `assembleDebug` + `Java8ApiGuardTest` + `ThemeSystemP2Test` 全绿 |
+| 2026-12-16 | `460f4be2` | P3/P6 | `themes_source.json` + 幂等配色生成器 `gen_themes.py` + 7 套示例 `.rebtheme` 生成器 | 26/26 Python 单测全绿 |
 
-## 8. 下一步具体工作
+## 7. 下一步具体工作
 
-1. 补齐 P0 自动化缺口：
-   - 升级 `tools/appearance/inventory.py`，结构化输出 T01–T04 静态证据（样式覆盖冲突矩阵、`AppearanceManager` 快照缺口检查、硬编码字面量候选分类）及对应单测。
-   - 在 `AppearanceApplier` / `ClassicSwitchFactory` 增加默认关闭、零开销的 T04 运行时统计探针（访问节点数、监听器安装数、开关替换数、分段耗时 ns）并补 JVM 单测。
-2. 启动 P1 审计基础设施：
-   - 建立动态核心矩阵 + 两两组合生成器 + 静态/设备混合检查引擎 + 离线 HTML 报告生成器，并以 5 类故意异常测试夹具 + 合法差异反例验收。
-   - 构建 `app/src/debug/` 专属真实组件展示页与采样导出。
+1. 在外观设置页挂载本地主题管理入口（查看当前/内置/已安装主题、本地 `.rebtheme` 导入、预览、15 秒试用倒计时与确认、单页主题绑定、组件混搭选择、主题专属设置自动渲染、导出与直达 `ThemeSafeRecoveryActivity`）。
+2. 将 P4 `ComponentRenderer` 与 `PageAppearanceContext` 逐类接入生产业务页面（按 文本 → 卡片 → 按钮 → 开关 → 弹窗 → 顶底栏 → 菜单 → 视频卡 → 用户动态 → 评论 → 播放器 顺序分步迁移，每类独立验证且可回退）。
+3. 将 P3 生成物与现有手写 `colors.xml`/`themes.xml`/`themes_glass.xml` 逐文件核对收敛，替换重复手工映射。
+4. 在 `poc19`（API 19）与 `wear5`（圆屏）AVD 上运行 `AppearanceShowcaseActivity` + `AppearanceFlowTest` 补采 L1 数据，收集人工反馈的 H01–H03 实机基线后再推进 P5 深度热路径优化。
