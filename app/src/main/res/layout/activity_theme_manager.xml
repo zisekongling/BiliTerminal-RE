@@ -21,7 +21,8 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/pagename_theme_manager"
-            android:textAppearance="@style/TextAppearance.ReBili.PageTitle" />
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
+            app:drawableStartCompat="@drawable/arrow_back" />
 
         <TextClock
             android:id="@+id/timeText"
