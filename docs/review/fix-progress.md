@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 空间「专栏」Tab 支持按标题搜索（控制台反馈 #656，L0 已验）**：
+  - **需求**：用户希望主页的专栏像视频一样支持搜索。
+  - **接口核实**：`x/space/wbi/article` 不接受关键词（带与不带 `keyword` 返回相同的条数与标题）；`x/web-interface/wbi/search/type?search_type=article` 的 `mid` 过滤也被忽略，全局专栏搜索后自己筛不可靠。故客户端从第一页起逐页拉取该 UP 的专栏、按标题本地匹配。
+  - **改法**：新增 `util/ArticleSearchScanner`（`matches` 不区分大小写，空关键词不过滤；`collect` 负责翻页—过滤—成批，命中按整页一起收，失败时游标停在失败页）。`UserArticleFragment` 换用 `fragment_user_article.xml`（与「视频」Tab 同款搜索栏，随列表滚动收起；本页无排序入口），回车或点右侧搜索图标即搜，同一个词再点不重复请求；换词、下拉刷新、页面重建都从第一页重拉并按代次丢弃旧响应，触底从上次停下的服务端页码继续扫描；失败保留旧列表，空态区分「TA 还没有投稿过专栏~」「没有搜到相关专栏~」与加载失败。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.util.ArticleSearchScannerTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1` → `ArticleSearchScannerTest` 10 例全过，BUILD SUCCESSFUL（2m17s，两种 flavor 的 Debug 均编过）。
+  - **未验证（L2，交人工）**：真机上专栏 Tab 搜索栏样式与输入法不会自动弹出；输入关键词后的结果、触底续扫、换词/清空恢复全部、无结果与失败空态；搜索栏随列表滚动收起与滑回。
+
 - **26.12.16 听歌模式常驻通知反复弹出，新增「听歌通知条」开关（用户报 #655，L0 已验）**：
   - **现象**：小天才手表听歌时通知一直弹，点一下要卡一会才进应用且歌会暂停；用户要求加设置把通知关掉。
   - **根因**：`AudioPlayerService.updateNotification` 把播放进度按 10 秒分桶写进刷新键，通知正文里的时长也每 10 秒变一次，等于每 10 秒 `notify` 一次（配 `.setOnlyAlertOnce(true)` 仍会在手表上反复刷新/弹条）；而且没有单独关掉听歌通知的开关，原来的「后台播放通知条」只管视频页。
