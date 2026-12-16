@@ -71,6 +71,42 @@ class UpdateReleaseTest {
         assertEquals(2610020, meta.versionCode)
     }
 
+    @Test
+    fun parseMeta_swappedNewSchemeMetadata_usesTag() {
+        // 26.12.15.1 的 Gitee 发行版曾把 versionCode / versionName 写反，导致客户端误判「没有更新」。
+        val body = "## 更新内容\n\n<!-- update: versionCode=26.12.15.1 versionName=26121501 forceUpdate=false -->"
+        val meta = UpdateRelease.parseMeta(body, "26.12.15.1")
+        assertEquals(26121501, meta.versionCode)
+        assertEquals("26.12.15.1", meta.versionName)
+        assertFalse(meta.forceUpdate)
+    }
+
+    @Test
+    fun parseMeta_blankVersionName_usesNewTagCode() {
+        val body = "## 更新内容\n\n<!-- update: versionCode=26121501 versionName= forceUpdate=false -->"
+        val meta = UpdateRelease.parseMeta(body, "26.12.15.1")
+        assertEquals(26121501, meta.versionCode)
+        assertEquals("26.12.15.1", meta.versionName)
+    }
+
+    @Test
+    fun parseMeta_validButWrongCode_prefersTagAndKeepsForceFlag() {
+        // tag 才是发行版的稳定标识；即使元数据里的 code 是合法整数但与 tag 不符，也不能采信。
+        val body = "<!-- update: versionCode=2612150 versionName=26.12.15.0 forceUpdate=true -->"
+        val meta = UpdateRelease.parseMeta(body, "26.12.15.1")
+        assertEquals(26121501, meta.versionCode)
+        assertEquals("26.12.15.1", meta.versionName)
+        assertTrue(meta.forceUpdate)
+    }
+
+    @Test
+    fun parseMeta_unparseableTag_usesValidMetadata() {
+        val body = "<!-- update: versionCode=26121501 versionName=26.12.15.1 forceUpdate=false -->"
+        val meta = UpdateRelease.parseMeta(body, "custom-build")
+        assertEquals(26121501, meta.versionCode)
+        assertEquals("26.12.15.1", meta.versionName)
+    }
+
     // ==================== tag 推算 ====================
 
     @Test
@@ -86,6 +122,25 @@ class UpdateReleaseTest {
     }
 
     @Test
+    fun deriveVersionCode_newSchemeStable() {
+        assertEquals(26110800, UpdateRelease.deriveVersionCode("26.11.08"))
+        assertEquals(26121500, UpdateRelease.deriveVersionCode("26.12.15"))
+        assertEquals("同日重发用 .N 的序号", 26121501, UpdateRelease.deriveVersionCode("26.12.15.1"))
+        assertEquals(26110902, UpdateRelease.deriveVersionCode("26.11.09.2"))
+    }
+
+    @Test
+    fun deriveVersionCode_newSchemeBetaAndExp() {
+        assertEquals(26111711, UpdateRelease.deriveVersionCode("26.11.17-beta.1"))
+        assertEquals(26111712, UpdateRelease.deriveVersionCode("26.11.17-beta.2"))
+        assertEquals(26111811, UpdateRelease.deriveVersionCode("26.11.18-beta.1"))
+        assertEquals(26110821, UpdateRelease.deriveVersionCode("26.11.08-exp.1"))
+        assertEquals(26121529, UpdateRelease.deriveVersionCode("26.12.15-exp.9"))
+        assertEquals(26121501, UpdateRelease.deriveVersionCode("v26.12.15.1"))
+        assertEquals(26120501, UpdateRelease.deriveVersionCode("26.12.5.1"))
+    }
+
+    @Test
     fun deriveVersionCode_invalidReturnsZero() {
         assertEquals(0, UpdateRelease.deriveVersionCode("v1.2"))
         assertEquals(0, UpdateRelease.deriveVersionCode("nightly"))
@@ -93,6 +148,13 @@ class UpdateReleaseTest {
         assertEquals(0, UpdateRelease.deriveVersionCode(null))
         assertEquals(0, UpdateRelease.deriveVersionCode("26.10.02-rc1"))
         assertEquals(0, UpdateRelease.deriveVersionCode("199.10.02"))
+        assertEquals(0, UpdateRelease.deriveVersionCode("26.13.01"))
+        assertEquals(0, UpdateRelease.deriveVersionCode("26.12.32"))
+        assertEquals("稳定版同日序号最大 9", 0, UpdateRelease.deriveVersionCode("26.12.15.10"))
+        assertEquals("渠道序号从 1 开始", 0, UpdateRelease.deriveVersionCode("26.12.15-beta.0"))
+        assertEquals("渠道序号最大 9", 0, UpdateRelease.deriveVersionCode("26.12.15-exp.10"))
+        assertEquals(0, UpdateRelease.deriveVersionCode("26.12.15-rc.1"))
+        assertEquals("同日序号与渠道后缀不能混用", 0, UpdateRelease.deriveVersionCode("26.12.15.1-beta.1"))
     }
 
     // ==================== 去掉元数据 ====================

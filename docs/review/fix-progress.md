@@ -18,6 +18,10 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 Gitee 发行版更新元数据写反导致“检查不到更新”（已定位并修复，L0 已验）**：26.12.15.1 的 Gitee 发行版说明末尾写成 `versionCode=26.12.15.1 versionName=26121501`，客户端 `toIntOrNull()` 丢掉非法 `versionCode` 后回落到旧版 7 位算法（4 段 tag 只取前三段 → `2612150`），比当前安装包的 `26121501` 小，`hasUpdate` 判 false。已在 Gitee 发行版编辑页把元数据改为 `versionCode=26121501 versionName=26.12.15.1 forceUpdate=false`，并核对 `release.release.description` 尾部已生效（tag 注释消息里的旧注释不改，客户端读的是发行版正文，不是 tag message）。
+  - **客户端加固**：`util/UpdateRelease.kt` 的 `deriveVersionCode` 补齐三通道新编码 `YYMMDD × 100 + 渠道码 × 10 + 序号`（stable 无后缀 / `.N`，beta `-beta.N`，exp `-exp.N`；26.11.08 之前保留旧口径 `YYMMDD × 10`），并拒绝非法日期、越界序号和混用后缀；`parseMeta` 改为 tag 可解析时版本号与版本名一律以 tag 为准，元数据只保留 `forceUpdate` 并给无法解析的 tag 兜底。
+  - **单测**：`UpdateReleaseTest` 新增写反元数据、空 versionName、合法但错误的 code、tag 不可解析兜底、新方案 stable / beta / exp 与非法 tag 用例；L0 已验：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.util.UpdateReleaseTest" --console=plain --no-parallel --max-workers=1` 25 例全过，`./gradlew.bat :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL，两份文档 markdownlint 0 issues。
+
 - **26.12.16 UI 测试不通过项修复（L0、L1 已验，待真机观感确认）**：审查并复跑紧屏 / 圆屏 UI 测试，原先不通过集中在收藏夹、下载、缓存、多选底栏、离线操作页、蓝牙伪装页、更新页和播放器设置页；`TextClock` 在 0.5 字号「04:44」等分钟字形下还会被裁掉右侧 1px。已修：
   - 圆屏顶栏与底栏：`TopbarActions` 把分享按钮右缘从 46dp 收到 56dp 落入圆内；`RoundBottomBar` 区分真实字形行框与定高单行按钮，紧屏收缩只执行一次、子项关闭基线对齐，并在圆屏改变 padding 后补一次布局；`WatchChrome` 收紧底栏按钮左右内边距和竖向内边距、统一对顶栏按钮与空态文字限字。
   - 页面布局与文案：`activity_simple_refresh` 把多选 / 管理条固定到列表下方完成可用性布局，`activity_bangumi_cache` 的开始按钮改为均分宽度；收藏夹、下载和文件夹列表接入收紧后的底栏，蓝牙伪装页、更新页、播放器设置页给圆屏标题 / 按钮 / 底部操作区留出圆弦内空间，并限制极端字号自动撑出屏幕。

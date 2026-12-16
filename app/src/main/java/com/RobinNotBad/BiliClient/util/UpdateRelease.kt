@@ -6,10 +6,15 @@ package com.RobinNotBad.BiliClient.util
  * Gitee 与 GitHub 的 Release JSON 在 `tag_name` / `body` / `assets[].name` /
  * `assets[].browser_download_url` 这几个字段上形状一致，所以两边共用一份解析。
  *
- * 版本号来源有两条路，优先元数据、其次按 tag 推算：
- * 1. Release 说明末尾由 CI 写入的机器可读元数据
- *    `<!-- update: versionCode=2610020 versionName=26.10.02 forceUpdate=false -->`；
- * 2. 元数据缺失时按 tag 推算（`26.10.02` → `2610020`，即 YYMMDD 后补一个 0）。
+ * 版本号以 tag 为主，Release 说明末尾的元数据只用于 `forceUpdate` 和无法识别的 tag 兜底：
+ * 1. tag 可解析时严格按 `docs/version-channels.md` 推算：`26.12.15` → `26121500`、
+ *    `26.12.15.1` → `26121501`、`26.11.17-beta.1` → `26111711`、`26.11.08-exp.1` → `26110821`；
+ * 2. 新通道方案（26.11.08）之前的旧 tag 仍按老口径 `YYMMDD × 10` 推算（`26.10.02` → `2610020`）；
+ * 3. tag 完全无法解析时才采用 CI 写入的元数据
+ *    `<!-- update: versionCode=26121501 versionName=26.12.15.1 forceUpdate=false -->`。
+ *
+ * 曾经出现过 Gitee 发行版说明把 `versionCode` / `versionName` 写反的事故；tag 是发行版的稳定标识，
+ * 因此即使元数据合法但与 tag 不一致，也以 tag 推算结果为准，避免把新版本静默判成“没有更新”。
  */
 object UpdateRelease {
 
@@ -22,8 +27,16 @@ object UpdateRelease {
     /** 与 CI 写入格式严格对应，见 `.github/workflows/build-release.yml` 的「计算发行 tag 与发布说明」。 */
     private val META_REGEX = Regex("<!--\\s*update:\\s*(.*?)\\s*-->")
 
+    /** `YY.MM.DD` / `YY.MM.DD.N` / `YY.MM.DD-beta.N` / `YY.MM.DD-exp.N`。 */
+    private val TAG_REGEX = Regex(
+        "^(\\d{1,2})\\.(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d+))?(?:-(beta|exp)\\.(\\d+))?$"
+    )
+
+    /** 新三通道编码从 26.11.08 开始生效，此前是 `YYMMDD × 10` 的旧编码。 */
+    private const val NEW_SCHEME_FROM_YYMMDD = 261108
+
     /**
-     * 解析 Release 说明里的元数据；缺失或不可解析时回落到 tag 推算。
+     * 解析 Release 说明里的元数据；tag 可解析时版本号与版本名一律以 tag 为准。
      *
      * @param body Release 说明（可能为 null）
      * @param tag  发行 tag，如 `26.10.02`
@@ -40,9 +53,14 @@ object UpdateRelease {
             }
         }
 
-        val codeFromMeta = tokens["versionCode"]?.toIntOrNull()
-        val versionCode = if (codeFromMeta != null && codeFromMeta > 0) codeFromMeta else deriveVersionCode(tag)
-        val versionName = tokens["versionName"]?.takeIf { it.isNotBlank() } ?: tag
+        val tagCode = deriveVersionCode(tag)
+        val codeFromMeta = tokens["versionCode"]?.toIntOrNull()?.takeIf { it > 0 }
+        val versionCode = if (tagCode > 0) tagCode else codeFromMeta ?: 0
+        val versionName = if (tagCode > 0) {
+            tag?.trim()
+        } else {
+            tokens["versionName"]?.takeIf { it.isNotBlank() } ?: tag
+        }
         val forceUpdate = tokens["forceUpdate"]?.lowercase() == "true"
         return Meta(versionCode, versionName, forceUpdate)
     }
@@ -51,18 +69,44 @@ object UpdateRelease {
     fun stripMeta(body: String?): String = META_REGEX.replace(body.orEmpty(), "").trim()
 
     /**
-     * 按 tag 推算 versionCode：`26.10.02` → `2610020`（YYMMDD 后补一个 0，见发版约定）。
+     * 按 tag 推算 versionCode，口径见 `docs/version-channels.md` §2。
      *
-     * 允许前缀 `v`、允许省略前导零；不足三段或含非数字时返回 0（调用方据此报错，而不是当成"没有更新"）。
+     * - 新方案：`YYMMDD × 100 + 渠道码 × 10 + 当日序号`，stable 无后缀或 `.N`，beta / exp 为 `-beta.N` / `-exp.N`；
+     * - 旧方案（26.11.08 之前）：`YYMMDD × 10`，沿用历史兜底口径；
+     * - 允许前缀 `v`、允许省略前导零；格式不符、日期非法或序号越界时返回 0
+     *   （调用方据此报错，而不是当成“没有更新”）。
      */
     fun deriveVersionCode(tag: String?): Int {
         val cleaned = tag.orEmpty().trim().removePrefix("v").removePrefix("V")
-        val parts = cleaned.split('.')
-        if (parts.size < 3) return 0
-        val nums = parts.take(3).map { it.trim().toIntOrNull() ?: return 0 }
-        if (nums.any { it < 0 || it > 99 }) return 0
-        val yymmdd = nums[0] * 10000 + nums[1] * 100 + nums[2]
-        return yymmdd * 10
+        val match = TAG_REGEX.matchEntire(cleaned) ?: return 0
+        val year = match.groupValues[1].toIntOrNull() ?: return 0
+        val month = match.groupValues[2].toIntOrNull() ?: return 0
+        val day = match.groupValues[3].toIntOrNull() ?: return 0
+        if (year !in 0..99 || month !in 1..12 || day !in 1..31) return 0
+        val yymmdd = year * 10000 + month * 100 + day
+        if (yymmdd < NEW_SCHEME_FROM_YYMMDD) return yymmdd * 10
+
+        val stableSeqRaw = match.groupValues[4]
+        val channel = match.groupValues[5]
+        val channelSeqRaw = match.groupValues[6]
+        // 同日重发序号（.N）和渠道后缀（-beta.N / -exp.N）不可能同时出现，同时出现说明 tag 不合法。
+        if (stableSeqRaw.isNotEmpty() && channel.isNotEmpty()) return 0
+
+        val base = yymmdd * 100
+        if (channel.isEmpty()) {
+            val stableSeq = if (stableSeqRaw.isEmpty()) 0 else stableSeqRaw.toIntOrNull() ?: return 0
+            if (stableSeq !in 0..9) return 0
+            return base + stableSeq
+        }
+
+        val channelCode = when (channel) {
+            "beta" -> 1
+            "exp" -> 2
+            else -> return 0
+        }
+        val channelSeq = channelSeqRaw.toIntOrNull() ?: return 0
+        if (channelSeq !in 1..9) return 0
+        return base + channelCode * 10 + channelSeq
     }
 
     /**
