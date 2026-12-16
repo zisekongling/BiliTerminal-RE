@@ -1,0 +1,525 @@
+package com.RobinNotBad.BiliClient.ui.appearance.theme
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/** `.rebtheme` 导入结果：包含解码后的主题与校验结论。 */
+data class ThemeImportResult(
+    val definition: ThemeDefinition?,
+    val validation: ThemeValidationResult
+) {
+    val isSuccess: Boolean get() = definition != null && validation.isValid
+}
+
+/**
+ * `.rebtheme` 协议编解码器（纯 Kotlin + `org.json`，兼容 Android API 19）。
+ *
+ * - 安装时一次性解码与校验，禁止在列表绑定或绘制帧中调用。
+ * - 导出时强制执行脱敏检查，不携带用户账号、本机路径或未授权资源。
+ */
+object ThemePackageCodec {
+
+    fun decodeZip(
+        input: InputStream,
+        source: ThemeSource = ThemeSource.IMPORTED,
+        lookupTheme: (String) -> ThemeDefinition? = { null }
+    ): ThemeImportResult {
+        val (entries, zipErrors) = ThemeValidator.readSecureZip(input)
+        val errors = ArrayList(zipErrors)
+        val manifestBytes = entries["manifest.json"]
+        val themeBytes = entries["theme.json"]
+        if (manifestBytes == null) errors.add("缺少必填文件 manifest.json")
+        if (themeBytes == null) errors.add("缺少必填文件 theme.json")
+        if (errors.isNotEmpty()) {
+            return ThemeImportResult(null, ThemeValidationResult(errors, emptyList()))
+        }
+
+        val manifestText = manifestBytes!!.toString(Charsets.UTF_8)
+        val themeText = themeBytes!!.toString(Charsets.UTF_8)
+        val leakErrors = ThemeValidator.checkSensitiveLeak(manifestText + "\n" + themeText)
+        if (leakErrors.isNotEmpty()) {
+            return ThemeImportResult(null, ThemeValidationResult(leakErrors, emptyList()))
+        }
+
+        return try {
+            val manifestJson = JSONObject(manifestText)
+            val themeJson = JSONObject(themeText)
+            val definition = decodeJson(manifestJson, themeJson, source)
+            val validation = ThemeValidator.validateDefinition(definition, lookupTheme)
+            ThemeImportResult(if (validation.isValid) definition else null, validation)
+        } catch (e: Exception) {
+            ThemeImportResult(null, ThemeValidationResult(listOf("JSON 解析异常：${e.message}"), emptyList()))
+        }
+    }
+
+    fun encodeZip(definition: ThemeDefinition): ByteArray {
+        val manifestStr = encodeManifest(definition.manifest).toString(2)
+        val themeStr = encodeTheme(definition).toString(2)
+        val leakErrors = ThemeValidator.checkSensitiveLeak(manifestStr + "\n" + themeStr)
+        if (leakErrors.isNotEmpty()) {
+            throw IllegalArgumentException(leakErrors.joinToString("; "))
+        }
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            zos.putNextEntry(ZipEntry("manifest.json"))
+            zos.write(manifestStr.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+
+            zos.putNextEntry(ZipEntry("theme.json"))
+            zos.write(themeStr.toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+        }
+        return out.toByteArray()
+    }
+
+    fun decodeZipBytes(
+        bytes: ByteArray,
+        source: ThemeSource = ThemeSource.IMPORTED,
+        lookupTheme: (String) -> ThemeDefinition? = { null }
+    ): ThemeImportResult = decodeZip(ByteArrayInputStream(bytes), source, lookupTheme)
+
+    fun decodeJson(manifestObj: JSONObject, themeObj: JSONObject, source: ThemeSource): ThemeDefinition {
+        val manifest = ThemeManifest(
+            schemaVersion = manifestObj.optInt("schemaVersion", -1),
+            id = manifestObj.optString("id", ""),
+            name = manifestObj.optString("name", ""),
+            author = manifestObj.optString("author", ""),
+            version = manifestObj.optString("version", ""),
+            minHostVersion = manifestObj.optString("minHostVersion", "").ifEmpty { null },
+            extendsThemeId = manifestObj.optString("extends", "").ifEmpty { null },
+            requires = readStringList(manifestObj.optJSONArray("requires")),
+            optional = readStringList(manifestObj.optJSONArray("optional")),
+            supportedScopes = readStringList(manifestObj.optJSONArray("supportedScopes")).toSet()
+                .ifEmpty { setOf("global") },
+            source = source
+        )
+        val darkTokens = decodeDesignTokens(themeObj)
+        val lightObj = themeObj.optJSONObject("light")
+        val lightTokens = if (lightObj != null) decodeDesignTokens(lightObj) else darkTokens
+
+        val pageOverrides = ArrayList<PageOverrideDef>()
+        val pagesObj = themeObj.optJSONObject("pages")
+        if (pagesObj != null) {
+            val keys = pagesObj.keys()
+            while (keys.hasNext()) {
+                val pageId = keys.next()
+                val pObj = pagesObj.optJSONObject(pageId) ?: continue
+                pageOverrides.add(
+                    PageOverrideDef(
+                        pageId = pageId,
+                        regionId = pObj.optString("region", "").ifEmpty { null },
+                        componentId = pObj.optString("component", "").ifEmpty { null },
+                        layoutTemplate = pObj.optString("template", "").ifEmpty { null },
+                        reorderedComponents = readStringList(pObj.optJSONArray("reorderedComponents")),
+                        hiddenComponents = readStringList(pObj.optJSONArray("hiddenComponents")).toSet(),
+                        requestedActions = readStringList(pObj.optJSONArray("addActions")),
+                        tokens = decodeDesignTokens(pObj)
+                    )
+                )
+            }
+        }
+
+        val rules = ArrayList<ThemeScreenRule>()
+        val rulesArr = themeObj.optJSONArray("rules")
+        if (rulesArr != null) {
+            for (i in 0 until rulesArr.length()) {
+                val rObj = rulesArr.optJSONObject(i) ?: continue
+                val wObj = rObj.optJSONObject("when") ?: JSONObject()
+                val applyObj = rObj.optJSONObject("apply") ?: JSONObject()
+                rules.add(
+                    ThemeScreenRule(
+                        id = rObj.optString("id", "rule_$i"),
+                        whenShape = parseShape(wObj.optString("shape", "")),
+                        maxWidthDp = if (wObj.has("maxWidthDp")) wObj.optDouble("maxWidthDp").toFloat() else null,
+                        minWidthDp = if (wObj.has("minWidthDp")) wObj.optDouble("minWidthDp").toFloat() else null,
+                        minFontScale = if (wObj.has("minFontScale")) wObj.optDouble("minFontScale").toFloat() else null,
+                        maxApiLevel = if (wObj.has("maxApiLevel")) wObj.optInt("maxApiLevel") else null,
+                        lowPowerOnly = wObj.optBoolean("lowPowerOnly", false),
+                        applyTokens = decodeDesignTokens(applyObj)
+                    )
+                )
+            }
+        }
+
+        val settings = ArrayList<ThemeSettingDef>()
+        val settingsArr = themeObj.optJSONArray("settings")
+        if (settingsArr != null) {
+            for (i in 0 until settingsArr.length()) {
+                val sObj = settingsArr.optJSONObject(i) ?: continue
+                val type = parseSettingType(sObj.optString("type", "")) ?: continue
+                settings.add(
+                    ThemeSettingDef(
+                        id = sObj.optString("id", ""),
+                        title = sObj.optString("title", ""),
+                        type = type,
+                        defaultValue = sObj.opt("default")?.toString() ?: "",
+                        min = if (sObj.has("min")) sObj.optDouble("min").toFloat() else null,
+                        max = if (sObj.has("max")) sObj.optDouble("max").toFloat() else null,
+                        options = readStringList(sObj.optJSONArray("options")),
+                        unit = sObj.optString("unit", "").ifEmpty { null },
+                        bindTarget = sObj.optString("bindTarget", "").ifEmpty { null }
+                    )
+                )
+            }
+        }
+
+        return ThemeDefinition(
+            manifest = manifest,
+            darkTokens = darkTokens,
+            lightTokens = lightTokens,
+            pageOverrides = pageOverrides,
+            screenRules = rules,
+            settings = settings
+        )
+    }
+
+    private fun decodeDesignTokens(obj: JSONObject): DesignTokens {
+        val c = obj.optJSONObject("colors")
+        val t = obj.optJSONObject("typography")
+        val s = obj.optJSONObject("shapes")
+        val e = obj.optJSONObject("effects")
+        val comp = obj.optJSONObject("components")
+        return DesignTokens(
+            colors = if (c == null) ColorTokens() else ColorTokens(
+                primary = parseColorToken(c, "primary"),
+                primaryDark = parseColorToken(c, "primaryDark"),
+                primaryLight = parseColorToken(c, "primaryLight"),
+                secondary = parseColorToken(c, "secondary"),
+                surface = parseColorToken(c, "surface"),
+                card = parseColorToken(c, "card"),
+                background = parseColorToken(c, "background"),
+                textPrimary = parseColorToken(c, "textPrimary"),
+                textSecondary = parseColorToken(c, "textSecondary"),
+                onPrimary = parseColorToken(c, "onPrimary"),
+                onSurface = parseColorToken(c, "onSurface"),
+                error = parseColorToken(c, "error"),
+                link = parseColorToken(c, "link")
+            ),
+            typography = if (t == null) TypographyTokens() else TypographyTokens(
+                pageTitleSp = parseFloatToken(t, "pageTitleSp", "sp"),
+                cardTitleSp = parseFloatToken(t, "cardTitleSp", "sp"),
+                bodySp = parseFloatToken(t, "bodySp", "sp"),
+                captionSp = parseFloatToken(t, "captionSp", "sp"),
+                lineSpacingMultiplier = parseFloatToken(t, "lineSpacingMultiplier", "")
+            ),
+            shapes = if (s == null) ShapeTokens() else ShapeTokens(
+                cardRadiusDp = parseFloatToken(s, "cardRadiusDp", "dp"),
+                buttonRadiusDp = parseFloatToken(s, "buttonRadiusDp", "dp"),
+                dialogRadiusDp = parseFloatToken(s, "dialogRadiusDp", "dp"),
+                cardStrokeDp = parseFloatToken(s, "cardStrokeDp", "dp")
+            ),
+            effects = if (e == null) EffectTokens() else EffectTokens(
+                glassEnabled = parseBoolToken(e, "glassEnabled"),
+                glassPreset = parseStringToken(e, "glassPreset"),
+                ambientGlowEnabled = parseBoolToken(e, "ambientGlowEnabled"),
+                backgroundScrimPercent = parseIntToken(e, "backgroundScrimPercent")
+            ),
+            components = if (comp == null) ComponentStyleTokens() else ComponentStyleTokens(
+                switchWidgetKind = parseSwitchToken(comp, "switchWidgetKind"),
+                menuStyle = parseStringToken(comp, "menuStyle"),
+                videoCardStyle = parseStringToken(comp, "videoCardStyle")
+            )
+        )
+    }
+
+    fun encodeManifest(m: ThemeManifest): JSONObject = JSONObject().apply {
+        put("schemaVersion", m.schemaVersion)
+        put("id", m.id)
+        put("name", m.name)
+        put("author", m.author)
+        put("version", m.version)
+        if (m.minHostVersion != null) put("minHostVersion", m.minHostVersion)
+        if (m.extendsThemeId != null) put("extends", m.extendsThemeId)
+        put("requires", JSONArray(m.requires))
+        put("optional", JSONArray(m.optional))
+        put("supportedScopes", JSONArray(m.supportedScopes.toList()))
+    }
+
+    fun encodeTheme(def: ThemeDefinition): JSONObject = JSONObject().apply {
+        putTokensInto(this, def.darkTokens)
+        if (def.lightTokens != def.darkTokens) {
+            put("light", JSONObject().also { putTokensInto(it, def.lightTokens) })
+        }
+        if (def.pageOverrides.isNotEmpty()) {
+            val pagesObj = JSONObject()
+            for (ov in def.pageOverrides) {
+                val pObj = JSONObject()
+                if (ov.regionId != null) pObj.put("region", ov.regionId)
+                if (ov.componentId != null) pObj.put("component", ov.componentId)
+                if (ov.layoutTemplate != null) pObj.put("template", ov.layoutTemplate)
+                if (ov.reorderedComponents.isNotEmpty()) pObj.put("reorderedComponents", JSONArray(ov.reorderedComponents))
+                if (ov.hiddenComponents.isNotEmpty()) pObj.put("hiddenComponents", JSONArray(ov.hiddenComponents.toList()))
+                putTokensInto(pObj, ov.tokens)
+                pagesObj.put(ov.pageId, pObj)
+            }
+            put("pages", pagesObj)
+        }
+        if (def.screenRules.isNotEmpty()) {
+            val arr = JSONArray()
+            for (r in def.screenRules) {
+                arr.put(JSONObject().apply {
+                    put("id", r.id)
+                    put("when", JSONObject().apply {
+                        if (r.whenShape != null) put("shape", r.whenShape.name.lowercase(Locale.ROOT))
+                        if (r.maxWidthDp != null) put("maxWidthDp", r.maxWidthDp.toDouble())
+                        if (r.minWidthDp != null) put("minWidthDp", r.minWidthDp.toDouble())
+                        if (r.minFontScale != null) put("minFontScale", r.minFontScale.toDouble())
+                        if (r.maxApiLevel != null) put("maxApiLevel", r.maxApiLevel)
+                        if (r.lowPowerOnly) put("lowPowerOnly", true)
+                    })
+                    put("apply", JSONObject().also { putTokensInto(it, r.applyTokens) })
+                })
+            }
+            put("rules", arr)
+        }
+        if (def.settings.isNotEmpty()) {
+            val arr = JSONArray()
+            for (s in def.settings) {
+                arr.put(JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("type", s.type.name.lowercase(Locale.ROOT))
+                    put("default", s.defaultValue)
+                    if (s.min != null) put("min", s.min.toDouble())
+                    if (s.max != null) put("max", s.max.toDouble())
+                    if (s.options.isNotEmpty()) put("options", JSONArray(s.options))
+                    if (s.unit != null) put("unit", s.unit)
+                    if (s.bindTarget != null) put("bindTarget", s.bindTarget)
+                })
+            }
+            put("settings", arr)
+        }
+    }
+
+    private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {
+        val c = JSONObject()
+        putColorToken(c, "primary", tokens.colors.primary)
+        putColorToken(c, "primaryDark", tokens.colors.primaryDark)
+        putColorToken(c, "primaryLight", tokens.colors.primaryLight)
+        putColorToken(c, "secondary", tokens.colors.secondary)
+        putColorToken(c, "surface", tokens.colors.surface)
+        putColorToken(c, "card", tokens.colors.card)
+        putColorToken(c, "background", tokens.colors.background)
+        putColorToken(c, "textPrimary", tokens.colors.textPrimary)
+        putColorToken(c, "textSecondary", tokens.colors.textSecondary)
+        putColorToken(c, "onPrimary", tokens.colors.onPrimary)
+        putColorToken(c, "onSurface", tokens.colors.onSurface)
+        putColorToken(c, "error", tokens.colors.error)
+        putColorToken(c, "link", tokens.colors.link)
+        if (c.length() > 0) target.put("colors", c)
+
+        val t = JSONObject()
+        putFloatToken(t, "pageTitleSp", tokens.typography.pageTitleSp, "sp")
+        putFloatToken(t, "cardTitleSp", tokens.typography.cardTitleSp, "sp")
+        putFloatToken(t, "bodySp", tokens.typography.bodySp, "sp")
+        putFloatToken(t, "captionSp", tokens.typography.captionSp, "sp")
+        putFloatToken(t, "lineSpacingMultiplier", tokens.typography.lineSpacingMultiplier, "")
+        if (t.length() > 0) target.put("typography", t)
+
+        val s = JSONObject()
+        putFloatToken(s, "cardRadiusDp", tokens.shapes.cardRadiusDp, "dp")
+        putFloatToken(s, "buttonRadiusDp", tokens.shapes.buttonRadiusDp, "dp")
+        putFloatToken(s, "dialogRadiusDp", tokens.shapes.dialogRadiusDp, "dp")
+        putFloatToken(s, "cardStrokeDp", tokens.shapes.cardStrokeDp, "dp")
+        if (s.length() > 0) target.put("shapes", s)
+
+        val e = JSONObject()
+        putBoolToken(e, "glassEnabled", tokens.effects.glassEnabled)
+        putStringToken(e, "glassPreset", tokens.effects.glassPreset)
+        putBoolToken(e, "ambientGlowEnabled", tokens.effects.ambientGlowEnabled)
+        putIntToken(e, "backgroundScrimPercent", tokens.effects.backgroundScrimPercent)
+        if (e.length() > 0) target.put("effects", e)
+
+        val comp = JSONObject()
+        putSwitchToken(comp, "switchWidgetKind", tokens.components.switchWidgetKind)
+        putStringToken(comp, "menuStyle", tokens.components.menuStyle)
+        putStringToken(comp, "videoCardStyle", tokens.components.videoCardStyle)
+        if (comp.length() > 0) target.put("components", comp)
+    }
+
+    private fun parseColorHex(raw: String): Int {
+        val clean = raw.removePrefix("#")
+        val value = clean.toLong(16)
+        return when (clean.length) {
+            6 -> (0xFF000000L or value).toInt()
+            8 -> value.toInt()
+            else -> throw IllegalArgumentException("非法颜色格式：$raw")
+        }
+    }
+
+    private fun formatColorHex(argb: Int): String = String.format(Locale.ROOT, "#%08X", argb)
+
+    private fun parseColorToken(obj: JSONObject, key: String): TokenValue<Int> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.optString(key, "")
+        return parseSpecialSemantic<Int>(raw) ?: TokenValue.Explicit(parseColorHex(raw))
+    }
+
+    private fun parseFloatToken(obj: JSONObject, key: String, unit: String): TokenValue<Float> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.opt(key)
+        if (raw is String) {
+            parseSpecialSemantic<Float>(raw)?.let { return it }
+            val stripped = if (unit.isNotEmpty() && raw.endsWith(unit)) raw.dropLast(unit.length) else raw
+            val num = stripped.toFloat()
+            return if (num == 0f) TokenValue.ExplicitZero else TokenValue.Explicit(num)
+        }
+        val num = (raw as Number).toFloat()
+        return if (num == 0f) TokenValue.ExplicitZero else TokenValue.Explicit(num)
+    }
+
+    private fun parseIntToken(obj: JSONObject, key: String): TokenValue<Int> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.opt(key)
+        if (raw is String) {
+            parseSpecialSemantic<Int>(raw)?.let { return it }
+            val num = raw.toInt()
+            return if (num == 0) TokenValue.ExplicitZero else TokenValue.Explicit(num)
+        }
+        val num = (raw as Number).toInt()
+        return if (num == 0) TokenValue.ExplicitZero else TokenValue.Explicit(num)
+    }
+
+    private fun parseBoolToken(obj: JSONObject, key: String): TokenValue<Boolean> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.opt(key)
+        if (raw is String) {
+            parseSpecialSemantic<Boolean>(raw)?.let { return it }
+            return TokenValue.Explicit(raw.equals("true", ignoreCase = true))
+        }
+        return TokenValue.Explicit(raw as Boolean)
+    }
+
+    private fun parseStringToken(obj: JSONObject, key: String): TokenValue<String> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.optString(key, "")
+        return parseSpecialSemantic<String>(raw) ?: TokenValue.Explicit(raw)
+    }
+
+    private fun parseSwitchToken(obj: JSONObject, key: String): TokenValue<SwitchWidgetKind> {
+        if (!obj.has(key) || obj.isNull(key)) return TokenValue.Unspecified
+        val raw = obj.optString(key, "")
+        parseSpecialSemantic<SwitchWidgetKind>(raw)?.let { return it }
+        return TokenValue.Explicit(SwitchWidgetKind.valueOf(raw.uppercase(Locale.ROOT)))
+    }
+
+    private fun <T> parseSpecialSemantic(raw: String): TokenValue<T>? = when (raw) {
+        "@inherit" -> TokenValue.Inherit
+        "@follow" -> TokenValue.FollowTheme
+        "@off" -> TokenValue.ExplicitOff
+        "@reset" -> TokenValue.ResetToDefault
+        else -> null
+    }
+
+    private fun putColorToken(obj: JSONObject, key: String, value: TokenValue<Int>) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> obj.put(key, "#00000000")
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> obj.put(key, formatColorHex(value.value))
+        }
+    }
+
+    private fun putFloatToken(obj: JSONObject, key: String, value: TokenValue<Float>, unit: String) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> obj.put(key, if (unit.isEmpty()) 0.0 else "0$unit")
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> {
+                if (unit.isEmpty()) obj.put(key, value.value.toDouble())
+                else obj.put(key, "${trimFloat(value.value)}$unit")
+            }
+        }
+    }
+
+    private fun putIntToken(obj: JSONObject, key: String, value: TokenValue<Int>) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> obj.put(key, 0)
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> obj.put(key, value.value)
+        }
+    }
+
+    private fun putBoolToken(obj: JSONObject, key: String, value: TokenValue<Boolean>) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> obj.put(key, false)
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> obj.put(key, value.value)
+        }
+    }
+
+    private fun putStringToken(obj: JSONObject, key: String, value: TokenValue<String>) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> obj.put(key, "")
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> obj.put(key, value.value)
+        }
+    }
+
+    private fun putSwitchToken(obj: JSONObject, key: String, value: TokenValue<SwitchWidgetKind>) {
+        when (value) {
+            TokenValue.Unspecified -> Unit
+            TokenValue.Inherit -> obj.put(key, "@inherit")
+            TokenValue.FollowTheme -> obj.put(key, "@follow")
+            TokenValue.ExplicitOff -> obj.put(key, "@off")
+            TokenValue.ExplicitZero -> Unit
+            TokenValue.ResetToDefault -> obj.put(key, "@reset")
+            is TokenValue.Explicit -> obj.put(key, value.value.name.lowercase(Locale.ROOT))
+        }
+    }
+
+    private fun trimFloat(v: Float): String {
+        val asInt = v.toInt()
+        return if (v == asInt.toFloat()) asInt.toString() else v.toString()
+    }
+
+    private fun readStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val list = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) list.add(arr.optString(i, ""))
+        return list
+    }
+
+    private fun parseShape(raw: String): ScreenShape? = when (raw.lowercase(Locale.ROOT)) {
+        "round" -> ScreenShape.ROUND
+        "square" -> ScreenShape.SQUARE
+        "rect" -> ScreenShape.RECT
+        else -> null
+    }
+
+    private fun parseSettingType(raw: String): ThemeSettingType? = when (raw.lowercase(Locale.ROOT)) {
+        "switch" -> ThemeSettingType.SWITCH
+        "single_choice" -> ThemeSettingType.SINGLE_CHOICE
+        "slider" -> ThemeSettingType.SLIDER
+        "number" -> ThemeSettingType.NUMBER
+        "color" -> ThemeSettingType.COLOR
+        "image" -> ThemeSettingType.IMAGE
+        "font" -> ThemeSettingType.FONT
+        "section" -> ThemeSettingType.SECTION
+        else -> null
+    }
+}

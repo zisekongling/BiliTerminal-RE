@@ -614,6 +614,12 @@ object ColorScheme {
      * 当前主题的**暗色**表，不管当前是什么模式。给永远暗色的播放器（`PlayerActivity` 用
      * `forceDark` 上下文）里的代码设色用——那里的资源是暗色，全局 getter 在亮色模式下却会返回亮色值。
      */
+    /** 只读查询任意主题在暗色或亮色下的完整色表（供 P2 统一主题模型共享单一真源）。 */
+    fun paletteOf(theme: String, isLight: Boolean): ThemeColors {
+        val dark = darkTableOf(theme)
+        return if (isLight) lightOf(dark) else dark
+    }
+
     fun darkColors(): ThemeColors = darkTableOf(getCurrentThemeName())
 
     /**
