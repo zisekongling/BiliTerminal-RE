@@ -248,7 +248,7 @@ class ThemeManagerActivity : BaseActivity() {
     private fun exportTheme(def: ThemeDefinition) {
         CenterThreadPool.run {
             try {
-                val bytes = AppThemeStore.get(filesDir).exportPackage(def.manifest.id)
+                val bytes = AppThemeStore.exportPackage(filesDir, def.manifest.id)
                 val exportDir = File(filesDir, "exported_themes").apply { if (!exists()) mkdirs() }
                 val safeName = def.manifest.id.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".rebtheme"
                 val outFile = File(exportDir, safeName)

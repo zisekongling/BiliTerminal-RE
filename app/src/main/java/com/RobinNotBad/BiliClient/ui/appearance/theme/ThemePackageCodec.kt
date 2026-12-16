@@ -72,24 +72,49 @@ object ThemePackageCodec {
         }
     }
 
-    fun encodeZip(definition: ThemeDefinition): ByteArray {
+    fun encodeZip(definition: ThemeDefinition, extraFiles: Map<String, ByteArray> = emptyMap()): ByteArray {
         val manifestStr = encodeManifest(definition.manifest).toString(2)
         val themeStr = encodeTheme(definition).toString(2)
         val leakErrors = ThemeValidator.checkSensitiveLeak(manifestStr + "\n" + themeStr)
         if (leakErrors.isNotEmpty()) {
             throw IllegalArgumentException(leakErrors.joinToString("; "))
         }
+        val payloads = LinkedHashMap<String, ByteArray>()
+        payloads["manifest.json"] = manifestStr.toByteArray(Charsets.UTF_8)
+        payloads["theme.json"] = themeStr.toByteArray(Charsets.UTF_8)
+        for ((path, bytes) in extraFiles.toSortedMap()) {
+            if (!isSafeExtraEntryPath(path)) {
+                throw IllegalArgumentException("非法主题资源路径：$path")
+            }
+            if (path.endsWith(".svg") || path.endsWith(".json")) {
+                val assetLeaks = ThemeValidator.checkSensitiveLeak(bytes.toString(Charsets.UTF_8))
+                if (assetLeaks.isNotEmpty()) {
+                    throw IllegalArgumentException(assetLeaks.joinToString("; "))
+                }
+            }
+            payloads[path] = bytes
+        }
+        for ((targetKey, relPath) in definition.layoutOverrides) {
+            if (!payloads.containsKey(relPath)) {
+                throw IllegalArgumentException("layouts[$targetKey] 声明的布局文件缺失：$relPath")
+            }
+        }
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zos ->
-            zos.putNextEntry(ZipEntry("manifest.json"))
-            zos.write(manifestStr.toByteArray(Charsets.UTF_8))
-            zos.closeEntry()
-
-            zos.putNextEntry(ZipEntry("theme.json"))
-            zos.write(themeStr.toByteArray(Charsets.UTF_8))
-            zos.closeEntry()
+            for ((path, bytes) in payloads) {
+                zos.putNextEntry(ZipEntry(path))
+                zos.write(bytes)
+                zos.closeEntry()
+            }
         }
         return out.toByteArray()
+    }
+
+    /** 仅允许 `layouts/` 与 `assets/` 下的安全相对路径，禁止覆盖标准入口或越出主题根目录。 */
+    private fun isSafeExtraEntryPath(path: String): Boolean {
+        if (path.isEmpty() || path.startsWith("/") || path.contains('\\') || path.contains("..")) return false
+        if (!path.startsWith("layouts/") && !path.startsWith("assets/")) return false
+        return path.split('/').none { it.isEmpty() || it == "." }
     }
 
     fun decodeZipBytes(
@@ -255,13 +280,19 @@ object ThemePackageCodec {
                 primaryLight = parseColorToken(c, "primaryLight"),
                 secondary = parseColorToken(c, "secondary"),
                 surface = parseColorToken(c, "surface"),
+                surfaceContainerHigh = parseColorToken(c, "surfaceContainerHigh"),
+                surfaceContainerHighest = parseColorToken(c, "surfaceContainerHighest"),
                 card = parseColorToken(c, "card"),
                 background = parseColorToken(c, "background"),
                 textPrimary = parseColorToken(c, "textPrimary"),
                 textSecondary = parseColorToken(c, "textSecondary"),
+                textTertiary = parseColorToken(c, "textTertiary"),
                 onPrimary = parseColorToken(c, "onPrimary"),
                 onSurface = parseColorToken(c, "onSurface"),
                 error = parseColorToken(c, "error"),
+                warning = parseColorToken(c, "warning"),
+                success = parseColorToken(c, "success"),
+                outlineVariant = parseColorToken(c, "outlineVariant"),
                 link = parseColorToken(c, "link")
             ),
             typography = if (t == null) TypographyTokens() else TypographyTokens(
@@ -282,9 +313,30 @@ object ThemePackageCodec {
                 glassEnabled = parseBoolToken(e, "glassEnabled"),
                 glassPreset = parseStringToken(e, "glassPreset"),
                 ambientGlowEnabled = parseBoolToken(e, "ambientGlowEnabled"),
+                ambientGlowSource = parseStringToken(e, "ambientGlowSource"),
                 backgroundScrimPercent = parseIntToken(e, "backgroundScrimPercent"),
+                cardElevationDp = if (e.has("cardElevationDp")) {
+                    parseFloatToken(e, "cardElevationDp", "dp")
+                } else {
+                    parseFloatToken(e, "elevationDp", "dp")
+                },
                 backgroundAssetPath = parseStringToken(e, "backgroundAsset")
             ),
+            spacing = obj.optJSONObject("spacing")?.let { sp ->
+                SpacingTokens(
+                    paddingHPercent = parseIntToken(sp, "paddingHPercent"),
+                    paddingTopPercent = parseIntToken(sp, "paddingTopPercent"),
+                    paddingBottomPercent = parseIntToken(sp, "paddingBottomPercent"),
+                    cardPaddingDp = parseFloatToken(sp, "cardPaddingDp", "dp")
+                )
+            } ?: SpacingTokens(),
+            motion = obj.optJSONObject("motion")?.let { mo ->
+                MotionTokens(
+                    loadTransitionEnabled = parseBoolToken(mo, "loadTransitionEnabled"),
+                    pageMotionEnabled = parseBoolToken(mo, "pageMotionEnabled"),
+                    emoteAnimationEnabled = parseBoolToken(mo, "emoteAnimationEnabled")
+                )
+            } ?: MotionTokens(),
             components = if (comp == null) ComponentStyleTokens() else ComponentStyleTokens(
                 switchWidgetKind = parseSwitchToken(comp, "switchWidgetKind"),
                 menuStyle = parseStringToken(comp, "menuStyle"),
@@ -320,6 +372,7 @@ object ThemePackageCodec {
                 if (ov.layoutTemplate != null) pObj.put("template", ov.layoutTemplate)
                 if (ov.reorderedComponents.isNotEmpty()) pObj.put("reorderedComponents", JSONArray(ov.reorderedComponents))
                 if (ov.hiddenComponents.isNotEmpty()) pObj.put("hiddenComponents", JSONArray(ov.hiddenComponents.toList()))
+                if (ov.requestedActions.isNotEmpty()) pObj.put("addActions", JSONArray(ov.requestedActions))
                 putTokensInto(pObj, ov.tokens)
                 ov.cardSvg?.let { pObj.put("cardSvg", encodeCardSvg(it)) }
                 pagesObj.put(ov.pageId, pObj)
@@ -381,13 +434,19 @@ object ThemePackageCodec {
         putColorToken(c, "primaryLight", tokens.colors.primaryLight)
         putColorToken(c, "secondary", tokens.colors.secondary)
         putColorToken(c, "surface", tokens.colors.surface)
+        putColorToken(c, "surfaceContainerHigh", tokens.colors.surfaceContainerHigh)
+        putColorToken(c, "surfaceContainerHighest", tokens.colors.surfaceContainerHighest)
         putColorToken(c, "card", tokens.colors.card)
         putColorToken(c, "background", tokens.colors.background)
         putColorToken(c, "textPrimary", tokens.colors.textPrimary)
         putColorToken(c, "textSecondary", tokens.colors.textSecondary)
+        putColorToken(c, "textTertiary", tokens.colors.textTertiary)
         putColorToken(c, "onPrimary", tokens.colors.onPrimary)
         putColorToken(c, "onSurface", tokens.colors.onSurface)
         putColorToken(c, "error", tokens.colors.error)
+        putColorToken(c, "warning", tokens.colors.warning)
+        putColorToken(c, "success", tokens.colors.success)
+        putColorToken(c, "outlineVariant", tokens.colors.outlineVariant)
         putColorToken(c, "link", tokens.colors.link)
         if (c.length() > 0) target.put("colors", c)
 
@@ -407,13 +466,28 @@ object ThemePackageCodec {
         putFloatToken(s, "cardStrokeDp", tokens.shapes.cardStrokeDp, "dp")
         if (s.length() > 0) target.put("shapes", s)
 
+        val sp = JSONObject()
+        putIntToken(sp, "paddingHPercent", tokens.spacing.paddingHPercent)
+        putIntToken(sp, "paddingTopPercent", tokens.spacing.paddingTopPercent)
+        putIntToken(sp, "paddingBottomPercent", tokens.spacing.paddingBottomPercent)
+        putFloatToken(sp, "cardPaddingDp", tokens.spacing.cardPaddingDp, "dp")
+        if (sp.length() > 0) target.put("spacing", sp)
+
         val e = JSONObject()
         putBoolToken(e, "glassEnabled", tokens.effects.glassEnabled)
         putStringToken(e, "glassPreset", tokens.effects.glassPreset)
         putBoolToken(e, "ambientGlowEnabled", tokens.effects.ambientGlowEnabled)
+        putStringToken(e, "ambientGlowSource", tokens.effects.ambientGlowSource)
         putStringToken(e, "backgroundAsset", tokens.effects.backgroundAssetPath)
         putIntToken(e, "backgroundScrimPercent", tokens.effects.backgroundScrimPercent)
+        putFloatToken(e, "cardElevationDp", tokens.effects.cardElevationDp, "dp")
         if (e.length() > 0) target.put("effects", e)
+
+        val mo = JSONObject()
+        putBoolToken(mo, "loadTransitionEnabled", tokens.motion.loadTransitionEnabled)
+        putBoolToken(mo, "pageMotionEnabled", tokens.motion.pageMotionEnabled)
+        putBoolToken(mo, "emoteAnimationEnabled", tokens.motion.emoteAnimationEnabled)
+        if (mo.length() > 0) target.put("motion", mo)
 
         val comp = JSONObject()
         putSwitchToken(comp, "switchWidgetKind", tokens.components.switchWidgetKind)

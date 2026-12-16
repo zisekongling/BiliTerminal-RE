@@ -55,13 +55,20 @@ class ThemeRegistry(
 
     /** 列出直接或间接继承 [themeId] 的所有主题 ID。 */
     fun dependentsOf(themeId: String): List<String> {
-        val out = ArrayList<String>()
-        for (def in themes.values) {
-            if (def.manifest.extendsThemeId == themeId) {
-                out.add(def.manifest.id)
+        val out = LinkedHashSet<String>()
+        val queue = ArrayList<String>()
+        queue.add(themeId)
+        var cursor = 0
+        while (cursor < queue.size) {
+            val parentId = queue[cursor++]
+            for (def in themes.values) {
+                val id = def.manifest.id
+                if (def.manifest.extendsThemeId == parentId && id != themeId && out.add(id)) {
+                    queue.add(id)
+                }
             }
         }
-        return out
+        return out.toList()
     }
 
     /** 卸载非内置主题；内置主题不可卸载。返回受影响的子主题列表。 */

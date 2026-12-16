@@ -75,6 +75,7 @@ python tools/appearance/build_examples.py
 - `init` 默认继承 `builtin.material3`，可用 `--extends` 换父主题，`--version` 指定版本；目标目录已有 `manifest.json` 或 `theme.json` 时需 `--force` 才会覆盖。
 - `validate` 的数值范围与宿主 `ThemeValidator` 对齐：顶层暗色、`light` 亮色与 `pages.<id>` 页面级 tokens 都会检查颜色格式、圆角/描边、字号/行距，以及 `effects.backgroundScrimPercent`（0–100 整数）、`effects.glassEnabled`/`ambientGlowEnabled`（布尔或 `@inherit` 等语义值）、`effects.backgroundAsset` 路径。
 - `unpack` 只在整包通过安全校验后才写盘，并逐条复核解包路径不会越出目标目录；解包目录与原始包再 `diff` 应为 `identical: true`，可放心作为「导出再导入」的本地往返验证。
+- 应用内「导出」与本工具链的 `pack` 一致：会把该主题安装在宿主沙箱中的 `layouts/*.json` 与 `assets/{icons,backgrounds,fonts}/` 素材一并写回 `.rebtheme`，导出包可直接被另一台设备再次导入；SVG/JSON 额外做脱敏校验，未通过校验的文件不会进入导出包。
 - 本地校验只是提交前快筛，最终以宿主的 `ThemeValidator` 与设备实际渲染为准。
 
 ## 3. 进阶能力速查

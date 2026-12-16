@@ -40,6 +40,26 @@ class ThemeStore(
 
     fun currentConfig(): ActiveThemeConfig = config
 
+    /**
+     * 从持久化记录原样恢复生效主题、上次可用主题与试用态，不通过「试用 + 确认」绕路改写 `lastKnownGoodThemeId`。
+     * 已丢失的候选主题会被丢弃，缺失的 active 回落到上次可用主题或内置默认。
+     */
+    internal fun restoreConfig(activeThemeId: String, lastKnownGoodThemeId: String, trial: TrialState?) {
+        val safeLastGood = if (registry.get(lastKnownGoodThemeId) != null) lastKnownGoodThemeId else defaultBuiltinId
+        val safeTrial = trial?.takeIf { registry.get(it.candidateThemeId) != null }
+        val safeActive = when {
+            safeTrial != null -> safeTrial.candidateThemeId
+            registry.get(activeThemeId) != null -> activeThemeId
+            else -> safeLastGood
+        }
+        config = config.copy(
+            activeThemeId = safeActive,
+            lastKnownGoodThemeId = safeLastGood,
+            trial = safeTrial,
+            revision = config.revision + 1
+        )
+    }
+
     /** 导入 `.rebtheme` 字节包：校验失败原样保留当前配置；升级时自动校验专属设置并回退越界项。 */
     fun importPackage(zipBytes: ByteArray): ThemeImportResult {
         val decoded = ThemePackageCodec.decodeZipBytes(
@@ -211,9 +231,9 @@ class ThemeStore(
     }
 
     /** 导出主题为可移植 `.rebtheme` 字节包（内置脱敏校验，不含隐私/账号/本机路径）。 */
-    fun exportPackage(themeId: String): ByteArray {
+    fun exportPackage(themeId: String, extraFiles: Map<String, ByteArray> = emptyMap()): ByteArray {
         val def = registry.get(themeId) ?: throw IllegalArgumentException("主题不存在：$themeId")
-        return ThemePackageCodec.encodeZip(def)
+        return ThemePackageCodec.encodeZip(def, extraFiles)
     }
 
     /** 通知主题专属设置发生变更，递增 revision 触发页面缓存失效。 */

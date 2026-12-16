@@ -107,6 +107,32 @@ object ThemeAssetManager {
         return out.sorted()
     }
 
+    /**
+     * 收集主题沙箱内全部合法静态资产，供导出时原样写回 `layouts/` 与 `assets/` 条目。
+     * 只读取通过白名单校验的文件，符号链接越界或已损坏的文件会被忽略。
+     */
+    fun collectThemeFiles(baseDir: File, themeId: String): Map<String, ByteArray> {
+        val root = themeAssetRoot(baseDir, themeId)
+        if (!root.isDirectory) return emptyMap()
+        val canonicalRoot = root.canonicalFile
+        val rootPrefix = canonicalRoot.path + File.separator
+        val out = LinkedHashMap<String, ByteArray>()
+        for (file in root.walkTopDown()) {
+            if (!file.isFile) continue
+            val canonicalFile = file.canonicalFile
+            if (!canonicalFile.path.startsWith(rootPrefix)) continue
+            val relPath = canonicalFile.path.substring(rootPrefix.length).replace(File.separatorChar, '/')
+            val category = AssetCategory.values().firstOrNull { relPath.startsWith(it.prefix) } ?: continue
+            val bytes = try {
+                canonicalFile.readBytes()
+            } catch (e: Exception) {
+                continue
+            }
+            if (isAllowedAsset(category, relPath, bytes)) out[relPath] = bytes
+        }
+        return out
+    }
+
     /** 安全定位沙箱内文件；任何越界路径或不存在文件一律返回 null。 */
     fun resolveAssetFile(baseDir: File, themeId: String, relativePath: String): File? {
         val clean = relativePath.replace('\\', '/').trim().trimStart('/')

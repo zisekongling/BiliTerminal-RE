@@ -72,7 +72,7 @@ example.rebtheme (ZIP)
 - **`typography`**：字号 `8..32sp`（`pageTitleSp`、`cardTitleSp`、`bodySp`、`captionSp`）、行距倍率 `0.7..2.0`（`lineSpacingMultiplier`）。
 - **`shapes`**：圆角 `0..999dp`（`cardRadiusDp`、`buttonRadiusDp`、`dialogRadiusDp`）、描边 `0..8dp`（`cardStrokeDp`）。
 - **`spacing`**：边距百分比 `0..30`、内间距 `0..32dp`。
-- **`effects`**：`glassEnabled`、`glassPreset`（`balanced`/`steady`/`crystal`）、`ambientGlowEnabled`、`ambientGlowSource`、`backgroundScrimPercent`（`0..100`）、`elevationDp`（`0..12dp`）。
+- **`effects`**：`glassEnabled`、`glassPreset`（`balanced`/`steady`/`crystal`）、`ambientGlowEnabled`、`ambientGlowSource`、`backgroundScrimPercent`（`0..100`）、`cardElevationDp`（`0..12dp`，导入时兼容旧写法 `elevationDp`）。
 - **`components`**：组件级样式覆盖（如 `card`、`button`、`switch`、`dialog`、`videoCard`、`segmentedBar`），支持 `$color.*` 与 `$setting.*` 引用（`$setting.*` 仅解析本主题命名空间内的设置）。
 - **`pages`**：按稳定 `pageId`（由 `PageRegistry` 登记）声明局部令牌、模板名与允许重排/隐藏的非必要组件。**禁止跨页引用其他页面的操作（`ActionRegistry` 拦截），禁止隐藏返回入口与关键操作。**
 - **`settings`**：声明主题专属设置（`switch` / `single_choice` / `slider` / `number` / `color` / `image` / `font` / `section`），含 `id`、`title`、`type`、`default`、合法范围（`min`/`max`/`options`）。按主题 ID 隔离持久化，禁止绑定或写入应用全局键。
@@ -87,5 +87,5 @@ example.rebtheme (ZIP)
    - 拒绝绝对路径、反斜杠路径、`..` 路径穿越与重复路径条目；
    - 条目数上限 `256`，单文件解压上限 `4 MiB`，总解压上限 `16 MiB`，压缩比上限 `50×`；
    - JSON 最大嵌套深度 `16`，图片解码像素上限 `2048×2048`。
-3. **导出脱敏**：导出主题包时不得携带账号凭据（`SESSDATA`、`bili_jct`、`DedeUserID`、Cookie/Token）、本机绝对路径（`/storage/`、`/sdcard/`、`/data/user/`、`C:\`）、私人背景图原图或未授权本机字体。
+3. **导出脱敏**：导出主题包时不得携带账号凭据（`SESSDATA`、`bili_jct`、`DedeUserID`、Cookie/Token）、本机绝对路径（`/storage/`、`/sdcard/`、`/data/user/`、`C:\`）、私人背景图原图或未授权本机字体。应用内导出（`AppThemeStore.exportPackage`）只从该主题沙箱的 `layouts/` 与 `assets/{icons,backgrounds,fonts}/` 收集已安装文件，随包写回并在写入前重走路径、类型与 SVG/JSON 脱敏校验，保证导出包可再次导入。
 4. **回退与恢复**：安装包校验失败保留旧配置；试用阶段持久化上一可用版本并启用超时自动回退；独立内置安全恢复页不读取任何外部主题资源。

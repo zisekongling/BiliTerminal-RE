@@ -113,27 +113,25 @@ class ThemeStorePersistence(private val baseDir: File) {
             // 恢复生效主题与试用态
             val trialObj = json.optJSONObject("trial")
             var recoveredTrial = false
+            var restoredTrial: TrialState? = null
             if (trialObj != null) {
                 val cand = trialObj.optString("candidateThemeId", "")
-                val started = trialObj.optLong("startedAtMs", 0L)
-                val expires = trialObj.optLong("expiresAtMs", 0L)
-                val armed = trialObj.optBoolean("crashGuardArmed", true)
-                if (safeLastGood != store.currentConfig().activeThemeId) {
-                    store.startTrial(safeLastGood, nowMs = started, durationMs = 15_000L)
-                    store.confirmTrial()
-                }
                 if (cand.isNotEmpty() && registry.get(cand) != null) {
-                    val remain = (expires - started).coerceAtLeast(1_000L)
-                    store.startTrial(cand, nowMs = started, durationMs = remain)
-                    if (armed) {
-                        recoveredTrial = store.checkAutoRecovery(nowMs = nowMs, isColdStart = isColdStart)
-                    }
+                    restoredTrial = TrialState(
+                        candidateThemeId = cand,
+                        previousThemeId = safeLastGood,
+                        startedAtMs = trialObj.optLong("startedAtMs", 0L),
+                        expiresAtMs = trialObj.optLong("expiresAtMs", 0L),
+                        crashGuardArmed = trialObj.optBoolean("crashGuardArmed", true)
+                    )
                 } else {
                     recoveredTrial = true
                 }
-            } else if (safeActive != store.currentConfig().activeThemeId) {
-                store.startTrial(safeActive, nowMs = nowMs, durationMs = 15_000L)
-                store.confirmTrial()
+            }
+            store.restoreConfig(activeThemeId = safeActive, lastKnownGoodThemeId = safeLastGood, trial = restoredTrial)
+            // 冷启动发现崩溃守卫仍开启，或试用已超时：回滚到上次可用主题并清除试用态
+            if (restoredTrial != null && store.checkAutoRecovery(nowMs = nowMs, isColdStart = isColdStart)) {
+                recoveredTrial = true
             }
 
             if (recoveredTrial) {
@@ -293,6 +291,14 @@ object AppThemeStore {
             PageAppearanceContext.clearCache()
         }
         return res
+    }
+
+    /** 导出主题：把安装时解包到沙箱的布局与静态资产一并写回 `.rebtheme`，保证可再次导入。 */
+    fun exportPackage(filesDir: File, themeId: String): ByteArray {
+        val s = get(filesDir)
+        val dir = File(filesDir, "rebili_themes")
+        val extras = ThemeAssetManager.collectThemeFiles(dir, themeId)
+        return s.exportPackage(themeId, extras)
     }
 
     fun persistCurrent(filesDir: File) {
