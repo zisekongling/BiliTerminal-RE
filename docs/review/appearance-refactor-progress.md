@@ -16,10 +16,10 @@
   - 匿名机型样本：23 组 / 24 个尺寸用例（48 项 JVM 机型单测）
   - `tools/appearance` 全部 Python 单测：28 项通过；`check_text_styles.py` 通过
 - **最新 L1 隔离设备验证（2026-12-16，双只读 AVD 会话）**：
-  - **`rebili_watch37`（API 37，378×496 @ 320dpi）端到端仪器测试**：`ThemePluginEndToEndTest` **`OK (2 tests)`** 全绿，覆盖运行时导入 `.rebtheme`、绑定 `downloads.list` 单页主题并在真实 `DownloadListActivity` 验证生效、`ThemeManagerActivity` 与 `ThemeSafeRecoveryActivity` 0 崩溃、冷启崩溃守卫自动回滚，并生成离线 HTML 报告 `outputs/theme-audit/l1-e2e-watch37/audit-report/index.html`（`metricsCount=2`）。
-  - **T04 默认 vs 重负载非默认实测对比**（`outputs/theme-audit/l1-e2e-watch37/t04-comparison.json`）：
-    - 默认 M3 配置：`applyCalls=1 / skippedDefaultCalls=1 / resolveTotalNs=35,000 (0.035ms) / traverseTotalNs=0 / visitedViews=0 / hookedGroups=0 / replacedSwitches=0`；
-    - 经典风格 + 圆角 + 粗描边 + 紧凑行距：`applyCalls=1 / resolveTotalNs=3.02ms / traverseTotalNs=2.88ms (82 Views, 34 hookedGroups, 6 dynamicChildCallbacks) / switchPassCalls=4 / switchReplaceTotalNs=12.45ms (3 switches) / totalRuntimeNs=18.46ms`——量化证明 **67.4% 耗时集中在经典开关运行时替换**，为 P5 测量驱动优化提供了直接证据（已据此调换 `BaseActivity.onContentChanged` 顺序并改为惰性列表分配）。
+  - **`rebili_watch37`（API 37，378×496 @ 320dpi）全链路端到端仪器测试**：`ThemePluginEndToEndTest` **`OK (3 tests)`** 全绿，覆盖：① T04 默认 vs 重负载对比；② 运行时导入单页 `.rebtheme` 在真实 `DownloadListActivity` 生效 + `ThemeManagerActivity`/`ThemeSafeRecoveryActivity` 0 崩溃 + 冷启崩溃自动回滚；③ 导入带声明式设置项与布局覆写的 `.rebtheme` → 拉起 `ThemeSettingsActivity` 动态表单 0 崩溃 → 实时改主色为 `#FF22C58B` → 真实 `DownloadListActivity` 验证顶栏主色、窗口底色 `#FF0D1726` 与声明式隐藏非必要时钟（同时保留必留标题）。离线 HTML 报告输出至 `outputs/theme-audit/l1-e2e-watch37/audit-report/index.html`（`coreCount=112`，`pairwise=234/234`）。
+  - **T04 顺序优化前后实测对比**（`outputs/theme-audit/l1-e2e-watch37/t04-comparison.json`）：
+    - 默认 M3 配置：`applyCalls=1 / skippedDefaultCalls=1 / traverseTotalNs=0 / visitedViews=0 / hookedGroups=0 / replacedSwitches=0 / totalRuntimeNs=0.076ms`；
+    - 经典风格 + 圆角 + 粗描边 + 紧凑行距：顺序优化前 `18.46ms`（DFS `2.88ms`），顺序优化并惰性分配后降至 **`11.77ms`**（DFS `1.29ms`，其中开关替换 `10.22ms`）。
   - **`poc21`（Android 5.0 / API 21）低版本兼容验证**：`AppearanceShowcaseActivity`、`ThemeManagerActivity`、`ThemeSafeRecoveryActivity` 均正常到达前台且 `com.RobinNotBad.BiliClient` 0 崩溃。
 
 ## 2. 分阶段任务清单与退出条件
@@ -82,6 +82,10 @@
 | 2026-12-16 | `8d6db909` | 清理/P1 | 移除内置能量主题，老存档静默回落 Material 3；审计矩阵由 168 自动收敛至 112；关闭 H01/H02 | 双 flavor `assembleDebug` + AndroidTest + 外观/守门单测 + Python 28/28 + markdownlint 0 错误 |
 | 2026-12-16 | `03f869f3` | P6 | 实现手表端 `ThemeSettingsActivity` 全 8 种动态表单与实时预览，修复专属设置落盘缺口与缓存键，打通 `bindTarget` 实时解析 | 双 flavor `assembleDebug` + 265 项外观/顶栏/安全/导出守门单测全绿 |
 | 2026-12-16 | `145a89a6` | P6 | 新增 `ThemeAssetManager` 安全解包与有界采样缓存，打通 `.rebtheme` 包内字体/背景图/图标直装渲染与表单素材选择 | 双 flavor `assembleDebug` + `ThemeAssetManagerTest` 与全套守门单测全绿 |
+| 2026-12-16 | `aeaba763` | P4 | 扩展动态/评论/用户主页/个人空间 4 页（共 13 可定制页）并接通评论/动态/全局 `TerminalDialog` 语义取色 | 双 flavor `assembleDebug` + 全套守门单测 + markdownlint 0 错误 |
+| 2026-12-16 | `1199a7ab` | 合并 | 无冲突同步 `main` 分支截至 `b90aeb15` 的 13 笔改动，保留本分支全部提交 | 双 flavor `assembleDebug` + 全套外观/搜索索引/播放器/更新单测 + Python 28/28 全绿 |
+| 2026-12-16 | `503151d3` | P4/P6 | 补齐第三方主题整页换肤闭环（窗口底色、实心按钮+高对比字色、顶栏/正副文、开关高亮与包内图标映射继承） | 双 flavor `assembleDebug` + 全套外观与守门单测全绿 |
+| 2026-12-16 | `963e5578` | P6/L1 | 落地 `DeclarativeLayoutApplier` 声明式布局运行时执行器与第 3 条全链路仪器用例 | 双 flavor + AndroidTest + 268 项单测 + `rebili_watch37` 3/3 端到端 L1 全绿 |
 
 ## 7. 下一步具体工作
 
