@@ -84,6 +84,17 @@ open class LocalListActivity : InstanceActivity() {
 
     override val appearancePageId: String = "downloads.list"
 
+    override fun requiredDslPageSlots(): Set<String> = setOf("cache_list")
+
+    override fun provideDslPageSlots(): Map<String, View> {
+        val body = packRefreshBodySlot() ?: return emptyMap()
+        return mapOf("cache_list" to body)
+    }
+
+    override fun onDslRefreshRequested() {
+        refresh()
+    }
+
     companion object {
         /**
          * 当前存活的缓存顶层页。

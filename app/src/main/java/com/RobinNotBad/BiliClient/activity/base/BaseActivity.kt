@@ -187,6 +187,9 @@ open class BaseActivity : AppCompatActivity() {
     private var userPaddingT = 0
     private var userPaddingB = 0
 
+    /** Layout DSL v2 整页骨架是否已在本 Activity 生效，防重复触发。 */
+    private var dslPageLayoutApplied = false
+
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
@@ -1069,6 +1072,100 @@ open class BaseActivity : AppCompatActivity() {
         }
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
+        applyUserPadding()
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        // 同步布局页面在 onCreate 全部 findViewById / 监听器绑定完毕后、首帧绘制前执行整页 DSL 骨架重建
+        tryApplyCustomPageLayout()
+    }
+
+    /** 供支持 Layout DSL v2 整页重建的页面声明自身暴露的业务插槽 View 映射。 */
+    protected open fun provideDslPageSlots(): Map<String, View> = emptyMap()
+
+    /** 供支持 Layout DSL v2 整页重建的页面声明必留插槽集合（缺失任意一项时自动回退原版布局）。 */
+    protected open fun requiredDslPageSlots(): Set<String> = emptySet()
+
+    /** 当主题 DSL 节点触发 `@action/refresh` 时的宿主刷新回调。 */
+    protected open fun onDslRefreshRequested() {
+        val srl = findViewById<androidx.swiperefreshlayout.widget.SwipeRefreshLayout?>(R.id.swipeRefreshLayout)
+        srl?.isRefreshing = true
+    }
+
+    /**
+     * 将通用列表页的 `swipeRefreshLayout` 容器（含加载提示/多选条）与 `emptyTip` 打包成一个无损槽位容器，
+     * 供 `RecommendActivity` / `LocalListActivity` / `DownloadListActivity` 复用。
+     */
+    protected fun packRefreshBodySlot(): View? {
+        val srl = findViewById<View>(R.id.swipeRefreshLayout) ?: return null
+        val body = (srl.parent as? View) ?: srl
+        val empty = findViewById<View>(R.id.emptyTip)
+        if (empty == null || empty.parent === body) return body
+        return android.widget.FrameLayout(this).apply {
+            (body.parent as? ViewGroup)?.removeView(body)
+            (empty.parent as? ViewGroup)?.removeView(empty)
+            addView(
+                body,
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                empty,
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+    }
+
+    /**
+     * 尝试按当前页面生效主题的 `layouts[appearancePageId]` 执行整页骨架重建（无损槽位移花接木）。
+     * - 未启用外部主题包、未声明本页布局、未开放插槽或缺少必留插槽时零破坏回退原版 XML；
+     * - 异步 inflate 页面（如 `SearchActivity`）在回调绑定完控件后主动调用一次。
+     */
+    protected fun tryApplyCustomPageLayout() {
+        if (dslPageLayoutApplied || isFinishing) return
+        if (Build.VERSION.SDK_INT >= 17 && isDestroyed) return
+        val pageId = appearancePageId ?: return
+        val required = requiredDslPageSlots()
+        if (required.isEmpty()) return
+        if (!com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) return
+
+        val appearance = resolvedAppearance()
+        val relPath = appearance.layoutOverrides[pageId] ?: return
+        val doc = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
+            filesDir,
+            appearance.themeId,
+            relPath
+        ) ?: return
+        if (doc.validateRequiredSlots(required).isNotEmpty()) return
+
+        val slots = provideDslPageSlots()
+        if (!slots.keys.containsAll(required)) return
+
+        val existingTitle = findViewById<TextView?>(R.id.pageName)?.text?.toString()
+        val dslRoot = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer.inflatePage(
+            activity = this,
+            doc = doc,
+            appearance = appearance,
+            filesDir = filesDir,
+            slotViews = slots,
+            requiredSlots = required,
+            pageTitle = existingTitle,
+            onRefresh = { onDslRefreshRequested() }
+        ) ?: return
+
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content) ?: return
+        dslPageLayoutApplied = true
+        dslRoot.setTag(R.id.tag_dsl_owned_view, true)
+        dslRoot.tag = "dsl_page_root:$pageId"
+        contentRoot.removeAllViews()
+        contentRoot.addView(dslRoot)
+        AppearanceApplier.applyToContentView(this, appearance)
         applyUserPadding()
     }
 

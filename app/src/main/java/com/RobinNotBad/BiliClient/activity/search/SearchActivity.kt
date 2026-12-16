@@ -47,6 +47,67 @@ import java.util.Objects
 class SearchActivity : InstanceActivity() {
 
     override val appearancePageId: String = "search.main"
+
+    override fun requiredDslPageSlots(): Set<String> = setOf("search_bar", "search_body")
+
+    override fun provideDslPageSlots(): Map<String, View> {
+        if (!::searchBar.isInitialized || !::viewPager.isInitialized) return emptyMap()
+        val bodyHost = android.widget.FrameLayout(this).apply {
+            (viewPager.parent as? android.view.ViewGroup)?.removeView(viewPager)
+            addView(
+                viewPager,
+                android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            val historyLayer = android.widget.LinearLayout(this@SearchActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                if (::historyClearButton.isInitialized) {
+                    (historyClearButton.parent as? android.view.ViewGroup)?.removeView(historyClearButton)
+                    addView(
+                        historyClearButton,
+                        android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { gravity = android.view.Gravity.END }
+                    )
+                }
+                if (::historyRecyclerview.isInitialized) {
+                    (historyRecyclerview.parent as? android.view.ViewGroup)?.removeView(historyRecyclerview)
+                    addView(
+                        historyRecyclerview,
+                        android.widget.LinearLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            0,
+                            1f
+                        )
+                    )
+                }
+            }
+            addView(
+                historyLayer,
+                android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            if (::suggestionsRecyclerview.isInitialized) {
+                (suggestionsRecyclerview.parent as? android.view.ViewGroup)?.removeView(suggestionsRecyclerview)
+                addView(
+                    suggestionsRecyclerview,
+                    android.widget.FrameLayout.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
+        return mapOf(
+            "search_bar" to searchBar,
+            "search_body" to bodyHost
+        )
+    }
     private var lastKeyword = "≠~`"
     private lateinit var historyRecyclerview: RecyclerView
     private lateinit var suggestionsRecyclerview: RecyclerView
@@ -340,6 +401,8 @@ class SearchActivity : InstanceActivity() {
                     }
                 }
             }
+            // 异步布局及全部控件引用初始化完毕后，应用 Layout DSL v2 整页骨架（未配置时零开销短路）
+            tryApplyCustomPageLayout()
         }
     }
 

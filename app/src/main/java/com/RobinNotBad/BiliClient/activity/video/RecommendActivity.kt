@@ -54,6 +54,17 @@ class RecommendActivity : RefreshMainActivity() {
 
     override val appearancePageId: String = "home.recommend"
 
+    override fun requiredDslPageSlots(): Set<String> = setOf("feed_list")
+
+    override fun provideDslPageSlots(): Map<String, android.view.View> {
+        val body = packRefreshBodySlot() ?: return emptyMap()
+        return mapOf("feed_list" to body)
+    }
+
+    override fun onDslRefreshRequested() {
+        refreshRecommend()
+    }
+
     private var videoCardList: MutableList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
     private var firstRefresh = true

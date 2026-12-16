@@ -74,6 +74,13 @@ class MenuActivity : BaseActivity() {
 
     override val appearancePageId: String = "menu.main"
 
+    override fun requiredDslPageSlots(): Set<String> = setOf("menu_items")
+
+    override fun provideDslPageSlots(): Map<String, View> {
+        val scroll = findViewById<View>(R.id.menu_scroll) ?: return emptyMap()
+        return mapOf("menu_items" to scroll)
+    }
+
     private var from: String? = null
 
     /** 「动态」「消息」两项跟着未读数变；其余项建完就不再动。折叠区里的同名项不登记（同时只能有一个实例）。 */

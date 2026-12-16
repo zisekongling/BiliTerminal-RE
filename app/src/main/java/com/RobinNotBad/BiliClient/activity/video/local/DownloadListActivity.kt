@@ -45,6 +45,22 @@ import java.util.TimerTask
 class DownloadListActivity : RefreshListActivity() {
 
     override val appearancePageId: String = "downloads.list"
+
+    override fun requiredDslPageSlots(): Set<String> = setOf("cache_list")
+
+    override fun provideDslPageSlots(): Map<String, View> {
+        val body = packRefreshBodySlot() ?: return emptyMap()
+        val bar = bottomBar
+        if (bar == null || bar.parent === body) return mapOf("cache_list" to body)
+        val combined = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            (body.parent as? android.view.ViewGroup)?.removeView(body)
+            (bar.parent as? android.view.ViewGroup)?.removeView(bar)
+            addView(body, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(bar, LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        return mapOf("cache_list" to combined)
+    }
     companion object {
         @JvmStatic
         var weakRef: WeakReference<DownloadListActivity>? = null

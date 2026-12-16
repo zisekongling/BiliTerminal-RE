@@ -83,6 +83,7 @@ object ThemeLayoutRenderer {
         val filesDir: File,
         val slotViews: Map<String, View>,
         val onRefresh: (() -> Unit)?,
+        val pageTitle: String?,
         val videoBindMode: Boolean,
         val boundIds: HashSet<Int> = HashSet(),
         val mountedSlots: HashSet<String> = HashSet()
@@ -107,6 +108,7 @@ object ThemeLayoutRenderer {
         filesDir: File,
         slotViews: Map<String, View>,
         requiredSlots: Set<String>,
+        pageTitle: String? = null,
         onRefresh: (() -> Unit)? = null
     ): View? {
         if (doc.validateRequiredSlots(requiredSlots).isNotEmpty()) return null
@@ -118,6 +120,7 @@ object ThemeLayoutRenderer {
             filesDir = filesDir,
             slotViews = slotViews,
             onRefresh = onRefresh,
+            pageTitle = pageTitle,
             videoBindMode = false
         )
         return try {
@@ -154,6 +157,7 @@ object ThemeLayoutRenderer {
             filesDir = filesDir,
             slotViews = emptyMap(),
             onRefresh = null,
+            pageTitle = null,
             videoBindMode = true
         )
         return try {
@@ -524,7 +528,9 @@ object ThemeLayoutRenderer {
             return
         }
         if (bind == "page.title" && view is TextView && view.text.isNullOrBlank()) {
-            ctx.activity?.title?.takeIf { it.isNotBlank() }?.let { view.text = it }
+            val resolvedTitle = ctx.pageTitle?.takeIf { it.isNotBlank() }
+                ?: ctx.activity?.title?.toString()?.takeIf { it.isNotBlank() }
+            if (resolvedTitle != null) view.text = resolvedTitle
         }
     }
 

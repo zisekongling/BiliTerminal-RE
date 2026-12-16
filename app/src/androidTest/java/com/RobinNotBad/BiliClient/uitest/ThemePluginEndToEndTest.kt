@@ -273,6 +273,237 @@ class ThemePluginEndToEndTest {
         }
     }
 
+    @Test
+    fun layoutDslV2RedesignPageAndVideoCardEndToEnd() {
+        requireCleanDevice()
+        val filesDir = inst.targetContext.filesDir
+        val themeDir = File(filesDir, "rebili_themes")
+        val themeId = "org.e2e.dsl_redesign"
+        try {
+            val manifestJson = """
+                {
+                  "schemaVersion": 1,
+                  "id": "$themeId",
+                  "name": "DSL整页重画E2E",
+                  "author": "E2E",
+                  "version": "1.0.0",
+                  "requires": ["layout.dsl_v2"],
+                  "supportedScopes": ["global", "page"]
+                }
+            """.trimIndent()
+            val themeJson = """
+                {
+                  "colors": { "primary": "#FF00F0FF", "secondary": "#FFFF2E93", "background": "#FF050811" },
+                  "layouts": {
+                    "item.video_card": "layouts/video_card.json",
+                    "menu.main": "layouts/menu.main.json",
+                    "downloads.list": "layouts/downloads.list.json",
+                    "search.main": "layouts/search.main.json",
+                    "home.recommend": "layouts/home.recommend.json"
+                  }
+                }
+            """.trimIndent()
+            val svgText = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="${'$'}primary" d="M12 2L15 9L22 12L15 15L12 22L9 15L2 12L9 9Z"/></svg>"""
+            val videoCardLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "item.video_card",
+                  "root": {
+                    "type": "card",
+                    "width": "match",
+                    "radiusDp": 16,
+                    "strokeDp": 1.5,
+                    "strokeColor": "${'$'}primary",
+                    "bg": "#FF0C1424",
+                    "children": [
+                      {
+                        "type": "stack",
+                        "width": "match",
+                        "aspectRatio": 1.7778,
+                        "children": [
+                          { "type": "image", "bind": "video.cover", "width": "match", "height": "match", "scaleType": "center_crop" },
+                          { "type": "text", "bind": "video.duration", "layoutGravity": "top_end", "marginDp": 6, "paddingHDp": 6, "paddingVDp": 2, "bg": "${'$'}secondary", "radiusDp": 8, "textSizeSp": 10 },
+                          {
+                            "type": "column",
+                            "width": "match",
+                            "layoutGravity": "bottom",
+                            "paddingDp": 8,
+                            "bg": "gradient:tb:#00050811->#E6050811",
+                            "children": [
+                              { "type": "text", "bind": "video.title", "maxLines": 2, "bold": true, "textColor": "#FFFFFFFF", "textSizeSp": 13 },
+                              { "type": "text", "bind": "video.upName", "singleLine": true, "textColor": "#CC00F0FF", "textSizeSp": 10 }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val menuLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "menu.main",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "bg": "gradient:tb:#FF050811->#FF0E1B30",
+                    "children": [
+                      {
+                        "type": "row",
+                        "width": "match",
+                        "paddingDp": 8,
+                        "gravity": "center_vertical",
+                        "children": [
+                          { "type": "svg", "svgAsset": "assets/icons/star.svg", "width": "18dp", "height": "18dp" },
+                          { "type": "text", "text": "霓虹主控台", "bold": true, "textSizeSp": 14, "textColor": "${'$'}primary", "marginStartDp": 6 }
+                        ]
+                      },
+                      { "type": "slot", "slot": "menu_items", "width": "match", "height": "0dp", "weight": 1 },
+                      { "type": "button", "text": "返回", "action": "@action/back", "width": "match", "marginDp": 6, "paddingVDp": 6 }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val cacheLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "downloads.list",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "text", "bind": "page.title", "bold": true, "paddingDp": 8, "textColor": "${'$'}primary" },
+                      { "type": "slot", "slot": "cache_list", "width": "match", "height": "0dp", "weight": 1 },
+                      { "type": "button", "text": "返回", "action": "@action/back", "width": "match", "marginDp": 6, "paddingVDp": 5 }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val searchLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "search.main",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "slot", "slot": "search_body", "width": "match", "height": "0dp", "weight": 1 },
+                      { "type": "slot", "slot": "search_bar", "width": "match", "height": "wrap" }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val homeLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "home.recommend",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "text", "text": "赛博首页", "bold": true, "paddingDp": 6, "textColor": "${'$'}primary" },
+                      { "type": "slot", "slot": "feed_list", "width": "match", "height": "0dp", "weight": 1 },
+                      {
+                        "type": "row",
+                        "width": "match",
+                        "paddingDp": 4,
+                        "gapDp": 4,
+                        "children": [
+                          { "type": "button", "text": "菜单", "action": "@action/open_menu", "width": "0dp", "weight": 1, "paddingVDp": 5 },
+                          { "type": "button", "text": "搜索", "action": "@action/open_search", "width": "0dp", "weight": 1, "paddingVDp": 5 }
+                        ]
+                      }
+                    ]
+                  }
+                }
+            """.trimIndent()
+
+            val baos = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(baos).use { zos ->
+                mapOf(
+                    "manifest.json" to manifestJson,
+                    "theme.json" to themeJson,
+                    "assets/icons/star.svg" to svgText,
+                    "layouts/video_card.json" to videoCardLayout,
+                    "layouts/menu.main.json" to menuLayout,
+                    "layouts/downloads.list.json" to cacheLayout,
+                    "layouts/search.main.json" to searchLayout,
+                    "layouts/home.recommend.json" to homeLayout
+                ).forEach { (name, content) ->
+                    zos.putNextEntry(java.util.zip.ZipEntry(name))
+                    zos.write(content.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
+
+            val imp = AppThemeStore.importAndPersist(filesDir, baos.toByteArray())
+            assertTrue("DSL 主题包导入应成功: ${imp.validation.errors}", imp.isSuccess)
+            val store = AppThemeStore.get(filesDir)
+            assertTrue(store.startTrial(themeId, nowMs = 1_000L))
+            assertTrue(store.confirmTrial())
+            AppThemeStore.persistCurrent(filesDir)
+
+            // 1. 菜单页整页重建 + 必留 menu_scroll 存活
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.MenuActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:menu.main", content.getChildAt(0)?.tag)
+                    assertTrue(act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.menu_scroll) != null)
+                }
+            }
+
+            // 2. 缓存页整页重建 + 必留 swipeRefreshLayout 存活
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:downloads.list", content.getChildAt(0)?.tag)
+                    assertTrue(act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.swipeRefreshLayout) != null)
+                }
+            }
+
+            // 3. 搜索页整页重建（底部搜索条）+ 输入框与 ViewPager 存活
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.search.SearchActivity::class.java).use { sc ->
+                SystemClock.sleep(700)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:search.main", content.getChildAt(0)?.tag)
+                    assertTrue(act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.keywordInput) != null)
+                    assertTrue(act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.viewPager) != null)
+                }
+            }
+
+            // 4. 推荐页整页重建 + 视频卡片整卡重画与 VideoCardHolder 零崩溃绑定（含省略 video.viewCount 自动兜底）
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.video.RecommendActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:home.recommend", content.getChildAt(0)?.tag)
+                    val card = com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts.inflateCard(
+                        act.layoutInflater,
+                        null,
+                        false,
+                        com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts.Variant.GRID
+                    )
+                    assertEquals(true, card.getTag(com.RobinNotBad.BiliClient.R.id.tag_dsl_owned_view))
+                    // 刻意未绑定的 video.viewCount 必须自动补齐隐藏占位，VideoCardHolder 构造零崩溃
+                    val holder = com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder(card)
+                    assertTrue(holder.title != null && holder.cover != null && holder.viewCount != null)
+                }
+            }
+        } finally {
+            AppThemeStore.uninstallAndPersist(filesDir, themeId)
+            AppThemeStore.get(filesDir).safeRecoverToBuiltinDefault()
+            themeDir.deleteRecursively()
+        }
+    }
+
     private fun snapToJson(s: AppearancePerfStats.Snapshot): JSONObject = JSONObject().apply {
         put("applyCalls", s.applyCalls)
         put("skippedDefaultCalls", s.skippedDefaultCalls)
