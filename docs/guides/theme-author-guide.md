@@ -39,20 +39,43 @@
 }
 ```
 
-## 2. 打包与本地校验
+## 2. 作者工具链（SDK）：初始化、校验、预览摘要、差异、打包与解包
 
-在仓库根目录执行（仅需 Python 3.10+，无需安装 Android Studio）：
+全部能力集中在 `tools/appearance/theme_pack.py` 一个脚本里（仅需 Python 3.10+，零第三方依赖，无需安装 Android Studio），在仓库根目录执行：
 
 ```powershell
-# 打包并自动执行安全与协议校验
+# 从零生成一个可通过校验的最小主题骨架（manifest.json + theme.json）
+python tools/appearance/theme_pack.py init my-theme-dir --id org.example.ocean --name 深海 --author 你的名字
+
+# 校验 .rebtheme 文件或主题源码目录（目录会按打包口径先在内存中校验）
+python tools/appearance/theme_pack.py validate my-theme-dir
+python tools/appearance/theme_pack.py validate ocean.rebtheme
+
+# 查看主题摘要：清单字段、各分区条目数、页面/布局目标、素材大小与 SHA-256 前缀
+python tools/appearance/theme_pack.py inspect ocean.rebtheme
+python tools/appearance/theme_pack.py inspect my-theme-dir
+
+# 比较两个主题（目录或包均可）的清单、theme.json 叶子差异、布局文件与素材；有差异时退出码为 1
+python tools/appearance/theme_pack.py diff v1.rebtheme v2.rebtheme
+python tools/appearance/theme_pack.py diff my-theme-dir ocean.rebtheme
+
+# 打包并自动执行安全与协议校验（自校验失败会删除产物并返回非零退出码）
 python tools/appearance/theme_pack.py pack my-theme-dir/ ocean.rebtheme
 
-# 单独校验已有 .rebtheme 文件
-python tools/appearance/theme_pack.py validate ocean.rebtheme
+# 校验通过后把包安全解包回可编辑目录（目标非空时需加 --force）
+python tools/appearance/theme_pack.py unpack ocean.rebtheme my-theme-dir
 
 # 一键生成官方 9 套示例 .rebtheme 供参考（含金丝雀全覆盖诊断包与 Layout DSL v2 整页重画包）
 python tools/appearance/build_examples.py
 ```
+
+要点：
+
+- 所有子命令输出 JSON（UTF-8）；`validate` / `inspect` 校验失败、`diff` 发现差异时退出码为 `1`，方便接入 CI 或提交前钩子。
+- `init` 默认继承 `builtin.material3`，可用 `--extends` 换父主题，`--version` 指定版本；目标目录已有 `manifest.json` 或 `theme.json` 时需 `--force` 才会覆盖。
+- `validate` 的数值范围与宿主 `ThemeValidator` 对齐：顶层暗色、`light` 亮色与 `pages.<id>` 页面级 tokens 都会检查颜色格式、圆角/描边、字号/行距，以及 `effects.backgroundScrimPercent`（0–100 整数）、`effects.glassEnabled`/`ambientGlowEnabled`（布尔或 `@inherit` 等语义值）、`effects.backgroundAsset` 路径。
+- `unpack` 只在整包通过安全校验后才写盘，并逐条复核解包路径不会越出目标目录；解包目录与原始包再 `diff` 应为 `identical: true`，可放心作为「导出再导入」的本地往返验证。
+- 本地校验只是提交前快筛，最终以宿主的 `ThemeValidator` 与设备实际渲染为准。
 
 ## 3. 进阶能力速查
 

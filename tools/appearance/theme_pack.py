@@ -1,8 +1,14 @@
-"""`.rebtheme` 主题包校验与打包工具（Schema v1，零第三方依赖）。"""
+"""`.rebtheme` 主题包作者工具链（Schema v1，零第三方依赖）。
+
+子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
+diff（比较两个主题）、unpack（解包为可编辑目录）。
+"""
 import argparse
+import hashlib
 import io
 import json
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -116,14 +122,14 @@ def _json_depth(obj, depth=0):
 
 
 def _check_color(val, path, errors):
-    if val in SPECIAL_SEMANTICS or (isinstance(val, str) and (val.startswith("$color.") or val.startswith("$setting."))):
+    if isinstance(val, str) and (val in SPECIAL_SEMANTICS or val.startswith("$color.") or val.startswith("$setting.")):
         return
     if not isinstance(val, str) or not COLOR_RE.match(val):
         errors.append(f"{path}: 非法颜色值 {val!r}")
 
 
 def _check_dp_range(val, low, high, path, errors):
-    if val in SPECIAL_SEMANTICS or (isinstance(val, str) and val.startswith("$setting.")):
+    if isinstance(val, str) and (val in SPECIAL_SEMANTICS or val.startswith("$setting.")):
         return
     if isinstance(val, str) and val.endswith("dp"):
         raw = val[:-2]
@@ -142,7 +148,7 @@ def _check_dp_range(val, low, high, path, errors):
 
 
 def _check_sp_range(val, low, high, path, errors):
-    if val in SPECIAL_SEMANTICS or (isinstance(val, str) and val.startswith("$setting.")):
+    if isinstance(val, str) and (val in SPECIAL_SEMANTICS or val.startswith("$setting.")):
         return
     if isinstance(val, str) and val.endswith("sp"):
         try:
@@ -157,6 +163,66 @@ def _check_sp_range(val, low, high, path, errors):
         return
     if num < low or num > high:
         errors.append(f"{path}: 超出允许范围 [{low}, {high}]，实际 {num}")
+
+
+def _validate_design_tokens(tokens, prefix, errors):
+    """校验一组 DesignTokens（顶层暗色、light 亮色、pages.<id> 共用）。
+
+    取值范围与宿主 ThemeValidator.validateTokens 保持一致；`@inherit` 等语义值与
+    `$setting.` 绑定不做数值检查。
+    """
+    if not isinstance(tokens, dict):
+        errors.append(f"{prefix}: 必须是 JSON 对象")
+        return
+    colors = tokens.get("colors")
+    if isinstance(colors, dict):
+        for k, v in colors.items():
+            _check_color(v, f"{prefix}.colors.{k}", errors)
+    elif colors is not None:
+        errors.append(f"{prefix}.colors: 必须是 JSON 对象")
+    shapes = tokens.get("shapes")
+    if isinstance(shapes, dict):
+        for k, v in shapes.items():
+            if "stroke" in k.lower():
+                _check_dp_range(v, 0, 8, f"{prefix}.shapes.{k}", errors)
+            else:
+                _check_dp_range(v, 0, 999, f"{prefix}.shapes.{k}", errors)
+    elif shapes is not None:
+        errors.append(f"{prefix}.shapes: 必须是 JSON 对象")
+    typography = tokens.get("typography")
+    if isinstance(typography, dict):
+        for k, v in typography.items():
+            if k == "lineSpacingMultiplier":
+                if isinstance(v, str) and (v in SPECIAL_SEMANTICS or v.startswith("$setting.")):
+                    continue
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0.7 <= float(v) <= 2.0):
+                    errors.append(f"{prefix}.typography.lineSpacingMultiplier 超出 [0.7, 2.0]: {v!r}")
+            elif k.endswith("Sp"):
+                _check_sp_range(v, 8, 32, f"{prefix}.typography.{k}", errors)
+    elif typography is not None:
+        errors.append(f"{prefix}.typography: 必须是 JSON 对象")
+    effects = tokens.get("effects")
+    if isinstance(effects, dict):
+        for k in ("glassEnabled", "ambientGlowEnabled"):
+            v = effects.get(k)
+            if v is None or (isinstance(v, str) and v in SPECIAL_SEMANTICS):
+                continue
+            if not isinstance(v, bool):
+                errors.append(f"{prefix}.effects.{k}: 期望布尔值或语义值，实际 {v!r}")
+        if "backgroundScrimPercent" in effects:
+            v = effects.get("backgroundScrimPercent")
+            if not (isinstance(v, str) and (v in SPECIAL_SEMANTICS or v.startswith("$setting."))):
+                if isinstance(v, bool) or not isinstance(v, int) or not (0 <= v <= 100):
+                    errors.append(f"{prefix}.effects.backgroundScrimPercent 超出 [0, 100] 整数范围: {v!r}")
+        bg = effects.get("backgroundAsset")
+        if isinstance(bg, str) and bg and bg not in SPECIAL_SEMANTICS and not bg.startswith("$setting."):
+            if not bg.startswith("assets/") or ".." in bg or "\\" in bg:
+                errors.append(f"{prefix}.effects.backgroundAsset 路径非法: {bg!r}")
+    elif effects is not None:
+        errors.append(f"{prefix}.effects: 必须是 JSON 对象")
+    components = tokens.get("components")
+    if components is not None and not isinstance(components, dict):
+        errors.append(f"{prefix}.components: 必须是 JSON 对象")
 
 
 def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowed_pages=None):
@@ -203,21 +269,10 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
         if bad_scopes:
             errors.append(f"非法作用域声明: {bad_scopes}")
 
-    # theme 校验
-    for k, v in (theme.get("colors") or {}).items():
-        _check_color(v, f"colors.{k}", errors)
-    for k, v in (theme.get("shapes") or {}).items():
-        if "stroke" in k.lower():
-            _check_dp_range(v, 0, 8, f"shapes.{k}", errors)
-        else:
-            _check_dp_range(v, 0, 999, f"shapes.{k}", errors)
-    for k, v in (theme.get("typography") or {}).items():
-        if k == "lineSpacingMultiplier":
-            if v not in SPECIAL_SEMANTICS:
-                if not isinstance(v, (int, float)) or not (0.7 <= float(v) <= 2.0):
-                    errors.append(f"typography.lineSpacingMultiplier 超出 [0.7, 2.0]: {v!r}")
-        elif k.endswith("Sp"):
-            _check_sp_range(v, 8, 32, f"typography.{k}", errors)
+    # theme 校验（暗色 tokens；light 存在时同样按宿主规则校验亮色 tokens）
+    _validate_design_tokens(theme, "theme", errors)
+    if "light" in theme and theme["light"] is not None:
+        _validate_design_tokens(theme["light"], "light", errors)
 
     # 主题专属设置校验
     setting_ids = set()
@@ -252,6 +307,8 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
         hidden = set(page_def.get("hiddenComponents") or [])
         if "back_button" in hidden or "topbar_back" in hidden:
             errors.append(f"pages.{page_id}: 禁止隐藏必留返回入口")
+        # 页面级 tokens 与顶层同构，同样做范围校验
+        _validate_design_tokens(page_def, f"pages.{page_id}", errors)
 
     # 敏感信息脱敏检查
     dumped = json.dumps(manifest, ensure_ascii=False) + "\n" + json.dumps(theme, ensure_ascii=False)
@@ -381,23 +438,328 @@ def pack_directory(source_dir, output_file):
     return result
 
 
+# ---------------------------------------------------------------------------
+# 作者工具链：init / inspect / diff / unpack
+# ---------------------------------------------------------------------------
+
+
+def _zip_directory_bytes(source_dir):
+    """把主题目录按打包口径读成内存 ZIP 字节，供目录校验与摘要复用。"""
+    buf = io.BytesIO()
+    src = Path(source_dir)
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file in sorted(src.rglob("*")):
+            if file.is_file():
+                zf.write(file, arcname=file.relative_to(src).as_posix())
+    return buf.getvalue()
+
+
+def _is_rebtheme_file(path):
+    p = Path(path)
+    return p.is_file() and p.suffix.lower() == ".rebtheme"
+
+
+def validate_theme_path(path):
+    """校验 `.rebtheme` 文件或主题源码目录，返回与 validate_rebtheme_zip 相同的 dict。"""
+    p = Path(path)
+    if p.is_dir():
+        return validate_rebtheme_zip(_zip_directory_bytes(p))
+    return validate_rebtheme_zip(p)
+
+
+def init_theme(target_dir, theme_id, name, author, version="1.0.0",
+               extends="builtin.material3", force=False):
+    """在 target_dir 生成一个可通过校验的最小主题骨架（manifest.json + theme.json）。
+
+    目录非空且未指定 force 时拒绝写入，避免覆盖作者已有文件。
+    """
+    out = Path(target_dir)
+    manifest_path = out / "manifest.json"
+    theme_path = out / "theme.json"
+    if out.exists() and not out.is_dir():
+        raise ValueError(f"目标路径不是目录: {out}")
+    if not force and (manifest_path.exists() or theme_path.exists()):
+        raise FileExistsError(f"目标目录已存在主题文件，使用 --force 覆盖: {out}")
+    manifest = {
+        "schemaVersion": SUPPORTED_SCHEMA_VERSION,
+        "id": theme_id,
+        "name": name,
+        "author": author,
+        "version": version,
+        "extends": extends,
+        "requires": ["colors.semantic"],
+        "optional": [],
+        "supportedScopes": ["global"],
+    }
+    theme = {
+        "colors": {
+            "primary": "#398BFF",
+            "secondary": "#24C8D8",
+        },
+        "shapes": {
+            "cardRadiusDp": "12dp",
+        },
+    }
+    errors, warnings = validate_manifest_and_theme(manifest, theme)
+    if errors:
+        raise ValueError("生成的骨架未通过校验: " + "; ".join(errors))
+    out.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    theme_path.write_text(json.dumps(theme, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return dict(ok=True, dir=str(out), files=[manifest_path.name, theme_path.name],
+                id=theme_id, warnings=warnings)
+
+
+def _read_manifest_theme(path):
+    """读取主题文件或目录里的 manifest/theme 原文与文件清单（不做校验）。"""
+    p = Path(path)
+    files = {}
+    if p.is_dir():
+        for f in sorted(p.rglob("*")):
+            if f.is_file():
+                files[f.relative_to(p).as_posix()] = f.read_bytes()
+    else:
+        try:
+            with zipfile.ZipFile(p, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    with zf.open(info, "r") as fp:
+                        files[info.filename] = fp.read()
+        except (zipfile.BadZipFile, OSError):
+            return {}, None, None
+    try:
+        manifest = json.loads(files["manifest.json"].decode("utf-8")) if "manifest.json" in files else None
+        theme = json.loads(files["theme.json"].decode("utf-8")) if "theme.json" in files else None
+    except (ValueError, UnicodeDecodeError):
+        return files, None, None
+    return files, manifest, theme
+
+
+def inspect_theme(path):
+    """返回主题摘要：校验结果、清单字段、各分区条目计数与素材清单。"""
+    p = Path(path)
+    res = validate_theme_path(p)
+    files, manifest, theme = _read_manifest_theme(p)
+    manifest = manifest or {}
+    theme = theme or {}
+
+    def _count(key):
+        v = theme.get(key)
+        return len(v) if isinstance(v, (dict, list)) else 0
+
+    layouts = theme.get("layouts") if isinstance(theme.get("layouts"), dict) else {}
+    icons = theme.get("icons") if isinstance(theme.get("icons"), dict) else {}
+    pages = theme.get("pages") if isinstance(theme.get("pages"), dict) else {}
+    assets = []
+    for name in sorted(files):
+        if name.startswith("assets/"):
+            raw = files[name]
+            assets.append(dict(path=name, bytes=len(raw),
+                               sha256=hashlib.sha256(raw).hexdigest()[:12]))
+    return dict(
+        ok=res["ok"],
+        errors=res["errors"],
+        warnings=res["warnings"],
+        format="directory" if p.is_dir() else "rebtheme",
+        manifest=manifest,
+        id=manifest.get("id", ""),
+        name=manifest.get("name", ""),
+        version=manifest.get("version", ""),
+        author=manifest.get("author", ""),
+        extends=manifest.get("extends"),
+        requires=list(manifest.get("requires") or []),
+        optional=list(manifest.get("optional") or []),
+        counts=dict(
+            colors=_count("colors"),
+            shapes=_count("shapes"),
+            typography=_count("typography"),
+            effects=_count("effects"),
+            hasLight=isinstance(theme.get("light"), dict),
+            pages=len(pages),
+            rules=_count("rules"),
+            settings=_count("settings"),
+            icons=len(icons),
+            layouts=len(layouts),
+            assets=len(assets),
+        ),
+        pages=sorted(pages.keys()),
+        layouts=dict(sorted(layouts.items())),
+        settings=[s.get("id") for s in (theme.get("settings") or []) if isinstance(s, dict)],
+        assets=assets,
+        files=sorted(files.keys()),
+    )
+
+
+_MISSING = "<缺失>"
+
+
+def _diff_json(a, b, path, out):
+    """递归比较两个 JSON 值，把叶子差异以 path/a/b 追加到 out。"""
+    if type(a) is not type(b) and not (isinstance(a, (int, float)) and isinstance(b, (int, float))
+                                       and not isinstance(a, bool) and not isinstance(b, bool)):
+        out.append(dict(path=path, a=a, b=b))
+        return
+    if isinstance(a, dict):
+        for k in sorted(set(a.keys()) | set(b.keys()), key=str):
+            sub = f"{path}.{k}" if path else str(k)
+            if k not in a:
+                out.append(dict(path=sub, a=_MISSING, b=b[k]))
+            elif k not in b:
+                out.append(dict(path=sub, a=a[k], b=_MISSING))
+            else:
+                _diff_json(a[k], b[k], sub, out)
+        return
+    if isinstance(a, list):
+        if a != b:
+            out.append(dict(path=path, a=a, b=b))
+        return
+    if a != b:
+        out.append(dict(path=path, a=a, b=b))
+
+
+def diff_themes(path_a, path_b):
+    """比较两个主题（目录或 .rebtheme）的清单、theme.json、布局文件与素材。"""
+    files_a, manifest_a, theme_a = _read_manifest_theme(path_a)
+    files_b, manifest_b, theme_b = _read_manifest_theme(path_b)
+    changes = []
+    if manifest_a != manifest_b:
+        _diff_json(manifest_a or {}, manifest_b or {}, "manifest", changes)
+    if theme_a != theme_b:
+        _diff_json(theme_a or {}, theme_b or {}, "theme", changes)
+
+    def _partition(files):
+        layouts = {k: v for k, v in files.items() if k.startswith("layouts/")}
+        assets = {k: v for k, v in files.items() if k.startswith("assets/")}
+        return layouts, assets
+
+    layouts_a, assets_a = _partition(files_a)
+    layouts_b, assets_b = _partition(files_b)
+    layout_changes = []
+    for name in sorted(set(layouts_a) | set(layouts_b)):
+        if name not in layouts_a:
+            layout_changes.append(dict(path=name, status="added"))
+        elif name not in layouts_b:
+            layout_changes.append(dict(path=name, status="removed"))
+        elif layouts_a[name] != layouts_b[name]:
+            layout_changes.append(dict(path=name, status="changed"))
+    asset_changes = []
+    for name in sorted(set(assets_a) | set(assets_b)):
+        if name not in assets_a:
+            asset_changes.append(dict(path=name, status="added", bytes=len(assets_b[name])))
+        elif name not in assets_b:
+            asset_changes.append(dict(path=name, status="removed", bytes=len(assets_a[name])))
+        elif assets_a[name] != assets_b[name]:
+            asset_changes.append(dict(path=name, status="changed",
+                                      bytesA=len(assets_a[name]), bytesB=len(assets_b[name])))
+    other_a = set(files_a) - set(layouts_a) - set(assets_a) - {"manifest.json", "theme.json"}
+    other_b = set(files_b) - set(layouts_b) - set(assets_b) - {"manifest.json", "theme.json"}
+    other_changes = []
+    for name in sorted(other_a | other_b):
+        if name not in other_a:
+            other_changes.append(dict(path=name, status="added"))
+        elif name not in other_b:
+            other_changes.append(dict(path=name, status="removed"))
+        elif files_a[name] != files_b[name]:
+            other_changes.append(dict(path=name, status="changed"))
+    identical = not (changes or layout_changes or asset_changes or other_changes)
+    return dict(identical=identical, changes=changes, layoutChanges=layout_changes,
+                assetChanges=asset_changes, otherChanges=other_changes)
+
+
+def unpack_rebtheme(package, target_dir, force=False):
+    """校验通过后把 `.rebtheme` 安全解包为可编辑的主题源码目录。"""
+    res = validate_rebtheme_zip(package)
+    if not res["ok"]:
+        raise ValueError("主题包未通过校验，拒绝解包: " + "; ".join(res["errors"]))
+    out = Path(target_dir)
+    if out.exists() and not out.is_dir():
+        raise ValueError(f"目标路径不是目录: {out}")
+    if out.is_dir() and any(out.iterdir()) and not force:
+        raise FileExistsError(f"目标目录非空，使用 --force 覆盖: {out}")
+    out.mkdir(parents=True, exist_ok=True)
+    root = out.resolve()
+    extracted = []
+    with zipfile.ZipFile(package, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            dest = (out / info.filename).resolve()
+            if root not in dest.parents and dest != root:
+                raise ValueError(f"非法路径穿越: {info.filename}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src, open(dest, "wb") as fp:
+                shutil.copyfileobj(src, fp)
+            extracted.append(info.filename)
+    return dict(ok=True, dir=str(out), files=sorted(extracted))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p_val = sub.add_parser("validate", help="校验 .rebtheme 文件")
+    p_val = sub.add_parser("validate", help="校验 .rebtheme 文件或主题源码目录")
     p_val.add_argument("file")
     p_pack = sub.add_parser("pack", help="将目录打包为 .rebtheme")
     p_pack.add_argument("src_dir")
     p_pack.add_argument("out_file")
+    p_init = sub.add_parser("init", help="生成一个最小主题源码骨架")
+    p_init.add_argument("dir")
+    p_init.add_argument("--id", required=True, dest="theme_id", help="主题 id，例如 org.example.ocean")
+    p_init.add_argument("--name", required=True, help="主题显示名")
+    p_init.add_argument("--author", required=True, help="作者")
+    p_init.add_argument("--version", default="1.0.0")
+    p_init.add_argument("--extends", default="builtin.material3", help="父主题 id")
+    p_init.add_argument("--force", action="store_true", help="覆盖已存在的 manifest.json / theme.json")
+    p_insp = sub.add_parser("inspect", help="查看主题摘要（校验结果、分区计数、素材）")
+    p_insp.add_argument("path")
+    p_diff = sub.add_parser("diff", help="比较两个主题的差异（有差异时退出码 1）")
+    p_diff.add_argument("a")
+    p_diff.add_argument("b")
+    p_unpack = sub.add_parser("unpack", help="把 .rebtheme 解包为可编辑目录")
+    p_unpack.add_argument("file")
+    p_unpack.add_argument("dir")
+    p_unpack.add_argument("--force", action="store_true", help="目标目录非空时仍解包")
     args = parser.parse_args()
+    def _dump(obj):
+        print(json.dumps(obj, ensure_ascii=False, indent=2))
+
     if args.cmd == "validate":
-        res = validate_rebtheme_zip(args.file)
-        print(json.dumps(dict(ok=res["ok"], errors=res["errors"], warnings=res["warnings"]),
-                         ensure_ascii=False, indent=2))
+        res = validate_theme_path(args.file)
+        _dump(dict(ok=res["ok"], errors=res["errors"], warnings=res["warnings"]))
         raise SystemExit(0 if res["ok"] else 1)
-    res = pack_directory(args.src_dir, args.out_file)
-    print(json.dumps(dict(ok=res["ok"], warnings=res["warnings"], id=res["manifest"]["id"]),
-                     ensure_ascii=False, indent=2))
+    if args.cmd == "pack":
+        try:
+            res = pack_directory(args.src_dir, args.out_file)
+        except ValueError as exc:
+            _dump(dict(ok=False, errors=[str(exc)]))
+            raise SystemExit(1)
+        _dump(dict(ok=res["ok"], warnings=res["warnings"], id=res["manifest"]["id"]))
+        return
+    if args.cmd == "init":
+        try:
+            res = init_theme(args.dir, args.theme_id, args.name, args.author,
+                             version=args.version, extends=args.extends, force=args.force)
+        except (ValueError, FileExistsError, OSError) as exc:
+            _dump(dict(ok=False, errors=[str(exc)]))
+            raise SystemExit(1)
+        _dump(res)
+        return
+    if args.cmd == "inspect":
+        res = inspect_theme(args.path)
+        _dump(res)
+        raise SystemExit(0 if res["ok"] else 1)
+    if args.cmd == "diff":
+        res = diff_themes(args.a, args.b)
+        _dump(res)
+        raise SystemExit(0 if res["identical"] else 1)
+    if args.cmd == "unpack":
+        try:
+            res = unpack_rebtheme(args.file, args.dir, force=args.force)
+        except (ValueError, FileExistsError, OSError, zipfile.BadZipFile) as exc:
+            _dump(dict(ok=False, errors=[str(exc)]))
+            raise SystemExit(1)
+        _dump(res)
+        return
 
 
 if __name__ == "__main__":
