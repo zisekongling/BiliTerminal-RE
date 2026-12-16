@@ -916,6 +916,8 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
                 backgroundManageLauncher.launch(Intent(this, BackgroundImagesActivity::class.java))
+            AppearanceTree.Effect.OPEN_THEME_MANAGER ->
+                startActivity(Intent(this, ThemeManagerActivity::class.java))
             AppearanceTree.Effect.OPEN_ISLAND -> startActivity(
                 Intent(this, SettingGroupActivity::class.java).apply {
                     putExtra("group_type", GROUP_ISLAND)

@@ -32,6 +32,7 @@ ROLES = {
     "load_transition": ("加载渐入", "配色"), "emote": ("表情动画", "配色"),
     "card_duration": ("视频时长角标", "标题颜色"), "dialog_row": ("弹窗操作排列", "菜单布局"),
     "page_motion": ("页面转场", "配色"), "splash_text": ("启动文字", "菜单布局"),
+    "theme_manager": ("主题包管理", "下载列表标题"),
 }
 for name in ("font_pick", "font_download", "font_restore"):
     ROLES[name] = ("字体选择与恢复", "卡片底色")

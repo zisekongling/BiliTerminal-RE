@@ -953,6 +953,11 @@
             android:screenOrientation="locked"
             android:theme="@android:style/Theme.Black.NoTitleBar" />
         <activity
+            android:name=".activity.settings.ThemeManagerActivity"
+            android:exported="false"
+            android:label="@string/pagename_theme_manager"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.SplashActivity"
             android:exported="true"
             android:label="@string/app_name"

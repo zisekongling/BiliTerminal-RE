@@ -527,6 +527,8 @@ class BiliTerminal : Application() {
 
             // 教程系统重构：一次性把旧键迁移到新 id（旧系统拿数组下标当 tag 且错位，详见 docs/tutorial-system-redesign.md）
             TutorialStore.migrateLegacyKeys()
+            // P6 主题包冷启动崩溃守卫：未安装外部主题时零 IO 立即返回；若上次试用异常退出则自动回滚
+            com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.recoverOnColdStart(filesDir)
 
             // 播放器「显示方式」旧存档迁移：早期设置页按布尔写、播放器按字符串读，
             // 老用户的存档是 Boolean，`getString` 会撞 SharedPreferencesUtil 的类型保险丝拿到空串、

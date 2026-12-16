@@ -64,7 +64,7 @@ object AppearanceTree {
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
-        PAGE_MOTION, SPLASH_TEXT
+        PAGE_MOTION, SPLASH_TEXT, OPEN_THEME_MANAGER
     }
 
     /** list_choose 的选项来源。 */
@@ -173,6 +173,11 @@ object AppearanceTree {
             "text_spacing", GROUP_THEME, Kind.LIST, R.string.setting_text_line_spacing,
             R.string.desc_setting_text_line_spacing, TextLineSpacing.KEY, default = TextLineSpacing.DEFAULT,
             effect = Effect.TEXT_SPACING, options = Options.TEXT_SPACING, keywords = "行距 行间距 文字 紧凑"
+        ),
+        Node(
+            "theme_manager", GROUP_THEME, Kind.NAV, R.string.setting_theme_manager_title,
+            R.string.setting_theme_manager_desc, icon = R.drawable.icon_setting_theme,
+            effect = Effect.OPEN_THEME_MANAGER, keywords = "主题包 插件 导入 导出 混搭 单页 恢复 rebtheme"
         ),
 
         // ───────── 视觉效果 ─────────
