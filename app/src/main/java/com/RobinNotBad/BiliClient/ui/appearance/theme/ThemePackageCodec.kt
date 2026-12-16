@@ -169,13 +169,27 @@ object ThemePackageCodec {
             }
         }
 
+        val iconOverrides = LinkedHashMap<String, String>()
+        val iconsObj = themeObj.optJSONObject("icons")
+        if (iconsObj != null) {
+            val keys = iconsObj.keys()
+            while (keys.hasNext()) {
+                val iconKey = keys.next().trim()
+                val relPath = iconsObj.optString(iconKey, "").trim()
+                if (iconKey.isNotEmpty() && relPath.startsWith("assets/icons/") && !relPath.contains("..")) {
+                    iconOverrides[iconKey] = relPath
+                }
+            }
+        }
+
         return ThemeDefinition(
             manifest = manifest,
             darkTokens = darkTokens,
             lightTokens = lightTokens,
             pageOverrides = pageOverrides,
             screenRules = rules,
-            settings = settings
+            settings = settings,
+            iconOverrides = iconOverrides
         )
     }
 
@@ -296,6 +310,11 @@ object ThemePackageCodec {
                 })
             }
             put("settings", arr)
+        }
+        if (def.iconOverrides.isNotEmpty()) {
+            val iconsObj = JSONObject()
+            for ((k, v) in def.iconOverrides) iconsObj.put(k, v)
+            put("icons", iconsObj)
         }
     }
 

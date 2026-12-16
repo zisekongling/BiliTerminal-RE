@@ -3,14 +3,21 @@ package com.RobinNotBad.BiliClient.ui.appearance.theme
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.view.View
+import android.widget.CompoundButton
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.ColorInt
+import androidx.appcompat.widget.SwitchCompat
 import androidx.cardview.widget.CardView
+import androidx.core.widget.CompoundButtonCompat
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import java.io.File
 import kotlin.math.roundToInt
 
 /**
@@ -87,54 +94,162 @@ object ComponentRenderer {
     fun resolveTextSecondaryColor(context: Context?): Int =
         activeAppearanceOrNull(context)?.textSecondaryColor?.value ?: ColorScheme.TEXT_SECONDARY
 
-    /** 按解析结果渲染卡片（圆角、描边宽度、底色、零阴影约定）。 */
+    /** 判断该令牌是否由外部主题包、组件混搭或主题专属设置显式覆写（内置主题/宿主默认返回 false）。 */
+    @JvmStatic
+    fun isExplicitPluginOverride(traced: TracedValue<*>): Boolean {
+        val w = traced.winner
+        if (w.layer == ResolutionLayer.HOST_DEFAULT) return false
+        if (w.layer == ResolutionLayer.COMPONENT_MIXIN) return true
+        return !w.sourceId.startsWith("builtin.")
+    }
+
+    /** 根据背景亮度计算高对比度前景色（防止外部主题只改主色漏配 onPrimary 导致文字不可读）。 */
+    @JvmStatic
+    @ColorInt
+    fun contrastOnColor(@ColorInt bgColor: Int): Int {
+        val r = (bgColor shr 16) and 0xFF
+        val g = (bgColor shr 8) and 0xFF
+        val b = bgColor and 0xFF
+        val luma = 0.299 * r + 0.587 * g + 0.114 * b
+        return if (luma > 165.0) 0xFF1B1B1F.toInt() else 0xFFFFFFFF.toInt()
+    }
+
+    /** 按解析结果渲染卡片（圆角、描边宽度、底色、主色描边与零阴影约定）。 */
     fun applyCard(card: View, appearance: ResolvedAppearance, applyBackgroundColor: Boolean = false) {
         val density = appearance.screen.effectiveDensity
         val radiusPx = appearance.cardRadiusDp.value * density
+        val explicitBg = applyBackgroundColor && isExplicitPluginOverride(appearance.cardColor)
+        val explicitStroke = isExplicitPluginOverride(appearance.cardStrokeDp)
+        val explicitPrimary = isExplicitPluginOverride(appearance.primaryColor)
         when (card) {
             is MaterialCardView -> {
                 if (card.radius != radiusPx) card.radius = radiusPx
-                val strokePx = (appearance.cardStrokeDp.value * density).roundToInt()
-                if (card.strokeWidth != strokePx) card.strokeWidth = strokePx
-                if (applyBackgroundColor && card.cardBackgroundColor.defaultColor != appearance.cardColor.value) {
+                if (explicitStroke) {
+                    val strokePx = (appearance.cardStrokeDp.value * density).roundToInt()
+                    if (card.strokeWidth != strokePx) card.strokeWidth = strokePx
+                }
+                if (explicitPrimary && card.strokeWidth > 0) {
+                    val strokeColor = (appearance.primaryColor.value and 0x00FFFFFF) or 0x73000000
+                    if (card.strokeColor != strokeColor) card.strokeColor = strokeColor
+                }
+                if (explicitBg && card.cardBackgroundColor.defaultColor != appearance.cardColor.value) {
                     card.setCardBackgroundColor(appearance.cardColor.value)
                 }
             }
             is CardView -> {
                 if (card.radius != radiusPx) card.radius = radiusPx
-                if (applyBackgroundColor && card.cardBackgroundColor.defaultColor != appearance.cardColor.value) {
+                if (explicitBg && card.cardBackgroundColor.defaultColor != appearance.cardColor.value) {
                     card.setCardBackgroundColor(appearance.cardColor.value)
                 }
             }
         }
     }
 
-    /** 按解析结果渲染按钮（圆角、可选主色底与前景色）。 */
+    /** 按解析结果渲染按钮（圆角、实心主按钮主色填充与自动高对比文字色）。 */
     fun applyButton(button: MaterialButton, appearance: ResolvedAppearance, isPrimary: Boolean = false) {
         val density = appearance.screen.effectiveDensity
         val radiusPx = (appearance.buttonRadiusDp.value * density).roundToInt()
         if (button.cornerRadius != radiusPx) {
             button.cornerRadius = radiusPx
         }
-        if (isPrimary) {
-            button.backgroundTintList = ColorStateList.valueOf(appearance.primaryColor.value)
-            button.setTextColor(appearance.onPrimaryColor.value)
+        val explicitPrimary = isExplicitPluginOverride(appearance.primaryColor)
+        val tintColor = button.backgroundTintList?.defaultColor
+        // 识别实心主按钮：排除透明底按钮，以及底色本身偏向中灰/表面色的次要按钮
+        val looksFilledPrimary = isPrimary || (
+            explicitPrimary &&
+                tintColor != null &&
+                Color.alpha(tintColor) >= 200 &&
+                !isNeutralSurfaceTint(tintColor)
+            )
+        if (looksFilledPrimary) {
+            val targetBg = appearance.primaryColor.value
+            val targetFg = if (isExplicitPluginOverride(appearance.onPrimaryColor)) {
+                appearance.onPrimaryColor.value
+            } else {
+                contrastOnColor(targetBg)
+            }
+            if (tintColor != targetBg) {
+                button.backgroundTintList = ColorStateList.valueOf(targetBg)
+            }
+            if (button.currentTextColor != targetFg) {
+                button.setTextColor(targetFg)
+            }
         }
     }
 
-    /** 按解析结果渲染正文/标题 TextView（跳过 MaterialButton 行距，保留按钮基线对齐）。 */
-    fun applyText(textView: TextView, appearance: ResolvedAppearance, isTitle: Boolean = false) {
-        if (textView !is MaterialButton) {
-            val mult = appearance.lineSpacingMultiplier.value
-            if (textView.lineSpacingMultiplier != mult) {
-                textView.setLineSpacing(0f, mult)
-            }
+    private fun isNeutralSurfaceTint(@ColorInt color: Int): Boolean {
+        val r = (color shr 16) and 0xFF
+        val g = (color shr 8) and 0xFF
+        val b = color and 0xFF
+        val maxC = maxOf(r, g, b)
+        val minC = minOf(r, g, b)
+        // 极低饱和度的深灰/浅灰按钮（如 secondaryButtonTint）保持原次要语义，不涂成主色
+        return (maxC - minC) <= 18
+    }
+
+    /** 按解析结果渲染单选/复选/开关控件的选中态主色。 */
+    fun applyCompoundButton(button: CompoundButton, appearance: ResolvedAppearance) {
+        if (!isExplicitPluginOverride(appearance.primaryColor)) return
+        val checkedColor = appearance.primaryColor.value
+        val uncheckedColor = appearance.textSecondaryColor.value
+        val states = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(-android.R.attr.state_checked)
+        )
+        val csl = ColorStateList(states, intArrayOf(checkedColor, uncheckedColor))
+        if (button is SwitchCompat) {
+            button.thumbTintList = csl
+            val trackChecked = (checkedColor and 0x00FFFFFF) or 0x66000000
+            val trackUnchecked = (uncheckedColor and 0x00FFFFFF) or 0x44000000
+            button.trackTintList = ColorStateList(states, intArrayOf(trackChecked, trackUnchecked))
+        } else {
+            CompoundButtonCompat.setButtonTintList(button, csl)
         }
-        if (isTitle) {
+    }
+
+    /** 按解析结果渲染正文/标题/副文 TextView（跳过 MaterialButton 行距与字色）。 */
+    fun applyText(textView: TextView, appearance: ResolvedAppearance, isTitle: Boolean = false) {
+        if (textView is MaterialButton) return
+        val mult = appearance.lineSpacingMultiplier.value
+        if (textView.lineSpacingMultiplier != mult) {
+            textView.setLineSpacing(0f, mult)
+        }
+        val isSecondaryRole = textView.id == R.id.timeText || textView.alpha < 0.85f
+        if (isSecondaryRole) {
+            if (isExplicitPluginOverride(appearance.textSecondaryColor)) {
+                val sec = appearance.textSecondaryColor.value
+                if (textView.currentTextColor != sec) textView.setTextColor(sec)
+            }
+            return
+        }
+        if (textView.id == R.id.pageName && isExplicitPluginOverride(appearance.primaryColor)) {
+            val accent = appearance.primaryColor.value
+            if (textView.currentTextColor != accent) textView.setTextColor(accent)
+            return
+        }
+        if (isTitle || isExplicitPluginOverride(appearance.textPrimaryColor)) {
             val targetColor = appearance.textPrimaryColor.value
             if (textView.currentTextColor != targetColor) {
                 textView.setTextColor(targetColor)
             }
         }
+    }
+
+    /** 按主题包 `icons` 映射直装包内自定义图标（通过 tag `theme_icon:<key>` 或资源名匹配）。 */
+    fun applyIconOverride(imageView: ImageView, appearance: ResolvedAppearance, filesDir: File) {
+        if (appearance.iconOverrides.isEmpty()) return
+        val key = when {
+            imageView.tag is String && (imageView.tag as String).startsWith("theme_icon:") ->
+                (imageView.tag as String).removePrefix("theme_icon:")
+            imageView.id != View.NO_ID -> try {
+                imageView.resources.getResourceEntryName(imageView.id)
+            } catch (_: Throwable) {
+                null
+            }
+            else -> null
+        } ?: return
+        val relPath = appearance.iconOverrides[key] ?: return
+        ThemeAssetManager.loadIconDrawable(imageView.resources, filesDir, appearance.themeId, relPath)
+            ?.let { imageView.setImageDrawable(it) }
     }
 }

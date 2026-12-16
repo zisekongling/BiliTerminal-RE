@@ -106,4 +106,49 @@ class ThemeAssetManagerTest {
         assertFalse(ThemeAssetManager.themeAssetRoot(baseDir, themeId).exists())
         assertTrue(ThemeAssetManager.listAssets(baseDir, themeId, ThemeAssetManager.AssetCategory.FONT).isEmpty())
     }
+
+    @Test
+    fun iconOverridesInheritAndContrastColorProtectsReadability() {
+        val parent = ThemeDefinition(
+            manifest = ThemeManifest(
+                id = "org.test.iconparent",
+                name = "图标父主题",
+                author = "tester",
+                version = "1.0.0",
+                source = ThemeSource.IMPORTED
+            ),
+            darkTokens = DesignTokens(
+                colors = ColorTokens(background = TokenValue.Explicit(0xFF0D1726.toInt()))
+            ),
+            iconOverrides = mapOf("icon_like" to "assets/icons/like_p.png", "icon_fav" to "assets/icons/fav.png")
+        )
+        val child = ThemeDefinition(
+            manifest = ThemeManifest(
+                id = "org.test.iconchild",
+                name = "图标子主题",
+                author = "tester",
+                version = "1.0.0",
+                extendsThemeId = parent.manifest.id,
+                source = ThemeSource.IMPORTED
+            ),
+            darkTokens = DesignTokens(
+                colors = ColorTokens(primary = TokenValue.Explicit(0xFFFDE047.toInt()))
+            ),
+            iconOverrides = mapOf("icon_like" to "assets/icons/like_c.png")
+        )
+        val reg = ThemeRegistry()
+        assertTrue(reg.register(parent).isValid)
+        assertTrue(reg.register(child).isValid)
+
+        val resolved = ThemeResolver(reg).resolve(ThemeResolveRequest(activeThemeId = child.manifest.id, styleThemeId = null))
+        assertEquals("assets/icons/like_c.png", resolved.iconOverrides["icon_like"])
+        assertEquals("assets/icons/fav.png", resolved.iconOverrides["icon_fav"])
+        assertTrue("外部显式主色应被识别为插件覆写", ComponentRenderer.isExplicitPluginOverride(resolved.primaryColor))
+        assertTrue("继承自外部父主题的底色也应识别为插件覆写", ComponentRenderer.isExplicitPluginOverride(resolved.backgroundColor))
+        assertFalse("未覆写的错误色不应误判为插件覆写", ComponentRenderer.isExplicitPluginOverride(resolved.errorColor))
+
+        // 浅黄主色自动配深字，深蓝主色自动配白字
+        assertEquals(0xFF1B1B1F.toInt(), ComponentRenderer.contrastOnColor(0xFFFDE047.toInt()))
+        assertEquals(0xFFFFFFFF.toInt(), ComponentRenderer.contrastOnColor(0xFF1D4ED8.toInt()))
+    }
 }

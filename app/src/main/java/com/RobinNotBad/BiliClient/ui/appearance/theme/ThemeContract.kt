@@ -186,6 +186,7 @@ data class ThemeDefinition(
     val pageOverrides: List<PageOverrideDef> = emptyList(),
     val screenRules: List<ThemeScreenRule> = emptyList(),
     val settings: List<ThemeSettingDef> = emptyList(),
+    val iconOverrides: Map<String, String> = emptyMap(),
     val legacySchemeKey: String? = null,
     val legacyUiStyleKey: String? = null
 ) {
@@ -233,5 +234,6 @@ data class ResolvedAppearance(
         OriginTraceEntry(ResolutionLayer.HOST_DEFAULT, AppearanceScope.Global, "host.default", TokenValue.Unspecified, true, "默认无包内背景图"),
         emptyList()
     ),
+    val iconOverrides: Map<String, String> = emptyMap(),
     val degradedReasons: List<String> = emptyList()
 )

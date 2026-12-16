@@ -243,15 +243,33 @@ object AppearanceApplier {
     ) {
         when (view) {
             is MaterialCardView, is CardView -> {
-                val applyBg = appearance.cardColor.winner.layer !=
-                    com.RobinNotBad.BiliClient.ui.appearance.theme.ResolutionLayer.HOST_DEFAULT
-                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyCard(view, appearance, applyBg)
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyCard(
+                    view,
+                    appearance,
+                    applyBackgroundColor = true
+                )
             }
             is MaterialButton -> {
                 com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyButton(view, appearance)
             }
+            is android.widget.CompoundButton -> {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyCompoundButton(view, appearance)
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyText(view, appearance)
+            }
             is TextView -> {
                 com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyText(view, appearance)
+            }
+            is android.widget.ImageView -> {
+                if (appearance.iconOverrides.isNotEmpty()) {
+                    val filesDir = try { view.context?.filesDir } catch (_: Throwable) { null }
+                    if (filesDir != null) {
+                        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyIconOverride(
+                            view,
+                            appearance,
+                            filesDir
+                        )
+                    }
+                }
             }
         }
     }

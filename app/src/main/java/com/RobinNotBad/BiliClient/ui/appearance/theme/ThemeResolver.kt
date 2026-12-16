@@ -237,6 +237,13 @@ class ThemeResolver(
         val fontAssetPath = resolveString(layers, "") { it.typography.fontAssetPath }
         val backgroundAssetPath = resolveString(layers, "") { it.effects.backgroundAssetPath }
 
+        val mergedIcons = LinkedHashMap<String, String>()
+        if (pageDesc?.isolatedTheme != true) {
+            for (ancestor in chain) {
+                mergedIcons.putAll(ancestor.iconOverrides)
+            }
+        }
+
         return ResolvedAppearance(
             themeId = activeTheme.manifest.id,
             scope = request.scope,
@@ -266,6 +273,7 @@ class ThemeResolver(
             videoCardStyle = videoCardStyle,
             fontAssetPath = fontAssetPath,
             backgroundAssetPath = backgroundAssetPath,
+            iconOverrides = mergedIcons,
             degradedReasons = degradedReasons
         )
     }
