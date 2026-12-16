@@ -107,9 +107,9 @@ class ThemePackSecurityTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             summary = build_examples.build_all_examples(tmp)
-            self.assertEqual(len(summary), 7)
+            self.assertEqual(len(summary), 8)
             self.assertTrue(all(item["ok"] for item in summary))
-            self.assertEqual(len({item["id"] for item in summary}), 7)
+            self.assertEqual(len({item["id"] for item in summary}), 8)
 
 
 if __name__ == "__main__":
