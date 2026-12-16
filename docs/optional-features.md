@@ -127,6 +127,13 @@ python build_tui.py --sync-private --private-force   # 不问了，直接按私�
 TUI 里对应的是 `P 同步私有功能源码` 这一项（行式菜单里是 `[p]`），菜单和构建横幅都会显示
 `私有功能：已就位 / 未获取`——没同步时构建出来的就是公开版，不会报错。
 
+> **打包前核对私有仓库**（26.12.16 补）：`private/` 被 gitignore，每个 worktree 各有一份，互不通气；
+> 在别的 worktree 同步过，不代表当前目录也是新的。`assembleDebug` / `assembleRelease` 只检查
+> `private/src/main/java` 存不存在，不比较私有提交，旧的半成品也能静默编进去。构建带私有功能的包前先跑
+> `git -C private log -1 --format='%h %ci %s'` 与 `git -C private status -sb`，确认停在私有
+> `origin/main` 且工作区干净；落后时用 `--sync-private --private-force` 同步（会覆盖 `private/` 里
+> 未提交的内容，有改动先备份）。只显示「私有功能：已就位」不等于私有源码是最新的。
+
 配置键与 CI 完全同名，读的顺序是**环境变量优先、其次 `local.properties`**：
 
 | 键 | 说明 |

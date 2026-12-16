@@ -585,6 +585,24 @@ def _private_clone_url(repo, token):
     return f"https://github.com/{repo}.git"
 
 
+def _remove_tree(path):
+    """删除目录树；Windows 上 .git 的只读对象会挡住 rmtree，需要先去掉只读位再重试。
+
+    删不干净时抛出 OSError，绝不 ignore_errors 后当作已清空，否则后面的 move 会把
+    新克隆的目录塞进旧目录里（private/private.tmp），却仍报告同步成功。
+    """
+    if not path.exists():
+        return
+
+    def _retry(func, failed_path, _exc_info):
+        os.chmod(failed_path, 0o700)
+        func(failed_path)
+
+    shutil.rmtree(path, onerror=_retry)
+    if path.exists():
+        raise OSError(f"目录未删干净：{path}")
+
+
 def sync_private_feature(dry_run=False, force=False):
     """把私有功能源码从 GitHub 私有仓库同步到 private/。返回 (是否成功, 说明)。
 
@@ -629,11 +647,10 @@ def sync_private_feature(dry_run=False, force=False):
         print(paint("[dry-run] 未真正拉取", C.DIM))
         return True, "[dry-run] 将把私有仓库拉取到 private/"
 
-    def _remove(path):
-        if path.exists():
-            shutil.rmtree(path, ignore_errors=True)
-
-    _remove(tmp_dir)
+    try:
+        _remove_tree(tmp_dir)
+    except OSError as exc:
+        return False, f"清理临时目录失败：{exc}"
     try:
         result = subprocess.run(
             cmd,
@@ -648,24 +665,43 @@ def sync_private_feature(dry_run=False, force=False):
         return False, f"启动 git 失败：{_mask_url(str(exc))}"
     output = (result.stdout or "").strip()
     if result.returncode != 0:
-        _remove(tmp_dir)
+        try:
+            _remove_tree(tmp_dir)
+        except OSError:
+            pass
         detail = _mask_url(truncate(output, 200)) if output else f"git 退出码 {result.returncode}"
         return False, f"拉取失败：{detail}"
     if not (tmp_dir / "src" / "main" / "java").is_dir():
-        _remove(tmp_dir)
+        try:
+            _remove_tree(tmp_dir)
+        except OSError:
+            pass
         return False, (
             "拉下来的仓库里没有 src/main/java，目录结构不对："
             "私有仓库根目录应当就是 private/ 的内容（manifest/ · src/ · res/ · keep.pro）。"
         )
     if token:
         # 带 token 的克隆：删掉 .git，别把凭据留在 .git/config 里
-        shutil.rmtree(tmp_dir / ".git", ignore_errors=True)
-    _remove(PRIVATE_DIR)
+        try:
+            _remove_tree(tmp_dir / ".git")
+        except OSError as exc:
+            return False, f"清理临时目录的 .git 失败：{exc}"
+    try:
+        _remove_tree(PRIVATE_DIR)
+    except OSError as exc:
+        return False, f"清理旧 private/ 失败（新源码留在 {tmp_dir}）：{exc}"
     try:
         os.replace(tmp_dir, PRIVATE_DIR)
     except OSError:
         # 跨盘 / 被占用时 os.replace 换不动目录，退回 shutil.move
-        shutil.move(str(tmp_dir), str(PRIVATE_DIR))
+        if PRIVATE_DIR.exists():
+            return False, f"替换 private/ 失败：目标目录仍然存在（新源码留在 {tmp_dir}）"
+        try:
+            shutil.move(str(tmp_dir), str(PRIVATE_DIR))
+        except OSError as exc:
+            return False, f"替换 private/ 失败（新源码留在 {tmp_dir}）：{exc}"
+    if not (PRIVATE_DIR / "src" / "main" / "java").is_dir() or tmp_dir.exists():
+        return False, "替换 private/ 后校验失败：请检查 private/ 与 private.tmp，不要按成功结果构建"
     tail = "已删除 .git（凭据不留在磁盘上）" if token else "保留了 .git，可在 private/ 里继续 commit / push"
     return True, f"私有源码已同步到 private/（{repo}，{tail}）"
 
