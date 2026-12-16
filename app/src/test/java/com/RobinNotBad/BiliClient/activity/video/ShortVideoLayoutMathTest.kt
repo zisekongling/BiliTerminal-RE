@@ -173,14 +173,16 @@ class ShortVideoLayoutMathTest {
     }
 
     @Test
-    fun nextRotation_cyclesClockwiseBy90AndWrapsAt360() {
-        assertEquals(90, ShortVideoLayoutMath.nextRotation(0))
-        assertEquals(180, ShortVideoLayoutMath.nextRotation(90))
-        assertEquals(270, ShortVideoLayoutMath.nextRotation(180))
-        assertEquals(0, ShortVideoLayoutMath.nextRotation(270))
-        // 非法输入先规整到 [0,360) 再步进：360 ≡ 0 → 90；-90 ≡ 270 → 360 ≡ 0（不会得到 360 或负数）
-        assertEquals(90, ShortVideoLayoutMath.nextRotation(360))
-        assertEquals(0, ShortVideoLayoutMath.nextRotation(-90))
+    fun toggledRotation_turns90OnFirstTapAndRestoresOnSecond() {
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(0))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(90))
+        // 连续点两下回到原状，不会循环到 180 / 270
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(ShortVideoLayoutMath.toggledRotation(0)))
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(ShortVideoLayoutMath.toggledRotation(90)))
+        // 360 ≡ 0 视为未旋转 → 转 90°；其它残留角度一律还原成 0°
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(360))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(180))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(-90))
     }
 
     @Test

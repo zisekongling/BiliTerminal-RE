@@ -39,9 +39,12 @@ object ShortVideoLayoutMath {
         return if (m < 0) m + 360 else m
     }
 
-    /** 点一次「旋转画面」后的角度：顺时针 +90°，满 360° 回到 0。 */
-    fun nextRotation(degrees: Int): Int =
-        normalizeRotation(normalizeRotation(degrees) + MANUAL_ROTATION_STEP)
+    /**
+     * 点一次「旋转画面」后的角度：0° 时顺时针转 90°，已经是 90°（或其它非 0 角度）就还原成 0°。
+     * 只在 0° 与 90° 之间切换，不再循环到 180/270（反馈 #635 用户拍板）。
+     */
+    fun toggledRotation(degrees: Int): Int =
+        if (normalizeRotation(degrees) == 0) MANUAL_ROTATION_STEP else 0
 
     /**
      * 手动旋转到 90/270 时，View 自身的宽高轴与画面视觉宽高互换。
