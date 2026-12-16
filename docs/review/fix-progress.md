@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 番剧下载页整季报「数据解析错误 No value for long_title」（用户截图反馈，L0 已验）**：
+  - **根因**：`api/BangumiApi.java` 的 `analyzeEpisode` 对 `badge` / `long_title` 用 `getString` 强制取值；部分剧集缺这两个展示字段时抛 `JSONException`，`parseSeasonDetail` 整季解析中止，`BangumiCacheActivity.loadSeason` 捕获后该季显示「加载失败，点此重试」。展示层（`BangumiCacheAdapter.episodeName` / `badgeKind`）本来已允许这两项为空。
+  - **改法**：`badge` / `long_title` 改用 `optString(..., "")`，缺失时留空，不再让整季或同季其他集一起失败；其余字段的严格解析未动。
+  - **回归**：`BangumiApiTest` 新增 `parseSeasonDetail_缺longTitle与badge_仍能解析整季`（3 集：缺 `long_title`、正常、缺 `badge`）；修前红、修后绿，`BangumiApiTest` 25 例全过；`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.api.BangumiApiTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL（两个 flavor 的 Debug 均编过）。
+  - **未验证**：真实接口返回缺字段时，手表上番剧下载页展开该季、选集与入队的端到端表现（L0 只证明解析函数不再抛错）。
+
 - **26.12.16 Gitee 发行版更新元数据写反导致“检查不到更新”（已定位并修复，L0 已验）**：26.12.15.1 的 Gitee 发行版说明末尾写成 `versionCode=26.12.15.1 versionName=26121501`，客户端 `toIntOrNull()` 丢掉非法 `versionCode` 后回落到旧版 7 位算法（4 段 tag 只取前三段 → `2612150`），比当前安装包的 `26121501` 小，`hasUpdate` 判 false。已在 Gitee 发行版编辑页把元数据改为 `versionCode=26121501 versionName=26.12.15.1 forceUpdate=false`，并核对 `release.release.description` 尾部已生效（tag 注释消息里的旧注释不改，客户端读的是发行版正文，不是 tag message）。
   - **客户端加固**：`util/UpdateRelease.kt` 的 `deriveVersionCode` 补齐三通道新编码 `YYMMDD × 100 + 渠道码 × 10 + 序号`（stable 无后缀 / `.N`，beta `-beta.N`，exp `-exp.N`；26.11.08 之前保留旧口径 `YYMMDD × 10`），并拒绝非法日期、越界序号和混用后缀；`parseMeta` 改为 tag 可解析时版本号与版本名一律以 tag 为准，元数据只保留 `forceUpdate` 并给无法解析的 tag 兜底。
   - **单测**：`UpdateReleaseTest` 新增写反元数据、空 versionName、合法但错误的 code、tag 不可解析兜底、新方案 stable / beta / exp 与非法 tag 用例；L0 已验：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.util.UpdateReleaseTest" --console=plain --no-parallel --max-workers=1` 25 例全过，`./gradlew.bat :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL，两份文档 markdownlint 0 issues。

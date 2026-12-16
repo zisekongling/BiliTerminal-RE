@@ -176,6 +176,34 @@ class BangumiApiTest {
         assertEquals("", meta.statusDesc)
     }
 
+    @Test
+    fun parseSeasonDetail_缺longTitle与badge_仍能解析整季() {
+        // 线上反馈：番剧缓存页整季报「No value for long_title」而加载失败。
+        // 这两个字段只用于展示，缺失时应留空，不能让整季（乃至同季其他正常集）一起解析失败。
+        val meta = BangumiApi.parseSeasonDetail(
+            JSONObject(
+                """{"type":1,"episodes":[""" +
+                        // 缺 long_title，badge 正常
+                        """{"id":1,"aid":101,"cid":201,"cover":"http://x/1.jpg","title":"第1话","badge":""},""" +
+                        // badge 与 long_title 都正常
+                        """{"id":2,"aid":102,"cid":202,"cover":"http://x/2.jpg","title":"第2话","badge":"会员","long_title":"再启程"},""" +
+                        // 缺 badge，long_title 正常
+                        """{"id":3,"aid":103,"cid":203,"cover":"http://x/3.jpg","title":"第3话","long_title":"终点"}]}"""
+            )
+        )
+
+        assertEquals(1, meta.sectionList.size)
+        val episodes = meta.sectionList[0].episodeList
+        assertEquals(3, episodes.size)
+        assertEquals("第1话", episodes[0].title)
+        assertEquals("", episodes[0].title_long)
+        assertEquals("", episodes[0].badge)
+        assertEquals("会员", episodes[1].badge)
+        assertEquals("再启程", episodes[1].title_long)
+        assertEquals("", episodes[2].badge)
+        assertEquals("终点", episodes[2].title_long)
+    }
+
     // ---------- 按 epid 反查剧集（历史卡片一键续播） ----------
 
     @Test
