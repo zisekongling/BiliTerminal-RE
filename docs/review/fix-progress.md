@@ -32,12 +32,12 @@
   - **L0**：`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL（两个 flavor 都编过；改动仅此一处 Kotlin）。
   - **未验证（L2，交人工）**：真机在直播画面直接熄屏后音频继续、没有重新缓冲/退出，且暂停后不持锁；锁屏后台播放与视频页既有行为不回退（本机无在线设备）。
 
-- **26.12.16 菜单「聚焦」样式滚动时焦点不跟手（用户报 #651，L0 已验）**：
+- **26.12.16 菜单「聚焦」样式：聚焦框固定在中央、表冠一格切一项（用户报 #651，两轮，L0 已验）**：
   - **现象**：聚焦样式下滚动菜单，焦点行要等滚动停下后才切换，延迟大、不连贯；「大多按钮没有描边/玻璃质感」是样式设计取舍，本次不动。
-  - **根因**：`MenuActivity.scheduleFocus()` 用 `menuScroll.postDelayed(focusUpdater, 90)` 去抖，滚动过程中不重算最近中线的行；停下后 `applyFocus()` 再走 140ms 缩放动画，焦点整体滞后约 230ms。
-  - **改法**：`scheduleFocus()` 改为 `postOnAnimation` 每帧重算（`focusUpdatePosted` 让同一帧的多次滚动回调只排一次）；`applyFocus()` 动画时长 140ms→90ms，焦点行底卡与缩放立即切到当前最近中线的行；`buildMenu()` 重建时一并重置排队标记并移除回调。
-  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.appearance.MenuStyleTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1` BUILD SUCCESSFUL（两个 flavor 的 Debug 都编过，`MenuStyleTest` 全过）。
-  - **未验证（L2，交人工）**：真机表冠快速滚动时焦点行逐帧连续跟随、停下无额外等待，缩放动画不抖；「玻璃质感/圆环动效」同时开启时的观感（两者都写 scale/alpha，旧台账已有冲突记录）。
+  - **第一轮（已提交 433524aa）**：`MenuActivity.scheduleFocus()` 原来是滚动停下 90ms 才算、再走 140ms 动画；改为 `postOnAnimation` 每帧重算（`focusUpdatePosted` 让同一帧的多次滚动回调只排一次），`applyFocus()` 动画时长 140ms→90ms，底卡与缩放立即切到当前最近中线的行。
+  - **二轮（用户拍板定稿）**：「聚焦永远留在中央不动即可，表冠每滚动一格切换一个按钮」。新增 `ui/appearance/FocusPickerPolicy`（`step` 夹取 ±1、`centeredScrollY` 居中公式）与 `RotaryEncoderSupport.crownStepDirection`（只看表冠方向，不看量级）；`RotaryScrollView.rotaryStepHandler` 非空时表冠事件不再换算像素平滑滚动，每格只回调一次方向。`MenuActivity` 在聚焦样式下给 `menuScroll` 加对称上下 padding 并把 `clipToPadding=false`（首项/末项都能停到中线），`moveFocus()` 选相邻可见项并 `scrollTo` 一帧居中；`nearestFocusRow()`/`focusRowCenterY()` 改成沿父链累加内容坐标并跳过折叠区收起时的不可见行；触摸拖动仍由滚动监听逐帧重选；离开聚焦样式或销毁时清掉 handler 与 padding。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicyTest" :app:assembleDebug --console=plain --no-parallel --max-workers=1`（7 例全过，第一轮 `MenuStyleTest` 也已过），两种 flavor 的 Debug 均编过。
+  - **未验证（L2，交人工）**：真机表冠滚一格是否正好切一个按钮、快速连续滚动是否跟手；焦点框是否始终在中央、边缘留白是否自然；触摸拖动滚动后表冠续接是否顺手；「玻璃质感/圆环动效」同时开启时的观感（两者都写 scale/alpha，旧台账已有冲突记录）。
 
 - **26.12.16 番剧下载页整季报「数据解析错误 No value for long_title」（用户截图反馈，L0 已验）**：
   - **根因**：`api/BangumiApi.java` 的 `analyzeEpisode` 对 `badge` / `long_title` 用 `getString` 强制取值；部分剧集缺这两个展示字段时抛 `JSONException`，`parseSeasonDetail` 整季解析中止，`BangumiCacheActivity.loadSeason` 捕获后该季显示「加载失败，点此重试」。展示层（`BangumiCacheAdapter.episodeName` / `badgeKind`）本来已允许这两项为空。

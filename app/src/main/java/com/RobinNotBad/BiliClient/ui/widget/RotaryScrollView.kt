@@ -24,11 +24,25 @@ class RotaryScrollView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : ScrollView(context, attrs, defStyleAttr) {
 
+    /**
+     * 一格一档的接管（默认 null，行为与从前一致）。
+     *
+     * 设置后表冠事件不再换算成像素去 `smoothScrollBy`：每收到一格只问一次方向
+     * （`+1` 下一项 / `-1` 上一项），由持有方决定怎么切。菜单的「聚焦」样式靠它做到
+     * 表冠滚一格切一个按钮、焦点固定在中央（反馈 #651 二轮）。
+     */
+    var rotaryStepHandler: ((direction: Int) -> Boolean)? = null
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(rootView, event)) return true
         // 同 [RotaryRecyclerView]：ViewPager 离屏页里的控件不接这一格（反馈 #228），事件交回上层，
         // 由 DecorView 兜底按当前页重新选目标。
         if (RotaryEncoderSupport.isOffscreenPageWidget(this)) return false
+        val stepHandler = rotaryStepHandler
+        if (stepHandler != null) {
+            val direction = RotaryEncoderSupport.crownStepDirection(event)
+            if (direction != 0 && stepHandler(direction)) return true
+        }
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,

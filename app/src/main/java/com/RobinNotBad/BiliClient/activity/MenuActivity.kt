@@ -66,6 +66,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
 import kotlin.math.abs
@@ -182,6 +183,11 @@ class MenuActivity : BaseActivity() {
         hiddenGroup = findViewById(R.id.menu_hidden_group)
         hiddenButtons = findViewById(R.id.menu_hidden_buttons)
 
+        // 聚焦样式：视口高度一变就重算居中留白（横竖屏切换、软键盘收起都可能改高度）
+        menuScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (focusPickerActive) menuScroll.post { ensureFocusPickerLayout() }
+        }
+
         buildMenu()
         // onCreate 建完紧接着就是第一次 onResume，那一次不用重复建
         skipNextResumeBuild = true
@@ -214,6 +220,9 @@ class MenuActivity : BaseActivity() {
         applyFocus()
     }
     private var focusListenerInstalled = false
+
+    /** 聚焦样式当前是否采用「聚焦框固定在中央、表冠一格切一项」的取法（[buildMenu] 按样式切换）。 */
+    private var focusPickerActive = false
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
     private var basePaddingTop = -1
@@ -341,12 +350,23 @@ class MenuActivity : BaseActivity() {
             moreLabel = more.label
         }
 
-        if (style == MenuStyle.FOCUS) {
+        focusPickerActive = style == MenuStyle.FOCUS
+        if (focusPickerActive) {
             if (!focusListenerInstalled) {
                 focusListenerInstalled = true
                 menuScroll.viewTreeObserver.addOnScrollChangedListener { scheduleFocus() }
             }
+            // 反馈 #651 二轮（用户拍板）：聚焦框固定在中央，表冠一格只切一个按钮。
+            // 交给 RotaryScrollView 的「一格一档」接管，不再让表冠事件按像素滚。
+            menuScroll.rotaryStepHandler = { direction ->
+                moveFocus(direction)
+                true
+            }
+            ensureFocusPickerLayout()
             menuScroll.post { applyFocus() }
+        } else {
+            menuScroll.rotaryStepHandler = null
+            resetFocusPickerLayout()
         }
         Log.e(
             "debug-perf",
@@ -385,6 +405,8 @@ class MenuActivity : BaseActivity() {
                 if (!isFinishing && !isDestroyed) menuScroll.smoothScrollTo(0, hiddenGroup.top)
             }
         }
+        // 聚焦样式：折叠区的行参与排队的坐标/可见性都变了，重新取一次焦点
+        if (focusPickerActive) menuScroll.post { applyFocus() }
     }
 
     /**
@@ -984,25 +1006,109 @@ class MenuActivity : BaseActivity() {
     }
 
     /**
+     * 聚焦样式二轮（反馈 #651，用户拍板）：聚焦框永远留在视口中央，表冠每滚一格切一个按钮。
+     *
+     * <p>视口上下各留半屏 padding，第一项/最后一项也能滚到正中；表冠事件走
+     * [com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView.rotaryStepHandler] 的「一格一档」，
+     * 不经像素平滑滚动，所以不会出现「行滑过去、焦点追上来」的延迟。触摸拖动时仍由滚动监听
+     * 逐帧把离中线最近的一行选为焦点。
+     */
+    private fun ensureFocusPickerLayout() {
+        if (!focusPickerActive || isFinishing || isDestroyed) return
+        val height = menuScroll.height
+        if (height <= 0) return
+        // 行高 48dp（见 addStackedRows 的 FOCUS 档），留白让行中心正好落在视口中线
+        val pad = maxOf(0, (height - dp(48)) / 2)
+        if (menuScroll.paddingTop == pad && menuScroll.paddingBottom == pad) return
+        menuScroll.clipToPadding = false
+        menuScroll.setPadding(0, pad, 0, pad)
+        menuScroll.post { applyFocus() }
+    }
+
+    private fun resetFocusPickerLayout() {
+        menuScroll.rotaryStepHandler = null
+        if (menuScroll.paddingTop != 0 || menuScroll.paddingBottom != 0) {
+            menuScroll.setPadding(0, 0, 0, 0)
+        }
+        menuScroll.clipToPadding = true
+    }
+
+    /**
+     * 表冠一格：选中项 ±1，并立即把新选中行滚到视口正中。
+     *
+     * <p>用 `scrollTo` 一帧到位，不做平滑滚动动画——焦点框本身不动，动的是列表。
+     */
+    private fun moveFocus(direction: Int) {
+        if (!focusPickerActive || focusRows.isEmpty() || menuScroll.height <= 0) return
+        val current = nearestFocusRow()
+        if (current < 0) return
+        val visible = ArrayList<Int>(focusRows.size)
+        for (index in focusRows.indices) {
+            if (isFocusRowVisible(focusRows[index])) visible.add(index)
+        }
+        val pos = visible.indexOf(current)
+        if (pos < 0) return
+        val nextIndex = visible[FocusPickerPolicy.step(pos, direction, visible.size)]
+        val target = FocusPickerPolicy.centeredScrollY(
+            focusRowCenterY(focusRows[nextIndex]), menuScroll.height, menuScroll.paddingTop
+        )
+        if (menuScroll.scrollY != target) menuScroll.scrollTo(0, target)
+        applyFocus()
+    }
+
+    /** 行中心在 `menuLayout` 内容坐标里的 y（折叠区的行沿父链累加，不能只看 row.top）。 */
+    private fun focusRowCenterY(row: View): Int {
+        var y = row.top + row.height / 2
+        var parent = row.parent
+        while (parent is View && parent !== menuLayout) {
+            y += parent.top
+            parent = parent.parent
+        }
+        return y
+    }
+
+    /** 行当前是否可见：折叠区收起时它里面的行不参与聚焦选择。 */
+    private fun isFocusRowVisible(row: View): Boolean {
+        var v: View? = row
+        while (v != null && v !== menuLayout) {
+            if (v.visibility != View.VISIBLE) return false
+            v = v.parent as? View
+        }
+        return true
+    }
+
+    /** 当前离视口中线最近的可见行的下标（[focusRows] 下标）；量不到时为 -1。 */
+    private fun nearestFocusRow(): Int {
+        val height = menuScroll.height
+        if (height <= 0) return -1
+        // 内容坐标里的视口中线：屏幕 y = paddingTop + 内容 y − scrollY
+        val viewportMiddle = menuScroll.scrollY + height / 2f - menuScroll.paddingTop
+        var bestIndex = -1
+        var bestDistance = Float.MAX_VALUE
+        for (index in focusRows.indices) {
+            val row = focusRows[index]
+            if (!isFocusRowVisible(row)) continue
+            val distance = abs(focusRowCenterY(row) - viewportMiddle)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestIndex = index
+            }
+        }
+        return bestIndex
+    }
+
+    /**
      * 聚焦：离滚动区中线最近的那一行放大、其余缩小淡出。
      *
      * <p>**只改变换、不重排**——重排会让整串行在滚动时跳位；变换是画的时候套一层矩阵，
-     * 滚动位置不受影响。和 [com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect] 抢的是
-     * 同一批属性（scaleX/scaleY/alpha），所以动画时长压短，切换更快跟上焦点。
+     * 滚动位置不受影响。
      */
     private fun applyFocus() {
-        if (isFinishing || isDestroyed || focusRows.isEmpty()) return
-        val middle = menuScroll.height / 2f
-        var best: View? = null
-        var bestDistance = Float.MAX_VALUE
-        for (row in focusRows) {
-            val distance = abs(row.top + row.height / 2f - menuScroll.scrollY - middle)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                best = row
-            }
-        }
-        if (best != null && best === focusedRow) return
+        if (!focusPickerActive || isFinishing || isDestroyed || focusRows.isEmpty()) return
+        val bestIndex = nearestFocusRow()
+        if (bestIndex < 0) return
+        val best = focusRows[bestIndex]
+        if (best === focusedRow) return
         focusedRow = best
         for (row in focusRows) {
             val focused = row === best
@@ -1016,6 +1122,14 @@ class MenuActivity : BaseActivity() {
                 .setDuration(90)
                 .start()
         }
+    }
+
+    override fun onDestroy() {
+        if (::menuScroll.isInitialized) {
+            menuScroll.rotaryStepHandler = null
+            menuScroll.removeCallbacks(focusUpdater)
+        }
+        super.onDestroy()
     }
 
     override fun onStart() {
