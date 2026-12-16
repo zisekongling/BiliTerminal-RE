@@ -23,7 +23,9 @@ object PageAppearanceContext {
         val shape: ScreenShape,
         val widthDpBucket: Int,
         val fontScaleBucket: Int,
-        val lowPower: Boolean
+        val lowPower: Boolean,
+        val userOverridesHash: Int,
+        val themeSettingsHash: Int
     )
 
     private val lock = Any()
@@ -64,7 +66,9 @@ object PageAppearanceContext {
             shape = request.screen.shape,
             widthDpBucket = request.screen.availableWidthDp.toInt(),
             fontScaleBucket = (request.screen.fontScale * 100f).toInt(),
-            lowPower = request.screen.shouldDegradeEffects
+            lowPower = request.screen.shouldDegradeEffects,
+            userOverridesHash = request.userOverrides.hashCode(),
+            themeSettingsHash = request.themeSettingsOverrides.hashCode()
         )
         synchronized(lock) {
             cache[key]?.let {

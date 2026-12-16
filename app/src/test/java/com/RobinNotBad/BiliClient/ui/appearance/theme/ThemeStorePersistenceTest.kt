@@ -95,4 +95,86 @@ class ThemeStorePersistenceTest {
             AppThemeStore.resetForTest()
         }
     }
+
+    @Test
+    fun themeSettingsPersistAcrossRestartAndDriveResolver() {
+        AppThemeStore.resetForTest()
+        val filesDir = java.nio.file.Files.createTempDirectory("rebili-theme-settings-test").toFile()
+        try {
+            val accentDef = ThemeSettingDef(
+                id = "accent",
+                title = "主色",
+                type = ThemeSettingType.COLOR,
+                defaultValue = "#FF398BFF",
+                bindTarget = "colors.primary"
+            )
+            val radiusDef = ThemeSettingDef(
+                id = "radius",
+                title = "圆角",
+                type = ThemeSettingType.SLIDER,
+                defaultValue = "10",
+                min = 0f,
+                max = 24f,
+                unit = "dp",
+                bindTarget = "shapes.cardRadiusDp"
+            )
+            val illegalDef = ThemeSettingDef(
+                id = "bad",
+                title = "越权项",
+                type = ThemeSettingType.SWITCH,
+                defaultValue = "false",
+                bindTarget = "global.hijack"
+            )
+            val custom = ThemeDefinition(
+                manifest = ThemeManifest(
+                    id = "org.test.configurable",
+                    name = "可配置主题",
+                    author = "tester",
+                    version = "1.0.0",
+                    source = ThemeSource.IMPORTED
+                ),
+                settings = listOf(accentDef, radiusDef)
+            )
+            // 验证导入期直接拒绝含 global.hijack 越权绑定的主题包
+            val illegalPkg = custom.copy(
+                manifest = custom.manifest.copy(id = "org.test.illegal_setting"),
+                settings = listOf(illegalDef)
+            )
+            assertTrue(
+                "导入期应拒绝越权绑定全局偏好的主题包",
+                !AppThemeStore.importAndPersist(filesDir, ThemePackageCodec.encodeZip(illegalPkg)).isSuccess
+            )
+            assertTrue(AppThemeStore.importAndPersist(filesDir, ThemePackageCodec.encodeZip(custom)).isSuccess)
+            val store1 = AppThemeStore.get(filesDir)
+            assertTrue(store1.startTrial(custom.manifest.id, nowMs = 1_000L))
+            assertTrue(store1.confirmTrial())
+            assertEquals(null, store1.settingsStore.write(custom.manifest.id, accentDef, "#FF22C58B"))
+            assertEquals(null, store1.settingsStore.write(custom.manifest.id, radiusDef, "18"))
+            assertTrue(
+                "禁止修改宿主全局偏好",
+                store1.settingsStore.write(custom.manifest.id, illegalDef, "true") != null
+            )
+            AppThemeStore.persistCurrent(filesDir)
+
+            // 模拟进程冷重启重新加载
+            AppThemeStore.resetForTest()
+            val store2 = AppThemeStore.get(filesDir)
+            assertEquals("#FF22C58B", store2.settingsStore.readValidated(custom.manifest.id, accentDef).first)
+            assertEquals("18", store2.settingsStore.readValidated(custom.manifest.id, radiusDef).first)
+
+            val resolved = store2.resolveCurrent()
+            assertEquals(0xFF22C58B.toInt(), resolved.primaryColor.value)
+            assertEquals(18f, resolved.cardRadiusDp.value, 0.001f)
+            assertEquals("theme_settings:${custom.manifest.id}", resolved.cardRadiusDp.winner.sourceId)
+
+            // 宿主用户显式覆盖仍应高于主题专属设置
+            val userOverride = store2.resolveCurrent(
+                userOverrides = DesignTokens(shapes = ShapeTokens(cardRadiusDp = TokenValue.Explicit(6f)))
+            )
+            assertEquals(6f, userOverride.cardRadiusDp.value, 0.001f)
+            assertEquals(ResolutionLayer.USER_OVERRIDE, userOverride.cardRadiusDp.winner.layer)
+        } finally {
+            AppThemeStore.resetForTest()
+        }
+    }
 }

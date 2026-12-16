@@ -23,6 +23,8 @@ data class ThemeResolveRequest(
     val componentMixins: Map<String, String> = emptyMap(),
     /** 用户显式设置覆盖（支持 `ResetToDefault` 撤回并恢复下层生效值）。 */
     val userOverrides: DesignTokens = DesignTokens(),
+    /** 主题专属设置（bindTarget）推导出的令牌覆写，位于主题层末尾、用户全局显式覆盖之下。 */
+    val themeSettingsOverrides: DesignTokens = DesignTokens(),
     /** 当前屏幕与设备性能配置。 */
     val screen: ScreenProfile = ScreenProfile.defaultRoundWatch(),
     /** 旧版回放模式（P2 并行比对期间用于核对与旧系统差异）。 */
@@ -130,6 +132,16 @@ class ThemeResolver(
                     scope = ov.scope(),
                     sourceId = "${activeTheme.manifest.id}#${ov.scope().stableKey}",
                     tokens = ov.tokens
+                )
+            )
+        }
+        if (request.themeSettingsOverrides != DesignTokens()) {
+            layers.add(
+                LayerCandidate(
+                    layer = ResolutionLayer.CURRENT_THEME,
+                    scope = request.scope,
+                    sourceId = "theme_settings:${activeTheme.manifest.id}",
+                    tokens = request.themeSettingsOverrides
                 )
             )
         }

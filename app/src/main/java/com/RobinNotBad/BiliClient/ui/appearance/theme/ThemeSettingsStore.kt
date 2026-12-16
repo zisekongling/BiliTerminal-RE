@@ -65,6 +65,104 @@ class ThemeSettingsStore(
         return resetIds
     }
 
+    /** 导出全部已保存的主题专属设置快照，供原子持久化落盘使用。 */
+    fun exportAll(): Map<String, String> = LinkedHashMap(backing)
+
+    /**
+     * 将指定主题的所有声明式设置项按 `bindTarget` 转换为 [DesignTokens]，供 [ThemeResolver] 实时生效。
+     * 仅允许绑定白名单内的视觉令牌，越权目标（如 `global.*` / `prefs.*`）静默忽略。
+     */
+    fun buildBoundTokens(themeId: String, defs: List<ThemeSettingDef>): DesignTokens {
+        if (defs.isEmpty()) return DesignTokens()
+        var colors = ColorTokens()
+        var typography = TypographyTokens()
+        var shapes = ShapeTokens()
+        var effects = EffectTokens()
+        var components = ComponentStyleTokens()
+        var changed = false
+
+        for (def in defs) {
+            val target = def.bindTarget?.trim().orEmpty()
+            if (target.isEmpty() || target.startsWith("global.") || target.startsWith("prefs.")) continue
+            val value = readValidated(themeId, def).first
+            when (target) {
+                "colors.primary" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(primary = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.secondary" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(secondary = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.background" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(background = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.surface" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(surface = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.card" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(card = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.textPrimary" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(textPrimary = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.textSecondary" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(textSecondary = TokenValue.Explicit(it)); changed = true
+                }
+                "colors.link" -> parseHexColorOrNull(value)?.let {
+                    colors = colors.copy(link = TokenValue.Explicit(it)); changed = true
+                }
+                "shapes.cardRadiusDp" -> value.toFloatOrNull()?.let { n ->
+                    shapes = shapes.copy(cardRadiusDp = if (n == 0f) TokenValue.ExplicitZero else TokenValue.Explicit(n))
+                    changed = true
+                }
+                "shapes.buttonRadiusDp" -> value.toFloatOrNull()?.let { n ->
+                    shapes = shapes.copy(buttonRadiusDp = if (n == 0f) TokenValue.ExplicitZero else TokenValue.Explicit(n))
+                    changed = true
+                }
+                "shapes.cardStrokeDp" -> value.toFloatOrNull()?.let { n ->
+                    shapes = shapes.copy(cardStrokeDp = if (n == 0f) TokenValue.ExplicitZero else TokenValue.Explicit(n))
+                    changed = true
+                }
+                "typography.pageTitleSp" -> value.toFloatOrNull()?.let { n ->
+                    typography = typography.copy(pageTitleSp = TokenValue.Explicit(n)); changed = true
+                }
+                "typography.cardTitleSp" -> value.toFloatOrNull()?.let { n ->
+                    typography = typography.copy(cardTitleSp = TokenValue.Explicit(n)); changed = true
+                }
+                "typography.lineSpacingMultiplier" -> value.toFloatOrNull()?.let { n ->
+                    typography = typography.copy(lineSpacingMultiplier = TokenValue.Explicit(n)); changed = true
+                }
+                "effects.glassEnabled" -> {
+                    effects = effects.copy(glassEnabled = if (value == "true") TokenValue.Explicit(true) else TokenValue.ExplicitOff)
+                    changed = true
+                }
+                "effects.ambientGlowEnabled" -> {
+                    effects = effects.copy(ambientGlowEnabled = if (value == "true") TokenValue.Explicit(true) else TokenValue.ExplicitOff)
+                    changed = true
+                }
+                "components.menuStyle" -> {
+                    components = components.copy(menuStyle = TokenValue.Explicit(value)); changed = true
+                }
+                "components.videoCardStyle" -> {
+                    components = components.copy(videoCardStyle = TokenValue.Explicit(value)); changed = true
+                }
+            }
+        }
+        return if (changed) {
+            DesignTokens(colors = colors, typography = typography, shapes = shapes, effects = effects, components = components)
+        } else {
+            DesignTokens()
+        }
+    }
+
+    private fun parseHexColorOrNull(raw: String): Int? {
+        val clean = raw.trim().removePrefix("#")
+        return when (clean.length) {
+            6 -> ("FF$clean").toLongOrNull(16)?.toInt()
+            8 -> clean.toLongOrNull(16)?.toInt()
+            else -> null
+        }
+    }
+
     private fun isValidValue(def: ThemeSettingDef, raw: String): Boolean = when (def.type) {
         ThemeSettingType.SWITCH -> raw == "true" || raw == "false"
         ThemeSettingType.SINGLE_CHOICE -> def.options.isEmpty() || raw in def.options

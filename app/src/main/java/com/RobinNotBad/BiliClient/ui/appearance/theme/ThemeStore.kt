@@ -58,18 +58,25 @@ class ThemeStore(
         return ThemeImportResult(def, regRes)
     }
 
-    /** 预览候选主题：仅生成解析快照，绝不修改当前生效配置。 */
+    /** 预览候选主题：仅生成解析快照，绝不修改当前生效配置（同时应用该主题的专属设置绑定）。 */
     fun preview(
         candidateThemeId: String,
         scope: AppearanceScope = AppearanceScope.Global,
         isLightMode: Boolean = false,
         screen: ScreenProfile = ScreenProfile.defaultRoundWatch()
     ): ResolvedAppearance {
+        val candidateDef = registry.get(candidateThemeId)
+        val settingTokens = if (candidateDef != null) {
+            settingsStore.buildBoundTokens(candidateThemeId, candidateDef.settings)
+        } else {
+            DesignTokens()
+        }
         return resolver.resolve(
             ThemeResolveRequest(
                 activeThemeId = candidateThemeId,
                 isLightMode = isLightMode,
                 scope = scope,
+                themeSettingsOverrides = settingTokens,
                 screen = screen
             )
         )
@@ -209,6 +216,11 @@ class ThemeStore(
         return ThemePackageCodec.encodeZip(def)
     }
 
+    /** 通知主题专属设置发生变更，递增 revision 触发页面缓存失效。 */
+    fun notifySettingsChanged() {
+        config = config.copy(revision = config.revision + 1)
+    }
+
     /** 使用当前配置解析指定页面与屏幕下的最终外观（走 [PageAppearanceContext] 缓存）。 */
     fun resolveCurrent(
         scope: AppearanceScope = AppearanceScope.Global,
@@ -217,6 +229,23 @@ class ThemeStore(
         userOverrides: DesignTokens = DesignTokens(),
         appearanceVersion: Int = 0
     ): ResolvedAppearance {
+        val pageId = when (scope) {
+            is AppearanceScope.Page -> scope.pageId
+            is AppearanceScope.Region -> scope.pageId
+            is AppearanceScope.Component -> scope.pageId
+            else -> null
+        }
+        val effectiveThemeId = if (pageId != null && config.pageThemeOverrides.containsKey(pageId)) {
+            config.pageThemeOverrides.getValue(pageId)
+        } else {
+            config.activeThemeId
+        }
+        val effectiveDef = registry.get(effectiveThemeId)
+        val settingTokens = if (effectiveDef != null) {
+            settingsStore.buildBoundTokens(effectiveThemeId, effectiveDef.settings)
+        } else {
+            DesignTokens()
+        }
         val req = ThemeResolveRequest(
             activeThemeId = config.activeThemeId,
             styleThemeId = null,
@@ -225,6 +254,7 @@ class ThemeStore(
             pageThemeOverrides = config.pageThemeOverrides,
             componentMixins = config.componentMixins,
             userOverrides = userOverrides,
+            themeSettingsOverrides = settingTokens,
             screen = screen
         )
         return PageAppearanceContext.resolveCached(

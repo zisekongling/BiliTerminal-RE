@@ -19,8 +19,6 @@ import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeDefinition
-import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingDef
-import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingType
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSource
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -208,7 +206,7 @@ class ThemeManagerActivity : BaseActivity() {
             when (keys.getOrNull(which)) {
                 "preview" -> showThemePreview(def)
                 "trial" -> startThemeTrial(def)
-                "settings" -> openThemeSettingsDialog(def)
+                "settings" -> startActivity(ThemeSettingsActivity.createIntent(this, def.manifest.id))
                 "export" -> exportTheme(def)
                 "uninstall" -> confirmUninstall(def)
             }
@@ -241,66 +239,6 @@ class ThemeManagerActivity : BaseActivity() {
             syncLegacyThemeIfBuiltin(def.manifest.id)
             MsgUtil.showMsg(getString(R.string.msg_theme_trial_started, def.manifest.name))
             renderAll()
-        }
-    }
-
-    private fun openThemeSettingsDialog(def: ThemeDefinition) {
-        val store = AppThemeStore.get(filesDir)
-        val labels = def.settings.map { s ->
-            val cur = store.settingsStore.readValidated(def.manifest.id, s).first
-            "${s.title}: $cur${s.unit ?: ""}"
-        } + getString(R.string.btn_theme_settings_reset)
-        TerminalDialog.menu(this, def.manifest.name, labels, emptySet()) { idx ->
-            if (idx == def.settings.size) {
-                store.settingsStore.resetTheme(def.manifest.id, def.settings)
-                AppThemeStore.persistCurrent(filesDir)
-                MsgUtil.showMsg(getString(R.string.msg_theme_settings_reset))
-            } else {
-                editSingleThemeSetting(def, def.settings[idx])
-            }
-        }.show()
-    }
-
-    private fun editSingleThemeSetting(def: ThemeDefinition, setting: ThemeSettingDef) {
-        val store = AppThemeStore.get(filesDir)
-        val cur = store.settingsStore.readValidated(def.manifest.id, setting).first
-        when (setting.type) {
-            ThemeSettingType.SWITCH -> {
-                val next = if (cur == "true") "false" else "true"
-                store.settingsStore.write(def.manifest.id, setting, next)
-                AppThemeStore.persistCurrent(filesDir)
-                MsgUtil.showMsg("${setting.title}: $next")
-            }
-            ThemeSettingType.SINGLE_CHOICE -> {
-                val checked = setting.options.indexOf(cur).coerceAtLeast(0)
-                TerminalDialog.singleChoice(this, setting.title, setting.options, checked) { _, which ->
-                    val chosen = setting.options.getOrNull(which) ?: return@singleChoice
-                    store.settingsStore.write(def.manifest.id, setting, chosen)
-                    AppThemeStore.persistCurrent(filesDir)
-                    MsgUtil.showMsg("${setting.title}: $chosen")
-                }.show()
-            }
-            ThemeSettingType.SLIDER, ThemeSettingType.NUMBER -> {
-                val lo = (setting.min ?: 0f).toInt()
-                val hi = (setting.max ?: 100f).toInt()
-                val step = ((hi - lo) / 4).coerceAtLeast(1)
-                val candidates = (lo..hi step step).map { it.toString() }.distinct().let { list ->
-                    if (list.lastOrNull() == hi.toString()) list else list + hi.toString()
-                }
-                val checked = candidates.indexOf(cur).coerceAtLeast(0)
-                TerminalDialog.singleChoice(
-                    this,
-                    setting.title,
-                    candidates.map { "$it${setting.unit ?: ""}" },
-                    checked
-                ) { _, which ->
-                    val chosen = candidates.getOrNull(which) ?: return@singleChoice
-                    store.settingsStore.write(def.manifest.id, setting, chosen)
-                    AppThemeStore.persistCurrent(filesDir)
-                    MsgUtil.showMsg("${setting.title}: $chosen${setting.unit ?: ""}")
-                }.show()
-            }
-            else -> MsgUtil.showMsg("${setting.title}: $cur")
         }
     }
 

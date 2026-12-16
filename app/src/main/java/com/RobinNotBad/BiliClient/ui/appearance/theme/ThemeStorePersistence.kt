@@ -217,7 +217,6 @@ object AppThemeStore {
     private var cachedHasOverrides: Boolean? = null
     @Volatile
     private var revisionCounter: Int = 0
-    private val settingsBacking = LinkedHashMap<String, String>()
 
     /** 内存级主题包配置版本号：供 BaseActivity.onResume 只比一个 Int 判断是否需要重建。 */
     fun storeRevision(): Int = revisionCounter
@@ -284,7 +283,7 @@ object AppThemeStore {
         if (res.isSuccess && res.definition != null) {
             synchronized(lock) {
                 persistence?.savePackageBytes(res.definition.manifest.id, zipBytes)
-                persistence?.saveState(s, settingsBacking)
+                persistence?.saveState(s, s.settingsStore.exportAll())
                 recomputeOverrideFlag(s)
                 revisionCounter++
             }
@@ -296,7 +295,8 @@ object AppThemeStore {
     fun persistCurrent(filesDir: File) {
         val s = get(filesDir)
         synchronized(lock) {
-            persistence?.saveState(s, settingsBacking)
+            s.notifySettingsChanged()
+            persistence?.saveState(s, s.settingsStore.exportAll())
             recomputeOverrideFlag(s)
             revisionCounter++
         }
@@ -309,7 +309,7 @@ object AppThemeStore {
         if (result.first) {
             synchronized(lock) {
                 persistence?.deletePackageFile(themeId)
-                persistence?.saveState(s, settingsBacking)
+                persistence?.saveState(s, s.settingsStore.exportAll())
                 recomputeOverrideFlag(s)
                 revisionCounter++
             }
@@ -325,7 +325,6 @@ object AppThemeStore {
             store = null
             cachedHasOverrides = null
             revisionCounter = 0
-            settingsBacking.clear()
         }
     }
 }
