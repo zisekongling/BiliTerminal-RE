@@ -31,6 +31,17 @@ def extract_kotlin_dark_colors(kt_text, obj_name):
     return out
 
 
+def extract_kotlin_light_colors(kt_text, obj_name):
+    match = re.search(rf"{obj_name}\s+to\s+LightPalette\((.*?)\n\s*\)", kt_text, re.S)
+    if not match:
+        raise ValueError(f"ColorScheme.kt LIGHT_PALETTES 找不到 {obj_name}")
+    block = match[1]
+    out = {}
+    for field, hex_val in re.findall(r"(\w+)\s*=\s*0x([0-9A-Fa-f]{8})\.toInt\(\)", block):
+        out[field] = "#" + hex_val.upper()
+    return out
+
+
 def verify_single_source():
     """返回差异列表；空列表表示 themes_source.json 与生产 7 套配色、玻璃覆盖层与设置选项完全对齐。"""
     data = json.loads(SOURCE_JSON.read_text(encoding="utf-8"))
@@ -76,7 +87,16 @@ def verify_single_source():
             src_v = sc["dark"][src_k].upper()
             kt_v = kt_colors.get(kt_k)
             if kt_v != src_v:
-                diffs.append(f"{legacy_key}.{src_k} 漂移：source={src_v} vs ColorScheme.{obj_name}.{kt_k}={kt_v}")
+                diffs.append(f"{legacy_key}.dark.{src_k} 漂移：source={src_v} vs ColorScheme.{obj_name}.{kt_k}={kt_v}")
+
+        # 3. 逐套核对 8 项亮色字段与 ColorScheme.LIGHT_PALETTES 一致
+        kt_light = extract_kotlin_light_colors(kt_text, obj_name)
+        for light_k in ("primary", "primaryDark", "primaryLight", "secondary",
+                        "textPrimary", "textSecondary", "textTertiary", "link"):
+            src_lv = sc["light"][light_k].upper()
+            kt_lv = kt_light.get(light_k)
+            if kt_lv != src_lv:
+                diffs.append(f"{legacy_key}.light.{light_k} 漂移：source={src_lv} vs LightPalette({obj_name}).{light_k}={kt_lv}")
 
         suffix = sc["glassSuffix"]
         for style_name in (
