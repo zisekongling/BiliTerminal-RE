@@ -42,6 +42,14 @@
             android:permission="android.permission.DUMP"
             android:screenOrientation="locked" />
 
+        <!-- P1 Debug 专属主题审计组件展示页：仅存在于 debug 源集，Release 零残留。 -->
+        <activity
+            android:name=".debug.AppearanceShowcaseActivity"
+            android:exported="true"
+            android:label="@string/debug_showcase_title"
+            android:permission="android.permission.DUMP"
+            android:screenOrientation="locked" />
+
         <!--
           DebugBridge：无 intent-filter，只能由显式组件名触发（am broadcast -n <包名>/.debug.DebugBridge）。
           没有 intent-filter 意味着不存在被隐式广播"顺带命中"的可能，攻击面只保留显式指定这一条路。

@@ -1,0 +1,377 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <!-- 真实顶栏结构，严格保留 pageName 右边界锚定 timeText -->
+    <RelativeLayout
+        android:id="@+id/top"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/topbar_height"
+        android:paddingHorizontal="@dimen/activity_padding_horizontal">
+
+        <TextView
+            android:id="@+id/pageName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@id/timeText"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/debug_showcase_title"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle" />
+
+        <TextClock
+            android:id="@+id/timeText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:format12Hour="HH:mm"
+            android:format24Hour="HH:mm"
+            android:textAppearance="@style/TextAppearance.ReBili.PageClock"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="?attr/reBiliTextSizePageClock" />
+    </RelativeLayout>
+
+    <ScrollView
+        android:id="@+id/showcaseScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:id="@+id/showcaseContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="16dp">
+
+            <!-- 配置切换区 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="6dp"
+                android:text="@string/debug_showcase_section_controls"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleScheme"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_scheme" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_style" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleMode"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_mode" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleGlass"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_glass" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleStroke"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_stroke" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleCorner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_corner" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCycleSpacing"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_spacing" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnExportSample"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_export" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnResetDefaults"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_reset"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+            </LinearLayout>
+
+            <!-- 实时属性与 T04 探针读数卡片 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="8dp"
+                android:text="@string/debug_showcase_section_metrics"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/metricsCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+                android:layout_marginVertical="@dimen/list_margin_vertical">
+
+                <TextView
+                    android:id="@+id/metricsSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:textAppearance="@style/TextAppearance.ReBili.Body"
+                    android:textSize="11sp" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 真实业务组件区：生产布局动态挂载到 realComponentHost -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="8dp"
+                android:text="@string/debug_showcase_section_components"
+                android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+            <!-- 分段条真实样本 -->
+            <LinearLayout
+                android:id="@+id/showcaseSegmentedBar"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/segmented_bar_min"
+                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+                android:layout_marginVertical="4dp"
+                android:baselineAligned="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="2dp">
+
+                <TextView
+                    android:id="@+id/segItem1"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/debug_showcase_seg_1"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                    android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+                <TextView
+                    android:id="@+id/segItem2"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/debug_showcase_seg_2"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                    android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+                <TextView
+                    android:id="@+id/segItem3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="@string/debug_showcase_seg_3"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                    android:textSize="?attr/reBiliTextSizeCardCaption" />
+            </LinearLayout>
+
+            <!-- 按钮状态矩阵 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/samplePrimaryBtn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_primary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sampleSecondaryBtn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_secondary"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:baselineAligned="false"
+                android:orientation="horizontal"
+                android:paddingHorizontal="@dimen/activity_padding_horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sampleDisabledBtn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:enabled="false"
+                    android:text="@string/debug_showcase_btn_disabled" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sampleDialogBtn"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/debug_showcase_btn_dialog" />
+            </LinearLayout>
+
+            <!-- 动态挂载生产细胞：设置开关（选中/未选/禁用）、设置列表项、视频卡片、用户行 -->
+            <LinearLayout
+                android:id="@+id/realComponentHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <!-- 加载 / 空 / 异常态 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/stateShowcaseCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+                android:layout_marginVertical="@dimen/list_margin_vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="8dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ProgressBar
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="6dp" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/debug_showcase_state_loading"
+                            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                            android:textSize="?attr/reBiliTextSizeCardCaption" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/debug_showcase_state_empty"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                        android:textSize="?attr/reBiliTextSizeCardCaption" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/debug_showcase_state_error"
+                        android:textColor="?attr/colorError"
+                        android:textSize="?attr/reBiliTextSizeCardCaption" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 播放器恒暗色块对照 -->
+            <LinearLayout
+                android:id="@+id/playerDarkSwatch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical"
+                android:padding="8dp">
+
+                <TextView
+                    android:id="@+id/playerDarkLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/debug_showcase_player_dark_title"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

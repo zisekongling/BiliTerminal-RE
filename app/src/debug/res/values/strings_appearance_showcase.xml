@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="debug_showcase_title">主题审计展示页</string>
+    <string name="debug_showcase_section_controls">变量切换与导出</string>
+    <string name="debug_showcase_btn_scheme">切换配色</string>
+    <string name="debug_showcase_btn_style">切换风格</string>
+    <string name="debug_showcase_btn_mode">切换明暗</string>
+    <string name="debug_showcase_btn_glass">切换玻璃</string>
+    <string name="debug_showcase_btn_stroke">切换描边</string>
+    <string name="debug_showcase_btn_corner">切换圆角</string>
+    <string name="debug_showcase_btn_spacing">切换行距</string>
+    <string name="debug_showcase_btn_reset">恢复默认</string>
+    <string name="debug_showcase_btn_export">导出采样</string>
+    <string name="debug_showcase_section_metrics">实测属性与 T04 探针</string>
+    <string name="debug_showcase_section_components">真实业务组件矩阵</string>
+    <string name="debug_showcase_btn_primary">主操作按钮</string>
+    <string name="debug_showcase_btn_secondary">次要按钮</string>
+    <string name="debug_showcase_btn_disabled">禁用按钮</string>
+    <string name="debug_showcase_btn_dialog">打开弹窗样本</string>
+    <string name="debug_showcase_seg_1">综合</string>
+    <string name="debug_showcase_seg_2">播放</string>
+    <string name="debug_showcase_seg_3">最新</string>
+    <string name="debug_showcase_state_loading">加载态样本：正在读取离线固定数据…</string>
+    <string name="debug_showcase_state_empty">空状态样本：当前暂无内容</string>
+    <string name="debug_showcase_state_error">异常态样本：离线模拟错误（无网络请求）</string>
+    <string name="debug_showcase_player_dark_title">播放器恒暗色板对照（ColorScheme.darkColors）</string>
+</resources>
