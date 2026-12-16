@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.16 用户主页粉丝 / 勋章 / 关注统计溢出屏幕（控制台反馈 #537，L0 已验）**：
+  - **来路**：HUAWEI Simba-AL00，控制台上报版本 26120701。用户原话：“在查看用户的主页时，如果粉丝太多，就会把关注按钮顶到屏幕外面去”；随后澄清不是顶部「关注」按钮，而是「查看粉丝勋章」同一行末尾的「XXX关注」。320×320 反馈截图中，粉丝数与勋章占满一行，末尾关注数被右缘裁掉。
+  - **根因**：`app/src/main/res/layout/cell_user_info.xml:46-98` 的 `userFollowers`、`userMedal`、`medalDivider`、`userFollowings` 原来都是 `wrap_content`，三项文字与分隔线只靠 `start_toEnd` 从左依次串联，末项没有右边界约束、没有折行或收缩；`app/src/main/java/com/RobinNotBad/BiliClient/adapter/dynamic/UserDynamicAdapter.kt:207-228` 直接填入服务端粉丝数与关注数，计数变长或系统字号 / 界面缩放大时，整条统计超过父宽，末尾关注数连同其点击区被顶出屏幕。
+  - **改法**：`app/src/main/res/layout/cell_user_info.xml:82-98` 用 `ConstraintLayout` 自带的 `Flow` 收纳这四项，宽度限制在父布局左右边界内，`flow_wrapMode="chain"` 按实际文字宽度排列、放不下就在下一行续排，间距统一为水平 5dp / 垂直 4dp，分隔线垂直居中；保留三个可点击控件及原文案、字号、颜色与点击监听，不改业务代码。简介 `userDesc` 的顶部改跟 `Flow` 底部（`:100-112`），避免折行后压到简介；普通宽度放得下时仍排成一行。
+  - **口径**：只修统计区的溢出布局；不改粉丝 / 关注数字格式、文案、点击去向或顶部关注按钮的显隐，不缩小或省略统计文字，不改其它主页区块，不调整界面缩放 / 字体设置，也未纳入其它反馈。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL（1m32s）；standard 单测 486 个 suite / 5140 例，0 失败、0 错误、0 跳过，两个 flavor 的 Debug APK 均编过。布局仅 XSD 编译与既有单测验证，未新增 instrumentation；代码提交 `4425cdd0` 只含 `app/src/main/res/layout/cell_user_info.xml`。
+  - **未验证（L2，交人工）**：在窄屏手表或把系统字体调大 / 界面缩放调小后，打开有「10.6万粉丝」这类长统计或长关注数的用户主页，确认「粉丝数」「查看粉丝勋章」「XXX关注」完整留在屏内，多行时不压到简介或其它按钮，普通宽度时观感仍是原来的一行；再分别点这三个入口，确认仍进入对应粉丝 / 关注列表或勋章墙。L0 不证明实际折行与触控，本机未跑 L1。
+
 - **26.12.16 空间「专栏」Tab 支持按标题搜索（控制台反馈 #656，L0 已验）**：
   - **需求**：用户希望主页的专栏像视频一样支持搜索。
   - **接口核实**：`x/space/wbi/article` 不接受关键词（带与不带 `keyword` 返回相同的条数与标题）；`x/web-interface/wbi/search/type?search_type=article` 的 `mid` 过滤也被忽略，全局专栏搜索后自己筛不可靠。故客户端从第一页起逐页拉取该 UP 的专栏、按标题本地匹配。
