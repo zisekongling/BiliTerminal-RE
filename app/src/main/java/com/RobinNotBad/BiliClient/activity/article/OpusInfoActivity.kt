@@ -30,6 +30,8 @@ import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
 
 class OpusInfoActivity : BaseActivity() {
+
+    override val appearancePageId: String = "article.detail"
     private var oid: Long = 0
 
     private var replyFragment: ReplyFragment? = null

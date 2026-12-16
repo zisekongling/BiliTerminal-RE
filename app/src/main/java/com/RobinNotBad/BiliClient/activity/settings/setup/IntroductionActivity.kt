@@ -13,6 +13,8 @@ import com.google.android.material.card.MaterialCardView
 
 class IntroductionActivity : BaseActivity() {
 
+    override val allowDslPageRewrite: Boolean = false
+
     @SuppressLint("MissingInflatedId", "SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

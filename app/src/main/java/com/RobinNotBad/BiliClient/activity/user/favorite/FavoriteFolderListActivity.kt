@@ -17,6 +17,8 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 class FavoriteFolderListActivity : RefreshListActivity() {
 
+    override val appearancePageId: String = "favorite.folders"
+
     private var adapter: FavoriteFolderAdapter? = null
     private var folderList: ArrayList<FavoriteFolder> = ArrayList()
     private var mid: Long = 0

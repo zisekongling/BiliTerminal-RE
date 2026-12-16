@@ -84,6 +84,9 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
 class ShortVideoPlayerActivity : InstanceActivity() {
 
+    /** 沉浸式短视频播放器保持原生全屏触控与播放手势，不走通用 DSL 重写。 */
+    override val allowDslPageRewrite: Boolean = false
+
     /**
      * 本页要自己处理横滑与「短视频页右滑退出」，必须关掉系统窗口层的右滑返回：
      * 那只手势在窗口层直接 finish()，不走 onBackPressed，应用根本收不到。

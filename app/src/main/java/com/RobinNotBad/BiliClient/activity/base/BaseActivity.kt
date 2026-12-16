@@ -190,6 +190,15 @@ open class BaseActivity : AppCompatActivity() {
     /** Layout DSL v2 整页骨架是否已在本 Activity 生效，防重复触发。 */
     private var dslPageLayoutApplied = false
 
+    /** Layout DSL v2 整页骨架中绑定了 `page.title` 的标题控件，供 [setPageName] 实时同步。 */
+    private var dslPageTitleView: TextView? = null
+
+    /**
+     * 本页是否允许外部主题通过 Layout DSL v2 重写整页骨架。
+     * 安全恢复/主题管理/全屏播放器/登录验证码页覆写为 false，防止被异常主题自锁或破坏播放体验。
+     */
+    protected open val allowDslPageRewrite: Boolean = true
+
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
@@ -479,6 +488,7 @@ open class BaseActivity : AppCompatActivity() {
     fun setPageName(name: String) {
         val textView = findViewById<TextView>(R.id.pageName)
         textView?.text = name
+        dslPageTitleView?.text = name
     }
 
     fun setTopbarExit() {
@@ -1123,46 +1133,108 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     /**
-     * 尝试按当前页面生效主题的 `layouts[appearancePageId]` 执行整页骨架重建（无损槽位移花接木）。
-     * - 未启用外部主题包、未声明本页布局、未开放插槽或缺少必留插槽时零破坏回退原版 XML；
-     * - 异步 inflate 页面（如 `SearchActivity`）在回调绑定完控件后主动调用一次。
+     * 通用整页主体槽位 `page_body` 打包器：
+     * - 探测页面是否含标准 `R.id.top` 顶栏（不含顶栏的弹窗/预览/透明页自动返回 null 跳过）；
+     * - 将原 `R.id.top` 设为 `View.GONE`（保留 ID 节点使内部所有 `layout_below="@id/top"` /
+     *   `constraintTop_toBottomOf="@id/top"` 自动顶格对齐到 y=0，零塌陷、零破坏）；
+     * - 将整棵原版内容根视图无损作为 `page_body` 挂入主题 DSL 骨架。
+     */
+    protected fun packGenericPageBodySlot(): View? {
+        val contentRoot = findViewById<ViewGroup>(android.R.id.content) ?: return null
+        if (contentRoot.childCount != 1) return null
+        val origRoot = contentRoot.getChildAt(0) ?: return null
+        val topBar = origRoot.findViewById<View?>(R.id.top) ?: return null
+        topBar.visibility = View.GONE
+        return origRoot
+    }
+
+    /**
+     * 尝试执行 Layout DSL v2 整页骨架重建（三级查找 + 专属/通用双模式兼容）：
+     * 1. 精确页面蓝图：`layouts[appearancePageId]`
+     * 2. 页面层级通配：一级页 `layouts["page.primary"]` / 二级页 `layouts["page.secondary"]`
+     * 3. 全站兜底通配：`layouts["page.default"]`
+     *
+     * 命中任一蓝图时：若蓝图使用页面专属槽位（如 `feed_list` / `search_bar`+`search_body`）则优先走专属槽位；
+     * 若蓝图使用通用槽位 `page_body` 则自动走 [packGenericPageBodySlot] 无损包装整页主体。
+     * 任何安全豁免页、缺槽或异常均静默保持原版 XML 不动。
      */
     protected fun tryApplyCustomPageLayout() {
-        if (dslPageLayoutApplied || isFinishing) return
+        if (!allowDslPageRewrite || dslPageLayoutApplied || isFinishing) return
         if (Build.VERSION.SDK_INT >= 17 && isDestroyed) return
-        val pageId = appearancePageId ?: return
-        val required = requiredDslPageSlots()
-        if (required.isEmpty()) return
         if (!com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) return
 
         val appearance = resolvedAppearance()
-        val relPath = appearance.layoutOverrides[pageId] ?: return
-        val doc = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
-            filesDir,
-            appearance.themeId,
-            relPath
-        ) ?: return
-        if (doc.validateRequiredSlots(required).isNotEmpty()) return
+        val layouts = appearance.layoutOverrides
+        if (layouts.isEmpty()) return
 
-        val slots = provideDslPageSlots()
-        if (!slots.keys.containsAll(required)) return
+        val roleKey = if (this is InstanceActivity) "page.primary" else "page.secondary"
+        val candidateKeys = ArrayList<String>(3).apply {
+            appearancePageId?.let { add(it) }
+            add(roleKey)
+            add("page.default")
+        }
+
+        val specificRequired = requiredDslPageSlots()
+        var chosenKey: String? = null
+        var chosenDoc: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument? = null
+        var useGenericBody = false
+
+        for (key in candidateKeys) {
+            val relPath = layouts[key] ?: continue
+            val doc = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
+                filesDir,
+                appearance.themeId,
+                relPath
+            ) ?: continue
+            val docSlots = doc.collectSlotIds()
+            if (specificRequired.isNotEmpty() && docSlots.containsAll(specificRequired)) {
+                chosenKey = key
+                chosenDoc = doc
+                useGenericBody = false
+                break
+            }
+            if ("page_body" in docSlots) {
+                chosenKey = key
+                chosenDoc = doc
+                useGenericBody = true
+                break
+            }
+        }
+        val doc = chosenDoc ?: return
+        val effectiveKey = chosenKey ?: return
 
         val existingTitle = findViewById<TextView?>(R.id.pageName)?.text?.toString()
+        val slots: Map<String, View>
+        val requiredSlots: Set<String>
+        if (useGenericBody) {
+            val bodyView = packGenericPageBodySlot() ?: return
+            slots = mapOf("page_body" to bodyView)
+            requiredSlots = setOf("page_body")
+        } else {
+            val provided = provideDslPageSlots()
+            if (!provided.keys.containsAll(specificRequired)) return
+            slots = provided
+            requiredSlots = specificRequired
+        }
+
+        var boundTitle: TextView? = null
         val dslRoot = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer.inflatePage(
             activity = this,
             doc = doc,
             appearance = appearance,
             filesDir = filesDir,
             slotViews = slots,
-            requiredSlots = required,
+            requiredSlots = requiredSlots,
             pageTitle = existingTitle,
+            onPageTitleBound = { boundTitle = it },
             onRefresh = { onDslRefreshRequested() }
         ) ?: return
 
         val contentRoot = findViewById<ViewGroup>(android.R.id.content) ?: return
         dslPageLayoutApplied = true
+        dslPageTitleView = boundTitle
         dslRoot.setTag(R.id.tag_dsl_owned_view, true)
-        dslRoot.tag = "dsl_page_root:$pageId"
+        dslRoot.tag = "dsl_page_root:$effectiveKey"
         contentRoot.removeAllViews()
         contentRoot.addView(dslRoot)
         AppearanceApplier.applyToContentView(this, appearance)
@@ -1246,6 +1318,8 @@ open class BaseActivity : AppCompatActivity() {
             // asyncInflate 页面在 onStart 时还没有 R.id.top，这里补一次绑定。
             TopbarIsland.attach(this)
             callBack.finishInflate(view, layoutId)
+            // 异步布局及子类全部 findViewById / 监听器初始化完毕后，统一尝试应用 Layout DSL v2 整页骨架
+            tryApplyCustomPageLayout()
         }
     }
 

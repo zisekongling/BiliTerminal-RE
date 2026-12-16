@@ -21,6 +21,8 @@ import org.json.JSONObject
 
 class CaptchaWebViewActivity : BaseActivity() {
 
+    override val allowDslPageRewrite: Boolean = false
+
     companion object {
         const val EXTRA_GT = "gt"
         const val EXTRA_CHALLENGE = "challenge"

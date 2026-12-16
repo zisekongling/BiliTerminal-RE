@@ -16,6 +16,8 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 
 class TimelineActivity : InstanceActivity() {
+
+    override val appearancePageId: String = "home.timeline"
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var recyclerView: RecyclerView
     private lateinit var emptyView: View

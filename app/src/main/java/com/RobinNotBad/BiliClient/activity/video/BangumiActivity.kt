@@ -60,6 +60,8 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
  */
 open class BangumiActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "home.bangumi"
+
     private companion object {
         const val TAB_RECOMMEND = 0
         const val TAB_FOLLOWING = 1

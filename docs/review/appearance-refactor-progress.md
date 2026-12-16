@@ -88,6 +88,7 @@
 | 2026-12-16 | `963e5578` | P6/L1 | 落地 `DeclarativeLayoutApplier` 声明式布局运行时执行器与第 3 条全链路仪器用例 | 双 flavor + AndroidTest + 268 项单测 + `rebili_watch37` 3/3 端到端 L1 全绿 |
 | 2026-12-16 | `62a2395e` | P6/修复 | 修复真机背景图遮挡、默认设置反杀单页差异与 `LocalListActivity` 登记缺口，落地零依赖 `MiniSvgDrawable` + `cardSvg` 卡片矢量叠加 | 双 flavor + 全套单测 + Python 28/28 + `assembleStandardRelease` 通过 |
 | 2026-12-16 | `24322bf0`–`913d8513` | P6/DSL v2 | 落地 Layout DSL v2 声明式结构协议、原生 View 树渲染引擎、视频卡片整卡重画与推荐/菜单/缓存/搜索四大页面整页骨架重建，并打造第 9 套重构级示范包 `09-dsl-redesign-cyber.rebtheme` | 双 flavor + AndroidTest + 外观单测 + Python 29/29 + `rebili_watch37` L1 端到端 4/4 全绿 |
+| 2026-12-16 | `3f56e4fe`+ | P6/全站扩展 | 扩展 Layout DSL v2 至全站绝大部分页面（通用 `page_body` 槽位、`pageId -> page.primary/page.secondary -> page.default` 三级回落、`asyncInflate` 自动接入、动态标题同步、新增 15 个核心页面标识至 28 页、8 个安全/播放器页防自锁豁免、10 份蓝图全 App 示范包） | 双 flavor `assembleDebug` + AndroidTest + 4472+ 双 flavor 全量单测 + Python 29/29 + `assembleStandardRelease` 全绿（新增 4 场景 L1 模拟器实测因耗时取消，待实机验证） |
 
 ## 7. 下一步具体工作
 

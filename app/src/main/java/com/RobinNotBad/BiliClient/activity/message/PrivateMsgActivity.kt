@@ -44,6 +44,8 @@ class PrivateMsgActivity : BaseActivity(),
         const val EXTRA_DND = "dnd"
     }
 
+    override val appearancePageId: String = "message.private"
+
     private lateinit var viewPager: ViewPager
     private var chatFragment: PrivateChatFragment? = null
     private var mainTitle = ""

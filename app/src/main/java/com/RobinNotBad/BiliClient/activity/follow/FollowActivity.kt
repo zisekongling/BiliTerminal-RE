@@ -24,6 +24,8 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  */
 class FollowActivity : RefreshMainActivity() {
 
+    override val appearancePageId: String = "home.follow"
+
     companion object {
         /** 一整页都被过滤掉（广告等）时最多替用户连翻几页，超过就停手，避免空转。 */
         private const val MAX_EMPTY_PAGES = 3

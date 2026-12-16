@@ -12,6 +12,8 @@ import com.RobinNotBad.BiliClient.model.LiveRoom
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 
 class RecommendLiveActivity : RefreshMainActivity() {
+
+    override val appearancePageId: String = "home.live"
     private var roomList: MutableList<LiveRoom>? = null
     private var adapter: LiveCardAdapter? = null
 

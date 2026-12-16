@@ -22,6 +22,8 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
 
 class PreciousActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "home.precious"
+
     private lateinit var recyclerView: RecyclerView
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var emptyTip: TextView

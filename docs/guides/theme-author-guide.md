@@ -62,7 +62,7 @@ python tools/appearance/build_examples.py
 - **圆屏与小屏自适应**：使用 `"rules"` 按 `shape`（`round`/`square`/`rect`）、`maxWidthDp`、`minFontScale`、`lowPowerOnly` 编写差异覆盖。
 - **主题专属设置**：使用 `"settings"` 声明开关、单选或滑动条，宿主自动生成手表端设置页并按主题 ID 隔离保存。
 - **矢量 SVG 覆盖与卡片角标**：支持在 `assets/icons/*.svg` 中使用 `$primary` / `$secondary` / `$textPrimary` 动态变量，通过 `icons` 覆盖既有图标，或通过 `cardSvg` 给无 SVG 的卡片叠加 `ViewOverlay` 矢量装饰层。
-- **Layout DSL v2 整页 & 整卡重建**：在 `manifest.json` 的 `requires` 声明 `"layout.dsl_v2"`，在 `theme.json` 添加 `"layouts"` 指向 `layouts/*.json`，即可用 `column` / `row` / `stack` / `grid` / `card` / `text` / `image` / `svg` / `button` / `spacer` / `slot` 与渐变色表达式 `gradient:tb:#HEX1->#HEX2` 推倒重画视频卡片（`item.video_card`）及推荐/菜单/缓存/搜索四大页面（`home.recommend` / `menu.main` / `downloads.list` / `search.main`），完整示范见 `09-dsl-redesign-cyber.rebtheme`。
+- **Layout DSL v2 整页 & 整卡重建**：在 `manifest.json` 的 `requires` 声明 `"layout.dsl_v2"`，在 `theme.json` 添加 `"layouts"` 指向 `layouts/*.json`，即可用 `column` / `row` / `stack` / `grid` / `card` / `text` / `image` / `svg` / `button` / `spacer` / `slot` 与渐变色表达式 `gradient:tb:#HEX1->#HEX2` 推倒重画视频卡片（`item.video_card`）及全站绝大部分页面。页面查找按三级顺序回落：精确页面 ID（全站已登记 28 个核心页）→ `page.primary`（一级栏目页通用模板）/ `page.secondary`（二级详情/列表/子设置通用模板）→ `page.default`（全站兜底模板）；通用模板只需挂载 `page_body` 槽位即可无损覆盖 90+ 页面并自动同步动态标题 `page.title`，主题管理页/安全恢复页/全屏播放器/伪装页默认豁免防自锁，完整 10 份蓝图示范见 `09-dsl-redesign-cyber.rebtheme`。
 
 ## 4. 不可触碰的安全与边界红线
 

@@ -401,8 +401,6 @@ class SearchActivity : InstanceActivity() {
                     }
                 }
             }
-            // 异步布局及全部控件引用初始化完毕后，应用 Layout DSL v2 整页骨架（未配置时零开销短路）
-            tryApplyCustomPageLayout()
         }
     }
 

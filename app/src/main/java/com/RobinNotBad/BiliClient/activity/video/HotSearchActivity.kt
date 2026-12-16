@@ -14,6 +14,8 @@ import java.util.ArrayList
 
 class HotSearchActivity : RefreshMainActivity() {
 
+    override val appearancePageId: String = "home.hotsearch"
+
     private var adapter: HotSearchAdapter? = null
     private var hotList: ArrayList<HotSearchCard> = ArrayList()
 

@@ -26,6 +26,8 @@ import com.RobinNotBad.BiliClient.util.SpecialLoginParser
  */
 class BrowserLoginActivity : BaseActivity() {
 
+    override val allowDslPageRewrite: Boolean = false
+
     companion object {
         private const val LOGIN_URL = "https://passport.bilibili.com/login"
         private const val COOKIE_DOMAIN_URL = "https://www.bilibili.com"

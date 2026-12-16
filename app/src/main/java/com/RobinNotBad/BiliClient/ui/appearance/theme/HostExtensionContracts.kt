@@ -167,6 +167,150 @@ object DefaultHostExtensionRegistry : PageRegistry, ComponentRegistry, ActionReg
             requiredComponents = setOf("topbar_back"),
             allowedTemplates = setOf("default")
         ),
+        "home.popular" to PageDescriptor(
+            pageId = "home.popular",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.ranking" to PageDescriptor(
+            pageId = "home.ranking",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.precious" to PageDescriptor(
+            pageId = "home.precious",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.hotsearch" to PageDescriptor(
+            pageId = "home.hotsearch",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.live" to PageDescriptor(
+            pageId = "home.live",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.bangumi" to PageDescriptor(
+            pageId = "home.bangumi",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "tabs", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "segmented_bar"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.follow" to PageDescriptor(
+            pageId = "home.follow",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.watch_later" to PageDescriptor(
+            pageId = "home.watch_later",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("video_card", "topbar_title", "topbar_clock"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "home.timeline" to PageDescriptor(
+            pageId = "home.timeline",
+            moduleId = "home",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "card", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "settings.main" to PageDescriptor(
+            pageId = "settings.main",
+            moduleId = "settings",
+            allowedRegions = setOf("topbar", "search_bar", "list"),
+            allowedComponents = setOf("topbar_title", "setting_card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "favorite.folders" to PageDescriptor(
+            pageId = "favorite.folders",
+            moduleId = "user",
+            allowedRegions = setOf("topbar", "list"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "article.detail" to PageDescriptor(
+            pageId = "article.detail",
+            moduleId = "article",
+            allowedRegions = setOf("topbar", "tabs", "comments"),
+            allowedComponents = setOf("topbar_title", "card", "reply_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "dynamic.detail" to PageDescriptor(
+            pageId = "dynamic.detail",
+            moduleId = "dynamic",
+            allowedRegions = setOf("topbar", "tabs", "comments"),
+            allowedComponents = setOf("topbar_title", "card", "reply_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "message.private" to PageDescriptor(
+            pageId = "message.private",
+            moduleId = "message",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "live.detail" to PageDescriptor(
+            pageId = "live.detail",
+            moduleId = "live",
+            allowedRegions = setOf("topbar", "header", "list"),
+            allowedComponents = setOf("topbar_title", "card", "button"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default")
+        ),
+        "page.primary" to PageDescriptor(
+            pageId = "page.primary",
+            moduleId = "generic",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "card", "button", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "page.secondary" to PageDescriptor(
+            pageId = "page.secondary",
+            moduleId = "generic",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "card", "button", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
+        "page.default" to PageDescriptor(
+            pageId = "page.default",
+            moduleId = "generic",
+            allowedRegions = setOf("topbar", "list", "bottom_bar"),
+            allowedComponents = setOf("topbar_title", "card", "button", "video_card"),
+            requiredComponents = setOf("topbar_back"),
+            allowedTemplates = setOf("default", "compact")
+        ),
         "player.main" to PageDescriptor(
             pageId = "player.main",
             moduleId = "playback",

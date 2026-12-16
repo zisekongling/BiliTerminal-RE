@@ -84,6 +84,7 @@ object ThemeLayoutRenderer {
         val slotViews: Map<String, View>,
         val onRefresh: (() -> Unit)?,
         val pageTitle: String?,
+        val onPageTitleBound: ((TextView) -> Unit)?,
         val videoBindMode: Boolean,
         val boundIds: HashSet<Int> = HashSet(),
         val mountedSlots: HashSet<String> = HashSet()
@@ -109,6 +110,7 @@ object ThemeLayoutRenderer {
         slotViews: Map<String, View>,
         requiredSlots: Set<String>,
         pageTitle: String? = null,
+        onPageTitleBound: ((TextView) -> Unit)? = null,
         onRefresh: (() -> Unit)? = null
     ): View? {
         if (doc.validateRequiredSlots(requiredSlots).isNotEmpty()) return null
@@ -121,6 +123,7 @@ object ThemeLayoutRenderer {
             slotViews = slotViews,
             onRefresh = onRefresh,
             pageTitle = pageTitle,
+            onPageTitleBound = onPageTitleBound,
             videoBindMode = false
         )
         return try {
@@ -158,6 +161,7 @@ object ThemeLayoutRenderer {
             slotViews = emptyMap(),
             onRefresh = null,
             pageTitle = null,
+            onPageTitleBound = null,
             videoBindMode = true
         )
         return try {
@@ -527,10 +531,13 @@ object ThemeLayoutRenderer {
             }
             return
         }
-        if (bind == "page.title" && view is TextView && view.text.isNullOrBlank()) {
-            val resolvedTitle = ctx.pageTitle?.takeIf { it.isNotBlank() }
-                ?: ctx.activity?.title?.toString()?.takeIf { it.isNotBlank() }
-            if (resolvedTitle != null) view.text = resolvedTitle
+        if (bind == "page.title" && view is TextView) {
+            if (view.text.isNullOrBlank()) {
+                val resolvedTitle = ctx.pageTitle?.takeIf { it.isNotBlank() }
+                    ?: ctx.activity?.title?.toString()?.takeIf { it.isNotBlank() }
+                if (resolvedTitle != null) view.text = resolvedTitle
+            }
+            ctx.onPageTitleBound?.invoke(view)
         }
     }
 

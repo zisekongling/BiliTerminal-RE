@@ -87,6 +87,9 @@ import kotlin.math.min
  */
 class AudioPlayerActivity : BaseActivity() {
 
+    /** 音频全屏播放器保持原生播放控件与圆屏交互，不走通用 DSL 重写。 */
+    override val allowDslPageRewrite: Boolean = false
+
     /** 禁用右滑退出手势，避免与 ViewPager2 三屏左右滑冲突。 */
     override val forceNoSwipeTheme: Boolean = true
 

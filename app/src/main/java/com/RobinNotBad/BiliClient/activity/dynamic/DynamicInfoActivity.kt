@@ -23,6 +23,8 @@ import org.greenrobot.eventbus.ThreadMode
 
 class DynamicInfoActivity : BaseActivity() {
 
+    override val appearancePageId: String = "dynamic.detail"
+
     private var rFragment: ReplyFragment? = null
     private var seek_reply: Long = -1
     private var pager: ViewPager? = null

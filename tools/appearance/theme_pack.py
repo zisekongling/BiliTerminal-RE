@@ -50,6 +50,8 @@ ALLOWED_DSL_ACTIONS = {
     "@action/open_recommend",
     "@action/open_history",
     "@action/open_downloads",
+    "@action/open_dynamic",
+    "@action/open_myspace",
     "@action/open_settings",
     "@action/open_theme_manager",
     "@action/refresh",

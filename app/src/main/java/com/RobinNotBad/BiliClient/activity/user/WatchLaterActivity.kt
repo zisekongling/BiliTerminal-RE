@@ -37,6 +37,8 @@ import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
  */
 class WatchLaterActivity : RefreshMainActivity() {
 
+    override val appearancePageId: String = "home.watch_later"
+
     override fun contentLayoutRes(): Int = R.layout.activity_simple_refresh
 
     /** 接口返回的完整列表（不受筛选影响），删除时两张表要同步改 */

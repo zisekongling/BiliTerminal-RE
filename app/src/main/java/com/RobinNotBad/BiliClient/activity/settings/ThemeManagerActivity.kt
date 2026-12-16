@@ -34,6 +34,9 @@ import java.io.File
  */
 class ThemeManagerActivity : BaseActivity() {
 
+    /** 主题管理页禁止被外部 DSL 改写骨架，防止异常主题造成自锁无法卸载/恢复。 */
+    override val allowDslPageRewrite: Boolean = false
+
     private val uiHandler = Handler(Looper.getMainLooper())
     private val trialTicker = object : Runnable {
         override fun run() {
@@ -284,11 +287,35 @@ class ThemeManagerActivity : BaseActivity() {
             "home.recommend" to getString(R.string.text_theme_page_home),
             "video.detail" to getString(R.string.text_theme_page_video_detail),
             "downloads.list" to getString(R.string.text_theme_page_downloads),
-            "settings.appearance" to getString(R.string.text_theme_page_settings)
+            "settings.appearance" to getString(R.string.text_theme_page_settings),
+            "settings.main" to getString(R.string.text_theme_page_settings_main),
+            "menu.main" to getString(R.string.text_theme_page_menu),
+            "search.main" to getString(R.string.text_theme_page_search),
+            "user.history" to getString(R.string.text_theme_page_history),
+            "favorite.videos" to getString(R.string.text_theme_page_favorite_videos),
+            "favorite.folders" to getString(R.string.text_theme_page_favorite_folders),
+            "message.center" to getString(R.string.text_theme_page_message),
+            "message.private" to getString(R.string.text_theme_page_message_private),
+            "dynamic.feed" to getString(R.string.text_theme_page_dynamic),
+            "dynamic.detail" to getString(R.string.text_theme_page_dynamic_detail),
+            "reply.detail" to getString(R.string.text_theme_page_reply),
+            "user.profile" to getString(R.string.text_theme_page_user_profile),
+            "user.myspace" to getString(R.string.text_theme_page_myspace),
+            "home.popular" to getString(R.string.text_theme_page_popular),
+            "home.ranking" to getString(R.string.text_theme_page_ranking),
+            "home.precious" to getString(R.string.text_theme_page_precious),
+            "home.hotsearch" to getString(R.string.text_theme_page_hotsearch),
+            "home.live" to getString(R.string.text_theme_page_live),
+            "live.detail" to getString(R.string.text_theme_page_live_detail),
+            "home.bangumi" to getString(R.string.text_theme_page_bangumi),
+            "home.follow" to getString(R.string.text_theme_page_follow),
+            "home.watch_later" to getString(R.string.text_theme_page_watch_later),
+            "home.timeline" to getString(R.string.text_theme_page_timeline),
+            "article.detail" to getString(R.string.text_theme_page_article_detail)
         )
         val pages = com.RobinNotBad.BiliClient.ui.appearance.theme.DefaultHostExtensionRegistry
             .allPages()
-            .filter { !it.isolatedTheme && !it.forceDark }
+            .filter { !it.isolatedTheme && !it.forceDark && it.moduleId != "generic" }
             .map { it.pageId to (labelMap[it.pageId] ?: it.pageId) }
         val store = AppThemeStore.get(filesDir)
         val overrides = store.currentConfig().pageThemeOverrides

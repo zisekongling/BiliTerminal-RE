@@ -40,6 +40,9 @@ import kotlin.math.roundToInt
  */
 class ThemeSettingsActivity : BaseActivity() {
 
+    /** 主题专属设置页禁止被外部 DSL 改写骨架，防止异常主题导致设置与恢复不可达。 */
+    override val allowDslPageRewrite: Boolean = false
+
     private var themeId: String = ""
 
     override val appearancePageId: String = "settings.appearance"

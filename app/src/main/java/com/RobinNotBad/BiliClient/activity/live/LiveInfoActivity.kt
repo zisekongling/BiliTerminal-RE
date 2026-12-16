@@ -49,6 +49,8 @@ import com.google.android.material.button.MaterialButton
 import java.util.concurrent.TimeUnit
 
 class LiveInfoActivity : BaseActivity() {
+
+    override val appearancePageId: String = "live.detail"
     private var room_id: Long = 0
     private var room: LiveRoom? = null
     private var desc_expand: Boolean = false

@@ -24,6 +24,8 @@ import com.google.android.material.card.MaterialCardView
 
 class SettingMainActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "settings.main"
+
     private lateinit var settingsContainer: LinearLayout
     private lateinit var searchInput: EditText
     /**

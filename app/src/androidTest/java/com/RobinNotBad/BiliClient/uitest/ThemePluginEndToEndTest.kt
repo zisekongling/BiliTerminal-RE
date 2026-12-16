@@ -299,7 +299,10 @@ class ThemePluginEndToEndTest {
                     "menu.main": "layouts/menu.main.json",
                     "downloads.list": "layouts/downloads.list.json",
                     "search.main": "layouts/search.main.json",
-                    "home.recommend": "layouts/home.recommend.json"
+                    "home.recommend": "layouts/home.recommend.json",
+                    "settings.main": "layouts/settings.main.json",
+                    "page.primary": "layouts/page.primary.json",
+                    "page.secondary": "layouts/page.secondary.json"
                   }
                 }
             """.trimIndent()
@@ -422,6 +425,53 @@ class ThemePluginEndToEndTest {
                   }
                 }
             """.trimIndent()
+            val genericPrimaryLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "page.primary",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "text", "bind": "page.title", "bold": true, "paddingDp": 6, "textColor": "${'$'}primary" },
+                      { "type": "slot", "slot": "page_body", "width": "match", "height": "0dp", "weight": 1 },
+                      { "type": "button", "text": "菜单", "action": "@action/open_menu", "width": "match", "paddingVDp": 4 }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val genericSecondaryLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "page.secondary",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "text", "bind": "page.title", "bold": true, "paddingDp": 6, "textColor": "${'$'}secondary" },
+                      { "type": "slot", "slot": "page_body", "width": "match", "height": "0dp", "weight": 1 },
+                      { "type": "button", "text": "返回", "action": "@action/back", "width": "match", "paddingVDp": 4 }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            val settingsMainLayout = """
+                {
+                  "dslVersion": 2,
+                  "target": "settings.main",
+                  "root": {
+                    "type": "column",
+                    "width": "match",
+                    "height": "match",
+                    "children": [
+                      { "type": "text", "text": "控制中心", "bold": true, "paddingDp": 6, "textColor": "${'$'}primary" },
+                      { "type": "slot", "slot": "page_body", "width": "match", "height": "0dp", "weight": 1 }
+                    ]
+                  }
+                }
+            """.trimIndent()
 
             val baos = java.io.ByteArrayOutputStream()
             java.util.zip.ZipOutputStream(baos).use { zos ->
@@ -433,7 +483,10 @@ class ThemePluginEndToEndTest {
                     "layouts/menu.main.json" to menuLayout,
                     "layouts/downloads.list.json" to cacheLayout,
                     "layouts/search.main.json" to searchLayout,
-                    "layouts/home.recommend.json" to homeLayout
+                    "layouts/home.recommend.json" to homeLayout,
+                    "layouts/settings.main.json" to settingsMainLayout,
+                    "layouts/page.primary.json" to genericPrimaryLayout,
+                    "layouts/page.secondary.json" to genericSecondaryLayout
                 ).forEach { (name, content) ->
                     zos.putNextEntry(java.util.zip.ZipEntry(name))
                     zos.write(content.toByteArray(Charsets.UTF_8))
@@ -495,6 +548,46 @@ class ThemePluginEndToEndTest {
                     // 刻意未绑定的 video.viewCount 必须自动补齐隐藏占位，VideoCardHolder 构造零崩溃
                     val holder = com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder(card)
                     assertTrue(holder.title != null && holder.cover != null && holder.viewCount != null)
+                }
+            }
+
+            // 5. 一级页通用回落（PopularActivity -> page.primary）+ 隐藏原顶栏
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.video.PopularActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:page.primary", content.getChildAt(0)?.tag)
+                    assertEquals(android.view.View.GONE, act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.top)?.visibility)
+                }
+            }
+
+            // 6. 二级页通用回落（AboutActivity -> page.secondary）+ 保留主体内容
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.settings.AboutActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:page.secondary", content.getChildAt(0)?.tag)
+                    assertEquals(android.view.View.GONE, act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.top)?.visibility)
+                }
+            }
+
+            // 7. 异步页面自动重建（SettingMainActivity -> settings.main）+ search_input 存活
+            ActivityScenario.launch(com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity::class.java).use { sc ->
+                SystemClock.sleep(700)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertEquals("dsl_page_root:settings.main", content.getChildAt(0)?.tag)
+                    assertTrue(act.findViewById<android.view.View?>(com.RobinNotBad.BiliClient.R.id.search_input) != null)
+                }
+            }
+
+            // 8. 安全豁免页（ThemeManagerActivity）绝不被外部 DSL 改写，防自锁
+            ActivityScenario.launch(ThemeManagerActivity::class.java).use { sc ->
+                SystemClock.sleep(400)
+                sc.onActivity { act ->
+                    val content = act.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    val tagStr = content.getChildAt(0)?.tag?.toString().orEmpty()
+                    assertFalse("ThemeManagerActivity 必须豁免 DSL 重写防自锁", tagStr.startsWith("dsl_page_root:"))
                 }
             }
         } finally {

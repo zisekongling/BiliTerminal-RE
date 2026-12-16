@@ -21,6 +21,8 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
 
 class RankingActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "home.ranking"
+
     private lateinit var recyclerView: RecyclerView
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var emptyTip: TextView

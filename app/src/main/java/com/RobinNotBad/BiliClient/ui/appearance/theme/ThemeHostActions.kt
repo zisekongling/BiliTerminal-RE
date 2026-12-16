@@ -5,10 +5,12 @@ import android.content.Intent
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
+import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.ThemeManagerActivity
 import com.RobinNotBad.BiliClient.activity.user.HistoryActivity
+import com.RobinNotBad.BiliClient.activity.user.MySpaceActivity
 import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
 
@@ -50,6 +52,14 @@ object ThemeHostActions {
             "@action/open_downloads" -> {
                 if (activity is LocalListActivity) return
                 activity.startActivity(Intent(activity, LocalListActivity::class.java))
+            }
+            "@action/open_dynamic" -> {
+                if (activity is DynamicActivity) return
+                activity.startActivity(Intent(activity, DynamicActivity::class.java))
+            }
+            "@action/open_myspace" -> {
+                if (activity is MySpaceActivity) return
+                activity.startActivity(Intent(activity, MySpaceActivity::class.java))
             }
             "@action/open_settings" -> {
                 if (activity is SettingMainActivity) return

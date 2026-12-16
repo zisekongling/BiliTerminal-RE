@@ -23,6 +23,8 @@ import com.RobinNotBad.BiliClient.util.view.ImageAutoLoadScrollListener
 
 class PopularActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "home.popular"
+
     private lateinit var recyclerView: RecyclerView
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var emptyTip: TextView

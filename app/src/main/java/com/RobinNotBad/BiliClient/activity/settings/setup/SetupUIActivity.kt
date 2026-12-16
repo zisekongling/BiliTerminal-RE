@@ -16,6 +16,8 @@ import androidx.appcompat.widget.SwitchCompat
 
 class SetupUIActivity : BaseActivity() {
 
+    override val allowDslPageRewrite: Boolean = false
+
     private lateinit var uiScaleInput: EditText
     private lateinit var uiPaddingH: EditText
     private lateinit var uiPaddingV: EditText
