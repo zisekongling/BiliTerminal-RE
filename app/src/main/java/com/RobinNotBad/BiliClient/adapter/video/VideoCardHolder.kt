@@ -321,13 +321,13 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
         when (videoCard.type) {
             "live" -> {
                 val sstrLive = SpannableString(UiText.of("[直播]") + StringUtil.htmlToString(videoCard.title))
-                sstrLive.setSpan(TITLE_COLOR_SPAN, 0, 4,
+                sstrLive.setSpan(titleColorSpanFor(title.context), 0, 4,
                     Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
                 title.text = sstrLive
             }
             "series" -> {
                 val sstrSeries = SpannableString(UiText.of("[系列]") + StringUtil.htmlToString(videoCard.title))
-                sstrSeries.setSpan(TITLE_COLOR_SPAN, 0, 4,
+                sstrSeries.setSpan(titleColorSpanFor(title.context), 0, 4,
                     Spanned.SPAN_INCLUSIVE_EXCLUSIVE)
                 title.text = sstrSeries
             }
@@ -357,7 +357,22 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
     }
 
     companion object {
-        private val TITLE_COLOR_SPAN = ForegroundColorSpan(ColorScheme.PRIMARY)
+        // 缓存最近一次主色对应的 Span：修复旧静态 val 冻结启动时主题色的遗留缺陷，
+        // 同时保持主题未变时列表绑定零分配，并响应单页/插件主色覆盖。
+        @Volatile
+        private var cachedTitleSpanColor: Int = 0
+        @Volatile
+        private var cachedTitleSpan: ForegroundColorSpan? = null
+
+        private fun titleColorSpanFor(context: Context): ForegroundColorSpan {
+            val color = com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(context)
+            val existing = cachedTitleSpan
+            if (existing != null && cachedTitleSpanColor == color) return existing
+            val created = ForegroundColorSpan(color)
+            cachedTitleSpanColor = color
+            cachedTitleSpan = created
+            return created
+        }
 
         @JvmStatic
         fun getRequestOptions(): RequestOptions = REQUEST_OPTIONS

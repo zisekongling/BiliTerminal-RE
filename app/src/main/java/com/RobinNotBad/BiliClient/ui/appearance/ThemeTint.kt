@@ -75,8 +75,9 @@ object ThemeTint {
      */
     @JvmStatic
     fun setActiveIcon(view: ImageView, @DrawableRes resId: Int) {
-        view.setImageDrawable(tinted(view.context, resId, ColorScheme.PRIMARY))
-        if (GlassStyle.isEnabled()) ViewCompat.setBackground(view, GlowDotDrawable(ColorScheme.PRIMARY))
+        val primary = com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(view.context)
+        view.setImageDrawable(tinted(view.context, resId, primary))
+        if (GlassStyle.isEnabled()) ViewCompat.setBackground(view, GlowDotDrawable(primary))
     }
 
     /** 未激活态：原样设置图标（本就是中性暖白），并撤掉 [setActiveIcon] 垫的光晕。 */

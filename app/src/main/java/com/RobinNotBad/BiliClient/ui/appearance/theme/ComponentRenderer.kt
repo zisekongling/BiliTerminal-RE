@@ -1,9 +1,14 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.view.View
 import android.widget.TextView
+import androidx.annotation.ColorInt
 import androidx.cardview.widget.CardView
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlin.math.roundToInt
@@ -14,9 +19,58 @@ import kotlin.math.roundToInt
  * 设计原则：
  * - 业务页面只引用语义角色与 [ResolvedAppearance]，消除散落的 `if (theme == ...)` / `if (style == ...)`；
  * - 值相等时跳过写入，避免无谓的 `invalidate()` / `requestLayout()`；
- * - 可按组件类别独立启用或回退至旧 XML/Applier 路径。
+ * - 可按组件类别独立启用或回退至旧 XML/Applier 路径；
+ * - 语义色解析入口在无插件/单页覆盖时零开销直返 [ColorScheme] 现值。
  */
 object ComponentRenderer {
+
+    private fun activeAppearanceOrNull(context: Context?): ResolvedAppearance? {
+        if (context == null) return null
+        val filesDir = try {
+            context.filesDir
+        } catch (_: Throwable) {
+            return null
+        } ?: return null
+        if (!AppThemeStore.hasActivePluginOverrides(filesDir)) return null
+        var ctx: Context? = context
+        var hops = 0
+        while (ctx != null && hops < 12) {
+            if (ctx is BaseActivity) return ctx.resolvedAppearance()
+            ctx = (ctx as? ContextWrapper)?.baseContext
+            hops++
+        }
+        return null
+    }
+
+    /** 解析当前页面上下文主色（无外部/单页覆盖时零开销回退 [ColorScheme.PRIMARY]）。 */
+    @JvmStatic
+    @ColorInt
+    fun resolvePrimaryColor(context: Context?): Int =
+        activeAppearanceOrNull(context)?.primaryColor?.value ?: ColorScheme.PRIMARY
+
+    /** 解析当前页面上下文辅助色（无覆盖时回退 [ColorScheme.PRIMARY_LIGHT]）。 */
+    @JvmStatic
+    @ColorInt
+    fun resolvePrimaryLightColor(context: Context?): Int {
+        val resolved = activeAppearanceOrNull(context) ?: return ColorScheme.PRIMARY_LIGHT
+        return if (resolved.secondaryColor.winner.layer != ResolutionLayer.HOST_DEFAULT) {
+            resolved.secondaryColor.value
+        } else {
+            resolved.primaryColor.value
+        }
+    }
+
+    /** 解析当前页面上下文主文字色（无覆盖时回退 [ColorScheme.TEXT_PRIMARY]）。 */
+    @JvmStatic
+    @ColorInt
+    fun resolveTextPrimaryColor(context: Context?): Int =
+        activeAppearanceOrNull(context)?.textPrimaryColor?.value ?: ColorScheme.TEXT_PRIMARY
+
+    /** 解析当前页面上下文次文字色（无覆盖时回退 [ColorScheme.TEXT_SECONDARY]）。 */
+    @JvmStatic
+    @ColorInt
+    fun resolveTextSecondaryColor(context: Context?): Int =
+        activeAppearanceOrNull(context)?.textSecondaryColor?.value ?: ColorScheme.TEXT_SECONDARY
 
     /** 按解析结果渲染卡片（圆角、描边宽度、底色、零阴影约定）。 */
     fun applyCard(card: View, appearance: ResolvedAppearance, applyBackgroundColor: Boolean = false) {

@@ -514,20 +514,21 @@ class DownloadListActivity : RefreshListActivity() {
             return
         }
         bar.visibility = View.VISIBLE
+        val primary = com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(this)
         manageToggle?.text = getString(R.string.uitext_favoritevideolistactivity_013)
-        manageToggle?.setTextColor(ColorScheme.PRIMARY)
+        manageToggle?.setTextColor(primary)
         // 全选 / 全不选（反馈 #94）：已经全勾中时文字变「全不选」，再点一次取消全部
         val total = sections?.size ?: 0
         val allSelected = total > 0 && selectedIds.size >= total
         manageSelectAll?.visibility = View.VISIBLE
         manageSelectAll?.text =
             if (allSelected) getString(R.string.btn_unselect_all) else getString(R.string.btn_select_all)
-        manageSelectAll?.setTextColor(ColorScheme.PRIMARY)
+        manageSelectAll?.setTextColor(primary)
         manageDelete?.text =
             if (selectedIds.isEmpty()) getString(R.string.accountswitch_delete_confirm)
             else getString(R.string.uitext_favoritevideolistactivity_017, selectedIds.size)
         manageDelete?.alpha = if (selectedIds.isEmpty()) 0.5f else 1f
-        manageDelete?.setTextColor(if (selectedIds.isEmpty()) unselectedColor else ColorScheme.PRIMARY)
+        manageDelete?.setTextColor(if (selectedIds.isEmpty()) unselectedColor else primary)
     }
 
     /**

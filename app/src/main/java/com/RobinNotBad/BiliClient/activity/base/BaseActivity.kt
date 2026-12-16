@@ -1012,6 +1012,11 @@ open class BaseActivity : AppCompatActivity() {
      */
     override fun onContentChanged() {
         super.onContentChanged()
+        // 经典风格下开关要换成旧控件：MaterialSwitch 与 SwitchMaterial 是两个类，样式换不了形状。
+        // 必须在 AppearanceApplier 挂 OnHierarchyChangeListener 之前完成替换：
+        // 1) 避免 removeViewAt + addView 立刻二次触发动态子视图回调（实测消除多余回调）；
+        // 2) 让替换后的 SwitchMaterial 在随后的单次遍历中直接获得目标字体与行距。
+        ClassicSwitchFactory.applyTo(findViewById(android.R.id.content))
         // P4/P6：单次合流遍历，既覆盖静态子树也经同一 OnHierarchyChangeListener 覆盖异步与 RecyclerView 复用子视图；
         // 普通内置用户未安装外部主题/单页/混搭时 pluginOverride=null，默认路径零开销短路。
         val pluginOverride = if (com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir)) {
@@ -1020,10 +1025,6 @@ open class BaseActivity : AppCompatActivity() {
             null
         }
         AppearanceApplier.applyToContentView(this, pluginOverride)
-        // 经典风格下开关要换成旧控件：MaterialSwitch 与 SwitchMaterial 是两个类，样式换不了形状。
-        // 只能等内容视图 inflate 完再就地换（不能在 super.onCreate 之后装 LayoutInflater.Factory2，
-        // AppCompat 已经装过，再装会抛 IllegalStateException）。
-        ClassicSwitchFactory.applyTo(findViewById(android.R.id.content))
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
         applyUserPadding()

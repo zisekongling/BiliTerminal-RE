@@ -139,13 +139,22 @@ object SegmentedBarStyle {
         pressed = withAlpha(textPrimary, PRESSED_ALPHA)
     )
 
-    /** 当前主题下的一条分段条颜色。 */
+    /** 当前主题下的一条分段条颜色（全局默认）。 */
     @JvmStatic
     fun barColors(): BarColors = colorsFor(
         ColorScheme.PRIMARY,
         ColorScheme.PRIMARY_LIGHT,
         ColorScheme.TEXT_PRIMARY,
         ColorScheme.TEXT_SECONDARY
+    )
+
+    /** 感知页面外观上下文的分段条颜色（无外部/单页覆盖时零开销回退全局色表）。 */
+    @JvmStatic
+    fun barColors(context: Context?): BarColors = colorsFor(
+        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryColor(context),
+        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolvePrimaryLightColor(context),
+        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveTextPrimaryColor(context),
+        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveTextSecondaryColor(context)
     )
 
     /**
@@ -161,7 +170,7 @@ object SegmentedBarStyle {
     @JvmStatic
     fun applyTrack(bar: View) {
         val density = bar.resources.displayMetrics.density
-        ViewCompat.setBackground(bar, TrackDrawable(bar, barColors(), density))
+        ViewCompat.setBackground(bar, TrackDrawable(bar, barColors(bar.context), density))
     }
 
     /**
@@ -173,7 +182,7 @@ object SegmentedBarStyle {
     @JvmStatic
     @JvmOverloads
     fun itemBackground(context: Context, selected: Boolean, accentSides: Int = ACCENT_NONE): Drawable {
-        val colors = barColors()
+        val colors = barColors(context)
         val density = context.resources.displayMetrics.density
         val normal: Drawable = if (selected) {
             PillDrawable(colors, density, 1f, accentSides)
@@ -326,7 +335,7 @@ object SegmentedBarStyle {
     @JvmStatic
     fun styleTabs(tabs: TabLayout) {
         val density = tabs.resources.displayMetrics.density
-        val colors = barColors()
+        val colors = barColors(tabs.context)
         ViewCompat.setBackground(tabs, TrackDrawable(tabs, colors, density))
         // 玻璃条是背景 Drawable，比 View 两端各内缩再带圆角；不裁的话页签滑到中间就露在条外（#415）
         clipTabsToTrack(tabs)
@@ -420,7 +429,7 @@ object SegmentedBarStyle {
      */
     @JvmStatic
     fun refreshTabs(tabs: TabLayout) {
-        val colors = barColors()
+        val colors = barColors(tabs.context)
         for (i in 0 until tabs.tabCount) {
             val tab = tabs.getTabAt(i) ?: continue
             val tabView = tab.view

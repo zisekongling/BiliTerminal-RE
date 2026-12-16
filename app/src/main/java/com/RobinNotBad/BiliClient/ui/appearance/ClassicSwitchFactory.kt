@@ -45,27 +45,33 @@ object ClassicSwitchFactory {
         if (root == null || !UiStyle.isClassic()) return
         val trace = AppearancePerfStats.enabled
         val t0 = if (trace) System.nanoTime() else 0L
-        val targets = ArrayList<MaterialSwitch>()
-        collect(root, targets)
+        // 惰性分配：不含开关的页面（推荐/详情/评论/历史/收藏等）零列表分配
+        var targets: MutableList<MaterialSwitch>? = null
+        targets = collect(root, targets)
         val t1 = if (trace) System.nanoTime() else 0L
-        targets.forEach { replace(it) }
+        targets?.forEach { replace(it) }
         if (trace) {
             AppearancePerfStats.recordSwitchPass(
                 collectNs = t1 - t0,
                 replaceNs = System.nanoTime() - t1,
-                replacedCount = targets.size
+                replacedCount = targets?.size ?: 0
             )
         }
     }
 
-    private fun collect(view: View, out: MutableList<MaterialSwitch>) {
+    private fun collect(view: View, out: MutableList<MaterialSwitch>?): MutableList<MaterialSwitch>? {
         if (view is MaterialSwitch) {
-            out.add(view)
-            return
+            val list = out ?: ArrayList(4)
+            list.add(view)
+            return list
         }
+        var acc = out
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) collect(view.getChildAt(i), out)
+            for (i in 0 until view.childCount) {
+                acc = collect(view.getChildAt(i), acc)
+            }
         }
+        return acc
     }
 
     private fun replace(old: MaterialSwitch) {
