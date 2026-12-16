@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- P6 卡片 SVG 装饰图层挂载标记，不占用业务 View 原有 tag -->
+    <item name="tag_theme_card_svg" type="id" />
+    <item name="tag_theme_card_svg_listener" type="id" />
+</resources>

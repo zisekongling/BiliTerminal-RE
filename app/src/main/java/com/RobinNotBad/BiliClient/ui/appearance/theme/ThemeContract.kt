@@ -160,6 +160,15 @@ data class ThemeScreenRule(
     }
 }
 
+/** 卡片 SVG 装饰图层定义（可给任意无 SVG 的卡片叠加角标/暗纹矢量图层）。 */
+data class CardSvgDecoration(
+    val assetPath: String,
+    val gravity: String = "top_end",
+    val sizeDp: Float = 28f,
+    val alpha: Float = 0.30f,
+    val tintMode: String = "primary"
+)
+
 /** 局部页面/区域/组件覆盖定义。 */
 data class PageOverrideDef(
     val pageId: String,
@@ -169,7 +178,8 @@ data class PageOverrideDef(
     val reorderedComponents: List<String> = emptyList(),
     val hiddenComponents: Set<String> = emptySet(),
     val requestedActions: List<String> = emptyList(),
-    val tokens: DesignTokens = DesignTokens()
+    val tokens: DesignTokens = DesignTokens(),
+    val cardSvg: CardSvgDecoration? = null
 ) {
     fun scope(): AppearanceScope = when {
         componentId != null && regionId != null -> AppearanceScope.Component(pageId, regionId, componentId)
@@ -187,6 +197,7 @@ data class ThemeDefinition(
     val screenRules: List<ThemeScreenRule> = emptyList(),
     val settings: List<ThemeSettingDef> = emptyList(),
     val iconOverrides: Map<String, String> = emptyMap(),
+    val cardSvg: CardSvgDecoration? = null,
     val legacySchemeKey: String? = null,
     val legacyUiStyleKey: String? = null
 ) {
@@ -244,6 +255,7 @@ data class ResolvedAppearance(
         emptyList()
     ),
     val iconOverrides: Map<String, String> = emptyMap(),
+    val cardSvg: CardSvgDecoration? = null,
     val pageLayout: ResolvedPageLayout = ResolvedPageLayout(),
     val degradedReasons: List<String> = emptyList()
 )

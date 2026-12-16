@@ -252,6 +252,13 @@ def validate_rebtheme_zip(zip_path_or_bytes):
             if len(chunk) > MAX_SINGLE_FILE_BYTES:
                 errors.append(f"单文件实际解压超限: {name}")
                 continue
+            if ext == ".svg":
+                svg_low = chunk.decode("utf-8", errors="replace").lower()
+                if "<svg" not in svg_low or any(
+                    bad in svg_low for bad in ("<!doctype", "<!entity", "<script", "<foreignobject", "javascript:")
+                ):
+                    errors.append(f"SVG 文件包含非法标签或脚本: {name}")
+                    continue
             total_uncompressed += len(chunk)
             if total_uncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES:
                 errors.append(f"总解压体积超过上限 {MAX_TOTAL_UNCOMPRESSED_BYTES} bytes")

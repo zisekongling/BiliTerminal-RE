@@ -251,6 +251,16 @@ object AppearanceApplier {
             }
             is MaterialButton -> {
                 com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyButton(view, appearance)
+                if (appearance.iconOverrides.isNotEmpty() && view.icon != null) {
+                    val filesDir = try { view.context?.filesDir } catch (_: Throwable) { null }
+                    if (filesDir != null) {
+                        com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyButtonIconOverride(
+                            view,
+                            appearance,
+                            filesDir
+                        )
+                    }
+                }
             }
             is android.widget.CompoundButton -> {
                 com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.applyCompoundButton(view, appearance)

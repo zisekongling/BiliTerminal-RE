@@ -1032,7 +1032,17 @@ open class BaseActivity : AppCompatActivity() {
         // P6：当启用外部/单页主题包且非用户全局背景图时，按优先级直装包内背景图或插件显式窗口底色
         if (pluginOverride != null && !com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage.isEnabled()) {
             var bgApplied = false
-            if (!pluginOverride.screen.shouldDegradeEffects && pluginOverride.backgroundAssetPath.value.isNotEmpty()) {
+            val contentRoot = findViewById<View>(android.R.id.content)
+            val explicitBgColor = com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.isExplicitPluginOverride(
+                pluginOverride.backgroundColor
+            )
+            // 若更精确的作用域（如单页覆盖）显式指定了纯底色，且背景图仅来自全局层，则单页纯底色优先不被全局图盖住
+            val preferScopedBgColor = explicitBgColor &&
+                pluginOverride.backgroundColor.winner.scope.specificity > pluginOverride.backgroundAssetPath.winner.scope.specificity
+            if (!preferScopedBgColor &&
+                !pluginOverride.screen.shouldDegradeEffects &&
+                pluginOverride.backgroundAssetPath.value.isNotEmpty()
+            ) {
                 val bg = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadBackgroundDrawable(
                     resources,
                     filesDir,
@@ -1041,16 +1051,20 @@ open class BaseActivity : AppCompatActivity() {
                 )
                 if (bg != null) {
                     window?.setBackgroundDrawable(bg)
+                    // 关键修复：ColorScheme.applyWindowTheme 默认给 android.R.id.content 铺了不透明纯色，
+                    // 必须清空 content 背景才能让窗口背景图透出！
+                    contentRoot?.background = null
                     bgApplied = true
                 }
             }
             if (!bgApplied &&
                 !com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow.isEnabled() &&
-                com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.isExplicitPluginOverride(pluginOverride.backgroundColor)
+                explicitBgColor
             ) {
                 window?.setBackgroundDrawable(
                     android.graphics.drawable.ColorDrawable(pluginOverride.backgroundColor.value)
                 )
+                contentRoot?.background = null
             }
         }
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），

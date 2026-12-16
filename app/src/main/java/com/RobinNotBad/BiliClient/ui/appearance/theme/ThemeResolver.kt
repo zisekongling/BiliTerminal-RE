@@ -109,7 +109,7 @@ class ThemeResolver(
             )
         }
 
-        // L3: CURRENT_THEME（全局 + 匹配当前作用域的局部页面/区域/组件覆盖）
+        // L3: CURRENT_THEME（全局 → 全局主题专属设置 → 更精确的局部页面/区域/组件覆盖）
         layers.add(
             LayerCandidate(
                 layer = ResolutionLayer.CURRENT_THEME,
@@ -122,6 +122,16 @@ class ThemeResolver(
                 tokens = activeTheme.tokensForMode(effectiveLight)
             )
         )
+        if (request.themeSettingsOverrides != DesignTokens()) {
+            layers.add(
+                LayerCandidate(
+                    layer = ResolutionLayer.CURRENT_THEME,
+                    scope = AppearanceScope.Global,
+                    sourceId = "theme_settings:${activeTheme.manifest.id}",
+                    tokens = request.themeSettingsOverrides
+                )
+            )
+        }
         val matchingPageOverrides = activeTheme.pageOverrides
             .filter { it.scope().matches(request.scope) }
             .sortedBy { it.scope().specificity }
@@ -132,16 +142,6 @@ class ThemeResolver(
                     scope = ov.scope(),
                     sourceId = "${activeTheme.manifest.id}#${ov.scope().stableKey}",
                     tokens = ov.tokens
-                )
-            )
-        }
-        if (request.themeSettingsOverrides != DesignTokens()) {
-            layers.add(
-                LayerCandidate(
-                    layer = ResolutionLayer.CURRENT_THEME,
-                    scope = request.scope,
-                    sourceId = "theme_settings:${activeTheme.manifest.id}",
-                    tokens = request.themeSettingsOverrides
                 )
             )
         }
@@ -238,10 +238,12 @@ class ThemeResolver(
         val backgroundAssetPath = resolveString(layers, "") { it.effects.backgroundAssetPath }
 
         val mergedIcons = LinkedHashMap<String, String>()
+        var resolvedCardSvg: CardSvgDecoration? = null
         var resolvedLayout = ResolvedPageLayout()
         if (pageDesc?.isolatedTheme != true) {
             for (ancestor in chain) {
                 mergedIcons.putAll(ancestor.iconOverrides)
+                if (ancestor.cardSvg != null) resolvedCardSvg = ancestor.cardSvg
             }
             var tpl: String? = null
             val hidden = LinkedHashSet<String>()
@@ -250,6 +252,7 @@ class ThemeResolver(
                 if (!ov.layoutTemplate.isNullOrBlank()) tpl = ov.layoutTemplate
                 hidden.addAll(ov.hiddenComponents)
                 if (ov.reorderedComponents.isNotEmpty()) order = ov.reorderedComponents
+                if (ov.cardSvg != null) resolvedCardSvg = ov.cardSvg
             }
             resolvedLayout = DeclarativeLayoutApplier.computeSafeLayoutPlan(
                 pageDesc = pageDesc,
@@ -289,6 +292,7 @@ class ThemeResolver(
             fontAssetPath = fontAssetPath,
             backgroundAssetPath = backgroundAssetPath,
             iconOverrides = mergedIcons,
+            cardSvg = resolvedCardSvg,
             pageLayout = resolvedLayout,
             degradedReasons = degradedReasons
         )

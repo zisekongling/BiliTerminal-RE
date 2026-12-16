@@ -53,6 +53,29 @@ def _generate_canary_grid_png(size=480):
     return _encode_png_rgba(size, size, rows)
 
 
+def _generate_canary_star_svg():
+    """生成高辨识度矢量四角星芒 SVG（使用 $primary/$secondary 动态随主题与单页变色）。"""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">\n'
+        '  <path d="M12 1.5 L14.8 9.2 L22.5 12 L14.8 14.8 L12 22.5 L9.2 14.8 L1.5 12 L9.2 9.2 Z"'
+        ' fill="$primary" stroke="$secondary" stroke-width="1.2"/>\n'
+        '  <circle cx="12" cy="12" r="2.2" fill="$textPrimary"/>\n'
+        '</svg>\n'
+    ).encode("utf-8")
+
+
+def _generate_canary_card_corner_svg():
+    """生成贴合卡片边角的矢量折线+棱星装饰 SVG（供无 SVG 卡片叠加 ViewOverlay）。"""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">\n'
+        '  <path d="M8 4 L32 4 L32 28" fill="none" stroke="$primary" stroke-width="2.2"/>\n'
+        '  <path d="M16 9 L27 9 L27 20" fill="none" stroke="$secondary" stroke-width="1.2" opacity="0.8"/>\n'
+        '  <path d="M22 10 L23.6 13.8 L27.4 15.4 L23.6 17 L22 20.8 L20.4 17 L16.6 15.4 L20.4 13.8 Z"'
+        ' fill="$primary"/>\n'
+        '</svg>\n'
+    ).encode("utf-8")
+
+
 def _generate_canary_star_icon_png(size=64):
     """生成 64×64 透明底明金棱星诊断图标。"""
     clear = bytes((0, 0, 0, 0))
@@ -378,8 +401,18 @@ EXAMPLE_SPECS = [
                 "backgroundAsset": "assets/backgrounds/canary_grid.png",
             },
             "icons": {
-                "canary_badge": "assets/icons/canary_star.png",
-                "btn_more": "assets/icons/canary_star.png",
+                "canary_badge": "assets/icons/canary_star.svg",
+                "btn_more": "assets/icons/canary_star.svg",
+                "button_icon": "assets/icons/canary_star.svg",
+                "icon_like": "assets/icons/canary_star.svg",
+                "icon_fav": "assets/icons/canary_star.svg",
+            },
+            "cardSvg": {
+                "asset": "assets/icons/canary_card_corner.svg",
+                "gravity": "top_end",
+                "sizeDp": 30,
+                "alpha": 0.42,
+                "tint": "primary",
             },
             "pages": {
                 "video.detail": {
@@ -390,6 +423,13 @@ EXAMPLE_SPECS = [
                         "card": "#33122C",
                     },
                     "shapes": {"cardRadiusDp": "16dp", "cardStrokeDp": "2dp"},
+                    "cardSvg": {
+                        "asset": "assets/icons/canary_card_corner.svg",
+                        "gravity": "bottom_end",
+                        "sizeDp": 32,
+                        "alpha": 0.55,
+                        "tint": "#FF2E93",
+                    },
                 },
                 "downloads.list": {
                     "template": "compact",
@@ -400,6 +440,13 @@ EXAMPLE_SPECS = [
                         "card": "#0D2F3F",
                     },
                     "shapes": {"cardRadiusDp": "18dp", "cardStrokeDp": "2dp"},
+                    "cardSvg": {
+                        "asset": "assets/icons/canary_card_corner.svg",
+                        "gravity": "top_end",
+                        "sizeDp": 32,
+                        "alpha": 0.55,
+                        "tint": "#00E5FF",
+                    },
                 },
             },
             "rules": [
@@ -508,6 +555,8 @@ EXTRA_EXAMPLE_ASSETS = {
     "08-canary-full-audit": {
         "assets/backgrounds/canary_grid.png": _generate_canary_grid_png,
         "assets/icons/canary_star.png": _generate_canary_star_icon_png,
+        "assets/icons/canary_star.svg": _generate_canary_star_svg,
+        "assets/icons/canary_card_corner.svg": _generate_canary_card_corner_svg,
     }
 }
 

@@ -151,4 +151,67 @@ class ThemeAssetManagerTest {
         assertEquals(0xFF1B1B1F.toInt(), ComponentRenderer.contrastOnColor(0xFFFDE047.toInt()))
         assertEquals(0xFFFFFFFF.toInt(), ComponentRenderer.contrastOnColor(0xFF1D4ED8.toInt()))
     }
+
+    @Test
+    fun svgSecurityFilterCardSvgCodecAndUnmodifiedSettingsDoNotClobberPageOverrides() {
+        assertTrue(MiniSvgParser.isSafeSvgText("""<svg viewBox="0 0 24 24"><path d="M0 0 L24 24" fill="${'$'}primary"/></svg>"""))
+        assertFalse(MiniSvgParser.isSafeSvgText("""<svg><script>alert(1)</script></svg>"""))
+        assertFalse(MiniSvgParser.isSafeSvgText("""<!DOCTYPE svg [<!ENTITY xxe "bad">]><svg/>"""))
+
+        val baseDir = Files.createTempDirectory("rebili-svg-test").toFile()
+        val themeId = "org.test.svg_and_page"
+        val validSvg = """<svg viewBox="0 0 24 24"><path d="M2 2 L22 22" stroke="${'$'}primary"/></svg>"""
+        val badSvg = """<svg><script>evil()</script></svg>"""
+        val manifest = """
+            {"schemaVersion":1,"id":"$themeId","name":"SVG与单页回归","author":"tester","version":"1.0.0","supportedScopes":["global","page"]}
+        """.trimIndent()
+        val theme = """
+            {
+              "colors": {"primary": "#FFB703", "background": "#081C15"},
+              "cardSvg": {"asset": "assets/icons/corner.svg", "gravity": "top_end", "sizeDp": 30, "alpha": 0.4, "tint": "primary"},
+              "pages": {
+                "downloads.list": {
+                  "template": "compact",
+                  "hiddenComponents": ["topbar_clock"],
+                  "colors": {"primary": "#00E5FF", "background": "#061B24"},
+                  "cardSvg": {"asset": "assets/icons/corner.svg", "gravity": "bottom_end", "sizeDp": 32, "alpha": 0.55, "tint": "#00E5FF"}
+                }
+              },
+              "settings": [
+                {"id": "p", "title": "主色", "type": "color", "default": "#FFB703", "bindTarget": "colors.primary"}
+              ]
+            }
+        """.trimIndent()
+
+        val zip = buildZipWithAssets(
+            manifest,
+            theme,
+            mapOf(
+                "assets/icons/corner.svg" to validSvg.toByteArray(Charsets.UTF_8),
+                "assets/icons/evil.svg" to badSvg.toByteArray(Charsets.UTF_8)
+            )
+        )
+        val report = ThemeAssetManager.extractAssetsFromZip(baseDir, themeId, zip)
+        assertEquals(listOf("assets/icons/corner.svg"), report.extractedPaths)
+        assertEquals(listOf("assets/icons/evil.svg"), report.skippedPaths)
+
+        val store = ThemeStore()
+        assertTrue(store.importPackage(zip).isSuccess)
+        assertTrue(store.startTrial(themeId, nowMs = 1_000L))
+        assertTrue(store.confirmTrial())
+
+        // 回归验证：用户未改过全局专属设置时，downloads.list 单页配色、cardSvg 与声明式布局绝不能被全局默认值反杀！
+        val resolvedDownloads = store.resolveCurrent(scope = AppearanceScope.Page("downloads.list"))
+        assertEquals(0xFF00E5FF.toInt(), resolvedDownloads.primaryColor.value)
+        assertEquals(0xFF061B24.toInt(), resolvedDownloads.backgroundColor.value)
+        assertEquals("compact", resolvedDownloads.pageLayout.layoutTemplate)
+        assertTrue("topbar_clock" in resolvedDownloads.pageLayout.hiddenComponents)
+        assertEquals("bottom_end", resolvedDownloads.cardSvg?.gravity)
+        assertEquals("#00E5FF", resolvedDownloads.cardSvg?.tintMode)
+
+        // 全局页面保持全局琥珀金与右上角 cardSvg
+        val resolvedGlobal = store.resolveCurrent(scope = AppearanceScope.Global)
+        assertEquals(0xFFFFB703.toInt(), resolvedGlobal.primaryColor.value)
+        assertEquals("top_end", resolvedGlobal.cardSvg?.gravity)
+    }
 }

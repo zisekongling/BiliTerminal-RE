@@ -82,6 +82,8 @@ import java.util.concurrent.Executor
 
 open class LocalListActivity : InstanceActivity() {
 
+    override val appearancePageId: String = "downloads.list"
+
     companion object {
         /**
          * 当前存活的缓存顶层页。

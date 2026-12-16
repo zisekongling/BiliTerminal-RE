@@ -84,6 +84,9 @@ class ThemeSettingsStore(
         for (def in defs) {
             val target = def.bindTarget?.trim().orEmpty()
             if (target.isEmpty() || target.startsWith("global.") || target.startsWith("prefs.")) continue
+            // 关键修复：仅当用户显式写入过该设置项时才产出覆写，
+            // 未修改的默认项不强制覆盖主题内更精确的 pages[pageId] 单页规则！
+            if (!backing.containsKey(storageKey(themeId, def.id))) continue
             val value = readValidated(themeId, def).first
             when (target) {
                 "colors.primary" -> parseHexColorOrNull(value)?.let {

@@ -34,6 +34,7 @@ object ThemeAssetManager {
 
     private val lock = Any()
     private val fontCache = HashMap<String, Typeface?>()
+    private val svgCache = HashMap<String, MiniSvgParser.SvgModel?>()
     private val bitmapCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
             size > MAX_BITMAP_CACHE
@@ -142,23 +143,74 @@ object ThemeAssetManager {
         return tf
     }
 
-    /** 加载主题包内背景图（最长边采样至 `maxEdgePx`，有界缓存，不阻塞重复解码）。 */
+    /** 加载主题包内背景图（最长边采样至 `maxEdgePx`，铺满窗口，有界缓存，不阻塞重复解码）。 */
     fun loadBackgroundDrawable(
         resources: Resources,
         filesDir: File,
         themeId: String,
         relativePath: String,
         maxEdgePx: Int = 1024
-    ): Drawable? = loadSampledDrawable(resources, filesDir, themeId, relativePath, maxEdgePx)
+    ): Drawable? = loadSampledDrawable(resources, filesDir, themeId, relativePath, maxEdgePx)?.also { d ->
+        if (d is BitmapDrawable) d.gravity = android.view.Gravity.FILL
+    }
 
-    /** 加载主题包内图标（采样至 `maxEdgePx`）。 */
+    /** 加载主题包内图标（自动识别 `.svg` 矢量与 `.png`/`.webp` 位图，带进程级缓存）。 */
     fun loadIconDrawable(
         resources: Resources,
         filesDir: File,
         themeId: String,
         relativePath: String,
+        primaryColor: Int = 0xFFFF6699.toInt(),
+        secondaryColor: Int = 0xFF66CCFF.toInt(),
+        textPrimaryColor: Int = 0xFFFFFFFF.toInt(),
+        overrideTint: Int? = null,
+        alpha: Float = 1f,
         maxEdgePx: Int = 128
-    ): Drawable? = loadSampledDrawable(resources, filesDir, themeId, relativePath, maxEdgePx)
+    ): Drawable? {
+        val clean = relativePath.trim()
+        if (clean.isEmpty()) return null
+        if (clean.lowercase(Locale.US).endsWith(".svg")) {
+            val model = loadSvgModel(filesDir, themeId, clean) ?: return null
+            val intrinsicPx = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(24)
+            return MiniSvgDrawable(
+                model = model,
+                primaryColor = primaryColor,
+                secondaryColor = secondaryColor,
+                textPrimaryColor = textPrimaryColor,
+                overrideTint = overrideTint,
+                baseAlpha = alpha,
+                intrinsicPx = intrinsicPx
+            )
+        }
+        val d = loadSampledDrawable(resources, filesDir, themeId, clean, maxEdgePx) ?: return null
+        if (alpha < 1f) d.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+        return d
+    }
+
+    /** 加载并缓存解析后的 `.svg` 不可变矢量模型。 */
+    fun loadSvgModel(filesDir: File, themeId: String, relativePath: String): MiniSvgParser.SvgModel? {
+        val clean = relativePath.trim()
+        if (clean.isEmpty()) return null
+        val cacheKey = "$themeId|$clean"
+        synchronized(lock) {
+            if (svgCache.containsKey(cacheKey)) return svgCache[cacheKey]
+        }
+        val baseDir = File(filesDir, "rebili_themes")
+        val file = resolveAssetFile(baseDir, themeId, clean)
+        val model = if (file != null) {
+            try {
+                MiniSvgParser.parse(file.readText(Charsets.UTF_8))
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        synchronized(lock) {
+            svgCache[cacheKey] = model
+        }
+        return model
+    }
 
     private fun loadSampledDrawable(
         resources: Resources,
@@ -210,6 +262,7 @@ object ThemeAssetManager {
         val prefix = "$themeId|"
         synchronized(lock) {
             fontCache.keys.filter { it.startsWith(prefix) }.forEach { fontCache.remove(it) }
+            svgCache.keys.filter { it.startsWith(prefix) }.forEach { svgCache.remove(it) }
             bitmapCache.keys.filter { it.startsWith(prefix) }.forEach { bitmapCache.remove(it) }
         }
     }
@@ -217,6 +270,7 @@ object ThemeAssetManager {
     fun clearAllCaches() {
         synchronized(lock) {
             fontCache.clear()
+            svgCache.clear()
             bitmapCache.clear()
         }
     }
@@ -239,9 +293,14 @@ object ThemeAssetManager {
                 hasValidImageMagic(bytes)
             }
             AssetCategory.ICON -> {
-                if (bytes.size > MAX_ICON_BYTES) return false
-                if (!lower.endsWith(".png") && !lower.endsWith(".webp")) return false
-                hasValidImageMagic(bytes)
+                if (lower.endsWith(".svg")) {
+                    if (bytes.size > MiniSvgParser.MAX_SVG_BYTES) return false
+                    MiniSvgParser.isSafeSvgText(bytes.toString(Charsets.UTF_8))
+                } else {
+                    if (bytes.size > MAX_ICON_BYTES) return false
+                    if (!lower.endsWith(".png") && !lower.endsWith(".webp")) return false
+                    hasValidImageMagic(bytes)
+                }
             }
         }
     }

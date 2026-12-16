@@ -119,7 +119,8 @@ object ThemePackageCodec {
                         reorderedComponents = readStringList(pObj.optJSONArray("reorderedComponents")),
                         hiddenComponents = readStringList(pObj.optJSONArray("hiddenComponents")).toSet(),
                         requestedActions = readStringList(pObj.optJSONArray("addActions")),
-                        tokens = decodeDesignTokens(pObj)
+                        tokens = decodeDesignTokens(pObj),
+                        cardSvg = decodeCardSvg(pObj.optJSONObject("cardSvg"))
                     )
                 )
             }
@@ -189,8 +190,28 @@ object ThemePackageCodec {
             pageOverrides = pageOverrides,
             screenRules = rules,
             settings = settings,
-            iconOverrides = iconOverrides
+            iconOverrides = iconOverrides,
+            cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
+    }
+
+    private fun decodeCardSvg(obj: JSONObject?): CardSvgDecoration? {
+        if (obj == null) return null
+        val asset = obj.optString("asset", "").trim()
+        if (!asset.startsWith("assets/icons/") || asset.contains("..")) return null
+        val gravity = obj.optString("gravity", "top_end").trim().ifEmpty { "top_end" }
+        val sizeDp = obj.optDouble("sizeDp", 28.0).toFloat().coerceIn(8f, 160f)
+        val alpha = obj.optDouble("alpha", 0.30).toFloat().coerceIn(0.05f, 1f)
+        val tint = obj.optString("tint", "primary").trim().ifEmpty { "primary" }
+        return CardSvgDecoration(assetPath = asset, gravity = gravity, sizeDp = sizeDp, alpha = alpha, tintMode = tint)
+    }
+
+    private fun encodeCardSvg(dec: CardSvgDecoration): JSONObject = JSONObject().apply {
+        put("asset", dec.assetPath)
+        put("gravity", dec.gravity)
+        put("sizeDp", dec.sizeDp.toDouble())
+        put("alpha", dec.alpha.toDouble())
+        put("tint", dec.tintMode)
     }
 
     private fun decodeDesignTokens(obj: JSONObject): DesignTokens {
@@ -272,6 +293,7 @@ object ThemePackageCodec {
                 if (ov.reorderedComponents.isNotEmpty()) pObj.put("reorderedComponents", JSONArray(ov.reorderedComponents))
                 if (ov.hiddenComponents.isNotEmpty()) pObj.put("hiddenComponents", JSONArray(ov.hiddenComponents.toList()))
                 putTokensInto(pObj, ov.tokens)
+                ov.cardSvg?.let { pObj.put("cardSvg", encodeCardSvg(it)) }
                 pagesObj.put(ov.pageId, pObj)
             }
             put("pages", pagesObj)
@@ -316,6 +338,7 @@ object ThemePackageCodec {
             for ((k, v) in def.iconOverrides) iconsObj.put(k, v)
             put("icons", iconsObj)
         }
+        def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

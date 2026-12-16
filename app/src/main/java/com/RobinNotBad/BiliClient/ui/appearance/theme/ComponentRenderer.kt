@@ -143,6 +143,62 @@ object ComponentRenderer {
                 }
             }
         }
+        applyCardSvgDecoration(card, appearance)
+    }
+
+    /** 给卡片叠加主题包声明的 SVG 装饰图层（基于 ViewOverlay，不增删子 View、不破坏布局约束、复用幂等）。 */
+    fun applyCardSvgDecoration(card: View, appearance: ResolvedAppearance) {
+        val prevDrawable = card.getTag(R.id.tag_theme_card_svg) as? CardSvgOverlayDrawable
+        val prevListener = card.getTag(R.id.tag_theme_card_svg_listener) as? View.OnLayoutChangeListener
+        val dec = appearance.cardSvg
+        if (dec == null) {
+            if (prevDrawable != null) {
+                card.overlay.remove(prevDrawable)
+                card.setTag(R.id.tag_theme_card_svg, null)
+            }
+            if (prevListener != null) {
+                card.removeOnLayoutChangeListener(prevListener)
+                card.setTag(R.id.tag_theme_card_svg_listener, null)
+            }
+            return
+        }
+        val filesDir = try { card.context?.filesDir } catch (_: Throwable) { null } ?: return
+        val overrideTint = when (dec.tintMode) {
+            "primary" -> appearance.primaryColor.value
+            "secondary" -> appearance.secondaryColor.value
+            "textPrimary" -> appearance.textPrimaryColor.value
+            "original" -> null
+            else -> MiniSvgParser.parseHexColorOrNull(dec.tintMode)
+        }
+        val inner = ThemeAssetManager.loadIconDrawable(
+            resources = card.resources,
+            filesDir = filesDir,
+            themeId = appearance.themeId,
+            relativePath = dec.assetPath,
+            primaryColor = appearance.primaryColor.value,
+            secondaryColor = appearance.secondaryColor.value,
+            textPrimaryColor = appearance.textPrimaryColor.value,
+            overrideTint = overrideTint,
+            alpha = dec.alpha
+        ) ?: return
+
+        if (prevDrawable != null) card.overlay.remove(prevDrawable)
+        if (prevListener != null) card.removeOnLayoutChangeListener(prevListener)
+
+        val density = appearance.screen.effectiveDensity
+        val sizePx = (dec.sizeDp * density).roundToInt().coerceAtLeast(8)
+        val marginPx = (4f * density).roundToInt()
+        val overlayDrawable = CardSvgOverlayDrawable(inner, dec.gravity, sizePx, marginPx)
+        if (card.width > 0 && card.height > 0) {
+            overlayDrawable.updateHostBounds(card.width, card.height)
+        }
+        val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            overlayDrawable.updateHostBounds(v.width, v.height)
+        }
+        card.overlay.add(overlayDrawable)
+        card.addOnLayoutChangeListener(listener)
+        card.setTag(R.id.tag_theme_card_svg, overlayDrawable)
+        card.setTag(R.id.tag_theme_card_svg_listener, listener)
     }
 
     /** 按解析结果渲染按钮（圆角、实心主按钮主色填充与自动高对比文字色）。 */
@@ -235,21 +291,49 @@ object ComponentRenderer {
         }
     }
 
-    /** 按主题包 `icons` 映射直装包内自定义图标（通过 tag `theme_icon:<key>` 或资源名匹配）。 */
+    /** 按主题包 `icons` 映射直装包内自定义 SVG/PNG 图标（支持 tag `theme_icon:<key>`、控件 ID 资源名与通配 `*`）。 */
     fun applyIconOverride(imageView: ImageView, appearance: ResolvedAppearance, filesDir: File) {
         if (appearance.iconOverrides.isEmpty()) return
-        val key = when {
-            imageView.tag is String && (imageView.tag as String).startsWith("theme_icon:") ->
-                (imageView.tag as String).removePrefix("theme_icon:")
-            imageView.id != View.NO_ID -> try {
-                imageView.resources.getResourceEntryName(imageView.id)
-            } catch (_: Throwable) {
-                null
-            }
-            else -> null
-        } ?: return
-        val relPath = appearance.iconOverrides[key] ?: return
-        ThemeAssetManager.loadIconDrawable(imageView.resources, filesDir, appearance.themeId, relPath)
-            ?.let { imageView.setImageDrawable(it) }
+        val key = resolveIconLookupKey(imageView) ?: return
+        val relPath = appearance.iconOverrides[key] ?: appearance.iconOverrides["*"] ?: return
+        ThemeAssetManager.loadIconDrawable(
+            resources = imageView.resources,
+            filesDir = filesDir,
+            themeId = appearance.themeId,
+            relativePath = relPath,
+            primaryColor = appearance.primaryColor.value,
+            secondaryColor = appearance.secondaryColor.value,
+            textPrimaryColor = appearance.textPrimaryColor.value
+        )?.let { imageView.setImageDrawable(it) }
+    }
+
+    /** 按主题包 `icons` 映射覆盖带图标的 MaterialButton（如主菜单项、设置分组图标）。 */
+    fun applyButtonIconOverride(button: MaterialButton, appearance: ResolvedAppearance, filesDir: File) {
+        if (appearance.iconOverrides.isEmpty() || button.icon == null) return
+        val key = resolveIconLookupKey(button)
+        val relPath = (key?.let { appearance.iconOverrides[it] })
+            ?: appearance.iconOverrides["button_icon"]
+            ?: appearance.iconOverrides["*"]
+            ?: return
+        ThemeAssetManager.loadIconDrawable(
+            resources = button.resources,
+            filesDir = filesDir,
+            themeId = appearance.themeId,
+            relativePath = relPath,
+            primaryColor = appearance.primaryColor.value,
+            secondaryColor = appearance.secondaryColor.value,
+            textPrimaryColor = appearance.textPrimaryColor.value
+        )?.let { button.icon = it }
+    }
+
+    private fun resolveIconLookupKey(view: View): String? = when {
+        view.tag is String && (view.tag as String).startsWith("theme_icon:") ->
+            (view.tag as String).removePrefix("theme_icon:")
+        view.id != View.NO_ID -> try {
+            view.resources.getResourceEntryName(view.id)
+        } catch (_: Throwable) {
+            null
+        }
+        else -> null
     }
 }
