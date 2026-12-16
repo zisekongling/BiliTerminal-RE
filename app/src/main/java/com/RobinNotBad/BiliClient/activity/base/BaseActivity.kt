@@ -1025,6 +1025,21 @@ open class BaseActivity : AppCompatActivity() {
             null
         }
         AppearanceApplier.applyToContentView(this, pluginOverride)
+        // P6：当启用外部主题包且带有合法包内背景图、用户未显式设置全局背景图、且非低功耗降级时直装背景图
+        if (pluginOverride != null &&
+            !pluginOverride.screen.shouldDegradeEffects &&
+            !com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage.isEnabled() &&
+            pluginOverride.backgroundAssetPath.value.isNotEmpty()
+        ) {
+            com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadBackgroundDrawable(
+                resources,
+                filesDir,
+                pluginOverride.themeId,
+                pluginOverride.backgroundAssetPath.value
+            )?.let { bg ->
+                window?.setBackgroundDrawable(bg)
+            }
+        }
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
         applyUserPadding()

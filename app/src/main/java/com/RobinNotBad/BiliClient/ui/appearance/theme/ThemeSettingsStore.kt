@@ -131,6 +131,9 @@ class ThemeSettingsStore(
                 "typography.lineSpacingMultiplier" -> value.toFloatOrNull()?.let { n ->
                     typography = typography.copy(lineSpacingMultiplier = TokenValue.Explicit(n)); changed = true
                 }
+                "typography.fontAsset" -> {
+                    typography = typography.copy(fontAssetPath = TokenValue.Explicit(value)); changed = true
+                }
                 "effects.glassEnabled" -> {
                     effects = effects.copy(glassEnabled = if (value == "true") TokenValue.Explicit(true) else TokenValue.ExplicitOff)
                     changed = true
@@ -138,6 +141,9 @@ class ThemeSettingsStore(
                 "effects.ambientGlowEnabled" -> {
                     effects = effects.copy(ambientGlowEnabled = if (value == "true") TokenValue.Explicit(true) else TokenValue.ExplicitOff)
                     changed = true
+                }
+                "effects.backgroundAsset" -> {
+                    effects = effects.copy(backgroundAssetPath = TokenValue.Explicit(value)); changed = true
                 }
                 "components.menuStyle" -> {
                     components = components.copy(menuStyle = TokenValue.Explicit(value)); changed = true

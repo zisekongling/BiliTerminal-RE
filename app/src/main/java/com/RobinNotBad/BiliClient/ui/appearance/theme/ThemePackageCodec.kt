@@ -206,7 +206,8 @@ object ThemePackageCodec {
                 cardTitleSp = parseFloatToken(t, "cardTitleSp", "sp"),
                 bodySp = parseFloatToken(t, "bodySp", "sp"),
                 captionSp = parseFloatToken(t, "captionSp", "sp"),
-                lineSpacingMultiplier = parseFloatToken(t, "lineSpacingMultiplier", "")
+                lineSpacingMultiplier = parseFloatToken(t, "lineSpacingMultiplier", ""),
+                fontAssetPath = parseStringToken(t, "fontAsset")
             ),
             shapes = if (s == null) ShapeTokens() else ShapeTokens(
                 cardRadiusDp = parseFloatToken(s, "cardRadiusDp", "dp"),
@@ -218,7 +219,8 @@ object ThemePackageCodec {
                 glassEnabled = parseBoolToken(e, "glassEnabled"),
                 glassPreset = parseStringToken(e, "glassPreset"),
                 ambientGlowEnabled = parseBoolToken(e, "ambientGlowEnabled"),
-                backgroundScrimPercent = parseIntToken(e, "backgroundScrimPercent")
+                backgroundScrimPercent = parseIntToken(e, "backgroundScrimPercent"),
+                backgroundAssetPath = parseStringToken(e, "backgroundAsset")
             ),
             components = if (comp == null) ComponentStyleTokens() else ComponentStyleTokens(
                 switchWidgetKind = parseSwitchToken(comp, "switchWidgetKind"),
@@ -320,6 +322,7 @@ object ThemePackageCodec {
         putFloatToken(t, "bodySp", tokens.typography.bodySp, "sp")
         putFloatToken(t, "captionSp", tokens.typography.captionSp, "sp")
         putFloatToken(t, "lineSpacingMultiplier", tokens.typography.lineSpacingMultiplier, "")
+        putStringToken(t, "fontAsset", tokens.typography.fontAssetPath)
         if (t.length() > 0) target.put("typography", t)
 
         val s = JSONObject()
@@ -333,6 +336,7 @@ object ThemePackageCodec {
         putBoolToken(e, "glassEnabled", tokens.effects.glassEnabled)
         putStringToken(e, "glassPreset", tokens.effects.glassPreset)
         putBoolToken(e, "ambientGlowEnabled", tokens.effects.ambientGlowEnabled)
+        putStringToken(e, "backgroundAsset", tokens.effects.backgroundAssetPath)
         putIntToken(e, "backgroundScrimPercent", tokens.effects.backgroundScrimPercent)
         if (e.length() > 0) target.put("effects", e)
 

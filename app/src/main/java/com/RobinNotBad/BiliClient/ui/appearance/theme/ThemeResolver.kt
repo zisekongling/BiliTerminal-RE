@@ -234,6 +234,8 @@ class ThemeResolver(
         val switchKind = resolveSwitch(layers, SwitchWidgetKind.M3_MATERIAL_SWITCH) { it.components.switchWidgetKind }
         val menuStyle = resolveString(layers, MenuStyle.ICON) { it.components.menuStyle }
         val videoCardStyle = resolveString(layers, CardStyle.DEFAULT) { it.components.videoCardStyle }
+        val fontAssetPath = resolveString(layers, "") { it.typography.fontAssetPath }
+        val backgroundAssetPath = resolveString(layers, "") { it.effects.backgroundAssetPath }
 
         return ResolvedAppearance(
             themeId = activeTheme.manifest.id,
@@ -262,6 +264,8 @@ class ThemeResolver(
             switchWidgetKind = switchKind,
             menuStyle = menuStyle,
             videoCardStyle = videoCardStyle,
+            fontAssetPath = fontAssetPath,
+            backgroundAssetPath = backgroundAssetPath,
             degradedReasons = degradedReasons
         )
     }

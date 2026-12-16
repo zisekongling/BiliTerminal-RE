@@ -69,7 +69,8 @@ data class TypographyTokens(
     val cardTitleSp: TokenValue<Float> = TokenValue.Unspecified,
     val bodySp: TokenValue<Float> = TokenValue.Unspecified,
     val captionSp: TokenValue<Float> = TokenValue.Unspecified,
-    val lineSpacingMultiplier: TokenValue<Float> = TokenValue.Unspecified
+    val lineSpacingMultiplier: TokenValue<Float> = TokenValue.Unspecified,
+    val fontAssetPath: TokenValue<String> = TokenValue.Unspecified
 )
 
 /** 形状与描边令牌。 */
@@ -95,7 +96,8 @@ data class EffectTokens(
     val ambientGlowEnabled: TokenValue<Boolean> = TokenValue.Unspecified,
     val ambientGlowSource: TokenValue<String> = TokenValue.Unspecified,
     val backgroundScrimPercent: TokenValue<Int> = TokenValue.Unspecified,
-    val cardElevationDp: TokenValue<Float> = TokenValue.Unspecified
+    val cardElevationDp: TokenValue<Float> = TokenValue.Unspecified,
+    val backgroundAssetPath: TokenValue<String> = TokenValue.Unspecified
 )
 
 /** 动效开关令牌。 */
@@ -221,5 +223,15 @@ data class ResolvedAppearance(
     val switchWidgetKind: TracedValue<SwitchWidgetKind>,
     val menuStyle: TracedValue<String>,
     val videoCardStyle: TracedValue<String>,
+    val fontAssetPath: TracedValue<String> = TracedValue(
+        "",
+        OriginTraceEntry(ResolutionLayer.HOST_DEFAULT, AppearanceScope.Global, "host.default", TokenValue.Unspecified, true, "默认无包内字体"),
+        emptyList()
+    ),
+    val backgroundAssetPath: TracedValue<String> = TracedValue(
+        "",
+        OriginTraceEntry(ResolutionLayer.HOST_DEFAULT, AppearanceScope.Global, "host.default", TokenValue.Unspecified, true, "默认无包内背景图"),
+        emptyList()
+    ),
     val degradedReasons: List<String> = emptyList()
 )

@@ -59,7 +59,17 @@ object AppearanceApplier {
     ) {
         val trace = AppearancePerfStats.enabled
         val t0 = if (trace) System.nanoTime() else 0L
-        val typeface = FontStyle.typeface(activity)
+        val userTypeface = FontStyle.typeface(activity)
+        val themeFontPath = resolvedOverride?.fontAssetPath?.value.orEmpty()
+        val typeface = userTypeface ?: if (themeFontPath.isNotEmpty() && resolvedOverride != null) {
+            com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadFont(
+                activity.filesDir,
+                resolvedOverride.themeId,
+                themeFontPath
+            )
+        } else {
+            null
+        }
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
         // 描边同理：默认「跟随主题」等于 XML 现值，只有选「细」/「明显」才在运行时覆盖卡片描边

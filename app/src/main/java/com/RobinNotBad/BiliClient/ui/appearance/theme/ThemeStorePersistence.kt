@@ -159,13 +159,16 @@ class ThemeStorePersistence(private val baseDir: File) {
             target.writeBytes(zipBytes)
             tmp.delete()
         }
+        // 安装期一次性安全解包字体/背景图/图标至沙箱目录，运行时不再读 ZIP
+        ThemeAssetManager.extractAssetsFromZip(baseDir, themeId, zipBytes)
         return target
     }
 
-    /** 删除已卸载主题的本地包文件。 */
+    /** 删除已卸载主题的本地包文件与解包资产目录。 */
     fun deletePackageFile(themeId: String) {
         val safeName = themeId.replace(Regex("[^a-zA-Z0-9._-]"), "_") + ".rebtheme"
         File(packagesDir, safeName).delete()
+        ThemeAssetManager.deleteThemeAssets(baseDir, themeId)
     }
 
     /** 原子落盘当前配置与主题专属设置。 */

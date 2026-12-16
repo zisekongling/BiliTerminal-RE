@@ -379,7 +379,17 @@ class ThemeSettingsActivity : BaseActivity() {
             getString(R.string.text_theme_setting_type_asset)
 
         card.setOnClickListener {
-            val options = (listOf("") + setting.options).distinct()
+            val category = if (setting.type == ThemeSettingType.FONT) {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.AssetCategory.FONT
+            } else {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.AssetCategory.BACKGROUND
+            }
+            val bundled = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.listAssets(
+                java.io.File(filesDir, "rebili_themes"),
+                def.manifest.id,
+                category
+            )
+            val options = (listOf("") + setting.options + bundled).distinct()
             val labels = options.map { it.ifEmpty { getString(R.string.text_theme_asset_default) } }
             val now = store.settingsStore.readValidated(def.manifest.id, setting).first
             val checked = options.indexOf(now).coerceAtLeast(0)
