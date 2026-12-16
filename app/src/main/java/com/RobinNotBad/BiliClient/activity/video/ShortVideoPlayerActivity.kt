@@ -1666,12 +1666,12 @@ class ShortVideoPagerAdapter(
          *
          * 旋转后按旋转后的视觉比例重新适配屏幕（90° 时布局宽高轴互换），再夹一次位移。
          * 切到别的一条时由 [resetScale] 复原；同一条内重新绑定（如切清晰度）保持当前角度。
+         * 旋转 / 还原都不弹提示（用户 26.12.16 拍板删掉「画面已旋转 90°」）。
          */
         internal fun rotateVideo() {
             currentRotation = ShortVideoLayoutMath.toggledRotation(currentRotation)
             adjustVideoSize()
             applyScale()
-            MsgUtil.showMsg(UiText.of(if (currentRotation == 0) "画面已还原" else "画面已旋转 90°"))
         }
 
         /**
