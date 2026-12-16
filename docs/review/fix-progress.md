@@ -4590,7 +4590,7 @@
 - 26.12.15 [主题审计 P0](../superpowers/specs/2026-12-15-appearance-audit.md) L1 已验证：公开版 f4f6f36c 在 API 34 圆屏 466×466、API 37 方屏 378×496 模拟器（均 320dpi）各完成 7 组配置、2 个页面采样。能量标题声明 26px、下载列表和视觉设置实测均 28px，玻璃改变首张设置卡底色，粗描边 4px、紧凑行距约 0.92，恢复后读数与默认一致（本机 outputs/theme-audit 两批 manifest.json，56 份文件校验通过）。首轮方屏 384×384 缺末张截图，未纳入。
 - 26.12.15 主题 P0 补测，公开版 26.12.14，API 34 圆屏 466×466 与 API 37 方屏 378×496，均 320dpi。L1 已验证：两端 AppearanceFlowTest 的描边和行距点击、版本递增、回显、滚回复用、返回栈及恢复默认均通过，首行复用日志为 true。圆屏首次恢复标准行距等待超时，重跑通过，稳定性待观察。另设 240dpi 与 5%/7%/9% 边距，已断言密度，位置只记录。证据见本机 outputs/theme-audit 下 emulator-5582-flow.txt、emulator-5586-flow.txt 和 emulator-5586-retry.txt。
 - 26.12.15 主题 P0 旧版缺陷候选：WatchBarsTest 两端各 3 项均失败。2 倍字号下载页 manageToggle 文案省略，缓存底栏展开后多选不可达，收藏夹展开后可用区域放不下完整视频卡（方屏 2 倍时余 159px、卡高 241px），圆屏适配开启且 2 倍时还有操作遮挡。原始断言见本机 outputs/theme-audit/bars-round.txt、bars-square.txt。未改生产代码，尚未归因于主题。
-- 26.12.15 主题 P0 未完成：无实体手表性能样本，T04 分段耗时与监听器计数、进程重启、低版本设备及其他业务组件未完整覆盖。按[交接单](appearance-p0-handoff.md)补真机与人工判定，未进入 P1。
+- 26.12.15 主题 P0 未完成：无实体手表性能样本，T04 分段耗时与监听器计数、进程重启、低版本设备及其他业务组件未完整覆盖。按[交接单](appearance-p0-handoff.md)补真机与人工判定，全阶段重构进度跟踪见[外观重构进度](appearance-refactor-progress.md)。
 
 > **本轮测试包（26.11.08，release 普通版 + debug 共存版）要测哪些**：整包口径、分组总表与时间预算见 [`test-plan-261108.md`](test-plan-261108.md)；下面每一条是该计划里的详细验收项来源。
 > **26.11.09 三条 L2 项（方向崩溃 / 下载重试 / 表冠速率）的验收步骤与判据见 [`manual-test-guide-261109.md`](manual-test-guide-261109.md)（H01~H04）。**
