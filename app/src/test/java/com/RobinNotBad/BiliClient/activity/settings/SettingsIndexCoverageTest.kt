@@ -93,4 +93,28 @@ class SettingsIndexCoverageTest {
         // 「界面与外观」这个一级条目本身要留着：SettingMainActivity 的入口卡仍然用 "ui"。
         assertTrue("「界面与外观」一级条目必须保留", compact.contains("openGroup(a,\"ui\",groupUi)"))
     }
+
+    @Test
+    fun `翻译分组的叶子设置项会带上高亮名进入搜索`() {
+        assertTrue(
+            "翻译叶子项的名字来自门面 translateSettingsSearchLabels",
+            compact.contains("OptionalFeatures.translateSettingsSearchLabels(")
+        )
+        assertTrue(
+            "翻译叶子项命中后要带 label 高亮定位",
+            compact.contains("openGroup(a,GROUP_TRANSLATE,translateTitle,label)")
+        )
+    }
+
+    @Test
+    fun `播放器设置收录表冠与弹幕可选附加项的搜索名`() {
+        assertTrue(
+            "表冠设置各行的名字来自 inputSettingsSearchLabels",
+            compact.contains("OptionalFeatures.inputSettingsSearchLabels(")
+        )
+        assertTrue(
+            "弹幕附加行要按 SettingSection.name 收录",
+            compact.contains("OptionalFeatures.danmakuExtraSettingsRows(") && compact.contains(".map{it.name}")
+        )
+    }
 }

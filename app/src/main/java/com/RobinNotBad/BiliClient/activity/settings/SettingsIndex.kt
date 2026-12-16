@@ -543,12 +543,19 @@ object SettingsIndex {
             text(R.string.settingtext_settingrepliesactivity_003)
         ) + OptionalFeatures.translateReplySettingLabels(BiliTerminal.context!!))
         if (OptionalFeatures.translateAvailable()) {
-            val translateTitle = OptionalFeatures.translateGroupTitle(BiliTerminal.context!!) ?: ""
+            val context = BiliTerminal.context!!
+            val translateTitle = OptionalFeatures.translateGroupTitle(context) ?: ""
             list += Entry(
-                OptionalFeatures.translateEntryLabel(BiliTerminal.context!!) ?: "",
-                OptionalFeatures.translateEntryDesc(BiliTerminal.context!!) ?: "",
+                OptionalFeatures.translateEntryLabel(context) ?: "",
+                OptionalFeatures.translateEntryDesc(context) ?: "",
                 ""
             ) { a -> openGroup(a, GROUP_TRANSLATE, translateTitle) }
+            // 分组页里的每个叶子设置项也要单独可搜，并带上 highlight 才能滚到那一行。
+            for (label in OptionalFeatures.translateSettingsSearchLabels(context)) {
+                list += Entry(label, "") { a ->
+                    openGroup(a, GROUP_TRANSLATE, translateTitle, label)
+                }
+            }
         }
         addLeafItems(list, text(R.string.settingtext_settinggroupactivity_046), SettingPrefActivity::class.java, listOf(
             text(R.string.settingtext_settingprefactivity_002),
@@ -616,6 +623,8 @@ object SettingsIndex {
             text(R.string.desc_download_fail_notify)
         ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_download_fail_notify_name)) }
 
+        // 弹幕组末尾由私有门面追加的附加行（无私有构建为空），名字同样要进索引；
+        // 直接取设置页插行用的 SettingSection.name，搜索才能高亮定位到同一行。
         addLeafItems(list, text(R.string.pagename_settingterminalplayeractivity_001), SettingTerminalPlayerActivity::class.java, listOf(
             // 组标题（页内按八组带标题展开，点组名直接滚到那一组开头）
             text(R.string.setting_player_group_gesture),
@@ -720,7 +729,8 @@ object SettingsIndex {
             text(R.string.setting_audio_prefetch_clear),
             text(R.string.setting_audio_resume_enable),
             text(R.string.setting_audio_crown_volume)
-        ) + OptionalFeatures.audioLyricSettingSearchLabels(BiliTerminal.context!!))
+        ) + OptionalFeatures.audioLyricSettingSearchLabels(BiliTerminal.context!!)
+            + OptionalFeatures.danmakuExtraSettingsRows(BiliTerminal.context!!).map { it.name })
         // 「跳过设置」二级页：公开侧只有片头片尾；可选功能会在页尾自己追加分组，
         // 搜索项也由它自己给（公开构建两个列表都是空的，于是这里不多出任何一行）。
         addLeafItems(

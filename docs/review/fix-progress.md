@@ -34,6 +34,8 @@
   - `TextClock`：按实测给右内边距补 1px 兜住超出取整行宽的粗体墨迹；分钟未变化时不重复 `setText`，防止布局回调反复触发 tick。
   - 验证：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` 通过，单测 456 个测试类、4841 个用例 0 失败 0 错误 0 跳过；标准版 Debug AndroidTest 包在 466×466 圆屏 320dpi（233dp）模拟器跑完标准 UI 套件 21 个用例全部通过（实验版专用 `ShortVideoBarsTest#shortVideoExperimentalBars` 不在标准包覆盖内）；`TextClock` 另在 04:44、04:45、08:08、11:11、12:38 五个分钟读数下复测通过。未验证：真机不同圆屏 / 方屏和系统大字号下的观感与触控。
 
+- **26.12.15 设置搜索项丢失 + 表冠灵敏度填 0 失效（用户报，L0 已验，待人工看图）**：26.12.14 从私有仓迁出后，公开 `SettingsIndex` 丢了迁移分支原本的接线——表冠各组只索引出组标题，翻译分组只剩入口、弹幕与听歌的可选附加行也不进搜索；同时表冠灵敏度保存 0（约定为关闭响应）后被回落成默认 1.0，表冠又重新接管。现已把翻译叶子项按 `translateSettingsSearchLabels` 逐条建成带同名高亮的搜索项，把 `danmakuExtraSettingsRows` 的 `SettingSection.name` 并入播放器搜索项；表冠各行按既有 `inputSettingsSearchLabels` 返回名收录，灵敏度 0 保留为关闭、只对 NaN/无穷回落默认。公开 L0：两 flavor Debug APK 生成成功，两 flavor 单测各 5051 例全过（新增公开 `SettingsIndexCoverageTest` 2 例）；私有侧明细见私有仓 README。**未验证（L2，交人工）**：真机上搜表冠 / 翻译 / 弹幕条目后点入能否滚动并高亮对应行，以及灵敏度填 0 后对应页面表冠是否确实不响应。
+
 - **26.12.15 圆屏底栏只剩「…」/ 虚高（用户报，L0 已验，待人工看图）**：收藏夹内容页底栏的两个入口先被挤没、只剩「多选」省略成的「…」；修完横向后用户再反馈文字上下仍空出一大截（红框标出「底栏太高」）。
   - **根因**：`RoundBottomBar` 把已扣除界面边距的 `window_height`/`window_width` 当表盘，再用 `getLocationInWindow` 的 y 算距底距离。实际得到的是 `栏高/2 + 系统底 inset − 用户上边距`：圆屏「界面边距 → 上」一调大，底栏就被当成贴着表底，弦宽骤降，左右内缩吃掉整条栏（378 宽时弦宽从约 253px 可掉到个位数）。另有一套独立偏差：非正方圆屏（OPPO Watch 4 Pro 378×496）被按直径 378 的圆算，两端各越出圆弧约 14px。
   - **改法**：`RoundGeometry` 新增 `ellipseChordWidthPx(width, height, distance)`，按半轴 a=宽/2、b=高/2 算弦宽，宽高相等时退回圆；`BaseActivity` 暴露 `getRealMetrics` 的物理 `screen_width/screen_height`；`RoundBottomBar.inset()` 改为 `getLocationOnScreen` + 物理屏算距底距离，`Overflow.contentBudgetPx()` 共用同一个 `chordAtBarMiddlePx()` 并按 `min(弦宽, 栏宽) − 2×侧内边距` 给预算。方屏仍由 `isRound()` 直接跳过，不动任何依赖 `window_*` 的既有页面。
