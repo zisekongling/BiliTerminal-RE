@@ -107,9 +107,22 @@ class ThemePackSecurityTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             summary = build_examples.build_all_examples(tmp)
-            self.assertEqual(len(summary), 8)
+            self.assertEqual(len(summary), 9)
             self.assertTrue(all(item["ok"] for item in summary))
-            self.assertEqual(len({item["id"] for item in summary}), 8)
+            self.assertEqual(len({item["id"] for item in summary}), 9)
+
+    def test_rejects_invalid_layout_dsl_node_and_action(self):
+        manifest = dict(VALID_MANIFEST, requires=["layout.dsl_v2"])
+        theme = dict(VALID_THEME, layouts={"home.recommend": "layouts/home.json"})
+        bad_dsl = {"dslVersion": 2, "root": {"type": "webview", "action": "@action/evil"}}
+        raw = _build_zip([
+            ("manifest.json", json.dumps(manifest)),
+            ("theme.json", json.dumps(theme)),
+            ("layouts/home.json", json.dumps(bad_dsl)),
+        ])
+        res = theme_pack.validate_rebtheme_zip(raw)
+        self.assertFalse(res["ok"])
+        self.assertTrue(any("不支持的节点类型" in e for e in res["errors"]))
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@
 
 - 静态清点与审计工具：`tools/appearance/inventory.py`、`pairwise.py`、`audit_engine.py`、`report_html.py`、`theme_pack.py`、`gen_themes.py`、`build_examples.py`
 - Debug 专属展示页：`app/src/debug/java/com/RobinNotBad/BiliClient/debug/AppearanceShowcaseActivity.kt`、`app/src/debug/res/layout/activity_appearance_showcase.xml`
-- P2–P6 核心主题系统：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/theme/`（`TokenValue.kt`、`ScreenProfile.kt`、`ScreenProfileFactory.kt`、`ThemeContract.kt`、`HostExtensionContracts.kt`、`ThemeValidator.kt`、`ThemePackageCodec.kt`、`BuiltinThemeCatalog.kt`、`ThemeRegistry.kt`、`ThemeResolver.kt`、`PageAppearanceContext.kt`、`ComponentRenderer.kt`、`ThemeSettingsStore.kt`、`ThemeStore.kt`）
+- P2–P6 核心主题系统：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/theme/`（`TokenValue.kt`、`ScreenProfile.kt`、`ScreenProfileFactory.kt`、`ThemeContract.kt`、`HostExtensionContracts.kt`、`ThemeValidator.kt`、`ThemePackageCodec.kt`、`BuiltinThemeCatalog.kt`、`ThemeRegistry.kt`、`ThemeResolver.kt`、`PageAppearanceContext.kt`、`ComponentRenderer.kt`、`ThemeSettingsStore.kt`、`ThemeStore.kt`、`ThemeAssetManager.kt`、`MiniSvgDrawable.kt`、`DeclarativeLayoutApplier.kt`、`ThemeLayoutDsl.kt`、`ThemeHostActions.kt`、`ThemeLayoutRenderer.kt`）
 - 独立安全恢复页：`app/src/main/java/com/RobinNotBad/BiliClient/activity/settings/ThemeSafeRecoveryActivity.kt`
 - 探针与快照扩展：`app/src/main/java/com/RobinNotBad/BiliClient/ui/appearance/AppearancePerfStats.kt`、`AppearanceManager.kt`
 
@@ -86,6 +86,8 @@
 | 2026-12-16 | `1199a7ab` | 合并 | 无冲突同步 `main` 分支截至 `b90aeb15` 的 13 笔改动，保留本分支全部提交 | 双 flavor `assembleDebug` + 全套外观/搜索索引/播放器/更新单测 + Python 28/28 全绿 |
 | 2026-12-16 | `503151d3` | P4/P6 | 补齐第三方主题整页换肤闭环（窗口底色、实心按钮+高对比字色、顶栏/正副文、开关高亮与包内图标映射继承） | 双 flavor `assembleDebug` + 全套外观与守门单测全绿 |
 | 2026-12-16 | `963e5578` | P6/L1 | 落地 `DeclarativeLayoutApplier` 声明式布局运行时执行器与第 3 条全链路仪器用例 | 双 flavor + AndroidTest + 268 项单测 + `rebili_watch37` 3/3 端到端 L1 全绿 |
+| 2026-12-16 | `62a2395e` | P6/修复 | 修复真机背景图遮挡、默认设置反杀单页差异与 `LocalListActivity` 登记缺口，落地零依赖 `MiniSvgDrawable` + `cardSvg` 卡片矢量叠加 | 双 flavor + 全套单测 + Python 28/28 + `assembleStandardRelease` 通过 |
+| 2026-12-16 | `24322bf0`–`913d8513` | P6/DSL v2 | 落地 Layout DSL v2 声明式结构协议、原生 View 树渲染引擎、视频卡片整卡重画与推荐/菜单/缓存/搜索四大页面整页骨架重建，并打造第 9 套重构级示范包 `09-dsl-redesign-cyber.rebtheme` | 双 flavor + AndroidTest + 外观单测 + Python 29/29 + `rebili_watch37` L1 端到端 4/4 全绿 |
 
 ## 7. 下一步具体工作
 

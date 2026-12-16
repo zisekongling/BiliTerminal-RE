@@ -77,6 +77,8 @@ example.rebtheme (ZIP)
 - **`pages`**：按稳定 `pageId`（由 `PageRegistry` 登记）声明局部令牌、模板名与允许重排/隐藏的非必要组件。**禁止跨页引用其他页面的操作（`ActionRegistry` 拦截），禁止隐藏返回入口与关键操作。**
 - **`settings`**：声明主题专属设置（`switch` / `single_choice` / `slider` / `number` / `color` / `image` / `font` / `section`），含 `id`、`title`、`type`、`default`、合法范围（`min`/`max`/`options`）。按主题 ID 隔离持久化，禁止绑定或写入应用全局键。
 - **`rules`**：按 `shape`（`round`/`square`/`rect`）、`maxWidthDp`/`minWidthDp`、`minFontScale`、`maxApiLevel`、`lowPowerOnly` 触发局部覆盖。
+- **`icons` 与 `cardSvg`**：支持在 `assets/icons/` 下放置 `.svg` / `.png` / `.webp`（`.svg` 禁用 `<script>` / `<!DOCTYPE>` / `<!ENTITY>` / `<foreignObject>`，支持 `$primary` / `$secondary` / `$textPrimary` 动态着色），用于覆盖既有图标或经 `ViewOverlay` 叠加到任意卡片。
+- **`layouts`（Layout DSL v2，对应能力 `"layout.dsl_v2"`）**：按目标 ID（`item.video_card`、`item.video_card.grid`、`item.video_card.list`、`home.recommend`、`menu.main`、`downloads.list`、`search.main`）映射到 `layouts/*.json` 纯数据节点树。节点白名单为 `column` / `row` / `stack` / `grid` / `card` / `text` / `image` / `svg` / `button` / `spacer` / `slot`，限制单文件 ≤ 256 KiB、最大深度 ≤ 12、总节点 ≤ 80，动作白名单仅限 `@action/back`、`@action/open_*`、`@action/refresh`；页面必须包含全部必留 `slot`（`feed_list` / `menu_items` / `cache_list` / `search_bar` + `search_body`），缺槽或异常时自动无损回退原版 XML，伪装隔离页强制禁止覆写。
 
 ## 5. 安全红线与拒绝条件
 

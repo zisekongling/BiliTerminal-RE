@@ -50,7 +50,7 @@ python tools/appearance/theme_pack.py pack my-theme-dir/ ocean.rebtheme
 # 单独校验已有 .rebtheme 文件
 python tools/appearance/theme_pack.py validate ocean.rebtheme
 
-# 一键生成官方 7 套示例 .rebtheme 供参考（极简主色 / 自定义组件 / 完整明暗 / 单页详情 / 卡片混搭 / 圆窄屏自适应 / 独立设置项）
+# 一键生成官方 9 套示例 .rebtheme 供参考（含金丝雀全覆盖诊断包与 Layout DSL v2 整页重画包）
 python tools/appearance/build_examples.py
 ```
 
@@ -61,6 +61,8 @@ python tools/appearance/build_examples.py
 - **组件级混搭包**：在 `manifest.json` 声明 `"supportedScopes": ["component"]`，用户即可单独将你的卡片风格与其他主题混搭。
 - **圆屏与小屏自适应**：使用 `"rules"` 按 `shape`（`round`/`square`/`rect`）、`maxWidthDp`、`minFontScale`、`lowPowerOnly` 编写差异覆盖。
 - **主题专属设置**：使用 `"settings"` 声明开关、单选或滑动条，宿主自动生成手表端设置页并按主题 ID 隔离保存。
+- **矢量 SVG 覆盖与卡片角标**：支持在 `assets/icons/*.svg` 中使用 `$primary` / `$secondary` / `$textPrimary` 动态变量，通过 `icons` 覆盖既有图标，或通过 `cardSvg` 给无 SVG 的卡片叠加 `ViewOverlay` 矢量装饰层。
+- **Layout DSL v2 整页 & 整卡重建**：在 `manifest.json` 的 `requires` 声明 `"layout.dsl_v2"`，在 `theme.json` 添加 `"layouts"` 指向 `layouts/*.json`，即可用 `column` / `row` / `stack` / `grid` / `card` / `text` / `image` / `svg` / `button` / `spacer` / `slot` 与渐变色表达式 `gradient:tb:#HEX1->#HEX2` 推倒重画视频卡片（`item.video_card`）及推荐/菜单/缓存/搜索四大页面（`home.recommend` / `menu.main` / `downloads.list` / `search.main`），完整示范见 `09-dsl-redesign-cyber.rebtheme`。
 
 ## 4. 不可触碰的安全与边界红线
 
