@@ -19,6 +19,7 @@
 | 写新功能 | [`superpowers/plans/2026-08-27-new-features-roadmap.md`](superpowers/plans/2026-08-27-new-features-roadmap.md) | 功能 backlog（含实测过的接口地址、判据与仍未落地项） |
 | 改播放器 / 弱网 / 下载 | [`architecture-map.md`](architecture-map.md) §7.4 / §7.27 / §7.54 + [`review/fix-progress.md`](review/fix-progress.md) §2.2 + [`superpowers/specs/2026-12-04-playback-source-plugin-roadmap.md`](superpowers/specs/2026-12-04-playback-source-plugin-roadmap.md) | 现状与坑看架构地图，剩余待办看台账；播放与视频源插件化的模块边界、源/引擎接口、B 站设置归属、分阶段迁移和回退看新规划（尚未实施）；原合并方案、弱网调研、下载排查与引擎方案已归档 |
 | 改教程系统 | [`tutorial-system-redesign.md`](tutorial-system-redesign.md) | 重做进行中，旧链路未删完——**动之前先读它** |
+| 设计主题插件 | [主题插件系统设计](superpowers/specs/2026-12-16-theme-plugins.md) | 已确认的六项选择、最小包示例、混搭规则、安装回退和阶段验收 |
 | 规划主题重构 / 审计外观 | [外观系统路线图](superpowers/specs/2026-12-15-appearance-roadmap.md) · [P0、P1 审计规范](superpowers/specs/2026-12-15-appearance-audit.md) | 先查旧版基线、设置交互与屏幕矩阵，再安排组件迁移 |
 | 改菜单设置 / 启动页 | [`superpowers/specs/2026-10-20-menu-start-page.md`](superpowers/specs/2026-10-20-menu-start-page.md) | 启动页单选（默认推荐、失效写回）与说明块折叠/长按隐藏的需求、验收与设计 |
 | 改短视频取流 | [`superpowers/specs/2026-10-21-short-video-feed-protocol.md`](superpowers/specs/2026-10-21-short-video-feed-protocol.md) | 取流参数、分页状态归属、横屏过滤与跨批去重、降级池策略；动 `ShortVideoFeedApi` 前先读 |
