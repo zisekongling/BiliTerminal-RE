@@ -2155,6 +2155,19 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
    守卫测试：`FontStyleTest.shouldLoad_isFalseWhenNoFontConfigured`。
 2. 圆角**只决定「用哪个主题属性取值」**，不做运行时几何计算，也不在 `RecyclerView` 绑定路径上做额外工作。
 
+### 8.7.1 统一主题模型与本地主题插件（`ui/appearance/theme/`，26.12.16 起）
+
+面向可审计外观与本地 `.rebtheme` 主题包的组合式主题层，与既有 `ColorScheme`/`UiStyle`/`GlassStyle` 共存且**零破坏**：
+
+- **核心契约与解析**：`TokenValue`（6 种显式语义，含 `ResetToDefault`）→ `ThemeContract` / `ThemeRegistry` / `BuiltinThemeCatalog`（经 `ColorScheme.paletteOf` 共享单一色表）→ `ThemeResolver`（7 层优先级：宿主默认 → 父主题 → 当前主题/单页 → 组件混搭 → 屏幕规则 → 用户显式覆盖 → 宿主安全守卫；支持全局/模块/页面/区域/组件 5 级作用域与 `TracedValue` 来源追踪）。
+- **通用插件边界预留**：`HostExtensionContracts.kt` 预留 `PageRegistry` / `ComponentRegistry` / `ActionRegistry` / `ExtensionSlot`；首版主题包仅允许修饰/重排宿主既有组件与操作，禁止跨页引入操作、隐藏返回键或携带任何可执行代码（由 `ThemeValidator` + `ThemePackageCodec` 在导入期拦截 ZIP 路径穿越/压缩炸弹/重复条目/可执行扩展名）。
+- **零开销运行时边界与单次遍历**：
+  - `BaseActivity.onContentChanged()` 先执行 `ClassicSwitchFactory.applyTo()`（惰性分配，0 开关页零分配），再单次调用 `AppearanceApplier.applyToContentView(this, pluginOverride)`，将旧版四项运行时覆盖与新版 `ResolvedAppearance` 策略渲染合流为**单次 DFS + 单个 `OnHierarchyChangeListener`**；未启用任何覆盖且 `AppThemeStore.hasActivePluginOverrides(filesDir) == false` 时直接短路返回（`rebili_watch37` 实测 0.035ms、0 次遍历）。
+  - `ComponentRenderer.resolvePrimaryColor(context)` 等语义取色入口同样受 `hasActivePluginOverrides` 守卫，供 `VideoCardHolder`、`ThemeTint`、`SegmentedBarStyle`、`DownloadListActivity` 等生产组件感知单页/插件主题且默认零开销。
+  - `PageAppearanceContext` 按 `(pageId, themeId, isLightMode, screen, revision)` 做 LRU 缓存，版本号变化自动失效；`ScreenProfileFactory` 复用 `RoundInsets`/`PaddingSettings`，严禁按物理 PPI 推导逻辑密度。
+- **持久化与安全恢复**：`ThemeStorePersistence` / `AppThemeStore` 采用 `.tmp` 原子落盘与损坏自愈；`BiliTerminal.onCreate` 冷启检查未确认的 15 秒试用会话并自动回滚；`ThemeManagerActivity` 挂在 `AppearanceTree.GROUP_THEME` 末尾（不打乱 `AppearanceFlowTest` 0–6 下标）；`ThemeSafeRecoveryActivity` 走独立暗色系统主题，即使外部主题损坏也能一键恢复默认。
+- **P3 单一数据源守门**：`tools/appearance/themes_source.json` 由 `tools/appearance/verify_single_source.py` 与 JVM 单测 `SingleSourceColorGuardTest` 双向守门，确保与 `ColorScheme.kt` 7 套暗/亮色表与 21 处玻璃覆盖层 0 漂移。
+
 ### 8.7.0 弹窗的主题属性接入（26.10.05 新增，改弹窗/加主题前必读）
 
 **弹窗样式由主题属性决定，不由调用点决定。** 全工程 17 处裸 `AlertDialog.Builder` 已收口到

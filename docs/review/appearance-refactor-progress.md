@@ -11,14 +11,16 @@
 - **最新源码静态基线（2026-12-16 实测）**：
   - 布局 XML：205 份；样式定义：181 个；外观设置节点：41 个（未映射 0 个）
   - 核心主题组合：168 组（7 配色 × 3 风格 × 2 明暗 × 4 玻璃状态）；两两组合：234/234 合法值对 100% 覆盖
-  - 单一数据源双向一致性守门：`verify_single_source.py` 核对 7 套 10 项核心暗色色值 + 21 处玻璃覆盖层 + 设置选项键，0 漂移
+  - 单一数据源双向一致性守门：`verify_single_source.py` 与 JVM 单测 `SingleSourceColorGuardTest` 同步核对 7 套暗色（10 字段）+ 7 套亮色（8 字段）+ 21 处玻璃覆盖层 + 设置选项键，0 漂移
   - Energy × Glass 静态覆盖冲突：21 处（7 套基础玻璃 + 14 套预设玻璃）
   - 匿名机型样本：23 组 / 24 个尺寸用例（48 项 JVM 机型单测）
   - `tools/appearance` 全部 Python 单测：28 项通过；`check_text_styles.py` 通过
-- **最新 L1 隔离设备验证（2026-12-16，`rebili_watch37` 只读快照，API 37，378×496 @ 320dpi，有效 192×168dp）**：
-  - 装包核对 `versionCode=26121400 / versionName=26.12.14 / lastUpdateTime=2026-12-16 03:37:24`；
-  - `AppearanceShowcaseActivity`、`ThemeManagerActivity`、`ThemeSafeRecoveryActivity` 均到达前台且 `com.RobinNotBad.BiliClient` 进程 0 崩溃；
-  - `AppearanceShowcaseActivity` 实测导出 `sample-1797392256300.json`：`titleDeclaredPx=28 / titleActualPx=28 / switchCardRadiusPx=12 / switchCardStrokePx=0 / switchWidgetClass=MaterialSwitch / bodyLineSpacing=1`；T04 探针实证默认配置 `applyCalls=1 / skippedDefaultCalls=1 / traverseTotalNs=0 / visitedViews=0 / hookedGroups=0 / replacedSwitches=0`，并已导入 `audit_engine.py` 生成离线报告 `outputs/theme-audit/l1-watch37-run/audit-report/index.html`（`metricsCount=1`）。
+- **最新 L1 隔离设备验证（2026-12-16，双只读 AVD 会话）**：
+  - **`rebili_watch37`（API 37，378×496 @ 320dpi）端到端仪器测试**：`ThemePluginEndToEndTest` **`OK (2 tests)`** 全绿，覆盖运行时导入 `.rebtheme`、绑定 `downloads.list` 单页主题并在真实 `DownloadListActivity` 验证生效、`ThemeManagerActivity` 与 `ThemeSafeRecoveryActivity` 0 崩溃、冷启崩溃守卫自动回滚，并生成离线 HTML 报告 `outputs/theme-audit/l1-e2e-watch37/audit-report/index.html`（`metricsCount=2`）。
+  - **T04 默认 vs 重负载非默认实测对比**（`outputs/theme-audit/l1-e2e-watch37/t04-comparison.json`）：
+    - 默认 M3 配置：`applyCalls=1 / skippedDefaultCalls=1 / resolveTotalNs=35,000 (0.035ms) / traverseTotalNs=0 / visitedViews=0 / hookedGroups=0 / replacedSwitches=0`；
+    - 经典风格 + 圆角 + 粗描边 + 紧凑行距：`applyCalls=1 / resolveTotalNs=3.02ms / traverseTotalNs=2.88ms (82 Views, 34 hookedGroups, 6 dynamicChildCallbacks) / switchPassCalls=4 / switchReplaceTotalNs=12.45ms (3 switches) / totalRuntimeNs=18.46ms`——量化证明 **67.4% 耗时集中在经典开关运行时替换**，为 P5 测量驱动优化提供了直接证据（已据此调换 `BaseActivity.onContentChanged` 顺序并改为惰性列表分配）。
+  - **`poc21`（Android 5.0 / API 21）低版本兼容验证**：`AppearanceShowcaseActivity`、`ThemeManagerActivity`、`ThemeSafeRecoveryActivity` 均正常到达前台且 `com.RobinNotBad.BiliClient` 0 崩溃。
 
 ## 2. 分阶段任务清单与退出条件
 
@@ -39,7 +41,7 @@
 | T01 | `PageTitle` 能量声明 13sp（26px），实际 14sp（28px） | 静态分析与离线审计引擎均可精确检出；未擅自改线上视觉 | L1 已取证；是否统一交人工（交接单 H01） |
 | T02 | Energy 与 Glass 同写卡片/按钮样式 | `inventory.py` 自动输出全部 21 处冲突明细 | L0 + L1 部分取证；辨识度取舍交人工（交接单 H02） |
 | T03 | `AppearanceManager.snapshot()` 缺失 3 项 | 保留旧 `Appearance` 签名零破坏，新增 `AppearanceManager.fullSnapshot()` 补齐 `cardStroke`/`textLineSpacing`/`videoCardStyle` | L0 单测通过 |
-| T04 | 遍历节点、监听器与开关替换无采集点 | 新增默认关闭零开销 `AppearancePerfStats` 并接入 `AppearanceApplier`/`ClassicSwitchFactory` 与 Debug 展示页 | L0 单测通过；真机分段耗时待 H03 采集 |
+| T04 | 遍历节点、监听器与开关替换无采集点 | 新增默认关闭零开销 `AppearancePerfStats` 并接入 `AppearanceApplier`/`ClassicSwitchFactory` 与 Debug 展示页；`rebili_watch37` 已实测默认 `0.035ms` vs 重负载 `18.46ms`（开关替换占 67.4%） | L0 + 模拟器 L1 量化完成；实体手表基线待 H03 |
 
 ## 4. 阻塞项与人工验收项（严禁伪装通过）
 
@@ -73,6 +75,9 @@
 | 2026-12-16 | `0bfe8d61` | P6 | 原子持久化 `ThemeStorePersistence`、冷启崩溃自动回滚、手表端 `ThemeManagerActivity` 与外观设置入口 | 双 flavor `assembleDebug` + 9 套守门/外观单测 + `rebili_watch37` L1 前台 0 崩溃 |
 | 2026-12-16 | `b27efc78` | P1/P3 | 校准 7 套色值并补齐 `verify_single_source.py` 双向守门 + `audit_engine` 展示页样本与 T04 指标导入 | 28/28 Python 单测全绿 + 实采离线报告生成 |
 | 2026-12-16 | `28f3b3b8` | P4/P5 | `BaseActivity` 惰性页面外观上下文、返回栈版本号刷新、零开销短路策略渲染与 4 大核心页 `appearancePageId` 接入 | 双 flavor `assembleDebug` + 普通/共存单测 + `rebili_watch37` L1 验证通过 |
+| 2026-12-16 | `1fb1b752` | 文档/L1 | 回写 `rebili_watch37` 首次 L1 证据与进度文档 | 111 份 markdownlint 0 错误 |
+| 2026-12-16 | `fe2eda6d` | P3 | 升级 `verify_single_source.py` 覆检 7 套暗色 + 7 套亮色全量色表与 21 处玻璃覆盖层 | 28/28 Python 单测 + 0 漂移 |
+| 2026-12-16 | `87c47151` | P4/P6 | 合流单次树遍历、新增 5 大核心页 `appearancePageId`、管理页动态页面列表及 `ThemePluginEndToEndTest` | 双 flavor `assembleDebug` + `rebili_watch37` 端到端 2/2 全绿 + `poc21` API 21 0 崩溃 |
 
 ## 7. 下一步具体工作
 
