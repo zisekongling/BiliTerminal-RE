@@ -2013,4 +2013,38 @@ object OptionalFeatures {
         Logu.w("OptionalFeatures", "blackroomCommentFragment failed: " + e.message)
         null
     }
+
+    // ==================== 旧播放器控制层的可选工具挂点 ====================
+
+    /**
+     * 旧版控制层重摆按钮后调用，让可选功能有机会往右列补自己的工具按钮。
+     *
+     * 公开构建里没有实现方，这里是 no-op；私有实现不在场时播放器行为不变。
+     * 新 UI 分支不调用：它由另一套 overlay 接管，不共用旧按钮槽位。
+     */
+    fun refreshPlayerToolbar(activity: Activity) {
+        try {
+            holderMethod("refreshPlayerToolbar", Activity::class.java)?.invoke(null, activity)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "refreshPlayerToolbar failed: " + e.message)
+        }
+    }
+
+    /**
+     * 旧播放器弹出互动选项后调用：让私有实现把原生大选项板换成手表可用的紧凑样式。
+     *
+     * 公开构建里是 no-op，原有选项的尺寸、间距、点击回调全部不变；私有实现只重排
+     * 与美化已经带有点击回调的子 View，不接触图数据与选择逻辑。
+     */
+    fun styleInteractionChoices(activity: Activity, container: ViewGroup) {
+        try {
+            holderMethod(
+                "styleInteractionChoices",
+                Activity::class.java,
+                ViewGroup::class.java
+            )?.invoke(null, activity, container)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "styleInteractionChoices failed: " + e.message)
+        }
+    }
 }

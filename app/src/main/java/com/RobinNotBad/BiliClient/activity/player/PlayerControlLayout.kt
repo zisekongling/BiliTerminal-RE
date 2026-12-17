@@ -375,6 +375,9 @@ internal fun PlayerActivity.applyPlayerButtonLayout() {
     alignLeftControlToRight()
     // 重摆之后影子可能刚出现/刚消失，对齐定时器要跟着重新判断
     startMirrorSync()
+    // 可选功能往旧右列补自己的工具（公开构建里是 no-op）；必须在 slots.render 之后，
+    // 否则下一次重摆又会把它清掉。
+    OptionalFeatures.refreshPlayerToolbar(this)
 }
 
 /**

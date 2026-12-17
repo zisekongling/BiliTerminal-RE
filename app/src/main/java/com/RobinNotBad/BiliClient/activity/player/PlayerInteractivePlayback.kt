@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
@@ -140,6 +141,8 @@ private fun PlayerActivity.showInteractionQuestion(question: InteractionVideoDat
         }
 
         if (interactionChoiceLayout!!.childCount > 0) {
+            // 私有构建里给手表换成紧凑选项板；公开构建/私有注入不在场时保持原样式。
+            OptionalFeatures.styleInteractionChoices(this, interactionChoiceLayout!!)
             interactionChoiceLayout!!.visibility = View.VISIBLE
         }
     }
