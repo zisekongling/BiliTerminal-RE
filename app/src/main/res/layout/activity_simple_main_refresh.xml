@@ -260,7 +260,7 @@
                 android:paddingHorizontal="@dimen/action_bar_item_padding_h"
                 android:paddingVertical="@dimen/action_bar_padding_v"
                 android:text="@string/audio_entry_listen_all"
-                android:textColor="?attr/colorPrimary"
+                android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/action_bar_text"
                 android:visibility="gone" />
 

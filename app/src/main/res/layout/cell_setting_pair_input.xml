@@ -25,7 +25,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/text_cellsettinginput_02"
-            android:textSize="14sp"
             android:id="@+id/setting_pair_name"
             android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
 
@@ -42,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:minHeight="0dp"
-                android:textSize="12sp"
+                android:textAppearance="@style/TextAppearance.ReBili.Body"
                 android:maxLines="1"
                 android:inputType="number"
                 android:imeOptions="actionDone"
@@ -55,7 +54,7 @@
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:minHeight="0dp"
-                android:textSize="12sp"
+                android:textAppearance="@style/TextAppearance.ReBili.Body"
                 android:maxLines="1"
                 android:inputType="number"
                 android:imeOptions="actionDone"
@@ -68,7 +67,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="@string/text_cellsettinginput_01"
-            android:textSize="12sp" />
+            android:text="@string/text_cellsettinginput_01" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

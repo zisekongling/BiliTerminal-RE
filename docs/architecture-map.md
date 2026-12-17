@@ -743,12 +743,24 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 | | 普通视频播放器 | 短视频播放器 |
 | --- | --- | --- |
-| 入口 | `activity/player/PlayerActivity.kt`（**3628 行**） | `activity/video/ShortVideoPlayerActivity.kt`（1017 行） |
+| 入口 | `activity/player/PlayerActivity.kt` | `activity/video/ShortVideoPlayerActivity.kt`（462 行；分页实现 `activity/video/ShortVideoPagerAdapter.kt` 2030 行） |
 | 基类 | **直接 `extends Activity`**，不走 `BaseActivity` 体系（自己实现主题、EventBus、横竖屏） | `InstanceActivity` + `ViewPager2` 竖滑翻页 |
-| 播放内核 | **裸 `IjkMediaPlayer`**，`setOption`/`setDataSource`/监听器全部内联在 Activity 里 | `player/IjkPlayerBridge`（Flow 驱动状态）+ `player/DanmakuManager` |
+| 播放内核 | **裸 `IjkMediaPlayer`**，`PlayerEngine` 管准备与回调，`PlayerRecovery` 管超时、重试与换线 | `player/IjkPlayerBridge`（Flow 驱动状态）+ `player/DanmakuManager` |
 | 弹幕 | `IDanmakuView` 内联处理（`streamDanmaku`/`createParser` 都在 Activity 里） | `DanmakuManager` |
 | 轮询 | 3 个 `java.util.Timer` 线程（在线人数 5s / 倍速收起 / surface 就绪）+ 2 个主线程 `Handler` 自循环（播放进度 250ms、缓冲速度 500ms） | `IjkPlayerBridge` 内协程，250ms 更新 StateFlow |
 | 预加载 | 无 | `util/VideoPreloadManager`（**只预取播放地址 URL，不预热播放器**） |
+
+普通播放器按职责拆在 `activity/player/`：`PlayerActivity` 保留框架回调入口与运行时状态，
+`PlayerStartup` / `PlayerLifecycle` 管接线，`PlayerSourceNavigation` / `PlayerQueueNavigation` 管分 P 和队列，
+`PlayerAudioOutput`、`PlayerDanmakuPlayback`、`PlayerWatchHistory` 各管一条功能链。
+新版控制层的「更多」面板由 `PlayerMorePanel` 持有，负责翻页、手势和圆方屏摆位；
+`PlayerNewUiController` 编排遮罩、顶栏与其他弹层，业务动作仍转发给原按钮。
+布局、手势、视频几何与进度条也各自成文件。各扩展以同一个 `PlayerActivity` 为接收者，不复制播放器状态；
+接着改普通播放器时，每个所属 Kotlin 文件保持少于 2,000 行（`PlayerFileBudgetTest`）。
+
+普通播放器的字幕轨选择和界面更新归 `PlayerSubtitleController`，请求代次与字幕游标归 `PlayerSubtitleTimeline`。
+普通与互动切 P 均由活动页作废旧字幕请求并收起旧卡片；切画质不清除本 P 的字幕关闭状态。
+系统媒体会话、通知渠道与伪装后的补挂归 `PlayerMediaControls`；播放、暂停、切 P、IJK 和 Surface 生命周期仍由活动页编排。
 
 `player/` 包里**有一半是死代码**（全工程 0 引用，已核实）：
 
@@ -1577,6 +1589,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 ### 7.61 缓存页多选批量管理（26.11.02 新增）
 
 - **页面与适配器**：`activity/video/local/LocalListActivity.kt` 用同一份实现管两种形态，靠 `adapter.currentFolderName` 区分——缓存顶层页（`currentFolderName` 恒空）画文件夹区 + 未分类视频，文件夹页（26.11.10 起是独立的 `LocalFolderActivity`，它只继承 `LocalListActivity` 并声明 `EXTRA_FOLDER_NAME`，**不要再复制一份列表实现**）只画该夹内的视频。以前文件夹是同一个 Activity 里可来回切的状态，右滑 / 返回退出夹只能就地把整张表 `notifyDataSetChanged()` 重建（封面 `DiskCacheStrategy.NONE` 会整屏重读），大列表上就是反馈 #20 的「退出时卡住」；现在退出 = `finish()`，**不要再把 `exitFolder()` 那种就地切 scope 的写法加回来**。`adapter/video/CacheListAdapter.kt` 只管两件事——勾选态怎么画（`applySelection`）、点了哪一项（`onVideoToggle` / `onFolderToggle`）。
+- **缓存列表的实现拆分**：`LocalListActivity` 保留扫描、生命周期和勾选状态，`LocalCacheBottomBar` 管按钮显隐和圆屏收敛，`LocalCacheActions` 管批量操作及单条/批量共用的弹幕和片段标记更新，`LocalCachePlayback` 管起播和听歌队列。三个组件仍使用同一个 Activity，不另起任务队列，不复制勾选状态。
 - **底部条是共用布局里的隐藏分组**：`res/layout/activity_simple_main_refresh.xml` 新增 `multiSelectBar`，默认 `visibility="gone"`。这个布局被 RefreshMainActivity / PopularActivity / RankingActivity / PreciousActivity / LocalListActivity **共用**，所以只有 `LocalListActivity` 在缓存页里点亮它，别的页面底部不会多出一条死按钮。条里是 `btnMultiSelect`（非多选态唯一可见）、`textSelectedCount`、`btnMultiOperate`、`btnMultiExit`（后三个默认 `gone`、多选态才亮）。
 - **勾选状态在页面，不在 adapter**：页面持有 `LinkedHashSet<String> selectedVideoTitles` 与 `LinkedHashSet<String> selectedFolderNames`，把同一份内容交给 adapter 的 `selectionMode` / `selectedVideoTitles` / `selectedFolderNames`。**按名字记、不按下标**：视频用标题（= 缓存目录名，同一次扫描里唯一）、文件夹用名称——删除或移动后列表会重扫，下标整体挪位，按名字才能重新画对勾选态。
 - **勾选视觉与收藏夹多选一致**：`CacheListAdapter.applySelection` 里勾中 `itemView.alpha = 1f` + 标题前缀 `"✓ "`，未勾 `alpha = 0.5f` + 全角空格 `"　 "` 占位；用 `TextUtils.concat` 拼前缀，每次绑定先 `setText` 原始标题再加前缀，holder 复用不会叠前缀。**不用 `cell_video_local.xml` 里的 `checkbox_select`**：那个复选框会把内容整体右移，两个页面视觉也对不上。
@@ -1585,10 +1598,10 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **只重绘一条**：`notifyVideoSelectionChanged(videoIndex)` / `notifyFolderSelectionChanged(folderIndex)` 在 `flatItems` 里反查扁平位置再 `notifyItemChanged`，**别整体 `notifyDataSetChanged()`**——封面走 `DiskCacheStrategy.NONE`，整体重绑会让每勾一下都把整屏封面重读一遍，手表上肉眼可见地闪。
 - **多选态覆盖点按语义**：进入多选后 `CacheListAdapter` 里点条目 / 长按条目都调 `onVideoToggle` / `onFolderToggle` 并直接 `return`，不再播放、不进文件夹、不弹单条菜单。**这覆盖了「缓存页点了就播」的固定口径**（§7.43 的 `cacheClickAction`，功能一只决定播单条还是整夹），是刻意的：多选态下点一下就该是勾选。
 - **菜单按选中内容分四类**：全视频（未分类区）删除视频 / 更新弹幕 / 添加到文件夹；全视频（文件夹内）删除视频 / 更新弹幕 / 移出文件夹；全文件夹拆散文件夹；**文件夹与视频混选不弹菜单**，只提示「文件夹和视频不能一起操作，先取消一种」。菜单走 `TerminalDialog.menu`，标题「已选 N 项」；一条没勾时「操作」半透明 + 提示「先选几条吧~」。单条专属操作（重命名文件夹 / 切换清晰度 / 查看详情）不进批量菜单。
-- **批量动作共用单条实现**：`LocalListActivity` 把单条删除抽成 `deleteVideoFiles(video)`、更新弹幕抽成 `updateDanmakuFor(video)`，单条菜单与批量都调它们——保留了原口径：路径按「扫出这条时的根」算、只删真实存在的目录、**只有真删掉才 `FolderManager.removeVideoFromAllFolders`**。批量与单条共用页面级 `SerialTaskQueue`，由 `CenterThreadPool` 的 IO 执行器承托，首载、扫描、删除及文件夹写入在同页串行；重复刷新合并且删除不会被合并或丢弃。结果回主线程提示；完成顺序是**退出多选 → 刷新列表 → 提示结果**。26.11.30 起两页在 `onDestroy` 关闭队列：已入队普通任务继续，未开始的刷新丢弃，所有 UI 回填先判 `isFinishing || isDestroyed`；`LocalListActivity` 交给适配器的列表是扫描结果的副本，避免后台下一轮清空正在显示的列表。
+- **批量动作共用单条实现**：单条删除与批量删除共用 `LocalListActivity.deleteVideoFiles(video)`，单条与批量更新弹幕共用 `LocalCacheActions.updateDanmakuFor(video)`，单条菜单与批量都调它们——保留了原口径：路径按「扫出这条时的根」算、只删真实存在的目录、**只有真删掉才 `FolderManager.removeVideoFromAllFolders`**。批量与单条共用页面级 `SerialTaskQueue`，由 `CenterThreadPool` 的 IO 执行器承托，首载、扫描、删除及文件夹写入在同页串行；重复刷新合并且删除不会被合并或丢弃。结果回主线程提示；完成顺序是**退出多选 → 刷新列表 → 提示结果**。26.11.30 起两页在 `onDestroy` 关闭队列：已入队普通任务继续，未开始的刷新丢弃，所有 UI 回填先判 `isFinishing || isDestroyed`；`LocalListActivity` 交给适配器的列表是扫描结果的副本，避免后台下一轮清空正在显示的列表。
 - **返回键先退多选**：`onBackPressed` 在多选态只 `exitSelectionMode()`、不走 `super`；文件夹页里同样先退多选，再按一次才 `finish()`。文件夹页有改动时 `finish()` 才 `setResult(RESULT_OK)`，缓存页据此决定要不要重扫——**不要无条件 `refresh()`**，那会把整表重绑一遍，等于把「退出卡顿」换个地方复现。置脏只走**真正改数据**的路径：夹内删除 / 移出 / 移动到文件夹，以及外部入口 `refreshAfterExternalChange()`（`DownloadService.refreshLocalList`、`LocalPageChooseActivity` 删分 P 后通知）；下拉刷新 / `onResume` 换根目录走普通 `refresh()`，不置脏。
 - **切栏目要收整条链**：`MenuActivity.killAndJump` 只 finish「最近实例」（`BiliTerminal.getInstanceActivityOnTop()`），顶层是文件夹页时会把缓存页留在栈里。判定收进 `LocalListActivity.finishLocalCacheChain(top)`（顶层是 `LocalFolderActivity` 就连 `cachePageRef` 那层一起 `finish()` 并返回 true；否则调用方按单层处理），**`MenuActivity` 不要自己判断 `isFolderPage`**。文件夹页 `onDestroy` 归还「最近实例」前必须确认 `getInstanceActivityOnTop() === this`——切栏目 / `recreate()` 时新页面已先登记自己，无条件写回会把新页面顶掉。起夹页的 Intent 还要透传缓存页的 `from`（菜单页名与 `killAndJump` 的 `name != from` 都依赖它）。
-- **进夹先按记录过滤目录，不再是全根重扫（26.11.11 起，反馈 #211）**：文件夹页 `onCreate` 仍走与缓存页同一套 `loadData()`，但先由 `folderScanTitles(root)`（`LocalListActivity.kt:773`）把 `.folders_info.json` 里属于本夹的标题收成白名单，只 stat 这些目录（记录为空或一条都没命中时退回全量扫，宁可慢也不显示空夹）。**旧的「进夹全根扫」只对缓存根页成立**，别再按它估性能。没有改成「只扫目标目录」是因为 `VideoFolder.videoTitles` 里的标题与磁盘目录名可能不一致（下载侧清洗过），按标题拼路径会漏条目；要优化得先保证下载侧写入的标题与目录名一一对应。
+- **进夹先按记录过滤目录，不再是全根重扫（26.11.11 起，反馈 #211）**：文件夹页 `onCreate` 仍走与缓存页同一套 `loadData()`，但先由 `LocalCacheScanRows.folderScanTitles(...)`（`LocalCacheScanRows.kt:121`；调用点 `LocalListActivity.kt:548`）把 `.folders_info.json` 里属于本夹的标题收成白名单，只 stat 这些目录（记录为空或一条都没命中时退回全量扫，宁可慢也不显示空夹）。**旧的「进夹全根扫」只对缓存根页成立**，别再按它估性能。没有改成「只扫目标目录」是因为 `VideoFolder.videoTitles` 里的标题与磁盘目录名可能不一致（下载侧清洗过），按标题拼路径会漏条目；要优化得先保证下载侧写入的标题与目录名一一对应。
 - **下载列表页的多选（26.11.09 新增）**：`activity/video/local/DownloadListActivity.kt` 复用 `activity_simple_refresh` 的 `manageBar`（非多选态整条隐藏），长按条目进入多选并勾中它；`DownloadAdapter` 用与缓存页同一套 `alpha` + 标题前缀视觉，并关掉 `supportsChangeAnimations`（理由同 §7.61）。多选态覆盖点按/长按为勾选；删除走 `TerminalDialog.confirm` 后逐条暂停、删文件与记录，完成顺序是退出多选 → 刷新列表 → 提示结果。任务语义（点按暂停 / 继续 / 重试）只在非多选态生效。
 
 ### 7.62 顶栏灵动岛接管时钟位（26.11.08 新增；独立开关，与「圆屏适配」解耦）
@@ -1655,7 +1668,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **两层结构照在线合集那套，不另起状态机**：播放器侧 `localPlaylist` / `localLayerIndex`（-1 = 根层，≥0 = 正在某条视频的分 P 层）/ `localRootResumeIndex` / `enterableLocalEntry`，与 `returnPlaylist`（在线合集/UP 投稿）共用「`enterable*` 提示可进入、用户点了才进、`returnTo*` 回上一层的 `advance` 语义」。根层 `pagenames` = 各视频标题，层内 = 该视频的分 P 名；`switchToLocalPage` 的媒体解析收口到 `resolveLocalPageMedia`（层内取该条目第 i 页、根层取第 i 个条目第 0 页），**intent 三列表同下标的老路径仍在**，给 `LocalPageChooseActivity` 起的播放器（单个多 P 视频直接播）用。
 - **选集按钮的守卫要认「可进入的层」**：`showPageSelectorCard()` 用 `canOpenPageSelector()`（`hasMultiplePages() || 有 localPlaylist 且（在层内或当前条目可分 P）`），不是 `hasMultiplePages()`——夹里只有一个多 P 视频时根层只有一页，用老守卫会把按钮藏掉，正是这个 bug 的场景。按钮显隐统一走 `refreshPageNavButtons()`，别再在别处手写 `btn_page_selector.visibility`。
 - **「文件夹」独立页（实验性开关，默认关）**：开关 `util/FolderPagePrefs.kt`（`cache_folder_page_enable`，键留在门面里、默认 `false`，与 `VirtualCollectionPrefs` 同口径）。唯一判断点在 `CacheListAdapter.rebuildFlatList()` 顶层分支：开 = 顶部一行 `TYPE_GOTO_FOLDERS`（`cell_goto` + `FolderEntryHolder`，「文件夹 N」）+ 文件夹分区与「新建文件夹」整段跳过；关 = 逐行等价原实现。独立页 `activity/video/local/LocalFolderListActivity.kt`（`RefreshListActivity` 子类）+ `adapter/video/LocalFolderAdapter.kt` + `res/layout/cell_local_folder_list.xml`，交互照「我的 → 收藏夹」列表页（封面 / 「N 个视频」/ 多选 / 拖动排序），数据仍是 `.folders_info.json`。**返回刷新要接两处**：`LocalListActivity.folderListLauncher`（`RESULT_OK` → `refreshAfterExternalChange()`，否则入口上的文件夹数停在旧值）+ `folderPageEnabledAtLoad` 比较（开关改完回页面要重排整表）；适配器侧的 `onFolderListClick` 不接就自己 `startActivity`，接了才由 Activity 管启动与回跳。
-- **夹名归属判定：记录优先、元数据兜底，并就地自愈（26.11.20，反馈 #254）**：一个缓存视频属于哪个夹有**两份记录**——`.folders_info.json` 的 `videoTitles`（夹卡计数 `activity/video/local/LocalFolderListActivity.kt:260` 的 `countExistingTitles`、夹页扫描白名单 `activity/video/local/LocalListActivity.kt:773` 的 `folderScanTitles` 都读它）与每个视频目录下 `.video_meta.json` 的 `folderName`（夹内页可见判据 `adapter/video/CacheListAdapter.kt:263` 只认它）。两边一旦不一致（老版本只写过 json、`FolderManager.renameFolder`/`addVideoToFolder` 按「缓存根/标题」拼目录没找到、手改过 json），就是「夹卡写着 N 个、点进去一条都没有」。现在归属**只在一处解析**：`util/CacheFolderResolver.kt` 的 `resolve(recordName, metaName, folderNames)`——记录优先、元数据兜底、夹表里不存在的夹名一律不认（按未分类）；`LocalListActivity.loadData():470-501` 调它，再按 `needsMetaHeal` / `needsRecordHeal` 把落后的那一边**当场写回一致**（meta 走 `VideoMetaManager.updateFolderNameIn(dir, name)`——目录由调用方给准；**别用按「根/标题」拼路径的 `updateFolderName`**，它找不到目录就静默 return；json 走 `FolderManager.adoptTitles`，整批读一次写一次）。所以 `video.folderName` 仍是唯一判据，`CacheListAdapter` 不用改。两条容易踩的线：① **自愈写过 `.folders_info.json` 之后必须重算 `CacheTreeSignature` 再存扫描快照**，否则下次「缓存没变」用的是旧指纹；② 夹表为空（json 读坏/被删）时 `needsMetaHeal` 恒 `false`——绝不能在这种情况下把用户的 meta 归属抹平。
+- **夹名归属判定：记录优先、元数据兜底，并就地自愈（26.11.20，反馈 #254）**：一个缓存视频属于哪个夹有**两份记录**——`.folders_info.json` 的 `videoTitles`（夹卡计数 `activity/video/local/LocalFolderListActivity.kt:260` 的 `countExistingTitles`、夹页扫描白名单 `activity/video/local/LocalCacheScanRows.kt:121` 的 `folderScanTitles` 都读它）与每个视频目录下 `.video_meta.json` 的 `folderName`（夹内页可见判据 `adapter/video/CacheListAdapter.kt:263` 只认它）。两边一旦不一致（老版本只写过 json、`FolderManager.renameFolder`/`addVideoToFolder` 按「缓存根/标题」拼目录没找到、手改过 json），就是「夹卡写着 N 个、点进去一条都没有」。现在归属**只在一处解析**：`util/CacheFolderResolver.kt` 的 `resolve(recordName, metaName, folderNames)`——记录优先、元数据兜底、夹表里不存在的夹名一律不认（按未分类）；`LocalListActivity.loadData():470-501` 调它，再按 `needsMetaHeal` / `needsRecordHeal` 把落后的那一边**当场写回一致**（meta 走 `VideoMetaManager.updateFolderNameIn(dir, name)`——目录由调用方给准；**别用按「根/标题」拼路径的 `updateFolderName`**，它找不到目录就静默 return；json 走 `FolderManager.adoptTitles`，整批读一次写一次）。所以 `video.folderName` 仍是唯一判据，`CacheListAdapter` 不用改。两条容易踩的线：① **自愈写过 `.folders_info.json` 之后必须重算 `CacheTreeSignature` 再存扫描快照**，否则下次「缓存没变」用的是旧指纹；② 夹表为空（json 读坏/被删）时 `needsMetaHeal` 恒 `false`——绝不能在这种情况下把用户的 meta 归属抹平。
 
 ### 7.68 被外部应用当作播放器调用：导出入口 + 外部 Uri 的两种解析路线（26.11.17 新增）
 
