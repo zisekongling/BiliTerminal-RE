@@ -1379,6 +1379,8 @@
          Android/media/<包名> 或 Android/data/<包名>/files 下，能扫到、能播；但删除 / 换分辨率 /
          更新弹幕都会写进对方的目录，所以这类条目只给「查看详情」，写操作一律不给入口 -->
     <string name="cache_external_tag">外部</string>
+    <!-- 互动缓存在磁盘上是多个剧情分镜，不是多 P 合集 -->
+    <string name="cache_interactive_tag">互动视频</string>
     <!-- 反馈 #324：缓存条目上的「上次看到」标记。三段拼起来用，时间部分由代码按需省略总时长 -->
     <string name="resume_mark_prefix">[上次看到]</string>
     <string name="resume_mark_page_time">第%1$dP · %2$s</string>

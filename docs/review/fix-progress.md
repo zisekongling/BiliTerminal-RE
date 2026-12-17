@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
+  - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
+  - **回传挂点**：`OptionalFeatures` 增加 `REQUEST_INTERACTION_TIMELINE` 与 `handleInteractionTimelineJump`，由 `PlayerActivity.onActivityResult` 转发给可选私有模块；`PlayerInteractivePlayback.jumpToInteractionPage` 从 `private` 调为模块内 `internal` 供复用。公开构建没有私有模块时仍走原分支；`docs/optional-features.md` 门面表同步。互动离线逻辑及实测只记私有仓。
+  - **L0**：最终代码 `./gradlew.bat :app:assembleDebug --no-parallel --max-workers=1 --no-configuration-cache "-Dkotlin.daemon.jvmargs=-Xmx3072m -XX:+UseG1GC" --console=plain` → BUILD SUCCESSFUL，standard / coexist 两种 Debug 均出包；`:app:testStandardDebugUnitTest` 同参数 BUILD SUCCESSFUL，5189 tests / 0 failures / 0 ignored，`FeatureHolderContractTest` 7 例通过。默认并行构建曾在两个 flavor 同时编译时 OOM，串行后通过，不是代码失败。
+  - **未验证（L2，交人工）**：无可用 adb 设备；未在真机圆屏确认「互动视频」标签在常见字幕宽度下不被尾部裁掉、也不挤掉外部来源标记，以及真实缓存条目是否仍误显页数。本轮只验证编译、门面契约与纯逻辑，不证明实际渲染或跳转手感。
+
 - **26.12.17 界面一致性反馈 #590 / #593 / #595 修复（L0 已验）**：
   - **#590 加载圈颜色**：短视频列表、短视频旧页、短视频新页、听歌页圆屏 / 方屏共 5 个 `ProgressBar` 原来未声明 `android:indeterminateTint`，跟随框架默认黑色；现统一为 `?attr/colorPrimary`。`UiConsistencyContractTest` 新增约束：扫描全部布局，所有不定进度圈都必须显式取主题主色，水平确定进度条不在范围内。
   - **#593 缩放设置交互**：`AppearanceTree` 的「界面大小」由行内输入改为 `Kind.NAV`，与「字体大小倍率」共用 `TerminalDialog.input`；`SettingGroupActivity` 保留原 0.25～5.0 范围（不算布局适配页 0.1～10 的 Density，也不改渲染优先级），新增 `UiScaleInput.parseUiSizeScale` / `validUiSizeScale`，点取消或输入非法不写盘，合法且变化时才写倍率、刷新全局缩放上下文并重建页面；行内始终显示当前倍率。布局与尺寸页的「恢复默认 / 查看预览」移到页顶，避免压到长页末尾。

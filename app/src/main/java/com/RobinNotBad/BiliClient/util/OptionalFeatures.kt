@@ -2122,4 +2122,31 @@ object OptionalFeatures {
             false
         }
     }
+    /** 互动时间线页的请求码；结果只用于把当前播放定位到时间线选中的分镜。 */
+    const val REQUEST_INTERACTION_TIMELINE = 0x4956
+
+    /**
+     * 接收互动时间线选中的节点/选项。私有实现按当前是离线包还是在线互动播放决定换边、换流。
+     * 普通页面或其他请求码直接忽略；公开构建恒为 false。
+     */
+    fun handleInteractionTimelineJump(
+        activity: Activity,
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ): Boolean {
+        if (requestCode != REQUEST_INTERACTION_TIMELINE || resultCode != Activity.RESULT_OK) return false
+        return try {
+            holderMethod(
+                "handleInteractionTimelineJump",
+                Activity::class.java,
+                Integer.TYPE,
+                Integer.TYPE,
+                Intent::class.java,
+            )?.invoke(null, activity, requestCode, resultCode, data) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleInteractionTimelineJump failed: " + e.message)
+            false
+        }
+    }
 }

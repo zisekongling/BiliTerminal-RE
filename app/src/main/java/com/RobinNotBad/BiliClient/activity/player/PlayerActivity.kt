@@ -1592,6 +1592,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onStop() = onStopImpl { super.onStop() }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        OptionalFeatures.handleInteractionTimelineJump(this, requestCode, resultCode, data)
+    }
+
     override fun onDestroy() = onDestroyImpl { super.onDestroy() }
 
     /**
