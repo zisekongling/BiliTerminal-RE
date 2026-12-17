@@ -77,7 +77,7 @@ object CornerStyle {
 
     /** 档位 → 圆角像素值。 */
     fun radiusPx(context: Context, value: String = current()): Float =
-        context.resources.getDimension(radiusDimenResId(value))
+        context.resources.getDimension(if (UiStyle.isStrict()) R.dimen.strict_corner_large else radiusDimenResId(value))
 
     /**
      * 当前档位是否需要**在运行时覆盖** XML 里已有的圆角。

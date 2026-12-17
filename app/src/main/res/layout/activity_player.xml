@@ -271,7 +271,7 @@
         </RelativeLayout>
 
 
-        <LinearLayout
+        <com.RobinNotBad.BiliClient.player.PlayerControlBar
             android:id="@+id/bottom_control"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -392,7 +392,7 @@
                             保持原尺寸，26.11.08 回退格子尺寸却漏删了内边距 —— 图标只剩 20×31dp，
                             用户报「暂停按钮变小了」。**别再往里加内边距**，要放大热区就连格子一起改。
                         -->
-                        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+                        <com.RobinNotBad.BiliClient.player.PlayerPlayButton
                             android:contentDescription="@string/setting_player_ui_label_play"
                             android:id="@+id/button_video"
                             android:layout_width="32dp"
@@ -415,7 +415,7 @@
 
             </RelativeLayout>
 
-        </LinearLayout>
+        </com.RobinNotBad.BiliClient.player.PlayerControlBar>
 
         <!--
             反馈 #449：横划调进度时底部中央的「取消」胶囊。手指滑到它上面即作废这次调整，
@@ -874,12 +874,17 @@
                 android:paddingHorizontal="3dp"
                 android:textSize="14sp" />
 
-            <LinearLayout
-                android:id="@+id/action_card_options"
+            <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="vertical" />
+                android:layout_marginTop="3dp">
+
+                <LinearLayout
+                    android:id="@+id/action_card_options"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
 
         </LinearLayout>
 

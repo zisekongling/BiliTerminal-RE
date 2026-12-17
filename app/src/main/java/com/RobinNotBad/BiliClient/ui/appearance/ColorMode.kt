@@ -48,7 +48,8 @@ object ColorMode {
 
     fun current(): String = normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
 
-    fun isLight(): Boolean = current() == LIGHT
+    /** 保留亮色存档，严格档的资源和 AppCompat 夜间位统一按暗色解析。 */
+    fun isLight(): Boolean = current() == LIGHT && !UiStyle.isStrict()
 
     /** 应写进 `Configuration.uiMode` 的夜间位。[forceDark] 用于播放器 / 闪屏等永远暗色的页面。 */
     fun nightBits(forceDark: Boolean = false): Int =

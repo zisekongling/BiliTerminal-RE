@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import android.content.Intent
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +16,7 @@ import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.Stats
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.service.DownloadService
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -112,7 +114,12 @@ private fun PlayerActivity.showActionCard(title: CharSequence) {
 private fun PlayerActivity.addActionRow(text: CharSequence, enabled: Boolean = true, onClick: () -> Unit) {
     val row = Button(this)
     row.text = text
-    row.textSize = 13f
+    if (strictStyle) {
+        row.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_label_medium))
+        row.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+    } else {
+        row.textSize = 13f
+    }
     row.isAllCaps = false
     row.gravity = Gravity.CENTER
     row.isEnabled = enabled
@@ -122,8 +129,13 @@ private fun PlayerActivity.addActionRow(text: CharSequence, enabled: Boolean = t
     if (actionBackground != 0) row.setBackgroundResource(actionBackground)
     row.layoutParams = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        resources.getDimensionPixelSize(R.dimen.touch_min)
-    )
+        if (strictStyle) ViewGroup.LayoutParams.WRAP_CONTENT else resources.getDimensionPixelSize(R.dimen.touch_min)
+    ).apply {
+        if (strictStyle) row.minHeight = resources.getDimensionPixelSize(R.dimen.strict_button_height)
+        if (strictStyle && action_card_options.childCount > 0) {
+            topMargin = resources.getDimensionPixelSize(R.dimen.space_xs)
+        }
+    }
     if (enabled) row.setOnClickListener { onClick() }
     action_card_options.addView(row)
 }

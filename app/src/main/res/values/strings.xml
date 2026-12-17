@@ -3730,10 +3730,14 @@
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
     <string name="setting_index_ui_style">界面风格</string>
-    <string name="desc_setting_index_ui_style">要新界面（PR #48 那套）还是老界面（PR #48 之前那套）。</string>
-    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
-    <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
+    <string name="desc_setting_index_ui_style">严格 M3 和液态玻璃使用手表暗色控件，字号随屏宽调整。液态玻璃支持背景图和弥散光晕。</string>
+    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3 严格 M3 Wear 液态玻璃 折射</string>
+    <string name="strict_style_preferences">严格 M3 下可调字号。配色、明暗、菜单样式、背景、玻璃、圆角、描边、行距与自选字体在切换风格后生效。</string>
+    <string name="liquid_style_preferences">液态玻璃已启用，可调整背景图、弥散光晕和字号。常规玻璃预设留给其他风格。</string>
+    <!-- 「界面风格」列表里的显示名。 -->
     <string name="ui_style_m3">Material 3</string>
+    <string name="ui_style_strict">严格 M3</string>
+    <string name="ui_style_liquid">液态玻璃</string>
     <string name="ui_style_classic">经典</string>
 <string name="ui_style_energy">能量</string>
     <string name="setting_index_menu_style">菜单样式</string>

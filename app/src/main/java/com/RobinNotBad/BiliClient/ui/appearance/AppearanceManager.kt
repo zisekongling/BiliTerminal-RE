@@ -49,7 +49,7 @@ object AppearanceManager {
     data class Appearance(
         val themeKey: String,
         val colorMode: String,
-        /** 界面风格（[UiStyle.M3] / [UiStyle.CLASSIC]）。 */
+        /** 界面风格，见 [UiStyle.VALUES]。 */
         val uiStyle: String,
         /** 菜单样式（[MenuStyle.FOLLOW] / [MenuStyle.ICON] / [MenuStyle.TEXT]）。 */
         val menuStyle: String,
@@ -124,6 +124,7 @@ object AppearanceManager {
     /** 写入界面风格（已规整到合法值）。风格在创建页面时决定，靠版本号让其它页面重建。 */
     fun setUiStyle(value: String) {
         SharedPreferencesUtil.putStringSync(UiStyle.KEY, UiStyle.normalize(value))
+        ColorScheme.invalidateCache()
         bumpVersion()
     }
 

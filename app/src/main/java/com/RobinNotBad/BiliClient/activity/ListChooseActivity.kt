@@ -9,12 +9,14 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.RadioButton
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 
 class ListChooseActivity : BaseActivity() {
@@ -48,7 +50,7 @@ class ListChooseActivity : BaseActivity() {
         @Suppress("UNCHECKED_CAST")
         this.actualValues = intent.getSerializableExtra("values") as List<String>?
 
-        val adapter = Adapter(this)
+        val adapter = Adapter(this, intent.getIntExtra("selectedIndex", -1))
         adapter.setNameList(displayNames)
 
         val originalPosition = intent.getIntExtra("position", -1)
@@ -65,9 +67,11 @@ class ListChooseActivity : BaseActivity() {
         recyclerView.adapter = adapter
     }
 
-    class Adapter(private val context: Context) : RecyclerView.Adapter<com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder>() {
+    class Adapter(private val context: Context, private val selectedIndex: Int = -1) :
+        RecyclerView.Adapter<com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder>() {
 
         private var nameList: List<String> = ArrayList()
+        private val layout = if (UiStyle.isStrict() && selectedIndex >= 0) R.layout.cell_choose_wear else R.layout.cell_choose
 
         private var onItemClickListener: OnItemClickListener? = null
         private var onItemLongClickListener: OnItemLongClickListener? = null
@@ -83,12 +87,13 @@ class ListChooseActivity : BaseActivity() {
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder {
-            val view = LayoutInflater.from(context).inflate(R.layout.cell_choose, parent, false)
+            val view = LayoutInflater.from(context).inflate(layout, parent, false)
             return com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder(view)
         }
 
         override fun onBindViewHolder(holder: com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder, position: Int) {
             holder.folder_name.text = nameList[position]
+            (holder.itemView as? RadioButton)?.isChecked = position == selectedIndex
 
             holder.itemView.setOnClickListener {
                 onItemClickListener?.onItemClick(position)

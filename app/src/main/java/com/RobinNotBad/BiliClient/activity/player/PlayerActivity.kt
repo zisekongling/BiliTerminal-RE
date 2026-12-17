@@ -62,6 +62,7 @@ import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
@@ -162,6 +163,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
     internal var capacityResolved = false
     internal var newPlayerUi: PlayerNewUiController? = null
+
+    /** 严格 M3 风格（见 [UiStyle]）。播放器拆成多个文件后，各 helper 也要读这一档。 */
+    internal val strictStyle by lazy { UiStyle.isStrict() }
+
+    /** 左右两列的格子边长（dp）：严格 M3 用 48dp 触控区，其它档沿用 11.02 口径的 28dp。 */
+    internal val sideCellDp get() = if (strictStyle) 48f else 28f
 
     /**
      * 封面色取色的 Glide 目标。

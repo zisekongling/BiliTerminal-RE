@@ -98,6 +98,47 @@ object ColorScheme {
         val LINK: Int = 0xFF66CCFF.toInt()
     )
 
+    /** 与 themes_ui_style_strict.xml 共用 Wear M3 角色，供自绘控件与播放器使用。 */
+    object WearStrict : ThemeColors(
+        PRIMARY = 0xFFE9DDFF.toInt(),
+        PRIMARY_DARK = 0xFF4D3D76.toInt(),
+        PRIMARY_LIGHT = 0xFFD0BCFF.toInt(),
+        SECONDARY = 0xFFDEE0FF.toInt(),
+        SURFACE = 0xFF272430.toInt(),
+        CARD = 0xFF332E3C.toInt(),
+        CARD_WITH_ALPHA = 0xFF332E3C.toInt(),
+        BACKGROUND = 0xFF000000.toInt(),
+        TEXT_PRIMARY = 0xFFF6EDFF.toInt(),
+        TEXT_SECONDARY = 0xFFCAC4D0.toInt(),
+        TEXT_TERTIARY = 0xFF948F9A.toInt(),
+        ON_PRIMARY = 0xFF210F48.toInt(),
+        ON_SURFACE = 0xFFF6EDFF.toInt(),
+        ON_CARD = 0xFFF6EDFF.toInt(),
+        ON_BACKGROUND = 0xFFFFFFFF.toInt(),
+        ON_BUTTON = 0xFF210F48.toInt(),
+        LIKE_COLOR = 0xFFE9DDFF.toInt(),
+        COIN_COLOR = 0xFFFFDCC2.toInt(),
+        FAV_COLOR = 0xFFE9DDFF.toInt(),
+        SHARE_COLOR = 0xFFDEE0FF.toInt(),
+        SUCCESS = 0xFFDEE0FF.toInt(),
+        WARNING = 0xFFFFDCC2.toInt(),
+        ERROR = 0xFFF2B8B5.toInt(),
+        INFO = 0xFFDEE0FF.toInt(),
+        PLAYER_BG = 0xFF000000.toInt(),
+        PLAYER_CONTROL_BG = 0xFF332E3C.toInt(),
+        PLAYER_PROGRESS_BG = 0xFF494453.toInt(),
+        PLAYER_PROGRESS_FILL = 0xFFE9DDFF.toInt(),
+        BORDER = 0xFF948F9A.toInt(),
+        DIVIDER = 0xFF615D67.toInt(),
+        RIPPLE = 0x1FE9DDFF,
+        GOLD = 0xFFFFDCC2.toInt(),
+        VIP_COLOR = 0xFFD0BCFF.toInt(),
+        STATUS_BAR_COLOR = 0xFF000000.toInt(),
+        NAV_BAR_COLOR = 0xFF000000.toInt(),
+        CORNER_RADIUS = 26f,
+        LINK = 0xFFD0BCFF.toInt()
+    )
+
     object BilibiliPink : ThemeColors(
         PRIMARY = 0xFFFF6699.toInt(),
         PRIMARY_DARK = 0xFFE84B85.toInt(),
@@ -614,7 +655,7 @@ object ColorScheme {
      * 当前主题的**暗色**表，不管当前是什么模式。给永远暗色的播放器（`PlayerActivity` 用
      * `forceDark` 上下文）里的代码设色用——那里的资源是暗色，全局 getter 在亮色模式下却会返回亮色值。
      */
-    fun darkColors(): ThemeColors = darkTableOf(getCurrentThemeName())
+    fun darkColors(): ThemeColors = if (UiStyle.isStrict()) WearStrict else darkTableOf(getCurrentThemeName())
 
     /**
      * 当前主题色表的缓存。
@@ -632,10 +673,9 @@ object ColorScheme {
 
     private fun getCurrentTheme(): ThemeColors {
         cachedColors?.let { return it }
-        val theme = SharedPreferencesUtil.getString(PREF_KEY_THEME, THEME_DEFAULT)
-        val dark = darkTableOf(theme)
-        // 亮 / 暗模式也只在缓存未命中时读一次（切换模式走 AppearanceManager.setColorMode，同样会 invalidateCache）
-        val colors = if (ColorMode.isLight()) lightOf(dark) else dark
+        val dark = darkColors()
+        // darkColors 已判过界面风格，严格档直接使用固定色表，常规档只需再读一次明暗设置。
+        val colors = if (dark !== WearStrict && ColorMode.current() == ColorMode.LIGHT) lightOf(dark) else dark
         cachedColors = colors
         return colors
     }
@@ -686,7 +726,11 @@ object ColorScheme {
      * 根布局本来就不设底色、靠窗口背景透出；短视频外壳与短视频详情壳例外（历史上为了压住视频
      * 黑底写了不透明色），它们按本判断在有窗口背景时把底色退回透明。
      */
-    fun hasWindowBackdrop(): Boolean = BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+    fun hasWindowBackdrop(): Boolean = when (UiStyle.current()) {
+        UiStyle.LIQUID -> true
+        UiStyle.STRICT -> false
+        else -> BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+    }
 
     fun applyWindowTheme(activity: Activity) {
         val window: Window = activity.window
@@ -722,7 +766,17 @@ object ColorScheme {
         val nightMode = activity.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val isLightNight = nightMode == android.content.res.Configuration.UI_MODE_NIGHT_NO
-        val wallpaper = BackgroundImage.drawable(isLightNight, BACKGROUND)
+        val style = UiStyle.current()
+        val strict = style == UiStyle.STRICT
+        val glowEnabled = !strict && AmbientGlow.isEnabled()
+        val wallpaper = if (strict) null else BackgroundImage.drawable(isLightNight, BACKGROUND)
+        if (UiStyle.isLiquid(style)) {
+            val glow = if (glowEnabled) {
+                AmbientGlow.createOverlayDrawable(getCurrentThemeName(), false, AmbientGlow.currentSource())
+            } else null
+            LiquidGlass.install(activity, wallpaper, glow)
+            return
+        }
         if (wallpaper != null) {
             // 自定义背景图与弥散光晕可以叠加：图铺底，光晕作半透明叠加层（AmbientGlow 的
             // 正常 drawable 是整屏不透明底色，直接叠会把图盖住，所以这里用只画光晕圆的那份）。
@@ -730,7 +784,7 @@ object ColorScheme {
             // 解码结果有内存缓存 + 降采样，重复进页面不会重复解原图。
             // 亮暗来源与 wallpaper 一致（Activity 的实际夜间位）——以前这里读 ColorMode.isLight()，
             // 强制暗色的页面会出现「背景图按暗色解、光晕按亮色画」的一深一浅。
-            val glowOverlay = if (AmbientGlow.isEnabled()) {
+            val glowOverlay = if (glowEnabled) {
                 AmbientGlow.createOverlayDrawable(
                     getCurrentThemeName(), isLightNight, AmbientGlow.currentSource()
                 )
@@ -740,7 +794,7 @@ object ColorScheme {
                 else LayerDrawable(arrayOf(wallpaper, glowOverlay))
             )
             rootView?.background = null
-        } else if (AmbientGlow.isEnabled()) {
+        } else if (glowEnabled) {
             // 弥散光晕画在窗口背景上（DecorView 整屏，含「界面边距」留出的外圈，不会在边距处断层），
             // content 自己不再铺纯色，否则会把光晕整块盖住。关闭时走下面的原路径，零额外开销。
             window.setBackgroundDrawable(
@@ -849,7 +903,7 @@ object ColorScheme {
     /**
      * 清空色表缓存。
      *
-     * **唯一调用者是 [AppearanceManager.setTheme]**。任何绕过它直接写 `theme_selector` 的代码
+     * 配色、颜色模式与界面风格切换后由 [AppearanceManager] 调用。直接写 `theme_selector` 的代码
      * 都必须自己调用本方法，否则会出现「改了主题但色表还是旧的」——且在 `onResume` 重建后依然错。
      */
     fun invalidateCache() {

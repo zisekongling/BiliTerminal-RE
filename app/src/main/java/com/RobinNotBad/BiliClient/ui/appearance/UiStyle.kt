@@ -9,9 +9,8 @@ import com.RobinNotBad.BiliClient.util.UiText
 /**
  * 外观模块：**界面风格**（整体观感的成套切换）。
  *
- * 与配色（[ColorScheme]）、明暗（[ColorMode]）、玻璃（[GlassStyle]）是正交的：
- * 风格只决定「卡片 / 按钮 / 单选 / 开关长什么样、播放器控件长什么样」，
- * 颜色仍由 7 套配色 + 明暗模式给。
+ * 常规风格组合配色、明暗和玻璃。严格档单独采用 Wear Material 3 的暗色与尺寸，
+ * 只改变显示时的取值，保留其它风格使用的偏好。
  *
  * ## 为什么是列表而不是开关
  * 以后要加「苹果风」之类的新风格，按下面的约定加一份样式定义就行，不用再动这个对象的结构：
@@ -40,6 +39,12 @@ object UiStyle {
     /** Material 3（PR #48 起的观感），默认。 */
     const val M3 = "m3"
 
+    /** Wear Material 3 基准，使用 AndroidX 的固定调色板。 */
+    const val STRICT = "m3_strict"
+
+    /** 与严格档共用手表控件，窗口背景参与玻璃折射。 */
+    const val LIQUID = "liquid_glass"
+
     /**
      * 能量：卡片画边界（1dp 描边）、按钮成胶囊、标题收紧。
      *
@@ -54,10 +59,13 @@ object UiStyle {
     const val DEFAULT = M3
 
     /** 存进偏好里的取值，顺序即列表显示顺序。 */
-    val VALUES = listOf(M3, ENERGY, CLASSIC)
+    val VALUES = listOf(M3, STRICT, LIQUID, ENERGY, CLASSIC)
 
     /** 列表里显示的档位名。 */
-    val DISPLAY_NAMES = listOf(UiText.of("Material 3"), UiText.of("能量"), UiText.of("经典"))
+    val DISPLAY_NAMES = listOf(
+        UiText.of("Material 3"), UiText.of("严格 M3"), UiText.of("液态玻璃"),
+        UiText.of("能量"), UiText.of("经典")
+    )
 
     /** 把存档值规整到合法档位；不认识的值一律当默认。 */
     fun normalize(value: String?): String = if (value != null && value in VALUES) value else DEFAULT
@@ -66,6 +74,11 @@ object UiStyle {
 
     fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
 
+    /** 两套共用 Wear M3 的形状、触控尺寸、暗色角色和随屏宽变化的字号。 */
+    fun isStrict(style: String = current()): Boolean = style == STRICT || isLiquid(style)
+
+    fun isLiquid(style: String = current()): Boolean = style == LIQUID
+
     /**
      * 该风格对应的主题覆盖层；Material 3 没有覆盖层，返回 0。
      *
@@ -73,6 +86,8 @@ object UiStyle {
      */
     fun overlayResId(style: String = current(), light: Boolean = ColorMode.isLight()): Int {
         return when (normalize(style)) {
+            LIQUID -> R.style.ThemeOverlay_ReBili_UiStyle_Liquid
+            STRICT -> R.style.ThemeOverlay_ReBili_UiStyle_Strict
             CLASSIC -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
             else R.style.ThemeOverlay_ReBili_UiStyle_Classic
             ENERGY -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Energy_Light

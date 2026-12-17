@@ -12,6 +12,7 @@ import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -67,6 +68,7 @@ class PlayerButtonSlots(
     }
 
     private val regions = LinkedHashMap<PlayerUiLayout.Region, Region>()
+    private val strictStyle = UiStyle.isStrict()
 
     /** 重摆/展开/收起之后回调（播放页拿它对一次左右两列的中线，并按展开状态调整左列层级）。 */
     var onLayoutChanged: (() -> Unit)? = null
@@ -479,6 +481,17 @@ class PlayerButtonSlots(
     private fun cellParams(view: View, region: Region, inStrip: Boolean = false): LinearLayout.LayoutParams {
         val w = ToolsUtil.dp2px(region.cellWidthDp)
         val h = ToolsUtil.dp2px(region.cellHeightDp)
+        if (strictStyle) {
+            view.setBackgroundResource(R.drawable.strict_player_action)
+            if (view is TextView) {
+                view.minWidth = w
+                view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(R.dimen.strict_label_small))
+                val edge = view.resources.getDimensionPixelSize(R.dimen.space_sm)
+                view.setPadding(edge, 0, edge, 0)
+                view.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+                view.setShadowLayer(0f, 0f, 0f, 0)
+            }
+        }
         val params = if (view is TextView && view !is ImageButton) {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, h)
         } else {

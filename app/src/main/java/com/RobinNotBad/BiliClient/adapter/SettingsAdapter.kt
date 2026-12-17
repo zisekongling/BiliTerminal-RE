@@ -29,8 +29,11 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.view.SettingsHighlight
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.appcompat.widget.SwitchCompat
 import java.io.Serializable
 
@@ -287,6 +290,14 @@ class SettingsAdapter(
         val title: TextView = itemView.findViewById(R.id.nav_title)
         val desc: TextView = itemView.findViewById(R.id.nav_desc)
 
+        init {
+            if (UiStyle.isStrict()) {
+                WearSettingRows.navigation(
+                    itemView as MaterialCardView, icon, title, desc, itemView.findViewById(R.id.nav_arrow)
+                )
+            }
+        }
+
         fun bind(settingSection: SettingSection) {
             val extra = settingSection.extra as? NavExtra ?: return
             val ctx = itemView.context
@@ -317,6 +328,11 @@ class SettingsAdapter(
     class SwitchHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
         val desc: TextView = itemView.findViewById(R.id.setting_switch_desc)
         val switchMaterial: SwitchCompat = itemView.findViewById(R.id.setting_switch)
+        private val strict = UiStyle.isStrict()
+
+        init {
+            if (strict) WearSettingRows.toggle(itemView as MaterialCardView, switchMaterial as MaterialSwitch, desc)
+        }
         private var settingSection: SettingSection? = null
         var adapter: SettingsAdapter? = null
 
@@ -341,7 +357,9 @@ class SettingsAdapter(
                 settingSection.id,
                 settingSection.defaultValue.toBoolean()
             )
+            if (strict) itemView.isActivated = switchMaterial.isChecked
             switchMaterial.setOnCheckedChangeListener { _, isChecked ->
+                if (strict) itemView.isActivated = isChecked
                 SharedPreferencesUtil.putBoolean(settingSection.id, isChecked)
                 if (isChecked && settingSection.oppositeKey != null) {
                     SharedPreferencesUtil.putBoolean(settingSection.oppositeKey, false)
@@ -383,6 +401,10 @@ class SettingsAdapter(
         val name: TextView = itemView.findViewById(R.id.setting_choose_name)
         val desc: TextView = itemView.findViewById(R.id.setting_choose_desc)
 
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, chocola, vanilla)
+        }
+
         /** 当前这一次 bind 绑的是哪个键；监听器里据此跳过「别的行留下的旧监听器」触发。 */
         private var boundId: String? = null
 
@@ -423,6 +445,10 @@ class SettingsAdapter(
         val input: EditText = itemView.findViewById(R.id.setting_input_edittext)
         val name: TextView = itemView.findViewById(R.id.setting_input_name)
         val desc: TextView = itemView.findViewById(R.id.setting_input_desc)
+
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, input)
+        }
 
         /**
          * 当前绑定的设置项。`null` = 正在灌值（`setText` / 切 `inputType`），此时不写回。
@@ -524,6 +550,10 @@ class SettingsAdapter(
         val name: TextView = itemView.findViewById(R.id.setting_pair_name)
         val desc: TextView = itemView.findViewById(R.id.setting_pair_desc)
 
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, first, second)
+        }
+
         /** 当前绑定的设置项；`null` = 正在灌值，此时两个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
 
@@ -583,6 +613,10 @@ class SettingsAdapter(
         val third: EditText = itemView.findViewById(R.id.setting_triple_third)
         val name: TextView = itemView.findViewById(R.id.setting_triple_name)
         val desc: TextView = itemView.findViewById(R.id.setting_triple_desc)
+
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, first, second, third)
+        }
 
         /** 当前绑定的设置项；`null` = 正在灌值，此时三个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
@@ -660,6 +694,10 @@ class SettingsAdapter(
         val value: TextView = itemView.findViewById(R.id.setting_list_choose_value)
         val desc: TextView = itemView.findViewById(R.id.setting_list_choose_desc)
 
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.choice(itemView as MaterialCardView, name, value)
+        }
+
         class ListChooseExtra(
             var displayNames: List<String>,
             var actualValues: List<String>,
@@ -697,6 +735,7 @@ class SettingsAdapter(
                         intent.putExtra("title", SettingText.resolve(itemView.context, settingSection.name))
                         intent.putExtra("items", ArrayList(extra.displayNames))
                         intent.putExtra("values", ArrayList(extra.actualValues))
+                        intent.putExtra("selectedIndex", currentIndex)
                         intent.putExtra("position", position)
                         activity.startActivityForResult(intent, SettingsAdapter.REQUEST_CODE_LIST_CHOOSE)
                     }

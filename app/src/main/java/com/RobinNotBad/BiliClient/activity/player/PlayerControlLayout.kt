@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.TextureView
@@ -16,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -30,6 +32,7 @@ import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
 import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSlider
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
@@ -83,7 +86,8 @@ internal fun PlayerActivity.findview() {
     seekbar_progress = findViewById(R.id.videoprogress)
     btn_live_refresh = findViewById(R.id.btn_live_refresh)
     btn_live_refresh.setOnClickListener { refreshLiveStream() }
-    applyCoverTint()
+    // 严格档让波形和进度条共用固定主色。
+    if (!strictStyle) applyCoverTint()
     swipe_seek_overlay = findViewById(R.id.swipe_seek_overlay)
     swipe_seek_text = findViewById(R.id.swipe_seek_text)
     swipe_seek_delta = findViewById(R.id.swipe_seek_delta)
@@ -149,6 +153,19 @@ internal fun PlayerActivity.findview() {
     bottom_right_slots = findViewById(R.id.bottom_right_slots)
     bottom_group_scroll = findViewById(R.id.bottom_group_scroll)
     bottom_group_slots = findViewById(R.id.bottom_group_slots)
+    if (strictStyle) {
+        PlayerSlider.applyTo(seekbar_speed)
+        PlayerSlider.applyTo(seekbar_volume)
+        btn_control.layoutParams = btn_control.layoutParams.apply {
+            width = resources.getDimensionPixelSize(R.dimen.touch_min)
+            height = width
+        }
+        seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
+        seek_cancel_hint.setTextColor(ColorScheme.WearStrict.PRIMARY)
+        text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
+        text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
+        setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
+    }
     isolateSharedBackgrounds(findViewById(R.id.root_layout))
     initButtonSlots()
     // 新版播放器把弹幕视口收进视频画面。设计稿的顶栏 / 底栏渐变要压在弹幕之上，但弹幕是
@@ -302,23 +319,31 @@ private fun PlayerActivity.initButtonSlots() {
     lock_overlay.bringToFront()
     lock_holder.bringToFront()
     val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
-    // 左右两列：28×28dp，与 11.02 一致（图标与格子同大，不额外留内边距）。
+    // 严格档用 48dp 触控区、24dp 居中图标。两列容纳的格数也要按同一高度计算。
+    val sideIcon = if (strictStyle) 24f else sideCellDp
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
-        28f, 28f, 28f, 28f, PlayerButtonSlots.IconAlign.START
+        sideCellDp, sideCellDp, sideIcon, sideIcon,
+        if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.START
     )
     slots.bind(
         PlayerUiLayout.Region.RIGHT, right_column_slots, right_group_scroll, right_group_slots,
-        28f, 28f, 28f, 28f, PlayerButtonSlots.IconAlign.END
+        sideCellDp, sideCellDp, sideIcon, sideIcon,
+        if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
     )
-    // 底部两区：32×37dp，左右各 3dp 外边距 → 相邻按钮之间 6dp（11.02 的间距）
+    // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
+    val bottomWidth = if (strictStyle) 48f else 32f
+    val bottomHeight = if (strictStyle) 48f else 37f
+    val iconWidth = if (strictStyle) 24f else bottomWidth
+    val iconHeight = if (strictStyle) 24f else bottomHeight
+    val gap = if (strictStyle) 2f else 3f
     slots.bind(
         PlayerUiLayout.Region.BOTTOM_LEFT, bottom_left_slots, bottom_group_scroll, bottom_group_slots,
-        32f, 37f, 32f, 37f, marginHorizontalDp = 3f
+        bottomWidth, bottomHeight, iconWidth, iconHeight, marginHorizontalDp = gap
     )
     slots.bind(
         PlayerUiLayout.Region.BOTTOM_RIGHT, bottom_right_slots, bottom_group_scroll, bottom_group_slots,
-        32f, 37f, 32f, 37f, marginHorizontalDp = 3f
+        bottomWidth, bottomHeight, iconWidth, iconHeight, marginHorizontalDp = gap
     )
     buttonSlots = slots
     // 展开/收起组会改变两侧列高，中线要重新对齐；展开条的层级也要跟着调整（见 applyLeftControlOrder）
@@ -417,18 +442,25 @@ private fun PlayerActivity.resolveButtonCapacities() {
         val vertical =
             region == PlayerUiLayout.Region.LEFT || region == PlayerUiLayout.Region.RIGHT
         val capacity =
-            if (vertical) PlayerUiLayout.capacityFor(region, availableHeightDp, 28f)
+            if (vertical) PlayerUiLayout.capacityFor(region, availableHeightDp, sideCellDp)
             else region.capacity
         SharedPreferencesUtil.putInt(PlayerUiLayout.capacityCacheKey(region), capacity)
         Logu.d(
             "slots",
             "capacity " + region.name + "=" + capacity +
-                if (vertical) " available=" + availableHeightDp + "dp cell=28dp"
+                if (vertical) " available=${availableHeightDp}dp cell=${sideCellDp}dp"
                 else " 横向滚动，不裁"
         )
     }
     capacityResolved = true
     applyPlayerButtonLayout()
+    // 窄屏的横向滚动条默认停在最左侧，自定义左侧三键时播放键会落在首屏外。
+    if (strictStyle) {
+        val scroll = findViewById<HorizontalScrollView>(R.id.bottom_scroll)
+        scroll.post {
+            scroll.scrollTo(btn_control.left + (btn_control.width - scroll.width) / 2, 0)
+        }
+    }
 }
 
 /**
@@ -448,7 +480,8 @@ internal fun PlayerActivity.parkLockButton() {
     val side = ToolsUtil.dp2px(4f)
     // 贴在底部时要躲开底部的按钮行，别压在一起
     val bottom = if (gravity and Gravity.BOTTOM != 0) ToolsUtil.dp2px(12f) else side
-    val lp = FrameLayout.LayoutParams(ToolsUtil.dp2px(28f), ToolsUtil.dp2px(28f), gravity)
+    val sidePx = ToolsUtil.dp2px(sideCellDp)
+    val lp = FrameLayout.LayoutParams(sidePx, sidePx, gravity)
     lp.setMargins(side, side, side, bottom)
     lock_btn.layoutParams = lp
     (lock_btn.parent as? ViewGroup)?.removeView(lock_btn)
@@ -537,7 +570,11 @@ private fun PlayerActivity.buttonViewById(key: String): View? = when (key) {
  */
 internal fun PlayerActivity.setSubtitleBottomMargin(marginDp: Float) {
     val lp = text_subtitle.layoutParams as RelativeLayout.LayoutParams
-    lp.bottomMargin = ToolsUtil.dp2px(marginDp)
+    // 严格档的播放键、滑块随屏幕高度调整，字幕按两者相对原布局的增量向上避让。
+    val extra = if (strictStyle && marginDp == PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) {
+        btn_control.layoutParams.height + seekbar_progress.layoutParams.height - ToolsUtil.dp2px(37f + 20f)
+    } else 0
+    lp.bottomMargin = ToolsUtil.dp2px(marginDp) + extra
     text_subtitle.layoutParams = lp
 }
 

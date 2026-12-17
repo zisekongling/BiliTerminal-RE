@@ -49,7 +49,7 @@ object GlassStyle {
     /** 默认关闭：不改老用户观感。 */
     const val DEFAULT = false
 
-    fun isEnabled(): Boolean = SharedPreferencesUtil.getBoolean(KEY, DEFAULT)
+    fun isEnabled(): Boolean = SharedPreferencesUtil.getBoolean(KEY, DEFAULT) && !UiStyle.isStrict()
 
     /** 主题 key → 玻璃覆盖层（纯函数，供 JVM 单测）。未知 key 与 [ColorScheme.themeResId] 一样回落到 B站粉。 */
     fun overlayResId(themeKey: String): Int = when (themeKey) {

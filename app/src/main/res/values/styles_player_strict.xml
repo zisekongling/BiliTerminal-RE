@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 长视频由原生 Activity 创建，短视频在列表里创建，二者共享同一组播放器角色。 -->
+    <style name="ThemeOverlay.ReBili.Player.Strict" parent="">
+        <item name="playerControlSurface">@color/strict_surface_container_low</item>
+        <item name="playerHintSurface">@drawable/strict_player_panel</item>
+        <item name="playerPanelBackground">@drawable/strict_player_panel</item>
+        <item name="playerActionBackground">@drawable/strict_player_action</item>
+        <item name="playerCenterButton">@drawable/strict_player_play</item>
+    </style>
+</resources>

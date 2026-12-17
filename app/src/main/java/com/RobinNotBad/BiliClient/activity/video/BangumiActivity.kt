@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchBangumiFragment
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
@@ -204,6 +205,7 @@ open class BangumiActivity : InstanceActivity() {
         // 搜索页签（反馈 #350）：番剧说「搜索番剧」、电影说「搜索电影」，只是 hint 不同
         searchPanel = findViewById(R.id.searchPanel)
         bangumiSearchInput = findViewById(R.id.bangumiSearchInput)
+        WearShapes.search(bangumiSearchInput)
         bangumiSearchGo = findViewById(R.id.bangumiSearchGo)
         bangumiSearchInput.setHint(
             if (isMovie) R.string.text_bangumi_search_hint_movie
