@@ -526,6 +526,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var externalAudioSpeedHintShown = false
 
     /**
+     * 是否已经向外挂音轨下发过非 1x 的倍速（PlaybackParams）。
+     * 为 false 时 1x 不需要下发（MediaPlayer 默认就是 1x），避免在不支持变速的设备上一进播放页就弹回退提示。
+     */
+    internal var externalAudioSpeedApplied = false
+
+    /**
      * 锁之前用户选的倍速（真值，不是档位下标）；-1 = 没记过。解锁时还回去。
      *
      * 反馈 #287 起倍速可以是任意数值（如 1.37），下标表达不了，所以这里存 Float。

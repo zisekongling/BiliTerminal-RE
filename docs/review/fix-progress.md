@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 音轨分离缓存恢复倍速：外挂音轨与纯视频路同时变速（反馈 #231 回归，L0 已验）**：
+  - **来路**：合并 `main` 的播放器拆分（`b8fad4ca`）后，用户要求继续做「倍速时的音画同步」。旧 `lockSpeedForExternalAudio()`（7c945310 回退后的遗留）仍把外挂音轨锁在 1x，而当前 fork 的 `libijkplayer.so` 与 `ff_ffplay.c` 也没有 `compute_target_delay()` 的纯视频倍速补丁；只放开外挂音轨会变成视频恒 1x、音频在跑。
+  - **原生路**：fork `D:\Users\ASUS\Desktop\DEVELOP\ijkplayer-rebili` 的 `ijkmedia/ijkplayer/ff_ffplay.c` `compute_target_delay()` 重新加回 `else if (ffp && ffp->pf_playback_rate > 0.0f && ffp->pf_playback_rate != 1.0f) { delay /= ffp->pf_playback_rate; }`；WSL 用 NDK r30 只做 arm64 增量 `ndk-build`（不重编 ffmpeg），新 `libijkplayer.so`（393,760 字节，SHA256 前缀 `5B8C11A1874EB0C1`）覆盖 `app/libs/arm64-v8a/libijkplayer.so`；`libijkffmpeg.so`、`libijksdl.so` 未动。脚本 `outputs/ijk-lab/wsl-rebuild-player-speed.sh`，日志 `outputs/ijk-lab/wsl-rebuild-player-speed.log`（BUILD SUCCESSFUL / EXIT=0）。
+  - **应用路**：新增 `player/PlayerExternalAudioSpeedPolicy.kt`（`supportsPlaybackParams(sdkInt)`，API 23+）；`PlayerActivity.externalAudioSpeedApplied` 记录是否已给外挂音轨下发非 1x；`PlayerAudioOutput.applySpeedToExternalAudio(speed)` 用 `PlaybackParams().setSpeed(speed).setPitch(1.0f)` 同步，暂停时延后到 `syncExternalAudioPlayback()` 起播，API<23 或设备抛异常时回退旧 `lockSpeedForExternalAudio()`（锁 1x 并把滑条弹回、保持提示）；锁定态只放行 1x，`applySpeed()` 在写状态/改视频/改弹幕之前先判定，非 1x 直接拒绝，长按失败也不改倍速文字；`initAudioTrack()` 末尾不再无条件锁死，改为调用同步；`releaseAudioTrack()` 重置状态。`PlayerExternalAudioSpeedPolicyTest` 2 例。
+  - **L0**：`./gradlew.bat :app:assembleDebug --console=plain --max-workers=1 "-Pkotlin.daemon.jvmargs=-Xmx4096m -XX:+UseG1GC"` BUILD SUCCESSFUL（最终版本增量 32s，日志 `outputs/dash-speed-build.log`）；共存的 arm64 APK 21,427,324 字节（14:13:17，`app/build/outputs/apk/coexist/debug/app-coexist-arm64-v8a-debug.apk`）。`:app:testCoexistDebugUnitTest --tests PlayerExternalAudioSpeedPolicyTest --tests PlayerSpeedPolicyTest` 全过（2+9 例，0 失败；日志 `outputs/dash-speed-tests.log`）。
+  - **未验证（L2，交人工）**：真机离线（`adb devices` 为空）；需听本地缓存/DASH 双流在 2x、3x 长按、自定义 1.37x 下音画是否同步，起播/暂停/恢复与切集后是否仍齐，以及不支持 `PlaybackParams` 的设备回退 1x 时提示与滑条是否正常。
+
 - **26.12.17 界面一致性契约单测转绿（反馈 #568 / #588，L0 已验）**：
   - **来路**：先用刚写入的 `UiConsistencyContractTest` 暴露 4 项红、1 项绿（5 项中 4 项失败），再按失败清单改生产布局，不重做其它反馈。
   - **顶栏**：4 个布局的 `pageName` 统一改用 `TextAppearance.ReBili.PageTitle` 并移除节点上覆盖字号的 `@dimen/text_topbar`、手写 bold；涉及图片查看、按键绑定、主菜单与设置菜单页。
