@@ -78,7 +78,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE }
+    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE }
 
     data class GroupNode(
         val id: String,
@@ -242,13 +242,23 @@ object AppearanceTree {
         ),
 
         // ───────── 布局与尺寸 ─────────
+        // 反馈 #593：恢复默认 / 查看预览是影响整页的操作，用户要求放在最上面，不能压在长列表末尾。
+        Node(
+            "layout_reset", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_reset,
+            effect = Effect.RESET_LAYOUT, keywords = "还原"
+        ),
+        Node(
+            "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
+            effect = Effect.OPEN_PREVIEW, keywords = "预览"
+        ),
         // 「界面大小」（倍率）与「设置 Density」（绝对 DPI）按用户要求各自保留一行，不合并成档位：
         // 渲染层里绝对 Density 优先于倍率（见 `UiScaleInput.resolveDensityDpi`），两项都留着才看得见
         // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前一致，唯一的例外是 -1：
         // 它既是这里的 default（未设置），也是写侧认的「恢复默认」输入（见 `UiScaleInput.parseDensity`）。
         Node(
-            "ui_size", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.section_ui_size,
-            R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
+            "ui_size", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_size,
+            R.string.desc_setting_ui, dynDesc = DynDesc.UI_SIZE,
+            icon = R.drawable.icon_setting_layout_size,
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
         Node(
@@ -311,15 +321,6 @@ object AppearanceTree {
             gate = Gate.ISLAND_ENABLED, effect = Effect.OPEN_ISLAND, navTarget = "island",
             keywords = "灵动岛 状态 未读"
         ),
-        Node(
-            "layout_reset", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_reset,
-            effect = Effect.RESET_LAYOUT, keywords = "还原"
-        ),
-        Node(
-            "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
-            effect = Effect.OPEN_PREVIEW, keywords = "预览"
-        ),
-
         // ───────── 界面细节 ─────────
         Node(
             "marquee", GROUP_DETAILS, Kind.SWITCH, R.string.settingtext_settinggroupactivity_023,

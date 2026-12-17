@@ -27,6 +27,24 @@ class UiScaleInputTest {
     }
 
     @Test
+    fun parseUiSizeScale_acceptsOnlyTheInputDialogRange() {
+        assertEquals(0.25f, UiScaleInput.parseUiSizeScale("0.25"))
+        assertEquals(5.0f, UiScaleInput.parseUiSizeScale("5.0"))
+        assertEquals(1.25f, UiScaleInput.parseUiSizeScale(" 1,25 "))
+        // 布局适配页的「设置 Density」范围更大，不能拿来放宽界面大小输入弹窗。
+        for (input in listOf("", "abc", "0.24", "5.01", "0.1", "10", "NaN", "Infinity", "-1", null)) {
+            assertNull(input, UiScaleInput.parseUiSizeScale(input))
+        }
+    }
+
+    @Test
+    fun validUiSizeScale_fallsBackForCorruptPreference() {
+        assertEquals(1.33f, UiScaleInput.validUiSizeScale(1.33f))
+        assertEquals(1.0f, UiScaleInput.validUiSizeScale(0f))
+        assertEquals(1.0f, UiScaleInput.validUiSizeScale(Float.NaN))
+    }
+
+    @Test
     fun resolveFontScale_preservesExistingBaselineAndValidatesPreference() {
         assertEquals(1.3f, UiScaleInput.resolveFontScale(1.3f, false, 1f))
         assertEquals(1f, UiScaleInput.resolveFontScale(1.3f, true, 1f))

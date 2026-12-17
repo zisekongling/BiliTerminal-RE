@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui
 
+import com.RobinNotBad.BiliClient.activity.settings.AppearanceTree
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -196,6 +197,89 @@ class UiConsistencyContractTest {
     }
 
     /**
+     * 会转的加载圈必须跟随主题主色，不能再让一部分页面回到框架默认黑色（反馈 #590）。
+     *
+     * 水平进度条是确定进度，不在此列；真正 indeterminate 的 ProgressBar 统一从主题取色。
+     */
+    @Test
+    fun indeterminateProgressBarsUseThemePrimaryTint() {
+        val problems = ArrayList<String>()
+        var bars = 0
+        for (file in layoutFiles()) {
+            for (el in parse(file).elements()) {
+                if (el.shortName() != "ProgressBar") continue
+                if (el.getAttribute("style").contains("progressBarStyleHorizontal")) continue
+                if (el.attr(ANDROID_NS, "indeterminate") == "false") continue
+                bars++
+                val id = el.attr(ANDROID_NS, "id")?.substringAfter('/') ?: "(无 id)"
+                val tint = el.attr(ANDROID_NS, "indeterminateTint")
+                if (tint != PRIMARY_TINT) {
+                    problems += "${file.name}: $id 的 indeterminateTint=${tint ?: "<缺失>"}，应为 $PRIMARY_TINT"
+                }
+            }
+        }
+        assertTrue("只扫描到 $bars 个不定进度圈，测试可能失效", bars >= 5)
+        assertEquals(
+            "不定进度圈没有统一跟随主题主色，会和其它加载态一黑一彩（反馈 #590）：\n" +
+                problems.joinToString("\n"),
+            0,
+            problems.size
+        )
+    }
+
+    /**
+     * 「界面大小」和「字体大小倍率」是同一种缩放设置，必须用同一种进入交互（反馈 #593）。
+     *
+     * 前者原先直接在行内改数值，后者是点进去弹输入框；这里锁住两项都走导航 + 输入弹窗，
+     * 同时把「恢复默认 / 查看预览」移到这页的最上面。
+     */
+    @Test
+    fun layoutScaleControlsShareOneInteractionAndRecoveryActionsComeFirst() {
+        val nodes = AppearanceTree.nodesOf(AppearanceTree.GROUP_LAYOUT)
+        val ids = nodes.map { it.id }
+        assertTrue("布局与尺寸页缺少 ui_size，契约可能已过期", "ui_size" in ids)
+        assertTrue("布局与尺寸页缺少 font_size_scale，契约可能已过期", "font_size_scale" in ids)
+
+        assertEquals(
+            "「恢复默认 / 查看预览」应位于布局与尺寸页最上面，#593：实际顺序=$ids",
+            listOf("layout_reset", "layout_preview"),
+            ids.take(2)
+        )
+        val byId = nodes.associateBy { it.id }
+        val uiSize = byId.getValue("ui_size")
+        val fontScale = byId.getValue("font_size_scale")
+        assertEquals(
+            "界面大小与字体大小倍率应统一为点按进入输入弹窗，不能一个行内改、一个弹窗改（反馈 #593）",
+            AppearanceTree.Kind.NAV,
+            uiSize.kind
+        )
+        assertEquals(
+            "界面大小与字体大小倍率的交互类型不一致（反馈 #593）",
+            fontScale.kind,
+            uiSize.kind
+        )
+    }
+
+    /**
+     * 收藏夹的「听全部」是底栏的一等文字动作，不能只由 Activity 临时 new 出来并单独上色（反馈 #595）。
+     * 布局里必须明明白白声明它，才能和「多选」共用同一份颜色/尺寸角色，也才能被上面的契约扫描到。
+     */
+    @Test
+    fun multiEntryBarDeclaresListenAllAsALayoutAction() {
+        val file = File(layoutDir, "activity_simple_refresh.xml")
+        val doc = parse(file)
+        val bar = doc.elementById("multiEntryBar")
+        assertTrue("找不到 @id/multiEntryBar，契约可能已过期", bar != null)
+        val actionIds = bar!!.descendantElements()
+            .filter { it.tagName == "TextView" }
+            .mapNotNull { it.attr(ANDROID_NS, "id")?.substringAfter('/') }
+        assertTrue(
+            "multiEntryBar 必须在布局里声明 multiEntryListenAll，不能藏在 Activity 的临时 TextView 里（反馈 #595）：实际=$actionIds",
+            "multiEntryListenAll" in actionIds
+        )
+    }
+
+    /**
      * 列表底部操作条里的文字动作是同一级控件，应当共用一个文字色角色。
      *
      * 默认收藏夹截图（反馈 #595）里「多选」是灰的，「听全部」却单独用主题粉色；两者同排、同尺寸、
@@ -249,5 +333,6 @@ class UiConsistencyContractTest {
         const val CARD_TITLE_APPEARANCE = "@style/TextAppearance.ReBili.CardTitle"
         const val CARD_CAPTION_APPEARANCE = "@style/TextAppearance.ReBili.CardCaption"
         const val SETTINGS_SWITCH_STYLE = "@style/Widget.ReBili.SettingsSwitch"
+        const val PRIMARY_TINT = "?attr/colorPrimary"
     }
 }
