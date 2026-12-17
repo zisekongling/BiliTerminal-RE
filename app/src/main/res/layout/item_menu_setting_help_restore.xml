@@ -11,5 +11,4 @@
     android:gravity="center"
     android:paddingVertical="8dp"
     android:text="@string/btn_menu_help_restore"
-    android:textColor="?android:attr/textColorSecondary"
-    android:textSize="12sp" />
+    android:textAppearance="@style/TextAppearance.ReBili.SegmentedLabel" />

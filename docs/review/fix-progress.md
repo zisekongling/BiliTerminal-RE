@@ -18,6 +18,15 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 界面一致性契约单测转绿（反馈 #568 / #588，L0 已验）**：
+  - **来路**：先用刚写入的 `UiConsistencyContractTest` 暴露 4 项红、1 项绿（5 项中 4 项失败），再按失败清单改生产布局，不重做其它反馈。
+  - **顶栏**：4 个布局的 `pageName` 统一改用 `TextAppearance.ReBili.PageTitle` 并移除节点上覆盖字号的 `@dimen/text_topbar`、手写 bold；涉及图片查看、按键绑定、主菜单与设置菜单页。
+  - **设置文字**：11 个 `cell_setting_*` / `item_menu_setting*` 布局去掉 22 处字面 SP 字号覆盖；设置行、说明、分组标题统一挂 ReBili 语义文字角色，单选与输入框改挂 `TextAppearance.ReBili.Body`，保留可调字体的主题链路。
+  - **底部文字操作**：`activity_simple_main_refresh.xml` 的 `btnListenAll` 由 `?attr/colorPrimary` 改为 `?android:attr/textColorSecondary`，与多选 / 管理 / 多入口操作条同一颜色角色；计数与其它按钮不动。
+  - **契约自检**：修复到 0 处字面 SP 后，删除测试里“命中列表必须非空”的临时守卫，避免修好反而因 0 命中报错；其余断言不改。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.UiConsistencyContractTest"` 5 例全过；完整 standard 单测 487 suites / 5146 例，0 失败、0 错误、0 跳过；`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL，标准 / 共存两种 Debug 均编过。
+  - **未验证（L2，交人工）**：真机 / 模拟器上看四个顶栏、设置卡片与菜单设置页在默认与调大字体下的实际字号、颜色、对齐和换行，尤其帮助按钮展开多行说明、并排输入框提示不被裁切、底部“听全部”与其他文字操作观感一致。本轮只做 L0 静态布局契约，不证明真实渲染与触控。
+
 - **26.12.17 进度条阻尼方向改为起手快、后段慢（控制台反馈 #449，按用户新口径修正，L0 已验）**：
   - **来路**：控制台反馈 #449 复核重开（原现象见 26.12.09 A 组 #449；本次由用户经 lead 转达）。用户新口径原话：“阻尼进度条应该是开始快，后面慢，改成这样就没有问题了”。
   - **根因**：`app/src/main/java/com/RobinNotBad/BiliClient/player/PlayerSeekDamping.kt:35-41` 原曲线按 `r·|r|` 计算，起点导数为 0、位移越大越快；`app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt:9194-9197` 把归一化位移交给它后直接算进度，于是起手方向与用户要的“开始快，后面慢”相反。

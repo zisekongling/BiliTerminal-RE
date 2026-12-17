@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textSize="15sp" />
+            android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
 
         <TextView
             android:id="@+id/item_fixed"
@@ -27,8 +27,7 @@
             android:layout_height="wrap_content"
             android:paddingStart="8dp"
             android:text="@string/desc_menu_fixed"
-            android:textColor="?android:attr/textColorSecondary"
-            android:textSize="12sp"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:visibility="gone" />
 
         <!-- 启动页单选标记：本身不接收点击，点整行即可选中（避免复选框与整行两套点击区） -->

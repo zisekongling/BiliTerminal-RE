@@ -162,7 +162,6 @@ class UiConsistencyContractTest {
                 offenders += "$name: ${el.shortName()} $id 写死 android:textSize=\"$raw\""
             }
         }
-        assertTrue("设置布局扫描数量异常：只找到 ${offenders.size} 处", offenders.isNotEmpty())
         assertEquals(
             "设置界面仍有字面 SP 字号，绕开 TextAppearance/尺寸角色（反馈 #568/#588）：\n" +
                 offenders.distinct().sorted().joinToString("\n"),
