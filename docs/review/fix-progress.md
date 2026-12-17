@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 界面一致性反馈 #590 / #593 / #595 修复（L0 已验）**：
+  - **#590 加载圈颜色**：短视频列表、短视频旧页、短视频新页、听歌页圆屏 / 方屏共 5 个 `ProgressBar` 原来未声明 `android:indeterminateTint`，跟随框架默认黑色；现统一为 `?attr/colorPrimary`。`UiConsistencyContractTest` 新增约束：扫描全部布局，所有不定进度圈都必须显式取主题主色，水平确定进度条不在范围内。
+  - **#593 缩放设置交互**：`AppearanceTree` 的「界面大小」由行内输入改为 `Kind.NAV`，与「字体大小倍率」共用 `TerminalDialog.input`；`SettingGroupActivity` 保留原 0.25～5.0 范围（不算布局适配页 0.1～10 的 Density，也不改渲染优先级），新增 `UiScaleInput.parseUiSizeScale` / `validUiSizeScale`，点取消或输入非法不写盘，合法且变化时才写倍率、刷新全局缩放上下文并重建页面；行内始终显示当前倍率。布局与尺寸页的「恢复默认 / 查看预览」移到页顶，避免压到长页末尾。
+  - **#595 收藏夹底栏**：`activity_simple_refresh.xml` 明确声明 `multiEntryListenAll`，与「多选」同用 `0dp + weight=1`、统一 minimum height / padding / text size / 二级文字色 / ripple；`FavoriteVideoListActivity` 只 findViewById 并挂「听全部」行为，删除临时 `new TextView` 与单独染主题粉的代码。`UiConsistencyContractTest` 新增“动作必须在声明式布局里”的约束，`UiScaleInputTest` 新增 2 例校验输入范围与脏值回落。
+  - **L0**：新增 / 更新的契约与纯逻辑测试先暴露旧实现，再修复转绿；最终 `./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 497 suites / 5173 tests、0 failures / 0 errors / 0 skipped；`UiConsistencyContractTest` 8 例、`UiScaleInputTest` 19 例全过，standard / coexist 两种 Debug 均编过。本轮没有运行 coexist 单测任务（同源码、改动均为纯 JVM / 布局资源）。
+  - **未验证（L2，交人工）**：真机看 5 个加载圈实际是否跟随各主题主色；在布局与尺寸页确认「界面大小」与「字体大小倍率」都是点按弹输入框、取消不生效、0.25 / 5.0 边界与非法值提示、修改后当前页缩放立即更新，恢复默认 / 查看预览在页顶且仍能用；在窄屏收藏夹确认「听全部」与「多选」同字号、同灰色、等宽点击区，长标题「听全部」仍只显示一行且不挤掉「多选」。L0 只证明布局声明、数据范围和编译，不证明实际渲染与触控。
+
 - **26.12.17 界面一致性契约单测转绿（反馈 #568 / #588，L0 已验）**：
   - **来路**：先用刚写入的 `UiConsistencyContractTest` 暴露 4 项红、1 项绿（5 项中 4 项失败），再按失败清单改生产布局，不重做其它反馈。
   - **顶栏**：4 个布局的 `pageName` 统一改用 `TextAppearance.ReBili.PageTitle` 并移除节点上覆盖字号的 `@dimen/text_topbar`、手写 bold；涉及图片查看、按键绑定、主菜单与设置菜单页。

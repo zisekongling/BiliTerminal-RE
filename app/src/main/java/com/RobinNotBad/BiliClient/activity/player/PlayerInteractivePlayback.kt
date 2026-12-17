@@ -18,11 +18,15 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 
 internal fun PlayerActivity.loadInteractionVideo() {
+    // 离线包由私有侧从 Intent 里恢复互动状态，不访问互动接口。
+    if (OptionalFeatures.loadOfflineInteraction(this)) return
+    if (!isOnlineVideo) return
     CenterThreadPool.run {
         try {
             val graphVersion = PlayerApi.getInteractionGraphVersion(aid, cid)
@@ -140,6 +144,8 @@ private fun PlayerActivity.showInteractionQuestion(question: InteractionVideoDat
         }
 
         if (interactionChoiceLayout!!.childCount > 0) {
+            // 私有构建里给手表换成紧凑选项板；公开构建/私有注入不在场时保持原样式。
+            OptionalFeatures.styleInteractionChoices(this, interactionChoiceLayout!!)
             interactionChoiceLayout!!.visibility = View.VISIBLE
         }
     }
@@ -181,6 +187,9 @@ private fun PlayerActivity.createInteractionChoiceLayout() {
 
 private fun PlayerActivity.handleChoiceSelection(choice: InteractionVideoData.InteractionChoice) {
     hideInteractionChoices()
+
+    // 离线包内跳转只读本地文件；私有侧返回 false 时继续原来的在线流程。
+    if (OptionalFeatures.handleOfflineInteractionChoice(this, choice)) return
 
     if (choice.nativeAction != null && choice.nativeAction!!.isNotEmpty()) {
         interactionExpressions.executeNativeAction(choice.nativeAction!!)

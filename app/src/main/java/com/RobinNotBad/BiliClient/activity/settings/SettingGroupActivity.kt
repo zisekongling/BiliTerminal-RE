@@ -672,6 +672,8 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     private fun descOf(node: AppearanceTree.Node): String? = when (node.dynDesc) {
+        AppearanceTree.DynDesc.UI_SIZE ->
+            getString(R.string.setting_ui_size_current, currentUiSizeScale().toString())
         AppearanceTree.DynDesc.FONT_SIZE_SCALE ->
             getString(R.string.setting_font_size_scale_current, currentFontSizeScale().toString())
         AppearanceTree.DynDesc.CURRENT_FONT -> FontStyle.currentFileName()
@@ -852,15 +854,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.TOPBAR_HEIGHT -> UiScaleInput.parseTopbarHeight(raw)?.let {
                 SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
             }
-            // 界面大小（倍率）与设置 Density（绝对值）各写各的键，和改造前逐字一致：
-            // 渲染层绝对 Density 优先于倍率（`UiScaleInput.resolveDensityDpi`），所以这里不做任何归位。
-            AppearanceTree.Effect.UI_SIZE -> {
-                val dpiScale = raw.toFloatOrNull() ?: return
-                if (dpiScale in 0.25f..5.0f) {
-                    SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpiScale)
-                    BiliTerminal.DPI_FORCE_CHANGE = true
-                }
-            }
             // -1 是「恢复默认」的哨兵值，必须放行：这个框的默认值本身就是 -1，以前这里只认
             // `>= 72`，于是用户照着默认值输入 -1 会被静默丢弃、存档永远停在旧值（线上反馈
             // 「默认是 -1，可是设置不回去了」）。取值口径统一由 UiScaleInput.parseDensity 判定。
@@ -911,6 +904,7 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
+            AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
@@ -942,6 +936,38 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
     )
 
+    private fun currentUiSizeScale(): Float = UiScaleInput.validUiSizeScale(
+        SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1.0f)
+    )
+
+    /**
+     * 界面大小与字体大小倍率统一走同一种输入弹窗（反馈 #593）。
+     *
+     * 旧实现前者在行内每改一个字符就写盘，后者是确认后才生效的弹窗，两者的取消/校验/生效时机完全不同。
+     * 现在确认合法且值有变化后才写入，随后刷新全局缩放上下文并重建当前页，避免“值改了但当前页还是旧倍率”。
+     */
+    private fun showUiSizeDialog() {
+        TerminalDialog.input(
+            this,
+            title = getString(R.string.section_ui_size),
+            hint = getString(R.string.setting_ui_size_hint),
+            initialText = currentUiSizeScale().toString(),
+            confirmText = getString(android.R.string.ok),
+            validate = { raw ->
+                if (UiScaleInput.parseUiSizeScale(raw) == null) getString(R.string.setting_ui_size_invalid)
+                else null
+            }
+        ) { raw ->
+            val newValue = UiScaleInput.parseUiSizeScale(raw) ?: return@input
+            if (newValue != currentUiSizeScale()) {
+                SharedPreferencesUtil.putFloat(SettingsKeys.DPI, newValue)
+                BiliTerminal.DPI_FORCE_CHANGE = true
+                BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                recreate()
+            }
+        }.show()
+    }
+
     private fun showFontSizeScaleDialog() {
         TerminalDialog.input(
             this,
@@ -963,7 +989,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }.show()
     }
 
-    /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
+    /** 「布局与尺寸」页顶的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
         val fontChanged = currentFontSizeScale() != UiScaleInput.FONT_SCALE_DEFAULT
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)

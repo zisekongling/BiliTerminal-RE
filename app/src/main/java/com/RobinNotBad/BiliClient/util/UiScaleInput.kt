@@ -25,6 +25,21 @@ object UiScaleInput {
     const val FONT_SCALE_MAX = 2.0f
     const val FONT_SCALE_DEFAULT = 1.0f
 
+    /** 「界面大小」的历史有效范围；它与布局适配页「设置 Density」的 0.1~10 是两项不同设置。 */
+    const val UI_SIZE_MIN = 0.25f
+    const val UI_SIZE_MAX = 5.0f
+
+    @JvmStatic
+    fun parseUiSizeScale(text: CharSequence?): Float? {
+        val value = text?.toString()?.trim()?.replace(',', '.')?.toFloatOrNull() ?: return null
+        return value.takeIf { it in UI_SIZE_MIN..UI_SIZE_MAX && !it.isNaN() }
+    }
+
+    /** 读侧遇到历史非法值统一回默认 1.0，避免把脏数据显示成当前倍率。 */
+    @JvmStatic
+    fun validUiSizeScale(value: Float): Float =
+        value.takeIf { it in UI_SIZE_MIN..UI_SIZE_MAX && !it.isNaN() } ?: 1.0f
+
     fun parseFontScale(text: String): Float? =
         text.trim().replace(',', '.').toFloatOrNull()?.takeIf { it in FONT_SCALE_MIN..FONT_SCALE_MAX }
 

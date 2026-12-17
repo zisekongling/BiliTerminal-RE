@@ -384,6 +384,21 @@
                 android:textSize="@dimen/action_bar_text"
                 android:textColor="?android:attr/textColorSecondary" />
 
+            <TextView
+                android:id="@+id/multiEntryListenAll"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:minHeight="@dimen/action_bar_min_height"
+                android:paddingVertical="@dimen/action_bar_padding_v"
+                android:background="?attr/selectableItemBackground"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/audio_entry_listen_all"
+                android:textSize="@dimen/action_bar_text"
+                android:textColor="?android:attr/textColorSecondary" />
+
         </LinearLayout>
 
     </LinearLayout>

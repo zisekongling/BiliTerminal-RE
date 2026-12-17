@@ -2013,4 +2013,113 @@ object OptionalFeatures {
         Logu.w("OptionalFeatures", "blackroomCommentFragment failed: " + e.message)
         null
     }
+
+    // ==================== 旧播放器控制层的可选工具挂点 ====================
+
+    /**
+     * 旧版控制层重摆按钮后调用，让可选功能有机会往右列补自己的工具按钮。
+     *
+     * 公开构建里没有实现方，这里是 no-op；私有实现不在场时播放器行为不变。
+     * 新 UI 分支不调用：它由另一套 overlay 接管，不共用旧按钮槽位。
+     */
+    fun refreshPlayerToolbar(activity: Activity) {
+        try {
+            holderMethod("refreshPlayerToolbar", Activity::class.java)?.invoke(null, activity)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "refreshPlayerToolbar failed: " + e.message)
+        }
+    }
+
+    /**
+     * 旧播放器弹出互动选项后调用：让私有实现把原生大选项板换成手表可用的紧凑样式。
+     *
+     * 公开构建里是 no-op，原有选项的尺寸、间距、点击回调全部不变；私有实现只重排
+     * 与美化已经带有点击回调的子 View，不接触图数据与选择逻辑。
+     */
+    fun styleInteractionChoices(activity: Activity, container: ViewGroup) {
+        try {
+            holderMethod(
+                "styleInteractionChoices",
+                Activity::class.java,
+                ViewGroup::class.java
+            )?.invoke(null, activity, container)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "styleInteractionChoices failed: " + e.message)
+        }
+    }
+
+    /**
+     * 当前播放页是不是私有互动离线包。公开构建/普通在线和本地视频都返回 false。
+     */
+    fun isOfflineInteraction(activity: Activity): Boolean {
+        return try {
+            holderMethod("isOfflineInteraction", Activity::class.java)?.invoke(null, activity) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "isOfflineInteraction failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 从离线包恢复互动状态；返回 true 表示已接管，不再走在线取图/取边。
+     */
+    fun loadOfflineInteraction(activity: Activity): Boolean {
+        return try {
+            holderMethod("loadOfflineInteraction", Activity::class.java)?.invoke(null, activity) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "loadOfflineInteraction failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 离线包内处理一次互动选项；返回 true 表示已接管，不再走在线取边/在线取流。
+     */
+    fun handleOfflineInteractionChoice(activity: Activity, choice: Any): Boolean {
+        return try {
+            val method = holderMethod(
+                "handleOfflineInteractionChoice",
+                Activity::class.java,
+                Class.forName("com.RobinNotBad.BiliClient.model.InteractionVideoData\$InteractionChoice")
+            )
+            method?.invoke(null, activity, choice) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleOfflineInteractionChoice failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 普通缓存页点中一条缓存时先问私有实现：它是不是互动视频缓存？
+     * 返回 true 表示已由私有实现起播（或已提示尚未缓存完），公开侧不要再走普通多 P 播放。
+     * 公开构建恒为 false，普通缓存行为不变。
+     */
+    fun openOfflineInteractionCache(activity: Activity, title: String, externalRoot: String?): Boolean {
+        return try {
+            holderMethod(
+                "openOfflineInteractionCache",
+                Activity::class.java,
+                String::class.java,
+                String::class.java
+            )?.invoke(null, activity, title, externalRoot) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "openOfflineInteractionCache failed: " + e.message)
+            false
+        }
+    }
+
+    /** 整夹连播 / 听歌队列用它跳过互动视频缓存，避免把各个分镜当成普通多 P 或音频曲目。 */
+    fun isOfflineInteractionCache(activity: Activity, title: String, externalRoot: String?): Boolean {
+        return try {
+            holderMethod(
+                "isOfflineInteractionCache",
+                Activity::class.java,
+                String::class.java,
+                String::class.java
+            )?.invoke(null, activity, title, externalRoot) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "isOfflineInteractionCache failed: " + e.message)
+            false
+        }
+    }
 }
