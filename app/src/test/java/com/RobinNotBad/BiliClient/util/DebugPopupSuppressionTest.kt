@@ -66,7 +66,7 @@ class DebugPopupSuppressionTest {
             "checkAnnouncement：公告弹窗（已读计数仍要推进，所以门只拦 showText，不在方法开头返回）"
         ),
         Site(
-            "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt",
+            "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerTimelineMarkers.kt",
             "if (BiliTerminal.isAutoPopupSuppressed()) return",
             "maybeShowSkipGuide：片头片尾跳过引导"
         ),
@@ -86,8 +86,8 @@ class DebugPopupSuppressionTest {
             "私信页：每次进会话都弹的拦截提示（26.11.23 起粉丝团会话不弹——它只读，不存在「发了被拦截」）"
         ),
         Site(
-            "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt",
-            "if (BiliTerminal.isAutoPopupSuppressed()) return\n        if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOCK_HINT_SHOWN, false)) return",
+            "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerControlLayout.kt",
+            "if (BiliTerminal.isAutoPopupSuppressed()) return\n    if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOCK_HINT_SHOWN, false)) return",
             "播放页：触摸锁定的首次说明（门必须在记账 putBoolean 之前）"
         ),
         Site(
