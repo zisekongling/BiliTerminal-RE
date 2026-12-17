@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -378,16 +379,25 @@ object AppearanceTree {
     fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
 
     /**
-     * 搜索和分组页共用同一组可见项。
+     * 这个节点此刻是否该出现——分组页与设置搜索**共用这一个判据**，别再各写一套
+     * （以前分组页过滤、搜索却直接遍历 [nodesOf]，会把隐藏项搜出来）。
      *
-     * 液态玻璃开启时隐藏旧的「玻璃质感」开关与预设：两套半透明机制互斥（见 [GlassStyle.isEnabled]），
-     * 旧的那套此时不生效，留在页面上只会让人以为点了没反应。
+     * - 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 [IslandPolicy.FEATURE_ENABLED]）；
+     * - 液态玻璃开启时隐藏旧的「玻璃质感」开关与预设：两套半透明机制互斥
+     *   （见 [com.RobinNotBad.BiliClient.ui.appearance.GlassStyle.isEnabled]）。
      */
-    fun visibleNodesOf(group: String): List<Node> {
-        val nodes = nodesOf(group)
-        if (group != GROUP_VISUAL || !UiStyle.isLiquid()) return nodes
-        return nodes.filterNot { it.effect == Effect.GLASS || it.effect == Effect.GLASS_PRESET }
+    fun isNodeVisible(
+        node: Node,
+        liquid: Boolean = UiStyle.isLiquid(),
+        island: Boolean = IslandPolicy.FEATURE_ENABLED
+    ): Boolean {
+        if (node.gate == Gate.ISLAND_ENABLED && !island) return false
+        if (liquid && (node.effect == Effect.GLASS || node.effect == Effect.GLASS_PRESET)) return false
+        return true
     }
+
+    /** 某一组此刻可见的条目；分组页和设置搜索索引都从这里取，不再直接遍历 [nodesOf]。 */
+    fun visibleNodesOf(group: String): List<Node> = nodesOf(group).filter { isNodeVisible(it) }
 
     fun group(id: String): GroupNode? = GROUPS.firstOrNull { it.id == id }
 

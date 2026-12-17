@@ -615,7 +615,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
-    /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
+    /** 树里任一分组页的条目，全部来自 [AppearanceTree.visibleNodesOf]（与设置搜索同一可见性判据）。 */
     private fun buildTreeGroup(groupId: String) {
         val strict = UiStyle.isStrict()
         val liquid = UiStyle.isLiquid()
@@ -626,16 +626,11 @@ class SettingGroupActivity : RefreshListActivity() {
             note(getString(R.string.liquid_style_preferences))
         }
         for (node in AppearanceTree.visibleNodesOf(groupId)) {
-            if (gateOpen(node.gate)) renderNode(node)
+            renderNode(node)
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
                 note(getString(R.string.strict_style_preferences))
             }
         }
-    }
-
-    private fun gateOpen(gate: AppearanceTree.Gate): Boolean = when (gate) {
-        AppearanceTree.Gate.ALWAYS -> true
-        AppearanceTree.Gate.ISLAND_ENABLED -> IslandPolicy.FEATURE_ENABLED
     }
 
     private fun renderNode(node: AppearanceTree.Node) {

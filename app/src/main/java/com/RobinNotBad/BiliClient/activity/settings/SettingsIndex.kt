@@ -55,15 +55,13 @@ object SettingsIndex {
             list += Entry(groupTitle, text(group.desc), group.keywords + " " + groupTitle) { a ->
                 openGroup(a, group.id, groupTitle, null)
             }
-            for (node in AppearanceTree.nodesOf(group.id)) {
-                // 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 IslandPolicy.FEATURE_ENABLED）
-                if (IslandPolicy.FEATURE_ENABLED || node.gate != AppearanceTree.Gate.ISLAND_ENABLED) {
-                    list += Entry(
-                        text(node.title),
-                        if (node.desc != 0) text(node.desc) else "",
-                        node.keywords
-                    ) { a -> openGroup(a, group.id, groupTitle, text(node.title)) }
-                }
+            // 可见性与分组页共用 AppearanceTree.visibleNodesOf：灵动岛总闸、液态玻璃隐藏项都在那里判
+            for (node in AppearanceTree.visibleNodesOf(group.id)) {
+                list += Entry(
+                    text(node.title),
+                    if (node.desc != 0) text(node.desc) else "",
+                    node.keywords
+                ) { a -> openGroup(a, group.id, groupTitle, text(node.title)) }
             }
         }
         return list
