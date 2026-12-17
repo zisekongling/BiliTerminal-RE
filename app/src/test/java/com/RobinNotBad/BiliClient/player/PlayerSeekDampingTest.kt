@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * [PlayerSeekDamping] 的纯函数单测（控制台反馈 #449）。
  *
- * 阻尼的「手感」只能人判（L2），这里只钉住四条数学性质：单调、对称、钳位、锚点不动。
+ * 阻尼的「手感」只能人判（L2），这里钉住数学性质：起手最快且逐段减速、单调、对称、钳位、锚点不动。
  */
 class PlayerSeekDampingTest {
 
@@ -34,9 +34,9 @@ class PlayerSeekDampingTest {
     }
 
     @Test
-    fun offsetSquaresTheRatioAndClamps() {
-        assertEquals(0.01f, PlayerSeekDamping.offset(0.1f), eps)
-        assertEquals(0.25f, PlayerSeekDamping.offset(0.5f), eps)
+    fun offsetFollowsQuadraticEaseOutAndClamps() {
+        assertEquals(0.19f, PlayerSeekDamping.offset(0.1f), eps)
+        assertEquals(0.75f, PlayerSeekDamping.offset(0.5f), eps)
         assertEquals(1f, PlayerSeekDamping.offset(1f), eps)
         // 越界的位移按满格算，不许把进度推出轨道
         assertEquals(1f, PlayerSeekDamping.offset(4f), eps)
@@ -44,10 +44,26 @@ class PlayerSeekDampingTest {
     }
 
     @Test
+    fun offsetStartsFastestAndDecelerates() {
+        var previousValue = PlayerSeekDamping.offset(0f)
+        var previousGain = Float.POSITIVE_INFINITY
+        // 均匀增加位移：每段增量应严格递减，第一段最大，最后一段最小但仍为正。
+        for (step in 1..20) {
+            val value = PlayerSeekDamping.offset(step / 20f)
+            val gain = value - previousValue
+            assertTrue("进度增量必须保持为正", gain > eps)
+            assertTrue("位移越大每段增量应越小：上一段 $previousGain，本段 $gain", gain < previousGain - eps)
+            previousValue = value
+            previousGain = gain
+        }
+        assertEquals(1f, previousValue, eps)
+    }
+
+    @Test
     fun fractionKeepsAnchorAndClampsToTrack() {
         assertEquals(0.5f, PlayerSeekDamping.fraction(0.5f, 0f), eps)
-        assertEquals(0.51f, PlayerSeekDamping.fraction(0.5f, 0.1f), eps)
-        assertEquals(0.49f, PlayerSeekDamping.fraction(0.5f, -0.1f), eps)
+        assertEquals(0.69f, PlayerSeekDamping.fraction(0.5f, 0.1f), eps)
+        assertEquals(0.31f, PlayerSeekDamping.fraction(0.5f, -0.1f), eps)
         // 推到轨道外不越界
         assertEquals(1f, PlayerSeekDamping.fraction(0.9f, 0.6f), eps)
         assertEquals(0f, PlayerSeekDamping.fraction(0.1f, -0.6f), eps)
