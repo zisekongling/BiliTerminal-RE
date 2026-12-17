@@ -18,6 +18,14 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 进度条阻尼方向改为起手快、后段慢（控制台反馈 #449，按用户新口径修正，L0 已验）**：
+  - **来路**：控制台反馈 #449 复核重开（原现象见 26.12.09 A 组 #449；本次由用户经 lead 转达）。用户新口径原话：“阻尼进度条应该是开始快，后面慢，改成这样就没有问题了”。
+  - **根因**：`app/src/main/java/com/RobinNotBad/BiliClient/player/PlayerSeekDamping.kt:35-41` 原曲线按 `r·|r|` 计算，起点导数为 0、位移越大越快；`app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt:9194-9197` 把归一化位移交给它后直接算进度，于是起手方向与用户要的“开始快，后面慢”相反。
+  - **改法**：`PlayerSeekDamping.kt:35-40` 改为二次缓出 `e(a)=a(2-a)`（`a` 为钳位后位移的绝对值，符号保留）：导数 `2(1-a)` 在起点最大、随位移增加递减，满程为 0；位移 10%→19%、50%→75%、100%→100%，起手约为手指两倍、平均一倍；不用 `sqrt` 是因为它在 0 处斜率无穷，会放大抖动。`PlayerSeekDampingTest.kt:46-60` 保留单调、对称、钳位、锚点用例，更新曲线期望，并新增 20 个等距采样点严格递减的减速性质。`strings.xml:3367` 的设置说明、`SettingsKeys.kt:474-478`、`PlayerActivity.kt:9158` 与 `docs/FEATURES.md` 两处说明同步改成新方向。
+  - **口径**：只反转纯函数的阻尼方向并同步文案；不改 `TAP_SLOP_DP=3dp`、触摸接管、锚点、左右对称、`offset` 越界钳到 ±1、`fraction` 钳到 0..1、松手落点、轻点跳按点或可关闭的绝对映射。未动设置键名、默认值与 `PlayerActivity` 业务逻辑，也未纳入其它反馈。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL（1m26s，两种 flavor 的 Debug 均编过）；standard 单测 486 suites / 5141 例，0 失败、0 错误、0 跳过；`PlayerSeekDampingTest` 5 例全过。未运行 coexist 单测任务（同一源码/纯 JVM 函数），未做 L1。
+  - **未验证（L2，交人工）**：在手表 / 模拟器上打开默认阻尼播放视频，分别短拖、拖半程、拖满程，确认“起手快、后段逐渐慢”的实际手感、左右对称；松手落点与预览一致；关掉后恢复原生绝对映射；轻点仍跳到按点位置，拖入取消胶囊仍能取消。L0 只证明数学曲线与编译，不证明真机触控手感。
+
 - **26.12.16 用户主页粉丝 / 勋章 / 关注统计溢出屏幕（控制台反馈 #537，L0 已验）**：
   - **来路**：HUAWEI Simba-AL00，控制台上报版本 26120701。用户原话：“在查看用户的主页时，如果粉丝太多，就会把关注按钮顶到屏幕外面去”；随后澄清不是顶部「关注」按钮，而是「查看粉丝勋章」同一行末尾的「XXX关注」。320×320 反馈截图中，粉丝数与勋章占满一行，末尾关注数被右缘裁掉。
   - **根因**：`app/src/main/res/layout/cell_user_info.xml:46-98` 的 `userFollowers`、`userMedal`、`medalDivider`、`userFollowings` 原来都是 `wrap_content`，三项文字与分隔线只靠 `start_toEnd` 从左依次串联，末项没有右边界约束、没有折行或收缩；`app/src/main/java/com/RobinNotBad/BiliClient/adapter/dynamic/UserDynamicAdapter.kt:207-228` 直接填入服务端粉丝数与关注数，计数变长或系统字号 / 界面缩放大时，整条统计超过父宽，末尾关注数连同其点击区被顶出屏幕。
