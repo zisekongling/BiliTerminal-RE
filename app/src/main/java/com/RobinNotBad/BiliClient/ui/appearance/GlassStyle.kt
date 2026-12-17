@@ -49,7 +49,14 @@ object GlassStyle {
     /** 默认关闭：不改老用户观感。 */
     const val DEFAULT = false
 
-    fun isEnabled(): Boolean = SharedPreferencesUtil.getBoolean(KEY, DEFAULT) && !UiStyle.isStrict()
+    /**
+     * 旧「玻璃质感组件」是否生效。
+     *
+     * 与液态玻璃互斥（26.12.17）：液态玻璃开启时它不生效（设置页也把那两行藏起来），
+     * 免得两套半透明机制叠在一起。严格 M3 档同样不生效（保持拆分前的一致表现）。
+     */
+    fun isEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(KEY, DEFAULT) && !UiStyle.isStrict() && !UiStyle.isLiquid()
 
     /** 主题 key → 玻璃覆盖层（纯函数，供 JVM 单测）。未知 key 与 [ColorScheme.themeResId] 一样回落到 B站粉。 */
     fun overlayResId(themeKey: String): Int = when (themeKey) {

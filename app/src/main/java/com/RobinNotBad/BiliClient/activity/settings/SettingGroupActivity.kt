@@ -617,17 +617,18 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
     private fun buildTreeGroup(groupId: String) {
-        val style = UiStyle.current()
-        val strict = UiStyle.isStrict(style)
-        val liquid = UiStyle.isLiquid(style)
-        val hint = if (liquid) R.string.liquid_style_preferences else R.string.strict_style_preferences
+        val strict = UiStyle.isStrict()
+        val liquid = UiStyle.isLiquid()
         if (strict && (groupId == AppearanceTree.GROUP_VISUAL || groupId == AppearanceTree.GROUP_BACKDROP)) {
-            note(getString(hint))
+            note(getString(R.string.strict_style_preferences))
         }
-        for (node in AppearanceTree.visibleNodesOf(groupId, style)) {
+        if (liquid && groupId == AppearanceTree.GROUP_VISUAL) {
+            note(getString(R.string.liquid_style_preferences))
+        }
+        for (node in AppearanceTree.visibleNodesOf(groupId)) {
             if (gateOpen(node.gate)) renderNode(node)
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
-                note(getString(hint))
+                note(getString(R.string.strict_style_preferences))
             }
         }
     }
@@ -783,6 +784,11 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.GLASS -> {
                 AppearanceManager.setGlassComponents(checked)
+                recreateAfterSwitchAnim()
+            }
+            // 液态玻璃独立于风格：只切这一个布尔，不动风格、配色和字号。
+            AppearanceTree.Effect.LIQUID_GLASS -> {
+                AppearanceManager.setLiquidGlass(checked)
                 recreateAfterSwitchAnim()
             }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新

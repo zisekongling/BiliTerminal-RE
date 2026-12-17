@@ -165,6 +165,17 @@ object SettingsKeys {
      * 见 `ui/appearance/GlassPreset`。只在 [UI_GLASS_COMPONENTS] 开启时才有视觉作用。
      */
     const val UI_GLASS_PRESET = "ui_glass_preset"
+    /**
+     * 液态玻璃效果开关（独立于界面风格）。
+     *
+     * 和 [UI_STYLE] 是两回事：风格决定控件形状（M3 / 严格 M3 / 能量 / 经典），
+     * 本开关决定「表面是否做成可折射的玻璃」。开启后背景图与弥散光晕参与折射
+     * （见 `ui/appearance/LiquidGlass`）。开启时旧的 [UI_GLASS_COMPONENTS] / [UI_GLASS_PRESET]
+     * 不生效（两套半透明机制互斥，设置页会把那两行藏起来）。
+     * 旧存档 `ui_style=liquid_glass` 由 [com.RobinNotBad.BiliClient.ui.appearance.UiStyle.current]
+     * 迁移成「严格 M3 + 本开关开启」。
+     */
+    const val UI_LIQUID_GLASS = "ui_liquid_glass"
     /** 暗色 / 亮色模式（"dark" / "light"），见 `ui/appearance/ColorMode`。 */
     const val UI_COLOR_MODE = "ui_color_mode"
     /**

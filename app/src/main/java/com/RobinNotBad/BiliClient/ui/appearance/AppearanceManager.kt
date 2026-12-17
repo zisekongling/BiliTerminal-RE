@@ -66,6 +66,8 @@ object AppearanceManager {
         val glassComponents: Boolean,
         /** 玻璃质感预设档位（[GlassPreset.BALANCED] / [GlassPreset.STEADY] / [GlassPreset.CRYSTAL]）。 */
         val glassPreset: String,
+        /** 液态玻璃效果开关（独立于界面风格，见 [UiStyle.isLiquid]）。 */
+        val liquidGlass: Boolean,
         val version: Int
     )
 
@@ -97,6 +99,7 @@ object AppearanceManager {
         ambientGlowSource = AmbientGlow.currentSource(),
         glassComponents = GlassStyle.isEnabled(),
         glassPreset = GlassPreset.current(),
+        liquidGlass = UiStyle.isLiquid(),
         version = version()
     )
 
@@ -191,6 +194,17 @@ object AppearanceManager {
     /** 写入玻璃质感预设档位（已规整到合法值）。与开关一样在创建页面时决定样式，靠版本号让其它页面重建。 */
     fun setGlassPreset(value: String) {
         SharedPreferencesUtil.putStringSync(GlassPreset.KEY, GlassPreset.normalize(value))
+        bumpVersion()
+    }
+
+    /**
+     * 写入液态玻璃效果开关。
+     *
+     * 与界面风格互相独立——不动风格、配色和字号，只决定是否在窗口背景上画液态玻璃。
+     * 靠 [bumpVersion] 让已创建的页面在下次 `onResume` 时重建。
+     */
+    fun setLiquidGlass(enabled: Boolean) {
+        SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_LIQUID_GLASS, enabled)
         bumpVersion()
     }
 

@@ -726,10 +726,12 @@ object ColorScheme {
      * 根布局本来就不设底色、靠窗口背景透出；短视频外壳与短视频详情壳例外（历史上为了压住视频
      * 黑底写了不透明色），它们按本判断在有窗口背景时把底色退回透明。
      */
-    fun hasWindowBackdrop(): Boolean = when (UiStyle.current()) {
-        UiStyle.LIQUID -> true
-        UiStyle.STRICT -> false
-        else -> BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+    fun hasWindowBackdrop(): Boolean {
+        if (UiStyle.isLiquid()) return true
+        return when (UiStyle.current()) {
+            UiStyle.STRICT -> false
+            else -> BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+        }
     }
 
     fun applyWindowTheme(activity: Activity) {
@@ -767,12 +769,14 @@ object ColorScheme {
             android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val isLightNight = nightMode == android.content.res.Configuration.UI_MODE_NIGHT_NO
         val style = UiStyle.current()
-        val strict = style == UiStyle.STRICT
+        val liquid = UiStyle.isLiquid()
+        // 液态玻璃是独立开关：开着时严格 M3 也允许背景图与光晕参与折射（交接口径）。
+        val strict = style == UiStyle.STRICT && !liquid
         val glowEnabled = !strict && AmbientGlow.isEnabled()
         val wallpaper = if (strict) null else BackgroundImage.drawable(isLightNight, BACKGROUND)
-        if (UiStyle.isLiquid(style)) {
+        if (liquid) {
             val glow = if (glowEnabled) {
-                AmbientGlow.createOverlayDrawable(getCurrentThemeName(), false, AmbientGlow.currentSource())
+                AmbientGlow.createOverlayDrawable(getCurrentThemeName(), isLightNight, AmbientGlow.currentSource())
             } else null
             LiquidGlass.install(activity, wallpaper, glow)
             return

@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.17 液态玻璃从界面风格拆成独立开关（交接文档接续第 1 步）**：`ui_style` 移除第五档 `liquid_glass`，只保留四档（`m3` / `m3_strict` / `energy` / `classic`）；新增 `SettingsKeys.UI_LIQUID_GLASS`（`ui_liquid_glass`）布尔开关与 `AppearanceManager.setLiquidGlass`。`UiStyle.isLiquid()` 改读开关、`isStrict()` 只认 `m3_strict`；`UiStyle.current()` 读到旧值 `liquid_glass` 时一次性改写为 `m3_strict` 并把开关置 true。设置树在「视觉效果」里加「液态玻璃」开关（`Effect.LIQUID_GLASS`）；液态玻璃开启时隐藏并停用旧「玻璃质感」与预设（`GlassStyle.isEnabled()` 加 `&& !UiStyle.isLiquid()`）。`UiStyle.applyTo` 只在严格 M3 + 液态玻璃时叠 `ThemeOverlay.ReBili.UiStyle.Liquid`；`ColorScheme.applyWindowTheme` 的液态分支看开关，并允许背景图与弥散光晕参与折射。单测 `AppearanceManagerTest` / `ColorSchemeTest` 里第五档的旧断言改成新口径并新增迁移用例。L0：只做了 `:app:compileStandardDebugKotlin` + `:app:compileStandardDebugUnitTestKotlin`（BUILD SUCCESSFUL），按用户要求暂不跑单测。
+
 - **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
   - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
   - **回传挂点**：`OptionalFeatures` 增加 `REQUEST_INTERACTION_TIMELINE` 与 `handleInteractionTimelineJump`，由 `PlayerActivity.onActivityResult` 转发给可选私有模块；`PlayerInteractivePlayback.jumpToInteractionPage` 从 `private` 调为模块内 `internal` 供复用。公开构建没有私有模块时仍走原分支；`docs/optional-features.md` 门面表同步。互动离线逻辑及实测只记私有仓。

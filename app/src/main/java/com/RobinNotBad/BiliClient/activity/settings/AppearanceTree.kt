@@ -58,7 +58,7 @@ object AppearanceTree {
     enum class Effect {
         NONE,
         COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
-        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
+        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, LIQUID_GLASS, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
@@ -186,6 +186,12 @@ object AppearanceTree {
             R.string.desc_setting_ambient_glow_source, AmbientGlow.KEY_SOURCE,
             default = AmbientGlow.DEFAULT_SOURCE,
             effect = Effect.AMBIENT_GLOW_SOURCE, options = Options.AMBIENT_SOURCE, keywords = "光晕位置"
+        ),
+        // 26.12.17：液态玻璃从「界面风格」第五档拆出来，变成任何风格下都能开的独立效果。
+        Node(
+            "liquid_glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_liquid_glass,
+            R.string.desc_setting_index_liquid_glass, SettingsKeys.UI_LIQUID_GLASS, default = "false",
+            effect = Effect.LIQUID_GLASS, keywords = "液态玻璃 玻璃 折射 透镜 液态"
         ),
         Node(
             "glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_glass_components,
@@ -371,10 +377,15 @@ object AppearanceTree {
     /** 某一组里的条目，顺序即页面顺序。 */
     fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
 
-    /** 搜索和分组页共用同一组可见项，避免定位到液态玻璃中隐藏的旧预设。 */
-    fun visibleNodesOf(group: String, style: String = UiStyle.current()): List<Node> {
+    /**
+     * 搜索和分组页共用同一组可见项。
+     *
+     * 液态玻璃开启时隐藏旧的「玻璃质感」开关与预设：两套半透明机制互斥（见 [GlassStyle.isEnabled]），
+     * 旧的那套此时不生效，留在页面上只会让人以为点了没反应。
+     */
+    fun visibleNodesOf(group: String): List<Node> {
         val nodes = nodesOf(group)
-        if (group != GROUP_VISUAL || !UiStyle.isLiquid(style)) return nodes
+        if (group != GROUP_VISUAL || !UiStyle.isLiquid()) return nodes
         return nodes.filterNot { it.effect == Effect.GLASS || it.effect == Effect.GLASS_PRESET }
     }
 

@@ -72,23 +72,38 @@ class AppearanceManagerTest {
         assertEquals(UiStyle.VALUES.size, UiStyle.DISPLAY_NAMES.size)
         assertEquals(UiStyle.M3, UiStyle.normalize(null))
         assertEquals(UiStyle.M3, UiStyle.normalize("unknown"))
-        for (style in listOf("m3", "classic", "energy", "m3_strict", "liquid_glass")) {
+        for (style in listOf("m3", "classic", "energy", "m3_strict")) {
             assertEquals(style, UiStyle.normalize(style))
         }
+        // 26.12.17：液态玻璃不再是一档风格，旧存档值归一成严格 M3（开关由 UiStyle.current 补写）。
+        assertEquals(UiStyle.STRICT, UiStyle.normalize(UiStyle.LIQUID))
         val overlay = UiStyle.overlayResId(UiStyle.STRICT, light = false)
         assertTrue(overlay != 0)
         assertEquals(overlay, UiStyle.overlayResId(UiStyle.STRICT, light = true))
-        assertTrue(UiStyle.isLiquid(UiStyle.LIQUID))
-        assertTrue(UiStyle.isStrict(UiStyle.LIQUID))
     }
 
     @Test
-    fun liquidStyle_usesSeparateSlotAndKeepsWearControls() {
-        AppearanceManager.setUiStyle(UiStyle.LIQUID)
+    fun liquidGlass_isAnIndependentSwitch() {
+        AppearanceManager.setUiStyle(UiStyle.M3)
+        assertFalse(UiStyle.isLiquid())
+        AppearanceManager.setLiquidGlass(true)
         assertTrue(UiStyle.isLiquid())
-        assertTrue(UiStyle.isStrict())
-        assertEquals(UiStyle.LIQUID, UiStyle.normalize(UiStyle.LIQUID))
-        assertTrue(UiStyle.overlayResId(UiStyle.LIQUID) != 0)
+        // 开关只管效果，不动界面风格、配色和字号
+        assertEquals(UiStyle.M3, UiStyle.current())
+        assertFalse(UiStyle.isStrict())
+        assertEquals(0, UiStyle.overlayResId(UiStyle.M3))
+        assertTrue(UiStyle.overlayResId(UiStyle.STRICT) != 0)
+        AppearanceManager.setLiquidGlass(false)
+        assertFalse(UiStyle.isLiquid())
+    }
+
+    @Test
+    fun legacyLiquidStyle_migratesToStrictPlusLiquidSwitch() {
+        SharedPreferencesUtil.putString(UiStyle.KEY, UiStyle.LIQUID)
+        assertEquals(UiStyle.STRICT, UiStyle.current())
+        assertTrue(UiStyle.isLiquid())
+        // 迁移只发生一次：存档里的档位值被改写，下次直接读到 STRICT
+        assertEquals(UiStyle.STRICT, SharedPreferencesUtil.getString(UiStyle.KEY, ""))
     }
 
     // ==================== 版本号 ====================

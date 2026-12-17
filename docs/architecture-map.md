@@ -2637,6 +2637,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **严格 M3（26.12.14）** 使用 `ui_style=m3_strict`。默认 M3 的存档值仍是 `m3`。颜色按 AndroidX Wear Compose Material 3 的 `ColorTokens`、`PaletteTokens` 映射到 `themes_ui_style_strict.xml` 与自绘用的 `ColorScheme.WearStrict`。切换风格由 `AppearanceManager.setUiStyle` 使色表缓存失效，跨明暗时刷新全局 Context 和 AppCompat 夜间位。
 - 严格档通过 `ColorMode.isLight()` 和外观应用入口暂时屏蔽常规档的颜色、材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
 - 长短视频进度控件共用 `PlayerControlBar`，播放键共用 `PlayerPlayButton`。严格档的控件色与形状来自 `ThemeOverlay.ReBili.Player.Strict` 和严格档的主覆盖层。侧栏可用格数与按钮高度共用同一尺寸，底栏按需横滑。
+- **液态玻璃拆成独立开关（26.12.17）**：`ui_style` 只剩四档（`m3` / `m3_strict` / `energy` / `classic`）。液态玻璃改由 `SettingsKeys.UI_LIQUID_GLASS`（`ui_liquid_glass`）布尔控制，写入走 `AppearanceManager.setLiquidGlass`（递增外观版本号，不动风格/配色/字号）。`UiStyle.isLiquid()` 只读这个开关、与风格无关；`UiStyle.isStrict()` 只认 `m3_strict`。读到旧值 `ui_style=liquid_glass` 时 `UiStyle.current()` 会同步改写为 `m3_strict` 并把开关置 true（一次性迁移；`UiStyle.normalize(LIQUID)` 也归到 `STRICT`）。`UiStyle.applyTo` 只在「严格 M3 + 液态玻璃」时叠 `ThemeOverlay.ReBili.UiStyle.Liquid`，其它风格沿用各自覆盖层。`GlassStyle.isEnabled()` 与液态玻璃互斥（`&& !UiStyle.isLiquid()`），`AppearanceTree.visibleNodesOf(group)` 在液态玻璃开启时把「玻璃质感 / 玻璃预设」两行隐藏。`ColorScheme.applyWindowTheme` 的液态分支改为看 `isLiquid()`，并允许背景图与弥散光晕传入 `LiquidGlass.install`。
 
 - **要解决的问题**：用户要「M3 与经典两套外观」可切，且经典要把卡片 / 按钮 / 开关形状 / 播放器全部还原成 PR #48 之前的样子，同时以后加新风格（苹果等）成本要低。
 - **机制（三层，按应用顺序）**：
