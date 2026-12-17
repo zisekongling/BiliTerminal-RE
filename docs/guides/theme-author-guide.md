@@ -41,7 +41,9 @@
 
 ## 2. 作者工具链（SDK）：初始化、校验、预览摘要、差异、打包与解包
 
-全部能力集中在 `tools/appearance/theme_pack.py` 一个脚本里（仅需 Python 3.10+，零第三方依赖，无需安装 Android Studio），在仓库根目录执行：
+官方独立 SDK 仓库是 [`zisekongling/REBiliTerminal_sdk_tool`](https://github.com/zisekongling/REBiliTerminal_sdk_tool)（面向本分支的 AI Agent 优先工具链，自带 `AGENTS.md`、Agent Skills、`--json`、可视化 Studio 与 ADB 调试桥）。截至 2026-12-16 19:31 的 SDK 快照对齐的是当时的宿主协议；本分支其后新增的 Layout DSL v2 整页重建、导出往返增强等能力尚未同步进该仓库，涉及这些特性时以下方收录在本仓的 `theme_pack.py` 为准。
+
+本仓自带的能力集中在 `tools/appearance/theme_pack.py` 一个脚本里（仅需 Python 3.10+，零第三方依赖，无需安装 Android Studio），在仓库根目录执行：
 
 ```powershell
 # 从零生成一个可通过校验的最小主题骨架（manifest.json + theme.json）
