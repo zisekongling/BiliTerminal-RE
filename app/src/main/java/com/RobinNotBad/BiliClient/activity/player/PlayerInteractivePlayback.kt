@@ -24,6 +24,9 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 
 internal fun PlayerActivity.loadInteractionVideo() {
+    // 离线包由私有侧从 Intent 里恢复互动状态，不访问互动接口。
+    if (OptionalFeatures.loadOfflineInteraction(this)) return
+    if (!isOnlineVideo) return
     CenterThreadPool.run {
         try {
             val graphVersion = PlayerApi.getInteractionGraphVersion(aid, cid)
@@ -184,6 +187,9 @@ private fun PlayerActivity.createInteractionChoiceLayout() {
 
 private fun PlayerActivity.handleChoiceSelection(choice: InteractionVideoData.InteractionChoice) {
     hideInteractionChoices()
+
+    // 离线包内跳转只读本地文件；私有侧返回 false 时继续原来的在线流程。
+    if (OptionalFeatures.handleOfflineInteractionChoice(this, choice)) return
 
     if (choice.nativeAction != null && choice.nativeAction!!.isNotEmpty()) {
         interactionExpressions.executeNativeAction(choice.nativeAction!!)

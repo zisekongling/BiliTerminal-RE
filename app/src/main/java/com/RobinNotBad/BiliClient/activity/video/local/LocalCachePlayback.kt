@@ -12,6 +12,7 @@ import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import java.io.File
 
@@ -49,6 +50,8 @@ internal class LocalCachePlayback(
         // 没有文件的条目整条不进合集，否则下标会指到别的视频上（反馈 #104）。
         for ((i, v) in videoList.withIndex()) {
             if (v.folderName != folderName) continue
+            // 互动视频的 cid_* 是剧情分镜，不是普通多 P；整夹连播时跳过，单点仍由缓存适配器交给离线互动播放器。
+            if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             folderCount++
 
             // 归一逻辑（扁平文件表 → 每页一组）在模型里做成纯函数，单测盖得到
@@ -124,6 +127,7 @@ internal class LocalCachePlayback(
         val tracks = ArrayList<AudioTrack>()
         for (v in videoList) {
             if (v.folderName != folderName) continue
+            if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             if (audioOnlyFilter && !LocalAudioOnlyPolicy.isAudioOnly(v)) continue
             val entry = LocalPlaylistEntry.build(
                 v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
@@ -149,6 +153,10 @@ internal class LocalCachePlayback(
 
     /** 单条本地缓存视频/纯音频进入手表听歌模式（多 P 自动带子层）。 */
     fun listenSingleLocalVideo(video: LocalVideo) {
+        if (OptionalFeatures.isOfflineInteractionCache(activity, video.title, video.externalRoot)) {
+            MsgUtil.showMsg("互动视频请在缓存页直接点开游玩")
+            return
+        }
         val entry = LocalPlaylistEntry.build(
             video.title, video.pageList, video.videoFileList, video.danmakuFileList, video.cover
         )
@@ -181,6 +189,7 @@ internal class LocalCachePlayback(
         val picked = ArrayList<LocalPlaylistEntry>()
         for (v in videoList) {
             if (v.folderName != folderName) continue
+            if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             if (!LocalAudioOnlyPolicy.isAudioOnly(v)) continue
             val entry = LocalPlaylistEntry.build(
                 v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
@@ -308,6 +317,7 @@ internal class LocalCachePlayback(
     fun buildAudioTracks(videos: List<LocalVideo>): List<AudioTrack> {
         val tracks = ArrayList<AudioTrack>(videos.size)
         for (v in videos) {
+            if (OptionalFeatures.isOfflineInteractionCache(activity, v.title, v.externalRoot)) continue
             val entry = LocalPlaylistEntry.build(
                 v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
             ) ?: continue

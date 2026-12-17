@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
@@ -462,7 +463,7 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
                 loadLocalSegments()
             }
 
-            if (!destroyed && isOnlineVideo && aid > 0 && cid > 0) {
+            if (!destroyed && aid > 0 && cid > 0 && (isOnlineVideo || OptionalFeatures.isOfflineInteraction(this))) {
                 loadInteractionVideo()
             }
 

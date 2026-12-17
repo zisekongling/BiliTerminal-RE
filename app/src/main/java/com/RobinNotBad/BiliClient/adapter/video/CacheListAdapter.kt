@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.adapter.video
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -32,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -762,6 +764,10 @@ class CacheListAdapter(
     // 勾选态的绘制统一在 SelectionStyle（口径与理由见那边注释），这里只在绑定时按集合调用。
 
     private fun playVideo(video: LocalVideo) {
+        // 互动视频缓存和普通视频放在同一个缓存列表里，但播放要交给私有侧的离线互动流程：
+        // 直接起根分镜、带着原始图数据，不能进普通多 P 选页（那些分镜不是「第 1 P / 第 2 P」）。
+        val host = context as? Activity
+        if (host != null && OptionalFeatures.openOfflineInteractionCache(host, video.title, video.externalRoot)) return
         // 缓存页「点了就播」：功能一（虚拟合集）只决定播单条还是整夹连播。
         // 功能二（收藏夹视频点击即播）只管收藏夹——本地文件没有「视频详情页」这个主流程，
         // 点缓存视频却弹出详情页/什么都不做都很怪，所以这里不看功能二。
@@ -798,6 +804,8 @@ class CacheListAdapter(
      * 两条路必须共用同一份「怎么把一条本机缓存播出去」的实现，别再各写一遍。
      */
     fun playSingleVideo(video: LocalVideo) {
+        val host = context as? Activity
+        if (host != null && OptionalFeatures.openOfflineInteractionCache(host, video.title, video.externalRoot)) return
         // 反馈 #164：以前这里按**扁平文件数**猜布局——1 个当单文件、2 个当 DASH 双文件、
         // 更多才开选页。问题在于「两个已缓存的分 P、每页各一个合并好的 mp4」也正好是 2 个文件，
         // 于是被当成一页的 video+audio：第 2 集永远点不到，还会被当音轨塞给第 1 集配音。

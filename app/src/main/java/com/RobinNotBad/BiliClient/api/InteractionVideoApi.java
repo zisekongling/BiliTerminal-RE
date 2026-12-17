@@ -14,6 +14,11 @@ import java.util.List;
 
 public class InteractionVideoApi {
     public static InteractionVideoData getEdgeInfo(long aid, String bvid, long graphVersion, long edgeId) throws JSONException, IOException {
+        return parseInteractionData(getEdgeInfoData(aid, bvid, graphVersion, edgeId));
+    }
+
+    /** 取单条边的原始 data，供需要原样保存互动图的调用方使用（普通播放继续走 getEdgeInfo）。 */
+    public static JSONObject getEdgeInfoData(long aid, String bvid, long graphVersion, long edgeId) throws JSONException, IOException {
         StringBuilder urlBuilder = new StringBuilder("https://api.bilibili.com/x/stein/edgeinfo_v2?");
         
         if (aid > 0) {
@@ -44,11 +49,10 @@ public class InteractionVideoApi {
             throw new IOException("API返回错误: " + code + " - " + message);
         }
         
-        JSONObject data = response.getJSONObject("data");
-        return parseInteractionData(data);
+        return response.getJSONObject("data");
     }
-    
-    private static InteractionVideoData parseInteractionData(JSONObject data) throws JSONException {
+
+    public static InteractionVideoData parseInteractionData(JSONObject data) throws JSONException {
         InteractionVideoData result = new InteractionVideoData();
         
         result.title = data.optString("title", "");
@@ -221,4 +225,3 @@ public class InteractionVideoApi {
         return preload;
     }
 }
-
