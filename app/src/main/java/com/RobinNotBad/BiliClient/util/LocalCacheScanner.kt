@@ -326,11 +326,9 @@ object LocalCacheScanner {
             }
 
             // 续播标记（反馈 #324）：直接复用刚才读出的 meta，不再二次读盘
-            val resumeTarget = LocalVideoProgress.resumeTargetMs(meta.progressMs, meta.durationMs)
-            if (resumeTarget > 0L) {
-                localVideo.resumeMs = resumeTarget
-                localVideo.resumeDurationMs = meta.durationMs.coerceAtLeast(0L)
-                localVideo.resumePageIndex = 0
+            val singleResume = LocalResumeMarkPolicy.ofSingle(meta.progressMs, meta.durationMs)
+            if (singleResume != null && mediaFile.isFile) {
+                LocalCacheResumeState.replace(localVideo, listOf(singleResume))
             }
 
             localVideo.calcTotalSize()
@@ -435,23 +433,12 @@ object LocalCacheScanner {
 
                 // 这一页的续播位置（反馈 #324）；复用刚读的 pageMeta
                 if (pageMeta != null) {
-                    val pageResume = LocalVideoProgress.resumeTargetMs(pageMeta.progressMs, pageMeta.durationMs)
-                    if (pageResume > 0L) {
-                        resumeCandidates.add(
-                            LocalResumeMarkPolicy.Candidate(
-                                localVideo.pageList.size - 1,
-                                pageResume,
-                                pageMeta.durationMs.coerceAtLeast(0L)
-                            )
-                        )
-                    }
+                    LocalResumeMarkPolicy.ofPage(
+                        localVideo.pageList.size - 1, pageMeta.progressMs, pageMeta.durationMs
+                    )?.takeIf { pageMediaFile.isFile }?.let(resumeCandidates::add)
                 }
             }
-            LocalResumeMarkPolicy.pick(resumeCandidates)?.let { mark ->
-                localVideo.resumeMs = mark.positionMs
-                localVideo.resumeDurationMs = mark.durationMs
-                localVideo.resumePageIndex = mark.pageIndex
-            }
+            LocalCacheResumeState.replace(localVideo, resumeCandidates)
             localVideo.calcTotalSize()
             if (localVideo.videoFileList.size > 0) {
                 val parentMeta = if (META_FILE_NAME in nameSet) VideoMetaManager.readMeta(video) else VideoMeta()

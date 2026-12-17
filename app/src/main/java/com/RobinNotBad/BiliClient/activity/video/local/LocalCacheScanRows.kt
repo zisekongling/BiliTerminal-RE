@@ -39,7 +39,10 @@ internal object LocalCacheScanRows {
                 prev.externalFolder != v.externalFolder ||
                 prev.size != v.size ||
                 prev.lastModified != v.lastModified ||
+                prev.resumeCandidates != v.resumeCandidates ||
                 prev.resumeMs != v.resumeMs ||
+                prev.resumePageIndex != v.resumePageIndex ||
+                prev.resumeDurationMs != v.resumeDurationMs ||
                 prev.pageList != v.pageList ||
                 prev.durationList != v.durationList
             ) return true

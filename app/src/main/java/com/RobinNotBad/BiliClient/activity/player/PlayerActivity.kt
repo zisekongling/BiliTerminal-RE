@@ -762,6 +762,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var positionBackjumpLogMs: Long = 0
     internal var lastMediaSessionSecond: Int = -1 // 上次上报 MediaSession 的整秒数，用于抑制重复 Binder IPC
     internal var progress_history: Long = 0
+    /** 手动切入本地 P 的断点，绑定到本次 prepare；自动下一 P 留 0。 */
+    internal var pendingLocalPageResumeMs: Long = 0L
     /**
      * 「从指定位置起播」的目标位置（毫秒，0 = 没有）。来自 AI 总结章节、评论区时间戳这类
      * 用户明确点的时间点，与 progress_history（观看历史）不是一回事：它优先级更高，
