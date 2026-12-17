@@ -131,11 +131,21 @@ object VideoMetaManager {
      * 多带一个总时长只是为了让列表能显示「12:34 / 45:10」——播放器要 seek 的仍是第一个值。
      */
     @JvmStatic
-    fun readResumeMark(videoFolder: File): LongArray? {
+    fun readResumeMark(videoFolder: File): LongArray? =
+        readResumeCandidate(videoFolder, 0)?.let { longArrayOf(it.positionMs, it.durationMs) }
+
+    /** 选集只标实际仍有媒体文件的行，不把只剩元数据的目录当成一集。 */
+    internal fun readResumePage(mediaPath: String, pageIndex: Int): LocalResumeMarkPolicy.Candidate? {
+        if (mediaPath.isEmpty()) return null
+        val media = File(mediaPath)
+        if (!media.isFile) return null
+        return media.parentFile?.let { readResumeCandidate(it, pageIndex) }
+    }
+
+    private fun readResumeCandidate(videoFolder: File, pageIndex: Int): LocalResumeMarkPolicy.Candidate? {
         return try {
             val meta = readMeta(videoFolder)
-            val target = LocalVideoProgress.resumeTargetMs(meta.progressMs, meta.durationMs)
-            if (target <= 0L) null else longArrayOf(target, meta.durationMs.coerceAtLeast(0L))
+            LocalResumeMarkPolicy.ofPage(pageIndex, meta.progressMs, meta.durationMs)
         } catch (e: Exception) {
             null
         }

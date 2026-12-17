@@ -101,6 +101,8 @@ open class LocalListActivity : InstanceActivity() {
     private val folderList = ArrayList<VideoFolder>()
     private val videoList = ArrayList<LocalVideo>()
     private var adapter: CacheListAdapter? = null
+    private var resumeVersionAtDisplay = CacheIndexStore.resumeVersion()
+    private var showResumeMarkersAtDisplay: Boolean? = null
 
     /**
      * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
@@ -392,6 +394,7 @@ open class LocalListActivity : InstanceActivity() {
             allFilesAccessAtLoad = hasAllFilesAccess()
 
             // 先尝试用共享索引秒开（热切页面走内存 < 5ms，冷启动走应用私有 JSON < 20ms）
+            val resumeVersionAtLookup = CacheIndexStore.resumeVersion()
             val hit = CacheIndexStore.loadWithOrigin(root.path)
             if (hit != null) {
                 folderList.clear()
@@ -400,7 +403,7 @@ open class LocalListActivity : InstanceActivity() {
                 videoList.addAll(hit.snapshot.videos)
                 unclassifiedOrder = CacheListOrderStore.load(root.path)
                 cacheVersionAtLoad = hit.snapshot.cacheVersion
-                setupAdapter()
+                setupAdapter(resumeVersionAtLookup)
                 started = true
                 val firstFrameMs = SystemClock.elapsedRealtime() - taskStartedAt
 
@@ -435,12 +438,14 @@ open class LocalListActivity : InstanceActivity() {
                 val oldFolders = ArrayList(folderList)
                 val oldVideos = ArrayList(videoList)
                 val oldOrder = unclassifiedOrder
-                loadData(preResolvedRoot = root, preResolvedExternalRoots = externalRoots)
+                val scanResumeVersion = loadData(preResolvedRoot = root, preResolvedExternalRoots = externalRoots)
                 if (LocalCacheScanRows.hasSnapshotDifference(oldFolders, oldVideos, oldOrder, folderList, videoList, unclassifiedOrder)) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         adapter?.setUnclassifiedOrder(unclassifiedOrder)
                         adapter?.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+                        resumeVersionAtDisplay = scanResumeVersion
+                        refreshResumeMarkers()
                         pruneSelection()
                         bottomBar.updateSelectionBar()
                     }
@@ -459,8 +464,8 @@ open class LocalListActivity : InstanceActivity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
-            loadData(preResolvedRoot = root)
-            setupAdapter()
+            val scanResumeVersion = loadData(preResolvedRoot = root)
+            setupAdapter(scanResumeVersion)
             started = true
             Logu.i("cache-page", "后台扫描任务结束")
             Logu.w(
@@ -499,7 +504,25 @@ open class LocalListActivity : InstanceActivity() {
             Logu.i("cache-page", "onResume 重扫：文件夹入口开关变化")
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
             refresh()
+            return
         }
+        refreshResumeMarkers()
+    }
+
+    /** 播放位置变化不等于结构变化：正常返回只更新受影响的副标题，不扫盘或重绑封面。 */
+    private fun refreshResumeMarkers() {
+        val current = adapter ?: return
+        val changes = CacheIndexStore.resumeChangesAfter(resumeVersionAtDisplay)
+        val showNow = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)
+        val visibilityChanged = showResumeMarkersAtDisplay?.let { it != showNow } ?: false
+        showResumeMarkersAtDisplay = showNow
+        if (changes.requiresRescan) {
+            // 页面在后台太久而增量窗口已淘汰：走现成的后台扫描，不猜旧值。
+            refresh()
+            return
+        }
+        resumeVersionAtDisplay = changes.version
+        current.applyResumeChanges(changes.byDirectory, visibilityChanged)
     }
 
     private fun hasAllFilesAccess(): Boolean {
@@ -514,7 +537,8 @@ open class LocalListActivity : InstanceActivity() {
     private fun loadData(
         preResolvedRoot: File? = null,
         preResolvedExternalRoots: List<File>? = null
-    ) {
+    ): Long {
+        val resumeVersionAtScan = CacheIndexStore.resumeVersion()
         Logu.i("cache-page", "loadData 开始 folderPage=" + isFolderPage + " name=" + folderPageName)
         val loadStartedAt = SystemClock.elapsedRealtime()
         // 加载文件夹
@@ -653,7 +677,8 @@ open class LocalListActivity : InstanceActivity() {
                     folders = folderList,
                     videos = videoList,
                     externalRootPaths = externalRoots.map { it.absolutePath }
-                )
+                ),
+                resumeVersionAtScan = resumeVersionAtScan
             )
         } else {
             CacheIndexStore.getInMemory(root.path)?.let { existing ->
@@ -670,7 +695,8 @@ open class LocalListActivity : InstanceActivity() {
                         folders = folderList,
                         videos = mergedVideos,
                         externalRootPaths = externalRoots.map { it.absolutePath }
-                    )
+                    ),
+                    resumeVersionAtScan = resumeVersionAtScan
                 )
             }
         }
@@ -703,6 +729,7 @@ open class LocalListActivity : InstanceActivity() {
         flushAudioRepairs(root)
         // 列表已经可以看了，时长再慢慢补（26.11.29）
         fillDurations()
+        return resumeVersionAtScan
     }
 
     /**
@@ -837,7 +864,7 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    private fun setupAdapter() {
+    private fun setupAdapter(sourceResumeVersion: Long) {
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
         // 进页面读一次排序方式：全局一份（[CacheSortStore]），与夹内 / 未分类那两套按根路径存的顺序不同
         cacheSortSpec = CacheSortStore.load()
@@ -881,6 +908,8 @@ open class LocalListActivity : InstanceActivity() {
             if (isFinishing || isDestroyed) return@runOnUiThread
             recyclerView.layoutManager = getLayoutManager()
             recyclerView.adapter = adapter
+            resumeVersionAtDisplay = sourceResumeVersion
+            refreshResumeMarkers()
             // 拖动排序和菜单设置页同一套：ItemTouchHelper 挂在 RecyclerView 上，长按条目时由适配器 startDrag
             val touchHelper = ItemTouchHelper(adapter!!.dragCallback)
             touchHelper.attachToRecyclerView(recyclerView)
@@ -1828,7 +1857,7 @@ open class LocalListActivity : InstanceActivity() {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
-            loadData()
+            val scanResumeVersion = loadData()
             // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
             refreshDownloadFailCount()
 
@@ -1839,6 +1868,8 @@ open class LocalListActivity : InstanceActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 adapter?.setUnclassifiedOrder(unclassifiedOrder)
                 adapter?.setData(ArrayList(folderList), ArrayList(videoList), currentFolder)
+                resumeVersionAtDisplay = scanResumeVersion
+                refreshResumeMarkers()
                 // 重扫后可能有条目已经不在了（删掉 / 被移走）：勾选集合跟着收缩，底部计数才不会虚高
                 pruneSelection()
                 bottomBar.updateSelectionBar()

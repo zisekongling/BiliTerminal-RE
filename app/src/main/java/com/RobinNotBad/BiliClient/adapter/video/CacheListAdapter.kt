@@ -29,6 +29,7 @@ import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.LocalCacheResumeState
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -86,7 +87,7 @@ class CacheListAdapter(
          */
         private const val TYPE_GOTO_FOLDERS = 7
         private val selectionChanged = Any()
-        private val durationChanged = Any()
+        private val detailsChanged = Any()
 
     }
 
@@ -275,7 +276,23 @@ class CacheListAdapter(
         val videoIndex = videoList.indexOfFirst { it === video }
         if (videoIndex < 0) return
         val position = flatItems.indexOfFirst { it.type == TYPE_VIDEO_ITEM && it.videoIndex == videoIndex }
-        if (position >= 0) notifyItemChanged(position, durationChanged)
+        if (position >= 0) notifyItemChanged(position, detailsChanged)
+    }
+
+    internal fun applyResumeChanges(
+        updates: Map<String, LocalCacheResumeState.Progress>,
+        visibilityChanged: Boolean
+    ) {
+        if (updates.isEmpty() && !visibilityChanged) return
+        val changed = LocalCacheResumeState.applyToRows(videoList, updates).toHashSet()
+        if (changed.isEmpty() && !visibilityChanged) return
+        flatItems.forEachIndexed { position, item ->
+            if (item.type != TYPE_VIDEO_ITEM) return@forEachIndexed
+            val video = videoList.getOrNull(item.videoIndex) ?: return@forEachIndexed
+            if (video in changed || (visibilityChanged && video.resumeMs > 0L)) {
+                notifyItemChanged(position, detailsChanged)
+            }
+        }
     }
 
     private fun rebuildFlatList() {
@@ -572,7 +589,7 @@ class CacheListAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
         // 多次勾选和时长回填可被合并。换行、复用或收到未知通知时仍走完整绑定。
         if (holder !is VideoItemHolder || payloads.isEmpty() ||
-            payloads.any { it !== selectionChanged && it !== durationChanged }
+            payloads.any { it !== selectionChanged && it !== detailsChanged }
         ) return onBindViewHolder(holder, position)
 
         val item = flatItems.getOrNull(position)
@@ -581,7 +598,7 @@ class CacheListAdapter(
             videoList.getOrNull(item.videoIndex) !== video
         ) return onBindViewHolder(holder, position)
 
-        if (durationChanged in payloads) holder.showDetails(video)
+        if (detailsChanged in payloads) holder.showDetails(video)
         if (selectionChanged in payloads) {
             applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
         }
