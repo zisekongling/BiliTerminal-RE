@@ -83,10 +83,20 @@ class SettingsAdapter(
      */
     class SwitchExtra(
         val swatchColor: Int = 0,
+        /**
+         * 开关回显值的来源（26.12.17 云控）：不传则沿用 SharedPreferences 存档；
+         * DASH 设置组传它来显示「本机值 → 云端默认值」合并后的实际生效值。
+         * 放在 onChange 之前，尾随 lambda 仍绑定到最后的 onChange。
+         */
+        val readValue: (() -> Boolean)? = null,
         val onChange: (Boolean) -> Unit = { _ -> }
     )
 
-    class InputExtra(val save: (String) -> Unit)
+    class InputExtra(
+        val save: (String) -> Unit,
+        /** input_int 回显值来源（26.12.17 云控）：不传则读 SharedPreferences 存档。 */
+        val readInt: (() -> Int)? = null
+    )
 
     /**
      * pair_input 行的附加参数：一行里两个输入框，各自对应一个 int 键。
@@ -337,7 +347,8 @@ class SettingsAdapter(
             itemView.alpha = if (rowEnabled) 1f else SettingsAdapter.DISABLED_ALPHA
             switchMaterial.isEnabled = rowEnabled
             switchMaterial.setOnCheckedChangeListener(null)
-            switchMaterial.isChecked = SharedPreferencesUtil.getBoolean(
+            val extra = settingSection.extra as? SwitchExtra
+            switchMaterial.isChecked = extra?.readValue?.invoke() ?: SharedPreferencesUtil.getBoolean(
                 settingSection.id,
                 settingSection.defaultValue.toBoolean()
             )
@@ -479,10 +490,11 @@ class SettingsAdapter(
             when (settingSection.type) {
                 "input_int" -> {
                     input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-                    text = SharedPreferencesUtil.getInt(
-                        settingSection.id,
-                        settingSection.defaultValue.toInt()
-                    ).toString()
+                    text = ((settingSection.extra as? InputExtra)?.readInt?.invoke()
+                        ?: SharedPreferencesUtil.getInt(
+                            settingSection.id,
+                            settingSection.defaultValue.toInt()
+                        )).toString()
                 }
                 "input_float" -> {
                     input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -663,7 +675,11 @@ class SettingsAdapter(
         class ListChooseExtra(
             var displayNames: List<String>,
             var actualValues: List<String>,
-            var onSelect: ((String, String) -> Unit)? = null
+            var onSelect: ((String, String) -> Unit)? = null,
+            /** 当前选中值的来源（26.12.17 云控）：不传则读 SharedPreferences 存档的字符串。 */
+            var readValue: (() -> String)? = null,
+            /** 选中值的写回方式（26.12.17 云控）：不传则写 SharedPreferences 字符串；DASH 清晰度写 Int。 */
+            var saveValue: ((String) -> Unit)? = null
         ) : Serializable {
             companion object {
                 private const val serialVersionUID = 1L
@@ -682,7 +698,8 @@ class SettingsAdapter(
 
             val extra = settingSection.extra as ListChooseExtra
             if (extra.displayNames != null && extra.actualValues != null) {
-                val currentValue = SharedPreferencesUtil.getString(settingSection.id, settingSection.defaultValue)
+                val currentValue = extra.readValue?.invoke()
+                    ?: SharedPreferencesUtil.getString(settingSection.id, settingSection.defaultValue)
                 val currentIndex = extra.actualValues.indexOf(currentValue)
                 if (currentIndex >= 0 && currentIndex < extra.displayNames.size) {
                     value.text = SettingText.resolve(itemView.context, extra.displayNames[currentIndex])

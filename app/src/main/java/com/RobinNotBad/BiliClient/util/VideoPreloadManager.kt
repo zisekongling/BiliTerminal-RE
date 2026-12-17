@@ -5,6 +5,7 @@ import android.os.Looper
 import com.RobinNotBad.BiliClient.api.ShortVideoFeedApi
 import com.RobinNotBad.BiliClient.api.StoryFeedPager
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
+import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
 import com.RobinNotBad.BiliClient.util.UiText
 
 class VideoPreloadManager(private val preloadCount: Int = 2) {
@@ -180,6 +181,8 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
         currentIndex = index
         trimPlayedWindow()
         preloadNext()
+        // 滚动停顿后预热 DASH 轨道（用户 26.12.16 要求，延迟与开关走 DashSettings）
+        DashPreloadTrigger.onSwipeStopped(allItems, index)
 
         if (index >= allItems.size - 3) {
             loadMore()
