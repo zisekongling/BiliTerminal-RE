@@ -148,7 +148,7 @@ object AppearanceTree {
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
             R.string.desc_setting_index_ui_style, UiStyle.KEY, default = UiStyle.DEFAULT,
-            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格 严格 M3 Material 3 Wear"
+            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格 严格 M3 Material 3 Wear 液态玻璃 折射"
         ),
         Node(
             "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,
@@ -369,6 +369,13 @@ object AppearanceTree {
 
     /** 某一组里的条目，顺序即页面顺序。 */
     fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
+
+    /** 搜索和分组页共用同一组可见项，避免定位到液态玻璃中隐藏的旧预设。 */
+    fun visibleNodesOf(group: String, style: String = UiStyle.current()): List<Node> {
+        val nodes = nodesOf(group)
+        if (group != GROUP_VISUAL || !UiStyle.isLiquid(style)) return nodes
+        return nodes.filterNot { it.effect == Effect.GLASS || it.effect == Effect.GLASS_PRESET }
+    }
 
     fun group(id: String): GroupNode? = GROUPS.firstOrNull { it.id == id }
 

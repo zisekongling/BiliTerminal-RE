@@ -316,6 +316,10 @@ class ColorSchemeTest {
             ColorScheme.CARD
         }
         assertEquals("严格档只需一次风格读取", beforeStrict + 1, fakePrefs.stringReadCount)
+
+        AppearanceManager.setUiStyle(UiStyle.LIQUID)
+        assertTrue(UiStyle.isLiquid())
+        assertTrue(ColorScheme.hasWindowBackdrop())
     }
 
     // ==================== 工具函数 ====================

@@ -42,6 +42,9 @@ object UiStyle {
     /** Wear Material 3 基准，使用 AndroidX 的固定调色板。 */
     const val STRICT = "m3_strict"
 
+    /** 与严格档共用手表控件，窗口背景参与玻璃折射。 */
+    const val LIQUID = "liquid_glass"
+
     /**
      * 能量：卡片画边界（1dp 描边）、按钮成胶囊、标题收紧。
      *
@@ -56,11 +59,12 @@ object UiStyle {
     const val DEFAULT = M3
 
     /** 存进偏好里的取值，顺序即列表显示顺序。 */
-    val VALUES = listOf(M3, STRICT, ENERGY, CLASSIC)
+    val VALUES = listOf(M3, STRICT, LIQUID, ENERGY, CLASSIC)
 
     /** 列表里显示的档位名。 */
     val DISPLAY_NAMES = listOf(
-        UiText.of("Material 3"), UiText.of("严格 M3"), UiText.of("能量"), UiText.of("经典")
+        UiText.of("Material 3"), UiText.of("严格 M3"), UiText.of("液态玻璃"),
+        UiText.of("能量"), UiText.of("经典")
     )
 
     /** 把存档值规整到合法档位；不认识的值一律当默认。 */
@@ -70,7 +74,10 @@ object UiStyle {
 
     fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
 
-    fun isStrict(style: String = current()): Boolean = style == STRICT
+    /** 两套共用 Wear M3 的形状、触控尺寸、暗色角色和随屏宽变化的字号。 */
+    fun isStrict(style: String = current()): Boolean = style == STRICT || isLiquid(style)
+
+    fun isLiquid(style: String = current()): Boolean = style == LIQUID
 
     /**
      * 该风格对应的主题覆盖层；Material 3 没有覆盖层，返回 0。
@@ -79,6 +86,7 @@ object UiStyle {
      */
     fun overlayResId(style: String = current(), light: Boolean = ColorMode.isLight()): Int {
         return when (normalize(style)) {
+            LIQUID -> R.style.ThemeOverlay_ReBili_UiStyle_Liquid
             STRICT -> R.style.ThemeOverlay_ReBili_UiStyle_Strict
             CLASSIC -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
             else R.style.ThemeOverlay_ReBili_UiStyle_Classic

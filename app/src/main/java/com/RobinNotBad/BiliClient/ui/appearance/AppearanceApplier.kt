@@ -1,13 +1,17 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.cardview.widget.CardView
+import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.Logu
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
@@ -54,8 +58,11 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
-        // 严格档的卡片、按钮各自使用主题形状，避免统一改圆角时把胶囊按钮也改成卡片。
-        if (UiStyle.isStrict()) return
+        if (UiStyle.isStrict()) {
+            val root = activity.findViewById<View>(android.R.id.content) ?: return
+            applyStrict(root)
+            return
+        }
         val typeface = FontStyle.typeface(activity)
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
@@ -69,6 +76,41 @@ object AppearanceApplier {
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         apply(root, typeface, radius, stroke, spacing)
+    }
+
+    /** XML 里显式指定 ButtonStyle 的按钮不会重新读取 materialButtonStyle，需在这里补齐严格档。 */
+    private fun applyStrict(view: View) {
+        if (view is MaterialButton) {
+            val liquid = UiStyle.isLiquid()
+            val fill = if (liquid) R.color.liquid_button else R.color.strict_button_fill
+            val content = ContextCompat.getColorStateList(view.context, R.color.strict_button_content)
+            val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
+            view.minimumHeight = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
+            view.minWidth = view.resources.getDimensionPixelSize(R.dimen.touch_min)
+            view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
+            view.insetTop = 0
+            view.insetBottom = 0
+            view.maxLines = 2
+            view.ellipsize = TextUtils.TruncateAt.END
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
+                if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
+            ))
+            view.rippleColor = ColorStateList.valueOf(
+                ContextCompat.getColor(view.context, R.color.strict_ripple)
+            )
+            if (isTextButton) {
+                view.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+                view.setTextColor(ContextCompat.getColor(view.context, R.color.strict_primary))
+                view.iconTint = ColorStateList.valueOf(ContextCompat.getColor(view.context, R.color.strict_primary))
+            } else {
+                view.backgroundTintList = ContextCompat.getColorStateList(view.context, fill)
+                view.setTextColor(content)
+                view.iconTint = content
+            }
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) applyStrict(view.getChildAt(index))
+        }
     }
 
     private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {

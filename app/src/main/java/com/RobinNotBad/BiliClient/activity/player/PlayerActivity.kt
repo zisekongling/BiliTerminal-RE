@@ -105,6 +105,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuDensityHighEnergy
 import com.RobinNotBad.BiliClient.player.PlayerSeekCancelHitPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSlider
 import com.RobinNotBad.BiliClient.player.DanmakuXmlCounter
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
@@ -2199,6 +2200,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         bottom_group_scroll = findViewById(R.id.bottom_group_scroll)
         bottom_group_slots = findViewById(R.id.bottom_group_slots)
         if (strictStyle) {
+            PlayerSlider.applyTo(seekbar_speed)
+            PlayerSlider.applyTo(seekbar_volume)
             btn_control.layoutParams = btn_control.layoutParams.apply {
                 width = resources.getDimensionPixelSize(R.dimen.touch_min)
                 height = width
@@ -2982,9 +2985,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     private fun setSubtitleBottomMargin(marginDp: Float) {
         val lp = text_subtitle.layoutParams as RelativeLayout.LayoutParams
-        // 严格档播放键比旧布局高 11dp，进度文字也跟随手表字号。
-        val extra = if (strictStyle && marginDp == SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) 11f else 0f
-        lp.bottomMargin = ToolsUtil.dp2px(marginDp + extra)
+        // 严格档的播放键、滑块随屏幕高度调整，字幕按两者相对原布局的增量向上避让。
+        val extra = if (strictStyle && marginDp == SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) {
+            btn_control.layoutParams.height + seekbar_progress.layoutParams.height - ToolsUtil.dp2px(37f + 20f)
+        } else 0
+        lp.bottomMargin = ToolsUtil.dp2px(marginDp) + extra
         text_subtitle.layoutParams = lp
     }
 
@@ -9078,6 +9083,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (trackPx <= 0f) return@setOnTouchListener true
+                    // 阻尼监听接管了原生触摸，手动同步 M3 抓手的按压态。
+                    if (strictStyle) bar.isPressed = true
                     downX = event.x
                     anchorFraction = bar.progress.toFloat() / bar.max
                     tapFraction = ((event.x - bar.paddingLeft) / trackPx).coerceIn(0f, 1f)
@@ -9101,6 +9108,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (strictStyle) bar.isPressed = false
                     val target = if (dragged) bar.progress.toLong()
                     else (tapFraction * bar.max).toInt().toLong()
                     Logu.d("seek", "damp up target=" + target + " dragged=" + dragged)
@@ -9109,6 +9117,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     // 触摸被父容器/系统收走：不跳转，只把拖动状态与预览收回来
+                    if (strictStyle) bar.isPressed = false
                     isSeeking = false
                     newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
                     autohideReset()

@@ -72,12 +72,23 @@ class AppearanceManagerTest {
         assertEquals(UiStyle.VALUES.size, UiStyle.DISPLAY_NAMES.size)
         assertEquals(UiStyle.M3, UiStyle.normalize(null))
         assertEquals(UiStyle.M3, UiStyle.normalize("unknown"))
-        for (style in listOf("m3", "classic", "energy", "m3_strict")) {
+        for (style in listOf("m3", "classic", "energy", "m3_strict", "liquid_glass")) {
             assertEquals(style, UiStyle.normalize(style))
         }
         val overlay = UiStyle.overlayResId(UiStyle.STRICT, light = false)
         assertTrue(overlay != 0)
         assertEquals(overlay, UiStyle.overlayResId(UiStyle.STRICT, light = true))
+        assertTrue(UiStyle.isLiquid(UiStyle.LIQUID))
+        assertTrue(UiStyle.isStrict(UiStyle.LIQUID))
+    }
+
+    @Test
+    fun liquidStyle_usesSeparateSlotAndKeepsWearControls() {
+        AppearanceManager.setUiStyle(UiStyle.LIQUID)
+        assertTrue(UiStyle.isLiquid())
+        assertTrue(UiStyle.isStrict())
+        assertEquals(UiStyle.LIQUID, UiStyle.normalize(UiStyle.LIQUID))
+        assertTrue(UiStyle.overlayResId(UiStyle.LIQUID) != 0)
     }
 
     // ==================== 版本号 ====================

@@ -726,8 +726,11 @@ object ColorScheme {
      * 根布局本来就不设底色、靠窗口背景透出；短视频外壳与短视频详情壳例外（历史上为了压住视频
      * 黑底写了不透明色），它们按本判断在有窗口背景时把底色退回透明。
      */
-    fun hasWindowBackdrop(): Boolean =
-        !UiStyle.isStrict() && (BackgroundImage.isEnabled() || AmbientGlow.isEnabled())
+    fun hasWindowBackdrop(): Boolean = when (UiStyle.current()) {
+        UiStyle.LIQUID -> true
+        UiStyle.STRICT -> false
+        else -> BackgroundImage.isEnabled() || AmbientGlow.isEnabled()
+    }
 
     fun applyWindowTheme(activity: Activity) {
         val window: Window = activity.window
@@ -763,9 +766,17 @@ object ColorScheme {
         val nightMode = activity.resources.configuration.uiMode and
             android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val isLightNight = nightMode == android.content.res.Configuration.UI_MODE_NIGHT_NO
-        val strict = UiStyle.isStrict()
+        val style = UiStyle.current()
+        val strict = style == UiStyle.STRICT
         val glowEnabled = !strict && AmbientGlow.isEnabled()
         val wallpaper = if (strict) null else BackgroundImage.drawable(isLightNight, BACKGROUND)
+        if (UiStyle.isLiquid(style)) {
+            val glow = if (glowEnabled) {
+                AmbientGlow.createOverlayDrawable(getCurrentThemeName(), false, AmbientGlow.currentSource())
+            } else null
+            LiquidGlass.install(activity, wallpaper, glow)
+            return
+        }
         if (wallpaper != null) {
             // 自定义背景图与弥散光晕可以叠加：图铺底，光晕作半透明叠加层（AmbientGlow 的
             // 正常 drawable 是整屏不透明底色，直接叠会把图盖住，所以这里用只画光晕圆的那份）。

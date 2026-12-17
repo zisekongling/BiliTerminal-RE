@@ -10,6 +10,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.widget.CompoundButtonCompat
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
@@ -63,7 +64,8 @@ internal object WearSettingRows {
     fun toggle(card: MaterialCardView, control: MaterialSwitch, caption: TextView) {
         card.setContentPadding(card.dp(8), 0, card.dp(8), 0)
         // 保留状态表，搜索高亮的淡出动画还原整张表后，仍按这一行最新的开关值取色。
-        card.setCardBackgroundColor(AppCompatResources.getColorStateList(card.context, R.color.wear_setting_container))
+        val fill = if (UiStyle.isLiquid()) R.color.liquid_container else R.color.wear_setting_container
+        card.setCardBackgroundColor(AppCompatResources.getColorStateList(card.context, fill))
         control.sizeFrom(R.dimen.strict_label_medium)
         caption.sizeFrom(R.dimen.strict_label_small)
         caption.setTextColor(AppCompatResources.getColorStateList(card.context, R.color.wear_setting_caption))

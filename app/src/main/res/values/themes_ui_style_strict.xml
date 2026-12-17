@@ -63,6 +63,14 @@
         <item name="rippleColor">#1F210F48</item>
     </style>
 
+    <style name="ButtonStyle.Strict.Text" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:minHeight">@dimen/touch_min</item>
+        <item name="android:textSize">@dimen/strict_label_small</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="cornerRadius">999dp</item>
+        <item name="rippleColor">@color/strict_ripple</item>
+    </style>
+
     <style name="EditTextStyle.Strict" parent="Widget.AppCompat.EditText">
         <item name="android:textColor">@color/strict_on_surface</item>
         <item name="android:textColorHint">@color/strict_on_surface_variant</item>
@@ -125,6 +133,10 @@
 
         <item name="materialCardViewStyle">@style/CardStyle.Strict</item>
         <item name="materialButtonStyle">@style/ButtonStyle.Strict</item>
+        <item name="reBiliActionButtonStyle">@style/ButtonStyle.Strict</item>
+        <item name="reBiliTextButtonStyle">@style/ButtonStyle.Strict.Text</item>
+        <item name="wearRowTint">@color/wear_setting_container</item>
+        <item name="wearChoiceBackground">@drawable/wear_choice</item>
         <item name="editTextStyle">@style/EditTextStyle.Strict</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
         <item name="reBiliTextSizePageTitle">@dimen/strict_title_medium</item>

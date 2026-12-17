@@ -5,6 +5,10 @@
      ⚠️ 布局里一旦用 ?attr/ 引用，所有会 inflate 该布局的主题都必须定义它，否则 inflate 直接崩
      （与 attrs_glass.xml 同一条约定）——所以默认值必须放在主题基座上，不能只写在覆盖层里。 -->
 <resources>
+    <attr name="wearRowTint" format="color|reference" />
+    <attr name="wearChoiceBackground" format="reference" />
+    <attr name="reBiliActionButtonStyle" format="reference" />
+    <attr name="reBiliTextButtonStyle" format="reference" />
     <!-- 播放器底色、视频层之上的文字与阴影。 -->
     <attr name="playerVideoBackground" format="color|reference" />
     <attr name="playerOnSurface" format="color" />

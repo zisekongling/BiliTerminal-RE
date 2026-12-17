@@ -617,14 +617,17 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
     private fun buildTreeGroup(groupId: String) {
-        val strict = UiStyle.isStrict()
+        val style = UiStyle.current()
+        val strict = UiStyle.isStrict(style)
+        val liquid = UiStyle.isLiquid(style)
+        val hint = if (liquid) R.string.liquid_style_preferences else R.string.strict_style_preferences
         if (strict && (groupId == AppearanceTree.GROUP_VISUAL || groupId == AppearanceTree.GROUP_BACKDROP)) {
-            note(getString(R.string.strict_style_preferences))
+            note(getString(hint))
         }
-        for (node in AppearanceTree.nodesOf(groupId)) {
+        for (node in AppearanceTree.visibleNodesOf(groupId, style)) {
             if (gateOpen(node.gate)) renderNode(node)
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
-                note(getString(R.string.strict_style_preferences))
+                note(getString(hint))
             }
         }
     }

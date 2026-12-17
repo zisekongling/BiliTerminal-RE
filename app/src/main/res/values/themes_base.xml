@@ -7,6 +7,8 @@
      「界面风格 = 经典」时由 values/themes_ui_style.xml 的覆盖层换成 PR #48 之前的取值。 -->
 <resources>
     <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="reBiliActionButtonStyle">@style/ButtonStyle</item>
+        <item name="reBiliTextButtonStyle">@style/Widget.MaterialComponents.Button.TextButton</item>
         <item name="playerVideoBackground">@color/player_m3_video_background</item>
         <item name="playerOnSurface">@color/player_m3_on_surface</item>
         <item name="playerOnSurfaceWeak">@color/player_m3_on_surface_weak</item>

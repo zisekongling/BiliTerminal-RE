@@ -1,7 +1,6 @@
 package com.RobinNotBad.BiliClient.player
 
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.ViewGroup
@@ -20,15 +19,7 @@ class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(con
         super.onFinishInflate()
         if (!UiStyle.isStrict()) return
 
-        val progress = findViewById<SeekBar>(R.id.videoprogress)
-        val thumbWidth = resources.getDimensionPixelSize(R.dimen.space_xs)
-        val thumbHeight = resources.getDimensionPixelSize(R.dimen.icon_md)
-        progress.thumb = GradientDrawable().apply {
-            setSize(thumbWidth, thumbHeight)
-            cornerRadius = thumbWidth / 2f
-            setColor(ColorScheme.WearStrict.PRIMARY)
-        }
-        progress.thumbOffset = thumbWidth / 2
+        PlayerSlider.applyTo(findViewById<SeekBar>(R.id.videoprogress))
 
         // 严格档短视频与长视频同样可以横滑。把播放键放在初始视口内，窄屏也给每颗按钮留足热区。
         val row = findViewById<LinearLayout>(R.id.short_player_buttons) ?: return
