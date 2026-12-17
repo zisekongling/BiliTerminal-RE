@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.LocalVideoProgress
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
@@ -430,7 +431,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             if (auto_next_enabled && queue.mode != PlayQueueMode.SEQUENTIAL) {
                 val step = queue.advance(auto = true)
                 if (step != null && !step.replayCurrent && step.index != currentPageIndex) {
-                    switchToPage(step.index)
+                    switchToPage(step.index, autoAdvance = true)
                     return@setOnCompletionListener
                 }
             }
@@ -448,7 +449,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             syncKeepScreenOn()
             ensureProgressLoopRunning()
         } else if (auto_next_enabled && hasMultiplePages() && currentPageIndex < pagenames!!.size - 1) {
-            switchToPage(currentPageIndex + 1)
+            switchToPage(currentPageIndex + 1, autoAdvance = true)
         } else if (auto_next_enabled && localPlaylist != null && localLayerIndex >= 0) {
             // 本地文件夹连播：某一项的分P 全放完了 → 弹回根层接着放下一条。
             // 和在线「合集放完弹回收藏夹」是同一件事，所以同样受自动连播开关管。
@@ -1219,15 +1220,19 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
         pendingExplicitSeekMs = 0L
         val internalResume = pendingInternalResumeMs
         pendingInternalResumeMs = -1L
+        val localPageResume = pendingLocalPageResumeMs
+        pendingLocalPageResumeMs = 0L
         val resumeTarget = when {
             explicitSeek > 0 -> explicitSeek
             // ① 本次会话内部重建（听视频切换 / 后台自动转纯音频 / 出错重试）必须无缝接回原位
             internalResume >= 0 -> internalResume
             // ② 系统重建本页：必须回到原位，且不受"从上次位置播放"开关影响
             restoredFromSaveState -> progress_history
-            // ③ 首次进入且开关开启：按历史进度续播
-            SharedPreferencesUtil.getBoolean("player_from_last", true) -> progress_history
-            else -> 0L
+            !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true) -> 0L
+            // 本地切P 先按落盘时长筛过一次，这里按实际时长复验，避免文件换成更短版本后跳到片尾。
+            localPageResume > 0L -> LocalVideoProgress.resumeTargetMs(localPageResume, video_all.toLong())
+            // 首次进入且开关开启：按历史进度续播。
+            else -> progress_history
         }
         // 起播时把弹幕时钟锚到视频位置（0 也要锚）。
         // DFM 的时钟是以 prepare 时刻为基准自走的（DrawHandler.PREPARE 里 mTimeBase = uptimeMillis），

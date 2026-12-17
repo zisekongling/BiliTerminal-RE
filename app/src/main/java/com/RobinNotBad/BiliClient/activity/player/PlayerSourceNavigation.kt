@@ -19,7 +19,10 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.LocalAudioOnlyPolicy
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.VideoMetaManager
 import java.io.File
 
 /**
@@ -151,14 +154,28 @@ internal fun PlayerActivity.showPageSelectorCard() {
                 )
             },
             newUi = { newPlayerUi },
-            onPageSelected = ::switchToPage
+            onPageSelected = { switchToPage(it) }
         )
     }
 }
 
-internal fun PlayerActivity.switchToPage(pageIndex: Int) {
+internal fun PlayerActivity.switchToPage(pageIndex: Int, autoAdvance: Boolean = false) {
+    if (isOnlineVideo) {
+        switchToPageImpl(pageIndex, autoAdvance)
+    } else {
+        // 本地验证、保存及换源要在同一拍完成，不能把旧进度延迟写入已换掉的目录。
+        runOnUiThread {
+            if (!isOnlineVideo) switchToPageImpl(pageIndex, autoAdvance)
+        }
+    }
+}
+
+private fun PlayerActivity.switchToPageImpl(pageIndex: Int, autoAdvance: Boolean) {
     if (!hasMultiplePages() || pageIndex < 0 || pageIndex >= pagenames!!.size) return
     if (pageIndex == currentPageIndex) return
+    val localSwitch = if (isOnlineVideo) null else {
+        prepareLocalPageSwitch(resolveLocalPageMedia(pageIndex), autoAdvance) ?: return
+    }
 
     // 队列与切页保持同步：手动选集/自动下一P 都靠这一步把游标挪到同一项。
     // 少了它，随机/倒序模式下"下一次"会从旧位置算起，历史栈也会错位。
@@ -166,7 +183,7 @@ internal fun PlayerActivity.switchToPage(pageIndex: Int) {
 
     // 切P之前先把"当前这一P"的进度报出去，否则这一P的尾部进度只有 15 秒周期上报兜底，
     // 切走时的最后十几秒会丢；必须在 currentPageIndex 被改写之前调用（aid/cid 还指向旧P）
-    reportProgressNow(true, UiText.of("切P前"), rememberLocal = false)
+    if (localSwitch == null) reportProgressNow(true, UiText.of("切P前"), rememberLocal = false)
 
     currentPageIndex = pageIndex
     val newTitle = pagenames!![pageIndex]
@@ -183,10 +200,10 @@ internal fun PlayerActivity.switchToPage(pageIndex: Int) {
         MsgUtil.showMsg(UiText.fmt(UiText.of("切换到 P%1\$s"), pageIndex + 1))
     }
 
-    if (isOnlineVideo) {
+    if (localSwitch == null) {
         switchToOnlinePage(pageIndex, newTitle)
     } else {
-        switchToLocalPage(pageIndex, newTitle)
+        switchToLocalPage(pageIndex, newTitle, localSwitch)
     }
 }
 
@@ -464,8 +481,12 @@ internal fun PlayerActivity.returnToCallerPlaylist(advance: Boolean) {
  * 2. 老入口（单条多P 由 `LocalPageChooseActivity` 起播，或只有三条扁平列表的旧调用）：
  *    仍按 intent 里 `videoFileList` / `danmakuFileList` / `audioFileList` 的同下标取。
  */
-private fun PlayerActivity.switchToLocalPage(pageIndex: Int, newTitle: String) {
-    val media = resolveLocalPageMedia(pageIndex) ?: return
+private fun PlayerActivity.switchToLocalPage(
+    pageIndex: Int,
+    newTitle: String,
+    localSwitch: LocalPageSwitchProgress.Prepared
+) {
+    val media = localSwitch.media
     // 换条/换页都重算一次"这条能不能进入分P"：自动连播切到下一条时若不重算，
     // 选集卡片上会留着上一条的「进入分P」，点进去播的是错的视频
     if (localPlaylist != null) {
@@ -475,9 +496,28 @@ private fun PlayerActivity.switchToLocalPage(pageIndex: Int, newTitle: String) {
             localPlaylist!!.getOrNull(pageIndex)?.takeIf { it.pageCount() > 1 }
         }
     }
-    runOnUiThread {
-        doSwitchPage(newTitle, media.videoFile, media.danmakuFile, media.audioFile, pageIndex)
+    doSwitchPage(newTitle, media.videoFile, media.danmakuFile, media.audioFile, pageIndex, localSwitch)
+}
+
+/** 先确认目标缓存能读，再落盘当前页；失败不改变页号、队列或正在读的目录。 */
+private fun PlayerActivity.prepareLocalPageSwitch(
+    media: LocalPageMedia?,
+    autoAdvance: Boolean
+): LocalPageSwitchProgress.Prepared? {
+    if (destroyed || isFinishing || isOnlineVideo || isLiveMode) return null
+    val prepared = LocalPageSwitchProgress.prepare(
+        media = media,
+        previousReady = isPrepared && ijkPlayer != null,
+        autoAdvance = autoAdvance,
+        resumeEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true),
+        savePrevious = { saveLocalProgressNow("切本地分P前") },
+        readTarget = VideoMetaManager::readResumeMs,
+    )
+    if (prepared == null) {
+        MsgUtil.showMsg(getString(R.string.text_load_failed))
+        if (autoAdvance && finishWatching) stopAfterCompletion()
     }
+    return prepared
 }
 
 /**
@@ -522,9 +562,8 @@ internal fun PlayerActivity.clearLocalPlaylistLayer() {
 private fun PlayerActivity.enterLocalLayer(entryIndex: Int) {
     val playlist = localPlaylist ?: return
     val entry = playlist.getOrNull(entryIndex) ?: return
-    if (!entry.isPlayable()) return
+    val localSwitch = prepareLocalPageSwitch(entry.mediaAt(0), autoAdvance = false) ?: return
 
-    reportProgressNow(true, UiText.of("进入分P前"))
     localRootResumeIndex = currentPageIndex.coerceIn(0, playlist.size - 1)
     localLayerIndex = entryIndex
     enterableLocalEntry = null
@@ -533,7 +572,7 @@ private fun PlayerActivity.enterLocalLayer(entryIndex: Int) {
     currentPageIndex = 0
     refreshPageNavButtons()
     MsgUtil.showMsg(getString(R.string.msg_player_entered_multi_page, entry.title))
-    switchToLocalPage(0, pagenames!![0])
+    switchToLocalPage(0, pagenames!![0], localSwitch)
 }
 
 /**
@@ -548,14 +587,14 @@ internal fun PlayerActivity.returnToLocalRoot(advance: Boolean) {
 
     val resumeIndex = (localRootResumeIndex + if (advance) 1 else 0)
         .coerceIn(0, playlist.size - 1)
-    reportProgressNow(true, UiText.of("返回根层前"))
+    val localSwitch = prepareLocalPageSwitch(playlist[resumeIndex].mediaAt(0), autoAdvance = advance) ?: return
     localLayerIndex = -1
     localRootResumeIndex = -1
     pagenames = playlist.mapTo(ArrayList()) { it.title }
     currentPageIndex = resumeIndex
     enterableLocalEntry = playlist.getOrNull(resumeIndex)?.takeIf { it.pageCount() > 1 }
     refreshPageNavButtons()
-    switchToLocalPage(resumeIndex, pagenames!![resumeIndex])
+    switchToLocalPage(resumeIndex, pagenames!![resumeIndex], localSwitch)
 }
 
 /**
@@ -566,9 +605,22 @@ internal fun PlayerActivity.doSwitchPage(
     newVideoUrl: String,
     newDanmakuUrl: String,
     newAudioTrackUrl: String,
-    pageIndex: Int
+    pageIndex: Int,
+    localSwitch: LocalPageSwitchProgress.Prepared? = null
 ) {
     if (destroyed) return
+
+    if (localSwitch != null) {
+        // 旧页已经保存。新页 prepare 前不再持有旧页的播放时间或一次性定位。
+        isPrepared = false
+        isPlaying = false
+        video_now = 0
+        video_all = 0
+        pendingExplicitSeekMs = 0L
+        pendingInternalResumeMs = -1L
+        restoredFromSaveState = false
+        pendingLocalPageResumeMs = localSwitch.historyMs
+    }
 
     releaseAudioTrack()
     // 上一页的锁定随音轨一起作废，新一P 由 onPrepared → initAudioTrack 重新判定（反馈 #231）
@@ -589,7 +641,8 @@ internal fun PlayerActivity.doSwitchPage(
     danmaku_url = newDanmakuUrl
     // 切P 后本地视频的目录与落盘去重都要跟着换：每个分P 各有自己的 `.video_meta.json`，
     // 沿用上一P 的目录会把这一P 的位置写进别人的文件
-    localMediaDir = if (newVideoUrl.contains("http")) null else File(newVideoUrl).absoluteFile.parentFile
+    localMediaDir = localSwitch?.directory
+        ?: if (newVideoUrl.contains("http")) null else File(newVideoUrl).absoluteFile.parentFile
     // 正在播放的目录随之换人：缓存页的「双文件机会式重封装」据此跳过它（见 CacheAudioRepair）
     CacheAudioRepair.setPlayingDir(localMediaDir)
     lastSavedLocalProgressMs = -1L
@@ -601,7 +654,7 @@ internal fun PlayerActivity.doSwitchPage(
     // 只有「文件本身只有音轨」才自动进听视频模式；也只有这种自动进入的模式才自动退出——
     // 用户自己点开听视频模式看普通视频的，换页不替他做主。
     val switchedAudioOnly =
-        !newVideoUrl.contains("http") && LocalAudioOnlyPolicy.isAudioOnlyFile(newVideoUrl)
+        (localSwitch != null || !newVideoUrl.contains("http")) && LocalAudioOnlyPolicy.isAudioOnlyFile(newVideoUrl)
     isLocalAudioFile = switchedAudioOnly
     if (switchedAudioOnly) {
         audioOnlyForcedByFile = true
