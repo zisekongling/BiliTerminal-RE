@@ -22,6 +22,8 @@
 
 - **26.12.17 设置搜索与分组页共用同一个可见性判据（交接文档接续第 2 步）**：以前分组页走 `AppearanceTree.visibleNodesOf`、`SettingsIndex` 却直接遍历 `nodesOf`（只单独判了灵动岛总闸），液态玻璃开启后被隐藏的旧「玻璃质感 / 预设」仍然能被搜到。现在判据收进 `AppearanceTree.isNodeVisible`（灵动岛 `Gate` + 液态玻璃隐藏项），`visibleNodesOf(group)` 就是 `nodesOf(group).filter { isNodeVisible(it) }`；`SettingGroupActivity.buildTreeGroup` 删掉自带的 `gateOpen`，`SettingsIndex.appearanceEntries` 改遍历 `visibleNodesOf(group.id)`。`SettingsIndexCoverageTest` 同步成新口径（断言 `visibleNodesOf`、`isNodeVisible` 的默认参数读 `IslandPolicy.FEATURE_ENABLED`、液态玻璃开启时旧玻璃两行不可见）。
 
+- **26.12.17 `LiquidGlass` 的 AGSL 透镜注解对齐运行时判断（交接文档接续第 4 步的一小项）**：`LiquidGlass.AgslLens` 的 `@RequiresApi(31)` 改成 `@RequiresApi(33)`，与 `prepareTexture` 里 `Build.VERSION.SDK_INT >= 33` 的构造条件一致（31/32 上不会构造 `AgslLens`，改注解只为静态检查不再暗示 31 就能用 `RuntimeShader`）。L0：只做了 `:app:compileStandardDebugKotlin`（BUILD SUCCESSFUL），按用户要求暂不跑单测。
+
 - **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
   - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
   - **回传挂点**：`OptionalFeatures` 增加 `REQUEST_INTERACTION_TIMELINE` 与 `handleInteractionTimelineJump`，由 `PlayerActivity.onActivityResult` 转发给可选私有模块；`PlayerInteractivePlayback.jumpToInteractionPage` 从 `private` 调为模块内 `internal` 供复用。公开构建没有私有模块时仍走原分支；`docs/optional-features.md` 门面表同步。互动离线逻辑及实测只记私有仓。

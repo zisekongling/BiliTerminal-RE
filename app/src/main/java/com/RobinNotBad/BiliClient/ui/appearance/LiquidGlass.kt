@@ -210,7 +210,8 @@ internal class LiquidGlass private constructor(
         fun forPanel(panel: Panel): Shader
     }
 
-    @RequiresApi(31)
+    // 与 prepareTexture 里的运行时判断对齐（Build.VERSION.SDK_INT >= 33）：AGSL 透镜只在 33+ 才构造。
+    @RequiresApi(33)
     private class AgslLens(view: View, texture: BitmapShader, scale: Float, density: Float) : Lens {
         private val shader = RuntimeShader(
             view.resources.openRawResource(R.raw.liquid_lens).bufferedReader().use { it.readText() }
