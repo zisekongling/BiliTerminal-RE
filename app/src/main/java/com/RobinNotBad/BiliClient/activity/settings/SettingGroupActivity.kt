@@ -786,6 +786,11 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setLiquidGlass(checked)
                 recreateAfterSwitchAnim()
             }
+            // 莫奈取色独立于风格：只切系统动态色来源，关掉即回到所选主题。
+            AppearanceTree.Effect.MONET -> {
+                AppearanceManager.setMonetEnabled(checked)
+                recreateAfterSwitchAnim()
+            }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
                 applyRoundMode(checked)

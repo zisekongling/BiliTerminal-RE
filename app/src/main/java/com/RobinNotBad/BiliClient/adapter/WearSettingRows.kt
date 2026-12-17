@@ -10,9 +10,11 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.widget.CompoundButtonCompat
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.R as MaterialR
 import kotlin.math.roundToInt
 
 /** 只在严格档创建行时调用。根页与子页复用同一组 Wear 标签、图标与触控尺寸。 */
@@ -32,7 +34,7 @@ internal object WearSettingRows {
             width = card.dp(24)
             height = width
         }
-        icon.setColorFilter(ContextCompat.getColor(card.context, R.color.strict_primary))
+        icon.setColorFilter(ThemeAttrs.color(card.context, MaterialR.attr.colorPrimary))
         title.sizeFrom(R.dimen.strict_label_medium)
         title.minLines = 1
         title.maxLines = 2
@@ -46,7 +48,7 @@ internal object WearSettingRows {
             field.minHeight = field.resources.getDimensionPixelSize(R.dimen.touch_min)
             if (field is RadioButton) {
                 field.sizeFrom(R.dimen.strict_label_medium)
-                CompoundButtonCompat.setButtonTintList(field, stateColors(field, R.color.strict_primary, R.color.strict_outline))
+                CompoundButtonCompat.setButtonTintList(field, stateColors(field, MaterialR.attr.colorPrimary, MaterialR.attr.colorOutline))
             } else {
                 field.sizeFrom(R.dimen.strict_body_medium)
             }
@@ -58,7 +60,7 @@ internal object WearSettingRows {
         card.setContentPadding(card.dp(8), card.dp(1), card.dp(8), card.dp(1))
         title.sizeFrom(R.dimen.strict_label_medium)
         value.sizeFrom(R.dimen.strict_label_small)
-        value.setTextColor(ContextCompat.getColor(card.context, R.color.strict_primary))
+        value.setTextColor(ThemeAttrs.color(card.context, MaterialR.attr.colorPrimary))
     }
 
     fun toggle(card: MaterialCardView, control: MaterialSwitch, caption: TextView) {
@@ -75,8 +77,11 @@ internal object WearSettingRows {
         card.setOnClickListener { if (control.isEnabled) control.performClick() }
     }
 
-    private fun stateColors(view: View, checked: Int, unchecked: Int) = ColorStateList(
+    private fun stateColors(view: View, checkedAttr: Int, uncheckedAttr: Int) = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(ContextCompat.getColor(view.context, checked), ContextCompat.getColor(view.context, unchecked))
+        intArrayOf(
+            ThemeAttrs.color(view.context, checkedAttr),
+            ThemeAttrs.color(view.context, uncheckedAttr)
+        )
     )
 }

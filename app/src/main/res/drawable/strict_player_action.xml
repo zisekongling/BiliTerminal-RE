@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 原生播放器的色调按钮。旧系统的 drawable 不解析主题属性，直接引用严格档色值。 -->
+<!-- API 19/20 的 drawable 不解析 ?attr/ 主题属性，这里用固定中性色兜底；
+     API 21+ 走 drawable-v21 的同名文件，颜色取当前主题的 M3 角色。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape>
-            <solid android:color="@color/strict_surface_container_high" />
+            <solid android:color="@color/player_m3_surface_container_high" />
             <corners android:radius="999dp" />
         </shape>
     </item>
     <item>
         <shape>
-            <solid android:color="@color/strict_surface_container" />
+            <solid android:color="@color/player_m3_surface_container" />
             <corners android:radius="999dp" />
         </shape>
     </item>

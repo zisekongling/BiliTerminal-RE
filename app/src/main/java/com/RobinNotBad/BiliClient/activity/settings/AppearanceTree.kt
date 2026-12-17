@@ -58,7 +58,7 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
+        COLOR_MODE, THEME, MONET, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, LIQUID_GLASS, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
@@ -145,6 +145,12 @@ object AppearanceTree {
             R.string.settingtext_settinggroupactivity_027, SettingsKeys.THEME,
             default = ColorScheme.THEME_DEFAULT,
             effect = Effect.THEME, options = Options.THEME, keywords = "配色 主题色 紫色"
+        ),
+        // 莫奈取色：Android 12+ 优先用系统动态色，关闭 / 旧系统 / 取色失败回退所选主题。
+        Node(
+            "monet_color", GROUP_THEME, Kind.SWITCH, R.string.setting_index_monet_color,
+            R.string.desc_setting_index_monet_color, SettingsKeys.UI_MONET, default = "false",
+            effect = Effect.MONET, keywords = "莫奈 取色 动态色 系统取色 壁纸 Material You"
         ),
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,

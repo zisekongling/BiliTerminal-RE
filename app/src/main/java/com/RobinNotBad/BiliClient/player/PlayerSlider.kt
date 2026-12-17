@@ -8,12 +8,13 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.widget.SeekBar
-import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
+import com.google.android.material.R as MaterialR
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -27,8 +28,14 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
     private val video = bar.id == R.id.videoprogress
     private val speed = bar.id == R.id.seekbar_speed
     private val density = bar.resources.displayMetrics.density
-    private val colors = ColorScheme.WearStrict
-    private val secondary = ContextCompat.getColor(bar.context, R.color.strict_secondary_container)
+    // 颜色全部取当前主题的 M3 角色：严格档跟随所选主题，莫奈开启时跟随系统动态色。
+    private val primary = ThemeAttrs.color(bar.context, MaterialR.attr.colorPrimary)
+    private val onPrimary = ThemeAttrs.color(bar.context, MaterialR.attr.colorOnPrimary)
+    private val onSurface = ThemeAttrs.color(bar.context, MaterialR.attr.colorOnSurface)
+    private val outline = ThemeAttrs.color(bar.context, MaterialR.attr.colorOutline)
+    private val ripple = ThemeAttrs.color(bar.context, MaterialR.attr.colorControlHighlight)
+    private val surface = ThemeAttrs.color(bar.context, MaterialR.attr.colorSurfaceContainer)
+    private val secondary = ThemeAttrs.color(bar.context, MaterialR.attr.colorSecondaryContainer)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
@@ -44,13 +51,16 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
                 else -> touch
             }
             bar.layoutParams = bar.layoutParams.apply { this.height = height }
+            // API 21 起 SeekBar 默认 splitTrack=true：系统会按光标位置裁剪进度图（两边各让出一段），
+            // 自绘的抓手 / 轨道会被切掉一截。轨道与抓手是一张图，必须关掉。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) bar.splitTrack = false
             bar.contentDescription = res.getString(when {
                 slider.video -> R.string.setting_player_ui_label_progress
                 slider.speed -> R.string.text_activityplayer_07
                 else -> R.string.text_activityplayer_09
             })
             if (!slider.video) {
-                bar.background = WearShapes.pill(slider.colors.CARD)
+                bar.background = WearShapes.pill(slider.surface)
                 val edge = res.getDimensionPixelSize(R.dimen.space_lg)
                 bar.setPadding(edge, 0, edge, 0)
             }
@@ -73,8 +83,8 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
         val center = height / 2f
         val enabled = bar.isEnabled
         val pressed = enabled && bar.isPressed
-        val active = if (enabled) colors.PRIMARY else ColorUtils.setAlphaComponent(colors.ON_SURFACE, 97)
-        val inactive = if (enabled) secondary else ColorUtils.setAlphaComponent(colors.ON_SURFACE, 31)
+        val active = if (enabled) primary else ColorUtils.setAlphaComponent(onSurface, 97)
+        val inactive = if (enabled) secondary else ColorUtils.setAlphaComponent(onSurface, 31)
         val progressX = width * (bar.progress.toFloat() / bar.max)
         val handleRadius = (if (pressed) 1f else 2f) * density
         val gap = handleRadius + 4f * density
@@ -87,7 +97,7 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
         segment(canvas, rightStart, end, center, trackRadius, inactive)
         if (video && enabled && bar.secondaryProgress > bar.progress) {
             val buffered = width * (bar.secondaryProgress.toFloat() / bar.max)
-            segment(canvas, rightStart, buffered + trackRadius, center, trackRadius, colors.BORDER)
+            segment(canvas, rightStart, buffered + trackRadius, center, trackRadius, outline)
         }
 
         if (enabled) {
@@ -95,13 +105,13 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
             for (index in 0..steps) {
                 val x = width * (index.toFloat() / steps)
                 if (abs(x - progressX) < gap + 2f * density) continue
-                paint.color = if (x < progressX) colors.ON_PRIMARY else active
+                paint.color = if (x < progressX) onPrimary else active
                 canvas.drawCircle(x, center, 2f * density, paint)
             }
         }
 
         if (pressed || bar.isFocused && enabled) {
-            paint.color = colors.RIPPLE
+            paint.color = ripple
             canvas.drawCircle(progressX, center, min(center, 20f * density), paint)
         }
         val handleHeight = min(height - 4f * density, (if (video) 24f else 44f) * density)

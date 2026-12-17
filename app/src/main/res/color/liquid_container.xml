@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 液态玻璃的容器底色取当前主题角色再叠透明度，不再写死紫粉色值。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_activated="true" android:color="#995B4191" />
-    <item android:state_checked="true" android:color="#995B4191" />
-    <item android:state_pressed="true" android:color="#5E76678F" />
-    <item android:state_focused="true" android:color="#62625482" />
-    <item android:color="#30201A30" />
+    <item android:state_activated="true" android:color="?attr/colorPrimaryContainer" android:alpha="0.6" />
+    <item android:state_checked="true" android:color="?attr/colorPrimaryContainer" android:alpha="0.6" />
+    <item android:state_pressed="true" android:color="?attr/colorSurfaceContainerHigh" android:alpha="0.37" />
+    <item android:state_focused="true" android:color="?attr/colorSurfaceContainerHigh" android:alpha="0.38" />
+    <item android:color="?attr/colorSurfaceContainer" android:alpha="0.19" />
 </selector>

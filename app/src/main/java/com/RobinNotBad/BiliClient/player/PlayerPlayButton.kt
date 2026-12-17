@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.AttributeSet
 import android.widget.ImageView
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
@@ -19,7 +18,7 @@ class PlayerPlayButton(context: Context, attrs: AttributeSet) : VectorImageButto
     init {
         if (strict) {
             setBackgroundResource(ThemeAttrs.drawableRes(context, R.attr.playerCenterButton))
-            setColorFilter(ColorScheme.WearStrict.ON_PRIMARY)
+            setColorFilter(ThemeAttrs.color(context, com.google.android.material.R.attr.colorOnPrimary))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             // 父类已在构造时读过 srcCompat，首次换图也要走严格档。
             val source = context.obtainStyledAttributes(attrs, intArrayOf(androidx.appcompat.R.attr.srcCompat))

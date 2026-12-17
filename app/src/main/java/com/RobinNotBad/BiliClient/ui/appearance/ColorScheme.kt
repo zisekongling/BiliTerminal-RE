@@ -9,9 +9,11 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.view.Window
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -53,7 +55,7 @@ object ColorScheme {
     // 当前默认主题：经典终端（对应老版 BiliClient 的默认黑色外观）
     const val THEME_DEFAULT = THEME_CLASSIC_TERMINAL
 
-    sealed class ThemeColors(
+    open class ThemeColors(
         val PRIMARY: Int,
         val PRIMARY_DARK: Int,
         val PRIMARY_LIGHT: Int,
@@ -96,47 +98,6 @@ object ColorScheme {
          * 保证对深色底 ≥ 4.5:1；经典终端 / 经典灰 / B站粉 沿用 #66CCFF（与原观感一致）。
          */
         val LINK: Int = 0xFF66CCFF.toInt()
-    )
-
-    /** 与 themes_ui_style_strict.xml 共用 Wear M3 角色，供自绘控件与播放器使用。 */
-    object WearStrict : ThemeColors(
-        PRIMARY = 0xFFE9DDFF.toInt(),
-        PRIMARY_DARK = 0xFF4D3D76.toInt(),
-        PRIMARY_LIGHT = 0xFFD0BCFF.toInt(),
-        SECONDARY = 0xFFDEE0FF.toInt(),
-        SURFACE = 0xFF272430.toInt(),
-        CARD = 0xFF332E3C.toInt(),
-        CARD_WITH_ALPHA = 0xFF332E3C.toInt(),
-        BACKGROUND = 0xFF000000.toInt(),
-        TEXT_PRIMARY = 0xFFF6EDFF.toInt(),
-        TEXT_SECONDARY = 0xFFCAC4D0.toInt(),
-        TEXT_TERTIARY = 0xFF948F9A.toInt(),
-        ON_PRIMARY = 0xFF210F48.toInt(),
-        ON_SURFACE = 0xFFF6EDFF.toInt(),
-        ON_CARD = 0xFFF6EDFF.toInt(),
-        ON_BACKGROUND = 0xFFFFFFFF.toInt(),
-        ON_BUTTON = 0xFF210F48.toInt(),
-        LIKE_COLOR = 0xFFE9DDFF.toInt(),
-        COIN_COLOR = 0xFFFFDCC2.toInt(),
-        FAV_COLOR = 0xFFE9DDFF.toInt(),
-        SHARE_COLOR = 0xFFDEE0FF.toInt(),
-        SUCCESS = 0xFFDEE0FF.toInt(),
-        WARNING = 0xFFFFDCC2.toInt(),
-        ERROR = 0xFFF2B8B5.toInt(),
-        INFO = 0xFFDEE0FF.toInt(),
-        PLAYER_BG = 0xFF000000.toInt(),
-        PLAYER_CONTROL_BG = 0xFF332E3C.toInt(),
-        PLAYER_PROGRESS_BG = 0xFF494453.toInt(),
-        PLAYER_PROGRESS_FILL = 0xFFE9DDFF.toInt(),
-        BORDER = 0xFF948F9A.toInt(),
-        DIVIDER = 0xFF615D67.toInt(),
-        RIPPLE = 0x1FE9DDFF,
-        GOLD = 0xFFFFDCC2.toInt(),
-        VIP_COLOR = 0xFFD0BCFF.toInt(),
-        STATUS_BAR_COLOR = 0xFF000000.toInt(),
-        NAV_BAR_COLOR = 0xFF000000.toInt(),
-        CORNER_RADIUS = 26f,
-        LINK = 0xFFD0BCFF.toInt()
     )
 
     object BilibiliPink : ThemeColors(
@@ -651,11 +612,151 @@ object ColorScheme {
         else -> BilibiliPink
     }
 
+    /** Android 12 起系统提供动态取色资源；旧系统或资源缺失一律当作不可用。 */
+    fun isMonetAvailable(context: Context?): Boolean {
+        if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return runCatching { ContextCompat.getColor(context, android.R.color.system_accent1_200) }.isSuccess
+    }
+
+    /** 莫奈主题覆盖层（定义在 `values-v31`，调用前必须先过 [isMonetAvailable]）。 */
+    fun monetStyleResId(light: Boolean): Int =
+        if (light) R.style.ThemeOverlay_ReBili_Monet_Light else R.style.ThemeOverlay_ReBili_Monet
+
     /**
      * 当前主题的**暗色**表，不管当前是什么模式。给永远暗色的播放器（`PlayerActivity` 用
      * `forceDark` 上下文）里的代码设色用——那里的资源是暗色，全局 getter 在亮色模式下却会返回亮色值。
+     *
+     * 严格 M3 不再使用固定的紫粉表：暗色表就是所选主题的暗色表（与 XML 的 `?attr/` 主题角色同源）。
+     * 开着莫奈且系统取得到动态色时换成动态色表，取不到则回退所选主题。
      */
-    fun darkColors(): ThemeColors = if (UiStyle.isStrict()) WearStrict else darkTableOf(getCurrentThemeName())
+    fun darkColors(): ThemeColors {
+        val dark = darkTableOf(getCurrentThemeName())
+        if (!UiStyle.isMonetEnabled()) return dark
+        return MonetPalette.colors(dark, light = false) ?: dark
+    }
+
+    /**
+     * 系统动态色（莫奈）→ [ThemeColors]。
+     *
+     * 取系统角色资源（`android.R.color.system_accent1_*` 等，低序号偏亮、高序号偏暗）里的实际值，
+     * 与 `values-v31/themes_monet.xml` 的 XML 覆盖层用同一组资源，保证自绘控件与 XML 控件同色。
+     * 语义色（点赞红、金币金等）沿用所选主题；取色失败返回 null，由调用方回退所选主题。
+     */
+    private object MonetPalette {
+        fun colors(base: ThemeColors, light: Boolean): ThemeColors? {
+            // 纯 JVM 单测里没有 Application 上下文：安全取空并回退所选主题。
+            val context = runCatching { BiliTerminal.context }.getOrNull()
+            if (!isMonetAvailable(context)) return null
+            return runCatching { build(context!!, base, light) }.getOrNull()
+        }
+
+        private fun build(context: Context, base: ThemeColors, light: Boolean): ThemeColors {
+            fun c(res: Int) = ContextCompat.getColor(context, res)
+            if (light) {
+                val primary = c(android.R.color.system_accent1_700)
+                val onPrimary = c(android.R.color.system_accent1_0)
+                val primaryContainer = c(android.R.color.system_accent1_100)
+                val secondary = c(android.R.color.system_accent2_700)
+                val textPrimary = c(android.R.color.system_neutral1_900)
+                val textSecondary = c(android.R.color.system_neutral2_700)
+                val textTertiary = c(android.R.color.system_neutral2_500)
+                val outlineVariant = c(android.R.color.system_neutral2_300)
+                val background = c(android.R.color.system_neutral1_50)
+                val card = c(android.R.color.system_neutral1_0)
+                return ThemeColors(
+                    PRIMARY = primary,
+                    PRIMARY_DARK = c(android.R.color.system_accent1_800),
+                    PRIMARY_LIGHT = c(android.R.color.system_accent1_600),
+                    SECONDARY = secondary,
+                    SURFACE = background,
+                    CARD = card,
+                    CARD_WITH_ALPHA = card,
+                    BACKGROUND = background,
+                    TEXT_PRIMARY = textPrimary,
+                    TEXT_SECONDARY = textSecondary,
+                    TEXT_TERTIARY = textTertiary,
+                    ON_PRIMARY = onPrimary,
+                    ON_SURFACE = textPrimary,
+                    ON_CARD = textPrimary,
+                    ON_BACKGROUND = textPrimary,
+                    ON_BUTTON = onPrimary,
+                    LIKE_COLOR = base.LIKE_COLOR,
+                    COIN_COLOR = base.COIN_COLOR,
+                    FAV_COLOR = primary,
+                    SHARE_COLOR = secondary,
+                    SUCCESS = base.SUCCESS,
+                    WARNING = base.WARNING,
+                    ERROR = base.ERROR,
+                    INFO = secondary,
+                    PLAYER_BG = base.PLAYER_BG,
+                    PLAYER_CONTROL_BG = base.PLAYER_CONTROL_BG,
+                    PLAYER_PROGRESS_BG = base.PLAYER_PROGRESS_BG,
+                    PLAYER_PROGRESS_FILL = base.PLAYER_PROGRESS_FILL,
+                    BORDER = textSecondary,
+                    DIVIDER = outlineVariant,
+                    RIPPLE = (0x1F shl 24) or (primary and 0x00FFFFFF),
+                    GOLD = base.GOLD,
+                    VIP_COLOR = primaryContainer,
+                    STATUS_BAR_COLOR = background,
+                    NAV_BAR_COLOR = background,
+                    CORNER_RADIUS = base.CORNER_RADIUS,
+                    LINK = primary
+                )
+            }
+            val primary = c(android.R.color.system_accent1_200)
+            val onPrimary = c(android.R.color.system_accent1_900)
+            val primaryContainer = c(android.R.color.system_accent1_800)
+            val onPrimaryContainer = c(android.R.color.system_accent1_100)
+            val secondary = c(android.R.color.system_accent2_200)
+            val textPrimary = c(android.R.color.system_neutral1_50)
+            val textSecondary = c(android.R.color.system_neutral2_200)
+            val textTertiary = c(android.R.color.system_neutral2_400)
+            val outline = c(android.R.color.system_neutral2_400)
+            val outlineVariant = c(android.R.color.system_neutral2_700)
+            val surface = c(android.R.color.system_neutral1_900)
+            val card = c(android.R.color.system_neutral1_800)
+            val background = c(android.R.color.system_neutral1_1000)
+            return ThemeColors(
+                PRIMARY = primary,
+                PRIMARY_DARK = primaryContainer,
+                PRIMARY_LIGHT = onPrimaryContainer,
+                SECONDARY = secondary,
+                SURFACE = surface,
+                CARD = card,
+                CARD_WITH_ALPHA = card,
+                BACKGROUND = background,
+                TEXT_PRIMARY = textPrimary,
+                TEXT_SECONDARY = textSecondary,
+                TEXT_TERTIARY = textTertiary,
+                ON_PRIMARY = onPrimary,
+                ON_SURFACE = textPrimary,
+                ON_CARD = textPrimary,
+                ON_BACKGROUND = textPrimary,
+                ON_BUTTON = onPrimary,
+                LIKE_COLOR = base.LIKE_COLOR,
+                COIN_COLOR = base.COIN_COLOR,
+                FAV_COLOR = primary,
+                SHARE_COLOR = secondary,
+                SUCCESS = base.SUCCESS,
+                WARNING = base.WARNING,
+                ERROR = base.ERROR,
+                INFO = secondary,
+                PLAYER_BG = 0xFF000000.toInt(),
+                PLAYER_CONTROL_BG = card,
+                PLAYER_PROGRESS_BG = outlineVariant,
+                PLAYER_PROGRESS_FILL = primary,
+                BORDER = outline,
+                DIVIDER = outlineVariant,
+                RIPPLE = (0x1F shl 24) or (primary and 0x00FFFFFF),
+                GOLD = base.GOLD,
+                VIP_COLOR = onPrimaryContainer,
+                STATUS_BAR_COLOR = background,
+                NAV_BAR_COLOR = background,
+                CORNER_RADIUS = base.CORNER_RADIUS,
+                LINK = onPrimaryContainer
+            )
+        }
+    }
 
     /**
      * 当前主题色表的缓存。
@@ -673,9 +774,17 @@ object ColorScheme {
 
     private fun getCurrentTheme(): ThemeColors {
         cachedColors?.let { return it }
-        val dark = darkColors()
-        // darkColors 已判过界面风格，严格档直接使用固定色表，常规档只需再读一次明暗设置。
-        val colors = if (dark !== WearStrict && ColorMode.current() == ColorMode.LIGHT) lightOf(dark) else dark
+        // 风格只读一次：严格档恒暗色，连明暗偏好都不用读。
+        val style = UiStyle.current()
+        val strict = UiStyle.isStrict(style)
+        val dark = darkTableOf(getCurrentThemeName())
+        val colors = if (UiStyle.isMonetEnabled()) {
+            // 莫奈优先：取到动态色用动态色，取不到按原逻辑回退所选主题（含亮色表）。
+            val light = !strict && ColorMode.current() == ColorMode.LIGHT
+            MonetPalette.colors(dark, light) ?: if (light) lightOf(dark) else dark
+        } else if (!strict && ColorMode.current() == ColorMode.LIGHT) {
+            lightOf(dark)
+        } else dark
         cachedColors = colors
         return colors
     }
@@ -735,6 +844,9 @@ object ColorScheme {
     }
 
     fun applyWindowTheme(activity: Activity) {
+        // 莫奈的系统动态色会随壁纸 / 系统主题变化，且进程内缓存不会自己失效：
+        // 每次页面创建都作废一次，重建后的页面才能读到最新动态色（列表滚动仍只读一次偏好）。
+        invalidateCache()
         val window: Window = activity.window
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // setStatusBarColor / setNavigationBarColor 是 API 21；minSdk 19 上直接调会 NoSuchMethodError。
@@ -778,7 +890,7 @@ object ColorScheme {
             val glow = if (glowEnabled) {
                 AmbientGlow.createOverlayDrawable(getCurrentThemeName(), isLightNight, AmbientGlow.currentSource())
             } else null
-            LiquidGlass.install(activity, wallpaper, glow)
+            LiquidGlass.install(activity, wallpaper, glow, isLightNight)
             return
         }
         if (wallpaper != null) {
@@ -907,7 +1019,8 @@ object ColorScheme {
     /**
      * 清空色表缓存。
      *
-     * 配色、颜色模式与界面风格切换后由 [AppearanceManager] 调用。直接写 `theme_selector` 的代码
+     * 配色、颜色模式、界面风格与莫奈开关切换后由 [AppearanceManager] 调用；系统动态色变化由
+     * [applyWindowTheme] 在每次页面创建时兜底。直接写 `theme_selector` 的代码
      * 都必须自己调用本方法，否则会出现「改了主题但色表还是旧的」——且在 `onResume` 重建后依然错。
      */
     fun invalidateCache() {

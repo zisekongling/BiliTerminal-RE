@@ -16,7 +16,6 @@ import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.Stats
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.service.DownloadService
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -24,6 +23,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageOrderStore
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
+import com.google.android.material.R as MaterialR
 
 /**
  * 接线 7 个动作类按钮（26.11.15）。
@@ -116,7 +116,7 @@ private fun PlayerActivity.addActionRow(text: CharSequence, enabled: Boolean = t
     row.text = text
     if (strictStyle) {
         row.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_label_medium))
-        row.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+        row.setTextColor(ThemeAttrs.color(row.context, MaterialR.attr.colorOnSurface))
     } else {
         row.textSize = 13f
     }

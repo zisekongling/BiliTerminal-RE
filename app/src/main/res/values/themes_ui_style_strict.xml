@@ -1,32 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AndroidX wear/compose/compose-material3 的 tokens/{Palette,Color,TypeScale,Shape}Tokens。
-     静态暗色，不依赖系统取色。自绘控件经 ColorScheme.WearStrict 使用同一组值。 -->
+<!-- 严格 M3 的样式覆盖层：只管形状、触控尺寸、字号与文本角色。
+     颜色不再写死紫色：全部取当前主题的 M3 角色（themes.xml + colors_wear_m3.xml 的 wear_* 色表）；
+     莫奈取色开启时由 values-v31/themes_monet.xml 把同一组角色换成系统动态色。
+     Kotlin 侧自绘控件也从同一组 ?attr/ 角色取色（见 ThemeAttrs / WearShapes / PlayerSlider）。 -->
 <resources>
-    <color name="strict_background">#000000</color>
-    <color name="strict_on_background">#FFFFFF</color>
-    <color name="strict_primary">#E9DDFF</color>
-    <color name="strict_on_primary">#210F48</color>
-    <color name="strict_primary_dim">#D0BCFF</color>
-    <color name="strict_primary_container">#4D3D76</color>
-    <color name="strict_on_primary_container">#F6EDFF</color>
-    <color name="strict_secondary">#DEE0FF</color>
-    <color name="strict_on_secondary">#0C1649</color>
-    <color name="strict_secondary_container">#3A4376</color>
-    <color name="strict_on_secondary_container">#F0EFFF</color>
-    <color name="strict_tertiary">#FFDCC2</color>
-    <color name="strict_on_tertiary">#2E1500</color>
-    <color name="strict_tertiary_container">#6C3A03</color>
-    <color name="strict_on_tertiary_container">#FFEEE2</color>
-    <color name="strict_surface_container_low">#272430</color>
-    <color name="strict_surface_container">#332E3C</color>
-    <color name="strict_surface_container_high">#494453</color>
-    <color name="strict_on_surface">#F6EDFF</color>
-    <color name="strict_on_surface_variant">#CAC4D0</color>
-    <color name="strict_outline">#948F9A</color>
-    <color name="strict_outline_variant">#615D67</color>
-    <color name="strict_error">#F2B8B5</color>
-    <color name="strict_ripple">#1FE9DDFF</color>
-
     <dimen name="strict_corner_large">26dp</dimen>
     <dimen name="strict_button_height">52dp</dimen>
     <!-- 小于 200dp 的窄表盘。其余字号按可用宽度在 w200dp、w300dp 两档覆盖。 -->
@@ -39,8 +16,6 @@
 
     <style name="CardStyle.Strict" parent="CardStyle">
         <item name="cardCornerRadius">@dimen/strict_corner_large</item>
-        <item name="cardBackgroundColor">@color/strict_surface_container</item>
-        <item name="rippleColor">@color/strict_ripple</item>
     </style>
 
     <style name="ButtonStyle.Strict" parent="Widget.Material3.Button">
@@ -57,10 +32,9 @@
         <item name="android:ellipsize">end</item>
         <item name="elevation">0dp</item>
         <item name="cornerRadius">999dp</item>
-        <item name="backgroundTint">@color/strict_button_fill</item>
-        <item name="android:textColor">@color/strict_button_content</item>
-        <item name="iconTint">@color/strict_button_content</item>
-        <item name="rippleColor">#1F210F48</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
     </style>
 
     <style name="ButtonStyle.Strict.Text" parent="Widget.MaterialComponents.Button.TextButton">
@@ -68,69 +42,19 @@
         <item name="android:textSize">@dimen/strict_label_small</item>
         <item name="android:textAllCaps">false</item>
         <item name="cornerRadius">999dp</item>
-        <item name="rippleColor">@color/strict_ripple</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorPrimary</item>
     </style>
 
     <style name="EditTextStyle.Strict" parent="Widget.AppCompat.EditText">
-        <item name="android:textColor">@color/strict_on_surface</item>
-        <item name="android:textColorHint">@color/strict_on_surface_variant</item>
-        <item name="android:textColorHighlight">@color/strict_primary_container</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColorHighlight">?attr/colorPrimaryContainer</item>
         <item name="android:textSize">@dimen/strict_body_medium</item>
     </style>
 
     <style name="ThemeOverlay.ReBili.UiStyle.Strict" parent="ThemeOverlay.ReBili.Player.Strict">
-        <item name="android:windowBackground">@color/strict_background</item>
-        <item name="android:colorBackground">@color/strict_background</item>
-        <item name="android:colorForeground">@color/strict_on_surface</item>
-        <item name="android:textColor">@color/strict_on_surface</item>
-        <item name="android:textColorPrimary">@color/strict_on_surface</item>
-        <item name="android:textColorSecondary">@color/strict_on_surface_variant</item>
-        <item name="android:textColorHint">@color/strict_on_surface_variant</item>
-        <item name="android:textColorLink">@color/strict_primary_dim</item>
         <item name="android:textViewStyle">@style/TextViewStyle.Strict</item>
-        <item name="statusBarBackground">@color/strict_background</item>
-        <item name="colorPrimary">@color/strict_primary</item>
-        <item name="colorOnPrimary">@color/strict_on_primary</item>
-        <item name="colorPrimaryDark">@color/strict_primary_container</item>
-        <item name="colorPrimaryVariant">@color/strict_primary_dim</item>
-        <item name="colorPrimaryContainer">@color/strict_primary_container</item>
-        <item name="colorOnPrimaryContainer">@color/strict_on_primary_container</item>
-        <item name="colorSecondary">@color/strict_secondary</item>
-        <item name="colorOnSecondary">@color/strict_on_secondary</item>
-        <item name="colorSecondaryContainer">@color/strict_secondary_container</item>
-        <item name="colorOnSecondaryContainer">@color/strict_on_secondary_container</item>
-        <item name="colorTertiary">@color/strict_tertiary</item>
-        <item name="colorOnTertiary">@color/strict_on_tertiary</item>
-        <item name="colorTertiaryContainer">@color/strict_tertiary_container</item>
-        <item name="colorOnTertiaryContainer">@color/strict_on_tertiary_container</item>
-        <item name="colorOnBackground">@color/strict_on_background</item>
-        <item name="colorSurface">@color/strict_surface_container_low</item>
-        <item name="colorSurfaceContainerLowest">@color/strict_background</item>
-        <item name="colorSurfaceContainerLow">@color/strict_surface_container_low</item>
-        <item name="colorSurfaceContainer">@color/strict_surface_container</item>
-        <item name="colorSurfaceContainerHigh">@color/strict_surface_container_high</item>
-        <item name="colorSurfaceContainerHighest">@color/strict_surface_container_high</item>
-        <item name="colorSurfaceDim">@color/strict_background</item>
-        <item name="colorSurfaceBright">@color/strict_surface_container_high</item>
-        <item name="colorSurfaceVariant">@color/strict_surface_container_high</item>
-        <item name="colorOnSurface">@color/strict_on_surface</item>
-        <item name="colorOnSurfaceVariant">@color/strict_on_surface_variant</item>
-        <item name="colorOutline">@color/strict_outline</item>
-        <item name="colorOutlineVariant">@color/strict_outline_variant</item>
-        <item name="colorError">@color/strict_error</item>
-        <item name="colorOnError">#410E0B</item>
-        <item name="colorErrorContainer">#8C1D18</item>
-        <item name="colorOnErrorContainer">#FCEEEE</item>
-        <item name="colorAccent">@color/strict_primary</item>
-        <item name="colorControlActivated">@color/strict_primary</item>
-        <item name="colorControlNormal">@color/strict_on_surface_variant</item>
-        <item name="colorControlHighlight">@color/strict_ripple</item>
-        <item name="colorSwitchThumbNormal">@color/strict_outline</item>
-        <item name="choiceCardColor">@color/strict_surface_container</item>
-        <item name="secondaryButtonTint">@color/strict_secondary_container</item>
-        <item name="actionCardColor">@color/strict_surface_container</item>
-        <item name="actionCardStroke">@color/strict_outline_variant</item>
-
         <item name="materialCardViewStyle">@style/CardStyle.Strict</item>
         <item name="materialButtonStyle">@style/ButtonStyle.Strict</item>
         <item name="reBiliActionButtonStyle">@style/ButtonStyle.Strict</item>
@@ -146,12 +70,13 @@
         <item name="reBiliTextSizeCardCaption">@dimen/strict_body_small</item>
         <item name="reBiliTextSizeSegmentedLabel">@dimen/strict_label_small</item>
 
-        <item name="playerSurfaceContainer">@color/strict_surface_container</item>
-        <item name="playerSurfaceContainerHigh">@color/strict_surface_container_high</item>
-        <item name="playerOnSurface">@color/strict_on_surface</item>
-        <item name="playerOnSurfaceWeak">#B8CAC4D0</item>
-        <item name="playerOnSurfaceVariant">@color/strict_on_surface_variant</item>
-        <item name="playerOutlineVariant">@color/strict_outline_variant</item>
+        <!-- 播放器皮肤角色也指向当前主题的 M3 角色，不再写死紫色。 -->
+        <item name="playerSurfaceContainer">?attr/colorSurfaceContainer</item>
+        <item name="playerSurfaceContainerHigh">?attr/colorSurfaceContainerHigh</item>
+        <item name="playerOnSurface">?attr/colorOnSurface</item>
+        <item name="playerOnSurfaceWeak">?attr/colorOnSurfaceVariant</item>
+        <item name="playerOnSurfaceVariant">?attr/colorOnSurfaceVariant</item>
+        <item name="playerOutlineVariant">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="TextViewStyle.Strict" parent="TextViewStyle">

@@ -106,6 +106,13 @@ object UiStyle {
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_LIQUID_GLASS, false)
 
     /**
+     * 莫奈取色开关是否打开（Android 12+ 系统动态色）。是否真的能用见
+     * [ColorScheme.isMonetAvailable]：关闭、旧系统或系统取色失败时都回退到所选主题。
+     */
+    fun isMonetEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_MONET, false)
+
+    /**
      * 该风格对应的主题覆盖层；Material 3 没有覆盖层，返回 0。
      *
      * [light] 由调用方给：页面用 [ColorMode.isLight]；播放器与闪屏恒用暗色资源，必须显式传 false。
@@ -163,6 +170,11 @@ object UiStyle {
         // 观感与拆分前一致；其它风格先用各自覆盖层，玻璃只由 LiquidGlass 在背景绘制。
         if (isLiquid() && normalize(style) == STRICT) {
             activity.theme.applyStyle(R.style.ThemeOverlay_ReBili_UiStyle_Liquid, true)
+        }
+        // 莫奈取色最后叠：开启且系统取得到动态色时，用系统角色色覆盖所选主题（含经典调色板）的
+        // 强调色 / 表面色；取不到（Android 12 以下 / 系统资源缺失）就什么都不叠，仍用所选主题。
+        if (isMonetEnabled() && ColorScheme.isMonetAvailable(activity)) {
+            activity.theme.applyStyle(ColorScheme.monetStyleResId(light), true)
         }
     }
 }

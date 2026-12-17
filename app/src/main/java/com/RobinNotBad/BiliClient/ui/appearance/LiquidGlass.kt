@@ -29,6 +29,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.R as MaterialR
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -38,15 +39,17 @@ import kotlin.math.roundToInt
  */
 internal class LiquidGlass private constructor(
     private val content: ViewGroup,
-    private val backdrop: Drawable
+    private val backdrop: Drawable,
+    /** 当前窗口是否按亮色夜间位绘制：决定玻璃底色与描边取亮色还是暗色主题角色。 */
+    private val light: Boolean
 ) : Drawable(), ViewTreeObserver.OnPreDrawListener {
     companion object {
-        fun install(activity: Activity, wallpaper: Drawable?, glow: Drawable?) {
+        fun install(activity: Activity, wallpaper: Drawable?, glow: Drawable?, light: Boolean) {
             val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
             val image = wallpaper ?: Aurora()
             val backdrop = if (glow == null) image else LayerDrawable(arrayOf(image, glow))
             activity.window.setBackgroundDrawable(backdrop)
-            val glass = LiquidGlass(content, backdrop)
+            val glass = LiquidGlass(content, backdrop, light)
             content.background = glass
             content.viewTreeObserver.addOnPreDrawListener(glass)
         }
@@ -71,6 +74,18 @@ internal class LiquidGlass private constructor(
     private var windowWidth = 0
     private var windowHeight = 0
     private var dirty = false
+    private var powerSaveAtPrepare = false
+
+    // 兼容路径（Canvas / 省电 / 旧系统）的底色与描边取当前主题角色：暗色压暗背景保住浅色文字，
+    // 亮色提亮背景保住深色文字——不再写死深紫底 + 淡紫描边，否则亮色主题下正文对比度不足。
+    private val panelTint = ThemeAttrs.color(content.context, MaterialR.attr.colorSurfaceContainer)
+    private val rimBase = ThemeAttrs.color(content.context, MaterialR.attr.colorOnSurface)
+    private val glassTint = if (light) floatArrayOf(0.58f, 0.58f, 0.62f)
+        else floatArrayOf(0.085f, 0.077f, 0.125f)
+    private val glassGleam = if (light) floatArrayOf(1f, 0.99f, 1f)
+        else floatArrayOf(0.96f, 0.95f, 1f)
+    // 暗色把亮度压到 0.40 保住浅色字；亮色不压暗（上限放大到不起作用），保住深色字。
+    private val glassLumaCap = if (light) 4f else 0.40f
 
     // 只缓存几何信息，列表回收后不再持有原来的 View。
     private class Panel {
@@ -84,7 +99,11 @@ internal class LiquidGlass private constructor(
     override fun onPreDraw(): Boolean {
         val decor = content.rootView
         if (decor.width <= 0 || decor.height <= 0) return true
-        dirty = decor.width != windowWidth || decor.height != windowHeight
+        // 省电模式可能在页面开着时被切换：透镜模式（AGSL / Canvas）随之重建，不等下一次改尺寸。
+        val powerSave = PowerSaveManager.isEnabled()
+        val modeChanged = powerSave != powerSaveAtPrepare
+        powerSaveAtPrepare = powerSave
+        dirty = modeChanged || decor.width != windowWidth || decor.height != windowHeight
         if (dirty) prepareTexture(decor.width, decor.height)
         val previousCount = count
         count = 0
@@ -111,9 +130,9 @@ internal class LiquidGlass private constructor(
         val sampler = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         texture = sampler
         textureScale = scale
-        lens = if (Build.VERSION.SDK_INT >= 33 && content.isHardwareAccelerated && !PowerSaveManager.isEnabled()) {
+        lens = if (Build.VERSION.SDK_INT >= 33 && content.isHardwareAccelerated && !powerSaveAtPrepare) {
             try {
-                AgslLens(content, sampler, scale, density)
+                AgslLens(content, sampler, scale, density, glassTint, glassGleam, glassLumaCap)
             } catch (e: RuntimeException) {
                 android.util.Log.w("LiquidGlass", "透镜初始化失败，使用兼容绘制", e)
                 null
@@ -191,10 +210,13 @@ internal class LiquidGlass private constructor(
                 paint.alpha = panel.alpha
                 canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
                 paint.shader = null
-                paint.color = 0x70221D35
-                paint.alpha = panel.alpha * 112 / 255
+                paint.color = panelTint
+                paint.alpha = panel.alpha * (if (light) 160 else 112) / 255
                 canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
-                rim.color = Color.argb(panel.alpha * 90 / 255, 235, 224, 255)
+                rim.color = Color.argb(
+                    panel.alpha * 90 / 255,
+                    Color.red(rimBase), Color.green(rimBase), Color.blue(rimBase)
+                )
                 canvas.drawRoundRect(rect, panel.radius, panel.radius, rim)
             }
             canvas.restoreToCount(checkpoint)
@@ -212,13 +234,24 @@ internal class LiquidGlass private constructor(
 
     // 与 prepareTexture 里的运行时判断对齐（Build.VERSION.SDK_INT >= 33）：AGSL 透镜只在 33+ 才构造。
     @RequiresApi(33)
-    private class AgslLens(view: View, texture: BitmapShader, scale: Float, density: Float) : Lens {
+    private class AgslLens(
+        view: View,
+        texture: BitmapShader,
+        scale: Float,
+        density: Float,
+        tint: FloatArray,
+        gleam: FloatArray,
+        lumaCap: Float
+    ) : Lens {
         private val shader = RuntimeShader(
             view.resources.openRawResource(R.raw.liquid_lens).bufferedReader().use { it.readText() }
         ).apply {
             setInputShader("backdrop", texture)
             setFloatUniform("textureScale", scale, scale)
             setFloatUniform("density", density)
+            setFloatUniform("tint", tint[0], tint[1], tint[2])
+            setFloatUniform("gleamColor", gleam[0], gleam[1], gleam[2])
+            setFloatUniform("lumaCap", lumaCap)
         }
 
         override fun forPanel(panel: Panel): Shader = shader.apply {

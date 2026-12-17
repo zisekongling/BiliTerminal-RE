@@ -10,8 +10,9 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.google.android.material.R as MaterialR
 
 /** 长短视频的进度条在布局加载时共用一次初始化。长视频的其余按钮由槽位渲染器摆放。 */
 class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
@@ -50,7 +51,7 @@ class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(con
                 button.setPadding(iconPad, iconPad, iconPad, iconPad)
             } else if (button is TextView) {
                 button.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_label_small))
-                button.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+                button.setTextColor(ThemeAttrs.color(context, MaterialR.attr.colorOnSurface))
             }
         }
         val play = row.findViewById<PlayerPlayButton>(R.id.button_video)

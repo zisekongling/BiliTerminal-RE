@@ -912,6 +912,9 @@ class PlayerNewUiController(
      * 设计稿 NOTES.paused：暂停时控件常驻，所以自动隐藏会被拒（返回 false），
      * 调用方据此跳过连带的收尾动作；用户主动收起（[requestManualHide]）不受此限。
      */
+    /** 控制栏当前是否处于显示态（旋转后就地重算字幕避让时用）。 */
+    fun isControlsVisible(): Boolean = shown
+
     fun setControlsVisible(visible: Boolean): Boolean {
         val manual = manualHidePending
         manualHidePending = false

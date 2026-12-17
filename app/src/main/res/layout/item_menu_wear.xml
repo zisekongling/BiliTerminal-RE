@@ -24,4 +24,4 @@
     app:iconPadding="6dp"
     app:iconTint="?attr/colorPrimary"
     app:iconSize="24dp"
-    app:rippleColor="@color/strict_ripple" />
+    app:rippleColor="?attr/colorControlHighlight" />

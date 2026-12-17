@@ -40,6 +40,7 @@ import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -50,6 +51,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
+import com.google.android.material.R as MaterialR
 
 internal fun PlayerActivity.findview() {
     layout_control = findViewById(R.id.control_layout)
@@ -161,7 +163,7 @@ internal fun PlayerActivity.findview() {
             height = width
         }
         seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
-        seek_cancel_hint.setTextColor(ColorScheme.WearStrict.PRIMARY)
+        seek_cancel_hint.setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
         text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
         text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
         setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
@@ -576,6 +578,23 @@ internal fun PlayerActivity.setSubtitleBottomMargin(marginDp: Float) {
     } else 0
     lp.bottomMargin = ToolsUtil.dp2px(marginDp) + extra
     text_subtitle.layoutParams = lp
+}
+
+/**
+ * 旋转 / 屏幕尺寸变化后就地重算严格档控制栏：滑块高度在可用高度 220dp 处分档，旋转不重建页面，
+ * 必须重新应用一次；字幕避让随滑块高度变化，按控制栏当前显隐取抬升或下沉的底边距。
+ */
+internal fun PlayerActivity.refreshStrictControlsForScreen() {
+    if (!strictStyle) return
+    PlayerSlider.applyTo(seekbar_progress)
+    PlayerSlider.applyTo(seekbar_speed)
+    PlayerSlider.applyTo(seekbar_volume)
+    val controlsVisible = if (newPlayerUi != null) newPlayerUi!!.isControlsVisible()
+        else right_control.visibility == View.VISIBLE
+    setSubtitleBottomMargin(
+        if (controlsVisible) PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP
+        else PlayerActivity.SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP
+    )
 }
 
 /**

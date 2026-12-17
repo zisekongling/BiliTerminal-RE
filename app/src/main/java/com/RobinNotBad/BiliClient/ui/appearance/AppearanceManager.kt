@@ -208,6 +208,17 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /**
+     * 莫奈取色开关（Android 12+ 系统动态色）。与界面风格、配色互相独立：
+     * 关掉、旧系统或系统取色失败时都回退到所选主题。写入后清空色表缓存并递增版本号，
+     * 已创建的页面会在下次 `onResume` 时重建。
+     */
+    fun setMonetEnabled(enabled: Boolean) {
+        SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_MONET, enabled)
+        ColorScheme.invalidateCache()
+        bumpVersion()
+    }
+
     /** 清除自定义字体，回到系统字体。 */
     fun clearFontPath() {
         SharedPreferencesUtil.putStringSync(FontStyle.KEY_PATH, "")

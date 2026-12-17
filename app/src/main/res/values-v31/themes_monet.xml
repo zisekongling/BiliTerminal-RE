@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 莫奈取色（Android 12+）：把主题的 M3 角色换成系统动态色资源（随壁纸 / 系统主题变化）。
+     只在 SDK 31+ 由 UiStyle.applyTo 叠在所选主题与风格覆盖层之后；旧系统没有本覆盖层，
+     或在 ColorScheme.isMonetAvailable 判定取色失败时直接跳过，回退所选主题。
+     深色映射：低序号色偏亮（强调 / 正文），高序号色偏暗（容器 / 底色）；浅色反之。 -->
+<resources>
+    <style name="ThemeOverlay.ReBili.Monet" parent="">
+        <item name="android:windowBackground">@android:color/system_neutral1_1000</item>
+        <item name="android:colorBackground">@android:color/system_neutral1_1000</item>
+        <item name="android:colorForeground">@android:color/system_neutral1_50</item>
+        <item name="android:textColor">@android:color/system_neutral1_50</item>
+        <item name="android:textColorPrimary">@android:color/system_neutral1_50</item>
+        <item name="android:textColorSecondary">@android:color/system_neutral2_200</item>
+        <item name="android:textColorHint">@android:color/system_neutral2_200</item>
+        <item name="android:textColorLink">@android:color/system_accent1_100</item>
+        <item name="statusBarBackground">@android:color/system_neutral1_1000</item>
+
+        <item name="colorPrimary">@android:color/system_accent1_200</item>
+        <item name="colorOnPrimary">@android:color/system_accent1_900</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_800</item>
+        <item name="colorPrimaryVariant">@android:color/system_accent1_100</item>
+        <item name="colorPrimaryContainer">@android:color/system_accent1_800</item>
+        <item name="colorOnPrimaryContainer">@android:color/system_accent1_100</item>
+        <item name="colorSecondary">@android:color/system_accent2_200</item>
+        <item name="colorOnSecondary">@android:color/system_accent2_900</item>
+        <item name="colorSecondaryContainer">@android:color/system_accent2_800</item>
+        <item name="colorOnSecondaryContainer">@android:color/system_accent2_100</item>
+        <item name="colorTertiary">@android:color/system_accent3_200</item>
+        <item name="colorOnTertiary">@android:color/system_accent3_900</item>
+        <item name="colorTertiaryContainer">@android:color/system_accent3_800</item>
+        <item name="colorOnTertiaryContainer">@android:color/system_accent3_100</item>
+        <item name="colorAccent">@android:color/system_accent1_200</item>
+        <item name="colorControlActivated">@android:color/system_accent1_200</item>
+        <item name="colorControlNormal">@android:color/system_neutral2_200</item>
+
+        <item name="colorOnBackground">@android:color/system_neutral1_50</item>
+        <item name="colorSurface">@android:color/system_neutral1_900</item>
+        <item name="colorSurfaceContainerLowest">@android:color/system_neutral1_1000</item>
+        <item name="colorSurfaceContainerLow">@android:color/system_neutral1_900</item>
+        <item name="colorSurfaceContainer">@android:color/system_neutral1_800</item>
+        <item name="colorSurfaceContainerHigh">@android:color/system_neutral1_700</item>
+        <item name="colorSurfaceContainerHighest">@android:color/system_neutral1_700</item>
+        <item name="colorSurfaceDim">@android:color/system_neutral1_1000</item>
+        <item name="colorSurfaceBright">@android:color/system_neutral1_700</item>
+        <item name="colorSurfaceVariant">@android:color/system_neutral2_700</item>
+        <item name="colorOnSurface">@android:color/system_neutral1_50</item>
+        <item name="colorOnSurfaceVariant">@android:color/system_neutral2_200</item>
+        <item name="colorOutline">@android:color/system_neutral2_400</item>
+        <item name="colorOutlineVariant">@android:color/system_neutral2_700</item>
+    </style>
+
+    <style name="ThemeOverlay.ReBili.Monet.Light" parent="">
+        <item name="android:windowBackground">@android:color/system_neutral1_50</item>
+        <item name="android:colorBackground">@android:color/system_neutral1_50</item>
+        <item name="android:colorForeground">@android:color/system_neutral1_900</item>
+        <item name="android:textColor">@android:color/system_neutral1_900</item>
+        <item name="android:textColorPrimary">@android:color/system_neutral1_900</item>
+        <item name="android:textColorSecondary">@android:color/system_neutral2_700</item>
+        <item name="android:textColorHint">@android:color/system_neutral2_700</item>
+        <item name="android:textColorLink">@android:color/system_accent1_700</item>
+        <item name="statusBarBackground">@android:color/system_neutral1_50</item>
+
+        <item name="colorPrimary">@android:color/system_accent1_700</item>
+        <item name="colorOnPrimary">@android:color/system_accent1_0</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_800</item>
+        <item name="colorPrimaryVariant">@android:color/system_accent1_600</item>
+        <item name="colorPrimaryContainer">@android:color/system_accent1_100</item>
+        <item name="colorOnPrimaryContainer">@android:color/system_accent1_900</item>
+        <item name="colorSecondary">@android:color/system_accent2_700</item>
+        <item name="colorOnSecondary">@android:color/system_accent2_0</item>
+        <item name="colorSecondaryContainer">@android:color/system_accent2_100</item>
+        <item name="colorOnSecondaryContainer">@android:color/system_accent2_900</item>
+        <item name="colorTertiary">@android:color/system_accent3_700</item>
+        <item name="colorOnTertiary">@android:color/system_accent3_0</item>
+        <item name="colorTertiaryContainer">@android:color/system_accent3_100</item>
+        <item name="colorOnTertiaryContainer">@android:color/system_accent3_900</item>
+        <item name="colorAccent">@android:color/system_accent1_700</item>
+        <item name="colorControlActivated">@android:color/system_accent1_700</item>
+        <item name="colorControlNormal">@android:color/system_neutral2_700</item>
+
+        <item name="colorOnBackground">@android:color/system_neutral1_900</item>
+        <item name="colorSurface">@android:color/system_neutral1_50</item>
+        <item name="colorSurfaceContainerLowest">@android:color/system_neutral1_0</item>
+        <item name="colorSurfaceContainerLow">@android:color/system_neutral1_50</item>
+        <item name="colorSurfaceContainer">@android:color/system_neutral1_100</item>
+        <item name="colorSurfaceContainerHigh">@android:color/system_neutral2_100</item>
+        <item name="colorSurfaceContainerHighest">@android:color/system_neutral2_100</item>
+        <item name="colorSurfaceDim">@android:color/system_neutral1_100</item>
+        <item name="colorSurfaceBright">@android:color/system_neutral1_0</item>
+        <item name="colorSurfaceVariant">@android:color/system_neutral2_100</item>
+        <item name="colorOnSurface">@android:color/system_neutral1_900</item>
+        <item name="colorOnSurfaceVariant">@android:color/system_neutral2_700</item>
+        <item name="colorOutline">@android:color/system_neutral2_500</item>
+        <item name="colorOutlineVariant">@android:color/system_neutral2_300</item>
+    </style>
+</resources>

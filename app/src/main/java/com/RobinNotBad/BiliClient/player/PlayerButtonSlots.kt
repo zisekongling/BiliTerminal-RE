@@ -11,12 +11,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
+import com.google.android.material.R as MaterialR
 
 /**
  * 按用户布局把播放界面的按钮摆到四个槽位区里（左列 / 右列 / 底部左 / 底部右）。
@@ -488,7 +490,7 @@ class PlayerButtonSlots(
                 view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(R.dimen.strict_label_small))
                 val edge = view.resources.getDimensionPixelSize(R.dimen.space_sm)
                 view.setPadding(edge, 0, edge, 0)
-                view.setTextColor(ColorScheme.WearStrict.ON_SURFACE)
+                view.setTextColor(ThemeAttrs.color(context, MaterialR.attr.colorOnSurface))
                 view.setShadowLayer(0f, 0f, 0f, 0)
             }
         }

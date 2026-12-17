@@ -38,7 +38,7 @@ class AppearanceManagerTest {
     }
 
     @Test
-    fun strictStyle_usesWearColorsAndRestoresCustomAppearance() {
+    fun strictStyle_followsSelectedThemeAndRestoresCustomAppearance() {
         AppearanceManager.setColorMode(ColorMode.LIGHT)
         AppearanceManager.setTheme(ColorScheme.THEME_ZHIHU_BLUE)
         AppearanceManager.setGlassComponents(true)
@@ -53,9 +53,10 @@ class AppearanceManagerTest {
         assertFalse(ColorMode.isLight())
         assertFalse(GlassStyle.isEnabled())
         assertFalse(ColorScheme.hasWindowBackdrop())
-        assertEquals(0xFF000000.toInt(), ColorScheme.BACKGROUND)
-        assertEquals(0xFFE9DDFF.toInt(), ColorScheme.PRIMARY)
-        assertEquals(ColorScheme.PRIMARY, ColorScheme.darkColors().PRIMARY)
+        // 严格 M3 不再用固定紫粉表：自绘色表就是所选主题（知乎蓝）的暗色表。
+        assertEquals(ColorScheme.ZhihuBlue.BACKGROUND, ColorScheme.BACKGROUND)
+        assertEquals(ColorScheme.ZhihuBlue.PRIMARY, ColorScheme.PRIMARY)
+        assertEquals(ColorScheme.ZhihuBlue.PRIMARY, ColorScheme.darkColors().PRIMARY)
         assertEquals(ColorMode.LIGHT, ColorMode.current())
         assertEquals(before.cornerRadius, CornerStyle.current())
 
@@ -65,6 +66,24 @@ class AppearanceManagerTest {
         assertTrue(ColorScheme.hasWindowBackdrop())
         assertEquals(primary, ColorScheme.PRIMARY)
         assertEquals(background, ColorScheme.BACKGROUND)
+    }
+
+    @Test
+    fun monetSwitch_fallsBackToSelectedThemeWhenDynamicColorUnavailable() {
+        AppearanceManager.setUiStyle(UiStyle.STRICT)
+        AppearanceManager.setTheme(ColorScheme.THEME_CLASSIC_TERMINAL)
+        val version = AppearanceManager.version()
+
+        AppearanceManager.setMonetEnabled(true)
+        assertTrue(UiStyle.isMonetEnabled())
+        assertEquals(version + 1, AppearanceManager.version())
+        // 纯 JVM 没有系统动态色上下文：取色失败，回退到所选主题（经典终端）的暗色表。
+        assertEquals(ColorScheme.ClassicTerminal.PRIMARY, ColorScheme.PRIMARY)
+        assertEquals(ColorScheme.ClassicTerminal.BACKGROUND, ColorScheme.BACKGROUND)
+
+        AppearanceManager.setMonetEnabled(false)
+        assertFalse(UiStyle.isMonetEnabled())
+        assertEquals(ColorScheme.ClassicTerminal.PRIMARY, ColorScheme.PRIMARY)
     }
 
     @Test

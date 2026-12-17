@@ -5,6 +5,10 @@ uniform float4 panel;
 uniform float radius;
 uniform float density;
 uniform float pressed;
+// 玻璃底色 / 高光 / 亮度上限由 Kotlin 侧按亮暗主题角色传入（暗色压暗、亮色提亮）。
+uniform float3 tint;
+uniform float3 gleamColor;
+uniform float lumaCap;
 
 half4 main(float2 point) {
     float2 center = (panel.xy + panel.zw) * 0.5;
@@ -31,8 +35,8 @@ half4 main(float2 point) {
     float light = dot(normal, float2(-0.60, -0.80));
     float rim = 1.0 - smoothstep(0.0, 1.45 * density, distanceIn);
     float gleam = (0.12 + 0.54 * abs(light)) * rim + edge * max(light, 0.0) * 0.12;
-    float3 glass = float3(image) * 0.66 + float3(0.085, 0.077, 0.125);
-    glass *= min(1.0, 0.40 / max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001));
-    glass = mix(glass, float3(0.96, 0.95, 1.0), gleam + pressed * 0.08);
+    float3 glass = float3(image) * 0.66 + tint;
+    glass *= min(1.0, lumaCap / max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001));
+    glass = mix(glass, gleamColor, gleam + pressed * 0.08);
     return half4(half3(glass), 1.0);
 }
