@@ -229,7 +229,7 @@ private fun PlayerActivity.hideInteractionChoices() {
     }
 }
 
-private fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: InteractionVideoData) {
+internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: InteractionVideoData) {
     CenterThreadPool.run {
         try {
             val playerData = PlayerData()

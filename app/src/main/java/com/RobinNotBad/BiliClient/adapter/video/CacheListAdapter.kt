@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.view.LayoutInflater
 import android.view.View
@@ -972,10 +973,19 @@ class CacheListAdapter(
             val size = String.format(Locale.CHINA, "%.1f", video.size / 1000000f) + "MB"
             val qualityTag = if (video.qualityList != null && video.qualityList!!.isNotEmpty())
                 " [" + video.qualityList!![0] + "]" else ""
+            // 互动缓存的每个分镜都是独立 cid，扫出来的 pageList 不是普通合集的分 P；
+            // 只用来展示「互动视频」，不能让剧情分支数量伪装成页数。
+            val interactive = video.externalRoot?.let { root ->
+                itemView.context.hostActivityOrNull()?.let {
+                    OptionalFeatures.isOfflineInteractionCache(it, video.title, root)
+                }
+            } == true
             // 反馈 #164：合集在列表里只有一条，不标页数用户会以为后面几集没缓存上。
             // 页数以磁盘上真扫到的 pageList 为准（下载中/没成品的那页不算）。
-            val pageTag = if (video.pageList != null && video.pageList!!.size > 1)
+            val pageTag = if (!interactive && video.pageList != null && video.pageList!!.size > 1)
                 " · " + UiText.fmt("共%1\$sP", video.pageList!!.size) else ""
+            val interactiveTag = if (interactive)
+                " · " + itemView.context.getString(R.string.cache_interactive_tag) else ""
             // 只读的「外部」来源（别的分支的目录，见 util/ExternalCacheRoots）：必须标出来，
             // 否则用户会以为这条能删、能换分辨率，长按发现菜单少了一大半
             // 外部条目再带上它在对方分支所属的夹：用户能看出这条搬过来会落到哪个分组
@@ -1013,7 +1023,7 @@ class CacheListAdapter(
             // 标记放最前面：副标题一行放不下时尾部先被裁，而「上次看到」正是这条卡片最该被看到的信息。
             // 标记与后面的体积之间要留「·」：原来直接黏成「…12:34 / 45:10125.3MB」（反馈 #357）。
             extra.text = resumeTag + CacheSubtitle.separatorAfter(resumeTag) +
-                size + qualityTag + pageTag + externalTag
+                size + qualityTag + interactiveTag + pageTag + externalTag
 
             // holder 会复用，所以两条分支都必须显式设置可见性。
             duration?.let { badge ->
@@ -1062,4 +1072,14 @@ class CacheListAdapter(
             }
         }
     }
+}
+
+/** RecyclerView 的 context 可能是主题包装层，沿 baseContext 找到宿主才能查需要 Activity 的门面。 */
+private fun Context.hostActivityOrNull(): Activity? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }
