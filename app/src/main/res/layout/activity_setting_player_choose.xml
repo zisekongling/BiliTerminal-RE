@@ -317,6 +317,41 @@
                     app:drawableEndCompat="@drawable/arrow_forward" />
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- DASH 双流总开关（26.12.17）：开 = 1080P 及以上走 DASH，关 = 一律合流 MP4。
+                 其余细项（阈值、HEVC 偏好、CDN 竞速、预热等）仍在长按「内置播放器」进入的
+                 内置播放器设置里。开关放在这页因为原来整组只能靠长按播放器卡片才摸得到。 -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/dash_choose"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingVertical="3dp">
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/dash_switch"
+                        style="@style/Widget.ReBili.SettingsSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@android:color/transparent"
+                        android:text="@string/setting_player_dash_enable" />
+
+                    <TextView
+                        android:id="@+id/dash_switch_desc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="6dp"
+                        android:layout_marginTop="1dp"
+                        android:layout_marginBottom="4dp"
+                        android:text="@string/desc_player_dash_enable"
+                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <TextView
                 android:id="@+id/desc"
                 android:layout_width="match_parent"

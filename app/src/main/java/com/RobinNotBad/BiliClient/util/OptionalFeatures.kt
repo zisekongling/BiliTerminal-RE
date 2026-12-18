@@ -2080,7 +2080,9 @@ object OptionalFeatures {
             val method = holderMethod(
                 "handleOfflineInteractionChoice",
                 Activity::class.java,
-                Class.forName("com.RobinNotBad.BiliClient.model.InteractionVideoData\$InteractionChoice")
+                // 私有侧签名是 (Activity, Any)，Kotlin 的 Any 编译后是 java.lang.Object。
+                // 不能按 InteractionChoice 精确匹配，否则 getMethod 找不到方法并静默返回 false。
+                Any::class.java
             )
             method?.invoke(null, activity, choice) as? Boolean ?: false
         } catch (e: Throwable) {

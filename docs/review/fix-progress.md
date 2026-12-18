@@ -20,6 +20,13 @@
 
 - **站内反馈 #682 · 新回复后台回包**：暂停的页面不再承接提醒；未拿到前台窗口或弹出失败会保留条数，重新聚焦后再提示。未验证：在 API 27 手表退后台期间收到回复，再切回确认仅出现一个可关闭的提示且可继续操作；尚无现场线程栈，不能据此认定是同一处卡死。
 
+- **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
+  - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
+  - **修复**：公开 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt` 的离线选项门面改按 `Activity::class.java, Any::class.java` 匹配私有方法，并在 `docs/optional-features.md` 标明该反射契约；私有 `IvOfflinePlayback` 把会话表改为弱键、强值持有 `OfflinePackage`，播放器存活期间不因长视频等待选项而丢包。私有实现与验证明细记私有仓 README。
+  - **L0**：合并远端最新 `main` 后运行 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（1m17s）；standard / coexist Debug 均出包，standard 单测 505 suites / 5216 tests，0 failures、0 errors、0 skipped；私有 `FeatureHolderContractTest` 的签名契约通过。
+  - **L1（Android 37 / API 37 x86_64 模拟器 `emulator-5554`，384×384，不是实体手表）**：用与普通缓存相同目录结构的隔离互动离线包，从普通缓存列表进入根视频，等待约 48 秒出现两个选项。点 A 后目标为本地 `…/互动游戏/cid_127643838/video.mp4`，进程日志 `getVideo=0`、`handlePlayerError=0`、`错误码=0`，首帧 418ms；重新进入根视频点 B 后目标为本地 `…/cid_127643861/video.mp4`，同样 `getVideo=0`、`handlePlayerError=0`，首帧 636ms。两次均看到目标分镜的彩条测试画面，不再出现 -10000 或「离线包尚未恢复」提示。
+  - **限制**：L1 证明缓存列表入口、根视频与两个选项在隔离离线包上完成本地切换且不再回落在线，不证明真实下载链生成的包、在线真实互动样本、实体手表圆屏观感或表冠手感；这些留待人工真机验收。
+
 - **26.12.18 直播 WebSocket 回调与销毁竞态修复（L0 已验）**：
   - **根因**：`PlayerDanmuClientListener` 的 OkHttp 回调线程直接通过 `playerActivity!!` 改弹幕栈、标题和在线人数；页面销毁只对 WebSocket 发 `close()`（关闭握手不等于回调已停止），心跳 `Timer` 也没在销毁时撤掉，回调可能撞上已释放的弹幕管理器或已置空的页面。后台连接线程核对 `destroyed` 后再到主线程赋值，也与销毁存在交接窗口。
   - **监听器**：`PlayerDanmuClientListener.kt` 增加 `stopped` 与同步心跳锁，`release()` 幂等停止回调、取消心跳并清空 Activity；`onOpen` / `onMessage` 在停止后直接返回，`onClosed` / `onFailure` 走同一收尾；所有礼物、进房、通知、标题、在线人数与普通弹幕事件统一经 `withPlayer` 投到主线程并二次检查页面状态；心跳改用守护 Timer，调度失败收尾。
@@ -39,6 +46,12 @@
   - **#595 收藏夹底栏**：`activity_simple_refresh.xml` 明确声明 `multiEntryListenAll`，与「多选」同用 `0dp + weight=1`、统一 minimum height / padding / text size / 二级文字色 / ripple；`FavoriteVideoListActivity` 只 findViewById 并挂「听全部」行为，删除临时 `new TextView` 与单独染主题粉的代码。`UiConsistencyContractTest` 新增“动作必须在声明式布局里”的约束，`UiScaleInputTest` 新增 2 例校验输入范围与脏值回落。
   - **L0**：新增 / 更新的契约与纯逻辑测试先暴露旧实现，再修复转绿；最终 `./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 497 suites / 5173 tests、0 failures / 0 errors / 0 skipped；`UiConsistencyContractTest` 8 例、`UiScaleInputTest` 19 例全过，standard / coexist 两种 Debug 均编过。本轮没有运行 coexist 单测任务（同源码、改动均为纯 JVM / 布局资源）。
   - **未验证（L2，交人工）**：真机看 5 个加载圈实际是否跟随各主题主色；在布局与尺寸页确认「界面大小」与「字体大小倍率」都是点按弹输入框、取消不生效、0.25 / 5.0 边界与非法值提示、修改后当前页缩放立即更新，恢复默认 / 查看预览在页顶且仍能用；在窄屏收藏夹确认「听全部」与「多选」同字号、同灰色、等宽点击区，长标题「听全部」仍只显示一行且不挤掉「多选」。L0 只证明布局声明、数据范围和编译，不证明实际渲染与触控。
+- **26.12.17 音轨分离缓存恢复倍速：外挂音轨与纯视频路同时变速（反馈 #231 回归，L0 已验）**：
+  - **来路**：合并 `main` 的播放器拆分（`b8fad4ca`）后，用户要求继续做「倍速时的音画同步」。旧 `lockSpeedForExternalAudio()`（7c945310 回退后的遗留）仍把外挂音轨锁在 1x，而当前 fork 的 `libijkplayer.so` 与 `ff_ffplay.c` 也没有 `compute_target_delay()` 的纯视频倍速补丁；只放开外挂音轨会变成视频恒 1x、音频在跑。
+  - **原生路**：fork `D:\Users\ASUS\Desktop\DEVELOP\ijkplayer-rebili` 的 `ijkmedia/ijkplayer/ff_ffplay.c` `compute_target_delay()` 重新加回 `else if (ffp && ffp->pf_playback_rate > 0.0f && ffp->pf_playback_rate != 1.0f) { delay /= ffp->pf_playback_rate; }`；WSL 用 NDK r30 只做 arm64 增量 `ndk-build`（不重编 ffmpeg），新 `libijkplayer.so`（393,760 字节，SHA256 前缀 `5B8C11A1874EB0C1`）覆盖 `app/libs/arm64-v8a/libijkplayer.so`；`libijkffmpeg.so`、`libijksdl.so` 未动。脚本 `outputs/ijk-lab/wsl-rebuild-player-speed.sh`，日志 `outputs/ijk-lab/wsl-rebuild-player-speed.log`（BUILD SUCCESSFUL / EXIT=0）。
+  - **应用路**：新增 `player/PlayerExternalAudioSpeedPolicy.kt`（`supportsPlaybackParams(sdkInt)`，API 23+）；`PlayerActivity.externalAudioSpeedApplied` 记录是否已给外挂音轨下发非 1x；`PlayerAudioOutput.applySpeedToExternalAudio(speed)` 用 `PlaybackParams().setSpeed(speed).setPitch(1.0f)` 同步，暂停时延后到 `syncExternalAudioPlayback()` 起播，API<23 或设备抛异常时回退旧 `lockSpeedForExternalAudio()`（锁 1x 并把滑条弹回、保持提示）；锁定态只放行 1x，`applySpeed()` 在写状态/改视频/改弹幕之前先判定，非 1x 直接拒绝，长按失败也不改倍速文字；`initAudioTrack()` 末尾不再无条件锁死，改为调用同步；`releaseAudioTrack()` 重置状态。`PlayerExternalAudioSpeedPolicyTest` 2 例。
+  - **L0**：`./gradlew.bat :app:assembleDebug --console=plain --max-workers=1 "-Pkotlin.daemon.jvmargs=-Xmx4096m -XX:+UseG1GC"` BUILD SUCCESSFUL（最终版本增量 32s，日志 `outputs/dash-speed-build.log`）；共存的 arm64 APK 21,427,324 字节（14:13:17，`app/build/outputs/apk/coexist/debug/app-coexist-arm64-v8a-debug.apk`）。`:app:testCoexistDebugUnitTest --tests PlayerExternalAudioSpeedPolicyTest --tests PlayerSpeedPolicyTest` 全过（2+9 例，0 失败；日志 `outputs/dash-speed-tests.log`）。
+  - **未验证（L2，交人工）**：真机离线（`adb devices` 为空）；需听本地缓存/DASH 双流在 2x、3x 长按、自定义 1.37x 下音画是否同步，起播/暂停/恢复与切集后是否仍齐，以及不支持 `PlaybackParams` 的设备回退 1x 时提示与滑条是否正常。
 
 - **26.12.17 界面一致性契约单测转绿（反馈 #568 / #588，L0 已验）**：
   - **来路**：先用刚写入的 `UiConsistencyContractTest` 暴露 4 项红、1 项绿（5 项中 4 项失败），再按失败清单改生产布局，不重做其它反馈。

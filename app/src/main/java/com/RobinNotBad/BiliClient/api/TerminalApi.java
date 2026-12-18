@@ -879,6 +879,24 @@ public class TerminalApi {
     }
 
     /**
+     * 拉取 DASH 云控配置（26.12.17 新增）。
+     *
+     * <p>匿名接口：走 {@link #headers()}（不含 X-Install-Id / X-Mid，也不带 Cookie），
+     * 服务端只下发九项默认值和一个紧急熔断位。任何失败（网络 / 非 0 code / 异常）返回 null，
+     * 调用方沿用本地缓存或内置默认值。
+     */
+    public static JSONObject fetchDashCloudConfig() {
+        try {
+            JSONObject result = NetWorkUtil.getJson(BASE_URL + "/dash/config", headers());
+            if (result == null || result.optInt("code", -1) != 0) return null;
+            return result;
+        } catch (Exception e) {
+            Logu.w("DASH 云控配置读取失败：" + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 从 /feedback/config 的响应里读「配图开着吗」（26.11.27 新增，纯函数，可单测）。
      *
      * <p><b>不能用 optInt 读这个字段</b>：服务端下发的是真正的 JSON 布尔

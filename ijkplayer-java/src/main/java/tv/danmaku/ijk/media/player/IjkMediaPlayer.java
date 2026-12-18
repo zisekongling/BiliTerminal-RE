@@ -833,6 +833,39 @@ public final class IjkMediaPlayer extends AbstractMediaPlayer {
         return _getPropertyLong(FFP_PROP_INT64_LATEST_SEEK_LOAD_DURATION, 0);
     }
 
+    /**
+     * ReBili 原生 DASH：一条时钟、两条可独立定位的 https 轨道，由内核 dashdec 解复用。
+     * 仅 ReBili 专属内核支持（rebili_vod / rebili_duration_ms）。
+     */
+    public void setReBiliDash(String video, String audio, long durationMs) {
+        tv.danmaku.ijk.media.player.misc.ReBiliDashManifest mpd =
+                new tv.danmaku.ijk.media.player.misc.ReBiliDashManifest(video, audio, durationMs);
+        setOption(OPT_CATEGORY_FORMAT, "protocol_whitelist", "ijkmediadatasource,https,tls,tcp");
+        setOption(OPT_CATEGORY_FORMAT, "rebili_vod", 1L);
+        setOption(OPT_CATEGORY_FORMAT, "rebili_duration_ms", durationMs);
+        setDataSource(mpd);
+    }
+
+    /** 渲染后端：1=Vulkan 2=ES2 3=ES3（仅 ReBili 专属内核支持，4=硬解直出不可切）。 */
+    public void setReBiliRenderer(int mode) {
+        if (mode >= 1 && mode <= 3) _setPropertyLong(29991, mode);
+    }
+
+    /** 当前实际渲染后端（1=Vulkan 2=ES2 3=ES3 4=硬解直出，0=未知）。 */
+    public int getReBiliRenderer() {
+        return (int) _getPropertyLong(29992, 0);
+    }
+
+    /** 视频相对音频主时钟的延迟，毫秒，负值表示视频落后。 */
+    public float getAvDelay() {
+        return _getPropertyFloat(10004, 0f);
+    }
+
+    /** 音画时钟差，毫秒。 */
+    public float getAvDiff() {
+        return _getPropertyFloat(10005, 0f);
+    }
+
     private native float _getPropertyFloat(int property, float defaultValue);
     private native void  _setPropertyFloat(int property, float value);
     private native long  _getPropertyLong(int property, long defaultValue);

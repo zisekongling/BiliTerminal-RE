@@ -6,6 +6,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,7 +16,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewTreeObserver
-import androidx.appcompat.app.AlertDialog
 import androidx.multidex.MultiDex
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
@@ -494,7 +494,7 @@ class BiliTerminal : Application() {
     }
 
     private val feedbackPrompt = FeedbackReplyPrompt(resumedActivity, ::showFeedbackPrompt)
-    private var lastFeedbackDialog = WeakReference<AlertDialog>(null)
+    private var lastFeedbackDialog = WeakReference<Dialog>(null)
     private var lastFeedbackDialogCount = 0
 
     // resume 不代表窗口已经获得焦点；在分发焦点事件之后再尝试，届时重新验证宿主。

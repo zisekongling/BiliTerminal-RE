@@ -240,6 +240,11 @@ internal fun PlayerActivity.onStopImpl(callSuper: () -> Unit) {
 }
 
 internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
+    board = null
+    pairPlayer = null
+    debugPair = null
+    dashProxy?.close()
+    dashProxy = null
     dismissPrepareTimeout()
     // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
     // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，
@@ -342,7 +347,7 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
  * 播放器的 native 资源会迟迟不释放；这里要的是「立刻开始释放」。
  * 线程体内只捕获 `player` 本身，不捕获 `this`，跑完即退。
  */
-private fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
+internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
     if (player == null) return
     Thread({
         try {

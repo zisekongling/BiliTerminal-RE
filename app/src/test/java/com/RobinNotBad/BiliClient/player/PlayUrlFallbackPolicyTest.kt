@@ -159,4 +159,34 @@ class PlayUrlFallbackPolicyTest {
         assertEquals(result, PlayUrlFallbackPolicy.bangumiPayload(body))
         assertTrue(PlayUrlFallbackPolicy.classifyBangumiBody(body) == null)
     }
+
+    @Test
+    fun `番剧v2的DASH在result_video_info里且在v1时在result本身`() {
+        val v2Dash = JSONObject().put("duration", 1400)
+        val v2 = JSONObject().put("code", 0).put("result", JSONObject()
+            .put("video_info", JSONObject().put("dash", v2Dash)))
+        assertEquals(v2Dash, PlayUrlFallbackPolicy.bangumiDashJson(v2))
+        assertNull(PlayUrlFallbackPolicy.classifyBangumiDashBody(v2))
+
+        val v1Dash = JSONObject().put("duration", 1400)
+        val v1 = JSONObject().put("code", 0).put("result", JSONObject().put("dash", v1Dash))
+        assertEquals(v1Dash, PlayUrlFallbackPolicy.bangumiDashJson(v1))
+        assertNull(PlayUrlFallbackPolicy.classifyBangumiDashBody(v1))
+    }
+
+    @Test
+    fun `番剧没有dash时归为推动回退或降级`() {
+        assertEquals(
+            PlayUrlFallbackPolicy.Failure.NO_DASH,
+            PlayUrlFallbackPolicy.classifyBangumiDashBody(JSONObject().put("code", 0)
+                .put("result", JSONObject().put("video_info", JSONObject()
+                    .put("durl", org.json.JSONArray(listOf(JSONObject().put("url", "https://v/x.mp4")))))))
+        )
+        assertEquals(
+            PlayUrlFallbackPolicy.Failure.API_ERROR,
+            PlayUrlFallbackPolicy.classifyBangumiDashBody(JSONObject().put("code", -404).put("message", "啥都木有"))
+        )
+        assertNull(PlayUrlFallbackPolicy.bangumiDashJson(JSONObject().put("code", 0)))
+        assertNull(PlayUrlFallbackPolicy.bangumiDashJson(null))
+    }
 }

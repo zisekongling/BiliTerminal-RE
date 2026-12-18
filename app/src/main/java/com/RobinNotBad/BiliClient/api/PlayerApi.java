@@ -219,6 +219,12 @@ public class PlayerApi {
      * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
      */
     public static void getVideoDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        // 番剧/影视与投稿视频是两套 playurl 端点：PGC 必须带 ep_id/season_type 并走 pgc 接口。
+        // 26.12.17：之前番剧一律走 x/player 会拿到 -404 空地址，高分辨率直接 -10000。
+        if (playerData.isBangumi() || playerData.epid > 0) {
+            getBangumiDash(playerData, resolvePageProgress);
+            return;
+        }
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
         String query = "?avid=" + playerData.aid
@@ -291,6 +297,116 @@ public class PlayerApi {
         Logu.d("qn_val", Arrays.toString(qnValueList));
         playerData.qnStrList = qnStrList;
         playerData.qnValueList = qnValueList;
+    }
+
+    /**
+     * 番剧/影视 DASH 取流（pgc playurl，fnval=4048 才会回 dash）。
+     *
+     * <p>26.12.17：番剧/电影高分辨率（1080P 及以上）之前只走 fnval=1 的合流接口，
+     * 服务端对高清晰度只回试看/空 durl，播放器报 -10000。这里与 [getVideoDash] 对称：
+     * 解析 dash → 选视频流 → 选最佳音频 → 记住候选地址；不在这里处理续播进度
+     * （番剧进度由心跳与 [getBangumi] 管）。
+     *
+     * @param playerData 传入 aid、cid、qn；番剧还应有 epid/seasonId/seasonType
+     */
+    public static void getBangumiDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
+        int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .setUrlParam(true)
+                .put("aid", playerData.aid)
+                .put("cid", playerData.cid)
+                .put("fnval", 4048)
+                .put("fnver", 0)
+                .put("qn", playerData.qn)
+                .put("season_type", seasonType)
+                .put("fourk", 1)
+                .put("session",
+                        ToolsUtil.md5(
+                                String.valueOf(System.currentTimeMillis() - SystemClock.currentThreadTimeMillis())))
+                .put("platform", "pc");
+        if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
+        if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
+
+        JSONObject body = requestBangumiDashPlayData(reqData.toString());
+        JSONObject dashJson = PlayUrlFallbackPolicy.bangumiDashJson(body);
+        if (dashJson == null) {
+            String detail = describePlayUrlFailure(body);
+            Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail
+                    + "；aid=" + playerData.aid + " cid=" + playerData.cid
+                    + " epid=" + playerData.epid + " qn=" + playerData.qn);
+            throw new NoPlayUrlException(detail);
+        }
+        playerData.dashData = DashData.fromJson(dashJson);
+
+        DashVideoStream videoStream = playerData.dashData.getVideoStream(playerData.qn);
+        if (videoStream != null) {
+            playerData.videoUrl = videoStream.baseUrl;
+        }
+        DashAudioStream audioStream = playerData.dashData.getBestAudioStream();
+        if (audioStream != null) {
+            playerData.audioUrl = audioStream.baseUrl;
+        }
+        rememberUrlCandidates(playerData, playerData.videoUrl,
+                videoStream == null ? null : videoStream.backupUrl,
+                playerData.audioUrl,
+                audioStream == null ? null : audioStream.backupUrl);
+        playerData.lastPlayTimeMs = 0;
+
+        // 清晰度列表：v2 的 accept_* 可能在 result 顶层，也可能在 result.video_info 里；两处都找。
+        JSONObject meta = body.optJSONObject("result");
+        JSONObject payload = PlayUrlFallbackPolicy.bangumiPayload(body);
+        JSONArray accept_description = meta == null ? null : meta.optJSONArray("accept_description");
+        JSONArray accept_quality = meta == null ? null : meta.optJSONArray("accept_quality");
+        if ((accept_description == null || accept_quality == null) && payload != null) {
+            accept_description = payload.optJSONArray("accept_description");
+            accept_quality = payload.optJSONArray("accept_quality");
+        }
+        if (accept_description != null && accept_quality != null && accept_description.length() > 0) {
+            String[] qnStrList = new String[accept_description.length()];
+            int[] qnValueList = new int[accept_description.length()];
+            for (int i = 0; i < qnStrList.length; i++) {
+                qnStrList[i] = accept_description.optString(i);
+                qnValueList[i] = accept_quality.optInt(i);
+            }
+            playerData.qnStrList = qnStrList;
+            playerData.qnValueList = qnValueList;
+            Logu.d("qn_str", Arrays.toString(qnStrList));
+            Logu.d("qn_val", Arrays.toString(qnValueList));
+        }
+    }
+
+    /**
+     * 番剧 DASH 取流：先试 v2（dash 在 result.video_info），不可用再回退 v1（在 result）。
+     * 判据见 PlayUrlFallbackPolicy.classifyBangumiDashBody。
+     */
+    private static JSONObject requestBangumiDashPlayData(String query) throws JSONException, IOException {
+        JSONObject primaryBody = null;
+        Exception primaryError = null;
+        PlayUrlFallbackPolicy.Failure primaryFailure = null;
+        try {
+            primaryBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV2Url(query), NetWorkUtil.webHeaders);
+            primaryFailure = PlayUrlFallbackPolicy.classifyBangumiDashBody(primaryBody);
+            if (primaryFailure == null) return primaryBody;
+        } catch (IOException | JSONException e) {
+            primaryError = e;
+        }
+        Logu.w("PlayerApi", "番剧 DASH v2 取流不可用（"
+                + (primaryError != null ? primaryError.getMessage() : String.valueOf(primaryFailure))
+                + "），回退 v1");
+
+        try {
+            JSONObject legacyBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV1Url(query), NetWorkUtil.webHeaders);
+            PlayUrlFallbackPolicy.Failure legacyFailure =
+                    PlayUrlFallbackPolicy.classifyBangumiDashBody(legacyBody);
+            if (legacyFailure == null) return legacyBody;
+            String detail = describePlayUrlFailure(legacyBody);
+            Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail + "；已尝试 v2 与 v1");
+            throw new NoPlayUrlException(detail);
+        } catch (IOException | JSONException e) {
+            if (primaryError != null) e.addSuppressed(primaryError);
+            throw e;
+        }
     }
 
     /**
