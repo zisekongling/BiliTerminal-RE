@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
+  - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
+  - **修复**：公开 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt` 的离线选项门面改按 `Activity::class.java, Any::class.java` 匹配私有方法，并在 `docs/optional-features.md` 标明该反射契约；私有 `IvOfflinePlayback` 把会话表改为弱键、强值持有 `OfflinePackage`，播放器存活期间不因长视频等待选项而丢包。私有实现与验证明细记私有仓 README。
+  - **L0**：合并远端最新 `main` 后运行 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（1m17s）；standard / coexist Debug 均出包，standard 单测 505 suites / 5216 tests，0 failures、0 errors、0 skipped；私有 `FeatureHolderContractTest` 的签名契约通过。
+  - **L1（Android 37 / API 37 x86_64 模拟器 `emulator-5554`，384×384，不是实体手表）**：用与普通缓存相同目录结构的隔离互动离线包，从普通缓存列表进入根视频，等待约 48 秒出现两个选项。点 A 后目标为本地 `…/互动游戏/cid_127643838/video.mp4`，进程日志 `getVideo=0`、`handlePlayerError=0`、`错误码=0`，首帧 418ms；重新进入根视频点 B 后目标为本地 `…/cid_127643861/video.mp4`，同样 `getVideo=0`、`handlePlayerError=0`，首帧 636ms。两次均看到目标分镜的彩条测试画面，不再出现 -10000 或「离线包尚未恢复」提示。
+  - **限制**：L1 证明缓存列表入口、根视频与两个选项在隔离离线包上完成本地切换且不再回落在线，不证明真实下载链生成的包、在线真实互动样本、实体手表圆屏观感或表冠手感；这些留待人工真机验收。
+
 - **26.12.18 直播 WebSocket 回调与销毁竞态修复（L0 已验）**：
   - **根因**：`PlayerDanmuClientListener` 的 OkHttp 回调线程直接通过 `playerActivity!!` 改弹幕栈、标题和在线人数；页面销毁只对 WebSocket 发 `close()`（关闭握手不等于回调已停止），心跳 `Timer` 也没在销毁时撤掉，回调可能撞上已释放的弹幕管理器或已置空的页面。后台连接线程核对 `destroyed` 后再到主线程赋值，也与销毁存在交接窗口。
   - **监听器**：`PlayerDanmuClientListener.kt` 增加 `stopped` 与同步心跳锁，`release()` 幂等停止回调、取消心跳并清空 Activity；`onOpen` / `onMessage` 在停止后直接返回，`onClosed` / `onFailure` 走同一收尾；所有礼物、进房、通知、标题、在线人数与普通弹幕事件统一经 `withPlayer` 投到主线程并二次检查页面状态；心跳改用守护 Timer，调度失败收尾。
@@ -37,6 +44,12 @@
   - **#595 收藏夹底栏**：`activity_simple_refresh.xml` 明确声明 `multiEntryListenAll`，与「多选」同用 `0dp + weight=1`、统一 minimum height / padding / text size / 二级文字色 / ripple；`FavoriteVideoListActivity` 只 findViewById 并挂「听全部」行为，删除临时 `new TextView` 与单独染主题粉的代码。`UiConsistencyContractTest` 新增“动作必须在声明式布局里”的约束，`UiScaleInputTest` 新增 2 例校验输入范围与脏值回落。
   - **L0**：新增 / 更新的契约与纯逻辑测试先暴露旧实现，再修复转绿；最终 `./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 497 suites / 5173 tests、0 failures / 0 errors / 0 skipped；`UiConsistencyContractTest` 8 例、`UiScaleInputTest` 19 例全过，standard / coexist 两种 Debug 均编过。本轮没有运行 coexist 单测任务（同源码、改动均为纯 JVM / 布局资源）。
   - **未验证（L2，交人工）**：真机看 5 个加载圈实际是否跟随各主题主色；在布局与尺寸页确认「界面大小」与「字体大小倍率」都是点按弹输入框、取消不生效、0.25 / 5.0 边界与非法值提示、修改后当前页缩放立即更新，恢复默认 / 查看预览在页顶且仍能用；在窄屏收藏夹确认「听全部」与「多选」同字号、同灰色、等宽点击区，长标题「听全部」仍只显示一行且不挤掉「多选」。L0 只证明布局声明、数据范围和编译，不证明实际渲染与触控。
+- **26.12.17 音轨分离缓存恢复倍速：外挂音轨与纯视频路同时变速（反馈 #231 回归，L0 已验）**：
+  - **来路**：合并 `main` 的播放器拆分（`b8fad4ca`）后，用户要求继续做「倍速时的音画同步」。旧 `lockSpeedForExternalAudio()`（7c945310 回退后的遗留）仍把外挂音轨锁在 1x，而当前 fork 的 `libijkplayer.so` 与 `ff_ffplay.c` 也没有 `compute_target_delay()` 的纯视频倍速补丁；只放开外挂音轨会变成视频恒 1x、音频在跑。
+  - **原生路**：fork `D:\Users\ASUS\Desktop\DEVELOP\ijkplayer-rebili` 的 `ijkmedia/ijkplayer/ff_ffplay.c` `compute_target_delay()` 重新加回 `else if (ffp && ffp->pf_playback_rate > 0.0f && ffp->pf_playback_rate != 1.0f) { delay /= ffp->pf_playback_rate; }`；WSL 用 NDK r30 只做 arm64 增量 `ndk-build`（不重编 ffmpeg），新 `libijkplayer.so`（393,760 字节，SHA256 前缀 `5B8C11A1874EB0C1`）覆盖 `app/libs/arm64-v8a/libijkplayer.so`；`libijkffmpeg.so`、`libijksdl.so` 未动。脚本 `outputs/ijk-lab/wsl-rebuild-player-speed.sh`，日志 `outputs/ijk-lab/wsl-rebuild-player-speed.log`（BUILD SUCCESSFUL / EXIT=0）。
+  - **应用路**：新增 `player/PlayerExternalAudioSpeedPolicy.kt`（`supportsPlaybackParams(sdkInt)`，API 23+）；`PlayerActivity.externalAudioSpeedApplied` 记录是否已给外挂音轨下发非 1x；`PlayerAudioOutput.applySpeedToExternalAudio(speed)` 用 `PlaybackParams().setSpeed(speed).setPitch(1.0f)` 同步，暂停时延后到 `syncExternalAudioPlayback()` 起播，API<23 或设备抛异常时回退旧 `lockSpeedForExternalAudio()`（锁 1x 并把滑条弹回、保持提示）；锁定态只放行 1x，`applySpeed()` 在写状态/改视频/改弹幕之前先判定，非 1x 直接拒绝，长按失败也不改倍速文字；`initAudioTrack()` 末尾不再无条件锁死，改为调用同步；`releaseAudioTrack()` 重置状态。`PlayerExternalAudioSpeedPolicyTest` 2 例。
+  - **L0**：`./gradlew.bat :app:assembleDebug --console=plain --max-workers=1 "-Pkotlin.daemon.jvmargs=-Xmx4096m -XX:+UseG1GC"` BUILD SUCCESSFUL（最终版本增量 32s，日志 `outputs/dash-speed-build.log`）；共存的 arm64 APK 21,427,324 字节（14:13:17，`app/build/outputs/apk/coexist/debug/app-coexist-arm64-v8a-debug.apk`）。`:app:testCoexistDebugUnitTest --tests PlayerExternalAudioSpeedPolicyTest --tests PlayerSpeedPolicyTest` 全过（2+9 例，0 失败；日志 `outputs/dash-speed-tests.log`）。
+  - **未验证（L2，交人工）**：真机离线（`adb devices` 为空）；需听本地缓存/DASH 双流在 2x、3x 长按、自定义 1.37x 下音画是否同步，起播/暂停/恢复与切集后是否仍齐，以及不支持 `PlaybackParams` 的设备回退 1x 时提示与滑条是否正常。
 
 - **26.12.17 界面一致性契约单测转绿（反馈 #568 / #588，L0 已验）**：
   - **来路**：先用刚写入的 `UiConsistencyContractTest` 暴露 4 项红、1 项绿（5 项中 4 项失败），再按失败清单改生产布局，不重做其它反馈。
@@ -47,13 +60,17 @@
   - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.UiConsistencyContractTest"` 5 例全过；完整 standard 单测 487 suites / 5146 例，0 失败、0 错误、0 跳过；`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL，标准 / 共存两种 Debug 均编过。
   - **未验证（L2，交人工）**：真机 / 模拟器上看四个顶栏、设置卡片与菜单设置页在默认与调大字体下的实际字号、颜色、对齐和换行，尤其帮助按钮展开多行说明、并排输入框提示不被裁切、底部“听全部”与其他文字操作观感一致。本轮只做 L0 静态布局契约，不证明真实渲染与触控。
 
-- **26.12.17 进度条阻尼方向改为起手快、后段慢（控制台反馈 #449，按用户新口径修正，L0 已验）**：
-  - **来路**：控制台反馈 #449 复核重开（原现象见 26.12.09 A 组 #449；本次由用户经 lead 转达）。用户新口径原话：“阻尼进度条应该是开始快，后面慢，改成这样就没有问题了”。
-  - **根因**：`app/src/main/java/com/RobinNotBad/BiliClient/player/PlayerSeekDamping.kt:35-41` 原曲线按 `r·|r|` 计算，起点导数为 0、位移越大越快；`app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt:9194-9197` 把归一化位移交给它后直接算进度，于是起手方向与用户要的“开始快，后面慢”相反。
-  - **改法**：`PlayerSeekDamping.kt:35-40` 改为二次缓出 `e(a)=a(2-a)`（`a` 为钳位后位移的绝对值，符号保留）：导数 `2(1-a)` 在起点最大、随位移增加递减，满程为 0；位移 10%→19%、50%→75%、100%→100%，起手约为手指两倍、平均一倍；不用 `sqrt` 是因为它在 0 处斜率无穷，会放大抖动。`PlayerSeekDampingTest.kt:46-60` 保留单调、对称、钳位、锚点用例，更新曲线期望，并新增 20 个等距采样点严格递减的减速性质。`strings.xml:3367` 的设置说明、`SettingsKeys.kt:474-478`、`PlayerActivity.kt:9158` 与 `docs/FEATURES.md` 两处说明同步改成新方向。
-  - **口径**：只反转纯函数的阻尼方向并同步文案；不改 `TAP_SLOP_DP=3dp`、触摸接管、锚点、左右对称、`offset` 越界钳到 ±1、`fraction` 钳到 0..1、松手落点、轻点跳按点或可关闭的绝对映射。未动设置键名、默认值与 `PlayerActivity` 业务逻辑，也未纳入其它反馈。
-  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL（1m26s，两种 flavor 的 Debug 均编过）；standard 单测 486 suites / 5141 例，0 失败、0 错误、0 跳过；`PlayerSeekDampingTest` 5 例全过。未运行 coexist 单测任务（同一源码/纯 JVM 函数），未做 L1。
-  - **未验证（L2，交人工）**：在手表 / 模拟器上打开默认阻尼播放视频，分别短拖、拖半程、拖满程，确认“起手快、后段逐渐慢”的实际手感、左右对称；松手落点与预览一致；关掉后恢复原生绝对映射；轻点仍跳到按点位置，拖入取消胶囊仍能取消。L0 只证明数学曲线与编译，不证明真机触控手感。
+- **26.12.18 视频播放器进度条滑动过快：撤销二次缓出阻尼改动（用户报，恢复平方阻尼，L0 已验）**：
+  - **来路**：用户报“视频播放器进度条的滑动速度明显比我手滑动速度快”，指出是第二次 AI 修改阻尼进度条时的错误理解，要求撤销那次提交。
+  - **根因与处理**：`aa2584ef fix(播放器): 拖动进度条改为起手快、后段慢的二次缓出阻尼 (#449)` 把 `PlayerSeekDamping.offset` 从平方阻尼 `r·|r|` 改成二次缓出 `a(2-a)`，起手增益最高到手指两倍、平均也更快，导致轻轻一滑进度就冲出去。现整笔撤销该提交的业务、文案与测试改动，恢复平方阻尼（位移 10%→1%、50%→25%、100%→100%）。因 `PlayerActivity.kt` 后续已拆分，冲突处保留 HEAD 的新播放逻辑，只把迁到 `PlayerTimelineControls.kt` 的注释恢复为“平方阻尼”；`SettingsKeys.kt`、`strings.xml` 与 `docs/FEATURES.md` 原“慢速起步、越推越快”说明一并恢复。不改其它播放器改动；本条取代原 26.12.17 阻尼改向记录。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain --no-parallel --max-workers=1` → BUILD SUCCESSFUL（5m57s，standard / coexist 两种 flavor 的 Debug APK 均编过）；standard 单测 430 suites / 4513 例，0 failures、0 errors、0 skipped，`PlayerSeekDampingTest` 4 例全过。未运行 coexist 单测任务（同一源码、纯 JVM 测试），未做 L1。
+  - **未验证（L2，交人工）**：真机在视频页短拖、半程、满程确认平方阻尼“慢速起步、越推越快”恢复，手指位移不再显得被放大；同时复测松手落点、左右对称、轻点跳转与拖入取消胶囊取消，以及关闭开关后回到绝对映射。L0 只证明数学曲线与编译，不证明真机触控手感。
+
+- **26.12.18 听歌模式进度条拖动被取消后卡在旧进度（控制台反馈 #679，L0 已验）**：
+  - **现象与根因**：反馈（版本 26121403，华为手表）称听歌时“进度条一直卡在上次听的进度，但正常播放”。`AudioPlayerService.onTick` 每 400ms 从播放器取当前位置并写入快照，播放与快照本身未停更；界面 `AudioPlayerActivity.renderSnapshot` 却用 Activity 字段 `draggingSeek` 决定是否跳过进度刷新。两个自定义进度条在 `ACTION_UP` 走 `onSeekCommit`，由它清 `draggingSeek`；但 `ACTION_CANCEL` 或视图摘除时只清 View 自己的 `dragging`，不再回调 commit，Activity 那份状态便永久留为 true，此后进度、缓冲、A-B 区间和时间都停止刷新，声音与歌词照常。
+  - **改法**：`AudioArcProgressView.kt` 与 `AudioCapsuleProgressView.kt` 暴露只读 `isDragging` 和 `onSeekCancel`：`ACTION_CANCEL` 清拖拽态并通知取消（不提交 seek），`onDetachedFromWindow` 同样清态并通知。`AudioPlayerActivity.kt` 删除 `draggingSeek`，抽出 `renderSeekProgress`，直接以两个 View 的实时拖拽态为唯一判据；取消时立刻按最新快照重绘，之后每 400ms 的刷新自然恢复。正常拖动预览、松手提交和阻尼参数均不变。
+  - **L0**：同上命令 → BUILD SUCCESSFUL（5m57s，两种 flavor 的 Debug APK 均编过）；standard 单测 430 suites / 4513 例全绿。该改动只在 Android View / Activity 层，本机未接手表、无对应设备侧测试，未做 L1。
+  - **未验证（L2，交人工）**：真机在听歌页圆屏弧条与方屏胶囊条上分别正常拖动松手、拖到一半被系统手势 / 切页 / 熄屏等取消，确认进度条与时间立即回到实时位置并继续走；取消不产生跳转，正常松手仍按预览位置跳转，播放和歌词同步不受影响。L0 只证明编译与纯逻辑，不替代触控实测。
 
 - **26.12.16 用户主页粉丝 / 勋章 / 关注统计溢出屏幕（控制台反馈 #537，L0 已验）**：
   - **来路**：HUAWEI Simba-AL00，控制台上报版本 26120701。用户原话：“在查看用户的主页时，如果粉丝太多，就会把关注按钮顶到屏幕外面去”；随后澄清不是顶部「关注」按钮，而是「查看粉丝勋章」同一行末尾的「XXX关注」。320×320 反馈截图中，粉丝数与勋章占满一行，末尾关注数被右缘裁掉。

@@ -731,7 +731,18 @@ object SettingsIndex {
             text(R.string.setting_audio_prefetch_clear),
             text(R.string.setting_audio_resume_enable),
             text(R.string.setting_audio_notification),
-            text(R.string.setting_audio_crown_volume)
+            text(R.string.setting_audio_crown_volume),
+            // DASH 双流组（26.12.17 补收录）：组标题与九项名字都和 PlayerSettingsGroups.dash() 同源。
+            text(R.string.setting_player_group_dash),
+            text(R.string.setting_player_dash_enable),
+            text(R.string.setting_player_dash_threshold),
+            text(R.string.setting_player_dash_prefer_hevc),
+            text(R.string.setting_player_dash_cdn_race),
+            text(R.string.setting_player_dash_switch_kbps),
+            text(R.string.setting_player_dash_blacklist_sec),
+            text(R.string.setting_player_dash_preload),
+            text(R.string.setting_player_dash_preload_delay),
+            text(R.string.setting_player_dash_preload_chunk)
         ) + OptionalFeatures.audioLyricSettingSearchLabels(BiliTerminal.context!!)
             + OptionalFeatures.danmakuExtraSettingsRows(BiliTerminal.context!!).map { it.name })
         // 「跳过设置」二级页：公开侧只有片头片尾；可选功能会在页尾自己追加分组，

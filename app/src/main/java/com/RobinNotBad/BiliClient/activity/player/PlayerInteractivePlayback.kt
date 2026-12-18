@@ -261,6 +261,7 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 ijkPlayer?.release()
                 releaseDanmaku()
 
+                resetDashState()
                 cid = targetCid
                 video_url = playerData.videoUrl
                 // 互动视频跳转换了 cid：候选表整批换新，"已试"记录作废

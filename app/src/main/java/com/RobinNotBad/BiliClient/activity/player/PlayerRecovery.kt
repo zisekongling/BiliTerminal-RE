@@ -561,8 +561,15 @@ internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video
  * 「错误码：-10000」。空地址在这里就拦下，改成能看懂的引导。
  */
 internal fun PlayerActivity.startPrepare(url: String?) {
+    markPlayStart()
     if (!PlayerErrorPolicy.isBlankUrl(url)) {
-        MPPrepare(url!!)
+        val u = url!!
+        // 自动选流（26.12.16）：1080P 及以上先取 DASH 音视频轨道再开播；这条地址已经选过就直接开。
+        if (autoDashWanted() && debugPair?.original != u && dashRouteUrl != u) {
+            if (dashFetchingUrl != u) startDashRoute(u)
+            return
+        }
+        MPPrepare(u)
         return
     }
     Logu.e(
@@ -773,7 +780,16 @@ private fun PlayerActivity.refetchAndPlay(attempt: Int) {
     playerData.pagenames = pagenames
     playerData.cids = cids
     playerData.currentPageIndex = currentPageIndex
-    PlayerApi.getVideo(playerData, false)
+    if (isPgcPlayback()) {
+        // 番剧/影视必须走 pgc playurl，x/player 对番剧 aid/cid 只会回 -404。
+        playerData.type = PlayerData.TYPE_BANGUMI
+        playerData.epid = epid
+        playerData.seasonId = seasonId
+        playerData.seasonType = seasonType
+        PlayerApi.getBangumi(playerData)
+    } else {
+        PlayerApi.getVideo(playerData, false)
+    }
 
     // 新一批地址：候选表整批换新，"已试"记录作废；死 host 表保留（换批不代表死 host 活了）
     val fresh = playerData.videoUrlCandidates
@@ -804,18 +820,24 @@ private fun PlayerActivity.refetchAndPlay(attempt: Int) {
 /**
  * 用一条地址重建播放器并开播：换线与重新取流两条重试路径共用（必须在主线程调用）。
  */
-private fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, note: String) {
+internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, note: String, resume: Long = video_now.toLong()) {
+    if (note != "DASH") debugPair = null
     playerError = false
     // 换线/重新取流会把播放器整个换掉，回前台续播的出帧看门狗对着新实例没有意义
     cancelVodResumeWatchdog()
     // 续播位置取主线程维护的 video_now（理由同 retryAfterPlayerError）
-    val currentPosition = video_now.toLong()
+    val currentPosition = resume
 
     releaseAudioTrack()
     audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
-    ijkPlayer?.stop()
-    ijkPlayer?.release()
+    val oldPlayer = ijkPlayer
     ijkPlayer = null
+    dashProxy?.close()
+    dashProxy = null
+    // 同反馈 #117：release() 的 native 收尾（关 TLS 连接等）可能很慢，
+    // 留在主线程会把「点轨道切流」卡成 ANR。stop 后交后台线程释放。
+    oldPlayer?.stop()
+    releaseIjkPlayerAsync(oldPlayer)
 
     video_url = url
     if (playerData != null && playerData.qnStrList != null && playerData.qnValueList != null) {
