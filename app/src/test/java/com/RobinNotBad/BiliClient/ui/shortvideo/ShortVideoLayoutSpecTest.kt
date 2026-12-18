@@ -288,8 +288,8 @@ class ShortVideoLayoutSpecTest {
     }
 
     @Test
-    fun `ten entries on four rows stay between title and footnote on watch screens`() {
-        // 反馈 #635 加了「旋转画面」后是 10 项 = 4 行。
+    fun `eleven entries on four rows stay between title and footnote on watch screens`() {
+        // 「横屏播放」与「旋转画面」各占一格：11 项，仍然是 4 行。
         val watches = listOf(
             Triple(240f, 280f, false),
             Triple(233f, 233f, true),
@@ -297,10 +297,12 @@ class ShortVideoLayoutSpecTest {
             Triple(227f, 227f, true),
             Triple(192f, 192f, true),
             Triple(411f, 848f, false),
+            Triple(280f, 240f, false),
+            Triple(848f, 411f, false),
         )
         for ((w, h, round) in watches) {
             val m = ShortVideoLayoutSpec.Metrics(w, h, round)
-            val rows = 4
+            val rows = (11 + ShortVideoLayoutSpec.MORE_COLUMNS - 1) / ShortVideoLayoutSpec.MORE_COLUMNS
             val cellH = ShortVideoLayoutSpec.moreGridCellHeight(m, rows)
             val gap = ShortVideoLayoutSpec.moreCellGap(m)
             val gridH = cellH * rows + gap * (rows - 1)
