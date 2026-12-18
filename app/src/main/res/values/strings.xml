@@ -2124,6 +2124,8 @@
     <string name="text_space_video_empty_failed">加载失败，请下拉重试</string>
     <!-- 用户主页「TA 的专栏」：空间内搜索 -->
     <string name="hint_search_space_article">搜索 TA 的专栏~</string>
+    <string name="text_space_article_sort_title">专栏排序</string>
+    <string name="text_space_article_sort_oldest">最早发布</string>
     <string name="text_space_article_empty">TA 还没有投稿过专栏~</string>
     <string name="text_space_article_empty_search">没有搜到相关专栏~</string>
     <string name="uitext_favoritefoldercreateactivity_001">创建成功</string>
