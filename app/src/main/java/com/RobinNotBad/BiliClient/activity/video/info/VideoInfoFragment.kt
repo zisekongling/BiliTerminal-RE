@@ -826,7 +826,7 @@ class VideoInfoFragment : BaseFragment() {
                 return@setOnLongClickListener true
             }
             StringUtil.copyText(ctx, videoInfo!!.bvid)
-            MsgUtil.showMsg(UiText.of("BV号已复制"))
+            MsgUtil.showPassiveInfo(UiText.of("BV号已复制"))
             true
         }
 
@@ -904,7 +904,7 @@ class VideoInfoFragment : BaseFragment() {
             CenterThreadPool.run {
                 try {
                     val result = WatchLaterApi.add(videoInfo!!.aid)
-                    if (result == 0) MsgUtil.showMsg(UiText.of("添加成功"))
+                    if (result == 0) MsgUtil.showPassiveInfo(UiText.of("添加成功"))
                     else MsgUtil.showMsg(UiText.fmt(UiText.of("添加失败，错误码：%1\$s"), result))
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -982,7 +982,7 @@ class VideoInfoFragment : BaseFragment() {
         }
         relay.setOnLongClickListener {
             StringUtil.copyText(requireContext(), "https://www.bilibili.com/" + videoInfo!!.bvid)
-            MsgUtil.showMsg(UiText.of("视频完整链接已复制"))
+            MsgUtil.showPassiveInfo(UiText.of("视频完整链接已复制"))
             true
         }
 

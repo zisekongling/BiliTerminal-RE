@@ -47,154 +47,107 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="16dp">
-
-            <!-- 试用倒计时横幅（仅试用中显示） -->
-            <com.google.android.material.card.MaterialCardView
+            android:paddingLeft="@dimen/activity_padding_horizontal"
+            android:paddingRight="@dimen/activity_padding_horizontal"
+            android:paddingBottom="24dp">
+            <LinearLayout
                 android:id="@+id/trialBannerCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-                android:layout_marginVertical="@dimen/list_margin_vertical"
+                android:orientation="vertical"
                 android:visibility="gone">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/trialBannerText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="8dp">
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp"
+                    android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                    android:textSize="?attr/reBiliTextSizeCardTitle" />
 
-                    <TextView
-                        android:id="@+id/trialBannerText"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
-                        android:textSize="?attr/reBiliTextSizeCardTitle" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnConfirmTrial"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="4dp"
-                            android:layout_weight="1"
-                            android:text="@string/btn_theme_trial_confirm" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnCancelTrial"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/btn_theme_trial_cancel"
-                            app:backgroundTint="?attr/secondaryButtonTint" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 当前状态摘要卡 -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
-                android:layout_marginVertical="@dimen/list_margin_vertical">
-
-                <LinearLayout
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnConfirmTrial"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="8dp">
-
-                    <TextView
-                        android:id="@+id/currentThemeTitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
-                        android:textSize="?attr/reBiliTextSizeCardTitle" />
-
-                    <TextView
-                        android:id="@+id/currentThemeMeta"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="3dp"
-                        android:alpha="?attr/reBiliCardMetaAlpha"
-                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
-                        android:textSize="?attr/reBiliTextSizeCardCaption" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 快捷功能按钮 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:baselineAligned="false"
-                android:orientation="horizontal"
-                android:paddingHorizontal="@dimen/activity_padding_horizontal"
-                android:paddingTop="4dp">
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_trial_confirm" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnImportTheme"
-                    android:layout_width="0dp"
+                    android:id="@+id/btnCancelTrial"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:text="@string/btn_theme_import" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPageThemes"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/btn_theme_page_scope"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_trial_cancel"
                     app:backgroundTint="?attr/secondaryButtonTint" />
+
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:baselineAligned="false"
-                android:orientation="horizontal"
-                android:paddingHorizontal="@dimen/activity_padding_horizontal"
-                android:paddingTop="4dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnComponentMixins"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:text="@string/btn_theme_component_mixin"
-                    app:backgroundTint="?attr/secondaryButtonTint" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSafeRecovery"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/btn_theme_safe_recovery_entry"
-                    app:backgroundTint="?attr/secondaryButtonTint" />
-            </LinearLayout>
-
-            <!-- 主题列表容器 -->
             <TextView
+                android:id="@+id/currentThemeTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="@dimen/activity_padding_horizontal"
-                android:paddingTop="8dp"
-                android:text="@string/text_theme_list_header"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
+                android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
+                android:textSize="?attr/reBiliTextSizeCardTitle" />
+
+            <TextView
+                android:id="@+id/currentThemeMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="4dp"
                 android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:textSize="?attr/reBiliTextSizeCardCaption" />
 
             <LinearLayout
-                android:id="@+id/themeListContainer"
+                android:id="@+id/themeLibraryActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:orientation="vertical">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnChooseTheme"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_library_choose" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCurrentSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_library_current_settings"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnImportTheme"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_import"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnThemeAdvanced"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_library_advanced"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSafeRecovery"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/btn_theme_safe_recovery_entry"
+                app:backgroundTint="?attr/secondaryButtonTint" />
+
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -41,6 +41,9 @@ object ThemeValidator {
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
         CornerShortcuts.CAPABILITY,
+        InAppNoticePresentation.CAPABILITY,
+        DialogPresentation.CAPABILITY,
+        MessageComposerSpec.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",
@@ -68,6 +71,13 @@ object ThemeValidator {
         val warnings = ArrayList<String>()
         val m = definition.manifest
         definition.cornerShortcuts?.let { errors += it.validate(definition) }
+        if ((DialogPresentation.CAPABILITY in m.requires) != (definition.dialogPresentation != null)) {
+            errors.add("dialogPresentation 与 requires: dialog.presentation_v1 必须同时声明")
+        }
+        if ((MessageComposerSpec.CAPABILITY in m.requires) != (definition.messageComposer != null)
+            || definition.messageComposer?.valid() == false) {
+            errors.add("messageComposer 必须与 requires 中的 message.composer_v1 同时声明并使用有效的原生槽位")
+        }
 
         if (m.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
             errors.add("不支持的协议版本 schemaVersion=${m.schemaVersion}")
@@ -99,6 +109,10 @@ object ThemeValidator {
                 warnings.add("宿主不支持可选能力（将静态回退）：$opt")
             }
         }
+
+        val notice = definition.noticePresentation
+        if ((notice != null) != (InAppNoticePresentation.CAPABILITY in m.requires) || notice?.valid() == false)
+            errors.add("noticePresentation 必须与 manifest.requires 的 notice.presentation_v1 同时声明且样式合法")
 
         // 令牌数值范围检查
         validateTokens("dark", definition.darkTokens, errors)

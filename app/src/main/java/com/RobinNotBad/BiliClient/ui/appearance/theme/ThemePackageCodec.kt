@@ -241,6 +241,7 @@ object ThemePackageCodec {
 
         return ThemeDefinition(
             manifest = manifest,
+            dialogPresentation = DialogPresentation.decode(themeObj),
             darkTokens = darkTokens,
             lightTokens = lightTokens,
             pageOverrides = pageOverrides,
@@ -249,6 +250,8 @@ object ThemePackageCodec {
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
             cornerShortcuts = CornerShortcuts.decode(themeObj),
+            noticePresentation = InAppNoticePresentation.decode(themeObj),
+            messageComposer = MessageComposerSpec.decode(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -364,6 +367,7 @@ object ThemePackageCodec {
     }
 
     fun encodeTheme(def: ThemeDefinition): JSONObject = JSONObject().apply {
+        def.dialogPresentation?.let { put(DialogPresentation.KEY, it.encode()) }
         putTokensInto(this, def.darkTokens)
         def.cornerShortcuts?.let { put("cornerShortcuts", it.encode()) }
         if (def.lightTokens != def.darkTokens) {
@@ -433,7 +437,9 @@ object ThemePackageCodec {
             for ((k, v) in def.layoutOverrides) layoutsObj.put(k, v)
             put("layouts", layoutsObj)
         }
+        def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
+        def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

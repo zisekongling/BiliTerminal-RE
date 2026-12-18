@@ -201,7 +201,10 @@ data class ThemeDefinition(
     val cardSvg: CardSvgDecoration? = null,
     val legacySchemeKey: String? = null,
     val legacyUiStyleKey: String? = null,
-    val cornerShortcuts: CornerShortcuts? = null
+    val cornerShortcuts: CornerShortcuts? = null,
+    val noticePresentation: InAppNoticePresentation? = null,
+    val dialogPresentation: DialogPresentation? = null,
+    val messageComposer: MessageComposerSpec? = null
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }

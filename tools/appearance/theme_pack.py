@@ -4,6 +4,9 @@
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
 from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate_corner_shortcuts
+from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, validate_notice
+from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
+from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -40,11 +43,14 @@ KNOWN_HOST_CAPABILITIES = {
     "effects.glass",
     "effects.ambient_glow",
     "effects.background_scrim",
+    IN_APP_NOTICE_CAPABILITY,
     "layout.template",
     "layout.dsl_v2",
     HUD_CAPABILITY,
+    DIALOG_CAPABILITY,
     MENU_SURFACE_CAPABILITY,
     CORNER_SHORTCUTS_CAPABILITY,
+    MESSAGE_COMPOSER_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -245,6 +251,8 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if _json_depth(manifest) > MAX_JSON_DEPTH or _json_depth(theme) > MAX_JSON_DEPTH:
         errors.append(f"JSON 嵌套深度超过上限 {MAX_JSON_DEPTH}")
 
+    errors.extend(validate_message_composer(theme, manifest.get("requires", [])))
+
     # manifest 校验
     if manifest.get("schemaVersion") != SUPPORTED_SCHEMA_VERSION:
         errors.append(f"不支持的 schemaVersion: {manifest.get('schemaVersion')!r}")
@@ -276,12 +284,15 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
         if bad_scopes:
             errors.append(f"非法作用域声明: {bad_scopes}")
 
+    errors.extend(validate_dialog_presentation(manifest, theme))
+
     # theme 校验（暗色 tokens；light 存在时同样按宿主规则校验亮色 tokens）
     _validate_design_tokens(theme, "theme", errors)
     if "light" in theme and theme["light"] is not None:
         _validate_design_tokens(theme["light"], "light", errors)
 
     errors.extend(validate_corner_shortcuts(theme, manifest))
+    errors.extend(validate_notice(manifest, theme))
 
     # 主题专属设置校验
     setting_ids = set()

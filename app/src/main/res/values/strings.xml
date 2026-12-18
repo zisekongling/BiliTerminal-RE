@@ -46,7 +46,7 @@
 
     <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
     <string name="setting_group_theme">主题</string>
-    <string name="setting_group_theme_desc">配色、风格与圆角</string>
+    <string name="setting_group_theme_desc">主题库、配色与单项外观设置</string>
     <string name="setting_group_visual">视觉效果</string>
     <string name="setting_group_visual_desc">玻璃质感与弥散光晕</string>
     <string name="setting_group_backdrop">背景与字体</string>
@@ -4547,10 +4547,10 @@
     <string name="msg_theme_safe_cleared_font_bg">已清除自定义字体与背景</string>
 
     <!-- 本地主题包管理页（P6） -->
-    <string name="pagename_theme_manager">主题包管理</string>
-    <string name="setting_theme_manager_title">本地主题包与混搭</string>
-    <string name="setting_theme_manager_desc">导入 .rebtheme、单页主题、组件混搭、试用与安全恢复</string>
-    <string name="text_theme_current">当前主题：%1$s</string>
+    <string name="pagename_theme_manager">主题库</string>
+    <string name="setting_theme_manager_title">主题库</string>
+    <string name="setting_theme_manager_desc">选择、试用或导入主题包</string>
+    <string name="text_theme_current">已保存：%1$s</string>
     <string name="text_theme_current_meta">单页覆盖 %1$d 项 · 组件混搭 %2$d 项 · 已导入 %3$d 套</string>
     <string name="text_theme_list_header">内置与已导入主题（点击操作）</string>
     <string name="text_theme_tag_builtin">内置</string>
@@ -4597,8 +4597,8 @@
     <string name="btn_theme_page_scope">单页主题</string>
     <string name="btn_theme_component_mixin">组件混搭</string>
     <string name="btn_theme_safe_recovery_entry">安全恢复</string>
-    <string name="btn_theme_trial_confirm">确认应用</string>
-    <string name="btn_theme_trial_cancel">立即撤回</string>
+    <string name="btn_theme_trial_confirm">应用此主题</string>
+    <string name="btn_theme_trial_cancel">取消试用</string>
     <string name="btn_theme_action_preview">预览摘要</string>
     <string name="btn_theme_action_trial">试用 15 秒</string>
     <string name="btn_theme_action_settings">主题专属设置</string>
