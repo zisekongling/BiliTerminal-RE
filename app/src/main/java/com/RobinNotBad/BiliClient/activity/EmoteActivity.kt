@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.bumptech.glide.Glide
 import com.google.android.material.tabs.TabLayout
@@ -111,8 +112,8 @@ class EmoteActivity : BaseActivity() {
                                     .submit().get()
                                 runOnUiThread { tabLayout.getTabAt(finalI)?.setIcon(drawable) }
                             } catch (e: java.util.concurrent.ExecutionException) {
-                                MsgUtil.err(UiText.of("加载表情列表图标时出现错误："), e)
-                                e.printStackTrace()
+                                // 页签文字已就绪，单个图标加载失败时仅记日志降级，不再弹窗打断操作（QQ#49）
+                                Logu.w("EmoteActivity", "加载表情列表图标失败：" + e.message)
                             } catch (e: InterruptedException) {
                                 e.printStackTrace()
                             }
