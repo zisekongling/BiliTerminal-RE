@@ -3530,6 +3530,10 @@
     <string name="setting_player_ui_battery_percent">电量显示百分比</string>
     <string name="desc_player_ui_battery_percent">把顶栏的电池图标换成百分比数字；充电时变绿并带闪电标记，低电量变红</string>
     <string name="setting_player_ui_show_clock">显示时钟</string>
+    <string name="setting_player_ui_status_when_hidden">收起控制栏后仍显示时间和电量</string>
+    <string name="desc_player_ui_status_when_hidden">仅保留已开启的时钟和电量，不显示标题或按钮。</string>
+    <string name="setting_player_ui_status_scale">时间和电量大小</string>
+    <string name="desc_player_ui_status_scale">只调整播放器里的时钟、电池图标和电量百分比。</string>
     <!-- 布局编辑 -->
     <string name="setting_player_ui_pick_button">选一个按钮</string>
     <string name="setting_player_ui_pick_button_replace">换成哪个按钮</string>

@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.model.ViewPoint
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.DashCloudConfig
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
@@ -273,6 +274,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal lateinit var loading_text1: TextView
     internal lateinit var text_speed: TextView
     internal lateinit var text_newspeed: TextView
+
+    internal var statusStrip: PlayerStatusStrip? = null
 
     internal val batteryUi = PlayerBatteryUi(
         activity = this,
@@ -1605,6 +1608,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
             if (!ui.setControlsVisible(false)) return@Runnable
+            statusStrip?.setCollapsed(true)
             if (isPrepared && !isAudioOnlyMode) {
                 text_speed.visibility = View.GONE
                 btn_debug.visibility = View.GONE
@@ -1616,6 +1620,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         right_control.visibility = View.GONE
         left_control.visibility = View.GONE
         layout_top.visibility = View.GONE
+        statusStrip?.setCollapsed(true)
         bottom_buttons.visibility = View.GONE
         seekbar_progress.visibility = View.GONE
         btn_live_refresh.visibility = View.GONE

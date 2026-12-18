@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.MIRROR_SYNC_INTERVAL_MS
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
@@ -102,6 +103,7 @@ internal fun PlayerActivity.findview() {
     text_newvolume = findViewById(R.id.text_newvolume)
     layout_video = findViewById(R.id.videoArea)
     bindDanmakuView()
+    statusStrip = PlayerStatusStrip(layout_top)
     batteryUi.bindDisplay()
 
     text_speed = findViewById(R.id.text_speed)
@@ -686,6 +688,7 @@ internal fun PlayerActivity.applyLockPhase(phase: PlayerLockPolicy.Phase, autoHi
     val target = phase
     lockPhase = target
     if (PlayerLockPolicy.isLocked(target)) {
+        statusStrip?.setCollapsed(false)
         if (onLongClick) endLongPressBoost()
         batteryUi.hideBanner()
     }
@@ -861,6 +864,7 @@ private fun PlayerActivity.confirmJumpTime() {
  * （只有左列 left_control 声明在它之后，靠 initButtonSlots 旧版分支的 bringToFront 才在下面，见 #514）。
  */
 private fun PlayerActivity.onCardScrimChanged(open: Boolean) {
+    statusStrip?.setCardOpen(open)
     val ui = newPlayerUi ?: return
     when (PlayerCardChromePolicy.actionFor(open, PlayerLockPolicy.isLocked(lockPhase))) {
         PlayerCardChromePolicy.Action.HIDE_CONTROLS -> {
@@ -871,6 +875,7 @@ private fun PlayerActivity.onCardScrimChanged(open: Boolean) {
         }
 
         PlayerCardChromePolicy.Action.RESTORE_CONTROLS -> {
+            statusStrip?.setCollapsed(false)
             ui.setControlsVisible(true)
             autohideReset()
         }
@@ -1040,8 +1045,7 @@ internal fun PlayerActivity.initUI() {
     // 「取不到电量」导致的 GONE 在上面初始化时已经处理过，不在这里翻回 VISIBLE。
     if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_TITLE, true))
         text_title!!.visibility = View.GONE
-    if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_CLOCK, true))
-        findViewById<View>(R.id.clock_layout).visibility = View.GONE
+    statusStrip?.refresh(newPlayerUi != null)
     // 电量这一件（电池图标 / 百分比数字二选一）交给 batteryUi.refreshDisplay()，它自己读开关
     batteryUi.refreshDisplay()
 

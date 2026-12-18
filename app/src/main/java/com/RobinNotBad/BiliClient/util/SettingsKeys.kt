@@ -677,6 +677,8 @@ object SettingsKeys {
     const val PLAYER_UI_SHOW_TITLE = "player_ui_show_title"
     const val PLAYER_UI_SHOW_BATTERY = "player_ui_show_battery"
     const val PLAYER_UI_SHOW_CLOCK = "player_ui_show_clock"
+    const val PLAYER_UI_STATUS_WHEN_HIDDEN = "player_ui_status_when_hidden"
+    const val PLAYER_UI_STATUS_SCALE = "player_ui_status_scale"
     /**
      * 顶栏电量改用**百分比数字**显示（默认关 = 仍画电池图标）。
      *

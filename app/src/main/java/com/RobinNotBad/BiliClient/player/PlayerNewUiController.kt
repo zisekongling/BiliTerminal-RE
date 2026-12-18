@@ -669,22 +669,31 @@ class PlayerNewUiController(
         val title = activity.findViewById<TextView>(R.id.text_title)
 
         (top as? ViewGroup)?.setPadding(0, 0, 0, 0)
-        (top.layoutParams as? FrameLayout.LayoutParams)?.height = dp(if (round) 46 else 44)
+        val statusScale = PlayerStatusStrip.storedScale()
+        // 展开时同样按实际尺寸排版；不能只 scaleX/Y，否则圆屏标题会与放大的时钟互相裁切。
+        top.minimumHeight = dp(if (round) 46 else 44)
+        (top.layoutParams as? FrameLayout.LayoutParams)?.let {
+            if (it.height != FrameLayout.LayoutParams.WRAP_CONTENT) {
+                it.height = FrameLayout.LayoutParams.WRAP_CONTENT
+                top.layoutParams = it
+            }
+        }
 
         clockLayout.orientation = LinearLayout.HORIZONTAL
         clockLayout.gravity = Gravity.CENTER_VERTICAL
-        clock.textSize = 11f
+        clock.textSize = 11f * statusScale
+        clockLayout.minimumHeight = dp((if (round) 15f else 16f) * statusScale)
 
         if (round) {
             // 时间在左、电池在右
             clockLayout.removeAllViews()
             clockLayout.addView(clock)
-            clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14), dp(7)).apply { leftMargin = dp(4) })
+            clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14f * statusScale), dp(7f * statusScale)).apply { leftMargin = dp(4) })
             batteryPercent?.let {
-                it.textSize = 9f
+                it.textSize = 9f * statusScale
                 clockLayout.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
             }
-            clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, dp(15)).apply {
+            clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, -2).apply {
                 addRule(RelativeLayout.CENTER_HORIZONTAL)
                 topMargin = dp(8)
             }
@@ -697,13 +706,13 @@ class PlayerNewUiController(
         } else {
             // 电池在左、时间在右
             clockLayout.removeAllViews()
-            clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14), dp(7)).apply { rightMargin = dp(4) })
+            clockLayout.addView(battery, LinearLayout.LayoutParams(dp(14f * statusScale), dp(7f * statusScale)).apply { rightMargin = dp(4) })
             batteryPercent?.let {
-                it.textSize = 9f
+                it.textSize = 9f * statusScale
                 clockLayout.addView(it, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(4) })
             }
             clockLayout.addView(clock)
-            clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, dp(16)).apply {
+            clockLayout.layoutParams = RelativeLayout.LayoutParams(-2, -2).apply {
                 addRule(RelativeLayout.ALIGN_PARENT_END)
                 topMargin = dp(16)
                 rightMargin = dp(14)
@@ -711,6 +720,13 @@ class PlayerNewUiController(
             title.layoutParams = RelativeLayout.LayoutParams(dp(134), dp(18)).apply {
                 leftMargin = dp(44)
                 topMargin = dp(15)
+                if (statusScale > 1f) {
+                    // 窄方屏给放大的时间/电量留位，而不是把两个文本叠在一起。
+                    width = RelativeLayout.LayoutParams.MATCH_PARENT
+                    addRule(RelativeLayout.ALIGN_PARENT_START)
+                    addRule(RelativeLayout.START_OF, R.id.clock_layout)
+                    marginEnd = dp(4)
+                }
             }
             title.gravity = Gravity.START or Gravity.CENTER_VERTICAL
             // 方屏的箭头是独立按钮，标题本身不再带 drawable。
