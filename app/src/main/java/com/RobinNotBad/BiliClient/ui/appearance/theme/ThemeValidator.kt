@@ -48,6 +48,7 @@ object ThemeValidator {
         DialogPresentation.CAPABILITY,
         MessageComposerSpec.CAPABILITY,
         ScrollOverlaySpec.CAP,
+        WatchComfort.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,
@@ -131,6 +132,12 @@ object ThemeValidator {
         val notice = definition.noticePresentation
         if ((notice != null) != (InAppNoticePresentation.CAPABILITY in m.requires) || notice?.valid() == false)
             errors.add("noticePresentation 必须与 manifest.requires 的 notice.presentation_v1 同时声明且样式合法")
+        definition.watchComfort?.let { comfort ->
+            if (WatchComfort.CAPABILITY !in m.optional && WatchComfort.CAPABILITY !in m.requires) {
+                errors.add("watchComfort 必须声明 watch.comfort_v1")
+            }
+            if (comfort.roundInsetDp !in 0..24) errors.add("watchComfort.roundInsetDp 仅可为 0–24 的整数")
+        }
 
         // 令牌数值范围检查
         validateTokens("dark", definition.darkTokens, errors)

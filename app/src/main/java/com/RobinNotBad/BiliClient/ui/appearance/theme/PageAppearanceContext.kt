@@ -20,10 +20,7 @@ object PageAppearanceContext {
         val styleThemeId: String?,
         val isLightMode: Boolean,
         val scopeKey: String,
-        val shape: ScreenShape,
-        val widthDpBucket: Int,
-        val fontScaleBucket: Int,
-        val lowPower: Boolean,
+        val screen: ScreenProfile,
         val userOverridesHash: Int,
         val themeSettingsHash: Int
     )
@@ -63,10 +60,7 @@ object PageAppearanceContext {
             styleThemeId = request.styleThemeId,
             isLightMode = request.isLightMode,
             scopeKey = request.scope.stableKey,
-            shape = request.screen.shape,
-            widthDpBucket = request.screen.availableWidthDp.toInt(),
-            fontScaleBucket = (request.screen.fontScale * 100f).toInt(),
-            lowPower = request.screen.shouldDegradeEffects,
+            screen = request.screen,
             userOverridesHash = request.userOverrides.hashCode(),
             themeSettingsHash = request.themeSettingsOverrides.hashCode()
         )

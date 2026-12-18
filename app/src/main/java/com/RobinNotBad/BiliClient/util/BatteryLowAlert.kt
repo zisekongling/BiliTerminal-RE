@@ -66,6 +66,10 @@ internal object BatteryLowPolicy {
         return percent.coerceIn(0, 100)
     }
 
+    /** 外观降级与通知阈值分离；未知电量和接电状态都不降级。 */
+    fun reduceThemeEffects(level: Int, externallyPowered: Boolean): Boolean =
+        level in 0..15 && !externallyPowered
+
     /**
      * 该不该提醒：开关单独判，这里只管状态。
      *
@@ -101,6 +105,10 @@ internal object BatteryLowPolicy {
  * 安装点在 `BiliTerminal.onCreate` 的主进程初始化段里，[install] 幂等，重复调用无副作用。
  */
 object BatteryLowAlert {
+
+    /** 复用现有系统粘性广播，只向界面公开降级布尔量，不再注册或轮询电量。 */
+    @Volatile var lowForThemeEffects: Boolean = false
+        private set
 
     private const val TAG = "BatteryLowAlert"
 
@@ -190,9 +198,24 @@ object BatteryLowAlert {
     /**
      * 一次电量变化的完整判定：开关 → 百分比 → 充电态 → 阈值 → 滞回。
      *
-     * 顺序有意为之：先判开关——关着时直接撤掉已挂着的通知就返回，不碰电量与阈值。
+     * 提醒开关只决定是否检查提醒阈值和发通知；主题复用广播只得到一个降级布尔值。
      */
     private fun handle(context: Context, intent: Intent) {
+        val percent = BatteryLowPolicy.percentOf(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        )
+
+        val status = intent.getIntExtra(
+            BatteryManager.EXTRA_STATUS,
+            BatteryManager.BATTERY_STATUS_UNKNOWN
+        )
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        lowForThemeEffects = BatteryLowPolicy.reduceThemeEffects(percent, charging || plugged)
+
         if (!SharedPreferencesUtil.getBoolean(SettingsKeys.BATTERY_LOW_ALERT_ENABLE, true)) {
             // 关掉开关时把已经挂着的那条也撤掉，否则「关了还在」看起来像没生效
             cancelIfShown(context)
@@ -204,19 +227,8 @@ object BatteryLowAlert {
             return
         }
 
-        val percent = BatteryLowPolicy.percentOf(
-            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
-            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        )
-        // 取不到电量就跳过：宁可这次不提醒，也不能把「未知」当成 0% 去误报
+        // 未知电量不能当作 0% 触发提醒。
         if (percent < 0) return
-
-        val status = intent.getIntExtra(
-            BatteryManager.EXTRA_STATUS,
-            BatteryManager.BATTERY_STATUS_UNKNOWN
-        )
-        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
 
         // 默认值传 null，由 parseThreshold 统一兜到 20——默认值只在一处写，避免两处漂移
         val threshold = BatteryLowPolicy.parseThreshold(

@@ -10,6 +10,7 @@ from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate
 from settings_form import validate_settings_form
 from scroll_overlay import CAPABILITY as SCROLL_OVERLAY_CAPABILITY, validate_scroll_overlay
 from hardware_input import CAPABILITY as HARDWARE_INPUT_CAPABILITY, validate_hardware_input
+from watch_comfort import check_watch_comfort
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -58,6 +59,7 @@ KNOWN_HOST_CAPABILITIES = {
     MESSAGE_COMPOSER_CAPABILITY,
     SCROLL_OVERLAY_CAPABILITY,
     HARDWARE_INPUT_CAPABILITY,
+    "watch.comfort_v1",
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
@@ -256,6 +258,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if not isinstance(theme, dict):
         return ["theme.json 必须是 JSON 对象"], warnings
 
+    errors.extend(check_watch_comfort(manifest, theme))
     if _json_depth(manifest) > MAX_JSON_DEPTH or _json_depth(theme) > MAX_JSON_DEPTH:
         errors.append(f"JSON 嵌套深度超过上限 {MAX_JSON_DEPTH}")
 

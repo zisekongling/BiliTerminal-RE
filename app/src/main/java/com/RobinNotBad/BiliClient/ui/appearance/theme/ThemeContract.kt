@@ -209,7 +209,8 @@ data class ThemeDefinition(
     val dialogPresentation: DialogPresentation? = null,
     val messageComposer: MessageComposerSpec? = null,
     val scrollOverlay: ScrollOverlaySpec? = null,
-    val hardwareInput: ThemeHardwareSpec? = null
+    val hardwareInput: ThemeHardwareSpec? = null,
+    val watchComfort: WatchComfort? = null
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }
@@ -268,5 +269,6 @@ data class ResolvedAppearance(
     val layoutOverrides: Map<String, String> = emptyMap(),
     val cardSvg: CardSvgDecoration? = null,
     val pageLayout: ResolvedPageLayout = ResolvedPageLayout(),
-    val degradedReasons: List<String> = emptyList()
+    val degradedReasons: List<String> = emptyList(),
+    val watchComfort: WatchComfortPlan = WatchComfortPlan()
 )

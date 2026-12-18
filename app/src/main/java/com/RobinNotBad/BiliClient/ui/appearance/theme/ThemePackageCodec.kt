@@ -256,7 +256,8 @@ object ThemePackageCodec {
             messageComposer = MessageComposerSpec.decode(themeObj),
             scrollOverlay = ScrollOverlaySpec.read(themeObj),
             hardwareInput = ThemeHardwareSpec.read(themeObj),
-            cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
+            cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg")),
+            watchComfort = WatchComfort.decode(themeObj, manifest)
         )
     }
 
@@ -444,11 +445,11 @@ object ThemePackageCodec {
             put("layouts", layoutsObj)
         }
         def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
-        def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
         def.hardwareInput?.let { put("hardwareInput", it.toJson()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
         def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
         def.scrollOverlay?.let { put("scrollOverlay", it.json()) }
+        def.watchComfort?.let { put("watchComfort", it.encode()) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

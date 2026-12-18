@@ -87,7 +87,9 @@ internal class PlayerThemeHud private constructor(
             val tree = ThemeLayoutRenderer.inflatePlayerHud(activity,
                 doc.copy(root = PlayerHudContract.configure(doc.root, values)), look.copy(themeId = ownerId), hud::bind) ?: return null
             val insets = profile.safeInsetsPx
-            hud.frame.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            val minInset = look.watchComfort.minRoundInsetPx
+            hud.frame.setPadding(maxOf(insets.left, minInset), maxOf(insets.top, minInset),
+                maxOf(insets.right, minInset), maxOf(insets.bottom, minInset))
             // The author root may set elevation. Contain its Z inside a sibling so the native escape always wins.
             val viewport = FrameLayout(activity).apply { addView(tree, FrameLayout.LayoutParams(-1, -1)) }
             hud.frame.addView(viewport, FrameLayout.LayoutParams(-1, -1))

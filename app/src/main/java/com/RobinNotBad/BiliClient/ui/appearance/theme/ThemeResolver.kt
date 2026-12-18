@@ -190,9 +190,33 @@ class ThemeResolver(
             )
         }
 
-        // L7: HOST_GUARD（低功耗/低端/API<21 静态降级）
-        if (request.screen.shouldDegradeEffects) {
-            degradedReasons.add("HOST_GUARD: 低性能/低功耗设备静态回退，关闭玻璃与氛围光")
+        // L7: 只改变有外部覆盖的页面。混搭/风格包也不能绕开系统可读性保护。
+        fun isExternal(def: ThemeDefinition?): Boolean = def != null && def.manifest.source != ThemeSource.BUILTIN
+        val comfort = if (pageDesc?.isolatedTheme == true) WatchComfortPlan() else WatchComfortPlan.resolve(
+            chain.lastOrNull { it.watchComfort != null }?.watchComfort, request.screen,
+            isExternal(activeTheme) || isExternal(styleDef) || request.componentMixins.values.any { isExternal(registry.get(it)) }
+        )
+        if (comfort.highContrast) {
+            val background = TokenValue.Explicit(if (effectiveLight) -1 else 0xff000000.toInt())
+            val foreground = TokenValue.Explicit(if (effectiveLight) 0xff000000.toInt() else -1)
+            val colors = ColorTokens(
+                primary = foreground, primaryDark = foreground, primaryLight = foreground, secondary = foreground,
+                background = background, card = background, surface = background, surfaceContainerHigh = background,
+                surfaceContainerHighest = background, textPrimary = foreground, textSecondary = foreground,
+                textTertiary = foreground, onPrimary = background, onSurface = foreground, link = foreground,
+                error = foreground, warning = foreground, success = foreground, outlineVariant = foreground
+            )
+            // 字符串令牌不支持 ExplicitOff，以空路径明确撤下主题图片/字体。
+            layers.add(LayerCandidate(ResolutionLayer.HOST_GUARD, AppearanceScope.Global, "host.guard.contrast",
+                DesignTokens(colors = colors, effects = EffectTokens(backgroundAssetPath = TokenValue.Explicit("")))))
+        }
+        if (comfort.nativeLayout) {
+            degradedReasons.add("HOST_GUARD: 可读性优先，使用原生布局与操作入口")
+            layers.add(LayerCandidate(ResolutionLayer.HOST_GUARD, AppearanceScope.Global, "host.guard.type",
+                DesignTokens(typography = TypographyTokens(fontAssetPath = TokenValue.Explicit("")))))
+        }
+        if (request.screen.shouldDegradeEffects || comfort.staticEffects || comfort.highContrast) {
+            degradedReasons.add("HOST_GUARD: 低性能/低功耗或减弱动态、对比保护，关闭玻璃与氛围光")
             layers.add(
                 LayerCandidate(
                     layer = ResolutionLayer.HOST_GUARD,
@@ -293,10 +317,11 @@ class ThemeResolver(
             videoCardStyle = videoCardStyle,
             fontAssetPath = fontAssetPath,
             backgroundAssetPath = backgroundAssetPath,
-            iconOverrides = mergedIcons,
-            layoutOverrides = mergedLayouts,
-            cardSvg = resolvedCardSvg,
-            pageLayout = resolvedLayout,
+            iconOverrides = if (comfort.nativeLayout) emptyMap() else mergedIcons,
+            layoutOverrides = if (comfort.nativeLayout) emptyMap() else mergedLayouts,
+            cardSvg = if (comfort.nativeLayout || comfort.staticEffects) null else resolvedCardSvg,
+            pageLayout = if (comfort.nativeLayout) ResolvedPageLayout() else resolvedLayout,
+            watchComfort = comfort,
             degradedReasons = degradedReasons
         )
     }

@@ -12,6 +12,14 @@ import org.junit.Test
  */
 class BatteryLowAlertTest {
 
+    @Test fun 主题静态档只认已知低电量且未接电() {
+        for (level in listOf(0, 14, 15)) {
+            assertTrue(BatteryLowPolicy.reduceThemeEffects(level, false))
+            assertFalse(BatteryLowPolicy.reduceThemeEffects(level, true))
+        }
+        for (level in listOf(-1, 16, 100)) assertFalse(BatteryLowPolicy.reduceThemeEffects(level, false))
+    }
+
     // ==================== parseThreshold ====================
 
     @Test
