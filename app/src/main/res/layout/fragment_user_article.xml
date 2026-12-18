@@ -2,8 +2,7 @@
   用户主页「TA 的专栏」：空间内搜索 + 列表。
 
   样式与「TA 的稿件」页（fragment_user_video.xml）的搜索框保持一致：同一个
-  background_searchbar、同一个 icon_search、同样 42dp 高的输入框。本页没有排序入口，
-  输入框左右各留 6dp、左侧不再给图标让位。
+  background_searchbar、同一个 icon_search、同样 42dp 高的输入框，左侧可选择专栏排序。
 
   列表直接 include fragment_simple_refresh：本页只多一条搜索栏，没必要复制一份
   SwipeRefreshLayout + RecyclerView + 空态，RefreshListFragment 按 id 就能找到。
@@ -46,7 +45,7 @@
                 android:id="@+id/keywordInput"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="3dp"
                 android:layout_marginEnd="6dp"
                 android:background="@drawable/background_searchbar"
                 app:drawableEndCompat="@drawable/icon_search"
@@ -56,13 +55,28 @@
                 android:inputType="text"
                 android:maxLines="1"
                 android:minHeight="42dp"
-                android:paddingStart="8dp"
+                android:paddingStart="38dp"
                 android:paddingEnd="8dp"
                 android:textSize="13sp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
+
+            <!-- 放在输入框之后，防止排序按钮的点击被输入框拦截。 -->
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/sortButton"
+                android:layout_width="30dp"
+                android:layout_height="0dp"
+                android:layout_marginStart="3dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/text_space_article_sort_title"
+                android:padding="5dp"
+                android:scaleType="fitCenter"
+                app:layout_constraintBottom_toBottomOf="@id/keywordInput"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="@id/keywordInput"
+                app:srcCompat="@drawable/icon_sort_filter" />
 
             <!-- 搜索图标是 drawableEnd，本身点不到；叠一个同位置的透明热区接住点击（与搜索页同做法） -->
             <View
