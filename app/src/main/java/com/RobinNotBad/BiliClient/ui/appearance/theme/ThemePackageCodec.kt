@@ -248,6 +248,7 @@ object ThemePackageCodec {
             settings = settings,
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
+            dashboard = DashboardLayout.decode(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -428,6 +429,7 @@ object ThemePackageCodec {
             for ((k, v) in def.layoutOverrides) layoutsObj.put(k, v)
             put("layouts", layoutsObj)
         }
+        def.dashboard?.let { put("dashboard", it.encode()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
     }
 

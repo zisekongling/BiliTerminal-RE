@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from dashboard import CAPABILITY as DASHBOARD_CAPABILITY, validate_dashboard
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -43,6 +44,7 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.dsl_v2",
     HUD_CAPABILITY,
     MENU_SURFACE_CAPABILITY,
+    DASHBOARD_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -275,6 +277,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
             errors.append(f"非法作用域声明: {bad_scopes}")
 
     # theme 校验（暗色 tokens；light 存在时同样按宿主规则校验亮色 tokens）
+    errors.extend(validate_dashboard(manifest, theme))
     _validate_design_tokens(theme, "theme", errors)
     if "light" in theme and theme["light"] is not None:
         _validate_design_tokens(theme["light"], "light", errors)

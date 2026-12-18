@@ -203,7 +203,7 @@ class MenuConfigTest {
         // 「稍后再看」（26.11.25 起是默认关闭的页面项）同样落在未启用区，位置按 BASE_ITEMS 顺序
         // 排在 timeline 之后、message 之前（动作项恒在最后）。
         assertEquals(
-            listOf("precious", "ranking", "live", "timeline", MenuConfig.WATCH_LATER, MenuConfig.RESUME),
+            listOf("precious", "ranking", "live", "timeline", MenuConfig.WATCH_LATER, MenuConfig.DASHBOARD, MenuConfig.RESUME),
             MenuConfig.disabledFrom(MenuConfig.DEFAULT_ENABLED)
         )
     }

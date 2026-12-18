@@ -10,11 +10,14 @@ package com.RobinNotBad.BiliClient.util
  */
 object MenuConfig {
 
+    /** 用户可独立启用并设为启动页的本地仪表盘，主题不得替用户选择。 */
+    const val DASHBOARD = "dashboard"
+
     /** 全量菜单 key，顺序即默认展示顺序（对应 MenuActivity.btnNames 的全部 key）。 */
     private val BASE_ITEMS = listOf(
         "recommend", "short_video", "popular", BANGUMI, MOVIE, "precious", "ranking",
         "hotsearch", "live", "timeline", BLACKROOM, "search", "dynamic", FOLLOW,
-        "myspace", WATCH_LATER, "message", "local", AUDIO, SHORT_LINK, "settings"
+        "myspace", WATCH_LATER, "message", "local", AUDIO, SHORT_LINK, DASHBOARD, "settings"
     )
 
     /**
@@ -120,7 +123,7 @@ object MenuConfig {
 
     /** 历史上有独立显隐开关的菜单项（menu_<key> 布尔）。 */
     val SWITCHABLE_KEYS =
-        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, FOLLOW, BLACKROOM, WATCH_LATER, AUDIO)
+        setOf("popular", "short_video", "precious", "ranking", "live", "timeline", BANGUMI, MOVIE, FOLLOW, BLACKROOM, WATCH_LATER, AUDIO, DASHBOARD)
 
     /** 上述开关的默认值（与旧 SettingMenuActivity 的 getBoolean 默认值一致）。 */
     val SWITCH_DEFAULTS = mapOf(
@@ -140,6 +143,7 @@ object MenuConfig {
         BLACKROOM to true,
         // 稍后再看默认关闭：入口本来就在「我的」里，菜单项按需自己开
         WATCH_LATER to false,
+        DASHBOARD to false,
         // 听歌入口：默认开启，紧跟「缓存」方便进入
         AUDIO to true
     )
@@ -578,16 +582,19 @@ object MenuConfig {
     }
 
     /**
-     * 解析**本次启动**实际要进入的菜单页：有网走用户设置，没网一律进缓存页。
+     * 解析本次启动页：有网走用户设置；没网时仅保留用户选定的仪表盘，其他情况进缓存。
      *
-     * 自定义启动页（推荐/动态/消息……）全都要联网，断网进去只能看到加载失败，
+     * 推荐 / 动态 / 消息等启动页要联网，断网进去只能看到加载失败，
      * 用户体感就是「打开应用卡在报错页」。缓存页读的是本地数据库，断网也完整可用，
      * 所以断网时把启动目标改成 [OFFLINE_START]，网络正常时再按 [resolveStart] 进用户选的页。
      *
      * 只影响本次启动，不改写 `menu_start`：网络恢复后仍按用户原来的设置走。
      */
     fun resolveLaunchStart(enabled: List<String>, stored: String?, online: Boolean): String =
-        if (online) resolveStart(enabled, stored) else OFFLINE_START
+        resolveStart(enabled, stored).let { selected ->
+            // 只有用户已主动启用、设为启动页的仪表盘在断网时也可进；其他页面仍回到缓存。
+            if (online || selected == DASHBOARD && stored == DASHBOARD) selected else OFFLINE_START
+        }
 
     /** 保存启动页配置。 */
     fun saveStart(key: String, writeString: (String, String) -> Unit) {

@@ -40,6 +40,7 @@ object ThemeValidator {
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
+        DashboardLayout.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",
@@ -96,6 +97,11 @@ object ThemeValidator {
             if (opt !in hostCapabilities) {
                 warnings.add("宿主不支持可选能力（将静态回退）：$opt")
             }
+        }
+
+        if (definition.dashboard != null &&
+            (DashboardLayout.CAPABILITY !in m.requires && DashboardLayout.CAPABILITY !in m.optional)) {
+            errors.add("dashboard 必须声明 ${DashboardLayout.CAPABILITY}")
         }
 
         // 令牌数值范围检查

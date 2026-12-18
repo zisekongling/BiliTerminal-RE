@@ -969,6 +969,7 @@ open class LocalListActivity : InstanceActivity() {
 
     @SuppressLint("NotifyDataSetChanged")
     private fun setupAdapter() {
+        if (!isFolderPage) com.RobinNotBad.BiliClient.activity.dashboard.DashboardCounts.sawDownloads(videoList.size)
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
         // 进页面读一次排序方式：全局一份（[CacheSortStore]），与夹内 / 未分类那两套按根路径存的顺序不同
         cacheSortSpec = CacheSortStore.load()

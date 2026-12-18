@@ -48,6 +48,7 @@ class FavoriteFolderListActivity : RefreshListActivity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     folderList = folders
+                    com.RobinNotBad.BiliClient.activity.dashboard.DashboardCounts.sawFolders(mid, folders.count { it.mediaId > 0 })
                     val newAdapter = FavoriteFolderAdapter(this@FavoriteFolderListActivity, folders, mid)
                     newAdapter.setOnCreateClickListener { showCreateDialog() }
                     newAdapter.setOnLongClickListener { position ->
