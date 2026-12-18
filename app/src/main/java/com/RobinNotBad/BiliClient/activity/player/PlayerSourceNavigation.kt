@@ -622,6 +622,7 @@ internal fun PlayerActivity.doSwitchPage(
         pendingLocalPageResumeMs = localSwitch.historyMs
     }
 
+    resetDashState()
     releaseAudioTrack()
     // 上一页的锁定随音轨一起作废，新一P 由 onPrepared → initAudioTrack 重新判定（反馈 #231）
     unlockExternalAudioSpeed()

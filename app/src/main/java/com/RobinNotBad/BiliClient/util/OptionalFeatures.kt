@@ -2080,7 +2080,9 @@ object OptionalFeatures {
             val method = holderMethod(
                 "handleOfflineInteractionChoice",
                 Activity::class.java,
-                Class.forName("com.RobinNotBad.BiliClient.model.InteractionVideoData\$InteractionChoice")
+                // 私有侧签名是 (Activity, Any)，Kotlin 的 Any 编译后是 java.lang.Object。
+                // 不能按 InteractionChoice 精确匹配，否则 getMethod 找不到方法并静默返回 false。
+                Any::class.java
             )
             method?.invoke(null, activity, choice) as? Boolean ?: false
         } catch (e: Throwable) {
@@ -2146,6 +2148,38 @@ object OptionalFeatures {
             )?.invoke(null, activity, requestCode, resultCode, data) as? Boolean ?: false
         } catch (e: Throwable) {
             Logu.w("OptionalFeatures", "handleInteractionTimelineJump failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 普通视频下载入队前交给可选实现判断：是否为需要整套缓存的视频，以及是否已经接管这次入队。
+     * 返回 false 时调用方继续原来的单视频入队；公开构建始终返回 false，不增加请求、不改变队列。
+     */
+    fun handleInteractiveDownload(
+        context: Context,
+        aid: Long,
+        cid: Long,
+        title: String,
+        cover: String,
+        qn: Int,
+        downloadType: String,
+        audioUrl: String,
+    ): Boolean {
+        return try {
+            holderMethod(
+                "handleInteractiveDownload",
+                Context::class.java,
+                java.lang.Long.TYPE,
+                java.lang.Long.TYPE,
+                String::class.java,
+                String::class.java,
+                Integer.TYPE,
+                String::class.java,
+                String::class.java,
+            )?.invoke(null, context, aid, cid, title, cover, qn, downloadType, audioUrl) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleInteractiveDownload failed: " + e.message)
             false
         }
     }

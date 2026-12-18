@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.player.DashSettings
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -15,6 +16,7 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 
 class SettingPlayerChooseActivity : BaseActivity() {
@@ -53,6 +55,16 @@ class SettingPlayerChooseActivity : BaseActivity() {
             findViewById<View>(R.id.skip_choose).setOnClickListener {
                 startActivity(Intent(this, SettingSkipActivity::class.java))
             }
+
+            // 26.12.17：DASH 双流总开关提到这页（原来整组只在长按「内置播放器」里）。
+            // 开 = 1080P 及以上走 DASH；关 = 一律走合流 MP4。其余细项仍在内置播放器设置页。
+            val dashSwitch = findViewById<MaterialSwitch>(R.id.dash_switch)
+            dashSwitch.isChecked = DashSettings.enabled()
+            dashSwitch.setOnCheckedChangeListener { _, checked ->
+                SharedPreferencesUtil.putBoolean(DashSettings.KEY_ENABLED, checked)
+            }
+            // 表盘上整张卡片可点：点标题/说明也能切，不必精确戳到开关。
+            findViewById<View>(R.id.dash_choose).setOnClickListener { dashSwitch.toggle() }
 
             cardViewList = ArrayList()
             cardViewList.add(terminalPlayer)

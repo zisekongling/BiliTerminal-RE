@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 严格档设置行说明文字。API 19/20 退回默认配色，主题角色版在 res/color-v21/。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_activated="true" android:color="?attr/colorOnPrimaryContainer" />
-    <item android:color="?attr/colorOnSurfaceVariant" />
+    <item android:state_activated="true" android:color="@color/wear_pink_on_primary_container" android:alpha="0.9" />
+    <item android:color="@color/text_secondary_dark" />
 </selector>

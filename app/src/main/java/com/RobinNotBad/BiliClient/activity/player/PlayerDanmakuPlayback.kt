@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import android.graphics.Color
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -48,6 +49,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import org.json.JSONObject
+
+/** 直播弹幕连接共用一个客户端；每次重连都 new 会留下各自的调度线程与连接池。 */
+private val liveDanmuHttpClient = OkHttpClient()
 
 private fun PlayerActivity.downdanmu() {
     if (danmaku_url.isEmpty()) return
@@ -329,7 +333,13 @@ internal fun PlayerActivity.applyThirdPartyDanmakuImpl(file: File) {
 internal fun PlayerActivity.addDanmakuImpl(text: String?, color: Int) = addDanmaku(text, color, 25, 1, 0)
 
 internal fun PlayerActivity.addDanmakuImpl(text: String?, color: Int, textSize: Int, type: Int, backgroundColor: Int) {
-    if (text == null) return
+    if (text == null || destroyed) return
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        // 第三方调用方可能从后台线程直接调；切到主线程后还要再查一次页面是否已销毁。
+        runOnUiThread { addDanmakuImpl(text, color, textSize, type, backgroundColor) }
+        return
+    }
+    if (destroyed) return
     danmakuManager?.addDanmaku(text, color, textSize, type, backgroundColor)
 }
 
@@ -392,6 +402,21 @@ internal fun PlayerActivity.releaseDanmaku() {
 }
 
 /**
+ * 先停掉直播弹幕监听（含心跳），再立即拆掉本地 WebSocket。
+ *
+ * `close()` 只是发起关闭握手，OkHttp 仍可能继续在回调线程上派发事件；销毁页面的路径不能用它。
+ * 必须在 [releaseDanmaku] 与播放器释放之前调用，避免回调碰到已经拆掉的弹幕栈。
+ */
+internal fun PlayerActivity.releaseLiveDanmuConnection() {
+    val listener = liveDanmuClientListener
+    liveDanmuClientListener = null
+    listener?.release()
+    val socket = liveWebSocket
+    liveWebSocket = null
+    socket?.cancel()
+}
+
+/**
  * 加载弹幕前的统一入口：先重新读一遍弹幕设置，再执行具体的加载。
  * 与原实现"每次 streamDanmaku 都重建 DanmakuContext"的语义一致（设置改动即时生效）。
  */
@@ -438,7 +463,6 @@ internal fun PlayerActivity.danmuSocketConnect() {
             url = "wss://" + wssHost + ":" + wssPort + "/sub"
             Logu.v("连接WebSocket", url)
 
-            okHttpClient = OkHttpClient()
             val requestBuilder = Request.Builder()
                 .url(url)
                 .header("Origin", "https://live.bilibili.com")
@@ -459,10 +483,23 @@ internal fun PlayerActivity.danmuSocketConnect() {
             listener.key = data.getString("token")
             listener.playerActivity = this
 
-            if (destroyed) return@run
-            liveWebSocket?.close(1000, "")
-            liveWebSocket = null
-            liveWebSocket = okHttpClient!!.newWebSocket(request, listener)
+            // 新连接必须在主线程与销毁流程串行交接：后台线程若在 destroyed 检查后、
+            // 赋值前被销毁，就会漏掉一个已经建立的连接。
+            runOnUiThread {
+                if (destroyed) {
+                    listener.release()
+                    return@runOnUiThread
+                }
+                releaseLiveDanmuConnection()
+                liveDanmuClientListener = listener
+                try {
+                    liveWebSocket = liveDanmuHttpClient.newWebSocket(request, listener)
+                } catch (e: Exception) {
+                    releaseLiveDanmuConnection()
+                    MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
+                    Logu.e("danmuSocket", "建立直播弹幕连接失败：${e.message}")
+                }
+            }
         } catch (e: Exception) {
             MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
             e.printStackTrace()
