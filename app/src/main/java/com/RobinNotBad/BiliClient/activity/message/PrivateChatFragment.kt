@@ -5,6 +5,8 @@ import android.content.Intent
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
+import android.view.InputDevice
+import android.view.ViewConfiguration
 import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -128,13 +130,34 @@ class PrivateChatFragment : Fragment() {
                     })
                 composer?.restore(savedInstanceState)
                 composer?.sending(privateSender.busy)
+                // 不等第一批消息返回才安装：慢网或空会话也能收起；所有事件照常交给列表。
+                val blank = ComposerBlankTap(ViewConfiguration.get(view.context).scaledTouchSlop,
+                    ViewConfiguration.getLongPressTimeout())
                 msgView.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
                     override fun onInterceptTouchEvent(rv: RecyclerView, event: MotionEvent): Boolean {
-                        if (event.actionMasked == MotionEvent.ACTION_UP && rv.findChildViewUnder(event.x, event.y) == null)
-                            composer?.collapse()
+                        if (composer?.expanded != true) { blank.cancel(); return false }
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> blank.down(rv.findChildViewUnder(event.x, event.y) == null,
+                                event.x, event.y, event.eventTime)
+                            MotionEvent.ACTION_MOVE -> blank.move(event.x, event.y)
+                            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> blank.cancel()
+                            MotionEvent.ACTION_UP -> if (blank.up(rv.findChildViewUnder(event.x, event.y) == null,
+                                event.x, event.y, event.eventTime)) composer?.onListGesture()
+                        }
                         return false
                     }
                 })
+                msgView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                        if (newState == RecyclerView.SCROLL_STATE_DRAGGING) composer?.onListGesture()
+                    }
+                })
+                msgView.setOnGenericMotionListener { _, event ->
+                    if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
+                        event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) &&
+                        event.getAxisValue(MotionEvent.AXIS_SCROLL) != 0f) composer?.onListGesture()
+                    false // 表冠仍交给原生 RotaryRecyclerView，不重复滚动。
+                }
             }
         }
 
@@ -162,7 +185,6 @@ class PrivateChatFragment : Fragment() {
                             super.onScrollStateChanged(rv, newState)
                             when (newState) {
                                 RecyclerView.SCROLL_STATE_DRAGGING -> {
-                                    composer?.collapse()
                                     if (!rv.canScrollVertically(-1) && !isLoadingMore) loadMore(uid, sessionType)
                                 }
                                 RecyclerView.SCROLL_STATE_IDLE -> {
@@ -273,6 +295,7 @@ class PrivateChatFragment : Fragment() {
     private fun refresh(manual: Boolean) {
         val uid = host().privateMsgUid()
         val sessionType = host().privateMsgSessionType()
+        val currentView = view ?: return
         CenterThreadPool.run {
             try {
                 val oldSize = list.size
@@ -283,7 +306,7 @@ class PrivateChatFragment : Fragment() {
                     Collections.reverse(firstList)
                     allMsg = firstMsg
                     activity?.runOnUiThread {
-                        if (!isAdded) return@runOnUiThread
+                        if (view !== currentView || list.isNotEmpty()) return@runOnUiThread
                         for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
                         list.clear()
                         list.addAll(firstList)
@@ -306,15 +329,19 @@ class PrivateChatFragment : Fragment() {
                 val emotes = PrivateMsgApi.getEmoteJsonArray(result)
                 Collections.reverse(newList)
                 activity?.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
+                    if (view !== currentView) return@runOnUiThread
+                    // 同时手动刷新或发送后刷新只消费一次；不能因为重复响应又点亮“新消息”。
+                    val lastDisplayed = list.lastOrNull()?.msgSeqno ?: 0L
+                    val fresh = newList.filter { it.msgSeqno > lastDisplayed }.distinctBy { it.msgSeqno }
+                    if (fresh.isEmpty()) return@runOnUiThread
                     for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
-                    val holdPosition = manual && composer?.incoming(!msgView.canScrollVertically(1)) == true
-                    for (msg in newList) {
-                        list.add(msg)
-                        adapter?.notifyItemInserted(list.size - 1)
-                    }
-                    adapter?.notifyItemRangeChanged(oldSize - 1, list.size)
-                    if (!holdPosition) msgView.smoothScrollToPosition(list.size - 1)
+                    val holdPosition = composer?.expanded == true ||
+                        (manual && fresh.any { it.uid == uid } && composer?.incoming(!msgView.canScrollVertically(1)) == true)
+                    val first = list.size
+                    list.addAll(fresh)
+                    adapter?.notifyItemRangeInserted(first, fresh.size)
+                    if (first > 0) adapter?.notifyItemChanged(first - 1)
+                    if (!holdPosition) msgView.smoothScrollToPosition(list.lastIndex)
                 }
                 ackTo(newList.last().msgSeqno, uid, sessionType)
             } catch (e: Exception) {

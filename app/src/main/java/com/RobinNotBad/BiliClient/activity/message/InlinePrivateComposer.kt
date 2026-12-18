@@ -112,6 +112,12 @@ internal class InlinePrivateComposer(
         }
     }
 
+    fun onListGesture() {
+        // 提交中不更改控件；辅助功能用户保留显式收起键，不因探索手势丢失编辑焦点。
+        val service = activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        if (sendButton.isEnabled && service?.isTouchExplorationEnabled != true) collapse()
+    }
+
     fun collapse() {
         if (!state.expanded) return
         (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(edit.windowToken, 0)
@@ -144,6 +150,7 @@ internal class InlinePrivateComposer(
     fun sent() { edit.text?.clear(); setImage(null); collapse(); reachedBottom() }
 
     fun save(out: Bundle) {
+        out.putBoolean("dm.compose.jumpPending", state.jumpPending)
         out.putBoolean("dm.compose.hasDraft", edit.length() > 0 || imageUri != null)
         out.putBoolean("dm.compose.expanded", expanded); out.putBoolean("dm.compose.tools", state.toolsVisible)
         imageUri?.let { out.putString("dm.compose.image", it) }
@@ -156,8 +163,9 @@ internal class InlinePrivateComposer(
         if (saved.getBoolean("dm.compose.expanded")) {
             state.open()
             if (saved.getBoolean("dm.compose.tools")) state.toggleTools()
-            render()
         }
+        state.restoreJump(saved.getBoolean("dm.compose.jumpPending"))
+        render()
     }
 
     private fun render() {

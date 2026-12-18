@@ -22,6 +22,14 @@ class MessageComposerStateTest {
         assertFalse(s.onNewItems(false)); assertFalse(s.jumpPending)
         s.open(); assertTrue(s.onNewItems(true)); assertFalse(s.jumpPending)
     }
+    @Test fun restoresOnlyActionableCollapsedUnreadHints() {
+        val s = MessageComposerState(true)
+        s.restoreJump(true); assertTrue(s.jumpPending)
+        s.onNewItems(true); assertFalse(s.jumpPending)
+        s.open(); s.restoreJump(true); assertFalse(s.jumpPending)
+        val disabled = MessageComposerState(false)
+        disabled.restoreJump(true); assertFalse(disabled.jumpPending)
+    }
     @Test fun configCannotOmitOrDuplicateANativeTool() {
         assertTrue(MessageComposerSpec().valid())
         assertTrue(MessageComposerSpec("center", "row", listOf("newline", "phrases", "image", "emote"), true).valid())

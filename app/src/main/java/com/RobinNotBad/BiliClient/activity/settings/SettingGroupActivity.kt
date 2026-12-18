@@ -1296,6 +1296,8 @@ class SettingGroupActivity : RefreshListActivity() {
         title(getString(R.string.theme_notice_in_app_title))
         switch(getString(R.string.theme_notice_unread_setting), getString(R.string.theme_notice_unread_description),
             SettingsKeys.THEME_UNREAD_HINT_ENABLE, false)
+        switch(getString(R.string.theme_notice_shake_setting), getString(R.string.theme_notice_shake_description),
+            SettingsKeys.THEME_NOTICE_SHAKE_ENABLE, false)
 
         // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
         // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。
