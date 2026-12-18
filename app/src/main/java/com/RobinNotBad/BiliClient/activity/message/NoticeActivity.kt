@@ -3,7 +3,6 @@ package com.RobinNotBad.BiliClient.activity.message
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.os.Bundle
-import android.util.Pair
 
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.message.NoticeAdapter
@@ -23,7 +22,6 @@ class NoticeActivity : RefreshListActivity() {
      * 代次 token：下拉刷新 / 回到前台重拉都会 ++，让在途的旧请求作废，
      * 免得旧响应晚到后把刚刷出来的新列表又覆盖回去。
      */
-    @Volatile
     private var loadGeneration = 0
 
     /** onCreate 之后 onResume 会紧跟一次，第一次不算「回到前台」 */
@@ -44,7 +42,7 @@ class NoticeActivity : RefreshListActivity() {
         pageType = type
         messageList = ArrayList()
 
-        setOnLoadMoreListener { i -> continueLoading(i) }
+        setOnLoadMoreListener { continueLoading() }
         // 下拉刷新：新点赞 / 新回复只能靠重新拉第一页才看得到（26.11.11 反馈 #150）
         setOnRefreshListener { loadFirstPage() }
         // 首屏失败时点空态文案重试
@@ -85,7 +83,7 @@ class NoticeActivity : RefreshListActivity() {
                     "like" -> {
                         val pair = MessageApi.getLikeMsg(0, 0)
                         newCursor = pair.first
-                        fresh.addAll(pair.second)
+                        LikeNoticeOrdering.appendPage(fresh, pair.second)
                     }
                     "reply" -> {
                         val pair = MessageApi.getReplyMsg(0, 0)
@@ -150,60 +148,39 @@ class NoticeActivity : RefreshListActivity() {
         }
     }
 
-    private fun continueLoading(i: Int) {
+    private fun continueLoading() {
         val gen = loadGeneration
+        val cur = cursor
+        val type = pageType
+        if (cur == null || (type != "like" && type != "reply" && type != "at")) {
+            bottom = true
+            setRefreshing(false)
+            return
+        }
         CenterThreadPool.run {
             try {
-                val cur = cursor
-                // 系统通知无游标、首屏失败也已置 bottom=true：直接复位返回，
-                // 否则走到下面的 cursor!!（旧代码）必然 NPE
-                if ("system" == pageType || cur == null) {
-                    runOnUiThread {
-                        if (isDestroyed) return@runOnUiThread
-                        bottom = true
-                        setRefreshing(false)
-                    }
-                    return@run
+                val pair = when (type) {
+                    "like" -> MessageApi.getLikeMsg(cur.id, cur.time)
+                    "reply" -> MessageApi.getReplyMsg(cur.id, cur.time)
+                    else -> MessageApi.getAtMsg(cur.id, cur.time)
                 }
-
-                val lastSize = messageList.size
-                var pair: Pair<MessageCard.Cursor, List<MessageCard>>?
-                when (pageType) {
-                    "like" -> {
-                        pair = MessageApi.getLikeMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    "reply" -> {
-                        pair = MessageApi.getReplyMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    "at" -> {
-                        pair = MessageApi.getAtMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    else -> {
-                        // 未知 type（理论上不会发生）：不要继续翻页，直接收尾
-                        runOnUiThread {
-                            if (isDestroyed) return@runOnUiThread
-                            bottom = true
-                            setRefreshing(false)
-                        }
-                        return@run
-                    }
-                }
-
-                // 列表变更与状态写入统一收敛到主线程，避免后台线程改 UI 数据。
-                // bottom 本身已是基类的 @Volatile 字段（见 RefreshListActivity.bottom），
-                // 但 notifyItemRangeInserted 只能在主线程调，所以这里仍然整体切主线程
-                if (gen != loadGeneration) return@run
-                val newCursor = cursor
                 runOnUiThread {
+                    // 检查代次之后再改游标和列表，避免旧翻页请求污染刚刷新的首屏。
                     if (isDestroyed || gen != loadGeneration) return@runOnUiThread
-                    noticeAdapter?.notifyItemRangeInserted(lastSize, messageList.size - lastSize)
-                    bottom = newCursor?.is_end ?: true
+                    val lastSize = messageList.size
+                    val reordered = if (type == "like") {
+                        LikeNoticeOrdering.appendPage(messageList, pair.second)
+                    } else {
+                        messageList.addAll(pair.second)
+                        false
+                    }
+                    cursor = pair.first
+                    bottom = cursor?.is_end ?: true
+                    if (reordered) {
+                        noticeAdapter?.notifyDataSetChanged()
+                    } else if (messageList.size > lastSize) {
+                        noticeAdapter?.notifyItemRangeInserted(lastSize, messageList.size - lastSize)
+                    }
                     setRefreshing(false)
                 }
             } catch (e: Exception) {

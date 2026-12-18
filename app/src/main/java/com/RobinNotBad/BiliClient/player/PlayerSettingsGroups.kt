@@ -1,4 +1,4 @@
-﻿package com.RobinNotBad.BiliClient.player
+package com.RobinNotBad.BiliClient.player
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -67,6 +67,9 @@ object PlayerSettingsGroups {
 
     /** 听歌模式：智能预缓存、歌词来源兜底（可选）、按列表独立断点续听。 */
     const val AUDIO_LISTEN = "audio_listen"
+
+    /** DASH 双流：开关、清晰度阈值、编码偏好、CDN 竞速/切流/拉黑、预热（26.12.16 新增）。 */
+    const val DASH = "dash"
 
     /**
      * 一组设置。
@@ -140,6 +143,7 @@ object PlayerSettingsGroups {
             Group(DANMAKU, context.getString(R.string.setting_player_group_danmaku), danmaku(context)),
             Group(SUBTITLE, context.getString(R.string.setting_player_group_subtitle), subtitle(context)),
             Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context)),
+            Group(DASH, context.getString(R.string.setting_player_group_dash), dash(context)),
             Group(TOOLBAR, context.getString(R.string.setting_player_group_toolbar), toolbar(context))
         )
     }
@@ -406,6 +410,11 @@ object PlayerSettingsGroups {
             context.getString(R.string.desc_player_ui_battery_percent), "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_show_clock),
             SettingsKeys.PLAYER_UI_SHOW_CLOCK, "", "true"))
+        out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_status_when_hidden),
+            SettingsKeys.PLAYER_UI_STATUS_WHEN_HIDDEN, context.getString(R.string.desc_player_ui_status_when_hidden), "false"))
+        out.add(listChoose(context.getString(R.string.setting_player_ui_status_scale),
+            SettingsKeys.PLAYER_UI_STATUS_SCALE, context.getString(R.string.desc_player_ui_status_scale),
+            PlayerStatusPolicy.DEFAULT_SCALE, PlayerStatusPolicy.scaleLabels, PlayerStatusPolicy.scaleValues))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_show_online),
             SettingsKeys.PLAYER_SHOW_ONLINE, context.getString(R.string.desc_showonline),
             "false"))
@@ -680,6 +689,82 @@ object PlayerSettingsGroups {
             )
         ) + OptionalFeatures.audioLyricSettingsSections(context)
     }
+
+    /**
+     * DASH 双流组（26.12.16 用户要求：把 DASH 的调整参数放进设置页）。
+     *
+     * 存档键与默认值都在 [DashSettings] 里，这里只负责摆行；播放器每次取流 / 代理起播都重读存档，
+     * 改完即生效（无需重进播放页）。
+     */
+    private fun dash(context: Context): List<SettingSection> {
+        // 26.12.17 起这组接入云控：回显与生效值统一走 DashSettings（本机显式值优先，否则云端默认；
+        // 总开关另受「紧急熔断」压制成关）。首行说明当前是普通模式还是熔断模式。
+        val cloudNote = if (DashCloudConfig.current().forceDisable)
+            R.string.note_player_dash_cloud_force else R.string.note_player_dash_cloud
+        return listOf(
+            SettingSection("note", "", "", context.getString(cloudNote), ""),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
+                context.getString(R.string.desc_player_dash_enable), "true", { DashSettings.enabled() }),
+            SettingSection(
+                "list_choose",
+                context.getString(R.string.setting_player_dash_threshold),
+                DashSettings.KEY_THRESHOLD_QN,
+                context.getString(R.string.desc_player_dash_threshold),
+                DashRoutingPolicy.DASH_MIN_QN.toString(),
+                SettingsAdapter.ListChooseHolder.ListChooseExtra(
+                    listOf("1080P", "1080P60", "4K"),
+                    listOf("80", "116", "120"),
+                    readValue = { DashSettings.thresholdQn().toString() },
+                    saveValue = { value ->
+                        val qn = value.trim().toIntOrNull()
+                        if (qn != null) SharedPreferencesUtil.putInt(DashSettings.KEY_THRESHOLD_QN, qn)
+                    }
+                )
+            ),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_prefer_hevc), DashSettings.KEY_PREFER_HEVC,
+                context.getString(R.string.desc_player_dash_prefer_hevc), "false", { DashSettings.preferHevc() }),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_cdn_race), DashSettings.KEY_CDN_RACE,
+                context.getString(R.string.desc_player_dash_cdn_race), "true", { DashSettings.cdnRace() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_switch_kbps), DashSettings.KEY_SWITCH_KBPS,
+                context.getString(R.string.desc_player_dash_switch_kbps), "200", { DashSettings.switchKbps() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_blacklist_sec), DashSettings.KEY_BLACKLIST_SEC,
+                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() }),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_preload), DashSettings.KEY_PRELOAD,
+                context.getString(R.string.desc_player_dash_preload), "true", { DashSettings.preloadEnabled() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_preload_delay), DashSettings.KEY_PRELOAD_DELAY_MS,
+                context.getString(R.string.desc_player_dash_preload_delay), "300", { DashSettings.preloadDelayMs() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_preload_chunk), DashSettings.KEY_PRELOAD_CHUNK_KB,
+                context.getString(R.string.desc_player_dash_preload_chunk), "256",
+                { DashSettings.preloadChunkBytes() / 1024 })
+        )
+    }
+
+    /** DASH 开关行：回显走 [read]（合并云端默认与熔断后的生效值）；用户一拨就写本机值，从此本机优先。 */
+    private fun dashSwitch(
+        name: String, key: String, desc: String, default: String, read: () -> Boolean
+    ) = SettingSection(
+        "switch", name, key, desc, default,
+        SettingsAdapter.SwitchExtra(readValue = read)
+    )
+
+    /** DASH 整数输入行：回显走 [read]；用户输入合法整数才写本机值，空串 / 非法输入不落盘。 */
+    private fun dashInput(
+        name: String, key: String, desc: String, default: String, read: () -> Int
+    ) = SettingSection(
+        "input_int", name, key, desc, default,
+        SettingsAdapter.InputExtra(
+            save = { text -> text.trim().toIntOrNull()?.let { SharedPreferencesUtil.putInt(key, it) } },
+            readInt = read
+        )
+    )
 
     private fun toolbar(context: Context) = listOf(
         SettingSection("input_float", context.getString(R.string.setting_player_interaction_choice_size),

@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
@@ -269,7 +270,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     //   这时退出走返回键（见 onBackPressed），不会被困住；
     // - 开关开着 且 没开滑动调进度 → 不再关窗口右滑返回，给手表「右滑退出」这条退路。
     swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
-    val noSwipe = swipeSeekEnabled || !backKeyExitEnabled()
+    // 只关窗口手势，不改变返回键本身的既有策略。
+    val noSwipe = RightSwipeBack.isBlocked() || swipeSeekEnabled || !backKeyExitEnabled()
     setTheme(ColorScheme.themeResId(theme, noSwipe = noSwipe))
     // 界面风格（Material 3 / 经典）：播放器恒暗色（ColorMode 的 forceDark 取上下文），故 light 固定
     // false，与「颜色模式」无关；覆盖层换的是播放器皮肤属性与卡片/按钮样式，见 UiStyle。
@@ -280,6 +282,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     // 而缓存此前只有清晰度设置页会刷新，大会员没进过那页就会被误锁 1080P60 / 4K。
     // 面板仍然读缓存、不等网络；这里只是让缓存有机会在用户点开面板前更新（整个生命周期只调一次）。
     CenterThreadPool.run { AccountStateStore.refresh() }
+    // DASH 云控：启动时没拉成（网络慢 / 失败）时，进播放页再给一次 30 分钟节流内的机会
+    CenterThreadPool.run { com.RobinNotBad.BiliClient.player.DashCloudConfig.refreshIfStale() }
 
     // 「播放默认值 → 屏幕方向」：横屏/竖屏立即生效；「按视频分辨率选择」要先拿到视频宽高
     // （见 changeVideoSize），所以这里先按竖屏进，等 prepare 后再切过去。
@@ -302,6 +306,7 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     }
 
     setContentView(R.layout.activity_player)
+    if (com.RobinNotBad.BiliClient.BuildConfig.DEBUG) installStats()
     // 沉浸式全屏（26.11.14）：播放页不是 BaseActivity，得在这一页单独接一次。
     // 只压掉状态栏是不够的——手表底部的三键导航栏原来单独占一条黑边，隐藏后画面才铺到屏幕底边。
     // 开关关着时内部会把系统栏放回来，与改造前一致；控制栏单点击唤出 / 长按倍速 / 拖动进度条

@@ -208,6 +208,9 @@
     <string name="player_package_aliang">com.aliangmaker.media</string>
     <string name="player_package_mtv">com.xinxiangshicheng.wearbiliplayer.cn</string>
 
+    <string name="setting_block_right_swipe_back">屏蔽右滑返回</string>
+    <string name="desc_block_right_swipe_legacy">关闭本应用的窗口右滑和短视频右滑退出，保留返回键。若 ROM 把右滑当作按键，应用无法区分，请在系统导航设置中调整。已打开的播放器需重新进入。</string>
+    <string name="desc_block_right_swipe_back">关闭本应用的右滑退出，并请求系统忽略从左边缘中段向右滑的返回，右边缘和返回键不变。部分 ROM 不支持；此时请调整系统导航设置。已打开的播放器需重新进入。</string>
     <string name="desc_back_disable">有一些手表（例如米兔等）是通过模拟按下返回键自行实现的右滑返回，若你在左右翻页时因触发滑动返回而退出页面，请开启此开关\n开启后，其他设备上则为按下返回键也不退出页面，并且右滑退出后会卡住。\n你可以使用菜单里的退出按钮结束本软件。\n正常用户无需打开。</string>
     <string name="desc_fav_single">打开此选项，添加收藏后即退出收藏页面，取消收藏不自动退出。</string>
     <string name="desc_fav_notice">打开此选项，退出收藏页面会提示收藏成功。\n但其实在你框选了收藏夹的时候就已经收藏了，这个选项只是为了看上去放心（</string>
@@ -416,6 +419,11 @@
     <string name="cache_quality_highest">最高画质</string>
     <string name="cache_quality_720p">720P</string>
     <string name="cache_quality_360p">360P</string>
+    <string name="text_cache_size_selection">%1$s · 已选 %2$d 项</string>
+    <string name="text_cache_size_loading">正在估算媒体大小，可直接开始缓存。</string>
+    <string name="text_cache_size_unknown">预计缓存大小：未知。仍可开始缓存。</string>
+    <string name="text_cache_size_value">预计缓存大小：约 %1$s\n仅媒体，不含附件和临时文件。</string>
+    <string name="btn_cache_size_start">开始缓存</string>
     <string name="cache_quality_audio_only">仅音频</string>
     <string name="cache_quality_dialog">弹出选择框</string>
     <string name="cache_quality_4k">4K</string>
@@ -2124,6 +2132,8 @@
     <string name="text_space_video_empty_failed">加载失败，请下拉重试</string>
     <!-- 用户主页「TA 的专栏」：空间内搜索 -->
     <string name="hint_search_space_article">搜索 TA 的专栏~</string>
+    <string name="text_space_article_sort_title">专栏排序</string>
+    <string name="text_space_article_sort_oldest">最早发布</string>
     <string name="text_space_article_empty">TA 还没有投稿过专栏~</string>
     <string name="text_space_article_empty_search">没有搜到相关专栏~</string>
     <string name="uitext_favoritefoldercreateactivity_001">创建成功</string>
@@ -3369,7 +3379,7 @@
     <string name="setting_player_swipe_seek_scale_desc">左右滑动时划过整个屏幕对应的进度倍率；手表 dpi 低、手指一动就跳很多时调小，默认 1.0x</string>
     <!-- 反馈 #449：进度条阻尼（默认开）。播放页只按这个开关决定装不装阻尼触摸，手感开关留给用户 -->
     <string name="setting_player_seek_damping">进度条阻尼微调</string>
-    <string name="desc_player_seek_damping">拖动进度条时起手响应快、越往后越慢；关掉恢复「点哪跳哪」</string>
+    <string name="desc_player_seek_damping">拖动进度条时慢速起步、越推越快，方便调准位置；关掉恢复「点哪跳哪」</string>
     <!-- 反馈 #449：横划调进度时底部中央的「取消」胶囊（滑上去前 / 滑上去后两种文案）与取消后的提示 -->
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
@@ -3528,6 +3538,10 @@
     <string name="setting_player_ui_battery_percent">电量显示百分比</string>
     <string name="desc_player_ui_battery_percent">把顶栏的电池图标换成百分比数字；充电时变绿并带闪电标记，低电量变红</string>
     <string name="setting_player_ui_show_clock">显示时钟</string>
+    <string name="setting_player_ui_status_when_hidden">收起控制栏后仍显示时间和电量</string>
+    <string name="desc_player_ui_status_when_hidden">仅保留已开启的时钟和电量，不显示标题或按钮。</string>
+    <string name="setting_player_ui_status_scale">时间和电量大小</string>
+    <string name="desc_player_ui_status_scale">只调整播放器里的时钟、电池图标和电量百分比。</string>
     <!-- 布局编辑 -->
     <string name="setting_player_ui_pick_button">选一个按钮</string>
     <string name="setting_player_ui_pick_button_replace">换成哪个按钮</string>
@@ -4485,6 +4499,22 @@
     <string name="audio_tool_eq">音效均衡器 EQ</string>
     <string name="audio_tool_eq_item">音效 EQ · %1$s</string>
     <string name="audio_eq_original">原声</string>
+    <string name="audio_eq_custom">自定义</string>
+    <string name="audio_eq_custom_edit">自定义频段</string>
+    <string name="audio_eq_band_value">%1$d Hz · %2$+.1f dB</string>
+    <string name="audio_eq_edit_help">调整后点「应用」才会改变声音。</string>
+    <string name="audio_eq_chart_help">频段增益（dB，非实时频谱）</string>
+    <string name="audio_eq_chart_description">增益曲线，%1$d 个频段，最低 %2$+.1f dB，最高 %3$+.1f dB</string>
+    <string name="audio_eq_axis_db">%1$+.1f</string>
+    <string name="audio_eq_axis_hz">%1$d Hz</string>
+    <string name="audio_eq_template">选择预设</string>
+    <string name="audio_eq_template_state">曲线：%1$s（可切换）</string>
+    <string name="audio_eq_bypass">原声（关闭音效）</string>
+    <string name="audio_eq_restore">上次保存的自定义</string>
+    <string name="audio_eq_flat">全部归零</string>
+    <string name="audio_eq_apply">应用</string>
+    <string name="audio_eq_unavailable">当前播放会话无法使用均衡器。请先播放歌曲，或检查设备是否支持此音效。</string>
+    <string name="audio_eq_apply_failed">未应用。播放会话或音效能力可能已改变，请重新打开均衡器。</string>
     <string name="audio_eq_bass">重低音</string>
     <string name="audio_eq_vocal">人声清澈</string>
     <string name="audio_eq_night">深夜助眠</string>
@@ -4554,4 +4584,26 @@
     <string name="short_video_play_portrait">竖屏播放</string>
     <string name="short_video_toggle_orientation">切换播放器横竖屏</string>
     <string name="short_video_gesture_help_toggle_orientation">更多 → 横屏/竖屏播放：连同控件切换整个播放器方向\n</string>
+    <!-- DASH 双流设置组（26.12.16） -->
+    <string name="setting_player_group_dash">DASH 双流</string>
+    <string name="setting_player_dash_enable">启用 DASH 双流</string>
+    <string name="desc_player_dash_enable">1080P 及以上用 DASH 音视频分轨播放（本地回环代理，支持多 CDN 竞速与中途切流）；关掉则一律走合流 MP4</string>
+    <string name="setting_player_dash_threshold">走 DASH 的最低清晰度</string>
+    <string name="desc_player_dash_threshold">不低于这一档时走 DASH，低于它走合流 MP4</string>
+    <string name="setting_player_dash_prefer_hevc">优先 HEVC 编码</string>
+    <string name="desc_player_dash_prefer_hevc">同一清晰度有 AVC 与 HEVC 两路时优先选 HEVC（更省流量，硬解依赖设备）</string>
+    <string name="setting_player_dash_cdn_race">起播 CDN 竞速</string>
+    <string name="desc_player_dash_cdn_race">起播时并发请求主/备 CDN，谁先回第一包字节就用谁</string>
+    <string name="setting_player_dash_switch_kbps">中途切流阈值（KB/s）</string>
+    <string name="desc_player_dash_switch_kbps">当前节点吞吐连续低于这个值就换下一个 CDN 续传；填 0 关闭中途切流</string>
+    <string name="setting_player_dash_blacklist_sec">慢节点拉黑时长（秒）</string>
+    <string name="desc_player_dash_blacklist_sec">失败或太慢的 CDN 节点在这段时间内排到最后；填 0 不拉黑</string>
+    <string name="setting_player_dash_preload">列表滚动预热</string>
+    <string name="desc_player_dash_preload">推荐流/短视频滚动停顿后，提前取好 DASH 轨道并缓存首片，点开秒出首帧</string>
+    <string name="setting_player_dash_preload_delay">预热触发停顿（毫秒）</string>
+    <string name="desc_player_dash_preload_delay">滚动停顿超过这么久才开始预热</string>
+    <string name="setting_player_dash_preload_chunk">预热首片大小（KB）</string>
+    <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
+    <string name="note_player_dash_cloud">默认值由云端下发：本机改过的项以本机为准，没改过的项跟随云端默认；云端开启紧急熔断时会临时禁用 DASH。</string>
+    <string name="note_player_dash_cloud_force">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机设置不会被改动，熔断结束后自动恢复。</string>
 </resources>

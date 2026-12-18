@@ -31,8 +31,11 @@ internal fun applyListChooseResult(
     val value = result.getStringExtra("value") ?: return
     if (position < 0 || position >= sections.size) return
     val section = sections[position]
-    val oldValue = SharedPreferencesUtil.getString(section.id, section.defaultValue)
-    SharedPreferencesUtil.putString(section.id, value)
+    val extra = section.extra as? SettingsAdapter.ListChooseHolder.ListChooseExtra
+    val oldValue = extra?.readValue?.invoke()
+        ?: SharedPreferencesUtil.getString(section.id, section.defaultValue)
+    val saveValue = extra?.saveValue
+    if (saveValue != null) saveValue(value) else SharedPreferencesUtil.putString(section.id, value)
     notifyItem(position)
-    (section.extra as? SettingsAdapter.ListChooseHolder.ListChooseExtra)?.onSelect?.invoke(oldValue, value)
+    extra?.onSelect?.invoke(oldValue, value)
 }

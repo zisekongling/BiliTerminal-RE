@@ -36,6 +36,8 @@ import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState
+import com.RobinNotBad.BiliClient.player.audio.AudioEqCurve
+import com.RobinNotBad.BiliClient.player.audio.AudioEqEditorState
 import com.RobinNotBad.BiliClient.player.audio.AudioEqController
 import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
 import com.RobinNotBad.BiliClient.player.audio.AudioGainController
@@ -136,6 +138,7 @@ class AudioPlayerService : Service() {
     private var sleepTimer: SleepTimerState = SleepTimerState()
     private var abLoop: AudioAbLoopState = AudioAbLoopPolicy.reset()
     private var eqPreset: AudioEqPreset = AudioEqPreset.ORIGINAL
+    private var customEq = AudioEqCurve.EMPTY
     private val eqController = AudioEqController()
     private val gainController = AudioGainController()
     private var currentQueueId: String = AudioMultiQueueStore.DEFAULT_QUEUE_ID
@@ -214,6 +217,7 @@ class AudioPlayerService : Service() {
         eqPreset = AudioEqPreset.fromStorage(
             SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_PRESET, AudioEqPreset.ORIGINAL.storageValue)
         )
+        customEq = AudioEqCurve.decode(SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_CUSTOM, ""))
         val activeSlot = AudioMultiQueueStore.getActiveQueue()
         currentQueueId = activeSlot.id
         currentQueueName = activeSlot.name
@@ -532,7 +536,7 @@ class AudioPlayerService : Service() {
                 bufferedPercent = 0,
                 track = track,
                 abLoop = abLoop,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 lyricOffsetMs = trackOffsetMs,
                 isLiked = trackLiked,
                 playingFromCache = track.isLocal || AudioPrefetchManager.isCached(this, track),
@@ -749,11 +753,6 @@ class AudioPlayerService : Service() {
                 } catch (_: Throwable) {
                 }
 
-                try {
-                    eqController.attach(player.audioSessionId, eqPreset)
-                } catch (_: Throwable) {
-                }
-
                 // 超过 100 的放大档要等音频会话就绪才套得上；设备不支持就按 100 处理并提示
                 if (volumePercent > AudioVolumeBoostPolicy.BASE_PERCENT && !applyVolumeBoost(volumePercent)) {
                     commitVolume(AudioVolumeBoostPolicy.BASE_PERCENT)
@@ -762,6 +761,8 @@ class AudioPlayerService : Service() {
 
                 requestAudioFocus()
                 player.start()
+                // 听歌页的 IJK 使用 AudioTrack，不绑定全局会话 0，也不更改媒体音量。
+                eqController.apply(eqSessionId(), eqPreset, customEq)
                 PlaybackWakeLock.acquire(this@AudioPlayerService)
 
                 updateSnapshot {
@@ -770,6 +771,7 @@ class AudioPlayerService : Service() {
                         isPreparing = false,
                         isBuffering = false,
                         durationMs = dur,
+                        eqPreset = eqController.applied,
                         statusText = "",
                         errorMessage = null
                     )
@@ -797,6 +799,12 @@ class AudioPlayerService : Service() {
             mainHandler.post {
                 if (playToken.get() != token || ijkPlayer !== player) return@post
                 when (what) {
+                    // 部分设备在第一帧音频输出后才能取得有效会话；不在定时器里反复请求硬件。
+                    IMediaPlayer.MEDIA_INFO_AUDIO_RENDERING_START -> if (eqPreset != AudioEqPreset.ORIGINAL &&
+                        eqController.applied == AudioEqPreset.ORIGINAL) {
+                        eqController.apply(eqSessionId(), eqPreset, customEq)
+                        updateSnapshot { it.copy(eqPreset = eqController.applied) }
+                    }
                     IMediaPlayer.MEDIA_INFO_BUFFERING_START ->
                         updateSnapshot { it.copy(isBuffering = true, statusText = getString(R.string.audio_status_buffering)) }
                     IMediaPlayer.MEDIA_INFO_BUFFERING_END ->
@@ -1101,17 +1109,28 @@ class AudioPlayerService : Service() {
         updateSnapshot { it.copy(abLoop = abLoop) }
     }
 
-    /** 切换音效 EQ 预设（立即生效并持久化）。 */
-    fun setEqPreset(preset: AudioEqPreset) {
-        eqPreset = preset
-        SharedPreferencesUtil.putString(SettingsKeys.AUDIO_EQ_PRESET, preset.storageValue)
-        val sid = try { ijkPlayer?.audioSessionId ?: 0 } catch (_: Throwable) { 0 }
-        if (sid > 0) {
-            eqController.attach(sid, preset)
-        } else {
-            eqController.applyPreset(preset)
+    /** 只取听歌播放器自己的音频会话。部分裁剪版固件在输出未就绪时会返回 0。 */
+    private fun eqSessionId(): Int = try { ijkPlayer?.audioSessionId ?: 0 }
+        catch (_: RuntimeException) { 0 } catch (_: LinkageError) { 0 }
+
+    private fun changeEq(preset: AudioEqPreset, editor: AudioEqEditorState?, levels: List<Int>?): Boolean {
+        val sid = eqSessionId()
+        if (editor != null && (editor.sessionId != sid || editor.playbackGeneration != playToken.get())) return false
+        val next = if (preset == AudioEqPreset.CUSTOM) {
+            if (editor == null || levels == null) return false
+            AudioEqCurve.from(editor.layout, levels) ?: return false
+        } else customEq
+        val ok = eqController.apply(sid, preset, next, editor?.layout)
+        if (ok) {
+            eqPreset = preset
+            if (preset == AudioEqPreset.CUSTOM) customEq = next
+            SharedPreferencesUtil.getSharedPreferences().edit().apply {
+                putString(SettingsKeys.AUDIO_EQ_PRESET, preset.storageValue)
+                if (preset == AudioEqPreset.CUSTOM) putString(SettingsKeys.AUDIO_EQ_CUSTOM, next.encode())
+            }.apply()
         }
-        updateSnapshot { it.copy(eqPreset = eqPreset) }
+        updateSnapshot { it.copy(eqPreset = eqController.applied) }
+        return ok
     }
 
     /** 微调当前曲目歌词延迟（毫秒），永久缓存到本地。 */
@@ -1649,7 +1668,7 @@ class AudioPlayerService : Service() {
                 queueId = currentQueueId,
                 queueName = currentQueueName,
                 queueCount = queueCount,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 abLoop = abLoop,
                 lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 queueRevision = cur.queueRevision + 1
@@ -1670,7 +1689,7 @@ class AudioPlayerService : Service() {
                 volumePercent = volumePercent,
                 sleepTimer = sleepTimer,
                 abLoop = abLoop,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 isLiked = curLiked,
                 statusText = statusText ?: cur.statusText,
@@ -1980,7 +1999,14 @@ class AudioPlayerService : Service() {
         fun dispatchCycleMode() { runningInstance?.mainHandler?.post { runningInstance?.cycleMode() } }
         fun dispatchCycleAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.cycleAbLoop() } }
         fun dispatchClearAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.clearAbLoop() } }
-        fun dispatchSetEqPreset(preset: AudioEqPreset) { runningInstance?.mainHandler?.post { runningInstance?.setEqPreset(preset) } }
+        @androidx.annotation.MainThread
+        fun eqEditorState(): AudioEqEditorState? = runningInstance?.run {
+            eqController.editor(eqSessionId(), customEq)?.copy(playbackGeneration = playToken.get())
+        }
+
+        @androidx.annotation.MainThread
+        fun applyEqualizer(preset: AudioEqPreset, editor: AudioEqEditorState? = null, levels: List<Int>? = null) =
+            runningInstance?.changeEq(preset, editor, levels) ?: false
         fun dispatchShiftLyricOffset(deltaMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.shiftLyricOffset(deltaMs) } }
         fun dispatchResetLyricOffset() { runningInstance?.mainHandler?.post { runningInstance?.resetLyricOffset() } }
         fun dispatchApplyManualLyric(result: AudioLyricResult) { runningInstance?.mainHandler?.post { runningInstance?.applyManualBoundLyric(result) } }

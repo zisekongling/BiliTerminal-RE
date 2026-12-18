@@ -58,6 +58,7 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -145,6 +146,8 @@ open class BaseActivity : AppCompatActivity() {
     // 记录本 Activity 创建时的「外观版本号」，用于返回前台时检测配色/圆角/字体任一项变更并即时重建。
     // 用单个 Int 而不是逐个比对各设置项：将来再加第 4 个外观模块时不需要改这里。
     private var appliedAppearanceVersion: Int = -1
+    private val rightSwipeBack = RightSwipeBack()
+    private var blockedRightSwipeOnCreate = false
 
     // 记录本页面尚未完成的异步 inflate，供 onDestroy 取消。
     // asyncInflate 的布局是在后台线程池里解析的，页面可能在此之前就被关掉；
@@ -168,10 +171,11 @@ open class BaseActivity : AppCompatActivity() {
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
         // 所以这里必须同时换到带 windowSwipeToDismiss=false 的 NoSwipe 主题。
         // 此前只改了 onBackPressed，右滑返回照旧生效——这就是 issue #1 里「全局屏蔽右滑返回失效」。
+        blockedRightSwipeOnCreate = RightSwipeBack.isBlocked()
         setTheme(
             ColorScheme.themeResId(
                 theme,
-                noSwipe = forceNoSwipeTheme ||
+                noSwipe = forceNoSwipeTheme || blockedRightSwipeOnCreate ||
                     SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)
             )
         )
@@ -946,6 +950,14 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val blocked = RightSwipeBack.isBlocked()
+        // 窗口主题只能在创建时切换。已强制 NoSwipe 的看图、短视频、音频页无需重建。
+        if (blocked != blockedRightSwipeOnCreate && !forceNoSwipeTheme &&
+            !SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)) {
+            recreate()
+            return
+        }
+        rightSwipeBack.update(window, blocked)
         // 转场动画开关：窗口属性在回前台时可能被系统重置，这里再按一次开关状态（默认关闭时零开销）。
         PageMotion.apply(this)
         // 沉浸式全屏：系统栏可能已经被系统重新显示出来（弹过系统对话框、从别的页面回来），
@@ -967,6 +979,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        rightSwipeBack.clear()
         super.onDestroy()
         // 释放转场动画记录（windowAnimations 是每个窗口各自的属性，记录随页面一起丢）
         PageMotion.forget(this)

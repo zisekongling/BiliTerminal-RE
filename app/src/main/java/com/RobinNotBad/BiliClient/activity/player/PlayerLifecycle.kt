@@ -126,6 +126,7 @@ internal fun PlayerActivity.onResumeImpl(callSuper: () -> Unit) {
     // 设置页里改完「电量显示百分比」返回播放页立即生效。排在按钮布局之后：
     // 新版 UI 的 render() 会重排顶栏（removeAllViews 后重新 addView），先刷新再排也不影响，
     // 但排在后面能保证百分比控件已经在树上、拿到的是最终状态。
+    statusStrip?.refresh(newPlayerUi != null)
     batteryUi.refreshDisplay()
     // 设置页里改完「快退/快进步长」返回播放页立即生效：按钮上的文字就是步长
     if (hasBound_seek_back_btn) refreshSeekButtons()
@@ -240,6 +241,11 @@ internal fun PlayerActivity.onStopImpl(callSuper: () -> Unit) {
 }
 
 internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
+    board = null
+    pairPlayer = null
+    debugPair = null
+    dashProxy?.close()
+    dashProxy = null
     dismissPrepareTimeout()
     // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
     // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，
@@ -342,7 +348,7 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
  * 播放器的 native 资源会迟迟不释放；这里要的是「立刻开始释放」。
  * 线程体内只捕获 `player` 本身，不捕获 `this`，跑完即退。
  */
-private fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
+internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
     if (player == null) return
     Thread({
         try {

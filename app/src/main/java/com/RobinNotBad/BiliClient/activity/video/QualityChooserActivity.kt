@@ -4,8 +4,6 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -17,6 +15,7 @@ import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VipApi
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -29,7 +28,6 @@ class QualityChooserActivity : BaseActivity() {
 
     private var qns: IntArray? = null
     private var isAudioOnlyOption = false
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     /** 与 [qns] 一一对应的显示文案，回调时用来回填「清晰度：XXX」。 */
     private var qualityLabels: ArrayList<String> = ArrayList()
@@ -166,8 +164,13 @@ class QualityChooserActivity : BaseActivity() {
                                     return@run
                                 }
 
-                                PlayerApi.startDownloadingAudioOnly(videoInfo, page, qns!![0], playerData.audioUrl!!)
-                                mainHandler.postDelayed({ finish() }, 200)
+                                val qn = playerData.qn
+                                runOnUiThread {
+                                    confirmCache(videoInfo, page, qn, getString(R.string.cache_quality_audio_only),
+                                        resolved = playerData, audioOnly = true) {
+                                        PlayerApi.startDownloadingAudioOnly(videoInfo, page, qn, playerData.audioUrl)
+                                    }
+                                }
                             } catch (e: Exception) {
                                 runOnUiThread {
                                     MsgUtil.showMsg(UiText.fmt("获取音频信息失败：%1\$s", e.message))
@@ -209,8 +212,11 @@ class QualityChooserActivity : BaseActivity() {
                                 val success = PlayerApi.tryGetVideoWithFnval(playerData, fnval)
                                 if (success) {
                                     // 获取成功，使用DASH格式下载
-                                    PlayerApi.startDownloading(videoInfo, page, targetQn)
-                                    mainHandler.postDelayed({ finish() }, 200)
+                                    runOnUiThread {
+                                        confirmCache(videoInfo, page, targetQn, qualityName, resolved = playerData) {
+                                            PlayerApi.startDownloading(videoInfo, page, targetQn)
+                                        }
+                                    }
                                 } else {
                                     runOnUiThread {
                                         MsgUtil.showMsg("该视频不支持${qualityName}分辨率，下载失败")
@@ -230,14 +236,36 @@ class QualityChooserActivity : BaseActivity() {
                             finishWithPick(qn, qualityLabels.getOrNull(position))
                             return@OnItemClickListener
                         }
-                        PlayerApi.startDownloading(videoInfo, page, qn)
-                        mainHandler.postDelayed({ finish() }, 200)
+                        val label = qualityLabels.getOrNull(position) ?: LocalVideo.getQualityLabel(qn)
+                        confirmCache(videoInfo, page, qn, label) {
+                            PlayerApi.startDownloading(videoInfo, page, qn)
+                        }
                     }
                 }
 
                 recyclerView.layoutManager = CustomLinearManager(this)
                 recyclerView.adapter = adapter
             }
+        }
+    }
+
+    private var previewOpen = false
+
+    private fun confirmCache(
+        info: VideoInfo, page: Int, qn: Int, label: String,
+        resolved: PlayerData? = null, audioOnly: Boolean = false, enqueue: () -> Unit
+    ) {
+        // 仅音频和强制档已经为校验拿过元数据，复用它；旧下载器只取首段，不能套用新版的估算。
+        val size = {
+            val legacy = !audioOnly && SharedPreferencesUtil.getBoolean("dev_download_old", false)
+            if (resolved != null && !legacy) CacheSizePreview.resolved(resolved, audioOnly)
+            else CacheSizePreview.read(info.toPlayerData(page).also { it.qn = qn }, audioOnly, legacy)
+        }
+        if (isFinishing || isDestroyed || previewOpen) return
+        previewOpen = true
+        CacheSizePreview.confirm(this, label, listOf(size), onClosed = { previewOpen = false }) {
+            enqueue()
+            finish()
         }
     }
 

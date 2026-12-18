@@ -6,6 +6,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.ViewTreeObserver
 import androidx.multidex.MultiDex
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
@@ -33,7 +35,9 @@ import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
 import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
+import com.RobinNotBad.BiliClient.util.FeedbackReplyPrompt
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
+import com.RobinNotBad.BiliClient.util.ResumedHost
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MessageUnreadRefresh
@@ -91,12 +95,12 @@ class BiliTerminal : Application() {
         @Volatile
         var AGENT_TEST_MODE = false
 
-        /** 当前处于 resumed 状态的 Activity（弱引用，不阻止回收）。给调试桥的 `top` 命令用。 */
-        private var currentActivityRef: WeakReference<Activity> = WeakReference(null)
+        /** 当前恢复的页面，供前台提示和调试桥使用；回后台后不再提供旧窗口。 */
+        private val resumedActivity = ResumedHost<Activity>()
 
         /** 取当前前台 Activity；应用不在前台时返回 null。 */
         @JvmStatic
-        fun getCurrentActivity(): Activity? = currentActivityRef.get()
+        fun getCurrentActivity(): Activity? = resumedActivity.current
 
         private var instance: WeakReference<InstanceActivity> = WeakReference(null)
 
@@ -156,10 +160,6 @@ class BiliTerminal : Application() {
          */
         @Volatile
         private var silentSavedPath: String? = null
-
-        /** 启动时查到的「我的反馈」新回复条数，等首屏就绪后提示一次（26.11.16）。 */
-        @Volatile
-        private var pendingFeedbackUnread: Int = 0
 
         /**
          * 上次检查「我的反馈」新回复的时间戳（26.11.27）。
@@ -493,6 +493,17 @@ class BiliTerminal : Application() {
         MultiDex.install(this)
     }
 
+    private val feedbackPrompt = FeedbackReplyPrompt(resumedActivity, ::showFeedbackPrompt)
+    private var lastFeedbackDialog = WeakReference<Dialog>(null)
+    private var lastFeedbackDialogCount = 0
+
+    // resume 不代表窗口已经获得焦点；在分发焦点事件之后再尝试，届时重新验证宿主。
+    private val feedbackWindowFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        if (focused && feedbackPrompt.hasPending) {
+            CenterThreadPool.runOnUiThread { feedbackPrompt.tryDeliver() }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
 
@@ -606,20 +617,36 @@ class BiliTerminal : Application() {
                     CrashTrail.record(activity.javaClass.simpleName)
                     // 26.10.14：同时留一个弱引用给调试桥——agent 靠它回答「现在停在哪个页面」，
                     // 这是纯 UI 自动化做不到的（手表上 uiautomator 又慢又常拿不到窗口）。
-                    currentActivityRef = WeakReference(activity)
+                    resumedActivity.onResumed(activity)
+                    activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(feedbackWindowFocus)
                     // 26.10.25：检查更新结果可能在启动页期间就返回，那时不能直接跳更新页
                     // （会被启动页随后的首屏盖住），挂起到这里——首屏 resumed 后再打开。
                     tryShowAutoOpenUpdatePage()
                     // 26.11.16：静默下载完成的提示、以及「我的反馈有新回复」的提示，
                     // 同样要等前台页就绪——启动页期间弹出来会被首屏盖掉。
                     tryPromptSilentInstall()
-                    tryPromptFeedbackUnread()
+                    feedbackPrompt.tryDeliver()
                     // 26.11.27：回到前台也顺手查一次新回复（30 分钟节流），否则常驻不重启的
                     // 手表要等到下次冷启动才知道开发者回复了
                     checkFeedbackRepliesIfDue(activity)
                 }
 
-                override fun onActivityPaused(activity: Activity) {}
+                override fun onActivityPaused(activity: Activity) {
+                    resumedActivity.onPaused(activity)
+                    activity.window.peekDecorView()?.viewTreeObserver?.takeIf { it.isAlive }
+                        ?.removeOnWindowFocusChangeListener(feedbackWindowFocus)
+                    val dialog = lastFeedbackDialog.get()
+                    if (dialog != null && dialog.ownerActivity === activity && dialog.isShowing) {
+                        // 先退后台再回包、先弹窗再退后台：两种顺序都不留下后台弹窗。
+                        lastFeedbackDialog.clear()
+                        try {
+                            dialog.dismiss()
+                        } catch (e: IllegalArgumentException) {
+                            Logu.w("反馈提醒", "宿主窗口已移除：" + e.message)
+                        }
+                        feedbackPrompt.onPresentationInterrupted()
+                    }
+                }
                 override fun onActivityStopped(activity: Activity) {}
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
                 override fun onActivityDestroyed(activity: Activity) {}
@@ -895,12 +922,8 @@ class BiliTerminal : Application() {
             try {
                 val list = TerminalApi.getMyFeedback()
                 val unread = FeedbackUnread.refreshCount(list)
-                if (unread > 0) {
-                    CenterThreadPool.runOnUiThread {
-                        pendingFeedbackUnread = unread
-                        tryPromptFeedbackUnread()
-                    }
-                }
+                // 零也是有效结果，可以撤掉已过期的待提醒条数。
+                CenterThreadPool.runOnUiThread { onFeedbackUnreadCount(unread) }
             } catch (e: Exception) {
                 Logu.w("反馈提醒", "启动检查反馈回复失败：" + e.message)
             }
@@ -922,16 +945,22 @@ class BiliTerminal : Application() {
         checkFeedbackReplies()
     }
 
-    /** 前台页就绪时弹一次「有 N 条新回复」；用户已在反馈页里就不打扰。 */
-    private fun tryPromptFeedbackUnread() {
-        val count = pendingFeedbackUnread
-        if (count <= 0) return
-        val activity = getCurrentActivity() ?: return
-        if (activity is SplashActivity) return
-        pendingFeedbackUnread = 0
-        if (activity is FeedbackListActivity || activity is FeedbackDetailActivity) return
-        try {
-            TerminalDialog.confirm(
+    /** 后台检查的结果在主线程交给窗口；设备回归可从同一入口送入确定的条数。 */
+    internal fun onFeedbackUnreadCount(count: Int) = feedbackPrompt.onUnreadCount(count)
+
+    /** 只在提醒已显示，或用户已在反馈页时消费；失去焦点 / token 则保留到下次。 */
+    private fun showFeedbackPrompt(activity: Activity, count: Int): Boolean {
+        if (activity.isFinishing || activity.isDestroyed || activity is SplashActivity) return false
+        if (activity is FeedbackListActivity || activity is FeedbackDetailActivity) return true
+        // 自己的弹窗会拿走焦点。同一条数已送达；不同条数保留到关窗，不叠第二层。
+        val previous = lastFeedbackDialog.get()
+        if (previous != null && previous.isShowing) {
+            return previous.ownerActivity === activity && lastFeedbackDialogCount == count
+        }
+        val decor = activity.window.peekDecorView() ?: return false
+        if (!decor.isAttachedToWindow || !decor.hasWindowFocus()) return false
+        return try {
+            val dialog = TerminalDialog.confirm(
                 context = activity,
                 title = activity.getString(R.string.msg_feedback_unread_title),
                 message = activity.getString(R.string.msg_feedback_unread_body, count),
@@ -945,9 +974,18 @@ class BiliTerminal : Application() {
                         Logu.w("反馈提醒", "打开我的反馈失败：" + e.message)
                     }
                 }
-            ).show()
+            )
+            dialog.setOwnerActivity(activity)
+            dialog.show()
+            // SafeAlertDialog 遇到失效 token 会静默返回，并不等于提醒已送达。
+            if (dialog.isShowing) {
+                lastFeedbackDialog = WeakReference(dialog)
+                lastFeedbackDialogCount = count
+                true
+            } else false
         } catch (e: Exception) {
             Logu.w("反馈提醒", "弹出反馈提醒失败：" + e.message)
+            false
         }
     }
 }

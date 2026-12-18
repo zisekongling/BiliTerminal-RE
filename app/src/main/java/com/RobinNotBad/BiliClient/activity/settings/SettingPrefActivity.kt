@@ -140,6 +140,10 @@ class SettingPrefActivity : RefreshListActivity() {
                 getString(R.string.text_update_background_check_desc), "true"))
 
             add(SettingSection("title", "交互优化", "", "", ""))
+            add(SettingSection("switch", getString(R.string.setting_block_right_swipe_back),
+                SettingsKeys.BLOCK_RIGHT_SWIPE_BACK, getString(if (android.os.Build.VERSION.SDK_INT >= 29)
+                    R.string.desc_block_right_swipe_back else R.string.desc_block_right_swipe_legacy),
+                "false", SettingsAdapter.SwitchExtra { recreate() }))
             add(SettingSection("switch", "禁用返回键", SettingsKeys.BACK_DISABLE, getString(R.string.desc_back_disable), "false"))
             add(SettingSection("switch", getString(R.string.setting_back_double_exit), SettingsKeys.BACK_DOUBLE_EXIT, getString(R.string.desc_back_double_exit), "false"))
             add(SettingSection("switch", getString(R.string.setting_exit_to_background), SettingsKeys.EXIT_TO_BACKGROUND, getString(R.string.desc_exit_to_background), "false"))

@@ -1,0 +1,92 @@
+package com.RobinNotBad.BiliClient.player
+
+import com.RobinNotBad.BiliClient.model.DashAudioStream
+import com.RobinNotBad.BiliClient.model.DashData
+import com.RobinNotBad.BiliClient.model.DashVideoStream
+
+/**
+ * DASH 选流规则（纯函数，便于单测）。
+ *
+ * 口径（用户 26.12.16 定的）：
+ * - 1080P（qn=80）及以上走 DASH 双流；
+ * - 720P（qn=64）及以下走合流 MP4。
+ *
+ * 另外这里收拢「用户选的清晰度这一条视频没有」时的就近回退：以前把不存在的 qn 原样丢给取流，
+ * 服务端返回空地址，播放器就报 -10000。
+ */
+object DashRoutingPolicy {
+
+    /** 走 DASH 的最低清晰度：80 = 1080P。 */
+    const val DASH_MIN_QN = 80
+
+    /** 合流 MP4 能稳定给的最高清晰度：64 = 720P。 */
+    const val MUXED_MAX_QN = 64
+
+    /** 某清晰度是否该走 DASH。 */
+    fun useDash(qn: Int, enabled: Boolean, thresholdQn: Int = DASH_MIN_QN): Boolean =
+        enabled && qn > 0 && qn >= thresholdQn
+
+    /**
+     * 在可用清晰度里挑离目标最近的一档。
+     *
+     * 差值小者优先；差值相同取较低的一档（省流量、兼容性也更好）。
+     * 列表为空返回 null（调用方自己决定怎么兜底）。
+     */
+    fun nearestQn(target: Int, available: List<Int>): Int? {
+        if (available.isEmpty()) return null
+        return available.minWithOrNull(compareBy<Int> { kotlin.math.abs(it - target) }.thenBy { it })
+    }
+
+    /**
+     * 解析用户要的清晰度：在可用列表里就原样用，不在就回退到最近的一档。
+     *
+     * 可用列表为空（还没取到）时原样返回 target，不做猜测。
+     */
+    fun resolveQn(target: Int, available: List<Int>): Int {
+        if (available.isEmpty()) return target
+        if (target > 0 && available.contains(target)) return target
+        return nearestQn(if (target > 0) target else available.maxOrNull()!!, available) ?: target
+    }
+
+    /** 视频流候选：只留 https 的 AVC(7)/HEVC(12)，同清晰度里按编码偏好再按码率挑。 */
+    fun pickVideo(dash: DashData, qn: Int, preferHevc: Boolean): DashVideoStream? {
+        val all = dash.videoStreams.orEmpty().filter {
+            it.baseUrl.orEmpty().startsWith("https://") && (it.codecid == 7 || it.codecid == 12)
+        }
+        if (all.isEmpty()) return null
+        val target = if (all.any { it.id == qn }) qn else nearestQn(qn, all.map { it.id }.distinct()) ?: return null
+        return all.filter { it.id == target }.sortedWith(
+            compareBy<DashVideoStream> { if (preferHevc) (if (it.codecid == 12) 0 else 1) else (if (it.codecid == 7) 0 else 1) }
+                .thenByDescending { it.bandwidth }
+        ).firstOrNull()
+    }
+
+    /** 音频流：优先最高码率的 mp4a（AAC）。 */
+    fun pickAudio(dash: DashData): DashAudioStream? =
+        dash.audioStreams.orEmpty()
+            .filter { it.baseUrl.orEmpty().startsWith("https://") && it.codecs.orEmpty().startsWith("mp4a") }
+            .maxByOrNull { it.bandwidth }
+
+    /** 主地址 + backupUrl 去重后的候选列表（保持顺序：主地址在前）。 */
+    fun candidates(primary: String?, backup: List<String>?): List<String> {
+        val out = LinkedHashSet<String>()
+        if (!primary.isNullOrBlank()) out.add(primary)
+        backup.orEmpty().forEach { if (it.isNotBlank()) out.add(it) }
+        return out.toList()
+    }
+
+    /** 清晰度显示名：B 站 qn 的口径。 */
+    fun qnName(qn: Int, height: Int = 0): String = when (qn) {
+        127 -> "8K"
+        126 -> "杜比视界"
+        125 -> "HDR"
+        120 -> "4K"
+        116 -> "1080P60"
+        112 -> "1080P+"
+        80 -> "1080P"
+        64 -> "720P"
+        32 -> "480P"
+        16 -> "360P"
+        else -> if (height > 0) "${height}P" else "Q$qn"
+    }
+}
