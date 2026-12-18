@@ -152,7 +152,9 @@ class PrivateChatFragment : Fragment() {
                         if (newState == RecyclerView.SCROLL_STATE_DRAGGING) composer?.onListGesture()
                     }
                 })
-                msgView.setOnGenericMotionListener { _, event ->
+                // 展开态焦点在输入框，表冠事件不会经过列表；挂在页面根视图上才能收到，
+                // 返回 false 让事件继续冒泡到宿主，由宿主完成兜底滚动。
+                view.setOnGenericMotionListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_SCROLL &&
                         event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER) &&
                         event.getAxisValue(MotionEvent.AXIS_SCROLL) != 0f) composer?.onListGesture()
