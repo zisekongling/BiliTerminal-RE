@@ -63,10 +63,13 @@ class ThemeLibraryPreviewActivity : BaseActivity() {
             setTextColor(snap.textPrimaryColor.value)
             textSize = snap.cardTitleSp.value
         }
-        findViewById<View>(R.id.btnTryTheme).setOnClickListener {
-            // The library starts the trial only after this page closes, not while previewing.
-            setResult(Activity.RESULT_OK, Intent().putExtra(THEME_ID, id))
-            finish()
+        findViewById<View>(R.id.btnTryTheme).apply {
+            // 与上方的兼容性提示一致；管理器在结果返回后仍会重新确认依赖。
+            isEnabled = store.registry.unavailableReason(id) == null
+            setOnClickListener {
+                setResult(Activity.RESULT_OK, Intent().putExtra(THEME_ID, id))
+                finish()
+            }
         }
         findViewById<View>(R.id.btnPreviewSettings).apply {
             visibility = if (def.settings.isEmpty()) View.GONE else View.VISIBLE

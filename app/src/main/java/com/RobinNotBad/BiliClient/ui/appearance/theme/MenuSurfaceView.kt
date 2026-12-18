@@ -68,12 +68,7 @@ internal class MenuSurfaceView private constructor(
             if (entries.isEmpty() || !PlayerHudContract.roundSupported(ScreenProfileFactory.fromContext(activity))) return null
             val path = appearance.layoutOverrides[MenuSurfaceContract.TARGET] ?: return null
             val store = AppThemeStore.get(activity.filesDir)
-            var owner = store.registry.get(appearance.themeId) ?: return null
-            val seen = HashSet<String>()
-            while (owner.layoutOverrides[MenuSurfaceContract.TARGET] != path) {
-                if (!seen.add(owner.manifest.id)) return null
-                owner = owner.manifest.extendsThemeId?.let(store.registry::get) ?: return null
-            }
+            val owner = store.registry.get(appearance.layoutOwner(MenuSurfaceContract.TARGET)) ?: return null
             val doc = ThemeAssetManager.loadLayout(activity.filesDir, owner.manifest.id, path) ?: return null
             if (MenuSurfaceContract.validate(doc, MenuSurfaceContract.TARGET, owner).isNotEmpty()) return null
             return try {

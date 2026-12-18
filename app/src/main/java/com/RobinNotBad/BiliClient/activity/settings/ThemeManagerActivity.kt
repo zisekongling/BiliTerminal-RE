@@ -47,11 +47,14 @@ class ThemeManagerActivity : BaseActivity() {
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val id = result.data?.getStringExtra(ThemeLibraryPreviewActivity.THEME_ID)
             ?: return@registerForActivityResult
-        val def = AppThemeStore.get(filesDir).registry.get(id) ?: return@registerForActivityResult
+        val registry = AppThemeStore.get(filesDir).registry
+        val def = registry.get(id) ?: return@registerForActivityResult
         if (themeTrials.start(filesDir, id)) {
             MsgUtil.showMsg(getString(R.string.msg_theme_trial_started, def.manifest.name))
             // The result can arrive before onResume registers the Activity's observer.
             renderAll()
+        } else {
+            registry.unavailableReason(id)?.let { MsgUtil.showMsg(it) }
         }
     }
 
@@ -256,9 +259,12 @@ class ThemeManagerActivity : BaseActivity() {
             TerminalDialog.singleChoice(this, title, names, checked) { sheet, chosen ->
                 sheet.dialog.dismiss()
                 val targetId = if (chosen == 0) null else allThemes[chosen - 1].manifest.id
-                store.setPageTheme(pageId, targetId)
-                AppThemeStore.persistCurrent(filesDir)
-                renderAll()
+                if (store.setPageTheme(pageId, targetId)) {
+                    AppThemeStore.persistCurrent(filesDir)
+                    renderAll()
+                } else {
+                    targetId?.let(store.registry::unavailableReason)?.let { MsgUtil.showMsg(it) }
+                }
             }.show()
         }.show()
     }
@@ -286,9 +292,12 @@ class ThemeManagerActivity : BaseActivity() {
             TerminalDialog.singleChoice(this, title, names, checked) { sheet, chosen ->
                 sheet.dialog.dismiss()
                 val targetId = if (chosen == 0) null else allThemes[chosen - 1].manifest.id
-                store.setComponentMixin(compId, targetId)
-                AppThemeStore.persistCurrent(filesDir)
-                renderAll()
+                if (store.setComponentMixin(compId, targetId)) {
+                    AppThemeStore.persistCurrent(filesDir)
+                    renderAll()
+                } else {
+                    targetId?.let(store.registry::unavailableReason)?.let { MsgUtil.showMsg(it) }
+                }
             }.show()
         }.show()
     }

@@ -53,6 +53,48 @@ object ThemePackageCodec {
             val definition = decodeJson(manifestJson, themeJson, source)
             val validation = ThemeValidator.validateDefinition(definition, lookupTheme)
             val allErrors = ArrayList(validation.errors)
+            if (ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires) {
+                // 覆盖包如显式声明文件，文件必须位于本包正确分类；要继承则省略该键。
+                fun asset(path: String, prefix: String) {
+                    if (!isSafeExtraEntryPath(path) || !path.startsWith(prefix) || path !in entries)
+                        allErrors.add("局部覆盖引用了不存在或越界的本包资源：$path（应位于 $prefix）")
+                }
+                fun tokens(t: DesignTokens) {
+                    (t.typography.fontAssetPath as? TokenValue.Explicit)?.let { asset(it.value, "assets/fonts/") }
+                    (t.effects.backgroundAssetPath as? TokenValue.Explicit)?.let { asset(it.value, "assets/backgrounds/") }
+                }
+                // 对输入原值做校验，不能先转为 Int 再把 30.6、字符串或无效对象静默截断。
+                fun block(raw: JSONObject?) {
+                    if (raw == null) return
+                    if (raw.has("spacing")) {
+                        val spacing = raw.optJSONObject("spacing")
+                        if (spacing == null) allErrors.add("spacing 必须是对象") else {
+                            for (key in listOf("paddingHPercent", "paddingTopPercent", "paddingBottomPercent")) {
+                                if (!spacing.has(key)) continue
+                                val v = spacing.opt(key)
+                                if (!(v is Int && v in 0..30) &&
+                                    !(v is String && v in setOf("@inherit", "@follow", "@reset", "@off")))
+                                    allErrors.add("spacing.$key：需要 0..30 的整数百分比")
+                            }
+                        }
+                    }
+                    if (raw.has("cardSvg")) asset(raw.optJSONObject("cardSvg")?.optString("asset") ?: "", "assets/icons/")
+                }
+                block(themeJson)
+                block(themeJson.optJSONObject("light"))
+                val pages = themeJson.optJSONObject("pages")
+                pages?.keys()?.forEach { block(pages.optJSONObject(it)) }
+                val rules = themeJson.optJSONArray("rules")
+                if (rules != null) for (i in 0 until rules.length()) block(rules.optJSONObject(i)?.optJSONObject("apply"))
+                tokens(definition.darkTokens)
+                tokens(definition.lightTokens)
+                definition.screenRules.forEach { tokens(it.applyTokens) }
+                definition.pageOverrides.forEach { ov ->
+                    tokens(ov.tokens); ov.cardSvg?.let { asset(it.assetPath, "assets/icons/") }
+                }
+                definition.cardSvg?.let { asset(it.assetPath, "assets/icons/") }
+                definition.iconOverrides.values.forEach { asset(it, "assets/icons/") }
+            }
             // 校验 ZIP 内所有声明与携带的 layouts/*.json 符合 Layout DSL v2 规范
             for ((targetKey, relPath) in definition.layoutOverrides) {
                 val layoutBytes = entries[relPath]
@@ -61,6 +103,14 @@ object ThemePackageCodec {
                 } else {
                     val parsed = ThemeLayoutParser.parse(layoutBytes.toString(Charsets.UTF_8))
                     if (parsed.document != null) {
+                        if (ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires) {
+                            fun checkLayoutAssets(node: LayoutNode) {
+                                node.svgAsset?.let { if (!isSafeExtraEntryPath(it) || it !in entries)
+                                    allErrors.add("布局 $targetKey 缺少本包资源：$it") }
+                                node.children.forEach(::checkLayoutAssets)
+                            }
+                            checkLayoutAssets(parsed.document.root)
+                        }
                         allErrors.addAll(PlayerHudContract.validate(parsed.document, targetKey, definition))
                         allErrors.addAll(MenuSurfaceContract.validate(parsed.document, targetKey, definition))
                     }

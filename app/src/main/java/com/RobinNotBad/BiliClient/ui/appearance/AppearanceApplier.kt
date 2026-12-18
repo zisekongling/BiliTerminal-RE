@@ -64,7 +64,7 @@ object AppearanceApplier {
         val typeface = userTypeface ?: if (themeFontPath.isNotEmpty() && resolvedOverride != null) {
             com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadFont(
                 activity.filesDir,
-                resolvedOverride.themeId,
+                resolvedOverride.fontOwner,
                 themeFontPath
             )
         } else {

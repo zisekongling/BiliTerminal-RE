@@ -73,20 +73,21 @@ object VideoCardLayouts {
         val layouts = appearance.layoutOverrides
         if (layouts.isEmpty()) return null
         val variantKey = if (variant == Variant.GRID) "item.video_card.grid" else "item.video_card.list"
-        val relPath = layouts[variantKey] ?: layouts["item.video_card"] ?: return null
+        val key = if (variantKey in layouts) variantKey else "item.video_card"
+        val relPath = layouts[key] ?: return null
         val filesDir = try {
             ctx.filesDir
         } catch (_: Throwable) {
             return null
         } ?: return null
-        val doc = ThemeAssetManager.loadLayout(filesDir, appearance.themeId, relPath) ?: return null
+        val doc = ThemeAssetManager.loadLayout(filesDir, appearance.layoutOwner(key), relPath) ?: return null
         return ThemeLayoutRenderer.inflateVideoCard(
             context = ctx,
             parent = parent,
             attachToRoot = attachToRoot,
             doc = doc,
             appearance = appearance,
-            filesDir = filesDir
+            filesDir = filesDir, layoutOwner = appearance.layoutOwner(key)
         )
     }
 }

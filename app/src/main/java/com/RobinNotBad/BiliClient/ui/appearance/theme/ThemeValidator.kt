@@ -18,6 +18,7 @@ data class ThemeValidationResult(
  */
 object ThemeValidator {
 
+    const val PARTIAL_CAPABILITY = "theme.partial_v1"
     const val SUPPORTED_SCHEMA_VERSION = 1
     const val MAX_INHERITANCE_DEPTH = 8
     const val MAX_ZIP_ENTRIES = 256
@@ -36,6 +37,7 @@ object ThemeValidator {
         "effects.glass",
         "effects.ambient_glow",
         "effects.background_scrim",
+        PARTIAL_CAPABILITY,
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
@@ -95,7 +97,10 @@ object ThemeValidator {
         }
 
         // 继承链循环与深度检测
-        checkInheritanceCycle(definition, lookupTheme, errors)
+        if (m.extendsThemeId != null && !ID_REGEX.matches(m.extendsThemeId)) errors.add("非法父主题 ID：${m.extendsThemeId}")
+        if (PARTIAL_CAPABILITY in m.requires && m.extendsThemeId == null) errors.add("局部覆盖包必须声明 manifest.extends")
+        if (PARTIAL_CAPABILITY in m.optional) errors.add("局部覆盖须声明为 requires，不能静默降级")
+        checkInheritanceCycle(definition, lookupTheme, errors, warnings)
 
         // 能力声明校验
         for (req in m.requires) {
@@ -186,7 +191,8 @@ object ThemeValidator {
     private fun checkInheritanceCycle(
         root: ThemeDefinition,
         lookup: (String) -> ThemeDefinition?,
-        errors: MutableList<String>
+        errors: MutableList<String>,
+        warnings: MutableList<String>
     ) {
         val visited = LinkedHashSet<String>()
         visited.add(root.manifest.id)
@@ -202,7 +208,11 @@ object ThemeValidator {
                 errors.add("检测到主题循环继承：${visited.joinToString(" -> ")} -> $parentId")
                 return
             }
-            val parent = lookup(parentId) ?: return
+            val parent = lookup(parentId)
+            if (parent == null) {
+                if (PARTIAL_CAPABILITY in root.manifest.requires) warnings.add("缺少依赖，暂不可启用：${visited.joinToString(" -> ")}")
+                return
+            }
             parentId = parent.manifest.extendsThemeId
         }
     }

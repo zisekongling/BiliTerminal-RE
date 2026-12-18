@@ -65,7 +65,9 @@ class ThemeResolver(
                 request.pageThemeOverrides.getValue(pageId)
             else -> request.activeThemeId
         }
-        val activeTheme = registry.get(resolvedThemeId)
+        val unavailable = registry.unavailableReason(resolvedThemeId)
+        if (unavailable != null) degradedReasons.add("$unavailable；已回退内置主题")
+        val activeTheme = resolvedThemeId.takeIf { unavailable == null }?.let(registry::get)
             ?: registry.get(BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_DEFAULT))!!
 
         // 收集候选层列表：(layer, scope, sourceId, tokens)
@@ -84,6 +86,9 @@ class ThemeResolver(
 
         // L2: PARENT_THEME（根 -> 直接父级）
         val chain = inheritanceChain(activeTheme)
+        val partial = ThemeValidator.PARTIAL_CAPABILITY in activeTheme.manifest.requires
+        fun pages(def: ThemeDefinition) = def.pageOverrides.filter { it.scope().matches(request.scope) }
+            .sortedBy { it.scope().specificity }
         for (i in 0 until chain.size - 1) {
             val ancestor = chain[i]
             layers.add(
@@ -91,22 +96,26 @@ class ThemeResolver(
                     layer = ResolutionLayer.PARENT_THEME,
                     scope = AppearanceScope.Global,
                     sourceId = ancestor.manifest.id,
-                    tokens = ancestor.tokensForMode(effectiveLight)
+                    ownerId = ancestor.manifest.id, tokens = ancestor.tokensForMode(effectiveLight)
                 )
             )
+            if (partial) for (ov in pages(ancestor)) {
+                layers.add(LayerCandidate(ResolutionLayer.PARENT_THEME, ov.scope(),
+                    "${ancestor.manifest.id}#${ov.scope().stableKey}", ov.tokens, ancestor.manifest.id))
+            }
         }
 
         // 若有独立风格叠加（如 M3/经典与配色正交组合），放入 CURRENT_THEME 下层
         val styleDef = if (pageDesc?.isolatedTheme == true) null else request.styleThemeId?.let { registry.get(it) }
-        if (styleDef != null && styleDef.manifest.id != activeTheme.manifest.id) {
-            layers.add(
-                LayerCandidate(
-                    layer = ResolutionLayer.CURRENT_THEME,
-                    scope = AppearanceScope.Global,
-                    sourceId = styleDef.manifest.id,
-                    tokens = styleDef.tokensForMode(effectiveLight)
-                )
+        if (styleDef != null && styleDef.manifest.id != activeTheme.manifest.id &&
+            (!partial || chain.none { it.manifest.id == styleDef.manifest.id })) {
+            val style = LayerCandidate(
+                layer = if (partial) ResolutionLayer.PARENT_THEME else ResolutionLayer.CURRENT_THEME,
+                scope = AppearanceScope.Global, sourceId = styleDef.manifest.id,
+                ownerId = styleDef.manifest.id, tokens = styleDef.tokensForMode(effectiveLight)
             )
+            // 局部覆盖选择了明确的父包，不能用隐式 M3 风格覆盖父包的字体等字段。
+            if (partial) layers.add(1, style) else layers.add(style)
         }
 
         // L3: CURRENT_THEME（全局 → 全局主题专属设置 → 更精确的局部页面/区域/组件覆盖）
@@ -119,29 +128,27 @@ class ThemeResolver(
                     AppearanceScope.Global
                 },
                 sourceId = activeTheme.manifest.id,
-                tokens = activeTheme.tokensForMode(effectiveLight)
+                ownerId = activeTheme.manifest.id, tokens = activeTheme.tokensForMode(effectiveLight)
             )
         )
-        if (request.themeSettingsOverrides != DesignTokens()) {
+        if (unavailable == null && pageDesc?.isolatedTheme != true && request.themeSettingsOverrides != DesignTokens()) {
             layers.add(
                 LayerCandidate(
                     layer = ResolutionLayer.CURRENT_THEME,
                     scope = AppearanceScope.Global,
                     sourceId = "theme_settings:${activeTheme.manifest.id}",
-                    tokens = request.themeSettingsOverrides
+                    ownerId = activeTheme.manifest.id, tokens = request.themeSettingsOverrides
                 )
             )
         }
-        val matchingPageOverrides = activeTheme.pageOverrides
-            .filter { it.scope().matches(request.scope) }
-            .sortedBy { it.scope().specificity }
+        val matchingPageOverrides = pages(activeTheme)
         for (ov in matchingPageOverrides) {
             layers.add(
                 LayerCandidate(
                     layer = ResolutionLayer.CURRENT_THEME,
                     scope = ov.scope(),
                     sourceId = "${activeTheme.manifest.id}#${ov.scope().stableKey}",
-                    tokens = ov.tokens
+                    ownerId = activeTheme.manifest.id, tokens = ov.tokens
                 )
             )
         }
@@ -156,7 +163,7 @@ class ThemeResolver(
                         layer = ResolutionLayer.COMPONENT_MIXIN,
                         scope = AppearanceScope.Global,
                         sourceId = "mixin:$compId@$mixinThemeId",
-                        tokens = scopedTokens
+                        ownerId = mixinThemeId, tokens = scopedTokens
                     )
                 )
             }
@@ -171,7 +178,7 @@ class ThemeResolver(
                             layer = ResolutionLayer.SCREEN_RULE,
                             scope = AppearanceScope.Global,
                             sourceId = "${themeInChain.manifest.id}#rule:${rule.id}",
-                            tokens = rule.applyTokens
+                            ownerId = themeInChain.manifest.id, tokens = rule.applyTokens
                         )
                     )
                 }
@@ -239,22 +246,28 @@ class ThemeResolver(
 
         val mergedIcons = LinkedHashMap<String, String>()
         val mergedLayouts = LinkedHashMap<String, String>()
+        val iconOwners = LinkedHashMap<String, String>()
+        val layoutOwners = LinkedHashMap<String, String>()
+        var cardSvgOwner = activeTheme.manifest.id
         var resolvedCardSvg: CardSvgDecoration? = null
         var resolvedLayout = ResolvedPageLayout()
         if (pageDesc?.isolatedTheme != true) {
-            for (ancestor in chain) {
-                mergedIcons.putAll(ancestor.iconOverrides)
-                mergedLayouts.putAll(ancestor.layoutOverrides)
-                if (ancestor.cardSvg != null) resolvedCardSvg = ancestor.cardSvg
-            }
             var tpl: String? = null
             val hidden = LinkedHashSet<String>()
             var order: List<String> = emptyList()
-            for (ov in matchingPageOverrides) {
-                if (!ov.layoutTemplate.isNullOrBlank()) tpl = ov.layoutTemplate
-                hidden.addAll(ov.hiddenComponents)
-                if (ov.reorderedComponents.isNotEmpty()) order = ov.reorderedComponents
-                if (ov.cardSvg != null) resolvedCardSvg = ov.cardSvg
+            for (ancestor in chain) {
+                val owner = ancestor.manifest.id
+                mergedIcons.putAll(ancestor.iconOverrides)
+                for (key in ancestor.iconOverrides.keys) iconOwners[key] = owner
+                mergedLayouts.putAll(ancestor.layoutOverrides)
+                for (key in ancestor.layoutOverrides.keys) layoutOwners[key] = owner
+                ancestor.cardSvg?.let { resolvedCardSvg = it; cardSvgOwner = owner }
+                if (partial || ancestor === activeTheme) for (ov in pages(ancestor)) {
+                    if (!ov.layoutTemplate.isNullOrBlank()) tpl = ov.layoutTemplate
+                    hidden.addAll(ov.hiddenComponents)
+                    if (ov.reorderedComponents.isNotEmpty()) order = ov.reorderedComponents
+                    ov.cardSvg?.let { resolvedCardSvg = it; cardSvgOwner = owner }
+                }
             }
             resolvedLayout = DeclarativeLayoutApplier.computeSafeLayoutPlan(
                 pageDesc = pageDesc,
@@ -264,6 +277,14 @@ class ThemeResolver(
             )
         }
 
+        fun assetOwner(value: TracedValue<String>): String = layers.lastOrNull {
+            it.layer == value.winner.layer && it.sourceId == value.winner.sourceId && it.scope == value.winner.scope
+        }?.ownerId ?: activeTheme.manifest.id
+        fun inset(pick: (DesignTokens) -> TokenValue<Int>): Int? {
+            if (!partial || pageDesc?.isolatedTheme == true) return null
+            val result = resolveInt(layers, 0, pick)
+            return result.value.takeIf { result.winner.layer != ResolutionLayer.HOST_DEFAULT }?.coerceIn(0, 30)
+        }
         return ResolvedAppearance(
             themeId = activeTheme.manifest.id,
             scope = request.scope,
@@ -297,7 +318,12 @@ class ThemeResolver(
             layoutOverrides = mergedLayouts,
             cardSvg = resolvedCardSvg,
             pageLayout = resolvedLayout,
-            degradedReasons = degradedReasons
+            degradedReasons = degradedReasons,
+            layoutOwners = layoutOwners, iconOwners = iconOwners, cardSvgOwner = cardSvgOwner,
+            fontOwner = assetOwner(fontAssetPath), backgroundOwner = assetOwner(backgroundAssetPath),
+            paddingHPercent = inset { it.spacing.paddingHPercent },
+            paddingTopPercent = inset { it.spacing.paddingTopPercent },
+            paddingBottomPercent = inset { it.spacing.paddingBottomPercent }
         )
     }
 
@@ -305,7 +331,8 @@ class ThemeResolver(
         val layer: ResolutionLayer,
         val scope: AppearanceScope,
         val sourceId: String,
-        val tokens: DesignTokens
+        val tokens: DesignTokens,
+        val ownerId: String? = null
     )
 
     private fun extractPageId(scope: AppearanceScope): String? = when (scope) {

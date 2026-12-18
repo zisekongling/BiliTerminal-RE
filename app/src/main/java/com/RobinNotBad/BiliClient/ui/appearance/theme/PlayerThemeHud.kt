@@ -72,14 +72,8 @@ internal class PlayerThemeHud private constructor(
             val path = look.layoutOverrides[PlayerHudContract.TARGET] ?: return null
             // The merged blueprint may belong to an ancestor. Resolve the owner, not an identically
             // named file in a child theme. Settings and referenced icons live in the owner's sandbox.
-            var def = store.registry.get(look.themeId) ?: return null
-            val seen = mutableSetOf<String>()
-            while (def.layoutOverrides[PlayerHudContract.TARGET] != path) {
-                if (!seen.add(def.manifest.id)) return null
-                val parent = def.manifest.extendsThemeId ?: return null
-                def = store.registry.get(parent) ?: return null
-            }
-            val ownerId = def.manifest.id
+            val ownerId = look.layoutOwner(PlayerHudContract.TARGET)
+            val def = store.registry.get(ownerId) ?: return null
             val doc = ThemeAssetManager.loadLayout(activity.filesDir, ownerId, path) ?: return null
             if (PlayerHudContract.validate(doc, PlayerHudContract.TARGET, def).isNotEmpty()) return null
             val values = def.settings.associate { it.id to store.settingsStore.readValidated(ownerId, it).first }
