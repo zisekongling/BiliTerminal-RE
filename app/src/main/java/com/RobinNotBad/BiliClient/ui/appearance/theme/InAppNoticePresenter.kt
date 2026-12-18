@@ -15,15 +15,26 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** 提示仅附着到当前 Activity 的内容树，不建新窗口、不申请悬浮窗权限、不回调插件。 */
-internal class InAppNoticePresenter(private val activity: Activity) {
+internal class InAppNoticePresenter(
+    private val activity: Activity,
+    private val listenForShake: (View, () -> Unit) -> (() -> Unit)? = { target, dismiss ->
+        ForegroundNoticeShake.start(target, dismiss)?.let { it::stop }
+    }
+) {
     private var shown: TextView? = null
     private var expiry: Runnable? = null
 
+    private var stopShake: (() -> Unit)? = null
+    private data class Options(val style: InAppNoticePresentation, val shake: Boolean)
+
     fun clear() {
+        stopShake?.invoke(); stopShake = null
         val v = shown ?: return
         expiry?.let(v::removeCallbacks)
         expiry = null
@@ -31,7 +42,7 @@ internal class InAppNoticePresenter(private val activity: Activity) {
         (v.parent as? FrameLayout)?.removeView(v)
     }
 
-    private fun spec(page: String?): InAppNoticePresentation? {
+    private fun spec(page: String?): Options? {
         if (!InAppNoticePresentation.supportsPage(page) || !activity.hasWindowFocus() ||
             activity.isFinishing || activity.isDestroyed || DisguiseSilencer.isActive()) return null
         val a11y = activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
@@ -41,30 +52,32 @@ internal class InAppNoticePresenter(private val activity: Activity) {
         val cfg = store.currentConfig()
         val id = cfg.pageThemeOverrides[page] ?: cfg.effectiveThemeId
         val def = store.registry.get(id) ?: return null
-        return def.noticePresentation?.takeIf { InAppNoticePresentation.CAPABILITY in def.manifest.requires && it.valid() }
+        val style = def.noticePresentation?.takeIf { InAppNoticePresentation.CAPABILITY in def.manifest.requires && it.valid() } ?: return null
+        val permitsShake = InAppNoticePresentation.SHAKE in def.manifest.optional || InAppNoticePresentation.SHAKE in def.manifest.requires
+        return Options(style, permitsShake && SharedPreferencesUtil.getBoolean(SettingsKeys.THEME_NOTICE_SHAKE_ENABLE, false))
     }
 
     /** 只接入宿主已标记的反馈，错误、警告或可操作提示不应调用此方法。 */
     fun passive(page: String?, text: CharSequence, ageMs: Long): Boolean {
-        val style = spec(page) ?: return false
-        val remaining = style.remainingMs(text.length, ageMs, 1950)
+        val options = spec(page) ?: return false
+        val remaining = options.style.remainingMs(text.length, ageMs, 1950)
         if (remaining == 0) return true // 不回放已过期的粘性事件
-        return display(style, text, remaining, null)
+        return display(options.style, text, remaining, options.shake, null)
     }
 
     /** 标签、跳转由宿主固定，主题不接触账号、发送者、未读数或消息内容。 */
     fun unread(page: String?, stillAllowed: () -> Boolean, openInbox: () -> Unit) {
         if (!stillAllowed()) return
-        val style = spec(page)?.takeIf { it.unreadHint } ?: return
+        val style = spec(page)?.style?.takeIf { it.unreadHint } ?: return
         val revision = AppThemeStore.storeRevision()
         val label = activity.getString(R.string.theme_notice_open_inbox)
         display(style, label, style.remainingMs(label.length, 0, 4500)) {
-            if (stillAllowed() && revision == AppThemeStore.storeRevision() && spec(page)?.unreadHint == true) openInbox()
+            if (stillAllowed() && revision == AppThemeStore.storeRevision() && spec(page)?.style?.unreadHint == true) openInbox()
         }
     }
 
     internal fun display(style: InAppNoticePresentation, text: CharSequence, durationMs: Int,
-                        onClick: (() -> Unit)?): Boolean {
+                        shakeEnabled: Boolean = false, onClick: (() -> Unit)?): Boolean {
         val root = activity.findViewById<View>(android.R.id.content) as? FrameLayout ?: return false
         if (!root.isShown || root.width <= 0 || root.height <= 0) return false
         // 不覆盖当前原生提示条上的警告、关闭或撤销操作。
@@ -122,6 +135,11 @@ internal class InAppNoticePresenter(private val activity: Activity) {
         clear()
         root.addView(chip, params)
         shown = chip
+        if (onClick == null && shakeEnabled) {
+            stopShake = listenForShake(chip) {
+                if (shown === chip && activity.hasWindowFocus()) clear()
+            }
+        }
         val timeout = Runnable { if (shown === chip) clear() }
         expiry = timeout
         chip.postDelayed(timeout, durationMs.toLong())
