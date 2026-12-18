@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -60,6 +61,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.ui.appearance.theme.CornerShortcutInput
 import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -95,6 +97,18 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
+    private var cornerInput: CornerShortcutInput? = null
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (cornerInput?.intercept(ev) { cancel -> super.dispatchTouchEvent(cancel) } == true) return true
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) cornerInput?.abort()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         return super.dispatchGenericMotionEvent(event)
@@ -1013,6 +1027,7 @@ open class BaseActivity : AppCompatActivity() {
             recreate()
             return
         }
+        cornerInput = if (allowDslPageRewrite && !forceNoSwipeTheme) CornerShortcutInput.create(this, appearancePageId) else null
         themeTrials.observe(onTrialChanged)
         if (eventBusEnabled() && !isFinishing && !isDestroyed) {
             try {
@@ -1024,6 +1039,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        cornerInput?.abort()
         noticePresenter?.clear()
         themeTrials.stopObserving(onTrialChanged)
         super.onPause()

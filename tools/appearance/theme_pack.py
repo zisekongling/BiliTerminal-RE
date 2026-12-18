@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate_corner_shortcuts
 from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, SHAKE as NOTICE_SHAKE_CAPABILITY, validate_notice
 from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
 from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
@@ -50,6 +51,7 @@ KNOWN_HOST_CAPABILITIES = {
     MENU_SURFACE_CAPABILITY,
     FAN_CAPABILITY,
     DIALOG_CAPABILITY,
+    CORNER_SHORTCUTS_CAPABILITY,
     MESSAGE_COMPOSER_CAPABILITY,
     "motion.transition",
     "settings.declarative",
@@ -291,6 +293,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if "light" in theme and theme["light"] is not None:
         _validate_design_tokens(theme["light"], "light", errors)
 
+    errors.extend(validate_corner_shortcuts(theme, manifest))
     errors.extend(validate_notice(manifest, theme))
 
     # 主题专属设置校验

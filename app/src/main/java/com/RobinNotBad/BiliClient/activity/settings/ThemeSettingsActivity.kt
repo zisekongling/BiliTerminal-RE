@@ -235,7 +235,13 @@ class ThemeSettingsActivity : BaseActivity() {
         val cur = store.settingsStore.readValidated(def.manifest.id, setting).first
         card.findViewById<TextView>(R.id.setting_list_choose_name).text = setting.title
         val valTv = card.findViewById<TextView>(R.id.setting_list_choose_value)
-        fun display(value: String) = com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerHudLabels.name(this, value)
+        fun display(value: String): String {
+            val corners = def.cornerShortcuts
+            if (corners != null && (setting.id == corners.upperRight || setting.id == corners.lowerRight)) {
+                com.RobinNotBad.BiliClient.ui.appearance.theme.CornerShortcutInput.label(this, value)?.let { return it }
+            }
+            return com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerHudLabels.name(this, value)
+        }
         valTv.text = "${display(cur)}${setting.unit.orEmpty()}"
         card.findViewById<TextView>(R.id.setting_list_choose_desc).text =
             setting.bindTarget ?: getString(R.string.text_theme_setting_type_choice)
