@@ -22,3 +22,24 @@
 - `activation` 为 `tap` 或 `doubleTap`。双击仅确认同一页的同一入口；翻页立即响应，读屏/键盘保留原生激活语义。长按不等于普通跳转；宿主原有的长按继续播放详情仍生效。
 - 不覆盖系统导航或重写账号策略。本页顶栏、返回与中心「原生菜单」由宿主控制；退出插件显示只对本次菜单有效。非圆、无有效项、渲染失败、空间小到按钮遮挡退路时使用已构建的原生菜单。与 `menu.main` 页面骨架组合时，请给 `menu_items` 槽保留足够空间。
 - 独立 SDK 的可打包例子位于 `examples/11-dynamic-menu/`；本协议不等于全局边缘快捷手势、私信输入器或通用弹窗改造。
+
+## 圆表验收
+
+用专用测试手表或圆屏模拟器，不用日常账号。先构建并安装标准版调试包及测试包：
+
+```bash
+bash gradlew :app:assembleStandardDebug :app:assembleStandardDebugAndroidTest
+adb install -r app/build/outputs/apk/standard/debug/app-standard-universal-debug.apk
+adb install -r app/build/outputs/apk/androidTest/standard/debug/app-standard-debug-androidTest.apk
+adb shell am instrument -w -e cleanTestDevice yes \
+  -e class com.RobinNotBad.BiliClient.uitest.MenuSurfacePointerTest \
+  com.RobinNotBad.BiliClient.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+该用例导入临时菜单包，用真实 Android View 分发两根手指（分别按住业务项、下一页），断言不会跳转或翻页，再验证松开全部手指后单击仍能翻页、进入新页的正确项。方屏会跳过此用例，不算圆屏通过。
+
+还需实测以下操作；JVM 单测不能替代触控或媒体播放：
+
+1. 从独立 SDK 的 `examples/11-dynamic-menu` 打包、导入并应用示例。启用至少 9 个可见入口，进菜单检查上下翻页、双击同一项进入、滑出再滑回松手不进入，以及中心「原生菜单」可退出。
+2. 确认一个不带自定义播放器的主题作为基准，另外导入 `examples/09-orbit-controls`，只选「试用」而不确认。在 15 秒试用结束前，打开准备好的本地视频。
+3. 保持播放并显示控制层，跨过试用截止时刻后再次轻触显示控制层。应恢复原生控件，视频画面、声音、时间线保持连续，不重新打开播放器。再测一次：到期时若已锁定，解锁后才更新控件。
