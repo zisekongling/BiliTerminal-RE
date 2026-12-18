@@ -40,6 +40,7 @@ object ThemeValidator {
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
+        MenuSurfaceContract.FAN_CAPABILITY,
         CornerShortcuts.CAPABILITY,
         InAppNoticePresentation.CAPABILITY,
         InAppNoticePresentation.SHAKE,

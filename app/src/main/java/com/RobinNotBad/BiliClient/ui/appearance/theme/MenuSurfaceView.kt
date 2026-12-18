@@ -25,6 +25,13 @@ internal class MenuSurfaceView private constructor(
 ) : FrameLayout(activity) {
     private val template = node.children.single()
     private val ring = ThemeRadialLayout(activity, node)
+    private val blades = if (node.menuGeometry == "fan") MenuFanBlades(activity,
+        ThemeLayoutParser.resolveColorSpec(template.bg, look) ?: look.cardColor.value,
+        look.primaryColor.value) else null
+    private val accessibility = activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    private val press = MenuFanPress()
+    private var fanOwned = false
+    private var fromFanTouch = false
     private val center = LinearLayout(activity)
     private val label = TextView(activity)
     private var entries = emptyList<SurfaceMenuEntry>()
@@ -32,6 +39,7 @@ internal class MenuSurfaceView private constructor(
     private val activation = MenuActivation()
     private val touchSequence = MenuTouchSequence()
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
+    private var pageLabel: String = ""
     private var page = 0
     private var generation = 0
     private val labels = mutableMapOf<View,String>()
@@ -40,6 +48,7 @@ internal class MenuSurfaceView private constructor(
     init {
         isFocusable = false
         setBackgroundColor(ThemeLayoutParser.resolveColorSpec(node.bg, look) ?: look.backgroundColor.value)
+        blades?.let { addView(it, LayoutParams(-1, -1)) }
         addView(ring, LayoutParams(-1, -1))
         center.orientation = LinearLayout.VERTICAL
         center.gravity = Gravity.CENTER
@@ -102,7 +111,7 @@ internal class MenuSurfaceView private constructor(
     }
 
     private val recoverIfCramped = Runnable {
-        if (parent != null && !activity.isFinishing && !ringsFit()) restore()
+        if (parent != null && !activity.isFinishing && (!ringsFit() || !bladesFit())) restore()
     }
 
     /** A tiny slot or very large font must not let the center cover destinations or the escape. */
@@ -115,15 +124,88 @@ internal class MenuSurfaceView private constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
+        // 中心原生退路必须完全留白；边缘不足以容纳扇叶标签时恢复原生菜单。
+        val fan = blades
+        if (fan != null) {
+            val inner = hypot(center.width / 2.0, center.height / 2.0).toFloat() + dp(2f)
+            fan.band = MenuFanBand(width / 2f, height / 2f, inner, minOf(width, height) / 2f, ring.childCount)
+        }
         removeCallbacks(recoverIfCramped)
-        if (!ringsFit()) post(recoverIfCramped)
+        if (!ringsFit() || !bladesFit()) post(recoverIfCramped)
+    }
+
+    private fun bladesFit(): Boolean {
+        val fan = blades ?: return true
+        val band = fan.band ?: return false
+        return band.valid && (0 until ring.childCount).all { i ->
+            val v = ring.getChildAt(i)
+            band.hit((v.left + v.right) / 2f, (v.top + v.bottom) / 2f) == i
+        }
+    }
+
+    private fun cancelFan() {
+        press.cancel()
+        blades?.highlight = null
+        fanOwned = false
+    }
+
+    private fun previewFan(cell: Int?) {
+        blades?.highlight = cell
+        val v = cell?.let(ring::getChildAt)
+        val text = labels[v] ?: pageLabel
+        if (label.text != text) label.text = text
+    }
+
+    /** 扇区和标签用同一个安全目的地；只在触控模式接管，读屏探索、键盘、中心退路仍走原生 View。 */
+    private fun fanTouch(event: MotionEvent): Boolean {
+        val fan = blades ?: return false
+        val exploring = accessibility?.isTouchExplorationEnabled == true
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            cancelFan()
+            if (exploring || (event.x >= center.left && event.x < center.right &&
+                    event.y >= center.top && event.y < center.bottom)) return false
+            fanOwned = true
+            val cell = fan.band?.hit(event.x, event.y)
+            if (cell != null) press.down(cell, event.x, event.y, event.eventTime) else activation.reset()
+            previewFan(cell)
+            return true
+        }
+        if (!fanOwned) return false
+        if (exploring || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            activation.reset(); cancelFan(); previewFan(null); return true
+        }
+        val band = fan.band
+        for (h in 0 until event.historySize) {
+            val x = event.getHistoricalX(h)
+            val y = event.getHistoricalY(h)
+            press.move(band?.hit(x, y), x, y, slop)
+        }
+        val cell = band?.hit(event.x, event.y)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                press.move(cell, event.x, event.y, slop)
+                if (press.previewOnly) activation.reset()
+                previewFan(press.preview)
+            }
+            MotionEvent.ACTION_UP -> {
+                val hit = press.up(cell, event.x, event.y, slop, event.eventTime,
+                    ViewConfiguration.getLongPressTimeout())
+                cancelFan()
+                if (hit == null) { activation.reset(); previewFan(null) }
+                else {
+                    fromFanTouch = true
+                    try { ring.getChildAt(hit)?.performClick() } finally { fromFanTouch = false }
+                }
+            }
+        }
+        return true
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         return when (touchSequence.route(event.actionMasked, event.pointerCount)) {
             MenuTouchSequence.Dispatch.FORWARD -> {
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) activation.reset()
-                super.dispatchTouchEvent(event)
+                fanTouch(event) || super.dispatchTouchEvent(event)
                 // 首指落在环形空白或中心页码上时子控件不会认领 DOWN；本视图必须始终认领单指序列，
                 // 否则父级不记录触摸目标，第二根手指会被拆成独立的单指点击而误翻页/进入。
                 true
@@ -131,6 +213,8 @@ internal class MenuSurfaceView private constructor(
             MenuTouchSequence.Dispatch.CANCEL_CHILDREN -> {
                 // Two fingertips on separate cells can otherwise become independent taps (or a page turn).
                 activation.reset()
+                cancelFan()
+                if (blades != null) previewFan(null)
                 val cancel = MotionEvent.obtain(event)
                 try {
                     cancel.action = MotionEvent.ACTION_CANCEL
@@ -142,9 +226,15 @@ internal class MenuSurfaceView private constructor(
         }
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) { activation.reset(); cancelFan() }
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(recoverIfCramped)
         activation.reset()
+        cancelFan()
         super.onDetachedFromWindow()
     }
 
@@ -152,6 +242,7 @@ internal class MenuSurfaceView private constructor(
         dp(spec.removeSuffix("dp").toFloatOrNull()?.coerceIn(24f, 72f) ?: default.toFloat())
 
     private fun drawPage() {
+        cancelFan()
         val gen = ++generation
         activation.reset()
         labels.clear()
@@ -165,11 +256,13 @@ internal class MenuSurfaceView private constructor(
     }
 
     private fun buildCells(gen: Int, cells: List<MenuCell>) {
-        label.text = activity.getString(R.string.theme_menu_page, page+1, pages.size)
+        pageLabel = activity.getString(R.string.theme_menu_page, page + 1, pages.size)
+        label.text = pageLabel
         for ((index, cell) in cells.withIndex()) {
             val item = (cell as? MenuCell.Entry)?.let { entries[it.index] }
             val name = item?.label ?: activity.getString(if (cell == MenuCell.Previous) R.string.theme_menu_prev else R.string.theme_menu_next)
             val v = ThemeLayoutRenderer.menuEntry(activity, template, look, name)
+            if (blades != null) v.background = null // 扇区而非矩形作为可见底板；原生节点保留
             v.contentDescription = name
             v.isFocusable = true
             v.maxLines = 1
@@ -189,9 +282,10 @@ internal class MenuSurfaceView private constructor(
             v.setOnClickListener { view ->
                 if (gen != generation || activity.isFinishing) return@setOnClickListener
                 label.text = labels[view]
-                val am = activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+                val semanticClick = (blades != null && !fromFanTouch) ||
+                    accessibility?.isTouchExplorationEnabled == true || (!fromFanTouch && !view.isInTouchMode)
                 if (!activation.click(index, SystemClock.uptimeMillis(), ViewConfiguration.getDoubleTapTimeout().toLong(),
-                        node.activation == "doubleTap" && item != null, am?.isTouchExplorationEnabled == true || !view.isInTouchMode)) return@setOnClickListener
+                        node.activation == "doubleTap" && item != null, semanticClick)) return@setOnClickListener
                 when (cell) {
                     MenuCell.Previous -> { page--; drawPage() }
                     MenuCell.Next -> { page++; drawPage() }

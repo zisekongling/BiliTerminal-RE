@@ -7,7 +7,7 @@ from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate
 from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, SHAKE as NOTICE_SHAKE_CAPABILITY, validate_notice
 from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
 from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
-from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
+from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
 import argparse
@@ -48,8 +48,9 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.template",
     "layout.dsl_v2",
     HUD_CAPABILITY,
-    DIALOG_CAPABILITY,
     MENU_SURFACE_CAPABILITY,
+    FAN_CAPABILITY,
+    DIALOG_CAPABILITY,
     CORNER_SHORTCUTS_CAPABILITY,
     MESSAGE_COMPOSER_CAPABILITY,
     "motion.transition",

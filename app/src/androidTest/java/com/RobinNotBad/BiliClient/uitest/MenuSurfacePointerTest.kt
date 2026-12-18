@@ -103,14 +103,93 @@ class MenuSurfacePointerTest {
         } finally { AppThemeStore.uninstallAndPersist(file, id) }
     }
 
-    private fun dispatch(view: View, down: Long, action: Int, vararg points: Pair<Float, Float>) {
+    @Test fun fanDragHoldCancelAndSecondFingerNeverActivateAnEntry() {
+        assertEquals("仅限专用测试设备", "yes", InstrumentationRegistry.getArguments().getString("cleanTestDevice"))
+        val ctx = inst.targetContext
+        assumeTrue("需圆屏", PlayerHudContract.roundSupported(ScreenProfileFactory.fromContext(ctx)))
+        val id = "org.example.fan_" + UUID.randomUUID().toString().replace("-", "")
+        val path = "layouts/fan.json"
+        val def = ThemeDefinition(
+            manifest = ThemeManifest(id = id, name = "扇叶回归", author = "Test", version = "1.0",
+                requires = listOf("layout.dsl_v2", MenuSurfaceContract.CAPABILITY, MenuSurfaceContract.FAN_CAPABILITY),
+                supportedScopes = setOf("page"), source = ThemeSource.IMPORTED),
+            layoutOverrides = mapOf(MenuSurfaceContract.TARGET to path)
+        )
+        val doc = """{"dslVersion":2,"target":"menu.surface","root":{"type":"radial","items":"menu.enabled",
+            "menuGeometry":"fan","pageSize":4,"activation":"doubleTap",
+            "children":[{"type":"button","bind":"menu.label","width":"28dp","height":"26dp"}]}}"""
+        val file = ctx.filesDir
+        val bytes = ThemePackageCodec.encodeZip(def, mapOf(path to doc.toByteArray()))
+        val imported = AppThemeStore.importAndPersist(file, bytes)
+        assertTrue(imported.validation.errors.joinToString(), imported.isSuccess)
+        try {
+            val clicks = mutableListOf<Int>()
+            var stock = false
+            lateinit var surface: MenuSurfaceView
+            ActivityScenario.launch(AppearanceShowcaseActivity::class.java).use { scenario ->
+                scenario.onActivity { a ->
+                    val look = AppThemeStore.get(file).preview(id, AppearanceScope.Page("menu.main"))
+                    surface = checkNotNull(MenuSurfaceView.create(a, look, (1..7).map { n ->
+                        SurfaceMenuEntry("item$n", "item$n", 0, { clicks.add(n) })
+                    }) { stock = true })
+                    a.setContentView(surface)
+                }
+                inst.waitForIdleSync()
+                scenario.onActivity {
+                    assertFalse(stock)
+                    fun point(label: String): Pair<Float, Float> {
+                        val views = arrayListOf<View>()
+                        surface.findViewsWithText(views, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                        val v = views.single { it.contentDescription == label }
+                        val r = Rect(0,0,v.width,v.height)
+                        surface.offsetDescendantRectToMyCoords(v,r)
+                        return r.exactCenterX() to r.exactCenterY()
+                    }
+                    val a = point("item1")
+                    val b = point("item2")
+                    val next = point(ctx.getString(R.string.theme_menu_next))
+                    var time = SystemClock.uptimeMillis()
+                    dispatch(surface,time,MotionEvent.ACTION_DOWN,a)
+                    dispatch(surface,time,MotionEvent.ACTION_MOVE,b)
+                    val reading = arrayListOf<View>()
+                    surface.findViewsWithText(reading,"item2",View.FIND_VIEWS_WITH_TEXT)
+                    assertTrue("中心显示划过项", reading.any { it.contentDescription == null })
+                    dispatch(surface,time,MotionEvent.ACTION_MOVE,a)
+                    dispatch(surface,time,MotionEvent.ACTION_UP,a)
+                    time = SystemClock.uptimeMillis()
+                    dispatch(surface,time,MotionEvent.ACTION_DOWN,a)
+                    dispatch(surface,time,MotionEvent.ACTION_CANCEL,a)
+                    time = SystemClock.uptimeMillis()
+                    dispatch(surface,time,MotionEvent.ACTION_DOWN,a)
+                    dispatch(surface,time,MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),a,next)
+                    dispatch(surface,time,MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),a,next)
+                    dispatch(surface,time,MotionEvent.ACTION_UP,a)
+                    assertTrue(clicks.isEmpty())
+                    point("item1") // 第二指未触发翻页。
+                    // 真按住的定时边界另有 JVM 用例；模拟此 DOWN/UP 间隔，不阻塞 UI 线程。
+                    time = SystemClock.uptimeMillis() - android.view.ViewConfiguration.getLongPressTimeout() - 10
+                    dispatch(surface,time,MotionEvent.ACTION_DOWN,a,eventTime=time)
+                    dispatch(surface,time,MotionEvent.ACTION_UP,a)
+                    repeat(2) { index ->
+                        time = SystemClock.uptimeMillis()
+                        dispatch(surface,time,MotionEvent.ACTION_DOWN,a)
+                        dispatch(surface,time,MotionEvent.ACTION_UP,a)
+                        assertEquals(if (index == 0) emptyList<Int>() else listOf(1), clicks)
+                    }
+                }
+            }
+        } finally { AppThemeStore.uninstallAndPersist(file, id) }
+    }
+
+    private fun dispatch(view: View, down: Long, action: Int, vararg points: Pair<Float, Float>,
+                         eventTime: Long = SystemClock.uptimeMillis()) {
         val props = Array(points.size) { i -> MotionEvent.PointerProperties().apply {
             id = i; toolType = MotionEvent.TOOL_TYPE_FINGER
         } }
         val coords = Array(points.size) { i -> MotionEvent.PointerCoords().apply {
             x = points[i].first; y = points[i].second; pressure = 1f; size = 1f
         } }
-        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, points.size, props, coords,
+        val e = MotionEvent.obtain(down, eventTime, action, points.size, props, coords,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         try { assertTrue("surface did not consume action=$action", view.dispatchTouchEvent(e)) } finally { e.recycle() }
     }
