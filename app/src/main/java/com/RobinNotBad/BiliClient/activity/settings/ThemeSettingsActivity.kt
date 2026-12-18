@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingsForm
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingDef
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSettingType
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 import kotlin.math.roundToInt
@@ -132,7 +133,7 @@ class ThemeSettingsActivity : BaseActivity() {
     }
 
     private fun scopeName(scope: String) = getString(when (scope) {
-        "player" -> R.string.theme_form_player
+        SettingsKeys.PLAYER -> R.string.theme_form_player
         "list" -> R.string.theme_form_list
         else -> R.string.theme_form_global
     })
@@ -218,7 +219,7 @@ class ThemeSettingsActivity : BaseActivity() {
             candidateThemeId = def.manifest.id,
             scope = when (previewScope) {
                 "list" -> AppearanceScope.Page("home.recommend")
-                "player" -> AppearanceScope.Page("player.main")
+                SettingsKeys.PLAYER -> AppearanceScope.Page("player.main")
                 else -> AppearanceScope.Global
             },
             isLightMode = ColorMode.isLight(),

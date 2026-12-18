@@ -1,9 +1,11 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+
 /** 设置元数据只描述原生表单。排序组复用 number 的值，播放器等消费者无需读取新协议。 */
 object ThemeSettingsForm {
     const val CAPABILITY = "settings.form_v1"
-    val scopes = listOf("global", "list", "player")
+    val scopes = listOf("global", "list", SettingsKeys.PLAYER)
     private val groupId = Regex("[a-zA-Z0-9_-]{1,32}")
     fun validate(defs: List<ThemeSettingDef>, requires: List<String>): List<String> {
         if (CAPABILITY !in requires) return if (defs.any { it.scope != null || it.orderGroup != null })

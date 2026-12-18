@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+
 /** 模块导出校验的稳定错误码；界面层负责映射到 strings.xml 中的本地化文案。 */
 enum class ThemeModuleExportError(val code: String) {
     DUPLICATE("duplicate"),
@@ -25,7 +27,7 @@ enum class ThemeModuleExportError(val code: String) {
 
 /** 这些是宿主提供的展示位置，不是可执行插件、数据访问或包间继承。 */
 enum class ThemeModuleSlot(val key: String) {
-    PLAYER("player"), MENU("menu"), PALETTE("palette");
+    PLAYER(SettingsKeys.PLAYER), MENU("menu"), PALETTE("palette");
 
     /** 只认可包内实际提供的数据；不让子主题借用父包身份“导出”一个空槽位。 */
     fun hasPayload(d: ThemeDefinition): Boolean = when (this) {
