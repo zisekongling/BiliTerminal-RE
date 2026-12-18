@@ -249,6 +249,7 @@ object ThemePackageCodec {
             settings = settings,
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
+            cornerShortcuts = CornerShortcuts.decode(themeObj),
             noticePresentation = InAppNoticePresentation.decode(themeObj),
             messageComposer = MessageComposerSpec.decode(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
@@ -368,6 +369,7 @@ object ThemePackageCodec {
     fun encodeTheme(def: ThemeDefinition): JSONObject = JSONObject().apply {
         def.dialogPresentation?.let { put(DialogPresentation.KEY, it.encode()) }
         putTokensInto(this, def.darkTokens)
+        def.cornerShortcuts?.let { put("cornerShortcuts", it.encode()) }
         if (def.lightTokens != def.darkTokens) {
             put("light", JSONObject().also { putTokensInto(it, def.lightTokens) })
         }
@@ -412,7 +414,10 @@ object ThemePackageCodec {
                     put("id", s.id)
                     put("title", s.title)
                     put("type", s.type.name.lowercase(Locale.ROOT))
-                    put("default", s.defaultValue)
+                    // SDK 和宿主打包器均接受数值型 slider 默认值；不能把距离写成字符串再导出。
+                    val sliderDefault = if (s.type == ThemeSettingType.SLIDER) s.defaultValue.toDoubleOrNull() else null
+                    if (sliderDefault != null && sliderDefault.isFinite()) put("default", sliderDefault)
+                    else put("default", s.defaultValue)
                     if (s.min != null) put("min", s.min.toDouble())
                     if (s.max != null) put("max", s.max.toDouble())
                     if (s.options.isNotEmpty()) put("options", JSONArray(s.options))

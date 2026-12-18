@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="corner_shortcut_off">关闭</string>
+    <string name="corner_shortcut_menu">打开菜单</string>
+    <string name="corner_shortcut_favorites">打开收藏夹</string>
+    <string name="corner_shortcut_watch_later">打开稍后再看</string>
+    <string name="corner_shortcut_history">打开观看历史</string>
+</resources>

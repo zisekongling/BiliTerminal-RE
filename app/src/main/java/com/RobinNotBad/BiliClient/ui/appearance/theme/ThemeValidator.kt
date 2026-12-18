@@ -40,6 +40,7 @@ object ThemeValidator {
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
+        CornerShortcuts.CAPABILITY,
         InAppNoticePresentation.CAPABILITY,
         InAppNoticePresentation.SHAKE,
         DialogPresentation.CAPABILITY,
@@ -70,6 +71,7 @@ object ThemeValidator {
         val errors = ArrayList<String>()
         val warnings = ArrayList<String>()
         val m = definition.manifest
+        definition.cornerShortcuts?.let { errors += it.validate(definition) }
         if ((DialogPresentation.CAPABILITY in m.requires) != (definition.dialogPresentation != null)) {
             errors.add("dialogPresentation 与 requires: dialog.presentation_v1 必须同时声明")
         }
