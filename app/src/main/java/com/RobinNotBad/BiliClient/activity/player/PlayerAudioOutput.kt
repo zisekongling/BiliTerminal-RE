@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.player
 
 import android.annotation.SuppressLint
 import android.media.AudioManager
+import android.media.PlaybackParams
 import android.os.Build
 import android.view.KeyEvent
 import android.view.View
@@ -11,6 +12,7 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.AUDIO
 import com.RobinNotBad.BiliClient.player.LocalAudioTrackPolicy
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
+import com.RobinNotBad.BiliClient.player.PlayerExternalAudioSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
@@ -225,6 +227,7 @@ internal fun PlayerActivity.syncExternalAudioPlayback() {
                 }
                 player.start()
                 externalAudioRunning = true
+                applySpeedToExternalAudio(currentSpeed)
                 // 刚 seek/起播，压住 800ms 漂移校正窗口（与 seekToVideo 同一个常量）
                 audioResyncSuppressMs = android.os.SystemClock.elapsedRealtime() + AUDIO_RESYNC_COOLDOWN_MS
                 Logu.d("AudioTrack", "恢复外部音轨")
@@ -534,6 +537,7 @@ internal fun PlayerActivity.releaseAudioTrack() {
     val previous = audioPlayer
     audioPlayer = null
     externalAudioRunning = false
+    externalAudioSpeedApplied = false
     try {
         previous?.release()
     } catch (e: Exception) {
@@ -542,7 +546,44 @@ internal fun PlayerActivity.releaseAudioTrack() {
 }
 
 /**
- * 反馈 #231：音轨分离的缓存把倍速锁在 1x。
+ * 把倍速同步到外挂的 MediaPlayer（Android 6.0+ 的 PlaybackParams）。
+ *
+ * 主播放器（纯视频流）的 [IjkMediaPlayer.setSpeed] 与这里的音频变速是两路，必须同时下发；
+ * 只改一路就会「声音先跑/视频先跑」，这正是反馈 #231 报的倍速不同步。外挂音轨暂停/静音时
+ * 先记下倍速，等 [syncExternalAudioPlayback] 恢复起播时再下发，避免 setPlaybackParams 意外起播。
+ *
+ * @return true 表示已下发或延后到起播时下发；false 表示当前系统/设备不支持，已回退为锁定 1x。
+ */
+internal fun PlayerActivity.applySpeedToExternalAudio(speed: Float): Boolean {
+    val player = audioPlayer ?: return true
+    // 已锁定 1x（旧系统或不支持变速的设备）：只放行 1x，非 1x 必须拒绝，视频路也不能先跑。
+    if (externalAudioSpeedLocked) return abs(speed - 1.0f) < 0.001f
+    if (!PlayerExternalAudioSpeedPolicy.supportsPlaybackParams(Build.VERSION.SDK_INT)) {
+        lockSpeedForExternalAudio()
+        return false
+    }
+    if (!externalAudioRunning) return true
+    val neutral = abs(speed - 1.0f) < 0.001f
+    if (neutral && !externalAudioSpeedApplied) return true
+    return try {
+        player.playbackParams = PlaybackParams().setSpeed(speed).setPitch(1.0f)
+        externalAudioSpeedApplied = !neutral
+        Logu.d("AudioTrack", "外部音轨倍速=$speed")
+        true
+    } catch (e: Exception) {
+        Logu.e("AudioTrack", "外部音轨倍速=$speed 下发失败，回退 1 倍速：${e.message}")
+        try {
+            player.playbackParams = PlaybackParams().setSpeed(1.0f).setPitch(1.0f)
+        } catch (_: Exception) {
+        }
+        externalAudioSpeedApplied = false
+        lockSpeedForExternalAudio()
+        false
+    }
+}
+
+/**
+ * 反馈 #231：Android 6.0 以下没有 PlaybackParams，或设备拒绝外挂音轨变速时，把倍速锁在 1x。
  *
  * **必须在外部音轨起播之后调用**：onPrepared 里先套了「默认倍速 / 本次会话的倍速」，
  * 提前锁会被它盖回去。锁的动作只是把滑条按回 1x 档再重新应用——走 [applySpeedFromSeekbar]
@@ -550,6 +591,7 @@ internal fun PlayerActivity.releaseAudioTrack() {
  */
 private fun PlayerActivity.lockSpeedForExternalAudio() {
     externalAudioSpeedLocked = true
+    externalAudioSpeedApplied = false
     // 反馈 #287：判的是真值不是下标——自定义 1.02 之类也要被按回 1x 并记住。
     if (abs(currentSpeed - 1.0f) > 0.001f) {
         if (speedBeforeExternalAudioLock < 0f) speedBeforeExternalAudioLock = currentSpeed
@@ -560,7 +602,7 @@ private fun PlayerActivity.lockSpeedForExternalAudio() {
         externalAudioSpeedHintShown = true
         MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_external_audio_speed_locked)))
     }
-    Logu.d("AudioTrack", "音轨分离的缓存已锁定 1 倍速")
+    Logu.d("AudioTrack", "外挂音轨不支持倍速，已锁定 1 倍速")
 }
 
 /**
@@ -656,9 +698,9 @@ internal fun PlayerActivity.initAudioTrack(mediaPlayer: IMediaPlayer) {
             externalAudioRunning = true
         }
         Logu.d("AudioTrack", "已启用唯一的外部音频轨道，增益=$gain，静音=${isAudiblySilent()}")
-        // 反馈 #231：外挂音轨是第二路 MediaPlayer，主播放器一加速它就掉队，只能锁 1x。
-        // 放在这里而不是函数开头：此刻 onPrepared 的默认倍速已经套过，锁住才不会又被盖掉。
-        lockSpeedForExternalAudio()
+        // 反馈 #231：外挂音轨是第二路 MediaPlayer，倍速必须同步下发；不支持的设备才锁 1x。
+        // 放在这里而不是函数开头：此刻 onPrepared 的默认倍速已经套过，和视频路一起改才不会又被盖掉。
+        applySpeedToExternalAudio(currentSpeed)
     } catch (e: Exception) {
         Logu.e("AudioTrack", "音频轨道初始化失败: ${e.message}")
         releaseAudioTrack()

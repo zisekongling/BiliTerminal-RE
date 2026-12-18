@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.api.ShortVideoFeedApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -214,6 +215,7 @@ class RecommendPageFeedSource(
         currentIndex = index
         trimPlayedWindow()
         preloadNext()
+        DashPreloadTrigger.onSwipeStopped(allItems, index)
         if (index >= allItems.size - 3) loadMore()
     }
 
