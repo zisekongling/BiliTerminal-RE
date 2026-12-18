@@ -113,6 +113,10 @@ data class LayoutNode(
     val visibleSetting: String? = null,
     val orderSetting: String? = null,
     val gesture: String? = null,
+    val itemsSource: String? = null,
+    val pageSize: Int = 8,
+    val activation: String = "tap",
+    val showMenuIcons: Boolean = false,
     val clipChildren: Boolean = true,
     val children: List<LayoutNode> = emptyList()
 )
@@ -199,7 +203,7 @@ object ThemeLayoutParser {
             return LayoutParseResult(null, errors.ifEmpty { listOf("缺少合法根节点") })
         }
         val doc = LayoutDocument(dslVersion, target, rootNode)
-        val scoped = PlayerHudContract.validate(doc, target)
+        val scoped = PlayerHudContract.validate(doc, target) + MenuSurfaceContract.validate(doc, target)
         return LayoutParseResult(if (scoped.isEmpty()) doc else null, scoped)
     }
 
@@ -275,6 +279,9 @@ object ThemeLayoutParser {
             }
             return value
         }
+        if (obj.optString("items", "") == "menu.enabled" && obj.has("showIcons") && obj.opt("showIcons") !is Boolean) {
+            errors.add("$path: showIcons 必须是布尔值")
+        }
         fun field(key: String) = if (obj.has(key)) obj.optString(key, "") else null
         return LayoutNode(
             type = type,
@@ -326,6 +333,9 @@ object ThemeLayoutParser {
             radialStart = finite("startDeg", 0f, -360f..360f),
             radialSweep = finite("sweepDeg", 360f, -360f..360f),
             radialRadius = finite("radiusFraction", 1f, 0f..1f),
+            itemsSource = field("items"), pageSize = if (!obj.has("pageSize")) 8 else
+                ((obj.opt("pageSize") as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() }?.toInt() ?: -1),
+            activation = obj.optString("activation", "tap"), showMenuIcons = obj.optBoolean("showIcons", false),
             visibleWhen = field("visibleWhen"), actionSetting = field("actionSetting"),
             visibleSetting = field("visibleSetting"), orderSetting = field("orderSetting"), gesture = field("gesture"),
             clipChildren = obj.optBoolean("clipChildren", true),

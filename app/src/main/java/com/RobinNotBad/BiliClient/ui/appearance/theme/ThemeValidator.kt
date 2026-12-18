@@ -39,6 +39,7 @@ object ThemeValidator {
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
+        MenuSurfaceContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",

@@ -68,6 +68,14 @@ class PlayerHudContractTest {
         r.down(); r.arm(null,12000,60000); assertEquals(12000L,r.move(5.0,true)); assertEquals(HudPressResult.None,r.up(5.0))
     }
 
+    @Test fun publishedRevisionsRefreshWithoutUndoingUserEscapeOrLock() {
+        assertFalse(PlayerHudContract.shouldReload(-1,1,false,false))
+        assertFalse(PlayerHudContract.shouldReload(1,1,false,false))
+        assertTrue(PlayerHudContract.shouldReload(1,2,false,false))
+        assertFalse(PlayerHudContract.shouldReload(1,2,true,false))
+        assertFalse(PlayerHudContract.shouldReload(1,2,false,true))
+    }
+
     @Test fun unsupportedProfilesRetainStock() {
         val p = ScreenProfile.defaultRoundWatch()
         assertTrue(PlayerHudContract.roundSupported(p))
