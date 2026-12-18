@@ -87,6 +87,8 @@ class ThemeStorePersistence(private val baseDir: File) {
                 }
             }
 
+            settingsStore.migrateLegacy(registry.all())
+
             // 恢复单页主题与组件混搭（自动剔除已丢失主题）
             val pageObj = json.optJSONObject("pageThemeOverrides")
             if (pageObj != null) {
@@ -170,10 +172,10 @@ class ThemeStorePersistence(private val baseDir: File) {
         }
         val tmp = File(baseDir, "state.json.tmp")
         tmp.writeText(json.toString(2), Charsets.UTF_8)
-        if (stateFile.exists()) stateFile.delete()
+        // 同目录 rename 在 Android 文件系统上原子替换；失败保留上一次已确认状态。
         if (!tmp.renameTo(stateFile)) {
-            stateFile.writeText(json.toString(2), Charsets.UTF_8)
             tmp.delete()
+            throw java.io.IOException("无法替换主题设置文件")
         }
     }
 }
@@ -331,6 +333,31 @@ object AppThemeStore {
         val dir = File(filesDir, "rebili_themes")
         val extras = ThemeAssetManager.collectThemeFiles(dir, themeId)
         return s.exportPackage(themeId, extras)
+    }
+
+    /** 草稿在页面内存中。保存前再比对安装包和触及的键，避免覆盖另一窗口的编辑。 */
+    fun applySettingsDraft(filesDir: File, draft: ThemeSettingsDraft): Boolean = synchronized(lock) {
+        val s = get(filesDir)
+        val approved = synchronized(s.settingsStore) commit@{
+            if (s.registry.get(draft.definition.manifest.id) !== draft.definition ||
+                !draft.canApply(s.settingsStore)) return@commit false
+            val staged = ThemeSettingsStore(s.settingsStore.exportAll().toMutableMap())
+            draft.applyChanges(staged)
+            val disk = persistence ?: return@commit false
+            try {
+                disk.saveState(s, staged.exportAll())
+            } catch (_: java.io.IOException) {
+                return@commit false
+            }
+            draft.applyChanges(s.settingsStore)
+            true
+        }
+        if (!approved) return@synchronized false
+        s.notifySettingsChanged()
+        recomputeOverrideFlag(s)
+        revisionCounter++
+        PageAppearanceContext.clearCache()
+        true
     }
 
     fun persistCurrent(filesDir: File) {

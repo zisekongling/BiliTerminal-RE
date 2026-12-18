@@ -116,4 +116,28 @@
                 app:backgroundTint="?attr/secondaryButtonTint" />
         </LinearLayout>
     </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/activity_padding_horizontal">
+
+        <Button
+            android:id="@+id/btnCancelThemeSettings"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:text="@string/theme_form_cancel" />
+
+        <Button
+            android:id="@+id/btnApplyThemeSettings"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:text="@string/theme_form_apply" />
+    </LinearLayout>
 </LinearLayout>

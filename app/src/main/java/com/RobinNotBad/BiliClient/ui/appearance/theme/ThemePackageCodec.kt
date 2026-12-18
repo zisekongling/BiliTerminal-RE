@@ -207,7 +207,9 @@ object ThemePackageCodec {
                         max = if (sObj.has("max")) sObj.optDouble("max").toFloat() else null,
                         options = readStringList(sObj.optJSONArray("options")),
                         unit = sObj.optString("unit", "").ifEmpty { null },
-                        bindTarget = sObj.optString("bindTarget", "").ifEmpty { null }
+                        bindTarget = sObj.optString("bindTarget", "").ifEmpty { null },
+                        scope = if (sObj.has("scope")) sObj.opt("scope") as? String ?: "" else null,
+                        orderGroup = if (sObj.has("orderGroup")) sObj.opt("orderGroup") as? String ?: "" else null
                     )
                 )
             }
@@ -423,6 +425,8 @@ object ThemePackageCodec {
                     if (s.options.isNotEmpty()) put("options", JSONArray(s.options))
                     if (s.unit != null) put("unit", s.unit)
                     if (s.bindTarget != null) put("bindTarget", s.bindTarget)
+                    if (s.scope != null) put("scope", s.scope)
+                    if (s.orderGroup != null) put("orderGroup", s.orderGroup)
                 })
             }
             put("settings", arr)

@@ -7,6 +7,7 @@ from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate
 from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, SHAKE as NOTICE_SHAKE_CAPABILITY, validate_notice
 from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
 from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
+from settings_form import validate_settings_form
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -55,6 +56,7 @@ KNOWN_HOST_CAPABILITIES = {
     MESSAGE_COMPOSER_CAPABILITY,
     "motion.transition",
     "settings.declarative",
+    "settings.form_v1",
     "scope.page",
     "scope.component",
 }
@@ -297,6 +299,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     errors.extend(validate_notice(manifest, theme))
 
     # 主题专属设置校验
+    errors.extend(validate_settings_form(theme.get("settings"), manifest.get("requires", [])))
     setting_ids = set()
     for idx, item in enumerate(theme.get("settings") or []):
         sid = item.get("id")
