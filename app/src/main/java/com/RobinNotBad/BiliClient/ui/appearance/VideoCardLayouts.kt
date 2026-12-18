@@ -79,7 +79,7 @@ object VideoCardLayouts {
         } catch (_: Throwable) {
             return null
         } ?: return null
-        val doc = ThemeAssetManager.loadLayout(filesDir, appearance.themeId, relPath) ?: return null
+        val doc = ThemeAssetManager.loadLayout(filesDir, appearance.themeId, relPath)?.forScreen(appearance.screen) ?: return null
         return ThemeLayoutRenderer.inflateVideoCard(
             context = ctx,
             parent = parent,

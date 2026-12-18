@@ -88,7 +88,7 @@ object ThemeLayoutRenderer {
         val videoBindMode: Boolean,
         val player: ((LayoutNode, View) -> Unit)? = null,
         val boundIds: HashSet<Int> = HashSet(),
-        val mountedSlots: HashSet<String> = HashSet()
+        val mountedSlots: MutableMap<String, Pair<FrameLayout, FrameLayout.LayoutParams>> = linkedMapOf()
     ) {
         val density: Float = context.resources.displayMetrics.density
         val customTypeface: Typeface? by lazy {
@@ -129,13 +129,19 @@ object ThemeLayoutRenderer {
         )
         return try {
             val rootView = buildNode(doc.root, ctx, parentType = "frame")
-            if (!ctx.mountedSlots.containsAll(requiredSlots)) {
+            if (!ctx.mountedSlots.keys.containsAll(requiredSlots)) {
                 return null
             }
             rootView.layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            // 先在离屏树完成节点/插槽验证；构造失败不能从当前画面搬走任何原生控件。
+            for ((id, mount) in ctx.mountedSlots) {
+                val child = slotViews.getValue(id)
+                (child.parent as? ViewGroup)?.removeView(child)
+                mount.first.addView(child, mount.second)
+            }
             rootView
         } catch (_: Throwable) {
             null
@@ -526,14 +532,12 @@ object ThemeLayoutRenderer {
     private fun buildSlot(node: LayoutNode, ctx: RenderContext): View {
         val container = FrameLayout(ctx.context)
         val slotId = node.slot ?: return container
-        val hostView = ctx.slotViews[slotId] ?: return container
-        (hostView.parent as? ViewGroup)?.removeView(hostView)
+        if (slotId !in ctx.slotViews) return container
         val childLp = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             if (node.height == "wrap") ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
         )
-        container.addView(hostView, childLp)
-        ctx.mountedSlots.add(slotId)
+        ctx.mountedSlots[slotId] = container to childLp
         return container
     }
 

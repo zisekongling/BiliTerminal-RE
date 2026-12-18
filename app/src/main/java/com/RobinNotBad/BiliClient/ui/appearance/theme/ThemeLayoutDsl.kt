@@ -15,8 +15,21 @@ import java.util.Locale
 data class LayoutDocument(
     val dslVersion: Int = 2,
     val target: String = "",
-    val root: LayoutNode
+    val root: LayoutNode,
+    val variants: List<LayoutVariant> = emptyList()
 ) {
+    fun variantId(screen: ScreenProfile): String =
+        variants.firstOrNull { it.matches(screen) }?.id ?: "default"
+
+    /** 缓存完整 AST；每次绑定按当前环境选择，不把上一环境的结果放进文件缓存。 */
+    fun forScreen(screen: ScreenProfile): LayoutDocument {
+        if (variants.isEmpty()) return this
+        return copy(root = variants.firstOrNull { it.matches(screen) }?.root ?: root, variants = emptyList())
+    }
+
+    fun allViews(): List<LayoutDocument> = listOf(copy(variants = emptyList())) +
+        variants.map { copy(root = it.root, variants = emptyList()) }
+
     /** 收集整棵树中所有 `slot` 节点声明的插槽 ID。 */
     fun collectSlotIds(): Set<String> {
         val out = LinkedHashSet<String>()
@@ -205,8 +218,17 @@ object ThemeLayoutParser {
         if (rootNode == null || errors.isNotEmpty()) {
             return LayoutParseResult(null, errors.ifEmpty { listOf("缺少合法根节点") })
         }
-        val doc = LayoutDocument(dslVersion, target, rootNode)
-        val scoped = PlayerHudContract.validate(doc, target) + MenuSurfaceContract.validate(doc, target)
+        val variants = LayoutVariants.parse(rootJson, errors) { node, path ->
+            parseNode(node, depth = 1, counter = intArrayOf(0), path = path, errors = errors)
+        }
+        if (errors.isNotEmpty()) return LayoutParseResult(null, errors)
+        val doc = LayoutDocument(dslVersion, target, rootNode, variants)
+        val defaultSlots = doc.collectSlotIds()
+        val scoped = doc.allViews().flatMap { view ->
+            val lost = view.validateRequiredSlots(defaultSlots)
+            (if (lost.isNotEmpty()) listOf("变体必须保留默认布局的原生插槽：$lost") else emptyList()) +
+                PlayerHudContract.validate(view, target) + MenuSurfaceContract.validate(view, target)
+        }
         return LayoutParseResult(if (scoped.isEmpty()) doc else null, scoped)
     }
 

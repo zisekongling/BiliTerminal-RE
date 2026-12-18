@@ -55,6 +55,8 @@ internal class PlayerThemeHud private constructor(
     private val holders = mutableListOf<ViewGroup>()
     private val cancelInputs = mutableListOf<() -> Unit>()
     private var foreground = false
+    var variantStillCurrent: () -> Boolean = { true }
+        private set
     private var dragOwner: View? = null
     private var pendingDial: View? = null
     val handlingInput get() = pendingDial != null || dragOwner != null || held != null
@@ -73,7 +75,8 @@ internal class PlayerThemeHud private constructor(
 
     companion object {
         fun create(activity: Activity, snapshot: () -> HudState, execute: (String) -> Unit,
-                   seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit): PlayerThemeHud? {
+                   seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit,
+                   rebind: () -> Unit): PlayerThemeHud? {
             if (!AppThemeStore.hasModuleOverrides(activity.filesDir, ThemeModuleSlot.PLAYER)) return null
             val profile = ScreenProfileFactory.fromContext(activity)
             val store = AppThemeStore.get(activity.filesDir)
@@ -82,6 +85,8 @@ internal class PlayerThemeHud private constructor(
             val multi = PlayerControlScene.NORMAL.target in look.layoutOverrides
             if (!multi && !PlayerHudContract.roundSupported(profile)) return null
             val keys = if (multi) PlayerControlScene.values().map { it.target } else listOf(PlayerHudContract.TARGET)
+            val variantSupported: (ScreenProfile) -> Boolean =
+                if (multi) { { true } } else PlayerHudContract::roundSupported
             val hud = PlayerThemeHud(activity, snapshot, execute, seek, available, interact, useStock)
             val viewport = FrameLayout(activity)
             val insets = profile.safeInsetsPx
@@ -90,6 +95,7 @@ internal class PlayerThemeHud private constructor(
                 container.setPadding(maxOf(insets.left, minInset), maxOf(insets.top, minInset),
                     maxOf(insets.right, minInset), maxOf(insets.bottom, minInset))
             }
+            var variantChecks: (() -> Boolean)? = null
             for (key in keys) {
                 val path = look.layoutOverrides[key] ?: return null
                 // 继承只沿已安装主题的父链查找；不在另一个主题的同名目录中读取布局或图标。
@@ -100,7 +106,8 @@ internal class PlayerThemeHud private constructor(
                     def = store.registry.get(def.manifest.extendsThemeId ?: return null) ?: return null
                 }
                 val owner = def.manifest.id
-                val doc = ThemeAssetManager.loadLayout(activity.filesDir, owner, path) ?: return null
+                val source = ThemeAssetManager.loadLayout(activity.filesDir, owner, path) ?: return null
+                val doc = source.forScreen(profile)
                 if (PlayerHudContract.validate(doc, key, def).isNotEmpty()) return null
                 val values = def.settings.associate { it.id to store.settingsStore.readValidated(owner, it).first }
                 val scene = PlayerControlScene.of(key)
@@ -110,7 +117,18 @@ internal class PlayerThemeHud private constructor(
                 // 画面嵌套在宿主容器内：作者节点的 elevation 无法挡住原生逃生入口。
                 val parent = if (scene == PlayerControlScene.LOCKED) hud.lockedFrame else viewport
                 parent.addView(tree, FrameLayout.LayoutParams(-1, -1))
+                if (source.variants.isNotEmpty()) {
+                    val chosen = source.variantId(profile)
+                    val previous = variantChecks
+                    variantChecks = {
+                        val now = ScreenProfileFactory.fromContext(activity)
+                        variantSupported(now) && chosen == source.variantId(now) &&
+                            (previous?.invoke() ?: true)
+                    }
+                    LayoutVariantWatch.bind(hud.frame, activity, source, profile, variantSupported, rebind)
+                }
             }
+            variantChecks?.let { hud.variantStillCurrent = it }
             hud.frame.addView(viewport, FrameLayout.LayoutParams(-1, -1))
             // The host escape is outside the author tree, always layered last. It cannot be removed or rebound.
             val escape = TextView(activity).apply {

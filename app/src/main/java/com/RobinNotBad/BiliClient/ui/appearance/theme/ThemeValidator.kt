@@ -54,6 +54,7 @@ object ThemeValidator {
         NativeFrameContract.CAPABILITY,
         DashboardLayout.CAPABILITY,
         ThemeModuleSlot.CAPABILITY,
+        LayoutVariants.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,

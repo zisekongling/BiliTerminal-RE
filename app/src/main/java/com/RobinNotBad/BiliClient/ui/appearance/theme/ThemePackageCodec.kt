@@ -61,10 +61,16 @@ object ThemePackageCodec {
                 } else {
                     val parsed = ThemeLayoutParser.parse(layoutBytes.toString(Charsets.UTF_8))
                     if (parsed.document != null) {
-                        allErrors.addAll(PlayerHudContract.validate(parsed.document, targetKey, definition))
-                        allErrors.addAll(MenuSurfaceContract.validate(parsed.document, targetKey, definition))
-                        allErrors.addAll(ListPageSurfaceContract.checkMapping(parsed.document, targetKey, definition))
-                        allErrors.addAll(NativeFrameContract.checkMapping(parsed.document, targetKey, definition))
+                        val doc = parsed.document
+                        if (doc.variants.isNotEmpty() && LayoutVariants.CAPABILITY !in
+                            (definition.manifest.requires + definition.manifest.optional))
+                            allErrors += "layouts[$targetKey]: 未声明 ${LayoutVariants.CAPABILITY}"
+                        for (view in doc.allViews()) {
+                            allErrors.addAll(PlayerHudContract.validate(view, targetKey, definition))
+                            allErrors.addAll(MenuSurfaceContract.validate(view, targetKey, definition))
+                        }
+                        allErrors.addAll(ListPageSurfaceContract.checkMapping(doc, targetKey, definition))
+                        allErrors.addAll(NativeFrameContract.checkMapping(doc, targetKey, definition))
                     }
                     if (!parsed.isValid) {
                         allErrors.add("layouts[$targetKey] ($relPath) 校验失败：${parsed.errors.joinToString("; ")}")
