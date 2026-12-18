@@ -69,6 +69,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_system"
+            android:layout_marginStart="@dimen/space_xs"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

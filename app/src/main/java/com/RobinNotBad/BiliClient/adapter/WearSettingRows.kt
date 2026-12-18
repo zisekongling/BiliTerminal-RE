@@ -64,7 +64,6 @@ internal object WearSettingRows {
     }
 
     fun toggle(card: MaterialCardView, control: MaterialSwitch, caption: TextView) {
-        card.setContentPadding(card.dp(8), 0, card.dp(8), 0)
         // 保留状态表，搜索高亮的淡出动画还原整张表后，仍按这一行最新的开关值取色。
         val fill = if (UiStyle.isLiquid()) R.color.liquid_container else R.color.wear_setting_container
         card.setCardBackgroundColor(AppCompatResources.getColorStateList(card.context, fill))

@@ -346,6 +346,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_follow"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -353,6 +355,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_cache"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"
@@ -361,6 +365,8 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_share"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="4dp"

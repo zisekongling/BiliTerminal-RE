@@ -652,11 +652,11 @@ class MenuActivity : BaseActivity() {
         return MenuItem(cell, base, null, badge)
     }
 
-    /** 行间至少留 4dp。普通按钮的上下内缩已占一部分，严格档在挂载时会被清零。 */
+    /** 行间至少留 4dp。按钮已有的上下内缩也计入间距。 */
     private fun rowParams(row: View, height: Int, separated: Boolean): LinearLayout.LayoutParams {
         val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
         if (separated) {
-            val insets = if (row is MaterialButton && !strictMenu) row.insetTop + row.insetBottom else 0
+            val insets = if (row is MaterialButton) row.insetTop + row.insetBottom else 0
             params.topMargin = (dp(4) - insets).coerceAtLeast(0)
         }
         return params

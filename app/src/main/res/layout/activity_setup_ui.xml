@@ -80,7 +80,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="3dp">
+                    style="@style/SettingsSwitchContent">
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         style="@style/Widget.ReBili.SettingsSwitch"
@@ -94,7 +94,8 @@
                         android:id="@+id/switch_round_desc"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="6dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="6dp"
                         android:layout_marginTop="1dp"
                         android:layout_marginBottom="4dp"
                         android:alpha="0.9"
@@ -262,6 +263,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/confirm"
+                android:layout_marginTop="@dimen/space_xs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="8dp"

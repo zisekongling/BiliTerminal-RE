@@ -121,6 +121,8 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/begin_left"
+                    android:paddingStart="@dimen/space_xs"
+                    android:paddingEnd="@dimen/space_xs"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="1dp"
@@ -132,6 +134,8 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/begin_right"
+                    android:paddingStart="@dimen/space_xs"
+                    android:paddingEnd="@dimen/space_xs"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="1dp"
@@ -144,6 +148,8 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/end_left"
+                    android:paddingStart="@dimen/space_xs"
+                    android:paddingEnd="@dimen/space_xs"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="1dp"
@@ -154,6 +160,8 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/end_right"
+                    android:paddingStart="@dimen/space_xs"
+                    android:paddingEnd="@dimen/space_xs"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="1dp"
@@ -182,6 +190,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:id="@+id/copy_all"
+                android:layout_marginTop="@dimen/space_xs"
                 android:text="@string/btn_copy_all" />
 
             <TextView

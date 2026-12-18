@@ -3,7 +3,6 @@ package com.RobinNotBad.BiliClient.ui.appearance
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -109,13 +108,10 @@ object AppearanceApplier {
                 intArrayOf(alpha(onPrimary, 0x61), onPrimary)
             )
             val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
-            view.minimumHeight = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
-            view.minWidth = view.resources.getDimensionPixelSize(R.dimen.touch_min)
+            // 行数、内缩和最小宽度由主题与布局决定，兼顾单行操作键和多行选集标题。
+            val height = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
+            view.minimumHeight = maxOf(view.minimumHeight, height + view.insetTop + view.insetBottom)
             view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
-            view.insetTop = 0
-            view.insetBottom = 0
-            view.maxLines = 2
-            view.ellipsize = TextUtils.TruncateAt.END
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
                 if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
             ))
