@@ -118,7 +118,8 @@ data class LayoutNode(
     val activation: String = "tap",
     val showMenuIcons: Boolean = false,
     val clipChildren: Boolean = true,
-    val children: List<LayoutNode> = emptyList()
+    val children: List<LayoutNode> = emptyList(),
+    val menuGeometry: String? = null
 )
 
 /** 解析结果（携带错误原因，便于校验与调试）。 */
@@ -336,6 +337,7 @@ object ThemeLayoutParser {
             itemsSource = field("items"), pageSize = if (!obj.has("pageSize")) 8 else
                 ((obj.opt("pageSize") as? Number)?.takeIf { it.toDouble() == it.toInt().toDouble() }?.toInt() ?: -1),
             activation = obj.optString("activation", "tap"), showMenuIcons = obj.optBoolean("showIcons", false),
+            menuGeometry = field("menuGeometry"),
             visibleWhen = field("visibleWhen"), actionSetting = field("actionSetting"),
             visibleSetting = field("visibleSetting"), orderSetting = field("orderSetting"), gesture = field("gesture"),
             clipChildren = obj.optBoolean("clipChildren", true),

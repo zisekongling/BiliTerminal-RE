@@ -4,11 +4,13 @@ package com.RobinNotBad.BiliClient.ui.appearance.theme
 object MenuSurfaceContract {
     const val TARGET = "menu.surface"
     const val CAPABILITY = "menu.surface_v1"
+    const val FAN_CAPABILITY = "menu.fan_v1"
     fun validate(doc: LayoutDocument, target: String, def: ThemeDefinition? = null): List<String> {
         val errors = mutableListOf<String>()
         if (target != TARGET) {
             if (doc.target == TARGET) errors += "menu.surface 不得映射到别的页面"
             fun visit(n: LayoutNode) {
+                if (n.menuGeometry != null) errors += "menuGeometry 只允许在 menu.surface 根节点"
                 if (n.itemsSource?.startsWith("menu.") == true || n.bind?.startsWith("menu.") == true)
                     errors += "动态菜单绑定只允许在 menu.surface"
                 n.children.forEach(::visit)
@@ -25,6 +27,10 @@ object MenuSurfaceContract {
             r.children.size != 1 || r.action != null || r.bind != null) {
             errors += "menu.surface 根须为完整 radial；items=menu.enabled，pageSize=4/6/8，activation=tap/doubleTap，且只含一个模板"
         }
+        if (r.menuGeometry != null && r.menuGeometry !in setOf("wheel", "fan")) errors += "menuGeometry 仅支持 wheel 或 fan"
+        if (r.menuGeometry == "fan" && def != null && FAN_CAPABILITY !in def.manifest.requires)
+            errors += "扇叶菜单须声明 requires: menu.fan_v1"
+        if (r.children.any { it.menuGeometry != null }) errors += "menuGeometry 只允许在 menu.surface 根节点"
         val t = r.children.singleOrNull()
         if (t == null || t.type != "button" || t.bind != "menu.label" || t.action != null ||
             t.children.isNotEmpty() || t.svgAsset != null || t.itemsSource != null) {

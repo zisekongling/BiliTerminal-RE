@@ -3,7 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
-from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
+from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
 import argparse
@@ -42,7 +42,7 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.template",
     "layout.dsl_v2",
     HUD_CAPABILITY,
-    MENU_SURFACE_CAPABILITY,
+    MENU_SURFACE_CAPABILITY, FAN_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "scope.page",
