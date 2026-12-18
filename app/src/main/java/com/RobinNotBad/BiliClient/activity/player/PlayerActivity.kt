@@ -81,7 +81,6 @@ import java.io.File
 import java.util.Timer
 import kotlin.math.abs
 import master.flame.danmaku.controller.IDanmakuView
-import okhttp3.OkHttpClient
 import okhttp3.WebSocket
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -1034,6 +1033,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     internal var speedDefaultApplied: Boolean = false
 
+    @Volatile
     @JvmField var online_number: String = "0"
 
     internal var aid: Long = 0
@@ -1306,7 +1306,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var eventBusInit = false
 
     @JvmField var liveWebSocket: WebSocket? = null
-    internal var okHttpClient: OkHttpClient? = null
+    @JvmField var liveDanmuClientListener: PlayerDanmuClientListener? = null
     /**
      * 「播放页返回键直接退出」是否开启（**默认关**，见 [SettingsKeys.PLAYER_BACK_KEY_EXIT]）。
      *

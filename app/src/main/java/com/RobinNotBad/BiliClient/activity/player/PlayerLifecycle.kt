@@ -303,6 +303,8 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     surfaceBinder?.release()
     surfaceBinder = null
 
+    // 网络回调线程和页面销毁是并发的：先停掉直播回调与心跳并立即断开 socket，再拆本地弹幕栈。
+    releaseLiveDanmuConnection()
     releaseDanmaku()
     // 反馈 #117：ijkPlayer.release() 会等在 native 层收尾（部分片源/机型上很慢），留在主线程
     // 就是把 ANR 风险挂在销毁链上——用户点退出后画面卡住、最后被系统判 ANR。搬到短命后台线程，
@@ -316,9 +318,6 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     CacheAudioRepair.setPlayingDir(null)
     if (isOnlineVideo && danmakuFile != null && danmakuFile!!.exists())
         danmakuFile!!.delete()
-
-    liveWebSocket?.close(1000, "")
-    liveWebSocket = null
 
     mediaControls.release()
 
