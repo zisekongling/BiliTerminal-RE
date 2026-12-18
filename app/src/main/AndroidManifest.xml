@@ -846,6 +846,7 @@
             android:screenOrientation="locked" />
         <activity
             android:name=".activity.video.ShortVideoPlayerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"
             android:label="@string/uitext_menuactivity_001"
             android:screenOrientation="locked" />

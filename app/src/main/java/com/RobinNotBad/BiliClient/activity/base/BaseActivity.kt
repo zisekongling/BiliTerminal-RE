@@ -204,45 +204,7 @@ open class BaseActivity : AppCompatActivity() {
         // 玻璃质感：给主题叠卡片 / 按钮的覆盖层，必须早于子类的 setContentView（关闭时直接 return）
         GlassStyle.applyTo(this)
 
-        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val display: Display = windowManager.defaultDisplay
-        val metrics = DisplayMetrics()
-        if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-        else display.getMetrics(metrics)
-
-        val scrW = metrics.widthPixels
-        val scrH = metrics.heightPixels
-        screen_width = scrW
-        screen_height = scrH
-        // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
-        // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
-        val padding = PaddingSettings.readPercents()
-        val insets = RoundInsets.compute(
-            scrW,
-            scrH,
-            padding.h,
-            padding.top,
-            padding.bottom,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
-        )
-        // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
-        // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
-        if (!insets.isEmpty) {
-            Logu.d("debug", "调整边距")
-            window_width = scrW - insets.left - insets.right
-            window_height = scrH - insets.top - insets.bottom
-            // 边距交给 [applyUserPadding] 加到内容容器上（26.11.02 起不再塞 DecorView 根，
-            // 推导见那个方法的注释）。RoundInsets 算出的左右两边相同，所以 h 取 insets.left
-            userPaddingH = insets.left
-            userPaddingT = insets.top
-            userPaddingB = insets.bottom
-        } else {
-            window_width = scrW
-            window_height = scrH
-        }
-
-        // 用户边距加在内容容器上（不是 DecorView），推导见 applyUserPadding
-        applyUserPadding()
+        refreshWindowBoundsAndUserPadding()
 
         applySystemBarInsets()
 
@@ -271,6 +233,53 @@ open class BaseActivity : AppCompatActivity() {
         PageMotion.apply(this)
     }
 
+    /** 自行处理方向变化的页面也必须按新窗口尺寸重算用户边距与内容区域。 */
+    protected fun refreshWindowBoundsAndUserPadding() {
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val display: Display = windowManager.defaultDisplay
+        val metrics = DisplayMetrics()
+        if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
+        else display.getMetrics(metrics)
+
+        val scrW = metrics.widthPixels
+        val scrH = metrics.heightPixels
+        screen_width = scrW
+        screen_height = scrH
+        // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
+        // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
+        val padding = PaddingSettings.readPercents()
+        val insets = RoundInsets.compute(
+            scrW,
+            scrH,
+            padding.h,
+            padding.top,
+            padding.bottom,
+            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        )
+        // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
+        // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
+        val hadPadding = userPaddingH != 0 || userPaddingT != 0 || userPaddingB != 0
+        if (!insets.isEmpty) {
+            Logu.d("debug", "调整边距")
+            window_width = scrW - insets.left - insets.right
+            window_height = scrH - insets.top - insets.bottom
+            // 边距交给 [applyUserPadding] 加到内容容器上（26.11.02 起不再塞 DecorView 根，
+            // 推导见那个方法的注释）。RoundInsets 算出的左右两边相同，所以 h 取 insets.left
+            userPaddingH = insets.left
+            userPaddingT = insets.top
+            userPaddingB = insets.bottom
+        } else {
+            window_width = scrW
+            window_height = scrH
+            userPaddingH = 0
+            userPaddingT = 0
+            userPaddingB = 0
+        }
+
+        // 如果上次有边距、本次为零，也要清掉旧值；首次零边距仍不碰内容容器。
+        applyUserPadding(clearOldPadding = hadPadding)
+    }
+
     /**
      * 把用户「界面边距」加到**内容容器** `android.R.id.content` 上（而不是窗口的 DecorView）。
      *
@@ -295,8 +304,8 @@ open class BaseActivity : AppCompatActivity() {
      * 的二次替换）时**不会被换掉、只换它的子 View**，所以边距只设一次就够；[onContentChanged]
      * 里再兜一次，防止个别 AppCompat 版本在换内容时重排 content 的 padding。
      */
-    private fun applyUserPadding() {
-        if (userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
+    private fun applyUserPadding(clearOldPadding: Boolean = false) {
+        if (!clearOldPadding && userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
         content.setPadding(userPaddingH, userPaddingT, userPaddingH, userPaddingB)
         Logu.d(
