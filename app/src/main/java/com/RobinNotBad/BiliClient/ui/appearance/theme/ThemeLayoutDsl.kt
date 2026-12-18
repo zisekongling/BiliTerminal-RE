@@ -105,6 +105,14 @@ data class LayoutNode(
     val bind: String? = null,
     val slot: String? = null,
     val action: String? = null,
+    val radialStart: Float = 0f,
+    val radialSweep: Float = 360f,
+    val radialRadius: Float = 1f,
+    val visibleWhen: String? = null,
+    val actionSetting: String? = null,
+    val visibleSetting: String? = null,
+    val orderSetting: String? = null,
+    val gesture: String? = null,
     val clipChildren: Boolean = true,
     val children: List<LayoutNode> = emptyList()
 )
@@ -137,6 +145,8 @@ object ThemeLayoutParser {
         "row",
         "stack",
         "grid",
+        "radial",
+        "seek",
         "card",
         "text",
         "image",
@@ -188,7 +198,9 @@ object ThemeLayoutParser {
         if (rootNode == null || errors.isNotEmpty()) {
             return LayoutParseResult(null, errors.ifEmpty { listOf("缺少合法根节点") })
         }
-        return LayoutParseResult(LayoutDocument(dslVersion = dslVersion, target = target, root = rootNode), emptyList())
+        val doc = LayoutDocument(dslVersion, target, rootNode)
+        val scoped = PlayerHudContract.validate(doc, target)
+        return LayoutParseResult(if (scoped.isEmpty()) doc else null, scoped)
     }
 
     private fun parseNode(
@@ -214,7 +226,7 @@ object ThemeLayoutParser {
         }
 
         val action = obj.optString("action", "").trim().ifEmpty { null }
-        if (action != null && action !in ALLOWED_ACTIONS) {
+        if (action != null && action !in ALLOWED_ACTIONS && action !in PlayerHudContract.actions) {
             errors.add("$path: 不允许的宿主动作 '$action'")
         }
 
@@ -254,6 +266,16 @@ object ThemeLayoutParser {
             }
         }
 
+        fun finite(key: String, default: Float, range: ClosedFloatingPointRange<Float>): Float {
+            if (!obj.has(key)) return default
+            val value = (obj.opt(key) as? Number)?.toFloat()
+            if (value == null || !value.isFinite() || value !in range) {
+                errors.add("$path: $key 超出有效范围")
+                return default
+            }
+            return value
+        }
+        fun field(key: String) = if (obj.has(key)) obj.optString(key, "") else null
         return LayoutNode(
             type = type,
             id = obj.optString("id", "").trim().ifEmpty { null },
@@ -301,6 +323,11 @@ object ThemeLayoutParser {
             bind = obj.optString("bind", "").trim().ifEmpty { null },
             slot = slot,
             action = action,
+            radialStart = finite("startDeg", 0f, -360f..360f),
+            radialSweep = finite("sweepDeg", 360f, -360f..360f),
+            radialRadius = finite("radiusFraction", 1f, 0f..1f),
+            visibleWhen = field("visibleWhen"), actionSetting = field("actionSetting"),
+            visibleSetting = field("visibleSetting"), orderSetting = field("orderSetting"), gesture = field("gesture"),
             clipChildren = obj.optBoolean("clipChildren", true),
             children = children
         )

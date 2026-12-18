@@ -235,21 +235,22 @@ class ThemeSettingsActivity : BaseActivity() {
         val cur = store.settingsStore.readValidated(def.manifest.id, setting).first
         card.findViewById<TextView>(R.id.setting_list_choose_name).text = setting.title
         val valTv = card.findViewById<TextView>(R.id.setting_list_choose_value)
-        valTv.text = "$cur${setting.unit.orEmpty()}"
+        fun display(value: String) = com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerHudLabels.name(this, value)
+        valTv.text = "${display(cur)}${setting.unit.orEmpty()}"
         card.findViewById<TextView>(R.id.setting_list_choose_desc).text =
             setting.bindTarget ?: getString(R.string.text_theme_setting_type_choice)
 
         card.setOnClickListener {
             val now = store.settingsStore.readValidated(def.manifest.id, setting).first
             val checked = setting.options.indexOf(now).coerceAtLeast(0)
-            TerminalDialog.singleChoice(this, setting.title, setting.options, checked) { _, which ->
+            TerminalDialog.singleChoice(this, setting.title, setting.options.map(::display), checked) { _, which ->
                 val chosen = setting.options.getOrNull(which) ?: return@singleChoice
                 val err = store.settingsStore.write(def.manifest.id, setting, chosen)
                 if (err != null) {
                     MsgUtil.showMsg(err)
                 } else {
                     AppThemeStore.persistCurrent(filesDir)
-                    valTv.text = "$chosen${setting.unit.orEmpty()}"
+                    valTv.text = "${display(chosen)}${setting.unit.orEmpty()}"
                     renderPreview(def)
                 }
             }.show()

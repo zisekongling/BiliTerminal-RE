@@ -158,19 +158,20 @@ class ThemeLifecycleP4P5P6Test {
 
         // 2. 试用 + 超时自动撤销
         assertTrue(store.startTrial("org.rebili.example.minimal_ocean", nowMs = 1000L, durationMs = 15_000L))
-        assertEquals("org.rebili.example.minimal_ocean", store.currentConfig().activeThemeId)
-        assertFalse(store.checkAutoRecovery(nowMs = 10_000L, isColdStart = false))
-        assertTrue("超过 15 秒未确认必须自动撤销", store.checkAutoRecovery(nowMs = 17_000L, isColdStart = false))
+        assertEquals("org.rebili.example.minimal_ocean", store.currentConfig().effectiveThemeId)
+        assertEquals(prevActive, store.currentConfig().activeThemeId)
+        assertFalse(store.expireTrial(nowMs = 10_000L))
+        assertTrue("超过 15 秒未确认必须自动撤销", store.expireTrial(nowMs = 17_000L))
         assertEquals(prevActive, store.currentConfig().activeThemeId)
 
-        // 3. 试用期间异常冷启动崩溃恢复
+        // 3. 取消只丢弃试用层
         assertTrue(store.startTrial("org.rebili.example.full_day_night", nowMs = 20_000L, durationMs = 15_000L))
-        assertTrue("冷启动发现 crashGuardArmed 必须立即自动回滚", store.checkAutoRecovery(nowMs = 22_000L, isColdStart = true))
+        assertTrue(store.cancelTrial())
         assertEquals(prevActive, store.currentConfig().activeThemeId)
 
         // 4. 试用并确认生效（明暗两态验证）
         assertTrue(store.startTrial("org.rebili.example.full_day_night", nowMs = 30_000L))
-        assertTrue(store.confirmTrial())
+        assertTrue(store.confirmTrial(31_000L))
         assertEquals(0xFFFF9F43.toInt(), store.resolveCurrent(isLightMode = false).primaryColor.value)
         assertEquals(0xFFD97706.toInt(), store.resolveCurrent(isLightMode = true).primaryColor.value)
 
@@ -192,7 +193,7 @@ class ThemeLifecycleP4P5P6Test {
 
         // 7. 自适应屏幕规则：圆屏 16dp，窄屏(180dp) 标题 12sp
         assertTrue(store.startTrial("org.rebili.example.adaptive_watch", nowMs = 40_000L))
-        assertTrue(store.confirmTrial())
+        assertTrue(store.confirmTrial(41_000L))
         assertEquals(16f, store.resolveCurrent(screen = ScreenProfile.defaultRoundWatch()).cardRadiusDp.value, 0.001f)
         val narrowScreen = ScreenProfile(ScreenShape.SQUARE, 360, 360, systemDensityDpi = 320) // 180dp
         assertEquals(12f, store.resolveCurrent(screen = narrowScreen).pageTitleSp.value, 0.001f)

@@ -59,6 +59,7 @@ import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
@@ -146,6 +147,12 @@ open class BaseActivity : AppCompatActivity() {
     // 用单个 Int 而不是逐个比对各设置项：将来再加第 4 个外观模块时不需要改这里。
     private var appliedAppearanceVersion: Int = -1
     private var appliedThemeStoreRevision: Int = -1
+    private val onTrialChanged: (Boolean) -> Unit = { expired ->
+        if (!isFinishing && !isDestroyed) {
+            if (expired) MsgUtil.showMsg(getString(R.string.msg_theme_trial_expired))
+            recreate()
+        }
+    }
 
     /**
      * 页面稳定逻辑 ID（P2/P4 `PageRegistry` 约定，不暴露 Activity 类名）。
@@ -200,7 +207,8 @@ open class BaseActivity : AppCompatActivity() {
     protected open val allowDslPageRewrite: Boolean = true
 
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
-        val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
+        themeTrials.expireIfNeeded()
+        val theme = ColorScheme.getCurrentThemeName()
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
         // 所以这里必须同时换到带 windowSwipeToDismiss=false 的 NoSwipe 主题。
         // 此前只改了 onBackPressed，右滑返回照旧生效——这就是 issue #1 里「全局屏蔽右滑返回失效」。
@@ -980,6 +988,7 @@ open class BaseActivity : AppCompatActivity() {
         // 沉浸式全屏：系统栏可能已经被系统重新显示出来（弹过系统对话框、从别的页面回来），
         // 回前台按当前开关状态再压一次；开关刚被关掉时这一步也负责把系统栏放回去。
         ImmersiveMode.apply(this)
+        themeTrials.expireIfNeeded()
         // 外观（配色/圆角/字体任一项）在别处被修改后，返回本页时即时重建以应用新外观。
         // 只比一个 Int：三个模块共用一个版本号，详见 AppearanceManager。
         if ((appliedAppearanceVersion >= 0 && appliedAppearanceVersion != AppearanceManager.version()) ||
@@ -989,6 +998,7 @@ open class BaseActivity : AppCompatActivity() {
             recreate()
             return
         }
+        themeTrials.observe(onTrialChanged)
         if (eventBusEnabled() && !isFinishing && !isDestroyed) {
             try {
                 EventBus.getDefault().getStickyEvent(SnackEvent::class.java)?.let { onEvent(it) }
@@ -996,6 +1006,11 @@ open class BaseActivity : AppCompatActivity() {
                 Logu.e("BaseActivity", "Error processing snack event in onResume: ${e.message}")
             }
         }
+    }
+
+    override fun onPause() {
+        themeTrials.stopObserving(onTrialChanged)
+        super.onPause()
     }
 
     override fun onDestroy() {

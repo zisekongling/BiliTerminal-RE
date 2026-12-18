@@ -13,13 +13,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
-import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeDefinition
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSource
+import com.RobinNotBad.BiliClient.ui.appearance.theme.TrialState
+import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -38,20 +39,12 @@ class ThemeManagerActivity : BaseActivity() {
     override val allowDslPageRewrite: Boolean = false
 
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var displayedTrial: TrialState? = null
+    // 只负责刷新本页横幅。真正的截止时间由进程级控制器执行，与此页面无关。
     private val trialTicker = object : Runnable {
         override fun run() {
-            val store = AppThemeStore.get(filesDir)
-            val recovered = store.checkAutoRecovery(System.currentTimeMillis(), isColdStart = false)
-            if (recovered) {
-                AppThemeStore.persistCurrent(filesDir)
-                MsgUtil.showMsg(getString(R.string.msg_theme_trial_expired))
-                renderAll()
-                return
-            }
-            if (store.currentConfig().trial != null) {
-                renderTrialBanner()
-                uiHandler.postDelayed(this, 1000L)
-            }
+            renderTrialBanner()
+            if (displayedTrial != null) uiHandler.postDelayed(this, 1000L)
         }
     }
 
@@ -102,21 +95,14 @@ class ThemeManagerActivity : BaseActivity() {
             startActivity(Intent(this, ThemeSafeRecoveryActivity::class.java))
         }
         findViewById<View>(R.id.btnConfirmTrial).setOnClickListener {
-            val store = AppThemeStore.get(filesDir)
-            if (store.confirmTrial()) {
-                AppThemeStore.persistCurrent(filesDir)
-                syncLegacyThemeIfBuiltin(store.currentConfig().activeThemeId)
-                MsgUtil.showMsg(getString(R.string.msg_theme_trial_confirmed))
-                renderAll()
+            displayedTrial?.let { trial ->
+                if (themeTrials.confirm(filesDir, trial)) MsgUtil.showMsg(getString(R.string.msg_theme_trial_confirmed))
             }
         }
         findViewById<View>(R.id.btnCancelTrial).setOnClickListener {
-            val store = AppThemeStore.get(filesDir)
-            store.rollbackToLastKnownGood()
-            AppThemeStore.persistCurrent(filesDir)
-            syncLegacyThemeIfBuiltin(store.currentConfig().activeThemeId)
-            MsgUtil.showMsg(getString(R.string.msg_theme_trial_cancelled))
-            renderAll()
+            displayedTrial?.let { trial ->
+                if (themeTrials.cancel(trial)) MsgUtil.showMsg(getString(R.string.msg_theme_trial_cancelled))
+            }
         }
     }
 
@@ -132,13 +118,10 @@ class ThemeManagerActivity : BaseActivity() {
 
     private fun renderAll() {
         val store = AppThemeStore.get(filesDir)
-        if (store.checkAutoRecovery(System.currentTimeMillis(), isColdStart = false)) {
-            AppThemeStore.persistCurrent(filesDir)
-        }
         val cfg = store.currentConfig()
-        val activeDef = store.registry.get(cfg.activeThemeId)
+        val activeDef = store.registry.get(cfg.effectiveThemeId)
         findViewById<TextView>(R.id.currentThemeTitle).text =
-            getString(R.string.text_theme_current, activeDef?.manifest?.name ?: cfg.activeThemeId)
+            getString(R.string.text_theme_current, activeDef?.manifest?.name ?: cfg.effectiveThemeId)
         findViewById<TextView>(R.id.currentThemeMeta).text = getString(
             R.string.text_theme_current_meta,
             cfg.pageThemeOverrides.size,
@@ -158,7 +141,7 @@ class ThemeManagerActivity : BaseActivity() {
         val themes = store.registry.all().sortedByDescending { it.manifest.source != ThemeSource.BUILTIN }
         for (def in themes) {
             val card = inflater.inflate(R.layout.cell_setting_list_choose, container, false)
-            val isCurrent = def.manifest.id == cfg.activeThemeId
+            val isCurrent = def.manifest.id == cfg.effectiveThemeId
             val sourceTag = if (def.manifest.source == ThemeSource.BUILTIN) {
                 getString(R.string.text_theme_tag_builtin)
             } else {
@@ -176,12 +159,13 @@ class ThemeManagerActivity : BaseActivity() {
 
     private fun renderTrialBanner() {
         val trial = AppThemeStore.get(filesDir).currentConfig().trial
+        displayedTrial = trial
         val card = findViewById<View>(R.id.trialBannerCard)
         if (trial == null) {
             card.visibility = View.GONE
             return
         }
-        val remainSec = ((trial.expiresAtMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+        val remainSec = (themeTrials.remainingMs(trial) + 999L) / 1000L
         val name = AppThemeStore.get(filesDir).registry.get(trial.candidateThemeId)?.manifest?.name
             ?: trial.candidateThemeId
         card.visibility = View.VISIBLE
@@ -236,12 +220,8 @@ class ThemeManagerActivity : BaseActivity() {
     }
 
     private fun startThemeTrial(def: ThemeDefinition) {
-        val store = AppThemeStore.get(filesDir)
-        if (store.startTrial(def.manifest.id, nowMs = System.currentTimeMillis(), durationMs = 15_000L)) {
-            AppThemeStore.persistCurrent(filesDir)
-            syncLegacyThemeIfBuiltin(def.manifest.id)
+        if (themeTrials.start(filesDir, def.manifest.id)) {
             MsgUtil.showMsg(getString(R.string.msg_theme_trial_started, def.manifest.name))
-            renderAll()
         }
     }
 
@@ -273,6 +253,7 @@ class ThemeManagerActivity : BaseActivity() {
             getString(R.string.btn_theme_safe_close),
             true
         ) {
+            AppThemeStore.currentTrial()?.takeIf { it.candidateThemeId == def.manifest.id }?.let(themeTrials::cancel)
             val (ok, deps) = AppThemeStore.uninstallAndPersist(filesDir, def.manifest.id)
             if (ok) {
                 val extra = if (deps.isNotEmpty()) " (${deps.joinToString()})" else ""
@@ -366,11 +347,5 @@ class ThemeManagerActivity : BaseActivity() {
                 renderAll()
             }.show()
         }.show()
-    }
-
-    private fun syncLegacyThemeIfBuiltin(themeId: String) {
-        val def = AppThemeStore.get(filesDir).registry.get(themeId) ?: return
-        def.legacySchemeKey?.let { AppearanceManager.setTheme(it) }
-        def.legacyUiStyleKey?.let { AppearanceManager.setUiStyle(it) }
     }
 }

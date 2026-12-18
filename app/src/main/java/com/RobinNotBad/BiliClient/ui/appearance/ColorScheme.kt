@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 
 import android.app.Activity
 import android.content.Context
@@ -30,8 +31,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * ## 色表缓存
  * 36 个 getter 全部走 [getCurrentTheme]，而列表滚动时一个 item 就要调很多次
  * （代码里 `setTextColor` 共 40 处，其中 26 处参数取自本对象）。缓存让这些调用
- * 只读一次 SharedPreferences。失效点只有 [invalidateCache] 一处，
- * 由唯一的写入路径 [AppearanceManager.setTheme] 触发。
+ * 只读一次 SharedPreferences。已提交配色及试用覆盖层变化都走 [invalidateCache]。
  *
  * ## 已知技术债：三套并行的颜色值表
  * 本对象的 Kotlin 色表、`res/values/themes.xml`、`res/values/colors.xml`（含大量历史别名）
@@ -636,9 +636,13 @@ object ColorScheme {
     @Volatile
     private var cachedColors: ThemeColors? = null
 
-    private fun getCurrentTheme(): ThemeColors {
+    private fun getCurrentTheme(): ThemeColors = cachedColors ?: loadCurrentTheme()
+
+    // 只锁未命中和失效；避免后台读到试用色后，在回滚已清空缓存之后又写回旧色。
+    @Synchronized
+    private fun loadCurrentTheme(): ThemeColors {
         cachedColors?.let { return it }
-        val theme = SharedPreferencesUtil.getString(PREF_KEY_THEME, THEME_DEFAULT)
+        val theme = getCurrentThemeName()
         val dark = darkTableOf(theme)
         // 亮 / 暗模式也只在缓存未命中时读一次（切换模式走 AppearanceManager.setColorMode，同样会 invalidateCache）
         val colors = if (ColorMode.isLight()) lightOf(dark) else dark
@@ -858,12 +862,13 @@ object ColorScheme {
      * **唯一调用者是 [AppearanceManager.setTheme]**。任何绕过它直接写 `theme_selector` 的代码
      * 都必须自己调用本方法，否则会出现「改了主题但色表还是旧的」——且在 `onResume` 重建后依然错。
      */
+    @Synchronized
     fun invalidateCache() {
         cachedColors = null
     }
 
     fun getCurrentThemeName(): String {
-        return SharedPreferencesUtil.getString(PREF_KEY_THEME, THEME_DEFAULT)
+        return AppThemeStore.previewSchemeKey() ?: SharedPreferencesUtil.getString(PREF_KEY_THEME, THEME_DEFAULT)
     }
 
     fun getThemeDisplayName(): String {

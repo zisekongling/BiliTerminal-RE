@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,9 +44,11 @@ class ThemeStorePersistenceTest {
         persistence.saveState(initial, emptyMap())
         assertTrue(persistence.hasPersistedState())
 
-        // 模拟冷启动：发现未确认的 crashGuardArmed 试用态 → 自动回滚 activeThemeId，保留合法单页与混搭
-        val coldReload = persistence.load(nowMs = 2000L, isColdStart = true)
-        assertTrue("冷启动必须触发试用崩溃守卫回滚", coldReload.recoveredFromTrialGuard)
+        // 即便在试用中保存其他设置，磁盘也只有已提交主题；冷启动不需要启动任何守卫。
+        val coldReload = persistence.load()
+        assertFalse(JSONObject(File(baseDir, "state.json").readText()).has("trial"))
+        assertFalse(coldReload.recoveredFromTrialGuard)
+        assertEquals(null, coldReload.store.currentConfig().trial)
         assertEquals(
             BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_DEFAULT),
             coldReload.store.currentConfig().activeThemeId
@@ -55,13 +58,27 @@ class ThemeStorePersistenceTest {
     }
 
     @Test
+    fun oldOnDiskCandidateIsNeverResumedEvenBeforeItsOldDeadline() {
+        val dir = tempFolder.newFolder("legacy")
+        val candidate = BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_IQIYI_GREEN)
+        val good = BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_ZHIHU_BLUE)
+        val state = File(dir, "state.json")
+        state.writeText(JSONObject().put("activeThemeId", candidate).put("lastKnownGoodThemeId", good)
+            .put("trial", JSONObject().put("candidateThemeId", candidate).put("expiresAtMs", Long.MAX_VALUE)).toString())
+        val report = ThemeStorePersistence(dir).load()
+        assertTrue(report.recoveredFromTrialGuard)
+        assertEquals(good, report.store.currentConfig().effectiveThemeId)
+        assertFalse(JSONObject(state.readText()).has("trial"))
+    }
+
+    @Test
     fun corruptStateJsonAndCorruptZip_recoverSafelyToBuiltinDefault() {
         val baseDir = tempFolder.newFolder("corrupt_themes")
         File(baseDir, "packages").mkdirs()
         File(baseDir, "packages/broken.rebtheme").writeText("not-a-zip")
         File(baseDir, "state.json").writeText("{broken-json")
 
-        val report = ThemeStorePersistence(baseDir).load(isColdStart = true)
+        val report = ThemeStorePersistence(baseDir).load()
         assertTrue(report.recoveredFromCorruption)
         assertEquals(listOf("broken.rebtheme"), report.skippedCorruptPackages)
         assertEquals(
@@ -147,7 +164,7 @@ class ThemeStorePersistenceTest {
             assertTrue(AppThemeStore.importAndPersist(filesDir, ThemePackageCodec.encodeZip(custom)).isSuccess)
             val store1 = AppThemeStore.get(filesDir)
             assertTrue(store1.startTrial(custom.manifest.id, nowMs = 1_000L))
-            assertTrue(store1.confirmTrial())
+            assertTrue(store1.confirmTrial(2_000L))
             assertEquals(null, store1.settingsStore.write(custom.manifest.id, accentDef, "#FF22C58B"))
             assertEquals(null, store1.settingsStore.write(custom.manifest.id, radiusDef, "18"))
             assertTrue(

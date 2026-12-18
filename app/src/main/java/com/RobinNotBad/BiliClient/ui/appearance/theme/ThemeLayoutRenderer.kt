@@ -86,6 +86,7 @@ object ThemeLayoutRenderer {
         val pageTitle: String?,
         val onPageTitleBound: ((TextView) -> Unit)?,
         val videoBindMode: Boolean,
+        val player: ((LayoutNode, View) -> Unit)? = null,
         val boundIds: HashSet<Int> = HashSet(),
         val mountedSlots: HashSet<String> = HashSet()
     ) {
@@ -178,6 +179,15 @@ object ThemeLayoutRenderer {
         }
     }
 
+    /** Scoped HUD entry point: no Activity navigation, video surface or host slots are handed to the document. */
+    fun inflatePlayerHud(activity: Activity, doc: LayoutDocument, appearance: ResolvedAppearance,
+                         bind: (LayoutNode, View) -> Unit): View? {
+        if (PlayerHudContract.validate(doc, PlayerHudContract.TARGET).isNotEmpty()) return null
+        val ctx = RenderContext(activity, null, appearance, activity.filesDir, emptyMap(),
+            null, null, null, videoBindMode = false, player = bind)
+        return try { buildNode(doc.root, ctx, "frame") } catch (_: Exception) { null }
+    }
+
     /** 补齐 VideoCardHolder 四个 lateinit 必填控件（未绑定的自动以 View.GONE 挂载，杜绝 NPE）。 */
     private fun ensureRequiredVideoCardViews(built: View, ctx: RenderContext): View {
         val missingTextIds = listOf(R.id.text_title, R.id.text_upname, R.id.text_viewcount)
@@ -229,6 +239,12 @@ object ThemeLayoutRenderer {
                 }
                 frame
             }
+            "radial" -> ThemeRadialLayout(ctx.context, node).apply {
+                for (child in node.children) {
+                    addView(buildNode(child, ctx, "frame"), buildLayoutParams(child, ctx, "frame"))
+                }
+            }
+            "seek" -> HudSeekBar(ctx.context)
             "grid" -> buildGrid(node, ctx)
             "card" -> buildCard(node, ctx)
             "text" -> buildText(node, ctx)
@@ -261,6 +277,7 @@ object ThemeLayoutRenderer {
 
         // 数据绑定 ID 映射
         applyBindMapping(view, node, ctx)
+        ctx.player?.invoke(node, view)
 
         // 宿主安全动作绑定（任意节点均可作为可点击入口，含视觉按压反馈）
         val actionId = node.action

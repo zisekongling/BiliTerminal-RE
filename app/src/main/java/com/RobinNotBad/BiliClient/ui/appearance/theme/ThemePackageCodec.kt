@@ -60,6 +60,9 @@ object ThemePackageCodec {
                     allErrors.add("layouts[$targetKey] 声明的布局文件缺失：$relPath")
                 } else {
                     val parsed = ThemeLayoutParser.parse(layoutBytes.toString(Charsets.UTF_8))
+                    if (parsed.document != null) {
+                        allErrors.addAll(PlayerHudContract.validate(parsed.document, targetKey, definition))
+                    }
                     if (!parsed.isValid) {
                         allErrors.add("layouts[$targetKey] ($relPath) 校验失败：${parsed.errors.joinToString("; ")}")
                     }

@@ -166,8 +166,8 @@ class ThemePluginEndToEndTest {
             val store = AppThemeStore.get(filesDir)
             assertTrue(store.startTrial(pageOnly.manifest.id, nowMs = 1000L, durationMs = 15_000L))
             AppThemeStore.persistCurrent(filesDir)
-            val reloaded = ThemeStorePersistence(themeDir).load(nowMs = 2000L, isColdStart = true)
-            assertTrue("冷启动必须触发未确认试用的自动回滚", reloaded.recoveredFromTrialGuard)
+            val reloaded = ThemeStorePersistence(themeDir).load()
+            assertEquals("重启后不能恢复未确认的试用", null, reloaded.store.currentConfig().trial)
             assertFalse(reloaded.store.currentConfig().activeThemeId == pageOnly.manifest.id)
         } finally {
             AppThemeStore.uninstallAndPersist(filesDir, "org.e2e.downloads_only")
@@ -229,7 +229,7 @@ class ThemePluginEndToEndTest {
             assertTrue("导入应成功: ${imp.validation.errors}", imp.isSuccess)
             val store = AppThemeStore.get(filesDir)
             assertTrue(store.startTrial(themeId, nowMs = 1_000L))
-            assertTrue(store.confirmTrial())
+            assertTrue(store.confirmTrial(2_000L))
             // 通过专属设置修改主色与圆角
             assertEquals(null, store.settingsStore.write(themeId, accentSetting, "#FF22C58B"))
             assertEquals(null, store.settingsStore.write(themeId, radiusSetting, "18"))
@@ -498,7 +498,7 @@ class ThemePluginEndToEndTest {
             assertTrue("DSL 主题包导入应成功: ${imp.validation.errors}", imp.isSuccess)
             val store = AppThemeStore.get(filesDir)
             assertTrue(store.startTrial(themeId, nowMs = 1_000L))
-            assertTrue(store.confirmTrial())
+            assertTrue(store.confirmTrial(2_000L))
             AppThemeStore.persistCurrent(filesDir)
 
             // 1. 菜单页整页重建 + 必留 menu_scroll 存活

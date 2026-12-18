@@ -227,7 +227,7 @@ class ThemePackageRoundTripTest {
             .put("themeSettings", JSONObject())
         File(baseDir, "state.json").writeText(raw.toString(2), Charsets.UTF_8)
 
-        val report = persistence.load(nowMs = 5_000L, isColdStart = false)
+        val report = persistence.load()
         assertFalse(report.recoveredFromTrialGuard)
         val cfg = report.store.currentConfig()
         assertEquals(custom.manifest.id, cfg.activeThemeId)

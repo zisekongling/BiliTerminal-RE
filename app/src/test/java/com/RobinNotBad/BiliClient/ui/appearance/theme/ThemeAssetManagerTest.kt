@@ -198,7 +198,7 @@ class ThemeAssetManagerTest {
         val store = ThemeStore()
         assertTrue(store.importPackage(zip).isSuccess)
         assertTrue(store.startTrial(themeId, nowMs = 1_000L))
-        assertTrue(store.confirmTrial())
+        assertTrue(store.confirmTrial(2_000L))
 
         // 回归验证：用户未改过全局专属设置时，downloads.list 单页配色、cardSvg 与声明式布局绝不能被全局默认值反杀！
         val resolvedDownloads = store.resolveCurrent(scope = AppearanceScope.Page("downloads.list"))
