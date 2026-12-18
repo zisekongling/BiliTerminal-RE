@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.video.MultiPageCacheAdapter
+import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -222,15 +223,29 @@ class MultiPageCacheActivity : BaseActivity() {
             MsgUtil.showMsg(getString(R.string.uitext_multipagecache_004))
             return
         }
-        // 入队交给下载服务：它在后台线程里做去重、建目录、写标记，最后给一条汇总提示并开跑，
-        // 页面这边不等（与番剧缓存页同口径）
-        DownloadService.startDownloadMultiPage(
-            info.aid, info.title, info.cover, qualityQn, pages, childNames.toList(), audioOnly
-        )
-        // 入队成功就撤销这些页的「已清状态」记号：清一次只解锁一次，
-        // 下回再进页面按磁盘的真实状态画（与番剧缓存页 BangumiCacheClearStore.restore 同口径）
-        VideoCacheClearStore.restore(pages.map { it.cid })
-        finish()
+        val qn = qualityQn
+        val onlyAudio = audioOnly
+        val estimates = pages.map { page ->
+            {
+                val data = PlayerData().also {
+                    it.aid = info.aid
+                    it.cid = page.cid
+                    it.qn = qn
+                }
+                CacheSizePreview.read(data, onlyAudio)
+            }
+        }
+        CacheSizePreview.confirm(this, qualityLabel, estimates) {
+            // 入队交给下载服务：它在后台线程里做去重、建目录、写标记，最后给一条汇总提示并开跑，
+            // 页面这边不等（与番剧缓存页同口径）
+            DownloadService.startDownloadMultiPage(
+                info.aid, info.title, info.cover, qn, pages, childNames.toList(), onlyAudio
+            )
+            // 入队成功就撤销这些页的「已清状态」记号：清一次只解锁一次，
+            // 下回再进页面按磁盘的真实状态画（与番剧缓存页 BangumiCacheClearStore.restore 同口径）
+            VideoCacheClearStore.restore(pages.map { it.cid })
+            finish()
+        }
     }
 
     companion object {

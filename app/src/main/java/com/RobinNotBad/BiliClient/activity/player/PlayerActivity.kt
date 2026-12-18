@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.model.ViewPoint
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.DashCloudConfig
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
@@ -75,6 +76,7 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -273,6 +275,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal lateinit var loading_text1: TextView
     internal lateinit var text_speed: TextView
     internal lateinit var text_newspeed: TextView
+
+    internal var statusStrip: PlayerStatusStrip? = null
 
     internal val batteryUi = PlayerBatteryUi(
         activity = this,
@@ -1605,6 +1609,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
             if (!ui.setControlsVisible(false)) return@Runnable
+            statusStrip?.setCollapsed(true)
             if (isPrepared && !isAudioOnlyMode) {
                 text_speed.visibility = View.GONE
                 btn_debug.visibility = View.GONE
@@ -1616,6 +1621,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         right_control.visibility = View.GONE
         left_control.visibility = View.GONE
         layout_top.visibility = View.GONE
+        statusStrip?.setCollapsed(true)
         bottom_buttons.visibility = View.GONE
         seekbar_progress.visibility = View.GONE
         btn_live_refresh.visibility = View.GONE
@@ -1835,7 +1841,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onPause() = onPauseImpl { super.onPause() }
 
-    override fun onResume() = onResumeImpl { super.onResume() }
+    private val rightSwipeBack = RightSwipeBack()
+
+    override fun onResume() = onResumeImpl {
+        super.onResume()
+        // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
+        rightSwipeBack.update(window, RightSwipeBack.isBlocked())
+    }
 
     override fun onStop() = onStopImpl { super.onStop() }
 
@@ -1844,7 +1856,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         OptionalFeatures.handleInteractionTimelineJump(this, requestCode, resultCode, data)
     }
 
-    override fun onDestroy() = onDestroyImpl { super.onDestroy() }
+    override fun onDestroy() = onDestroyImpl {
+        rightSwipeBack.clear()
+        super.onDestroy()
+    }
 
     /**
      * 拖动预览的附加画面由 `PlayerNewUiController` 持有（它要按当前位置换内容）。

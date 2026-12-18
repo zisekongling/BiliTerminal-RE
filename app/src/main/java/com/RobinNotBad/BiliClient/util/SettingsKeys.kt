@@ -281,6 +281,8 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+    /** 仅阻止右滑退出，不禁用实体键、无障碍返回或顶栏按钮。 */
+    const val BLOCK_RIGHT_SWIPE_BACK = "block_right_swipe_back"
     /** 主页面双击返回退出（反馈 #502）：开启后在主页面需 2 秒内按两次返回才退出，默认关。 */
     const val BACK_DOUBLE_EXIT = "back_double_exit"
     /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
@@ -677,6 +679,8 @@ object SettingsKeys {
     const val PLAYER_UI_SHOW_TITLE = "player_ui_show_title"
     const val PLAYER_UI_SHOW_BATTERY = "player_ui_show_battery"
     const val PLAYER_UI_SHOW_CLOCK = "player_ui_show_clock"
+    const val PLAYER_UI_STATUS_WHEN_HIDDEN = "player_ui_status_when_hidden"
+    const val PLAYER_UI_STATUS_SCALE = "player_ui_status_scale"
     /**
      * 顶栏电量改用**百分比数字**显示（默认关 = 仍画电池图标）。
      *
@@ -882,6 +886,7 @@ object SettingsKeys {
 
     /** 听歌模式音效均衡器预设（original / bass_boost / vocal_clear / night_soft）。 */
     const val AUDIO_EQ_PRESET = "audio_eq_preset"
+    const val AUDIO_EQ_CUSTOM = "audio_eq_custom_bands_v1"
 
     /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"

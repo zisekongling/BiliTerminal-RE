@@ -208,6 +208,9 @@
     <string name="player_package_aliang">com.aliangmaker.media</string>
     <string name="player_package_mtv">com.xinxiangshicheng.wearbiliplayer.cn</string>
 
+    <string name="setting_block_right_swipe_back">屏蔽右滑返回</string>
+    <string name="desc_block_right_swipe_legacy">关闭本应用的窗口右滑和短视频右滑退出，保留返回键。若 ROM 把右滑当作按键，应用无法区分，请在系统导航设置中调整。已打开的播放器需重新进入。</string>
+    <string name="desc_block_right_swipe_back">关闭本应用的右滑退出，并请求系统忽略从左边缘中段向右滑的返回，右边缘和返回键不变。部分 ROM 不支持；此时请调整系统导航设置。已打开的播放器需重新进入。</string>
     <string name="desc_back_disable">有一些手表（例如米兔等）是通过模拟按下返回键自行实现的右滑返回，若你在左右翻页时因触发滑动返回而退出页面，请开启此开关\n开启后，其他设备上则为按下返回键也不退出页面，并且右滑退出后会卡住。\n你可以使用菜单里的退出按钮结束本软件。\n正常用户无需打开。</string>
     <string name="desc_fav_single">打开此选项，添加收藏后即退出收藏页面，取消收藏不自动退出。</string>
     <string name="desc_fav_notice">打开此选项，退出收藏页面会提示收藏成功。\n但其实在你框选了收藏夹的时候就已经收藏了，这个选项只是为了看上去放心（</string>
@@ -416,6 +419,11 @@
     <string name="cache_quality_highest">最高画质</string>
     <string name="cache_quality_720p">720P</string>
     <string name="cache_quality_360p">360P</string>
+    <string name="text_cache_size_selection">%1$s · 已选 %2$d 项</string>
+    <string name="text_cache_size_loading">正在估算媒体大小，可直接开始缓存。</string>
+    <string name="text_cache_size_unknown">预计缓存大小：未知。仍可开始缓存。</string>
+    <string name="text_cache_size_value">预计缓存大小：约 %1$s\n仅媒体，不含附件和临时文件。</string>
+    <string name="btn_cache_size_start">开始缓存</string>
     <string name="cache_quality_audio_only">仅音频</string>
     <string name="cache_quality_dialog">弹出选择框</string>
     <string name="cache_quality_4k">4K</string>
@@ -2124,6 +2132,8 @@
     <string name="text_space_video_empty_failed">加载失败，请下拉重试</string>
     <!-- 用户主页「TA 的专栏」：空间内搜索 -->
     <string name="hint_search_space_article">搜索 TA 的专栏~</string>
+    <string name="text_space_article_sort_title">专栏排序</string>
+    <string name="text_space_article_sort_oldest">最早发布</string>
     <string name="text_space_article_empty">TA 还没有投稿过专栏~</string>
     <string name="text_space_article_empty_search">没有搜到相关专栏~</string>
     <string name="uitext_favoritefoldercreateactivity_001">创建成功</string>
@@ -3528,6 +3538,10 @@
     <string name="setting_player_ui_battery_percent">电量显示百分比</string>
     <string name="desc_player_ui_battery_percent">把顶栏的电池图标换成百分比数字；充电时变绿并带闪电标记，低电量变红</string>
     <string name="setting_player_ui_show_clock">显示时钟</string>
+    <string name="setting_player_ui_status_when_hidden">收起控制栏后仍显示时间和电量</string>
+    <string name="desc_player_ui_status_when_hidden">仅保留已开启的时钟和电量，不显示标题或按钮。</string>
+    <string name="setting_player_ui_status_scale">时间和电量大小</string>
+    <string name="desc_player_ui_status_scale">只调整播放器里的时钟、电池图标和电量百分比。</string>
     <!-- 布局编辑 -->
     <string name="setting_player_ui_pick_button">选一个按钮</string>
     <string name="setting_player_ui_pick_button_replace">换成哪个按钮</string>
@@ -4485,6 +4499,22 @@
     <string name="audio_tool_eq">音效均衡器 EQ</string>
     <string name="audio_tool_eq_item">音效 EQ · %1$s</string>
     <string name="audio_eq_original">原声</string>
+    <string name="audio_eq_custom">自定义</string>
+    <string name="audio_eq_custom_edit">自定义频段</string>
+    <string name="audio_eq_band_value">%1$d Hz · %2$+.1f dB</string>
+    <string name="audio_eq_edit_help">调整后点「应用」才会改变声音。</string>
+    <string name="audio_eq_chart_help">频段增益（dB，非实时频谱）</string>
+    <string name="audio_eq_chart_description">增益曲线，%1$d 个频段，最低 %2$+.1f dB，最高 %3$+.1f dB</string>
+    <string name="audio_eq_axis_db">%1$+.1f</string>
+    <string name="audio_eq_axis_hz">%1$d Hz</string>
+    <string name="audio_eq_template">选择预设</string>
+    <string name="audio_eq_template_state">曲线：%1$s（可切换）</string>
+    <string name="audio_eq_bypass">原声（关闭音效）</string>
+    <string name="audio_eq_restore">上次保存的自定义</string>
+    <string name="audio_eq_flat">全部归零</string>
+    <string name="audio_eq_apply">应用</string>
+    <string name="audio_eq_unavailable">当前播放会话无法使用均衡器。请先播放歌曲，或检查设备是否支持此音效。</string>
+    <string name="audio_eq_apply_failed">未应用。播放会话或音效能力可能已改变，请重新打开均衡器。</string>
     <string name="audio_eq_bass">重低音</string>
     <string name="audio_eq_vocal">人声清澈</string>
     <string name="audio_eq_night">深夜助眠</string>

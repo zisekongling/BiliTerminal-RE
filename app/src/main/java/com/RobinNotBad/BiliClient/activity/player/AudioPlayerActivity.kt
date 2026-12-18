@@ -52,6 +52,7 @@ import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
+import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
 import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
@@ -910,19 +911,22 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     private fun showEqDialog() {
-        val presets = AudioEqPreset.entries
-        val labels = presets.map { eqPresetLabel(it) }
-        val checked = presets.indexOf(latestSnapshot.eqPreset).coerceAtLeast(0)
-        TerminalDialog.singleChoice(
-            context = this,
-            title = getString(R.string.audio_tool_eq),
-            items = labels,
-            checked = checked
-        ) { sheet, idx ->
-            AudioPlayerService.dispatchSetEqPreset(presets[idx])
-            MsgUtil.showMsg(getString(R.string.audio_tool_eq_item, labels[idx]))
-            sheet.dialog.dismiss()
-        }.show()
+        val editor = AudioPlayerService.eqEditorState()
+        if (editor == null) {
+            // 不画虚构的频段；仍允许用户关闭保存的音效选择。
+            TerminalDialog.actionList(this, getString(R.string.audio_tool_eq), getString(R.string.audio_eq_unavailable),
+                listOf(getString(R.string.audio_eq_bypass))) {
+                val ok = AudioPlayerService.applyEqualizer(AudioEqPreset.ORIGINAL)
+                MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(AudioEqPreset.ORIGINAL))
+                    else getString(R.string.audio_eq_unavailable))
+            }.show()
+            return
+        }
+        AudioEqBandEditor.show(this, editor, ::eqPresetLabel) { preset, levels ->
+            val ok = AudioPlayerService.applyEqualizer(preset, editor, levels)
+            MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(preset))
+                else getString(R.string.audio_eq_apply_failed))
+        }
     }
 
     private fun showVolumeDialog() {
@@ -1003,6 +1007,7 @@ class AudioPlayerActivity : BaseActivity() {
         AudioEqPreset.BASS_BOOST -> getString(R.string.audio_eq_bass)
         AudioEqPreset.VOCAL_CLEAR -> getString(R.string.audio_eq_vocal)
         AudioEqPreset.NIGHT_SOFT -> getString(R.string.audio_eq_night)
+        AudioEqPreset.CUSTOM -> getString(R.string.audio_eq_custom)
     }
 
     private fun formatSleepShort(snap: AudioPlaybackSnapshot): String = when (snap.sleepTimer.mode) {

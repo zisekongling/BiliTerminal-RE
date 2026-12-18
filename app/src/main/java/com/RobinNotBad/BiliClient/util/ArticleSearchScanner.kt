@@ -6,7 +6,7 @@ import com.RobinNotBad.BiliClient.model.ArticleCard
  * 空间专栏的本地搜索。
  *
  * <p>B 站空间专栏接口没有服务端 keyword 参数（实测传了也被忽略，返回与不传完全相同），
- * 只能从第一页起逐页拉取该 UP 的专栏、按标题过滤，凑满一批再交给界面。
+ * 只能按显示顺序逐页拉取该 UP 的专栏、按标题过滤，凑满一批再交给界面。
  * 把「翻页—过滤—凑批」抽成纯逻辑，方便 JVM 单测覆盖跨页、触底、失败与取消边界；
  * 网络请求由调用方通过 `fetch` 提供。
  */
@@ -15,7 +15,7 @@ object ArticleSearchScanner {
     /** 每批至少凑多少条命中才停（与接口单页上限 30 一致，一屏够用；命中所在整页一起收，实际可能略多） */
     const val BATCH_SIZE = 30
 
-    /** 服务端一页的结果：failed = 接口没给 data；exhausted = 已到底（返回空列表或接口标记到底） */
+    /** 一页的结果（显示顺序由调用方提供）：failed = 接口没给 data；exhausted = 已到底（返回空列表或接口标记到底） */
     data class Page(val articles: List<ArticleCard>, val exhausted: Boolean, val failed: Boolean)
 
     /** 一批扫描结果：articles = 本批命中（不过滤时就是整页）；nextPage = 下次继续的页码；failed = 中途失败 */

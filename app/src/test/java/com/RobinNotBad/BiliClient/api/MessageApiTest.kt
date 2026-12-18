@@ -56,6 +56,29 @@ class MessageApiTest {
         assertEquals(0, MessageApi.parseLikeItems(null).length())
     }
 
+    /** 首页应把 latest.items 放在最前面，并按 id 去重，避免新点赞排在旧赞后面。 */
+    @Test
+    fun parseLikeItems_firstPagePrependsLatestAndDeduplicates() {
+        val data = JSONObject(
+            """{"latest":{"items":[{"id":10},{"id":2}]},"total":{"items":[{"id":2},{"id":1}]}}"""
+        )
+        val items = MessageApi.parseLikeItems(data, true)
+        assertEquals(3, items.length())
+        assertEquals(10L, items.getJSONObject(0).getLong("id"))
+        assertEquals(2L, items.getJSONObject(1).getLong("id"))
+        assertEquals(1L, items.getJSONObject(2).getLong("id"))
+    }
+
+    @Test
+    fun parseLikeItems_subsequentPageSkipsLatest() {
+        val data = JSONObject(
+            """{"latest":{"items":[{"id":10}]},"total":{"items":[{"id":2},{"id":1}]}}"""
+        )
+        val items = MessageApi.parseLikeItems(data, false)
+        assertEquals(2, items.length())
+        assertEquals(2L, items.getJSONObject(0).getLong("id"))
+    }
+
     /** 游标与 items 同层，同样两处都认；原来只看 data.cursor，取不到就再也不翻页。 */
     @Test
     fun parseLikeCursor_readsBothShapes() {

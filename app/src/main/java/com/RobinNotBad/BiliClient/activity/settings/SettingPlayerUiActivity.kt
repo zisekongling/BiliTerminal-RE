@@ -567,7 +567,9 @@ class SettingPlayerUiActivity : BaseActivity() {
                         R.string.setting_player_ui_show_title,
                         R.string.setting_player_ui_show_battery,
                         R.string.setting_player_ui_battery_percent,
-                        R.string.setting_player_ui_show_clock
+                        R.string.setting_player_ui_show_clock,
+                        R.string.setting_player_ui_status_when_hidden,
+                        R.string.setting_player_ui_status_scale
                     )
                 )
             }

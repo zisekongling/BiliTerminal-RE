@@ -126,6 +126,7 @@ internal fun PlayerActivity.onResumeImpl(callSuper: () -> Unit) {
     // 设置页里改完「电量显示百分比」返回播放页立即生效。排在按钮布局之后：
     // 新版 UI 的 render() 会重排顶栏（removeAllViews 后重新 addView），先刷新再排也不影响，
     // 但排在后面能保证百分比控件已经在树上、拿到的是最终状态。
+    statusStrip?.refresh(newPlayerUi != null)
     batteryUi.refreshDisplay()
     // 设置页里改完「快退/快进步长」返回播放页立即生效：按钮上的文字就是步长
     if (hasBound_seek_back_btn) refreshSeekButtons()
