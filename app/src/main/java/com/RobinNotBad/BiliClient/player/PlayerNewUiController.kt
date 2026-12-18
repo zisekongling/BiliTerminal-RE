@@ -83,6 +83,7 @@ class PlayerNewUiController(
     private val liveOnlineRaw: () -> String? = { null },
 ) {
     private val overlay = FrameLayout(activity)
+    internal fun themeHudStockLayer(): View = overlay
     private val buttons = FrameLayout(activity)
     private val gridHost = FrameLayout(activity)
     private val grid = LinearLayout(activity)

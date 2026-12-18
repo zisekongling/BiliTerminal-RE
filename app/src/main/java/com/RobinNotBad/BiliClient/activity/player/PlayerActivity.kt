@@ -1,5 +1,9 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
+import com.RobinNotBad.BiliClient.ui.appearance.theme.HudState
+import com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerThemeHud
+import com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerHudContract
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.UiText
@@ -310,6 +314,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
     private var capacityResolved = false
     private var newPlayerUi: PlayerNewUiController? = null
+    private var themeHud: PlayerThemeHud? = null
+    private var preferStockHud = false
+    private var hudStoreRevision = -1
+
 
     /**
      * 封面色取色的 Glide 目标。
@@ -1648,6 +1656,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun onBackPressed() {
         // 触摸锁定期间不允许离开播放页：先把锁定按钮点出来作为反馈（再点它才解锁）
         if (interceptLockedExit()) return
+        themeHud?.let {
+            it.cancel()
+            if (!it.dismissMore()) restoreStockHud()
+            return
+        }
         // 反馈 #117 / #135 / #139②：以前这里是「开了左右滑动控制进度就吞掉返回键」，再叠一道
         // 全局「禁用返回键」，两条都开着时播放页就彻底退不出去（表现为卡死）。默认开的开关让
         // 外部返回键 / 侧键 / 表冠返回直接退出，两个旧开关都不再拦；关掉时保持旧语义。
@@ -1882,7 +1895,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Logu.v("加载", "加载")
-        val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
+        val theme = ColorScheme.getCurrentThemeName()
         // 主题映射统一在 ColorScheme.themeResId（此前这里复制了一份与 BaseActivity 相同的 when）
         //
         // 系统窗口层的右滑返回（android:windowSwipeToDismiss）在两层之间权衡：
@@ -2042,6 +2055,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         initVolumePanel()
         // 倍速按钮在加载阶段就应按业务可见性显示，支持提前展开调整并显示预设倍速
         initSpeedButton()
+        preferStockHud = savedInstanceState?.getBoolean("player_hud_use_stock", false) == true
+        if (!preferStockHud && !isLiveMode && !isLocalAudioFile) installThemeHud()
 
         if (isLiveMode) {
             btn_control.visibility = View.GONE
@@ -2818,6 +2833,76 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
     }
 
+    private fun installThemeHud() {
+        // Render & validate before touching native chrome; the Surface, seek pipeline, subtitles, dialogs
+        // and lock overlay stay in their original containers. A theme never sees a media or permission API.
+        hudStoreRevision = AppThemeStore.storeRevision()
+        var statusExpires = 0L
+        var clockLabel = ""
+        var batteryLabel = ""
+        val hud = try {
+            PlayerThemeHud.create(this, {
+                // Pointer motion may refresh the preview many times per second. Never query system services per move.
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now >= statusExpires) {
+                    statusExpires = now + 1000L
+                    clockLabel = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date())
+                    val percent = if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_BATTERY, true))
+                        currentBatteryPercent() else -1
+                    batteryLabel = if (percent in 0..100) "$percent%" else ""
+                }
+                HudState(video_now.toLong(), video_all.toLong(), isPlaying, isPrepared, videoTitle.orEmpty(), clockLabel, batteryLabel)
+            }, ::runThemePlayerAction, { target ->
+                PlayerHudContract.clampedSeek(target, video_all.toLong(), isPrepared && !destroyed && !isFinishing && !isLiveMode,
+                    PlayerLockPolicy.isLocked(lockPhase))?.let { seekToPosition(it, true) }
+            }, ::themePlayerActionAvailable, ::autohideReset, ::restoreStockHud)
+        } catch (_: Exception) { null } ?: return
+        val root = findViewById<ViewGroup>(R.id.root_layout)
+        val stock = listOfNotNull(layout_top, findViewById<View>(R.id.bottom_control), right_control,
+            text_progress, text_online, left_control, btn_debug, newPlayerUi?.themeHudStockLayer())
+            .filter { it.parent === root || it.parent === layout_control }
+        if (hud.mount(layout_control, stock)) themeHud = hud
+    }
+
+    private fun themePlayerActionAvailable(action: String): Boolean {
+        if (destroyed || isFinishing || PlayerLockPolicy.isLocked(lockPhase)) return false
+        return when (action) {
+            "@player/back", "@player/more", "@player/lock" -> true
+            "@player/toggle" -> isPrepared || playerError
+            "@player/seek_back", "@player/seek_forward" -> isPrepared && !isLiveMode && video_all > 0
+            "@player/quality" -> isPrepared && slotAvailableFor(PlayerButtons.QUALITY) && !qnStrList.isNullOrEmpty()
+            "@player/danmaku" -> isPrepared && hasDanmaku
+            "@player/loop", "@player/speed" -> isPrepared && !isLiveMode
+            "@player/volume_down", "@player/volume_up" -> true
+            else -> false
+        }
+    }
+
+    private fun runThemePlayerAction(action: String) {
+        if (!themePlayerActionAvailable(action)) return
+        when (action) {
+            "@player/back" -> finish()
+            "@player/toggle" -> controlVideo()
+            "@player/seek_back" -> seekByStep(-PlayerSeekStepPolicy.load())
+            "@player/seek_forward" -> seekByStep(PlayerSeekStepPolicy.load())
+            "@player/lock" -> onLockButtonClick()
+            "@player/danmaku" -> btn_danmaku.performClick()
+            "@player/speed" -> text_speed.performClick()
+            "@player/loop" -> btn_loop.performClick()
+            "@player/quality" -> showQualitySelectorCard()
+            "@player/volume_down" -> changeVolume(false)
+            "@player/volume_up" -> changeVolume(true)
+        }
+    }
+
+    private fun restoreStockHud() {
+        val hud = themeHud ?: return
+        themeHud = null
+        preferStockHud = true
+        hud.unmount()
+        showcon()
+    }
+
     private fun autohideReset() {
         layout_control.removeCallbacks(hidecon)
         layout_control.postDelayed(hidecon, 4000)
@@ -2831,6 +2916,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 各判一次，结论还可能相反——那正是双击暂停与双击后拖动缩放互相打架的来源。
      */
     private fun clickUI() {
+        themeHud?.let { if (it.shown) { it.setShown(false) } else showcon(); return }
         if (layout_top.visibility == View.GONE) showcon()
         else {
             // 新版：单击属于用户主动收起，暂停时也得收得掉（常驻只针对自动隐藏）。
@@ -2935,6 +3021,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private fun showcon() {
         // 锁定期间控制栏必须整体保持隐藏，任何「显示控制栏」的路径都在这里被挡掉
         if (PlayerLockPolicy.isLocked(lockPhase)) return
+        themeHud?.let { it.setShown(true); autohideReset(); return }
         if (newPlayerUi != null) {
             newPlayerUi?.setControlsVisible(true)
             if (!isLiveMode && !isAudioOnlyMode) {
@@ -3000,6 +3087,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 反馈 #449：正在拖进度条时绝不自动隐藏。控制栏一收起，进度条会被置 GONE，
         // 拖到一半的触摸随之被系统 CANCEL，onStopTrackingTouch 不再回调，isSeeking 就永久卡在 true。
         if (isSeeking) return@Runnable
+        themeHud?.let {
+            if (!it.interacting && !it.expanded) it.setShown(false)
+            return@Runnable
+        }
         newPlayerUi?.let { ui ->
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
@@ -3195,6 +3286,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val target = phase
         lockPhase = target
         if (PlayerLockPolicy.isLocked(target)) {
+            themeHud?.setShown(false)
             if (onLongClick) endLongPressBoost()
             hideBatteryAudioBanner()
         }
@@ -3372,6 +3464,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * （只有左列 left_control 声明在它之后，靠 initButtonSlots 旧版分支的 bringToFront 才在下面，见 #514）。
      */
     private fun onCardScrimChanged(open: Boolean) {
+        if (open) themeHud?.cancel()
         val ui = newPlayerUi ?: return
         when (PlayerCardChromePolicy.actionFor(open, PlayerLockPolicy.isLocked(lockPhase))) {
             PlayerCardChromePolicy.Action.HIDE_CONTROLS -> {
@@ -7902,6 +7995,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 只存原始类型。存的是"播放到哪了"这个瞬时状态——官方 saving-states 指南里
         // 瞬时状态就该走 onSaveInstanceState（大对象才需要 ViewModel/持久化）。
         super.onSaveInstanceState(outState)
+        outState.putBoolean("player_hud_use_stock", preferStockHud)
         if (!isLiveMode && isPrepared) outState.putInt(STATE_POSITION, video_now)
     }
 
@@ -8038,12 +8132,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
         scaleFedByControlListener = false
+        val hudInput = themeHud?.handlingInput == true
         val handled = super.dispatchTouchEvent(ev)
         val cardOpen = ::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE
         // 锁定态不补喂（26.11.21 反馈：锁屏后仍能缩放）。遮罩把 layout_control 藏起来以后，
         // 兜底投喂原样把双指事件交给 detector，等于绕过锁定；锁定的约定是「只留一个解锁图标」。
         val locked = PlayerLockPolicy.isLocked(lockPhase)
-        if (!cardOpen && !locked) {
+        if (!cardOpen && !locked && !hudInput && themeHud?.handlingInput != true) {
             val detector = scaleGestureDetector
             if (detector != null && !scaleFedByControlListener) {
                 detector.onTouchEvent(ev)
@@ -8059,6 +8154,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     override fun onPause() {
+        themeHud?.setForeground(false)
         super.onPause()
         cancelPendingDoubleTap()
         Logu.v("onPause")
@@ -8122,6 +8218,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onResume() {
         super.onResume()
+        if (!preferStockHud && !isFinishing && !PlayerLockPolicy.isLocked(lockPhase) &&
+            hudStoreRevision >= 0 && hudStoreRevision != AppThemeStore.storeRevision()) {
+            // Returning from theme settings can change the HUD, but must not recreate a playing Activity.
+            themeHud?.unmount()
+            themeHud = null
+            installThemeHud()
+            if (themeHud == null) showcon()
+        }
+        themeHud?.setForeground(true)
         Logu.v("onResume")
         // 沉浸式全屏：从设置页 /「关于」等页面回来时系统栏可能已经重新出现，这里按开关状态再压一次；
         // 开关刚被关掉时这一步也负责把导航栏放回来。
@@ -8261,6 +8366,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     override fun onDestroy() {
+        themeHud?.setForeground(false)
         dismissPrepareTimeout()
         // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
         // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，

@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import android.app.Activity
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -54,7 +55,7 @@ object UiStyle {
     /** 把存档值规整到合法档位；不认识的值一律当默认。 */
     fun normalize(value: String?): String = if (value != null && value in VALUES) value else DEFAULT
 
-    fun current(): String = normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
+    fun current(): String = AppThemeStore.previewUiStyleKey() ?: normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
 
     fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
 

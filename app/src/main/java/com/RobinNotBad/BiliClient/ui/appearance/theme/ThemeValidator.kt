@@ -38,6 +38,7 @@ object ThemeValidator {
         "effects.background_scrim",
         "layout.template",
         "layout.dsl_v2",
+        PlayerHudContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",

@@ -3,6 +3,8 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
+
 import argparse
 import hashlib
 import io
@@ -38,6 +40,7 @@ KNOWN_HOST_CAPABILITIES = {
     "effects.background_scrim",
     "layout.template",
     "layout.dsl_v2",
+    HUD_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -47,7 +50,7 @@ KNOWN_HOST_CAPABILITIES = {
 ALLOWED_SCOPES = {"global", "module", "page", "region", "component"}
 ALLOWED_SETTING_TYPES = {"switch", "single_choice", "slider", "number", "color", "image", "font", "section"}
 ALLOWED_DSL_NODE_TYPES = {
-    "column", "row", "stack", "grid", "card", "text", "image", "svg", "button", "spacer", "slot"
+    "column", "row", "stack", "grid", "radial", "seek", "card", "text", "image", "svg", "button", "spacer", "slot"
 }
 ALLOWED_DSL_ACTIONS = {
     "@action/back",
@@ -92,7 +95,7 @@ def _validate_dsl_layout(doc, file_label, errors):
             errors.append(f"{file_label}:{path}: 不支持的节点类型 {ntype!r}")
             return
         act = node.get("action")
-        if act is not None and str(act).strip() not in ("", *ALLOWED_DSL_ACTIONS):
+        if act is not None and str(act).strip() not in ("", *ALLOWED_DSL_ACTIONS, *HUD_ACTIONS):
             errors.append(f"{file_label}:{path}: 不允许的宿主动作 {act!r}")
         svg_asset = node.get("svgAsset")
         if svg_asset is not None:
@@ -417,6 +420,10 @@ def validate_rebtheme_zip(zip_path_or_bytes):
             errors.append(f"layouts.{target_key} ({rel_path}): JSON 解析失败: {exc}")
             continue
         _validate_dsl_layout(dsl_doc, rel_path, errors)
+        req = manifest.get("requires", [])
+        settings = theme.get("settings", [])
+        errors.extend(validate_hud_layout(dsl_doc, target_key, req if isinstance(req, list) else [],
+                                          settings if isinstance(settings, list) else []))
 
     return dict(ok=(len(errors) == 0), errors=errors, warnings=warnings, manifest=manifest, theme=theme)
 

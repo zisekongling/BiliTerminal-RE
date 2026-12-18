@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import org.json.JSONObject
 import java.io.File
@@ -10,7 +11,7 @@ import java.io.File
  * 目录结构：
  * ```text
  * <baseDir>/
- *   ├── state.json            # 生效配置、单页映射、混搭、试用/崩溃守卫、主题专属设置
+ *   ├── state.json            # 生效配置、单页映射、混搭、主题专属设置；不含未确认的试用
  *   └── packages/<id>.rebtheme # 已校验通过并安装的第三方主题包
  * ```
  *
@@ -33,8 +34,8 @@ class ThemeStorePersistence(private val baseDir: File) {
     /** 仅当持久化目录已存在且有状态文件时才读取（未装外部主题时零 IO）。 */
     fun hasPersistedState(): Boolean = stateFile.isFile
 
-    /** 加载已安装主题包与状态，并自动执行冷启动崩溃守卫与试用超时巡检。 */
-    fun load(nowMs: Long = System.currentTimeMillis(), isColdStart: Boolean = false): LoadReport {
+    /** 加载已安装主题包与已确认的配置；兼容早期版本写到磁盘的未确认试用。 */
+    fun load(): LoadReport {
         val registry = ThemeRegistry()
         val settingsBacking = LinkedHashMap<String, String>()
         val settingsStore = ThemeSettingsStore(settingsBacking)
@@ -110,30 +111,10 @@ class ThemeStorePersistence(private val baseDir: File) {
                 }
             }
 
-            // 恢复生效主题与试用态
-            val trialObj = json.optJSONObject("trial")
-            var recoveredTrial = false
-            var restoredTrial: TrialState? = null
-            if (trialObj != null) {
-                val cand = trialObj.optString("candidateThemeId", "")
-                if (cand.isNotEmpty() && registry.get(cand) != null) {
-                    restoredTrial = TrialState(
-                        candidateThemeId = cand,
-                        previousThemeId = safeLastGood,
-                        startedAtMs = trialObj.optLong("startedAtMs", 0L),
-                        expiresAtMs = trialObj.optLong("expiresAtMs", 0L),
-                        crashGuardArmed = trialObj.optBoolean("crashGuardArmed", true)
-                    )
-                } else {
-                    recoveredTrial = true
-                }
-            }
-            store.restoreConfig(activeThemeId = safeActive, lastKnownGoodThemeId = safeLastGood, trial = restoredTrial)
-            // 冷启动发现崩溃守卫仍开启，或试用已超时：回滚到上次可用主题并清除试用态
-            if (restoredTrial != null && store.checkAutoRecovery(nowMs = nowMs, isColdStart = isColdStart)) {
-                recoveredTrial = true
-            }
-
+            // 老版本会把候选写为 active，并把最后确认的主题记在 lastKnownGood。
+            // 不用已经过期的会话时间，也不推测当时两项独立的旧外观偏好。
+            val recoveredTrial = json.optJSONObject("trial") != null
+            store.restoreConfig(if (recoveredTrial) safeLastGood else safeActive, safeLastGood)
             if (recoveredTrial) {
                 saveState(store, settingsBacking)
             }
@@ -183,15 +164,6 @@ class ThemeStorePersistence(private val baseDir: File) {
             put("componentMixins", JSONObject().apply {
                 for ((k, v) in cfg.componentMixins) put(k, v)
             })
-            cfg.trial?.let { t ->
-                put("trial", JSONObject().apply {
-                    put("candidateThemeId", t.candidateThemeId)
-                    put("previousThemeId", t.previousThemeId)
-                    put("startedAtMs", t.startedAtMs)
-                    put("expiresAtMs", t.expiresAtMs)
-                    put("crashGuardArmed", t.crashGuardArmed)
-                })
-            }
             put("themeSettings", JSONObject().apply {
                 for ((k, v) in settingsBacking) put(k, v)
             })
@@ -228,23 +200,83 @@ object AppThemeStore {
      */
     fun hasActivePluginOverrides(filesDir: File): Boolean {
         cachedHasOverrides?.let { return it }
-        val p = persistence ?: ThemeStorePersistence(File(filesDir, "rebili_themes"))
-        if (!p.hasPersistedState()) {
-            cachedHasOverrides = false
-            return false
+        synchronized(lock) {
+            cachedHasOverrides?.let { return it }
+            val p = persistence ?: ThemeStorePersistence(File(filesDir, "rebili_themes"))
+            if (!p.hasPersistedState()) {
+                cachedHasOverrides = false
+                return false
+            }
+            // get 在同一把锁内加载并计算标记，避免旧探测并发覆盖刚开始的试用状态。
+            get(filesDir)
+            return cachedHasOverrides == true
         }
-        val s = get(filesDir)
-        return recomputeOverrideFlag(s)
     }
 
     private fun recomputeOverrideFlag(s: ThemeStore): Boolean {
         val cfg = s.currentConfig()
-        val activeDef = s.registry.get(cfg.activeThemeId)
+        val activeDef = s.registry.get(cfg.effectiveThemeId)
         val has = (activeDef != null && activeDef.manifest.source != ThemeSource.BUILTIN) ||
             cfg.pageThemeOverrides.isNotEmpty() ||
             cfg.componentMixins.isNotEmpty()
+        val preview = activeDef?.takeIf { cfg.trial != null && it.manifest.source == ThemeSource.BUILTIN }
+        if (builtinPreview !== preview) {
+            builtinPreview = preview
+            ColorScheme.invalidateCache()
+        }
         cachedHasOverrides = has
         return has
+    }
+
+    /** 只查内存；渲染旧配色/风格时不初始化主题仓库，不写 SharedPreferences。 */
+    fun currentTrial(): TrialState? = store?.currentConfig()?.trial
+
+    @Volatile private var builtinPreview: ThemeDefinition? = null
+    fun previewSchemeKey(): String? = builtinPreview?.legacySchemeKey
+    fun previewUiStyleKey(): String? = builtinPreview?.legacyUiStyleKey
+
+    private fun notifyTrialChanged(s: ThemeStore) {
+        recomputeOverrideFlag(s)
+        revisionCounter++
+        PageAppearanceContext.clearCache()
+    }
+
+    fun startTrial(filesDir: File, candidateId: String, nowMs: Long): Boolean = synchronized(lock) {
+        val s = get(filesDir)
+        if (!s.startTrial(candidateId, nowMs)) return false
+        notifyTrialChanged(s)
+        true
+    }
+
+    /** expected 来自用户看见的横幅；延迟到达的旧按钮事件不应确认或取消后一次试用。 */
+    fun confirmTrial(filesDir: File, expected: TrialState, nowMs: Long): Boolean = synchronized(lock) {
+        val s = get(filesDir)
+        if (s.currentConfig().trial !== expected) return false
+        val confirmed = s.confirmTrial(nowMs)
+        if (confirmed) {
+            val def = s.registry.get(expected.candidateThemeId)
+            persistence?.saveState(s, s.settingsStore.exportAll())
+            if (def?.manifest?.source == ThemeSource.BUILTIN) {
+                def.legacySchemeKey?.let(AppearanceManager::setTheme)
+                def.legacyUiStyleKey?.let(AppearanceManager::setUiStyle)
+            }
+        }
+        notifyTrialChanged(s)
+        confirmed
+    }
+
+    fun cancelTrial(expected: TrialState): Boolean = synchronized(lock) {
+        val s = store ?: return false
+        if (s.currentConfig().trial !== expected || !s.cancelTrial()) return false
+        notifyTrialChanged(s)
+        true
+    }
+
+    fun expireTrial(nowMs: Long): Boolean = synchronized(lock) {
+        val s = store ?: return false
+        if (!s.expireTrial(nowMs)) return false
+        notifyTrialChanged(s)
+        true
     }
 
     /** 冷启动自检：若从未写入过主题包状态则零 IO 立即返回；若上次试用异常退出则自动回滚。 */
@@ -257,7 +289,7 @@ object AppThemeStore {
         }
         synchronized(lock) {
             persistence = p
-            val report = p.load(nowMs = System.currentTimeMillis(), isColdStart = true)
+            val report = p.load()
             store = report.store
             recomputeOverrideFlag(report.store)
             return report.recoveredFromTrialGuard || report.recoveredFromCorruption
@@ -271,7 +303,7 @@ object AppThemeStore {
             val dir = File(filesDir, "rebili_themes")
             val p = ThemeStorePersistence(dir)
             persistence = p
-            val report = p.load(nowMs = System.currentTimeMillis(), isColdStart = false)
+            val report = p.load()
             store = report.store
             recomputeOverrideFlag(report.store)
             return report.store
@@ -333,6 +365,8 @@ object AppThemeStore {
             persistence = null
             store = null
             cachedHasOverrides = null
+            builtinPreview = null
+            ColorScheme.invalidateCache()
             revisionCounter = 0
         }
     }

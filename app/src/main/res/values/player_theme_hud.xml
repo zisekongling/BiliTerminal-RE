@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_theme_hud_stock">原生控件</string>
+    <string name="player_theme_hud_seek">播放进度</string>
+    <string name="player_theme_hud_toggle">播放 / 暂停</string>
+    <string name="player_theme_hud_back">返回</string>
+    <string name="player_theme_hud_seek_back">快退</string>
+    <string name="player_theme_hud_seek_forward">快进</string>
+    <string name="player_theme_hud_more">更多</string>
+    <string name="player_theme_hud_lock">锁定</string>
+    <string name="player_theme_hud_quality">清晰度</string>
+    <string name="player_theme_hud_danmaku">弹幕</string>
+    <string name="player_theme_hud_speed">倍速</string>
+    <string name="player_theme_hud_volume_down">音量减</string>
+    <string name="player_theme_hud_volume_up">音量加</string>
+    <string name="player_theme_hud_loop">循环</string>
+    <string name="player_theme_hud_play">播放</string>
+    <string name="player_theme_hud_pause">暂停</string>
+</resources>
