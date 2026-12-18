@@ -365,7 +365,7 @@ internal fun PlayerActivity.initSeekbars() {
 }
 
 /**
- * 给进度条装「二次缓出阻尼」拖动（控制台反馈 #449，算法见 [PlayerSeekDamping]）。
+ * 给进度条装「平方阻尼」拖动（控制台反馈 #449，算法见 [PlayerSeekDamping]）。
  *
  * 为什么用 OnTouchListener：SeekBar 自己的拖动是「手指绝对位置 → 进度」，改不掉。装一层
  * 触摸监听并返回 true 就把它接管过来——进度全部按位移算出来再写回 `progress`，写回仍会走

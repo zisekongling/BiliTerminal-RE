@@ -471,11 +471,11 @@ object SettingsKeys {
      */
     const val PLAYER_SWIPE_SEEK_SCALE = "player_swipe_seek_scale"
     /**
-     * 拖动进度条时是否启用二次缓出阻尼（默认开，存档 "true"）。
+     * 拖动进度条时是否启用平方阻尼（默认开，存档 "true"）。
      *
-     * 控制台反馈 #449：开着时按住那一刻的进度当锚点，按缓出曲线叠加相对位移——起手响应最快、
-     * 随位移增加逐渐变慢（见 `player/PlayerSeekDamping.kt`）；关掉即回到「点哪跳哪」的绝对映射，
-     * 两种手感都留着，不用改代码就能切。
+     * 控制台反馈 #449：进度条原来把手指的绝对位置直接映射成进度，手表上想调 3 秒要挪 0.2 dp，
+     * 根本调不准。开着时按住那一刻的进度当锚点、按平方阻尼微调（见 `player/PlayerSeekDamping.kt`）；
+     * 关掉即回到「点哪跳哪」的绝对映射，两种手感都留着，不用改代码就能切。
      */
     const val PLAYER_SEEK_DAMPING = "player_seek_damping"
     /** 播放页触摸锁定的首次提示是否已经展示过（纯记账，不出现在设置页）。 */
