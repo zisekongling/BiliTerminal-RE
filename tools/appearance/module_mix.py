@@ -8,7 +8,6 @@ COLOR_KEYS = frozenset((
 ))
 
 SLOTS = ("player", "menu", "palette")
-SCENES = tuple("player.controls." + s for s in ("normal", "more", "locked", "fullscreen"))
 
 
 def validate_module_exports(manifest, theme):
@@ -24,7 +23,7 @@ def validate_module_exports(manifest, theme):
     light = theme.get("light")
     colors = [theme.get("colors"), light.get("colors") if isinstance(light, dict) else None]
     has_payload = {
-        "player": "player.hud" in layouts or all(k in layouts for k in SCENES),
+        "player": "player.hud" in layouts,
         "menu": "menu.surface" in layouts,
         "palette": any(isinstance(c, dict) and any(c.get(k) is not None for k in COLOR_KEYS) for c in colors),
     }

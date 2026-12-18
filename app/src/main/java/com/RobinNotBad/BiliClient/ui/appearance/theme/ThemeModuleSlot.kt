@@ -1,12 +1,36 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+/** 模块导出校验的稳定错误码；界面层负责映射到 strings.xml 中的本地化文案。 */
+enum class ThemeModuleExportError(val code: String) {
+    DUPLICATE("duplicate"),
+    UNKNOWN("unknown"),
+    MISSING_PAYLOAD("missing_payload");
+
+    fun encode(detail: String = ""): String =
+        PREFIX + code + if (detail.isEmpty()) "" else ":$detail"
+
+    companion object {
+        private const val PREFIX = "theme.module_export."
+
+        fun decode(raw: String): Pair<ThemeModuleExportError, String>? {
+            if (!raw.startsWith(PREFIX)) return null
+            val body = raw.removePrefix(PREFIX)
+            val separator = body.indexOf(':')
+            val name = if (separator < 0) body else body.substring(0, separator)
+            val error = values().firstOrNull { it.code == name } ?: return null
+            return error to if (separator < 0) "" else body.substring(separator + 1)
+        }
+    }
+}
+
 /** 这些是宿主提供的展示位置，不是可执行插件、数据访问或包间继承。 */
 enum class ThemeModuleSlot(val key: String) {
     PLAYER("player"), MENU("menu"), PALETTE("palette");
 
     /** 只认可包内实际提供的数据；不让子主题借用父包身份“导出”一个空槽位。 */
     fun hasPayload(d: ThemeDefinition): Boolean = when (this) {
-        PLAYER -> "player.hud" in d.layoutOverrides || playerScenes.all { it in d.layoutOverrides }
+        // 播放器原生表面目前只消费 player.hud；不要用尚无运行时的场景键伪造可选模块。
+        PLAYER -> PlayerHudContract.TARGET in d.layoutOverrides
         MENU -> MenuSurfaceContract.TARGET in d.layoutOverrides
         PALETTE -> d.darkTokens.colors != ColorTokens() || d.lightTokens.colors != ColorTokens()
     }
@@ -18,16 +42,15 @@ enum class ThemeModuleSlot(val key: String) {
         const val CAPABILITY = "theme.module_mix_v1"
         // 不可能与真实包 ID 冲突。不设键 = 跟随；选择原生与取消选择绝不等价。
         const val NATIVE = "@native"
-        private val playerScenes = listOf("player.controls.normal", "player.controls.more", "player.controls.locked", "player.controls.fullscreen")
 
         fun validate(d: ThemeDefinition): List<String> {
             val names = d.manifest.moduleExports ?: return emptyList()
-            if (names.size != names.toSet().size) return listOf("moduleExports 不能重复")
+            if (names.size != names.toSet().size) return listOf(ThemeModuleExportError.DUPLICATE.encode())
             return names.mapNotNull { name ->
                 val s = values().firstOrNull { it.key == name }
                 when {
-                    s == null -> "未知模块：$name"
-                    !s.hasPayload(d) -> "未提供对应内容的模块：$name"
+                    s == null -> ThemeModuleExportError.UNKNOWN.encode(name)
+                    !s.hasPayload(d) -> ThemeModuleExportError.MISSING_PAYLOAD.encode(name)
                     else -> null
                 }
             }

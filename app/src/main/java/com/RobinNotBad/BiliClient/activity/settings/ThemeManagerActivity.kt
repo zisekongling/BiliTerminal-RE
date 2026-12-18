@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleExportError
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleSlot
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
@@ -76,10 +77,19 @@ class ThemeManagerActivity : BaseActivity() {
                     TerminalDialog.alert(
                         this,
                         getString(R.string.text_theme_import_rejected),
-                        res.validation.errors.joinToString("\n")
+                        res.validation.errors.joinToString("\n") { moduleValidationMessage(it) }
                     ).show()
                 }
             }
+        }
+    }
+
+    private fun moduleValidationMessage(raw: String): String {
+        val (error, detail) = ThemeModuleExportError.decode(raw) ?: return raw
+        return when (error) {
+            ThemeModuleExportError.DUPLICATE -> getString(R.string.theme_mix_error_duplicate)
+            ThemeModuleExportError.UNKNOWN -> getString(R.string.theme_mix_error_unknown, detail)
+            ThemeModuleExportError.MISSING_PAYLOAD -> getString(R.string.theme_mix_error_missing, detail)
         }
     }
 
