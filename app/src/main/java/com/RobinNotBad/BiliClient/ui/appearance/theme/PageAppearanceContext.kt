@@ -14,6 +14,7 @@ object PageAppearanceContext {
     private const val MAX_CACHE_SIZE = 32
 
     private data class CacheKey(
+        val resolver: ThemeResolver,
         val appearanceVersion: Int,
         val storeRevision: Int,
         val activeThemeId: String,
@@ -25,7 +26,12 @@ object PageAppearanceContext {
         val fontScaleBucket: Int,
         val lowPower: Boolean,
         val userOverridesHash: Int,
-        val themeSettingsHash: Int
+        val pages: Map<String, String>,
+        val mixins: Map<String, String>,
+        val themeSettingsHash: Int,
+        val paletteId: String?,
+        val explicitPalette: Boolean,
+        val paletteSettingsHash: Int
     )
 
     private val lock = Any()
@@ -54,9 +60,12 @@ object PageAppearanceContext {
         resolver: ThemeResolver,
         request: ThemeResolveRequest,
         appearanceVersion: Int = AppearanceManager.version(),
-        storeRevision: Int = 0
+        storeRevision: Int = 0,
+        paletteRequest: ThemeResolveRequest? = null,
+        selectedPaletteId: String? = null
     ): ResolvedAppearance {
         val key = CacheKey(
+            resolver = resolver,
             appearanceVersion = appearanceVersion,
             storeRevision = storeRevision,
             activeThemeId = request.activeThemeId,
@@ -68,7 +77,12 @@ object PageAppearanceContext {
             fontScaleBucket = (request.screen.fontScale * 100f).toInt(),
             lowPower = request.screen.shouldDegradeEffects,
             userOverridesHash = request.userOverrides.hashCode(),
-            themeSettingsHash = request.themeSettingsOverrides.hashCode()
+            pages = request.pageThemeOverrides,
+            mixins = request.componentMixins,
+            themeSettingsHash = request.themeSettingsOverrides.hashCode(),
+            paletteId = paletteRequest?.activeThemeId,
+            explicitPalette = selectedPaletteId != null,
+            paletteSettingsHash = paletteRequest?.themeSettingsOverrides?.hashCode() ?: 0
         )
         synchronized(lock) {
             cache[key]?.let {
@@ -76,7 +90,8 @@ object PageAppearanceContext {
                 return it
             }
         }
-        val resolved = resolver.resolve(request)
+        val base = resolver.resolve(request)
+        val resolved = paletteRequest?.let { base.withPalette(resolver.resolve(it), selectedPaletteId) } ?: base
         synchronized(lock) {
             cacheMisses++
             cache[key] = resolved

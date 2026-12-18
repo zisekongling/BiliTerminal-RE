@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleSlot
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory
@@ -89,6 +90,7 @@ class ThemeManagerActivity : BaseActivity() {
         findViewById<View>(R.id.btnImportTheme).setOnClickListener {
             importPicker.launch(FileBrowserActivity.browse(this).putExtra("mode", "pick"))
         }
+        findViewById<View>(R.id.btnModuleMix).setOnClickListener { openModuleMix() }
         findViewById<View>(R.id.btnPageThemes).setOnClickListener { openPageThemeDialog() }
         findViewById<View>(R.id.btnComponentMixins).setOnClickListener { openComponentMixinDialog() }
         findViewById<View>(R.id.btnSafeRecovery).setOnClickListener {
@@ -316,6 +318,37 @@ class ThemeManagerActivity : BaseActivity() {
                 store.setPageTheme(pageId, targetId)
                 AppThemeStore.persistCurrent(filesDir)
                 renderAll()
+            }.show()
+        }.show()
+    }
+
+    private fun openModuleMix() {
+        val store = AppThemeStore.get(filesDir)
+        if (store.currentConfig().trial != null) {
+            MsgUtil.showMsg(getString(R.string.theme_mix_finish_trial))
+            return
+        }
+        val labels = listOf(ThemeModuleSlot.PLAYER to R.string.theme_mix_player,
+            ThemeModuleSlot.MENU to R.string.theme_mix_menu, ThemeModuleSlot.PALETTE to R.string.theme_mix_palette)
+        fun source(id: String?) = when (id) {
+            null -> getString(R.string.theme_mix_follow)
+            ThemeModuleSlot.NATIVE -> getString(R.string.theme_mix_native)
+            else -> store.registry.get(id)?.manifest?.name ?: getString(R.string.theme_mix_native)
+        }
+        val choices = store.currentConfig().moduleChoices
+        val items = labels.map { (slot, label) -> getString(R.string.theme_mix_summary, getString(label), source(choices[slot])) }
+        TerminalDialog.menu(this, getString(R.string.theme_mix_title), items, emptySet()) { pos ->
+            val (slot, label) = labels[pos]
+            val options = listOf<String?>(null, ThemeModuleSlot.NATIVE) +
+                store.registry.all().filter(slot::offeredBy).map { it.manifest.id }
+            val names = options.map { id ->
+                if (id == null || id == ThemeModuleSlot.NATIVE) source(id)
+                else getString(R.string.theme_mix_summary, source(id), id)
+            }
+            TerminalDialog.singleChoice(this, getString(label), names, options.indexOf(choices[slot]).coerceAtLeast(0)) { _, i ->
+                if (AppThemeStore.selectModule(filesDir, slot, options[i])) {
+                    renderAll()
+                } else MsgUtil.showMsg(getString(R.string.theme_mix_unavailable))
             }.show()
         }.show()
     }

@@ -180,6 +180,15 @@
                     app:backgroundTint="?attr/secondaryButtonTint" />
             </LinearLayout>
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnModuleMix"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:layout_marginHorizontal="@dimen/activity_padding_horizontal"
+                android:text="@string/theme_mix_title"
+                app:backgroundTint="?attr/secondaryButtonTint" />
+
             <!-- 主题列表容器 -->
             <TextView
                 android:layout_width="match_parent"

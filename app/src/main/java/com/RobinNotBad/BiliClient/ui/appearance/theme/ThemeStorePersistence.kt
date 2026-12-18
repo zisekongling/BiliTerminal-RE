@@ -51,7 +51,8 @@ class ThemeStorePersistence(private val baseDir: File) {
                         source = ThemeSource.IMPORTED,
                         lookupTheme = { id -> registry.get(id) }
                     )
-                    if (res.isSuccess && res.definition != null) {
+                    if (res.isSuccess && res.definition != null && pkgFile.name == "${res.definition.manifest.id}.rebtheme") {
+                        // 注册身份必须与安装包文件及其资产目录相同；错名/损坏文件不接管其他提供方。
                         val reg = registry.register(res.definition, allowSameSourceReplace = true)
                         if (!reg.isValid) skipped.add(pkgFile.name)
                     } else {
@@ -90,6 +91,12 @@ class ThemeStorePersistence(private val baseDir: File) {
             settingsStore.migrateLegacy(registry.all())
 
             // 恢复单页主题与组件混搭（自动剔除已丢失主题）
+            val moduleObj = json.optJSONObject("moduleChoices")
+            if (moduleObj != null) for (slot in ThemeModuleSlot.values()) {
+                if (moduleObj.has(slot.key) && !store.selectModule(slot, moduleObj.optString(slot.key))) {
+                    store.selectModule(slot, ThemeModuleSlot.NATIVE)
+                }
+            }
             val pageObj = json.optJSONObject("pageThemeOverrides")
             if (pageObj != null) {
                 val keys = pageObj.keys()
@@ -153,13 +160,18 @@ class ThemeStorePersistence(private val baseDir: File) {
     }
 
     /** 原子落盘当前配置与主题专属设置。 */
-    fun saveState(store: ThemeStore, settingsBacking: Map<String, String>) {
+    fun saveState(store: ThemeStore, settingsBacking: Map<String, String>) =
+        saveState(store.currentConfig(), settingsBacking)
+
+    internal fun saveState(cfg: ActiveThemeConfig, settingsBacking: Map<String, String>) {
         if (!baseDir.exists()) baseDir.mkdirs()
-        val cfg = store.currentConfig()
         val json = JSONObject().apply {
             put("activeThemeId", cfg.activeThemeId)
             put("lastKnownGoodThemeId", cfg.lastKnownGoodThemeId)
             put("revision", cfg.revision)
+            put("moduleChoices", JSONObject().apply {
+                for ((slot, provider) in cfg.moduleChoices) put(slot.key, provider)
+            })
             put("pageThemeOverrides", JSONObject().apply {
                 for ((k, v) in cfg.pageThemeOverrides) put(k, v)
             })
@@ -215,12 +227,16 @@ object AppThemeStore {
         }
     }
 
+    fun hasModuleOverrides(filesDir: File, slot: ThemeModuleSlot): Boolean =
+        hasActivePluginOverrides(filesDir) || store?.currentConfig()?.moduleChoices?.containsKey(slot) == true
+
     private fun recomputeOverrideFlag(s: ThemeStore): Boolean {
         val cfg = s.currentConfig()
         val activeDef = s.registry.get(cfg.effectiveThemeId)
         val has = (activeDef != null && activeDef.manifest.source != ThemeSource.BUILTIN) ||
             cfg.pageThemeOverrides.isNotEmpty() ||
-            cfg.componentMixins.isNotEmpty()
+            cfg.componentMixins.isNotEmpty() ||
+            cfg.moduleChoices[ThemeModuleSlot.PALETTE]?.let { it != ThemeModuleSlot.NATIVE } == true
         val preview = activeDef?.takeIf { cfg.trial != null && it.manifest.source == ThemeSource.BUILTIN }
         if (builtinPreview !== preview) {
             builtinPreview = preview
@@ -358,6 +374,20 @@ object AppThemeStore {
         revisionCounter++
         PageAppearanceContext.clearCache()
         true
+    }
+
+    /** 不激活提供包；磁盘写入成功后才公布这一个槽位的新选择。 */
+    fun selectModule(filesDir: File, slot: ThemeModuleSlot, id: String?): Boolean = synchronized(lock) {
+        val s = get(filesDir)
+        val disk = persistence ?: return@synchronized false
+        val old = s.currentConfig()
+        val ok = s.selectModule(slot, id) { next -> disk.saveState(next, s.settingsStore.exportAll()) }
+        if (ok && old !== s.currentConfig()) {
+            recomputeOverrideFlag(s)
+            revisionCounter++
+            PageAppearanceContext.clearCache()
+        }
+        ok
     }
 
     fun persistCurrent(filesDir: File) {

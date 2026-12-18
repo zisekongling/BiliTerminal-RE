@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleSlot
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.MenuSurfaceView
 import com.RobinNotBad.BiliClient.ui.appearance.theme.MenuSurfaceContract
@@ -373,8 +374,8 @@ class MenuActivity : BaseActivity() {
 
     /** The stock renderer and plugin consume the same already-filtered lists, order and action handlers. */
     private fun renderPluginMenu(enabled: List<String>, hidden: List<String>) {
-        if (keepNativeMenu || !AppThemeStore.hasActivePluginOverrides(filesDir)) return
-        val look = resolvedAppearance()
+        if (keepNativeMenu || !AppThemeStore.hasModuleOverrides(filesDir, ThemeModuleSlot.MENU)) return
+        val look = AppThemeStore.get(filesDir).surfaceAppearance(ThemeModuleSlot.MENU, resolvedAppearance()) ?: return
         if (MenuSurfaceContract.TARGET !in look.layoutOverrides) return
         fun entry(key: String, secondary: Boolean): SurfaceMenuEntry {
             val base = initialLabel(key)

@@ -40,6 +40,7 @@ object ThemeValidator {
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
+        ThemeModuleSlot.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,
@@ -67,6 +68,7 @@ object ThemeValidator {
         val errors = ArrayList<String>()
         val warnings = ArrayList<String>()
         val m = definition.manifest
+        errors.addAll(ThemeModuleSlot.validate(definition))
 
         if (m.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
             errors.add("不支持的协议版本 schemaVersion=${m.schemaVersion}")
