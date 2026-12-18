@@ -186,8 +186,19 @@ class ThemeStorePersistence(private val baseDir: File) {
         tmp.writeText(json.toString(2), Charsets.UTF_8)
         // 同目录 rename 在 Android 文件系统上原子替换；失败保留上一次已确认状态。
         if (!tmp.renameTo(stateFile)) {
-            tmp.delete()
-            throw java.io.IOException("无法替换主题设置文件")
+            // Windows 上 File.renameTo 不能覆盖已存在目标，用备份轮换保留旧状态；Android/Linux 走上面的原子替换。
+            val backup = File(baseDir, "state.json.bak")
+            backup.delete()
+            if (stateFile.exists() && !stateFile.renameTo(backup)) {
+                tmp.delete()
+                throw java.io.IOException("无法替换主题设置文件")
+            }
+            if (!tmp.renameTo(stateFile)) {
+                if (backup.exists()) backup.renameTo(stateFile)
+                tmp.delete()
+                throw java.io.IOException("无法替换主题设置文件")
+            }
+            backup.delete()
         }
     }
 }

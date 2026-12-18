@@ -342,6 +342,10 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.settings.ThemeSettingsActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.DashboardActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
+        <activity android:name=".activity.settings.ThemeLibraryPreviewActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
 
     </application>
 
