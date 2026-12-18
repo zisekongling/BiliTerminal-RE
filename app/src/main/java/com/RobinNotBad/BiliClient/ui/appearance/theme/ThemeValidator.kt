@@ -42,6 +42,7 @@ object ThemeValidator {
         MenuSurfaceContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
+        ThemeSettingsForm.CAPABILITY,
         "scope.page",
         "scope.component"
     )
@@ -140,6 +141,7 @@ object ThemeValidator {
         }
 
         // 主题专属设置校验
+        errors.addAll(ThemeSettingsForm.validate(definition.settings, definition.manifest.requires))
         val settingIds = HashSet<String>()
         for (setting in definition.settings) {
             if (!SETTING_ID_REGEX.matches(setting.id)) {

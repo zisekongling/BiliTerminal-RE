@@ -246,7 +246,16 @@ class ThemePluginEndToEndTest {
                     val container = act.findViewById<android.widget.LinearLayout>(
                         com.RobinNotBad.BiliClient.R.id.themeSettingsContainer
                     )
-                    assertEquals("动态表单应渲染 2 个声明式设置项", 2, container.childCount)
+                    val id = com.RobinNotBad.BiliClient.R.string.theme_form_reset_named
+                    val resetActions = (0 until container.childCount).map(container::getChildAt)
+                        .filterIsInstance<android.widget.Button>()
+                    assertEquals(setOf(act.getString(id, accentSetting.title), act.getString(id, radiusSetting.title)),
+                        resetActions.map { it.contentDescription.toString() }.toSet())
+                    resetActions.first { it.contentDescription == act.getString(id, accentSetting.title) }.performClick()
+                    assertTrue(act.findViewById<android.view.View>(
+                        com.RobinNotBad.BiliClient.R.id.btnApplyThemeSettings).isEnabled)
+                    assertEquals("#FF22C58B", store.settingsStore.readValidated(themeId, accentSetting).first)
+                    act.findViewById<android.view.View>(com.RobinNotBad.BiliClient.R.id.btnCancelThemeSettings).performClick()
                 }
             }
 

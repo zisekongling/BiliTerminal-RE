@@ -135,7 +135,10 @@ data class ThemeSettingDef(
     val max: Float? = null,
     val options: List<String> = emptyList(),
     val unit: String? = null,
-    val bindTarget: String? = null
+    val bindTarget: String? = null,
+    /** 仅供原生设置表单分组，不赋予新的令牌或权限。 */
+    val scope: String? = null,
+    val orderGroup: String? = null
 )
 
 /** 屏幕/环境条件适配规则。 */

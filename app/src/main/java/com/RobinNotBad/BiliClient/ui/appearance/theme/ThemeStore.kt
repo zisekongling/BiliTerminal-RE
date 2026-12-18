@@ -71,11 +71,12 @@ class ThemeStore(
         candidateThemeId: String,
         scope: AppearanceScope = AppearanceScope.Global,
         isLightMode: Boolean = false,
-        screen: ScreenProfile = ScreenProfile.defaultRoundWatch()
+        screen: ScreenProfile = ScreenProfile.defaultRoundWatch(),
+        previewSettings: ThemeSettingsStore = settingsStore
     ): ResolvedAppearance {
         val candidateDef = registry.get(candidateThemeId)
         val settingTokens = if (candidateDef != null) {
-            settingsStore.buildBoundTokens(candidateThemeId, candidateDef.settings)
+            previewSettings.buildBoundTokens(candidateThemeId, candidateDef.settings)
         } else {
             DesignTokens()
         }

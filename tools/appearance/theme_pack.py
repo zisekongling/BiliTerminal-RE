@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from settings_form import validate_settings_form
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -45,6 +46,7 @@ KNOWN_HOST_CAPABILITIES = {
     MENU_SURFACE_CAPABILITY,
     "motion.transition",
     "settings.declarative",
+    "settings.form_v1",
     "scope.page",
     "scope.component",
 }
@@ -280,6 +282,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
         _validate_design_tokens(theme["light"], "light", errors)
 
     # 主题专属设置校验
+    errors.extend(validate_settings_form(theme.get("settings"), manifest.get("requires", [])))
     setting_ids = set()
     for idx, item in enumerate(theme.get("settings") or []):
         sid = item.get("id")

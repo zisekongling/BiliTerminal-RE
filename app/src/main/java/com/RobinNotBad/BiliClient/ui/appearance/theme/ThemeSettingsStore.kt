@@ -10,20 +10,42 @@ class ThemeSettingsStore(
     private val backing: MutableMap<String, String> = LinkedHashMap()
 ) {
     private fun storageKey(themeId: String, settingId: String): String =
-        "theme_setting.$themeId.$settingId"
+        "theme_setting:$themeId:$settingId"
+
+    @Synchronized
+    internal fun explicit(themeId: String, id: String): String? = backing[storageKey(themeId, id)]
+
+    @Synchronized
+    fun resetOne(themeId: String, def: ThemeSettingDef) { backing.remove(storageKey(themeId, def.id)) }
+
+    /** 点分隔的旧键可能有多种拆法；只能识别唯一归属时迁移，否则使用包默认。 */
+    @Synchronized
+    internal fun migrateLegacy(definitions: List<ThemeDefinition>) {
+        val owners = mutableMapOf<String, MutableList<String>>()
+        for (theme in definitions) for (setting in theme.settings) {
+            val id = theme.manifest.id
+            owners.getOrPut("theme_setting.$id.${setting.id}") { mutableListOf() }.add(storageKey(id, setting.id))
+        }
+        for (old in backing.keys.filter { it.startsWith("theme_setting.") }) {
+            val value = backing.remove(old) ?: continue
+            val target = owners[old]?.singleOrNull() ?: continue
+            if (target !in backing) backing[target] = value
+        }
+    }
 
     /** 读取经过校验的主题专属设置值；若值缺失或非法则回落默认值并标注是否发生回退。 */
+    @Synchronized
     fun readValidated(themeId: String, def: ThemeSettingDef): Pair<String, Boolean> {
         val raw = backing[storageKey(themeId, def.id)] ?: return def.defaultValue to false
         return if (isValidValue(def, raw)) {
             raw to false
         } else {
-            backing[storageKey(themeId, def.id)] = def.defaultValue
             def.defaultValue to true
         }
     }
 
     /** 写入主题专属设置；非法值被拒绝并返回错误信息。 */
+    @Synchronized
     fun write(themeId: String, def: ThemeSettingDef, value: String): String? {
         if (def.bindTarget != null &&
             (def.bindTarget.startsWith("global.") || def.bindTarget.startsWith("prefs."))
@@ -38,27 +60,30 @@ class ThemeSettingsStore(
     }
 
     /** 将指定主题的所有专属设置恢复为默认值。 */
+    @Synchronized
     fun resetTheme(themeId: String, defs: List<ThemeSettingDef>) {
         for (def in defs) {
-            backing[storageKey(themeId, def.id)] = def.defaultValue
+            resetOne(themeId, def)
         }
     }
 
     /** 清理指定主题的持久化设置（卸载时调用）。 */
+    @Synchronized
     fun clearTheme(themeId: String) {
-        val prefix = "theme_setting.$themeId."
+        val prefix = "theme_setting:$themeId:"
         val toRemove = backing.keys.filter { it.startsWith(prefix) }
         for (k in toRemove) backing.remove(k)
     }
 
     /** 主题升级迁移：按新定义逐项核验已存值，越界项自动重置默认并返回被重置的 settingId 列表。 */
+    @Synchronized
     fun migrateAfterUpdate(themeId: String, newDefs: List<ThemeSettingDef>): List<String> {
         val resetIds = ArrayList<String>()
         for (def in newDefs) {
             val key = storageKey(themeId, def.id)
             val existing = backing[key] ?: continue
             if (!isValidValue(def, existing)) {
-                backing[key] = def.defaultValue
+                backing.remove(key)
                 resetIds.add(def.id)
             }
         }
@@ -66,12 +91,14 @@ class ThemeSettingsStore(
     }
 
     /** 导出全部已保存的主题专属设置快照，供原子持久化落盘使用。 */
+    @Synchronized
     fun exportAll(): Map<String, String> = LinkedHashMap(backing)
 
     /**
      * 将指定主题的所有声明式设置项按 `bindTarget` 转换为 [DesignTokens]，供 [ThemeResolver] 实时生效。
      * 仅允许绑定白名单内的视觉令牌，越权目标（如 `global.*` / `prefs.*`）静默忽略。
      */
+    @Synchronized
     fun buildBoundTokens(themeId: String, defs: List<ThemeSettingDef>): DesignTokens {
         if (defs.isEmpty()) return DesignTokens()
         var colors = ColorTokens()
@@ -87,7 +114,8 @@ class ThemeSettingsStore(
             // 关键修复：仅当用户显式写入过该设置项时才产出覆写，
             // 未修改的默认项不强制覆盖主题内更精确的 pages[pageId] 单页规则！
             if (!backing.containsKey(storageKey(themeId, def.id))) continue
-            val value = readValidated(themeId, def).first
+            val (value, invalid) = readValidated(themeId, def)
+            if (invalid) continue
             when (target) {
                 "colors.primary" -> parseHexColorOrNull(value)?.let {
                     colors = colors.copy(primary = TokenValue.Explicit(it)); changed = true
@@ -172,18 +200,20 @@ class ThemeSettingsStore(
         }
     }
 
-    private fun isValidValue(def: ThemeSettingDef, raw: String): Boolean = when (def.type) {
-        ThemeSettingType.SWITCH -> raw == "true" || raw == "false"
-        ThemeSettingType.SINGLE_CHOICE -> def.options.isEmpty() || raw in def.options
-        ThemeSettingType.SLIDER, ThemeSettingType.NUMBER -> {
-            val n = raw.toFloatOrNull() ?: return false
-            val lo = def.min
-            val hi = def.max
-            !n.isNaN() && (lo == null || n >= lo) && (hi == null || n <= hi)
+    private fun isValidValue(def: ThemeSettingDef, raw: String): Boolean {
+        return when (def.type) {
+            ThemeSettingType.SWITCH -> raw == "true" || raw == "false"
+            ThemeSettingType.SINGLE_CHOICE -> def.options.isEmpty() || raw in def.options
+            ThemeSettingType.SLIDER, ThemeSettingType.NUMBER -> {
+                val n = raw.toFloatOrNull() ?: return false
+                val lo = def.min
+                val hi = def.max
+                n.isFinite() && (lo == null || n >= lo) && (hi == null || n <= hi)
+            }
+            ThemeSettingType.COLOR -> Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(raw)
+            ThemeSettingType.IMAGE, ThemeSettingType.FONT ->
+                !raw.contains("..") && !raw.startsWith("/storage/") && !raw.startsWith("/data/user/")
+            ThemeSettingType.SECTION -> true
         }
-        ThemeSettingType.COLOR -> Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$").matches(raw)
-        ThemeSettingType.IMAGE, ThemeSettingType.FONT ->
-            !raw.contains("..") && !raw.startsWith("/storage/") && !raw.startsWith("/data/user/")
-        ThemeSettingType.SECTION -> true
     }
 }
