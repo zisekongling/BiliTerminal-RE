@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.adapter
 import com.RobinNotBad.BiliClient.util.UiText
 
 import com.RobinNotBad.BiliClient.activity.settings.SettingText
+import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -753,6 +754,7 @@ class SettingsAdapter(
                         intent.putExtra("items", ArrayList(extra.displayNames))
                         intent.putExtra("values", ArrayList(extra.actualValues))
                         intent.putExtra("selectedIndex", currentIndex)
+                        intent.putExtra(SettingTargets.CHOICE_ID, settingSection.id)
                         intent.putExtra("position", position)
                         activity.startActivityForResult(intent, SettingsAdapter.REQUEST_CODE_LIST_CHOOSE)
                     }
