@@ -171,6 +171,7 @@ internal fun PlayerActivity.setVideoGestures() {
                     }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
+                    handleSwipeSeekTouch(event) // 第二根手指接管后，本轮不再提交单指 seek。
                     if (doubleTouch) {
                         previousX = (event.getX(0) + event.getX(1)) / 2
                         previousY = (event.getY(0) + event.getY(1)) / 2
@@ -655,17 +656,18 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
         swipeSeekEnabled, isPrepared, isLiveMode, ijkPlayer != null,
         layout_video.scaleX, layout_video.scaleY, onLongClick
     )
-    if (!seekAllowed) {
-        // 门闸关闭时顺手收掉可能残留的浮层：横滑激活浮层后再捏合缩放，最终 ACTION_UP 会走到
-        // 这里提前返回，ACTIVE 分支的清理永远执行不到；而缩放期间又进不来，浮层就会一直挂着。
+    if (!seekAllowed || event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+        layout_control.width <= 0
+    ) {
+        val consumed = swipeSeekActive
         cancelSwipeSeekIfActive()
-        return false
+        return consumed
     }
-    if (event.pointerCount != 1) return false
 
     when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
             swipeSeekStartX = event.x
+            swipeSeekArmed = true
             swipeSeekActive = false
             // 反馈 #449：每条手势都从「没取消」开始，胶囊等真正激活横滑时才出现
             swipeSeekCancelled = false
@@ -674,6 +676,7 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
             return false
         }
         MotionEvent.ACTION_MOVE -> {
+            if (!swipeSeekArmed) return false
             val deltaX = event.x - swipeSeekStartX
             if (!swipeSeekActive && abs(deltaX) > swipeSeekThreshold) {
                 swipeSeekActive = true
@@ -685,6 +688,7 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
                         PlayerSwipeSeekScalePolicy.DEFAULT_STORED
                     )
                 )
+                swipeSeekDamped = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SEEK_DAMPING, true)
                 gesture_click_disabled = true
                 // 新版：滑动空降开始时收起控件也是用户主动行为，暂停时同样要收。
                 newPlayerUi?.requestManualHide()
@@ -697,16 +701,9 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
                 Logu.d("seek", "swipe active start=" + swipeSeekStartPos)
             }
             if (swipeSeekActive) {
-                val width = layout_control.width.toFloat().coerceAtLeast(1f)
                 val duration = ijkPlayer!!.duration
-                // 反馈 #449：手指移到「取消」胶囊上就把目标退回起点，松手即放弃这次调整
                 updateSwipeSeekCancelState(event.rawX, event.rawY)
-                // 倍率与 [0, duration] 的钳制都在纯函数里做，播放页只拿结果画浮层
-                val target = if (swipeSeekCancelled) swipeSeekStartPos
-                else PlayerSwipeSeekScalePolicy.targetMs(
-                    swipeSeekStartPos, deltaX, width, duration, swipeSeekScale
-                )
-                swipeSeekTarget = target
+                val target = if (swipeSeekCancelled) swipeSeekStartPos else surfaceSeekTarget(event.x, duration)
                 Logu.d("seek", "swipe move deltaX=" + deltaX + " target=" + target + " cancelled=" + swipeSeekCancelled)
                 seekbar_progress.progress = target.toInt()
                 updateSwipeSeekOverlay(target, duration)
@@ -714,21 +711,22 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
             }
             return false
         }
-        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        MotionEvent.ACTION_UP -> {
+            swipeSeekArmed = false
             if (swipeSeekActive) {
-                swipeSeekActive = false
-                swipe_seek_overlay.visibility = View.GONE
-                seek_cancel_hint.visibility = View.GONE
-                if (swipeSeekCancelled) {
-                    // 划进胶囊再松手：进度条退回起点、不 seek，只提示一次
-                    swipeSeekCancelled = false
-                    seekbar_progress.progress = swipeSeekStartPos.toInt()
+                // UP 可与最后一帧 MOVE 不同；用抬手处命中取消区/计算最终落点。
+                updateSwipeSeekCancelState(event.rawX, event.rawY)
+                val cancelled = swipeSeekCancelled
+                val duration = ijkPlayer!!.duration
+                val target = surfaceSeekTarget(event.x, duration)
+                if (cancelled) {
                     MsgUtil.showMsg(UiText.of(getString(R.string.player_seek_cancelled)))
-                    Logu.d("seek", "swipe cancel restore=" + swipeSeekStartPos)
-                } else if (isPrepared && ijkPlayer != null) {
-                    seekToPosition(swipeSeekTarget)
-                    Logu.d("seek", "swipe commit target=" + swipeSeekTarget)
+                } else if (duration > 0L && !destroyed) {
+                    seekToPosition(target)
+                    Logu.d("seek", "swipe commit target=" + target)
                 }
+                // 等 seek 更新 video_now 后再收浮层：暂停时也能立即显示最终落点。
+                cancelSwipeSeekIfActive()
                 autohideReset()
                 return true
             }
@@ -737,6 +735,10 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
     }
     return false
 }
+
+private fun PlayerActivity.surfaceSeekTarget(x: Float, duration: Long): Long =
+    PlayerSwipeSeekScalePolicy.targetMs(swipeSeekStartPos, x - swipeSeekStartX, layout_control.width.toFloat(),
+        duration, swipeSeekScale, swipeSeekDamped)
 
 private fun PlayerActivity.parkSpeedHintForLongPress() {
     if (!hasBound_text_speed || !hasBound_lock_holder) return
@@ -896,8 +898,11 @@ private fun PlayerActivity.handleLongPressSwitchTouch(event: MotionEvent): Boole
 
 /** 收掉可能残留的滑动进度浮层；浮层与标志都不存在时不动 UI。 */
 private fun PlayerActivity.cancelSwipeSeekIfActive() {
+    swipeSeekArmed = false
     if (!swipeSeekActive && swipe_seek_overlay.visibility != View.VISIBLE) return
     swipeSeekActive = false
+    seekbar_progress.progress = video_now
+    newPlayerUi?.syncProgress()
     swipe_seek_overlay.visibility = View.GONE
     // 反馈 #449：作废标志与「取消」胶囊一起收，否则下一次横滑会带着上一轮的取消态进来
     swipeSeekCancelled = false

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import java.util.Locale
 import kotlin.math.abs
@@ -12,7 +13,7 @@ import kotlin.math.roundToLong
  * 用户反馈「拖动一点点就快进很多」。原来这个比例写死 1:1，只能整个关掉手势。
  *
  * 约定（与 [PlayerLongPressPolicy] 一致）：
- * 1. 默认 1.0x —— 与改造前完全一致，老用户升级后手感不变；
+ * 1. 默认倍率 1.0x；阻尼曲线由独立开关决定；
  * 2. 只认列出来的档位，脏存档一律退回默认，绝不把非法倍率交给播放页；
  * 3. 改完即生效 —— 播放页每次横滑重新读存档，不在这里缓存。
  */
@@ -20,7 +21,7 @@ object PlayerSwipeSeekScalePolicy {
     /** 存档键，值形如 `"1.0"`。 */
     const val KEY = SettingsKeys.PLAYER_SWIPE_SEEK_SCALE
 
-    /** 默认倍率：改造前就是 1:1，升级后行为不变。 */
+    /** 默认倍率：关闭阻尼时是 1:1。 */
     const val DEFAULT_SCALE = 1.0f
 
     /** 默认档位的存档形态，与 [storedValues] 里的写法保持一致。 */
@@ -58,14 +59,16 @@ object PlayerSwipeSeekScalePolicy {
     /**
      * 本次横滑的目标位置（毫秒）。
      *
-     * 纯函数：把「起点 + 位移比例 × 总时长 × 倍率」算完并 clamp 进 `[0, duration]`，
+     * 纯函数：把「起点 + 位移曲线 × 总时长 × 倍率」算完并 clamp 进 `[0, duration]`，
      * 播放页只负责读事件、画浮层。`durationMs <= 0`（直播/时长未知）时不动位置。
      */
-    fun targetMs(startMs: Long, deltaX: Float, widthPx: Float, durationMs: Long, scale: Float): Long {
+    fun targetMs(startMs: Long, deltaX: Float, widthPx: Float, durationMs: Long, scale: Float, damped: Boolean = false): Long {
         if (durationMs <= 0L) return startMs.coerceAtLeast(0L)
-        val safeWidth = if (widthPx > 0f) widthPx else 1f
+        if (!widthPx.isFinite() || widthPx <= 0f || !deltaX.isFinite()) return startMs.coerceIn(0L, durationMs)
+        val ratio = deltaX / widthPx
+        val distance = if (damped) PlayerSeekDamping.offset(ratio) else ratio
         val safeScale = if (isSupported(scale)) scale else DEFAULT_SCALE
-        val offsetMs = (deltaX / safeWidth * durationMs * safeScale).toLong()
+        val offsetMs = (distance.toDouble() * durationMs * safeScale).toLong()
         return (startMs + offsetMs).coerceIn(0L, durationMs)
     }
 }

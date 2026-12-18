@@ -295,6 +295,7 @@ private fun PlayerActivity.initButtonSlots() {
                     autohideReset()
                 }
             },
+            this::cancelTimelineDrag,
             // 中心键的播放/暂停图标与弹幕按钮的高亮都按这两个真实状态取。
             { isPlaying },
             { isDanmakuVisible },
