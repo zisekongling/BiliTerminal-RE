@@ -14,9 +14,10 @@ import android.view.ViewTreeObserver
 
 /** 仅装在确有变体的可见整页/菜单/HUD 上；不按卡片注册、不轮询、不在后台重建视图。 */
 internal object LayoutVariantWatch {
+    /** 绑定成功时返回安全的补查入口；没有变体时返回 null。 */
     fun bind(view: View, activity: Activity, source: LayoutDocument, initial: ScreenProfile,
-             supported: (ScreenProfile) -> Boolean = { true }, change: () -> Unit) {
-        if (source.variants.isEmpty()) return
+             supported: (ScreenProfile) -> Boolean = { true }, change: () -> Unit): (() -> Unit)? {
+        if (source.variants.isEmpty()) return null
         fun key(profile: ScreenProfile) = if (supported(profile)) source.variantId(profile) else null
         val selected = key(initial)
         val ctx = activity.applicationContext
@@ -60,17 +61,26 @@ internal object LayoutVariantWatch {
             }
         }
         val windowFocus = ViewTreeObserver.OnWindowFocusChangeListener(::focus)
+        // 输入结束时只投递补查；是否真的重挂仍由 change 回调里的焦点保护决定。
+        val globalFocus = ViewTreeObserver.OnGlobalFocusChangeListener { oldFocus, newFocus ->
+            if (oldFocus?.onCheckIsTextEditor() == true && newFocus?.onCheckIsTextEditor() != true) schedule()
+        }
         val attach = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.viewTreeObserver.addOnWindowFocusChangeListener(windowFocus)
+                v.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocus)
                 focus(v.hasWindowFocus())
             }
             override fun onViewDetachedFromWindow(v: View) {
-                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocus)
+                if (v.viewTreeObserver.isAlive) {
+                    v.viewTreeObserver.removeOnWindowFocusChangeListener(windowFocus)
+                    v.viewTreeObserver.removeOnGlobalFocusChangeListener(globalFocus)
+                }
                 focus(false)
             }
         }
         view.addOnAttachStateChangeListener(attach)
         if (view.isAttachedToWindow) attach.onViewAttachedToWindow(view)
+        return { schedule() }
     }
 }

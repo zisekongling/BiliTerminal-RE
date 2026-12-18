@@ -94,6 +94,15 @@ private const val ROUND_CLOCK_TOP_DP = 4f
 private const val ROUND_TITLE_GAP_DP = 3f
 
 open class BaseActivity : AppCompatActivity() {
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+            event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+            layoutVariantRetry?.invoke()
+        }
+        return handled
+    }
+
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         return super.dispatchGenericMotionEvent(event)
@@ -199,6 +208,9 @@ open class BaseActivity : AppCompatActivity() {
 
     /** Layout DSL v2 整页骨架中绑定了 `page.title` 的标题控件，供 [setPageName] 实时同步。 */
     private var dslPageTitleView: TextView? = null
+
+    /** 当前整页布局变体的补查入口；编辑期间被暂缓的重挂由它重查，旧视图卸下后自然失效。 */
+    private var layoutVariantRetry: (() -> Unit)? = null
 
     /**
      * 本页是否允许外部主题通过 Layout DSL v2 重写整页骨架。
@@ -1193,7 +1205,17 @@ open class BaseActivity : AppCompatActivity() {
         var chosenKey: String? = null
         var chosenDoc: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument? = null
         var chosenSource: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument? = null
-        var useGenericBody = false
+        var chosenMode = 0
+
+        /** 1=页面专属槽，2=page_body 整页槽，0=该分支无法挂载。 */
+        fun slotModeOf(selected: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument): Int {
+            val ids = selected.collectSlotIds()
+            return when {
+                specificRequired.isNotEmpty() && ids.containsAll(specificRequired) -> 1
+                "page_body" in ids -> 2
+                else -> 0
+            }
+        }
 
         for (key in candidateKeys) {
             val relPath = layouts[key] ?: continue
@@ -1203,29 +1225,23 @@ open class BaseActivity : AppCompatActivity() {
                 relPath
             ) ?: continue
             val doc = source.forScreen(appearance.screen)
-            val docSlots = doc.collectSlotIds()
-            if (specificRequired.isNotEmpty() && docSlots.containsAll(specificRequired)) {
+            val mode = slotModeOf(doc)
+            if (mode != 0) {
                 chosenKey = key
                 chosenDoc = doc
                 chosenSource = source
-                useGenericBody = false
-                break
-            }
-            if ("page_body" in docSlots) {
-                chosenKey = key
-                chosenDoc = doc
-                chosenSource = source
-                useGenericBody = true
+                chosenMode = mode
                 break
             }
         }
         val doc = chosenDoc ?: return
         val effectiveKey = chosenKey ?: return
+        val mountedMode = chosenMode
 
         val existingTitle = findViewById<TextView?>(R.id.pageName)?.text?.toString()
         val slots: Map<String, View>
         val requiredSlots: Set<String>
-        if (useGenericBody) {
+        if (mountedMode == 2) {
             val bodyView = packGenericPageBodySlot() ?: return
             slots = mapOf("page_body" to bodyView)
             requiredSlots = setOf("page_body")
@@ -1253,14 +1269,24 @@ open class BaseActivity : AppCompatActivity() {
             dslRoot.tag = "dsl_page_root:$effectiveKey"
             contentRoot.removeAllViews()
             contentRoot.addView(dslRoot)
-            com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutVariantWatch.bind(dslRoot, this, source, current.screen) {
-                // 仅换外壳，不重建 Activity、不重新请求列表或提交编辑内容。
+            layoutVariantRetry = com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutVariantWatch.bind(dslRoot, this, source, current.screen) {
+                // 槽模式不变时仅换外壳，不重建 Activity、不重新请求列表或提交编辑内容。
                 if (!isChangingConfigurations && currentFocus?.onCheckIsTextEditor() != true) {
                     val next = resolvedAppearance()
                     if (next.themeId == current.themeId && next.layoutOverrides[effectiveKey] == current.layoutOverrides[effectiveKey]) {
-                        mount(source.forScreen(next.screen), next)
+                        val nextDoc = source.forScreen(next.screen)
+                        val nextMode = slotModeOf(nextDoc)
+                        if (nextMode == mountedMode) {
+                            mount(nextDoc, next)
+                        } else {
+                            // 专属槽与 page_body 包装方向不同，不能把已拆出的原生控件直接塞回旧树。
+                            // 重建后用新环境重新选槽，避免继续显示旧变体或只挂到空壳。
+                            layoutVariantRetry = null
+                            recreate()
+                        }
                     } else {
                         // 当前外观计划已经撤掉旧布局（如无障碍回退），不得继续装载旧包。
+                        layoutVariantRetry = null
                         recreate()
                     }
                 }
