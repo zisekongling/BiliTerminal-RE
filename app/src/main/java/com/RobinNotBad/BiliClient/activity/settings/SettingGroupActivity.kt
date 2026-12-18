@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
@@ -674,6 +675,13 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     private fun descOf(node: AppearanceTree.Node): String? = when (node.dynDesc) {
+        AppearanceTree.DynDesc.THEME_LIBRARY -> {
+            val store = AppThemeStore.get(filesDir)
+            val config = store.currentConfig()
+            val library = ThemeLibraryPresentation(store.registry.all(), config)
+            val name = (library.trying ?: library.saved)?.manifest?.name ?: config.effectiveThemeId
+            getString(if (config.trial == null) R.string.text_theme_current else R.string.text_theme_library_trying, name)
+        }
         AppearanceTree.DynDesc.FONT_SIZE_SCALE ->
             getString(R.string.setting_font_size_scale_current, currentFontSizeScale().toString())
         AppearanceTree.DynDesc.CURRENT_FONT -> FontStyle.currentFileName()

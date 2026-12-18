@@ -115,6 +115,21 @@ class FileBrowserPolicyTest {
         }
     }
 
+    @Test
+    fun `theme picker only offers complete rebtheme package names`() {
+        val filter = FileBrowserPolicy.Filter.THEME_PACKAGE
+        val packageKind = FileBrowserPolicy.kindByExtension("海盐.REBTHEME")
+        assertTrue(FileBrowserPolicy.matches(packageKind, filter))
+        assertFalse(FileBrowserPolicy.matches(packageKind, FileBrowserPolicy.Filter.MEDIA))
+        assertFalse(FileBrowserPolicy.matches(packageKind, FileBrowserPolicy.Filter.FONT))
+        for (name in listOf("海盐.rebtheme.zip", "海盐.rebtheme.bak", ".rebtheme", "海盐.png")) {
+            assertFalse(name, FileBrowserPolicy.matches(FileBrowserPolicy.kindByExtension(name), filter))
+        }
+        FileBrowserPolicy.Kind.entries.filter { it != packageKind }.forEach {
+            assertFalse(it.name, FileBrowserPolicy.matches(it, filter))
+        }
+    }
+
     // ---------- isHidden ----------
 
     @Test

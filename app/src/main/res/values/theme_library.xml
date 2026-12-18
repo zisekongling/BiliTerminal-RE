@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_library_pick_package">选择 .rebtheme 文件</string>
+    <string name="text_theme_library_trying">试用中：%1$s</string>
+    <string name="text_theme_library_tuning">单项外观设置</string>
+    <string name="text_theme_library_source">来源：%1$s</string>
+    <string name="text_theme_library_builtin_style">内置风格</string>
+    <string name="text_theme_library_builtin_colors">内置配色</string>
+    <string name="text_theme_library_local">本地主题</string>
+    <string name="btn_theme_library_choose">选择主题</string>
+    <string name="btn_theme_library_current_settings">调整当前主题</string>
+    <string name="btn_theme_library_advanced">局部外观设置</string>
+    <string name="text_theme_library_page_count">单页主题（%1$d 项）</string>
+    <string name="text_theme_library_mixin_count">组件混搭（%1$d 项）</string>
+    <string name="text_theme_library_advanced_hint">只改某个页面或组件；设为“跟随全局”即可撤销。</string>
+    <string name="text_theme_library_picker_hint">选择后先看预览，不会立即切换。</string>
+    <string name="text_theme_library_choice">%1$s · %2$s</string>
+    <string name="text_theme_library_applied_choice">已保存 · %1$s</string>
+    <string name="pagename_theme_library_preview">主题预览</string>
+    <string name="text_theme_library_sample">卡片样式</string>
+    <string name="text_theme_library_try_hint">这是配色和卡片的示例，不会改变设置。试用后点“应用此主题”才会保存。</string>
+    <string name="text_theme_library_saved_hint">这是已保存的主题。可再次试用来查看实际效果。</string>
+    <string name="btn_theme_library_manage">详情与管理</string>
+    <string name="text_theme_library_package_info">%1$s · v%2$s\n作者：%3$s\nID：%4$s</string>
+</resources>

@@ -78,7 +78,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE }
+    enum class DynDesc { NONE, THEME_LIBRARY, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE }
 
     data class GroupNode(
         val id: String,
@@ -135,6 +135,12 @@ object AppearanceTree {
     val NODES: List<Node> = listOf(
         // ───────── 主题 ─────────
         Node(
+            "theme_manager", GROUP_THEME, Kind.NAV, R.string.setting_theme_manager_title,
+            R.string.setting_theme_manager_desc, dynDesc = DynDesc.THEME_LIBRARY, icon = R.drawable.icon_setting_theme,
+            effect = Effect.OPEN_THEME_MANAGER, keywords = "主题包 插件 导入 导出 混搭 单页 恢复 rebtheme"
+        ),
+        Node("theme_tuning_title", GROUP_THEME, Kind.TITLE, R.string.text_theme_library_tuning),
+        Node(
             "color_mode", GROUP_THEME, Kind.LIST, R.string.setting_index_color_mode,
             R.string.desc_setting_color_mode, ColorMode.KEY, default = ColorMode.DEFAULT,
             effect = Effect.COLOR_MODE, options = Options.COLOR_MODE, keywords = "深色 亮色 暗色 夜间"
@@ -173,11 +179,6 @@ object AppearanceTree {
             "text_spacing", GROUP_THEME, Kind.LIST, R.string.setting_text_line_spacing,
             R.string.desc_setting_text_line_spacing, TextLineSpacing.KEY, default = TextLineSpacing.DEFAULT,
             effect = Effect.TEXT_SPACING, options = Options.TEXT_SPACING, keywords = "行距 行间距 文字 紧凑"
-        ),
-        Node(
-            "theme_manager", GROUP_THEME, Kind.NAV, R.string.setting_theme_manager_title,
-            R.string.setting_theme_manager_desc, icon = R.drawable.icon_setting_theme,
-            effect = Effect.OPEN_THEME_MANAGER, keywords = "主题包 插件 导入 导出 混搭 单页 恢复 rebtheme"
         ),
 
         // ───────── 视觉效果 ─────────
