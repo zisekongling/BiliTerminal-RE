@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageOrderStore
 import java.io.File
 
@@ -22,6 +23,12 @@ internal object DownloadEnqueueWork {
             var database: SQLiteDatabase? = null
             var cursor: Cursor? = null
             try {
+                // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
+                // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
+                val appContext = BiliTerminal.context ?: return@run
+                if (OptionalFeatures.handleInteractiveDownload(
+                        appContext, aid, cid, title, cover, qn, downloadType, audioUrl
+                    )) return@run
                 // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
                 // 连降级目录都不可写就直接放弃，不往数据库里塞一条永远下不完的任务。
                 if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run

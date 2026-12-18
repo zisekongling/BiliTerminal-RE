@@ -240,6 +240,11 @@ internal fun PlayerActivity.onStopImpl(callSuper: () -> Unit) {
 }
 
 internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
+    board = null
+    pairPlayer = null
+    debugPair = null
+    dashProxy?.close()
+    dashProxy = null
     dismissPrepareTimeout()
     // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
     // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，
@@ -303,6 +308,8 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     surfaceBinder?.release()
     surfaceBinder = null
 
+    // 网络回调线程和页面销毁是并发的：先停掉直播回调与心跳并立即断开 socket，再拆本地弹幕栈。
+    releaseLiveDanmuConnection()
     releaseDanmaku()
     // 反馈 #117：ijkPlayer.release() 会等在 native 层收尾（部分片源/机型上很慢），留在主线程
     // 就是把 ANR 风险挂在销毁链上——用户点退出后画面卡住、最后被系统判 ANR。搬到短命后台线程，
@@ -316,9 +323,6 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     CacheAudioRepair.setPlayingDir(null)
     if (isOnlineVideo && danmakuFile != null && danmakuFile!!.exists())
         danmakuFile!!.delete()
-
-    liveWebSocket?.close(1000, "")
-    liveWebSocket = null
 
     mediaControls.release()
 
@@ -343,7 +347,7 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
  * 播放器的 native 资源会迟迟不释放；这里要的是「立刻开始释放」。
  * 线程体内只捕获 `player` 本身，不捕获 `this`，跑完即退。
  */
-private fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
+internal fun PlayerActivity.releaseIjkPlayerAsync(player: IjkMediaPlayer?) {
     if (player == null) return
     Thread({
         try {

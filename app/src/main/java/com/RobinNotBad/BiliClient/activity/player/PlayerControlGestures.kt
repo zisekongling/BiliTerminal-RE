@@ -240,9 +240,13 @@ internal fun PlayerActivity.setVideoGestures() {
                 hidecon.run()
                 // #61：倍率来自设置页，每次长按重读（改完即生效），默认 3.0 与改造前一致
                 val boostSpeed = longPressSpeed()
-                ijkPlayer?.setSpeed(boostSpeed)
-                danmakuManager?.setSpeed(boostSpeed)
-                text_speed.text = PlayerLongPressPolicy.labelOf(boostSpeed)
+                if (applySpeedToExternalAudio(boostSpeed)) {
+                    ijkPlayer?.setSpeed(boostSpeed)
+                    danmakuManager?.setSpeed(boostSpeed)
+                    text_speed.text = PlayerLongPressPolicy.labelOf(boostSpeed)
+                } else {
+                    return@setOnLongClickListener false
+                }
                 // task-14 ④：长按提示尺寸可调（80%~150%），且长按会先 hidecon 把控制层与左列藏掉，
                 // 将 text_speed 临时停靠到 lock_holder，确保无论倍速按钮摆在哪一区甚至未摆进布局，都能看到提示。
                 applyLongPressHintScale()
@@ -505,6 +509,8 @@ internal fun PlayerActivity.applyDefaultSpeed() {
  */
 internal fun PlayerActivity.applySpeed(raw: Float, persist: Boolean = false) {
     val speed = PlayerSpeedPolicy.clamp(raw)
+    // 外挂音轨已锁 1x（旧系统或不支持变速的设备）时拒绝非 1x：视频、弹幕、状态与文案都不能先跑。
+    if (!applySpeedToExternalAudio(speed)) return
     currentSpeed = speed
     val label = PlayerSpeedPolicy.label(speed)
     text_speed.text = label
@@ -536,7 +542,7 @@ internal fun PlayerActivity.applySpeedFromSeekbar() {
  * @param initialText 预填值。
  */
 internal fun PlayerActivity.showSpeedInputDialog(initialText: String = PlayerSpeedPolicy.inputText(currentSpeed)) {
-    // 直播没有倍速概念；音轨分离的缓存只能 1x（反馈 #231），别让用户白填一遍。
+    // 直播没有倍速概念；外挂音轨已被锁 1x（旧系统或不支持变速的设备）时也别让用户白填一遍。
     if (isLiveMode) return
     if (externalAudioSpeedLocked) {
         MsgUtil.showMsg(UiText.of(getString(R.string.msg_player_external_audio_speed_rejected)))

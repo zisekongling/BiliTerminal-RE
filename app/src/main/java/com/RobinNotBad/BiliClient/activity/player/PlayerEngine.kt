@@ -18,6 +18,9 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
+import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
+import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
+import com.RobinNotBad.BiliClient.player.DashSettings
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
@@ -153,6 +156,22 @@ internal fun PlayerActivity.setDisplay() {
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec",
             if (hardwareDecodeEnabled()) 1 else 0)
         ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_CODEC, "skip_loop_filter", 48)
+        // 26.12.17：ijkplayer 的 `max-fps` 选项默认 31（ff_ffplay_options.h），软解时只要视频帧率
+        // 超过它就置 is_video_high_fps，并强制 avctx->skip_frame=AVDISCARD_NONREF（连
+        // skip_idct / skip_loop_filter 一起拉到 ALL）——60 帧流丢掉全部非参考帧，实际只剩
+        // 约 30 帧，这就是「1080P60 档位解不了 60 帧」的根因（软解路，华为默认软解必中）。
+        // 设 -1 关闭这道按帧率的强制丢帧；正常播放的同步丢帧仍由 framedrop 控制。
+        ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-fps", -1L)
+        // 26.12.17：DASH 长视频首帧慢（真机 4K AVC 报首帧 5.58s：解码已 71~74fps、视频缓存 4.7s、
+        // 音频缓存 3.9s，但输出 fps 一直是 0）。根因是音频输出一起播就先跑了，音频主时钟超前
+        // 视频时钟，video_thread 的 framedrop 提前丢帧 + video_refresh 迟到丢帧一路追时钟，
+        // 直到视频时间戳追上音频才出首帧。RBC 原生库（ff_ffplay.c 的 video_preroll_frames 门控，
+        // 默认 0=关）会在起播时先暂停音频输出，等画面队列攒够帧、音频解码队列也垫起来，
+        // 再出首帧并释放音频，从而不让音频时钟领先。这里只在自动走 DASH 的在线点播上打开，
+        // 合流 MP4 / 直播 / 短视频维持原行为。
+        if (isOnlineVideo && !isLiveMode && autoDashWanted() && !isPgcPlayback()) {
+            ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "video-preroll-frames", 4L)
+        }
     }
 
     ijkPlayer!!.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "opensles",
@@ -364,7 +383,38 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
         runOnUiThread { loading_text0.text = UiText.of("载入视频中") }
     try {
         if (isOnlineVideo) {
-            ijkPlayer!!.setDataSource(nowurl, headersFor(nowurl))
+            // DASH 双轨走本地回环代理（代理按 Range 把音视频两路复用成一条 MPEG-TS 给 ijk 吃）
+            val pair = debugPair?.takeIf { dashVod() && it.av == aid && it.page == cid && it.original == nowurl }
+            val mp = ijkPlayer!!
+            if (pair != null) {
+                try {
+                    pairPlayer = mp
+                    if (pair.servedQn > 0 && pair.servedQn != currentQuality) currentQuality = pair.servedQn
+                    dashProxy?.close()
+                    dashProxy = null
+                    val preload = dashPreload?.takeIf {
+                        it.aid == aid && it.cid == cid && it.videos.firstOrNull() == pair.videos.firstOrNull()
+                    }
+                    val proxy = DashPlaybackProxy(pair.videos, pair.audios, pair.durationMs,
+                        SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), preload)
+                    if (preload != null) dashPreload = null
+                    dashProxy = proxy
+                    Logu.w("播放", "DASH>回环代理 ${pair.label} 时长=${pair.durationMs}ms 候选 V${pair.videos.size} A${pair.audios.size}")
+                    mp.setDataSource(proxy.url())
+                } catch (e: Exception) {
+                    Logu.w("播放", "DASH>代理失败 ${e.javaClass.simpleName}: ${e.message}")
+                    dashProxy?.close()
+                    dashProxy = null
+                    pairPlayer = null
+                    if (!isAudioOnlyMode) debugPair = null
+                    streamInfo = "DASH 代理失败，已切回合流"
+                    mp.setDataSource(nowurl, headersFor(nowurl))
+                }
+            } else {
+                pairPlayer = null
+                if (!isAudioOnlyMode) debugPair = null
+                mp.setDataSource(nowurl, headersFor(nowurl))
+            }
         } else
             ijkPlayer!!.setDataSource(nowurl)
     } catch (e: IOException) {
@@ -472,7 +522,10 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
         // 返回 false 会被 IjkMediaPlayer 改判成 onCompletion（IjkMediaPlayer.java:1013-1017），
         // 用户看到的是"这集看完了"并自动跳下一 P，而实际是解码/加载失败。
         // 必须返回 true 阻断该改判；错误态与后续处置都在 handlePlayerError 里。
-        handlePlayerError(what, extra)
+        if (pairPlayer === failedPlayer && debugPair != null && !isFinishing) {
+            Logu.w("播放", "DASH>播放失败 what=$what extra=$extra 轨道=${debugPair?.label} 已切回合流")
+            returnToMuxed("DASH $what/$extra 回退合流")
+        } else handlePlayerError(what, extra)
         true
     }
 
@@ -508,6 +561,10 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
                     firstFrameSeen = true
                     firstFrameRetryUsed = false
                     vodResumeFrameRendered = true
+                    if (firstFrameCostMs < 0L && firstFrameStartMs > 0L) {
+                        firstFrameCostMs = android.os.SystemClock.elapsedRealtime() - firstFrameStartMs
+                        Logu.i("播放", "首帧耗时 ${firstFrameCostMs}ms（从开始播放到首帧渲染）")
+                    }
                 }
             }
             IMediaPlayer.MEDIA_INFO_MEDIA_ACCURATE_SEEK_COMPLETE -> {
@@ -952,24 +1009,57 @@ internal fun PlayerActivity.startupDefaultQn(): Int = NetworkPlaybackQuality.def
 private fun PlayerActivity.hardwareDecodeEnabled(): Boolean = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_CODEC, true)
 
 internal fun PlayerActivity.showQualitySelectorCard() {
-    if (qnStrList == null || qnValueList == null || qnStrList!!.isEmpty()) {
-        MsgUtil.showMsg(UiText.of("清晰度列表未加载"))
-        return
+    // 只列这条视频真正支持的分辨率（26.12.16 用户要求）。
+    // 26.12.17 修：取流接口 fnval=1 的 accept_quality 只到 720P，以前以它为主列表再按
+    // dashSupportedQn 过滤，1080P+ 全被滤掉。现在 DASH 档位非空就直接当主列表（名字用
+    // DashRoutingPolicy.qnName，非标准 qn 用记录的高度或回查接口列表）；为空才退回原列表。
+    val supported = dashSupportedQn
+    val nameList = ArrayList<String>()
+    val valueList = ArrayList<Int>()
+    if (!supported.isNullOrEmpty()) {
+        val heights = dashQnHeights
+        val knownNames = qnStrList
+        val knownValues = qnValueList
+        for (qn in supported.sortedDescending()) {
+            var label = DashRoutingPolicy.qnName(qn, heights[qn] ?: 0)
+            if (label == "Q$qn" && knownNames != null && knownValues != null) {
+                val k = knownValues.indexOf(qn)
+                if (k >= 0 && k < knownNames.size) label = knownNames[k]
+            }
+            nameList.add(label)
+            valueList.add(qn)
+        }
+    } else {
+        if (qnStrList == null || qnValueList == null || qnStrList!!.isEmpty()) {
+            MsgUtil.showMsg(UiText.of("清晰度列表未加载"))
+            return
+        }
+        for (i in qnStrList!!.indices) {
+            val qn = qnValueList!!.getOrNull(i) ?: continue
+            nameList.add(qnStrList!![i])
+            valueList.add(qn)
+        }
     }
+    if (valueList.isEmpty()) {
+        nameList.addAll(qnStrList!!.toList())
+        qnValueList!!.forEach { valueList.add(it) }
+    }
+    val strList = nameList.toTypedArray()
+    val valList = valueList.toIntArray()
 
     runOnUiThread {
         newPlayerUi?.let { ui ->
             // 取流接口的 support_formats / accept_quality 里没有 vip 字段，徽标判据只能落在 qn 上：
             // 复用 QualityAccessPolicy 既有的「已登录非大会员最高 1080P」线（qn > 80），与接口文档的 qn 表一致。
-            val vipFlags = qnValueList!!.map { QualityAccessPolicy.requiresVip(it) }
-            ui.showQualityPanel(getString(R.string.setting_player_btn_quality), qnStrList!!.toList(), qnValueList!!.indexOf(currentQuality), vipFlags) { index ->
-                if (index in qnValueList!!.indices && qnValueList!![index] != currentQuality) switchQuality(qnValueList!![index])
+            val vipFlags = valList.map { QualityAccessPolicy.requiresVip(it) }
+            ui.showQualityPanel(getString(R.string.setting_player_btn_quality), strList.toList(), valList.indexOf(currentQuality), vipFlags) { index ->
+                if (index in valList.indices && valList[index] != currentQuality) switchQuality(valList[index])
             }
             return@runOnUiThread
         }
         val qualitySelectorRecycler = findViewById<RecyclerView>(R.id.quality_selector_list)
         val adapter = QualitySelectorAdapter()
-        adapter.setData(qnStrList!!, qnValueList!!, currentQuality)
+        adapter.setData(strList, valList, currentQuality)
         // 高于账号权限的档位显示成上锁、点了只弹原因并收起面板：服务端按账号权限发流，
         // 选了也只会拿到降级流，不如在列表里就说清楚（判据见 QualityAccessPolicy）。
         // 账号状态读缓存（AccountStateStore.cached()）：面板是同步弹出的，不该等网络。
@@ -989,8 +1079,8 @@ internal fun PlayerActivity.showQualitySelectorCard() {
         adapter.setOnItemClickListener { index ->
             layout_card_bg.visibility = View.GONE
             card_quality_selector.visibility = View.GONE
-            if (index >= 0 && index < qnValueList!!.size && qnValueList!![index] != currentQuality) {
-                switchQuality(qnValueList!![index])
+            if (index >= 0 && index < valList.size && valList[index] != currentQuality) {
+                switchQuality(valList[index])
             }
         }
         qualitySelectorRecycler.layoutManager = CustomLinearManager(this, LinearLayoutManager.HORIZONTAL, false)
@@ -1000,8 +1090,12 @@ internal fun PlayerActivity.showQualitySelectorCard() {
     }
 }
 
-private fun PlayerActivity.switchQuality(newQuality: Int) {
-    if (!isOnlineVideo || newQuality == currentQuality) return
+private fun PlayerActivity.switchQuality(requestedQuality: Int) {
+    if (!isOnlineVideo) return
+    // 用户选定的清晰度这条视频没有时，就近回退到支持的一档（以前原样发给服务端 → 空地址 → -10000）
+    val newQuality = resolveSupportedQuality(requestedQuality)
+    if (newQuality == currentQuality) return
+    markPlayStart()
 
     MsgUtil.showMsg(UiText.of("正在切换清晰度..."))
 
@@ -1018,7 +1112,43 @@ private fun PlayerActivity.switchQuality(newQuality: Int) {
             playerData.cids = cids
             playerData.currentPageIndex = currentPageIndex
 
-            PlayerApi.getVideo(playerData, false)
+            val pgc = isPgcPlayback()
+            if (pgc) {
+                playerData.type = PlayerData.TYPE_BANGUMI
+                playerData.epid = epid
+                playerData.seasonId = seasonId
+                playerData.seasonType = seasonType
+            }
+            // 选流：1080P 及以上走 DASH（本地回环代理），720P 及以下保持合流 MP4。
+            val wantsDash = DashSettings.enabled() &&
+                DashRoutingPolicy.useDash(newQuality, true, DashSettings.thresholdQn())
+            var route: PlayerActivity.DebugPair? = null
+            if (pgc) {
+                // 26.12.17：番剧/电影取流走 pgc 接口。要 DASH 时直接拿 fnval=4048 的 dash 轨；
+                // 取不到（或低清晰度）才用 getBangumi 的合流 MP4。
+                if (wantsDash) {
+                    route = runCatching {
+                        PlayerApi.getVideoDash(playerData, false)
+                        routeFromDash(playerData, playerData.videoUrl.orEmpty(), newQuality)
+                    }.onFailure {
+                        Logu.w("播放", "DASH>番剧切清晰度取流失败 ${it.javaClass.simpleName}: ${it.message}")
+                    }.getOrNull()
+                }
+                if (route == null) {
+                    PlayerApi.getBangumi(playerData)
+                }
+            } else {
+                PlayerApi.getVideo(playerData, false)
+                val muxedUrl = playerData.videoUrl
+                route = if (muxedUrl != null && wantsDash) {
+                    runCatching { buildDashRoute(muxedUrl, newQuality) }
+                        .onFailure { Logu.w("播放", "DASH>切清晰度取流失败 ${it.javaClass.simpleName}: ${it.message}") }
+                        .getOrNull()
+                } else null
+            }
+
+            val nextUrl = playerData.videoUrl
+            val chosenRoute = route
 
             runOnUiThread {
                 if (destroyed) return@runOnUiThread
@@ -1031,14 +1161,19 @@ private fun PlayerActivity.switchQuality(newQuality: Int) {
                 releaseAudioTrack()
                 audioTrackUrl = null // 在线取流已改变媒体来源，不复用本地旧音轨。
                 ijkPlayer?.stop()
-                ijkPlayer?.release()
+                val oldPlayer = ijkPlayer
+                ijkPlayer = null
+                releaseIjkPlayerAsync(oldPlayer)
 
-                video_url = playerData.videoUrl
+                video_url = nextUrl
+                debugPair = chosenRoute
+                dashPreload = null
+                dashRouteUrl = nextUrl
                 // 切清晰度=重新取流，新清晰度是另一批地址：候选表整批换新，旧的"已试"记录作废
                 videoUrlCandidates = if (playerData.videoUrlCandidates != null) ArrayList(playerData.videoUrlCandidates) else ArrayList()
                 videoLineTried.clear()
-                playerData.videoUrl?.let { videoLineTried.add(it) }
-                currentQuality = newQuality
+                nextUrl?.let { videoLineTried.add(it) }
+                currentQuality = if (chosenRoute != null && chosenRoute.servedQn > 0) chosenRoute.servedQn else newQuality
 
                 if (playerData.qnStrList != null && playerData.qnValueList != null) {
                     qnStrList = playerData.qnStrList
@@ -1066,6 +1201,16 @@ private fun PlayerActivity.switchQuality(newQuality: Int) {
 }
 
 internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
+    // DASH 是通过回环代理把双轨合流成 TS 再交给 ijk 的：万一某条流只有视频没有音频
+    // （或代理没能合出轨道），onPrepared 后 trackInfo 就缺轨。此时不能继续当作正常 DASH 播放，
+    // 立刻回退到原合流地址（用户可感知的只是多等一下，而不是无声/花屏）。
+    if (!destroyed && mediaPlayer === ijkPlayer && mediaPlayer === pairPlayer) {
+        val tracks = runCatching { mediaPlayer.trackInfo }.getOrNull()
+        if (tracks == null || tracks.none { it.trackType == 1 } || tracks.none { it.trackType == 2 }) {
+            returnToMuxed("DASH 缺轨，回退合流")
+            return
+        }
+    }
     // 丢弃旧实例的迟到回调，不能让它重建外部音轨或启动新的当前播放器。
     if (destroyed || mediaPlayer !== ijkPlayer) return
 
