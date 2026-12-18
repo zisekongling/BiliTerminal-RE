@@ -188,6 +188,13 @@ object ThemeLayoutRenderer {
         return try { buildNode(doc.root, ctx, "frame") } catch (_: Exception) { null }
     }
 
+    /** Build a styled leaf from a validated menu template; the tap destination is never an author parameter. */
+    internal fun menuEntry(activity: Activity, template: LayoutNode, appearance: ResolvedAppearance, label: String): TextView {
+        val ctx = RenderContext(activity, null, appearance, activity.filesDir, emptyMap(),
+            null, null, null, videoBindMode = false)
+        return buildNode(template.copy(text = label, bind = null, action = null), ctx, "frame") as TextView
+    }
+
     /** 补齐 VideoCardHolder 四个 lateinit 必填控件（未绑定的自动以 View.GONE 挂载，杜绝 NPE）。 */
     private fun ensureRequiredVideoCardViews(built: View, ctx: RenderContext): View {
         val missingTextIds = listOf(R.id.text_title, R.id.text_upname, R.id.text_viewcount)

@@ -1,0 +1,81 @@
+package com.RobinNotBad.BiliClient.ui.appearance.theme
+
+/** Bounded, host-fed menu surface. A package can style entries but cannot invent a destination. */
+object MenuSurfaceContract {
+    const val TARGET = "menu.surface"
+    const val CAPABILITY = "menu.surface_v1"
+    fun validate(doc: LayoutDocument, target: String, def: ThemeDefinition? = null): List<String> {
+        val errors = mutableListOf<String>()
+        if (target != TARGET) {
+            if (doc.target == TARGET) errors += "menu.surface 不得映射到别的页面"
+            fun visit(n: LayoutNode) {
+                if (n.itemsSource?.startsWith("menu.") == true || n.bind?.startsWith("menu.") == true)
+                    errors += "动态菜单绑定只允许在 menu.surface"
+                n.children.forEach(::visit)
+            }
+            visit(doc.root)
+            return errors
+        }
+        val r = doc.root
+        if (doc.target != TARGET || doc.dslVersion != 2 || (def != null && CAPABILITY !in def.manifest.requires)) {
+            errors += "menu.surface 需要显式 target=menu.surface、dslVersion=2 和 requires: menu.surface_v1"
+        }
+        if (r.type != "radial" || r.itemsSource != "menu.enabled" || r.radialStart != 0f || r.radialSweep != 360f ||
+            r.pageSize !in setOf(4,6,8) || r.activation !in setOf("tap","doubleTap") ||
+            r.children.size != 1 || r.action != null || r.bind != null) {
+            errors += "menu.surface 根须为完整 radial；items=menu.enabled，pageSize=4/6/8，activation=tap/doubleTap，且只含一个模板"
+        }
+        val t = r.children.singleOrNull()
+        if (t == null || t.type != "button" || t.bind != "menu.label" || t.action != null ||
+            t.children.isNotEmpty() || t.svgAsset != null || t.itemsSource != null) {
+            errors += "动态菜单模板须为 bind=menu.label 的叶子 button；不允许主题指定动作或读取私有数据"
+        }
+        return errors
+    }
+}
+
+sealed class MenuCell {
+    data class Entry(val index: Int) : MenuCell()
+    object Previous : MenuCell()
+    object Next : MenuCell()
+}
+
+/** Every real item appears exactly once in input order. Top/bottom paging cells and equal angles coexist. */
+object MenuPages {
+    fun plan(count: Int, capacity: Int): List<List<MenuCell>> {
+        require(capacity in setOf(4,6,8))
+        if (count <= 0) return emptyList()
+        val out = mutableListOf<List<MenuCell>>()
+        var start = 0
+        while (start < count) {
+            val prev = start > 0
+            val free = capacity - if (prev) 1 else 0
+            val next = count - start > free
+            val take = minOf(count - start, free - if (next) 1 else 0)
+            val cells = take + (if (prev) 1 else 0) + (if (next) 1 else 0)
+            var item = start
+            out += List(cells) { index ->
+                when {
+                    prev && index == 0 -> MenuCell.Previous
+                    next && index == cells / 2 -> MenuCell.Next
+                    else -> MenuCell.Entry(item++)
+                }
+            }
+            start += take
+        }
+        return out
+    }
+}
+
+/** Touch-only two-tap confirmation, scoped to the same cell/page/generation. */
+class MenuActivation {
+    private var lastId: Int? = null
+    private var lastAt = 0L
+    fun reset() { lastId = null }
+    fun click(id: Int, time: Long, timeout: Long, doubleTap: Boolean, accessibilityOrKeyboard: Boolean): Boolean {
+        if (!doubleTap || accessibilityOrKeyboard) { reset(); return true }
+        val twice = lastId == id && time - lastAt in 0..timeout
+        if (twice) reset() else { lastId = id; lastAt = time }
+        return twice
+    }
+}

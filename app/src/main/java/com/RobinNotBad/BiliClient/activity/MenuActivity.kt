@@ -1,6 +1,10 @@
 package com.RobinNotBad.BiliClient.activity
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MenuSurfaceView
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MenuSurfaceContract
+import com.RobinNotBad.BiliClient.ui.appearance.theme.SurfaceMenuEntry
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -77,8 +81,8 @@ class MenuActivity : BaseActivity() {
     override fun requiredDslPageSlots(): Set<String> = setOf("menu_items")
 
     override fun provideDslPageSlots(): Map<String, View> {
-        val scroll = findViewById<View>(R.id.menu_scroll) ?: return emptyMap()
-        return mapOf("menu_items" to scroll)
+        val slot = findViewById<View>(R.id.menu_surface_slot) ?: return emptyMap()
+        return mapOf("menu_items" to slot)
     }
 
     private var from: String? = null
@@ -171,6 +175,7 @@ class MenuActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        keepNativeMenu = savedInstanceState?.getBoolean("menu_surface_use_stock", false) == true
         setContentView(R.layout.activity_menu)
 
         time = System.currentTimeMillis()
@@ -199,6 +204,14 @@ class MenuActivity : BaseActivity() {
     }
 
     // ==================== 菜单按钮构建 ====================
+
+    private var pluginMenu: MenuSurfaceView? = null
+    private var keepNativeMenu = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("menu_surface_use_stock", keepNativeMenu)
+    }
 
     private lateinit var menuLayout: LinearLayout
     private lateinit var menuScroll: com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView
@@ -280,18 +293,10 @@ class MenuActivity : BaseActivity() {
         //
         // 26.11.07：这一项和「退出」同待遇，进菜单配置（见 MenuConfig.RESUME）——默认不启用，
         // 用户想留就在「菜单设置」里打开；启用且有会话时依旧置顶，没会话时连空位都不留。
-        val btnList = ArrayList(enabledMenu)
-        btnList.remove(MenuConfig.RESUME)
-        if (resumeEntry != null && MenuConfig.RESUME in enabledMenu) btnList.add(0, MenuConfig.RESUME)
-
-        if (!loggedIn) {
-            btnList.add(0, "login")
-            btnList.remove("dynamic")
-            btnList.remove(MenuConfig.FOLLOW)
-            btnList.remove("message")
-            btnList.remove("myspace")
-            btnList.remove(MenuConfig.WATCH_LATER)
-        }
+        val btnList = com.RobinNotBad.BiliClient.util.MenuPresentation.primary(
+            enabledMenu, loggedIn, resumeEntry != null, MenuConfig.RESUME, "login",
+            setOf("dynamic", MenuConfig.FOLLOW, "message", "myspace", MenuConfig.WATCH_LATER)
+        )
 
         val showMore = SharedPreferencesUtil.loadMenuMoreButton()
         val hidden = hiddenCandidates(enabledMenu, loggedIn)
@@ -352,10 +357,51 @@ class MenuActivity : BaseActivity() {
             }
             menuScroll.post { applyFocus() }
         }
+        renderPluginMenu(btnList, if (showMore) hidden else emptyList())
         Log.e(
             "debug-perf",
             "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} took=${System.currentTimeMillis() - buildStart}ms"
         )
+    }
+
+    private fun restoreNativeMenu() {
+        keepNativeMenu = true
+        (pluginMenu?.parent as? ViewGroup)?.removeView(pluginMenu)
+        pluginMenu = null
+        menuScroll.visibility = View.VISIBLE
+    }
+
+    /** The stock renderer and plugin consume the same already-filtered lists, order and action handlers. */
+    private fun renderPluginMenu(enabled: List<String>, hidden: List<String>) {
+        if (keepNativeMenu || !AppThemeStore.hasActivePluginOverrides(filesDir)) return
+        val look = resolvedAppearance()
+        if (MenuSurfaceContract.TARGET !in look.layoutOverrides) return
+        fun entry(key: String, secondary: Boolean): SurfaceMenuEntry {
+            val base = initialLabel(key)
+            val count = when {
+                secondary -> 0
+                key == "dynamic" -> SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
+                key == "message" -> SharedPreferencesUtil.getInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, 0)
+                else -> 0
+            }
+            return SurfaceMenuEntry(key, MessageUnreadRefresh.formatCountLabel(base, count, unreadFormat), iconFor(key),
+                { onMenuClick(key) }, { onMenuLongClick(key) })
+        }
+        val items = enabled.map { entry(it, false) }.toMutableList()
+        if (hiddenExpanded) items += hidden.map { entry(it, true) }
+        if (hidden.isNotEmpty()) {
+            items += SurfaceMenuEntry(null, getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more),
+                R.drawable.icon_menu_more, { toggleHidden(); renderPluginMenu(enabled, hidden) })
+        }
+        val current = pluginMenu
+        if (items.isEmpty()) { if (current != null) restoreNativeMenu(); return }
+        if (current != null) { current.submit(items); return }
+        val surface = try { MenuSurfaceView.create(this, look, items, ::restoreNativeMenu) }
+            catch (_: Exception) { null } ?: return
+        val slot = findViewById<FrameLayout>(R.id.menu_surface_slot) ?: return
+        slot.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        pluginMenu = surface
+        menuScroll.visibility = View.GONE
     }
 
     /**
@@ -384,7 +430,7 @@ class MenuActivity : BaseActivity() {
         hiddenExpanded = !hiddenExpanded
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         moreLabel?.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
-        if (hiddenExpanded) {
+        if (hiddenExpanded && pluginMenu == null) {
             hiddenGroup.post {
                 if (!isFinishing && !isDestroyed) menuScroll.smoothScrollTo(0, hiddenGroup.top)
             }
@@ -1054,13 +1100,16 @@ class MenuActivity : BaseActivity() {
     /** 把未读数画到「动态」上（图标行/纯文字是「动态 (3)」，素列/宫格/相切是行尾的数字徽标）。 */
     private fun updateDynamicButtonText() {
         if (isFinishing || isDestroyed) return
-        dynamicItem?.setUnread(SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0), unreadFormat)
+        val count = SharedPreferencesUtil.getInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
+        dynamicItem?.setUnread(count, unreadFormat)
+        pluginMenu?.labelChanged("dynamic", MessageUnreadRefresh.formatCountLabel(initialLabel("dynamic"), count, unreadFormat))
     }
 
     /** 把未读数画到「消息」上。异步回调进来时页面可能已经在收尾，先判活再写 View。 */
     private fun applyMessageButtonText(count: Int) {
         if (isFinishing || isDestroyed) return
         messageItem?.setUnread(count, unreadFormat)
+        pluginMenu?.labelChanged("message", MessageUnreadRefresh.formatCountLabel(initialLabel("message"), count, unreadFormat))
     }
 
     /** 按 SP 里当前的未读数刷新按钮文案（进消息页会清零，所以返回菜单要重读）。 */

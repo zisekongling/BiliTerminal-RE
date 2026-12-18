@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.HudState
 import com.RobinNotBad.BiliClient.ui.appearance.theme.PlayerThemeHud
@@ -317,6 +318,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var themeHud: PlayerThemeHud? = null
     private var preferStockHud = false
     private var hudStoreRevision = -1
+    private var hudForeground = false
+    private val hudTrialObserver: (Boolean) -> Unit = { reloadThemeHudIfChanged() }
 
 
     /**
@@ -2895,6 +2898,19 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
     }
 
+    /** Replace only the chrome on a foreground trial deadline or a returning settings edit. */
+    private fun reloadThemeHudIfChanged() {
+        if (!hudForeground || destroyed || isFinishing ||
+            !PlayerHudContract.shouldReload(hudStoreRevision, AppThemeStore.storeRevision(), preferStockHud,
+                PlayerLockPolicy.isLocked(lockPhase))) return
+        val shown = themeHud?.shown ?: (layout_top.visibility == View.VISIBLE)
+        themeHud?.unmount() // also discards a held dial; a rollback can never commit a seek
+        themeHud = null
+        installThemeHud()
+        if (shown) showcon() else hidecon.run()
+        themeHud?.setForeground(true)
+    }
+
     private fun restoreStockHud() {
         val hud = themeHud ?: return
         themeHud = null
@@ -3306,6 +3322,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 // 锁定时锁定按钮被临时搬到了遮罩层，解锁先按用户布局摆回它的格子，再显示控制栏，
                 // 这样图标一出现就在自己的格子里，不会先在右边闪一下
                 unparkLockButton()
+                reloadThemeHudIfChanged() // a trial may have expired behind the host lock
                 showcon()
                 // 解锁后 control_layout 重新可见，右列位置可能变过，重新对齐左列
                 alignLeftControlToRight()
@@ -8154,6 +8171,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     override fun onPause() {
+        hudForeground = false
+        themeTrials.stopObserving(hudTrialObserver)
         themeHud?.setForeground(false)
         super.onPause()
         cancelPendingDoubleTap()
@@ -8218,14 +8237,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onResume() {
         super.onResume()
-        if (!preferStockHud && !isFinishing && !PlayerLockPolicy.isLocked(lockPhase) &&
-            hudStoreRevision >= 0 && hudStoreRevision != AppThemeStore.storeRevision()) {
-            // Returning from theme settings can change the HUD, but must not recreate a playing Activity.
-            themeHud?.unmount()
-            themeHud = null
-            installThemeHud()
-            if (themeHud == null) showcon()
-        }
+        hudForeground = true
+        themeTrials.expireIfNeeded()
+        themeTrials.observe(hudTrialObserver)
+        reloadThemeHudIfChanged()
         themeHud?.setForeground(true)
         Logu.v("onResume")
         // 沉浸式全屏：从设置页 /「关于」等页面回来时系统栏可能已经重新出现，这里按开关状态再压一次；
@@ -8366,6 +8381,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     }
 
     override fun onDestroy() {
+        themeTrials.stopObserving(hudTrialObserver)
         themeHud?.setForeground(false)
         dismissPrepareTimeout()
         // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，

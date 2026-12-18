@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_menu_stock">原生菜单</string>
+    <string name="theme_menu_prev">上一页</string>
+    <string name="theme_menu_next">下一页</string>
+    <string name="theme_menu_page">%1$d / %2$d</string>
+</resources>

@@ -77,6 +77,9 @@ object PlayerHudContract {
         else -> true
     }
 
+    fun shouldReload(installedRevision: Int, currentRevision: Int, prefersStock: Boolean, locked: Boolean) =
+        installedRevision >= 0 && installedRevision != currentRevision && !prefersStock && !locked
+
     fun roundSupported(screen: ScreenProfile): Boolean =
         screen.shape == ScreenShape.ROUND || (screen.apiLevel < 23 &&
             screen.shape == ScreenShape.SQUARE && screen.roundAdaptEnabled)
