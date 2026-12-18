@@ -53,6 +53,7 @@ object ThemeValidator {
         ListPageSurfaceContract.CAPABILITY,
         NativeFrameContract.CAPABILITY,
         DashboardLayout.CAPABILITY,
+        ThemeModuleSlot.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,
@@ -92,6 +93,7 @@ object ThemeValidator {
             if (ScrollOverlaySpec.CAP !in m.requires) errors.add("scrollOverlay 须声明 requires: ${ScrollOverlaySpec.CAP}")
             runCatching { it.check() }.exceptionOrNull()?.let { e -> errors.add(e.message ?: "scrollOverlay 非法") }
         }
+        errors.addAll(ThemeModuleSlot.validate(definition))
 
         if (m.schemaVersion != SUPPORTED_SCHEMA_VERSION) {
             errors.add("不支持的协议版本 schemaVersion=${m.schemaVersion}")

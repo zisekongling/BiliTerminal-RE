@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /** 仅在当前进程内有效的试用；截止时间使用单调时钟，不受用户调整系统时间影响。 */
 data class TrialState(val candidateThemeId: String, val expiresAtMs: Long)
@@ -12,7 +13,8 @@ data class ActiveThemeConfig(
     val pageThemeOverrides: Map<String, String> = emptyMap(),
     val componentMixins: Map<String, String> = emptyMap(),
     val trial: TrialState? = null,
-    val revision: Int = 0
+    val revision: Int = 0,
+    val moduleChoices: Map<ThemeModuleSlot, String> = emptyMap()
 ) {
     /** activeThemeId 始终是已确认的持久选择；只有渲染读取候选主题。 */
     val effectiveThemeId: String get() = trial?.candidateThemeId ?: activeThemeId
@@ -26,7 +28,11 @@ data class ActiveThemeConfig(
  */
 class ThemeStore(
     val registry: ThemeRegistry = ThemeRegistry(),
-    val settingsStore: ThemeSettingsStore = ThemeSettingsStore()
+    val settingsStore: ThemeSettingsStore = ThemeSettingsStore(),
+    // 固定「使用原生」只看已确认的内置配色，不受另一个主题的临时预览干扰。
+    private val nativePaletteId: () -> String = {
+        BuiltinThemeCatalog.schemeThemeId(SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT))
+    }
 ) {
     private val defaultBuiltinId = BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_DEFAULT)
     @Volatile private var config: ActiveThemeConfig = ActiveThemeConfig(
@@ -49,6 +55,7 @@ class ThemeStore(
     }
 
     /** 导入 `.rebtheme` 字节包：校验失败原样保留当前配置；升级时自动校验专属设置并回退越界项。 */
+    @Synchronized
     fun importPackage(zipBytes: ByteArray): ThemeImportResult {
         val decoded = ThemePackageCodec.decodeZipBytes(
             bytes = zipBytes,
@@ -61,6 +68,8 @@ class ThemeStore(
         if (!regRes.isValid) {
             return ThemeImportResult(null, regRes)
         }
+        // 原提供方升级后撤去槽位：锁在原生，不改绑其他包，后续重装也不自动接管。
+        replaceMissingModules()
         settingsStore.migrateAfterUpdate(def.manifest.id, def.settings)
         notifySettingsChanged()
         return ThemeImportResult(def, regRes)
@@ -187,10 +196,71 @@ class ThemeStore(
             lastKnownGoodThemeId = nextLastGood,
             pageThemeOverrides = nextPages,
             componentMixins = nextMixins,
+            moduleChoices = config.moduleChoices.mapValues { (_, id) -> if (id == themeId) ThemeModuleSlot.NATIVE else id },
             trial = nextTrial,
             revision = config.revision + 1
         )
         return true to dependents
+    }
+
+    /** 用户在宿主内逐槽选择，不会激活包或写回主题作者的设置。 */
+    @Synchronized
+    fun selectModule(slot: ThemeModuleSlot, id: String?): Boolean = selectModule(slot, id) { }
+
+    /** 先写快照再发布；持久化失败不短暂套用、也不丢失原选择。 */
+    @Synchronized internal fun selectModule(
+        slot: ThemeModuleSlot, id: String?, beforeCommit: (ActiveThemeConfig) -> Unit
+    ): Boolean {
+        if (config.trial != null) return false
+        if (id != null && id != ThemeModuleSlot.NATIVE && registry.get(id)?.let(slot::offeredBy) != true) return false
+        val choices = config.moduleChoices.toMutableMap()
+        if (id == null) choices.remove(slot) else choices[slot] = id
+        if (choices == config.moduleChoices) return true
+        val next = config.copy(moduleChoices = choices, revision = config.revision + 1)
+        try { beforeCommit(next) } catch (_: java.io.IOException) { return false }
+        config = next
+        return true
+    }
+
+    @Synchronized private fun replaceMissingModules() {
+        val next = config.moduleChoices.mapValues { (slot, id) ->
+            if (id != ThemeModuleSlot.NATIVE && registry.get(id)?.let(slot::offeredBy) != true) ThemeModuleSlot.NATIVE else id
+        }
+        if (next != config.moduleChoices) config = config.copy(moduleChoices = next, revision = config.revision + 1)
+    }
+
+    /** 仅供相应原生表面查找自己的来源。资源和设置沿这个提供方解析，颜色仍取用户的配色槽。 */
+    fun surfaceAppearance(slot: ThemeModuleSlot, base: ResolvedAppearance): ResolvedAppearance? {
+        val expectedPage = when (slot) {
+            ThemeModuleSlot.PLAYER -> "player.main"
+            ThemeModuleSlot.MENU -> "menu.main"
+            ThemeModuleSlot.PALETTE -> return null
+        }
+        if (base.scope != AppearanceScope.Page(expectedPage)) return null
+        val id = config.moduleChoices[slot] ?: return base
+        val d = registry.get(id)?.takeIf(slot::offeredBy) ?: return null
+        val donor = preview(d.manifest.id, base.scope, base.isLightMode, base.screen)
+        val ownLayouts = d.layoutOverrides.filterKeys { key ->
+            if (slot == ThemeModuleSlot.MENU) key == MenuSurfaceContract.TARGET
+            else key == PlayerHudContract.TARGET || key.startsWith("player.controls.")
+        }
+        // 只保留提供方自己声明或配置的文件路径。继承得到的路径即使在本包有同名文件也不借用。
+        val owner = d.manifest.id
+        fun ownFile(file: TracedValue<String>): TracedValue<String> {
+            val src = file.winner.sourceId
+            return if (file.value.isEmpty() || src == owner || src == "theme_settings:$owner" ||
+                src.startsWith("$owner#")) file else file.copy(value = "")
+        }
+        return donor.withPalette(base).copy(
+            layoutOverrides = ownLayouts, iconOverrides = d.iconOverrides, cardSvg = null,
+            fontAssetPath = ownFile(donor.fontAssetPath), backgroundAssetPath = ownFile(donor.backgroundAssetPath)
+        )
+    }
+
+    /** 兼容单态 HUD 与四态控制层；原生/缺包时不提供任何插件布局。 */
+    internal fun playerModuleAppearance(screen: ScreenProfile, appearanceVersion: Int): ResolvedAppearance {
+        val base = resolveCurrent(AppearanceScope.Page("player.main"), false, screen, appearanceVersion = appearanceVersion)
+        return surfaceAppearance(ThemeModuleSlot.PLAYER, base) ?: base.copy(layoutOverrides = emptyMap())
     }
 
     /** 导出主题为可移植 `.rebtheme` 字节包（内置脱敏校验，不含隐私/账号/本机路径）。 */
@@ -242,11 +312,21 @@ class ThemeStore(
             themeSettingsOverrides = settingTokens,
             screen = screen
         )
-        return PageAppearanceContext.resolveCached(
-            resolver = resolver,
-            request = req,
-            appearanceVersion = appearanceVersion,
-            storeRevision = current.revision
-        )
+        val choice = current.moduleChoices[ThemeModuleSlot.PALETTE]
+        val isolated = pageId != null && DefaultHostExtensionRegistry.getPage(pageId)?.isolatedTheme == true
+        val donor = if (choice == null || isolated) null else {
+            val id = if (choice == ThemeModuleSlot.NATIVE) nativePaletteId() else choice
+            registry.get(id)?.takeIf { ThemeModuleSlot.PALETTE.offeredBy(it) }
+                ?: registry.get(nativePaletteId()) ?: registry.get(defaultBuiltinId)
+        }
+        val paletteRequest = donor?.let { d ->
+            ThemeResolveRequest(
+                activeThemeId = d.manifest.id, styleThemeId = null, isLightMode = isLightMode, screen = screen, scope = scope,
+                themeSettingsOverrides = settingsStore.buildBoundTokens(d.manifest.id, d.settings), userOverrides = userOverrides
+            )
+        }
+        // 混搭后的整张快照也进缓存；列表滚动不反复复制颜色与溯源链。
+        return PageAppearanceContext.resolveCached(resolver, req, appearanceVersion, current.revision, paletteRequest,
+            choice?.takeIf { it == donor?.manifest?.id })
     }
 }

@@ -138,6 +138,30 @@
                     android:text="@string/btn_theme_library_advanced"
                     app:backgroundTint="?attr/secondaryButtonTint" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPageThemes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_page_scope"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnComponentMixins"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_theme_component_mixin"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModuleMix"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/theme_mix_title"
+                    app:backgroundTint="?attr/secondaryButtonTint" />
+
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton

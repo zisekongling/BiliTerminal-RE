@@ -37,7 +37,9 @@ data class ThemeManifest(
     val requires: List<String> = emptyList(),
     val optional: List<String> = emptyList(),
     val supportedScopes: Set<String> = setOf("global"),
-    val source: ThemeSource = ThemeSource.BUILTIN
+    val source: ThemeSource = ThemeSource.BUILTIN,
+    /** null 为旧包：按实际内容识别；空列表明确禁止混搭。 */
+    val moduleExports: List<String>? = null
 )
 
 /** 语义化颜色令牌（全部支持六种显式语义）。 */

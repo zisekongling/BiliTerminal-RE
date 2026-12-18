@@ -74,10 +74,10 @@ internal class PlayerThemeHud private constructor(
     companion object {
         fun create(activity: Activity, snapshot: () -> HudState, execute: (String) -> Unit,
                    seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit): PlayerThemeHud? {
-            if (!AppThemeStore.hasActivePluginOverrides(activity.filesDir)) return null
+            if (!AppThemeStore.hasModuleOverrides(activity.filesDir, ThemeModuleSlot.PLAYER)) return null
             val profile = ScreenProfileFactory.fromContext(activity)
             val store = AppThemeStore.get(activity.filesDir)
-            val look = store.resolveCurrent(AppearanceScope.Page("player.main"), false, profile,
+            val look = store.playerModuleAppearance(profile,
                 appearanceVersion = AppearanceManager.version())
             val multi = PlayerControlScene.NORMAL.target in look.layoutOverrides
             if (!multi && !PlayerHudContract.roundSupported(profile)) return null

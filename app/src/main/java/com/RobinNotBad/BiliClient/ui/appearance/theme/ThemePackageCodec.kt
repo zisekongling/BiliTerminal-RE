@@ -142,7 +142,11 @@ object ThemePackageCodec {
             optional = readStringList(manifestObj.optJSONArray("optional")),
             supportedScopes = readStringList(manifestObj.optJSONArray("supportedScopes")).toSet()
                 .ifEmpty { setOf("global") },
-            source = source
+            source = source,
+            moduleExports = if (!manifestObj.has("moduleExports")) null else {
+                val arr = manifestObj.optJSONArray("moduleExports") ?: error("moduleExports 必须为字符串数组")
+                (0 until arr.length()).map { arr.opt(it) as? String ?: error("moduleExports 项必须为字符串") }
+            }
         )
         val darkTokens = decodeDesignTokens(themeObj)
         val lightObj = themeObj.optJSONObject("light")
@@ -372,6 +376,7 @@ object ThemePackageCodec {
         put("requires", JSONArray(m.requires))
         put("optional", JSONArray(m.optional))
         put("supportedScopes", JSONArray(m.supportedScopes.toList()))
+        m.moduleExports?.let { put("moduleExports", JSONArray(it)) }
     }
 
     fun encodeTheme(def: ThemeDefinition): JSONObject = JSONObject().apply {

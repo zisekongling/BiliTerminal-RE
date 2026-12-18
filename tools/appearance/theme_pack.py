@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from module_mix import validate_module_exports
 from dashboard import CAPABILITY as DASHBOARD_CAPABILITY, validate_dashboard
 from list_surface import CAPABILITY as LIST_SURFACE_CAPABILITY, validate_list_surface
 from native_frame import CAPABILITY as NATIVE_FRAME_CAPABILITY, validate_native_frame
@@ -70,6 +71,7 @@ KNOWN_HOST_CAPABILITIES = {
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
+    "theme.module_mix_v1",
     "scope.page",
     "scope.component",
 }
@@ -297,6 +299,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
         if opt not in caps:
             warnings.append(f"未知可选能力（将静态回退）: {opt}")
 
+    errors.extend(validate_module_exports(manifest, theme))
     scopes = manifest.get("supportedScopes", [])
     if scopes:
         bad_scopes = [s for s in scopes if s not in ALLOWED_SCOPES]
