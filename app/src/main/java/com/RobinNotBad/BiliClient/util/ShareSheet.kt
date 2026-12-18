@@ -158,20 +158,22 @@ object ShareSheet {
 
         private val labels = ArrayList<String>(5)
         private val actions = ArrayList<() -> Unit>(5)
+        private val icons = ArrayList<Int?>(5)
 
-        private fun add(label: String, action: () -> Unit): Panel {
+        private fun add(label: String, icon: Int? = null, action: () -> Unit): Panel {
             labels += label
+            icons.add(icon)
             actions += action
             return this
         }
 
         /** 复制链接。 */
         fun copyLink(url: String): Panel =
-            add(context.getString(R.string.share_copy_link)) { ShareSheet.copyLink(context, url) }
+            add(context.getString(R.string.share_copy_link), R.drawable.icon_menu_link) { ShareSheet.copyLink(context, url) }
 
         /** 其它app打开。 */
         fun openInOtherApp(url: String): Panel =
-            add(context.getString(R.string.share_open_other_app)) { ShareSheet.openInOtherApp(context, url) }
+            add(context.getString(R.string.share_open_other_app), R.drawable.icon_menu_exit) { ShareSheet.openInOtherApp(context, url) }
 
         /**
          * 分享视频 / 分享直播间 / 分享文章——同一个系统分享动作，只是条目名不同。
@@ -181,15 +183,15 @@ object ShareSheet {
          * @param fallbackUrl 系统分享不可用时复制的链接
          */
         fun shareText(labelRes: Int, text: String, fallbackUrl: String): Panel =
-            add(context.getString(labelRes)) { ShareSheet.shareTextToSystem(context, text, fallbackUrl) }
+            add(context.getString(labelRes), R.drawable.icon_share) { ShareSheet.shareTextToSystem(context, text, fallbackUrl) }
 
         /** 分享至动态；没有实现依据的页面不要调它。 */
         fun toDynamic(action: () -> Unit): Panel =
-            add(context.getString(R.string.share_to_dynamic), action)
+            add(context.getString(R.string.share_to_dynamic), R.drawable.icon_nav_dynamic, action)
 
         /** 分享至消息；[action] 里通常是 [ShareSheet.requestFriend]。 */
         fun toMessage(action: () -> Unit): Panel =
-            add(context.getString(R.string.share_to_message), action)
+            add(context.getString(R.string.share_to_message), R.drawable.icon_menu_message, action)
 
         /**
          * 追加一项自定义条目，排在已经加上的条目之后。
@@ -197,7 +199,7 @@ object ShareSheet {
          * 26.12.11（反馈 #515）视频详情页用它加「所属番剧」——只在视频确实关联了番剧时才加。
          * 仍然受类注释第 2 条约束：没有实现依据的页面不要调它。
          */
-        fun customItem(label: String, action: () -> Unit): Panel = add(label, action)
+        fun customItem(label: String, action: () -> Unit): Panel = add(label, action = action)
 
         /** 当前条目数（单测与自检用）。 */
         fun itemCount(): Int = labels.size
@@ -212,10 +214,10 @@ object ShareSheet {
          * 现有调用方也都不需要句柄（弹窗自己会关）。
          */
         fun show() {
-            val dialog = TerminalDialog.menu(
+            val dialog = TerminalDialog.shareMenu(
                 context,
                 context.getString(R.string.share_panel_title),
-                labels
+                labels, icons
             ) { index -> actions[index].invoke() }
             dialog.show()
         }

@@ -200,7 +200,10 @@ data class ThemeDefinition(
     val layoutOverrides: Map<String, String> = emptyMap(),
     val cardSvg: CardSvgDecoration? = null,
     val legacySchemeKey: String? = null,
-    val legacyUiStyleKey: String? = null
+    val legacyUiStyleKey: String? = null,
+    val noticePresentation: InAppNoticePresentation? = null,
+    val dialogPresentation: DialogPresentation? = null,
+    val messageComposer: MessageComposerSpec? = null
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }

@@ -286,6 +286,19 @@ object MessageUnreadRefresher {
                     BiliTerminal.context?.let {
                         MsgNotifier.notifyNewMessages(it, privateUnread, messageUnread)
                     }
+                    if (SharedPreferencesUtil.getBoolean(SettingsKeys.THEME_UNREAD_HINT_ENABLE, false)) {
+                        CenterThreadPool.runOnUiThread {
+                            // 展示和点击时均复核宿主设置与当前账号；后台状态不补发。
+                            val page = BiliTerminal.getCurrentActivity() as?
+                                com.RobinNotBad.BiliClient.activity.base.BaseActivity
+                            runCatching { page?.showThemeUnreadHint {
+                                account() == ticket.account && checkEnabled() &&
+                                    SharedPreferencesUtil.getBoolean(SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true) &&
+                                    SharedPreferencesUtil.getBoolean(SettingsKeys.THEME_UNREAD_HINT_ENABLE, false) &&
+                                    SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.SNACKBAR_ENABLE, true)
+                            } }
+                        }
+                    }
                 }
             }
             total

@@ -1,18 +1,27 @@
 package com.RobinNotBad.BiliClient.activity.message
 
+import android.app.Activity
+import android.content.Intent
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.util.Log
+import android.view.MotionEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.NonNull
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
+import com.RobinNotBad.BiliClient.activity.EmoteActivity
+import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
+import com.RobinNotBad.BiliClient.api.EmoteApi
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MessageComposerSpec
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgAdapter
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
 import com.RobinNotBad.BiliClient.model.PrivateMessage
@@ -57,6 +66,15 @@ class PrivateChatFragment : Fragment() {
     private lateinit var writeMsgBtn: View
     private var adapter: PrivateMsgAdapter? = null
 
+    private var composer: InlinePrivateComposer? = null
+    private val privateSender = NativePrivateSender()
+    private val pickInlineImage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) it.data?.data?.let { uri -> composer?.setImage(uri.toString()) }
+    }
+    private val pickInlineEmote = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) it.data?.getStringExtra("text")?.let { value -> composer?.insertEmote(value) }
+    }
+
     private var isLoadingMore = false
     private var animTimer: Timer? = null
     private var animVisible = true
@@ -79,6 +97,46 @@ class PrivateChatFragment : Fragment() {
         val uid = host().privateMsgUid()
         val sessionType = host().privateMsgSessionType()
         val maxSeqno = host().privateMsgMaxSeqno()
+        val canCompose = !host().isSystemSession() && sessionType == PrivateMsgApi.SESSION_TYPE_USER && uid > 0
+        if (canCompose && !requireActivity().isFinishing) {
+            val dir = requireContext().filesDir
+            val authored = if (AppThemeStore.hasActivePluginOverrides(dir)) {
+                val store = AppThemeStore.get(dir)
+                val cfg = store.currentConfig()
+                val def = store.registry.get(cfg.pageThemeOverrides["message.private"] ?: cfg.effectiveThemeId)
+                def?.messageComposer?.takeIf { it.valid() && MessageComposerSpec.CAPABILITY in def.manifest.requires }
+            } else null
+            // A theme trial can expire while typing. Keep one host-default editor for this recreated
+            // chat so Android can restore its native text/selection, but do not retain the old theme.
+            val spec = authored ?: if (savedInstanceState?.getBoolean("dm.compose.hasDraft") == true) MessageComposerSpec() else null
+            if (spec != null && view is RelativeLayout) {
+                composer = InlinePrivateComposer(requireActivity(), view, msgView, writeMsgBtn as TextView, spec,
+                    jump = { if (list.isNotEmpty()) msgView.scrollToPosition(list.lastIndex) },
+                    pickImage = { pickInlineImage.launch(ImagePickerActivity.intent(requireContext())) },
+                    pickEmote = { pickInlineEmote.launch(Intent(requireContext(), EmoteActivity::class.java).putExtra("from", EmoteApi.BUSINESS_IM)) },
+                    send = { text, image ->
+                        privateSender.send(requireActivity(), uid, text, image, onStarted = { composer?.sending(true) }) { success, imageDelivered ->
+                            if (isAdded && host().privateMsgUid() == uid) {
+                                composer?.sending(false)
+                                if (imageDelivered) composer?.setImage(null)
+                                if (success) {
+                                    composer?.sent(); host().onSentMessage()
+                                    if (this.view != null) refreshAfterSend()
+                                }
+                            }
+                        }
+                    })
+                composer?.restore(savedInstanceState)
+                composer?.sending(privateSender.busy)
+                msgView.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+                    override fun onInterceptTouchEvent(rv: RecyclerView, event: MotionEvent): Boolean {
+                        if (event.actionMasked == MotionEvent.ACTION_UP && rv.findChildViewUnder(event.x, event.y) == null)
+                            composer?.collapse()
+                        return false
+                    }
+                })
+            }
+        }
 
         CenterThreadPool.run {
             try {
@@ -104,10 +162,11 @@ class PrivateChatFragment : Fragment() {
                             super.onScrollStateChanged(rv, newState)
                             when (newState) {
                                 RecyclerView.SCROLL_STATE_DRAGGING -> {
+                                    composer?.collapse()
                                     if (!rv.canScrollVertically(-1) && !isLoadingMore) loadMore(uid, sessionType)
                                 }
                                 RecyclerView.SCROLL_STATE_IDLE -> {
-                                    if (!animVisible) {
+                                    if (composer == null && canCompose && !animVisible) {
                                         animTimer?.cancel()
                                         animTimer = Timer()
                                         animTimer!!.schedule(object : TimerTask() {
@@ -128,7 +187,8 @@ class PrivateChatFragment : Fragment() {
 
                         override fun onScrolled(@NonNull rv: RecyclerView, dx: Int, dy: Int) {
                             super.onScrolled(rv, dx, dy)
-                            if (animVisible && rv.canScrollVertically(0) && dy != 0) {
+                            if (!rv.canScrollVertically(1)) composer?.reachedBottom()
+                            if (composer == null && canCompose && animVisible && rv.canScrollVertically(0) && dy != 0) {
                                 animVisible = false
                                 writeMsgBtn.startAnimation(getViewAnimation(writeMsgBtn, false, false))
                             }
@@ -143,6 +203,8 @@ class PrivateChatFragment : Fragment() {
         writeMsgBtn.setOnClickListener {
             if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) == 0L) {
                 MsgUtil.showMsg(com.RobinNotBad.BiliClient.api.ApiErrorText.loginRequired())
+            } else if (composer != null) {
+                composer?.launcherClick()
             } else {
                 host().openWriteReply()
             }
@@ -226,7 +288,9 @@ class PrivateChatFragment : Fragment() {
                         list.clear()
                         list.addAll(firstList)
                         adapter?.notifyDataSetChanged()
-                        if (firstList.isNotEmpty()) msgView.smoothScrollToPosition(list.size - 1)
+                        if (firstList.isNotEmpty()) {
+                            if (composer?.expanded != true) msgView.smoothScrollToPosition(list.size - 1)
+                        }
                         else if (manual) MsgUtil.showMsg(com.RobinNotBad.BiliClient.util.UiText.of("已是最新消息"))
                     }
                     if (firstList.isNotEmpty()) ackTo(firstList.last().msgSeqno, uid, sessionType)
@@ -244,12 +308,13 @@ class PrivateChatFragment : Fragment() {
                 activity?.runOnUiThread {
                     if (!isAdded) return@runOnUiThread
                     for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
+                    val holdPosition = manual && composer?.incoming(!msgView.canScrollVertically(1)) == true
                     for (msg in newList) {
                         list.add(msg)
                         adapter?.notifyItemInserted(list.size - 1)
                     }
                     adapter?.notifyItemRangeChanged(oldSize - 1, list.size)
-                    msgView.smoothScrollToPosition(list.size - 1)
+                    if (!holdPosition) msgView.smoothScrollToPosition(list.size - 1)
                 }
                 ackTo(newList.last().msgSeqno, uid, sessionType)
             } catch (e: Exception) {
@@ -310,7 +375,13 @@ class PrivateChatFragment : Fragment() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        composer?.save(outState)
+    }
+
     override fun onDestroyView() {
+        composer = null
         animTimer?.cancel()
         animTimer = null
         super.onDestroyView()

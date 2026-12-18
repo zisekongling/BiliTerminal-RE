@@ -338,6 +338,8 @@ object SettingsKeys {
      * `util/MsgNotifier.shouldNotify`。
      */
     const val PRIVATE_MSG_NOTIFY_ENABLE = "private_msg_notify_enable"
+    /** 宿主独立开关：安装主题本身不能打开前台未读提示。 */
+    const val THEME_UNREAD_HINT_ENABLE = "theme_unread_hint_enable"
     /**
      * 进私信页时那句「私信有可能被拦截」的提示开关（反馈 #121，默认**开**＝仍然提示）。
      *

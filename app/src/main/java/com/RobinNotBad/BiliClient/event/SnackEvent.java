@@ -6,6 +6,16 @@ public class SnackEvent {
     private String message;
     private long startTime;
     private int duration;
+    private boolean passiveInfo;
+
+    /** 只有宿主标记的短时普通反馈才允许使用主题提示。 */
+    public static SnackEvent passiveInfo(String label) {
+        SnackEvent event = new SnackEvent(label);
+        event.passiveInfo = true;
+        return event;
+    }
+
+    public boolean isPassiveInfo() { return passiveInfo; }
 
     public SnackEvent() {
     }

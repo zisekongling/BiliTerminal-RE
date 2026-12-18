@@ -96,3 +96,5 @@ python tools/appearance/build_examples.py
 2. **禁止新增跨页入口或隐藏返回键**：在通用插件系统落地前，主题只能修饰和重排页面已有组件与操作。
 3. **禁止泄露隐私与本机路径**：请勿在主题包中写入任何账号凭据、Cookie 或 `/storage/...`、`C:\Users\...` 路径。
 4. **播放器与伪装页豁免**：播放器页面保持恒暗、伪装页保持独立主题，外部主题不会改写这两类页面。
+
+私信输入区支持 [message.composer_v1](../superpowers/specs/message-composer-v1.md)：主题可声明会话内输入布局与工具顺序，不读取消息、草稿或收件人。

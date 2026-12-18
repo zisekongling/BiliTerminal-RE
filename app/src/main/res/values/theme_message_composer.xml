@@ -1,0 +1,9 @@
+<resources>
+    <item name="dm_inline_panel" type="id"/>
+    <item name="dm_inline_edit" type="id"/>
+    <string name="dm_compose_more">更多工具</string>
+    <string name="dm_compose_fewer">收起工具</string>
+    <string name="dm_compose_collapse">收起输入框</string>
+    <string name="dm_compose_new">新消息，回到底部</string>
+    <string name="dm_compose_image_selected">图片（已选择）</string>
+</resources>
