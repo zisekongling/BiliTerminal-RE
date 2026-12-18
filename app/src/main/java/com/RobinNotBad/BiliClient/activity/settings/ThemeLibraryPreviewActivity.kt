@@ -13,6 +13,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeDefinition
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeMessage
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeSource
 import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -31,6 +32,11 @@ class ThemeLibraryPreviewActivity : BaseActivity() {
         setContentView(R.layout.activity_theme_library_preview)
     }
 
+    private fun displayDegradeReasons(reasons: List<String>, fallback: ThemeMessage?): List<String> =
+        fallback?.let {
+            reasons + getString(R.string.msg_theme_fallback_to_builtin, it.format(this))
+        } ?: reasons
+
     override fun onResume() {
         super.onResume()
         val store = AppThemeStore.get(filesDir)
@@ -47,9 +53,10 @@ class ThemeLibraryPreviewActivity : BaseActivity() {
             else R.string.text_theme_library_try_hint
         )
         val snap = store.preview(id, AppearanceScope.Global, ColorMode.isLight(), ScreenProfileFactory.fromContext(this))
+        val degradeReasons = displayDegradeReasons(snap.degradedReasons, snap.fallbackReason)
         findViewById<TextView>(R.id.themePreviewCompatibility).apply {
-            visibility = if (snap.degradedReasons.isEmpty()) View.GONE else View.VISIBLE
-            text = snap.degradedReasons.joinToString("\n")
+            visibility = if (degradeReasons.isEmpty()) View.GONE else View.VISIBLE
+            text = degradeReasons.joinToString("\n")
         }
         val density = resources.displayMetrics.density
         findViewById<MaterialCardView>(R.id.themeSampleCard).apply {
@@ -63,10 +70,13 @@ class ThemeLibraryPreviewActivity : BaseActivity() {
             setTextColor(snap.textPrimaryColor.value)
             textSize = snap.cardTitleSp.value
         }
-        findViewById<View>(R.id.btnTryTheme).setOnClickListener {
-            // The library starts the trial only after this page closes, not while previewing.
-            setResult(Activity.RESULT_OK, Intent().putExtra(THEME_ID, id))
-            finish()
+        findViewById<View>(R.id.btnTryTheme).apply {
+            // 与上方的兼容性提示一致；管理器在结果返回后仍会重新确认依赖。
+            isEnabled = store.registry.unavailableReason(id) == null
+            setOnClickListener {
+                setResult(Activity.RESULT_OK, Intent().putExtra(THEME_ID, id))
+                finish()
+            }
         }
         findViewById<View>(R.id.btnPreviewSettings).apply {
             visibility = if (def.settings.isEmpty()) View.GONE else View.VISIBLE
@@ -99,14 +109,15 @@ class ThemeLibraryPreviewActivity : BaseActivity() {
             isLightMode = ColorMode.isLight(),
             screen = ScreenProfileFactory.fromContext(this)
         )
+        val degradeReasons = displayDegradeReasons(snap.degradedReasons, snap.fallbackReason)
         val msg = getString(
             R.string.text_theme_preview_summary,
             String.format("#%08X", snap.primaryColor.value),
             snap.cardRadiusDp.value,
             snap.cardStrokeDp.value,
             snap.pageTitleSp.value,
-            if (snap.degradedReasons.isEmpty()) getString(R.string.text_theme_no_degrade)
-            else snap.degradedReasons.joinToString("; ")
+            if (degradeReasons.isEmpty()) getString(R.string.text_theme_no_degrade)
+            else degradeReasons.joinToString("; ")
         )
         TerminalDialog.alert(this, def.manifest.name, msg).show()
     }

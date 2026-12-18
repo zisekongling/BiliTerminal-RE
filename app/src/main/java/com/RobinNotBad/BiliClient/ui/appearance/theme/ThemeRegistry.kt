@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
+
 /**
  * 统一主题注册表：管理内置主题、用户主题与导入主题。
  *
@@ -21,6 +23,25 @@ class ThemeRegistry(
     }
 
     fun get(id: String): ThemeDefinition? = themes[id]
+
+    /** 旧包继续按 v1 解析；显式要求局部覆盖的包必须拥有完整父链才能生效。 */
+    fun unavailableReason(id: String): ThemeMessage? {
+        val root = get(id) ?: return ThemeMessage(R.string.msg_theme_unavailable_missing, listOf(id))
+        if (ThemeValidator.PARTIAL_CAPABILITY !in root.manifest.requires) return null
+        val seen = linkedSetOf(id)
+        var parent = root.manifest.extendsThemeId
+        while (parent != null) {
+            if (!seen.add(parent)) {
+                return ThemeMessage(R.string.msg_theme_unavailable_cycle, listOf("${seen.joinToString(" -> ")} -> $parent"))
+            }
+            val next = get(parent) ?: return ThemeMessage(
+                R.string.msg_theme_unavailable_dependency,
+                listOf(seen.joinToString(" -> "))
+            )
+            parent = next.manifest.extendsThemeId
+        }
+        return null
+    }
 
     fun all(): List<ThemeDefinition> = themes.values.toList()
 
@@ -48,6 +69,13 @@ class ThemeRegistry(
             actionRegistry = actionRegistry
         )
         if (validation.isValid) {
+            // 后装（或升级）父包也不能让原本合法的子链越过深度上限。先检查，再原子替换。
+            for (childId in dependentsOf(id)) {
+                val child = themes.getValue(childId)
+                val checked = ThemeValidator.validateDefinition(child,
+                    { key -> if (key == id) definition else themes[key] }, pageRegistry, actionRegistry)
+                if (!checked.isValid) return checked
+            }
             themes[id] = definition
         }
         return validation

@@ -45,9 +45,9 @@ class ThemeStore(
 
     /** 只恢复已确认的主题；进程重启绝不恢复临时试用。 */
     internal fun restoreConfig(activeThemeId: String, lastKnownGoodThemeId: String) {
-        val safeLastGood = if (registry.get(lastKnownGoodThemeId) != null) lastKnownGoodThemeId else defaultBuiltinId
+        val safeLastGood = if (registry.unavailableReason(lastKnownGoodThemeId) == null) lastKnownGoodThemeId else defaultBuiltinId
         config = config.copy(
-            activeThemeId = activeThemeId.takeIf { registry.get(it) != null } ?: safeLastGood,
+            activeThemeId = activeThemeId.takeIf { registry.unavailableReason(it) == null } ?: safeLastGood,
             lastKnownGoodThemeId = safeLastGood,
             trial = null,
             revision = config.revision + 1
@@ -71,7 +71,7 @@ class ThemeStore(
         // 原提供方升级后撤去槽位：锁在原生，不改绑其他包，后续重装也不自动接管。
         replaceMissingModules()
         settingsStore.migrateAfterUpdate(def.manifest.id, def.settings)
-        notifySettingsChanged()
+        recoverUnavailable()
         return ThemeImportResult(def, regRes)
     }
 
@@ -103,7 +103,7 @@ class ThemeStore(
     /** 替换进程内的预览层，不碰原主题、单页覆盖或任何旧外观偏好。 */
     @Synchronized
     fun startTrial(candidateThemeId: String, nowMs: Long, durationMs: Long = 15_000L): Boolean {
-        if (registry.get(candidateThemeId) == null) return false
+        if (registry.unavailableReason(candidateThemeId) != null) return false
         config = config.copy(
             trial = TrialState(candidateThemeId, nowMs + durationMs.coerceAtLeast(1_000L)),
             revision = config.revision + 1
@@ -115,7 +115,7 @@ class ThemeStore(
     @Synchronized
     fun confirmTrial(nowMs: Long): Boolean {
         val t = config.trial ?: return false
-        if (nowMs >= t.expiresAtMs || registry.get(t.candidateThemeId) == null) {
+        if (nowMs >= t.expiresAtMs || registry.unavailableReason(t.candidateThemeId) != null) {
             cancelTrial()
             return false
         }
@@ -158,7 +158,7 @@ class ThemeStore(
     /** 为单个页面指定独立主题（不修改全局 activeThemeId）；传入 null 表示该页恢复跟随全局。 */
     @Synchronized
     fun setPageTheme(pageId: String, themeId: String?): Boolean {
-        if (themeId != null && registry.get(themeId) == null) return false
+        if (themeId != null && registry.unavailableReason(themeId) != null) return false
         val next = LinkedHashMap(config.pageThemeOverrides)
         if (themeId == null) next.remove(pageId) else next[pageId] = themeId
         config = config.copy(pageThemeOverrides = next, revision = config.revision + 1)
@@ -168,7 +168,7 @@ class ThemeStore(
     /** 组件级混搭：将某组件（如 `card`）指向另一套主题，传入 null 恢复跟随基础主题。 */
     @Synchronized
     fun setComponentMixin(componentId: String, themeId: String?): Boolean {
-        if (themeId != null && registry.get(themeId) == null) return false
+        if (themeId != null && registry.unavailableReason(themeId) != null) return false
         val next = LinkedHashMap(config.componentMixins)
         if (themeId == null) next.remove(componentId) else next[componentId] = themeId
         config = config.copy(componentMixins = next, revision = config.revision + 1)
@@ -186,11 +186,18 @@ class ThemeStore(
         val (removed, dependents) = registry.unregister(themeId)
         if (!removed) return false to emptyList()
         settingsStore.clearTheme(themeId)
-        val nextPages = config.pageThemeOverrides.filterValues { it != themeId }
-        val nextMixins = config.componentMixins.filterValues { it != themeId }
-        val nextLastGood = if (config.lastKnownGoodThemeId == themeId) defaultBuiltinId else config.lastKnownGoodThemeId
-        val nextActive = if (config.activeThemeId == themeId) nextLastGood else config.activeThemeId
-        val nextTrial = config.trial?.takeIf { it.candidateThemeId != themeId }
+        recoverUnavailable()
+        return true to dependents
+    }
+
+    /** 父包卸载或更新依赖均重新检验，不重启已失效的试用，不删除子主题或子主题设置。 */
+    @Synchronized
+    private fun recoverUnavailable() {
+        val nextPages = config.pageThemeOverrides.filterValues { registry.unavailableReason(it) == null }
+        val nextMixins = config.componentMixins.filterValues { registry.unavailableReason(it) == null }
+        val nextLastGood = config.lastKnownGoodThemeId.takeIf { registry.unavailableReason(it) == null } ?: defaultBuiltinId
+        val nextActive = config.activeThemeId.takeIf { registry.unavailableReason(it) == null } ?: nextLastGood
+        val nextTrial = config.trial?.takeIf { registry.unavailableReason(it.candidateThemeId) == null }
         config = config.copy(
             activeThemeId = nextActive,
             lastKnownGoodThemeId = nextLastGood,
@@ -200,7 +207,6 @@ class ThemeStore(
             trial = nextTrial,
             revision = config.revision + 1
         )
-        return true to dependents
     }
 
     /** 用户在宿主内逐槽选择，不会激活包或写回主题作者的设置。 */

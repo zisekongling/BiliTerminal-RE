@@ -318,12 +318,17 @@ open class BaseActivity : AppCompatActivity() {
         // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
         // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
         val padding = PaddingSettings.readPercents()
+        // 每个方向分别覆盖；用户明确设置过（包括设置成 0）的方向永远优先，系统栏和圆屏保护仍由宿主决定。
+        val themePadding = if (com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir))
+            resolvedAppearance() else null
+        fun percent(key: String, user: Int, theme: Int?) =
+            if (theme != null && !SharedPreferencesUtil.contains(key)) theme else user
         val insets = RoundInsets.compute(
             scrW,
             scrH,
-            padding.h,
-            padding.top,
-            padding.bottom,
+            percent(SettingsKeys.PADDING_H, padding.h, themePadding?.paddingHPercent),
+            percent(SettingsKeys.PADDING_TOP, padding.top, themePadding?.paddingTopPercent),
+            percent(SettingsKeys.PADDING_BOTTOM, padding.bottom, themePadding?.paddingBottomPercent),
             SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
         )
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
@@ -1140,7 +1145,7 @@ open class BaseActivity : AppCompatActivity() {
                 val bg = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadBackgroundDrawable(
                     resources,
                     filesDir,
-                    pluginOverride.themeId,
+                    pluginOverride.backgroundOwner,
                     pluginOverride.backgroundAssetPath.value
                 )
                 if (bg != null) {
@@ -1312,7 +1317,7 @@ open class BaseActivity : AppCompatActivity() {
             val relPath = layouts[key] ?: continue
             val source = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
                 filesDir,
-                appearance.themeId,
+                appearance.layoutOwner(key),
                 relPath
             ) ?: continue
             val doc = source.forScreen(appearance.screen)
@@ -1350,6 +1355,7 @@ open class BaseActivity : AppCompatActivity() {
             var boundTitle: TextView? = null
             val dslRoot = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer.inflatePage(
                 activity = this, doc = selected, appearance = current, filesDir = filesDir,
+                layoutOwner = current.layoutOwner(effectiveKey),
                 slotViews = slots, requiredSlots = requiredSlots,
                 pageTitle = dslPageTitleView?.text?.toString() ?: existingTitle,
                 onPageTitleBound = { boundTitle = it }, onRefresh = { onDslRefreshRequested() }

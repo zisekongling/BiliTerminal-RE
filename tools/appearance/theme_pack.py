@@ -56,6 +56,7 @@ KNOWN_HOST_CAPABILITIES = {
     NOTICE_SHAKE_CAPABILITY,
     "layout.template",
     "layout.dsl_v2",
+    "theme.partial_v1",
     HUD_CAPABILITY,
     CONTROL_CAP,
     MENU_SURFACE_CAPABILITY,
@@ -288,6 +289,10 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
             errors.append(f"manifest.{field} 缺失或长度非法")
 
     extends = manifest.get("extends")
+    if isinstance(manifest.get("requires"), list) and "theme.partial_v1" in manifest["requires"] and not extends:
+        errors.append("局部覆盖包必须声明 manifest.extends")
+    if isinstance(manifest.get("optional"), list) and "theme.partial_v1" in manifest["optional"]:
+        errors.append("局部覆盖须声明为 requires，不能静默降级")
     if extends is not None:
         if not isinstance(extends, str) or not ID_RE.match(extends):
             errors.append(f"manifest.extends 非法: {extends!r}")

@@ -174,7 +174,7 @@ object ComponentRenderer {
         val inner = ThemeAssetManager.loadIconDrawable(
             resources = card.resources,
             filesDir = filesDir,
-            themeId = appearance.themeId,
+            themeId = appearance.cardSvgOwner,
             relativePath = dec.assetPath,
             primaryColor = appearance.primaryColor.value,
             secondaryColor = appearance.secondaryColor.value,
@@ -298,11 +298,12 @@ object ComponentRenderer {
         if (imageView.getTag(R.id.tag_dsl_owned_view) == true) return
         if (appearance.iconOverrides.isEmpty()) return
         val key = resolveIconLookupKey(imageView) ?: return
-        val relPath = appearance.iconOverrides[key] ?: appearance.iconOverrides["*"] ?: return
+        val slot = if (key in appearance.iconOverrides) key else "*"
+        val relPath = appearance.iconOverrides[slot] ?: return
         ThemeAssetManager.loadIconDrawable(
             resources = imageView.resources,
             filesDir = filesDir,
-            themeId = appearance.themeId,
+            themeId = appearance.iconOwner(slot),
             relativePath = relPath,
             primaryColor = appearance.primaryColor.value,
             secondaryColor = appearance.secondaryColor.value,
@@ -314,14 +315,12 @@ object ComponentRenderer {
     fun applyButtonIconOverride(button: MaterialButton, appearance: ResolvedAppearance, filesDir: File) {
         if (appearance.iconOverrides.isEmpty() || button.icon == null) return
         val key = resolveIconLookupKey(button)
-        val relPath = (key?.let { appearance.iconOverrides[it] })
-            ?: appearance.iconOverrides["button_icon"]
-            ?: appearance.iconOverrides["*"]
-            ?: return
+        val slot = listOfNotNull(key, "button_icon", "*").firstOrNull { it in appearance.iconOverrides } ?: return
+        val relPath = appearance.iconOverrides.getValue(slot)
         ThemeAssetManager.loadIconDrawable(
             resources = button.resources,
             filesDir = filesDir,
-            themeId = appearance.themeId,
+            themeId = appearance.iconOwner(slot),
             relativePath = relPath,
             primaryColor = appearance.primaryColor.value,
             secondaryColor = appearance.secondaryColor.value,

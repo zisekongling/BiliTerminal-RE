@@ -1,16 +1,22 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Locale
 import java.util.zip.ZipInputStream
 
-/** 校验结果：区分阻断性错误与非阻断降级警告。 */
+/**
+ * 校验结果：区分阻断性错误与非阻断降级警告。
+ * 旧文案保留在 errors/warnings；新增提示走资源化的 messageErrors/messageWarnings，由界面格式化。
+ */
 data class ThemeValidationResult(
     val errors: List<String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val messageErrors: List<ThemeMessage> = emptyList(),
+    val messageWarnings: List<ThemeMessage> = emptyList()
 ) {
-    val isValid: Boolean get() = errors.isEmpty()
+    val isValid: Boolean get() = errors.isEmpty() && messageErrors.isEmpty()
 }
 
 /**
@@ -18,6 +24,7 @@ data class ThemeValidationResult(
  */
 object ThemeValidator {
 
+    const val PARTIAL_CAPABILITY = "theme.partial_v1"
     const val SUPPORTED_SCHEMA_VERSION = 1
     const val MAX_INHERITANCE_DEPTH = 8
     const val MAX_ZIP_ENTRIES = 256
@@ -36,6 +43,7 @@ object ThemeValidator {
         "effects.glass",
         "effects.ambient_glow",
         "effects.background_scrim",
+        PARTIAL_CAPABILITY,
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
@@ -81,6 +89,8 @@ object ThemeValidator {
     ): ThemeValidationResult {
         val errors = ArrayList<String>()
         val warnings = ArrayList<String>()
+        val messageErrors = ArrayList<ThemeMessage>()
+        val messageWarnings = ArrayList<ThemeMessage>()
         val m = definition.manifest
         definition.cornerShortcuts?.let { errors += it.validate(definition) }
         if ((DialogPresentation.CAPABILITY in m.requires) != (definition.dialogPresentation != null)) {
@@ -119,7 +129,16 @@ object ThemeValidator {
         }
 
         // 继承链循环与深度检测
-        checkInheritanceCycle(definition, lookupTheme, errors)
+        if (m.extendsThemeId != null && !ID_REGEX.matches(m.extendsThemeId)) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_invalid_parent_id, listOf(m.extendsThemeId)))
+        }
+        if (PARTIAL_CAPABILITY in m.requires && m.extendsThemeId == null) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_partial_extends_required))
+        }
+        if (PARTIAL_CAPABILITY in m.optional) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_partial_requires_required))
+        }
+        checkInheritanceCycle(definition, lookupTheme, errors, messageWarnings)
 
         // 能力声明校验
         for (req in m.requires) {
@@ -216,13 +235,19 @@ object ThemeValidator {
             }
         }
 
-        return ThemeValidationResult(errors = errors, warnings = warnings)
+        return ThemeValidationResult(
+            errors = errors,
+            warnings = warnings,
+            messageErrors = messageErrors,
+            messageWarnings = messageWarnings
+        )
     }
 
     private fun checkInheritanceCycle(
         root: ThemeDefinition,
         lookup: (String) -> ThemeDefinition?,
-        errors: MutableList<String>
+        errors: MutableList<String>,
+        messageWarnings: MutableList<ThemeMessage>
     ) {
         val visited = LinkedHashSet<String>()
         visited.add(root.manifest.id)
@@ -238,7 +263,16 @@ object ThemeValidator {
                 errors.add("检测到主题循环继承：${visited.joinToString(" -> ")} -> $parentId")
                 return
             }
-            val parent = lookup(parentId) ?: return
+            val parent = lookup(parentId)
+            if (parent == null) {
+                if (PARTIAL_CAPABILITY in root.manifest.requires) {
+                    messageWarnings.add(ThemeMessage(
+                        R.string.msg_theme_partial_parent_missing,
+                        listOf(visited.joinToString(" -> "))
+                    ))
+                }
+                return
+            }
             parentId = parent.manifest.extendsThemeId
         }
     }

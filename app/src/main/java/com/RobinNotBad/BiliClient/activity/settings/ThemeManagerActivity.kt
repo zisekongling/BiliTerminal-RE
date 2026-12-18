@@ -16,6 +16,8 @@ import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleExportError
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeModuleSlot
 import com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeDefinition
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeMessage
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeValidationResult
 import com.RobinNotBad.BiliClient.ui.appearance.theme.TrialState
 import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -50,17 +52,29 @@ class ThemeManagerActivity : BaseActivity() {
         if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val id = result.data?.getStringExtra(ThemeLibraryPreviewActivity.THEME_ID)
             ?: return@registerForActivityResult
-        val def = AppThemeStore.get(filesDir).registry.get(id) ?: return@registerForActivityResult
+        val registry = AppThemeStore.get(filesDir).registry
+        val def = registry.get(id) ?: return@registerForActivityResult
         if (themeTrials.start(filesDir, id)) {
             MsgUtil.showMsg(getString(R.string.msg_theme_trial_started, def.manifest.name))
             // The result can arrive before onResume registers the Activity's observer.
             renderAll()
+        } else {
+            registry.unavailableReason(id)?.let { MsgUtil.showMsg(it.format(this@ThemeManagerActivity)) }
         }
     }
 
     private fun inspectTheme(theme: ThemeDefinition) {
         previewPicker.launch(ThemeLibraryPreviewActivity.intentFor(this, theme.manifest.id))
     }
+
+    private fun formatMessages(legacy: List<String>, messages: List<ThemeMessage>): List<String> =
+        legacy + messages.map { it.format(this) }
+
+    private fun formatErrors(validation: ThemeValidationResult): List<String> =
+        formatMessages(validation.errors, validation.messageErrors)
+
+    private fun formatWarnings(validation: ThemeValidationResult): List<String> =
+        formatMessages(validation.warnings, validation.messageWarnings)
 
     private val importPicker = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -83,13 +97,14 @@ class ThemeManagerActivity : BaseActivity() {
                 val def = res.definition
                 if (res.isSuccess && def != null) {
                     renderAll()
-                    if (res.validation.warnings.isEmpty()) {
+                    val warnings = formatWarnings(res.validation)
+                    if (warnings.isEmpty()) {
                         MsgUtil.showMsg(getString(R.string.msg_theme_import_ok, def.manifest.name))
                         inspectTheme(def)
                     } else {
                         TerminalDialog.actionList(
                             this, getString(R.string.msg_theme_import_ok, def.manifest.name),
-                            res.validation.warnings.joinToString("\n"),
+                            warnings.joinToString("\n"),
                             listOf(getString(R.string.pagename_theme_library_preview))
                         ) { inspectTheme(def) }.show()
                     }
@@ -97,7 +112,7 @@ class ThemeManagerActivity : BaseActivity() {
                     TerminalDialog.alert(
                         this,
                         getString(R.string.text_theme_import_rejected),
-                        res.validation.errors.joinToString("\n") { moduleValidationMessage(it) }
+                        formatErrors(res.validation).joinToString("\n") { moduleValidationMessage(it) }
                     ).show()
                 }
             }
@@ -271,9 +286,14 @@ class ThemeManagerActivity : BaseActivity() {
             TerminalDialog.singleChoice(this, title, names, checked) { sheet, chosen ->
                 sheet.dialog.dismiss()
                 val targetId = if (chosen == 0) null else allThemes[chosen - 1].manifest.id
-                store.setPageTheme(pageId, targetId)
-                AppThemeStore.persistCurrent(filesDir)
-                renderAll()
+                if (store.setPageTheme(pageId, targetId)) {
+                    AppThemeStore.persistCurrent(filesDir)
+                    renderAll()
+                } else {
+                    targetId?.let(store.registry::unavailableReason)?.let {
+                        MsgUtil.showMsg(it.format(this@ThemeManagerActivity))
+                    }
+                }
             }.show()
         }.show()
     }
@@ -332,9 +352,14 @@ class ThemeManagerActivity : BaseActivity() {
             TerminalDialog.singleChoice(this, title, names, checked) { sheet, chosen ->
                 sheet.dialog.dismiss()
                 val targetId = if (chosen == 0) null else allThemes[chosen - 1].manifest.id
-                store.setComponentMixin(compId, targetId)
-                AppThemeStore.persistCurrent(filesDir)
-                renderAll()
+                if (store.setComponentMixin(compId, targetId)) {
+                    AppThemeStore.persistCurrent(filesDir)
+                    renderAll()
+                } else {
+                    targetId?.let(store.registry::unavailableReason)?.let {
+                        MsgUtil.showMsg(it.format(this@ThemeManagerActivity))
+                    }
+                }
             }.show()
         }.show()
     }

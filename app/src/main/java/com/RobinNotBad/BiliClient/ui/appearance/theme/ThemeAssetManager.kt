@@ -135,8 +135,9 @@ object ThemeAssetManager {
 
     /** 安全定位沙箱内文件；任何越界路径或不存在文件一律返回 null。 */
     fun resolveAssetFile(baseDir: File, themeId: String, relativePath: String): File? {
-        val clean = relativePath.replace('\\', '/').trim().trimStart('/')
-        if (clean.isEmpty() || clean.contains("..")) return null
+        val clean = relativePath
+        if (clean.isEmpty() || clean != clean.trim() || clean.contains("..") || '\\' in clean ||
+            clean.split('/').any { it.isEmpty() || it == "." }) return null
         if (AssetCategory.values().none { clean.startsWith(it.prefix) }) return null
         val root = themeAssetRoot(baseDir, themeId)
         val target = File(root, clean)

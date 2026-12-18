@@ -98,14 +98,8 @@ internal class PlayerThemeHud private constructor(
             var variantChecks: (() -> Boolean)? = null
             for (key in keys) {
                 val path = look.layoutOverrides[key] ?: return null
-                // 继承只沿已安装主题的父链查找；不在另一个主题的同名目录中读取布局或图标。
-                var def = store.registry.get(look.themeId) ?: return null
-                val seen = mutableSetOf<String>()
-                while (def.layoutOverrides[key] != path) {
-                    if (!seen.add(def.manifest.id)) return null
-                    def = store.registry.get(def.manifest.extendsThemeId ?: return null) ?: return null
-                }
-                val owner = def.manifest.id
+                val owner = look.layoutOwner(key)
+                val def = store.registry.get(owner) ?: return null
                 val source = ThemeAssetManager.loadLayout(activity.filesDir, owner, path) ?: return null
                 val doc = source.forScreen(profile)
                 if (PlayerHudContract.validate(doc, key, def).isNotEmpty()) return null

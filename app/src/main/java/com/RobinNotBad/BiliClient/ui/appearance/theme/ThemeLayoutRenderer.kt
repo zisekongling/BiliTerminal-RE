@@ -88,12 +88,13 @@ object ThemeLayoutRenderer {
         val videoBindMode: Boolean,
         val player: ((LayoutNode, View) -> Unit)? = null,
         val boundIds: HashSet<Int> = HashSet(),
-        val mountedSlots: MutableMap<String, Pair<FrameLayout, FrameLayout.LayoutParams>> = linkedMapOf()
+        val mountedSlots: MutableMap<String, Pair<FrameLayout, FrameLayout.LayoutParams>> = linkedMapOf(),
+        val layoutOwner: String = appearance.themeId
     ) {
         val density: Float = context.resources.displayMetrics.density
         val customTypeface: Typeface? by lazy {
             val path = appearance.fontAssetPath.value
-            if (path.isNotBlank()) ThemeAssetManager.loadFont(filesDir, appearance.themeId, path) else null
+            if (path.isNotBlank()) ThemeAssetManager.loadFont(filesDir, appearance.fontOwner, path) else null
         }
 
         fun dp(v: Float): Int = (v * density + 0.5f).toInt()
@@ -112,7 +113,8 @@ object ThemeLayoutRenderer {
         requiredSlots: Set<String>,
         pageTitle: String? = null,
         onPageTitleBound: ((TextView) -> Unit)? = null,
-        onRefresh: (() -> Unit)? = null
+        onRefresh: (() -> Unit)? = null,
+        layoutOwner: String = appearance.themeId
     ): View? {
         if (doc.validateRequiredSlots(requiredSlots).isNotEmpty()) return null
         if (requiredSlots.any { !slotViews.containsKey(it) }) return null
@@ -125,7 +127,7 @@ object ThemeLayoutRenderer {
             onRefresh = onRefresh,
             pageTitle = pageTitle,
             onPageTitleBound = onPageTitleBound,
-            videoBindMode = false
+            videoBindMode = false, layoutOwner = layoutOwner
         )
         return try {
             val rootView = buildNode(doc.root, ctx, parentType = "frame")
@@ -158,7 +160,7 @@ object ThemeLayoutRenderer {
         attachToRoot: Boolean,
         doc: LayoutDocument,
         appearance: ResolvedAppearance,
-        filesDir: File
+        filesDir: File, layoutOwner: String = appearance.themeId
     ): View? {
         val ctx = RenderContext(
             context = context,
@@ -169,7 +171,7 @@ object ThemeLayoutRenderer {
             onRefresh = null,
             pageTitle = null,
             onPageTitleBound = null,
-            videoBindMode = true
+            videoBindMode = true, layoutOwner = layoutOwner
         )
         return try {
             val built = buildNode(doc.root, ctx, parentType = "recycler")
@@ -461,7 +463,7 @@ object ThemeLayoutRenderer {
             val drawable = ThemeAssetManager.loadIconDrawable(
                 resources = ctx.context.resources,
                 filesDir = ctx.filesDir,
-                themeId = ctx.appearance.themeId,
+                themeId = ctx.layoutOwner,
                 relativePath = assetPath,
                 primaryColor = ctx.appearance.primaryColor.value,
                 secondaryColor = ctx.appearance.secondaryColor.value,

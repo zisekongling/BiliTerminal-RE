@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -53,6 +54,49 @@ object ThemePackageCodec {
             val definition = decodeJson(manifestJson, themeJson, source)
             val validation = ThemeValidator.validateDefinition(definition, lookupTheme)
             val allErrors = ArrayList(validation.errors)
+            val messageErrors = ArrayList(validation.messageErrors)
+            if (ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires) {
+                // 覆盖包如显式声明文件，文件必须位于本包正确分类；要继承则省略该键。
+                fun asset(path: String, prefix: String) {
+                    if (!isSafeExtraEntryPath(path) || !path.startsWith(prefix) || path !in entries)
+                        messageErrors.add(ThemeMessage(R.string.msg_theme_partial_asset_invalid, listOf(path, prefix)))
+                }
+                fun tokens(t: DesignTokens) {
+                    (t.typography.fontAssetPath as? TokenValue.Explicit)?.let { asset(it.value, "assets/fonts/") }
+                    (t.effects.backgroundAssetPath as? TokenValue.Explicit)?.let { asset(it.value, "assets/backgrounds/") }
+                }
+                // 对输入原值做校验，不能先转为 Int 再把 30.6、字符串或无效对象静默截断。
+                fun block(raw: JSONObject?) {
+                    if (raw == null) return
+                    if (raw.has("spacing")) {
+                        val spacing = raw.optJSONObject("spacing")
+                        if (spacing == null) messageErrors.add(ThemeMessage(R.string.msg_theme_partial_spacing_object)) else {
+                            for (key in listOf("paddingHPercent", "paddingTopPercent", "paddingBottomPercent")) {
+                                if (!spacing.has(key)) continue
+                                val v = spacing.opt(key)
+                                if (!(v is Int && v in 0..30) &&
+                                    !(v is String && v in setOf("@inherit", "@follow", "@reset", "@off")))
+                                    messageErrors.add(ThemeMessage(R.string.msg_theme_partial_spacing_invalid, listOf(key)))
+                            }
+                        }
+                    }
+                    if (raw.has("cardSvg")) asset(raw.optJSONObject("cardSvg")?.optString("asset") ?: "", "assets/icons/")
+                }
+                block(themeJson)
+                block(themeJson.optJSONObject("light"))
+                val pages = themeJson.optJSONObject("pages")
+                pages?.keys()?.forEach { block(pages.optJSONObject(it)) }
+                val rules = themeJson.optJSONArray("rules")
+                if (rules != null) for (i in 0 until rules.length()) block(rules.optJSONObject(i)?.optJSONObject("apply"))
+                tokens(definition.darkTokens)
+                tokens(definition.lightTokens)
+                definition.screenRules.forEach { tokens(it.applyTokens) }
+                definition.pageOverrides.forEach { ov ->
+                    tokens(ov.tokens); ov.cardSvg?.let { asset(it.assetPath, "assets/icons/") }
+                }
+                definition.cardSvg?.let { asset(it.assetPath, "assets/icons/") }
+                definition.iconOverrides.values.forEach { asset(it, "assets/icons/") }
+            }
             // 校验 ZIP 内所有声明与携带的 layouts/*.json 符合 Layout DSL v2 规范
             for ((targetKey, relPath) in definition.layoutOverrides) {
                 val layoutBytes = entries[relPath]
@@ -65,7 +109,14 @@ object ThemePackageCodec {
                         if (doc.variants.isNotEmpty() && LayoutVariants.CAPABILITY !in
                             (definition.manifest.requires + definition.manifest.optional))
                             allErrors += "layouts[$targetKey]: 未声明 ${LayoutVariants.CAPABILITY}"
+                        val partial = ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires
+                        fun checkLayoutAssets(node: LayoutNode) {
+                            node.svgAsset?.let { if (!isSafeExtraEntryPath(it) || it !in entries)
+                                messageErrors.add(ThemeMessage(R.string.msg_theme_partial_layout_asset_missing, listOf(targetKey, it))) }
+                            node.children.forEach(::checkLayoutAssets)
+                        }
                         for (view in doc.allViews()) {
+                            if (partial) checkLayoutAssets(view.root)
                             allErrors.addAll(PlayerHudContract.validate(view, targetKey, definition))
                             allErrors.addAll(MenuSurfaceContract.validate(view, targetKey, definition))
                         }
@@ -77,7 +128,12 @@ object ThemePackageCodec {
                     }
                 }
             }
-            val mergedValidation = ThemeValidationResult(allErrors, validation.warnings)
+            val mergedValidation = ThemeValidationResult(
+                allErrors,
+                validation.warnings,
+                messageErrors,
+                validation.messageWarnings
+            )
             ThemeImportResult(if (mergedValidation.isValid) definition else null, mergedValidation)
         } catch (e: Exception) {
             ThemeImportResult(null, ThemeValidationResult(listOf("JSON 解析异常：${e.message}"), emptyList()))
