@@ -22,8 +22,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.RadioButton
+import android.widget.ScrollView
 import androidx.annotation.RequiresApi
+import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
@@ -34,7 +38,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 每个窗口只生成一张降采样背景。所有透镜共用它，前景由原来的控件绘制，保留点击、文字和涟漪。
+ * 每个窗口只生成一张降采样背景。透镜由最近的滚动容器绘制，跟随行缩放和越界回弹。
  * 背景来自本应用的壁纸和光晕层，避免读回整个窗口或把上一帧的玻璃反复折射进去。
  */
 internal class LiquidGlass private constructor(
@@ -42,7 +46,7 @@ internal class LiquidGlass private constructor(
     private val backdrop: Drawable,
     /** 当前窗口是否按亮色夜间位绘制：决定玻璃底色与描边取亮色还是暗色主题角色。 */
     private val light: Boolean
-) : Drawable(), ViewTreeObserver.OnPreDrawListener {
+) : ViewTreeObserver.OnPreDrawListener {
     companion object {
         fun install(activity: Activity, wallpaper: Drawable?, glow: Drawable?, light: Boolean) {
             val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -50,15 +54,13 @@ internal class LiquidGlass private constructor(
             val backdrop = if (glow == null) image else LayerDrawable(arrayOf(image, glow))
             activity.window.setBackgroundDrawable(backdrop)
             val glass = LiquidGlass(content, backdrop, light)
-            content.background = glass
+            content.background = glass.rootLayer
             content.viewTreeObserver.addOnPreDrawListener(glass)
         }
     }
 
     private val density = content.resources.displayMetrics.density
-    private val panels = ArrayList<Panel>()
-    private var count = 0
-    private val origin = IntArray(2)
+    private val rootLayer = PanelLayer()
     private val location = IntArray(2)
     private val visible = Rect()
     private val boundsInContent = RectF()
@@ -73,7 +75,7 @@ internal class LiquidGlass private constructor(
     private var textureScale = 1f
     private var windowWidth = 0
     private var windowHeight = 0
-    private var dirty = false
+    private var textureVersion = 0
     private var powerSaveAtPrepare = false
 
     // 兼容路径（Canvas / 省电 / 旧系统）的底色与描边取当前主题角色：暗色压暗背景保住浅色文字，
@@ -103,13 +105,11 @@ internal class LiquidGlass private constructor(
         val powerSave = PowerSaveManager.isEnabled()
         val modeChanged = powerSave != powerSaveAtPrepare
         powerSaveAtPrepare = powerSave
-        dirty = modeChanged || decor.width != windowWidth || decor.height != windowHeight
-        if (dirty) prepareTexture(decor.width, decor.height)
-        val previousCount = count
-        count = 0
-        content.getLocationInWindow(origin)
-        collect(content, 1f)
-        if (dirty || previousCount != count) invalidateSelf()
+        if (modeChanged || decor.width != windowWidth || decor.height != windowHeight) {
+            prepareTexture(decor.width, decor.height)
+            textureVersion++
+        }
+        rootLayer.update(content, content.scaleX, content.scaleY)
         return true
     }
 
@@ -144,89 +144,148 @@ internal class LiquidGlass private constructor(
         }
     }
 
-    private fun collect(view: View, parentAlpha: Float) {
-        if (view.visibility != View.VISIBLE || view.alpha <= 0f || view.width == 0 || view.height == 0) return
-        val alpha = parentAlpha * view.alpha
-        when (view) {
-            is MaterialCardView -> addPanel(view, view.radius, alpha)
-            is MaterialButton -> {
-                val tint = view.backgroundTintList ?: return
-                if (Color.alpha(tint.defaultColor) in 1..254) {
-                    addPanel(view, view.cornerRadius.toFloat(), alpha, view.insetTop, view.insetBottom)
+    // Android 12 起，边缘拉伸发生在滚动容器的 RenderNode 上，控件窗口坐标不一定变化。
+    // 把这部分玻璃画在同一节点里，系统合成时就能同时拉伸玻璃和内容。
+    private fun layerFor(host: ViewGroup): PanelLayer {
+        val background = host.background
+        if (background is PanelLayer) return background
+        if (background is LayerDrawable && background.numberOfLayers > 0) {
+            val last = background.getDrawable(background.numberOfLayers - 1)
+            if (last is PanelLayer) return last
+        }
+        val layer = PanelLayer()
+        if (background == null) {
+            host.background = layer
+        } else {
+            // 搜索建议列表等已有底图，先解除旧回调，再由组合背景转发状态及重绘。
+            host.background = null
+            host.background = LayerDrawable(arrayOf(background, layer))
+        }
+        return layer
+    }
+
+    private inner class PanelLayer : Drawable() {
+        private val panels = ArrayList<Panel>()
+        private val origin = IntArray(2)
+        private var hostScaleX = 1f
+        private var hostScaleY = 1f
+        private var count = 0
+        private var version = -1
+        private var dirty = false
+
+        fun update(host: ViewGroup, scaleX: Float, scaleY: Float) {
+            if (scaleX <= 0f || scaleY <= 0f) return
+            val previousCount = count
+            count = 0
+            host.getLocationInWindow(location)
+            dirty = version != textureVersion || origin[0] != location[0] || origin[1] != location[1] ||
+                hostScaleX != scaleX || hostScaleY != scaleY
+            version = textureVersion
+            hostScaleX = scaleX
+            hostScaleY = scaleY
+            origin[0] = location[0]
+            origin[1] = location[1]
+            // 宿主及其祖先的透明度由系统在合成时处理，层内只累乘子节点。
+            for (index in 0 until host.childCount) collect(host.getChildAt(index), 1f, scaleX, scaleY)
+            if (dirty || previousCount != count) invalidateSelf()
+        }
+
+        private fun collect(view: View, parentAlpha: Float, parentScaleX: Float, parentScaleY: Float) {
+            if (view.visibility != View.VISIBLE || view.alpha <= 0f || view.width == 0 || view.height == 0) return
+            val alpha = parentAlpha * view.alpha
+            // 圆屏和聚焦动画可能作用于整行，行内按钮的实际尺寸还包含父布局的缩放。
+            val scaleX = parentScaleX * view.scaleX
+            val scaleY = parentScaleY * view.scaleY
+            when (view) {
+                is RecyclerView, is ScrollView, is NestedScrollView, is HorizontalScrollView ->
+                    layerFor(view as ViewGroup).update(view, scaleX, scaleY)
+                is MaterialCardView -> addPanel(view, view.radius, alpha, scaleX, scaleY)
+                is MaterialButton -> {
+                    val tint = view.backgroundTintList ?: return
+                    if (Color.alpha(tint.defaultColor) in 1..254) {
+                        addPanel(view, view.cornerRadius.toFloat(), alpha, scaleX, scaleY, view.insetTop, view.insetBottom)
+                    }
+                }
+                is RadioButton -> if (view.id == R.id.text) addPanel(view, 26f * density, alpha, scaleX, scaleY)
+                is EditText -> when (view.id) {
+                    R.id.search_input, R.id.keywordInput, R.id.short_link_input, R.id.bangumiSearchInput ->
+                        addPanel(view, view.height / 2f, alpha, scaleX, scaleY)
+                }
+                is ViewGroup -> for (index in 0 until view.childCount) {
+                    collect(view.getChildAt(index), alpha, scaleX, scaleY)
                 }
             }
-            is RadioButton -> if (view.id == R.id.text) addPanel(view, 26f * density, alpha)
-            is EditText -> when (view.id) {
-                R.id.search_input, R.id.keywordInput, R.id.short_link_input, R.id.bangumiSearchInput ->
-                    addPanel(view, view.height / 2f, alpha)
+        }
+
+        private fun addPanel(
+            view: View, radius: Float, alpha: Float, scaleX: Float, scaleY: Float,
+            top: Int = 0, bottom: Int = 0
+        ) {
+            if (!view.getGlobalVisibleRect(visible)) return
+            view.getLocationInWindow(location)
+            val left = location[0].toFloat()
+            val y = location[1].toFloat()
+            boundsInContent.set(left, y + top * scaleY, left + view.width * scaleX, y + (view.height - bottom) * scaleY)
+            if (boundsInContent.isEmpty) return
+            val r = min(radius * min(scaleX, scaleY), min(boundsInContent.width(), boundsInContent.height()) / 2f)
+            val opacity = (255 * alpha).roundToInt().coerceIn(0, 255)
+            if (count == panels.size) panels.add(Panel())
+            val panel = panels[count++]
+            if (panel.rect != boundsInContent || panel.clip != visible || panel.pressed != view.isPressed ||
+                panel.alpha != opacity || panel.radius != r) {
+                panel.rect.set(boundsInContent)
+                panel.clip.set(visible)
+                panel.pressed = view.isPressed
+                panel.alpha = opacity
+                panel.radius = r
+                dirty = true
             }
-            is ViewGroup -> for (index in 0 until view.childCount) collect(view.getChildAt(index), alpha)
         }
-    }
 
-    private fun addPanel(view: View, radius: Float, alpha: Float, top: Int = 0, bottom: Int = 0) {
-        if (!view.getGlobalVisibleRect(visible)) return
-        view.getLocationInWindow(location)
-        val left = location[0].toFloat()
-        val y = location[1].toFloat()
-        boundsInContent.set(left, y + top, left + view.width * view.scaleX, y + view.height * view.scaleY - bottom)
-        if (boundsInContent.isEmpty) return
-        val r = min(radius * view.scaleX, min(boundsInContent.width(), boundsInContent.height()) / 2f)
-        val opacity = (255 * alpha).roundToInt().coerceIn(0, 255)
-        if (count == panels.size) panels.add(Panel())
-        val panel = panels[count++]
-        if (panel.rect != boundsInContent || panel.clip != visible || panel.pressed != view.isPressed ||
-            panel.alpha != opacity || panel.radius != r) {
-            panel.rect.set(boundsInContent)
-            panel.clip.set(visible)
-            panel.pressed = view.isPressed
-            panel.alpha = opacity
-            panel.radius = r
-            dirty = true
-        }
-    }
-
-    override fun draw(canvas: Canvas) {
-        val bitmap = texture ?: return
-        val shader = if (canvas.isHardwareAccelerated) lens else null
-        val save = canvas.save()
-        canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
-        for (index in 0 until count) {
-            val panel = panels[index]
-            val rect = panel.rect
-            val checkpoint = canvas.save()
-            canvas.clipRect(panel.clip)
-            if (shader != null) {
-                paint.shader = shader.forPanel(panel)
-                paint.alpha = panel.alpha
-                canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
-            } else {
-                // 老设备与省电模式用同一张纹理，围绕每块玻璃的中心做局部放大。
-                matrix.setScale(1f / textureScale, 1f / textureScale)
-                val zoom = if (panel.pressed) 1.14f else 1.07f
-                matrix.postScale(zoom, zoom, rect.centerX(), rect.centerY())
-                bitmap.setLocalMatrix(matrix)
-                paint.shader = bitmap
-                paint.alpha = panel.alpha
-                canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
-                paint.shader = null
-                paint.color = panelTint
-                paint.alpha = panel.alpha * (if (light) 160 else 112) / 255
-                canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
-                rim.color = Color.argb(
-                    panel.alpha * 90 / 255,
-                    Color.red(rimBase), Color.green(rimBase), Color.blue(rimBase)
-                )
-                canvas.drawRoundRect(rect, panel.radius, panel.radius, rim)
+        override fun draw(canvas: Canvas) {
+            val bitmap = texture ?: return
+            val shader = if (canvas.isHardwareAccelerated) lens else null
+            val save = canvas.save()
+            // 从窗口坐标还原到宿主可视区，滚动偏移已计入，宿主自身的变换交给系统合成。
+            canvas.scale(1f / hostScaleX, 1f / hostScaleY)
+            canvas.translate(-origin[0].toFloat(), -origin[1].toFloat())
+            for (index in 0 until count) {
+                val panel = panels[index]
+                val rect = panel.rect
+                val checkpoint = canvas.save()
+                canvas.clipRect(panel.clip)
+                if (shader != null) {
+                    paint.shader = shader.forPanel(panel)
+                    paint.alpha = panel.alpha
+                    canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
+                } else {
+                    // 老设备与省电模式用同一张纹理，围绕每块玻璃的中心做局部放大。
+                    matrix.setScale(1f / textureScale, 1f / textureScale)
+                    val zoom = if (panel.pressed) 1.14f else 1.07f
+                    matrix.postScale(zoom, zoom, rect.centerX(), rect.centerY())
+                    bitmap.setLocalMatrix(matrix)
+                    paint.shader = bitmap
+                    paint.alpha = panel.alpha
+                    canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
+                    paint.shader = null
+                    paint.color = panelTint
+                    paint.alpha = panel.alpha * (if (light) 160 else 112) / 255
+                    canvas.drawRoundRect(rect, panel.radius, panel.radius, paint)
+                    rim.color = Color.argb(
+                        panel.alpha * 90 / 255,
+                        Color.red(rimBase), Color.green(rimBase), Color.blue(rimBase)
+                    )
+                    canvas.drawRoundRect(rect, panel.radius, panel.radius, rim)
+                }
+                canvas.restoreToCount(checkpoint)
             }
-            canvas.restoreToCount(checkpoint)
+            canvas.restoreToCount(save)
         }
-        canvas.restoreToCount(save)
-    }
 
-    override fun setAlpha(alpha: Int) = Unit
-    override fun setColorFilter(filter: ColorFilter?) = Unit
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
+        override fun setAlpha(alpha: Int) = Unit
+        override fun setColorFilter(filter: ColorFilter?) = Unit
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
+    }
 
     private interface Lens {
         fun forPanel(panel: Panel): Shader

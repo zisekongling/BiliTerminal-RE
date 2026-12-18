@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 菜单行距与液态玻璃越界回弹**。菜单行间距由容器补足，玻璃随最近的滚动容器绘制，并计入父行缩放。L1 在 API 35 模拟器用临时隔离包执行 `adb shell am instrument`，`OK (2 tests)`。严格 M3 菜单实测 `行高=52.0dp 间距=4.0dp`，首尾越界拖动、父子同时缩放和设置列表滚动后，玻璃中心采样均为 `滚动层=255 窗口层=0`。未验证：手表上菜单间距的观感，以及顶部和底部松手时玻璃框与图文逐帧同步的效果，需人眼确认。
+
 - **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
   - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
   - **修复**：公开 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt` 的离线选项门面改按 `Activity::class.java, Any::class.java` 匹配私有方法，并在 `docs/optional-features.md` 标明该反射契约；私有 `IvOfflinePlayback` 把会话表改为弱键、强值持有 `OfflinePackage`，播放器存活期间不因长视频等待选项而丢包。私有实现与验证明细记私有仓 README。

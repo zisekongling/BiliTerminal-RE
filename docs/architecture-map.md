@@ -2635,6 +2635,8 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
 
+- **菜单行距和液态玻璃随动（26.12.18）**。严格 M3 菜单行最小高度 52dp，`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
+
 - **严格 M3（26.12.14，26.12.17 改配色来源）** 使用 `ui_style=m3_strict`。默认 M3 的存档值仍是 `m3`。**颜色不再写死紫色**：`themes_ui_style_strict.xml` 只保留形状、触控尺寸、字号与 `?attr/` 角色引用（`CardStyle.Strict` 继承 `CardStyle` 仅改圆角、`ButtonStyle.Strict` 用 `colorPrimary`/`colorOnPrimary`、`EditTextStyle.Strict` 用 `colorOnSurface*`），具体值来自 `themes.xml` + `colors_wear_m3.xml` 的七套主题角色；自绘控件经 `ThemeAttrs.color(context, MaterialR.attr.colorX)` 取同一组角色（`WearShapes`、`PlayerSlider`、`AppearanceApplier.applyStrict`、`WearSettingRows` 等），原先固定紫粉的 `ColorScheme.WearStrict` 已删除。`ColorScheme.darkColors()` 在严格档返回所选主题的暗色表；`getCurrentTheme()` 风格只读一次、严格档恒暗色不读明暗偏好（纯 JVM 单测的读取次数断言已同步）。切换风格由 `AppearanceManager.setUiStyle` 使色表缓存失效，跨明暗时刷新全局 Context 和 AppCompat 夜间位。
 - 严格档通过 `ColorMode.isLight()` 和外观应用入口暂时屏蔽常规档的颜色、材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
 - 长短视频进度控件共用 `PlayerControlBar`，播放键共用 `PlayerPlayButton`。严格档的控件色与形状来自 `ThemeOverlay.ReBili.Player.Strict` 和严格档的主覆盖层。侧栏可用格数与按钮高度共用同一尺寸，底栏按需横滑。

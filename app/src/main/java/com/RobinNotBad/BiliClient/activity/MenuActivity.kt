@@ -353,12 +353,8 @@ class MenuActivity : BaseActivity() {
         if (showMore && hidden.isNotEmpty()) {
             val more = createMoreRow(style)
             more.view.setOnClickListener { toggleHidden() }
-            menuLayout.addView(
-                more.view,
-                if (style == MenuStyle.ICON || style == MenuStyle.TEXT)
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
-            )
+            val height = if (more.view is MaterialButton) ViewGroup.LayoutParams.WRAP_CONTENT else dp(44)
+            menuLayout.addView(more.view, rowParams(more.view, height, separated = style != MenuStyle.CIRCLE))
             moreLabel = more.label
         }
 
@@ -656,18 +652,27 @@ class MenuActivity : BaseActivity() {
         return MenuItem(cell, base, null, badge)
     }
 
-    /** 一行一项往下排（图标行 / 纯文字 / 素列 / 聚焦）；素列在行与行之间补一根细线。 */
+    /** 行间至少留 4dp。普通按钮的上下内缩已占一部分，严格档在挂载时会被清零。 */
+    private fun rowParams(row: View, height: Int, separated: Boolean): LinearLayout.LayoutParams {
+        val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+        if (separated) {
+            val insets = if (row is MaterialButton && !strictMenu) row.insetTop + row.insetBottom else 0
+            params.topMargin = (dp(4) - insets).coerceAtLeast(0)
+        }
+        return params
+    }
+
+    /** 一行一项往下排。素列的间距分摊在分隔线两侧，聚焦行的首尾仍按 48dp 行高居中。 */
     private fun addStackedRows(parent: LinearLayout, keys: List<String>, style: String, hiddenItem: Boolean) {
         keys.forEachIndexed { index, key ->
             if (style == MenuStyle.LINE && index > 0) parent.addView(divider())
             val item = createItem(key, hiddenItem, style)
-            val height = if (style == MenuStyle.LINE) dp(50) else dp(48)
-            parent.addView(
-                item.view,
-                if (style == MenuStyle.LINE || style == MenuStyle.FOCUS)
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
-                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            )
+            val height = when (style) {
+                MenuStyle.LINE -> dp(50)
+                MenuStyle.FOCUS -> dp(48)
+                else -> ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            parent.addView(item.view, rowParams(item.view, height, separated = index > 0 && style != MenuStyle.LINE))
             if (style == MenuStyle.FOCUS) focusRows.add(item.view)
         }
     }
@@ -827,6 +832,8 @@ class MenuActivity : BaseActivity() {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
             marginStart = dp(48)
             marginEnd = dp(12)
+            topMargin = dp(2)
+            bottomMargin = dp(2)
         }
     }
 
