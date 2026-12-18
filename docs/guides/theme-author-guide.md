@@ -123,3 +123,15 @@ python tools/appearance/build_examples.py
   不共享设置存储，不开放任意脚本；这项能力不是多主题模块选择。
 - 允许子包先安装，但缺父包不得试用。最多 8 条继承边，循环和超深更新被拒绝，保留旧包。
   父包卸载时失效试用/绑定撤销，回落可用主题；子包和它的设置仍在，重装父包后可重新选择。
+
+## 按目标宿主版本预览
+
+独立 SDK 的 `theme preview`、`theme studio` 可用合成状态比较宿主版本、页面和屏形。目标版本的[公开能力清单](../../app/src/test/resources/theme-preview/host-inventory.json)来自生产校验器与页面注册表，只含稳定 ID；不读取账户、消息、私有目录或已安装模块。
+
+维护者修改公开契约后，用以下命令重新导出。若快照已过期，第一次单测会失败，但新清单仍会写入构建目录：
+
+```bash
+REBILI_EXPORT_PREVIEW_INVENTORY=1 ./gradlew :app:testStandardDebugUnitTest --tests '*AuthorPreviewInventoryTest' --rerun-tasks
+```
+
+检查并将 `app/build/outputs/theme-preview/host-inventory.json` 同步到本仓库的 `app/src/test/resources/theme-preview/` 和 SDK 的 `src/rebili_sdk/`，再跑两边测试。注册的页面作用域与可替代布局挂载点分开列出；不表示整页可执行代码或替换所有原生控件。可选列表/外框能力只对公开页面与虚构扩展样例用生产导入器验证，缺提供方时保留原生界面。
