@@ -166,7 +166,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                 val code = WatchLaterApi.clearWatched()
                 runOnUiThread {
                     if (code == 0) {
-                        MsgUtil.showMsg(UiText.of("已清除所有已看完"))
+                        MsgUtil.showPassiveInfo(UiText.of("已清除所有已看完"))
                         loadWatchLater()
                     } else {
                         MsgUtil.showMsg(UiText.fmt("清除失败，错误码：%1\$s", code))

@@ -644,7 +644,7 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
                 else FavoriteApi.copyResources(mediaId, targetMediaId, listOf(card))
                 runOnUiThread {
                     if (code == 0) {
-                        MsgUtil.showMsg(if (move) UiText.of("已移动") else UiText.of("已复制"))
+                        MsgUtil.showPassiveInfo(if (move) UiText.of("已移动") else UiText.of("已复制"))
                         if (move) removeItem(card)
                     } else {
                         MsgUtil.showMsg(FavoriteApi.resourceErrorMsg(code))

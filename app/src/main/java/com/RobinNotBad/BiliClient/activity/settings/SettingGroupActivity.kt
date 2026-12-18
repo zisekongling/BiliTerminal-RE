@@ -1280,7 +1280,7 @@ class SettingGroupActivity : RefreshListActivity() {
      * 既不会丢设置，也不会被重新打开。旧位置（`SettingPrefActivity` 的「更新提醒」段）
      * 已同步移除，避免两个入口指向同一开关、状态还不同步。
      *
-     * 这里只放「会让通知栏响」的开关；「新动态数量检查」「消息数量检查」等只影响应用内红点、
+     * 系统通知和显式订阅的应用内提示在此分别控制；「新动态数量检查」「消息数量检查」等只影响应用内红点、
      * 不产生系统通知的项仍留在通用偏好，不搬过来——搬了会让用户以为关掉它们就不会有通知了。
      */
     private fun buildNotifyGroup() {
@@ -1292,6 +1292,10 @@ class SettingGroupActivity : RefreshListActivity() {
         // 下载失败提示也会在通知栏响，与上面两项同属「通知开关」（原先误放在「低电量」组末尾）
         switch(getString(R.string.setting_download_fail_notify_name), getString(R.string.desc_download_fail_notify),
             SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
+
+        title(getString(R.string.theme_notice_in_app_title))
+        switch(getString(R.string.theme_notice_unread_setting), getString(R.string.theme_notice_unread_description),
+            SettingsKeys.THEME_UNREAD_HINT_ENABLE, false)
 
         // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
         // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。

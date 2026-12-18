@@ -2,6 +2,9 @@ package com.RobinNotBad.BiliClient.util
 
 import com.RobinNotBad.BiliClient.util.UiText
 
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.theme.DialogPresentation
+import com.RobinNotBad.BiliClient.ui.appearance.theme.DialogPresentationViews
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -103,12 +106,24 @@ object TerminalDialog {
         items: List<String>,
         danger: Set<Int> = emptySet(),
         onPick: (Int) -> Unit
-    ): AlertDialog {
-        val sheet = Sheet(context, title)
+    ): AlertDialog = buildMenu(context, title, items, danger, null, onPick)
 
+    /** Icons are local resource IDs supplied by the share panel, never theme assets or URLs. */
+    internal fun shareMenu(context: Context, title: String, items: List<String>, icons: List<Int?>,
+                           onPick: (Int) -> Unit): AlertDialog =
+        buildMenu(context, title, items, emptySet(), icons, onPick)
+
+    private fun buildMenu(context: Context, title: String?, items: List<String>, danger: Set<Int>,
+                          shareIcons: List<Int?>?, onPick: (Int) -> Unit): AlertDialog {
+        val role = when {
+            danger.isNotEmpty() -> null
+            shareIcons != null -> DialogPresentation.SHARE
+            else -> DialogPresentation.MENU
+        }
+        val sheet = Sheet(context, title, role)
         items.forEachIndexed { index, text ->
             val on = index in danger
-            val row = sheet.addItem(text, danger = on) {
+            val row = sheet.addItem(text, danger = on, iconRes = shareIcons?.getOrNull(index)) {
                 // 先关再回调：回调里常会再弹一个框（「删除评论」→ 二次确认），
                 // 不关的话两个弹窗会叠在一起。原裸 Builder 由系统自动 dismiss，行为一致。
                 sheet.dialog.dismiss()
@@ -143,7 +158,7 @@ object TerminalDialog {
         danger: Set<Int> = emptySet(),
         onPick: (Int) -> Unit
     ): AlertDialog {
-        val sheet = Sheet(context, title)
+        val sheet = Sheet(context, title, if (danger.isEmpty()) DialogPresentation.MENU else null)
         sheet.addMessage(message)
         items.forEachIndexed { index, text ->
             val on = index in danger
@@ -177,7 +192,7 @@ object TerminalDialog {
         checked: Int = 0,
         onPick: (Sheet, Int) -> Unit
     ): AlertDialog {
-        val sheet = Sheet(context, title)
+        val sheet = Sheet(context, title, DialogPresentation.SELECT)
         items.forEach { text -> sheet.addItem(text) {} }
         sheet.rows.forEachIndexed { index, row ->
             row.root.setOnClickListener { onPick(sheet, index) }
@@ -211,7 +226,7 @@ object TerminalDialog {
         groups: List<SingleChoiceGroup>,
         onPick: (Sheet, groupIndex: Int, itemIndex: Int) -> Unit
     ): AlertDialog {
-        val sheet = Sheet(context, title)
+        val sheet = Sheet(context, title, DialogPresentation.SELECT)
         val groupRows = groups.map { group ->
             if (group.header.isNotEmpty()) {
                 sheet.addMessage(group.header)
@@ -734,16 +749,17 @@ object TerminalDialog {
         context: Context,
         title: String? = null,
         message: CharSequence,
-        buttonText: String = UiText.of("知道了")
-    ): AlertDialog = confirm(
-        context = context,
-        title = title,
-        message = message,
-        confirmText = buttonText,
-        cancelText = "",
-        confirmIsDanger = false,
-        onConfirm = {}
-    )
+        buttonText: String? = null
+    ): AlertDialog {
+        // Only this read-only dismissal may opt in to “Close”; never rewrite confirmation labels.
+        val sheet = Sheet(context, title, DialogPresentation.NOTICE)
+        sheet.addMessage(message)
+        val label = buttonText ?: if (sheet.presentation?.closeLabel == "close")
+            context.getString(R.string.btn_theme_safe_close) else UiText.of("知道了")
+        sheet.addButton(label, sheet.primaryColor()) { sheet.dialog.dismiss() }
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
 
     /**
      * 进度型（26.11.28 新增，反馈 #272 字体下载）。
@@ -837,8 +853,13 @@ object TerminalDialog {
      */
     class Sheet internal constructor(
         context: Context,
-        title: String?
+        title: String?,
+        role: String? = null
     ) {
+        // No lookup for confirmations, inputs, consent, destructive menus or raw/custom sheets.
+        internal val presentation = role?.let {
+            (findHostActivity(context) as? BaseActivity)?.activeDialogPresentation()?.variants?.get(it)
+        }
 
         val dialog: AlertDialog = SafeAlertDialog(context)
         val rows = ArrayList<Row>()
@@ -913,6 +934,7 @@ object TerminalDialog {
                 titleView.visibility = View.GONE
                 divider.visibility = View.GONE
             } else {
+                presentation?.let { DialogPresentationViews.header(it, titleView) }
                 titleView.text = title
                 titleView.visibility = View.VISIBLE
                 divider.visibility = View.VISIBLE
@@ -1229,6 +1251,7 @@ object TerminalDialog {
         internal fun addItem(
             text: CharSequence,
             danger: Boolean = false,
+            iconRes: Int? = null,
             onClick: () -> Unit
         ): Row {
             val root = inflater.inflate(R.layout.item_dialog_terminal, container, false)
@@ -1238,6 +1261,12 @@ object TerminalDialog {
                 root.findViewById(R.id.terminal_item_state)
             )
             row.text.text = text
+            presentation?.let { style ->
+                DialogPresentationViews.row(style, root, row.text,
+                    attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh),
+                    attrColor(com.google.android.material.R.attr.colorOutlineVariant),
+                    attrColor(androidx.appcompat.R.attr.colorPrimary), iconRes)
+            }
             if (danger) {
                 row.text.setTextColor(errorColor())
             }
@@ -1265,7 +1294,8 @@ object TerminalDialog {
             row.root.setOnClickListener(null)
             row.root.isClickable = false
             row.root.isFocusable = false
-            row.root.background = null
+            // A read-only card keeps its neutral outline, never its pressed/selection feedback.
+            row.root.background = if (presentation?.layout == "cards") row.root.background?.current else null
         }
 
         /**
