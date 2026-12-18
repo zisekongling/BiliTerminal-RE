@@ -206,6 +206,9 @@ internal class MenuSurfaceView private constructor(
             MenuTouchSequence.Dispatch.FORWARD -> {
                 if (event.actionMasked == MotionEvent.ACTION_CANCEL) activation.reset()
                 fanTouch(event) || super.dispatchTouchEvent(event)
+                // 首指落在环形空白或中心页码上时子控件不会认领 DOWN；本视图必须始终认领单指序列，
+                // 否则父级不记录触摸目标，第二根手指会被拆成独立的单指点击而误翻页/进入。
+                true
             }
             MenuTouchSequence.Dispatch.CANCEL_CHILDREN -> {
                 // Two fingertips on separate cells can otherwise become independent taps (or a page turn).

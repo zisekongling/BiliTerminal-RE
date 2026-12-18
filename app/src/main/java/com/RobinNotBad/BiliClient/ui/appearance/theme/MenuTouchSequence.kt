@@ -2,7 +2,7 @@ package com.RobinNotBad.BiliClient.ui.appearance.theme
 
 import android.view.MotionEvent
 
-/** Decide before ViewGroup splits a sequence into independent events for different children. */
+/** 在 ViewGroup 把同一触摸序列拆分给不同子控件之前，先决定整段手势的归属。 */
 internal class MenuTouchSequence {
     enum class Dispatch { FORWARD, CANCEL_CHILDREN, CONSUME }
     private var ignoring = false

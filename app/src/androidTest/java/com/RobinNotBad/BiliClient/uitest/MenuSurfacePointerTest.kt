@@ -15,7 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.util.UUID
 
-/** Uses actual target Views and Android's touch splitting, not two calls to performClick(). */
+/** 用真实的目标 View 和 Android 的触摸拆分逻辑验证，而不是连调两次 performClick()。 */
 class MenuSurfacePointerTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
 
@@ -74,7 +74,15 @@ class MenuSurfacePointerTest {
                 inst.waitForIdleSync()
                 activity.onActivity {
                     assertTrue("双指松开不应跳转", clicks.isEmpty())
-                    center("item1") // A second finger on Next must not change pages either.
+                    // 首指落在不可点的中心页码上时，视图仍须认领 DOWN，父级才会把后续手指继续路由到本视图。
+                    val centerLabel = surface.width / 2f to surface.height / 2f
+                    val blankDown = SystemClock.uptimeMillis()
+                    dispatch(surface, blankDown, MotionEvent.ACTION_DOWN, centerLabel)
+                    dispatch(surface, blankDown, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), centerLabel, page)
+                    dispatch(surface, blankDown, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), centerLabel, page)
+                    dispatch(surface, blankDown, MotionEvent.ACTION_UP, centerLabel)
+                    // 第二根手指点在“下一页”上也不能翻页。
+                    center("item1")
                     fun tap(p: Pair<Float, Float>) {
                         val down = SystemClock.uptimeMillis()
                         dispatch(surface, down, MotionEvent.ACTION_DOWN, p)
