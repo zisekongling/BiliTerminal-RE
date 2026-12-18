@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 站内反馈 #675 / #666：收到的赞排序（本地待验）**：
+  - 「收到的赞」按卡片已有的点赞时间倒序显示，同秒保留接口顺序；跨页遇到较新的记录也会排到正确的位置，继续使用接口返回的游标。
+  - 刷新后过期的翻页请求不会再改列表或游标。回复、@ 与系统通知保留原来的展示顺序。
+  - **设备验收**：用另一个测试账号给旧评论点赞，对照「消息 → 收到的赞」首屏；再翻页并在加载期间下拉刷新，确认顺序正常、旧响应不污染新首屏。若新赞在已加载页里根本未返回，另查服务端数据。
+
 - **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
   - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
   - **修复**：公开 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt` 的离线选项门面改按 `Activity::class.java, Any::class.java` 匹配私有方法，并在 `docs/optional-features.md` 标明该反射契约；私有 `IvOfflinePlayback` 把会话表改为弱键、强值持有 `OfflinePackage`，播放器存活期间不因长视频等待选项而丢包。私有实现与验证明细记私有仓 README。
