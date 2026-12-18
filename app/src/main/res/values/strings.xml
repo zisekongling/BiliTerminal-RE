@@ -208,6 +208,9 @@
     <string name="player_package_aliang">com.aliangmaker.media</string>
     <string name="player_package_mtv">com.xinxiangshicheng.wearbiliplayer.cn</string>
 
+    <string name="setting_block_right_swipe_back">屏蔽右滑返回</string>
+    <string name="desc_block_right_swipe_legacy">关闭本应用的窗口右滑和短视频右滑退出，保留返回键。若 ROM 把右滑当作按键，应用无法区分，请在系统导航设置中调整。已打开的播放器需重新进入。</string>
+    <string name="desc_block_right_swipe_back">关闭本应用的右滑退出，并请求系统忽略从左边缘中段向右滑的返回，右边缘和返回键不变。部分 ROM 不支持；此时请调整系统导航设置。已打开的播放器需重新进入。</string>
     <string name="desc_back_disable">有一些手表（例如米兔等）是通过模拟按下返回键自行实现的右滑返回，若你在左右翻页时因触发滑动返回而退出页面，请开启此开关\n开启后，其他设备上则为按下返回键也不退出页面，并且右滑退出后会卡住。\n你可以使用菜单里的退出按钮结束本软件。\n正常用户无需打开。</string>
     <string name="desc_fav_single">打开此选项，添加收藏后即退出收藏页面，取消收藏不自动退出。</string>
     <string name="desc_fav_notice">打开此选项，退出收藏页面会提示收藏成功。\n但其实在你框选了收藏夹的时候就已经收藏了，这个选项只是为了看上去放心（</string>

@@ -76,6 +76,7 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -1840,7 +1841,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onPause() = onPauseImpl { super.onPause() }
 
-    override fun onResume() = onResumeImpl { super.onResume() }
+    private val rightSwipeBack = RightSwipeBack()
+
+    override fun onResume() = onResumeImpl {
+        super.onResume()
+        // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
+        rightSwipeBack.update(window, RightSwipeBack.isBlocked())
+    }
 
     override fun onStop() = onStopImpl { super.onStop() }
 
@@ -1849,7 +1856,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         OptionalFeatures.handleInteractionTimelineJump(this, requestCode, resultCode, data)
     }
 
-    override fun onDestroy() = onDestroyImpl { super.onDestroy() }
+    override fun onDestroy() = onDestroyImpl {
+        rightSwipeBack.clear()
+        super.onDestroy()
+    }
 
     /**
      * 拖动预览的附加画面由 `PlayerNewUiController` 持有（它要按当前位置换内容）。
