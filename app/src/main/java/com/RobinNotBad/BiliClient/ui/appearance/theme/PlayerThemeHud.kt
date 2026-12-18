@@ -44,6 +44,8 @@ internal class PlayerThemeHud private constructor(
     private val holders = mutableListOf<ViewGroup>()
     private val cancelInputs = mutableListOf<() -> Unit>()
     private var foreground = false
+    var variantStillCurrent: () -> Boolean = { true }
+        private set
     private var dragOwner: View? = null
     private var pendingDial: View? = null
     val handlingInput get() = pendingDial != null || dragOwner != null
@@ -62,7 +64,7 @@ internal class PlayerThemeHud private constructor(
 
     companion object {
         fun create(activity: Activity, snapshot: () -> HudState, execute: (String) -> Unit,
-                   seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit): PlayerThemeHud? {
+                   seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit, rebind: () -> Unit): PlayerThemeHud? {
             if (!AppThemeStore.hasActivePluginOverrides(activity.filesDir)) return null
             val profile = ScreenProfileFactory.fromContext(activity)
             if (!PlayerHudContract.roundSupported(profile)) return null
@@ -80,7 +82,8 @@ internal class PlayerThemeHud private constructor(
                 def = store.registry.get(parent) ?: return null
             }
             val ownerId = def.manifest.id
-            val doc = ThemeAssetManager.loadLayout(activity.filesDir, ownerId, path) ?: return null
+            val source = ThemeAssetManager.loadLayout(activity.filesDir, ownerId, path) ?: return null
+            val doc = source.forScreen(profile)
             if (PlayerHudContract.validate(doc, PlayerHudContract.TARGET, def).isNotEmpty()) return null
             val values = def.settings.associate { it.id to store.settingsStore.readValidated(ownerId, it).first }
             val hud = PlayerThemeHud(activity, snapshot, execute, seek, available, interact, useStock)
@@ -104,6 +107,14 @@ internal class PlayerThemeHud private constructor(
             val d = activity.resources.displayMetrics.density
             hud.frame.addView(escape, FrameLayout.LayoutParams((64*d).toInt(), (30*d).toInt(),
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (4*d).toInt() })
+            if (source.variants.isNotEmpty()) {
+                val chosen = source.variantId(profile)
+                hud.variantStillCurrent = {
+                    val now = ScreenProfileFactory.fromContext(activity)
+                    PlayerHudContract.roundSupported(now) && chosen == source.variantId(now)
+                }
+                LayoutVariantWatch.bind(hud.frame, activity, source, profile, PlayerHudContract::roundSupported, rebind)
+            }
             return hud
         }
     }

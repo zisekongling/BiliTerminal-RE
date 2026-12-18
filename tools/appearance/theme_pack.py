@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from layout_variants import CAPABILITY as VARIANTS_CAPABILITY, branches as variant_branches
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -43,6 +44,7 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.dsl_v2",
     HUD_CAPABILITY,
     MENU_SURFACE_CAPABILITY,
+    VARIANTS_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -421,12 +423,14 @@ def validate_rebtheme_zip(zip_path_or_bytes):
         except Exception as exc:
             errors.append(f"layouts.{target_key} ({rel_path}): JSON 解析失败: {exc}")
             continue
-        _validate_dsl_layout(dsl_doc, rel_path, errors)
         req = manifest.get("requires", [])
+        req = req if isinstance(req, list) else []
+        opt = manifest.get("optional", [])
         settings = theme.get("settings", [])
-        errors.extend(validate_menu_surface(dsl_doc, target_key, req if isinstance(req, list) else []))
-        errors.extend(validate_hud_layout(dsl_doc, target_key, req if isinstance(req, list) else [],
-                                          settings if isinstance(settings, list) else []))
+        for name, view in variant_branches(dsl_doc, req + (opt if isinstance(opt, list) else []), errors):
+            _validate_dsl_layout(view, rel_path if name is None else f"{rel_path}#{name}", errors)
+            errors.extend(validate_menu_surface(view, target_key, req))
+            errors.extend(validate_hud_layout(view, target_key, req, settings if isinstance(settings, list) else []))
 
     return dict(ok=(len(errors) == 0), errors=errors, warnings=warnings, manifest=manifest, theme=theme)
 

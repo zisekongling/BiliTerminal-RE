@@ -396,7 +396,12 @@ class MenuActivity : BaseActivity() {
         val current = pluginMenu
         if (items.isEmpty()) { if (current != null) restoreNativeMenu(); return }
         if (current != null) { current.submit(items); return }
-        val surface = try { MenuSurfaceView.create(this, look, items, ::restoreNativeMenu) }
+        val surface = try { MenuSurfaceView.create(this, look, items, ::restoreNativeMenu) {
+            (pluginMenu?.parent as? ViewGroup)?.removeView(pluginMenu)
+            pluginMenu = null
+            menuScroll.visibility = View.VISIBLE
+            buildMenu()
+        } }
             catch (_: Exception) { null } ?: return
         val slot = findViewById<FrameLayout>(R.id.menu_surface_slot) ?: return
         slot.addView(surface, FrameLayout.LayoutParams(-1, -1))

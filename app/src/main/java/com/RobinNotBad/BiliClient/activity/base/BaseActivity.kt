@@ -1192,25 +1192,29 @@ open class BaseActivity : AppCompatActivity() {
         val specificRequired = requiredDslPageSlots()
         var chosenKey: String? = null
         var chosenDoc: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument? = null
+        var chosenSource: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument? = null
         var useGenericBody = false
 
         for (key in candidateKeys) {
             val relPath = layouts[key] ?: continue
-            val doc = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
+            val source = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
                 filesDir,
                 appearance.themeId,
                 relPath
             ) ?: continue
+            val doc = source.forScreen(appearance.screen)
             val docSlots = doc.collectSlotIds()
             if (specificRequired.isNotEmpty() && docSlots.containsAll(specificRequired)) {
                 chosenKey = key
                 chosenDoc = doc
+                chosenSource = source
                 useGenericBody = false
                 break
             }
             if ("page_body" in docSlots) {
                 chosenKey = key
                 chosenDoc = doc
+                chosenSource = source
                 useGenericBody = true
                 break
             }
@@ -1232,28 +1236,39 @@ open class BaseActivity : AppCompatActivity() {
             requiredSlots = specificRequired
         }
 
-        var boundTitle: TextView? = null
-        val dslRoot = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer.inflatePage(
-            activity = this,
-            doc = doc,
-            appearance = appearance,
-            filesDir = filesDir,
-            slotViews = slots,
-            requiredSlots = requiredSlots,
-            pageTitle = existingTitle,
-            onPageTitleBound = { boundTitle = it },
-            onRefresh = { onDslRefreshRequested() }
-        ) ?: return
-
         val contentRoot = findViewById<ViewGroup>(android.R.id.content) ?: return
-        dslPageLayoutApplied = true
-        dslPageTitleView = boundTitle
-        dslRoot.setTag(R.id.tag_dsl_owned_view, true)
-        dslRoot.tag = "dsl_page_root:$effectiveKey"
-        contentRoot.removeAllViews()
-        contentRoot.addView(dslRoot)
-        AppearanceApplier.applyToContentView(this, appearance)
-        applyUserPadding()
+        val source = chosenSource ?: return
+        fun mount(selected: com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutDocument,
+                  current: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance) {
+            var boundTitle: TextView? = null
+            val dslRoot = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeLayoutRenderer.inflatePage(
+                activity = this, doc = selected, appearance = current, filesDir = filesDir,
+                slotViews = slots, requiredSlots = requiredSlots,
+                pageTitle = dslPageTitleView?.text?.toString() ?: existingTitle,
+                onPageTitleBound = { boundTitle = it }, onRefresh = { onDslRefreshRequested() }
+            ) ?: return
+            dslPageLayoutApplied = true
+            dslPageTitleView = boundTitle
+            dslRoot.setTag(R.id.tag_dsl_owned_view, true)
+            dslRoot.tag = "dsl_page_root:$effectiveKey"
+            contentRoot.removeAllViews()
+            contentRoot.addView(dslRoot)
+            com.RobinNotBad.BiliClient.ui.appearance.theme.LayoutVariantWatch.bind(dslRoot, this, source, current.screen) {
+                // 仅换外壳，不重建 Activity、不重新请求列表或提交编辑内容。
+                if (!isChangingConfigurations && currentFocus?.onCheckIsTextEditor() != true) {
+                    val next = resolvedAppearance()
+                    if (next.themeId == current.themeId && next.layoutOverrides[effectiveKey] == current.layoutOverrides[effectiveKey]) {
+                        mount(source.forScreen(next.screen), next)
+                    } else {
+                        // 当前外观计划已经撤掉旧布局（如无障碍回退），不得继续装载旧包。
+                        recreate()
+                    }
+                }
+            }
+            AppearanceApplier.applyToContentView(this, current)
+            applyUserPadding()
+        }
+        mount(doc, appearance)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)

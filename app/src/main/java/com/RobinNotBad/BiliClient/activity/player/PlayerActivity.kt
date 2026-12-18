@@ -318,6 +318,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var themeHud: PlayerThemeHud? = null
     private var preferStockHud = false
     private var hudStoreRevision = -1
+    private var pendingHudVariantCheck = false
     private var hudForeground = false
     private val hudTrialObserver: (Boolean) -> Unit = { reloadThemeHudIfChanged() }
 
@@ -2858,7 +2859,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             }, ::runThemePlayerAction, { target ->
                 PlayerHudContract.clampedSeek(target, video_all.toLong(), isPrepared && !destroyed && !isFinishing && !isLiveMode,
                     PlayerLockPolicy.isLocked(lockPhase))?.let { seekToPosition(it, true) }
-            }, ::themePlayerActionAvailable, ::autohideReset, ::restoreStockHud)
+            }, ::themePlayerActionAvailable, ::autohideReset, ::restoreStockHud) {
+                pendingHudVariantCheck = true
+                reloadThemeHudIfChanged()
+            }
         } catch (_: Exception) { null } ?: return
         val root = findViewById<ViewGroup>(R.id.root_layout)
         val stock = listOfNotNull(layout_top, findViewById<View>(R.id.bottom_control), right_control,
@@ -2900,9 +2904,14 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     /** Replace only the chrome on a foreground trial deadline or a returning settings edit. */
     private fun reloadThemeHudIfChanged() {
-        if (!hudForeground || destroyed || isFinishing ||
-            !PlayerHudContract.shouldReload(hudStoreRevision, AppThemeStore.storeRevision(), preferStockHud,
-                PlayerLockPolicy.isLocked(lockPhase))) return
+        if (!hudForeground || destroyed || isFinishing || preferStockHud || PlayerLockPolicy.isLocked(lockPhase)) return
+        val revisionChanged = PlayerHudContract.shouldReload(hudStoreRevision, AppThemeStore.storeRevision(), false, false)
+        if (!revisionChanged) {
+            if (!pendingHudVariantCheck || themeHud?.handlingInput == true) return
+            pendingHudVariantCheck = false
+            if (themeHud?.variantStillCurrent?.invoke() != false) return
+        }
+        pendingHudVariantCheck = false
         val shown = themeHud?.shown ?: (layout_top.visibility == View.VISIBLE)
         themeHud?.unmount() // also discards a held dial; a rollback can never commit a seek
         themeHud = null
@@ -8151,6 +8160,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         scaleFedByControlListener = false
         val hudInput = themeHud?.handlingInput == true
         val handled = super.dispatchTouchEvent(ev)
+        if (pendingHudVariantCheck && (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL))
+            window.decorView.post { reloadThemeHudIfChanged() }
         val cardOpen = ::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE
         // 锁定态不补喂（26.11.21 反馈：锁屏后仍能缩放）。遮罩把 layout_control 藏起来以后，
         // 兜底投喂原样把双指事件交给 detector，等于绕过锁定；锁定的约定是「只留一个解锁图标」。

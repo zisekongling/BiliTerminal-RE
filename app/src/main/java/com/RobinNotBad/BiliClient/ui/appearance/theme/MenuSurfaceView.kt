@@ -63,7 +63,7 @@ internal class MenuSurfaceView private constructor(
 
     companion object {
         fun create(activity: Activity, appearance: ResolvedAppearance, entries: List<SurfaceMenuEntry>,
-                   restore: () -> Unit): MenuSurfaceView? {
+                   restore: () -> Unit, rebind: () -> Unit): MenuSurfaceView? {
             if (entries.isEmpty() || !PlayerHudContract.roundSupported(ScreenProfileFactory.fromContext(activity))) return null
             val path = appearance.layoutOverrides[MenuSurfaceContract.TARGET] ?: return null
             val store = AppThemeStore.get(activity.filesDir)
@@ -73,10 +73,14 @@ internal class MenuSurfaceView private constructor(
                 if (!seen.add(owner.manifest.id)) return null
                 owner = owner.manifest.extendsThemeId?.let(store.registry::get) ?: return null
             }
-            val doc = ThemeAssetManager.loadLayout(activity.filesDir, owner.manifest.id, path) ?: return null
+            val source = ThemeAssetManager.loadLayout(activity.filesDir, owner.manifest.id, path) ?: return null
+            val doc = source.forScreen(appearance.screen)
             if (MenuSurfaceContract.validate(doc, MenuSurfaceContract.TARGET, owner).isNotEmpty()) return null
             return try {
-                MenuSurfaceView(activity, appearance.copy(themeId=owner.manifest.id), doc.root, restore).apply { submit(entries) }
+                MenuSurfaceView(activity, appearance.copy(themeId=owner.manifest.id), doc.root, restore).apply {
+                    submit(entries)
+                    LayoutVariantWatch.bind(this, activity, source, appearance.screen, PlayerHudContract::roundSupported, rebind)
+                }
             } catch (_: Exception) { null }
         }
     }

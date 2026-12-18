@@ -2157,6 +2157,8 @@ setOnLoadMoreListener { page -> load(page) } // 4. page 已由基类自增，别
 
 ### 8.7.1 统一主题模型与本地主题插件（`ui/appearance/theme/`，26.12.16 起）
 
+布局环境变体：`ThemeLayoutParser` 在导入时验证默认树与最多 8 个同目标替代根，`ThemeAssetManager` 只缓存整份 AST，渲染端在绑定时按当前 `ScreenProfile` 选根。已挂载的整页/菜单/HUD 仅在获焦时感知配置与系统省电模式，不注册逐卡监听。[条件、优先级与回退](theme-layout-variants.md)。
+
 面向可审计外观与本地 `.rebtheme` 主题包的组合式主题层，与既有 `ColorScheme`/`UiStyle`/`GlassStyle` 共存且**零破坏**：
 
 - **核心契约与解析**：`TokenValue`（6 种显式语义，含 `ResetToDefault`）→ `ThemeContract` / `ThemeRegistry` / `BuiltinThemeCatalog`（经 `ColorScheme.paletteOf` 共享单一色表）→ `ThemeResolver`（7 层优先级：宿主默认 → 父主题 → 当前主题/单页 → 组件混搭 → 屏幕规则 → 用户显式覆盖 → 宿主安全守卫；支持全局/模块/页面/区域/组件 5 级作用域与 `TracedValue` 来源追踪）。
