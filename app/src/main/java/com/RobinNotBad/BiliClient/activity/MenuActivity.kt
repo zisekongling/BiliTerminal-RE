@@ -127,7 +127,10 @@ class MenuActivity : BaseActivity() {
             put("local", Pair(UiText.of("缓存"), LocalListActivity::class.java))
             // 短链跳转（26.12.12 用户要求：与私有「扫一扫」分开、入口放到一级页面）
             put(MenuConfig.SHORT_LINK, Pair(UiText.of("短链跳转"), ShortLinkActivity::class.java))
-            put(MenuConfig.DASHBOARD, Pair(UiText.of("自定义首页"), DashboardActivity::class.java))
+            put(
+                MenuConfig.DASHBOARD,
+                Pair(BiliTerminal.context?.getString(R.string.dashboard_name).orEmpty(), DashboardActivity::class.java)
+            )
             put("settings", Pair(UiText.of("设置"), SettingMainActivity::class.java))
         }
 

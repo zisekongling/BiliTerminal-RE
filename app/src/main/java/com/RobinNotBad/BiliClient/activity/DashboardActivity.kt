@@ -96,7 +96,7 @@ class DashboardActivity : InstanceActivity() {
         "favorites" -> when (availability) {
             State.GUEST -> getString(R.string.dashboard_login_needed)
             State.OFFLINE -> getString(R.string.dashboard_offline)
-            else -> DashboardCounts.folders(owner())?.let { getString(R.string.dashboard_folders_count, it) }
+            else -> DashboardCounts.folders(owner())?.second?.let { getString(R.string.dashboard_folders_count, it) }
                 ?: getString(R.string.dashboard_favorites)
         }
         else -> DashboardCounts.downloads()?.let { getString(R.string.dashboard_downloads_count, it) }
