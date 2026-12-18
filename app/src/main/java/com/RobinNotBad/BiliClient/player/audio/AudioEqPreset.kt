@@ -13,14 +13,16 @@ enum class AudioEqPreset(val storageValue: String) {
     /** 人声清澈（突出中频人声，适合翻唱/播客/说书） */
     VOCAL_CLEAR("vocal_clear"),
     /** 深夜助眠（衰减刺耳高频，柔和低频） */
-    NIGHT_SOFT("night_soft");
+    NIGHT_SOFT("night_soft"),
+    /** 自定义频段由 [AudioEqCurve] 提供，不使用内置预设的固定曲线。 */
+    CUSTOM("custom");
 
     /**
      * 按频段中心频率（Hz）给出归一化增益系数 `[-1.0f, +1.0f]`，
      * 再由 [AudioEqController] 映射到设备 Equalizer 支持的 `[minLevel, maxLevel]` 毫分贝范围。
      */
     fun normalizedGainForHz(centerHz: Int): Float = when (this) {
-        ORIGINAL -> 0f
+        ORIGINAL, CUSTOM -> 0f
         BASS_BOOST -> when {
             centerHz <= 120 -> 0.72f
             centerHz <= 350 -> 0.42f

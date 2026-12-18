@@ -1,94 +1,96 @@
 package com.RobinNotBad.BiliClient.player.audio
 
-import android.media.audiofx.Equalizer
-import com.RobinNotBad.BiliClient.util.Logu
+internal interface EqDevice {
+    val hasControl: Boolean
+    val enabled: Boolean
+    fun setEnabled(value: Boolean): Boolean
+    fun layout(): AudioEqLayout?
+    fun readBand(index: Int): Int
+    fun writeBand(index: Int, mb: Int)
+    fun close()
+}
 
-/**
- * 听歌模式系统级 Equalizer 包装器。
- *
- * 兼容 minSdk 19 与部分精简手表 ROM（部分手表系统删掉了 AudioEffect 服务，
- * 初始化 Equalizer 会抛 `RuntimeException` / `UnsupportedOperationException`）：
- * 所有系统调用均包在 try/catch 内，硬件不支持时静默降级为原声，绝不崩溃。
- */
-class AudioEqController {
-    companion object {
-        private const val TAG = "AudioEqController"
-    }
+/** 仅主线程调用。无硬件音效、失去控制权或输出路由变化时，本地系统调用均可能失败。 */
+internal class AudioEqController(private val open: (Int) -> EqDevice = ::AndroidEqDevice) {
+    private var device: EqDevice? = null
+    private var sessionId = 0
+    var applied = AudioEqPreset.ORIGINAL
+        private set
 
-    private var equalizer: Equalizer? = null
-    private var attachedSessionId: Int = 0
-    private var currentPreset: AudioEqPreset = AudioEqPreset.ORIGINAL
-
-    /** 绑定到当前音频会话并立即应用当前预设。 */
-    fun attach(audioSessionId: Int, preset: AudioEqPreset) {
-        currentPreset = preset
-        if (audioSessionId <= 0) {
-            release()
-            return
-        }
-        if (preset == AudioEqPreset.ORIGINAL) {
-            // 原声时主动关闭并释放硬件音效，省电且避免底噪
-            release()
-            attachedSessionId = audioSessionId
-            return
-        }
-        if (attachedSessionId != audioSessionId || equalizer == null) {
-            release()
-            attachedSessionId = audioSessionId
-            equalizer = try {
-                Equalizer(0, audioSessionId)
-            } catch (t: Throwable) {
-                Logu.d(TAG, "设备不支持硬件 Equalizer，已静默降级：${t.message}")
-                null
+    fun editor(id: Int, saved: AudioEqCurve): AudioEqEditorState? {
+        if (id <= 0 || sessionId != id) release()
+        if (id <= 0) return null
+        var probe: EqDevice? = null
+        return try {
+            val d = device ?: open(id).also { probe = it }
+            if (!d.hasControl) {
+                if (d === device) release()
+                return null
             }
-        }
-        applyPresetInternal(preset)
+            val layout = d.layout()?.takeIf { it.usable() } ?: return null
+            val values = if (device != null && d.enabled)
+                layout.frequenciesHz.indices.map { layout.clamp(d.readBand(it)) }
+            else List(layout.frequenciesHz.size) { 0 }
+            AudioEqEditorState(id, layout, values, saved)
+        } catch (_: Exception) { null }
+        catch (_: LinkageError) { null }
+        finally { quietly { probe?.close() } } // 原声探测只读能力，不启用或改写音效
     }
 
-    /** 运行中切换预设（沿用已绑定的 audioSessionId）。 */
-    fun applyPreset(preset: AudioEqPreset) {
-        currentPreset = preset
-        if (attachedSessionId > 0) {
-            attach(attachedSessionId, preset)
-        }
-    }
+    fun apply(id: Int, preset: AudioEqPreset, custom: AudioEqCurve, expected: AudioEqLayout? = null): Boolean {
+        if (sessionId != id || preset == AudioEqPreset.ORIGINAL || id <= 0) release()
+        if (preset == AudioEqPreset.ORIGINAL) return true
+        if (id <= 0 || (preset == AudioEqPreset.CUSTOM && custom.isEmpty)) return false
 
-    private fun applyPresetInternal(preset: AudioEqPreset) {
-        val eq = equalizer ?: return
+        val owned = device
+        var candidate: EqDevice? = null
+        var rollback: (() -> Unit)? = null
+        var success = false
         try {
-            if (preset == AudioEqPreset.ORIGINAL) {
-                eq.enabled = false
-                return
+            val d = owned ?: open(id).also { candidate = it }
+            if (!d.hasControl) {
+                if (d === owned) release()
+                return false
             }
-            val bands = eq.numberOfBands.toInt()
-            val range = eq.bandLevelRange
-            if (bands <= 0 || range == null || range.size < 2) return
-            val minLevel = range[0]
-            val maxLevel = range[1]
-            for (b in 0 until bands) {
-                val bandShort = b.toShort()
-                val centerHz = (eq.getCenterFreq(bandShort) / 1000).coerceAtLeast(30)
-                val target = preset.bandLevelForHz(centerHz, minLevel, maxLevel)
-                eq.setBandLevel(bandShort, target)
+            val layout = d.layout()?.takeIf { it.usable() } ?: return false
+            if (expected != null && expected != layout) return false // 拔出设备或同一会话更换输出路由
+            val before = layout.frequenciesHz.indices.map(d::readBand)
+            val wasEnabled = d.enabled
+            rollback = {
+                check(d.hasControl)
+                before.forEachIndexed(d::writeBand)
+                check(d.setEnabled(wasEnabled))
             }
-            eq.enabled = true
-        } catch (t: Throwable) {
-            Logu.d(TAG, "应用 EQ 预设失败（忽略）：${t.message}")
+            val levels = if (preset == AudioEqPreset.CUSTOM) custom.levels(layout) else
+                layout.frequenciesHz.map { preset.bandLevelForHz(it, layout.lowMb.toShort(), layout.highMb.toShort()).toInt() }
+            levels.forEachIndexed(d::writeBand)
+            if (!d.setEnabled(true) || !d.enabled || !d.hasControl) return false
+            device = d
+            sessionId = id
+            applied = preset
+            success = true
+            return true
+        } catch (_: Exception) { return false }
+        catch (_: LinkageError) { return false }
+        finally {
+            if (!success) {
+                if (rollback != null && !quietly(rollback) && owned != null) release()
+                quietly { candidate?.close() }
+            }
         }
     }
 
     fun release() {
-        val eq = equalizer
-        equalizer = null
-        if (eq != null) {
-            try {
-                eq.enabled = false
-            } catch (_: Throwable) {
-            }
-            try {
-                eq.release()
-            } catch (_: Throwable) {
-            }
+        val d = device
+        device = null
+        sessionId = 0
+        applied = AudioEqPreset.ORIGINAL
+        if (d != null) {
+            quietly { if (d.hasControl) d.setEnabled(false) }
+            quietly { d.close() }
         }
     }
+
+    private inline fun quietly(f: () -> Unit): Boolean = try { f(); true }
+        catch (_: Exception) { false } catch (_: LinkageError) { false }
 }
