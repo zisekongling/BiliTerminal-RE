@@ -1,16 +1,22 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Locale
 import java.util.zip.ZipInputStream
 
-/** 校验结果：区分阻断性错误与非阻断降级警告。 */
+/**
+ * 校验结果：区分阻断性错误与非阻断降级警告。
+ * 旧文案保留在 errors/warnings；新增提示走资源化的 messageErrors/messageWarnings，由界面格式化。
+ */
 data class ThemeValidationResult(
     val errors: List<String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val messageErrors: List<ThemeMessage> = emptyList(),
+    val messageWarnings: List<ThemeMessage> = emptyList()
 ) {
-    val isValid: Boolean get() = errors.isEmpty()
+    val isValid: Boolean get() = errors.isEmpty() && messageErrors.isEmpty()
 }
 
 /**
@@ -71,6 +77,8 @@ object ThemeValidator {
     ): ThemeValidationResult {
         val errors = ArrayList<String>()
         val warnings = ArrayList<String>()
+        val messageErrors = ArrayList<ThemeMessage>()
+        val messageWarnings = ArrayList<ThemeMessage>()
         val m = definition.manifest
         if ((DialogPresentation.CAPABILITY in m.requires) != (definition.dialogPresentation != null)) {
             errors.add("dialogPresentation 与 requires: dialog.presentation_v1 必须同时声明")
@@ -97,10 +105,16 @@ object ThemeValidator {
         }
 
         // 继承链循环与深度检测
-        if (m.extendsThemeId != null && !ID_REGEX.matches(m.extendsThemeId)) errors.add("非法父主题 ID：${m.extendsThemeId}")
-        if (PARTIAL_CAPABILITY in m.requires && m.extendsThemeId == null) errors.add("局部覆盖包必须声明 manifest.extends")
-        if (PARTIAL_CAPABILITY in m.optional) errors.add("局部覆盖须声明为 requires，不能静默降级")
-        checkInheritanceCycle(definition, lookupTheme, errors, warnings)
+        if (m.extendsThemeId != null && !ID_REGEX.matches(m.extendsThemeId)) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_invalid_parent_id, listOf(m.extendsThemeId)))
+        }
+        if (PARTIAL_CAPABILITY in m.requires && m.extendsThemeId == null) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_partial_extends_required))
+        }
+        if (PARTIAL_CAPABILITY in m.optional) {
+            messageErrors.add(ThemeMessage(R.string.msg_theme_partial_requires_required))
+        }
+        checkInheritanceCycle(definition, lookupTheme, errors, messageWarnings)
 
         // 能力声明校验
         for (req in m.requires) {
@@ -185,14 +199,19 @@ object ThemeValidator {
             }
         }
 
-        return ThemeValidationResult(errors = errors, warnings = warnings)
+        return ThemeValidationResult(
+            errors = errors,
+            warnings = warnings,
+            messageErrors = messageErrors,
+            messageWarnings = messageWarnings
+        )
     }
 
     private fun checkInheritanceCycle(
         root: ThemeDefinition,
         lookup: (String) -> ThemeDefinition?,
         errors: MutableList<String>,
-        warnings: MutableList<String>
+        messageWarnings: MutableList<ThemeMessage>
     ) {
         val visited = LinkedHashSet<String>()
         visited.add(root.manifest.id)
@@ -210,7 +229,12 @@ object ThemeValidator {
             }
             val parent = lookup(parentId)
             if (parent == null) {
-                if (PARTIAL_CAPABILITY in root.manifest.requires) warnings.add("缺少依赖，暂不可启用：${visited.joinToString(" -> ")}")
+                if (PARTIAL_CAPABILITY in root.manifest.requires) {
+                    messageWarnings.add(ThemeMessage(
+                        R.string.msg_theme_partial_parent_missing,
+                        listOf(visited.joinToString(" -> "))
+                    ))
+                }
                 return
             }
             parentId = parent.manifest.extendsThemeId

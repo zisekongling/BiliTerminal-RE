@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -53,11 +54,12 @@ object ThemePackageCodec {
             val definition = decodeJson(manifestJson, themeJson, source)
             val validation = ThemeValidator.validateDefinition(definition, lookupTheme)
             val allErrors = ArrayList(validation.errors)
+            val messageErrors = ArrayList(validation.messageErrors)
             if (ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires) {
                 // 覆盖包如显式声明文件，文件必须位于本包正确分类；要继承则省略该键。
                 fun asset(path: String, prefix: String) {
                     if (!isSafeExtraEntryPath(path) || !path.startsWith(prefix) || path !in entries)
-                        allErrors.add("局部覆盖引用了不存在或越界的本包资源：$path（应位于 $prefix）")
+                        messageErrors.add(ThemeMessage(R.string.msg_theme_partial_asset_invalid, listOf(path, prefix)))
                 }
                 fun tokens(t: DesignTokens) {
                     (t.typography.fontAssetPath as? TokenValue.Explicit)?.let { asset(it.value, "assets/fonts/") }
@@ -68,13 +70,13 @@ object ThemePackageCodec {
                     if (raw == null) return
                     if (raw.has("spacing")) {
                         val spacing = raw.optJSONObject("spacing")
-                        if (spacing == null) allErrors.add("spacing 必须是对象") else {
+                        if (spacing == null) messageErrors.add(ThemeMessage(R.string.msg_theme_partial_spacing_object)) else {
                             for (key in listOf("paddingHPercent", "paddingTopPercent", "paddingBottomPercent")) {
                                 if (!spacing.has(key)) continue
                                 val v = spacing.opt(key)
                                 if (!(v is Int && v in 0..30) &&
                                     !(v is String && v in setOf("@inherit", "@follow", "@reset", "@off")))
-                                    allErrors.add("spacing.$key：需要 0..30 的整数百分比")
+                                    messageErrors.add(ThemeMessage(R.string.msg_theme_partial_spacing_invalid, listOf(key)))
                             }
                         }
                     }
@@ -106,7 +108,7 @@ object ThemePackageCodec {
                         if (ThemeValidator.PARTIAL_CAPABILITY in definition.manifest.requires) {
                             fun checkLayoutAssets(node: LayoutNode) {
                                 node.svgAsset?.let { if (!isSafeExtraEntryPath(it) || it !in entries)
-                                    allErrors.add("布局 $targetKey 缺少本包资源：$it") }
+                                    messageErrors.add(ThemeMessage(R.string.msg_theme_partial_layout_asset_missing, listOf(targetKey, it))) }
                                 node.children.forEach(::checkLayoutAssets)
                             }
                             checkLayoutAssets(parsed.document.root)
@@ -119,7 +121,12 @@ object ThemePackageCodec {
                     }
                 }
             }
-            val mergedValidation = ThemeValidationResult(allErrors, validation.warnings)
+            val mergedValidation = ThemeValidationResult(
+                allErrors,
+                validation.warnings,
+                messageErrors,
+                validation.messageWarnings
+            )
             ThemeImportResult(if (mergedValidation.isValid) definition else null, mergedValidation)
         } catch (e: Exception) {
             ThemeImportResult(null, ThemeValidationResult(listOf("JSON 解析异常：${e.message}"), emptyList()))

@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
+
 /**
  * 统一主题注册表：管理内置主题、用户主题与导入主题。
  *
@@ -23,14 +25,19 @@ class ThemeRegistry(
     fun get(id: String): ThemeDefinition? = themes[id]
 
     /** 旧包继续按 v1 解析；显式要求局部覆盖的包必须拥有完整父链才能生效。 */
-    fun unavailableReason(id: String): String? {
-        val root = get(id) ?: return "主题不存在：$id"
+    fun unavailableReason(id: String): ThemeMessage? {
+        val root = get(id) ?: return ThemeMessage(R.string.msg_theme_unavailable_missing, listOf(id))
         if (ThemeValidator.PARTIAL_CAPABILITY !in root.manifest.requires) return null
         val seen = linkedSetOf(id)
         var parent = root.manifest.extendsThemeId
         while (parent != null) {
-            if (!seen.add(parent)) return "循环继承：${seen.joinToString(" -> ")} -> $parent"
-            val next = get(parent) ?: return "缺少依赖：${seen.joinToString(" -> ")}"
+            if (!seen.add(parent)) {
+                return ThemeMessage(R.string.msg_theme_unavailable_cycle, listOf("${seen.joinToString(" -> ")} -> $parent"))
+            }
+            val next = get(parent) ?: return ThemeMessage(
+                R.string.msg_theme_unavailable_dependency,
+                listOf(seen.joinToString(" -> "))
+            )
             parent = next.manifest.extendsThemeId
         }
         return null

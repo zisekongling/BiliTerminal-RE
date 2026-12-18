@@ -66,7 +66,6 @@ class ThemeResolver(
             else -> request.activeThemeId
         }
         val unavailable = registry.unavailableReason(resolvedThemeId)
-        if (unavailable != null) degradedReasons.add("$unavailable；已回退内置主题")
         val activeTheme = resolvedThemeId.takeIf { unavailable == null }?.let(registry::get)
             ?: registry.get(BuiltinThemeCatalog.schemeThemeId(ColorScheme.THEME_DEFAULT))!!
 
@@ -319,6 +318,7 @@ class ThemeResolver(
             cardSvg = resolvedCardSvg,
             pageLayout = resolvedLayout,
             degradedReasons = degradedReasons,
+            fallbackReason = unavailable,
             layoutOwners = layoutOwners, iconOwners = iconOwners, cardSvgOwner = cardSvgOwner,
             fontOwner = assetOwner(fontAssetPath), backgroundOwner = assetOwner(backgroundAssetPath),
             paddingHPercent = inset { it.spacing.paddingHPercent },

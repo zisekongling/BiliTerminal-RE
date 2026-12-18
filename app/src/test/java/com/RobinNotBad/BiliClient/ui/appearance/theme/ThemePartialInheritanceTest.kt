@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance.theme
 
+import com.RobinNotBad.BiliClient.R
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,7 +19,9 @@ class ThemePartialInheritanceTest {
         val store = ThemeStore()
         val result = store.add(def(child, parent, true))
         assertTrue(result.isSuccess)
-        assertTrue(result.validation.warnings.any { it.contains("$child -> $parent") })
+        assertTrue(result.validation.messageWarnings.any {
+            it.resourceId == R.string.msg_theme_partial_parent_missing && it.args == listOf("$child -> $parent")
+        })
         assertFalse(store.startTrial(child, 0))
         assertFalse(store.setPageTheme("video.detail", child))
         assertNotEquals(child, store.preview(child).themeId)
@@ -117,7 +120,9 @@ class ThemePartialInheritanceTest {
         for (path in listOf("assets/fonts/missing.ttf", "../paper/face.ttf", "/assets/fonts/font.ttf")) {
             val bad = r.add(overlay.copy(darkTokens = DesignTokens(typography = TypographyTokens(fontAssetPath = TokenValue.Explicit(path)))))
             assertFalse(bad.isSuccess)
-            assertTrue(bad.validation.errors.any { it.contains(path) })
+            assertTrue(bad.validation.messageErrors.any {
+                it.resourceId == R.string.msg_theme_partial_asset_invalid && it.args == listOf(path, "assets/fonts/")
+            })
         }
         assertTrue(r.add(overlay).isSuccess)
     }

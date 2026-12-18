@@ -4640,4 +4640,16 @@
     <string name="msg_theme_setting_out_of_range">数值需在 %1$s ~ %2$s 之间</string>
     <string name="msg_theme_setting_invalid_color">请输入 #RRGGBB 或 #AARRGGBB 格式色值</string>
     <string name="desc_theme_settings_reset_confirm">将「%1$s」的全部专属设置恢复为作者默认值？</string>
+    <string name="msg_theme_unavailable_missing">主题不存在：%1$s</string>
+    <string name="msg_theme_unavailable_cycle">循环继承：%1$s</string>
+    <string name="msg_theme_unavailable_dependency">缺少依赖：%1$s</string>
+    <string name="msg_theme_fallback_to_builtin">%1$s；已回退内置主题</string>
+    <string name="msg_theme_invalid_parent_id">非法父主题 ID：%1$s</string>
+    <string name="msg_theme_partial_extends_required">局部覆盖包必须声明 manifest.extends</string>
+    <string name="msg_theme_partial_requires_required">局部覆盖须声明为 requires，不能静默降级</string>
+    <string name="msg_theme_partial_parent_missing">缺少依赖，暂不可启用：%1$s</string>
+    <string name="msg_theme_partial_asset_invalid">局部覆盖引用了不存在或越界的本包资源：%1$s（应位于 %2$s）</string>
+    <string name="msg_theme_partial_spacing_object">spacing 必须是对象</string>
+    <string name="msg_theme_partial_spacing_invalid">spacing.%1$s：需要 0..30 的整数百分比</string>
+    <string name="msg_theme_partial_layout_asset_missing">布局 %1$s 缺少本包资源：%2$s</string>
 </resources>

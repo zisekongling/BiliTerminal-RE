@@ -263,6 +263,8 @@ data class ResolvedAppearance(
     val cardSvg: CardSvgDecoration? = null,
     val pageLayout: ResolvedPageLayout = ResolvedPageLayout(),
     val degradedReasons: List<String> = emptyList(),
+    /** 主题不可用而回退内置主题时的资源化原因；由界面层格式化，纯解析层不读取资源。 */
+    val fallbackReason: ThemeMessage? = null,
     /** 文件路径必须和声明它的已安装主题一起使用；映射不是由包内自报的。 */
     val layoutOwners: Map<String, String> = emptyMap(),
     val iconOwners: Map<String, String> = emptyMap(),
