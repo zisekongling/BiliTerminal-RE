@@ -39,6 +39,7 @@ object ThemeValidator {
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
+        PlayerControlScene.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
@@ -129,6 +130,7 @@ object ThemeValidator {
         }
 
         // Layout DSL v2 声明映射校验（禁止覆写隔离页面、路径必须位于 layouts/*.json）
+        if (!PlayerControlScene.validTargets(definition.layoutOverrides.keys)) errors.add("播放器控制层必须完整声明四个画面")
         for ((targetKey, relPath) in definition.layoutOverrides) {
             if (!relPath.startsWith("layouts/") || !relPath.endsWith(".json") || relPath.contains("..")) {
                 errors.add("layouts[$targetKey] 路径非法：$relPath")

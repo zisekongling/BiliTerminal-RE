@@ -4,7 +4,7 @@
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
-from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
+from player_hud import CONTROL_ACTIONS, CONTROL_CAP, HUD_CAPABILITY, valid_control_targets, validate_hud_layout
 
 import argparse
 import hashlib
@@ -42,6 +42,7 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.template",
     "layout.dsl_v2",
     HUD_CAPABILITY,
+    CONTROL_CAP,
     MENU_SURFACE_CAPABILITY,
     "motion.transition",
     "settings.declarative",
@@ -97,7 +98,7 @@ def _validate_dsl_layout(doc, file_label, errors):
             errors.append(f"{file_label}:{path}: 不支持的节点类型 {ntype!r}")
             return
         act = node.get("action")
-        if act is not None and str(act).strip() not in ("", *ALLOWED_DSL_ACTIONS, *HUD_ACTIONS):
+        if act is not None and str(act).strip() not in ("", *ALLOWED_DSL_ACTIONS, *CONTROL_ACTIONS):
             errors.append(f"{file_label}:{path}: 不允许的宿主动作 {act!r}")
         svg_asset = node.get("svgAsset")
         if svg_asset is not None:
@@ -409,6 +410,8 @@ def validate_rebtheme_zip(zip_path_or_bytes):
     warnings.extend(m_warnings)
 
     # 校验 theme.json 声明的 layouts/*.json 存在且满足 Layout DSL v2 安全规范
+    if not valid_control_targets(theme.get("layouts") or {}):
+        errors.append("播放器控制层必须完整声明四个画面")
     for target_key, rel_path in (theme.get("layouts") or {}).items():
         if not isinstance(rel_path, str) or not rel_path.startswith("layouts/") or not rel_path.endswith(".json") or ".." in rel_path:
             errors.append(f"layouts.{target_key}: 路径非法 {rel_path!r}")

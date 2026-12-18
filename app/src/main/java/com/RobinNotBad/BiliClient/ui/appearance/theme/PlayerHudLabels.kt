@@ -17,6 +17,10 @@ internal object PlayerHudLabels {
         "@player/volume_down" -> context.getString(R.string.player_theme_hud_volume_down)
         "@player/volume_up" -> context.getString(R.string.player_theme_hud_volume_up)
         "@player/loop" -> context.getString(R.string.player_theme_hud_loop)
+        "@player/fullscreen" -> context.getString(R.string.player_theme_scene_fullscreen)
+        "@player/time_display" -> context.getString(R.string.player_theme_scene_time)
+        "@player/subtitles" -> context.getString(R.string.player_theme_scene_subtitle)
+        "@player/rotate" -> context.getString(R.string.player_theme_scene_rotate)
         else -> raw
     }
 }

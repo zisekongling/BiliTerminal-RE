@@ -23,3 +23,5 @@
 ## 能力边界
 
 `radial` 在已有 `menu.main` 页面也能放置标准 `@action/open_*` 入口；原菜单业务列表的 `menu_items` 槽仍须保留。动态宿主入口的自动分页请用独立的 [menu.surface 协议](menu-surface-v1.md)；主题无法任意制造业务目的地。SDK Studio 的旧通用示意图不是本 HUD 的像素预览。全局边缘滑动、通知/私信事件、系统/权限对话框、拖拽排序、敏感数据和发送操作没有在这份协议中开放。
+
+新协议另见[播放器四态控制层](player-control-scenes.md)，无需修改既有 v1 主题。

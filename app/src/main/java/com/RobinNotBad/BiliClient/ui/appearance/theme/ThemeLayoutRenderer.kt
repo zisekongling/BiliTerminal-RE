@@ -182,7 +182,8 @@ object ThemeLayoutRenderer {
     /** Scoped HUD entry point: no Activity navigation, video surface or host slots are handed to the document. */
     fun inflatePlayerHud(activity: Activity, doc: LayoutDocument, appearance: ResolvedAppearance,
                          bind: (LayoutNode, View) -> Unit): View? {
-        if (PlayerHudContract.validate(doc, PlayerHudContract.TARGET).isNotEmpty()) return null
+        if (doc.target != PlayerHudContract.TARGET && doc.target !in PlayerControlScene.targets) return null
+        if (PlayerHudContract.validate(doc, doc.target).isNotEmpty()) return null
         val ctx = RenderContext(activity, null, appearance, activity.filesDir, emptyMap(),
             null, null, null, videoBindMode = false, player = bind)
         return try { buildNode(doc.root, ctx, "frame") } catch (_: Exception) { null }

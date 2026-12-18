@@ -39,23 +39,34 @@ internal class PlayerThemeHud private constructor(
     private val useStock: () -> Unit
 ) {
     private val frame = FrameLayout(activity)
-    private val bindings = mutableListOf<Pair<LayoutNode, View>>()
+    private val scenes = mutableMapOf<PlayerControlScene, View>()
+    private var locked = false
+    private var fullscreen = false
+    private var remaining = false
+    private var held: View? = null
+    private val lockedFrame = FrameLayout(activity).apply {
+        visibility = View.GONE
+        // 当前锁定层只作显示。原生遮罩、解锁按钮及其读屏焦点始终在其上。
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+    }
+    private val bindings = mutableMapOf<PlayerControlScene?, MutableList<Pair<LayoutNode, View>>>()
     private val parked = mutableListOf<Parked>()
     private val holders = mutableListOf<ViewGroup>()
     private val cancelInputs = mutableListOf<() -> Unit>()
     private var foreground = false
     private var dragOwner: View? = null
     private var pendingDial: View? = null
-    val handlingInput get() = pendingDial != null || dragOwner != null
+    val handlingInput get() = pendingDial != null || dragOwner != null || held != null
     private var preview: Long? = null
     var expanded = false
         private set
     val shown get() = frame.visibility == View.VISIBLE
-    val interacting get() = dragOwner != null
+    val interacting get() = dragOwner != null || held != null
     private val tick = object : Runnable {
         override fun run() {
-            if (foreground && shown && frame.isShown) refresh()
-            if (foreground && shown) frame.postDelayed(this, 1000)
+            if (foreground && (lockedFrame.isShown || (shown && frame.isShown))) refresh()
+            if (foreground && (shown || (locked && scenes.isNotEmpty()))) frame.postDelayed(this, 1000)
         }
     }
     private data class Parked(val parent: ViewGroup, val child: View, val index: Int, val lp: ViewGroup.LayoutParams)
@@ -65,31 +76,39 @@ internal class PlayerThemeHud private constructor(
                    seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit): PlayerThemeHud? {
             if (!AppThemeStore.hasActivePluginOverrides(activity.filesDir)) return null
             val profile = ScreenProfileFactory.fromContext(activity)
-            if (!PlayerHudContract.roundSupported(profile)) return null
             val store = AppThemeStore.get(activity.filesDir)
             val look = store.resolveCurrent(AppearanceScope.Page("player.main"), false, profile,
                 appearanceVersion = AppearanceManager.version())
-            val path = look.layoutOverrides[PlayerHudContract.TARGET] ?: return null
-            // The merged blueprint may belong to an ancestor. Resolve the owner, not an identically
-            // named file in a child theme. Settings and referenced icons live in the owner's sandbox.
-            var def = store.registry.get(look.themeId) ?: return null
-            val seen = mutableSetOf<String>()
-            while (def.layoutOverrides[PlayerHudContract.TARGET] != path) {
-                if (!seen.add(def.manifest.id)) return null
-                val parent = def.manifest.extendsThemeId ?: return null
-                def = store.registry.get(parent) ?: return null
-            }
-            val ownerId = def.manifest.id
-            val doc = ThemeAssetManager.loadLayout(activity.filesDir, ownerId, path) ?: return null
-            if (PlayerHudContract.validate(doc, PlayerHudContract.TARGET, def).isNotEmpty()) return null
-            val values = def.settings.associate { it.id to store.settingsStore.readValidated(ownerId, it).first }
+            val multi = PlayerControlScene.NORMAL.target in look.layoutOverrides
+            if (!multi && !PlayerHudContract.roundSupported(profile)) return null
+            val keys = if (multi) PlayerControlScene.values().map { it.target } else listOf(PlayerHudContract.TARGET)
             val hud = PlayerThemeHud(activity, snapshot, execute, seek, available, interact, useStock)
-            val tree = ThemeLayoutRenderer.inflatePlayerHud(activity,
-                doc.copy(root = PlayerHudContract.configure(doc.root, values)), look.copy(themeId = ownerId), hud::bind) ?: return null
+            val viewport = FrameLayout(activity)
             val insets = profile.safeInsetsPx
-            hud.frame.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-            // The author root may set elevation. Contain its Z inside a sibling so the native escape always wins.
-            val viewport = FrameLayout(activity).apply { addView(tree, FrameLayout.LayoutParams(-1, -1)) }
+            for (container in listOf(hud.frame, hud.lockedFrame)) {
+                container.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            }
+            for (key in keys) {
+                val path = look.layoutOverrides[key] ?: return null
+                // 继承只沿已安装主题的父链查找；不在另一个主题的同名目录中读取布局或图标。
+                var def = store.registry.get(look.themeId) ?: return null
+                val seen = mutableSetOf<String>()
+                while (def.layoutOverrides[key] != path) {
+                    if (!seen.add(def.manifest.id)) return null
+                    def = store.registry.get(def.manifest.extendsThemeId ?: return null) ?: return null
+                }
+                val owner = def.manifest.id
+                val doc = ThemeAssetManager.loadLayout(activity.filesDir, owner, path) ?: return null
+                if (PlayerHudContract.validate(doc, key, def).isNotEmpty()) return null
+                val values = def.settings.associate { it.id to store.settingsStore.readValidated(owner, it).first }
+                val scene = PlayerControlScene.of(key)
+                val tree = ThemeLayoutRenderer.inflatePlayerHud(activity,
+                    doc.copy(root = PlayerHudContract.configure(doc.root, values, allowSceneActions = multi)), look.copy(themeId = owner)) { n, v -> hud.bind(scene, n, v) } ?: return null
+                if (scene != null) hud.scenes[scene] = tree
+                // 画面嵌套在宿主容器内：作者节点的 elevation 无法挡住原生逃生入口。
+                val parent = if (scene == PlayerControlScene.LOCKED) hud.lockedFrame else viewport
+                parent.addView(tree, FrameLayout.LayoutParams(-1, -1))
+            }
             hud.frame.addView(viewport, FrameLayout.LayoutParams(-1, -1))
             // The host escape is outside the author tree, always layered last. It cannot be removed or rebound.
             val escape = TextView(activity).apply {
@@ -109,7 +128,7 @@ internal class PlayerThemeHud private constructor(
     }
 
     /** Keep parked control IDs discoverable by stock callbacks. Surface, subtitles, loading, lock and sheet views never move. */
-    fun mount(parent: RelativeLayout, stock: List<View>): Boolean = try {
+    fun mount(parent: RelativeLayout, stock: List<View>, lockShield: View): Boolean = try {
         val byParent = stock.distinct().mapNotNull { v -> (v.parent as? ViewGroup)?.let { it to v } }
             .groupBy({ it.first }, { it.second })
         for ((group, children) in byParent) {
@@ -123,6 +142,10 @@ internal class PlayerThemeHud private constructor(
                 hidden.addView(entry.child, entry.lp)
             }
         }
+        if (scenes.isNotEmpty()) {
+            val root = lockShield.parent as? RelativeLayout ?: error("缺少原生锁定遮罩")
+            root.addView(lockedFrame, root.indexOfChild(lockShield), RelativeLayout.LayoutParams(-1, -1))
+        }
         parent.addView(frame, 0, RelativeLayout.LayoutParams(-1, -1))
         refresh()
         true
@@ -130,6 +153,8 @@ internal class PlayerThemeHud private constructor(
 
     fun unmount() {
         setForeground(false)
+        if (fullscreen) setFullscreen(false)
+        (lockedFrame.parent as? ViewGroup)?.removeView(lockedFrame)
         (frame.parent as? ViewGroup)?.removeView(frame)
         holders.forEach { h -> (h.parent as? ViewGroup)?.removeView(h) }
         for ((parent, entries) in parked.groupBy { it.parent }) for (e in entries.sortedBy { it.index }) {
@@ -146,11 +171,26 @@ internal class PlayerThemeHud private constructor(
     }
     fun setForeground(yes: Boolean) {
         foreground = yes
-        if (!yes) cancel()
+        if (!yes) { cancel(); if (fullscreen) setFullscreen(false) }
         frame.removeCallbacks(tick)
-        if (yes && shown) tick.run()
+        if (yes && (shown || (locked && scenes.isNotEmpty()))) tick.run()
+    }
+    fun setLocked(value: Boolean) {
+        if (locked == value) return
+        locked = value
+        lockedFrame.visibility = if (value && scenes.isNotEmpty()) View.VISIBLE else View.GONE
+        if (value) setShown(false) else setForeground(foreground)
+    }
+    private fun setFullscreen(value: Boolean) {
+        fullscreen = value
+        if (value) com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode.hideSystemBars(activity)
+        else com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode.apply(activity)
     }
     fun dismissMore(): Boolean {
+        if (!expanded && fullscreen) {
+            setFullscreen(false); cancel(); refresh(); interact()
+            return true
+        }
         if (!expanded) return false
         expanded = false; cancel(); refresh(); interact()
         return true
@@ -163,21 +203,69 @@ internal class PlayerThemeHud private constructor(
     }
     private fun action(n: LayoutNode) {
         val a = n.action ?: return
-        if (a !in PlayerHudContract.actions || !available(a)) return
+        if (locked || !foreground || !shown ||
+            (a !in PlayerHudContract.actions && (scenes.isEmpty() || a !in PlayerControlScene.extraActions)) ||
+            !available(a)) return
         interact()
-        if (a == "@player/more") { expanded = !expanded; cancel() } else execute(a)
+        when (a) {
+            "@player/back" -> if (scenes.isEmpty() || !dismissMore()) execute(a)
+            "@player/more" -> { expanded = !expanded; cancel() }
+            "@player/fullscreen" -> { expanded = false; cancel(); setFullscreen(!fullscreen) }
+            "@player/time_display" -> remaining = !remaining
+            else -> execute(a)
+        }
         if (frame.parent != null) refresh()
     }
 
-    private fun bind(n: LayoutNode, v: View) {
-        bindings += n to v
+    private fun bind(scene: PlayerControlScene?, n: LayoutNode, v: View) {
+        bindings.getOrPut(scene) { mutableListOf() }.add(n to v)
         if (n.action != null) {
             v.isFocusable = true
-            v.setOnClickListener { action(n) }
+            v.setOnClickListener { if (v.isShown && v.isEnabled) action(n) }
             v.contentDescription = n.text?.takeIf { it.isNotBlank() } ?: actionLabel(n.action)
         }
         if (n.gesture == "dialSeek") wireDial(v)
+        if (n.gesture == "holdRepeat") wireRepeat(v)
         if (v is HudSeekBar) wireSeek(v)
+    }
+
+    /** 只对四个固定步进操作重复；抬手、第二指、遮罩、离开前台均停止，无最后一次多发。 */
+    private fun wireRepeat(v: View) {
+        val press = PlayerStepPress()
+        val slop = ViewConfiguration.get(activity).scaledTouchSlop
+        var x = 0f; var y = 0f
+        val pulse = object : Runnable {
+            override fun run() {
+                if (held !== v || !foreground || locked || !v.isShown || !v.isEnabled) {
+                    press.cancel()
+                    if (held === v) held = null
+                    return
+                }
+                if (press.pulse()) {
+                    v.performClick()
+                    if (held === v) v.postDelayed(this, 220L)
+                }
+            }
+        }
+        fun stop() {
+            v.removeCallbacks(pulse); press.cancel(); v.isPressed = false
+            if (held === v) held = null
+            v.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        cancelInputs += ::stop
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    stop(); held = v; press.down(); v.isPressed = true; x = e.x; y = e.y
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    v.postDelayed(pulse, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> if (hypot((e.x - x).toDouble(), (e.y - y).toDouble()) > slop) stop()
+                MotionEvent.ACTION_UP -> { val tap = press.up(); stop(); if (tap) v.performClick() }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> stop()
+            }
+            true
+        }
     }
 
     private fun endDrag(owner: View, commit: Boolean) {
@@ -279,9 +367,14 @@ internal class PlayerThemeHud private constructor(
     private fun actionLabel(action: String?) = PlayerHudLabels.name(activity, action.orEmpty())
 
     private fun refresh() {
+        val scene = PlayerControlScene.current(locked, expanded, fullscreen)
+        for ((id, root) in scenes) {
+            val visibility = if (id == scene) View.VISIBLE else View.GONE
+            if (root.visibility != visibility) root.visibility = visibility
+        }
         val s = snapshot()
         val position = preview ?: s.position
-        for ((n, v) in bindings) {
+        for ((n, v) in bindings[if (scenes.isEmpty()) null else scene].orEmpty()) {
             val visible = PlayerHudContract.visible(n.visibleWhen, expanded)
             val visibility = if (visible) View.VISIBLE else View.GONE
             if (v.visibility != visibility) v.visibility = visibility
@@ -292,6 +385,7 @@ internal class PlayerThemeHud private constructor(
                 if (dragOwner !== v) v.progress = if (s.duration > 0) (1000L * position / s.duration).coerceIn(0, 1000).toInt() else 0
             } else if (v is TextView) {
                 val text = when (n.bind) {
+                    "player.timeDisplay" -> if (remaining) "−" + format(s.duration - position) else format(position)
                     "player.elapsed" -> format(position)
                     "player.duration" -> format(s.duration)
                     "player.remaining" -> format(s.duration - position)
@@ -301,7 +395,8 @@ internal class PlayerThemeHud private constructor(
                     else -> null
                 }
                 if (text != null && v.text.toString() != text) v.text = text
-                if (text != null && a != null) v.contentDescription = text
+                if (text != null && a != null) v.contentDescription =
+                    if (n.bind == "player.timeDisplay") "${actionLabel(a)}：$text" else text
             }
         }
     }
