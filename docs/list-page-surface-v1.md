@@ -2,6 +2,7 @@
 
 在 `requires` 声明 `list.surface_v1`，在 `theme.json.layouts` 按页指定蓝图。
 独立 SDK 的 `examples/list-page-surface` 包含推荐、动态、收藏夹目录／视频及历史五个目标。
+其余四个标准列表目标为直播推荐 `home.live`、热搜 `home.hotsearch`、关注 `home.follow` 及稍后再看 `home.watch_later`。
 旧宿主将明确拒绝不支持的必需能力。同页另有通配布局时，新契约优先。
 
 根为 `column`，可以设 0–12dp 的 `paddingDp`。四个必留 `slot` 任意排序：

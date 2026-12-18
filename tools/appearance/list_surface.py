@@ -4,7 +4,8 @@ import re
 PREFIX = "list.surface."
 EXTENSION_ID = re.compile(r"ext\.[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,47}")
 CAPABILITY = "list.surface_v1"
-PAGES = ("home.recommend", "dynamic.feed", "favorite.folders", "favorite.videos", "user.history")
+PAGES = ("home.recommend", "dynamic.feed", "favorite.folders", "favorite.videos", "user.history",
+        "home.live", "home.hotsearch", "home.follow", "home.watch_later")
 REGIONS = ("header", "tools", "body", "footer")
 STATES = ("loading", "empty", "error")
 COLORS = ("$primary", "$secondary", "$background", "$surface", "$card")

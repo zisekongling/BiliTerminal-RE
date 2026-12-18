@@ -4,8 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ListPageSurfaceTest {
-    @Test fun fivePublicHostsAndOptionalRegistration() {
-        assertEquals(5, ListPageSurfaceContract.pages.size)
+    @Test fun ninePublicHostsAndOptionalRegistration() {
+        assertEquals(setOf("home.recommend", "dynamic.feed", "favorite.folders", "favorite.videos", "user.history",
+            "home.live", "home.hotsearch", "home.follow", "home.watch_later"), ListPageSurfaceContract.pages)
         assertNull(ListPageSurfaceContract.defaultPage("ext.demo.collections"))
         assertEquals("list.surface.ext.demo.collections", ListPageSurfaceContract.target("ext.demo.collections"))
         for (n in listOf("player.main", "disguise.calculator", "ext.", "ext..x", "ext.a.b.c", null))

@@ -41,6 +41,7 @@ object ThemeValidator {
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
         ListPageSurfaceContract.CAPABILITY,
+        NativeFrameContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",
