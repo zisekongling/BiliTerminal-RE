@@ -30,6 +30,7 @@ internal class MenuSurfaceView private constructor(
     private var entries = emptyList<SurfaceMenuEntry>()
     private var pages = emptyList<List<MenuCell>>()
     private val activation = MenuActivation()
+    private val touchSequence = MenuTouchSequence()
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
     private var page = 0
     private var generation = 0
@@ -118,6 +119,26 @@ internal class MenuSurfaceView private constructor(
         if (!ringsFit()) post(recoverIfCramped)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        return when (touchSequence.route(event.actionMasked, event.pointerCount)) {
+            MenuTouchSequence.Dispatch.FORWARD -> {
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL) activation.reset()
+                super.dispatchTouchEvent(event)
+            }
+            MenuTouchSequence.Dispatch.CANCEL_CHILDREN -> {
+                // Two fingertips on separate cells can otherwise become independent taps (or a page turn).
+                activation.reset()
+                val cancel = MotionEvent.obtain(event)
+                try {
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                } finally { cancel.recycle() }
+                true
+            }
+            MenuTouchSequence.Dispatch.CONSUME -> true
+        }
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(recoverIfCramped)
         activation.reset()
@@ -187,9 +208,8 @@ internal class MenuSurfaceView private constructor(
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX; downY = event.rawY; dragged = false; label.text = labels[view]
                     }
-                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_DOWN -> {
-                        if (!dragged && (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
-                            hypot((event.rawX-downX).toDouble(), (event.rawY-downY).toDouble()) > slop)) {
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                        if (!dragged && hypot((event.rawX-downX).toDouble(), (event.rawY-downY).toDouble()) > slop) {
                             dragged = true; activation.reset()
                             val cancel = MotionEvent.obtain(event)
                             cancel.action = MotionEvent.ACTION_CANCEL

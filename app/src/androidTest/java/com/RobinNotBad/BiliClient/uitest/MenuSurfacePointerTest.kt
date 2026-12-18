@@ -1,0 +1,109 @@
+package com.RobinNotBad.BiliClient.uitest
+
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.debug.AppearanceShowcaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.theme.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.util.UUID
+
+/** Uses actual target Views and Android's touch splitting, not two calls to performClick(). */
+class MenuSurfacePointerTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun twoCellsDoNotNavigateOrFlipThePageOnRelease() {
+        assertEquals("仅限专用测试设备", "yes", InstrumentationRegistry.getArguments().getString("cleanTestDevice"))
+        val ctx = inst.targetContext
+        assumeTrue("此回归测试需要圆屏配置", PlayerHudContract.roundSupported(ScreenProfileFactory.fromContext(ctx)))
+        val id = "org.example.pointer_" + UUID.randomUUID().toString().replace("-", "")
+        val path = "layouts/menu.json"
+        val def = ThemeDefinition(
+            manifest = ThemeManifest(id = id, name = "Menu input test", author = "Test", version = "1.0",
+                requires = listOf("layout.dsl_v2", MenuSurfaceContract.CAPABILITY), supportedScopes = setOf("page"),
+                source = ThemeSource.IMPORTED),
+            layoutOverrides = mapOf(MenuSurfaceContract.TARGET to path)
+        )
+        val layout = """{"dslVersion":2,"target":"menu.surface","root":{"type":"radial","items":"menu.enabled",
+            "radiusFraction":1,"pageSize":4,"activation":"tap","showIcons":false,
+            "children":[{"type":"button","bind":"menu.label","width":"28dp","height":"26dp"}]}}"""
+        val file = ctx.filesDir
+        val bytes = ThemePackageCodec.encodeZip(def, mapOf(path to layout.toByteArray()))
+        val imported = AppThemeStore.importAndPersist(file, bytes)
+        assertTrue(imported.validation.errors.joinToString(), imported.isSuccess)
+        try {
+            val clicks = mutableListOf<Int>()
+            var stock = false
+            lateinit var surface: MenuSurfaceView
+            ActivityScenario.launch(AppearanceShowcaseActivity::class.java).use { activity ->
+                activity.onActivity { a ->
+                    val look = AppThemeStore.get(file).preview(id, AppearanceScope.Page("menu.main"))
+                    surface = checkNotNull(MenuSurfaceView.create(a, look, (1..7).map { n ->
+                        SurfaceMenuEntry("item$n", "item$n", 0, { clicks.add(n) })
+                    }) { stock = true })
+                    a.setContentView(surface)
+                }
+                inst.waitForIdleSync()
+                fun center(label: String): Pair<Float, Float> {
+                    val found = arrayListOf<View>()
+                    surface.findViewsWithText(found, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    val v = found.single { it.contentDescription == label }
+                    val r = Rect(0, 0, v.width, v.height)
+                    surface.offsetDescendantRectToMyCoords(v, r)
+                    assertFalse("测试设备未完成布局", r.isEmpty)
+                    return r.exactCenterX() to r.exactCenterY()
+                }
+                val next = ctx.getString(R.string.theme_menu_next)
+                activity.onActivity {
+                    assertFalse("测试设备空间不足，触发了原生回退", stock)
+                    val first = center("item1")
+                    val page = center(next)
+                    val down = SystemClock.uptimeMillis()
+                    dispatch(surface, down, MotionEvent.ACTION_DOWN, first)
+                    dispatch(surface, down, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, page)
+                    dispatch(surface, down, MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), first, page)
+                    dispatch(surface, down, MotionEvent.ACTION_UP, first)
+                }
+                inst.waitForIdleSync()
+                activity.onActivity {
+                    assertTrue("双指松开不应跳转", clicks.isEmpty())
+                    center("item1") // A second finger on Next must not change pages either.
+                    fun tap(p: Pair<Float, Float>) {
+                        val down = SystemClock.uptimeMillis()
+                        dispatch(surface, down, MotionEvent.ACTION_DOWN, p)
+                        dispatch(surface, down, MotionEvent.ACTION_UP, p)
+                    }
+                    tap(center(next))
+                }
+                inst.waitForIdleSync()
+                activity.onActivity {
+                    val nextPageItem = center("item4")
+                    val down = SystemClock.uptimeMillis()
+                    dispatch(surface, down, MotionEvent.ACTION_DOWN, nextPageItem)
+                    dispatch(surface, down, MotionEvent.ACTION_UP, nextPageItem)
+                }
+                inst.waitForIdleSync()
+                activity.onActivity { assertEquals(listOf(4), clicks); assertFalse(stock) }
+            }
+        } finally { AppThemeStore.uninstallAndPersist(file, id) }
+    }
+
+    private fun dispatch(view: View, down: Long, action: Int, vararg points: Pair<Float, Float>) {
+        val props = Array(points.size) { i -> MotionEvent.PointerProperties().apply {
+            id = i; toolType = MotionEvent.TOOL_TYPE_FINGER
+        } }
+        val coords = Array(points.size) { i -> MotionEvent.PointerCoords().apply {
+            x = points[i].first; y = points[i].second; pressure = 1f; size = 1f
+        } }
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, points.size, props, coords,
+            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try { assertTrue("surface did not consume action=$action", view.dispatchTouchEvent(e)) } finally { e.recycle() }
+    }
+}
