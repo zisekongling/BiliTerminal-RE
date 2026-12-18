@@ -255,6 +255,7 @@ object ThemePackageCodec {
             noticePresentation = InAppNoticePresentation.decode(themeObj),
             messageComposer = MessageComposerSpec.decode(themeObj),
             scrollOverlay = ScrollOverlaySpec.read(themeObj),
+            hardwareInput = ThemeHardwareSpec.read(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -443,8 +444,9 @@ object ThemePackageCodec {
             put("layouts", layoutsObj)
         }
         def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
+        def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
+        def.hardwareInput?.let { put("hardwareInput", it.toJson()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
-        def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
         def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
         def.scrollOverlay?.let { put("scrollOverlay", it.json()) }
     }

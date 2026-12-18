@@ -208,7 +208,8 @@ data class ThemeDefinition(
     val noticePresentation: InAppNoticePresentation? = null,
     val dialogPresentation: DialogPresentation? = null,
     val messageComposer: MessageComposerSpec? = null,
-    val scrollOverlay: ScrollOverlaySpec? = null
+    val scrollOverlay: ScrollOverlaySpec? = null,
+    val hardwareInput: ThemeHardwareSpec? = null
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }

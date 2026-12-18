@@ -39,6 +39,7 @@ object ThemeValidator {
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
+        ThemeHardwareSpec.CAP,
         MenuSurfaceContract.CAPABILITY,
         MenuSurfaceContract.FAN_CAPABILITY,
         CornerShortcuts.CAPABILITY,
@@ -101,6 +102,12 @@ object ThemeValidator {
         }
         if (m.version.isBlank()) {
             errors.add("主题版本号缺失")
+        }
+
+        definition.hardwareInput?.let {
+            if (ThemeHardwareSpec.CAP !in m.optional && ThemeHardwareSpec.CAP !in m.requires)
+                errors.add("hardwareInput 必须声明 ${ThemeHardwareSpec.CAP}")
+            if (!it.valid()) errors.add("hardwareInput 字段超出允许范围")
         }
 
         // 继承链循环与深度检测

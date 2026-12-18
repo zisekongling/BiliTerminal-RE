@@ -62,6 +62,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.ui.appearance.theme.CornerShortcutInput
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeHardwareInput
 import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -111,6 +112,7 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
+        if (ThemeHardwareInput.scrollList(this, appearancePageId, event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 

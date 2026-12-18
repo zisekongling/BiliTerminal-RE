@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_input_toggle">允许主题调整表冠与方向键</string>
+    <string name="theme_input_desc">仅在支持的列表和点播页生效。可调整滚动或进度步长、使用方向键选择控件；关闭后恢复原行为。</string>
+</resources>

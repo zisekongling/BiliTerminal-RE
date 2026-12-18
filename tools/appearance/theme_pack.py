@@ -9,6 +9,7 @@ from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog
 from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
 from settings_form import validate_settings_form
 from scroll_overlay import CAPABILITY as SCROLL_OVERLAY_CAPABILITY, validate_scroll_overlay
+from hardware_input import CAPABILITY as HARDWARE_INPUT_CAPABILITY, validate_hardware_input
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -56,6 +57,7 @@ KNOWN_HOST_CAPABILITIES = {
     CORNER_SHORTCUTS_CAPABILITY,
     MESSAGE_COMPOSER_CAPABILITY,
     SCROLL_OVERLAY_CAPABILITY,
+    HARDWARE_INPUT_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
@@ -295,6 +297,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     errors.extend(validate_dialog_presentation(manifest, theme))
 
     # theme 校验（暗色 tokens；light 存在时同样按宿主规则校验亮色 tokens）
+    validate_hardware_input(manifest, theme, errors)
     _validate_design_tokens(theme, "theme", errors)
     if "light" in theme and theme["light"] is not None:
         _validate_design_tokens(theme["light"], "light", errors)

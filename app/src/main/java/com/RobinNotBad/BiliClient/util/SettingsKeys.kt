@@ -323,7 +323,9 @@ object SettingsKeys {
     const val UI_IMAGE_PREVIEW_ORIGINAL_DEFAULT = true
 
     // ---- 联动按键（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）----
-    /** 实体按键绑定总开关；默认关，关着时按键原样透传。 */
+    /** 主题声明的前台表冠步距／原生方向键焦点总开关，默认关闭。 */
+    const val THEME_HARDWARE_INPUT = "theme_hardware_input"
+    /** 用户自己配置的实体键绑定；优先于任何主题偏好。 */
     const val KEY_BINDING_ENABLE = "key_binding_enable"
     /** 联动按键绑定表："键码:动作;键码:动作"，解析见 util/KeyActionBinder。 */
     const val KEY_BINDING_MAP = "key_binding_map"
