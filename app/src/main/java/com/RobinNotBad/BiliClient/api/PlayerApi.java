@@ -490,6 +490,16 @@ public class PlayerApi {
      * @param playerData 传入aid、cid、qn等必要数据
      */
     public static void getBangumi(PlayerData playerData) throws JSONException, IOException {
+        getBangumi(playerData, false);
+    }
+
+    /** 缓存前只查媒体分段，不查播放进度或观看记录。 */
+    public static List<DownloadSegment> getBangumiCacheSegments(PlayerData playerData) throws JSONException, IOException {
+        getBangumi(playerData, true);
+        return playerData.videoSegments;
+    }
+
+    private static void getBangumi(PlayerData playerData, boolean segmentsOnly) throws JSONException, IOException {
         // season_type 不能写死 1：番剧=1、电影=2、国创/电视剧/综艺/纪录片各有自己的值，
         // 传错时服务端可能直接不返回 v2 的 play_view_business_info（于是「本集进度」整段缺失，
         // 续播只能退回季级的 last_play_time）。调用方没带季类型时才回落到 1。
@@ -541,6 +551,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstBangumiDurl.backupUrls));
+
+        if (segmentsOnly) return;
 
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
