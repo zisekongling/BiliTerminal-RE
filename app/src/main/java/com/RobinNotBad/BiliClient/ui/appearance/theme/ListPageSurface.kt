@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import kotlin.math.roundToInt
 
 /**
@@ -38,7 +39,7 @@ class ListPageSurface private constructor(
         val view = if (nativeEmpty) empty else label
         val msg: CharSequence? = when (state) {
             ListSurfaceState.LOADING -> view.resources.getText(R.string.text_list_loading)
-            ListSurfaceState.ERROR -> view.resources.getText(if (nativeEmpty && empty.hasOnClickListeners()) R.string.text_load_failed_retry else R.string.text_load_failed)
+            ListSurfaceState.ERROR -> view.resources.getText(if (nativeEmpty && ViewCapabilityProbe.probeBoolean(empty, "hasOnClickListeners") == true) R.string.text_load_failed_retry else R.string.text_load_failed)
             else -> null
         }
         label.visibility = if (!nativeEmpty && msg != null) View.VISIBLE else View.GONE
