@@ -70,6 +70,7 @@ class PrivateChatFragment : Fragment() {
 
     private var composer: InlinePrivateComposer? = null
     private val privateSender = NativePrivateSender()
+    private var sendObserver: NativePrivateSender.Observer? = null
     private val pickInlineImage = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) it.data?.data?.let { uri -> composer?.setImage(uri.toString()) }
     }
@@ -117,19 +118,26 @@ class PrivateChatFragment : Fragment() {
                     pickImage = { pickInlineImage.launch(ImagePickerActivity.intent(requireContext())) },
                     pickEmote = { pickInlineEmote.launch(Intent(requireContext(), EmoteActivity::class.java).putExtra("from", EmoteApi.BUSINESS_IM)) },
                     send = { text, image ->
-                        privateSender.send(requireActivity(), uid, text, image, onStarted = { composer?.sending(true) }) { success, imageDelivered ->
-                            if (isAdded && host().privateMsgUid() == uid) {
-                                composer?.sending(false)
-                                if (imageDelivered) composer?.setImage(null)
-                                if (success) {
-                                    composer?.sent(); host().onSentMessage()
-                                    if (this.view != null) refreshAfterSend()
-                                }
-                            }
-                        }
+                        privateSender.send(requireActivity(), uid, text, image)
                     })
                 composer?.restore(savedInstanceState)
-                composer?.sending(privateSender.busy)
+                val observer = object : NativePrivateSender.Observer {
+                    override fun onSendingChanged(sending: Boolean) {
+                        composer?.sending(sending)
+                    }
+
+                    override fun onSendResult(result: NativePrivateSender.SendResult) {
+                        if (!isAdded || host().privateMsgUid() != uid) return
+                        composer?.sending(false)
+                        if (result.imageDelivered) composer?.setImage(null)
+                        if (result.success) {
+                            composer?.sent(); host().onSentMessage()
+                            if (this@PrivateChatFragment.view != null) refreshAfterSend()
+                        }
+                    }
+                }
+                sendObserver = observer
+                privateSender.observe(uid, observer)
                 // 不等第一批消息返回才安装：慢网或空会话也能收起；所有事件照常交给列表。
                 val blank = ComposerBlankTap(ViewConfiguration.get(view.context).scaledTouchSlop,
                     ViewConfiguration.getLongPressTimeout())
@@ -410,6 +418,8 @@ class PrivateChatFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        sendObserver?.let { privateSender.removeObserver(it) }
+        sendObserver = null
         composer = null
         animTimer?.cancel()
         animTimer = null

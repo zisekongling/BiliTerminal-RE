@@ -622,6 +622,11 @@ object SettingsIndex {
             text(R.string.setting_download_fail_notify_name),
             text(R.string.desc_download_fail_notify)
         ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.setting_download_fail_notify_name)) }
+        // 主题的未读提示开关（buildNotifyGroup 末尾的「主题通知」段），按项名高亮定位。
+        list += Entry(
+            text(R.string.theme_notice_unread_setting),
+            text(R.string.theme_notice_unread_description)
+        ) { a -> openGroup(a, GROUP_NOTIFY, groupNotify, text(R.string.theme_notice_unread_setting)) }
 
         // 弹幕组末尾由私有门面追加的附加行（无私有构建为空），名字同样要进索引；
         // 直接取设置页插行用的 SettingSection.name，搜索才能高亮定位到同一行。
