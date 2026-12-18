@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
+  - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
+  - **修复**：公开 `app/src/main/java/com/RobinNotBad/BiliClient/util/OptionalFeatures.kt` 的离线选项门面改按 `Activity::class.java, Any::class.java` 匹配私有方法，并在 `docs/optional-features.md` 标明该反射契约；私有 `IvOfflinePlayback` 把会话表改为弱键、强值持有 `OfflinePackage`，播放器存活期间不因长视频等待选项而丢包。私有实现与验证明细记私有仓 README。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（53s）；standard / coexist Debug 均出包，standard 单测 505 suites / 5260 tests，0 failures、0 errors、0 skipped；私有 `FeatureHolderContractTest` 的签名契约通过。
+  - **L1（Android 14 API34 x86_64 模拟器 `emulator-5554`，384×384，不是实体手表）**：用与普通缓存相同目录结构的隔离互动离线包，从普通缓存列表进入根视频，等待约 48 秒出现两个选项。点 A 后目标为本地 `…/互动游戏/cid_127643838/video.mp4`，进程日志 `getVideo=0`、`handlePlayerError=0`、`错误码=0`，首帧 418ms；重新进入根视频点 B 后目标为本地 `…/cid_127643861/video.mp4`，同样 `getVideo=0`、`handlePlayerError=0`，首帧 636ms。两次均看到目标分镜的彩条测试画面，不再出现 -10000 或「离线包尚未恢复」提示。
+  - **限制**：L1 证明缓存列表入口、根视频与两个选项在隔离离线包上完成本地切换且不再回落在线，不证明真实下载链生成的包、在线真实互动样本、实体手表圆屏观感或表冠手感；这些留待人工真机验收。
+
 - **26.12.18 直播 WebSocket 回调与销毁竞态修复（L0 已验）**：
   - **根因**：`PlayerDanmuClientListener` 的 OkHttp 回调线程直接通过 `playerActivity!!` 改弹幕栈、标题和在线人数；页面销毁只对 WebSocket 发 `close()`（关闭握手不等于回调已停止），心跳 `Timer` 也没在销毁时撤掉，回调可能撞上已释放的弹幕管理器或已置空的页面。后台连接线程核对 `destroyed` 后再到主线程赋值，也与销毁存在交接窗口。
   - **监听器**：`PlayerDanmuClientListener.kt` 增加 `stopped` 与同步心跳锁，`release()` 幂等停止回调、取消心跳并清空 Activity；`onOpen` / `onMessage` 在停止后直接返回，`onClosed` / `onFailure` 走同一收尾；所有礼物、进房、通知、标题、在线人数与普通弹幕事件统一经 `withPlayer` 投到主线程并二次检查页面状态；心跳改用守护 Timer，调度失败收尾。
