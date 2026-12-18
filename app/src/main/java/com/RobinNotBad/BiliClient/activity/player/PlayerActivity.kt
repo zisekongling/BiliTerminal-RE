@@ -1191,7 +1191,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var qnStrList: Array<String>? = null
     internal var qnValueList: IntArray? = null
     internal var currentQuality = 0
-
+    internal val vodRouting = VodRoutingState()
     internal data class DebugPair(val av: Long, val page: Long, val original: String,
         val videos: List<String>, val audios: List<String>, val label: String, val durationMs: Long,
         val servedQn: Int = 0)
