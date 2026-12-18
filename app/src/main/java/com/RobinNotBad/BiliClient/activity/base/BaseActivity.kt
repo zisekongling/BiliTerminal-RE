@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
+import com.RobinNotBad.BiliClient.ui.appearance.theme.InAppNoticePresenter
 import com.RobinNotBad.BiliClient.event.SnackEvent
 import com.RobinNotBad.BiliClient.tutorial.TutorialHints
 import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
@@ -205,6 +206,20 @@ open class BaseActivity : AppCompatActivity() {
      * 安全恢复/主题管理/全屏播放器/登录验证码页覆写为 false，防止被异常主题自锁或破坏播放体验。
      */
     protected open val allowDslPageRewrite: Boolean = true
+
+    /** Native dialog variants obey the same page isolation guard as page rewrites. */
+    internal fun activeDialogPresentation(): com.RobinNotBad.BiliClient.ui.appearance.theme.DialogPresentation? {
+        if (!allowDslPageRewrite || forceNoSwipeTheme) return null
+        val page = appearancePageId
+        if (page != null && com.RobinNotBad.BiliClient.ui.appearance.theme.DefaultHostExtensionRegistry
+                .getPage(page)?.isolatedTheme == true) return null
+        val facade = com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore
+        if (!facade.hasActivePluginOverrides(filesDir)) return null
+        val store = facade.get(filesDir)
+        val cfg = store.currentConfig()
+        val id = cfg.componentMixins["dialog"] ?: page?.let { cfg.pageThemeOverrides[it] } ?: cfg.effectiveThemeId
+        return store.registry.get(id)?.dialogPresentation
+    }
 
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         themeTrials.expireIfNeeded()
@@ -1009,6 +1024,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        noticePresenter?.clear()
         themeTrials.stopObserving(onTrialChanged)
         super.onPause()
     }
@@ -1256,13 +1272,32 @@ open class BaseActivity : AppCompatActivity() {
         applyUserPadding()
     }
 
+    private var noticePresenter: InAppNoticePresenter? = null
+    private fun notices(): InAppNoticePresenter =
+        noticePresenter ?: InAppNoticePresenter(this).also { noticePresenter = it }
+
+    /** 消息入口由宿主固定，主题无法传入 Intent 或消息内容。 */
+    internal fun showThemeUnreadHint(stillAllowed: () -> Boolean) {
+        if (!allowDslPageRewrite) return
+        notices().unread(appearancePageId, stillAllowed) {
+            startActivity(Intent(this, com.RobinNotBad.BiliClient.activity.message.MessageActivity::class.java))
+        }
+    }
+
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)
     fun onEvent(event: SnackEvent) {
         if (isDestroyed || isFinishing) return
         try {
             val rootView = window.decorView.rootView
             if (rootView != null) {
-                MsgUtil.processSnackEvent(event, rootView)
+                val presented = event.isPassiveInfo && allowDslPageRewrite &&
+                    runCatching { notices().passive(appearancePageId, event.message,
+                        System.currentTimeMillis() - event.startTime) }.getOrDefault(false)
+                if (presented) EventBus.getDefault().removeStickyEvent(event)
+                else {
+                    noticePresenter?.clear()
+                    MsgUtil.processSnackEvent(event, rootView)
+                }
             }
         } catch (e: Exception) {
             Logu.e("BaseActivity", "Error processing snack event: ${e.message}")

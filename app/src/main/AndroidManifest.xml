@@ -958,6 +958,11 @@
             android:label="@string/pagename_theme_manager"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.settings.ThemeLibraryPreviewActivity"
+            android:exported="false"
+            android:label="@string/pagename_theme_library_preview"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.settings.ThemeSettingsActivity"
             android:exported="false"
             android:label="@string/pagename_theme_settings"

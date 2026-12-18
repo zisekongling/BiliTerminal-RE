@@ -95,6 +95,7 @@ class FileBrowserActivity : BaseActivity() {
         filter = when (intent.getStringExtra(EXTRA_FILTER)) {
             FILTER_FONT -> FileBrowserPolicy.Filter.FONT
             FILTER_MEDIA -> FileBrowserPolicy.Filter.MEDIA
+            FILTER_THEME_PACKAGE -> FileBrowserPolicy.Filter.THEME_PACKAGE
             else -> FileBrowserPolicy.Filter.ANY
         }
         pageTitle = intent.getStringExtra(EXTRA_TITLE) ?: defaultTitle()
@@ -379,6 +380,7 @@ class FileBrowserActivity : BaseActivity() {
             FileBrowserPolicy.Kind.VIDEO -> R.drawable.icon_file_video
             FileBrowserPolicy.Kind.AUDIO -> R.drawable.icon_music_note
             FileBrowserPolicy.Kind.IMAGE -> R.drawable.icon_file_image
+            FileBrowserPolicy.Kind.THEME_PACKAGE -> R.drawable.icon_setting_theme
             FileBrowserPolicy.Kind.OTHER -> R.drawable.icon_file_unknown
         }
     }
@@ -479,6 +481,8 @@ class FileBrowserActivity : BaseActivity() {
             FileBrowserPolicy.Kind.VIDEO -> play(entry.file, audioOnly = false)
             FileBrowserPolicy.Kind.AUDIO -> play(entry.file, audioOnly = true)
             FileBrowserPolicy.Kind.IMAGE -> openImage(entry.file)
+            FileBrowserPolicy.Kind.THEME_PACKAGE -> if (mode == Mode.PICK && filter == FileBrowserPolicy.Filter.THEME_PACKAGE)
+                pickResult(entry.file) else showFileInfo(entry.file)
             FileBrowserPolicy.Kind.OTHER -> showFileInfo(entry.file)
         }
     }
@@ -662,6 +666,7 @@ class FileBrowserActivity : BaseActivity() {
         private const val EXTRA_TITLE = "title"
         private const val MODE_PICK = "pick"
         private const val MODE_PICK_DIR = "pick_dir"
+        private const val FILTER_THEME_PACKAGE = "theme_package"
         private const val FILTER_FONT = "font"
         private const val FILTER_MEDIA = "media"
         private const val EXTRA_START_PATH = "start_path"
@@ -696,6 +701,12 @@ class FileBrowserActivity : BaseActivity() {
                 .putExtra(EXTRA_MODE, MODE_PICK_DIR)
                 .putExtra(EXTRA_START_PATH, startPath)
                 .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_dir_title))
+
+        /** Theme imports return a .rebtheme file on a single tap; ordinary browsing only shows its info. */
+        fun pickTheme(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)
+            .putExtra(EXTRA_MODE, MODE_PICK)
+            .putExtra(EXTRA_FILTER, FILTER_THEME_PACKAGE)
+            .putExtra(EXTRA_TITLE, context.getString(R.string.theme_library_pick_package))
 
         /** 媒体选择入口（给以后「导入本地媒体」这类功能留的），选中的同样是 file:// Uri。 */
         fun pickMedia(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)

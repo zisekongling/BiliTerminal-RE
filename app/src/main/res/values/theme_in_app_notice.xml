@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_notice_in_app_title">应用内提示</string>
+    <string name="theme_notice_unread_setting">主题新消息提示</string>
+    <string name="theme_notice_unread_description">使用支持此功能的主题时，在浏览页面显示可点按的新消息提示，不显示消息内容。需要同时开启新消息通知和消息数量检查。</string>
+    <string name="theme_notice_open_inbox">有新消息 · 打开消息中心</string>
+    <string name="theme_notice_shake_setting">摇一摇关闭普通提示</string>
+    <string name="theme_notice_shake_description">仅在支持此功能的主题显示普通提示时检测摇动；不会关闭新消息、警告或确认按钮。</string>
+</resources>

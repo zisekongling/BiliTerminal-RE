@@ -22,10 +22,9 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.EmoteApi
 import com.RobinNotBad.BiliClient.api.ImageApi
-import com.RobinNotBad.BiliClient.api.PrivateMsgApi
+import com.RobinNotBad.BiliClient.activity.message.NativePrivateSender
 import com.RobinNotBad.BiliClient.api.ReplyApi
 import com.RobinNotBad.BiliClient.event.ReplyEvent
-import com.RobinNotBad.BiliClient.model.PrivateMessage
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.FeedbackImage
@@ -41,7 +40,6 @@ import com.RobinNotBad.BiliClient.util.view.ComposeInputTools
 import com.google.android.material.card.MaterialCardView
 import org.greenrobot.eventbus.EventBus
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -592,73 +590,14 @@ class WriteReplyActivity : BaseActivity() {
      * 「先压图先上传 → 发图片消息 → 再发文字消息」，图传不上去就整条不发——
      * 半截发出去（图没发、字发了）用户更难收拾。
      */
+    private val privateSender = NativePrivateSender()
+
     private fun sendPrivate() {
-        if (!SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, true)) {
-            TerminalDialog.alert(this, getString(R.string.text_cannot_send), getString(R.string.msg_cookie_refresh_failed)).show()
-            return
+        val image = imageList.firstOrNull()
+        privateSender.send(this, privateUid, editText.text.toString(), image) { success, imageDelivered ->
+            if (imageDelivered && image != null && imageList.remove(image)) updateImageText()
+            if (success) { setResult(RESULT_OK); finish() }
         }
-        if (sending) {
-            MsgUtil.showMsg(UiText.of("正在发送中"))
-            return
-        }
-        sending = true
-        CenterThreadPool.run {
-            try {
-                val text = editText.text.toString()
-                val imageUri = imageList.firstOrNull()
-                if (text.isEmpty() && imageUri == null) {
-                    runOnUiThread { MsgUtil.showMsg(UiText.of("还没输入内容呢~")) }
-                    return@run
-                }
-                runOnUiThread { MsgUtil.showMsg(UiText.of("正在发送…")) }
-                val sender = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
-
-                if (imageUri != null) {
-                    runOnUiThread { MsgUtil.showMsg(UiText.of("正在上传图片喵…")) }
-                    val prepared = ImageApi.prepareImage(this@WriteReplyActivity, Uri.parse(imageUri))
-                    val uploaded = ImageApi.uploadImage(
-                        prepared.data, prepared.fileName, prepared.mimeType, ImageApi.BIZ_MESSAGE
-                    ).getOrThrow()
-                    val content = PrivateMsgApi.buildImageContentOfKb(
-                        uploaded.url, uploaded.width, uploaded.height, uploaded.size,
-                        PrivateMsgApi.imageTypeOf(prepared.mimeType)
-                    )
-                    val error = privateSend(sender, PrivateMessage.TYPE_PIC, content.toString())
-                    if (error != null) {
-                        runOnUiThread { MsgUtil.showMsg(getString(R.string.uitext_writereplyactivity_024, error)) }
-                        return@run
-                    }
-                }
-
-                if (text.isNotEmpty()) {
-                    val content = JSONObject().put("content", text).toString()
-                    val error = privateSend(sender, PrivateMessage.TYPE_TEXT, content)
-                    if (error != null) {
-                        runOnUiThread { MsgUtil.showMsg(getString(R.string.uitext_writereplyactivity_024, error)) }
-                        return@run
-                    }
-                }
-
-                runOnUiThread {
-                    MsgUtil.showMsg(UiText.of("发送成功"))
-                    // 私信页收到 RESULT_OK 就重拉一次消息列表，用户不用自己刷新
-                    setResult(RESULT_OK)
-                    finish()
-                }
-            } catch (e: Exception) {
-                runOnUiThread { MsgUtil.err(e) }
-            } finally {
-                sending = false
-            }
-        }
-    }
-
-    /** 发一条私信消息；成功返回 null，失败返回给用户看的原因。 */
-    private fun privateSend(senderUid: Long, msgType: Int, content: String): String? {
-        val result = PrivateMsgApi.sendMsg(senderUid, privateUid, msgType, System.currentTimeMillis() / 1000, content)
-        val code = result.optInt("code", -1)
-        if (code == 0) return null
-        return result.optString("message").ifEmpty { code.toString() }
     }
 
     private fun addImage(uri: Uri) {

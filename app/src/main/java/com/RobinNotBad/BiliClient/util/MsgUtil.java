@@ -64,9 +64,18 @@ public class MsgUtil {
     }
 
     public static void showMsg(String str) {
+        showShortMessage(str, false);
+    }
+
+    /** 仅用于宿主普通操作回执。警告、动作、错误和私密信息使用原生提示。 */
+    public static void showPassiveInfo(String str) {
+        showShortMessage(str, true);
+    }
+
+    private static void showShortMessage(String str, boolean passive) {
         Logu.i(str);
         if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.SNACKBAR_ENABLE, true)) {
-            CenterThreadPool.runOnUiThread(() -> EventBus.getDefault().postSticky(new SnackEvent(str)));
+            CenterThreadPool.runOnUiThread(() -> EventBus.getDefault().postSticky(passive ? SnackEvent.passiveInfo(str) : new SnackEvent(str)));
         } else {
             toast(str);
         }

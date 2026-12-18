@@ -13,10 +13,10 @@ import java.util.Locale
 object FileBrowserPolicy {
 
     /** 文件大类。目录单独一类：列表里恒排最前，点击行为也不同。 */
-    enum class Kind { DIRECTORY, FONT, VIDEO, AUDIO, IMAGE, OTHER }
+    enum class Kind { DIRECTORY, FONT, VIDEO, AUDIO, IMAGE, THEME_PACKAGE, OTHER }
 
     /** 选择模式收哪几类文件。浏览模式恒用 ANY。 */
-    enum class Filter { FONT, MEDIA, ANY }
+    enum class Filter { FONT, MEDIA, THEME_PACKAGE, ANY }
 
     private val FONT_EXT = setOf("ttf", "otf", "ttc")
     private val VIDEO_EXT = setOf(
@@ -43,6 +43,7 @@ object FileBrowserPolicy {
             in VIDEO_EXT -> Kind.VIDEO
             in AUDIO_EXT -> Kind.AUDIO
             in IMAGE_EXT -> Kind.IMAGE
+            "rebtheme" -> Kind.THEME_PACKAGE
             else -> Kind.OTHER
         }
     }
@@ -58,6 +59,7 @@ object FileBrowserPolicy {
         return when (filter) {
             Filter.ANY -> true
             Filter.FONT -> kind == Kind.FONT
+            Filter.THEME_PACKAGE -> kind == Kind.THEME_PACKAGE
             Filter.MEDIA -> kind == Kind.VIDEO || kind == Kind.AUDIO || kind == Kind.IMAGE
         }
     }
