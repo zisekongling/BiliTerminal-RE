@@ -248,6 +248,7 @@ object ThemePackageCodec {
             settings = settings,
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
+            scrollOverlay = ScrollOverlaySpec.read(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -429,6 +430,7 @@ object ThemePackageCodec {
             put("layouts", layoutsObj)
         }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
+        def.scrollOverlay?.let { put("scrollOverlay", it.json()) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

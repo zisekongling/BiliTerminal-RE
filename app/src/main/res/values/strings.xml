@@ -4640,4 +4640,8 @@
     <string name="msg_theme_setting_out_of_range">数值需在 %1$s ~ %2$s 之间</string>
     <string name="msg_theme_setting_invalid_color">请输入 #RRGGBB 或 #AARRGGBB 格式色值</string>
     <string name="desc_theme_settings_reset_confirm">将「%1$s」的全部专属设置恢复为作者默认值？</string>
+    <string name="scroll_overlay_clock_battery_desc">时间 %1$s，电量 %2$d%%</string>
+    <string name="scroll_overlay_actions">页面操作</string>
+    <string name="scroll_overlay_top">回到顶部</string>
+    <string name="scroll_overlay_clock_battery">%1$s · %2$d%%</string>
 </resources>

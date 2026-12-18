@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.base
 
+import com.RobinNotBad.BiliClient.ui.appearance.theme.PageScrollOverlay
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -164,7 +165,30 @@ open class RefreshListActivity : BaseActivity() {
         super.onDestroy()
     }
 
+    private var overlayRefresh: SwipeRefreshLayout.OnRefreshListener? = null
+    private var scrollOverlay: PageScrollOverlay? = null
+
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing || !::recyclerView.isInitialized) return
+        scrollOverlay = PageScrollOverlay.attach(this, appearancePageId, recyclerView, overlayRefresh?.let { listener ->
+            {
+                if (swipeRefreshLayout.isEnabled && !swipeRefreshLayout.isRefreshing) {
+                    swipeRefreshLayout.isRefreshing = true
+                    listener.onRefresh()
+                }
+            }
+        })
+    }
+
+    override fun onPause() {
+        scrollOverlay?.detach()
+        scrollOverlay = null
+        super.onPause()
+    }
+
     fun setOnRefreshListener(listener: SwipeRefreshLayout.OnRefreshListener) {
+        overlayRefresh = listener
         swipeRefreshLayout.setOnRefreshListener(listener)
         swipeRefreshLayout.isEnabled = true
     }
