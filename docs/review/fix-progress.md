@@ -18,11 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 合并上游 main 后的两处编译 / 预算修复（L0 已验）**：① 上游 `EmoteActivity` 把 `restoreTabLabel(index)` 提成成员函数却引用 `onCreate` 里的局部 `tabLayout`，整树编译报 `Unresolved reference 'tabLayout'`；改成 `restoreTabLabel(tabLayout, index)` 并把 `tabLayout` 作为参数传入，两处调用点同步。② `PlayerFileBudgetTest` 要求普通播放器文件少于 2,000 行：上游与 26.12.17 的严格档改动都往 `PlayerActivity.kt` 加了行，合并后 2,006 行超预算；把 26.12.17 新增的 `strictStyle` / `sideCellDp` 两个属性移出为 `PlayerControlLayout.kt` 里的 `PlayerActivity` 扩展属性（同包，其它 helper 无需改），`PlayerActivity.kt` 回到 1,999 行。L0：`:app:testStandardDebugUnitTest`、`:app:assembleStandardDebug`、`:app:assembleCoexistDebug` 通过。
+
 - **站内反馈 #682 · 新回复后台回包**：暂停的页面不再承接提醒；未拿到前台窗口或弹出失败会保留条数，重新聚焦后再提示。未验证：在 API 27 手表退后台期间收到回复，再切回确认仅出现一个可关闭的提示且可继续操作；尚无现场线程栈，不能据此认定是同一处卡死。
 - **26.12.18 站内反馈 #675 / #666：收到的赞排序（本地待验）**：
   - 「收到的赞」按卡片已有的点赞时间倒序显示，同秒保留接口顺序；跨页遇到较新的记录也会排到正确的位置，继续使用接口返回的游标。
   - 刷新后过期的翻页请求不会再改列表或游标。回复、@ 与系统通知保留原来的展示顺序。
   - **设备验收**：用另一个测试账号给旧评论点赞，对照「消息 → 收到的赞」首屏；再翻页并在加载期间下拉刷新，确认顺序正常、旧响应不污染新首屏。若新赞在已加载页里根本未返回，另查服务端数据。
+
+- **26.12.18 按钮间距和开关卡片文字贴边**。检查公开侧 207 份布局，补齐首次设置等页面相邻按钮的间距，开关说明避开圆角。严格 M3 按布局保留长标题的行数与内缩，固定高度操作键单行适配。L1 在 API 35 模拟器用临时隔离包执行 `adb shell am instrument`，`OK (3 tests)`。严格 M3 开启液态玻璃，分别按 180、220、320dp 宽测量布局，首次设置页均为 `间距=4.0 文字起点=14.0 末行留白=12.0`（dp），复制页方向键、动态操作行间距、选集与帮助十行上限、更新按钮单行自适应断言通过。未验证：真机窄屏上长文案的可读性和开关卡片留白观感，需人眼确认。
+
+- **26.12.18 菜单行距与液态玻璃越界回弹**。菜单行间距由容器补足，玻璃随最近的滚动容器绘制，并计入父行缩放。L1 在 API 35 模拟器用临时隔离包执行 `adb shell am instrument`，`OK (2 tests)`。严格 M3 菜单实测 `行高=52.0dp 间距=4.0dp`，首尾越界拖动、父子同时缩放和设置列表滚动后，玻璃中心采样均为 `滚动层=255 窗口层=0`。未验证：手表上菜单间距的观感，以及顶部和底部松手时玻璃框与图文逐帧同步的效果，需人眼确认。
 
 - **26.12.18 本地缓存互动视频点选项报 -10000 修复（L0 / L1 已验）**：
   - **现象与根因**：离线互动根分镜播到选项后，点击 A / B 未走本地分支，而是请求在线 `getVideo`，随后播放器报 `IjkMediaPlayer Error (-10000, -5)`。根因有两层：公开门面 `OptionalFeatures.handleOfflineInteractionChoice` 按私有数据类 `InteractionChoice` 精确反射，私有实现第二个参数实际是 `Any`（编译为 `java.lang.Object`），找不到方法后静默返回 `false` 并回落在线流程；门面签名修正后，私有离线会话又只以 `WeakReference` 持有离线包，根视频播放到选项时包可能已被 GC，出现「离线包尚未恢复，请退出重进」。
@@ -37,6 +43,20 @@
   - **连接与释放**：`PlayerDanmakuPlayback.kt` 新增共用 OkHttpClient 与 `releaseLiveDanmuConnection()`：先停止并释放旧监听器（含心跳），再对旧 socket 立即 `cancel()`。`PlayerLifecycle.kt` 在 `releaseDanmaku()` 前调用；`danmuSocketConnect()` 把建连与旧连接交接放到主线程并与 `destroyed` 串行，建连同步抛错时一并清掉监听器。`PlayerActivity.kt` 移除每连接新建的 `okHttpClient`，改记当前监听器，`online_number` 标 `@Volatile`，`addDanmakuImpl` 对后台调用切主线程并在切后复查销毁。
   - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 --console=plain` → BUILD SUCCESSFUL（1m28s）；standard / coexist 两种 Debug 均出包；standard 单测 503 suites / 5205 tests，0 failures、0 errors、0 skipped。既有 `PlayerActivity` 弃用 API 警告未新增处理。
   - **未验证（L2，交人工）**：本轮未上真机；需在手表 / 模拟器上反复进出直播间、直播中快速返回 / 切页 / 断网，确认退出不闪退不卡死、标题与人数更新正常、重进后弹幕和心跳恢复；单凭静态构建不能证明竞态窗口已在真实设备消失。
+
+- **26.12.17 液态玻璃从界面风格拆成独立开关（交接文档接续第 1 步）**：`ui_style` 移除第五档 `liquid_glass`，只保留四档（`m3` / `m3_strict` / `energy` / `classic`）；新增 `SettingsKeys.UI_LIQUID_GLASS`（`ui_liquid_glass`）布尔开关与 `AppearanceManager.setLiquidGlass`。`UiStyle.isLiquid()` 改读开关、`isStrict()` 只认 `m3_strict`；`UiStyle.current()` 读到旧值 `liquid_glass` 时一次性改写为 `m3_strict` 并把开关置 true。设置树在「视觉效果」里加「液态玻璃」开关（`Effect.LIQUID_GLASS`）；液态玻璃开启时隐藏并停用旧「玻璃质感」与预设（`GlassStyle.isEnabled()` 加 `&& !UiStyle.isLiquid()`）。`UiStyle.applyTo` 只在严格 M3 + 液态玻璃时叠 `ThemeOverlay.ReBili.UiStyle.Liquid`；`ColorScheme.applyWindowTheme` 的液态分支看开关，并允许背景图与弥散光晕参与折射。单测 `AppearanceManagerTest` / `ColorSchemeTest` 里第五档的旧断言改成新口径并新增迁移用例。L0：只做了 `:app:compileStandardDebugKotlin` + `:app:compileStandardDebugUnitTestKotlin`（BUILD SUCCESSFUL），按用户要求暂不跑单测。
+
+- **26.12.17 设置搜索与分组页共用同一个可见性判据（交接文档接续第 2 步）**：以前分组页走 `AppearanceTree.visibleNodesOf`、`SettingsIndex` 却直接遍历 `nodesOf`（只单独判了灵动岛总闸），液态玻璃开启后被隐藏的旧「玻璃质感 / 预设」仍然能被搜到。现在判据收进 `AppearanceTree.isNodeVisible`（灵动岛 `Gate` + 液态玻璃隐藏项），`visibleNodesOf(group)` 就是 `nodesOf(group).filter { isNodeVisible(it) }`；`SettingGroupActivity.buildTreeGroup` 删掉自带的 `gateOpen`，`SettingsIndex.appearanceEntries` 改遍历 `visibleNodesOf(group.id)`。`SettingsIndexCoverageTest` 同步成新口径（断言 `visibleNodesOf`、`isNodeVisible` 的默认参数读 `IslandPolicy.FEATURE_ENABLED`、液态玻璃开启时旧玻璃两行不可见）。
+
+- **26.12.17 `LiquidGlass` 的 AGSL 透镜注解对齐运行时判断（交接文档接续第 4 步的一小项）**：`LiquidGlass.AgslLens` 的 `@RequiresApi(31)` 改成 `@RequiresApi(33)`，与 `prepareTexture` 里 `Build.VERSION.SDK_INT >= 33` 的构造条件一致（31/32 上不会构造 `AgslLens`，改注解只为静态检查不再暗示 31 就能用 `RuntimeShader`）。L0：只做了 `:app:compileStandardDebugKotlin`（BUILD SUCCESSFUL），按用户要求暂不跑单测。
+
+- **26.12.17 严格 M3 配色跟随所选主题 + 莫奈取色（交接文档接续第 3 步，L0 已验）**：
+  - **颜色来源统一**：删除 `themes_ui_style_strict.xml` 里全部固定紫粉 `strict_*` 颜色与 `color/strict_button_fill.xml`、`color/strict_button_content.xml`；严格档覆盖层只留样式钩子、dimens 与 `?attr/` 角色引用（`CardStyle.Strict` 继承 `CardStyle` 只改 26dp 圆角，`ButtonStyle.Strict` 用 `colorPrimary` / `colorOnPrimary`，`EditTextStyle.Strict` 用 `colorOnSurface*`，播放器皮肤 `playerSurfaceContainer*` 等指向主题角色）。`cell_choose_wear.xml`、`item_menu_wear.xml` 与 `strict_player_*` / `wear_choice` drawable 全部改取主题角色（drawable 分 `drawable/` KitKat 固定中性色兜底 + `drawable-v21/` `?attr/` 两版）；`wear_setting_container` / `wear_setting_caption` / `wear_choice_control` 三个颜色选择器的 `?attr/` 版放 `color-v21/`、`color/` 留默认配色兜底（`ConventionGuardTest` 守着「`res/color` 与 `res/drawable` 不出现主题属性」：API 19–22 会退成哨兵红）；`liquid_container` / `liquid_button` 不动，仍是原来的具体玻璃色值。Kotlin 侧删除固定紫粉的 `ColorScheme.WearStrict`，`ColorScheme.darkColors()` 严格档返回所选主题暗色表；`WearShapes`、`PlayerSlider`、`PlayerControlBar`、`PlayerPlayButton`、`PlayerChoiceStyle`、`PlayerButtonSlots`、`PlayerControlLayout`、`PlayerVideoActions`、`AppearanceApplier`、`WearSettingRows` 全部改经 `ThemeAttrs.color(context, MaterialR.attr.colorX)` 取角色色。
+  - **莫奈取色**：新增 `SettingsKeys.UI_MONET`（`ui_monet`）、设置树主题组 `monet_color` 开关（`Effect.MONET`）、`AppearanceManager.setMonetEnabled`（落盘 + `ColorScheme.invalidateCache()` + `bumpVersion()`）与 `SettingGroupActivity.onSwitchEffect` 分支。`values-v31/themes_monet.xml` 定义 `ThemeOverlay.ReBili.Monet` / `.Light`，`UiStyle.applyTo` 在风格与液态覆盖层之后按 `isMonetEnabled() && ColorScheme.isMonetAvailable(activity)` 叠上；`ColorScheme.MonetPalette` 用同一组 `android.R.color.system_accent*` / `system_neutral*` 资源构造 `ThemeColors`（`ThemeColors` 由 `sealed` 改 `open`）。关闭、Android 12 以下、资源缺失或纯 JVM 无上下文时返回 null 回退所选主题；`ColorScheme.applyWindowTheme` 每次页面创建先 `invalidateCache()`，壁纸换色重建页面后即用新动态色。
+  - **测试**：`AppearanceManagerTest.strictStyle_*` 改为断言严格档等于所选主题（知乎蓝）暗色表、新增 `monetSwitch_fallsBackToSelectedThemeWhenDynamicColorUnavailable`；`ColorSchemeTest` 严格档首次读取次数断言由 1 改为 2（风格 + 主题，恒暗不读明暗）。
+  - **L0**：`:app:compileStandardDebugKotlin :app:compileStandardDebugUnitTestKotlin` BUILD SUCCESSFUL；针对性单测 `ColorSchemeTest`、`AppearanceManagerTest`、`SettingsIndexCoverageTest` 全部通过（按之前要求未跑全量单测与 `assembleDebug`）；合并上游后跑全量 `:app:testStandardDebugUnitTest`，修正 `ConventionGuardTest` 的 `res/color` 主题属性违规后 4,908 项全过。
+- **26.12.17 液态玻璃绘制复核（交接文档接续第 4 步其余，L0 已验）**：`LiquidGlass.install` 增加 `light` 参数；Canvas 兼容路径的底色 / 描边改取主题角色（亮色不透明度 160/255、暗色 112/255），`liquid_lens.agsl` 增加 `tint` / `gleamColor` / `lumaCap` uniform，亮色主题提亮底且不压暗（上限 4.0），暗色沿用原值（0.40）；`onPreDraw` 比较 `PowerSaveManager.isEnabled()` 与准备纹理时的状态，页面开着时切省电会立即重建透镜。L0 同编译。
+- **26.12.17 控件与播放器复核（交接文档接续第 5、6 步，L0 已验）**：`AppearanceApplier` 严格档新增 `hookStrict` 覆盖后加按钮 / 容器；`WearShapes.toggle` 尺寸口径复核未变（40×26dp 外框 / 36×22dp 轨道 / 26dp 圆点）；`PlayerSlider.applyTo` API 21+ 设 `splitTrack = false` 防系统裁剪自绘轨道与抓手；`PlayerActivity.onConfigurationChanged` 新增 `refreshStrictControlsForScreen()` 就地重算滑块高度（跨 220dp）与字幕底边距；高能波形 / 缓冲 / 拖动仍走 `HighEnergyProgressBar.onDraw` + 原生 SeekBar 回调未被替换（仅换了 `progressDrawable` 与透明 thumb）。`reBiliActionButtonStyle` / `reBiliTextButtonStyle` 全仓库无布局或代码引用，仅保留定义。L0 同编译。**未验证（L2，交人工）**：窄屏 / 圆屏切风格与玻璃、经典终端 + 莫奈切换、开关连点与滚出滚回、长短视频拖进度 / 音量倍速 / 旋转——已登记 `docs/review/l2-pending.md` §FH。
 
 - **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
   - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
@@ -77,6 +97,8 @@
   - **改法**：`AudioArcProgressView.kt` 与 `AudioCapsuleProgressView.kt` 暴露只读 `isDragging` 和 `onSeekCancel`：`ACTION_CANCEL` 清拖拽态并通知取消（不提交 seek），`onDetachedFromWindow` 同样清态并通知。`AudioPlayerActivity.kt` 删除 `draggingSeek`，抽出 `renderSeekProgress`，直接以两个 View 的实时拖拽态为唯一判据；取消时立刻按最新快照重绘，之后每 400ms 的刷新自然恢复。正常拖动预览、松手提交和阻尼参数均不变。
   - **L0**：同上命令 → BUILD SUCCESSFUL（5m57s，两种 flavor 的 Debug APK 均编过）；standard 单测 430 suites / 4513 例全绿。该改动只在 Android View / Activity 层，本机未接手表、无对应设备侧测试，未做 L1。
   - **未验证（L2，交人工）**：真机在听歌页圆屏弧条与方屏胶囊条上分别正常拖动松手、拖到一半被系统手势 / 切页 / 熄屏等取消，确认进度条与时间立即回到实时位置并继续走；取消不产生跳转，正常松手仍按预览位置跳转，播放和歌词同步不受影响。L0 只证明编译与纯逻辑，不替代触控实测。
+
+- **26.12.17 手表 M3 实验分支暂停**。未验证：液态玻璃绘制、开关边界、滑块和完整构建。独立开关、七套配色与莫奈待接入，见[交接文档](handoff-261217-material3-liquid.md)。
 
 - **26.12.16 用户主页粉丝 / 勋章 / 关注统计溢出屏幕（控制台反馈 #537，L0 已验）**：
   - **来路**：HUAWEI Simba-AL00，控制台上报版本 26120701。用户原话：“在查看用户的主页时，如果粉丝太多，就会把关注按钮顶到屏幕外面去”；随后澄清不是顶部「关注」按钮，而是「查看粉丝勋章」同一行末尾的「XXX关注」。320×320 反馈截图中，粉丝数与勋章占满一行，末尾关注数被右缘裁掉。
@@ -154,6 +176,8 @@
 
 - **26.12.14 控制台三类崩溃**：按键绑定总开关用两套样式共有的 `CompoundButton`（#657–660、#669–673）。换行和表情只替换输入框选区，按过滤后实际长度定位，避免越界和截掉原文结尾（#674–678）。私信卡片取昵称时由会话页传 UID，不再要求聊天 Fragment 已挂载（#651、#652）。
   - 双版 Debug 和单测通过。L1 已验证：Android 4.4 调试桥读回经典样式，前台分别到达按键绑定页和未传昵称的私信页。未验证：私信进程恢复时的加载顺序、输入达到上限后换行和插表情的设备表现。
+
+- **26.12.14 严格 M3 实验档**（见 `docs/FEATURES.md` §17.1f）。L0 普通版与共存版 Debug 均通过，各 4,356 项单测通过。L1 已验证：API 35、360dp 宽共存版从主题设置切入严格档、再切回 Material 3，四个选项可见，严格档选择行高 52dp、间距 4dp，返回后原配色与文字尺寸恢复。未验证：圆屏和窄屏大字号下的裁切、开关与长短视频控件手感、字幕避让和旧系统显示，需真机观察。
 
 - **26.12.14 启动路径四项低风险优化（用户要求「可以直接采纳的就采纳」，L0 已过、L1 未做）**：
   - **来路**：用户贴了一份第三方「启动速度深度诊断」报告要求审查，审查后答复「可以直接采纳的就采纳，能推私有仓库吗」。只采纳报告里**不牵动页面行为、不需要产品拍板**的四项，其余按审查结论搁置（见本条末「没做」）。

@@ -3744,10 +3744,18 @@
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
     <string name="setting_index_ui_style">界面风格</string>
-    <string name="desc_setting_index_ui_style">要新界面（PR #48 那套）还是老界面（PR #48 之前那套）。</string>
-    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
-    <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
+    <string name="desc_setting_index_ui_style">Material 3、严格 M3、能量、经典四档。严格 M3 使用手表暗色控件，配色跟随所选主题，字号随屏宽调整。</string>
+    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3 严格 M3 Wear 能量 经典</string>
+    <string name="setting_index_monet_color">莫奈取色</string>
+    <string name="desc_setting_index_monet_color">Android 12 及以上优先用系统动态色覆盖所选主题；关闭、旧系统或取色失败时使用已选主题。</string>
+    <string name="setting_index_liquid_glass">液态玻璃</string>
+    <string name="desc_setting_index_liquid_glass">各风格都能开启；控件沿用当前风格，背景图和弥散光晕参与折射。开启后旧「玻璃质感」与预设不生效。</string>
+    <string name="strict_style_preferences">严格 M3 固定暗色，字号随屏宽调整；配色跟随所选主题，开启莫奈取色后用系统动态色。菜单样式、背景、玻璃、圆角、描边、行距与自选字体在切换风格后生效。</string>
+    <string name="liquid_style_preferences">液态玻璃已启用：控件沿用当前风格的形状，背景图与弥散光晕参与折射；旧「玻璃质感」与预设此时不生效。</string>
+    <!-- 「界面风格」列表里的显示名。 -->
     <string name="ui_style_m3">Material 3</string>
+    <string name="ui_style_strict">严格 M3</string>
+    <string name="ui_style_liquid">液态玻璃</string>
     <string name="ui_style_classic">经典</string>
 <string name="ui_style_energy">能量</string>
     <string name="setting_index_menu_style">菜单样式</string>

@@ -4,6 +4,8 @@ import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -31,7 +33,96 @@ class AppearanceManagerTest {
 
     @After
     fun tearDown() {
+        ColorScheme.invalidateCache()
         SharedPreferencesUtil.sharedPreferences = null
+    }
+
+    @Test
+    fun strictStyle_followsSelectedThemeAndRestoresCustomAppearance() {
+        AppearanceManager.setColorMode(ColorMode.LIGHT)
+        AppearanceManager.setTheme(ColorScheme.THEME_ZHIHU_BLUE)
+        AppearanceManager.setGlassComponents(true)
+        AppearanceManager.setAmbientGlow(true)
+        AppearanceManager.setCornerRadius(CornerStyle.ROUNDED)
+        val before = AppearanceManager.snapshot()
+        val primary = ColorScheme.PRIMARY
+        val background = ColorScheme.BACKGROUND
+
+        AppearanceManager.setUiStyle(UiStyle.STRICT)
+        assertTrue(UiStyle.isStrict())
+        assertFalse(ColorMode.isLight())
+        assertFalse(GlassStyle.isEnabled())
+        assertFalse(ColorScheme.hasWindowBackdrop())
+        // 严格 M3 不再用固定紫粉表：自绘色表就是所选主题（知乎蓝）的暗色表。
+        assertEquals(ColorScheme.ZhihuBlue.BACKGROUND, ColorScheme.BACKGROUND)
+        assertEquals(ColorScheme.ZhihuBlue.PRIMARY, ColorScheme.PRIMARY)
+        assertEquals(ColorScheme.ZhihuBlue.PRIMARY, ColorScheme.darkColors().PRIMARY)
+        assertEquals(ColorMode.LIGHT, ColorMode.current())
+        assertEquals(before.cornerRadius, CornerStyle.current())
+
+        AppearanceManager.setUiStyle(before.uiStyle)
+        assertTrue(ColorMode.isLight())
+        assertTrue(GlassStyle.isEnabled())
+        assertTrue(ColorScheme.hasWindowBackdrop())
+        assertEquals(primary, ColorScheme.PRIMARY)
+        assertEquals(background, ColorScheme.BACKGROUND)
+    }
+
+    @Test
+    fun monetSwitch_fallsBackToSelectedThemeWhenDynamicColorUnavailable() {
+        AppearanceManager.setUiStyle(UiStyle.STRICT)
+        AppearanceManager.setTheme(ColorScheme.THEME_CLASSIC_TERMINAL)
+        val version = AppearanceManager.version()
+
+        AppearanceManager.setMonetEnabled(true)
+        assertTrue(UiStyle.isMonetEnabled())
+        assertEquals(version + 1, AppearanceManager.version())
+        // 纯 JVM 没有系统动态色上下文：取色失败，回退到所选主题（经典终端）的暗色表。
+        assertEquals(ColorScheme.ClassicTerminal.PRIMARY, ColorScheme.PRIMARY)
+        assertEquals(ColorScheme.ClassicTerminal.BACKGROUND, ColorScheme.BACKGROUND)
+
+        AppearanceManager.setMonetEnabled(false)
+        assertFalse(UiStyle.isMonetEnabled())
+        assertEquals(ColorScheme.ClassicTerminal.PRIMARY, ColorScheme.PRIMARY)
+    }
+
+    @Test
+    fun strictStyle_hasItsOwnSlotAndPreservesExistingKeys() {
+        assertEquals(UiStyle.VALUES.size, UiStyle.DISPLAY_NAMES.size)
+        assertEquals(UiStyle.M3, UiStyle.normalize(null))
+        assertEquals(UiStyle.M3, UiStyle.normalize("unknown"))
+        for (style in listOf("m3", "classic", "energy", "m3_strict")) {
+            assertEquals(style, UiStyle.normalize(style))
+        }
+        // 26.12.17：液态玻璃不再是一档风格，旧存档值归一成严格 M3（开关由 UiStyle.current 补写）。
+        assertEquals(UiStyle.STRICT, UiStyle.normalize(UiStyle.LIQUID))
+        val overlay = UiStyle.overlayResId(UiStyle.STRICT, light = false)
+        assertTrue(overlay != 0)
+        assertEquals(overlay, UiStyle.overlayResId(UiStyle.STRICT, light = true))
+    }
+
+    @Test
+    fun liquidGlass_isAnIndependentSwitch() {
+        AppearanceManager.setUiStyle(UiStyle.M3)
+        assertFalse(UiStyle.isLiquid())
+        AppearanceManager.setLiquidGlass(true)
+        assertTrue(UiStyle.isLiquid())
+        // 开关只管效果，不动界面风格、配色和字号
+        assertEquals(UiStyle.M3, UiStyle.current())
+        assertFalse(UiStyle.isStrict())
+        assertEquals(0, UiStyle.overlayResId(UiStyle.M3))
+        assertTrue(UiStyle.overlayResId(UiStyle.STRICT) != 0)
+        AppearanceManager.setLiquidGlass(false)
+        assertFalse(UiStyle.isLiquid())
+    }
+
+    @Test
+    fun legacyLiquidStyle_migratesToStrictPlusLiquidSwitch() {
+        SharedPreferencesUtil.putString(UiStyle.KEY, UiStyle.LIQUID)
+        assertEquals(UiStyle.STRICT, UiStyle.current())
+        assertTrue(UiStyle.isLiquid())
+        // 迁移只发生一次：存档里的档位值被改写，下次直接读到 STRICT
+        assertEquals(UiStyle.STRICT, SharedPreferencesUtil.getString(UiStyle.KEY, ""))
     }
 
     // ==================== 版本号 ====================

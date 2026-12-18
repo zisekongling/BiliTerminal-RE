@@ -121,10 +121,10 @@ class EmoteActivity : BaseActivity() {
                             } catch (e: java.util.concurrent.ExecutionException) {
                                 // 页签文字已就绪，单个图标加载失败时仅记日志降级，不再弹窗打断操作（QQ#49）
                                 Logu.w("EmoteActivity", "加载表情列表图标失败：" + e.message)
-                                restoreTabLabel(finalI)
+                                restoreTabLabel(tabLayout, finalI)
                             } catch (e: InterruptedException) {
                                 Thread.currentThread().interrupt()
-                                restoreTabLabel(finalI)
+                                restoreTabLabel(tabLayout, finalI)
                             }
                         }
                     }
@@ -136,7 +136,7 @@ class EmoteActivity : BaseActivity() {
     }
 
     /** 图标加载失败或线程被中断时，把仍未拿到图标的页签恢复为显示文字。 */
-    private fun restoreTabLabel(index: Int) {
+    private fun restoreTabLabel(tabLayout: TabLayout, index: Int) {
         runOnUiThread {
             val tab = tabLayout.getTabAt(index) ?: return@runOnUiThread
             if (tab.icon == null) tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_LABELED

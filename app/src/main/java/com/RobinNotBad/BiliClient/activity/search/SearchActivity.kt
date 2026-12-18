@@ -28,6 +28,7 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.SearchHistoryAdapter
 import com.RobinNotBad.BiliClient.adapter.SearchSuggestionsAdapter
@@ -139,6 +140,7 @@ class SearchActivity : InstanceActivity() {
             searchBar = findViewById(R.id.searchbar)
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
+            WearShapes.search(keywordInput, historyRecyclerview, suggestionsRecyclerview)
             historyClearButton = findViewById(R.id.history_clear_button)
             historyClearButton.setOnClickListener { showClearHistoryConfirm() }
 

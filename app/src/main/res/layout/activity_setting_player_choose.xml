@@ -329,7 +329,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="3dp">
+                    style="@style/SettingsSwitchContent">
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/dash_switch"
@@ -343,7 +343,8 @@
                         android:id="@+id/dash_switch_desc"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="6dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_marginEnd="6dp"
                         android:layout_marginTop="1dp"
                         android:layout_marginBottom="4dp"
                         android:text="@string/desc_player_dash_enable"

@@ -1,14 +1,18 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.cardview.widget.CardView
+import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.Logu
+import com.google.android.material.R as MaterialR
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -54,6 +58,13 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
+        if (UiStyle.isStrict()) {
+            val root = activity.findViewById<View>(android.R.id.content) ?: return
+            applyStrict(root)
+            // 遍历之后才 addView 的行（设置索引页 asyncInflate、RecyclerView 复用项）同样要补齐严格档样式。
+            if (root is ViewGroup) hookStrict(root)
+            return
+        }
         val typeface = FontStyle.typeface(activity)
         // 默认「方角」时 XML 里就是目标值，不需要任何运行时覆盖 → 只有非默认档才取 radius
         val radius = if (CornerStyle.needsRuntimeOverride()) CornerStyle.radiusPx(activity) else null
@@ -67,6 +78,77 @@ object AppearanceApplier {
 
         val root = activity.findViewById<View>(android.R.id.content) ?: return
         apply(root, typeface, radius, stroke, spacing)
+    }
+
+    /** XML 里显式指定 ButtonStyle 的按钮不会重新读取 materialButtonStyle，需在这里补齐严格档。 */
+    private fun applyStrict(view: View) {
+        if (view is MaterialButton) {
+            val context = view.context
+            val primary = ThemeAttrs.color(context, MaterialR.attr.colorPrimary)
+            val primaryContainer = ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer)
+            val onPrimary = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimary)
+            val onSurface = ThemeAttrs.color(context, MaterialR.attr.colorOnSurface)
+            fun alpha(color: Int, a: Int) = (a shl 24) or (color and 0x00FFFFFF)
+            // 实心按钮的填充 / 内容色取当前主题的 M3 角色（跟随所选主题与莫奈取色），不再读固定紫粉资源。
+            val fill = if (UiStyle.isLiquid()) {
+                ContextCompat.getColorStateList(context, R.color.liquid_button)
+            } else {
+                ColorStateList(
+                    arrayOf(
+                        intArrayOf(-android.R.attr.state_enabled),
+                        intArrayOf(android.R.attr.state_pressed),
+                        intArrayOf(android.R.attr.state_focused),
+                        intArrayOf()
+                    ),
+                    intArrayOf(alpha(onSurface, 0x1F), primaryContainer, primary, primary)
+                )
+            }
+            val content = ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(alpha(onPrimary, 0x61), onPrimary)
+            )
+            val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
+            // 行数、内缩和最小宽度由主题与布局决定，兼顾单行操作键和多行选集标题。
+            val height = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
+            view.minimumHeight = maxOf(view.minimumHeight, height + view.insetTop + view.insetBottom)
+            view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
+                if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
+            ))
+            view.rippleColor = ColorStateList.valueOf(
+                ThemeAttrs.color(context, MaterialR.attr.colorControlHighlight)
+            )
+            if (isTextButton) {
+                view.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+                view.setTextColor(primary)
+                view.iconTint = ColorStateList.valueOf(primary)
+            } else {
+                view.backgroundTintList = fill
+                view.setTextColor(content)
+                view.iconTint = content
+            }
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) applyStrict(view.getChildAt(index))
+        }
+    }
+
+    /** 给严格档的每个容器挂层级监听，覆盖遍历之后动态加进来的按钮与嵌套容器。 */
+    private fun hookStrict(group: ViewGroup) {
+        if (hookedGroups.containsKey(group)) return
+        hookedGroups[group] = true
+        group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) {
+                applyStrict(child)
+                if (child is ViewGroup) hookStrict(child)
+            }
+
+            override fun onChildViewRemoved(parent: View, child: View) = Unit
+        })
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child is ViewGroup) hookStrict(child)
+        }
     }
 
     private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {

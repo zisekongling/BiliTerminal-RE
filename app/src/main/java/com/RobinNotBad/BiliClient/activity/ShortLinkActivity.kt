@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.util.DeepLinkDispatcher
 import com.RobinNotBad.BiliClient.util.DeepLinkInput
@@ -35,6 +36,7 @@ class ShortLinkActivity : InstanceActivity() {
         setMenuClick()
 
         val input = findViewById<EditText>(R.id.short_link_input)
+        WearShapes.search(input)
         val openButton = findViewById<MaterialButton>(R.id.btn_short_link_open)
 
         // 预留：别的页面以后要「带着一条链接直接进本页」时用 EXTRA_LINK，无需再改这里

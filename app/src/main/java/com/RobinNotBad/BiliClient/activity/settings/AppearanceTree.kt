@@ -14,6 +14,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -57,8 +58,8 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
-        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
+        COLOR_MODE, THEME, MONET, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
+        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, LIQUID_GLASS, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
@@ -145,10 +146,16 @@ object AppearanceTree {
             default = ColorScheme.THEME_DEFAULT,
             effect = Effect.THEME, options = Options.THEME, keywords = "配色 主题色 紫色"
         ),
+        // 莫奈取色：Android 12+ 优先用系统动态色，关闭 / 旧系统 / 取色失败回退所选主题。
+        Node(
+            "monet_color", GROUP_THEME, Kind.SWITCH, R.string.setting_index_monet_color,
+            R.string.desc_setting_index_monet_color, SettingsKeys.UI_MONET, default = "false",
+            effect = Effect.MONET, keywords = "莫奈 取色 动态色 系统取色 壁纸 Material You"
+        ),
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
             R.string.desc_setting_index_ui_style, UiStyle.KEY, default = UiStyle.DEFAULT,
-            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格"
+            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格 严格 M3 Material 3 Wear 液态玻璃 折射"
         ),
         Node(
             "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,
@@ -186,6 +193,12 @@ object AppearanceTree {
             R.string.desc_setting_ambient_glow_source, AmbientGlow.KEY_SOURCE,
             default = AmbientGlow.DEFAULT_SOURCE,
             effect = Effect.AMBIENT_GLOW_SOURCE, options = Options.AMBIENT_SOURCE, keywords = "光晕位置"
+        ),
+        // 26.12.17：液态玻璃从「界面风格」第五档拆出来，变成任何风格下都能开的独立效果。
+        Node(
+            "liquid_glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_liquid_glass,
+            R.string.desc_setting_index_liquid_glass, SettingsKeys.UI_LIQUID_GLASS, default = "false",
+            effect = Effect.LIQUID_GLASS, keywords = "液态玻璃 玻璃 折射 透镜 液态"
         ),
         Node(
             "glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_glass_components,
@@ -370,6 +383,27 @@ object AppearanceTree {
 
     /** 某一组里的条目，顺序即页面顺序。 */
     fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
+
+    /**
+     * 这个节点此刻是否该出现——分组页与设置搜索**共用这一个判据**，别再各写一套
+     * （以前分组页过滤、搜索却直接遍历 [nodesOf]，会把隐藏项搜出来）。
+     *
+     * - 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 [IslandPolicy.FEATURE_ENABLED]）；
+     * - 液态玻璃开启时隐藏旧的「玻璃质感」开关与预设：两套半透明机制互斥
+     *   （见 [com.RobinNotBad.BiliClient.ui.appearance.GlassStyle.isEnabled]）。
+     */
+    fun isNodeVisible(
+        node: Node,
+        liquid: Boolean = UiStyle.isLiquid(),
+        island: Boolean = IslandPolicy.FEATURE_ENABLED
+    ): Boolean {
+        if (node.gate == Gate.ISLAND_ENABLED && !island) return false
+        if (liquid && (node.effect == Effect.GLASS || node.effect == Effect.GLASS_PRESET)) return false
+        return true
+    }
+
+    /** 某一组此刻可见的条目；分组页和设置搜索索引都从这里取，不再直接遍历 [nodesOf]。 */
+    fun visibleNodesOf(group: String): List<Node> = nodesOf(group).filter { isNodeVisible(it) }
 
     fun group(id: String): GroupNode? = GROUPS.firstOrNull { it.id == id }
 

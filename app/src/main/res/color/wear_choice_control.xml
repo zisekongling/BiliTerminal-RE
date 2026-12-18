@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 严格档单选圆点底色。API 19/20 没有主题属性版（见 res/color-v21/ 同名文件），
+     这里退回默认配色，至少能看清选中态，而不是把 ?attr 引用当成色值。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/wear_pink_primary" />
+    <item android:color="@color/text_secondary_dark" />
+</selector>

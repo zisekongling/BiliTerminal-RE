@@ -38,14 +38,15 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 object ClassicSwitchFactory {
 
     /**
-     * 把 [root] 这棵树里所有 [MaterialSwitch] 就地换成 [SwitchMaterial]。
-     * 非经典风格直接返回，什么都不做。
+     * 经典档更换控件类。严格档只换轨道与滑块，沿用 MaterialSwitch 的点击、拖动及读屏语义。
      */
     fun applyTo(root: View?) {
-        if (root == null || !UiStyle.isClassic()) return
+        if (root == null) return
+        val style = UiStyle.current()
+        if (!UiStyle.isClassic(style) && !UiStyle.isStrict(style)) return
         val targets = ArrayList<MaterialSwitch>()
         collect(root, targets)
-        targets.forEach { replace(it) }
+        if (UiStyle.isStrict(style)) targets.forEach(WearShapes::toggle) else targets.forEach(::replace)
     }
 
     private fun collect(view: View, out: MutableList<MaterialSwitch>) {

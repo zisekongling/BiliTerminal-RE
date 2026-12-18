@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 严格 M3 的样式覆盖层：只管形状、触控尺寸、字号与文本角色。
+     颜色不再写死紫色：全部取当前主题的 M3 角色（themes.xml + colors_wear_m3.xml 的 wear_* 色表）；
+     莫奈取色开启时由 values-v31/themes_monet.xml 把同一组角色换成系统动态色。
+     Kotlin 侧自绘控件也从同一组 ?attr/ 角色取色（见 ThemeAttrs / WearShapes / PlayerSlider）。 -->
+<resources>
+    <dimen name="strict_corner_large">26dp</dimen>
+    <dimen name="strict_button_height">52dp</dimen>
+    <!-- 小于 200dp 的窄表盘。其余字号按可用宽度在 w200dp、w300dp 两档覆盖。 -->
+    <dimen name="strict_title_medium">14sp</dimen>
+    <dimen name="strict_title_small">13sp</dimen>
+    <dimen name="strict_label_medium">13sp</dimen>
+    <dimen name="strict_label_small">12sp</dimen>
+    <dimen name="strict_body_medium">12sp</dimen>
+    <dimen name="strict_body_small">11sp</dimen>
+
+    <style name="CardStyle.Strict" parent="CardStyle">
+        <item name="cardCornerRadius">@dimen/strict_corner_large</item>
+    </style>
+
+    <style name="ButtonStyle.Strict" parent="Widget.Material3.Button">
+        <item name="android:minHeight">@dimen/strict_button_height</item>
+        <item name="android:minWidth">@dimen/touch_min</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:textSize">@dimen/strict_label_medium</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+        <item name="elevation">0dp</item>
+        <item name="cornerRadius">999dp</item>
+        <item name="backgroundTint">?attr/colorPrimary</item>
+        <item name="android:textColor">?attr/colorOnPrimary</item>
+        <item name="iconTint">?attr/colorOnPrimary</item>
+    </style>
+
+    <style name="ButtonStyle.Strict.Text" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:minHeight">@dimen/touch_min</item>
+        <item name="android:textSize">@dimen/strict_label_small</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="cornerRadius">999dp</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="iconTint">?attr/colorPrimary</item>
+    </style>
+
+    <style name="EditTextStyle.Strict" parent="Widget.AppCompat.EditText">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textColorHint">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textColorHighlight">?attr/colorPrimaryContainer</item>
+        <item name="android:textSize">@dimen/strict_body_medium</item>
+    </style>
+
+    <style name="ThemeOverlay.ReBili.UiStyle.Strict" parent="ThemeOverlay.ReBili.Player.Strict">
+        <item name="android:textViewStyle">@style/TextViewStyle.Strict</item>
+        <item name="materialCardViewStyle">@style/CardStyle.Strict</item>
+        <item name="materialButtonStyle">@style/ButtonStyle.Strict</item>
+        <item name="reBiliActionButtonStyle">@style/ButtonStyle.Strict</item>
+        <item name="reBiliTextButtonStyle">@style/ButtonStyle.Strict.Text</item>
+        <item name="wearRowTint">@color/wear_setting_container</item>
+        <item name="wearChoiceBackground">@drawable/wear_choice</item>
+        <item name="editTextStyle">@style/EditTextStyle.Strict</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
+        <item name="reBiliTextSizePageTitle">@dimen/strict_title_medium</item>
+        <item name="reBiliTextSizePageClock">@dimen/strict_body_small</item>
+        <item name="reBiliTextSizeBody">@dimen/strict_body_medium</item>
+        <item name="reBiliTextSizeCardTitle">@dimen/strict_title_small</item>
+        <item name="reBiliTextSizeCardCaption">@dimen/strict_body_small</item>
+        <item name="reBiliTextSizeSegmentedLabel">@dimen/strict_label_small</item>
+
+        <!-- 播放器皮肤角色也指向当前主题的 M3 角色，不再写死紫色。 -->
+        <item name="playerSurfaceContainer">?attr/colorSurfaceContainer</item>
+        <item name="playerSurfaceContainerHigh">?attr/colorSurfaceContainerHigh</item>
+        <item name="playerOnSurface">?attr/colorOnSurface</item>
+        <item name="playerOnSurfaceWeak">?attr/colorOnSurfaceVariant</item>
+        <item name="playerOnSurfaceVariant">?attr/colorOnSurfaceVariant</item>
+        <item name="playerOutlineVariant">?attr/colorOutlineVariant</item>
+    </style>
+
+    <style name="TextViewStyle.Strict" parent="TextViewStyle">
+        <item name="android:textSize">@dimen/strict_body_medium</item>
+    </style>
+</resources>

@@ -615,16 +615,22 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
-    /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
+    /** 树里任一分组页的条目，全部来自 [AppearanceTree.visibleNodesOf]（与设置搜索同一可见性判据）。 */
     private fun buildTreeGroup(groupId: String) {
-        for (node in AppearanceTree.nodesOf(groupId)) {
-            if (gateOpen(node.gate)) renderNode(node)
+        val strict = UiStyle.isStrict()
+        val liquid = UiStyle.isLiquid()
+        if (strict && (groupId == AppearanceTree.GROUP_VISUAL || groupId == AppearanceTree.GROUP_BACKDROP)) {
+            note(getString(R.string.strict_style_preferences))
         }
-    }
-
-    private fun gateOpen(gate: AppearanceTree.Gate): Boolean = when (gate) {
-        AppearanceTree.Gate.ALWAYS -> true
-        AppearanceTree.Gate.ISLAND_ENABLED -> IslandPolicy.FEATURE_ENABLED
+        if (liquid && groupId == AppearanceTree.GROUP_VISUAL) {
+            note(getString(R.string.liquid_style_preferences))
+        }
+        for (node in AppearanceTree.visibleNodesOf(groupId)) {
+            renderNode(node)
+            if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
+                note(getString(R.string.strict_style_preferences))
+            }
+        }
     }
 
     private fun renderNode(node: AppearanceTree.Node) {
@@ -775,6 +781,16 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setGlassComponents(checked)
                 recreateAfterSwitchAnim()
             }
+            // 液态玻璃独立于风格：只切这一个布尔，不动风格、配色和字号。
+            AppearanceTree.Effect.LIQUID_GLASS -> {
+                AppearanceManager.setLiquidGlass(checked)
+                recreateAfterSwitchAnim()
+            }
+            // 莫奈取色独立于风格：只切系统动态色来源，关掉即回到所选主题。
+            AppearanceTree.Effect.MONET -> {
+                AppearanceManager.setMonetEnabled(checked)
+                recreateAfterSwitchAnim()
+            }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
                 applyRoundMode(checked)
@@ -806,7 +822,16 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.UI_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setUiStyle(newValue)
-                recreate()
+                // 选择器已先写入新值。按回传的两个档位判断夜间位变化，避免重建两次。
+                val strictChanged = UiStyle.isStrict(oldValue) != UiStyle.isStrict(newValue)
+                if (strictChanged) {
+                    BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                }
+                if (strictChanged && ColorMode.current() == ColorMode.LIGHT) {
+                    ColorMode.applyGlobal()
+                } else {
+                    recreate()
+                }
             }
             AppearanceTree.Effect.MENU_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setMenuStyle(newValue)

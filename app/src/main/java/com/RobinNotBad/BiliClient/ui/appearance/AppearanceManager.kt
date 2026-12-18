@@ -49,7 +49,7 @@ object AppearanceManager {
     data class Appearance(
         val themeKey: String,
         val colorMode: String,
-        /** 界面风格（[UiStyle.M3] / [UiStyle.CLASSIC]）。 */
+        /** 界面风格，见 [UiStyle.VALUES]。 */
         val uiStyle: String,
         /** 菜单样式（[MenuStyle.FOLLOW] / [MenuStyle.ICON] / [MenuStyle.TEXT]）。 */
         val menuStyle: String,
@@ -66,6 +66,8 @@ object AppearanceManager {
         val glassComponents: Boolean,
         /** 玻璃质感预设档位（[GlassPreset.BALANCED] / [GlassPreset.STEADY] / [GlassPreset.CRYSTAL]）。 */
         val glassPreset: String,
+        /** 液态玻璃效果开关（独立于界面风格，见 [UiStyle.isLiquid]）。 */
+        val liquidGlass: Boolean,
         val version: Int
     )
 
@@ -97,6 +99,7 @@ object AppearanceManager {
         ambientGlowSource = AmbientGlow.currentSource(),
         glassComponents = GlassStyle.isEnabled(),
         glassPreset = GlassPreset.current(),
+        liquidGlass = UiStyle.isLiquid(),
         version = version()
     )
 
@@ -124,6 +127,7 @@ object AppearanceManager {
     /** 写入界面风格（已规整到合法值）。风格在创建页面时决定，靠版本号让其它页面重建。 */
     fun setUiStyle(value: String) {
         SharedPreferencesUtil.putStringSync(UiStyle.KEY, UiStyle.normalize(value))
+        ColorScheme.invalidateCache()
         bumpVersion()
     }
 
@@ -190,6 +194,28 @@ object AppearanceManager {
     /** 写入玻璃质感预设档位（已规整到合法值）。与开关一样在创建页面时决定样式，靠版本号让其它页面重建。 */
     fun setGlassPreset(value: String) {
         SharedPreferencesUtil.putStringSync(GlassPreset.KEY, GlassPreset.normalize(value))
+        bumpVersion()
+    }
+
+    /**
+     * 写入液态玻璃效果开关。
+     *
+     * 与界面风格互相独立——不动风格、配色和字号，只决定是否在窗口背景上画液态玻璃。
+     * 靠 [bumpVersion] 让已创建的页面在下次 `onResume` 时重建。
+     */
+    fun setLiquidGlass(enabled: Boolean) {
+        SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_LIQUID_GLASS, enabled)
+        bumpVersion()
+    }
+
+    /**
+     * 莫奈取色开关（Android 12+ 系统动态色）。与界面风格、配色互相独立：
+     * 关掉、旧系统或系统取色失败时都回退到所选主题。写入后清空色表缓存并递增版本号，
+     * 已创建的页面会在下次 `onResume` 时重建。
+     */
+    fun setMonetEnabled(enabled: Boolean) {
+        SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_MONET, enabled)
+        ColorScheme.invalidateCache()
         bumpVersion()
     }
 

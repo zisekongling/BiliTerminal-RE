@@ -15,8 +15,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.adapter.WearSettingRows
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -41,6 +44,7 @@ class SettingMainActivity : InstanceActivity() {
         asyncInflate(R.layout.activity_setting_main) { _, _ ->
             settingsContainer = findViewById(R.id.settings_container)
             searchInput = findViewById(R.id.search_input)
+            WearShapes.search(searchInput)
             searchInput.addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
@@ -100,10 +104,7 @@ class SettingMainActivity : InstanceActivity() {
     /** 添加一条搜索结果卡片，点击跳转到对应设置页/分组并定位。 */
     private fun addResult(entry: SettingsIndex.Entry) {
         val header = layoutInflater.inflate(R.layout.cell_group_header, settingsContainer, false) as MaterialCardView
-        header.findViewById<ImageView>(R.id.group_icon).setImageResource(R.drawable.icon_menu_search)
-        header.findViewById<TextView>(R.id.group_title).text = SettingText.resolve(this, entry.name)
-        header.findViewById<TextView>(R.id.group_desc).text = SettingText.resolve(this, entry.desc)
-        header.findViewById<ImageView>(R.id.group_arrow).setImageResource(R.drawable.arrow_forward)
+        bindHeader(header, R.drawable.icon_menu_search, entry.name, SettingText.resolve(this, entry.desc))
         header.setOnClickListener { entry.open(this) }
         settingsContainer.addView(header)
     }
@@ -216,14 +217,24 @@ class SettingMainActivity : InstanceActivity() {
         }
     }
 
-    /** 把一张卡片填满：图标、标题、副标题、箭头、点击目标。 */
-    private fun bindGroupHeader(header: MaterialCardView, spec: GroupSpec) {
-        header.findViewById<ImageView>(R.id.group_icon).setImageResource(spec.iconRes)
-        header.findViewById<TextView>(R.id.group_title).text = SettingText.resolve(this, spec.title)
-        header.findViewById<TextView>(R.id.group_desc).text = spec.desc
-        // 箭头始终向前，表示跳转
-        header.findViewById<ImageView>(R.id.group_arrow).setImageResource(R.drawable.arrow_forward)
+    /** 设置分组和搜索结果共用一套行布局，所有改动都在主线程完成。 */
+    private fun bindHeader(header: MaterialCardView, iconRes: Int, title: String, description: String) {
+        val icon = header.findViewById<ImageView>(R.id.group_icon)
+        val label = header.findViewById<TextView>(R.id.group_title)
+        val caption = header.findViewById<TextView>(R.id.group_desc)
+        val arrow = header.findViewById<ImageView>(R.id.group_arrow)
+        icon.setImageResource(iconRes)
+        label.text = SettingText.resolve(this, title)
+        caption.text = description
+        if (UiStyle.isStrict()) {
+            WearSettingRows.navigation(header, icon, label, caption, arrow)
+        } else {
+            arrow.setImageResource(R.drawable.arrow_forward)
+        }
+    }
 
+    private fun bindGroupHeader(header: MaterialCardView, spec: GroupSpec) {
+        bindHeader(header, spec.iconRes, spec.title, spec.desc)
         header.setOnClickListener {
             if (spec.onClick != null) {
                 // 私有注入里的页面：公开侧拿不到那个 Class，只能走 OptionalFeatures 门面

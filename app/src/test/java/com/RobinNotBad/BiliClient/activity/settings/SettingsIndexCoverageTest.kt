@@ -1,6 +1,8 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -15,6 +17,11 @@ class SettingsIndexCoverageTest {
 
     private val source = File(
         "src/main/java/com/RobinNotBad/BiliClient/activity/settings/SettingsIndex.kt"
+    ).readText()
+
+    /** 分组页的源码：与搜索索引共用同一个可见性判据，这里断言它没再自己另写一套。 */
+    private val groupPageSource = File(
+        "src/main/java/com/RobinNotBad/BiliClient/activity/settings/SettingGroupActivity.kt"
     ).readText()
 
     /** 去掉空白后的源码，用来断言「写法」而不受换行 / 缩进影响。 */
@@ -66,21 +73,47 @@ class SettingsIndexCoverageTest {
     }
 
     @Test
-    fun `灵动岛入口仍在树里且索引仍受功能总开关控制`() {
-        assertTrue(
-            "树里应当还有 gate = ISLAND_ENABLED 的灵动岛入口",
-            nodes.any { it.gate == AppearanceTree.Gate.ISLAND_ENABLED }
+    fun `灵动岛入口仍在树里且搜索与分组页共用同一个可见性判据`() {
+        val island = nodes.firstOrNull { it.gate == AppearanceTree.Gate.ISLAND_ENABLED }
+        assertTrue("树里应当还有 gate = ISLAND_ENABLED 的灵动岛入口", island != null)
+        // 总闸关着时 isNodeVisible 必须把它挡掉；默认参数也要真的接上 IslandPolicy.FEATURE_ENABLED。
+        assertFalse(
+            "总闸关着时灵动岛入口不应可见",
+            AppearanceTree.isNodeVisible(island!!, liquid = false, island = false)
         )
         assertTrue(
-            "SettingsIndex 里的灵动岛条目必须跟着 IslandPolicy.FEATURE_ENABLED 一起出现 / 消失",
-            source.contains("IslandPolicy.FEATURE_ENABLED")
+            "isNodeVisible 的默认 island 参数必须读 IslandPolicy.FEATURE_ENABLED",
+            AppearanceTree.isNodeVisible(island, liquid = false) == IslandPolicy.FEATURE_ENABLED
         )
+        assertTrue(
+            "SettingsIndex 必须用 AppearanceTree.visibleNodesOf 取可见条目（不能直接 nodesOf）",
+            compact.contains("AppearanceTree.visibleNodesOf(group.id)") && !compact.contains("AppearanceTree.nodesOf(group.id)")
+        )
+        assertTrue(
+            "分组页也必须用 AppearanceTree.visibleNodesOf，不能再自己 gateOpen",
+            groupPageSource.contains("AppearanceTree.visibleNodesOf(groupId)") && !groupPageSource.contains("gateOpen")
+        )
+    }
+
+    @Test
+    fun `液态玻璃开启时旧的玻璃质感与预设从页面和搜索一起隐藏`() {
+        val glass = nodes.filter {
+            it.effect == AppearanceTree.Effect.GLASS || it.effect == AppearanceTree.Effect.GLASS_PRESET
+        }
+        assertEquals("树里应当还有玻璃质感开关与预设两行", 2, glass.size)
+        for (node in glass) {
+            assertFalse("液态玻璃开启时应隐藏 ${node.id}", AppearanceTree.isNodeVisible(node, liquid = true))
+            assertTrue("液态玻璃关闭时应显示 ${node.id}", AppearanceTree.isNodeVisible(node, liquid = false))
+        }
+        val switch = AppearanceTree.node("liquid_glass")
+        assertTrue("树里应有液态玻璃开关节点", switch != null)
+        assertTrue("液态玻璃开关自身不能因液态玻璃开启而被隐藏", AppearanceTree.isNodeVisible(switch!!, liquid = true))
     }
 
     @Test
     fun `外观索引由树派生且高亮名与页内同源`() {
         assertTrue("外观索引应从 AppearanceTree.GROUPS 派生", compact.contains("AppearanceTree.GROUPS"))
-        assertTrue("外观索引应遍历组内节点", compact.contains("AppearanceTree.nodesOf(group.id)"))
+        assertTrue("外观索引应遍历组内可见节点", compact.contains("AppearanceTree.visibleNodesOf(group.id)"))
         // highlight 必须用 text(node.title)：设置页那一行的 SettingSection.name 取的是同一个 res id，
         // 换个写法就会跳过去但不高亮。
         assertTrue("highlight 必须用 text(node.title)", compact.contains("text(node.title)"))

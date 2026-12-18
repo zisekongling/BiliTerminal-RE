@@ -56,7 +56,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingVertical="3dp"
+                style="@style/SettingsSwitchContent"
                 android:orientation="vertical">
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -72,7 +72,8 @@
                     android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="6dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_marginTop="1dp"
                     android:layout_marginBottom="4dp"
                     android:text="@string/desc_key_binding"

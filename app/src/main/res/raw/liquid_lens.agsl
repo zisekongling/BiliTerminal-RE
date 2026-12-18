@@ -1,0 +1,42 @@
+// 在窗口纹理上按圆角矩形的内侧距离计算透镜厚度，坐标以控件所在内容区为准。
+uniform shader backdrop;
+uniform float2 textureScale;
+uniform float4 panel;
+uniform float radius;
+uniform float density;
+uniform float pressed;
+// 玻璃底色 / 高光 / 亮度上限由 Kotlin 侧按亮暗主题角色传入（暗色压暗、亮色提亮）。
+uniform float3 tint;
+uniform float3 gleamColor;
+uniform float lumaCap;
+
+half4 main(float2 point) {
+    float2 center = (panel.xy + panel.zw) * 0.5;
+    float2 halfSize = (panel.zw - panel.xy) * 0.5;
+    float2 delta = point - center;
+    float2 q = abs(delta) - halfSize + radius;
+    float2 outer = max(q, float2(0.0));
+    float distanceIn = radius - length(outer) - min(max(q.x, q.y), 0.0);
+    float2 normal = length(outer) > 0.001
+        ? normalize(outer) * sign(delta)
+        : (q.x > q.y ? float2(sign(delta.x), 0.0) : float2(0.0, sign(delta.y)));
+    float bevel = min(min(halfSize.x, halfSize.y), density * (10.0 + pressed * 3.0));
+    float edge = 1.0 - smoothstep(0.0, bevel, distanceIn);
+    float2 bend = normal * edge * edge * bevel * (0.85 + 0.28 * pressed);
+    float2 uv = (point - bend - delta * 0.035) * textureScale;
+    float2 spread = normal * edge * density * textureScale * 0.75;
+    half3 image = backdrop.eval(uv).rgb;
+    if (edge > 0.01) {
+        image.r = backdrop.eval(uv + spread).r;
+        image.b = backdrop.eval(uv - spread).b;
+    }
+
+    // 只给向光侧和对侧的窄边提亮，面内压暗亮背景，让前景保持可读。
+    float light = dot(normal, float2(-0.60, -0.80));
+    float rim = 1.0 - smoothstep(0.0, 1.45 * density, distanceIn);
+    float gleam = (0.12 + 0.54 * abs(light)) * rim + edge * max(light, 0.0) * 0.12;
+    float3 glass = float3(image) * 0.66 + tint;
+    glass *= min(1.0, lumaCap / max(dot(glass, float3(0.2126, 0.7152, 0.0722)), 0.001));
+    glass = mix(glass, gleamColor, gleam + pressed * 0.08);
+    return half4(half3(glass), 1.0);
+}

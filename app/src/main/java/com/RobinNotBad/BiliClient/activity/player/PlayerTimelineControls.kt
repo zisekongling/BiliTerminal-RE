@@ -387,6 +387,8 @@ private fun PlayerActivity.attachDampedSeek(bar: SeekBar) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (trackPx <= 0f) return@setOnTouchListener true
+                // 阻尼监听接管了原生触摸，手动同步 M3 抓手的按压态。
+                if (strictStyle) bar.isPressed = true
                 downX = event.x
                 anchorFraction = bar.progress.toFloat() / bar.max
                 tapFraction = ((event.x - bar.paddingLeft) / trackPx).coerceIn(0f, 1f)
@@ -410,6 +412,7 @@ private fun PlayerActivity.attachDampedSeek(bar: SeekBar) {
                 true
             }
             MotionEvent.ACTION_UP -> {
+                if (strictStyle) bar.isPressed = false
                 val target = if (dragged) bar.progress.toLong()
                 else (tapFraction * bar.max).toInt().toLong()
                 Logu.d("seek", "damp up target=" + target + " dragged=" + dragged)
@@ -418,6 +421,7 @@ private fun PlayerActivity.attachDampedSeek(bar: SeekBar) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 // 触摸被父容器/系统收走：不跳转，只把拖动状态与预览收回来
+                if (strictStyle) bar.isPressed = false
                 isSeeking = false
                 newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
                 autohideReset()

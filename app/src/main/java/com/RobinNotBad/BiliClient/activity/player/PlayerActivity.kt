@@ -1737,6 +1737,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         newPlayerUi?.let {
             findViewById<View>(R.id.root_layout)?.post { applyPlayerButtonLayout() }
         }
+        // 严格档的滑块高度按可用高度 220dp 分档、字幕避让依赖它；旋转不重建页面，就地重算。
+        refreshStrictControlsForScreen()
 
         Logu.v("旋转屏幕结束")
     }

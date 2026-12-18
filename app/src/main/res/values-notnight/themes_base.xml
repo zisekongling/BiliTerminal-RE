@@ -3,6 +3,8 @@
      播放器皮肤属性的默认值与暗色版完全一致：播放器恒用暗色控件，不跟随明暗模式。 -->
 <resources>
     <style name="Base.Theme.BiliTerminal" parent="Theme.Material3.Light.NoActionBar">
+        <item name="reBiliActionButtonStyle">@style/ButtonStyle</item>
+        <item name="reBiliTextButtonStyle">@style/Widget.MaterialComponents.Button.TextButton</item>
         <item name="playerVideoBackground">@color/player_m3_video_background</item>
         <item name="playerOnSurface">@color/player_m3_on_surface</item>
         <item name="playerOnSurfaceWeak">@color/player_m3_on_surface_weak</item>
