@@ -63,6 +63,7 @@ object ThemePackageCodec {
                     if (parsed.document != null) {
                         allErrors.addAll(PlayerHudContract.validate(parsed.document, targetKey, definition))
                         allErrors.addAll(MenuSurfaceContract.validate(parsed.document, targetKey, definition))
+                        allErrors.addAll(ListPageSurfaceContract.checkMapping(parsed.document, targetKey, definition))
                     }
                     if (!parsed.isValid) {
                         allErrors.add("layouts[$targetKey] ($relPath) 校验失败：${parsed.errors.joinToString("; ")}")

@@ -144,7 +144,10 @@ open class RefreshListActivity : BaseActivity() {
         // 不再包 ConcatAdapter：那会重映射业务 adapter 的 viewType，
         // 使用负数 viewType 的 adapter（如 SettingsAdapter）会错配 Holder 直接崩；
         // 翻页状态改由底部 loadMoreTip 呈现（见 updateLoadMoreTip）。
-        runOnUiThread { recyclerView.adapter = adapter }
+        runOnUiThread {
+            recyclerView.adapter = adapter
+            notifyListSurface(failed = false)
+        }
     }
 
     /**
@@ -174,6 +177,7 @@ open class RefreshListActivity : BaseActivity() {
             runOnUiThread {
                 recyclerView.visibility = View.GONE
                 it.visibility = View.VISIBLE
+                notifyListSurface(failed = false)
             }
         }
     }
@@ -183,6 +187,7 @@ open class RefreshListActivity : BaseActivity() {
             runOnUiThread {
                 recyclerView.visibility = View.VISIBLE
                 it.visibility = View.GONE
+                notifyListSurface(failed = false)
             }
         }
     }
@@ -213,7 +218,10 @@ open class RefreshListActivity : BaseActivity() {
             isLoading = false
             updateLoadMoreTip(loading = false, end = bottom)
         }
-        runOnUiThread { swipeRefreshLayout.isRefreshing = bool }
+        runOnUiThread {
+            swipeRefreshLayout.isRefreshing = bool
+            notifyListSurface(failed = false)
+        }
     }
 
     /**
@@ -271,6 +279,7 @@ open class RefreshListActivity : BaseActivity() {
         page--
         MsgUtil.showMsgLong(getString(R.string.text_load_failed))
         setRefreshing(false)
+        runOnUiThread { notifyListSurface(failed = true) }
     }
 
     fun loadFail(e: Exception) {
@@ -278,5 +287,6 @@ open class RefreshListActivity : BaseActivity() {
         page--
         report(e)
         setRefreshing(false)
+        runOnUiThread { notifyListSurface(failed = true) }
     }
 }

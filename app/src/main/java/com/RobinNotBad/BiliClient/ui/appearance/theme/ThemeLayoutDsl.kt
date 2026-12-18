@@ -196,6 +196,8 @@ object ThemeLayoutParser {
             errors.add("不支持的 dslVersion=$dslVersion（仅支持 1..2）")
         }
         val target = rootJson.optString("target", "").trim()
+        val surfaceErrors = ListPageSurfaceContract.checkRaw(rootJson, target)
+        if (surfaceErrors.isNotEmpty()) return LayoutParseResult(null, surfaceErrors)
         val nodeJson = rootJson.optJSONObject("root") ?: rootJson
         val counter = intArrayOf(0)
         val rootNode = parseNode(nodeJson, depth = 1, counter = counter, path = "root", errors = errors)

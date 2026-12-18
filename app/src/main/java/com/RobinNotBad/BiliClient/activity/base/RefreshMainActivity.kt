@@ -115,7 +115,10 @@ open class RefreshMainActivity : InstanceActivity() {
 
     fun setAdapter(adapter: RecyclerView.Adapter<*>) {
         // 不再包 ConcatAdapter（理由见 RefreshListActivity.setAdapter）；翻页状态由底部 loadMoreTip 呈现
-        runOnUiThread { recyclerView.adapter = adapter }
+        runOnUiThread {
+            recyclerView.adapter = adapter
+            notifyListSurface(failed = false)
+        }
     }
 
     /** 更新底部翻页状态提示；[loading]=true 显示"正在加载…"，[end]=true 显示"没有更多了"（2 秒后自动收起）。 */
@@ -142,6 +145,7 @@ open class RefreshMainActivity : InstanceActivity() {
             runOnUiThread {
                 recyclerView.visibility = View.GONE
                 it.visibility = View.VISIBLE
+                notifyListSurface(failed = false)
             }
         }
     }
@@ -151,6 +155,7 @@ open class RefreshMainActivity : InstanceActivity() {
             runOnUiThread {
                 recyclerView.visibility = View.VISIBLE
                 it.visibility = View.GONE
+                notifyListSurface(failed = false)
             }
         }
     }
@@ -178,7 +183,10 @@ open class RefreshMainActivity : InstanceActivity() {
 
     @JvmName("setRefreshingState")
     fun setRefreshing(bool: Boolean) {
-        runOnUiThread { swipeRefreshLayout.isRefreshing = bool }
+        runOnUiThread {
+            swipeRefreshLayout.isRefreshing = bool
+            notifyListSurface(failed = false)
+        }
         isRefreshing = bool
         if (!bool) {
             updateLoadMoreTip(loading = false, end = bottom)
@@ -210,11 +218,13 @@ open class RefreshMainActivity : InstanceActivity() {
         page--
         MsgUtil.showMsgLong(getString(R.string.text_load_failed))
         setRefreshing(false)
+        runOnUiThread { notifyListSurface(failed = true) }
     }
 
     fun loadFail(e: Exception) {
         page--
         report(e)
         setRefreshing(false)
+        runOnUiThread { notifyListSurface(failed = true) }
     }
 }
