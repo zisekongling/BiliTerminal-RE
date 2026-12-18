@@ -12,7 +12,7 @@
   {"id":"LocalFolderListActivity","activity":"缓存文件夹列表","states":["普通；多选"],"tests":["LocalFolderBarsTest#folderListBars"]},
   {"id":"LocalListActivity","activity":"缓存页","states":["有离线卡片；底栏展开"],"tests":["WatchBarsTest#cacheBars"]},
   {"id":"MultiPageCacheActivity","activity":"分 P 缓存","states":["离线分 P；选择一集，不启动下载"],"tests":["OfflineActionPagesBarsTest#multiPageCacheBars"]},
-  {"id":"PlayerActivity","activity":"播放器","states":["离线本地视频；旧版控制条已展开"],"tests":["MediaBarsTest#localPlayerBars"]},
+  {"id":"PlayerActivity","activity":"播放器","states":["离线本地视频；旧版控制条已展开"],"tests":["MediaBarsTest#localPlayerBars","PlayerTimelineTouchDeviceTest#directTracksAndRoundArc","PlayerTimelineTouchDeviceTest#offlinePlayerSeparatesSurfaceAndTimeline"]},
   {"id":"PrivateMsgActivity","activity":"私信会话","states":["普通会话；输入栏；末条消息"],"tests":["PeripheralBarsTest#chatComposerBars"]},
   {"id":"SettingPlayerUiActivity","activity":"播放器界面设置","states":["控件卡片打开；无配置修改"],"tests":["OtherSurfacesBarsTest#playerSettingsPanelBars"]},
   {"id":"ShortVideoPlayerActivity","activity":"短视频播放器","states":["离线首帧后旧版控制层展开／收起／再打开","新版总闸关闭，独立实验测试包验证真实新版"],"tests":["ShortVideoBarsTest#shortVideoBars"]},

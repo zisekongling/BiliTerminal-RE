@@ -109,7 +109,7 @@ class PlayerSwipeSeekScalePolicyTest {
         val zeroWidth = PlayerSwipeSeekScalePolicy.targetMs(
             startMs = 10_000L, deltaX = 250f, widthPx = 0f, durationMs = 100_000L, scale = 1.0f
         )
-        assertEquals("宽度为 0 时按 1px 兜底不除零，结果会被时长钳住", 100_000L, zeroWidth)
+        assertEquals("宽度为 0 时不应跳到结尾", 10_000L, zeroWidth)
     }
 
     @Test
@@ -118,5 +118,18 @@ class PlayerSwipeSeekScalePolicyTest {
             PlayerSwipeSeekScalePolicy.targetMs(8_000L, 500f, 1000f, 0L, 1.0f))
         assertEquals("起点为负时归零", 0L,
             PlayerSwipeSeekScalePolicy.targetMs(-5_000L, 500f, 1000f, 0L, 1.0f))
+    }
+    @Test
+    fun dampingOnlyShapesRelativeSurfaceTravelAndRespectsScale() {
+        fun seek(dx: Float, scale: Float, damped: Boolean) =
+            PlayerSwipeSeekScalePolicy.targetMs(50_000L, dx, 400f, 100_000L, scale, damped)
+        assertEquals(56_250L, seek(100f, 1f, true))
+        assertEquals(43_750L, seek(-100f, 1f, true))
+        assertEquals(75_000L, seek(100f, 1f, false))
+        assertEquals(53_125L, seek(100f, 0.5f, true))
+        assertEquals(68_750L, seek(100f, 3f, true))
+        assertEquals(50_000L, seek(0f, 1f, true))
+        assertEquals(0L, seek(-400f, 1f, true))
+        assertEquals(100_000L, seek(800f, 3f, true))
     }
 }

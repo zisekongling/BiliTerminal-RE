@@ -721,7 +721,7 @@ object SettingsIndex {
             text(R.string.setting_player_volume_pause),
             text(R.string.setting_player_volume_key_adjust),
             text(R.string.setting_player_bg_auto_audio),
-            // 界面一致性审查补收录：手势组的「进度条阻尼微调」「短视频音量调系统音量」、
+            // 界面一致性审查补收录：手势组的「画面横滑阻尼」「短视频音量调系统音量」、
             // 默认组的「合集：循环播放 / 自动连播」、显示组的「缩放到头震动提示」。
             text(R.string.setting_player_seek_damping),
             text(R.string.player_port_system_volume_name),

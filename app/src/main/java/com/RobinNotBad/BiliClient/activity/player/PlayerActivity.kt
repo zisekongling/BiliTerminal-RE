@@ -901,12 +901,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var danmakuTapDownY: Float = 0f
     internal var danmakuTapDownAt: Long = 0L
 
-    // 左右滑动控制进度
     internal var swipeSeekEnabled: Boolean = false
     internal var swipeSeekActive: Boolean = false
     internal var swipeSeekStartX: Float = 0f
     internal var swipeSeekStartPos: Long = 0L
-    internal var swipeSeekTarget: Long = 0L
+    internal var swipeSeekArmed: Boolean = false
+    internal var swipeSeekDamped: Boolean = true
     internal val swipeSeekThreshold = 24f
     /** 横滑调进度的灵敏度倍率（反馈 #94a）；每次手势激活时重读存档，见 [handleSwipeSeekTouch]。 */
     internal var swipeSeekScale: Float = PlayerSwipeSeekScalePolicy.DEFAULT_SCALE
