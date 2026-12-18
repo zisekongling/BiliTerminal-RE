@@ -203,7 +203,9 @@ class ThemeStore(
             lastKnownGoodThemeId = nextLastGood,
             pageThemeOverrides = nextPages,
             componentMixins = nextMixins,
-            moduleChoices = config.moduleChoices.mapValues { (_, id) -> if (id == themeId) ThemeModuleSlot.NATIVE else id },
+            moduleChoices = config.moduleChoices.mapValues { (_, id) ->
+                if (id != ThemeModuleSlot.NATIVE && registry.unavailableReason(id) != null) ThemeModuleSlot.NATIVE else id
+            },
             trial = nextTrial,
             revision = config.revision + 1
         )
