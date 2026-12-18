@@ -205,11 +205,11 @@ internal fun PlayerActivity.getExtras(): Boolean {
     if (intent.hasExtra("qnStrList") && intent.hasExtra("qnValueList")) {
         qnStrList = intent.getStringArrayExtra("qnStrList")
         qnValueList = intent.getIntArrayExtra("qnValueList")
-        currentQuality = intent.getIntExtra(
-            "currentQuality",
-            startupDefaultQn()
-        )
     }
+    val legacyQuality = intent.getIntExtra("currentQuality", 0)
+    val requested = intent.getIntExtra("requestedQuality", legacyQuality).takeIf { it > 0 } ?: startupDefaultQn()
+    vodRouting.quality = VodRouteQuality(requested, intent.getIntExtra("muxedQuality", legacyQuality))
+    currentQuality = vodRouting.quality.muxedDisplay
 
     isShortVideoMode = intent.getBooleanExtra("isShortVideoMode", false)
 

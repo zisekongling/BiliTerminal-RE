@@ -264,7 +264,7 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
             playerData.cids = cids
             playerData.currentPageIndex = currentPageIndex
 
-            PlayerApi.getVideo(playerData, false)
+            PlayerApi.getNativeVod(playerData, false)
 
             // 反馈 #151/#152：播放器内「下一集」/队列切集**不经过** JumpToPlayerActivity，
             // 所以从播放器一路连看下去时，合集详情页的续看位置会一直停在最初进来那一集。
@@ -299,6 +299,8 @@ internal fun PlayerActivity.switchToOnlinePage(pageIndex: Int, newTitle: String)
                 if (videoInfoForEnter != null || isVirtualCollectionMode)
                     updateEnterable(videoInfoForEnter)
                 // 在线切 P 没有外挂音轨（26.10.27 架构下在线取流是合一 MP4），传空即可
+                vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
+                currentQuality = vodRouting.quality.muxedDisplay
                 doSwitchPage(newTitle, playerData.videoUrl, playerData.danmakuUrl, "", pageIndex)
             }
         } catch (e: Exception) {

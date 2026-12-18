@@ -23,6 +23,7 @@ import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.BangumiExitJump
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.json.JSONException
 import java.io.IOException
@@ -151,7 +152,9 @@ class JumpToPlayerActivity : BaseActivity() {
     private fun requestVideo() {
         CenterThreadPool.run {
             try {
-                if (playerData!!.isBangumi) PlayerApi.getBangumi(playerData!!)
+                if (download == 0 && SharedPreferencesUtil.getString(SettingsKeys.PLAYER, "null") == "terminalPlayer") {
+                    PlayerApi.getNativeVod(playerData!!, true)
+                } else if (playerData!!.isBangumi) PlayerApi.getBangumi(playerData!!)
                 // 第三个参数：只有真正起播（download == 0）才按「本次请求的 cid」补续播进度兜底
                 // （多P 投稿反馈 #517）；下载取流、详情页预取、播放器内切 P 都不传，不新增请求。
                 else PlayerApi.getVideo(playerData!!, download != 0, download == 0)

@@ -48,7 +48,9 @@ class DashPlaybackProxy(
     audio: List<String>,
     private val durationMs: Long,
     private val cookies: String?,
-    private val preload: DashPreload? = null
+    private val preload: DashPreload? = null,
+    val muxed: Boolean = false,
+    private val client: OkHttpClient = mediaClient()
 ) : Closeable {
     private val server: ServerSocket
     private val path = "/" + UUID.randomUUID() + "/"
@@ -61,6 +63,8 @@ class DashPlaybackProxy(
     @Volatile private var audioPreferred = -1
     @Volatile private var videoRaced = false
     @Volatile private var audioRaced = false
+    @Volatile private var videoLength = preload?.videoTotal ?: -1L
+    @Volatile private var audioLength = preload?.audioTotal ?: -1L
     private val workers: ExecutorService = Executors.newFixedThreadPool(4)
     /**
      * 视频 / 音频各自一个竞速池（26.12.17）：共用一个 3 线程池时，一路的慢候选（连不上、
@@ -72,13 +76,7 @@ class DashPlaybackProxy(
     private val videoRacers: ExecutorService = newRacePool("v")
     private val audioRacers: ExecutorService = newRacePool("a")
     private val sockets: MutableSet<Socket> = Collections.newSetFromMap(ConcurrentHashMap())
-    private val client: OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .dns(NetWorkUtil.Inet4Selector())
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
+
 
     init {
         this.video = candidates(video)
@@ -90,8 +88,8 @@ class DashPlaybackProxy(
         thread.start()
     }
 
-    /** 给 IJK setDataSource 用的本地 MPD 地址。 */
-    fun url(): String = base + "manifest.mpd"
+    /** MP4 is forwarded byte-for-byte, not treated as a DASH track or remuxed. */
+    fun url(): String = base + if (muxed) "video.mp4" else "manifest.mpd"
 
     private fun candidates(urls: List<String>): List<HttpUrl> {
         val result = ArrayList<HttpUrl>()
@@ -143,7 +141,7 @@ class DashPlaybackProxy(
                     }
                     i++
                 }
-                if (resource == "manifest.mpd") {
+                if (!muxed && resource == "manifest.mpd") {
                     val bytes = manifest(base, durationMs).toByteArray(StandardCharsets.UTF_8)
                     write(out, "HTTP/1.1 200 OK\r\nContent-Type: application/dash+xml\r\nContent-Length: "
                             + bytes.size + "\r\nConnection: close\r\n\r\n")
@@ -151,7 +149,7 @@ class DashPlaybackProxy(
                     out.flush()
                 } else if (resource == "video.mp4") {
                     forward(video, range, out, "video")
-                } else if (resource == "audio.m4a") {
+                } else if (!muxed && resource == "audio.m4a") {
                     forward(audio, range, out, "audio")
                 }
             }
@@ -225,10 +223,14 @@ class DashPlaybackProxy(
             }
             if (response != null) {
                 if ((response.code() == 200 || response.code() == 206) && hasMediaBytes(response)) {
+                    if (response.code() == 200) {
+                        return OpenResult(response, u, 0L, response.body()?.contentLength() ?: -1L)
+                    }
                     val cr = parseContentRange(response.header("Content-Range"))
-                    val bodyStart = cr?.first ?: if (response.code() == 206) rangeStart(range) else 0L
-                    val total = cr?.third ?: response.header("Content-Length")?.toLongOrNull() ?: -1L
-                    return OpenResult(response, u, bodyStart, total)
+                    // Content-Length from 206 is the *slice*, not the size of the media.
+                    if (cr != null && cr.first == rangeStart(range) && cr.second in cr.first until cr.third) {
+                        return OpenResult(response, u, cr.first, cr.third)
+                    }
                 }
                 val code = response.code()
                 val location = response.header("Location")
@@ -374,64 +376,73 @@ class DashPlaybackProxy(
         val started = System.nanoTime()
         val start = rangeStart(range)
         val endReq = rangeEnd(range)
-
-        // 预热前缀：首段直接从内存吐，后面的字节照常从 CDN 拉。
-        if (start == 0L) {
-            val prefix = if (track == "video") preload?.videoPrefix else preload?.audioPrefix
-            val total = if (track == "video") preload?.videoTotal ?: -1L else preload?.audioTotal ?: -1L
-            if (prefix != null && prefix.isNotEmpty() && total > prefix.size) {
-                val endInc = minOf(endReq ?: (total - 1), total - 1)
-                if (endInc >= prefix.size) {
-                    val ct = if (track == "video") "video/mp4" else "audio/mp4"
-                    write(out, "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Type: $ct\r\n")
-                    write(out, "Accept-Ranges: bytes\r\nContent-Range: bytes 0-$endInc/$total\r\n")
-                    write(out, "Content-Length: ${endInc + 1}\r\n\r\n")
-                    out.write(prefix)
-                    Logu.i("ijk-proxy", "$track 预热前缀 ${prefix.size}B / 共 $total B")
-                    streamRange(urls, out, track, prefix.size.toLong(), endInc, started)
-                    out.flush()
-                    return
-                }
-            }
-        }
-
-        val first = openWithRace(urls, range, track, started) ?: run {
-            write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+        val syntax = range?.let { RANGE_RE.matchEntire(it) }
+        if (range != null && (syntax == null || syntax.groupValues[1].toLongOrNull() == null ||
+                (syntax.groupValues[2].isNotEmpty() && endReq == null) || (endReq != null && endReq < start))) {
+            write(out, "HTTP/1.1 416 Range Not Satisfiable\r\nConnection: close\r\n\r\n")
             return
         }
-        val r = first.response
-        try {
-            if (first.total <= 0) {
-                // 不知道总长：原样转发，不切流
-                write(out, "HTTP/1.1 ${r.code()} OK\r\nConnection: close\r\n")
-                for (name in arrayOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")) {
-                    val value = r.header(name) ?: continue
-                    write(out, "$name: $value\r\n")
-                }
-                write(out, "\r\n")
-                val body = r.body()?.byteStream() ?: return
-                copyPlain(body, out)
-                out.flush()
+        var total = if (track == "video") videoLength else audioLength
+        var whole: OpenResult? = null
+        if (total <= 0) {
+            // FFmpeg normally opens with bytes=0- (sometimes no Range). Some media nodes
+            // return 403 for both. Learn the size with the same 1-byte probe as the downloader.
+            val probe = openWithRace(urls, "bytes=0-0", track, started)
+            if (probe == null) {
+                write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                 return
             }
-            val endInc = minOf(endReq ?: (first.total - 1), first.total - 1)
-            val ct = r.header("Content-Type") ?: if (track == "video") "video/mp4" else "audio/mp4"
-            write(out, "HTTP/1.1 206 Partial Content\r\nConnection: close\r\nContent-Type: $ct\r\n")
-            write(out, "Accept-Ranges: bytes\r\nContent-Range: bytes $start-$endInc/${first.total}\r\n")
-            write(out, "Content-Length: ${endInc - start + 1}\r\n\r\n")
-            val body = r.body()?.byteStream() ?: return
-            val skip = start - first.bodyStart
-            if (skip > 0) skipFully(body, skip)
-            val res = pump(out, track, body, start, endInc, first.url)
-            val pos = res.first
-            runCatching { body.close() }
-            if (res.second || pos <= endInc) {
-                streamRange(urls, out, track, pos, endInc, started)
+            total = probe.total
+            if (track == "video") videoLength = total else audioLength = total
+            if (probe.response.code() == 200) whole = probe else probe.response.close()
+        }
+        try {
+            if (total <= 0) {
+                // Origin ignores ranges and streams without a length. A normal 200 is readable
+                // sequentially; don't fabricate a 206 or a Content-Length for a seek.
+                val response = whole?.response ?: return
+                write(out, "HTTP/1.1 200 OK\r\nConnection: close\r\nAccept-Ranges: none\r\n\r\n")
+                response.body()?.byteStream()?.let { copyPlain(it, out) }
+                return
             }
-            out.flush()
-            Logu.d("ijk-proxy", "$track 转发完成 bytes=${pos - start}")
+            if (start >= total) {
+                write(out, "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$total\r\nConnection: close\r\n\r\n")
+                return
+            }
+            val end = minOf(endReq ?: (total - 1), total - 1)
+            val prefix = if (track == "video") preload?.videoPrefix else preload?.audioPrefix
+            val prefixEnd = minOf(end + 1, prefix?.size?.toLong() ?: 0)
+            val upstreamStart = maxOf(start, prefixEnd)
+            val first = if (upstreamStart <= end) {
+                whole ?: openWithRace(urls, "bytes=$upstreamStart-$end", track, started) ?: run {
+                    write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                    return
+                }
+            } else null
+            try {
+                if (first != null && first.total > 0 && first.total != total) {
+                    write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+                    return
+                }
+                val status = if (range == null) "200 OK" else "206 Partial Content"
+                val ct = if (track == "video") "video/mp4" else "audio/mp4"
+                write(out, "HTTP/1.1 $status\r\nConnection: close\r\nContent-Type: $ct\r\nAccept-Ranges: bytes\r\n")
+                if (range != null) write(out, "Content-Range: bytes $start-$end/$total\r\n")
+                write(out, "Content-Length: ${end - start + 1}\r\n\r\n")
+                if (prefix != null && start < prefixEnd) out.write(prefix, start.toInt(), (prefixEnd - start).toInt())
+                if (first != null) {
+                    val body = first.response.body()?.byteStream() ?: return
+                    skipFully(body, upstreamStart - first.bodyStart)
+                    val (pos, slow) = pump(out, track, body, upstreamStart, end, first.url)
+                    if (slow) blacklist(first.url)
+                    if (pos <= end) streamRange(urls, out, track, pos, end, total, started)
+                }
+                out.flush()
+            } finally {
+                if (first !== whole) first?.response?.close()
+            }
         } finally {
-            runCatching { r.close() }
+            whole?.response?.close()
         }
     }
 
@@ -442,7 +453,7 @@ class DashPlaybackProxy(
      * 已经写出去的字节不会重复也不会丢——播放器只看到同一个 HTTP 响应体。
      */
     private fun streamRange(urls: List<HttpUrl>, out: OutputStream, track: String,
-                            startPos: Long, endInc: Long, started: Long) {
+                            startPos: Long, endInc: Long, total: Long, started: Long) {
         var pos = startPos
         var attempts = 0
         while (pos <= endInc && attempts < 8) {
@@ -454,7 +465,9 @@ class DashPlaybackProxy(
             for ((i, u) in pool) {
                 val range = "bytes=$pos-$endInc"
                 r = openOne(u, range, track, started)
-                if (r != null) { idx = i; break }
+                if (r != null && r.total == total) { idx = i; break }
+                r?.response?.close()
+                r = null
             }
             if (r == null) break
             setPreferred(track, idx)
@@ -532,7 +545,7 @@ class DashPlaybackProxy(
         val scratch = ByteArray(8192)
         while (left > 0) {
             val n = try { body.read(scratch, 0, minOf(scratch.size.toLong(), left).toInt()) } catch (e: IOException) { -1 }
-            if (n <= 0) break
+            if (n <= 0) throw IOException("Incomplete media range")
             left -= n
         }
     }
@@ -551,6 +564,14 @@ class DashPlaybackProxy(
     }
 
     companion object {
+        private fun mediaClient(): OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .dns(NetWorkUtil.Inet4Selector())
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+
         private val RANGE_RE = Regex("bytes=(\\d+)-(\\d*)")
         private val blacklist = ConcurrentHashMap<String, Long>()
         private const val MAX_BLACKLIST = 64

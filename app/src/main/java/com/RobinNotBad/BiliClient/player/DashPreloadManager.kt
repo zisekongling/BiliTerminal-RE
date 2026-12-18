@@ -128,9 +128,7 @@ object DashPreloadManager {
         val v = runCatching { vFuture.get() }.getOrNull()
         val a = runCatching { aFuture.get() }.getOrNull()
         pool.shutdown()
-        val playable = dash.videoStreams.orEmpty().filter {
-            it.baseUrl.orEmpty().startsWith("https://") && (it.codecid == 7 || it.codecid == 12)
-        }
+        val playable = dash.videoStreams.orEmpty().filter(DashRoutingPolicy::playableVideo)
         val codec = if (video.codecid == 12) "HEVC" else "AVC"
         val label = DashRoutingPolicy.qnName(video.id, video.height) + " " + codec
         return DashPreload(
@@ -162,10 +160,14 @@ object DashPreloadManager {
             client.newCall(builder.build()).execute().use { r ->
                 if (r.code() != 200 && r.code() != 206) return null
                 val body = r.body() ?: return null
-                val bytes = body.bytes()
-                if (bytes.isEmpty()) return null
-                val total = parseTotal(r.header("Content-Range")) ?: bytes.size.toLong()
-                Pair(bytes, total)
+                val total = if (r.code() == 206) parseTotal(r.header("Content-Range")) ?: return null else body.contentLength()
+                if (total <= 0 || chunk <= 0) return null
+                val len = minOf(total, chunk.toLong()).toInt()
+                val src = body.source()
+                src.request(len.toLong()) // 200 may be the *whole* video. Never buffer it all on a watch.
+                val n = minOf(len.toLong(), src.buffer().size())
+                if (n <= 0L) return null
+                Pair(src.readByteArray(n), total)
             }
         } catch (e: IOException) {
             null

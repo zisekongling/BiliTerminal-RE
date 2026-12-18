@@ -18,6 +18,10 @@
 
 ## 1. 当前版本状态
 
+- **26.12.19 在线点播：DASH 起播及合流 MP4 回退**。分别保留用户请求档位与合流接口的实际档位：要 1080P、合流只给 720P 时仍查询 DASH；只有实际双轨达标才接入，否则直接播带音轨的合流文件。番剧切档不再把裸视频轨作为 MP4 兜底。
+  - 媒体节点要求闭合 Range 时，修复前实测合流请求 403，旧代理音视频轨各自返回 502；修复后在相同的本地条件下，宿主 FFmpeg 分别解出 MP4 与 DASH 的音频、视频，两种布置从 1 秒处 seek 后也持续出帧。未用账号或真实签名链接。
+  - 独立 Kotlin/JUnit 运行 11 项通过（含正式选择策略与回环服务器）；宿主 FFmpeg 不等同手表 IJK。需在受影响设备同一视频切 720P / 1080P、切 P 与断流回退复核。
+
 - **26.12.18 720P 及以下播放报 -10000：按服务端实际档位决定合流 MP4 / DASH（L0 已验，待人工）**：
   - **口径**：用户要求 720P（qn=64）及以下直接走合流 MP4，只有 1080P 及以上的实际档位才走 DASH。此前只按请求 qn 判断：请求 1080P、稿件最高 720P（或权限降档）时，合流响应 `data.quality` 已是 64，但 Intent 的 `currentQuality`、自动选流和切换清晰度仍拿 80 当当前档位，低档流继续被送进 DASH 路径。
   - **改法**：`PlayerData` 新增随 Parcel 传递的 `servedMuxedQn`（合流 `data.quality`，与 `timeStamp` 配套，预取命中不重取流也不丢），`getVideo` / `getBangumi` 记录、`buildTerminalPlayerIntent` 用它写 `currentQuality`；`DashRoutingPolicy.pickDashVideo` 同时校验请求档位与实际命中流档位，`routeFromDash`、`DashPreloadManager` 改用它；`startDashRoute` 复核预热缓存实际档位，低于门槛时回写实际档位并保持合流；`switchQuality`、`playUrlOnUi` 与互动分 P 也用实际档位回写。

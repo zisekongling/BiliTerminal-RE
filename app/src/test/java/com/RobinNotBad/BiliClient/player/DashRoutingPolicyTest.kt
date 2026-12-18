@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.activity.player.VodRouteQuality
+import com.RobinNotBad.BiliClient.model.DashAudioStream
 import com.RobinNotBad.BiliClient.model.DashData
 import com.RobinNotBad.BiliClient.model.DashVideoStream
 import org.junit.Assert.assertEquals
@@ -86,5 +88,25 @@ class DashRoutingPolicyTest {
 
         assertEquals(7, DashRoutingPolicy.pickDashVideo(dash, 80, false, true, 80)?.codecid)
         assertEquals(12, DashRoutingPolicy.pickDashVideo(dash, 80, true, true, 80)?.codecid)
+    }
+
+    @Test fun muxed720ResponseDoesNotPreventHighDashAndLowDashDoesNotReclassifyTheMux() {
+        val state = VodRouteQuality(requested = 80, servedMuxed = 64)
+        assertEquals(64, DashRoutingPolicy.muxedRequestQn(state.requested))
+        val streams = DashData().apply { videoStreams = listOf(video(32), video(80)) }
+        assertEquals(80, DashRoutingPolicy.pickDashVideo(streams, state.requested, false, true, 80)?.id)
+        streams.videoStreams = listOf(video(32))
+        assertNull(DashRoutingPolicy.pickDashVideo(streams, state.requested, false, true, 80))
+        assertEquals(64, state.muxedDisplay)
+        assertEquals(32, DashRoutingPolicy.muxedRequestQn(32))
+    }
+
+    @Test fun validHttpsBackupsAreUsableWithoutAnEligiblePrimary() {
+        val vid = video(80, url = "").apply { backupUrl = listOf("https://v.example/v.m4s") }
+        val aud = DashAudioStream().apply { baseUrl = ""; codecs = "mp4a.40.2"; backupUrl = listOf("https://a.example/a.m4s") }
+        val d = DashData().apply { videoStreams = listOf(vid); audioStreams = listOf(aud) }
+        assertEquals(vid, DashRoutingPolicy.pickDashVideo(d, 80, false, true, 80))
+        assertEquals(aud, DashRoutingPolicy.pickAudio(d))
+        assertEquals(emptyList<String>(), DashRoutingPolicy.candidates("http://not-https.example", listOf("file:///bad")))
     }
 }

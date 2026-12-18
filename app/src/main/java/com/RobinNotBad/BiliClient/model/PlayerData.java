@@ -20,9 +20,8 @@ public class PlayerData implements Parcelable {
     /**
      * 最近一次合流 playurl 响应里的 {@code data.quality}：服务端**实际**给出的清晰度。
      *
-     * <p>请求 1080P 但稿件最高只有 720P、或账号权限被服务端降档时，{@link #qn} 仍是请求值，
-     * 只有这个字段能说明实际拿到的是 64。播放器据此判断该不该走 DASH：实际档位低于门槛时
-     * 必须继续用合流 MP4，不能拿请求值误判成 1080P 再请求 DASH（用户反馈 720P 及以下播放报 -10000）。
+     * <p>仅用于显示当前合流质量以及 DASH 回退。fnval=1 返回 720P 不能说明另一套
+     * DASH 接口没有 1080P；请求档位继续保存在 {@link #qn}，DASH 以实际 Representation 校验。
      *
      * <p>与 timeStamp 一起走 Parcel：详情页预取过流时，起播页会因缓存时间戳直接跳过重取，
      * 若不随 Intent 带过来就会把请求档位误当实际档位。没有取过流时为 0。
