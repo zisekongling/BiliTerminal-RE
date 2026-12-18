@@ -52,6 +52,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     private var requestedLandscape: Boolean? = null
     private var softwareOrientation = false
     private var softwareTurnApplied = false
+    private var orientationFallback: Runnable? = null
     private lateinit var viewport: View
     private val systemLandscape get() =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -66,12 +67,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     internal fun togglePlaybackOrientation() = requestPlaybackOrientation(nextLandscape())
 
     private fun requestPlaybackOrientation(landscape: Boolean) {
+        cancelOrientationFallback()
         requestedLandscape = landscape
         softwareOrientation = SharedPreferencesUtil.getBoolean(SettingsKeys.DEV_PLAYER_ROTATE_SOFTWARE, false)
         if (!softwareOrientation) {
             try {
                 requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                scheduleOrientationFallback(landscape)
             } catch (e: IllegalStateException) {
                 // Android 8 的部分手表窗口拒绝系统转向：仍能转整个播放器，而不是只转视频纹理。
                 softwareOrientation = true
@@ -79,6 +82,28 @@ class ShortVideoPlayerActivity : InstanceActivity() {
             }
         }
         syncPagerOrientation()
+    }
+
+    /**
+     * Android 9+ 的多窗口等场景会静默忽略方向请求，既不旋转也不抛异常。
+     * 给系统一次转场时间，到时仍未转成请求的方向就退回软件旋屏，避免按钮看似失效。
+     */
+    private fun scheduleOrientationFallback(landscape: Boolean) {
+        val check = Runnable {
+            orientationFallback = null
+            if (requestedLandscape != landscape) return@Runnable
+            if (!ShortVideoScreenPolicy.needsSoftwareFallback(requestedLandscape, softwareOrientation, systemLandscape)) return@Runnable
+            softwareOrientation = true
+            Logu.w("ShortVideo", "系统未应用方向请求，改用软件旋屏")
+            syncPagerOrientation()
+        }
+        orientationFallback = check
+        viewport.postDelayed(check, ORIENTATION_FALLBACK_DELAY_MS)
+    }
+
+    private fun cancelOrientationFallback() {
+        orientationFallback?.let { viewport.removeCallbacks(it) }
+        orientationFallback = null
     }
 
     private fun syncPagerOrientation() {
@@ -252,6 +277,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
 
     private companion object {
         const val STATE_PLAYBACK_LANDSCAPE = "short_video_playback_landscape"
+        const val ORIENTATION_FALLBACK_DELAY_MS = 500L
     }
 
     override fun onStart() {
@@ -524,6 +550,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     }
 
     override fun onDestroy() {
+        cancelOrientationFallback()
         runCatching { speakerWarnDialog?.dismiss() }
         speakerWarnDialog = null
         speakerWarnPending = false

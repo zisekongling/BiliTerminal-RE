@@ -34,4 +34,12 @@ class ShortVideoScreenPolicyTest {
         assertTrue(ShortVideoScreenPolicy.turnViewport(true, true, 240, 240, false))
         assertFalse(ShortVideoScreenPolicy.turnViewport(true, true, 240, 240, true))
     }
+
+    @Test fun fallbackOnlyWhenSystemIgnoredThePendingRequest() {
+        assertTrue(ShortVideoScreenPolicy.needsSoftwareFallback(true, false, false))
+        assertTrue(ShortVideoScreenPolicy.needsSoftwareFallback(false, false, true))
+        assertFalse(ShortVideoScreenPolicy.needsSoftwareFallback(true, false, true))
+        assertFalse(ShortVideoScreenPolicy.needsSoftwareFallback(true, true, false))
+        assertFalse(ShortVideoScreenPolicy.needsSoftwareFallback(null, false, false))
+    }
 }

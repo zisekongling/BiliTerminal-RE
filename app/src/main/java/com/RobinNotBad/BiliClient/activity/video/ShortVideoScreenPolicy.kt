@@ -11,4 +11,8 @@ internal object ShortVideoScreenPolicy {
     fun turnViewport(request: Boolean?, software: Boolean, width: Int, height: Int, systemLandscape: Boolean): Boolean =
         software && request != null && width > 0 && height > 0 &&
             request != isLandscape(width, height, systemLandscape)
+
+    /** 已请求系统转向但系统仍未切到目标方向时，需要改用软件旋屏兜底。 */
+    fun needsSoftwareFallback(request: Boolean?, software: Boolean, systemLandscape: Boolean): Boolean =
+        !software && request != null && request != systemLandscape
 }

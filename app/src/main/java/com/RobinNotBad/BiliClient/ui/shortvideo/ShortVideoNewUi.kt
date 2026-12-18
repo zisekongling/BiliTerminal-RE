@@ -1517,7 +1517,7 @@ class ShortVideoNewUi(
                 "按住：3 倍速，松手还原（放大时不生效）\n" +
                 "上下滑 / 表冠：换条\n" +
                 "双指：缩放；放大后单指 / 双指拖动画面\n" +
-                "更多 → 横屏/竖屏播放：连同控件切换整个播放器方向\n" +
+                activity.getString(R.string.short_video_gesture_help_toggle_orientation) +
                 "更多 → 旋转画面：点一下转 90°，再点还原\n" +
                 "静置 3 秒：播放时自动进沉浸"
         ), 12f))

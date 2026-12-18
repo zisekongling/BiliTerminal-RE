@@ -4550,4 +4550,8 @@
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
     <string name="player_prepare_wait">视频仍在加载中</string>
     <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
+    <string name="short_video_play_landscape">横屏播放</string>
+    <string name="short_video_play_portrait">竖屏播放</string>
+    <string name="short_video_toggle_orientation">切换播放器横竖屏</string>
+    <string name="short_video_gesture_help_toggle_orientation">更多 → 横屏/竖屏播放：连同控件切换整个播放器方向\n</string>
 </resources>

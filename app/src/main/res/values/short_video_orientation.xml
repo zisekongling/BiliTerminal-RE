@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="short_video_play_landscape">横屏播放</string>
-    <string name="short_video_play_portrait">竖屏播放</string>
-    <string name="short_video_toggle_orientation">切换播放器横竖屏</string>
-</resources>
