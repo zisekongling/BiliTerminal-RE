@@ -19,7 +19,9 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,11 +73,41 @@ public class MessageApi {
      * 免得一整个点赞页空白。纯函数，见 MessageApiTest。
      */
     public static JSONArray parseLikeItems(JSONObject data) {
+        return parseLikeItems(data, false);
+    }
+
+    /**
+     * 解析点赞流条目；首页（{@code includeLatest=true}）会把 {@code data.latest.items}
+     * 合并到 {@code data.total.items} 前面并按 {@code id} 去重，避免刚收到的点赞被藏在旧列表后面。
+     */
+    public static JSONArray parseLikeItems(JSONObject data, boolean includeLatest) {
         if (data == null) return new JSONArray();
         JSONObject total = data.optJSONObject("total");
-        JSONArray items = total == null ? null : total.optJSONArray("items");
-        if (items == null) items = data.optJSONArray("items");
-        return items == null ? new JSONArray() : items;
+        JSONArray baseItems = total == null ? null : total.optJSONArray("items");
+        if (baseItems == null) baseItems = data.optJSONArray("items");
+        if (!includeLatest) return baseItems == null ? new JSONArray() : baseItems;
+
+        JSONObject latest = data.optJSONObject("latest");
+        JSONArray latestItems = latest == null ? null : latest.optJSONArray("items");
+        if (latestItems == null || latestItems.length() == 0) {
+            return baseItems == null ? new JSONArray() : baseItems;
+        }
+
+        JSONArray merged = new JSONArray();
+        Set<Long> seenIds = new HashSet<>();
+        appendUniqueLikeItems(merged, seenIds, latestItems);
+        appendUniqueLikeItems(merged, seenIds, baseItems);
+        return merged;
+    }
+
+    private static void appendUniqueLikeItems(JSONArray out, Set<Long> seenIds, JSONArray source) {
+        if (source == null) return;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject obj = source.optJSONObject(i);
+            if (obj == null) continue;
+            if (obj.has("id") && !seenIds.add(obj.optLong("id"))) continue;
+            out.put(obj);
+        }
     }
 
     /**
@@ -177,7 +209,7 @@ public class MessageApi {
             JSONObject data = all.getJSONObject("data");
             // 所有消息
             ArrayList<MessageCard> totalArray = new ArrayList<>();
-            JSONArray items = parseLikeItems(data);
+            JSONArray items = parseLikeItems(data, id <= 0 && time <= 0);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject object = ((JSONObject) items.get(i));
                 MessageCard likeInfo = new MessageCard();
