@@ -248,6 +248,7 @@ object ThemePackageCodec {
             settings = settings,
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
+            hardwareInput = ThemeHardwareSpec.read(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -428,6 +429,7 @@ object ThemePackageCodec {
             for ((k, v) in def.layoutOverrides) layoutsObj.put(k, v)
             put("layouts", layoutsObj)
         }
+        def.hardwareInput?.let { put("hardwareInput", it.toJson()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
     }
 

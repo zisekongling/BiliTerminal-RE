@@ -147,6 +147,8 @@ class SettingPrefActivity : RefreshListActivity() {
             // 写 "false" 会显示「关」实际按「开」走，与「翻动时不加载图片」同款的坑。
             add(SettingSection("switch", getString(R.string.setting_toy_no_swipe), SettingsKeys.TOY_NO_SWIPE,
                 getString(R.string.desc_toy_no_swipe), "true"))
+            add(SettingSection("switch", getString(R.string.theme_input_toggle), SettingsKeys.THEME_HARDWARE_INPUT,
+                getString(R.string.theme_input_desc), "false"))
             // 联动按键入口（26.12.08）：绑定逻辑在 util/KeyActionBinder，配置页单独一个列表页。
             // 这里只是跳转，行内不显示当前绑了几项——绑定的键名太长，塞进描述会把整行挤爆。
             add(SettingSection("nav", getString(R.string.setting_key_binding_name), "",

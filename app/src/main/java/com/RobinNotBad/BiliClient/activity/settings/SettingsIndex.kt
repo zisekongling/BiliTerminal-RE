@@ -586,6 +586,7 @@ object SettingsIndex {
             text(R.string.setting_search_history_name),
             // 「玩具页禁用右划返回」（界面一致性审查补收录）：名字与页内 SettingSection.name 同源。
             text(R.string.setting_toy_no_swipe),
+            text(R.string.theme_input_toggle),
             // 长图按宽填满屏宽（26.12.12）：同一页「交互优化」段，名字与页内 SettingSection.name 同源。
             text(R.string.setting_long_image_width_fill_name),
             // 图片按原比例预览（26.12.12）：同一段，评论区 / 动态首图不再压成横幅。

@@ -247,6 +247,9 @@ import java.util.Timer
 import java.util.TimerTask
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeHardwareInput
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeCrownSteps
+import com.RobinNotBad.BiliClient.ui.appearance.theme.themeSeekTarget
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import kotlin.math.abs
@@ -316,6 +319,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     private var capacityResolved = false
     private var newPlayerUi: PlayerNewUiController? = null
     private var themeHud: PlayerThemeHud? = null
+    private val themeCrownSteps = ThemeCrownSteps()
+    private var pendingThemeCrown: Runnable? = null
     private var preferStockHud = false
     private var hudStoreRevision = -1
     private var hudForeground = false
@@ -8049,6 +8054,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         if (rotaryZoom(event)) return true
+        if (themeCrownSeek(event)) return true
         return super.dispatchGenericMotionEvent(event)
     }
 
@@ -8122,6 +8128,61 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         return applyVideoScale(current, target)
     }
 
+    private fun themeInputAvailable(): Boolean =
+        hudForeground && !preferStockHud && !destroyed && !isFinishing &&
+        isPrepared && !isLiveMode && !isLocalAudioFile && !isSeeking && themeHud?.handlingInput != true &&
+        !PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase) &&
+        !(::layout_card_bg.isInitialized && layout_card_bg.visibility == View.VISIBLE)
+
+    private fun cancelThemeCrown() {
+        pendingThemeCrown?.let { mainHandler?.removeCallbacks(it) }
+        pendingThemeCrown = null
+        themeCrownSteps.reset()
+    }
+
+    private fun crownSeekReady() = themeInputAvailable() && video_all > 0 && ijkPlayer != null &&
+        !com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport.isCompatMode() &&
+        !OptionalFeatures.inputZoomEnabled(OptionalFeatures.INPUT_KIND_VIDEO)
+
+    private fun applyCrownTicks(ticks: Int, seconds: Int) {
+        themeSeekTarget(video_now.toLong(), video_all.toLong(), ticks, seconds)?.let {
+            seekToPosition(it, true)
+            if (::layout_control.isInitialized) autohideReset()
+        }
+    }
+
+    private fun themeCrownSeek(event: MotionEvent): Boolean {
+        val axis = ThemeHardwareInput.crownAxis(event) ?: return false
+        // 用户已配置的表冠缩放优先，即使已到最大倍率也不把同一格解释成跳播。
+        if (!crownSeekReady()) { cancelThemeCrown(); return false }
+        val owner = ThemeHardwareInput.definition(this, "player.main")
+        val seconds = owner?.hardwareInput?.playerSeekSeconds
+        if (owner == null || seconds == null) { cancelThemeCrown(); return false }
+
+        pendingThemeCrown?.let { mainHandler?.removeCallbacks(it) }
+        pendingThemeCrown = null
+        val ticks = themeCrownSteps.next(axis, event.eventTime, event.deviceId, "${owner.manifest.id}:$seconds:$aid:$cid")
+        applyCrownTicks(ticks, seconds)
+        val delay = themeCrownSteps.pendingDelay(android.os.SystemClock.uptimeMillis())
+        if (delay != null) {
+            val player = ijkPlayer
+            val sourceCid = cid
+            val sourceAid = aid
+            val run = Runnable {
+                pendingThemeCrown = null
+                if (player !== ijkPlayer || sourceAid != aid || sourceCid != cid || !crownSeekReady() ||
+                    ThemeHardwareInput.definition(this, "player.main") !== owner) {
+                    themeCrownSteps.reset()
+                } else {
+                    applyCrownTicks(themeCrownSteps.drain(android.os.SystemClock.uptimeMillis()), seconds)
+                }
+            }
+            pendingThemeCrown = run
+            mainHandler?.postDelayed(run, delay)
+        }
+        return true
+    }
+
     private fun applyVideoScale(current: Float, target: Float): Boolean {
         if (target == current) return false
         layout_video.scaleX = target
@@ -8146,6 +8207,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      * 能看到完整的多指序列。卡片打开时（[layout_card_bg] 的遮罩）不补喂，免得捏合穿透到视频上。
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) cancelThemeCrown()
         // 系统取消手势时，GestureDetector 不保证转发 onDoubleTapEvent。
         if (ev.actionMasked == MotionEvent.ACTION_CANCEL) cancelPendingDoubleTap()
         scaleFedByControlListener = false
@@ -8172,6 +8234,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onPause() {
         hudForeground = false
+        cancelThemeCrown()
         themeTrials.stopObserving(hudTrialObserver)
         themeHud?.setForeground(false)
         super.onPause()
@@ -9396,6 +9459,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 锁定期间播放器按键（表冠/方向键/确认键）一律不响应，必须先解锁
         if (PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase)) return super.onKeyDown(keyCode, event)
+        // 已绑定动作在 dispatchKeyEvent 优先处理。原生焦点模式不模拟点击／发送新事件：
+        // 视图获得确认键；未处理的方向键交给 Android 的标准焦点导航，不再兼做调音/跳播。
+        if (ThemeHardwareInput.isDpad(event) && themeInputAvailable() &&
+            ThemeHardwareInput.definition(this, "player.main")?.hardwareInput?.playerDpad == "focus") {
+            if (themeHud?.shown == false || (themeHud == null && ::layout_top.isInitialized && !layout_top.isShown)) showcon()
+            return super.onKeyDown(keyCode, event)
+        }
         // 调音面板开着时，音量键按 1% 微调并吃掉按键（见 adjustGainByKey）；
         // 面板没开就还给系统，保持短按调系统音量、长按弹面板的老手感
         if (adjustGainByKey(keyCode)) return true
