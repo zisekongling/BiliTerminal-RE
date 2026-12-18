@@ -2869,13 +2869,15 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val stock = listOfNotNull(layout_top, findViewById<View>(R.id.bottom_control), right_control,
             text_progress, text_online, left_control, btn_debug, newPlayerUi?.themeHudStockLayer())
             .filter { it.parent === root || it.parent === layout_control }
-        if (hud.mount(layout_control, stock)) themeHud = hud
+        if (hud.mount(layout_control, stock, lock_overlay)) themeHud = hud
     }
 
     private fun themePlayerActionAvailable(action: String): Boolean {
         if (destroyed || isFinishing || PlayerLockPolicy.isLocked(lockPhase)) return false
         return when (action) {
-            "@player/back", "@player/more", "@player/lock" -> true
+            "@player/back", "@player/more", "@player/lock", "@player/fullscreen", "@player/time_display" -> true
+            "@player/subtitles" -> isPrepared && slotAvailableFor(PlayerButtons.SUBTITLE)
+            "@player/rotate" -> isPrepared && !isAudioOnlyMode
             "@player/toggle" -> isPrepared || playerError
             "@player/seek_back", "@player/seek_forward" -> isPrepared && !isLiveMode && video_all > 0
             "@player/quality" -> isPrepared && slotAvailableFor(PlayerButtons.QUALITY) && !qnStrList.isNullOrEmpty()
@@ -2898,6 +2900,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             "@player/speed" -> text_speed.performClick()
             "@player/loop" -> btn_loop.performClick()
             "@player/quality" -> showQualitySelectorCard()
+            "@player/subtitles" -> btn_subtitle.performClick()
+            "@player/rotate" -> btn_rotate.performClick()
             "@player/volume_down" -> changeVolume(false)
             "@player/volume_up" -> changeVolume(true)
         }
@@ -3306,8 +3310,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         // 没放就点不到、也就进不了锁定态，不再需要开关关闭时的死锁互斥。
         val target = phase
         lockPhase = target
+        themeHud?.setLocked(PlayerLockPolicy.isLocked(target))
         if (PlayerLockPolicy.isLocked(target)) {
-            themeHud?.setShown(false)
             if (onLongClick) endLongPressBoost()
             hideBatteryAudioBanner()
         }

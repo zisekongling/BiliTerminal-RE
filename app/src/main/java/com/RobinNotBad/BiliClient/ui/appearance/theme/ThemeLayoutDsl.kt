@@ -233,7 +233,7 @@ object ThemeLayoutParser {
         }
 
         val action = obj.optString("action", "").trim().ifEmpty { null }
-        if (action != null && action !in ALLOWED_ACTIONS && action !in PlayerHudContract.actions) {
+        if (action != null && action !in ALLOWED_ACTIONS && action !in PlayerHudContract.actions && action !in PlayerControlScene.extraActions) {
             errors.add("$path: 不允许的宿主动作 '$action'")
         }
 

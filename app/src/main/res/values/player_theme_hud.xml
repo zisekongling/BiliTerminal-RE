@@ -16,4 +16,8 @@
     <string name="player_theme_hud_loop">循环</string>
     <string name="player_theme_hud_play">播放</string>
     <string name="player_theme_hud_pause">暂停</string>
+    <string name="player_theme_scene_fullscreen">切换全屏控制层</string>
+    <string name="player_theme_scene_time">切换已播或剩余时间</string>
+    <string name="player_theme_scene_subtitle">字幕</string>
+    <string name="player_theme_scene_rotate">旋转画面</string>
 </resources>

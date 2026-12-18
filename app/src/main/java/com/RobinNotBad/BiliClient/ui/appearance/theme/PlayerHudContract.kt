@@ -18,25 +18,29 @@ object PlayerHudContract {
 
     /** The map key, not the document's self-asserted target, grants access to player data/actions. */
     fun validate(doc: LayoutDocument, target: String, definition: ThemeDefinition? = null): List<String> {
-        val hud = target == TARGET
+        val scene = PlayerControlScene.of(target)
+        val hud = target == TARGET || scene != null
+        val allowed = if (scene == null) actions else actions + PlayerControlScene.extraActions
         val errors = mutableListOf<String>()
-        if (hud && (doc.target != TARGET || doc.dslVersion != 2)) errors += "player.hud 需要显式 target=player.hud 和 dslVersion=2"
-        if (!hud && doc.target == TARGET) errors += "player.hud 布局不得绑定到其他页面"
-        if (hud && definition != null && CAPABILITY !in definition.manifest.requires) errors += "player.hud 需要 requires: $CAPABILITY"
+        if (hud && (doc.target != target || doc.dslVersion != 2)) errors += "$target 需要匹配的 target 和 dslVersion=2"
+        if (doc.target != target && (doc.target == TARGET || doc.target in PlayerControlScene.targets)) errors += "player.hud 布局不得绑定到其他页面"
+        if (hud && definition != null && (if (scene == null) CAPABILITY else PlayerControlScene.CAPABILITY) !in definition.manifest.requires) errors += "$target 缺少必需的播放器能力"
         val defs = definition?.settings?.associateBy { it.id }
         fun checkSetting(name: String?, types: Set<ThemeSettingType>, path: String, actionsOnly: Boolean = false) {
             if (name == null) return
             val setting = defs?.get(name)
             if (!id.matches(name) || (defs != null && (setting == null || setting.type !in types ||
-                        (actionsOnly && (setting.options.isEmpty() || setting.defaultValue !in actions ||
-                        setting.options.any { it !in actions }))))) errors += "$path: 设置项无效：$name"
+                        (actionsOnly && (setting.options.isEmpty() || setting.defaultValue !in allowed ||
+                        setting.options.any { it !in allowed }))))) errors += "$path: 设置项无效：$name"
         }
+        var nodes = 0
         val required = listOf(mutableSetOf<String>(), mutableSetOf<String>())
         fun visit(n: LayoutNode, path: String, inStates: Set<Int>) {
+            nodes++
             val states = inStates.filterTo(mutableSetOf()) {
                 n.visibleSetting == null && n.alpha > 0 && visible(n.visibleWhen, it == 1)
             }
-            if (hud && n.actionSetting == null && n.action != null) states.forEach { required[it].add(n.action) }
+            if (hud && (scene == null || n.type == "button") && n.actionSetting == null && n.action != null) states.forEach { required[it].add(n.action) }
             val special = n.type == "seek" || n.action?.startsWith("@player/") == true ||
                 n.bind?.startsWith("player.") == true || n.visibleWhen != null || n.actionSetting != null ||
                 n.visibleSetting != null || n.orderSetting != null || n.gesture != null
@@ -45,12 +49,18 @@ object PlayerHudContract {
                 if (n.children.isNotEmpty() && n.type !in setOf("column", "row", "stack", "grid", "radial", "card"))
                     errors += "$path: 叶节点不渲染 children"
                 if (n.type == "slot") errors += "$path: HUD 不得移动宿主视图"
-                if (n.action != null && n.action !in actions) errors += "$path: 不允许的播放器动作"
-                if (n.bind != null && (n.bind !in textBinds || n.type !in setOf("text", "button") ||
+                if (n.action != null && n.action !in allowed) errors += "$path: 不允许的播放器动作"
+                if (n.bind != null && ((n.bind !in textBinds && !(scene != null && n.bind == "player.timeDisplay")) || n.type !in setOf("text", "button") ||
                         (n.type == "button" && n.svgAsset != null))) errors += "$path: 只允许将播放器文本绑定到文本控件"
+                if (scene == PlayerControlScene.LOCKED && (n.action != null || n.actionSetting != null ||
+                        n.gesture != null || n.type in setOf("seek", "button"))) errors += "$path: 锁定画面只允许展示"
+                if (scene != null && n.visibleWhen != null) errors += "$path: 独立画面不使用 visibleWhen"
                 if (n.visibleWhen !in setOf(null, "expanded", "collapsed")) errors += "$path: 非法 visibleWhen"
                 if (n.type == "seek" && (n.children.isNotEmpty() || n.action != null || n.actionSetting != null)) errors += "$path: seek 是独立交互控件"
-                if (n.gesture != null && !(n.gesture == "dialSeek" && n.type == "button" && n.action == "@player/toggle" && n.actionSetting == null)) errors += "$path: dialSeek 仅可用于固定播放按钮"
+                if (n.gesture != null && !(n.type == "button" && n.actionSetting == null &&
+                        ((n.gesture == "dialSeek" && n.action == "@player/toggle") ||
+                        (scene != null && n.gesture == "holdRepeat" && n.action in PlayerControlScene.repeatActions))))
+                    errors += "$path: 手势与固定动作不匹配"
                 checkSetting(n.actionSetting, setOf(ThemeSettingType.SINGLE_CHOICE), path, true)
                 checkSetting(n.visibleSetting, setOf(ThemeSettingType.SWITCH), path)
                 checkSetting(n.orderSetting, setOf(ThemeSettingType.NUMBER, ThemeSettingType.SLIDER), path)
@@ -58,17 +68,18 @@ object PlayerHudContract {
             n.children.forEachIndexed { i, child -> visit(child, "$path.children[$i]", states) }
         }
         visit(doc.root, "root", setOf(0, 1))
-        if (hud && required.any { !it.containsAll(setOf("@player/back", "@player/toggle")) })
+        if (scene != null && nodes > PlayerControlScene.NODE_LIMIT) errors += "$target 每个画面最多 40 个节点"
+        if (hud && scene != PlayerControlScene.LOCKED && required.any { !it.containsAll(setOf("@player/back", "@player/toggle")) })
             errors += "HUD 在收起及展开态均须保留固定的返回与播放按钮"
         return errors
     }
 
     /** One immutable render tree for the current per-theme settings, shared by both panel states. */
-    fun configure(n: LayoutNode, settings: Map<String, String>): LayoutNode = n.copy(
-        action = n.actionSetting?.let(settings::get)?.takeIf(actions::contains) ?: n.action,
+    fun configure(n: LayoutNode, settings: Map<String, String>, allowSceneActions: Boolean = false): LayoutNode = n.copy(
+        action = n.actionSetting?.let(settings::get)?.takeIf { it in actions || (allowSceneActions && it in PlayerControlScene.extraActions) } ?: n.action,
         children = n.children.filter { it.visibleSetting?.let(settings::get) != "false" }
             .sortedBy { it.orderSetting?.let(settings::get)?.toFloatOrNull() ?: 0f }
-            .map { configure(it, settings) }
+            .map { configure(it, settings, allowSceneActions) }
     )
 
     fun visible(rule: String?, expanded: Boolean) = when (rule) {
