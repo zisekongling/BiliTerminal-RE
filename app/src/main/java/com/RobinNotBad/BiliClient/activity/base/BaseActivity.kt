@@ -63,6 +63,8 @@ import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.ui.appearance.theme.CornerShortcutInput
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeHardwareInput
+import com.RobinNotBad.BiliClient.ui.appearance.theme.NativeFrameContract
+import com.RobinNotBad.BiliClient.ui.appearance.theme.NativePageFrame
 import com.RobinNotBad.BiliClient.ui.appearance.theme.themeTrials
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -220,6 +222,7 @@ open class BaseActivity : AppCompatActivity() {
 
     /** Layout DSL v2 整页骨架是否已在本 Activity 生效，防重复触发。 */
     private var dslPageLayoutApplied = false
+    private var nativeFrameRoot: java.lang.ref.WeakReference<View>? = null
     private var listSurface: com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurface? = null
     private var listSurfaceFailed = false
 
@@ -1246,6 +1249,27 @@ open class BaseActivity : AppCompatActivity() {
         }
 
         val surfaceKey = com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurfaceContract.target(listSurfacePageId)
+        // 非标准列表保留业务布局、原有输入/滚动和焦点。模块的声明只从真实原生根读。
+        if ((surfaceKey == null || surfaceKey !in layouts) && layouts.keys.any { it.startsWith(NativeFrameContract.PREFIX) }) {
+            val content = findViewById<ViewGroup>(android.R.id.content)
+            val root = content?.takeIf { it.childCount == 1 }?.getChildAt(0) as? ViewGroup
+            if (root != null) {
+                val page = NativeFrameContract.pageId(appearancePageId, root.tag)
+                val key = page?.let { NativeFrameContract.PREFIX + it }
+                if (page != null && key != null && key in layouts) {
+                    if (nativeFrameRoot?.get() !== root) {
+                        val doc = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager
+                            .loadLayout(filesDir, appearance.themeId, layouts.getValue(key))
+                        if (doc != null && NativePageFrame.apply(root, page, doc, appearance)) {
+                            nativeFrameRoot = java.lang.ref.WeakReference(root)
+                        }
+                    }
+                    return
+                }
+                // 已选择加入的扩展页面只接受精准指向该页的配置，不吃全站通配重写。
+                if (page != null && page.startsWith("ext.")) return
+            }
+        }
         if (surfaceKey != null && surfaceKey in layouts) {
             val document = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
                 filesDir, appearance.themeId, layouts.getValue(surfaceKey)

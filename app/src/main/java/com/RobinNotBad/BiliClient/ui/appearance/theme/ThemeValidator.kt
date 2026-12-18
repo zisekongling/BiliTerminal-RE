@@ -51,6 +51,7 @@ object ThemeValidator {
         ScrollOverlaySpec.CAP,
         WatchComfort.CAPABILITY,
         ListPageSurfaceContract.CAPABILITY,
+        NativeFrameContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,

@@ -6,7 +6,8 @@ import org.json.JSONObject
 object ListPageSurfaceContract {
     const val PREFIX = "list.surface."
     const val CAPABILITY = "list.surface_v1"
-    val pages = setOf("home.recommend", "dynamic.feed", "favorite.folders", "favorite.videos", "user.history")
+    val pages = setOf("home.recommend", "dynamic.feed", "favorite.folders", "favorite.videos", "user.history",
+        "home.live", "home.hotsearch", "home.follow", "home.watch_later")
     val regions = setOf("header", "tools", "body", "footer")
     val states = setOf("loading", "empty", "error")
     private val colors = setOf("primary", "secondary", "background", "surface", "card")
