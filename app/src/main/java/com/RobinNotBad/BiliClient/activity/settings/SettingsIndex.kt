@@ -596,6 +596,11 @@ object SettingsIndex {
             text(R.string.setting_back_double_exit),
             text(R.string.setting_exit_to_background)
         ) + OptionalFeatures.inputSettingsSearchLabels(BiliTerminal.context!!))
+        val swipeBackLabel = text(R.string.setting_block_right_swipe_back)
+        list += Entry(swipeBackLabel, text(R.string.settingtext_settinggroupactivity_046),
+            "右划返回 右划退出 右滑退出 ROM 系统手势 侧滑返回") { a ->
+            openPage(a, SettingPrefActivity::class.java, swipeBackLabel)
+        }
         // 「通知设置」分组的叶子项：全局搜索要能找到这两个开关。
         // 跳转目标是 SettingGroupActivity（分组页），靠 highlight 按项名滚动定位——
         // 所以这里的名字必须与 buildNotifyGroup() 里的 SettingSection.name 严格一致。

@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
@@ -269,7 +270,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     //   这时退出走返回键（见 onBackPressed），不会被困住；
     // - 开关开着 且 没开滑动调进度 → 不再关窗口右滑返回，给手表「右滑退出」这条退路。
     swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
-    val noSwipe = swipeSeekEnabled || !backKeyExitEnabled()
+    // 只关窗口手势，不改变返回键本身的既有策略。
+    val noSwipe = RightSwipeBack.isBlocked() || swipeSeekEnabled || !backKeyExitEnabled()
     setTheme(ColorScheme.themeResId(theme, noSwipe = noSwipe))
     // 界面风格（Material 3 / 经典）：播放器恒暗色（ColorMode 的 forceDark 取上下文），故 light 固定
     // false，与「颜色模式」无关；覆盖层换的是播放器皮肤属性与卡片/按钮样式，见 UiStyle。
