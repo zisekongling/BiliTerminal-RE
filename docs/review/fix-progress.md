@@ -18,6 +18,11 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 站内反馈 #675 / #666：收到的赞排序（本地待验）**：
+  - 「收到的赞」按卡片已有的点赞时间倒序显示，同秒保留接口顺序；跨页遇到较新的记录也会排到正确的位置，继续使用接口返回的游标。
+  - 刷新后过期的翻页请求不会再改列表或游标。回复、@ 与系统通知保留原来的展示顺序。
+  - **设备验收**：用另一个测试账号给旧评论点赞，对照「消息 → 收到的赞」首屏；再翻页并在加载期间下拉刷新，确认顺序正常、旧响应不污染新首屏。若新赞在已加载页里根本未返回，另查服务端数据。
+
 - **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
   - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
   - **回传挂点**：`OptionalFeatures` 增加 `REQUEST_INTERACTION_TIMELINE` 与 `handleInteractionTimelineJump`，由 `PlayerActivity.onActivityResult` 转发给可选私有模块；`PlayerInteractivePlayback.jumpToInteractionPage` 从 `private` 调为模块内 `internal` 供复用。公开构建没有私有模块时仍走原分支；`docs/optional-features.md` 门面表同步。互动离线逻辑及实测只记私有仓。
