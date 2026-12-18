@@ -258,6 +258,7 @@ object ThemePackageCodec {
             messageComposer = MessageComposerSpec.decode(themeObj),
             scrollOverlay = ScrollOverlaySpec.read(themeObj),
             hardwareInput = ThemeHardwareSpec.read(themeObj),
+            dashboard = DashboardLayout.decode(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg")),
             watchComfort = WatchComfort.decode(themeObj, manifest)
         )
@@ -448,6 +449,7 @@ object ThemePackageCodec {
         }
         def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
         def.hardwareInput?.let { put("hardwareInput", it.toJson()) }
+        def.dashboard?.let { put("dashboard", it.encode()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
         def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
         def.scrollOverlay?.let { put("scrollOverlay", it.json()) }

@@ -210,7 +210,8 @@ data class ThemeDefinition(
     val messageComposer: MessageComposerSpec? = null,
     val scrollOverlay: ScrollOverlaySpec? = null,
     val hardwareInput: ThemeHardwareSpec? = null,
-    val watchComfort: WatchComfort? = null
+    val watchComfort: WatchComfort? = null,
+    val dashboard: DashboardLayout? = null
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }

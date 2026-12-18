@@ -127,6 +127,10 @@ class MenuActivity : BaseActivity() {
             put("local", Pair(UiText.of("缓存"), LocalListActivity::class.java))
             // 短链跳转（26.12.12 用户要求：与私有「扫一扫」分开、入口放到一级页面）
             put(MenuConfig.SHORT_LINK, Pair(UiText.of("短链跳转"), ShortLinkActivity::class.java))
+            put(
+                MenuConfig.DASHBOARD,
+                Pair(BiliTerminal.context?.getString(R.string.dashboard_name).orEmpty(), DashboardActivity::class.java)
+            )
             put("settings", Pair(UiText.of("设置"), SettingMainActivity::class.java))
         }
 
@@ -847,7 +851,7 @@ class MenuActivity : BaseActivity() {
      * 18dp 下三行几乎一样，用户看不出区别。
      */
     private fun iconFor(btn: String): Int = when (btn) {
-        "recommend" -> R.drawable.icon_menu_home
+        "recommend", MenuConfig.DASHBOARD -> R.drawable.icon_menu_home
         "short_video" -> R.drawable.icon_menu_short
         "popular" -> R.drawable.icon_menu_flame
         "ranking" -> R.drawable.icon_menu_bars

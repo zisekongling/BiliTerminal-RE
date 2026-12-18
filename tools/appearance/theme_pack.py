@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from dashboard import CAPABILITY as DASHBOARD_CAPABILITY, validate_dashboard
 from list_surface import CAPABILITY as LIST_SURFACE_CAPABILITY, validate_list_surface
 from native_frame import CAPABILITY as NATIVE_FRAME_CAPABILITY, validate_native_frame
 from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate_corner_shortcuts
@@ -65,6 +66,7 @@ KNOWN_HOST_CAPABILITIES = {
     "watch.comfort_v1",
     LIST_SURFACE_CAPABILITY,
     NATIVE_FRAME_CAPABILITY,
+    DASHBOARD_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
@@ -269,7 +271,6 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
 
     errors.extend(validate_message_composer(theme, manifest.get("requires", [])))
     errors.extend(validate_scroll_overlay(theme, manifest.get("requires", [])))
-    errors.extend(validate_message_composer(theme, manifest.get("requires", [])))
 
     # manifest 校验
     if manifest.get("schemaVersion") != SUPPORTED_SCHEMA_VERSION:
@@ -306,6 +307,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
 
     # theme 校验（暗色 tokens；light 存在时同样按宿主规则校验亮色 tokens）
     validate_hardware_input(manifest, theme, errors)
+    errors.extend(validate_dashboard(manifest, theme))
     _validate_design_tokens(theme, "theme", errors)
     if "light" in theme and theme["light"] is not None:
         _validate_design_tokens(theme["light"], "light", errors)

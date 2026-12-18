@@ -1,0 +1,13 @@
+<resources>
+    <string name="dashboard_name">自定义首页</string>
+    <string name="dashboard_continue">继续播放</string>
+    <string name="dashboard_continue_named">继续播放：%1$s</string>
+    <string name="dashboard_no_resume">暂无可续播内容</string>
+    <string name="dashboard_downloads">打开离线缓存</string>
+    <string name="dashboard_favorites">我的收藏夹</string>
+    <string name="dashboard_login_needed">收藏夹：登录后可用</string>
+    <string name="dashboard_offline">收藏夹：联网后可用</string>
+    <string name="dashboard_resume_offline">继续播放：联网后可用</string>
+    <string name="dashboard_downloads_count">离线缓存：上次查看 %1$d 项</string>
+    <string name="dashboard_folders_count">收藏夹：上次查看 %1$d 个</string>
+</resources>

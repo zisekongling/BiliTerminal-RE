@@ -52,6 +52,7 @@ object ThemeValidator {
         WatchComfort.CAPABILITY,
         ListPageSurfaceContract.CAPABILITY,
         NativeFrameContract.CAPABILITY,
+        DashboardLayout.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,
@@ -140,6 +141,10 @@ object ThemeValidator {
                 errors.add("watchComfort 必须声明 watch.comfort_v1")
             }
             if (comfort.roundInsetDp !in 0..24) errors.add("watchComfort.roundInsetDp 仅可为 0–24 的整数")
+        }
+        if (definition.dashboard != null &&
+            (DashboardLayout.CAPABILITY !in m.requires && DashboardLayout.CAPABILITY !in m.optional)) {
+            errors.add("dashboard 必须声明 ${DashboardLayout.CAPABILITY}")
         }
 
         // 令牌数值范围检查

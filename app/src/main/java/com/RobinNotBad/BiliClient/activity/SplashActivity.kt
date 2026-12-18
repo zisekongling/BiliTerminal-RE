@@ -446,9 +446,8 @@ class SplashActivity : Activity() {
                     // 启动页：菜单设置里勾选的那一项；缺省为「推荐」。
                     // loadMenuStart 内部会纠正失效配置（选中项已被移入未启用 → 改回默认并写回）
                     val enabled = SharedPreferencesUtil.loadMenuEnabled()
-                    // 本地连通性判断（不发起请求）：断网时用户自定义的启动页（推荐 / 动态 / 消息…）
-                    // 全是等待网络的页面，进去只能看到加载失败，所以断网一律改去缓存页；
-                    // 网络正常时才按用户设置进自定义启动页。只影响本次启动，不改写 menu_start。
+                    // 只检查连通性，不发请求或改写用户设置。断网时允许本地仪表盘，
+                    // 其他依赖网络的入口仍切到缓存列表。
                     val online = NetWorkUtil.isNetworkAvailable(this@SplashActivity)
                     val startActivityKey = MenuConfig.resolveLaunchStart(
                         enabled,
@@ -470,7 +469,7 @@ class SplashActivity : Activity() {
                         // 断网兜底：进的是缓存页而不是用户设置的启动页，给一句提示，
                         // 免得用户以为是启动页设置没生效（提示走 BaseActivity 的 Snackbar，
                         // 缓存页 onCreate 注册 EventBus 后就能收到这条 sticky 消息）。
-                        if (!online) {
+                        if (!online && startActivityKey == MenuConfig.OFFLINE_START) {
                             MsgUtil.showMsg(getString(R.string.msg_splash_offline_to_cache))
                         }
                         // 时间防呆：系统时间早于本包构建日期时，所有 HTTPS 证书都会被判成「尚未生效」，
