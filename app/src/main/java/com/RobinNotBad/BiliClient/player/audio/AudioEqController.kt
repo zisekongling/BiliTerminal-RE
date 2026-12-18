@@ -28,10 +28,11 @@ internal class AudioEqController(private val open: (Int) -> EqDevice = ::Android
                 return null
             }
             val layout = d.layout()?.takeIf { it.usable() } ?: return null
-            val values = if (device != null && d.enabled)
+            val active = device != null && d.enabled
+            val values = if (active)
                 layout.frequenciesHz.indices.map { layout.clamp(d.readBand(it)) }
             else List(layout.frequenciesHz.size) { 0 }
-            AudioEqEditorState(id, layout, values, saved)
+            AudioEqEditorState(id, layout, values, saved, activePreset = if (active) applied else AudioEqPreset.ORIGINAL)
         } catch (_: Exception) { null }
         catch (_: LinkageError) { null }
         finally { quietly { probe?.close() } } // 原声探测只读能力，不启用或改写音效
@@ -61,8 +62,7 @@ internal class AudioEqController(private val open: (Int) -> EqDevice = ::Android
                 before.forEachIndexed(d::writeBand)
                 check(d.setEnabled(wasEnabled))
             }
-            val levels = if (preset == AudioEqPreset.CUSTOM) custom.levels(layout) else
-                layout.frequenciesHz.map { preset.bandLevelForHz(it, layout.lowMb.toShort(), layout.highMb.toShort()).toInt() }
+            val levels = preset.levelsFor(layout, custom)
             levels.forEachIndexed(d::writeBand)
             if (!d.setEnabled(true) || !d.enabled || !d.hasControl) return false
             device = d

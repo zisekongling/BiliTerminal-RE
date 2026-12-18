@@ -902,31 +902,22 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     private fun showEqDialog() {
-        val presets = AudioEqPreset.entries
-        val labels = presets.map { if (it == AudioEqPreset.CUSTOM) getString(R.string.audio_eq_custom_edit) else eqPresetLabel(it) }
-        val checked = presets.indexOf(latestSnapshot.eqPreset).coerceAtLeast(0)
-        TerminalDialog.singleChoice(
-            context = this,
-            title = getString(R.string.audio_tool_eq),
-            items = labels,
-            checked = checked
-        ) { sheet, idx ->
-            sheet.dialog.dismiss()
-            val preset = presets[idx]
-            if (preset == AudioEqPreset.CUSTOM) {
-                val editor = AudioPlayerService.eqEditorState()
-                if (editor == null) MsgUtil.showMsg(getString(R.string.audio_eq_unavailable))
-                else AudioEqBandEditor.show(this, editor) { levels ->
-                    val ok = AudioPlayerService.applyEqualizer(AudioEqPreset.CUSTOM, editor, levels)
-                    MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(preset))
-                        else getString(R.string.audio_eq_apply_failed))
-                }
-            } else {
-                val ok = AudioPlayerService.applyEqualizer(preset)
-                MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, labels[idx])
+        val editor = AudioPlayerService.eqEditorState()
+        if (editor == null) {
+            // 不画虚构的频段；仍允许用户关闭保存的音效选择。
+            TerminalDialog.actionList(this, getString(R.string.audio_tool_eq), getString(R.string.audio_eq_unavailable),
+                listOf(getString(R.string.audio_eq_bypass))) {
+                val ok = AudioPlayerService.applyEqualizer(AudioEqPreset.ORIGINAL)
+                MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(AudioEqPreset.ORIGINAL))
                     else getString(R.string.audio_eq_unavailable))
-            }
-        }.show()
+            }.show()
+            return
+        }
+        AudioEqBandEditor.show(this, editor, ::eqPresetLabel) { preset, levels ->
+            val ok = AudioPlayerService.applyEqualizer(preset, editor, levels)
+            MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(preset))
+                else getString(R.string.audio_eq_apply_failed))
+        }
     }
 
     private fun showVolumeDialog() {
