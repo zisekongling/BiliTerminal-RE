@@ -79,14 +79,20 @@ fun PlayerActivity.startDashRoute(url: String) {
         var preload: DashPreload? = null
         var supported: List<Int>? = null
         var heights: Map<Int, Int>? = null
+        var lowServedQn = 0
         runCatching {
             if (cached != null) {
-                route = PlayerActivity.DebugPair(id, page, url, cached.videos, cached.audios, cached.label,
-                    cached.durationMs, qn)
-                preload = cached
+                if (DashRoutingPolicy.useDash(cached.servedQn, DashSettings.enabled(), DashSettings.thresholdQn())) {
+                    route = PlayerActivity.DebugPair(id, page, url, cached.videos, cached.audios, cached.label,
+                        cached.durationMs, cached.servedQn)
+                    preload = cached
+                    Logu.i("播放", "DASH>预热命中 ${cached.label}")
+                } else {
+                    lowServedQn = cached.servedQn
+                    Logu.i("播放", "DASH>预热带实际档位 ${DashRoutingPolicy.qnName(cached.servedQn)} 低于门槛，改用合流 MP4")
+                }
                 if (cached.supportedQn.isNotEmpty()) supported = cached.supportedQn
                 if (cached.qnHeights.isNotEmpty()) heights = cached.qnHeights
-                Logu.i("播放", "DASH>预热命中 ${cached.label}")
             } else {
                 val data = PlayerData()
                 data.aid = id
@@ -104,6 +110,14 @@ fun PlayerActivity.startDashRoute(url: String) {
                 if (dash != null) {
                     supported = recordDashSupport(dash.videoStreams)
                     route = routeFromDash(data, url, qn)
+                    if (route == null) {
+                        // 记录实际命中的低档：UI 线程要把它写回 currentQuality，
+                        // 否则后续自动选流仍以为当前是请求的 1080P，又会反复尝试 DASH。
+                        val picked = DashRoutingPolicy.pickVideo(dash, qn, DashSettings.preferHevc())
+                        if (picked != null && !DashRoutingPolicy.useDash(picked.id, DashSettings.enabled(), DashSettings.thresholdQn())) {
+                            lowServedQn = picked.id
+                        }
+                    }
                 }
             }
         }.onFailure { Logu.w("播放", "DASH>自动选流失败 ${it.javaClass.simpleName}: ${it.message}") }
@@ -121,6 +135,9 @@ fun PlayerActivity.startDashRoute(url: String) {
                     currentQuality = route.servedQn
                 }
                 Logu.w("播放", "DASH>自动选流 ${route.label} 时长=${route.durationMs}ms 候选 V${route.videos.size} A${route.audios.size}")
+            } else if (lowServedQn > 0 && lowServedQn != currentQuality) {
+                Logu.i("播放", "DASH>实际最高档位 ${DashRoutingPolicy.qnName(lowServedQn)} 低于门槛，保持合流 MP4（请求 $qn）")
+                currentQuality = lowServedQn
             }
             if (video_url == url) MPPrepare(url)
         }
@@ -156,7 +173,16 @@ internal fun PlayerActivity.buildDashRoute(original: String, qn: Int): PlayerAct
 internal fun PlayerActivity.routeFromDash(playerData: PlayerData, original: String, qn: Int): PlayerActivity.DebugPair? {
     val dash = playerData.dashData ?: return null
     recordDashSupport(dash.videoStreams)
-    val video = DashRoutingPolicy.pickVideo(dash, qn, DashSettings.preferHevc()) ?: return null
+    val video = DashRoutingPolicy.pickDashVideo(
+        dash, qn, DashSettings.preferHevc(), DashSettings.enabled(), DashSettings.thresholdQn()
+    )
+    if (video == null) {
+        DashRoutingPolicy.pickVideo(dash, qn, DashSettings.preferHevc())?.let {
+            Logu.i("播放", "DASH>实际档位 ${DashRoutingPolicy.qnName(it.id, it.height)} 低于门槛 " +
+                "${DashRoutingPolicy.qnName(DashSettings.thresholdQn())}，改用合流 MP4")
+        }
+        return null
+    }
     val audio = DashRoutingPolicy.pickAudio(dash) ?: return null
     val videos = DashRoutingPolicy.candidates(video.baseUrl, video.backupUrl)
     val audios = DashRoutingPolicy.candidates(audio.baseUrl, audio.backupUrl)

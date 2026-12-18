@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 720P 及以下播放报 -10000：按服务端实际档位决定合流 MP4 / DASH（L0 已验，待人工）**：
+  - **口径**：用户要求 720P（qn=64）及以下直接走合流 MP4，只有 1080P 及以上的实际档位才走 DASH。此前只按请求 qn 判断：请求 1080P、稿件最高 720P（或权限降档）时，合流响应 `data.quality` 已是 64，但 Intent 的 `currentQuality`、自动选流和切换清晰度仍拿 80 当当前档位，低档流继续被送进 DASH 路径。
+  - **改法**：`PlayerData` 新增随 Parcel 传递的 `servedMuxedQn`（合流 `data.quality`，与 `timeStamp` 配套，预取命中不重取流也不丢），`getVideo` / `getBangumi` 记录、`buildTerminalPlayerIntent` 用它写 `currentQuality`；`DashRoutingPolicy.pickDashVideo` 同时校验请求档位与实际命中流档位，`routeFromDash`、`DashPreloadManager` 改用它；`startDashRoute` 复核预热缓存实际档位，低于门槛时回写实际档位并保持合流；`switchQuality`、`playUrlOnUi` 与互动分 P 也用实际档位回写。
+  - **测试（L0）**：在只含本轮 9 个文件的隔离工作树（detached `b50e0fcb4` + 本轮改动，避开主工作区并行的 settings 半成品）串行构建。`DashRoutingPolicyTest` 6 个用例全过：覆盖请求 1080P 但只返回 720P / 480P / 360P、用户请求 720P 以下、门槛 1080P60、DASH 总开关关闭及同档编码偏好；`:app:assembleDebug` 的 Standard / Coexist 两个 Debug flavor 均构建成功。L0 只证明纯函数与编译，不证明设备播放。
+  - **未验证（L2，交人工）**：真机上分别点开最高只有 720P 的稿件与有 1080P 的稿件，确认低档不再报 -10000 且保持合流 MP4、1080P 仍走 DASH；以及详情预取后 10 分钟内起播、播放中切到 720P、弱网重新取流后降档仍保持 MP4。L0 不证明设备端播放链路。
+
 - **26.12.18 合并上游 main 后的两处编译 / 预算修复（L0 已验）**：① 上游 `EmoteActivity` 把 `restoreTabLabel(index)` 提成成员函数却引用 `onCreate` 里的局部 `tabLayout`，整树编译报 `Unresolved reference 'tabLayout'`；改成 `restoreTabLabel(tabLayout, index)` 并把 `tabLayout` 作为参数传入，两处调用点同步。② `PlayerFileBudgetTest` 要求普通播放器文件少于 2,000 行：上游与 26.12.17 的严格档改动都往 `PlayerActivity.kt` 加了行，合并后 2,006 行超预算；把 26.12.17 新增的 `strictStyle` / `sideCellDp` 两个属性移出为 `PlayerControlLayout.kt` 里的 `PlayerActivity` 扩展属性（同包，其它 helper 无需改），`PlayerActivity.kt` 回到 1,999 行。L0：`:app:testStandardDebugUnitTest`、`:app:assembleStandardDebug`、`:app:assembleCoexistDebug` 通过。
 
 - **站内反馈 #682 · 新回复后台回包**：暂停的页面不再承接提醒；未拿到前台窗口或弹出失败会保留条数，重新聚焦后再提示。未验证：在 API 27 手表退后台期间收到回复，再切回确认仅出现一个可关闭的提示且可继续操作；尚无现场线程栈，不能据此认定是同一处卡死。

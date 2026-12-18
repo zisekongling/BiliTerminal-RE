@@ -844,6 +844,10 @@ internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, no
         qnStrList = playerData.qnStrList
         qnValueList = playerData.qnValueList
     }
+    // 重新取流拿回的是合流 MP4；服务端可能把请求档位降级，按实际 quality 校正当前档位。
+    if (playerData != null && playerData.servedMuxedQn > 0) {
+        currentQuality = playerData.servedMuxedQn
+    }
 
     loading_info.visibility = View.VISIBLE
     anim_loading!!.start()

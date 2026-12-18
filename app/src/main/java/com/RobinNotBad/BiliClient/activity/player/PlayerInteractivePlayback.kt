@@ -280,7 +280,7 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 if (playerData.qnStrList != null && playerData.qnValueList != null) {
                     qnStrList = playerData.qnStrList
                     qnValueList = playerData.qnValueList
-                    currentQuality = playerData.qn
+                    currentQuality = if (playerData.servedMuxedQn > 0) playerData.servedMuxedQn else playerData.qn
                 }
 
                 loading_info.visibility = View.VISIBLE

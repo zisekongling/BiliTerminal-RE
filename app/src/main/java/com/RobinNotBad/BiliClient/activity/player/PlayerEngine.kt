@@ -1173,7 +1173,13 @@ private fun PlayerActivity.switchQuality(requestedQuality: Int) {
                 videoUrlCandidates = if (playerData.videoUrlCandidates != null) ArrayList(playerData.videoUrlCandidates) else ArrayList()
                 videoLineTried.clear()
                 nextUrl?.let { videoLineTried.add(it) }
-                currentQuality = if (chosenRoute != null && chosenRoute.servedQn > 0) chosenRoute.servedQn else newQuality
+                // 优先用实际命中的档位：DASH 路由的 servedQn，其次合流响应的 data.quality。
+                // 请求 1080P 被降成 720P 时若把 requested 写回 currentQuality，后续会自动误走 DASH。
+                currentQuality = when {
+                    chosenRoute != null && chosenRoute.servedQn > 0 -> chosenRoute.servedQn
+                    playerData.servedMuxedQn > 0 -> playerData.servedMuxedQn
+                    else -> newQuality
+                }
 
                 if (playerData.qnStrList != null && playerData.qnValueList != null) {
                     qnStrList = playerData.qnStrList

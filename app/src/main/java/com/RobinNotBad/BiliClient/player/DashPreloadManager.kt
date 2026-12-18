@@ -30,7 +30,9 @@ class DashPreload(
     val audioPrefix: ByteArray?,
     val audioTotal: Long,
     val supportedQn: List<Int> = emptyList(),
-    val qnHeights: Map<Int, Int> = emptyMap()
+    val qnHeights: Map<Int, Int> = emptyMap(),
+    /** 实际预热到的档位（可能低于请求 qn）；低于 DASH 门槛的结果不会入队。 */
+    val servedQn: Int = 0
 )
 
 /**
@@ -108,7 +110,10 @@ object DashPreloadManager {
         data.qn = qn
         PlayerApi.getVideoDash(data, false)
         val dash = data.dashData ?: return null
-        val video = DashRoutingPolicy.pickVideo(dash, qn, DashSettings.preferHevc()) ?: return null
+        // 请求 1080P 但实际只命中 720P 及以下时不预热：这些档位必须走合流 MP4。
+        val video = DashRoutingPolicy.pickDashVideo(
+            dash, qn, DashSettings.preferHevc(), DashSettings.enabled(), DashSettings.thresholdQn()
+        ) ?: return null
         val audio = DashRoutingPolicy.pickAudio(dash) ?: return null
         val videos = DashRoutingPolicy.candidates(video.baseUrl, video.backupUrl)
         val audios = DashRoutingPolicy.candidates(audio.baseUrl, audio.backupUrl)
@@ -132,7 +137,8 @@ object DashPreloadManager {
             aid, cid, qn, videos, audios, label, dash.duration * 1000L,
             v?.first, v?.second ?: -1L, a?.first, a?.second ?: -1L,
             playable.map { it.id }.distinct().sortedDescending(),
-            playable.associate { it.id to it.height }
+            playable.associate { it.id to it.height },
+            servedQn = video.id
         )
     }
 

@@ -561,6 +561,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstDurl.backupUrls));
+        // data.quality 才是服务端实际给出的档位（请求 1080P、稿件最高 720P 时这里会是 64）。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
         // 只有成功拿到地址才记缓存时间：失败请求若也写时间戳，10 分钟内重试会被直接跳过，
         // 弱网/WBI 风控的偶发失败就变成「这个视频十分钟都打不开」。
         playerData.timeStamp = System.currentTimeMillis();
@@ -667,6 +669,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstBangumiDurl.backupUrls));
+        // 同 getVideo：记录实际返回档位，播放器据此决定合流 MP4 还是 DASH。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
 
         if (segmentsOnly) return;
 
@@ -1203,7 +1207,10 @@ public class PlayerApi {
         if (playerData.qnStrList != null && playerData.qnValueList != null) {
             intent.putExtra("qnStrList", playerData.qnStrList);
             intent.putExtra("qnValueList", playerData.qnValueList);
-            intent.putExtra("currentQuality", playerData.qn);
+            // 起播档位以服务端实际返回为准：请求 1080P 但响应已降成 720P 时，
+            // 不能让播放器误以为当前是 1080P，否则一开播就会自动去走 DASH（低档应保持 MP4）。
+            int servedQn = playerData.servedMuxedQn > 0 ? playerData.servedMuxedQn : playerData.qn;
+            intent.putExtra("currentQuality", servedQn);
         }
         if (playerData.pagenames != null && playerData.pagenames.size() > 1) {
             intent.putStringArrayListExtra("pagenames", playerData.pagenames);
