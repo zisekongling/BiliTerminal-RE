@@ -44,6 +44,18 @@ class InAppNoticePresentationTest {
         assertTrue(InAppNoticePresentation.supportsPage("video.detail"))
     }
 
+    @Test fun shakeNeedsANativeNoticeAndSurvivesTwoHostImports() {
+        val manifest = ThemeManifest(id = "org.example.shake", name = "demo", author = "demo", version = "1",
+            requires = listOf(InAppNoticePresentation.CAPABILITY), optional = listOf(InAppNoticePresentation.SHAKE))
+        val theme = ThemeDefinition(manifest = manifest, noticePresentation = InAppNoticePresentation("banner"))
+        val first = ThemePackageCodec.decodeZipBytes(ThemePackageCodec.encodeZip(theme))
+        assertTrue(first.validation.errors.toString(), first.isSuccess)
+        val second = ThemePackageCodec.decodeZipBytes(ThemePackageCodec.encodeZip(first.definition!!))
+        assertEquals(manifest.optional, second.definition!!.manifest.optional)
+        val withoutNotice = ThemeDefinition(manifest.copy(requires = emptyList()))
+        assertFalse(ThemePackageCodec.decodeZipBytes(ThemePackageCodec.encodeZip(withoutNotice)).isSuccess)
+    }
+
     @Test fun actualPackageCodecRoundTripAndTypeRejection() {
         val feature = InAppNoticePresentation.CAPABILITY
         val source = ThemeDefinition(

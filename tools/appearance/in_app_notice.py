@@ -2,12 +2,17 @@
 import re
 
 CAPABILITY = "notice.presentation_v1"
+SHAKE = "notice.shake_dismiss_v1"
 FIELD = "noticePresentation"
 
 
 def validate_notice(manifest, theme):
     required = manifest.get("requires", [])
     has_capability = isinstance(required, list) and CAPABILITY in required
+    optional = manifest.get("optional", [])
+    shake = (isinstance(required, list) and SHAKE in required) or (isinstance(optional, list) and SHAKE in optional)
+    if shake and not has_capability:
+        return [f"{SHAKE} 需要 manifest.requires 声明 {CAPABILITY}"]
     if FIELD not in theme:
         return [f"{CAPABILITY} 必须声明 theme.{FIELD}"] if has_capability else []
     errors = [] if has_capability else [f"theme.{FIELD} 缺少 manifest.requires 能力： {CAPABILITY}"]

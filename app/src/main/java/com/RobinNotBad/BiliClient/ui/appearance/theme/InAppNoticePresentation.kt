@@ -13,6 +13,7 @@ data class InAppNoticePresentation(
 ) {
     companion object {
         const val CAPABILITY = "notice.presentation_v1"
+        const val SHAKE = "notice.shake_dismiss_v1"
         const val FIELD = "noticePresentation"
         private val fields = setOf("form", "edge", "timing", "background", "unreadHint")
         private val rgb = Regex("#[0-9A-Fa-f]{6}")

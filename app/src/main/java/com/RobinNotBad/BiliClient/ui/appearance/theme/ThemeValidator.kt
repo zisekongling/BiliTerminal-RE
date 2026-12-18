@@ -41,6 +41,7 @@ object ThemeValidator {
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
         InAppNoticePresentation.CAPABILITY,
+        InAppNoticePresentation.SHAKE,
         DialogPresentation.CAPABILITY,
         MessageComposerSpec.CAPABILITY,
         "motion.transition",
@@ -108,6 +109,9 @@ object ThemeValidator {
             }
         }
 
+        if ((InAppNoticePresentation.SHAKE in m.optional || InAppNoticePresentation.SHAKE in m.requires) &&
+            InAppNoticePresentation.CAPABILITY !in m.requires)
+            errors.add("notice.shake_dismiss_v1 需要 notice.presentation_v1")
         val notice = definition.noticePresentation
         if ((notice != null) != (InAppNoticePresentation.CAPABILITY in m.requires) || notice?.valid() == false)
             errors.add("noticePresentation 必须与 manifest.requires 的 notice.presentation_v1 同时声明且样式合法")
