@@ -49,6 +49,7 @@ object ThemeValidator {
         MessageComposerSpec.CAPABILITY,
         ScrollOverlaySpec.CAP,
         WatchComfort.CAPABILITY,
+        ListPageSurfaceContract.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,

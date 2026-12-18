@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from list_surface import CAPABILITY as LIST_SURFACE_CAPABILITY, validate_list_surface
 from corner_shortcuts import CAPABILITY as CORNER_SHORTCUTS_CAPABILITY, validate_corner_shortcuts
 from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, SHAKE as NOTICE_SHAKE_CAPABILITY, validate_notice
 from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
@@ -60,6 +61,7 @@ KNOWN_HOST_CAPABILITIES = {
     SCROLL_OVERLAY_CAPABILITY,
     HARDWARE_INPUT_CAPABILITY,
     "watch.comfort_v1",
+    LIST_SURFACE_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
@@ -454,6 +456,7 @@ def validate_rebtheme_zip(zip_path_or_bytes):
         _validate_dsl_layout(dsl_doc, rel_path, errors)
         req = manifest.get("requires", [])
         settings = theme.get("settings", [])
+        errors.extend(validate_list_surface(dsl_doc, target_key, req if isinstance(req, list) else []))
         errors.extend(validate_menu_surface(dsl_doc, target_key, req if isinstance(req, list) else []))
         errors.extend(validate_hud_layout(dsl_doc, target_key, req if isinstance(req, list) else [],
                                           settings if isinstance(settings, list) else []))

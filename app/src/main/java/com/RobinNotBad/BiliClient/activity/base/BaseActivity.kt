@@ -177,6 +177,10 @@ open class BaseActivity : AppCompatActivity() {
      */
     protected open val appearancePageId: String? = null
 
+    /** 标准列表可按页显式加入；仅允许稳定 ID，主题不能凭包名自行覆盖其他 Activity。 */
+    protected open val listSurfacePageId: String?
+        get() = com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurfaceContract.defaultPage(appearancePageId)
+
     /**
      * 惰性获取本页当前生效的不可变外观快照（经 [PageAppearanceContext] O(1) 缓存）。
      * 未调用时不触发任何额外解析；供业务页面与组件策略按语义角色取值。
@@ -216,6 +220,14 @@ open class BaseActivity : AppCompatActivity() {
 
     /** Layout DSL v2 整页骨架是否已在本 Activity 生效，防重复触发。 */
     private var dslPageLayoutApplied = false
+    private var listSurface: com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurface? = null
+    private var listSurfaceFailed = false
+
+    /** 均由列表基类在 UI 线程通知；保留 onPostCreate 安装前已返回的首屏失败。 */
+    protected fun notifyListSurface(failed: Boolean? = null) {
+        if (failed != null) listSurfaceFailed = failed
+        listSurface?.render(listSurfaceFailed)
+    }
 
     /** Layout DSL v2 整页骨架中绑定了 `page.title` 的标题控件，供 [setPageName] 实时同步。 */
     private var dslPageTitleView: TextView? = null
@@ -1231,6 +1243,22 @@ open class BaseActivity : AppCompatActivity() {
             appearancePageId?.let { add(it) }
             add(roleKey)
             add("page.default")
+        }
+
+        val surfaceKey = com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurfaceContract.target(listSurfacePageId)
+        if (surfaceKey != null && surfaceKey in layouts) {
+            val document = com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeAssetManager.loadLayout(
+                filesDir, appearance.themeId, layouts.getValue(surfaceKey)
+            )
+            if (document?.target == surfaceKey) {
+                listSurface = com.RobinNotBad.BiliClient.ui.appearance.theme.ListPageSurface.install(this, document, appearance)
+                if (listSurface != null) {
+                    dslPageLayoutApplied = true
+                    notifyListSurface()
+                }
+            }
+            // 明确声明新契约的页只选一次；无可用结构时回到完整原生页，而不再尝试另一份蓝图。
+            return
         }
 
         val specificRequired = requiredDslPageSlots()

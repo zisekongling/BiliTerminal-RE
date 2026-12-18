@@ -114,7 +114,10 @@ class HistoryActivity : RefreshListActivity() {
                 } else {
                     // 失败不覆盖 lastResult：失败的返回不带游标，刷新失败后再翻页会从第一页重拉、列表重复
                     setRefreshing(false)
-                    if (allHistory.isEmpty()) showEmptyView()
+                    runOnUiThread {
+                        if (allHistory.isEmpty()) showEmptyView()
+                        notifyListSurface(failed = true)
+                    }
                     MsgUtil.showMsg(result.message)
                 }
 
