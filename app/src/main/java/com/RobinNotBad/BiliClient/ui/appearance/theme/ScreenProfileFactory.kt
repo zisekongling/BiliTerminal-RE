@@ -53,11 +53,27 @@ object ScreenProfileFactory {
             availableHeightPx = heightPx,
             systemDensityDpi = dm.densityDpi,
             customDensityDpi = customDpi,
-            fontScale = cfg.fontScale,
+            // 自定义 DPI 会改写本页配置，不让它遮掉系统的大字偏好。
+            fontScale = maxOf(cfg.fontScale, runCatching {
+                android.provider.Settings.System.getFloat(context.contentResolver,
+                    android.provider.Settings.System.FONT_SCALE, cfg.fontScale)
+            }.getOrDefault(cfg.fontScale)),
             safeInsetsPx = SafeInsetsPx(left = padH, top = padTop, right = padH, bottom = padBottom),
             apiLevel = Build.VERSION.SDK_INT,
             performanceTier = tier,
-            lowPowerMode = lowPower,
+            lowPowerMode = lowPower || com.RobinNotBad.BiliClient.util.PowerSaveManager.isEnabled(),
+            lowBattery = com.RobinNotBad.BiliClient.util.BatteryLowAlert.lowForThemeEffects,
+            reducedMotion = runCatching {
+                android.provider.Settings.Global.getFloat(context.contentResolver,
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f
+            }.getOrDefault(false),
+            touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE)
+                as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true,
+            highContrast = runCatching {
+                // Android 14 提供公开的对比度 API。老平台不反射隐藏方法，主题仍可显式选择高对比。
+                Build.VERSION.SDK_INT >= 34 && (context.getSystemService(Context.UI_MODE_SERVICE)
+                    as? android.app.UiModeManager)?.contrast?.let { it > 0f } == true
+            }.getOrDefault(false),
             roundAdaptEnabled = roundAdapt
         )
     }

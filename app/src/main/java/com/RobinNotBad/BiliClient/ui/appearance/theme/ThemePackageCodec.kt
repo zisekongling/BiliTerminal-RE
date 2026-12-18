@@ -248,7 +248,8 @@ object ThemePackageCodec {
             settings = settings,
             iconOverrides = iconOverrides,
             layoutOverrides = layoutOverrides,
-            cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
+            cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg")),
+            watchComfort = WatchComfort.decode(themeObj, manifest)
         )
     }
 
@@ -429,6 +430,7 @@ object ThemePackageCodec {
             put("layouts", layoutsObj)
         }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
+        def.watchComfort?.let { put("watchComfort", it.encode()) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

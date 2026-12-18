@@ -46,8 +46,8 @@ object RoundListEffect {
      * 在 Activity 的窗口上挂效果。在 BaseActivity.onCreate 末尾调用（此时 decor 已就绪，
      * 子类稍后的 setContentView / 异步填充都会触发 onGlobalLayout 重扫）。
      */
-    fun install(activity: Activity) {
-        if (!isEnabled()) return
+    fun install(activity: Activity, allowForTheme: () -> Boolean = { true }) {
+        if (!isEnabled() || !allowForTheme()) return
         val decor = activity.window?.decorView ?: return
         val state = State(decor)
         val observer = decor.viewTreeObserver

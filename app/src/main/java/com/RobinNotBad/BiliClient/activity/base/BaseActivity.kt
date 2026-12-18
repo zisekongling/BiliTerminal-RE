@@ -193,6 +193,9 @@ open class BaseActivity : AppCompatActivity() {
     private var userPaddingH = 0
     private var userPaddingT = 0
     private var userPaddingB = 0
+    private var themeMinInsetPx = 0
+    private var themeInsetApplied = false
+    private var themeStaticEffects = false
 
     /** Layout DSL v2 整页骨架是否已在本 Activity 生效，防重复触发。 */
     private var dslPageLayoutApplied = false
@@ -309,7 +312,10 @@ open class BaseActivity : AppCompatActivity() {
 
         // 圆屏列表效果（实验性）：开关关闭时内部直接 return，零开销。
         // 设置在 onCreate 读取，改开关后重新进入页面生效。
-        RoundListEffect.install(this)
+        RoundListEffect.install(this) {
+            !com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir) ||
+                !resolvedAppearance().watchComfort.staticEffects
+        }
 
         // 全局转场动画开关（O7）：关闭时压掉窗口动画并改写 overridePendingTransition。
         // 开关默认关闭，此时 PageMotion.apply 什么都不做，既有行为不变。
@@ -341,9 +347,11 @@ open class BaseActivity : AppCompatActivity() {
      * 里再兜一次，防止个别 AppCompat 版本在换内容时重排 content 的 padding。
      */
     private fun applyUserPadding() {
-        if (userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
+        if (userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0 && themeMinInsetPx == 0 && !themeInsetApplied) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
-        content.setPadding(userPaddingH, userPaddingT, userPaddingH, userPaddingB)
+        val h = maxOf(userPaddingH, themeMinInsetPx)
+        content.setPadding(h, maxOf(userPaddingT, themeMinInsetPx), h, maxOf(userPaddingB, themeMinInsetPx))
+        themeInsetApplied = themeMinInsetPx > 0
         Logu.d(
             "debug",
             "界面边距已应用到内容容器：h=${userPaddingH} t=${userPaddingT} b=${userPaddingB}"
@@ -1052,6 +1060,8 @@ open class BaseActivity : AppCompatActivity() {
         } else {
             null
         }
+        themeMinInsetPx = if (allowDslPageRewrite) pluginOverride?.watchComfort?.minRoundInsetPx ?: 0 else 0
+        themeStaticEffects = pluginOverride?.watchComfort?.staticEffects == true
         AppearanceApplier.applyToContentView(this, pluginOverride)
         // P6：声明式页面布局（模板/非必要组件显隐/同容器安全重排），未声明时零开销短路
         if (pluginOverride != null && !pluginOverride.pageLayout.isEmpty) {
@@ -1324,7 +1334,7 @@ open class BaseActivity : AppCompatActivity() {
             // 直接 setContentView 是「硬切」：loading 页被内容页瞬间替换，
             // 低性能手表上转场早已结束，观感就是白屏跳变；这里做一次约 3 帧 / 300ms 的淡入。
             // 实现放在 AsyncLayoutInflaterX.fadeIn（纯代码，不依赖系统动画缩放，也不新增任何 res 资源）。
-            AsyncLayoutInflaterX.fadeIn(view) { isDestroyed }
+            if (!themeStaticEffects) AsyncLayoutInflaterX.fadeIn(view) { isDestroyed }
 
             if (this is InstanceActivity) (this as InstanceActivity).setMenuClick()
             else setTopbarExit()

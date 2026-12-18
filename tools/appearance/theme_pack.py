@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from watch_comfort import check_watch_comfort
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -43,6 +44,7 @@ KNOWN_HOST_CAPABILITIES = {
     "layout.dsl_v2",
     HUD_CAPABILITY,
     MENU_SURFACE_CAPABILITY,
+    "watch.comfort_v1",
     "motion.transition",
     "settings.declarative",
     "scope.page",
@@ -240,6 +242,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if not isinstance(theme, dict):
         return ["theme.json 必须是 JSON 对象"], warnings
 
+    errors.extend(check_watch_comfort(manifest, theme))
     if _json_depth(manifest) > MAX_JSON_DEPTH or _json_depth(theme) > MAX_JSON_DEPTH:
         errors.append(f"JSON 嵌套深度超过上限 {MAX_JSON_DEPTH}")
 

@@ -44,7 +44,10 @@ data class ScreenProfile(
     val performanceTier: PerformanceTier = PerformanceTier.STANDARD,
     val lowPowerMode: Boolean = false,
     val reducedMotion: Boolean = false,
-    val roundAdaptEnabled: Boolean = (shape == ScreenShape.ROUND)
+    val roundAdaptEnabled: Boolean = (shape == ScreenShape.ROUND),
+    val highContrast: Boolean = false,
+    val touchExploration: Boolean = false,
+    val lowBattery: Boolean = false
 ) {
     /** 最终生效的逻辑 DPI（优先使用合法的自定义 DPI，否则用系统 DPI）。 */
     val effectiveDensityDpi: Int

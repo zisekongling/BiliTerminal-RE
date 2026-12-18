@@ -40,6 +40,7 @@ object ThemeValidator {
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
         MenuSurfaceContract.CAPABILITY,
+        WatchComfort.CAPABILITY,
         "motion.transition",
         "settings.declarative",
         "scope.page",
@@ -96,6 +97,13 @@ object ThemeValidator {
             if (opt !in hostCapabilities) {
                 warnings.add("宿主不支持可选能力（将静态回退）：$opt")
             }
+        }
+
+        definition.watchComfort?.let { comfort ->
+            if (WatchComfort.CAPABILITY !in m.optional && WatchComfort.CAPABILITY !in m.requires) {
+                errors.add("watchComfort 必须声明 watch.comfort_v1")
+            }
+            if (comfort.roundInsetDp !in 0..24) errors.add("watchComfort.roundInsetDp 仅可为 0–24 的整数")
         }
 
         // 令牌数值范围检查

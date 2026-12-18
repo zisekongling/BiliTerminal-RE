@@ -395,7 +395,7 @@ object ThemeLayoutRenderer {
         val tv = TextView(ctx.context)
         if (node.text != null) tv.text = node.text
         val sp = node.textSizeSp ?: ctx.appearance.cardTitleSp.value
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, ctx.appearance.watchComfort.readableSp(sp))
         val color = ThemeLayoutParser.resolveColorSpec(node.textColor, ctx.appearance)
             ?: ctx.appearance.textPrimaryColor.value
         tv.setTextColor(color)
