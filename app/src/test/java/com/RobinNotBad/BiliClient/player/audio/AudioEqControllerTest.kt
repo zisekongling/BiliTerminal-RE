@@ -49,7 +49,7 @@ class AudioEqControllerTest {
         assertNull(controller.editor(0, AudioEqCurve.EMPTY))
         assertEquals(0, opens)
         val state = controller.editor(3, AudioEqCurve.EMPTY)!!
-        assertEquals(listOf(0, 0, 0), state.initialLevels())
+        assertEquals(listOf(0, 0, 0), state.currentLevels)
         assertEquals(layout, state.layout)
         assertTrue(probe.closed)
         assertTrue(probe.enables.isEmpty())
@@ -128,11 +128,14 @@ class AudioEqControllerTest {
         assertEquals(AudioEqPreset.ORIGINAL, controller.applied)
     }
 
-    @Test fun aDraftStartsFromTheSavedCustomCurveOrCurrentSound() {
-        val live = listOf(10, -20, 30)
-        val draft = AudioEqEditorState(5, layout, live, AudioEqCurve.EMPTY)
-        assertEquals(live, draft.initialLevels())
-        assertEquals(listOf(150, 0, -400), draft.copy(
-            savedCustom = AudioEqCurve.decode("60:150,1000:0,8000:-400")).initialLevels())
+    @Test fun anActiveEditorReportsTheSoundItReadAndItsActualMode() {
+        val d = Device(layout, mutableListOf(0, 0, 0))
+        val controller = AudioEqController { d }
+        val saved = AudioEqCurve.decode("60:150,1000:0,8000:-400")
+        assertTrue(controller.apply(5, AudioEqPreset.VOCAL_CLEAR, saved))
+        val state = controller.editor(5, saved)!!
+        assertEquals(AudioEqPreset.VOCAL_CLEAR, state.activePreset)
+        assertEquals(d.bands, state.currentLevels)
+        assertEquals(listOf(150, 0, -400), state.savedCustom.levels(layout))
     }
 }

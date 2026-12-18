@@ -55,6 +55,11 @@ class AudioEqCurve private constructor(private val points: Map<Int, Int>) {
 data class AudioEqEditorState(
     val sessionId: Int, val layout: AudioEqLayout, val currentLevels: List<Int>,
     val savedCustom: AudioEqCurve, val playbackGeneration: Int = 0,
-) {
-    fun initialLevels() = if (savedCustom.isEmpty) currentLevels else savedCustom.levels(layout)
-}
+    val activePreset: AudioEqPreset = AudioEqPreset.ORIGINAL,
+)
+
+/** 草稿图与硬件共用一套计算，切换模板时看到的就是应用时的目标增益。 */
+internal fun AudioEqPreset.levelsFor(layout: AudioEqLayout, custom: AudioEqCurve): List<Int> =
+    if (this == AudioEqPreset.CUSTOM) custom.levels(layout) else layout.frequenciesHz.map {
+        bandLevelForHz(it, layout.lowMb.toShort(), layout.highMb.toShort()).toInt()
+    }

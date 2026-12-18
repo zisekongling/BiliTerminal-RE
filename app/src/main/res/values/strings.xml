@@ -4489,6 +4489,14 @@
     <string name="audio_eq_custom_edit">自定义频段</string>
     <string name="audio_eq_band_value">%1$d Hz · %2$+.1f dB</string>
     <string name="audio_eq_edit_help">调整后点「应用」才会改变声音。</string>
+    <string name="audio_eq_chart_help">频段增益（dB，非实时频谱）</string>
+    <string name="audio_eq_chart_description">增益曲线，%1$d 个频段，最低 %2$+.1f dB，最高 %3$+.1f dB</string>
+    <string name="audio_eq_axis_db">%1$+.1f</string>
+    <string name="audio_eq_axis_hz">%1$d Hz</string>
+    <string name="audio_eq_template">选择预设</string>
+    <string name="audio_eq_template_state">曲线：%1$s（可切换）</string>
+    <string name="audio_eq_bypass">原声（关闭音效）</string>
+    <string name="audio_eq_restore">上次保存的自定义</string>
     <string name="audio_eq_flat">全部归零</string>
     <string name="audio_eq_apply">应用</string>
     <string name="audio_eq_unavailable">当前播放会话无法使用均衡器。请先播放歌曲，或检查设备是否支持此音效。</string>
