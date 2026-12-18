@@ -58,6 +58,12 @@ class AudioCapsuleProgressView @JvmOverloads constructor(
 
     var onSeekPreview: ((Float) -> Unit)? = null
     var onSeekCommit: ((Float) -> Unit)? = null
+    /** 触摸被系统或父级取消，未提交这次拖动；业务侧据此恢复实时进度，不能留下过期的拖拽态。 */
+    var onSeekCancel: (() -> Unit)? = null
+
+    /** 是否正在拖拽。进度刷新以这里为准，不另存一份可能过期的业务侧状态。 */
+    val isDragging: Boolean
+        get() = dragging
 
     private val density = resources.displayMetrics.density
     private val barHeightPx = 4.5f * density
@@ -175,10 +181,22 @@ class AudioCapsuleProgressView @JvmOverloads constructor(
                 invalidate()
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     onSeekCommit?.invoke(committed)
+                } else {
+                    onSeekCancel?.invoke()
                 }
                 return true
             }
         }
         return false
+    }
+
+    override fun onDetachedFromWindow() {
+        // 页面销毁 / 视图摘下时未必再收到 ACTION_CANCEL；清掉拖拽态并让业务侧恢复实时进度。
+        if (dragging) {
+            dragging = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+            onSeekCancel?.invoke()
+        }
+        super.onDetachedFromWindow()
     }
 }

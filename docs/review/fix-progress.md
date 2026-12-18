@@ -60,13 +60,17 @@
   - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.ui.UiConsistencyContractTest"` 5 例全过；完整 standard 单测 487 suites / 5146 例，0 失败、0 错误、0 跳过；`./gradlew.bat :app:assembleDebug` BUILD SUCCESSFUL，标准 / 共存两种 Debug 均编过。
   - **未验证（L2，交人工）**：真机 / 模拟器上看四个顶栏、设置卡片与菜单设置页在默认与调大字体下的实际字号、颜色、对齐和换行，尤其帮助按钮展开多行说明、并排输入框提示不被裁切、底部“听全部”与其他文字操作观感一致。本轮只做 L0 静态布局契约，不证明真实渲染与触控。
 
-- **26.12.17 进度条阻尼方向改为起手快、后段慢（控制台反馈 #449，按用户新口径修正，L0 已验）**：
-  - **来路**：控制台反馈 #449 复核重开（原现象见 26.12.09 A 组 #449；本次由用户经 lead 转达）。用户新口径原话：“阻尼进度条应该是开始快，后面慢，改成这样就没有问题了”。
-  - **根因**：`app/src/main/java/com/RobinNotBad/BiliClient/player/PlayerSeekDamping.kt:35-41` 原曲线按 `r·|r|` 计算，起点导数为 0、位移越大越快；`app/src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerActivity.kt:9194-9197` 把归一化位移交给它后直接算进度，于是起手方向与用户要的“开始快，后面慢”相反。
-  - **改法**：`PlayerSeekDamping.kt:35-40` 改为二次缓出 `e(a)=a(2-a)`（`a` 为钳位后位移的绝对值，符号保留）：导数 `2(1-a)` 在起点最大、随位移增加递减，满程为 0；位移 10%→19%、50%→75%、100%→100%，起手约为手指两倍、平均一倍；不用 `sqrt` 是因为它在 0 处斜率无穷，会放大抖动。`PlayerSeekDampingTest.kt:46-60` 保留单调、对称、钳位、锚点用例，更新曲线期望，并新增 20 个等距采样点严格递减的减速性质。`strings.xml:3367` 的设置说明、`SettingsKeys.kt:474-478`、`PlayerActivity.kt:9158` 与 `docs/FEATURES.md` 两处说明同步改成新方向。
-  - **口径**：只反转纯函数的阻尼方向并同步文案；不改 `TAP_SLOP_DP=3dp`、触摸接管、锚点、左右对称、`offset` 越界钳到 ±1、`fraction` 钳到 0..1、松手落点、轻点跳按点或可关闭的绝对映射。未动设置键名、默认值与 `PlayerActivity` 业务逻辑，也未纳入其它反馈。
-  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain` → BUILD SUCCESSFUL（1m26s，两种 flavor 的 Debug 均编过）；standard 单测 486 suites / 5141 例，0 失败、0 错误、0 跳过；`PlayerSeekDampingTest` 5 例全过。未运行 coexist 单测任务（同一源码/纯 JVM 函数），未做 L1。
-  - **未验证（L2，交人工）**：在手表 / 模拟器上打开默认阻尼播放视频，分别短拖、拖半程、拖满程，确认“起手快、后段逐渐慢”的实际手感、左右对称；松手落点与预览一致；关掉后恢复原生绝对映射；轻点仍跳到按点位置，拖入取消胶囊仍能取消。L0 只证明数学曲线与编译，不证明真机触控手感。
+- **26.12.18 视频播放器进度条滑动过快：撤销二次缓出阻尼改动（用户报，恢复平方阻尼，L0 已验）**：
+  - **来路**：用户报“视频播放器进度条的滑动速度明显比我手滑动速度快”，指出是第二次 AI 修改阻尼进度条时的错误理解，要求撤销那次提交。
+  - **根因与处理**：`aa2584ef fix(播放器): 拖动进度条改为起手快、后段慢的二次缓出阻尼 (#449)` 把 `PlayerSeekDamping.offset` 从平方阻尼 `r·|r|` 改成二次缓出 `a(2-a)`，起手增益最高到手指两倍、平均也更快，导致轻轻一滑进度就冲出去。现整笔撤销该提交的业务、文案与测试改动，恢复平方阻尼（位移 10%→1%、50%→25%、100%→100%）。因 `PlayerActivity.kt` 后续已拆分，冲突处保留 HEAD 的新播放逻辑，只把迁到 `PlayerTimelineControls.kt` 的注释恢复为“平方阻尼”；`SettingsKeys.kt`、`strings.xml` 与 `docs/FEATURES.md` 原“慢速起步、越推越快”说明一并恢复。不改其它播放器改动；本条取代原 26.12.17 阻尼改向记录。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain --no-parallel --max-workers=1` → BUILD SUCCESSFUL（5m57s，standard / coexist 两种 flavor 的 Debug APK 均编过）；standard 单测 430 suites / 4513 例，0 failures、0 errors、0 skipped，`PlayerSeekDampingTest` 4 例全过。未运行 coexist 单测任务（同一源码、纯 JVM 测试），未做 L1。
+  - **未验证（L2，交人工）**：真机在视频页短拖、半程、满程确认平方阻尼“慢速起步、越推越快”恢复，手指位移不再显得被放大；同时复测松手落点、左右对称、轻点跳转与拖入取消胶囊取消，以及关闭开关后回到绝对映射。L0 只证明数学曲线与编译，不证明真机触控手感。
+
+- **26.12.18 听歌模式进度条拖动被取消后卡在旧进度（控制台反馈 #679，L0 已验）**：
+  - **现象与根因**：反馈（版本 26121403，华为手表）称听歌时“进度条一直卡在上次听的进度，但正常播放”。`AudioPlayerService.onTick` 每 400ms 从播放器取当前位置并写入快照，播放与快照本身未停更；界面 `AudioPlayerActivity.renderSnapshot` 却用 Activity 字段 `draggingSeek` 决定是否跳过进度刷新。两个自定义进度条在 `ACTION_UP` 走 `onSeekCommit`，由它清 `draggingSeek`；但 `ACTION_CANCEL` 或视图摘除时只清 View 自己的 `dragging`，不再回调 commit，Activity 那份状态便永久留为 true，此后进度、缓冲、A-B 区间和时间都停止刷新，声音与歌词照常。
+  - **改法**：`AudioArcProgressView.kt` 与 `AudioCapsuleProgressView.kt` 暴露只读 `isDragging` 和 `onSeekCancel`：`ACTION_CANCEL` 清拖拽态并通知取消（不提交 seek），`onDetachedFromWindow` 同样清态并通知。`AudioPlayerActivity.kt` 删除 `draggingSeek`，抽出 `renderSeekProgress`，直接以两个 View 的实时拖拽态为唯一判据；取消时立刻按最新快照重绘，之后每 400ms 的刷新自然恢复。正常拖动预览、松手提交和阻尼参数均不变。
+  - **L0**：同上命令 → BUILD SUCCESSFUL（5m57s，两种 flavor 的 Debug APK 均编过）；standard 单测 430 suites / 4513 例全绿。该改动只在 Android View / Activity 层，本机未接手表、无对应设备侧测试，未做 L1。
+  - **未验证（L2，交人工）**：真机在听歌页圆屏弧条与方屏胶囊条上分别正常拖动松手、拖到一半被系统手势 / 切页 / 熄屏等取消，确认进度条与时间立即回到实时位置并继续走；取消不产生跳转，正常松手仍按预览位置跳转，播放和歌词同步不受影响。L0 只证明编译与纯逻辑，不替代触控实测。
 
 - **26.12.16 用户主页粉丝 / 勋章 / 关注统计溢出屏幕（控制台反馈 #537，L0 已验）**：
   - **来路**：HUAWEI Simba-AL00，控制台上报版本 26120701。用户原话：“在查看用户的主页时，如果粉丝太多，就会把关注按钮顶到屏幕外面去”；随后澄清不是顶部「关注」按钮，而是「查看粉丝勋章」同一行末尾的「XXX关注」。320×320 反馈截图中，粉丝数与勋章占满一行，末尾关注数被右缘裁掉。

@@ -105,7 +105,6 @@ class AudioPlayerActivity : BaseActivity() {
     private var lastQueueRevision: Int = -1
     private var lastActiveLyricIndex: Int = -1
     private var lastRenderedMode: PlayQueueMode? = null
-    private var draggingSeek: Boolean = false
 
     private var coverSpinAnimator: ObjectAnimator? = null
 
@@ -356,29 +355,7 @@ class AudioPlayerActivity : BaseActivity() {
             // 睡眠定时图标激活态高亮
             main.btnSleep.alpha = if (snap.sleepTimer.mode != SleepTimerMode.OFF) 1f else 0.72f
 
-            // 进度、缓冲与 A-B 复读黄色区间
-            val abRange = AudioAbLoopPolicy.fractionRange(snap.abLoop, snap.durationMs)
-            if (!draggingSeek) {
-                val frac = if (snap.durationMs > 0L) {
-                    (snap.positionMs.toFloat() / snap.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-                val bufFrac = (snap.bufferedPercent / 100f).coerceIn(0f, 1f)
-                main.arcProgress?.let { arc ->
-                    arc.progress = frac
-                    arc.bufferedProgress = bufFrac
-                    arc.abRange = abRange
-                }
-                main.capsuleProgress?.let { cap ->
-                    cap.progress = frac
-                    cap.bufferedProgress = bufFrac
-                    cap.abRange = abRange
-                }
-                val posStr = AudioUiSpec.formatTime(snap.positionMs)
-                val durStr = AudioUiSpec.formatTime(snap.durationMs)
-                main.timeCombined?.text = "$posStr / $durStr"
-                main.timeCur?.text = posStr
-                main.timeDur?.text = durStr
-            }
+            renderSeekProgress(snap, main)
 
             // 封面图与流光氛围背景
             val coverUrl = track?.cover.orEmpty()
@@ -409,6 +386,38 @@ class AudioPlayerActivity : BaseActivity() {
         // 同步歌词延迟显示与高亮行（按偏移换算有效时间）
         lyricHolder?.updateDelayDisplay(snap.lyricOffsetMs)
         updateActiveLyricLine(snap.positionMs, snap.lyricOffsetMs)
+    }
+
+    /**
+     * 按快照刷新进度、缓冲、A-B 区间与时间。
+     *
+     * 拖动期间保留预览值，但状态取自进度条 View 自身：ACTION_CANCEL 或视图摘下时 View 已复位，
+     * 这里下一次快照（或取消回调）就会恢复实时进度，不会再被 Activity 遗留的布尔值永久拦住。
+     */
+    private fun renderSeekProgress(snap: AudioPlaybackSnapshot, main: MainPageHolder) {
+        val arc = main.arcProgress
+        val capsule = main.capsuleProgress
+        if (arc?.isDragging == true || capsule?.isDragging == true) return
+        val abRange = AudioAbLoopPolicy.fractionRange(snap.abLoop, snap.durationMs)
+        val frac = if (snap.durationMs > 0L) {
+            (snap.positionMs.toFloat() / snap.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        val bufFrac = (snap.bufferedPercent / 100f).coerceIn(0f, 1f)
+        arc?.let {
+            it.progress = frac
+            it.bufferedProgress = bufFrac
+            it.abRange = abRange
+        }
+        capsule?.let {
+            it.progress = frac
+            it.bufferedProgress = bufFrac
+            it.abRange = abRange
+        }
+        val posStr = AudioUiSpec.formatTime(snap.positionMs)
+        val durStr = AudioUiSpec.formatTime(snap.durationMs)
+        main.timeCombined?.text = "$posStr / $durStr"
+        main.timeCur?.text = posStr
+        main.timeDur?.text = durStr
     }
 
     private fun renderLyrics(result: AudioLyricResult) {
@@ -1213,27 +1222,25 @@ class AudioPlayerActivity : BaseActivity() {
 
             // 圆屏 112° 表圈进度弧拖拽
             arcProgress?.onSeekPreview = { frac ->
-                draggingSeek = true
                 val target = (latestSnapshot.durationMs * frac).toLong()
                 timeCombined?.text = "${AudioUiSpec.formatTime(target)} / ${AudioUiSpec.formatTime(latestSnapshot.durationMs)}"
             }
             arcProgress?.onSeekCommit = { frac ->
-                draggingSeek = false
                 val target = (latestSnapshot.durationMs * frac).toLong()
                 AudioPlayerService.dispatchSeekTo(target)
             }
+            arcProgress?.onSeekCancel = { renderSeekProgress(latestSnapshot, this) }
 
             // 方屏胶囊进度条拖拽
             capsuleProgress?.onSeekPreview = { frac ->
-                draggingSeek = true
                 val target = (latestSnapshot.durationMs * frac).toLong()
                 timeCur?.text = AudioUiSpec.formatTime(target)
             }
             capsuleProgress?.onSeekCommit = { frac ->
-                draggingSeek = false
                 val target = (latestSnapshot.durationMs * frac).toLong()
                 AudioPlayerService.dispatchSeekTo(target)
             }
+            capsuleProgress?.onSeekCancel = { renderSeekProgress(latestSnapshot, this) }
         }
 
         private fun adaptDimensionsForWatchScreen(root: View) {
