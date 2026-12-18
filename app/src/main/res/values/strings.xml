@@ -4485,6 +4485,14 @@
     <string name="audio_tool_eq">音效均衡器 EQ</string>
     <string name="audio_tool_eq_item">音效 EQ · %1$s</string>
     <string name="audio_eq_original">原声</string>
+    <string name="audio_eq_custom">自定义</string>
+    <string name="audio_eq_custom_edit">自定义频段</string>
+    <string name="audio_eq_band_value">%1$d Hz · %2$+.1f dB</string>
+    <string name="audio_eq_edit_help">调整后点「应用」才会改变声音。</string>
+    <string name="audio_eq_flat">全部归零</string>
+    <string name="audio_eq_apply">应用</string>
+    <string name="audio_eq_unavailable">当前播放会话无法使用均衡器。请先播放歌曲，或检查设备是否支持此音效。</string>
+    <string name="audio_eq_apply_failed">未应用。播放会话或音效能力可能已改变，请重新打开均衡器。</string>
     <string name="audio_eq_bass">重低音</string>
     <string name="audio_eq_vocal">人声清澈</string>
     <string name="audio_eq_night">深夜助眠</string>

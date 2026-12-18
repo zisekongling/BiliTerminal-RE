@@ -52,6 +52,7 @@ import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
+import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
 import com.RobinNotBad.BiliClient.ui.audio.AudioCapsuleProgressView
 import com.RobinNotBad.BiliClient.ui.widget.CrownSourcePolicy
@@ -902,7 +903,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     private fun showEqDialog() {
         val presets = AudioEqPreset.entries
-        val labels = presets.map { eqPresetLabel(it) }
+        val labels = presets.map { if (it == AudioEqPreset.CUSTOM) getString(R.string.audio_eq_custom_edit) else eqPresetLabel(it) }
         val checked = presets.indexOf(latestSnapshot.eqPreset).coerceAtLeast(0)
         TerminalDialog.singleChoice(
             context = this,
@@ -910,9 +911,21 @@ class AudioPlayerActivity : BaseActivity() {
             items = labels,
             checked = checked
         ) { sheet, idx ->
-            AudioPlayerService.dispatchSetEqPreset(presets[idx])
-            MsgUtil.showMsg(getString(R.string.audio_tool_eq_item, labels[idx]))
             sheet.dialog.dismiss()
+            val preset = presets[idx]
+            if (preset == AudioEqPreset.CUSTOM) {
+                val editor = AudioPlayerService.eqEditorState()
+                if (editor == null) MsgUtil.showMsg(getString(R.string.audio_eq_unavailable))
+                else AudioEqBandEditor.show(this, editor) { levels ->
+                    val ok = AudioPlayerService.applyEqualizer(AudioEqPreset.CUSTOM, editor, levels)
+                    MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, eqPresetLabel(preset))
+                        else getString(R.string.audio_eq_apply_failed))
+                }
+            } else {
+                val ok = AudioPlayerService.applyEqualizer(preset)
+                MsgUtil.showMsg(if (ok) getString(R.string.audio_tool_eq_item, labels[idx])
+                    else getString(R.string.audio_eq_unavailable))
+            }
         }.show()
     }
 
@@ -994,6 +1007,7 @@ class AudioPlayerActivity : BaseActivity() {
         AudioEqPreset.BASS_BOOST -> getString(R.string.audio_eq_bass)
         AudioEqPreset.VOCAL_CLEAR -> getString(R.string.audio_eq_vocal)
         AudioEqPreset.NIGHT_SOFT -> getString(R.string.audio_eq_night)
+        AudioEqPreset.CUSTOM -> getString(R.string.audio_eq_custom)
     }
 
     private fun formatSleepShort(snap: AudioPlaybackSnapshot): String = when (snap.sleepTimer.mode) {

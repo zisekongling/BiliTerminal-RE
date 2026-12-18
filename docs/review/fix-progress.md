@@ -964,6 +964,10 @@
   - **L0**：独立 worktree（`outputs/worktrees/wt-high2`）逐提交验证：`assembleStandardDebug` / `assembleCoexistDebug` 通过；单测用 `--rerun` 强制重跑（改了 `strings.xml`）——两个 flavor 各 433 套件 / 4614 例 / 0 failures / 0 errors / 0 skipped（提交 `2709dde8`）。
   - **未验证（L2，交人工）**：见 `docs/review/l2-pending.md` §DK（DK1–DK2）。
 
+- **听歌模式 · 自定义设备均衡器（听歌反馈 638）**：
+  - 只写当前 IJK 音频会话真实支持的频段，保存频率和增益；取消、原声、切歌、缺少硬件及写入失败各自独立处理，不触碰媒体音量。
+  - 主机端 JUnit 已验证频率映射、控制权、部分写入回滚、会话释放等；未验证（L2）：手表分别用扬声器和蓝牙耳机调节、取消、应用、切歌和重启听歌，确认效果、原声旁路及小屏触控；无均衡器设备应提示不可用。
+
 - **26.12.10 手表听歌模式 v3 重做（圆屏零重叠 UI + 多队列 + 手输选词永久缓存 + 字幕延迟 + 主菜单与缓存夹入口改造，L0 已验）**：
   - **改法**：
     - 纯逻辑内核（`player/audio/`）：`AudioPlaylistTree`（保留虚拟合集根目录 ↔ 分P/合集子层手动进出、播完自动弹回根目录、收藏夹后台续拉分页平滑去重追加）、`AudioMultiQueueStore` + `AudioMultiQueueCodec`（多队列持久化槽位、去重追加、新建/切换/重命名/删除）、`AudioLyricProvider`（永久绑定目录 `filesDir/audio_lyrics_bound/` 优先于 TTL 缓存，支持手输关键词多选候选并永久离线缓存）、`AudioLyricDelayStore` + `AudioLyricDelayCodec`（按曲目永久缓存 `±30s` 歌词延迟偏移）、`AudioAbLoopPolicy`（A-B 复读状态机与区间比例）、`AudioEqPreset` + `AudioEqController`（原声/重低音/人声清澈/深夜助眠，minSdk 19 硬件不支持静默降级）、`AudioResumeStore`、`AudioSleepTimerPolicy`、`AudioPrefetchCachePolicy`、`AudioUiSpec`（圆屏 214°→326° 共 112° 贴表圈进度弧）。

@@ -1247,6 +1247,9 @@ object TerminalDialog {
             return row
         }
 
+        /** 自定义控件与文字共用经过测量的滚动面板和固定操作栏。 */
+        internal fun addContent(view: View) { container.addView(view) }
+
         /** 只读行：撤掉点击回调与按压反馈，别让用户以为能点（计数行、说明行用）。 */
         internal fun makeReadOnly(row: Row) {
             row.root.setOnClickListener(null)
