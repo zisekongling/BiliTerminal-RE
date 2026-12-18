@@ -406,6 +406,9 @@ object DefaultHostExtensionRegistry : PageRegistry, ComponentRegistry, ActionReg
     override fun allComponents(): List<ComponentDescriptor> = components.values.toList()
     override fun getAction(actionId: String): ActionDescriptor? = actions[actionId]
 
+    /** 仅公开注册表中的稳定动作 ID，不含实现类或运行时状态。 */
+    fun allActionIds(): Set<String> = actions.keys.toSet()
+
     override fun isActionAllowedOnPage(pageId: String, actionId: String): Boolean {
         val action = actions[actionId] ?: return false
         return action.ownerPageId == "global" || action.ownerPageId == pageId

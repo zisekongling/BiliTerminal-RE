@@ -96,3 +96,15 @@ python tools/appearance/build_examples.py
 2. **禁止新增跨页入口或隐藏返回键**：在通用插件系统落地前，主题只能修饰和重排页面已有组件与操作。
 3. **禁止泄露隐私与本机路径**：请勿在主题包中写入任何账号凭据、Cookie 或 `/storage/...`、`C:\Users\...` 路径。
 4. **播放器与伪装页豁免**：播放器页面保持恒暗、伪装页保持独立主题，外部主题不会改写这两类页面。
+
+## 按目标宿主版本预览
+
+独立 SDK 的 `theme preview`、`theme studio` 可用合成状态比较宿主版本、页面和屏形。目标版本的[公开能力清单](../../app/src/test/resources/theme-preview/host-inventory.json)来自生产校验器与页面注册表，只含稳定 ID；不读取账户、消息、私有目录或已安装模块。
+
+维护者修改公开契约后，用以下命令重新导出。若快照已过期，第一次单测会失败，但新清单仍会写入构建目录：
+
+```bash
+REBILI_EXPORT_PREVIEW_INVENTORY=1 ./gradlew :app:testStandardDebugUnitTest --tests '*AuthorPreviewInventoryTest' --rerun-tasks
+```
+
+检查并将 `app/build/outputs/theme-preview/host-inventory.json` 同步到本仓库的 `app/src/test/resources/theme-preview/` 和 SDK 的 `src/rebili_sdk/`，再跑两边测试。注册的页面作用域与可替代布局挂载点分开列出；不表示整页可执行代码或替换所有原生控件。可选列表/外框能力只对公开页面与虚构扩展样例用生产导入器验证，缺提供方时保留原生界面。
