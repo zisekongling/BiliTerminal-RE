@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.18 直播 WebSocket 回调与销毁竞态修复（L0 已验）**：
+  - **根因**：`PlayerDanmuClientListener` 的 OkHttp 回调线程直接通过 `playerActivity!!` 改弹幕栈、标题和在线人数；页面销毁只对 WebSocket 发 `close()`（关闭握手不等于回调已停止），心跳 `Timer` 也没在销毁时撤掉，回调可能撞上已释放的弹幕管理器或已置空的页面。后台连接线程核对 `destroyed` 后再到主线程赋值，也与销毁存在交接窗口。
+  - **监听器**：`PlayerDanmuClientListener.kt` 增加 `stopped` 与同步心跳锁，`release()` 幂等停止回调、取消心跳并清空 Activity；`onOpen` / `onMessage` 在停止后直接返回，`onClosed` / `onFailure` 走同一收尾；所有礼物、进房、通知、标题、在线人数与普通弹幕事件统一经 `withPlayer` 投到主线程并二次检查页面状态；心跳改用守护 Timer，调度失败收尾。
+  - **连接与释放**：`PlayerDanmakuPlayback.kt` 新增共用 OkHttpClient 与 `releaseLiveDanmuConnection()`：先停止并释放旧监听器（含心跳），再对旧 socket 立即 `cancel()`。`PlayerLifecycle.kt` 在 `releaseDanmaku()` 前调用；`danmuSocketConnect()` 把建连与旧连接交接放到主线程并与 `destroyed` 串行，建连同步抛错时一并清掉监听器。`PlayerActivity.kt` 移除每连接新建的 `okHttpClient`，改记当前监听器，`online_number` 标 `@Volatile`，`addDanmakuImpl` 对后台调用切主线程并在切后复查销毁。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 --console=plain` → BUILD SUCCESSFUL（1m28s）；standard / coexist 两种 Debug 均出包；standard 单测 503 suites / 5205 tests，0 failures、0 errors、0 skipped。既有 `PlayerActivity` 弃用 API 警告未新增处理。
+  - **未验证（L2，交人工）**：本轮未上真机；需在手表 / 模拟器上反复进出直播间、直播中快速返回 / 切页 / 断网，确认退出不闪退不卡死、标题与人数更新正常、重进后弹幕和心跳恢复；单凭静态构建不能证明竞态窗口已在真实设备消失。
+
 - **26.12.17 互动缓存列表误标「共17P」（L0 已验）**：
   - **展示修复**：`CacheListAdapter.VideoItemHolder.showDetails` 对带 `externalRoot` 的条目先经 `OptionalFeatures.isOfflineInteractionCache` 确认是不是互动离线包；是则不再拼接按 `pageList.size` 算的「共 N P」，改为在体积/音质后显示「 · 互动视频」。上下文沿 `ContextWrapper.baseContext` 找宿主 Activity，主题包装层不会漏判；普通单 P / 多 P 合集显示不变。新增 `strings.xml` 的 `cache_interactive_tag`。
   - **回传挂点**：`OptionalFeatures` 增加 `REQUEST_INTERACTION_TIMELINE` 与 `handleInteractionTimelineJump`，由 `PlayerActivity.onActivityResult` 转发给可选私有模块；`PlayerInteractivePlayback.jumpToInteractionPage` 从 `private` 调为模块内 `internal` 供复用。公开构建没有私有模块时仍走原分支；`docs/optional-features.md` 门面表同步。互动离线逻辑及实测只记私有仓。
