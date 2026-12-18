@@ -254,6 +254,7 @@ object ThemePackageCodec {
             cornerShortcuts = CornerShortcuts.decode(themeObj),
             noticePresentation = InAppNoticePresentation.decode(themeObj),
             messageComposer = MessageComposerSpec.decode(themeObj),
+            scrollOverlay = ScrollOverlaySpec.read(themeObj),
             cardSvg = decodeCardSvg(themeObj.optJSONObject("cardSvg"))
         )
     }
@@ -444,6 +445,8 @@ object ThemePackageCodec {
         def.messageComposer?.let { put(MessageComposerSpec.FIELD, it.toJson()) }
         def.cardSvg?.let { put("cardSvg", encodeCardSvg(it)) }
         def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
+        def.noticePresentation?.let { put(InAppNoticePresentation.FIELD, it.encode()) }
+        def.scrollOverlay?.let { put("scrollOverlay", it.json()) }
     }
 
     private fun putTokensInto(target: JSONObject, tokens: DesignTokens) {

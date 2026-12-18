@@ -46,6 +46,7 @@ object ThemeValidator {
         InAppNoticePresentation.SHAKE,
         DialogPresentation.CAPABILITY,
         MessageComposerSpec.CAPABILITY,
+        ScrollOverlaySpec.CAP,
         "motion.transition",
         "settings.declarative",
         ThemeSettingsForm.CAPABILITY,
@@ -80,6 +81,10 @@ object ThemeValidator {
         if ((MessageComposerSpec.CAPABILITY in m.requires) != (definition.messageComposer != null)
             || definition.messageComposer?.valid() == false) {
             errors.add("messageComposer 必须与 requires 中的 message.composer_v1 同时声明并使用有效的原生槽位")
+        }
+        definition.scrollOverlay?.let {
+            if (ScrollOverlaySpec.CAP !in m.requires) errors.add("scrollOverlay 须声明 requires: ${ScrollOverlaySpec.CAP}")
+            runCatching { it.check() }.exceptionOrNull()?.let { e -> errors.add(e.message ?: "scrollOverlay 非法") }
         }
 
         if (m.schemaVersion != SUPPORTED_SCHEMA_VERSION) {

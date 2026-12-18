@@ -8,6 +8,7 @@ from in_app_notice import CAPABILITY as IN_APP_NOTICE_CAPABILITY, SHAKE as NOTIC
 from dialog_presentation import CAPABILITY as DIALOG_CAPABILITY, validate_dialog_presentation
 from message_composer import CAPABILITY as MESSAGE_COMPOSER_CAPABILITY, validate_message_composer
 from settings_form import validate_settings_form
+from scroll_overlay import CAPABILITY as SCROLL_OVERLAY_CAPABILITY, validate_scroll_overlay
 from menu_surface import CAPABILITY as MENU_SURFACE_CAPABILITY, FAN_CAPABILITY, validate_menu_surface
 from player_hud import HUD_ACTIONS, HUD_CAPABILITY, validate_hud_layout
 
@@ -54,6 +55,7 @@ KNOWN_HOST_CAPABILITIES = {
     DIALOG_CAPABILITY,
     CORNER_SHORTCUTS_CAPABILITY,
     MESSAGE_COMPOSER_CAPABILITY,
+    SCROLL_OVERLAY_CAPABILITY,
     "motion.transition",
     "settings.declarative",
     "settings.form_v1",
@@ -255,6 +257,8 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if _json_depth(manifest) > MAX_JSON_DEPTH or _json_depth(theme) > MAX_JSON_DEPTH:
         errors.append(f"JSON 嵌套深度超过上限 {MAX_JSON_DEPTH}")
 
+    errors.extend(validate_message_composer(theme, manifest.get("requires", [])))
+    errors.extend(validate_scroll_overlay(theme, manifest.get("requires", [])))
     errors.extend(validate_message_composer(theme, manifest.get("requires", [])))
 
     # manifest 校验
