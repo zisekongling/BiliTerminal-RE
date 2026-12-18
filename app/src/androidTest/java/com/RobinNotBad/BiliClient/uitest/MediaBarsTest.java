@@ -100,6 +100,8 @@ public class MediaBarsTest {
         Map<String, ?> original = prefs.getAll();
         Field prepared = PlayerActivity.class.getDeclaredField("isPrepared");
         prepared.setAccessible(true);
+        Field hide = PlayerActivity.class.getDeclaredField("hidecon");
+        hide.setAccessible(true);
         Method show = PlayerActivity.class.getDeclaredMethod("showcon");
         show.setAccessible(true);
         List<String> problems = new ArrayList<>();
@@ -119,6 +121,10 @@ public class MediaBarsTest {
                     if (!prefs.edit().putBoolean(SettingsKeys.UI_ROUND, adapted)
                             .putFloat(SettingsKeys.FONT_SIZE_SCALE, font)
                             .putBoolean(SettingsKeys.PLAYER_UI_NEW, false)
+                            .putBoolean(SettingsKeys.PLAYER_UI_STATUS_WHEN_HIDDEN, font != 0.5f)
+                            .putBoolean(SettingsKeys.PLAYER_UI_SHOW_CLOCK, font != 2f)
+                            .putBoolean(SettingsKeys.PLAYER_UI_SHOW_BATTERY, true)
+                            .putString(SettingsKeys.PLAYER_UI_STATUS_SCALE, font == 1f ? "100" : font < 1f ? "75" : "150")
                             .putBoolean(SettingsKeys.PLAYER_SPEAKER_WARN, false)
                             .putString(SettingsKeys.PLAYER_DEFAULT_ORIENTATION,
                                     SettingsKeys.PLAYER_DEFAULT_ORIENTATION_PORTRAIT).commit()) {
@@ -166,6 +172,32 @@ public class MediaBarsTest {
                                             seek.getWidth()/2 + 1, seek.getHeight()/2 + 1), dm, adapted)) {
                                 problems.add(fixture + "：展开后底部进度条不可达");
                             }
+                            // #642：用真实本地播放页的显隐入口，覆盖默认隐藏、只留电量、缩放和恢复。
+                            View strip = a.findViewById(R.id.clock_layout);
+                            TextView clock = a.findViewById(R.id.clock);
+                            View battery = a.findViewById(R.id.battery);
+                            float scale = font == 1f ? 1f : font < 1f ? 0.75f : 1.5f;
+                            float sp = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                                    8f * scale, clock.getResources().getDisplayMetrics());
+                            int iconWidth = Math.round(16f * scale * battery.getResources().getDisplayMetrics().density);
+                            if (Math.abs(clock.getTextSize() - sp) > 0.1f || battery.getLayoutParams().width != iconWidth) {
+                                problems.add(fixture + "：时钟或电池图标没有按选项缩放");
+                            }
+                            try {
+                                ((Runnable) hide.get(a)).run();
+                                if (top.isShown() || seek.isShown() || !a.findViewById(R.id.control_layout).isShown()
+                                        || strip.isShown() != (font != 0.5f) || clock.isShown() != (font == 1f)) {
+                                    problems.add(fixture + "：控制栏收起后时钟/电量或手势层显隐错误");
+                                }
+                                View host = (View) strip.getParent();
+                                if (font != 0.5f && (host == top || host.isClickable() || host.isFocusable())) {
+                                    problems.add(fixture + "：信息层占用了控制栏的返回/播放手势");
+                                }
+                                show.invoke(a);
+                                if (strip.getParent() != top || a.findViewById(R.id.clock) != clock) {
+                                    problems.add(fixture + "：控件未还原或创建了第二个时钟");
+                                }
+                            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
                         });
                     }
                 }
@@ -173,7 +205,9 @@ public class MediaBarsTest {
         } finally {
             SharedPreferences.Editor restore = prefs.edit();
             for (String key : new String[]{SettingsKeys.UI_ROUND, SettingsKeys.FONT_SIZE_SCALE,
-                    SettingsKeys.PLAYER_UI_NEW, SettingsKeys.PLAYER_SPEAKER_WARN, SettingsKeys.PLAYER_DEFAULT_ORIENTATION}) {
+                    SettingsKeys.PLAYER_UI_NEW, SettingsKeys.PLAYER_SPEAKER_WARN, SettingsKeys.PLAYER_DEFAULT_ORIENTATION,
+                    SettingsKeys.PLAYER_UI_STATUS_WHEN_HIDDEN, SettingsKeys.PLAYER_UI_STATUS_SCALE,
+                    SettingsKeys.PLAYER_UI_SHOW_CLOCK, SettingsKeys.PLAYER_UI_SHOW_BATTERY}) {
                 Object value = original.get(key);
                 if (value instanceof Boolean) restore.putBoolean(key, (Boolean)value);
                 else if (value instanceof Float) restore.putFloat(key, (Float)value);

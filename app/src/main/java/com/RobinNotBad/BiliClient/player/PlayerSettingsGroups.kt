@@ -406,6 +406,11 @@ object PlayerSettingsGroups {
             context.getString(R.string.desc_player_ui_battery_percent), "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_show_clock),
             SettingsKeys.PLAYER_UI_SHOW_CLOCK, "", "true"))
+        out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_status_when_hidden),
+            SettingsKeys.PLAYER_UI_STATUS_WHEN_HIDDEN, context.getString(R.string.desc_player_ui_status_when_hidden), "false"))
+        out.add(listChoose(context.getString(R.string.setting_player_ui_status_scale),
+            SettingsKeys.PLAYER_UI_STATUS_SCALE, context.getString(R.string.desc_player_ui_status_scale),
+            PlayerStatusPolicy.DEFAULT_SCALE, PlayerStatusPolicy.scaleLabels, PlayerStatusPolicy.scaleValues))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_show_online),
             SettingsKeys.PLAYER_SHOW_ONLINE, context.getString(R.string.desc_showonline),
             "false"))
