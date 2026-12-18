@@ -46,7 +46,7 @@ internal class PlayerThemeHud private constructor(
     private var held: View? = null
     private val lockedFrame = FrameLayout(activity).apply {
         visibility = View.GONE
-        // 当前锁定层只作显示。原生遮罩、解锁按钮及其读屏焦点始终在其上。
+        // 锁定层随原生解锁容器位于遮罩之上；原生解锁按钮仍压在其上，读屏焦点也归解锁按钮。
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
     }
@@ -144,7 +144,10 @@ internal class PlayerThemeHud private constructor(
         }
         if (scenes.isNotEmpty()) {
             val root = lockShield.parent as? RelativeLayout ?: error("缺少原生锁定遮罩")
-            root.addView(lockedFrame, root.indexOfChild(lockShield), RelativeLayout.LayoutParams(-1, -1))
+            val holder = root.findViewById<ViewGroup>(R.id.lock_holder) ?: error("缺少原生锁定按钮容器")
+            // 必须随 lock_holder 留在 lock_overlay 之上：只调 root 中的 index 会被 applyLeftControlOrder 的 bringToFront 重新盖住。
+            // 放在容器最底层，后加入的原生解锁按钮自然压在它上面。
+            holder.addView(lockedFrame, 0, FrameLayout.LayoutParams(-1, -1))
         }
         parent.addView(frame, 0, RelativeLayout.LayoutParams(-1, -1))
         refresh()
