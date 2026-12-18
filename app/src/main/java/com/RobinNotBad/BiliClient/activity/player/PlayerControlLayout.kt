@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.MIRROR_SYNC_INTERVAL_MS
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
@@ -41,6 +42,7 @@ import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -52,6 +54,12 @@ import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.view.CardScrimLayout
 import com.google.android.material.R as MaterialR
+
+/** 严格 M3 风格（见 [UiStyle]）。播放器拆成多个文件后，各 helper 也要读这一档。 */
+internal val PlayerActivity.strictStyle: Boolean get() = UiStyle.isStrict()
+
+/** 左右两列的格子边长（dp）：严格 M3 用 48dp 触控区，其它档沿用 11.02 口径的 28dp。 */
+internal val PlayerActivity.sideCellDp: Float get() = if (strictStyle) 48f else 28f
 
 internal fun PlayerActivity.findview() {
     layout_control = findViewById(R.id.control_layout)
@@ -108,6 +116,7 @@ internal fun PlayerActivity.findview() {
     text_newvolume = findViewById(R.id.text_newvolume)
     layout_video = findViewById(R.id.videoArea)
     bindDanmakuView()
+    statusStrip = PlayerStatusStrip(layout_top)
     batteryUi.bindDisplay()
 
     text_speed = findViewById(R.id.text_speed)
@@ -742,6 +751,7 @@ internal fun PlayerActivity.applyLockPhase(phase: PlayerLockPolicy.Phase, autoHi
     val target = phase
     lockPhase = target
     if (PlayerLockPolicy.isLocked(target)) {
+        statusStrip?.setCollapsed(false)
         if (onLongClick) endLongPressBoost()
         batteryUi.hideBanner()
     }
@@ -917,6 +927,7 @@ private fun PlayerActivity.confirmJumpTime() {
  * （只有左列 left_control 声明在它之后，靠 initButtonSlots 旧版分支的 bringToFront 才在下面，见 #514）。
  */
 private fun PlayerActivity.onCardScrimChanged(open: Boolean) {
+    statusStrip?.setCardOpen(open)
     val ui = newPlayerUi ?: return
     when (PlayerCardChromePolicy.actionFor(open, PlayerLockPolicy.isLocked(lockPhase))) {
         PlayerCardChromePolicy.Action.HIDE_CONTROLS -> {
@@ -927,6 +938,7 @@ private fun PlayerActivity.onCardScrimChanged(open: Boolean) {
         }
 
         PlayerCardChromePolicy.Action.RESTORE_CONTROLS -> {
+            statusStrip?.setCollapsed(false)
             ui.setControlsVisible(true)
             autohideReset()
         }
@@ -1096,8 +1108,7 @@ internal fun PlayerActivity.initUI() {
     // 「取不到电量」导致的 GONE 在上面初始化时已经处理过，不在这里翻回 VISIBLE。
     if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_TITLE, true))
         text_title!!.visibility = View.GONE
-    if (!SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_UI_SHOW_CLOCK, true))
-        findViewById<View>(R.id.clock_layout).visibility = View.GONE
+    statusStrip?.refresh(newPlayerUi != null)
     // 电量这一件（电池图标 / 百分比数字二选一）交给 batteryUi.refreshDisplay()，它自己读开关
     batteryUi.refreshDisplay()
 

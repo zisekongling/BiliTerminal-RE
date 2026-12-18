@@ -585,7 +585,21 @@ object TerminalDialog {
         confirmIsDanger: Boolean = true,
         hint: String? = null,
         onConfirm: () -> Unit
-    ): AlertDialog {
+    ): AlertDialog = updatingConfirmation(
+        context, title, message, confirmText, cancelText, confirmIsDanger, hint, onConfirm
+    ).dialog
+
+    /** 与确认框共用按钮与退出语义；正文可在异步拿到估算值后更新。 */
+    internal fun updatingConfirmation(
+        context: Context,
+        title: String?,
+        message: CharSequence,
+        confirmText: String,
+        cancelText: String = UiText.of("取消"),
+        confirmIsDanger: Boolean = false,
+        hint: String? = null,
+        onConfirm: () -> Unit
+    ): Progress {
         val sheet = Sheet(context, title)
         sheet.addMessage(message)
 
@@ -602,7 +616,7 @@ object TerminalDialog {
 
         if (!hint.isNullOrEmpty()) sheet.setHint(hint)
         sheet.prepareLayout()
-        return sheet.dialog
+        return Progress(sheet)
     }
 
     /**
@@ -771,12 +785,7 @@ object TerminalDialog {
         return Progress(sheet)
     }
 
-    /**
-     * [progress] 的句柄：只能改文字与显隐。
-     *
-     * 不给按钮访问权是有意的——进度弹窗本来就没有按钮，暴露出去只会让人往里塞「取消」按钮，
-     * 于是又退回「一个弹窗两种取消语义」的老问题。
-     */
+    /** 可更新正文的句柄，不暴露按钮；确认/取消动作仍由建窗时绑定的回调负责。 */
     class Progress internal constructor(private val sheet: Sheet) {
 
         val dialog: AlertDialog get() = sheet.dialog
@@ -1269,6 +1278,9 @@ object TerminalDialog {
             rows.add(row)
             return row
         }
+
+        /** 自定义控件与文字共用经过测量的滚动面板和固定操作栏。 */
+        internal fun addContent(view: View) { container.addView(view) }
 
         /** 只读行：撤掉点击回调与按压反馈，别让用户以为能点（计数行、说明行用）。 */
         internal fun makeReadOnly(row: Row) {

@@ -422,7 +422,7 @@ object Tutorials {
             newline()
             text("· ")
             text(UiText.of("左右滑动")).bold().color(ACCENT)
-            text(UiText.of("：滑到右侧查看视频详情、评论和相关推荐；在短视频页右滑退出"))
+            text(UiText.of("：滑到右侧查看视频详情、评论和相关推荐。默认可在短视频页右滑退出，通用偏好里可以关闭。"))
             newline()
             text("· ")
             text(UiText.of("双指捏合")).bold().color(ACCENT)

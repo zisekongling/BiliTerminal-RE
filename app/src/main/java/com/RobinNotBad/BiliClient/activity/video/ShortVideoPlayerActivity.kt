@@ -1,11 +1,13 @@
 package com.RobinNotBad.BiliClient.activity.video
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.fragment.app.Fragment
 import androidx.viewpager.widget.ViewPager
@@ -45,6 +47,85 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      */
     private lateinit var pager: ViewPager
     private lateinit var shellAdapter: ShortVideoShellAdapter
+
+    // 只属于这次短视频会话；不能写入应用或普通播放器的方向偏好。
+    private var requestedLandscape: Boolean? = null
+    private var softwareOrientation = false
+    private var softwareTurnApplied = false
+    private var orientationFallback: Runnable? = null
+    private lateinit var viewport: View
+    private val systemLandscape get() =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    internal fun nextOrientationLabel(): Int = if (nextLandscape())
+        R.string.short_video_play_landscape else R.string.short_video_play_portrait
+
+    private fun nextLandscape(): Boolean = ShortVideoScreenPolicy.nextLandscape(
+        requestedLandscape, viewport.width, viewport.height, systemLandscape
+    )
+
+    internal fun togglePlaybackOrientation() = requestPlaybackOrientation(nextLandscape())
+
+    private fun requestPlaybackOrientation(landscape: Boolean) {
+        cancelOrientationFallback()
+        requestedLandscape = landscape
+        softwareOrientation = SharedPreferencesUtil.getBoolean(SettingsKeys.DEV_PLAYER_ROTATE_SOFTWARE, false)
+        if (!softwareOrientation) {
+            try {
+                requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                scheduleOrientationFallback(landscape)
+            } catch (e: IllegalStateException) {
+                // Android 8 的部分手表窗口拒绝系统转向：仍能转整个播放器，而不是只转视频纹理。
+                softwareOrientation = true
+                Logu.w("ShortVideo", "窗口不能请求方向，使用软件旋屏：${e.message}")
+            }
+        }
+        syncPagerOrientation()
+    }
+
+    /**
+     * Android 9+ 的多窗口等场景会静默忽略方向请求，既不旋转也不抛异常。
+     * 给系统一次转场时间，到时仍未转成请求的方向就退回软件旋屏，避免按钮看似失效。
+     */
+    private fun scheduleOrientationFallback(landscape: Boolean) {
+        val check = Runnable {
+            orientationFallback = null
+            if (requestedLandscape != landscape) return@Runnable
+            if (!ShortVideoScreenPolicy.needsSoftwareFallback(requestedLandscape, softwareOrientation, systemLandscape)) return@Runnable
+            softwareOrientation = true
+            Logu.w("ShortVideo", "系统未应用方向请求，改用软件旋屏")
+            syncPagerOrientation()
+        }
+        orientationFallback = check
+        viewport.postDelayed(check, ORIENTATION_FALLBACK_DELAY_MS)
+    }
+
+    private fun cancelOrientationFallback() {
+        orientationFallback?.let { viewport.removeCallbacks(it) }
+        orientationFallback = null
+    }
+
+    private fun syncPagerOrientation() {
+        val turn = ShortVideoScreenPolicy.turnViewport(
+            requestedLandscape, softwareOrientation, viewport.width, viewport.height, systemLandscape
+        )
+        if (!turn && !softwareTurnApplied) return // 默认不插手系统布局或触摸坐标
+        softwareTurnApplied = turn
+        val params = pager.layoutParams
+        val width = if (turn) viewport.height else ViewGroup.LayoutParams.MATCH_PARENT
+        val height = if (turn) viewport.width else ViewGroup.LayoutParams.MATCH_PARENT
+        if (params.width != width || params.height != height) {
+            params.width = width
+            params.height = height
+            pager.layoutParams = params
+        }
+        // 旋整棵 ViewPager 树；控件、字幕和触摸坐标随同调整，视频纹理的独立旋转仍然可用。
+        pager.pivotX = 0f
+        pager.pivotY = 0f
+        pager.rotation = if (turn) 90f else 0f
+        pager.translationX = if (turn) viewport.width.toFloat() else 0f
+    }
 
     var screenWidth = 0
     var screenHeight = 0
@@ -105,14 +186,15 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     /**
      * 内容区尺寸（已扣掉 BaseActivity 给 decorView 根布局加的「界面边距 / 圆屏留白」）。
      *
-     * 视频实际可用的区域比整屏小，用整屏尺寸算画面大小会被裁掉；两个字段由
-     * `BaseActivity.onCreate` 算好，异常情况下为 0 时退回整屏尺寸。
+     * 优先取实测的逻辑分页区域（包括软件横屏），首帧测量前退回宿主可用区。
      */
     internal val contentWidth: Int
-        get() = if (window_width > 0) window_width else screenWidth
+        get() = if (::pager.isInitialized && pager.width > 0) pager.width
+            else window_width.takeIf { it > 0 } ?: screenWidth
 
     internal val contentHeight: Int
-        get() = if (window_height > 0) window_height else screenHeight
+        get() = if (::pager.isInitialized && pager.height > 0) pager.height
+            else window_height.takeIf { it > 0 } ?: screenHeight
 
     /** 右侧详情三页当前对应的 aid；变化时调用 [onFeedAnchorChanged] 重绑。 */
     private var detailAnchorAid = 0L
@@ -142,7 +224,14 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         screenWidth = metrics.widthPixels
         screenHeight = metrics.heightPixels
 
+        viewport = findViewById(R.id.short_video_root)
         pager = findViewById(R.id.pager)
+        viewport.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) syncPagerOrientation()
+        }
+        if (savedInstanceState?.containsKey(STATE_PLAYBACK_LANDSCAPE) == true) {
+            requestPlaybackOrientation(savedInstanceState.getBoolean(STATE_PLAYBACK_LANDSCAPE))
+        }
         shellAdapter = ShortVideoShellAdapter(
             this,
             // 复用「视频详情页相关推荐」的既有开关：关掉的人，短视频第 4 页也不出现
@@ -175,12 +264,20 @@ class ShortVideoPlayerActivity : InstanceActivity() {
         windowManager.defaultDisplay.getMetrics(metrics)
         screenWidth = metrics.widthPixels
         screenHeight = metrics.heightPixels
-        // 可用区域变了：各页按新尺寸重算画面大小与亮屏判据。
-        // 原先 `notifyScreenSizeChanged()` 全仓无调用点，旋转/边距变化后画面会停在旧尺寸。
-        if (::shellAdapter.isInitialized) {
-            shellAdapter.activeFeedFragment?.onHostScreenSizeChanged()
-        }
+        refreshWindowBoundsAndUserPadding()
+        if (::pager.isInitialized) syncPagerOrientation()
+        if (::shellAdapter.isInitialized) shellAdapter.activeFeedFragment?.onHostScreenSizeChanged()
         syncKeepScreenOn()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        requestedLandscape?.let { outState.putBoolean(STATE_PLAYBACK_LANDSCAPE, it) }
+    }
+
+    private companion object {
+        const val STATE_PLAYBACK_LANDSCAPE = "short_video_playback_landscape"
+        const val ORIENTATION_FALLBACK_DELAY_MS = 500L
     }
 
     override fun onStart() {
@@ -453,6 +550,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
     }
 
     override fun onDestroy() {
+        cancelOrientationFallback()
         runCatching { speakerWarnDialog?.dismiss() }
         speakerWarnDialog = null
         speakerWarnPending = false

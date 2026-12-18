@@ -56,12 +56,24 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/text_title"
+            android:layout_toStartOf="@id/short_screen_orientation"
+            android:layout_centerVertical="true"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:drawableStartCompat="@drawable/arrow_back_overlay"
             android:text="@string/uitext_menuactivity_001"
             android:textColor="@color/overlay_text"
             android:textSize="12sp" />
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/short_screen_orientation"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:layout_alignParentEnd="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/short_video_toggle_orientation"
+            android:padding="4dp"
+            app:srcCompat="@drawable/ic_player_v2_rotate"
+            app:tint="@color/overlay_text" />
     </RelativeLayout>
 
     <!-- 长按 3 倍速时的提示：贴在顶栏下沿，不挡画面内容（别挪回 layout_gravity=center） -->

@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.bumptech.glide.Glide
 import com.google.android.material.tabs.TabLayout
@@ -81,7 +82,9 @@ class EmoteActivity : BaseActivity() {
                         }
 
                         override fun onTabUnselected(tab: TabLayout.Tab) {
-                            tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_UNLABELED
+                            // 图标没加载出来时继续显示文字，避免非选中页签既无图标又无文字。
+                            tab.tabLabelVisibility = if (tab.icon != null)
+                                TabLayout.TAB_LABEL_VISIBILITY_UNLABELED else TabLayout.TAB_LABEL_VISIBILITY_LABELED
                         }
 
                         override fun onTabReselected(tab: TabLayout.Tab) {
@@ -109,12 +112,19 @@ class EmoteActivity : BaseActivity() {
                                     .transition(GlideUtil.getTransitionOptions())
                                     .load(packages[finalI].url)
                                     .submit().get()
-                                runOnUiThread { tabLayout.getTabAt(finalI)?.setIcon(drawable) }
+                                runOnUiThread {
+                                    val tab = tabLayout.getTabAt(finalI) ?: return@runOnUiThread
+                                    tab.setIcon(drawable)
+                                    if (finalI != tabLayout.selectedTabPosition)
+                                        tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_UNLABELED
+                                }
                             } catch (e: java.util.concurrent.ExecutionException) {
-                                MsgUtil.err(UiText.of("加载表情列表图标时出现错误："), e)
-                                e.printStackTrace()
+                                // 页签文字已就绪，单个图标加载失败时仅记日志降级，不再弹窗打断操作（QQ#49）
+                                Logu.w("EmoteActivity", "加载表情列表图标失败：" + e.message)
+                                restoreTabLabel(tabLayout, finalI)
                             } catch (e: InterruptedException) {
-                                e.printStackTrace()
+                                Thread.currentThread().interrupt()
+                                restoreTabLabel(tabLayout, finalI)
                             }
                         }
                     }
@@ -122,6 +132,14 @@ class EmoteActivity : BaseActivity() {
             } catch (e: Exception) {
                 runOnUiThread { MsgUtil.err(e) }
             }
+        }
+    }
+
+    /** 图标加载失败或线程被中断时，把仍未拿到图标的页签恢复为显示文字。 */
+    private fun restoreTabLabel(tabLayout: TabLayout, index: Int) {
+        runOnUiThread {
+            val tab = tabLayout.getTabAt(index) ?: return@runOnUiThread
+            if (tab.icon == null) tab.tabLabelVisibility = TabLayout.TAB_LABEL_VISIBILITY_LABELED
         }
     }
 

@@ -543,6 +543,13 @@ class ShortVideoPagerAdapter(
          * 故 findViewById 也可用。回调体内引用的 currentItem 等字段同样是延迟读取，不受影响。
          */
         init {
+            // 编码尺寸没变不代表视口没变；要等 RecyclerView 把这一页真正排到新尺寸。
+            itemView.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r - l != or - ol || b - t != ob - ot) {
+                    if (newUi == null) applyRoundInsets()
+                    adjustVideoSize()
+                }
+            }
             touchSlop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
             gestureDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -735,6 +742,10 @@ class ShortVideoPagerAdapter(
         }
 
         private fun initBottomButtons() {
+            itemView.findViewById<View>(R.id.short_screen_orientation)?.setOnClickListener {
+                activity.togglePlaybackOrientation()
+            }
+
             buttonVideo?.setOnClickListener {
                 controlVideo()
             }

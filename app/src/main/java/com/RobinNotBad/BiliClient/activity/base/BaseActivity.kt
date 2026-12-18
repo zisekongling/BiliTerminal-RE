@@ -58,6 +58,7 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -145,6 +146,8 @@ open class BaseActivity : AppCompatActivity() {
     // 记录本 Activity 创建时的「外观版本号」，用于返回前台时检测配色/圆角/字体任一项变更并即时重建。
     // 用单个 Int 而不是逐个比对各设置项：将来再加第 4 个外观模块时不需要改这里。
     private var appliedAppearanceVersion: Int = -1
+    private val rightSwipeBack = RightSwipeBack()
+    private var blockedRightSwipeOnCreate = false
 
     // 记录本页面尚未完成的异步 inflate，供 onDestroy 取消。
     // asyncInflate 的布局是在后台线程池里解析的，页面可能在此之前就被关掉；
@@ -168,10 +171,11 @@ open class BaseActivity : AppCompatActivity() {
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
         // 所以这里必须同时换到带 windowSwipeToDismiss=false 的 NoSwipe 主题。
         // 此前只改了 onBackPressed，右滑返回照旧生效——这就是 issue #1 里「全局屏蔽右滑返回失效」。
+        blockedRightSwipeOnCreate = RightSwipeBack.isBlocked()
         setTheme(
             ColorScheme.themeResId(
                 theme,
-                noSwipe = forceNoSwipeTheme ||
+                noSwipe = forceNoSwipeTheme || blockedRightSwipeOnCreate ||
                     SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)
             )
         )
@@ -204,45 +208,7 @@ open class BaseActivity : AppCompatActivity() {
         // 玻璃质感：给主题叠卡片 / 按钮的覆盖层，必须早于子类的 setContentView（关闭时直接 return）
         GlassStyle.applyTo(this)
 
-        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val display: Display = windowManager.defaultDisplay
-        val metrics = DisplayMetrics()
-        if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
-        else display.getMetrics(metrics)
-
-        val scrW = metrics.widthPixels
-        val scrH = metrics.heightPixels
-        screen_width = scrW
-        screen_height = scrH
-        // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
-        // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
-        val padding = PaddingSettings.readPercents()
-        val insets = RoundInsets.compute(
-            scrW,
-            scrH,
-            padding.h,
-            padding.top,
-            padding.bottom,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
-        )
-        // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
-        // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
-        if (!insets.isEmpty) {
-            Logu.d("debug", "调整边距")
-            window_width = scrW - insets.left - insets.right
-            window_height = scrH - insets.top - insets.bottom
-            // 边距交给 [applyUserPadding] 加到内容容器上（26.11.02 起不再塞 DecorView 根，
-            // 推导见那个方法的注释）。RoundInsets 算出的左右两边相同，所以 h 取 insets.left
-            userPaddingH = insets.left
-            userPaddingT = insets.top
-            userPaddingB = insets.bottom
-        } else {
-            window_width = scrW
-            window_height = scrH
-        }
-
-        // 用户边距加在内容容器上（不是 DecorView），推导见 applyUserPadding
-        applyUserPadding()
+        refreshWindowBoundsAndUserPadding()
 
         applySystemBarInsets()
 
@@ -271,6 +237,53 @@ open class BaseActivity : AppCompatActivity() {
         PageMotion.apply(this)
     }
 
+    /** 自行处理方向变化的页面也必须按新窗口尺寸重算用户边距与内容区域。 */
+    protected fun refreshWindowBoundsAndUserPadding() {
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val display: Display = windowManager.defaultDisplay
+        val metrics = DisplayMetrics()
+        if (Build.VERSION.SDK_INT >= 17) display.getRealMetrics(metrics)
+        else display.getMetrics(metrics)
+
+        val scrW = metrics.widthPixels
+        val scrH = metrics.heightPixels
+        screen_width = scrW
+        screen_height = scrH
+        // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
+        // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
+        val padding = PaddingSettings.readPercents()
+        val insets = RoundInsets.compute(
+            scrW,
+            scrH,
+            padding.h,
+            padding.top,
+            padding.bottom,
+            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        )
+        // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
+        // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
+        val hadPadding = userPaddingH != 0 || userPaddingT != 0 || userPaddingB != 0
+        if (!insets.isEmpty) {
+            Logu.d("debug", "调整边距")
+            window_width = scrW - insets.left - insets.right
+            window_height = scrH - insets.top - insets.bottom
+            // 边距交给 [applyUserPadding] 加到内容容器上（26.11.02 起不再塞 DecorView 根，
+            // 推导见那个方法的注释）。RoundInsets 算出的左右两边相同，所以 h 取 insets.left
+            userPaddingH = insets.left
+            userPaddingT = insets.top
+            userPaddingB = insets.bottom
+        } else {
+            window_width = scrW
+            window_height = scrH
+            userPaddingH = 0
+            userPaddingT = 0
+            userPaddingB = 0
+        }
+
+        // 如果上次有边距、本次为零，也要清掉旧值；首次零边距仍不碰内容容器。
+        applyUserPadding(clearOldPadding = hadPadding)
+    }
+
     /**
      * 把用户「界面边距」加到**内容容器** `android.R.id.content` 上（而不是窗口的 DecorView）。
      *
@@ -295,8 +308,8 @@ open class BaseActivity : AppCompatActivity() {
      * 的二次替换）时**不会被换掉、只换它的子 View**，所以边距只设一次就够；[onContentChanged]
      * 里再兜一次，防止个别 AppCompat 版本在换内容时重排 content 的 padding。
      */
-    private fun applyUserPadding() {
-        if (userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
+    private fun applyUserPadding(clearOldPadding: Boolean = false) {
+        if (!clearOldPadding && userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
         content.setPadding(userPaddingH, userPaddingT, userPaddingH, userPaddingB)
         Logu.d(
@@ -937,6 +950,14 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val blocked = RightSwipeBack.isBlocked()
+        // 窗口主题只能在创建时切换。已强制 NoSwipe 的看图、短视频、音频页无需重建。
+        if (blocked != blockedRightSwipeOnCreate && !forceNoSwipeTheme &&
+            !SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)) {
+            recreate()
+            return
+        }
+        rightSwipeBack.update(window, blocked)
         // 转场动画开关：窗口属性在回前台时可能被系统重置，这里再按一次开关状态（默认关闭时零开销）。
         PageMotion.apply(this)
         // 沉浸式全屏：系统栏可能已经被系统重新显示出来（弹过系统对话框、从别的页面回来），
@@ -958,6 +979,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        rightSwipeBack.clear()
         super.onDestroy()
         // 释放转场动画记录（windowAnimations 是每个窗口各自的属性，记录随页面一起丢）
         PageMotion.forget(this)

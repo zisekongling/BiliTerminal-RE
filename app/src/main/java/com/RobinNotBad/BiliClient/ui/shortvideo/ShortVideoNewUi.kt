@@ -1281,10 +1281,10 @@ class ShortVideoNewUi(
     }
 
     /**
-     * 「更多」面板——整屏压暗 + 3x3 网格，与播放器 v2 稿的 morePanel 同一个控件形态。
+     * 「更多」面板——整屏压暗 + 三列网格，与播放器 v2 稿的 morePanel 同一个控件形态。
      *
      * 设计稿 moreBody 的注释：「与 v2 稿 morePanel 同尺寸（圆屏格 46x46 / 间距 4，
-     * 方屏格 64x58 / 间距 6）；短视频只有 9 项，一页放完，不要页码点」。
+     * 方屏格 64x58 / 间距 6）；短视频一页放完，不要页码点」。
      * 所以它不是底部弹层，也不分页。
      */
     private fun showMore() {
@@ -1338,6 +1338,9 @@ class ShortVideoNewUi(
         MoreEntry(R.drawable.ic_sv_ext, null, UiText.of("完整详情"), false) {
             openFullDetail(); false
         },
+        MoreEntry(R.drawable.ic_player_v2_rotate, null, activity.getString(activity.nextOrientationLabel()), false) {
+            activity.togglePlaybackOrientation(); false
+        },
         MoreEntry(R.drawable.ic_sv_rotate, null, UiText.of("旋转画面"), false) {
             host.rotateVideo(); false
         },
@@ -1362,7 +1365,7 @@ class ShortVideoNewUi(
     /**
      * 画「更多」网格。格子尺寸按规格缩放：方屏 64x58 / 间距 6，圆屏 46x46 / 间距 4。
      *
-     * 项目数超过 3×3（加了「旋转画面」后是 10 项 = 4 行）时，格高按规格里的
+     * 项目数超过 3×3（含整屏/画面两种旋转，共 11 项 = 4 行）时，格高按规格里的
      * [ShortVideoLayoutSpec.moreGridCellHeight] 缩一点、网格顶边按
      * [ShortVideoLayoutSpec.moreGridTop] 夹在标题与底注之间，免得压住标题或底注。
      */
@@ -1514,6 +1517,7 @@ class ShortVideoNewUi(
                 "按住：3 倍速，松手还原（放大时不生效）\n" +
                 "上下滑 / 表冠：换条\n" +
                 "双指：缩放；放大后单指 / 双指拖动画面\n" +
+                activity.getString(R.string.short_video_gesture_help_toggle_orientation) +
                 "更多 → 旋转画面：点一下转 90°，再点还原\n" +
                 "静置 3 秒：播放时自动进沉浸"
         ), 12f))

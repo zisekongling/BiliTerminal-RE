@@ -378,6 +378,7 @@ private fun PlayerActivity.onZoomBoundaryHint(boundary: PlayerZoomPolicy.Boundar
 internal fun PlayerActivity.showconImpl() {
     // 锁定期间控制栏必须整体保持隐藏，任何「显示控制栏」的路径都在这里被挡掉
     if (PlayerLockPolicy.isLocked(lockPhase)) return
+    statusStrip?.setCollapsed(false)
     if (newPlayerUi != null) {
         newPlayerUi?.setControlsVisible(true)
         if (!isLiveMode && !isAudioOnlyMode) {

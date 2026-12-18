@@ -594,6 +594,11 @@ object SettingsIndex {
             text(R.string.setting_back_double_exit),
             text(R.string.setting_exit_to_background)
         ) + OptionalFeatures.inputSettingsSearchLabels(BiliTerminal.context!!))
+        val swipeBackLabel = text(R.string.setting_block_right_swipe_back)
+        list += Entry(swipeBackLabel, text(R.string.settingtext_settinggroupactivity_046),
+            "右划返回 右划退出 右滑退出 ROM 系统手势 侧滑返回") { a ->
+            openPage(a, SettingPrefActivity::class.java, swipeBackLabel)
+        }
         // 「通知设置」分组的叶子项：全局搜索要能找到这两个开关。
         // 跳转目标是 SettingGroupActivity（分组页），靠 highlight 按项名滚动定位——
         // 所以这里的名字必须与 buildNotifyGroup() 里的 SettingSection.name 严格一致。
@@ -688,6 +693,8 @@ object SettingsIndex {
             text(R.string.setting_player_ui_show_battery),
             text(R.string.setting_player_ui_battery_percent),
             text(R.string.setting_player_ui_show_clock),
+            text(R.string.setting_player_ui_status_when_hidden),
+            text(R.string.setting_player_ui_status_scale),
             // 26.11.15 补收录的 7 项：返回键退出、快进步长、弹幕屏蔽词、短视频弹幕三项、弹幕停留时长。
             // 名字与 PlayerSettingsGroups.kt 里的 SettingSection.name 严格一致（都取同一批资源）。
             // 注意「复制播放器诊断信息」不收录：它只在 PLAYER_INTERACTION_DEBUG 打开时才出现，

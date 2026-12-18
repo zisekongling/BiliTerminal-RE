@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.model.ViewPoint
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.DashCloudConfig
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
@@ -69,13 +70,13 @@ import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
 import com.RobinNotBad.BiliClient.player.ViewPointSkip
 import com.RobinNotBad.BiliClient.player.VodPrepareTimeoutPolicy
 import com.RobinNotBad.BiliClient.service.PlaybackService
-import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -169,12 +170,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     /** 四个区的容量是否已经按这台机器的实际可用尺寸量过（反馈 #453，一次页面生命周期里只量一次）。 */
     internal var capacityResolved = false
     internal var newPlayerUi: PlayerNewUiController? = null
-
-    /** 严格 M3 风格（见 [UiStyle]）。播放器拆成多个文件后，各 helper 也要读这一档。 */
-    internal val strictStyle by lazy { UiStyle.isStrict() }
-
-    /** 左右两列的格子边长（dp）：严格 M3 用 48dp 触控区，其它档沿用 11.02 口径的 28dp。 */
-    internal val sideCellDp get() = if (strictStyle) 48f else 28f
 
     /**
      * 封面色取色的 Glide 目标。
@@ -280,6 +275,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal lateinit var loading_text1: TextView
     internal lateinit var text_speed: TextView
     internal lateinit var text_newspeed: TextView
+
+    internal var statusStrip: PlayerStatusStrip? = null
 
     internal val batteryUi = PlayerBatteryUi(
         activity = this,
@@ -1612,6 +1609,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
             // 设计稿 NOTES.paused：暂停时控件常驻，自动隐藏会被新版控制器拒掉。
             // 被拒就整段跳过——否则倍速文字 / 锁定按钮 / 字幕边距被连带收掉，画面上只剩一半控件。
             if (!ui.setControlsVisible(false)) return@Runnable
+            statusStrip?.setCollapsed(true)
             if (isPrepared && !isAudioOnlyMode) {
                 text_speed.visibility = View.GONE
                 btn_debug.visibility = View.GONE
@@ -1623,6 +1621,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         right_control.visibility = View.GONE
         left_control.visibility = View.GONE
         layout_top.visibility = View.GONE
+        statusStrip?.setCollapsed(true)
         bottom_buttons.visibility = View.GONE
         seekbar_progress.visibility = View.GONE
         btn_live_refresh.visibility = View.GONE
@@ -1844,7 +1843,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     override fun onPause() = onPauseImpl { super.onPause() }
 
-    override fun onResume() = onResumeImpl { super.onResume() }
+    private val rightSwipeBack = RightSwipeBack()
+
+    override fun onResume() = onResumeImpl {
+        super.onResume()
+        // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
+        rightSwipeBack.update(window, RightSwipeBack.isBlocked())
+    }
 
     override fun onStop() = onStopImpl { super.onStop() }
 
@@ -1853,7 +1858,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         OptionalFeatures.handleInteractionTimelineJump(this, requestCode, resultCode, data)
     }
 
-    override fun onDestroy() = onDestroyImpl { super.onDestroy() }
+    override fun onDestroy() = onDestroyImpl {
+        rightSwipeBack.clear()
+        super.onDestroy()
+    }
 
     /**
      * 拖动预览的附加画面由 `PlayerNewUiController` 持有（它要按当前位置换内容）。

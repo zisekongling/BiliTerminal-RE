@@ -16,6 +16,7 @@ import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoLoadingPolicy
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoNewUi
 import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
 import com.RobinNotBad.BiliClient.util.shortvideo.ShortVideoSourcePolicy
@@ -245,7 +246,8 @@ class ShortVideoFeedFragment : Fragment() {
         // 本页是外壳第 0 页：横向翻页交给外壳的经典 ViewPager 自己处理，
         // 这里根布局只负责「停在第 0 页时右滑退出本页」这一条边缘手势。
         (view as? SwipePageLayout)?.apply {
-            edgeExitCheck = { host.currentShellPage() == 0 }
+            // 在拦截/跟手预览之前关闭退出；详情翻页、进度拖动仍交给原控件。
+            edgeExitCheck = { host.currentShellPage() == 0 && !RightSwipeBack.isBlocked() }
             onSwipe = { direction -> host.handleSwipe(direction) }
         }
 

@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.core.widget.TextViewCompat
+import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.BatteryAudioSavePolicy
 import com.RobinNotBad.BiliClient.player.BatteryDisplayPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
@@ -119,7 +120,7 @@ internal class PlayerBatteryUi(
         batteryPercentText.setTextColor(color)
         val bolt = if (charging) StringUtil.getDrawable(activity, R.drawable.island_icon_charging).mutate().apply {
             setColorFilter(color, PorterDuff.Mode.SRC_IN)
-            val size = ToolsUtil.dp2px(8f)
+            val size = ToolsUtil.dp2px(8f * PlayerStatusStrip.storedScale())
             setBounds(0, 0, size, size)
         } else null
         TextViewCompat.setCompoundDrawablesRelative(batteryPercentText, bolt, null, null, null)
