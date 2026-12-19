@@ -48,9 +48,8 @@ class SettingSkipActivity : RefreshListActivity() {
      */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        applyListChooseResult(requestCode, resultCode, data, sections) {
-            settingsAdapter?.notifyItemChanged(it)
-        }
+        // 提供方可在选择期间失效，按返回时有效的选项核对。onResume 会统一刷新。
+        applyListChooseResult(requestCode, resultCode, data, buildSections()) { }
     }
 
     /**

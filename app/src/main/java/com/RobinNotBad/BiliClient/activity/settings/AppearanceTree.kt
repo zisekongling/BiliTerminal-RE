@@ -275,7 +275,7 @@ object AppearanceTree {
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
         Node(
-            "font_size_scale", GROUP_LAYOUT, Kind.NAV, R.string.setting_font_size_scale,
+            "font_size_scale", GROUP_UI, Kind.NAV, R.string.setting_font_size_scale,
             dynDesc = DynDesc.FONT_SIZE_SCALE, icon = R.drawable.icon_setting_font,
             effect = Effect.FONT_SIZE_SCALE, keywords = "字体大小 字号 文字 缩放 倍率"
         ),

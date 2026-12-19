@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.activity.settings
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -21,6 +22,7 @@ import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
@@ -29,13 +31,10 @@ class SettingMainActivity : InstanceActivity() {
 
     private lateinit var settingsContainer: LinearLayout
     private lateinit var searchInput: EditText
-    /**
-     * 搜索索引（把全工程的设置项拍平成一张表，见 [SettingsIndex]）。
-     *
-     * <p>以前是字段初始化就 [SettingsIndex.build]，也就是 Activity 一构造就无条件建整张表，
-     * 哪怕用户根本不用搜索框——首层设置页打开会卡，这份构建是其中一块。改成首次搜索时才建。
-     */
-    private val entries: List<SettingsIndex.Entry> by lazy { SettingsIndex.build() }
+    private var entries: List<SettingsIndex.Entry>? = null
+    private var indexGeneration = 0
+    private var refreshOnReturn = false
+    private var savedScroll = 0
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,41 +51,85 @@ class SettingMainActivity : InstanceActivity() {
                     filter(s.toString())
                 }
             })
-            // 首屏这 13 张卡片允许在后台建（页面此刻还处在淡入里，看不见空窗）
+            // 首屏先装分类。恢复上次搜索时，在索引完成后再定位滚动位置。
             buildGroups(useBackground = true)
-            // 搜索索引顺手也在后台建好：它是 [entries] 的懒加载，真要等用户敲第一个字才建，
-            // 那一次输入就会明显掉帧（以前是构造期同步建，代价落在打开设置页上，见 [entries] 注释）。
-            CenterThreadPool.run { entries }
+            savedInstanceState?.getString(STATE_QUERY)?.let { searchInput.setText(it) }
+            savedScroll = savedInstanceState?.getInt(STATE_SCROLL) ?: 0
+            refreshIndex()
             findViewById<View>(R.id.scrollView).requestFocus()
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::searchInput.isInitialized) {
+            outState.putString(STATE_QUERY, searchInput.text.toString())
+            outState.putInt(STATE_SCROLL, findViewById<View>(R.id.scrollView).scrollY)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onPause() {
+        refreshOnReturn = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (refreshOnReturn && ::searchInput.isInitialized) reload()
+        refreshOnReturn = false
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::searchInput.isInitialized) reload()
+    }
+
+    private fun reload() {
+        savedScroll = findViewById<View>(R.id.scrollView).scrollY
+        if (searchInput.text.isBlank()) filter("")
+        refreshIndex()
+    }
+
+    /** 返回时能力、存档和可见行都可能改变。只接收最后一次构建的结果。 */
+    private fun refreshIndex() {
+        val generation = ++indexGeneration
+        entries = null
+        CenterThreadPool.run {
+            val next = SettingsIndex.build()
+            CenterThreadPool.runOnUiThread {
+                if (generation == indexGeneration && !isFinishing && !isDestroyed) {
+                    entries = next
+                    if (searchInput.text.isNotBlank()) filter(searchInput.text.toString())
+                }
+            }
+        }
+    }
+
+    private fun restoreScroll() {
+        if (savedScroll <= 0) return
+        val y = savedScroll
+        savedScroll = 0
+        val generation = groupsGeneration
+        val scroll = findViewById<View>(R.id.scrollView)
+        scroll.post { if (generation == groupsGeneration) scroll.scrollTo(0, y) }
+    }
+
     /** 根据搜索词重新渲染设置项列表：空则显示分组，否则显示匹配项。 */
     private fun filter(query: String) {
+        val q = query.trim()
+        val index = entries
+        if (q.isNotEmpty() && index == null) return
         // 清空列表会让正在后台建的那批卡片作废（见 flushGroups 的 generation 判断）
         groupsGeneration++
         settingsContainer.removeAllViews()
-        val q = query.trim()
         if (q.isEmpty()) {
             // 走同步路径：同一帧内清空又填满，用户看不到「空一下」的闪烁
             buildGroups(useBackground = false)
             return
         }
-        var hit = 0
-        for (entry in entries) {
-            // name / desc 是界面上能看到的字，keywords 是「用户口语里的另一种叫法」（26.11.15 新增，
-            // 见 SettingsIndex.Entry）。三处都忽略大小写，省得为了搜「density」去猜大小写。
-            if (entry.name.contains(q, ignoreCase = true) ||
-                entry.desc.contains(q, ignoreCase = true) ||
-                entry.keywords.contains(q, ignoreCase = true)
-            ) {
-                addResult(entry)
-                hit++
-            }
-        }
-        // 反馈 #213：一条都没命中时以前什么都不加，removeAllViews() 之后整块空白，
-        // 用户看不出是「没搜到」还是「界面卡了」。
-        if (hit == 0) addNoResult()
+        val matches = SettingsIndex.search(index.orEmpty(), q)
+        if (matches.isEmpty()) addNoResult() else matches.forEach(::addResult)
+        restoreScroll()
     }
 
     /**
@@ -104,23 +147,33 @@ class SettingMainActivity : InstanceActivity() {
     /** 添加一条搜索结果卡片，点击跳转到对应设置页/分组并定位。 */
     private fun addResult(entry: SettingsIndex.Entry) {
         val header = layoutInflater.inflate(R.layout.cell_group_header, settingsContainer, false) as MaterialCardView
-        bindHeader(header, R.drawable.icon_menu_search, entry.name, SettingText.resolve(this, entry.desc))
-        header.setOnClickListener { entry.open(this) }
+        val path = entry.path.ifBlank { SettingText.resolve(this, entry.desc) }
+        bindHeader(header, R.drawable.icon_menu_search, entry.name, path)
+        header.setOnClickListener {
+            if (!SettingsIndex.openCurrent(this, entry)) reload()
+        }
         settingsContainer.addView(header)
     }
 
     private fun buildGroups(useBackground: Boolean) {
         pendingGroups.clear()
         buildPlayerGroup()
-        buildAccountGroup()
         buildUIGroup()
         buildContentGroup()
         buildBangumiGroup()
-        buildNotifyGroup()
-        buildDisguiseGroup()
+        addGroup(R.drawable.icon_setting_sliders, getString(R.string.reorganize_groups_watch),
+            getString(R.string.reorganize_groups_watch_desc), "watch")
         buildDownloadGroup()
         buildMigrationGroup()
-        buildLabGroup()
+        buildNotifyGroup()
+        buildAccountGroup()
+        buildDisguiseGroup()
+        if (SettingsPlugins.managementOrNull() != null) {
+            addGroup(R.drawable.icon_setting_group_box, getString(R.string.reorganize_plugin_title),
+                getString(R.string.reorganize_plugin_desc), "plugins") {
+                SettingsPlugins.managementOrNull()?.open(this) ?: reload()
+            }
+        }
         buildFeedbackEntry()
         buildAboutGroup()
         buildDevGroup()
@@ -130,7 +183,7 @@ class SettingMainActivity : InstanceActivity() {
     /**
      * 一张待装载的分组卡片：主线程只收集规格，卡片本身交给 [flushGroups] 去建。
      *
-     * <p>13 张 MaterialCardView 一起在主线程 inflate + 取主题属性，慢机上就是几十毫秒的一次性卡顿；
+     * <p>多张 MaterialCardView 一起在主线程 inflate + 取主题属性，慢机上就是几十毫秒的一次性卡顿；
      * 改成「先收规格、再统一建」之后，后台建好的那批和同步建的共用同一段装载逻辑。
      */
     private class GroupSpec(
@@ -215,6 +268,7 @@ class SettingMainActivity : InstanceActivity() {
             bindGroupHeader(header, specs[i])
             settingsContainer.addView(header)
         }
+        if (searchInput.text.isBlank()) restoreScroll()
     }
 
     /** 设置分组和搜索结果共用一套行布局，所有改动都在主线程完成。 */
@@ -237,7 +291,7 @@ class SettingMainActivity : InstanceActivity() {
         bindHeader(header, spec.iconRes, spec.title, spec.desc)
         header.setOnClickListener {
             if (spec.onClick != null) {
-                // 私有注入里的页面：公开侧拿不到那个 Class，只能走 OptionalFeatures 门面
+                // 由能力提供方负责跳转，点击时再次核对可用性。
                 spec.onClick.invoke()
             } else if (spec.target != null) {
                 startActivity(Intent(this, spec.target))
@@ -269,20 +323,20 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildPlayerGroup() {
         addGroup(
             R.drawable.icon_setting_player,
-            "播放与播放器",
-            "选择播放器、清晰度与内置播放器设置",
+            getString(R.string.reorganize_player_root),
+            getString(R.string.reorganize_player_root_desc),
             // 注意：这个 "player" 是分组 id / 跳转标记，**不是** SharedPreferences 的
             // SettingsKeys.PLAYER 键，两者只是字面量碰巧相同，别顺手替换。
             "player",
-            SettingPlayerChooseActivity::class.java
+            SettingTerminalPlayerActivity::class.java
         )
     }
 
     private fun buildAccountGroup() {
         addGroup(
             R.drawable.icon_setting_account,
-            "账号与登录",
-            "登录、切换账号与查看登录信息",
+            getString(R.string.reorganize_account),
+            getString(R.string.reorganize_account_desc),
             "account"
         )
     }
@@ -290,8 +344,8 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildUIGroup() {
         addGroup(
             R.drawable.icon_setting_ui,
-            "界面与外观",
-            getString(R.string.settingtext_settingmainactivity_006),
+            getString(R.string.reorganize_ui),
+            getString(R.string.reorganize_ui_desc),
             "ui"
         )
     }
@@ -299,8 +353,8 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildContentGroup() {
         addGroup(
             R.drawable.icon_setting_content,
-            "内容与浏览",
-            "菜单、搜索、详情页、评论区与偏好",
+            getString(R.string.reorganize_content),
+            getString(R.string.reorganize_content_desc),
             "content"
         )
     }
@@ -347,8 +401,8 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildNotifyGroup() {
         addGroup(
             R.drawable.icon_setting_notify,
-            "通知设置",
-            "新消息、追番更新等通知栏提醒的开关",
+            getString(R.string.reorganize_notify),
+            getString(R.string.reorganize_notify_desc),
             GROUP_NOTIFY
         )
     }
@@ -362,8 +416,8 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildDisguiseGroup() {
         addGroup(
             R.drawable.icon_disguise,
-            getString(R.string.text_setting_disguise_group),
-            getString(R.string.desc_setting_disguise_index),
+            getString(R.string.reorganize_disguise),
+            getString(R.string.reorganize_disguise_desc),
             GROUP_DISGUISE
         )
     }
@@ -371,33 +425,22 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildDownloadGroup() {
         addGroup(
             R.drawable.icon_setting_download,
-            "缓存与下载",
-            "下载引擎、下载选项与存储路径",
+            getString(R.string.reorganize_download),
+            getString(R.string.reorganize_download_desc),
             "download"
-        )
-    }
-
-    private fun buildLabGroup() {
-        addGroup(
-            R.drawable.icon_setting_lab,
-            "高级与实验",
-            "不保证能用或者用于开发调试的功能",
-            "lab"
         )
     }
 
     /**
      * 「反馈与建议」直达入口（26.12.12 用户要求「反馈放到设置的首页」）。
      *
-     * 原先它埋在「关于与帮助 → 反馈与统计」二级分组里，发一条反馈要点三层；现在设置首页第一层
-     * 就能直接进。分组页里那条已删掉（两个入口会让人猜哪个才是「真」的），「我的反馈」与
-     * 匿名统计 / 崩溃上报那几个开关仍留在原分组。
+     * 保留表单直达和未读提示，数据上报选项归到隐私页。
      */
     private fun buildFeedbackEntry() {
         addGroup(
             R.drawable.icon_setting_send,
             getString(R.string.pagename_feedback),
-            getString(R.string.feedback_entry_desc),
+            getString(R.string.feedback_entry_desc) + FeedbackUnread.badgeSuffix(),
             // 点击走 target 直接起页面，这个分组 id 只为占位（不会被拿去开 SettingGroupActivity）
             "feedback_direct",
             FeedbackActivity::class.java
@@ -407,8 +450,8 @@ class SettingMainActivity : InstanceActivity() {
     private fun buildAboutGroup() {
         addGroup(
             R.drawable.icon_setting_about,
-            "关于与帮助",
-            "版本信息、更新、公告与教程",
+            getString(R.string.reorganize_about),
+            getString(R.string.reorganize_about_desc),
             "about"
         )
     }
@@ -425,5 +468,10 @@ class SettingMainActivity : InstanceActivity() {
             "功能测试、待办清单与调试日志",
             "dev"
         )
+    }
+
+    private companion object {
+        const val STATE_QUERY = "settings_query"
+        const val STATE_SCROLL = "settings_scroll"
     }
 }

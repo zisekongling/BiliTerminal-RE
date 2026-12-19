@@ -229,9 +229,8 @@
             </com.google.android.material.card.MaterialCardView>
 
 
-            <!-- 「播放器界面」（自定义播放器按钮布局）入口：26.11.06 曾藏起来，26.11.09 恢复。 -->
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/player_ui_choose"
+                android:id="@+id/player_preferences"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -247,109 +246,15 @@
                         android:layout_height="wrap_content"
                         app:drawableEndCompat="@drawable/arrow_forward"
                         android:gravity="start|center_vertical"
-                        android:text="@string/pagename_setting_player_ui"
+                        android:text="@string/reorganize_player_root"
                         android:textSize="13sp" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/setting_player_ui_entry_desc"
+                        android:text="@string/reorganize_player_root_desc"
                         android:textSize="11sp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 「跳过设置」入口（26.11.14）：片头片尾 + 广告片段逐类别三档。
-                 位置按用户要求放在「播放器界面」与「清晰度」之间。 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/skip_choose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="6dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:drawableEndCompat="@drawable/arrow_forward"
-                        android:gravity="start|center_vertical"
-                        android:text="@string/player_skip_page_name"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/player_skip_page_desc"
-                        android:textSize="11sp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/qn_choose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="35dp"
-                    android:text="@string/settingtext_settingsindex_003"
-                    android:layout_marginHorizontal="8dp"
-                    android:gravity="center_vertical"
-                    android:textSize="13sp"
-                    android:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/qn_tv"
-                    android:layout_width="match_parent"
-                    android:layout_height="35dp"
-                    android:layout_marginHorizontal="8dp"
-                    android:gravity="end|center_vertical"
-                    android:text="360P"
-                    android:textAlignment="textEnd"
-                    android:textSize="13sp"
-                    android:visibility="visible"
-                    app:drawableEndCompat="@drawable/arrow_forward" />
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- DASH 双流总开关（26.12.17）：开 = 1080P 及以上走 DASH，关 = 一律合流 MP4。
-                 其余细项（阈值、HEVC 偏好、CDN 竞速、预热等）仍在长按「内置播放器」进入的
-                 内置播放器设置里。开关放在这页因为原来整组只能靠长按播放器卡片才摸得到。 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/dash_choose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    style="@style/SettingsSwitchContent">
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/dash_switch"
-                        style="@style/Widget.ReBili.SettingsSwitch"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:background="@android:color/transparent"
-                        android:text="@string/setting_player_dash_enable" />
-
-                    <TextView
-                        android:id="@+id/dash_switch_desc"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_marginTop="1dp"
-                        android:layout_marginBottom="4dp"
-                        android:text="@string/desc_player_dash_enable"
-                        android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
-                        android:textSize="12sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

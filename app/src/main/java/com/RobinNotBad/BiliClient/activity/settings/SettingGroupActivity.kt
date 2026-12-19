@@ -69,6 +69,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
+import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
@@ -308,6 +309,17 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_TRANSLATE -> buildTranslateGroup()
             GROUP_RECOMMEND_KEYWORDS -> buildBlockedKeywordsGroup()
             "content" -> buildContentGroup()
+            "watch" -> buildWatchRootGroup()
+            "watch_back",
+            "watch_long",
+            "watch_perf",
+            "browse_search",
+            "browse_recommend",
+            "browse_favorites",
+            "browse_follow",
+            "browse_images",
+            "updates" -> buildNonPlayerGroup(groupType)
+            "watch_input" -> sections.addAll(OptionalFeatures.inputSettingsSections(this))
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
             "about" -> buildAboutGroup()
@@ -604,6 +616,9 @@ class SettingGroupActivity : RefreshListActivity() {
      * 页面、搜索索引都从那张表派生。
      */
     private fun buildUiEntryGroup() {
+        for (node in AppearanceTree.visibleNodesOf(AppearanceTree.GROUP_UI)) {
+            renderNode(node)
+        }
         for (group in AppearanceTree.GROUPS) {
             val groupTitle = getString(group.title)
             nav(group.icon, groupTitle, getString(group.desc)) {
@@ -1293,6 +1308,164 @@ class SettingGroupActivity : RefreshListActivity() {
         MsgUtil.showMsg(getString(R.string.appearance_background_cleared))
         rebuild(AppearanceTree.GROUP_BACKDROP)
         recreate()
+    }
+
+    /** 「手表操作」一级入口：按任务进入返回、按键、长按、性能与可选的输入参数。 */
+    private fun buildWatchRootGroup() {
+        fun subGroup(id: String, iconRes: Int) {
+            val groupTitle = getString(NonPlayerSettings.groups.getValue(id))
+            val groupDesc = getString(NonPlayerSettings.descriptions.getValue(id))
+            nav(iconRes, groupTitle, groupDesc) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", id)
+                    putExtra("group_title", groupTitle)
+                })
+            }
+        }
+        subGroup("watch_back", R.drawable.icon_setting_sliders)
+        val keyRow = NonPlayerSettings.row("key_binding")
+        nav(R.drawable.icon_setting_key, getString(keyRow.title), getString(keyRow.desc)) {
+            startActivity(Intent(this, KeyBindingActivity::class.java))
+        }
+        subGroup("watch_long", R.drawable.icon_setting_sliders)
+        subGroup("watch_perf", R.drawable.icon_setting_lab)
+        if (OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
+            subGroup("watch_input", R.drawable.icon_setting_sliders)
+        }
+    }
+
+    /** 渲染 [NonPlayerSettings] 声明的新分组，保留各行的原存档键、默认值和回调。 */
+    private fun buildNonPlayerGroup(groupType: String) {
+        if (groupType == "browse_search") {
+            val catTitle = getString(R.string.reorganize_groups_search_categories)
+            nav(R.drawable.icon_menu_search, catTitle, getString(R.string.settingtext_settinggroupactivity_043)) {
+                startActivity(Intent(this, SettingSearchActivity::class.java))
+            }
+        }
+        for (row in NonPlayerSettings.visibleRows().filter { it.group == groupType }) {
+            when (row.key) {
+                SettingsKeys.BLOCK_RIGHT_SWIPE_BACK -> {
+                    val desc = getString(
+                        if (Build.VERSION.SDK_INT >= 29) R.string.desc_block_right_swipe_back
+                        else R.string.desc_block_right_swipe_legacy
+                    )
+                    switch(getString(row.title), desc, row.key, false) { recreate() }
+                }
+                SettingsKeys.TOPBAR_LONG_PRESS_MODE -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    TopbarLongPressPrefs.mode(),
+                    listOf("不响应", "仅视频详情页", "全部页面"),
+                    listOf(
+                        TopbarLongPressPrefs.MODE_OFF,
+                        TopbarLongPressPrefs.MODE_VIDEO_ONLY,
+                        TopbarLongPressPrefs.MODE_ALL
+                    )
+                )
+                PerformanceManager.KEY_HIGH_PERFORMANCE_MODE -> switch(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    PerformanceManager.isEffectiveHighPerf()
+                ) { isChecked ->
+                    PerformanceManager.setHighPerformanceMode(isChecked)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (isChecked) R.string.msg_settinggroupactivity_007
+                            else R.string.msg_settinggroupactivity_008
+                        )
+                    )
+                    if (isChecked) recyclerView.post { rebuild(groupType) }
+                }
+                SettingsKeys.POWER_SAVE_MODE -> switch(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    false
+                ) { isChecked ->
+                    PowerSaveManager.setEnabled(isChecked)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (isChecked) R.string.msg_power_save_enabled
+                            else R.string.msg_power_save_disabled
+                        )
+                    )
+                    if (isChecked) recyclerView.post { rebuild(groupType) }
+                }
+                GROUP_RECOMMEND_KEYWORDS -> nav(
+                    R.drawable.icon_sort_filter,
+                    getString(row.title),
+                    getString(row.desc)
+                ) {
+                    startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                        putExtra("group_type", GROUP_RECOMMEND_KEYWORDS)
+                        putExtra("group_title", getString(row.title))
+                    })
+                }
+                SharedPreferencesUtil.RECOMMEND_SOURCE -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    SharedPreferencesUtil.RECOMMEND_SOURCE_WEB,
+                    listOf(UiText.of("网页源"), "APP源", "混合使用"),
+                    listOf(
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_WEB,
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_APP,
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_BOTH
+                    )
+                )
+                ShortVideoSourcePolicy.KEY -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    ShortVideoSourcePolicy.VALUE_RECOMMEND_PAGE,
+                    ShortVideoSourcePolicy.displayNameRes.map { getString(it) },
+                    ShortVideoSourcePolicy.storedValues
+                )
+                else -> if (row.default != null) {
+                    sections.add(row.switch(this))
+                }
+            }
+        }
+        if (groupType == "browse_recommend" && OptionalFeatures.hasBlockedAuthorsPage()) {
+            nav(
+                R.drawable.icon_setting_person_blocked,
+                OptionalFeatures.blockedAuthorsLabel(this) ?: "",
+                OptionalFeatures.blockedAuthorsDesc(this) ?: ""
+            ) {
+                OptionalFeatures.openBlockedAuthorsPage(this)
+            }
+        }
+        if (groupType == "updates") {
+            switch(
+                getString(R.string.setting_silent_update),
+                getString(R.string.desc_setting_silent_update),
+                SettingsKeys.SILENT_UPDATE_DOWNLOAD,
+                false
+            )
+            listChoose(
+                getString(R.string.setting_update_channel),
+                getString(R.string.desc_update_channel),
+                SharedPreferencesUtil.UPDATE_CHANNEL,
+                UpdateChannel.current(),
+                listOf(
+                    getString(R.string.update_channel_stable),
+                    getString(R.string.update_channel_beta),
+                    getString(R.string.update_channel_exp)
+                ),
+                UpdateChannel.ALL
+            ) { _, value ->
+                val channel = UpdateChannel.normalize(value)
+                UpdateManager.onChannelChanged(channel)
+                MsgUtil.showMsg(
+                    getString(
+                        R.string.msg_update_channel_changed,
+                        getString(UpdateChannel.nameRes(channel))
+                    )
+                )
+            }
+        }
     }
 
     private fun buildContentGroup() {

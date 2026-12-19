@@ -112,8 +112,8 @@ object PlayerSettingsGroups {
         SettingsAdapter.ListChooseHolder.ListChooseExtra(displayNames, actualValues)
     )
 
-    /** 全部九组，顺序即「完整设置」页的顺序。每次调用都重新生成（含读存档的默认值迁移）。 */
-    fun build(context: Context): List<Group> {
+    /** 保留原分组供按钮卡片与设置目录使用，搜索预热不扫描听歌缓存目录。 */
+    fun build(context: Context, includeCacheUsage: Boolean = true): List<Group> {
         // 「播放默认值」各项的默认模式统一由**旧开关**迁移而来，保证升级后行为不变：
         // 旧开关为 true → 默认「开」，否则「关」。（旧键仍在 SettingsKeys 里，标了 legacy）
         val loopDefault = if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
@@ -142,7 +142,7 @@ object PlayerSettingsGroups {
             Group(DECODE, context.getString(R.string.setting_player_group_decode), decode(context)),
             Group(DANMAKU, context.getString(R.string.setting_player_group_danmaku), danmaku(context)),
             Group(SUBTITLE, context.getString(R.string.setting_player_group_subtitle), subtitle(context)),
-            Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context)),
+            Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context, includeCacheUsage)),
             Group(DASH, context.getString(R.string.setting_player_group_dash), dash(context)),
             Group(TOOLBAR, context.getString(R.string.setting_player_group_toolbar), toolbar(context))
         )
@@ -631,8 +631,9 @@ object PlayerSettingsGroups {
      * 旧键 [SettingsKeys.PLAYER_UI_SHOW_ROTATE_BTN] 等保留在存档里（不迁移、不读取），
      * 免得用户升级回来看到旧值被清空而疑惑。
      */
-    private fun audioListen(context: Context): List<SettingSection> {
-        val currentSize = AudioPrefetchCachePolicy.formatSizeMb(AudioPrefetchManager.totalCacheBytes(context))
+    private fun audioListen(context: Context, includeCacheUsage: Boolean): List<SettingSection> {
+        val currentSize = if (includeCacheUsage)
+            AudioPrefetchCachePolicy.formatSizeMb(AudioPrefetchManager.totalCacheBytes(context)) else null
         return listOf(
             SettingSection(
                 "switch",
@@ -653,7 +654,7 @@ object PlayerSettingsGroups {
                 "nav",
                 context.getString(R.string.setting_audio_prefetch_clear),
                 "audio_prefetch_clear_btn",
-                context.getString(R.string.desc_audio_prefetch_clear, currentSize),
+                currentSize?.let { context.getString(R.string.desc_audio_prefetch_clear, it) }.orEmpty(),
                 "",
                 SettingsAdapter.NavExtra(R.drawable.icon_menu, {
                     val freed = AudioPrefetchManager.clearAllCache(context)
@@ -698,13 +699,16 @@ object PlayerSettingsGroups {
     private fun dash(context: Context): List<SettingSection> {
         // 26.12.17 起这组接入云控：回显与生效值统一走 DashSettings（本机显式值优先，否则云端默认；
         // 总开关另受「紧急熔断」压制成关）。首行说明当前是普通模式还是熔断模式。
-        val cloudNote = if (DashCloudConfig.current().forceDisable)
-            R.string.note_player_dash_cloud_force else R.string.note_player_dash_cloud
+        val cloud = DashCloudConfig.current()
+        val cloudNote = if (cloud.forceDisable) R.string.reorganize_player_dash_forced else R.string.note_player_dash_cloud
         return listOf(
             SettingSection("note", "", "", context.getString(cloudNote), ""),
             dashSwitch(
                 context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
-                context.getString(R.string.desc_player_dash_enable), "true", { DashSettings.enabled() }),
+                context.getString(R.string.reorganize_player_dash_desc), "true", {
+                    // 开关表示用户选择，临时强制停用单独说明，解除限制后仍沿用原偏好。
+                    SharedPreferencesUtil.getBoolean(DashSettings.KEY_ENABLED, cloud.defaults.enabled)
+                }),
             SettingSection(
                 "list_choose",
                 context.getString(R.string.setting_player_dash_threshold),

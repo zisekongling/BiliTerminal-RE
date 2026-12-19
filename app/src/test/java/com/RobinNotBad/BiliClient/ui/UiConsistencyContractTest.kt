@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.ui
 
 import com.RobinNotBad.BiliClient.activity.settings.AppearanceTree
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Document
@@ -230,15 +231,15 @@ class UiConsistencyContractTest {
     /**
      * 「界面大小」和「字体大小倍率」是同一种缩放设置，必须用同一种进入交互（反馈 #593）。
      *
-     * 前者原先直接在行内改数值，后者是点进去弹输入框；这里锁住两项都走导航 + 输入弹窗，
-     * 同时把「恢复默认 / 查看预览」移到这页的最上面。
+     * 前者原先直接在行内改数值，后者是点进去弹输入框；这里锁住两项都走导航 + 输入弹窗。
+     * 设置整理后字号倍率提到「外观与字体」首页，界面大小仍在「布局与尺寸」，
+     * 两处分别断言所在页；「恢复默认 / 查看预览」仍在布局与尺寸页最上面。
      */
     @Test
     fun layoutScaleControlsShareOneInteractionAndRecoveryActionsComeFirst() {
         val nodes = AppearanceTree.nodesOf(AppearanceTree.GROUP_LAYOUT)
         val ids = nodes.map { it.id }
         assertTrue("布局与尺寸页缺少 ui_size，契约可能已过期", "ui_size" in ids)
-        assertTrue("布局与尺寸页缺少 font_size_scale，契约可能已过期", "font_size_scale" in ids)
 
         assertEquals(
             "「恢复默认 / 查看预览」应位于布局与尺寸页最上面，#593：实际顺序=$ids",
@@ -247,7 +248,8 @@ class UiConsistencyContractTest {
         )
         val byId = nodes.associateBy { it.id }
         val uiSize = byId.getValue("ui_size")
-        val fontScale = byId.getValue("font_size_scale")
+        val fontScale = AppearanceTree.nodesOf(AppearanceTree.GROUP_UI).firstOrNull { it.id == "font_size_scale" }
+        assertNotNull("外观与字体首页缺少 font_size_scale，契约可能已过期", fontScale)
         assertEquals(
             "界面大小与字体大小倍率应统一为点按进入输入弹窗，不能一个行内改、一个弹窗改（反馈 #593）",
             AppearanceTree.Kind.NAV,
@@ -255,8 +257,13 @@ class UiConsistencyContractTest {
         )
         assertEquals(
             "界面大小与字体大小倍率的交互类型不一致（反馈 #593）",
-            fontScale.kind,
+            fontScale!!.kind,
             uiSize.kind
+        )
+        assertEquals(
+            "字体大小倍率也应点按进入输入弹窗（反馈 #593）",
+            AppearanceTree.Kind.NAV,
+            fontScale.kind
         )
     }
 

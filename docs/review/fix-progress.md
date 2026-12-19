@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.19 设置整理：本地构建通过（按要求跳过单测），已出 L2 交接单**：
+  - **L0 仅构建**：`./gradlew.bat :app:assembleDebug --no-parallel --max-workers=2 --console=plain` → `BUILD SUCCESSFUL in 3m 5s`（121 tasks / 32 executed），standard 与 coexist 的 Debug 各 ABI 包均生成（版本 `26.12.21` / `26122100`）；日志 `outputs/build-debug-261219.log`。按用户要求未跑 standard / coexist 的 JVM 单测，原带单测的任务已终止，**不能记为 L0 全绿**。
+  - **L2 交接**：`docs/review/handoff-261219-settings-reorg.md`（8 条，约 15～20 分钟）覆盖首页分组顺序、播放与弹幕 8 个任务目录、画质三档直达、声音折叠与通知条依赖、搜索路径与前置未满足定位、外观字号与外层隐藏项、手表操作新组、旧分组名兼容去向。安装包以 `coexist/universal` Debug 的 MD5 `BD70A170FA8B80694DFB6E1780EA2A79` 为准（当前改动未提交）。
+  - **静态复核偏差**：旧分组名「通用偏好」点击仍打开旧 `SettingPrefActivity`，「高级与实验」「反馈与统计」仍进 `SettingGroupActivity` 的旧 `lab` / `feedback` 分组；整理方案要的「去向列表」尚未实现，H08 当前预计不通过，属未完成项。
+  - **未验证（L2 全部交人工）**：H01～H08 的界面、定位、开关持久化与观感均未上真机 / 模拟器实测；standard / coexist JVM 单测未运行。
+
 - **26.12.19 在线点播：DASH 起播及合流 MP4 回退**。分别保留用户请求档位与合流接口的实际档位：要 1080P、合流只给 720P 时仍查询 DASH；只有实际双轨达标才接入，否则直接播带音轨的合流文件。番剧切档不再把裸视频轨作为 MP4 兜底。
   - 媒体节点要求闭合 Range 时，修复前实测合流请求 403，旧代理音视频轨各自返回 502；修复后在相同的本地条件下，宿主 FFmpeg 分别解出 MP4 与 DASH 的音频、视频，两种布置从 1 秒处 seek 后也持续出帧。未用账号或真实签名链接。
   - 独立 Kotlin/JUnit 运行 11 项通过（含正式选择策略与回环服务器）；宿主 FFmpeg 不等同手表 IJK。需在受影响设备同一视频切 720P / 1080P、切 P 与断流回退复核。
