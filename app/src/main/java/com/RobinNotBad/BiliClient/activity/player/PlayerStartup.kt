@@ -312,6 +312,8 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     // 开关关着时内部会把系统栏放回来，与改造前一致；控制栏单点击唤出 / 长按倍速 / 拖动进度条
     // 都走各自的触摸事件，不受系统栏显隐影响。
     ImmersiveMode.apply(this)
+    // 界面边距 / 圆屏适配：和 BaseActivity 一样收 android.R.id.content，并据此重算画面可用尺寸。
+    refreshScreenMetrics(swapIfSoftwareLandscape = true)
     findview()
     if (!getExtras()) {
         finish()

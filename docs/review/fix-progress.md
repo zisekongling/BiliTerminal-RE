@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.19 站内反馈 #662 播放页不吃「界面边距」修复（L0 已验，L2 待人工）**：
+  - **根因**：`PlayerActivity` 不继承 `BaseActivity`，启动、旋转、`initUI` 都直接拿整屏 `DisplayMetrics`；用户设置的界面边距从未落到播放页的 `android.R.id.content`。
+  - **修复**：`refreshScreenMetrics` 改读物理屏尺寸，按 `PaddingSettings` + `RoundInsets`（含圆屏额外下边距）把边距写到 `android.R.id.content`，再由 `PlayerScreenMetricsPolicy.viewportSize` 扣除内边距得到画面可用区（软件旋屏时互换缩小后的宽高）。启动、真旋转和回前台 / 软件旋屏走同一条重算；`initUI` 不再用整屏尺寸覆盖；画面居中、触摸几何与旋转位移都基于缩小后的可用区。
+  - **L0**：`:app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.activity.player.PlayerScreenMetricsPolicyTest"` 通过（新增 4 例：扣边距、软件旋屏互换缩小后尺寸、圆屏额外下边距、异常边距不产生负尺寸）；`:app:assembleDebug --no-parallel --max-workers=2 --console=plain` BUILD SUCCESSFUL，standard / coexist Debug 均出包。
+  - **未验证（L2，交人工）**：真机 / 模拟器设横向、上、下不同边距（以及全部调回 0）和圆屏适配，进入播放页并手动旋转，确认画面与控制层都收进安全区、无黑边、裁切或点击错位。L0 只证明纯计算与编译，不证明实际渲染。
+
 - **26.12.19 设置整理：本地构建通过（按要求跳过单测），已出 L2 交接单**：
   - **L0 仅构建**：`./gradlew.bat :app:assembleDebug --no-parallel --max-workers=2 --console=plain` → `BUILD SUCCESSFUL in 3m 5s`（121 tasks / 32 executed），standard 与 coexist 的 Debug 各 ABI 包均生成（版本 `26.12.21` / `26122100`）；日志 `outputs/build-debug-261219.log`。按用户要求未跑 standard / coexist 的 JVM 单测，原带单测的任务已终止，**不能记为 L0 全绿**。
   - **L2 交接**：`docs/review/handoff-261219-settings-reorg.md`（8 条，约 15～20 分钟）覆盖首页分组顺序、播放与弹幕 8 个任务目录、画质三档直达、声音折叠与通知条依赖、搜索路径与前置未满足定位、外观字号与外层隐藏项、手表操作新组、旧分组名兼容去向。安装包以 `coexist/universal` Debug 的 MD5 `BD70A170FA8B80694DFB6E1780EA2A79` 为准（当前改动未提交）。

@@ -23,6 +23,8 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.view.PaddingSettings
+import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import kotlin.math.abs
 
 /**
@@ -113,18 +115,36 @@ internal fun PlayerActivity.logRotateDecision(softwareRotateEnabled: Boolean) {
 /**
  * 把当前屏幕尺寸重新读一遍。
  *
+ * 「界面边距」与圆屏适配的内边距也在这里落到 `android.R.id.content`（与 BaseActivity 同一算法）。
+ * 播放页不继承 BaseActivity，以前只有普通页面会收边距，播放器仍然贴着整屏显示（反馈 #662）。
+ * 画面宽高是手算的，所以必须在扣除同一圈内边距**之后**再决定是否软件旋屏互换；只设 View padding
+ * 而不更新 [screen_width]/[screen_height] 的话，画面仍按整屏居中并被裁掉一截。
+ *
  * @param swapIfSoftwareLandscape 只有软件旋屏横屏态才互换宽高（见 [softwareRotate]）；
  *   其它调用点（回前台、Surface 重建）传 false——真旋转后 `DisplayMetrics` 已经是横屏值。
  */
-private fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolean) {
+internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolean) {
     val displayMetrics = DisplayMetrics()
-    windowManager.defaultDisplay.getMetrics(displayMetrics)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1)
+        windowManager.defaultDisplay.getRealMetrics(displayMetrics)
+    else windowManager.defaultDisplay.getMetrics(displayMetrics)
+    val padding = PaddingSettings.readPercents()
+    val insets = RoundInsets.compute(
+        displayMetrics.widthPixels,
+        displayMetrics.heightPixels,
+        padding.h,
+        padding.top,
+        padding.bottom,
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    )
+    applyPlayerContentPadding(insets)
     val softwareLandscape = swapIfSoftwareLandscape &&
             screen_landscape &&
             SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)
-    val size = PlayerScreenMetricsPolicy.screenSize(
+    val size = PlayerScreenMetricsPolicy.viewportSize(
         displayMetrics.widthPixels,
         displayMetrics.heightPixels,
+        insets,
         softwareLandscape
     )
     if (PlayerScreenMetricsPolicy.changed(screen_width, screen_height, size)) {
@@ -132,6 +152,16 @@ private fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolean
     }
     screen_width = size.width
     screen_height = size.height
+}
+
+/**
+ * 把界面边距设到内容容器上——与 BaseActivity 相同，只作用于子页面，不扩大窗口本身。
+ *
+ * 每次重算都显式写回四边（包括 0），否则用户在设置页把边距调回 0 后，重建页面前还会留着旧 padding。
+ */
+private fun PlayerActivity.applyPlayerContentPadding(insets: RoundInsets.Insets) {
+    val content = findViewById<ViewGroup>(android.R.id.content) ?: return
+    content.setPadding(insets.left, insets.top, insets.right, insets.bottom)
 }
 
 /**
