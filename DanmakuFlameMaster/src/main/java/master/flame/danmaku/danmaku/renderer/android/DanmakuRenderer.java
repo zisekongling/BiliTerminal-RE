@@ -16,13 +16,15 @@
 
 package master.flame.danmaku.danmaku.renderer.android;
 
+import java.util.Iterator;
+
 import master.flame.danmaku.danmaku.model.BaseDanmaku;
 import master.flame.danmaku.danmaku.model.DanmakuTimer;
 import master.flame.danmaku.danmaku.model.ICacheManager;
-import master.flame.danmaku.danmaku.model.IDanmakuIterator;
 import master.flame.danmaku.danmaku.model.IDanmakus;
 import master.flame.danmaku.danmaku.model.IDisplayer;
 import master.flame.danmaku.danmaku.model.android.DanmakuContext;
+import master.flame.danmaku.danmaku.model.android.Danmakus;
 import master.flame.danmaku.danmaku.renderer.IRenderer;
 import master.flame.danmaku.danmaku.renderer.Renderer;
 import master.flame.danmaku.danmaku.util.SystemClock;
@@ -79,7 +81,10 @@ public class DanmakuRenderer extends Renderer {
     public RenderingState draw(IDisplayer disp, IDanmakus danmakus, long startRenderTime) {
         int lastTotalDanmakuCount = mRenderingState.totalDanmakuCount;
         mRenderingState.reset();       
-        IDanmakuIterator itr = danmakus.iterator();
+        // DrawTask.draw 与增删弹幕共用同一把锁。只读遍历使用帧内独立游标，省去逐条加锁。
+        Iterator<BaseDanmaku> itr = danmakus instanceof Danmakus
+                ? ((Danmakus) danmakus).items.iterator()
+                : danmakus.iterator();
         int orderInScreen = 0;        
         mStartTimer.update(SystemClock.uptimeMillis());
         int sizeInScreen = danmakus.size();

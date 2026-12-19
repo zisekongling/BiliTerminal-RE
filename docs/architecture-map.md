@@ -1635,6 +1635,9 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.64 弹幕「可见列表」是锁外读、锁内写的 `TreeSet`（26.11.08 修）
 
+- **密集弹幕逐帧绘制（26.12.19）**。`DrawTask.draw()` 持有与增删弹幕相同的锁，`DanmakuRenderer` 在锁内直接遍历当前 `Danmakus` 窗口，每帧使用独立迭代器。这个只读游标的有效期限定在本次绘制内。取缓存时用同一个局部引用完成判型和取图，避免缓存线程同时置空引发的异常。
+- **缓存线程调度（26.12.19）**。`CacheHandler` 按对象身份合并普通弹幕的在途请求，登记与投递共用短锁，投递失败、处理结束或退出时释放登记。常规预取每生成 4 张位图检查一次待处理请求，有积压时先让出队列。定时回收每批最多 8 条，两批间隔 30 ms。跳转时同步清理过期项，直播和显式重建各走自己的消息路径。
+
 - **症状**：线上 3 例 `java.util.ConcurrentModificationException`，全在弹幕量 > 5000 且用户点「弹幕时间戳空降」时。堆栈落在 `DanmakuView.getCurrentVisibleDanmakus()` → `DrawHandler` → `DrawTask.getVisibleDanmakusOnTime(long)`。
 - **根因**：`DrawTask.getVisibleDanmakusOnTime` 遍历 `danmakuList.subnew(time)` 返回的 `TreeSet` **子集视图**，而所有结构性修改（`addDanmaku` / `removeAllDanmakus` / `removeUnusedLiveDanmakusIn` / `draw`）都在**持本对象锁**的方法里——这条读取路径原本不持锁，等于在别人的写锁外面读同一个 `TreeSet`。
 - **修法**：`DanmakuFlameMaster/src/main/java/master/flame/danmaku/controller/DrawTask.java:202` 改成 `public synchronized IDanmakus getVisibleDanmakusOnTime(long time)`。锁是重入的，`draw()` 内部再调不会自锁死。
