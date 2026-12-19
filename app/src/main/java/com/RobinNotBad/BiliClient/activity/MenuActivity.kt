@@ -69,6 +69,7 @@ import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
 import kotlin.math.abs
@@ -957,12 +958,7 @@ class MenuActivity : BaseActivity() {
         setStroke(dp(1), withAlpha(accentColor(), 0x66))
     }
 
-    private fun themeColor(attr: Int, fallback: Int): Int {
-        val array = obtainStyledAttributes(intArrayOf(attr))
-        val color = array.getColor(0, fallback)
-        array.recycle()
-        return color
-    }
+    private fun themeColor(attr: Int, fallback: Int): Int = ThemeAttrs.color(this, attr, fallback)
 
     /**
      * 主题色在一轮 [buildMenu] 里只解一次。

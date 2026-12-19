@@ -7,7 +7,6 @@ import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.core.content.ContextCompat
 import androidx.core.widget.CompoundButtonCompat
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
@@ -65,16 +64,24 @@ internal object WearSettingRows {
 
     fun toggle(card: MaterialCardView, control: MaterialSwitch, caption: TextView) {
         // 保留状态表，搜索高亮的淡出动画还原整张表后，仍按这一行最新的开关值取色。
-        val fill = if (UiStyle.isLiquid()) R.color.liquid_container else R.color.wear_setting_container
-        card.setCardBackgroundColor(AppCompatResources.getColorStateList(card.context, fill))
+        if (UiStyle.isLiquid()) {
+            card.setCardBackgroundColor(AppCompatResources.getColorStateList(card.context, R.color.liquid_container))
+        } else {
+            card.setCardBackgroundColor(activatedColors(card, MaterialR.attr.colorPrimaryContainer, MaterialR.attr.colorSurfaceContainer))
+        }
         control.sizeFrom(R.dimen.strict_label_medium)
         caption.sizeFrom(R.dimen.strict_label_small)
-        caption.setTextColor(AppCompatResources.getColorStateList(card.context, R.color.wear_setting_caption))
+        caption.setTextColor(activatedColors(card, MaterialR.attr.colorOnPrimaryContainer, MaterialR.attr.colorOnSurfaceVariant))
         // 所有点击仍交给开关本身，沿用其可用态、监听器和无障碍语义。
         card.isFocusable = false
         card.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         card.setOnClickListener { if (control.isEnabled) control.performClick() }
     }
+
+    private fun activatedColors(view: View, active: Int, normal: Int) = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_activated), intArrayOf()),
+        intArrayOf(ThemeAttrs.color(view.context, active), ThemeAttrs.color(view.context, normal))
+    )
 
     private fun stateColors(view: View, checkedAttr: Int, uncheckedAttr: Int) = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),

@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.19 严格 M3 亮色和旧系统莫奈调色板**。L1 在 API 35 模拟器以独立包名运行 `adb shell am instrument`，原版和临时模拟 API 30 取色判断的测试包各返回 `OK (3 tests)`。前者验证亮色菜单、系统取色和调色器输入校验、取消及应用，后者从主题设置打开调色板，应用 `#056DE8` 后核对了回显、亮色主色和播放器暗色主色。未验证：Android 4.4 至 11 真机兼容性、手表上拖动色带的手感、亮色玻璃和静态控件近似色的观感。
+
 - **26.12.18 合并上游 main 后的两处编译 / 预算修复（L0 已验）**：① 上游 `EmoteActivity` 把 `restoreTabLabel(index)` 提成成员函数却引用 `onCreate` 里的局部 `tabLayout`，整树编译报 `Unresolved reference 'tabLayout'`；改成 `restoreTabLabel(tabLayout, index)` 并把 `tabLayout` 作为参数传入，两处调用点同步。② `PlayerFileBudgetTest` 要求普通播放器文件少于 2,000 行：上游与 26.12.17 的严格档改动都往 `PlayerActivity.kt` 加了行，合并后 2,006 行超预算；把 26.12.17 新增的 `strictStyle` / `sideCellDp` 两个属性移出为 `PlayerControlLayout.kt` 里的 `PlayerActivity` 扩展属性（同包，其它 helper 无需改），`PlayerActivity.kt` 回到 1,999 行。L0：`:app:testStandardDebugUnitTest`、`:app:assembleStandardDebug`、`:app:assembleCoexistDebug` 通过。
 
 - **站内反馈 #682 · 新回复后台回包**：暂停的页面不再承接提醒；未拿到前台窗口或弹出失败会保留条数，重新聚焦后再提示。未验证：在 API 27 手表退后台期间收到回复，再切回确认仅出现一个可关闭的提示且可继续操作；尚无现场线程栈，不能据此认定是同一处卡死。

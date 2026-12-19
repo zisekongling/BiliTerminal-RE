@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.R
@@ -58,7 +59,7 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, MONET, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
+        COLOR_MODE, THEME, MONET, MONET_PALETTE, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
         AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, LIQUID_GLASS, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
@@ -146,11 +147,17 @@ object AppearanceTree {
             default = ColorScheme.THEME_DEFAULT,
             effect = Effect.THEME, options = Options.THEME, keywords = "配色 主题色 紫色"
         ),
-        // 莫奈取色：Android 12+ 优先用系统动态色，关闭 / 旧系统 / 取色失败回退所选主题。
+        // 新系统使用壁纸动态色，旧系统在开关下方提供调色板。
         Node(
             "monet_color", GROUP_THEME, Kind.SWITCH, R.string.setting_index_monet_color,
             R.string.desc_setting_index_monet_color, SettingsKeys.UI_MONET, default = "false",
             effect = Effect.MONET, keywords = "莫奈 取色 动态色 系统取色 壁纸 Material You"
+        ),
+        Node(
+            "monet_palette", GROUP_THEME, Kind.NAV, R.string.setting_index_monet_palette,
+            R.string.desc_setting_index_monet_palette, SettingsKeys.UI_MONET_SEED,
+            effect = Effect.MONET_PALETTE, icon = R.drawable.icon_setting_theme,
+            keywords = "莫奈 调色板 自定义主题色 种子色 RGB HEX"
         ),
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
@@ -395,9 +402,12 @@ object AppearanceTree {
     fun isNodeVisible(
         node: Node,
         liquid: Boolean = UiStyle.isLiquid(),
-        island: Boolean = IslandPolicy.FEATURE_ENABLED
+        island: Boolean = IslandPolicy.FEATURE_ENABLED,
+        sdk: Int = Build.VERSION.SDK_INT,
+        monet: Boolean = UiStyle.isMonetEnabled()
     ): Boolean {
         if (node.gate == Gate.ISLAND_ENABLED && !island) return false
+        if (node.effect == Effect.MONET_PALETTE) return sdk < Build.VERSION_CODES.S && monet
         if (liquid && (node.effect == Effect.GLASS || node.effect == Effect.GLASS_PRESET)) return false
         return true
     }

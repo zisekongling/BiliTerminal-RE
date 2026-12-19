@@ -32,6 +32,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.MonetColorEditor
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -743,6 +745,23 @@ object TerminalDialog {
         // 输入型也走同一套预算：滚动区该钉就钉（26.11.16 之前这里改成 wrap_content，
         // 面板比可见区高时被切掉的正是按钮区）。输入框再多行也只在框内滚动（maxLines = 6）。
         sheet.prepareForTyping(edit)
+        return sheet.dialog
+    }
+
+    /** 旧系统的莫奈调色板，拖动与输入只改预览，点应用后才回传种子色。 */
+    fun monetPalette(context: Context, initialColor: Int, onApply: (Int) -> Unit): AlertDialog {
+        val sheet = Sheet(context, context.getString(R.string.setting_monet_palette))
+        val editor = MonetColorEditor(sheet, initialColor)
+        sheet.addButton(context.getString(R.string.btn_cancel), sheet.secondaryColor()) { sheet.dialog.dismiss() }
+        sheet.addButton(context.getString(R.string.btn_monet_apply), sheet.primaryColor()) {
+            val color = editor.validatedColor() ?: return@addButton
+            sheet.dialog.dismiss()
+            onApply(color)
+        }
+        sheet.dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        sheet.prepareLayout()
         return sheet.dialog
     }
 
@@ -1594,6 +1613,7 @@ object TerminalDialog {
          * 漏了 overlay，拿不到值时抛异常不如退回可读的兜底色。
          */
         private fun attrColor(attr: Int): Int {
+            ColorScheme.seedPalette(dialog.context)?.role(attr)?.let { return it }
             val ta = dialog.context.obtainStyledAttributes(intArrayOf(attr))
             val color = ta.getColor(0, Color.WHITE)
             ta.recycle()

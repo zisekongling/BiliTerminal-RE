@@ -286,7 +286,7 @@ class ColorSchemeTest {
      * 此前每次都会重新读一遍 SharedPreferences 再跑一遍 `when`；本测试把「首次读完就不再读」钉死，
      * 防止将来有人把缓存改回直读而不自知。
      *
-     * 常规档首次读取风格、主题、颜色模式。严格档跟随所选主题，读取风格与主题（恒暗色，不读明暗）。
+     * 所有风格首次只需读取主题和颜色模式两个字符串。
      */
     @Test
     fun colorGetters_doNotTouchSharedPreferencesAfterFirstRead() {
@@ -295,7 +295,7 @@ class ColorSchemeTest {
         // 第一次 getter 触发真实读取，之后应命中缓存。
         ColorScheme.PRIMARY
         val readsAfterWarmUp = fakePrefs.stringReadCount
-        assertEquals("首次读取应当恰好读取风格、主题、颜色模式各一次", 3, readsAfterWarmUp)
+        assertEquals("首次只读主题和颜色模式各一次", 2, readsAfterWarmUp)
 
         repeat(100) {
             ColorScheme.PRIMARY
@@ -315,7 +315,7 @@ class ColorSchemeTest {
             ColorScheme.PRIMARY
             ColorScheme.CARD
         }
-        assertEquals("严格档只需读取风格与主题各一次（恒暗色）", beforeStrict + 2, fakePrefs.stringReadCount)
+        assertEquals("严格档同样只读主题和颜色模式各一次", beforeStrict + 2, fakePrefs.stringReadCount)
 
         AppearanceManager.setUiStyle(UiStyle.M3)
         AppearanceManager.setLiquidGlass(true)

@@ -96,6 +96,17 @@ class SettingsIndexCoverageTest {
     }
 
     @Test
+    fun `莫奈调色板仅在旧系统开启取色时显示并紧跟开关`() {
+        val theme = AppearanceTree.nodesOf(AppearanceTree.GROUP_THEME)
+        val palette = theme.single { it.id == "monet_palette" }
+        assertEquals(theme.indexOfFirst { it.id == "monet_color" } + 1, theme.indexOf(palette))
+        for (sdk in listOf(19, 30, 31, 35)) {
+            assertFalse(AppearanceTree.isNodeVisible(palette, sdk = sdk, monet = false))
+            assertEquals(sdk < 31, AppearanceTree.isNodeVisible(palette, sdk = sdk, monet = true))
+        }
+    }
+
+    @Test
     fun `液态玻璃开启时旧的玻璃质感与预设从页面和搜索一起隐藏`() {
         val glass = nodes.filter {
             it.effect == AppearanceTree.Effect.GLASS || it.effect == AppearanceTree.Effect.GLASS_PRESET

@@ -39,7 +39,7 @@ object UiStyle {
     /** Material 3（PR #48 起的观感），默认。 */
     const val M3 = "m3"
 
-    /** Wear Material 3 基准，使用 AndroidX 的固定调色板。 */
+    /** Wear Material 3 控件形状与字号，配色随主题和颜色模式切换。 */
     const val STRICT = "m3_strict"
 
     /**
@@ -95,7 +95,7 @@ object UiStyle {
 
     fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
 
-    /** 严格 M3：共用 Wear M3 的形状、触控尺寸、暗色角色和随屏宽变化的字号。 */
+    /** 严格 M3 使用 Wear M3 的形状、触控尺寸和随屏宽变化的字号。 */
     fun isStrict(style: String = current()): Boolean = normalize(style) == STRICT
 
     /**
@@ -105,10 +105,7 @@ object UiStyle {
     fun isLiquid(): Boolean =
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_LIQUID_GLASS, false)
 
-    /**
-     * 莫奈取色开关是否打开（Android 12+ 系统动态色）。是否真的能用见
-     * [ColorScheme.isMonetAvailable]：关闭、旧系统或系统取色失败时都回退到所选主题。
-     */
+    /** 开启时按系统版本选用系统动态色或用户调色板。 */
     fun isMonetEnabled(): Boolean =
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_MONET, false)
 
@@ -138,7 +135,7 @@ object UiStyle {
      * 明暗共用一份：调色板引用的都是 `*_dark` 颜色名，`values-notnight` 已把它们整体重定义成浅色值。
      */
     fun paletteResId(
-        scheme: String = ColorScheme.getCurrentThemeName(),
+        scheme: String = ColorScheme.xmlTheme(ColorScheme.getCurrentThemeName()),
         style: String = current()
     ): Int {
         // 只有经典需要把 M3 颜色角色映射回 PR #48 之前的取值；能量与 M3 直接用角色本身，
@@ -171,8 +168,7 @@ object UiStyle {
         if (isLiquid() && normalize(style) == STRICT) {
             activity.theme.applyStyle(R.style.ThemeOverlay_ReBili_UiStyle_Liquid, true)
         }
-        // 莫奈取色最后叠：开启且系统取得到动态色时，用系统角色色覆盖所选主题（含经典调色板）的
-        // 强调色 / 表面色；取不到（Android 12 以下 / 系统资源缺失）就什么都不叠，仍用所选主题。
+        // Android 12 起最后叠系统动态色。旧系统的静态资源由 xmlTheme 选择近似配色。
         if (isMonetEnabled() && ColorScheme.isMonetAvailable(activity)) {
             activity.theme.applyStyle(ColorScheme.monetStyleResId(light), true)
         }

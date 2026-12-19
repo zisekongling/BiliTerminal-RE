@@ -50,7 +50,7 @@ internal class LiquidGlass private constructor(
     companion object {
         fun install(activity: Activity, wallpaper: Drawable?, glow: Drawable?, light: Boolean) {
             val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-            val image = wallpaper ?: Aurora()
+            val image = wallpaper ?: Aurora(light)
             val backdrop = if (glow == null) image else LayerDrawable(arrayOf(image, glow))
             activity.window.setBackgroundDrawable(backdrop)
             val glass = LiquidGlass(content, backdrop, light)
@@ -80,8 +80,9 @@ internal class LiquidGlass private constructor(
 
     // 兼容路径（Canvas / 省电 / 旧系统）的底色与描边取当前主题角色：暗色压暗背景保住浅色文字，
     // 亮色提亮背景保住深色文字——不再写死深紫底 + 淡紫描边，否则亮色主题下正文对比度不足。
-    private val panelTint = ThemeAttrs.color(content.context, MaterialR.attr.colorSurfaceContainer)
-    private val rimBase = ThemeAttrs.color(content.context, MaterialR.attr.colorOnSurface)
+    // 窗口底图先安装，风格和系统动态色随后才叠加，首次绘制时再取色。
+    private val panelTint by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorSurfaceContainer) }
+    private val rimBase by lazy { ThemeAttrs.color(content.context, MaterialR.attr.colorOnSurface) }
     private val glassTint = if (light) floatArrayOf(0.58f, 0.58f, 0.62f)
         else floatArrayOf(0.085f, 0.077f, 0.125f)
     private val glassGleam = if (light) floatArrayOf(1f, 0.99f, 1f)
@@ -322,7 +323,7 @@ internal class LiquidGlass private constructor(
     }
 
     /** 没有自选图片时，交错的冷暖色带为边缘折射提供参照。 */
-    private class Aurora : Drawable() {
+    private class Aurora(private val light: Boolean) : Drawable() {
         private val base = Paint(Paint.DITHER_FLAG)
         private val blue = Paint(Paint.DITHER_FLAG)
         private val violet = Paint(Paint.DITHER_FLAG)
@@ -331,13 +332,16 @@ internal class LiquidGlass private constructor(
             if (bounds.isEmpty) return
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
-            base.shader = LinearGradient(0f, 0f, w, h,
-                intArrayOf(0xFF17142D.toInt(), 0xFF342752.toInt(), 0xFF101A30.toInt(), 0xFF050912.toInt()),
-                null, Shader.TileMode.CLAMP)
+            val colors = if (light) {
+                intArrayOf(0xFFF6EFFB.toInt(), 0xFFE5E2F8.toInt(), 0xFFE7F3F8.toInt(), 0xFFFAF2E9.toInt())
+            } else {
+                intArrayOf(0xFF17142D.toInt(), 0xFF342752.toInt(), 0xFF101A30.toInt(), 0xFF050912.toInt())
+            }
+            base.shader = LinearGradient(0f, 0f, w, h, colors, null, Shader.TileMode.CLAMP)
             blue.shader = RadialGradient(w * 0.94f, h * 0.34f, w * 0.64f,
-                0xC02D99B4.toInt(), 0x002D99B4, Shader.TileMode.CLAMP)
+                if (light) 0x502D99B4 else 0xC02D99B4.toInt(), 0x002D99B4, Shader.TileMode.CLAMP)
             violet.shader = RadialGradient(w * 0.03f, h * 0.73f, w * 0.7f,
-                0xC48C4DC0.toInt(), 0x008C4DC0, Shader.TileMode.CLAMP)
+                if (light) 0x488C4DC0 else 0xC48C4DC0.toInt(), 0x008C4DC0, Shader.TileMode.CLAMP)
         }
 
         override fun draw(canvas: Canvas) {

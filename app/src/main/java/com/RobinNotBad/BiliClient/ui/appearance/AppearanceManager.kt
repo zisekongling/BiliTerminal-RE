@@ -208,13 +208,16 @@ object AppearanceManager {
         bumpVersion()
     }
 
-    /**
-     * 莫奈取色开关（Android 12+ 系统动态色）。与界面风格、配色互相独立：
-     * 关掉、旧系统或系统取色失败时都回退到所选主题。写入后清空色表缓存并递增版本号，
-     * 已创建的页面会在下次 `onResume` 时重建。
-     */
+    /** 莫奈开关独立于风格和配色，关闭后保留自选颜色并恢复原主题。 */
     fun setMonetEnabled(enabled: Boolean) {
         SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_MONET, enabled)
+        ColorScheme.invalidateCache()
+        bumpVersion()
+    }
+
+    /** 保存 Android 12 以下设备使用的莫奈种子色。 */
+    fun setMonetSeedColor(color: Int) {
+        SharedPreferencesUtil.putIntSync(SettingsKeys.UI_MONET_SEED, color or 0xFF000000.toInt())
         ColorScheme.invalidateCache()
         bumpVersion()
     }

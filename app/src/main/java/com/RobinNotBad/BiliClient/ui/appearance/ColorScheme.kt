@@ -4,6 +4,7 @@ import com.RobinNotBad.BiliClient.util.UiText
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
@@ -627,7 +628,7 @@ object ColorScheme {
      * `forceDark` 上下文）里的代码设色用——那里的资源是暗色，全局 getter 在亮色模式下却会返回亮色值。
      *
      * 严格 M3 不再使用固定的紫粉表：暗色表就是所选主题的暗色表（与 XML 的 `?attr/` 主题角色同源）。
-     * 开着莫奈且系统取得到动态色时换成动态色表，取不到则回退所选主题。
+     * 莫奈开启时取对应的暗色表，缺少种子色或系统动态色时使用所选主题。
      */
     fun darkColors(): ThemeColors {
         val dark = darkTableOf(getCurrentThemeName())
@@ -636,7 +637,7 @@ object ColorScheme {
     }
 
     /**
-     * 系统动态色（莫奈）→ [ThemeColors]。
+     * Android 12 前按种子色生成色表，之后使用系统动态色。
      *
      * 取系统角色资源（`android.R.color.system_accent1_*` 等，低序号偏亮、高序号偏暗）里的实际值，
      * 与 `values-v31/themes_monet.xml` 的 XML 覆盖层用同一组资源，保证自绘控件与 XML 控件同色。
@@ -644,10 +645,10 @@ object ColorScheme {
      */
     private object MonetPalette {
         fun colors(base: ThemeColors, light: Boolean): ThemeColors? {
-            // 纯 JVM 单测里没有 Application 上下文：安全取空并回退所选主题。
-            val context = runCatching { BiliTerminal.context }.getOrNull()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return seedForMode(light)?.colors
+            val context = runCatching { BiliTerminal.context }.getOrNull() ?: return null
             if (!isMonetAvailable(context)) return null
-            return runCatching { build(context!!, base, light) }.getOrNull()
+            return runCatching { build(context, base, light) }.getOrNull()
         }
 
         private fun build(context: Context, base: ThemeColors, light: Boolean): ThemeColors {
@@ -774,17 +775,10 @@ object ColorScheme {
 
     private fun getCurrentTheme(): ThemeColors {
         cachedColors?.let { return it }
-        // 风格只读一次：严格档恒暗色，连明暗偏好都不用读。
-        val style = UiStyle.current()
-        val strict = UiStyle.isStrict(style)
         val dark = darkTableOf(getCurrentThemeName())
-        val colors = if (UiStyle.isMonetEnabled()) {
-            // 莫奈优先：取到动态色用动态色，取不到按原逻辑回退所选主题（含亮色表）。
-            val light = !strict && ColorMode.current() == ColorMode.LIGHT
-            MonetPalette.colors(dark, light) ?: if (light) lightOf(dark) else dark
-        } else if (!strict && ColorMode.current() == ColorMode.LIGHT) {
-            lightOf(dark)
-        } else dark
+        val light = ColorMode.isLight()
+        val monet = if (UiStyle.isMonetEnabled()) MonetPalette.colors(dark, light) else null
+        val colors = monet ?: if (light) lightOf(dark) else dark
         cachedColors = colors
         return colors
     }
@@ -987,7 +981,7 @@ object ColorScheme {
      * 视频播放页的滑动调进度也会被系统的右滑返回抢走（issue #1）。
      */
     fun themeResId(theme: String = getCurrentThemeName(), noSwipe: Boolean = false): Int =
-        if (noSwipe) noSwipeThemeResId(theme) else when (theme) {
+        if (noSwipe) noSwipeThemeResId(xmlTheme(theme)) else when (xmlTheme(theme)) {
             THEME_ZHIHU_BLUE -> R.style.Theme_ZhihuBlue
             THEME_IQIYI_GREEN -> R.style.Theme_IQIYIGreen
             THEME_PURPLE_FANTASY -> R.style.Theme_PurpleFantasy
@@ -1024,11 +1018,50 @@ object ColorScheme {
      * 都必须自己调用本方法，否则会出现「改了主题但色表还是旧的」——且在 `onResume` 重建后依然错。
      */
     fun invalidateCache() {
+        seedColors = lazy { readSeed() }
         cachedColors = null
     }
 
     fun getCurrentThemeName(): String {
         return SharedPreferencesUtil.getString(PREF_KEY_THEME, THEME_DEFAULT)
+    }
+
+    /** 全黑也是合法输入，只有未选择时才使用透明的 0。 */
+    fun monetSeedColor(): Int? =
+        SharedPreferencesUtil.getInt(SettingsKeys.UI_MONET_SEED, 0).takeIf { it ushr 24 == 255 }
+
+    private class SeedColors(seed: Int, base: ThemeColors) {
+        val dark by lazy { SeedPalette(seed, base, light = false) }
+        val light by lazy { SeedPalette(seed, base, light = true) }
+        val nearest by lazy { SeedPalette.nearestTheme(seed) }
+    }
+
+    // 连续解析一页的按钮和卡片只读一次偏好，关闭状态也缓存。
+    @Volatile
+    private var seedColors: Lazy<SeedColors?> = lazy { readSeed() }
+
+    private fun readSeed(): SeedColors? {
+        if (!UiStyle.isMonetEnabled()) return null
+        val seed = monetSeedColor() ?: return null
+        return SeedColors(seed, darkTableOf(getCurrentThemeName()))
+    }
+
+    private fun seedForMode(light: Boolean): SeedPalette? {
+        val pair = seedColors.value ?: return null
+        return if (light) pair.light else pair.dark
+    }
+
+    /** 依据实际窗口的夜间位取色，强制暗色的播放器也能使用同一颗种子。 */
+    internal fun seedPalette(context: Context): SeedPalette? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return null
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return seedForMode(night == Configuration.UI_MODE_NIGHT_NO)
+    }
+
+    /** 为只能在布局加载时着色的控件选近似资源，持久化的主题选择独立保存。 */
+    internal fun xmlTheme(selected: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return selected
+        return seedColors.value?.nearest ?: selected
     }
 
     fun getThemeDisplayName(): String {

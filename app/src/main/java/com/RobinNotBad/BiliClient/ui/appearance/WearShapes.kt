@@ -9,6 +9,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.EditText
 import com.RobinNotBad.BiliClient.R
+import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.R as MaterialR
 import kotlin.math.roundToInt
@@ -104,7 +105,9 @@ internal object WearShapes {
         val edge = res.getDimensionPixelSize(R.dimen.space_md)
         val start = maxOf(input.paddingStart, edge)
         val end = maxOf(input.paddingEnd, edge)
-        val fill = if (UiStyle.isLiquid()) 0x30201A30 else surface
+        val fill = if (UiStyle.isLiquid()) {
+            AppCompatResources.getColorStateList(context, R.color.liquid_container).defaultColor
+        } else surface
         input.background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), pill(fill).apply {
                 setStroke(res.displayMetrics.density.toInt().coerceAtLeast(1), primary)

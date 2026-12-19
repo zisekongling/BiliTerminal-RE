@@ -635,7 +635,10 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun renderNode(node: AppearanceTree.Node) {
         val name = getString(node.title)
-        val desc = descOf(node)
+        val desc = if (node.effect == AppearanceTree.Effect.MONET_PALETTE) {
+            ColorScheme.monetSeedColor()?.let { getString(R.string.monet_palette_current, it and 0xFFFFFF) }
+                ?: descOf(node)
+        } else descOf(node)
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
             AppearanceTree.Kind.SWITCH -> switch(name, desc, node.key, node.default.toBoolean()) { checked ->
@@ -786,7 +789,7 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setLiquidGlass(checked)
                 recreateAfterSwitchAnim()
             }
-            // 莫奈取色独立于风格：只切系统动态色来源，关掉即回到所选主题。
+            // 重建主题页时，旧系统的调色板入口也会随开关刷新。
             AppearanceTree.Effect.MONET -> {
                 AppearanceManager.setMonetEnabled(checked)
                 recreateAfterSwitchAnim()
@@ -822,16 +825,7 @@ class SettingGroupActivity : RefreshListActivity() {
             }
             AppearanceTree.Effect.UI_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setUiStyle(newValue)
-                // 选择器已先写入新值。按回传的两个档位判断夜间位变化，避免重建两次。
-                val strictChanged = UiStyle.isStrict(oldValue) != UiStyle.isStrict(newValue)
-                if (strictChanged) {
-                    BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-                }
-                if (strictChanged && ColorMode.current() == ColorMode.LIGHT) {
-                    ColorMode.applyGlobal()
-                } else {
-                    recreate()
-                }
+                recreate()
             }
             AppearanceTree.Effect.MENU_STYLE -> if (oldValue != newValue) {
                 AppearanceManager.setMenuStyle(newValue)
@@ -928,6 +922,13 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
+            AppearanceTree.Effect.MONET_PALETTE -> {
+                val initial = ColorScheme.monetSeedColor() ?: ColorScheme.darkColors().PRIMARY
+                TerminalDialog.monetPalette(this, initial) { color ->
+                    AppearanceManager.setMonetSeedColor(color)
+                    recreate()
+                }.show()
+            }
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()

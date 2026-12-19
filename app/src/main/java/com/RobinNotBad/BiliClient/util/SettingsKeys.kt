@@ -176,14 +176,10 @@ object SettingsKeys {
      * 迁移成「严格 M3 + 本开关开启」。
      */
     const val UI_LIQUID_GLASS = "ui_liquid_glass"
-    /**
-     * 莫奈取色开关（Android 12+ 系统动态色）。
-     *
-     * 开启且系统能取到动态色时，用系统角色色覆盖所选主题的强调色 / 表面色（主题覆盖层
-     * `ThemeOverlay.ReBili.Monet` + `ColorScheme` 的动态色表）；关闭、Android 12 以下或取色失败
-     * 时回退到 [THEME] 选中的七套主题之一。不改变深浅模式与界面风格。
-     */
+    /** 莫奈取色开关。Android 12 起跟随系统，旧系统按 [UI_MONET_SEED] 生成配色。 */
     const val UI_MONET = "ui_monet"
+    /** Android 12 以下的莫奈种子色，ARGB 整数，0 表示未手动选择。 */
+    const val UI_MONET_SEED = "ui_monet_seed"
     /** 暗色 / 亮色模式（"dark" / "light"），见 `ui/appearance/ColorMode`。 */
     const val UI_COLOR_MODE = "ui_color_mode"
     /**
