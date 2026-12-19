@@ -776,7 +776,7 @@ private fun PlayerActivity.refetchAndPlay(attempt: Int) {
     playerData.title = playerTitleRaw
     playerData.mid = mid
     playerData.uploaderMid = uploaderMid
-    playerData.qn = currentQuality
+    playerData.qn = vodRouting.quality.requested
     playerData.pagenames = pagenames
     playerData.cids = cids
     playerData.currentPageIndex = currentPageIndex
@@ -786,10 +786,8 @@ private fun PlayerActivity.refetchAndPlay(attempt: Int) {
         playerData.epid = epid
         playerData.seasonId = seasonId
         playerData.seasonType = seasonType
-        PlayerApi.getBangumi(playerData)
-    } else {
-        PlayerApi.getVideo(playerData, false)
     }
+    PlayerApi.getNativeVod(playerData, false)
 
     // 新一批地址：候选表整批换新，"已试"记录作废；死 host 表保留（换批不代表死 host 活了）
     val fresh = playerData.videoUrlCandidates
@@ -843,6 +841,11 @@ internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, no
     if (playerData != null && playerData.qnStrList != null && playerData.qnValueList != null) {
         qnStrList = playerData.qnStrList
         qnValueList = playerData.qnValueList
+    }
+    // 重新取流拿回的是合流 MP4；服务端可能把请求档位降级，按实际 quality 校正当前档位。
+    if (playerData != null) {
+        vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
+        currentQuality = vodRouting.quality.muxedDisplay
     }
 
     loading_info.visibility = View.VISIBLE

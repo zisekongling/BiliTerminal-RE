@@ -901,12 +901,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var danmakuTapDownY: Float = 0f
     internal var danmakuTapDownAt: Long = 0L
 
-    // 左右滑动控制进度
     internal var swipeSeekEnabled: Boolean = false
     internal var swipeSeekActive: Boolean = false
     internal var swipeSeekStartX: Float = 0f
     internal var swipeSeekStartPos: Long = 0L
-    internal var swipeSeekTarget: Long = 0L
+    internal var swipeSeekArmed: Boolean = false
+    internal var swipeSeekDamped: Boolean = true
     internal val swipeSeekThreshold = 24f
     /** 横滑调进度的灵敏度倍率（反馈 #94a）；每次手势激活时重读存档，见 [handleSwipeSeekTouch]。 */
     internal var swipeSeekScale: Float = PlayerSwipeSeekScalePolicy.DEFAULT_SCALE
@@ -1191,7 +1191,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var qnStrList: Array<String>? = null
     internal var qnValueList: IntArray? = null
     internal var currentQuality = 0
-
+    internal val vodRouting = VodRoutingState()
     internal data class DebugPair(val av: Long, val page: Long, val original: String,
         val videos: List<String>, val audios: List<String>, val label: String, val durationMs: Long,
         val servedQn: Int = 0)

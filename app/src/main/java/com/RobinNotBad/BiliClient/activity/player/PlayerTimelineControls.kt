@@ -2,7 +2,6 @@ package com.RobinNotBad.BiliClient.activity.player
 
 import android.annotation.SuppressLint
 import android.os.Handler
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.SeekBar
@@ -20,7 +19,7 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.SKIP_
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.DanmakuWindow
-import com.RobinNotBad.BiliClient.player.PlayerSeekDamping
+import com.RobinNotBad.BiliClient.player.PlayerTimelineTouch
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
@@ -28,14 +27,10 @@ import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
-import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import java.util.Timer
 import java.util.TimerTask
-import kotlin.math.abs
 
 /**
  * 上一个 / 下一个：与耳机线控完全同一条路径（顺序见媒体会话的 onSkipToNext/onSkipToPrevious）。
@@ -211,7 +206,8 @@ internal fun PlayerActivity.progressChange() {
                         if (isLiveMode) {
                             text_progress.text = StringUtil.toTime(currSec.toInt())
                             text_online.text = online_number
-                        } else {
+                        } else if (!swipeSeekActive) {
+                            // 横滑时播放时钟继续走，但不能反复用旧位置盖掉手势预览。
                             seekbar_progress.progress = video_now
                             newPlayerUi?.syncProgress()
                         }
@@ -301,6 +297,7 @@ internal fun PlayerActivity.initSeekbars() {
             // SeekBar 回调本身就在主线程，无需再 runOnUiThread
             // 有可跳片段时格式是 `00:31 / 01:43 (1:34)`，见 formatProgressText
             if (!isLiveMode) updateProgressText(position)
+            if (fromUser && !isSeeking && isPrepared && !destroyed && !isLiveMode) seekToVideo(position.toLong())
             // 新版拖动预览（设计稿 seek 态）：弧形拖动同样经过这里（它改的是同一个 SeekBar）。
             if (isSeeking) newPlayerUi?.setSeekPreview(true, position.toLong(), video_now.toLong(), video_all.toLong())
         }
@@ -324,8 +321,10 @@ internal fun PlayerActivity.initSeekbars() {
         }
     })
 
-    // 反馈 #449：进度条阻尼（默认开、可关）。关掉时不装触摸监听，保持 SeekBar 原生的绝对映射。
-    if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SEEK_DAMPING, true)) attachDampedSeek(seekbar_progress)
+    // #449：底部时间轴始终绝对定位，阻尼开关只属于画面横滑。
+    PlayerTimelineTouch.bind(seekbar_progress, this::startSeekDrag,
+        { target, dragged -> stopSeekDrag(seekbar_progress, target.toLong(), dragged) }, this::cancelTimelineDrag,
+        canSeek = { isPrepared && !destroyed && !isLiveMode })
 
     seekbar_speed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar, position: Int, fromUser: Boolean) {
@@ -364,73 +363,13 @@ internal fun PlayerActivity.initSeekbars() {
     })
 }
 
-/**
- * 给进度条装「平方阻尼」拖动（控制台反馈 #449，算法见 [PlayerSeekDamping]）。
- *
- * 为什么用 OnTouchListener：SeekBar 自己的拖动是「手指绝对位置 → 进度」，改不掉。装一层
- * 触摸监听并返回 true 就把它接管过来——进度全部按位移算出来再写回 `progress`，写回仍会走
- * OnSeekBarChangeListener 的 onProgressChanged，时间文案与拖动预览照旧跟着刷新。
- *
- * 点一下（位移不到 [PlayerSeekDamping.TAP_SLOP_DP]）保持原语义：跳到按下的位置。
- */
-@SuppressLint("ClickableViewAccessibility")
-private fun PlayerActivity.attachDampedSeek(bar: SeekBar) {
-    val slopPx = ToolsUtil.dp2px(PlayerSeekDamping.TAP_SLOP_DP).toFloat()
-    var downX = 0f
-    var anchorFraction = 0f
-    var tapFraction = 0f
-    var dragged = false
-    bar.setOnTouchListener { view, event ->
-        if (!view.isEnabled || bar.max <= 0) return@setOnTouchListener false
-        // 轨道宽度去掉左右内边距：进度只铺在轨道上，按在 padding 里不该算出负数
-        val trackPx = (bar.width - bar.paddingLeft - bar.paddingRight).toFloat()
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (trackPx <= 0f) return@setOnTouchListener true
-                // 阻尼监听接管了原生触摸，手动同步 M3 抓手的按压态。
-                if (strictStyle) bar.isPressed = true
-                downX = event.x
-                anchorFraction = bar.progress.toFloat() / bar.max
-                tapFraction = ((event.x - bar.paddingLeft) / trackPx).coerceIn(0f, 1f)
-                dragged = false
-                // 按下就把自动隐藏压住：那个 4 秒定时器从这一刻起不再收控制栏
-                startSeekDrag()
-                Logu.d("seek", "damp down anchor=" + anchorFraction + " track=" + trackPx)
-                true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (trackPx <= 0f) return@setOnTouchListener true
-                val dx = event.x - downX
-                if (!dragged && abs(dx) >= slopPx) dragged = true
-                if (dragged) {
-                    // 位移以「半个轨道」为单位：推满半条轨道就走满整条，再远由 fraction 钳位
-                    val ratio = dx / (trackPx / 2f)
-                    val fraction = PlayerSeekDamping.fraction(anchorFraction, ratio)
-                    bar.progress = (fraction * bar.max).toInt()
-                    Logu.d("seek", "damp move ratio=" + ratio + " fraction=" + fraction + " progress=" + bar.progress)
-                }
-                true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (strictStyle) bar.isPressed = false
-                val target = if (dragged) bar.progress.toLong()
-                else (tapFraction * bar.max).toInt().toLong()
-                Logu.d("seek", "damp up target=" + target + " dragged=" + dragged)
-                stopSeekDrag(bar, target, dragged)
-                true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                // 触摸被父容器/系统收走：不跳转，只把拖动状态与预览收回来
-                if (strictStyle) bar.isPressed = false
-                isSeeking = false
-                newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
-                autohideReset()
-                Logu.d("seek", "damp cancel")
-                true
-            }
-            else -> false
-        }
-    }
+/** 包括系统接管/旋转：收掉预览并恢复播放位置，但不提交 seek。 */
+internal fun PlayerActivity.cancelTimelineDrag() {
+    isSeeking = false
+    seekbar_progress.progress = video_now
+    newPlayerUi?.setSeekPreview(false, 0L, 0L, 0L)
+    newPlayerUi?.syncProgress()
+    autohideReset()
 }
 
 /** 进度条拖动开始：压住自动隐藏，并打开新版的拖动预览（反馈 #449）。 */

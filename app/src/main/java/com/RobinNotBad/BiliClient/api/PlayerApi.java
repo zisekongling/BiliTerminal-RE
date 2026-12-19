@@ -514,6 +514,18 @@ public class PlayerApi {
      * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
      */
     public static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress) throws JSONException, IOException {
+        getVideo(playerData, download, resolvePageProgress, playerData.qn);
+    }
+
+    /** Native VOD keeps a playable durl separately from the desired DASH quality, including for PGC. */
+    public static void getNativeVod(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        int muxedQn = com.RobinNotBad.BiliClient.player.DashRoutingPolicy.muxedRequestQn(playerData.qn);
+        if (playerData.isBangumi() || playerData.epid > 0) getBangumi(playerData, false, muxedQn);
+        else getVideo(playerData, false, resolvePageProgress, muxedQn);
+    }
+
+    private static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress, int muxedQn)
+            throws JSONException, IOException {
         // 如果上一次获取在十分钟内就无需再次获取了
         if (System.currentTimeMillis() - playerData.timeStamp < 600000)
             return;
@@ -526,7 +538,7 @@ public class PlayerApi {
         String query = "?avid=" + playerData.aid
                 + "&cid=" + playerData.cid
                 + (html5 ? "&high_quality=1" : "")
-                + "&qn=" + playerData.qn
+                + "&qn=" + muxedQn
                 + "&fnval=1&fnver=0"
                 + "&platform=" + (html5 ? "html5" : "pc")
                 + "&voice_balance=1"
@@ -561,6 +573,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstDurl.backupUrls));
+        // data.quality 才是服务端实际给出的档位（请求 1080P、稿件最高 720P 时这里会是 64）。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
         // 只有成功拿到地址才记缓存时间：失败请求若也写时间戳，10 分钟内重试会被直接跳过，
         // 弱网/WBI 风控的偶发失败就变成「这个视频十分钟都打不开」。
         playerData.timeStamp = System.currentTimeMillis();
@@ -616,6 +630,10 @@ public class PlayerApi {
     }
 
     private static void getBangumi(PlayerData playerData, boolean segmentsOnly) throws JSONException, IOException {
+        getBangumi(playerData, segmentsOnly, playerData.qn);
+    }
+
+    private static void getBangumi(PlayerData playerData, boolean segmentsOnly, int muxedQn) throws JSONException, IOException {
         // season_type 不能写死 1：番剧=1、电影=2、国创/电视剧/综艺/纪录片各有自己的值，
         // 传错时服务端可能直接不返回 v2 的 play_view_business_info（于是「本集进度」整段缺失，
         // 续播只能退回季级的 last_play_time）。调用方没带季类型时才回落到 1。
@@ -626,7 +644,7 @@ public class PlayerApi {
                 .put("cid", playerData.cid)
                 .put("fnval", 1)
                 .put("fnvar", 0)
-                .put("qn", playerData.qn)
+                .put("qn", muxedQn)
                 .put("season_type", seasonType)
                 .put("session",
                         ToolsUtil.md5(
@@ -667,6 +685,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstBangumiDurl.backupUrls));
+        // 同 getVideo：记录实际返回档位，播放器据此决定合流 MP4 还是 DASH。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
 
         if (segmentsOnly) return;
 
@@ -1203,8 +1223,11 @@ public class PlayerApi {
         if (playerData.qnStrList != null && playerData.qnValueList != null) {
             intent.putExtra("qnStrList", playerData.qnStrList);
             intent.putExtra("qnValueList", playerData.qnValueList);
-            intent.putExtra("currentQuality", playerData.qn);
         }
+        // fnval=1 的合流档位经常封顶 720P；它不是同一个视频的 DASH 档位上限。
+        intent.putExtra("requestedQuality", playerData.qn);
+        intent.putExtra("muxedQuality", playerData.servedMuxedQn);
+        intent.putExtra("currentQuality", playerData.servedMuxedQn > 0 ? playerData.servedMuxedQn : playerData.qn);
         if (playerData.pagenames != null && playerData.pagenames.size() > 1) {
             intent.putStringArrayListExtra("pagenames", playerData.pagenames);
             if (playerData.cids != null) {

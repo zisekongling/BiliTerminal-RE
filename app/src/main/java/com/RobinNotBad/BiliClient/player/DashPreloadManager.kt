@@ -30,7 +30,9 @@ class DashPreload(
     val audioPrefix: ByteArray?,
     val audioTotal: Long,
     val supportedQn: List<Int> = emptyList(),
-    val qnHeights: Map<Int, Int> = emptyMap()
+    val qnHeights: Map<Int, Int> = emptyMap(),
+    /** 实际预热到的档位（可能低于请求 qn）；低于 DASH 门槛的结果不会入队。 */
+    val servedQn: Int = 0
 )
 
 /**
@@ -108,7 +110,10 @@ object DashPreloadManager {
         data.qn = qn
         PlayerApi.getVideoDash(data, false)
         val dash = data.dashData ?: return null
-        val video = DashRoutingPolicy.pickVideo(dash, qn, DashSettings.preferHevc()) ?: return null
+        // 请求 1080P 但实际只命中 720P 及以下时不预热：这些档位必须走合流 MP4。
+        val video = DashRoutingPolicy.pickDashVideo(
+            dash, qn, DashSettings.preferHevc(), DashSettings.enabled(), DashSettings.thresholdQn()
+        ) ?: return null
         val audio = DashRoutingPolicy.pickAudio(dash) ?: return null
         val videos = DashRoutingPolicy.candidates(video.baseUrl, video.backupUrl)
         val audios = DashRoutingPolicy.candidates(audio.baseUrl, audio.backupUrl)
@@ -123,16 +128,15 @@ object DashPreloadManager {
         val v = runCatching { vFuture.get() }.getOrNull()
         val a = runCatching { aFuture.get() }.getOrNull()
         pool.shutdown()
-        val playable = dash.videoStreams.orEmpty().filter {
-            it.baseUrl.orEmpty().startsWith("https://") && (it.codecid == 7 || it.codecid == 12)
-        }
+        val playable = dash.videoStreams.orEmpty().filter(DashRoutingPolicy::playableVideo)
         val codec = if (video.codecid == 12) "HEVC" else "AVC"
         val label = DashRoutingPolicy.qnName(video.id, video.height) + " " + codec
         return DashPreload(
             aid, cid, qn, videos, audios, label, dash.duration * 1000L,
             v?.first, v?.second ?: -1L, a?.first, a?.second ?: -1L,
             playable.map { it.id }.distinct().sortedDescending(),
-            playable.associate { it.id to it.height }
+            playable.associate { it.id to it.height },
+            servedQn = video.id
         )
     }
 
@@ -156,10 +160,14 @@ object DashPreloadManager {
             client.newCall(builder.build()).execute().use { r ->
                 if (r.code() != 200 && r.code() != 206) return null
                 val body = r.body() ?: return null
-                val bytes = body.bytes()
-                if (bytes.isEmpty()) return null
-                val total = parseTotal(r.header("Content-Range")) ?: bytes.size.toLong()
-                Pair(bytes, total)
+                val total = if (r.code() == 206) parseTotal(r.header("Content-Range")) ?: return null else body.contentLength()
+                if (total <= 0 || chunk <= 0) return null
+                val len = minOf(total, chunk.toLong()).toInt()
+                val src = body.source()
+                src.request(len.toLong()) // 200 may be the *whole* video. Never buffer it all on a watch.
+                val n = minOf(len.toLong(), src.buffer().size())
+                if (n <= 0L) return null
+                Pair(src.readByteArray(n), total)
             }
         } catch (e: IOException) {
             null

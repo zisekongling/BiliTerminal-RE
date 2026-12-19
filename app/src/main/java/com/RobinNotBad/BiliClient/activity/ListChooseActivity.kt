@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -59,6 +60,10 @@ class ListChooseActivity : BaseActivity() {
             resultIntent.putExtra("item", displayNames[position])
             resultIntent.putExtra("value", if (actualValues != null && position < actualValues!!.size) actualValues!![position] else displayNames[position])
             resultIntent.putExtra("position", originalPosition)
+            // 其他业务页仍使用原位置，设置页凭选项标识回写。
+            intent.getStringExtra(SettingTargets.CHOICE_ID)?.let {
+                resultIntent.putExtra(SettingTargets.CHOICE_ID, it)
+            }
             setResult(RESULT_OK, resultIntent)
             finish()
         }

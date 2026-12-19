@@ -22,6 +22,9 @@ object DashRoutingPolicy {
     /** 合流 MP4 能稳定给的最高清晰度：64 = 720P。 */
     const val MUXED_MAX_QN = 64
 
+    @JvmStatic
+    fun muxedRequestQn(requested: Int): Int = minOf(requested, MUXED_MAX_QN)
+
     /** 某清晰度是否该走 DASH。 */
     fun useDash(qn: Int, enabled: Boolean, thresholdQn: Int = DASH_MIN_QN): Boolean =
         enabled && qn > 0 && qn >= thresholdQn
@@ -48,11 +51,12 @@ object DashRoutingPolicy {
         return nearestQn(if (target > 0) target else available.maxOrNull()!!, available) ?: target
     }
 
+    fun playableVideo(stream: DashVideoStream) =
+        (stream.codecid == 7 || stream.codecid == 12) && candidates(stream.baseUrl, stream.backupUrl).isNotEmpty()
+
     /** 视频流候选：只留 https 的 AVC(7)/HEVC(12)，同清晰度里按编码偏好再按码率挑。 */
     fun pickVideo(dash: DashData, qn: Int, preferHevc: Boolean): DashVideoStream? {
-        val all = dash.videoStreams.orEmpty().filter {
-            it.baseUrl.orEmpty().startsWith("https://") && (it.codecid == 7 || it.codecid == 12)
-        }
+        val all = dash.videoStreams.orEmpty().filter(::playableVideo)
         if (all.isEmpty()) return null
         val target = if (all.any { it.id == qn }) qn else nearestQn(qn, all.map { it.id }.distinct()) ?: return null
         return all.filter { it.id == target }.sortedWith(
@@ -61,17 +65,39 @@ object DashRoutingPolicy {
         ).firstOrNull()
     }
 
+    /**
+     * 挑一条真正可以走 DASH 的视频流：先按请求档位选出实际能播的档位，再校验 DASH 门槛。
+     *
+     * 请求 1080P 不代表服务端真的给 1080P：稿件最高只有 720P、账号权限被下调、或者
+     * DASH 列表里缺这一档时，[pickVideo] 会就近命中 64/32 等低档。按约定这类实际档位
+     * 必须退回合流 MP4，不能把 720P 及以下的流当作达标档位送进 DASH 路径（用户反馈该档位报 -10000）。
+     * 返回 null 表示没有可用的 DASH 视频流，调用方保持合流。
+     */
+    fun pickDashVideo(
+        dash: DashData,
+        qn: Int,
+        preferHevc: Boolean,
+        enabled: Boolean,
+        thresholdQn: Int
+    ): DashVideoStream? {
+        // 请求档位本身就在门槛下（用户选了 720P 及以下）时，即使列表里只有更高的流也不去凑 DASH。
+        if (!useDash(qn, enabled, thresholdQn)) return null
+        val video = pickVideo(dash, qn, preferHevc) ?: return null
+        return video.takeIf { useDash(it.id, enabled, thresholdQn) }
+    }
+
     /** 音频流：优先最高码率的 mp4a（AAC）。 */
     fun pickAudio(dash: DashData): DashAudioStream? =
         dash.audioStreams.orEmpty()
-            .filter { it.baseUrl.orEmpty().startsWith("https://") && it.codecs.orEmpty().startsWith("mp4a") }
+            .filter { it.codecs.orEmpty().startsWith("mp4a") && candidates(it.baseUrl, it.backupUrl).isNotEmpty() }
             .maxByOrNull { it.bandwidth }
 
     /** 主地址 + backupUrl 去重后的候选列表（保持顺序：主地址在前）。 */
     fun candidates(primary: String?, backup: List<String>?): List<String> {
         val out = LinkedHashSet<String>()
-        if (!primary.isNullOrBlank()) out.add(primary)
-        backup.orEmpty().forEach { if (it.isNotBlank()) out.add(it) }
+        (listOfNotNull(primary) + backup.orEmpty()).forEach {
+            if (it.startsWith("https://", ignoreCase = true)) out.add(it)
+        }
         return out.toList()
     }
 

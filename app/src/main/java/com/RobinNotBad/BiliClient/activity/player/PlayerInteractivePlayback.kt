@@ -250,7 +250,7 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 }
             }
 
-            PlayerApi.getVideo(playerData, false)
+            PlayerApi.getNativeVod(playerData, false)
 
             runOnUiThread {
                 if (destroyed) return@runOnUiThread
@@ -280,8 +280,9 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 if (playerData.qnStrList != null && playerData.qnValueList != null) {
                     qnStrList = playerData.qnStrList
                     qnValueList = playerData.qnValueList
-                    currentQuality = playerData.qn
                 }
+                vodRouting.quality = VodRouteQuality(playerData.qn, playerData.servedMuxedQn)
+                currentQuality = vodRouting.quality.muxedDisplay
 
                 loading_info.visibility = View.VISIBLE
                 anim_loading!!.start()
@@ -354,18 +355,8 @@ private fun PlayerActivity.resumePlaybackIfPaused() {
     }
 }
 
-private fun PlayerActivity.getTargetQuality(): Int {
-    // 默认清晰度按「当前网络」取：移动数据/Wi-Fi 可各配一档（NetworkPlaybackQuality）。
-    // 26.11.08 起不再按设备档位封顶——那一层在主链路本来也不生效（见 startupDefaultQn）。
-    val defaultQn = startupDefaultQn()
-    if (qnValueList == null || qnValueList!!.isEmpty()) return if (currentQuality > 0) currentQuality else defaultQn
-
-    for (qn in qnValueList!!) {
-        if (qn == currentQuality) return currentQuality
-    }
-
-    return if (currentQuality > 0) currentQuality else defaultQn
-}
+private fun PlayerActivity.getTargetQuality(): Int =
+    vodRouting.quality.requested.takeIf { it > 0 } ?: startupDefaultQn()
 
 internal fun PlayerActivity.showInteractionDebugDialog() {
     if (interactionData == null || interactionData!!.hiddenVars == null || interactionData!!.hiddenVars!!.isEmpty()) {

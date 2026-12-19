@@ -64,6 +64,7 @@ class PlayerNewUiController(
     private val onArcSeekStart: () -> Unit,
     /** 弧形进度条拖动结束：走与原 SeekBar 松手完全相同的 seek 链路。 */
     private val onArcSeekStop: (Int) -> Unit,
+    private val onArcSeekCancel: () -> Unit,
     /** 当前是否在播放：中心键据此在「播放/暂停」两个设计稿图标之间切换。 */
     private val playingNow: () -> Boolean,
     /** 弹幕是否可见：可见时弹幕按钮像设计稿那样染成主题强调色（#FF8CB0）。 */
@@ -238,7 +239,7 @@ class PlayerNewUiController(
         buttons.addView(play, centered(playSize.toInt(), playSize.toInt(), 0f, 0f))
 
         arc = if (round) PlayerArcProgressView(activity).also {
-            it.bind { fraction, finished ->
+            it.bind(cancel = { arcDragging = false; onArcSeekCancel() }) { fraction, finished ->
                 if (!finished) {
                     if (!arcDragging) onArcSeekStart()
                     arcDragging = true
