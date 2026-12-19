@@ -112,14 +112,13 @@ class DanmakuManager(
      * - 设置项本来也只在「下一次加载弹幕」时生效（换视频 / 切 P / 重进播放页会重新 prepare），
      *   在 [configureAndPrepare] 里刷新一次正是这个粒度。
      */
-    private var selfBorderEnabled = false
-    private var selfBorderOwnMid = 0L
+    private var selfBorderHashes = DanmakuSelfStylePolicy.HashSnapshot.EMPTY
     private var selfBorderColor = 0
 
     /**
      * G01「弹幕屏蔽词」的判定快照。
      *
-     * 与 [selfBorderEnabled] 同一套理由：判定发生在 DFM 渲染线程与逐条追加路径上，
+     * 与 [selfBorderHashes] 同一套理由：判定发生在 DFM 渲染线程与逐条追加路径上，
      * 那里不能读 SharedPreferences。快照在 [configureAndPrepare] 里刷新一次，
      * 于是设置项的生效粒度就是「下一次加载弹幕」（换视频 / 切 P / 重进播放页）。
      */
@@ -543,12 +542,12 @@ class DanmakuManager(
      * 批次 3：刷新「本人弹幕边框」的判定快照。
      *
      * 只在 [configureAndPrepare] 里调用（调用方主线程）。开关默认开
-     * （`SettingsKeys.PLAYER_DANMAKU_SELF_BORDER`）；未登录时 [selfBorderOwnMid] <= 0，
-     * 即使开关开着也不会有任何弹幕命中。
+     * （`SettingsKeys.PLAYER_DANMAKU_SELF_BORDER`）。关掉边框或未登录时使用空快照。
      */
     private fun refreshSelfBorderSpec() {
-        selfBorderEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DANMAKU_SELF_BORDER, true)
-        selfBorderOwnMid = SharedPreferencesUtil.getLong(SettingsKeys.MID, 0L)
+        val enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DANMAKU_SELF_BORDER, true)
+        val mid = if (enabled) SharedPreferencesUtil.getLong(SettingsKeys.MID, 0L) else 0L
+        selfBorderHashes = DanmakuSelfStylePolicy.hashSnapshot(mid)
         // 主题主色可能带透明度；DFM 画的是描边矩形，半透明在视频画面上几乎看不见，
         // 所以统一置为不透明（见 DanmakuSelfStylePolicy.borderColorFor）。
         selfBorderColor = DanmakuSelfStylePolicy.borderColorFor(ColorScheme.PRIMARY)
@@ -560,17 +559,18 @@ class DanmakuManager(
      * - 时机：此时 `DrawTask` 已 `getDanmakus()` 拿到缓存集合，遍历不会触发重新解析；
      *   且首帧尚未绘制，`measure()` 会算上边框内边距（`AndroidDisplayer` 在
      *   `borderColor != 0` 时给宽高各加 `2 * BORDER_WIDTH`），边框不会压住文字。
-     * - 复杂度：单次 O(n) 的字符串归一化比较；5000 条弹幕量级约 1~2ms，**一次性**，
-     *   不进渲染循环、不产生额外对象分配（`normalize` 最多生成短字符串）。
+     * - 每次加载只计算一次本人标识，首窗口和后续分段共用快照。
      * - 覆盖范围：首窗口与「prepare 期间补灌的分段」都在解析结果里，见 [flushPendingSegments]。
      */
-    private fun markSelfDanmakuBorders() {        if (!selfBorderEnabled || selfBorderOwnMid <= 0L) return
+    private fun markSelfDanmakuBorders() {
+        val hashes = selfBorderHashes
+        if (hashes.isEmpty) return
         val items = danmakuParser?.danmakus ?: return
         val iterator = items.iterator()
         var marked = 0
         while (iterator.hasNext()) {
             val item = iterator.next() ?: continue
-            if (DanmakuSelfStylePolicy.matchesOwnHash(selfBorderOwnMid, item.userHash)) {
+            if (DanmakuSelfStylePolicy.matchesOwnHash(hashes, item.userHash)) {
                 item.borderColor = selfBorderColor
                 marked++
             }
@@ -617,6 +617,7 @@ class DanmakuManager(
         val context = danmakuContext ?: return false
         val st = _state.value
         val elems = segment.elems ?: return false
+        val hashes = selfBorderHashes
         var added = 0
         for (elem in elems) {
             try {
@@ -640,10 +641,7 @@ class DanmakuManager(
                 // 批次 3：窗口追加的分段同样要识别本人弹幕。首窗口走解析器 + `prepared()` 遍历，
                 // 后续分段是应用层逐条建实例，两条路径都得覆盖，
                 // 否则「视频后半段自己发的弹幕没有边框」。
-                if (DanmakuSelfStylePolicy.shouldApplyBorder(
-                        selfBorderOwnMid, elem.midHash, selfBorderEnabled
-                    )
-                ) {
+                if (DanmakuSelfStylePolicy.matchesOwnHash(hashes, elem.midHash)) {
                     item.borderColor = selfBorderColor
                 }
                 // 不在这里 setTimer / 设 flags：`DrawHandler.addDanmaku` 会自己补

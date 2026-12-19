@@ -1641,6 +1641,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **别把它当成「`CacheManagingDrawTask.prepareCaches()` 已经 try/catch 兜了」**：那边是缓存线程的读读竞争重试，这边是读写竞争，兜不住。
 - 改弹幕库时注意：`app/libs/` 里没有 FLAME 的预编译包，DanmakuFlameMaster 是**源码 module**，改完直接进 APK；`assembleDebug` 会一起编。
 
+- **弹幕批量处理（26.12.19）**。`BiliProtobufDanmakuParser.parse()` 每次解析读取一次「强制滚动」，按分段和条目的实际类型复用反射字段，遇到不同类型再重新查找。`DanmakuManager` 在准备时计算一次本人 mid 的 CRC32，首窗口和后续分段复用十进制和十六进制快照。`DanmakuStreamLoader.ensureWindow` 在锁内只核对当前窗口，后台拉取前再生成缺段列表。
+
 ### 7.65 版本号与更新检查：三通道（stable / beta / exp，26.11.08 新增）
 
 - **唯一手写项是 `app/build.gradle` 的 `appVersionDate`**：`versionCode` / `versionName` 全部派生——`versionCode = YYMMDD × 100 + 渠道码 × 10 + 当日序号`（stable=0 / beta=1 / exp=2），`versionName` = `26.11.08` / `26.11.08.1` / `26.11.08-beta.1` / `26.11.08-exp.1`。命令行覆盖用 `-Pchannel=` / `-Pseq=`，四项校验都在 build 配置阶段抛（非法值不前进）。口径全文见 `docs/version-channels.md`。
