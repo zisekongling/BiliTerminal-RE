@@ -43,12 +43,28 @@ internal fun PlayerActivity.switchRenderer(mp: IjkMediaPlayer, mode: Int) {
     noticeStats("渲染：${when (mode) { 1 -> "Vulkan"; 3 -> "ES3"; 2 -> "ES2"; else -> mode.toString() }}（下一帧生效）")
 }
 
+/** MPD 失败时使用同一对高清轨道重试一次。兼容路径已试过才回退合流。 */
+internal fun PlayerActivity.retryDashOrReturnToMuxed(reason: String) {
+    val pair = debugPair ?: return
+    if (pair.compat) {
+        returnToMuxed(reason)
+        return
+    }
+    Logu.w("播放", "DASH>MPD 未能播放，尝试双轨兼容清单 ${pair.label}")
+    debugPair = pair.copy(compat = true)
+    pairPlayer = null
+    dashRouteUrl = pair.original
+    if (isPrepared) pendingInternalResumeMs = video_now.toLong()
+    playUrlOnUi(pair.original, null, "DASH", if (isPrepared) video_now.toLong() else progress_history)
+}
+
 internal fun PlayerActivity.returnToMuxed(reason: String) {
     val pair = debugPair ?: return
     debugPair = null
     pairPlayer = null
     dashRouteUrl = pair.original // 本地址已尝试过 DASH；失败时不能再循环探测。
     currentQuality = vodRouting.quality.muxedDisplay
+    if (isPrepared) pendingInternalResumeMs = video_now.toLong()
     streamInfo = reason
     if (reason.isNotBlank()) noticeStats(reason)
     playUrlOnUi(pair.original,null,"合流", if(isPrepared) video_now.toLong() else progress_history)

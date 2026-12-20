@@ -25,6 +25,11 @@ object DashRoutingPolicy {
     @JvmStatic
     fun muxedRequestQn(requested: Int): Int = minOf(requested, MUXED_MAX_QN)
 
+    /** 兼容清单定位后停在目标位置且距片尾超过一秒，避免把提前结束计作已看完。 */
+    fun endedDuringSeek(targetMs: Int, positionMs: Long, durationMs: Int): Boolean =
+        targetMs >= 0 && durationMs.toLong() - targetMs > 1000L &&
+            positionMs in targetMs - 250L..targetMs + 250L
+
     /** 某清晰度是否该走 DASH。 */
     fun useDash(qn: Int, enabled: Boolean, thresholdQn: Int = DASH_MIN_QN): Boolean =
         enabled && qn > 0 && qn >= thresholdQn

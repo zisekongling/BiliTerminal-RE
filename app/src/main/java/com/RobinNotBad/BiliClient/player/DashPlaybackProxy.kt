@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 双 DASH 回环代理：一个 IJK 实例配一个本地 http 端点，把两路 CDN 流包成单段 MPD 交给原生 dash demuxer。
+ * 双轨回环代理：由同一 IJK 实例读取 MPD 或兼容 HLS 清单，复用两路 DASH 媒体文件。
  *
  * 网络层（TLS 证书、重定向、UA、Cookie 门控、备用 CDN 回退）全部交给 App 里现成的 OkHttp；
  * 播放器的 FFmpeg 只跟 127.0.0.1 的明文 http 说话，不再自己走 TLS。
@@ -65,6 +65,8 @@ class DashPlaybackProxy(
     @Volatile private var audioRaced = false
     @Volatile private var videoLength = preload?.videoTotal ?: -1L
     @Volatile private var audioLength = preload?.audioTotal ?: -1L
+    @Volatile private var videoPrefix = preload?.videoPrefix
+    @Volatile private var audioPrefix = preload?.audioPrefix
     private val workers: ExecutorService = Executors.newFixedThreadPool(4)
     /**
      * 视频 / 音频各自一个竞速池（26.12.17）：共用一个 3 线程池时，一路的慢候选（连不上、
@@ -88,8 +90,11 @@ class DashPlaybackProxy(
         thread.start()
     }
 
-    /** MP4 is forwarded byte-for-byte, not treated as a DASH track or remuxed. */
-    fun url(): String = base + if (muxed) "video.mp4" else "manifest.mpd"
+    fun url(compat: Boolean = false): String = base + when {
+        muxed -> "video.mp4"
+        compat -> "index.m3u8"
+        else -> "manifest.mpd"
+    }
 
     private fun candidates(urls: List<String>): List<HttpUrl> {
         val result = ArrayList<HttpUrl>()
@@ -141,16 +146,14 @@ class DashPlaybackProxy(
                     }
                     i++
                 }
-                if (!muxed && resource == "manifest.mpd") {
-                    val bytes = manifest(base, durationMs).toByteArray(StandardCharsets.UTF_8)
-                    write(out, "HTTP/1.1 200 OK\r\nContent-Type: application/dash+xml\r\nContent-Length: "
-                            + bytes.size + "\r\nConnection: close\r\n\r\n")
-                    out.write(bytes)
-                    out.flush()
-                } else if (resource == "video.mp4") {
-                    forward(video, range, out, "video")
-                } else if (!muxed && resource == "audio.m4a") {
-                    forward(audio, range, out, "audio")
+                when {
+                    resource == "video.mp4" -> forward(video, range, out, "video")
+                    muxed -> return
+                    resource == "audio.m4a" -> forward(audio, range, out, "audio")
+                    resource == "manifest.mpd" -> sendManifest(out, manifest(base, durationMs), "application/dash+xml")
+                    resource == "index.m3u8" -> sendManifest(out, DashHlsPlaylist.MASTER)
+                    resource == "video.m3u8" -> sendManifest(out, trackPlaylist("video", video, "video.mp4"))
+                    resource == "audio.m3u8" -> sendManifest(out, trackPlaylist("audio", audio, "audio.m4a"))
                 }
             }
         } catch (ignored: IOException) {
@@ -162,6 +165,54 @@ class DashPlaybackProxy(
             sockets.remove(socket)
             runCatching { socket.close() }
         }
+    }
+
+    private fun sendManifest(out: OutputStream, text: String?, type: String = "application/vnd.apple.mpegurl") {
+        if (text == null) {
+            write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            return
+        }
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        write(out, "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+        out.write(bytes)
+        out.flush()
+    }
+
+    /** 在代理线程取索引，先复用预热首片。未知长度时先探一字节，避免短音轨范围越界。 */
+    private fun trackPlaylist(track: String, urls: List<HttpUrl>, file: String): String? {
+        val started = System.nanoTime()
+        val isVideo = track == "video"
+        var total = if (isVideo) videoLength else audioLength
+        val prefix = if (isVideo) videoPrefix else audioPrefix
+        if (total <= 0) {
+            val probe = openWithRace(urls, "bytes=0-0", track, started) ?: return null
+            probe.response.close()
+            total = probe.total
+            if (total <= 0) return null
+            if (isVideo) videoLength = total else audioLength = total
+        }
+        if (prefix != null) {
+            DashHlsPlaylist.media(prefix, total, file)?.let { return it }
+        }
+        // 普通短视频的索引只占几 KiB，长片才补读到上限。读到的字节也用于随后播放。
+        val limit = minOf(total, DashHlsPlaylist.MAX_HEADER.toLong()).toInt()
+        var header = prefix ?: ByteArray(0)
+        while (header.size < limit) {
+            val length = if (header.size < 16384) minOf(16384, limit) else limit
+            val range = "bytes=${header.size}-${length - 1}"
+            val result = openWithRace(urls, range, track, started) ?: return null
+            result.response.use { response ->
+                if (result.total != total) return null
+                val body = response.body()?.byteStream() ?: return null
+                skipFully(body, header.size - result.bodyStart)
+                val next = header.copyOf(length)
+                java.io.DataInputStream(body).readFully(next, header.size, length - header.size)
+                header = next
+            }
+            if (isVideo) videoPrefix = header else audioPrefix = header
+            DashHlsPlaylist.media(header, total, file)?.let { return it }
+        }
+        return null
     }
 
     private fun readLine(input: InputStream): String {
@@ -410,7 +461,7 @@ class DashPlaybackProxy(
                 return
             }
             val end = minOf(endReq ?: (total - 1), total - 1)
-            val prefix = if (track == "video") preload?.videoPrefix else preload?.audioPrefix
+            val prefix = if (track == "video") videoPrefix else audioPrefix
             val prefixEnd = minOf(end + 1, prefix?.size?.toLong() ?: 0)
             val upstreamStart = maxOf(start, prefixEnd)
             val first = if (upstreamStart <= end) {
@@ -564,6 +615,14 @@ class DashPlaybackProxy(
     }
 
     companion object {
+        /** 随包的 32 位内核缺少 MPD 解复用器。看当前进程，兼顾 64 位设备安装 32 位包。 */
+        @Suppress("DEPRECATION")
+        fun needsCompat(): Boolean = if (android.os.Build.VERSION.SDK_INT >= 23) {
+            !android.os.Process.is64Bit()
+        } else {
+            android.os.Build.CPU_ABI != "arm64-v8a"
+        }
+
         private fun mediaClient(): OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
             .followRedirects(false)
             .followSslRedirects(false)

@@ -18,6 +18,15 @@ import org.junit.Test
  */
 class DashRoutingPolicyTest {
 
+    @Test
+    fun prematureCompletionAfterSeekRequiresAnUnfinishedVideo() {
+        assertEquals(true, DashRoutingPolicy.endedDuringSeek(4500, 4500L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedDuringSeek(4500, 7990L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedDuringSeek(7500, 7500L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedDuringSeek(-1, 0L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedDuringSeek(0, 0L, 0))
+    }
+
     private fun video(
         qn: Int,
         codecid: Int = 7,
