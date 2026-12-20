@@ -251,9 +251,11 @@ class ThemeModuleMixTest {
         for (bad in listOf(listOf("player", "player"), listOf("unknown"), listOf("menu"))) {
             assertFalse(s.registry.register(p.copy(manifest = p.manifest.copy(moduleExports = bad))).isValid)
         }
-        assertFalse(player.hasPayload(noLayouts.copy(layoutOverrides = listOf("normal", "more", "locked", "fullscreen")
-            .associate { "player.controls.$it" to path })))
-        assertFalse(player.hasPayload(noLayouts.copy(layoutOverrides = mapOf("player.controls.normal" to path))))
+        val four = noLayouts.copy(layoutOverrides = PlayerControlScene.targets.associateWith { path })
+        assertFalse(player.hasPayload(four)) // Legacy package: four scenes alone never exported a donor.
+        assertTrue(player.hasPayload(four.copy(nativeModules = NativeThemeModules(player = PlayerControlsV2()))))
+        assertFalse(player.hasPayload(noLayouts.copy(layoutOverrides = mapOf("player.controls.normal" to path),
+            nativeModules = NativeThemeModules(player = PlayerControlsV2()))))
         assertTrue(player.hasPayload(noLayouts.copy(layoutOverrides = mapOf(PlayerHudContract.TARGET to path))))
         val duplicate = p.copy(manifest = p.manifest.copy(moduleExports = listOf("player", "player")))
         assertEquals(listOf(ThemeModuleExportError.DUPLICATE.encode()), ThemeModuleSlot.validate(duplicate))

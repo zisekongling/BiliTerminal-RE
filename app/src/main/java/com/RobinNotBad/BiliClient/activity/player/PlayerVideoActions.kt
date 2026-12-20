@@ -146,7 +146,7 @@ private fun PlayerActivity.addActionRow(text: CharSequence, enabled: Boolean = t
  * 为什么要这个按钮：手表场景基本是躺着戴耳机听，听完一集就睡着，没人会再抬手点暂停——
  * 让它自己停，比什么播放增强都实用。档位取整刻钟，够细又不用滑条。
  */
-private fun PlayerActivity.showSleepTimerCard() {
+internal fun PlayerActivity.showSleepTimerCard() {
     showActionCard(getString(R.string.player_action_card_sleep_timer))
     for (minutes in intArrayOf(15, 30, 60, 90)) {
         addActionRow(getString(R.string.player_sleep_timer_minutes, minutes)) {

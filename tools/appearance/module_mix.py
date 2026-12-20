@@ -22,8 +22,11 @@ def validate_module_exports(manifest, theme):
     layouts = layouts if isinstance(layouts, dict) else {}
     light = theme.get("light")
     colors = [theme.get("colors"), light.get("colors") if isinstance(light, dict) else None]
+    native = theme.get("nativeModules")
+    four_scene_donor = (isinstance(native, dict) and isinstance(native.get("player.controls_v2"), dict)
+                        and all("player.controls." + scene in layouts for scene in ("normal", "more", "locked", "fullscreen")))
     has_payload = {
-        "player": "player.hud" in layouts,
+        "player": "player.hud" in layouts or four_scene_donor,
         "menu": "menu.surface" in layouts,
         "palette": any(isinstance(c, dict) and any(c.get(k) is not None for k in COLOR_KEYS) for c in colors),
     }

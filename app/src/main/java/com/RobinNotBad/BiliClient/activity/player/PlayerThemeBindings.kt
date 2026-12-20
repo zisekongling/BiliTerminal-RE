@@ -44,7 +44,7 @@ internal fun PlayerActivity.installThemeHud() {
                     batteryUi.currentBatteryPercent() else -1
                 batteryLabel = if (percent in 0..100) "$percent%" else ""
             }
-            HudState(video_now.toLong(), video_all.toLong(), isPlaying, isPrepared, videoTitle.orEmpty(), clockLabel, batteryLabel)
+            HudState(video_now.toLong(), video_all.toLong(), isPlaying, isPrepared, videoTitle.orEmpty(), clockLabel, batteryLabel, cid)
         }, this::runThemePlayerAction, { target ->
             PlayerHudContract.clampedSeek(target, video_all.toLong(), isPrepared && !destroyed && !isFinishing && !isLiveMode,
                 PlayerLockPolicy.isLocked(lockPhase))?.let { seekToPosition(it, true) }
@@ -64,6 +64,7 @@ private fun PlayerActivity.themePlayerActionAvailable(action: String): Boolean {
     if (destroyed || isFinishing || PlayerLockPolicy.isLocked(lockPhase)) return false
     return when (action) {
         "@player/back", "@player/more", "@player/lock", "@player/fullscreen", "@player/time_display" -> true
+        "@player/sleep_timer" -> isPrepared && hasBound_btn_sleep_timer && hasBound_layout_card_bg && layout_card_bg.visibility != View.VISIBLE
         "@player/subtitles" -> isPrepared && slotAvailableFor(PlayerButtons.SUBTITLE)
         "@player/rotate" -> isPrepared && !isAudioOnlyMode
         "@player/toggle" -> isPrepared || playerError
@@ -88,6 +89,7 @@ private fun PlayerActivity.runThemePlayerAction(action: String) {
         "@player/speed" -> text_speed.performClick()
         "@player/loop" -> btn_loop.performClick()
         "@player/quality" -> showQualitySelectorCard()
+        "@player/sleep_timer" -> showSleepTimerCard() // open the native chooser; never start a timer on behalf of the theme
         "@player/subtitles" -> btn_subtitle.performClick()
         "@player/rotate" -> btn_rotate.performClick()
         "@player/volume_down" -> changeVolume(false)

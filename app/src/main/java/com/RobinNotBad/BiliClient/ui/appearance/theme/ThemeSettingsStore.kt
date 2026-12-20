@@ -12,11 +12,60 @@ class ThemeSettingsStore(
     private fun storageKey(themeId: String, settingId: String): String =
         "theme_setting:$themeId:$settingId"
 
+    // Host-only provenance; no theme setting ID (including a deliberately similar one)
+    // can produce this storage key. The boolean setting alone is never sufficient.
+    private val panelPrefix = "host_panel_consent:"
+    private fun panelMarker(themeId: String) = panelPrefix + themeId
+
+    @Synchronized
+    internal fun hasPanelGrant(themeId: String, settingId: String): Boolean =
+        backing[panelMarker(themeId)] == "$settingId:on" && backing[storageKey(themeId, settingId)] == "true"
+
+    /** Different purpose or binding => revoke and remove any ordinary value under the new ID. */
+    @Synchronized
+    internal fun reconcilePanelBinding(def: ThemeDefinition, revoke: Boolean = false): Boolean {
+        val id = def.manifest.id
+        val marker = panelMarker(id)
+        val previous = backing[marker]
+        val key = def.nativeModules.quickPanel?.takeIf { it.validateSettings(def.settings).isEmpty() }?.enabledSetting
+        if (key != null && !revoke && (previous == "$key:on" || previous == "$key:off")) {
+            if (previous == "$key:on" && backing[storageKey(id, key)] == "true") return false
+            val stale = backing.remove(storageKey(id, key)) != null
+            backing[marker] = "$key:off"
+            return stale || previous != "$key:off"
+        }
+        if (previous == null && key == null) return false
+        previous?.substringBeforeLast(':')?.let { backing.remove(storageKey(id, it)) }
+        if (key == null) backing.remove(marker) else {
+            backing.remove(storageKey(id, key))
+            backing[marker] = "$key:off"
+        }
+        return true
+    }
+
+    @Synchronized
+    internal fun reconcilePanelBindings(definitions: List<ThemeDefinition>, revoke: Boolean = false): Boolean {
+        var changed = false
+        val installed = definitions.mapTo(HashSet()) { it.manifest.id }
+        // Package files and state are written separately. Never revive a grant from a missing or invalid package.
+        for (marker in backing.keys.filter { it.startsWith(panelPrefix) && it.removePrefix(panelPrefix) !in installed }) {
+            val owner = marker.removePrefix(panelPrefix)
+            backing.remove(marker)?.substringBeforeLast(':')?.let { backing.remove(storageKey(owner, it)) }
+            changed = true
+        }
+        for (def in definitions) if (reconcilePanelBinding(def, revoke)) changed = true
+        return changed
+    }
+
     @Synchronized
     internal fun explicit(themeId: String, id: String): String? = backing[storageKey(themeId, id)]
 
     @Synchronized
-    fun resetOne(themeId: String, def: ThemeSettingDef) { backing.remove(storageKey(themeId, def.id)) }
+    fun resetOne(themeId: String, def: ThemeSettingDef) {
+        backing.remove(storageKey(themeId, def.id))
+        val marker = panelMarker(themeId)
+        if (backing[marker] == "${def.id}:on") backing[marker] = "${def.id}:off"
+    }
 
     /** 点分隔的旧键可能有多种拆法；只能识别唯一归属时迁移，否则使用包默认。 */
     @Synchronized
@@ -56,6 +105,11 @@ class ThemeSettingsStore(
             return "设置项 ${def.id} 的取值非法：$value"
         }
         backing[storageKey(themeId, def.id)] = value
+        val marker = panelMarker(themeId)
+        if (backing[marker] == "${def.id}:off" || backing[marker] == "${def.id}:on") {
+            val grant = def.type == ThemeSettingType.SWITCH && def.defaultValue == "false" && def.bindTarget == null && value == "true"
+            backing[marker] = def.id + if (grant) ":on" else ":off"
+        }
         return null
     }
 
@@ -73,6 +127,7 @@ class ThemeSettingsStore(
         val prefix = "theme_setting:$themeId:"
         val toRemove = backing.keys.filter { it.startsWith(prefix) }
         for (k in toRemove) backing.remove(k)
+        backing.remove(panelMarker(themeId))
     }
 
     /** 主题升级迁移：按新定义逐项核验已存值，越界项自动重置默认并返回被重置的 settingId 列表。 */

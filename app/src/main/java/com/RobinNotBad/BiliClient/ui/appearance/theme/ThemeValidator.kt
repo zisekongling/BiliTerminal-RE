@@ -44,6 +44,7 @@ object ThemeValidator {
         "effects.ambient_glow",
         "effects.background_scrim",
         PARTIAL_CAPABILITY,
+        ThemeHostGlyphs.CAP,
         "layout.template",
         "layout.dsl_v2",
         PlayerHudContract.CAPABILITY,
@@ -68,7 +69,7 @@ object ThemeValidator {
         ThemeSettingsForm.CAPABILITY,
         "scope.page",
         "scope.component"
-    )
+    ) + NativeThemeModules.CAPABILITIES
 
     private val FORBIDDEN_EXTENSIONS: Set<String> = setOf(
         ".dex", ".apk", ".so", ".jar", ".class", ".js", ".mjs", ".cjs",
@@ -92,6 +93,7 @@ object ThemeValidator {
         val messageErrors = ArrayList<ThemeMessage>()
         val messageWarnings = ArrayList<ThemeMessage>()
         val m = definition.manifest
+        errors += definition.nativeModules.validate(definition)
         definition.cornerShortcuts?.let { errors += it.validate(definition) }
         if ((DialogPresentation.CAPABILITY in m.requires) != (definition.dialogPresentation != null)) {
             errors.add("dialogPresentation 与 requires: dialog.presentation_v1 必须同时声明")

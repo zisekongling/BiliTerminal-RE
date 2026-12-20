@@ -1,7 +1,26 @@
 {
 "actions": ["@action/back", "@action/open_downloads", "@action/open_dynamic", "@action/open_history", "@action/open_menu", "@action/open_myspace", "@action/open_recommend", "@action/open_search", "@action/open_settings", "@action/open_theme_manager", "@action/refresh"],
-"capabilities": ["colors.semantic", "dialog.presentation_v1", "effects.ambient_glow", "effects.background_scrim", "effects.glass", "home.dashboard_v1", "input.hardware_v1", "layout.dsl_v2", "layout.template", "layout.variants_v1", "list.surface_v1", "menu.fan_v1", "menu.surface_v1", "message.composer_v1", "motion.transition", "navigation.corner_shortcuts_v1", "notice.presentation_v1", "notice.shake_dismiss_v1", "page.native_frame_v1", "page.scroll_overlay_v1", "player.controls_v1", "player.hud_v1", "scope.component", "scope.page", "settings.declarative", "settings.form_v1", "shapes.radius", "shapes.stroke", "theme.module_mix_v1", "theme.partial_v1", "typography.scale", "watch.comfort_v1"],
+"capabilities": ["assets.host_glyphs_v1", "colors.semantic", "dialog.presentation_v1", "effects.ambient_glow", "effects.background_scrim", "effects.glass", "home.dashboard_v1", "input.hardware_v1", "layout.dsl_v2", "layout.template", "layout.variants_v1", "list.surface_v1", "menu.fan_v1", "menu.surface_v1", "menu.wheel_v2", "message.composer_v1", "message.presentation_v2", "motion.transition", "navigation.corner_shortcuts_v1", "navigation.quick_panel_v1", "notice.presentation_v1", "notice.shake_dismiss_v1", "page.native_frame_v1", "page.scroll_overlay_v1", "player.controls_v1", "player.controls_v2", "player.hud_v1", "scope.component", "scope.page", "settings.declarative", "settings.form_v1", "shapes.radius", "shapes.stroke", "theme.module_mix_v1", "theme.partial_v1", "typography.scale", "watch.comfort_v1"],
+"hostGlyphs": ["back", "clock", "pause", "play", "sleep"],
 "inventoryVersion": 1,
+"nativeModules": {
+"menu.wheel_v2": {
+"field": "nativeModules",
+"role": "menu"
+},
+"message.presentation_v2": {
+"field": "nativeModules",
+"role": "message"
+},
+"navigation.quick_panel_v1": {
+"field": "nativeModules",
+"role": "quickPanel"
+},
+"player.controls_v2": {
+"field": "nativeModules",
+"role": "player"
+}
+},
 "nodes": ["button", "card", "column", "grid", "image", "radial", "row", "seek", "slot", "spacer", "stack", "svg", "text"],
 "pages": {
 "article.detail": {
@@ -508,6 +527,30 @@
 "actions": [],
 "page": "video.detail",
 "requires": "page.native_frame_v1",
+"shapes": ["rect", "round", "square"]
+},
+"player.controls.fullscreen": {
+"actions": ["@player/back", "@player/danmaku", "@player/fullscreen", "@player/lock", "@player/loop", "@player/more", "@player/quality", "@player/rotate", "@player/seek_back", "@player/seek_forward", "@player/speed", "@player/subtitles", "@player/time_display", "@player/toggle", "@player/volume_down", "@player/volume_up"],
+"page": "player.main",
+"requires": "player.controls_v1",
+"shapes": ["rect", "round", "square"]
+},
+"player.controls.locked": {
+"actions": [],
+"page": "player.main",
+"requires": "player.controls_v1",
+"shapes": ["rect", "round", "square"]
+},
+"player.controls.more": {
+"actions": ["@player/back", "@player/danmaku", "@player/fullscreen", "@player/lock", "@player/loop", "@player/more", "@player/quality", "@player/rotate", "@player/seek_back", "@player/seek_forward", "@player/speed", "@player/subtitles", "@player/time_display", "@player/toggle", "@player/volume_down", "@player/volume_up"],
+"page": "player.main",
+"requires": "player.controls_v1",
+"shapes": ["rect", "round", "square"]
+},
+"player.controls.normal": {
+"actions": ["@player/back", "@player/danmaku", "@player/fullscreen", "@player/lock", "@player/loop", "@player/more", "@player/quality", "@player/rotate", "@player/seek_back", "@player/seek_forward", "@player/speed", "@player/subtitles", "@player/time_display", "@player/toggle", "@player/volume_down", "@player/volume_up"],
+"page": "player.main",
+"requires": "player.controls_v1",
 "shapes": ["rect", "round", "square"]
 },
 "player.hud": {

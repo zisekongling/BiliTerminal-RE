@@ -342,6 +342,13 @@ class ThemeResolver(
             cardSvg = if (comfort.nativeLayout || comfort.staticEffects) null else resolvedCardSvg,
             pageLayout = if (comfort.nativeLayout) ResolvedPageLayout() else resolvedLayout,
             watchComfort = comfort,
+            // Only host code consumes these typed values; isolated/unknown pages and native accessibility
+            // fallback must not acquire theme interactions. Inheritance is per module, not field-by-field.
+            nativeModules = if (pageDesc == null || pageDesc.isolatedTheme || comfort.nativeLayout || unavailable != null)
+                NativeThemeModules() else chain.fold(NativeThemeModules()) { parent, def ->
+                    parent.overlay(def.nativeModules, def.manifest.id)
+                }.let { modules -> modules.copy(player = modules.player.takeIf { pageId == "player.main" },
+                    menu = modules.menu.takeIf { pageId == "menu.main" }) },
             degradedReasons = degradedReasons,
             fallbackReason = unavailable,
             layoutOwners = layoutOwners, iconOwners = iconOwners, cardSvgOwner = cardSvgOwner,

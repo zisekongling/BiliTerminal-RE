@@ -71,6 +71,7 @@ class ThemeStore(
         // 原提供方升级后撤去槽位：锁在原生，不改绑其他包，后续重装也不自动接管。
         replaceMissingModules()
         settingsStore.migrateAfterUpdate(def.manifest.id, def.settings)
+        settingsStore.reconcilePanelBinding(def)
         recoverUnavailable()
         return ThemeImportResult(def, regRes)
     }
@@ -244,10 +245,13 @@ class ThemeStore(
             ThemeModuleSlot.MENU -> "menu.main"
             ThemeModuleSlot.PALETTE -> return null
         }
-        if (base.scope != AppearanceScope.Page(expectedPage)) return null
+        if (base.scope != AppearanceScope.Page(expectedPage) || base.watchComfort.nativeLayout) return null
         val id = config.moduleChoices[slot] ?: return base
         val d = registry.get(id)?.takeIf(slot::offeredBy) ?: return null
         val donor = preview(d.manifest.id, base.scope, base.isLightMode, base.screen)
+        // A protected donor can be picked even while the global theme is built-in and therefore
+        // has no comfort flags. Never reinsert the raw donor layouts after its resolver cleared them.
+        if (donor.watchComfort.nativeLayout) return null
         val ownLayouts = d.layoutOverrides.filterKeys { key ->
             if (slot == ThemeModuleSlot.MENU) key == MenuSurfaceContract.TARGET
             else key == PlayerHudContract.TARGET || key.startsWith("player.controls.")
@@ -260,6 +264,8 @@ class ThemeStore(
                 src.startsWith("$owner#")) file else file.copy(value = "")
         }
         return donor.withPalette(base).copy(
+            nativeModules = NativeThemeModules(player = d.nativeModules.player.takeIf { slot == ThemeModuleSlot.PLAYER },
+                menu = d.nativeModules.menu.takeIf { slot == ThemeModuleSlot.MENU }),
             layoutOverrides = ownLayouts, iconOverrides = d.iconOverrides, cardSvg = null,
             fontAssetPath = ownFile(donor.fontAssetPath), backgroundAssetPath = ownFile(donor.backgroundAssetPath)
         )
@@ -268,7 +274,11 @@ class ThemeStore(
     /** 兼容单态 HUD 与四态控制层；原生/缺包时不提供任何插件布局。 */
     internal fun playerModuleAppearance(screen: ScreenProfile, appearanceVersion: Int): ResolvedAppearance {
         val base = resolveCurrent(AppearanceScope.Page("player.main"), false, screen, appearanceVersion = appearanceVersion)
-        return surfaceAppearance(ThemeModuleSlot.PLAYER, base) ?: base.copy(layoutOverrides = emptyMap())
+        return surfaceAppearance(ThemeModuleSlot.PLAYER, base)
+            ?: base.copy(layoutOverrides = emptyMap(), layoutOwners = emptyMap(), iconOverrides = emptyMap(),
+                iconOwners = emptyMap(), nativeModules = NativeThemeModules(), cardSvg = null,
+                pageLayout = ResolvedPageLayout(), fontAssetPath = base.fontAssetPath.copy(value = ""),
+                backgroundAssetPath = base.backgroundAssetPath.copy(value = ""))
     }
 
     /** 导出主题为可移植 `.rebtheme` 字节包（内置脱敏校验，不含隐私/账号/本机路径）。 */

@@ -525,6 +525,16 @@ object ThemeLayoutRenderer {
             ),
             ctx
         )
+        node.hostGlyph?.let(ThemeHostGlyphs.resources::get)?.let { resource ->
+            androidx.appcompat.content.res.AppCompatResources.getDrawable(ctx.context, resource)?.let { source ->
+                val icon = androidx.core.graphics.drawable.DrawableCompat.wrap(source).mutate()
+                androidx.core.graphics.drawable.DrawableCompat.setTint(icon, tv.currentTextColor)
+                val side = ctx.dp(14f)
+                icon.setBounds(0, 0, side, side)
+                tv.compoundDrawablePadding = ctx.dp(3f)
+                tv.setCompoundDrawablesRelative(icon, null, null, null)
+            }
+        }
         val effectiveNode = node.copy(bg = defaultBg, radiusDp = node.radiusDp ?: ctx.appearance.buttonRadiusDp.value)
         applyBackground(tv, effectiveNode, ctx)
         return tv

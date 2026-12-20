@@ -3,6 +3,7 @@
 子命令：validate（校验）、pack（打包）、init（生成骨架）、inspect（查看摘要）、
 diff（比较两个主题）、unpack（解包为可编辑目录）。
 """
+from native_modules import GLYPH_CAP, VALIDATORS as NATIVE_CAPS, validate_glyph, validate_modules
 from module_mix import validate_module_exports
 from dashboard import CAPABILITY as DASHBOARD_CAPABILITY, validate_dashboard
 from list_surface import CAPABILITY as LIST_SURFACE_CAPABILITY, validate_list_surface
@@ -45,6 +46,7 @@ COLOR_RE = re.compile(r"^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 SPECIAL_SEMANTICS = {"@inherit", "@follow", "@off", "@reset"}
 
 KNOWN_HOST_CAPABILITIES = {
+    *NATIVE_CAPS, GLYPH_CAP,
     "colors.semantic",
     "typography.scale",
     "shapes.radius",
@@ -101,7 +103,7 @@ MAX_DSL_DEPTH = 12
 MAX_DSL_NODES = 80
 
 
-def _validate_dsl_layout(doc, file_label, errors):
+def _validate_dsl_layout(doc, file_label, errors, declared=(), target=""):
     if not isinstance(doc, dict):
         errors.append(f"{file_label}: Layout DSL 必须是 JSON 对象")
         return
@@ -118,6 +120,7 @@ def _validate_dsl_layout(doc, file_label, errors):
         if not isinstance(node, dict):
             errors.append(f"{file_label}:{path}: 节点必须是对象")
             return
+        errors.extend(validate_glyph(node, target, declared))
         counter[0] += 1
         if counter[0] > MAX_DSL_NODES:
             errors.append(f"{file_label}:{path}: 节点总数超过上限 {MAX_DSL_NODES}")
@@ -270,6 +273,7 @@ def validate_manifest_and_theme(manifest, theme, known_capabilities=None, allowe
     if not isinstance(theme, dict):
         return ["theme.json 必须是 JSON 对象"], warnings
 
+    errors.extend(validate_modules(manifest, theme))
     errors.extend(check_watch_comfort(manifest, theme))
     if _json_depth(manifest) > MAX_JSON_DEPTH or _json_depth(theme) > MAX_JSON_DEPTH:
         errors.append(f"JSON 嵌套深度超过上限 {MAX_JSON_DEPTH}")
@@ -475,7 +479,8 @@ def validate_rebtheme_zip(zip_path_or_bytes):
         opt = manifest.get("optional", [])
         settings = theme.get("settings", [])
         for name, view in variant_branches(dsl_doc, req + (opt if isinstance(opt, list) else []), errors):
-            _validate_dsl_layout(view, rel_path if name is None else f"{rel_path}#{name}", errors)
+            _validate_dsl_layout(view, rel_path if name is None else f"{rel_path}#{name}", errors,
+                                 set(req) | set(manifest.get("optional", [])), target_key)
             errors.extend(validate_list_surface(view, target_key, req))
             errors.extend(validate_native_frame(view, target_key, req))
             errors.extend(validate_menu_surface(view, target_key, req))

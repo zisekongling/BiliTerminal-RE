@@ -213,7 +213,8 @@ data class ThemeDefinition(
     val scrollOverlay: ScrollOverlaySpec? = null,
     val hardwareInput: ThemeHardwareSpec? = null,
     val watchComfort: WatchComfort? = null,
-    val dashboard: DashboardLayout? = null
+    val dashboard: DashboardLayout? = null,
+    val nativeModules: NativeThemeModules = NativeThemeModules()
 ) {
     fun tokensForMode(isLight: Boolean): DesignTokens = if (isLight) lightTokens else darkTokens
 }
@@ -285,7 +286,8 @@ data class ResolvedAppearance(
     /** 未参与覆盖时为 null，显式 0 与未配置不能混淆。 */
     val paddingHPercent: Int? = null,
     val paddingTopPercent: Int? = null,
-    val paddingBottomPercent: Int? = null
+    val paddingBottomPercent: Int? = null,
+    val nativeModules: NativeThemeModules = NativeThemeModules()
 ) {
     fun layoutOwner(key: String) = layoutOwners[key] ?: themeId
     fun iconOwner(key: String) = iconOwners[key] ?: themeId

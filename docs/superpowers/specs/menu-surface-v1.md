@@ -51,3 +51,28 @@ adb shell am instrument -w -e cleanTestDevice yes \
 - 单指按下即可看到名称，沿扇区跨格只改高亮。长按、移出、跨格再移回、取消和第二指加入都不会触发业务或翻页。短按按 `activation` 选择单击或同一格双击；翻页键始终单击。
 - 扇叶在环带内等角排列，上一页在十二点、下一页在六点。中心留给原生退路，窄缝不属于相邻扇区，单项仍是一整环。文字和图标来自真实按钮，扇叶底色用模板单色 `bg`（否则取卡片色），高亮使用主题主色。
 - 触摸探索、键盘和辅助服务仍可直接操作按钮节点。普通触摸长按在扇叶模式只预览，不代替宿主的原生长按菜单；中心「原生菜单」随时可用，拥挤到无法留下中心时自动退回。
+
+## menu.wheel_v2：双端分页与选择反馈
+
+此能力只修饰主菜单的 `menu.surface` 布局。主题能控制翻页和外观，但不能增加原生目的地、传递任意动作，或隐藏顶栏与中央「原生菜单」。先在 manifest.json 的 `optional`（希望兼容旧宿主）或 `requires`（必须支持）中声明 `menu.wheel_v2`，再在 theme.json 中添加：
+
+```json
+{
+  "nativeModules": {
+    "menu.wheel_v2": {
+      "paging": "fixedPolesCyclic",
+      "centerPreview": "label",
+      "innerRadiusFraction": 0.4,
+      "outerRadiusFraction": 0.95,
+      "sectorGapDeg": 4
+    }
+  }
+}
+```
+
+- 仅有 `{}` 也是显式启用；整个模块省略时保留旧行为。`paging` 缺省为 `fixedPolesCyclic`：1–8 项均匀摆一圈，不设翻页；超过 8 项时每页固定八个方位（相邻槽 45°），第 0 槽常驻上翻、第 4 槽常驻下翻，末页可以翻回首页，反向也可。末页空位不画、不点击、不被读屏聚焦。9 项是 6+3，14 项是 6+6+2；选择 `adaptive` 则仍按原布局的 `pageSize` 排，比如容量 8 时 9 项仍是 7+2。
+- `centerPreview` 缺省为 `label`（轻按、移动预选和键盘焦点显示名称），`page` 则始终保留页码；项目自己的无障碍名称不受影响。划过多个目标再松手不进入，双击仍须在同页同项。翻页键不必双击。
+- 两个半径都是相对**菜单区域短边的一半**，与根布局决定按钮中心位置的 `radiusFraction` 分开：`innerRadiusFraction` 范围 0.15–0.65（缺省 0.32），`outerRadiusFraction` 范围 0.70–1（缺省 1），`sectorGapDeg` 范围 0–12 度（缺省 3）。宿主优先保护中央退路；按钮中心放不进有效环带就回到原生列表。扇叶使用绘制区域命中，轮盘还必须点在可见按钮上，空隙不能跳转。
+- 模块不改变原生菜单项筛选、用户排序或顶栏。触控探索开启、非适配圆屏或实际空间太小时保留原生菜单；键盘可直接激活原生节点。双指或系统取消会撤销整段手势。
+
+分页对照基于 [原版固定双极规则](https://github.com/qqcumber100/Re-BiliTerminal/blob/ae293c7993dc6b2da025e0d4a111dec028fb95aa/app/src/main/java/com/RobinNotBad/BiliClient/util/QookieWheelPaging.java)；[交互草图](https://github.com/qqcumber100/-UI-/blob/b8742cc4f547808a1a0dfab46757611448b11028/README.md)较早的单翻页键描述不用于覆盖原版，旧主题仍可保留原来的布局。

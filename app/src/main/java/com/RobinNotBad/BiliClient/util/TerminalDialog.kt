@@ -888,9 +888,8 @@ object TerminalDialog {
         role: String? = null
     ) {
         // No lookup for confirmations, inputs, consent, destructive menus or raw/custom sheets.
-        internal val presentation = role?.let {
-            (findHostActivity(context) as? BaseActivity)?.activeDialogPresentation()?.variants?.get(it)
-        }
+        private val style = role?.let { (findHostActivity(context) as? BaseActivity)?.activeDialogStyle(it) }
+        internal val presentation = style?.layout
 
         val dialog: AlertDialog = SafeAlertDialog(context)
         private val strict = UiStyle.isStrict()
@@ -959,6 +958,7 @@ object TerminalDialog {
                             panel.setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
                             panel.setStroke(dividerWidthPx(), attrColor(com.google.android.material.R.attr.colorOutlineVariant))
                         }
+                        style?.geometry?.let { DialogPresentationViews.panelGeometry(it, content, panel) }
                     }
                 }
             dialog.setView(content, 0, 0, 0, 0)
@@ -1320,6 +1320,7 @@ object TerminalDialog {
                     attrColor(com.google.android.material.R.attr.colorOutlineVariant),
                     attrColor(androidx.appcompat.R.attr.colorPrimary), iconRes)
             }
+            style?.geometry?.let { DialogPresentationViews.rowGeometry(it, root, rows.isEmpty()) }
             if (danger) {
                 row.text.setTextColor(errorColor())
             }

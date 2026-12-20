@@ -66,6 +66,7 @@ class ThemeStorePersistence(private val baseDir: File) {
 
         val store = ThemeStore(registry = registry, settingsStore = settingsStore)
         if (!stateFile.isFile) {
+            settingsStore.reconcilePanelBindings(registry.all())
             return LoadReport(store, false, false, skipped)
         }
 
@@ -89,6 +90,7 @@ class ThemeStorePersistence(private val baseDir: File) {
             }
 
             settingsStore.migrateLegacy(registry.all())
+            val normalizedPanelGrants = settingsStore.reconcilePanelBindings(registry.all())
 
             // 恢复单页主题与组件混搭（自动剔除已丢失主题）
             val moduleObj = json.optJSONObject("moduleChoices")
@@ -124,11 +126,12 @@ class ThemeStorePersistence(private val baseDir: File) {
             // 不用已经过期的会话时间，也不推测当时两项独立的旧外观偏好。
             val recoveredTrial = json.optJSONObject("trial") != null
             store.restoreConfig(if (recoveredTrial) safeLastGood else safeActive, safeLastGood)
-            if (recoveredTrial) {
+            if (recoveredTrial || normalizedPanelGrants) {
                 saveState(store, settingsBacking)
             }
             LoadReport(store, false, recoveredTrial, skipped)
         } catch (_: Exception) {
+            settingsStore.reconcilePanelBindings(registry.all(), revoke = true)
             store.safeRecoverToBuiltinDefault()
             saveState(store, settingsBacking)
             LoadReport(store, true, false, skipped)

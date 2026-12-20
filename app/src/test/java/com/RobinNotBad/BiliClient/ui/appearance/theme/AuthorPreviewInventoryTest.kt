@@ -60,6 +60,13 @@ object AuthorPreviewInventory {
             MenuSurfaceContract.TARGET to mapOf("page" to "menu.main", "requires" to MenuSurfaceContract.CAPABILITY,
                 "shapes" to shapes, "actions" to emptyList<String>())
         )
+        // The multi-scene renderer accepts rectangular and square screens as well. The locked
+        // scene is display-only: never list a host playback action there, including unlock.
+        for (scene in PlayerControlScene.values()) {
+            surfaces[scene.target] = mapOf("page" to "player.main", "requires" to PlayerControlScene.CAPABILITY,
+                "shapes" to listOf("round", "square", "rect"), "actions" to
+                    if (scene == PlayerControlScene.LOCKED) emptySet() else PlayerHudContract.actions + PlayerControlScene.extraActions)
+        }
         val synthetic = mutableSetOf<String>()
         val fixtures = listOf(
             Triple("native.frame.", "page.native_frame_v1", listOf("header", "body")),
@@ -79,6 +86,9 @@ object AuthorPreviewInventory {
         return json(mapOf(
             "inventoryVersion" to 1, "themeSchema" to ThemeValidator.SUPPORTED_SCHEMA_VERSION,
             "capabilities" to ThemeValidator.KNOWN_HOST_CAPABILITIES,
+            "hostGlyphs" to ThemeHostGlyphs.resources.keys, "nativeModules" to mapOf(NativeThemeModules.PLAYER to "player", NativeThemeModules.MENU to "menu",
+                NativeThemeModules.QUICK_PANEL to "quickPanel", NativeThemeModules.MESSAGE to "message")
+                .mapValues { (_, role) -> mapOf("field" to NativeThemeModules.FIELD, "role" to role) },
             "pages" to pages, "nodes" to ThemeLayoutParser.ALLOWED_NODE_TYPES, "actions" to ThemeLayoutParser.ALLOWED_ACTIONS,
             "surfaces" to surfaces, "syntheticPages" to synthetic
         )) + "\n"

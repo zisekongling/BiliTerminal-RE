@@ -40,7 +40,7 @@ object PlayerHudContract {
             val states = inStates.filterTo(mutableSetOf()) {
                 n.visibleSetting == null && n.alpha > 0 && visible(n.visibleWhen, it == 1)
             }
-            if (hud && (scene == null || n.type == "button") && n.actionSetting == null && n.action != null) states.forEach { required[it].add(n.action) }
+            if (hud && (scene == null || n.type == "button") && n.actionSetting == null) n.action?.let { a -> states.forEach { required[it].add(a) } }
             val special = n.type == "seek" || n.action?.startsWith("@player/") == true ||
                 n.bind?.startsWith("player.") == true || n.visibleWhen != null || n.actionSetting != null ||
                 n.visibleSetting != null || n.orderSetting != null || n.gesture != null
@@ -148,8 +148,9 @@ sealed class HudPressResult {
     data class Seek(val target: Long) : HudPressResult()
 }
 
-class HudPressRouter {
-    private enum class Phase { IDLE, TAP, DIAL }
+class HudPressRouter(velocityCurve: PlayerControlsV2.Dial? = null) {
+    private val velocity = velocityCurve?.let(::VelocityPlayerDial)
+    private enum class Phase { IDLE, TAP, DIAL, CONSUMED }
     private var phase = Phase.IDLE
     private var origin = 0L
     private var length = 0L
@@ -157,29 +158,37 @@ class HudPressRouter {
     val pending get() = phase != Phase.IDLE
     val dragging get() = phase == Phase.DIAL
     fun down() { cancel(); phase = Phase.TAP }
-    fun arm(angle: Double?, position: Long, duration: Long): Boolean {
-        if (phase != Phase.TAP || duration <= 0) return false
-        origin = position; length = duration; phase = Phase.DIAL
-        if (angle != null) dial.begin(angle, origin, length)
+    /** Consume before opening a dialog; stale callbacks and the following UP cannot toggle playback. */
+    fun consumeHold(): Boolean {
+        if (phase != Phase.TAP) return false
+        phase = Phase.CONSUMED
         return true
     }
-    fun move(angle: Double?, outsideSlop: Boolean): Long? {
+    fun arm(angle: Double?, position: Long, duration: Long, time: Long = 0L): Boolean {
+        if (phase != Phase.TAP || duration <= 0) return false
+        origin = position; length = duration; phase = Phase.DIAL
+        if (velocity != null) velocity.begin(angle, time, origin, length) else if (angle != null) dial.begin(angle, origin, length)
+        return true
+    }
+    fun move(angle: Double?, outsideSlop: Boolean, time: Long = 0L): Long? {
         if (phase == Phase.TAP && outsideSlop) cancel()
-        if (phase != Phase.DIAL || angle == null) return dial.preview
+        if (phase != Phase.DIAL) return null
+        if (velocity != null) return velocity.step(angle, time)
+        if (angle == null) return dial.preview
         if (dial.preview == null) dial.begin(angle, origin, length) else dial.move(angle)
         return dial.preview
     }
-    fun up(angle: Double?): HudPressResult {
+    fun up(angle: Double?, time: Long = 0L): HudPressResult {
         val out = when (phase) {
             Phase.TAP -> HudPressResult.Toggle
             Phase.DIAL -> {
-                move(angle, false)
-                dial.release()?.takeIf { it != origin }?.let { HudPressResult.Seek(it) } ?: HudPressResult.None
+                val target = move(angle, false, time)
+                target?.takeIf { it != origin }?.let { HudPressResult.Seek(it) } ?: HudPressResult.None
             }
-            Phase.IDLE -> HudPressResult.None
+            Phase.IDLE, Phase.CONSUMED -> HudPressResult.None
         }
         cancel()
         return out
     }
-    fun cancel() { phase = Phase.IDLE; dial.cancel() }
+    fun cancel() { phase = Phase.IDLE; dial.cancel(); velocity?.cancel() }
 }

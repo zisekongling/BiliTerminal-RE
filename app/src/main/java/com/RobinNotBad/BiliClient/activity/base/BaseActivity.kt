@@ -34,6 +34,10 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.MenuActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.ui.appearance.theme.InAppNoticePresenter
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ActiveDialogStyle
+import com.RobinNotBad.BiliClient.ui.appearance.theme.AppearanceScope
+import com.RobinNotBad.BiliClient.ui.appearance.theme.DialogPresentation
+import com.RobinNotBad.BiliClient.ui.appearance.theme.ScreenProfileFactory
 import com.RobinNotBad.BiliClient.event.SnackEvent
 import com.RobinNotBad.BiliClient.tutorial.TutorialHints
 import com.RobinNotBad.BiliClient.tutorial.TutorialPagerActivity
@@ -117,6 +121,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (cornerInput?.crown(event) == true) return true
         if (com.RobinNotBad.BiliClient.util.OptionalFeatures.dispatchOptionalMotion(window.decorView, event, this)) return true
         if (ThemeHardwareInput.scrollList(this, appearancePageId, event)) return true
         return super.dispatchGenericMotionEvent(event)
@@ -251,8 +256,9 @@ open class BaseActivity : AppCompatActivity() {
     protected open val allowDslPageRewrite: Boolean = true
 
     /** Native dialog variants obey the same page isolation guard as page rewrites. */
-    internal fun activeDialogPresentation(): com.RobinNotBad.BiliClient.ui.appearance.theme.DialogPresentation? {
-        if (!allowDslPageRewrite || forceNoSwipeTheme) return null
+    internal fun activeDialogStyle(role: String): ActiveDialogStyle? {
+        if (!(role == DialogPresentation.MENU || role == DialogPresentation.SELECT ||
+                role == DialogPresentation.NOTICE || role == DialogPresentation.SHARE) || !allowDslPageRewrite || forceNoSwipeTheme) return null
         val page = appearancePageId
         if (page != null && com.RobinNotBad.BiliClient.ui.appearance.theme.DefaultHostExtensionRegistry
                 .getPage(page)?.isolatedTheme == true) return null
@@ -261,7 +267,16 @@ open class BaseActivity : AppCompatActivity() {
         val store = facade.get(filesDir)
         val cfg = store.currentConfig()
         val id = cfg.componentMixins["dialog"] ?: page?.let { cfg.pageThemeOverrides[it] } ?: cfg.effectiveThemeId
-        return store.registry.get(id)?.dialogPresentation
+        val layout = store.registry.get(id)?.dialogPresentation?.variants?.get(role)
+        // Keep the same dialog donor as v1, including a locally selected independent mix-in.
+        // Resolve its chain rather than consulting only the direct theme definition.
+        val base = resolvedAppearance()
+        val appearance = if (!base.watchComfort.nativeLayout && cfg.componentMixins["dialog"] != null) {
+            store.preview(id, page?.let { AppearanceScope.Page(it) } ?: AppearanceScope.Global,
+                com.RobinNotBad.BiliClient.ui.appearance.ColorMode.isLight(), ScreenProfileFactory.fromContext(this))
+        } else base
+        val geometry = appearance.takeUnless { it.watchComfort.nativeLayout }?.nativeModules?.message?.ordinaryDialog
+        return if (layout == null && geometry == null) null else ActiveDialogStyle(layout, geometry)
     }
 
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
@@ -834,6 +849,7 @@ open class BaseActivity : AppCompatActivity() {
      * 只吞「消息原文等于平台那句」的 ISE，其它异常照旧抛出——同名的 ISE 别处可能是真 bug。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (cornerInput?.back(event) == true) return true
         // 联动按键（设置项：联动按键 / 绑定表）：命中绑定就在这一层先吃掉，不再往下传。
         // 必须排在 super 之前——音量键在视图树/窗口那一层就被消费了，晚一步永远吃不到。
         // 开关关着或该键没绑定时 handle 立刻返回 false，事件原样走下面的老路径。
