@@ -248,6 +248,8 @@ object PlayerSettingsGroups {
             LongPressSwitchPolicy.hintDisplayNames,
             LongPressSwitchPolicy.hintStoredValues
         ),
+        SettingSection("switch", context.getString(R.string.setting_player_swipe_levels),
+            SettingsKeys.PLAYER_SWIPE_LEVELS, context.getString(R.string.desc_setting_player_swipe_levels), "false"),
         SettingSection("switch", context.getString(R.string.setting_player_swipe_seek),
             SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "false"),
         // #449：只调整上一项的画面横滑手势，不改变底部进度条。

@@ -3642,6 +3642,13 @@
     <!-- 手势与滑动 -->
     <string name="setting_player_longpress_boost">长按倍速</string>
     <string name="setting_player_doubletap_seek">双击快进快退</string>
+    <string name="setting_player_swipe_levels">上下滑动调节亮度和音量</string>
+    <string name="desc_setting_player_swipe_levels">在未缩放的画面左侧上下滑动调亮度，右侧调媒体音量。静音时调音量需先确认。</string>
+    <string name="player_swipe_brightness">亮度 %1$d%%</string>
+    <string name="player_swipe_volume">音量 %1$d%%</string>
+    <string name="player_swipe_muted">当前为静音播放，允许滑动调节媒体音量吗？允许后再次上滑可能会出声。</string>
+    <string name="player_swipe_allow">允许</string>
+    <string name="player_swipe_unavailable">暂时无法调节音量</string>
     <string name="setting_player_swipe_seek">左右滑动控制进度</string>
     <string name="desc_setting_player_swipe_seek">在视频区域左右滑动快进/快退（未缩放视频时生效）</string>
     <string name="setting_player_back_key_exit">播放页返回键直接退出</string>
