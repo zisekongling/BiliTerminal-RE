@@ -3,6 +3,9 @@ package com.RobinNotBad.BiliClient.activity.video
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.content.Intent
+import android.text.format.Formatter
+import com.RobinNotBad.BiliClient.model.DashData
+import com.RobinNotBad.BiliClient.service.download.CacheSizeEstimate
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -99,12 +102,14 @@ class QualityChooserActivity : BaseActivity() {
             result.onSuccess { videoInfo ->
                 val adapter = QualityChooseAdapter(this)
                 val page = intent.getIntExtra("page", 0)
+                var sample: DashData? = null
                 CenterThreadPool.run {
                     try {
                         val playerData = videoInfo.toPlayerData(page)
                         // 以最高画质请求，确保1080P等高清选项出现在列表中
                         playerData.qn = 127
-                        PlayerApi.getVideo(playerData, true)
+                        // 一次取流拿到可用档位的码率，不逐档请求，也不额外查询续播进度。
+                        PlayerApi.getVideoDash(playerData, false)
                         qns = playerData.qnValueList
 
                         val qualityList = ArrayList(Arrays.asList(*playerData.qnStrList))
@@ -131,7 +136,12 @@ class QualityChooserActivity : BaseActivity() {
                         }
 
                         qualityLabels = qualityList
-                        runOnUiThread { adapter.nameList = qualityList }
+                        val rows = sizeRows(qualityList, playerData.qnValueList, playerData.dashData,
+                            sample = batchPick || pickSubmission, audioLast = !batchPick)
+                        runOnUiThread {
+                            sample = playerData.dashData
+                            adapter.nameList = rows
+                        }
                     } catch (e: Exception) {
                         runOnUiThread { MsgUtil.showMsg(UiText.of("清晰度列表获取失败！")) }
                         e.printStackTrace()
@@ -153,11 +163,18 @@ class QualityChooserActivity : BaseActivity() {
                             finishWithAudioOnly(qns!![0])
                             return@OnItemClickListener
                         }
+                        val audioSample = sample
                         CenterThreadPool.run {
                             try {
                                 val playerData = videoInfo.toPlayerData(page)
                                 playerData.qn = qns!![0]
-                                PlayerApi.getVideoDash(playerData)
+                                val audio = audioSample?.bestAudioStream?.baseUrl
+                                if (audio.isNullOrEmpty()) {
+                                    PlayerApi.getVideoDash(playerData)
+                                } else {
+                                    playerData.dashData = audioSample
+                                    playerData.audioUrl = audio
+                                }
 
                                 if (playerData.audioUrl == null || playerData.audioUrl!!.isEmpty()) {
                                     runOnUiThread { MsgUtil.showMsg(UiText.of("该视频没有可用的音频流")) }
@@ -180,8 +197,9 @@ class QualityChooserActivity : BaseActivity() {
                         }
                     } else if (position in forcedPositions) {
                         // 强制高分辨率选项：需要先验证该分辨率是否可用
+                        // 接口已返回的档位不会追加，按实际缺档顺序取值。
                         val forcedIndex = forcedPositions.toList().indexOf(position)
-                        val forcedEntry = forcedQualityMap.entries.elementAtOrNull(forcedIndex)
+                        val forcedEntry = forcedQualityMap.entries.filter { it.key !in qns!! }.getOrNull(forcedIndex)
                         if (forcedEntry == null) return@OnItemClickListener
 
                         val targetQn = forcedEntry.key
@@ -237,7 +255,13 @@ class QualityChooserActivity : BaseActivity() {
                             return@OnItemClickListener
                         }
                         val label = qualityLabels.getOrNull(position) ?: LocalVideo.getQualityLabel(qn)
-                        confirmCache(videoInfo, page, qn, label) {
+                        val preview = if (qn > 64) sample?.let {
+                            videoInfo.toPlayerData(page).apply {
+                                this.qn = qn
+                                dashData = it
+                            }
+                        } else null
+                        confirmCache(videoInfo, page, qn, label, resolved = preview) {
                             PlayerApi.startDownloading(videoInfo, page, qn)
                         }
                     }
@@ -246,6 +270,19 @@ class QualityChooserActivity : BaseActivity() {
                 recyclerView.layoutManager = CustomLinearManager(this)
                 recyclerView.adapter = adapter
             }
+        }
+    }
+
+    /** 大小只用于列表展示，选择结果与确认弹窗仍使用原始档位名称。 */
+    private fun sizeRows(labels: List<String>, values: IntArray, dash: DashData?,
+                         sample: Boolean, audioLast: Boolean = false): List<String> {
+        val template = if (sample) R.string.text_cache_size_sample else R.string.text_cache_size_row
+        return labels.mapIndexed { index, label ->
+            val audio = audioLast && index == labels.lastIndex
+            val bytes = CacheSizeEstimate.row(dash, values.getOrNull(index), audio)
+            val size = if (bytes == null) getString(R.string.text_cache_size_missing)
+                else getString(template, Formatter.formatFileSize(this, bytes))
+            getString(R.string.text_cache_size_label, label, size)
         }
     }
 
@@ -284,6 +321,7 @@ class QualityChooserActivity : BaseActivity() {
         CenterThreadPool.run {
             var labels = ArrayList<String>()
             var values = intArrayOf()
+            var sampleDash: DashData? = null
             try {
                 val epid = intent.getLongExtra(EXTRA_BGM_EPID, 0)
                 if (epid <= 0) throw IllegalStateException("没有可采样的剧集，直接用固定四档")
@@ -294,7 +332,7 @@ class QualityChooserActivity : BaseActivity() {
                 data.seasonId = intent.getLongExtra(EXTRA_BGM_SEASON_ID, 0)
                 data.seasonType = intent.getIntExtra(EXTRA_BGM_SEASON_TYPE, 0).takeIf { it > 0 } ?: 1
                 data.qn = 127
-                PlayerApi.getBangumi(data)
+                PlayerApi.getBangumiDash(data, false)
                 val names = data.qnStrList
                 val valueList = data.qnValueList
                 if (names == null || valueList == null || valueList.isEmpty()) {
@@ -302,6 +340,7 @@ class QualityChooserActivity : BaseActivity() {
                 }
                 labels = ArrayList(Arrays.asList(*names))
                 values = valueList
+                sampleDash = data.dashData
             } catch (e: Exception) {
                 labels = ArrayList(
                     Arrays.asList(
@@ -318,7 +357,8 @@ class QualityChooserActivity : BaseActivity() {
             }
             qns = values
             qualityLabels = labels
-            runOnUiThread { adapter.nameList = labels }
+            val rows = sizeRows(labels, values, sampleDash, sample = true)
+            runOnUiThread { adapter.nameList = rows }
         }
         adapter.onItemClickListener = OnItemClickListener { position ->
             val qn = qns?.getOrNull(position) ?: return@OnItemClickListener
