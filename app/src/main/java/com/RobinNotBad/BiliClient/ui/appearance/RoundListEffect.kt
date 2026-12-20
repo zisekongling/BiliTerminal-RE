@@ -9,6 +9,7 @@ import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -36,9 +37,9 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 object RoundListEffect {
 
     /** 效果总开关：实验开关、圆屏模式（player_ui_round）都开且未开省电模式才生效。 */
-    fun isEnabled(): Boolean = PowerSavePolicy.allowRoundListEffect(
+    fun isEnabled(activity: Activity): Boolean = PowerSavePolicy.allowRoundListEffect(
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false),
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false),
+        RoundScreenCompat.isRoundModeEnabled(activity),
         PowerSaveManager.isEnabled()
     )
 
@@ -47,7 +48,7 @@ object RoundListEffect {
      * 子类稍后的 setContentView / 异步填充都会触发 onGlobalLayout 重扫）。
      */
     fun install(activity: Activity) {
-        if (!isEnabled()) return
+        if (!isEnabled(activity)) return
         val decor = activity.window?.decorView ?: return
         val state = State(decor)
         val observer = decor.viewTreeObserver

@@ -660,12 +660,12 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Kind.TITLE -> title(name)
             AppearanceTree.Kind.SWITCH -> {
                 val default = if (node.key == SettingsKeys.UI_ROUND) {
-                    RoundScreenCompat.roundModeDefault(this)
+                    RoundScreenCompat.isRoundModeEnabled(this)
                 } else {
                     node.default.toBoolean()
                 }
                 switch(name, desc, node.key, default) { checked ->
-                onSwitchEffect(node, checked)
+                    onSwitchEffect(node, checked)
                 }
             }
             AppearanceTree.Kind.LIST -> {
@@ -1089,7 +1089,7 @@ class SettingGroupActivity : RefreshListActivity() {
      * 让另一行跟着变。
      */
     private fun onRoundListToggled(enabled: Boolean) {
-        val roundMode = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
         if (!RoundListSwitchPolicy.turnsOnRoundMode(roundMode, enabled)) return
         applyRoundMode(true)
         MsgUtil.showMsg(getString(R.string.msg_round_list_enable_round_mode))
