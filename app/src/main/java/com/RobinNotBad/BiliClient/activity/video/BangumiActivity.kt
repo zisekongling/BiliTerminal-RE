@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.api.BangumiApi
 import com.RobinNotBad.BiliClient.api.BangumiIndexApi
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
@@ -243,6 +244,7 @@ open class BangumiActivity : InstanceActivity() {
         SegmentedBarStyle.applyTrack(tabBar)
         // 整条可以按住横向拖动切换（三格等宽，扫到哪格就选哪格）
         SegmentedBarStyle.installDrag(tabBar)
+        refreshSegmentBarVisibility()
 
         refreshes[TAB_RECOMMEND].setOnRefreshListener { loadRecommend(true) }
         refreshes[TAB_FOLLOWING].setOnRefreshListener { loadFollowing(true) }
@@ -267,6 +269,7 @@ open class BangumiActivity : InstanceActivity() {
      */
     override fun onResume() {
         super.onResume()
+        refreshSegmentBarVisibility()
         if (followingNotLogin && SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) != 0L) {
             followingNotLogin = false
             loaded[TAB_FOLLOWING] = false
@@ -292,6 +295,12 @@ open class BangumiActivity : InstanceActivity() {
     }
 
     // ===================== 页签 =====================
+
+    private fun refreshSegmentBarVisibility() {
+        val page = if (isMovie) PageSegmentPreferences.Page.MOVIE else PageSegmentPreferences.Page.BANGUMI
+        findViewById<View>(R.id.tabBar).visibility =
+            if (PageSegmentPreferences.isShown(page)) View.VISIBLE else View.GONE
+    }
 
     private fun switchTab(tab: Int) {
         currentTab = tab

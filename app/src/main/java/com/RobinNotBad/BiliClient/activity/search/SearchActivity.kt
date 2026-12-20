@@ -28,6 +28,8 @@ import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentStrip
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.SearchHistoryAdapter
@@ -57,6 +59,7 @@ class SearchActivity : InstanceActivity() {
     lateinit var viewPager: ViewPager2
     lateinit var keywordInput: EditText
     private lateinit var searchBar: ConstraintLayout
+    private lateinit var categoryStrip: PageSegmentStrip
 
     /** 搜索框是否展开。滚动收起时的动画见 [onScrolled]（26.10.26 起与「没加排序之前」逐字一致）。 */
     private var searchBarVisible = true
@@ -138,6 +141,7 @@ class SearchActivity : InstanceActivity() {
             val searchBtn = findViewById<View>(R.id.search)
             keywordInput = findViewById(R.id.keywordInput)
             searchBar = findViewById(R.id.searchbar)
+            categoryStrip = PageSegmentStrip(findViewById(R.id.headerPageSegments))
             historyRecyclerview = findViewById(R.id.history_recyclerview)
             suggestionsRecyclerview = findViewById(R.id.suggestions_recyclerview)
             WearShapes.search(keywordInput, historyRecyclerview, suggestionsRecyclerview)
@@ -168,12 +172,18 @@ class SearchActivity : InstanceActivity() {
                     return categoryList.size
                 }
 
+                override fun getItemId(position: Int): Long = categoryId(categoryList[position])
+
+                override fun containsItem(itemId: Long): Boolean =
+                    categoryList.any { categoryId(it) == itemId }
+
                 @NonNull
                 override fun createFragment(position: Int): Fragment {
                     return createFragmentForCategory(categoryList[position])
                 }
             }
             viewPager.adapter = vpfAdapter
+            bindCategoryStrip()
             // 标题随类别页变化：搜索-视频 / 搜索-番剧 / 搜索-专栏 / 搜索-用户 / 搜索-直播
             updatePageName(viewPager.currentItem)
 
@@ -194,9 +204,10 @@ class SearchActivity : InstanceActivity() {
                 override fun onPageSelected(position: Int) {
                     super.onPageSelected(position)
                     updatePageName(position)
-                    val fragmentCurr = supportFragmentManager.findFragmentByTag("f$position")
+                    categoryStrip.render(position)
+                    val fragmentCurr = findCategoryFragment(position)
                     if (fragmentCurr != null) {
-                        (fragmentCurr as SearchFragment).refresh()
+                        fragmentCurr.refresh()
                     }
                     refreshSortBar()
                     // FragmentStateAdapter 是懒创建的：首次切到某个分类时 findFragmentByTag
@@ -364,16 +375,39 @@ class SearchActivity : InstanceActivity() {
      * 仅修改标题文字，不影响标题栏点击（菜单/返回详情）与长按搜索按钮等隐藏功能
      */
     private fun updatePageName(position: Int) {
-        if (!::categoryList.isInitialized || position < 0 || position >= categoryList.size) return
-        val sub = when (categoryList[position]) {
-            "video" -> UiText.of("视频")
-            "bangumi" -> UiText.of("番剧")
-            "article" -> UiText.of("专栏")
-            "user" -> UiText.of("用户")
-            "live" -> UiText.of("直播")
-            else -> categoryList[position]
+        val key = categoryList.getOrNull(position) ?: return
+        setPageName(getString(R.string.search_category_page_title, categoryLabel(key)))
+    }
+
+    private fun categoryLabel(key: String): String = when (key) {
+        "video" -> getString(R.string.settingtext_searchsortactivity_001)
+        "bangumi" -> getString(R.string.settingtext_searchsortactivity_002)
+        "article" -> getString(R.string.settingtext_searchsortactivity_003)
+        "user" -> getString(R.string.settingtext_searchsortactivity_004)
+        "live" -> getString(R.string.settingtext_searchsortactivity_005)
+        else -> key
+    }
+
+    // ID 只与类别有关，设置重排时已加载的 Fragment 不会错挂到新标签。
+    private fun categoryId(key: String): Long = defaultCategoryOrder.indexOf(key).toLong()
+
+    private fun findCategoryFragment(position: Int): SearchFragment? {
+        val key = categoryList.getOrNull(position) ?: return null
+        return supportFragmentManager.findFragmentByTag("f${categoryId(key)}") as? SearchFragment
+    }
+
+    private fun bindCategoryStrip() {
+        categoryStrip.bind(categoryList.map(::categoryLabel)) { index ->
+            if (viewPager.currentItem != index && index in categoryList.indices) {
+                viewPager.setCurrentItem(index, false)
+            }
         }
-        setPageName("搜索-$sub")
+        refreshCategoryStrip()
+    }
+
+    private fun refreshCategoryStrip() {
+        categoryStrip.setShown(PageSegmentPreferences.isShown(PageSegmentPreferences.Page.SEARCH))
+        categoryStrip.render(viewPager.currentItem)
     }
 
     /**
@@ -394,7 +428,7 @@ class SearchActivity : InstanceActivity() {
 
         if (savedKeysUsable) {
             // 使用已保存的排序顺序
-            for (key in savedKeys) {
+            for (key in savedKeys.distinct()) {
                 if (isCategoryEnabled(key)) {
                     categoryList.add(key)
                 }
@@ -453,14 +487,19 @@ class SearchActivity : InstanceActivity() {
         super.onResume()
         // 从设置页返回后，重新加载分类列表以应用最新设置
         if (::categoryList.isInitialized && ::viewPager.isInitialized) {
-            val oldSize = categoryList.size
+            val previous = categoryList.toList()
+            val active = previous.getOrNull(viewPager.currentItem)
             buildCategoryList()
-            // 如果类别列表发生变化，通知适配器更新
-            if (oldSize != categoryList.size) {
+            if (previous != categoryList) {
+                val selected = active?.let { categoryList.indexOf(it) }?.coerceAtLeast(0) ?: 0
                 viewPager.adapter?.notifyDataSetChanged()
                 viewPager.offscreenPageLimit = maxOf(1, categoryList.size - 1)
+                viewPager.setCurrentItem(selected, false)
+                bindCategoryStrip()
+                refreshSortBar()
+            } else {
+                refreshCategoryStrip()
             }
-            // 类别顺序/数量可能变化，刷新标题子标题
             updatePageName(viewPager.currentItem)
         }
     }
@@ -549,7 +588,7 @@ class SearchActivity : InstanceActivity() {
                     keywordInput.clearFocus()
                     hideDropdowns()
                     val fragmentCurr =
-                        supportFragmentManager.findFragmentByTag("f" + viewPager.currentItem) as? SearchFragment
+                        findCategoryFragment(viewPager.currentItem)
                     fragmentCurr?.retry()
                 }
             } else {
@@ -595,14 +634,13 @@ class SearchActivity : InstanceActivity() {
 
                 try {
                     for (i in 0 until categoryList.size) {
-                        val fragmentById = supportFragmentManager.findFragmentByTag("f$i")
+                        val fragmentById = findCategoryFragment(i)
                         if (fragmentById != null)
-                            (fragmentById as SearchFragment).update(keyword)
+                            fragmentById.update(keyword)
                     }
-                    val fragmentCurr = supportFragmentManager
-                        .findFragmentByTag("f" + viewPager.currentItem)
+                    val fragmentCurr = findCategoryFragment(viewPager.currentItem)
                     if (fragmentCurr != null) {
-                        (fragmentCurr as SearchFragment).refresh()
+                        fragmentCurr.refresh()
                         requestFragmentFocus()
                     }
                 } catch (e: Exception) {
@@ -635,7 +673,7 @@ class SearchActivity : InstanceActivity() {
     private fun refreshSortBar() {
         if (isFinishing || isDestroyed) return
         if (!::sortButton.isInitialized) return
-        val fragment = supportFragmentManager.findFragmentByTag("f" + viewPager.currentItem) as? SearchFragment
+        val fragment = findCategoryFragment(viewPager.currentItem)
         val options = fragment?.sortOptions().orEmpty()
         if (fragment == null || !hasSearched || options.isEmpty()) {
             applySortIconVisible(false)
@@ -815,10 +853,9 @@ class SearchActivity : InstanceActivity() {
         // 输入框已经持有焦点时就不要再抢：键盘弹出会改变布局并触发列表滚动回调，
         // 而滚动回调（onScrolled）每次都会走到这里，把刚拉起的键盘又顶掉
         if (keywordInput.hasFocus()) return
-        val fragmentCurr = supportFragmentManager
-            .findFragmentByTag("f" + viewPager.currentItem)
+        val fragmentCurr = findCategoryFragment(viewPager.currentItem)
         if (fragmentCurr != null) {
-            (fragmentCurr as SearchFragment).refresh()
+            fragmentCurr.refresh()
             if (fragmentCurr.view != null) {
                 val recyclerView = fragmentCurr.view!!.findViewById<View>(R.id.recyclerView)
                 recyclerView.isFocusable = true

@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
 import com.RobinNotBad.BiliClient.ui.appearance.AmbientGlow
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
@@ -332,6 +333,17 @@ object AppearanceTree {
             R.string.desc_setting_topbar_height, SettingsKeys.TOPBAR_HEIGHT, default = "0",
             effect = Effect.TOPBAR_HEIGHT, keywords = "顶栏 标题栏 高度"
         ),
+        Node(
+            "page_segment_header", GROUP_LAYOUT, Kind.TITLE, R.string.setting_page_segments_title,
+            keywords = "顶栏 横滑 分段选择器 分类 页签"
+        ),
+        *PageSegmentPreferences.Page.values().map { page ->
+            Node(
+                page.key, GROUP_LAYOUT, Kind.SWITCH, page.label,
+                R.string.setting_page_segments_desc, page.key, default = page.defaultShown.toString(),
+                keywords = "顶栏 横滑 分段选择器 分类 页签"
+            )
+        }.toTypedArray(),
         Node(
             "island", GROUP_LAYOUT, Kind.NAV, R.string.setting_topbar_island,
             R.string.island_setting_entrance_desc, icon = R.drawable.icon_setting_island,
