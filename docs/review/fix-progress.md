@@ -23,6 +23,7 @@
   - **API 19 通知动作图标（崩溃 #918 / #917 等一批 `Bad notification posted … Couldn't expand RemoteViews`）**：播放控制按钮直接使用矢量 `btn_player_play/pause`，API 19 的 RemoteViews 无法展开；新增 `notification_action_play/pause` 资源别名，基础 `values` 指向 `@mipmap/icon` 兜底，`values-v21` 才恢复矢量。对应提交 `9b208b88f`。
   - **音频页销毁后仍渲染快照（崩溃 #703）**：`AudioPlayerActivity.renderSnapshot` 由进程级 AudioPlayerService 的 StateFlow 驱动，Activity 已 `isFinishing/isDestroyed` 时仍可能走到 `Glide.with(this)`，抛 `You cannot start a load for a destroyed activity`；在渲染入口直接返回。对应提交 `34940a2d9`。
   - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 '-Dkotlin.daemon.jvmargs=-Xmx3072m' --console=plain` → BUILD SUCCESSFUL；standard / coexist 两套 Debug APK 均生成；随后 `:app:testCoexistDebugUnitTest` → BUILD SUCCESSFUL。两个 flavor 各 450 suites / 4636 tests，0 failures、0 errors、0 skipped，`WatchChromeAutoSizeTest` 4/4。L0 只证明纯函数与编译，不证明设备表现。
+  - **控制台处理**：已把 #476、#703 以及 62 条 `Bad notification` 待处理报告标成已处理；旧包在新的修复包发布前仍可能继续上报。
   - **未验证（真机/人工）**：API 26+ 大字体下进出视频页，顶栏标题不再崩；API 19 播放时通知动作按钮可展开（基础包兜底为应用图标，v21+ 保留播放/暂停矢量）；音频页在无网或曲目失败自动切下一首时销毁不再崩，且正常页面的封面与渲染不受影响。
 
 - **26.12.20 站内反馈 #529：动态页未加载完继续下滑后「最近更新的 UP 主」整块消失（L0 已验，真机待验）**：
