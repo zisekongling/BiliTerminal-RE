@@ -18,6 +18,17 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #680：短链等工具页跳转前保留来源页（L0 已验，L2 待人工）**：
+  - **根因**：`MenuActivity.killAndJump` 对非可选键一律先 `finish()` 菜单页；短链页 `ShortLinkActivity` 是公共工具、不在私有 `OPTIONAL_ITEMS` 中，于是短链跳到视频详情后栈里只剩详情页，顶栏返回直接退出整个应用。
+  - **改法**：`MenuConfig.keepsPreviousPage(key)` 对 `SHORT_LINK` 或可选工具页返回 true，`killAndJump` 仅在返回 false 时清下层；`MenuConfigTest.keepsPreviousPage_onlyToolPages` 覆盖短链、常规页、可选工具页与未知键。**注意**：此处只证明短链进入详情后的返回栈，不代表此前「任何位置右滑退出」的 #661 已解决（26.12.17 的 `52061feef` 仅 Android 10+ 用系统手势排除区，#661 的 sdk28 不生效）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（1m48s）；standard / coexist 两套 Debug 均生成，标准 JVM 单测 523 suites / 5310 tests，0 failures、0 errors、0 skipped，`MenuConfigTest` 70 例全过。L0 只证明编译与纯函数，不证明真机返回行为。
+  - **未验证（L2，交人工）**：从短链进入视频详情（以及从可选工具页进入）后点顶栏返回 / 手势返回，应回到来源页而不是退出；从主菜单普通页进入仍保持原有清栈跳转；无来源页直接冷启短链时返回不应崩。对应提交 `3007372ba`。
+
+- **26.12.20 站内反馈 #690：播放页整屏控制层关闭默认焦点高亮（L0 已验，鼠标悬停待真机）**：
+  - **定位**：`PlayerActivity` 未自绘 hover/ripple，鼠标悬停泛白来自 API 26+ 框架给可聚焦/可点击视图的 `defaultFocusHighlight`：`activity_player.xml` 的 `layout_control` 是满屏可点击层，整页被均匀铺上一层浅色而遮挡原画面。
+  - **改法**：`layout_control` 设 `android:defaultFocusHighlightEnabled="false"` 并注明原因；不改按钮、手势与播放逻辑。这是针对鼠标 hover 的定向修复，仍需 API 27 模拟器以鼠标悬停、移开确认泛白消失且点击行为不变。
+  - **L0**：同上条构建与 standard 单测全绿（523 suites / 5310 tests），两套 flavor Debug 包均已生成。对应提交 `e821c8f10`。
+
 - **26.12.20 消息页「未读通知作者」角标与已读消角（L0 已验，L2 待人工）**：
   - **功能**：消息页会话列表上方新增横向「未读通知作者」条，把回复我的、@我、收到的赞按作者聚合；作者头像右上角的红色数字角标显示该作者当前未读条数（点赞卡片聚合多位作者时，每位作者各计自己那一条），无未读时整块隐藏。点击作者进入只含该作者未读通知的详情页，成功加载后返回消息页会重算角标。
   - **已读与刷新**：详情页成功加载后才把该页对应的通知记入当前账号的本地已读账本；重进消息页时先用服务端未读窗口取候选，再排除本地已读 key 重新聚合。重启后仍保留，之后同一作者的新回复 / @ / 新点赞（包括同一张点赞卡新增的赞）仍会显示；加载失败不登记已读、不丢旧画面。
