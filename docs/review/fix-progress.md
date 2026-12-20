@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #529：动态页未加载完继续下滑后「最近更新的 UP 主」整块消失（L0 已验，真机待验）**：
+  - **定位**：`DynamicActivity.recentUpList` 由 `loadRecentUpList()` 的后台线程提前改字段，adapter 自己的 `recentUpList` 要等主线程后续才同步。分页返回时却用 Activity 的 `showRecentUp()` 算插入偏移：Activity 已认为头条存在，adapter 的实际 `itemCount` 还没有这一项，`notifyItemRangeInserted` 因而多偏一位。同时 `addDynamic` 在网络回来时先 `setRefreshing(false)`，列表却要等主线程才追加；这段窗口继续下滑能并发再发一页、读到同一个 `offset`，两页响应还可能乱序。
+  - **改法**：`DynamicAdapter.hasRecentUp()` 暴露 adapter 当前真实的头条状态，分页偏移改读它；`loadRecentUpList` 的请求结果只在主线程落到 Activity 与 adapter，并用请求序号丢弃晚到的旧响应；`addDynamic` 用 `feedRequestInFlight` 从发请求占到主线程追加结束，防止重叠分页。只改动态页两文件，移除 `refreshDynamic` 前重复的一次最近 UP 主请求。对应提交 `4284cb881`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 '-Dkotlin.daemon.jvmargs=-Xmx3072m'` → BUILD SUCCESSFUL（1m58s）；standard / coexist 两套 Debug 与两套 JVM 单测均通过。L0 只证明编译和现有单测，不证明时序竞态已在设备上消失。
+  - **未验证（真机）**：冷进动态页后趁最近 UP 主条/第一页尚未齐全立刻继续下滑，确认「最近更新的 UP 主」不消失、分页无重复/漏项且不用退出重进；反馈设备为 XTC msm8937_32go_i25、Android 8.1.0，本次未在真机或同版本模拟器复现。
+
 - **26.12.20 站内反馈 #684：分屏旋转/菜单后手势异常（核对为旧包，已标已处理）**：
   - 用户报 26121403 包在分屏旋转后短视频页刷新，点左上角菜单后滑动方向偏 90° 并误触退出。
   - 反馈时间 12-19 00:02，晚于 `718c6e471`（12-17，整页横竖屏切换、自行处理方向/尺寸变化）与 `c02fb0998`（12-18，系统未应用方向请求时回退软件旋屏），但明显早于包含两项提交的新包；用户所在旧包尚未带修复。已写备注并标已处理，待升级新包复验完整路径。
