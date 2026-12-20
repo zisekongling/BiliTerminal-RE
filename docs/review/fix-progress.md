@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #632：播放页顶栏广告胶囊在小天才 Z5A 上显示成「OBJ」虚线框（L0 已验，真机待验）**：
+  - **现象**：粉色胶囊里不是汉字，而是每字一个虚线框、框内写着 OBJ。反馈机为 XTC 小天才 Z5A（`msm8909w_i13c`，Android 7.1.1 / SDK 25）。用户附了旧版「广告」4 个框与新版「含广告」5 个框的截图，逐字对应胶囊区间 `" 含广告 "`（含两侧空格共 5 个字符）。
+  - **定位**：OBJ 虚线框是系统字库对 U+FFFC（对象替换字符）的兜底字形，说明跑到这台机器上时 ReplacementSpan 区间整段被以 U+FFFC 交给了绘制，不是「广告」二字缺字。播放页顶栏 `text_title` 是跑马灯 `MarqueeTextView`（AppCompatTextView），胶囊由 `RadiusBackgroundSpan` 画；同一枚 span 在视频详情页普通 TextView 上显示正常，纯 AOSP 7.1.1 的 `TextLine.handleReplacement` 也不会把 U+FFFC 传给 span 的 `draw`。因此判断是该机 ROM 在跑马灯路径上的框架差异；拿不到 ROM 源码，具体机制未证实。
+  - **改法**：`RadiusBackgroundSpan` 新增可选参数 `label`（自备明文标签）：给了就只用它测宽和绘制，`draw` 改走 `canvas.drawText(String, …)` 重载，不再读框架回传的 `text[start, end)`；没给时取区间原文转成 String，详情页等其余调用方行为不变。`PlayerControlLayout.renderPlayerTitle` 传入 `SpannableString` 开头 `badge.length + 2` 个字符作为明文。新增纯 JVM 单测 `RadiusBackgroundSpanLabelTest`（4 例）。对应提交 `9b3984152`。
+  - **L0**：在只含该提交的干净工作树 `outputs/worktrees/wt-badge` 跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m"` → BUILD SUCCESSFUL（6m35s）；standard / coexist 两套 Debug APK 均生成，两套单测任务均通过，`RadiusBackgroundSpanLabelTest` 在两边各跑 4 例、0 失败。主工作区当时有他人未提交的播放器改动，故在独立工作树验证，未包含那些改动。L0 只证明编译与纯函数逻辑，不证明该手表上的绘制结果。
+  - **未验证（真机）**：在小天才 Z5A（或同 ROM 手表）播放带「含广告/广告」胶囊的视频、并反复横竖屏切换，确认粉色胶囊内显示「含广告」/「广告」汉字而不是 OBJ 虚线框；普通设备上详情页与播放页胶囊的样式、宽度不变。本机没有该机型或该 ROM，无法复现。
+
 - **26.12.20 站内反馈 #529：动态页未加载完继续下滑后「最近更新的 UP 主」整块消失（L0 已验，真机待验）**：
   - **定位**：`DynamicActivity.recentUpList` 由 `loadRecentUpList()` 的后台线程提前改字段，adapter 自己的 `recentUpList` 要等主线程后续才同步。分页返回时却用 Activity 的 `showRecentUp()` 算插入偏移：Activity 已认为头条存在，adapter 的实际 `itemCount` 还没有这一项，`notifyItemRangeInserted` 因而多偏一位。同时 `addDynamic` 在网络回来时先 `setRefreshing(false)`，列表却要等主线程才追加；这段窗口继续下滑能并发再发一页、读到同一个 `offset`，两页响应还可能乱序。
   - **改法**：`DynamicAdapter.hasRecentUp()` 暴露 adapter 当前真实的头条状态，分页偏移改读它；`loadRecentUpList` 的请求结果只在主线程落到 Activity 与 adapter，并用请求序号丢弃晚到的旧响应；`addDynamic` 用 `feedRequestInFlight` 从发请求占到主线程追加结束，防止重叠分页。只改动态页两文件，移除 `refreshDynamic` 前重复的一次最近 UP 主请求。对应提交 `4284cb881`。
