@@ -5,6 +5,8 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.os.Bundle
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -119,6 +121,13 @@ class RecommendActivity : RefreshMainActivity() {
      */
     private var previousBatch: RecommendBatchStore.Snapshot? = null
 
+    /**
+     * 本页是否已产生新的「上一批」快照或已消费恢复行。
+     * 为 true 后，冷启动异步读盘的迟到结果不得覆盖 [previousBatch] 或重新插回顶部卡片。
+     */
+    @Volatile
+    private var previousBatchSettled = false
+
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -137,13 +146,25 @@ class RecommendActivity : RefreshMainActivity() {
 
         recyclerView.setHasFixedSize(true)
 
-        // 上一批的存档在首次刷新**之前**读：重启应用后第一次刷新就会把「存档里那一批」当成
-        // 新的上一批存回去，顺序反了会把用户上次的那批覆盖掉。
-        previousBatch = RecommendBatchStore.load(this)
+        // 上一批存档不阻塞首屏推荐请求：热命中直接取，冷启动交后台读取，
+        // 迟到结果仅在页面仍存活且未被本页刷新/恢复覆盖时补插顶部卡片。
+        val coldLoadSeq = if (RecommendBatchStore.isCacheInitialized()) {
+            previousBatch = RecommendBatchStore.peekCached()
+            previousBatchSettled = true
+            false
+        } else {
+            true
+        }
 
         // 教程（推荐页引导 + 主题说明）改由 BaseActivity 按 Tutorials 注册表集中触发
 
         refreshRecommend()
+
+        if (coldLoadSeq) {
+            RecommendBatchStore.loadAsync(this) { loaded ->
+                runOnUiThread { applyColdLoadedBatch(loaded) }
+            }
+        }
     }
 
     /**
@@ -272,7 +293,27 @@ class RecommendActivity : RefreshMainActivity() {
     private fun rememberPreviousBatch() {
         val snapshot = buildCurrentSnapshot() ?: return
         previousBatch = snapshot
+        previousBatchSettled = true
         RecommendBatchStore.persistAsync(this, snapshot)
+    }
+
+    /**
+     * 接收后台冷读返回的上一批存档；若页面已销毁、用户已刷新出新快照或已消费恢复行，则丢弃迟到结果。
+     * 补插顶部恢复行时保住当前首张可见卡片及其像素偏移。
+     */
+    private fun applyColdLoadedBatch(loaded: RecommendBatchStore.Snapshot?) {
+        if (isFinishing || isDestroyed || previousBatchSettled || previousBatch != null) return
+        if (loaded == null || loaded.cards.isEmpty()) return
+        previousBatch = loaded
+        val adapter = videoCardAdapter ?: return
+        val hadTopRow = adapter.isTopRowPosition(0)
+        val lm = recyclerView.layoutManager as? LinearLayoutManager
+        val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        val topOffset = if (firstPos != RecyclerView.NO_POSITION) lm?.findViewByPosition(firstPos)?.top ?: 0 else 0
+        syncRestoreRow()
+        if (!hadTopRow && adapter.isTopRowPosition(0) && !scrollToTopOnNextBatch && firstPos != RecyclerView.NO_POSITION) {
+            lm?.scrollToPositionWithOffset(firstPos + 1, topOffset)
+        }
     }
 
     /** 让顶部卡片与 [previousBatch] 保持一致：有存档就显示，没有就收起。 */
@@ -310,6 +351,7 @@ class RecommendActivity : RefreshMainActivity() {
         val adapter = videoCardAdapter ?: return
         // 只留一份：换回去之后再点就没有可回的地方了，下次下拉刷新会把这一批存成新的上一批
         previousBatch = null
+        previousBatchSettled = true
         RecommendBatchStore.clear(this)
         // 先收起卡片，后面两步 notify 用的就是纯卡片下标
         adapter.hideTopRow()
@@ -361,6 +403,7 @@ class RecommendActivity : RefreshMainActivity() {
         loading = true
         val generation = loadGeneration
         val requestPage = nextPage
+        val requestAppCursor = appCursor
         val pageSize = PerformanceManager.getPageSize()
         val requestFreshType = freshType
         freshType = if (freshType == 3) 4 else 3
@@ -371,13 +414,17 @@ class RecommendActivity : RefreshMainActivity() {
         val recent = ArrayList<Long>(recentUpMids)
         CenterThreadPool.run {
             try {
-                val list = postProcess(fetchBatch(source, requestFreshType, requestPage, pageSize), rerank, recent)
+                val batch = fetchBatch(source, requestFreshType, requestPage, pageSize, requestAppCursor)
+                val list = postProcess(batch.cards, rerank, recent)
 
                 runOnUiThread {
                     if (generation != loadGeneration) return@runOnUiThread
                     // 游标无条件前进：即使这一页全是已出现过的卡片，下一页也要换一批，
                     // 否则会永远卡在同一个 fresh_idx 上反复拿到同一批内容。
                     nextPage = RecommendPagePolicy.nextPage(requestPage)
+                    if (batch.nextAppCursor != null) {
+                        appCursor = batch.nextAppCursor
+                    }
                     // 按 bvid 去重：服务端偶尔会给回已出现过的卡片（翻页边界/推荐池重叠）
                     val newItems = RecommendPagePolicy.filterNewCards(list, loadedBvids, loadedTitles)
                     if (newItems.isEmpty()) {
@@ -449,15 +496,30 @@ class RecommendActivity : RefreshMainActivity() {
      * APP 源失败（凭据过期、风控、接口改版）不报错而是退回网页源——用户选了 APP 源却看到一块
      * 空白比看到网页推荐更糟，而推荐页本身没有「失败」的语义，只有「有没有内容」。
      */
+    /** 单批请求结果：工作线程只带回候选游标，不直接写回共享字段 [appCursor]。 */
+    private data class FetchBatchResult(
+        val cards: List<VideoCard>,
+        val nextAppCursor: String?
+    )
+
     private fun fetchBatch(
         source: RecommendSource,
         freshType: Int,
         page: Int,
-        pageSize: Int
-    ): List<VideoCard> = when (source) {
-        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize)
-        RecommendSource.APP -> fetchApp().ifEmpty { fetchWeb(freshType, page, pageSize) }
-        RecommendSource.WEB -> fetchWeb(freshType, page, pageSize)
+        pageSize: Int,
+        requestAppCursor: String
+    ): FetchBatchResult = when (source) {
+        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize, requestAppCursor)
+        RecommendSource.APP -> {
+            val app = fetchApp(requestAppCursor)
+            if (app.cards.isNotEmpty()) {
+                app
+            } else {
+                // APP 源失败或空结果回退网页源时，不覆写当前 appCursor。
+                FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
+            }
+        }
+        RecommendSource.WEB -> FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
     }
 
     private fun fetchWeb(freshType: Int, page: Int, pageSize: Int): List<VideoCard> {
@@ -466,16 +528,17 @@ class RecommendActivity : RefreshMainActivity() {
         return list
     }
 
-    /** APP 源一批；失败只记日志并返回空，由调用方决定退回网页源还是报错。 */
-    private fun fetchApp(): List<VideoCard> {
+    /** APP 源一批；失败只记日志并返回空与 null 候选游标，由调用方决定退回网页源还是报错。 */
+    private fun fetchApp(requestAppCursor: String): FetchBatchResult {
         val list = ArrayList<VideoCard>()
-        try {
-            appCursor = AppRecommendApi.getRecommend(list, appCursor)
+        return try {
+            val nextCursor = AppRecommendApi.getRecommend(list, requestAppCursor)
+            // 成功但为空时不推进游标，避免旧空回包把已生效游标回退/污染。
+            FetchBatchResult(list, if (list.isNotEmpty()) nextCursor else null)
         } catch (e: Exception) {
             Logu.w("APP 推荐流拉取失败：" + e)
-            list.clear()
+            FetchBatchResult(emptyList(), null)
         }
-        return list
     }
 
     /**
@@ -484,7 +547,12 @@ class RecommendActivity : RefreshMainActivity() {
      * 只有「网页源报错 **且** APP 源也没内容」才把异常抛出去，让页面走既有的 loadFail
      * （提示、重试都是现成的）；任何一路有内容就照常出列表——推荐流少一半也比空屏好。
      */
-    private fun fetchMixed(freshType: Int, page: Int, pageSize: Int): List<VideoCard> {
+    private fun fetchMixed(
+        freshType: Int,
+        page: Int,
+        pageSize: Int,
+        requestAppCursor: String
+    ): FetchBatchResult {
         var webError: Exception? = null
         val web: List<VideoCard>? = try {
             fetchWeb(freshType, page, pageSize)
@@ -493,9 +561,9 @@ class RecommendActivity : RefreshMainActivity() {
             Logu.w("混合源的网页一路拉取失败：" + e)
             null
         }
-        val app = fetchApp()
-        if (webError != null && app.isEmpty()) throw webError!!
-        return RecommendMixer.mix(web, app)
+        val app = fetchApp(requestAppCursor)
+        if (webError != null && app.cards.isEmpty()) throw webError!!
+        return FetchBatchResult(RecommendMixer.mix(web, app.cards), app.nextAppCursor)
     }
 
     /**
