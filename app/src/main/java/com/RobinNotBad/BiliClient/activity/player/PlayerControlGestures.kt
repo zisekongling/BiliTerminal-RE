@@ -22,7 +22,11 @@ import com.RobinNotBad.BiliClient.player.PlayerSeekCancelHitPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.SwipeSeekPlayheadPolicy
+import com.RobinNotBad.BiliClient.player.clearLongPressSpeedLockOffer
+import com.RobinNotBad.BiliClient.player.handleLongPressSpeedLockTouch
+import com.RobinNotBad.BiliClient.player.markLongPressBoostStarted
 import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
+import com.RobinNotBad.BiliClient.player.shouldDeferLongPressSwitchForSpeedLock
 import com.RobinNotBad.BiliClient.player.updateSpeedLockHint
 import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
@@ -257,6 +261,7 @@ internal fun PlayerActivity.setVideoGestures() {
                 applyLongPressHintScale()
                 parkSpeedHintForLongPress()
                 onLongClick = true
+                markLongPressBoostStarted(boostSpeed)
                 Logu.v("gesture", "longclick_down speed=$boostSpeed")
                 return@setOnLongClickListener true
             }
@@ -814,6 +819,7 @@ internal fun PlayerActivity.endLongPressBoost() {
     applySpeed(currentSpeed)
     unparkSpeedHintAfterLongPress()
     text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
+    clearLongPressSpeedLockOffer()
 }
 
 /**
@@ -843,6 +849,10 @@ private fun PlayerActivity.applyLongPressHintScale() {
 private fun PlayerActivity.handlePlayerTouchExtras(event: MotionEvent): Boolean {
     // 缩放诊断（反馈 #128 / #102）：这两个分支跑在缩放判定之前，谁把事件抢走了要留痕，
     // 否则「捏合没反应」在日志里看不出是被前一个分支吞掉的。只是字段赋值，不影响返回值。
+    if (handleLongPressSpeedLockTouch(event)) {
+        zoomDiagSwallowedBy = PlayerTouchBranch.SPEED_LOCK_CAPSULE
+        return true
+    }
     if (handleLongPressSwitchTouch(event)) {
         zoomDiagSwallowedBy = PlayerTouchBranch.LONG_PRESS_SWITCH
         return true
@@ -896,6 +906,13 @@ private fun PlayerActivity.handleLongPressSwitchTouch(event: MotionEvent): Boole
                 touchSlopPx = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
             )
             if (direction == LongPressSwitchPolicy.NONE) return false
+            if (direction == LongPressSwitchPolicy.PREVIOUS &&
+                shouldDeferLongPressSwitchForSpeedLock(
+                    rawX = event.rawX,
+                    rawY = event.rawY,
+                    dyPx = event.y - longPressSwitchStartY,
+                )
+            ) return false
             longPressSwitchConsumed = true
             // 先复位倍速，再切页：切页会重建播放器，留着长按态会污染新实例的 speed。
             endLongPressBoost()
@@ -937,8 +954,7 @@ private fun PlayerActivity.cancelSwipeSeekIfActive() {
  */
 private fun PlayerActivity.updateSwipeSeekCancelState(rawX: Float, rawY: Float) {
     val overHint = seek_cancel_hint.visibility == View.VISIBLE &&
-        seek_cancel_hint.getGlobalVisibleRect(swipeSeekCancelRect) &&
-        isTouchOnSeekCancelHint(rawX, rawY)
+        isTouchOnCapsule(seek_cancel_hint, rawX, rawY)
     if (overHint == swipeSeekCancelled) return
     swipeSeekCancelled = overHint
     seek_cancel_hint.setText(if (overHint) R.string.player_seek_cancel_release else R.string.player_seek_cancel)
@@ -946,13 +962,15 @@ private fun PlayerActivity.updateSwipeSeekCancelState(rawX: Float, rawY: Float) 
 }
 
 /**
- * 屏幕坐标 ([rawX], [rawY]) 是否压在「取消」胶囊**画出来的那块**上。
+ * 屏幕坐标 ([rawX], [rawY]) 是否压在底部胶囊**画出来的那块**上。
  *
  * 胶囊矩形是窗口坐标，触摸点是屏幕坐标，两者之差就是窗口在屏幕上的原点——
  * 用 `decorView` 的位置取它（DecorView 恒在窗口原点，窗口内边距落在内容视图上，不会带偏）。
  * 这样命中区跟着窗口走，与胶囊真正被画出来的位置一致，不受状态栏 / 挖孔 / 悬浮窗影响。
+ * 横滑「取消」与长按 3X 的锁定胶囊共用这套坐标口径。
  */
-private fun PlayerActivity.isTouchOnSeekCancelHint(rawX: Float, rawY: Float): Boolean {
+internal fun PlayerActivity.isTouchOnCapsule(capsule: View, rawX: Float, rawY: Float): Boolean {
+    if (!capsule.getGlobalVisibleRect(swipeSeekCancelRect)) return false
     val decorView = window?.decorView ?: return false
     decorView.getLocationOnScreen(swipeSeekWindowOrigin)
     return PlayerSeekCancelHitPolicy.contains(
@@ -965,6 +983,26 @@ private fun PlayerActivity.isTouchOnSeekCancelHint(rawX: Float, rawY: Float): Bo
         screenX = rawX,
         screenY = rawY
     )
+}
+
+/**
+ * 长按 3X 向下拖向胶囊时，判断手指是否还在「可能落到胶囊上」的走廊里：
+ * 横向放宽 [extraPx]，纵向只要求还没越过胶囊下沿（上面整段都要让路，否则半路就先触发切上一条）。
+ * 超过下沿或横向移出走廊后返回 false，让原有「长按后纵向划切视频」继续接管。
+ */
+internal fun PlayerActivity.isRawPointWithinSpeedLockReach(
+    capsule: View,
+    rawX: Float,
+    rawY: Float,
+    extraPx: Float,
+): Boolean {
+    if (!capsule.getGlobalVisibleRect(swipeSeekCancelRect)) return false
+    val decorView = window?.decorView ?: return false
+    decorView.getLocationOnScreen(swipeSeekWindowOrigin)
+    val left = swipeSeekCancelRect.left + swipeSeekWindowOrigin[0] - extraPx
+    val right = swipeSeekCancelRect.right + swipeSeekWindowOrigin[0] + extraPx
+    val bottom = swipeSeekCancelRect.bottom + swipeSeekWindowOrigin[1] + extraPx
+    return rawX >= left && rawX <= right && rawY <= bottom
 }
 
 /**

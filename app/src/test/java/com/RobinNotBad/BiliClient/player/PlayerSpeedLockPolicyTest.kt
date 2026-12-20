@@ -43,4 +43,28 @@ class PlayerSpeedLockPolicyTest {
         assertEquals(2.0f, PlayerSpeedLockPolicy.speedFor(unlocked, 2.0f), 0.0001f)
         assertEquals(4.0f, PlayerSpeedLockPolicy.speedFor(unlocked, 9f), 0.0001f)
     }
+
+    @Test
+    fun onlyThreeTimesBoostOffersTheCapsule() {
+        assertTrue(PlayerSpeedLockPolicy.isLockableBoost(3.0f))
+        assertTrue(PlayerSpeedLockPolicy.isLockableBoost(3.0005f))
+        assertFalse(PlayerSpeedLockPolicy.isLockableBoost(2.0f))
+        assertFalse(PlayerSpeedLockPolicy.isLockableBoost(3.1f))
+        assertFalse(PlayerSpeedLockPolicy.isLockableBoost(Float.NaN))
+    }
+
+    @Test
+    fun capsuleFollowsLongPressHoverAndLockTransitions() {
+        val hidden = PlayerSpeedLockPolicy.CapsuleMode.HIDDEN
+        val offer = PlayerSpeedLockPolicy.CapsuleMode.BOOST_OFFER
+        val release = PlayerSpeedLockPolicy.CapsuleMode.RELEASE_TO_LOCK
+        val locked = PlayerSpeedLockPolicy.CapsuleMode.LOCKED
+
+        assertEquals(offer, PlayerSpeedLockPolicy.capsuleMode(false, true, false, false))
+        assertEquals(release, PlayerSpeedLockPolicy.capsuleMode(false, true, true, false))
+        assertEquals(locked, PlayerSpeedLockPolicy.capsuleMode(true, true, true, false))
+        assertEquals(hidden, PlayerSpeedLockPolicy.capsuleMode(false, false, false, false))
+        assertEquals(hidden, PlayerSpeedLockPolicy.capsuleMode(false, true, true, true))
+        assertEquals(hidden, PlayerSpeedLockPolicy.capsuleMode(true, false, false, true))
+    }
 }
