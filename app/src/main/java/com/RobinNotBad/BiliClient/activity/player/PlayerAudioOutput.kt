@@ -16,6 +16,7 @@ import com.RobinNotBad.BiliClient.player.PlayerExternalAudioSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
+import com.RobinNotBad.BiliClient.player.releaseSpeedLockForExternalAudio
 import com.RobinNotBad.BiliClient.player.SilentPlayPolicy
 import com.RobinNotBad.BiliClient.player.SpeakerWarnPolicy
 import com.RobinNotBad.BiliClient.util.AudioOutputDetector
@@ -590,11 +591,16 @@ internal fun PlayerActivity.applySpeedToExternalAudio(speed: Float): Boolean {
  * 而不是直接 setSpeed(1f)，是为了让提示文字、弹幕速度与播放器三者一致（本来就一起改的）。
  */
 private fun PlayerActivity.lockSpeedForExternalAudio() {
+    // 外挂音轨被迫固定 1x 时，3X 锁定已无法成立：先收掉底部胶囊，并优先把锁定前的倍速
+    // 留给外部音轨解锁后恢复（此时 currentSpeed 可能还是刚应用上的 3X）。
+    val speedLockRestore = releaseSpeedLockForExternalAudio()
     externalAudioSpeedLocked = true
     externalAudioSpeedApplied = false
     // 反馈 #287：判的是真值不是下标——自定义 1.02 之类也要被按回 1x 并记住。
-    if (abs(currentSpeed - 1.0f) > 0.001f) {
-        if (speedBeforeExternalAudioLock < 0f) speedBeforeExternalAudioLock = currentSpeed
+    if (abs(currentSpeed - 1.0f) > 0.001f || speedLockRestore != null) {
+        if (speedBeforeExternalAudioLock < 0f) {
+            speedBeforeExternalAudioLock = speedLockRestore ?: currentSpeed
+        }
         seekbar_speed.progress = speedNormalIndex
         applySpeedFromSeekbar()
     }

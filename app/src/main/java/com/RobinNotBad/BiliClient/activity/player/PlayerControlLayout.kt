@@ -32,6 +32,7 @@ import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
 import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSlider
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
@@ -39,6 +40,11 @@ import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
+import com.RobinNotBad.BiliClient.player.activateSpeedLock
+import com.RobinNotBad.BiliClient.player.cancelSpeedLock
+import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
+import com.RobinNotBad.BiliClient.player.updateSpeedLockHint
+import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -173,6 +179,10 @@ internal fun PlayerActivity.findview() {
         }
         seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
         seek_cancel_hint.setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
+        findViewById<TextView>(R.id.btn_speed_lock).setBackgroundResource(R.drawable.strict_player_action)
+        findViewById<TextView>(R.id.btn_speed_lock).setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
+        findViewById<TextView>(R.id.speed_lock_hint).setBackgroundResource(R.drawable.strict_player_action)
+        findViewById<TextView>(R.id.speed_lock_hint).setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
         text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
         text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
         setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
@@ -820,6 +830,7 @@ internal fun PlayerActivity.applyLockPhase(phase: PlayerLockPolicy.Phase, autoHi
     // 锁定瞬间可能正好捏到一半：手势层之后收不到事件，把「正在缩放」标志清掉，
     // 免得解锁后的第一串单指拖动被当成上一轮缩放的尾巴。
     if (!PlayerLockPolicy.scaleAllowed(target)) scaleGestureListener?.scaling = false
+    updateSpeedLockHint()
     if (autoHideMs > 0L) mainHandler?.postDelayed(hideLockIcon, autoHideMs)
     // 锁定/解锁改了 control_layout 的可见性，正是「捏合没反应」的可疑时机，状态变了留一条
     zoomDiagTraceState("lock")
@@ -968,18 +979,23 @@ internal fun PlayerActivity.hideAllCards() {
 
 internal fun PlayerActivity.initSpeedButton() {
     text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
-    text_speed.setOnClickListener { layout_speed.visibility = View.VISIBLE }
+    text_speed.setOnClickListener {
+        if (speedLockState.active) rejectSpeedLockChange() else layout_speed.visibility = View.VISIBLE
+    }
     // 反馈 #287：长按倍速文字直接输数值；新 UI 那个小字是独立控件，点它也能进。
     text_speed.setOnLongClickListener {
-        showSpeedInputDialog()
+        if (speedLockState.active) rejectSpeedLockChange() else showSpeedInputDialog()
         true
     }
     text_newspeed.setOnClickListener { showSpeedInputDialog() }
+    findViewById<TextView>(R.id.btn_speed_lock).setOnClickListener { activateSpeedLock() }
+    findViewById<TextView>(R.id.speed_lock_hint).setOnClickListener { cancelSpeedLock(showMessage = true) }
     layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
     if (!isLiveMode && !speedDefaultApplied) {
         speedDefaultApplied = true
         applyDefaultSpeed()
     }
+    updateSpeedLockHint()
     if (hasBound_button_pool) buttonSlots?.syncMirrors()
 }
 

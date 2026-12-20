@@ -3425,6 +3425,11 @@
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
+    <!-- 锁定 3 倍速：倍速面板入口、底部常驻胶囊（点击取消）及拒绝调速提示 -->
+    <string name="player_speed_lock">锁定 3X</string>
+    <string name="player_speed_lock_active">3X·锁定中</string>
+    <string name="player_speed_lock_cancelled">已取消 3X 锁定</string>
+    <string name="msg_player_speed_lock_rejected">3X 已锁定，点底部「3X·锁定中」可取消</string>
     <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
     <string name="player_seek_delta_forward">+%1$d 秒</string>
     <string name="player_seek_delta_backward">-%1$d 秒</string>
