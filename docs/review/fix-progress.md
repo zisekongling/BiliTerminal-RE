@@ -18,6 +18,7 @@
 
 ## 1. 当前版本状态
 
+- **26.12.21 主线审查回归修复**：统一顶栏、通用页面和设置的圆屏有效态，消除顶栏编译阻断；修复 AU 持久队列丢失曲目 ID、听视频解除 3X 不恢复、软件旋屏有边距时偏移、推荐存档回调丢失、菜单重建丢续播入口和下载忽略日期格式的重试时间。**未验证（真机 / 人工）**：系统漏报圆屏的手表布局、软件旋屏边距与触点、听视频解除锁速的实际手感。
 - **26.12.20 播放页锁定 3X（按交互反馈重做，L0 已验，真机待验）**：上一版误把锁定入口放进倍速面板，现改为与横滑调进度的「取消」胶囊同款的长按流程：长按进入 3 倍速后底部浮现「拖到这里锁定3X」；保持按住并把手指移到胶囊上，变成「松手锁定3X」；松手即锁定为 3.0 倍速，胶囊变为半透明「点我解除3X锁定」，再点解除并恢复锁定前倍速。锁定期滑条拖动会弹回、倍速弹窗直接拒绝、长按加速与切集不改变 3 倍速；外挂音轨被迫锁 1x 时自动解除。状态与口径集中在 `PlayerSpeedLockPolicy` / `PlayerSpeedLockControl.kt`，长按拖入判定与横滑取消共用 `PlayerSeekCancelHitPolicy`，新增模式与可用性单测。**L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:testCoexistDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:assembleDebug --no-parallel --max-workers=1` 通过；standard / coexist 两套各 6 例、0 失败，两个 flavor 的 Debug 包均编译成功。**未验证（真机 / 人工）**：长按后拖入胶囊的手感与命中区域、胶囊待松手/锁定后的半透明显示、圆屏与方屏的位置遮挡，以及锁定/恢复时播放器与弹幕速度是否一致、横滑与切集让位是否正常。
 - **26.12.20 音频区 au 数据层/后台播放与表冠、圆屏自动启用（L0 已验，真机待验）**：
   - **音频区**：移植 `AudioApi` 与 `Audio{Menu,Song,Stream}`，`AudioTrack.audioSid` 作为 au 身份与缓存键（`au:<sid>` / `au_<sid>`），`AudioPrefetchManager` 走音频区取流并升级 https CDN；`AudioPlayerService` 的 au 曲目跳过分P、合集与 B 站视频字幕补全，直接播放并拉取音频区 LRC 歌词；`AudioLyricProvider` 新增 `AU_LYRIC` 来源且不误查视频字幕。**L0**：`assembleDebug` 与 standard/coexist 全量单测通过（5340 / 5342 例，新增 `AudioAuSupportTest` 6 例）。
