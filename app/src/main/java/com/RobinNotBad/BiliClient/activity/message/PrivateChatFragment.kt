@@ -19,6 +19,9 @@ import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.RecyclerView
 
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MessagePresentationViews
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.RobinNotBad.BiliClient.activity.EmoteActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.api.EmoteApi
@@ -101,9 +104,14 @@ class PrivateChatFragment : Fragment() {
         val sessionType = host().privateMsgSessionType()
         val maxSeqno = host().privateMsgMaxSeqno()
         val canCompose = !host().isSystemSession() && sessionType == PrivateMsgApi.SESSION_TYPE_USER && uid > 0
+        // Only a native peer conversation is eligible; service/system/group views keep their UI.
+        val hasPlugins = canCompose && !requireActivity().isFinishing && AppThemeStore.hasActivePluginOverrides(requireContext().filesDir)
+        val presentation = if (hasPlugins) (requireActivity() as? BaseActivity)?.resolvedAppearance()
+            ?.takeUnless { it.watchComfort.nativeLayout }?.nativeModules?.message else null
+        MessagePresentationViews.spaceRows(msgView, presentation?.rowGapDp)
         if (canCompose && !requireActivity().isFinishing) {
             val dir = requireContext().filesDir
-            val authored = if (AppThemeStore.hasActivePluginOverrides(dir)) {
+            val authored = if (hasPlugins) {
                 val store = AppThemeStore.get(dir)
                 val cfg = store.currentConfig()
                 val def = store.registry.get(cfg.pageThemeOverrides["message.private"] ?: cfg.effectiveThemeId)
@@ -111,12 +119,16 @@ class PrivateChatFragment : Fragment() {
             } else null
             // A theme trial can expire while typing. Keep one host-default editor for this recreated
             // chat so Android can restore its native text/selection, but do not retain the old theme.
-            val spec = authored ?: if (savedInstanceState?.getBoolean("dm.compose.hasDraft") == true) MessageComposerSpec() else null
+            // Decorating bubbles alone must not change how the host opens its editor. A declared
+            // tool grid does need the native inline editor, with stock controls when v1 is absent.
+            val spec = authored ?: if (presentation?.toolColumns != null || savedInstanceState?.getBoolean("dm.compose.hasDraft") == true)
+                MessageComposerSpec() else null
             if (spec != null && view is RelativeLayout) {
                 composer = InlinePrivateComposer(requireActivity(), view, msgView, writeMsgBtn as TextView, spec,
                     jump = { if (list.isNotEmpty()) msgView.scrollToPosition(list.lastIndex) },
                     pickImage = { pickInlineImage.launch(ImagePickerActivity.intent(requireContext())) },
                     pickEmote = { pickInlineEmote.launch(Intent(requireContext(), EmoteActivity::class.java).putExtra("from", EmoteApi.BUSINESS_IM)) },
+                    toolColumns = presentation?.toolColumns ?: 1,
                     send = { text, image ->
                         privateSender.send(requireActivity(), uid, text, image)
                     })
@@ -178,14 +190,14 @@ class PrivateChatFragment : Fragment() {
                 Collections.reverse(list)
                 emoteArray = PrivateMsgApi.getEmoteJsonArray(allMsg)
                 val hostActivity = activity ?: return@run
-                adapter = PrivateMsgAdapter(list, emoteArray, hostActivity)
+                adapter = PrivateMsgAdapter(list, emoteArray, hostActivity, presentation)
                 adapter!!.onRecall = { msg -> recallMessage(msg) }
 
                 if (maxSeqno > 0) ackTo(maxSeqno, uid, sessionType)
                 else Log.w("PrivateChatFragment", "缺 max_seqno，跳过自动已读")
 
                 activity?.runOnUiThread {
-                    if (!isAdded || isDetached) return@runOnUiThread
+                    if (!isAdded || this@PrivateChatFragment.view !== view) return@runOnUiThread
                     val manager = CustomLinearManager(requireContext())
                     manager.stackFromEnd = true
                     msgView.layoutManager = manager
@@ -347,11 +359,19 @@ class PrivateChatFragment : Fragment() {
                     for (i in 0 until emotes.length()) emoteArray.put(emotes.getJSONObject(i))
                     val holdPosition = composer?.expanded == true ||
                         (manual && fresh.any { it.uid == uid } && composer?.incoming(!msgView.canScrollVertically(1)) == true)
+                    // stackFromEnd normally follows inserts. Anchor the same native row/pixel if
+                    // the user is editing or reading history; do not focus the list or the launcher.
+                    val layout = msgView.layoutManager as? LinearLayoutManager
+                    val anchor = if (holdPosition && layout != null) {
+                        val pos = layout.findFirstVisibleItemPosition()
+                        layout.findViewByPosition(pos)?.let { pos to (layout.getDecoratedTop(it) - msgView.paddingTop) }
+                    } else null
                     val first = list.size
                     list.addAll(fresh)
                     adapter?.notifyItemRangeInserted(first, fresh.size)
                     if (first > 0) adapter?.notifyItemChanged(first - 1)
-                    if (!holdPosition) msgView.smoothScrollToPosition(list.lastIndex)
+                    if (anchor != null) layout?.scrollToPositionWithOffset(anchor.first, anchor.second)
+                    else if (!holdPosition) msgView.smoothScrollToPosition(list.lastIndex)
                 }
                 ackTo(newList.last().msgSeqno, uid, sessionType)
             } catch (e: Exception) {

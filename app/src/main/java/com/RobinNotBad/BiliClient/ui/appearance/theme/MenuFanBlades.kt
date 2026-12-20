@@ -25,6 +25,7 @@ internal class MenuFanBlades(context: Context, private val fill: Int, private va
         bounds.set(g.cx - r, g.cy - r, g.cx + r, g.cy + r)
         paint.strokeWidth = g.outer - g.inner
         for (i in 0 until g.count) {
+            if (!g.occupied(i)) continue
             paint.color = if (i == highlight) accent else fill
             canvas.drawArc(bounds, -90f + (i - 0.5f) * g.step + g.gap / 2,
                 g.step - g.gap, false, paint)

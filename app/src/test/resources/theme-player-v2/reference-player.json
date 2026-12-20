@@ -1,0 +1,15 @@
+{
+  "source": "qqcumber100/Re-BiliTerminal@ae293c7993dc6b2da025e0d4a111dec028fb95aa:QookieHudView.java",
+  "explanation": "Reference Java uses 0° at 3 o'clock. Host uses 0° at 12 o'clock (+90°). The two expanded positions are the two fully visible resting slots; no reference Java or artwork is bundled.",
+  "referenceAngles": [-142, -38, 38, 64, 90, 116, 142, 180],
+  "side": 350, "diameter": 48,
+  "ids": ["back", "shortcut_a", "more", "vol_up", "play", "vol_down", "shortcut_b", "lock"],
+  "centers": [[69,92], [281,92], [281,258], [234,296], [175,310], [116,296], [69,258], [40,175]],
+  "module": {
+    "buttonAngles": {"back":-52,"shortcut_a":52,"more":128,"vol_up":154,"play":180,"vol_down":206,"shortcut_b":232,"lock":270},
+    "radiusPermille": 771,
+    "moreArc": {"id": "actions", "slotAngles": [78.5, 101.5]},
+    "playHold": "sleep_timer"
+  },
+  "alternativeSketch": {"playHold":"velocity_seek","dial":{"slowSecondsPerTurn":60,"fastSecondsPerTurn":360,"slowDegPerSec":60,"fastDegPerSec":360}}
+}

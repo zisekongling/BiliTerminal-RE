@@ -42,15 +42,31 @@ object MenuSurfaceContract {
 
 sealed class MenuCell {
     data class Entry(val index: Int) : MenuCell()
+    /** 保留物理角度的空槽，不绘制、不聚焦，也不接收点击。 */
+    object Empty : MenuCell()
     object Previous : MenuCell()
     object Next : MenuCell()
 }
 
 /** Every real item appears exactly once in input order. Top/bottom paging cells and equal angles coexist. */
 object MenuPages {
-    fun plan(count: Int, capacity: Int): List<List<MenuCell>> {
+    fun plan(count: Int, capacity: Int, mode: MenuWheelV2.Paging = MenuWheelV2.Paging.ADAPTIVE): List<List<MenuCell>> {
         require(capacity in setOf(4,6,8))
         if (count <= 0) return emptyList()
+        if (mode == MenuWheelV2.Paging.FIXED_POLES_CYCLIC) {
+            if (count <= 8) return listOf(List(count) { MenuCell.Entry(it) })
+            // 固定 8 个几何位置；只留空末页缺的目的地，上下翻始终可见。
+            return List((count - 1) / 6 + 1) { page ->
+                var item = page * 6
+                List(8) { slot ->
+                    when (slot) {
+                        0 -> MenuCell.Previous
+                        4 -> MenuCell.Next
+                        else -> if (item < count) MenuCell.Entry(item++) else MenuCell.Empty
+                    }
+                }
+            }
+        }
         val out = mutableListOf<List<MenuCell>>()
         var start = 0
         while (start < count) {
@@ -70,6 +86,18 @@ object MenuPages {
             start += take
         }
         return out
+    }
+
+    /** 只接受宿主的上下翻页动作；旧分页到边界就停，新分页首尾相接。 */
+    fun turn(page: Int, pages: Int, cell: MenuCell, mode: MenuWheelV2.Paging): Int {
+        if (pages <= 1) return 0
+        val current = page.coerceIn(0, pages - 1)
+        val cyclic = mode == MenuWheelV2.Paging.FIXED_POLES_CYCLIC
+        return when (cell) {
+            MenuCell.Previous -> if (current > 0) current - 1 else if (cyclic) pages - 1 else 0
+            MenuCell.Next -> if (current < pages - 1) current + 1 else if (cyclic) 0 else current
+            else -> current
+        }
     }
 }
 

@@ -31,6 +31,8 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TimeUtil
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MessagePresentationV2
+import com.RobinNotBad.BiliClient.ui.appearance.theme.MessagePresentationViews
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
 import com.bumptech.glide.load.DecodeFormat
@@ -40,10 +42,11 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-class PrivateMsgAdapter(
+class PrivateMsgAdapter @JvmOverloads constructor(
     private val mPrivateMsgList: List<PrivateMessage>,
     private val emoteArray: JSONArray,
-    private val context: Context
+    private val context: Context,
+    private val presentation: MessagePresentationV2? = null
 ) : RecyclerView.Adapter<PrivateMsgAdapter.ViewHolder>() {
 
     private var selfUid: Long = -1
@@ -81,7 +84,9 @@ class PrivateMsgAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.cell_private_msg, parent, false)
-        return ViewHolder(view)
+        return ViewHolder(view).also { holder ->
+            presentation?.let { MessagePresentationViews.bubble(holder.textContentCard, holder.textContentTv, it) }
+        }
     }
 
     @SuppressLint("SetTextI18n")

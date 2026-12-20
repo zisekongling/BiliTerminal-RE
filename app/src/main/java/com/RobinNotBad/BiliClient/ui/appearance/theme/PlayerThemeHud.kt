@@ -17,7 +17,7 @@ import kotlin.math.hypot
 
 /** All data received from the playing Activity are display values, never a player or a Context for the plugin. */
 internal data class HudState(val position: Long, val duration: Long, val playing: Boolean, val ready: Boolean,
-                             val title: String, val clock: String, val battery: String)
+                             val title: String, val clock: String, val battery: String, val sourceCid: Long = 0L)
 
 /** Distinguish touch callbacks (including CANCEL) from TalkBack / hardware key actions. */
 internal class HudSeekBar(context: android.content.Context) : SeekBar(context) {
@@ -36,7 +36,8 @@ internal class PlayerThemeHud private constructor(
     private val seek: (Long) -> Unit,
     private val available: (String) -> Boolean,
     private val interact: () -> Unit,
-    private val useStock: () -> Unit
+    private val useStock: () -> Unit,
+    private val controlsV2: PlayerControlsV2?
 ) {
     private val frame = FrameLayout(activity)
     private val scenes = mutableMapOf<PlayerControlScene, View>()
@@ -74,6 +75,8 @@ internal class PlayerThemeHud private constructor(
     private data class Parked(val parent: ViewGroup, val child: View, val index: Int, val lp: ViewGroup.LayoutParams)
 
     companion object {
+        internal const val STOCK_CONTROL_TAG = "host:player_theme_stock"
+
         fun create(activity: Activity, snapshot: () -> HudState, execute: (String) -> Unit,
                    seek: (Long) -> Unit, available: (String) -> Boolean, interact: () -> Unit, useStock: () -> Unit,
                    rebind: () -> Unit): PlayerThemeHud? {
@@ -87,14 +90,22 @@ internal class PlayerThemeHud private constructor(
             val keys = if (multi) PlayerControlScene.values().map { it.target } else listOf(PlayerHudContract.TARGET)
             val variantSupported: (ScreenProfile) -> Boolean =
                 if (multi) { { true } } else PlayerHudContract::roundSupported
-            val hud = PlayerThemeHud(activity, snapshot, execute, seek, available, interact, useStock)
-            val viewport = FrameLayout(activity)
+            val controlsV2 = look.nativeModules.player
+            val hud = PlayerThemeHud(activity, snapshot, execute, seek, available, interact, useStock, controlsV2)
+            val viewport = FrameLayout(activity).apply {
+                clipChildren = true
+                clipToPadding = true
+            }
             val insets = profile.safeInsetsPx
             val minInset = look.watchComfort.minRoundInsetPx
             for (container in listOf(hud.frame, hud.lockedFrame)) {
                 container.setPadding(maxOf(insets.left, minInset), maxOf(insets.top, minInset),
                     maxOf(insets.right, minInset), maxOf(insets.bottom, minInset))
             }
+            val lane = PlayerHudEscapeLane.forDensity(activity.resources.displayMetrics.density, reserve = controlsV2 != null)
+            if (controlsV2 != null && !lane.fits(
+                    profile.availableWidthPx - hud.frame.paddingLeft - hud.frame.paddingRight,
+                    profile.availableHeightPx - hud.frame.paddingTop - hud.frame.paddingBottom)) return null
             var variantChecks: (() -> Boolean)? = null
             for (key in keys) {
                 val path = look.layoutOverrides[key] ?: return null
@@ -123,9 +134,14 @@ internal class PlayerThemeHud private constructor(
                 }
             }
             variantChecks?.let { hud.variantStillCurrent = it }
-            hud.frame.addView(viewport, FrameLayout.LayoutParams(-1, -1))
-            // The host escape is outside the author tree, always layered last. It cannot be removed or rebound.
+            // A higher drawing layer alone would still steal the 0° radial button's tap on a compact watch.
+            // For v2 reserve the entire top lane, so scene changes, offsets and author clipChildren=false
+            // cannot place a themed touch or drawing target under the host escape.
+            hud.frame.clipChildren = true
+            hud.frame.addView(viewport, FrameLayout.LayoutParams(-1, -1).apply { topMargin = lane.authorTop })
             val escape = TextView(activity).apply {
+                tag = STOCK_CONTROL_TAG
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 setText(R.string.player_theme_hud_stock)
                 setTextColor(android.graphics.Color.WHITE)
                 setBackgroundColor(0xDC242424.toInt())
@@ -134,9 +150,8 @@ internal class PlayerThemeHud private constructor(
                 isFocusable = true
                 setOnClickListener { useStock() }
             }
-            val d = activity.resources.displayMetrics.density
-            hud.frame.addView(escape, FrameLayout.LayoutParams((64*d).toInt(), (30*d).toInt(),
-                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = (4*d).toInt() })
+            hud.frame.addView(escape, FrameLayout.LayoutParams(lane.buttonWidth, lane.buttonHeight,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = lane.buttonTop })
             return hud
         }
     }
@@ -241,7 +256,24 @@ internal class PlayerThemeHud private constructor(
             v.setOnClickListener { if (v.isShown && v.isEnabled) action(n) }
             v.contentDescription = n.text?.takeIf { it.isNotBlank() } ?: actionLabel(n.action)
         }
-        if (n.gesture == "dialSeek") wireDial(v)
+        val module = controlsV2?.takeUnless { scene == PlayerControlScene.LOCKED }
+        if (v is ThemeRadialLayout && module != null) {
+            val controller = PlayerRadialController(v, n, module, scene == PlayerControlScene.MORE, {
+                // Only for unsafe AND unusable v1 geometry. An inactive scene must not evict the visible HUD.
+                if (frame.parent != null && foreground && !locked && v.isShown) useStock()
+            }) { active ->
+                if (active) { held = v; interact() }
+                else if (held === v) { held = null; if (foreground && shown && !locked) interact() }
+            }
+            v.playerControls = controller
+            cancelInputs += controller::cancel
+        }
+        // Only the fixed native play button receives the policy. Binding a shortcut to "toggle"
+        // does not turn that independent shortcut into a second timer/dial surface.
+        if (n.type == "button" && n.action == "@player/toggle" && n.actionSetting == null &&
+            (n.gesture == "dialSeek" || (module != null && module.playHold != "inherit"))) {
+            wireDial(v, module)
+        }
         if (n.gesture == "holdRepeat") wireRepeat(v)
         if (v is HudSeekBar) wireSeek(v)
     }
@@ -324,24 +356,67 @@ internal class PlayerThemeHud private constructor(
         })
     }
 
-    private fun wireDial(v: View) {
-        val router = HudPressRouter()
+    private fun wireDial(v: View, module: PlayerControlsV2?) {
+        val timer = module?.playHold == "sleep_timer"
+        val velocity = module?.takeIf { it.playHold == "velocity_seek" }?.dial
+        val router = HudPressRouter(velocity)
+        var startCid = 0L
+        var startDuration = 0L
+        fun active() = !locked && foreground && shown && v.isShown && v.isEnabled
+        fun openTimer(): Boolean {
+            if (!active() || !available("@player/sleep_timer")) return false
+            interact()
+            execute("@player/sleep_timer")
+            return true
+        }
+        // Long-click is also reachable from an accessibility service without a simulated touch.
+        if (timer) v.setOnLongClickListener { openTimer() }
+        if (velocity != null) v.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (active() && available("@player/seek_forward")) {
+                    info.isScrollable = true
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                }
+            }
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
+                val fixed = when (action) {
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> "@player/seek_forward"
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> "@player/seek_back"
+                    else -> return super.performAccessibilityAction(host, action, args)
+                }
+                if (!active() || !available(fixed)) return false
+                interact(); execute(fixed); return true
+            }
+        }
         val screen = IntArray(2)
         var downX = 0f; var downY = 0f
         val slop = ViewConfiguration.get(activity).scaledTouchSlop
         fun angle(x: Float, y: Float): Double? {
-            frame.getLocationOnScreen(screen)
-            val dx = x - screen[0] - frame.width / 2f
-            val dy = y - screen[1] - frame.height / 2f
+            // A v2 dial may live in an inset/asymmetric orbit. Use the center of the same
+            // padded container that laid out its children, not the center of the physical screen.
+            var parent = v.parent
+            while (velocity != null && parent is View && parent !is ThemeRadialLayout) parent = parent.parent
+            val orbit = if (velocity != null) (parent as? ThemeRadialLayout ?: frame) else frame
+            orbit.getLocationOnScreen(screen)
+            val dx = x - screen[0] - (orbit.width + if (velocity != null) orbit.paddingLeft-orbit.paddingRight else 0) / 2f
+            val dy = y - screen[1] - (orbit.height + if (velocity != null) orbit.paddingTop-orbit.paddingBottom else 0) / 2f
             return if (hypot(dx.toDouble(), dy.toDouble()) <= slop) null
                 else Math.toDegrees(atan2(dx.toDouble(), -dy.toDouble()))
         }
         val arm = Runnable {
-            val s = snapshot()
-            if (s.ready && foreground && frame.isShown && v.isEnabled &&
-                router.arm(angle(downX, downY), s.position, s.duration)) {
-                dragOwner = v; preview = s.position; interact()
+            if (!active()) { router.cancel(); return@Runnable }
+            if (timer) {
+                if (router.consumeHold()) openTimer()
+                return@Runnable
             }
+            val s = snapshot()
+            if (s.ready && (velocity == null || available("@player/seek_forward")) &&
+                router.arm(angle(downX, downY), s.position, s.duration, android.os.SystemClock.uptimeMillis())) {
+                startCid = s.sourceCid; startDuration = s.duration
+                dragOwner = v; preview = s.position; interact()
+            } else if (velocity != null) router.consumeHold()
         }
         fun cancelLocal() {
             v.removeCallbacks(arm); v.isPressed = false; router.cancel()
@@ -357,15 +432,26 @@ internal class PlayerThemeHud private constructor(
                     v.postDelayed(arm, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    // Use batched Android samples, not delivery frequency, to compute angular speed.
+                    if (velocity != null && router.dragging) for (i in 0 until e.historySize) {
+                        val x = e.rawX + e.getHistoricalX(i) - e.x
+                        val y = e.rawY + e.getHistoricalY(i) - e.y
+                        router.move(angle(x,y), false, e.getHistoricalEventTime(i))
+                    }
                     val newPreview = router.move(angle(e.rawX, e.rawY),
-                        hypot((e.rawX-downX).toDouble(), (e.rawY-downY).toDouble()) > slop)
+                        hypot((e.rawX-downX).toDouble(), (e.rawY-downY).toDouble()) > slop, e.eventTime)
                     if (!router.pending) cancelLocal()
                     else if (router.dragging && newPreview != null) { preview = newPreview; refresh() }
                 }
                 MotionEvent.ACTION_UP -> {
-                    when (val result = router.up(angle(e.rawX, e.rawY))) {
+                    when (val result = router.up(angle(e.rawX, e.rawY), e.eventTime)) {
                         HudPressResult.Toggle -> v.performClick()
-                        is HudPressResult.Seek -> { preview = result.target; endDrag(v, true) }
+                        is HudPressResult.Seek -> {
+                            val stillCurrent = velocity == null || (active() && available("@player/seek_forward") &&
+                                snapshot().let { it.ready && it.sourceCid == startCid && it.duration == startDuration })
+                            preview = result.target
+                            endDrag(v, stillCurrent)
+                        }
                         HudPressResult.None -> endDrag(v, false)
                     }
                     cancelLocal()
@@ -393,7 +479,8 @@ internal class PlayerThemeHud private constructor(
         val position = preview ?: s.position
         for ((n, v) in bindings[if (scenes.isEmpty()) null else scene].orEmpty()) {
             val visible = PlayerHudContract.visible(n.visibleWhen, expanded)
-            val visibility = if (visible) View.VISIBLE else View.GONE
+            val outsideArc = (v.parent as? ThemeRadialLayout)?.playerControls?.hidden(v) == true
+            val visibility = if (!visible) View.GONE else if (outsideArc) View.INVISIBLE else View.VISIBLE
             if (v.visibility != visibility) v.visibility = visibility
             val a = n.action
             if (a != null) v.isEnabled = available(a)

@@ -31,8 +31,9 @@ enum class ThemeModuleSlot(val key: String) {
 
     /** 只认可包内实际提供的数据；不让子主题借用父包身份“导出”一个空槽位。 */
     fun hasPayload(d: ThemeDefinition): Boolean = when (this) {
-        // 播放器原生表面目前只消费 player.hud；不要用尚无运行时的场景键伪造可选模块。
-        PLAYER -> PlayerHudContract.TARGET in d.layoutOverrides
+        // 独立四态画面与旧单态 HUD 都是实际可挂载的模块。
+        PLAYER -> PlayerHudContract.TARGET in d.layoutOverrides ||
+            (d.nativeModules.player != null && PlayerControlScene.targets.all { it in d.layoutOverrides })
         MENU -> MenuSurfaceContract.TARGET in d.layoutOverrides
         PALETTE -> d.darkTokens.colors != ColorTokens() || d.lightTokens.colors != ColorTokens()
     }

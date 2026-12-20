@@ -116,6 +116,9 @@ object ThemePackageCodec {
                             node.children.forEach(::checkLayoutAssets)
                         }
                         for (view in doc.allViews()) {
+                            if (ThemeHostGlyphs.usedBy(view.root) && (targetKey == MenuSurfaceContract.TARGET ||
+                                ThemeHostGlyphs.CAP !in definition.manifest.requires + definition.manifest.optional))
+                                allErrors.add("layouts[$targetKey]: hostGlyph requires a labelled DSL button and ${ThemeHostGlyphs.CAP}; menu.surface uses showIcons")
                             if (partial) checkLayoutAssets(view.root)
                             allErrors.addAll(PlayerHudContract.validate(view, targetKey, definition))
                             allErrors.addAll(MenuSurfaceContract.validate(view, targetKey, definition))
@@ -311,6 +314,7 @@ object ThemePackageCodec {
 
         return ThemeDefinition(
             manifest = manifest,
+            nativeModules = NativeThemeModules.decode(themeObj, manifest),
             dialogPresentation = DialogPresentation.decode(themeObj),
             darkTokens = darkTokens,
             lightTokens = lightTokens,
@@ -443,6 +447,7 @@ object ThemePackageCodec {
 
     fun encodeTheme(def: ThemeDefinition): JSONObject = JSONObject().apply {
         def.dialogPresentation?.let { put(DialogPresentation.KEY, it.encode()) }
+        def.nativeModules.toJson().takeIf { it.length() > 0 }?.let { put(NativeThemeModules.FIELD, it) }
         putTokensInto(this, def.darkTokens)
         def.cornerShortcuts?.let { put("cornerShortcuts", it.encode()) }
         if (def.lightTokens != def.darkTokens) {

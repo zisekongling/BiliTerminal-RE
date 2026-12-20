@@ -132,7 +132,8 @@ data class LayoutNode(
     val showMenuIcons: Boolean = false,
     val clipChildren: Boolean = true,
     val children: List<LayoutNode> = emptyList(),
-    val menuGeometry: String? = null
+    val menuGeometry: String? = null,
+    val hostGlyph: String? = null
 )
 
 /** 解析结果（携带错误原因，便于校验与调试）。 */
@@ -259,6 +260,11 @@ object ThemeLayoutParser {
             errors.add("$path: 不允许的宿主动作 '$action'")
         }
 
+        val hostGlyph = obj.opt("hostGlyph") as? String
+        if (obj.has("hostGlyph") && (hostGlyph !in ThemeHostGlyphs.resources || type != "button" ||
+                (obj.opt("text") as? String).isNullOrBlank() || obj.has("svgAsset"))) {
+            errors.add("$path.hostGlyph: use a registered alias on a labelled text button, without svgAsset")
+        }
         val svgAsset = obj.optString("svgAsset", "").trim().ifEmpty { null }
         if (svgAsset != null) {
             if (!svgAsset.startsWith("assets/icons/") || svgAsset.contains("..") || !svgAsset.lowercase(Locale.ROOT).endsWith(".svg")) {
@@ -350,6 +356,7 @@ object ThemeLayoutParser {
             textColor = obj.optString("textColor", "").trim().ifEmpty { null },
             textAlign = obj.optString("textAlign", "").trim().ifEmpty { null },
             svgAsset = svgAsset,
+            hostGlyph = hostGlyph,
             svgTint = obj.optString("svgTint", "").trim().ifEmpty { null },
             scaleType = obj.optString("scaleType", "").trim().ifEmpty { null },
             bind = obj.optString("bind", "").trim().ifEmpty { null },

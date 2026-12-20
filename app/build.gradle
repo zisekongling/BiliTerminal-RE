@@ -490,6 +490,13 @@ tasks.matching { it.name == 'check' }.configureEach { dependsOn 'verifyVersionCo
 // Gradle 的 up-to-date 检查看不到这层依赖：只改清单时测试任务会被判 UP-TO-DATE 直接跳过，
 // 等于守门没跑还显示成功（26.11.22 做变异验证时实测到）。显式声明成输入，改这两份文件必然重跑。
 tasks.withType(Test).configureEach {
+    // Optional, paired independent-SDK interop test. A prior skip is not a cache hit
+    // when real archives are supplied; propagate the directory into the forked test JVM.
+    def nativePackages = providers.environmentVariable('REBILI_NATIVE_PACKAGE_DIR').orNull
+    if (nativePackages) {
+        environment 'REBILI_NATIVE_PACKAGE_DIR', nativePackages
+        inputs.dir(file(nativePackages)).withPropertyName('nativeModuleSdkPackages')
+    }
     inputs.file(file('src/main/AndroidManifest.xml'))
     inputs.file(file('src/main/res/xml/network_security_config.xml'))
 }

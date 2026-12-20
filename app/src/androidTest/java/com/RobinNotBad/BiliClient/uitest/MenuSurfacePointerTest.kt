@@ -47,7 +47,7 @@ class MenuSurfacePointerTest {
                     val look = AppThemeStore.get(file).preview(id, AppearanceScope.Page("menu.main"))
                     surface = checkNotNull(MenuSurfaceView.create(a, look, (1..7).map { n ->
                         SurfaceMenuEntry("item$n", "item$n", 0, { clicks.add(n) })
-                    }) { stock = true })
+                    }, restore = { stock = true }, rebind = {}))
                     a.setContentView(surface)
                 }
                 inst.waitForIdleSync()
@@ -76,6 +76,7 @@ class MenuSurfacePointerTest {
                     assertTrue("双指松开不应跳转", clicks.isEmpty())
                     // 首指落在不可点的中心页码上时，视图仍须认领 DOWN，父级才会把后续手指继续路由到本视图。
                     val centerLabel = surface.width / 2f to surface.height / 2f
+                    val page = center(next)
                     val blankDown = SystemClock.uptimeMillis()
                     dispatch(surface, blankDown, MotionEvent.ACTION_DOWN, centerLabel)
                     dispatch(surface, blankDown, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), centerLabel, page)
@@ -131,7 +132,7 @@ class MenuSurfacePointerTest {
                     val look = AppThemeStore.get(file).preview(id, AppearanceScope.Page("menu.main"))
                     surface = checkNotNull(MenuSurfaceView.create(a, look, (1..7).map { n ->
                         SurfaceMenuEntry("item$n", "item$n", 0, { clicks.add(n) })
-                    }) { stock = true })
+                    }, restore = { stock = true }, rebind = {}))
                     a.setContentView(surface)
                 }
                 inst.waitForIdleSync()

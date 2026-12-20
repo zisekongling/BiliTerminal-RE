@@ -31,7 +31,8 @@ internal class InlinePrivateComposer(
     private val jump: () -> Unit,
     pickImage: () -> Unit,
     pickEmote: () -> Unit,
-    send: (String, String?) -> Unit
+    send: (String, String?) -> Unit,
+    toolColumns: Int = 1
 ) {
     private fun dp(v: Int) = (v * root.resources.displayMetrics.density).roundToInt()
     private val stockBottomPadding = list.paddingBottom
@@ -52,7 +53,7 @@ internal class InlinePrivateComposer(
             super.onMeasure(widthMeasureSpec, h)
         }
     }
-    private val toolBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val toolBox = NativeToolSlots(activity, toolColumns)
     private val more = button(R.string.dm_compose_more) { state.toggleTools(); render() }
     private var imageUri: String? = null
     private val imageButton = button(R.string.btn_image, pickImage)
@@ -84,7 +85,7 @@ internal class InlinePrivateComposer(
         val tools = mapOf("image" to imageButton, "emote" to button(R.string.btn_emote, pickEmote),
             "newline" to button(R.string.btn_newline) { TextInsertion.insertNewline(edit) },
             "phrases" to button(R.string.btn_quick_phrase) { QuickPhrasePicker.show(activity, edit) })
-        for (key in spec.tools) toolBox.addView(tools.getValue(key), MATCH_PARENT, WRAP_CONTENT)
+        toolBox.install(spec.tools.map(tools::getValue))
         column.addView(toolBox); column.addView(collapseButton, MATCH_PARENT, WRAP_CONTENT)
         panel.visibility = View.GONE
         panel.id = R.id.dm_inline_panel
@@ -144,7 +145,7 @@ internal class InlinePrivateComposer(
     fun sending(value: Boolean) {
         edit.isEnabled = !value; sendButton.isEnabled = !value; more.isEnabled = !value
         launcher.isEnabled = !value; collapseButton.isEnabled = !value
-        for (i in 0 until toolBox.childCount) toolBox.getChildAt(i).isEnabled = !value
+        toolBox.enableTools(!value)
     }
 
     fun sent() { edit.text?.clear(); setImage(null); collapse(); reachedBottom() }
