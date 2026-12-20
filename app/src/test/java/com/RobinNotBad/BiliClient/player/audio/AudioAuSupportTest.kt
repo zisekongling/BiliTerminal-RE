@@ -53,6 +53,40 @@ class AudioAuSupportTest {
     }
 
     @Test
+    fun `落盘队列保留纯 au 和带关联稿件的 au 及其子曲目身份`() {
+        val plainAu = AudioTrack(audioSid = 111L, title = "纯音频")
+        val video = AudioTrack(aid = 7L, cid = 8L, title = "普通 | 视频")
+        val withVideoId = video.copy(audioSid = 222L, title = "有稿件的音频", subTracks = listOf(plainAu, video))
+        val source = AudioQueueSlot(
+            id = "au",
+            name = "音频队列",
+            source = AudioPlaylistSource.single(0L, "音频队列"),
+            tracks = listOf(plainAu, video, withVideoId),
+            currentIndex = 2
+        )
+
+        val restored = AudioMultiQueueCodec.decode(AudioMultiQueueCodec.encode(listOf(source))).single()
+        assertEquals(source, restored)
+        assertEquals(listOf("au:111", "bili:7:8", "au:222"), restored.tracks.map { it.stableKey() })
+        assertEquals("au_222", restored.tracks[2].cacheKey())
+    }
+
+    @Test
+    fun `旧队列的普通稿件和子曲目无需迁移`() {
+        val fields = listOf(
+            "old", "旧队列", "single", "single_7", "普通视频", "0", "mtime", "",
+            "0", "SEQUENTIAL", "0",
+            "7|8|BVold|主条目|||0|||0|2||1|7\\p9\\pBVold\\p子曲目\\p\\p\\p0\\p\\p\\p0\\p2\\p\\p0"
+        )
+        val legacy = "AUDIOMQ1\u001D" + fields.joinToString("\u001E")
+        val restored = AudioMultiQueueCodec.decode(legacy).single()
+        assertFalse(restored.tracks.single().isAu)
+        assertEquals("bili:7:8", restored.tracks.single().stableKey())
+        assertEquals("bili:7:9", restored.tracks.single().subTracks.single().stableKey())
+        assertEquals(legacy, AudioMultiQueueCodec.encode(listOf(restored)))
+    }
+
+    @Test
     fun `音频 CDN 地址只保留 https 且 http 自动升级`() {
         assertEquals(
             "https://cdn.example/a.m4a",

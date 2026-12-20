@@ -119,6 +119,8 @@ object AudioMultiQueueCodec {
                 sb.append('|')
                 sb.append(escPipe(encodeTracks(t.subTracks, includeSubs = false)))
             }
+            // 追加在原有字段之后，避免把旧队列的子曲目列误读为 auid；普通曲目保持原格式。
+            if (t.isAu) sb.append('|').append(t.audioSid)
         }
         return sb.toString()
     }
@@ -152,7 +154,9 @@ object AudioMultiQueueCodec {
                     favType = cols[10].toIntOrNull() ?: 2,
                     enterableLabel = unescPipe(cols[11]),
                     enterableKind = cols[12].toIntOrNull() ?: AudioTrack.ENTERABLE_NONE,
-                    subTracks = subs
+                    subTracks = subs,
+                    audioSid = cols.getOrNull(if (hasSubs) 14 else 13)
+                        ?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
                 )
             )
         }
