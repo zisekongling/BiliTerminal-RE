@@ -4515,6 +4515,7 @@
     <string name="audio_all_local_cache_title">全部本地缓存</string>
     <string name="audio_lyric_src_local">本地离线字幕</string>
     <string name="audio_lyric_src_bili">B站字幕歌词</string>
+    <string name="audio_lyric_src_au">B站音频歌词</string>
     <string name="audio_lyric_empty_login">暂无歌词（登录后可自动拉取 B 站字幕）</string>
     <string name="audio_lyric_delay_minus">-0.5s</string>
     <string name="audio_lyric_delay_plus">+0.5s</string>
@@ -4535,6 +4536,7 @@
     <string name="audio_like_failed">点赞失败（错误码 %1$d）</string>
     <string name="audio_like_need_login">请先登录后再操作</string>
     <string name="audio_like_unavailable_local">本地缓存曲目不支持点赞</string>
+    <string name="audio_like_unavailable_au">音频区曲目暂不支持在听歌页点赞</string>
     <string name="audio_tools_title">听歌工具箱</string>
     <string name="audio_tool_sleep">睡眠定时</string>
     <string name="audio_tool_sleep_item">睡眠定时 · %1$s</string>

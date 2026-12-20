@@ -523,7 +523,7 @@ class AudioPlayerService : Service() {
         audioSkipper?.reset()
         mainHandler.removeCallbacks(clearTransientStatus)
         val trackOffsetMs = AudioLyricDelayStore.getOffsetMs(track.stableKey())
-        val trackLiked = if (track.aid > 0L) likedAidMap[track.aid] == true else false
+        val trackLiked = if (!track.isAu && track.aid > 0L) likedAidMap[track.aid] == true else false
 
         updateSnapshot {
             it.copy(
@@ -564,14 +564,19 @@ class AudioPlayerService : Service() {
             )
             // 本地/缓存命中后异步加载歌词与非音乐段跳过标注，在线缓存顺便检查可进入子层元数据
             loadLyricsAsync(track)
-            loadAudioSegments(track)
-            if (!track.isLocal && track.aid > 0L && track.enterableKind == AudioTrack.ENTERABLE_NONE) {
+            if (!track.isAu) loadAudioSegments(track)
+            if (!track.isAu && !track.isLocal && track.aid > 0L && track.enterableKind == AudioTrack.ENTERABLE_NONE) {
                 enrichOnlineMetadataAsync(token, track)
             }
             return
         }
 
         AudioPrefetchManager.markProtected(null)
+        // 音频区 au：直接按 auid 取流，不需要也没有可用的视频稿件 aid/cid、DASH、分P或合集信息
+        if (track.isAu) {
+            resolveAndStartAuTrack(token, track)
+            return
+        }
         // 在线曲目：后台拿 VideoInfo（若缺 cid / 顺带零额外请求拿分P与合集信息）+ DASH 音频流
         CenterThreadPool.run {
             try {
@@ -650,6 +655,43 @@ class AudioPlayerService : Service() {
                 }
             } catch (t: Throwable) {
                 Logu.e(TAG, "解析音频流失败：${t.message}")
+                mainHandler.post {
+                    if (playToken.get() == token) {
+                        onTrackFailed(t.message ?: getString(R.string.audio_err_no_stream))
+                    }
+                }
+            }
+        }
+    }
+
+    /** 音频区 au 在线起播：接口取流 → 设置候选 CDN → IJK 起播/加载歌词 → 可选落盘预缓存。 */
+    private fun resolveAndStartAuTrack(token: Int, track: AudioTrack) {
+        CenterThreadPool.run {
+            try {
+                val stream = AudioPrefetchManager.resolveAudioStream(track)
+                if (playToken.get() != token) return@run
+                if (stream == null || stream.urls.isEmpty()) {
+                    mainHandler.post {
+                        if (playToken.get() == token) {
+                            onTrackFailed(getString(R.string.audio_err_no_stream))
+                        }
+                    }
+                    return@run
+                }
+
+                mainHandler.post {
+                    if (playToken.get() != token) return@post
+                    currentCandidates = stream.urls
+                    currentCandidateIndex = 0
+                    startIjkWithSource(token, stream.urls[0], false, track)
+                    loadLyricsAsync(track)
+                }
+
+                if (AudioPrefetchManager.isEnabled()) {
+                    AudioPrefetchManager.cacheToDisk(this@AudioPlayerService, track, stream.urls)
+                }
+            } catch (t: Throwable) {
+                Logu.e(TAG, "解析音频区音频流失败：${t.message}")
                 mainHandler.post {
                     if (playToken.get() == token) {
                         onTrackFailed(t.message ?: getString(R.string.audio_err_no_stream))
@@ -1183,13 +1225,21 @@ class AudioPlayerService : Service() {
         val impl = skipper() ?: return
         impl.reset()
         val cur = currentTrackRef
-        if (cur != null && impl.isEnabled()) loadAudioSegments(cur)
+        if (cur != null && !cur.isAu && impl.isEnabled()) loadAudioSegments(cur)
     }
 
     /** 点赞 / 取消点赞当前在线曲目。 */
     fun toggleLikeCurrentTrack(callback: ((Boolean, String) -> Unit)? = null) {
         val track = currentTrackRef
-        if (track == null || track.aid <= 0L) {
+        if (track == null) {
+            callback?.invoke(false, getString(R.string.audio_like_unavailable_local))
+            return
+        }
+        if (track.isAu) {
+            callback?.invoke(false, getString(R.string.audio_like_unavailable_au))
+            return
+        }
+        if (track.aid <= 0L) {
             callback?.invoke(false, getString(R.string.audio_like_unavailable_local))
             return
         }

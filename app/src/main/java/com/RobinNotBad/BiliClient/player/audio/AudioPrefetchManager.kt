@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.player.audio
 
 import android.content.Context
 import android.os.SystemClock
+import com.RobinNotBad.BiliClient.api.AudioApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.PlayerData
@@ -23,10 +24,25 @@ data class ResolvedAudioStream(
     val aid: Long,
     val cid: Long,
     val urls: List<String>,
-    val resolvedAtElapsedMs: Long
+    val resolvedAtElapsedMs: Long,
+    /** 音频区 auid；普通视频稿件听歌为 0。 */
+    val audioSid: Long = 0L
 ) {
     fun isFresh(nowElapsedMs: Long): Boolean =
         urls.isNotEmpty() && nowElapsedMs - resolvedAtElapsedMs < AudioPrefetchCachePolicy.URL_CACHE_TTL_MS
+}
+
+/**
+ * 音频 CDN 只允许 HTTPS：接口偶尔返回 http 明文，统一升到 https 再交给播放器；
+ * 其他协议直接丢弃，避免把异常地址带进数据源。
+ */
+internal fun normalizeAudioCdnUrl(raw: String): String {
+    val url = raw.trim()
+    return when {
+        url.startsWith("https://", ignoreCase = true) -> "https://" + url.substring(8)
+        url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring(7)
+        else -> ""
+    }
 }
 
 /**
@@ -41,6 +57,7 @@ object AudioPrefetchManager {
     private const val DIR_NAME = "audio_prefetch"
 
     private val urlCache = ConcurrentHashMap<Long, ResolvedAudioStream>()
+    private val auUrlCache = ConcurrentHashMap<Long, ResolvedAudioStream>()
     // 正在下载中的 cacheKey 去重（不用 API 24 的 ConcurrentHashMap.newKeySet()，遵守 minSdk 19）
     private val inFlightKeys = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
@@ -99,6 +116,7 @@ object AudioPrefetchManager {
     /** 解析某条在线曲目的最优 DASH 音频流候选列表（优先走 10 分钟内存缓存）。 */
     fun resolveAudioStream(track: AudioTrack, forceRefresh: Boolean = false): ResolvedAudioStream? {
         if (track.isLocal) return null
+        if (track.isAu) return resolveAuAudioStream(track.audioSid, forceRefresh)
         var aid = track.aid
         var cid = track.cid
         if (cid <= 0L && aid > 0L) {
@@ -138,6 +156,33 @@ object AudioPrefetchManager {
 
         val resolved = ResolvedAudioStream(aid, cid, candidates, SystemClock.elapsedRealtime())
         urlCache[cid] = resolved
+        return resolved
+    }
+
+    private fun resolveAuAudioStream(audioSid: Long, forceRefresh: Boolean): ResolvedAudioStream? {
+        if (audioSid <= 0L) return null
+        val now = SystemClock.elapsedRealtime()
+        if (!forceRefresh) {
+            val cached = auUrlCache[audioSid]
+            if (cached != null && cached.isFresh(now)) return cached
+        }
+
+        val stream = AudioApi.getStream(audioSid)
+        val candidates = ArrayList<String>()
+        for (raw in stream.cdns) {
+            val normalized = normalizeAudioCdnUrl(raw)
+            if (normalized.isNotEmpty() && normalized !in candidates) candidates.add(normalized)
+        }
+        if (candidates.isEmpty()) return null
+
+        val resolved = ResolvedAudioStream(
+            aid = 0L,
+            cid = 0L,
+            urls = candidates,
+            resolvedAtElapsedMs = SystemClock.elapsedRealtime(),
+            audioSid = audioSid
+        )
+        auUrlCache[audioSid] = resolved
         return resolved
     }
 
@@ -261,6 +306,7 @@ object AudioPrefetchManager {
             if (f.delete()) freed += len
         }
         urlCache.clear()
+        auUrlCache.clear()
         return freed
     }
 }
