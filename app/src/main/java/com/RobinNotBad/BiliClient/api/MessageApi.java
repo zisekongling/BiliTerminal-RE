@@ -216,6 +216,18 @@ public class MessageApi {
         return getLikeMsg(id, time, id <= 0 && time <= 0);
     }
 
+    /**
+     * 点赞流的点赞人数在条目外层（`object.counts`），而可选消息只拿得到内层 `item`。
+     * 可选侧需要人数时，把外层值补进一份副本；外层没给时原样返回。
+     * 不修改原条目，也不改变公开构建的解析结果。纯函数，见 MessageApiTest。
+     */
+    static JSONObject withOuterLikeCounts(JSONObject item, JSONObject like) throws JSONException {
+        if (item == null || like == null || !like.has("counts")) return item;
+        JSONObject merged = new JSONObject(item.toString());
+        merged.put("counts", like.get("counts"));
+        return merged;
+    }
+
     private static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsg(
             long id, long time, boolean includeLatest) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/msgfeed/like?platform=web&build=0&mobi_app=web"
@@ -312,7 +324,8 @@ public class MessageApi {
                         // 不在场或不认识就照旧显示「无法识别这个类别」。
                         // 先判 available 再取 item.toString()：公开构建里不为每条消息多生成一次 JSON 文本。
                         if (!(OptionalFeatures.INSTANCE.getAvailable()
-                                && OptionalFeatures.INSTANCE.fillOptionalMessage(likeInfo, item.toString(), true)))
+                                && OptionalFeatures.INSTANCE.fillOptionalMessage(likeInfo,
+                                withOuterLikeCounts(item, object).toString(), true)))
                             likeInfo.content = "无法识别这个类别：" + likeInfo.itemType;
                 }
 
