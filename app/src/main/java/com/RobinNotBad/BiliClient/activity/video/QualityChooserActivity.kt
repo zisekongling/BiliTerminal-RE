@@ -101,7 +101,13 @@ class QualityChooserActivity : BaseActivity() {
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(this) { result ->
             result.onSuccess { videoInfo ->
                 val adapter = QualityChooseAdapter(this)
-                val page = intent.getIntExtra("page", 0)
+                val sampleCid = intent.getLongExtra(EXTRA_SUBMISSION_CID, 0L)
+                val page = if (sampleCid > 0L) videoInfo.cids.indexOf(sampleCid) else intent.getIntExtra("page", 0)
+                if (page !in videoInfo.cids.indices) {
+                    MsgUtil.showMsg(getString(R.string.text_load_failed))
+                    finish()
+                    return@onSuccess
+                }
                 var sample: DashData? = null
                 CenterThreadPool.run {
                     try {
@@ -408,6 +414,7 @@ class QualityChooserActivity : BaseActivity() {
 
         /** 与 [EXTRA_PICK_ONLY] 一起用：挑的是投稿视频（多 P 缓存页），走 aid/bvid 的取流列表。 */
         const val EXTRA_PICK_SUBMISSION = "pick_submission"
+        const val EXTRA_SUBMISSION_CID = "submission_sample_cid"
 
         /** 当前选中的清晰度（进页面时传进去、选完回传给调用方）。 */
         const val EXTRA_PICK_QN = "pick_qn"

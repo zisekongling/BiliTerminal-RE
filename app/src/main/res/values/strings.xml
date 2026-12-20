@@ -4192,10 +4192,10 @@
     <string name="file_browser_pick_reset_desc">换回本机默认目录</string>
 
     <!-- 合集详情页信息卡：把整个合集的音频一次加入下载队列（对应上游更新日志第 4 条） -->
-    <string name="collection_download_all_audio">下载全部（音频）</string>
-    <string name="collection_download_all_audio_confirm">确定把本合集的 %1$d 集音频全部加入下载队列吗？已下载或已在队列中的分集会自动跳过。</string>
+    <string name="btn_collection_download_all">下载全部</string>
+    <string name="pagename_collection_cache">选择要缓存的合集分集</string>
+    <string name="text_collection_cache_unavailable">不可用</string>
     <string name="collection_download_all_audio_empty">这个合集里没有可下载的分集</string>
-    <string name="collection_download_all_audio_busy">正在加入下载队列，请稍候</string>
     <string name="collection_download_all_audio_no_dir">没有可用的下载目录，请先在设置里选择下载位置</string>
     <string name="collection_download_all_audio_result">已加入 %1$d 集，跳过 %2$d 集，失败 %3$d 集</string>
 
