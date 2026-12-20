@@ -21,6 +21,22 @@ class PlayerSpeedLockPolicyTest {
     }
 
     @Test
+    fun `非直播都能恢复锁前倍速，外挂音轨固定一倍时推迟恢复`() {
+        val locked = PlayerSpeedLockPolicy.lock(unlocked, 1.37f)
+        assertEquals(1.37f, PlayerSpeedLockPolicy.restoreSpeed(locked)!!, 0.0001f)
+        val target = PlayerSpeedLockPolicy.RestoreTarget.PLAYER
+        assertEquals(target, PlayerSpeedLockPolicy.restoreTarget(live = false, externalAudioLocked = false))
+        assertEquals(
+            PlayerSpeedLockPolicy.RestoreTarget.EXTERNAL_UNLOCK,
+            PlayerSpeedLockPolicy.restoreTarget(live = false, externalAudioLocked = true)
+        )
+        assertEquals(
+            PlayerSpeedLockPolicy.RestoreTarget.NONE,
+            PlayerSpeedLockPolicy.restoreTarget(live = true, externalAudioLocked = true)
+        )
+    }
+
+    @Test
     fun repeatedLockKeepsOriginalRestoreSpeed() {
         val first = PlayerSpeedLockPolicy.lock(unlocked, 1.5f)
         val second = PlayerSpeedLockPolicy.lock(first, 2.0f)
