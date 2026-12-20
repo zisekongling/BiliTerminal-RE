@@ -3885,6 +3885,14 @@
     <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #311；#520 起右侧多一枚「刷新」按钮，副标题已去掉） -->
     <string name="recommend_restore_title">回到上一批</string>
     <string name="recommend_restore_refresh">刷新</string>
+    <string name="recommend_lock">锁定推荐</string>
+    <string name="recommend_unlock">解除推荐锁定</string>
+    <string name="recommend_locked_title">推荐已锁定</string>
+    <string name="recommend_unlocked_title">推荐未锁定</string>
+    <string name="recommend_unlock_before_refresh">请先解除推荐锁定，再刷新</string>
+    <string name="recommend_lock_empty">先加载一批推荐，再锁定</string>
+    <string name="recommend_lock_storage_failed">没有保存推荐锁定状态，请重试</string>
+    <string name="recommend_unlock_storage_failed">没有解除推荐锁定，请重试</string>
     <string name="setting_recommend_restore_hide">隐藏「回到上一批」</string>
     <string name="desc_recommend_restore_hide">关掉推荐页顶部的「回到上一批」卡片：下拉刷新后不再在列表最上面插那一行，省的占位。默认关闭（照旧显示）。</string>
     <string name="msg_video_card_menu_reduce_failed">操作失败，错误码：%1$s</string>
