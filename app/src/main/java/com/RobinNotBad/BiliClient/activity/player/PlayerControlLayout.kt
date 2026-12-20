@@ -33,7 +33,6 @@ import com.RobinNotBad.BiliClient.player.PlayerCardChromePolicy
 import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
-import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSlider
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
@@ -41,7 +40,6 @@ import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
-import com.RobinNotBad.BiliClient.player.activateSpeedLock
 import com.RobinNotBad.BiliClient.player.cancelSpeedLock
 import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
 import com.RobinNotBad.BiliClient.player.updateSpeedLockHint
@@ -182,8 +180,6 @@ internal fun PlayerActivity.findview() {
         }
         seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
         seek_cancel_hint.setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
-        findViewById<TextView>(R.id.btn_speed_lock).setBackgroundResource(R.drawable.strict_player_action)
-        findViewById<TextView>(R.id.btn_speed_lock).setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
         findViewById<TextView>(R.id.speed_lock_hint).setBackgroundResource(R.drawable.strict_player_action)
         findViewById<TextView>(R.id.speed_lock_hint).setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
         text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
@@ -991,7 +987,6 @@ internal fun PlayerActivity.initSpeedButton() {
         true
     }
     text_newspeed.setOnClickListener { showSpeedInputDialog() }
-    findViewById<TextView>(R.id.btn_speed_lock).setOnClickListener { activateSpeedLock() }
     findViewById<TextView>(R.id.speed_lock_hint).setOnClickListener { cancelSpeedLock(showMessage = true) }
     layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
     if (!isLiveMode && !speedDefaultApplied) {

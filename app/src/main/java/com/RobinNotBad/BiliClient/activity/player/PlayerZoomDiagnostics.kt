@@ -208,6 +208,9 @@ enum class PlayerTouchBranch(private val rawLabel: String) {
     /** 长按后纵向划切上/下一条（`handleLongPressSwitchTouch`）。 */
     LONG_PRESS_SWITCH("长按后纵向划切视频"),
 
+    /** 长按 3X 时把同一根手指拖到底部胶囊上锁定（`handleLongPressSpeedLockTouch`）。 */
+    SPEED_LOCK_CAPSULE("3X 锁定胶囊"),
+
     /** 左右滑动调进度（`handleSwipeSeekTouch`，门闸见 [PlayerSwipeSeekPolicy]）。 */
     SWIPE_SEEK("左右滑动调进度"),
 

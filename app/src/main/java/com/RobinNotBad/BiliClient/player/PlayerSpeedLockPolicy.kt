@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.player
 
+import kotlin.math.abs
+
 /**
  * 播放器「锁定 3 倍速」的纯状态。
  *
@@ -8,6 +10,15 @@ package com.RobinNotBad.BiliClient.player
  */
 object PlayerSpeedLockPolicy {
     const val LOCKED_SPEED = 3.0f
+    /** 锁定后常驻胶囊的透明度；长按候选项与手指压上去时保持不透明，方便看清可操作状态。 */
+    const val LOCKED_ALPHA = 0.6f
+
+    enum class CapsuleMode {
+        HIDDEN,
+        BOOST_OFFER,
+        RELEASE_TO_LOCK,
+        LOCKED,
+    }
 
     data class State(
         val active: Boolean = false,
@@ -28,4 +39,28 @@ object PlayerSpeedLockPolicy {
     @JvmStatic
     fun restoreSpeed(state: State): Float? =
         if (state.active) PlayerSpeedPolicy.clamp(state.restoreSpeed) else null
+
+    /** 只有长按倍速（默认 3X，可调）确实落在三倍档位时，才提供「拖到胶囊上松手锁定」的后续入口。 */
+    @JvmStatic
+    fun isLockableBoost(speed: Float): Boolean =
+        speed.isFinite() && abs(speed - LOCKED_SPEED) <= 0.001f
+
+    /**
+     * 底部胶囊的显示状态：
+     * - 横滑/播放器画面锁定优先隐藏一切；
+     * - 已锁定常驻（点击解除）；
+     * - 长按 3X 未松手时先给拖入提示，手指压到胶囊上再切换为「松手锁定」。
+     */
+    @JvmStatic
+    fun capsuleMode(
+        locked: Boolean,
+        boosting: Boolean,
+        hovering: Boolean,
+        suppressed: Boolean,
+    ): CapsuleMode {
+        if (suppressed) return CapsuleMode.HIDDEN
+        if (locked) return CapsuleMode.LOCKED
+        if (!boosting) return CapsuleMode.HIDDEN
+        return if (hovering) CapsuleMode.RELEASE_TO_LOCK else CapsuleMode.BOOST_OFFER
+    }
 }
