@@ -82,15 +82,29 @@ object WatchChrome {
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val scaledDensity = view.resources.displayMetrics.scaledDensity.coerceAtLeast(0.01f)
-        val maxPx = target.toInt().coerceAtLeast(1)
-        val minPx = minOf((2f * scaledDensity).toInt().coerceAtLeast(1), maxPx)
+        val range = autoSizeRangePx(target, scaledDensity) ?: return
         TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
             view,
-            minPx,
-            maxPx,
+            range.first,
+            range.last,
             1,
             TypedValue.COMPLEX_UNIT_PX
         )
+    }
+
+    /**
+     * 自动字号的上下限（px）。
+     *
+     * <p>TextView 要求下限严格小于上限，否则在 `onLayout` 直接抛
+     * `IllegalArgumentException: Maximum auto-size text size … is less or equal to minimum …`。
+     * 大字体倍数下 1.25 倍封顶会把小字压得很小，而「最小 2 倍行高」会在同一档反超封顶值；
+     * 这里把下限压到上限减一，封顶后连 2px 都不到时干脆不开自动字号。
+     */
+    internal fun autoSizeRangePx(targetPx: Float, scaledDensity: Float): IntRange? {
+        val maxPx = targetPx.toInt().coerceAtLeast(1)
+        if (maxPx <= 1) return null
+        val minPx = minOf((2f * scaledDensity).toInt().coerceAtLeast(1), maxPx - 1)
+        return minPx..maxPx
     }
 
     /** 卡片 inflate 后统一收字；卡片里的所有文字都随系统字号放大，需要一起限制。 */
