@@ -18,7 +18,13 @@
 
 ## 1. 当前版本状态
 
-- **26.12.20 播放页锁定 3X（L0 已验，真机待验）**：倍速面板新增「锁定 3X」入口；点击后固定为 3.0 倍速，并在底部常驻与横滑「取消」胶囊同样式的半透明「3X·锁定中」按钮，点它取消并恢复锁定前倍速。锁定期滑条拖动会弹回、倍速弹窗直接拒绝、长按加速不触发；外挂音轨被迫锁 1x 时自动解除 3X 锁定。状态与口径集中在 `PlayerSpeedLockPolicy` / `PlayerSpeedLockControl.kt`，纯 JVM 单测 `PlayerSpeedLockPolicyTest` 4 例通过。**未验证（真机 / 人工）**：圆屏与方屏上的按钮位置、遮挡和点击命中，以及锁定/恢复时播放器与弹幕速度是否一致、长按与横滑让位是否正常。
+- **26.12.20 音频区 au 数据层/后台播放与表冠、圆屏自动启用（L0 已验，真机待验）**：
+  - **音频区**：移植 `AudioApi` 与 `Audio{Menu,Song,Stream}`，`AudioTrack.audioSid` 作为 au 身份与缓存键（`au:<sid>` / `au_<sid>`），`AudioPrefetchManager` 走音频区取流并升级 https CDN；`AudioPlayerService` 的 au 曲目跳过分P、合集与 B 站视频字幕补全，直接播放并拉取音频区 LRC 歌词；`AudioLyricProvider` 新增 `AU_LYRIC` 来源且不误查视频字幕。**L0**：`assembleDebug` 与 standard/coexist 全量单测通过（5340 / 5342 例，新增 `AudioAuSupportTest` 6 例）。
+  - **表冠与圆屏**：私有 `CrownTuning` 在从未手动拨过总开关时按旋转编码器 source 或设备名自动启用（可选「检测到表冠时自动启用」）；公开 `RoundScreenCompat` 在系统漏报圆屏、未写入手动开关且私有兜底允许时，按手表类型、品牌与屏幕几何特征自动用圆屏布局，设置页圆屏默认值与顶栏灵动岛继承统一读取该结果。**L0**：`assembleDebug` 通过；收尾后重跑 `RoundScreenCompatTest` 6、`IslandPolicyTest` 19、`AudioAuSupportTest` 6、`FeatureHolderContractTest` 7，共 38 例全绿。
+  - **未验证（真机 / 人工）**：音频区真实联网取流、歌词与后台播放；不同厂商漏报圆屏手表上的兜底、表冠设备枚举与自动启用，以及两个新增开关的显示、持久化和手动覆盖优先级。
+- **26.12.20 播放页锁定 3X（按交互反馈重做，L0 已验，真机待验）**：上一版误把锁定入口放进倍速面板，现改为与横滑调进度的「取消」胶囊完全同款的长按流程：长按进入 3 倍速后底部浮现「拖到这里锁定3X」；保持按住并把手指移到胶囊上，变成「松手锁定3X」；松手即锁定为 3.0 倍速，胶囊变为半透明「点我解除3X锁定」，再点解除并恢复锁定前倍速。锁定期滑条拖动会弹回、倍速弹窗直接拒绝、长按加速与切集不改变 3 倍速；外挂音轨被迫锁 1x 时自动解除。状态与口径集中在 `PlayerSpeedLockPolicy` / `PlayerSpeedLockControl.kt`，长按拖入判定与横滑取消共用 `PlayerSeekCancelHitPolicy`，新增模式与可用性单测。**L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:testCoexistDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:assembleDebug --no-parallel --max-workers=1` 通过；standard / coexist 两套各 6 例、0 失败，两个 flavor 的 Debug 包均编译成功。**未验证（真机 / 人工）**：长按后拖入胶囊的手感与命中区域、胶囊待松手/锁定后的半透明显示、圆屏与方屏的位置遮挡，以及锁定/恢复时播放器与弹幕速度是否一致、横滑与切集让位是否正常。
+
+- **26.12.20 播放页上下滑动调亮度和音量**（默认关闭）。未验证真机上的亮度变化、音量听感和静音弹窗交互，需分别用软件静音、系统静音检查取消后无声、允许后再次上滑才出声。
 
 - **26.12.20 站内反馈 #632：播放页顶栏广告胶囊在小天才 Z5A 上显示成「OBJ」虚线框（L0 已验，真机待验）**：
   - **现象**：粉色胶囊里不是汉字，而是每字一个虚线框、框内写着 OBJ。反馈机为 XTC 小天才 Z5A（`msm8909w_i13c`，Android 7.1.1 / SDK 25）。用户附了旧版「广告」4 个框与新版「含广告」5 个框的截图，逐字对应胶囊区间 `" 含广告 "`（含两侧空格共 5 个字符）。

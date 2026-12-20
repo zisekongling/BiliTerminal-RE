@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.ui.widget
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -103,7 +104,7 @@ object TopbarIsland {
 
     /** 在 `BaseActivity.onStart` 的 `setRound()` 之后调用。 */
     fun attach(activity: BaseActivity) {
-        if (!isEnabled()) {
+        if (!isEnabled(activity)) {
             detach(activity)
             return
         }

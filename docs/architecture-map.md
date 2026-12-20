@@ -875,6 +875,9 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 - **独立后台听歌服务（`service/AudioPlayerService.kt`，26.12.10 新增）**：与 `PlaybackService` 解耦，自持纯音频 `IjkMediaPlayer(vn=1)`，关闭 `AudioPlayerActivity` 后仍可在后台持续播放（`NOTIFICATION_ID = 1029`、`foregroundServiceType="mediaPlayback"`）。`MediaSession` 全部隔离在 `player/AudioMediaSession.kt`（Service 只持 `Any?`，守住 minSdk 19 不触发 D8/反射 `NoClassDefFoundError`）；音频焦点沿用 `AudioFocusPolicy` 并补上 `ACTION_AUDIO_BECOMING_NOISY` 拔耳机暂停；队列引擎 `player/audio/AudioPlaylistTree.kt` 原生承载虚拟合集两层目录树（根目录 ↔ 分P/合集子层），按列表独立断点走 `player/audio/AudioResumeStore.kt`（与视频 `PlaySessionStore` 隔离）；预缓存落 `cacheDir/audio_prefetch/`（默认 80MB LRU，由 `AudioPrefetchManager` 管理）；歌词走 `AudioLyricProvider`（本地离线字幕 → B 站 CC/AI 字幕 → 可选歌词源兜底，实现与开关都在 `private/`；不新增明文域名白名单）。视频播放页 `PlayerActivity` 起播时会主动调 `AudioPlayerService.pauseIfPlaying()` 防止叠音；`IslandStatus.readPlaying()` 与 `TopbarIsland` 已接入播放状态与点击回跳。
 
+- **音频区 au 数据层与取流（26.12.20）**：`api/AudioApi.java` 与 `model/Audio{Menu,Song,Stream}.java` 承接 au 单曲、歌单、成员、歌词、取流及互动；听歌队列用 `AudioTrack.audioSid > 0` 表示音频区曲目，其 `stableKey()` 为 `au:<sid>`、`cacheKey()` 为 `au_<sid>`。`AudioPrefetchManager.resolveAudioStream` 遇到 au 只走 `AudioApi.getStream`，不补视频稿件信息，候选 CDN 统一经 `normalizeAudioCdnUrl` 升为 https；`AudioPlayerService` 的 au 分支跳过分P、合集与视频字幕补全，直接起播并加载 `AudioLyricProvider` 的音频区歌词。当前只完成数据层与后台播放能力，未新增音频区浏览页或收藏夹入口。
+- **圆屏兼容与自动开关（26.12.20）**：公开 `util/RoundScreenCompat.kt` 统一回答「是否启用圆屏布局」，显式写入的 `SettingsKeys.UI_ROUND` 永远优先；未设置且系统漏报时，可按设备类型、品牌与几何特征兜底，并由可选私有门面 `OptionalFeatures.inputRoundFallback()` 控制。`TopbarIsland` 的旧版开关继承也读取这个统一结果。表冠总开关同理：未设置时由私有注入侧按旋转编码器 source 与设备名判定。公开消费者不要直接读旧开关，否则设置页显示与实际布局会脱节。
+
 ### 7.6 更新日志页按版本分页（`activity/settings/UpdateHistoryActivity.kt`，26.09.25 新增）
 
 `res/values/strings.xml` 的 `R.array.update_log_current`（首行 = 当前版本）与 `R.array.update_history_log`

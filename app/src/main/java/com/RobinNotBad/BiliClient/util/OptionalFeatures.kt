@@ -77,6 +77,11 @@ object OptionalFeatures {
         holderMethod("inputEnabled")?.invoke(null) == true
     }.getOrDefault(false)
 
+    /** 系统漏报圆屏时，是否允许按设备特征兜底启用圆屏布局。 */
+    fun inputRoundFallback(): Boolean = runCatching {
+        holderMethod("inputRoundFallback")?.invoke(null) == true
+    }.getOrDefault(false)
+
     /** 某类控件的灵敏度倍数；取不到时用 [fallback]。 */
     fun inputSensitivity(kind: Int, fallback: Float): Float = runCatching {
         holderMethod("inputSensitivity", Integer.TYPE, java.lang.Float.TYPE)

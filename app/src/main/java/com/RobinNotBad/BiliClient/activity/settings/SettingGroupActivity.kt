@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.app.Activity
 import android.content.Intent
@@ -653,8 +654,15 @@ class SettingGroupActivity : RefreshListActivity() {
         val desc = descOf(node)
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
-            AppearanceTree.Kind.SWITCH -> switch(name, desc, node.key, node.default.toBoolean()) { checked ->
+            AppearanceTree.Kind.SWITCH -> {
+                val default = if (node.key == SettingsKeys.UI_ROUND) {
+                    RoundScreenCompat.roundModeDefault(this)
+                } else {
+                    node.default.toBoolean()
+                }
+                switch(name, desc, node.key, default) { checked ->
                 onSwitchEffect(node, checked)
+                }
             }
             AppearanceTree.Kind.LIST -> {
                 val options = optionsOf(node.options)
