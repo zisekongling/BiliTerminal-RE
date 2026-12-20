@@ -215,6 +215,13 @@ object SettingsKeys {
      * 命中时压掉窗口动画（`windowAnimations`）与 `overridePendingTransition`。
      */
     const val UI_DISABLE_PAGE_TRANSITIONS = "ui_disable_page_transitions"
+    /**
+     * 非线性回弹动画（默认 false = 关闭，保持原行为）。
+     *
+     * 打开后由 `util/ReboundMotion` 接管三处观感：按压可点击控件时缩小、松手带过冲弹回；
+     * 页面与弹窗入场时从略小尺寸弹到原尺寸；列表滚到顶/底继续拖时跟手位移并弹簧归位。
+     */
+    const val UI_REBOUND_MOTION = "ui_rebound_motion"
 
     // ==================== 详情页设置 ====================
     const val FAV_SINGLE = "fav_single"

@@ -13,6 +13,7 @@ import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -58,6 +59,7 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
+import com.RobinNotBad.BiliClient.util.ReboundMotion
 import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -983,6 +985,8 @@ open class BaseActivity : AppCompatActivity() {
         super.onDestroy()
         // 释放转场动画记录（windowAnimations 是每个窗口各自的属性，记录随页面一起丢）
         PageMotion.forget(this)
+        // 取消这个页面还没走完的回弹动画，清掉静态状态里的视图引用
+        ReboundMotion.cancel(this)
         TopbarIsland.detach(this)
         // 取消还没交付的异步 inflate：布局在线程池里已经跑起来时无法中断，
         // 但可以让它到达主线程后丢弃结果，避免 setContentView / finishInflate 打在已销毁的页面上。
@@ -1014,6 +1018,17 @@ open class BaseActivity : AppCompatActivity() {
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
         applyUserPadding()
+        // 非线性回弹动画（默认关闭）：新的内容根视图做一次带过冲的入场缩放
+        ReboundMotion.animatePageEntrance(this)
+    }
+
+    /**
+     * 非线性回弹动画（开关默认关闭）：只旁听触摸事件做按压/越界回弹，不消费、不改写事件；
+     * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        ReboundMotion.observe(this, ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)

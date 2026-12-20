@@ -371,6 +371,11 @@ object AppearanceTree {
             R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
             default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
         ),
+        Node(
+            "rebound_motion", GROUP_DETAILS, Kind.SWITCH, R.string.appearance_rebound_motion_name,
+            R.string.appearance_rebound_motion_desc, SettingsKeys.UI_REBOUND_MOTION,
+            default = "false", keywords = "回弹 弹簧 弹性 动效 按压 越界 过冲"
+        ),
         // 开屏文字（反馈 #471）：原来是一行行内输入框，手表输入法敲不出换行、也没有「确定」，
         // 值还从来没落盘。现在改成一行入口，点进去用写评论页当编辑器（换行卡 + 校验 + 确认），
         // 这一行的描述改成「当前文案」的摘要（DynDesc.SPLASH_TEXT）。

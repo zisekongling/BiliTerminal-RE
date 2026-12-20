@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 非线性回弹动画（默认关）新功能（L0 已验，L2 待人工）**：
+  - **功能**：新增可开关的「非线性回弹动画」，开关 `SettingsKeys.UI_REBOUND_MOTION`（`ui_rebound_motion`，默认 `false`），入口在 设置 → 界面与外观 → 界面细节 → 「非线性回弹动画」，设置树节点 `rebound_motion`（`AppearanceTree`，无副作用、通用落盘，搜索关键词「回弹 / 弹簧 / 按压 / 越界」）。关闭时不接管任何手势、不播动画，行为与改动前一致。
+  - **实现**：新增 `util/ReboundCurve.kt`（纯 Kotlin：有阻尼弹簧阶跃响应 `spring(fraction, damping=0.35, frequency=9)`，起点 0 / 终点精确 1、进度峰值约 1.31；越界阻尼 `dampedDrag(distance, maxDistance)` 单调且小于上限）与 `util/ReboundMotion.kt`（三处效果的执行层）。`BaseActivity.onContentChanged` 调 `animatePageEntrance`（页面根从 0.92 弹到 1）；`BaseActivity.dispatchTouchEvent` 在 `super` 前调只读的 `observe`，旁听按压（可点击条目 / 按钮缩到 0.90、松手带过冲弹回；滑走取消；跳过开关 / 滑块 / 输入框 / 滚动容器 / 整屏层）与竖向滚动越界（RecyclerView / NestedScrollView / ScrollView / AbsListView 到顶 / 到底后跟手位移，阻尼上限 28dp，松手弹回归位；拖动时临时设 `OVER_SCROLL_NEVER` 并在结束时恢复）；`onDestroy` 调 `cancel` 清弱引用并复位。`TerminalDialog` 在 `onShowListener` 调 `animateDialogEntrance`（面板 0.90 → 1，轻微过冲），并给条目根视图与新按钮挂返回 `false` 的 `directTouchListener` 做弹窗内按压回弹。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL；523 suites / 5308 tests，0 failures、0 errors、0 skipped（新增 `util/ReboundCurveTest` 7 例：起终点、越界夹取、过冲峰值区间、阻尼越大峰值越小、有限数、越界阻尼单调递增与上限）。`./gradlew.bat :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 与 coexist Debug 各 ABI 均出包。L0 只证明纯函数与编译，不证明动画观感或设备手感。
+  - **未验证（L2，交人工）**：真机 / 模拟器上的三处观感与手感、开关持久化与关闭后恢复、快按快关 / 进出页面 / 弹窗是否残留或闪退；清单见 `docs/review/l2-pending.md` §FI 与 `docs/review/handoff-261220-rebound-motion.md`。页面范围仅 BaseActivity 子类，弹窗范围仅 TerminalDialog；其他弹窗 / 特殊页面不在本轮范围。
+
 - **26.12.19 站内反馈 #662 播放页不吃「界面边距」修复（L0 已验，L2 待人工）**：
   - **根因**：`PlayerActivity` 不继承 `BaseActivity`，启动、旋转、`initUI` 都直接拿整屏 `DisplayMetrics`；用户设置的界面边距从未落到播放页的 `android.R.id.content`。
   - **修复**：`refreshScreenMetrics` 改读物理屏尺寸，按 `PaddingSettings` + `RoundInsets`（含圆屏额外下边距）把边距写到 `android.R.id.content`，再由 `PlayerScreenMetricsPolicy.viewportSize` 扣除内边距得到画面可用区（软件旋屏时互换缩小后的宽高）。启动、真旋转和回前台 / 软件旋屏走同一条重算；`initUI` 不再用整屏尺寸覆盖；画面居中、触摸几何与旋转位移都基于缩小后的可用区。

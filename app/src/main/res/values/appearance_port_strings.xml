@@ -39,4 +39,8 @@
     <string name="appearance_page_motion_title">转场动画</string>
     <string name="appearance_page_motion_name">关闭页面转场动画</string>
     <string name="appearance_page_motion_desc">页面切换时不再播放淡入/滑动动画，手表上切换更快</string>
+    <!-- 非线性回弹动画（默认关闭）：按压、页面/弹窗入场、列表越界三处统一的阻尼弹簧观感 -->
+    <string name="appearance_rebound_motion_title">回弹动画</string>
+    <string name="appearance_rebound_motion_name">非线性回弹动画</string>
+    <string name="appearance_rebound_motion_desc">按压、页面与弹窗入场、列表到顶或到底时带过冲回弹</string>
 </resources>

@@ -265,6 +265,7 @@
 | `card_duration` | `ui_video_card_duration` | Boolean | `true` | 直接落盘 |
 | `dialog_row` | `dialog_button_row` | Boolean | `true` | 直接落盘 |
 | `page_motion` | `ui_disable_page_transitions` | Boolean | `false` | `PageMotion.apply(this)` |
+| `rebound_motion` | `ui_rebound_motion` | Boolean | `false` | 直接落盘（`ReboundMotion.isEnabled()` 实时读取） |
 | `splash_text` | `ui_splashtext` | Nav（编辑器） | `@string/setting_splash_text_default` | `WriteReplyActivity`（`EXTRA_SPLASH_TEXT`） |
 | `host.moved.SNACKBAR_ENABLE` | `SNACKBAR_ENABLE` | Boolean | `true` | 由 `pref` 迁入 `details`（`SettingGroupActivity` 待接入） |
 
