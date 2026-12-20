@@ -1281,16 +1281,12 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true
     // 「播放默认值 → 弹幕」：开/关直接决定；沿用上次读 pref_switch_danmaku
     // （沿用既有键，默认开 —— 与改造前完全一致）。
-    isDanmakuVisible = if (danmakuSuppressed) false else PlayerDefaults.resolveTriState(
+    val defaultDanmaku = PlayerDefaults.resolveTriState(
         SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_DANMAKU, SettingsKeys.PLAYER_DEFAULT_MODE_LAST),
         SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
     )
-    // 直接把视图与图标设成解析结果。旧写法是"先设成反值、再 performClick() 翻一次"，
-    // 那种取反技巧叠加三种默认模式后很容易对不上（开/关会互相打架），改成直白设置。
-    if (mDanmakuView != null) {
-        if (isDanmakuVisible) mDanmakuView!!.show() else mDanmakuView!!.hide()
-    }
-    btn_danmaku.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+    val interactive = interactionData != null || (!isOnlineVideo && OptionalFeatures.isOfflineInteraction(this))
+    setDanmakuVisibility(danmakuChoice.forPrepare(defaultDanmaku, interactive, danmakuSuppressed))
     btn_danmaku.setOnClickListener {
         if (mDanmakuView == null) return@setOnClickListener
         // 被数量保护跳过时，这次点击的语义是「强制加载」，而不是「显示一份从未加载的弹幕」
@@ -1298,12 +1294,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
             forceLoadDanmaku()
             return@setOnClickListener
         }
-        if (isDanmakuVisible) mDanmakuView!!.hide()
-        else mDanmakuView!!.show()
-        btn_danmaku.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuoff else R.mipmap.danmakuon)
-        isDanmakuVisible = !isDanmakuVisible
-        // 「播放默认值 → 弹幕 = 沿用上次」的记录位
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, isDanmakuVisible)
+        chooseDanmakuVisibility(!isDanmakuVisible)
     }
     btn_danmaku.visibility = View.VISIBLE
 

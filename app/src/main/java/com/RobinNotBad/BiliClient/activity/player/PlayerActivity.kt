@@ -463,6 +463,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var lastProgressTextSaved: Long = -1L
     internal var lastProgressTextTotalMs: Long = -1L
     internal var lastProgressTextRound: Boolean = false
+    internal val danmakuChoice = PlayerDanmakuChoice()
     internal var isDanmakuVisible: Boolean = false
 
     /**
