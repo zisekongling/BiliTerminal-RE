@@ -169,7 +169,7 @@ object WatchChrome {
      * <p>清掉 minHeight、includeFontPadding 与额外行距后，部分系统字体仍按字体自身的
      * 行框把 wrap_content 撑高十几 px；文字实际 Layout 只有 24px 高时，控件却仍是 45px。
      * 这里以已经排好的文字行框 + 内边距为高度上限（仅当明显更高时才改），
-     * 让底栏不再留一截无名空白。必须等一次布局拿到真实 Layout 才能计算。
+     * 让底栏不再留一截无名空白。首次布局前用独立排版结果估算。
      */
     fun trimCompactHeight(view: TextView) {
         // 在第一次 layout 之前就按真实单行文字排版结果定高。
@@ -180,7 +180,13 @@ object WatchChrome {
             text, view.paint, Int.MAX_VALUE,
             android.text.Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false
         )
-        val wanted = layout.height + view.totalPaddingTop + view.totalPaddingBottom
+        // Android 4.4 的 totalPadding 会读取尚未创建的文字布局，首次测量前只能取复合内边距。
+        val padding = if (Build.VERSION.SDK_INT < 21 && view.layout == null) {
+            view.compoundPaddingTop + view.compoundPaddingBottom
+        } else {
+            view.totalPaddingTop + view.totalPaddingBottom
+        }
+        val wanted = layout.height + padding
         view.layoutParams?.let { lp ->
             if (wanted > 0 && (lp.height == ViewGroup.LayoutParams.WRAP_CONTENT || lp.height > wanted)) {
                 lp.height = wanted
