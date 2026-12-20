@@ -182,4 +182,25 @@ object PlaySessionStore {
         SharedPreferencesUtil.removeValue(KEY_SESSION)
         SharedPreferencesUtil.removeValue(KEY_QUEUE_TOKEN)
     }
+
+    /**
+     * 仅在当前落盘会话仍是 [expected] 时才清空，避免后台慢检查失败后误删新写入的播放记录。
+     */
+    @Synchronized
+    fun clearIfSame(expected: PlaySession): Boolean {
+        val current = last() ?: return false
+        if (!isSameSession(current, expected)) return false
+        clear()
+        return true
+    }
+
+    private fun isSameSession(a: PlaySession, b: PlaySession): Boolean =
+        a.type == b.type &&
+                a.aid == b.aid &&
+                a.cid == b.cid &&
+                a.epid == b.epid &&
+                a.seasonId == b.seasonId &&
+                a.localMediaDir == b.localMediaDir &&
+                a.localReadOnly == b.localReadOnly &&
+                a.updatedAt == b.updatedAt
 }

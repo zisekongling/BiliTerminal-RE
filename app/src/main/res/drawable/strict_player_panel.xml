@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 19/20 的固定底色兜底；API 21+ 见 drawable-v21/strict_player_panel.xml。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/player_m3_surface_container" />
+    <corners android:radius="@dimen/strict_corner_large" />
+</shape>

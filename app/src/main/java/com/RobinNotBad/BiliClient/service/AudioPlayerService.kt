@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.media.AudioManager
@@ -35,6 +36,8 @@ import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopState
+import com.RobinNotBad.BiliClient.player.audio.AudioEqCurve
+import com.RobinNotBad.BiliClient.player.audio.AudioEqEditorState
 import com.RobinNotBad.BiliClient.player.audio.AudioEqController
 import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
 import com.RobinNotBad.BiliClient.player.audio.AudioGainController
@@ -54,11 +57,11 @@ import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
-import com.RobinNotBad.BiliClient.player.audio.AudioUiSpec
 import com.RobinNotBad.BiliClient.player.audio.AudioVolumeBoostPolicy
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerState
+import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.util.CacheSegmentStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -120,8 +123,14 @@ class AudioPlayerService : Service() {
     private var pendingSeekMs: Long = 0L
     private var prefetchedForTrackKey: String = ""
     private var lastResumeSaveElapsed = 0L
-    private var lastNotifyBucket = -1
     private var lastNotifyKey = ""
+    private var notificationVisibleApplied = true
+    private val notificationPrefListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == AudioNotificationPolicy.KEY) {
+                mainHandler.post { applyAudioNotificationPreference() }
+            }
+        }
     private var albumArtBitmap: Bitmap? = null
 
     private var speed: Float = 1.0f
@@ -129,6 +138,7 @@ class AudioPlayerService : Service() {
     private var sleepTimer: SleepTimerState = SleepTimerState()
     private var abLoop: AudioAbLoopState = AudioAbLoopPolicy.reset()
     private var eqPreset: AudioEqPreset = AudioEqPreset.ORIGINAL
+    private var customEq = AudioEqCurve.EMPTY
     private val eqController = AudioEqController()
     private val gainController = AudioGainController()
     private var currentQueueId: String = AudioMultiQueueStore.DEFAULT_QUEUE_ID
@@ -207,12 +217,15 @@ class AudioPlayerService : Service() {
         eqPreset = AudioEqPreset.fromStorage(
             SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_PRESET, AudioEqPreset.ORIGINAL.storageValue)
         )
+        customEq = AudioEqCurve.decode(SharedPreferencesUtil.getString(SettingsKeys.AUDIO_EQ_CUSTOM, ""))
         val activeSlot = AudioMultiQueueStore.getActiveQueue()
         currentQueueId = activeSlot.id
         currentQueueName = activeSlot.name
 
         ensureChannel()
         enterForeground()
+        SharedPreferencesUtil.getSharedPreferences()
+            ?.registerOnSharedPreferenceChangeListener(notificationPrefListener)
         registerNoisyReceiver()
         initMediaSession()
         mainHandler.postDelayed(tickRunnable, TICK_INTERVAL_MS)
@@ -255,6 +268,11 @@ class AudioPlayerService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        try {
+            SharedPreferencesUtil.getSharedPreferences()
+                ?.unregisterOnSharedPreferenceChangeListener(notificationPrefListener)
+        } catch (_: Throwable) {
+        }
         saveResumeNow()
         syncCurrentQueueToStore()
         eqController.release()
@@ -280,7 +298,7 @@ class AudioPlayerService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 val ch = NotificationChannel(
-                    CHANNEL_ID,
+                    AudioNotificationPolicy.CHANNEL_ID,
                     getString(R.string.audio_notif_channel_name),
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
@@ -290,14 +308,38 @@ class AudioPlayerService : Service() {
                     setSound(null, null)
                 }
                 notifyManager.createNotificationChannel(ch)
+                // 关掉「听歌通知条」后仍要 startForeground 保活：用 IMPORTANCE_NONE 的静默渠道占住
+                // 前台服务通知位（系统不展示），否则 Android 8+ 会很快收回后台服务、音乐停掉。
+                val silent = NotificationChannel(
+                    AudioNotificationPolicy.SILENT_CHANNEL_ID,
+                    getString(R.string.audio_notif_channel_silent_name),
+                    NotificationManager.IMPORTANCE_NONE
+                ).apply {
+                    description = getString(R.string.audio_notif_channel_silent_desc)
+                    setShowBadge(false)
+                    enableVibration(false)
+                    setSound(null, null)
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
+                }
+                notifyManager.createNotificationChannel(silent)
             } catch (t: Throwable) {
                 Logu.w(TAG, "创建通知渠道失败：${t.message}")
             }
         }
     }
 
+    private fun notificationEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(AudioNotificationPolicy.KEY, AudioNotificationPolicy.DEFAULT_ENABLED)
+
     private fun enterForeground() {
-        val notification = buildNotification(_snapshot.value)
+        val enabled = notificationEnabled()
+        if (!AudioNotificationPolicy.shouldEnterForeground(enabled, Build.VERSION.SDK_INT)) {
+            // Android 8 以下没有静默渠道：关通知就不上前台，服务退成普通后台服务继续播
+            foregrounded = false
+            notificationVisibleApplied = false
+            return
+        }
+        val notification = buildNotification(_snapshot.value, enabled)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -305,11 +347,31 @@ class AudioPlayerService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             foregrounded = true
+            notificationVisibleApplied = enabled
         } catch (t: Throwable) {
             Logu.e(TAG, "进入前台服务失败：${t.message}")
             foregrounded = false
             stopSelf()
         }
+    }
+
+    /** 设置页切换「听歌通知条」开关时立即生效（服务不重建）。 */
+    private fun applyAudioNotificationPreference() {
+        if (stopPending) return
+        val enabled = notificationEnabled()
+        if (foregrounded && enabled == notificationVisibleApplied) return
+        lastNotifyKey = ""
+        if (!enabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // Android 8 以下没法把前台服务通知静默掉：退出前台服务继续普通后台播放
+            try {
+                stopForeground(true)
+            } catch (_: Throwable) {
+            }
+            foregrounded = false
+            notificationVisibleApplied = false
+            return
+        }
+        enterForeground()
     }
 
     private fun initMediaSession() {
@@ -474,7 +536,7 @@ class AudioPlayerService : Service() {
                 bufferedPercent = 0,
                 track = track,
                 abLoop = abLoop,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 lyricOffsetMs = trackOffsetMs,
                 isLiked = trackLiked,
                 playingFromCache = track.isLocal || AudioPrefetchManager.isCached(this, track),
@@ -691,11 +753,6 @@ class AudioPlayerService : Service() {
                 } catch (_: Throwable) {
                 }
 
-                try {
-                    eqController.attach(player.audioSessionId, eqPreset)
-                } catch (_: Throwable) {
-                }
-
                 // 超过 100 的放大档要等音频会话就绪才套得上；设备不支持就按 100 处理并提示
                 if (volumePercent > AudioVolumeBoostPolicy.BASE_PERCENT && !applyVolumeBoost(volumePercent)) {
                     commitVolume(AudioVolumeBoostPolicy.BASE_PERCENT)
@@ -704,6 +761,8 @@ class AudioPlayerService : Service() {
 
                 requestAudioFocus()
                 player.start()
+                // 听歌页的 IJK 使用 AudioTrack，不绑定全局会话 0，也不更改媒体音量。
+                eqController.apply(eqSessionId(), eqPreset, customEq)
                 PlaybackWakeLock.acquire(this@AudioPlayerService)
 
                 updateSnapshot {
@@ -712,6 +771,7 @@ class AudioPlayerService : Service() {
                         isPreparing = false,
                         isBuffering = false,
                         durationMs = dur,
+                        eqPreset = eqController.applied,
                         statusText = "",
                         errorMessage = null
                     )
@@ -739,6 +799,12 @@ class AudioPlayerService : Service() {
             mainHandler.post {
                 if (playToken.get() != token || ijkPlayer !== player) return@post
                 when (what) {
+                    // 部分设备在第一帧音频输出后才能取得有效会话；不在定时器里反复请求硬件。
+                    IMediaPlayer.MEDIA_INFO_AUDIO_RENDERING_START -> if (eqPreset != AudioEqPreset.ORIGINAL &&
+                        eqController.applied == AudioEqPreset.ORIGINAL) {
+                        eqController.apply(eqSessionId(), eqPreset, customEq)
+                        updateSnapshot { it.copy(eqPreset = eqController.applied) }
+                    }
                     IMediaPlayer.MEDIA_INFO_BUFFERING_START ->
                         updateSnapshot { it.copy(isBuffering = true, statusText = getString(R.string.audio_status_buffering)) }
                     IMediaPlayer.MEDIA_INFO_BUFFERING_END ->
@@ -1043,17 +1109,28 @@ class AudioPlayerService : Service() {
         updateSnapshot { it.copy(abLoop = abLoop) }
     }
 
-    /** 切换音效 EQ 预设（立即生效并持久化）。 */
-    fun setEqPreset(preset: AudioEqPreset) {
-        eqPreset = preset
-        SharedPreferencesUtil.putString(SettingsKeys.AUDIO_EQ_PRESET, preset.storageValue)
-        val sid = try { ijkPlayer?.audioSessionId ?: 0 } catch (_: Throwable) { 0 }
-        if (sid > 0) {
-            eqController.attach(sid, preset)
-        } else {
-            eqController.applyPreset(preset)
+    /** 只取听歌播放器自己的音频会话。部分裁剪版固件在输出未就绪时会返回 0。 */
+    private fun eqSessionId(): Int = try { ijkPlayer?.audioSessionId ?: 0 }
+        catch (_: RuntimeException) { 0 } catch (_: LinkageError) { 0 }
+
+    private fun changeEq(preset: AudioEqPreset, editor: AudioEqEditorState?, levels: List<Int>?): Boolean {
+        val sid = eqSessionId()
+        if (editor != null && (editor.sessionId != sid || editor.playbackGeneration != playToken.get())) return false
+        val next = if (preset == AudioEqPreset.CUSTOM) {
+            if (editor == null || levels == null) return false
+            AudioEqCurve.from(editor.layout, levels) ?: return false
+        } else customEq
+        val ok = eqController.apply(sid, preset, next, editor?.layout)
+        if (ok) {
+            eqPreset = preset
+            if (preset == AudioEqPreset.CUSTOM) customEq = next
+            SharedPreferencesUtil.getSharedPreferences().edit().apply {
+                putString(SettingsKeys.AUDIO_EQ_PRESET, preset.storageValue)
+                if (preset == AudioEqPreset.CUSTOM) putString(SettingsKeys.AUDIO_EQ_CUSTOM, next.encode())
+            }.apply()
         }
-        updateSnapshot { it.copy(eqPreset = eqPreset) }
+        updateSnapshot { it.copy(eqPreset = eqController.applied) }
+        return ok
     }
 
     /** 微调当前曲目歌词延迟（毫秒），永久缓存到本地。 */
@@ -1591,7 +1668,7 @@ class AudioPlayerService : Service() {
                 queueId = currentQueueId,
                 queueName = currentQueueName,
                 queueCount = queueCount,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 abLoop = abLoop,
                 lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 queueRevision = cur.queueRevision + 1
@@ -1612,7 +1689,7 @@ class AudioPlayerService : Service() {
                 volumePercent = volumePercent,
                 sleepTimer = sleepTimer,
                 abLoop = abLoop,
-                eqPreset = eqPreset,
+                eqPreset = eqController.applied,
                 lyricOffsetMs = if (curTrack != null) curOffsetMs else cur.lyricOffsetMs,
                 isLiked = curLiked,
                 statusText = statusText ?: cur.statusText,
@@ -1652,18 +1729,19 @@ class AudioPlayerService : Service() {
     private fun updateNotification(force: Boolean) {
         if (!foregrounded) return
         val snap = _snapshot.value
-        val bucket = (snap.positionMs / 10_000L).toInt()
-        val key = "${snap.track?.stableKey()}|${snap.isPlaying}|${snap.isPreparing}|${snap.currentIndex}/${snap.layerSize}"
-        if (!force && bucket == lastNotifyBucket && key == lastNotifyKey) return
-        lastNotifyBucket = bucket
+        val key = AudioNotificationPolicy.notificationKey(
+            snap.track?.stableKey(), snap.isPlaying, snap.isPreparing,
+            snap.currentIndex, snap.layerSize, snap.sourceTitle
+        )
+        if (!AudioNotificationPolicy.shouldNotify(force, key, lastNotifyKey)) return
         lastNotifyKey = key
         try {
-            notifyManager.notify(NOTIFICATION_ID, buildNotification(snap))
+            notifyManager.notify(NOTIFICATION_ID, buildNotification(snap, notificationEnabled()))
         } catch (_: Throwable) {
         }
     }
 
-    private fun buildNotification(snap: AudioPlaybackSnapshot): Notification {
+    private fun buildNotification(snap: AudioPlaybackSnapshot, notificationEnabled: Boolean): Notification {
         val openIntent = Intent(this, AudioPlayerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -1676,14 +1754,10 @@ class AudioPlayerService : Service() {
 
         val title = snap.track?.title?.ifEmpty { getString(R.string.pagename_audio_player) }
             ?: getString(R.string.pagename_audio_player)
+        // 通知正文不带播放进度（时长每 10 秒变一次会让通知被反复重发、在手表上一直弹）
         val sub = buildString {
             if (snap.layerSize > 0) append("${snap.currentIndex + 1}/${snap.layerSize}")
-            if (snap.durationMs > 0L) {
-                if (isNotEmpty()) append(" · ")
-                append(AudioUiSpec.formatTime(snap.positionMs))
-                append("/")
-                append(AudioUiSpec.formatTime(snap.durationMs))
-            } else if (snap.sourceTitle.isNotEmpty()) {
+            if (snap.sourceTitle.isNotEmpty()) {
                 if (isNotEmpty()) append(" · ")
                 append(snap.sourceTitle)
             }
@@ -1695,7 +1769,7 @@ class AudioPlayerService : Service() {
             getString(R.string.audio_notif_play)
         }
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, AudioNotificationPolicy.channelId(notificationEnabled))
             .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(title)
             .setContentText(sub.ifEmpty { getString(R.string.audio_notif_channel_desc) })
@@ -1751,7 +1825,6 @@ class AudioPlayerService : Service() {
 
     companion object {
         private const val TAG = "AudioPlayerService"
-        private const val CHANNEL_ID = "audio_playback_channel"
         private const val NOTIFICATION_ID = 1029 // 1027=下载, 1028=视频后台播放
         private const val TICK_INTERVAL_MS = 400L
         private const val RESUME_SAVE_INTERVAL_MS = 10_000L
@@ -1926,7 +1999,14 @@ class AudioPlayerService : Service() {
         fun dispatchCycleMode() { runningInstance?.mainHandler?.post { runningInstance?.cycleMode() } }
         fun dispatchCycleAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.cycleAbLoop() } }
         fun dispatchClearAbLoop() { runningInstance?.mainHandler?.post { runningInstance?.clearAbLoop() } }
-        fun dispatchSetEqPreset(preset: AudioEqPreset) { runningInstance?.mainHandler?.post { runningInstance?.setEqPreset(preset) } }
+        @androidx.annotation.MainThread
+        fun eqEditorState(): AudioEqEditorState? = runningInstance?.run {
+            eqController.editor(eqSessionId(), customEq)?.copy(playbackGeneration = playToken.get())
+        }
+
+        @androidx.annotation.MainThread
+        fun applyEqualizer(preset: AudioEqPreset, editor: AudioEqEditorState? = null, levels: List<Int>? = null) =
+            runningInstance?.changeEq(preset, editor, levels) ?: false
         fun dispatchShiftLyricOffset(deltaMs: Long) { runningInstance?.mainHandler?.post { runningInstance?.shiftLyricOffset(deltaMs) } }
         fun dispatchResetLyricOffset() { runningInstance?.mainHandler?.post { runningInstance?.resetLyricOffset() } }
         fun dispatchApplyManualLyric(result: AudioLyricResult) { runningInstance?.mainHandler?.post { runningInstance?.applyManualBoundLyric(result) } }

@@ -22,7 +22,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /**
- * 设置 →「播放与播放器」的第一屏：播放器按钮的排布。
+ * 「播放与弹幕 → 播放器界面 → 按钮布局」的排布编辑器。
  *
  * 这里不做图形预览，就是一类「点一下改一下」的设置：左边一列、右边一列、底部两侧各一节，
  * 每一格一行，点一行能换按钮 / 改成一组 / 挪位置 / 移除；每列末尾一行「加一组按钮」。
@@ -47,6 +47,7 @@ class SettingPlayerUiActivity : BaseActivity() {
 
     private var layout: PlayerUiLayout.Layout = PlayerUiLayout.DEFAULT
     private var loadedRaw: String = ""
+    private var pendingTarget: String? = null
 
     private data class CardContent(val title: String, val sections: List<SettingSection>)
     private class CardEntry(val build: () -> CardContent)
@@ -54,6 +55,15 @@ class SettingPlayerUiActivity : BaseActivity() {
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            pendingTarget = intent.getStringExtra(PlayerSettingsCatalog.EXTRA_LAYOUT)
+            val legacyName = intent.getStringExtra("highlight")
+            if (pendingTarget == null && !legacyName.isNullOrBlank()) {
+                pendingTarget = PlayerSettingsCatalog.layoutElements.entries.firstOrNull {
+                    getString(it.value) == legacyName
+                }?.key ?: PlayerButtons.ALL.firstOrNull { getString(it.nameRes) == legacyName }?.let { "button.${it.key}" }
+            }
+        }
 
         asyncInflate(R.layout.activity_setting_player_ui) { _, _ ->
             contentList = findViewById(R.id.contentList)
@@ -145,7 +155,12 @@ class SettingPlayerUiActivity : BaseActivity() {
     /** 承接 `list_choose`（下拉选择项）的回写。与「完整设置」页共用同一个顶层函数。 */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        applyListChooseResult(requestCode, resultCode, data, cardSections) { cardAdapter?.notifyItemChanged(it) }
+        val available = cardStack.lastOrNull()?.build?.invoke()?.sections.orEmpty()
+        applyListChooseResult(requestCode, resultCode, data, available) { index ->
+            val key = available[index].id
+            val position = cardSections.indexOfFirst { it.id == key }
+            if (position >= 0) cardAdapter?.notifyItemChanged(position)
+        }
     }
 
     /** 这一区在这台机器上实际放几格（播放页量过就按缓存，没量到回落 3，见 [PlayerUiLayout.effectiveCapacity]）。 */
@@ -173,6 +188,7 @@ class SettingPlayerUiActivity : BaseActivity() {
      */
     private fun rebuildRows() {
         val rows = ArrayList<SettingSection>()
+        val targets = mutableMapOf<String, Int>()
         for (region in PlayerUiLayout.Region.values()) {
             // 容量按这台机器的实际值显示（反馈 #453）：播放页量过一次就按缓存，没量到回落 3 格
             val capacity = regionCapacity(region)
@@ -191,6 +207,11 @@ class SettingPlayerUiActivity : BaseActivity() {
                 rows += noteSection(getString(R.string.setting_player_ui_region_empty))
             }
             slots.forEachIndexed { index, slot ->
+                // 搜索成员按钮时，先定位当前布局里装着它的格子，不直接执行换位或重置。
+                when (slot) {
+                    is PlayerUiLayout.Slot.Button -> targets["button.${slot.key}"] = rows.size
+                    is PlayerUiLayout.Slot.Group -> for (key in slot.keys) targets["button.$key"] = rows.size
+                }
                 rows += when (slot) {
                     is PlayerUiLayout.Slot.Button -> {
                         val button = PlayerButtons.byKey(slot.key)
@@ -227,6 +248,7 @@ class SettingPlayerUiActivity : BaseActivity() {
             }
             // 「加一组」按这台机器的实际容量判满：放了也显示不出来的格子不该让人往里加
             if (slots.size < capacity) {
+                targets.getOrPut("add") { rows.size }
                 // 26.11.15 统一：每区末尾只剩这一个入口。加「一组按钮」就是加一格容器——
                 // 不选成员时它就是收纳格（自动收没摆进布局的按钮），选了成员就是固定组；
                 // 想摆单个按钮也是走这里（组里只放 1 个，照样不拆散）。
@@ -239,26 +261,31 @@ class SettingPlayerUiActivity : BaseActivity() {
         }
 
         rows += noteSection(getString(R.string.setting_player_ui_label_elements))
+        targets["topbar"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_label_topbar),
             getString(R.string.setting_player_ui_element_desc),
             R.drawable.icon_setting_ui
         ) { onElementClick("topbar") }
+        targets["progress"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_label_progress),
             getString(R.string.setting_player_ui_element_desc),
             R.drawable.icon_setting_progress
         ) { onElementClick("progress") }
+        targets["online"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_label_online),
             getString(R.string.setting_player_ui_element_desc),
             R.drawable.icon_setting_people
         ) { onElementClick("online") }
+        targets["blank"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_label_blank),
             getString(R.string.setting_player_ui_element_desc),
             R.drawable.icon_setting_blank_slot
         ) { onElementClick("blank") }
+        targets["play"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_label_play),
             getString(R.string.setting_player_ui_element_desc),
@@ -270,6 +297,7 @@ class SettingPlayerUiActivity : BaseActivity() {
             "",
             R.drawable.icon_setting_player
         ) { startActivity(Intent(this, SettingPlayerChooseActivity::class.java)) }
+        targets["reset"] = rows.size
         rows += navRow(
             getString(R.string.setting_player_ui_reset),
             "",
@@ -280,6 +308,16 @@ class SettingPlayerUiActivity : BaseActivity() {
         contentList.adapter = SettingsAdapter(this, rows)
         if (scrollState != null) {
             contentList.layoutManager?.onRestoreInstanceState(scrollState)
+        }
+        pendingTarget?.let { key ->
+            pendingTarget = null
+            val index = targets[key] ?: targets["add"]?.takeIf { key.startsWith("button.") }?.also {
+                toast(getString(R.string.reorganize_player_placement_missing))
+            } ?: return@let
+            contentList.post {
+                (contentList.adapter as? SettingsAdapter)?.highlight(index)
+                contentList.scrollToPosition(index)
+            }
         }
     }
 
@@ -567,7 +605,9 @@ class SettingPlayerUiActivity : BaseActivity() {
                         R.string.setting_player_ui_show_title,
                         R.string.setting_player_ui_show_battery,
                         R.string.setting_player_ui_battery_percent,
-                        R.string.setting_player_ui_show_clock
+                        R.string.setting_player_ui_show_clock,
+                        R.string.setting_player_ui_status_when_hidden,
+                        R.string.setting_player_ui_status_scale
                     )
                 )
             }

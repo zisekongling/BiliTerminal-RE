@@ -171,4 +171,55 @@ class ShortVideoLayoutMathTest {
         assertEquals(0f, ShortVideoLayoutMath.clampTranslate(50f, 2f, 0f, 466f), 0.001f)
         assertEquals(0f, ShortVideoLayoutMath.clampTranslate(50f, 0.5f, 262f, 466f), 0.001f)
     }
+
+    @Test
+    fun toggledRotation_turns90OnFirstTapAndRestoresOnSecond() {
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(0))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(90))
+        // 连续点两下回到原状，不会循环到 180 / 270
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(ShortVideoLayoutMath.toggledRotation(0)))
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(ShortVideoLayoutMath.toggledRotation(90)))
+        // 360 ≡ 0 视为未旋转 → 转 90°；其它残留角度一律还原成 0°
+        assertEquals(90, ShortVideoLayoutMath.toggledRotation(360))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(180))
+        assertEquals(0, ShortVideoLayoutMath.toggledRotation(-90))
+    }
+
+    @Test
+    fun isQuarterTurn_onlyForOddMultiplesOf90() {
+        assertFalse(ShortVideoLayoutMath.isQuarterTurn(0))
+        assertTrue(ShortVideoLayoutMath.isQuarterTurn(90))
+        assertFalse(ShortVideoLayoutMath.isQuarterTurn(180))
+        assertTrue(ShortVideoLayoutMath.isQuarterTurn(270))
+        assertFalse(ShortVideoLayoutMath.isQuarterTurn(360))
+        assertTrue(ShortVideoLayoutMath.isQuarterTurn(-90))
+    }
+
+    @Test
+    fun rotatedLayoutSize_onlySwapsForQuarterTurns() {
+        // 16:9 画面在方屏上 fit 成 466x262；转 90° 后按 9:16 适配得视觉 262x466，
+        // 但 View 还没转，布局宽高轴要相反对调，转完才正好占 262x466。
+        val visualWidth = 262
+        val visualHeight = 466
+        assertArrayEquals(intArrayOf(262, 466), ShortVideoLayoutMath.rotatedLayoutSize(visualWidth, visualHeight, 0))
+        assertArrayEquals(intArrayOf(466, 262), ShortVideoLayoutMath.rotatedLayoutSize(visualWidth, visualHeight, 90))
+        assertArrayEquals(intArrayOf(262, 466), ShortVideoLayoutMath.rotatedLayoutSize(visualWidth, visualHeight, 180))
+        assertArrayEquals(intArrayOf(466, 262), ShortVideoLayoutMath.rotatedLayoutSize(visualWidth, visualHeight, 270))
+    }
+
+    @Test
+    fun rotationAndFit_agreeOnVisualRect() {
+        // 端到端：竖屏 9:16 视频装进 466 方屏 → fit 得 262x466；
+        // 旋转 90° 后视觉比例变成 16:9 → 适配得 466x262，布局宽高对调回 262x466。
+        val normal = ShortVideoLayoutMath.fit(9f / 16f, area, area)!!
+        assertEquals(262, normal[0])
+        assertEquals(466, normal[1])
+        val visual = ShortVideoLayoutMath.fit(16f / 9f, area, area)!!
+        assertEquals(466, visual[0])
+        assertEquals(262, visual[1])
+        val layout = ShortVideoLayoutMath.rotatedLayoutSize(visual[0], visual[1], 90)
+        // View 转 90° 后占位的视觉宽 = 布局高、视觉高 = 布局宽，正好等于 visual
+        assertEquals(visual[0], layout[1])
+        assertEquals(visual[1], layout[0])
+    }
 }

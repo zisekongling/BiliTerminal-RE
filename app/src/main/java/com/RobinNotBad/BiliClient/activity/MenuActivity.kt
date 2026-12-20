@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.Log
 import android.util.Pair
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -56,6 +57,8 @@ import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
 import com.RobinNotBad.BiliClient.activity.video.TimelineActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
+import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.player.PlaySession
 import com.RobinNotBad.BiliClient.player.PlaySessionStore
 import com.RobinNotBad.BiliClient.player.ResumeDetailIntents
 import com.RobinNotBad.BiliClient.player.ResumeDetailTarget
@@ -71,6 +74,9 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
+import com.RobinNotBad.BiliClient.ui.appearance.FocusPickerPolicy
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.google.android.material.button.MaterialButton
 import java.util.LinkedHashMap
 import kotlin.math.abs
@@ -175,6 +181,7 @@ class MenuActivity : BaseActivity() {
      * 之后每次回到前台照旧无条件重建（菜单编排可能被改过，见 onResume 注释）。
      */
     private var skipNextResumeBuild = false
+    private val strictMenu by lazy { UiStyle.isStrict() }
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,6 +189,14 @@ class MenuActivity : BaseActivity() {
 
         keepNativeMenu = savedInstanceState?.getBoolean("menu_surface_use_stock", false) == true
         setContentView(R.layout.activity_menu)
+        if (strictMenu) {
+            findViewById<TextView>(R.id.pageName).setTextSize(
+                TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_medium)
+            )
+            findViewById<TextView>(R.id.timeText).setTextSize(
+                TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small)
+            )
+        }
 
         time = System.currentTimeMillis()
         Log.e("debug", "MenuActivity onCreate: $time")
@@ -200,6 +215,11 @@ class MenuActivity : BaseActivity() {
         menuScroll = findViewById(R.id.menu_scroll)
         hiddenGroup = findViewById(R.id.menu_hidden_group)
         hiddenButtons = findViewById(R.id.menu_hidden_buttons)
+
+        // 聚焦样式：视口高度一变就重算居中留白（横竖屏切换、软键盘收起都可能改高度）
+        menuScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (focusPickerActive) menuScroll.post { ensureFocusPickerLayout() }
+        }
 
         buildMenu()
         // onCreate 建完紧接着就是第一次 onResume，那一次不用重复建
@@ -229,14 +249,33 @@ class MenuActivity : BaseActivity() {
     /** 本轮「继续播放」的目的地（构建按钮、点击、长按共用一份，避免每次点都重算）。 */
     private var resumeEntry: ResumeEntry? = null
 
+    /** 本地续播后台解析缓存：只在当前菜单生命周期内复用，避免主线程扫目录。 */
+    private var localResumeSession: PlaySession? = null
+    private var localResumeEntry: ResumeEntry? = null
+    private var localResumeInFlightSession: PlaySession? = null
+    private var menuBuildGeneration: Long = 0L
+
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
 
-    /** 聚焦样式：参与排队的行、去抖的 Runnable、上一帧的焦点项、监听是否已经挂过。 */
+    /** 折叠区延迟创建的候选键与样式（折叠时不创建隐藏控件）。 */
+    private var pendingHiddenKeys: List<String> = emptyList()
+    private var pendingHiddenStyle: String = MenuStyle.ICON
+    private var hiddenViewsPopulated = false
+    private val hiddenFocusRows = ArrayList<View>()
+
+    /** 聚焦样式：参与排队的行、上一帧的焦点项、这一帧是否已排队、监听是否已经挂过。 */
     private val focusRows = ArrayList<View>()
     private var focusedRow: View? = null
-    private val focusUpdater = Runnable { applyFocus() }
+    private var focusUpdatePosted = false
+    private val focusUpdater = Runnable {
+        focusUpdatePosted = false
+        applyFocus()
+    }
     private var focusListenerInstalled = false
+
+    /** 聚焦样式当前是否采用「聚焦框固定在中央、表冠一格切一项」的取法（[buildMenu] 按样式切换）。 */
+    private var focusPickerActive = false
 
     /** XML 里 [R.id.menu_layout] 的内边距，第一次建菜单时记下（相切样式会临时覆盖它）。 */
     private var basePaddingTop = -1
@@ -287,9 +326,33 @@ class MenuActivity : BaseActivity() {
      */
     private fun buildMenu() {
         val buildStart = System.currentTimeMillis()
+        val buildGen = ++menuBuildGeneration
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
-        resumeEntry = ResumeEntryResolver.resolve(this)
+        val resumeEnabled = MenuConfig.RESUME in enabledMenu
+        val session = if (resumeEnabled) PlaySessionStore.last() else null
+        resumeEntry = when {
+            !resumeEnabled || session == null -> {
+                localResumeSession = null
+                localResumeEntry = null
+                localResumeInFlightSession = null
+                null
+            }
+            session.type == PlayerData.TYPE_LOCAL -> {
+                if (localResumeSession == session) {
+                    localResumeEntry
+                } else {
+                    prefetchLocalResume(session, buildGen)
+                    null
+                }
+            }
+            else -> {
+                localResumeSession = null
+                localResumeEntry = null
+                localResumeInFlightSession = null
+                ResumeEntryResolver.resolve(this, session, clearOnInvalidLocal = false)
+            }
+        }
 
         // 会话哨兵：上次有没看完的视频时，主页顶部给一个「继续播放」入口。
         // 这里刻意不做「一启动就续播」——手表上打开应用往往是想去别处，被播放器抢前台很烦；
@@ -305,39 +368,39 @@ class MenuActivity : BaseActivity() {
 
         val showMore = SharedPreferencesUtil.loadMenuMoreButton()
         val hidden = hiddenCandidates(enabledMenu, loggedIn)
-        val style = MenuStyle.resolve()
+        // 严格档固定用 Wear 图标行，切出后恢复用户原先选的宫格、相切等排版。
+        val style = if (strictMenu) MenuStyle.ICON else MenuStyle.resolve()
 
         dynamicItem = null
         messageItem = null
         moreLabel = null
         focusRows.clear()
+        hiddenFocusRows.clear()
         focusedRow = null
+        focusUpdatePosted = false
         menuScroll.removeCallbacks(focusUpdater)
 
         // 主题色每轮只解一次（见 resetThemeColorCache 的注释）
         resetThemeColorCache()
         menuLayout.removeAllViews()
         hiddenButtons.removeAllViews()
+        hiddenViewsPopulated = false
+        pendingHiddenKeys = hidden
+        pendingHiddenStyle = style
         applyMenuFrame(style)
 
         // 宫格 / 相切是「一屏铺满」的样式，行内切块；其余样式还是一行一项往下排。
         when (style) {
-            MenuStyle.GRID -> {
-                addGridRows(menuLayout, btnList, hiddenItem = false)
-                addGridRows(hiddenButtons, hidden, hiddenItem = true)
-            }
-            MenuStyle.CIRCLE -> {
-                addCircleRows(menuLayout, btnList, hiddenItem = false)
-                addCircleRows(hiddenButtons, hidden, hiddenItem = true)
-            }
-            else -> {
-                addStackedRows(menuLayout, btnList, style, hiddenItem = false)
-                addStackedRows(hiddenButtons, hidden, style, hiddenItem = true)
-            }
+            MenuStyle.GRID -> addGridRows(menuLayout, btnList, hiddenItem = false)
+            MenuStyle.CIRCLE -> addCircleRows(menuLayout, btnList, hiddenItem = false)
+            else -> addStackedRows(menuLayout, btnList, style, hiddenItem = false)
         }
 
-        // 折叠区排在主列表之后（同一滚动区里），展开时滚到它
+        // 折叠区排在主列表之后（同一滚动区里），仅在已展开时填充隐藏控件
         if (hidden.isEmpty()) hiddenExpanded = false
+        if (hiddenExpanded && hidden.isNotEmpty()) {
+            populateHiddenRows()
+        }
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         menuLayout.addView(hiddenGroup)
 
@@ -346,26 +409,88 @@ class MenuActivity : BaseActivity() {
         if (showMore && hidden.isNotEmpty()) {
             val more = createMoreRow(style)
             more.view.setOnClickListener { toggleHidden() }
-            menuLayout.addView(
-                more.view,
-                if (style == MenuStyle.ICON || style == MenuStyle.TEXT)
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44))
-            )
+            val height = if (more.view is MaterialButton) ViewGroup.LayoutParams.WRAP_CONTENT else dp(44)
+            menuLayout.addView(more.view, rowParams(more.view, height, separated = style != MenuStyle.CIRCLE))
             moreLabel = more.label
         }
 
-        if (style == MenuStyle.FOCUS) {
+        focusPickerActive = style == MenuStyle.FOCUS
+        if (focusPickerActive) {
             if (!focusListenerInstalled) {
                 focusListenerInstalled = true
                 menuScroll.viewTreeObserver.addOnScrollChangedListener { scheduleFocus() }
             }
+            // 反馈 #651 二轮（用户拍板）：聚焦框固定在中央，表冠一格只切一个按钮。
+            // 交给 RotaryScrollView 的「一格一档」接管，不再让表冠事件按像素滚。
+            menuScroll.rotaryStepHandler = { direction ->
+                moveFocus(direction)
+                true
+            }
+            ensureFocusPickerLayout()
             menuScroll.post { applyFocus() }
+        } else {
+            menuScroll.rotaryStepHandler = null
+            resetFocusPickerLayout()
         }
         renderPluginMenu(btnList, if (showMore) hidden else emptyList())
         Log.e(
             "debug-perf",
-            "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} took=${System.currentTimeMillis() - buildStart}ms"
+            "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} hiddenCreated=${if (hiddenViewsPopulated) hidden.size else 0} took=${System.currentTimeMillis() - buildStart}ms"
+        )
+    }
+
+    /** 后台预取并核验本地续播条目，避免菜单主线程扫描缓存目录。 */
+    private fun prefetchLocalResume(session: PlaySession, expectedGen: Long) {
+        if (localResumeInFlightSession == session) return
+        localResumeInFlightSession = session
+        val appContext = applicationContext
+        CenterThreadPool.run {
+            val resolved = ResumeEntryResolver.resolve(appContext, session, clearOnInvalidLocal = false)
+            if (resolved == null) {
+                PlaySessionStore.clearIfSame(session)
+            }
+            runOnUiThread {
+                if (localResumeInFlightSession == session) {
+                    localResumeInFlightSession = null
+                }
+                if (isFinishing || isDestroyed || menuBuildGeneration != expectedGen) return@runOnUiThread
+                val latest = PlaySessionStore.last()
+                if (latest != session) {
+                    // 会话已变化：忽略旧结果，避免覆盖新记录
+                    return@runOnUiThread
+                }
+                localResumeSession = session
+                localResumeEntry = resolved
+                if (resolved != null && resumeEntry == null) {
+                    val savedScrollY = menuScroll.scrollY
+                    buildMenu()
+                    menuScroll.post {
+                        if (!isFinishing && !isDestroyed) menuScroll.scrollTo(0, savedScrollY)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 首次展开（或已展开时重建）才按当前样式填充折叠区控件。 */
+    private fun populateHiddenRows() {
+        if (hiddenViewsPopulated || pendingHiddenKeys.isEmpty()) return
+        val start = System.currentTimeMillis()
+        hiddenButtons.removeAllViews()
+        hiddenFocusRows.clear()
+        val beforeFocusCount = focusRows.size
+        when (pendingHiddenStyle) {
+            MenuStyle.GRID -> addGridRows(hiddenButtons, pendingHiddenKeys, hiddenItem = true)
+            MenuStyle.CIRCLE -> addCircleRows(hiddenButtons, pendingHiddenKeys, hiddenItem = true)
+            else -> addStackedRows(hiddenButtons, pendingHiddenKeys, pendingHiddenStyle, hiddenItem = true)
+        }
+        if (pendingHiddenStyle == MenuStyle.FOCUS && focusRows.size > beforeFocusCount) {
+            hiddenFocusRows.addAll(focusRows.subList(beforeFocusCount, focusRows.size))
+        }
+        hiddenViewsPopulated = true
+        Log.e(
+            "debug-perf",
+            "populateHidden style=$pendingHiddenStyle count=${pendingHiddenKeys.size} took=${System.currentTimeMillis() - start}ms"
         )
     }
 
@@ -438,6 +563,18 @@ class MenuActivity : BaseActivity() {
      */
     private fun toggleHidden() {
         hiddenExpanded = !hiddenExpanded
+        if (hiddenExpanded && !hiddenViewsPopulated && pendingHiddenKeys.isNotEmpty()) {
+            populateHiddenRows()
+        }
+        if (focusPickerActive && hiddenFocusRows.isNotEmpty()) {
+            if (hiddenExpanded) {
+                for (row in hiddenFocusRows) {
+                    if (!focusRows.contains(row)) focusRows.add(row)
+                }
+            } else {
+                focusRows.removeAll(hiddenFocusRows)
+            }
+        }
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         moreLabel?.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
         if (hiddenExpanded && pluginMenu == null) {
@@ -445,6 +582,8 @@ class MenuActivity : BaseActivity() {
                 if (!isFinishing && !isDestroyed) menuScroll.smoothScrollTo(0, hiddenGroup.top)
             }
         }
+        // 聚焦样式：折叠区的行参与排队的坐标/可见性都变了，重新取一次焦点
+        if (focusPickerActive) menuScroll.post { applyFocus() }
     }
 
     /**
@@ -544,6 +683,10 @@ class MenuActivity : BaseActivity() {
     private fun buttonRow(key: String, base: String): MenuItem {
         val button = menuRow(iconFor(key))
         button.text = base
+        if (strictMenu && key == from) {
+            button.isSelected = true
+            button.isActivated = true
+        }
         button.setOnClickListener { onMenuClick(key) }
         button.setOnLongClickListener { onMenuLongClick(key) }
         return MenuItem(button, base, button)
@@ -678,18 +821,27 @@ class MenuActivity : BaseActivity() {
         return MenuItem(cell, base, null, badge)
     }
 
-    /** 一行一项往下排（图标行 / 纯文字 / 素列 / 聚焦）；素列在行与行之间补一根细线。 */
+    /** 行间至少留 4dp。按钮已有的上下内缩也计入间距。 */
+    private fun rowParams(row: View, height: Int, separated: Boolean): LinearLayout.LayoutParams {
+        val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
+        if (separated) {
+            val insets = if (row is MaterialButton) row.insetTop + row.insetBottom else 0
+            params.topMargin = (dp(4) - insets).coerceAtLeast(0)
+        }
+        return params
+    }
+
+    /** 一行一项往下排。素列的间距分摊在分隔线两侧，聚焦行的首尾仍按 48dp 行高居中。 */
     private fun addStackedRows(parent: LinearLayout, keys: List<String>, style: String, hiddenItem: Boolean) {
         keys.forEachIndexed { index, key ->
             if (style == MenuStyle.LINE && index > 0) parent.addView(divider())
             val item = createItem(key, hiddenItem, style)
-            val height = if (style == MenuStyle.LINE) dp(50) else dp(48)
-            parent.addView(
-                item.view,
-                if (style == MenuStyle.LINE || style == MenuStyle.FOCUS)
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height)
-                else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            )
+            val height = when (style) {
+                MenuStyle.LINE -> dp(50)
+                MenuStyle.FOCUS -> dp(48)
+                else -> ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            parent.addView(item.view, rowParams(item.view, height, separated = index > 0 && style != MenuStyle.LINE))
             if (style == MenuStyle.FOCUS) focusRows.add(item.view)
         }
     }
@@ -769,6 +921,13 @@ class MenuActivity : BaseActivity() {
             basePaddingTop = menuLayout.paddingTop
             basePaddingBottom = menuLayout.paddingBottom
         }
+        if (strictMenu) {
+            // 圆屏给末项留出向上滚动的余地，避免标签和图标落在表盘下沿外。
+            val side = dp((resources.configuration.screenWidthDp * 0.052f + 0.5f).toInt())
+            val bottom = if (isRoundScreen()) dp(26) else dp(4)
+            menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom + bottom)
+            return
+        }
         if (style != MenuStyle.CIRCLE) {
             val side = resources.getDimensionPixelSize(R.dimen.activity_padding_horizontal)
             menuLayout.setPadding(side, basePaddingTop, side, basePaddingBottom)
@@ -842,6 +1001,8 @@ class MenuActivity : BaseActivity() {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
             marginStart = dp(48)
             marginEnd = dp(12)
+            topMargin = dp(2)
+            bottomMargin = dp(2)
         }
     }
 
@@ -896,8 +1057,13 @@ class MenuActivity : BaseActivity() {
      * `item_menu_destination.xml` 这个布局字面量，界面风格的覆盖层只能换样式引用、换不掉它，
      * 所以行结构必须由页面代码按档位自己选。
      */
-    private fun menuRow(icon: Int): MaterialButton =
-        if (MenuStyle.showsIcon()) navigationRow(icon) else textRow()
+    private fun menuRow(icon: Int): MaterialButton = when {
+        strictMenu -> (layoutInflater.inflate(R.layout.item_menu_wear, menuLayout, false) as MaterialButton).apply {
+            setIconResource(icon)
+        }
+        MenuStyle.showsIcon() -> navigationRow(icon)
+        else -> textRow()
+    }
 
     private fun navigationRow(icon: Int): MaterialButton =
         (layoutInflater.inflate(R.layout.item_menu_destination, menuLayout, false) as MaterialButton).apply {
@@ -960,12 +1126,7 @@ class MenuActivity : BaseActivity() {
         setStroke(dp(1), withAlpha(accentColor(), 0x66))
     }
 
-    private fun themeColor(attr: Int, fallback: Int): Int {
-        val array = obtainStyledAttributes(intArrayOf(attr))
-        val color = array.getColor(0, fallback)
-        array.recycle()
-        return color
-    }
+    private fun themeColor(attr: Int, fallback: Int): Int = ThemeAttrs.color(this, attr, fallback)
 
     /**
      * 主题色在一轮 [buildMenu] 里只解一次。
@@ -1030,32 +1191,123 @@ class MenuActivity : BaseActivity() {
 
     // ==================== 聚焦样式 ====================
 
-    /** 滚动停下再算焦点：表冠是一格一格滚的，滚动途中一路算会抖。 */
+    /**
+     * 每帧随滚动重算焦点（同一帧里的多次滚动回调只排一次）。
+     *
+     * <p>反馈 #651：原来是等滚动停下 90ms 才算、再走 140ms 动画，表冠滚动期间焦点行纹丝不动，
+     * 停下之后还要「追」上去，看起来就是延迟大、不连贯。现在跟着滚动的每一帧取当前最靠近
+     * 中线的那一行，焦点立即移动；动画只负责插值，不再承担等待。
+     */
     private fun scheduleFocus() {
-        menuScroll.removeCallbacks(focusUpdater)
-        menuScroll.postDelayed(focusUpdater, 90)
+        if (focusUpdatePosted) return
+        focusUpdatePosted = true
+        menuScroll.postOnAnimation(focusUpdater)
+    }
+
+    /**
+     * 聚焦样式二轮（反馈 #651，用户拍板）：聚焦框永远留在视口中央，表冠每滚一格切一个按钮。
+     *
+     * <p>视口上下各留半屏 padding，第一项/最后一项也能滚到正中；表冠事件走
+     * [com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView.rotaryStepHandler] 的「一格一档」，
+     * 不经像素平滑滚动，所以不会出现「行滑过去、焦点追上来」的延迟。触摸拖动时仍由滚动监听
+     * 逐帧把离中线最近的一行选为焦点。
+     */
+    private fun ensureFocusPickerLayout() {
+        if (!focusPickerActive || isFinishing || isDestroyed) return
+        val height = menuScroll.height
+        if (height <= 0) return
+        // 行高 48dp（见 addStackedRows 的 FOCUS 档），留白让行中心正好落在视口中线
+        val pad = maxOf(0, (height - dp(48)) / 2)
+        if (menuScroll.paddingTop == pad && menuScroll.paddingBottom == pad) return
+        menuScroll.clipToPadding = false
+        menuScroll.setPadding(0, pad, 0, pad)
+        menuScroll.post { applyFocus() }
+    }
+
+    private fun resetFocusPickerLayout() {
+        menuScroll.rotaryStepHandler = null
+        if (menuScroll.paddingTop != 0 || menuScroll.paddingBottom != 0) {
+            menuScroll.setPadding(0, 0, 0, 0)
+        }
+        menuScroll.clipToPadding = true
+    }
+
+    /**
+     * 表冠一格：选中项 ±1，并立即把新选中行滚到视口正中。
+     *
+     * <p>用 `scrollTo` 一帧到位，不做平滑滚动动画——焦点框本身不动，动的是列表。
+     */
+    private fun moveFocus(direction: Int) {
+        if (!focusPickerActive || focusRows.isEmpty() || menuScroll.height <= 0) return
+        val current = nearestFocusRow()
+        if (current < 0) return
+        val visible = ArrayList<Int>(focusRows.size)
+        for (index in focusRows.indices) {
+            if (isFocusRowVisible(focusRows[index])) visible.add(index)
+        }
+        val pos = visible.indexOf(current)
+        if (pos < 0) return
+        val nextIndex = visible[FocusPickerPolicy.step(pos, direction, visible.size)]
+        val target = FocusPickerPolicy.centeredScrollY(
+            focusRowCenterY(focusRows[nextIndex]), menuScroll.height, menuScroll.paddingTop
+        )
+        if (menuScroll.scrollY != target) menuScroll.scrollTo(0, target)
+        applyFocus()
+    }
+
+    /** 行中心在 `menuLayout` 内容坐标里的 y（折叠区的行沿父链累加，不能只看 row.top）。 */
+    private fun focusRowCenterY(row: View): Int {
+        var y = row.top + row.height / 2
+        var parent = row.parent
+        while (parent is View && parent !== menuLayout) {
+            y += parent.top
+            parent = parent.parent
+        }
+        return y
+    }
+
+    /** 行当前是否可见：折叠区收起时它里面的行不参与聚焦选择。 */
+    private fun isFocusRowVisible(row: View): Boolean {
+        var v: View? = row
+        while (v != null && v !== menuLayout) {
+            if (v.visibility != View.VISIBLE) return false
+            v = v.parent as? View
+        }
+        return true
+    }
+
+    /** 当前离视口中线最近的可见行的下标（[focusRows] 下标）；量不到时为 -1。 */
+    private fun nearestFocusRow(): Int {
+        val height = menuScroll.height
+        if (height <= 0) return -1
+        // 内容坐标里的视口中线：屏幕 y = paddingTop + 内容 y − scrollY
+        val viewportMiddle = menuScroll.scrollY + height / 2f - menuScroll.paddingTop
+        var bestIndex = -1
+        var bestDistance = Float.MAX_VALUE
+        for (index in focusRows.indices) {
+            val row = focusRows[index]
+            if (!isFocusRowVisible(row)) continue
+            val distance = abs(focusRowCenterY(row) - viewportMiddle)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestIndex = index
+            }
+        }
+        return bestIndex
     }
 
     /**
      * 聚焦：离滚动区中线最近的那一行放大、其余缩小淡出。
      *
      * <p>**只改变换、不重排**——重排会让整串行在滚动时跳位；变换是画的时候套一层矩阵，
-     * 滚动位置不受影响。和 [com.RobinNotBad.BiliClient.ui.appearance.RoundListEffect] 抢的是
-     * 同一批属性（scaleX/scaleY/alpha），所以两边都按「停下之后再动」的节奏来。
+     * 滚动位置不受影响。
      */
     private fun applyFocus() {
-        if (isFinishing || isDestroyed || focusRows.isEmpty()) return
-        val middle = menuScroll.height / 2f
-        var best: View? = null
-        var bestDistance = Float.MAX_VALUE
-        for (row in focusRows) {
-            val distance = abs(row.top + row.height / 2f - menuScroll.scrollY - middle)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                best = row
-            }
-        }
-        if (best != null && best === focusedRow) return
+        if (!focusPickerActive || isFinishing || isDestroyed || focusRows.isEmpty()) return
+        val bestIndex = nearestFocusRow()
+        if (bestIndex < 0) return
+        val best = focusRows[bestIndex]
+        if (best === focusedRow) return
         focusedRow = best
         for (row in focusRows) {
             val focused = row === best
@@ -1066,9 +1318,17 @@ class MenuActivity : BaseActivity() {
                 .scaleX(if (focused) 1f else 0.94f)
                 .scaleY(if (focused) 1.14f else 0.94f)
                 .alpha(if (focused) 1f else 0.5f)
-                .setDuration(140)
+                .setDuration(90)
                 .start()
         }
+    }
+
+    override fun onDestroy() {
+        if (::menuScroll.isInitialized) {
+            menuScroll.rotaryStepHandler = null
+            menuScroll.removeCallbacks(focusUpdater)
+        }
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -1129,12 +1389,12 @@ class MenuActivity : BaseActivity() {
 
     private fun killAndJump(name: String) {
         if (btnNames.containsKey(name) && name != from) {
-            // 可选菜单项（目前只有私有功能「扫一扫」这类工具页）跳转前不杀下层页面。
+            // 工具页（短链跳转、私有功能「扫一扫」这类可选菜单项）跳转前不杀下层页面。
             // 这类页是用完就退的工具，用户从它（或它扫出来的页面）返回时应该回到原来在看的
             // 那一页；一旦把下层 finish 掉，工具页就成了任务栈里唯一的一页，它一退出整个任务
             // 就结束，用户看到的是「按返回直接退出应用」。
             // 其余菜单项仍按既有语义当成主页切换：旧主页不再保留。
-            if (name !in MenuConfig.OPTIONAL_ITEMS) {
+            if (!MenuConfig.keepsPreviousPage(name)) {
                 val instance = BiliTerminal.getInstanceActivityOnTop()
                 if (instance != null && instance.lifecycle.currentState != Lifecycle.State.DESTROYED) {
                     // 缓存页 → 文件夹页是一条链，切栏目要把整条链收掉，否则文件夹页下面那张

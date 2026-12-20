@@ -20,9 +20,13 @@ object LocalResumeMarkPolicy {
     /**
      * 单页条目：位置不足 5 秒或已经看完时返回 null（这一页不该出现标记）。
      */
-    fun ofSingle(positionMs: Long, durationMs: Long): Candidate? {
+    fun ofSingle(positionMs: Long, durationMs: Long): Candidate? = ofPage(0, positionMs, durationMs)
+
+    /** 扫盘、选集和索引增量更新都用同一份可续播边界。 */
+    fun ofPage(pageIndex: Int, positionMs: Long, durationMs: Long): Candidate? {
         val target = LocalVideoProgress.resumeTargetMs(positionMs, durationMs)
-        return if (target <= 0L) null else Candidate(0, target, durationMs.coerceAtLeast(0L))
+        return if (target <= 0L || pageIndex < 0) null
+        else Candidate(pageIndex, target, durationMs.coerceAtLeast(0L))
     }
 
     /**
@@ -30,9 +34,8 @@ object LocalResumeMarkPolicy {
      * 位置相同取页码小的，保证同一个盘面每次算出来都一样。
      */
     fun pick(candidates: List<Candidate>): Candidate? =
-        candidates.filter { it.positionMs > 0L }
-            .sortedWith(compareByDescending<Candidate> { it.positionMs }.thenBy { it.pageIndex })
-            .firstOrNull()
+        candidates.asSequence().filter { it.positionMs > 0L }
+            .minWithOrNull(compareByDescending<Candidate> { it.positionMs }.thenBy { it.pageIndex })
 
     /**
      * [pick] 的下标版：挑不出可标的页时给 -1。

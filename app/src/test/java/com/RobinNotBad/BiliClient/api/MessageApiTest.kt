@@ -56,6 +56,29 @@ class MessageApiTest {
         assertEquals(0, MessageApi.parseLikeItems(null).length())
     }
 
+    /** 首页应把 latest.items 放在最前面，并按 id 去重，避免新点赞排在旧赞后面。 */
+    @Test
+    fun parseLikeItems_firstPagePrependsLatestAndDeduplicates() {
+        val data = JSONObject(
+            """{"latest":{"items":[{"id":10},{"id":2}]},"total":{"items":[{"id":2},{"id":1}]}}"""
+        )
+        val items = MessageApi.parseLikeItems(data, true)
+        assertEquals(3, items.length())
+        assertEquals(10L, items.getJSONObject(0).getLong("id"))
+        assertEquals(2L, items.getJSONObject(1).getLong("id"))
+        assertEquals(1L, items.getJSONObject(2).getLong("id"))
+    }
+
+    @Test
+    fun parseLikeItems_subsequentPageSkipsLatest() {
+        val data = JSONObject(
+            """{"latest":{"items":[{"id":10}]},"total":{"items":[{"id":2},{"id":1}]}}"""
+        )
+        val items = MessageApi.parseLikeItems(data, false)
+        assertEquals(2, items.length())
+        assertEquals(2L, items.getJSONObject(0).getLong("id"))
+    }
+
     /** 游标与 items 同层，同样两处都认；原来只看 data.cursor，取不到就再也不翻页。 */
     @Test
     fun parseLikeCursor_readsBothShapes() {
@@ -132,6 +155,33 @@ class MessageApiTest {
         assertEquals(0, MessageApi.parsePrivateUnread(null))
         assertEquals(0, MessageApi.parsePrivateUnread(JSONObject("{}")))
         assertEquals(7, MessageApi.parsePrivateUnread(JSONObject("""{"follow_unread":7}""")))
+    }
+
+    // ---- 点赞流：可选类别消息需要外层点赞人数 ----
+
+    @Test
+    fun withOuterLikeCounts_外层人数补进副本且不改原条目() {
+        val item = JSONObject("""{"type":"future","title":"hello"}""")
+        val like = JSONObject("""{"counts":3,"item":{"type":"future","title":"hello"}}""")
+        val merged = MessageApi.withOuterLikeCounts(item, like)
+        assertEquals(3L, merged.getLong("counts"))
+        assertEquals("future", merged.getString("type"))
+        assertTrue(!item.has("counts"))
+    }
+
+    @Test
+    fun withOuterLikeCounts_外层人数优先于条目旧值() {
+        val item = JSONObject("""{"type":"future","counts":9}""")
+        val like = JSONObject("""{"counts":3,"item":{"type":"future"}}""")
+        assertEquals(3L, MessageApi.withOuterLikeCounts(item, like).getLong("counts"))
+        assertEquals(9L, item.getLong("counts"))
+    }
+
+    @Test
+    fun withOuterLikeCounts_外层缺人数时原样返回() {
+        val item = JSONObject("""{"type":"future"}""")
+        val merged = MessageApi.withOuterLikeCounts(item, JSONObject("""{"item":{"type":"future"}}"""))
+        assertTrue(!merged.has("counts"))
     }
 
     // ---- 系统通知：page_size / 游标 ----

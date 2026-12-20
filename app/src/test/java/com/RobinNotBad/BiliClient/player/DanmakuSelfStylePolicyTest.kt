@@ -60,6 +60,16 @@ class DanmakuSelfStylePolicyTest {
     }
 
     @Test
+    fun `批量快照复用十进制和十六进制两种写法`() {
+        val snapshot = DanmakuSelfStylePolicy.hashSnapshot(1L)
+        assertEquals("2212294583", snapshot.decimal)
+        assertEquals("83dcefb7", snapshot.hexadecimal)
+        assertTrue(DanmakuSelfStylePolicy.matchesOwnHash(snapshot, "83DCEFB7"))
+        assertTrue(DanmakuSelfStylePolicy.matchesOwnHash(snapshot, "2212294583"))
+        assertFalse(DanmakuSelfStylePolicy.matchesOwnHash(snapshot, "9be3e0a3"))
+    }
+
+    @Test
     fun `无法识别的发送者标识归一化为空`() {
         assertEquals("null", "", DanmakuSelfStylePolicy.normalize(null))
         assertEquals("空串", "", DanmakuSelfStylePolicy.normalize(""))

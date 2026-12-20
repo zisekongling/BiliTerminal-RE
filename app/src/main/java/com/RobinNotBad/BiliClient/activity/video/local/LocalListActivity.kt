@@ -1,10 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.video.local
 
-import com.RobinNotBad.BiliClient.util.UiText
-
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
@@ -12,7 +7,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.SystemClock
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.widget.TextViewCompat
@@ -21,23 +15,15 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.video.QualityChooserActivity
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
-import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.video.CacheListAdapter
-import com.RobinNotBad.BiliClient.api.PlayerApi
-import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.LocalVideo
-import com.RobinNotBad.BiliClient.model.PlayerData
-import com.RobinNotBad.BiliClient.player.PlayQueueMode
-import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
-import com.RobinNotBad.BiliClient.player.audio.AudioTrack
-import com.RobinNotBad.BiliClient.service.AudioPlayerService
-import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.model.VideoFolder
+import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
-import com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar
 import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -45,16 +31,14 @@ import com.RobinNotBad.BiliClient.util.CacheDeletePlan
 import com.RobinNotBad.BiliClient.util.CacheFolderResolver
 import com.RobinNotBad.BiliClient.util.CacheIndexStore
 import com.RobinNotBad.BiliClient.util.CacheListOrderStore
-import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.CacheMigrator
 import com.RobinNotBad.BiliClient.util.CachePageSources
 import com.RobinNotBad.BiliClient.util.CachePathResolver
-import com.RobinNotBad.BiliClient.util.CacheSegmentFetcher
 import com.RobinNotBad.BiliClient.util.CacheSortOrder
 import com.RobinNotBad.BiliClient.util.CacheSortStore
 import com.RobinNotBad.BiliClient.util.CacheTreeSignature
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.DanmakuFileFetcher
+import com.RobinNotBad.BiliClient.util.DownloadFailSummary
 import com.RobinNotBad.BiliClient.util.ExternalCacheRoots
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderManager
@@ -65,16 +49,14 @@ import com.RobinNotBad.BiliClient.util.LocalDurationStore
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.SerialTaskQueue
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
+import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.VideoMetaManager
-import com.RobinNotBad.BiliClient.util.VirtualCollectionStart
 import com.RobinNotBad.BiliClient.util.view.DragSelectTouch
-import com.RobinNotBad.BiliClient.util.view.ScrollRetractDecider
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.IdentityHashMap
@@ -106,9 +88,6 @@ open class LocalListActivity : InstanceActivity() {
          */
         private var cachePageRef: WeakReference<LocalListActivity>? = null
 
-        /** 底部条收放动画时长（毫秒）。与顶部工具条同款：手表屏小，收放要快，拖久了像卡顿。 */
-        private const val BAR_ANIM_MS = 180L
-
         /**
          * 结束「本地缓存」这一整条页面链（缓存页 → 文件夹页）。
          *
@@ -135,6 +114,8 @@ open class LocalListActivity : InstanceActivity() {
     private val folderList = ArrayList<VideoFolder>()
     private val videoList = ArrayList<LocalVideo>()
     private var adapter: CacheListAdapter? = null
+    private var resumeVersionAtDisplay = CacheIndexStore.resumeVersion()
+    private var showResumeMarkersAtDisplay: Boolean? = null
 
     /**
      * 多选态的「长按起手、按住滑动连选」手势（26.12.11）。
@@ -278,19 +259,6 @@ open class LocalListActivity : InstanceActivity() {
     /** 勾中的文件夹，按名称记。 */
     private val selectedFolderNames = LinkedHashSet<String>()
 
-    private lateinit var multiSelectBar: ViewGroup
-
-    /** 圆屏下的底部条收敛器；方屏为 null（见 [RoundBottomBar]）。 */
-    private var selectionBarOverflow: RoundBottomBar.Overflow? = null
-
-    private lateinit var textSelectedCount: TextView
-    private lateinit var btnMultiSelect: TextView
-
-    /** 多选态的「全选 / 全不选」（26.11.11，反馈 #94）。 */
-    private lateinit var btnMultiSelectAll: TextView
-    private lateinit var btnMultiOperate: TextView
-    private lateinit var btnMultiExit: TextView
-
     // ============ 排序与搜索（26.11.02 反馈 #94；26.11.05 改为拖动；26.12.03 加字段排序） ============
 
     /**
@@ -315,15 +283,56 @@ open class LocalListActivity : InstanceActivity() {
     /** 当前搜索词（已归一化，空串 = 不过滤）。不持久化：下次进页面先看到完整缓存更符合预期。 */
     private var searchKeyword = ""
 
-    private lateinit var btnSort: TextView
-    private lateinit var btnDrag: TextView
-    private lateinit var btnSearch: TextView
-    private lateinit var btnSearchClear: TextView
+    private val playback = LocalCachePlayback(this, videoList, { folderPageName }) { index ->
+        val target = adapter
+        if (target == null) {
+            false
+        } else {
+            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_047))
+            target.playSingleAt(index)
+            true
+        }
+    }
 
-    /** 底栏「本机」（反馈 #485）：进本机视频页。缓存页之外没人用这个 id，布局里默认 gone。 */
-    private lateinit var btnDeviceVideo: TextView
-    /** 底栏「听全部」：在缓存根目录与缓存文件夹内直接可见，一键进入听歌模式。 */
-    private lateinit var btnListenAll: TextView
+    private val cacheActions = LocalCacheActions(
+        activity = this,
+        cacheTasks = cacheTasks,
+        videoList = videoList,
+        selectedFolderNames = selectedFolderNames,
+        selectedVideoTitles = selectedVideoTitles,
+        currentFolder = { adapter?.currentFolderName.orEmpty() },
+        readVideoMeta = ::readVideoMeta,
+        videoDirectory = { video -> resolveVideoDir(rootOf(video), video) },
+        deleteVideoFiles = ::deleteVideoFiles,
+        confirmMigrate = ::confirmMigrate,
+        buildAudioTracks = playback::buildAudioTracks,
+        exitSelectionMode = ::exitSelectionMode,
+        markFolderPageDirty = ::markFolderPageDirty,
+        refresh = ::refresh,
+    )
+
+    private val bottomBar = LocalCacheBottomBar(
+        activity = this,
+        selectionMode = { selectionMode },
+        sortMode = { sortMode },
+        searchKeyword = { searchKeyword },
+        isFolderPage = { isFolderPage },
+        hasSelectableItems = ::hasSelectableItems,
+        isAllVisibleSelected = ::isAllVisibleSelected,
+        hasVideos = { videoList.isNotEmpty() },
+        selectedCount = { selectedVideoTitles.size + selectedFolderNames.size },
+        canScrollUp = { recyclerView.canScrollVertically(-1) },
+        enterSelectionMode = ::enterSelectionMode,
+        exitSelectionMode = ::exitSelectionMode,
+        toggleSelectAllVisible = ::toggleSelectAllVisible,
+        showBatchMenu = cacheActions::showBatchMenu,
+        showSortMenu = ::showSortMenu,
+        enterSortMode = ::enterSortMode,
+        exitSortMode = ::exitSortMode,
+        showSearchDialog = ::showSearchDialog,
+        clearSearch = ::clearSearch,
+        listenCurrentPageAll = playback::listenCurrentPageAll,
+    )
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -363,12 +372,12 @@ open class LocalListActivity : InstanceActivity() {
 
         Logu.i("cache-page", "onCreate 页面信息 folderPage=" + isFolderPage + " name=" + folderPageName)
 
-        setupSelectionBar()
+        bottomBar.setupSelectionBar()
 
         // 底部条随列表收回：判据与顶部工具条共用 ScrollRetractDecider（见 handleSelectionBarScroll）
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                handleSelectionBarScroll(dy)
+                bottomBar.handleSelectionBarScroll(dy)
             }
         })
 
@@ -398,6 +407,7 @@ open class LocalListActivity : InstanceActivity() {
             allFilesAccessAtLoad = hasAllFilesAccess()
 
             // 先尝试用共享索引秒开（热切页面走内存 < 5ms，冷启动走应用私有 JSON < 20ms）
+            val resumeVersionAtLookup = CacheIndexStore.resumeVersion()
             val hit = CacheIndexStore.loadWithOrigin(root.path)
             if (hit != null) {
                 folderList.clear()
@@ -406,7 +416,7 @@ open class LocalListActivity : InstanceActivity() {
                 videoList.addAll(hit.snapshot.videos)
                 unclassifiedOrder = CacheListOrderStore.load(root.path)
                 cacheVersionAtLoad = hit.snapshot.cacheVersion
-                setupAdapter()
+                setupAdapter(resumeVersionAtLookup)
                 started = true
                 val firstFrameMs = SystemClock.elapsedRealtime() - taskStartedAt
 
@@ -441,14 +451,16 @@ open class LocalListActivity : InstanceActivity() {
                 val oldFolders = ArrayList(folderList)
                 val oldVideos = ArrayList(videoList)
                 val oldOrder = unclassifiedOrder
-                loadData(preResolvedRoot = root, preResolvedExternalRoots = externalRoots)
-                if (hasSnapshotDifference(oldFolders, oldVideos, oldOrder, folderList, videoList, unclassifiedOrder)) {
+                val scanResumeVersion = loadData(preResolvedRoot = root, preResolvedExternalRoots = externalRoots)
+                if (LocalCacheScanRows.hasSnapshotDifference(oldFolders, oldVideos, oldOrder, folderList, videoList, unclassifiedOrder)) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         adapter?.setUnclassifiedOrder(unclassifiedOrder)
                         adapter?.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
+                        resumeVersionAtDisplay = scanResumeVersion
+                        refreshResumeMarkers()
                         pruneSelection()
-                        updateSelectionBar()
+                        bottomBar.updateSelectionBar()
                     }
                 }
                 Logu.w(
@@ -465,8 +477,8 @@ open class LocalListActivity : InstanceActivity() {
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
-            loadData(preResolvedRoot = root)
-            setupAdapter()
+            val scanResumeVersion = loadData(preResolvedRoot = root)
+            setupAdapter(scanResumeVersion)
             started = true
             Logu.i("cache-page", "后台扫描任务结束")
             Logu.w(
@@ -505,7 +517,25 @@ open class LocalListActivity : InstanceActivity() {
             Logu.i("cache-page", "onResume 重扫：文件夹入口开关变化")
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
             refresh()
+            return
         }
+        refreshResumeMarkers()
+    }
+
+    /** 播放位置变化不等于结构变化：正常返回只更新受影响的副标题，不扫盘或重绑封面。 */
+    private fun refreshResumeMarkers() {
+        val current = adapter ?: return
+        val changes = CacheIndexStore.resumeChangesAfter(resumeVersionAtDisplay)
+        val showNow = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true)
+        val visibilityChanged = showResumeMarkersAtDisplay?.let { it != showNow } ?: false
+        showResumeMarkersAtDisplay = showNow
+        if (changes.requiresRescan) {
+            // 页面在后台太久而增量窗口已淘汰：走现成的后台扫描，不猜旧值。
+            refresh()
+            return
+        }
+        resumeVersionAtDisplay = changes.version
+        current.applyResumeChanges(changes.byDirectory, visibilityChanged)
     }
 
     private fun hasAllFilesAccess(): Boolean {
@@ -520,7 +550,8 @@ open class LocalListActivity : InstanceActivity() {
     private fun loadData(
         preResolvedRoot: File? = null,
         preResolvedExternalRoots: List<File>? = null
-    ) {
+    ): Long {
+        val resumeVersionAtScan = CacheIndexStore.resumeVersion()
         Logu.i("cache-page", "loadData 开始 folderPage=" + isFolderPage + " name=" + folderPageName)
         val loadStartedAt = SystemClock.elapsedRealtime()
         // 加载文件夹
@@ -551,7 +582,7 @@ open class LocalListActivity : InstanceActivity() {
         // 元数据：夹多、缓存多时每次点进来都要卡几秒（反馈 #211）。所以夹页只扫记录里属于本夹的
         // 那些目录名（见 folderScanTitles）；缓存根页仍全量扫。
         val indexStartedAt = SystemClock.elapsedRealtime()
-        val onlyTitles = if (isFolderPage) folderScanTitles(root, externalRoots) else null
+        val onlyTitles = if (isFolderPage) LocalCacheScanRows.folderScanTitles(folderPageName, folderList, externalRoots) else null
         val indexCost = SystemClock.elapsedRealtime() - indexStartedAt
         Logu.i("cache-page", "loadData 限定目录数=" + (onlyTitles?.size ?: -1))
         val localScanStartedAt = SystemClock.elapsedRealtime()
@@ -561,7 +592,7 @@ open class LocalListActivity : InstanceActivity() {
 
         // 别的分支的缓存目录：包名改没改都认，判据只看目录里有没有成品（见 ExternalCacheRoots）
         val externalScanStartedAt = SystemClock.elapsedRealtime()
-        appendExternalSources(root, onlyTitles, externalRoots)
+        LocalCacheScanRows.appendExternalSources(root, videoList, onlyTitles, externalRoots, ::scanVideos)
         val externalScanCost = SystemClock.elapsedRealtime() - externalScanStartedAt
         Logu.i("cache-page", "loadData 含外部根扫描后条目数=" + videoList.size)
 
@@ -572,7 +603,7 @@ open class LocalListActivity : InstanceActivity() {
             val recoveryStartedAt = SystemClock.elapsedRealtime()
             Logu.i("cache-page", "loadData 夹页结果为空，退回全量扫描")
             scanVideos(root)
-            appendExternalSources(root, null, externalRoots)
+            LocalCacheScanRows.appendExternalSources(root, videoList, null, externalRoots, ::scanVideos)
             recoveryCost = SystemClock.elapsedRealtime() - recoveryStartedAt
         }
 
@@ -659,7 +690,8 @@ open class LocalListActivity : InstanceActivity() {
                     folders = folderList,
                     videos = videoList,
                     externalRootPaths = externalRoots.map { it.absolutePath }
-                )
+                ),
+                resumeVersionAtScan = resumeVersionAtScan
             )
         } else {
             CacheIndexStore.getInMemory(root.path)?.let { existing ->
@@ -676,7 +708,8 @@ open class LocalListActivity : InstanceActivity() {
                         folders = folderList,
                         videos = mergedVideos,
                         externalRootPaths = externalRoots.map { it.absolutePath }
-                    )
+                    ),
+                    resumeVersionAtScan = resumeVersionAtScan
                 )
             }
         }
@@ -709,6 +742,7 @@ open class LocalListActivity : InstanceActivity() {
         flushAudioRepairs(root)
         // 列表已经可以看了，时长再慢慢补（26.11.29）
         fillDurations()
+        return resumeVersionAtScan
     }
 
     /**
@@ -772,41 +806,6 @@ open class LocalListActivity : InstanceActivity() {
         if (dirs.isNotEmpty()) CacheAudioRepair.enqueueAll(dirs)
     }
 
-    /** 判断后台静默校验后列表数据是否真有变化，无变化时不动已渲染的列表（防封面整屏闪烁）。 */
-    private fun hasSnapshotDifference(
-        oldFolders: List<VideoFolder>,
-        oldVideos: List<LocalVideo>,
-        oldOrder: List<String>,
-        newFolders: List<VideoFolder>,
-        newVideos: List<LocalVideo>,
-        newOrder: List<String>
-    ): Boolean {
-        if (oldOrder != newOrder) return true
-        if (oldFolders.size != newFolders.size) return true
-        for (i in oldFolders.indices) {
-            if (oldFolders[i].name != newFolders[i].name ||
-                oldFolders[i].videoTitles != newFolders[i].videoTitles
-            ) return true
-        }
-        if (oldVideos.size != newVideos.size) return true
-        val oldMap = HashMap<String, LocalVideo>(oldVideos.size * 2)
-        for (v in oldVideos) {
-            oldMap[(v.title ?: "") + "|" + (v.externalRoot ?: "")] = v
-        }
-        for (v in newVideos) {
-            val prev = oldMap[(v.title ?: "") + "|" + (v.externalRoot ?: "")] ?: return true
-            if (prev.folderName != v.folderName ||
-                prev.externalFolder != v.externalFolder ||
-                prev.size != v.size ||
-                prev.lastModified != v.lastModified ||
-                prev.resumeMs != v.resumeMs ||
-                prev.pageList != v.pageList ||
-                prev.durationList != v.durationList
-            ) return true
-        }
-        return false
-    }
-
     /**
      * 扫一个根目录下的缓存视频，结果追加进 [videoList]。
      *
@@ -814,7 +813,7 @@ open class LocalListActivity : InstanceActivity() {
      * 这套逻辑不能只长在本页）。这里只把它的三个副作用接回本页的字段：条目、待探测时长、待重封装目录。
      *
      * @param externalRoot 非空 = 这是别的分支的目录（只读来源）
-     * @param onlyTitles 非空 = 只认这些目录名（文件夹页用，见 [folderScanTitles]）
+     * @param onlyTitles 非空 = 只认这些目录名（文件夹页用，见 [LocalCacheScanRows.folderScanTitles]）
      */
     private fun scanVideos(folder: File, externalRoot: String? = null, onlyTitles: Set<String>? = null) {
         val result = LocalCacheScanner.scan(folder, externalRoot, onlyTitles)
@@ -822,96 +821,6 @@ open class LocalListActivity : InstanceActivity() {
         pendingDurationProbes.addAll(result.durationProbes)
         pendingAudioRepairDirs.addAll(result.audioRepairDirs)
         scannedMetas.putAll(result.metaByVideo)
-    }
-
-    /**
-     * 追加「别的分支的缓存目录」里的视频（只读）。
-     *
-     * 目录怎么找、为什么不认包名，见 [ExternalCacheRoots]。这里只做两件事：
-     * 挨个扫（判据、多 P 折叠、画质文本全部复用 [scanVideos]，不另写一套），
-     * 以及**按标题去重** —— 从那个分支导入到本机的视频会同时出现在两边，列两遍最容易
-     * 让人以为「没导干净」，所以本机已有同标题时保留本机那条。合集之间是例外：
-     * 同名的两边都是合集时按**页**合并（见 [CachePageSources.mergePages]），因为番剧与多 P
-     * 合集的落盘结构是「父目录 + 集名子目录」，改过缓存位置之后同一季的集常常一半在这边、
-     * 一半留在那边，整条丢掉就是「第一季点开只有 6、7 两集」（反馈 #217）。
-     */
-    private fun appendExternalSources(
-        mainRoot: File,
-        onlyTitles: Set<String>? = null,
-        preResolvedExternalRoots: List<File>? = null
-    ) {
-        // 标题 → 已在 videoList 里的下标。以前这里只记标题（HashSet），同名条目一律丢掉 ——
-        // 反馈 #217 / #214 的根因就在这里：番剧与合集的落盘结构是「季名父目录 + 集名子目录」，
-        // 改过缓存位置后一半集在本机根、一半留在旧根（判成外部来源），整条丢掉就只剩本机那几集。
-        // 现在合集之间按**页**合并（页名重复才跳过），其它情况仍按老规矩只留本机那条。
-        val indexByTitle = HashMap<String, Int>()
-        for (index in videoList.indices) {
-            val title = videoList[index].title
-            if (!title.isNullOrEmpty() && !indexByTitle.containsKey(title)) indexByTitle[title] = index
-        }
-        val externalRoots = preResolvedExternalRoots ?: ExternalCacheRoots.candidateRoots(mainRoot)
-        Logu.i("cache-page", "appendExternalSources 候选根数=" + externalRoots.size)
-        for (dir in externalRoots) {
-            Logu.i("cache-page", "appendExternalSources 扫描外部根 " + dir.absolutePath)
-            // scanVideos 只往 videoList 尾巴追加，记下起点就能只处理这一批
-            val before = videoList.size
-            scanVideos(dir, dir.path, onlyTitles)
-            // 对方也按文件夹整理过：把它的 .folders_info.json 读成「标题 → 夹名」，
-            // 只用来显示和迁移时还原分类，不写进本机的 folderName（见 LocalVideo.externalFolder）
-            val folderIndex = CacheMigrator.folderIndex(dir)
-            var i = before
-            while (i < videoList.size) {
-                val video = videoList[i]
-                val title = video.title
-                if (title.isNullOrEmpty()) {
-                    videoList.removeAt(i)
-                    continue
-                }
-                val existing = indexByTitle[title]
-                if (existing == null) {
-                    video.externalFolder = CacheMigrator.folderOf(folderIndex, title)
-                    indexByTitle[title] = i
-                    i++
-                    continue
-                }
-                // 同名：两边都是合集就按页并到本机那条尾巴上（页根一起记，删除 / 写弹幕才知道
-                // 这几页不能按本机根算）；并进去之后外部这条不再单独显示（存量下标不受影响：
-                // existing 一定小于 i，removeAt(i) 不会让它左移）
-                videoList.getOrNull(existing)?.let { CachePageSources.mergePages(it, video) }
-                videoList.removeAt(i)
-            }
-        }
-    }
-
-    /**
-     * 文件夹页要扫的目录名集合，返回 null 表示不限（按全量扫）。
-     *
-     * 记录的来源有两个：本机 `.folders_info.json`（[FolderManager.getFolderVideos]），以及别的
-     * 分支的缓存根（[CacheMigrator.folderIndex]，只要夹名对得上的）。本机记录存的是原始标题，
-     * 磁盘目录名是清洗过的，所以统一按 [FileUtil.stringToFile] 归一。
-     *
-     * 已知夹记录为空时返回空集合：只列根目录，不读取任何视频目录，也不触发全量恢复。
-     * 本机索引没有当前夹、或外部索引文件损坏时返回 null，保留旧缓存的全量恢复能力。
-     */
-    private fun folderScanTitles(root: File, externalRoots: List<File>): Set<String>? {
-        val titles = HashSet<String>()
-        val localFolder = folderList.firstOrNull { it.name == folderPageName }
-        for (title in localFolder?.videoTitles.orEmpty()) {
-            if (!title.isNullOrEmpty()) titles.add(FileUtil.stringToFile(title))
-        }
-        for (external in externalRoots) {
-            val index = CacheMigrator.readFolderIndex(external)
-            if (!index.usable) {
-                Logu.w("cache-page", "外部夹索引损坏，保留全量恢复")
-                return null
-            }
-            for ((title, name) in index.titles) {
-                if (name == folderPageName) titles.add(title)
-            }
-        }
-        if (localFolder == null && titles.isEmpty()) return null
-        Logu.i("cache-page", "folderScanTitles 命中目录数=" + titles.size + " 已知本机夹=" + (localFolder != null))
-        return titles
     }
 
     /**
@@ -968,7 +877,7 @@ open class LocalListActivity : InstanceActivity() {
     }
 
     @SuppressLint("NotifyDataSetChanged")
-    private fun setupAdapter() {
+    private fun setupAdapter(sourceResumeVersion: Long) {
         if (!isFolderPage) com.RobinNotBad.BiliClient.activity.dashboard.DashboardCounts.sawDownloads(videoList.size)
         Logu.i("cache-page", "setupAdapter 夹数=" + folderList.size + " 条目数=" + videoList.size)
         // 进页面读一次排序方式：全局一份（[CacheSortStore]），与夹内 / 未分类那两套按根路径存的顺序不同
@@ -988,7 +897,7 @@ open class LocalListActivity : InstanceActivity() {
         // 返回键、手表右滑，三条都还在。
 
         adapter!!.onVideoMenu = { idx -> showVideoMenu(idx) }
-        adapter!!.onVideoPlayInVirtualCollection = { folderName, videoIdx -> playVirtualCollection(folderName, videoIdx) }
+        adapter!!.onVideoPlayInVirtualCollection = { folderName, videoIdx -> playback.playVirtualCollection(folderName, videoIdx) }
         adapter!!.onVideoToggle = { idx -> toggleVideoSelection(idx) }
         adapter!!.onFolderToggle = { idx -> toggleFolderSelection(idx) }
         // 多选态长按起手拖动连选（26.12.11）：起不来（分区标题行等）就回落到原来的勾选。
@@ -1013,11 +922,13 @@ open class LocalListActivity : InstanceActivity() {
             if (isFinishing || isDestroyed) return@runOnUiThread
             recyclerView.layoutManager = getLayoutManager()
             recyclerView.adapter = adapter
+            resumeVersionAtDisplay = sourceResumeVersion
+            refreshResumeMarkers()
             // 拖动排序和菜单设置页同一套：ItemTouchHelper 挂在 RecyclerView 上，长按条目时由适配器 startDrag
             val touchHelper = ItemTouchHelper(adapter!!.dragCallback)
             touchHelper.attachToRecyclerView(recyclerView)
             adapter!!.touchHelper = touchHelper
-            updateSelectionBar()
+            bottomBar.updateSelectionBar()
             swipeRefreshLayout.setRefreshing(false)
         }
     }
@@ -1046,14 +957,14 @@ open class LocalListActivity : InstanceActivity() {
         }
         sortMode = true
         adapter?.sortMode = true
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     private fun exitSortMode() {
         if (!sortMode) return
         sortMode = false
         adapter?.sortMode = false
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     /**
@@ -1090,7 +1001,7 @@ open class LocalListActivity : InstanceActivity() {
         ad.sortSpec = spec
         ad.setData(ArrayList(folderList), ArrayList(videoList), ad.currentFolderName)
         pruneSelection()
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     /**
@@ -1232,7 +1143,7 @@ open class LocalListActivity : InstanceActivity() {
         adapter?.setSearchKeyword(searchKeyword)
         // 搜出 0 条时列表里只剩一句「没有匹配的缓存」，但底部条必须留着，
         // 否则「清除」入口消失，用户只能退页面再进来才能恢复全量
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     private fun clearSearch() {
@@ -1266,31 +1177,31 @@ open class LocalListActivity : InstanceActivity() {
         if (audioOnlyCount >= 1) {
             ops.add(
                 getString(R.string.audio_entry_listen_folder_audio, audioOnlyCount) to {
-                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = false)
+                    playback.listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = false)
                 }
             )
         }
         if (audioOnlyCount >= 2) {
             ops.add(
                 getString(R.string.audio_entry_listen_folder_shuffle, audioOnlyCount) to {
-                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = true)
+                    playback.listenFolderInAudioPlayer(folder.name, audioOnlyFilter = true, shuffle = true)
                 }
             )
             ops.add(
                 getString(R.string.cache_audio_play_all, audioOnlyCount) to {
-                    playAudioOnlyCollection(folder.name, shuffle = false)
+                    playback.playAudioOnlyCollection(folder.name, shuffle = false)
                 }
             )
             ops.add(
                 getString(R.string.cache_audio_play_shuffle, audioOnlyCount) to {
-                    playAudioOnlyCollection(folder.name, shuffle = true)
+                    playback.playAudioOnlyCollection(folder.name, shuffle = true)
                 }
             )
         }
         if (members.isNotEmpty() && members.size > audioOnlyCount) {
             ops.add(
                 getString(R.string.audio_entry_listen_folder_all, members.size) to {
-                    listenFolderInAudioPlayer(folder.name, audioOnlyFilter = false, shuffle = false)
+                    playback.listenFolderInAudioPlayer(folder.name, audioOnlyFilter = false, shuffle = false)
                 }
             )
         }
@@ -1329,12 +1240,12 @@ open class LocalListActivity : InstanceActivity() {
         // 「文案 + 动作」列表，删除仍在最后一位
         val audioOnly = LocalAudioOnlyPolicy.isAudioOnly(video)
         val ops = ArrayList<Pair<String, () -> Unit>>(6)
-        ops.add(getString(R.string.audio_entry_listen_single) to { listenSingleLocalVideo(video) })
+        ops.add(getString(R.string.audio_entry_listen_single) to { playback.listenSingleLocalVideo(video) })
         if (!audioOnly) {
-            ops.add(UiText.of("更新弹幕") to { updateDanmaku(videoIndex) })
+            ops.add(UiText.of("更新弹幕") to { cacheActions.updateDanmaku(videoIndex) })
             ops.add(UiText.of("切换分辨率") to { switchQuality(videoIndex) })
         }
-        ops.add(getString(R.string.cache_update_segments) to { updateSegments(videoIndex) })
+        ops.add(getString(R.string.cache_update_segments) to { cacheActions.updateSegments(videoIndex) })
         ops.add(
             (if (isInFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
                 if (isInFolder) removeVideoFromFolder(videoIndex) else showMoveToFolderDialog(videoIndex)
@@ -1586,193 +1497,6 @@ open class LocalListActivity : InstanceActivity() {
 
     // ===================== 视频操作 =====================
 
-    private fun updateDanmaku(videoIndex: Int) {
-        if (videoIndex < 0 || videoIndex >= videoList.size) return
-        val video = videoList[videoIndex]
-
-        MsgUtil.showMsg(UiText.of("正在更新弹幕..."))
-        cacheTasks.execute {
-            // 读元数据也放在后台；缺少信息时沿用原来的专用提示，不走异常提示。
-            val meta = readVideoMeta(video)
-            if (meta.aid <= 0 || meta.cid <= 0) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("缺少视频信息，无法更新弹幕"))
-                }
-                return@execute
-            }
-            try {
-                if (updateDanmakuFor(video)) {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("弹幕更新成功"))
-                    }
-                } else {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.of("弹幕地址获取失败"))
-                    }
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) MsgUtil.showMsg(UiText.fmt("弹幕更新失败: %1\$s", e.message))
-                }
-            }
-        }
-    }
-
-    /**
-     * 把一条缓存的弹幕拉到本地（合集连每个分 P 一起更新），成功返回 true。
-     *
-     * 单条菜单与批量更新共用：自身不切线程、不弹提示，异常原样抛给调用方决定怎么报。
-     * 返回 false 只有一种情况——线上取不到弹幕地址（对应旧实现的「弹幕地址获取失败」）。
-     */
-    private fun updateDanmakuFor(video: LocalVideo): Boolean {
-        val meta = readVideoMeta(video)
-        if (meta.aid <= 0 || meta.cid <= 0) {
-            throw IllegalStateException(UiText.of("缺少视频信息，无法更新弹幕"))
-        }
-
-        val playerData = PlayerData()
-        playerData.aid = meta.aid
-        playerData.cid = meta.cid
-        playerData.qn = meta.qn
-        PlayerApi.getVideo(playerData, true)
-
-        val danmakuUrl = playerData.danmakuUrl
-        if (danmakuUrl.isEmpty()) return false
-
-        // 下载弹幕到本地（外部条目按它自己的根算：写进对方目录是不允许的，调用方已经拦下了）
-        val videoDir = resolveVideoDir(rootOf(video), video)
-        val danmakuFile = File(videoDir, DownloadPathSpec.FILE_DANMAKU)
-        downloadDanmakuFile(danmakuUrl, danmakuFile)
-
-        // 更新合集内的每个分页
-        if (video.pageList != null && video.pageList!!.isNotEmpty()) {
-            for (i in 0 until video.pageList!!.size) {
-                val pageName = video.pageList!![i]
-                // 混合来源的合集（反馈 #217）：外部分支里那几页写不得——那是在别人的数据上动手，
-                // 只更新落在本机根下的页
-                if (CachePageSources.rootOfPage(video, i).isNotEmpty()) continue
-                val pageDir = File(videoDir, pageName)
-                val pageDanmakuFile = File(pageDir, DownloadPathSpec.FILE_DANMAKU)
-
-                val pagePlayerData = PlayerData()
-                pagePlayerData.aid = meta.aid
-                // 使用cid列表（如果有的话）
-                pagePlayerData.cid = meta.cid
-                pagePlayerData.qn = meta.qn
-                PlayerApi.getVideo(pagePlayerData, true)
-
-                if (pagePlayerData.danmakuUrl.isNotEmpty()) {
-                    downloadDanmakuFile(pagePlayerData.danmakuUrl, pageDanmakuFile)
-                }
-            }
-        }
-        return true
-    }
-
-    private fun downloadDanmakuFile(url: String, file: File) {
-        // 统一走 DanmakuFileFetcher：非 2xx 时 404/412 的错误页会被当成弹幕正文写进 danmaku.xml，
-        // 用户看到的是「更新成功」但播放时依旧没有弹幕 —— 和下载服务里的审计 M11-f 是同一类坑，
-        // 现在失败即抛 IOException、由上层提示「弹幕更新失败」（调研清单第 1 条收口 4 份副本）。
-        DanmakuFileFetcher.fetchToFile(url, file)
-    }
-
-    private data class SegmentUpdateSummary(
-        val hasValidTarget: Boolean,
-        val anySucceeded: Boolean,
-        val extCount: Int,
-        val viewPointCount: Int,
-    )
-
-    private fun updateSegments(videoIndex: Int) {
-        if (videoIndex < 0 || videoIndex >= videoList.size) return
-        val video = videoList[videoIndex]
-
-        MsgUtil.showMsg(getString(R.string.msg_cache_segments_updating))
-        cacheTasks.execute {
-            val summary = try {
-                updateSegmentsFor(video)
-            } catch (_: Exception) {
-                SegmentUpdateSummary(hasValidTarget = true, anySucceeded = false, extCount = 0, viewPointCount = 0)
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                when {
-                    !summary.hasValidTarget ->
-                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_missing_meta))
-                    !summary.anySucceeded ->
-                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_failed))
-                    summary.extCount == 0 && summary.viewPointCount == 0 ->
-                        MsgUtil.showMsg(getString(R.string.msg_cache_segments_updated_empty))
-                    else ->
-                        MsgUtil.showMsg(
-                            getString(
-                                R.string.msg_cache_segments_updated,
-                                summary.extCount,
-                                summary.viewPointCount
-                            )
-                        )
-                }
-            }
-        }
-    }
-
-    /**
-     * 拉取并落盘一条缓存的片段标记（可选功能给的标注 + B站官方分段 `view_points`）。
-     *
-     * 多 P / 番剧多集逐页读各自子目录的 `.video_meta.json`（每页有自己的 cid，番剧每集连 aid 也不同），
-     * 并跳过外部分支的只读页，避免改动对方目录。
-     */
-    private fun updateSegmentsFor(video: LocalVideo): SegmentUpdateSummary {
-        val videoDir = resolveVideoDir(rootOf(video), video)
-        val pages = video.pageList
-        if (pages.isNullOrEmpty()) {
-            val meta = VideoMetaManager.readMeta(videoDir)
-            if (meta.aid <= 0L || meta.cid <= 0L) {
-                return SegmentUpdateSummary(hasValidTarget = false, anySucceeded = false, extCount = 0, viewPointCount = 0)
-            }
-            val isPgc = meta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC || meta.mediaId > 0L || meta.epid > 0L
-            val result = CacheSegmentFetcher.fetchAndSave(videoDir, meta.aid, meta.cid, isPgc)
-            return SegmentUpdateSummary(
-                hasValidTarget = true,
-                anySucceeded = result.anySucceeded,
-                extCount = result.extCount,
-                viewPointCount = result.viewPointCount,
-            )
-        }
-
-        val entryMeta = readVideoMeta(video)
-        var hasValidTarget = false
-        var anySucceeded = false
-        var totalExt = 0
-        var totalViewPoints = 0
-        for (i in 0 until pages.size) {
-            if (CachePageSources.rootOfPage(video, i).isNotEmpty()) continue
-            val pageDir = File(videoDir, pages[i])
-            val pageMeta = VideoMetaManager.readMeta(pageDir)
-            val pageAid = if (pageMeta.aid > 0L) pageMeta.aid else entryMeta.aid
-            val pageCid = pageMeta.cid
-            if (pageAid <= 0L || pageCid <= 0L) continue
-            hasValidTarget = true
-            val pageIsPgc = pageMeta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC ||
-                pageMeta.mediaId > 0L ||
-                pageMeta.epid > 0L ||
-                entryMeta.downloadType == DownloadPathSpec.TYPE_VIDEO_PGC ||
-                entryMeta.mediaId > 0L
-            val result = CacheSegmentFetcher.fetchAndSave(pageDir, pageAid, pageCid, pageIsPgc)
-            if (result.anySucceeded) {
-                anySucceeded = true
-                totalExt += result.extCount
-                totalViewPoints += result.viewPointCount
-            }
-        }
-        return SegmentUpdateSummary(
-            hasValidTarget = hasValidTarget,
-            anySucceeded = anySucceeded,
-            extCount = totalExt,
-            viewPointCount = totalViewPoints,
-        )
-    }
-
     /**
      * 切换视频清晰度，参照 QualityChooserActivity 的实现，直接启动该 Activity 完成清晰度选择与下载
      */
@@ -1830,269 +1554,6 @@ open class LocalListActivity : InstanceActivity() {
         val intent = Intent(this, VideoInfoActivity::class.java)
             .putExtra("aid", meta.aid)
         startActivity(intent)
-    }
-
-    /**
-     * 虚拟合集播放：把文件夹内的缓存视频组成**两层嵌套**的连播，与在线收藏夹的虚拟合集同构。
-     *
-     * ```
-     * 根层   [视频A] [视频B(3个P)] [视频C]
-     *                       └─ 选集卡片「进入分P（3）」→ [P1] [P2] [P3]，播完/返回回根层
-     * ```
-     *
-     * 根层一项 = 夹里的一个缓存视频（[LocalPlaylistEntry]），多P 的那一项才能"进得去"。
-     * 播放器按 [LocalPlaylistEntry.EXTRA_LOCAL_PLAYLIST] 里的文件组换页/换条。
-     *
-     * 26.11.13 之前根层每条只塞了一个文件（`pagenames.add(v.title)` + 取第一个 mp4），
-     * `LocalVideo.pageList` 完全没用上，于是文件夹里的多P 缓存只能播 P1（用户报的问题）。
-     *
-     * @param folderName 文件夹名称
-     * @param startVideoIdx 点击的视频在 videoList 中的索引（作为合集的起始播放位置）
-     */
-    private fun playVirtualCollection(folderName: String, startVideoIdx: Int) {
-        // 根层条目表（顺序即合集顺序）与各条在 videoList（全量列表）里的下标
-        val entries = ArrayList<LocalPlaylistEntry>()
-        val collectionIndices = ArrayList<Int>()
-        var folderCount = 0
-
-        // 一次遍历同时决定"合集有哪些条"与"按钮下标换算表"：
-        // 没有文件的条目整条不进合集，否则下标会指到别的视频上（反馈 #104）。
-        for ((i, v) in videoList.withIndex()) {
-            if (v.folderName != folderName) continue
-            folderCount++
-
-            // 归一逻辑（扁平文件表 → 每页一组）在模型里做成纯函数，单测盖得到
-            val entry = LocalPlaylistEntry.build(
-                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
-            ) ?: continue
-            entries.add(entry)
-            collectionIndices.add(i)
-        }
-
-        if (folderCount == 0) {
-            fallbackToSingle(startVideoIdx, R.string.uitext_locallistactivity_004,
-                "夹内没有任何条目 folder=" + folderName)
-            return
-        }
-        if (entries.isEmpty()) {
-            fallbackToSingle(startVideoIdx, R.string.uitext_locallistactivity_033,
-                "夹内 " + folderCount + " 条但都构建不出可播条目 folder=" + folderName)
-            return
-        }
-
-        // 起播位置：startVideoIdx 是 videoList 的全局索引，必须换算成合集下标。
-        // 换算不出来就明说，不再静默从第一条开始（反馈 #104）
-        val startPageIndex = VirtualCollectionStart.resolveLocal(startVideoIdx, collectionIndices)
-        if (startPageIndex < 0) {
-            fallbackToSingle(startVideoIdx, R.string.uitext_locallistactivity_034,
-                "起始下标换算失败 start=" + startVideoIdx + " 可用下标表=" + collectionIndices)
-            return
-        }
-
-        // 根层每一条都有至少一页（LocalPlaylistEntry.build 已过滤），起播取它的第一页
-        val startMedia = entries[startPageIndex].mediaAt(0)
-        if (startMedia == null) {
-            fallbackToSingle(startVideoIdx, R.string.uitext_locallistactivity_033,
-                "起始条目 mediaAt(0) 为空 合集下标=" + startPageIndex)
-            return
-        }
-
-        startLocalCollection(folderName, entries, startPageIndex)
-    }
-
-    /** 把一条本地缓存虚拟合集项折成听歌曲目（优先取独立音轨 audio.m4a，保留本地多 P 子层）。 */
-    private fun toLocalAudioTrack(entry: LocalPlaylistEntry, readOnly: Boolean): AudioTrack? {
-        val first = entry.mediaAt(0) ?: return null
-        val primaryPath = first.audioFile.ifEmpty { first.videoFile }
-        val mediaDir = File(first.videoFile).parent ?: ""
-        val subs = if (entry.pageCount() > 1) {
-            (0 until entry.pageCount()).mapNotNull { idx ->
-                val m = entry.mediaAt(idx) ?: return@mapNotNull null
-                AudioTrack(
-                    title = entry.pageNames.getOrElse(idx) { "P${idx + 1}" },
-                    cover = entry.cover,
-                    localAudioPath = m.audioFile.ifEmpty { m.videoFile },
-                    localMediaDir = File(m.videoFile).parent ?: "",
-                    localReadOnly = readOnly
-                )
-            }
-        } else emptyList()
-        return AudioTrack(
-            title = entry.title,
-            cover = entry.cover,
-            localAudioPath = primaryPath,
-            localMediaDir = mediaDir,
-            localReadOnly = readOnly,
-            subTracks = subs,
-            enterableLabel = if (subs.size > 1) getString(R.string.audio_enter_pages, subs.size) else "",
-            enterableKind = if (subs.size > 1) AudioTrack.ENTERABLE_LOCAL_PAGES else AudioTrack.ENTERABLE_NONE
-        )
-    }
-
-    /** 文件夹整夹/纯音频进入独立手表听歌模式（离线零流量 + 按文件夹独立断点 + 两层多 P 树）。 */
-    private fun listenFolderInAudioPlayer(folderName: String, audioOnlyFilter: Boolean, shuffle: Boolean) {
-        val tracks = ArrayList<AudioTrack>()
-        for (v in videoList) {
-            if (v.folderName != folderName) continue
-            if (audioOnlyFilter && !LocalAudioOnlyPolicy.isAudioOnly(v)) continue
-            val entry = LocalPlaylistEntry.build(
-                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
-            ) ?: continue
-            val track = toLocalAudioTrack(entry, !v.externalRoot.isNullOrEmpty()) ?: continue
-            tracks.add(track)
-        }
-        if (tracks.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        val source = AudioPlaylistSource.localFolder(folderName, audioOnlyFilter)
-        AudioPlayerService.startQueue(
-            context = this,
-            tracks = tracks,
-            startIndex = 0,
-            source = source,
-            tryResume = !shuffle,
-            initialMode = if (shuffle) PlayQueueMode.SHUFFLE else null,
-            openPlayerUi = true
-        )
-    }
-
-    /** 单条本地缓存视频/纯音频进入手表听歌模式（多 P 自动带子层）。 */
-    private fun listenSingleLocalVideo(video: LocalVideo) {
-        val entry = LocalPlaylistEntry.build(
-            video.title, video.pageList, video.videoFileList, video.danmakuFileList, video.cover
-        )
-        val track = entry?.let { toLocalAudioTrack(it, !video.externalRoot.isNullOrEmpty()) }
-        if (track == null) {
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        val list = if (track.subTracks.size > 1) track.subTracks else listOf(track)
-        val source = AudioPlaylistSource.localFolder(video.title, LocalAudioOnlyPolicy.isAudioOnly(video))
-        AudioPlayerService.startQueue(
-            context = this,
-            tracks = list,
-            startIndex = 0,
-            source = source,
-            tryResume = true,
-            openPlayerUi = true
-        )
-    }
-
-    /**
-     * 纯音频缓存连播：只把这一夹里「只有音轨」的条目串成一条队列。
-     *
-     * 缓存里的音乐以前只能一条条点、播完就停；给一条队列才谈得上听歌（反馈 #220 / #324）。
-     * 判据见 [LocalAudioOnlyPolicy]：夹里混着视频时不会把视频也拉进来，只挑纯音频那几条。
-     *
-     * @param shuffle 为 true 时先打乱再起播（每点一次重新洗牌）
-     */
-    private fun playAudioOnlyCollection(folderName: String, shuffle: Boolean) {
-        val picked = ArrayList<LocalPlaylistEntry>()
-        for (v in videoList) {
-            if (v.folderName != folderName) continue
-            if (!LocalAudioOnlyPolicy.isAudioOnly(v)) continue
-            val entry = LocalPlaylistEntry.build(
-                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
-            ) ?: continue
-            picked.add(entry)
-        }
-        if (picked.isEmpty()) {
-            Logu.w("cache-page", "仅音频连播没有可用条目 folder=" + folderName)
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        if (shuffle) picked.shuffle()
-        Logu.i(
-            "cache-page",
-            "仅音频" + (if (shuffle) "随机" else "连播") + " folder=" + folderName + " 首数=" + picked.size
-        )
-        startLocalCollection(folderName, picked, 0)
-    }
-
-    /**
-     * 本地合集起播：缓存页所有「一夹连播」入口都从这里走。
-     *
-     * 收在一处是因为多 P 连播与纯音频连播要的 extras 完全一样（local_playlist /
-     * local_playlist_title / audio_track_url / audio_only），漏一个就是「点了没反应」
-     * 或「仅音频按视频模式起播」这类反馈（#307 / #325）。
-     */
-    private fun startLocalCollection(
-        folderName: String,
-        entries: ArrayList<LocalPlaylistEntry>,
-        startIndex: Int
-    ) {
-        if (entries.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        val startPageIndex = startIndex.coerceIn(0, entries.size - 1)
-        // 根层每一条都有至少一页（LocalPlaylistEntry.build 已过滤），起播取它的第一页
-        val startMedia = entries[startPageIndex].mediaAt(0)
-        if (startMedia == null) {
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        // 构建 PlayerData。根层的 pagenames 是各条标题（= 选集卡片与自动连播用的「集」），
-        // 换条时读哪个文件由 local_playlist 里那条自己的 mediaAt 决定。
-        val playerData = PlayerData(PlayerData.TYPE_LOCAL)
-        playerData.title = getString(R.string.uitext_locallistactivity_035, folderName)
-        // 起播地址必须跟 currentPageIndex 走同一个下标（反馈 #51）：原先固定取 [0]，
-        // 点第 2 条时选集高亮在第 2 条、实际播的却是第 1 条
-        playerData.videoUrl = startMedia.videoFile
-        playerData.danmakuUrl = startMedia.danmakuFile
-        playerData.pagenames = entries.mapTo(ArrayList()) { it.title }
-        // cids 只给连播队列占位：本地条目没有 cid，填 0 即可（队列项里 aid 才是身份）。
-        // 留空的话 playlistQueueItems 直接返回空表，缓存文件夹里就没有队列，
-        // 「随机 / 倒序 / 单曲循环」也就永远用不上（反馈 #220 要的正是这几种）
-        playerData.cids = ArrayList(entries.map { 0L })
-        playerData.currentPageIndex = startPageIndex
-
-        try {
-            val player = PlayerApi.jumpToPlayer(playerData)
-            // 根层条目表：播放器靠它判断「这条有几个P / 能否进入分P 层」并换到正确的文件
-            player.putExtra(LocalPlaylistEntry.EXTRA_LOCAL_PLAYLIST, entries)
-            // 合集标题另传一份纯文件夹名：playerData.title 带「合集」后缀，只适合播放页标题
-            player.putExtra(LocalPlaylistEntry.EXTRA_LOCAL_PLAYLIST_TITLE, folderName)
-            // DASH 未合并的缓存：主文件只有视频轨，起播这一页的声音在这条外部音轨里
-            if (startMedia.audioFile.isNotEmpty()) {
-                player.putExtra("audio_track_url", startMedia.audioFile)
-            }
-            // 纯音频缓存（下载时只留了音轨）必须显式告诉播放器：不然按视频模式起播，
-            // 用户看到的是一块没有画面的黑屏（控制台反馈 #325）
-            if (LocalAudioOnlyPolicy.isAudioOnlyFile(startMedia.videoFile)) {
-                player.putExtra("audio_only", true)
-            }
-            startActivity(player)
-            Logu.i(
-                "cache-page",
-                "本地合集起播 folder=" + folderName + " 条数=" + entries.size +
-                        " 起播下标=" + startPageIndex + " 文件=" + startMedia.videoFile
-            )
-            MsgUtil.showMsg(
-                getString(R.string.uitext_locallistactivity_032, folderName, entries.size)
-            )
-        } catch (e: Exception) {
-            MsgUtil.err(e)
-        }
-    }
-
-    /**
-     * 合集起播失败时的降级：改播点中的那一条，并留下可诊断的日志（反馈 #307）。
-     *
-     * 以前三种失败都只弹一句提示就停在原地，用户看到的就是「点了没反应 / 被弹回」；
-     * 而合集是「夹内连播」的附加能力，构不出来不该连单条都播不了。
-     * 只有点中那条自己也不可用（下标越界）时，才沿用原来的提示放弃。
-     */
-    private fun fallbackToSingle(startVideoIdx: Int, reasonRes: Int, detail: String) {
-        Logu.w("cache-page", "虚拟合集起播失败，降级单条：" + detail + " start=" + startVideoIdx)
-        val target = adapter
-        if (target == null || startVideoIdx < 0 || startVideoIdx >= videoList.size) {
-            MsgUtil.showMsg(getString(reasonRes))
-            return
-        }
-        MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_047))
-        target.playSingleAt(startVideoIdx)
     }
 
     private fun deleteVideo(videoIndex: Int) {
@@ -2250,282 +1711,6 @@ open class LocalListActivity : InstanceActivity() {
     // 批量操作只做 删除视频 / 更新弹幕 / 移动到文件夹（文件夹内是移出）/ 拆散文件夹；
     // 文件夹与视频可以分别勾选，但一次只做同类操作（混选直接提示先统一类型）。
 
-    private fun setupSelectionBar() {
-        multiSelectBar = findViewById(R.id.multiSelectBar)
-        textSelectedCount = findViewById(R.id.textSelectedCount)
-        btnMultiSelect = findViewById(R.id.btnMultiSelect)
-        btnMultiSelectAll = findViewById(R.id.btnMultiSelectAll)
-        btnMultiOperate = findViewById(R.id.btnMultiOperate)
-        btnMultiExit = findViewById(R.id.btnMultiExit)
-        btnSort = findViewById(R.id.btnSort)
-        btnDrag = findViewById(R.id.btnDrag)
-        btnSearch = findViewById(R.id.btnSearch)
-        btnSearchClear = findViewById(R.id.btnSearchClear)
-        btnListenAll = findViewById(R.id.btnListenAll)
-        btnDeviceVideo = findViewById(R.id.btnDeviceVideo)
-
-        btnMultiSelect.setOnClickListener { enterSelectionMode() }
-        btnMultiSelectAll.setOnClickListener { toggleSelectAllVisible() }
-        btnMultiExit.setOnClickListener { exitSelectionMode() }
-        btnMultiOperate.setOnClickListener { showBatchMenu() }
-        // 26.12.03（反馈 #385）：「排序」弹字段菜单，「拖动」才进长按拖动模式（原来一个按钮兼两件事）
-        btnSort.setOnClickListener { showSortMenu() }
-        btnDrag.setOnClickListener { if (sortMode) exitSortMode() else enterSortMode() }
-        btnSearch.setOnClickListener { showSearchDialog() }
-        btnSearchClear.setOnClickListener { clearSearch() }
-        btnListenAll.setOnClickListener { listenCurrentPageAll() }
-        // 反馈 #485：从浏览器或别的应用下载的视频不在缓存目录里，这条路是它们唯一的入口
-        btnDeviceVideo.setOnClickListener {
-            startActivity(Intent(this, DeviceVideoListActivity::class.java))
-        }
-        // 圆屏下这条通栏要收进圆内、按钮要收敛，方屏也按实际宽度折叠。优先级按状态排：
-        // 多选态只有「全选 / 操作 / 退出」三颗可见，它们排最前就正好全留（「退出」再靠前一位——
-        // 万一真放不下，进 ⋯ 的应该是「全选」而不是它）；平态是「多选 / 排序 / 拖动 / 搜索 /
-        // 听全部 / 本机」，前两颗是主操作，其余按常用度排进 ⋯。
-        selectionBarOverflow = RoundBottomBar.Overflow.install(
-            this,
-            multiSelectBar,
-            intArrayOf(
-                R.id.btnMultiExit,
-                R.id.btnMultiOperate,
-                R.id.btnMultiSelectAll,
-                R.id.btnMultiSelect,
-                R.id.btnSort,
-                R.id.btnDrag,
-                R.id.btnSearch,
-                R.id.btnSearchClear,
-                R.id.btnListenAll,
-                R.id.btnDeviceVideo
-            ),
-            maxPrimary = if (RoundBottomBar.isRound()) 3 else Int.MAX_VALUE,
-            includeSquare = true
-        )
-    }
-
-    /**
-     * 按当前数据、多选态、排序模式、搜索状态刷新底部条。
-     *
-     * - 多选态但已经没得勾了（比如在文件夹里删完最后一条）：先退出多选。
-     * - 拖动模式：左边提示「长按条目拖动排序」，右边「拖动」变「完成」，其余按钮全藏，避免误触。
-     * - 没有任何可选项、也没在搜索：只剩「本机」——缓存空着的时候，用户来这一页多半就是想看
-     *   本机视频（反馈 #485），整条藏掉等于把唯一出口堵了；只是别留「多选」那种点了没反应的死按钮。
-     * - 搜索中即使 0 条也要显示：列表里只剩「没有匹配的缓存」，底部「清除」是唯一出口。
-     * - 非多选：多选 / 排序 / 拖动 / 搜索 / 清除（只有搜索中才亮）同排；多选态把它们全藏起来，避免误触。
-     */
-    private fun updateSelectionBar() {
-        applySelectionBarVisibility()
-        // 圆屏下条上排不下 6~7 颗按钮（180dp 表盘只有约 134dp 宽）：按优先级留几颗、其余压进 ⋯。
-        // 方屏和圆屏都要在按钮显隐变化后重新计算宽度
-        selectionBarOverflow?.refresh()
-    }
-
-    /** [updateSelectionBar] 的本体：只按数据决定每颗按钮的可见性，不管圆屏怎么收敛。 */
-    private fun applySelectionBarVisibility() {
-        val canSelect = hasSelectableItems()
-        if (selectionMode && !canSelect) {
-            exitSelectionMode()
-            return
-        }
-        if (sortMode && !canSelect) {
-            // 拖动模式下没有可拖的东西了（缓存被清空 / 在空文件夹里）：直接退出，别留一个点不动的「完成」
-            exitSortMode()
-            return
-        }
-        // 从「整条藏起来」变回可见时先把高度还原：收回时被压成 0 的高度会留在 LayoutParams 上，
-        // 不还原就是一条 0 高度、点不到的隐形条
-        val wasHidden = multiSelectBar.visibility != View.VISIBLE
-        multiSelectBar.visibility = View.VISIBLE
-        // 多选 / 排序 / 搜索中用户正在用这条，收起来就点不到了（与顶部条「别把正在用的操作条放进来」
-        // 同一考虑）；搜索中尤其如此——列表可能一条都没有，底部「清除」是唯一出口
-        if (wasHidden || selectionMode || sortMode || searchKeyword.isNotEmpty()) expandSelectionBarNow()
-        if (sortMode) {
-            // 拖动模式只需要「提示 + 完成」两个东西：左边复用计数 TextView 显示提示，
-            // 右边把「拖动」换成「完成」（26.12.03 起「排序」腾给了字段菜单）
-            textSelectedCount.visibility = View.VISIBLE
-            textSelectedCount.text = getString(R.string.text_cache_sort_hint)
-            btnMultiSelect.visibility = View.GONE
-            btnMultiSelectAll.visibility = View.GONE
-            btnMultiOperate.visibility = View.GONE
-            btnMultiExit.visibility = View.GONE
-            btnSort.visibility = View.GONE
-            btnDrag.visibility = View.VISIBLE
-            btnDrag.text = getString(R.string.btn_cache_sort_done)
-            btnSearch.visibility = View.GONE
-            btnSearchClear.visibility = View.GONE
-            btnListenAll.visibility = View.GONE
-            btnDeviceVideo.visibility = View.GONE
-            return
-        }
-        if (!selectionMode) {
-            // 退出拖动模式后把「拖动」的文字恢复（进拖动模式时被改成了「完成」）
-            btnDrag.text = getString(R.string.btn_cache_drag)
-            textSelectedCount.visibility = View.GONE
-            btnMultiOperate.visibility = View.GONE
-            btnMultiExit.visibility = View.GONE
-            btnMultiSelect.visibility = if (canSelect) View.VISIBLE else View.GONE
-            btnMultiSelectAll.visibility = View.GONE
-            btnSort.visibility = if (canSelect) View.VISIBLE else View.GONE
-            btnDrag.visibility = if (canSelect) View.VISIBLE else View.GONE
-            btnSearch.visibility = if (canSelect) View.VISIBLE else View.GONE
-            btnSearchClear.visibility = if (searchKeyword.isNotEmpty()) View.VISIBLE else View.GONE
-            // 无论在缓存文件夹内（LocalFolderActivity）还是缓存顶层页，只要有可听条目就显式亮出「听全部」
-            btnListenAll.visibility = if (videoList.isNotEmpty()) View.VISIBLE else View.GONE
-            // 「本机」与缓存内容无关：一条缓存都没有时它才是唯一有用的入口（反馈 #485）
-            btnDeviceVideo.visibility = if (isFolderPage) View.GONE else View.VISIBLE
-            return
-        }
-
-        val count = selectedVideoTitles.size + selectedFolderNames.size
-        textSelectedCount.visibility = View.VISIBLE
-        textSelectedCount.text = UiText.fmt("已选 %1\$d 项", count)
-        btnMultiSelect.visibility = View.GONE
-        // 全选 / 全不选（反馈 #94）：只作用于「当前看得见」的条目——搜索过滤后就是过滤结果那几条
-        btnMultiSelectAll.visibility = View.VISIBLE
-        btnMultiSelectAll.text = if (isAllVisibleSelected()) {
-            getString(R.string.btn_unselect_all)
-        } else {
-            getString(R.string.btn_select_all)
-        }
-        btnMultiOperate.visibility = View.VISIBLE
-        btnMultiExit.visibility = View.VISIBLE
-        btnSort.visibility = View.GONE
-        btnDrag.visibility = View.GONE
-        btnSearch.visibility = View.GONE
-        btnSearchClear.visibility = View.GONE
-        btnListenAll.visibility = View.GONE
-        btnDeviceVideo.visibility = View.GONE
-        // 一条都没勾时「操作」压暗，点了也只会提示「先选几条吧~」（收藏夹多选的同款处理）
-        btnMultiOperate.alpha = if (count == 0) 0.5f else 1f
-    }
-
-    // ---------- 底部条随列表收回（26.11.14 反馈） ----------
-
-    /** 底部条的自然高度。条是 wrap_content，压成 0 之后就量不出来了，所以要记第一次量到的值。 */
-    private var selectionBarHeight = 0
-
-    /** 底部条当前是否处于收回状态。 */
-    private var selectionBarCollapsed = false
-
-    /** 正在跑的收放动画；新手势到来时先取消，免得两条动画抢同一个 height。 */
-    private var selectionBarAnimator: ValueAnimator? = null
-
-    /** 同向累计的滚动量，交给 [ScrollRetractDecider] 判断，避免手一抖条就来回闪。 */
-    private var selectionBarAccum = 0
-
-    /**
-     * 列表滚动时把底部条收走，滚回顶部再展开。
-     *
-     * 「多选 / 排序 / 搜索」这一排和列表不是一个整体（布局里它是 [R.id.swipeRefreshLayout] 的兄弟
-     * 节点，见 activity_simple_main_refresh.xml 的注释），不手动收就会一直钉在屏幕底部吃掉一行高度
-     * ——正是反馈里的「这一常驻栏太占底下的空间」（26.11.14）。判据复用顶部工具条那套
-     * [ScrollRetractDecider]：累计到阈值才动、**只有滚不动了（回到顶部）才展开**，否则条的高度一变
-     * 就把列表内容顶走、和手指打架（26.10.05 的现场）。动画本身在单测里跑不了（View 全是 Android
-     * 桩），所以判断留在纯函数里、这里只负责照着做。
-     *
-     * 多选 / 排序 / 搜索中**不参与**收回：用户正在用这条（与顶部条「别把正在用的操作条放进来」
-     * 同一考虑）。搜索中更得留着——列表可能一条都没有，「清除」是退出去的唯一出口。
-     */
-    private fun handleSelectionBarScroll(dy: Int) {
-        if (!::multiSelectBar.isInitialized) return
-        if (multiSelectBar.visibility != View.VISIBLE || selectionMode || sortMode) return
-        if (searchKeyword.isNotEmpty()) return
-        selectionBarAccum += dy
-        when (ScrollRetractDecider.action(
-            accumulated = selectionBarAccum,
-            collapsed = selectionBarCollapsed,
-            canScrollUp = recyclerView.canScrollVertically(-1)
-        )) {
-            ScrollRetractDecider.COLLAPSE -> {
-                selectionBarAccum = 0
-                animateSelectionBar(collapse = true)
-            }
-
-            ScrollRetractDecider.EXPAND -> {
-                selectionBarAccum = 0
-                animateSelectionBar(collapse = false)
-            }
-        }
-    }
-
-    /** 收回（高度压到 0 并淡出）或展开。单条，不用像顶部工具条那样多条同步。 */
-    private fun animateSelectionBar(collapse: Boolean) {
-        if (collapse == selectionBarCollapsed) return
-        val natural = naturalSelectionBarHeight()
-        if (natural <= 0) return
-
-        // 先摘掉引用再 cancel：cancel() 会**同步**回调旧动画的 onAnimationEnd，
-        // 那时它若还指着旧动画，收尾就会把刚定下的新状态改回去
-        stopSelectionBarAnimator()
-
-        selectionBarCollapsed = collapse
-        val animator = ValueAnimator.ofFloat(if (collapse) 0f else 1f, if (collapse) 1f else 0f)
-        animator.duration = BAR_ANIM_MS
-        animator.addUpdateListener { animation ->
-            val fraction = animation.animatedValue as Float
-            setSelectionBarHeight((natural * (1f - fraction)).toInt())
-            multiSelectBar.alpha = 1f - fraction
-        }
-        animator.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                // 被新手势取消掉的旧动画不要收尾，否则会把新状态改成旧的
-                if (selectionBarAnimator !== animation) return
-                selectionBarAnimator = null
-                if (collapse) {
-                    // 收完只留 0 高度，不设 GONE：可见性归 updateSelectionBar 管，
-                    // 这里替它做主（GONE）会和「本该显示」的状态打架
-                    setSelectionBarHeight(0)
-                    multiSelectBar.alpha = 0f
-                } else {
-                    expandSelectionBarNow()
-                }
-            }
-        })
-        selectionBarAnimator = animator
-        animator.start()
-    }
-
-    /**
-     * 立刻还原成自然高度（不带动画，幂等）。
-     *
-     * 用在「用户要操作这条」和「条刚从隐藏变回可见」两种场合：收回的高度留在 LayoutParams 上，
-     * 不还原就是一条 0 高度、点不到的隐形条。
-     */
-    private fun expandSelectionBarNow() {
-        stopSelectionBarAnimator()
-        selectionBarCollapsed = false
-        selectionBarAccum = 0
-        multiSelectBar.alpha = 1f
-        resetSelectionBarHeight()
-    }
-
-    private fun stopSelectionBarAnimator() {
-        val running = selectionBarAnimator
-        selectionBarAnimator = null
-        running?.cancel()
-    }
-
-    /** 把条的高度改成指定值（保留其它 LayoutParams）。 */
-    private fun setSelectionBarHeight(height: Int) {
-        val lp = multiSelectBar.layoutParams ?: return
-        lp.height = height
-        multiSelectBar.layoutParams = lp
-    }
-
-    /** 还原成 `wrap_content`。 */
-    private fun resetSelectionBarHeight() {
-        val lp = multiSelectBar.layoutParams ?: return
-        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-        multiSelectBar.layoutParams = lp
-    }
-
-    /** 条的自然高度：只在它正常显示时量得到，所以第一次量到就缓存。 */
-    private fun naturalSelectionBarHeight(): Int {
-        if (selectionBarHeight > 0) return selectionBarHeight
-        val measured = if (multiSelectBar.height > 0) multiSelectBar.height else multiSelectBar.measuredHeight
-        if (measured > 0) selectionBarHeight = measured
-        return measured
-    }
-
     private fun hasSelectableItems(): Boolean {
         val inFolder = adapter?.currentFolderName ?: ""
         return if (inFolder.isEmpty()) {
@@ -2587,7 +1772,7 @@ open class LocalListActivity : InstanceActivity() {
             selectedVideoTitles.addAll(videos)
         }
         adapter?.notifyDataSetChanged()
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     private fun enterSelectionMode() {
@@ -2603,7 +1788,7 @@ open class LocalListActivity : InstanceActivity() {
             ad.selectedFolderNames = selectedFolderNames
             ad.notifyDataSetChanged()
         }
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
         MsgUtil.showMsg(UiText.of("点条目勾选，再点「操作」"))
     }
 
@@ -2618,7 +1803,7 @@ open class LocalListActivity : InstanceActivity() {
             ad.selectionMode = false
             ad.notifyDataSetChanged()
         }
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     private fun toggleVideoSelection(videoIndex: Int) {
@@ -2626,7 +1811,7 @@ open class LocalListActivity : InstanceActivity() {
         val video = videoList.getOrNull(videoIndex) ?: return
         if (!selectedVideoTitles.remove(video.title)) selectedVideoTitles.add(video.title)
         adapter?.notifyVideoSelectionChanged(videoIndex)
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     private fun toggleFolderSelection(folderIndex: Int) {
@@ -2634,7 +1819,7 @@ open class LocalListActivity : InstanceActivity() {
         val folder = folderList.getOrNull(folderIndex) ?: return
         if (!selectedFolderNames.remove(folder.name)) selectedFolderNames.add(folder.name)
         adapter?.notifyFolderSelectionChanged(folderIndex)
-        updateSelectionBar()
+        bottomBar.updateSelectionBar()
     }
 
     /** 重扫后把已经不在列表里的勾选项摘掉（删掉 / 移走 / 改名之后集合不能留着旧名字）。 */
@@ -2642,327 +1827,6 @@ open class LocalListActivity : InstanceActivity() {
         if (!selectionMode) return
         selectedVideoTitles.retainAll(videoList.map { it.title }.toSet())
         selectedFolderNames.retainAll(folderList.map { it.name }.toSet())
-    }
-
-    private fun selectedVideos(): List<LocalVideo> =
-        videoList.filter { selectedVideoTitles.contains(it.title) }
-
-    /** 「操作」菜单：按勾中的是文件夹还是视频给不同入口；混选直接拦下来。 */
-    private fun showBatchMenu() {
-        val count = selectedVideoTitles.size + selectedFolderNames.size
-        if (count == 0) {
-            MsgUtil.showMsg(UiText.of("先选几条吧~"))
-            return
-        }
-        if (selectedVideoTitles.isNotEmpty() && selectedFolderNames.isNotEmpty()) {
-            MsgUtil.showMsg(UiText.of("文件夹和视频不能一起操作，先取消一种"))
-            return
-        }
-
-        val inFolder = adapter?.currentFolderName?.isNotEmpty() == true
-        // 勾选里混了外部条目：它们唯一能做的就是「迁移到本应用」（见 LocalVideo.externalRoot），
-        // 所以菜单第一条按需给出来，其余批量操作照旧只作用于本机条目
-        val externalSelected = if (selectedFolderNames.isEmpty()) {
-            selectedVideos().filter { !it.externalRoot.isNullOrEmpty() }
-        } else {
-            emptyList()
-        }
-        val ops = ArrayList<Pair<String, () -> Unit>>()
-        var dangerIdx = -1
-        if (selectedFolderNames.isNotEmpty()) {
-            ops.add(getString(R.string.audio_entry_add_to_queue) to { addSelectedFoldersToAudioQueue() })
-            dangerIdx = ops.size
-            ops.add(UiText.of("拆散文件夹") to { confirmBatchDisband() })
-        } else {
-            ops.add(getString(R.string.audio_entry_add_to_queue) to { addSelectedVideosToAudioQueue() })
-            if (externalSelected.isNotEmpty()) {
-                ops.add(
-                    UiText.fmt("迁移到本应用（%1\$d 条）", externalSelected.size) to {
-                        confirmMigrate(externalSelected)
-                    }
-                )
-            }
-            dangerIdx = ops.size
-            ops.add(UiText.of("删除视频") to { confirmBatchDelete() })
-            // 纯音频条目没有弹幕可更新（反馈 #325）；只要勾选里有一条带画面，这项就还留着
-            if (selectedVideos().any { !LocalAudioOnlyPolicy.isAudioOnly(it) }) {
-                ops.add(UiText.of("更新弹幕") to { performBatchUpdateDanmaku() })
-            }
-            if (selectedVideos().any { it.externalRoot.isNullOrEmpty() }) {
-                ops.add(getString(R.string.cache_update_segments) to { performBatchUpdateSegments() })
-            }
-            ops.add(
-                (if (inFolder) UiText.of("移出文件夹") else UiText.of("添加到文件夹")) to {
-                    if (inFolder) performBatchRemoveFromFolder() else showBatchMoveDialog()
-                }
-            )
-        }
-        val danger = if (dangerIdx >= 0) setOf(dangerIdx) else emptySet()
-
-        TerminalDialog.menu(
-            this,
-            UiText.fmt("已选 %1\$d 项", count),
-            ops.map { it.first },
-            danger = danger
-        ) { which ->
-            ops.getOrNull(which)?.second?.invoke()
-        }.show()
-    }
-
-    /** 缓存文件夹内或缓存根目录直接点底栏「听全部」。 */
-    private fun listenCurrentPageAll() {
-        if (isFolderPage) {
-            listenFolderInAudioPlayer(folderPageName, audioOnlyFilter = false, shuffle = false)
-            return
-        }
-        val tracks = buildAudioTracks(videoList)
-        if (tracks.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_033))
-            return
-        }
-        val source = AudioPlaylistSource.localFolder(getString(R.string.audio_all_local_cache_title), false)
-        AudioPlayerService.startQueue(
-            context = this,
-            tracks = tracks,
-            startIndex = 0,
-            source = source,
-            tryResume = true,
-            openPlayerUi = true
-        )
-    }
-
-    private fun buildAudioTracks(videos: List<LocalVideo>): List<AudioTrack> {
-        val tracks = ArrayList<AudioTrack>(videos.size)
-        for (v in videos) {
-            val entry = LocalPlaylistEntry.build(
-                v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
-            ) ?: continue
-            val track = toLocalAudioTrack(entry, !v.externalRoot.isNullOrEmpty()) ?: continue
-            tracks.add(track)
-        }
-        return tracks
-    }
-
-    private fun addSelectedVideosToAudioQueue() {
-        val tracks = buildAudioTracks(selectedVideos())
-        com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
-            exitSelectionMode()
-        }
-    }
-
-    private fun addSelectedFoldersToAudioQueue() {
-        val names = selectedFolderNames.toSet()
-        val matched = videoList.filter { it.folderName in names }
-        val tracks = buildAudioTracks(matched)
-        com.RobinNotBad.BiliClient.ui.audio.AudioQueuePickerHelper.showAddToQueueDialog(this, tracks) {
-            exitSelectionMode()
-        }
-    }
-
-    // ---------- 批量删除 ----------
-
-    private fun confirmBatchDelete() {
-        val count = selectedVideoTitles.size
-        if (count == 0) return
-        TerminalDialog.confirm(
-            this,
-            UiText.of("删除视频"),
-            UiText.fmt("确定删除选中的 %1\$d 个视频吗？此操作不可恢复。", count),
-            UiText.of("删除")
-        ) {
-            performBatchDelete()
-        }.show()
-    }
-
-    private fun performBatchDelete() {
-        val videos = selectedVideos()
-        if (videos.isEmpty()) return
-        // 外部条目只读（见 LocalVideo.externalRoot）：整批都是外部的就当没这回事，混选里跳过它们，
-        // 免得「删除」按到别的分支的数据上、对方还不知道
-        val targets = videos.filter { it.externalRoot.isNullOrEmpty() }
-        val skipped = videos.size - targets.size
-        if (targets.isEmpty()) {
-            MsgUtil.showMsgLong(getString(R.string.msg_cache_external_readonly))
-            return
-        }
-        cacheTasks.execute {
-            var ok = 0
-            var failed = 0
-            for (video in targets) {
-                if (deleteVideoFiles(video) == null) ok++ else failed++
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                exitSelectionMode()
-                markFolderPageDirty()
-                refresh()
-                when {
-                    failed == 0 && skipped == 0 -> MsgUtil.showMsg(UiText.fmt("已删除 %1\$d 条", ok))
-                    failed == 0 -> MsgUtil.showMsg(
-                        getString(R.string.msg_cache_deleted_skipped_external, ok, skipped)
-                    )
-                    skipped == 0 -> MsgUtil.showMsgLong(UiText.fmt("已删除 %1\$d 条，%2\$d 条失败", ok, failed))
-                    else -> MsgUtil.showMsgLong(
-                        getString(R.string.msg_cache_deleted_failed_skipped_external, ok, failed, skipped)
-                    )
-                }
-            }
-        }
-    }
-
-    // ---------- 批量更新弹幕 ----------
-
-    private fun performBatchUpdateDanmaku() {
-        // 外部目录只读：更新弹幕要往对方目录写 danmaku.xml，与删除同一口径，跳过
-        val videos = selectedVideos().filter { it.externalRoot.isNullOrEmpty() }
-        if (videos.isEmpty()) return
-        MsgUtil.showMsg(UiText.of("正在更新弹幕..."))
-        cacheTasks.execute {
-            var ok = 0
-            var failed = 0
-            for (video in videos) {
-                try {
-                    if (updateDanmakuFor(video)) ok++ else failed++
-                } catch (_: Exception) {
-                    failed++
-                }
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                exitSelectionMode()
-                refresh()
-                if (failed == 0) {
-                    MsgUtil.showMsg(UiText.of("弹幕更新成功"))
-                } else {
-                    MsgUtil.showMsgLong(UiText.fmt("弹幕更新完成：成功 %1\$d 个，失败 %2\$d 个", ok, failed))
-                }
-            }
-        }
-    }
-
-    // ---------- 批量更新片段标记 ----------
-
-    private fun performBatchUpdateSegments() {
-        // 外部目录只读：片段标记要写入视频目录的 segments.json，与更新弹幕同一口径，跳过外部条目
-        val videos = selectedVideos().filter { it.externalRoot.isNullOrEmpty() }
-        if (videos.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_skipped_external))
-            return
-        }
-        MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_updating, videos.size))
-        cacheTasks.execute {
-            var ok = 0
-            var failed = 0
-            for (video in videos) {
-                try {
-                    if (updateSegmentsFor(video).anySucceeded) ok++ else failed++
-                } catch (_: Exception) {
-                    failed++
-                }
-            }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                exitSelectionMode()
-                if (failed == 0) {
-                    MsgUtil.showMsg(getString(R.string.msg_cache_segments_batch_done, ok))
-                } else {
-                    MsgUtil.showMsgLong(getString(R.string.msg_cache_segments_batch_partial, ok, failed))
-                }
-            }
-        }
-    }
-
-    // ---------- 批量移动到文件夹 / 移出文件夹 ----------
-
-    private fun showBatchMoveDialog() {
-        // 外部条目只读（见 LocalVideo.externalRoot）：文件夹记录是按标题存的，把对方的标题写进来
-        // 只会在本机凭空造出一条「夹里有、列表里没有」的记录，以后同名的本机视频还会被它拽进夹里
-        val externalTitles = videoList.filter { !it.externalRoot.isNullOrEmpty() }.map { it.title }.toSet()
-        val titles = selectedVideoTitles.filter { !externalTitles.contains(it) }
-        if (titles.isEmpty()) {
-            MsgUtil.showMsgLong(getString(R.string.msg_cache_external_move_blocked))
-            return
-        }
-
-        cacheTasks.execute {
-            val folders = FolderManager.getAllFolders()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (folders.isEmpty()) {
-                    MsgUtil.showMsg(UiText.of("请先创建文件夹"))
-                    return@runOnUiThread
-                }
-                val folderNames = folders.map {
-                    UiText.fmt("%1\$s (%2\$d个视频)", it.name, it.getVideoCount())
-                }
-                // 同单条：menu 无选中态，当前所在位置（未分类）写进标题。
-                TerminalDialog.menu(
-                    this,
-                    getString(R.string.text_cache_move_to_folder_title, UiText.of("未分类视频")),
-                    folderNames
-                ) { which ->
-                    val target = folders.getOrNull(which) ?: return@menu
-                    cacheTasks.execute {
-                        for (title in titles) FolderManager.addVideoToFolder(title, target.name)
-                        CacheChangeSignal.markChanged()
-                        runOnUiThread {
-                            if (isFinishing || isDestroyed) return@runOnUiThread
-                            exitSelectionMode()
-                            markFolderPageDirty()
-                            refresh()
-                            MsgUtil.showMsg(UiText.fmt("已移动到「%1\$s」", target.name))
-                        }
-                    }
-                }.show()
-            }
-        }
-    }
-
-    private fun performBatchRemoveFromFolder() {
-        val titles = selectedVideoTitles.toList()
-        if (titles.isEmpty()) return
-        cacheTasks.execute {
-            for (title in titles) FolderManager.removeVideoFromFolder(title)
-            CacheChangeSignal.markChanged()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                exitSelectionMode()
-                markFolderPageDirty()
-                refresh()
-                MsgUtil.showMsg(UiText.of("已移出文件夹"))
-            }
-        }
-    }
-
-    // ---------- 批量拆散文件夹 ----------
-
-    private fun confirmBatchDisband() {
-        val count = selectedFolderNames.size
-        if (count == 0) return
-        TerminalDialog.confirm(
-            this,
-            UiText.of("拆散文件夹"),
-            UiText.fmt("确定拆散选中的 %1\$d 个文件夹吗？视频会移回未分类区域。", count),
-            UiText.of("拆散")
-        ) {
-            performBatchDisband()
-        }.show()
-    }
-
-    private fun performBatchDisband() {
-        val names = selectedFolderNames.toList()
-        if (names.isEmpty()) return
-        cacheTasks.execute {
-            for (name in names) FolderManager.deleteFolder(name)
-            CacheChangeSignal.markChanged()
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                exitSelectionMode()
-                // 文件夹行只在顶层出现，拆散期间不可能正停在某个被拆的夹里，这里不用 exitFolder
-                refresh()
-                MsgUtil.showMsg(UiText.of("文件夹已拆散"))
-            }
-        }
     }
 
     // ===================== 辅助方法 =====================
@@ -3007,7 +1871,7 @@ open class LocalListActivity : InstanceActivity() {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
-            loadData()
+            val scanResumeVersion = loadData()
             // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
             refreshDownloadFailCount()
 
@@ -3018,14 +1882,14 @@ open class LocalListActivity : InstanceActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 adapter?.setUnclassifiedOrder(unclassifiedOrder)
                 adapter?.setData(ArrayList(folderList), ArrayList(videoList), currentFolder)
+                resumeVersionAtDisplay = scanResumeVersion
+                refreshResumeMarkers()
                 // 重扫后可能有条目已经不在了（删掉 / 被移走）：勾选集合跟着收缩，底部计数才不会虚高
                 pruneSelection()
-                updateSelectionBar()
+                bottomBar.updateSelectionBar()
                 // 重扫完再强制展开一次：收起 / 展开全靠滚动事件驱动，而「列表内容整批换掉」未必
                 // 产生滚动事件，条就会停在 0 高度（RefreshListActivity 顶部条也记过同一条教训）
-                if (::multiSelectBar.isInitialized && multiSelectBar.visibility == View.VISIBLE) {
-                    expandSelectionBarNow()
-                }
+                bottomBar.expandIfVisible()
                 swipeRefreshLayout.setRefreshing(false)
             }
         }

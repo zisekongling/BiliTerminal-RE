@@ -28,7 +28,6 @@ import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
-import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CollectionDurationStore
@@ -329,22 +328,11 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     }
 
     private fun setupMultiEntryBar() {
-        val bar = findViewById<LinearLayout>(R.id.multiEntryBar) ?: return
-        // 在底栏补一颗「听全部」按钮，一键进入手表听歌页并按收藏夹独立断点续听（支持后台续拉分页）
-        val listenBtn = TextView(this).apply {
-            text = getString(R.string.audio_entry_listen_all)
-            gravity = Gravity.CENTER
-            minHeight = resources.getDimensionPixelSize(R.dimen.action_bar_min_height)
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.action_bar_text))
-            setTextColor(ColorScheme.PRIMARY)
-            maxLines = 1
-            val pv = resources.getDimensionPixelSize(R.dimen.action_bar_padding_v)
-            val ph = resources.getDimensionPixelSize(R.dimen.action_bar_item_padding_h)
-            setPadding(ph, pv, ph, pv)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { listenFavoriteCollection(startPosition = 0, tryResume = true) }
-        }
-        bar.addView(listenBtn)
+        // 「听全部」与同排的「多选」由 XML 共用尺寸、ripple 和文字色角色；这里只挂载行为。
+        // 旧实现临时 new TextView 并单独染成主题粉，正是反馈 #595 里一灰一粉的来源。
+        val listenBtn = findViewById<TextView>(R.id.multiEntryListenAll) ?: return
+        // 一键进入手表听歌页并按收藏夹独立断点续听（支持后台续拉分页）
+        listenBtn.setOnClickListener { listenFavoriteCollection(startPosition = 0, tryResume = true) }
         updateMultiEntryBar()
     }
 

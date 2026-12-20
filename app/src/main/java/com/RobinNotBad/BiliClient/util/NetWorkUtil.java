@@ -542,16 +542,39 @@ public class NetWorkUtil {
     }
 
     private static JSONObject executeJsonWithRiskRetry(String url, ArrayList<String> headers) throws IOException, JSONException {
+        return executeJsonWithRiskRetry(url, headers, false, NetWorkUtil::get);
+    }
+
+    /** 仅供允许重试服务超时的读取接口使用，和风控码共用同一轮计数。 */
+    public static JSONObject getJsonWithTimeoutRetry(String url) throws IOException, JSONException {
+        return executeJsonWithRiskRetry(url, webHeaders, true, NetWorkUtil::get);
+    }
+
+    interface JsonGet {
+        Response fetch(String url, ArrayList<String> headers) throws IOException;
+    }
+
+    static JSONObject executeJsonWithRiskRetry(String url, ArrayList<String> headers, boolean retryTimeout,
+                                              JsonGet request) throws IOException, JSONException {
         int maxRetries = Math.max(1, SharedPreferencesUtil.getInt("api_retry_max_times", 5));
         long retryIntervalMs = Math.max(0L, (long) (SharedPreferencesUtil.getFloat("api_retry_interval_seconds", 0.1f) * 1000));
 
         JSONObject json = null;
         for (int attempt = 1; attempt <= maxRetries; attempt++) {
-            try (ResponseBody body = get(url, headers).body()) {
-                if (body != null) json = new JSONObject(body.string());
-                else throw new JSONException("在访问" + url + "时返回数据为空");
+            int code;
+            try (Response response = request.fetch(url, headers)) {
+                if (retryTimeout && response.code() == 504) {
+                    // 网关可能只返回 HTML，不能先按 JSON 解析。
+                    if (attempt == maxRetries) throw new IOException("HTTP 504");
+                    json = null;
+                    code = 504;
+                } else {
+                    ResponseBody body = response.body();
+                    if (body == null) throw new JSONException("在访问" + url + "时返回数据为空");
+                    json = new JSONObject(body.string());
+                    code = json.optInt("code", 0);
+                }
             }
-            int code = json.optInt("code", 0);
             // #60：统一响应入口识别「账号未登录 / 登录态过期」（-101）。这里**只打标记**，
             // 真正的刷新由 CookieRefreshScheduler 按节流策略派到后台线程池执行——当前线程是
             // 调用方的请求线程，在这里嵌套发起刷新会拖慢本次调用，也可能让一次性 refresh_token
@@ -560,15 +583,16 @@ public class NetWorkUtil {
             if (code == -101 && carriesSessionCookie(headers)) {
                 CookieRefreshScheduler.onLoginExpired();
             }
-            if (code != -352 && code != -412) {
-                return json;
-            }
-            Logu.d("RiskRetry", "检测到风控错误码 " + code + "，第" + attempt + "次重试...");
-            if (attempt < maxRetries && retryIntervalMs > 0) {
+            boolean timeout = retryTimeout && (code == -504 || code == 504);
+            if (code != -352 && code != -412 && !timeout) return json;
+            if (attempt == maxRetries) return json;
+            Logu.d("RiskRetry", "检测到错误码 " + code + "，第" + attempt + "次重试...");
+            if (retryIntervalMs > 0) {
                 try {
                     Thread.sleep(retryIntervalMs);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    if (json == null) throw new IOException("HTTP 504", e);
                     break;
                 }
             }

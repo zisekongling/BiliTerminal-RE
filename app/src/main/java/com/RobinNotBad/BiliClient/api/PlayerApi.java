@@ -219,6 +219,12 @@ public class PlayerApi {
      * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
      */
     public static void getVideoDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        // 番剧/影视与投稿视频是两套 playurl 端点：PGC 必须带 ep_id/season_type 并走 pgc 接口。
+        // 26.12.17：之前番剧一律走 x/player 会拿到 -404 空地址，高分辨率直接 -10000。
+        if (playerData.isBangumi() || playerData.epid > 0) {
+            getBangumiDash(playerData, resolvePageProgress);
+            return;
+        }
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
         String query = "?avid=" + playerData.aid
@@ -291,6 +297,116 @@ public class PlayerApi {
         Logu.d("qn_val", Arrays.toString(qnValueList));
         playerData.qnStrList = qnStrList;
         playerData.qnValueList = qnValueList;
+    }
+
+    /**
+     * 番剧/影视 DASH 取流（pgc playurl，fnval=4048 才会回 dash）。
+     *
+     * <p>26.12.17：番剧/电影高分辨率（1080P 及以上）之前只走 fnval=1 的合流接口，
+     * 服务端对高清晰度只回试看/空 durl，播放器报 -10000。这里与 [getVideoDash] 对称：
+     * 解析 dash → 选视频流 → 选最佳音频 → 记住候选地址；不在这里处理续播进度
+     * （番剧进度由心跳与 [getBangumi] 管）。
+     *
+     * @param playerData 传入 aid、cid、qn；番剧还应有 epid/seasonId/seasonType
+     */
+    public static void getBangumiDash(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
+        int seasonType = playerData.seasonType != 0 ? playerData.seasonType : 1;
+        NetWorkUtil.FormData reqData = new NetWorkUtil.FormData()
+                .setUrlParam(true)
+                .put("aid", playerData.aid)
+                .put("cid", playerData.cid)
+                .put("fnval", 4048)
+                .put("fnver", 0)
+                .put("qn", playerData.qn)
+                .put("season_type", seasonType)
+                .put("fourk", 1)
+                .put("session",
+                        ToolsUtil.md5(
+                                String.valueOf(System.currentTimeMillis() - SystemClock.currentThreadTimeMillis())))
+                .put("platform", "pc");
+        if (playerData.epid > 0) reqData.put("ep_id", playerData.epid);
+        if (playerData.seasonId > 0) reqData.put("season_id", playerData.seasonId);
+
+        JSONObject body = requestBangumiDashPlayData(reqData.toString());
+        JSONObject dashJson = PlayUrlFallbackPolicy.bangumiDashJson(body);
+        if (dashJson == null) {
+            String detail = describePlayUrlFailure(body);
+            Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail
+                    + "；aid=" + playerData.aid + " cid=" + playerData.cid
+                    + " epid=" + playerData.epid + " qn=" + playerData.qn);
+            throw new NoPlayUrlException(detail);
+        }
+        playerData.dashData = DashData.fromJson(dashJson);
+
+        DashVideoStream videoStream = playerData.dashData.getVideoStream(playerData.qn);
+        if (videoStream != null) {
+            playerData.videoUrl = videoStream.baseUrl;
+        }
+        DashAudioStream audioStream = playerData.dashData.getBestAudioStream();
+        if (audioStream != null) {
+            playerData.audioUrl = audioStream.baseUrl;
+        }
+        rememberUrlCandidates(playerData, playerData.videoUrl,
+                videoStream == null ? null : videoStream.backupUrl,
+                playerData.audioUrl,
+                audioStream == null ? null : audioStream.backupUrl);
+        playerData.lastPlayTimeMs = 0;
+
+        // 清晰度列表：v2 的 accept_* 可能在 result 顶层，也可能在 result.video_info 里；两处都找。
+        JSONObject meta = body.optJSONObject("result");
+        JSONObject payload = PlayUrlFallbackPolicy.bangumiPayload(body);
+        JSONArray accept_description = meta == null ? null : meta.optJSONArray("accept_description");
+        JSONArray accept_quality = meta == null ? null : meta.optJSONArray("accept_quality");
+        if ((accept_description == null || accept_quality == null) && payload != null) {
+            accept_description = payload.optJSONArray("accept_description");
+            accept_quality = payload.optJSONArray("accept_quality");
+        }
+        if (accept_description != null && accept_quality != null && accept_description.length() > 0) {
+            String[] qnStrList = new String[accept_description.length()];
+            int[] qnValueList = new int[accept_description.length()];
+            for (int i = 0; i < qnStrList.length; i++) {
+                qnStrList[i] = accept_description.optString(i);
+                qnValueList[i] = accept_quality.optInt(i);
+            }
+            playerData.qnStrList = qnStrList;
+            playerData.qnValueList = qnValueList;
+            Logu.d("qn_str", Arrays.toString(qnStrList));
+            Logu.d("qn_val", Arrays.toString(qnValueList));
+        }
+    }
+
+    /**
+     * 番剧 DASH 取流：先试 v2（dash 在 result.video_info），不可用再回退 v1（在 result）。
+     * 判据见 PlayUrlFallbackPolicy.classifyBangumiDashBody。
+     */
+    private static JSONObject requestBangumiDashPlayData(String query) throws JSONException, IOException {
+        JSONObject primaryBody = null;
+        Exception primaryError = null;
+        PlayUrlFallbackPolicy.Failure primaryFailure = null;
+        try {
+            primaryBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV2Url(query), NetWorkUtil.webHeaders);
+            primaryFailure = PlayUrlFallbackPolicy.classifyBangumiDashBody(primaryBody);
+            if (primaryFailure == null) return primaryBody;
+        } catch (IOException | JSONException e) {
+            primaryError = e;
+        }
+        Logu.w("PlayerApi", "番剧 DASH v2 取流不可用（"
+                + (primaryError != null ? primaryError.getMessage() : String.valueOf(primaryFailure))
+                + "），回退 v1");
+
+        try {
+            JSONObject legacyBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV1Url(query), NetWorkUtil.webHeaders);
+            PlayUrlFallbackPolicy.Failure legacyFailure =
+                    PlayUrlFallbackPolicy.classifyBangumiDashBody(legacyBody);
+            if (legacyFailure == null) return legacyBody;
+            String detail = describePlayUrlFailure(legacyBody);
+            Logu.e("PlayerApi", "番剧 DASH 取流失败：" + detail + "；已尝试 v2 与 v1");
+            throw new NoPlayUrlException(detail);
+        } catch (IOException | JSONException e) {
+            if (primaryError != null) e.addSuppressed(primaryError);
+            throw e;
+        }
     }
 
     /**
@@ -398,6 +514,18 @@ public class PlayerApi {
      * @param resolvePageProgress 见 {@link #resolvePageProgressByCid}
      */
     public static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress) throws JSONException, IOException {
+        getVideo(playerData, download, resolvePageProgress, playerData.qn);
+    }
+
+    /** Native VOD keeps a playable durl separately from the desired DASH quality, including for PGC. */
+    public static void getNativeVod(PlayerData playerData, boolean resolvePageProgress) throws JSONException, IOException {
+        int muxedQn = com.RobinNotBad.BiliClient.player.DashRoutingPolicy.muxedRequestQn(playerData.qn);
+        if (playerData.isBangumi() || playerData.epid > 0) getBangumi(playerData, false, muxedQn);
+        else getVideo(playerData, false, resolvePageProgress, muxedQn);
+    }
+
+    private static void getVideo(PlayerData playerData, boolean download, boolean resolvePageProgress, int muxedQn)
+            throws JSONException, IOException {
         // 如果上一次获取在十分钟内就无需再次获取了
         if (System.currentTimeMillis() - playerData.timeStamp < 600000)
             return;
@@ -410,7 +538,7 @@ public class PlayerApi {
         String query = "?avid=" + playerData.aid
                 + "&cid=" + playerData.cid
                 + (html5 ? "&high_quality=1" : "")
-                + "&qn=" + playerData.qn
+                + "&qn=" + muxedQn
                 + "&fnval=1&fnver=0"
                 + "&platform=" + (html5 ? "html5" : "pc")
                 + "&voice_balance=1"
@@ -445,6 +573,8 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstDurl.backupUrls));
+        // data.quality 才是服务端实际给出的档位（请求 1080P、稿件最高 720P 时这里会是 64）。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
         // 只有成功拿到地址才记缓存时间：失败请求若也写时间戳，10 分钟内重试会被直接跳过，
         // 弱网/WBI 风控的偶发失败就变成「这个视频十分钟都打不开」。
         playerData.timeStamp = System.currentTimeMillis();
@@ -490,6 +620,20 @@ public class PlayerApi {
      * @param playerData 传入aid、cid、qn等必要数据
      */
     public static void getBangumi(PlayerData playerData) throws JSONException, IOException {
+        getBangumi(playerData, false);
+    }
+
+    /** 缓存前只查媒体分段，不查播放进度或观看记录。 */
+    public static List<DownloadSegment> getBangumiCacheSegments(PlayerData playerData) throws JSONException, IOException {
+        getBangumi(playerData, true);
+        return playerData.videoSegments;
+    }
+
+    private static void getBangumi(PlayerData playerData, boolean segmentsOnly) throws JSONException, IOException {
+        getBangumi(playerData, segmentsOnly, playerData.qn);
+    }
+
+    private static void getBangumi(PlayerData playerData, boolean segmentsOnly, int muxedQn) throws JSONException, IOException {
         // season_type 不能写死 1：番剧=1、电影=2、国创/电视剧/综艺/纪录片各有自己的值，
         // 传错时服务端可能直接不返回 v2 的 play_view_business_info（于是「本集进度」整段缺失，
         // 续播只能退回季级的 last_play_time）。调用方没带季类型时才回落到 1。
@@ -500,7 +644,7 @@ public class PlayerApi {
                 .put("cid", playerData.cid)
                 .put("fnval", 1)
                 .put("fnvar", 0)
-                .put("qn", playerData.qn)
+                .put("qn", muxedQn)
                 .put("season_type", seasonType)
                 .put("session",
                         ToolsUtil.md5(
@@ -541,6 +685,10 @@ public class PlayerApi {
         }
         playerData.videoUrlCandidates = new ArrayList<>(
                 DownloadUrlCandidates.of(playerData.videoUrl, firstBangumiDurl.backupUrls));
+        // 同 getVideo：记录实际返回档位，播放器据此决定合流 MP4 还是 DASH。
+        playerData.servedMuxedQn = data.optInt("quality", 0);
+
+        if (segmentsOnly) return;
 
         playerData.danmakuUrl = "https://comment.bilibili.com/" + playerData.cid + ".xml";
 
@@ -1075,8 +1223,11 @@ public class PlayerApi {
         if (playerData.qnStrList != null && playerData.qnValueList != null) {
             intent.putExtra("qnStrList", playerData.qnStrList);
             intent.putExtra("qnValueList", playerData.qnValueList);
-            intent.putExtra("currentQuality", playerData.qn);
         }
+        // fnval=1 的合流档位经常封顶 720P；它不是同一个视频的 DASH 档位上限。
+        intent.putExtra("requestedQuality", playerData.qn);
+        intent.putExtra("muxedQuality", playerData.servedMuxedQn);
+        intent.putExtra("currentQuality", playerData.servedMuxedQn > 0 ? playerData.servedMuxedQn : playerData.qn);
         if (playerData.pagenames != null && playerData.pagenames.size() > 1) {
             intent.putStringArrayListExtra("pagenames", playerData.pagenames);
             if (playerData.cids != null) {
@@ -1117,6 +1268,15 @@ public class PlayerApi {
      */
     public static Intent buildResumeIntent(Context context) {
         PlaySession session = PlaySessionStore.INSTANCE.last();
+        return buildResumeIntent(context, session, true);
+    }
+
+    /**
+     * 使用已读取的 {@link PlaySession} 快照构造续播 Intent，避免重复解码会话存储。
+     *
+     * @param clearOnInvalidLocal 本地目录不可用时是否原子清理仍是同一会话的记录
+     */
+    public static Intent buildResumeIntent(Context context, PlaySession session, boolean clearOnInvalidLocal) {
         // 能不能续播的口径统一在 ResumeEligibility（短按/长按/直播/本地共用同一套规则）
         if (!ResumeEligibility.INSTANCE.isResumable(session, System.currentTimeMillis())) return null;
         // 直播没有可续播的进度：回直播间而不是播放器，类型分流由 ResumeEntryResolver 负责
@@ -1125,12 +1285,13 @@ public class PlayerApi {
         // 本地/缓存会话不能走下面那条 PlayerData + JumpToPlayerActivity 的路：跳转页只会按 aid
         // 调 getVideo/getBangumi 现取流，而缓存文件没有 aid 可查，进去必然播不到东西（反馈 #324）。
         // 这里直接按目录重建条目、构造播放器 Intent；目录已被删/清空时还原器返回 null，
-        // 顺手把会话清掉，免得首页挂着一个点不开的「继续播放」。
+        // 若允许清理则按会话原子核对后清掉，免得首页挂着一个点不开的「继续播放」或误删新记录。
         if (session.getType() == PlayerData.TYPE_LOCAL) {
             Intent localIntent = LocalResumeSource.INSTANCE.buildIntent(context, session);
-            if (localIntent == null) {
-                PlaySessionStore.INSTANCE.clear();
-                Logu.i("继续播放", "本地缓存会话已失效（目录或文件不在了），已清除");
+            if (localIntent == null && clearOnInvalidLocal) {
+                if (PlaySessionStore.INSTANCE.clearIfSame(session)) {
+                    Logu.i("继续播放", "本地缓存会话已失效（目录或文件不在了），已清除");
+                }
             }
             return localIntent;
         }

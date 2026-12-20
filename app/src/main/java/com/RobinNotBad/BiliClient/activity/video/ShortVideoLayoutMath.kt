@@ -28,6 +28,43 @@ object ShortVideoLayoutMath {
     fun sanitizeRatio(ratio: Float): Float =
         if (ratio > 0f && ratio.isFinite()) ratio else DEFAULT_RATIO
 
+    // ==================== 用户手动旋转（反馈 #635）====================
+
+    /** 「旋转画面」每点一次的步进角：顺时针 90°。 */
+    const val MANUAL_ROTATION_STEP = 90
+
+    /** 把角度规整到 `[0, 360)`。 */
+    fun normalizeRotation(degrees: Int): Int {
+        val m = degrees % 360
+        return if (m < 0) m + 360 else m
+    }
+
+    /**
+     * 点一次「旋转画面」后的角度：0° 时顺时针转 90°，已经是 90°（或其它非 0 角度）就还原成 0°。
+     * 只在 0° 与 90° 之间切换，不再循环到 180/270（反馈 #635 用户拍板）。
+     */
+    fun toggledRotation(degrees: Int): Int =
+        if (normalizeRotation(degrees) == 0) MANUAL_ROTATION_STEP else 0
+
+    /**
+     * 手动旋转到 90/270 时，View 自身的宽高轴与画面视觉宽高互换。
+     *
+     * 与 [swapsWidthHeight] 不是一回事：那个是容器元数据的自动旋转（决定解码后的帧方向），
+     * 这个是用户点「旋转画面」叠加在 View 上的旋转。
+     */
+    fun isQuarterTurn(degrees: Int): Boolean = normalizeRotation(degrees) % 180 != 0
+
+    /**
+     * 叠加手动旋转后 TextureView 的布局宽高。
+     *
+     * [visualWidth] / [visualHeight] 是按「旋转后的视觉比例」适配出来的宽高；
+     * 旋转 90/270 时 View 还没转，布局宽高与视觉宽高相反（View 转 90° 后占位 = 原高 × 原宽），
+     * 这样 `View.rotation` 生效后的画面才正好落在适配出来的视觉矩形里。
+     */
+    fun rotatedLayoutSize(visualWidth: Int, visualHeight: Int, degrees: Int): IntArray =
+        if (isQuarterTurn(degrees)) intArrayOf(visualHeight, visualWidth)
+        else intArrayOf(visualWidth, visualHeight)
+
     /**
      * 非圆屏：按视频比例等比 fit 进可用区域（留黑边，不裁切、不拉伸）。
      *

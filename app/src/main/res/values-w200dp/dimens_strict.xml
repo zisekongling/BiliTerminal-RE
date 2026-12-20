@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 常规手表，按可用宽度为列表、图标和播放器分配空间。 -->
+<resources>
+    <dimen name="strict_corner_large">22dp</dimen>
+    <dimen name="strict_button_height">44dp</dimen>
+    <dimen name="strict_control_size">44dp</dimen>
+    <dimen name="strict_icon_size">20dp</dimen>
+    <dimen name="strict_padding_horizontal">10dp</dimen>
+    <dimen name="strict_padding_vertical">5dp</dimen>
+    <dimen name="strict_switch_width">36dp</dimen>
+    <dimen name="strict_switch_thumb">24dp</dimen>
+    <dimen name="strict_title_medium">16sp</dimen>
+    <dimen name="strict_title_small">14sp</dimen>
+    <dimen name="strict_label_medium">15sp</dimen>
+    <dimen name="strict_label_small">13sp</dimen>
+    <dimen name="strict_body_medium">14sp</dimen>
+    <dimen name="strict_body_small">12sp</dimen>
+</resources>

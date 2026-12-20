@@ -34,6 +34,8 @@
 | `VectorDrawableCompatTest` | 布局引用矢量图只能用 Compat 属性（`app:srcCompat` 等）。注意它**只扫 `res/` 的 XML**，代码侧取图由 `ConventionGuardTest` 那两条守 |
 | `TopbarBackArrowTest` / `TopbarTitleRoomTest` | 顶栏箭头与页面角色一致 / 带 `@id/pageName` 的布局有标题右边界 |
 | `LayoutAccessibilityTest` | 引用的 `@string/a11y_*` 真实存在 |
+| `ColorSchemeContrastTest` | 7 套主题 × 暗/亮模式下，真实语义颜色配对的对比度不得低于各自基线（只防退化，不判 WCAG 是否合格） |
+| `ThemeXmlContrastTest` | 从 `themes.xml` / `themes_base.xml` 与 `values-notnight` 覆盖解析真实主题属性：7 套主主题与 7 个弹窗 overlay 的显式语义角色配对不得跌破 XML 级基线（半透明配对会直接拒绝，只防退化） |
 | `verifyVersionConsistency`（Gradle task，CI 也跑） | `build.gradle` 版本号与 `strings.xml` 更新日志锚点一致 |
 | `markdownlint`（CI 步骤） | 本册的 Markdown 格式规范 |
 

@@ -4,6 +4,7 @@ import android.text.SpannableString;
 import android.util.Pair;
 
 import com.RobinNotBad.BiliClient.model.MessageCard;
+import com.RobinNotBad.BiliClient.model.MessageAuthorUnread;
 import com.RobinNotBad.BiliClient.model.Reply;
 import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.model.VideoCard;
@@ -19,7 +20,9 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -36,6 +39,16 @@ public class MessageApi {
     }
 
     private static final Pattern BVID_PATTERN = Pattern.compile("BV[0-9A-Za-z]{10}");
+
+    /**
+     * 只读预览通知列表时使用的未来游标。B 站对「第一页且不带游标」的 msgfeed 请求
+     * 会清空对应类型的未读数；带上比当前时间更晚的游标仍返回最新一页，但不会置读。
+     */
+    private static final long PEEK_ID = 1L << 62;
+
+    private static long peekTime() {
+        return System.currentTimeMillis() / 1000L + 86400L;
+    }
 
     /** 消息条目本来就带时长时才显示；不为了角标逐条请求视频详情。 */
     public static long parseVideoDuration(JSONObject item) {
@@ -71,11 +84,41 @@ public class MessageApi {
      * 免得一整个点赞页空白。纯函数，见 MessageApiTest。
      */
     public static JSONArray parseLikeItems(JSONObject data) {
+        return parseLikeItems(data, false);
+    }
+
+    /**
+     * 解析点赞流条目；首页（{@code includeLatest=true}）会把 {@code data.latest.items}
+     * 合并到 {@code data.total.items} 前面并按 {@code id} 去重，避免刚收到的点赞被藏在旧列表后面。
+     */
+    public static JSONArray parseLikeItems(JSONObject data, boolean includeLatest) {
         if (data == null) return new JSONArray();
         JSONObject total = data.optJSONObject("total");
-        JSONArray items = total == null ? null : total.optJSONArray("items");
-        if (items == null) items = data.optJSONArray("items");
-        return items == null ? new JSONArray() : items;
+        JSONArray baseItems = total == null ? null : total.optJSONArray("items");
+        if (baseItems == null) baseItems = data.optJSONArray("items");
+        if (!includeLatest) return baseItems == null ? new JSONArray() : baseItems;
+
+        JSONObject latest = data.optJSONObject("latest");
+        JSONArray latestItems = latest == null ? null : latest.optJSONArray("items");
+        if (latestItems == null || latestItems.length() == 0) {
+            return baseItems == null ? new JSONArray() : baseItems;
+        }
+
+        JSONArray merged = new JSONArray();
+        Set<Long> seenIds = new HashSet<>();
+        appendUniqueLikeItems(merged, seenIds, latestItems);
+        appendUniqueLikeItems(merged, seenIds, baseItems);
+        return merged;
+    }
+
+    private static void appendUniqueLikeItems(JSONArray out, Set<Long> seenIds, JSONArray source) {
+        if (source == null) return;
+        for (int i = 0; i < source.length(); i++) {
+            JSONObject obj = source.optJSONObject(i);
+            if (obj == null) continue;
+            if (obj.has("id") && !seenIds.add(obj.optLong("id"))) continue;
+            out.put(obj);
+        }
     }
 
     /**
@@ -170,6 +213,23 @@ public class MessageApi {
 
     public static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsg(long id, long time)
             throws IOException, JSONException {
+        return getLikeMsg(id, time, id <= 0 && time <= 0);
+    }
+
+    /**
+     * 点赞流的点赞人数在条目外层（`object.counts`），而可选消息只拿得到内层 `item`。
+     * 可选侧需要人数时，把外层值补进一份副本；外层没给时原样返回。
+     * 不修改原条目，也不改变公开构建的解析结果。纯函数，见 MessageApiTest。
+     */
+    static JSONObject withOuterLikeCounts(JSONObject item, JSONObject like) throws JSONException {
+        if (item == null || like == null || !like.has("counts")) return item;
+        JSONObject merged = new JSONObject(item.toString());
+        merged.put("counts", like.get("counts"));
+        return merged;
+    }
+
+    private static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsg(
+            long id, long time, boolean includeLatest) throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/msgfeed/like?platform=web&build=0&mobi_app=web"
                 + likePageQuery(id, time);
         JSONObject all = NetWorkUtil.getJson(url);
@@ -177,7 +237,7 @@ public class MessageApi {
             JSONObject data = all.getJSONObject("data");
             // 所有消息
             ArrayList<MessageCard> totalArray = new ArrayList<>();
-            JSONArray items = parseLikeItems(data);
+            JSONArray items = parseLikeItems(data, includeLatest);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject object = ((JSONObject) items.get(i));
                 MessageCard likeInfo = new MessageCard();
@@ -264,7 +324,8 @@ public class MessageApi {
                         // 不在场或不认识就照旧显示「无法识别这个类别」。
                         // 先判 available 再取 item.toString()：公开构建里不为每条消息多生成一次 JSON 文本。
                         if (!(OptionalFeatures.INSTANCE.getAvailable()
-                                && OptionalFeatures.INSTANCE.fillOptionalMessage(likeInfo, item.toString(), true)))
+                                && OptionalFeatures.INSTANCE.fillOptionalMessage(likeInfo,
+                                withOuterLikeCounts(item, object).toString(), true)))
                             likeInfo.content = "无法识别这个类别：" + likeInfo.itemType;
                 }
 
@@ -273,13 +334,75 @@ public class MessageApi {
             }
 
             JSONObject cursor = parseLikeCursor(data);
-            return new Pair<>(cursor == null ? null
+            MessageCard.Cursor pageCursor = cursor == null ? null
                     : new MessageCard.Cursor(cursor.optBoolean("is_end", true), cursor.optLong("id", -1),
-                    cursor.optLong("time", -1)),
-                    totalArray);
+                    cursor.optLong("time", -1));
+            JSONObject latest = data.optJSONObject("latest");
+            if (pageCursor == null && id == PEEK_ID) {
+                pageCursor = new MessageCard.Cursor(true, -1, -1);
+            }
+            if (pageCursor != null && latest != null && latest.has("last_view_at")) {
+                pageCursor.lastViewAt = number(latest, "last_view_at");
+            }
+            return new Pair<>(pageCursor, totalArray);
         } else {
             return new Pair<>(null, new ArrayList<>());
         }
+    }
+
+    /**
+     * 只读预览最新通知：给列表带未来游标，拿完后服务端未读数不变。
+     * 首屏同时合并 {@code latest.items}，否则刚收到的赞会藏在旧条目后面。
+     */
+    public static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsgPeek()
+            throws IOException, JSONException {
+        return getLikeMsg(PEEK_ID, peekTime(), true);
+    }
+
+    /** 只读预览最新回复，不清空服务端未读数。 */
+    public static Pair<MessageCard.Cursor, List<MessageCard>> getReplyMsgPeek()
+            throws IOException, JSONException {
+        return getReplyMsg(PEEK_ID, peekTime());
+    }
+
+    /** 只读预览最新 @，不清空服务端未读数。 */
+    public static Pair<MessageCard.Cursor, List<MessageCard>> getAtMsgPeek()
+            throws IOException, JSONException {
+        return getAtMsg(PEEK_ID, peekTime());
+    }
+
+    /**
+     * 读取三类通知的最新页并聚合为「未读通知作者」。
+     *
+     * <p>回复、@ 的只读响应没有 last_view_at，按 {@code unread} 数量的最新 N 条判新；
+     * 点赞按 {@code like_time > last_view_at} 判新。列表请求全部走 peek 游标，
+     * 因此进入消息页本身不会替用户清掉其他作者的红点。
+     *
+     * @param stats       已经取到的 {@code getUnread()} 结果
+     * @param acknowledged 已在本地点开过的通知 key
+     */
+    public static List<MessageAuthorUnread> loadUnreadAuthors(
+            JSONObject stats, Set<String> acknowledged) throws IOException, JSONException {
+        if (stats == null) return new ArrayList<>();
+        int replyUnread = Math.max(0, stats.optInt("reply", 0));
+        int atUnread = Math.max(0, stats.optInt("at", 0));
+        int likeUnread = Math.max(0, stats.optInt("like", 0));
+        if (replyUnread + atUnread + likeUnread <= 0) return new ArrayList<>();
+
+        List<MessageCard> replies = replyUnread > 0
+                ? getReplyMsgPeek().second : new ArrayList<>();
+        List<MessageCard> ats = atUnread > 0
+                ? getAtMsgPeek().second : new ArrayList<>();
+        List<MessageCard> likes = new ArrayList<>();
+        long likeLastViewAt = -1;
+        if (likeUnread > 0) {
+            Pair<MessageCard.Cursor, List<MessageCard>> likePage = getLikeMsgPeek();
+            likes = likePage.second == null ? new ArrayList<>() : likePage.second;
+            if (likePage.first != null) likeLastViewAt = likePage.first.lastViewAt;
+        }
+        return MessageAuthorUnread.build(
+                replyUnread, replies, atUnread, ats,
+                likeUnread, likeLastViewAt, likes, acknowledged);
     }
 
     public static Pair<MessageCard.Cursor, List<MessageCard>> getReplyMsg(long id, long time)

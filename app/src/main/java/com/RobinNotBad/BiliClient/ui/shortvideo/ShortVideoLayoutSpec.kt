@@ -227,6 +227,48 @@ object ShortVideoLayoutSpec {
     /** 「更多」网格间距（设计稿 moreBody：方屏 6 / 圆屏 4）。 */
     fun moreCellGap(m: Metrics): Float = m.s(if (m.round) 4f else 6f)
 
+    /** 「更多」网格每行的列数。 */
+    const val MORE_COLUMNS = 3
+
+    /** 「更多」底注距顶（设计稿 moreFoot：圆屏 196 / 方屏 244 @ 参考尺寸）。 */
+    fun moreFootTop(m: Metrics): Float = m.s(if (m.round) 196f else 244f)
+
+    /** 「更多」标题区高度（标题距顶 + 一行标题的占位），网格顶边要在它下面。 */
+    private fun moreTitleBlock(m: Metrics): Float =
+        (if (m.round) m.s(20f) else m.s(16f)) + m.s(if (m.round) 20f else 22f)
+
+    /**
+     * 「更多」网格的格高。
+     *
+     * 3 行以内沿用设计稿原格高（46 / 58）；超过 3 行（反馈 #635 加了「旋转画面」后是 4 行）时
+     * 在「标题下沿 ~ 底注上沿」之间按行数均分，只缩不涨；兜底值是格内「图标 + 名称」
+     * 至少要占的高度（圆屏 18+2+13 / 方屏 20+4+15）。
+     */
+    fun moreGridCellHeight(m: Metrics, rows: Int): Float {
+        val base = moreCellHeight(m)
+        if (rows <= 3) return base
+        val gap = moreCellGap(m)
+        val usable = moreFootTop(m) - moreTitleBlock(m) - m.s(6f) - gap * (rows - 1)
+        val minCell = m.s(if (m.round) 33f else 39f)
+        return (usable / rows).coerceAtMost(base).coerceAtLeast(minCell)
+    }
+
+    /**
+     * 「更多」网格的顶边 y（dp）。
+     *
+     * 默认在屏内垂直居中（与旧版 `gravity = CENTER` 等价）；超过 3 行时把整块网格夹在
+     * 「标题下沿」与「底注上沿 - 6dp」之间，放不下就贴标题下沿（此时格高已缩到兜底值）。
+     */
+    fun moreGridTop(m: Metrics, rows: Int): Float {
+        val gap = moreCellGap(m)
+        val gridH = moreGridCellHeight(m, rows) * rows + gap * (rows - 1)
+        val centered = (m.heightDp - gridH) / 2f
+        if (rows <= 3) return centered
+        val top = moreTitleBlock(m)
+        val maxTop = moreFootTop(m) - m.s(6f) - gridH
+        return if (maxTop < top) top else centered.coerceIn(top, maxTop)
+    }
+
     // ==================== 圆屏极坐标 ====================
 
     /** 圆屏动作条所在半径（相对屏心）。 */

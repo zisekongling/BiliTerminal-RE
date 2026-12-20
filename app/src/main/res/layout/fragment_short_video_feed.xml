@@ -23,6 +23,7 @@
             android:id="@+id/loadingIndicator"
             android:layout_width="48dp"
             android:layout_height="48dp"
+            android:indeterminateTint="?attr/colorPrimary"
             android:indeterminate="true" />
 
         <TextView

@@ -47,55 +47,55 @@
         android:id="@+id/userFollowers"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginStart="6dp"
-        android:layout_marginBottom="5dp"
         android:alpha="0.7"
         android:text="@string/text_celluserinfo_09"
         android:textColor="?attr/colorAccent"
-        android:textSize="12sp"
-        app:layout_constraintBottom_toTopOf="@+id/userDesc"
-        app:layout_constraintStart_toStartOf="@id/userDesc"
-        app:layout_constraintTop_toBottomOf="@+id/userAvatar" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/userMedal"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="5dp"
         android:alpha="0.7"
         android:text="@string/text_celluserinfo_08"
         android:textSize="12sp"
         android:textColor="?attr/colorAccent"
         android:clickable="true"
         android:focusable="true"
-        android:background="?attr/selectableItemBackground"
-        app:layout_constraintBottom_toBottomOf="@+id/userFollowers"
-        app:layout_constraintStart_toEndOf="@id/userFollowers"
-        app:layout_constraintTop_toTopOf="@+id/userFollowers" />
+        android:background="?attr/selectableItemBackground" />
 
     <View
         android:id="@+id/medalDivider"
         android:layout_width="1dp"
-        android:layout_height="0dp"
-        android:layout_marginStart="5dp"
-        android:background="@color/list_divider"
-        app:layout_constraintBottom_toBottomOf="@id/userFollowers"
-        app:layout_constraintStart_toEndOf="@id/userMedal"
-        app:layout_constraintTop_toTopOf="@id/userFollowers" />
+        android:layout_height="12dp"
+        android:background="@color/list_divider" />
 
     <TextView
         android:id="@+id/userFollowings"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="5dp"
         android:alpha="0.7"
         android:text="@string/text_celluserinfo_07"
         android:textSize="12sp"
-        android:textColor="?attr/colorAccent"
-        app:layout_constraintBottom_toBottomOf="@+id/userFollowers"
-        app:layout_constraintStart_toEndOf="@id/medalDivider"
-        app:layout_constraintTop_toTopOf="@+id/userFollowers" />
+        android:textColor="?attr/colorAccent" />
+
+    <!-- 粉丝 / 勋章 / 关注数按实际文字宽度排；放不下就整项折到下一行，不再把末项顶出父布局。 -->
+    <androidx.constraintlayout.helper.widget.Flow
+        android:id="@+id/userStatsFlow"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="5dp"
+        app:constraint_referenced_ids="userFollowers,userMedal,medalDivider,userFollowings"
+        app:flow_horizontalAlign="start"
+        app:flow_horizontalGap="5dp"
+        app:flow_horizontalStyle="packed"
+        app:flow_verticalAlign="center"
+        app:flow_verticalGap="4dp"
+        app:flow_wrapMode="chain"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/userAvatar" />
 
     <TextView
         android:id="@+id/userDesc"
@@ -108,7 +108,7 @@
         android:textSize="13sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/userFollowers"
+        app:layout_constraintTop_toBottomOf="@id/userStatsFlow"
         tools:ignore="TouchTargetSizeCheck" />
 
     <!-- 性别 / IP 属地（批次 1）：两项都拿不到时整行 GONE，由 UserInfoApi.buildGenderIpLine 返回空串决定。
@@ -296,6 +296,7 @@
         app:layout_constraintTop_toBottomOf="@id/userOfficial" />
 
     <com.google.android.material.button.MaterialButton
+        style="@style/CompactActionButton"
         android:id="@+id/followBtn"
         android:layout_width="0dp"
         android:layout_height="38dp"
@@ -311,6 +312,7 @@
         app:layout_constraintTop_toBottomOf="@+id/uidText" />
 
     <com.google.android.material.button.MaterialButton
+        style="@style/CompactActionButton"
         android:id="@+id/msgBtn"
         android:layout_width="0dp"
         android:layout_height="38dp"
@@ -325,6 +327,7 @@
         app:layout_constraintTop_toTopOf="@id/followBtn" />
 
     <com.google.android.material.button.MaterialButton
+        style="@style/CompactActionButton"
         android:id="@+id/contractBtn"
         android:layout_width="0dp"
         android:layout_height="38dp"

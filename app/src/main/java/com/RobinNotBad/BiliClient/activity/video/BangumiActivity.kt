@@ -14,7 +14,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.base.adaptLegacyRefreshDistance
 import com.RobinNotBad.BiliClient.activity.search.SearchBangumiFragment
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -206,6 +208,7 @@ open class BangumiActivity : InstanceActivity() {
         // 搜索页签（反馈 #350）：番剧说「搜索番剧」、电影说「搜索电影」，只是 hint 不同
         searchPanel = findViewById(R.id.searchPanel)
         bangumiSearchInput = findViewById(R.id.bangumiSearchInput)
+        WearShapes.search(bangumiSearchInput)
         bangumiSearchGo = findViewById(R.id.bangumiSearchGo)
         bangumiSearchInput.setHint(
             if (isMovie) R.string.text_bangumi_search_hint_movie
@@ -226,6 +229,7 @@ open class BangumiActivity : InstanceActivity() {
         for (i in LIST_TABS) {
             // 下拉刷新转圈统一到主题主色（SwipeRefreshLayout 默认色与主题无关）
             refreshes[i].setColorSchemeColors(ColorScheme.PRIMARY)
+            refreshes[i].adaptLegacyRefreshDistance()
             refreshes[i].isRefreshing = false
             recyclers[i].layoutManager = CustomLinearManager(this)
             recyclers[i].setHasFixedSize(true)
@@ -551,6 +555,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 followingError = false
                 val items = cards ?: emptyList()
+                val prevSize = followingList.size
                 if (reset) followingList.clear()
                 followingList.addAll(items)
                 followingPage = page + 1
@@ -559,8 +564,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (followingAdapter == null) {
                     followingAdapter = VideoCardAdapter(this, followingList)
                     recyclers[TAB_FOLLOWING].adapter = followingAdapter
-                } else {
+                } else if (reset) {
                     followingAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    followingAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }
@@ -678,6 +685,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 indexError = false
                 val items = cards ?: emptyList()
+                val prevSize = indexList.size
                 if (reset) indexList.clear()
                 indexList.addAll(items)
                 indexPage = page + 1
@@ -686,8 +694,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (indexAdapter == null) {
                     indexAdapter = VideoCardAdapter(this, indexList)
                     recyclers[TAB_INDEX].adapter = indexAdapter
-                } else {
+                } else if (reset) {
                     indexAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    indexAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }

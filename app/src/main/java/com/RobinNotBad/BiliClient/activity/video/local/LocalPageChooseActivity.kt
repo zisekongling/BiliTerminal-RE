@@ -41,6 +41,7 @@ class LocalPageChooseActivity : BaseActivity() {
     /** 选集列表本体与适配器：进页、从播放器回来都要重算「上次看到」标在哪一行（反馈 #309）。 */
     private var pageAdapter: PageChooseAdapter? = null
     private var pageRecyclerView: RecyclerView? = null
+    private var markerRequest = 0L
 
     /**
      * 每一页的媒体文件（主文件, 音频文件）。删掉某个分 P 后会重建，
@@ -221,6 +222,9 @@ class LocalPageChooseActivity : BaseActivity() {
                                 pageMediaFiles = buildPageMediaFiles(pageList, videoFileList, title, pageRoots)
                                 // 时长表与 pageList 同下标，同样要摘掉这一项，否则下面几 P 的时长会错位一格
                                 if (position in pageDurations.indices) pageDurations.removeAt(position)
+                                // 标记是旧下标；先清掉，再在新的媒体映射里选。保留用户删除时的位置。
+                                adapter.setResumeMarker(-1, null)
+                                markResumePage(scrollToMarker = false)
                                 MsgUtil.showMsg(UiText.of("删除成功"))
                                 CacheChangeSignal.markChanged()
                                 // 缓存页还停在旧列表上（它是本页下面那层），直接让它重扫——别只靠
@@ -395,7 +399,8 @@ class LocalPageChooseActivity : BaseActivity() {
      *
      * 读文件必须离开主线程（R21）；关掉「从历史位置播放」时干脆不标——不续播还标会误导。
      */
-    private fun markResumePage() {
+    private fun markResumePage(scrollToMarker: Boolean = true) {
+        val request = ++markerRequest
         val adapter = pageAdapter ?: return
         if (pageMediaFiles.isEmpty()) {
             adapter.setResumeMarker(-1, null)
@@ -409,16 +414,13 @@ class LocalPageChooseActivity : BaseActivity() {
         CenterThreadPool.run {
             val candidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
             for (i in mediaFiles.indices) {
-                val folder = resumeFolderOf(mediaFiles[i]) ?: continue
-                val mark = VideoMetaManager.readResumeMark(folder) ?: continue
-                if (mark.isEmpty()) continue
-                candidates.add(
-                    LocalResumeMarkPolicy.Candidate(i, mark[0], mark.getOrElse(1) { 0L })
-                )
+                VideoMetaManager.readResumePage(mediaFiles[i].first, i)?.let(candidates::add)
             }
             val chosen = LocalResumeMarkPolicy.pick(candidates)
             CenterThreadPool.runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed || request != markerRequest ||
+                    mediaFiles !== pageMediaFiles || mediaFiles.size != adapter.itemCount
+                ) return@runOnUiThread
                 if (chosen == null || chosen.pageIndex >= adapter.itemCount) {
                     adapter.setResumeMarker(-1, null)
                     return@runOnUiThread
@@ -427,19 +429,9 @@ class LocalPageChooseActivity : BaseActivity() {
                     chosen.pageIndex,
                     ResumeMark.cacheTime(this@LocalPageChooseActivity, chosen.positionMs, chosen.durationMs)
                 )
-                pageRecyclerView?.scrollToPosition(chosen.pageIndex)
+                if (scrollToMarker) pageRecyclerView?.scrollToPosition(chosen.pageIndex)
             }
         }
-    }
-
-    /**
-     * 某一页进度文件所在的目录（`<合集>/<分 P>/video.mp4` → `<合集>/<分 P>`）。
-     * 老格式扁平文件没有这一层，返回 null 当「没有记录」处理。
-     */
-    private fun resumeFolderOf(media: Pair<String, String>): File? {
-        val path = media.first
-        if (path.isEmpty()) return null
-        return File(path).parentFile
     }
 
     override fun onDestroy() {

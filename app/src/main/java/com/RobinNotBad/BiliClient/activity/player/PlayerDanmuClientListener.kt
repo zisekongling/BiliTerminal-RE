@@ -25,15 +25,55 @@ class PlayerDanmuClientListener : WebSocketListener() {
     private var seq = 1
     private val messageData = MessageData()
 
+    private val heartLock = Any()
     private var heartTimer: Timer? = null
 
+    @Volatile
+    private var stopped = false
+
+    @Volatile
     @JvmField var playerActivity: PlayerActivity? = null
+
+    /**
+     * 停用本连接的回调并撤掉心跳。
+     *
+     * OkHttp 的 WebSocket 回调在它自己的线程上执行，`cancel()` 也不保证之后不再来回调；
+     * 页面销毁时必须先把这里停掉，再去释放弹幕视图和 Activity 引用。可重复调用。
+     */
+    fun release() {
+        synchronized(heartLock) {
+            stopped = true
+            playerActivity = null
+            heartTimer?.cancel()
+            heartTimer = null
+        }
+    }
+
+    private fun cancelHeartTimer() {
+        synchronized(heartLock) {
+            heartTimer?.cancel()
+            heartTimer = null
+        }
+    }
+
+    /** 收到的事件只在页面仍存活时投到主线程，避免 OkHttp 线程直接碰弹幕视图/控件。 */
+    private fun withPlayer(block: (PlayerActivity) -> Unit) {
+        val activity = playerActivity ?: return
+        if (stopped || activity.destroyed) return
+        activity.runOnUiThread {
+            if (!stopped && !activity.destroyed) block(activity)
+        }
+    }
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
         super.onOpen(webSocket, response)
+        if (stopped) {
+            webSocket.cancel()
+            return
+        }
         Log.e("debug", "WebSocket已连接")
 
-        heartTimer?.cancel()
+        cancelHeartTimer()
 
         try {
             val obj = JSONObject()
@@ -98,26 +138,41 @@ class PlayerDanmuClientListener : WebSocketListener() {
 
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
         super.onMessage(webSocket, bytes)
+        if (stopped) return
 
         val actionCode = bytes.getByte(11).toInt()
         when (actionCode) {
-            8 -> {
-                Log.e("debug", "弹幕流认证成功")
-                heartTimer = Timer()
-                val heartTimerTask = object : TimerTask() {
-                    override fun run() {
-                        Log.e("debug", "发送心跳包")
-                        try {
-                            webSocket.send(messageData.getData(1, 2, *"".toByteArray(Charset.forName("UTF-8"))))
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-                }
-                heartTimer!!.schedule(heartTimerTask, 3000, 32000)
-            }
+            8 -> startHeartTimer(webSocket)
             5 -> plainPackage(bytes)
             else -> {}
+        }
+    }
+
+    private fun startHeartTimer(webSocket: WebSocket) {
+        Log.e("debug", "弹幕流认证成功")
+        synchronized(heartLock) {
+            if (stopped) return
+            heartTimer?.cancel()
+            val timer = Timer("live-danmaku-heartbeat", true)
+            val heartTimerTask = object : TimerTask() {
+                override fun run() {
+                    if (stopped) return
+                    Log.e("debug", "发送心跳包")
+                    try {
+                        webSocket.send(messageData.getData(1, 2, *"".toByteArray(Charset.forName("UTF-8"))))
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+            }
+            heartTimer = timer
+            try {
+                timer.schedule(heartTimerTask, 3000, 32000)
+            } catch (e: Exception) {
+                heartTimer = null
+                timer.cancel()
+                Log.e("debug", "发送心跳包调度失败：" + e.message)
+            }
         }
     }
 
@@ -125,7 +180,7 @@ class PlayerDanmuClientListener : WebSocketListener() {
         super.onClosed(webSocket, code, reason)
         Log.e("debug", "WebSocket连接关闭：" + reason + "(" + code + ")")
 
-        heartTimer?.cancel()
+        release()
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -137,7 +192,7 @@ class PlayerDanmuClientListener : WebSocketListener() {
 
         Log.e("debug", "WebSocket连接失败：" + writer)
 
-        heartTimer?.cancel()
+        release()
     }
 
     private fun plainPackage(bytes: ByteString) {
@@ -158,39 +213,47 @@ class PlayerDanmuClientListener : WebSocketListener() {
                     val info = result.getJSONArray("info")
                     val nickname = info.getJSONArray(0).getJSONObject(15).getJSONObject("user").getJSONObject("base").getString("name")
                     val content = info.getString(1)
-                    if (SharedPreferencesUtil.getBoolean("player_danmaku_showsender", true))
-                        playerActivity!!.addDanmaku(nickname + "：" + content, Color.WHITE)
-                    else playerActivity!!.addDanmaku(content, Color.WHITE)
+                    withPlayer { activity ->
+                        if (SharedPreferencesUtil.getBoolean("player_danmaku_showsender", true))
+                            activity.addDanmaku(nickname + "：" + content, Color.WHITE)
+                        else activity.addDanmaku(content, Color.WHITE)
+                    }
 
                     Log.e("debug", "pkg_dm")
                 }
                 "WATCHED_CHANGE" -> {
                     data = result.getJSONObject("data")
-                    playerActivity!!.online_number = data.getString("text_large")
+                    val onlineNumber = data.getString("text_large")
+                    withPlayer { it.online_number = onlineNumber }
                 }
                 "INTERACT_WORD" -> {
                     data = result.getJSONObject("data")
 
                     if (data.getInt("msg_type") == 1)
-                        playerActivity!!.addDanmaku(data.getString("uname") + " 进入了直播间", Color.CYAN, 12, 4, 0)
+                        withPlayer {
+                            it.addDanmaku(data.getString("uname") + " 进入了直播间", Color.CYAN, 12, 4, 0)
+                        }
                 }
                 "SEND_GIFT" -> {
                     data = result.getJSONObject("data")
                     val content2 = data.getString("uname") + " " + data.getString("action") + data.getInt("num") + "个" + data.getString("giftName")
-                    playerActivity!!.addDanmaku(content2, Color.WHITE, 25, 1, Color.argb(160, 255, 80, 80))
+                    withPlayer { it.addDanmaku(content2, Color.WHITE, 25, 1, Color.argb(160, 255, 80, 80)) }
                 }
                 "ENTRY_EFFECT" -> {
                     data = result.getJSONObject("data")
-                    playerActivity!!.addDanmaku(data.getString("copy_writing").replace("<%", "").replace("%>", ""), Color.WHITE, 25, 1, Color.argb(160, 80, 80, 255))
+                    val content2 = data.getString("copy_writing").replace("<%", "").replace("%>", "")
+                    withPlayer { it.addDanmaku(content2, Color.WHITE, 25, 1, Color.argb(160, 80, 80, 255)) }
                 }
                 "NOTICE_MSG" -> {
-                    playerActivity!!.addDanmaku(result.getString("msg_common"), Color.RED, 25, 1, Color.argb(60, 255, 255, 255))
+                    val content2 = result.getString("msg_common")
+                    withPlayer { it.addDanmaku(content2, Color.RED, 25, 1, Color.argb(60, 255, 255, 255)) }
                 }
                 "ROOM_CHANGE" -> {
                     data = result.getJSONObject("data")
-                    playerActivity!!.runOnUiThread {
+                    val title = data.getString("title")
+                    withPlayer { activity ->
                         try {
-                            playerActivity!!.text_title?.text = data.getString("title")
+                            activity.text_title?.text = title
                         } catch (ignore: Exception) {
                         }
                     }

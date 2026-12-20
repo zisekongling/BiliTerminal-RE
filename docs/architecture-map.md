@@ -402,7 +402,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **刷新链路的互斥与台账**（26.11.22，`util/RefreshGuard.java` + `AccountManager.commitRefreshedSession`）：两条刷新入口（启动页 / 定时器）＋ confirm 全部 `synchronized (RefreshGuard.LOCK)`；新凭据只走 `AccountManager.commitRefreshedSession(expectedCookies, expectedRefreshToken, newCookies, newRefreshToken, accessKey)` 做三重 CAS 后**一次性原子落盘**，旧口令同时写进 `PENDING_CONFIRM_KEY` 供事后补发（`CookieRefreshApi.confirmPendingRefresh()`）；APP token 例行刷新受 `util/AppTokenRefreshPolicy` 约束（26.11.26 起按响应里的有效期定到期时刻、进续期窗口才刷，拿不到有效期时退回 7 天兜底）。详见 §7.72。
 - **csrf 唯一入口**（26.10.04 批次 2，台账 A1）：`currentCsrf()`（`:432`）＝ `pickCsrf(getCachedCookies(), 快照)`（`:443`，纯逻辑、有单测），优先取实时 Cookie 里的 `bili_jct`，取不到才退回 `SharedPreferencesUtil.csrf` 快照；`saveCookiesLocked()`（`:510` 附近）在落 Cookie 时**顺手回写**快照。**所有 POST 的 csrf 都必须调它，不要再直接读 `SharedPreferencesUtil.csrf`**——`bili_jct` 随 Cookie 刷新轮换，用旧快照会静默拿 `-111`（现象是「点赞/评论偶尔点了没反应」）。原来 14 个 `api/` 类里散布 41 处直接读快照的代码已全部收敛到这一处。
 - **HTTP 追踪**（26.10.14）：`HTTP_TRACE` 静态开关（默认 false，只有 Agent 测试模式会打开）控制 `HttpTraceInterceptor`，每次请求落一行 `方法 脱敏URL -> 状态码 (耗时ms) | req=… | res=…`。三条硬约束：开关关闭时只做一次 boolean 读就透传；**只预览文本类响应**（视频/图片等二进制跳过，否则每次播放都白读磁盘）；用 `peekBody` 而非 `body.string()`——后者会把流读干，调用方拿到空 body。URL 里 `access_key`/`csrf`/`bili_jct` 等查询参数值一律替换成 `***`（`maskUrl`，与审计 S2「只记 Cookie 键名」同一原则）。
-- **风控重试**：`executeJsonWithRiskRetry` 对 `code == -352 / -412` 重试；`executeWithDoctypeRetry` 对返回 `<!doctype`（被风控拦成 HTML）的响应重试。重试次数/间隔读 SharedPreferences（`api_retry_max_times`、`api_retry_interval_seconds`）。**注意调试桥的 `http` 命令不用这个默认重试**：它跑在广播的 `goAsync()` 窗口里，按 8s+16s×5 次重试会直接把广播拖成 ANR，所以另建了一个连接 5s / 读 8s 的短超时 client。
+- **风控重试**：`executeJsonWithRiskRetry` 对 `code == -352 / -412` 重试；视频摘要通过 `getJsonWithTimeoutRetry` 额外识别顶层 `-504`、`504` 和 HTTP 504，与风控码共用次数上限；`executeWithDoctypeRetry` 对返回 `<!doctype`（被风控拦成 HTML）的响应重试。重试次数/间隔读 SharedPreferences（`api_retry_max_times`、`api_retry_interval_seconds`）。**注意调试桥的 `http` 命令不用这个默认重试**：它跑在广播的 `goAsync()` 窗口里，按 8s+16s×5 次重试会直接把广播拖成 ANR，所以另建了一个连接 5s / 读 8s 的短超时 client。
 - **隐私模式**：`getJsonPrivacy()` 用 `buildGuestCookieString()` 剔除 `SESSDATA/bili_jct/DedeUserID/sid` 等登录 Cookie。
 - **参数构造**：`FormData` 类，内部 `URLEncoder.encode`，默认**不**自动加 `access_key`（注释：web 接口带 access_key 会触发风控）。
 - **连通性判断（26.10.25）**：`isNetworkAvailable(Context)`（`:693`）只做本地查询（`ConnectivityManager.getActiveNetworkInfo()`，不发请求、毫秒级），异常 / 取不到一律返回 `true`（fail-open，判断不出来就退回原来的失败路径）。故意用已废弃 API（`minSdk 19` 上不用 `NetworkCapabilities`）。目前唯一用途是启动页断网兜底（`SplashActivity`），**需要判断网络时别再另写一份**。
@@ -743,12 +743,24 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 | | 普通视频播放器 | 短视频播放器 |
 | --- | --- | --- |
-| 入口 | `activity/player/PlayerActivity.kt`（**3628 行**） | `activity/video/ShortVideoPlayerActivity.kt`（1017 行） |
+| 入口 | `activity/player/PlayerActivity.kt` | `activity/video/ShortVideoPlayerActivity.kt`（462 行；分页实现 `activity/video/ShortVideoPagerAdapter.kt` 2030 行） |
 | 基类 | **直接 `extends Activity`**，不走 `BaseActivity` 体系（自己实现主题、EventBus、横竖屏） | `InstanceActivity` + `ViewPager2` 竖滑翻页 |
-| 播放内核 | **裸 `IjkMediaPlayer`**，`setOption`/`setDataSource`/监听器全部内联在 Activity 里 | `player/IjkPlayerBridge`（Flow 驱动状态）+ `player/DanmakuManager` |
+| 播放内核 | **裸 `IjkMediaPlayer`**，`PlayerEngine` 管准备与回调，`PlayerRecovery` 管超时、重试与换线 | `player/IjkPlayerBridge`（Flow 驱动状态）+ `player/DanmakuManager` |
 | 弹幕 | `IDanmakuView` 内联处理（`streamDanmaku`/`createParser` 都在 Activity 里） | `DanmakuManager` |
 | 轮询 | 3 个 `java.util.Timer` 线程（在线人数 5s / 倍速收起 / surface 就绪）+ 2 个主线程 `Handler` 自循环（播放进度 250ms、缓冲速度 500ms） | `IjkPlayerBridge` 内协程，250ms 更新 StateFlow |
 | 预加载 | 无 | `util/VideoPreloadManager`（**只预取播放地址 URL，不预热播放器**） |
+
+普通播放器按职责拆在 `activity/player/`：`PlayerActivity` 保留框架回调入口与运行时状态，
+`PlayerStartup` / `PlayerLifecycle` 管接线，`PlayerSourceNavigation` / `PlayerQueueNavigation` 管分 P 和队列，
+`PlayerAudioOutput`、`PlayerDanmakuPlayback`、`PlayerWatchHistory` 各管一条功能链。
+新版控制层的「更多」面板由 `PlayerMorePanel` 持有，负责翻页、手势和圆方屏摆位；
+`PlayerNewUiController` 编排遮罩、顶栏与其他弹层，业务动作仍转发给原按钮。
+布局、手势、视频几何与进度条也各自成文件。各扩展以同一个 `PlayerActivity` 为接收者，不复制播放器状态；
+接着改普通播放器时，每个所属 Kotlin 文件保持少于 2,000 行（`PlayerFileBudgetTest`）。
+
+普通播放器的字幕轨选择和界面更新归 `PlayerSubtitleController`，请求代次与字幕游标归 `PlayerSubtitleTimeline`。
+普通与互动切 P 均由活动页作废旧字幕请求并收起旧卡片；切画质不清除本 P 的字幕关闭状态。
+系统媒体会话、通知渠道与伪装后的补挂归 `PlayerMediaControls`；播放、暂停、切 P、IJK 和 Surface 生命周期仍由活动页编排。
 
 `player/` 包里**有一半是死代码**（全工程 0 引用，已核实）：
 
@@ -1577,6 +1589,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 ### 7.61 缓存页多选批量管理（26.11.02 新增）
 
 - **页面与适配器**：`activity/video/local/LocalListActivity.kt` 用同一份实现管两种形态，靠 `adapter.currentFolderName` 区分——缓存顶层页（`currentFolderName` 恒空）画文件夹区 + 未分类视频，文件夹页（26.11.10 起是独立的 `LocalFolderActivity`，它只继承 `LocalListActivity` 并声明 `EXTRA_FOLDER_NAME`，**不要再复制一份列表实现**）只画该夹内的视频。以前文件夹是同一个 Activity 里可来回切的状态，右滑 / 返回退出夹只能就地把整张表 `notifyDataSetChanged()` 重建（封面 `DiskCacheStrategy.NONE` 会整屏重读），大列表上就是反馈 #20 的「退出时卡住」；现在退出 = `finish()`，**不要再把 `exitFolder()` 那种就地切 scope 的写法加回来**。`adapter/video/CacheListAdapter.kt` 只管两件事——勾选态怎么画（`applySelection`）、点了哪一项（`onVideoToggle` / `onFolderToggle`）。
+- **缓存列表的实现拆分**：`LocalListActivity` 保留扫描、生命周期和勾选状态，`LocalCacheBottomBar` 管按钮显隐和圆屏收敛，`LocalCacheActions` 管批量操作及单条/批量共用的弹幕和片段标记更新，`LocalCachePlayback` 管起播和听歌队列。三个组件仍使用同一个 Activity，不另起任务队列，不复制勾选状态。
 - **底部条是共用布局里的隐藏分组**：`res/layout/activity_simple_main_refresh.xml` 新增 `multiSelectBar`，默认 `visibility="gone"`。这个布局被 RefreshMainActivity / PopularActivity / RankingActivity / PreciousActivity / LocalListActivity **共用**，所以只有 `LocalListActivity` 在缓存页里点亮它，别的页面底部不会多出一条死按钮。条里是 `btnMultiSelect`（非多选态唯一可见）、`textSelectedCount`、`btnMultiOperate`、`btnMultiExit`（后三个默认 `gone`、多选态才亮）。
 - **勾选状态在页面，不在 adapter**：页面持有 `LinkedHashSet<String> selectedVideoTitles` 与 `LinkedHashSet<String> selectedFolderNames`，把同一份内容交给 adapter 的 `selectionMode` / `selectedVideoTitles` / `selectedFolderNames`。**按名字记、不按下标**：视频用标题（= 缓存目录名，同一次扫描里唯一）、文件夹用名称——删除或移动后列表会重扫，下标整体挪位，按名字才能重新画对勾选态。
 - **勾选视觉与收藏夹多选一致**：`CacheListAdapter.applySelection` 里勾中 `itemView.alpha = 1f` + 标题前缀 `"✓ "`，未勾 `alpha = 0.5f` + 全角空格 `"　 "` 占位；用 `TextUtils.concat` 拼前缀，每次绑定先 `setText` 原始标题再加前缀，holder 复用不会叠前缀。**不用 `cell_video_local.xml` 里的 `checkbox_select`**：那个复选框会把内容整体右移，两个页面视觉也对不上。
@@ -1585,10 +1598,10 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **只重绘一条**：`notifyVideoSelectionChanged(videoIndex)` / `notifyFolderSelectionChanged(folderIndex)` 在 `flatItems` 里反查扁平位置再 `notifyItemChanged`，**别整体 `notifyDataSetChanged()`**——封面走 `DiskCacheStrategy.NONE`，整体重绑会让每勾一下都把整屏封面重读一遍，手表上肉眼可见地闪。
 - **多选态覆盖点按语义**：进入多选后 `CacheListAdapter` 里点条目 / 长按条目都调 `onVideoToggle` / `onFolderToggle` 并直接 `return`，不再播放、不进文件夹、不弹单条菜单。**这覆盖了「缓存页点了就播」的固定口径**（§7.43 的 `cacheClickAction`，功能一只决定播单条还是整夹），是刻意的：多选态下点一下就该是勾选。
 - **菜单按选中内容分四类**：全视频（未分类区）删除视频 / 更新弹幕 / 添加到文件夹；全视频（文件夹内）删除视频 / 更新弹幕 / 移出文件夹；全文件夹拆散文件夹；**文件夹与视频混选不弹菜单**，只提示「文件夹和视频不能一起操作，先取消一种」。菜单走 `TerminalDialog.menu`，标题「已选 N 项」；一条没勾时「操作」半透明 + 提示「先选几条吧~」。单条专属操作（重命名文件夹 / 切换清晰度 / 查看详情）不进批量菜单。
-- **批量动作共用单条实现**：`LocalListActivity` 把单条删除抽成 `deleteVideoFiles(video)`、更新弹幕抽成 `updateDanmakuFor(video)`，单条菜单与批量都调它们——保留了原口径：路径按「扫出这条时的根」算、只删真实存在的目录、**只有真删掉才 `FolderManager.removeVideoFromAllFolders`**。批量与单条共用页面级 `SerialTaskQueue`，由 `CenterThreadPool` 的 IO 执行器承托，首载、扫描、删除及文件夹写入在同页串行；重复刷新合并且删除不会被合并或丢弃。结果回主线程提示；完成顺序是**退出多选 → 刷新列表 → 提示结果**。26.11.30 起两页在 `onDestroy` 关闭队列：已入队普通任务继续，未开始的刷新丢弃，所有 UI 回填先判 `isFinishing || isDestroyed`；`LocalListActivity` 交给适配器的列表是扫描结果的副本，避免后台下一轮清空正在显示的列表。
+- **批量动作共用单条实现**：单条删除与批量删除共用 `LocalListActivity.deleteVideoFiles(video)`，单条与批量更新弹幕共用 `LocalCacheActions.updateDanmakuFor(video)`，单条菜单与批量都调它们——保留了原口径：路径按「扫出这条时的根」算、只删真实存在的目录、**只有真删掉才 `FolderManager.removeVideoFromAllFolders`**。批量与单条共用页面级 `SerialTaskQueue`，由 `CenterThreadPool` 的 IO 执行器承托，首载、扫描、删除及文件夹写入在同页串行；重复刷新合并且删除不会被合并或丢弃。结果回主线程提示；完成顺序是**退出多选 → 刷新列表 → 提示结果**。26.11.30 起两页在 `onDestroy` 关闭队列：已入队普通任务继续，未开始的刷新丢弃，所有 UI 回填先判 `isFinishing || isDestroyed`；`LocalListActivity` 交给适配器的列表是扫描结果的副本，避免后台下一轮清空正在显示的列表。
 - **返回键先退多选**：`onBackPressed` 在多选态只 `exitSelectionMode()`、不走 `super`；文件夹页里同样先退多选，再按一次才 `finish()`。文件夹页有改动时 `finish()` 才 `setResult(RESULT_OK)`，缓存页据此决定要不要重扫——**不要无条件 `refresh()`**，那会把整表重绑一遍，等于把「退出卡顿」换个地方复现。置脏只走**真正改数据**的路径：夹内删除 / 移出 / 移动到文件夹，以及外部入口 `refreshAfterExternalChange()`（`DownloadService.refreshLocalList`、`LocalPageChooseActivity` 删分 P 后通知）；下拉刷新 / `onResume` 换根目录走普通 `refresh()`，不置脏。
 - **切栏目要收整条链**：`MenuActivity.killAndJump` 只 finish「最近实例」（`BiliTerminal.getInstanceActivityOnTop()`），顶层是文件夹页时会把缓存页留在栈里。判定收进 `LocalListActivity.finishLocalCacheChain(top)`（顶层是 `LocalFolderActivity` 就连 `cachePageRef` 那层一起 `finish()` 并返回 true；否则调用方按单层处理），**`MenuActivity` 不要自己判断 `isFolderPage`**。文件夹页 `onDestroy` 归还「最近实例」前必须确认 `getInstanceActivityOnTop() === this`——切栏目 / `recreate()` 时新页面已先登记自己，无条件写回会把新页面顶掉。起夹页的 Intent 还要透传缓存页的 `from`（菜单页名与 `killAndJump` 的 `name != from` 都依赖它）。
-- **进夹先按记录过滤目录，不再是全根重扫（26.11.11 起，反馈 #211）**：文件夹页 `onCreate` 仍走与缓存页同一套 `loadData()`，但先由 `folderScanTitles(root)`（`LocalListActivity.kt:773`）把 `.folders_info.json` 里属于本夹的标题收成白名单，只 stat 这些目录（记录为空或一条都没命中时退回全量扫，宁可慢也不显示空夹）。**旧的「进夹全根扫」只对缓存根页成立**，别再按它估性能。没有改成「只扫目标目录」是因为 `VideoFolder.videoTitles` 里的标题与磁盘目录名可能不一致（下载侧清洗过），按标题拼路径会漏条目；要优化得先保证下载侧写入的标题与目录名一一对应。
+- **进夹先按记录过滤目录，不再是全根重扫（26.11.11 起，反馈 #211）**：文件夹页 `onCreate` 仍走与缓存页同一套 `loadData()`，但先由 `LocalCacheScanRows.folderScanTitles(...)`（`LocalCacheScanRows.kt:121`；调用点 `LocalListActivity.kt:548`）把 `.folders_info.json` 里属于本夹的标题收成白名单，只 stat 这些目录（记录为空或一条都没命中时退回全量扫，宁可慢也不显示空夹）。**旧的「进夹全根扫」只对缓存根页成立**，别再按它估性能。没有改成「只扫目标目录」是因为 `VideoFolder.videoTitles` 里的标题与磁盘目录名可能不一致（下载侧清洗过），按标题拼路径会漏条目；要优化得先保证下载侧写入的标题与目录名一一对应。
 - **下载列表页的多选（26.11.09 新增）**：`activity/video/local/DownloadListActivity.kt` 复用 `activity_simple_refresh` 的 `manageBar`（非多选态整条隐藏），长按条目进入多选并勾中它；`DownloadAdapter` 用与缓存页同一套 `alpha` + 标题前缀视觉，并关掉 `supportsChangeAnimations`（理由同 §7.61）。多选态覆盖点按/长按为勾选；删除走 `TerminalDialog.confirm` 后逐条暂停、删文件与记录，完成顺序是退出多选 → 刷新列表 → 提示结果。任务语义（点按暂停 / 继续 / 重试）只在非多选态生效。
 
 ### 7.62 顶栏灵动岛接管时钟位（26.11.08 新增；独立开关，与「圆屏适配」解耦）
@@ -1622,11 +1635,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.64 弹幕「可见列表」是锁外读、锁内写的 `TreeSet`（26.11.08 修）
 
+- **密集弹幕逐帧绘制（26.12.19）**。`DrawTask.draw()` 持有与增删弹幕相同的锁，`DanmakuRenderer` 在锁内直接遍历当前 `Danmakus` 窗口，每帧使用独立迭代器。这个只读游标的有效期限定在本次绘制内。取缓存时用同一个局部引用完成判型和取图，避免缓存线程同时置空引发的异常。
+- **缓存线程调度（26.12.19）**。`CacheHandler` 按对象身份合并普通弹幕的在途请求，登记与投递共用短锁，投递失败、处理结束或退出时释放登记。常规预取每生成 4 张位图检查一次待处理请求，有积压时先让出队列。定时回收每批最多 8 条，两批间隔 30 ms。跳转时同步清理过期项，直播和显式重建各走自己的消息路径。
+
 - **症状**：线上 3 例 `java.util.ConcurrentModificationException`，全在弹幕量 > 5000 且用户点「弹幕时间戳空降」时。堆栈落在 `DanmakuView.getCurrentVisibleDanmakus()` → `DrawHandler` → `DrawTask.getVisibleDanmakusOnTime(long)`。
 - **根因**：`DrawTask.getVisibleDanmakusOnTime` 遍历 `danmakuList.subnew(time)` 返回的 `TreeSet` **子集视图**，而所有结构性修改（`addDanmaku` / `removeAllDanmakus` / `removeUnusedLiveDanmakusIn` / `draw`）都在**持本对象锁**的方法里——这条读取路径原本不持锁，等于在别人的写锁外面读同一个 `TreeSet`。
 - **修法**：`DanmakuFlameMaster/src/main/java/master/flame/danmaku/controller/DrawTask.java:202` 改成 `public synchronized IDanmakus getVisibleDanmakusOnTime(long time)`。锁是重入的，`draw()` 内部再调不会自锁死。
 - **别把它当成「`CacheManagingDrawTask.prepareCaches()` 已经 try/catch 兜了」**：那边是缓存线程的读读竞争重试，这边是读写竞争，兜不住。
 - 改弹幕库时注意：`app/libs/` 里没有 FLAME 的预编译包，DanmakuFlameMaster 是**源码 module**，改完直接进 APK；`assembleDebug` 会一起编。
+
+- **弹幕批量处理（26.12.19）**。`BiliProtobufDanmakuParser.parse()` 每次解析读取一次「强制滚动」，按分段和条目的实际类型复用反射字段，遇到不同类型再重新查找。`DanmakuManager` 在准备时计算一次本人 mid 的 CRC32，首窗口和后续分段复用十进制和十六进制快照。`DanmakuStreamLoader.ensureWindow` 在锁内只核对当前窗口，后台拉取前再生成缺段列表。
 
 ### 7.65 版本号与更新检查：三通道（stable / beta / exp，26.11.08 新增）
 
@@ -1655,7 +1673,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **两层结构照在线合集那套，不另起状态机**：播放器侧 `localPlaylist` / `localLayerIndex`（-1 = 根层，≥0 = 正在某条视频的分 P 层）/ `localRootResumeIndex` / `enterableLocalEntry`，与 `returnPlaylist`（在线合集/UP 投稿）共用「`enterable*` 提示可进入、用户点了才进、`returnTo*` 回上一层的 `advance` 语义」。根层 `pagenames` = 各视频标题，层内 = 该视频的分 P 名；`switchToLocalPage` 的媒体解析收口到 `resolveLocalPageMedia`（层内取该条目第 i 页、根层取第 i 个条目第 0 页），**intent 三列表同下标的老路径仍在**，给 `LocalPageChooseActivity` 起的播放器（单个多 P 视频直接播）用。
 - **选集按钮的守卫要认「可进入的层」**：`showPageSelectorCard()` 用 `canOpenPageSelector()`（`hasMultiplePages() || 有 localPlaylist 且（在层内或当前条目可分 P）`），不是 `hasMultiplePages()`——夹里只有一个多 P 视频时根层只有一页，用老守卫会把按钮藏掉，正是这个 bug 的场景。按钮显隐统一走 `refreshPageNavButtons()`，别再在别处手写 `btn_page_selector.visibility`。
 - **「文件夹」独立页（实验性开关，默认关）**：开关 `util/FolderPagePrefs.kt`（`cache_folder_page_enable`，键留在门面里、默认 `false`，与 `VirtualCollectionPrefs` 同口径）。唯一判断点在 `CacheListAdapter.rebuildFlatList()` 顶层分支：开 = 顶部一行 `TYPE_GOTO_FOLDERS`（`cell_goto` + `FolderEntryHolder`，「文件夹 N」）+ 文件夹分区与「新建文件夹」整段跳过；关 = 逐行等价原实现。独立页 `activity/video/local/LocalFolderListActivity.kt`（`RefreshListActivity` 子类）+ `adapter/video/LocalFolderAdapter.kt` + `res/layout/cell_local_folder_list.xml`，交互照「我的 → 收藏夹」列表页（封面 / 「N 个视频」/ 多选 / 拖动排序），数据仍是 `.folders_info.json`。**返回刷新要接两处**：`LocalListActivity.folderListLauncher`（`RESULT_OK` → `refreshAfterExternalChange()`，否则入口上的文件夹数停在旧值）+ `folderPageEnabledAtLoad` 比较（开关改完回页面要重排整表）；适配器侧的 `onFolderListClick` 不接就自己 `startActivity`，接了才由 Activity 管启动与回跳。
-- **夹名归属判定：记录优先、元数据兜底，并就地自愈（26.11.20，反馈 #254）**：一个缓存视频属于哪个夹有**两份记录**——`.folders_info.json` 的 `videoTitles`（夹卡计数 `activity/video/local/LocalFolderListActivity.kt:260` 的 `countExistingTitles`、夹页扫描白名单 `activity/video/local/LocalListActivity.kt:773` 的 `folderScanTitles` 都读它）与每个视频目录下 `.video_meta.json` 的 `folderName`（夹内页可见判据 `adapter/video/CacheListAdapter.kt:263` 只认它）。两边一旦不一致（老版本只写过 json、`FolderManager.renameFolder`/`addVideoToFolder` 按「缓存根/标题」拼目录没找到、手改过 json），就是「夹卡写着 N 个、点进去一条都没有」。现在归属**只在一处解析**：`util/CacheFolderResolver.kt` 的 `resolve(recordName, metaName, folderNames)`——记录优先、元数据兜底、夹表里不存在的夹名一律不认（按未分类）；`LocalListActivity.loadData():470-501` 调它，再按 `needsMetaHeal` / `needsRecordHeal` 把落后的那一边**当场写回一致**（meta 走 `VideoMetaManager.updateFolderNameIn(dir, name)`——目录由调用方给准；**别用按「根/标题」拼路径的 `updateFolderName`**，它找不到目录就静默 return；json 走 `FolderManager.adoptTitles`，整批读一次写一次）。所以 `video.folderName` 仍是唯一判据，`CacheListAdapter` 不用改。两条容易踩的线：① **自愈写过 `.folders_info.json` 之后必须重算 `CacheTreeSignature` 再存扫描快照**，否则下次「缓存没变」用的是旧指纹；② 夹表为空（json 读坏/被删）时 `needsMetaHeal` 恒 `false`——绝不能在这种情况下把用户的 meta 归属抹平。
+- **夹名归属判定：记录优先、元数据兜底，并就地自愈（26.11.20，反馈 #254）**：一个缓存视频属于哪个夹有**两份记录**——`.folders_info.json` 的 `videoTitles`（夹卡计数 `activity/video/local/LocalFolderListActivity.kt:260` 的 `countExistingTitles`、夹页扫描白名单 `activity/video/local/LocalCacheScanRows.kt:121` 的 `folderScanTitles` 都读它）与每个视频目录下 `.video_meta.json` 的 `folderName`（夹内页可见判据 `adapter/video/CacheListAdapter.kt:263` 只认它）。两边一旦不一致（老版本只写过 json、`FolderManager.renameFolder`/`addVideoToFolder` 按「缓存根/标题」拼目录没找到、手改过 json），就是「夹卡写着 N 个、点进去一条都没有」。现在归属**只在一处解析**：`util/CacheFolderResolver.kt` 的 `resolve(recordName, metaName, folderNames)`——记录优先、元数据兜底、夹表里不存在的夹名一律不认（按未分类）；`LocalListActivity.loadData():470-501` 调它，再按 `needsMetaHeal` / `needsRecordHeal` 把落后的那一边**当场写回一致**（meta 走 `VideoMetaManager.updateFolderNameIn(dir, name)`——目录由调用方给准；**别用按「根/标题」拼路径的 `updateFolderName`**，它找不到目录就静默 return；json 走 `FolderManager.adoptTitles`，整批读一次写一次）。所以 `video.folderName` 仍是唯一判据，`CacheListAdapter` 不用改。两条容易踩的线：① **自愈写过 `.folders_info.json` 之后必须重算 `CacheTreeSignature` 再存扫描快照**，否则下次「缓存没变」用的是旧指纹；② 夹表为空（json 读坏/被删）时 `needsMetaHeal` 恒 `false`——绝不能在这种情况下把用户的 meta 归属抹平。
 
 ### 7.68 被外部应用当作播放器调用：导出入口 + 外部 Uri 的两种解析路线（26.11.17 新增）
 
@@ -2547,6 +2565,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **两个仍在的坑**：① `fnval=1` 的合一 MP4 自带音轨，**绝不能再挂外部音轨**（会两轨同时出声，见 §7.4 的 B1）；② DASH 流地址约 120 分钟过期（§7.35），超长视频中途 `reconnect_streamed` 重连用的是同一条过期 URL，可能 403 —— 目前未处理，属已知遗留。
 - **实测（26.10.31，`emulator-5554` / AVD `wear5` / Android 14 x86_64，补丁版 `libijk*`）**：① 本地 DASH 双文件夹具 @2x：`本地进度` 每 15.1s 前进 30.3s = **2.00x**，`音频轨道重新同步` 只在起播对齐 1 次（补丁前每 ~1.3s 一次），`dumpsys media.audio_flinger` 同刻只有 1 条活跃 AudioTrack（**没有双路出声**）；@1x：resync 0 次、1.0x。② 在线 DASH 纯视频流（HTTP 夹具）@2x：进度上报 15s→30s→45s 各用时 ≈7.5s = **2x**。③ 合一 MP4 @2x 与补丁前一致 ≈2x（音频主时钟路径未受影响）。
 - **验证边界**：模拟器上「在线 DASH 双流 + 外挂音轨」没跑通——宿主 HTTP 夹具只能经 `adb reverse` 给 ijk 用，媒体服务进程连不上；`10.0.2.2` 又被宿主防火墙挡住。所以该组合用「本地双文件夹具」等价验证（同一条 ijk 视频路 + 同一个外挂 MediaPlayer）。**arm 真机（手表）尚未实测**；未登录账号实际只拿到 DASH 的 720P 视频流，1080P 画面本体仍需登录（480P+）与大会员（1080P+/60fps）真机复核。
+- **26.12.17 复核：外挂音轨重新接回倍速**。当前 `main`（7c945310 之后）的 `PlayerAudioOutput.lockSpeedForExternalAudio()` 仍把音轨分离缓存锁在 1x，因为已提交的 `app/libs/arm64-v8a/libijkplayer.so` 里没有纯视频流倍速补丁（`outputs/ijk-lab` 的 fork `ff_ffplay.c` `compute_target_delay()` 也缺那段 `else if`）。本轮在 fork 重新加回 `else if (ffp && ffp->pf_playback_rate > 0.0f && ffp->pf_playback_rate != 1.0f) { delay /= ffp->pf_playback_rate; }`、只增量重编 `libijkplayer.so` 覆盖 `app/libs/arm64-v8a/`。应用侧新增 `PlayerExternalAudioSpeedPolicy.supportsPlaybackParams(sdkInt)`（API 23+）；`applySpeedToExternalAudio(speed)` 在倍速滑条/长按加速/音轨起播时下发 `PlaybackParams().setSpeed(speed).setPitch(1.0f)`，外挂音轨暂停时延后到起播，API<23 或设备抛异常时才回退 `lockSpeedForExternalAudio()`。`PlayerControlGestures.applySpeed` 与长按加速两处都接；`releaseAudioTrack()` 重置 `externalAudioSpeedApplied`。线上已有 fork 的原生补丁与 App 侧调用要一起生效，**别只改一边**。真机未验证（adb 无设备），需要人工听 2x / 3x / 自定义 1.37x 下音画是否齐、起播/暂停后恢复是否仍同步，以及不支持 PlaybackParams 的设备是否仍是锁 1x 的回退路径。
 - **第二轮（26.10.30 晚）补齐 4K 与权限锁定**：
   - 播放链路改为**一律先试 DASH**（`getPlaybackVideo`/`getPlaybackBangumi` 不再用 `requiresDash` 分流）。原因不是低档位只能 DASH 拿，而是清晰度面板要靠 DASH 的完整档位清单：`fnval=1` 会按请求档位裁剪，720P 请求只回 `accept_quality:[64,16]`，1080P60/4K **整个从清单里消失**，面板上连可提示的锁定项都没有。只有 DASH 取流失败/缺音轨时才回退合一 MP4。
   - 取流请求的 `qn` 固定为 `PlayerApi.QN_REQUEST_MAX = 127`（8K 档）：`qn` 在 DASH 下不决定返回哪条流（真正播哪档由 `DashData.getVideoStream(playerData.qn)` 决定），只决定**清单宽度**。用低档请求会让更高档整体消失——下载侧 `QualityChooserActivity` 一直用 `qn = 127` 就是同一个原因。
@@ -2574,6 +2593,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.60 播放器界面按钮：注册表 → 布局存档 → 槽位渲染三层，以及「收纳格就是一个空组」的实现坑（26.11.15）
 
+- **按钮图鉴**使用 `PlayerButtons.ALL` 的名称和图标。新增按钮时同步补充 `PlayerButtonGuide.descriptions`，由 `TutorialStoreTest` 核对覆盖范围。`Tutorials.playerButtons` 只供手动打开，管理页重看走 `PlayerButtonGuideActivity`，入口显隐与教程进度分别保存。
 - **三层各管一件事，改按钮只动第一层**：`player/PlayerButtons.kt` 是唯一注册表（`Button(key, nameRes, iconRes, settingsGroup, action, textOnly, mayHide)` + `ALL`）；`player/PlayerUiLayout.kt` 是**纯 Kotlin** 的存档编解码（`Region.LEFT(5)/RIGHT(5)/BOTTOM_LEFT(3)/BOTTOM_RIGHT(3)`、`Slot.Button` / `Slot.Group`，序列化串 `1;lock,speed;danmaku,rotate,{a+b};…`，非法结构整体回退 `DEFAULT`）；`player/PlayerButtonSlots.kt` 负责把 `activity_player.xml` 里 `button_pool` 的真身搬进四个区，同一个按钮摆在两处时**后摆的那处是影子**（点击转发 `primary.performClick()`）。
 - **收纳格＝空组，不是另一种按钮（26.11.15 第二轮统一）**：以前「更多」既是注册表里的一个按钮（`PlayerButtons.MORE`），又是收纳逻辑的开关，设置页因此有「加一个按钮」「加一个收纳格」两条入口且两者行为不同步。现在只有一个类型两种状态——`Slot.Group(keys)`：`keys` 非空＝固定组（逻辑与改造前完全一样），`keys` 为空＝**收纳格**（展开内容＝`PlayerUiLayout.unplacedKeys(layout)`，即没摆进任何槽位、含组内成员的按钮）。`PlayerButtons.MORE = "more"` 降级成**旧存档标记**（不在 `ALL` 里）：解析时独立的 `more` 单格、`{more}` 整组都迁移成空组，`{a+more}` 里的 `more` 清掉。组里 0 个或 1 个成员都**不拆散**（设置页移掉最后一个成员时这一格留着变回收纳格，删格子要单独点「移除这一格」）。
 - **坑 1：默认布局已经把 19 个按钮全摆满了**。`DEFAULT_RIGHT_GROUP` 含 11 项（含 seek_back / seek_forward），加上左 2 + 右 2 + 底 4 正好等于注册表里的**全部**按钮 → `PlayerUiLayout.unplacedKeys()` 恒为空 → 收纳格被 `refreshEmptyGroups()` 直接 `GONE`，表现是「设置页能加、播放页看不见」。**新增角色类按钮时故意不放进 `DEFAULT`**，收纳格才有内容；设置页的说明文案也把这条写明了。
@@ -2621,6 +2641,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 | `GET` 起点 = 总长 | 416 | 416 |
 
 - **口径**：akamai 只接受**有界且上界不超过「文件总长 − 1」**的 Range；bilivideo 对开区间 `bytes=N-` 容忍、对裸 GET 与 HEAD 一律 567。两条线共同的安全写法就是「带上前提已知的、上界写成 `totalSize - 1` 的 Range」。`fnval=4048`（DASH）与 `fnval=1`（durl）规律一致，所以这条与取流接口无关。
+- **26.12.20 下载并发与校验**。每轮按 `DownloadTraffic.Plan` 固定任务数与分片上限，空间预检的有效探测结果只在同一任务线程复用一次。媒体 429 和带 Retry-After 的 503 触发队列冷却。分片或单连接收到 206 时先核对区间和总长，分片线程排空超时禁止切换备用线路。设计参考 [Bili23 的分片校验和重试分类](https://github.com/ScottSloan/Bili23-Downloader/blob/e9e9442b267f034438537d3533e7d252746dcd2d/src/util/download/downloader/downloader.py)。
 - **代码坑（已修，见 `service/DownloadService.kt`）**：`executeGet` 原来只在 `rangeFrom > 0` 时才加 Range，**首次下载 `rangeFrom == 0` 于是发裸 GET**——这正是 567/403 的来源；同时 `downFileSpeed` 一上来做 `HEAD` 探总长，而 HEAD 本身就被拒，`totalSize` 永远是 0，于是「分片下载」整条路径从未被启用过。现在：探总长改用 `probeRange(url)`（`GET Range: bytes=0-0`，206 读 `Content-Range` 的总长、200 读 `Content-Length`），`downFileSpeedSingle` 拿不到总长时先补探一次，组头交给纯函数 `service/download/DownloadRangeSpec.headerFor(rangeFrom, totalSize)`（`bytes=<from>-<total-1>`；`from >= total` 返回 null；总长未知且 `from == 0` 也不带，交给服务端按整文件回 200）。
 - **硬约束**：新增任何取媒体字节的请求（下载、预取、试看缓存）**不要发裸 GET、不要发 `HEAD` 探长度、不要用开区间 Range 当「整文件」**；要总长就用 `bytes=0-0` + `Content-Range`。单测守 `app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadRangeSpecTest.kt`。
 - **旁证**：yt-dlp issue #17847（site-bug）同样只在拿到 `upos-sz-mirrorcosov` 地址时复现、换国家 IP 也一样，评论里提到 backup host 需要 UA / Referer / Range 三件套——「换 IP 无效」与我们实测吻合。
@@ -2635,7 +2656,22 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **同类排查（26.12.03）**：全仓 `app/src` 的 `.kt` 里 `[:` 只出现在 `util/CommentTimeStamps.kt` 的两条正则上（`ui/widget/PlayerButtonSlots.kt:313` 的 `[:cellParams]` 是 KDoc 引用，不是正则）；Java 侧同类写法未扫到。
 - **旁证**：仓库里 `docs/review/fix-progress.md` §1 顶部的 26.12.03 条记着这次崩溃的完整取证（mapping 解混淆、14 条拆分矩阵、设备探针工程）。
 
-### 7.96 界面风格（Material 3 / 能量 / 经典）：样式靠主题覆盖层换，开关「形状」只能靠换控件类（26.12.04，26.12.08 加能量）
+### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
+
+- **尺寸和密度（26.12.20）**。`UiScaleInput.resolveDensityDpi` 以绝对 DPI 或系统 DPI 为基准，再乘界面倍率。`BiliTerminal.getFitDisplayContext` 和 `BaseActivity.setDensity` 兜底路径都通过 `applyDisplayDensity` 同步换算配置副本的窗口宽、高与最小宽。严格档按换算后的宽度选用默认、w200dp、w300dp 三组资源，菜单行高依次为 40、44、52dp。自绘控件直接取对应像素尺寸，字号由 sp 换算。`AppearanceManager.setDisplayScale` 统一写入尺寸设置和外观版本，页面返回时按版本刷新。
+
+- **按钮和开关卡片（26.12.18）**。严格档的默认行数与内缩由 `ButtonStyle.Strict` 提供，`AppearanceApplier.applyStrict` 按按钮上下内缩补足可见高度，并沿用具体布局声明的行数、最小宽度与内缩。更新页和用户主页的固定高度按钮用 `CompactActionButton` 单行适配字号。带说明的开关卡片由 `SettingsSwitchContent` 统一提供留白，开关本身用 `Widget.ReBili.SettingsSwitch`。
+
+- **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
+
+- **严格 M3（26.12.19 加入亮色）** 使用 `ui_style=m3_strict`，通过 `themes_ui_style_strict.xml` 定义形状、控件尺寸和字号，颜色取 `themes.xml` 与 `colors_wear_m3.xml` 的主题角色。所有风格共用 `ColorMode.isLight()`，切换风格只需重建页面。颜色模式变化时重建全局 Context 并调用 `ColorMode.applyGlobal()`。播放器和闪屏通过 `forceDark` 使用暗色资源，播放器取色用 `ColorScheme.darkColors()`。
+- 严格档通过外观应用入口暂时屏蔽常规档的材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
+- 长短视频进度控件共用 `PlayerControlBar`，播放键共用 `PlayerPlayButton`。严格档的控件色与形状来自 `ThemeOverlay.ReBili.Player.Strict` 和严格档的主覆盖层。侧栏可用格数与按钮高度共用同一尺寸，底栏按需横滑。
+- **液态玻璃拆成独立开关（26.12.17）**：`ui_style` 只剩四档（`m3` / `m3_strict` / `energy` / `classic`）。液态玻璃改由 `SettingsKeys.UI_LIQUID_GLASS`（`ui_liquid_glass`）布尔控制，写入走 `AppearanceManager.setLiquidGlass`（递增外观版本号，不动风格/配色/字号）。`UiStyle.isLiquid()` 只读这个开关、与风格无关；`UiStyle.isStrict()` 只认 `m3_strict`。读到旧值 `ui_style=liquid_glass` 时 `UiStyle.current()` 会同步改写为 `m3_strict` 并把开关置 true（一次性迁移；`UiStyle.normalize(LIQUID)` 也归到 `STRICT`）。`UiStyle.applyTo` 只在「严格 M3 + 液态玻璃」时叠 `ThemeOverlay.ReBili.UiStyle.Liquid`，其它风格沿用各自覆盖层。`GlassStyle.isEnabled()` 与液态玻璃互斥（`&& !UiStyle.isLiquid()`），`AppearanceTree.visibleNodesOf(group)` 在液态玻璃开启时把「玻璃质感 / 玻璃预设」两行隐藏。`ColorScheme.applyWindowTheme` 的液态分支改为看 `isLiquid()`，并允许背景图与弥散光晕传入 `LiquidGlass.install`。
+
+- **莫奈取色（26.12.19）**。`AppearanceTree.isNodeVisible` 控制主题分组与搜索。API 31 起由 `UiStyle.applyTo` 叠加 `values-v31/themes_monet.xml`，`ColorScheme.MonetPalette` 读取系统动态色。API 19 至 30 开启 `UI_MONET` 后显示 `monet_palette`，`TerminalDialog.monetPalette` 确认后由 `AppearanceManager.setMonetSeedColor` 保存不透明 ARGB、清理缓存、递增版本。`SeedPalette` 通过 Material `CorePalette.of` 生成明暗色表，`ThemeAttrs` 按窗口夜间位取色，`ColorScheme.xmlTheme` 为静态 XML 匹配相近色相的内置资源。原主题和自选色分别保存。
+- **液态玻璃绘制复核（26.12.17，交接文档接续第 4 步其余）**：`LiquidGlass.install(activity, wallpaper, glow, light)` 新增亮暗位参数；兼容绘制（Canvas / 省电 / 旧系统）的底色与描边改取主题角色（`?attr/colorSurfaceContainer` 压底 + `?attr/colorOnSurface` 描边），亮色主题底色不透明度 160/255、暗色 112/255，不再写死深紫底 + 淡紫描边，避免亮色下深色正文对比度不足。`raw/liquid_lens.agsl` 新增 `tint` / `gleamColor` / `lumaCap` uniform：暗色沿用原 `0.085,0.077,0.125` 底色与 `0.40` 亮度上限，亮色改用 `0.58,0.58,0.62` 提亮底且不压暗（上限 4.0）。`onPreDraw` 比较 `PowerSaveManager.isEnabled()` 与上次准备纹理时的状态，省电开关在页面开着时切换会立即重选 AGSL / Canvas 透镜，不等改尺寸。嵌套卡片与滚动裁剪走原有 `collect` 深度遍历 + `getGlobalVisibleRect` 可见矩形裁剪，未改。
+- **控件与播放器复核（26.12.17，交接文档接续第 5、6 步）**：`AppearanceApplier` 严格档新增 `hookStrict` 层级监听，覆盖遍历之后才 `addView` 的按钮 / 容器（设置索引页异步卡片、列表复用项）；`applyStrict` 的实心 / 文字按钮填充与内容色改从 `ThemeAttrs` 解析角色并按状态构建 `ColorStateList`。`WearShapes.toggle` 外框 40×26dp、轨道内缩 2dp 后 36×22dp、开态圆点 26dp 上下各突出 2dp，尺寸口径未变，只把颜色换成主题角色。`PlayerSlider.applyTo` 在 API 21+ 设 `splitTrack = false`，避免系统按光标裁剪自绘轨道 / 抓手；`PlayerActivity.onConfigurationChanged` 调 `refreshStrictControlsForScreen()` 就地重算严格档滑块高度（跨 220dp 分档）与字幕底边距（按 `PlayerNewUiController.isControlsVisible()` / `right_control` 显隐取抬升或下沉）。`reBiliActionButtonStyle` / `reBiliTextButtonStyle` 全仓库只有主题定义、无任何布局或代码引用，保留定义但不影响当前样式。
 
 - **要解决的问题**：用户要「M3 与经典两套外观」可切，且经典要把卡片 / 按钮 / 开关形状 / 播放器全部还原成 PR #48 之前的样子，同时以后加新风格（苹果等）成本要低。
 - **机制（三层，按应用顺序）**：

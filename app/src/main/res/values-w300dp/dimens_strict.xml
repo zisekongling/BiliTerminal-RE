@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 宽屏提高一档，按钮和卡片仍可随多行文字增高。 -->
+<resources>
+    <dimen name="strict_corner_large">26dp</dimen>
+    <dimen name="strict_button_height">52dp</dimen>
+    <dimen name="strict_control_size">48dp</dimen>
+    <dimen name="strict_icon_size">24dp</dimen>
+    <dimen name="strict_padding_horizontal">14dp</dimen>
+    <dimen name="strict_padding_vertical">6dp</dimen>
+    <dimen name="strict_switch_width">40dp</dimen>
+    <dimen name="strict_switch_thumb">26dp</dimen>
+    <dimen name="strict_title_medium">18sp</dimen>
+    <dimen name="strict_title_small">16sp</dimen>
+    <dimen name="strict_label_medium">16sp</dimen>
+    <dimen name="strict_label_small">14sp</dimen>
+    <dimen name="strict_body_medium">16sp</dimen>
+    <dimen name="strict_body_small">14sp</dimen>
+</resources>

@@ -13,11 +13,11 @@
         android:text="@string/text_celldynamicaction_02"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintBottom_toTopOf="@id/write_dynamic" />
+        app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/write_dynamic"
+        android:layout_marginTop="@dimen/space_xs"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginEnd="2dp"
@@ -28,6 +28,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/type"
+        android:layout_marginTop="@dimen/space_xs"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="2dp"
@@ -36,14 +37,23 @@
         app:layout_constraintStart_toEndOf="@id/write_dynamic"
         app:layout_constraintTop_toBottomOf="@id/live" />
 
+    <!-- 两侧文案换行数可能不同，下一行从较高按钮的下沿开始。 -->
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/action_row_bottom"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="bottom"
+        app:constraint_referenced_ids="write_dynamic,type" />
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/topic"
+        android:layout_marginTop="@dimen/space_xs"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:text="@string/uitext_dynamictopicactivity_001"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/write_dynamic" />
+        app:layout_constraintTop_toBottomOf="@id/action_row_bottom" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

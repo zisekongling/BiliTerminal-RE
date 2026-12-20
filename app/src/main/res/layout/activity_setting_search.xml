@@ -56,6 +56,8 @@
 
             <!-- 视频搜索 - 始终显示，不可隐藏 -->
             <com.google.android.material.card.MaterialCardView
+                app:contentPaddingLeft="@dimen/space_sm"
+                app:contentPaddingRight="@dimen/space_sm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -75,6 +77,8 @@
 
             <!-- 专栏搜索 -->
             <com.google.android.material.card.MaterialCardView
+                app:contentPaddingLeft="@dimen/space_sm"
+                app:contentPaddingRight="@dimen/space_sm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -89,6 +93,8 @@
 
             <!-- 用户搜索 -->
             <com.google.android.material.card.MaterialCardView
+                app:contentPaddingLeft="@dimen/space_sm"
+                app:contentPaddingRight="@dimen/space_sm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -103,6 +109,8 @@
 
             <!-- 直播搜索 -->
             <com.google.android.material.card.MaterialCardView
+                app:contentPaddingLeft="@dimen/space_sm"
+                app:contentPaddingRight="@dimen/space_sm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -117,6 +125,8 @@
 
             <!-- 番剧搜索 -->
             <com.google.android.material.card.MaterialCardView
+                app:contentPaddingLeft="@dimen/space_sm"
+                app:contentPaddingRight="@dimen/space_sm"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 

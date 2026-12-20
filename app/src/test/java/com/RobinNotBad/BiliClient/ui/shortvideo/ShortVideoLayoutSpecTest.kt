@@ -274,4 +274,47 @@ class ShortVideoLayoutSpecTest {
         assertEquals(1f, fraction(0f), 0.001f)
         assertEquals(0f, fraction(180f), 0.001f)
     }
+
+    @Test
+    fun `more grid with three rows keeps the spec cell height and centering`() {
+        assertEquals(58f, ShortVideoLayoutSpec.moreGridCellHeight(ref, 3), 0.01f)
+        assertEquals(46f, ShortVideoLayoutSpec.moreGridCellHeight(roundRef, 3), 0.01f)
+        for (rows in 1..3) {
+            val cellH = ShortVideoLayoutSpec.moreGridCellHeight(ref, rows)
+            val gap = ShortVideoLayoutSpec.moreCellGap(ref)
+            val gridH = cellH * rows + gap * (rows - 1)
+            assertEquals((ref.heightDp - gridH) / 2f, ShortVideoLayoutSpec.moreGridTop(ref, rows), 0.01f)
+        }
+    }
+
+    @Test
+    fun `eleven entries on four rows stay between title and footnote on watch screens`() {
+        // 「横屏播放」与「旋转画面」各占一格：11 项，仍然是 4 行。
+        val watches = listOf(
+            Triple(240f, 280f, false),
+            Triple(233f, 233f, true),
+            Triple(466f, 466f, true),
+            Triple(227f, 227f, true),
+            Triple(192f, 192f, true),
+            Triple(411f, 848f, false),
+            Triple(280f, 240f, false),
+            Triple(848f, 411f, false),
+        )
+        for ((w, h, round) in watches) {
+            val m = ShortVideoLayoutSpec.Metrics(w, h, round)
+            val rows = (11 + ShortVideoLayoutSpec.MORE_COLUMNS - 1) / ShortVideoLayoutSpec.MORE_COLUMNS
+            val cellH = ShortVideoLayoutSpec.moreGridCellHeight(m, rows)
+            val gap = ShortVideoLayoutSpec.moreCellGap(m)
+            val gridH = cellH * rows + gap * (rows - 1)
+            val top = ShortVideoLayoutSpec.moreGridTop(m, rows)
+            val footTop = ShortVideoLayoutSpec.moreFootTop(m)
+            val titleTop = if (round) m.s(20f) else m.s(16f)
+            val minCell = m.s(if (round) 33f else 39f)
+            val specCell = ShortVideoLayoutSpec.moreCellHeight(m)
+            assertTrue("${w}x$h: 格高不能低于兜底 $minCell（实际 $cellH）", cellH >= minCell - 0.01f)
+            assertTrue("${w}x$h: 格高不应超过设计稿原值 $specCell", cellH <= specCell + 0.01f)
+            assertTrue("${w}x$h: 网格顶边 $top 压到标题 $titleTop", top > titleTop)
+            assertTrue("${w}x$h: 网格底边 ${top + gridH} 压到底注 $footTop", top + gridH <= footTop + 0.01f)
+        }
+    }
 }

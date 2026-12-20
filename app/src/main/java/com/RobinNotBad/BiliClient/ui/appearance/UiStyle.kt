@@ -10,9 +10,8 @@ import com.RobinNotBad.BiliClient.util.UiText
 /**
  * 外观模块：**界面风格**（整体观感的成套切换）。
  *
- * 与配色（[ColorScheme]）、明暗（[ColorMode]）、玻璃（[GlassStyle]）是正交的：
- * 风格只决定「卡片 / 按钮 / 单选 / 开关长什么样、播放器控件长什么样」，
- * 颜色仍由 7 套配色 + 明暗模式给。
+ * 常规风格组合配色、明暗和玻璃。严格档单独采用 Wear Material 3 的暗色与尺寸，
+ * 只改变显示时的取值，保留其它风格使用的偏好。
  *
  * ## 为什么是列表而不是开关
  * 以后要加「苹果风」之类的新风格，按下面的约定加一份样式定义就行，不用再动这个对象的结构：
@@ -41,23 +40,68 @@ object UiStyle {
     /** Material 3（PR #48 起的观感），默认。 */
     const val M3 = "m3"
 
+    /** Wear Material 3 控件形状与字号，配色随主题和颜色模式切换。 */
+    const val STRICT = "m3_strict"
+
+    /**
+     * 旧版第五档「液态玻璃」的存档值，**只用于迁移**。
+     *
+     * 26.12.17 起液态玻璃不再是一种风格，而是独立开关（[isLiquid] / `SettingsKeys.UI_LIQUID_GLASS`）。
+     * 读到这个旧值一律迁成「严格 M3 + 液态开关开启」，见 [current]。
+     */
+    const val LIQUID = "liquid_glass"
+
     /** 经典：PR #48 之前的观感。 */
     const val CLASSIC = "classic"
 
     const val DEFAULT = M3
 
-    /** 存进偏好里的取值，顺序即列表显示顺序。历史已下线档位（如旧版 energy）经 [normalize] 静默回落默认 M3。 */
-    val VALUES = listOf(M3, CLASSIC)
+    /** 存进偏好里的取值，顺序即列表显示顺序。液态玻璃已拆成独立开关，不再在这里。 */
+    val VALUES = listOf(M3, STRICT, CLASSIC)
 
     /** 列表里显示的档位名。 */
-    val DISPLAY_NAMES = listOf(UiText.of("Material 3"), UiText.of("经典"))
+    val DISPLAY_NAMES = listOf(
+        UiText.of("Material 3"), UiText.of("严格 M3"),
+        UiText.of("经典")
+    )
 
-    /** 把存档值规整到合法档位；不认识的值一律当默认。 */
-    fun normalize(value: String?): String = if (value != null && value in VALUES) value else DEFAULT
+    /** 把存档值规整到合法档位；旧液态玻璃档位迁到严格 M3；不认识的值一律当默认。 */
+    fun normalize(value: String?): String = when {
+        value == LIQUID -> STRICT
+        value != null && value in VALUES -> value
+        else -> DEFAULT
+    }
 
-    fun current(): String = AppThemeStore.previewUiStyleKey() ?: normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
+    /**
+     * 当前界面风格。读到旧版第五档 `liquid_glass` 时顺手迁移成
+     * 「严格 M3 + 液态玻璃开关开启」，保住用户原来的观感（写入是同步的，只发生一次）。
+     */
+    fun current(): String {
+        AppThemeStore.previewUiStyleKey()?.let { return it }
+        val raw = SharedPreferencesUtil.getString(KEY, DEFAULT)
+        if (raw == LIQUID) {
+            SharedPreferencesUtil.putStringSync(KEY, STRICT)
+            SharedPreferencesUtil.putBooleanSync(SettingsKeys.UI_LIQUID_GLASS, true)
+            return STRICT
+        }
+        return normalize(raw)
+    }
 
     fun isClassic(style: String = current()): Boolean = normalize(style) == CLASSIC
+
+    /** 严格 M3 使用 Wear M3 的形状、触控尺寸和随屏宽变化的字号。 */
+    fun isStrict(style: String = current()): Boolean = normalize(style) == STRICT
+
+    /**
+     * 液态玻璃效果是否开启。与界面风格互相独立：任何风格下都能开，控件形状仍按各自风格。
+     * 见 [SettingsKeys.UI_LIQUID_GLASS]。
+     */
+    fun isLiquid(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_LIQUID_GLASS, false)
+
+    /** 开启时按系统版本选用系统动态色或用户调色板。 */
+    fun isMonetEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_MONET, false)
 
     /**
      * 该风格对应的主题覆盖层；Material 3 没有覆盖层，返回 0。
@@ -66,6 +110,7 @@ object UiStyle {
      */
     fun overlayResId(style: String = current(), light: Boolean = ColorMode.isLight()): Int {
         return when (normalize(style)) {
+            STRICT -> R.style.ThemeOverlay_ReBili_UiStyle_Strict
             CLASSIC -> if (light) R.style.ThemeOverlay_ReBili_UiStyle_Classic_Light
             else R.style.ThemeOverlay_ReBili_UiStyle_Classic
             else -> 0
@@ -82,7 +127,7 @@ object UiStyle {
      * 明暗共用一份：调色板引用的都是 `*_dark` 颜色名，`values-notnight` 已把它们整体重定义成浅色值。
      */
     fun paletteResId(
-        scheme: String = ColorScheme.getCurrentThemeName(),
+        scheme: String = ColorScheme.xmlTheme(ColorScheme.getCurrentThemeName()),
         style: String = current()
     ): Int {
         // 只有经典需要把 M3 颜色角色映射回 PR #48 之前的取值；M3 直接用角色本身，
@@ -102,12 +147,22 @@ object UiStyle {
     /** 给 Activity 叠一次风格覆盖层（必须早于子类 setContentView）。 */
     fun applyTo(activity: Activity, style: String = current(), light: Boolean = ColorMode.isLight()) {
         val resId = overlayResId(style, light)
-        if (resId == 0) return
-        // 先叠调色板再叠形状：顺序不能反——经典覆盖层后叠，它设的属性会盖掉调色板里的同名属性。
-        // 两者只在 materialCardViewStyle / materialButtonStyle 上可能撞名：这两项只由调色板设，覆盖层不设。
-        // 无调色板时（paletteResId 返回 0）必须跳过——applyStyle(0) 会抛 NotFoundException。
-        val palette = paletteResId(style = style)
-        if (palette != 0) activity.theme.applyStyle(palette, true)
-        activity.theme.applyStyle(resId, true)
+        if (resId != 0) {
+            // 先叠调色板再叠形状：顺序不能反——经典覆盖层后叠，它设的属性会盖掉调色板里的同名属性。
+            // 两者只在 materialCardViewStyle / materialButtonStyle 上可能撞名：这两项只由调色板设，覆盖层不设。
+            // 无调色板时（paletteResId 返回 0），必须跳过——applyStyle(0) 会抛 NotFoundException。
+            val palette = paletteResId(style = style)
+            if (palette != 0) activity.theme.applyStyle(palette, true)
+            activity.theme.applyStyle(resId, true)
+        }
+        // 液态玻璃是独立开关：严格 M3 档沿用原来的玻璃覆盖层（半透明容器 + 玻璃按钮），
+        // 观感与拆分前一致；其它风格先用各自覆盖层，玻璃只由 LiquidGlass 在背景绘制。
+        if (isLiquid() && normalize(style) == STRICT) {
+            activity.theme.applyStyle(R.style.ThemeOverlay_ReBili_UiStyle_Liquid, true)
+        }
+        // Android 12 起最后叠系统动态色。旧系统的静态资源由 xmlTheme 选择近似配色。
+        if (isMonetEnabled() && ColorScheme.isMonetAvailable(activity)) {
+            activity.theme.applyStyle(ColorScheme.monetStyleResId(light), true)
+        }
     }
 }

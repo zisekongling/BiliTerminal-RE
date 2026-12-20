@@ -67,6 +67,42 @@
                     android:paddingVertical="2dp"
                     android:showDividers="middle">
 
+                    <!-- 未读通知作者：按作者聚合回复 / @ / 赞，头像右上角标是该作者的未读条数 -->
+                    <LinearLayout
+                        android:id="@+id/author_unread_section"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:paddingStart="4dp"
+                            android:text="@string/msg_author_unread_title"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:clipToPadding="false"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/author_unread_list"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal"
+                                android:paddingStart="2dp"
+                                android:paddingEnd="2dp" />
+
+                        </HorizontalScrollView>
+
+                    </LinearLayout>
+
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/reply"
                         android:layout_width="match_parent"

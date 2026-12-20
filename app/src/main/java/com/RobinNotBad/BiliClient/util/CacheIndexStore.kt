@@ -2,7 +2,6 @@ package com.RobinNotBad.BiliClient.util
 
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.adapter.video.LocalFolderAdapter.FolderRow
-import com.RobinNotBad.BiliClient.model.LocalPlaylistEntry
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.VideoFolder
 import org.json.JSONArray
@@ -31,10 +30,12 @@ object CacheIndexStore {
      * 2（26.12.10）：1 版快照里的 `pageList` 是「首次扫描时的文件系统顺序」，页序文件
      * `.page_order.json` 之后才写入/改写时索引不会失效（见 [PageOrderStore.remember]），
      * 存量 1 版索引会让合集一直乱序，必须作废。文件名沿用 `v1` 只是历史原因，以本常量为准。
+     * 3：旧索引只有胜出的分 P，无法在清零后重新挑选；从盘上各页元数据重建一次。
      */
-    private const val INDEX_VERSION = 2
+    private const val INDEX_VERSION = 3
     private const val INDEX_FILE_NAME = "cache_index_v1.json"
     private const val MAX_ROOTS = 4
+    private const val MAX_RECENT_PROGRESS_DIRS = 128
 
     /** 单套缓存根的完整全量快照。 */
     data class CacheIndexSnapshot(
@@ -58,6 +59,39 @@ object CacheIndexStore {
     /** 缓存根路径 -> 快照（按插入/更新顺序淘汰，上限 [MAX_ROOTS]）。 */
     private val memoryCache = LinkedHashMap<String, CacheIndexSnapshot>()
     private var diskLoaded = false
+
+    /** 页面持有的是索引拷贝；结构未变时，回页按目录合并少量进度，不触盘、不重扫。 */
+    private data class ProgressEntry(val version: Long, val progress: LocalCacheResumeState.Progress)
+    internal data class ResumeChanges(
+        val version: Long,
+        val byDirectory: Map<String, LocalCacheResumeState.Progress>,
+        val requiresRescan: Boolean
+    )
+
+    private val recentProgress = LinkedHashMap<String, ProgressEntry>()
+    private var progressVersion = 0L
+    private var progressEvictedThrough = 0L
+
+    internal fun resumeVersion(): Long = synchronized(lock) { progressVersion }
+
+    internal fun resumeChangesAfter(version: Long): ResumeChanges = synchronized(lock) {
+        ResumeChanges(progressVersion, progressAfterLocked(version), version < progressEvictedThrough)
+    }
+
+    private fun progressAfterLocked(version: Long): Map<String, LocalCacheResumeState.Progress> =
+        if (version == progressVersion) emptyMap()
+        else recentProgress.asSequence().filter { it.value.version > version }
+            .associate { it.key to it.value.progress }
+
+    private fun rememberProgressLocked(directory: String, progress: LocalCacheResumeState.Progress) {
+        recentProgress.remove(directory)
+        recentProgress[directory] = ProgressEntry(++progressVersion, progress)
+        if (recentProgress.size > MAX_RECENT_PROGRESS_DIRS) {
+            val iterator = recentProgress.entries.iterator()
+            progressEvictedThrough = iterator.next().value.version
+            iterator.remove()
+        }
+    }
 
     private fun defaultStoreFile(): File? {
         val ctx = BiliTerminal.context ?: return null
@@ -95,11 +129,15 @@ object CacheIndexStore {
         val currentVersion = CacheChangeSignal.snapshot()
         synchronized(lock) {
             diskLoaded = true
-            for ((path, snap) in loadedMap) {
-                if (!memoryCache.containsKey(path)) {
-                    // CacheChangeSignal 是进程内版本号（重启归零）：跨进程从磁盘读回的索引
-                    // 须归一到当前进程版本，跨进程一致性由随后的 CacheTreeSignature 校验保证。
-                    putMemoryLocked(path, snap.copy(cacheVersion = currentVersion))
+            // 播放也可能早于首次加载索引；增量不完整时放弃旧的磁盘快照，让页面正常扫盘。
+            if (progressEvictedThrough == 0L) {
+                val updates = progressAfterLocked(0L)
+                for ((path, snap) in loadedMap) {
+                    if (!memoryCache.containsKey(path)) {
+                        // CacheChangeSignal 是进程内版本号（重启归零），从盘读回时归一。
+                        if (updates.isNotEmpty()) snap.videos.forEach { LocalCacheResumeState.update(it, updates) }
+                        putMemoryLocked(path, snap.copy(cacheVersion = currentVersion))
+                    }
                 }
             }
             return memoryCache[rootPath]?.let { LoadHit(copySnapshot(it), fromMemory = false) }
@@ -115,13 +153,18 @@ object CacheIndexStore {
     fun save(
         snapshot: CacheIndexSnapshot,
         storeFile: File? = defaultStoreFile(),
-        async: Boolean = true
+        async: Boolean = true,
+        resumeVersionAtScan: Long? = null
     ) {
         if (snapshot.rootPath.isEmpty()) return
         val copy = copySnapshot(snapshot)
         val snapshotMap: Map<String, CacheIndexSnapshot>
         synchronized(lock) {
             diskLoaded = true
+            if (resumeVersionAtScan != null) {
+                val updates = progressAfterLocked(resumeVersionAtScan)
+                if (updates.isNotEmpty()) copy.videos.forEach { LocalCacheResumeState.update(it, updates) }
+            }
             putMemoryLocked(copy.rootPath, copy)
             snapshotMap = copyMapLocked()
         }
@@ -162,6 +205,9 @@ object CacheIndexStore {
         synchronized(lock) {
             memoryCache.clear()
             diskLoaded = false
+            recentProgress.clear()
+            progressVersion = 0L
+            progressEvictedThrough = 0L
         }
     }
 
@@ -183,34 +229,17 @@ object CacheIndexStore {
         if (videoDirPath.isEmpty()) return false
         val normalizedTargetDir = CachePathResolver.normalizePath(videoDirPath)
         if (normalizedTargetDir.isEmpty()) return false
-        val targetMs = LocalVideoProgress.progressToSave(positionMs, durationMs)
-        val normalizedDuration = if (targetMs > 0L) durationMs.coerceAtLeast(0L) else 0L
+        val progress = LocalCacheResumeState.Progress(positionMs, durationMs)
+        val updates = mapOf(normalizedTargetDir to progress)
 
         val snapshotMap: Map<String, CacheIndexSnapshot>?
         var changed = false
         synchronized(lock) {
+            // 文件夹页也可能没有共享索引；仍然要给它留下这次可重放的变更。
+            rememberProgressLocked(normalizedTargetDir, progress)
             for (snapshot in memoryCache.values) {
                 for (video in snapshot.videos) {
-                    val matchedPageIndex = findPageIndexByDir(video, normalizedTargetDir)
-                    if (matchedPageIndex < 0) continue
-                    if (targetMs > 0L) {
-                        if (matchedPageIndex >= video.resumePageIndex || video.resumeMs <= 0L) {
-                            if (video.resumeMs != targetMs ||
-                                video.resumeDurationMs != normalizedDuration ||
-                                video.resumePageIndex != matchedPageIndex
-                            ) {
-                                video.resumeMs = targetMs
-                                video.resumeDurationMs = normalizedDuration
-                                video.resumePageIndex = matchedPageIndex
-                                changed = true
-                            }
-                        }
-                    } else if (video.resumePageIndex == matchedPageIndex && video.resumeMs != 0L) {
-                        video.resumeMs = 0L
-                        video.resumeDurationMs = 0L
-                        video.resumePageIndex = -1
-                        changed = true
-                    }
+                    if (LocalCacheResumeState.update(video, updates)) changed = true
                 }
             }
             snapshotMap = if (changed) copyMapLocked() else null
@@ -293,35 +322,6 @@ object CacheIndexStore {
         if (!local.isNullOrEmpty()) return local
         val ext = video.externalFolder
         return if (!ext.isNullOrEmpty()) ext else ""
-    }
-
-    /** 找出 [normalizedTargetDir] 对应 [video] 的第几页（单文件时返回 0；不匹配返回 -1）。 */
-    private fun findPageIndexByDir(video: LocalVideo, normalizedTargetDir: String): Int {
-        val files = video.videoFileList ?: return -1
-        val pageCount = video.pageList?.size ?: 0
-        if (pageCount <= 1) {
-            val firstFile = files.firstOrNull() ?: return -1
-            val parent = CachePathResolver.normalizePath(File(firstFile).parent)
-            return if (parent == normalizedTargetDir) 0 else -1
-        }
-        // 多 P 视频可能存在同一页里既有 video.mp4 又有 audio.m4a 的扁平列表，用 LocalPlaylistEntry 对应页下标
-        val entry = LocalPlaylistEntry.build(
-            video.title,
-            video.pageList,
-            video.videoFileList,
-            video.danmakuFileList,
-            video.cover
-        ) ?: return -1
-        for (i in 0 until entry.pageCount()) {
-            val media = entry.mediaAt(i) ?: continue
-            val parent = CachePathResolver.normalizePath(File(media.videoFile).parent)
-            if (parent == normalizedTargetDir) {
-                val pageName = entry.pageNames.getOrNull(i)
-                val idx = if (pageName != null) video.pageList?.indexOf(pageName) ?: i else i
-                return if (idx >= 0) idx else i
-            }
-        }
-        return -1
     }
 
     private fun putMemoryLocked(rootPath: String, snapshot: CacheIndexSnapshot) {
@@ -485,9 +485,13 @@ object CacheIndexStore {
         obj.put("aid", video.aid)
         obj.put("cid", video.cid)
         obj.put("lastModified", video.lastModified)
-        obj.put("resumeMs", video.resumeMs)
-        obj.put("resumeDurationMs", video.resumeDurationMs)
-        obj.put("resumePageIndex", video.resumePageIndex)
+        if (video.resumeCandidates.isNotEmpty()) {
+            val candidates = JSONArray()
+            for (page in video.resumeCandidates) {
+                candidates.put(JSONArray().put(page.pageIndex).put(page.positionMs).put(page.durationMs))
+            }
+            obj.put("resumeCandidates", candidates)
+        }
         obj.put("pageList", stringListToJson(video.pageList))
         obj.put("videoFileList", stringListToJson(video.videoFileList))
         obj.put("danmakuFileList", stringListToJson(video.danmakuFileList))
@@ -510,10 +514,18 @@ object CacheIndexStore {
         video.aid = obj.optLong("aid", 0L)
         video.cid = obj.optLong("cid", 0L)
         video.lastModified = obj.optLong("lastModified", 0L)
-        video.resumeMs = obj.optLong("resumeMs", 0L)
-        video.resumeDurationMs = obj.optLong("resumeDurationMs", 0L)
-        video.resumePageIndex = obj.optInt("resumePageIndex", -1)
         video.pageList = jsonToStringList(obj.optJSONArray("pageList"))
+        obj.optJSONArray("resumeCandidates")?.let { pages ->
+            val candidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
+            for (i in 0 until pages.length()) {
+                val page = pages.optJSONArray(i) ?: continue
+                val index = page.optInt(0, -1)
+                if (index !in 0 until video.pageList.size.coerceAtLeast(1)) continue
+                LocalResumeMarkPolicy.ofPage(index, page.optLong(1, 0L), page.optLong(2, 0L))
+                    ?.let(candidates::add)
+            }
+            LocalCacheResumeState.replace(video, candidates)
+        }
         video.videoFileList = jsonToStringList(obj.optJSONArray("videoFileList"))
         video.danmakuFileList = jsonToStringList(obj.optJSONArray("danmakuFileList"))
         video.sizeList = jsonToLongList(obj.optJSONArray("sizeList"))
@@ -592,6 +604,7 @@ object CacheIndexStore {
         copy.resumeMs = src.resumeMs
         copy.resumeDurationMs = src.resumeDurationMs
         copy.resumePageIndex = src.resumePageIndex
+        copy.resumeCandidates = src.resumeCandidates.toList()
         copy.pageList = if (src.pageList != null) ArrayList(src.pageList) else ArrayList()
         copy.videoFileList = if (src.videoFileList != null) ArrayList(src.videoFileList) else ArrayList()
         copy.danmakuFileList = if (src.danmakuFileList != null) ArrayList(src.danmakuFileList) else ArrayList()

@@ -422,7 +422,7 @@ object Tutorials {
             newline()
             text("· ")
             text(UiText.of("左右滑动")).bold().color(ACCENT)
-            text(UiText.of("：滑到右侧查看视频详情、评论和相关推荐；在短视频页右滑退出"))
+            text(UiText.of("：滑到右侧查看视频详情、评论和相关推荐。默认可在短视频页右滑退出，通用偏好里可以关闭。"))
             newline()
             text("· ")
             text(UiText.of("双指捏合")).bold().color(ACCENT)
@@ -521,6 +521,16 @@ object Tutorials {
         hintDynamicInfo,
     )
 
+    /** 仅从设置或管理页手动打开，内容由独立列表渲染。 */
+    val playerButtons = Tutorial(
+        id = "player_buttons",
+        title = UiText.of("播放器按钮图鉴"),
+        version = 1,
+        target = PlayerButtonGuideActivity::class.java,
+        kind = TutorialKind.NOTICE,
+        descriptionRes = R.string.player_guide_desc,
+    )
+
     /** 全部教程。顺序 = 同页串行顺序，也是迁移与覆盖清单的唯一数据源。 */
     val all: List<Tutorial> = listOf(
         recommend,
@@ -534,6 +544,7 @@ object Tutorials {
         article,
         shortVideo,
         local,
+        playerButtons,
     ) + pageHints
 
     /** 全部页面滑动提示（HINT）。管理页按它渲染「页面滑动引导」分组。 */
@@ -541,7 +552,7 @@ object Tutorials {
 
     /** 某个页面需要展示的全部教程（含页面滑动提示），按 [all] 的声明顺序返回。 */
     fun forPage(page: Class<out Activity>): List<Tutorial> =
-        all.filter { it.target == page }
+        all.filter { it !== playerButtons && it.target == page }
 
     /** 按 id 查教程，供管理页「重看」使用。 */
     fun byId(id: String): Tutorial? = all.firstOrNull { it.id == id }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 19/20 的 drawable 不解析 ?attr/ 主题属性，这里用固定中性色兜底；
+     API 21+ 走 drawable-v21 的同名文件，颜色取当前主题的 M3 角色。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="@color/player_m3_surface_container_high" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@color/player_m3_surface_container" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+</selector>

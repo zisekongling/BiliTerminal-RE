@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.adapter
 import com.RobinNotBad.BiliClient.util.UiText
 
 import com.RobinNotBad.BiliClient.activity.settings.SettingText
+import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -29,8 +30,11 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.view.SettingsHighlight
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.appcompat.widget.SwitchCompat
 import java.io.Serializable
 
@@ -83,10 +87,20 @@ class SettingsAdapter(
      */
     class SwitchExtra(
         val swatchColor: Int = 0,
+        /**
+         * 开关回显值的来源（26.12.17 云控）：不传则沿用 SharedPreferences 存档；
+         * DASH 设置组传它来显示「本机值 → 云端默认值」合并后的实际生效值。
+         * 放在 onChange 之前，尾随 lambda 仍绑定到最后的 onChange。
+         */
+        val readValue: (() -> Boolean)? = null,
         val onChange: (Boolean) -> Unit = { _ -> }
     )
 
-    class InputExtra(val save: (String) -> Unit)
+    class InputExtra(
+        val save: (String) -> Unit,
+        /** input_int 回显值来源（26.12.17 云控）：不传则读 SharedPreferences 存档。 */
+        val readInt: (() -> Int)? = null
+    )
 
     /**
      * pair_input 行的附加参数：一行里两个输入框，各自对应一个 int 键。
@@ -287,6 +301,14 @@ class SettingsAdapter(
         val title: TextView = itemView.findViewById(R.id.nav_title)
         val desc: TextView = itemView.findViewById(R.id.nav_desc)
 
+        init {
+            if (UiStyle.isStrict()) {
+                WearSettingRows.navigation(
+                    itemView as MaterialCardView, icon, title, desc, itemView.findViewById(R.id.nav_arrow)
+                )
+            }
+        }
+
         fun bind(settingSection: SettingSection) {
             val extra = settingSection.extra as? NavExtra ?: return
             val ctx = itemView.context
@@ -317,6 +339,11 @@ class SettingsAdapter(
     class SwitchHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
         val desc: TextView = itemView.findViewById(R.id.setting_switch_desc)
         val switchMaterial: SwitchCompat = itemView.findViewById(R.id.setting_switch)
+        private val strict = UiStyle.isStrict()
+
+        init {
+            if (strict) WearSettingRows.toggle(itemView as MaterialCardView, switchMaterial as MaterialSwitch, desc)
+        }
         private var settingSection: SettingSection? = null
         var adapter: SettingsAdapter? = null
 
@@ -337,11 +364,14 @@ class SettingsAdapter(
             itemView.alpha = if (rowEnabled) 1f else SettingsAdapter.DISABLED_ALPHA
             switchMaterial.isEnabled = rowEnabled
             switchMaterial.setOnCheckedChangeListener(null)
-            switchMaterial.isChecked = SharedPreferencesUtil.getBoolean(
+            val extra = settingSection.extra as? SwitchExtra
+            switchMaterial.isChecked = extra?.readValue?.invoke() ?: SharedPreferencesUtil.getBoolean(
                 settingSection.id,
                 settingSection.defaultValue.toBoolean()
             )
+            if (strict) itemView.isActivated = switchMaterial.isChecked
             switchMaterial.setOnCheckedChangeListener { _, isChecked ->
+                if (strict) itemView.isActivated = isChecked
                 SharedPreferencesUtil.putBoolean(settingSection.id, isChecked)
                 if (isChecked && settingSection.oppositeKey != null) {
                     SharedPreferencesUtil.putBoolean(settingSection.oppositeKey, false)
@@ -383,6 +413,10 @@ class SettingsAdapter(
         val name: TextView = itemView.findViewById(R.id.setting_choose_name)
         val desc: TextView = itemView.findViewById(R.id.setting_choose_desc)
 
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, chocola, vanilla)
+        }
+
         /** 当前这一次 bind 绑的是哪个键；监听器里据此跳过「别的行留下的旧监听器」触发。 */
         private var boundId: String? = null
 
@@ -423,6 +457,10 @@ class SettingsAdapter(
         val input: EditText = itemView.findViewById(R.id.setting_input_edittext)
         val name: TextView = itemView.findViewById(R.id.setting_input_name)
         val desc: TextView = itemView.findViewById(R.id.setting_input_desc)
+
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, input)
+        }
 
         /**
          * 当前绑定的设置项。`null` = 正在灌值（`setText` / 切 `inputType`），此时不写回。
@@ -479,10 +517,11 @@ class SettingsAdapter(
             when (settingSection.type) {
                 "input_int" -> {
                     input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
-                    text = SharedPreferencesUtil.getInt(
-                        settingSection.id,
-                        settingSection.defaultValue.toInt()
-                    ).toString()
+                    text = ((settingSection.extra as? InputExtra)?.readInt?.invoke()
+                        ?: SharedPreferencesUtil.getInt(
+                            settingSection.id,
+                            settingSection.defaultValue.toInt()
+                        )).toString()
                 }
                 "input_float" -> {
                     input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -523,6 +562,10 @@ class SettingsAdapter(
         val second: EditText = itemView.findViewById(R.id.setting_pair_second)
         val name: TextView = itemView.findViewById(R.id.setting_pair_name)
         val desc: TextView = itemView.findViewById(R.id.setting_pair_desc)
+
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, first, second)
+        }
 
         /** 当前绑定的设置项；`null` = 正在灌值，此时两个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
@@ -583,6 +626,10 @@ class SettingsAdapter(
         val third: EditText = itemView.findViewById(R.id.setting_triple_third)
         val name: TextView = itemView.findViewById(R.id.setting_triple_name)
         val desc: TextView = itemView.findViewById(R.id.setting_triple_desc)
+
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, first, second, third)
+        }
 
         /** 当前绑定的设置项；`null` = 正在灌值，此时三个 watcher 都不上报。 */
         private var boundSection: SettingSection? = null
@@ -660,10 +707,18 @@ class SettingsAdapter(
         val value: TextView = itemView.findViewById(R.id.setting_list_choose_value)
         val desc: TextView = itemView.findViewById(R.id.setting_list_choose_desc)
 
+        init {
+            if (UiStyle.isStrict()) WearSettingRows.choice(itemView as MaterialCardView, name, value)
+        }
+
         class ListChooseExtra(
             var displayNames: List<String>,
             var actualValues: List<String>,
-            var onSelect: ((String, String) -> Unit)? = null
+            var onSelect: ((String, String) -> Unit)? = null,
+            /** 当前选中值的来源（26.12.17 云控）：不传则读 SharedPreferences 存档的字符串。 */
+            var readValue: (() -> String)? = null,
+            /** 选中值的写回方式（26.12.17 云控）：不传则写 SharedPreferences 字符串；DASH 清晰度写 Int。 */
+            var saveValue: ((String) -> Unit)? = null
         ) : Serializable {
             companion object {
                 private const val serialVersionUID = 1L
@@ -682,7 +737,8 @@ class SettingsAdapter(
 
             val extra = settingSection.extra as ListChooseExtra
             if (extra.displayNames != null && extra.actualValues != null) {
-                val currentValue = SharedPreferencesUtil.getString(settingSection.id, settingSection.defaultValue)
+                val currentValue = extra.readValue?.invoke()
+                    ?: SharedPreferencesUtil.getString(settingSection.id, settingSection.defaultValue)
                 val currentIndex = extra.actualValues.indexOf(currentValue)
                 if (currentIndex >= 0 && currentIndex < extra.displayNames.size) {
                     value.text = SettingText.resolve(itemView.context, extra.displayNames[currentIndex])
@@ -697,6 +753,8 @@ class SettingsAdapter(
                         intent.putExtra("title", SettingText.resolve(itemView.context, settingSection.name))
                         intent.putExtra("items", ArrayList(extra.displayNames))
                         intent.putExtra("values", ArrayList(extra.actualValues))
+                        intent.putExtra("selectedIndex", currentIndex)
+                        intent.putExtra(SettingTargets.CHOICE_ID, settingSection.id)
                         intent.putExtra("position", position)
                         activity.startActivityForResult(intent, SettingsAdapter.REQUEST_CODE_LIST_CHOOSE)
                     }

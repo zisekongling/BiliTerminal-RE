@@ -167,10 +167,30 @@ class ReplyStateStore(private val capacity: Int = DEFAULT_CAPACITY) {
         }
     }
 
+    /** 按刷新后的状态计算赞数差额，忽略删除后才到达的回调。 */
+    internal fun confirmReaction(
+        account: Long, type: Int, oid: Long, reply: Reply, like: Boolean, target: Boolean
+    ): ReplyState? {
+        val old = current(account, type, oid, reply.rpid)
+        if (old?.deleted == true) return null
+        val wasLiked = old?.liked ?: reply.liked
+        val wasDisliked = old?.disliked ?: reply.disliked
+        val liked = if (like) target else wasLiked && !target
+        val disliked = if (like) wasDisliked && !target else target
+        val delta = when {
+            liked == wasLiked -> 0
+            liked -> 1
+            else -> -1
+        }
+        val count = (old?.likeCount ?: reply.likeCount).toLong() + delta
+        return recordReaction(account, type, oid, reply.rpid, reply.root, liked, disliked,
+            count.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+    }
+
     /**
      * 记录用户在本地完成的点赞/点踩结果（互斥已由调用方算好）。
      *
-     * 这里不自己推算点赞数：+1/-1 的边界（取消赞、赞转踩、重复点击）在界面层已经算完，
+     * 这里不自己推算点赞数：+1/-1 的边界（取消赞、赞转踩、重复点击）由调用方统一计算，
      * 传进来的是**最终值**，避免两份计数逻辑各算各的。
      */
     fun recordReaction(

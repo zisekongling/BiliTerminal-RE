@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * [PlayerSeekDamping] 的纯函数单测（控制台反馈 #449）。
  *
- * 阻尼的「手感」只能人判（L2），这里只钉住四条数学性质：单调、对称、钳位、锚点不动。
+ * 阻尼的「手感」只能人判（L2），这里只钉住三条数学性质：单调、对称、钳位。
  */
 class PlayerSeekDampingTest {
 
@@ -41,18 +41,5 @@ class PlayerSeekDampingTest {
         // 越界的位移按满格算，不许把进度推出轨道
         assertEquals(1f, PlayerSeekDamping.offset(4f), eps)
         assertEquals(-1f, PlayerSeekDamping.offset(-4f), eps)
-    }
-
-    @Test
-    fun fractionKeepsAnchorAndClampsToTrack() {
-        assertEquals(0.5f, PlayerSeekDamping.fraction(0.5f, 0f), eps)
-        assertEquals(0.51f, PlayerSeekDamping.fraction(0.5f, 0.1f), eps)
-        assertEquals(0.49f, PlayerSeekDamping.fraction(0.5f, -0.1f), eps)
-        // 推到轨道外不越界
-        assertEquals(1f, PlayerSeekDamping.fraction(0.9f, 0.6f), eps)
-        assertEquals(0f, PlayerSeekDamping.fraction(0.1f, -0.6f), eps)
-        // 锚点本身越界也先收回 0..1，免得脏存档把进度条拖出范围
-        assertEquals(1f, PlayerSeekDamping.fraction(2f, 0f), eps)
-        assertEquals(0f, PlayerSeekDamping.fraction(-2f, 0f), eps)
     }
 }

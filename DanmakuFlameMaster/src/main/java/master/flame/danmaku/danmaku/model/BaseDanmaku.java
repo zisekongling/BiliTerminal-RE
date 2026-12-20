@@ -155,7 +155,7 @@ public abstract class BaseDanmaku {
     /**
      * 绘制用缓存
      */
-    public IDrawingCache<?> cache;
+    public volatile IDrawingCache<?> cache;
 
     /**
      * 是否是直播弹幕
@@ -228,7 +228,8 @@ public abstract class BaseDanmaku {
     }
 
     public boolean hasDrawingCache() {
-        return cache != null && cache.get() != null;
+        IDrawingCache<?> current = cache;
+        return current != null && current.get() != null;
     }
 
     public boolean isShown() {

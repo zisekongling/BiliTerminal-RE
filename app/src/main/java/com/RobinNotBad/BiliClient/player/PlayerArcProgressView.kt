@@ -88,7 +88,11 @@ class PlayerArcProgressView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun bind(seek: (Float, Boolean) -> Unit) { onSeek = seek }
+    fun bind(cancel: () -> Unit, seek: (Float, Boolean) -> Unit) {
+        onCancel = cancel
+        onSeek = seek
+    }
+    private var onCancel: (() -> Unit)? = null
 
     private var onSeek: ((Float, Boolean) -> Unit)? = null
 
@@ -125,7 +129,7 @@ class PlayerArcProgressView @JvmOverloads constructor(
 
     fun setIdle(isIdle: Boolean) {
         idle = isIdle
-        if (isIdle) dragging = false
+        if (isIdle) cancelDrag()
         invalidate()
     }
 
@@ -286,6 +290,11 @@ class PlayerArcProgressView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.pointerCount != 1) {
+            val consumed = dragging
+            cancelDrag()
+            return consumed
+        }
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -304,20 +313,28 @@ class PlayerArcProgressView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (dragging) update(event.x, event.y, true)
+                if (!dragging) return true
                 dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                invalidate()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                dragging = false
+                update(event.x, event.y, true)
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun cancelDrag() {
+        if (!dragging) return
+        dragging = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+        onCancel?.invoke()
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelDrag()
+        super.onDetachedFromWindow()
     }
 
     private fun update(x: Float, y: Float, finished: Boolean) {

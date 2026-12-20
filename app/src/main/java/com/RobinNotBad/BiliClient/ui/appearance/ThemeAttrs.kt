@@ -14,6 +14,7 @@ object ThemeAttrs {
 
     /** 取颜色属性的值；属性缺失时返回 [fallback]（默认不透明黑）。 */
     fun color(context: Context, attr: Int, fallback: Int = 0xFF000000.toInt()): Int {
+        ColorScheme.seedPalette(context)?.role(attr)?.let { return it }
         val value = TypedValue()
         return if (context.theme.resolveAttribute(attr, value, true)) value.data else fallback
     }

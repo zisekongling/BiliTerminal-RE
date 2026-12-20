@@ -38,23 +38,24 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 object ClassicSwitchFactory {
 
     /**
-     * 把 [root] 这棵树里所有 [MaterialSwitch] 就地换成 [SwitchMaterial]。
-     * 非经典风格直接返回，什么都不做。
+     * 经典档更换控件类。严格档只换轨道与滑块，沿用 MaterialSwitch 的点击、拖动及读屏语义。
      */
     fun applyTo(root: View?) {
-        if (root == null || !UiStyle.isClassic()) return
+        if (root == null) return
+        val style = UiStyle.current()
+        if (!UiStyle.isClassic(style) && !UiStyle.isStrict(style)) return
         val trace = AppearancePerfStats.enabled
         val t0 = if (trace) System.nanoTime() else 0L
         // 惰性分配：不含开关的页面（推荐/详情/评论/历史/收藏等）零列表分配
         var targets: MutableList<MaterialSwitch>? = null
         targets = collect(root, targets)
         val t1 = if (trace) System.nanoTime() else 0L
-        targets?.forEach { replace(it) }
+        if (UiStyle.isStrict(style)) targets?.forEach(WearShapes::toggle) else targets?.forEach(::replace)
         if (trace) {
             AppearancePerfStats.recordSwitchPass(
                 collectNs = t1 - t0,
                 replaceNs = System.nanoTime() - t1,
-                replacedCount = targets?.size ?: 0
+                replacedCount = if (UiStyle.isStrict(style)) 0 else (targets?.size ?: 0)
             )
         }
     }

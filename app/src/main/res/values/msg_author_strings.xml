@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 消息页未读通知作者条 -->
+    <string name="msg_author_unread_title">未读通知作者</string>
+    <string name="msg_author_unread_badge">%1$d</string>
+    <string name="msg_author_unread_a11y">%1$s，%2$d 条未读通知，点击查看</string>
+
+    <!-- 某位作者的未读通知详情页 -->
+    <string name="msg_author_page_title">%1$s 的未读通知</string>
+    <string name="msg_author_empty">这位作者的未读通知已经看完了</string>
+    <string name="msg_author_load_failed">未读通知加载失败，请稍后重试</string>
+</resources>

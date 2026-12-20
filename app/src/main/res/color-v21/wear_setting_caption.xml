@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 严格档设置行说明文字，取当前主题的 M3 角色。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:color="?attr/colorOnPrimaryContainer" />
+    <item android:color="?attr/colorOnSurfaceVariant" />
+</selector>

@@ -473,6 +473,22 @@ internal object RotaryEncoderSupport {
         )
 
     /**
+     * 表冠事件的方向：`+1` = 往列表下方（下一项）、`-1` = 往列表上方（上一项）、`0` = 不是表冠事件或没有量。
+     *
+     * 只看方向、不看量级，供「一格一档」的控件用（目前只有菜单的聚焦样式）：每收到一格就切一项，
+     * 不经过像素换算，灵敏度与 ROM 的滚动基准都不会让一格跳过好几项。
+     */
+    fun crownStepDirection(event: MotionEvent): Int {
+        if (CrownSourcePolicy.kindOf(event.action, event.source) == CrownSourcePolicy.NONE) return 0
+        val ratio = rawScrollRatio(event)
+        return when {
+            ratio < 0f -> 1
+            ratio > 0f -> -1
+            else -> 0
+        }
+    }
+
+    /**
      * 本机 `ViewConfiguration` 报上来的竖直滚动缩放值（`config_verticalScrollFactor`，正常机 = 64dp × density）。
      *
      * 这是**原值**，不保证可用：反馈 #235 的 OPPO Watch 4 Pro 报的是 **1px**（正常手表 64dp ≈ 128px，

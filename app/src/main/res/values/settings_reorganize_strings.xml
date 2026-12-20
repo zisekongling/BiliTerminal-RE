@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 设置整理方案（docs/superpowers/specs/2026-12-18-settings-reorganization.md） -->
+
+    <!-- 首页分组标题与短说明 -->
+    <string name="reorganize_player_root">播放与弹幕</string>
+    <string name="reorganize_player_root_desc">画质、后台、字幕</string>
+    <string name="reorganize_ui">外观与字体</string>
+    <string name="reorganize_ui_desc">字号、主题、布局</string>
+    <string name="reorganize_content">菜单与浏览</string>
+    <string name="reorganize_content_desc">启动页、搜索、推荐</string>
+    <string name="reorganize_groups_watch">手表操作</string>
+    <string name="reorganize_groups_watch_desc">返回、按键、省电</string>
+    <string name="reorganize_download">下载与存储</string>
+    <string name="reorganize_download_desc">离线画质、目录、清理</string>
+    <string name="reorganize_notify">消息与通知</string>
+    <string name="reorganize_notify_desc">私信、红点、追番</string>
+    <string name="reorganize_account">账号与登录</string>
+    <string name="reorganize_account_desc">登录、切换账号</string>
+    <string name="reorganize_disguise">伪装与隐私</string>
+    <string name="reorganize_disguise_desc">伪装、历史、数据上报</string>
+    <string name="reorganize_plugin_title">插件管理</string>
+    <string name="reorganize_plugin_desc">导入、管理已装插件</string>
+    <string name="reorganize_about">关于与帮助</string>
+    <string name="reorganize_about_desc">更新、公告、教程</string>
+    <string name="reorganize_search_moved">已归位到新分组</string>
+
+    <!-- 非播放器新分组标题与说明 -->
+    <string name="reorganize_groups_watch_back">返回与退出</string>
+    <string name="reorganize_groups_watch_back_desc">右滑返回、返回键与退后台</string>
+    <string name="reorganize_groups_watch_long">长按操作</string>
+    <string name="reorganize_groups_watch_long_desc">长按复制、操作面板与顶栏长按</string>
+    <string name="reorganize_groups_watch_perf">性能与省电</string>
+    <string name="reorganize_groups_watch_perf_desc">高性能、省电模式与异步加载</string>
+    <string name="reorganize_groups_watch_input">表冠与输入</string>
+    <string name="reorganize_groups_watch_input_desc">表冠滚动与缩放参数</string>
+    <string name="reorganize_groups_browse_search">搜索</string>
+    <string name="reorganize_groups_browse_search_desc">类别、排序、建议与历史</string>
+    <string name="reorganize_groups_browse_recommend">推荐与短视频</string>
+    <string name="reorganize_groups_browse_recommend_desc">去重、屏蔽词与内容来源</string>
+    <string name="reorganize_groups_browse_favorites">收藏夹</string>
+    <string name="reorganize_groups_browse_favorites_desc">虚拟合集与点击即播</string>
+    <string name="reorganize_groups_browse_follow">动态与关注</string>
+    <string name="reorganize_groups_browse_follow_desc">关注分组与最近更新的 UP 主</string>
+    <string name="reorganize_groups_browse_images">图片浏览</string>
+    <string name="reorganize_groups_browse_images_desc">长图填宽、预览比例与加载策略</string>
+    <string name="reorganize_groups_updates">更新偏好</string>
+    <string name="reorganize_groups_updates_desc">后台检查、静默下载与更新通道</string>
+
+    <!-- 迁入行标题 / 说明 -->
+    <string name="reorganize_groups_menu">启动页与菜单</string>
+    <string name="reorganize_groups_search_categories">搜索类别与排序</string>
+    <string name="reorganize_groups_search_history">显示搜索历史</string>
+    <string name="reorganize_groups_notice_desc">使用新提示条样式显示操作反馈</string>
+    <string name="reorganize_groups_cache_folder">缓存页文件夹入口</string>
+    <string name="reorganize_groups_refresh_gallery">刷新已下载视频的相册显示</string>
+    <string name="reorganize_groups_refresh_gallery_desc">按上方开关重新扫描当前下载目录，实际显示取决于系统相册</string>
+
+    <!-- 播放器任务子页 -->
+    <string name="reorganize_player_quality">播放画质</string>
+    <string name="reorganize_player_quality_desc">默认、Wi-Fi、移动网络与 DASH</string>
+    <string name="reorganize_player_sound">声音与后台</string>
+    <string name="reorganize_player_sound_desc">熄屏续播、通知条、音量与听歌</string>
+    <string name="reorganize_player_danmaku_desc">默认开关、样式、屏蔽与场景覆盖</string>
+    <string name="reorganize_player_subtitle_desc">默认策略、字号与 AI 字幕</string>
+    <string name="reorganize_player_habits">播放习惯</string>
+    <string name="reorganize_player_habits_desc">倍速、连播、循环与自动跳过</string>
+    <string name="reorganize_player_picture">画面与手势</string>
+    <string name="reorganize_player_picture_desc">方向、缩放、双击与滑动快进</string>
+    <string name="reorganize_player_interface">播放器界面</string>
+    <string name="reorganize_player_interface_desc">按钮布局、分段与顶栏状态</string>
+    <string name="reorganize_player_engine">播放器</string>
+    <string name="reorganize_player_engine_desc">切换内核、解码与兼容选项</string>
+    <string name="reorganize_player_engine_none">未选择</string>
+
+    <!-- 播放器折叠区标题 -->
+    <string name="reorganize_player_volume">音量与调音面板</string>
+    <string name="reorganize_player_danmaku_filter">显示与过滤</string>
+    <string name="reorganize_player_danmaku_scene">短视频与直播</string>
+    <string name="reorganize_player_danmaku_advanced">加载与缓存</string>
+    <string name="reorganize_player_collection">合集范围</string>
+    <string name="reorganize_player_gestures">进度与返回</string>
+    <string name="reorganize_player_longpress">长按加速与切换</string>
+    <string name="reorganize_player_top">顶栏信息</string>
+    <string name="reorganize_player_compat">解码与兼容</string>
+    <string name="reorganize_player_debug">调试与诊断</string>
+
+    <!-- 播放器行标题、状态与说明 -->
+    <string name="reorganize_player_base">默认画质</string>
+    <string name="reorganize_player_wifi">Wi-Fi 画质</string>
+    <string name="reorganize_player_mobile">移动网络画质</string>
+    <string name="reorganize_player_follow">跟随默认（%1$s）</string>
+    <string name="reorganize_player_background">熄屏继续播放</string>
+    <string name="reorganize_player_blocked">通知条已关，熄屏时仍会暂停</string>
+    <string name="reorganize_player_permission">若系统禁止通知权限，后台保活与媒体控件可能无法正常工作</string>
+    <string name="reorganize_player_danmaku_default">默认弹幕</string>
+    <string name="reorganize_player_subtitle_default">默认字幕策略</string>
+    <string name="reorganize_player_layout">按钮布局编辑器</string>
+    <string name="reorganize_player_expand">点击展开</string>
+    <string name="reorganize_player_collapse">点击收起</string>
+    <string name="reorganize_player_changed">%1$s · 已改 %2$d 项</string>
+    <string name="reorganize_player_requires">需先开启「%1$s」</string>
+    <string name="reorganize_player_require_speed">需先将默认倍速设为「自定义」</string>
+    <string name="reorganize_player_require_subtitle">仅在默认字幕策略为「自行选择」时生效</string>
+    <string name="reorganize_player_placement_missing">该按钮或元素已不在当前布局中</string>
+    <string name="reorganize_player_dash_desc">1080P 及以上优先使用 DASH 音视频分轨播放（云端熔断时临时停用，保留本机偏好）</string>
+    <string name="reorganize_player_dash_forced">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机选择不会被改动，恢复后自动生效。</string>
+
+    <!-- 播放器搜索关键词 -->
+    <string name="reorganize_player_quality_keywords">默认画质 清晰度 播放画质</string>
+    <string name="reorganize_player_mobile_keywords">流量画质 蜂窝画质 移动数据画质</string>
+    <string name="reorganize_player_bg_keywords">熄屏 锁屏继续听 后台播放</string>
+    <string name="reorganize_player_size_keywords">字号 字体大小</string>
+    <string name="reorganize_player_speed_keywords">弹幕速度 停留时长</string>
+    <string name="reorganize_player_sound_keywords">声音 静音 耳机 外放</string>
+    <string name="reorganize_player_layout_keywords">假播放器 自定义按钮 工具栏</string>
+</resources>

@@ -1,4 +1,4 @@
-﻿package com.RobinNotBad.BiliClient.player
+package com.RobinNotBad.BiliClient.player
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -68,6 +68,9 @@ object PlayerSettingsGroups {
     /** 听歌模式：智能预缓存、歌词来源兜底（可选）、按列表独立断点续听。 */
     const val AUDIO_LISTEN = "audio_listen"
 
+    /** DASH 双流：开关、清晰度阈值、编码偏好、CDN 竞速/切流/拉黑、预热（26.12.16 新增）。 */
+    const val DASH = "dash"
+
     /**
      * 一组设置。
      *
@@ -109,8 +112,8 @@ object PlayerSettingsGroups {
         SettingsAdapter.ListChooseHolder.ListChooseExtra(displayNames, actualValues)
     )
 
-    /** 全部九组，顺序即「完整设置」页的顺序。每次调用都重新生成（含读存档的默认值迁移）。 */
-    fun build(context: Context): List<Group> {
+    /** 保留原分组供按钮卡片与设置目录使用，搜索预热不扫描听歌缓存目录。 */
+    fun build(context: Context, includeCacheUsage: Boolean = true): List<Group> {
         // 「播放默认值」各项的默认模式统一由**旧开关**迁移而来，保证升级后行为不变：
         // 旧开关为 true → 默认「开」，否则「关」。（旧键仍在 SettingsKeys 里，标了 legacy）
         val loopDefault = if (SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LOOP, false))
@@ -139,7 +142,8 @@ object PlayerSettingsGroups {
             Group(DECODE, context.getString(R.string.setting_player_group_decode), decode(context)),
             Group(DANMAKU, context.getString(R.string.setting_player_group_danmaku), danmaku(context)),
             Group(SUBTITLE, context.getString(R.string.setting_player_group_subtitle), subtitle(context)),
-            Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context)),
+            Group(AUDIO_LISTEN, context.getString(R.string.setting_player_group_audio_listen), audioListen(context, includeCacheUsage)),
+            Group(DASH, context.getString(R.string.setting_player_group_dash), dash(context)),
             Group(TOOLBAR, context.getString(R.string.setting_player_group_toolbar), toolbar(context))
         )
     }
@@ -246,8 +250,7 @@ object PlayerSettingsGroups {
         ),
         SettingSection("switch", context.getString(R.string.setting_player_swipe_seek),
             SettingsKeys.PLAYER_SWIPE_SEEK, context.getString(R.string.desc_setting_player_swipe_seek), "false"),
-        // 控制台反馈 #449：进度条阻尼（默认开）。放在「左右滑动控制进度」下面，因为它们改的是同一件事
-        // 的两种手势：横滑调进度、直接拖进度条。关掉回到原来「点哪跳哪」的绝对映射。
+        // #449：只调整上一项的画面横滑手势，不改变底部进度条。
         SettingSection("switch", context.getString(R.string.setting_player_seek_damping),
             SettingsKeys.PLAYER_SEEK_DAMPING, context.getString(R.string.desc_player_seek_damping), "true"),
         // 反馈 #117 / #135 / #139②：播放页退不出去的根治开关。
@@ -406,6 +409,11 @@ object PlayerSettingsGroups {
             context.getString(R.string.desc_player_ui_battery_percent), "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_show_clock),
             SettingsKeys.PLAYER_UI_SHOW_CLOCK, "", "true"))
+        out.add(SettingSection("switch", context.getString(R.string.setting_player_ui_status_when_hidden),
+            SettingsKeys.PLAYER_UI_STATUS_WHEN_HIDDEN, context.getString(R.string.desc_player_ui_status_when_hidden), "false"))
+        out.add(listChoose(context.getString(R.string.setting_player_ui_status_scale),
+            SettingsKeys.PLAYER_UI_STATUS_SCALE, context.getString(R.string.desc_player_ui_status_scale),
+            PlayerStatusPolicy.DEFAULT_SCALE, PlayerStatusPolicy.scaleLabels, PlayerStatusPolicy.scaleValues))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_show_online),
             SettingsKeys.PLAYER_SHOW_ONLINE, context.getString(R.string.desc_showonline),
             "false"))
@@ -623,8 +631,9 @@ object PlayerSettingsGroups {
      * 旧键 [SettingsKeys.PLAYER_UI_SHOW_ROTATE_BTN] 等保留在存档里（不迁移、不读取），
      * 免得用户升级回来看到旧值被清空而疑惑。
      */
-    private fun audioListen(context: Context): List<SettingSection> {
-        val currentSize = AudioPrefetchCachePolicy.formatSizeMb(AudioPrefetchManager.totalCacheBytes(context))
+    private fun audioListen(context: Context, includeCacheUsage: Boolean): List<SettingSection> {
+        val currentSize = if (includeCacheUsage)
+            AudioPrefetchCachePolicy.formatSizeMb(AudioPrefetchManager.totalCacheBytes(context)) else null
         return listOf(
             SettingSection(
                 "switch",
@@ -645,7 +654,7 @@ object PlayerSettingsGroups {
                 "nav",
                 context.getString(R.string.setting_audio_prefetch_clear),
                 "audio_prefetch_clear_btn",
-                context.getString(R.string.desc_audio_prefetch_clear, currentSize),
+                currentSize?.let { context.getString(R.string.desc_audio_prefetch_clear, it) }.orEmpty(),
                 "",
                 SettingsAdapter.NavExtra(R.drawable.icon_menu, {
                     val freed = AudioPrefetchManager.clearAllCache(context)
@@ -666,13 +675,106 @@ object PlayerSettingsGroups {
             ),
             SettingSection(
                 "switch",
+                context.getString(R.string.setting_audio_notification),
+                SettingsKeys.AUDIO_NOTIFICATION,
+                context.getString(R.string.desc_audio_notification),
+                "true"
+            ),
+            SettingSection(
+                "switch",
                 context.getString(R.string.setting_audio_crown_volume),
                 SettingsKeys.AUDIO_CROWN_VOLUME,
                 context.getString(R.string.desc_audio_crown_volume),
                 "true"
+            ),
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_system_volume),
+                SettingsKeys.AUDIO_SYSTEM_VOLUME,
+                context.getString(R.string.desc_audio_system_volume),
+                "false"
             )
         ) + OptionalFeatures.audioLyricSettingsSections(context)
     }
+
+    /**
+     * DASH 双流组（26.12.16 用户要求：把 DASH 的调整参数放进设置页）。
+     *
+     * 存档键与默认值都在 [DashSettings] 里，这里只负责摆行；播放器每次取流 / 代理起播都重读存档，
+     * 改完即生效（无需重进播放页）。
+     */
+    private fun dash(context: Context): List<SettingSection> {
+        // 26.12.17 起这组接入云控：回显与生效值统一走 DashSettings（本机显式值优先，否则云端默认；
+        // 总开关另受「紧急熔断」压制成关）。首行说明当前是普通模式还是熔断模式。
+        val cloud = DashCloudConfig.current()
+        val cloudNote = if (cloud.forceDisable) R.string.reorganize_player_dash_forced else R.string.note_player_dash_cloud
+        return listOf(
+            SettingSection("note", "", "", context.getString(cloudNote), ""),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
+                context.getString(R.string.reorganize_player_dash_desc), "true", {
+                    // 开关表示用户选择，临时强制停用单独说明，解除限制后仍沿用原偏好。
+                    SharedPreferencesUtil.getBoolean(DashSettings.KEY_ENABLED, cloud.defaults.enabled)
+                }),
+            SettingSection(
+                "list_choose",
+                context.getString(R.string.setting_player_dash_threshold),
+                DashSettings.KEY_THRESHOLD_QN,
+                context.getString(R.string.desc_player_dash_threshold),
+                DashRoutingPolicy.DASH_MIN_QN.toString(),
+                SettingsAdapter.ListChooseHolder.ListChooseExtra(
+                    listOf("1080P", "1080P60", "4K"),
+                    listOf("80", "116", "120"),
+                    readValue = { DashSettings.thresholdQn().toString() },
+                    saveValue = { value ->
+                        val qn = value.trim().toIntOrNull()
+                        if (qn != null) SharedPreferencesUtil.putInt(DashSettings.KEY_THRESHOLD_QN, qn)
+                    }
+                )
+            ),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_prefer_hevc), DashSettings.KEY_PREFER_HEVC,
+                context.getString(R.string.desc_player_dash_prefer_hevc), "false", { DashSettings.preferHevc() }),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_cdn_race), DashSettings.KEY_CDN_RACE,
+                context.getString(R.string.desc_player_dash_cdn_race), "true", { DashSettings.cdnRace() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_switch_kbps), DashSettings.KEY_SWITCH_KBPS,
+                context.getString(R.string.desc_player_dash_switch_kbps), "200", { DashSettings.switchKbps() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_blacklist_sec), DashSettings.KEY_BLACKLIST_SEC,
+                context.getString(R.string.desc_player_dash_blacklist_sec), "300", { DashSettings.blacklistSeconds() }),
+            dashSwitch(
+                context.getString(R.string.setting_player_dash_preload), DashSettings.KEY_PRELOAD,
+                context.getString(R.string.desc_player_dash_preload), "true", { DashSettings.preloadEnabled() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_preload_delay), DashSettings.KEY_PRELOAD_DELAY_MS,
+                context.getString(R.string.desc_player_dash_preload_delay), "300", { DashSettings.preloadDelayMs() }),
+            dashInput(
+                context.getString(R.string.setting_player_dash_preload_chunk), DashSettings.KEY_PRELOAD_CHUNK_KB,
+                context.getString(R.string.desc_player_dash_preload_chunk), "256",
+                { DashSettings.preloadChunkBytes() / 1024 })
+        )
+    }
+
+    /** DASH 开关行：回显走 [read]（合并云端默认与熔断后的生效值）；用户一拨就写本机值，从此本机优先。 */
+    private fun dashSwitch(
+        name: String, key: String, desc: String, default: String, read: () -> Boolean
+    ) = SettingSection(
+        "switch", name, key, desc, default,
+        SettingsAdapter.SwitchExtra(readValue = read)
+    )
+
+    /** DASH 整数输入行：回显走 [read]；用户输入合法整数才写本机值，空串 / 非法输入不落盘。 */
+    private fun dashInput(
+        name: String, key: String, desc: String, default: String, read: () -> Int
+    ) = SettingSection(
+        "input_int", name, key, desc, default,
+        SettingsAdapter.InputExtra(
+            save = { text -> text.trim().toIntOrNull()?.let { SharedPreferencesUtil.putInt(key, it) } },
+            readInt = read
+        )
+    )
 
     private fun toolbar(context: Context) = listOf(
         SettingSection("input_float", context.getString(R.string.setting_player_interaction_choice_size),

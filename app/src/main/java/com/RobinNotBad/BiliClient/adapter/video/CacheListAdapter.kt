@@ -3,8 +3,10 @@ package com.RobinNotBad.BiliClient.adapter.video
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.view.LayoutInflater
 import android.view.View
@@ -29,9 +31,11 @@ import com.RobinNotBad.BiliClient.util.CacheSubtitle
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.GlideUtil
+import com.RobinNotBad.BiliClient.util.LocalCacheResumeState
 import com.RobinNotBad.BiliClient.util.LocalListSort
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -86,7 +90,7 @@ class CacheListAdapter(
          */
         private const val TYPE_GOTO_FOLDERS = 7
         private val selectionChanged = Any()
-        private val durationChanged = Any()
+        private val detailsChanged = Any()
 
     }
 
@@ -275,7 +279,23 @@ class CacheListAdapter(
         val videoIndex = videoList.indexOfFirst { it === video }
         if (videoIndex < 0) return
         val position = flatItems.indexOfFirst { it.type == TYPE_VIDEO_ITEM && it.videoIndex == videoIndex }
-        if (position >= 0) notifyItemChanged(position, durationChanged)
+        if (position >= 0) notifyItemChanged(position, detailsChanged)
+    }
+
+    internal fun applyResumeChanges(
+        updates: Map<String, LocalCacheResumeState.Progress>,
+        visibilityChanged: Boolean
+    ) {
+        if (updates.isEmpty() && !visibilityChanged) return
+        val changed = LocalCacheResumeState.applyToRows(videoList, updates).toHashSet()
+        if (changed.isEmpty() && !visibilityChanged) return
+        flatItems.forEachIndexed { position, item ->
+            if (item.type != TYPE_VIDEO_ITEM) return@forEachIndexed
+            val video = videoList.getOrNull(item.videoIndex) ?: return@forEachIndexed
+            if (video in changed || (visibilityChanged && video.resumeMs > 0L)) {
+                notifyItemChanged(position, detailsChanged)
+            }
+        }
     }
 
     private fun rebuildFlatList() {
@@ -572,7 +592,7 @@ class CacheListAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
         // 多次勾选和时长回填可被合并。换行、复用或收到未知通知时仍走完整绑定。
         if (holder !is VideoItemHolder || payloads.isEmpty() ||
-            payloads.any { it !== selectionChanged && it !== durationChanged }
+            payloads.any { it !== selectionChanged && it !== detailsChanged }
         ) return onBindViewHolder(holder, position)
 
         val item = flatItems.getOrNull(position)
@@ -581,7 +601,7 @@ class CacheListAdapter(
             videoList.getOrNull(item.videoIndex) !== video
         ) return onBindViewHolder(holder, position)
 
-        if (durationChanged in payloads) holder.showDetails(video)
+        if (detailsChanged in payloads) holder.showDetails(video)
         if (selectionChanged in payloads) {
             applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
         }
@@ -762,6 +782,10 @@ class CacheListAdapter(
     // 勾选态的绘制统一在 SelectionStyle（口径与理由见那边注释），这里只在绑定时按集合调用。
 
     private fun playVideo(video: LocalVideo) {
+        // 互动视频缓存和普通视频放在同一个缓存列表里，但播放要交给私有侧的离线互动流程：
+        // 直接起根分镜、带着原始图数据，不能进普通多 P 选页（那些分镜不是「第 1 P / 第 2 P」）。
+        val host = context as? Activity
+        if (host != null && OptionalFeatures.openOfflineInteractionCache(host, video.title, video.externalRoot)) return
         // 缓存页「点了就播」：功能一（虚拟合集）只决定播单条还是整夹连播。
         // 功能二（收藏夹视频点击即播）只管收藏夹——本地文件没有「视频详情页」这个主流程，
         // 点缓存视频却弹出详情页/什么都不做都很怪，所以这里不看功能二。
@@ -798,6 +822,8 @@ class CacheListAdapter(
      * 两条路必须共用同一份「怎么把一条本机缓存播出去」的实现，别再各写一遍。
      */
     fun playSingleVideo(video: LocalVideo) {
+        val host = context as? Activity
+        if (host != null && OptionalFeatures.openOfflineInteractionCache(host, video.title, video.externalRoot)) return
         // 反馈 #164：以前这里按**扁平文件数**猜布局——1 个当单文件、2 个当 DASH 双文件、
         // 更多才开选页。问题在于「两个已缓存的分 P、每页各一个合并好的 mp4」也正好是 2 个文件，
         // 于是被当成一页的 video+audio：第 2 集永远点不到，还会被当音轨塞给第 1 集配音。
@@ -947,10 +973,19 @@ class CacheListAdapter(
             val size = String.format(Locale.CHINA, "%.1f", video.size / 1000000f) + "MB"
             val qualityTag = if (video.qualityList != null && video.qualityList!!.isNotEmpty())
                 " [" + video.qualityList!![0] + "]" else ""
+            // 互动缓存的每个分镜都是独立 cid，扫出来的 pageList 不是普通合集的分 P；
+            // 只用来展示「互动视频」，不能让剧情分支数量伪装成页数。
+            val interactive = video.externalRoot?.let { root ->
+                itemView.context.hostActivityOrNull()?.let {
+                    OptionalFeatures.isOfflineInteractionCache(it, video.title, root)
+                }
+            } == true
             // 反馈 #164：合集在列表里只有一条，不标页数用户会以为后面几集没缓存上。
             // 页数以磁盘上真扫到的 pageList 为准（下载中/没成品的那页不算）。
-            val pageTag = if (video.pageList != null && video.pageList!!.size > 1)
+            val pageTag = if (!interactive && video.pageList != null && video.pageList!!.size > 1)
                 " · " + UiText.fmt("共%1\$sP", video.pageList!!.size) else ""
+            val interactiveTag = if (interactive)
+                " · " + itemView.context.getString(R.string.cache_interactive_tag) else ""
             // 只读的「外部」来源（别的分支的目录，见 util/ExternalCacheRoots）：必须标出来，
             // 否则用户会以为这条能删、能换分辨率，长按发现菜单少了一大半
             // 外部条目再带上它在对方分支所属的夹：用户能看出这条搬过来会落到哪个分组
@@ -988,7 +1023,7 @@ class CacheListAdapter(
             // 标记放最前面：副标题一行放不下时尾部先被裁，而「上次看到」正是这条卡片最该被看到的信息。
             // 标记与后面的体积之间要留「·」：原来直接黏成「…12:34 / 45:10125.3MB」（反馈 #357）。
             extra.text = resumeTag + CacheSubtitle.separatorAfter(resumeTag) +
-                size + qualityTag + pageTag + externalTag
+                size + qualityTag + interactiveTag + pageTag + externalTag
 
             // holder 会复用，所以两条分支都必须显式设置可见性。
             duration?.let { badge ->
@@ -1037,4 +1072,14 @@ class CacheListAdapter(
             }
         }
     }
+}
+
+/** RecyclerView 的 context 可能是主题包装层，沿 baseContext 找到宿主才能查需要 Activity 的门面。 */
+private fun Context.hostActivityOrNull(): Activity? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is Activity) return current
+        current = (current as? ContextWrapper)?.baseContext
+    }
+    return null
 }

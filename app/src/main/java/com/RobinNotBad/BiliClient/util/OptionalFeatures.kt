@@ -2013,4 +2013,174 @@ object OptionalFeatures {
         Logu.w("OptionalFeatures", "blackroomCommentFragment failed: " + e.message)
         null
     }
+
+    // ==================== 旧播放器控制层的可选工具挂点 ====================
+
+    /**
+     * 旧版控制层重摆按钮后调用，让可选功能有机会往右列补自己的工具按钮。
+     *
+     * 公开构建里没有实现方，这里是 no-op；私有实现不在场时播放器行为不变。
+     * 新 UI 分支不调用：它由另一套 overlay 接管，不共用旧按钮槽位。
+     */
+    fun refreshPlayerToolbar(activity: Activity) {
+        try {
+            holderMethod("refreshPlayerToolbar", Activity::class.java)?.invoke(null, activity)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "refreshPlayerToolbar failed: " + e.message)
+        }
+    }
+
+    /**
+     * 旧播放器弹出互动选项后调用：让私有实现把原生大选项板换成手表可用的紧凑样式。
+     *
+     * 公开构建里是 no-op，原有选项的尺寸、间距、点击回调全部不变；私有实现只重排
+     * 与美化已经带有点击回调的子 View，不接触图数据与选择逻辑。
+     */
+    fun styleInteractionChoices(activity: Activity, container: ViewGroup) {
+        try {
+            holderMethod(
+                "styleInteractionChoices",
+                Activity::class.java,
+                ViewGroup::class.java
+            )?.invoke(null, activity, container)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "styleInteractionChoices failed: " + e.message)
+        }
+    }
+
+    /**
+     * 当前播放页是不是私有互动离线包。公开构建/普通在线和本地视频都返回 false。
+     */
+    fun isOfflineInteraction(activity: Activity): Boolean {
+        return try {
+            holderMethod("isOfflineInteraction", Activity::class.java)?.invoke(null, activity) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "isOfflineInteraction failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 从离线包恢复互动状态；返回 true 表示已接管，不再走在线取图/取边。
+     */
+    fun loadOfflineInteraction(activity: Activity): Boolean {
+        return try {
+            holderMethod("loadOfflineInteraction", Activity::class.java)?.invoke(null, activity) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "loadOfflineInteraction failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 离线包内处理一次互动选项；返回 true 表示已接管，不再走在线取边/在线取流。
+     */
+    fun handleOfflineInteractionChoice(activity: Activity, choice: Any): Boolean {
+        return try {
+            val method = holderMethod(
+                "handleOfflineInteractionChoice",
+                Activity::class.java,
+                // 私有侧签名是 (Activity, Any)，Kotlin 的 Any 编译后是 java.lang.Object。
+                // 不能按 InteractionChoice 精确匹配，否则 getMethod 找不到方法并静默返回 false。
+                Any::class.java
+            )
+            method?.invoke(null, activity, choice) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleOfflineInteractionChoice failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 普通缓存页点中一条缓存时先问私有实现：它是不是互动视频缓存？
+     * 返回 true 表示已由私有实现起播（或已提示尚未缓存完），公开侧不要再走普通多 P 播放。
+     * 公开构建恒为 false，普通缓存行为不变。
+     */
+    fun openOfflineInteractionCache(activity: Activity, title: String, externalRoot: String?): Boolean {
+        return try {
+            holderMethod(
+                "openOfflineInteractionCache",
+                Activity::class.java,
+                String::class.java,
+                String::class.java
+            )?.invoke(null, activity, title, externalRoot) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "openOfflineInteractionCache failed: " + e.message)
+            false
+        }
+    }
+
+    /** 整夹连播 / 听歌队列用它跳过互动视频缓存，避免把各个分镜当成普通多 P 或音频曲目。 */
+    fun isOfflineInteractionCache(activity: Activity, title: String, externalRoot: String?): Boolean {
+        return try {
+            holderMethod(
+                "isOfflineInteractionCache",
+                Activity::class.java,
+                String::class.java,
+                String::class.java
+            )?.invoke(null, activity, title, externalRoot) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "isOfflineInteractionCache failed: " + e.message)
+            false
+        }
+    }
+    /** 互动时间线页的请求码；结果只用于把当前播放定位到时间线选中的分镜。 */
+    const val REQUEST_INTERACTION_TIMELINE = 0x4956
+
+    /**
+     * 接收互动时间线选中的节点/选项。私有实现按当前是离线包还是在线互动播放决定换边、换流。
+     * 普通页面或其他请求码直接忽略；公开构建恒为 false。
+     */
+    fun handleInteractionTimelineJump(
+        activity: Activity,
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ): Boolean {
+        if (requestCode != REQUEST_INTERACTION_TIMELINE || resultCode != Activity.RESULT_OK) return false
+        return try {
+            holderMethod(
+                "handleInteractionTimelineJump",
+                Activity::class.java,
+                Integer.TYPE,
+                Integer.TYPE,
+                Intent::class.java,
+            )?.invoke(null, activity, requestCode, resultCode, data) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleInteractionTimelineJump failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 普通视频下载入队前交给可选实现判断：是否为需要整套缓存的视频，以及是否已经接管这次入队。
+     * 返回 false 时调用方继续原来的单视频入队；公开构建始终返回 false，不增加请求、不改变队列。
+     */
+    fun handleInteractiveDownload(
+        context: Context,
+        aid: Long,
+        cid: Long,
+        title: String,
+        cover: String,
+        qn: Int,
+        downloadType: String,
+        audioUrl: String,
+    ): Boolean {
+        return try {
+            holderMethod(
+                "handleInteractiveDownload",
+                Context::class.java,
+                java.lang.Long.TYPE,
+                java.lang.Long.TYPE,
+                String::class.java,
+                String::class.java,
+                Integer.TYPE,
+                String::class.java,
+                String::class.java,
+            )?.invoke(null, context, aid, cid, title, cover, qn, downloadType, audioUrl) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "handleInteractiveDownload failed: " + e.message)
+            false
+        }
+    }
 }

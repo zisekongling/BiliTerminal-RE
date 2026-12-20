@@ -17,8 +17,7 @@
             android:textAppearance="@style/TextAppearance.ReBili.CardTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/text_cellsettingchoose_04"
-            android:textSize="?attr/reBiliTextSizeCardTitle" />
+            android:text="@string/text_cellsettingchoose_04" />
 
         <RadioGroup
             android:layout_width="match_parent"
@@ -29,16 +28,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/text_cellsettingchoose_03"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.ReBili.Body" />
 
             <com.google.android.material.radiobutton.MaterialRadioButton
                 android:id="@+id/setting_choose_vanilla"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/text_cellsettingchoose_02"
-                android:textColor="?android:attr/textColorPrimary"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.ReBili.Body" />
         </RadioGroup>
 
         <TextView
@@ -47,8 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="@string/text_cellsettingchoose_01"
-            android:textSize="?attr/reBiliTextSizeCardCaption" />
+            android:text="@string/text_cellsettingchoose_01" />
 
     </LinearLayout>
 

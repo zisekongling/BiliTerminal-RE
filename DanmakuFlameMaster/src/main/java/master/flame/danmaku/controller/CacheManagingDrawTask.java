@@ -21,6 +21,10 @@ import android.os.HandlerThread;
 import android.os.Message;
 import android.util.Pair;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
 import master.flame.danmaku.danmaku.model.AbsDisplayer;
 import master.flame.danmaku.danmaku.model.BaseDanmaku;
 import master.flame.danmaku.danmaku.model.DanmakuTimer;
@@ -187,9 +191,9 @@ public class CacheManagingDrawTask extends DrawTask {
 
         private int mScreenSize = 3;
 
-        private CacheHandler mHandler;
+        private volatile CacheHandler mHandler;
 
-        private boolean mEndFlag;
+        private volatile boolean mEndFlag;
 
         public CacheManager(int maxSize, int screenSize) {
             mEndFlag = false;
@@ -208,18 +212,18 @@ public class CacheManagingDrawTask extends DrawTask {
 
         @Override
         public void addDanmaku(BaseDanmaku danmaku) {
-            if (mHandler != null) {
-                if (danmaku.isLive) {
-                    if (danmaku.forceBuildCacheInSameThread) {
-                        if (!danmaku.isTimeOut()) {
-                            mHandler.createCache(danmaku);
-                        }
-                    } else {
-                        mHandler.obtainMessage(CacheHandler.BIND_CACHE, danmaku).sendToTarget();
-                    }
-                } else {
-                    mHandler.obtainMessage(CacheHandler.ADD_DANMAKKU, danmaku).sendToTarget();
+            CacheHandler handler = mHandler;
+            if (handler == null || mEndFlag) {
+                return;
+            }
+            if (!danmaku.isLive) {
+                handler.requestCache(danmaku);
+            } else if (danmaku.forceBuildCacheInSameThread) {
+                if (!danmaku.isTimeOut()) {
+                    handler.createCache(danmaku);
                 }
+            } else {
+                handler.obtainMessage(CacheHandler.BIND_CACHE, danmaku).sendToTarget();
             }
         }
 
@@ -386,29 +390,21 @@ public class CacheManagingDrawTask extends DrawTask {
             return true;
         }
 
-        private void clearTimeOutCaches() {
-            clearTimeOutCaches(mTimer.currMillisecond);
-        }
-
-        private void clearTimeOutCaches(long time) {
+        private boolean clearTimeOutCaches(int limit) {
             IDanmakuIterator it = mCaches.iterator();
             while (it.hasNext() && !mEndFlag) {
                 BaseDanmaku val = it.next();
-                if (val.isTimeOut()) {
-                    synchronized (mDrawingNotify) {
-                        try {
-                            mDrawingNotify.wait(30);
-                        } catch (InterruptedException e) {
-                            e.printStackTrace();
-                            break;
-                        }
-                    }
-                    entryRemoved(false, val, null);
-                    it.remove();
-                } else {
+                if (!val.isTimeOut()) {
                     break;
                 }
+                if (limit == 0) {
+                    return true;
+                }
+                entryRemoved(false, val, null);
+                it.remove();
+                limit--;
             }
+            return false;
         }
 
         private BaseDanmaku findReuseableCache(BaseDanmaku refDanmaku,
@@ -478,14 +474,31 @@ public class CacheManagingDrawTask extends DrawTask {
 
             public static final int BIND_CACHE = 0x12;
 
-            private boolean mPause;
+            private static final int PREFETCH_BATCH_SIZE = 4;
+            private static final int RECYCLE_BATCH_SIZE = 8;
+
+            // 按对象区分同文弹幕。只锁登记和投递，生成位图时让绘制线程继续提交请求。
+            private final Set<BaseDanmaku> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+
+            private volatile boolean mPause;
 
             private boolean mSeekedFlag;
 
-            private boolean mCancelFlag;
+            private volatile boolean mCancelFlag;
 
             public CacheHandler(android.os.Looper looper) {
                 super(looper);
+            }
+
+            private void requestCache(BaseDanmaku item) {
+                synchronized (pending) {
+                    if (mPause || mEndFlag || !pending.add(item)) {
+                        return;
+                    }
+                    if (!sendMessage(obtainMessage(ADD_DANMAKKU, item))) {
+                        pending.remove(item);
+                    }
+                }
             }
 
             public void requestCancelCaching() {
@@ -523,7 +536,13 @@ public class CacheManagingDrawTask extends DrawTask {
                         break;
                     case ADD_DANMAKKU:
                         BaseDanmaku item = (BaseDanmaku) msg.obj;
-                        addDanmakuAndBuildCache(item);
+                        try {
+                            addDanmakuAndBuildCache(item);
+                        } finally {
+                            synchronized (pending) {
+                                pending.remove(item);
+                            }
+                        }
                         break;
                     case BIND_CACHE:
                         BaseDanmaku danmaku = (BaseDanmaku) msg.obj;
@@ -556,7 +575,10 @@ public class CacheManagingDrawTask extends DrawTask {
                         }
                         break;
                     case CLEAR_TIMEOUT_CACHES:
-                        clearTimeOutCaches();
+                        // 分批回收，间隔内优先处理当前帧的缺图请求。
+                        if (clearTimeOutCaches(RECYCLE_BATCH_SIZE) && !hasMessages(CLEAR_TIMEOUT_CACHES)) {
+                            sendEmptyMessageDelayed(CLEAR_TIMEOUT_CACHES, 30);
+                        }
                         break;
                     case SEEK:
                         Long seekMills = (Long) msg.obj;
@@ -569,7 +591,7 @@ public class CacheManagingDrawTask extends DrawTask {
                             if (seekCacheTime > oldCacheTime || firstCacheTime - seekCacheTime > mContext.mDanmakuFactory.MAX_DANMAKU_DURATION) {
                                 evictAllNotInScreen();
                             } else {
-                                clearTimeOutCaches();
+                                clearTimeOutCaches(Integer.MAX_VALUE);
                             }
                             prepareCaches(true);
                             resume();
@@ -695,6 +717,7 @@ public class CacheManagingDrawTask extends DrawTask {
                 int orderInScreen = 0;
                 int currScreenIndex = 0;
                 int sizeInScreen = danmakus.size();
+                int prefetched = 0;
 //                String message = "";
                 while (!mPause && !mCancelFlag) {
                     boolean hasNext = itr.hasNext();
@@ -737,15 +760,27 @@ public class CacheManagingDrawTask extends DrawTask {
                         }
                     }
 
-                    if (!repositioned) {
+                    if (!repositioned && prefetched == PREFETCH_BATCH_SIZE) {
+                        // 同一线程还要补画当前帧缺失的位图，避免大段预取占住消息队列。
+                        synchronized (pending) {
+                            if (!pending.isEmpty()) {
+                                break;
+                            }
+                        }
                         try {
                             synchronized (mDrawingNotify) {
-                                mDrawingNotify.wait(sleepTime);
+                                if (sleepTime > 0 && !mEndFlag) {
+                                    mDrawingNotify.wait(sleepTime);
+                                }
                             }
                         } catch (InterruptedException e) {
-                            e.printStackTrace();
+                            Thread.currentThread().interrupt();
                             break;
                         }
+                        if (mPause || mCancelFlag || mEndFlag) {
+                            break;
+                        }
+                        prefetched = 0;
                     }
 
                     // build cache
@@ -755,6 +790,7 @@ public class CacheManagingDrawTask extends DrawTask {
                     }
 
                     if (!repositioned) {
+                        prefetched++;
                         consumingTime = SystemClock.uptimeMillis() - startTime;
                         if (consumingTime >= DanmakuFactory.COMMON_DANMAKU_DURATION * mScreenSize) {
 //                            message = "break at consumingTime out:" + consumingTime;
@@ -886,8 +922,11 @@ public class CacheManagingDrawTask extends DrawTask {
             }
 
             public void pause() {
-                mPause = true;
-                removeCallbacksAndMessages(null);
+                synchronized (pending) {
+                    mPause = true;
+                    removeCallbacksAndMessages(null);
+                    pending.clear();
+                }
                 sendEmptyMessage(QUIT);
             }
 

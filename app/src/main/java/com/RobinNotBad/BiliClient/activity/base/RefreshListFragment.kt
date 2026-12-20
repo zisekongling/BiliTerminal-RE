@@ -55,6 +55,7 @@ open class RefreshListFragment : BaseFragment() {
         emptyText = emptyView?.text
         swipeRefreshLayout = view.findViewById(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setColorSchemeColors(ColorScheme.PRIMARY)
+        swipeRefreshLayout.adaptLegacyRefreshDistance()
         swipeRefreshLayout.isEnabled = false
         swipeRefreshLayout.isRefreshing = true
         recyclerView = view.findViewById(R.id.recyclerView)

@@ -82,6 +82,8 @@ class ShortVideoNewUi(
         fun currentSpeed(): Float
         /** 当前音量百分比（「更多」底注里显示）。 */
         fun currentVolumePercent(): Int
+        /** 「旋转画面」：把画面顺时针转 90°（反馈 #635）。 */
+        fun rotateVideo()
         /** 表冠换条：+1 下一条 / -1 上一条，复用竖向 pager 的既有翻页链路。 */
         fun switchVideo(offset: Int): Boolean
         /** 「只看 TA」：null = 当前这条钉在第 0 位继续播；非 null = 从那条开始。 */
@@ -1279,10 +1281,10 @@ class ShortVideoNewUi(
     }
 
     /**
-     * 「更多」面板——整屏压暗 + 3x3 网格，与播放器 v2 稿的 morePanel 同一个控件形态。
+     * 「更多」面板——整屏压暗 + 三列网格，与播放器 v2 稿的 morePanel 同一个控件形态。
      *
      * 设计稿 moreBody 的注释：「与 v2 稿 morePanel 同尺寸（圆屏格 46x46 / 间距 4，
-     * 方屏格 64x58 / 间距 6）；短视频只有 9 项，一页放完，不要页码点」。
+     * 方屏格 64x58 / 间距 6）；短视频一页放完，不要页码点」。
      * 所以它不是底部弹层，也不分页。
      */
     private fun showMore() {
@@ -1336,6 +1338,12 @@ class ShortVideoNewUi(
         MoreEntry(R.drawable.ic_sv_ext, null, UiText.of("完整详情"), false) {
             openFullDetail(); false
         },
+        MoreEntry(R.drawable.ic_player_v2_rotate, null, activity.getString(activity.nextOrientationLabel()), false) {
+            activity.togglePlaybackOrientation(); false
+        },
+        MoreEntry(R.drawable.ic_sv_rotate, null, UiText.of("旋转画面"), false) {
+            host.rotateVideo(); false
+        },
         MoreEntry(R.drawable.ic_sv_hand, null, UiText.of("手势说明"), false) {
             showGestureHelp(); true
         },
@@ -1354,18 +1362,26 @@ class ShortVideoNewUi(
         return names[index].substringBefore(' ').trim().ifEmpty { "--" }
     }
 
-    /** 画 3x3 网格。格子尺寸按规格缩放：方屏 64x58 / 间距 6，圆屏 46x46 / 间距 4。 */
+    /**
+     * 画「更多」网格。格子尺寸按规格缩放：方屏 64x58 / 间距 6，圆屏 46x46 / 间距 4。
+     *
+     * 项目数超过 3×3（含整屏/画面两种旋转，共 11 项 = 4 行）时，格高按规格里的
+     * [ShortVideoLayoutSpec.moreGridCellHeight] 缩一点、网格顶边按
+     * [ShortVideoLayoutSpec.moreGridTop] 夹在标题与底注之间，免得压住标题或底注。
+     */
     private fun buildMoreGrid() {
         val m = metrics
         val round = metrics.round
+        val entries = moreEntries()
+        val rows = (entries.size + ShortVideoLayoutSpec.MORE_COLUMNS - 1) / ShortVideoLayoutSpec.MORE_COLUMNS
         val cellW = ShortVideoLayoutSpec.moreCellWidth(m)
-        val cellH = ShortVideoLayoutSpec.moreCellHeight(m)
+        val cellH = ShortVideoLayoutSpec.moreGridCellHeight(m, rows)
         val gap = ShortVideoLayoutSpec.moreCellGap(m)
-        val gridW = cellW * 3 + gap * 2
-        val gridH = cellH * 3 + gap * 2
+        val gridW = cellW * ShortVideoLayoutSpec.MORE_COLUMNS + gap * (ShortVideoLayoutSpec.MORE_COLUMNS - 1)
+        val gridH = cellH * rows + gap * (rows - 1)
         moreGrid.removeAllViews()
 
-        moreEntries().chunked(3).forEachIndexed { rowIndex, row ->
+        entries.chunked(ShortVideoLayoutSpec.MORE_COLUMNS).forEachIndexed { rowIndex, row ->
             val line = LinearLayout(root.context).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
@@ -1377,7 +1393,7 @@ class ShortVideoNewUi(
                     },
                 )
             }
-            repeat(3 - row.size) {
+            repeat(ShortVideoLayoutSpec.MORE_COLUMNS - row.size) {
                 line.addView(View(root.context), LinearLayout.LayoutParams(dp(cellW), dp(cellH)).apply {
                     marginStart = dp(gap)
                 })
@@ -1408,12 +1424,13 @@ class ShortVideoNewUi(
         }
 
         (moreGrid.layoutParams as? FrameLayout.LayoutParams)?.let {
-            it.gravity = Gravity.CENTER
+            it.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            it.topMargin = dp(ShortVideoLayoutSpec.moreGridTop(m, rows))
             it.width = dp(gridW)
             it.height = dp(gridH)
             moreGrid.layoutParams = it
         }
-        val footTop = if (round) m.s(196f) else m.s(244f)
+        val footTop = ShortVideoLayoutSpec.moreFootTop(m)
         (moreFoot.layoutParams as? FrameLayout.LayoutParams)?.let {
             it.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             it.topMargin = dp(footTop)
@@ -1497,9 +1514,11 @@ class ShortVideoNewUi(
         panelContent.addView(text(UiText.of(
             "单击：进出沉浸（显隐全部常驻层）\n" +
                 "双击：暂停 / 继续\n" +
-                "按住：3 倍速，松手还原\n" +
+                "按住：3 倍速，松手还原（放大时不生效）\n" +
                 "上下滑 / 表冠：换条\n" +
-                "双指：缩放与拖动\n" +
+                "双指：缩放；放大后单指 / 双指拖动画面\n" +
+                activity.getString(R.string.short_video_gesture_help_toggle_orientation) +
+                "更多 → 旋转画面：点一下转 90°，再点还原\n" +
                 "静置 3 秒：播放时自动进沉浸"
         ), 12f))
     }

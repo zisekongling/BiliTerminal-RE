@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.R
@@ -14,6 +15,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.GlassPreset
 import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
@@ -57,8 +59,8 @@ object AppearanceTree {
     /** 选中后除了落盘之外还要做的事；纯落盘的开关/输入留 [NONE]。 */
     enum class Effect {
         NONE,
-        COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
-        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, GLASS, GLASS_PRESET,
+        COLOR_MODE, THEME, MONET, MONET_PALETTE, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
+        AMBIENT_GLOW, AMBIENT_GLOW_SOURCE, LIQUID_GLASS, GLASS, GLASS_PRESET,
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
@@ -78,7 +80,7 @@ object AppearanceTree {
     enum class Gate { ALWAYS, ISLAND_ENABLED }
 
     /** 描述不是固定文案、要按当前状态算的行。 */
-    enum class DynDesc { NONE, THEME_LIBRARY, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE }
+    enum class DynDesc { NONE, THEME_LIBRARY, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE }
 
     data class GroupNode(
         val id: String,
@@ -151,10 +153,22 @@ object AppearanceTree {
             default = ColorScheme.THEME_DEFAULT,
             effect = Effect.THEME, options = Options.THEME, keywords = "配色 主题色 紫色"
         ),
+        // 新系统使用壁纸动态色，旧系统在开关下方提供调色板。
+        Node(
+            "monet_color", GROUP_THEME, Kind.SWITCH, R.string.setting_index_monet_color,
+            R.string.desc_setting_index_monet_color, SettingsKeys.UI_MONET, default = "false",
+            effect = Effect.MONET, keywords = "莫奈 取色 动态色 系统取色 壁纸 Material You"
+        ),
+        Node(
+            "monet_palette", GROUP_THEME, Kind.NAV, R.string.setting_index_monet_palette,
+            R.string.desc_setting_index_monet_palette, SettingsKeys.UI_MONET_SEED,
+            effect = Effect.MONET_PALETTE, icon = R.drawable.icon_setting_theme,
+            keywords = "莫奈 调色板 自定义主题色 种子色 RGB HEX"
+        ),
         Node(
             "ui_style", GROUP_THEME, Kind.LIST, R.string.setting_index_ui_style,
             R.string.desc_setting_index_ui_style, UiStyle.KEY, default = UiStyle.DEFAULT,
-            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格"
+            effect = Effect.UI_STYLE, options = Options.UI_STYLE, keywords = "新老界面 风格 严格 M3 Material 3 Wear 液态玻璃 折射"
         ),
         Node(
             "menu_style", GROUP_THEME, Kind.LIST, R.string.setting_index_menu_style,
@@ -192,6 +206,12 @@ object AppearanceTree {
             R.string.desc_setting_ambient_glow_source, AmbientGlow.KEY_SOURCE,
             default = AmbientGlow.DEFAULT_SOURCE,
             effect = Effect.AMBIENT_GLOW_SOURCE, options = Options.AMBIENT_SOURCE, keywords = "光晕位置"
+        ),
+        // 26.12.17：液态玻璃从「界面风格」第五档拆出来，变成任何风格下都能开的独立效果。
+        Node(
+            "liquid_glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_liquid_glass,
+            R.string.desc_setting_index_liquid_glass, SettingsKeys.UI_LIQUID_GLASS, default = "false",
+            effect = Effect.LIQUID_GLASS, keywords = "液态玻璃 玻璃 折射 透镜 液态"
         ),
         Node(
             "glass", GROUP_VISUAL, Kind.SWITCH, R.string.setting_index_glass_components,
@@ -248,17 +268,24 @@ object AppearanceTree {
         ),
 
         // ───────── 布局与尺寸 ─────────
-        // 「界面大小」（倍率）与「设置 Density」（绝对 DPI）按用户要求各自保留一行，不合并成档位：
-        // 渲染层里绝对 Density 优先于倍率（见 `UiScaleInput.resolveDensityDpi`），两项都留着才看得见
-        // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前一致，唯一的例外是 -1：
-        // 它既是这里的 default（未设置），也是写侧认的「恢复默认」输入（见 `UiScaleInput.parseDensity`）。
+        // 反馈 #593：恢复默认 / 查看预览是影响整页的操作，用户要求放在最上面，不能压在长列表末尾。
         Node(
-            "ui_size", GROUP_LAYOUT, Kind.INPUT_FLOAT, R.string.section_ui_size,
-            R.string.desc_setting_ui, SettingsKeys.DPI, default = "1.0",
+            "layout_reset", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_reset,
+            effect = Effect.RESET_LAYOUT, keywords = "还原"
+        ),
+        Node(
+            "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
+            effect = Effect.OPEN_PREVIEW, keywords = "预览"
+        ),
+        // 「设置 Density」确定基准 DPI（-1 跟随系统），「界面大小」在此基础上缩放。
+        Node(
+            "ui_size", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_size,
+            R.string.desc_setting_ui, dynDesc = DynDesc.UI_SIZE,
+            icon = R.drawable.icon_setting_layout_size,
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
         Node(
-            "font_size_scale", GROUP_LAYOUT, Kind.NAV, R.string.setting_font_size_scale,
+            "font_size_scale", GROUP_UI, Kind.NAV, R.string.setting_font_size_scale,
             dynDesc = DynDesc.FONT_SIZE_SCALE, icon = R.drawable.icon_setting_font,
             effect = Effect.FONT_SIZE_SCALE, keywords = "字体大小 字号 文字 缩放 倍率"
         ),
@@ -317,15 +344,6 @@ object AppearanceTree {
             gate = Gate.ISLAND_ENABLED, effect = Effect.OPEN_ISLAND, navTarget = "island",
             keywords = "灵动岛 状态 未读"
         ),
-        Node(
-            "layout_reset", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_reset,
-            effect = Effect.RESET_LAYOUT, keywords = "还原"
-        ),
-        Node(
-            "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
-            effect = Effect.OPEN_PREVIEW, keywords = "预览"
-        ),
-
         // ───────── 界面细节 ─────────
         Node(
             "marquee", GROUP_DETAILS, Kind.SWITCH, R.string.settingtext_settinggroupactivity_023,
@@ -363,6 +381,11 @@ object AppearanceTree {
             R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
             default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
         ),
+        Node(
+            "rebound_motion", GROUP_DETAILS, Kind.SWITCH, R.string.appearance_rebound_motion_name,
+            R.string.appearance_rebound_motion_desc, SettingsKeys.UI_REBOUND_MOTION,
+            default = "false", keywords = "回弹 弹簧 弹性 动效 按压 越界 过冲"
+        ),
         // 开屏文字（反馈 #471）：原来是一行行内输入框，手表输入法敲不出换行、也没有「确定」，
         // 值还从来没落盘。现在改成一行入口，点进去用写评论页当编辑器（换行卡 + 校验 + 确认），
         // 这一行的描述改成「当前文案」的摘要（DynDesc.SPLASH_TEXT）。
@@ -375,6 +398,30 @@ object AppearanceTree {
 
     /** 某一组里的条目，顺序即页面顺序。 */
     fun nodesOf(group: String): List<Node> = NODES.filter { it.group == group }
+
+    /**
+     * 这个节点此刻是否该出现——分组页与设置搜索**共用这一个判据**，别再各写一套
+     * （以前分组页过滤、搜索却直接遍历 [nodesOf]，会把隐藏项搜出来）。
+     *
+     * - 灵动岛入口跟着功能总开关一起出现 / 消失（总闸在 [IslandPolicy.FEATURE_ENABLED]）；
+     * - 液态玻璃开启时隐藏旧的「玻璃质感」开关与预设：两套半透明机制互斥
+     *   （见 [com.RobinNotBad.BiliClient.ui.appearance.GlassStyle.isEnabled]）。
+     */
+    fun isNodeVisible(
+        node: Node,
+        liquid: Boolean = UiStyle.isLiquid(),
+        island: Boolean = IslandPolicy.FEATURE_ENABLED,
+        sdk: Int = Build.VERSION.SDK_INT,
+        monet: Boolean = UiStyle.isMonetEnabled()
+    ): Boolean {
+        if (node.gate == Gate.ISLAND_ENABLED && !island) return false
+        if (node.effect == Effect.MONET_PALETTE) return sdk < Build.VERSION_CODES.S && monet
+        if (liquid && (node.effect == Effect.GLASS || node.effect == Effect.GLASS_PRESET)) return false
+        return true
+    }
+
+    /** 某一组此刻可见的条目；分组页和设置搜索索引都从这里取，不再直接遍历 [nodesOf]。 */
+    fun visibleNodesOf(group: String): List<Node> = nodesOf(group).filter { isNodeVisible(it) }
 
     fun group(id: String): GroupNode? = GROUPS.firstOrNull { it.id == id }
 

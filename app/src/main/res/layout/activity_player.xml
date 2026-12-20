@@ -106,13 +106,15 @@
         android:textSize="11sp"
         android:visibility="gone" />
 
+    <!-- 反馈 #690：整屏可点，鼠标悬停时不要画 API 26+ 的原生默认焦点高亮（整页泛白）。 -->
     <RelativeLayout
         android:id="@+id/control_layout"
         android:gravity="bottom"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipChildren="false"
-        android:clipToPadding="false">
+        android:clipToPadding="false"
+        android:defaultFocusHighlightEnabled="false">
 
         <!-- 横划调进度的浮层：屏幕正中一张竖排三行的卡片
              （上排加减秒数 / 中排进度条 / 下排「目标 / 总时长 · 百分比」）。
@@ -271,7 +273,7 @@
         </RelativeLayout>
 
 
-        <LinearLayout
+        <com.RobinNotBad.BiliClient.player.PlayerControlBar
             android:id="@+id/bottom_control"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -289,6 +291,7 @@
             -->
             <com.RobinNotBad.BiliClient.ui.widget.HighEnergyProgressBar
                 android:id="@+id/videoprogress"
+                android:layoutDirection="ltr"
                 style="@style/Widget.AppCompat.SeekBar"
                 android:layout_width="match_parent"
                 android:layout_height="20dp"
@@ -392,7 +395,7 @@
                             保持原尺寸，26.11.08 回退格子尺寸却漏删了内边距 —— 图标只剩 20×31dp，
                             用户报「暂停按钮变小了」。**别再往里加内边距**，要放大热区就连格子一起改。
                         -->
-                        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
+                        <com.RobinNotBad.BiliClient.player.PlayerPlayButton
                             android:contentDescription="@string/setting_player_ui_label_play"
                             android:id="@+id/button_video"
                             android:layout_width="32dp"
@@ -415,7 +418,7 @@
 
             </RelativeLayout>
 
-        </LinearLayout>
+        </com.RobinNotBad.BiliClient.player.PlayerControlBar>
 
         <!--
             反馈 #449：横划调进度时底部中央的「取消」胶囊。手指滑到它上面即作废这次调整，
@@ -601,7 +604,55 @@
                 android:textSize="14sp"
                 app:layout_constraintTop_toBottomOf="@id/seekbar_speed" />
 
+            <!-- 锁定 3 倍速的入口：外观与横滑调进度的底部取消胶囊同一套。 -->
+            <TextView
+                android:id="@+id/btn_speed_lock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_seek_cancel_hint"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minWidth="84dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="@string/player_speed_lock"
+                android:textColor="#FFFFB4C8"
+                android:textSize="12sp" />
+
         </LinearLayout>
+
+        <!--
+            锁定 3 倍速后的常驻入口：位置、尺寸与底色沿用横滑调进度的取消胶囊。
+            放在 layout_control 最后，即使其他子控件已自动收起也能单独显示。
+        -->
+        <TextView
+            android:id="@+id/speed_lock_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_seek_cancel_hint"
+            android:clickable="true"
+            android:contentDescription="@string/player_speed_lock_active"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:minWidth="84dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="@string/player_speed_lock_active"
+            android:textColor="#FFFFB4C8"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
 
     </RelativeLayout>
@@ -874,12 +925,17 @@
                 android:paddingHorizontal="3dp"
                 android:textSize="14sp" />
 
-            <LinearLayout
-                android:id="@+id/action_card_options"
+            <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:orientation="vertical" />
+                android:layout_marginTop="3dp">
+
+                <LinearLayout
+                    android:id="@+id/action_card_options"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
 
         </LinearLayout>
 
@@ -1145,16 +1201,15 @@
             app:srcCompat="@drawable/icon_folder"
             android:visibility="gone" />
 
-        <TextView
+        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:id="@+id/video_info_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:background="@android:color/transparent"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:text="@string/uitext_videoinfoactivity_002"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="12sp" />
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/uitext_videoinfoactivity_002"
+            android:background="?android:attr/selectableItemBackground"
+            android:padding="10dp"
+            android:scaleType="fitXY"
+            app:srcCompat="@drawable/icon_info" />
 
         <!--
             QQ#9 精确空降：点开输入时间点直接跳。

@@ -15,7 +15,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * P2 统一主题模型、优先级追踪、单页作用域、组件混搭、插件边界、.rebtheme 安全与 112 组新旧并行比对单测。
+ * P2 统一主题模型、优先级追踪、单页作用域、组件混搭、插件边界、.rebtheme 安全与 168 组新旧并行比对单测。
  */
 class ThemeSystemP2Test {
 
@@ -358,14 +358,14 @@ class ThemeSystemP2Test {
     }
 
     @Test
-    fun legacyParity_all112CoreCombinationsMatchLegacyModules() {
+    fun legacyParity_all168CoreCombinationsMatchLegacyModules() {
         val resolver = ThemeResolver()
         val schemes = BuiltinThemeCatalog.SCHEME_KEY_TO_THEME_ID.keys.toList()
         val styles = UiStyle.VALUES
         val modes = ColorMode.VALUES
         val glassStates = listOf("off") + GlassPreset.VALUES
         assertEquals(7, schemes.size)
-        assertEquals(2, styles.size)
+        assertEquals(setOf(UiStyle.M3, UiStyle.STRICT, UiStyle.CLASSIC), styles.toSet())
         assertEquals(2, modes.size)
         assertEquals(4, glassStates.size)
 
@@ -376,7 +376,7 @@ class ThemeSystemP2Test {
                     val isLight = modeKey == ColorMode.LIGHT
                     val legacyPalette = legacyPaletteFor(schemeKey, isLight)
                     for (glassState in glassStates) {
-                        val glassOn = glassState != "off"
+                        val glassOn = glassState != "off" && !UiStyle.isStrict(styleKey)
                         val preset = if (glassOn) glassState else GlassPreset.DEFAULT
                         val resolved = resolver.resolve(
                             ThemeResolveRequest(
@@ -412,7 +412,7 @@ class ThemeSystemP2Test {
                 }
             }
         }
-        assertEquals("必须完整比对全部 112 组核心组合", 112, checked)
+        assertEquals("必须完整比对全部 168 组核心组合", 168, checked)
     }
 
     private fun legacyPaletteFor(schemeKey: String, isLight: Boolean): ColorScheme.ThemeColors =

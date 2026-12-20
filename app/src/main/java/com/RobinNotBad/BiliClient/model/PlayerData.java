@@ -17,6 +17,16 @@ public class PlayerData implements Parcelable {
     public String videoUrl = "";
     public String danmakuUrl = "";
     public int qn = -1;
+    /**
+     * 最近一次合流 playurl 响应里的 {@code data.quality}：服务端**实际**给出的清晰度。
+     *
+     * <p>仅用于显示当前合流质量以及 DASH 回退。fnval=1 返回 720P 不能说明另一套
+     * DASH 接口没有 1080P；请求档位继续保存在 {@link #qn}，DASH 以实际 Representation 校验。
+     *
+     * <p>与 timeStamp 一起走 Parcel：详情页预取过流时，起播页会因缓存时间戳直接跳过重取，
+     * 若不随 Intent 带过来就会把请求档位误当实际档位。没有取过流时为 0。
+     */
+    public int servedMuxedQn = 0;
     public String[] qnStrList;
     public int[] qnValueList;
     public long aid;
@@ -175,6 +185,7 @@ public class PlayerData implements Parcelable {
         if (bvid == null) bvid = "";
         seekToMs = in.readInt();
         muteOnStart = in.readInt() != 0;
+        servedMuxedQn = in.readInt();
         // dashData不序列化，下载时会重新获取
     }
 
@@ -231,6 +242,8 @@ public class PlayerData implements Parcelable {
         dest.writeInt(seekToMs);
         // 「这一次静音起播」同样要过 Intent：详情页 → 取流中转页 → 播放页
         dest.writeInt(muteOnStart ? 1 : 0);
+        // 实际给出的清晰度与 timeStamp 配套；预取缓存命中时起播页不会再调取流接口
+        dest.writeInt(servedMuxedQn);
         // dashData不序列化，下载时会重新获取
     }
 

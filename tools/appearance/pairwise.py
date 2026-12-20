@@ -2,7 +2,7 @@
 import itertools
 import random
 
-# 除 112 核心矩阵外的正交维度（能量风格已下线，规格：2026-12-15-appearance-audit.md §3.1）
+# 除 168 核心矩阵外的正交维度（能量风格已下线，规格：2026-12-15-appearance-audit.md §3.1）
 SECONDARY_DIMENSIONS = {
     "cornerRadius": ["square", "rounded"],
     "cardStroke": ["theme", "thin", "bold"],
@@ -29,10 +29,10 @@ HIGH_RISK_COMBINATIONS = [
     dict(
         id="HR02_styles_stroke_modes",
         ruleRef="§3.2.2",
-        desc="双风格 × 描边 × 亮暗",
+        desc="三种风格 × 描边 × 亮暗",
         cases=[
             dict(uiStyle=style, cardStroke=stroke, colorMode=mode)
-            for style in ("m3", "classic")
+            for style in ("m3", "classic", "m3_strict")
             for stroke in ("theme", "thin", "bold")
             for mode in ("dark", "light")
         ],

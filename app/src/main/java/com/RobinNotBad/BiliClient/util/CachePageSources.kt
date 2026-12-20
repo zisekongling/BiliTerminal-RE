@@ -74,6 +74,8 @@ object CachePageSources {
         while (targetDurations.size < targetPages.size) targetDurations.add(0L)
 
         val known = HashSet(targetPages)
+        val resumeCandidates = ArrayList(target.resumeCandidates)
+        val sourceResumeByPage = source.resumeCandidates.associateBy { it.pageIndex }
         var added = 0
         for (i in sourcePages.indices) {
             val pageName = sourcePages[i] ?: continue
@@ -87,6 +89,7 @@ object CachePageSources {
             for (fileIndex in indices) {
                 source.videoFileList?.getOrNull(fileIndex)?.let { targetFiles.add(it) }
             }
+            sourceResumeByPage[i]?.let { resumeCandidates.add(it.copy(pageIndex = targetPages.size)) }
             targetPages.add(pageName)
             targetSizes.add(source.sizeList?.getOrNull(i) ?: 0L)
             targetDanmaku.add(source.danmakuFileList?.getOrNull(i) ?: "")
@@ -97,6 +100,7 @@ object CachePageSources {
             added++
         }
         if (added > 0) {
+            LocalCacheResumeState.replace(target, resumeCandidates)
             if (source.lastModified > target.lastModified) target.lastModified = source.lastModified
             target.calcTotalSize()
         }

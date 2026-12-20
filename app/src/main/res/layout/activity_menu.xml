@@ -24,8 +24,7 @@
             android:layout_toLeftOf="@id/timeText"
             android:lines="1"
             android:text="@string/pagename_menu"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textSize="@dimen/text_topbar"
+            android:textAppearance="@style/TextAppearance.ReBili.PageTitle"
             app:drawableStartCompat="@drawable/arrow_up" />
 
         <com.RobinNotBad.BiliClient.ui.widget.TextClock

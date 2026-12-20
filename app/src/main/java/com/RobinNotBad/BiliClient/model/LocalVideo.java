@@ -1,6 +1,10 @@
 package com.RobinNotBad.BiliClient.model;
 
+import com.RobinNotBad.BiliClient.util.LocalResumeMarkPolicy;
+
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class LocalVideo {
     public String cover;
@@ -63,6 +67,9 @@ public class LocalVideo {
      * 扫描时顺手读出来填这里，给列表画「[上次看到]」用。不新增落盘文件，免得两份进度打架。
      */
     public long resumeMs;
+
+    /** 已扫到的可续播分 P；保留未胜出的页，标记页清零后可在内存里重新选择。 */
+    public List<LocalResumeMarkPolicy.Candidate> resumeCandidates = Collections.emptyList();
 
     /** 上次看到时的总时长（毫秒）；0 表示未知（老缓存可能在写入时还没拿到时长）。 */
     public long resumeDurationMs;
