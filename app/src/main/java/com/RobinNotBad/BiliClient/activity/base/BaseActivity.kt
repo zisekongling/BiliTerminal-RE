@@ -61,6 +61,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.ReboundMotion
 import com.RobinNotBad.BiliClient.util.RightSwipeBack
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.ToolsUtil
@@ -260,7 +261,7 @@ open class BaseActivity : AppCompatActivity() {
             padding.h,
             padding.top,
             padding.bottom,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+            RoundScreenCompat.isRoundModeEnabled(this)
         )
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
         // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
@@ -487,12 +488,13 @@ open class BaseActivity : AppCompatActivity() {
 
     fun setRound() {
         WatchChrome.apply(this)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
         val pagename = findViewById<TextView>(R.id.pageName)
         val clock = findViewById<TextView>(R.id.timeText)
         if (pagename != null) {
             pagename.maxLines = 1
             pagename.ellipsize = TextUtils.TruncateAt.END
-            if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+            if (roundMode) {
                 try {
                     // 时钟的宿主容器：现在所有布局里 top 都是 RelativeLayout、时钟直接挂在它下面。
                     // 但这里仍按【真实父容器】决定 LayoutParams 类型 —— 26.11.01 之前首页
@@ -602,7 +604,7 @@ open class BaseActivity : AppCompatActivity() {
             }
         }
         // 顶栏高度是独立设置项（默认 0 = 跟随内容），开没开圆屏都要跑
-        applyTopbarHeight()
+        applyTopbarHeight(roundMode)
     }
 
     /**
@@ -621,7 +623,7 @@ open class BaseActivity : AppCompatActivity() {
      * 这是「top 一定已经 inflate 完」的两个落点之一：普通布局在 `onStart` 走一次，
      * asyncInflate 的页面在 inflate 回调里补走一次（见 [asyncInflate]）。
      */
-    private fun applyTopbarHeight() {
+    private fun applyTopbarHeight(roundMode: Boolean) {
         val topBar = findViewById<View>(R.id.top) ?: return
         val rawDp = SharedPreferencesUtil.getInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         val minHeightPx = TopbarHeightPolicy.resolveMinHeightPx(rawDp, resources.displayMetrics.density)
@@ -631,7 +633,7 @@ open class BaseActivity : AppCompatActivity() {
         }
         val center = TopbarHeightPolicy.shouldCenterVertically(
             minHeightPx,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+            roundMode
         )
         applyTopbarVerticalCenter(topBar, center)
     }

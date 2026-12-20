@@ -40,6 +40,15 @@ object PlayerSpeedLockPolicy {
     fun restoreSpeed(state: State): Float? =
         if (state.active) PlayerSpeedPolicy.clamp(state.restoreSpeed) else null
 
+    internal enum class RestoreTarget { NONE, PLAYER, EXTERNAL_UNLOCK }
+
+    /** 听视频仍使用普通播放器的倍速；只有直播和外挂音轨的 1 倍限制需要区别处理。 */
+    internal fun restoreTarget(live: Boolean, externalAudioLocked: Boolean): RestoreTarget = when {
+        live -> RestoreTarget.NONE
+        externalAudioLocked -> RestoreTarget.EXTERNAL_UNLOCK
+        else -> RestoreTarget.PLAYER
+    }
+
     /** 只有长按倍速（默认 3X，可调）确实落在三倍档位时，才提供「拖到胶囊上松手锁定」的后续入口。 */
     @JvmStatic
     fun isLockableBoost(speed: Float): Boolean =

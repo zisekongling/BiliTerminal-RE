@@ -58,6 +58,15 @@ object PlayerScreenMetricsPolicy {
         return screenSize(contentWidth, contentHeight, softwareLandscape)
     }
 
+    internal data class RootTransform(val degrees: Float, val translationXPx: Float)
+
+    /**
+     * 围绕左上角顺时针转 90° 时，根布局向左伸出自身高度，须平移一个高度。
+     * 这是相对于父容器已摆好的位置的位移，不能用绝对 x 覆盖父容器的左边距。
+     */
+    internal fun rootTransform(viewport: Size, softwareLandscape: Boolean): RootTransform =
+        if (softwareLandscape) RootTransform(90f, viewport.height.toFloat()) else RootTransform(0f, 0f)
+
     /** 尺寸是否变了；没变就不要重排布局（回前台每帧都重排会闪）。 */
     fun changed(currentWidth: Int, currentHeight: Int, next: Size): Boolean =
         currentWidth != next.width || currentHeight != next.height

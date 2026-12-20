@@ -260,25 +260,24 @@ object RecommendBatchStore {
             return true
         }
         enqueueDiskTask(executor, Runnable {
-            val loaded = synchronized(diskLock) {
-                val shouldRead = synchronized(stateLock) { !cacheInitialized && writeSeq == expectedSeq }
-                if (!shouldRead) {
-                    return@Runnable
+            val snapshot = synchronized(diskLock) disk@{
+                synchronized(stateLock) {
+                    if (writeSeq != expectedSeq) return@Runnable
+                    // 同一代的另一页可能已先读完。当前订阅者仍应收到结果，包括确认无存档的 null。
+                    if (cacheInitialized) return@disk cachedSnapshot
                 }
-                readFromDirLocked(dir)
-            }
-            val shouldPublish = synchronized(stateLock) {
-                if (!cacheInitialized && writeSeq == expectedSeq) {
-                    cachedSnapshot = loaded
-                    cacheInitialized = true
-                    true
-                } else {
-                    false
+                val loaded = readFromDirLocked(dir)
+                synchronized(stateLock) {
+                    // 读盘时允许刷新和清空；写序列变化后不能把旧快照放回缓存。
+                    if (writeSeq != expectedSeq) return@Runnable
+                    if (!cacheInitialized) {
+                        cachedSnapshot = loaded
+                        cacheInitialized = true
+                    }
+                    cachedSnapshot
                 }
             }
-            if (shouldPublish) {
-                onLoaded(loaded)
-            }
+            if (synchronized(stateLock) { writeSeq == expectedSeq }) onLoaded(snapshot)
         })
         return false
     }

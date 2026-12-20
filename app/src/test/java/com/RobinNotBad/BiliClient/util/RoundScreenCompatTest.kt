@@ -6,6 +6,23 @@ import org.junit.Test
 
 class RoundScreenCompatTest {
     @Test
+    fun explicitRoundModeWinsWithoutProbingTheDevice() {
+        assertTrue(RoundScreenCompat.resolveMode(true) { error("显式开启不应探测设备") })
+        assertFalse(RoundScreenCompat.resolveMode(false) { error("显式关闭不应探测设备") })
+    }
+
+    @Test
+    fun missingPreferenceFollowsTheCurrentFallbackResult() {
+        assertTrue(RoundScreenCompat.resolveMode(null) {
+            RoundScreenCompat.isLikelyRoundWatch(480, 480, 2f, true, "acme")
+        })
+        assertFalse(RoundScreenCompat.resolveMode(null) {
+            RoundScreenCompat.isLikelyRoundWatch(402, 476, 2f, true, "acme")
+        })
+        assertFalse(RoundScreenCompat.resolveMode(null) { false })
+    }
+
+    @Test
     fun brandWatchWithSquareSmallScreenFallsBack() {
         assertTrue(
             RoundScreenCompat.isLikelyRoundWatch(

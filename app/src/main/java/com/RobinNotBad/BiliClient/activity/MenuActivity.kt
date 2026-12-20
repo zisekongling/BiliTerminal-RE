@@ -225,8 +225,7 @@ class MenuActivity : BaseActivity() {
     /** 本地续播后台解析缓存：只在当前菜单生命周期内复用，避免主线程扫目录。 */
     private var localResumeSession: PlaySession? = null
     private var localResumeEntry: ResumeEntry? = null
-    private var localResumeInFlightSession: PlaySession? = null
-    private var menuBuildGeneration: Long = 0L
+    private val localResumePrefetch = LocalResumePrefetch<PlaySession>()
 
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
@@ -299,7 +298,6 @@ class MenuActivity : BaseActivity() {
      */
     private fun buildMenu() {
         val buildStart = System.currentTimeMillis()
-        val buildGen = ++menuBuildGeneration
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
         val resumeEnabled = MenuConfig.RESUME in enabledMenu
@@ -308,21 +306,19 @@ class MenuActivity : BaseActivity() {
             !resumeEnabled || session == null -> {
                 localResumeSession = null
                 localResumeEntry = null
-                localResumeInFlightSession = null
                 null
             }
             session.type == PlayerData.TYPE_LOCAL -> {
                 if (localResumeSession == session) {
                     localResumeEntry
                 } else {
-                    prefetchLocalResume(session, buildGen)
+                    prefetchLocalResume(session)
                     null
                 }
             }
             else -> {
                 localResumeSession = null
                 localResumeEntry = null
-                localResumeInFlightSession = null
                 ResumeEntryResolver.resolve(this, session, clearOnInvalidLocal = false)
             }
         }
@@ -420,25 +416,25 @@ class MenuActivity : BaseActivity() {
     }
 
     /** 后台预取并核验本地续播条目，避免菜单主线程扫描缓存目录。 */
-    private fun prefetchLocalResume(session: PlaySession, expectedGen: Long) {
-        if (localResumeInFlightSession == session) return
-        localResumeInFlightSession = session
+    private fun prefetchLocalResume(session: PlaySession) {
+        if (!localResumePrefetch.begin(session)) return
         val appContext = applicationContext
         CenterThreadPool.run {
-            val resolved = ResumeEntryResolver.resolve(appContext, session, clearOnInvalidLocal = false)
-            if (resolved == null) {
-                PlaySessionStore.clearIfSame(session)
+            val resolved = try {
+                ResumeEntryResolver.resolve(appContext, session, clearOnInvalidLocal = false)
+                    .also { if (it == null) PlaySessionStore.clearIfSame(session) }
+            } catch (error: Exception) {
+                Log.w("MenuActivity", "读取本地续播失败", error)
+                // 目录读取异常不代表记录失效，下次回来允许重试。
+                runOnUiThread { localResumePrefetch.complete(session, null) }
+                return@run
             }
             runOnUiThread {
-                if (localResumeInFlightSession == session) {
-                    localResumeInFlightSession = null
-                }
-                if (isFinishing || isDestroyed || menuBuildGeneration != expectedGen) return@runOnUiThread
-                val latest = PlaySessionStore.last()
-                if (latest != session) {
-                    // 会话已变化：忽略旧结果，避免覆盖新记录
-                    return@runOnUiThread
-                }
+                // 一次扫描可以跨建菜单；仅由当前是否仍需要同一份会话决定能否应用。
+                val wantedSession = if (!isFinishing && !isDestroyed &&
+                    MenuConfig.RESUME in SharedPreferencesUtil.loadMenuEnabled()
+                ) PlaySessionStore.last() else null
+                if (!localResumePrefetch.complete(session, wantedSession)) return@runOnUiThread
                 localResumeSession = session
                 localResumeEntry = resolved
                 if (resolved != null && resumeEntry == null) {

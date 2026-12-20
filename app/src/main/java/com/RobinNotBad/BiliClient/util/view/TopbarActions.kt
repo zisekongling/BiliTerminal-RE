@@ -5,8 +5,7 @@ import android.view.View
 import android.widget.RelativeLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 
 /**
@@ -89,13 +88,10 @@ object TopbarActions {
      */
     fun showActionSlot(activity: Activity) {
         val slot = actionSlot(activity) ?: return
-        place(slot, placementOf(isRoundMode()))
+        place(slot, placementOf(RoundScreenCompat.isRoundModeEnabled(activity)))
         slot.visibility = View.VISIBLE
         layoutTopbar(activity)
     }
-
-    private fun isRoundMode(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
 
     private fun place(slot: View, placement: Placement) {
         val params = slot.layoutParams as? RelativeLayout.LayoutParams ?: return
@@ -145,7 +141,7 @@ object TopbarActions {
         val share = activity.findViewById<View>(R.id.btn_share) ?: return
         val params = share.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE
-        val round = isRoundMode()
+        val round = RoundScreenCompat.isRoundModeEnabled(activity)
         val target = shareAnchorOf(round, slotVisible)
         params.removeRule(RelativeLayout.START_OF)
         params.removeRule(RelativeLayout.LEFT_OF)
@@ -182,7 +178,7 @@ object TopbarActions {
      * CENTER_HORIZONTAL 排的，再叠一条 START_OF 会两边打架，因此这一档直接返回。
      */
     fun anchorTitle(activity: Activity) {
-        if (placementOf(isRoundMode()) != Placement.BESIDE_CLOCK) return
+        if (placementOf(RoundScreenCompat.isRoundModeEnabled(activity)) != Placement.BESIDE_CLOCK) return
         val title = activity.findViewById<TextView>(R.id.pageName) ?: return
         val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE

@@ -159,12 +159,16 @@ internal fun PlayerActivity.activateSpeedLock() {
 internal fun PlayerActivity.cancelSpeedLock(showMessage: Boolean = false) {
     val restoreSpeed = PlayerSpeedLockPolicy.restoreSpeed(speedLockState) ?: return
     speedLockState = PlayerSpeedLockPolicy.State()
-    if (!isLiveMode && !isAudioOnlyMode && !externalAudioSpeedLocked) {
-        // 若恰好此时外挂音轨才暴露「不支持变速」，lockSpeedForExternalAudio 会用 currentSpeed
-        // 作为解除外部锁后的还原值；先换成待恢复倍速，才能还回锁定前的值而不是 3X。
-        currentSpeed = restoreSpeed
-        seekbar_speed.progress = PlayerSpeedPolicy.nearestIndex(restoreSpeed, speed_values)
-        applySpeed(restoreSpeed)
+    when (PlayerSpeedLockPolicy.restoreTarget(isLiveMode, externalAudioSpeedLocked)) {
+        PlayerSpeedLockPolicy.RestoreTarget.NONE -> Unit
+        PlayerSpeedLockPolicy.RestoreTarget.EXTERNAL_UNLOCK -> speedBeforeExternalAudioLock = restoreSpeed
+        PlayerSpeedLockPolicy.RestoreTarget.PLAYER -> {
+            seekbar_speed.progress = PlayerSpeedPolicy.nearestIndex(restoreSpeed, speed_values)
+            applySpeed(restoreSpeed)
+            // 若恰好此时外挂音轨拒绝变速，播放器已回到 1 倍。下次解除外部限制应恢复
+            // 用户锁定前的倍速，而不是下发失败前仍生效的 3 倍。
+            if (externalAudioSpeedLocked) speedBeforeExternalAudioLock = restoreSpeed
+        }
     }
     updateSpeedLockHint()
     if (showMessage) {

@@ -104,12 +104,17 @@ object RoundScreenCompat {
      * 当前是否使用圆屏布局。用户显式设置过（开或关）始终优先；没设置过才走自动兜底。
      */
     fun isRoundModeEnabled(context: Context): Boolean = runCatching {
-        if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
+        val explicit = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
             SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
         } else {
-            shouldAutoEnable(context)
+            null
         }
+        resolveMode(explicit) { shouldAutoEnable(context) }
     }.getOrDefault(false)
+
+    /** 手动关掉同样是显式选择，不探测设备，也不把自动结果写入偏好。 */
+    internal inline fun resolveMode(explicit: Boolean?, autoEnable: () -> Boolean): Boolean =
+        explicit ?: autoEnable()
 
     /**
      * 菜单等处的圆屏间距判断：保留系统明确报告圆屏时原有行为，并合并圆屏布局开关。

@@ -304,6 +304,8 @@ class RecommendActivity : RefreshMainActivity() {
     private fun applyColdLoadedBatch(loaded: RecommendBatchStore.Snapshot?) {
         if (isFinishing || isDestroyed || previousBatchSettled || previousBatch != null) return
         if (loaded == null || loaded.cards.isEmpty()) return
+        // 后台回调贴到主线程后，另一页可能已清空或覆盖这份记录，不能再把旧入口加回来。
+        if (RecommendBatchStore.peekCached() !== loaded) return
         previousBatch = loaded
         val adapter = videoCardAdapter ?: return
         val hadTopRow = adapter.isTopRowPosition(0)

@@ -45,9 +45,7 @@ internal fun PlayerActivity.usesTextureView(): Boolean = PlayerDisplayModePolicy
  * 开关在设置页「播放器兼容 → 纹理线性过滤」，回播放页 onResume 重放一次即生效；
  * 关掉时把变换清回空，避免残留裁边。
  *
- * 可以整体覆盖纹理变换：软件旋屏转的是根布局（applySoftwareRotationLayout 里对纹理只 postRotate(0f)），
- * 纹理这一层本来就没有别的变换要保留。调用顺序也必须排在本类几何重排之后
- * （onResume 里排在 reapplyVideoGeometry 后面），否则会被那一轮重排里的空旋转冲掉。
+ * 可以整体覆盖纹理变换：软件旋屏只旋转根布局，纹理这一层没有别的变换要保留。
  */
 internal fun PlayerActivity.applyTextureFilterBias() {
     val view = textureView ?: return
@@ -78,7 +76,6 @@ internal fun PlayerActivity.softwareRotate() {
 
     if (isPrepared && !destroyed)
         runOnUiThread {
-            applySoftwareRotationLayout()
             // 软件旋屏转的是根布局，只有纹理视图会跟着转（判据在 PlayerSoftwareRotatePolicy）；
             // 用的还是表面视图时，这里直接把「显示方式」写成纹理视图，用户下次进播放器就真的能横过来。
             // 刻意不在播放中重建视频控件——换一次 surface 要黑屏/闪断，代价比「等一次重进」大。
@@ -120,8 +117,7 @@ internal fun PlayerActivity.logRotateDecision(softwareRotateEnabled: Boolean) {
  * 画面宽高是手算的，所以必须在扣除同一圈内边距**之后**再决定是否软件旋屏互换；只设 View padding
  * 而不更新 [screen_width]/[screen_height] 的话，画面仍按整屏居中并被裁掉一截。
  *
- * @param swapIfSoftwareLandscape 只有软件旋屏横屏态才互换宽高（见 [softwareRotate]）；
- *   其它调用点（回前台、Surface 重建）传 false——真旋转后 `DisplayMetrics` 已经是横屏值。
+ * 只有软件旋屏横屏态才互换宽高（见 [softwareRotate]）；真旋转时系统已换过尺寸。
  */
 internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolean) {
     val displayMetrics = DisplayMetrics()
@@ -152,6 +148,7 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
     }
     screen_width = size.width
     screen_height = size.height
+    applySoftwareRotationLayout(size, softwareLandscape)
 }
 
 /**
@@ -164,28 +161,27 @@ private fun PlayerActivity.applyPlayerContentPadding(insets: RoundInsets.Insets)
     content.setPadding(insets.left, insets.top, insets.right, insets.bottom)
 }
 
-/**
- * 按当前 [screen_landscape] 与 [screen_width]/[screen_height] 摆放软件旋屏的根布局。
- *
- * 只做布局，不提示、不重算画面尺寸：回前台时也要重放一次（Surface 重建后根布局可能被
- * 系统重置），但那时候弹「请切换为 TextureView」纯属骚扰。
- */
-private fun PlayerActivity.applySoftwareRotationLayout() {
-    val rootLayout = findViewById<ViewGroup>(R.id.root_layout)
+/** 尺寸与位置在首次进入、旋转、回前台和 Surface 重建时走同一口径。 */
+private fun PlayerActivity.applySoftwareRotationLayout(
+    viewport: PlayerScreenMetricsPolicy.Size,
+    softwareLandscape: Boolean
+) {
+    val rootLayout = findViewById<ViewGroup>(R.id.root_layout) ?: return
+    // 未使用软件旋屏时保留普通窗口自适应；由 90° 回到 0° 时恢复 XML 的 match_parent。
+    if (!softwareLandscape && rootLayout.rotation == 0f) return
     val params = rootLayout.layoutParams
-    params.width = screen_width
-    params.height = screen_height
-    rootLayout.layoutParams = params
+    val width = if (softwareLandscape) viewport.width else ViewGroup.LayoutParams.MATCH_PARENT
+    val height = if (softwareLandscape) viewport.height else ViewGroup.LayoutParams.MATCH_PARENT
+    if (params.width != width || params.height != height) {
+        params.width = width
+        params.height = height
+        rootLayout.layoutParams = params
+    }
+    val transform = PlayerScreenMetricsPolicy.rootTransform(viewport, softwareLandscape)
     rootLayout.pivotX = 0f
     rootLayout.pivotY = 0f
-    rootLayout.x = if (screen_landscape) screen_height.toFloat() else 0f
-    rootLayout.rotation = if (screen_landscape) 90f else 0f
-    if (textureView != null) {
-        val matrix = Matrix()
-        textureView!!.getTransform(matrix)
-        matrix.postRotate(0f)
-        textureView!!.setTransform(matrix)
-    }
+    rootLayout.translationX = transform.translationXPx
+    rootLayout.rotation = transform.degrees
 }
 
 /**
@@ -205,9 +201,6 @@ internal fun PlayerActivity.reapplyVideoGeometry() {
     // findview() 在异步 inflate 回调里才跑，onResume 可能先到：布局还没就绪就先别动
     if (!hasBound_layout_video || !hasBound_layout_control) return
     refreshScreenMetrics(swapIfSoftwareLandscape = true)
-    if (screen_landscape && SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)) {
-        applySoftwareRotationLayout()
-    }
     changeVideoSize()
 }
 
