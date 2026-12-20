@@ -283,13 +283,11 @@ private fun PlayerActivity.initButtonSlots() {
             // 弹幕画在独立 surface 上，遮罩压不住它：面板开着就先把它藏起来。
             // 面板是模态的（设计稿里点格子或点空白才关），顺带把 4 秒自动隐藏停掉，否则面板会自己消失。
             {
-                shown -> if (shown) {
-                    mDanmakuView?.hide()
-                    layout_control.removeCallbacks(hidecon)
-                } else {
-                    mDanmakuView?.show()
-                    if (!PlayerLockPolicy.isLocked(lockPhase)) autohideReset()
-                }
+                shown ->
+                danmakuChoice.panelOpen = shown
+                refreshDanmakuDrawing()
+                if (shown) layout_control.removeCallbacks(hidecon)
+                else if (!PlayerLockPolicy.isLocked(lockPhase)) autohideReset()
             },
             // 圆弧 seek 的起止回调：与 seekbar_progress 的 onStart/StopTrackingTouch 同判据同链路
             {

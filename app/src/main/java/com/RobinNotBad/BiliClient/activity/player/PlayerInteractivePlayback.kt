@@ -295,7 +295,7 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 syncKeepScreenOn()
                 pauseOnlineTimer()
                 progress_history = 0
-                subtitleController.resetForNewVideo()
+                subtitleController.resetForInteractionBranch()
                 // 同上（#352）：换互动分P 时也把还开着的字幕选择框收起来
                 hideAllCards()
                 viewPoints = null

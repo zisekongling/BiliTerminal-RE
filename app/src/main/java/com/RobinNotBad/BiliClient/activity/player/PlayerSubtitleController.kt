@@ -12,7 +12,6 @@ import com.RobinNotBad.BiliClient.player.PlayerDefaults
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
@@ -32,20 +31,33 @@ internal class PlayerSubtitleController(
     private val cardScrim: () -> View
 ) {
     private val timeline = PlayerSubtitleTimeline()
+    private val sourceLock = Any()
+    private val preference = PlayerSubtitlePreference()
+    @Volatile private var sourceGeneration = 0
     private var subtitleLinks: Array<SubtitleLink>? = null
     private var selectedIndex = -1
-    private var timingOffset = 0f
-    private var userOff = false
+    @Volatile private var timingOffset = 0f
+    @Volatile private var userOff = false
 
     val isEnabled: Boolean
         get() = timeline.hasTrack && !userOff
 
-    fun resetForNewVideo() {
-        timeline.resetForNewVideo()
-        subtitleLinks = null
-        selectedIndex = -1
-        // 同一 P 换画质仍保留关闭状态，换 P 才重新按默认设置来。
-        userOff = false
+    fun resetForNewVideo() = resetSource(interactionBranch = false)
+
+    fun resetForInteractionBranch() = resetSource(interactionBranch = true)
+
+    private fun resetSource(interactionBranch: Boolean) {
+        synchronized(sourceLock) {
+            sourceGeneration++
+            timeline.resetForNewVideo()
+            subtitleLinks = null
+            selectedIndex = -1
+            preference.resetSource(interactionBranch)
+            userOff = preference.carriedChoice == PlayerSubtitlePreference.Choice.Off
+        }
+        // 换分支时立刻隐藏上一段的字幕；新轨加载成功后再显示。
+        subtitleText().visibility = View.GONE
+        subtitleButton().setImageResource(R.mipmap.subtitle_off)
     }
 
     fun hideWhenNoTrack() {
@@ -64,19 +76,24 @@ internal class PlayerSubtitleController(
         }
     }
 
-    private fun getSubtitle(subtitleUrl: String) {
-        if (subtitleUrl.isEmpty()) return
+    /** 调用者持 sourceLock。在线状态与请求令牌在排队前捕获。 */
+    private fun queueSubtitle(link: SubtitleLink, generation: Int, online: Boolean) {
+        val url = link.url
+        if (url.isNullOrEmpty() || generation != sourceGeneration || userOff) return
         val token = timeline.beginLoad()
-        try {
-            val loaded = if (isOnlineVideo()) PlayerApi.getSubtitle(subtitleUrl)
-            else PlayerApi.getSubtitle(File(subtitleUrl))
-
-            // 关字幕、换 P 或选择另一轨之后，拒绝旧请求返回的数据。
-            if (timeline.finishLoad(token, loaded)) {
-                activity.runOnUiThread { subtitleButton().setImageResource(R.mipmap.subtitle_on) }
+        CenterThreadPool.run {
+            try {
+                val loaded = if (online) PlayerApi.getSubtitle(url) else PlayerApi.getSubtitle(File(url))
+                if (timeline.finishLoad(token, loaded)) {
+                    activity.runOnUiThread {
+                        if (generation == sourceGeneration && isEnabled) {
+                            subtitleButton().setImageResource(R.mipmap.subtitle_on)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (generation == sourceGeneration) MsgUtil.err(e)
             }
-        } catch (e: Exception) {
-            MsgUtil.err(e)
         }
     }
 
@@ -109,15 +126,22 @@ internal class PlayerSubtitleController(
      */
     fun applyDefault() {
         // 用户在这一P里已经选了「不显示字幕」：换画质/换线路会再走一遍这里，不能再自动打开（反馈 #202）
-        if (userOff) return
+        val (generation, carried) = synchronized(sourceLock) {
+            if (userOff || preference.hasExplicitChoiceOnSource) return
+            sourceGeneration to preference.carriedChoice
+        }
+        if (carried is PlayerSubtitlePreference.Choice.Track) {
+            openPickerInternal(false, false, generation, carried)
+            return
+        }
         val mode = SharedPreferencesUtil.getString(
             SettingsKeys.PLAYER_DEFAULT_SUBTITLE, SettingsKeys.PLAYER_DEFAULT_SUBTITLE_MANUAL
         )
         val autoshow = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SUBTITLE_AUTOSHOW, true)
         when (PlayerDefaults.subtitleStartAction(mode, autoshow)) {
-            PlayerDefaults.SubtitleStartAction.OFF -> turnOff()
-            PlayerDefaults.SubtitleStartAction.CHINESE -> openPicker(false, autoChinese = true)
-            PlayerDefaults.SubtitleStartAction.PICK -> openPicker(false)
+            PlayerDefaults.SubtitleStartAction.OFF -> turnOff(generation, fromDefault = true)
+            PlayerDefaults.SubtitleStartAction.CHINESE -> openPickerInternal(false, true, generation)
+            PlayerDefaults.SubtitleStartAction.PICK -> openPickerInternal(false, false, generation)
             PlayerDefaults.SubtitleStartAction.NONE -> Unit
         }
     }
@@ -125,12 +149,17 @@ internal class PlayerSubtitleController(
     /**
      * 在本 P 关字幕并作废在途加载。暂停时也立刻抹掉最后一句，不能等下一次进度变化。
      */
-    private fun turnOff() {
-        timeline.turnOff()
-        userOff = true
+    private fun turnOff(generation: Int, fromDefault: Boolean = false) {
+        synchronized(sourceLock) {
+            if (generation != sourceGeneration || (fromDefault && preference.hasExplicitChoiceOnSource)) return
+            timeline.turnOff()
+            userOff = true
+        }
         activity.runOnUiThread {
-            subtitleText().visibility = View.GONE
-            subtitleButton().setImageResource(R.mipmap.subtitle_off)
+            if (generation == sourceGeneration && userOff) {
+                subtitleText().visibility = View.GONE
+                subtitleButton().setImageResource(R.mipmap.subtitle_off)
+            }
         }
     }
 
@@ -141,79 +170,98 @@ internal class PlayerSubtitleController(
      * @param autoChinese 「播放默认值 → 字幕 = 中文」：自动选中文字幕（优先人工，其次 AI），
      *   **不弹选择框**。此时不走下面那段选择框逻辑。
      */
-    fun openPicker(fromBtn: Boolean, autoChinese: Boolean = false) {
-        // 第三方源直链播放（没有 aid/cid）在 B 站没有对应视频，字幕接口只会返回没有 data 的响应，
-        // 进而抛 JSONException 弹「数据解析错误」——这种场景直接跳过，本地文件字幕仍走下面的 File 分支。
-        if (isOnlineVideo() && (aid() <= 0L || cid() <= 0L)) {
-            // 播放页通常会隐藏按钮，这里只兜底：新版界面被用户摆到槽位、或状态切换瞬间点到的，要有反馈
+    fun openPicker(fromBtn: Boolean, autoChinese: Boolean = false) =
+        openPickerInternal(fromBtn, autoChinese, sourceGeneration)
+
+    private fun openPickerInternal(
+        fromBtn: Boolean,
+        autoChinese: Boolean,
+        generation: Int,
+        carried: PlayerSubtitlePreference.Choice.Track? = null
+    ) {
+        val online = isOnlineVideo()
+        val requestAid = aid()
+        val requestCid = cid()
+        if (online && (requestAid <= 0L || requestCid <= 0L)) {
             if (fromBtn) MsgUtil.showMsg(UiText.of("本视频无字幕"))
             return
         }
         try {
-            if (subtitleLinks == null) {
-                subtitleLinks = if (isOnlineVideo()) PlayerApi.getSubtitleLinks(aid(), cid())
-                else PlayerApi.getSubtitleLinks(File(danmakuFile()!!.parentFile, "subtitles"))
+            val cached = synchronized(sourceLock) {
+                if (generation != sourceGeneration ||
+                    (!fromBtn && !autoChinese && carried == null && !preference.mayPromptAutomatically)) return
+                subtitleLinks
             }
-
-            if (subtitleLinks!!.size == 1) {
+            val fetched = cached ?: if (online) PlayerApi.getSubtitleLinks(requestAid, requestCid)
+                else PlayerApi.getSubtitleLinks(File(danmakuFile()?.parentFile ?: return, "subtitles"))
+            val links = synchronized(sourceLock) {
+                if (generation != sourceGeneration || (online && (aid() != requestAid || cid() != requestCid))) return
+                subtitleLinks ?: fetched.also { subtitleLinks = it }
+            }
+            if (links.none { it.id != -1L }) {
                 if (fromBtn) MsgUtil.showMsg(UiText.of("本视频无字幕"))
                 return
             }
-
             timingOffset = SharedPreferencesUtil.getFloat("player_subtitle_delta", 0.3f)
 
-            if (autoChinese) {
-                val index = PlayerDefaults.pickChineseSubtitleIndex(
-                    subtitleLinks!!.map { PlayerDefaults.SubtitleCandidate(it.lang, it.isAI) }
-                )
-                Logu.d("subtitle", "默认中文字幕自动选择：index=$index")
-                if (index < 0) return
-                selectedIndex = index
-                CenterThreadPool.run { getSubtitle(subtitleLinks!![index].url) }
+            if (carried != null || autoChinese) {
+                synchronized(sourceLock) {
+                    if (generation != sourceGeneration || userOff || preference.hasExplicitChoiceOnSource) return
+                    // 找不到所选语言时这一段安静留空；后续分支仍可找回原选择。
+                    val index = if (carried != null) {
+                        if (preference.carriedChoice != carried) return
+                        links.indexOfFirst { it.id != -1L && carried.matches(it.lang, it.isAI) }
+                    } else {
+                        if (preference.carriedChoice != null) return
+                        PlayerDefaults.pickChineseSubtitleIndex(links.map {
+                            PlayerDefaults.SubtitleCandidate(it.lang, it.isAI)
+                        })
+                    }
+                    if (index < 0) return
+                    selectedIndex = index
+                    queueSubtitle(links[index], generation, online)
+                }
                 return
             }
 
-            val aiNotOnly = (subtitleLinks!!.size > 2 || (subtitleLinks!!.size == 2 && !subtitleLinks!![0].isAI))
-            val aiAllowed = (fromBtn || SharedPreferencesUtil.getBoolean("player_subtitle_ai_allowed", false))
-
-            if (aiNotOnly || aiAllowed) {
-                if (selectedIndex == -1) selectedIndex = subtitleLinks!!.size
-
-                activity.runOnUiThread {
-                    val subtitleRecycler = activity.findViewById<RecyclerView>(R.id.subtitle_list)
-                    val adapter = SubtitleAdapter()
-                    adapter.setData(subtitleLinks!!)
-                    adapter.selectedItemIndex = selectedIndex
-                    adapter.setOnItemClickListener { index ->
+            val aiNotOnly = links.size > 2 || (links.size == 2 && !links[0].isAI)
+            val aiAllowed = fromBtn || SharedPreferencesUtil.getBoolean("player_subtitle_ai_allowed", false)
+            if (!aiNotOnly && !aiAllowed) return
+            activity.runOnUiThread {
+                val selection = synchronized(sourceLock) {
+                    if (generation != sourceGeneration ||
+                        (!fromBtn && (userOff || !preference.mayPromptAutomatically))) return@runOnUiThread
+                    preference.notePickerShown()
+                    if (selectedIndex == -1) selectedIndex = links.size
+                    selectedIndex
+                }
+                val subtitleRecycler = activity.findViewById<RecyclerView>(R.id.subtitle_list)
+                val adapter = SubtitleAdapter()
+                adapter.setData(links)
+                adapter.selectedItemIndex = selection
+                adapter.setOnItemClickListener { index ->
+                    synchronized(sourceLock) {
+                        // 旧分支的选择框不能把列表下标误用到新分支上。
+                        if (generation != sourceGeneration || index !in links.indices) return@setOnItemClickListener
                         cardScrim().visibility = View.GONE
                         card().visibility = View.GONE
-                        // 26.11.16 崩溃 #352（ArrayIndexOutOfBoundsException: length=2, index=2）：
-                        // 选择框是异步弹出来的，弹窗还挂着的时候切 P / 换视频，subtitleLinks 会被换成
-                        // 更短的数组、或直接置 null（见本文件置 null 的两处），此时回调里再解引用就崩。
-                        // 取当前列表并再核一次下标边界；无对应项就当这次点击作废。
-                        val links = subtitleLinks
-                        if (links == null || index < 0 || index >= links.size) {
-                            return@setOnItemClickListener
-                        }
                         selectedIndex = index
-
-                        if (links[index].id == -1L) {
-                            turnOff()
-                        } else {
+                        val link = links[index]
+                        preference.choose(link.lang, link.isAI, link.id == -1L)
+                        if (link.id == -1L) turnOff(generation) else {
                             userOff = false
-                            CenterThreadPool.run { getSubtitle(links[index].url) }
+                            queueSubtitle(link, generation, online)
                         }
                     }
-                    subtitleRecycler.layoutManager = CustomLinearManager(activity, LinearLayoutManager.HORIZONTAL, false)
-                    subtitleRecycler.setHasFixedSize(true)
-                    subtitleRecycler.adapter = adapter
-                    cardScrim().visibility = View.VISIBLE
-                    card().visibility = View.VISIBLE
                 }
+                subtitleRecycler.layoutManager = CustomLinearManager(activity, LinearLayoutManager.HORIZONTAL, false)
+                subtitleRecycler.setHasFixedSize(true)
+                subtitleRecycler.adapter = adapter
+                cardScrim().visibility = View.VISIBLE
+                card().visibility = View.VISIBLE
             }
         } catch (e: Exception) {
-            e.printStackTrace()
-            MsgUtil.err(e)
+            if (generation == sourceGeneration) MsgUtil.err(e)
         }
     }
 }

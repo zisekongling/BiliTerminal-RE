@@ -251,6 +251,25 @@ private fun PlayerActivity.applyXmlDanmakuGuard(): Boolean {
     return false
 }
 
+/** 只在用户实际按了弹幕按钮（含手动强制加载）时记录；自动保护和面板遮挡不是用户选择。 */
+internal fun PlayerActivity.chooseDanmakuVisibility(visible: Boolean) {
+    danmakuChoice.choose(visible)
+    setDanmakuVisibility(visible)
+    SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, visible)
+}
+
+internal fun PlayerActivity.setDanmakuVisibility(visible: Boolean) {
+    isDanmakuVisible = visible
+    refreshDanmakuDrawing()
+    if (hasBound_btn_danmaku) {
+        btn_danmaku.setImageResource(if (visible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+    }
+}
+
+internal fun PlayerActivity.refreshDanmakuDrawing() {
+    if (danmakuChoice.shouldDraw(isDanmakuVisible)) mDanmakuView?.show() else mDanmakuView?.hide()
+}
+
 /**
  * 「弹幕过多已跳过」的一次性提示，同时把弹幕视图与按钮同步成「关」。
  *
@@ -259,9 +278,7 @@ private fun PlayerActivity.applyXmlDanmakuGuard(): Boolean {
 private fun PlayerActivity.showDanmakuGuardHintOnce() {
     runOnUiThread {
         if (destroyed || isFinishing) return@runOnUiThread
-        isDanmakuVisible = false
-        mDanmakuView?.hide()
-        if (hasBound_btn_danmaku) btn_danmaku.setImageResource(R.mipmap.danmakuoff)
+        setDanmakuVisibility(false)
         if (danmakuGuardHintShown) return@runOnUiThread
         danmakuGuardHintShown = true
         // 用实际查到的条数提示（查不到时（理论上不会走到这里）退回阈值文案）
@@ -279,10 +296,7 @@ internal fun PlayerActivity.forceLoadDanmaku() {
     val policy = danmakuLoadPolicy ?: return
     policy.forceLoad()
     danmakuGuardHintShown = true
-    isDanmakuVisible = true
-    mDanmakuView?.show()
-    if (hasBound_btn_danmaku) btn_danmaku.setImageResource(R.mipmap.danmakuon)
-    SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
+    chooseDanmakuVisibility(true)
     MsgUtil.showMsg(getString(R.string.player_port_danmaku_force_loading))
     CenterThreadPool.run {
         if (!destroyed) runDanmakuLoad()
