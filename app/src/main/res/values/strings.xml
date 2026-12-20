@@ -4478,6 +4478,8 @@
     <string name="audio_notif_channel_silent_desc">关闭「听歌通知条」后用来在前台保活，渠道已静音且不展示</string>
     <string name="setting_audio_crown_volume">表冠调音</string>
     <string name="desc_audio_crown_volume">默认开启；关闭后听歌页不再把表冠滚动交给系统调音量，避免握着表就误触改音量（歌词、队列页仍可用表冠滚动）</string>
+    <string name="setting_audio_system_volume">听歌页调系统音量</string>
+    <string name="desc_audio_system_volume">默认关闭：音量键与 ± 按钮调 App 内软件音量（10% 一档，最高 150%）。开启后改调手表系统媒体音量，每按一次一档，与其它应用联动；App 内软件音量保持原值不动（默认 100%，想要纯系统音量就别去拉高它；长按 ± 仍可调软件音量）。部分手表在勿扰等状态下会静音吞掉系统音量写入，此时本页自动退回软件音量</string>
 
     <!-- 26.12.10 听歌模式 v3 改版：主菜单入口 / 多队列 / 字幕延迟 / EQ / A-B 复读 / 防误触锁屏 -->
     <string name="menu_audio_player">听歌</string>
@@ -4496,6 +4498,7 @@
     <string name="audio_seek_back_15s">快退 15 秒</string>
     <string name="audio_seek_fwd_15s">快进 15 秒</string>
     <string name="audio_volume_toast">软件音量 %1$d%%</string>
+    <string name="audio_system_volume_toast">系统音量 %1$d%%</string>
     <string name="audio_volume_boost_unsupported">当前设备不支持音量放大，已按 100% 处理</string>
     <string name="audio_exit_nested_short">← 返回 · %1$s</string>
     <string name="audio_exit_nested_bar">← 返回上层：%1$s</string>

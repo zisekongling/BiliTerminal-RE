@@ -64,7 +64,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_SPEAKER_WARN to "speaker")
         group(Page.SOUND, Fold.VOLUME,
             K.PLAYER_VOLUME_PAUSE_VIDEO to "pause", K.PLAYER_VOLUME_KEY_ADJUST to "adjust",
-            K.SHORTVIDEO_SYSTEM_VOLUME to "shortVolume")
+            K.SHORTVIDEO_SYSTEM_VOLUME to "shortVolume", K.AUDIO_SYSTEM_VOLUME to "audioVolume")
         group(Page.SOUND, Fold.LISTEN,
             K.AUDIO_RESUME_ENABLE to "resume", K.AUDIO_NOTIFICATION to "audioNotification",
             K.AUDIO_CROWN_VOLUME to "crown", K.AUDIO_PREFETCH_ENABLE to "prefetch",

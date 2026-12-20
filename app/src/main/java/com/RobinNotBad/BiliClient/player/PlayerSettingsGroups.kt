@@ -686,6 +686,13 @@ object PlayerSettingsGroups {
                 SettingsKeys.AUDIO_CROWN_VOLUME,
                 context.getString(R.string.desc_audio_crown_volume),
                 "true"
+            ),
+            SettingSection(
+                "switch",
+                context.getString(R.string.setting_audio_system_volume),
+                SettingsKeys.AUDIO_SYSTEM_VOLUME,
+                context.getString(R.string.desc_audio_system_volume),
+                "false"
             )
         ) + OptionalFeatures.audioLyricSettingsSections(context)
     }

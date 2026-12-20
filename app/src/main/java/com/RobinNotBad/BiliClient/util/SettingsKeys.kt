@@ -908,6 +908,14 @@ object SettingsKeys {
     /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
 
+    /**
+     * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 false。
+     *
+     * 关：沿用 App 内软件音量（10% 一档，最高 150%）；开：一按改系统媒体音量一档，
+     * App 内软件音量保持原值不动（默认 100%）。系统写入被 ROM 吞掉时该页退回软件音量。
+     */
+    const val AUDIO_SYSTEM_VOLUME = "audio_system_volume"
+
     /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
     const val AUDIO_NOTIFICATION = "audio_notification"
 }
