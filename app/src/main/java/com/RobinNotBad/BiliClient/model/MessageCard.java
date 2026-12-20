@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.model;
 
 import java.util.List;
+import java.util.Collections;
 
 public class MessageCard {
 
@@ -38,10 +39,44 @@ public class MessageCard {
      */
     public long cursor = 0;
 
+    /**
+     * 复制一条只属于某位作者的通知。点赞会把多个作者合并在同一个 card.user 里，
+     * 按作者分别展示时只保留这一位，避免详情页或父条目重复展示其他作者。
+     */
+    public MessageCard copyForAuthor(UserInfo author) {
+        MessageCard copy = new MessageCard();
+        copy.id = id;
+        copy.user = Collections.singletonList(author);
+        copy.timeStamp = timeStamp;
+        copy.timeDesc = timeDesc;
+        copy.content = content;
+        copy.videoCard = videoCard;
+        copy.replyInfo = replyInfo;
+        copy.dynamicInfo = dynamicInfo;
+        copy.subjectId = subjectId;
+        copy.businessId = businessId;
+        copy.itemType = itemType;
+        copy.getType = getType;
+        copy.sourceId = sourceId;
+        copy.rootId = rootId;
+        copy.targetId = targetId;
+        copy.jumpUri = jumpUri;
+        copy.jumpNativeUri = jumpNativeUri;
+        copy.cursor = cursor;
+        return copy;
+    }
+
     public static class Cursor {
         public final boolean is_end;
         public final long id;
         public final long time;
+
+        /**
+         * 点赞流最近一次查看时间（秒）。服务端只在 {@code data.latest.last_view_at}
+         * 给这个值：{@code like_time > lastViewAt} 的条目才是未读点赞。
+         * 其它流或响应缺少该字段时为 -1。
+         */
+        public long lastViewAt = -1;
 
         public Cursor(boolean is_end, long id, long time) {
             this.is_end = is_end;

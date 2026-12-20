@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- 深一档红：10sp 白字对比度约 5.6:1，浅色与夜间主题都能读清。 -->
+    <solid android:color="#C62828" />
+    <corners android:radius="9dp" />
+</shape>

@@ -18,11 +18,25 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 消息页「未读通知作者」角标与已读消角（L0 已验，L2 待人工）**：
+  - **功能**：消息页会话列表上方新增横向「未读通知作者」条，把回复我的、@我、收到的赞按作者聚合；作者头像右上角的红色数字角标显示该作者当前未读条数（点赞卡片聚合多位作者时，每位作者各计自己那一条），无未读时整块隐藏。点击作者进入只含该作者未读通知的详情页，成功加载后返回消息页会重算角标。
+  - **已读与刷新**：详情页成功加载后才把该页对应的通知记入当前账号的本地已读账本；重进消息页时先用服务端未读窗口取候选，再排除本地已读 key 重新聚合。重启后仍保留，之后同一作者的新回复 / @ / 新点赞（包括同一张点赞卡新增的赞）仍会显示；加载失败不登记已读、不丢旧画面。
+  - **实现**：`model/MessageAuthorUnread.java`（按作者聚合、计数、去重与稳定排序）、`util/MessageAuthorReadStore.java`（按当前账号保存已读 key）、`api/MessageApi.java`（三类未读预览请求与 `loadUnreadAuthors`）、`activity/message/MessageActivity.kt`（后台聚合与作者条渲染）、`activity/message/NoticeActivity.kt`（作者模式加载成功后登记已读并回传结果）、`model/MessageCard.java`（按作者拆出卡片）；布局与角标为 `activity_message.xml`、`cell_unread_author.xml`、`bg_message_author_badge.xml`，文案在 `values/msg_author_strings.xml`。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain --max-workers=2` → BUILD SUCCESSFUL（33s）；测试报告 5309 tests / 0 failures / 0 errors / 0 skipped，其中 `MessageAuthorUnreadTest` 5 例全过（按作者聚合与计数、点赞按已读时间过滤、缺时间时的未读窗口回退、已读只压对应作者且不挪窗口、同卡新增赞不被旧账本误吞）；standard / coexist 两套 Debug APK 均生成。L0 只证明纯函数与编译，不证明账号侧未读数量、角标位置/观感和点击后的实际消角范围。
+  - **未验证（L2，交人工）**：用带真实未读通知的登录账号，在真机/模拟器上核对作者条与头像右上角数字、多位作者点赞计数、点击后只清对应作者且返回即刷新、重启仍已读、新通知重新出现，以及方屏/圆屏和亮暗主题下不遮挡不裁切；清单见 `docs/review/handoff-261220-message-author-unread.md`。
+
 - **26.12.20 非线性回弹动画（默认关）新功能（L0 已验，L2 待人工）**：
   - **功能**：新增可开关的「非线性回弹动画」，开关 `SettingsKeys.UI_REBOUND_MOTION`（`ui_rebound_motion`，默认 `false`），入口在 设置 → 界面与外观 → 界面细节 → 「非线性回弹动画」，设置树节点 `rebound_motion`（`AppearanceTree`，无副作用、通用落盘，搜索关键词「回弹 / 弹簧 / 按压 / 越界」）。关闭时不接管任何手势、不播动画，行为与改动前一致。
   - **实现**：新增 `util/ReboundCurve.kt`（纯 Kotlin：有阻尼弹簧阶跃响应 `spring(fraction, damping=0.35, frequency=9)`，起点 0 / 终点精确 1、进度峰值约 1.31；越界阻尼 `dampedDrag(distance, maxDistance)` 单调且小于上限）与 `util/ReboundMotion.kt`（三处效果的执行层）。`BaseActivity.onContentChanged` 调 `animatePageEntrance`（页面根从 0.92 弹到 1）；`BaseActivity.dispatchTouchEvent` 在 `super` 前调只读的 `observe`，旁听按压（可点击条目 / 按钮缩到 0.90、松手带过冲弹回；滑走取消；跳过开关 / 滑块 / 输入框 / 滚动容器 / 整屏层）与竖向滚动越界（RecyclerView / NestedScrollView / ScrollView / AbsListView 到顶 / 到底后跟手位移，阻尼上限 28dp，松手弹回归位；拖动时临时设 `OVER_SCROLL_NEVER` 并在结束时恢复）；`onDestroy` 调 `cancel` 清弱引用并复位。`TerminalDialog` 在 `onShowListener` 调 `animateDialogEntrance`（面板 0.90 → 1，轻微过冲），并给条目根视图与新按钮挂返回 `false` 的 `directTouchListener` 做弹窗内按压回弹。
   - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL；523 suites / 5308 tests，0 failures、0 errors、0 skipped（新增 `util/ReboundCurveTest` 7 例：起终点、越界夹取、过冲峰值区间、阻尼越大峰值越小、有限数、越界阻尼单调递增与上限）。`./gradlew.bat :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 与 coexist Debug 各 ABI 均出包。L0 只证明纯函数与编译，不证明动画观感或设备手感。
   - **未验证（L2，交人工）**：真机 / 模拟器上的三处观感与手感、开关持久化与关闭后恢复、快按快关 / 进出页面 / 弹窗是否残留或闪退；清单见 `docs/review/l2-pending.md` §FI 与 `docs/review/handoff-261220-rebound-motion.md`。页面范围仅 BaseActivity 子类，弹窗范围仅 TerminalDialog；其他弹窗 / 特殊页面不在本轮范围。
+
+- **26.12.19 短视频全部报 -10000、直播同源 TLS 失败：在线直连改走应用层回环 HTTP 代理（L0 / L1 已验，HLS 线路待验）**：
+  - **根因**：真机 `logcat` 在短视频起播时给出 `WolfSSL operation failed (error -232)` → `media input: I/O error` → `IjkMediaPlayer Error (-10000,-5)` → `ShortVideo>Player error: -10000`。FFmpeg 4.4.8 / WolfSSL 的 arm64 IJK 直连 CDN 时 TLS 握手失败；同一设备上应用层 OkHttp 可正常取流。
+  - **修复**：新增 `player/HttpPlaybackProxy.kt` 与 `player/HlsPlaylistRewriter.kt`。代理由 OkHttp 完成 TLS、重定向和请求头，IJK 只连 `127.0.0.1` 随机端口 + UUID 路径；普通流按字节透传 status / Range / Content-Length，HLS 在内存改写 URI（嵌套列表、分片、密钥、init map、PART 均回环），Cookie 只发给 https 的 B 站自有域。短视频 `IjkPlayerBridge.setDataSource` 的 http(s) 全部走代理；普通播放器 `PlayerEngine.setMuxedOrDirectSource` 在合流失败后以及直播、第三方源等非原生点播在线直连走通用代理，本地路径保持直连；播放器切源、重试、销毁、短视频复用前均关闭旧代理。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests com.RobinNotBad.BiliClient.player.HlsPlaylistRewriterTest --console=plain` → BUILD SUCCESSFUL（2 例：相对/绝对 URI、URI 属性、CRLF/尾 LF、`data:` 保留）；`:app:assembleCoexistDebug` BUILD SUCCESSFUL。L0 只证明纯函数与编译，不证明设备播放。
+  - **L1（华为真机 NOP-AN01，arm64，coexist Debug）**：短视频真机 `setDataSource` 为 `http://127.0.0.1:<port>/<uuid>/media.mp4`，出现 `FFP_MSG_PREPARED` / `FFP_MSG_VIDEO_RENDERING_START`，画面正常且进度前进；直播 FLV `https://cn-jxnc-cm-01-03.bilivideo.com` 经 `127.0.0.1:<port>/<uuid>/media.flv`，首帧 810ms，截图见 `outputs/short-ok.png`、`outputs/live-ok.png`（本地验证产物，不入库）。
+  - **未验证**：HLS 改写只有 JVM 单测，未在真机实际 HLS 直播线上验证；本次未改动原生 `.so`，原生 TLS 失败本身仍在，只是播放链路不再让 IJK 直接握 TLS。
 
 - **26.12.19 站内反馈 #662 播放页不吃「界面边距」修复（L0 已验，L2 待人工）**：
   - **根因**：`PlayerActivity` 不继承 `BaseActivity`，启动、旋转、`initUI` 都直接拿整屏 `DisplayMetrics`；用户设置的界面边距从未落到播放页的 `android.R.id.content`。
