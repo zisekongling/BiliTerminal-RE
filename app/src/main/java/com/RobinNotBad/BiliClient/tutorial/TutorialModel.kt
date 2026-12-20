@@ -51,14 +51,26 @@ data class TutorialSpan(
 }
 
 /**
- * 教程底部的附加按钮（显示在「已阅」上方），点了先记已读、再打开 [target]。
+ * 附加按钮的内置动作类型（保持纯数据、不存 lambda，保证注册表仍可单测）。
+ */
+enum class TutorialActionPreset {
+    /** 打开目标 Activity（见 [TutorialAction.target] / [TutorialAction.extras]）。 */
+    OPEN_ACTIVITY,
+    /** 开启严格 M3 + 液态玻璃主题并关闭公告，返回上层页面自动重建生效。 */
+    ENABLE_STRICT_M3_LIQUID_GLASS,
+}
+
+/**
+ * 教程底部的附加按钮（显示在「已阅」/ 关闭按钮上方），点了先记已读、再执行对应动作。
  *
- * 只存纯数据（类 + 字符串 extras），不放 lambda，保证注册表仍可单测。
+ * 只存纯数据（预设枚举 / 类 / 字符串 extras），不放 lambda，保证注册表仍可单测。
  */
 data class TutorialAction(
-    val label: String,
-    val target: Class<out Activity>,
+    val label: String = "",
+    val target: Class<out Activity>? = null,
     val extras: Map<String, String> = emptyMap(),
+    val preset: TutorialActionPreset = TutorialActionPreset.OPEN_ACTIVITY,
+    val labelRes: Int? = null,
 )
 
 /** 教程内的一页。 */
@@ -79,6 +91,7 @@ data class TutorialPage(
  * @param hintTextRes HINT 类型的提示文案模板（字符串资源 id，含页数占位符 `%d`）。
  *               **存资源 id 而不是解析后的字符串**：注册表要能在纯 JVM 单测里构造，拿不到 Context。
  * @param hintViewId HINT 类型要显示提示的目标 View id（宿主页布局里的那层提示文字）。
+ * @param closeLabelRes NOTICE 底部关闭按钮的文案资源 id；`null` 时使用默认「已阅」。
  */
 data class Tutorial(
     val id: String,
@@ -93,6 +106,8 @@ data class Tutorial(
     val hintViewId: Int? = null,
     /** 底部附加按钮；`null` = 只有「已阅」。 */
     val action: TutorialAction? = null,
+    /** NOTICE 底部关闭按钮文案资源 id；`null` = 默认「已阅」。 */
+    val closeLabelRes: Int? = null,
 ) {
     /** 是否需要全屏分页展示（GUIDE / NOTICE）。 */
     val isFullScreen: Boolean

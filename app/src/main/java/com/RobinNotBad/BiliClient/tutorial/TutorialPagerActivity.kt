@@ -17,7 +17,10 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEncoderSupport
+import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.google.android.material.button.MaterialButton
 import java.util.Locale
@@ -156,7 +159,7 @@ class TutorialPagerActivity : BaseActivity() {
 
         val action = target.action
         if (action != null) {
-            actionBtn.text = action.label
+            actionBtn.text = action.labelRes?.let { getString(it) } ?: action.label
             actionBtn.visibility = View.VISIBLE
         } else {
             actionBtn.visibility = View.GONE
@@ -192,10 +195,21 @@ class TutorialPagerActivity : BaseActivity() {
         val action = target.action ?: return
         if (target.isMandatory) return
         markRead()
-        val intent = android.content.Intent(this, action.target)
-        action.extras.forEach { (k, v) -> intent.putExtra(k, v) }
-        startActivity(intent)
-        finish()
+        when (action.preset) {
+            TutorialActionPreset.ENABLE_STRICT_M3_LIQUID_GLASS -> {
+                AppearanceManager.setUiStyle(UiStyle.STRICT)
+                AppearanceManager.setLiquidGlass(true)
+                MsgUtil.showMsg(getString(R.string.tutorial_theme_notice_enabled_msg))
+                finish()
+            }
+            TutorialActionPreset.OPEN_ACTIVITY -> {
+                val dest = action.target ?: run { finish(); return }
+                val intent = android.content.Intent(this, dest)
+                action.extras.forEach { (k, v) -> intent.putExtra(k, v) }
+                startActivity(intent)
+                finish()
+            }
+        }
     }
 
     private fun updateProgress() {
@@ -223,7 +237,7 @@ class TutorialPagerActivity : BaseActivity() {
         val target = tutorial ?: return
         if (!target.isMandatory) {
             closeBtn.isEnabled = true
-            closeBtn.text = getString(R.string.btn_read)
+            closeBtn.text = target.closeLabelRes?.let { getString(it) } ?: getString(R.string.btn_read)
             return
         }
 

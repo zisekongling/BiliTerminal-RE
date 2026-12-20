@@ -36,6 +36,7 @@ fun tutorial(
     imageRes: Int? = null,
     descriptionRes: Int? = null,
     action: TutorialAction? = null,
+    closeLabelRes: Int? = null,
     block: TutorialScope.() -> Unit = {},
 ): Tutorial {
     val scope = TutorialScope()
@@ -52,6 +53,7 @@ fun tutorial(
         hintTextRes = hintTextRes,
         hintViewId = hintViewId,
         action = action,
+        closeLabelRes = closeLabelRes,
     )
 }
 

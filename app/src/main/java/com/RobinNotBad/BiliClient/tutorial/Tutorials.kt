@@ -9,8 +9,6 @@ import com.RobinNotBad.BiliClient.activity.dynamic.DynamicActivity
 import com.RobinNotBad.BiliClient.activity.dynamic.DynamicInfoActivity
 import com.RobinNotBad.BiliClient.activity.message.MessageActivity
 import com.RobinNotBad.BiliClient.activity.search.SearchActivity
-import com.RobinNotBad.BiliClient.activity.settings.AppearanceTree
-import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.user.info.UserInfoActivity
 import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
@@ -86,51 +84,53 @@ object Tutorials {
     }
 
     /**
-     * 推荐页 - 主题变更说明（版本说明类，可跳过）。
-     * v2：补亮色/暗色模式、弥散光晕、玻璃质感说明，底部加「打开外观设置」按钮。
-     * 外观项拆进「界面与外观」的 5 个分组后，按钮改跳一级入口页。
+     * 推荐页 - 全新主题公告（版本说明类，可跳过）。
+     * v2：补亮色/暗色模式、弥散光晕、玻璃质感说明，底部加「打开界面与外观」按钮。
+     * v3：改为全新「严格 M3 + 液态玻璃」主题公告，默认保持关闭；底部两个按钮为
+     *    「开启全新主题」（一键开启严格 M3 + 液态玻璃并返回生效）和「暂不开启」。
      */
     val themeNotice = tutorial(
         id = "theme_notice",
-        title = UiText.of("主题说明"),
-        version = 2,
+        title = UiText.of("全新主题公告"),
+        version = 3,
         descriptionRes = R.string.tutorial_desc_theme_notice,
         target = RecommendActivity::class.java,
         kind = TutorialKind.NOTICE,
         action = TutorialAction(
-            label = UiText.of("打开界面与外观"),
-            target = SettingGroupActivity::class.java,
-            extras = mapOf(
-                "group_type" to AppearanceTree.GROUP_UI,
-                "group_title" to "界面与外观",
-            ),
+            labelRes = R.string.tutorial_theme_notice_btn_enable,
+            preset = TutorialActionPreset.ENABLE_STRICT_M3_LIQUID_GLASS,
         ),
+        closeLabelRes = R.string.tutorial_theme_notice_btn_dismiss,
     ) {
         page {
-            text(UiText.of("本次更新说明")).bold().color(HIGHLIGHT)
+            text(UiText.of("全新主题：严格 M3 + 液态玻璃")).bold().color(HIGHLIGHT)
             newline()
             newline()
-            text(UiText.of("默认主题已经改回"))
-            text(UiText.of("经典终端风格")).bold().color(HIGHLIGHT)
-            text(UiText.of("，也就是黑色背景 + 粉色点缀的原始外观。"))
+            text(UiText.of("这套新搭配由 "))
+            text(UiText.of("严格 M3")).bold().color(ACCENT)
+            text(UiText.of(" 与 "))
+            text(UiText.of("液态玻璃")).bold().color(ACCENT)
+            text(UiText.of(" 组成，"))
+            text(UiText.of("真的极其好看")).bold().color(HIGHLIGHT)
+            text(UiText.of("！"))
             newline()
             newline()
-            text(UiText.of("想换回其它配色")).bold().color(ACCENT)
-            newline()
-            text(UiText.of("「主题配色」里可以自由切换任意主题（哔哩粉、知乎蓝、经典灰等）。"))
+            text(UiText.of("Wear Material 3 规范配色与精致的触控尺寸，叠加通透的液态玻璃质感，层次和观感直接拉满，强烈推荐试一试。"))
             newline()
             newline()
-            text(UiText.of("亮色 / 暗色模式")).bold().color(ACCENT)
-            newline()
-            text(UiText.of("每套主题都有暗色和亮色两版，在「颜色模式」里切换。亮色适合白天和室外强光；播放器始终是暗色。"))
+            text(UiText.of("默认保持关闭，点下方「开启全新主题」即可一键体验；暂时不想开点「暂不开启」即可。")).italic()
             newline()
             newline()
-            text(UiText.of("弥散光晕 / 玻璃质感")).bold().color(ACCENT)
-            newline()
-            text(UiText.of("弥散光晕会在页面顶部铺一层随主题变色的柔光；玻璃质感让卡片和按钮变成半透明。两个一起开效果最好，低端设备觉得卡可以关掉。"))
+            text(UiText.of("性能提醒：液态玻璃会消耗较多性能（可能增加耗电或掉帧），配置较低的设备如觉得卡顿请及时关闭。")).bold().color(HIGHLIGHT)
             newline()
             newline()
-            text(UiText.of("以上都在「设置」→「界面与外观」里，点下方按钮可直接跳过去。")).italic()
+            text(UiText.of("关闭方法")).bold().color(ACCENT)
+            newline()
+            text(UiText.of("· 「设置」→「界面与外观」→「主题」→「界面风格」，切回 "))
+            text(UiText.of("Material 3")).bold()
+            newline()
+            text(UiText.of("· 「设置」→「界面与外观」→「视觉效果」，关闭 "))
+            text(UiText.of("液态玻璃")).bold()
         }
     }
 

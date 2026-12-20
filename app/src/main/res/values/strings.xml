@@ -3343,7 +3343,10 @@
     <string name="text_activitysenddynamic_07">关闭评论</string>
     <string name="text_activityplayer_09">无极调音</string>
     <string name="tutorial_desc_recommend">认识推荐页与顶部菜单</string>
-    <string name="tutorial_desc_theme_notice">默认主题已改回经典终端风格</string>
+    <string name="tutorial_desc_theme_notice">全新严格 M3 + 液态玻璃主题公告</string>
+    <string name="tutorial_theme_notice_btn_enable">开启全新主题</string>
+    <string name="tutorial_theme_notice_btn_dismiss">暂不开启</string>
+    <string name="tutorial_theme_notice_enabled_msg">已开启严格 M3 与液态玻璃</string>
     <string name="tutorial_desc_video_main">播放器手势、弹幕与快捷操作</string>
     <string name="tutorial_desc_space">用户主页的入口与投稿列表</string>
     <string name="tutorial_desc_search">搜索页的筛选与排序</string>

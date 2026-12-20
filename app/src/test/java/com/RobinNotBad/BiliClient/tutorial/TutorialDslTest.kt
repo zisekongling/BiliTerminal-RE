@@ -132,6 +132,13 @@ class TutorialDslTest {
         assertEquals("theme_notice", list[1].id)
         assertTrue("引导类应强制", list[0].isMandatory)
         assertFalse("版本说明可跳过", list[1].isMandatory)
+        assertEquals("全新主题公告应升至 v3 以对旧用户重弹", 3, list[1].version)
+        assertEquals(
+            "附加按钮应开启严格 M3 与液态玻璃",
+            TutorialActionPreset.ENABLE_STRICT_M3_LIQUID_GLASS,
+            list[1].action?.preset,
+        )
+        assertNotNull("底部关闭按钮应有自定义文案资源", list[1].closeLabelRes)
     }
 
     @Test
