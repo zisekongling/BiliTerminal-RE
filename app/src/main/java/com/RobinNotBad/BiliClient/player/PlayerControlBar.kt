@@ -35,8 +35,8 @@ class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(con
         parent.removeView(row)
         parent.addView(scroll, placement)
         scroll.addView(row, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        val touch = resources.getDimensionPixelSize(R.dimen.touch_min)
-        val iconPad = resources.getDimensionPixelSize(R.dimen.space_md)
+        val touch = resources.getDimensionPixelSize(R.dimen.strict_control_size)
+        val iconPad = (touch - resources.getDimensionPixelSize(R.dimen.strict_icon_size)) / 2
         for (index in 0 until row.childCount) {
             val button = row.getChildAt(index)
             button.layoutParams = (button.layoutParams as LayoutParams).apply {

@@ -51,7 +51,7 @@ class AppearanceDeviceSamplesTest(
             for (scale in listOf(0.5f, 1f, 1.5f)) {
                 val effective = UiScaleInput.resolveDensityDpi(dpi, -1, scale)
                 assertEquals((dpi * scale).toInt(), effective)
-                assertEquals(240, UiScaleInput.resolveDensityDpi(dpi, 240, scale))
+                assertEquals((240 * scale).toInt(), UiScaleInput.resolveDensityDpi(dpi, 240, scale))
                 val topPx = 19f * effective / 160f
                 val wanted = 116 * effective / 160
                 val actual = if (shape == "round") RoundGeometry.fitWidthPx(width, wanted, topPx)

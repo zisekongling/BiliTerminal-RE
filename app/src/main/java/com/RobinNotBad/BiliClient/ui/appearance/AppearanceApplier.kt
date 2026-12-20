@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.cardview.widget.CardView
-import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.RobinNotBad.BiliClient.R
@@ -72,7 +71,8 @@ object AppearanceApplier {
         val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
         // 行距同理：默认「标准」= 不动（字号/字族之外没有任何属性可以承载行高，只能运行时设）
         val spacing = if (TextLineSpacing.needsRuntimeOverride()) TextLineSpacing.multiplier() else null
-        if (typeface == null && radius == null && stroke == null && spacing == null) return
+        if (typeface == null && radius == null && stroke == null && spacing == null &&
+            ColorScheme.seedPalette(activity) == null) return
         // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
         if (spacing != null) Logu.d("appearance", "行距档位=compact，倍数=$spacing")
 
@@ -86,31 +86,34 @@ object AppearanceApplier {
             val context = view.context
             val primary = ThemeAttrs.color(context, MaterialR.attr.colorPrimary)
             val primaryContainer = ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer)
+            val onContainer = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimaryContainer)
             val onPrimary = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimary)
             val onSurface = ThemeAttrs.color(context, MaterialR.attr.colorOnSurface)
             fun alpha(color: Int, a: Int) = (a shl 24) or (color and 0x00FFFFFF)
-            // 实心按钮的填充 / 内容色取当前主题的 M3 角色（跟随所选主题与莫奈取色），不再读固定紫粉资源。
-            val fill = if (UiStyle.isLiquid()) {
-                ContextCompat.getColorStateList(context, R.color.liquid_button)
-            } else {
-                ColorStateList(
-                    arrayOf(
-                        intArrayOf(-android.R.attr.state_enabled),
-                        intArrayOf(android.R.attr.state_pressed),
-                        intArrayOf(android.R.attr.state_focused),
-                        intArrayOf()
-                    ),
-                    intArrayOf(alpha(onSurface, 0x1F), primaryContainer, primary, primary)
-                )
-            }
+            // 亮色主色较深，玻璃按钮也要配同一套前景。按下时同时切换容器和文字角色。
+            val liquid = UiStyle.isLiquid()
+            val states = arrayOf(
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(android.R.attr.state_pressed),
+                intArrayOf()
+            )
+            val fill = ColorStateList(
+                states, intArrayOf(alpha(onSurface, 0x1F), primaryContainer, if (liquid) alpha(primary, 0xEA) else primary)
+            )
             val content = ColorStateList(
-                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(alpha(onPrimary, 0x61), onPrimary)
+                states, intArrayOf(alpha(onSurface, 0x61), onContainer, onPrimary)
             )
             val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
-            // 行数、内缩和最小宽度由主题与布局决定，兼顾单行操作键和多行选集标题。
-            val height = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
-            view.minimumHeight = maxOf(view.minimumHeight, height + view.insetTop + view.insetBottom)
+            // 显式旧样式可能带有更高的默认下限。保留按钮内缩，多行文字由 wrap_content 撑高。
+            val height = view.resources.getDimensionPixelSize(
+                if (isTextButton) R.dimen.strict_control_size else R.dimen.strict_button_height
+            )
+            view.minHeight = height + view.insetTop + view.insetBottom
+            view.minimumHeight = view.minHeight
+            if (view.icon != null) {
+                view.iconSize = view.resources.getDimensionPixelSize(R.dimen.strict_icon_size)
+                view.iconPadding = view.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+            }
             view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
                 if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
@@ -128,6 +131,7 @@ object AppearanceApplier {
                 view.iconTint = content
             }
         }
+        if (view is MaterialCardView) ColorScheme.seedPalette(view.context)?.applyCard(view)
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) applyStrict(view.getChildAt(index))
         }
@@ -152,6 +156,15 @@ object AppearanceApplier {
     }
 
     private fun apply(view: View, typeface: Typeface?, radius: Float?, stroke: Float?, spacing: Float?) {
+        if (view is MaterialButton || view is MaterialCardView) {
+            val palette = ColorScheme.seedPalette(view.context)
+            if (palette != null && !GlassStyle.isEnabled()) {
+                when (view) {
+                    is MaterialButton -> palette.applyButton(view)
+                    is MaterialCardView -> palette.applyCard(view)
+                }
+            }
+        }
         // 字体与行距都落在 TextView 上，但触发条件不同：字体可能没装、行距可能仍是默认档，
         // 所以「任一非空」才进，别写成只看 typeface != null（那会让行距档整条失效）
         if (view is TextView && (typeface != null || spacing != null)) {

@@ -1635,11 +1635,16 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.64 弹幕「可见列表」是锁外读、锁内写的 `TreeSet`（26.11.08 修）
 
+- **密集弹幕逐帧绘制（26.12.19）**。`DrawTask.draw()` 持有与增删弹幕相同的锁，`DanmakuRenderer` 在锁内直接遍历当前 `Danmakus` 窗口，每帧使用独立迭代器。这个只读游标的有效期限定在本次绘制内。取缓存时用同一个局部引用完成判型和取图，避免缓存线程同时置空引发的异常。
+- **缓存线程调度（26.12.19）**。`CacheHandler` 按对象身份合并普通弹幕的在途请求，登记与投递共用短锁，投递失败、处理结束或退出时释放登记。常规预取每生成 4 张位图检查一次待处理请求，有积压时先让出队列。定时回收每批最多 8 条，两批间隔 30 ms。跳转时同步清理过期项，直播和显式重建各走自己的消息路径。
+
 - **症状**：线上 3 例 `java.util.ConcurrentModificationException`，全在弹幕量 > 5000 且用户点「弹幕时间戳空降」时。堆栈落在 `DanmakuView.getCurrentVisibleDanmakus()` → `DrawHandler` → `DrawTask.getVisibleDanmakusOnTime(long)`。
 - **根因**：`DrawTask.getVisibleDanmakusOnTime` 遍历 `danmakuList.subnew(time)` 返回的 `TreeSet` **子集视图**，而所有结构性修改（`addDanmaku` / `removeAllDanmakus` / `removeUnusedLiveDanmakusIn` / `draw`）都在**持本对象锁**的方法里——这条读取路径原本不持锁，等于在别人的写锁外面读同一个 `TreeSet`。
 - **修法**：`DanmakuFlameMaster/src/main/java/master/flame/danmaku/controller/DrawTask.java:202` 改成 `public synchronized IDanmakus getVisibleDanmakusOnTime(long time)`。锁是重入的，`draw()` 内部再调不会自锁死。
 - **别把它当成「`CacheManagingDrawTask.prepareCaches()` 已经 try/catch 兜了」**：那边是缓存线程的读读竞争重试，这边是读写竞争，兜不住。
 - 改弹幕库时注意：`app/libs/` 里没有 FLAME 的预编译包，DanmakuFlameMaster 是**源码 module**，改完直接进 APK；`assembleDebug` 会一起编。
+
+- **弹幕批量处理（26.12.19）**。`BiliProtobufDanmakuParser.parse()` 每次解析读取一次「强制滚动」，按分段和条目的实际类型复用反射字段，遇到不同类型再重新查找。`DanmakuManager` 在准备时计算一次本人 mid 的 CRC32，首窗口和后续分段复用十进制和十六进制快照。`DanmakuStreamLoader.ensureWindow` 在锁内只核对当前窗口，后台拉取前再生成缺段列表。
 
 ### 7.65 版本号与更新检查：三通道（stable / beta / exp，26.11.08 新增）
 
@@ -2635,16 +2640,18 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
 
+- **尺寸和密度（26.12.20）**。`UiScaleInput.resolveDensityDpi` 以绝对 DPI 或系统 DPI 为基准，再乘界面倍率。`BiliTerminal.getFitDisplayContext` 和 `BaseActivity.setDensity` 兜底路径都通过 `applyDisplayDensity` 同步换算配置副本的窗口宽、高与最小宽。严格档按换算后的宽度选用默认、w200dp、w300dp 三组资源，菜单行高依次为 40、44、52dp。自绘控件直接取对应像素尺寸，字号由 sp 换算。`AppearanceManager.setDisplayScale` 统一写入尺寸设置和外观版本，页面返回时按版本刷新。
+
 - **按钮和开关卡片（26.12.18）**。严格档的默认行数与内缩由 `ButtonStyle.Strict` 提供，`AppearanceApplier.applyStrict` 按按钮上下内缩补足可见高度，并沿用具体布局声明的行数、最小宽度与内缩。更新页和用户主页的固定高度按钮用 `CompactActionButton` 单行适配字号。带说明的开关卡片由 `SettingsSwitchContent` 统一提供留白，开关本身用 `Widget.ReBili.SettingsSwitch`。
 
-- **菜单行距和液态玻璃随动（26.12.18）**。严格 M3 菜单行最小高度 52dp，`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
+- **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
 
-- **严格 M3（26.12.14，26.12.17 改配色来源）** 使用 `ui_style=m3_strict`。默认 M3 的存档值仍是 `m3`。**颜色不再写死紫色**：`themes_ui_style_strict.xml` 只保留形状、触控尺寸、字号与 `?attr/` 角色引用（`CardStyle.Strict` 继承 `CardStyle` 仅改圆角、`ButtonStyle.Strict` 用 `colorPrimary`/`colorOnPrimary`、`EditTextStyle.Strict` 用 `colorOnSurface*`），具体值来自 `themes.xml` + `colors_wear_m3.xml` 的七套主题角色；自绘控件经 `ThemeAttrs.color(context, MaterialR.attr.colorX)` 取同一组角色（`WearShapes`、`PlayerSlider`、`AppearanceApplier.applyStrict`、`WearSettingRows` 等），原先固定紫粉的 `ColorScheme.WearStrict` 已删除。`ColorScheme.darkColors()` 在严格档返回所选主题的暗色表；`getCurrentTheme()` 风格只读一次、严格档恒暗色不读明暗偏好（纯 JVM 单测的读取次数断言已同步）。切换风格由 `AppearanceManager.setUiStyle` 使色表缓存失效，跨明暗时刷新全局 Context 和 AppCompat 夜间位。
-- 严格档通过 `ColorMode.isLight()` 和外观应用入口暂时屏蔽常规档的颜色、材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
+- **严格 M3（26.12.19 加入亮色）** 使用 `ui_style=m3_strict`，通过 `themes_ui_style_strict.xml` 定义形状、控件尺寸和字号，颜色取 `themes.xml` 与 `colors_wear_m3.xml` 的主题角色。所有风格共用 `ColorMode.isLight()`，切换风格只需重建页面。颜色模式变化时重建全局 Context 并调用 `ColorMode.applyGlobal()`。播放器和闪屏通过 `forceDark` 使用暗色资源，播放器取色用 `ColorScheme.darkColors()`。
+- 严格档通过外观应用入口暂时屏蔽常规档的材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。
 - 长短视频进度控件共用 `PlayerControlBar`，播放键共用 `PlayerPlayButton`。严格档的控件色与形状来自 `ThemeOverlay.ReBili.Player.Strict` 和严格档的主覆盖层。侧栏可用格数与按钮高度共用同一尺寸，底栏按需横滑。
 - **液态玻璃拆成独立开关（26.12.17）**：`ui_style` 只剩四档（`m3` / `m3_strict` / `energy` / `classic`）。液态玻璃改由 `SettingsKeys.UI_LIQUID_GLASS`（`ui_liquid_glass`）布尔控制，写入走 `AppearanceManager.setLiquidGlass`（递增外观版本号，不动风格/配色/字号）。`UiStyle.isLiquid()` 只读这个开关、与风格无关；`UiStyle.isStrict()` 只认 `m3_strict`。读到旧值 `ui_style=liquid_glass` 时 `UiStyle.current()` 会同步改写为 `m3_strict` 并把开关置 true（一次性迁移；`UiStyle.normalize(LIQUID)` 也归到 `STRICT`）。`UiStyle.applyTo` 只在「严格 M3 + 液态玻璃」时叠 `ThemeOverlay.ReBili.UiStyle.Liquid`，其它风格沿用各自覆盖层。`GlassStyle.isEnabled()` 与液态玻璃互斥（`&& !UiStyle.isLiquid()`），`AppearanceTree.visibleNodesOf(group)` 在液态玻璃开启时把「玻璃质感 / 玻璃预设」两行隐藏。`ColorScheme.applyWindowTheme` 的液态分支改为看 `isLiquid()`，并允许背景图与弥散光晕传入 `LiquidGlass.install`。
 
-- **莫奈取色（26.12.17，交接文档接续第 3 步）**：`SettingsKeys.UI_MONET`（`ui_monet`）布尔开关，设置树 `AppearanceTree` 在主题组 `theme_color` 之后加 `monet_color`（`Effect.MONET`），`SettingGroupActivity.onSwitchEffect` 调 `AppearanceManager.setMonetEnabled`（落盘 + `ColorScheme.invalidateCache()` + `bumpVersion()`，再 `recreateAfterSwitchAnim()`）。`UiStyle.applyTo` 在风格 / 液态覆盖层**最后**叠 `ThemeOverlay.ReBili.Monet`（亮色用 `_Light`）：前提是 `isMonetEnabled()` 且 `ColorScheme.isMonetAvailable(activity)`（SDK ≥ 31 且能解析 `android.R.color.system_accent1_200`，失败一律当不可用）。两个覆盖层定义在 `values-v31/themes_monet.xml`，把 `colorPrimary*` / `colorSecondary*` / `colorTertiary*` / 表面容器 / `colorOutline*` / 文本色 / `statusBarBackground` 换成 `@android:color/system_accent1_*`、`system_accent2/3_*`、`system_neutral1/2_*`（低序号偏亮、高序号偏暗：暗色主题强调色取 `_200`、容器取 `_800`、底色取 `neutral1_1000`；亮色主题强调色取 `_700`、容器取 `_100`、底色取 `neutral1_50`）。Kotlin 侧 `ColorScheme.MonetPalette` 从**同一组系统资源**构造 `ThemeColors`（因此 `ThemeColors` 从 `sealed class` 改为 `open class`），保证自绘控件与 XML 控件同色；取色失败（含纯 JVM 单测无 Application 上下文）返回 null 回退所选主题的暗色 / 亮色表。系统动态色随壁纸变化而进程内缓存不会自己失效：`ColorScheme.applyWindowTheme` 每次页面创建先 `invalidateCache()` 兜底。
+- **莫奈取色（26.12.19）**。`AppearanceTree.isNodeVisible` 控制主题分组与搜索。API 31 起由 `UiStyle.applyTo` 叠加 `values-v31/themes_monet.xml`，`ColorScheme.MonetPalette` 读取系统动态色。API 19 至 30 开启 `UI_MONET` 后显示 `monet_palette`，`TerminalDialog.monetPalette` 确认后由 `AppearanceManager.setMonetSeedColor` 保存不透明 ARGB、清理缓存、递增版本。`SeedPalette` 通过 Material `CorePalette.of` 生成明暗色表，`ThemeAttrs` 按窗口夜间位取色，`ColorScheme.xmlTheme` 为静态 XML 匹配相近色相的内置资源。原主题和自选色分别保存。
 - **液态玻璃绘制复核（26.12.17，交接文档接续第 4 步其余）**：`LiquidGlass.install(activity, wallpaper, glow, light)` 新增亮暗位参数；兼容绘制（Canvas / 省电 / 旧系统）的底色与描边改取主题角色（`?attr/colorSurfaceContainer` 压底 + `?attr/colorOnSurface` 描边），亮色主题底色不透明度 160/255、暗色 112/255，不再写死深紫底 + 淡紫描边，避免亮色下深色正文对比度不足。`raw/liquid_lens.agsl` 新增 `tint` / `gleamColor` / `lumaCap` uniform：暗色沿用原 `0.085,0.077,0.125` 底色与 `0.40` 亮度上限，亮色改用 `0.58,0.58,0.62` 提亮底且不压暗（上限 4.0）。`onPreDraw` 比较 `PowerSaveManager.isEnabled()` 与上次准备纹理时的状态，省电开关在页面开着时切换会立即重选 AGSL / Canvas 透镜，不等改尺寸。嵌套卡片与滚动裁剪走原有 `collect` 深度遍历 + `getGlobalVisibleRect` 可见矩形裁剪，未改。
 - **控件与播放器复核（26.12.17，交接文档接续第 5、6 步）**：`AppearanceApplier` 严格档新增 `hookStrict` 层级监听，覆盖遍历之后才 `addView` 的按钮 / 容器（设置索引页异步卡片、列表复用项）；`applyStrict` 的实心 / 文字按钮填充与内容色改从 `ThemeAttrs` 解析角色并按状态构建 `ColorStateList`。`WearShapes.toggle` 外框 40×26dp、轨道内缩 2dp 后 36×22dp、开态圆点 26dp 上下各突出 2dp，尺寸口径未变，只把颜色换成主题角色。`PlayerSlider.applyTo` 在 API 21+ 设 `splitTrack = false`，避免系统按光标裁剪自绘轨道 / 抓手；`PlayerActivity.onConfigurationChanged` 调 `refreshStrictControlsForScreen()` 就地重算严格档滑块高度（跨 220dp 分档）与字幕底边距（按 `PlayerNewUiController.isControlsVisible()` / `right_control` 显隐取抬升或下沉）。`reBiliActionButtonStyle` / `reBiliTextButtonStyle` 全仓库只有主题定义、无任何布局或代码引用，保留定义但不影响当前样式。
 

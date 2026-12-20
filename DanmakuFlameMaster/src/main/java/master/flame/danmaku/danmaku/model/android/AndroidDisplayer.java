@@ -33,6 +33,7 @@ import java.util.Map;
 import master.flame.danmaku.danmaku.model.AbsDisplayer;
 import master.flame.danmaku.danmaku.model.AlphaValue;
 import master.flame.danmaku.danmaku.model.BaseDanmaku;
+import master.flame.danmaku.danmaku.model.IDrawingCache;
 import master.flame.danmaku.danmaku.renderer.IRenderer;
 
 public class AndroidDisplayer extends AbsDisplayer<Canvas, Typeface> {
@@ -278,11 +279,10 @@ public class AndroidDisplayer extends AbsDisplayer<Canvas, Typeface> {
             // drawing cache
             boolean cacheDrawn = false;
             int result = IRenderer.CACHE_RENDERING;
-            // 线上崩溃 #141：`hasDrawingCache()` 为真时 `danmaku.cache` 仍可能已被置空
-            // （缓存线程释放与渲染线程取用并发），直接 `((DrawingCache) null).get()` 抛 NPE
-            // 会打死渲染线程。这里只做类型判空，取不到就退回直接画文字（下一段分支）。
-            if (danmaku.hasDrawingCache() && danmaku.cache instanceof DrawingCache) {
-                DrawingCacheHolder holder = ((DrawingCache) danmaku.cache).get();
+            // #141 缓存线程可能并发置空，判型与取图共用一次读取，取不到时直接画文字。
+            IDrawingCache<?> cache = danmaku.cache;
+            if (cache instanceof DrawingCache) {
+                DrawingCacheHolder holder = ((DrawingCache) cache).get();
                 if (holder != null) {
                     cacheDrawn = holder.draw(canvas, left, top, alphaPaint);
                 }

@@ -4,9 +4,15 @@
      莫奈取色开启时由 values-v31/themes_monet.xml 把同一组角色换成系统动态色。
      Kotlin 侧自绘控件也从同一组 ?attr/ 角色取色（见 ThemeAttrs / WearShapes / PlayerSlider）。 -->
 <resources>
-    <dimen name="strict_corner_large">26dp</dimen>
-    <dimen name="strict_button_height">52dp</dimen>
-    <!-- 小于 200dp 的窄表盘。其余字号按可用宽度在 w200dp、w300dp 两档覆盖。 -->
+    <!-- 小于 200dp 的窄表盘。尺寸由应用密度换算，字号另跟随字体倍率。 -->
+    <dimen name="strict_corner_large">20dp</dimen>
+    <dimen name="strict_button_height">40dp</dimen>
+    <dimen name="strict_control_size">40dp</dimen>
+    <dimen name="strict_icon_size">18dp</dimen>
+    <dimen name="strict_padding_horizontal">8dp</dimen>
+    <dimen name="strict_padding_vertical">4dp</dimen>
+    <dimen name="strict_switch_width">32dp</dimen>
+    <dimen name="strict_switch_thumb">22dp</dimen>
     <dimen name="strict_title_medium">14sp</dimen>
     <dimen name="strict_title_small">13sp</dimen>
     <dimen name="strict_label_medium">13sp</dimen>
@@ -20,11 +26,15 @@
 
     <style name="ButtonStyle.Strict" parent="Widget.Material3.Button">
         <item name="android:minHeight">@dimen/strict_button_height</item>
-        <item name="android:minWidth">@dimen/touch_min</item>
+        <item name="android:minWidth">@dimen/strict_control_size</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingStart">@dimen/strict_padding_horizontal</item>
+        <item name="android:paddingEnd">@dimen/strict_padding_horizontal</item>
+        <item name="android:paddingTop">@dimen/strict_padding_vertical</item>
+        <item name="android:paddingBottom">@dimen/strict_padding_vertical</item>
+        <item name="iconSize">@dimen/strict_icon_size</item>
+        <item name="iconPadding">@dimen/strict_padding_vertical</item>
         <item name="android:textSize">@dimen/strict_label_medium</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textAllCaps">false</item>
@@ -38,7 +48,10 @@
     </style>
 
     <style name="ButtonStyle.Strict.Text" parent="Widget.MaterialComponents.Button.TextButton">
-        <item name="android:minHeight">@dimen/touch_min</item>
+        <item name="android:minHeight">@dimen/strict_control_size</item>
+        <item name="android:paddingStart">@dimen/strict_padding_horizontal</item>
+        <item name="android:paddingEnd">@dimen/strict_padding_horizontal</item>
+        <item name="iconSize">@dimen/strict_icon_size</item>
         <item name="android:textSize">@dimen/strict_label_small</item>
         <item name="android:textAllCaps">false</item>
         <item name="cornerRadius">999dp</item>

@@ -1,6 +1,8 @@
 package master.flame.danmaku.danmaku.model;
 
-public interface IDanmakuIterator {
+import java.util.Iterator;
+
+public interface IDanmakuIterator extends Iterator<BaseDanmaku> {
 
     public BaseDanmaku next();
     

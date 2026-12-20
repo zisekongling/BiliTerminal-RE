@@ -21,6 +21,18 @@ import java.util.zip.CRC32
  */
 object DanmakuSelfStylePolicy {
 
+    /** 本人 hash 的不可变快照，避免批量处理弹幕时重复计算 CRC32。 */
+    class HashSnapshot internal constructor(
+        val decimal: String,
+        val hexadecimal: String
+    ) {
+        val isEmpty: Boolean get() = decimal.isEmpty() && hexadecimal.isEmpty()
+
+        companion object {
+            val EMPTY = HashSnapshot("", "")
+        }
+    }
+
     /**
      * 归一化后允许的最大长度。
      *
@@ -69,6 +81,13 @@ object DanmakuSelfStylePolicy {
     @JvmStatic
     fun hexHash(mid: Long): String = if (mid <= 0L) "" else java.lang.Long.toHexString(crc32Of(mid))
 
+    @JvmStatic
+    fun hashSnapshot(mid: Long): HashSnapshot {
+        if (mid <= 0L) return HashSnapshot.EMPTY
+        val crc = crc32Of(mid)
+        return HashSnapshot(crc.toString(), java.lang.Long.toHexString(crc))
+    }
+
     /**
      * 把弹幕下发的发送者 hash 归一化成可比较的形态。
      *
@@ -100,10 +119,15 @@ object DanmakuSelfStylePolicy {
      */
     @JvmStatic
     fun matchesOwnHash(ownMid: Long, senderHash: String?): Boolean {
-        if (ownMid <= 0L) return false
+        return matchesOwnHash(hashSnapshot(ownMid), senderHash)
+    }
+
+    @JvmStatic
+    fun matchesOwnHash(snapshot: HashSnapshot, senderHash: String?): Boolean {
+        if (snapshot.isEmpty) return false
         val canonical = normalize(senderHash)
         if (canonical.isEmpty()) return false
-        return canonical == decimalHash(ownMid) || canonical == hexHash(ownMid)
+        return canonical == snapshot.decimal || canonical == snapshot.hexadecimal
     }
 
     /**

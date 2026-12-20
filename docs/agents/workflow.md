@@ -13,6 +13,12 @@
 - **为什么不再分分支**：分支桶让「一个改动」散在两处、`main` 上多出一批 merge 提交，提 PR 给上游时结构难看且容易重复。现在所有改动先落 `main`，需要 review / 合上游时再从 `main` 开 PR 或直接对比。
 - 历史上的 `feat/gitee-release`、`fix/issue-1-swipe-seek-back` **两个分支名保留、内容停在 2026-10-22 的同步点，不再往上叠**（远程对象别删，CI / 旧链接可能还引用）。要发版仍走 tag / `build-release.yml`，与分支无关。
 
+### 同步上游时同时同步 private（26.12.20 用户要求）
+
+- 用户说「同步上游 / 拉取上游」时，**默认主仓库和 `private/` 一起同步**：主仓库 `git fetch upstream` → 合并 `upstream/main` → 解决冲突 → L0 → 推送 `origin/main`；`private/` 做 `git -C private fetch origin` 后 `git -C private merge --ff-only origin/main` 快进。
+- `private/` 只做快进：有本地提交、分叉或未提交改动就停下报告，不强行合并、不覆盖；两边的同步结果与验证一起汇报。
+- 用户明确说只同步其中一个时，按用户说的做。
+
 ### 例外：动私有功能 / 开源边界的改动走分支 + PR
 
 - 范围：新增或搬迁**逆向产物**、改 `private/` 注入机制、清理公开侧残留（代码、文案、文档都算）。

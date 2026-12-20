@@ -41,15 +41,33 @@ class UiScaleInputDensityTest {
         assertEquals(217, UiScaleInput.resolveDensityDpi(189, -1, 1.15f))
     }
 
-    // ---- 绝对 DPI（「设置Density」）优先于倍数 ----
+    // ---- 绝对 DPI 作为界面倍率的基准 ----
 
     @Test
-    fun resolveDensityDpi_absoluteDensityWins() {
+    fun resolveDensityDpi_scalesAbsoluteDensity() {
         // 反馈 #225 那台机器的实际组合：绝对值 220、倍数 1.0
         assertEquals(220, UiScaleInput.resolveDensityDpi(189, 220, 1.0f))
-        // 两个都设了：绝对值赢（这是既有设计，本轮不改口径）
-        assertEquals(220, UiScaleInput.resolveDensityDpi(189, 220, 1.2f))
-        assertEquals(320, UiScaleInput.resolveDensityDpi(189, 320, 0.5f))
+        assertEquals(264, UiScaleInput.resolveDensityDpi(189, 220, 1.2f))
+        assertEquals(160, UiScaleInput.resolveDensityDpi(189, 320, 0.5f))
+        assertEquals(192, UiScaleInput.resolveDensityDpi(189, 240, 0.8f))
+        assertEquals(192, UiScaleInput.resolveDensityDpi(240, -1, 0.8f))
+    }
+
+    @Test
+    fun windowSizeDp_crossesWatchBreakpointsWithEffectiveDensity() {
+        // 同一块 360px 宽的表盘在不同倍率下应选取对应的资源档位。
+        assertEquals(180, UiScaleInput.windowSizeDp(240, 240, 320))
+        assertEquals(200, UiScaleInput.windowSizeDp(240, 240, 288))
+        assertEquals(300, UiScaleInput.windowSizeDp(240, 240, 192))
+        assertEquals(203, UiScaleInput.windowSizeDp(189, 189, 176))
+    }
+
+    @Test
+    fun windowSizeDp_preservesUndefinedAndUnchangedDimensions() {
+        assertEquals(0, UiScaleInput.windowSizeDp(0, 240, 192))
+        assertEquals(233, UiScaleInput.windowSizeDp(233, 0, 192))
+        assertEquals(233, UiScaleInput.windowSizeDp(233, 240, 0))
+        assertEquals(233, UiScaleInput.windowSizeDp(233, 240, 240))
     }
 
     @Test
