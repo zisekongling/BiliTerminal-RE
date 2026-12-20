@@ -21,6 +21,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.base.adaptLegacyRefreshDistance
 import com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
 import com.RobinNotBad.BiliClient.api.MessageApi
@@ -142,6 +143,7 @@ class MessageActivity : InstanceActivity() {
 
         asyncInflate(R.layout.activity_message) { _, _ ->
             swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
+            swipeRefreshLayout.adaptLegacyRefreshDistance()
             // 下拉刷新：首屏加载期间先禁用，加载成功或失败后都打开（见 loadSessions / onSessionsFailed）。
             // 没有这个监听时，isEnabled 打开也拉不动，用户只能退出去重进。
             swipeRefreshLayout.setOnRefreshListener { loadSessions(refreshFans = true) }

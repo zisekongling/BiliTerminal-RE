@@ -16,6 +16,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.base.adaptLegacyRefreshDistance
 import com.RobinNotBad.BiliClient.activity.search.SearchBangumiFragment
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -226,6 +227,7 @@ open class BangumiActivity : InstanceActivity() {
         for (i in LIST_TABS) {
             // 下拉刷新转圈统一到主题主色（SwipeRefreshLayout 默认色与主题无关）
             refreshes[i].setColorSchemeColors(ColorScheme.PRIMARY)
+            refreshes[i].adaptLegacyRefreshDistance()
             refreshes[i].isRefreshing = false
             recyclers[i].layoutManager = CustomLinearManager(this)
             recyclers[i].setHasFixedSize(true)
