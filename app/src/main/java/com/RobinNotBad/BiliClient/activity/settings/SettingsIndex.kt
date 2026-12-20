@@ -324,6 +324,8 @@ object SettingsIndex {
             item(group, "legacy_downloader", R.string.settingtext_settinggroupactivity_052, R.string.settingtext_settingsindex_022, SettingsKeys.DEV_DOWNLOAD_OLD)
             item(group, "reconnect", R.string.download_auto_reconnect, R.string.download_auto_reconnect_desc, SettingsKeys.DOWNLOAD_AUTO_RECONNECT)
             item(group, "split", R.string.aria2_split, R.string.settingtext_settingsindex_025, SettingsKeys.ARIA2_SPLIT)
+            item(group, "connections", R.string.download_connections, R.string.download_connections_desc,
+                SettingsKeys.DOWNLOAD_CONNECTIONS, "并发 线程数")
             item(group, "parallel", R.string.settingtext_settinggroupactivity_054, R.string.settingtext_settingsindex_027,
                 SettingsKeys.PARALLEL_DOWNLOAD_VIDEOS, "最大同时下载数")
         }

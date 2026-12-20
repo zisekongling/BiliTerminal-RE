@@ -48,6 +48,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
+import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -1614,6 +1615,12 @@ class SettingGroupActivity : RefreshListActivity() {
         )
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
+        input(getString(R.string.download_connections), getString(R.string.download_connections_desc),
+            SettingsKeys.DOWNLOAD_CONNECTIONS, "input_int", DownloadTraffic.DEFAULT_CONNECTIONS.toString()) { text ->
+            text.toIntOrNull()?.let {
+                SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
+            }
+        }
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {
             rebuild("download")

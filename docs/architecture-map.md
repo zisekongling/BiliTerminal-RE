@@ -2624,6 +2624,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 | `GET` 起点 = 总长 | 416 | 416 |
 
 - **口径**：akamai 只接受**有界且上界不超过「文件总长 − 1」**的 Range；bilivideo 对开区间 `bytes=N-` 容忍、对裸 GET 与 HEAD 一律 567。两条线共同的安全写法就是「带上前提已知的、上界写成 `totalSize - 1` 的 Range」。`fnval=4048`（DASH）与 `fnval=1`（durl）规律一致，所以这条与取流接口无关。
+- **26.12.20 下载并发与校验**。每轮按 `DownloadTraffic.Plan` 固定任务数与分片上限，空间预检的有效探测结果只在同一任务线程复用一次。媒体 429 和带 Retry-After 的 503 触发队列冷却。分片或单连接收到 206 时先核对区间和总长，分片线程排空超时禁止切换备用线路。设计参考 [Bili23 的分片校验和重试分类](https://github.com/ScottSloan/Bili23-Downloader/blob/e9e9442b267f034438537d3533e7d252746dcd2d/src/util/download/downloader/downloader.py)。
 - **代码坑（已修，见 `service/DownloadService.kt`）**：`executeGet` 原来只在 `rangeFrom > 0` 时才加 Range，**首次下载 `rangeFrom == 0` 于是发裸 GET**——这正是 567/403 的来源；同时 `downFileSpeed` 一上来做 `HEAD` 探总长，而 HEAD 本身就被拒，`totalSize` 永远是 0，于是「分片下载」整条路径从未被启用过。现在：探总长改用 `probeRange(url)`（`GET Range: bytes=0-0`，206 读 `Content-Range` 的总长、200 读 `Content-Length`），`downFileSpeedSingle` 拿不到总长时先补探一次，组头交给纯函数 `service/download/DownloadRangeSpec.headerFor(rangeFrom, totalSize)`（`bytes=<from>-<total-1>`；`from >= total` 返回 null；总长未知且 `from == 0` 也不带，交给服务端按整文件回 200）。
 - **硬约束**：新增任何取媒体字节的请求（下载、预取、试看缓存）**不要发裸 GET、不要发 `HEAD` 探长度、不要用开区间 Range 当「整文件」**；要总长就用 `bytes=0-0` + `Content-Range`。单测守 `app/src/test/java/com/RobinNotBad/BiliClient/service/download/DownloadRangeSpecTest.kt`。
 - **旁证**：yt-dlp issue #17847（site-bug）同样只在拿到 `upos-sz-mirrorcosov` 地址时复现、换国家 IP 也一样，评论里提到 backup host 需要 UA / Referer / Range 三件套——「换 IP 无效」与我们实测吻合。
