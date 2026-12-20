@@ -52,6 +52,8 @@ import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity
 import com.RobinNotBad.BiliClient.activity.video.TimelineActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
+import com.RobinNotBad.BiliClient.model.PlayerData
+import com.RobinNotBad.BiliClient.player.PlaySession
 import com.RobinNotBad.BiliClient.player.PlaySessionStore
 import com.RobinNotBad.BiliClient.player.ResumeDetailIntents
 import com.RobinNotBad.BiliClient.player.ResumeDetailTarget
@@ -220,8 +222,20 @@ class MenuActivity : BaseActivity() {
     /** 本轮「继续播放」的目的地（构建按钮、点击、长按共用一份，避免每次点都重算）。 */
     private var resumeEntry: ResumeEntry? = null
 
+    /** 本地续播后台解析缓存：只在当前菜单生命周期内复用，避免主线程扫目录。 */
+    private var localResumeSession: PlaySession? = null
+    private var localResumeEntry: ResumeEntry? = null
+    private var localResumeInFlightSession: PlaySession? = null
+    private var menuBuildGeneration: Long = 0L
+
     /** 折叠区当前是否展开（纯界面状态，不持久化；重建按钮时保留）。 */
     private var hiddenExpanded = false
+
+    /** 折叠区延迟创建的候选键与样式（折叠时不创建隐藏控件）。 */
+    private var pendingHiddenKeys: List<String> = emptyList()
+    private var pendingHiddenStyle: String = MenuStyle.ICON
+    private var hiddenViewsPopulated = false
+    private val hiddenFocusRows = ArrayList<View>()
 
     /** 聚焦样式：参与排队的行、上一帧的焦点项、这一帧是否已排队、监听是否已经挂过。 */
     private val focusRows = ArrayList<View>()
@@ -285,9 +299,33 @@ class MenuActivity : BaseActivity() {
      */
     private fun buildMenu() {
         val buildStart = System.currentTimeMillis()
+        val buildGen = ++menuBuildGeneration
         val enabledMenu = SharedPreferencesUtil.loadMenuEnabled()
         val loggedIn = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) != 0L
-        resumeEntry = ResumeEntryResolver.resolve(this)
+        val resumeEnabled = MenuConfig.RESUME in enabledMenu
+        val session = if (resumeEnabled) PlaySessionStore.last() else null
+        resumeEntry = when {
+            !resumeEnabled || session == null -> {
+                localResumeSession = null
+                localResumeEntry = null
+                localResumeInFlightSession = null
+                null
+            }
+            session.type == PlayerData.TYPE_LOCAL -> {
+                if (localResumeSession == session) {
+                    localResumeEntry
+                } else {
+                    prefetchLocalResume(session, buildGen)
+                    null
+                }
+            }
+            else -> {
+                localResumeSession = null
+                localResumeEntry = null
+                localResumeInFlightSession = null
+                ResumeEntryResolver.resolve(this, session, clearOnInvalidLocal = false)
+            }
+        }
 
         // 会话哨兵：上次有没看完的视频时，主页顶部给一个「继续播放」入口。
         // 这里刻意不做「一启动就续播」——手表上打开应用往往是想去别处，被播放器抢前台很烦；
@@ -298,7 +336,7 @@ class MenuActivity : BaseActivity() {
         // 用户想留就在「菜单设置」里打开；启用且有会话时依旧置顶，没会话时连空位都不留。
         val btnList = ArrayList(enabledMenu)
         btnList.remove(MenuConfig.RESUME)
-        if (resumeEntry != null && MenuConfig.RESUME in enabledMenu) btnList.add(0, MenuConfig.RESUME)
+        if (resumeEntry != null && resumeEnabled) btnList.add(0, MenuConfig.RESUME)
 
         if (!loggedIn) {
             btnList.add(0, "login")
@@ -318,6 +356,7 @@ class MenuActivity : BaseActivity() {
         messageItem = null
         moreLabel = null
         focusRows.clear()
+        hiddenFocusRows.clear()
         focusedRow = null
         focusUpdatePosted = false
         menuScroll.removeCallbacks(focusUpdater)
@@ -326,26 +365,23 @@ class MenuActivity : BaseActivity() {
         resetThemeColorCache()
         menuLayout.removeAllViews()
         hiddenButtons.removeAllViews()
+        hiddenViewsPopulated = false
+        pendingHiddenKeys = hidden
+        pendingHiddenStyle = style
         applyMenuFrame(style)
 
         // 宫格 / 相切是「一屏铺满」的样式，行内切块；其余样式还是一行一项往下排。
         when (style) {
-            MenuStyle.GRID -> {
-                addGridRows(menuLayout, btnList, hiddenItem = false)
-                addGridRows(hiddenButtons, hidden, hiddenItem = true)
-            }
-            MenuStyle.CIRCLE -> {
-                addCircleRows(menuLayout, btnList, hiddenItem = false)
-                addCircleRows(hiddenButtons, hidden, hiddenItem = true)
-            }
-            else -> {
-                addStackedRows(menuLayout, btnList, style, hiddenItem = false)
-                addStackedRows(hiddenButtons, hidden, style, hiddenItem = true)
-            }
+            MenuStyle.GRID -> addGridRows(menuLayout, btnList, hiddenItem = false)
+            MenuStyle.CIRCLE -> addCircleRows(menuLayout, btnList, hiddenItem = false)
+            else -> addStackedRows(menuLayout, btnList, style, hiddenItem = false)
         }
 
-        // 折叠区排在主列表之后（同一滚动区里），展开时滚到它
+        // 折叠区排在主列表之后（同一滚动区里），仅在已展开时填充隐藏控件
         if (hidden.isEmpty()) hiddenExpanded = false
+        if (hiddenExpanded && hidden.isNotEmpty()) {
+            populateHiddenRows()
+        }
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         menuLayout.addView(hiddenGroup)
 
@@ -379,7 +415,62 @@ class MenuActivity : BaseActivity() {
         }
         Log.e(
             "debug-perf",
-            "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} took=${System.currentTimeMillis() - buildStart}ms"
+            "buildMenu style=$style rows=${btnList.size} hidden=${hidden.size} hiddenCreated=${if (hiddenViewsPopulated) hidden.size else 0} took=${System.currentTimeMillis() - buildStart}ms"
+        )
+    }
+
+    /** 后台预取并核验本地续播条目，避免菜单主线程扫描缓存目录。 */
+    private fun prefetchLocalResume(session: PlaySession, expectedGen: Long) {
+        if (localResumeInFlightSession == session) return
+        localResumeInFlightSession = session
+        val appContext = applicationContext
+        CenterThreadPool.run {
+            val resolved = ResumeEntryResolver.resolve(appContext, session, clearOnInvalidLocal = false)
+            if (resolved == null) {
+                PlaySessionStore.clearIfSame(session)
+            }
+            runOnUiThread {
+                if (localResumeInFlightSession == session) {
+                    localResumeInFlightSession = null
+                }
+                if (isFinishing || isDestroyed || menuBuildGeneration != expectedGen) return@runOnUiThread
+                val latest = PlaySessionStore.last()
+                if (latest != session) {
+                    // 会话已变化：忽略旧结果，避免覆盖新记录
+                    return@runOnUiThread
+                }
+                localResumeSession = session
+                localResumeEntry = resolved
+                if (resolved != null && resumeEntry == null) {
+                    val savedScrollY = menuScroll.scrollY
+                    buildMenu()
+                    menuScroll.post {
+                        if (!isFinishing && !isDestroyed) menuScroll.scrollTo(0, savedScrollY)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 首次展开（或已展开时重建）才按当前样式填充折叠区控件。 */
+    private fun populateHiddenRows() {
+        if (hiddenViewsPopulated || pendingHiddenKeys.isEmpty()) return
+        val start = System.currentTimeMillis()
+        hiddenButtons.removeAllViews()
+        hiddenFocusRows.clear()
+        val beforeFocusCount = focusRows.size
+        when (pendingHiddenStyle) {
+            MenuStyle.GRID -> addGridRows(hiddenButtons, pendingHiddenKeys, hiddenItem = true)
+            MenuStyle.CIRCLE -> addCircleRows(hiddenButtons, pendingHiddenKeys, hiddenItem = true)
+            else -> addStackedRows(hiddenButtons, pendingHiddenKeys, pendingHiddenStyle, hiddenItem = true)
+        }
+        if (pendingHiddenStyle == MenuStyle.FOCUS && focusRows.size > beforeFocusCount) {
+            hiddenFocusRows.addAll(focusRows.subList(beforeFocusCount, focusRows.size))
+        }
+        hiddenViewsPopulated = true
+        Log.e(
+            "debug-perf",
+            "populateHidden style=$pendingHiddenStyle count=${pendingHiddenKeys.size} took=${System.currentTimeMillis() - start}ms"
         )
     }
 
@@ -407,6 +498,18 @@ class MenuActivity : BaseActivity() {
      */
     private fun toggleHidden() {
         hiddenExpanded = !hiddenExpanded
+        if (hiddenExpanded && !hiddenViewsPopulated && pendingHiddenKeys.isNotEmpty()) {
+            populateHiddenRows()
+        }
+        if (focusPickerActive && hiddenFocusRows.isNotEmpty()) {
+            if (hiddenExpanded) {
+                for (row in hiddenFocusRows) {
+                    if (!focusRows.contains(row)) focusRows.add(row)
+                }
+            } else {
+                focusRows.removeAll(hiddenFocusRows)
+            }
+        }
         hiddenGroup.visibility = if (hiddenExpanded) View.VISIBLE else View.GONE
         moreLabel?.text = getString(if (hiddenExpanded) R.string.btn_menu_more_collapse else R.string.btn_menu_more)
         if (hiddenExpanded) {
