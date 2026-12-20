@@ -104,9 +104,16 @@ object AppearanceApplier {
                 states, intArrayOf(alpha(onSurface, 0x61), onContainer, onPrimary)
             )
             val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
-            // 行数、内缩和最小宽度由主题与布局决定，兼顾单行操作键和多行选集标题。
-            val height = view.resources.getDimensionPixelSize(R.dimen.strict_button_height)
-            view.minimumHeight = maxOf(view.minimumHeight, height + view.insetTop + view.insetBottom)
+            // 显式旧样式可能带有更高的默认下限。保留按钮内缩，多行文字由 wrap_content 撑高。
+            val height = view.resources.getDimensionPixelSize(
+                if (isTextButton) R.dimen.strict_control_size else R.dimen.strict_button_height
+            )
+            view.minHeight = height + view.insetTop + view.insetBottom
+            view.minimumHeight = view.minHeight
+            if (view.icon != null) {
+                view.iconSize = view.resources.getDimensionPixelSize(R.dimen.strict_icon_size)
+                view.iconPadding = view.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+            }
             view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
                 if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium

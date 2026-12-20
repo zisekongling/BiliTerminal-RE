@@ -271,10 +271,7 @@ object AppearanceTree {
             "layout_preview", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_preview,
             effect = Effect.OPEN_PREVIEW, keywords = "预览"
         ),
-        // 「界面大小」（倍率）与「设置 Density」（绝对 DPI）按用户要求各自保留一行，不合并成档位：
-        // 渲染层里绝对 Density 优先于倍率（见 `UiScaleInput.resolveDensityDpi`），两项都留着才看得见
-        // 「我明明改了倍率却没变」的原因。取值范围与写盘方式与改造前一致，唯一的例外是 -1：
-        // 它既是这里的 default（未设置），也是写侧认的「恢复默认」输入（见 `UiScaleInput.parseDensity`）。
+        // 「设置 Density」确定基准 DPI（-1 跟随系统），「界面大小」在此基础上缩放。
         Node(
             "ui_size", GROUP_LAYOUT, Kind.NAV, R.string.section_ui_size,
             R.string.desc_setting_ui, dynDesc = DynDesc.UI_SIZE,

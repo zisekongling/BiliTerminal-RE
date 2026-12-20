@@ -124,6 +124,20 @@ object AppearanceManager {
         bumpVersion()
     }
 
+    /**
+     * 保存已校验的尺寸设置，省略的项沿用原值。绝对 DPI 输入框会逐字调用，
+     * 尺寸与版本号用同一次 apply 更新内存，避免每次按键都在主线程等待写盘。
+     * 调用方用 Application 的原始上下文刷新全局资源，旧页面在返回时按版本重建。
+     */
+    fun setDisplayScale(uiScale: Float? = null, densityDpi: Int? = null, fontScale: Float? = null) {
+        SharedPreferencesUtil.edit { editor ->
+            if (uiScale != null) editor.putFloat(SettingsKeys.DPI, uiScale)
+            if (densityDpi != null) editor.putInt(SettingsKeys.DENSITY, densityDpi)
+            if (fontScale != null) editor.putFloat(SettingsKeys.FONT_SIZE_SCALE, fontScale)
+            editor.putInt(PREF_KEY_VERSION, version() + 1)
+        }
+    }
+
     /** 写入界面风格（已规整到合法值）。风格在创建页面时决定，靠版本号让其它页面重建。 */
     fun setUiStyle(value: String) {
         SharedPreferencesUtil.putStringSync(UiStyle.KEY, UiStyle.normalize(value))

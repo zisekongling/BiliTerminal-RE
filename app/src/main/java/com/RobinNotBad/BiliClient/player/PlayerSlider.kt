@@ -43,8 +43,8 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
         fun applyTo(bar: SeekBar) {
             val slider = PlayerSlider(bar)
             val res = bar.resources
-            val touch = res.getDimensionPixelSize(R.dimen.touch_min)
-            // 小屏保留一行侧栏的空间。弹层独占一屏，可以使用完整的 52dp 控件。
+            val touch = res.getDimensionPixelSize(R.dimen.strict_control_size)
+            // 小屏保留一行侧栏的空间，弹层使用对应宽度档的完整行高。
             val height = when {
                 !slider.video -> res.getDimensionPixelSize(R.dimen.strict_button_height)
                 res.configuration.screenHeightDp < 220 -> (32f * slider.density).roundToInt()
@@ -61,7 +61,7 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
             })
             if (!slider.video) {
                 bar.background = WearShapes.pill(slider.surface)
-                val edge = res.getDimensionPixelSize(R.dimen.space_lg)
+                val edge = res.getDimensionPixelSize(R.dimen.strict_padding_horizontal)
                 bar.setPadding(edge, 0, edge, 0)
             }
             // 保留透明抓手，系统会继续在进度变化时更新其位置及无障碍、手势排除区域。

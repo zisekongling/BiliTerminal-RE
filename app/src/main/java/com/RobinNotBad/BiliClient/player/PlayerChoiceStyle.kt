@@ -22,8 +22,8 @@ internal fun stylePlayerChoice(view: View, label: TextView, selected: Boolean) {
         view.isSelected = selected
         view.minimumHeight = res.getDimensionPixelSize(R.dimen.strict_button_height)
         view.setBackgroundResource(if (selected) R.drawable.strict_player_play else R.drawable.strict_player_action)
-        val edge = res.getDimensionPixelSize(R.dimen.space_lg)
-        val vertical = res.getDimensionPixelSize(R.dimen.space_xs)
+        val edge = res.getDimensionPixelSize(R.dimen.strict_padding_horizontal)
+        val vertical = res.getDimensionPixelSize(R.dimen.strict_padding_vertical)
         view.setPadding(edge, vertical, edge, vertical)
         if (view is LinearLayout) view.gravity = Gravity.CENTER
         label.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.strict_label_medium))

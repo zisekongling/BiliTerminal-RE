@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import com.RobinNotBad.BiliClient.util.FakeSharedPreferences
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -179,6 +180,28 @@ class AppearanceManagerTest {
             "主题写入必须递增外观版本号，否则其它页面在 onResume 时不会重建",
             AppearanceManager.INITIAL_VERSION + 1, AppearanceManager.version()
         )
+    }
+
+    @Test
+    fun setDisplayScale_preservesOtherFieldsAndBumpsOncePerChange() {
+        val version = AppearanceManager.version()
+        AppearanceManager.setDisplayScale(densityDpi = 240)
+        AppearanceManager.setDisplayScale(uiScale = 0.8f)
+        AppearanceManager.setDisplayScale(fontScale = 1.1f)
+        assertEquals(version + 3, AppearanceManager.version())
+        assertEquals(240, fakePrefs.getInt(SettingsKeys.DENSITY, 0))
+        assertEquals(0.8f, fakePrefs.getFloat(SettingsKeys.DPI, 0f), 0f)
+        assertEquals(1.1f, fakePrefs.getFloat(SettingsKeys.FONT_SIZE_SCALE, 0f), 0f)
+
+        // 引导页重置只恢复系统密度和界面倍率，布局页重置才连字号一起恢复。
+        AppearanceManager.setDisplayScale(uiScale = 1f, densityDpi = -1)
+        assertEquals(version + 4, AppearanceManager.version())
+        assertEquals(-1, fakePrefs.getInt(SettingsKeys.DENSITY, 0))
+        assertEquals(1f, fakePrefs.getFloat(SettingsKeys.DPI, 0f), 0f)
+        assertEquals(1.1f, fakePrefs.getFloat(SettingsKeys.FONT_SIZE_SCALE, 0f), 0f)
+        AppearanceManager.setDisplayScale(uiScale = 1f, densityDpi = -1, fontScale = 1f)
+        assertEquals(version + 5, AppearanceManager.version())
+        assertEquals(1f, fakePrefs.getFloat(SettingsKeys.FONT_SIZE_SCALE, 0f), 0f)
     }
 
     @Test

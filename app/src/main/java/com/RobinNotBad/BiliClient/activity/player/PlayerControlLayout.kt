@@ -58,8 +58,9 @@ import com.google.android.material.R as MaterialR
 /** 严格 M3 风格（见 [UiStyle]）。播放器拆成多个文件后，各 helper 也要读这一档。 */
 internal val PlayerActivity.strictStyle: Boolean get() = UiStyle.isStrict()
 
-/** 左右两列的格子边长（dp）：严格 M3 用 48dp 触控区，其它档沿用 11.02 口径的 28dp。 */
-internal val PlayerActivity.sideCellDp: Float get() = if (strictStyle) 48f else 28f
+/** 槽位布局和容量计算都接收 dp，统一按当前窗口的严格档尺寸换算。 */
+internal val PlayerActivity.sideCellDp: Float
+    get() = if (strictStyle) resources.getDimension(R.dimen.strict_control_size) / resources.displayMetrics.density else 28f
 
 internal fun PlayerActivity.findview() {
     layout_control = findViewById(R.id.control_layout)
@@ -168,7 +169,7 @@ internal fun PlayerActivity.findview() {
         PlayerSlider.applyTo(seekbar_speed)
         PlayerSlider.applyTo(seekbar_volume)
         btn_control.layoutParams = btn_control.layoutParams.apply {
-            width = resources.getDimensionPixelSize(R.dimen.touch_min)
+            width = resources.getDimensionPixelSize(R.dimen.strict_control_size)
             height = width
         }
         seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
@@ -331,8 +332,7 @@ private fun PlayerActivity.initButtonSlots() {
     lock_overlay.bringToFront()
     lock_holder.bringToFront()
     val slots = PlayerButtonSlots(this, button_pool) { key -> buttonViewById(key) }
-    // 严格档用 48dp 触控区、24dp 居中图标。两列容纳的格数也要按同一高度计算。
-    val sideIcon = if (strictStyle) 24f else sideCellDp
+    val sideIcon = if (strictStyle) resources.getDimension(R.dimen.strict_icon_size) / resources.displayMetrics.density else sideCellDp
     slots.bind(
         PlayerUiLayout.Region.LEFT, left_column_slots, left_group_scroll, left_group_slots,
         sideCellDp, sideCellDp, sideIcon, sideIcon,
@@ -344,10 +344,10 @@ private fun PlayerActivity.initButtonSlots() {
         if (strictStyle) PlayerButtonSlots.IconAlign.CENTER else PlayerButtonSlots.IconAlign.END
     )
     // 底栏保留横向滚动，窄屏可滑到两侧的全部槽位。
-    val bottomWidth = if (strictStyle) 48f else 32f
-    val bottomHeight = if (strictStyle) 48f else 37f
-    val iconWidth = if (strictStyle) 24f else bottomWidth
-    val iconHeight = if (strictStyle) 24f else bottomHeight
+    val bottomWidth = if (strictStyle) sideCellDp else 32f
+    val bottomHeight = if (strictStyle) sideCellDp else 37f
+    val iconWidth = if (strictStyle) sideIcon else bottomWidth
+    val iconHeight = if (strictStyle) sideIcon else bottomHeight
     val gap = if (strictStyle) 2f else 3f
     slots.bind(
         PlayerUiLayout.Region.BOTTOM_LEFT, bottom_left_slots, bottom_group_scroll, bottom_group_slots,

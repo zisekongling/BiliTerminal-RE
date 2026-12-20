@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.adapter
 import android.content.res.ColorStateList
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.TextView
@@ -14,23 +15,26 @@ import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.R as MaterialR
-import kotlin.math.roundToInt
 
 /** 只在严格档创建行时调用。根页与子页复用同一组 Wear 标签、图标与触控尺寸。 */
 internal object WearSettingRows {
-    private fun View.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-
     private fun TextView.sizeFrom(dimen: Int) {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(dimen))
     }
 
     fun navigation(card: MaterialCardView, icon: ImageView, title: TextView, caption: TextView, arrow: ImageView) {
-        card.minimumHeight = card.resources.getDimensionPixelSize(R.dimen.strict_button_height)
-        card.setContentPadding(card.dp(6), 0, card.dp(14), 0)
-        // 图标原有 8dp 起始边距。隐藏末端装饰箭头，把横向空间留给长标题。
+        val res = card.resources
+        val side = res.getDimensionPixelSize(R.dimen.strict_padding_horizontal)
+        val vertical = res.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+        card.minimumHeight = res.getDimensionPixelSize(R.dimen.strict_button_height)
+        // 图标已带 8dp 起始边距，标题和说明原有的 10dp 上下边距会撑高窄屏行。
+        val iconMargin = (icon.layoutParams as ViewGroup.MarginLayoutParams).marginStart
+        card.setContentPadding((side - iconMargin).coerceAtLeast(0), 0, side, 0)
+        (title.layoutParams as ViewGroup.MarginLayoutParams).topMargin = vertical
+        (caption.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = vertical
         arrow.visibility = View.GONE
         icon.layoutParams = icon.layoutParams.apply {
-            width = card.dp(24)
+            width = res.getDimensionPixelSize(R.dimen.strict_icon_size)
             height = width
         }
         icon.setColorFilter(ThemeAttrs.color(card.context, MaterialR.attr.colorPrimary))
@@ -41,10 +45,12 @@ internal object WearSettingRows {
     }
 
     fun form(card: MaterialCardView, title: TextView, vararg fields: TextView) {
-        card.setContentPadding(card.dp(6), card.dp(6), card.dp(6), card.dp(6))
+        val padding = card.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+        card.setContentPadding(padding, padding, padding, padding)
         title.sizeFrom(R.dimen.strict_label_medium)
         fields.forEach { field ->
-            field.minHeight = field.resources.getDimensionPixelSize(R.dimen.touch_min)
+            field.minHeight = field.resources.getDimensionPixelSize(R.dimen.strict_control_size)
+            field.minimumHeight = field.minHeight
             if (field is RadioButton) {
                 field.sizeFrom(R.dimen.strict_label_medium)
                 CompoundButtonCompat.setButtonTintList(field, stateColors(field, MaterialR.attr.colorPrimary, MaterialR.attr.colorOutline))
@@ -56,7 +62,10 @@ internal object WearSettingRows {
 
     fun choice(card: MaterialCardView, title: TextView, value: TextView) {
         card.minimumHeight = card.resources.getDimensionPixelSize(R.dimen.strict_button_height)
-        card.setContentPadding(card.dp(8), card.dp(1), card.dp(8), card.dp(1))
+        val side = card.resources.getDimensionPixelSize(R.dimen.strict_padding_horizontal)
+        val vertical = card.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+        card.setContentPadding(0, 0, 0, 0)
+        (title.parent as View).setPaddingRelative(side, vertical, side, vertical)
         title.sizeFrom(R.dimen.strict_label_medium)
         value.sizeFrom(R.dimen.strict_label_small)
         value.setTextColor(ThemeAttrs.color(card.context, MaterialR.attr.colorPrimary))

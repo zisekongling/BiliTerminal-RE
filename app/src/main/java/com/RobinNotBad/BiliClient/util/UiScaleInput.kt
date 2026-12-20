@@ -121,12 +121,8 @@ object UiScaleInput {
      * `ToolsUtil.dp2px/sp2px`）走倍数，两边算出来的像素天然对不上；用户在设置里改了其中一个，
      * 另一个也不会跟着动。反馈 #225 里「有的字大、有的字小」正是这种多答案的直接后果。
      *
-     * <p>优先级：绝对 DPI（≥[DENSITY_MIN]）优先，否则 `baseDensityDpi × times`。
-     * 倍数非法（NaN / 0 / 负数 / 超出 0.1~10）时回退 [baseDensityDpi]——旧代码会直接
-     * `(dpi × 0.0).toInt() = 0` 并把 `densityDpi` 写成 0（`DENSITY_DPI_UNDEFINED`），
-     * 那等于把整屏压成 0 像素，宁可不动。
-     *
-     * <p>返回值的整数化与旧代码一致（截断），所以合法倍数下的结果和改造前逐像素相同。
+     * 绝对 DPI 有效时作为基准，否则取系统 DPI。再乘界面倍率并截断到整数。
+     * 非法倍率按 1 倍处理，保留用户选定的基准。
      *
      * @param baseDensityDpi 系统基线 DPI，**必须**是未被本应用覆写过的值
      *   （`BiliTerminal.getFitDisplayContext` 传的是入参 context 自己的 `displayMetrics.densityDpi`，
@@ -136,9 +132,15 @@ object UiScaleInput {
      */
     @JvmStatic
     fun resolveDensityDpi(baseDensityDpi: Int, absoluteDensityDpi: Int, times: Float): Int {
-        if (absoluteDensityDpi >= DENSITY_MIN) return absoluteDensityDpi
-        if (baseDensityDpi <= 0) return baseDensityDpi
-        if (times.isNaN() || times < DPI_MIN || times > DPI_MAX) return baseDensityDpi
-        return (baseDensityDpi * times).toInt()
+        val density = if (absoluteDensityDpi >= DENSITY_MIN) absoluteDensityDpi else baseDensityDpi
+        if (density <= 0 || times !in DPI_MIN..DPI_MAX || times == 1f) return density
+        return (density * times).toInt().coerceAtLeast(1)
+    }
+
+    /** 窗口像素数固定，资源分档需要的 dp 随 DPI 反向变化。保留系统未定义的尺寸。 */
+    fun windowSizeDp(sizeDp: Int, sourceDpi: Int, targetDpi: Int): Int {
+        if (sizeDp <= 0 || sourceDpi <= 0 || targetDpi <= 0 || sourceDpi == targetDpi) return sizeDp
+        val rounded = (sizeDp.toLong() * sourceDpi + targetDpi / 2) / targetDpi
+        return rounded.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     }
 }

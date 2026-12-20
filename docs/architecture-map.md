@@ -2640,9 +2640,11 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.96 界面风格（Material 3 / 严格 M3 / 能量 / 经典）
 
+- **尺寸和密度（26.12.20）**。`UiScaleInput.resolveDensityDpi` 以绝对 DPI 或系统 DPI 为基准，再乘界面倍率。`BiliTerminal.getFitDisplayContext` 和 `BaseActivity.setDensity` 兜底路径都通过 `applyDisplayDensity` 同步换算配置副本的窗口宽、高与最小宽。严格档按换算后的宽度选用默认、w200dp、w300dp 三组资源，菜单行高依次为 40、44、52dp。自绘控件直接取对应像素尺寸，字号由 sp 换算。`AppearanceManager.setDisplayScale` 统一写入尺寸设置和外观版本，页面返回时按版本刷新。
+
 - **按钮和开关卡片（26.12.18）**。严格档的默认行数与内缩由 `ButtonStyle.Strict` 提供，`AppearanceApplier.applyStrict` 按按钮上下内缩补足可见高度，并沿用具体布局声明的行数、最小宽度与内缩。更新页和用户主页的固定高度按钮用 `CompactActionButton` 单行适配字号。带说明的开关卡片由 `SettingsSwitchContent` 统一提供留白，开关本身用 `Widget.ReBili.SettingsSwitch`。
 
-- **菜单行距和液态玻璃随动（26.12.18）**。严格 M3 菜单行最小高度 52dp，`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
+- **菜单行距和液态玻璃随动（26.12.18）**。`MenuActivity` 给相邻行留出 4dp，普通按钮已有的内缩计入间距。`LiquidGlass` 每个窗口共享一张背景纹理，`onPreDraw` 遇到 `ScrollView`、`NestedScrollView`、`HorizontalScrollView` 或 `RecyclerView` 时，把后代控件的透镜交给最近的滚动容器背景绘制。窗口层只画容器外的透镜。行和父布局的缩放计入透镜边界，整层越界拉伸由滚动容器统一处理。
 
 - **严格 M3（26.12.19 加入亮色）** 使用 `ui_style=m3_strict`，通过 `themes_ui_style_strict.xml` 定义形状、控件尺寸和字号，颜色取 `themes.xml` 与 `colors_wear_m3.xml` 的主题角色。所有风格共用 `ColorMode.isLight()`，切换风格只需重建页面。颜色模式变化时重建全局 Context 并调用 `ColorMode.applyGlobal()`。播放器和闪屏通过 `forceDark` 使用暗色资源，播放器取色用 `ColorScheme.darkColors()`。
 - 严格档通过外观应用入口暂时屏蔽常规档的材质和字体覆盖。字号表按可用宽度选取，基准手表用 `values-w200dp/dimens_strict.xml`，窄表用默认资源，宽屏用 `values-w300dp/dimens_strict.xml`，统一使用 sp。菜单和设置行使用 52dp 最小可见高度，开关由 `ClassicSwitchFactory` 调用 `WearShapes.toggle` 应用 32×22dp 轨道。

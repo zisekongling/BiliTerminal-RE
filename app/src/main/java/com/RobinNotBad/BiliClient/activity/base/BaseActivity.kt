@@ -216,14 +216,14 @@ open class BaseActivity : AppCompatActivity() {
         // 与改造前完全一致，所以不需要在外面判开关。
         ImmersiveMode.apply(this)
 
-        // 密度：目标值由 BiliTerminal.getFitDisplayContext 在 attachBaseContext 时就已经算好并
-        // 交给本页的 Resources（.kt:113），正常路径上这里只是个校验 —— resources 已是目标值，
-        // setDensity 第一行就早退。留着它是为了兜两种边角：createConfigurationContext 失败回落
-        // 旧 context 的机型，以及 attach 之后设置又被改过（设置页改完不重建页面）。
-        // 阈值与设置页写盘处共用 UiScaleInput.DENSITY_MIN，不再各写一个 72。
-        val absoluteDensity = SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, -1)
-        if (absoluteDensity >= UiScaleInput.DENSITY_MIN) {
-            setDensity(absoluteDensity)
+        // 部分机型创建缩放上下文失败。兜底仍从 attach 前的系统密度计算，避免重复缩放。
+        old_context?.let { original ->
+            val target = UiScaleInput.resolveDensityDpi(
+                original.resources.displayMetrics.densityDpi,
+                SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleInput.DENSITY_UNSET),
+                SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1f)
+            )
+            if (target > 0) setDensity(target)
         }
 
         installRotaryFallback()
@@ -1060,7 +1060,7 @@ open class BaseActivity : AppCompatActivity() {
         if (current.densityDpi == targetDensityDpi) return
         // 拷贝一份再改：见上面 KDoc 第二段（不要就地改活配置对象）
         val configuration = Configuration(current)
-        configuration.densityDpi = targetDensityDpi
+        BiliTerminal.applyDisplayDensity(configuration, resources.displayMetrics.densityDpi, targetDensityDpi)
         configuration.fontScale = UiScaleInput.resolveFontScale(
             current.fontScale,
             densityChanged = true,

@@ -60,6 +60,7 @@ internal class LiquidGlass private constructor(
     }
 
     private val density = content.resources.displayMetrics.density
+    private val choiceRadius = content.resources.getDimension(R.dimen.strict_corner_large)
     private val rootLayer = PanelLayer()
     private val location = IntArray(2)
     private val visible = Rect()
@@ -207,7 +208,7 @@ internal class LiquidGlass private constructor(
                         addPanel(view, view.cornerRadius.toFloat(), alpha, scaleX, scaleY, view.insetTop, view.insetBottom)
                     }
                 }
-                is RadioButton -> if (view.id == R.id.text) addPanel(view, 26f * density, alpha, scaleX, scaleY)
+                is RadioButton -> if (view.id == R.id.text) addPanel(view, choiceRadius, alpha, scaleX, scaleY)
                 is EditText -> when (view.id) {
                     R.id.search_input, R.id.keywordInput, R.id.short_link_input, R.id.bangumiSearchInput ->
                         addPanel(view, view.height / 2f, alpha, scaleX, scaleY)

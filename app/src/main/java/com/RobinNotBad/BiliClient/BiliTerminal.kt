@@ -76,9 +76,6 @@ class BiliTerminal : Application() {
         @JvmField
         var context: Context? = null
 
-        @JvmField
-        var DPI_FORCE_CHANGE = false
-
         /**
          * Agent 测试模式总开关（26.10.14）。
          *
@@ -265,10 +262,7 @@ class BiliTerminal : Application() {
                 densityChanged,
                 SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
             )
-            // DPI_FORCE_CHANGE 是「刚在设置里改过界面大小」的一次性标记（SettingGroupActivity
-            // 的「界面大小」分支置位）：那条通路只写盘、不重建 context，所以即使换算结果恰好
-            // 与基线相同也要重建一次，否则改了没反应。语义与改造前一致。
-            val needRebuild = DPI_FORCE_CHANGE || densityChanged || targetFontScale != systemFontScale
+            val needRebuild = densityChanged || targetFontScale != systemFontScale
             // 暗色 / 亮色模式：由我们决定 uiMode 的夜间位（亮色命中 -notnight 资源），见 ColorMode。
             // 手表系统普遍报 NIGHT_NO，所以暗色模式也必须显式写 NIGHT_YES。
             val night = ColorMode.nightBits(forceDark)
@@ -277,7 +271,7 @@ class BiliTerminal : Application() {
             return try {
                 // 拷贝一份再改：此前直接改 resources.configuration（宿主 Resources 的活配置对象）
                 val configuration = Configuration(old.resources.configuration)
-                configuration.densityDpi = targetDensityDpi
+                applyDisplayDensity(configuration, baseDensityDpi, targetDensityDpi)
                 // 在原有字号基准上应用倍率；只缩放 sp，不改布局的 dp。
                 configuration.fontScale = targetFontScale
                 configuration.uiMode = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
@@ -286,6 +280,14 @@ class BiliTerminal : Application() {
                 //MsgUtil.err(e,old);
                 old
             }
+        }
+
+        /** 同步更新窗口尺寸，让 w200dp、w300dp 等资源按缩放后的可用宽度选档。只修改配置副本。 */
+        internal fun applyDisplayDensity(config: Configuration, sourceDpi: Int, targetDpi: Int) {
+            config.densityDpi = targetDpi
+            config.screenWidthDp = UiScaleInput.windowSizeDp(config.screenWidthDp, sourceDpi, targetDpi)
+            config.screenHeightDp = UiScaleInput.windowSizeDp(config.screenHeightDp, sourceDpi, targetDpi)
+            config.smallestScreenWidthDp = UiScaleInput.windowSizeDp(config.smallestScreenWidthDp, sourceDpi, targetDpi)
         }
 
         @JvmStatic

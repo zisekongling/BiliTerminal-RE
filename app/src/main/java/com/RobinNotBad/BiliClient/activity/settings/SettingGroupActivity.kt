@@ -877,8 +877,11 @@ class SettingGroupActivity : RefreshListActivity() {
             // `>= 72`，于是用户照着默认值输入 -1 会被静默丢弃、存档永远停在旧值（线上反馈
             // 「默认是 -1，可是设置不回去了」）。取值口径统一由 UiScaleInput.parseDensity 判定。
             AppearanceTree.Effect.UI_DENSITY -> UiScaleInput.parseDensity(raw)?.let { density ->
-                // 不置 DPI_FORCE_CHANGE：换算结果与基线不同本来就会重建（与改造前一致）
-                SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
+                // 行内逐字输入，避免重建本页打断编辑。预览页立即按新值创建，本页返回时按版本刷新。
+                if (density != SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleInput.DENSITY_UNSET)) {
+                    AppearanceManager.setDisplayScale(densityDpi = density)
+                    BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                }
             }
             else -> Unit
         }
@@ -985,9 +988,9 @@ class SettingGroupActivity : RefreshListActivity() {
             }
         ) { raw ->
             val newValue = UiScaleInput.parseUiSizeScale(raw) ?: return@input
-            if (newValue != currentUiSizeScale()) {
-                SharedPreferencesUtil.putFloat(SettingsKeys.DPI, newValue)
-                BiliTerminal.DPI_FORCE_CHANGE = true
+            // 引导页允许更宽的范围，按原存档比较才能把超出弹窗范围的倍率改回 1。
+            if (newValue != SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1f)) {
+                AppearanceManager.setDisplayScale(uiScale = newValue)
                 BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
                 recreate()
             }
@@ -1008,7 +1011,7 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { raw ->
             val newValue = UiScaleInput.parseFontScale(raw) ?: return@input
             if (newValue != currentFontSizeScale()) {
-                SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, newValue)
+                AppearanceManager.setDisplayScale(fontScale = newValue)
                 BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
                 recreate()
             }
@@ -1017,23 +1020,19 @@ class SettingGroupActivity : RefreshListActivity() {
 
     /** 「布局与尺寸」页顶的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
-        val fontChanged = currentFontSizeScale() != UiScaleInput.FONT_SCALE_DEFAULT
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
-        SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
-        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
-        BiliTerminal.DPI_FORCE_CHANGE = true
-        rebuild(AppearanceTree.GROUP_LAYOUT)
-        ImmersiveMode.apply(this)
-        if (fontChanged) {
-            BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-            recreate()
-        }
+        AppearanceManager.setDisplayScale(
+            uiScale = 1f,
+            densityDpi = UiScaleInput.DENSITY_UNSET,
+            fontScale = UiScaleInput.FONT_SCALE_DEFAULT
+        )
+        BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+        recreate()
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 
