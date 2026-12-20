@@ -13,6 +13,7 @@
 | 决定这条测试该不该自己跑 / 改完怎么验证 / 交接给人测 | [`agents/testing.md`](agents/testing.md) | **验证分工的唯一判据**：AI 能读文字与数字（日志、控件树、落盘文件、状态码），读不了画面 / 声音 / 手感。三级验证 L0/L1/L2、L1 两轮止损预算、AI 不做的事清单、人测交接单模板、结论写回哪里 |
 | 改网络 / 接口 / 风控相关 | [`bilibili-api-notes.md`](bilibili-api-notes.md) | 接口常识与风控硬约束（错误码语义、取流有效期、弹幕协议取舍） |
 | 改版本号 / 发版 / 更新检查 / 官网同步 | [`version-channels.md`](version-channels.md) → [`agents/release.md`](agents/release.md) | **三通道口径的唯一事实源**：编码公式、Gradle 参数、tag 对照、客户端选版、上报字段、站点过滤。改版本号规则先改它 |
+| 排查手表启动、菜单和列表卡顿 | [两版共用路径性能审查](review/performance-audit-261220.md) | 26.12.20 静态审查，含源码定位、修复顺序、并发回归用例和测量方法，尚未实施 |
 | 发版前上真机 | [`review/real-device-regression-checklist.md`](review/real-device-regression-checklist.md) | 与发行版同维护的回归清单（260 条），每条的来源小节都标在标题里 |
 | 用 adb / AI agent 驱动 Debug 包测试 | [`review/agent-test-guide.md`](review/agent-test-guide.md) → [`agents/testing.md`](agents/testing.md) | 前者是调试桥（可编程控制通道）命令表、日志与 HTTP 追踪、UETool 干扰规避、用哪个 flavor；后者决定**哪些测试值得让 AI 跑、哪些直接交给人** |
 | 找不懂代码的人验收新功能 | [`review/manual-test-guide-261106.md`](review/manual-test-guide-261106.md) | 人机双轨的手工验收清单：34 条用例，每条给「怎么做 / 应该看到 / 不算 bug」，末尾再标「AI 断言 / AI 半自动 / AI 判不了」——AI 能自己验的 7 条直接跑，另 14 条只验一半，13 条必须人做；§0 是 AI 起步的三条命令与取证方式 |
@@ -20,6 +21,7 @@
 | 改播放器 / 弱网 / 下载 | [`architecture-map.md`](architecture-map.md) §7.4 / §7.27 / §7.54 + [`review/fix-progress.md`](review/fix-progress.md) §2.2 + [`superpowers/specs/2026-12-04-playback-source-plugin-roadmap.md`](superpowers/specs/2026-12-04-playback-source-plugin-roadmap.md) | 现状与坑看架构地图，剩余待办看台账；播放与视频源插件化的模块边界、源/引擎接口、B 站设置归属、分阶段迁移和回退看新规划（尚未实施）；原合并方案、弱网调研、下载排查与引擎方案已归档 |
 | 改教程系统 | [`tutorial-system-redesign.md`](tutorial-system-redesign.md) | 重做进行中，旧链路未删完——**动之前先读它** |
 | 配置主题的表冠与方向键 | [实体输入协议](theme-hardware-input-v1.md) | 受支持的列表、点播步距、原生焦点与用户开关 |
+| 整理设置与预留插件入口 | [手表端设置整理方案](superpowers/specs/2026-12-18-settings-reorganization.md) · [公开设置逐项对账表](superpowers/specs/2026-12-18-settings-inventory.md) | 首页分类、旧选项去向、目标标识与存档键对账、搜索兼容、插件管理显示条件和验收任务 |
 | 设计主题插件 | [主题插件系统设计](superpowers/specs/2026-12-16-theme-plugins.md) | 已确认的六项选择、最小包示例、混搭规则、安装回退和阶段验收；[插件专属设置](theme-settings-form.md)含分组、排序与草稿保存的实际用法 |
 | 规划主题重构 / 审计外观 | [外观系统路线图](superpowers/specs/2026-12-15-appearance-roadmap.md) · [P0、P1 审计规范](superpowers/specs/2026-12-15-appearance-audit.md) | 先查旧版基线、设置交互与屏幕矩阵，再安排组件迁移 |
 | 改菜单设置 / 启动页 | [`superpowers/specs/2026-10-20-menu-start-page.md`](superpowers/specs/2026-10-20-menu-start-page.md) | 启动页单选（默认推荐、失效写回）与说明块折叠/长按隐藏的需求、验收与设计 |

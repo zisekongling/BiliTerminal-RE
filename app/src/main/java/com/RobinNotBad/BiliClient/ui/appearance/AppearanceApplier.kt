@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.ui.appearance
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
@@ -8,7 +9,9 @@ import android.widget.TextView
 import androidx.cardview.widget.CardView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.Logu
+import com.google.android.material.R as MaterialR
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -57,6 +60,13 @@ object AppearanceApplier {
         activity: Activity,
         resolvedOverride: com.RobinNotBad.BiliClient.ui.appearance.theme.ResolvedAppearance? = null
     ) {
+        if (UiStyle.isStrict() && resolvedOverride == null) {
+            val root = activity.findViewById<View>(android.R.id.content) ?: return
+            applyStrict(root)
+            // 遍历之后才 addView 的行（设置索引页 asyncInflate、RecyclerView 复用项）同样要补齐严格档样式。
+            if (root is ViewGroup) hookStrict(root)
+            return
+        }
         val trace = AppearancePerfStats.enabled
         val t0 = if (trace) System.nanoTime() else 0L
         val userTypeface = FontStyle.typeface(activity)
@@ -76,7 +86,8 @@ object AppearanceApplier {
         val stroke = if (CardStrokeStyle.needsRuntimeOverride()) CardStrokeStyle.strokePx(activity) else null
         // 行距同理：默认「标准」= 不动（字号/字族之外没有任何属性可以承载行高，只能运行时设）
         val spacing = if (TextLineSpacing.needsRuntimeOverride()) TextLineSpacing.multiplier() else null
-        val skipped = typeface == null && radius == null && stroke == null && spacing == null && resolvedOverride == null
+        val skipped = typeface == null && radius == null && stroke == null && spacing == null &&
+            ColorScheme.seedPalette(activity) == null && resolvedOverride == null
         if (trace) AppearancePerfStats.recordApplyStart(System.nanoTime() - t0, skipped)
         if (skipped) return
         // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
@@ -86,6 +97,81 @@ object AppearanceApplier {
         val t1 = if (trace) System.nanoTime() else 0L
         apply(root, typeface, radius, stroke, spacing, resolvedOverride)
         if (trace) AppearancePerfStats.recordTraverse(System.nanoTime() - t1)
+    }
+
+    /** XML 里显式指定 ButtonStyle 的按钮不会重新读取 materialButtonStyle，需在这里补齐严格档。 */
+    private fun applyStrict(view: View) {
+        if (view is MaterialButton) {
+            val context = view.context
+            val primary = ThemeAttrs.color(context, MaterialR.attr.colorPrimary)
+            val primaryContainer = ThemeAttrs.color(context, MaterialR.attr.colorPrimaryContainer)
+            val onContainer = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimaryContainer)
+            val onPrimary = ThemeAttrs.color(context, MaterialR.attr.colorOnPrimary)
+            val onSurface = ThemeAttrs.color(context, MaterialR.attr.colorOnSurface)
+            fun alpha(color: Int, a: Int) = (a shl 24) or (color and 0x00FFFFFF)
+            // 亮色主色较深，玻璃按钮也要配同一套前景。按下时同时切换容器和文字角色。
+            val liquid = UiStyle.isLiquid()
+            val states = arrayOf(
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(android.R.attr.state_pressed),
+                intArrayOf()
+            )
+            val fill = ColorStateList(
+                states, intArrayOf(alpha(onSurface, 0x1F), primaryContainer, if (liquid) alpha(primary, 0xEA) else primary)
+            )
+            val content = ColorStateList(
+                states, intArrayOf(alpha(onSurface, 0x61), onContainer, onPrimary)
+            )
+            val isTextButton = view.backgroundTintList?.defaultColor == android.graphics.Color.TRANSPARENT
+            // 显式旧样式可能带有更高的默认下限。保留按钮内缩，多行文字由 wrap_content 撑高。
+            val height = view.resources.getDimensionPixelSize(
+                if (isTextButton) R.dimen.strict_control_size else R.dimen.strict_button_height
+            )
+            view.minHeight = height + view.insetTop + view.insetBottom
+            view.minimumHeight = view.minHeight
+            if (view.icon != null) {
+                view.iconSize = view.resources.getDimensionPixelSize(R.dimen.strict_icon_size)
+                view.iconPadding = view.resources.getDimensionPixelSize(R.dimen.strict_padding_vertical)
+            }
+            view.cornerRadius = (view.resources.displayMetrics.density * 999f).toInt()
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, view.resources.getDimension(
+                if (isTextButton) R.dimen.strict_label_small else R.dimen.strict_label_medium
+            ))
+            view.rippleColor = ColorStateList.valueOf(
+                ThemeAttrs.color(context, MaterialR.attr.colorControlHighlight)
+            )
+            if (isTextButton) {
+                view.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+                view.setTextColor(primary)
+                view.iconTint = ColorStateList.valueOf(primary)
+            } else {
+                view.backgroundTintList = fill
+                view.setTextColor(content)
+                view.iconTint = content
+            }
+        }
+        if (view is MaterialCardView) ColorScheme.seedPalette(view.context)?.applyCard(view)
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) applyStrict(view.getChildAt(index))
+        }
+    }
+
+    /** 给严格档的每个容器挂层级监听，覆盖遍历之后动态加进来的按钮与嵌套容器。 */
+    private fun hookStrict(group: ViewGroup) {
+        if (hookedGroups.containsKey(group)) return
+        hookedGroups[group] = true
+        group.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) {
+                applyStrict(child)
+                if (child is ViewGroup) hookStrict(child)
+            }
+
+            override fun onChildViewRemoved(parent: View, child: View) = Unit
+        })
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child is ViewGroup) hookStrict(child)
+        }
     }
 
     private fun apply(
@@ -98,6 +184,15 @@ object AppearanceApplier {
     ) {
         if (AppearancePerfStats.enabled) AppearancePerfStats.recordViewVisited()
         val isDslOwned = view.getTag(com.RobinNotBad.BiliClient.R.id.tag_dsl_owned_view) == true
+        if (!isDslOwned && (view is MaterialButton || view is MaterialCardView)) {
+            val palette = ColorScheme.seedPalette(view.context)
+            if (palette != null && !GlassStyle.isEnabled()) {
+                when (view) {
+                    is MaterialButton -> palette.applyButton(view)
+                    is MaterialCardView -> palette.applyCard(view)
+                }
+            }
+        }
         // P4/P6：先套用页面/组件级 ResolvedAppearance 策略，再叠用户显式旧版设置覆盖（保证用户显式设置优先）；
         // Layout DSL v2 自建节点保持主题声明的精确配色/渐变/圆角，不被外层二次覆盖。
         if (!isDslOwned && resolvedOverride != null) {

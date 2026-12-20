@@ -40,12 +40,25 @@ object ResumeEntryResolver {
     /** @return 没有可续播的会话、或会话不足以决定目的地时返回 null（调用方不显示入口） */
     fun resolve(context: Context): ResumeEntry? {
         val session = PlaySessionStore.last() ?: return null
+        return resolve(context, session, clearOnInvalidLocal = true)
+    }
+
+    /**
+     * 使用调用方已读取的 [session] 快照解析续播入口，一次解析只读一次存储。
+     */
+    fun resolve(
+        context: Context,
+        session: PlaySession?,
+        clearOnInvalidLocal: Boolean = false
+    ): ResumeEntry? {
+        if (session == null) return null
         if (!ResumeEligibility.isResumable(session, System.currentTimeMillis())) return null
         return when (routeOf(session)) {
             ResumeRoute.LIVE_ROOM -> ResumeEntry.LiveRoom(session.aid)
             ResumeRoute.MEDIA_DETAIL ->
                 ResumeDetailTarget.from(session)?.let { ResumeEntry.MediaDetail(it) }
-            ResumeRoute.PLAY -> PlayerApi.buildResumeIntent(context)?.let { ResumeEntry.Play(it) }
+            ResumeRoute.PLAY ->
+                PlayerApi.buildResumeIntent(context, session, clearOnInvalidLocal)?.let { ResumeEntry.Play(it) }
             null -> null
         }
     }

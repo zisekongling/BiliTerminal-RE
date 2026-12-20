@@ -2,4 +2,7 @@
 <resources>
     <!-- 系统按透明度着色，复用透明底小电视，避免桌面图标的实心背景。 -->
     <item type="drawable" name="notification_small_icon">@drawable/player_tv_white</item>
+    <!-- Android 5.0 起 RemoteViews 可展开平台矢量图，动作按钮恢复播放/暂停图标。 -->
+    <item type="drawable" name="notification_action_play">@drawable/btn_player_play</item>
+    <item type="drawable" name="notification_action_pause">@drawable/btn_player_pause</item>
 </resources>

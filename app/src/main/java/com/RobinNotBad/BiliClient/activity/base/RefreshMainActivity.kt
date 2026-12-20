@@ -64,6 +64,7 @@ open class RefreshMainActivity : InstanceActivity() {
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         // 下拉刷新转圈此前用 SwipeRefreshLayout 默认色（与主题无关），统一到当前主题主色
         swipeRefreshLayout.setColorSchemeColors(ColorScheme.PRIMARY)
+        swipeRefreshLayout.adaptLegacyRefreshDistance()
         swipeRefreshLayout.isEnabled = false
         swipeRefreshLayout.isRefreshing = true
         recyclerView = findViewById(R.id.recyclerView)

@@ -48,6 +48,7 @@ object ColorMode {
 
     fun current(): String = normalize(SharedPreferencesUtil.getString(KEY, DEFAULT))
 
+    /** 四种界面风格共用用户手动选择的颜色模式。 */
     fun isLight(): Boolean = current() == LIGHT
 
     /** 应写进 `Configuration.uiMode` 的夜间位。[forceDark] 用于播放器 / 闪屏等永远暗色的页面。 */

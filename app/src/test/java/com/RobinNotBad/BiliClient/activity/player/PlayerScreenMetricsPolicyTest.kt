@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -33,6 +34,43 @@ class PlayerScreenMetricsPolicyTest {
         val size = PlayerScreenMetricsPolicy.screenSize(360, 640, softwareLandscape = true)
         assertEquals("软件旋屏靠 rotation=90 摆画面，逻辑宽高必须互换", 640, size.width)
         assertEquals(360, size.height)
+    }
+
+    // ---------- viewportSize（界面边距 / 圆屏适配，#662） ----------
+
+    @Test
+    fun 播放器可用尺寸先扣界面边距() {
+        val insets = RoundInsets.Insets(left = 18, top = 20, right = 18, bottom = 24)
+        val size = PlayerScreenMetricsPolicy.viewportSize(360, 640, insets, softwareLandscape = false)
+        assertEquals("左右各扣 18px，不能仍按整屏 360 算画面", 324, size.width)
+        assertEquals("上下分别按上 / 下边距扣，不能共用一个纵向值", 596, size.height)
+    }
+
+    @Test
+    fun 软件旋屏互换的是扣除边距后的尺寸() {
+        val insets = RoundInsets.Insets(left = 18, top = 20, right = 18, bottom = 24)
+        val size = PlayerScreenMetricsPolicy.viewportSize(360, 640, insets, softwareLandscape = true)
+        assertEquals(596, size.width)
+        assertEquals(324, size.height)
+    }
+
+    @Test
+    fun 圆屏额外下边距与边距相加() {
+        val insets = RoundInsets.compute(466, 466, 10, 5, 5, round = true)
+        assertEquals(46, insets.left)
+        assertEquals(23, insets.top)
+        assertEquals("下边距 23 + 圆屏额外 3%（13）", 36, insets.bottom)
+        val size = PlayerScreenMetricsPolicy.viewportSize(466, 466, insets, softwareLandscape = false)
+        assertEquals(374, size.width)
+        assertEquals(407, size.height)
+    }
+
+    @Test
+    fun 异常边距不会算出负尺寸() {
+        val insets = RoundInsets.Insets(left = 300, top = 500, right = 300, bottom = 500)
+        val size = PlayerScreenMetricsPolicy.viewportSize(466, 466, insets, softwareLandscape = false)
+        assertEquals(0, size.width)
+        assertEquals(0, size.height)
     }
 
     // ---------- changed ----------

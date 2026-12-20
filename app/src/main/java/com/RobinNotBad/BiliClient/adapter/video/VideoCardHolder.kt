@@ -9,6 +9,7 @@ import android.content.res.ColorStateList
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
@@ -34,12 +35,14 @@ import com.RobinNotBad.BiliClient.util.view.LongPressDelay
 import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.bumptech.glide.Glide
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.card.MaterialCardView
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import com.bumptech.glide.request.RequestOptions
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 
 class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerView.ViewHolder(itemView) {
     lateinit var title: TextView
@@ -76,6 +79,8 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
     private var lastCoverUrl: String? = null
     private var boundVideoCard: VideoCard? = null
     private var boundContext: Context? = null
+    // 风格切换会重建列表，标题中的直播与系列标记也应跟随新页面取色。
+    private val strict = UiStyle.isStrict()
 
     init {
         title = itemView.findViewById(R.id.text_title)
@@ -85,6 +90,16 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
         durationText = itemView.findViewById(R.id.text_duration)
         watchedText = itemView.findViewById(R.id.text_watched)
         moreButton = itemView.findViewById(R.id.btn_more)
+        if (strict && itemView.id == R.id.cardView && itemView is MaterialCardView) {
+            // Wear Card 默认最小高度 64dp、内边距 12dp。沿用四档封面约束和标题行数。
+            val res = itemView.resources
+            itemView.minimumHeight = (64 * res.displayMetrics.density + 0.5f).toInt()
+            val content = itemView.getChildAt(0)
+            val padding = res.getDimensionPixelSize(R.dimen.space_md)
+            content.setPadding(padding, padding, padding, padding)
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.strict_title_medium))
+            durationText?.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.strict_body_small))
+        }
         // 着色在这里做、不写进布局的 android:tint：本机 minSdk 19，那条属性是 API 21 才有的，
         // 低版本上会被静默忽略，深色主题下三点直接看不见（同 ShortVideoNewUi 的兜底）。
         moreButton?.let {
@@ -311,7 +326,7 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
                     .apply(GlideUtil.withPlaceholder(cover.context, R.mipmap.placeholder))
                     .format(DecodeFormat.PREFER_ARGB_8888)
                     .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
-                    .apply(getRequestOptions())
+                    .apply(if (strict) WEAR_OPTIONS else getRequestOptions())
                     .into(cover)
             }
         } catch (e: Exception) {
@@ -357,6 +372,10 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
     }
 
     companion object {
+        private val WEAR_OPTIONS by lazy {
+            RequestOptions().transform(CenterCrop(), RoundedCorners(ToolsUtil.dp2px(8f)))
+        }
+
         // 缓存最近一次主色对应的 Span：修复旧静态 val 冻结启动时主题色的遗留缺陷，
         // 同时保持主题未变时列表绑定零分配，并响应单页/插件主色覆盖。
         @Volatile

@@ -65,6 +65,26 @@
         <item name="android:letterSpacing">?attr/reBiliLetterSpacingLabelMedium</item>
     </style>
 
+    <!-- 固定高度的操作键只排一行，随可用宽度缩字号，配色与形状由当前主题提供。 -->
+    <style name="CompactActionButton">
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:paddingStart">@dimen/space_sm</item>
+        <item name="android:paddingEnd">@dimen/space_sm</item>
+        <item name="autoSizeTextType">uniform</item>
+        <item name="autoSizeMinTextSize">7sp</item>
+        <item name="autoSizeMaxTextSize">14sp</item>
+        <item name="autoSizeStepGranularity">1sp</item>
+    </style>
+
+    <!-- 开关自带 6dp 横向留白，说明文字与标题对齐，末行避开卡片圆角。 -->
+    <style name="SettingsSwitchContent">
+        <item name="android:paddingStart">@dimen/space_sm</item>
+        <item name="android:paddingEnd">@dimen/space_sm</item>
+        <item name="android:paddingTop">@dimen/space_xs</item>
+        <item name="android:paddingBottom">@dimen/space_sm</item>
+    </style>
+
     <style name="Widget.ReBili.SettingsSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="android:textAppearance">@style/TextAppearance.ReBili.CardTitle</item>
         <item name="android:minHeight">@dimen/touch_min</item>

@@ -85,7 +85,7 @@ def build_plan(sources=None, styles=None, layouts=None, device_profiles=None, se
         exemption="T03 已知历史缺口，P2 统一模型收口前标为 review",
     ))
 
-    # 2. L0 核心组合矩阵动态注册检查（当前 7×2×2×4=112，新增配色自动 +16）
+    # 2. L0 核心组合矩阵动态注册检查（当前 7×3×2×4=168，新增配色自动 +24）
     for idx, combo in enumerate(core_matrix):
         cid = (
             f"L0.core.{idx:03d}.{combo['ColorScheme']}.{combo['UiStyle']}"
@@ -349,6 +349,7 @@ def evaluate_audit(plan, sources=None, styles=None, layouts=None, device_observa
     style_to_overlay = {
         "m3": None,
         "classic": "ThemeOverlay.ReBili.UiStyle.Classic",
+        "m3_strict": "ThemeOverlay.ReBili.UiStyle.Strict",
     }
 
     for check in plan["checks"]:
@@ -362,7 +363,7 @@ def evaluate_audit(plan, sources=None, styles=None, layouts=None, device_observa
             if cid == "L0.registry.settings_mapped":
                 unmapped = [name for name, item in settings.items() if not item["role"]]
                 status = "pass" if not unmapped else "fail"
-                reason = "40 项外观节点均已映射到角色与对照" if not unmapped else f"发现未映射设置节点：{unmapped}"
+                reason = f"{len(settings)} 项外观节点均已映射到角色与对照" if not unmapped else f"发现未映射设置节点：{unmapped}"
                 results.append(dict(
                     checkId=cid, layer="static", category=check["category"], ruleRef=check["ruleRef"],
                     actual=len(unmapped), unit="count", source="inventory.settings_inventory",
@@ -394,11 +395,12 @@ def evaluate_audit(plan, sources=None, styles=None, layouts=None, device_observa
                 trace = [dict(layer="scheme", value=scheme)]
                 style_ov = style_to_overlay.get(ui_style)
                 if style_ov:
-                    ov_name = f"{style_ov}.Light" if color_mode == "light" else style_ov
+                    ov_name = f"{style_ov}.Light" if color_mode == "light" and ui_style == "classic" else style_ov
                     if ov_name not in styles:
                         missing_overlays.append(ov_name)
                     trace.append(dict(layer="uiStyle", overlay=ov_name, present=(ov_name in styles)))
-                if glass != "off":
+                # 严格 M3 忽略旧玻璃预设；液态玻璃是独立开关。
+                if glass != "off" and ui_style != "m3_strict":
                     suffix = scheme_to_glass.get(scheme)
                     if not suffix:
                         missing_overlays.append(f"UnknownSchemeGlass({scheme})")

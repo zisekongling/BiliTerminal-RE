@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
+import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 import com.RobinNotBad.BiliClient.listener.OnLoadMoreListener
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.model.SettingSection
@@ -64,6 +65,7 @@ open class RefreshListActivity : BaseActivity() {
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         // 下拉刷新转圈此前用 SwipeRefreshLayout 默认色（与主题无关），统一到当前主题主色
         swipeRefreshLayout.setColorSchemeColors(ColorScheme.PRIMARY)
+        swipeRefreshLayout.adaptLegacyRefreshDistance()
         swipeRefreshLayout.isEnabled = false
         swipeRefreshLayout.isRefreshing = true
         recyclerView = findViewById(R.id.recyclerView)
@@ -262,8 +264,7 @@ open class RefreshListActivity : BaseActivity() {
      * 该类型适配器时只滚动、不标红，不报错。
      */
     fun scrollToHighlight(list: List<SettingSection>, highlight: String?) {
-        if (highlight.isNullOrEmpty()) return
-        val index = list.indexOfFirst { it.name == highlight }
+        val index = SettingTargets.highlight(list, intent.getStringExtra(SettingTargets.HIGHLIGHT_ID), highlight)
         if (index < 0) return
         // 子类都是「setAdapter 之后再调本方法」，post 里 recyclerView.adapter 一定已就位
         recyclerView.post {

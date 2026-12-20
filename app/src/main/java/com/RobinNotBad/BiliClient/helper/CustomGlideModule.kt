@@ -72,16 +72,17 @@ class CustomGlideModule : AppGlideModule() {
         val sessionFilter = Interceptor { chain ->
             val request = chain.request()
             val url = request.url().toString()
+            val parsed = ImageRequestPolicy.parse(url)
             val requestBuilder = request.newBuilder()
             // 先删再写：站外域必须显式摘掉会话头，防止跨主机重定向把上一跳的 Cookie 带过去。
-            ImageRequestPolicy.headersToRemove(url).forEach { requestBuilder.removeHeader(it) }
-            ImageRequestPolicy.headersFor(url, NetWorkUtil.webHeaders)
+            ImageRequestPolicy.headersToRemove(parsed).forEach { requestBuilder.removeHeader(it) }
+            ImageRequestPolicy.headersFor(parsed, NetWorkUtil.webHeaders)
                 .forEach { (name, value) -> requestBuilder.header(name, value) }
             // 26.11.27 反馈配图读图要认身份（G5：别人拿到 key 也读不到），服务端按
             // X-Install-Id 判断这张图是不是你那条反馈里的。只对自建域名写；其它域名先删
             // 一次，避免跨主机重定向把设备标识带到站外图床去。
             requestBuilder.removeHeader(ImageRequestPolicy.INSTALL_ID_HEADER)
-            if (ImageRequestPolicy.shouldAttachInstallId(url)) {
+            if (parsed.attachInstallId) {
                 requestBuilder.header(ImageRequestPolicy.INSTALL_ID_HEADER, installId)
             }
             chain.proceed(requestBuilder.build())

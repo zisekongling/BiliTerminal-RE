@@ -134,13 +134,23 @@ public class StringUtil {
 
     public static String htmlToString(String html) {
         if (html == null || html.length() < 4) return html;
-        StringBuilder sb = new StringBuilder(html.length());
+        int firstAmp = html.indexOf('&');
+        if (firstAmp == -1) return html;
         int len = html.length();
-        for (int i = 0; i < len; i++) {
+        StringBuilder sb = new StringBuilder(len);
+        sb.append(html, 0, firstAmp);
+        for (int i = firstAmp; i < len; i++) {
             char c = html.charAt(i);
             if (c == '&') {
-                int semi = html.indexOf(';', i + 1);
-                if (semi != -1 && semi - i <= 7) {
+                int semi = -1;
+                int limit = Math.min(len, i + 8);
+                for (int j = i + 1; j < limit; j++) {
+                    if (html.charAt(j) == ';') {
+                        semi = j;
+                        break;
+                    }
+                }
+                if (semi != -1) {
                     String ent = html.substring(i + 1, semi);
                     char decoded = 0;
                     switch (ent) {

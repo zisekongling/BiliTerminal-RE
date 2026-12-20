@@ -12,8 +12,8 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.view.Display
-import android.view.MotionEvent
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -60,6 +60,8 @@ import com.RobinNotBad.BiliClient.util.KeyActionBinder
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.PageMotion
+import com.RobinNotBad.BiliClient.util.ReboundMotion
+import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.ui.appearance.theme.CornerShortcutInput
 import com.RobinNotBad.BiliClient.ui.appearance.theme.ThemeHardwareInput
@@ -103,11 +105,9 @@ open class BaseActivity : AppCompatActivity() {
     private var cornerInput: CornerShortcutInput? = null
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val handled = if (cornerInput?.intercept(ev) { cancel -> super.dispatchTouchEvent(cancel) } == true) true
-        else super.dispatchTouchEvent(ev)
-        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-            layoutVariantRetry?.invoke()
-        }
+        val handled = cornerInput?.intercept(ev) { cancel -> dispatchNativeTouch(cancel) } == true ||
+            dispatchNativeTouch(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) layoutVariantRetry?.invoke()
         return handled
     }
 
@@ -169,6 +169,8 @@ open class BaseActivity : AppCompatActivity() {
     // 记录本 Activity 创建时的「外观版本号」，用于返回前台时检测配色/圆角/字体任一项变更并即时重建。
     // 用单个 Int 而不是逐个比对各设置项：将来再加第 4 个外观模块时不需要改这里。
     private var appliedAppearanceVersion: Int = -1
+    private val rightSwipeBack = RightSwipeBack()
+    private var blockedRightSwipeOnCreate = false
     private var appliedThemeStoreRevision: Int = -1
     private val onTrialChanged: (Boolean) -> Unit = { expired ->
         if (!isFinishing && !isDestroyed) {
@@ -268,10 +270,11 @@ open class BaseActivity : AppCompatActivity() {
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
         // 所以这里必须同时换到带 windowSwipeToDismiss=false 的 NoSwipe 主题。
         // 此前只改了 onBackPressed，右滑返回照旧生效——这就是 issue #1 里「全局屏蔽右滑返回失效」。
+        blockedRightSwipeOnCreate = RightSwipeBack.isBlocked()
         setTheme(
             ColorScheme.themeResId(
                 theme,
-                noSwipe = forceNoSwipeTheme ||
+                noSwipe = forceNoSwipeTheme || blockedRightSwipeOnCreate ||
                     SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)
             )
         )
@@ -305,6 +308,40 @@ open class BaseActivity : AppCompatActivity() {
         // 玻璃质感：给主题叠卡片 / 按钮的覆盖层，必须早于子类的 setContentView（关闭时直接 return）
         GlassStyle.applyTo(this)
 
+        refreshWindowBoundsAndUserPadding()
+
+        applySystemBarInsets()
+
+        // 沉浸式全屏（26.11.14）：隐藏状态栏与导航栏。开关关着时这里把系统栏放回来，
+        // 与改造前完全一致，所以不需要在外面判开关。
+        ImmersiveMode.apply(this)
+
+        // 部分机型创建缩放上下文失败。兜底仍从 attach 前的系统密度计算，避免重复缩放。
+        old_context?.let { original ->
+            val target = UiScaleInput.resolveDensityDpi(
+                original.resources.displayMetrics.densityDpi,
+                SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleInput.DENSITY_UNSET),
+                SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1f)
+            )
+            if (target > 0) setDensity(target)
+        }
+
+        installRotaryFallback()
+
+        // 圆屏列表效果（实验性）：开关关闭时内部直接 return，零开销。
+        // 设置在 onCreate 读取，改开关后重新进入页面生效。
+        RoundListEffect.install(this) {
+            !com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir) ||
+                !resolvedAppearance().watchComfort.staticEffects
+        }
+
+        // 全局转场动画开关（O7）：关闭时压掉窗口动画并改写 overridePendingTransition。
+        // 开关默认关闭，此时 PageMotion.apply 什么都不做，既有行为不变。
+        PageMotion.apply(this)
+    }
+
+    /** 自行处理方向变化的页面也必须按新窗口尺寸重算用户边距与内容区域。 */
+    protected fun refreshWindowBoundsAndUserPadding() {
         val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val display: Display = windowManager.defaultDisplay
         val metrics = DisplayMetrics()
@@ -333,6 +370,7 @@ open class BaseActivity : AppCompatActivity() {
         )
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
         // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
+        val hadPadding = userPaddingH != 0 || userPaddingT != 0 || userPaddingB != 0
         if (!insets.isEmpty) {
             Logu.d("debug", "调整边距")
             window_width = scrW - insets.left - insets.right
@@ -345,39 +383,13 @@ open class BaseActivity : AppCompatActivity() {
         } else {
             window_width = scrW
             window_height = scrH
+            userPaddingH = 0
+            userPaddingT = 0
+            userPaddingB = 0
         }
 
-        // 用户边距加在内容容器上（不是 DecorView），推导见 applyUserPadding
-        applyUserPadding()
-
-        applySystemBarInsets()
-
-        // 沉浸式全屏（26.11.14）：隐藏状态栏与导航栏。开关关着时这里把系统栏放回来，
-        // 与改造前完全一致，所以不需要在外面判开关。
-        ImmersiveMode.apply(this)
-
-        // 密度：目标值由 BiliTerminal.getFitDisplayContext 在 attachBaseContext 时就已经算好并
-        // 交给本页的 Resources（.kt:113），正常路径上这里只是个校验 —— resources 已是目标值，
-        // setDensity 第一行就早退。留着它是为了兜两种边角：createConfigurationContext 失败回落
-        // 旧 context 的机型，以及 attach 之后设置又被改过（设置页改完不重建页面）。
-        // 阈值与设置页写盘处共用 UiScaleInput.DENSITY_MIN，不再各写一个 72。
-        val absoluteDensity = SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, -1)
-        if (absoluteDensity >= UiScaleInput.DENSITY_MIN) {
-            setDensity(absoluteDensity)
-        }
-
-        installRotaryFallback()
-
-        // 圆屏列表效果（实验性）：开关关闭时内部直接 return，零开销。
-        // 设置在 onCreate 读取，改开关后重新进入页面生效。
-        RoundListEffect.install(this) {
-            !com.RobinNotBad.BiliClient.ui.appearance.theme.AppThemeStore.hasActivePluginOverrides(filesDir) ||
-                !resolvedAppearance().watchComfort.staticEffects
-        }
-
-        // 全局转场动画开关（O7）：关闭时压掉窗口动画并改写 overridePendingTransition。
-        // 开关默认关闭，此时 PageMotion.apply 什么都不做，既有行为不变。
-        PageMotion.apply(this)
+        // 如果上次有边距、本次为零，也要清掉旧值；首次零边距仍不碰内容容器。
+        applyUserPadding(clearOldPadding = hadPadding)
     }
 
     /**
@@ -404,8 +416,8 @@ open class BaseActivity : AppCompatActivity() {
      * 的二次替换）时**不会被换掉、只换它的子 View**，所以边距只设一次就够；[onContentChanged]
      * 里再兜一次，防止个别 AppCompat 版本在换内容时重排 content 的 padding。
      */
-    private fun applyUserPadding() {
-        if (userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0 && themeMinInsetPx == 0 && !themeInsetApplied) return
+    private fun applyUserPadding(clearOldPadding: Boolean = false) {
+        if (!clearOldPadding && userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0 && themeMinInsetPx == 0 && !themeInsetApplied) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
         val h = maxOf(userPaddingH, themeMinInsetPx)
         content.setPadding(h, maxOf(userPaddingT, themeMinInsetPx), h, maxOf(userPaddingB, themeMinInsetPx))
@@ -1049,6 +1061,14 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val blocked = RightSwipeBack.isBlocked()
+        // 窗口主题只能在创建时切换。已强制 NoSwipe 的看图、短视频、音频页无需重建。
+        if (blocked != blockedRightSwipeOnCreate && !forceNoSwipeTheme &&
+            !SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)) {
+            recreate()
+            return
+        }
+        rightSwipeBack.update(window, blocked)
         // 转场动画开关：窗口属性在回前台时可能被系统重置，这里再按一次开关状态（默认关闭时零开销）。
         PageMotion.apply(this)
         // 沉浸式全屏：系统栏可能已经被系统重新显示出来（弹过系统对话框、从别的页面回来），
@@ -1076,16 +1096,19 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        cornerInput?.abort()
         noticePresenter?.clear()
+        cornerInput?.abort()
         themeTrials.stopObserving(onTrialChanged)
         super.onPause()
     }
 
     override fun onDestroy() {
+        rightSwipeBack.clear()
         super.onDestroy()
         // 释放转场动画记录（windowAnimations 是每个窗口各自的属性，记录随页面一起丢）
         PageMotion.forget(this)
+        // 取消这个页面还没走完的回弹动画，清掉静态状态里的视图引用
+        ReboundMotion.cancel(this)
         TopbarIsland.detach(this)
         // 取消还没交付的异步 inflate：布局在线程池里已经跑起来时无法中断，
         // 但可以让它到达主线程后丢弃结果，避免 setContentView / finishInflate 打在已销毁的页面上。
@@ -1169,6 +1192,18 @@ open class BaseActivity : AppCompatActivity() {
         // 内容容器若被重排过 padding（个别 AppCompat 版本 / OEM 会在 setContentView 后重置），
         // 这里再兜一次；幂等、只在边距非 0 时才动。
         applyUserPadding()
+        // 非线性回弹动画（默认关闭）：新的内容根视图做一次带过冲的入场缩放
+        ReboundMotion.animatePageEntrance(this)
+    }
+
+    /**
+     * 非线性回弹动画（开关默认关闭）：只旁听触摸事件做按压/越界回弹，不消费、不改写事件；
+     * 关闭时 [ReboundMotion.observe] 直接返回，行为与之前完全一致。
+     */
+    private fun dispatchNativeTouch(ev: MotionEvent): Boolean {
+        // 只观察原生窗口收到的流；角落手势接管时也让按压动画收到同一个 CANCEL。
+        ReboundMotion.observe(this, ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
@@ -1457,7 +1492,7 @@ open class BaseActivity : AppCompatActivity() {
         if (current.densityDpi == targetDensityDpi) return
         // 拷贝一份再改：见上面 KDoc 第二段（不要就地改活配置对象）
         val configuration = Configuration(current)
-        configuration.densityDpi = targetDensityDpi
+        BiliTerminal.applyDisplayDensity(configuration, resources.displayMetrics.densityDpi, targetDensityDpi)
         configuration.fontScale = UiScaleInput.resolveFontScale(
             current.fontScale,
             densityChanged = true,

@@ -37,6 +37,9 @@ class DynamicAdapter(
                 && recentUpList != null && !recentUpList!!.isEmpty()
     }
 
+    /** 当前 adapter 是否真的带着「最近更新的 UP 主」这一项；分页通知的偏移必须与它一致。 */
+    fun hasRecentUp(): Boolean = showRecentUp()
+
     override fun getItemViewType(position: Int): Int {
         if (position == 0) {
             return 0

@@ -36,6 +36,13 @@ class DynamicActivity : RefreshMainActivity() {
     private var offset: Long = 0
     private var firstRefresh: Boolean = true
     private var type: String = "all"
+    // 最近更新 UP 主列表的后台请求序号。只认最后一次请求，且结果只在主线程落到 recentUpList，
+    // 否则后台先改字段、adapter 后收到通知之间，分页会按 Activity 的字段算偏移、adapter 却还没插入这一项。
+    private var recentUpRequestId: Int = 0
+    // 一次动态页请求从发出到列表真正追加完都算占用；不能网络一回来就放开，
+    // 否则用户接着下滑会在前一页还没进 adapter 时又读走同一个 offset，两页结果乱序/重复。
+    @Volatile
+    private var feedRequestInFlight: Boolean = false
 
     companion object {
         /** 动态页允许的筛选类型；取值是稳定的 key，与列表项显示文案无关 */
@@ -273,7 +280,6 @@ class DynamicActivity : RefreshMainActivity() {
 
         // 教程改由 BaseActivity 按 Tutorials 注册表集中触发
 
-        loadRecentUpList()
         refreshDynamic()
     }
 
@@ -300,6 +306,8 @@ class DynamicActivity : RefreshMainActivity() {
     @SuppressLint("NotifyDataSetChanged")
     private fun addDynamic(type: String, refresh: Boolean) {
         Log.e("debug", "加载下一页")
+        if (feedRequestInFlight) return
+        feedRequestInFlight = true
         CenterThreadPool.run {
             try {
                 val list = ArrayList<Dynamic>()
@@ -308,55 +316,61 @@ class DynamicActivity : RefreshMainActivity() {
                 setRefreshing(false)
 
                 runOnUiThread {
-                    dynamicList!!.addAll(list)
-                    // 无内容时给出空态（一级页此前完全没有空态）
-                    if (dynamicList!!.isEmpty()) showEmptyView() else hideEmptyView()
-                    if (firstRefresh) {
-                        firstRefresh = false
-                        dynamicAdapter = DynamicAdapter(this, dynamicList!!, recyclerView, recentUpList)
-                        setAdapter(dynamicAdapter!!)
-                    } else {
-                        if (refresh) {
-                            dynamicAdapter!!.notifyDataSetChanged()
+                    try {
+                        dynamicList!!.addAll(list)
+                        // 无内容时给出空态（一级页此前完全没有空态）
+                        if (dynamicList!!.isEmpty()) showEmptyView() else hideEmptyView()
+                        if (firstRefresh) {
+                            firstRefresh = false
+                            dynamicAdapter = DynamicAdapter(this, dynamicList!!, recyclerView, recentUpList)
+                            setAdapter(dynamicAdapter!!)
                         } else {
-                            val offset = if (showRecentUp()) 2 else 1
-                            dynamicAdapter!!.notifyItemRangeInserted(dynamicList!!.size - list.size + offset, list.size)
+                            if (refresh) {
+                                dynamicAdapter!!.notifyDataSetChanged()
+                            } else {
+                                // 以 adapter 自己持有的最近 UP 主列表为准：它才是实际 itemCount 的来源。
+                                // 不能读 Activity 的 recentUpList（后台曾提前写入），否则偏移会多一，
+                                // 插入通知越界/错位，列表随后刷新不全。
+                                val offset = if (dynamicAdapter!!.hasRecentUp()) 2 else 1
+                                dynamicAdapter!!.notifyItemRangeInserted(dynamicList!!.size - list.size + offset, list.size)
+                            }
                         }
-                    }
-                    if (refresh) {
-                        SharedPreferencesUtil.putInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
+                        if (refresh) {
+                            SharedPreferencesUtil.putInt(SharedPreferencesUtil.DYNAMIC_UPDATE_NUM, 0)
+                        }
+                    } finally {
+                        feedRequestInFlight = false
                     }
                 }
 
             } catch (e: Exception) {
+                feedRequestInFlight = false
                 loadFail(e)
             }
         }
     }
 
     private fun loadRecentUpList() {
+        val requestId = ++recentUpRequestId
         CenterThreadPool.run {
-            try {
-                recentUpList = DynamicApi.getRecentUpList()
-                runOnUiThread {
-                    if (dynamicAdapter != null) {
-                        dynamicAdapter!!.recentUpList = recentUpList
-                        val shouldShow = showRecentUp()
-                        val currentItemCount = dynamicAdapter!!.itemCount
-                        val newItemCount = (if (dynamicList != null) dynamicList!!.size + 1 else 1) + (if (shouldShow) 1 else 0)
-                        if (currentItemCount != newItemCount) {
-                            if (shouldShow) {
-                                dynamicAdapter!!.notifyItemInserted(1)
-                            } else {
-                                dynamicAdapter!!.notifyItemRemoved(1)
-                            }
-                        } else if (shouldShow) {
-                            dynamicAdapter!!.notifyItemChanged(1)
-                        }
-                    }
-                }
+            val result = try {
+                DynamicApi.getRecentUpList()
             } catch (e: Exception) {
-                recentUpList = null
+                null
+            }
+            runOnUiThread {
+                // 刷新期间可能有更晚发起的请求；旧结果晚到不能把新列表覆盖回旧数据。
+                if (requestId != recentUpRequestId) return@runOnUiThread
+                recentUpList = result
+                val adapter = dynamicAdapter ?: return@runOnUiThread
+                val hadHeader = adapter.hasRecentUp()
+                adapter.recentUpList = result
+                val hasHeader = adapter.hasRecentUp()
+                when {
+                    !hadHeader && hasHeader -> adapter.notifyItemInserted(1)
+                    hadHeader && !hasHeader -> adapter.notifyItemRemoved(1)
+                    hadHeader -> adapter.notifyItemChanged(1)
+                }
             }
         }
     }

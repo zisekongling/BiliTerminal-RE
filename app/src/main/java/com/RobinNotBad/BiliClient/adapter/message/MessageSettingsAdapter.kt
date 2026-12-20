@@ -8,9 +8,13 @@ import android.widget.RadioButton
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.adapter.WearSettingRows
 import com.RobinNotBad.BiliClient.model.message.MessageSettingItem
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import androidx.appcompat.widget.SwitchCompat
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 
 class MessageSettingsAdapter(
     private val context: Context,
@@ -54,10 +58,12 @@ class MessageSettingsAdapter(
     class SwitchHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         lateinit var desc: TextView
         lateinit var switchMaterial: SwitchCompat
+        private val strict = UiStyle.isStrict()
 
         init {
             desc = itemView.findViewById(R.id.setting_switch_desc)
             switchMaterial = itemView.findViewById(R.id.setting_switch)
+            if (strict) WearSettingRows.toggle(itemView as MaterialCardView, switchMaterial as MaterialSwitch, desc)
         }
 
         fun bind(item: MessageSettingItem, listener: OnSettingChangedListener?) {
@@ -71,7 +77,9 @@ class MessageSettingsAdapter(
             switchMaterial.text = item.title
             switchMaterial.setOnCheckedChangeListener(null)
             switchMaterial.isChecked = item.value
+            if (strict) itemView.isActivated = item.value
             switchMaterial.setOnCheckedChangeListener { _, isChecked ->
+                if (strict) itemView.isActivated = isChecked
                 item.value = isChecked
                 listener?.onSettingChanged(item.key, isChecked)
             }
@@ -89,6 +97,7 @@ class MessageSettingsAdapter(
             vanilla = itemView.findViewById(R.id.setting_choose_vanilla)
             desc = itemView.findViewById(R.id.setting_choose_desc)
             name = itemView.findViewById(R.id.setting_choose_name)
+            if (UiStyle.isStrict()) WearSettingRows.form(itemView as MaterialCardView, name, chocola, vanilla)
         }
 
         fun bind(item: MessageSettingItem, listener: OnSettingChangedListener?) {

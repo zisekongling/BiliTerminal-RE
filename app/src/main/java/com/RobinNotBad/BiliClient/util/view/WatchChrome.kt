@@ -82,15 +82,29 @@ object WatchChrome {
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val scaledDensity = view.resources.displayMetrics.scaledDensity.coerceAtLeast(0.01f)
-        val maxPx = target.toInt().coerceAtLeast(1)
-        val minPx = minOf((2f * scaledDensity).toInt().coerceAtLeast(1), maxPx)
+        val range = autoSizeRangePx(target, scaledDensity) ?: return
         TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
             view,
-            minPx,
-            maxPx,
+            range.first,
+            range.last,
             1,
             TypedValue.COMPLEX_UNIT_PX
         )
+    }
+
+    /**
+     * 自动字号的上下限（px）。
+     *
+     * <p>TextView 要求下限严格小于上限，否则在 `onLayout` 直接抛
+     * `IllegalArgumentException: Maximum auto-size text size … is less or equal to minimum …`。
+     * 大字体倍数下 1.25 倍封顶会把小字压得很小，而「最小 2 倍行高」会在同一档反超封顶值；
+     * 这里把下限压到上限减一，封顶后连 2px 都不到时干脆不开自动字号。
+     */
+    internal fun autoSizeRangePx(targetPx: Float, scaledDensity: Float): IntRange? {
+        val maxPx = targetPx.toInt().coerceAtLeast(1)
+        if (maxPx <= 1) return null
+        val minPx = minOf((2f * scaledDensity).toInt().coerceAtLeast(1), maxPx - 1)
+        return minPx..maxPx
     }
 
     /** 卡片 inflate 后统一收字；卡片里的所有文字都随系统字号放大，需要一起限制。 */
@@ -155,7 +169,7 @@ object WatchChrome {
      * <p>清掉 minHeight、includeFontPadding 与额外行距后，部分系统字体仍按字体自身的
      * 行框把 wrap_content 撑高十几 px；文字实际 Layout 只有 24px 高时，控件却仍是 45px。
      * 这里以已经排好的文字行框 + 内边距为高度上限（仅当明显更高时才改），
-     * 让底栏不再留一截无名空白。必须等一次布局拿到真实 Layout 才能计算。
+     * 让底栏不再留一截无名空白。首次布局前用独立排版结果估算。
      */
     fun trimCompactHeight(view: TextView) {
         // 在第一次 layout 之前就按真实单行文字排版结果定高。
@@ -166,7 +180,13 @@ object WatchChrome {
             text, view.paint, Int.MAX_VALUE,
             android.text.Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false
         )
-        val wanted = layout.height + view.totalPaddingTop + view.totalPaddingBottom
+        // Android 4.4 的 totalPadding 会读取尚未创建的文字布局，首次测量前只能取复合内边距。
+        val padding = if (Build.VERSION.SDK_INT < 21 && view.layout == null) {
+            view.compoundPaddingTop + view.compoundPaddingBottom
+        } else {
+            view.totalPaddingTop + view.totalPaddingBottom
+        }
+        val wanted = layout.height + padding
         view.layoutParams?.let { lp ->
             if (wanted > 0 && (lp.height == ViewGroup.LayoutParams.WRAP_CONTENT || lp.height > wanted)) {
                 lp.height = wanted

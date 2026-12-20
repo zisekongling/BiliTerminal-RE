@@ -5,15 +5,12 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
-import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
-import com.RobinNotBad.BiliClient.util.UiText
 import com.google.android.material.card.MaterialCardView
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 
@@ -23,7 +20,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
     private lateinit var terminalPlayer: MaterialCardView
     private lateinit var mtvPlayer: MaterialCardView
     private lateinit var aliangPlayer: MaterialCardView
-    private lateinit var qnChoose: MaterialCardView
     private lateinit var cardViewList: ArrayList<MaterialCardView>
     private var checkPosition: Int = -1
     private val playerList = arrayOf("null", "terminalPlayer", "mtvPlayer", "aliangPlayer")
@@ -39,21 +35,10 @@ class SettingPlayerChooseActivity : BaseActivity() {
             terminalPlayer = findViewById(R.id.terminalPlayer)
             mtvPlayer = findViewById(R.id.mtvPlayer)
             aliangPlayer = findViewById(R.id.aliangPlayer)
-            qnChoose = findViewById(R.id.qn_choose)
-
-            qnChoose.setOnClickListener { handleQnChoose() }
-
-            // 26.11.06：播放器界面（按钮布局与各处设置）单独一页，从这里进。
-            findViewById<View>(R.id.player_ui_choose).setOnClickListener {
-                startActivity(Intent(this, SettingPlayerUiActivity::class.java))
+            // 详情页仍能直接打开选择器，所有偏好通过普通点按进入同一个设置目录。
+            findViewById<View>(R.id.player_preferences).setOnClickListener {
+                startActivity(Intent(this, SettingTerminalPlayerActivity::class.java))
             }
-
-            // 26.11.14：跳过设置（片头片尾 + 广告片段逐类别三档）也是单独一页，
-            // 按用户要求排在「播放器界面」与「清晰度」之间。
-            findViewById<View>(R.id.skip_choose).setOnClickListener {
-                startActivity(Intent(this, SettingSkipActivity::class.java))
-            }
-
             cardViewList = ArrayList()
             cardViewList.add(terminalPlayer)
             cardViewList.add(mtvPlayer)
@@ -76,7 +61,6 @@ class SettingPlayerChooseActivity : BaseActivity() {
                 true
             }
 
-            updateQn()
             justCreate = false
 
             val scrollView = findViewById<View>(R.id.scrollView)
@@ -88,35 +72,16 @@ class SettingPlayerChooseActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        updateQn()
-    }
-
-    /**
-     * 刷新「分辨率」摘要。
-     *
-     * 显示**当前网络下的实际起播档位**（[NetworkPlaybackQuality.defaultQn]），而不是无脑读
-     * [SettingsKeys.PLAY_QN]：Wi-Fi / 移动数据各自设了档位后，摘要必须跟着当前网络走，
-     * 否则会出现「摘要写 720P、起播却是 1080P」这种看着像设置没生效的假象。
-     */
-    private fun updateQn() {
-        val qnTv = findViewById<TextView>(R.id.qn_tv) ?: return
-        val effective = NetworkPlaybackQuality.defaultQn(this)
-        val name = SettingQualityActivity.qnMap.entries.firstOrNull { it.value == effective }?.key
-            ?: UiText.of("默认")
-        val hasNetworkOverride =
-            SharedPreferencesUtil.getInt(SettingsKeys.PLAY_QN_WIFI, NetworkPlaybackQuality.FOLLOW_DEFAULT) > 0 ||
-                SharedPreferencesUtil.getInt(SettingsKeys.PLAY_QN_MOBILE, NetworkPlaybackQuality.FOLLOW_DEFAULT) > 0
-        qnTv.text = if (hasNetworkOverride) {
-            getString(R.string.appearance_net_quality_effective, name)
-        } else {
-            name
+        // 从播放目录切换了播放器后返回，只回显，不触发选择回调。
+        if (!::cardViewList.isInitialized) return
+        playerCurr = SharedPreferencesUtil.getString(SettingsKeys.PLAYER, "null")
+        val current = playerList.indexOf(playerCurr)
+        if (current > 0) {
+            justCreate = true
+            setChecked(current - 1)
+            justCreate = false
         }
     }
-
-    private fun handleQnChoose() {
-        startActivity(Intent(this, SettingQualityActivity::class.java))
-    }
-
     private fun setOnClick() {
         for (i in cardViewList.indices) {
             val finalI = i

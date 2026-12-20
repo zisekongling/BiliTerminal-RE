@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.settings
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.os.Bundle
+import com.RobinNotBad.BiliClient.tutorial.PlayerButtonGuideActivity
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -111,6 +112,7 @@ class TutorialManagerActivity : BaseActivity() {
             description = tutorial.descriptionRes?.let { getString(it) },
             done = TutorialStore.isRead(tutorial),
             history = history,
+            restorePlayerEntry = tutorial === Tutorials.playerButtons && TutorialStore.playerGuideHidden,
             buttons = listOf(
                 getString(R.string.tutorial_btn_pass) to { passTutorial(tutorial) },
                 getString(R.string.tutorial_btn_clear) to { clearTutorial(tutorial) },
@@ -185,6 +187,7 @@ class TutorialManagerActivity : BaseActivity() {
         done: Boolean,
         history: String?,
         buttons: List<Pair<String, () -> Unit>>,
+        restorePlayerEntry: Boolean = false,
     ): MaterialCardView {
         val card = MaterialCardView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -320,6 +323,15 @@ class TutorialManagerActivity : BaseActivity() {
         }
 
         container.addView(buttonRow)
+        if (restorePlayerEntry) {
+            container.addView(MaterialButton(this).apply {
+                setText(R.string.player_guide_restore)
+                setOnClickListener {
+                    TutorialStore.playerGuideHidden = false
+                    listContainer?.let { renderCards(it) }
+                }
+            })
+        }
         card.addView(container)
 
         return card
@@ -339,7 +351,11 @@ class TutorialManagerActivity : BaseActivity() {
 
     /** 「重看」：只负责打开，不动已读状态（看完由 [TutorialPagerActivity] 自己 markRead）。 */
     private fun replayTutorial(tutorial: Tutorial) {
-        TutorialPagerActivity.start(this, listOf(tutorial))
+        if (tutorial === Tutorials.playerButtons) {
+            startActivity(android.content.Intent(this, PlayerButtonGuideActivity::class.java))
+        } else {
+            TutorialPagerActivity.start(this, listOf(tutorial))
+        }
     }
 
     private fun passHint(hint: Tutorial) {

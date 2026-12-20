@@ -330,10 +330,12 @@ class DanmakuStreamLoader(
         if (!windowReady) return
         if (managerRef?.get() == null) return
         lastPositionMs = positionMs
-        val wanted = windowAt(positionMs)
-        val missing = DanmakuWindow.missing(snapshotLoaded(), wanted)
-        if (missing.isEmpty()) return
         if (fetching) return
+        val wanted = windowAt(positionMs)
+        // 进度刷新只检查当前窗口。缺段列表由后台任务在实际拉取前生成。
+        synchronized(loadedSegments) {
+            if (wanted.all { it in loadedSegments }) return
+        }
         // 冷却只压「同一个窗口」：位置变了就是要拉另外几段，必须立刻重试（反馈 #143）。
         if (System.currentTimeMillis() < retryAfterMs && failedRange == wanted) return
         fetching = true
@@ -438,7 +440,8 @@ class DanmakuStreamLoader(
             var rounds = 0
             while (!released && gen == generation && rounds++ < MAX_FETCH_ROUNDS) {
                 val manager = managerRef?.get() ?: return
-                val missing = DanmakuWindow.missing(snapshotLoaded(), windowAt(lastPositionMs))
+                val wanted = windowAt(lastPositionMs)
+                val missing = synchronized(loadedSegments) { DanmakuWindow.missing(loadedSegments, wanted) }
                 if (missing.isEmpty()) {
                     retryAfterMs = 0L
                     failedRange = null

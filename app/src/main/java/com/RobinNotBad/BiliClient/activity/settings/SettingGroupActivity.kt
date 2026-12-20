@@ -49,6 +49,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
+import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -70,6 +71,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
+import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
@@ -311,6 +313,17 @@ class SettingGroupActivity : RefreshListActivity() {
             GROUP_TRANSLATE -> buildTranslateGroup()
             GROUP_RECOMMEND_KEYWORDS -> buildBlockedKeywordsGroup()
             "content" -> buildContentGroup()
+            "watch" -> buildWatchRootGroup()
+            "watch_back",
+            "watch_long",
+            "watch_perf",
+            "browse_search",
+            "browse_recommend",
+            "browse_favorites",
+            "browse_follow",
+            "browse_images",
+            "updates" -> buildNonPlayerGroup(groupType)
+            "watch_input" -> sections.addAll(OptionalFeatures.inputSettingsSections(this))
             "download" -> buildDownloadGroup()
             "lab" -> buildLabGroup()
             "about" -> buildAboutGroup()
@@ -607,6 +620,9 @@ class SettingGroupActivity : RefreshListActivity() {
      * 页面、搜索索引都从那张表派生。
      */
     private fun buildUiEntryGroup() {
+        for (node in AppearanceTree.visibleNodesOf(AppearanceTree.GROUP_UI)) {
+            renderNode(node)
+        }
         for (group in AppearanceTree.GROUPS) {
             val groupTitle = getString(group.title)
             nav(group.icon, groupTitle, getString(group.desc)) {
@@ -618,21 +634,30 @@ class SettingGroupActivity : RefreshListActivity() {
         }
     }
 
-    /** 树里任一分组页的条目，全部来自 [AppearanceTree.nodesOf]。 */
+    /** 树里任一分组页的条目，全部来自 [AppearanceTree.visibleNodesOf]（与设置搜索同一可见性判据）。 */
     private fun buildTreeGroup(groupId: String) {
-        for (node in AppearanceTree.nodesOf(groupId)) {
-            if (gateOpen(node.gate)) renderNode(node)
+        val strict = UiStyle.isStrict()
+        val liquid = UiStyle.isLiquid()
+        if (strict && (groupId == AppearanceTree.GROUP_VISUAL || groupId == AppearanceTree.GROUP_BACKDROP)) {
+            note(getString(R.string.strict_style_preferences))
         }
-    }
-
-    private fun gateOpen(gate: AppearanceTree.Gate): Boolean = when (gate) {
-        AppearanceTree.Gate.ALWAYS -> true
-        AppearanceTree.Gate.ISLAND_ENABLED -> IslandPolicy.FEATURE_ENABLED
+        if (liquid && groupId == AppearanceTree.GROUP_VISUAL) {
+            note(getString(R.string.liquid_style_preferences))
+        }
+        for (node in AppearanceTree.visibleNodesOf(groupId)) {
+            renderNode(node)
+            if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
+                note(getString(R.string.strict_style_preferences))
+            }
+        }
     }
 
     private fun renderNode(node: AppearanceTree.Node) {
         val name = getString(node.title)
-        val desc = descOf(node)
+        val desc = if (node.effect == AppearanceTree.Effect.MONET_PALETTE) {
+            ColorScheme.monetSeedColor()?.let { getString(R.string.monet_palette_current, it and 0xFFFFFF) }
+                ?: descOf(node)
+        } else descOf(node)
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
             AppearanceTree.Kind.SWITCH -> switch(name, desc, node.key, node.default.toBoolean()) { checked ->
@@ -675,6 +700,8 @@ class SettingGroupActivity : RefreshListActivity() {
     }
 
     private fun descOf(node: AppearanceTree.Node): String? = when (node.dynDesc) {
+        AppearanceTree.DynDesc.UI_SIZE ->
+            getString(R.string.setting_ui_size_current, currentUiSizeScale().toString())
         AppearanceTree.DynDesc.THEME_LIBRARY -> {
             val store = AppThemeStore.get(filesDir)
             val config = store.currentConfig()
@@ -783,6 +810,16 @@ class SettingGroupActivity : RefreshListActivity() {
                 AppearanceManager.setGlassComponents(checked)
                 recreateAfterSwitchAnim()
             }
+            // 液态玻璃独立于风格：只切这一个布尔，不动风格、配色和字号。
+            AppearanceTree.Effect.LIQUID_GLASS -> {
+                AppearanceManager.setLiquidGlass(checked)
+                recreateAfterSwitchAnim()
+            }
+            // 重建主题页时，旧系统的调色板入口也会随开关刷新。
+            AppearanceTree.Effect.MONET -> {
+                AppearanceManager.setMonetEnabled(checked)
+                recreateAfterSwitchAnim()
+            }
             // 圆屏开关会连带改边距，而边距现在和开关同页（同一行的两个输入框），必须刷新
             AppearanceTree.Effect.ROUND_MODE -> {
                 applyRoundMode(checked)
@@ -862,21 +899,15 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.TOPBAR_HEIGHT -> UiScaleInput.parseTopbarHeight(raw)?.let {
                 SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.clampDp(it))
             }
-            // 界面大小（倍率）与设置 Density（绝对值）各写各的键，和改造前逐字一致：
-            // 渲染层绝对 Density 优先于倍率（`UiScaleInput.resolveDensityDpi`），所以这里不做任何归位。
-            AppearanceTree.Effect.UI_SIZE -> {
-                val dpiScale = raw.toFloatOrNull() ?: return
-                if (dpiScale in 0.25f..5.0f) {
-                    SharedPreferencesUtil.putFloat(SettingsKeys.DPI, dpiScale)
-                    BiliTerminal.DPI_FORCE_CHANGE = true
-                }
-            }
             // -1 是「恢复默认」的哨兵值，必须放行：这个框的默认值本身就是 -1，以前这里只认
             // `>= 72`，于是用户照着默认值输入 -1 会被静默丢弃、存档永远停在旧值（线上反馈
             // 「默认是 -1，可是设置不回去了」）。取值口径统一由 UiScaleInput.parseDensity 判定。
             AppearanceTree.Effect.UI_DENSITY -> UiScaleInput.parseDensity(raw)?.let { density ->
-                // 不置 DPI_FORCE_CHANGE：换算结果与基线不同本来就会重建（与改造前一致）
-                SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, density)
+                // 行内逐字输入，避免重建本页打断编辑。预览页立即按新值创建，本页返回时按版本刷新。
+                if (density != SharedPreferencesUtil.getInt(SettingsKeys.DENSITY, UiScaleInput.DENSITY_UNSET)) {
+                    AppearanceManager.setDisplayScale(densityDpi = density)
+                    BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                }
             }
             else -> Unit
         }
@@ -920,7 +951,15 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
+            AppearanceTree.Effect.MONET_PALETTE -> {
+                val initial = ColorScheme.monetSeedColor() ?: ColorScheme.darkColors().PRIMARY
+                TerminalDialog.monetPalette(this, initial) { color ->
+                    AppearanceManager.setMonetSeedColor(color)
+                    recreate()
+                }.show()
+            }
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
+            AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
@@ -954,6 +993,38 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.getFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
     )
 
+    private fun currentUiSizeScale(): Float = UiScaleInput.validUiSizeScale(
+        SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1.0f)
+    )
+
+    /**
+     * 界面大小与字体大小倍率统一走同一种输入弹窗（反馈 #593）。
+     *
+     * 旧实现前者在行内每改一个字符就写盘，后者是确认后才生效的弹窗，两者的取消/校验/生效时机完全不同。
+     * 现在确认合法且值有变化后才写入，随后刷新全局缩放上下文并重建当前页，避免“值改了但当前页还是旧倍率”。
+     */
+    private fun showUiSizeDialog() {
+        TerminalDialog.input(
+            this,
+            title = getString(R.string.section_ui_size),
+            hint = getString(R.string.setting_ui_size_hint),
+            initialText = currentUiSizeScale().toString(),
+            confirmText = getString(android.R.string.ok),
+            validate = { raw ->
+                if (UiScaleInput.parseUiSizeScale(raw) == null) getString(R.string.setting_ui_size_invalid)
+                else null
+            }
+        ) { raw ->
+            val newValue = UiScaleInput.parseUiSizeScale(raw) ?: return@input
+            // 引导页允许更宽的范围，按原存档比较才能把超出弹窗范围的倍率改回 1。
+            if (newValue != SharedPreferencesUtil.getFloat(SettingsKeys.DPI, 1f)) {
+                AppearanceManager.setDisplayScale(uiScale = newValue)
+                BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+                recreate()
+            }
+        }.show()
+    }
+
     private fun showFontSizeScaleDialog() {
         TerminalDialog.input(
             this,
@@ -968,32 +1039,28 @@ class SettingGroupActivity : RefreshListActivity() {
         ) { raw ->
             val newValue = UiScaleInput.parseFontScale(raw) ?: return@input
             if (newValue != currentFontSizeScale()) {
-                SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, newValue)
+                AppearanceManager.setDisplayScale(fontScale = newValue)
                 BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
                 recreate()
             }
         }.show()
     }
 
-    /** 「布局与尺寸」页底的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
+    /** 「布局与尺寸」页顶的恢复默认：尺寸类全部回默认，灵动岛与外观类不动。 */
     private fun resetLayout() {
-        val fontChanged = currentFontSizeScale() != UiScaleInput.FONT_SCALE_DEFAULT
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-        SharedPreferencesUtil.putFloat(SettingsKeys.DPI, 1.0f)
-        SharedPreferencesUtil.putFloat(SettingsKeys.FONT_SIZE_SCALE, UiScaleInput.FONT_SCALE_DEFAULT)
-        SharedPreferencesUtil.putInt(SettingsKeys.DENSITY, -1)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
         SharedPreferencesUtil.putInt(SettingsKeys.TOPBAR_HEIGHT, TopbarHeightPolicy.DEFAULT_DP)
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_IMMERSIVE_FULLSCREEN, true)
-        BiliTerminal.DPI_FORCE_CHANGE = true
-        rebuild(AppearanceTree.GROUP_LAYOUT)
-        ImmersiveMode.apply(this)
-        if (fontChanged) {
-            BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-            recreate()
-        }
+        AppearanceManager.setDisplayScale(
+            uiScale = 1f,
+            densityDpi = UiScaleInput.DENSITY_UNSET,
+            fontScale = UiScaleInput.FONT_SCALE_DEFAULT
+        )
+        BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+        recreate()
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
 
@@ -1256,6 +1323,164 @@ class SettingGroupActivity : RefreshListActivity() {
         recreate()
     }
 
+    /** 「手表操作」一级入口：按任务进入返回、按键、长按、性能与可选的输入参数。 */
+    private fun buildWatchRootGroup() {
+        fun subGroup(id: String, iconRes: Int) {
+            val groupTitle = getString(NonPlayerSettings.groups.getValue(id))
+            val groupDesc = getString(NonPlayerSettings.descriptions.getValue(id))
+            nav(iconRes, groupTitle, groupDesc) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", id)
+                    putExtra("group_title", groupTitle)
+                })
+            }
+        }
+        subGroup("watch_back", R.drawable.icon_setting_sliders)
+        val keyRow = NonPlayerSettings.row("key_binding")
+        nav(R.drawable.icon_setting_key, getString(keyRow.title), getString(keyRow.desc)) {
+            startActivity(Intent(this, KeyBindingActivity::class.java))
+        }
+        subGroup("watch_long", R.drawable.icon_setting_sliders)
+        subGroup("watch_perf", R.drawable.icon_setting_lab)
+        if (OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
+            subGroup("watch_input", R.drawable.icon_setting_sliders)
+        }
+    }
+
+    /** 渲染 [NonPlayerSettings] 声明的新分组，保留各行的原存档键、默认值和回调。 */
+    private fun buildNonPlayerGroup(groupType: String) {
+        if (groupType == "browse_search") {
+            val catTitle = getString(R.string.reorganize_groups_search_categories)
+            nav(R.drawable.icon_menu_search, catTitle, getString(R.string.settingtext_settinggroupactivity_043)) {
+                startActivity(Intent(this, SettingSearchActivity::class.java))
+            }
+        }
+        for (row in NonPlayerSettings.visibleRows().filter { it.group == groupType }) {
+            when (row.key) {
+                SettingsKeys.BLOCK_RIGHT_SWIPE_BACK -> {
+                    val desc = getString(
+                        if (Build.VERSION.SDK_INT >= 29) R.string.desc_block_right_swipe_back
+                        else R.string.desc_block_right_swipe_legacy
+                    )
+                    switch(getString(row.title), desc, row.key, false) { recreate() }
+                }
+                SettingsKeys.TOPBAR_LONG_PRESS_MODE -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    TopbarLongPressPrefs.mode(),
+                    listOf("不响应", "仅视频详情页", "全部页面"),
+                    listOf(
+                        TopbarLongPressPrefs.MODE_OFF,
+                        TopbarLongPressPrefs.MODE_VIDEO_ONLY,
+                        TopbarLongPressPrefs.MODE_ALL
+                    )
+                )
+                PerformanceManager.KEY_HIGH_PERFORMANCE_MODE -> switch(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    PerformanceManager.isEffectiveHighPerf()
+                ) { isChecked ->
+                    PerformanceManager.setHighPerformanceMode(isChecked)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (isChecked) R.string.msg_settinggroupactivity_007
+                            else R.string.msg_settinggroupactivity_008
+                        )
+                    )
+                    if (isChecked) recyclerView.post { rebuild(groupType) }
+                }
+                SettingsKeys.POWER_SAVE_MODE -> switch(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    false
+                ) { isChecked ->
+                    PowerSaveManager.setEnabled(isChecked)
+                    MsgUtil.showMsg(
+                        getString(
+                            if (isChecked) R.string.msg_power_save_enabled
+                            else R.string.msg_power_save_disabled
+                        )
+                    )
+                    if (isChecked) recyclerView.post { rebuild(groupType) }
+                }
+                GROUP_RECOMMEND_KEYWORDS -> nav(
+                    R.drawable.icon_sort_filter,
+                    getString(row.title),
+                    getString(row.desc)
+                ) {
+                    startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                        putExtra("group_type", GROUP_RECOMMEND_KEYWORDS)
+                        putExtra("group_title", getString(row.title))
+                    })
+                }
+                SharedPreferencesUtil.RECOMMEND_SOURCE -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    SharedPreferencesUtil.RECOMMEND_SOURCE_WEB,
+                    listOf(UiText.of("网页源"), "APP源", "混合使用"),
+                    listOf(
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_WEB,
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_APP,
+                        SharedPreferencesUtil.RECOMMEND_SOURCE_BOTH
+                    )
+                )
+                ShortVideoSourcePolicy.KEY -> listChoose(
+                    getString(row.title),
+                    getString(row.desc),
+                    row.key,
+                    ShortVideoSourcePolicy.VALUE_RECOMMEND_PAGE,
+                    ShortVideoSourcePolicy.displayNameRes.map { getString(it) },
+                    ShortVideoSourcePolicy.storedValues
+                )
+                else -> if (row.default != null) {
+                    sections.add(row.switch(this))
+                }
+            }
+        }
+        if (groupType == "browse_recommend" && OptionalFeatures.hasBlockedAuthorsPage()) {
+            nav(
+                R.drawable.icon_setting_person_blocked,
+                OptionalFeatures.blockedAuthorsLabel(this) ?: "",
+                OptionalFeatures.blockedAuthorsDesc(this) ?: ""
+            ) {
+                OptionalFeatures.openBlockedAuthorsPage(this)
+            }
+        }
+        if (groupType == "updates") {
+            switch(
+                getString(R.string.setting_silent_update),
+                getString(R.string.desc_setting_silent_update),
+                SettingsKeys.SILENT_UPDATE_DOWNLOAD,
+                false
+            )
+            listChoose(
+                getString(R.string.setting_update_channel),
+                getString(R.string.desc_update_channel),
+                SharedPreferencesUtil.UPDATE_CHANNEL,
+                UpdateChannel.current(),
+                listOf(
+                    getString(R.string.update_channel_stable),
+                    getString(R.string.update_channel_beta),
+                    getString(R.string.update_channel_exp)
+                ),
+                UpdateChannel.ALL
+            ) { _, value ->
+                val channel = UpdateChannel.normalize(value)
+                UpdateManager.onChannelChanged(channel)
+                MsgUtil.showMsg(
+                    getString(
+                        R.string.msg_update_channel_changed,
+                        getString(UpdateChannel.nameRes(channel))
+                    )
+                )
+            }
+        }
+    }
+
     private fun buildContentGroup() {
         nav(R.drawable.icon_menu_more, "菜单设置", "调整菜单顺序、将菜单项移入未启用") {
             startActivity(Intent(this, SettingMenuActivity::class.java))
@@ -1408,6 +1633,12 @@ class SettingGroupActivity : RefreshListActivity() {
         )
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
+        input(getString(R.string.download_connections), getString(R.string.download_connections_desc),
+            SettingsKeys.DOWNLOAD_CONNECTIONS, "input_int", DownloadTraffic.DEFAULT_CONNECTIONS.toString()) { text ->
+            text.toIntOrNull()?.let {
+                SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
+            }
+        }
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {
             rebuild("download")

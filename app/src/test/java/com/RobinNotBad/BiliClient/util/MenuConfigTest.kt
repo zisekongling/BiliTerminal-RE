@@ -9,6 +9,13 @@ import org.junit.Test
 class MenuConfigTest {
 
     @Test
+    fun keepsPreviousPage_onlyToolPages() {
+        assertTrue(MenuConfig.keepsPreviousPage(MenuConfig.SHORT_LINK))
+        assertFalse(MenuConfig.keepsPreviousPage("settings"))
+        assertFalse(MenuConfig.keepsPreviousPage("search"))
+    }
+
+    @Test
     fun defaultEnabled_matchesSpec() {
         // 可选私有项（OPTIONAL_ITEMS）在私有构建里会追加到末尾；公开构建里它是空列表，
         // 所以这条断言对两种构建都成立，不需要分叉。

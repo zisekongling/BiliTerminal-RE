@@ -102,6 +102,27 @@ object PlayUrlFallbackPolicy {
         return if (hasDurl(payload)) null else Failure.NO_DURL
     }
 
+    /**
+     * 番剧响应里的 DASH 对象（v2 在 `result.video_info.dash`，v1 在 `result.dash`）。
+     *
+     * 26.12.17：番剧/影视的 `pgc/player/web/playurl` 在 fnval=4048 时才会回 DASH；
+     * 之前只认 durl，高分辨率只能拿到合流或直接空地址（播放器 -10000）。
+     */
+    @JvmStatic
+    fun bangumiDashJson(body: JSONObject?): JSONObject? {
+        val result = body?.optJSONObject("result") ?: return null
+        val payload = result.optJSONObject("video_info") ?: result
+        return payload.optJSONObject("dash") ?: result.optJSONObject("dash")
+    }
+
+    /** 番剧 DASH 取流响应是否可用（v2/v1 同一判据）。null = 可用。 */
+    @JvmStatic
+    fun classifyBangumiDashBody(body: JSONObject?): Failure? {
+        if (body == null) return Failure.API_ERROR
+        if (body.optInt("code", -1) != 0) return Failure.API_ERROR
+        return if (bangumiDashJson(body) != null) null else Failure.NO_DASH
+    }
+
     private fun hasDurl(payload: JSONObject?): Boolean {
         val durl: JSONArray = payload?.optJSONArray("durl") ?: return false
         return durl.length() > 0

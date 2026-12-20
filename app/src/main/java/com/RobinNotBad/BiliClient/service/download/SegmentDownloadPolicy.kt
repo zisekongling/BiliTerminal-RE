@@ -30,6 +30,20 @@ internal object SegmentDownloadPolicy {
     /** 分片自然结束时等待线程收尾的总预算（沿用审计 M11-g 的 30s，不按线程累加）。 */
     const val FINISH_JOIN_TIMEOUT_MS = 30_000L
 
+    private val interval = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
+
+    /** 必须先核实写入区间，再打开文件。只有总长允许用星号表示未知。 */
+    fun matches(header: String?, start: Long, end: Long, total: Long, length: Long): Boolean {
+        val parts = interval.matchEntire(header?.trim() ?: return false)?.groupValues ?: return false
+        return start >= 0 && end in start until total &&
+            parts[1].toLongOrNull() == start && parts[2].toLongOrNull() == end &&
+            (parts[3] == "*" || parts[3].toLongOrNull() == total) &&
+            (length < 0 || length == end - start + 1)
+    }
+
+    fun rejectStatus(code: Int): Boolean =
+        code == 567 || (code in 400..499 && code != 408 && code != 429)
+
     const val HTTP_OK = 200
     const val HTTP_PARTIAL_CONTENT = 206
 

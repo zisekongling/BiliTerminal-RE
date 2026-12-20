@@ -165,6 +165,21 @@ object SettingsKeys {
      * 见 `ui/appearance/GlassPreset`。只在 [UI_GLASS_COMPONENTS] 开启时才有视觉作用。
      */
     const val UI_GLASS_PRESET = "ui_glass_preset"
+    /**
+     * 液态玻璃效果开关（独立于界面风格）。
+     *
+     * 和 [UI_STYLE] 是两回事：风格决定控件形状（M3 / 严格 M3 / 能量 / 经典），
+     * 本开关决定「表面是否做成可折射的玻璃」。开启后背景图与弥散光晕参与折射
+     * （见 `ui/appearance/LiquidGlass`）。开启时旧的 [UI_GLASS_COMPONENTS] / [UI_GLASS_PRESET]
+     * 不生效（两套半透明机制互斥，设置页会把那两行藏起来）。
+     * 旧存档 `ui_style=liquid_glass` 由 [com.RobinNotBad.BiliClient.ui.appearance.UiStyle.current]
+     * 迁移成「严格 M3 + 本开关开启」。
+     */
+    const val UI_LIQUID_GLASS = "ui_liquid_glass"
+    /** 莫奈取色开关。Android 12 起跟随系统，旧系统按 [UI_MONET_SEED] 生成配色。 */
+    const val UI_MONET = "ui_monet"
+    /** Android 12 以下的莫奈种子色，ARGB 整数，0 表示未手动选择。 */
+    const val UI_MONET_SEED = "ui_monet_seed"
     /** 暗色 / 亮色模式（"dark" / "light"），见 `ui/appearance/ColorMode`。 */
     const val UI_COLOR_MODE = "ui_color_mode"
     /**
@@ -196,6 +211,13 @@ object SettingsKeys {
      * 命中时压掉窗口动画（`windowAnimations`）与 `overridePendingTransition`。
      */
     const val UI_DISABLE_PAGE_TRANSITIONS = "ui_disable_page_transitions"
+    /**
+     * 非线性回弹动画（默认 false = 关闭，保持原行为）。
+     *
+     * 打开后由 `util/ReboundMotion` 接管三处观感：按压可点击控件时缩小、松手带过冲弹回；
+     * 页面与弹窗入场时从略小尺寸弹到原尺寸；列表滚到顶/底继续拖时跟手位移并弹簧归位。
+     */
+    const val UI_REBOUND_MOTION = "ui_rebound_motion"
 
     // ==================== 详情页设置 ====================
     const val FAV_SINGLE = "fav_single"
@@ -281,6 +303,8 @@ object SettingsKeys {
      */
     const val SEARCH_HISTORY_ENABLE = "search_history_enable"
     const val BACK_DISABLE = "back_disable"
+    /** 仅阻止右滑退出，不禁用实体键、无障碍返回或顶栏按钮。 */
+    const val BLOCK_RIGHT_SWIPE_BACK = "block_right_swipe_back"
     /** 主页面双击返回退出（反馈 #502）：开启后在主页面需 2 秒内按两次返回才退出，默认关。 */
     const val BACK_DOUBLE_EXIT = "back_double_exit"
     /** 主页面按返回退到后台不关闭（反馈 #502）：开启后用 moveTaskToBack 保留页面与列表，默认关。 */
@@ -378,6 +402,7 @@ object SettingsKeys {
     const val DEV_DOWNLOAD_OLD = "dev_download_old"
     /** 断线自动重连（默认开，26.12.09）：读取点见 service/download/DownloadReconnectSettings。 */
     const val DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"
+    const val DOWNLOAD_CONNECTIONS = "download_connections"
     const val ARIA2_SPLIT = "aria2_split"
     const val CACHE_QUICK_MODE = "cache_quick_mode"
     const val PARALLEL_DOWNLOAD_VIDEOS = "parallel_download_videos"
@@ -475,13 +500,7 @@ object SettingsKeys {
      * 播放页每次横滑重读，设置页改完返回即生效。
      */
     const val PLAYER_SWIPE_SEEK_SCALE = "player_swipe_seek_scale"
-    /**
-     * 拖动进度条时是否启用平方阻尼（默认开，存档 "true"）。
-     *
-     * 控制台反馈 #449：进度条原来把手指的绝对位置直接映射成进度，手表上想调 3 秒要挪 0.2 dp，
-     * 根本调不准。开着时按住那一刻的进度当锚点、按平方阻尼微调（见 `player/PlayerSeekDamping.kt`）；
-     * 关掉即回到「点哪跳哪」的绝对映射，两种手感都留着，不用改代码就能切。
-     */
+    /** 画面左右滑动调进度时是否使用平方阻尼（保留原存档键，默认开）。不改变底部时间轴。 */
     const val PLAYER_SEEK_DAMPING = "player_seek_damping"
     /** 播放页触摸锁定的首次提示是否已经展示过（纯记账，不出现在设置页）。 */
     const val PLAYER_LOCK_HINT_SHOWN = "player_lock_hint_shown"
@@ -682,6 +701,8 @@ object SettingsKeys {
     const val PLAYER_UI_SHOW_TITLE = "player_ui_show_title"
     const val PLAYER_UI_SHOW_BATTERY = "player_ui_show_battery"
     const val PLAYER_UI_SHOW_CLOCK = "player_ui_show_clock"
+    const val PLAYER_UI_STATUS_WHEN_HIDDEN = "player_ui_status_when_hidden"
+    const val PLAYER_UI_STATUS_SCALE = "player_ui_status_scale"
     /**
      * 顶栏电量改用**百分比数字**显示（默认关 = 仍画电池图标）。
      *
@@ -887,7 +908,19 @@ object SettingsKeys {
 
     /** 听歌模式音效均衡器预设（original / bass_boost / vocal_clear / night_soft）。 */
     const val AUDIO_EQ_PRESET = "audio_eq_preset"
+    const val AUDIO_EQ_CUSTOM = "audio_eq_custom_bands_v1"
 
     /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
+
+    /**
+     * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 false。
+     *
+     * 关：沿用 App 内软件音量（10% 一档，最高 150%）；开：一按改系统媒体音量一档，
+     * App 内软件音量保持原值不动（默认 100%）。系统写入被 ROM 吞掉时该页退回软件音量。
+     */
+    const val AUDIO_SYSTEM_VOLUME = "audio_system_volume"
+
+    /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
+    const val AUDIO_NOTIFICATION = "audio_notification"
 }

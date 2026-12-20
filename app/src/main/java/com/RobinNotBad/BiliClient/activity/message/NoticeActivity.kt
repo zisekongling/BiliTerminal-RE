@@ -1,9 +1,9 @@
 package com.RobinNotBad.BiliClient.activity.message
 
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.os.Bundle
-import android.util.Pair
 
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.message.NoticeAdapter
@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.api.MessageApi
 import com.RobinNotBad.BiliClient.model.MessageCard
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.MessageAuthorReadStore
 import com.RobinNotBad.BiliClient.util.MsgUtil
 
 class NoticeActivity : RefreshListActivity() {
@@ -19,11 +20,14 @@ class NoticeActivity : RefreshListActivity() {
     private var cursor: MessageCard.Cursor? = null
     private var pageType: String? = null
 
+    /** 大于 0 时是「某位作者的未读通知」模式：只读、不按整类置读。 */
+    private var authorMid = 0L
+    private var isAuthorMode = false
+
     /**
      * 代次 token：下拉刷新 / 回到前台重拉都会 ++，让在途的旧请求作废，
      * 免得旧响应晚到后把刚刷出来的新列表又覆盖回去。
      */
-    @Volatile
     private var loadGeneration = 0
 
     /** onCreate 之后 onResume 会紧跟一次，第一次不算「回到前台」 */
@@ -32,19 +36,26 @@ class NoticeActivity : RefreshListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        setPageName(UiText.of("详情"))
+        authorMid = intent.getLongExtra(EXTRA_AUTHOR_MID, 0L)
+        isAuthorMode = authorMid > 0L
+        if (isAuthorMode) {
+            val authorName = intent.getStringExtra(EXTRA_AUTHOR_NAME).orEmpty()
+            setPageName(UiText.of(getString(R.string.msg_author_page_title, authorName)))
+        } else {
+            setPageName(UiText.of("详情"))
 
-        // 跳转方未传 type 时必须直接结束：否则 when 全不匹配、cursor 保持 null，
-        // 翻页时 cursor!! 必然 NPE（此前闪退的一个来源）。
-        val type = intent.getStringExtra("type")
-        if (type == null) {
-            finish()
-            return
+            // 跳转方未传 type 时必须直接结束：否则 when 全不匹配、cursor 保持 null，
+            // 翻页时 cursor!! 必然 NPE（此前闪退的一个来源）。
+            val type = intent.getStringExtra("type")
+            if (type == null) {
+                finish()
+                return
+            }
+            pageType = type
         }
-        pageType = type
         messageList = ArrayList()
 
-        setOnLoadMoreListener { i -> continueLoading(i) }
+        setOnLoadMoreListener { continueLoading() }
         // 下拉刷新：新点赞 / 新回复只能靠重新拉第一页才看得到（26.11.11 反馈 #150）
         setOnRefreshListener { loadFirstPage() }
         // 首屏失败时点空态文案重试
@@ -58,6 +69,8 @@ class NoticeActivity : RefreshListActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // 作者详情只展示进入那一刻仍未读的通知，已登记本地已读；返回前台不重拉清空画面。
+        if (isAuthorMode) return
         if (!resumedOnce) {
             resumedOnce = true
             return
@@ -81,11 +94,22 @@ class NoticeActivity : RefreshListActivity() {
             try {
                 var newCursor: MessageCard.Cursor? = null
                 val fresh = ArrayList<MessageCard>()
-                when (pageType) {
+                var authorKeys: List<String>? = null
+                if (isAuthorMode) {
+                    val stats = MessageApi.getUnread()
+                    val groups = MessageApi.loadUnreadAuthors(
+                        stats, MessageAuthorReadStore.getAcknowledged()
+                    )
+                    val group = groups.firstOrNull { it.mid == authorMid }
+                    if (group != null) {
+                        fresh.addAll(group.notices)
+                        authorKeys = group.keys
+                    }
+                } else when (pageType) {
                     "like" -> {
                         val pair = MessageApi.getLikeMsg(0, 0)
                         newCursor = pair.first
-                        fresh.addAll(pair.second)
+                        LikeNoticeOrdering.appendPage(fresh, pair.second)
                     }
                     "reply" -> {
                         val pair = MessageApi.getReplyMsg(0, 0)
@@ -113,14 +137,30 @@ class NoticeActivity : RefreshListActivity() {
                     messageList.clear()
                     messageList.addAll(fresh)
                     page = 1
-                    bottom = "system" == pageType || (newCursor?.is_end ?: false)
+                    if (isAuthorMode) {
+                        bottom = true
+                        val keysToAck = authorKeys
+                        if (keysToAck != null && keysToAck.isNotEmpty()) {
+                            MessageAuthorReadStore.acknowledge(keysToAck)
+                        }
+                        // 成功加载后都让消息页重算作者角标：即使期间服务端已读掉最后一条，
+                        // 这里也应刷新父页，而不是把旧角标留在屏幕上。失败分支不置结果。
+                        setResult(RESULT_OK)
+                    } else {
+                        bottom = "system" == pageType || (newCursor?.is_end ?: false)
+                    }
                     if (noticeAdapter == null) {
                         noticeAdapter = NoticeAdapter(this, messageList)
                         setAdapter(noticeAdapter!!)
                     } else {
                         noticeAdapter!!.notifyDataSetChanged()
                     }
-                    if (messageList.isEmpty()) showEmptyView() else hideEmptyView()
+                    if (messageList.isEmpty()) {
+                        if (isAuthorMode) {
+                            emptyView?.text = getString(R.string.msg_author_empty)
+                        }
+                        showEmptyView()
+                    } else hideEmptyView()
                     setRefreshing(false)
                 }
             } catch (e: Exception) {
@@ -128,7 +168,10 @@ class NoticeActivity : RefreshListActivity() {
                 runOnUiThread {
                     if (isDestroyed || gen != loadGeneration) return@runOnUiThread
                     bottom = false
-                    if (messageList.isEmpty()) showEmptyView()
+                    if (isAuthorMode) {
+                        emptyView?.text = getString(R.string.msg_author_load_failed)
+                        showEmptyView()
+                    } else if (messageList.isEmpty()) showEmptyView()
                     setRefreshing(false)
                 }
             }
@@ -150,60 +193,44 @@ class NoticeActivity : RefreshListActivity() {
         }
     }
 
-    private fun continueLoading(i: Int) {
+    private fun continueLoading() {
+        if (isAuthorMode) {
+            bottom = true
+            setRefreshing(false)
+            return
+        }
         val gen = loadGeneration
+        val cur = cursor
+        val type = pageType
+        if (cur == null || (type != "like" && type != "reply" && type != "at")) {
+            bottom = true
+            setRefreshing(false)
+            return
+        }
         CenterThreadPool.run {
             try {
-                val cur = cursor
-                // 系统通知无游标、首屏失败也已置 bottom=true：直接复位返回，
-                // 否则走到下面的 cursor!!（旧代码）必然 NPE
-                if ("system" == pageType || cur == null) {
-                    runOnUiThread {
-                        if (isDestroyed) return@runOnUiThread
-                        bottom = true
-                        setRefreshing(false)
-                    }
-                    return@run
+                val pair = when (type) {
+                    "like" -> MessageApi.getLikeMsg(cur.id, cur.time)
+                    "reply" -> MessageApi.getReplyMsg(cur.id, cur.time)
+                    else -> MessageApi.getAtMsg(cur.id, cur.time)
                 }
-
-                val lastSize = messageList.size
-                var pair: Pair<MessageCard.Cursor, List<MessageCard>>?
-                when (pageType) {
-                    "like" -> {
-                        pair = MessageApi.getLikeMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    "reply" -> {
-                        pair = MessageApi.getReplyMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    "at" -> {
-                        pair = MessageApi.getAtMsg(cur.id, cur.time)
-                        cursor = pair!!.first
-                        messageList.addAll(pair.second)
-                    }
-                    else -> {
-                        // 未知 type（理论上不会发生）：不要继续翻页，直接收尾
-                        runOnUiThread {
-                            if (isDestroyed) return@runOnUiThread
-                            bottom = true
-                            setRefreshing(false)
-                        }
-                        return@run
-                    }
-                }
-
-                // 列表变更与状态写入统一收敛到主线程，避免后台线程改 UI 数据。
-                // bottom 本身已是基类的 @Volatile 字段（见 RefreshListActivity.bottom），
-                // 但 notifyItemRangeInserted 只能在主线程调，所以这里仍然整体切主线程
-                if (gen != loadGeneration) return@run
-                val newCursor = cursor
                 runOnUiThread {
+                    // 检查代次之后再改游标和列表，避免旧翻页请求污染刚刷新的首屏。
                     if (isDestroyed || gen != loadGeneration) return@runOnUiThread
-                    noticeAdapter?.notifyItemRangeInserted(lastSize, messageList.size - lastSize)
-                    bottom = newCursor?.is_end ?: true
+                    val lastSize = messageList.size
+                    val reordered = if (type == "like") {
+                        LikeNoticeOrdering.appendPage(messageList, pair.second)
+                    } else {
+                        messageList.addAll(pair.second)
+                        false
+                    }
+                    cursor = pair.first
+                    bottom = cursor?.is_end ?: true
+                    if (reordered) {
+                        noticeAdapter?.notifyDataSetChanged()
+                    } else if (messageList.size > lastSize) {
+                        noticeAdapter?.notifyItemRangeInserted(lastSize, messageList.size - lastSize)
+                    }
                     setRefreshing(false)
                 }
             } catch (e: Exception) {
@@ -218,5 +245,10 @@ class NoticeActivity : RefreshListActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_AUTHOR_MID = "message_author_mid"
+        const val EXTRA_AUTHOR_NAME = "message_author_name"
     }
 }

@@ -1,6 +1,8 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -17,8 +19,23 @@ class SettingsIndexCoverageTest {
         "src/main/java/com/RobinNotBad/BiliClient/activity/settings/SettingsIndex.kt"
     ).readText()
 
+    /** 分组页的源码：与搜索索引共用同一个可见性判据，这里断言它没再自己另写一套。 */
+    private val groupPageSource = File(
+        "src/main/java/com/RobinNotBad/BiliClient/activity/settings/SettingGroupActivity.kt"
+    ).readText()
+
     /** 去掉空白后的源码，用来断言「写法」而不受换行 / 缩进影响。 */
     private val compact = source.replace(Regex("\\s+"), "")
+
+    /** 播放器设置的任务子页目录：设置搜索里播放器各条目的名字来自这里。 */
+    private val playerCatalog = File(
+        "src/main/java/com/RobinNotBad/BiliClient/activity/settings/PlayerSettingsCatalog.kt"
+    ).readText().replace(Regex("\\s+"), "")
+
+    /** 播放器设置分组的组装处：弹幕可选附加行在这里并入弹幕组。 */
+    private val playerGroups = File(
+        "src/main/java/com/RobinNotBad/BiliClient/player/PlayerSettingsGroups.kt"
+    ).readText().replace(Regex("\\s+"), "")
 
     private val groups = AppearanceTree.GROUPS
     private val nodes = AppearanceTree.NODES
@@ -60,27 +77,64 @@ class SettingsIndexCoverageTest {
             assertTrue("分组 ${group.id} 没有任何节点", AppearanceTree.nodesOf(group.id).isNotEmpty())
             assertEquals("group(${group.id}) 取回的不是自己", group, AppearanceTree.group(group.id))
         }
-        val declared = groups.map { it.id }.toSet()
+        val declared = groups.map { it.id }.toSet() + AppearanceTree.GROUP_UI
         val used = nodes.map { it.group }.toSet()
         assertEquals("GROUPS 与 NODES 的分组集合不一致（孤儿节点或空分组）", declared, used)
     }
 
     @Test
-    fun `灵动岛入口仍在树里且索引仍受功能总开关控制`() {
-        assertTrue(
-            "树里应当还有 gate = ISLAND_ENABLED 的灵动岛入口",
-            nodes.any { it.gate == AppearanceTree.Gate.ISLAND_ENABLED }
+    fun `灵动岛入口仍在树里且搜索与分组页共用同一个可见性判据`() {
+        val island = nodes.firstOrNull { it.gate == AppearanceTree.Gate.ISLAND_ENABLED }
+        assertTrue("树里应当还有 gate = ISLAND_ENABLED 的灵动岛入口", island != null)
+        // 总闸关着时 isNodeVisible 必须把它挡掉；默认参数也要真的接上 IslandPolicy.FEATURE_ENABLED。
+        assertFalse(
+            "总闸关着时灵动岛入口不应可见",
+            AppearanceTree.isNodeVisible(island!!, liquid = false, island = false)
         )
         assertTrue(
-            "SettingsIndex 里的灵动岛条目必须跟着 IslandPolicy.FEATURE_ENABLED 一起出现 / 消失",
-            source.contains("IslandPolicy.FEATURE_ENABLED")
+            "isNodeVisible 的默认 island 参数必须读 IslandPolicy.FEATURE_ENABLED",
+            AppearanceTree.isNodeVisible(island, liquid = false) == IslandPolicy.FEATURE_ENABLED
         )
+        assertTrue(
+            "SettingsIndex 必须用 AppearanceTree.visibleNodesOf 取可见条目（不能直接 nodesOf）",
+            compact.contains("AppearanceTree.visibleNodesOf(group.id)") && !compact.contains("AppearanceTree.nodesOf(group.id)")
+        )
+        assertTrue(
+            "分组页也必须用 AppearanceTree.visibleNodesOf，不能再自己 gateOpen",
+            groupPageSource.contains("AppearanceTree.visibleNodesOf(groupId)") && !groupPageSource.contains("gateOpen")
+        )
+    }
+
+    @Test
+    fun `莫奈调色板仅在旧系统开启取色时显示并紧跟开关`() {
+        val theme = AppearanceTree.nodesOf(AppearanceTree.GROUP_THEME)
+        val palette = theme.single { it.id == "monet_palette" }
+        assertEquals(theme.indexOfFirst { it.id == "monet_color" } + 1, theme.indexOf(palette))
+        for (sdk in listOf(19, 30, 31, 35)) {
+            assertFalse(AppearanceTree.isNodeVisible(palette, sdk = sdk, monet = false))
+            assertEquals(sdk < 31, AppearanceTree.isNodeVisible(palette, sdk = sdk, monet = true))
+        }
+    }
+
+    @Test
+    fun `液态玻璃开启时旧的玻璃质感与预设从页面和搜索一起隐藏`() {
+        val glass = nodes.filter {
+            it.effect == AppearanceTree.Effect.GLASS || it.effect == AppearanceTree.Effect.GLASS_PRESET
+        }
+        assertEquals("树里应当还有玻璃质感开关与预设两行", 2, glass.size)
+        for (node in glass) {
+            assertFalse("液态玻璃开启时应隐藏 ${node.id}", AppearanceTree.isNodeVisible(node, liquid = true))
+            assertTrue("液态玻璃关闭时应显示 ${node.id}", AppearanceTree.isNodeVisible(node, liquid = false))
+        }
+        val switch = AppearanceTree.node("liquid_glass")
+        assertTrue("树里应有液态玻璃开关节点", switch != null)
+        assertTrue("液态玻璃开关自身不能因液态玻璃开启而被隐藏", AppearanceTree.isNodeVisible(switch!!, liquid = true))
     }
 
     @Test
     fun `外观索引由树派生且高亮名与页内同源`() {
         assertTrue("外观索引应从 AppearanceTree.GROUPS 派生", compact.contains("AppearanceTree.GROUPS"))
-        assertTrue("外观索引应遍历组内节点", compact.contains("AppearanceTree.nodesOf(group.id)"))
+        assertTrue("外观索引应遍历组内可见节点", compact.contains("AppearanceTree.visibleNodesOf(group.id)"))
         // highlight 必须用 text(node.title)：设置页那一行的 SettingSection.name 取的是同一个 res id，
         // 换个写法就会跳过去但不高亮。
         assertTrue("highlight 必须用 text(node.title)", compact.contains("text(node.title)"))
@@ -90,8 +144,8 @@ class SettingsIndexCoverageTest {
     fun `索引不再跳向已废弃的 appearance 与 layout 分组`() {
         assertTrue("SettingsIndex 不应再引用 GROUP_APPEARANCE", !source.contains("GROUP_APPEARANCE"))
         assertTrue("SettingsIndex 不应再跳向已消失的 \"layout\" 分组", !source.contains("\"layout\""))
-        // 「界面与外观」这个一级条目本身要留着：SettingMainActivity 的入口卡仍然用 "ui"。
-        assertTrue("「界面与外观」一级条目必须保留", compact.contains("openGroup(a,\"ui\",groupUi)"))
+        // 「外观与字体」这个一级条目本身要留着：SettingMainActivity 的入口卡仍然用 "ui"。
+        assertTrue("「外观与字体」一级条目必须保留", compact.contains("group(\"ui\",R.string.reorganize_ui,"))
     }
 
     @Test
@@ -113,8 +167,16 @@ class SettingsIndexCoverageTest {
             compact.contains("OptionalFeatures.inputSettingsSearchLabels(")
         )
         assertTrue(
-            "弹幕附加行要按 SettingSection.name 收录",
-            compact.contains("OptionalFeatures.danmakuExtraSettingsRows(") && compact.contains(".map{it.name}")
+            "播放器设置索引应取自 PlayerSettingsCatalog.entries",
+            compact.contains("PlayerSettingsCatalog.entries(context)")
+        )
+        assertTrue(
+            "弹幕可选附加行仍应并入播放器设置分组",
+            playerGroups.contains("OptionalFeatures.danmakuExtraSettingsRows(context)")
+        )
+        assertTrue(
+            "弹幕附加行要按 SettingSection.name 收录进搜索",
+            playerCatalog.contains("SettingsIndex.Entry(row.name,desc,keywords")
         )
     }
 }

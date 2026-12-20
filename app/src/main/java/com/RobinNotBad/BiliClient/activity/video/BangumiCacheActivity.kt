@@ -412,15 +412,27 @@ class BangumiCacheActivity : BaseActivity() {
             MsgUtil.showMsg(getString(R.string.uitext_bangumicache_006))
             return
         }
-        DownloadService.startDownloadBangumi(qualityQn, targets)
-        saveEntryMeta(targets)
-        // 清过的季入队后就把记号撤掉：清一次只解锁一次，下回进来按磁盘真实状态画
-        val enqueuedSeasons = targets.map { it.seasonId }.toSet()
-        if (enqueuedSeasons.any { clearedSeasons.contains(it) }) {
-            BangumiCacheClearStore.restore(enqueuedSeasons)
-            clearedSeasons = clearedSeasons - enqueuedSeasons
+        val qn = qualityQn
+        val estimates = targets.flatMap { season ->
+            season.episodes.map { episode ->
+                {
+                    val data = episode.toPlayerData(season.seasonId, season.seasonType)
+                    data.qn = qn
+                    CacheSizePreview.read(data)
+                }
+            }
         }
-        finish()
+        CacheSizePreview.confirm(this, qualityLabel, estimates) {
+            DownloadService.startDownloadBangumi(qn, targets)
+            saveEntryMeta(targets)
+            // 清过的季入队后就把记号撤掉：清一次只解锁一次，下回进来按磁盘真实状态画
+            val enqueuedSeasons = targets.map { it.seasonId }.toSet()
+            if (enqueuedSeasons.any { clearedSeasons.contains(it) }) {
+                BangumiCacheClearStore.restore(enqueuedSeasons)
+                clearedSeasons = clearedSeasons - enqueuedSeasons
+            }
+            finish()
+        }
     }
 
     /**

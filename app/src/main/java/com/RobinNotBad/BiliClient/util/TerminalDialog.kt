@@ -18,6 +18,7 @@ import android.os.Build
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -34,6 +35,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.TextViewCompat
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.MonetColorEditor
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
+import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.view.DialogDragSelect
@@ -597,7 +602,21 @@ object TerminalDialog {
         confirmIsDanger: Boolean = true,
         hint: String? = null,
         onConfirm: () -> Unit
-    ): AlertDialog {
+    ): AlertDialog = updatingConfirmation(
+        context, title, message, confirmText, cancelText, confirmIsDanger, hint, onConfirm
+    ).dialog
+
+    /** 与确认框共用按钮与退出语义；正文可在异步拿到估算值后更新。 */
+    internal fun updatingConfirmation(
+        context: Context,
+        title: String?,
+        message: CharSequence,
+        confirmText: String,
+        cancelText: String = UiText.of("取消"),
+        confirmIsDanger: Boolean = false,
+        hint: String? = null,
+        onConfirm: () -> Unit
+    ): Progress {
         val sheet = Sheet(context, title)
         sheet.addMessage(message)
 
@@ -614,7 +633,7 @@ object TerminalDialog {
 
         if (!hint.isNullOrEmpty()) sheet.setHint(hint)
         sheet.prepareLayout()
-        return sheet.dialog
+        return Progress(sheet)
     }
 
     /**
@@ -744,6 +763,23 @@ object TerminalDialog {
         return sheet.dialog
     }
 
+    /** 旧系统的莫奈调色板，拖动与输入只改预览，点应用后才回传种子色。 */
+    fun monetPalette(context: Context, initialColor: Int, onApply: (Int) -> Unit): AlertDialog {
+        val sheet = Sheet(context, context.getString(R.string.setting_monet_palette))
+        val editor = MonetColorEditor(sheet, initialColor)
+        sheet.addButton(context.getString(R.string.btn_cancel), sheet.secondaryColor()) { sheet.dialog.dismiss() }
+        sheet.addButton(context.getString(R.string.btn_monet_apply), sheet.primaryColor()) {
+            val color = editor.validatedColor() ?: return@addButton
+            sheet.dialog.dismiss()
+            onApply(color)
+        }
+        sheet.dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        sheet.prepareLayout()
+        return sheet.dialog
+    }
+
     /** 纯提示型（只有一个按钮），如「该季暂无剧集」。 */
     fun alert(
         context: Context,
@@ -784,12 +820,7 @@ object TerminalDialog {
         return Progress(sheet)
     }
 
-    /**
-     * [progress] 的句柄：只能改文字与显隐。
-     *
-     * 不给按钮访问权是有意的——进度弹窗本来就没有按钮，暴露出去只会让人往里塞「取消」按钮，
-     * 于是又退回「一个弹窗两种取消语义」的老问题。
-     */
+    /** 可更新正文的句柄，不暴露按钮；确认/取消动作仍由建窗时绑定的回调负责。 */
     class Progress internal constructor(private val sheet: Sheet) {
 
         val dialog: AlertDialog get() = sheet.dialog
@@ -862,6 +893,7 @@ object TerminalDialog {
         }
 
         val dialog: AlertDialog = SafeAlertDialog(context)
+        private val strict = UiStyle.isStrict()
         val rows = ArrayList<Row>()
 
         private val inflater = LayoutInflater.from(context)
@@ -916,8 +948,17 @@ object TerminalDialog {
             content.background = AppCompatResources.getDrawable(dialog.context, R.drawable.dialog_background)
                 ?.mutate()?.also { panel ->
                     if (panel is GradientDrawable) {
-                        panel.setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
-                        panel.setStroke(dividerWidthPx(), attrColor(com.google.android.material.R.attr.colorOutlineVariant))
+                        if (strict) {
+                            panel.setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerLow))
+                            panel.setStroke(0, Color.TRANSPARENT)
+                            panel.cornerRadius = dimen(R.dimen.strict_corner_large).toFloat()
+                            titleView.applyWearSize(R.dimen.strict_title_medium)
+                            titleView.gravity = Gravity.CENTER
+                            hintView.applyWearSize(R.dimen.strict_body_small)
+                        } else {
+                            panel.setColor(attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh))
+                            panel.setStroke(dividerWidthPx(), attrColor(com.google.android.material.R.attr.colorOutlineVariant))
+                        }
                     }
                 }
             dialog.setView(content, 0, 0, 0, 0)
@@ -937,7 +978,7 @@ object TerminalDialog {
                 presentation?.let { DialogPresentationViews.header(it, titleView) }
                 titleView.text = title
                 titleView.visibility = View.VISIBLE
-                divider.visibility = View.VISIBLE
+                divider.visibility = if (strict) View.GONE else View.VISIBLE
                 applyTitleMarquee(titleView)
             }
             // 先按「空列表」算一次：宽度立刻落地；工厂方法加完条目后会再算一次高度。
@@ -950,6 +991,8 @@ object TerminalDialog {
             // onShowListener 在窗口 attach 完、第一帧 layout 之前回调，这里再落一次同一个尺寸，
             // 第一帧就是对的（不会先画一帧整屏宽再跳回来）。
             dialog.setOnShowListener {
+                // 非线性回弹动画（默认关闭）：面板从略小尺寸带过冲弹到原尺寸
+                ReboundMotion.animateDialogEntrance(content)
                 prepareLayout()
                 watchImeInsets()
                 // 打开时把正文滚回顶部（26.12.05 反馈 #421）：滚动区高度是算出来的，比内容矮时
@@ -1261,6 +1304,16 @@ object TerminalDialog {
                 root.findViewById(R.id.terminal_item_state)
             )
             row.text.text = text
+            if (strict) {
+                row.text.applyWearSize(R.dimen.strict_body_medium)
+                row.state.applyWearSize(R.dimen.strict_body_small)
+                root.minimumHeight = dimen(R.dimen.strict_button_height)
+                root.background = WearShapes.action(
+                    attrColor(com.google.android.material.R.attr.colorSurfaceContainer),
+                    attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+                )
+                (root.layoutParams as LinearLayout.LayoutParams).bottomMargin = dimen(R.dimen.space_xs)
+            }
             presentation?.let { style ->
                 DialogPresentationViews.row(style, root, row.text,
                     attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh),
@@ -1271,10 +1324,15 @@ object TerminalDialog {
                 row.text.setTextColor(errorColor())
             }
             root.setOnClickListener { onClick() }
+            // 非线性回弹动画：弹窗是独立窗口，Activity 的触摸旁听收不到，条目自己挂按压观察（返回 false）
+            root.setOnTouchListener(ReboundMotion.directTouchListener)
             container.addView(root)
             rows.add(row)
             return row
         }
+
+        /** 自定义控件与文字共用经过测量的滚动面板和固定操作栏。 */
+        internal fun addContent(view: View) { container.addView(view) }
 
         /** 只读行：撤掉点击回调与按压反馈，别让用户以为能点（计数行、说明行用）。 */
         internal fun makeReadOnly(row: Row) {
@@ -1288,6 +1346,7 @@ object TerminalDialog {
         internal fun addMessage(message: CharSequence) {
             val row = addItem(message, onClick = {})
             messageRow = row
+            if (strict) row.root.minimumHeight = 0
             row.text.maxLines = Int.MAX_VALUE
             row.text.setTextColor(secondaryColor())
             // 说明文字不是可选项：撤掉点击回调与按压反馈，避免看起来像能点
@@ -1346,7 +1405,7 @@ object TerminalDialog {
                 this.hint = hint
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 gravity = Gravity.TOP or Gravity.START
-                textSize = 13f
+                if (strict) applyWearSize(R.dimen.strict_body_medium) else textSize = 13f
                 // minLines 给足打字时的视野；maxLines 是**弹窗不被撑出屏幕**的保证
                 // （滚动区高度由 DialogSizing 钉住，输入框自己框内滚动，见 applyPlan）
                 minLines = 3
@@ -1452,6 +1511,7 @@ object TerminalDialog {
             buttonsDirty = false
             while (buttonBar.childCount > 1) buttonBar.removeViewAt(buttonBar.childCount - 1)
             buttonViews.clear()
+            if (strict) buttonBar.getChildAt(0).visibility = View.GONE
             if (rowMode()) {
                 // 并排：外层横向容器用 weight 把两个按钮各分成一半，中间一根竖线分开
                 // ——两半同色同字号时没有这根线，用户看不出哪里有边界。
@@ -1469,7 +1529,7 @@ object TerminalDialog {
                 )
                 row.addView(
                     columnDivider(),
-                    LinearLayout.LayoutParams(dividerWidthPx(), ViewGroup.LayoutParams.MATCH_PARENT)
+                    LinearLayout.LayoutParams(if (strict) dimen(R.dimen.space_xs) else dividerWidthPx(), ViewGroup.LayoutParams.MATCH_PARENT)
                 )
                 row.addView(
                     newButton(buttons[1]),
@@ -1498,9 +1558,9 @@ object TerminalDialog {
             text = spec.label
             setTextColor(spec.color)
             // 与 item_dialog_terminal 的条目同号：整行宽之后不再需要为了塞进半行而缩到 12.5sp。
-            textSize = 13f
+            if (strict) applyWearSize(R.dimen.strict_label_medium) else textSize = 13f
             gravity = Gravity.CENTER
-            minHeight = dimen(R.dimen.dialog_item_min_height)
+            minHeight = dimen(if (strict) R.dimen.touch_min else R.dimen.dialog_item_min_height)
             setPadding(
                 dimen(R.dimen.dialog_item_padding_h), 0,
                 dimen(R.dimen.dialog_item_padding_h), 0
@@ -1511,13 +1571,31 @@ object TerminalDialog {
             ellipsize = TextUtils.TruncateAt.END
             isClickable = true
             isFocusable = true
-            background = selectableItemBackground()
+            if (strict) {
+                val secondary = spec.color == secondaryColor()
+                val fill = if (secondary) attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh) else spec.color
+                setTextColor(when (spec.color) {
+                    errorColor() -> attrColor(com.google.android.material.R.attr.colorOnError)
+                    primaryColor() -> attrColor(com.google.android.material.R.attr.colorOnPrimary)
+                    else -> onSurfaceColor()
+                })
+                val pressed = if (secondary) primaryContainerColor() else
+                    androidx.core.graphics.ColorUtils.blendARGB(fill, Color.BLACK, 0.12f)
+                background = WearShapes.action(fill, pressed)
+            } else {
+                background = selectableItemBackground()
+            }
             setOnClickListener { spec.onClick() }
+            setOnTouchListener(ReboundMotion.directTouchListener)
         }.also { buttonViews.add(it) }
 
         /** 并排两键中间的竖线与标题分隔线使用同一弱描边色。 */
         private fun columnDivider(): View = View(dialog.context).apply {
-            setBackgroundColor(attrColor(com.google.android.material.R.attr.colorOutlineVariant))
+            if (!strict) setBackgroundColor(attrColor(com.google.android.material.R.attr.colorOutlineVariant))
+        }
+
+        private fun TextView.applyWearSize(size: Int) {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(size))
         }
 
         private fun dividerWidthPx(): Int =
@@ -1547,6 +1625,8 @@ object TerminalDialog {
             com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveOverridePrimaryOrNull(dialog.context)
                 ?: attrColor(androidx.appcompat.R.attr.colorPrimary)
 
+        private fun primaryContainerColor() = attrColor(com.google.android.material.R.attr.colorPrimaryContainer)
+
         internal fun onSurfaceColor() =
             com.RobinNotBad.BiliClient.ui.appearance.theme.ComponentRenderer.resolveOverrideTextPrimaryOrNull(dialog.context)
                 ?: attrColor(com.google.android.material.R.attr.colorOnSurface)
@@ -1574,6 +1654,7 @@ object TerminalDialog {
          * 漏了 overlay，拿不到值时抛异常不如退回可读的兜底色。
          */
         private fun attrColor(attr: Int): Int {
+            ColorScheme.seedPalette(dialog.context)?.role(attr)?.let { return it }
             val ta = dialog.context.obtainStyledAttributes(intArrayOf(attr))
             val color = ta.getColor(0, Color.WHITE)
             ta.recycle()

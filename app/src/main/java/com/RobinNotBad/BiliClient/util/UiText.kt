@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.R
 object UiText {
 
     private val MAP: Map<String, Int> = mapOf(
+        "播放器按钮图鉴" to R.string.player_guide_title,
         "@我" to R.string.uitext_messageactivity_001,
         "收到的赞" to R.string.uitext_messageactivity_002,
         "回复我的" to R.string.uitext_messageactivity_003,
@@ -807,6 +808,8 @@ object UiText {
         "经典灰" to R.string.settingtext_settinggroupactivity_032,
         "经典终端" to R.string.settingtext_settinggroupactivity_033,
         "Material 3" to R.string.ui_style_m3,
+        "严格 M3" to R.string.ui_style_strict,
+        "液态玻璃" to R.string.ui_style_liquid,
         "经典" to R.string.ui_style_classic,
         "跟随界面风格" to R.string.menu_style_follow,
         "图标行" to R.string.menu_style_icon,

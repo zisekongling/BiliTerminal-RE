@@ -48,9 +48,7 @@ class CacheIndexStoreTest {
             aid = 100L
             cid = 200L
             lastModified = 9999L
-            resumeMs = 30_000L
-            resumeDurationMs = 120_000L
-            resumePageIndex = 0
+            LocalCacheResumeState.replace(this, listOf(LocalResumeMarkPolicy.Candidate(0, 30_000L, 120_000L)))
             pageList = arrayListOf()
             videoFileList = arrayListOf("/root/视频A/video.mp4")
             danmakuFileList = arrayListOf("/root/视频A/danmaku.xml")

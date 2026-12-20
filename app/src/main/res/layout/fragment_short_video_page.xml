@@ -21,6 +21,7 @@
         android:layout_width="40dp"
         android:layout_height="40dp"
         android:layout_gravity="center"
+        android:indeterminateTint="?attr/colorPrimary"
         android:indeterminate="true"
         android:visibility="gone" />
 
@@ -33,7 +34,7 @@
         android:contentDescription="@null"
         android:importantForAccessibility="no" />
 
-    <ImageView
+    <com.RobinNotBad.BiliClient.player.PlayerPlayButton
         android:id="@+id/playIcon"
         android:layout_width="56dp"
         android:layout_height="56dp"
@@ -42,8 +43,7 @@
         android:padding="16dp"
         app:srcCompat="@drawable/ic_player_v2_play"
         android:visibility="gone"
-        android:contentDescription="@null"
-        android:importantForAccessibility="no" />
+        android:contentDescription="@string/audio_notif_play" />
 
     <RelativeLayout
         android:id="@+id/top"
@@ -56,12 +56,24 @@
 
         <com.RobinNotBad.BiliClient.ui.widget.MarqueeTextView
             android:id="@+id/text_title"
+            android:layout_toStartOf="@id/short_screen_orientation"
+            android:layout_centerVertical="true"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:drawableStartCompat="@drawable/arrow_back_overlay"
             android:text="@string/uitext_menuactivity_001"
             android:textColor="@color/overlay_text"
             android:textSize="12sp" />
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/short_screen_orientation"
+            android:layout_width="40dp"
+            android:layout_height="32dp"
+            android:layout_alignParentEnd="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/short_video_toggle_orientation"
+            android:padding="4dp"
+            app:srcCompat="@drawable/ic_player_v2_rotate"
+            app:tint="@color/overlay_text" />
     </RelativeLayout>
 
     <!-- 长按 3 倍速时的提示：贴在顶栏下沿，不挡画面内容（别挪回 layout_gravity=center） -->
@@ -83,7 +95,7 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <LinearLayout
+    <com.RobinNotBad.BiliClient.player.PlayerControlBar
         android:id="@+id/bottom_control"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -128,6 +140,7 @@
                  五颗按钮 + 倍速的固定宽度加起来约 199dp，居中后两端被切掉。
                  改成占满父宽、每颗按钮 0dp + 等分权重，屏再窄也只是各自变窄，不会溢出。 -->
             <LinearLayout
+                android:id="@+id/short_player_buttons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_centerInParent="true"
@@ -162,7 +175,7 @@
                     android:src="@mipmap/soundcut"
         android:contentDescription="@string/setting_player_btn_sound_cut" />
 
-                <ImageButton
+                <com.RobinNotBad.BiliClient.player.PlayerPlayButton
                     android:id="@+id/button_video"
                     android:layout_width="0dp"
                     android:layout_weight="1"
@@ -232,7 +245,7 @@
 
         </RelativeLayout>
 
-    </LinearLayout>
+    </com.RobinNotBad.BiliClient.player.PlayerControlBar>
 
     <TextView
         android:id="@+id/showsound"

@@ -9,6 +9,7 @@ import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.StringUtil;
+import com.RobinNotBad.BiliClient.util.SpaceArticlePager;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -21,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URLEncoder;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.zip.GZIPInputStream;
@@ -315,32 +317,36 @@ public class UserInfoApi {
     }
 
 
-    public static int getUserArticles(long mid, int page, List<ArticleCard> articleList) throws IOException, JSONException {
-        String url = "https://api.bilibili.com/x/space/wbi/article?";
-        url += "mid=" + mid + "&order_avoided=true&order=pubdate&pn=" + page
-                + "&ps=30&tid=0";
+    /** 空间专栏接口按发布时间从新到旧返回；data.count 用于定位正序浏览的起始页。 */
+    public static SpaceArticlePager.SourcePage getUserArticlePage(long mid, int page) throws IOException, JSONException {
+        String url = "https://api.bilibili.com/x/space/wbi/article?mid=" + mid
+                + "&sort=publish_time&pn=" + page + "&ps=" + SpaceArticlePager.PAGE_SIZE;
         JSONObject all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url), NetWorkUtil.webHeaders);
-        if (all.has("data") && !all.isNull("data")) {
-            JSONObject data = all.getJSONObject("data");
-            if (data.has("articles")) {
-                JSONArray list = data.getJSONArray("articles");
-                if (list.length() == 0) return 1;
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject card = list.getJSONObject(i);
+        JSONObject data = all.optJSONObject("data");
+        if (all.optInt("code", -1) != 0 || data == null) return null;
+        int count = data.optInt("count", -1);
+        JSONArray list = data.optJSONArray("articles");
+        List<ArticleCard> articles = new ArrayList<>();
+        if (list == null) return count == 0 ? new SpaceArticlePager.SourcePage(articles, count) : null;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject card = list.getJSONObject(i);
+            ArticleCard article = new ArticleCard();
+            article.id = card.getLong("id");
+            article.title = card.getString("title");
+            article.view = StringUtil.toWan(card.getJSONObject("stats").getInt("view")) + "阅读";
+            article.cover = card.getString("banner_url");
+            article.upName = card.getJSONObject("author").getString("name");
+            articles.add(article);
+        }
+        return new SpaceArticlePager.SourcePage(articles, count);
+    }
 
-                    ArticleCard articleCard = new ArticleCard();
-                    articleCard.id = card.getLong("id");
-                    articleCard.title = card.getString("title");
-                    JSONObject stats = card.getJSONObject("stats");
-                    articleCard.view = StringUtil.toWan(stats.getInt("view")) + "阅读";
-                    articleCard.cover = card.getString("banner_url");
-                    JSONObject author = card.getJSONObject("author");
-                    articleCard.upName = author.getString("name");
-                    articleList.add(articleCard);
-                }
-                return 0;
-            } else return 1;
-        } else return -1;
+    public static int getUserArticles(long mid, int page, List<ArticleCard> articleList) throws IOException, JSONException {
+        SpaceArticlePager.SourcePage result = getUserArticlePage(mid, page);
+        if (result == null) return -1;
+        if (result.getArticles().isEmpty()) return 1;
+        articleList.addAll(result.getArticles());
+        return 0;
     }
 
     public static int followUser(long mid, boolean isFollow) throws IOException, JSONException {

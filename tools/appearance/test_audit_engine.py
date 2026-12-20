@@ -57,10 +57,10 @@ class AuditEngineTest(unittest.TestCase):
             ),
         }
 
-    def test_plan_is_deterministic_112_core_and_full_pairwise(self):
+    def test_plan_is_deterministic_168_core_and_full_pairwise(self):
         plan1 = audit_engine.build_plan(self.sources, self.styles, self.layouts)
         plan2 = audit_engine.build_plan(self.sources, self.styles, self.layouts)
-        self.assertEqual(plan1["coreCount"], 112)
+        self.assertEqual(plan1["coreCount"], 7 * 3 * 2 * 4)
         self.assertEqual([c["checkId"] for c in plan1["checks"]], [c["checkId"] for c in plan2["checks"]])
         self.assertEqual(len(plan1["checks"]), len({c["checkId"] for c in plan1["checks"]}))
         self.assertEqual(plan1["pairwise"]["uncoveredPairs"], [])
@@ -89,7 +89,7 @@ class AuditEngineTest(unittest.TestCase):
         self.assertEqual(res["coverage"]["verdict"], "FAILED")
 
     def test_fixture_1b_missing_theme_glass_overlay_fails(self):
-        # 故意删除一个玻璃覆盖层，验证核心 112 矩阵能准确抓出缺失
+        # 故意删除一个玻璃覆盖层，验证核心 168 矩阵能准确抓出缺失
         bad_styles = copy.deepcopy(self.styles)
         bad_styles.pop("GlassOverlay.Zhihu")
         plan = audit_engine.build_plan(self.sources, bad_styles, self.layouts)
@@ -191,7 +191,7 @@ class AuditEngineTest(unittest.TestCase):
             # 确保零外链资源
             self.assertNotIn("https://", html)
             self.assertNotIn("http://", html)
-            self.assertEqual(manifest["coverage"]["byLayer"]["static"]["passed"], 113)
+            self.assertEqual(manifest["coverage"]["byLayer"]["static"]["passed"], plan["coreCount"] + 1)
 
     def test_import_showcase_sample_extracts_t01_and_t04_metrics(self):
         with tempfile.TemporaryDirectory() as tmp:

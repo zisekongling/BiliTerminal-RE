@@ -78,6 +78,15 @@ object MenuConfig {
     const val SHORT_LINK = "short_link"
 
     /**
+     * 从菜单进入该页时是否保留下层页面。
+     *
+     * 工具页（短链跳转、私有扫一扫这类可选菜单项）会再拉起视频页等目标；
+     * 若菜单跳转先把下层页面 finish 掉，工具页退出后任务栈就只剩目标页，
+     * 顶栏返回会直接结束整个应用。其余菜单项仍是“主页切换”语义。
+     */
+    fun keepsPreviousPage(key: String): Boolean = key == SHORT_LINK || key in OPTIONAL_ITEMS
+
+    /**
      * 动作项「退出」的菜单 key：不是页面（点了直接收摊），但和页面项一样进菜单配置——
      * 能排序、能关掉。26.11.02 之前它是硬编码在菜单最下方的一枚固定按钮。
      */

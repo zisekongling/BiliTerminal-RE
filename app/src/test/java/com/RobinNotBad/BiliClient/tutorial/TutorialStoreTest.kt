@@ -255,14 +255,31 @@ class TutorialStoreTest {
 
     @Test
     fun registry_byId_roundTripsEveryTutorial() {
-        // 11 篇全屏教程 + 5 篇页面滑动提示（HINT），两类都在同一张注册表里。
-        assertEquals(11, Tutorials.all.count { it.isFullScreen })
+        // 12 篇全屏教程 + 5 篇页面滑动提示（HINT），两类都在同一张注册表里。
+        assertEquals(12, Tutorials.all.count { it.isFullScreen })
         assertEquals(5, Tutorials.hints.size)
-        assertEquals(Tutorials.all.size, Tutorials.hints.size + 11)
+        assertEquals(Tutorials.all.size, Tutorials.hints.size + 12)
         for (t in Tutorials.all) {
             assertSame(t, Tutorials.byId(t.id))
         }
         assertNull(Tutorials.byId("no_such_tutorial"))
+    }
+
+    @Test
+    fun playerGuide_coversEditorAndKeepsVisibilityIndependent() {
+        val guide = Tutorials.playerButtons
+        assertSame(guide, Tutorials.byId("player_buttons"))
+        assertTrue(Tutorials.forPage(guide.target).isEmpty())
+        assertEquals(com.RobinNotBad.BiliClient.player.PlayerButtons.ALL.map { it.key }.toSet(),
+            PlayerButtonGuide.descriptions.keys)
+        TutorialStore.playerGuideHidden = false
+        TutorialStore.markRead(guide)
+        assertFalse(TutorialStore.playerGuideHidden)
+        TutorialStore.playerGuideHidden = true
+        TutorialStore.clear(guide)
+        assertTrue(TutorialStore.playerGuideHidden)
+        TutorialStore.playerGuideHidden = false
+        assertFalse(TutorialStore.isRead(guide))
     }
 
     @Test

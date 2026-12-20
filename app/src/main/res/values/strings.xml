@@ -41,7 +41,7 @@
     <string name="desc_setup_ui">首次使用，非常建议调整下界面哦~\n调整下面的选项，然后查看预览\n直到对布局满意为止</string>
     <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为上、下边距（同时作用于上下），单位百分比。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
-    <string name="desc_setting_ui_density">最低72，填 -1 恢复默认。建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！\n注：此选项可能有其他问题，没有必要请不要修改。</string>
+    <string name="desc_setting_ui_density">基准 DPI 最低为 72，填 -1 跟随系统。实际 DPI 等于基准 DPI 乘以「界面大小」倍率。请小幅调整，点「查看预览」检查效果。</string>
     <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
 
     <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
@@ -201,6 +201,7 @@
         <item>凑妈可爱捏\n\n#投稿者：虚空过山车</item>
         <item>Don\'t care about worldly eyes. Go and pursue your own light\n不必在意世俗的眼光，去追寻属于你的光。\n\n#投稿者：玖拾玖玖玖</item>
         <item>Knock knock!Let me go in and get the ace.\nYou\'ll paint your face with tears that don\'t feel the same.\nNow Heart Reinforce\'s up to end this game.\nYou\'d better give up and throw your MP5 away\n咚咚！让我进去拿王牌。你会用不一样的眼泪涂在脸上。现在心脏强化要结束这场比赛了。你最好放弃，把你的MP5扔掉.\n-《ヒバナ》\n\n#投稿者：ハロー、ワールド!</item>
+        <item>缘分来自天时地利\n\n#投稿者：导师</item>
 
         <item>呐呐？这里没有更多彩蛋了呢＞﹏＜\n\n欢迎你的投稿哦？</item>
     </string-array>
@@ -208,6 +209,9 @@
     <string name="player_package_aliang">com.aliangmaker.media</string>
     <string name="player_package_mtv">com.xinxiangshicheng.wearbiliplayer.cn</string>
 
+    <string name="setting_block_right_swipe_back">屏蔽右滑返回</string>
+    <string name="desc_block_right_swipe_legacy">关闭本应用的窗口右滑和短视频右滑退出，保留返回键。若 ROM 把右滑当作按键，应用无法区分，请在系统导航设置中调整。已打开的播放器需重新进入。</string>
+    <string name="desc_block_right_swipe_back">关闭本应用的右滑退出，并请求系统忽略从左边缘中段向右滑的返回，右边缘和返回键不变。部分 ROM 不支持；此时请调整系统导航设置。已打开的播放器需重新进入。</string>
     <string name="desc_back_disable">有一些手表（例如米兔等）是通过模拟按下返回键自行实现的右滑返回，若你在左右翻页时因触发滑动返回而退出页面，请开启此开关\n开启后，其他设备上则为按下返回键也不退出页面，并且右滑退出后会卡住。\n你可以使用菜单里的退出按钮结束本软件。\n正常用户无需打开。</string>
     <string name="desc_fav_single">打开此选项，添加收藏后即退出收藏页面，取消收藏不自动退出。</string>
     <string name="desc_fav_notice">打开此选项，退出收藏页面会提示收藏成功。\n但其实在你框选了收藏夹的时候就已经收藏了，这个选项只是为了看上去放心（</string>
@@ -280,6 +284,9 @@
     <string name="desc_follow_group_mode">以分组形式展示关注列表</string>
     <string name="desc_night_reminder">在23:00-03:00期间打开应用时显示休息提醒</string>
     <string name="section_ui_size">界面大小</string>
+    <string name="setting_ui_size_current">当前 %1$s× · 点按调整</string>
+    <string name="setting_ui_size_hint">0.25～5.0；输入 1.0 恢复默认</string>
+    <string name="setting_ui_size_invalid">请输入 0.25 到 5.0 之间的数字</string>
     <string name="setting_font_size_scale">字体大小倍率</string>
     <string name="setting_font_size_scale_current">当前 %1$s× · 仅调整文字</string>
     <string name="setting_font_size_scale_hint">0.5～2.0；输入 1.0 恢复默认</string>
@@ -402,6 +409,8 @@
     <string name="download_auto_reconnect">断线自动重连</string>
     <string name="download_auto_reconnect_desc">下载中断后自动重连并从断点续传；断网时最多等 60 秒网络恢复，连续失败 4 次后停止。</string>
 
+    <string name="download_connections">总连接上限</string>
+    <string name="download_connections_desc">1–64，默认 6。按并行视频数平分，下一轮下载生效。设置过高容易触发限流。</string>
     <string name="aria2_split">分片数</string>
     <string name="aria2_split_desc">单个文件下载时使用的分片数量，默认5。提高分片数可加速下载但会增加服务器负载</string>
 
@@ -413,6 +422,15 @@
     <string name="cache_quality_highest">最高画质</string>
     <string name="cache_quality_720p">720P</string>
     <string name="cache_quality_360p">360P</string>
+    <string name="text_cache_size_row">约 %1$s</string>
+    <string name="text_cache_size_sample">样本约 %1$s</string>
+    <string name="text_cache_size_missing">大小未知</string>
+    <string name="text_cache_size_label">%1$s\n%2$s</string>
+    <string name="text_cache_size_selection">%1$s · 已选 %2$d 项</string>
+    <string name="text_cache_size_loading">正在估算媒体大小，可直接开始缓存。</string>
+    <string name="text_cache_size_unknown">预计缓存大小：未知。仍可开始缓存。</string>
+    <string name="text_cache_size_value">预计缓存大小：约 %1$s\n仅媒体，不含附件和临时文件。</string>
+    <string name="btn_cache_size_start">开始缓存</string>
     <string name="cache_quality_audio_only">仅音频</string>
     <string name="cache_quality_dialog">弹出选择框</string>
     <string name="cache_quality_4k">4K</string>
@@ -482,14 +500,47 @@
 
     <!-- 本次版本更新日志（展示在关于页，与历史日志区分） -->
             <string-array name="update_log_current">
-        <item>【26.12.15 本次更新】</item>
-        <item>1. 本版为完整功能版本，包含 26.12.15.1 的全部功能与改进。</item>
-        <item>2. 修复源码同步失败仍误报成功的问题，并在打包前后核对同步状态，避免正式包遗漏功能。</item>
-        <item>3. 更新检查兼容稳定版、测试版、实验版三种版本号格式，避免版本元数据误判。</item>
+        <item>【26.12.21 本次更新】</item>
+        <item>本次涵盖 26.12.14 稳定版以来的全部改动（含 26.12.15 灰度版内容），请按下面清单验收。</item>
+        <item>1、集中处理社区反馈 64 条（#619～#683），修复崩溃报告 12 条（均为按键绑定页启动崩溃）。</item>
+        <item>2、界面风格新增「严格 M3」：与 Material 3 / 能量 / 经典并列，采用卡片、胶囊按钮、拨动开关等 Material 3 控件形态，字号按屏宽自动分档，配色跟随所选主题；切回其它风格不影响字体大小等设置。</item>
+        <item>3、液态玻璃从界面风格拆成独立开关：设置 → 界面与外观 → 视觉效果 → 液态玻璃，任意风格都能开启；背景图与弥散光晕参与折射，滚动越界时随列表回弹；开启后旧的「玻璃质感 / 预设」隐藏并停用；之前选过液态玻璃的旧设置会自动迁移为「严格 M3 + 液态玻璃开启」。</item>
+        <item>4、新增「莫奈取色」：Android 12 及以上可按系统动态色取色、跟随壁纸换色；关闭、系统不支持或取色失败时自动回到所选主题。</item>
+        <item>5、菜单「聚焦」样式：聚焦框固定在中央，表冠滚一格切一项（此前要等滚动停下才切换），触摸拖动仍逐帧跟随。</item>
+        <item>6、视频播放器收起控制栏后仍显示时间和电量，并新增「时间和电量大小」调节（只影响时钟、电池与百分比）。</item>
+        <item>7、内置播放器新增「DASH 双流」设置组：可开关 1080P 及以上走 DASH 音视频分轨，支持最低清晰度、优先 HEVC、起播 CDN 竞速、中途切流阈值、慢节点拉黑时长、列表滚动预热与首片大小等；默认值由云端下发，云端紧急熔断时自动禁用并回退合流 MP4。</item>
+        <item>8、短视频：新增旋转画面（点一下顺时针转 90°、再点还原），放大后可用单指拖动画面；支持整个播放器切换横竖屏；系统静默忽略方向请求时改用软件旋屏。</item>
+        <item>9、直播页：进度条换成「刷新」键，可重新获取直播地址并从最新帧开始播放，用于校准延迟、卡顿；修复在直播画面直接熄屏后后台音频中断；修复直播弹幕回调与页面销毁的竞态，反复进出直播间不再闪退或卡死。</item>
+        <item>10、新增「听歌通知条」开关（内置播放器设置 → 听歌模式，默认开）：关闭后不再显示常驻通知与系统媒体控件，Android 8+ 仍通过静默渠道保活后台播放；通知刷新不再带进度，不再每 10 秒弹一次。</item>
+        <item>11、听歌模式新增手动均衡器：可选重低音 / 人声 / 深夜 / 上次自定义作为起点，再按频段细调，并显示实际增益曲线；点「应用」才生效，「全部归零」只清空草稿，「原声」关闭音效但保留自定义设置；设备不支持时不显示假曲线。</item>
+        <item>12、修复听歌模式进度条被系统取消拖动（切页、熄屏、手势）后卡在旧进度不走的问题，取消不产生跳转，正常松手仍按预览位置跳转。</item>
+        <item>13、缓存与下载支持互动视频：新增离线播放与缓存列表，缓存列表显示「互动视频」而非「共 N P」，并支持时间线定位；修复离线播放点选项时报错、回落在线的门禁问题；修复互动视频普通下载只入队首个分镜。</item>
+        <item>14、视频加入下载队列前显示预计缓存大小（仅媒体，不含附件和临时文件）。</item>
+        <item>15、音轨分离缓存恢复倍速：Android 6.0 及以上外挂音轨与视频同步变速，低版本仍锁定 1×。</item>
+        <item>16、修复本地播放切 P 前的断点保存，并恢复手动选集进度；统一续播标记，并在返回时定向刷新对应页面。</item>
+        <item>17、修复番剧下载页因个别剧集缺少 long_title 或 badge 导致整季报「数据解析错误」的问题。</item>
+        <item>18、空间「专栏」Tab 支持按标题搜索（输入关键词回车或点搜索图标），并可在「最新发布 / 最早发布」间切换排序，搜索结果与翻页均按所选顺序。</item>
+        <item>19、「收到的赞」按点赞时间倒序显示，跨页遇到较新的记录也会排到正确位置；刷新后过期的翻页请求不再改动列表。</item>
+        <item>20、表情页签图标加载失败时保留页签文字；补齐部分最新点赞的加载。</item>
+        <item>21、反馈的新回复提醒：暂停的页面不再承接提醒，未拿到前台窗口或弹出失败时保留提醒条数，回到前台再提示。</item>
+        <item>22、用户主页的粉丝、勋章、关注统计在窄屏或大字号下自动折行，不再被挤出屏幕。</item>
+        <item>23、设置新增「屏蔽右滑返回」开关（设置 → 内容与浏览 → 通用偏好 → 交互优化）：开启后主界面右滑与短视频右滑退出不再生效，系统返回键与左边缘右滑不变；部分机型不支持，需在系统设置里关闭手势返回。</item>
+        <item>24、「界面大小」设置改为点按弹出输入框（0.25～5.0），取消或输入非法不生效，行内始终显示当前倍率；设置搜索补全翻译、表冠、弹幕、听歌等分组的条目，开启液态玻璃后被隐藏的旧玻璃选项不再出现在搜索结果。</item>
+        <item>25、圆屏与紧凑屏适配：顶栏标题、分享按钮与时钟不再重叠或裁边，多选管理条与底部操作收进屏幕安全区；收藏夹、下载、缓存、文件夹等页面的按钮不再被裁切或出现虚高留白；圆屏底栏按物理屏椭圆弦宽内缩，方屏缓存页按宽度折叠底部操作并保留多选入口。</item>
+        <item>26、界面一致性：顶栏标题、设置文字与列表底部操作统一主题样式，所有加载圈统一跟随主题主色，收藏夹底栏「听全部」与「多选」统一为同样式；相邻按钮补齐间距，开关说明避开卡片圆角，菜单行距由容器补足。</item>
+        <item>27、其他体验与修复：状态栏通知图标改用透明底小电视修复色块；统一顶栏时钟字号，修正听歌空态，补齐反馈入口和播放器设置说明；蓝牙断开提示适配手表可用宽度；支持手动刷新已下载视频的相册可见性；播放器前台保持亮屏、起播缺帧自动尝试恢复、慢加载分阶段提示，修复双击缩放被误判暂停与详情翻页焦点。</item>
+        <item>28、崩溃与兼容：修复经典按键绑定、限长输入、私信卡片崩溃；修复 OkHttp 单例竞态，Cookie 检查增加 24 小时节流，推荐页首屏上报 Fully drawn；更新检查兼容稳定版、测试版、实验版三通道版本号，按发行 tag 判定，避免版本元数据误判。</item>
+        <item>29、整理设置页：首页入口改为按用途归类（播放与弹幕、外观与字体、菜单与浏览、手表操作、下载与存储、消息与通知、账号与登录、伪装与隐私、关于与帮助等），原来散落在「通用偏好」「高级与实验」里的选项回到各自分类；能导入或管理插件时显示「插件管理」入口；播放设置拆成播放画质、声音与后台、弹幕、字幕、播放习惯、画面与手势、播放器界面、播放器 8 个任务子页，偶尔才改的细项按名称折叠，折叠里有自定义值时显示摘要；父项未开时保留子项的值并提示如何开启，搜索可直达折叠项与旧页面。已有存档和默认值不变。</item>
+        <item>30、修复设置选择返回时串值：在列表里选好返回后，按原来的设置项和实际候选值核对后再写入；选择期间发生重排、折叠或该行失效时不再误写其它项，也能按设置项稳定定位回原行。</item>
+        <item>31、修复播放 720P 及以下清晰度报 -10000：此前只按请求的档位判断，即使稿件最高只有 720P、权限降档或弱网重新取流后只拿到低档，仍会被送进 DASH；现在按服务端实际返回的清晰度档位决定，720P 及以下保持合流 MP4，1080P 及以上仍走 DASH，预热、切清晰度与重新取流都会复核实际档位。</item>
 </string-array>
 
     <!-- 历史更新日志（按日期分组，## 开头为日期标题，之后为当日日志条目） -->
     <string-array name="update_history_log">
+    <item>## 2026-12-16</item>
+    <item>1. 本版为完整功能版本，包含 26.12.15.1 的全部功能与改进。</item>
+    <item>2. 修复源码同步失败仍误报成功的问题，并在打包前后核对同步状态，避免正式包遗漏功能。</item>
+    <item>3. 更新检查兼容稳定版、测试版、实验版三种版本号格式，避免版本元数据误判。</item>
     <item>## 2026-12-15</item>
     <item>1. 圆屏与紧凑屏手表适配：顶栏标题、分享和时钟不再重叠或裁边，多选管理条与底部操作收进屏幕安全区；收藏夹、下载、缓存、文件夹等页面的按钮不再被裁切或出现虚高留白。</item>
     <item>2. 缓存页在方屏上按宽度自动折叠底部操作，同时保留多选入口。</item>
@@ -1325,6 +1376,7 @@
     <string name="text_download_fail_incomplete">文件没下完（收到 %1$d/%2$d 字节）</string>
     <!-- 断线自动重连的三种状态（见 DownloadReconnectPolicy）：重连中 / 等网络 / 等网超时 -->
     <string name="text_download_reconnecting">网络中断，正在重连（%1$d/%2$d）</string>
+    <string name="text_download_cooling">服务器限流，等待重试</string>
     <string name="text_download_reconnect_offline">网络已断开，等待恢复</string>
     <string name="text_download_reconnect_offline_timeout">网络已断开，等待恢复超时</string>
     <!-- 任务失败但目录里已有能播的旧成品时，失败原因后缀（26.12.10） -->
@@ -1376,6 +1428,8 @@
          Android/media/<包名> 或 Android/data/<包名>/files 下，能扫到、能播；但删除 / 换分辨率 /
          更新弹幕都会写进对方的目录，所以这类条目只给「查看详情」，写操作一律不给入口 -->
     <string name="cache_external_tag">外部</string>
+    <!-- 互动缓存在磁盘上是多个剧情分镜，不是多 P 合集 -->
+    <string name="cache_interactive_tag">互动视频</string>
     <!-- 反馈 #324：缓存条目上的「上次看到」标记。三段拼起来用，时间部分由代码按需省略总时长 -->
     <string name="resume_mark_prefix">[上次看到]</string>
     <string name="resume_mark_page_time">第%1$dP · %2$s</string>
@@ -2117,6 +2171,12 @@
     <string name="text_space_video_empty">TA 还没有投稿过视频~</string>
     <string name="text_space_video_empty_search">没有搜到相关稿件~</string>
     <string name="text_space_video_empty_failed">加载失败，请下拉重试</string>
+    <!-- 用户主页「TA 的专栏」：空间内搜索 -->
+    <string name="hint_search_space_article">搜索 TA 的专栏~</string>
+    <string name="text_space_article_sort_title">专栏排序</string>
+    <string name="text_space_article_sort_oldest">最早发布</string>
+    <string name="text_space_article_empty">TA 还没有投稿过专栏~</string>
+    <string name="text_space_article_empty_search">没有搜到相关专栏~</string>
     <string name="uitext_favoritefoldercreateactivity_001">创建成功</string>
     <string name="uitext_favoritefoldercreateactivity_002">请输入收藏夹名称</string>
     <string name="uitext_favoritefoldercreateactivity_003">创建收藏夹</string>
@@ -3358,13 +3418,18 @@
     <!-- 设置项名：横滑调进度的倍率档位（存档键/档位表在 PlayerSwipeSeekScalePolicy） -->
     <string name="setting_player_swipe_seek_scale_name">滑动调进度灵敏度</string>
     <string name="setting_player_swipe_seek_scale_desc">左右滑动时划过整个屏幕对应的进度倍率；手表 dpi 低、手指一动就跳很多时调小，默认 1.0x</string>
-    <!-- 反馈 #449：进度条阻尼（默认开）。播放页只按这个开关决定装不装阻尼触摸，手感开关留给用户 -->
-    <string name="setting_player_seek_damping">进度条阻尼微调</string>
-    <string name="desc_player_seek_damping">拖动进度条时慢速起步、越推越快，方便调准位置；关掉恢复「点哪跳哪」</string>
+    <!-- 反馈 #449：仅调节画面横滑，底部进度条始终跟手 -->
+    <string name="setting_player_seek_damping">画面横滑阻尼</string>
+    <string name="desc_player_seek_damping">左右滑动画面时，短距离慢调，长距离快进或快退；关闭后按滑动距离线性调整。底部进度条始终跟手</string>
     <!-- 反馈 #449：横划调进度时底部中央的「取消」胶囊（滑上去前 / 滑上去后两种文案）与取消后的提示 -->
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
+    <!-- 锁定 3 倍速：倍速面板入口、底部常驻胶囊（点击取消）及拒绝调速提示 -->
+    <string name="player_speed_lock">锁定 3X</string>
+    <string name="player_speed_lock_active">3X·锁定中</string>
+    <string name="player_speed_lock_cancelled">已取消 3X 锁定</string>
+    <string name="msg_player_speed_lock_rejected">3X 已锁定，点底部「3X·锁定中」可取消</string>
     <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
     <string name="player_seek_delta_forward">+%1$d 秒</string>
     <string name="player_seek_delta_backward">-%1$d 秒</string>
@@ -3519,6 +3584,10 @@
     <string name="setting_player_ui_battery_percent">电量显示百分比</string>
     <string name="desc_player_ui_battery_percent">把顶栏的电池图标换成百分比数字；充电时变绿并带闪电标记，低电量变红</string>
     <string name="setting_player_ui_show_clock">显示时钟</string>
+    <string name="setting_player_ui_status_when_hidden">收起控制栏后仍显示时间和电量</string>
+    <string name="desc_player_ui_status_when_hidden">仅保留已开启的时钟和电量，不显示标题或按钮。</string>
+    <string name="setting_player_ui_status_scale">时间和电量大小</string>
+    <string name="desc_player_ui_status_scale">只调整播放器里的时钟、电池图标和电量百分比。</string>
     <!-- 布局编辑 -->
     <string name="setting_player_ui_pick_button">选一个按钮</string>
     <string name="setting_player_ui_pick_button_replace">换成哪个按钮</string>
@@ -3721,10 +3790,28 @@
     <string name="setting_index_glass_components">玻璃质感</string>
     <string name="desc_setting_index_glass_components">卡片与按钮半透明，让光晕透进来</string>
     <string name="setting_index_ui_style">界面风格</string>
-    <string name="desc_setting_index_ui_style">要新界面（PR #48 那套）还是老界面（PR #48 之前那套）。</string>
-    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3</string>
-    <!-- 「界面风格」列表里两个档位的显示名（UiStyle.DISPLAY_NAMES 经 UiText.of 取到这里）。 -->
+    <string name="desc_setting_index_ui_style">Material 3、严格 M3、能量、经典四档。严格 M3 使用手表控件，支持暗色和亮色，字号随屏宽调整。</string>
+    <string name="setting_index_ui_style_keywords">外观风格 旧版界面 老界面 皮肤 material3 严格 M3 Wear 能量 经典</string>
+    <string name="setting_index_monet_color">莫奈取色</string>
+    <string name="desc_setting_index_monet_color">Android 12 及以上跟随系统动态色。较早版本开启后，可在下方调色板选色。关闭后恢复原主题。</string>
+    <string name="setting_index_monet_palette">莫奈调色板</string>
+    <string name="desc_setting_index_monet_palette">选择一种颜色，生成亮色和暗色配色。</string>
+    <string name="monet_palette_current">当前主题色 #%1$06X</string>
+    <string name="setting_monet_palette">选择莫奈主题色</string>
+    <string name="btn_monet_apply">应用</string>
+    <string name="monet_palette_red">红</string>
+    <string name="monet_palette_green">绿</string>
+    <string name="monet_palette_blue">蓝</string>
+    <string name="monet_palette_hex">#RRGGBB</string>
+    <string name="monet_palette_invalid">请输入六位十六进制色值，如 #FF6699</string>
+    <string name="setting_index_liquid_glass">液态玻璃</string>
+    <string name="desc_setting_index_liquid_glass">各风格都能开启；控件沿用当前风格，背景图和弥散光晕参与折射。开启后旧「玻璃质感」与预设不生效。</string>
+    <string name="strict_style_preferences">严格 M3 跟随颜色模式和主题配色，字号随屏宽调整。开启液态玻璃可使用背景图和光晕。切换风格后可调整菜单样式、圆角、描边、行距与字体。</string>
+    <string name="liquid_style_preferences">液态玻璃已启用：控件沿用当前风格的形状，背景图与弥散光晕参与折射；旧「玻璃质感」与预设此时不生效。</string>
+    <!-- 「界面风格」列表里的显示名。 -->
     <string name="ui_style_m3">Material 3</string>
+    <string name="ui_style_strict">严格 M3</string>
+    <string name="ui_style_liquid">液态玻璃</string>
     <string name="ui_style_classic">经典</string>
     <string name="setting_index_menu_style">菜单样式</string>
     <string name="desc_setting_index_menu_style">菜单页每一行的样子：跟随时经典为纯文字行、Material 3 为图标行；另有素列、宫格、相切、聚焦四种</string>
@@ -4390,8 +4477,14 @@
     <string name="msg_audio_prefetch_cleared">已清理 %1$s 听歌预缓存</string>
     <string name="setting_audio_resume_enable">听歌独立断点续播</string>
     <string name="desc_audio_resume_enable">每个收藏夹、本地文件夹与合集独立记住上次听到哪首哪秒，与视频播放进度互不干扰</string>
+    <string name="setting_audio_notification">听歌通知条</string>
+    <string name="desc_audio_notification">默认开启；关闭后听歌时不再显示常驻通知（Android 8 及以上仍会在后台继续播放，只是没有通知和系统媒体控件可用）</string>
+    <string name="audio_notif_channel_silent_name">听歌后台保活</string>
+    <string name="audio_notif_channel_silent_desc">关闭「听歌通知条」后用来在前台保活，渠道已静音且不展示</string>
     <string name="setting_audio_crown_volume">表冠调音</string>
     <string name="desc_audio_crown_volume">默认开启；关闭后听歌页不再把表冠滚动交给系统调音量，避免握着表就误触改音量（歌词、队列页仍可用表冠滚动）</string>
+    <string name="setting_audio_system_volume">听歌页调系统音量</string>
+    <string name="desc_audio_system_volume">默认关闭：音量键与 ± 按钮调 App 内软件音量（10% 一档，最高 150%）。开启后改调手表系统媒体音量，每按一次一档，与其它应用联动；App 内软件音量保持原值不动（默认 100%，想要纯系统音量就别去拉高它；长按 ± 仍可调软件音量）。部分手表在勿扰等状态下会静音吞掉系统音量写入，此时本页自动退回软件音量</string>
 
     <!-- 26.12.10 听歌模式 v3 改版：主菜单入口 / 多队列 / 字幕延迟 / EQ / A-B 复读 / 防误触锁屏 -->
     <string name="menu_audio_player">听歌</string>
@@ -4410,6 +4503,7 @@
     <string name="audio_seek_back_15s">快退 15 秒</string>
     <string name="audio_seek_fwd_15s">快进 15 秒</string>
     <string name="audio_volume_toast">软件音量 %1$d%%</string>
+    <string name="audio_system_volume_toast">系统音量 %1$d%%</string>
     <string name="audio_volume_boost_unsupported">当前设备不支持音量放大，已按 100% 处理</string>
     <string name="audio_exit_nested_short">← 返回 · %1$s</string>
     <string name="audio_exit_nested_bar">← 返回上层：%1$s</string>
@@ -4471,6 +4565,22 @@
     <string name="audio_tool_eq">音效均衡器 EQ</string>
     <string name="audio_tool_eq_item">音效 EQ · %1$s</string>
     <string name="audio_eq_original">原声</string>
+    <string name="audio_eq_custom">自定义</string>
+    <string name="audio_eq_custom_edit">自定义频段</string>
+    <string name="audio_eq_band_value">%1$d Hz · %2$+.1f dB</string>
+    <string name="audio_eq_edit_help">调整后点「应用」才会改变声音。</string>
+    <string name="audio_eq_chart_help">频段增益（dB，非实时频谱）</string>
+    <string name="audio_eq_chart_description">增益曲线，%1$d 个频段，最低 %2$+.1f dB，最高 %3$+.1f dB</string>
+    <string name="audio_eq_axis_db">%1$+.1f</string>
+    <string name="audio_eq_axis_hz">%1$d Hz</string>
+    <string name="audio_eq_template">选择预设</string>
+    <string name="audio_eq_template_state">曲线：%1$s（可切换）</string>
+    <string name="audio_eq_bypass">原声（关闭音效）</string>
+    <string name="audio_eq_restore">上次保存的自定义</string>
+    <string name="audio_eq_flat">全部归零</string>
+    <string name="audio_eq_apply">应用</string>
+    <string name="audio_eq_unavailable">当前播放会话无法使用均衡器。请先播放歌曲，或检查设备是否支持此音效。</string>
+    <string name="audio_eq_apply_failed">未应用。播放会话或音效能力可能已改变，请重新打开均衡器。</string>
     <string name="audio_eq_bass">重低音</string>
     <string name="audio_eq_vocal">人声清澈</string>
     <string name="audio_eq_night">深夜助眠</string>
@@ -4536,6 +4646,73 @@
     <string name="player_progress_saved">%1$s / %2$s (%3$s)</string>
     <string name="player_prepare_wait">视频仍在加载中</string>
     <string name="player_prepare_retry">加载时间较长，可以继续等待或重试</string>
+    <string name="short_video_play_landscape">横屏播放</string>
+    <string name="short_video_play_portrait">竖屏播放</string>
+    <string name="short_video_toggle_orientation">切换播放器横竖屏</string>
+    <string name="short_video_gesture_help_toggle_orientation">更多 → 横屏/竖屏播放：连同控件切换整个播放器方向\n</string>
+    <!-- DASH 双流设置组（26.12.16） -->
+    <string name="setting_player_group_dash">DASH 双流</string>
+    <string name="setting_player_dash_enable">启用 DASH 双流</string>
+    <string name="desc_player_dash_enable">1080P 及以上用 DASH 音视频分轨播放（本地回环代理，支持多 CDN 竞速与中途切流）；关掉则一律走合流 MP4</string>
+    <string name="setting_player_dash_threshold">走 DASH 的最低清晰度</string>
+    <string name="desc_player_dash_threshold">不低于这一档时走 DASH，低于它走合流 MP4</string>
+    <string name="setting_player_dash_prefer_hevc">优先 HEVC 编码</string>
+    <string name="desc_player_dash_prefer_hevc">同一清晰度有 AVC 与 HEVC 两路时优先选 HEVC（更省流量，硬解依赖设备）</string>
+    <string name="setting_player_dash_cdn_race">起播 CDN 竞速</string>
+    <string name="desc_player_dash_cdn_race">起播时并发请求主/备 CDN，谁先回第一包字节就用谁</string>
+    <string name="setting_player_dash_switch_kbps">中途切流阈值（KB/s）</string>
+    <string name="desc_player_dash_switch_kbps">当前节点吞吐连续低于这个值就换下一个 CDN 续传；填 0 关闭中途切流</string>
+    <string name="setting_player_dash_blacklist_sec">慢节点拉黑时长（秒）</string>
+    <string name="desc_player_dash_blacklist_sec">失败或太慢的 CDN 节点在这段时间内排到最后；填 0 不拉黑</string>
+    <string name="setting_player_dash_preload">列表滚动预热</string>
+    <string name="desc_player_dash_preload">推荐流/短视频滚动停顿后，提前取好 DASH 轨道并缓存首片，点开秒出首帧</string>
+    <string name="setting_player_dash_preload_delay">预热触发停顿（毫秒）</string>
+    <string name="desc_player_dash_preload_delay">滚动停顿超过这么久才开始预热</string>
+    <string name="setting_player_dash_preload_chunk">预热首片大小（KB）</string>
+    <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
+    <string name="note_player_dash_cloud">默认值由云端下发：本机改过的项以本机为准，没改过的项跟随云端默认；云端开启紧急熔断时会临时禁用 DASH。</string>
+    <string name="note_player_dash_cloud_force">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机设置不会被改动，熔断结束后自动恢复。</string>
+    <string name="player_guide_title">播放器按钮图鉴</string>
+    <string name="player_guide_entry">查看图标和用法，长按隐藏入口</string>
+    <string name="player_guide_desc">查看播放器按钮的用法，了解如何添加和更换按钮。</string>
+    <string name="player_guide_hidden">入口已隐藏，可在教程管理中恢复</string>
+    <string name="player_guide_restore">恢复入口</string>
+    <string name="player_guide_edit">打开按钮布局编辑器</string>
+    <string name="player_guide_path">设置 → 播放与弹幕 → 播放器界面 → 按钮布局编辑器。点这里直达。</string>
+    <string name="player_guide_add">如何添加按钮</string>
+    <string name="player_guide_steps">找到要调整的区域，在末尾选「＋ 添加按钮 / 分组」，再选按钮。放满时点已有按钮，选「换成别的按钮」。</string>
+    <string name="player_guide_more">更多与分组</string>
+    <string name="player_guide_overflow">点省略号展开这一组。新建一组但不加成员，就能收纳没摆出来的按钮。部分按钮只在对应视频中出现。</string>
+    <string name="player_guide_play">点一下开始或继续播放。</string>
+    <string name="player_guide_pause">暂停在当前画面，再点继续播放。</string>
+    <string name="player_guide_lock">锁住触屏以免误碰。需要操作时，调出锁形按钮解锁。</string>
+    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。选「锁定 3X」可持续三倍速，点底部「3X·锁定中」恢复原速。</string>
+    <string name="player_guide_danmaku">显示或隐藏弹幕。弹幕太多被跳过时，点一下可主动加载。</string>
+    <string name="player_guide_rotate">旋转视频画面，方便换个方向看。</string>
+    <string name="player_guide_danmaku_send">在当前播放位置发弹幕，发送前需要登录。</string>
+    <string name="player_guide_subtitle">打开字幕列表，选一条字幕或关闭显示。可选语言取决于视频。</string>
+    <string name="player_guide_loop">反复播放当前这一集或这一 P。</string>
+    <string name="player_guide_audio_only">只听声音。想继续看画面时再点一次。</string>
+    <string name="player_guide_auto_next">播完自动继续下一条，需要有可接着播放的内容。</string>
+    <string name="player_guide_viewpoint">按视频看点跳转到对应时间。没有看点的视频不显示。</string>
+    <string name="player_guide_video_info">打开当前视频的详情页，查看简介和评论。直播和本地文件不显示。</string>
+    <string name="player_guide_jump_time">输入目标时间，直接跳到那一刻。</string>
+    <string name="player_guide_queue_mode">有多条内容时，点按切换连播顺序。支持时长按可加载这位 UP 主的投稿。</string>
+    <string name="player_guide_quality">切换当前视频的清晰度。可选档位取决于片源和账号权限。</string>
+    <string name="player_guide_seek_back">按按钮上标出的秒数往回跳。播放时显示秒数，步长可调。</string>
+    <string name="player_guide_seek_forward">按按钮上标出的秒数往前跳。播放时显示秒数，步长可调。</string>
+    <string name="player_guide_sound_cut">点一下调低音量，长按打开音量面板。</string>
+    <string name="player_guide_sound_add">点一下调高音量，长按打开音量面板。</string>
+    <string name="player_guide_page_selector">在多 P 视频中选择分集。与看点同用文件夹图标，这里切换的是整段视频。</string>
+    <string name="player_guide_sleep_timer">设定多久后停止播放，适合睡前听视频。</string>
+    <string name="player_guide_like">给当前视频点赞，再点可取消。</string>
+    <string name="player_guide_coin">选择投币数量，确认后送出硬币。</string>
+    <string name="player_guide_favorite">选择收藏夹，管理当前视频的收藏。</string>
+    <string name="player_guide_download">点一下就把当前视频或当前分 P 加入下载队列，优先用正在播放的清晰度。</string>
+    <string name="player_guide_prev_video">切到队列上一条，没有队列时尝试上一 P。</string>
+    <string name="player_guide_next_video">切到队列下一条，没有队列时尝试下一 P。</string>
+    <string name="player_guide_zoom">点一下放大到两倍，再点复原。默认不在「更多」里，请在编辑器中手动添加。</string>
+    <string name="player_guide_live_refresh">仅直播时出现。画面卡住时点「刷新」，重新连接直播流。</string>
 
     <!-- 外观主题安全恢复页（独立内置，不依赖外部主题） -->
     <string name="pagename_theme_safe_recovery">主题安全恢复</string>

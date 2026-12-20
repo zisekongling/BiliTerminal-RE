@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 玻璃在内容容器的背景绘制。按钮和卡片自己保留按压、选中、焦点及禁用状态。 -->
+    <style name="ThemeOverlay.ReBili.UiStyle.Liquid" parent="ThemeOverlay.ReBili.UiStyle.Strict">
+        <item name="materialCardViewStyle">@style/CardStyle.Liquid</item>
+        <item name="materialButtonStyle">@style/ButtonStyle.Liquid</item>
+        <item name="reBiliActionButtonStyle">@style/ButtonStyle.Liquid</item>
+        <item name="wearRowTint">@color/liquid_container</item>
+        <item name="wearChoiceBackground">@drawable/liquid_choice</item>
+        <item name="choiceCardColor">@color/liquid_container</item>
+        <item name="actionCardColor">@color/liquid_container</item>
+    </style>
+
+    <style name="CardStyle.Liquid" parent="CardStyle.Strict">
+        <item name="cardBackgroundColor">@color/liquid_container</item>
+    </style>
+    <style name="ButtonStyle.Liquid" parent="ButtonStyle.Strict">
+        <item name="backgroundTint">@color/liquid_button</item>
+    </style>
+</resources>

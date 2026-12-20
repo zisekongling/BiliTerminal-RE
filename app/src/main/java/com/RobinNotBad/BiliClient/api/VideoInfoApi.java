@@ -503,7 +503,7 @@ public class VideoInfoApi {
         }
         url.append("&cid=").append(cid);
         if (upMid > 0) url.append("&up_mid=").append(upMid);
-        return parseConclusion(NetWorkUtil.getJson(ConfInfoApi.signWBI(url.toString()), NetWorkUtil.webHeaders));
+        return parseConclusion(NetWorkUtil.getJsonWithTimeoutRetry(ConfInfoApi.signWBI(url.toString())));
     }
 
 }

@@ -33,6 +33,8 @@ ROLES = {
     "card_duration": ("视频时长角标", "标题颜色"), "dialog_row": ("弹窗操作排列", "菜单布局"),
     "page_motion": ("页面转场", "配色"), "splash_text": ("启动文字", "菜单布局"),
     "theme_manager": ("主题包管理", "下载列表标题"),
+    "monet_color": ("莫奈配色", "控件形状"), "monet_palette": ("莫奈种子色", "菜单布局"),
+    "liquid_glass": ("液态玻璃材质", "界面风格"), "rebound_motion": ("回弹动效", "标题颜色"),
 }
 for name in ("font_pick", "font_download", "font_restore"):
     ROLES[name] = ("字体选择与恢复", "卡片底色")

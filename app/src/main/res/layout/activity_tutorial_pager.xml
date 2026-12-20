@@ -49,6 +49,7 @@
     <!-- 教程自带的附加按钮（如「打开外观设置」），没有时 gone -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/action_btn"
+        android:layout_marginBottom="@dimen/space_xs"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/activity_padding_horizontal"

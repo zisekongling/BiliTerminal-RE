@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 严格档设置开关行卡片底色。API 19/20 退回默认配色，主题角色版在 res/color-v21/。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:color="@color/wear_pink_primary_container" />
+    <item android:color="@color/card_dark" />
+</selector>

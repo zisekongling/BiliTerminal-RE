@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 让整行承担单选语义，读屏和表冠焦点只命中一个控件。 -->
+<com.google.android.material.radiobutton.MaterialRadioButton xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/text"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="@dimen/activity_padding_horizontal"
+    android:layout_marginEnd="@dimen/activity_padding_horizontal"
+    android:layout_marginTop="2dp"
+    android:layout_marginBottom="2dp"
+    android:minHeight="@dimen/strict_button_height"
+    android:gravity="start|center_vertical"
+    android:background="?attr/wearChoiceBackground"
+    android:paddingStart="@dimen/strict_padding_horizontal"
+    android:paddingEnd="@dimen/strict_padding_horizontal"
+    android:paddingTop="@dimen/strict_padding_vertical"
+    android:paddingBottom="@dimen/strict_padding_vertical"
+    android:drawablePadding="@dimen/strict_padding_vertical"
+    android:textSize="@dimen/strict_label_medium"
+    android:fontFamily="sans-serif-medium"
+    android:textColor="?attr/colorOnSurface"
+    app:buttonTint="@color/wear_choice_control" />

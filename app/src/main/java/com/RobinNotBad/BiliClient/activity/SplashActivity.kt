@@ -37,6 +37,7 @@ import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.TelemetryReporter
+import com.RobinNotBad.BiliClient.player.DashCloudConfig
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import java.io.IOException
 
@@ -587,7 +588,9 @@ class SplashActivity : Activity() {
                                 Log.e("Splash", "公告拉取失败: ${e.message}")
                             }
                         }
-                        CenterThreadPool.run { TelemetryReporter.reportIfNeeded() }
+        CenterThreadPool.run { TelemetryReporter.reportIfNeeded() }
+        // DASH 云控：距上次尝试超过 30 分钟才匿名拉取一次；失败沿用缓存 / 内置默认值，不阻塞启动
+        CenterThreadPool.run { DashCloudConfig.refreshIfStale() }
                     }
 
                 } catch (e: Exception) {

@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -40,9 +42,17 @@ class SettingQualityActivity : BaseActivity() {
     private lateinit var adapter: QualityChooseAdapter
     private lateinit var recyclerView: RecyclerView
     private var mode = Mode.BASE
+    private var direct = false
     private var accountState: AccountStateStore.State? = null
 
     companion object {
+        private const val EXTRA_QUALITY_KEY = "quality_key"
+
+        /** 从新目录或搜索直达所需档位，未指定时仍保留旧的分网络入口。 */
+        fun open(context: Context, key: String) {
+            context.startActivity(Intent(context, SettingQualityActivity::class.java).putExtra(EXTRA_QUALITY_KEY, key))
+        }
+
         /** qn 档位表；`SettingPlayerChooseActivity` 也用它把已存 qn 反查成显示名。 */
         @JvmField
         val qnMap: LinkedHashMap<String, Int> = LinkedHashMap<String, Int>().apply {
@@ -59,6 +69,13 @@ class SettingQualityActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val key = intent.getStringExtra(EXTRA_QUALITY_KEY)
+        direct = key == SettingsKeys.PLAY_QN || key == SettingsKeys.PLAY_QN_WIFI || key == SettingsKeys.PLAY_QN_MOBILE
+        mode = when (key) {
+            SettingsKeys.PLAY_QN_WIFI -> Mode.WIFI
+            SettingsKeys.PLAY_QN_MOBILE -> Mode.MOBILE
+            else -> Mode.BASE
+        }
 
         asyncInflate(R.layout.activity_simple_list) { _, _ ->
             recyclerView = findViewById(R.id.recyclerView)
@@ -89,7 +106,7 @@ class SettingQualityActivity : BaseActivity() {
         // 先尊重「禁用返回键」开关：开着时返回键在任何层级都不动作（与 BaseActivity 一致）
         if (SharedPreferencesUtil.getBoolean(SettingsKeys.BACK_DISABLE, false)) return
         // 子列表不直接关页面：先退回「主列表」，否则用户在 Wi-Fi 子页按返回会以为选错了
-        if (!isBase(mode)) {
+        if (!direct && !isBase(mode)) {
             mode = Mode.BASE
             render()
             return
@@ -123,6 +140,11 @@ class SettingQualityActivity : BaseActivity() {
         when (mode) {
             Mode.BASE -> {
                 names.addAll(allowedNames())
+                if (direct) {
+                    setPageName(getString(R.string.reorganize_player_base))
+                    adapter.nameList = names
+                    return
+                }
                 names.add(
                     getString(
                         R.string.net_quality_row_wifi,
@@ -166,7 +188,7 @@ class SettingQualityActivity : BaseActivity() {
     // ------------------------------------------------------------ 点击
 
     private fun onBackStep() {
-        if (isBase(mode)) {
+        if (direct || isBase(mode)) {
             setResult(RESULT_CANCELED)
             finish()
         } else {
@@ -193,6 +215,7 @@ class SettingQualityActivity : BaseActivity() {
                 finish()
             }
 
+            direct -> return
             position == allowed.size -> {
                 mode = Mode.WIFI
                 render()
@@ -216,7 +239,9 @@ class SettingQualityActivity : BaseActivity() {
             val qn = qnMap[allowed[index]] ?: return
             SharedPreferencesUtil.putInt(prefKey, qn)
         }
-        mode = Mode.BASE
-        render()
+        if (direct) finish() else {
+            mode = Mode.BASE
+            render()
+        }
     }
 }

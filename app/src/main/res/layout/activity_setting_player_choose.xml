@@ -229,9 +229,8 @@
             </com.google.android.material.card.MaterialCardView>
 
 
-            <!-- 「播放器界面」（自定义播放器按钮布局）入口：26.11.06 曾藏起来，26.11.09 恢复。 -->
             <com.google.android.material.card.MaterialCardView
-                android:id="@+id/player_ui_choose"
+                android:id="@+id/player_preferences"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
@@ -247,74 +246,16 @@
                         android:layout_height="wrap_content"
                         app:drawableEndCompat="@drawable/arrow_forward"
                         android:gravity="start|center_vertical"
-                        android:text="@string/pagename_setting_player_ui"
+                        android:text="@string/reorganize_player_root"
                         android:textSize="13sp" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="@string/setting_player_ui_entry_desc"
+                        android:text="@string/reorganize_player_root_desc"
                         android:textSize="11sp" />
                 </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 「跳过设置」入口（26.11.14）：片头片尾 + 广告片段逐类别三档。
-                 位置按用户要求放在「播放器界面」与「清晰度」之间。 -->
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/skip_choose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:paddingHorizontal="8dp"
-                    android:paddingVertical="6dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:drawableEndCompat="@drawable/arrow_forward"
-                        android:gravity="start|center_vertical"
-                        android:text="@string/player_skip_page_name"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="@string/player_skip_page_desc"
-                        android:textSize="11sp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:id="@+id/qn_choose"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="35dp"
-                    android:text="@string/settingtext_settingsindex_003"
-                    android:layout_marginHorizontal="8dp"
-                    android:gravity="center_vertical"
-                    android:textSize="13sp"
-                    android:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/qn_tv"
-                    android:layout_width="match_parent"
-                    android:layout_height="35dp"
-                    android:layout_marginHorizontal="8dp"
-                    android:gravity="end|center_vertical"
-                    android:text="360P"
-                    android:textAlignment="textEnd"
-                    android:textSize="13sp"
-                    android:visibility="visible"
-                    app:drawableEndCompat="@drawable/arrow_forward" />
             </com.google.android.material.card.MaterialCardView>
 
             <TextView
