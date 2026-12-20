@@ -138,7 +138,12 @@ public class AudioApi {
      * @param sid 音频 auid（au 后的数字）
      */
     public static AudioSong getSong(long sid) throws IOException, JSONException {
-        JSONObject resp = getOk(WEB + "/web/song/info?sid=" + sid);
+        return songInfo(sid, NetWorkUtil::getJson);
+    }
+
+    private static AudioSong songInfo(long sid, LyricJson json) throws IOException, JSONException {
+        JSONObject resp = json.get(WEB + "/web/song/info?sid=" + sid);
+        ensureOk(resp);
         JSONObject data = resp.optJSONObject("data");
         if (data == null) throw new JSONException("音频不存在或已下架");
         return parseSong(data);
@@ -177,9 +182,36 @@ public class AudioApi {
      * 获取 LRC 歌词文本（无歌词返回空串）。
      */
     public static String getLyric(long sid) throws IOException, JSONException {
-        JSONObject resp = getOk(WEB + "/web/song/lyric?sid=" + sid);
-        if (resp.isNull("data")) return "";
-        return resp.optString("data", "");
+        return getLyric(sid, NetWorkUtil::getJson, AuLyricCdn::read);
+    }
+
+    interface LyricJson {
+        JSONObject get(String url) throws IOException, JSONException;
+    }
+
+    interface LyricFile {
+        String get(String url) throws IOException;
+    }
+
+    static String getLyric(long sid, LyricJson json, LyricFile file) {
+        if (sid <= 0) return "";
+        try {
+            JSONObject primary = json.get(WEB + "/web/song/lyric?sid=" + sid);
+            ensureOk(primary);
+            Object data = primary.opt("data");
+            if (data instanceof String && !((String) data).trim().isEmpty()) return (String) data;
+        } catch (IOException | JSONException ignored) {
+            // 主接口故障也可以用同一首歌的静态歌词；播放和歌词是独立的。
+        }
+        if (Thread.currentThread().isInterrupted()) return "";
+        try {
+            AudioSong song = songInfo(sid, json);
+            if (song.sid != sid || song.lyricUrl.trim().isEmpty()) return "";
+            String text = file.get(song.lyricUrl);
+            return text.trim().isEmpty() ? "" : text;
+        } catch (IOException | JSONException ignored) {
+            return "";
+        }
     }
 
     /**
