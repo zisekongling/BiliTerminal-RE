@@ -308,8 +308,7 @@ object AudioLyricProvider {
     private fun tryLoadAuLyrics(audioSid: Long): List<LyricLine> {
         if (audioSid <= 0L) return emptyList()
         return try {
-            val lrc = AudioApi.getLyric(audioSid)
-            if (lrc.isBlank()) emptyList() else AudioLyricParser.parseLrc(lrc)
+            AudioApi.getLyricLines(audioSid)
         } catch (t: Throwable) {
             Logu.d(TAG, "拉取音频歌词失败（静默）：${t.message}")
             emptyList()

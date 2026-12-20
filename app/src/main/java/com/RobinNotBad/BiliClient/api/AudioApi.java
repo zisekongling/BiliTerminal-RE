@@ -3,6 +3,8 @@ package com.RobinNotBad.BiliClient.api;
 import com.RobinNotBad.BiliClient.model.AudioMenu;
 import com.RobinNotBad.BiliClient.model.AudioSong;
 import com.RobinNotBad.BiliClient.model.AudioStream;
+import com.RobinNotBad.BiliClient.player.audio.AudioLyricParser;
+import com.RobinNotBad.BiliClient.player.audio.LyricLine;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
@@ -12,6 +14,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import okhttp3.Response;
@@ -182,7 +185,12 @@ public class AudioApi {
      * 获取 LRC 歌词文本（无歌词返回空串）。
      */
     public static String getLyric(long sid) throws IOException, JSONException {
-        return getLyric(sid, NetWorkUtil::getJson, AuLyricCdn::read);
+        return resolveLyric(sid, NetWorkUtil::getJson, AuLyricCdn::read).text;
+    }
+
+    /** 直接复用选源时解析好的时间轴，播放器无需再解析一次。 */
+    public static List<LyricLine> getLyricLines(long sid) {
+        return resolveLyric(sid, NetWorkUtil::getJson, AuLyricCdn::read).lines;
     }
 
     interface LyricJson {
@@ -193,24 +201,42 @@ public class AudioApi {
         String get(String url) throws IOException;
     }
 
-    static String getLyric(long sid, LyricJson json, LyricFile file) {
-        if (sid <= 0) return "";
+    static final class ParsedLyric {
+        static final ParsedLyric EMPTY = new ParsedLyric("", Collections.emptyList());
+        final String text;
+        final List<LyricLine> lines;
+
+        private ParsedLyric(String text, List<LyricLine> lines) {
+            this.text = text;
+            this.lines = lines;
+        }
+
+        static ParsedLyric parse(String text) {
+            List<LyricLine> lines = AudioLyricParser.INSTANCE.parseLrc(text, null);
+            return lines.isEmpty() ? EMPTY : new ParsedLyric(text, lines);
+        }
+    }
+
+    static ParsedLyric resolveLyric(long sid, LyricJson json, LyricFile file) {
+        if (sid <= 0) return ParsedLyric.EMPTY;
         try {
             JSONObject primary = json.get(WEB + "/web/song/lyric?sid=" + sid);
             ensureOk(primary);
             Object data = primary.opt("data");
-            if (data instanceof String && !((String) data).trim().isEmpty()) return (String) data;
+            if (data instanceof String) {
+                ParsedLyric primaryLyric = ParsedLyric.parse((String) data);
+                if (!primaryLyric.lines.isEmpty()) return primaryLyric;
+            }
         } catch (IOException | JSONException ignored) {
             // 主接口故障也可以用同一首歌的静态歌词；播放和歌词是独立的。
         }
-        if (Thread.currentThread().isInterrupted()) return "";
+        if (Thread.currentThread().isInterrupted()) return ParsedLyric.EMPTY;
         try {
             AudioSong song = songInfo(sid, json);
-            if (song.sid != sid || song.lyricUrl.trim().isEmpty()) return "";
-            String text = file.get(song.lyricUrl);
-            return text.trim().isEmpty() ? "" : text;
+            if (song.sid != sid || song.lyricUrl.trim().isEmpty()) return ParsedLyric.EMPTY;
+            return ParsedLyric.parse(file.get(song.lyricUrl));
         } catch (IOException | JSONException ignored) {
-            return "";
+            return ParsedLyric.EMPTY;
         }
     }
 

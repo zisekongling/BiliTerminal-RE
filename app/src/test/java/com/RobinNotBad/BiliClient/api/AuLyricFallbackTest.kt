@@ -29,7 +29,13 @@ class AuLyricFallbackTest {
         getPrimary: () -> JSONObject,
         getInfo: () -> JSONObject = { song() },
         getFile: (String) -> String = { lrc },
-    ): String = AudioApi.getLyric(sid, { url ->
+    ): String = resolve(getPrimary, getInfo, getFile).text
+
+    private fun resolve(
+        getPrimary: () -> JSONObject,
+        getInfo: () -> JSONObject = { song() },
+        getFile: (String) -> String = { lrc },
+    ): AudioApi.ParsedLyric = AudioApi.resolveLyric(sid, { url ->
         when (url) {
             "https://www.bilibili.com/audio/music-service-c/web/song/lyric?sid=42" -> getPrimary()
             "https://www.bilibili.com/audio/music-service-c/web/song/info?sid=42" -> getInfo()
@@ -59,6 +65,34 @@ class AuLyricFallbackTest {
         }
     }
 
+    @Test fun nonblankButUndisplayablePrimaryTriesSameSongAndFileOnce() {
+        for (bad in listOf("[ar:歌手]\n[ti:歌曲]", "[00:01.00]   ", "[0:x]损坏的时间戳", "没有时间轴的正文")) {
+            val calls = mutableListOf<String>()
+            val result = resolve({ calls += "歌词"; primary(bad) }, { calls += "详情"; song() }) {
+                calls += "文件"
+                assertEquals(link, it)
+                lrc
+            }
+            assertEquals(listOf("歌词", "详情", "文件"), calls)
+            assertEquals(lrc, result.text)
+            assertEquals(listOf(1250L, 2000L), result.lines.map { it.startMs })
+        }
+    }
+
+    @Test fun mixedMetadataAndTimedLinesStayOnPrimary() {
+        val raw = "[ar:歌手]\n[00:01:5][00:03]副歌"
+        val result = resolve({ primary(raw) }, { error("可显示时不查详情") }, { error("不下载备用") })
+        assertEquals(raw, result.text)
+        assertEquals(listOf(1500L, 3000L), result.lines.map { it.startMs })
+    }
+
+    @Test fun unusablePrimaryAndUnusableOrUnavailableFallbackGiveNoLyrics() {
+        val bad = "[ar:歌手]"
+        assertEquals("", load({ primary(bad) }) { "[00:02.50]   " })
+        assertEquals("", load({ primary(bad) }) { throw IOException("文件无法下载") })
+        assertEquals("", load({ primary(bad) }, { song(sid + 1) }, { error("不能请求其他歌曲的文件") }))
+    }
+
     @Test fun primaryBusinessTransportAndJsonErrorsAlsoUseDetails() {
         assertEquals(lrc, load({ primary("不应显示").put("code", -1) }))
         assertEquals(lrc, load({ throw IOException("主接口暂时不可用") }))
@@ -76,7 +110,7 @@ class AuLyricFallbackTest {
         assertEquals("", load({ primary(null) }, { throw IOException("详情不可用") }))
         assertEquals("", load({ throw IOException("主接口失败") }) { throw IOException("备用文件也失败") })
         assertTrue(AudioLyricParser.parseLrc(load({ primary(null) }) { "  \n" }).isEmpty())
-        assertEquals("", AudioApi.getLyric(-1, { error("无效 AU 不应请求") }, { error("不应请求") }))
+        assertTrue(AudioApi.resolveLyric(-1, { error("无效 AU 不应请求") }, { error("不应请求") }).lines.isEmpty())
     }
 
     private fun client(
