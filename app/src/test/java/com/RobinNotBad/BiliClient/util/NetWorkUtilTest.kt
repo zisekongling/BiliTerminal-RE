@@ -1,5 +1,9 @@
 package com.RobinNotBad.BiliClient.util
 
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +14,34 @@ import org.junit.Test
 class NetWorkUtilTest {
 
     private val fakePrefs = FakeSharedPreferences()
+
+    private fun fetchCodes(vararg codes: Int?, retryTimeout: Boolean = true): Pair<Int, Int> {
+        fakePrefs.edit().putInt("api_retry_max_times", 3).putFloat("api_retry_interval_seconds", 0f).apply()
+        var calls = 0
+        val result = NetWorkUtil.executeJsonWithRiskRetry("https://example.org/", arrayListOf(), retryTimeout) { url, _ ->
+            val code = codes[calls++]
+            // 用空响应模拟网关超时，与接口返回的正负 504 区分。
+            val gateway = code == null
+            Response.Builder().request(Request.Builder().url(url).build()).protocol(Protocol.HTTP_1_1)
+                .code(if (gateway) 504 else 200).message("")
+                .body(ResponseBody.create(null, if (gateway) "" else """{"code":$code}""")).build()
+        }
+        return calls to result.getInt("code")
+    }
+
+    @Test
+    fun summaryTimeoutSharesRetryLimitAndStopsOnSuccess() {
+        assertEquals(3 to 0, fetchCodes(-504, 504, 0))
+        assertEquals(2 to 0, fetchCodes(null, 0))
+        assertEquals(3 to -504, fetchCodes(-352, -412, -504))
+        assertEquals(2 to -403, fetchCodes(-504, -403))
+        assertEquals(1 to -504, fetchCodes(-504, retryTimeout = false))
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun summaryGatewayTimeoutStopsAtLimit() {
+        fetchCodes(null, null, null)
+    }
 
     @Before
     fun setUp() {

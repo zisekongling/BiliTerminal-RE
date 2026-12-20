@@ -392,6 +392,7 @@
 - **判定顺序**：先看顶层 `code`（`0` 成功 / `-101` 未登录 / `-400` 参数错 / `-403` 访问权限不足 / `-352`、`-412` 风控），再看 `data.code`（`0` 已生成 / `1` 无摘要或还在生成 / `-1` 该视频不支持），最后看 `model_result.result_type`（`0` 无摘要 / `1` 只有摘要 / `2` 摘要 + 提纲）与 `summary` 是否为空。
 - **字段口径**：`data.model_result.summary` 是一段纯文本（实测约百字，无段落结构）；`data.model_result.outline[]` 每项 `{title, part_outline, timestamp}`，`part_outline[]` 每项 `{timestamp, content}`。**两处 `timestamp` 都是「秒」，且实测可能是数字也可能是字符串**，表示该章节 / 该要点在视频里的起点；`outline` 无提纲时是空数组（不是 `null`）。
 - **-403 的性质（已实测排除的假设）**：同一账号 `nav` 返回 `isLogin=true`、`vipStatus=1`，说明登录态与会员都不是瓶颈；在页面内用同样的 Cookie 发跨域请求，以及把 `aid` 与 `bvid` 一起带、不签名、换 Referer、补 `buvid4`、加 `web_location`、换移动端 UA 等 8 种组合**一律 `http=200` + `code=-403` + `data` 为空**；而在本机用同一份 Cookie 走 WBI 签名的独立请求可以拿到 `code=0` 与完整 `model_result`。结论：**-403 是网关 / 风控级拒绝，既不是「只有大会员能用」也不是参数拼错**——客户端按普通拒绝提示即可，不要向用户断言需要会员。
+- **超时重试（反馈 #530）**：公开快照 `bilibili-API/docs/misc/errcode.md` 将 `-504` 列为服务调用超时。反馈只写了 504，未确认符号或响应层级，因此摘要请求兼容顶层 `-504`、`504` 和 HTTP 504，复用动态获取的重试设置。
 - **对实现的约束**：`data.code=1`（还没生成好）重试一般无效，按「这个视频还没有 AI 摘要」提示就行，不要反复打接口；本仓库把四类结果拆成 `ConclusionKind { OK, NO_SUMMARY, REJECTED, FAILED }`（26.11.15 修 #127 时定下的口径），26.12.03 又在 OK 上补了 `sections`（章节 + 要点，时间戳转成毫秒交给播放器起播）。
 
 ## 21. 消息三流的「动态」条目：`subject_id` / `item_id` 不是 opus id，`uri` / `native_uri` 才是（26.12.03 实测，反馈 #390）
