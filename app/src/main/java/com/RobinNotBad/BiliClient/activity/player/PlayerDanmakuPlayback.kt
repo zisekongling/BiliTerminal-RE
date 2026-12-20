@@ -107,7 +107,7 @@ internal fun PlayerActivity.downdanmuNew() {
         var estimatedDuration = 3600
 
         if (ijkPlayer != null) {
-            val duration = ijkPlayer!!.duration
+            val duration = ijkPlayer!!.duration + dashStartMs
             if (duration > 0) estimatedDuration = (duration / 1000).toInt()
         }
 

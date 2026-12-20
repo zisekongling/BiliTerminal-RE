@@ -33,6 +33,22 @@ class DashHlsPlaylistTest {
         }
     }
 
+    @Test fun resumeUsesVideoSegmentAndClosestAudioBoundary() {
+        for (version in 0..1) {
+            val bytes = header(version)
+            val next = bytes.size + 105
+            val video = requireNotNull(DashHlsPlaylist.window(bytes, 300L, "video.mp4", 1400L))
+            assertEquals(1200L, video.startMs)
+            assertTrue(video.text.contains("#EXT-X-MAP:URI=\"video.mp4\",BYTERANGE=\"16@0\""))
+            assertTrue(video.text.contains("#EXT-X-BYTERANGE:70@$next\n"))
+            assertTrue("#EXT-X-BYTERANGE:100@" !in video.text)
+            assertEquals(0L, DashHlsPlaylist.window(bytes, 300L, "video.mp4", 1199L)!!.startMs)
+            val audio = DashHlsPlaylist.window(header(version, scale = 990), 300L, "audio.m4a",
+                video.startMs, alignAudio = true)
+            assertEquals(1212L, audio!!.startMs)
+        }
+    }
+
     @Test fun rejectsTruncatedNestedAndOutOfBoundsIndexes() {
         val bytes = header()
         for (n in bytes.indices) assertNull(DashHlsPlaylist.media(bytes.copyOf(n), 247L, "audio.m4a"))

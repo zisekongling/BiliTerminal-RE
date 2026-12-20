@@ -1194,7 +1194,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal data class DebugPair(val av: Long, val page: Long, val original: String,
         val videos: List<String>, val audios: List<String>, val label: String, val durationMs: Long,
         val servedQn: Int = 0,
-        val compat: Boolean = DashPlaybackProxy.needsCompat())
+        val compat: Boolean = DashPlaybackProxy.needsCompat(),
+        val pauseAfterSeek: Boolean = false)
     internal var debugPair: DebugPair? = null
     internal var dashProxy: DashPlaybackProxy? = null
     /** 从「开始播放」到首帧真正渲染（MEDIA_INFO_VIDEO_RENDERING_START）的耗时，看板显示用。 */

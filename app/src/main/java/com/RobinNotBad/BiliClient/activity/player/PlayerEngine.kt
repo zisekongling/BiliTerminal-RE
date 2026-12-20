@@ -359,7 +359,7 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
     if (dashVod() && vodRouting.bypassRelayFor != url) {
         try {
             val proxy = DashPlaybackProxy(listOf(url), emptyList(), 0,
-                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), muxed = true)
+                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), muxed = true, cacheDir = cacheDir)
             dashProxy = proxy
             mp.setDataSource(proxy.url())
             return
@@ -371,6 +371,16 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
         }
     }
     mp.setDataSource(url, headersFor(url))
+}
+
+/** 代理生成清单与播放器就绪时使用相同的定位优先级。 */
+private fun PlayerActivity.initialPositionMs(): Long = when {
+    pendingExplicitSeekMs > 0 -> pendingExplicitSeekMs
+    pendingInternalResumeMs >= 0 -> pendingInternalResumeMs
+    restoredFromSaveState -> progress_history
+    !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true) -> 0L
+    pendingLocalPageResumeMs > 0L -> LocalVideoProgress.resumeTargetMs(pendingLocalPageResumeMs, video_all.toLong())
+    else -> progress_history
 }
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
@@ -400,6 +410,13 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             if (pair != null) {
                 try {
                     pairPlayer = mp
+                    // 1080P60 允许落后时追帧，限制连续早丢帧的数量，避免关闭同步后画面持续落后。
+                    if (pair.servedQn == 116) {
+                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
+                        // IJK 的 mediacodec 选项只管 AVC，HEVC 要单独跟随解码方式设置。
+                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc",
+                            if (hardwareDecodeEnabled()) 1L else 0L)
+                    }
                     if (pair.servedQn > 0 && pair.servedQn != currentQuality) currentQuality = pair.servedQn
                     dashProxy?.close()
                     dashProxy = null
@@ -408,7 +425,8 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
                             it.audios.firstOrNull() == pair.audios.firstOrNull()
                     }
                     val proxy = DashPlaybackProxy(pair.videos, pair.audios, pair.durationMs,
-                        SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), preload)
+                        SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), preload,
+                        resumeMs = if (pair.compat) initialPositionMs() else 0L, cacheDir = cacheDir)
                     if (preload != null) dashPreload = null
                     dashProxy = proxy
                     Logu.w("播放", "DASH>回环代理 ${pair.label} 兼容=${pair.compat} 时长=${pair.durationMs}ms 候选 V${pair.videos.size} A${pair.audios.size}")
@@ -444,13 +462,13 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
             return@setOnCompletionListener
         }
-        // 部分旧内核在 HLS 跳转后立刻误报播完。还在跳转窗口且远离片尾时，按失败处理。
-        if (completedPlayer === pairPlayer && debugPair?.compat == true && !isFinishing &&
+        // DASH 定位后立刻误报播完时，仍按 MPD → 双轨兼容清单 → 合流的顺序重试。
+        if (completedPlayer === pairPlayer && debugPair != null && !isFinishing &&
             isSeekSettlingInto(video_now) &&
-            DashRoutingPolicy.endedDuringSeek(intendedSeekTargetMs, completedPlayer.currentPosition, video_all)
+            DashRoutingPolicy.endedDuringSeek(intendedSeekTargetMs, completedPlayer.currentPosition + dashStartMs, video_all)
         ) {
             video_now = intendedSeekTargetMs
-            returnToMuxed("DASH 定位失败，回退合流")
+            retryDashOrReturnToMuxed("DASH 定位失败，回退合流")
             return@setOnCompletionListener
         }
         finishWatching = true
@@ -496,6 +514,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
                 // 就是这条 `播放位置回跳>从 14798ms 退到 0ms（playerError=false 本地=false）`），
                 // 弹幕也还在按片尾对轴。
                 markSeekTarget(0L)
+                if (restartDashWindow(0L, play = true)) return@setOnCompletionListener
                 ijkPlayer!!.seekTo(0)
                 if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
                 ijkPlayer!!.start()
@@ -519,6 +538,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             finishWatching = false
             // 同 REPEAT_ONE：不更新 video_now 会把这条重播记成一次假「位置回跳」。
             markSeekTarget(0L)
+            if (restartDashWindow(0L, play = true)) return@setOnCompletionListener
             ijkPlayer!!.seekTo(0)
             if (hasDanmaku && mDanmakuView != null) seekDanmakuTo(0L)
             ijkPlayer!!.start()
@@ -692,6 +712,7 @@ internal fun PlayerActivity.controlVideoImpl() {
         reconnectLiveAfterBackground("手动恢复直播")
     } else {
         if (PlayerSurfaceRebindPolicy.shouldReplayFromStartOnResume(isLiveMode, video_now, video_all)) {
+            if (restartDashWindow(0L, play = true)) return
             if (interactionData != null && interactionData!!.edges != null &&
                 interactionData!!.edges!!.questions != null && !questionShown) {
                 if (!questionShown) {
@@ -766,7 +787,7 @@ internal fun PlayerActivity.repaintPausedSurfaceFrame(player: IjkMediaPlayer, re
     )
     runCatching { player.setVolume(0f, 0f) }
     try {
-        player.seekTo(targetPos)
+        if (!usesDashWindow) player.seekTo(targetPos)
         player.start()
     } catch (e: Exception) {
         Logu.e("surface", "暂停态重挂出帧启动失败：${e.message}")
@@ -1210,6 +1231,7 @@ private fun PlayerActivity.switchQuality(requestedQuality: Int) {
 
                 ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
                 progress_history = currentPosition
+                pendingInternalResumeMs = currentPosition
 
                 setDisplay()
             }
@@ -1244,7 +1266,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     runOnUiThread {
         if (!destroyed && mediaPlayer === ijkPlayer) dismissPrepareTimeout()
     }
-    video_all = ijkPlayer!!.duration.toInt()
+    video_all = (ijkPlayer!!.duration + dashStartMs).toInt()
     batteryUi.refreshFromLastBroadcast()
 
     // G03（26.11.13）：真实时长到这一刻才知道，立刻回填给弹幕窗口加载器。
@@ -1267,8 +1289,10 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     speakerWarnChecked = true
     // 弹窗还挂着（用户没选）时又走了一遍 prepare（直播回前台重连、后台自动切纯音频等）：
     // 不能因为「已经提醒过」就放行起播，否则弹窗期间照样出声。
-    val holdStart = needSpeakerWarn || awaitingSpeakerConfirm
-    awaitingSpeakerConfirm = holdStart
+    awaitingSpeakerConfirm = needSpeakerWarn || awaitingSpeakerConfirm
+    val pausedSeek = usesDashWindow && debugPair?.pauseAfterSeek == true
+    if (pausedSeek) debugPair = debugPair?.copy(pauseAfterSeek = false)
+    val holdStart = awaitingSpeakerConfirm || pausedSeek
 
     // 起播即申请音频焦点（幂等：切清晰度/重试会重建播放器再走一次本回调）；待外放确认时暂不申请。
     if (!holdStart) requestAudioFocusForPlayback()
@@ -1382,24 +1406,12 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     if (!isLiveMode) {
         // ⓪ 用户点了某个时间点（AI 总结章节 / 评论区时间戳）：它就是最终位置，
         //    压过下面两种历史进度，也不受"从上次位置播放"开关影响。取用后立刻清零。
+        val resumeTarget = if (usesDashWindow) dashStartMs else initialPositionMs()
         val explicitSeek = pendingExplicitSeekMs
         pendingExplicitSeekMs = 0L
         val internalResume = pendingInternalResumeMs
         pendingInternalResumeMs = -1L
-        val localPageResume = pendingLocalPageResumeMs
         pendingLocalPageResumeMs = 0L
-        val resumeTarget = when {
-            explicitSeek > 0 -> explicitSeek
-            // ① 本次会话内部重建（听视频切换 / 后台自动转纯音频 / 出错重试）必须无缝接回原位
-            internalResume >= 0 -> internalResume
-            // ② 系统重建本页：必须回到原位，且不受"从上次位置播放"开关影响
-            restoredFromSaveState -> progress_history
-            !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_FROM_LAST, true) -> 0L
-            // 本地切P 先按落盘时长筛过一次，这里按实际时长复验，避免文件换成更短版本后跳到片尾。
-            localPageResume > 0L -> LocalVideoProgress.resumeTargetMs(localPageResume, video_all.toLong())
-            // 首次进入且开关开启：按历史进度续播。
-            else -> progress_history
-        }
         // 起播时把弹幕时钟锚到视频位置（0 也要锚）。
         // DFM 的时钟是以 prepare 时刻为基准自走的（DrawHandler.PREPARE 里 mTimeBase = uptimeMillis），
         // 起播前那段缓冲时间里它会一直跑在视频前面；而我们的容差校正只改 timer、不改 mTimeBase，
@@ -1411,7 +1423,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
         markSeekTarget(resumeTarget)
         // 显式定位不做「>5 秒才算」的过滤：评论区里 0:02 这种短时间戳也是用户明确指的
         if (resumeTarget > 5 || explicitSeek > 0) {
-            ijkPlayer!!.seekTo(resumeTarget)
+            if (!usesDashWindow) ijkPlayer!!.seekTo(resumeTarget)
             Logu.d("进度跳转", resumeTarget.toString())
             // 只有"按历史进度续播"才提示；恢复现场 / 内部模式切换不该再提示一次
             if (explicitSeek <= 0 && internalResume < 0 && !restoredFromSaveState) {

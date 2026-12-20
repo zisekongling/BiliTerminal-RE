@@ -900,7 +900,7 @@ private fun PlayerActivity.showJumpTimeCard() {
  */
 private fun PlayerActivity.confirmJumpTime() {
     // 直播/未 prepare 时 duration<=0，没有「时间点」概念；菜单虽然已隐藏，这里再兜一次时序缝隙
-    val durationMs = ijkPlayer?.duration ?: 0L
+    val durationMs = if (isPrepared) video_all.toLong() else 0L
     if (durationMs <= 0L) {
         hideAllCards()
         return
@@ -1142,7 +1142,7 @@ internal fun PlayerActivity.initUI() {
             when (reattachAction) {
                 SurfaceReattachAction.ATTACH_ONLY -> Unit
                 SurfaceReattachAction.SEEK_CURRENT -> {
-                    ijkPlayer?.seekTo(video_now.toLong())
+                    if (!usesDashWindow) ijkPlayer?.seekTo(video_now.toLong())
                 }
                 SurfaceReattachAction.REPAINT_PAUSED -> {
                     mainHandler?.post {

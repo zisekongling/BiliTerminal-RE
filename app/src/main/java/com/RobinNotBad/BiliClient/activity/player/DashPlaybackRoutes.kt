@@ -24,6 +24,25 @@ internal fun PlayerActivity.dashVod() = isOnlineVideo && !isLiveMode && !isAudio
 /** 调试用：普通 UGC 在线点播（不含番剧，性能板/调试数据里的历史口径只统计投稿视频）。 */
 internal fun PlayerActivity.debugVod() = dashVod() && !isPgcPlayback()
 
+internal val PlayerActivity.usesDashWindow: Boolean
+    get() = pairPlayer != null && pairPlayer === ijkPlayer && debugPair?.compat == true
+
+internal val PlayerActivity.dashStartMs: Long
+    get() = if (usesDashWindow) dashProxy?.timelineStartMs ?: 0L else 0L
+
+/** 旧内核对分片清单直接 seek 会误报结束。沿用已选轨道，从目标分片重新打开。 */
+internal fun PlayerActivity.restartDashWindow(targetMs: Long, play: Boolean = isPlaying): Boolean {
+    if (!usesDashWindow || !isPrepared) return false
+    val pair = debugPair ?: return false
+    val target = targetMs.coerceIn(0L, (video_all - 1L).coerceAtLeast(0L))
+    pendingInternalResumeMs = target
+    debugPair = pair.copy(pauseAfterSeek = !play)
+    pairPlayer = null
+    dashRouteUrl = pair.original
+    playUrlOnUi(pair.original, null, "DASH", target)
+    return true
+}
+
 internal fun PlayerActivity.rendererName(mp: IjkMediaPlayer): String = when (mp.getReBiliRenderer()) {
     1 -> "Vulkan"; 2 -> "ES2"; 3 -> "ES3"; 4 -> "硬解直出"; 5 -> "原生窗口"; else -> "未知"
 }
