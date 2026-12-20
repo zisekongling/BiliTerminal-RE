@@ -270,6 +270,9 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     private fun renderSnapshot(snap: AudioPlaybackSnapshot) {
+        // 快照来自进程级单例服务；页面正在销毁时 StateFlow 仍可能把已排队的一帧送进来。
+        // 此时 Glide.with(this) 会直接拒绝已销毁的 Activity，先挡在渲染入口。
+        if (isFinishing || isDestroyed) return
         val main = mainHolder
         val track = snap.track
 
