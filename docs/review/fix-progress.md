@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 控制台崩溃三项修复（L0 已验，设备待验）**：
+  - **大字屏自动字号崩溃（崩溃 #476）**：`WatchChrome.fitSingleLine` 在 API 26+ 的封顶值与 `2 × scaledDensity` 下限可能相等（复现值都是 20.6875px），TextView `onLayout` 会抛 `Maximum auto-size text size … is less or equal to minimum …`。现由 `autoSizeRangePx` 统一计算范围：上限不足 2px 不开自动字号，其余把下限压到 `max - 1`；新增 4 例纯函数单测。对应提交 `5eec6bb67`。
+  - **API 19 通知动作图标（崩溃 #918 / #917 等一批 `Bad notification posted … Couldn't expand RemoteViews`）**：播放控制按钮直接使用矢量 `btn_player_play/pause`，API 19 的 RemoteViews 无法展开；新增 `notification_action_play/pause` 资源别名，基础 `values` 指向 `@mipmap/icon` 兜底，`values-v21` 才恢复矢量。对应提交 `9b208b88f`。
+  - **音频页销毁后仍渲染快照（崩溃 #703）**：`AudioPlayerActivity.renderSnapshot` 由进程级 AudioPlayerService 的 StateFlow 驱动，Activity 已 `isFinishing/isDestroyed` 时仍可能走到 `Glide.with(this)`，抛 `You cannot start a load for a destroyed activity`；在渲染入口直接返回。对应提交 `34940a2d9`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 '-Dkotlin.daemon.jvmargs=-Xmx3072m' --console=plain` → BUILD SUCCESSFUL；standard / coexist 两套 Debug APK 均生成；随后 `:app:testCoexistDebugUnitTest` → BUILD SUCCESSFUL。两个 flavor 各 450 suites / 4636 tests，0 failures、0 errors、0 skipped，`WatchChromeAutoSizeTest` 4/4。L0 只证明纯函数与编译，不证明设备表现。
+  - **未验证（真机/人工）**：API 26+ 大字体下进出视频页，顶栏标题不再崩；API 19 播放时通知动作按钮可展开（基础包兜底为应用图标，v21+ 保留播放/暂停矢量）；音频页在无网或曲目失败自动切下一首时销毁不再崩，且正常页面的封面与渲染不受影响。
+
 - **26.12.20 站内反馈 #529：动态页未加载完继续下滑后「最近更新的 UP 主」整块消失（L0 已验，真机待验）**：
   - **定位**：`DynamicActivity.recentUpList` 由 `loadRecentUpList()` 的后台线程提前改字段，adapter 自己的 `recentUpList` 要等主线程后续才同步。分页返回时却用 Activity 的 `showRecentUp()` 算插入偏移：Activity 已认为头条存在，adapter 的实际 `itemCount` 还没有这一项，`notifyItemRangeInserted` 因而多偏一位。同时 `addDynamic` 在网络回来时先 `setRefreshing(false)`，列表却要等主线程才追加；这段窗口继续下滑能并发再发一页、读到同一个 `offset`，两页响应还可能乱序。
   - **改法**：`DynamicAdapter.hasRecentUp()` 暴露 adapter 当前真实的头条状态，分页偏移改读它；`loadRecentUpList` 的请求结果只在主线程落到 Activity 与 adapter，并用请求序号丢弃晚到的旧响应；`addDynamic` 用 `feedRequestInFlight` 从发请求占到主线程追加结束，防止重叠分页。只改动态页两文件，移除 `refreshDynamic` 前重复的一次最近 UP 主请求。对应提交 `4284cb881`。
