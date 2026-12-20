@@ -1,7 +1,10 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
 import android.content.Intent
+import com.RobinNotBad.BiliClient.tutorial.TutorialStore
+import com.RobinNotBad.BiliClient.util.MsgUtil
 import android.os.Bundle
+import com.RobinNotBad.BiliClient.tutorial.PlayerButtonGuideActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
@@ -63,6 +66,19 @@ class SettingTerminalPlayerActivity : RefreshListActivity() {
         val current = taskPage
         var focus = -1
         if (current == null) {
+            if (!TutorialStore.playerGuideHidden) {
+                rows += SettingSection("nav", getString(R.string.player_guide_title), "",
+                    getString(R.string.player_guide_entry), "", SettingsAdapter.NavExtra(
+                        R.drawable.icon_setting_tutorial,
+                        onClick = { startActivity(Intent(this, PlayerButtonGuideActivity::class.java)) },
+                        onLongClick = {
+                            TutorialStore.playerGuideHidden = true
+                            render()
+                            MsgUtil.showMsg(getString(R.string.player_guide_hidden))
+                            true
+                        }
+                    ))
+            }
             for (task in Page.values()) rows += Catalog.pageRow(this, task)
         } else {
             val items = Catalog.items(this, current)

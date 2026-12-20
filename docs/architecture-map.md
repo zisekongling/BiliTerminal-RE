@@ -2577,6 +2577,7 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ### 7.60 播放器界面按钮：注册表 → 布局存档 → 槽位渲染三层，以及「收纳格就是一个空组」的实现坑（26.11.15）
 
+- **按钮图鉴**使用 `PlayerButtons.ALL` 的名称和图标。新增按钮时同步补充 `PlayerButtonGuide.descriptions`，由 `TutorialStoreTest` 核对覆盖范围。`Tutorials.playerButtons` 只供手动打开，管理页重看走 `PlayerButtonGuideActivity`，入口显隐与教程进度分别保存。
 - **三层各管一件事，改按钮只动第一层**：`player/PlayerButtons.kt` 是唯一注册表（`Button(key, nameRes, iconRes, settingsGroup, action, textOnly, mayHide)` + `ALL`）；`player/PlayerUiLayout.kt` 是**纯 Kotlin** 的存档编解码（`Region.LEFT(5)/RIGHT(5)/BOTTOM_LEFT(3)/BOTTOM_RIGHT(3)`、`Slot.Button` / `Slot.Group`，序列化串 `1;lock,speed;danmaku,rotate,{a+b};…`，非法结构整体回退 `DEFAULT`）；`player/PlayerButtonSlots.kt` 负责把 `activity_player.xml` 里 `button_pool` 的真身搬进四个区，同一个按钮摆在两处时**后摆的那处是影子**（点击转发 `primary.performClick()`）。
 - **收纳格＝空组，不是另一种按钮（26.11.15 第二轮统一）**：以前「更多」既是注册表里的一个按钮（`PlayerButtons.MORE`），又是收纳逻辑的开关，设置页因此有「加一个按钮」「加一个收纳格」两条入口且两者行为不同步。现在只有一个类型两种状态——`Slot.Group(keys)`：`keys` 非空＝固定组（逻辑与改造前完全一样），`keys` 为空＝**收纳格**（展开内容＝`PlayerUiLayout.unplacedKeys(layout)`，即没摆进任何槽位、含组内成员的按钮）。`PlayerButtons.MORE = "more"` 降级成**旧存档标记**（不在 `ALL` 里）：解析时独立的 `more` 单格、`{more}` 整组都迁移成空组，`{a+more}` 里的 `more` 清掉。组里 0 个或 1 个成员都**不拆散**（设置页移掉最后一个成员时这一格留着变回收纳格，删格子要单独点「移除这一格」）。
 - **坑 1：默认布局已经把 19 个按钮全摆满了**。`DEFAULT_RIGHT_GROUP` 含 11 项（含 seek_back / seek_forward），加上左 2 + 右 2 + 底 4 正好等于注册表里的**全部**按钮 → `PlayerUiLayout.unplacedKeys()` 恒为空 → 收纳格被 `refreshEmptyGroups()` 直接 `GONE`，表现是「设置页能加、播放页看不见」。**新增角色类按钮时故意不放进 `DEFAULT`**，收纳格才有内容；设置页的说明文案也把这条写明了。

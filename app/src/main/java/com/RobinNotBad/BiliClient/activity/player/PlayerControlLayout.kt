@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import android.app.Activity
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -141,6 +142,8 @@ internal fun PlayerActivity.findview() {
     text_audio_subtitle = findViewById(R.id.audio_subtitle)
 
     btn_video_info = findViewById(R.id.video_info_btn)
+    // 复用编辑器图标，但视频上方不随亮色主题变深。
+    btn_video_info.setColorFilter(ContextCompat.getColor(this, R.color.overlay_icon))
     jump_time_btn = findViewById(R.id.jump_time_btn)
     queue_mode_btn = findViewById(R.id.queue_mode_btn)
     seek_back_btn = findViewById(R.id.text_seek_back)

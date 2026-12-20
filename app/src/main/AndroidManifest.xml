@@ -230,6 +230,11 @@
             android:label="@string/pagename_feedback_stats"
             android:screenOrientation="locked" />
         <activity
+            android:name=".tutorial.PlayerButtonGuideActivity"
+            android:exported="false"
+            android:label="@string/player_guide_title"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".tutorial.TutorialPagerActivity"
             android:exported="false"
             android:label="@string/pagename_tutorial"

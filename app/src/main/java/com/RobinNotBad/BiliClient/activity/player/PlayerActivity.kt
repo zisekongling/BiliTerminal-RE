@@ -1435,7 +1435,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var interactionChoiceLayout: LinearLayout? = null
 
     internal var isShortVideoMode = false
-    internal lateinit var btn_video_info: TextView
+    internal lateinit var btn_video_info: ImageButton
 
     internal var viewPoints: MutableList<ViewPoint>? = null
     internal var viewPointAdapter: ViewPointAdapter? = null

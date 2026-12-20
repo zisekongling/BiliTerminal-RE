@@ -1201,16 +1201,15 @@
             app:srcCompat="@drawable/icon_folder"
             android:visibility="gone" />
 
-        <TextView
+        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:id="@+id/video_info_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:background="@android:color/transparent"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:text="@string/uitext_videoinfoactivity_002"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="12sp" />
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/uitext_videoinfoactivity_002"
+            android:background="?android:attr/selectableItemBackground"
+            android:padding="10dp"
+            android:scaleType="fitXY"
+            app:srcCompat="@drawable/icon_info" />
 
         <!--
             QQ#9 精确空降：点开输入时间点直接跳。
