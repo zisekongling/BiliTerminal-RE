@@ -185,7 +185,8 @@ public class MediaBarsTest {
                             }
                             try {
                                 ((Runnable) hide.get(a)).run();
-                                if (top.isShown() || seek.isShown() || !a.findViewById(R.id.control_layout).isShown()
+                                if (top.isShown() || seek.isShown() || a.findViewById(R.id.right_control).isShown()
+                                        || !a.findViewById(R.id.control_layout).isShown()
                                         || strip.isShown() != (font != 0.5f) || clock.isShown() != (font == 1f)) {
                                     problems.add(fixture + "：控制栏收起后时钟/电量或手势层显隐错误");
                                 }

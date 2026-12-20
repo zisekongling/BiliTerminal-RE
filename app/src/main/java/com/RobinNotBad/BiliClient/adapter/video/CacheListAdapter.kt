@@ -97,6 +97,8 @@ class CacheListAdapter(
     // 数据
     private var folderList: ArrayList<VideoFolder> = ArrayList()
     private var videoList: ArrayList<LocalVideo> = ArrayList()
+    /** 按 (externalRoot, title) 缓存互动视频判定结果，避免列表滑动时在主线程反复查盘；setData 时清空。 */
+    private val interactiveCacheMemo = HashMap<String, Boolean>()
 
     var currentFolderName: String = ""
 
@@ -212,8 +214,19 @@ class CacheListAdapter(
         folderList = folders
         videoList = videos
         currentFolderName = currentFolder
+        interactiveCacheMemo.clear()
         rebuildFlatList()
         notifyDataSetChanged()
+    }
+
+    private fun isInteractiveCache(video: LocalVideo, hostContext: Context): Boolean {
+        val root = video.externalRoot ?: return false
+        val key = root + "\u0000" + video.title
+        interactiveCacheMemo[key]?.let { return it }
+        val host = hostContext.hostActivityOrNull() ?: return false
+        val interactive = OptionalFeatures.isOfflineInteractionCache(host, video.title, root)
+        interactiveCacheMemo[key] = interactive
+        return interactive
     }
 
     /**
@@ -601,7 +614,7 @@ class CacheListAdapter(
             videoList.getOrNull(item.videoIndex) !== video
         ) return onBindViewHolder(holder, position)
 
-        if (detailsChanged in payloads) holder.showDetails(video)
+        if (detailsChanged in payloads) holder.showDetails(video, isInteractiveCache(video, holder.itemView.context))
         if (selectionChanged in payloads) {
             applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
         }
@@ -724,7 +737,7 @@ class CacheListAdapter(
         if (videoIndex < 0 || videoIndex >= videoList.size) return
         val video = videoList[videoIndex]
 
-        holder.showVideo(video, videoIndex)
+        holder.showVideo(video, videoIndex, isInteractiveCache(video, holder.itemView.context))
         applySelection(holder, holder.title, selectionMode && selectedVideoTitles.contains(video.title))
 
         // 同文件夹条目：监听器里现读多选 / 排序状态（理由见 bindFolderItem）
@@ -960,26 +973,21 @@ class CacheListAdapter(
             private set
         private var coverLoader: RequestManager? = null
 
-        fun showVideo(video: LocalVideo, videoIndex: Int) {
+        fun showVideo(video: LocalVideo, videoIndex: Int, interactive: Boolean = false) {
             boundVideo = video
             boundIndex = videoIndex
             title.text = video.title
-            showDetails(video)
+            showDetails(video, interactive)
             showCover(video)
         }
 
         @SuppressLint("SetTextI18n")
-        fun showDetails(video: LocalVideo) {
+        fun showDetails(video: LocalVideo, interactive: Boolean = false) {
             val size = String.format(Locale.CHINA, "%.1f", video.size / 1000000f) + "MB"
             val qualityTag = if (video.qualityList != null && video.qualityList!!.isNotEmpty())
                 " [" + video.qualityList!![0] + "]" else ""
             // 互动缓存的每个分镜都是独立 cid，扫出来的 pageList 不是普通合集的分 P；
-            // 只用来展示「互动视频」，不能让剧情分支数量伪装成页数。
-            val interactive = video.externalRoot?.let { root ->
-                itemView.context.hostActivityOrNull()?.let {
-                    OptionalFeatures.isOfflineInteractionCache(it, video.title, root)
-                }
-            } == true
+            // 只用来展示「互动视频」，不能让剧情分支数量伪装成页数（判定结果由 Adapter 缓存，避免滑动重复查盘）。
             // 反馈 #164：合集在列表里只有一条，不标页数用户会以为后面几集没缓存上。
             // 页数以磁盘上真扫到的 pageList 为准（下载中/没成品的那页不算）。
             val pageTag = if (!interactive && video.pageList != null && video.pageList!!.size > 1)

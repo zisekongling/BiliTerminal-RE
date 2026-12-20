@@ -221,16 +221,57 @@ public class NetWorkUtil {
         return requestGeneration != null && requestGeneration != currentGeneration;
     }
 
+    /**
+     * 优先筛选 IPv4 地址；当设备处于纯 IPv6 网络（无任何 IPv4 结果）时回退原列表，
+     * 避免返回空列表导致 OkHttp 直接抛 UnknownHostException 断网。
+     */
+    static List<InetAddress> preferIpv4(List<InetAddress> hosts) {
+        List<InetAddress> inet4Hosts = new ArrayList<>();
+        for (InetAddress host : hosts) {
+            if (host.getAddress().length == 4) inet4Hosts.add(host);
+        }
+        return inet4Hosts.isEmpty() ? hosts : inet4Hosts;
+    }
+
+    /**
+     * 校验手动 3xx 重定向目标是否安全允许自动跟随：
+     * 1. 目标必须落在 B 站域名白名单内；
+     * 2. 禁止 https → http 协议降级，防止携带登录 Cookie 的请求明文外泄。
+     */
+    static boolean shouldFollowRedirect(Request request, HttpUrl target) {
+        if (target == null || !isBilibiliHost(target.host())) {
+            return false;
+        }
+        if (request.isHttps() && !target.isHttps()) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 构造手动跟进重定向的新请求：303 保留 HEAD，其他方法转为 GET；301/302 的非 GET/HEAD 请求转为 GET 并清除请求体头。
+     */
+    static Request buildRedirectRequest(Request request, HttpUrl target, int nextHops, int responseCode) {
+        Request.Builder builder = request.newBuilder()
+                .url(target)
+                .tag(Integer.class, nextHops);
+        if ((responseCode == 303 && !"HEAD".equalsIgnoreCase(request.method()))
+                || ((responseCode == 301 || responseCode == 302)
+                && !"GET".equalsIgnoreCase(request.method())
+                && !"HEAD".equalsIgnoreCase(request.method()))) {
+            builder.method("GET", null)
+                    .removeHeader("Transfer-Encoding")
+                    .removeHeader("Content-Length")
+                    .removeHeader("Content-Type");
+        }
+        return builder.build();
+    }
+
     public static class Inet4Selector implements Dns {
         @NonNull
         @Override
         public List<InetAddress> lookup(@NonNull String hostname) throws UnknownHostException {
-            List<InetAddress> hosts = Dns.SYSTEM.lookup(hostname);
-            List<InetAddress> inet4Hosts = new ArrayList<>();
-            for (InetAddress host : hosts) {
-                if (host.getAddress().length == 4) inet4Hosts.add(host);
-            }
-            return inet4Hosts;    //筛选IPV4地址，IPV6请求有异常
+            return preferIpv4(Dns.SYSTEM.lookup(hostname));
         }
     }
 
@@ -274,7 +315,7 @@ public class NetWorkUtil {
                                 // 因此 Location 必须解析成绝对地址并落在 B 站域名白名单内才允许跟随。
                                 // 被劫持/伪造的 302 再也无法把凭据引到任意主机：命中不了就原样返回这枚 3xx。
                                 HttpUrl target = request.url().resolve(location);
-                                if (target == null || !isBilibiliHost(target.host())) {
+                                if (!shouldFollowRedirect(request, target)) {
                                     return response;
                                 }
                                 // 用 request tag 累计跳数，封死"白名单内互相跳转"构成的无限重定向环
@@ -284,11 +325,9 @@ public class NetWorkUtil {
                                     return response;
                                 }
                                 // 手动跟进重定向前必须先关闭原响应，否则连接泄漏
+                                int code = response.code();
                                 response.close();
-                                Request newRequest = request.newBuilder()
-                                        .url(target)
-                                        .tag(Integer.class, hops + 1)
-                                        .build();
+                                Request newRequest = buildRedirectRequest(request, target, hops + 1, code);
                                 return chain.proceed(newRequest);
                             }
                         }

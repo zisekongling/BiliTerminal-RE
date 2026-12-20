@@ -64,12 +64,20 @@ object OptionalFeatures {
     const val INPUT_KIND_IMAGE = 3
     const val INPUT_KIND_VIDEO = 4
 
-    private val holderMethods = HashMap<String, java.lang.reflect.Method?>()
+    /** ConcurrentHashMap 不允许存 null，用哨兵区分「已查过且不存在」与「尚未查过」。 */
+    private val MISSING_METHOD = Any()
+    private val holderMethods = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
-    /** 反射 `FeatureHolder` 的静态方法；按名字+参数类型缓存。找不到时返回 null。 */
+    /** 反射 `FeatureHolder` 的静态方法；按名字+参数类型线程安全缓存。找不到时返回 null。 */
     private fun holderMethod(name: String, vararg types: Class<*>): java.lang.reflect.Method? {
+        val h = holder ?: return null
         val key = name + '/' + types.joinToString(",") { it.name }
-        return holderMethods.getOrPut(key) { runCatching { holder?.getMethod(name, *types) }.getOrNull() }
+        val cached = holderMethods[key]
+        if (cached != null) return cached as? java.lang.reflect.Method
+        val resolved = runCatching { h.getMethod(name, *types) }.getOrNull()
+        // 兼容 minSdk 19：不用 API 24 的 computeIfAbsent，改用 Java 5 起就有的 putIfAbsent
+        holderMethods.putIfAbsent(key, resolved ?: MISSING_METHOD)
+        return resolved
     }
 
     /** 表冠适配总开关。 */
@@ -695,7 +703,7 @@ object OptionalFeatures {
      * 公开侧只在既有的 `when (type)` 分支都命不中时才问它，公开构建的点击行为不变。
      */
     fun handleVideoCardClick(context: Context, card: VideoCard): Boolean = try {
-        holder?.getMethod("handleVideoCardClick", Context::class.java, VideoCard::class.java)
+        holderMethod("handleVideoCardClick", Context::class.java, VideoCard::class.java)
             ?.invoke(null, context, card) as? Boolean ?: false
     } catch (e: Throwable) {
         Logu.w("OptionalFeatures", "handleVideoCardClick failed: " + e.message)
@@ -708,7 +716,7 @@ object OptionalFeatures {
      * 私有侧的卡片封面可能带 query 串，加高画质后缀会 404，所以由它自己给出最终地址。
      */
     fun coverUrlOverride(card: VideoCard): String? = try {
-        holder?.getMethod("coverUrlOverride", VideoCard::class.java)
+        holderMethod("coverUrlOverride", VideoCard::class.java)
             ?.invoke(null, card) as? String
     } catch (e: Throwable) {
         null
@@ -716,7 +724,7 @@ object OptionalFeatures {
 
     /** 长按卡片时的「快速缓存」是否跳过（私有侧的卡片没有 B 站 aid/cid）。 */
     fun skipQuickCache(card: VideoCard): Boolean = try {
-        holder?.getMethod("skipQuickCache", VideoCard::class.java)
+        holderMethod("skipQuickCache", VideoCard::class.java)
             ?.invoke(null, card) as? Boolean ?: false
     } catch (e: Throwable) {
         false

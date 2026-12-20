@@ -130,7 +130,9 @@ public class CenterThreadPool {
                 T value = future.get();
                 CenterThreadPool.runOnUiThread(() -> consumer.accept(value));
             } catch (Exception e) {
-                onFailure.accept(e);
+                // 与成功回调保持一致，切回主线程：调用方（如 ReplyInfoActivity.onPullDataFailed）
+                // 会直接操作 View / SwipeRefreshLayout，在 IO 线程回调会触发 CalledFromWrongThreadException。
+                CenterThreadPool.runOnUiThread(() -> onFailure.accept(e));
             }
         });
     }
