@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -54,6 +55,7 @@ import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.RoundModePolicy
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
@@ -132,7 +134,16 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isRoundMode = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+        // 圆表默认走圆屏布局；设置里显式开关过就听用户的（反馈 #688）
+        val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
+            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        } else {
+            null
+        }
+        isRoundMode = RoundModePolicy.resolveRoundMode(
+            explicitPreference = explicitRound,
+            deviceRound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
+        )
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))
 

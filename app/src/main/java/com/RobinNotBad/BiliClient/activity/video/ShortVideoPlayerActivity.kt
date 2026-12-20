@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.activity.video
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
 import android.view.MotionEvent
@@ -14,6 +15,7 @@ import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.RoundModePolicy
 import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.ui.widget.SwipePageLayout
 import com.RobinNotBad.BiliClient.util.AudioOutputDetector
@@ -175,9 +177,20 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      *
      * 本页顶栏在 ViewPager item 里，`BaseActivity.setRound()` 找不到 `R.id.pageName` 会整体跳过，
      * 所以圆屏留白要由 [PageHolder.applyRoundInsets] 自己加。
+     * 圆表上没手动开过圆屏适配时也默认启用（反馈 #688）；显式设过则以设置为准。
      */
     internal val roundAdapted: Boolean
-        get() = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        get() {
+            val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
+                SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+            } else {
+                null
+            }
+            return RoundModePolicy.resolveRoundMode(
+                explicitPreference = explicitRound,
+                deviceRound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
+            )
+        }
 
     /** 圆屏适配的基准边距，与 `PlayerActivity.initUI()` 同口径（屏宽 3%）。 */
     internal val roundPadding: Int
