@@ -246,6 +246,7 @@ internal fun PlayerActivity.onDestroyImpl(callSuper: () -> Unit) {
     debugPair = null
     dashProxy?.close()
     dashProxy = null
+    closeHttpProxy()
     dismissPrepareTimeout()
     // 无条件清理：系统因内存压力/"不保留活动"销毁本页时 isFinishing == false，
     // 旧代码在此提前 return 会跳过 ijkPlayer/Timer/WebSocket/EventBus 的全部释放，

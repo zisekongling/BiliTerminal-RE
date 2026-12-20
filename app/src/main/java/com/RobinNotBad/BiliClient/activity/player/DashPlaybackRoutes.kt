@@ -198,6 +198,7 @@ fun PlayerActivity.resetDashState() {
     dashPreload = null
     runCatching { dashProxy?.close() }
     dashProxy = null
+    closeHttpProxy()
 }
 
 /** 把用户选的清晰度落到这条视频真正支持的一档上（未知时原样返回）。 */

@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -410,7 +411,7 @@ class ImageViewerActivity : BaseActivity() {
     private fun applyRoundLayout() {
         // onCreate 里缺参数提前 return 时，这个方法仍可能被 onStart 调到
         if (!::titleView.isInitialized || !::imageList.isInitialized) return
-        roundLayout = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        roundLayout = RoundScreenCompat.isRoundModeEnabled(this)
         pageCountView.visibility = if (roundLayout) View.GONE else View.VISIBLE
         titleView.text = if (roundLayout) pageLabel(viewPager.currentItem)
         else getString(R.string.pagename_image_viewer)

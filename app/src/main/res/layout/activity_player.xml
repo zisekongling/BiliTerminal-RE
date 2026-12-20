@@ -116,6 +116,18 @@
         android:clipToPadding="false"
         android:defaultFocusHighlightEnabled="false">
 
+        <TextView
+            android:id="@+id/player_swipe_level"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerInParent="true"
+            android:background="?attr/playerHintSurface"
+            android:padding="12dp"
+            android:textColor="?attr/playerOnSurface"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- 横划调进度的浮层：屏幕正中一张竖排三行的卡片
              （上排加减秒数 / 中排进度条 / 下排「目标 / 总时长 · 百分比」）。
              原先它贴着底栏上沿，矮屏上会被底部中央的「取消」胶囊压住，

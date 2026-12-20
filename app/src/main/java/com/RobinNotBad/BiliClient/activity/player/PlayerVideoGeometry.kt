@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.content.pm.PackageManager
 import android.graphics.Matrix
@@ -135,7 +136,7 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
         padding.h,
         padding.top,
         padding.bottom,
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        RoundScreenCompat.isRoundModeEnabled(this)
     )
     applyPlayerContentPadding(insets)
     val softwareLandscape = swapIfSoftwareLandscape &&

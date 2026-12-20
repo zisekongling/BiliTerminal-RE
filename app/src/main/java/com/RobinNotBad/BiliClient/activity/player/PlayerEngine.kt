@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashSettings
+import com.RobinNotBad.BiliClient.player.HttpPlaybackProxy
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.MultiPageProgressStore
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
@@ -352,10 +353,14 @@ internal fun PlayerActivity.headersFor(url: String): HashMap<String, String> {
     )
 }
 
-/** Only Bilibili native VOD: live, local, third-party, short-video and external routes stay unchanged. */
+/**
+ * 普通播放器的在线直连入口：B 站原生点播仍优先走合流回环；其余 http(s) 地址（直播、第三方源等）
+ * 走通用回环代理。本地路径保持直连，代理建不起来时才回退直连。
+ */
 private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: String) {
     dashProxy?.close()
     dashProxy = null
+    closeHttpProxy()
     if (dashVod() && vodRouting.bypassRelayFor != url) {
         try {
             val proxy = DashPlaybackProxy(listOf(url), emptyList(), 0,
@@ -370,7 +375,25 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
             Logu.w("播放", "合流回环不可用：${e.javaClass.simpleName}，使用直连")
         }
     }
+    if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+        try {
+            val proxy = HttpPlaybackProxy(url, headersFor(url))
+            httpProxy = proxy
+            Logu.d("播放", "在线直连>回环代理")
+            mp.setDataSource(proxy.url())
+            return
+        } catch (e: Exception) {
+            closeHttpProxy()
+            Logu.w("播放", "在线直连回环不可用：${e.javaClass.simpleName}，使用直连")
+        }
+    }
     mp.setDataSource(url, headersFor(url))
+}
+
+/** 关闭在线直连回环代理（直播、合流、第三方源等）；可重复调用。 */
+internal fun PlayerActivity.closeHttpProxy() {
+    runCatching { httpProxy?.close() }
+    httpProxy = null
 }
 
 internal fun PlayerActivity.MPPrepare(nowurl: String) {
@@ -382,6 +405,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     bufferingAdvanceTicks = 0
     // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
     releaseAudioTrack()
+    closeHttpProxy()
     ijkPlayer!!.setOnPreparedListener(this)
     // 任何一次新的载入（切P / 切清晰度 / 出错重试）都要清掉上一次的错误态，
     // 否则重试后 controlVideo() 仍会认为处于错误态而再次走重新载入分支。
@@ -1160,6 +1184,7 @@ private fun PlayerActivity.switchQuality(requestedQuality: Int) {
                 vodRouting.bypassRelayFor = null
                 dashProxy?.close()
                 dashProxy = null
+                closeHttpProxy()
                 val chosenRoute = selection?.pair
                 selection?.heights?.takeIf { it.isNotEmpty() }?.let {
                     dashQnHeights = it

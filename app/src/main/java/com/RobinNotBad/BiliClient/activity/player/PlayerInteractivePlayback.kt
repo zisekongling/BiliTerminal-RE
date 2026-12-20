@@ -257,6 +257,8 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
 
                 releaseAudioTrack()
                 audioTrackUrl = null
+                // 先断开回环代理，再让 native 收尾，避免 release 等一条仍挂着的上游读。
+                closeHttpProxy()
                 ijkPlayer?.stop()
                 ijkPlayer?.release()
                 releaseDanmaku()

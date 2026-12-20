@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.util.view
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.app.Activity
 import android.view.View
@@ -89,13 +90,13 @@ object TopbarActions {
      */
     fun showActionSlot(activity: Activity) {
         val slot = actionSlot(activity) ?: return
-        place(slot, placementOf(isRoundMode()))
+        place(slot, placementOf(isRoundMode(activity)))
         slot.visibility = View.VISIBLE
         layoutTopbar(activity)
     }
 
-    private fun isRoundMode(): Boolean =
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    private fun isRoundMode(activity: Activity): Boolean =
+        RoundScreenCompat.isRoundModeEnabled(activity)
 
     private fun place(slot: View, placement: Placement) {
         val params = slot.layoutParams as? RelativeLayout.LayoutParams ?: return
@@ -145,7 +146,7 @@ object TopbarActions {
         val share = activity.findViewById<View>(R.id.btn_share) ?: return
         val params = share.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE
-        val round = isRoundMode()
+        val round = isRoundMode(activity)
         val target = shareAnchorOf(round, slotVisible)
         params.removeRule(RelativeLayout.START_OF)
         params.removeRule(RelativeLayout.LEFT_OF)
@@ -182,7 +183,7 @@ object TopbarActions {
      * CENTER_HORIZONTAL 排的，再叠一条 START_OF 会两边打架，因此这一档直接返回。
      */
     fun anchorTitle(activity: Activity) {
-        if (placementOf(isRoundMode()) != Placement.BESIDE_CLOCK) return
+        if (placementOf(isRoundMode(activity)) != Placement.BESIDE_CLOCK) return
         val title = activity.findViewById<TextView>(R.id.pageName) ?: return
         val params = title.layoutParams as? RelativeLayout.LayoutParams ?: return
         val slotVisible = actionSlot(activity)?.visibility == View.VISIBLE

@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -44,6 +45,7 @@ import kotlin.math.abs
 
 @SuppressLint("ClickableViewAccessibility")
 internal fun PlayerActivity.setVideoGestures() {
+    val levels = PlayerLevelGesture(this)
     val doubleTapSeekEnabled = SharedPreferencesUtil.getBoolean("player_doubletap_seek", false)
     swipeSeekEnabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_SWIPE_SEEK, false)
 
@@ -116,6 +118,7 @@ internal fun PlayerActivity.setVideoGestures() {
 
             if (!gesture_scaled && gesture_scaling) gesture_scaled = true
 
+            val adjusting = levels.onTouch(event)
             when (action) {
                 MotionEvent.ACTION_MOVE -> {
                     if (singleTouch) {
@@ -128,7 +131,7 @@ internal fun PlayerActivity.setVideoGestures() {
                         } else {
                             // 诊断要知道横滑门闸有没有吃掉这次 MOVE，所以先把结果存下来再判。
                             // 语义与原来的短路写法完全一致：只在「这一轮没在捏合」时才调它。
-                            val seekHandled = handleSwipeSeekTouch(event)
+                            val seekHandled = adjusting || handleSwipeSeekTouch(event)
                             if (!seekHandled &&
                                 (!isVideoZoomed() || doublemove_enabled)
                             ) {
@@ -225,7 +228,7 @@ internal fun PlayerActivity.setVideoGestures() {
                 return@setOnTouchListener true
             }
             doubleTapGestureDetector?.onTouchEvent(motionEvent)
-            handleSwipeSeekTouch(motionEvent)
+            if (!levels.onTouch(motionEvent)) handleSwipeSeekTouch(motionEvent)
             if (motionEvent.action == MotionEvent.ACTION_UP ||
                 motionEvent.action == MotionEvent.ACTION_CANCEL
             ) {
@@ -623,7 +626,7 @@ internal fun PlayerActivity.changeVideoSize() {
 
     applyAutoOrientationIfNeeded(width, height)
 
-    if (SharedPreferencesUtil.getBoolean("player_ui_round", false)) {
+    if (RoundScreenCompat.isRoundModeEnabled(this)) {
         val videoMul = height.toFloat() / width.toFloat()
         val sqrt = Math.sqrt((screen_width * screen_width / ((height.toDouble() * height / (width * width)) + 1)).toDouble())
         video_height = (sqrt * videoMul + 0.5).toInt()

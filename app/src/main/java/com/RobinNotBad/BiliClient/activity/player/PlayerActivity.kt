@@ -46,6 +46,7 @@ import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.DashCloudConfig
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
+import com.RobinNotBad.BiliClient.player.HttpPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashPreload
 import com.RobinNotBad.BiliClient.player.DashPreloadManager
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
@@ -1200,6 +1201,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         val servedQn: Int = 0)
     internal var debugPair: DebugPair? = null
     internal var dashProxy: DashPlaybackProxy? = null
+    /** 在线直连（直播、合流、第三方源等）的回环 HTTP 代理；TLS 交给 OkHttp，IJK 只连本机明文地址。 */
+    internal var httpProxy: HttpPlaybackProxy? = null
     /** 从「开始播放」到首帧真正渲染（MEDIA_INFO_VIDEO_RENDERING_START）的耗时，看板显示用。 */
     @Volatile internal var firstFrameStartMs = 0L
     @Volatile internal var firstFrameCostMs = -1L

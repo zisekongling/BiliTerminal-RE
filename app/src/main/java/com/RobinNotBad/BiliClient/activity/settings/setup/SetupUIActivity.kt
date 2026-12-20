@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.settings.setup
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -41,7 +42,7 @@ class SetupUIActivity : BaseActivity() {
         )
 
         val round = findViewById<SwitchCompat>(R.id.switch_round)
-        round.isChecked = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+        round.isChecked = RoundScreenCompat.isRoundModeEnabled(this)
         round.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 uiPaddingH.setText("5")

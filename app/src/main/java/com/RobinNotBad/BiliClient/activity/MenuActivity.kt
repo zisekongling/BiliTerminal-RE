@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -737,9 +738,7 @@ class MenuActivity : BaseActivity() {
     }
 
     /** 圆屏判定：真正圆屏（API 23+ 的 `Configuration.isScreenRound`），或者用户手动开了圆屏适配。 */
-    private fun isRoundScreen(): Boolean =
-        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound) ||
-                SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    private fun isRoundScreen(): Boolean = RoundScreenCompat.isRoundScreen(this)
 
     /**
      * 给 [R.id.menu_layout] 配内边距。

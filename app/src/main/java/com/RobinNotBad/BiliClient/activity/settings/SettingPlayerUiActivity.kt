@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.settings
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -95,7 +96,7 @@ class SettingPlayerUiActivity : BaseActivity() {
      * 仅在圆屏适配开启时改布局，方屏与其他页面的顶栏保持不变。
      */
     private fun adaptRoundTopbar() {
-        if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+        if (!RoundScreenCompat.isRoundModeEnabled(this)) return
         val density = resources.displayMetrics.density
         val title = findViewById<TextView>(R.id.pageName)
         val full = findViewById<TextView>(R.id.btnFull)

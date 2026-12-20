@@ -76,14 +76,16 @@ class SettingTerminalPlayerActivity : RefreshListActivity() {
                         expanded += fold
                         focus = rows.size
                     }
-                    val state = getString(if (fold in expanded) R.string.reorganize_player_collapse else R.string.reorganize_player_expand)
+                    val isExpanded = fold in expanded
+                    val state = getString(if (isExpanded) R.string.reorganize_player_collapse else R.string.reorganize_player_expand)
                     val count = group.count { it.section.id.isNotBlank() && SharedPreferencesUtil.contains(it.section.id) }
                     val summary = if (count == 0) state else getString(R.string.reorganize_player_changed, state, count)
-                    rows += Catalog.nav(this, fold.title, summary, current.icon) {
+                    val trailing = if (isExpanded) R.drawable.icon_setting_chevron_up else R.drawable.icon_setting_chevron_down
+                    rows += Catalog.nav(this, fold.title, summary, foldIcon(fold), trailing) {
                         if (!expanded.remove(fold)) expanded.add(fold)
                         render()
                     }
-                    if (fold !in expanded) continue
+                    if (!isExpanded) continue
                 }
                 for (item in group) {
                     if (Catalog.prerequisite(item.route.key) != null) continue
@@ -112,6 +114,21 @@ class SettingTerminalPlayerActivity : RefreshListActivity() {
         setAdapter(adapter)
         if (focus >= 0) highlight(focus)
         else if (scrollState != null) recyclerView.layoutManager?.onRestoreInstanceState(scrollState)
+    }
+
+    private fun foldIcon(fold: Fold): Int = when (fold) {
+        Fold.DASH -> R.drawable.icon_setting_updates
+        Fold.VOLUME -> R.drawable.icon_setting_sound
+        Fold.LISTEN -> R.drawable.icon_setting_habits
+        Fold.FILTER -> R.drawable.icon_setting_danmaku
+        Fold.SCENE -> R.drawable.icon_setting_player_ui
+        Fold.LOAD -> R.drawable.icon_setting_download
+        Fold.COLLECTION -> R.drawable.icon_setting_favorites
+        Fold.GESTURES -> R.drawable.icon_setting_gesture
+        Fold.LONGPRESS -> R.drawable.icon_setting_long_press
+        Fold.TOP -> R.drawable.icon_setting_island
+        Fold.COMPAT -> R.drawable.icon_setting_engine
+        Fold.DEBUG -> R.drawable.icon_setting_lab
     }
 
     private fun note(text: String) = SettingSection("note", "", "", text, "")

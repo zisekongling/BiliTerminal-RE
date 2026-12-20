@@ -1,4 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.appearance
+import com.RobinNotBad.BiliClient.BiliTerminal
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.app.Activity
 import android.view.View
@@ -38,7 +40,7 @@ object RoundListEffect {
     /** 效果总开关：实验开关、圆屏模式（player_ui_round）都开且未开省电模式才生效。 */
     fun isEnabled(): Boolean = PowerSavePolicy.allowRoundListEffect(
         SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false),
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false),
+        BiliTerminal.context?.let { RoundScreenCompat.isRoundModeEnabled(it) } ?: false,
         PowerSaveManager.isEnabled()
     )
 

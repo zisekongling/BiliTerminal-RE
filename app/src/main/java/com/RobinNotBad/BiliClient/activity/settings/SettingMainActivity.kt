@@ -161,7 +161,7 @@ class SettingMainActivity : InstanceActivity() {
         buildUIGroup()
         buildContentGroup()
         buildBangumiGroup()
-        addGroup(R.drawable.icon_setting_sliders, getString(R.string.reorganize_groups_watch),
+        addGroup(R.drawable.icon_setting_watch, getString(R.string.reorganize_groups_watch),
             getString(R.string.reorganize_groups_watch_desc), "watch")
         buildDownloadGroup()
         buildMigrationGroup()
@@ -169,7 +169,7 @@ class SettingMainActivity : InstanceActivity() {
         buildAccountGroup()
         buildDisguiseGroup()
         if (SettingsPlugins.managementOrNull() != null) {
-            addGroup(R.drawable.icon_setting_group_box, getString(R.string.reorganize_plugin_title),
+            addGroup(R.drawable.icon_setting_plugin, getString(R.string.reorganize_plugin_title),
                 getString(R.string.reorganize_plugin_desc), "plugins") {
                 SettingsPlugins.managementOrNull()?.open(this) ?: reload()
             }

@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.util
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import com.RobinNotBad.BiliClient.util.UiText
 
@@ -1086,7 +1087,7 @@ object TerminalDialog {
             )
             // 圆屏适配打开时再收一次：0.9 × 0.94 的框在圆形表盘上四角落在圆外，
             // 条目越多、弹窗越高，被表盘切掉的越多（见 DialogSizing.roundBox）。
-            val box = if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false))
+            val box = if (RoundScreenCompat.isRoundModeEnabled(dialog.context))
                 DialogSizing.roundBox(frame, minOf(screen[0], screen[1]))
             else
                 DialogSizing.Box(DialogSizing.width(frame), DialogSizing.heightBudget(frame))

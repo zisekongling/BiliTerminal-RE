@@ -427,6 +427,7 @@ internal fun PlayerActivity.reconnectLiveAfterBackground(reason: String) {
     detachSurface()
     val oldPlayer = ijkPlayer
     ijkPlayer = null
+    closeHttpProxy()
     releaseAudioTrack()
 
     loading_info.visibility = View.VISIBLE
@@ -514,6 +515,7 @@ internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video
             bufferingAdvanceTicks = 0
             syncKeepScreenOn()
             releaseAudioTrack()
+            closeHttpProxy()
             if (ijkPlayer != null) {
                 ijkPlayer!!.stop()
                 ijkPlayer!!.release()
@@ -832,6 +834,7 @@ internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, no
     ijkPlayer = null
     dashProxy?.close()
     dashProxy = null
+    closeHttpProxy()
     // 同反馈 #117：release() 的 native 收尾（关 TLS 连接等）可能很慢，
     // 留在主线程会把「点轨道切流」卡成 ANR。stop 后交后台线程释放。
     oldPlayer?.stop()

@@ -43,9 +43,9 @@ internal object PlayerSettingsCatalog {
         return nav(context, page.title, summary, page.icon) { open(context, page) }
     }
 
-    fun nav(context: Context, title: Int, summary: String, icon: Int, click: () -> Unit) =
+    fun nav(context: Context, title: Int, summary: String, icon: Int, trailingIcon: Int = 0, click: () -> Unit) =
         SettingSection("nav", context.getString(title), "", summary, "",
-            SettingsAdapter.NavExtra(icon, { click() }))
+            SettingsAdapter.NavExtra(icon, { click() }, trailingIconRes = trailingIcon))
 
     private fun engineName(context: Context): String = context.getString(
         when (Prefs.getString(K.PLAYER, "null")) {

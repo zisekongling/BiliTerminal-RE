@@ -1088,7 +1088,7 @@ class SettingGroupActivity : RefreshListActivity() {
      * 让另一行跟着变。
      */
     private fun onRoundListToggled(enabled: Boolean) {
-        val roundMode = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
         if (!RoundListSwitchPolicy.turnsOnRoundMode(roundMode, enabled)) return
         applyRoundMode(true)
         MsgUtil.showMsg(getString(R.string.msg_round_list_enable_round_mode))
@@ -1330,15 +1330,15 @@ class SettingGroupActivity : RefreshListActivity() {
                 })
             }
         }
-        subGroup("watch_back", R.drawable.icon_setting_sliders)
+        subGroup("watch_back", R.drawable.icon_setting_back_exit)
         val keyRow = NonPlayerSettings.row("key_binding")
         nav(R.drawable.icon_setting_key, getString(keyRow.title), getString(keyRow.desc)) {
             startActivity(Intent(this, KeyBindingActivity::class.java))
         }
-        subGroup("watch_long", R.drawable.icon_setting_sliders)
-        subGroup("watch_perf", R.drawable.icon_setting_lab)
+        subGroup("watch_long", R.drawable.icon_setting_long_press)
+        subGroup("watch_perf", R.drawable.icon_setting_power)
         if (OptionalFeatures.inputSettingsSections(this).isNotEmpty()) {
-            subGroup("watch_input", R.drawable.icon_setting_sliders)
+            subGroup("watch_input", R.drawable.icon_setting_crown)
         }
     }
 
@@ -1346,7 +1346,7 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun buildNonPlayerGroup(groupType: String) {
         if (groupType == "browse_search") {
             val catTitle = getString(R.string.reorganize_groups_search_categories)
-            nav(R.drawable.icon_menu_search, catTitle, getString(R.string.settingtext_settinggroupactivity_043)) {
+            nav(R.drawable.icon_setting_search_cfg, catTitle, getString(R.string.settingtext_settinggroupactivity_043)) {
                 startActivity(Intent(this, SettingSearchActivity::class.java))
             }
         }

@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.settings
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.Manifest
 import android.content.Intent
@@ -142,7 +143,7 @@ class UpdateActivity : BaseActivity() {
         descScroll = findViewById(R.id.desc_scroll)
         weseeBtn = findViewById(R.id.wesee_btn)
         saveBtn = findViewById(R.id.save_btn)
-        if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+        if (RoundScreenCompat.isRoundModeEnabled(this)) {
             // 更新页底部是通栏 MaterialButton：2 倍字号下长文案会顶出圆弦，
             // 紧屏按与其他页相同的 1.25 倍封顶并按按钮宽度自动缩字。
             listOf(cancelBtn, downloadBtn, saveBtn, cancelDownloadBtn, retryBtn).forEach { button ->

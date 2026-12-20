@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.model.Collection
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.AudioMediaSession
+import com.RobinNotBad.BiliClient.player.HttpPlaybackProxy
 import com.RobinNotBad.BiliClient.player.IjkAudioOptions
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
@@ -97,6 +98,8 @@ class AudioPlayerService : Service() {
     private lateinit var audioManager: AudioManager
 
     private var ijkPlayer: IjkMediaPlayer? = null
+    /** 在线听歌经应用层回环绕过 IJK 旧 TLS 栈；本地缓存直连文件，不走代理。 */
+    private var httpProxy: HttpPlaybackProxy? = null
     /** 隔离的 MediaSession 句柄：声明为 Any 防止 API 19 类加载校验崩溃。 */
     private var mediaSessionHandle: Any? = null
 
@@ -883,7 +886,12 @@ class AudioPlayerService : Service() {
                     thirdPartyReferer = null,
                     thirdPartyUserAgent = null
                 )
-                mp.setDataSource(dataSource, headers)
+                val proxy = createHttpProxy(dataSource, headers)
+                if (proxy != null) {
+                    mp.setDataSource(proxy.url())
+                } else {
+                    mp.setDataSource(dataSource, headers)
+                }
                 mainHandler.postDelayed(startupWatchdog, STARTUP_WATCHDOG_MS)
             }
             mp.prepareAsync()
@@ -895,6 +903,21 @@ class AudioPlayerService : Service() {
                 onTrackFailed(getString(R.string.audio_err_local_file))
             }
         }
+    }
+
+    private fun createHttpProxy(sourceUrl: String, headers: Map<String, String>): HttpPlaybackProxy? {
+        closeHttpProxy()
+        return try {
+            HttpPlaybackProxy(sourceUrl, headers).also { httpProxy = it }
+        } catch (e: Exception) {
+            Logu.w(TAG, "音频回环代理启动失败，回退直连：${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun closeHttpProxy() {
+        runCatching { httpProxy?.close() }
+        httpProxy = null
     }
 
     private fun tryNextCandidateOrFail(reason: String) {
@@ -1704,6 +1727,7 @@ class AudioPlayerService : Service() {
             } catch (_: Throwable) {
             }
         }
+        closeHttpProxy()
     }
 
     private fun publishTreeMeta(statusText: String? = null) {

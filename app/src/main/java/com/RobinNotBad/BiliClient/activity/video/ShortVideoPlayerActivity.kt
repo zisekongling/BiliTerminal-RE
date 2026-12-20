@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.video
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -177,7 +178,7 @@ class ShortVideoPlayerActivity : InstanceActivity() {
      * 所以圆屏留白要由 [PageHolder.applyRoundInsets] 自己加。
      */
     internal val roundAdapted: Boolean
-        get() = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        get() = RoundScreenCompat.isRoundModeEnabled(this)
 
     /** 圆屏适配的基准边距，与 `PlayerActivity.initUI()` 同口径（屏宽 3%）。 */
     internal val roundPadding: Int

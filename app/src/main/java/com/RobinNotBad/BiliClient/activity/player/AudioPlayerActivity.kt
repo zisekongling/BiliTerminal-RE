@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.player
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
@@ -119,7 +120,7 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isRoundMode = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+        isRoundMode = RoundScreenCompat.isRoundModeEnabled(this)
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))
 

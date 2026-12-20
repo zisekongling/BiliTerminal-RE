@@ -142,7 +142,7 @@ object TopbarIsland {
      * 自己的键设过就完全听用户的；没设过才继承旧行为（跟随圆屏适配），并把继承结果落盘一次——
      * 之后关掉圆屏适配不会连带关掉灵动岛。判据本身在 `IslandPolicy.resolveEnabled`。
      */
-    private fun isEnabled(): Boolean {
+    private fun isEnabled(activity: Activity): Boolean {
         // 总闸关着时一律不挂载，并把残留的 true 落回 false，避免存档状态与界面不一致。
         if (!IslandPolicy.FEATURE_ENABLED) {
             SharedPreferencesUtil.putBoolean(SettingsKeys.TOPBAR_ISLAND, false)
@@ -156,7 +156,7 @@ object TopbarIsland {
         }
         val enabled = IslandPolicy.resolveEnabled(
             explicit,
-            prefs.getBoolean(SettingsKeys.UI_ROUND, false)
+            RoundScreenCompat.isRoundModeEnabled(activity)
         )
         // 继承结果无论真假都落盘一次：只落 true 的话，圆屏关着的新用户这里永远没有显式值，
         // 以后自己打开圆屏适配时会被「继承」逻辑顺手打开灵动岛，与「两个开关互不影响」矛盾。
@@ -337,7 +337,7 @@ object TopbarIsland {
             if (titleNudged) return
             // 只有圆屏适配把时钟居中、胶囊与标题上下叠在一起时才需要避让；
             // 方屏时钟靠右，标题与胶囊在同一行不重叠，别平白把顶栏抬高。
-            if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) return
+            if (!RoundScreenCompat.isRoundModeEnabled(activity)) return
             titleNudged = true
             val title = top.findViewById<TextView>(R.id.pageName)
             if (title?.layoutParams is RelativeLayout.LayoutParams && origTitleTopMargin == null) {

@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.ui.widget
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.graphics.Canvas
 import android.graphics.Color
@@ -9,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.view.Gravity
 import android.view.View
+import android.content.Context
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -46,7 +48,7 @@ import java.util.WeakHashMap
 object RoundBottomBar {
 
     /** 圆屏适配开关。与 `BaseActivity.setRound()`、`TopbarIsland` 读同一个键。 */
-    fun isRound(): Boolean = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    fun isRound(context: Context): Boolean = RoundScreenCompat.isRoundModeEnabled(context)
 
     /** 两侧渐隐占底栏宽度的比例（设计稿 A 方案约 10% 起淡）。 */
     private const val FADE_FRACTION = 0.10f
@@ -155,7 +157,7 @@ object RoundBottomBar {
             compactTextButtons(bar)
             compacted[bar] = true
         }
-        if (!isRound()) return
+        if (!isRound(activity)) return
         val orig = originals.getOrPut(bar) {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
@@ -545,7 +547,7 @@ object RoundBottomBar {
                 moreText: CharSequence = "⋯",
                 includeSquare: Boolean = false
             ): Overflow? {
-                if (!includeSquare && !isRound()) return null
+                if (!includeSquare && !isRound(activity)) return null
                 inset(activity, bar)
                 return Overflow(activity, bar, priorityIds, maxPrimary, moreText)
             }

@@ -117,7 +117,7 @@ internal class LocalCacheBottomBar(
                 R.id.btnListenAll,
                 R.id.btnDeviceVideo
             ),
-            maxPrimary = if (RoundBottomBar.isRound()) 3 else Int.MAX_VALUE,
+            maxPrimary = if (RoundBottomBar.isRound(activity)) 3 else Int.MAX_VALUE,
             includeSquare = true
         )
     }

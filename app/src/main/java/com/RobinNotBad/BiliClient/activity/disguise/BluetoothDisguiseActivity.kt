@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.disguise
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.os.Bundle
 import android.view.KeyEvent
@@ -53,7 +54,7 @@ class BluetoothDisguiseActivity : AppCompatActivity() {
         // 低密度手表上固定 sp 显得过小，按实际可用宽度放大。
         // 圆屏适配时内接正方形已经把可用宽度收窄，此时也按同一目标封顶：
         // 只放大不封顶会让 2 倍字号把卡片撑出视口，底部「重试 / 取消」被 ScrollView 裁掉。
-        val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        val round = RoundScreenCompat.isRoundModeEnabled(this)
         root.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             val width = view.width - view.paddingLeft - view.paddingRight
             val unit = (width / 220f).coerceAtMost(resources.displayMetrics.density * 1.6f)

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置新图标（深色基线，24 网格 / 2.2 圆头描边；多主题由运行时着色） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M6.8,4.6H18.2A2.4,2.4 0 0,1 20.6,7V15.4A2.4,2.4 0 0,1 18.2,17.8H6.8A2.4,2.4 0 0,1 4.4,15.4V7A2.4,2.4 0 0,1 6.8,4.6z"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M3.4,9.8V18A2.4,2.4 0 0,0 5.8,20.4H15.8"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7.8,13.8L11,10.4L13.8,13L16,10.8L18.2,13.8"
+        android:strokeColor="#EBE0E2"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

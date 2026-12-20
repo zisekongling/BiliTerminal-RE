@@ -70,7 +70,9 @@ class SettingsAdapter(
     class NavExtra(
         val iconRes: Int,
         val onClick: (View) -> Unit,
-        val onLongClick: ((View) -> Boolean)? = null
+        val onLongClick: ((View) -> Boolean)? = null,
+        /** 右侧指示图标（如折叠项的展开/收起箭头）。0 表示普通跳转行，沿用默认箭头与显隐策略。 */
+        val trailingIconRes: Int = 0
     )
 
     class ButtonExtra(val onClick: (View) -> Unit)
@@ -300,11 +302,13 @@ class SettingsAdapter(
         val icon: ImageView = itemView.findViewById(R.id.nav_icon)
         val title: TextView = itemView.findViewById(R.id.nav_title)
         val desc: TextView = itemView.findViewById(R.id.nav_desc)
+        val arrow: ImageView = itemView.findViewById(R.id.nav_arrow)
+        private val strict = UiStyle.isStrict()
 
         init {
-            if (UiStyle.isStrict()) {
+            if (strict) {
                 WearSettingRows.navigation(
-                    itemView as MaterialCardView, icon, title, desc, itemView.findViewById(R.id.nav_arrow)
+                    itemView as MaterialCardView, icon, title, desc, arrow
                 )
             }
         }
@@ -319,7 +323,22 @@ class SettingsAdapter(
                 android.R.attr.colorForeground,
                 ContextCompat.getColor(ctx, R.color.text_primary)
             )
+            val arrowColor = if (strict) {
+                ThemeAttrs.color(ctx, com.google.android.material.R.attr.colorPrimary, tintColor)
+            } else {
+                tintColor
+            }
             icon.setImageDrawable(ThemeTint.tinted(ctx, extra.iconRes, tintColor))
+            if (extra.trailingIconRes != 0) {
+                // 折叠/下拉项在所有主题（含严格 M3）下都保留明确的展开/收起箭头。
+                arrow.visibility = View.VISIBLE
+                arrow.setImageDrawable(ThemeTint.tinted(ctx, extra.trailingIconRes, arrowColor))
+            } else if (strict) {
+                arrow.visibility = View.GONE
+            } else {
+                arrow.visibility = View.VISIBLE
+                arrow.setImageDrawable(ThemeTint.tinted(ctx, R.drawable.arrow_forward, arrowColor))
+            }
             title.text = SettingText.resolve(ctx, settingSection.name)
             desc.text = SettingText.resolve(ctx, settingSection.desc)
             itemView.setOnClickListener { extra.onClick(it) }

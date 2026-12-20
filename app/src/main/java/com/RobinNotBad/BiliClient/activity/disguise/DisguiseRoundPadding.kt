@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.activity.disguise
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.view.View
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -27,7 +28,7 @@ import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
  */
 internal fun applyDisguiseRoundPadding(root: View) {
     val screen = physicalScreenSizePx(root.context)
-    val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    val round = RoundScreenCompat.isRoundModeEnabled(root.context)
     val padding = PaddingSettings.readPercents()
     val insets = RoundInsets.compute(
         screen[0],

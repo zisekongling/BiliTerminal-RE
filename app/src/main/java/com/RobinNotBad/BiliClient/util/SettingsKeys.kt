@@ -480,6 +480,7 @@ object SettingsKeys {
 
     const val PLAYER_LONGCLICK = "player_longclick"
     const val PLAYER_DOUBLETAP_SEEK = "player_doubletap_seek"
+    const val PLAYER_SWIPE_LEVELS = "player_swipe_levels"
     const val PLAYER_SWIPE_SEEK = "player_swipe_seek"
     /**
      * 播放页的返回键（外部返回 / 侧键 / 表冠返回）直接退出，**默认开**。

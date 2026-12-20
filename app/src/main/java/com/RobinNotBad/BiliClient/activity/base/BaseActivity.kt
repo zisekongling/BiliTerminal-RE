@@ -63,6 +63,7 @@ import com.RobinNotBad.BiliClient.util.ReboundMotion
 import com.RobinNotBad.BiliClient.util.RightSwipeBack
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
@@ -260,7 +261,7 @@ open class BaseActivity : AppCompatActivity() {
             padding.h,
             padding.top,
             padding.bottom,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+            RoundScreenCompat.isRoundModeEnabled(this)
         )
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
         // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
@@ -492,7 +493,7 @@ open class BaseActivity : AppCompatActivity() {
         if (pagename != null) {
             pagename.maxLines = 1
             pagename.ellipsize = TextUtils.TruncateAt.END
-            if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+            if (RoundScreenCompat.isRoundModeEnabled(this)) {
                 try {
                     // 时钟的宿主容器：现在所有布局里 top 都是 RelativeLayout、时钟直接挂在它下面。
                     // 但这里仍按【真实父容器】决定 LayoutParams 类型 —— 26.11.01 之前首页
@@ -631,7 +632,7 @@ open class BaseActivity : AppCompatActivity() {
         }
         val center = TopbarHeightPolicy.shouldCenterVertically(
             minHeightPx,
-            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+            RoundScreenCompat.isRoundModeEnabled(this)
         )
         applyTopbarVerticalCenter(topBar, center)
     }

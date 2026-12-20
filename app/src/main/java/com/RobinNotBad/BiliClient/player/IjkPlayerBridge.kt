@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.view.Surface
 import android.view.SurfaceHolder
+import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +51,7 @@ class IjkPlayerBridge(
     private val onError: (Int, String) -> Unit = { _, _ -> }
 ) {
     private var mediaPlayer: IjkMediaPlayer? = null
+    private var httpProxy: HttpPlaybackProxy? = null
     // 注意 scope 与 job 都是 var：release() 要能真正停掉协程，又不能让实例报废
     // （ShortVideoPlayerActivity 的 onViewRecycled 会调 release()，同一个 holder 随后还会复用）
     private var scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -190,11 +192,39 @@ class IjkPlayerBridge(
     }
 
     fun setDataSource(path: String) {
-        mediaPlayer?.dataSource = path
+        if (isHttpUrl(path)) {
+            val proxy = createHttpProxy(path, emptyMap())
+            if (proxy != null) mediaPlayer?.dataSource = proxy.url() else mediaPlayer?.dataSource = path
+        } else {
+            mediaPlayer?.dataSource = path
+        }
     }
 
     fun setDataSource(path: String, headers: Map<String, String>) {
-        mediaPlayer?.setDataSource(path, headers)
+        if (isHttpUrl(path)) {
+            val proxy = createHttpProxy(path, headers)
+            if (proxy != null) mediaPlayer?.setDataSource(proxy.url()) else mediaPlayer?.setDataSource(path, headers)
+        } else {
+            mediaPlayer?.setDataSource(path, headers)
+        }
+    }
+
+    private fun isHttpUrl(path: String): Boolean =
+        path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)
+
+    private fun createHttpProxy(path: String, headers: Map<String, String>): HttpPlaybackProxy? {
+        closeHttpProxy()
+        return try {
+            HttpPlaybackProxy(path, headers).also { httpProxy = it }
+        } catch (e: Exception) {
+            Logu.w("ijk-http", "短视频回环代理不可用 ${e.javaClass.simpleName}，回退直连")
+            null
+        }
+    }
+
+    private fun closeHttpProxy() {
+        runCatching { httpProxy?.close() }
+        httpProxy = null
     }
 
     fun setDataSource(context: Context, uri: Uri) {
@@ -281,6 +311,8 @@ class IjkPlayerBridge(
     }
 
     fun release() {
+        // 先断回环代理，让原生 reset/release 不再等一条仍挂着的 CDN 读操作。
+        closeHttpProxy()
         progressJob?.cancel()
         progressJob = null
         try {

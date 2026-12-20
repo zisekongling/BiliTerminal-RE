@@ -11,14 +11,14 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 /** 老组号继续服务播放器上的按钮卡片，这里只定义按任务浏览时的顺序、归属与依赖。 */
 internal object PlayerSettingsPlan {
     enum class Page(val id: String, val title: Int, val summary: Int, val icon: Int) {
-        QUALITY("quality", R.string.reorganize_player_quality, R.string.reorganize_player_quality_desc, R.drawable.icon_setting_visual),
-        SOUND("sound", R.string.reorganize_player_sound, R.string.reorganize_player_sound_desc, R.drawable.icon_setting_notify),
+        QUALITY("quality", R.string.reorganize_player_quality, R.string.reorganize_player_quality_desc, R.drawable.icon_setting_quality),
+        SOUND("sound", R.string.reorganize_player_sound, R.string.reorganize_player_sound_desc, R.drawable.icon_setting_sound),
         DANMAKU("danmaku", R.string.setting_player_group_danmaku, R.string.reorganize_player_danmaku_desc, R.drawable.icon_setting_danmaku),
-        SUBTITLE("subtitle", R.string.setting_player_group_subtitle, R.string.reorganize_player_subtitle_desc, R.drawable.icon_setting_font),
-        HABITS("habits", R.string.reorganize_player_habits, R.string.reorganize_player_habits_desc, R.drawable.icon_setting_history),
-        PICTURE("picture", R.string.reorganize_player_picture, R.string.reorganize_player_picture_desc, R.drawable.icon_setting_layout_fit),
-        INTERFACE("interface", R.string.reorganize_player_interface, R.string.reorganize_player_interface_desc, R.drawable.icon_setting_ui),
-        ENGINE("engine", R.string.reorganize_player_engine, R.string.reorganize_player_engine_desc, R.drawable.icon_setting_player)
+        SUBTITLE("subtitle", R.string.setting_player_group_subtitle, R.string.reorganize_player_subtitle_desc, R.drawable.icon_setting_subtitle),
+        HABITS("habits", R.string.reorganize_player_habits, R.string.reorganize_player_habits_desc, R.drawable.icon_setting_habits),
+        PICTURE("picture", R.string.reorganize_player_picture, R.string.reorganize_player_picture_desc, R.drawable.icon_setting_gesture),
+        INTERFACE("interface", R.string.reorganize_player_interface, R.string.reorganize_player_interface_desc, R.drawable.icon_setting_player_ui),
+        ENGINE("engine", R.string.reorganize_player_engine, R.string.reorganize_player_engine_desc, R.drawable.icon_setting_engine)
     }
 
     enum class Fold(val title: Int) {
@@ -97,6 +97,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_DEFAULT_ORIENTATION to "rotation", K.PLAYER_SCALE to "zoom", K.PLAYER_DOUBLEMOVE to "pan",
             K.PLAYER_ZOOM_BOUNDARY_HINT to "boundary", K.PLAYER_DOUBLETAP_RESTORE_SCREEN to "restore",
             K.PLAYER_DOUBLETAP_SEEK to "double", K.PLAYER_DOUBLETAP_SEEK_SECONDS to "doubleStep",
+            K.PLAYER_SWIPE_LEVELS to "levels",
             K.PLAYER_SWIPE_SEEK to "swipe", K.PLAYER_SWIPE_SEEK_SCALE to "swipeScale")
         group(Page.PICTURE, Fold.GESTURES,
             K.PLAYER_SEEK_STEP_SECONDS to "step", K.PLAYER_SEEK_DAMPING to "damping", K.PLAYER_BACK_KEY_EXIT to "exit")

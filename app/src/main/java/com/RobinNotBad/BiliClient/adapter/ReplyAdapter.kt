@@ -1,4 +1,5 @@
 package com.RobinNotBad.BiliClient.adapter
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
@@ -112,7 +113,7 @@ class ReplyAdapter(
 
     // 圆屏适配开关：决定操作行要不要整体居中（见 ReplyActionRow）。构造时读一次，
     // 与其它设置项一致——改完要重新进页面才生效，不在列表滚动中来回改约束。
-    private val roundMode = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    private val roundMode = RoundScreenCompat.isRoundModeEnabled(context)
 
     private val roundSmallPx = context.resources.getDimension(R.dimen.round_small).toInt()
     private val likeDrawable0 = StringUtil.getDrawable(context, R.drawable.icon_reply_like0)
