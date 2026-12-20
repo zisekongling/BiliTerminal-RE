@@ -18,6 +18,13 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #632：播放页顶栏广告胶囊在小天才 Z5A 上显示成「OBJ」虚线框（L0 已验，真机待验）**：
+  - **现象**：粉色胶囊里不是汉字，而是每字一个虚线框、框内写着 OBJ。反馈机为 XTC 小天才 Z5A（`msm8909w_i13c`，Android 7.1.1 / SDK 25）。用户附了旧版「广告」4 个框与新版「含广告」5 个框的截图，逐字对应胶囊区间 `" 含广告 "`（含两侧空格共 5 个字符）。
+  - **定位**：OBJ 虚线框是系统字库对 U+FFFC（对象替换字符）的兜底字形，说明跑到这台机器上时 ReplacementSpan 区间整段被以 U+FFFC 交给了绘制，不是「广告」二字缺字。播放页顶栏 `text_title` 是跑马灯 `MarqueeTextView`（AppCompatTextView），胶囊由 `RadiusBackgroundSpan` 画；同一枚 span 在视频详情页普通 TextView 上显示正常，纯 AOSP 7.1.1 的 `TextLine.handleReplacement` 也不会把 U+FFFC 传给 span 的 `draw`。因此判断是该机 ROM 在跑马灯路径上的框架差异；拿不到 ROM 源码，具体机制未证实。
+  - **改法**：`RadiusBackgroundSpan` 新增可选参数 `label`（自备明文标签）：给了就只用它测宽和绘制，`draw` 改走 `canvas.drawText(String, …)` 重载，不再读框架回传的 `text[start, end)`；没给时取区间原文转成 String，详情页等其余调用方行为不变。`PlayerControlLayout.renderPlayerTitle` 传入 `SpannableString` 开头 `badge.length + 2` 个字符作为明文。新增纯 JVM 单测 `RadiusBackgroundSpanLabelTest`（4 例）。对应提交 `89b8c8bc2`。
+  - **L0**：在只含该提交的干净工作树 `outputs/worktrees/wt-badge` 跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m"` → BUILD SUCCESSFUL（6m35s）；standard / coexist 两套 Debug APK 均生成，两套单测任务均通过，`RadiusBackgroundSpanLabelTest` 在两边各跑 4 例、0 失败。主工作区当时有他人未提交的播放器改动，故在独立工作树验证，未包含那些改动。L0 只证明编译与纯函数逻辑，不证明该手表上的绘制结果。
+  - **未验证（真机）**：在小天才 Z5A（或同 ROM 手表）播放带「含广告/广告」胶囊的视频、并反复横竖屏切换，确认粉色胶囊内显示「含广告」/「广告」汉字而不是 OBJ 虚线框；普通设备上详情页与播放页胶囊的样式、宽度不变。本机没有该机型或该 ROM，无法复现。
+
 - **26.12.20 控制台崩溃三项修复（L0 已验，设备待验）**：
   - **大字屏自动字号崩溃（崩溃 #476）**：`WatchChrome.fitSingleLine` 在 API 26+ 的封顶值与 `2 × scaledDensity` 下限可能相等（复现值都是 20.6875px），TextView `onLayout` 会抛 `Maximum auto-size text size … is less or equal to minimum …`。现由 `autoSizeRangePx` 统一计算范围：上限不足 2px 不开自动字号，其余把下限压到 `max - 1`；新增 4 例纯函数单测。对应提交 `5eec6bb67`。
   - **API 19 通知动作图标（崩溃 #918 / #917 等一批 `Bad notification posted … Couldn't expand RemoteViews`）**：播放控制按钮直接使用矢量 `btn_player_play/pause`，API 19 的 RemoteViews 无法展开；新增 `notification_action_play/pause` 资源别名，基础 `values` 指向 `@mipmap/icon` 兜底，`values-v21` 才恢复矢量。对应提交 `9b208b88f`。
