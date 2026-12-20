@@ -1268,15 +1268,18 @@ internal fun PlayerActivity.renderPlayerTitle() {
     }
     val raw = " $badge $title"
     val span = SpannableString(UiText.of(raw))
+    val badgeEnd = badge.length + 2
     span.setSpan(
         RadiusBackgroundSpan(
             0,
             resources.getDimension(R.dimen.card_round).toInt(),
             Color.WHITE,
             ColorScheme.PRIMARY,
+            // 自备胶囊明文：部分手表 ROM 的跑马灯标题会把 span 区间画成 U+FFFC（反馈 #632）
+            label = span.subSequence(0, badgeEnd).toString(),
         ),
         0,
-        badge.length + 2,
+        badgeEnd,
         Spanned.SPAN_INCLUSIVE_EXCLUSIVE,
     )
     view.text = span
