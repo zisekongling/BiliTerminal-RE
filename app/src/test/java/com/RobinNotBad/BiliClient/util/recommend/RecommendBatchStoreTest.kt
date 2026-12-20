@@ -143,6 +143,57 @@ class RecommendBatchStoreTest {
     }
 
     @Test
+    fun rebuildingBeforeTheColdReadFinishesNotifiesBothPages() {
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 11, cursor = "saved")) { it.run() }
+        RecommendBatchStore.resetCacheForTest()
+
+        val pending = mutableListOf<Runnable>()
+        val pages = mutableListOf<Pair<String, Int?>>()
+        assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += "old" to it?.nextPage
+        })
+        assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += "recreated" to it?.nextPage
+        })
+
+        pending.single().run()
+        assertEquals(listOf("old" to 11, "recreated" to 11), pages)
+        assertEquals("saved", RecommendBatchStore.peekCached()?.appCursor)
+    }
+
+    @Test
+    fun allColdWaitersAreAlsoNotifiedWhenThereIsNoArchive() {
+        val pending = mutableListOf<Runnable>()
+        val results = mutableListOf<RecommendBatchStore.Snapshot?>()
+        repeat(2) {
+            assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) { loaded ->
+                results += loaded
+            })
+        }
+        pending.single().run()
+        assertEquals(listOf(null, null), results)
+    }
+
+    @Test
+    fun clearingBetweenCallbacksPreventsNotifyingRemainingOldWaiters() {
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 11)) { it.run() }
+        RecommendBatchStore.resetCacheForTest()
+
+        val pending = mutableListOf<Runnable>()
+        val pages = mutableListOf<Int?>()
+        RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += it?.nextPage
+            RecommendBatchStore.clearInDir(tempDir)
+        }
+        RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += it?.nextPage
+        }
+        pending.single().run()
+        assertEquals(listOf(11), pages)
+        assertNull(RecommendBatchStore.peekCached())
+    }
+
+    @Test
     fun corruptArchiveIsDiscardedAndDeleted() {
         val file = File(tempDir, "recommend_prev_batch.bin")
         file.writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
