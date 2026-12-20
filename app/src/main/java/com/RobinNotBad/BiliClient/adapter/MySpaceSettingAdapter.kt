@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.DefaultEntryOrder
 import com.RobinNotBad.BiliClient.util.MySpaceConfig
 
 /**
@@ -41,15 +42,16 @@ class MySpaceSettingAdapter(
         private const val TYPE_HEADER_MORE = 2
         private const val TYPE_ITEM_MORE = 3
         private const val TYPE_FOOTER = 4
+        private const val TYPE_RESET_ORDER = 5
     }
 
     // ---- 行号 <-> 数据映射（两个分区标题与底部说明始终渲染，行结构稳定）----
     // 0: 主列表标题；1..main.size: 主列表项；main.size+1: 更多标题；
-    // 其后是更多项；最后一行: 底部说明。
+    // 其后是更多项、底部说明、恢复默认顺序。
     private fun mainStart() = 1
     private fun moreStart() = main.size + 2
 
-    override fun getItemCount(): Int = main.size + more.size + 3
+    override fun getItemCount(): Int = main.size + more.size + 4
 
     override fun getItemViewType(position: Int): Int {
         val n = main.size
@@ -58,6 +60,7 @@ class MySpaceSettingAdapter(
             in 1..n -> TYPE_ITEM_MAIN
             n + 1 -> TYPE_HEADER_MORE
             in n + 2..n + 1 + more.size -> TYPE_ITEM_MORE
+            itemCount - 1 -> TYPE_RESET_ORDER
             else -> TYPE_FOOTER
         }
     }
@@ -70,6 +73,8 @@ class MySpaceSettingAdapter(
 
             TYPE_ITEM_MAIN, TYPE_ITEM_MORE ->
                 ItemHolder(inflater.inflate(R.layout.item_menu_setting, parent, false))
+
+            TYPE_RESET_ORDER -> ResetEntryOrderHolder.create(parent)
 
             else ->
                 FooterHolder(inflater.inflate(R.layout.item_menu_setting_footer, parent, false))
@@ -87,6 +92,13 @@ class MySpaceSettingAdapter(
                 if (getItemViewType(position) == TYPE_ITEM_MAIN) bindMain(holder, position) else bindMore(holder, position)
 
             is FooterHolder -> holder.text.setText(R.string.desc_myspace_footer)
+            is ResetEntryOrderHolder -> holder.bind(R.string.myspace_reset_order_message) {
+                val order = MySpaceConfig.allItems()
+                DefaultEntryOrder.restore(main, order)
+                DefaultEntryOrder.restore(more, order)
+                notifyChanged()
+                notifyDataSetChanged()
+            }
         }
     }
 

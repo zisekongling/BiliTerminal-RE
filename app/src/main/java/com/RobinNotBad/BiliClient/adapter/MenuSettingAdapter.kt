@@ -9,6 +9,8 @@ import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.util.DefaultEntryOrder
+import com.RobinNotBad.BiliClient.util.MySpacePins
 import com.RobinNotBad.BiliClient.util.MenuConfig
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.google.android.material.button.MaterialButton
@@ -79,6 +81,7 @@ class MenuSettingAdapter(
         private const val TYPE_HEADER_DISABLED = 4
         private const val TYPE_ITEM_DISABLED = 5
         private const val TYPE_TOGGLE_MORE = 6
+        private const val TYPE_RESET_ORDER = 7
         private const val FIXED_HINT_INTERVAL_MS = 800L
         private const val HIDE_HINT_WINDOW_MS = 2000L
     }
@@ -86,11 +89,11 @@ class MenuSettingAdapter(
     // ---- 行号 <-> 数据映射（说明行 + 两个分区标题始终渲染，行结构稳定）----
     // 0: 使用说明（或隐藏后的「显示说明」）；1: 已启用标题；2..n+1: 已启用项；
     // n+2: 未启用标题；n+3 .. n+2+d: 未启用项；n+3+d: 底部「更多」按钮开关。
-    // 开关排在最后一行，是为了不动已启用/未启用两段的常数偏移（拖拽的换算全依赖它们）。
+    // 最后一行是恢复默认顺序，两段拖拽列表的偏移不变。
     private fun enabledStart() = 2
     private fun disabledStart() = enabled.size + 3
 
-    override fun getItemCount(): Int = enabled.size + disabled.size + 4
+    override fun getItemCount(): Int = enabled.size + disabled.size + 5
 
     override fun getItemViewType(position: Int): Int {
         val n = enabled.size
@@ -102,6 +105,7 @@ class MenuSettingAdapter(
             n + 2 -> TYPE_HEADER_DISABLED
             in n + 3..n + 2 + d -> TYPE_ITEM_DISABLED
             n + 3 + d -> TYPE_TOGGLE_MORE
+            n + 4 + d -> TYPE_RESET_ORDER
             else -> TYPE_HEADER_DISABLED
         }
     }
@@ -115,6 +119,7 @@ class MenuSettingAdapter(
                 RestoreHolder(inflater.inflate(R.layout.item_menu_setting_help_restore, parent, false))
             TYPE_HEADER_ENABLED, TYPE_HEADER_DISABLED ->
                 HeaderHolder(inflater.inflate(R.layout.item_menu_setting_header, parent, false))
+            TYPE_RESET_ORDER -> ResetEntryOrderHolder.create(parent)
             TYPE_ITEM_ENABLED, TYPE_ITEM_DISABLED, TYPE_TOGGLE_MORE ->
                 ItemHolder(inflater.inflate(R.layout.item_menu_setting, parent, false))
             else ->
@@ -125,12 +130,20 @@ class MenuSettingAdapter(
     @SuppressLint("ClickableViewAccessibility")
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (holder) {
+            is ResetEntryOrderHolder -> holder.bind(R.string.menu_reset_order_message) {
+                DefaultEntryOrder.restore(enabled, MenuConfig.ALL_ITEMS)
+                DefaultEntryOrder.restore(disabled, MenuConfig.ALL_ITEMS)
+                listener?.onChanged(enabled.toList())
+                notifyDataSetChanged()
+            }
             is HelpHolder -> bindHelp(holder)
             is RestoreHolder -> bindRestore(holder)
             is HeaderHolder -> holder.title.setText(
                 if (position == 1) R.string.desc_menu_enabled else R.string.desc_menu_disabled
             )
             is ItemHolder -> {
+                holder.remove.visibility = View.GONE
+                holder.remove.setOnClickListener(null)
                 when (getItemViewType(position)) {
                     TYPE_ITEM_ENABLED -> bindEnabled(holder, position)
                     TYPE_TOGGLE_MORE -> bindToggleMore(holder)
@@ -190,8 +203,20 @@ class MenuSettingAdapter(
         // 复用到的 holder 可能刚渲染过底部开关行（那里把 fixed 槽当「已关闭」标签用），文案要还原
         holder.fixed.setText(R.string.desc_menu_fixed)
         holder.name.alpha = 1f
-        holder.check.visibility = View.VISIBLE
+        holder.check.visibility = if (MySpacePins.isShortcut(key)) View.GONE else View.VISIBLE
         holder.check.isChecked = key == startKey
+        if (MySpacePins.isShortcut(key) || key == MenuConfig.WATCH_LATER) {
+            holder.remove.visibility = View.VISIBLE
+            holder.remove.contentDescription = holder.itemView.context.getString(R.string.myspace_pin_remove_label, titleOf(key))
+            holder.remove.setOnClickListener {
+                // 仅删主菜单捷径，不碰「我的」布局和目标数据；稍后再看仍是原来的内置菜单项。
+                if (!enabled.remove(key)) return@setOnClickListener
+                if (!MySpacePins.isShortcut(key)) disabled.add(key)
+                notifyDataSetChanged()
+                listener?.onChanged(enabled)
+                ensureStartValid()
+            }
+        }
         holder.itemView.setOnClickListener {
             // 拖拽后 holder 的绑定位置可能已变，按当前实际位置取 key，别用 bind 时捕获的 position
             val cur = holder.bindingAdapterPosition
@@ -200,6 +225,7 @@ class MenuSettingAdapter(
             if (curIndex !in enabled.indices) return@setOnClickListener
             val curKey = enabled[curIndex]
             // 动作项（「退出」「继续播放」）不能当启动页：一个开机就收摊，一个开机直接进播放器
+            if (MySpacePins.isShortcut(curKey)) return@setOnClickListener
             if (curKey in MenuConfig.ACTION_ITEMS) {
                 MsgUtil.showMsg(
                     holder.itemView.context.getString(
@@ -241,7 +267,7 @@ class MenuSettingAdapter(
      * 底部开关行：主菜单底部那个「更多」按钮要不要显示。
      *
      * <p>它只影响主菜单页，不参与排序与拖拽（[getMovementFlags] 对它返回 0），
-     * 所以固定排在列表最末一行，拖不到别的分区里去。
+     * 所以固定排在两个分区之后，拖不到别的分区里去。
      */
     private fun bindToggleMore(holder: ItemHolder) {
         holder.name.text = holder.itemView.context.getString(R.string.desc_menu_more_button)
@@ -253,7 +279,7 @@ class MenuSettingAdapter(
         holder.itemView.setOnLongClickListener(null)
         holder.itemView.setOnClickListener {
             moreShown = !moreShown
-            notifyItemChanged(itemCount - 1)
+            notifyItemChanged(disabledStart() + disabled.size)
             listener?.onMoreButtonChanged(moreShown)
         }
     }
@@ -320,6 +346,13 @@ class MenuSettingAdapter(
                         }
                         return false
                     }
+                    // 自定义入口移出后直接删除，不要出现在「更多」或「未启用」里。
+                    if (MySpacePins.isShortcut(key)) {
+                        enabled.removeAt(fromIndex)
+                        notifyItemRemoved(from)
+                        listener?.onChanged(enabled)
+                        return true
+                    }
                     // 计算插入到未启用列表的位置（拖到未启用标题则插入头部）
                     val di: Int
                     val toFinal: Int
@@ -371,6 +404,7 @@ class MenuSettingAdapter(
     class ItemHolder(view: View) : RecyclerView.ViewHolder(view) {
         val name: TextView = view.findViewById(R.id.item_name)
         val fixed: TextView = view.findViewById(R.id.item_fixed)
+        val remove: TextView = view.findViewById(R.id.myspace_pin_remove)
         val check: MaterialCheckBox = view.findViewById(R.id.item_check)
     }
 }
