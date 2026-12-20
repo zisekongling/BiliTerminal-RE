@@ -18,6 +18,49 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #680：短链等工具页跳转前保留来源页（L0 已验，L2 待人工）**：
+  - **根因**：`MenuActivity.killAndJump` 对非可选键一律先 `finish()` 菜单页；短链页 `ShortLinkActivity` 是公共工具、不在私有 `OPTIONAL_ITEMS` 中，于是短链跳到视频详情后栈里只剩详情页，顶栏返回直接退出整个应用。
+  - **改法**：`MenuConfig.keepsPreviousPage(key)` 对 `SHORT_LINK` 或可选工具页返回 true，`killAndJump` 仅在返回 false 时清下层；`MenuConfigTest.keepsPreviousPage_onlyToolPages` 覆盖短链、常规页、可选工具页与未知键。**注意**：此处只证明短链进入详情后的返回栈，不代表此前「任何位置右滑退出」的 #661 已解决（26.12.17 的 `52061feef` 仅 Android 10+ 用系统手势排除区，#661 的 sdk28 不生效）。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL（1m48s）；standard / coexist 两套 Debug 均生成，标准 JVM 单测 523 suites / 5310 tests，0 failures、0 errors、0 skipped，`MenuConfigTest` 70 例全过。L0 只证明编译与纯函数，不证明真机返回行为。
+  - **未验证（L2，交人工）**：从短链进入视频详情（以及从可选工具页进入）后点顶栏返回 / 手势返回，应回到来源页而不是退出；从主菜单普通页进入仍保持原有清栈跳转；无来源页直接冷启短链时返回不应崩。对应提交 `3007372ba`。
+
+- **26.12.20 站内反馈 #690：播放页整屏控制层关闭默认焦点高亮（L0 已验，鼠标悬停待真机）**：
+  - **定位**：`PlayerActivity` 未自绘 hover/ripple，鼠标悬停泛白来自 API 26+ 框架给可聚焦/可点击视图的 `defaultFocusHighlight`：`activity_player.xml` 的 `layout_control` 是满屏可点击层，整页被均匀铺上一层浅色而遮挡原画面。
+  - **改法**：`layout_control` 设 `android:defaultFocusHighlightEnabled="false"` 并注明原因；不改按钮、手势与播放逻辑。这是针对鼠标 hover 的定向修复，仍需 API 27 模拟器以鼠标悬停、移开确认泛白消失且点击行为不变。
+  - **L0**：同上条构建与 standard 单测全绿（523 suites / 5310 tests），两套 flavor Debug 包均已生成。对应提交 `e821c8f10`。
+
+- **26.12.20 消息页「未读通知作者」角标与已读消角（L0 已验，L2 待人工）**：
+  - **功能**：消息页会话列表上方新增横向「未读通知作者」条，把回复我的、@我、收到的赞按作者聚合；作者头像右上角的红色数字角标显示该作者当前未读条数（点赞卡片聚合多位作者时，每位作者各计自己那一条），无未读时整块隐藏。点击作者进入只含该作者未读通知的详情页，成功加载后返回消息页会重算角标。
+  - **已读与刷新**：详情页成功加载后才把该页对应的通知记入当前账号的本地已读账本；重进消息页时先用服务端未读窗口取候选，再排除本地已读 key 重新聚合。重启后仍保留，之后同一作者的新回复 / @ / 新点赞（包括同一张点赞卡新增的赞）仍会显示；加载失败不登记已读、不丢旧画面。
+  - **实现**：`model/MessageAuthorUnread.java`（按作者聚合、计数、去重与稳定排序）、`util/MessageAuthorReadStore.java`（按当前账号保存已读 key）、`api/MessageApi.java`（三类未读预览请求与 `loadUnreadAuthors`）、`activity/message/MessageActivity.kt`（后台聚合与作者条渲染）、`activity/message/NoticeActivity.kt`（作者模式加载成功后登记已读并回传结果）、`model/MessageCard.java`（按作者拆出卡片）；布局与角标为 `activity_message.xml`、`cell_unread_author.xml`、`bg_message_author_badge.xml`，文案在 `values/msg_author_strings.xml`。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest :app:assembleDebug --console=plain --max-workers=2` → BUILD SUCCESSFUL（33s）；测试报告 5309 tests / 0 failures / 0 errors / 0 skipped，其中 `MessageAuthorUnreadTest` 5 例全过（按作者聚合与计数、点赞按已读时间过滤、缺时间时的未读窗口回退、已读只压对应作者且不挪窗口、同卡新增赞不被旧账本误吞）；standard / coexist 两套 Debug APK 均生成。L0 只证明纯函数与编译，不证明账号侧未读数量、角标位置/观感和点击后的实际消角范围。
+  - **未验证（L2，交人工）**：用带真实未读通知的登录账号，在真机/模拟器上核对作者条与头像右上角数字、多位作者点赞计数、点击后只清对应作者且返回即刷新、重启仍已读、新通知重新出现，以及方屏/圆屏和亮暗主题下不遮挡不裁切；清单见 `docs/review/handoff-261220-message-author-unread.md`。
+
+- **26.12.20 非线性回弹动画（默认关）新功能（L0 已验，L2 待人工）**：
+  - **功能**：新增可开关的「非线性回弹动画」，开关 `SettingsKeys.UI_REBOUND_MOTION`（`ui_rebound_motion`，默认 `false`），入口在 设置 → 界面与外观 → 界面细节 → 「非线性回弹动画」，设置树节点 `rebound_motion`（`AppearanceTree`，无副作用、通用落盘，搜索关键词「回弹 / 弹簧 / 按压 / 越界」）。关闭时不接管任何手势、不播动画，行为与改动前一致。
+  - **实现**：新增 `util/ReboundCurve.kt`（纯 Kotlin：有阻尼弹簧阶跃响应 `spring(fraction, damping=0.35, frequency=9)`，起点 0 / 终点精确 1、进度峰值约 1.31；越界阻尼 `dampedDrag(distance, maxDistance)` 单调且小于上限）与 `util/ReboundMotion.kt`（三处效果的执行层）。`BaseActivity.onContentChanged` 调 `animatePageEntrance`（页面根从 0.92 弹到 1）；`BaseActivity.dispatchTouchEvent` 在 `super` 前调只读的 `observe`，旁听按压（可点击条目 / 按钮缩到 0.90、松手带过冲弹回；滑走取消；跳过开关 / 滑块 / 输入框 / 滚动容器 / 整屏层）与竖向滚动越界（RecyclerView / NestedScrollView / ScrollView / AbsListView 到顶 / 到底后跟手位移，阻尼上限 28dp，松手弹回归位；拖动时临时设 `OVER_SCROLL_NEVER` 并在结束时恢复）；`onDestroy` 调 `cancel` 清弱引用并复位。`TerminalDialog` 在 `onShowListener` 调 `animateDialogEntrance`（面板 0.90 → 1，轻微过冲），并给条目根视图与新按钮挂返回 `false` 的 `directTouchListener` 做弹窗内按压回弹。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --console=plain` → BUILD SUCCESSFUL；523 suites / 5308 tests，0 failures、0 errors、0 skipped（新增 `util/ReboundCurveTest` 7 例：起终点、越界夹取、过冲峰值区间、阻尼越大峰值越小、有限数、越界阻尼单调递增与上限）。`./gradlew.bat :app:assembleDebug --console=plain` → BUILD SUCCESSFUL，standard 与 coexist Debug 各 ABI 均出包。L0 只证明纯函数与编译，不证明动画观感或设备手感。
+  - **未验证（L2，交人工）**：真机 / 模拟器上的三处观感与手感、开关持久化与关闭后恢复、快按快关 / 进出页面 / 弹窗是否残留或闪退；清单见 `docs/review/l2-pending.md` §FI 与 `docs/review/handoff-261220-rebound-motion.md`。页面范围仅 BaseActivity 子类，弹窗范围仅 TerminalDialog；其他弹窗 / 特殊页面不在本轮范围。
+
+- **26.12.19 短视频全部报 -10000、直播同源 TLS 失败：在线直连改走应用层回环 HTTP 代理（L0 / L1 已验，HLS 线路待验）**：
+  - **根因**：真机 `logcat` 在短视频起播时给出 `WolfSSL operation failed (error -232)` → `media input: I/O error` → `IjkMediaPlayer Error (-10000,-5)` → `ShortVideo>Player error: -10000`。FFmpeg 4.4.8 / WolfSSL 的 arm64 IJK 直连 CDN 时 TLS 握手失败；同一设备上应用层 OkHttp 可正常取流。
+  - **修复**：新增 `player/HttpPlaybackProxy.kt` 与 `player/HlsPlaylistRewriter.kt`。代理由 OkHttp 完成 TLS、重定向和请求头，IJK 只连 `127.0.0.1` 随机端口 + UUID 路径；普通流按字节透传 status / Range / Content-Length，HLS 在内存改写 URI（嵌套列表、分片、密钥、init map、PART 均回环），Cookie 只发给 https 的 B 站自有域。短视频 `IjkPlayerBridge.setDataSource` 的 http(s) 全部走代理；普通播放器 `PlayerEngine.setMuxedOrDirectSource` 在合流失败后以及直播、第三方源等非原生点播在线直连走通用代理，本地路径保持直连；播放器切源、重试、销毁、短视频复用前均关闭旧代理。
+  - **L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests com.RobinNotBad.BiliClient.player.HlsPlaylistRewriterTest --console=plain` → BUILD SUCCESSFUL（2 例：相对/绝对 URI、URI 属性、CRLF/尾 LF、`data:` 保留）；`:app:assembleCoexistDebug` BUILD SUCCESSFUL。L0 只证明纯函数与编译，不证明设备播放。
+  - **L1（华为真机 NOP-AN01，arm64，coexist Debug）**：短视频真机 `setDataSource` 为 `http://127.0.0.1:<port>/<uuid>/media.mp4`，出现 `FFP_MSG_PREPARED` / `FFP_MSG_VIDEO_RENDERING_START`，画面正常且进度前进；直播 FLV `https://cn-jxnc-cm-01-03.bilivideo.com` 经 `127.0.0.1:<port>/<uuid>/media.flv`，首帧 810ms，截图见 `outputs/short-ok.png`、`outputs/live-ok.png`（本地验证产物，不入库）。
+  - **未验证**：HLS 改写只有 JVM 单测，未在真机实际 HLS 直播线上验证；本次未改动原生 `.so`，原生 TLS 失败本身仍在，只是播放链路不再让 IJK 直接握 TLS。
+
+- **26.12.19 站内反馈 #662 播放页不吃「界面边距」修复（L0 已验，L2 待人工）**：
+  - **根因**：`PlayerActivity` 不继承 `BaseActivity`，启动、旋转、`initUI` 都直接拿整屏 `DisplayMetrics`；用户设置的界面边距从未落到播放页的 `android.R.id.content`。
+  - **修复**：`refreshScreenMetrics` 改读物理屏尺寸，按 `PaddingSettings` + `RoundInsets`（含圆屏额外下边距）把边距写到 `android.R.id.content`，再由 `PlayerScreenMetricsPolicy.viewportSize` 扣除内边距得到画面可用区（软件旋屏时互换缩小后的宽高）。启动、真旋转和回前台 / 软件旋屏走同一条重算；`initUI` 不再用整屏尺寸覆盖；画面居中、触摸几何与旋转位移都基于缩小后的可用区。
+  - **L0**：`:app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.activity.player.PlayerScreenMetricsPolicyTest"` 通过（新增 4 例：扣边距、软件旋屏互换缩小后尺寸、圆屏额外下边距、异常边距不产生负尺寸）；`:app:assembleDebug --no-parallel --max-workers=2 --console=plain` BUILD SUCCESSFUL，standard / coexist Debug 均出包。
+  - **未验证（L2，交人工）**：真机 / 模拟器设横向、上、下不同边距（以及全部调回 0）和圆屏适配，进入播放页并手动旋转，确认画面与控制层都收进安全区、无黑边、裁切或点击错位。L0 只证明纯计算与编译，不证明实际渲染。
+
+- **26.12.19 设置整理：本地构建通过（按要求跳过单测），已出 L2 交接单**：
+  - **L0 仅构建**：`./gradlew.bat :app:assembleDebug --no-parallel --max-workers=2 --console=plain` → `BUILD SUCCESSFUL in 3m 5s`（121 tasks / 32 executed），standard 与 coexist 的 Debug 各 ABI 包均生成（版本 `26.12.21` / `26122100`）；日志 `outputs/build-debug-261219.log`。按用户要求未跑 standard / coexist 的 JVM 单测，原带单测的任务已终止，**不能记为 L0 全绿**。
+  - **L2 交接**：`docs/review/handoff-261219-settings-reorg.md`（8 条，约 15～20 分钟）覆盖首页分组顺序、播放与弹幕 8 个任务目录、画质三档直达、声音折叠与通知条依赖、搜索路径与前置未满足定位、外观字号与外层隐藏项、手表操作新组、旧分组名兼容去向。安装包以 `coexist/universal` Debug 的 MD5 `BD70A170FA8B80694DFB6E1780EA2A79` 为准（当前改动未提交）。
+  - **静态复核偏差**：旧分组名「通用偏好」点击仍打开旧 `SettingPrefActivity`，「高级与实验」「反馈与统计」仍进 `SettingGroupActivity` 的旧 `lab` / `feedback` 分组；整理方案要的「去向列表」尚未实现，H08 当前预计不通过，属未完成项。
+  - **未验证（L2 全部交人工）**：H01～H08 的界面、定位、开关持久化与观感均未上真机 / 模拟器实测；standard / coexist JVM 单测未运行。
+
 - **26.12.20 严格 M3 手表缩放**。绝对 DPI 或系统 DPI 乘以界面倍率，按实际 DPI 同步换算窗口宽高和最小宽度，返回旧页时按外观版本刷新。严格档按宽度调整控件、图标和留白。普通版和共存版 Debug 构建通过，各 4,601 项单测通过。API 35 隔离包通过 2 项设备测试，模拟 360px 宽窗口时，180dp、200dp、300dp 档菜单与开关分别实测 80px、79px、62px。开关切换前后高度相同。240 DPI × 0.8 在预览页和全局资源中均为 192 DPI，同档字体倍率从 1 调到 1.25 时标签从 19px 增至 23px。未验证：真实手表的圆屏边缘、长文字换行、播放器触控手感和液态玻璃观感，需真机目测。
 
 - **26.12.19 密集弹幕绘制开销**。绘制窗口使用帧内独立迭代器，普通弹幕合并重复请求，分批预取和回收位图。普通版、共存版 Debug 构建通过，各 4,598 项单测通过。API 35 模拟器用隔离包对比 `c420faec` 和新版的绘制任务、渲染器与缓存调度，两组共用新版缓存读取逻辑。离屏软件画布 400×400，4 MiB 缓存，15 行，每秒输入 125 条，按 30 帧推进媒体时间。按 ABBA、BAAB 各跑一轮，每组预热 1 秒、采样 8 秒。两版各 960 帧、32,632 次弹幕绘制，平均同屏 34 条，峰值 43 条。`DanmakuView.onDraw` 平均耗时 1.408 → 1.106 ms，未命中 3,699 → 179 次。两轮均验证同对象连续请求 100 次、同文异对象、超时释放及重试。未验证：手表同时解码视频时的实际帧率、功耗及拖动后弹幕同步，需真机对照。

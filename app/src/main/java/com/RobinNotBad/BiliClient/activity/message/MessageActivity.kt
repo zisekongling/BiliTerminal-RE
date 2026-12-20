@@ -8,6 +8,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,12 +25,15 @@ import com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity
 import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
 import com.RobinNotBad.BiliClient.api.MessageApi
 import com.RobinNotBad.BiliClient.api.PrivateMsgApi
+import com.RobinNotBad.BiliClient.model.MessageAuthorUnread
 import com.RobinNotBad.BiliClient.model.PrivateMsgSession
 import com.RobinNotBad.BiliClient.model.UserInfo
 import com.RobinNotBad.BiliClient.ui.widget.RotaryNestedScrollView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.MessageAuthorReadStore
 import com.RobinNotBad.BiliClient.util.MsgNotifier
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -93,6 +99,12 @@ class MessageActivity : InstanceActivity() {
                 // 那边清零这边看不见），用户看到的就是「点进去也消不掉」。这种返回不滚回顶部。
                 RESULT_FIRST_USER -> loadSessions()
             }
+        }
+
+    /** 从某位作者的未读详情返回：那边加载成功即登记本地已读并回 RESULT_OK，这里重拉作者角标。 */
+    private val authorUnreadLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) loadSessions()
         }
 
     /**
@@ -302,6 +314,65 @@ class MessageActivity : InstanceActivity() {
         }
     }
 
+    // ==================== 未读通知作者 ====================
+
+    /**
+     * 后台读取三类通知的最新页并按作者聚合，再画消息页顶部的作者条。
+     *
+     * 列表请求全部走带未来游标的只读预览，进入消息页不会把别人的未读点赞 / 回复 / @ 一起清掉。
+     * 失败保留上一次画面，不把角标误画成 0。
+     */
+    private fun loadUnreadAuthors(stats: JSONObject, parentGeneration: Int) {
+        CenterThreadPool.run {
+            val groups = try {
+                MessageApi.loadUnreadAuthors(stats, MessageAuthorReadStore.getAcknowledged())
+            } catch (e: Exception) {
+                Logu.w("MessageActivity", "未读通知作者加载失败：" + e.message)
+                null
+            }
+            runOnUiThread {
+                if (isDestroyed || parentGeneration != loadGeneration) return@runOnUiThread
+                if (groups != null) renderUnreadAuthors(groups)
+            }
+        }
+    }
+
+    private fun renderUnreadAuthors(groups: List<MessageAuthorUnread>) {
+        val section = findViewById<View>(R.id.author_unread_section) ?: return
+        val list = findViewById<LinearLayout>(R.id.author_unread_list) ?: return
+        list.removeAllViews()
+        if (groups.isEmpty()) {
+            section.visibility = View.GONE
+            return
+        }
+
+        for (group in groups) {
+            val item = layoutInflater.inflate(R.layout.cell_unread_author, list, false)
+            val avatar = item.findViewById<ImageView>(R.id.author_avatar)
+            val badge = item.findViewById<TextView>(R.id.author_unread_badge)
+            val name = item.findViewById<TextView>(R.id.author_name)
+
+            name.text = group.name
+            badge.text = getString(R.string.msg_author_unread_badge, group.count)
+            badge.visibility = if (group.count > 0) View.VISIBLE else View.GONE
+            GlideUtil.requestRound(avatar, group.avatar, R.mipmap.akari)
+
+            item.contentDescription = getString(
+                R.string.msg_author_unread_a11y, group.name, group.count
+            )
+            item.setOnClickListener { openUnreadAuthor(group) }
+            list.addView(item)
+        }
+        section.visibility = View.VISIBLE
+    }
+
+    private fun openUnreadAuthor(group: MessageAuthorUnread) {
+        val intent = Intent(this, NoticeActivity::class.java)
+            .putExtra(NoticeActivity.EXTRA_AUTHOR_MID, group.mid)
+            .putExtra(NoticeActivity.EXTRA_AUTHOR_NAME, group.name)
+        authorUnreadLauncher.launch(intent)
+    }
+
     /**
      * 请求通知权限（仅 Android 13+）。
      */
@@ -408,6 +479,8 @@ class MessageActivity : InstanceActivity() {
                 } catch (e: Exception) {
                     MsgUtil.err(e)
                 }
+                // 作者条独立于会话列表异步加载，不拖慢首屏；stats 拉不到时保留原样。
+                if (unreadStats != null) loadUnreadAuthors(unreadStats, generation)
                 sessionsList = list
                 userMap = users
                 hasMore = page.hasMore

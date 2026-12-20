@@ -14,7 +14,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.util.DisplayMetrics
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -1725,10 +1724,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         super.onConfigurationChanged(newConfig)
         Logu.v("开始旋转屏幕")
 
-        val displayMetrics = DisplayMetrics()
-        windowManager.defaultDisplay.getMetrics(displayMetrics)
-        screen_width = displayMetrics.widthPixels
-        screen_height = displayMetrics.heightPixels
+        refreshScreenMetrics(swapIfSoftwareLandscape = true)
         changeVideoSize()
 
         // 新版控制层的所有落点都锚在屏幕边缘（距底 58 / 28 / 8），屏幕一转向这些值就全变了。

@@ -27,6 +27,16 @@ class SettingsIndexCoverageTest {
     /** 去掉空白后的源码，用来断言「写法」而不受换行 / 缩进影响。 */
     private val compact = source.replace(Regex("\\s+"), "")
 
+    /** 播放器设置的任务子页目录：设置搜索里播放器各条目的名字来自这里。 */
+    private val playerCatalog = File(
+        "src/main/java/com/RobinNotBad/BiliClient/activity/settings/PlayerSettingsCatalog.kt"
+    ).readText().replace(Regex("\\s+"), "")
+
+    /** 播放器设置分组的组装处：弹幕可选附加行在这里并入弹幕组。 */
+    private val playerGroups = File(
+        "src/main/java/com/RobinNotBad/BiliClient/player/PlayerSettingsGroups.kt"
+    ).readText().replace(Regex("\\s+"), "")
+
     private val groups = AppearanceTree.GROUPS
     private val nodes = AppearanceTree.NODES
 
@@ -67,7 +77,7 @@ class SettingsIndexCoverageTest {
             assertTrue("分组 ${group.id} 没有任何节点", AppearanceTree.nodesOf(group.id).isNotEmpty())
             assertEquals("group(${group.id}) 取回的不是自己", group, AppearanceTree.group(group.id))
         }
-        val declared = groups.map { it.id }.toSet()
+        val declared = groups.map { it.id }.toSet() + AppearanceTree.GROUP_UI
         val used = nodes.map { it.group }.toSet()
         assertEquals("GROUPS 与 NODES 的分组集合不一致（孤儿节点或空分组）", declared, used)
     }
@@ -134,8 +144,8 @@ class SettingsIndexCoverageTest {
     fun `索引不再跳向已废弃的 appearance 与 layout 分组`() {
         assertTrue("SettingsIndex 不应再引用 GROUP_APPEARANCE", !source.contains("GROUP_APPEARANCE"))
         assertTrue("SettingsIndex 不应再跳向已消失的 \"layout\" 分组", !source.contains("\"layout\""))
-        // 「界面与外观」这个一级条目本身要留着：SettingMainActivity 的入口卡仍然用 "ui"。
-        assertTrue("「界面与外观」一级条目必须保留", compact.contains("openGroup(a,\"ui\",groupUi)"))
+        // 「外观与字体」这个一级条目本身要留着：SettingMainActivity 的入口卡仍然用 "ui"。
+        assertTrue("「外观与字体」一级条目必须保留", compact.contains("group(\"ui\",R.string.reorganize_ui,"))
     }
 
     @Test
@@ -157,8 +167,16 @@ class SettingsIndexCoverageTest {
             compact.contains("OptionalFeatures.inputSettingsSearchLabels(")
         )
         assertTrue(
-            "弹幕附加行要按 SettingSection.name 收录",
-            compact.contains("OptionalFeatures.danmakuExtraSettingsRows(") && compact.contains(".map{it.name}")
+            "播放器设置索引应取自 PlayerSettingsCatalog.entries",
+            compact.contains("PlayerSettingsCatalog.entries(context)")
+        )
+        assertTrue(
+            "弹幕可选附加行仍应并入播放器设置分组",
+            playerGroups.contains("OptionalFeatures.danmakuExtraSettingsRows(context)")
+        )
+        assertTrue(
+            "弹幕附加行要按 SettingSection.name 收录进搜索",
+            playerCatalog.contains("SettingsIndex.Entry(row.name,desc,keywords")
         )
     }
 }

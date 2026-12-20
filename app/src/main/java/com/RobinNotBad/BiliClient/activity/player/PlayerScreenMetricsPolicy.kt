@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
+import com.RobinNotBad.BiliClient.util.view.RoundInsets
+
 /**
  * 播放页「画面区域尺寸」的纯计算（零 Android 依赖，可直接 JVM 单测）。
  *
@@ -37,6 +39,24 @@ object PlayerScreenMetricsPolicy {
     fun screenSize(displayWidth: Int, displayHeight: Int, softwareLandscape: Boolean): Size =
         if (softwareLandscape) Size(displayHeight, displayWidth)
         else Size(displayWidth, displayHeight)
+
+    /**
+     * 按「界面边距 / 圆屏适配」留给 `android.R.id.content` 的内边距，算出播放器真正可用的画面尺寸。
+     *
+     * 播放页不是 BaseActivity，但根布局同样要让开表盘边缘：先减去 [insets]，再按是否软件旋屏互换。
+     * 软件旋屏时旋转后的根布局仍要放在这块内容区里，所以居中、位移也只能用这个缩小后的尺寸。
+     * 极端旧配置里左右内边距之和可能超过屏宽，至少保留 0，别算出负尺寸。
+     */
+    fun viewportSize(
+        displayWidth: Int,
+        displayHeight: Int,
+        insets: RoundInsets.Insets,
+        softwareLandscape: Boolean
+    ): Size {
+        val contentWidth = (displayWidth - insets.left - insets.right).coerceAtLeast(0)
+        val contentHeight = (displayHeight - insets.top - insets.bottom).coerceAtLeast(0)
+        return screenSize(contentWidth, contentHeight, softwareLandscape)
+    }
 
     /** 尺寸是否变了；没变就不要重排布局（回前台每帧都重排会闪）。 */
     fun changed(currentWidth: Int, currentHeight: Int, next: Size): Boolean =

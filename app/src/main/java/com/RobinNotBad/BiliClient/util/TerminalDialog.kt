@@ -969,6 +969,8 @@ object TerminalDialog {
             // onShowListener 在窗口 attach 完、第一帧 layout 之前回调，这里再落一次同一个尺寸，
             // 第一帧就是对的（不会先画一帧整屏宽再跳回来）。
             dialog.setOnShowListener {
+                // 非线性回弹动画（默认关闭）：面板从略小尺寸带过冲弹到原尺寸
+                ReboundMotion.animateDialogEntrance(content)
                 prepareLayout()
                 watchImeInsets()
                 // 打开时把正文滚回顶部（26.12.05 反馈 #421）：滚动区高度是算出来的，比内容矮时
@@ -1293,6 +1295,8 @@ object TerminalDialog {
                 row.text.setTextColor(errorColor())
             }
             root.setOnClickListener { onClick() }
+            // 非线性回弹动画：弹窗是独立窗口，Activity 的触摸旁听收不到，条目自己挂按压观察（返回 false）
+            root.setOnTouchListener(ReboundMotion.directTouchListener)
             container.addView(root)
             rows.add(row)
             return row
@@ -1552,6 +1556,7 @@ object TerminalDialog {
                 background = selectableItemBackground()
             }
             setOnClickListener { spec.onClick() }
+            setOnTouchListener(ReboundMotion.directTouchListener)
         }.also { buttonViews.add(it) }
 
         /** 并排两键中间的竖线与标题分隔线使用同一弱描边色。 */

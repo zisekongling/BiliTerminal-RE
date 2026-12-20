@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.Spanned
-import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.SurfaceView
@@ -1048,11 +1047,6 @@ internal fun PlayerActivity.loadSeekThumbIfNeeded() {
 }
 
 internal fun PlayerActivity.initUI() {
-    val displayMetrics = DisplayMetrics()
-    windowManager.defaultDisplay.getMetrics(displayMetrics)
-    screen_width = displayMetrics.widthPixels
-    screen_height = displayMetrics.heightPixels
-
     // 26.11.06 起按钮显不显示由用户布局决定（放没放进槽位），不再有「显示××按钮」开关
     btn_rotate.visibility = View.VISIBLE
 

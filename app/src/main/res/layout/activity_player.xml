@@ -106,13 +106,15 @@
         android:textSize="11sp"
         android:visibility="gone" />
 
+    <!-- 反馈 #690：整屏可点，鼠标悬停时不要画 API 26+ 的原生默认焦点高亮（整页泛白）。 -->
     <RelativeLayout
         android:id="@+id/control_layout"
         android:gravity="bottom"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipChildren="false"
-        android:clipToPadding="false">
+        android:clipToPadding="false"
+        android:defaultFocusHighlightEnabled="false">
 
         <!-- 横划调进度的浮层：屏幕正中一张竖排三行的卡片
              （上排加减秒数 / 中排进度条 / 下排「目标 / 总时长 · 百分比」）。

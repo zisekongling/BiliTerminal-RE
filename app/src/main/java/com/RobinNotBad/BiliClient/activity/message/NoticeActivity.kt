@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity.message
 
+import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.os.Bundle
@@ -10,6 +11,7 @@ import com.RobinNotBad.BiliClient.api.MessageApi
 import com.RobinNotBad.BiliClient.model.MessageCard
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
+import com.RobinNotBad.BiliClient.util.MessageAuthorReadStore
 import com.RobinNotBad.BiliClient.util.MsgUtil
 
 class NoticeActivity : RefreshListActivity() {
@@ -17,6 +19,10 @@ class NoticeActivity : RefreshListActivity() {
     private var noticeAdapter: NoticeAdapter? = null
     private var cursor: MessageCard.Cursor? = null
     private var pageType: String? = null
+
+    /** 大于 0 时是「某位作者的未读通知」模式：只读、不按整类置读。 */
+    private var authorMid = 0L
+    private var isAuthorMode = false
 
     /**
      * 代次 token：下拉刷新 / 回到前台重拉都会 ++，让在途的旧请求作废，
@@ -30,16 +36,23 @@ class NoticeActivity : RefreshListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        setPageName(UiText.of("详情"))
+        authorMid = intent.getLongExtra(EXTRA_AUTHOR_MID, 0L)
+        isAuthorMode = authorMid > 0L
+        if (isAuthorMode) {
+            val authorName = intent.getStringExtra(EXTRA_AUTHOR_NAME).orEmpty()
+            setPageName(UiText.of(getString(R.string.msg_author_page_title, authorName)))
+        } else {
+            setPageName(UiText.of("详情"))
 
-        // 跳转方未传 type 时必须直接结束：否则 when 全不匹配、cursor 保持 null，
-        // 翻页时 cursor!! 必然 NPE（此前闪退的一个来源）。
-        val type = intent.getStringExtra("type")
-        if (type == null) {
-            finish()
-            return
+            // 跳转方未传 type 时必须直接结束：否则 when 全不匹配、cursor 保持 null，
+            // 翻页时 cursor!! 必然 NPE（此前闪退的一个来源）。
+            val type = intent.getStringExtra("type")
+            if (type == null) {
+                finish()
+                return
+            }
+            pageType = type
         }
-        pageType = type
         messageList = ArrayList()
 
         setOnLoadMoreListener { continueLoading() }
@@ -56,6 +69,8 @@ class NoticeActivity : RefreshListActivity() {
      */
     override fun onResume() {
         super.onResume()
+        // 作者详情只展示进入那一刻仍未读的通知，已登记本地已读；返回前台不重拉清空画面。
+        if (isAuthorMode) return
         if (!resumedOnce) {
             resumedOnce = true
             return
@@ -79,7 +94,18 @@ class NoticeActivity : RefreshListActivity() {
             try {
                 var newCursor: MessageCard.Cursor? = null
                 val fresh = ArrayList<MessageCard>()
-                when (pageType) {
+                var authorKeys: List<String>? = null
+                if (isAuthorMode) {
+                    val stats = MessageApi.getUnread()
+                    val groups = MessageApi.loadUnreadAuthors(
+                        stats, MessageAuthorReadStore.getAcknowledged()
+                    )
+                    val group = groups.firstOrNull { it.mid == authorMid }
+                    if (group != null) {
+                        fresh.addAll(group.notices)
+                        authorKeys = group.keys
+                    }
+                } else when (pageType) {
                     "like" -> {
                         val pair = MessageApi.getLikeMsg(0, 0)
                         newCursor = pair.first
@@ -111,14 +137,30 @@ class NoticeActivity : RefreshListActivity() {
                     messageList.clear()
                     messageList.addAll(fresh)
                     page = 1
-                    bottom = "system" == pageType || (newCursor?.is_end ?: false)
+                    if (isAuthorMode) {
+                        bottom = true
+                        val keysToAck = authorKeys
+                        if (keysToAck != null && keysToAck.isNotEmpty()) {
+                            MessageAuthorReadStore.acknowledge(keysToAck)
+                        }
+                        // 成功加载后都让消息页重算作者角标：即使期间服务端已读掉最后一条，
+                        // 这里也应刷新父页，而不是把旧角标留在屏幕上。失败分支不置结果。
+                        setResult(RESULT_OK)
+                    } else {
+                        bottom = "system" == pageType || (newCursor?.is_end ?: false)
+                    }
                     if (noticeAdapter == null) {
                         noticeAdapter = NoticeAdapter(this, messageList)
                         setAdapter(noticeAdapter!!)
                     } else {
                         noticeAdapter!!.notifyDataSetChanged()
                     }
-                    if (messageList.isEmpty()) showEmptyView() else hideEmptyView()
+                    if (messageList.isEmpty()) {
+                        if (isAuthorMode) {
+                            emptyView?.text = getString(R.string.msg_author_empty)
+                        }
+                        showEmptyView()
+                    } else hideEmptyView()
                     setRefreshing(false)
                 }
             } catch (e: Exception) {
@@ -126,7 +168,10 @@ class NoticeActivity : RefreshListActivity() {
                 runOnUiThread {
                     if (isDestroyed || gen != loadGeneration) return@runOnUiThread
                     bottom = false
-                    if (messageList.isEmpty()) showEmptyView()
+                    if (isAuthorMode) {
+                        emptyView?.text = getString(R.string.msg_author_load_failed)
+                        showEmptyView()
+                    } else if (messageList.isEmpty()) showEmptyView()
                     setRefreshing(false)
                 }
             }
@@ -149,6 +194,11 @@ class NoticeActivity : RefreshListActivity() {
     }
 
     private fun continueLoading() {
+        if (isAuthorMode) {
+            bottom = true
+            setRefreshing(false)
+            return
+        }
         val gen = loadGeneration
         val cur = cursor
         val type = pageType
@@ -195,5 +245,10 @@ class NoticeActivity : RefreshListActivity() {
                 }
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_AUTHOR_MID = "message_author_mid"
+        const val EXTRA_AUTHOR_NAME = "message_author_name"
     }
 }

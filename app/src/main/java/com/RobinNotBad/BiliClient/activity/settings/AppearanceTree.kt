@@ -279,7 +279,7 @@ object AppearanceTree {
             effect = Effect.UI_SIZE, keywords = "界面大小 缩放 放大 缩小 倍率 dpi"
         ),
         Node(
-            "font_size_scale", GROUP_LAYOUT, Kind.NAV, R.string.setting_font_size_scale,
+            "font_size_scale", GROUP_UI, Kind.NAV, R.string.setting_font_size_scale,
             dynDesc = DynDesc.FONT_SIZE_SCALE, icon = R.drawable.icon_setting_font,
             effect = Effect.FONT_SIZE_SCALE, keywords = "字体大小 字号 文字 缩放 倍率"
         ),
@@ -374,6 +374,11 @@ object AppearanceTree {
             "page_motion", GROUP_DETAILS, Kind.SWITCH, R.string.appearance_page_motion_name,
             R.string.appearance_page_motion_desc, SettingsKeys.UI_DISABLE_PAGE_TRANSITIONS,
             default = "false", effect = Effect.PAGE_MOTION, keywords = "转场 动画"
+        ),
+        Node(
+            "rebound_motion", GROUP_DETAILS, Kind.SWITCH, R.string.appearance_rebound_motion_name,
+            R.string.appearance_rebound_motion_desc, SettingsKeys.UI_REBOUND_MOTION,
+            default = "false", keywords = "回弹 弹簧 弹性 动效 按压 越界 过冲"
         ),
         // 开屏文字（反馈 #471）：原来是一行行内输入框，手表输入法敲不出换行、也没有「确定」，
         // 值还从来没落盘。现在改成一行入口，点进去用写评论页当编辑器（换行卡 + 校验 + 确认），
