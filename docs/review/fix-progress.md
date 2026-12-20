@@ -29,6 +29,8 @@
   - **L0**：在只含该提交的干净工作树 `outputs/worktrees/wt-badge` 跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m"` → BUILD SUCCESSFUL（6m35s）；standard / coexist 两套 Debug APK 均生成，两套单测任务均通过，`RadiusBackgroundSpanLabelTest` 在两边各跑 4 例、0 失败。主工作区当时有他人未提交的播放器改动，故在独立工作树验证，未包含那些改动。L0 只证明编译与纯函数逻辑，不证明该手表上的绘制结果。
   - **未验证（真机）**：在小天才 Z5A（或同 ROM 手表）播放带「含广告/广告」胶囊的视频、并反复横竖屏切换，确认粉色胶囊内显示「含广告」/「广告」汉字而不是 OBJ 虚线框；普通设备上详情页与播放页胶囊的样式、宽度不变。本机没有该机型或该 ROM，无法复现。
 
+- **26.12.20 评论赞踩回调错行**。请求发出后刷新或滚动，旧行可能已被复用。成功后由主线程按账号和评论编号同步当前行，按最新状态计算赞数差值，忽略已删除评论。未验证：弱网下点赞后立即刷新、滚动或切号，检查列表与详情的图标和赞数，其他行应保持原样。
+
 - **26.12.20 控制台崩溃三项修复（L0 已验，设备待验）**：
   - **大字屏自动字号崩溃（崩溃 #476）**：`WatchChrome.fitSingleLine` 在 API 26+ 的封顶值与 `2 × scaledDensity` 下限可能相等（复现值都是 20.6875px），TextView `onLayout` 会抛 `Maximum auto-size text size … is less or equal to minimum …`。现由 `autoSizeRangePx` 统一计算范围：上限不足 2px 不开自动字号，其余把下限压到 `max - 1`；新增 4 例纯函数单测。对应提交 `5eec6bb67`。
   - **API 19 通知动作图标（崩溃 #918 / #917 等一批 `Bad notification posted … Couldn't expand RemoteViews`）**：播放控制按钮直接使用矢量 `btn_player_play/pause`，API 19 的 RemoteViews 无法展开；新增 `notification_action_play/pause` 资源别名，基础 `values` 指向 `@mipmap/icon` 兜底，`values-v21` 才恢复矢量。对应提交 `9b208b88f`。
