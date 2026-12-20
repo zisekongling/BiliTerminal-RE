@@ -551,6 +551,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 followingError = false
                 val items = cards ?: emptyList()
+                val prevSize = followingList.size
                 if (reset) followingList.clear()
                 followingList.addAll(items)
                 followingPage = page + 1
@@ -559,8 +560,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (followingAdapter == null) {
                     followingAdapter = VideoCardAdapter(this, followingList)
                     recyclers[TAB_FOLLOWING].adapter = followingAdapter
-                } else {
+                } else if (reset) {
                     followingAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    followingAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }
@@ -678,6 +681,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 indexError = false
                 val items = cards ?: emptyList()
+                val prevSize = indexList.size
                 if (reset) indexList.clear()
                 indexList.addAll(items)
                 indexPage = page + 1
@@ -686,8 +690,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (indexAdapter == null) {
                     indexAdapter = VideoCardAdapter(this, indexList)
                     recyclers[TAB_INDEX].adapter = indexAdapter
-                } else {
+                } else if (reset) {
                     indexAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    indexAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }

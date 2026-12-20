@@ -49,6 +49,24 @@ object ImageRequestPolicy {
         }
     }
 
+    /** 单次请求内复用的 URL 解析结果，避免同一跳重复构造 [URI]。 */
+    data class ParsedUrl(
+        val host: String?,
+        val attachSession: Boolean,
+        val attachInstallId: Boolean
+    )
+
+    /** 一次解析出 host 及所有鉴权判定，不跨请求缓存。 */
+    @JvmStatic
+    fun parse(url: String?): ParsedUrl {
+        val host = hostOf(url)
+        return ParsedUrl(
+            host = host,
+            attachSession = host != null && NetWorkUtil.isBilibiliHost(host),
+            attachInstallId = host == TERMINAL_HOST
+        )
+    }
+
     /** 该图片 URL 是否允许携带登录会话头（Cookie / Origin / Referer）。 */
     fun shouldAttachSession(url: String?): Boolean {
         val host = hostOf(url) ?: return false
@@ -107,9 +125,13 @@ object ImageRequestPolicy {
      * @return 有序 Map：B 站域返回全部头（Cookie / Origin / Referer / User-Agent / Sec-Ch-Ua…）；
      *         站外域只返回 User-Agent（快照里没有 UA 时返回空 Map）
      */
-    fun headersFor(url: String?, webHeaders: List<String>): Map<String, String> {
+    fun headersFor(url: String?, webHeaders: List<String>): Map<String, String> =
+        headersFor(parse(url), webHeaders)
+
+    /** 复用已解析的 [ParsedUrl] 计算最终请求头。 */
+    fun headersFor(parsed: ParsedUrl, webHeaders: List<String>): Map<String, String> {
         val pairs = pairsOf(webHeaders)
-        if (shouldAttachSession(url)) return pairs
+        if (parsed.attachSession) return pairs
         val userAgent = valueOf(pairs, USER_AGENT_HEADER) ?: return emptyMap()
         return linkedMapOf(USER_AGENT_HEADER to userAgent)
     }
@@ -120,8 +142,11 @@ object ImageRequestPolicy {
      * 只加不删不够：OkHttp 跟跨主机重定向时会保留自定义请求头（它只摘 Authorization 之类），
      * 所以拦截器必须在「每一跳」上删一次，否则 B 站图 302 到站外时 Cookie 会跟着过去。
      */
-    fun headersToRemove(url: String?): List<String> =
-        if (shouldAttachSession(url)) emptyList() else SESSION_HEADER_NAMES
+    fun headersToRemove(url: String?): List<String> = headersToRemove(parse(url))
+
+    /** 复用已解析的 [ParsedUrl] 计算需移除的会话头。 */
+    fun headersToRemove(parsed: ParsedUrl): List<String> =
+        if (parsed.attachSession) emptyList() else SESSION_HEADER_NAMES
 
     /** 把扁平 key/value 列表转成有序 Map；落单的末尾键直接忽略（防御式，构造处永远是偶数个）。 */
     fun pairsOf(webHeaders: List<String>): Map<String, String> {
