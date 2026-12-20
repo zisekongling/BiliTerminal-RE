@@ -20,6 +20,14 @@
 
 - **26.12.20 缓存清晰度列表**。每档显示媒体估算，批量标明样本，缺档不借用低档码率，选择结果仍返回原档名。未验证：手表窄屏换行、实机各档估算与最终文件大小差异，按用户要求交由人工验收。
 
+- **26.12.20 站内反馈 #688：听歌页 / 短视频页在圆屏手表不铺圆屏 + 听歌页加调系统音量（L0 已验，真机待验）**：
+  - **反馈**：三星 Galaxy Watch4（450×450 圆屏）用户报「听歌和短视频界面都是方型的铺不满圆屏幕」，并建议听歌页能直接调系统音量（现在静音不便）。反馈里没有说是否开过「圆屏适配」，原状态这只能靠默认值猜。
+  - **圆屏根因与改法**：两个页面的圆屏布局只认设置键 `player_ui_round`（`SettingsKeys.UI_ROUND`）且默认 false，从没手动开过「圆屏适配」的圆表被当成方屏来铺。全仓该键的写入点只有设置页 / 引导页的手动操作，因此可以用「键在不在」区分「显式选择」与「从没设过」。新增纯函数 `RoundModePolicy.resolveRoundMode(explicitPreference: Boolean?, deviceRound: Boolean)`；`AudioPlayerActivity.onCreate` 与 `ShortVideoPlayerActivity.roundAdapted` 改为：SharedPreferences 已有该键（`SharedPreferencesUtil.contains`）就沿用其布尔值，否则（读 `resources.configuration.isScreenRound`，API 23+）跟随设备形状，方屏默认值仍是 false。不改全局 `getBoolean(..., false)` 的默认值（否则方屏也会误走圆屏），也不自动写入存档（否则波及 `BaseActivity` / `MenuActivity` / `RoundListEffect` 等所有读键页面）。对应提交 `2b23543cd`（因子代理在独立工作树交付，cherry-pick 时仅 `AudioPlayerActivity` 的 import 需合并 `AudioManager` 与 `Build`）。
+  - **已知边界**：设置页 / 引导页的「圆屏适配」开关仍按原始键显示，圆表没手动设过时开关显示「关」但这两页已按圆屏布局；用户显式打开再关闭（或点「恢复默认」写入 false）即视为选择方屏，两页回方屏布局直到重新打开开关，不再自动覆盖。
+  - **音量改法**：设置 → 播放 → 听歌模式 新增开关「听歌页调系统音量」（`SettingsKeys.AUDIO_SYSTEM_VOLUME = "audio_system_volume"`，默认关，`PlayerSettingsPlan` 的 VOLUME 组同步）。开启后听歌页硬件音量键（`dispatchKeyEvent`）与主控台 ± 按钮改调 `AudioManager.STREAM_MUSIC`，每次系统一档并提示「系统音量 N%」，App 内软件音量保持原值（默认 100%，避免系统音量 × 软件增益双重衰减；长按 ± 仍可调软件音量）。系统音量写入被 ROM 静默丢弃（写完读回不一致）、写入抛异常、或当前 / 最大档位非法时，本次退回软件音量并提示「音量：N%」，并在本次页面停留期间钉回软件音量不再反复试探（onResume 重置）；软件音量在 0%（静音）时按「+」先走软件音量把它救回。纯逻辑在新类 `SystemStreamVolumeStepper`（配既有 `PlayerVolumePolicy.stepStream / streamPercent`），新增 `SystemStreamVolumeStepperTest`（9 例）与 `RoundModePolicyTest`（3 例）。对应提交 `af493cd6a`。
+  - **L0**：在 `outputs/worktrees/wt-688-volume`（基于 origin/main `6fec7168c`）跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m" --console=plain` → BUILD SUCCESSFUL（4m51s），standard / coexist 的 Debug APK 均生成（各 4 个 ABI）；随后 `./gradlew.bat :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m" --console=plain` → BUILD SUCCESSFUL（39s）。standard 与 coexist 各 455 suites / 4662 tests，0 failures / 0 errors / 0 skipped；`SystemStreamVolumeStepperTest` 9/9、`RoundModePolicyTest` 3/3 两边都通过。注：首次构建没带限并发与 Kotlin 堆参数，两个 flavor 的 Kotlin 编译并行触发 `Not enough memory to run compilation` / `OutOfMemoryError: Java heap space`，属构建环境问题；停掉 daemon 后按上述参数一次通过。
+  - **未验证（真机 / 人工）**：① 圆屏手表（尤其三星 Watch4）在从未动过「圆屏适配」时进听歌页与短视频页，画面应按圆屏铺满，方屏手表仍保持方屏；在设置里手动开 / 关一次后应按开关切换。② 听歌页在「听歌页调系统音量」关 / 开两种状态下分别试硬件音量键、主控台 ±、长按 ±：关时仍是 App 内软件音量逐档变化，开时系统媒体音量逐档变化并提示「系统音量 N%」、软件音量不变，与其它应用音量联动；软件音量在 0% 时按「+」能出声；在会静默吞系统音量写入的手表上自动退回软件音量。两项都靠听声音 / 看画面判定，交人工验收。
+
 - **26.12.20 缓存并发**。总连接上限可调，分片校验覆盖区间终点、总长和响应长度，明确拒绝不在同一线路反复换引擎，限流共享冷却。未验证：真机多任务暂停续传、换线后成片可播放性及实际失败率，按用户要求只做构建和离线测试。
 
 - **26.12.20 站内反馈 #632：播放页顶栏广告胶囊在小天才 Z5A 上显示成「OBJ」虚线框（L0 已验，真机待验）**：
