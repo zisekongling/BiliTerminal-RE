@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.20 站内反馈 #353：点赞流向可选消息透传外层人数（L0 已验，真机待验）**：
+  - **根因**：点赞流的每条记录人数在条目外层 `counts`，而可选消息门面 `OptionalFeatures.fillOptionalMessage` 只收到内层 `item`，需要点赞人数的可选消息取不到值、页面显示成 0。
+  - **改法**：`MessageApi.withOuterLikeCounts(item, object)` 在调用可选实现前，把外层 `counts` 写进一份条目副本（不改原对象；外层没有该字段时原样返回；公开构建不进入该分支）。只有可选实现存在时才多生成这一次 JSON；不改公开构建里任何已知类型的解析。新增 3 个纯函数单测覆盖补值不改原条目、外层优先、缺字段原样返回。对应提交 `f8c125fda`。
+  - **L0**：`:app:testStandardDebugUnitTest --tests "com.RobinNotBad.BiliClient.api.MessageApiTest"` → BUILD SUCCESSFUL（23 例全过，含新增 3 例）；`:app:assembleDebug` → BUILD SUCCESSFUL，standard / coexist 两套 Debug 均生成。L0 只证明纯函数与编译，不证明消息页在真机上的最终显示。
+  - **未验证（真机）**：用有未读点赞消息的登录账号进入消息页，确认可选类别消息显示服务端外层实际点赞人数，而不是 0；公开构建遇到同一条仍按「无法识别这个类别」显示；消息点击跳转不变。
+
 - **26.12.20 站内反馈 #680：短链等工具页跳转前保留来源页（L0 已验，L2 待人工）**：
   - **根因**：`MenuActivity.killAndJump` 对非可选键一律先 `finish()` 菜单页；短链页 `ShortLinkActivity` 是公共工具、不在私有 `OPTIONAL_ITEMS` 中，于是短链跳到视频详情后栈里只剩详情页，顶栏返回直接退出整个应用。
   - **改法**：`MenuConfig.keepsPreviousPage(key)` 对 `SHORT_LINK` 或可选工具页返回 true，`killAndJump` 仅在返回 false 时清下层；`MenuConfigTest.keepsPreviousPage_onlyToolPages` 覆盖短链、常规页、可选工具页与未知键。**注意**：此处只证明短链进入详情后的返回栈，不代表此前「任何位置右滑退出」的 #661 已解决（26.12.17 的 `52061feef` 仅 Android 10+ 用系统手势排除区，#661 的 sdk28 不生效）。
