@@ -106,21 +106,51 @@ object BackgroundImage {
     @Volatile
     private var sessionPath: String? = null
 
-    /** 当前是否设置了可用的背景图（只看文件在不在、非空；不校验图片能否解码，避免每次进页面都解码）。 */
-    fun isEnabled(): Boolean = paths().isNotEmpty()
+    /** 与 [sessionPath] 对应的偏好原始列表串；未变更且当前图仍有效时跳过全量文件校验。 */
+    @Volatile
+    private var sessionListRaw: String? = null
+
+    private fun isFileUsable(path: String): Boolean =
+        File(path).let { it.isFile && it.length() > 0L }
+
+    /** 当前是否设置了可用的背景图（热命中只校验当前图，不遍历整个图库）。 */
+    fun isEnabled(): Boolean {
+        val cached = sessionPath
+        val cachedRaw = sessionListRaw
+        if (cached != null && cachedRaw != null) {
+            val currentRaw = SharedPreferencesUtil.getString(KEY_LIST, "")
+            if (currentRaw == cachedRaw && isFileUsable(cached)) return true
+        }
+        return paths().isNotEmpty()
+    }
 
     /**
      * 本次进程该用哪张（每次冷启动前进一格）；一张都没有时返回空串。
      *
+     * 热命中时只核验当前图是否仍存在且列表未变，避免每个页面打开都枚举整个图库。
      * 只决定「哪张」，解码仍只有一份缓存（见 [loadBitmap]），所以张数变多不会涨内存。
      */
     fun currentPath(): String {
-        val list = paths()
-        if (list.isEmpty()) return ""
         val cached = sessionPath
-        if (cached != null && list.contains(cached)) return cached
+        val cachedRaw = sessionListRaw
+        val currentRaw = SharedPreferencesUtil.getString(KEY_LIST, "")
+        if (cached != null && cachedRaw != null && currentRaw == cachedRaw && isFileUsable(cached)) {
+            return cached
+        }
+        val list = paths()
+        if (list.isEmpty()) {
+            sessionPath = null
+            sessionListRaw = null
+            return ""
+        }
+        val resolvedRaw = SharedPreferencesUtil.getString(KEY_LIST, "")
+        if (cached != null && list.contains(cached)) {
+            sessionListRaw = resolvedRaw
+            return cached
+        }
         val chosen = list[sessionSlot(list.size)]
         sessionPath = chosen
+        sessionListRaw = resolvedRaw
         return chosen
     }
 
@@ -172,11 +202,13 @@ object BackgroundImage {
 
     /** 业务写入（加图 / 删图 / 清空）：要 bump 外观版本，让其它页面重建。 */
     private fun writeList(list: List<String>) {
+        sessionListRaw = null
         AppearanceManager.setBackgroundList(list)
     }
 
     /** 读路径上的内部整理（迁移、剔死路径）：只改偏好，不动版本号。 */
     private fun writeListSilently(list: List<String>) {
+        sessionListRaw = null
         AppearanceManager.setBackgroundList(list, bump = false)
     }
 
@@ -388,6 +420,7 @@ object BackgroundImage {
     fun invalidateCache() {
         cachedKey = null
         cachedBitmap = null
+        sessionListRaw = null
     }
 
     /**
