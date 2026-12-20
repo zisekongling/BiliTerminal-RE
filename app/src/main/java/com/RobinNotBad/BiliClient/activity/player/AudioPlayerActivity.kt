@@ -477,6 +477,7 @@ class AudioPlayerActivity : BaseActivity() {
         lh.sourceLabel.text = when (result.source) {
             LyricSource.LOCAL_SUBTITLE -> getString(R.string.audio_lyric_src_local)
             LyricSource.BILI_SUBTITLE -> getString(R.string.audio_lyric_src_bili)
+            LyricSource.AU_LYRIC -> getString(R.string.audio_lyric_src_au)
             // 可选歌词源的角标由私有侧给；公开构建不会产生这两种来源
             LyricSource.OPTIONAL_AUTO, LyricSource.OPTIONAL_BOUND ->
                 OptionalFeatures.audioLyricSourceLabel(this, result.source, result.boundLabel)

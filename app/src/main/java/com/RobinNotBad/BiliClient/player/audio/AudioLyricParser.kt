@@ -15,6 +15,8 @@ enum class LyricSource(val storageValue: String) {
     NONE("none"),
     LOCAL_SUBTITLE("local_subtitle"),
     BILI_SUBTITLE("bili_subtitle"),
+    /** B 站音频区（au）歌词接口返回的 LRC 文本。 */
+    AU_LYRIC("au_lyric"),
     /** 可选歌词源的自动匹配结果（来源与文案都在私有侧）。 */
     OPTIONAL_AUTO("optional_auto"),
     /** 可选歌词源里用户手选并永久绑定的歌词（落盘 `filesDir/audio_lyrics_bound/`，永久离线有效）。 */
