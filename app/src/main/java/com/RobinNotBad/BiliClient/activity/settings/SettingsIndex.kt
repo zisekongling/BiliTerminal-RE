@@ -221,7 +221,7 @@ object SettingsIndex {
 
         private fun browseEntries() {
             page("menu", R.string.reorganize_groups_menu, R.string.settingtext_settinggroupactivity_041,
-                "content", SettingMenuActivity::class.java, "启动页 首页 菜单设置 菜单排序")
+                "content", SettingMenuActivity::class.java, "启动页与菜单 启动页 首页 菜单设置 菜单排序")
             page("myspace", R.string.pagename_settingmyspaceactivity_001, R.string.settingtext_settingsindex_007,
                 "content", SettingMySpaceActivity::class.java)
             page("info", R.string.pagename_settinginfoactivity_001, R.string.settingtext_settinggroupactivity_044,

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="myspace_menu_pin_hint">小提示：长按「我的」页中的按钮，可将其添加到菜单。若要移除，可在「设置 → 菜单」页面移除。</string>
+</resources>

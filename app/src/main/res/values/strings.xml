@@ -392,7 +392,7 @@
     <string name="pagename_send_dynamic">发动态</string>
     <string name="pagename_about">关于</string>
     <string name="pagename_setting_main">设置</string>
-    <string name="pagename_setting_menu">菜单设置</string>
+    <string name="pagename_setting_menu">菜单</string>
     <string name="pagename_setting_search">搜索设置</string>
     <string name="pagename_setting_search_sort">搜索类别排序</string>
     <string name="pagename_setting_player_choose">选择播放器</string>

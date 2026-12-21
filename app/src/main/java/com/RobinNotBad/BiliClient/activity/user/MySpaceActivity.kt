@@ -57,6 +57,7 @@ class MySpaceActivity : InstanceActivity() {
             userExp = findViewById(R.id.userExp)
             myInfo = findViewById(R.id.myinfo)
             menuContainer = findViewById(R.id.menuContainer)
+            findViewById<View>(R.id.myspaceMenuPinHint).visibility = View.VISIBLE
 
             // 功能入口与用户信息 API 解耦：先渲染入口，再异步加载用户信息
             addMenuItems()

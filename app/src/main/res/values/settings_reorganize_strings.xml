@@ -48,7 +48,7 @@
     <string name="reorganize_groups_updates_desc">后台检查、静默下载与更新通道</string>
 
     <!-- 迁入行标题 / 说明 -->
-    <string name="reorganize_groups_menu">启动页与菜单</string>
+    <string name="reorganize_groups_menu">菜单</string>
     <string name="reorganize_groups_search_categories">搜索类别与排序</string>
     <string name="reorganize_groups_search_history">显示搜索历史</string>
     <string name="reorganize_groups_notice_desc">使用新提示条样式显示操作反馈</string>
