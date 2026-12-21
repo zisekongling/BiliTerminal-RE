@@ -6,6 +6,8 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.activity.user.MySpaceMenuPins
+import com.RobinNotBad.BiliClient.util.MySpacePins
 import com.RobinNotBad.BiliClient.activity.MenuActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.MenuSettingAdapter
@@ -37,7 +39,7 @@ class SettingMenuActivity : BaseActivity() {
                 MenuConfig.AUDIO -> getString(R.string.menu_audio_player)
                 MenuConfig.EXIT -> getString(R.string.btn_exit)
                 MenuConfig.RESUME -> getString(R.string.player_queue_resume_last)
-                else -> MenuActivity.btnNames[key]?.first ?: key
+                else -> MySpacePins.sourceKey(key)?.let { MySpaceMenuPins.label(this, it) } ?: MenuActivity.btnNames[key]?.first ?: key
             }
         }
         adapter.listener = object : MenuSettingAdapter.Listener {

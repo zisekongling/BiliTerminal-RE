@@ -40,6 +40,9 @@ import com.RobinNotBad.BiliClient.activity.search.SearchActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.user.BlackroomActivity
+import com.RobinNotBad.BiliClient.activity.user.MySpaceMenu
+import com.RobinNotBad.BiliClient.activity.user.MySpaceMenuPins
+import com.RobinNotBad.BiliClient.util.MySpacePins
 import com.RobinNotBad.BiliClient.activity.user.MySpaceActivity
 import com.RobinNotBad.BiliClient.activity.user.WatchLaterActivity
 import com.RobinNotBad.BiliClient.activity.video.BangumiActivity
@@ -330,7 +333,10 @@ class MenuActivity : BaseActivity() {
         //
         // 26.11.07：这一项和「退出」同待遇，进菜单配置（见 MenuConfig.RESUME）——默认不启用，
         // 用户想留就在「菜单设置」里打开；启用且有会话时依旧置顶，没会话时连空位都不留。
-        val btnList = ArrayList(enabledMenu)
+        val btnList = enabledMenu.filter { key ->
+            val source = MySpacePins.sourceKey(key)
+            source == null || (loggedIn && MySpaceMenuPins.available(this, source))
+        }.toMutableList()
         btnList.remove(MenuConfig.RESUME)
         if (resumeEntry != null && resumeEnabled) btnList.add(0, MenuConfig.RESUME)
 
@@ -548,11 +554,15 @@ class MenuActivity : BaseActivity() {
         MenuConfig.AUDIO -> getString(R.string.menu_audio_player)
         MenuConfig.EXIT -> getString(R.string.btn_exit)
         MenuConfig.RESUME -> getString(R.string.player_queue_resume_last)
-        else -> btnNames[key]?.first ?: key
+        else -> MySpacePins.sourceKey(key)?.let { MySpaceMenuPins.label(this, it) } ?: btnNames[key]?.first ?: key
     }
 
     /** 点了一项：「听歌」「退出」「继续播放」是动作，其余按菜单项跳页（[killAndJump]）。 */
     private fun onMenuClick(key: String) {
+        MySpacePins.sourceKey(key)?.let { source ->
+            MySpaceMenuPins.open(this, source)
+            return
+        }
         when {
             key == MenuConfig.AUDIO -> {
                 com.RobinNotBad.BiliClient.service.AudioPlayerService.openPlayerOrRestore(this)
@@ -977,7 +987,9 @@ class MenuActivity : BaseActivity() {
         MenuConfig.EXIT -> R.drawable.icon_menu_exit
         // 私有注入的入口（目前只有「扫一扫」）不在这张表里：按 icon_menu_<key> 的命名约定找资源。
         // 公共构建里没有这些 drawable，取不到就仍回退「更多」——所以这里不需要认识任何私有 key。
-        else -> resources.getIdentifier("icon_menu_$btn", "drawable", packageName)
+        else -> MySpacePins.sourceKey(btn)?.let { source ->
+            MySpaceMenuPins.item(this, source)?.let { MySpaceMenu.iconOf(this, it) }
+        } ?: resources.getIdentifier("icon_menu_$btn", "drawable", packageName)
             .takeIf { it != 0 } ?: R.drawable.icon_menu_more
     }
 

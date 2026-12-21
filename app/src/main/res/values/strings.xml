@@ -1247,6 +1247,13 @@
 
     <string name="desc_menu_enabled">已启用</string>
     <string name="desc_menu_disabled">未启用</string>
+    <string name="myspace_pin_add">添加到菜单</string>
+    <string name="myspace_pin_added">已添加到菜单</string>
+    <string name="myspace_pin_exists">已在菜单中</string>
+    <string name="myspace_pin_remove">移除</string>
+    <string name="myspace_pin_remove_label">从菜单移除%1$s</string>
+    <string name="myspace_pin_more">我的更多</string>
+    <string name="myspace_pin_follow">我的关注</string>
     <string name="desc_menu_fixed">固定</string>
     <string name="desc_menu_fixed_hint">此项不可隐藏</string>
     <string name="msg_menu_exit_not_start">「退出」不能设为启动页</string>
@@ -4739,4 +4746,8 @@
     <string name="player_guide_next_video">切到队列下一条，没有队列时尝试下一 P。</string>
     <string name="player_guide_zoom">点一下放大到两倍，再点复原。默认不在「更多」里，请在编辑器中手动添加。</string>
     <string name="player_guide_live_refresh">仅直播时出现。画面卡住时点「刷新」，重新连接直播流。</string>
+    <string name="settings_reset_entry_order">恢复默认顺序</string>
+    <string name="settings_reset_order_confirm">恢复排序</string>
+    <string name="menu_reset_order_message">将菜单项按默认顺序排列，自定义快捷项保留在末尾。不会改变已启用的项目或启动页。</string>
+    <string name="myspace_reset_order_message">将主列表和更多列表分别按默认顺序排列，不会把项目移到其他分区。</string>
 </resources>

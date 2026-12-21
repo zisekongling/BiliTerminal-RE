@@ -55,6 +55,7 @@ class MySpaceMoreActivity : BaseActivity() {
         cell.setOnClickListener {
             MySpaceMenu.open(this, key, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
         }
+        MySpaceMenuPins.bind(this, cell, key, item.label)
         menuContainer.addView(cell)
     }
 }

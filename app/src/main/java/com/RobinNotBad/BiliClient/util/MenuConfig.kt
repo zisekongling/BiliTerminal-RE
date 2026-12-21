@@ -173,7 +173,7 @@ object MenuConfig {
      * 解析配置串。非法（空、含未知 key、重复）返回 null。
      * 注意：只做语法校验，不保证固定项齐全（是否齐全由调用方决定是否接受）。
      */
-    fun parse(raw: String?): List<String>? = parse(raw, ALL_ITEMS)
+    fun parse(raw: String?): List<String>? = parse(raw, ALL_ITEMS + MySpacePins.knownShortcuts())
 
     /** [items] 版本的 [parse]（参数可注入，单测用）。 */
     private fun parse(raw: String?, items: Collection<String>): List<String>? {
@@ -198,7 +198,7 @@ object MenuConfig {
      *
      * @return 一个非空列表；若清理后什么都不剩（或输入为空）返回 null。
      */
-    fun parseLenient(raw: String?): List<String>? = parseLenient(raw, ALL_ITEMS)
+    fun parseLenient(raw: String?): List<String>? = parseLenient(raw, ALL_ITEMS + MySpacePins.knownShortcuts())
 
     /** [items] 版本的 [parseLenient]（参数可注入，单测用）。 */
     private fun parseLenient(raw: String?, items: Collection<String>): List<String>? {
@@ -482,7 +482,7 @@ object MenuConfig {
         writeString: (String, String) -> Unit,
         optionalItems: List<String>
     ): List<String> {
-        val allItems = allItemsOf(optionalItems)
+        val allItems = allItemsOf(optionalItems) + MySpacePins.knownShortcuts()
         val raw = readString(SharedPreferencesUtil.MENU_ENABLED)
         val parsed = parse(raw, allItems)
         // 可选私有项缺项有两种含义，必须分开：老数据里本来就没有（要补一次）vs 用户自己在
@@ -562,10 +562,13 @@ object MenuConfig {
      * 直接进播放器），所以它们既不作沿用值、也不作列表首项兜底。
      */
     fun resolveStart(enabled: List<String>, stored: String?): String = when {
-        stored != null && stored !in ACTION_ITEMS && stored in enabled -> stored
+        stored != null && canStart(stored) && stored in enabled -> stored
         DEFAULT_START in enabled -> DEFAULT_START
-        else -> enabled.firstOrNull { it !in ACTION_ITEMS } ?: DEFAULT_START
+        else -> enabled.firstOrNull(::canStart) ?: DEFAULT_START
     }
+
+    /** 次级入口必须由用户显式点开，尤其不能把「退出登录」设成启动动作。 */
+    fun canStart(key: String) = key !in ACTION_ITEMS && !MySpacePins.isShortcut(key)
 
     /**
      * 读取启动页配置：
@@ -580,7 +583,7 @@ object MenuConfig {
         val stored = readString(SharedPreferencesUtil.MENU_START)?.takeIf { it.isNotBlank() }
         val resolved = resolveStart(enabled, stored)
         // 指向动作项的旧值（或已不在启用列表里的值）一样要改回默认：动作项不是页面
-        if (stored != null && (stored in ACTION_ITEMS || stored !in enabled)) {
+        if (stored != null && (!canStart(stored) || stored !in enabled)) {
             writeString(SharedPreferencesUtil.MENU_START, resolved)
         }
         return resolved
