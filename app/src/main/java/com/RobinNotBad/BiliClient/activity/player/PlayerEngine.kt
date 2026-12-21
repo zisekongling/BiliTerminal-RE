@@ -18,6 +18,9 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
+import com.RobinNotBad.BiliClient.player.MuxedRoute
+import com.RobinNotBad.BiliClient.player.muxedRoute
+import com.RobinNotBad.BiliClient.player.secureVodOrigin
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashSettings
@@ -356,9 +359,11 @@ internal fun PlayerActivity.headersFor(url: String): HashMap<String, String> {
 private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: String) {
     dashProxy?.close()
     dashProxy = null
-    if (dashVod() && vodRouting.bypassRelayFor != url) {
+    val route = muxedRoute(nativeVod(), isAudioOnlyMode, vodRouting.bypassRelayFor == url)
+    if (route != MuxedRoute.DIRECT) {
         try {
-            val proxy = DashPlaybackProxy(listOf(url), emptyList(), 0,
+            val origin = if (route == MuxedRoute.RELAY_ONLY) secureVodOrigin(url) else url
+            val proxy = DashPlaybackProxy(listOf(origin), emptyList(), 0,
                 SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), muxed = true)
             dashProxy = proxy
             mp.setDataSource(proxy.url())
@@ -366,6 +371,8 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
         } catch (e: Exception) {
             dashProxy?.close()
             dashProxy = null
+            // 听视频仍由应用请求上游，失败交给既有重试，不能退回不兼容的原生取流。
+            if (route == MuxedRoute.RELAY_ONLY) throw e
             vodRouting.bypassRelayFor = url
             Logu.w("播放", "合流回环不可用：${e.javaClass.simpleName}，使用直连")
         }
@@ -542,7 +549,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
         if (pairPlayer === failedPlayer && debugPair != null && !isFinishing) {
             Logu.w("播放", "DASH>播放失败 what=$what extra=$extra 轨道=${debugPair?.label} 已切回合流")
             returnToMuxed("DASH $what/$extra 回退合流")
-        } else if (dashProxy?.muxed == true && video_url == nowurl && vodRouting.bypassRelayFor != nowurl && !isFinishing) {
+        } else if (!isAudioOnlyMode && dashProxy?.muxed == true && video_url == nowurl && vodRouting.bypassRelayFor != nowurl && !isFinishing) {
             // Non-seekable origin or another proxy failure: try the same real MP4 directly once.
             vodRouting.bypassRelayFor = nowurl
             dashRouteUrl = nowurl

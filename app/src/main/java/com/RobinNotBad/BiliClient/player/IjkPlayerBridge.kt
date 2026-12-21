@@ -159,7 +159,8 @@ class IjkPlayerBridge(
                 true
             }
 
-            setOnErrorListener { _, frameworkErr, implErr ->
+            setOnErrorListener { failed, frameworkErr, implErr ->
+                if (failed !== mediaPlayer) return@setOnErrorListener true
                 val msg = "播放错误 [framework:$frameworkErr, impl:$implErr]"
                 _state.update { it.copy(errorCode = frameworkErr, errorMessage = msg, isPlaying = false) }
                 onError(frameworkErr, msg)
