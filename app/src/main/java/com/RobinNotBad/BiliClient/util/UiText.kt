@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.R
 object UiText {
 
     private val MAP: Map<String, Int> = mapOf(
+        "播放器按钮图鉴" to R.string.player_guide_title,
         "@我" to R.string.uitext_messageactivity_001,
         "收到的赞" to R.string.uitext_messageactivity_002,
         "回复我的" to R.string.uitext_messageactivity_003,

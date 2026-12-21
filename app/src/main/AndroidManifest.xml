@@ -159,6 +159,11 @@
             android:label="@string/label_activity_no_24"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.video.collection.CollectionCacheActivity"
+            android:exported="false"
+            android:label="@string/pagename_collection_cache"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.video.collection.CollectionInfoActivity"
             android:exported="false"
             android:label="@string/uitext_collectioninfoactivity_001"
@@ -228,6 +233,11 @@
             android:name=".activity.feedback.FeedbackStatsActivity"
             android:exported="false"
             android:label="@string/pagename_feedback_stats"
+            android:screenOrientation="locked" />
+        <activity
+            android:name=".tutorial.PlayerButtonGuideActivity"
+            android:exported="false"
+            android:label="@string/player_guide_title"
             android:screenOrientation="locked" />
         <activity
             android:name=".tutorial.TutorialPagerActivity"

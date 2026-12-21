@@ -1268,6 +1268,15 @@ public class PlayerApi {
      */
     public static Intent buildResumeIntent(Context context) {
         PlaySession session = PlaySessionStore.INSTANCE.last();
+        return buildResumeIntent(context, session, true);
+    }
+
+    /**
+     * 使用已读取的 {@link PlaySession} 快照构造续播 Intent，避免重复解码会话存储。
+     *
+     * @param clearOnInvalidLocal 本地目录不可用时是否原子清理仍是同一会话的记录
+     */
+    public static Intent buildResumeIntent(Context context, PlaySession session, boolean clearOnInvalidLocal) {
         // 能不能续播的口径统一在 ResumeEligibility（短按/长按/直播/本地共用同一套规则）
         if (!ResumeEligibility.INSTANCE.isResumable(session, System.currentTimeMillis())) return null;
         // 直播没有可续播的进度：回直播间而不是播放器，类型分流由 ResumeEntryResolver 负责
@@ -1276,12 +1285,13 @@ public class PlayerApi {
         // 本地/缓存会话不能走下面那条 PlayerData + JumpToPlayerActivity 的路：跳转页只会按 aid
         // 调 getVideo/getBangumi 现取流，而缓存文件没有 aid 可查，进去必然播不到东西（反馈 #324）。
         // 这里直接按目录重建条目、构造播放器 Intent；目录已被删/清空时还原器返回 null，
-        // 顺手把会话清掉，免得首页挂着一个点不开的「继续播放」。
+        // 若允许清理则按会话原子核对后清掉，免得首页挂着一个点不开的「继续播放」或误删新记录。
         if (session.getType() == PlayerData.TYPE_LOCAL) {
             Intent localIntent = LocalResumeSource.INSTANCE.buildIntent(context, session);
-            if (localIntent == null) {
-                PlaySessionStore.INSTANCE.clear();
-                Logu.i("继续播放", "本地缓存会话已失效（目录或文件不在了），已清除");
+            if (localIntent == null && clearOnInvalidLocal) {
+                if (PlaySessionStore.INSTANCE.clearIfSame(session)) {
+                    Logu.i("继续播放", "本地缓存会话已失效（目录或文件不在了），已清除");
+                }
             }
             return localIntent;
         }

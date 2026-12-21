@@ -11,6 +11,13 @@ internal class DownloadHttpSession {
     @Volatile
     private var downloadOkHttpClient: okhttp3.OkHttpClient? = null
 
+    val traffic = DownloadTraffic()
+
+    // 空间预检与实际传输在同一任务线程上，只复用一次成功的探测，任务退出即清空。
+    private val planned = ThreadLocal<MutableMap<String, Pair<Long, Boolean>>>()
+
+    fun clearProbes() = planned.remove()
+
     /**
      * 下载专用的 OkHttpClient：在 App 统一客户端（带 Cookie / 手动跟跳 / 登录态保存拦截器）基础上
      * 强制 HTTP/1.1。
@@ -20,9 +27,15 @@ internal class DownloadHttpSession {
      * 5 条 h1.1 连接聚合约 10.4MB/s，5 条 h2 流共用一条连接只有约 4.9MB/s，差一倍。
      * 下载只关心吞吐，不需要 h2 的多路复用；多个 TCP 连接也避免了"一条流卡住拖累整条连接"。
      */
+    @Synchronized
     fun downloadClient(): okhttp3.OkHttpClient {
         downloadOkHttpClient?.let { return it }
         val built = NetWorkUtil.getOkHttpInstance().newBuilder()
+            .addInterceptor { chain ->
+                chain.proceed(chain.request()).also {
+                    traffic.observe(it.code(), it.header("Retry-After"))
+                }
+            }
             .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
             .build()
         downloadOkHttpClient = built
@@ -62,7 +75,8 @@ internal class DownloadHttpSession {
      * 回 200 说明服务端忽略 Range（此时 `Content-Length` 就是总长，按不支持 Range 处理）。
      */
     fun probeRange(url: String): Pair<Long, Boolean> {
-        if (url.isEmpty()) return Pair(-1L, false)
+        if (url.isEmpty() || traffic.remainingMs() > 0) return Pair(-1L, false)
+        planned.get()?.remove(url)?.let { return it }
         // 单独加 callTimeout：连上了却一直不给响应时，OkHttp 的 connect/read 超时管不住，
         // 而这一步挡在"开始下载"前面，挂住就是用户点了下载后一直没反应。
         val client = downloadClient().newBuilder()
@@ -72,7 +86,9 @@ internal class DownloadHttpSession {
             client.newCall(buildGetRequest(url, NetWorkUtil.webHeaders, "bytes=0-0")).execute().use { res ->
                 if (res.code() == 206) {
                     val total = contentRangeTotal(res)
-                    if (total > 0) return Pair(total, true)
+                    // 206 的 Content-Length 只是探测块长度，绝不能拿它当整份文件大小。
+                    return if (SegmentDownloadPolicy.matches(res.header("Content-Range"), 0, 0, total,
+                            res.body()?.contentLength() ?: -1L)) Pair(total, true) else Pair(-1L, false)
                 }
                 if (res.isSuccessful) {
                     val len = res.header("Content-Length")?.toLongOrNull() ?: 0L
@@ -86,7 +102,14 @@ internal class DownloadHttpSession {
     }
 
     /** 探单个文件的总字节数；探不到返回 -1（只用于进度条分母，失败不影响能不能下载）。 */
-    private fun probeContentLength(url: String): Long = probeRange(url).first
+    private fun probeContentLength(url: String): Long {
+        val result = probeRange(url)
+        if (result.first > 0) {
+            val cache = planned.get() ?: mutableMapOf<String, Pair<Long, Boolean>>().also { planned.set(it) }
+            cache[url] = result
+        }
+        return result.first
+    }
 
     /**
      * 发一次下载 GET，并**尽量总是带上 Range**（上界写死成文件末尾，见 [DownloadRangeSpec]）。

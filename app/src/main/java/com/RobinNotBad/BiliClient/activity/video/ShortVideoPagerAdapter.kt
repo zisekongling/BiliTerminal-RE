@@ -42,6 +42,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
+import com.RobinNotBad.BiliClient.player.FeedMediaRelay
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
@@ -255,6 +256,7 @@ class ShortVideoPagerAdapter(
             textProgress?.paddingRight ?: 0, textProgress?.paddingBottom ?: 0
         )
 
+        private val feedRelay = FeedMediaRelay()
         private val playerBridge = IjkPlayerBridge(onError = { what, _ ->
             Logu.e("ShortVideo", "Player error: $what")
             // 反馈 #454：硬解起播失败时自动回落软解一次。三件全真才回退——没回退过、用户选的
@@ -264,10 +266,13 @@ class ShortVideoPagerAdapter(
             val canFallbackSoftware = ShortVideoCodecFallbackPolicy.shouldFallback(
                 codecFallbackTried, userPrefersHardware(), what
             )
+            val failedGeneration = feedRelay.generation
             if (canFallbackSoftware) {
                 codecFallbackTried = true
                 Logu.w("ShortVideo", "hardware decode failed, retry with software")
                 mainHandler.post {
+                    if (failedGeneration != feedRelay.generation) return@post
+                    feedRelay.close()
                     // playerReady 必须清掉：initPlayer 开头就是 if (playerReady) return，
                     // 不清则这次「重建」什么也不会发生，画面永远停在缓冲圈上
                     playerReady = false
@@ -289,6 +294,8 @@ class ShortVideoPagerAdapter(
                 }
             } else {
                 mainHandler.post {
+                    if (failedGeneration != feedRelay.generation) return@post
+                    feedRelay.close()
                     lastBufferingVisible = false
                     bufferingIndicator.visibility = View.GONE
                     // 出错后必须清 isPlaying：它是「保持亮屏」的判据，留着 true 会让窗口长期挂着
@@ -456,6 +463,7 @@ class ShortVideoPagerAdapter(
         fun bind(item: ShortVideoItem, position: Int) {
             // bind 只保留与条目数据相关的内容：监听器、手势检测器已在 init 里随 holder 只建一次
             // holder 被复用到另一条视频时，把上一条的缩放 / 位移一起还原（反馈 #129）
+            if (currentItem != null && currentItem != item) releasePlayer()
             if (currentItem !== item) {
                 resetScale()
                 // 上一条的软解回退不跟到新条目上（反馈 #454）
@@ -693,19 +701,26 @@ class ShortVideoPagerAdapter(
                 override fun rotateVideo() { this@PageHolder.rotateVideo() }
                 override fun changeQuality(quality: Int) {
                     val video = currentItem ?: return
+                    val generation = feedRelay.advance()
                     CenterThreadPool.run {
                         try {
-                            video.videoUrl = ""
-                            video.currentQuality = quality
+                            val target = video.copy(videoUrl = "", currentQuality = quality)
                             // 走数据源：推荐流等价于原 fetchVideoUrl；作者流会补 cid 并返回富化副本
-                            val playable = feedSource.resolvePlayable(video, quality)
+                            val playable = feedSource.resolvePlayable(target, quality)
                             mainHandler.post {
-                                if (currentItem?.aid == video.aid) {
+                                if (generation == feedRelay.generation && currentItem?.aid == video.aid) {
+                                    feedRelay.close()
                                     playerBridge.release()
                                     playerReady = false
                                     isPrepared = false
                                     if (playable != null && playable.videoUrl.isNotEmpty()) {
-                                        if (playable !== video) currentItem = playable
+                                        // 保留数据源中原条目的新档位，快速连点时只写回最后一次成功的结果。
+                                        video.videoUrl = playable.videoUrl
+                                        video.danmakuUrl = playable.danmakuUrl
+                                        video.qnValueList = playable.qnValueList
+                                        video.qnStrList = playable.qnStrList
+                                        video.currentQuality = playable.currentQuality
+                                        currentItem = if (video.cid == playable.cid) video else playable
                                         initPlayer(playable)
                                     } else {
                                         // 与 setupPlayer 同一个出口文案：只改一处会漏掉切清晰度这条路径
@@ -1281,6 +1296,7 @@ class ShortVideoPagerAdapter(
 
         fun setupPlayer() {
             val item = currentItem ?: return
+            val generation = feedRelay.generation
             if (item.videoUrl.isEmpty()) {
                 CenterThreadPool.run {
                     // 走数据源：推荐流就是原来的 fetchVideoUrl（返回原实例）；
@@ -1292,6 +1308,7 @@ class ShortVideoPagerAdapter(
                         null
                     }
                     mainHandler.post {
+                        if (generation != feedRelay.generation || currentItem?.aid != item.aid) return@post
                         if (playable != null && playable.videoUrl.isNotEmpty()) {
                             if (playable !== item && currentItem?.aid == item.aid) currentItem = playable
                             initPlayer(playable)
@@ -1493,16 +1510,17 @@ class ShortVideoPagerAdapter(
 
                 playerBridge.setScreenOnWhilePlaying(true)
 
-                val headers = HashMap<String, String>()
-                headers["Referer"] = "https://www.bilibili.com/"
-                headers["Cookie"] = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
-                playerBridge.setDataSource(item.videoUrl, headers)
+                // IJK 只接收回环地址；登录凭据不交给原生播放器。
+                val address = feedRelay.open(item.videoUrl, SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""))
+                playerBridge.setDataSource(address)
                 playerBridge.prepareAsync()
 
                 playerReady = true
 
             } catch (e: Exception) {
-                Logu.e("ShortVideo", "Player init error: ${e.message}")
+                feedRelay.close()
+                playerBridge.release()
+                Logu.e("ShortVideo", "Player init error: ${e.javaClass.simpleName}")
                 lastBufferingVisible = false
                 bufferingIndicator.visibility = View.GONE
                 isPlaying = false
@@ -1982,6 +2000,8 @@ class ShortVideoPagerAdapter(
         }
 
         fun releasePlayer() {
+            currentItem = null
+            feedRelay.close()
             newUi?.release()
             newUi = null
             stateJob?.cancel()

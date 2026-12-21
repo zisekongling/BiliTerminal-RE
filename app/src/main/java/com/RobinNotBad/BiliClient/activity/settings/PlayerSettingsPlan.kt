@@ -64,7 +64,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_SPEAKER_WARN to "speaker")
         group(Page.SOUND, Fold.VOLUME,
             K.PLAYER_VOLUME_PAUSE_VIDEO to "pause", K.PLAYER_VOLUME_KEY_ADJUST to "adjust",
-            K.SHORTVIDEO_SYSTEM_VOLUME to "shortVolume")
+            K.SHORTVIDEO_SYSTEM_VOLUME to "shortVolume", K.AUDIO_SYSTEM_VOLUME to "audioVolume")
         group(Page.SOUND, Fold.LISTEN,
             K.AUDIO_RESUME_ENABLE to "resume", K.AUDIO_NOTIFICATION to "audioNotification",
             K.AUDIO_CROWN_VOLUME to "crown", K.AUDIO_PREFETCH_ENABLE to "prefetch",
@@ -97,6 +97,7 @@ internal object PlayerSettingsPlan {
             K.PLAYER_DEFAULT_ORIENTATION to "rotation", K.PLAYER_SCALE to "zoom", K.PLAYER_DOUBLEMOVE to "pan",
             K.PLAYER_ZOOM_BOUNDARY_HINT to "boundary", K.PLAYER_DOUBLETAP_RESTORE_SCREEN to "restore",
             K.PLAYER_DOUBLETAP_SEEK to "double", K.PLAYER_DOUBLETAP_SEEK_SECONDS to "doubleStep",
+            K.PLAYER_SWIPE_LEVELS to "levels",
             K.PLAYER_SWIPE_SEEK to "swipe", K.PLAYER_SWIPE_SEEK_SCALE to "swipeScale")
         group(Page.PICTURE, Fold.GESTURES,
             K.PLAYER_SEEK_STEP_SECONDS to "step", K.PLAYER_SEEK_DAMPING to "damping", K.PLAYER_BACK_KEY_EXIT to "exit")

@@ -11,7 +11,7 @@ import java.io.File
  *
  * 分叉仓库改 applicationId 是常规操作（本仓库自己的共存版就是 `com.RobinNotBad.BiliClient.re`），
  * 名单里只要少一个名字，那台机器上就什么都扫不到。所以这里**不认识任何包名**：
- * `Android/media/<任意>` 与 `Android/data/<任意>` 下的目录全部当候选，**是不是缓存目录由内容决定**
+ * `Android/media/<包名形式>` 与 `Android/data/<任意>` 下的目录作为候选，**是不是缓存目录由内容决定**
  * （注意：Kotlin 的块注释会嵌套，注释里写「斜杠加星号」会把后面全吞掉，所以这里一律写 <任意>）
  * （判据统一走 [CacheMediaPolicy]，与本地扫描同源，改判据不会两边打架）。
  *
@@ -64,6 +64,8 @@ object ExternalCacheRoots {
         val mediaChildren = mediaContainer.listFiles() ?: emptyArray()
         for (child in mediaChildren) {
             if (!child.isDirectory) continue
+            // 限制继续枚举的范围，避免深入不相关目录。无法防护上一级 listFiles 本身的失败。
+            if (!looksLikePackageDir(child.name)) continue
             val nested = containerSubDirs(child)
             if (nested.isEmpty()) {
                 addRoot(child, seen, out)
@@ -123,6 +125,18 @@ object ExternalCacheRoots {
 
     /** 与本机 `FolderManager` 的文件夹记录同名；这里只做存在性判断，不需要解析。 */
     private const val FOLDERS_FILE_NAME = ".folders_info.json"
+
+    /** 仅按名称初筛，避免访问目录内容。不依赖已知客户端包名清单。 */
+    internal fun looksLikePackageDir(name: String?): Boolean {
+        if (name.isNullOrEmpty()) return false
+        // 包名长度远小于此；超长的多半是文件系统里的异常条目
+        if (name.length > 128) return false
+        val first = name[0]
+        if (first !in 'a'..'z' && first !in 'A'..'Z') return false
+        if (name.indexOf('.') < 0) return false
+        if (name.contains("..")) return false
+        return name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '.' || it == '_' }
+    }
 
     private fun addRoot(dir: File, seen: MutableSet<String>, out: MutableList<File>) {
         if (!dir.isDirectory) return

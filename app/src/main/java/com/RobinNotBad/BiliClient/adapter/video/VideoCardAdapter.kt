@@ -84,9 +84,15 @@ class VideoCardAdapter(
      *
      * #520 起卡片只有一行标题（副标题去掉了，卡片更矮），右侧多一枚「刷新」按钮：
      * [onClick] 是卡片其余区域的点击（「回到上一批」，点一下就换回，不加防误触），
-     * [onRefresh] 是那枚按钮的点击。两者各自独立、互不触发。
+     * 右侧按钮用于锁定或解除锁定。两者各自独立、互不触发。
      */
-    data class TopRowSpec(val title: String, val onClick: () -> Unit, val onRefresh: () -> Unit)
+    data class TopRowSpec(
+        val title: String,
+        val canRestore: Boolean,
+        val locked: Boolean,
+        val onClick: () -> Unit,
+        val onToggleLock: () -> Unit
+    )
 
     private var topRow: TopRowSpec? = null
 
@@ -323,24 +329,28 @@ class VideoCardAdapter(
      */
     private class TopRowHolder(view: View) : RecyclerView.ViewHolder(view) {
         private val title: TextView = view.findViewById(R.id.text_restore_title)
-        private val refresh: ImageView = view.findViewById(R.id.btn_restore_refresh)
+        private val lock: ImageView = view.findViewById(R.id.btn_restore_lock)
 
         init {
-            // 刷新图标按主题前景色着色，走代码而不是布局属性：icon_update 在 API 21+ 的正本
-            // （drawable-v21）用的是 ?android:attr/colorForeground，而 minSdk 19 的兜底份写死成
-            // 暗色前景，亮色主题下会浅色压浅底；这里统一按同一属性重新着色，各版本一致。
             ImageViewCompat.setImageTintList(
-                refresh,
-                ColorStateList.valueOf(MaterialColors.getColor(refresh, android.R.attr.colorForeground))
+                lock,
+                ColorStateList.valueOf(MaterialColors.getColor(lock, android.R.attr.colorForeground))
             )
         }
 
         fun bind(spec: TopRowSpec) {
             title.text = spec.title
-            // 两个点击各自独立：按钮是可点的子视图，自己消费触摸事件，不会冒泡到卡片上，
-            // 所以点「刷新」不会顺手把上一批换回来。
-            itemView.setOnClickListener { spec.onClick() }
-            refresh.setOnClickListener { spec.onRefresh() }
+            itemView.setOnClickListener(if (spec.canRestore) View.OnClickListener { spec.onClick() } else null)
+            itemView.isClickable = spec.canRestore
+            itemView.isFocusable = spec.canRestore
+            title.alpha = if (spec.canRestore) 1f else 0.65f
+            val context = lock.context
+            lock.setImageResource(if (spec.locked) R.drawable.icon_player_lock else R.drawable.icon_player_unlock)
+            lock.contentDescription = context.getString(
+                if (spec.locked) R.string.recommend_unlock else R.string.recommend_lock
+            )
+            lock.isSelected = spec.locked
+            lock.setOnClickListener { spec.onToggleLock() }
         }
     }
 }

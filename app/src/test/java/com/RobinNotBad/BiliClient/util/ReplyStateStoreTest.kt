@@ -251,4 +251,36 @@ class ReplyStateStoreTest {
             ReplyStateStore.keyOf(2, 1, 2, 3)
         )
     }
+
+    @Test
+    fun 刷新已带回点赞时不重复加赞() {
+        val store = store()
+        store.observe(account, type, oid, 100L, 0L, true, false, 8, store.beginRead())
+        val state = store.confirmReaction(account, type, oid, reply(100L, likeCount = 6), true, true)!!
+        assertEquals(8, state.likeCount)
+        assertTrue(state.liked)
+        assertFalse(state.disliked)
+    }
+
+    @Test
+    fun 赞转踩只扣一次且取消踩不恢复赞() {
+        val store = store()
+        val row = reply(100L, likeCount = 1, liked = true)
+        val state = store.confirmReaction(account, type, oid, row, false, true)!!
+        assertEquals(0, state.likeCount)
+        assertFalse(state.liked)
+        assertTrue(state.disliked)
+        val cancelled = store.confirmReaction(account, type, oid, row, false, false)!!
+        assertFalse(cancelled.disliked)
+        assertFalse(cancelled.liked)
+        assertEquals(0, cancelled.likeCount)
+    }
+
+    @Test
+    fun 迟到的赞踩不能复活已删除评论() {
+        val store = store()
+        store.markDeleted(account, type, oid, 100L, 0L)
+        assertNull(store.confirmReaction(account, type, oid, reply(100L), true, true))
+        assertTrue(store.current(account, type, oid, 100L)!!.deleted)
+    }
 }

@@ -11,6 +11,7 @@ import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiScaleInput
@@ -43,17 +44,17 @@ class SetupUIActivity : BaseActivity() {
         )
 
         val round = findViewById<SwitchCompat>(R.id.switch_round)
-        round.isChecked = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+        round.isChecked = RoundScreenCompat.isRoundModeEnabled(this)
         round.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 uiPaddingH.setText("5")
                 uiPaddingV.setText("3")
-                SharedPreferencesUtil.putBoolean("player_ui_round", true)
+                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, true)
                 MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
             } else {
                 uiPaddingH.setText("0")
                 uiPaddingV.setText("0")
-                SharedPreferencesUtil.putBoolean("player_ui_round", false)
+                SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
             }
         }
 
@@ -79,7 +80,7 @@ class SetupUIActivity : BaseActivity() {
             // 同时恢复系统 DPI 基准与 1 倍界面大小（反馈 #225）。
             AppearanceManager.setDisplayScale(uiScale = 1f, densityDpi = UiScaleInput.DENSITY_UNSET)
             BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-            SharedPreferencesUtil.putBoolean("player_ui_round", false)
+            SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, false)
             uiScaleInput.setText("1.0")
             uiPaddingH.setText("0")
             uiPaddingV.setText("0")

@@ -18,6 +18,9 @@ import com.RobinNotBad.BiliClient.player.AudioFocusPolicy
 import com.RobinNotBad.BiliClient.player.BangumiProgressStore
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
+import com.RobinNotBad.BiliClient.player.MuxedRoute
+import com.RobinNotBad.BiliClient.player.muxedRoute
+import com.RobinNotBad.BiliClient.player.secureVodOrigin
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashSettings
@@ -356,9 +359,11 @@ internal fun PlayerActivity.headersFor(url: String): HashMap<String, String> {
 private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: String) {
     dashProxy?.close()
     dashProxy = null
-    if (dashVod() && vodRouting.bypassRelayFor != url) {
+    val route = muxedRoute(nativeVod(), isAudioOnlyMode, vodRouting.bypassRelayFor == url)
+    if (route != MuxedRoute.DIRECT) {
         try {
-            val proxy = DashPlaybackProxy(listOf(url), emptyList(), 0,
+            val origin = if (route == MuxedRoute.RELAY_ONLY) secureVodOrigin(url) else url
+            val proxy = DashPlaybackProxy(listOf(origin), emptyList(), 0,
                 SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""), muxed = true, cacheDir = cacheDir)
             dashProxy = proxy
             mp.setDataSource(proxy.url())
@@ -366,6 +371,8 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
         } catch (e: Exception) {
             dashProxy?.close()
             dashProxy = null
+            // 听视频仍由应用请求上游，失败交给既有重试，不能退回不兼容的原生取流。
+            if (route == MuxedRoute.RELAY_ONLY) throw e
             vodRouting.bypassRelayFor = url
             Logu.w("播放", "合流回环不可用：${e.javaClass.simpleName}，使用直连")
         }
@@ -571,7 +578,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
         if (pairPlayer === failedPlayer && debugPair != null && !isFinishing) {
             Logu.w("播放", "DASH>播放失败 what=$what extra=$extra 轨道=${debugPair?.label} 兼容=${debugPair?.compat}")
             retryDashOrReturnToMuxed("DASH $what/$extra 回退合流")
-        } else if (dashProxy?.muxed == true && video_url == nowurl && vodRouting.bypassRelayFor != nowurl && !isFinishing) {
+        } else if (!isAudioOnlyMode && dashProxy?.muxed == true && video_url == nowurl && vodRouting.bypassRelayFor != nowurl && !isFinishing) {
             // Non-seekable origin or another proxy failure: try the same real MP4 directly once.
             vodRouting.bypassRelayFor = nowurl
             dashRouteUrl = nowurl
@@ -1312,16 +1319,12 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true
     // 「播放默认值 → 弹幕」：开/关直接决定；沿用上次读 pref_switch_danmaku
     // （沿用既有键，默认开 —— 与改造前完全一致）。
-    isDanmakuVisible = if (danmakuSuppressed) false else PlayerDefaults.resolveTriState(
+    val defaultDanmaku = PlayerDefaults.resolveTriState(
         SharedPreferencesUtil.getString(SettingsKeys.PLAYER_DEFAULT_DANMAKU, SettingsKeys.PLAYER_DEFAULT_MODE_LAST),
         SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, true)
     )
-    // 直接把视图与图标设成解析结果。旧写法是"先设成反值、再 performClick() 翻一次"，
-    // 那种取反技巧叠加三种默认模式后很容易对不上（开/关会互相打架），改成直白设置。
-    if (mDanmakuView != null) {
-        if (isDanmakuVisible) mDanmakuView!!.show() else mDanmakuView!!.hide()
-    }
-    btn_danmaku.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuon else R.mipmap.danmakuoff)
+    val interactive = interactionData != null || (!isOnlineVideo && OptionalFeatures.isOfflineInteraction(this))
+    setDanmakuVisibility(danmakuChoice.forPrepare(defaultDanmaku, interactive, danmakuSuppressed))
     btn_danmaku.setOnClickListener {
         if (mDanmakuView == null) return@setOnClickListener
         // 被数量保护跳过时，这次点击的语义是「强制加载」，而不是「显示一份从未加载的弹幕」
@@ -1329,12 +1332,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
             forceLoadDanmaku()
             return@setOnClickListener
         }
-        if (isDanmakuVisible) mDanmakuView!!.hide()
-        else mDanmakuView!!.show()
-        btn_danmaku.setImageResource(if (isDanmakuVisible) R.mipmap.danmakuoff else R.mipmap.danmakuon)
-        isDanmakuVisible = !isDanmakuVisible
-        // 「播放默认值 → 弹幕 = 沿用上次」的记录位
-        SharedPreferencesUtil.putBoolean(SettingsKeys.PLAYER_LAST_DANMAKU, isDanmakuVisible)
+        chooseDanmakuVisibility(!isDanmakuVisible)
     }
     btn_danmaku.visibility = View.VISIBLE
 

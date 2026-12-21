@@ -463,6 +463,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var lastProgressTextSaved: Long = -1L
     internal var lastProgressTextTotalMs: Long = -1L
     internal var lastProgressTextRound: Boolean = false
+    internal val danmakuChoice = PlayerDanmakuChoice()
     internal var isDanmakuVisible: Boolean = false
 
     /**
@@ -869,6 +870,10 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var pendingDoubleTap: Runnable? = null
     internal var doubleTapDueAt = 0L
     internal var onLongClick: Boolean = false
+    /** 当前这一轮长按实际使用的倍速；只有它是 3.0 时才允许拖到底部胶囊锁定。 */
+    internal var longPressBoostSpeed: Float = 0f
+    /** 长按 3X 期间，手指是否正压在底部锁定胶囊上。 */
+    internal var speedLockHovering: Boolean = false
 
     // ==================== 缩放诊断（反馈 #128 / #102） ====================
     // 这两位用户报的是「捏合有时候能放大、有时候没反应，换显示方式也一样」，代码里的缩放链路是完整的，
@@ -1437,7 +1442,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var interactionChoiceLayout: LinearLayout? = null
 
     internal var isShortVideoMode = false
-    internal lateinit var btn_video_info: TextView
+    internal lateinit var btn_video_info: ImageButton
 
     internal var viewPoints: MutableList<ViewPoint>? = null
     internal var viewPointAdapter: ViewPointAdapter? = null
@@ -1955,10 +1960,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         } else {
             MsgUtil.toast(snackEvent.message)
         }
-    }
-
-    internal fun eventBusEnabled(): Boolean {
-        return SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.SNACKBAR_ENABLE, true)
     }
 
     override fun onPrepared(mediaPlayer: IMediaPlayer) = onPreparedImpl(mediaPlayer)

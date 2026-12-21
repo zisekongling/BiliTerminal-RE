@@ -29,6 +29,16 @@ class CacheSizeEstimateTest {
         assertEquals(10_160_000L, CacheSizeEstimate.dash(d, 112, false))
     }
 
+    @Test fun 选档仅显示本档大小且音频独立估算() {
+        val data = dash()
+        assertEquals(10_160_000L, CacheSizeEstimate.row(data, 80, false))
+        assertEquals(2_660_000L, CacheSizeEstimate.row(data, 64, false))
+        assertEquals(160_000L, CacheSizeEstimate.row(data, null, true))
+        assertNull(CacheSizeEstimate.row(data, 112, false))
+        assertNull(CacheSizeEstimate.row(data, null, false))
+        assertNull(CacheSizeEstimate.row(null, 64, false))
+    }
+
     @Test fun audioOnlyAndSilentVideo() {
         val d = dash()
         assertEquals(160_000L, CacheSizeEstimate.dash(d, 80, true))

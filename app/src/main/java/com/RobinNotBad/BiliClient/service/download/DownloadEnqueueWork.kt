@@ -20,67 +20,81 @@ internal object DownloadEnqueueWork {
     fun startDownload(title: String, aid: Long, cid: Long, cover: String, qn: Int, downloadType: String,
                       audioUrl: String) {
         CenterThreadPool.run {
-            var database: SQLiteDatabase? = null
-            var cursor: Cursor? = null
             try {
-                // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
-                // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
-                val appContext = BiliTerminal.context ?: return@run
-                if (OptionalFeatures.handleInteractiveDownload(
-                        appContext, aid, cid, title, cover, qn, downloadType, audioUrl
-                    )) return@run
-                // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
-                // 连降级目录都不可写就直接放弃，不往数据库里塞一条永远下不完的任务。
-                if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run
-                val helper = DownloadSqlHelper(BiliTerminal.context)
-                database = helper.writableDatabase
-
-                cursor = database.rawQuery("select * from download where aid=? and cid=?",
-                    arrayOf(aid.toString(), cid.toString()))
-                if (cursor != null && cursor.count > 0) {
-                    // 失败过的任务不该再挡路（反馈 #136）：留着 state="error" 的旧行会让同一个视频
-                    // 永远弹「已在下载队列」，这里把失败行删掉、按新任务重新入队。
-                    val oldState = if (cursor.moveToFirst())
-                        cursor.getString(cursor.getColumnIndexOrThrow("state")) else ""
-                    if (oldState != "error") {
-                        MsgUtil.showMsg(BiliTerminal.context!!.getString(R.string.text_download_already_queued))
-                        return@run
-                    }
-                    database.execSQL("delete from download where aid=? and cid=?",
-                        arrayOf<Any>(aid, cid))
+                val result = enqueueSingleNow(title, aid, cid, cover, qn, downloadType, audioUrl)
+                val message = when (result) {
+                    SingleResult.ADDED -> if (downloadType == DownloadPathSpec.TYPE_AUDIO_ONLY)
+                        R.string.text_download_added_audio else R.string.text_download_added
+                    SingleResult.SKIPPED -> R.string.text_download_already_queued
+                    else -> return@run
                 }
-                cursor?.close()
-
-                database.execSQL(
-                    "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
-                    arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
-                        downloadType, audioUrl))
-
-                val path_single = FileUtil.getVideoDownloadPath(title, null)
-                path_single.mkdirs()
-
-                val file_sign = File(path_single, DownloadPathSpec.FILE_DOWNLOADING)
-                if (!file_sign.exists())
-                    file_sign.createNewFile()
-
-                // 保存画质元数据
-                val qualityFile = File(path_single, DownloadPathSpec.FILE_QUALITY)
-                val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
-                qualityFile.writeText(qualityContent)
-
-                // 保存完整视频元数据到 .video_meta.json
-                DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
-
-                val msg = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) BiliTerminal.context!!.getString(R.string.text_download_added_audio) else BiliTerminal.context!!.getString(R.string.text_download_added)
-                MsgUtil.showMsg(msg)
-
-                DownloadService.start(-1)
+                MsgUtil.showMsg(BiliTerminal.context!!.getString(message))
+                if (result == SingleResult.ADDED) DownloadService.start(-1)
             } catch (e: Exception) {
                 MsgUtil.err(e)
-            } finally {
-                cursor?.close()
-                database?.close()
             }
+        }
+    }
+
+    internal enum class SingleResult { ADDED, SKIPPED, HANDLED }
+
+    /** 与点单稿共用同一条入队路径；批量调用者在最后统一汇总并启动下载服务。 */
+    internal fun enqueueSingleNow(title: String, aid: Long, cid: Long, cover: String, qn: Int,
+                                  downloadType: String, audioUrl: String): SingleResult? {
+        var database: SQLiteDatabase? = null
+        var cursor: Cursor? = null
+        try {
+            // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
+            // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
+            val appContext = BiliTerminal.context ?: return null
+            if (OptionalFeatures.handleInteractiveDownload(
+                    appContext, aid, cid, title, cover, qn, downloadType, audioUrl
+                )) return SingleResult.HANDLED
+            // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
+            // 连降级目录都不可写就直接放弃，不往数据库里塞一条永远下不完的任务。
+            if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return null
+            val helper = DownloadSqlHelper(BiliTerminal.context)
+            database = helper.writableDatabase
+
+            cursor = database.rawQuery("select * from download where aid=? and cid=?",
+                arrayOf(aid.toString(), cid.toString()))
+            if (cursor != null && cursor.count > 0) {
+                // 失败过的任务不该再挡路（反馈 #136）：留着 state="error" 的旧行会让同一个视频
+                // 永远弹「已在下载队列」，这里把失败行删掉、按新任务重新入队。
+                val oldState = if (cursor.moveToFirst())
+                    cursor.getString(cursor.getColumnIndexOrThrow("state")) else ""
+                if (oldState != "error") {
+                    return SingleResult.SKIPPED
+                }
+                database.execSQL("delete from download where aid=? and cid=?",
+                    arrayOf<Any>(aid, cid))
+            }
+            cursor?.close()
+
+            database.execSQL(
+                "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
+                arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
+                    downloadType, audioUrl))
+
+            val path_single = FileUtil.getVideoDownloadPath(title, null)
+            path_single.mkdirs()
+
+            val file_sign = File(path_single, DownloadPathSpec.FILE_DOWNLOADING)
+            if (!file_sign.exists())
+                file_sign.createNewFile()
+
+            // 保存画质元数据
+            val qualityFile = File(path_single, DownloadPathSpec.FILE_QUALITY)
+            val qualityContent = if (DownloadPathSpec.TYPE_AUDIO_ONLY == downloadType) DownloadPathSpec.TYPE_AUDIO_ONLY else qn.toString()
+            qualityFile.writeText(qualityContent)
+
+            // 保存完整视频元数据到 .video_meta.json
+            DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
+
+            return SingleResult.ADDED
+        } finally {
+            cursor?.close()
+            database?.close()
         }
     }
 
@@ -296,75 +310,13 @@ internal object DownloadEnqueueWork {
     ) {
         if (pages.isEmpty()) return
         CenterThreadPool.run {
-            var database: SQLiteDatabase? = null
-            var cursor: Cursor? = null
             try {
-                if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return@run
                 val context = BiliTerminal.context!!
-                database = DownloadSqlHelper(context).writableDatabase
-
-                // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
-                // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
-                PageOrderStore.remember(title, pageNames)
-
-                // 纯音频与视频的 download_type / .quality 口径集中在 MultiPageCacheQuality，
-                // 别在这里各写一份：扫描缓存目录的那一侧靠 .quality 里的字面量认纯音频
-                val downloadType = MultiPageCacheQuality.downloadType(audioOnly)
-                val qualityContent = MultiPageCacheQuality.qualityFileContent(qn, audioOnly)
-
-                var added = 0
-                var skipped = 0
-                val coverUrl = GlideUtil.url(cover)
-                for (page in pages) {
-                    val cid = page.cid
-                    if (cid <= 0L) continue
-                    val child = page.pageName
-                    cursor = database.rawQuery(
-                        "select state from download where aid=? and cid=?",
-                        arrayOf(aid.toString(), cid.toString())
-                    )
-                    if (cursor != null && cursor.count > 0) {
-                        // 与单 P / 番剧同口径：失败过的行不挡路，删掉按新任务重排
-                        val oldState = if (cursor.moveToFirst()) cursor.getString(0) else ""
-                        cursor.close()
-                        cursor = null
-                        if (oldState != "error") {
-                            skipped++
-                            continue
-                        }
-                        database.execSQL(
-                            "delete from download where aid=? and cid=?",
-                            arrayOf<Any>(aid, cid)
-                        )
-                    }
-                    cursor?.close()
-                    cursor = null
-
-                    database.execSQL(
-                        "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
-                                "values(?,?,?,?,?,?,?,?,?,?)",
-                        arrayOf<Any>(
-                            DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
-                            title, child, coverUrl,
-                            // 视频批仍是投稿的 "video"（与 PlayerApi.startDownloading 一致）；
-                            // 纯音频批写 audio_only，下载时走仅音频那条取流分支
-                            downloadType, ""
-                        )
-                    )
-
-                    val path_page = FileUtil.getVideoDownloadPath(title, child)
-                    path_page.mkdirs()
-
-                    val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
-                    if (!file_sign.exists()) file_sign.createNewFile()
-
-                    File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
-                    DownloadRepository.saveVideoMeta(
-                        path_page, child, aid, cid, qn, downloadType
-                    )
-                    added++
-                }
-
+                val result = enqueueMultiPageNow(
+                    aid, title, cover, qn, pages, pageNames, audioOnly
+                ) ?: return@run
+                val added = result.added
+                val skipped = result.skipped
                 val msg = when {
                     added == 0 -> context.getString(R.string.text_download_multipage_all_queued)
                     skipped == 0 -> context.getString(R.string.text_download_multipage_added, added)
@@ -376,10 +328,99 @@ internal object DownloadEnqueueWork {
                 if (added > 0) DownloadService.start(-1)
             } catch (e: Exception) {
                 MsgUtil.err(e)
-            } finally {
-                cursor?.close()
-                database?.close()
             }
+        }
+    }
+
+    internal data class MultiPageEnqueueResult(val added: Int, val skipped: Int)
+
+    /**
+     * 在调用线程同步把分 P 写进下载表，不发提示、不启动服务。
+     * 供调用方批量追加后自行决定何时提醒和启动，避免长任务每个节点都弹一次 toast。
+     * 返回 null 表示下载目录不可用或 pages 为空。
+     */
+    internal fun enqueueMultiPageNow(
+        aid: Long,
+        title: String,
+        cover: String,
+        qn: Int,
+        pages: List<MultiPageCacheEntry>,
+        pageNames: List<String>,
+        audioOnly: Boolean = false
+    ): MultiPageEnqueueResult? {
+        if (pages.isEmpty()) return null
+        val context = BiliTerminal.context ?: return null
+        if (FileUtil.resolveVideoDownloadDir(context) == null) return null
+        var database: SQLiteDatabase? = null
+        var cursor: Cursor? = null
+        try {
+            database = DownloadSqlHelper(context).writableDatabase
+
+            // 页序只记一次，且与「入队成功与否」无关：哪怕这一批全在队列里，
+            // 老缓存补下载时也能用上（remember 内部只在页数 > 1 时写）
+            PageOrderStore.remember(title, pageNames)
+
+            // 纯音频与视频的 download_type / .quality 口径集中在 MultiPageCacheQuality，
+            // 别在这里各写一份：扫描缓存目录的那一侧靠 .quality 里的字面量认纯音频
+            val downloadType = MultiPageCacheQuality.downloadType(audioOnly)
+            val qualityContent = MultiPageCacheQuality.qualityFileContent(qn, audioOnly)
+
+            var added = 0
+            var skipped = 0
+            val coverUrl = GlideUtil.url(cover)
+            for (page in pages) {
+                val cid = page.cid
+                if (cid <= 0L) continue
+                val child = page.pageName
+                cursor = database.rawQuery(
+                    "select state from download where aid=? and cid=?",
+                    arrayOf(aid.toString(), cid.toString())
+                )
+                if (cursor != null && cursor.count > 0) {
+                    // 与单 P / 番剧同口径：失败过的行不挡路，删掉按新任务重排
+                    val oldState = if (cursor.moveToFirst()) cursor.getString(0) else ""
+                    cursor.close()
+                    cursor = null
+                    if (oldState != "error") {
+                        skipped++
+                        continue
+                    }
+                    database.execSQL(
+                        "delete from download where aid=? and cid=?",
+                        arrayOf<Any>(aid, cid)
+                    )
+                }
+                cursor?.close()
+                cursor = null
+
+                database.execSQL(
+                    "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) " +
+                            "values(?,?,?,?,?,?,?,?,?,?)",
+                    arrayOf<Any>(
+                        DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn,
+                        title, child, coverUrl,
+                        // 视频批仍是投稿的 "video"（与 PlayerApi.startDownloading 一致）；
+                        // 纯音频批写 audio_only，下载时走仅音频那条取流分支
+                        downloadType, ""
+                    )
+                )
+
+                val path_page = FileUtil.getVideoDownloadPath(title, child)
+                path_page.mkdirs()
+
+                val file_sign = File(path_page, DownloadPathSpec.FILE_DOWNLOADING)
+                if (!file_sign.exists()) file_sign.createNewFile()
+
+                File(path_page, DownloadPathSpec.FILE_QUALITY).writeText(qualityContent)
+                DownloadRepository.saveVideoMeta(
+                    path_page, child, aid, cid, qn, downloadType
+                )
+                added++
+            }
+            return MultiPageEnqueueResult(added, skipped)
+        } finally {
+            cursor?.close()
+            database?.close()
         }
     }
 }

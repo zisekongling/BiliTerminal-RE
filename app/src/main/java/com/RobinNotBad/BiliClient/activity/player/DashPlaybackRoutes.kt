@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.player.DashPreload
 import com.RobinNotBad.BiliClient.player.DashPreloadManager
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
+import com.RobinNotBad.BiliClient.player.nativeVodEligible
 import com.RobinNotBad.BiliClient.player.DashSettings
 import com.RobinNotBad.BiliClient.util.Logu
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
@@ -18,8 +19,10 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * 能走 DASH 自动选流的在线点播（含番剧/影视）。
  * 26.12.17：番剧/电影的高清档位（1080P 及以上）现在也走 PGC DASH，不再被排除在外。
  */
-internal fun PlayerActivity.dashVod() = isOnlineVideo && !isLiveMode && !isAudioOnlyMode &&
-    !isShortVideoMode && !thirdPartyDanmaku && !waitingThirdPartySource && aid > 0 && cid > 0
+internal fun PlayerActivity.dashVod() = nativeVod() && !isAudioOnlyMode
+
+internal fun PlayerActivity.nativeVod() = nativeVodEligible(isOnlineVideo, isLiveMode, isShortVideoMode,
+    thirdPartyDanmaku, waitingThirdPartySource, aid, cid)
 
 /** 调试用：普通 UGC 在线点播（不含番剧，性能板/调试数据里的历史口径只统计投稿视频）。 */
 internal fun PlayerActivity.debugVod() = dashVod() && !isPgcPlayback()

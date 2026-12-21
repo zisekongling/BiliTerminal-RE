@@ -13,6 +13,7 @@
 | 决定这条测试该不该自己跑 / 改完怎么验证 / 交接给人测 | [`agents/testing.md`](agents/testing.md) | **验证分工的唯一判据**：AI 能读文字与数字（日志、控件树、落盘文件、状态码），读不了画面 / 声音 / 手感。三级验证 L0/L1/L2、L1 两轮止损预算、AI 不做的事清单、人测交接单模板、结论写回哪里 |
 | 改网络 / 接口 / 风控相关 | [`bilibili-api-notes.md`](bilibili-api-notes.md) | 接口常识与风控硬约束（错误码语义、取流有效期、弹幕协议取舍） |
 | 改版本号 / 发版 / 更新检查 / 官网同步 | [`version-channels.md`](version-channels.md) → [`agents/release.md`](agents/release.md) | **三通道口径的唯一事实源**：编码公式、Gradle 参数、tag 对照、客户端选版、上报字段、站点过滤。改版本号规则先改它 |
+| 排查手表启动、菜单和列表卡顿 | [两版共用路径性能审查](review/performance-audit-261220.md) | 26.12.20 静态审查，含源码定位、修复顺序、并发回归用例和测量方法，尚未实施 |
 | 发版前上真机 | [`review/real-device-regression-checklist.md`](review/real-device-regression-checklist.md) | 与发行版同维护的回归清单（260 条），每条的来源小节都标在标题里 |
 | 用 adb / AI agent 驱动 Debug 包测试 | [`review/agent-test-guide.md`](review/agent-test-guide.md) → [`agents/testing.md`](agents/testing.md) | 前者是调试桥（可编程控制通道）命令表、日志与 HTTP 追踪、UETool 干扰规避、用哪个 flavor；后者决定**哪些测试值得让 AI 跑、哪些直接交给人** |
 | 找不懂代码的人验收新功能 | [`review/manual-test-guide-261106.md`](review/manual-test-guide-261106.md) | 人机双轨的手工验收清单：34 条用例，每条给「怎么做 / 应该看到 / 不算 bug」，末尾再标「AI 断言 / AI 半自动 / AI 判不了」——AI 能自己验的 7 条直接跑，另 14 条只验一半，13 条必须人做；§0 是 AI 起步的三条命令与取证方式 |

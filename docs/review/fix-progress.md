@@ -18,6 +18,79 @@
 
 ## 1. 当前版本状态
 
+- **26.12.21 合并上游 main 的冲突与行数预算处理（L0 仅编译，未跑单测）**：① `PlayerEngine.kt` 两处冲突合并两侧：`setMuxedOrDirectSource` 保留上游的 `MuxedRoute.RELAY_ONLY` / `secureVodOrigin` 分支，同时保留本仓的 `cacheDir` 参数；`setOnErrorListener` 保留本仓的 `retryDashOrReturnToMuxed`（兼容清单重试），并加上上游的 `!isAudioOnlyMode` 门控。② 合并后 `PlayerActivity.kt` 2,002 行超过 `PlayerFileBudgetTest` 的 2,000 行上限（上游 2,000 + 本仓 26.12.20 净增 2 行）；把只被 `PlayerLifecycle.kt` 一处调用的 `eventBusEnabled()` 内联到调用点，`PlayerActivity.kt` 回到 1,998 行。③ `docs/review/fix-progress.md` 冲突取上游 70 行在上、本仓 26.12.20~21 的 4 条在下。L0：`:app:compileStandardDebugKotlin :app:compileStandardDebugUnitTestKotlin` BUILD SUCCESSFUL；按用户要求未跑单测、未出 APK。
+
+- **反馈 #715 短信登录后仍未登录**。验证短信前先确认当前手机号已取得同一通道的短信凭据。登录响应不提前回写，校验本次用户编号、会话和令牌归属后再统一切换。未验证：无连接设备，需真机分别通过客户端和网页回退登录，打开消息、动态并重启复查。现有日志不足以判定发送接口拒绝的原因。
+
+- **反馈 #711 追番列表空白**。追番和更新提醒按公开接口的用户、类型与分页参数查询，去掉额外状态筛选。切回空列表允许重新请求，总数大于零但首页为空时走已有的失败重试。未验证：无连接设备，需登录后从空列表进入推荐，追番后切回列表，再取消追番确认恢复空态。
+
+- **26.12.21 主线审查回归修复**：统一顶栏、通用页面和设置的圆屏有效态，消除顶栏编译阻断；修复 AU 持久队列丢失曲目 ID、听视频解除 3X 不恢复、软件旋屏有边距时偏移、推荐存档回调丢失、菜单重建丢续播入口和下载忽略日期格式的重试时间。**未验证（真机 / 人工）**：系统漏报圆屏的手表布局、软件旋屏边距与触点、听视频解除锁速的实际手感。
+- **26.12.20 播放页锁定 3X（按交互反馈重做，L0 已验，真机待验）**：上一版误把锁定入口放进倍速面板，现改为与横滑调进度的「取消」胶囊同款的长按流程：长按进入 3 倍速后底部浮现「拖到这里锁定3X」；保持按住并把手指移到胶囊上，变成「松手锁定3X」；松手即锁定为 3.0 倍速，胶囊变为半透明「点我解除3X锁定」，再点解除并恢复锁定前倍速。锁定期滑条拖动会弹回、倍速弹窗直接拒绝、长按加速与切集不改变 3 倍速；外挂音轨被迫锁 1x 时自动解除。状态与口径集中在 `PlayerSpeedLockPolicy` / `PlayerSpeedLockControl.kt`，长按拖入判定与横滑取消共用 `PlayerSeekCancelHitPolicy`，新增模式与可用性单测。**L0**：`./gradlew.bat :app:testStandardDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:testCoexistDebugUnitTest --tests com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicyTest :app:assembleDebug --no-parallel --max-workers=1` 通过；standard / coexist 两套各 6 例、0 失败，两个 flavor 的 Debug 包均编译成功。**未验证（真机 / 人工）**：长按后拖入胶囊的手感与命中区域、胶囊待松手/锁定后的半透明显示、圆屏与方屏的位置遮挡，以及锁定/恢复时播放器与弹幕速度是否一致、横滑与切集让位是否正常。
+- **26.12.20 音频区 au 数据层/后台播放与表冠、圆屏自动启用（L0 已验，真机待验）**：
+  - **音频区**：移植 `AudioApi` 与 `Audio{Menu,Song,Stream}`，`AudioTrack.audioSid` 作为 au 身份与缓存键（`au:<sid>` / `au_<sid>`），`AudioPrefetchManager` 走音频区取流并升级 https CDN；`AudioPlayerService` 的 au 曲目跳过分P、合集与 B 站视频字幕补全，直接播放并拉取音频区 LRC 歌词；`AudioLyricProvider` 新增 `AU_LYRIC` 来源且不误查视频字幕。**L0**：`assembleDebug` 与 standard/coexist 全量单测通过（5340 / 5342 例，新增 `AudioAuSupportTest` 6 例）。
+  - **表冠与圆屏**：私有 `CrownTuning` 在从未手动拨过总开关时按旋转编码器 source 或设备名自动启用（可选「检测到表冠时自动启用」）；公开 `RoundScreenCompat` 在系统漏报圆屏、未写入手动开关且私有兜底允许时，按手表类型、品牌与屏幕几何特征自动用圆屏布局，设置页圆屏默认值与顶栏灵动岛继承统一读取该结果。**L0**：`assembleDebug` 通过；收尾后重跑 `RoundScreenCompatTest` 6、`IslandPolicyTest` 19、`AudioAuSupportTest` 6、`FeatureHolderContractTest` 7，共 38 例全绿。
+  - **未验证（真机 / 人工）**：音频区真实联网取流、歌词与后台播放；不同厂商漏报圆屏手表上的兜底、表冠设备枚举与自动启用，以及两个新增开关的显示、持久化和手动覆盖优先级。
+
+- **26.12.20 播放页上下滑动调亮度和音量**（默认关闭）。未验证真机上的亮度变化、音量听感和静音弹窗交互，需分别用软件静音、系统静音检查取消后无声、允许后再次上滑才出声。
+
+- **26.12.20 遗留修复**：提取多分 P 同步入队方法，恢复缓存目录过滤、互动缓存判定复用、反射缓存并发保护、异步失败回主线程、纯 IPv6 回退及手动重定向检查。旧播放器收起时分别检查右侧控件隐藏与手势层保留。L0：两版 Debug 构建及相关单测各 107 例通过。未验证：异常文件名设备、纯 IPv6 真机及旧播放器控制栏手感。
+
+- **26.12.20 播放器按钮图鉴** 普通播放器视频详情改用信息图标。未验证（ADB 无连接设备，圆屏观感需人工判断）：在手表打开「设置 → 播放与弹幕 → 播放器按钮图鉴」，检查亮暗主题下图标和说明完整可读，点首项进入编辑器。返回后入口应仍在，长按隐藏，重启后从教程管理重看应保持隐藏，点「恢复入口」应重新显示。播放普通在线视频，展开更多，点圆圈 i 应进入当前视频详情，直播不应显示该按钮。
+
+- **26.12.20 反馈 #530** 视频摘要遇到服务超时（接口返回 `-504`、`504` 或 HTTP 504）自动重试，沿用动态获取的次数和间隔。未验证：真机偶发超时后的恢复效果。
+
+- **26.12.20 站内反馈 #693 / #694：「回声洞」新增投稿彩蛋「缘分来自天时地利」（L0 已验，L2 待人工）**：
+  - **来路**：控制台反馈 #693（内容问题，OPPO OW20W1，26.12.14.3）「彩蛋，缘分来自天时地利」；#694（同一设备）「投稿者导师」，按投稿署名「导师」处理；#689 的开发者回复约定「直接在这个反馈底下留言」投稿。
+  - **改法**：只在 `app/src/main/res/values/strings.xml` 的 `eggs` 数组里、收尾条「没有更多彩蛋了」之前插入一条 `缘分来自天时地利\n\n#投稿者：导师`，不改 `SettingGroupActivity.buildAboutGroup()` 的轮播逻辑；收尾条必须留在数组末尾。对应提交 `24b8c2d9d`。
+  - **口径**：文案逐字取反馈原文，只做署名格式化，不续写不改字；不动搜索彩蛋与关于页连点彩蛋。
+  - **L0**：在只含该改动的独立工作树 `outputs/worktrees/wt-egg-693`（基于 43fc85e0c）跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m" --console=plain` → BUILD SUCCESSFUL（57s），standard Debug 出包，标准版 JVM 单测 455 套 / 4662 例，0 失败 0 错误；另用 XML 解析确认 `eggs` 45 条、新条在第 44 位、收尾条仍在末尾。L0 只证明资源可编译与单测通过，不证明弹窗在设备上显示正确。
+  - **未验证（L2，交人工）**：设置 → 关于与帮助，长按「关于」直到上一条「《ヒバナ》」之后再长按一次，应弹出标题「回声洞」、正文「缘分来自天时地利」并带「#投稿者：导师」署名；再长按一次仍停在「没有更多彩蛋了」收尾条。
+
+- **26.12.20 缓存清晰度列表**。每档显示媒体估算，批量标明样本，缺档不借用低档码率，选择结果仍返回原档名。未验证：手表窄屏换行、实机各档估算与最终文件大小差异，按用户要求交由人工验收。
+
+- **26.12.20 站内反馈 #688：听歌页 / 短视频页在圆屏手表不铺圆屏 + 听歌页加调系统音量（L0 已验，真机待验）**：
+  - **反馈**：三星 Galaxy Watch4（450×450 圆屏）用户报「听歌和短视频界面都是方型的铺不满圆屏幕」，并建议听歌页能直接调系统音量（现在静音不便）。反馈里没有说是否开过「圆屏适配」，原状态这只能靠默认值猜。
+  - **圆屏根因与改法**：两个页面的圆屏布局只认设置键 `player_ui_round`（`SettingsKeys.UI_ROUND`）且默认 false，从没手动开过「圆屏适配」的圆表被当成方屏来铺。全仓该键的写入点只有设置页 / 引导页的手动操作，因此可以用「键在不在」区分「显式选择」与「从没设过」。新增纯函数 `RoundModePolicy.resolveRoundMode(explicitPreference: Boolean?, deviceRound: Boolean)`；`AudioPlayerActivity.onCreate` 与 `ShortVideoPlayerActivity.roundAdapted` 改为：SharedPreferences 已有该键（`SharedPreferencesUtil.contains`）就沿用其布尔值，否则（读 `resources.configuration.isScreenRound`，API 23+）跟随设备形状，方屏默认值仍是 false。不改全局 `getBoolean(..., false)` 的默认值（否则方屏也会误走圆屏），也不自动写入存档（否则波及 `BaseActivity` / `MenuActivity` / `RoundListEffect` 等所有读键页面）。对应提交 `2b23543cd`（因子代理在独立工作树交付，cherry-pick 时仅 `AudioPlayerActivity` 的 import 需合并 `AudioManager` 与 `Build`）。
+  - **已知边界**：设置页 / 引导页的「圆屏适配」开关仍按原始键显示，圆表没手动设过时开关显示「关」但这两页已按圆屏布局；用户显式打开再关闭（或点「恢复默认」写入 false）即视为选择方屏，两页回方屏布局直到重新打开开关，不再自动覆盖。
+  - **音量改法**：设置 → 播放 → 听歌模式 新增开关「听歌页调系统音量」（`SettingsKeys.AUDIO_SYSTEM_VOLUME = "audio_system_volume"`，默认关，`PlayerSettingsPlan` 的 VOLUME 组同步）。开启后听歌页硬件音量键（`dispatchKeyEvent`）与主控台 ± 按钮改调 `AudioManager.STREAM_MUSIC`，每次系统一档并提示「系统音量 N%」，App 内软件音量保持原值（默认 100%，避免系统音量 × 软件增益双重衰减；长按 ± 仍可调软件音量）。系统音量写入被 ROM 静默丢弃（写完读回不一致）、写入抛异常、或当前 / 最大档位非法时，本次退回软件音量并提示「音量：N%」，并在本次页面停留期间钉回软件音量不再反复试探（onResume 重置）；软件音量在 0%（静音）时按「+」先走软件音量把它救回。纯逻辑在新类 `SystemStreamVolumeStepper`（配既有 `PlayerVolumePolicy.stepStream / streamPercent`），新增 `SystemStreamVolumeStepperTest`（9 例）与 `RoundModePolicyTest`（3 例）。对应提交 `af493cd6a`。
+  - **L0**：在 `outputs/worktrees/wt-688-volume`（基于 origin/main `6fec7168c`）跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m" --console=plain` → BUILD SUCCESSFUL（4m51s），standard / coexist 的 Debug APK 均生成（各 4 个 ABI）；随后 `./gradlew.bat :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m" --console=plain` → BUILD SUCCESSFUL（39s）。standard 与 coexist 各 455 suites / 4662 tests，0 failures / 0 errors / 0 skipped；`SystemStreamVolumeStepperTest` 9/9、`RoundModePolicyTest` 3/3 两边都通过。注：首次构建没带限并发与 Kotlin 堆参数，两个 flavor 的 Kotlin 编译并行触发 `Not enough memory to run compilation` / `OutOfMemoryError: Java heap space`，属构建环境问题；停掉 daemon 后按上述参数一次通过。
+  - **未验证（真机 / 人工）**：① 圆屏手表（尤其三星 Watch4）在从未动过「圆屏适配」时进听歌页与短视频页，画面应按圆屏铺满，方屏手表仍保持方屏；在设置里手动开 / 关一次后应按开关切换。② 听歌页在「听歌页调系统音量」关 / 开两种状态下分别试硬件音量键、主控台 ±、长按 ±：关时仍是 App 内软件音量逐档变化，开时系统媒体音量逐档变化并提示「系统音量 N%」、软件音量不变，与其它应用音量联动；软件音量在 0% 时按「+」能出声；在会静默吞系统音量写入的手表上自动退回软件音量。两项都靠听声音 / 看画面判定，交人工验收。
+
+- **26.12.20 缓存并发**。总连接上限可调，分片校验覆盖区间终点、总长和响应长度，明确拒绝不在同一线路反复换引擎，限流共享冷却。未验证：真机多任务暂停续传、换线后成片可播放性及实际失败率，按用户要求只做构建和离线测试。
+- **26.12.20 站内反馈 #632：播放页顶栏广告胶囊在小天才 Z5A 上显示成「OBJ」虚线框（L0 已验，真机待验）**：
+  - **现象**：粉色胶囊里不是汉字，而是每字一个虚线框、框内写着 OBJ。反馈机为 XTC 小天才 Z5A（`msm8909w_i13c`，Android 7.1.1 / SDK 25）。用户附了旧版「广告」4 个框与新版「含广告」5 个框的截图，逐字对应胶囊区间 `" 含广告 "`（含两侧空格共 5 个字符）。
+  - **定位**：OBJ 虚线框是系统字库对 U+FFFC（对象替换字符）的兜底字形，说明跑到这台机器上时 ReplacementSpan 区间整段被以 U+FFFC 交给了绘制，不是「广告」二字缺字。播放页顶栏 `text_title` 是跑马灯 `MarqueeTextView`（AppCompatTextView），胶囊由 `RadiusBackgroundSpan` 画；同一枚 span 在视频详情页普通 TextView 上显示正常，纯 AOSP 7.1.1 的 `TextLine.handleReplacement` 也不会把 U+FFFC 传给 span 的 `draw`。因此判断是该机 ROM 在跑马灯路径上的框架差异；拿不到 ROM 源码，具体机制未证实。
+  - **改法**：`RadiusBackgroundSpan` 新增可选参数 `label`（自备明文标签）：给了就只用它测宽和绘制，`draw` 改走 `canvas.drawText(String, …)` 重载，不再读框架回传的 `text[start, end)`；没给时取区间原文转成 String，详情页等其余调用方行为不变。`PlayerControlLayout.renderPlayerTitle` 传入 `SpannableString` 开头 `badge.length + 2` 个字符作为明文。新增纯 JVM 单测 `RadiusBackgroundSpanLabelTest`（4 例）。对应提交 `89b8c8bc2`。
+  - **L0**：在只含该提交的干净工作树 `outputs/worktrees/wt-badge` 跑 `./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 "-Dkotlin.daemon.jvmargs=-Xmx3072m"` → BUILD SUCCESSFUL（6m35s）；standard / coexist 两套 Debug APK 均生成，两套单测任务均通过，`RadiusBackgroundSpanLabelTest` 在两边各跑 4 例、0 失败。主工作区当时有他人未提交的播放器改动，故在独立工作树验证，未包含那些改动。L0 只证明编译与纯函数逻辑，不证明该手表上的绘制结果。
+  - **未验证（真机）**：在小天才 Z5A（或同 ROM 手表）播放带「含广告/广告」胶囊的视频、并反复横竖屏切换，确认粉色胶囊内显示「含广告」/「广告」汉字而不是 OBJ 虚线框；普通设备上详情页与播放页胶囊的样式、宽度不变。本机没有该机型或该 ROM，无法复现。
+
+- **26.12.20 Android 4.4 小屏启动崩溃**。首次布局前，紧凑按钮读取总内边距触发系统空指针。API 19–20 在布局为空时改取复合内边距。240×240、API 19、共存版 Debug 同机复测，修复前进入异常页，修复后推荐页正常获得焦点。未验证：真机底栏文字有无裁切。
+
+- **26.12.20 Android 4.4 小屏下拉刷新**。通用列表、番剧和消息页在 API 19–20 按可用高度限制下拉距离，空间充足时恢复默认值。API 19 模拟器两轮止损，首轮安装空间不足，第二轮 240×240、密度 240 下短滑 27px 未触发，长拉 128px 记录到手势结束但未观察到刷新回调。未验证：在 240×240 手表分别用 100% 和 150% 界面缩放，从推荐列表顶部下拉约六成高度，应刷新一次，短滑不误触。
+
+- **26.12.20 评论赞踩回调错行**。请求发出后刷新或滚动，旧行可能已被复用。成功后由主线程按账号和评论编号同步当前行，按最新状态计算赞数差值，忽略已删除评论。未验证：弱网下点赞后立即刷新、滚动或切号，检查列表与详情的图标和赞数，其他行应保持原样。
+
+- **26.12.20 控制台崩溃三项修复（L0 已验，设备待验）**：
+  - **大字屏自动字号崩溃（崩溃 #476）**：`WatchChrome.fitSingleLine` 在 API 26+ 的封顶值与 `2 × scaledDensity` 下限可能相等（复现值都是 20.6875px），TextView `onLayout` 会抛 `Maximum auto-size text size … is less or equal to minimum …`。现由 `autoSizeRangePx` 统一计算范围：上限不足 2px 不开自动字号，其余把下限压到 `max - 1`；新增 4 例纯函数单测。对应提交 `5eec6bb67`。
+  - **API 19 通知动作图标（崩溃 #918 / #917 等一批 `Bad notification posted … Couldn't expand RemoteViews`）**：播放控制按钮直接使用矢量 `btn_player_play/pause`，API 19 的 RemoteViews 无法展开；新增 `notification_action_play/pause` 资源别名，基础 `values` 指向 `@mipmap/icon` 兜底，`values-v21` 才恢复矢量。对应提交 `9b208b88f`。
+  - **音频页销毁后仍渲染快照（崩溃 #703）**：`AudioPlayerActivity.renderSnapshot` 由进程级 AudioPlayerService 的 StateFlow 驱动，Activity 已 `isFinishing/isDestroyed` 时仍可能走到 `Glide.with(this)`，抛 `You cannot start a load for a destroyed activity`；在渲染入口直接返回。对应提交 `34940a2d9`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest --no-parallel --max-workers=1 '-Dkotlin.daemon.jvmargs=-Xmx3072m' --console=plain` → BUILD SUCCESSFUL；standard / coexist 两套 Debug APK 均生成；随后 `:app:testCoexistDebugUnitTest` → BUILD SUCCESSFUL。两个 flavor 各 450 suites / 4636 tests，0 failures、0 errors、0 skipped，`WatchChromeAutoSizeTest` 4/4。L0 只证明纯函数与编译，不证明设备表现。
+  - **控制台处理**：已把 #476、#703 以及 62 条 `Bad notification` 待处理报告标成已处理；旧包在新的修复包发布前仍可能继续上报。
+  - **未验证（真机/人工）**：API 26+ 大字体下进出视频页，顶栏标题不再崩；API 19 播放时通知动作按钮可展开（基础包兜底为应用图标，v21+ 保留播放/暂停矢量）；音频页在无网或曲目失败自动切下一首时销毁不再崩，且正常页面的封面与渲染不受影响。
+
+- **26.12.20 站内反馈 #529：动态页未加载完继续下滑后「最近更新的 UP 主」整块消失（L0 已验，真机待验）**：
+  - **定位**：`DynamicActivity.recentUpList` 由 `loadRecentUpList()` 的后台线程提前改字段，adapter 自己的 `recentUpList` 要等主线程后续才同步。分页返回时却用 Activity 的 `showRecentUp()` 算插入偏移：Activity 已认为头条存在，adapter 的实际 `itemCount` 还没有这一项，`notifyItemRangeInserted` 因而多偏一位。同时 `addDynamic` 在网络回来时先 `setRefreshing(false)`，列表却要等主线程才追加；这段窗口继续下滑能并发再发一页、读到同一个 `offset`，两页响应还可能乱序。
+  - **改法**：`DynamicAdapter.hasRecentUp()` 暴露 adapter 当前真实的头条状态，分页偏移改读它；`loadRecentUpList` 的请求结果只在主线程落到 Activity 与 adapter，并用请求序号丢弃晚到的旧响应；`addDynamic` 用 `feedRequestInFlight` 从发请求占到主线程追加结束，防止重叠分页。只改动态页两文件，移除 `refreshDynamic` 前重复的一次最近 UP 主请求。对应提交 `4284cb881`。
+  - **L0**：`./gradlew.bat :app:assembleDebug :app:testStandardDebugUnitTest :app:testCoexistDebugUnitTest --no-parallel --max-workers=1 '-Dkotlin.daemon.jvmargs=-Xmx3072m'` → BUILD SUCCESSFUL（1m58s）；standard / coexist 两套 Debug 与两套 JVM 单测均通过。L0 只证明编译和现有单测，不证明时序竞态已在设备上消失。
+  - **未验证（真机）**：冷进动态页后趁最近 UP 主条/第一页尚未齐全立刻继续下滑，确认「最近更新的 UP 主」不消失、分页无重复/漏项且不用退出重进；反馈设备为 XTC msm8937_32go_i25、Android 8.1.0，本次未在真机或同版本模拟器复现。
+
+- **26.12.20 站内反馈 #684：分屏旋转/菜单后手势异常（核对为旧包，已标已处理）**：
+  - 用户报 26121403 包在分屏旋转后短视频页刷新，点左上角菜单后滑动方向偏 90° 并误触退出。
+  - 反馈时间 12-19 00:02，晚于 `718c6e471`（12-17，整页横竖屏切换、自行处理方向/尺寸变化）与 `c02fb0998`（12-18，系统未应用方向请求时回退软件旋屏），但明显早于包含两项提交的新包；用户所在旧包尚未带修复。已写备注并标已处理，待升级新包复验完整路径。
+  - **未验证**：本机没有该 API 27 分屏模拟器，未复现；只能说最新源码包含针对性改动，不等于已确认用户路径全部消失。
+  - **#585 同步核对**：26.12.16 提出「短视频加切换横屏刷/竖屏刷按钮」，同样由 `718c6e471` 实现右上角方向按钮；已写备注并标已处理，待升级新包复验。
+  - **#661 保持未处理**：sdk28 设备从任意位置右滑直接退出，提交 `52061feef` 的系统手势排除区仅 Android 10+ 生效，不适用于该反馈，不能记为已修复。
+
 - **26.12.20 高清 DASH 起播报 -10000/0 后降档**。旧版 32 位 IJK 在读 MPD 时失败。现用回环 HLS 清单描述原始视频与音频分片，64 位 MPD 失败或缺轨也会尝试一次兼容播放。兼容路径失败再回退合流，定位后立即误报结束时保护播放进度。
   - 普通版和共存版 Debug 构建通过，各 4,629 项单测通过。API 35 模拟器隔离包通过 `adb shell am instrument` 验证两种随包 IJK。合成素材在 x86 上修复前为 `error -10000/0 video=0 audio=0`，修复后 x86 和 ARM64 均打开 1920×1080 视频和 AAC 音轨。
   - ARM64 原生路径定位至 4,500ms 后推进至 5,843ms。兼容路径在 x86、ARM64 上均观察到定位后提前结束，测试命中回退判据，并分别用本地合流文件从目标位置播放至 5,454ms、5,533ms。未验证：ARMv7 手表、真实在线高清切档、播放器整页回退及音画同步，需真机复核。

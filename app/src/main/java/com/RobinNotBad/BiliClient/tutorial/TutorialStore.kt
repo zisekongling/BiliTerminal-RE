@@ -18,6 +18,13 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * 全屏教程走 `tutorial_ver_<id>`。管理页与触发链路都只认这套 API。
  */
 object TutorialStore {
+    // 入口显隐独立于已读版本，重看和批量通过都不改变用户选择。
+    var playerGuideHidden: Boolean
+        get() = SharedPreferencesUtil.getBoolean("tutorial_player_buttons_hidden", false)
+        set(value) {
+            SharedPreferencesUtil.putBoolean("tutorial_player_buttons_hidden", value)
+        }
+
 
     /** 版本键前缀。 */
     private const val VERSION_PREFIX = "tutorial_ver_"

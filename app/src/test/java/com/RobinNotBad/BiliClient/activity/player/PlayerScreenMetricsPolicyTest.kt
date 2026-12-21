@@ -55,6 +55,32 @@ class PlayerScreenMetricsPolicyTest {
     }
 
     @Test
+    fun 软件旋屏相对父容器边距平移且回竖屏后无残留位移() {
+        // 同一布局旋转后改变内边距并再次布局；父容器给出的左、上坐标会随之更新。
+        for (insets in listOf(
+            RoundInsets.Insets(0, 0, 0, 0),
+            RoundInsets.Insets(20, 11, 20, 31),
+            RoundInsets.Insets(43, 10, 43, 17)
+        )) {
+            val landscape = PlayerScreenMetricsPolicy.viewportSize(400, 500, insets, true)
+            val turn = PlayerScreenMetricsPolicy.rootTransform(landscape, softwareLandscape = true)
+            assertEquals(90f, turn.degrees, 0f)
+            // 旋转后的四角，以父容器布局的左上角为基准，仍恰好落在留边范围内。
+            val translatedPivotX = insets.left + turn.translationXPx
+            assertEquals(insets.left.toFloat(), translatedPivotX - landscape.height, 0f)
+            assertEquals((400 - insets.right).toFloat(), translatedPivotX, 0f)
+            assertEquals(500 - insets.bottom, insets.top + landscape.width)
+
+            val portrait = PlayerScreenMetricsPolicy.viewportSize(400, 500, insets, false)
+            val upright = PlayerScreenMetricsPolicy.rootTransform(portrait, softwareLandscape = false)
+            assertEquals(0f, upright.degrees, 0f)
+            assertEquals(0f, upright.translationXPx, 0f)
+            assertEquals(400 - insets.right, insets.left + portrait.width)
+            assertEquals(500 - insets.bottom, insets.top + portrait.height)
+        }
+    }
+
+    @Test
     fun 圆屏额外下边距与边距相加() {
         val insets = RoundInsets.compute(466, 466, 10, 5, 5, round = true)
         assertEquals(46, insets.left)

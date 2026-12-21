@@ -2,4 +2,7 @@
 <resources>
     <!-- Android 4.4 的系统通知不能通过 AppCompat 加载矢量图。 -->
     <item type="drawable" name="notification_small_icon">@mipmap/icon</item>
+    <!-- 动作图标由系统 RemoteViews 直接展开，同样不能是矢量图；先沿用应用图标兜底。 -->
+    <item type="drawable" name="notification_action_play">@mipmap/icon</item>
+    <item type="drawable" name="notification_action_pause">@mipmap/icon</item>
 </resources>

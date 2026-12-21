@@ -516,7 +516,8 @@ class PlaybackService : Service() {
             .apply { if (duration > 0) setProgress(duration, position.coerceIn(0, duration), false) }
             .clearActions()
             .addAction(
-                if (playing) R.drawable.btn_player_pause else R.drawable.btn_player_play,
+                // 动作图标走别名：API 19 的 RemoteViews 不能展开矢量图，只能回退到位图。
+                if (playing) R.drawable.notification_action_pause else R.drawable.notification_action_play,
                 if (playing) UiText.of("暂停") else UiText.of("播放"), toggleIntent
             )
             .addAction(0, UiText.of("关闭"), stopIntent)

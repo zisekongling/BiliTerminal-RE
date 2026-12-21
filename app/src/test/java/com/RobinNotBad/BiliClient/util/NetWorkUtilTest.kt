@@ -1,15 +1,53 @@
 package com.RobinNotBad.BiliClient.util
 
+import okhttp3.HttpUrl
+import okhttp3.MediaType
+import okhttp3.RequestBody
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import java.net.InetAddress
 
 class NetWorkUtilTest {
 
     private val fakePrefs = FakeSharedPreferences()
+
+    private fun fetchCodes(vararg codes: Int?, retryTimeout: Boolean = true): Pair<Int, Int> {
+        fakePrefs.edit().putInt("api_retry_max_times", 3).putFloat("api_retry_interval_seconds", 0f).apply()
+        var calls = 0
+        val result = NetWorkUtil.executeJsonWithRiskRetry("https://example.org/", arrayListOf(), retryTimeout) { url, _ ->
+            val code = codes[calls++]
+            // 用空响应模拟网关超时，与接口返回的正负 504 区分。
+            val gateway = code == null
+            Response.Builder().request(Request.Builder().url(url).build()).protocol(Protocol.HTTP_1_1)
+                .code(if (gateway) 504 else 200).message("")
+                .body(ResponseBody.create(null, if (gateway) "" else """{"code":$code}""")).build()
+        }
+        return calls to result.getInt("code")
+    }
+
+    @Test
+    fun summaryTimeoutSharesRetryLimitAndStopsOnSuccess() {
+        assertEquals(3 to 0, fetchCodes(-504, 504, 0))
+        assertEquals(2 to 0, fetchCodes(null, 0))
+        assertEquals(3 to -504, fetchCodes(-352, -412, -504))
+        assertEquals(2 to -403, fetchCodes(-504, -403))
+        assertEquals(1 to -504, fetchCodes(-504, retryTimeout = false))
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun summaryGatewayTimeoutStopsAtLimit() {
+        fetchCodes(null, null, null)
+    }
 
     @Before
     fun setUp() {
@@ -159,5 +197,65 @@ class NetWorkUtilTest {
         val masked = NetWorkUtil.maskUrl("https://x.com/p?unknown=" + "y".repeat(5000))
         assertTrue("必须被截断", masked.length < 700)
         assertTrue("要标出截断，避免误以为参数就这么短", masked.endsWith("…(url truncated)"))
+    }
+
+    // ==================== DNS IPv4 优先与纯 IPv6 回退 ====================
+
+    @Test
+    fun preferIpv4_dualStack_returnsOnlyIpv4() {
+        val v4 = InetAddress.getByAddress("api.bilibili.com", byteArrayOf(1, 2, 3, 4))
+        val v6 = InetAddress.getByAddress("api.bilibili.com", ByteArray(16) { 1 })
+        val selected = NetWorkUtil.preferIpv4(listOf(v6, v4))
+        assertEquals(listOf(v4), selected)
+    }
+
+    @Test
+    fun preferIpv4_ipv6Only_fallsBackToOriginalList() {
+        val v6 = InetAddress.getByAddress("api.bilibili.com", ByteArray(16) { 2 })
+        val selected = NetWorkUtil.preferIpv4(listOf(v6))
+        assertEquals("纯 IPv6 环境下不能返回空列表", listOf(v6), selected)
+    }
+
+    // ==================== 手动 3xx 重定向安全与方法降级 ====================
+
+    @Test
+    fun shouldFollowRedirect_blocksHttpsToHttpDowngrade() {
+        val httpsReq = Request.Builder()
+            .url(HttpUrl.Builder().scheme("https").host("api.bilibili.com").addPathSegment("x").build())
+            .build()
+        val httpTarget = HttpUrl.Builder().scheme("http").host("api.bilibili.com").addPathSegment("next").build()
+        val httpsTarget = HttpUrl.Builder().scheme("https").host("www.bilibili.com").addPathSegment("next").build()
+        val externalTarget = HttpUrl.Builder().scheme("https").host("other.invalid").addPathSegment("next").build()
+
+        assertFalse("禁止 https 降级到 http 携带 Cookie", NetWorkUtil.shouldFollowRedirect(httpsReq, httpTarget))
+        assertTrue("同为 https 且命中 B 站白名单应允许", NetWorkUtil.shouldFollowRedirect(httpsReq, httpsTarget))
+        assertFalse("非 B 站域应拒绝", NetWorkUtil.shouldFollowRedirect(httpsReq, externalTarget))
+    }
+
+    @Test
+    fun buildRedirectRequest_post302SwitchesToGetAndStripsBodyHeaders() {
+        val body = RequestBody.create(MediaType.parse("application/x-www-form-urlencoded"), "a=1")
+        val postReq = Request.Builder()
+            .url(HttpUrl.Builder().scheme("https").host("api.bilibili.com").addPathSegment("submit").build())
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Content-Length", "3")
+            .post(body)
+            .build()
+        val target = HttpUrl.Builder().scheme("https").host("api.bilibili.com").addPathSegment("done").build()
+
+        val redirected302 = NetWorkUtil.buildRedirectRequest(postReq, target, 1, 302)
+        assertEquals("GET", redirected302.method())
+        assertNull(redirected302.body())
+        assertNull(redirected302.header("Content-Type"))
+        assertNull(redirected302.header("Content-Length"))
+        assertEquals(1, redirected302.tag(Integer::class.java))
+
+        val redirected307 = NetWorkUtil.buildRedirectRequest(postReq, target, 2, 307)
+        assertEquals("307 应保留 POST 方法与请求体", "POST", redirected307.method())
+        assertNotNull(redirected307.body())
+
+        val head = postReq.newBuilder().head().build()
+        assertEquals("HEAD", NetWorkUtil.buildRedirectRequest(head, target, 1, 303).method())
+        assertFalse(NetWorkUtil.shouldFollowRedirect(head, null))
     }
 }

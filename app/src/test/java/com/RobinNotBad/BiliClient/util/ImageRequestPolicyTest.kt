@@ -295,4 +295,27 @@ class ImageRequestPolicyTest {
         // _media_caller_allowed 读 x-install-id）；改名必须两边一起改。
         assertEquals("X-Install-Id", ImageRequestPolicy.INSTALL_ID_HEADER)
     }
+
+    @Test
+    fun parse_matchesIndividualPolicyMethodsAcrossRedirects() {
+        val urls = listOf(
+            "https://i0.hdslb.com/bfs/archive/cover.jpg",
+            "https://afdiancdn.com/img/avatar.jpg",
+            "https://rebiliterminal.zsapp.asia/terminal/media/fb/x.jpg",
+            "//i0.hdslb.com/bfs/x.jpg",
+            "not a url",
+            null
+        )
+        urls.forEach { url ->
+            val parsed = ImageRequestPolicy.parse(url)
+            assertEquals(ImageRequestPolicy.hostOf(url), parsed.host)
+            assertEquals(ImageRequestPolicy.shouldAttachSession(url), parsed.attachSession)
+            assertEquals(ImageRequestPolicy.shouldAttachInstallId(url), parsed.attachInstallId)
+            assertEquals(ImageRequestPolicy.headersToRemove(url), ImageRequestPolicy.headersToRemove(parsed))
+            assertEquals(
+                ImageRequestPolicy.headersFor(url, fakeWebHeaders),
+                ImageRequestPolicy.headersFor(parsed, fakeWebHeaders)
+            )
+        }
+    }
 }

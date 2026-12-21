@@ -18,16 +18,13 @@ import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.UserInfo
-import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.GlideUtil
-import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.MySpaceConfig
 import com.RobinNotBad.BiliClient.util.MySpaceLoadErrorText
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
-import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
@@ -60,6 +57,7 @@ class MySpaceActivity : InstanceActivity() {
             userExp = findViewById(R.id.userExp)
             myInfo = findViewById(R.id.myinfo)
             menuContainer = findViewById(R.id.menuContainer)
+            findViewById<View>(R.id.myspaceMenuPinHint).visibility = View.VISIBLE
 
             // 功能入口与用户信息 API 解耦：先渲染入口，再异步加载用户信息
             addMenuItems()
@@ -104,7 +102,7 @@ class MySpaceActivity : InstanceActivity() {
                 icon.setImageResource(R.drawable.icon_logout)
                 label.text = getString(R.string.uitext_myspaceactivity_004)
                 label.setTextColor(ColorScheme.ERROR) // 危险操作色随主题（与弹窗 colorError 一致），原写死 Material 红
-                cell.setOnClickListener { handleLogout() }
+                cell.setOnClickListener { confirmMySpaceLogout() }
             }
 
             else -> {
@@ -114,6 +112,7 @@ class MySpaceActivity : InstanceActivity() {
                 cell.setOnClickListener { MySpaceMenu.open(this, key, currentMid()) }
             }
         }
+        MySpaceMenuPins.bind(this, cell, key, label.text.toString())
         menuContainer.addView(cell)
     }
 
@@ -130,41 +129,6 @@ class MySpaceActivity : InstanceActivity() {
 
     private fun jumpToLogin() {
         startActivity(Intent(this, LoginActivity::class.java))
-    }
-
-    private fun handleLogout() {
-        TerminalDialog.confirm(
-            context = this,
-            title = getString(R.string.uitext_myspaceactivity_004),
-            message = getString(R.string.uitext_myspaceactivity_010),
-            confirmText = getString(R.string.uitext_myspaceactivity_004),
-            onConfirm = {
-                // 旧实现是「丢进线程池请求服务端注销」后立刻清本地 Cookie，两者构成竞态：
-                // exitLogin 在后台线程读 csrf 时本地可能已经清空 → csrf 读成空串 → 服务端会话（含 refresh_token）压根没被注销。
-                // 所以这里把「请求服务端注销 → 清本地登录态」放进同一个后台任务，保证先后顺序。
-                MsgUtil.showMsg(getString(R.string.uitext_myspaceactivity_003))
-                CenterThreadPool.run {
-                    val serverLogoutOk = try {
-                        UserInfoApi.exitLogin()
-                    } catch (e: Exception) {
-                        false
-                    }
-                    // 不论服务端成功与否都要清本地登录态：否则网络故障会把用户永久卡在「已登录」状态里退不出去。
-                    // 服务端失败的情况靠下面的提示告知用户，不阻塞本地退出。
-                    //
-                    // 走统一入口而不是逐个 removeValue：原实现只删了 5 个键，既不升账号代际
-                    // （在飞的旧请求回来还能把 Cookie 写回去，退完登录又"自己登上了"），
-                    // 也不清按账号走的本地缓存（大会员状态、未读红点会串到下一个账号）。
-                    AccountManager.clearCurrentLogin()
-                    runOnUiThread {
-                        // 服务端注销失败时明确提示：用户/排查者才知道服务端会话可能仍然有效
-                        MsgUtil.showMsg(getString(if (serverLogoutOk) R.string.uitext_myspaceactivity_006 else R.string.uitext_myspaceactivity_007))
-                        jumpToLogin()
-                        finish()
-                    }
-                }
-            }
-        ).show()
     }
 
     // ==================== 用户信息（异步加载，失败不影响功能入口） ====================

@@ -60,11 +60,8 @@ import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
 import com.RobinNotBad.BiliClient.ui.widget.ReplyActionRow
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
-import java.io.IOException
 import java.util.ArrayList
-import java.util.Collections
 import java.util.HashSet
-import org.json.JSONException
 
 /**
  * 评论区「UP」身份标签底色：**刻意写死红色、不跟主题**（产品要求：UP 身份在任何主题下都一眼可辨）。
@@ -119,10 +116,8 @@ class ReplyAdapter(
     // 已赞图标原写死 #fb6789；与同一行「已赞」数字（ColorScheme.LIKE_COLOR）同色
     private val likeDrawable1 = ThemeTint.tinted(context, R.drawable.icon_reply_like1, ColorScheme.LIKE_COLOR)
 
-    // 点赞去重：记录正在请求中的评论 rpid。
-    // 不加这个的话用户连点会连发好几次点赞/取消请求，服务端按最后一次算而界面按每次算，
-    // 结果就是点赞状态和服务端对不上。用同步 Set 是因为它会被点击线程和请求线程同时访问。
-    private val likingRpids: MutableSet<Long> = Collections.synchronizedSet(HashSet<Long>())
+    // 仅主线程读写，直到回调处理完才允许下一次操作。
+    private val likingRpids = HashSet<Long>()
 
     fun setOnSortSwitchListener(listener: OnItemClickListener) {
         this.listener = listener
@@ -133,17 +128,56 @@ class ReplyAdapter(
      */
     private fun currentAccount(): Long = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
 
-    /**
-     * 把这条评论最新的赞/踩状态写进进程内共享存储，通知其它还开着的评论页（列表页 ↔ 详情页）。
-     *
-     * <p>只在服务端确认成功之后调用：失败时写进去会让另一个页面显示一个并不存在的状态，
-     * 下次刷新又变回去，用户会以为按钮时好时坏。
-     */
-    private fun publishReaction(reply: Reply) {
-        ReplyStateStore.instance.recordReaction(
-            currentAccount(), replyType, oid, reply.rpid, reply.root,
-            reply.liked, reply.disliked, reply.likeCount
-        )
+    private fun requestReaction(reply: Reply, like: Boolean) {
+        val account = currentAccount()
+        if (account == 0L) {
+            MsgUtil.showMsg(ApiErrorText.loginRequired())
+            return
+        }
+        val id = reply.rpid
+        if (!likingRpids.add(id)) {
+            MsgUtil.showMsg(UiText.of("正在处理中"))
+            return
+        }
+        val target = if (like) !reply.liked else !reply.disliked
+        CenterThreadPool.run {
+            val code = try {
+                when {
+                    currentAccount() != account -> null
+                    like -> ReplyApi.likeReply(oid, id, replyType, target)
+                    else -> ReplyApi.dislikeReply(oid, id, replyType, target)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                null
+            }
+            (context as Activity).runOnUiThread {
+                try {
+                    if (currentAccount() != account) return@runOnUiThread
+                    if (code != 0) {
+                        val fallback = when {
+                            !like -> UiText.of("操作失败")
+                            target -> UiText.of("点赞失败")
+                            else -> UiText.of("取消失败")
+                        }
+                        MsgUtil.showMsg(code?.let { ReplyApi.actionErrorMsg(it) }.orEmpty().ifEmpty { fallback })
+                        return@runOnUiThread
+                    }
+                    // 刷新可能替换对象，滚动也可能复用原行。由各页面的状态监听器按评论编号重绑。
+                    val current = replyList.firstOrNull { it.rpid == id } ?: reply
+                    ReplyStateStore.instance.confirmReaction(account, replyType, oid, current, like, target)
+                        ?: return@runOnUiThread
+                    MsgUtil.showMsg(when {
+                        like && target -> UiText.of("点赞成功")
+                        like -> UiText.of("取消成功")
+                        target -> UiText.of("已点踩")
+                        else -> UiText.of("已取消")
+                    })
+                } finally {
+                    likingRpids.remove(id)
+                }
+            }
+        }
     }
 
     // 主评论列表（非详情页）的排序名。0/1 位置写「未知排序」是因为主列表走服务端排序的 2/3 两档。
@@ -161,27 +195,6 @@ class ReplyAdapter(
     private fun sortLabel(): String =
         if (isDetail) (if (sort == Reply.SORT_TIME) UiText.of("时间排序") else UiText.of("热度排序"))
         else sortNames.getOrElse(sort) { UiText.of("未知排序") }
-
-    /**
-     * 把「点踩/取消点踩」的结果落到本地状态与视图上。
-     *
-     * 服务端点踩成功会同时消去该评论的点赞，反向亦然（见 bilibili-API/docs/comment/action.md）。
-     * 所以这里必须把 liked/disliked 两个互斥状态一起改，否则界面上会出现「已赞 + 已踩」并存的假象，
-     * 下次重新拉取列表时又突然变回去，用户会以为按钮坏了。
-     */
-    private fun applyDislikeResult(holder: ReplyHolder, reply: Reply, disliked: Boolean) {
-        if (disliked && reply.liked) {
-            // 本地把点赞撤掉时，计数和图标要同步回落到未赞状态
-            reply.liked = false
-            reply.likeCount = (reply.likeCount - 1).coerceAtLeast(0)
-            holder.likeCount.text = StringUtil.toWan(reply.likeCount.toLong())
-            holder.likeCount.setTextColor(ColorScheme.TEXT_PRIMARY)
-            holder.likeCount.setCompoundDrawablesWithIntrinsicBounds(likeDrawable0, null, null, null)
-        }
-        reply.disliked = disliked
-        if (disliked) holder.dislikeBtn.setColorFilter(ColorScheme.LIKE_COLOR)
-        else holder.dislikeBtn.clearColorFilter()
-    }
 
     @NonNull
     override fun onCreateViewHolder(@NonNull parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
@@ -578,116 +591,8 @@ class ReplyAdapter(
                 BiliTerminal.jumpToUser(context, reply.sender!!.mid)
             }
 
-            replyHolder.likeCount.setOnClickListener {
-                // 客户端去重：同一条评论的点赞请求还没回来之前，后续连点直接忽略，
-                // 否则会连发好几次点赞/取消，服务端只认最后一次，界面状态就和服务端对不上了
-                if (!likingRpids.add(reply.rpid)) {
-                    MsgUtil.showMsg(UiText.of("正在处理中"))
-                    return@setOnClickListener
-                }
-                CenterThreadPool.run {
-                    try {
-                        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                            (context as Activity).runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
-                            return@run
-                        }
-                        if (!reply.liked) {
-                            try {
-                                // 点赞必须带上评论所属的评论区类型：动态/专栏的评论传 1 会被服务端拒绝
-                                val likeCode = ReplyApi.likeReply(oid, reply.rpid, replyType, true)
-                                if (likeCode == 0) {
-                                    reply.liked = true
-                                    // 点赞会同时消去点踩（服务端语义），本地状态必须一起改
-                                    reply.disliked = false
-                                    (context as Activity).runOnUiThread {
-                                        MsgUtil.showMsg(UiText.of("点赞成功"))
-                                        replyHolder.dislikeBtn.clearColorFilter()
-                                        replyHolder.likeCount.text = StringUtil.toWan((++reply.likeCount).toLong())
-                                        replyHolder.likeCount.setTextColor(ColorScheme.LIKE_COLOR)
-                                        replyHolder.likeCount.setCompoundDrawablesWithIntrinsicBounds(
-                                                likeDrawable1, null, null,
-                                                null)
-                                        publishReaction(reply)
-                                    }
-                                } else
-                                    (context as Activity).runOnUiThread {
-                                        MsgUtil.showMsg(ReplyApi.actionErrorMsg(likeCode).ifEmpty { UiText.of("点赞失败") })
-                                    }
-                            } catch (e: IOException) {
-                                e.printStackTrace()
-                            } catch (e: JSONException) {
-                                e.printStackTrace()
-                            }
-                        } else {
-                            try {
-                                val unlikeCode = ReplyApi.likeReply(oid, reply.rpid, replyType, false)
-                                if (unlikeCode == 0) {
-                                    reply.liked = false
-                                    (context as Activity).runOnUiThread {
-                                        MsgUtil.showMsg(UiText.of("取消成功"))
-                                        replyHolder.likeCount.text = StringUtil.toWan((--reply.likeCount).toLong())
-                                        replyHolder.likeCount.setTextColor(ColorScheme.TEXT_PRIMARY)
-                                        replyHolder.likeCount.setCompoundDrawablesWithIntrinsicBounds(
-                                                likeDrawable0, null, null,
-                                                null)
-                                        publishReaction(reply)
-                                    }
-                                } else
-                                    (context as Activity).runOnUiThread {
-                                        MsgUtil.showMsg(ReplyApi.actionErrorMsg(unlikeCode).ifEmpty { UiText.of("取消失败") })
-                                    }
-                            } catch (e: IOException) {
-                                e.printStackTrace()
-                            } catch (e: JSONException) {
-                                e.printStackTrace()
-                            }
-                        }
-                    } finally {
-                        // 成功、失败、未登录、抛异常都必须摘掉标志，
-                        // 否则这条评论会永久卡在"正在处理中"，再也点不动
-                        likingRpids.remove(reply.rpid)
-                    }
-                }
-            }
-
-            replyHolder.dislikeBtn.setOnClickListener {
-                // 复用点赞那把锁：赞和踩在服务端互斥，两个请求并发会互相抵消，
-                // 所以「这条评论有反馈请求在飞」时，赞和踩都要一起挡住
-                if (!likingRpids.add(reply.rpid)) {
-                    MsgUtil.showMsg(UiText.of("正在处理中"))
-                    return@setOnClickListener
-                }
-                CenterThreadPool.run {
-                    try {
-                        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                            (context as Activity).runOnUiThread { MsgUtil.showMsg(ApiErrorText.loginRequired()) }
-                            return@run
-                        }
-                        val target = !reply.disliked
-                        try {
-                            val hateCode = ReplyApi.dislikeReply(oid, reply.rpid, replyType, target)
-                            if (hateCode == 0) {
-                                (context as Activity).runOnUiThread {
-                                    applyDislikeResult(replyHolder, reply, target)
-                                    publishReaction(reply)
-                                    MsgUtil.showMsg(if (target) UiText.of("已点踩") else UiText.of("已取消"))
-                                }
-                            } else {
-                                val msg = ReplyApi.actionErrorMsg(hateCode)
-                                (context as Activity).runOnUiThread {
-                                    MsgUtil.showMsg(msg.ifEmpty { UiText.of("操作失败") })
-                                }
-                            }
-                        } catch (e: IOException) {
-                            e.printStackTrace()
-                        } catch (e: JSONException) {
-                            e.printStackTrace()
-                        }
-                    } finally {
-                        likingRpids.remove(reply.rpid)
-                    }
-                }
-            }
+            replyHolder.likeCount.setOnClickListener { requestReaction(reply, like = true) }
+            replyHolder.dislikeBtn.setOnClickListener { requestReaction(reply, like = false) }
 
             if (canManage(reply)) {
                 replyHolder.item_reply_delete.visibility = View.VISIBLE

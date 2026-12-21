@@ -692,7 +692,14 @@ internal fun PlayerActivity.doSwitchPage(
     // 新P播到 1 秒就被上报一次，把该P原本的续播进度冲掉
     lastReportedProgressMs = -1L
     lastReportedProgressSec = -1L
-    subtitleController.resetForNewVideo()
+    // 同一个互动离线包的分支也走这里；普通选集/缓存列表才开启新的一次选择。
+    val retainInteractionChoices = localSwitch == null && !isOnlineVideo && OptionalFeatures.isOfflineInteraction(this)
+    if (retainInteractionChoices) {
+        subtitleController.resetForInteractionBranch()
+    } else {
+        danmakuChoice.resetForNewVideo()
+        subtitleController.resetForNewVideo()
+    }
     // 26.11.16 崩溃 #352 的同源问题：字幕选择框要是还开着，它挂着的是上一P 的列表，
     // 点下去会加载上一P 的字幕（回调已加边界保护，不会崩，但行为仍是错的）。换P 统一收起卡片。
     hideAllCards()

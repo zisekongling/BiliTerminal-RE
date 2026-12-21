@@ -19,36 +19,27 @@ import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardMenu
-import com.RobinNotBad.BiliClient.api.PlayerApi
-import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.model.Collection
 import com.RobinNotBad.BiliClient.model.VideoCard
-import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.CollectionResumePolicy
 import com.RobinNotBad.BiliClient.player.CollectionResumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardLayouts
-import com.RobinNotBad.BiliClient.util.CacheMediaPolicy
-import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DurationText
-import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.GlideUtil
-import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ResumeMark
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.TerminalContext
-import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.bumptech.glide.load.DecodeFormat
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.load.resource.bitmap.RoundedCorners
 import com.bumptech.glide.request.RequestOptions
 
-import java.io.File
 
 class CollectionInfoActivity : RefreshListActivity() {
 
@@ -56,9 +47,6 @@ class CollectionInfoActivity : RefreshListActivity() {
     private var loadedCollection: Collection? = null
     private var resumeAid = -1L
     private var sectionAdapter: SectionAdapter? = null
-    /** 「下载全部（音频）」正在跑，防止连点把同一批重复入队。 */
-    private var downloadingAllAudio = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -85,7 +73,7 @@ class CollectionInfoActivity : RefreshListActivity() {
                     finish()
                     return@onSuccess
                 }
-                sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { confirmDownloadAllAudio() }, { startListenCollection() })
+                sectionAdapter = SectionAdapter(this, collection, recyclerView, { resumeAid }, { openCollectionCache() }, { startListenCollection() })
                 val adapter: RecyclerView.Adapter<RecyclerView.ViewHolder> = sectionAdapter!!
 
                 loadedCollection = collection
@@ -226,91 +214,9 @@ class CollectionInfoActivity : RefreshListActivity() {
         )
     }
 
-    // ==================== 下载全部（音频） ====================
-
-    /**
-     * 合集信息卡上的「下载全部（音频）」入口。
-     *
-     * 合集里每一集都是独立 aid（不是同一个视频的分P），所以这里就是「每一集各自按仅音频入队」，
-     * 与清晰度页那颗「仅音频」走同一条 [PlayerApi.startDownloadingAudioOnly]。
-     */
-    private fun confirmDownloadAllAudio() {
-        val collection = loadedCollection ?: return
-        val aids = displayedAids(collection)
-        if (aids.isEmpty()) {
-            MsgUtil.showMsg(getString(R.string.collection_download_all_audio_empty))
-            return
-        }
-        TerminalDialog.confirm(
-            context = this,
-            title = getString(R.string.collection_download_all_audio),
-            message = getString(R.string.collection_download_all_audio_confirm, aids.size),
-            confirmIsDanger = false,
-            onConfirm = { startBatchAudioDownload(aids) }
-        ).show()
-    }
-
-    /**
-     * 逐集解析 audioUrl 并入队。
-     *
-     * 串行而不是并发：每一集都要单独取一次详情 + dash 才能拿到 audioUrl，一串并发请求容易被限流；
-     * 合集通常十几到几十集，串行慢一点但结果可预期。单集失败只计数，不中断整批。
-     * 跳过判据与分P批量下载（MultiPageActivity）同一套：目录里已有成品，或已在下载队列里。
-     */
-    private fun startBatchAudioDownload(aids: List<Long>) {
-        if (downloadingAllAudio) {
-            MsgUtil.showMsg(getString(R.string.collection_download_all_audio_busy))
-            return
-        }
-        val root = FileUtil.resolveVideoDownloadDir(this)
-        if (root == null) {
-            MsgUtil.showMsg(getString(R.string.collection_download_all_audio_no_dir))
-            return
-        }
-        downloadingAllAudio = true
-        CenterThreadPool.run {
-            var queued = 0
-            var skipped = 0
-            var failed = 0
-            for (aid in aids) {
-                try {
-                    val info = VideoInfoApi.getVideoInfo(aid)
-                    if (info.cids == null || info.cids.isEmpty()) {
-                        failed++
-                        continue
-                    }
-                    val folder = File(root, FileUtil.stringToFile(info.title))
-                    val names = folder.list()?.toList()
-                    if (CacheMediaPolicy.isDownloading(names) || CacheMediaPolicy.isCachedFolder(names)) {
-                        skipped++
-                        continue
-                    }
-                    val playerData = info.toPlayerData(0)
-                    PlayerApi.getVideo(playerData, true)
-                    val qn = playerData.qnValueList?.firstOrNull() ?: -1
-                    if (qn <= 0) {
-                        failed++
-                        continue
-                    }
-                    PlayerApi.getVideoDash(playerData)
-                    val audioUrl = playerData.audioUrl
-                    if (audioUrl.isNullOrEmpty()) {
-                        failed++
-                        continue
-                    }
-                    PlayerApi.startDownloadingAudioOnly(info, 0, qn, audioUrl)
-                    queued++
-                } catch (e: Exception) {
-                    // 单集失败（风控 / 该集需要付费 / 网络）不该把整批停掉，也不该静默：计数后继续
-                    failed++
-                    Logu.e("CollectionInfoActivity", "合集音频批量下载失败，aid=" + aid + "：" + e.message)
-                }
-            }
-            CenterThreadPool.runOnUiThread {
-                downloadingAllAudio = false
-                MsgUtil.showMsg(getString(R.string.collection_download_all_audio_result, queued, skipped, failed))
-            }
-        }
+    private fun openCollectionCache() {
+        startActivity(Intent(this, CollectionCacheActivity::class.java)
+            .putExtra(CollectionCacheActivity.EXTRA_FROM_AID, fromAid))
     }
 
     // ==================== 顶栏动作位 ====================
@@ -331,8 +237,8 @@ class CollectionInfoActivity : RefreshListActivity() {
         private val recyclerView: RecyclerView,
         /** 当前「上次看到」的那一集；每次绑定都重读，页面在前台时记录变了也能重画标记。 */
         private val resumeAidProvider: () -> Long,
-        /** 信息卡里「下载全部（音频）」按钮的动作；为 null 时按钮不显示（本页适配器与别的页面共用这份布局）。 */
-        private val onDownloadAllAudio: (() -> Unit)? = null,
+        /** 信息卡里「下载全部」按钮的动作；为 null 时按钮不显示（本页适配器与别的页面共用这份布局）。 */
+        private val onDownloadAll: (() -> Unit)? = null,
         /** 信息卡里「听合集（纯音频）」按钮的动作；为 null 时按钮不显示。 */
         private val onListenCollection: (() -> Unit)? = null
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -461,17 +367,17 @@ class CollectionInfoActivity : RefreshListActivity() {
                 // 实际走到这里的 SectionAdapter 没有（E20）。
                 StringUtil.setCopy(holder.name, holder.desc)
                 StringUtil.setLink(holder.desc)
-                bindDownloadAudio(holder)
+                bindDownloadAll(holder)
             }
         }
 
         /**
-         * 信息卡里那颗「下载全部（音频）」按钮：只有宿主页接管了动作才显示。
+         * 信息卡里那颗「下载全部」按钮：只有宿主页接管了动作才显示。
          *
          * 同一个 cell_collection_info 也被别的页面复用（那边不传回调），按钮在布局里默认 gone，
          * 这里再按回调有无兜一次，避免复用时露出一个点了没反应的按钮。
          */
-        private fun bindDownloadAudio(holder: CollectionInfoHolder) {
+        private fun bindDownloadAll(holder: CollectionInfoHolder) {
             val listenAction = onListenCollection
             if (listenAction == null) {
                 holder.listenCollection.visibility = View.GONE
@@ -479,13 +385,13 @@ class CollectionInfoActivity : RefreshListActivity() {
                 holder.listenCollection.visibility = View.VISIBLE
                 holder.listenCollection.setOnClickListener { listenAction() }
             }
-            val action = onDownloadAllAudio
+            val action = onDownloadAll
             if (action == null) {
-                holder.downloadAudio.visibility = View.GONE
+                holder.downloadAll.visibility = View.GONE
                 return
             }
-            holder.downloadAudio.visibility = View.VISIBLE
-            holder.downloadAudio.setOnClickListener { action() }
+            holder.downloadAll.visibility = View.VISIBLE
+            holder.downloadAll.setOnClickListener { action() }
         }
 
         override fun getItemCount(): Int {
@@ -511,7 +417,7 @@ class CollectionInfoActivity : RefreshListActivity() {
             val playTimes: TextView = itemView.findViewById(R.id.playTimes)
             val cover: ImageView = itemView.findViewById(R.id.img_cover)
             val listenCollection: TextView = itemView.findViewById(R.id.btn_listen_collection)
-            val downloadAudio: TextView = itemView.findViewById(R.id.btn_download_audio)
+            val downloadAll: TextView = itemView.findViewById(R.id.btn_collection_download_all)
         }
     }
 }

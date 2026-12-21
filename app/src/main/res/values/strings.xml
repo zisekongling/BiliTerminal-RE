@@ -71,6 +71,13 @@
     <string name="setting_immersive_fullscreen">沉浸式全屏</string>
     <string name="desc_setting_immersive_fullscreen">隐藏状态栏和导航栏，页面和播放画面铺满整块屏幕（导航栏不再单独占一条黑边）。\n注意：手表底部导航栏是返回的主要手段，全屏后从屏幕边缘滑动可能需要划两次才有反应（第一次是把导航栏唤出来）。觉得别扭就关掉这个开关，恢复原来的样子。</string>
     <string name="setting_topbar_height">顶栏高度</string>
+    <string name="setting_page_segments_title">顶部横滑选择条</string>
+    <string name="setting_page_segments_desc">只控制此页顶部选择条的显示，不改变原有手势。</string>
+    <string name="setting_page_segments_search">搜索页</string>
+    <string name="setting_page_segments_user">UP 主主页</string>
+    <string name="setting_page_segments_bangumi">番剧页</string>
+    <string name="setting_page_segments_movie">电影页</string>
+    <string name="search_category_page_title">搜索-%1$s</string>
     <string name="desc_setting_topbar_height">单位 dp，0 为跟随内容（默认，与改动前完全一致）。\n调大后顶栏变高，顶栏的点击 / 长按 / 双击范围也一起变大；内容不够高时补空白，不会压扁标题。\n圆屏模式下只向下补空白（时钟在上、标题在下那套排版不动）；播放器页与短视频页自带顶栏，不接这个设置。</string>
     <string name="desc_setting_color_mode">7 套主题都有暗色与亮色两个版本。亮色适合白天和室外强光；播放器始终保持暗色。</string>
     <string name="desc_setting_ambient_glow">在页面边缘铺一层随主题配色变化的柔和光晕（默认在顶部，可在下方「光晕位置」调整）。只用静态渐变绘制（无模糊、无动画），开销很小；低端设备如觉得卡顿可关闭。\n推荐同时开启下方的「玻璃质感」，光晕才能透过卡片。</string>
@@ -201,6 +208,7 @@
         <item>凑妈可爱捏\n\n#投稿者：虚空过山车</item>
         <item>Don\'t care about worldly eyes. Go and pursue your own light\n不必在意世俗的眼光，去追寻属于你的光。\n\n#投稿者：玖拾玖玖玖</item>
         <item>Knock knock!Let me go in and get the ace.\nYou\'ll paint your face with tears that don\'t feel the same.\nNow Heart Reinforce\'s up to end this game.\nYou\'d better give up and throw your MP5 away\n咚咚！让我进去拿王牌。你会用不一样的眼泪涂在脸上。现在心脏强化要结束这场比赛了。你最好放弃，把你的MP5扔掉.\n-《ヒバナ》\n\n#投稿者：ハロー、ワールド!</item>
+        <item>缘分来自天时地利\n\n#投稿者：导师</item>
 
         <item>呐呐？这里没有更多彩蛋了呢＞﹏＜\n\n欢迎你的投稿哦？</item>
     </string-array>
@@ -275,7 +283,7 @@
     <string name="desc_recent_up_display_enable">在动态页面显示最近更新的UP主列表</string>
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
     <string name="desc_download_fail_notify">下载任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
-    <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息显示红色"未读"标记并置顶显示\n注意：开启后打开消息页面可能会加剧卡顿问题。</string>
+    <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息的头像右上角显示未读数角标并置顶显示</string>
     <string name="setting_private_msg_name_marquee">私信名字跑马灯</string>
     <string name="desc_private_msg_name_marquee">私信会话列表与聊天页的昵称过长时自动滚动显示\n关掉则回落省略号（仍受「文字跑马灯」总开关约束，总开关关着时本项不生效）。</string>
     <string name="desc_private_msg_auto_read_enable">打开私信会话时自动将会话标记为已读</string>
@@ -384,7 +392,7 @@
     <string name="pagename_send_dynamic">发动态</string>
     <string name="pagename_about">关于</string>
     <string name="pagename_setting_main">设置</string>
-    <string name="pagename_setting_menu">菜单设置</string>
+    <string name="pagename_setting_menu">菜单</string>
     <string name="pagename_setting_search">搜索设置</string>
     <string name="pagename_setting_search_sort">搜索类别排序</string>
     <string name="pagename_setting_player_choose">选择播放器</string>
@@ -408,6 +416,8 @@
     <string name="download_auto_reconnect">断线自动重连</string>
     <string name="download_auto_reconnect_desc">下载中断后自动重连并从断点续传；断网时最多等 60 秒网络恢复，连续失败 4 次后停止。</string>
 
+    <string name="download_connections">总连接上限</string>
+    <string name="download_connections_desc">1–64，默认 6。按并行视频数平分，下一轮下载生效。设置过高容易触发限流。</string>
     <string name="aria2_split">分片数</string>
     <string name="aria2_split_desc">单个文件下载时使用的分片数量，默认5。提高分片数可加速下载但会增加服务器负载</string>
 
@@ -419,6 +429,10 @@
     <string name="cache_quality_highest">最高画质</string>
     <string name="cache_quality_720p">720P</string>
     <string name="cache_quality_360p">360P</string>
+    <string name="text_cache_size_row">约 %1$s</string>
+    <string name="text_cache_size_sample">样本约 %1$s</string>
+    <string name="text_cache_size_missing">大小未知</string>
+    <string name="text_cache_size_label">%1$s\n%2$s</string>
     <string name="text_cache_size_selection">%1$s · 已选 %2$d 项</string>
     <string name="text_cache_size_loading">正在估算媒体大小，可直接开始缓存。</string>
     <string name="text_cache_size_unknown">预计缓存大小：未知。仍可开始缓存。</string>
@@ -1233,6 +1247,13 @@
 
     <string name="desc_menu_enabled">已启用</string>
     <string name="desc_menu_disabled">未启用</string>
+    <string name="myspace_pin_add">添加到菜单</string>
+    <string name="myspace_pin_added">已添加到菜单</string>
+    <string name="myspace_pin_exists">已在菜单中</string>
+    <string name="myspace_pin_remove">移除</string>
+    <string name="myspace_pin_remove_label">从菜单移除%1$s</string>
+    <string name="myspace_pin_more">我的更多</string>
+    <string name="myspace_pin_follow">我的关注</string>
     <string name="desc_menu_fixed">固定</string>
     <string name="desc_menu_fixed_hint">此项不可隐藏</string>
     <string name="msg_menu_exit_not_start">「退出」不能设为启动页</string>
@@ -1369,6 +1390,7 @@
     <string name="text_download_fail_incomplete">文件没下完（收到 %1$d/%2$d 字节）</string>
     <!-- 断线自动重连的三种状态（见 DownloadReconnectPolicy）：重连中 / 等网络 / 等网超时 -->
     <string name="text_download_reconnecting">网络中断，正在重连（%1$d/%2$d）</string>
+    <string name="text_download_cooling">服务器限流，等待重试</string>
     <string name="text_download_reconnect_offline">网络已断开，等待恢复</string>
     <string name="text_download_reconnect_offline_timeout">网络已断开，等待恢复超时</string>
     <!-- 任务失败但目录里已有能播的旧成品时，失败原因后缀（26.12.10） -->
@@ -1550,7 +1572,8 @@
     <string name="msg_login_status_passwordloginfragment_013">登录信息不完整（缺少用户 ID），请重试</string>
     <string name="msg_login_status_smsloginfragment_001">请输入正确的手机号</string>
     <string name="msg_login_status_smsloginfragment_002">请输入手机号和验证码</string>
-    <string name="msg_login_status_smsloginfragment_003">请先完成人机验证</string>
+    <string name="msg_login_status_smsloginfragment_003">请先用当前手机号获取短信验证码</string>
+    <string name="msg_sms_credentials_incomplete">未取得完整登录信息，请重试或改用扫码登录</string>
     <string name="msg_login_status_smsloginfragment_004">正在发送验证码...</string>
     <string name="msg_login_status_smsloginfragment_005">验证码已发送，请查收短信</string>
     <string name="msg_login_status_smsloginfragment_006">接口异常</string>
@@ -3417,6 +3440,12 @@
     <string name="player_seek_cancel">取消</string>
     <string name="player_seek_cancel_release">松开取消</string>
     <string name="player_seek_cancelled">已取消调整</string>
+    <!-- 锁定 3 倍速：长按 3X 时拖到底部胶囊上松手锁定，常驻后点击解除及拒绝调速提示 -->
+    <string name="player_speed_lock_offer">拖到这里锁定3X</string>
+    <string name="player_speed_lock_release">松手锁定3X</string>
+    <string name="player_speed_lock_active">点我解除3X锁定</string>
+    <string name="player_speed_lock_cancelled">已取消 3X 锁定</string>
+    <string name="msg_player_speed_lock_rejected">3X 已锁定，点底部「点我解除3X锁定」可解除</string>
     <!-- 横划调进度浮层（矮屏优化）：上排相对起点的加减秒数，中排进度条，下排目标时间与百分比 -->
     <string name="player_seek_delta_forward">+%1$d 秒</string>
     <string name="player_seek_delta_backward">-%1$d 秒</string>
@@ -3629,6 +3658,13 @@
     <!-- 手势与滑动 -->
     <string name="setting_player_longpress_boost">长按倍速</string>
     <string name="setting_player_doubletap_seek">双击快进快退</string>
+    <string name="setting_player_swipe_levels">上下滑动调节亮度和音量</string>
+    <string name="desc_setting_player_swipe_levels">在未缩放的画面左侧上下滑动调亮度，右侧调媒体音量。静音时调音量需先确认。</string>
+    <string name="player_swipe_brightness">亮度 %1$d%%</string>
+    <string name="player_swipe_volume">音量 %1$d%%</string>
+    <string name="player_swipe_muted">当前为静音播放，允许滑动调节媒体音量吗？允许后再次上滑可能会出声。</string>
+    <string name="player_swipe_allow">允许</string>
+    <string name="player_swipe_unavailable">暂时无法调节音量</string>
     <string name="setting_player_swipe_seek">左右滑动控制进度</string>
     <string name="desc_setting_player_swipe_seek">在视频区域左右滑动快进/快退（未缩放视频时生效）</string>
     <string name="setting_player_back_key_exit">播放页返回键直接退出</string>
@@ -3864,6 +3900,14 @@
     <!-- 推荐页顶部「回到上一批」卡片（控制台反馈 #311；#520 起右侧多一枚「刷新」按钮，副标题已去掉） -->
     <string name="recommend_restore_title">回到上一批</string>
     <string name="recommend_restore_refresh">刷新</string>
+    <string name="recommend_lock">锁定推荐</string>
+    <string name="recommend_unlock">解除推荐锁定</string>
+    <string name="recommend_locked_title">推荐已锁定</string>
+    <string name="recommend_unlocked_title">推荐未锁定</string>
+    <string name="recommend_unlock_before_refresh">请先解除推荐锁定，再刷新</string>
+    <string name="recommend_lock_empty">先加载一批推荐，再锁定</string>
+    <string name="recommend_lock_storage_failed">没有保存推荐锁定状态，请重试</string>
+    <string name="recommend_unlock_storage_failed">没有解除推荐锁定，请重试</string>
     <string name="setting_recommend_restore_hide">隐藏「回到上一批」</string>
     <string name="desc_recommend_restore_hide">关掉推荐页顶部的「回到上一批」卡片：下拉刷新后不再在列表最上面插那一行，省的占位。默认关闭（照旧显示）。</string>
     <string name="msg_video_card_menu_reduce_failed">操作失败，错误码：%1$s</string>
@@ -4171,10 +4215,10 @@
     <string name="file_browser_pick_reset_desc">换回本机默认目录</string>
 
     <!-- 合集详情页信息卡：把整个合集的音频一次加入下载队列（对应上游更新日志第 4 条） -->
-    <string name="collection_download_all_audio">下载全部（音频）</string>
-    <string name="collection_download_all_audio_confirm">确定把本合集的 %1$d 集音频全部加入下载队列吗？已下载或已在队列中的分集会自动跳过。</string>
+    <string name="btn_collection_download_all">下载全部</string>
+    <string name="pagename_collection_cache">选择要缓存的合集分集</string>
+    <string name="text_collection_cache_unavailable">不可用</string>
     <string name="collection_download_all_audio_empty">这个合集里没有可下载的分集</string>
-    <string name="collection_download_all_audio_busy">正在加入下载队列，请稍候</string>
     <string name="collection_download_all_audio_no_dir">没有可用的下载目录，请先在设置里选择下载位置</string>
     <string name="collection_download_all_audio_result">已加入 %1$d 集，跳过 %2$d 集，失败 %3$d 集</string>
 
@@ -4471,6 +4515,8 @@
     <string name="audio_notif_channel_silent_desc">关闭「听歌通知条」后用来在前台保活，渠道已静音且不展示</string>
     <string name="setting_audio_crown_volume">表冠调音</string>
     <string name="desc_audio_crown_volume">默认开启；关闭后听歌页不再把表冠滚动交给系统调音量，避免握着表就误触改音量（歌词、队列页仍可用表冠滚动）</string>
+    <string name="setting_audio_system_volume">听歌页调系统音量</string>
+    <string name="desc_audio_system_volume">默认关闭：音量键与 ± 按钮调 App 内软件音量（10% 一档，最高 150%）。开启后改调手表系统媒体音量，每按一次一档，与其它应用联动；App 内软件音量保持原值不动（默认 100%，想要纯系统音量就别去拉高它；长按 ± 仍可调软件音量）。部分手表在勿扰等状态下会静音吞掉系统音量写入，此时本页自动退回软件音量</string>
 
     <!-- 26.12.10 听歌模式 v3 改版：主菜单入口 / 多队列 / 字幕延迟 / EQ / A-B 复读 / 防误触锁屏 -->
     <string name="menu_audio_player">听歌</string>
@@ -4489,6 +4535,7 @@
     <string name="audio_seek_back_15s">快退 15 秒</string>
     <string name="audio_seek_fwd_15s">快进 15 秒</string>
     <string name="audio_volume_toast">软件音量 %1$d%%</string>
+    <string name="audio_system_volume_toast">系统音量 %1$d%%</string>
     <string name="audio_volume_boost_unsupported">当前设备不支持音量放大，已按 100% 处理</string>
     <string name="audio_exit_nested_short">← 返回 · %1$s</string>
     <string name="audio_exit_nested_bar">← 返回上层：%1$s</string>
@@ -4520,6 +4567,7 @@
     <string name="audio_all_local_cache_title">全部本地缓存</string>
     <string name="audio_lyric_src_local">本地离线字幕</string>
     <string name="audio_lyric_src_bili">B站字幕歌词</string>
+    <string name="audio_lyric_src_au">B站音频歌词</string>
     <string name="audio_lyric_empty_login">暂无歌词（登录后可自动拉取 B 站字幕）</string>
     <string name="audio_lyric_delay_minus">-0.5s</string>
     <string name="audio_lyric_delay_plus">+0.5s</string>
@@ -4540,6 +4588,7 @@
     <string name="audio_like_failed">点赞失败（错误码 %1$d）</string>
     <string name="audio_like_need_login">请先登录后再操作</string>
     <string name="audio_like_unavailable_local">本地缓存曲目不支持点赞</string>
+    <string name="audio_like_unavailable_au">音频区曲目暂不支持在听歌页点赞</string>
     <string name="audio_tools_title">听歌工具箱</string>
     <string name="audio_tool_sleep">睡眠定时</string>
     <string name="audio_tool_sleep_item">睡眠定时 · %1$s</string>
@@ -4657,4 +4706,49 @@
     <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
     <string name="note_player_dash_cloud">默认值由云端下发：本机改过的项以本机为准，没改过的项跟随云端默认；云端开启紧急熔断时会临时禁用 DASH。</string>
     <string name="note_player_dash_cloud_force">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机设置不会被改动，熔断结束后自动恢复。</string>
+    <string name="player_guide_title">播放器按钮图鉴</string>
+    <string name="player_guide_entry">查看图标和用法，长按隐藏入口</string>
+    <string name="player_guide_desc">查看播放器按钮的用法，了解如何添加和更换按钮。</string>
+    <string name="player_guide_hidden">入口已隐藏，可在教程管理中恢复</string>
+    <string name="player_guide_restore">恢复入口</string>
+    <string name="player_guide_edit">打开按钮布局编辑器</string>
+    <string name="player_guide_path">设置 → 播放与弹幕 → 播放器界面 → 按钮布局编辑器。点这里直达。</string>
+    <string name="player_guide_add">如何添加按钮</string>
+    <string name="player_guide_steps">找到要调整的区域，在末尾选「＋ 添加按钮 / 分组」，再选按钮。放满时点已有按钮，选「换成别的按钮」。</string>
+    <string name="player_guide_more">更多与分组</string>
+    <string name="player_guide_overflow">点省略号展开这一组。新建一组但不加成员，就能收纳没摆出来的按钮。部分按钮只在对应视频中出现。</string>
+    <string name="player_guide_play">点一下开始或继续播放。</string>
+    <string name="player_guide_pause">暂停在当前画面，再点继续播放。</string>
+    <string name="player_guide_lock">锁住触屏以免误碰。需要操作时，调出锁形按钮解锁。</string>
+    <string name="player_guide_speed">点当前倍速选速度，长按可输入数值。选「锁定 3X」可持续三倍速，点底部「3X·锁定中」恢复原速。</string>
+    <string name="player_guide_danmaku">显示或隐藏弹幕。弹幕太多被跳过时，点一下可主动加载。</string>
+    <string name="player_guide_rotate">旋转视频画面，方便换个方向看。</string>
+    <string name="player_guide_danmaku_send">在当前播放位置发弹幕，发送前需要登录。</string>
+    <string name="player_guide_subtitle">打开字幕列表，选一条字幕或关闭显示。可选语言取决于视频。</string>
+    <string name="player_guide_loop">反复播放当前这一集或这一 P。</string>
+    <string name="player_guide_audio_only">只听声音。想继续看画面时再点一次。</string>
+    <string name="player_guide_auto_next">播完自动继续下一条，需要有可接着播放的内容。</string>
+    <string name="player_guide_viewpoint">按视频看点跳转到对应时间。没有看点的视频不显示。</string>
+    <string name="player_guide_video_info">打开当前视频的详情页，查看简介和评论。直播和本地文件不显示。</string>
+    <string name="player_guide_jump_time">输入目标时间，直接跳到那一刻。</string>
+    <string name="player_guide_queue_mode">有多条内容时，点按切换连播顺序。支持时长按可加载这位 UP 主的投稿。</string>
+    <string name="player_guide_quality">切换当前视频的清晰度。可选档位取决于片源和账号权限。</string>
+    <string name="player_guide_seek_back">按按钮上标出的秒数往回跳。播放时显示秒数，步长可调。</string>
+    <string name="player_guide_seek_forward">按按钮上标出的秒数往前跳。播放时显示秒数，步长可调。</string>
+    <string name="player_guide_sound_cut">点一下调低音量，长按打开音量面板。</string>
+    <string name="player_guide_sound_add">点一下调高音量，长按打开音量面板。</string>
+    <string name="player_guide_page_selector">在多 P 视频中选择分集。与看点同用文件夹图标，这里切换的是整段视频。</string>
+    <string name="player_guide_sleep_timer">设定多久后停止播放，适合睡前听视频。</string>
+    <string name="player_guide_like">给当前视频点赞，再点可取消。</string>
+    <string name="player_guide_coin">选择投币数量，确认后送出硬币。</string>
+    <string name="player_guide_favorite">选择收藏夹，管理当前视频的收藏。</string>
+    <string name="player_guide_download">点一下就把当前视频或当前分 P 加入下载队列，优先用正在播放的清晰度。</string>
+    <string name="player_guide_prev_video">切到队列上一条，没有队列时尝试上一 P。</string>
+    <string name="player_guide_next_video">切到队列下一条，没有队列时尝试下一 P。</string>
+    <string name="player_guide_zoom">点一下放大到两倍，再点复原。默认不在「更多」里，请在编辑器中手动添加。</string>
+    <string name="player_guide_live_refresh">仅直播时出现。画面卡住时点「刷新」，重新连接直播流。</string>
+    <string name="settings_reset_entry_order">恢复默认顺序</string>
+    <string name="settings_reset_order_confirm">恢复排序</string>
+    <string name="menu_reset_order_message">将菜单项按默认顺序排列，自定义快捷项保留在末尾。不会改变已启用的项目或启动页。</string>
+    <string name="myspace_reset_order_message">将主列表和更多列表分别按默认顺序排列，不会把项目移到其他分区。</string>
 </resources>

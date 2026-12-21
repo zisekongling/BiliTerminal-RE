@@ -464,7 +464,7 @@ internal fun PlayerActivity.onStartImpl(callSuper: () -> Unit) {
         // 回到前台立即恢复 250ms 刷新并立刻补刷一次 UI 进度
         progressChange()
     }
-    if (eventBusEnabled() && !eventBusInit) {
+    if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.SNACKBAR_ENABLE, true) && !eventBusInit) {
         EventBus.getDefault().register(this)
         Logu.v("event", "register")
         eventBusInit = true

@@ -24,12 +24,14 @@ enum class AudioSourceType(val storageValue: String) {
 }
 
 /**
- * 一首可进入听歌队列的曲目（在线稿件 / 分P / 合集集 / 本地缓存音频或视频）。
+ * 一首可进入听歌队列的曲目（在线稿件 / 分P / 合集集 / 音频区 au / 本地缓存音频或视频）。
  *
  * 与「虚拟合集两层树」的关系：
  * - 根层条目若是本地多P缓存，[subTracks] 直接带上各分P（本地无服务端可查）；
  * - 根层条目若是在线多P或属于某个真实合集，起播/拉取 `VideoInfo` 后再按需补填
  *   [enterableLabel] / [enterableKind]，点「进入分P / 进入合集」时再切换进子层。
+ *
+ * 音频区 au 曲目只填 [audioSid]（可附带展示用元数据），[aid]/[cid] 对应的视频稿件信息不得用于取流。
  */
 data class AudioTrack(
     val aid: Long = 0L,
@@ -52,14 +54,18 @@ data class AudioTrack(
     /** 队列页顶部可进入子层的提示（空串表示无可进入子层）。 */
     val enterableLabel: String = "",
     /** 子层类型：0=无，1=分P，2=在线合集，3=本地分P。 */
-    val enterableKind: Int = ENTERABLE_NONE
+    val enterableKind: Int = ENTERABLE_NONE,
+    /** B 站音频区 auid（au{数字}）；大于 0 时整首按音频区接口解析、取流与加载歌词。 */
+    val audioSid: Long = 0L
 ) : Serializable {
 
     val isLocal: Boolean get() = localAudioPath.isNotEmpty()
+    val isAu: Boolean get() = audioSid > 0L
 
     /** 用于断点匹配与去重的稳定标识。 */
     fun stableKey(): String = when {
         localAudioPath.isNotEmpty() -> "local:$localAudioPath"
+        audioSid > 0L -> "au:$audioSid"
         aid > 0L && cid > 0L -> "bili:$aid:$cid"
         aid > 0L -> "aid:$aid"
         bvid.isNotEmpty() -> "bvid:$bvid"
@@ -69,6 +75,7 @@ data class AudioTrack(
     /** 预缓存文件主键：cid 优先（URL 会过期，cid 不会），本地文件不走网络预缓存。 */
     fun cacheKey(): String = when {
         isLocal -> ""
+        audioSid > 0L -> "au_$audioSid"
         cid > 0L -> "cid_$cid"
         aid > 0L -> "aid_$aid"
         else -> ""

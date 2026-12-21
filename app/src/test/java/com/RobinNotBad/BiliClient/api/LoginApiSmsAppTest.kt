@@ -1,5 +1,8 @@
 package com.RobinNotBad.BiliClient.api
 
+import com.RobinNotBad.BiliClient.util.Cookies
+import org.json.JSONObject
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -15,6 +18,46 @@ import java.net.URLDecoder
  * 只会让服务端回一句笼统的「请求错误」，用户看到的是「收不到验证码」。
  */
 class LoginApiSmsAppTest {
+    private val host = "passport.bilibili.com"
+    private val previous = "buvid3=device; DedeUserID=7; SESSDATA=old; bili_jct=old"
+    private val web = listOf("DedeUserID=42; Domain=.bilibili.com", "SESSDATA=new==; Path=/")
+
+    @Test
+    fun 网页回退只使用本次响应头的登录凭据() {
+        val result = Cookies(requireNotNull(SmsLoginCookies.collect(JSONObject(), host, web, previous)))
+        assertEquals("42", result.get("DedeUserID"))
+        assertEquals("new==", result.get("SESSDATA"))
+        assertEquals("device", result.get("buvid3"))
+        assertNull(result.get("bili_jct"))
+    }
+
+    @Test
+    fun 缺会话或账号时不借用旧凭据() {
+        for (header in web) {
+            assertNull(SmsLoginCookies.collect(JSONObject(), host, listOf(header), previous))
+        }
+    }
+
+    @Test
+    fun 非成功状态和域名不符不能切号() {
+        assertNull(SmsLoginCookies.collect(JSONObject().put("status", 2), host, web, previous))
+        assertNull(SmsLoginCookies.collect(JSONObject(), "example.org", web, previous))
+        assertNull(SmsLoginCookies.collect(JSONObject(), host,
+            listOf(web.first(), "SESSDATA=x; Domain=example.org"), previous))
+    }
+
+    @Test
+    fun 客户端对象和数组两种响应都核对用户编号() {
+        val entries = org.json.JSONArray("""[{"name":"DedeUserID","value":"42"},{"name":"SESSDATA","value":"a=b"}]""")
+        for (info in listOf(entries, JSONObject().put("cookies", entries))) {
+            val data = JSONObject().put("cookie_info", info)
+            val result = Cookies(requireNotNull(SmsLoginCookies.collect(data, host, emptyList(), previous)))
+            assertEquals("a=b", result.get("SESSDATA"))
+            data.put("token_info", JSONObject().put("mid", 7))
+            assertNull(SmsLoginCookies.collect(data, host, emptyList(), previous))
+        }
+    }
+
 
     /** `FormData` 底层是 HashMap，顺序不确定，只能解成 map 比对（见 docs/agents/pitfalls.md）。 */
     private fun decode(form: Any): Map<String, String> =

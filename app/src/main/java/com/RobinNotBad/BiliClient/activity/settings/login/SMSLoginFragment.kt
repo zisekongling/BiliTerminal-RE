@@ -18,7 +18,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseFragment
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
-import com.RobinNotBad.BiliClient.api.AppTokenRefreshApi
+import com.RobinNotBad.BiliClient.api.SmsLoginCookies
 import com.RobinNotBad.BiliClient.api.CookiesApi
 import com.RobinNotBad.BiliClient.api.LoginApi
 import com.RobinNotBad.BiliClient.util.AccountManager
@@ -44,14 +44,10 @@ class SMSLoginFragment : BaseFragment() {
     private var geetestChallenge: String? = null
     private var geetestValidate: String? = null
     private var geetestSeccode: String? = null
-    private var captchaKey: String? = null
-    private var captchaReady: Boolean = false
-
-    /** APP 端短信登录的会话 id：发送与登录必须是同一个值，所以要在发送时生成并留到登录。 */
-    private var loginSessionId: String? = null
-
-    /** 这次短信是从哪个端点发出去的。登录必须走同一条通道——两边签发的 captcha_key 不通用。 */
-    private var smsViaAppApi: Boolean = true
+    // 验证码、通道、手机号必须同一次签发，收齐后一次发布给主线程。
+    private class SmsTicket(val phone: String, val key: String, val sessionId: String, val viaApp: Boolean)
+    private var ticket: SmsTicket? = null
+    private var sendGeneration = 0
 
     private lateinit var captchaLauncher: ActivityResultLauncher<Intent>
 
@@ -77,7 +73,6 @@ class SMSLoginFragment : BaseFragment() {
                 geetestChallenge = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_CHALLENGE)
                 geetestValidate = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_VALIDATE)
                 geetestSeccode = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_SECCODE)
-                captchaReady = true
                 doSendSms()
             } else if (result.resultCode == CaptchaWebViewActivity.RESULT_UNAVAILABLE) {
                 // 同 PasswordLoginFragment：把「设备不支持」和「用户取消」分开报，并给出可走的路
@@ -102,6 +97,8 @@ class SMSLoginFragment : BaseFragment() {
         val switchToPwdBtn = view.findViewById<MaterialCardView>(R.id.switchToPwdBtn)
 
         sendSmsBtn.setOnClickListener {
+            // 倒计时禁用的是文字，外层卡片仍会收到点击，不能让误触作废刚收到的验证码。
+            if (!sendSmsText.isEnabled) return@setOnClickListener
             val phone = phoneInput.text.toString().trim()
             if (phone.isEmpty() || phone.length < 11) {
                 setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_001))
@@ -117,11 +114,12 @@ class SMSLoginFragment : BaseFragment() {
                 setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_002))
                 return@setOnClickListener
             }
-            if (!captchaReady) {
+            val issued = ticket
+            if (issued == null || issued.phone != phone) {
                 setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_003))
                 return@setOnClickListener
             }
-            doSmsLogin(phone, code)
+            doSmsLogin(issued, code)
         }
 
         switchToPwdBtn.setOnClickListener {
@@ -143,7 +141,8 @@ class SMSLoginFragment : BaseFragment() {
     @SuppressLint("SetTextI18n")
     private fun getCaptchaAndVerify() {
         setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_004))
-        captchaReady = false
+        ticket = null
+        val generation = ++sendGeneration
         CenterThreadPool.run {
             try {
                 // checkCookies 失败不应阻塞登录，内部捕获异常
@@ -168,7 +167,7 @@ class SMSLoginFragment : BaseFragment() {
 
                 CenterThreadPool.runOnUiThread {
                     // 判活必须在 Runnable 内部：投递到真正执行之间用户可能已经离开登录页
-                    if (!isAdded) return@runOnUiThread
+                    if (!isAdded || generation != sendGeneration) return@runOnUiThread
                     setStatusText("")
                     val intent = Intent(requireContext(), CaptchaWebViewActivity::class.java)
                     intent.putExtra(CaptchaWebViewActivity.EXTRA_GT, gt)
@@ -187,6 +186,7 @@ class SMSLoginFragment : BaseFragment() {
     private fun doSendSms() {
         val seccode = LoginApi.normalizeSeccode(geetestValidate, geetestSeccode)
 
+        val generation = sendGeneration
         setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_004))
         val phone = phoneInput.text.toString().trim()
 
@@ -211,30 +211,24 @@ class SMSLoginFragment : BaseFragment() {
                 }
 
                 if (code == 0) {
-                    loginSessionId = sessionId
-                    smsViaAppApi = usedAppApi
-                    val data = result.optJSONObject("data")
-                    if (data != null) {
-                        captchaKey = data.optString("captcha_key", "")
-                    }
+                    val key = result.optJSONObject("data")?.optString("captcha_key")
+                    if (key.isNullOrBlank() || key == "null") throw JSONException("短信凭据为空")
                     CenterThreadPool.runOnUiThread {
+                        if (!isAdded || generation != sendGeneration) return@runOnUiThread
+                        ticket = SmsTicket(phone, key, sessionId, usedAppApi)
                         setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_005))
                         startCountDown()
                     }
                 } else if (code == -105) {
                     setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_011))
-                    captchaReady = false
                 } else {
                     val message = result.optString("message", getAppContext().getString(R.string.text_sms_send_failed_default))
                     setStatusText(getAppContext().getString(R.string.err_sms_send_failed, message))
-                    captchaReady = false
                 }
             } catch (e: IOException) {
                 setStatusText(getAppContext().getString(R.string.msg_network_error_retry))
-                captchaReady = false
             } catch (e: JSONException) {
                 setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_006))
-                captchaReady = false
             }
         }
     }
@@ -264,21 +258,31 @@ class SMSLoginFragment : BaseFragment() {
     }
 
     @SuppressLint("SetTextI18n")
-    private fun doSmsLogin(phone: String, code: String) {
+    private fun doSmsLogin(issued: SmsTicket, code: String) {
+        val generation = NetWorkUtil.getAccountGeneration()
         setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_008))
         CenterThreadPool.run {
             try {
                 // 与发送短信时走同一条通道：captcha_key 与 login_session_id 都是按通道签发的，
                 // 交叉使用服务端只会回「验证码错误」
-                val result = if (smsViaAppApi) {
-                    LoginApi.smsLoginApp(phone, loginSessionId, code, captchaKey)
+                val response = if (issued.viaApp) {
+                    LoginApi.smsLoginApp(issued.phone, issued.sessionId, code, issued.key)
                 } else {
-                    LoginApi.smsLogin(phone, code, captchaKey)
+                    LoginApi.smsLogin(issued.phone, code, issued.key)
                 }
+                val result = response.use { JSONObject(it.body()!!.string()) }
                 val respCode = result.optInt("code", -1)
 
                 if (respCode == 0) {
-                    handleLoginSuccess(result)
+                    val cookies = SmsLoginCookies.collect(
+                        result.optJSONObject("data"), response.request().url().host(), response.headers("Set-Cookie"),
+                        SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
+                    )
+                    if (cookies == null) {
+                        setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
+                        return@run
+                    }
+                    handleLoginSuccess(result, cookies, generation)
                 } else if (respCode == 1006) {
                     setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_007))
                 } else if (respCode == 1007) {
@@ -295,59 +299,55 @@ class SMSLoginFragment : BaseFragment() {
         }
     }
 
-    private fun handleLoginSuccess(loginJson: JSONObject) {
-        // 原实现把整段收尾（含 requestSSOs 网络请求）放在主线程 Runnable 里，既卡 UI，又让
-        // requireContext() 暴露在「Runnable 真正执行时 fragment 已 detach」的崩溃路径上（#62 同族）。
-        // 现在落盘/网络放后台线程，只有 startActivity/finish 回主线程，并在 Runnable 内部判活。
-        CenterThreadPool.run {
-            try {
-                val loginData = loginJson.optJSONObject("data")
-                // APP 端端点把 Cookie 放在响应体的 cookie_info 里（不发 Set-Cookie），先落盘再读
-                if (loginData != null) AppTokenRefreshApi.applyCookieInfo(loginData)
-                val cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
-
-                val tokenInfo = if (loginData != null) loginData.optJSONObject("token_info") else null
-                var refreshToken = if (tokenInfo != null) tokenInfo.optString("refresh_token", "") else ""
-                if (refreshToken.isEmpty() && loginData != null) {
-                    refreshToken = loginData.optString("refresh_token", "")
-                }
-
-                // 短信登录同样走 App 接口，响应里带 access_token；以前只存 refresh_token，
-                // 把 App 令牌丢了（详见 PasswordLoginFragment 同处注释）。
-                var accessKey = if (tokenInfo != null) tokenInfo.optString("access_token", "") else ""
-                if (accessKey.isEmpty() && loginData != null) {
-                    accessKey = loginData.optString("access_token", "")
-                }
-
-                // mid 从 Cookie 读，取不到就按失败处理：原来直接 .toLong() 抛异常后
-                // 会被外层 catch 成「登录成功但处理异常」，而凭证已经写了一半
-                val mid = NetWorkUtil.getInfoFromCookie("DedeUserID", cookies).toLongOrNull()
-                if (mid == null || mid <= 0L) {
-                    setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_013))
-                    return@run
-                }
-
-                // 统一入口：整套凭证一次性替换（缺失字段显式写空 + 升账号代际）
-                AccountManager.applyCredentials(mid, "", cookies, refreshToken, accessKey, "")
-                AccountManager.saveCurrentAccount()
-
-                try {
-                    LoginApi.requestSSOs()
-                } catch (e: Exception) {
-                    Logu.e("SMSLogin", "上报 SSO 失败：${e.message}")
-                }
-
-                CenterThreadPool.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
-                    val instance: InstanceActivity? = BiliTerminal.getInstanceActivityOnTop()
-                    if (instance != null && !instance.isDestroyed) instance.finish()
-
-                    startActivity(Intent(requireContext(), SplashActivity::class.java))
-                    requireActivity().finish()
-                }
-            } catch (e: Exception) {
-                setStatusText(getAppContext().getString(R.string.err_sms_login_handle, e.message))
+    private fun handleLoginSuccess(loginJson: JSONObject, cookies: String, generation: Long) {
+        // doSmsLogin 已在工作线程，直接使用这一次回包，避免再次排队时被其他请求抢先。
+        try {
+            val loginData = loginJson.optJSONObject("data")
+            val tokenInfo = if (loginData != null) loginData.optJSONObject("token_info") else null
+            var refreshToken = if (tokenInfo != null) tokenInfo.optString("refresh_token", "") else ""
+            if (refreshToken.isEmpty() && loginData != null) {
+                refreshToken = loginData.optString("refresh_token", "")
             }
+
+            // 短信登录同样走 App 接口，响应里带 access_token；以前只存 refresh_token，
+            // 把 App 令牌丢了（详见 PasswordLoginFragment 同处注释）。
+            var accessKey = if (tokenInfo != null) tokenInfo.optString("access_token", "") else ""
+            if (accessKey.isEmpty() && loginData != null) {
+                accessKey = loginData.optString("access_token", "")
+            }
+
+            // mid 从 Cookie 读，取不到就按失败处理：原来直接 .toLong() 抛异常后
+            // 会被外层 catch 成「登录成功但处理异常」，而凭证已经写了一半
+            val mid = NetWorkUtil.getInfoFromCookie("DedeUserID", cookies).toLongOrNull()
+            if (mid == null || mid <= 0L) {
+                setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_013))
+                return
+            }
+
+            // 统一入口：整套凭证一次性替换（缺失字段显式写空 + 升账号代际）
+            if (generation != NetWorkUtil.getAccountGeneration()) return
+            if (!AccountManager.applyCredentials(mid, "", cookies, refreshToken, accessKey, "")) {
+                setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
+                return
+            }
+            AccountManager.saveCurrentAccount()
+
+            try {
+                LoginApi.requestSSOs()
+            } catch (e: Exception) {
+                Logu.e("SMSLogin", "上报 SSO 失败：${e.message}")
+            }
+
+            CenterThreadPool.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                val instance: InstanceActivity? = BiliTerminal.getInstanceActivityOnTop()
+                if (instance != null && !instance.isDestroyed) instance.finish()
+
+                startActivity(Intent(requireContext(), SplashActivity::class.java))
+                requireActivity().finish()
+            }
+        } catch (e: Exception) {
+            setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
         }
     }
 

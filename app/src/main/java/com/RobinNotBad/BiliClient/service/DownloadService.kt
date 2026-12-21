@@ -42,6 +42,8 @@ import com.RobinNotBad.BiliClient.service.download.DownloadReconnectPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
+import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
+import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.service.download.SegmentDownloadPolicy
 import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
 import com.RobinNotBad.BiliClient.model.Bangumi
@@ -79,6 +81,8 @@ private const val TAG = "DownloadService"
  * 上层看到的仍然是 [DownloadPathSpec.ERR_NETWORK]。
  */
 private const val ERR_ABANDON = -5
+private const val ERR_REJECTED = -9
+private const val ERR_LIMITED = -10
 
 /**
  * 一次单连接尝试的结果载体。
@@ -429,6 +433,22 @@ class DownloadService : Service() {
      *  上面几个 Builder / Manager / Timer 之所以还声明在这里，就是为了让状态只有一处。 */
     private lateinit var notifier: DownloadNotifier
     private val httpSession = DownloadHttpSession()
+    private var splitLimit = 1
+
+    private fun awaitCooldown(id: Long): Int {
+        while (true) {
+            if (!started) return DownloadPathSpec.ERR_UNKNOWN
+            if (isPaused(id)) return DownloadPathSpec.ERR_PAUSED
+            val delay = httpSession.traffic.remainingMs()
+            if (delay == 0L) return DownloadPathSpec.NORMAL
+            if (id > 0) setDownloadState(id, getString(R.string.text_download_cooling))
+            when (sleepBeforeReconnect(id, delay)) {
+                WaitOutcome.PAUSED -> return DownloadPathSpec.ERR_PAUSED
+                WaitOutcome.STOPPED -> return DownloadPathSpec.ERR_UNKNOWN
+                else -> restoreDownloadingState(id)
+            }
+        }
+    }
 
     private var exitMessage: String? = null
 
@@ -574,7 +594,12 @@ class DownloadService : Service() {
                     // 用户暂停的任务 state 不是 "none"，getFirst() 取不到，批次会自然结束并放锁。
                     wakeLockHeld = DownloadWakeLock.acquire(applicationContext)
 
-                    val parallelCount = Aria2Util.getParallelDownloadVideos().coerceIn(1, 10)
+                    val plan = DownloadTraffic.Plan(
+                        SharedPreferencesUtil.getInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.DEFAULT_CONNECTIONS),
+                        Aria2Util.getParallelDownloadVideos(), Aria2Util.getSplit()
+                    )
+                    val parallelCount = plan.tasks
+                    splitLimit = plan.split
                     if (parallelCount <= 1)
                         sequentialDownload()
                     else
@@ -731,6 +756,7 @@ class DownloadService : Service() {
             // 「已删除」标记只对当时在跑的这个 worker 有效：退出即失效，
             // 否则 id 万一被复用，新任务会在第一个检查点就被误判成已删除。
             DownloadProgressStore.clearAbandon(downloadSection.id)
+            httpSession.clearProbes()
             reconnectBudgets.remove(downloadSection.id)
             // 并行批次里 `section` 是共享字段（最后写入者胜出）：这条任务已经收尾
             // （成功 / 失败已落库 / 用户暂停）就别再让它指向自己。否则服务随后被销毁时，
@@ -862,10 +888,11 @@ class DownloadService : Service() {
         // 只有 qn<=64 的老接口链路会填；DASH / 纯音频链路恒为空。
         val videoSegments: List<DownloadSegment>
         try {
+            if (awaitCooldown(downloadSection.id) != DownloadPathSpec.NORMAL) return false
             val data = downloadSection.toPlayerData()
 
             if (downloadSection.isAudioOnly) {
-                PlayerApi.getVideoDash(data)
+                PlayerApi.getVideoDash(data, false)
                 url_audio = if (!downloadSection.audioUrl.isNullOrEmpty())
                     downloadSection.audioUrl!!
                 else
@@ -893,7 +920,7 @@ class DownloadService : Service() {
             } else {
                 // 720P及以下用旧方法(MP4单文件)，1080P及以上用DASH新方法
                 if (downloadSection.qn <= 64) {
-                    PlayerApi.getVideo(data, true)
+                    PlayerApi.getVideo(data, true, false)
                     url_video = data.videoUrl
                     videoUrls = data.videoUrlCandidates.ifEmpty { listOf(url_video) }
                     // #87/#90：服务端可能把这一份文件切成多段，清单照收，下载器逐段下再拼
@@ -902,7 +929,7 @@ class DownloadService : Service() {
                     url_audio = ""
                     useDash = false
                 } else {
-                    PlayerApi.getVideoDash(data)
+                    PlayerApi.getVideoDash(data, false)
                     url_video = data.videoUrl
                     url_audio = data.audioUrl
                     videoUrls = data.videoUrlCandidates.ifEmpty { listOf(url_video) }
@@ -1313,7 +1340,19 @@ class DownloadService : Service() {
             if (index > 0) {
                 Logu.w("DownloadService", "下载失败，换备用线路重试（${index + 1}/${candidates.size}）：${file.name}")
             }
-            lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
+            var retriedLimit = false
+            while (true) {
+                val ready = awaitCooldown(sectionId)
+                if (ready != DownloadPathSpec.NORMAL) return ready
+                lastResult = downFileOnce(url, file, sectionId, baseProgress, endProgress, resumeTag, taskBudget)
+                if (lastResult != ERR_LIMITED) break
+                recordFailReason(sectionId, getString(R.string.text_download_cooling))
+                if (retriedLimit || !DownloadReconnectSettings.isEnabled()) return DownloadPathSpec.ERR_NETWORK
+                retriedLimit = true
+            }
+            // 旧线程未排空时，备用线路也不能碰同一个文件。
+            if (lastResult == ERR_ABANDON) return DownloadPathSpec.ERR_NETWORK
+            if (lastResult == ERR_REJECTED) lastResult = DownloadPathSpec.ERR_NETWORK
             if (lastResult != DownloadPathSpec.ERR_NETWORK) return lastResult
         }
         return lastResult
@@ -1453,9 +1492,9 @@ class DownloadService : Service() {
                 result == DownloadPathSpec.ERR_UNKNOWN
             ) return result
             // 分片线程还没退出：再起一次下载就是两拨线程写同一个文件，只能认这次失败
-            if (result == ERR_ABANDON) return DownloadPathSpec.ERR_NETWORK
             // 只有网络类失败才值得换一档引擎重试
             if (result != DownloadPathSpec.ERR_NETWORK) return result
+            if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
             // 分片档位这次压根没切到片（小文件 / 不支持 Range）：失败的其实是单连接，
             // 再走一遍单流只是白重下，也不该因此降档
             if (engine == DownloadEngineFallbackPolicy.Engine.SEGMENT && !segAttempt.segmented) return result
@@ -1537,7 +1576,8 @@ class DownloadService : Service() {
         // 于是永远走单连接、分片形同虚设。探测失败按「不知道长度」处理，退回单连接。
         val (totalSize, supportsRange) = httpSession.probeRange(url)
 
-        return if (totalSize <= 0 || !supportsRange || totalSize <= 2 * 1024 * 1024) {
+        if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
+        return if (!supportsRange || DownloadProgressMath.segmentCount(totalSize, splitLimit) <= 1) {
             // 小文件 / 不支持 Range：这一趟本来就是单连接，失败不算分片失败
             downFileSpeedSingle(url, file, client, headers, totalSize, sectionId, baseProgress, endProgress,
                 resumeTag, taskBudget)
@@ -1571,6 +1611,8 @@ class DownloadService : Service() {
         // 带 sectionId 的下载按任务 id 取预算；附件（sectionId <= 0）由调用方显式传进来
         val budget = taskBudget ?: if (sectionId > 0) reconnectBudgets[sectionId] else null
         while (true) {
+            val ready = awaitCooldown(sectionId)
+            if (ready != DownloadPathSpec.NORMAL) return ready
             val outcome = SingleAttemptOutcome()
             val result = singleAttempt(
                 url, file, client, headers, totalSize,
@@ -1707,6 +1749,7 @@ class DownloadService : Service() {
         // 有界 Range 需要总长：上游没探到（-1）时在这里补一次 1 字节探测，
         // 否则会退回裸 GET，被 CDN 拒成 403/567（见 [DownloadRangeSpec] 的类注释）。
         val knownTotal = if (totalSize > 0L) totalSize else httpSession.probeRange(url).first
+        if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
         var effectiveTotalSize = -1L
         var downloaded = startBytes
         var singleResult = DownloadPathSpec.ERR_NETWORK
@@ -1721,11 +1764,14 @@ class DownloadService : Service() {
             }
             // 记下这次拿到的状态码：重连判定要知道失败在「没连上」还是「服务器明确拒绝」
             outcome.httpStatus = response.code()
-            if (startBytes > 0L) {
+            if (startBytes > 0L && (response.isSuccessful || response.code() == 416)) {
                 // 续传请求必须落在 206 且总长对得上：200 说明服务端忽略了 Range（整份文件重发），
                 // 总长对不上说明这条线路给的是另一个文件。两种都不能接着写，关掉响应、清空、重发一次。
                 val rangeTotal = httpSession.contentRangeTotal(response)
-                if (response.code() != 206 || rangeTotal <= startBytes) {
+                if (response.code() != 206 || rangeTotal <= startBytes ||
+                    (knownTotal > 0 && rangeTotal != knownTotal) ||
+                    !SegmentDownloadPolicy.matches(response.header("Content-Range"), startBytes,
+                        rangeTotal - 1, rangeTotal, response.body()?.contentLength() ?: -1L)) {
                     Logu.w("DownloadService", "续传不可用（HTTP ${response.code()}，总长 $rangeTotal），改为从头下载：${file.name}")
                     try { response.close() } catch (_: Exception) {}
                     if (!resetFile(file)) return DownloadPathSpec.ERR_FILE
@@ -1745,6 +1791,8 @@ class DownloadService : Service() {
                 if (!response.isSuccessful || response.body() == null) {
                     Logu.e("DownloadService", "下载失败，HTTP ${response.code()}：${file.name}")
                     recordFailReason(sectionId, getString(R.string.text_download_fail_http, response.code()))
+                    if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
+                    if (SegmentDownloadPolicy.rejectStatus(response.code())) return ERR_REJECTED
                     singleResult = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
                     return singleResult
                 }
@@ -1756,6 +1804,9 @@ class DownloadService : Service() {
                 else
                     DownloadStreamTransfer.expectedBytes(knownTotal, body.contentLength())
                 // 断点存档立刻写下来：进程被系统杀掉（onDestroy 都跑不到）时，恢复就靠它 + 文件长度
+                if (response.code() == 206 && ((knownTotal > 0 && effectiveTotalSize != knownTotal) ||
+                        !SegmentDownloadPolicy.matches(response.header("Content-Range"), startBytes,
+                            effectiveTotalSize - 1, effectiveTotalSize, body.contentLength()))) return ERR_REJECTED
                 if (resumeTag != null && effectiveTotalSize > 0) {
                     writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize))
                 }
@@ -1863,6 +1914,8 @@ class DownloadService : Service() {
             }
             response.use { res ->
                 if (!res.isSuccessful || res.body() == null) {
+                    httpSession.traffic.observe(res.code(), res.header("Retry-After"))
+                    if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
                     Logu.e(TAG, "旧版下载失败，HTTP ${res.code()}：${file.name}")
                     recordFailReason(sectionId, getString(R.string.text_download_fail_http, res.code()))
                     result = DownloadStreamTransfer.failureCode(started, isPaused(sectionId),
@@ -1940,7 +1993,7 @@ class DownloadService : Service() {
                                   sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
                                   resumeTag: String? = null): Int {
         // 动态分片：约每 2MB 一片，上限受用户配置的分片数约束
-        val segments = DownloadProgressMath.segmentCount(totalSize, Aria2Util.getSplit())
+        val segments = DownloadProgressMath.segmentCount(totalSize, splitLimit)
         val segmentLen = DownloadProgressMath.segmentLen(totalSize, segments)
         // 续传：只有"文件已经是预分配好的整长"时才敢信存档里的逐片进度——
         // 文件被删/被清缓存后 setLength 只会补出一片空洞，照着旧进度写就会留下一段零字节窟窿。
@@ -1953,7 +2006,7 @@ class DownloadService : Service() {
             raf.setLength(totalSize)
         }
 
-        val shared = SegmentSharedState(segments)
+        val shared = SegmentSharedState(segments, totalSize)
         if (resumeOffsets != null) {
             shared.seed(resumeOffsets)
             Logu.i("DownloadService", "分片断点续传：${file.name} 已有 ${resumeOffsets.sum()} / $totalSize 字节")
@@ -2059,6 +2112,12 @@ class DownloadService : Service() {
         // 任务累计量（见 DownloadSectionBytes），所以重下不会把同一批字节算两遍。
         // 存档必须清掉：setLength 出来的稀疏文件不能当"已下字节"用——单连接是按顺序追加写的，
         // 拿它续传只会得到一份错位文件，回退仍然是整文件重下。
+        if (shared.limited.get() || shared.rejected.get() != 0) {
+            if (resumeTag != null) flushSegmentResume(file, resumeTag, totalSize, shared)
+            if (shared.limited.get()) return ERR_LIMITED
+            recordFailReason(sectionId, getString(R.string.text_download_fail_http, shared.rejected.get()))
+            return ERR_REJECTED
+        }
         if (stalled || shared.rangeUnsupported.get() || shared.anyFailed.get() ||
             shared.totalDownloaded.get() < totalSize || file.length() != totalSize
         ) {
@@ -2085,7 +2144,9 @@ class DownloadService : Service() {
      * 一次分片下载的线程间共享状态。
      * 只放必须跨线程共享的原子量与并发容器，避免把 Service 的实例字段牵进分片线程。
      */
-    private class SegmentSharedState(val segments: Int) {
+    private class SegmentSharedState(val segments: Int, val totalSize: Long) {
+        val limited = java.util.concurrent.atomic.AtomicBoolean(false)
+        val rejected = java.util.concurrent.atomic.AtomicInteger(0)
         /** 全部分片累计写入的字节（含续传起点；重试从断点接着写，不再回滚）。 */
         val totalDownloaded = java.util.concurrent.atomic.AtomicLong(0)
 
@@ -2165,6 +2226,11 @@ class DownloadService : Service() {
         val segmentTotal = end - start + 1
         var attempts = 0
         while (attempts < 3 && started && !shared.anyFailed.get() && !isPaused(sectionId) && !shared.aborted.get()) {
+            if (httpSession.traffic.remainingMs() > 0) {
+                shared.limited.set(true)
+                shared.anyFailed.set(true)
+                return
+            }
             val begin = shared.progress.get(idx)
             // 本片已经满了（续传存档里就是完整的）：直接当成功返回，别白下一个字节
             if (begin >= segmentTotal) return
@@ -2192,6 +2258,13 @@ class DownloadService : Service() {
                 newCall.execute().use { resp ->
                     // 服务端忽略 Range 会回 200 + 整个文件：此时绝不能按分片读，
                     // 否则每片都把整个文件读一遍（5 片 = 5 倍流量），慢网下看起来就是下载不动。
+                    if (SegmentDownloadPolicy.rejectStatus(resp.code()) ||
+                        (!resp.isSuccessful && httpSession.traffic.remainingMs() > 0)) {
+                        if (httpSession.traffic.remainingMs() > 0) shared.limited.set(true)
+                        shared.rejected.compareAndSet(0, resp.code())
+                        shared.anyFailed.set(true)
+                        return
+                    }
                     if (SegmentDownloadPolicy.isRangeIgnored(resp.code())) {
                         shared.rangeUnsupported.set(true)
                         throw IOException("服务器忽略 Range（HTTP 200）")
@@ -2199,9 +2272,8 @@ class DownloadService : Service() {
                     if (!resp.isSuccessful || resp.body() == null) throw IOException("HTTP ${resp.code()}")
                     // 分片响应必须是 206：不是 206 就说明拿到的不是我们要的那一段。
                     if (!SegmentDownloadPolicy.isPartialContent(resp.code())) throw IOException("HTTP ${resp.code()}")
-                    // Content-Range 带了起点就必须和请求对上（部分镜像不带这个头，此时不强判）。
-                    // 续传时请求起点是 from 而不是 start，校验也跟着用 from。
-                    if (SegmentDownloadPolicy.isContentRangeMismatch(resp.header("Content-Range"), from)) {
+                    if (!SegmentDownloadPolicy.matches(resp.header("Content-Range"), from, end,
+                            shared.totalSize, resp.body()!!.contentLength())) {
                         shared.rangeUnsupported.set(true)
                         throw IOException("Content-Range 与请求的分片不符")
                     }
@@ -2248,7 +2320,7 @@ class DownloadService : Service() {
             if (shared.rangeUnsupported.get() || shared.aborted.get()) break
             if (attempts < 3) {
                 try {
-                    Thread.sleep(500L * attempts)
+                    Thread.sleep(DownloadReconnectPolicy.delayFor(attempts) + idx * 100L)
                 } catch (ignored: InterruptedException) {
                 }
             }

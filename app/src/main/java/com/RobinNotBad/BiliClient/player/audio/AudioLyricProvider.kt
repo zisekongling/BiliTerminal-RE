@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.player.audio
 
 import android.content.Context
+import com.RobinNotBad.BiliClient.api.AudioApi
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.util.Logu
@@ -28,8 +29,9 @@ data class AudioLyricResult(
  *    本地缓存曲目还会按缓存目录里的 aid/cid 找回在线身份下的那份，并读随目录另存的 `lyric_bound.json`）；
  * 2. 本地缓存目录里的离线字幕 JSON（`subtitles/` 子目录，缓存音频离线可直接显示歌词）；
  * 3. 本机 24 小时磁盘缓存（`cacheDir/audio_lyrics/<hash>.json`；本地缓存音频永不过期）；
- * 4. B 站 CC / AI 字幕（优先中文人工 > 中文 AI > 其他人工 > 其他 AI，零新域名）；
- * 5. 可选歌词源兜底（实现与开关都在私有侧，[OptionalFeatures.audioLyricsFallbackEnabled] 判是否启用；
+ * 4. 音频区 au 歌词接口返回的 LRC（仅 [AudioTrack.audioSid] 大于 0）；
+ * 5. B 站视频 CC / AI 字幕（优先中文人工 > 中文 AI > 其他人工 > 其他 AI，普通视频稿件听歌用）；
+ * 6. 可选歌词源兜底（实现与开关都在私有侧，[OptionalFeatures.audioLyricsFallbackEnabled] 判是否启用；
  *    公开构建里这一步永远取不到词，行为与从前一致）。
  */
 object AudioLyricProvider {
@@ -72,8 +74,18 @@ object AudioLyricProvider {
 
         val loggedIn = SharedPreferencesUtil.getLong("mid", 0L) > 0L
 
-        // 4. B 站 CC / AI 字幕（需 aid & cid）
-        if (!forceOptional && identified.aid > 0L && identified.cid > 0L) {
+        // 4. B 站音频区歌词：每个 auid 对应一份 LRC，与关联稿件无关，绝不落到视频字幕
+        if (!forceOptional && identified.isAu) {
+            val auLines = tryLoadAuLyrics(identified.audioSid)
+            if (auLines.isNotEmpty()) {
+                val res = AudioLyricResult(key, auLines, LyricSource.AU_LYRIC)
+                writeJsonFile(cacheFileFor(context, key), res)
+                return res
+            }
+        }
+
+        // 5. B 站 CC / AI 字幕（需 aid & cid；音频区曲目不走这里）
+        if (!forceOptional && !identified.isAu && identified.aid > 0L && identified.cid > 0L) {
             val biliLines = tryLoadBiliSubtitles(identified.aid, identified.cid)
             if (biliLines.isNotEmpty()) {
                 val res = AudioLyricResult(key, biliLines, LyricSource.BILI_SUBTITLE)
@@ -82,7 +94,7 @@ object AudioLyricProvider {
             }
         }
 
-        // 5. 可选歌词源兜底（私有注入不在场时门面恒返回空表，这一步等于不存在）
+        // 6. 可选歌词源兜底（私有注入不在场时门面恒返回空表，这一步等于不存在）
         if (forceOptional || OptionalFeatures.audioLyricsFallbackEnabled()) {
             val optionalLines = OptionalFeatures.audioLyricsFetchAuto(track.title, track.durationSec)
             if (optionalLines.isNotEmpty()) {
@@ -96,7 +108,7 @@ object AudioLyricProvider {
             trackKey = key,
             lines = emptyList(),
             source = LyricSource.NONE,
-            needsLoginHint = !loggedIn && !track.isLocal
+            needsLoginHint = !loggedIn && !track.isLocal && !identified.isAu
         )
     }
 
@@ -289,6 +301,16 @@ object AudioLyricProvider {
             AudioLyricParser.fromBiliSubtitles(subs)
         } catch (t: Throwable) {
             Logu.d(TAG, "拉取 B 站字幕失败（静默）：${t.message}")
+            emptyList()
+        }
+    }
+
+    private fun tryLoadAuLyrics(audioSid: Long): List<LyricLine> {
+        if (audioSid <= 0L) return emptyList()
+        return try {
+            AudioApi.getLyricLines(audioSid)
+        } catch (t: Throwable) {
+            Logu.d(TAG, "拉取音频歌词失败（静默）：${t.message}")
             emptyList()
         }
     }

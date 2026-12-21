@@ -144,7 +144,7 @@ object NonPlayerSettings {
         Row("info", SettingsKeys.DETAIL_AUTO_JUMP_BANGUMI, R.string.setting_detail_auto_jump_bangumi,
             R.string.desc_detail_auto_jump_bangumi, BangumiAutoJumpPolicy.DEFAULT_ENABLED, legacy = "lab"),
         Row("notify", SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, R.string.settingtext_settinggroupactivity_070,
-            R.string.desc_private_msg_unread_badge_enable, false, "未读标记 私信红点", legacy = "lab"),
+            R.string.desc_private_msg_unread_badge_enable, true, "未读标记 私信红点", legacy = "lab"),
         Row("notify", SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, R.string.setting_private_msg_name_marquee,
             R.string.desc_private_msg_name_marquee, true, "昵称滚动", legacy = "lab"),
         Row("browse_favorites", VirtualCollectionPrefs.CLICK_PLAY, R.string.settingtext_settinggroupactivity_094,

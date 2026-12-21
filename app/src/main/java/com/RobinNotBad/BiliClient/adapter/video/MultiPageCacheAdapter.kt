@@ -46,13 +46,14 @@ class MultiPageCacheAdapter(
         notifyItemChanged(0)
     }
 
-    /** 装填分 P 列表；勾选位一律重置（进页面时默认一个都不勾，全选交给用户点）。 */
+    /** 装填时一次恢复勾选，锁住的行除外；多 P 原入口仍默认全不选。 */
+    @JvmOverloads
     @SuppressLint("NotifyDataSetChanged")
-    fun setPages(names: List<String>, labels: Array<String?>) {
+    fun setPages(names: List<String>, labels: Array<String?>, select: (Int) -> Boolean = { false }) {
         pageNames.clear()
         pageNames.addAll(names)
-        checked = BooleanArray(pageNames.size)
         lockLabels = Array(pageNames.size) { index -> labels.getOrNull(index) }
+        checked = BooleanArray(pageNames.size) { lockLabels[it] == null && select(it) }
         notifyDataSetChanged()
     }
 
@@ -79,7 +80,10 @@ class MultiPageCacheAdapter(
     /** 点某一页：锁住的页点不动。返回这一页现在是否勾上。 */
     fun togglePage(index: Int): Boolean {
         val now = MultiPageCacheSelection.toggle(lockedFlags(), checked, index)
-        if (index in 0 until pageCount()) notifyItemChanged(index + HEAD_ROWS)
+        if (index in 0 until pageCount()) {
+            notifyItemChanged(index + HEAD_ROWS)
+            notifyItemChanged(TYPE_SELECT_ALL)
+        }
         return now
     }
 

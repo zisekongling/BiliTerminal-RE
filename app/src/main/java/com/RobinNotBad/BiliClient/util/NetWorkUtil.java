@@ -221,16 +221,57 @@ public class NetWorkUtil {
         return requestGeneration != null && requestGeneration != currentGeneration;
     }
 
+    /**
+     * 优先筛选 IPv4 地址；当设备处于纯 IPv6 网络（无任何 IPv4 结果）时回退原列表，
+     * 避免返回空列表导致 OkHttp 直接抛 UnknownHostException 断网。
+     */
+    static List<InetAddress> preferIpv4(List<InetAddress> hosts) {
+        List<InetAddress> inet4Hosts = new ArrayList<>();
+        for (InetAddress host : hosts) {
+            if (host.getAddress().length == 4) inet4Hosts.add(host);
+        }
+        return inet4Hosts.isEmpty() ? hosts : inet4Hosts;
+    }
+
+    /**
+     * 校验手动 3xx 重定向目标是否安全允许自动跟随：
+     * 1. 目标必须落在 B 站域名白名单内；
+     * 2. 禁止 https → http 协议降级，防止携带登录 Cookie 的请求明文外泄。
+     */
+    static boolean shouldFollowRedirect(Request request, HttpUrl target) {
+        if (target == null || !isBilibiliHost(target.host())) {
+            return false;
+        }
+        if (request.isHttps() && !target.isHttps()) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 构造手动跟进重定向的新请求：303 保留 HEAD，其他方法转为 GET；301/302 的非 GET/HEAD 请求转为 GET 并清除请求体头。
+     */
+    static Request buildRedirectRequest(Request request, HttpUrl target, int nextHops, int responseCode) {
+        Request.Builder builder = request.newBuilder()
+                .url(target)
+                .tag(Integer.class, nextHops);
+        if ((responseCode == 303 && !"HEAD".equalsIgnoreCase(request.method()))
+                || ((responseCode == 301 || responseCode == 302)
+                && !"GET".equalsIgnoreCase(request.method())
+                && !"HEAD".equalsIgnoreCase(request.method()))) {
+            builder.method("GET", null)
+                    .removeHeader("Transfer-Encoding")
+                    .removeHeader("Content-Length")
+                    .removeHeader("Content-Type");
+        }
+        return builder.build();
+    }
+
     public static class Inet4Selector implements Dns {
         @NonNull
         @Override
         public List<InetAddress> lookup(@NonNull String hostname) throws UnknownHostException {
-            List<InetAddress> hosts = Dns.SYSTEM.lookup(hostname);
-            List<InetAddress> inet4Hosts = new ArrayList<>();
-            for (InetAddress host : hosts) {
-                if (host.getAddress().length == 4) inet4Hosts.add(host);
-            }
-            return inet4Hosts;    //筛选IPV4地址，IPV6请求有异常
+            return preferIpv4(Dns.SYSTEM.lookup(hostname));
         }
     }
 
@@ -274,7 +315,7 @@ public class NetWorkUtil {
                                 // 因此 Location 必须解析成绝对地址并落在 B 站域名白名单内才允许跟随。
                                 // 被劫持/伪造的 302 再也无法把凭据引到任意主机：命中不了就原样返回这枚 3xx。
                                 HttpUrl target = request.url().resolve(location);
-                                if (target == null || !isBilibiliHost(target.host())) {
+                                if (!shouldFollowRedirect(request, target)) {
                                     return response;
                                 }
                                 // 用 request tag 累计跳数，封死"白名单内互相跳转"构成的无限重定向环
@@ -284,11 +325,9 @@ public class NetWorkUtil {
                                     return response;
                                 }
                                 // 手动跟进重定向前必须先关闭原响应，否则连接泄漏
+                                int code = response.code();
                                 response.close();
-                                Request newRequest = request.newBuilder()
-                                        .url(target)
-                                        .tag(Integer.class, hops + 1)
-                                        .build();
+                                Request newRequest = buildRedirectRequest(request, target, hops + 1, code);
                                 return chain.proceed(newRequest);
                             }
                         }
@@ -542,16 +581,39 @@ public class NetWorkUtil {
     }
 
     private static JSONObject executeJsonWithRiskRetry(String url, ArrayList<String> headers) throws IOException, JSONException {
+        return executeJsonWithRiskRetry(url, headers, false, NetWorkUtil::get);
+    }
+
+    /** 仅供允许重试服务超时的读取接口使用，和风控码共用同一轮计数。 */
+    public static JSONObject getJsonWithTimeoutRetry(String url) throws IOException, JSONException {
+        return executeJsonWithRiskRetry(url, webHeaders, true, NetWorkUtil::get);
+    }
+
+    interface JsonGet {
+        Response fetch(String url, ArrayList<String> headers) throws IOException;
+    }
+
+    static JSONObject executeJsonWithRiskRetry(String url, ArrayList<String> headers, boolean retryTimeout,
+                                              JsonGet request) throws IOException, JSONException {
         int maxRetries = Math.max(1, SharedPreferencesUtil.getInt("api_retry_max_times", 5));
         long retryIntervalMs = Math.max(0L, (long) (SharedPreferencesUtil.getFloat("api_retry_interval_seconds", 0.1f) * 1000));
 
         JSONObject json = null;
         for (int attempt = 1; attempt <= maxRetries; attempt++) {
-            try (ResponseBody body = get(url, headers).body()) {
-                if (body != null) json = new JSONObject(body.string());
-                else throw new JSONException("在访问" + url + "时返回数据为空");
+            int code;
+            try (Response response = request.fetch(url, headers)) {
+                if (retryTimeout && response.code() == 504) {
+                    // 网关可能只返回 HTML，不能先按 JSON 解析。
+                    if (attempt == maxRetries) throw new IOException("HTTP 504");
+                    json = null;
+                    code = 504;
+                } else {
+                    ResponseBody body = response.body();
+                    if (body == null) throw new JSONException("在访问" + url + "时返回数据为空");
+                    json = new JSONObject(body.string());
+                    code = json.optInt("code", 0);
+                }
             }
-            int code = json.optInt("code", 0);
             // #60：统一响应入口识别「账号未登录 / 登录态过期」（-101）。这里**只打标记**，
             // 真正的刷新由 CookieRefreshScheduler 按节流策略派到后台线程池执行——当前线程是
             // 调用方的请求线程，在这里嵌套发起刷新会拖慢本次调用，也可能让一次性 refresh_token
@@ -560,15 +622,16 @@ public class NetWorkUtil {
             if (code == -101 && carriesSessionCookie(headers)) {
                 CookieRefreshScheduler.onLoginExpired();
             }
-            if (code != -352 && code != -412) {
-                return json;
-            }
-            Logu.d("RiskRetry", "检测到风控错误码 " + code + "，第" + attempt + "次重试...");
-            if (attempt < maxRetries && retryIntervalMs > 0) {
+            boolean timeout = retryTimeout && (code == -504 || code == 504);
+            if (code != -352 && code != -412 && !timeout) return json;
+            if (attempt == maxRetries) return json;
+            Logu.d("RiskRetry", "检测到错误码 " + code + "，第" + attempt + "次重试...");
+            if (retryIntervalMs > 0) {
                 try {
                     Thread.sleep(retryIntervalMs);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    if (json == null) throw new IOException("HTTP 504", e);
                     break;
                 }
             }
@@ -794,7 +857,18 @@ public class NetWorkUtil {
     }
 
     private static Response executePost(String url, List<String> headers, String contentType, RequestBody body) throws IOException {
-        OkHttpClient client = getOkHttpInstance();
+        return executePost(url, headers, contentType, body, getOkHttpInstance());
+    }
+
+    /** 登录回包由调用方验完整后统一交给账号管理器，不能让拦截器提前覆盖现有会话。 */
+    public static Response postLoginForm(String url, String data) throws IOException {
+        String type = "application/x-www-form-urlencoded";
+        RequestBody body = RequestBody.create(MediaType.parse(type + "; charset=utf-8"), data);
+        return executePost(url, webHeaders, type, body, getIsolatedClient());
+    }
+
+    private static Response executePost(String url, List<String> headers, String contentType,
+                                        RequestBody body, OkHttpClient client) throws IOException {
         Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).post(body);
         for (int i = 0; i < headers.size(); i += 2) {
             String key = headers.get(i);

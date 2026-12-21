@@ -4,6 +4,8 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -79,5 +81,26 @@ public class StringUtilTest {
     public void isLongPressGesture_missingDownTimeKeepsOldBehavior() {
         // 没记录到按下时间（从别处滑进链接区域等）：按点击处理，保持旧行为
         assertFalse(StringUtil.isLongPressGesture(true, -1L, 9000L, 500));
+    }
+
+    @Test
+    public void htmlToString_plainTitleReturnsSameInstance() {
+        String plain = "这是一个普通中文视频标题🎬";
+        assertSame(plain, StringUtil.htmlToString(plain));
+        assertNull(StringUtil.htmlToString(null));
+        assertEquals("abc", StringUtil.htmlToString("abc"));
+    }
+
+    @Test
+    public void htmlToString_decodesSinglePassEntitiesAndEdges() {
+        assertEquals("<tag> & \"hi\" 'ok'", StringUtil.htmlToString("&lt;tag&gt; &amp; &quot;hi&quot; &#39;ok&#39;"));
+        assertEquals("&lt;", StringUtil.htmlToString("&amp;lt;"));
+        assertEquals("&unknown;", StringUtil.htmlToString("&unknown;"));
+        assertEquals("&&&", StringUtil.htmlToString("&&&"));
+        assertEquals("&&&&&&&&&", StringUtil.htmlToString("&&&&&&&&&"));
+        assertEquals("a&b;c<>d", StringUtil.htmlToString("a&b;c&lt;&gt;d"));
+        assertEquals("\"'&<>", StringUtil.htmlToString("&#34;&#39;&#38;&#60;&#62;"));
+        assertEquals("&longentity;", StringUtil.htmlToString("&longentity;"));
+        assertEquals("&123456;", StringUtil.htmlToString("&123456;"));
     }
 }

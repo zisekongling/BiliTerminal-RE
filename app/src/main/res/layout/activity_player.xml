@@ -116,6 +116,18 @@
         android:clipToPadding="false"
         android:defaultFocusHighlightEnabled="false">
 
+        <TextView
+            android:id="@+id/player_swipe_level"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerInParent="true"
+            android:background="?attr/playerHintSurface"
+            android:padding="12dp"
+            android:textColor="?attr/playerOnSurface"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- 横划调进度的浮层：屏幕正中一张竖排三行的卡片
              （上排加减秒数 / 中排进度条 / 下排「目标 / 总时长 · 百分比」）。
              原先它贴着底栏上沿，矮屏上会被底部中央的「取消」胶囊压住，
@@ -605,6 +617,34 @@
                 app:layout_constraintTop_toBottomOf="@id/seekbar_speed" />
 
         </LinearLayout>
+
+        <!--
+            长按 3X 时拖到这里的锁定胶囊：位置、尺寸与底色沿用横滑调进度的取消胶囊。
+            长按中先显示拖入提示，手指压上后变为待松手，松手锁定后半透明常驻、点击解除；
+            宽度固定：三段文案宽窄不同，跟着文字变会让手指下的命中区来回缩，容易在边缘反复抖动。
+            放在 layout_control 最后，即使其他子控件已自动收起也能单独显示。
+        -->
+        <TextView
+            android:id="@+id/speed_lock_hint"
+            android:layout_width="128dp"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_centerHorizontal="true"
+            android:layout_marginBottom="20dp"
+            android:background="@drawable/bg_seek_cancel_hint"
+            android:clickable="true"
+            android:contentDescription="@string/player_speed_lock_offer"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="@string/player_speed_lock_offer"
+            android:textColor="#FFFFB4C8"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
 
     </RelativeLayout>
@@ -1153,16 +1193,15 @@
             app:srcCompat="@drawable/icon_folder"
             android:visibility="gone" />
 
-        <TextView
+        <com.RobinNotBad.BiliClient.ui.widget.VectorImageButton
             android:id="@+id/video_info_btn"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:background="@android:color/transparent"
-            android:gravity="center"
-            android:paddingHorizontal="8dp"
-            android:text="@string/uitext_videoinfoactivity_002"
-            android:textColor="?android:attr/textColorPrimary"
-            android:textSize="12sp" />
+            android:layout_width="@dimen/touch_min"
+            android:layout_height="@dimen/touch_min"
+            android:contentDescription="@string/uitext_videoinfoactivity_002"
+            android:background="?android:attr/selectableItemBackground"
+            android:padding="10dp"
+            android:scaleType="fitXY"
+            app:srcCompat="@drawable/icon_info" />
 
         <!--
             QQ#9 精确空降：点开输入时间点直接跳。

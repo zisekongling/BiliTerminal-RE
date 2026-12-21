@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -14,8 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.Logu
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.view.RoundBottomBarPolicy
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
@@ -26,7 +26,7 @@ import java.util.WeakHashMap
  * 底栏的圆屏适配（26.12.11，对应设计稿 `design/watch-bars/bottom.html` 的 A 方案「弦内避让」）。
  *
  * <h3>为什么底栏需要单独一套</h3>
- * 圆屏适配（`SettingsKeys.UI_ROUND`）以前只管顶栏：`BaseActivity.setRound()` 只挪 pageName 与
+ * 圆屏适配（`player_ui_round`）以前只管顶栏：`BaseActivity.setRound()` 只挪 pageName 与
  * timeText，全仓**没有任何一处**处理底栏（唯一的例外是 `DownloadListActivity` 自己手写了一段
  * 下载条浮层）。于是 13 份带底栏的布局在圆屏上原样贴着屏幕底边画：底边弦宽比屏宽窄得多，
  * 两端按钮正好落在被圆切掉的那块里。
@@ -45,8 +45,8 @@ import java.util.WeakHashMap
  */
 object RoundBottomBar {
 
-    /** 圆屏适配开关。与 `BaseActivity.setRound()`、`TopbarIsland` 读同一个键。 */
-    fun isRound(): Boolean = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+    /** 与顶栏和全局留白统一使用圆屏适配的有效状态。 */
+    fun isRound(context: Context): Boolean = RoundScreenCompat.isRoundModeEnabled(context)
 
     /** 两侧渐隐占底栏宽度的比例（设计稿 A 方案约 10% 起淡）。 */
     private const val FADE_FRACTION = 0.10f
@@ -155,7 +155,7 @@ object RoundBottomBar {
             compactTextButtons(bar)
             compacted[bar] = true
         }
-        if (!isRound()) return
+        if (!isRound(activity)) return
         val orig = originals.getOrPut(bar) {
             intArrayOf(bar.paddingLeft, bar.paddingTop, bar.paddingRight, bar.paddingBottom)
         }
@@ -545,7 +545,7 @@ object RoundBottomBar {
                 moreText: CharSequence = "⋯",
                 includeSquare: Boolean = false
             ): Overflow? {
-                if (!includeSquare && !isRound()) return null
+                if (!includeSquare && !isRound(activity)) return null
                 inset(activity, bar)
                 return Overflow(activity, bar, priorityIds, maxPrimary, moreText)
             }

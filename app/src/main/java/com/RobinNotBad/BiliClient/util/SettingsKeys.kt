@@ -397,6 +397,7 @@ object SettingsKeys {
     const val DEV_DOWNLOAD_OLD = "dev_download_old"
     /** 断线自动重连（默认开，26.12.09）：读取点见 service/download/DownloadReconnectSettings。 */
     const val DOWNLOAD_AUTO_RECONNECT = "download_auto_reconnect"
+    const val DOWNLOAD_CONNECTIONS = "download_connections"
     const val ARIA2_SPLIT = "aria2_split"
     const val CACHE_QUICK_MODE = "cache_quick_mode"
     const val PARALLEL_DOWNLOAD_VIDEOS = "parallel_download_videos"
@@ -476,6 +477,7 @@ object SettingsKeys {
 
     const val PLAYER_LONGCLICK = "player_longclick"
     const val PLAYER_DOUBLETAP_SEEK = "player_doubletap_seek"
+    const val PLAYER_SWIPE_LEVELS = "player_swipe_levels"
     const val PLAYER_SWIPE_SEEK = "player_swipe_seek"
     /**
      * 播放页的返回键（外部返回 / 侧键 / 表冠返回）直接退出，**默认开**。
@@ -906,6 +908,14 @@ object SettingsKeys {
 
     /** 听歌页是否允许表冠滚动落给系统去调音量（关闭后听歌页自己吃掉表冠事件），默认 true。 */
     const val AUDIO_CROWN_VOLUME = "audio_crown_volume"
+
+    /**
+     * 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688），默认 false。
+     *
+     * 关：沿用 App 内软件音量（10% 一档，最高 150%）；开：一按改系统媒体音量一档，
+     * App 内软件音量保持原值不动（默认 100%）。系统写入被 ROM 吞掉时该页退回软件音量。
+     */
+    const val AUDIO_SYSTEM_VOLUME = "audio_system_volume"
 
     /** 听歌模式常驻通知条（控制台反馈 #655），默认开。 */
     const val AUDIO_NOTIFICATION = "audio_notification"

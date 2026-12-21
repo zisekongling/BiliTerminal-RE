@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.player
 
 import android.app.Activity
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -33,12 +34,17 @@ import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSlider
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.SurfaceReattachAction
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
+import com.RobinNotBad.BiliClient.player.cancelSpeedLock
+import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
+import com.RobinNotBad.BiliClient.player.updateSpeedLockHint
+import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -106,6 +112,7 @@ internal fun PlayerActivity.findview() {
     swipe_seek_playhead = findViewById(R.id.swipe_seek_playhead)
     styleSwipeSeekBar()
     seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
+    seek_cancel_hint.alpha = PlayerSpeedLockPolicy.LOCKED_ALPHA
     loading_text0 = findViewById(R.id.loading_text0)
     loading_text1 = findViewById(R.id.loading_text1)
     text_title = findViewById(R.id.text_title)
@@ -135,6 +142,8 @@ internal fun PlayerActivity.findview() {
     text_audio_subtitle = findViewById(R.id.audio_subtitle)
 
     btn_video_info = findViewById(R.id.video_info_btn)
+    // 复用编辑器图标，但视频上方不随亮色主题变深。
+    btn_video_info.setColorFilter(ContextCompat.getColor(this, R.color.overlay_icon))
     jump_time_btn = findViewById(R.id.jump_time_btn)
     queue_mode_btn = findViewById(R.id.queue_mode_btn)
     seek_back_btn = findViewById(R.id.text_seek_back)
@@ -173,6 +182,8 @@ internal fun PlayerActivity.findview() {
         }
         seek_cancel_hint.setBackgroundResource(R.drawable.strict_player_action)
         seek_cancel_hint.setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
+        findViewById<TextView>(R.id.speed_lock_hint).setBackgroundResource(R.drawable.strict_player_action)
+        findViewById<TextView>(R.id.speed_lock_hint).setTextColor(ThemeAttrs.color(this, MaterialR.attr.colorPrimary))
         text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
         text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
         setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
@@ -274,13 +285,11 @@ private fun PlayerActivity.initButtonSlots() {
             // 弹幕画在独立 surface 上，遮罩压不住它：面板开着就先把它藏起来。
             // 面板是模态的（设计稿里点格子或点空白才关），顺带把 4 秒自动隐藏停掉，否则面板会自己消失。
             {
-                shown -> if (shown) {
-                    mDanmakuView?.hide()
-                    layout_control.removeCallbacks(hidecon)
-                } else {
-                    mDanmakuView?.show()
-                    if (!PlayerLockPolicy.isLocked(lockPhase)) autohideReset()
-                }
+                shown ->
+                danmakuChoice.panelOpen = shown
+                refreshDanmakuDrawing()
+                if (shown) layout_control.removeCallbacks(hidecon)
+                else if (!PlayerLockPolicy.isLocked(lockPhase)) autohideReset()
             },
             // 圆弧 seek 的起止回调：与 seekbar_progress 的 onStart/StopTrackingTouch 同判据同链路
             {
@@ -820,6 +829,7 @@ internal fun PlayerActivity.applyLockPhase(phase: PlayerLockPolicy.Phase, autoHi
     // 锁定瞬间可能正好捏到一半：手势层之后收不到事件，把「正在缩放」标志清掉，
     // 免得解锁后的第一串单指拖动被当成上一轮缩放的尾巴。
     if (!PlayerLockPolicy.scaleAllowed(target)) scaleGestureListener?.scaling = false
+    updateSpeedLockHint()
     if (autoHideMs > 0L) mainHandler?.postDelayed(hideLockIcon, autoHideMs)
     // 锁定/解锁改了 control_layout 的可见性，正是「捏合没反应」的可疑时机，状态变了留一条
     zoomDiagTraceState("lock")
@@ -968,18 +978,22 @@ internal fun PlayerActivity.hideAllCards() {
 
 internal fun PlayerActivity.initSpeedButton() {
     text_speed.visibility = if (!isLiveMode && !isAudioOnlyMode) View.VISIBLE else View.GONE
-    text_speed.setOnClickListener { layout_speed.visibility = View.VISIBLE }
+    text_speed.setOnClickListener {
+        if (speedLockState.active) rejectSpeedLockChange() else layout_speed.visibility = View.VISIBLE
+    }
     // 反馈 #287：长按倍速文字直接输数值；新 UI 那个小字是独立控件，点它也能进。
     text_speed.setOnLongClickListener {
-        showSpeedInputDialog()
+        if (speedLockState.active) rejectSpeedLockChange() else showSpeedInputDialog()
         true
     }
     text_newspeed.setOnClickListener { showSpeedInputDialog() }
+    findViewById<TextView>(R.id.speed_lock_hint).setOnClickListener { cancelSpeedLock(showMessage = true) }
     layout_speed.setOnClickListener { layout_speed.visibility = View.GONE }
     if (!isLiveMode && !speedDefaultApplied) {
         speedDefaultApplied = true
         applyDefaultSpeed()
     }
+    updateSpeedLockHint()
     if (hasBound_button_pool) buttonSlots?.syncMirrors()
 }
 
@@ -1268,15 +1282,18 @@ internal fun PlayerActivity.renderPlayerTitle() {
     }
     val raw = " $badge $title"
     val span = SpannableString(UiText.of(raw))
+    val badgeEnd = badge.length + 2
     span.setSpan(
         RadiusBackgroundSpan(
             0,
             resources.getDimension(R.dimen.card_round).toInt(),
             Color.WHITE,
             ColorScheme.PRIMARY,
+            // 自备胶囊明文：部分手表 ROM 的跑马灯标题会把 span 区间画成 U+FFFC（反馈 #632）
+            label = span.subSequence(0, badgeEnd).toString(),
         ),
         0,
-        badge.length + 2,
+        badgeEnd,
         Spanned.SPAN_INCLUSIVE_EXCLUSIVE,
     )
     view.text = span

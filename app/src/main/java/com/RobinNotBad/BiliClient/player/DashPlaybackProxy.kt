@@ -105,6 +105,9 @@ class DashPlaybackProxy(
         else -> "manifest.mpd"
     }
 
+    /** 独立听歌只读原始音频字节，不需要 MPD 或伪视频轨。 */
+    internal fun audioUrl(): String = base + "audio.m4a"
+
     private fun candidates(urls: List<String>): List<HttpUrl> {
         val result = ArrayList<HttpUrl>()
         for (raw in urls) {

@@ -21,7 +21,11 @@ import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.DanmakuWindow
 import com.RobinNotBad.BiliClient.player.PlayerTimelineTouch
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
+import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
+import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
+import com.RobinNotBad.BiliClient.player.speedLockState
 import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.util.Logu
@@ -328,6 +332,14 @@ internal fun PlayerActivity.initSeekbars() {
 
     seekbar_speed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(seekBar: SeekBar, position: Int, fromUser: Boolean) {
+            if (fromUser && speedLockState.active) {
+                seekBar.progress = PlayerSpeedPolicy.nearestIndex(
+                    PlayerSpeedLockPolicy.LOCKED_SPEED,
+                    speed_values,
+                )
+                rejectSpeedLockChange()
+                return
+            }
             if (fromUser && externalAudioSpeedLocked) {
                 // 反馈 #231：音轨分离的缓存加速只会让声音掉队，直接拒绝并弹回 1x。
                 // 改 progress 会再触发一次 fromUser=false 的回调，那一支负责把提示文字与

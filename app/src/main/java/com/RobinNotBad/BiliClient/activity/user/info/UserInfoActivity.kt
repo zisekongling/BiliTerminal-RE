@@ -15,15 +15,19 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentStrip
 
 class UserInfoActivity : BaseActivity() {
 
     lateinit var udFragment: UserDynamicFragment
+    private lateinit var strip: PageSegmentStrip
+    private lateinit var viewPager: ViewPager
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_simple_viewpager)
+        setContentView(R.layout.activity_user_detail_pager)
 
         val intent = intent
         val mid = intent.getLongExtra("mid", 114514)
@@ -32,7 +36,7 @@ class UserInfoActivity : BaseActivity() {
 
         // 教程改由 BaseActivity 按 Tutorials 注册表集中触发
 
-        val viewPager = findViewById<ViewPager>(R.id.viewPager)
+        viewPager = findViewById(R.id.viewPager)
 
         val fragmentList: MutableList<Fragment> = ArrayList()
         udFragment = UserDynamicFragment.newInstance(mid)
@@ -50,6 +54,11 @@ class UserInfoActivity : BaseActivity() {
         val vpfAdapter = ViewPagerFragmentAdapter(supportFragmentManager, fragmentList)
 
         viewPager.adapter = vpfAdapter
+        strip = PageSegmentStrip(findViewById(R.id.headerPageSegments))
+        strip.bind(pageLabels()) { index ->
+            if (viewPager.currentItem != index) viewPager.setCurrentItem(index, false)
+        }
+        refreshStrip()
 
         // 标题随页面变化：用户信息-动态 / 用户信息-视频 / 用户信息-专栏 / 用户信息-收藏夹
         viewPager.addOnPageChangeListener(object : ViewPager.OnPageChangeListener {
@@ -57,6 +66,7 @@ class UserInfoActivity : BaseActivity() {
 
             override fun onPageSelected(position: Int) {
                 updatePageName(position)
+                strip.render(position)
             }
 
             override fun onPageScrollStateChanged(state: Int) {}
@@ -67,16 +77,28 @@ class UserInfoActivity : BaseActivity() {
 
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::strip.isInitialized) refreshStrip()
+    }
+
+    private fun refreshStrip() {
+        strip.setShown(PageSegmentPreferences.isShown(PageSegmentPreferences.Page.USER_DETAIL))
+        strip.render(viewPager.currentItem)
+    }
+
+    private fun pageLabels() = listOf(
+        getString(R.string.uitext_dynamicactivity_001),
+        getString(R.string.settingtext_searchsortactivity_001),
+        getString(R.string.settingtext_searchsortactivity_003),
+        getString(R.string.key_action_favorite),
+        getString(R.string.btn_menu_more)
+    )
+
     private fun updatePageName(position: Int) {
-        val sub = when (position) {
-            0 -> UiText.of("动态")
-            1 -> UiText.of("视频")
-            2 -> UiText.of("专栏")
-            3 -> UiText.of("收藏夹")
-            4 -> UiText.of("更多")
-            else -> ""
-        }
-        setPageName(if (sub.isEmpty()) UiText.of("用户信息") else UiText.fmt("用户信息-%1\$s", sub))
+        val sub = pageLabels().getOrNull(position)
+        setPageName(if (sub == null) getString(R.string.uitext_userinfoactivity_001)
+            else getString(R.string.uitext_userinfoactivity_002, sub))
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, @Nullable data: Intent?) {

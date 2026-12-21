@@ -2,10 +2,13 @@ package com.RobinNotBad.BiliClient.activity.player
 
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.TypedValue
@@ -34,6 +37,7 @@ import com.RobinNotBad.BiliClient.activity.video.info.AddFavoriteActivity
 import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
+import com.RobinNotBad.BiliClient.player.SystemStreamVolumeStepper
 import com.RobinNotBad.BiliClient.player.audio.AbLoopStage
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioEqPreset
@@ -51,6 +55,7 @@ import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.RoundModePolicy
 import com.RobinNotBad.BiliClient.ui.audio.AudioAmbientBackgroundView
 import com.RobinNotBad.BiliClient.ui.audio.AudioEqBandEditor
 import com.RobinNotBad.BiliClient.ui.audio.AudioArcProgressView
@@ -109,6 +114,16 @@ class AudioPlayerActivity : BaseActivity() {
 
     private var coverSpinAnimator: ObjectAnimator? = null
 
+    /** 听歌页改调系统媒体音量的一步（控制台反馈 #688）；首次按键时才碰 AudioManager。 */
+    private val streamVolumeStepper: SystemStreamVolumeStepper by lazy {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        SystemStreamVolumeStepper(
+            readMax = { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) },
+            readCurrent = { am.getStreamVolume(AudioManager.STREAM_MUSIC) },
+            write = { am.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+        )
+    }
+
     /**
      * 自己铺了不透明底色的根布局 → 它的原始底色。
      *
@@ -119,7 +134,16 @@ class AudioPlayerActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        isRoundMode = SharedPreferencesUtil.getBoolean("player_ui_round", false)
+        // 圆表默认走圆屏布局；设置里显式开关过就听用户的（反馈 #688）
+        val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
+            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        } else {
+            null
+        }
+        isRoundMode = RoundModePolicy.resolveRoundMode(
+            explicitPreference = explicitRound,
+            deviceRound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
+        )
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))
 
@@ -142,6 +166,8 @@ class AudioPlayerActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         applyBackdropRoots()
+        // 离开页面期间用户可能改了系统音量/勿扰策略：回到听歌页重新给系统音量一次机会
+        if (isSystemVolumeMode()) streamVolumeStepper.reset()
         val powerSave = isPowerSaveEnabled()
         mainHolder?.ambientBg?.setPowerSaveMode(powerSave)
         mainHolder?.ambientBg?.setFlowActive(latestSnapshot.isPlaying && !powerSave)
@@ -203,6 +229,26 @@ class AudioPlayerActivity : BaseActivity() {
     private fun isCrownVolumeEnabled(): Boolean =
         SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_CROWN_VOLUME, true)
 
+    /** 听歌页的音量键 / ± 按钮是否改调系统媒体音量（控制台反馈 #688）。每次现读，设置改完即生效。 */
+    private fun isSystemVolumeMode(): Boolean =
+        SharedPreferencesUtil.getBoolean(SettingsKeys.AUDIO_SYSTEM_VOLUME, false)
+
+    /**
+     * 系统音量模式下，把一次「音量 ±」交给手表系统媒体音量：一按一档，写入后读回校验。
+     *
+     * 返回 true 表示已处理并弹过提示；返回 false 表示这次按键要**退回原软件音量路径**：
+     * 开关没开、ROM 把系统音量写入静默吞掉（本页已钉回软件音量）、系统档位非法，
+     * 或 App 内软件音量被调到了 0%（静音）：此时按「音量 +」先走软件增益把它救回，
+     * 否则系统音量在涨却一直没有声音。
+     */
+    private fun adjustSystemVolumeIfEnabled(up: Boolean): Boolean {
+        if (!isSystemVolumeMode()) return false
+        if (up && latestSnapshot.volumePercent <= 0) return false
+        val percent = streamVolumeStepper.step(up) ?: return false
+        MsgUtil.showMsg(getString(R.string.audio_system_volume_toast, percent))
+        return true
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (touchLocked && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             return true
@@ -210,11 +256,13 @@ class AudioPlayerActivity : BaseActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP -> {
+                    if (adjustSystemVolumeIfEnabled(true)) return true
                     val v = AudioPlayerService.instance()?.adjustVolume(+10) ?: return super.dispatchKeyEvent(event)
                     MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
                     return true
                 }
                 KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    if (adjustSystemVolumeIfEnabled(false)) return true
                     val v = AudioPlayerService.instance()?.adjustVolume(-10) ?: return super.dispatchKeyEvent(event)
                     MsgUtil.showMsg(getString(R.string.audio_volume_toast, v))
                     return true
@@ -270,6 +318,9 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     private fun renderSnapshot(snap: AudioPlaybackSnapshot) {
+        // 快照来自进程级单例服务；页面正在销毁时 StateFlow 仍可能把已排队的一帧送进来。
+        // 此时 Glide.with(this) 会直接拒绝已销毁的 Activity，先挡在渲染入口。
+        if (isFinishing || isDestroyed) return
         val main = mainHolder
         val track = snap.track
 
@@ -426,6 +477,7 @@ class AudioPlayerActivity : BaseActivity() {
         lh.sourceLabel.text = when (result.source) {
             LyricSource.LOCAL_SUBTITLE -> getString(R.string.audio_lyric_src_local)
             LyricSource.BILI_SUBTITLE -> getString(R.string.audio_lyric_src_bili)
+            LyricSource.AU_LYRIC -> getString(R.string.audio_lyric_src_au)
             // 可选歌词源的角标由私有侧给；公开构建不会产生这两种来源
             LyricSource.OPTIONAL_AUTO, LyricSource.OPTIONAL_BOUND ->
                 OptionalFeatures.audioLyricSourceLabel(this, result.source, result.boundLabel)
@@ -1160,8 +1212,10 @@ class AudioPlayerActivity : BaseActivity() {
                 true
             }
 
-            // 播放按钮两侧音量键：短按 ±10% 并提示，长按直达音量档位选择
+            // 播放按钮两侧音量键：短按 ±10% 并提示，长按直达音量档位选择；
+            // 开了「听歌页调系统音量」时短按改调系统媒体音量一档（#688），长按不变
             btnVolDown.setOnClickListener {
+                if (adjustSystemVolumeIfEnabled(false)) return@setOnClickListener
                 val svc = AudioPlayerService.instance()
                 if (svc != null) {
                     val v = svc.adjustVolume(-10)
@@ -1175,6 +1229,7 @@ class AudioPlayerActivity : BaseActivity() {
                 true
             }
             btnVolUp.setOnClickListener {
+                if (adjustSystemVolumeIfEnabled(true)) return@setOnClickListener
                 val svc = AudioPlayerService.instance()
                 if (svc != null) {
                     val v = svc.adjustVolume(+10)

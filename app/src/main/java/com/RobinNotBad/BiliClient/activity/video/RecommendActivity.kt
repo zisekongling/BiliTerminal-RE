@@ -5,6 +5,8 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.os.Bundle
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshMainActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -16,9 +18,11 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.VideoCardGrid
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomGridManager
+import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.RecommendBatchPolicy
@@ -28,6 +32,8 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
+import com.RobinNotBad.BiliClient.util.recommend.RecommendLockSessions
+import com.RobinNotBad.BiliClient.util.recommend.RecommendLockStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendMixer
 import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import com.RobinNotBad.BiliClient.util.recommend.RecommendRerank
@@ -55,6 +61,12 @@ class RecommendActivity : RefreshMainActivity() {
     private var videoCardList: MutableList<VideoCard>? = null
     private var videoCardAdapter: VideoCardAdapter? = null
     private var firstRefresh = true
+    private lateinit var lockSession: RecommendLockSessions.Session
+    private var recommendationLocked = false
+    private var lockRestorePending = false
+    private var lockWritePending = false
+    private var lockClearPending = false
+    private var lockActivation: RecommendLockStore.Activation? = null
 
     /**
      * 首屏第一批卡片真正上屏后，只报一次 [reportFullyDrawn]。
@@ -119,15 +131,23 @@ class RecommendActivity : RefreshMainActivity() {
      */
     private var previousBatch: RecommendBatchStore.Snapshot? = null
 
+    /**
+     * 本页是否已产生新的「上一批」快照或已消费恢复行。
+     * 为 true 后，冷启动异步读盘的迟到结果不得覆盖 [previousBatch] 或重新插回顶部卡片。
+     */
+    @Volatile
+    private var previousBatchSettled = false
+
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lockSession = RecommendLockStore.open(AccountManager.getCurrentMid())
         setMenuClick()
 
         setOnRefreshListener { refreshRecommend() }
         setOnLoadMoreListener { addRecommend() }
         // 空数据时可点击重试，而不是只能退出重进
-        setOnEmptyRetry { refreshRecommend() }
+        setOnEmptyRetry { if (recommendationLocked) addRecommend() else refreshRecommend() }
 
         setPageName(UiText.of("推荐"))
 
@@ -137,13 +157,36 @@ class RecommendActivity : RefreshMainActivity() {
 
         recyclerView.setHasFixedSize(true)
 
-        // 上一批的存档在首次刷新**之前**读：重启应用后第一次刷新就会把「存档里那一批」当成
-        // 新的上一批存回去，顺序反了会把用户上次的那批覆盖掉。
-        previousBatch = RecommendBatchStore.load(this)
+        // 上一批存档不阻塞首屏推荐请求：热命中直接取，冷启动交后台读取，
+        // 迟到结果仅在页面仍存活且未被本页刷新/恢复覆盖时补插顶部卡片。
+        val coldLoadSeq = if (RecommendBatchStore.isCacheInitialized()) {
+            previousBatch = RecommendBatchStore.peekCached()
+            previousBatchSettled = true
+            false
+        } else {
+            true
+        }
 
         // 教程（推荐页引导 + 主题说明）改由 BaseActivity 按 Tutorials 注册表集中触发
 
-        refreshRecommend()
+        if (RecommendLockStore.hasSnapshot(this, lockSession)) {
+            lockRestorePending = true
+            RecommendLockStore.load(this, lockSession) { snapshot ->
+                runOnUiThread {
+                    if (!ownsRecommendationSession()) return@runOnUiThread
+                    lockRestorePending = false
+                    if (snapshot == null) refreshRecommend() else restoreLockedBatch(snapshot)
+                }
+            }
+        } else {
+            refreshRecommend()
+        }
+
+        if (coldLoadSeq) {
+            RecommendBatchStore.loadAsync(this) { loaded ->
+                runOnUiThread { applyColdLoadedBatch(loaded) }
+            }
+        }
     }
 
     /**
@@ -186,6 +229,12 @@ class RecommendActivity : RefreshMainActivity() {
     // 26.10.04 批次 3（B5）：本页早已改用 notifyItemRangeRemoved/Inserted，
     // 原来的 @SuppressLint("NotifyDataSetChanged") 与两处 Log.e("debug") 都是残留，已清掉。
     private fun refreshRecommend() {
+        if (!ownsRecommendationSession()) return
+        if (lockRestorePending || recommendationLocked) {
+            setRefreshing(false)
+            if (recommendationLocked) MsgUtil.showMsg(getString(R.string.recommend_unlock_before_refresh))
+            return
+        }
         // 必须在游标重置、列表清空之前拍快照：清完再存只能存到空列表。
         rememberPreviousBatch()
         // 顶部卡片要在清空列表之前收起：它占着下标 0，先留着的会让后面的
@@ -224,18 +273,95 @@ class RecommendActivity : RefreshMainActivity() {
         addRecommend()
     }
 
-    /**
-     * 顶部卡片右侧那枚「刷新」按钮（控制台反馈 #520）。
-     *
-     * 走和下拉刷新完全相同的路径：先亮转圈（[setRefreshing]），再调同一个 [refreshRecommend]，
-     * 收尾同样由 addRecommend / loadFail 里的 setRefreshing(false) 负责。
-     * 刷新进行中忽略点击——下拉刷新在转圈时同样不响应（SwipeRefreshLayout 自己拦掉），
-     * 这里照做，免得连点把 refreshRecommend 连着跑两遍、把刚存下的「上一批」覆盖掉。
-     */
-    private fun refreshFromRestoreRow() {
-        if (swipeRefreshLayout.isRefreshing) return
-        setRefreshing(true)
-        refreshRecommend()
+    private fun toggleRecommendationLock() {
+        if (!ownsRecommendationSession() || lockWritePending) return
+        if (recommendationLocked) {
+            lockWritePending = true
+            lockClearPending = true
+            RecommendLockStore.clear(this, lockSession) { cleared ->
+                runOnUiThread {
+                    lockWritePending = false
+                    lockClearPending = false
+                    if (!ownsRecommendationSession()) return@runOnUiThread
+                    if (cleared) {
+                        recommendationLocked = false
+                        lockActivation = null
+                        syncRestoreRow()
+                    } else {
+                        persistLockedBatch()
+                        MsgUtil.showMsg(getString(R.string.recommend_unlock_storage_failed))
+                    }
+                }
+            }
+            return
+        }
+        val snapshot = buildLockedSnapshot()
+        if (snapshot == null || snapshot.cards.isEmpty()) {
+            MsgUtil.showMsg(getString(R.string.recommend_lock_empty))
+            return
+        }
+        recommendationLocked = true
+        lockWritePending = true
+        syncRestoreRow()
+        val activation = RecommendLockStore.Activation()
+        lockActivation = activation
+        RecommendLockStore.save(this, lockSession, snapshot, activation) { saved ->
+            runOnUiThread {
+                lockWritePending = false
+                if (!ownsRecommendationSession()) return@runOnUiThread
+                if (!saved) {
+                    recommendationLocked = false
+                    lockActivation = null
+                    syncRestoreRow()
+                    MsgUtil.showMsg(getString(R.string.recommend_lock_storage_failed))
+                }
+            }
+        }
+    }
+
+    private fun buildLockedSnapshot(): RecommendBatchStore.Snapshot? {
+        val cards = videoCardList ?: return null
+        return RecommendBatchStore.Snapshot(
+            ArrayList(cards), nextPage, appCursor, freshType, System.currentTimeMillis()
+        )
+    }
+
+    private fun persistLockedBatch() {
+        if (!ownsRecommendationSession() || !recommendationLocked || lockClearPending) return
+        buildLockedSnapshot()?.let { RecommendLockStore.update(this, lockSession, it, lockActivation) }
+    }
+
+    private fun restoreLockedBatch(snapshot: RecommendBatchStore.Snapshot) {
+        recommendationLocked = true
+        videoCardList = ArrayList(snapshot.cards)
+        nextPage = snapshot.nextPage
+        appCursor = snapshot.appCursor
+        freshType = snapshot.freshType
+        snapshot.cards.forEach { card ->
+            card.bvid?.takeIf { it.isNotEmpty() }?.let(loadedBvids::add)
+            RecommendPagePolicy.titleKey(card)?.takeIf { it.isNotEmpty() }?.let(loadedTitles::add)
+        }
+        rememberRecentUpMids()
+        installVideoCardAdapter()
+        hideEmptyView()
+        setRefreshing(false)
+        reportFullyDrawnOnce()
+    }
+
+    private fun hasCurrentRecommendationSession(): Boolean =
+        AccountManager.isCurrentAccount(lockSession.owner) && RecommendLockStore.isCurrent(lockSession)
+
+    private fun ownsRecommendationSession(): Boolean =
+        !isFinishing && !isDestroyed && hasCurrentRecommendationSession()
+
+    override fun onResume() {
+        super.onResume()
+        if (!hasCurrentRecommendationSession()) {
+            recyclerView.visibility = android.view.View.INVISIBLE
+            recreate()
+        } else {
+            syncRestoreRow()
+        }
     }
 
     override fun onStop() {
@@ -244,7 +370,9 @@ class RecommendActivity : RefreshMainActivity() {
         // 此前只在下拉刷新时才写盘，用户没手动刷新直接退出，下次重进点「回到上一批」会回到
         // 很久以前的旧快照。这里刻意不改内存里的 previousBatch——若只是暂时点进视频详情页再返回，
         // 当前页面还活着，顶部「回到上一批」仍指向下拉刷新前的那批；只有销毁重建时才从盘读回这里存的批。
-        buildCurrentSnapshot()?.let { RecommendBatchStore.persistAsync(this, it) }
+        if (!hasCurrentRecommendationSession()) return
+        // 锁定批每次变化就写盘；旧页面退出不再二次覆盖新页面的数据。
+        if (!recommendationLocked) buildCurrentSnapshot()?.let { RecommendBatchStore.persistAsync(this, it) }
     }
 
     /**
@@ -272,28 +400,51 @@ class RecommendActivity : RefreshMainActivity() {
     private fun rememberPreviousBatch() {
         val snapshot = buildCurrentSnapshot() ?: return
         previousBatch = snapshot
+        previousBatchSettled = true
         RecommendBatchStore.persistAsync(this, snapshot)
+    }
+
+    /**
+     * 接收后台冷读返回的上一批存档；若页面已销毁、用户已刷新出新快照或已消费恢复行，则丢弃迟到结果。
+     * 补插顶部恢复行时保住当前首张可见卡片及其像素偏移。
+     */
+    private fun applyColdLoadedBatch(loaded: RecommendBatchStore.Snapshot?) {
+        if (isFinishing || isDestroyed || previousBatchSettled || previousBatch != null) return
+        if (loaded == null || loaded.cards.isEmpty()) return
+        // 后台回调贴到主线程后，另一页可能已清空或覆盖这份记录，不能再把旧入口加回来。
+        if (RecommendBatchStore.peekCached() !== loaded) return
+        previousBatch = loaded
+        val adapter = videoCardAdapter ?: return
+        val hadTopRow = adapter.isTopRowPosition(0)
+        val lm = recyclerView.layoutManager as? LinearLayoutManager
+        val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        val topOffset = if (firstPos != RecyclerView.NO_POSITION) lm?.findViewByPosition(firstPos)?.top ?: 0 else 0
+        syncRestoreRow()
+        if (!hadTopRow && adapter.isTopRowPosition(0) && !scrollToTopOnNextBatch && firstPos != RecyclerView.NO_POSITION) {
+            lm?.scrollToPositionWithOffset(firstPos + 1, topOffset)
+        }
     }
 
     /** 让顶部卡片与 [previousBatch] 保持一致：有存档就显示，没有就收起。 */
     private fun syncRestoreRow() {
         val adapter = videoCardAdapter ?: return
-        // 26.12.01：设置里可以关掉这张卡片。关着时存档照旧写（重新打开设置、刷新一次就又能换回上一批），
-        // 只是不往列表顶部插那一行。每次调用都读一遍偏好，改完设置回来刷一下就生效，不必重启页面。
-        if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.RECOMMEND_RESTORE_HIDE, false)) {
+        val hidden = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.RECOMMEND_RESTORE_HIDE, false)
+        if (hidden && !recommendationLocked) {
             adapter.hideTopRow()
             return
         }
-        val snapshot = previousBatch
-        if (snapshot == null || snapshot.cards.isEmpty()) {
-            adapter.hideTopRow()
-            return
-        }
+        val canRestore = !hidden && previousBatch?.cards?.isNotEmpty() == true
         adapter.showTopRow(
             VideoCardAdapter.TopRowSpec(
-                getString(R.string.recommend_restore_title),
+                title = getString(when {
+                    canRestore -> R.string.recommend_restore_title
+                    recommendationLocked -> R.string.recommend_locked_title
+                    else -> R.string.recommend_unlocked_title
+                }),
+                canRestore = canRestore,
+                locked = recommendationLocked,
                 onClick = { restorePreviousBatch() },
-                onRefresh = { refreshFromRestoreRow() }
+                onToggleLock = { toggleRecommendationLock() }
             )
         )
     }
@@ -305,11 +456,17 @@ class RecommendActivity : RefreshMainActivity() {
      * 会追加到恢复后的列表后面，用户看到的是两批混在一起。
      */
     private fun restorePreviousBatch() {
+        if (!ownsRecommendationSession()) return
+        if (recommendationLocked || lockRestorePending) {
+            if (recommendationLocked) MsgUtil.showMsg(getString(R.string.recommend_unlock_before_refresh))
+            return
+        }
         val snapshot = previousBatch ?: return
         val list = videoCardList ?: return
         val adapter = videoCardAdapter ?: return
         // 只留一份：换回去之后再点就没有可回的地方了，下次下拉刷新会把这一批存成新的上一批
         previousBatch = null
+        previousBatchSettled = true
         RecommendBatchStore.clear(this)
         // 先收起卡片，后面两步 notify 用的就是纯卡片下标
         adapter.hideTopRow()
@@ -338,6 +495,7 @@ class RecommendActivity : RefreshMainActivity() {
             if (!titleKey.isNullOrEmpty()) loadedTitles.add(titleKey)
         }
         rememberRecentUpMids()
+        syncRestoreRow()
         hideEmptyView()
         recyclerView.scrollToPosition(0)
         setRefreshing(false)
@@ -356,11 +514,26 @@ class RecommendActivity : RefreshMainActivity() {
         recyclerView.post { reportFullyDrawn() }
     }
 
+    private fun installVideoCardAdapter() {
+        val cards = videoCardList ?: return
+        firstRefresh = false
+        val adapter = VideoCardAdapter(this, cards)
+        adapter.gridCard = CardStyle.isBili()
+        adapter.onReduceRecommend = ::reduceRecommend
+        if (OptionalFeatures.hasBlockAuthor()) adapter.onBlockAuthor = ::blockAuthor
+        videoCardAdapter = adapter
+        setAdapter(adapter)
+        syncRestoreRow()
+    }
+
     private fun addRecommend() {
-        if (loading) return
+        if (!ownsRecommendationSession() || loading || lockRestorePending) return
+        if (videoCardList == null) videoCardList = ArrayList()
         loading = true
         val generation = loadGeneration
+        val requestAccountGeneration = NetWorkUtil.getAccountGeneration()
         val requestPage = nextPage
+        val requestAppCursor = appCursor
         val pageSize = PerformanceManager.getPageSize()
         val requestFreshType = freshType
         freshType = if (freshType == 3) 4 else 3
@@ -371,13 +544,23 @@ class RecommendActivity : RefreshMainActivity() {
         val recent = ArrayList<Long>(recentUpMids)
         CenterThreadPool.run {
             try {
-                val list = postProcess(fetchBatch(source, requestFreshType, requestPage, pageSize), rerank, recent)
+                val batch = fetchBatch(source, requestFreshType, requestPage, pageSize, requestAppCursor)
+                val list = postProcess(batch.cards, rerank, recent)
 
                 runOnUiThread {
-                    if (generation != loadGeneration) return@runOnUiThread
+                    if (!ownsRecommendationSession() || generation != loadGeneration) return@runOnUiThread
+                    if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) {
+                        // 切号或刷新凭据后不接旧回包；同账号仍可正常发起一次新加载。
+                        loading = false
+                        setRefreshing(false)
+                        return@runOnUiThread
+                    }
                     // 游标无条件前进：即使这一页全是已出现过的卡片，下一页也要换一批，
                     // 否则会永远卡在同一个 fresh_idx 上反复拿到同一批内容。
                     nextPage = RecommendPagePolicy.nextPage(requestPage)
+                    if (batch.nextAppCursor != null) {
+                        appCursor = batch.nextAppCursor
+                    }
                     // 按 bvid 去重：服务端偶尔会给回已出现过的卡片（翻页边界/推荐池重叠）
                     val newItems = RecommendPagePolicy.filterNewCards(list, loadedBvids, loadedTitles)
                     if (newItems.isEmpty()) {
@@ -389,25 +572,14 @@ class RecommendActivity : RefreshMainActivity() {
                         // 这一批没内容可上屏：别把这个标志漏给后面的翻页，否则翻页会被拽回顶部
                         scrollToTopOnNextBatch = false
                         // 首屏就拉不到内容时给出空态，否则用户只看到"转圈消失 + 一片空白"
-                        if (videoCardList!!.isEmpty()) showEmptyView()
+                        if (videoCardList!!.isEmpty() && !recommendationLocked) showEmptyView()
+                        persistLockedBatch()
                         return@runOnUiThread
                     }
                     hideEmptyView()
                     videoCardList!!.addAll(newItems)
                     if (firstRefresh) {
-                        firstRefresh = false
-                        videoCardAdapter = VideoCardAdapter(this, videoCardList!!)
-                        // 「还原B站」档的推荐页长「封面在上」的网格卡；其余档位这个标志为 false，
-                        // 保持各自那份布局（必须在 setAdapter 之前设，ViewHolder 创建时才读它）
-                        videoCardAdapter!!.gridCard = CardStyle.isBili()
-                        // 长按菜单里的「减少推荐（不感兴趣）」：菜单只在回调非空时才显示该项，
-                        // 所以本页必须注册（其它页面不注册就没有这一项）
-                        videoCardAdapter!!.onReduceRecommend = { card -> reduceRecommend(card) }
-                        // 「屏蔽作者」是可选私有功能：没有私有实现时不注册回调，菜单里也就没有这一项
-                        if (OptionalFeatures.hasBlockAuthor()) {
-                            videoCardAdapter!!.onBlockAuthor = { card -> blockAuthor(card) }
-                        }
-                        setAdapter(videoCardAdapter!!)
+                        installVideoCardAdapter()
                     } else {
                         // 必须走适配器的换算：顶部卡片占了第 0 项，直接传卡片下标会整体错一位（反馈 #349）
                         videoCardAdapter!!.notifyCardsInserted(videoCardList!!.size - newItems.size, newItems.size)
@@ -420,6 +592,7 @@ class RecommendActivity : RefreshMainActivity() {
                         recyclerView.scrollToPosition(0)
                     }
                     rememberRecentUpMids()
+                    persistLockedBatch()
                     // 这里刻意不判「到底」：接口深翻（fresh_idx≈120）仍是满页、没有空页信号，
                     // 而推荐流本来就没有尽头，置 bottom = true 只会永久掐断翻页并弹「没有更多了」。
                     loading = false
@@ -428,7 +601,13 @@ class RecommendActivity : RefreshMainActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (generation != loadGeneration) return@runOnUiThread
+                    if (!ownsRecommendationSession() || generation != loadGeneration) return@runOnUiThread
+                    if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) {
+                        // 切号或刷新凭据后不接旧回包；同账号仍可正常发起一次新加载。
+                        loading = false
+                        setRefreshing(false)
+                        return@runOnUiThread
+                    }
                     loading = false
                     scrollToTopOnNextBatch = false
                     loadFail(e)
@@ -449,15 +628,30 @@ class RecommendActivity : RefreshMainActivity() {
      * APP 源失败（凭据过期、风控、接口改版）不报错而是退回网页源——用户选了 APP 源却看到一块
      * 空白比看到网页推荐更糟，而推荐页本身没有「失败」的语义，只有「有没有内容」。
      */
+    /** 单批请求结果：工作线程只带回候选游标，不直接写回共享字段 [appCursor]。 */
+    private data class FetchBatchResult(
+        val cards: List<VideoCard>,
+        val nextAppCursor: String?
+    )
+
     private fun fetchBatch(
         source: RecommendSource,
         freshType: Int,
         page: Int,
-        pageSize: Int
-    ): List<VideoCard> = when (source) {
-        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize)
-        RecommendSource.APP -> fetchApp().ifEmpty { fetchWeb(freshType, page, pageSize) }
-        RecommendSource.WEB -> fetchWeb(freshType, page, pageSize)
+        pageSize: Int,
+        requestAppCursor: String
+    ): FetchBatchResult = when (source) {
+        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize, requestAppCursor)
+        RecommendSource.APP -> {
+            val app = fetchApp(requestAppCursor)
+            if (app.cards.isNotEmpty()) {
+                app
+            } else {
+                // APP 源失败或空结果回退网页源时，不覆写当前 appCursor。
+                FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
+            }
+        }
+        RecommendSource.WEB -> FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
     }
 
     private fun fetchWeb(freshType: Int, page: Int, pageSize: Int): List<VideoCard> {
@@ -466,16 +660,17 @@ class RecommendActivity : RefreshMainActivity() {
         return list
     }
 
-    /** APP 源一批；失败只记日志并返回空，由调用方决定退回网页源还是报错。 */
-    private fun fetchApp(): List<VideoCard> {
+    /** APP 源一批；失败只记日志并返回空与 null 候选游标，由调用方决定退回网页源还是报错。 */
+    private fun fetchApp(requestAppCursor: String): FetchBatchResult {
         val list = ArrayList<VideoCard>()
-        try {
-            appCursor = AppRecommendApi.getRecommend(list, appCursor)
+        return try {
+            val nextCursor = AppRecommendApi.getRecommend(list, requestAppCursor)
+            // 成功但为空时不推进游标，避免旧空回包把已生效游标回退/污染。
+            FetchBatchResult(list, if (list.isNotEmpty()) nextCursor else null)
         } catch (e: Exception) {
             Logu.w("APP 推荐流拉取失败：" + e)
-            list.clear()
+            FetchBatchResult(emptyList(), null)
         }
-        return list
     }
 
     /**
@@ -484,7 +679,12 @@ class RecommendActivity : RefreshMainActivity() {
      * 只有「网页源报错 **且** APP 源也没内容」才把异常抛出去，让页面走既有的 loadFail
      * （提示、重试都是现成的）；任何一路有内容就照常出列表——推荐流少一半也比空屏好。
      */
-    private fun fetchMixed(freshType: Int, page: Int, pageSize: Int): List<VideoCard> {
+    private fun fetchMixed(
+        freshType: Int,
+        page: Int,
+        pageSize: Int,
+        requestAppCursor: String
+    ): FetchBatchResult {
         var webError: Exception? = null
         val web: List<VideoCard>? = try {
             fetchWeb(freshType, page, pageSize)
@@ -493,9 +693,9 @@ class RecommendActivity : RefreshMainActivity() {
             Logu.w("混合源的网页一路拉取失败：" + e)
             null
         }
-        val app = fetchApp()
-        if (webError != null && app.isEmpty()) throw webError!!
-        return RecommendMixer.mix(web, app)
+        val app = fetchApp(requestAppCursor)
+        if (webError != null && app.cards.isEmpty()) throw webError!!
+        return FetchBatchResult(RecommendMixer.mix(web, app.cards), app.nextAppCursor)
     }
 
     /**
@@ -574,6 +774,7 @@ class RecommendActivity : RefreshMainActivity() {
             }
         }
         rememberRecentUpMids()
+        persistLockedBatch()
     }
 
     /**
@@ -598,6 +799,7 @@ class RecommendActivity : RefreshMainActivity() {
                             if (index in 0 until list.size) {
                                 list.removeAt(index)
                                 videoCardAdapter?.notifyCardRemoved(index)
+                                persistLockedBatch()
                             }
                         }
                         MsgUtil.showMsg(getString(R.string.msg_video_card_menu_reduce_ok))

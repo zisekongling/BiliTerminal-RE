@@ -123,4 +123,141 @@ class RecommendBatchStoreTest {
         RecommendBatchStore.resetCacheForTest()
         assertNull(RecommendBatchStore.loadFromDir(tempDir))
     }
+
+    @Test
+    fun missingArchiveColdLoadReturnsNull() {
+        var callbackCalled = false
+        var result: RecommendBatchStore.Snapshot? = snapshot(1)
+        val pending = mutableListOf<Runnable>()
+        val hit = RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            callbackCalled = true
+            result = it
+        }
+        assertEquals(false, hit)
+        assertEquals(1, pending.size)
+        pending.single().run()
+        assertEquals(true, callbackCalled)
+        assertNull(result)
+        assertEquals(true, RecommendBatchStore.isCacheInitialized())
+        assertNull(RecommendBatchStore.peekCached())
+    }
+
+    @Test
+    fun rebuildingBeforeTheColdReadFinishesNotifiesBothPages() {
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 11, cursor = "saved")) { it.run() }
+        RecommendBatchStore.resetCacheForTest()
+
+        val pending = mutableListOf<Runnable>()
+        val pages = mutableListOf<Pair<String, Int?>>()
+        assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += "old" to it?.nextPage
+        })
+        assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += "recreated" to it?.nextPage
+        })
+
+        pending.single().run()
+        assertEquals(listOf("old" to 11, "recreated" to 11), pages)
+        assertEquals("saved", RecommendBatchStore.peekCached()?.appCursor)
+    }
+
+    @Test
+    fun allColdWaitersAreAlsoNotifiedWhenThereIsNoArchive() {
+        val pending = mutableListOf<Runnable>()
+        val results = mutableListOf<RecommendBatchStore.Snapshot?>()
+        repeat(2) {
+            assertEquals(false, RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) { loaded ->
+                results += loaded
+            })
+        }
+        pending.single().run()
+        assertEquals(listOf(null, null), results)
+    }
+
+    @Test
+    fun clearingBetweenCallbacksPreventsNotifyingRemainingOldWaiters() {
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 11)) { it.run() }
+        RecommendBatchStore.resetCacheForTest()
+
+        val pending = mutableListOf<Runnable>()
+        val pages = mutableListOf<Int?>()
+        RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += it?.nextPage
+            RecommendBatchStore.clearInDir(tempDir)
+        }
+        RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            pages += it?.nextPage
+        }
+        pending.single().run()
+        assertEquals(listOf(11), pages)
+        assertNull(RecommendBatchStore.peekCached())
+    }
+
+    @Test
+    fun corruptArchiveIsDiscardedAndDeleted() {
+        val file = File(tempDir, "recommend_prev_batch.bin")
+        file.writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+        assertEquals(true, file.exists())
+
+        val loaded = RecommendBatchStore.loadFromDir(tempDir)
+        assertNull(loaded)
+        assertEquals(false, file.exists())
+    }
+
+    @Test
+    fun pendingAsyncWriteDoesNotBlockHotReadOrNextPersist() {
+        val pending = mutableListOf<Runnable>()
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 3, cursor = "c-3")) {
+            pending += it
+        }
+        // 第一笔写盘任务尚未执行（模拟慢写盘占用）
+        assertEquals(2, RecommendBatchStore.loadFromDir(tempDir)?.cards?.size)
+
+        // 再次提交新快照应立即返回并更新热缓存，且因串行队列复用 worker 不应额外启动第二条线程
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(4, page = 8, cursor = "c-8")) {
+            pending += it
+        }
+        assertEquals(1, pending.size)
+        val hot = RecommendBatchStore.loadFromDir(tempDir)
+        assertNotNull(hot)
+        assertEquals(4, hot!!.cards.size)
+        assertEquals(8, hot.nextPage)
+        assertEquals("c-8", hot.appCursor)
+
+        // 放行队列后，旧写被序号跳过，磁盘里只能是最新快照
+        pending.single().run()
+        RecommendBatchStore.resetCacheForTest()
+        val disk = RecommendBatchStore.loadFromDir(tempDir)
+        assertNotNull(disk)
+        assertEquals(4, disk!!.cards.size)
+        assertEquals(8, disk.nextPage)
+        assertEquals("c-8", disk.appCursor)
+    }
+
+    @Test
+    fun lateColdLoadCannotOverwriteNewerPersist() {
+        // 先落盘旧存档
+        RecommendBatchStore.persistAsyncToDir(tempDir, snapshot(2, page = 1, cursor = "old")) { it.run() }
+        RecommendBatchStore.resetCacheForTest()
+
+        val pending = mutableListOf<Runnable>()
+        var coldCallbackFired = false
+        val hit = RecommendBatchStore.loadAsyncFromDir(tempDir, { pending += it }) {
+            coldCallbackFired = true
+        }
+        assertEquals(false, hit)
+
+        // 冷读尚未完成时，用户刷新产生新快照
+        val newer = snapshot(5, page = 99, cursor = "new")
+        RecommendBatchStore.persistAsyncToDir(tempDir, newer) { pending += it }
+
+        // 放行所有排队任务：迟到的冷读必须被丢弃，不能覆写新快照
+        pending.forEach { it.run() }
+        assertEquals(false, coldCallbackFired)
+        val current = RecommendBatchStore.peekCached()
+        assertNotNull(current)
+        assertEquals(5, current!!.cards.size)
+        assertEquals(99, current.nextPage)
+        assertEquals("new", current.appCursor)
+    }
 }

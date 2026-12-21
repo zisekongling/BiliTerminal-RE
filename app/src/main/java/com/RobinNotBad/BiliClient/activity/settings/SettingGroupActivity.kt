@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 
 import android.app.Activity
 import android.content.Intent
@@ -48,6 +49,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
+import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -656,8 +658,15 @@ class SettingGroupActivity : RefreshListActivity() {
         } else descOf(node)
         when (node.kind) {
             AppearanceTree.Kind.TITLE -> title(name)
-            AppearanceTree.Kind.SWITCH -> switch(name, desc, node.key, node.default.toBoolean()) { checked ->
-                onSwitchEffect(node, checked)
+            AppearanceTree.Kind.SWITCH -> {
+                val default = if (node.key == SettingsKeys.UI_ROUND) {
+                    RoundScreenCompat.isRoundModeEnabled(this)
+                } else {
+                    node.default.toBoolean()
+                }
+                switch(name, desc, node.key, default) { checked ->
+                    onSwitchEffect(node, checked)
+                }
             }
             AppearanceTree.Kind.LIST -> {
                 val options = optionsOf(node.options)
@@ -1080,7 +1089,7 @@ class SettingGroupActivity : RefreshListActivity() {
      * 让另一行跟着变。
      */
     private fun onRoundListToggled(enabled: Boolean) {
-        val roundMode = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
         if (!RoundListSwitchPolicy.turnsOnRoundMode(roundMode, enabled)) return
         applyRoundMode(true)
         MsgUtil.showMsg(getString(R.string.msg_round_list_enable_round_mode))
@@ -1614,6 +1623,12 @@ class SettingGroupActivity : RefreshListActivity() {
         )
         input(getString(R.string.aria2_split), getString(R.string.aria2_split_desc), SettingsKeys.ARIA2_SPLIT, "input_int", "5")
 
+        input(getString(R.string.download_connections), getString(R.string.download_connections_desc),
+            SettingsKeys.DOWNLOAD_CONNECTIONS, "input_int", DownloadTraffic.DEFAULT_CONNECTIONS.toString()) { text ->
+            text.toIntOrNull()?.let {
+                SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
+            }
+        }
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {
             rebuild("download")
@@ -1816,7 +1831,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 强制走旧播放器。判据收在 player/PlayerUiSwitch.kt 的总闸里，留着 player_ui_new=true 的
         // 旧存档一律不生效。恢复入口前先看那份文件顶部的说明。
         switch("新版弹幕获取方式", getString(R.string.desc_new_danmaku_api), SharedPreferencesUtil.NEW_DANMAKU_API, true)
-        switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false)
+        switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, true)
         // 私信名字跑马灯（反馈 #490）：默认开；关掉则名字过长时回落省略号，
         // 但全局「文字跑马灯」总开关关着时本项依旧点不亮（见 ui/widget/MarqueeTextView.setMarqueeEnabled）。
         switch(

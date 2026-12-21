@@ -15,6 +15,13 @@ internal object CacheSizeEstimate {
         return sum.takeIf { it > 0 }
     }
 
+    /** 选档时不借用回退流的大小；实际下单后的估算才按回退结果计算。 */
+    fun row(data: DashData?, qn: Int?, audioOnly: Boolean): Long? {
+        if (data == null) return null
+        if (!audioOnly && (qn == null || qn <= 0 || data.getVideoStream(qn)?.id != qn)) return null
+        return dash(data, qn ?: 0, audioOnly)
+    }
+
     fun durl(segments: List<DownloadSegment>, singleSegmentOnly: Boolean = false): Long? {
         // 老下载器和 DASH 回退分支只收一个媒体地址；多段时不能冒充整个视频的预计大小。
         if (singleSegmentOnly && segments.size != 1) return null

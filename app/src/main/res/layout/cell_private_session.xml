@@ -26,16 +26,40 @@
         android:orientation="horizontal"
         android:padding="8dp">
 
-        <ImageView
-            android:id="@+id/userAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_marginEnd="6dp"
-            android:adjustViewBounds="true"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no"
-            android:scaleType="centerCrop"
-            android:src="@mipmap/akari" />
+        <FrameLayout
+            android:id="@+id/avatarContainer"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="4dp">
+
+            <ImageView
+                android:id="@+id/userAvatar"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="bottom|start"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:src="@mipmap/akari" />
+
+            <!-- 未读消息数角标：压在头像右上角，超过 99 显示 99+；没有未读或开关关闭时 GONE，不占位。 -->
+            <TextView
+                android:id="@+id/unreadBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="18dp"
+                android:layout_gravity="top|end"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:minWidth="18dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -80,8 +104,8 @@
                     android:singleLine="true"
                     android:textSize="12sp" />
 
-                <!-- 时间挪到这一行（反馈 #490）：名字那一行腾出来给名字用，时间与未读角标
-                     在同一行里各占一列，预览段让位。没有 session_ts 时保持 GONE、不占位。 -->
+                <!-- 时间挪到这一行（反馈 #490）：名字那一行腾出来给名字用，预览段让位。
+                     没有 session_ts 时保持 GONE、不占位。 -->
                 <TextView
                     android:id="@+id/sessionTime"
                     android:layout_width="wrap_content"
@@ -89,23 +113,6 @@
                     android:layout_marginStart="4dp"
                     android:alpha="0.6"
                     android:maxLines="1"
-                    android:textSize="10sp"
-                    android:visibility="gone" />
-
-                <!-- 未读角标：固定在条目右端一列，与昵称、时间互不重叠；没有未读时 GONE，不占位。
-                     文案由适配器从 strings.xml 取，这里不写 android:text（布局里不许写死中文）。 -->
-                <TextView
-                    android:id="@+id/unreadBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:gravity="center"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:paddingStart="4dp"
-                    android:paddingTop="1dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="1dp"
                     android:textSize="10sp"
                     android:visibility="gone" />
 

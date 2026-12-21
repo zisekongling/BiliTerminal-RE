@@ -16,6 +16,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
+import com.RobinNotBad.BiliClient.activity.base.adaptLegacyRefreshDistance
 import com.RobinNotBad.BiliClient.activity.search.SearchBangumiFragment
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardAdapter
@@ -23,6 +24,7 @@ import com.RobinNotBad.BiliClient.api.BangumiApi
 import com.RobinNotBad.BiliClient.api.BangumiIndexApi
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.PageSegmentPreferences
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
@@ -226,6 +228,7 @@ open class BangumiActivity : InstanceActivity() {
         for (i in LIST_TABS) {
             // 下拉刷新转圈统一到主题主色（SwipeRefreshLayout 默认色与主题无关）
             refreshes[i].setColorSchemeColors(ColorScheme.PRIMARY)
+            refreshes[i].adaptLegacyRefreshDistance()
             refreshes[i].isRefreshing = false
             recyclers[i].layoutManager = CustomLinearManager(this)
             recyclers[i].setHasFixedSize(true)
@@ -241,6 +244,7 @@ open class BangumiActivity : InstanceActivity() {
         SegmentedBarStyle.applyTrack(tabBar)
         // 整条可以按住横向拖动切换（三格等宽，扫到哪格就选哪格）
         SegmentedBarStyle.installDrag(tabBar)
+        refreshSegmentBarVisibility()
 
         refreshes[TAB_RECOMMEND].setOnRefreshListener { loadRecommend(true) }
         refreshes[TAB_FOLLOWING].setOnRefreshListener { loadFollowing(true) }
@@ -265,6 +269,7 @@ open class BangumiActivity : InstanceActivity() {
      */
     override fun onResume() {
         super.onResume()
+        refreshSegmentBarVisibility()
         if (followingNotLogin && SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) != 0L) {
             followingNotLogin = false
             loaded[TAB_FOLLOWING] = false
@@ -291,6 +296,12 @@ open class BangumiActivity : InstanceActivity() {
 
     // ===================== 页签 =====================
 
+    private fun refreshSegmentBarVisibility() {
+        val page = if (isMovie) PageSegmentPreferences.Page.MOVIE else PageSegmentPreferences.Page.BANGUMI
+        findViewById<View>(R.id.tabBar).visibility =
+            if (PageSegmentPreferences.isShown(page)) View.VISIBLE else View.GONE
+    }
+
     private fun switchTab(tab: Int) {
         currentTab = tab
         // 换页时先收起上一个页签留下的空态/失败态提示，避免「切过来先看到别人的报错」
@@ -309,7 +320,12 @@ open class BangumiActivity : InstanceActivity() {
 
         when (tab) {
             TAB_RECOMMEND -> if (!loaded[TAB_RECOMMEND]) loadRecommend(true) else renderEmpty()
-            TAB_FOLLOWING -> if (!loaded[TAB_FOLLOWING]) loadFollowing(true) else renderEmpty()
+            TAB_FOLLOWING -> {
+                // 详情页刚追番时，返回触发的静默请求可能仍读到旧空表，切回时允许重查。
+                if (!loaded[TAB_FOLLOWING] || (followingList.isEmpty() && !followingSilentRefreshing && !followingLoading)) {
+                    loadFollowing(true)
+                } else renderEmpty()
+            }
             TAB_INDEX -> if (!loaded[TAB_INDEX]) loadIndex(true) else renderEmpty()
             TAB_SEARCH -> {
                 ensureSearchTab()
@@ -551,6 +567,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 followingError = false
                 val items = cards ?: emptyList()
+                val prevSize = followingList.size
                 if (reset) followingList.clear()
                 followingList.addAll(items)
                 followingPage = page + 1
@@ -559,8 +576,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (followingAdapter == null) {
                     followingAdapter = VideoCardAdapter(this, followingList)
                     recyclers[TAB_FOLLOWING].adapter = followingAdapter
-                } else {
+                } else if (reset) {
                     followingAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    followingAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }
@@ -678,6 +697,7 @@ open class BangumiActivity : InstanceActivity() {
                 }
                 indexError = false
                 val items = cards ?: emptyList()
+                val prevSize = indexList.size
                 if (reset) indexList.clear()
                 indexList.addAll(items)
                 indexPage = page + 1
@@ -686,8 +706,10 @@ open class BangumiActivity : InstanceActivity() {
                 if (indexAdapter == null) {
                     indexAdapter = VideoCardAdapter(this, indexList)
                     recyclers[TAB_INDEX].adapter = indexAdapter
-                } else {
+                } else if (reset) {
                     indexAdapter?.notifyDataSetChanged()
+                } else if (items.isNotEmpty()) {
+                    indexAdapter?.notifyCardsInserted(prevSize, items.size)
                 }
                 renderEmpty()
             }

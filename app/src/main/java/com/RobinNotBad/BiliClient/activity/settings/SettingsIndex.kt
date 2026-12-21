@@ -221,7 +221,7 @@ object SettingsIndex {
 
         private fun browseEntries() {
             page("menu", R.string.reorganize_groups_menu, R.string.settingtext_settinggroupactivity_041,
-                "content", SettingMenuActivity::class.java, "启动页 首页 菜单设置 菜单排序")
+                "content", SettingMenuActivity::class.java, "启动页与菜单 启动页 首页 菜单设置 菜单排序")
             page("myspace", R.string.pagename_settingmyspaceactivity_001, R.string.settingtext_settingsindex_007,
                 "content", SettingMySpaceActivity::class.java)
             page("info", R.string.pagename_settinginfoactivity_001, R.string.settingtext_settinggroupactivity_044,
@@ -324,6 +324,8 @@ object SettingsIndex {
             item(group, "legacy_downloader", R.string.settingtext_settinggroupactivity_052, R.string.settingtext_settingsindex_022, SettingsKeys.DEV_DOWNLOAD_OLD)
             item(group, "reconnect", R.string.download_auto_reconnect, R.string.download_auto_reconnect_desc, SettingsKeys.DOWNLOAD_AUTO_RECONNECT)
             item(group, "split", R.string.aria2_split, R.string.settingtext_settingsindex_025, SettingsKeys.ARIA2_SPLIT)
+            item(group, "connections", R.string.download_connections, R.string.download_connections_desc,
+                SettingsKeys.DOWNLOAD_CONNECTIONS, "并发 线程数")
             item(group, "parallel", R.string.settingtext_settinggroupactivity_054, R.string.settingtext_settingsindex_027,
                 SettingsKeys.PARALLEL_DOWNLOAD_VIDEOS, "最大同时下载数")
         }
