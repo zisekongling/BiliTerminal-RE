@@ -1831,7 +1831,7 @@ class SettingGroupActivity : RefreshListActivity() {
         // 强制走旧播放器。判据收在 player/PlayerUiSwitch.kt 的总闸里，留着 player_ui_new=true 的
         // 旧存档一律不生效。恢复入口前先看那份文件顶部的说明。
         switch("新版弹幕获取方式", getString(R.string.desc_new_danmaku_api), SharedPreferencesUtil.NEW_DANMAKU_API, true)
-        switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false)
+        switch("私信未读标记", getString(R.string.desc_private_msg_unread_badge_enable), SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, true)
         // 私信名字跑马灯（反馈 #490）：默认开；关掉则名字过长时回落省略号，
         // 但全局「文字跑马灯」总开关关着时本项依旧点不亮（见 ui/widget/MarqueeTextView.setMarqueeEnabled）。
         switch(

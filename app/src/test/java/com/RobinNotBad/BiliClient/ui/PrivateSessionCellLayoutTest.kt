@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui
 
+import com.RobinNotBad.BiliClient.adapter.message.PrivateMsgSessionsAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -136,12 +137,15 @@ class PrivateSessionCellLayoutTest {
         assertEquals("没有 session_ts 的会话不显示时间", "gone", time.getAttribute("android:visibility"))
     }
 
-    /** 角标是独立的一列：不在昵称子树里，也不拼成 Span（#397 的核心口径，本轮不变）。 */
+    /** 角标压在头像右上角：在 avatarContainer 内作为 userAvatar 的兄弟，不再占预览行，也不落在昵称子树里。 */
     @Test
-    fun unreadBadgeIsIndependentColumn() {
+    fun unreadBadgeOverlaysAvatarTopEnd() {
         val name = byId("userName")
-        val desc = byId("userDesc")
+        val avatar = byId("userAvatar")
+        val container = byId("avatarContainer")
         val badge = byId("unreadBadge")
+        assertNotNull("cell_private_session.xml 里找不到 avatarContainer", container)
+        assertNotNull("cell_private_session.xml 里找不到 userAvatar", avatar)
         assertNotNull("cell_private_session.xml 里找不到 unreadBadge", badge)
         badge!!
         assertTrue("unreadBadge 必须是 TextView", badge.tagName.endsWith("TextView"))
@@ -150,22 +154,32 @@ class PrivateSessionCellLayoutTest {
             badge in all(name!!),
         )
         assertSame(
-            "unreadBadge 必须是「预览 + 时间」那一行的兄弟，才能在条目右端占一列",
-            desc!!.parentNode,
+            "unreadBadge 必须与 userAvatar 同在 avatarContainer 里",
+            avatar!!.parentNode,
             badge.parentNode,
+        )
+        assertSame(
+            "avatarContainer 必须是 unreadBadge 的直接父容器",
+            container,
+            badge.parentNode,
+        )
+        assertEquals(
+            "unreadBadge 必须压在头像右上角",
+            "top|end",
+            badge.getAttribute("android:layout_gravity"),
         )
     }
 
-    /** 预览让位、角标与时间都不让：预览 0dp + weight=1。 */
+    /** 预览让位、时间不让：预览 0dp + weight=1。 */
     @Test
-    fun previewYieldsWidthAndBadgeDoesNot() {
+    fun previewYieldsWidthAndTimeDoesNot() {
         val desc = byId("userDesc")
         val badge = byId("unreadBadge")
         assertNotNull("cell_private_session.xml 里找不到 userDesc", desc)
         desc!!
         assertEquals("最后一条消息的预览必须让位（0dp）", "0dp", desc.getAttribute("android:layout_width"))
         assertEquals("最后一条消息的预览必须占用剩余宽度", "1", desc.getAttribute("android:layout_weight"))
-        assertEquals("角标宽度必须由自己决定，不能被预览挤掉", "wrap_content", badge!!.getAttribute("android:layout_width"))
+        assertEquals("角标宽度必须由自己决定，好兼容一位/两位/99+", "wrap_content", badge!!.getAttribute("android:layout_width"))
         assertEquals(
             "时间宽度也必须由自己决定（不参与让位），否则会被挤成 0 宽",
             "wrap_content",
@@ -173,21 +187,22 @@ class PrivateSessionCellLayoutTest {
         )
     }
 
-    /** 没有未读时不占位：默认 GONE；文案从 strings.xml 取，布局里不写 android:text。 */
+    /** 没有未读时不占位：默认 GONE；数字由适配器动态填入，布局里不写 android:text。 */
     @Test
-    fun badgeIsGoneByDefaultAndTextComesFromResources() {
+    fun badgeIsGoneByDefaultAndHasNoHardcodedText() {
         val badge = byId("unreadBadge")
         assertNotNull("cell_private_session.xml 里找不到 unreadBadge", badge)
         badge!!
-        assertEquals("没有未读时角标必须 GONE（GONE 才不占位，INVISIBLE 会留一段空白）", "gone", badge.getAttribute("android:visibility"))
-        assertEquals("布局里不许写死角标文案，值由适配器从 strings.xml 取", "", badge.getAttribute("android:text"))
+        assertEquals("没有未读时角标必须 GONE（GONE 才不占位）", "gone", badge.getAttribute("android:visibility"))
+        assertEquals("布局里不许写死角标文案，值由适配器按未读数填入", "", badge.getAttribute("android:text"))
         assertEquals("角标必须单行", "1", badge.getAttribute("android:maxLines"))
     }
 
     /**
      * 适配器必须真的绑上这些 id，并且：
      * 1) 不再把角标拼进昵称的 Spannable（#397 的旧做法）；
-     * 2) 绑定时按「私信名字跑马灯」开关决定昵称要不要滚（#490）。
+     * 2) 绑定时按「私信名字跑马灯」开关决定昵称要不要滚（#490）；
+     * 3) 角标开关默认开启。
      */
     @Test
     fun adapterBindsBadgeAndMarqueeSwitch() {
@@ -206,16 +221,19 @@ class PrivateSessionCellLayoutTest {
             "跑马灯开关必须走 SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE，别在调用点写死字符串键",
             src.contains("SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE"),
         )
+        assertTrue(
+            "私信未读角标开关必须默认开启",
+            src.contains("PRIVATE_MSG_UNREAD_BADGE_ENABLE, true"),
+        )
     }
 
-    /** 角标文案必须存在于 values/strings.xml（用户可见文案不许硬编码在代码里）。 */
+    /** 未读数文案超过 99 时截断为 99+。 */
     @Test
-    fun badgeTextExistsInStringsXml() {
-        assertTrue("找不到 ${strings.path}", strings.isFile)
-        val text = strings.readText()
-        val key = "text_private_session_unread_badge"
-        val value = Regex("<string name=\"$key\"[^>]*>([^<]*)</string>").find(text)?.groupValues?.get(1)
-        assertNotNull("values/strings.xml 缺少 $key", value)
-        assertTrue("$key 不能是空串", value!!.isNotBlank())
+    fun formatUnreadCountCapsAt99Plus() {
+        assertEquals("1", PrivateMsgSessionsAdapter.formatUnreadCount(1))
+        assertEquals("12", PrivateMsgSessionsAdapter.formatUnreadCount(12))
+        assertEquals("99", PrivateMsgSessionsAdapter.formatUnreadCount(99))
+        assertEquals("99+", PrivateMsgSessionsAdapter.formatUnreadCount(100))
+        assertEquals("99+", PrivateMsgSessionsAdapter.formatUnreadCount(999))
     }
 }

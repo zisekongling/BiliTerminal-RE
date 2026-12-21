@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.message.PrivateMsgActivity
@@ -60,14 +61,22 @@ class PrivateMsgSessionsAdapter(
     private val sessionMenuHost: OptionalFeatures.ChatSessionMenuHost? = null
 ) : RecyclerView.Adapter<PrivateMsgSessionsAdapter.PrivateMsgSessionsHolder>() {
 
-    private val cardRoundRadius: Int = context.resources.getDimension(R.dimen.card_round).toInt()
+    private val badgeCornerRadius: Float = 6f * context.resources.displayMetrics.density
 
     companion object {
-        private const val BADGE_TEXT_COLOR = Color.WHITE
+        private const val BADGE_TEXT_DARK = 0xFF1A1A1A.toInt()
 
         // 角标底色取当前主题的主色。写成 getter 而不是 val 快照：换主题时 ColorScheme 会重算色表，
         // 快照会一直留着旧色（26.11.19 那批主题化改动里同类问题踩过一次）。
         private val BADGE_BG_COLOR: Int get() = ColorScheme.PRIMARY
+
+        /** 未读数文案：超过 99 显示 99+，避免角标在手表小头像上撑得过宽。 */
+        internal fun formatUnreadCount(unread: Int): String =
+            if (unread > 99) "99+" else unread.toString()
+
+        /** 根据角标底色亮度挑深/浅文字色：B站粉等亮底用深字，蓝/紫等暗底用白字。 */
+        private fun badgeTextColorFor(bgColor: Int): Int =
+            if (ColorUtils.calculateLuminance(bgColor) >= 0.25) BADGE_TEXT_DARK else Color.WHITE
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PrivateMsgSessionsHolder {
@@ -153,16 +162,11 @@ class PrivateMsgSessionsAdapter(
                     SharedPreferencesUtil.PRIVATE_MSG_NAME_MARQUEE, true
                 )
             )
-            // 未读角标（反馈 #397）：原先它是拼在昵称文本尾部的一个 ReplacementSpan，
-            // 而昵称是 singleLine + ellipsize=end，名字一长就连角标一起被省略
-            // （OPPO Watch SE 圆屏 + 0.87 缩放下只剩一竖）。现在角标是独立的一列 View，
-            // 昵称再长也只是把自己省略掉，压不到它。
-            bindUnreadBadge(
-                holder.badgeText,
-                unread > 0 && SharedPreferencesUtil.getBoolean(
-                    SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, false
-                )
+            // 未读消息数角标：压在头像右上角，受「私信未读标记」开关控制（默认开启）。
+            val showBadge = unread > 0 && SharedPreferencesUtil.getBoolean(
+                SharedPreferencesUtil.PRIVATE_MSG_UNREAD_BADGE_ENABLE, true
             )
+            bindUnreadBadge(holder.badgeText, if (showBadge) unread else 0)
 
             val avatarUrl = when {
                 isSystem -> msgContent.accountAvatar
@@ -214,27 +218,25 @@ class PrivateMsgSessionsAdapter(
     }
 
     /**
-     * 绑定未读角标（反馈 #397）。
-     *
-     * 角标是条目右端独立的一列 View，不再是昵称文本的一部分：昵称再长也只是把自己
-     * 省略掉，压不到角标（布局见 cell_private_session.xml 里预览那一行的注释）。
+     * 绑定头像右上角的未读消息数角标。
      *
      * 底色在代码里画而不写成 drawable 资源：它要取当前主题的主色 ColorScheme.PRIMARY，
-     * 资源里只能写死一个颜色；圆角沿用 card_round，与卡片本身一致，换圆角档也跟着变。
+     * 文字色按底色亮度自动取深色或白色；圆角用 6dp 圆角方块，与消息页视觉样式一致。
      * 每次绑定新画一个 GradientDrawable：只在绑定时用、不在绘制路径上（同 ThemeTint 的做法）。
      */
-    private fun bindUnreadBadge(badge: TextView, show: Boolean) {
-        if (!show) {
-            // GONE 而不是 INVISIBLE：没有未读时这个位置不该占位，否则预览文字凭空短一截
+    private fun bindUnreadBadge(badge: TextView, unread: Int) {
+        if (unread <= 0) {
+            // GONE 而不是 INVISIBLE：没有未读或开关关闭时不占位
             badge.visibility = View.GONE
             return
         }
-        badge.text = context.getString(R.string.text_private_session_unread_badge)
-        badge.setTextColor(BADGE_TEXT_COLOR)
+        val bgColor = BADGE_BG_COLOR
+        badge.text = formatUnreadCount(unread)
+        badge.setTextColor(badgeTextColorFor(bgColor))
         badge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = cardRoundRadius.toFloat()
-            setColor(BADGE_BG_COLOR)
+            cornerRadius = badgeCornerRadius
+            setColor(bgColor)
         }
         badge.visibility = View.VISIBLE
     }
