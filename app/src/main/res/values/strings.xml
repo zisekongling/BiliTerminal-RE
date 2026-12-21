@@ -71,6 +71,13 @@
     <string name="setting_immersive_fullscreen">沉浸式全屏</string>
     <string name="desc_setting_immersive_fullscreen">隐藏状态栏和导航栏，页面和播放画面铺满整块屏幕（导航栏不再单独占一条黑边）。\n注意：手表底部导航栏是返回的主要手段，全屏后从屏幕边缘滑动可能需要划两次才有反应（第一次是把导航栏唤出来）。觉得别扭就关掉这个开关，恢复原来的样子。</string>
     <string name="setting_topbar_height">顶栏高度</string>
+    <string name="setting_page_segments_title">顶部横滑选择条</string>
+    <string name="setting_page_segments_desc">只控制此页顶部选择条的显示，不改变原有手势。</string>
+    <string name="setting_page_segments_search">搜索页</string>
+    <string name="setting_page_segments_user">UP 主主页</string>
+    <string name="setting_page_segments_bangumi">番剧页</string>
+    <string name="setting_page_segments_movie">电影页</string>
+    <string name="search_category_page_title">搜索-%1$s</string>
     <string name="desc_setting_topbar_height">单位 dp，0 为跟随内容（默认，与改动前完全一致）。\n调大后顶栏变高，顶栏的点击 / 长按 / 双击范围也一起变大；内容不够高时补空白，不会压扁标题。\n圆屏模式下只向下补空白（时钟在上、标题在下那套排版不动）；播放器页与短视频页自带顶栏，不接这个设置。</string>
     <string name="desc_setting_color_mode">7 套主题都有暗色与亮色两个版本。亮色适合白天和室外强光；播放器始终保持暗色。</string>
     <string name="desc_setting_ambient_glow">在页面边缘铺一层随主题配色变化的柔和光晕（默认在顶部，可在下方「光晕位置」调整）。只用静态渐变绘制（无模糊、无动画），开销很小；低端设备如觉得卡顿可关闭。\n推荐同时开启下方的「玻璃质感」，光晕才能透过卡片。</string>
