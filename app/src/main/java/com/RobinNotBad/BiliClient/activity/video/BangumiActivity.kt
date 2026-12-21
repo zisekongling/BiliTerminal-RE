@@ -320,7 +320,12 @@ open class BangumiActivity : InstanceActivity() {
 
         when (tab) {
             TAB_RECOMMEND -> if (!loaded[TAB_RECOMMEND]) loadRecommend(true) else renderEmpty()
-            TAB_FOLLOWING -> if (!loaded[TAB_FOLLOWING]) loadFollowing(true) else renderEmpty()
+            TAB_FOLLOWING -> {
+                // 详情页刚追番时，返回触发的静默请求可能仍读到旧空表，切回时允许重查。
+                if (!loaded[TAB_FOLLOWING] || (followingList.isEmpty() && !followingSilentRefreshing && !followingLoading)) {
+                    loadFollowing(true)
+                } else renderEmpty()
+            }
             TAB_INDEX -> if (!loaded[TAB_INDEX]) loadIndex(true) else renderEmpty()
             TAB_SEARCH -> {
                 ensureSearchTab()

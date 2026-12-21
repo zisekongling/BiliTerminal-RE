@@ -29,17 +29,26 @@ public class BangumiApi {
      */
     public static final String FOLLOW_KEY_PREFIX = "bangumi_follow_";
 
-    public static int getFollowingList(int page, List<VideoCard> cardList) throws JSONException, IOException {
-        String url = "https://api.bilibili.com/x/space/bangumi/follow/list?type=1&follow_status=0&pn=" + page
-                + "&ps=15&vmid=" + SharedPreferencesUtil.getLong("mid", 0);
+    // 公开快照 bilibili-API/docs/user/space.md 的追番明细只按类型和用户查询，不额外限制观看状态。
+    static String followingUrl(long mid, int page, int size) {
+        return "https://api.bilibili.com/x/space/bangumi/follow/list?type=1&pn=" + page
+                + "&ps=" + size + "&vmid=" + mid;
+    }
 
+    static JSONArray followingItems(JSONObject data, int page) throws JSONException {
+        JSONArray items = data.isNull("list") ? new JSONArray() : data.getJSONArray("list");
+        if (page == 1 && items.length() == 0 && data.optInt("total") > 0) {
+            throw new JSONException("追番总数与首页内容不一致");
+        }
+        return items;
+    }
+
+    public static int getFollowingList(int page, List<VideoCard> cardList) throws JSONException, IOException {
+        String url = followingUrl(SharedPreferencesUtil.getLong("mid", 0), page, 15);
         JSONObject all = NetWorkUtil.getJson(url);
         if (all.getInt("code") != 0) throw new JSONException(all.getString("message"));
 
-        JSONObject data = all.getJSONObject("data");
-        if (!data.has("list") || data.isNull("list")) return 1;
-
-        JSONArray list = data.getJSONArray("list");
+        JSONArray list = followingItems(all.getJSONObject("data"), page);
         if (list.length() == 0) return 1;
 
         for (int i = 0; i < list.length(); i++) {
@@ -70,8 +79,7 @@ public class BangumiApi {
         if (mid == 0) return result;
 
         for (int page = 1; page <= FOLLOW_MAX_PAGES; page++) {
-            String url = "https://api.bilibili.com/x/space/bangumi/follow/list?type=1&follow_status=0&pn=" + page
-                    + "&ps=" + FOLLOW_PAGE_SIZE + "&vmid=" + mid;
+            String url = followingUrl(mid, page, FOLLOW_PAGE_SIZE);
             ArrayList<FollowedBangumi> pageList = parseFollowingList(NetWorkUtil.getJson(url));
             result.addAll(pageList);
             if (pageList.size() < FOLLOW_PAGE_SIZE) break;

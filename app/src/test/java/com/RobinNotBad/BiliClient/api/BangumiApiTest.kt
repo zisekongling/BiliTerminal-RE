@@ -14,6 +14,23 @@ import org.junit.Test
  * 或者把没开播的番当成更新（每次打开应用都弹）。只测纯解析，不发网络请求。
  */
 class BangumiApiTest {
+    @Test
+    fun 追番明细按账号和类型分页不限制观看状态() {
+        assertEquals("https://api.bilibili.com/x/space/bangumi/follow/list?type=1&pn=2&ps=15&vmid=42",
+            BangumiApi.followingUrl(42L, 2, 15))
+    }
+
+    @Test(expected = JSONException::class)
+    fun 有追番但首页为空时走加载失败重试() {
+        BangumiApi.followingItems(JSONObject("""{"total":1,"list":[]}"""), 1)
+    }
+
+    @Test
+    fun 真实空表和末页仍正常结束() {
+        assertEquals(0, BangumiApi.followingItems(JSONObject("""{"total":0,"list":null}"""), 1).length())
+        assertEquals(0, BangumiApi.followingItems(JSONObject("""{"total":1,"list":[]}"""), 2).length())
+    }
+
 
     private fun item(
         mediaId: Long,
