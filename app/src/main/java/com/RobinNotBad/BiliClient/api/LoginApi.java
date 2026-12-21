@@ -154,7 +154,8 @@ public class LoginApi {
         return new JSONObject(NetWorkUtil.post(url, body, NetWorkUtil.webHeaders).body().string());
     }
 
-    public static JSONObject smsLogin(String phone, String code, String captchaKey) throws IOException, JSONException {
+    /** 网页短信登录。调用方负责关闭响应，并核对本次响应的 Set-Cookie。 */
+    public static Response smsLogin(String phone, String code, String captchaKey) throws IOException {
         String url = "https://passport.bilibili.com/x/passport-login/web/login/sms";
         String body = new NetWorkUtil.FormData()
                 .put("cid", "86")
@@ -164,7 +165,7 @@ public class LoginApi {
                 .put("captcha_key", captchaKey != null ? captchaKey : "")
                 .put("keep", "1")
                 .toString();
-        return new JSONObject(NetWorkUtil.post(url, body, NetWorkUtil.webHeaders).body().string());
+        return NetWorkUtil.postLoginForm(url, body);
     }
 
     // ==================== APP 端短信登录 ====================
@@ -262,10 +263,10 @@ public class LoginApi {
     }
 
     /** APP 端短信验证码登录。成功返回 `data.token_info`（access_token / refresh_token）与 `cookie_info`。 */
-    public static JSONObject smsLoginApp(String phone, String loginSessionId, String code, String captchaKey)
+    public static Response smsLoginApp(String phone, String loginSessionId, String code, String captchaKey)
             throws IOException, JSONException {
         String body = buildSmsLoginAppForm(phone, loginSessionId, code, captchaKey).toString();
-        return new JSONObject(NetWorkUtil.post(SMS_LOGIN_APP_URL, body, NetWorkUtil.webHeaders).body().string());
+        return NetWorkUtil.postLoginForm(SMS_LOGIN_APP_URL, body);
     }
 
     /**

@@ -857,7 +857,18 @@ public class NetWorkUtil {
     }
 
     private static Response executePost(String url, List<String> headers, String contentType, RequestBody body) throws IOException {
-        OkHttpClient client = getOkHttpInstance();
+        return executePost(url, headers, contentType, body, getOkHttpInstance());
+    }
+
+    /** 登录回包由调用方验完整后统一交给账号管理器，不能让拦截器提前覆盖现有会话。 */
+    public static Response postLoginForm(String url, String data) throws IOException {
+        String type = "application/x-www-form-urlencoded";
+        RequestBody body = RequestBody.create(MediaType.parse(type + "; charset=utf-8"), data);
+        return executePost(url, webHeaders, type, body, getIsolatedClient());
+    }
+
+    private static Response executePost(String url, List<String> headers, String contentType,
+                                        RequestBody body, OkHttpClient client) throws IOException {
         Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).post(body);
         for (int i = 0; i < headers.size(); i += 2) {
             String key = headers.get(i);

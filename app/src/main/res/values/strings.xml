@@ -1572,7 +1572,8 @@
     <string name="msg_login_status_passwordloginfragment_013">登录信息不完整（缺少用户 ID），请重试</string>
     <string name="msg_login_status_smsloginfragment_001">请输入正确的手机号</string>
     <string name="msg_login_status_smsloginfragment_002">请输入手机号和验证码</string>
-    <string name="msg_login_status_smsloginfragment_003">请先完成人机验证</string>
+    <string name="msg_login_status_smsloginfragment_003">请先用当前手机号获取短信验证码</string>
+    <string name="msg_sms_credentials_incomplete">未取得完整登录信息，请重试或改用扫码登录</string>
     <string name="msg_login_status_smsloginfragment_004">正在发送验证码...</string>
     <string name="msg_login_status_smsloginfragment_005">验证码已发送，请查收短信</string>
     <string name="msg_login_status_smsloginfragment_006">接口异常</string>
