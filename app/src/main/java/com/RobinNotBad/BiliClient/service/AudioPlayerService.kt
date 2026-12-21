@@ -31,7 +31,7 @@ import com.RobinNotBad.BiliClient.player.AudioMediaSession
 import com.RobinNotBad.BiliClient.player.IjkAudioOptions
 import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.PlayQueueMode
-import com.RobinNotBad.BiliClient.player.PlayerRequestPolicy
+import com.RobinNotBad.BiliClient.player.audio.AudioPlaybackSource
 import com.RobinNotBad.BiliClient.player.PlayerVolumePolicy
 import com.RobinNotBad.BiliClient.player.PlayerVolumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioAbLoopPolicy
@@ -66,7 +66,6 @@ import com.RobinNotBad.BiliClient.util.CacheSegmentStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
-import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PlaybackWakeLock
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -117,6 +116,7 @@ class AudioPlayerService : Service() {
     }
 
     private var consecutiveFailures = 0
+    private val audioSource = AudioPlaybackSource()
     private var currentCandidates: List<String> = emptyList()
     private var currentCandidateIndex = 0
     private var currentTrackRef: AudioTrack? = null
@@ -871,21 +871,11 @@ class AudioPlayerService : Service() {
         }
 
         try {
-            if (isLocalFile) {
-                mp.dataSource = dataSource
-            } else {
-                val host = try { java.net.URI(dataSource).host ?: "" } catch (_: Throwable) { "" }
-                val headers = PlayerRequestPolicy.buildHeaders(
-                    thirdParty = false,
-                    bilibiliHost = NetWorkUtil.isBilibiliHost(host),
-                    secure = dataSource.startsWith("https://", ignoreCase = true),
-                    cookies = SharedPreferencesUtil.getString("cookies", ""),
-                    thirdPartyReferer = null,
-                    thirdPartyUserAgent = null
-                )
-                mp.setDataSource(dataSource, headers)
-                mainHandler.postDelayed(startupWatchdog, STARTUP_WATCHDOG_MS)
+            // 本地文件直读；在线只把回环地址交给 IJK，签名直链和凭据留在应用网络层。
+            mp.dataSource = audioSource.open(dataSource, isLocalFile) {
+                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
             }
+            if (!isLocalFile) mainHandler.postDelayed(startupWatchdog, STARTUP_WATCHDOG_MS)
             mp.prepareAsync()
         } catch (t: Throwable) {
             Logu.e(TAG, "设置数据源失败：${t.message}")
@@ -1685,6 +1675,8 @@ class AudioPlayerService : Service() {
     }
 
     private fun releasePlayer() {
+        mainHandler.removeCallbacks(startupWatchdog)
+        audioSource.close()
         eqController.release()
         gainController.release()
         val mp = ijkPlayer
