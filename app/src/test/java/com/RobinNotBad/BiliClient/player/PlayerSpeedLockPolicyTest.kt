@@ -70,6 +70,14 @@ class PlayerSpeedLockPolicyTest {
     }
 
     @Test
+    fun `拖入提示跟随已锁定胶囊的不透明度，只有压住待锁定时高亮`() {
+        val locked = PlayerSpeedLockPolicy.CapsuleMode.LOCKED.hintAlpha
+        assertEquals(0.6f, locked, 0f)
+        assertEquals(locked, PlayerSpeedLockPolicy.CapsuleMode.BOOST_OFFER.hintAlpha, 0f)
+        assertEquals(1f, PlayerSpeedLockPolicy.CapsuleMode.RELEASE_TO_LOCK.hintAlpha, 0f)
+    }
+
+    @Test
     fun capsuleFollowsLongPressHoverAndLockTransitions() {
         val hidden = PlayerSpeedLockPolicy.CapsuleMode.HIDDEN
         val offer = PlayerSpeedLockPolicy.CapsuleMode.BOOST_OFFER

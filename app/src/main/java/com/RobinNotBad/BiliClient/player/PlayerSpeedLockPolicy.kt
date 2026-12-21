@@ -10,14 +10,14 @@ import kotlin.math.abs
  */
 object PlayerSpeedLockPolicy {
     const val LOCKED_SPEED = 3.0f
-    /** 锁定后常驻胶囊的透明度；长按候选项与手指压上去时保持不透明，方便看清可操作状态。 */
+    /** 以「点我解除3X锁定」为准的胶囊透明度。长按拖入提示与横滑取消提示共用。 */
     const val LOCKED_ALPHA = 0.6f
 
-    enum class CapsuleMode {
-        HIDDEN,
-        BOOST_OFFER,
-        RELEASE_TO_LOCK,
-        LOCKED,
+    enum class CapsuleMode(val hintAlpha: Float) {
+        HIDDEN(1f),
+        BOOST_OFFER(LOCKED_ALPHA),
+        RELEASE_TO_LOCK(1f), // 手指已压上锁定区：保持高亮，提示此时松手才会锁定。
+        LOCKED(LOCKED_ALPHA),
     }
 
     data class State(

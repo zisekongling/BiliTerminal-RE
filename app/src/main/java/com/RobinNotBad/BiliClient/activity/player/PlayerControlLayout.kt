@@ -34,6 +34,7 @@ import com.RobinNotBad.BiliClient.player.PlayerLivePolicy
 import com.RobinNotBad.BiliClient.player.PlayerNewUiController
 import com.RobinNotBad.BiliClient.player.PlayerSeekStepPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSlider
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceBinder
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
@@ -111,6 +112,7 @@ internal fun PlayerActivity.findview() {
     swipe_seek_playhead = findViewById(R.id.swipe_seek_playhead)
     styleSwipeSeekBar()
     seek_cancel_hint = findViewById(R.id.seek_cancel_hint)
+    seek_cancel_hint.alpha = PlayerSpeedLockPolicy.LOCKED_ALPHA
     loading_text0 = findViewById(R.id.loading_text0)
     loading_text1 = findViewById(R.id.loading_text1)
     text_title = findViewById(R.id.text_title)

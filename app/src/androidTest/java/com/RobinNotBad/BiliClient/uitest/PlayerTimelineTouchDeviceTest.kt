@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.RobinNotBad.BiliClient.player.PlayerArcProgressView
 import com.RobinNotBad.BiliClient.player.PlayerTimelineTouch
+import com.RobinNotBad.BiliClient.player.PlayerSpeedLockPolicy
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Assume.assumeTrue
@@ -86,6 +87,8 @@ class PlayerTimelineTouchDeviceTest {
                         val t = SystemClock.uptimeMillis() + index * 1_000L
                         event(surface, MotionEvent.ACTION_DOWN, w * first, sy, t, t)
                         event(surface, MotionEvent.ACTION_MOVE, w * (first + .2f), sy, t, t + 30L)
+                        assertEquals(View.VISIBLE, a.seek_cancel_hint.visibility)
+                        assertEquals(PlayerSpeedLockPolicy.CapsuleMode.LOCKED.hintAlpha, a.seek_cancel_hint.alpha, 0f)
                         assertEquals(before, a.video_now) // 预览不能提前提交
                         event(surface, MotionEvent.ACTION_UP, w * (first + .25f), sy, t, t + 60L)
                         val expected = before + (max * if (damping) .0625f else .25f).toInt()

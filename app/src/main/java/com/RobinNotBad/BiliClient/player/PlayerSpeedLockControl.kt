@@ -206,7 +206,7 @@ internal fun PlayerActivity.updateSpeedLockHint() {
     )
     if (mode == PlayerSpeedLockPolicy.CapsuleMode.HIDDEN) {
         if (hint.visibility != View.GONE) hint.visibility = View.GONE
-        if (hint.alpha != 1f) hint.alpha = 1f
+        if (hint.alpha != mode.hintAlpha) hint.alpha = mode.hintAlpha
         return
     }
     val textRes = when (mode) {
@@ -218,9 +218,5 @@ internal fun PlayerActivity.updateSpeedLockHint() {
     if (hint.visibility != View.VISIBLE) hint.visibility = View.VISIBLE
     hint.setText(textRes)
     hint.contentDescription = getString(textRes)
-    hint.alpha = if (mode == PlayerSpeedLockPolicy.CapsuleMode.LOCKED) {
-        PlayerSpeedLockPolicy.LOCKED_ALPHA
-    } else {
-        1f
-    }
+    hint.alpha = mode.hintAlpha
 }
