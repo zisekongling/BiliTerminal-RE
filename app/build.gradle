@@ -162,11 +162,13 @@ android {
         standard {
             dimension 'channel'
             buildConfigField "boolean", "COEXIST", "false"
+            manifestPlaceholders += [launcherReEnabled: "true", launcherClassicEnabled: "false"]
         }
         coexist {
             dimension 'channel'
             applicationIdSuffix ".coexist"
             buildConfigField "boolean", "COEXIST", "true"
+            manifestPlaceholders += [launcherReEnabled: "false", launcherClassicEnabled: "true"]
         }
     }
 

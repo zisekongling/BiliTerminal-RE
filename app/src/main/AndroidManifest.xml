@@ -962,13 +962,35 @@
             android:exported="true"
             android:label="@string/app_name"
             android:screenOrientation="locked"
-            android:theme="@style/Theme.BiliClient.Splash">
+            android:theme="@style/Theme.BiliClient.Splash" />
+        <!-- 桌面图标切换别名：MAIN/LAUNCHER 挂在 alias 上，避免禁用 SplashActivity 导致应用内重启抛异常。
+             默认启用哪个由 app/build.gradle 的 manifestPlaceholders 按 flavor 决定。 -->
+        <activity-alias
+            android:name=".activity.LauncherRe"
+            android:enabled="${launcherReEnabled}"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_re"
+            android:label="@string/app_name"
+            android:targetActivity=".activity.SplashActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".activity.LauncherClassic"
+            android:enabled="${launcherClassicEnabled}"
+            android:exported="true"
+            android:icon="@mipmap/app_icon_classic"
+            android:label="@string/app_name"
+            android:targetActivity=".activity.SplashActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <meta-data
             android:name="com.xtc.unbind.clearUserData.white_list"
             android:value="true" />

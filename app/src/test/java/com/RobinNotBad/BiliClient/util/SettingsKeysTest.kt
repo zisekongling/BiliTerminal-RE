@@ -71,6 +71,8 @@ class SettingsKeysTest {
             // 主页面双击返回退出 & 退出到后台不关闭（反馈 #502）
             "back_double_exit" to SettingsKeys.BACK_DOUBLE_EXIT,
             "exit_to_background" to SettingsKeys.EXIT_TO_BACKGROUND,
+            // 桌面应用图标档位
+            "ui_app_icon" to SettingsKeys.UI_APP_ICON,
         )
         for ((literal, actual) in expected) {
             assertEquals("键名被改会静默丢用户数据：$literal", literal, actual)

@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import com.RobinNotBad.BiliClient.ui.appearance.AppIcon
+import com.RobinNotBad.BiliClient.ui.appearance.AppIconSwitcher
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
@@ -671,7 +673,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Kind.LIST -> {
                 val options = optionsOf(node.options)
                 listChoose(
-                    name, desc, node.key, node.default,
+                    name, desc, node.key, defaultOf(node),
                     options.first, options.second
                 ) { oldValue, newValue -> onListEffect(node, oldValue, newValue) }
             }
@@ -735,6 +737,8 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun defaultOf(node: AppearanceTree.Node): String = when (node.effect) {
         // 开屏文字的默认值原先写死在代码里，现在收进 strings.xml
         AppearanceTree.Effect.SPLASH_TEXT -> getString(R.string.setting_splash_text_default)
+        // 应用图标默认值跟随发行渠道（standard 为 re，coexist 为 classic）
+        AppearanceTree.Effect.APP_ICON -> AppIcon.defaultFor(BuildConfig.COEXIST)
         else -> node.default
     }
 
@@ -771,6 +775,10 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.appearance_background_scrim_50),
             getString(R.string.appearance_background_scrim_75)
         ) to BackgroundImage.SCRIM_PERCENTS.map { it.toString() }
+        AppearanceTree.Options.APP_ICON -> listOf(
+            getString(R.string.app_icon_re),
+            getString(R.string.app_icon_classic)
+        ) to AppIcon.VALUES
         AppearanceTree.Options.NONE -> emptyList<String>() to emptyList()
     }
 
@@ -887,6 +895,21 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.BG_SCRIM -> {
                 AppearanceManager.setBackgroundScrim(BackgroundImage.coerceScrimPercent(newValue))
                 recreate()
+            }
+            AppearanceTree.Effect.APP_ICON -> {
+                val target = AppIcon.normalize(newValue, BuildConfig.COEXIST)
+                val previous = AppIcon.normalize(oldValue, BuildConfig.COEXIST)
+                val enabled = AppIconSwitcher.currentEnabled(this)
+                if (previous != target || enabled != target) {
+                    if (AppIconSwitcher.apply(this, target)) {
+                        SharedPreferencesUtil.putStringSync(AppIcon.KEY, target)
+                        MsgUtil.showMsg(getString(R.string.msg_app_icon_switched))
+                    } else {
+                        SharedPreferencesUtil.putStringSync(AppIcon.KEY, previous)
+                        refresh()
+                        MsgUtil.showMsg(getString(R.string.msg_app_icon_switch_failed))
+                    }
+                }
             }
             else -> Unit
         }

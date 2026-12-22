@@ -89,11 +89,17 @@ class SecurityRedLineTest {
         )
     }
 
+    /** Release 包允许对外可达的启动器别名，理由见 `docs/agents/security.md`。 */
+    private val allowedExportedAliases = setOf(
+        ".activity.LauncherRe",
+        ".activity.LauncherClassic",
+    )
+
     @Test
     fun `主清单对外可达的页面就是约定的三个`() {
         assertTrue("找不到 ${mainManifest.path}，路径可能变了", mainManifest.isFile)
 
-        val exported = Regex("<activity\\b[^>]*>")
+        val exported = Regex("<activity(?=\\s)[^>]*>")
             .findAll(mainManifest.readText())
             .map { it.value }
             .filter { Regex("android:exported\\s*=\\s*\"true\"").containsMatchIn(it) }
@@ -107,6 +113,33 @@ class SecurityRedLineTest {
             allowedExportedActivities,
             exported
         )
+    }
+
+    @Test
+    fun `主清单对外可达的启动器别名就是约定的两个且都指向 SplashActivity`() {
+        assertTrue("找不到 ${mainManifest.path}，路径可能变了", mainManifest.isFile)
+
+        val exportedTags = Regex("<activity-alias\\b[^>]*>")
+            .findAll(mainManifest.readText())
+            .map { it.value }
+            .filter { Regex("android:exported\\s*=\\s*\"true\"").containsMatchIn(it) }
+            .toList()
+
+        val exportedNames = exportedTags
+            .mapNotNull { tag -> Regex("android:name\\s*=\\s*\"([^\"]*)\"").find(tag)?.groupValues?.get(1) }
+            .toSet()
+
+        assertEquals(
+            "Release 包导出的 <activity-alias> 集合变了。必须同步 docs/agents/security.md：",
+            allowedExportedAliases,
+            exportedNames
+        )
+
+        for (tag in exportedTags) {
+            val name = Regex("android:name\\s*=\\s*\"([^\"]*)\"").find(tag)?.groupValues?.get(1)
+            val target = Regex("android:targetActivity\\s*=\\s*\"([^\"]*)\"").find(tag)?.groupValues?.get(1)
+            assertEquals("启动器别名 $name 必须指向 .activity.SplashActivity", ".activity.SplashActivity", target)
+        }
     }
 
     @Test

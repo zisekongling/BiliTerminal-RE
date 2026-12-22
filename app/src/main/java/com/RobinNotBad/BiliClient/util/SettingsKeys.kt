@@ -218,6 +218,12 @@ object SettingsKeys {
      * 页面与弹窗入场时从略小尺寸弹到原尺寸；列表滚到顶/底继续拖时跟手位移并弹簧归位。
      */
     const val UI_REBOUND_MOTION = "ui_rebound_motion"
+    /**
+     * 桌面应用图标档位（`re` / `classic`）。
+     *
+     * 默认值按发行渠道区分（`standard` 为 `re`，`coexist` 为 `classic`），判据见 `ui/appearance/AppIcon.kt`。
+     */
+    const val UI_APP_ICON = "ui_app_icon"
 
     // ==================== 详情页设置 ====================
     const val FAV_SINGLE = "fav_single"

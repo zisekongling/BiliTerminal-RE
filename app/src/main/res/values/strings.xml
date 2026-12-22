@@ -4751,4 +4751,10 @@
     <string name="settings_reset_order_confirm">恢复排序</string>
     <string name="menu_reset_order_message">将菜单项按默认顺序排列，自定义快捷项保留在末尾。不会改变已启用的项目或启动页。</string>
     <string name="myspace_reset_order_message">将主列表和更多列表分别按默认顺序排列，不会把项目移到其他分区。</string>
+    <string name="setting_app_icon">应用图标</string>
+    <string name="desc_setting_app_icon">切换桌面图标（部分手表桌面可能需要稍等或重启桌面后刷新）</string>
+    <string name="app_icon_re">RE 版（纳西妲）</string>
+    <string name="app_icon_classic">经典版（2233）</string>
+    <string name="msg_app_icon_switched">已切换应用图标，部分桌面可能需要稍等或重启桌面后刷新</string>
+    <string name="msg_app_icon_switch_failed">切换应用图标失败，已恢复原设置</string>
 </resources>

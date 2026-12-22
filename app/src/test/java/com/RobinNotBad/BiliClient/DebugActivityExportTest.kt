@@ -32,7 +32,7 @@ class DebugActivityExportTest {
 
     private fun File.activityEntries(): List<Entry> {
         val xml = readText()
-        return Regex("<activity\\b[^>]*>").findAll(xml).map { match ->
+        return Regex("<activity(?=\\s)[^>]*>").findAll(xml).map { match ->
             val tag = match.value
             fun attr(qualified: String): String? =
                 Regex("$qualified\\s*=\\s*\"([^\"]*)\"").find(tag)?.groupValues?.get(1)

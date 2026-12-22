@@ -67,14 +67,14 @@ object AppearanceTree {
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
-        PAGE_MOTION, SPLASH_TEXT
+        PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
 
     /** list_choose 的选项来源。 */
     enum class Options {
         NONE,
         COLOR_MODE, THEME, UI_STYLE, MENU_STYLE, CORNER, CARD_STROKE, TEXT_SPACING, CARD_STYLE,
-        AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM
+        AMBIENT_SOURCE, GLASS_PRESET, BG_FIT, BG_SCRIM, APP_ICON
     }
 
     /** 什么时候才显示这一行。 */
@@ -188,6 +188,12 @@ object AppearanceTree {
             "text_spacing", GROUP_THEME, Kind.LIST, R.string.setting_text_line_spacing,
             R.string.desc_setting_text_line_spacing, TextLineSpacing.KEY, default = TextLineSpacing.DEFAULT,
             effect = Effect.TEXT_SPACING, options = Options.TEXT_SPACING, keywords = "行距 行间距 文字 紧凑"
+        ),
+        Node(
+            "app_icon", GROUP_THEME, Kind.LIST, R.string.setting_app_icon,
+            R.string.desc_setting_app_icon, SettingsKeys.UI_APP_ICON, default = "re",
+            effect = Effect.APP_ICON, options = Options.APP_ICON,
+            keywords = "图标 应用图标 桌面图标 换图标 icon 启动器"
         ),
 
         // ───────── 视觉效果 ─────────
