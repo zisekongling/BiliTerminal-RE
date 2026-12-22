@@ -550,4 +550,43 @@ class DeepLinkRouteTest {
         assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/dynamic/"))
         assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/dynamic/abc"))
     }
+
+    // ---------------- 音频区 au 号（搜索长按 / 外部链接） ----------------
+
+    @Test
+    fun resolve_audioFromWebPaths() {
+        assertEquals(
+            DeepLinkRoute.Target.Audio(123456L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/audio/au123456")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Audio(67890L),
+            DeepLinkRoute.resolve("https://m.bilibili.com/audio/au67890?share_source=copy_web")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Audio(123L),
+            DeepLinkRoute.resolve("https://www.bilibili.com/mobile/audio/au123")
+        )
+    }
+
+    @Test
+    fun resolve_audioFromCustomScheme() {
+        assertEquals(
+            DeepLinkRoute.Target.Audio(321L),
+            DeepLinkRoute.resolve("bilibili://music/detail/321")
+        )
+        assertEquals(
+            DeepLinkRoute.Target.Audio(456L),
+            DeepLinkRoute.resolve("bilibili://audio/au456")
+        )
+    }
+
+    @Test
+    fun resolve_audioNegative() {
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/audio/"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/audio/123456"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/audio/au0"))
+        assertNull(DeepLinkRoute.resolve("https://www.bilibili.com/audio/av123456"))
+        assertNull(DeepLinkRoute.resolve("bilibili://music/detail/abc"))
+    }
 }

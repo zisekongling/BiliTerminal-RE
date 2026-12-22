@@ -148,6 +148,12 @@ data class AudioPlaylistSource(
             sourceKey = "single_$aid",
             title = title
         )
+
+        fun singleAudio(sid: Long, title: String): AudioPlaylistSource = AudioPlaylistSource(
+            sourceType = AudioSourceType.SINGLE,
+            sourceKey = "audio_$sid",
+            title = title
+        )
     }
 }
 

@@ -108,4 +108,23 @@ class LinkUrlUtilTest {
             LinkUrlUtil.parseTopicSearchKeyword("https://m.bilibili.com/topic-detail?topic_id=1305890")
         )
     }
+
+    @Test
+    fun parseAudioId_readsBareAndLinkedAuIds() {
+        assertEquals(123456L, LinkUrlUtil.parseAudioId("au123456"))
+        assertEquals(123456L, LinkUrlUtil.parseAudioId("看这个au123456好听"))
+        assertEquals(123456L, LinkUrlUtil.parseAudioId("https://www.bilibili.com/audio/au123456"))
+        assertEquals(123456L, LinkUrlUtil.parseAudioId("AU123456"))
+    }
+
+    @Test
+    fun parseAudioId_rejectsMissingOrMistakenIds() {
+        assertEquals(0L, LinkUrlUtil.parseAudioId(null))
+        assertEquals(0L, LinkUrlUtil.parseAudioId(""))
+        assertEquals(0L, LinkUrlUtil.parseAudioId("au"))
+        assertEquals(0L, LinkUrlUtil.parseAudioId("au0"))
+        assertEquals(0L, LinkUrlUtil.parseAudioId("audio123456"))
+        assertEquals(0L, LinkUrlUtil.parseAudioId("pause123456"))
+        assertEquals(0L, LinkUrlUtil.parseAudioId("au1234567890123456"))
+    }
 }

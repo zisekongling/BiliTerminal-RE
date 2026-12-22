@@ -4663,6 +4663,7 @@
     <string name="audio_like_need_login">请先登录后再操作</string>
     <string name="audio_like_unavailable_local">本地缓存曲目不支持点赞</string>
     <string name="audio_like_unavailable_au">音频区曲目暂不支持在听歌页点赞</string>
+    <string name="audio_song_unavailable">音频不存在或已下架</string>
     <string name="audio_tools_title">听歌工具箱</string>
     <string name="audio_tool_sleep">睡眠定时</string>
     <string name="audio_tool_sleep_item">睡眠定时 · %1$s</string>

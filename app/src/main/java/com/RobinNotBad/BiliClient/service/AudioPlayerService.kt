@@ -481,6 +481,7 @@ class AudioPlayerService : Service() {
                         val c = media.card
                         AudioTrack(
                             aid = c.aid,
+                            audioSid = if (c.favType == FavoriteApi.FAV_TYPE_AUDIO) c.aid else 0L,
                             bvid = c.bvid ?: "",
                             title = c.title ?: "",
                             artist = c.upName ?: "",

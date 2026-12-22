@@ -118,6 +118,7 @@ class DeepLinkInputTest {
         // 裸 ID 由 LinkUrlUtil.parseId 负责，这里返回 null 才会走到那条分支
         assertNull(DeepLinkInput.extractLink("BV1xx411c7mD"))
         assertNull(DeepLinkInput.extractLink("av12345"))
+        assertNull(DeepLinkInput.extractLink("au12345"))
         assertNull(DeepLinkInput.extractLink("uid4321"))
     }
 

@@ -69,6 +69,8 @@ object DeepLinkDispatcher {
 
             is DeepLinkRoute.Target.Space -> BiliTerminal.jumpToUser(context, target.mid)
 
+            is DeepLinkRoute.Target.Audio -> TerminalContext.getInstance().enterAudioPage(context, target.sid)
+
             is DeepLinkRoute.Target.Search -> {
                 val intent = Intent(context, SearchActivity::class.java)
                 intent.putExtra("keyword", target.keyword)
