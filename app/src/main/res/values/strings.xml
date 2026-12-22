@@ -1545,7 +1545,11 @@
     <string name="msg_cache_deleted_failed_skipped_external">已删除 %1$d 条，%2$d 条失败，跳过 %3$d 条外部缓存</string>
     <string name="msg_cache_migrate_confirm_one">把「%1$s」搬到本应用？\n原目录里的文件会被删除，无法恢复</string>
     <string name="msg_cache_migrate_confirm_many">把这 %1$d 条缓存搬到本应用？\n原目录里的文件会被删除，无法恢复</string>
+    <string name="msg_cache_migrate_confirm_copy_one">把「%1$s」导入到本应用？\n将复制并转为本应用缓存格式，原应用缓存会保留</string>
+    <string name="msg_cache_migrate_confirm_copy_many">把这 %1$d 条外部缓存导入到本应用？\n将复制并转为本应用缓存格式，原应用缓存会保留</string>
+    <string name="msg_cache_migrate_confirm_mixed">把这 %1$d 条外部缓存迁移到本应用？\n同系分支缓存会移入并清理原目录，其他应用缓存会复制导入并保留原文件</string>
     <string name="msg_cache_migrated">已迁移 %1$d 条到本应用</string>
+    <string name="msg_cache_migrated_copied">已导入 %1$d 条到本应用（原应用缓存已保留）</string>
     <string name="msg_cache_migrated_foldered">已迁移 %1$d 条，其中 %2$d 条还原到原来的文件夹</string>
     <string name="msg_cache_migrated_with_failed">已迁移 %1$d 条，%2$d 条失败（原目录还在）</string>
     <string name="msg_cache_migrated_leftover">已迁移 %1$d 条，但原目录有 %2$d 条没删掉，请到那个版本里删</string>

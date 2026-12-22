@@ -42,12 +42,16 @@ object LocalCacheScanner {
     /** 扫描阶段已知不可能为分 P 子目录的常见文件名，避免在列合集子项时额外 stat 它们。 */
     private val NON_PAGE_FILE_NAMES = hashSetOf(
         DownloadPathSpec.FILE_COVER,
+        "cover.webp",
+        "cover.jpg",
+        "cover.jpeg",
         DownloadPathSpec.FILE_DANMAKU,
         DownloadPathSpec.FILE_QUALITY,
         DownloadPathSpec.FILE_VIDEO,
         DownloadPathSpec.FILE_AUDIO,
         CacheMediaPolicy.FILE_VIDEO_MERGED_TEMP,
         ".video_meta.json",
+        ExternalCacheMetadataParser.WRIST_INFO_FILE,
         PageOrderStore.FILE_NAME,
         DownloadPathSpec.FILE_DOWNLOADING,
         ".nomedia",
@@ -247,12 +251,18 @@ object LocalCacheScanner {
         if (dirNames.isNullOrEmpty()) return true
         val nameSet = dirNames.toHashSet()
 
+        // 第三方客户端缓存（Orbit / 腕上哔哩）：外部只读根或单目录还原均走统一解析器，
+        // 避免把 BV 号 / 纯数字 aid / cid 当标题，并准确识别配套封面、弹幕、清晰度与多 P 结构。
+        val thirdParty = ExternalCacheMetadataParser.parseThirdPartyDir(video, dirNames)
+        if (thirdParty != null) {
+            appendThirdPartyEntry(thirdParty, externalRoot, videos, probes, metaByVideo)
+            return false
+        }
+
         val localVideo = LocalVideo()
         localVideo.title = video.name
         localVideo.externalRoot = externalRoot
-        localVideo.cover = if (DownloadPathSpec.FILE_COVER in nameSet) {
-            File(video, DownloadPathSpec.FILE_COVER).toString()
-        } else ""
+        localVideo.cover = ExternalCacheMetadataParser.findCoverFile(video, dirNames)?.toString() ?: ""
         localVideo.pageList = ArrayList()
         localVideo.danmakuFileList = ArrayList()
         localVideo.videoFileList = ArrayList()
@@ -298,6 +308,17 @@ object LocalCacheScanner {
 
             // 单次读取 .video_meta.json，同时满足元数据、续播位置与探测时长缓存
             val meta = if (META_FILE_NAME in nameSet) VideoMetaManager.readMeta(video) else VideoMeta()
+            // 外部缓存若目录名是纯数字或 BV 号、但元数据记录了真实标题，则用元数据标题展示
+            if (externalRoot != null && !meta.title.isNullOrBlank() && looksLikeOpaqueId(video.name)) {
+                localVideo.title = meta.title.trim()
+            }
+            if (meta.cid <= 0L && DownloadPathSpec.FILE_DANMAKU in nameSet) {
+                val chatId = ExternalCacheMetadataParser.extractDanmakuChatId(danmakuFile)
+                if (chatId > 0L) meta.cid = chatId
+            }
+            localVideo.aid = meta.aid
+            localVideo.cid = meta.cid
+
             val mediaSeconds = LocalDurationStore.cachedSeconds(
                 mediaFile.absolutePath, mediaSize, mediaModified, meta.durationProbedMs
             )
@@ -317,10 +338,13 @@ object LocalCacheScanner {
             }
 
             // 「仅音频」这条文案与改动前逐字一致（缓存页的画质项，听歌队列也认这个标记）
-            if (qualityStr == DownloadPathSpec.TYPE_AUDIO_ONLY || (hasAudioFile && !hasVideoFile)) {
+            if (qualityStr == DownloadPathSpec.TYPE_AUDIO_ONLY ||
+                meta.downloadType == DownloadPathSpec.TYPE_AUDIO_ONLY ||
+                (hasAudioFile && !hasVideoFile)
+            ) {
                 localVideo.qualityList.add(UiText.of("仅音频"))
-            } else if (qualityStr.isNotEmpty()) {
-                val qn = try { qualityStr.toInt() } catch (_: Exception) { 0 }
+            } else {
+                val qn = qualityStr.toIntOrNull() ?: meta.qn
                 val label = LocalVideo.getQualityLabel(qn)
                 if (label.isNotEmpty()) localVideo.qualityList.add(label)
             }
@@ -363,9 +387,11 @@ object LocalCacheScanner {
             if (scannedPages.isEmpty()) return false
             // 合集里每页各有一份进度，最后按「位置最靠后」挑一页标出来（见 LocalResumeMarkPolicy）
             val resumeCandidates = ArrayList<LocalResumeMarkPolicy.Candidate>()
+            var fallbackAid = 0L
             for (scannedPage in scannedPages) {
                 val page = dirByName[scannedPage.name] ?: continue
-                val pageNameSet = pageNamesMap[scannedPage.name]?.toHashSet() ?: emptySet()
+                val pageNames = pageNamesMap[scannedPage.name].orEmpty()
+                val pageNameSet = pageNames.toHashSet()
                 val pageVideoFile = File(page, DownloadPathSpec.FILE_VIDEO)
                 val pageAudioFile = File(page, DownloadPathSpec.FILE_AUDIO)
                 val pageDanmakuFile = File(page, DownloadPathSpec.FILE_DANMAKU)
@@ -376,6 +402,13 @@ object LocalCacheScanner {
                     if (externalRoot == null && pageTempMergeFile.renameTo(pageVideoFile)) pageVideoFile else pageTempMergeFile
                 } else {
                     File(page, scannedPage.mediaName)
+                }
+
+                // 合集父目录缺少封面时，回退借首个有封面的分 P 子目录封面
+                if (localVideo.cover.isEmpty()) {
+                    ExternalCacheMetadataParser.findCoverFile(page, pageNames)?.let {
+                        localVideo.cover = it.toString()
+                    }
                 }
 
                 localVideo.pageList.add(page.name)
@@ -392,8 +425,11 @@ object LocalCacheScanner {
                 localVideo.videoFileList.add(pageMediaFile.toString())
                 localVideo.danmakuFileList.add(pageDanmakuFile.toString())
 
-                // 单次读取这一页的 .video_meta.json，同时给时长缓存和续播标记使用
+                // 单次读取这一页的 .video_meta.json，同时给时长缓存、画质回退、aid 借用和续播标记使用
                 val pageMeta = if (META_FILE_NAME in pageNameSet) VideoMetaManager.readMeta(page) else null
+                if (fallbackAid <= 0L && pageMeta != null && pageMeta.aid > 0L) {
+                    fallbackAid = pageMeta.aid
+                }
                 val pageSeconds = LocalDurationStore.cachedSeconds(
                     pageMediaFile.absolutePath,
                     pageSize,
@@ -408,28 +444,26 @@ object LocalCacheScanner {
                 }
 
                 // 如果合并失败，video.mp4和audio.m4a同时存在，把audio.m4a也加入列表
-                if ((DownloadPathSpec.FILE_VIDEO in pageNameSet || pageMediaFile == pageVideoFile) &&
-                    DownloadPathSpec.FILE_AUDIO in pageNameSet &&
-                    pageMediaFile == pageVideoFile
-                ) {
+                val hasPageVideo = DownloadPathSpec.FILE_VIDEO in pageNameSet || pageMediaFile == pageVideoFile
+                val hasPageAudio = DownloadPathSpec.FILE_AUDIO in pageNameSet
+                if (hasPageVideo && hasPageAudio && pageMediaFile == pageVideoFile) {
                     localVideo.videoFileList.add(pageAudioFile.toString())
                     // 反馈 #231：按「这一页」的根判断，本机根才排重封装（重下中的页不排）
                     if (externalRoot == null && !CacheMediaPolicy.isDownloading(pageNameSet)) audioRepairs.add(page)
                 }
 
-                if (DownloadPathSpec.FILE_QUALITY in pageNameSet) {
-                    try {
-                        val pqnStr = File(page, DownloadPathSpec.FILE_QUALITY).readText().trim()
-                        if (pqnStr == DownloadPathSpec.TYPE_AUDIO_ONLY) {
-                            localVideo.qualityList.add(UiText.of("仅音频"))
-                        } else {
-                            val pqn = pqnStr.toInt()
-                            val label = LocalVideo.getQualityLabel(pqn)
-                            if (label.isNotEmpty()) localVideo.qualityList.add(label)
-                            else localVideo.qualityList.add("")
-                        }
-                    } catch (_: Exception) { localVideo.qualityList.add("") }
-                } else { localVideo.qualityList.add("") }
+                val pqnStr = if (DownloadPathSpec.FILE_QUALITY in pageNameSet) {
+                    try { File(page, DownloadPathSpec.FILE_QUALITY).readText().trim() } catch (_: Exception) { "" }
+                } else ""
+                if (pqnStr == DownloadPathSpec.TYPE_AUDIO_ONLY ||
+                    pageMeta?.downloadType == DownloadPathSpec.TYPE_AUDIO_ONLY ||
+                    (hasPageAudio && !hasPageVideo)
+                ) {
+                    localVideo.qualityList.add(UiText.of("仅音频"))
+                } else {
+                    val pqn = pqnStr.toIntOrNull() ?: (pageMeta?.qn ?: 0)
+                    localVideo.qualityList.add(LocalVideo.getQualityLabel(pqn))
+                }
 
                 // 这一页的续播位置（反馈 #324）；复用刚读的 pageMeta
                 if (pageMeta != null) {
@@ -442,10 +476,84 @@ object LocalCacheScanner {
             localVideo.calcTotalSize()
             if (localVideo.videoFileList.size > 0) {
                 val parentMeta = if (META_FILE_NAME in nameSet) VideoMetaManager.readMeta(video) else VideoMeta()
+                if (parentMeta.aid <= 0L && fallbackAid > 0L) parentMeta.aid = fallbackAid
+                if (externalRoot != null && !parentMeta.title.isNullOrBlank() && looksLikeOpaqueId(video.name)) {
+                    localVideo.title = parentMeta.title.trim()
+                }
+                localVideo.aid = parentMeta.aid
+                localVideo.cid = parentMeta.cid
                 metaByVideo[localVideo] = ScannedMeta(video, parentMeta)
                 videos.add(localVideo)
             }
         }
         return false
+    }
+
+    /** 把解析出的 Orbit / 腕上哔哩条目组装成 [LocalVideo] 并登记时长探测与元数据。 */
+    private fun appendThirdPartyEntry(
+        parsed: ExternalCacheMetadataParser.ParsedCacheEntry,
+        externalRoot: String?,
+        videos: MutableList<LocalVideo>,
+        probes: MutableList<DurationProbe>,
+        metaByVideo: MutableMap<LocalVideo, ScannedMeta>
+    ) {
+        val localVideo = LocalVideo()
+        localVideo.title = parsed.title
+        localVideo.externalRoot = externalRoot
+        localVideo.cover = parsed.coverFile?.toString() ?: ""
+        localVideo.aid = parsed.aid
+        localVideo.cid = parsed.cid
+        localVideo.pageList = ArrayList()
+        localVideo.danmakuFileList = ArrayList()
+        localVideo.videoFileList = ArrayList()
+        localVideo.sizeList = ArrayList()
+        localVideo.qualityList = ArrayList()
+        localVideo.durationList = ArrayList()
+        localVideo.pageRootList = ArrayList()
+
+        val multiPage = parsed.pages.size > 1
+        for ((index, page) in parsed.pages.withIndex()) {
+            val mediaSize = page.mediaFile.length()
+            val mediaModified = page.mediaFile.lastModified()
+            if (multiPage) {
+                localVideo.pageList.add(page.pageName)
+                localVideo.pageRootList?.add(externalRoot ?: "")
+            }
+            localVideo.sizeList.add(mediaSize)
+            if (mediaModified > localVideo.lastModified) {
+                localVideo.lastModified = mediaModified
+            }
+            localVideo.videoFileList.add(page.mediaFile.toString())
+            localVideo.danmakuFileList.add(page.danmakuFile?.toString() ?: "")
+            val qualityLabel = LocalVideo.getQualityLabel(page.qn)
+            if (multiPage || qualityLabel.isNotEmpty()) {
+                localVideo.qualityList.add(qualityLabel)
+            }
+            val seconds = LocalDurationStore.cachedSeconds(
+                page.mediaFile.absolutePath, mediaSize, mediaModified, 0L
+            )
+            localVideo.durationList?.add(seconds)
+            if (seconds <= 0L) {
+                probes.add(DurationProbe(localVideo, index, page.mediaFile, persist = false))
+            }
+        }
+
+        localVideo.calcTotalSize()
+        val meta = VideoMeta().apply {
+            aid = parsed.aid
+            cid = parsed.cid
+            qn = parsed.pages.firstOrNull { it.qn > 0 }?.qn ?: 0
+            title = parsed.title
+            downloadType = "video"
+        }
+        metaByVideo[localVideo] = ScannedMeta(parsed.sourceDir, meta)
+        videos.add(localVideo)
+    }
+
+    /** 判断目录名是否只是纯数字 ID（aid）或 BV 号而非人类可读标题。 */
+    private fun looksLikeOpaqueId(name: String): Boolean {
+        if (name.isEmpty()) return false
+        if (name.all { it.isDigit() }) return true
+        return BvidCodec.bv2av(name) > 0L
     }
 }

@@ -26,12 +26,17 @@ object CacheMigrator {
     private const val MAX_COPY_DEPTH = 12
 
     /**
-     * 搬迁结果。
+     * 搬迁/导入结果。
      *
      * @param dest 落地后的本机目录；null = 失败（源目录还原封不动地留在原处）
-     * @param sourceCleaned 源目录是否已经清掉。false 且 [dest] 非空 = 搬成功了但原处还剩一份
+     * @param sourceCleaned 源目录是否已经清掉。false 且 [dest] 非空且 [copiedOnly] 为 false = 搬成功了但原处还剩一份
+     * @param copiedOnly true = 主动采用复制导入（如 Orbit / 腕上哔哩），原应用缓存按预期保留
      */
-    data class MoveResult(@JvmField val dest: File?, @JvmField val sourceCleaned: Boolean) {
+    data class MoveResult @JvmOverloads constructor(
+        @JvmField val dest: File?,
+        @JvmField val sourceCleaned: Boolean,
+        @JvmField val copiedOnly: Boolean = false
+    ) {
         val ok: Boolean get() = dest != null
     }
 
@@ -47,6 +52,163 @@ object CacheMigrator {
             if (!taken.contains(candidate)) return candidate
         }
         return "$preferred (${System.currentTimeMillis()})"
+    }
+
+    /**
+     * 把外部来源目录迁入 [destRoot]：
+     * - 同系分叉标准目录：沿用 [moveDir]（原样移动，保留目录结构并尽量清理源目录）；
+     * - Orbit / 腕上哔哩：按本应用标准缓存目录结构复制导入（保留原应用缓存，避免破坏原 App 已下载列表）。
+     */
+    @JvmStatic
+    fun migrateExternalDir(source: File, destRoot: File): MoveResult {
+        val parsed = ExternalCacheMetadataParser.parseThirdPartyDir(source)
+            ?: return moveDir(source, destRoot)
+        return copyThirdPartyEntry(parsed, destRoot)
+    }
+
+    /**
+     * 将解析好的 Orbit / 腕上哔哩条目复制并转换为本应用标准缓存目录结构。
+     *
+     * 先写进临时目录 `<目标名>.migrating`，全部文件与元数据落地后再原子改名转正；
+     * 任何一步失败立即回滚删除临时目录，源目录全程只读不改一字节。
+     */
+    @JvmStatic
+    fun copyThirdPartyEntry(
+        entry: ExternalCacheMetadataParser.ParsedCacheEntry,
+        destRoot: File
+    ): MoveResult {
+        if (entry.pages.isEmpty()) return MoveResult(null, false)
+        if (!destRoot.isDirectory && !destRoot.mkdirs()) return MoveResult(null, false)
+
+        val preferredName = sanitizeDirName(entry.title, entry.sourceDir.name)
+        val name = uniqueDirName(listDirNames(destRoot), preferredName)
+        val target = File(destRoot, name)
+        val temp = File(destRoot, "$name.migrating")
+        deleteTree(temp)
+        if (!temp.mkdirs()) return MoveResult(null, false)
+
+        val success = try {
+            if (entry.pages.size == 1) {
+                writeStandardPageDir(
+                    pageDir = temp,
+                    page = entry.pages[0],
+                    fallbackAid = entry.aid,
+                    displayTitle = entry.title,
+                    fallbackCover = entry.coverFile
+                )
+            } else {
+                writeStandardMultiPageDir(temp, entry)
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+        if (!success) {
+            deleteTree(temp)
+            return MoveResult(null, false)
+        }
+        if (!temp.renameTo(target)) {
+            deleteTree(temp)
+            return MoveResult(null, false)
+        }
+        return MoveResult(dest = target, sourceCleaned = false, copiedOnly = true)
+    }
+
+    private fun writeStandardMultiPageDir(
+        parentDir: File,
+        entry: ExternalCacheMetadataParser.ParsedCacheEntry
+    ): Boolean {
+        val entryCover = entry.coverFile ?: entry.pages.firstNotNullOfOrNull { it.coverFile }
+        if (entryCover != null && entryCover.isFile) {
+            if (!copySingleFile(entryCover, File(parentDir, com.RobinNotBad.BiliClient.service.download.DownloadPathSpec.FILE_COVER))) {
+                return false
+            }
+        }
+        val parentMeta = com.RobinNotBad.BiliClient.model.VideoMeta().apply {
+            aid = entry.aid
+            cid = 0L
+            qn = entry.pages.firstOrNull { it.qn > 0 }?.qn ?: 0
+            title = entry.title
+            downloadType = "video"
+        }
+        VideoMetaManager.saveMeta(parentDir, parentMeta)
+
+        val usedPageDirs = HashSet<String>(entry.pages.size * 2)
+        val orderedPageDirs = ArrayList<String>(entry.pages.size)
+        for ((index, page) in entry.pages.withIndex()) {
+            val rawPageName = page.pageName.ifBlank { "P${index + 1}" }
+            val pageDirName = uniqueDirName(usedPageDirs, sanitizeDirName(rawPageName, "P${index + 1}"))
+            usedPageDirs.add(pageDirName)
+            val pageDir = File(parentDir, pageDirName)
+            if (!pageDir.mkdirs()) return false
+            if (!writeStandardPageDir(
+                    pageDir = pageDir,
+                    page = page,
+                    fallbackAid = entry.aid,
+                    displayTitle = rawPageName,
+                    fallbackCover = entryCover
+                )
+            ) {
+                return false
+            }
+            orderedPageDirs.add(pageDirName)
+        }
+        PageOrderStore.save(parentDir, orderedPageDirs)
+        return true
+    }
+
+    private fun writeStandardPageDir(
+        pageDir: File,
+        page: ExternalCacheMetadataParser.ParsedPage,
+        fallbackAid: Long,
+        displayTitle: String,
+        fallbackCover: File?
+    ): Boolean {
+        val dstVideo = File(pageDir, com.RobinNotBad.BiliClient.service.download.DownloadPathSpec.FILE_VIDEO)
+        if (!copySingleFile(page.mediaFile, dstVideo)) return false
+
+        val coverSrc = page.coverFile?.takeIf { it.isFile } ?: fallbackCover?.takeIf { it.isFile }
+        if (coverSrc != null) {
+            copySingleFile(coverSrc, File(pageDir, com.RobinNotBad.BiliClient.service.download.DownloadPathSpec.FILE_COVER))
+        }
+        val danmakuSrc = page.danmakuFile?.takeIf { it.isFile }
+        if (danmakuSrc != null) {
+            copySingleFile(danmakuSrc, File(pageDir, com.RobinNotBad.BiliClient.service.download.DownloadPathSpec.FILE_DANMAKU))
+        }
+        if (page.qn > 0) {
+            try {
+                File(pageDir, com.RobinNotBad.BiliClient.service.download.DownloadPathSpec.FILE_QUALITY)
+                    .writeText(page.qn.toString())
+            } catch (_: Exception) {
+            }
+        }
+        val meta = com.RobinNotBad.BiliClient.model.VideoMeta().apply {
+            aid = page.aid.takeIf { it > 0L } ?: fallbackAid
+            cid = page.cid
+            qn = page.qn
+            title = displayTitle
+            downloadType = "video"
+        }
+        VideoMetaManager.saveMeta(pageDir, meta)
+        return true
+    }
+
+    private fun copySingleFile(src: File, dst: File): Boolean {
+        if (!src.isFile) return false
+        return try {
+            src.copyTo(dst, overwrite = true)
+            dst.setLastModified(src.lastModified())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sanitizeDirName(preferred: String, fallback: String): String {
+        val cleaned = FileUtil.stringToFile(preferred).trim()
+        if (cleaned.isNotEmpty() && cleaned != "." && cleaned != "..") return cleaned
+        val fb = FileUtil.stringToFile(fallback).trim()
+        return if (fb.isNotEmpty() && fb != "." && fb != "..") fb else "imported_video"
     }
 
     /**

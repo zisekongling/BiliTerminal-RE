@@ -35,7 +35,8 @@ internal object LocalCacheScanRows {
         }
         for (v in newVideos) {
             val prev = oldMap[(v.title ?: "") + "|" + (v.externalRoot ?: "")] ?: return true
-            if (prev.folderName != v.folderName ||
+            if (prev.cover != v.cover ||
+                prev.folderName != v.folderName ||
                 prev.externalFolder != v.externalFolder ||
                 prev.size != v.size ||
                 prev.lastModified != v.lastModified ||
@@ -68,14 +69,18 @@ internal object LocalCacheScanRows {
         preResolvedExternalRoots: List<File>? = null,
         scanVideos: (File, String?, Set<String>?) -> Unit
     ) {
-        // 标题 → 已在 videoList 里的下标。以前这里只记标题（HashSet），同名条目一律丢掉 ——
-        // 反馈 #217 / #214 的根因就在这里：番剧与合集的落盘结构是「季名父目录 + 集名子目录」，
-        // 改过缓存位置后一半集在本机根、一半留在旧根（判成外部来源），整条丢掉就只剩本机那几集。
-        // 现在合集之间按**页**合并（页名重复才跳过），其它情况仍按老规矩只留本机那条。
+        // 标题 → 已在 videoList 里的下标。按 FileUtil.stringToFile 归一比较：
+        // 第三方外部缓存（如腕上哔哩 info.json）保留原始标题中的冒号/斜杠，导入本机后目录名会走清洗，
+        // 统一归一才能在「复制导入保留原文件」后准确去重，不会列表出现两条重复条目。
+        fun dedupeKey(rawTitle: String): String = FileUtil.stringToFile(rawTitle).ifEmpty { rawTitle }
+
         val indexByTitle = HashMap<String, Int>()
         for (index in videoList.indices) {
             val title = videoList[index].title
-            if (!title.isNullOrEmpty() && !indexByTitle.containsKey(title)) indexByTitle[title] = index
+            if (!title.isNullOrEmpty()) {
+                val key = dedupeKey(title)
+                if (!indexByTitle.containsKey(key)) indexByTitle[key] = index
+            }
         }
         val externalRoots = preResolvedExternalRoots ?: ExternalCacheRoots.candidateRoots(mainRoot)
         Logu.i("cache-page", "appendExternalSources 候选根数=" + externalRoots.size)
@@ -95,10 +100,11 @@ internal object LocalCacheScanRows {
                     videoList.removeAt(i)
                     continue
                 }
-                val existing = indexByTitle[title]
+                val key = dedupeKey(title)
+                val existing = indexByTitle[key]
                 if (existing == null) {
                     video.externalFolder = CacheMigrator.folderOf(folderIndex, title)
-                    indexByTitle[title] = i
+                    indexByTitle[key] = i
                     i++
                     continue
                 }

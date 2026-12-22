@@ -31,8 +31,9 @@ object CacheIndexStore {
      * `.page_order.json` 之后才写入/改写时索引不会失效（见 [PageOrderStore.remember]），
      * 存量 1 版索引会让合集一直乱序，必须作废。文件名沿用 `v1` 只是历史原因，以本常量为准。
      * 3：旧索引只有胜出的分 P，无法在清零后重新挑选；从盘上各页元数据重建一次。
+     * 4：新增 Orbit / 腕上哔哩及外部缓存封面/标题/元数据解析，作废旧索引重新扫盘以更新展示信息。
      */
-    private const val INDEX_VERSION = 3
+    private const val INDEX_VERSION = 4
     private const val INDEX_FILE_NAME = "cache_index_v1.json"
     private const val MAX_ROOTS = 4
     private const val MAX_RECENT_PROGRESS_DIRS = 128

@@ -109,11 +109,15 @@ class LocalPlaylistEntry : Serializable {
 
             for ((pageIndex, pageName) in pageNames.withIndex()) {
                 val indices = LocalPageFileIndexPolicy.indicesOfPage(files, pageName)
-                // 查不到目录名（旧格式只存文件名、或目录被用户改名）时退化成「按目录分组的第 i 组」
-                val pageFiles = if (indices.isNotEmpty()) {
-                    indices.map { files[it] }
-                } else {
-                    dirGroups.getOrNull(pageIndex) ?: listOfNotNull(files.getOrNull(pageIndex))
+                // 查不到目录名（外部缓存页名与目录名分离，如腕上哔哩 cid 目录或 Orbit 同目录平铺多 P）时：
+                // - 每页各有子目录（dirGroups 等长）→ 按组取，保留双文件配对；
+                // - 多 P 平铺在同一目录（files 等长但 dirGroups 不等长）→ 一对一按文件下标取，避免把整目录塞给第 1 页；
+                // - 其余旧数据退回旧兜底。
+                val pageFiles = when {
+                    indices.isNotEmpty() -> indices.map { files[it] }
+                    dirGroups.size == pageNames.size -> dirGroups[pageIndex]
+                    files.size == pageNames.size -> listOf(files[pageIndex])
+                    else -> dirGroups.getOrNull(pageIndex) ?: listOfNotNull(files.getOrNull(pageIndex))
                 }
                 if (pageFiles.isEmpty()) continue
 
