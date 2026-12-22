@@ -335,10 +335,12 @@ object SettingsIndex {
                 SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, "私信通知 新消息提醒 通知栏提醒")
             item(GROUP_NOTIFY, "bangumi_update", R.string.settingtext_settinggroupactivity_050, R.string.settingtext_settingsindex_043,
                 SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE)
-            item(GROUP_NOTIFY, "battery", R.string.setting_battery_low_name, R.string.desc_battery_low, SettingsKeys.BATTERY_LOW_ALERT_ENABLE)
-            item(GROUP_NOTIFY, "battery_level", R.string.setting_battery_low_threshold_name, R.string.desc_battery_low_threshold, SettingsKeys.BATTERY_LOW_THRESHOLD)
+            item(GROUP_NOTIFY, "download_progress", R.string.setting_download_progress_notify_name, R.string.desc_download_progress_notify,
+                SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE, "下载通知 下载进度通知 下载完成通知 缓存通知")
             item(GROUP_NOTIFY, "download_failed", R.string.setting_download_fail_notify_name, R.string.desc_download_fail_notify,
                 SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE)
+            item(GROUP_NOTIFY, "battery", R.string.setting_battery_low_name, R.string.desc_battery_low, SettingsKeys.BATTERY_LOW_ALERT_ENABLE)
+            item(GROUP_NOTIFY, "battery_level", R.string.setting_battery_low_threshold_name, R.string.desc_battery_low_threshold, SettingsKeys.BATTERY_LOW_THRESHOLD)
         }
 
         private fun accountEntries() {

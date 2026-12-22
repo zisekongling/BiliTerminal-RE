@@ -390,6 +390,15 @@ object SettingsKeys {
     const val BATTERY_LOW_THRESHOLD = "battery_low_threshold"
 
     /**
+     * 下载进度与完成通知开关（默认**开**）。
+     *
+     * 控制下载前台进度条、单任务完成通知、批次结束静音通知以及触发下载时的通知权限引导；
+     * 与 [DOWNLOAD_FAIL_NOTIFY_ENABLE] 各自独立。关掉后 Android 8+ 改走静默渠道继续前台保活、
+     * 系统不展示通知；Android 8 以下退成普通后台服务。纯决策见 `util/DownloadNotificationPolicy`。
+     */
+    const val DOWNLOAD_PROGRESS_NOTIFY_ENABLE = "download_progress_notify_enable"
+
+    /**
      * 缓存失败提醒开关（反馈 #468，默认**开**）。
      *
      * 下载失败的提醒要用带提示音 / 振动的高优先级通知，而进度与成功通知一直刻意静音；

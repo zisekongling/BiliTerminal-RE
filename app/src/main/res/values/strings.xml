@@ -282,7 +282,11 @@
     <string name="desc_private_msg_notify_enable">发现新消息时在通知栏提醒\n仅在"打开应用检查未读"发现未读数变多时提醒一次，不做后台定时检查；点通知直接进消息页</string>
     <string name="desc_recent_up_display_enable">在动态页面显示最近更新的UP主列表</string>
     <string name="desc_bangumi_update_notify_enable">追的番剧有新一集时在通知栏提醒\n只在打开应用时对比追番列表，发现最新一集变了才提醒一次，不做后台定时检查；点通知直接进追番列表</string>
+    <string name="setting_download_progress_notify_name">下载进度与完成通知</string>
+    <string name="desc_download_progress_notify">默认开启；关闭后下载时不再显示进度条、单任务完成及批次结束通知，也不再弹出通知权限引导（Android 8 及以上仍会在后台保活继续下载，失败提示由单独开关控制）</string>
     <string name="desc_download_fail_notify">下载任务失败时用带提示音和振动的通知提醒一次\n下载成功时仍然安静，只在失败时响；关掉后失败原因仍可在下载列表里看到</string>
+    <string name="setting_notify_playback_group_title">播放通知</string>
+    <string name="setting_download_notify_group_title">下载通知</string>
     <string name="desc_private_msg_unread_badge_enable">在私信会话列表中为未读消息的头像右上角显示未读数角标并置顶显示</string>
     <string name="setting_private_msg_name_marquee">私信名字跑马灯</string>
     <string name="desc_private_msg_name_marquee">私信会话列表与聊天页的昵称过长时自动滚动显示\n关掉则回落省略号（仍受「文字跑马灯」总开关约束，总开关关着时本项不生效）。</string>
@@ -1470,6 +1474,8 @@
     <string name="msg_download_delete_file_left">已删除 %1$d 项，%2$d 项文件未能删除</string>
     <string name="msg_download_delete_partial_all">已删除 %1$d 项，%2$d 项失败，%3$d 项文件未能删除</string>
     <string name="channel_download">哔哩终端下载服务</string>
+    <string name="channel_download_silent">下载后台保活</string>
+    <string name="channel_download_silent_desc">关闭「下载进度与完成通知」后用来在前台保活，渠道已静音且不展示</string>
     <string name="channel_download_fail">下载失败提醒</string>
     <string name="channel_media_control">音乐播放</string>
     <string name="channel_media_control_desc">播放时的系统媒体控件通知</string>
