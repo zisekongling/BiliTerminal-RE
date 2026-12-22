@@ -417,9 +417,19 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             if (pair != null) {
                 try {
                     pairPlayer = mp
-                    // 1080P60 允许落后时追帧，限制连续早丢帧的数量，避免关闭同步后画面持续落后。
+                    // Z10 实测 AVC 硬解能解出约 60fps，但 framedrop=1 会让输出长期停在约 30fps，
+                    // 同时视频时钟持续落后音频。硬解 1080P60 先关闭主动丢帧，保留内核的显示队列调度。
                     if (pair.servedQn == 116) {
-                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L)
+                        mp.setOption(
+                            IjkMediaPlayer.OPT_CATEGORY_PLAYER,
+                            "framedrop",
+                            if (hardwareDecodeEnabled()) 0L else 1L
+                        )
+                        if (hardwareDecodeEnabled()) {
+                            // IJK 的 MediaCodec 同步管线交替拉取输出和喂入输入，
+                            // 用于避免硬解输出队列长期落后音频主时钟。
+                            mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-sync", 1L)
+                        }
                         // IJK 的 mediacodec 选项只管 AVC，HEVC 要单独跟随解码方式设置。
                         mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc",
                             if (hardwareDecodeEnabled()) 1L else 0L)
