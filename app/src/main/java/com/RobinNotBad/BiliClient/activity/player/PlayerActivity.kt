@@ -1198,7 +1198,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal val vodRouting = VodRoutingState()
     internal data class DebugPair(val av: Long, val page: Long, val original: String,
         val videos: List<String>, val audios: List<String>, val label: String, val durationMs: Long,
-        val servedQn: Int = 0,
+        val servedQn: Int, val videoCodecId: Int,
         val compat: Boolean = DashPlaybackProxy.needsCompat(),
         val pauseAfterSeek: Boolean = false)
     internal var debugPair: DebugPair? = null
@@ -1413,7 +1413,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                     val codec = if (it.codecid==7) "AVC" else "HEVC"
                     val videoUrls = (listOf(it.baseUrl) + it.backupUrl.orEmpty()).filter { u -> u.startsWith("https://") }
                     val audioUrls = (listOf(audio.baseUrl) + audio.backupUrl.orEmpty()).filter { u -> u.startsWith("https://") }
-                    DebugPair(id,page,original,videoUrls,audioUrls,"$name $codec",dash.duration*1000L)
+                    DebugPair(id, page, original, videoUrls, audioUrls, "$name $codec", dash.duration * 1000L, it.id, it.codecid)
                 }.distinctBy { it.label }
             }.getOrNull()
             runOnUiThread {

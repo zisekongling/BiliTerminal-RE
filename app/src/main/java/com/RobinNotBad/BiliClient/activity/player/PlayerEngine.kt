@@ -417,23 +417,6 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             if (pair != null) {
                 try {
                     pairPlayer = mp
-                    // Z10 实测 AVC 硬解能解出约 60fps，但 framedrop=1 会让输出长期停在约 30fps，
-                    // 同时视频时钟持续落后音频。硬解 1080P60 先关闭主动丢帧，保留内核的显示队列调度。
-                    if (pair.servedQn == 116) {
-                        mp.setOption(
-                            IjkMediaPlayer.OPT_CATEGORY_PLAYER,
-                            "framedrop",
-                            if (hardwareDecodeEnabled()) 0L else 1L
-                        )
-                        if (hardwareDecodeEnabled()) {
-                            // IJK 的 MediaCodec 同步管线交替拉取输出和喂入输入，
-                            // 用于避免硬解输出队列长期落后音频主时钟。
-                            mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-sync", 1L)
-                        }
-                        // IJK 的 mediacodec 选项只管 AVC，HEVC 要单独跟随解码方式设置。
-                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc",
-                            if (hardwareDecodeEnabled()) 1L else 0L)
-                    }
                     if (pair.servedQn > 0 && pair.servedQn != currentQuality) currentQuality = pair.servedQn
                     dashProxy?.close()
                     dashProxy = null
@@ -446,9 +429,21 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
                         resumeMs = if (pair.compat) initialPositionMs() else 0L, cacheDir = cacheDir)
                     if (preload != null) dashPreload = null
                     dashProxy = proxy
-                    Logu.w("播放", "DASH>回环代理 ${pair.label} 兼容=${pair.compat} 时长=${pair.durationMs}ms 候选 V${pair.videos.size} A${pair.audios.size}")
-                    if (!isPgcPlayback()) mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "video-preroll-frames", 4L)
                     mp.setDataSource(proxy.url(pair.compat))
+                    // 在数据源设置成功后、prepareAsync 之前应用，代理失败回退合流时沿用默认参数。
+                    val hardware = hardwareDecodeEnabled()
+                    val options = DashRoutingPolicy.decoderOptions(
+                        pair.servedQn, pair.videoCodecId, hardware, is32Bit = DashPlaybackProxy.needsCompat()
+                    )
+                    if (options != null) {
+                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", options.frameDrop)
+                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-sync", options.mediaCodecSync)
+                        mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc", if (hardware) 1L else 0L)
+                        Logu.i("播放", "DASH>qn=${pair.servedQn} codec=${pair.videoCodecId} 硬解请求=$hardware " +
+                            "framedrop=${options.frameDrop} mediacodec-sync=${options.mediaCodecSync}")
+                    }
+                    if (!isPgcPlayback()) mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "video-preroll-frames", 4L)
+                    Logu.w("播放", "DASH>回环代理 ${pair.label} 兼容=${pair.compat} 时长=${pair.durationMs}ms 候选 V${pair.videos.size} A${pair.audios.size}")
                 } catch (e: Exception) {
                     Logu.w("播放", "DASH>代理失败 ${e.javaClass.simpleName}: ${e.message}")
                     dashProxy?.close()

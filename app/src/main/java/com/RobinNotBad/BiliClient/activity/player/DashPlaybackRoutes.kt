@@ -122,7 +122,7 @@ fun PlayerActivity.startDashRoute(url: String) {
             if (cached != null) {
                 if (DashRoutingPolicy.useDash(cached.servedQn, DashSettings.enabled(), DashSettings.thresholdQn())) {
                     route = PlayerActivity.DebugPair(id, page, url, cached.videos, cached.audios, cached.label,
-                        cached.durationMs, cached.servedQn)
+                        cached.durationMs, cached.servedQn, cached.videoCodecId)
                     preload = cached
                     Logu.i("播放", "DASH>预热命中 ${cached.label}")
                 } else {
@@ -220,7 +220,8 @@ internal fun PlayerActivity.routeFromDash(playerData: PlayerData, original: Stri
     if (videos.isEmpty() || audios.isEmpty()) return null
     val codec = if (video.codecid == 12) "HEVC" else "AVC"
     val label = DashRoutingPolicy.qnName(video.id, video.height) + " " + codec
-    return PlayerActivity.DebugPair(playerData.aid, playerData.cid, original, videos, audios, label, dash.duration * 1000L, video.id)
+    return PlayerActivity.DebugPair(playerData.aid, playerData.cid, original, videos, audios,
+        label, dash.duration * 1000L, video.id, video.codecid)
 }
 
 /** 换 P / 换视频 / 互动跳转：上一份视频的 DASH 档位、候选与进行中的取流全部作废。 */

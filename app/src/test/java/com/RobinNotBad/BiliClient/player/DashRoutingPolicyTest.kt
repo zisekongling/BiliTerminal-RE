@@ -19,6 +19,21 @@ import org.junit.Test
 class DashRoutingPolicyTest {
 
     @Test
+    fun only32BitHardwareAvcAtActual1080p60UsesSeparateThreads() {
+        val separate = DashRoutingPolicy.DecoderOptions(frameDrop = 0L, mediaCodecSync = 0L)
+        val synchronous = DashRoutingPolicy.DecoderOptions(frameDrop = 0L, mediaCodecSync = 1L)
+        val software = DashRoutingPolicy.DecoderOptions(frameDrop = 1L, mediaCodecSync = 0L)
+        assertEquals(separate, DashRoutingPolicy.decoderOptions(116, 7, true, is32Bit = true))
+        assertEquals(synchronous, DashRoutingPolicy.decoderOptions(116, 7, true, is32Bit = false))
+        assertEquals(synchronous, DashRoutingPolicy.decoderOptions(116, 12, true, is32Bit = true))
+        assertEquals(synchronous, DashRoutingPolicy.decoderOptions(116, 0, true, is32Bit = true))
+        assertEquals(software, DashRoutingPolicy.decoderOptions(116, 7, false, is32Bit = true))
+        assertEquals(software, DashRoutingPolicy.decoderOptions(116, 12, false, is32Bit = false))
+        assertNull(DashRoutingPolicy.decoderOptions(80, 7, true, is32Bit = true))
+        assertNull(DashRoutingPolicy.decoderOptions(0, 7, true, is32Bit = true))
+    }
+
+    @Test
     fun prematureCompletionAfterSeekRequiresAnUnfinishedVideo() {
         assertEquals(true, DashRoutingPolicy.endedDuringSeek(4500, 4500L, 8000))
         assertEquals(false, DashRoutingPolicy.endedDuringSeek(4500, 7990L, 8000))
