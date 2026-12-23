@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
@@ -21,7 +22,6 @@ import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CredentialFileStore
 import com.RobinNotBad.BiliClient.util.CredentialQrCodec
-import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
@@ -225,7 +225,10 @@ class SpecialLoginActivity : BaseActivity() {
     }
 
     private fun defaultExportDir(): File {
-        return runCatching { FileUtil.getDownloadPath() }.getOrNull() ?: filesDir
+        // 默认落在应用专属的外部文档目录：无需存储权限，也不会把明文凭据放进公共下载目录。
+        // 用户仍可在文件选择器里显式挑选其他目录。
+        val base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+        return File(base, "credentials")
     }
 
     private fun promptExportFileName(targetDir: File) {

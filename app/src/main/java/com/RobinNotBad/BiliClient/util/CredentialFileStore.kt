@@ -2,9 +2,15 @@ package com.RobinNotBad.BiliClient.util
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.charset.Charset
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -77,23 +83,22 @@ object CredentialFileStore {
             throw IllegalStateException("目标路径不是目录")
         }
         val target = File(dir, safeName)
-        val tmp = File(dir, "$safeName.tmp")
+        var tmp: File? = null
         try {
-            tmp.outputStream().use { out ->
-                out.write(content.toByteArray(UTF8))
+            val bytes = content.toByteArray(UTF8)
+            // 随机临时名避免并发导出撞车，也避免被目标目录里预置的同名文件影响。
+            val temp = File.createTempFile(".credential-", ".tmp", dir)
+            tmp = temp
+            FileOutputStream(temp).use { out ->
+                out.write(bytes)
                 out.flush()
+                out.fd.sync()
             }
-            if (target.exists() && !target.delete()) {
-                throw IllegalStateException("无法覆盖已有文件")
+            if (!replaceFile(temp, target)) {
+                throw IOException("无法替换目标文件")
             }
-            if (!tmp.renameTo(target)) {
-                // 部分外置存储卷对 renameTo 不友好，兜底直接写入目标文件
-                target.outputStream().use { out ->
-                    out.write(content.toByteArray(UTF8))
-                    out.flush()
-                }
-                tmp.delete()
-            }
+            // rename 成功后临时路径已不存在，不能再按临时文件清理。
+            tmp = null
             runCatching {
                 target.setReadable(false, false)
                 target.setWritable(false, false)
@@ -102,8 +107,36 @@ object CredentialFileStore {
             }
             target
         } catch (t: Throwable) {
-            runCatching { tmp.delete() }
+            tmp?.let { runCatching { it.delete() } }
             throw t
+        }
+    }
+
+    /**
+     * 用同目录临时文件替换目标；失败时保留旧目标不动。
+     *
+     * Android/Linux 的 rename 本身可原子覆盖已有文件。Windows JVM（仅本地单测）的
+     * renameTo 不覆盖已有目标，此时和 Android 8+ 的兜底一样走 NIO 的原子替换。
+     */
+    private fun replaceFile(tmp: File, target: File): Boolean {
+        if (tmp.renameTo(target)) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O || File.separatorChar == '\\') {
+            return runCatching { Api26FileReplace.move(tmp, target) }.getOrDefault(false)
+        }
+        return false
+    }
+
+    /** 单独成类，避免 Android 8 以下加载 java.nio.file。 */
+    private object Api26FileReplace {
+        @RequiresApi(Build.VERSION_CODES.O)
+        fun move(tmp: File, target: File): Boolean {
+            Files.move(
+                tmp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+            return true
         }
     }
 

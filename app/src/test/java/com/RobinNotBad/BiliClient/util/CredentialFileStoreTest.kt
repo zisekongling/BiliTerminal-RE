@@ -59,4 +59,19 @@ class CredentialFileStoreTest {
         assertTrue(overwritten.isSuccess)
         assertEquals("""{"cookies":"b=2"}""", file.readText(Charsets.UTF_8))
     }
+
+    @Test
+    fun `替换失败时保留原目标并清理临时文件`() {
+        val occupied = File(root, "acc.json")
+        assertTrue(occupied.mkdir())
+        val sentinel = File(occupied, "keep.txt")
+        sentinel.writeText("旧数据", Charsets.UTF_8)
+
+        val result = CredentialFileStore.writeText(root, "acc.json", """{"cookies":"new"}""")
+
+        assertTrue(result.isFailure)
+        assertTrue(occupied.isDirectory)
+        assertEquals("旧数据", sentinel.readText(Charsets.UTF_8))
+        assertEquals(listOf("acc.json"), root.list()?.toList())
+    }
 }

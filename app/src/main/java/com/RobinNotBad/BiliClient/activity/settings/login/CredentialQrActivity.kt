@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.R
@@ -18,7 +19,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.button.MaterialButton
 
 /**
- * 当前账号单步凭据二维码页（供 RE:哔哩终端 之间扫一扫快速导入）。
+ * 当前账号单步凭据二维码页（供另一台设备上的客户端扫描导入）。
  *
  * 采用 GZIP + Base64URL 编码（见 [CredentialQrCodec]），并使用 M 级容错降低二维码密度，
  * 提高手表小屏识别率；点击二维码可在大 / 中 / 小三档之间切换。
@@ -45,6 +46,8 @@ class CredentialQrActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 二维码等同于登录凭据，禁止进入最近任务快照和录屏。
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContentView(R.layout.activity_credential_qr)
         setPageName(getString(R.string.pagename_credential_qr))
 
