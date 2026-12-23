@@ -47,7 +47,8 @@ internal object DownloadResumePolicy {
      *
      * [segments] 为空表示单连接模式（此时已下载量看文件长度）；非空表示分片模式下逐片已写字节。
      */
-    data class Record(val tag: String, val total: Long, val segments: List<Long> = emptyList())
+    data class Record(val tag: String, val total: Long, val segments: List<Long> = emptyList(),
+                      val etag: String? = null)
 
     /** 跨分片降级边界仅丢弃首轮的稀疏文件；该轮新写出的连续前缀仍可用于下一次请求。 */
     class SingleAttempts(private var fromSegment: Boolean) {
@@ -154,6 +155,7 @@ internal object DownloadResumePolicy {
                 .put(KEY_TAG, record.tag)
                 .put(KEY_TOTAL, record.total)
                 .put(KEY_SEGMENTS, segments)
+                .put("etag", record.etag)
                 .toString()
         } catch (e: Exception) {
             ""
@@ -180,7 +182,7 @@ internal object DownloadResumePolicy {
                 if (bytes < 0L) return null
                 segments.add(bytes)
             }
-            Record(tag, total, segments)
+            Record(tag, total, segments, obj.optString("etag", "").takeIf { it.isNotEmpty() })
         } catch (e: Exception) {
             null
         }
