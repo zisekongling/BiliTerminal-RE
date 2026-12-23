@@ -36,6 +36,10 @@ import okhttp3.WebSocket
 import org.greenrobot.eventbus.EventBus
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
+/** 与 BaseActivity 的统一开关同口径；放在顶部扩展里，避免在 PlayerActivity 重复声明占行数预算。 */
+internal fun PlayerActivity.playerEventBusEnabled(): Boolean =
+    SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.SNACKBAR_ENABLE, true)
+
 internal fun PlayerActivity.onSaveInstanceStateImpl(outState: Bundle, callSuper: () -> Unit) {
     // 只存原始类型。存的是"播放到哪了"这个瞬时状态——官方 saving-states 指南里
     // 瞬时状态就该走 onSaveInstanceState（大对象才需要 ViewModel/持久化）。
@@ -464,7 +468,7 @@ internal fun PlayerActivity.onStartImpl(callSuper: () -> Unit) {
         // 回到前台立即恢复 250ms 刷新并立刻补刷一次 UI 进度
         progressChange()
     }
-    if (eventBusEnabled() && !eventBusInit) {
+    if (playerEventBusEnabled() && !eventBusInit) {
         EventBus.getDefault().register(this)
         Logu.v("event", "register")
         eventBusInit = true

@@ -13,12 +13,13 @@ import java.util.Locale
 object FileBrowserPolicy {
 
     /** 文件大类。目录单独一类：列表里恒排最前，点击行为也不同。 */
-    enum class Kind { DIRECTORY, FONT, VIDEO, AUDIO, IMAGE, OTHER }
+    enum class Kind { DIRECTORY, FONT, JSON, VIDEO, AUDIO, IMAGE, OTHER }
 
     /** 选择模式收哪几类文件。浏览模式恒用 ANY。 */
-    enum class Filter { FONT, MEDIA, ANY }
+    enum class Filter { FONT, JSON, MEDIA, ANY }
 
     private val FONT_EXT = setOf("ttf", "otf", "ttc")
+    private val JSON_EXT = setOf("json")
     private val VIDEO_EXT = setOf(
         "mp4", "mkv", "flv", "avi", "mov", "webm", "ts", "m4v", "3gp", "wmv", "mpeg", "mpg", "rmvb"
     )
@@ -40,6 +41,7 @@ object FileBrowserPolicy {
     fun kindByExtension(name: String): Kind {
         return when (extensionOf(name)) {
             in FONT_EXT -> Kind.FONT
+            in JSON_EXT -> Kind.JSON
             in VIDEO_EXT -> Kind.VIDEO
             in AUDIO_EXT -> Kind.AUDIO
             in IMAGE_EXT -> Kind.IMAGE
@@ -58,6 +60,7 @@ object FileBrowserPolicy {
         return when (filter) {
             Filter.ANY -> true
             Filter.FONT -> kind == Kind.FONT
+            Filter.JSON -> kind == Kind.JSON
             Filter.MEDIA -> kind == Kind.VIDEO || kind == Kind.AUDIO || kind == Kind.IMAGE
         }
     }

@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.BufferedInputStream
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -27,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 双 DASH 回环代理：一个 IJK 实例配一个本地 http 端点，把两路 CDN 流包成单段 MPD 交给原生 dash demuxer。
+ * 双轨回环代理：由同一 IJK 实例读取 MPD 或兼容 HLS 清单，复用两路 DASH 媒体文件。
  *
  * 网络层（TLS 证书、重定向、UA、Cookie 门控、备用 CDN 回退）全部交给 App 里现成的 OkHttp；
  * 播放器的 FFmpeg 只跟 127.0.0.1 的明文 http 说话，不再自己走 TLS。
@@ -50,13 +51,16 @@ class DashPlaybackProxy(
     private val cookies: String?,
     private val preload: DashPreload? = null,
     val muxed: Boolean = false,
-    private val client: OkHttpClient = mediaClient()
+    private val client: OkHttpClient = mediaClient(),
+    private val resumeMs: Long = 0L,
+    cacheDir: File? = null
 ) : Closeable {
     private val server: ServerSocket
     private val path = "/" + UUID.randomUUID() + "/"
     private val base: String
-    private val video: List<HttpUrl>
-    private val audio: List<HttpUrl>
+    private val video = candidates(video)
+    private val audio = candidates(audio)
+    private val readAhead = cacheDir?.let { DashReadAheadCache(it) }
     private val videoConnected = AtomicBoolean(false)
     private val audioConnected = AtomicBoolean(false)
     @Volatile private var videoPreferred = -1
@@ -65,6 +69,15 @@ class DashPlaybackProxy(
     @Volatile private var audioRaced = false
     @Volatile private var videoLength = preload?.videoTotal ?: -1L
     @Volatile private var audioLength = preload?.audioTotal ?: -1L
+    @Volatile private var videoPrefix = preload?.videoPrefix
+    @Volatile private var audioPrefix = preload?.audioPrefix
+    @Volatile var timelineStartMs = 0L
+        private set
+    // IJK 可能先请求音轨。两份清单共用视频分片起点，解析只在代理工作线程进行。
+    private val videoWindow by lazy {
+        val target = if (durationMs > 0 && resumeMs >= durationMs) 0L else resumeMs
+        trackPlaylist("video", this.video, "video.mp4", target)?.also { timelineStartMs = it.startMs }
+    }
     private val workers: ExecutorService = Executors.newFixedThreadPool(4)
     /**
      * 视频 / 音频各自一个竞速池（26.12.17）：共用一个 3 线程池时，一路的慢候选（连不上、
@@ -79,8 +92,6 @@ class DashPlaybackProxy(
 
 
     init {
-        this.video = candidates(video)
-        this.audio = candidates(audio)
         server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         base = "http://127.0.0.1:" + server.localPort + path
         val thread = Thread({ accept() }, "ijk-dash")
@@ -88,8 +99,11 @@ class DashPlaybackProxy(
         thread.start()
     }
 
-    /** MP4 is forwarded byte-for-byte, not treated as a DASH track or remuxed. */
-    fun url(): String = base + if (muxed) "video.mp4" else "manifest.mpd"
+    fun url(compat: Boolean = false): String = base + when {
+        muxed -> "video.mp4"
+        compat -> "index.m3u8"
+        else -> "manifest.mpd"
+    }
 
     /** 独立听歌只读原始音频字节，不需要 MPD 或伪视频轨。 */
     internal fun audioUrl(): String = base + "audio.m4a"
@@ -144,16 +158,17 @@ class DashPlaybackProxy(
                     }
                     i++
                 }
-                if (!muxed && resource == "manifest.mpd") {
-                    val bytes = manifest(base, durationMs).toByteArray(StandardCharsets.UTF_8)
-                    write(out, "HTTP/1.1 200 OK\r\nContent-Type: application/dash+xml\r\nContent-Length: "
-                            + bytes.size + "\r\nConnection: close\r\n\r\n")
-                    out.write(bytes)
-                    out.flush()
-                } else if (resource == "video.mp4") {
-                    forward(video, range, out, "video")
-                } else if (!muxed && resource == "audio.m4a") {
-                    forward(audio, range, out, "audio")
+                when {
+                    resource == "video.mp4" -> forward(video, range, out, "video")
+                    muxed -> return
+                    resource == "audio.m4a" -> forward(audio, range, out, "audio")
+                    resource == "manifest.mpd" -> sendManifest(out, manifest(base, durationMs), "application/dash+xml")
+                    resource == "index.m3u8" -> sendManifest(out, DashHlsPlaylist.MASTER)
+                    resource == "video.m3u8" -> sendManifest(out, videoWindow?.text)
+                    resource == "audio.m3u8" -> {
+                        val start = if (resumeMs > 0) videoWindow?.startMs ?: 0L else 0L
+                        sendManifest(out, trackPlaylist("audio", audio, "audio.m4a", start)?.text)
+                    }
                 }
             }
         } catch (ignored: IOException) {
@@ -165,6 +180,54 @@ class DashPlaybackProxy(
             sockets.remove(socket)
             runCatching { socket.close() }
         }
+    }
+
+    private fun sendManifest(out: OutputStream, text: String?, type: String = "application/vnd.apple.mpegurl") {
+        if (text == null) {
+            write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            return
+        }
+        val bytes = text.toByteArray(StandardCharsets.UTF_8)
+        write(out, "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+        out.write(bytes)
+        out.flush()
+    }
+
+    /** 在代理线程取索引，先复用预热首片。未知长度时先探一字节，避免短音轨范围越界。 */
+    private fun trackPlaylist(track: String, urls: List<HttpUrl>, file: String, start: Long): DashHlsPlaylist.Window? {
+        val started = System.nanoTime()
+        val isVideo = track == "video"
+        var total = if (isVideo) videoLength else audioLength
+        val prefix = if (isVideo) videoPrefix else audioPrefix
+        if (total <= 0) {
+            val probe = openWithRace(urls, "bytes=0-0", track, started) ?: return null
+            probe.response.close()
+            total = probe.total
+            if (total <= 0) return null
+            if (isVideo) videoLength = total else audioLength = total
+        }
+        if (prefix != null) {
+            DashHlsPlaylist.window(prefix, total, file, start, alignAudio = !isVideo)?.let { return it }
+        }
+        // 普通短视频的索引只占几 KiB，长片才补读到上限。读到的字节也用于随后播放。
+        val limit = minOf(total, DashHlsPlaylist.MAX_HEADER.toLong()).toInt()
+        var header = prefix ?: ByteArray(0)
+        while (header.size < limit) {
+            val length = if (header.size < 16384) minOf(16384, limit) else limit
+            val range = "bytes=${header.size}-${length - 1}"
+            val result = openWithRace(urls, range, track, started) ?: return null
+            result.response.use { response ->
+                if (result.total != total) return null
+                val body = response.body()?.byteStream() ?: return null
+                skipFully(body, header.size - result.bodyStart)
+                val next = header.copyOf(length)
+                java.io.DataInputStream(body).readFully(next, header.size, length - header.size)
+                header = next
+            }
+            if (isVideo) videoPrefix = header else audioPrefix = header
+            DashHlsPlaylist.window(header, total, file, start, alignAudio = !isVideo)?.let { return it }
+        }
+        return null
     }
 
     private fun readLine(input: InputStream): String {
@@ -413,10 +476,12 @@ class DashPlaybackProxy(
                 return
             }
             val end = minOf(endReq ?: (total - 1), total - 1)
-            val prefix = if (track == "video") preload?.videoPrefix else preload?.audioPrefix
+            val prefix = if (track == "video") videoPrefix else audioPrefix
             val prefixEnd = minOf(end + 1, prefix?.size?.toLong() ?: 0)
             val upstreamStart = maxOf(start, prefixEnd)
-            val first = if (upstreamStart <= end) {
+            // 首字节探测也可能来自 IJK，等它真正开始读媒体再启动后台预读。
+            val cache = readAhead?.takeIf { track == "video" && whole == null && upstreamStart < end }
+            val first = if (upstreamStart <= end && cache == null) {
                 whole ?: openWithRace(urls, "bytes=$upstreamStart-$end", track, started) ?: run {
                     write(out, "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
                     return
@@ -433,7 +498,12 @@ class DashPlaybackProxy(
                 if (range != null) write(out, "Content-Range: bytes $start-$end/$total\r\n")
                 write(out, "Content-Length: ${end - start + 1}\r\n\r\n")
                 if (prefix != null && start < prefixEnd) out.write(prefix, start.toInt(), (prefixEnd - start).toInt())
-                if (first != null) {
+                if (cache != null) {
+                    val next = cache.transfer(upstreamStart, end, total, out) { from, to, sink ->
+                        streamRange(urls, sink, track, from, to, total, System.nanoTime())
+                    }
+                    if (!server.isClosed && next <= end) streamRange(urls, out, track, next, end, total, started)
+                } else if (first != null) {
                     val body = first.response.body()?.byteStream() ?: return
                     skipFully(body, upstreamStart - first.bodyStart)
                     val (pos, slow) = pump(out, track, body, upstreamStart, end, first.url)
@@ -459,7 +529,7 @@ class DashPlaybackProxy(
                             startPos: Long, endInc: Long, total: Long, started: Long) {
         var pos = startPos
         var attempts = 0
-        while (pos <= endInc && attempts < 8) {
+        while (pos <= endInc && attempts < 8 && !server.isClosed) {
             attempts++
             val ordered = orderCandidates(urls, preferred(track))
             val pool = ordered.filter { !isBlacklisted(it.second.host()) }.ifEmpty { ordered }
@@ -505,29 +575,31 @@ class DashPlaybackProxy(
         var pos = startPos
         val buffer = ByteArray(32768)
         val thresholdKbps = DashSettings.switchKbps().toLong()
-        var windowStart = System.nanoTime()
+        var readTimeNs = 0L
         var windowBytes = 0L
         var slowStreak = 0
         while (pos <= endInc) {
             val toRead = minOf(buffer.size.toLong(), endInc - pos + 1).toInt()
+            val readStart = System.nanoTime()
             val n = try {
                 body.read(buffer, 0, toRead)
             } catch (e: IOException) {
                 -1
             }
             if (n <= 0) break
+            // 磁盘写入和播放器暂停导致的回环阻塞都与 CDN 速度无关。
+            readTimeNs += System.nanoTime() - readStart
             out.write(buffer, 0, n)
             pos += n
             windowBytes += n
-            val elapsedNs = System.nanoTime() - windowStart
-            if (elapsedNs >= 500_000_000L) {
-                val kbps = windowBytes * 1000L / (elapsedNs / 1_000_000L) / 1024L
+            if (readTimeNs >= 500_000_000L) {
+                val kbps = windowBytes * 1000L / (readTimeNs / 1_000_000L) / 1024L
                 if (kbps < thresholdKbps) slowStreak++ else slowStreak = 0
                 if (slowStreak >= 2 && pos <= endInc) {
                     Logu.w("ijk-proxy", "$track 吞吐 ${kbps}KB/s 低于 ${thresholdKbps}KB/s（${url.host()}），准备换 CDN")
                     return Pair(pos, true)
                 }
-                windowStart = System.nanoTime()
+                readTimeNs = 0L
                 windowBytes = 0L
             }
         }
@@ -560,6 +632,7 @@ class DashPlaybackProxy(
     override fun close() {
         runCatching { server.close() }
         for (socket in sockets) runCatching { socket.close() }
+        readAhead?.close()
         client.dispatcher().cancelAll()
         workers.shutdownNow()
         videoRacers.shutdownNow()
@@ -567,6 +640,14 @@ class DashPlaybackProxy(
     }
 
     companion object {
+        /** 随包的 32 位内核缺少 MPD 解复用器。看当前进程，兼顾 64 位设备安装 32 位包。 */
+        @Suppress("DEPRECATION")
+        fun needsCompat(): Boolean = if (android.os.Build.VERSION.SDK_INT >= 23) {
+            !android.os.Process.is64Bit()
+        } else {
+            android.os.Build.CPU_ABI != "arm64-v8a"
+        }
+
         private fun mediaClient(): OkHttpClient = NetWorkUtil.setOkHttpSsl(OkHttpClient.Builder())
             .followRedirects(false)
             .followSslRedirects(false)
