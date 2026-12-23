@@ -18,6 +18,8 @@ public class LinkUrlUtil {
     public static final int TYPE_UID = 4;
     /** 话题（{@code #话题名#}）。val 形如 {@code https://m.bilibili.com/topic-detail?topic_id=1305890}。 */
     public static final int TYPE_TOPIC = 5;
+    /** 音频区 au 号（{@code au123}）。 */
+    public static final int TYPE_AU = 6;
     public static final Pattern BV_PATTERN = Pattern.compile("BV[A-Za-z0-9]{10}");
     /**
      * av/cv 号早已不是 10 位：实测 av117626000967610 共 15 位数字，早期写的 {1,10} 只吃到前 10 位，
@@ -25,6 +27,11 @@ public class LinkUrlUtil {
      * 上限放宽到 15 位：现网号段最长 12 位，留 3 位余量，同时不会把号后面的非数字字符吞进来。
      */
     public static final Pattern AV_PATTERN = Pattern.compile("av\\d{1,15}");
+    /**
+     * 音频区 au 号。用字母数字边界避免从普通英文单词里误抠出 au 号；
+     * 大小写都认，长度上限与 av/cv 一致。
+     */
+    public static final Pattern AU_PATTERN = Pattern.compile("(?i)(?<![A-Za-z0-9])au\\d{1,15}(?!\\d)");
     public static final Pattern CV_PATTERN = Pattern.compile("cv\\d{1,15}");
     public static final Pattern UID_PATTERN = Pattern.compile("^(?i)uid\\d+$");
     /** 从话题跳转链接里抠出 topic_id，形如 {@code .../topic-detail?topic_id=1305890&topic_name=xx}。 */
@@ -48,6 +55,19 @@ public class LinkUrlUtil {
         if (!matcher.find()) return 0L;
         try {
             return Long.parseLong(matcher.group(1));
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
+    }
+
+    /** 从文本或链接里抠出音频区 auid；解析不出来返回 0。纯函数，便于 JVM 单测。 */
+    public static long parseAudioId(String text) {
+        if (text == null) return 0L;
+        Matcher matcher = AU_PATTERN.matcher(text);
+        if (!matcher.find()) return 0L;
+        String value = matcher.group();
+        try {
+            return Long.parseLong(value.substring(2));
         } catch (NumberFormatException e) {
             return 0L;
         }
@@ -141,6 +161,12 @@ public class LinkUrlUtil {
             case TYPE_UID:
                 BiliTerminal.jumpToUser(context, Long.parseLong(val.replaceFirst("(?i)^uid", "")));
                 return true;
+            case TYPE_AU: {
+                long sid = parseAudioId(val);
+                if (sid <= 0L) return false;
+                TerminalContext.getInstance().enterAudioPage(context, sid);
+                return true;
+            }
             case TYPE_WEB_URL:
                 return handleWebURL(context, val, true);
             default:
@@ -159,6 +185,11 @@ public class LinkUrlUtil {
         matcher = AV_PATTERN.matcher(item);
         if (matcher.find()) {
             return new Pair<>(matcher.group(), TYPE_AVID);
+        }
+
+        matcher = AU_PATTERN.matcher(item);
+        if (matcher.find()) {
+            return new Pair<>(matcher.group(), TYPE_AU);
         }
 
         matcher = CV_PATTERN.matcher(item);

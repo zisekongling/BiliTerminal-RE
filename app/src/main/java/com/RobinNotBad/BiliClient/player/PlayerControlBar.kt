@@ -27,6 +27,8 @@ class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(con
         val time = findViewById<TextView>(R.id.text_progress)
         time.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
         val parent = row.parent as ViewGroup
+        val density = resources.displayMetrics.density
+        parent.setPadding(parent.paddingLeft, (2f * density).toInt(), parent.paddingRight, (4f * density).toInt())
         val scroll = HorizontalScrollView(context).apply {
             isFillViewport = true
             isHorizontalScrollBarEnabled = false
@@ -35,8 +37,8 @@ class PlayerControlBar(context: Context, attrs: AttributeSet) : LinearLayout(con
         parent.removeView(row)
         parent.addView(scroll, placement)
         scroll.addView(row, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-        val touch = resources.getDimensionPixelSize(R.dimen.strict_control_size)
-        val iconPad = (touch - resources.getDimensionPixelSize(R.dimen.strict_icon_size)) / 2
+        val touch = resources.getDimensionPixelSize(R.dimen.strict_player_bottom_button_size)
+        val iconPad = (touch - resources.getDimensionPixelSize(R.dimen.strict_player_bottom_icon_size)) / 2
         for (index in 0 until row.childCount) {
             val button = row.getChildAt(index)
             button.layoutParams = (button.layoutParams as LayoutParams).apply {

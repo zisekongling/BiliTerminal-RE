@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.ui.widget
 
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
 import android.view.MotionEvent
@@ -584,15 +585,23 @@ internal object RotaryEncoderSupport {
      */
     private fun compatPixelDelta(view: View, event: MotionEvent, multiple: Float): Int =
         RotaryEventPolicy.pixelDelta(
-            rawScrollRatio(event), scaledVerticalScrollFactorOf(view), multiple,
+            compatScrollRatio(view, event), scaledVerticalScrollFactorOf(view), multiple,
             OptionalFeatures.inputScrollScale()
         )
 
     /** 兼容模式下的「这一格该走多远」。 */
     private fun compatSystemFirstTargetDelta(view: View, event: MotionEvent, multiple: Float): Int =
         RotaryEventPolicy.systemFirstTargetDelta(
-            rawScrollRatio(event), scaledVerticalScrollFactorOf(view), multiple,
+            compatScrollRatio(view, event), scaledVerticalScrollFactorOf(view), multiple,
             OptionalFeatures.inputScrollScale()
+        )
+
+    private fun compatScrollRatio(view: View, event: MotionEvent): Float =
+        RotaryEventPolicy.compatScrollRatio(
+            event.getAxisValue(MotionEvent.AXIS_SCROLL), event.getAxisValue(MotionEvent.AXIS_VSCROLL),
+            event.action, event.source, Build.BRAND,
+            (view.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
+                    Configuration.UI_MODE_TYPE_WATCH, Build.DEVICE
         )
 
     /** 兼容模式的控件级入口，逐条对应 26.11.16.4 的 `handle()`。 */

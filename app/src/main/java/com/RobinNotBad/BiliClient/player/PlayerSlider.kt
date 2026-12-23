@@ -43,12 +43,16 @@ internal class PlayerSlider private constructor(private val bar: SeekBar) : Draw
         fun applyTo(bar: SeekBar) {
             val slider = PlayerSlider(bar)
             val res = bar.resources
-            val touch = res.getDimensionPixelSize(R.dimen.strict_control_size)
-            // 小屏保留一行侧栏的空间，弹层使用对应宽度档的完整行高。
             val height = when {
                 !slider.video -> res.getDimensionPixelSize(R.dimen.strict_button_height)
-                res.configuration.screenHeightDp < 220 -> (32f * slider.density).roundToInt()
-                else -> touch
+                else -> {
+                    val dimenHeight = res.getDimensionPixelSize(R.dimen.strict_player_slider_height)
+                    if (res.configuration.screenHeightDp < 220) {
+                        min(dimenHeight, (22f * slider.density).roundToInt())
+                    } else {
+                        dimenHeight
+                    }
+                }
             }
             bar.layoutParams = bar.layoutParams.apply { this.height = height }
             // API 21 起 SeekBar 默认 splitTrack=true：系统会按光标位置裁剪进度图（两边各让出一段），

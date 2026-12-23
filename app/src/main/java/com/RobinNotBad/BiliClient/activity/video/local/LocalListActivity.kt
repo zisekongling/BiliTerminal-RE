@@ -1311,20 +1311,44 @@ open class LocalListActivity : InstanceActivity() {
     private fun confirmMigrate(videos: List<LocalVideo>) {
         val targets = videos.filter { !it.externalRoot.isNullOrEmpty() }
         if (targets.isEmpty()) return
-        val message = if (targets.size == 1) {
-            getString(R.string.msg_cache_migrate_confirm_one, targets[0].title ?: "")
-        } else {
-            getString(R.string.msg_cache_migrate_confirm_many, targets.size)
+        // 在后台判定源目录是否属于 Orbit / 腕上哔哩（复制导入保留原文件），避免主线程触盘
+        cacheTasks.execute {
+            var thirdPartyCount = 0
+            for (video in targets) {
+                val rootPath = video.externalRoot ?: continue
+                val source = resolveVideoDir(File(rootPath), video)
+                if (com.RobinNotBad.BiliClient.util.ExternalCacheMetadataParser.detectFormat(source)
+                    != com.RobinNotBad.BiliClient.util.ExternalCacheFormat.STANDARD
+                ) {
+                    thirdPartyCount++
+                }
+            }
+            val allThirdParty = thirdPartyCount == targets.size
+            val mixed = thirdPartyCount > 0 && thirdPartyCount < targets.size
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val message = when {
+                    mixed -> getString(R.string.msg_cache_migrate_confirm_mixed, targets.size)
+                    allThirdParty && targets.size == 1 ->
+                        getString(R.string.msg_cache_migrate_confirm_copy_one, targets[0].title ?: "")
+                    allThirdParty ->
+                        getString(R.string.msg_cache_migrate_confirm_copy_many, targets.size)
+                    targets.size == 1 ->
+                        getString(R.string.msg_cache_migrate_confirm_one, targets[0].title ?: "")
+                    else ->
+                        getString(R.string.msg_cache_migrate_confirm_many, targets.size)
+                }
+                TerminalDialog.confirm(this, UiText.of("迁移到本应用"), message, UiText.of("迁移"), confirmIsDanger = false) {
+                    performMigrate(targets)
+                }.show()
+            }
         }
-        TerminalDialog.confirm(this, UiText.of("迁移到本应用"), message, UiText.of("迁移"), confirmIsDanger = false) {
-            performMigrate(targets)
-        }.show()
     }
 
     /**
-     * 真的搬：整目录挪进本机 + 还原对方的文件夹分类。
+     * 真的搬：同系分叉整目录挪进本机 + 还原对方的文件夹分类；Orbit / 腕上哔哩复制并转换为本应用标准结构（保留原文件）。
      *
-     * 失败只算「这条没搬成」，源目录原封不动；搬成了但源目录没删干净的单独提示一句，
+     * 失败只算「这条没搬成」，源目录原封不动；同系移动但源目录没删干净的单独提示一句，
      * 免得用户以为那个分支里已经没这份缓存了。
      */
     private fun performMigrate(videos: List<LocalVideo>) {
@@ -1333,6 +1357,7 @@ open class LocalListActivity : InstanceActivity() {
         cacheTasks.execute {
             val destRoot = FileUtil.getVideoDownloadPath()
             var moved = 0
+            var copied = 0
             var failed = 0
             var leftover = 0
             var foldered = 0
@@ -1340,14 +1365,18 @@ open class LocalListActivity : InstanceActivity() {
                 val rootPath = video.externalRoot
                 if (rootPath.isNullOrEmpty()) continue
                 val source = resolveVideoDir(File(rootPath), video)
-                val result = CacheMigrator.moveDir(source, destRoot)
+                val result = CacheMigrator.migrateExternalDir(source, destRoot)
                 val dest = result.dest
                 if (dest == null) {
                     failed++
                     continue
                 }
                 moved++
-                if (!result.sourceCleaned) leftover++
+                if (result.copiedOnly) {
+                    copied++
+                } else if (!result.sourceCleaned) {
+                    leftover++
+                }
                 // 落地目录名可能与标题不同（重名时加了后缀），文件夹记录要按实际目录名写，
                 // VideoMetaManager.updateFolderName 也是按目录名找的
                 val folderName = video.externalFolder ?: ""
@@ -1367,6 +1396,9 @@ open class LocalListActivity : InstanceActivity() {
                     )
                     leftover > 0 -> MsgUtil.showMsgLong(
                         getString(R.string.msg_cache_migrated_leftover, moved, leftover)
+                    )
+                    copied == moved && moved > 0 && foldered == 0 -> MsgUtil.showMsg(
+                        getString(R.string.msg_cache_migrated_copied, copied)
                     )
                     foldered > 0 -> MsgUtil.showMsg(
                         getString(R.string.msg_cache_migrated_foldered, moved, foldered)

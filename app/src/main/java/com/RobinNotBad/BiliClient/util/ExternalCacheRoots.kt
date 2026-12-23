@@ -102,23 +102,30 @@ object ExternalCacheRoots {
     }
 
     /**
-     * `<包名>` 下是不是还套着一层容器目录（`video/` 之类），返回该用哪个当根。
+     * `<包名>` 下是不是还套着一层容器目录（`video/`、`Video/`、`download/` 之类），返回该用哪个当根。
      *
      * **只有 `<包名>` 自己不像缓存根时才展开**：它下面直接有媒体文件，或者有
      * `.folders_info.json`（文件夹记录），都说明标题就长在它下面，直接用它。
      *
+     * 匹配忽略大小写（如 Orbit 使用首字母大写的 `Video/`），避免在 Linux 大小写敏感文件系统上漏扫。
      * 先用 `list()` 拿纯文件名集合再做判断，避免每个包目录都产生一批 File 对象与额外 exists() stat。
      */
-    private fun containerSubDirs(pkgDir: File): List<File> {
+    internal fun containerSubDirs(pkgDir: File): List<File> {
         val childNames = pkgDir.list() ?: return emptyList()
         val nameSet = childNames.toHashSet()
         if (CacheMediaPolicy.pickMediaName(nameSet) != null) return emptyList()
         if (FOLDERS_FILE_NAME in nameSet) return emptyList()
+        val byLower = HashMap<String, MutableList<String>>(childNames.size * 2)
+        for (childName in childNames) {
+            byLower.getOrPut(childName.lowercase(java.util.Locale.ROOT)) { ArrayList(1) }.add(childName)
+        }
         val out = ArrayList<File>()
-        for (name in MEDIA_SUBDIRS) {
-            if (name !in nameSet) continue
-            val sub = File(pkgDir, name)
-            if (sub.isDirectory) out.add(sub)
+        for (targetLower in MEDIA_SUBDIRS) {
+            val matchedNames = byLower[targetLower] ?: continue
+            for (actualName in matchedNames) {
+                val sub = File(pkgDir, actualName)
+                if (sub.isDirectory) out.add(sub)
+            }
         }
         return out
     }

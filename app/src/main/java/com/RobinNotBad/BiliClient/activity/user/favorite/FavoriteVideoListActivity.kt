@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.model.PlayerData
 import com.RobinNotBad.BiliClient.model.RepostCard
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
+import com.RobinNotBad.BiliClient.player.audio.AudioEntry
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
@@ -478,7 +479,13 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         // 「虚拟合集」只负责组合集，「收藏夹视频点击即播」负责点卡片是不是直接播；
         // 两个都关时回到默认行为——进视频详情页。
         // 开关在**点击时**读，不在绑定适配器时缓存一次：否则本页开着去设置里改完回来不生效。
-        adapter.onItemClickListener = { position, videoCard ->
+        adapter.onItemClickListener = click@ { position, videoCard ->
+            if (videoCard.favType == FavoriteApi.FAV_TYPE_AUDIO &&
+                !OptionalFeatures.favoriteSelectionActive(this)
+            ) {
+                AudioEntry.open(this, videoCard.aid)
+                return@click
+            }
             when (VirtualCollectionPrefs.favoriteClickAction(
                 selectionMode = OptionalFeatures.favoriteSelectionActive(this),
                 collectionEnabled = VirtualCollectionPrefs.collectionEnabled(),
@@ -539,10 +546,17 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     private fun showReadOnlyMenu(position: Int) {
         val card = videoList.getOrNull(position) ?: return
         val actions = ArrayList<FavoriteAction>()
-        actions.add(FavoriteAction(UiText.of("视频详情"), false) {
-            TerminalContext.getInstance().enterVideoDetailPage(this, card.aid, card.bvid, "video")
-        })
-        if (shouldOfferCollectionPlay()) {
+        val isAudio = card.favType == FavoriteApi.FAV_TYPE_AUDIO
+        if (isAudio) {
+            actions.add(FavoriteAction(UiText.of("播放音频"), false) {
+                AudioEntry.open(this, card.aid)
+            })
+        } else {
+            actions.add(FavoriteAction(UiText.of("视频详情"), false) {
+                TerminalContext.getInstance().enterVideoDetailPage(this, card.aid, card.bvid, "video")
+            })
+        }
+        if (!isAudio && shouldOfferCollectionPlay()) {
             actions.add(FavoriteAction(UiText.of("以虚拟合集连播"), false) {
                 playFavoriteVirtualCollection(position, card.aid, mediaId, folderName)
             })
@@ -563,15 +577,22 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
     private fun showManageMenu(position: Int) {
         val card = videoList.getOrNull(position) ?: return
         val actions = ArrayList<FavoriteAction>()
+        val isAudio = card.favType == FavoriteApi.FAV_TYPE_AUDIO
         // 默认点击在虚拟合档下是「整个收藏夹连播」，用户想去某一条的详情页时没有入口，
         // 只能关掉虚拟合集开关——所以这里补一个直达详情页的项。
         // 放第一位：它是唯一「看信息」而非「改收藏夹结构」的动作。
-        actions.add(FavoriteAction(UiText.of("视频详情"), false) {
-            TerminalContext.getInstance().enterVideoDetailPage(this, card.aid, card.bvid, "video")
-        })
+        if (isAudio) {
+            actions.add(FavoriteAction(UiText.of("播放音频"), false) {
+                AudioEntry.open(this, card.aid)
+            })
+        } else {
+            actions.add(FavoriteAction(UiText.of("视频详情"), false) {
+                TerminalContext.getInstance().enterVideoDetailPage(this, card.aid, card.bvid, "video")
+            })
+        }
         // 功能二关闭（默认）时点击不连播，这里补第二个播放入口：整夹连播。
         // 功能二开着时点击本身就是连播，不必重复给。
-        if (shouldOfferCollectionPlay()) {
+        if (!isAudio && shouldOfferCollectionPlay()) {
             actions.add(FavoriteAction(UiText.of("以虚拟合集连播"), false) {
                 playFavoriteVirtualCollection(position, card.aid, mediaId, folderName)
             })
@@ -728,6 +749,10 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
      * 才会有「进入分P / 进入合集」那一行（否则播放器拿不到它的 videoInfo）。
      */
     private fun playSingleFavoriteVideo(card: VideoCard) {
+        if (card.favType == FavoriteApi.FAV_TYPE_AUDIO) {
+            AudioEntry.open(this, card.aid)
+            return
+        }
         CenterThreadPool.run {
             try {
                 val videoInfo = VideoInfoApi.getVideoInfo(card.aid)
@@ -761,6 +786,7 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         val tracks = videoList.map { card ->
             AudioTrack(
                 aid = card.aid,
+                audioSid = if (card.favType == FavoriteApi.FAV_TYPE_AUDIO) card.aid else 0L,
                 bvid = card.bvid ?: "",
                 title = card.title ?: "",
                 artist = card.upName ?: "",

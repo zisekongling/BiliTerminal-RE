@@ -981,8 +981,8 @@ class BangumiInfoFragment : Fragment() {
             items = labels,
             checked = checked
         ) { _, which ->
-            positions.getOrNull(which)?.let { selectEpisode(it[0], it[1]) }
             dialog?.dismiss()
+            positions.getOrNull(which)?.let { selectEpisode(it[0], it[1]) }
         }
 
         return dialog!!

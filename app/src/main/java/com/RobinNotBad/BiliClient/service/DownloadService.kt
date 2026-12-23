@@ -5,9 +5,12 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.RobinNotBad.BiliClient.BiliTerminal
@@ -43,6 +46,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
+import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.service.download.SegmentDownloadPolicy
 import com.RobinNotBad.BiliClient.service.download.MultiPageCacheEntry
@@ -419,7 +423,7 @@ class DownloadService : Service() {
         }
     }
 
-    val NOTIFICATION_CHANNEL_ID = "biliterminal_download"
+    val NOTIFICATION_CHANNEL_ID = DownloadNotificationPolicy.CHANNEL_ID
     /** 失败提醒的独立通道（反馈 #468）：与上面那条静音通道分开，这条带提示音与振动。 */
     val NOTIFICATION_CHANNEL_ID_FAIL = "biliterminal_download_fail"
     val FOREGROUND_ID = 1027
@@ -432,6 +436,15 @@ class DownloadService : Service() {
      *  绝不能塞进 companion——object 会跨批次抓住第一个 Service 的 Context 与 Timer。
      *  上面几个 Builder / Manager / Timer 之所以还声明在这里，就是为了让状态只有一处。 */
     private lateinit var notifier: DownloadNotifier
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var foregrounded = false
+    private var notificationVisibleApplied = true
+    private val notificationPrefListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == DownloadNotificationPolicy.KEY) {
+                mainHandler.post { applyDownloadNotificationPreference() }
+            }
+        }
     private val httpSession = DownloadHttpSession()
     private var splitLimit = 1
 
@@ -519,6 +532,8 @@ class DownloadService : Service() {
 
         notifier = DownloadNotifier(this)
         notifier.init()
+        SharedPreferencesUtil.getSharedPreferences()
+            ?.registerOnSharedPreferenceChangeListener(notificationPrefListener)
     }
 
     override fun onBind(intent: Intent): IBinder? {
@@ -653,11 +668,51 @@ class DownloadService : Service() {
      * 包括 START_STICKY 系统重启（Intent == null）和重复投递的早退分支。
      */
     private fun ensureForeground() {
+        val enabled = notifier.isProgressNotifyEnabled()
+        if (!DownloadNotificationPolicy.shouldEnterForeground(enabled, Build.VERSION.SDK_INT)) {
+            // Android 8 以下没有静默渠道：关通知就不上前台，服务退成普通后台服务继续下载
+            foregrounded = false
+            notificationVisibleApplied = false
+            return
+        }
+        val notification = notifier.buildStatusNotification(enabled)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(FOREGROUND_ID, statusBuilder.build(),
+            startForeground(FOREGROUND_ID, notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            startForeground(FOREGROUND_ID, statusBuilder.build())
+            startForeground(FOREGROUND_ID, notification)
+        }
+        foregrounded = true
+        notificationVisibleApplied = enabled
+    }
+
+    /** 设置页切换「下载进度与完成通知」开关时立即生效（下载批次不中断）。 */
+    private fun applyDownloadNotificationPreference() {
+        val enabled = notifier.isProgressNotifyEnabled()
+        if (foregrounded && enabled == notificationVisibleApplied) return
+        if (!enabled) {
+            notifier.stopNotifyProgress()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                try {
+                    stopForeground(true)
+                } catch (_: Throwable) {
+                }
+                try {
+                    notifyManager.cancel(FOREGROUND_ID)
+                } catch (_: Throwable) {
+                }
+                foregrounded = false
+                notificationVisibleApplied = false
+                return
+            }
+        }
+        try {
+            ensureForeground()
+        } catch (t: Throwable) {
+            Logu.w("DownloadService", "切换下载通知状态失败：${t.message}")
+        }
+        if (enabled && batchRunning) {
+            notifier.startNotifyProgress()
         }
     }
 
@@ -2339,6 +2394,14 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         Logu.d("结束")
+
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            SharedPreferencesUtil.getSharedPreferences()
+                ?.unregisterOnSharedPreferenceChangeListener(notificationPrefListener)
+        } catch (_: Throwable) {
+        }
+        foregrounded = false
 
         started = false
         batchRunning = false

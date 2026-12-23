@@ -14,7 +14,7 @@
     <string name="reorganize_download">下载与存储</string>
     <string name="reorganize_download_desc">离线画质、目录、清理</string>
     <string name="reorganize_notify">消息与通知</string>
-    <string name="reorganize_notify_desc">私信、红点、追番</string>
+    <string name="reorganize_notify_desc">私信、追番、下载、播放、低电量</string>
     <string name="reorganize_account">账号与登录</string>
     <string name="reorganize_account_desc">登录、切换账号</string>
     <string name="reorganize_disguise">伪装与隐私</string>

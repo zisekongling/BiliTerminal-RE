@@ -147,6 +147,10 @@ class LocalPageChooseActivity : BaseActivity() {
                 if (mediaInfo.second.isNotEmpty()) {
                     player.putExtra("audio_track_url", mediaInfo.second)
                 }
+                // 外部只读来源的分 P 不往对方目录写续播进度
+                if (pageRoots.getOrNull(position).orEmpty().isNotEmpty()) {
+                    player.putExtra("external_read_only", true)
+                }
                 startActivity(player)
             } catch (e: ActivityNotFoundException) {
                 MsgUtil.showMsg(UiText.of("没有找到播放器，请检查是否安装"))
@@ -350,6 +354,11 @@ class LocalPageChooseActivity : BaseActivity() {
         pageRoots: List<String>
     ): List<Pair<String, String>> {
         val result = mutableListOf<Pair<String, String>>()
+        // 第三方外部缓存（如 Orbit 同目录平铺、腕上哔哩数字 cid 目录）的页名与磁盘目录名不同，
+        // 预先用 LocalPlaylistEntry 按同一套页→文件规则建好兜底表，避免混源或双文件时错位。
+        val fallbackEntry = com.RobinNotBad.BiliClient.model.LocalPlaylistEntry.build(
+            title, pageList, videoFileList, null, null
+        )
 
         for (i in pageList.indices) {
             val pageName = pageList[i]
@@ -367,14 +376,19 @@ class LocalPageChooseActivity : BaseActivity() {
             } else if (audioFile.exists()) {
                 result.add(Pair(audioFile.toString(), ""))
             } else {
-                // 兼容旧格式：直接从列表取。优先按目录名反查（双文件页占两项也不会错位），
-                // 匹配不到才退回「第几页 = 第几项」的老口径（调研清单第 7 条 B2）
-                val idx = LocalPageFileIndexPolicy.indicesOfPage(videoFileList, pageName).firstOrNull()
-                    ?: result.size
-                if (idx < videoFileList.size) {
-                    result.add(Pair(videoFileList[idx], ""))
+                val mapped = fallbackEntry?.mediaAt(i)
+                if (mapped != null && mapped.videoFile.isNotEmpty()) {
+                    result.add(Pair(mapped.videoFile, mapped.audioFile))
                 } else {
-                    result.add(Pair("", ""))
+                    // 兼容旧格式：直接从列表取。优先按目录名反查（双文件页占两项也不会错位），
+                    // 匹配不到才退回「第几页 = 第几项」的老口径（调研清单第 7 条 B2）
+                    val idx = LocalPageFileIndexPolicy.indicesOfPage(videoFileList, pageName).firstOrNull()
+                        ?: result.size
+                    if (idx < videoFileList.size) {
+                        result.add(Pair(videoFileList[idx], ""))
+                    } else {
+                        result.add(Pair("", ""))
+                    }
                 }
             }
         }

@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendDedupStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendLockSessions
 import com.RobinNotBad.BiliClient.util.recommend.RecommendLockStore
@@ -142,6 +143,7 @@ class RecommendActivity : RefreshMainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lockSession = RecommendLockStore.open(AccountManager.getCurrentMid())
+        nextPage = RecommendPagePolicy.lastSessionWebPage(lockSession.owner)
         setMenuClick()
 
         setOnRefreshListener { refreshRecommend() }
@@ -242,11 +244,15 @@ class RecommendActivity : RefreshMainActivity() {
         videoCardAdapter?.hideTopRow()
         freshType = RecommendPagePolicy.DEFAULT_FRESH_TYPE
         // 26.11.21（#248）：刷新要换一批，就不能退回第 1 页——接口对相同参数返回同一批，
-        // 刷新退回 1 等于把刚才那批再拿一遍。往后跳一段随机步数。
-        nextPage = RecommendPagePolicy.refreshPage(
+        // 刷新退回 1 等于把刚才那批再拿一遍。往后跳一段随机步数，翻深后回绕并轮换 uniq_id。
+        val plan = RecommendPagePolicy.planRefreshPage(
             nextPage,
             Random.nextInt(1, RecommendPagePolicy.REFRESH_STEP_MAX + 1)
         )
+        if (plan.rotated) RecommendApi.rotateUniqId()
+        nextPage = plan.nextPage
+        RecommendPagePolicy.rememberSessionWebPage(lockSession.owner, nextPage)
+        // 只清当前列表已上屏集合；跨刷新/跨会话的 1000 条去重记忆保留在 RecommendDedupStore 中
         loadedBvids.clear()
         loadedTitles.clear()
         // APP 源从首页重新开始：它退回游标 0 才叫「换一批」，接着往下翻只会接上刚才那批
@@ -335,6 +341,7 @@ class RecommendActivity : RefreshMainActivity() {
         recommendationLocked = true
         videoCardList = ArrayList(snapshot.cards)
         nextPage = snapshot.nextPage
+        RecommendPagePolicy.rememberSessionWebPage(lockSession.owner, nextPage)
         appCursor = snapshot.appCursor
         freshType = snapshot.freshType
         snapshot.cards.forEach { card ->
@@ -476,6 +483,7 @@ class RecommendActivity : RefreshMainActivity() {
         loading = false
         bottom = false
         nextPage = snapshot.nextPage
+        RecommendPagePolicy.rememberSessionWebPage(lockSession.owner, nextPage)
         appCursor = snapshot.appCursor
         freshType = snapshot.freshType
         val last = list.size
@@ -532,21 +540,74 @@ class RecommendActivity : RefreshMainActivity() {
         loading = true
         val generation = loadGeneration
         val requestAccountGeneration = NetWorkUtil.getAccountGeneration()
-        val requestPage = nextPage
-        val requestAppCursor = appCursor
+        val ownerMid = lockSession.owner
+        val startPage = nextPage
+        val startAppCursor = appCursor
+        val startFreshType = freshType
         val pageSize = PerformanceManager.getPageSize()
-        val requestFreshType = freshType
-        freshType = if (freshType == 3) 4 else 3
-        // 来源与重排开关在请求前各取一次：中途改设置不该让「这一批按新规则、上一批按旧规则」
+        // 来源、重排与去重开关在请求前各取一次：设置变更立即在下一次请求生效，不让单批混用规则
         val source = RecommendSourcePolicy.resolve(AppRecommendApi.hasCredential())
         val rerank = RecommendPrefs.rerankEnabled()
-        // 「上一批最后几张的 UP」必须在追加前拍快照，追加后窗口就变了
+        val dedupEnabled = RecommendPrefs.dedupEnabled()
+        // 「上一批最后几张的 UP」与当前列表已上屏集合必须在后台请求前拍快照
         val recent = ArrayList<Long>(recentUpMids)
+        val sessionBvids = HashSet<String>(loadedBvids)
+        val sessionTitles = HashSet<String>(loadedTitles)
+        val listIsEmpty = videoCardList.isNullOrEmpty()
         CenterThreadPool.run {
             try {
-                val batch = fetchBatch(source, requestFreshType, requestPage, pageSize, requestAppCursor)
-                val list = postProcess(batch.cards, rerank, recent)
+                val history = if (dedupEnabled) {
+                    RecommendDedupStore.load(applicationContext, ownerMid)
+                } else {
+                    RecommendDedupStore.History.EMPTY
+                }
+                var curPage = startPage
+                var curAppCursor = startAppCursor
+                var curFreshType = startFreshType
+                var chosen: List<VideoCard> = emptyList()
+                var fallbackCandidate: List<VideoCard>? = null
 
+                for (attempt in 0..RecommendPagePolicy.MAX_DEDUP_SKIP_PAGES) {
+                    if (generation != loadGeneration) return@run
+                    if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) break
+                    val batch = fetchBatch(source, curFreshType, curPage, pageSize, curAppCursor)
+                    val rawNextPage = RecommendPagePolicy.nextPage(curPage)
+                    if (rawNextPage > RecommendPagePolicy.MAX_SESSION_PAGE) {
+                        RecommendApi.rotateUniqId()
+                        curPage = RecommendPagePolicy.FIRST_PAGE
+                    } else {
+                        curPage = rawNextPage
+                    }
+                    curFreshType = if (curFreshType == 3) 4 else 3
+                    if (batch.nextAppCursor != null) {
+                        curAppCursor = batch.nextAppCursor
+                    }
+                    if (batch.cards.isEmpty()) break
+                    val processed = postProcess(batch.cards, rerank, recent)
+                    val filtered = RecommendDedupStore.filterBatch(
+                        processed,
+                        sessionBvids,
+                        sessionTitles,
+                        history,
+                        dedupEnabled
+                    )
+                    if (filtered.fresh.isNotEmpty()) {
+                        chosen = filtered.fresh
+                        break
+                    }
+                    if (fallbackCandidate == null && filtered.sessionFresh.isNotEmpty()) {
+                        fallbackCandidate = filtered.sessionFresh
+                    }
+                }
+                if (chosen.isEmpty() && listIsEmpty && fallbackCandidate != null) {
+                    // 首屏/刷新连翻多批仍全命中历史去重时兜底放行，避免把用户卡在白屏
+                    chosen = fallbackCandidate
+                }
+
+                val finalPage = curPage
+                val finalFreshType = curFreshType
+                val finalAppCursor = curAppCursor
+                val finalCandidates = chosen
                 runOnUiThread {
                     if (!ownsRecommendationSession() || generation != loadGeneration) return@runOnUiThread
                     if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) {
@@ -555,16 +616,16 @@ class RecommendActivity : RefreshMainActivity() {
                         setRefreshing(false)
                         return@runOnUiThread
                     }
-                    // 游标无条件前进：即使这一页全是已出现过的卡片，下一页也要换一批，
+                    // 游标无条件前进：即使这一轮全是已出现过的卡片，下一页也要换一批，
                     // 否则会永远卡在同一个 fresh_idx 上反复拿到同一批内容。
-                    nextPage = RecommendPagePolicy.nextPage(requestPage)
-                    if (batch.nextAppCursor != null) {
-                        appCursor = batch.nextAppCursor
-                    }
-                    // 按 bvid 去重：服务端偶尔会给回已出现过的卡片（翻页边界/推荐池重叠）
-                    val newItems = RecommendPagePolicy.filterNewCards(list, loadedBvids, loadedTitles)
+                    nextPage = finalPage
+                    freshType = finalFreshType
+                    appCursor = finalAppCursor
+                    RecommendPagePolicy.rememberSessionWebPage(ownerMid, nextPage)
+                    // 最终按当前列表集合登记并去重：无论是否开启跨刷新去重，同一列表内不出现重复卡
+                    val newItems = RecommendPagePolicy.filterNewCards(finalCandidates, loadedBvids, loadedTitles)
                     if (newItems.isEmpty()) {
-                        // 去重后没有新内容：这一页大概率是回绕到旧内容了。
+                        // 去重后没有新内容：这一轮大概率是回绕到旧内容了。
                         // 26.11.07 起**不**把它当成「到底」——游标已经在上面前进过，
                         // 下次滑到底会自动请求下一批，既不会卡死也不会弹「没有更多了」。
                         loading = false
@@ -575,6 +636,9 @@ class RecommendActivity : RefreshMainActivity() {
                         if (videoCardList!!.isEmpty() && !recommendationLocked) showEmptyView()
                         persistLockedBatch()
                         return@runOnUiThread
+                    }
+                    if (dedupEnabled) {
+                        RecommendDedupStore.recordAsync(applicationContext, ownerMid, newItems)
                     }
                     hideEmptyView()
                     videoCardList!!.addAll(newItems)

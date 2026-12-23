@@ -1,5 +1,7 @@
 package com.RobinNotBad.BiliClient.activity.settings
 
+import com.RobinNotBad.BiliClient.ui.appearance.AppIcon
+import com.RobinNotBad.BiliClient.ui.appearance.AppIconSwitcher
 import com.RobinNotBad.BiliClient.ui.appearance.BackgroundImage
 import com.RobinNotBad.BiliClient.ui.appearance.CardStrokeStyle
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
@@ -49,11 +51,13 @@ import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.Aria2Util
+import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
+import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
@@ -65,6 +69,7 @@ import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PageMotion
 import com.RobinNotBad.BiliClient.util.PerformanceManager
+import com.RobinNotBad.BiliClient.util.PlaybackNotificationPolicy
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -291,6 +296,14 @@ class SettingGroupActivity : RefreshListActivity() {
 
         // 从全局搜索跳转进来时，滚动定位到目标设置项并高亮（与另外 4 个设置页共用基类实现）
         scrollToHighlight(sections, intent.getStringExtra("highlight"))
+    }
+
+    private var resumedOnce = false
+
+    override fun onResume() {
+        super.onResume()
+        // 首次进入刚在 onCreate 绑定完，跳过重刷；从其它设置页返回时重读存档，保证多入口关联开关状态同步
+        if (resumedOnce) refresh() else resumedOnce = true
     }
 
     private fun buildContent(groupType: String) {
@@ -671,7 +684,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Kind.LIST -> {
                 val options = optionsOf(node.options)
                 listChoose(
-                    name, desc, node.key, node.default,
+                    name, desc, node.key, defaultOf(node),
                     options.first, options.second
                 ) { oldValue, newValue -> onListEffect(node, oldValue, newValue) }
             }
@@ -735,6 +748,8 @@ class SettingGroupActivity : RefreshListActivity() {
     private fun defaultOf(node: AppearanceTree.Node): String = when (node.effect) {
         // 开屏文字的默认值原先写死在代码里，现在收进 strings.xml
         AppearanceTree.Effect.SPLASH_TEXT -> getString(R.string.setting_splash_text_default)
+        // 应用图标默认值跟随发行渠道（standard 为 re，coexist 为 classic）
+        AppearanceTree.Effect.APP_ICON -> AppIcon.defaultFor(BuildConfig.COEXIST)
         else -> node.default
     }
 
@@ -771,6 +786,10 @@ class SettingGroupActivity : RefreshListActivity() {
             getString(R.string.appearance_background_scrim_50),
             getString(R.string.appearance_background_scrim_75)
         ) to BackgroundImage.SCRIM_PERCENTS.map { it.toString() }
+        AppearanceTree.Options.APP_ICON -> listOf(
+            getString(R.string.app_icon_re),
+            getString(R.string.app_icon_classic)
+        ) to AppIcon.VALUES
         AppearanceTree.Options.NONE -> emptyList<String>() to emptyList()
     }
 
@@ -887,6 +906,21 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.BG_SCRIM -> {
                 AppearanceManager.setBackgroundScrim(BackgroundImage.coerceScrimPercent(newValue))
                 recreate()
+            }
+            AppearanceTree.Effect.APP_ICON -> {
+                val target = AppIcon.normalize(newValue, BuildConfig.COEXIST)
+                val previous = AppIcon.normalize(oldValue, BuildConfig.COEXIST)
+                val enabled = AppIconSwitcher.currentEnabled(this)
+                if (previous != target || enabled != target) {
+                    if (AppIconSwitcher.apply(this, target)) {
+                        SharedPreferencesUtil.putStringSync(AppIcon.KEY, target)
+                        MsgUtil.showMsg(getString(R.string.msg_app_icon_switched))
+                    } else {
+                        SharedPreferencesUtil.putStringSync(AppIcon.KEY, previous)
+                        refresh()
+                        MsgUtil.showMsg(getString(R.string.msg_app_icon_switch_failed))
+                    }
+                }
             }
             else -> Unit
         }
@@ -1518,9 +1552,21 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
         switch("追番更新提醒", getString(R.string.desc_bangumi_update_notify_enable),
             SettingsKeys.BANGUMI_UPDATE_NOTIFY_ENABLE, true)
+        // 下载进度与完成通知 + 下载失败提示（与「下载与存储 → 下载通知」共用同一键，任意一处改完同步）
+        switch(getString(R.string.setting_download_progress_notify_name), getString(R.string.desc_download_progress_notify),
+            SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE, DownloadNotificationPolicy.DEFAULT_ENABLED)
         // 下载失败提示也会在通知栏响，与上面两项同属「通知开关」（原先误放在「低电量」组末尾）
         switch(getString(R.string.setting_download_fail_notify_name), getString(R.string.desc_download_fail_notify),
             SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE, true)
+
+        // 播放通知（与「播放与弹幕 → 声音与后台」共用同一键，任意一处修改实时同步）
+        title(getString(R.string.setting_notify_playback_group_title))
+        switch(getString(R.string.setting_player_playback_notification),
+            getString(R.string.desc_setting_player_playback_notification),
+            SettingsKeys.PLAYBACK_NOTIFICATION, PlaybackNotificationPolicy.DEFAULT_ENABLED)
+        switch(getString(R.string.setting_audio_notification),
+            getString(R.string.desc_audio_notification),
+            SettingsKeys.AUDIO_NOTIFICATION, AudioNotificationPolicy.DEFAULT_ENABLED)
 
         // 低电量提醒（26.12.08，语义对齐 cyq114514/Re-BiliTerminal）：电量掉到阈值以下发一条通知，
         // 插上电或回到「阈值+5%」以上才重置，避免在阈值边缘反复响。
@@ -1666,6 +1712,21 @@ class SettingGroupActivity : RefreshListActivity() {
             FolderPagePrefs.DEFAULT_AUTO_REFRESH
         )
 
+        // 下载通知（与「消息与通知」共用同一键，任意一处修改实时同步）
+        title(getString(R.string.setting_download_notify_group_title))
+        switch(
+            getString(R.string.setting_download_progress_notify_name),
+            getString(R.string.desc_download_progress_notify),
+            SettingsKeys.DOWNLOAD_PROGRESS_NOTIFY_ENABLE,
+            DownloadNotificationPolicy.DEFAULT_ENABLED
+        )
+        switch(
+            getString(R.string.setting_download_fail_notify_name),
+            getString(R.string.desc_download_fail_notify),
+            SettingsKeys.DOWNLOAD_FAIL_NOTIFY_ENABLE,
+            true
+        )
+
         title("存储路径")
         // 「存储空间」页（批次 1 移植）：统计图片缓存 / 临时文件 / 更新安装包占用，按白名单清理。
         // 放在「存储路径」分组：用户想知道「占了多少、怎么清」时，路径与清理在同一屏最自然。
@@ -1753,7 +1814,12 @@ class SettingGroupActivity : RefreshListActivity() {
         }
 
         title("推荐")
-        switch("推荐视频去重", getString(R.string.desc_recommend_dedup), SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE, true)
+        switch(
+            "推荐视频去重",
+            getString(R.string.desc_recommend_dedup),
+            SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE,
+            RecommendPrefs.DEDUP_DEFAULT
+        )
         // 「回到上一批」卡片（26.12.01 用户要求）：默认**不隐藏**，与之前一样显示。
         switch(
             getString(R.string.setting_recommend_restore_hide),

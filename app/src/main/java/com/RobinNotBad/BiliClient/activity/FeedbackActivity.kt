@@ -156,9 +156,9 @@ class FeedbackActivity : BaseActivity() {
                 TerminalDialog.singleChoice(
                     this, getString(R.string.feedback_category_label), items, checked
                 ) { sheet, index ->
+                    sheet.dialog.dismiss()
                     category = TerminalApi.CATEGORIES[index]
                     categoryText.text = labelOf(category)
-                    sheet.dialog.dismiss()
                 }.show()
             }
 

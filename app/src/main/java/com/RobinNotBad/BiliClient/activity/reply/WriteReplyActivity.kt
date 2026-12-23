@@ -117,6 +117,15 @@ class WriteReplyActivity : BaseActivity() {
          * [SettingsKeys.SPLASH_TEXT]，所以登录闸门要给它让路。
          */
         const val EXTRA_SPLASH_TEXT = "edit_splash_text"
+
+        /**
+         * 判断当前编辑模式是否需要 B 站登录态。
+         *
+         * 开屏文字编辑（反馈 #471）只写本地配置；反馈追加说明（反馈 #729）只把正文和截图
+         * 回传给详情页，由详情页走不带 Cookie 的自建反馈接口提交，两者都不应被登录闸门拦回。
+         */
+        internal fun requiresLogin(isSplashText: Boolean, feedbackId: Int): Boolean =
+            !isSplashText && feedbackId <= 0
     }
 
     private lateinit var editText: EditText
@@ -211,18 +220,18 @@ class WriteReplyActivity : BaseActivity() {
         setContentView(R.layout.activity_write_reply)
 
         val intent = intent
-        // 开屏文字编辑器不请求任何接口，也就不需要登录态；这个 extra 必须在登录闸门**之前**读，
-        // 否则未登录用户点进「开屏文字」会被直接踢回上一页（反馈 #471）
+        // 开屏文字编辑（反馈 #471）与反馈追加说明（反馈 #729）都不需要 B 站登录态；
+        // 这两个 extra 必须在登录闸门**之前**读，否则未登录用户点进去会被直接踢回上一页
         isSplashText = intent.getBooleanExtra(EXTRA_SPLASH_TEXT, false)
+        feedbackId = intent.getIntExtra(EXTRA_FEEDBACK_ID, 0)
 
-        if (!isSplashText && SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
+        if (requiresLogin(isSplashText, feedbackId) &&
+            SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L
+        ) {
             MsgUtil.showMsg(ApiErrorText.loginRequired())
+            // 上面这个 finish 没有 return，onCreate 仍会跑完（历史行为，别在这里顺手改）
             finish()
         }
-
-        // 追加说明模式：读登录态之后立刻取出来（上面那个 finish 没有 return，onCreate 仍会跑完，
-        // 这是历史行为，别在这里顺手改）
-        feedbackId = intent.getIntExtra(EXTRA_FEEDBACK_ID, 0)
         val oid = intent.getLongExtra("oid", 0)
         val rpid = intent.getLongExtra("rpid", 0)
         val parent = intent.getLongExtra("parent", 0)

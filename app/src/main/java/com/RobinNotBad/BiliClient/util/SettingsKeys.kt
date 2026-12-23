@@ -218,6 +218,12 @@ object SettingsKeys {
      * 页面与弹窗入场时从略小尺寸弹到原尺寸；列表滚到顶/底继续拖时跟手位移并弹簧归位。
      */
     const val UI_REBOUND_MOTION = "ui_rebound_motion"
+    /**
+     * 桌面应用图标档位（`re` / `classic`）。
+     *
+     * 默认值按发行渠道区分（`standard` 为 `re`，`coexist` 为 `classic`），判据见 `ui/appearance/AppIcon.kt`。
+     */
+    const val UI_APP_ICON = "ui_app_icon"
 
     // ==================== 详情页设置 ====================
     const val FAV_SINGLE = "fav_single"
@@ -382,6 +388,15 @@ object SettingsKeys {
     const val BATTERY_LOW_ALERT_ENABLE = "battery_low_alert_enable"
     /** 低电量阈值，**存字符串的百分数本身**（"5"/"10"/"15"/"20"/"30"），默认 "20"。 */
     const val BATTERY_LOW_THRESHOLD = "battery_low_threshold"
+
+    /**
+     * 下载进度与完成通知开关（默认**开**）。
+     *
+     * 控制下载前台进度条、单任务完成通知、批次结束静音通知以及触发下载时的通知权限引导；
+     * 与 [DOWNLOAD_FAIL_NOTIFY_ENABLE] 各自独立。关掉后 Android 8+ 改走静默渠道继续前台保活、
+     * 系统不展示通知；Android 8 以下退成普通后台服务。纯决策见 `util/DownloadNotificationPolicy`。
+     */
+    const val DOWNLOAD_PROGRESS_NOTIFY_ENABLE = "download_progress_notify_enable"
 
     /**
      * 缓存失败提醒开关（反馈 #468，默认**开**）。

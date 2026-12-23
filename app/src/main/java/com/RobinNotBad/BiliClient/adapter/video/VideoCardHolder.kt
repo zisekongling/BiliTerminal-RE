@@ -20,7 +20,9 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.video.JumpToPlayerActivity
 import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.api.BangumiApi
+import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.model.VideoCard
+import com.RobinNotBad.BiliClient.player.audio.AudioEntry
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DurationText
 import com.RobinNotBad.BiliClient.util.GlideUtil
@@ -170,7 +172,9 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
             if (customClickCallback != null) {
                 customClickCallback!!.invoke()
             } else if (boundVideoCard != null && boundContext != null) {
-                when (boundVideoCard!!.type) {
+                if (boundVideoCard!!.favType == FavoriteApi.FAV_TYPE_AUDIO) {
+                    AudioEntry.open(boundContext!!, boundVideoCard!!.aid)
+                } else when (boundVideoCard!!.type) {
                     "video" -> TerminalContext.getInstance().enterVideoDetailPage(boundContext!!, boundVideoCard!!.aid, boundVideoCard!!.bvid, "video")
                     "media_bangumi" -> {
                         val card = boundVideoCard!!

@@ -174,7 +174,7 @@
 
 **代际结论（26.10.23）**：收藏夹读写已整体迁到 `x/v3/fav/*`，老接口全部不再调用。
 
-- 读收藏夹列表：`GET x/v3/fav/folder/created/list?up_mid=&pn=&ps=100`（自己/他人同一接口，按 `has_more` 分页）。每项 `id` 就是 media_id、`fid` 只是展示用的旧 id、`attr` bit0=1 私密 / bit1=0 默认、`cover` 直接给。
+- 读收藏夹列表：`GET x/v3/fav/folder/created/list?up_mid=&pn=&ps=100`（自己/他人同一接口，按 `has_more` 分页）。每项 `id` 就是 media_id、`fid` 只是展示用的旧 id、`attr` bit0=1 私密 / bit1=0 默认、`cover` 直接给。对方隐私隐藏收藏夹时同族接口返回 `code=0, data=null`（见公开快照 `bilibili-API/docs/fav/info.md:155`），应视为空列表而非加载失败（`code!=0` 才是接口报错）。
 - 读收藏夹内容：`GET x/v3/fav/resource/list?media_id=&platform=web&pn=&ps=20&order=`（`order` 取 `mtime`/`view`/`pubtime`）。
 - 写收藏/取消：统一 `POST x/v3/fav/resource/batch-deal`，form `resources`（`{内容id}:{内容类型}` 逗号串）+ `add_media_ids` + `del_media_ids` + `csrf`（可同时加/删）。
 - **`resources` 的类型位不只是 `2`**（26.10.29 核实 `bilibili-API/docs/fav/action.md`）：`2`=视频稿件（id 用 avid）、`12`=音频（auid）、`21`=视频合集（合集 id）。`x/v3/fav/resource/list` 每条 media 的 `type` 字段就是它，所以删除音频/合集收藏必须按真实类型拼，不能一律写 `:2`。本项目 `FavoriteApi.normalizeFavType()` 只放行 2/12/21，其余回落 2；`VideoCard.favType` 承载该值（`buildResources` 按卡片类型拼串）。
@@ -462,3 +462,9 @@
 - **裁决正文是 HTML**：`parseOne` 把那段 HTML 洗成纯文本（长按可复制），不做富文本渲染。
 - **评论区是可选私有功能**：详情页评论页签的取数与页签实现不在开源仓，公开构建里详情页只有处罚详情一页。
 - **匿名可读**：列表与详情都不需要登录，未登录照常能看。
+
+## 25. 空间专栏 `x/space/wbi/article`：无专栏与翻超末页省略 `articles`（26.12.23 实测）
+
+- **无专栏账号**（匿名 + WBI 签名实测 `mid=1/3/4/5/10/100`）：返回 `{"code":0,"message":"OK","ttl":1,"data":{"pn":1,"ps":30}}`——**同时省略 `articles` 与 `count`**（并不是 `count:0, articles:[]`）。
+- **翻超末页**（实测 `mid=2, count=1, pn=2`）：返回 `{"code":0,"message":"OK","ttl":1,"data":{"pn":2,"ps":30,"count":1}}`——保留真实 `count`，省略 `articles`。
+- **客户端处理**：`UserInfoApi.parseUserArticlePage(JSONObject, int)` 将「`code=0` 且 `count` 缺失但含 `pn`/`ps`」与「`page > 1` 且 `(page - 1) * PAGE_SIZE >= count`」视为空页（避免 `UserInfoActivity` 预加载全部 Tab 时后台专栏页误弹「加载失败」）；`code!=0`、`data==null`、空对象 `{}` 及首屏 `count>0` 却缺 `articles` 仍按异常返回 `null`。

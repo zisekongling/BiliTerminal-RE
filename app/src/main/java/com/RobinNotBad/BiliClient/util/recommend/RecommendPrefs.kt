@@ -8,6 +8,14 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  */
 object RecommendPrefs {
 
+    /** 「推荐视频去重」开关，默认开启：跨刷新、跨会话过滤已显示过的推荐视频。 */
+    const val DEDUP_DEFAULT: Boolean = true
+
+    /** 是否启用推荐视频去重（默认开启）。 */
+    @JvmStatic
+    fun dedupEnabled(): Boolean =
+        SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE, DEDUP_DEFAULT)
+
     /** 「X 式重排」开关，默认关闭：它会打乱平台原本的排序，属于用户主动选择的功能。 */
     const val RERANK_DEFAULT: Boolean = false
 

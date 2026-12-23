@@ -931,6 +931,7 @@ class AudioPlayerActivity : BaseActivity() {
             items = labels,
             checked = checked
         ) { sheet, idx ->
+            sheet.dialog.dismiss()
             val now = SystemClock.elapsedRealtime()
             val state = when (idx) {
                 0 -> AudioSleepTimerPolicy.off()
@@ -943,7 +944,6 @@ class AudioPlayerActivity : BaseActivity() {
             }
             AudioPlayerService.dispatchSetSleepTimer(state)
             MsgUtil.showMsg(labels[idx])
-            sheet.dialog.dismiss()
         }.show()
     }
 
@@ -957,8 +957,8 @@ class AudioPlayerActivity : BaseActivity() {
             items = labels,
             checked = checked
         ) { sheet, idx ->
-            AudioPlayerService.dispatchSetSpeed(speeds[idx])
             sheet.dialog.dismiss()
+            AudioPlayerService.dispatchSetSpeed(speeds[idx])
         }.show()
     }
 
@@ -991,8 +991,8 @@ class AudioPlayerActivity : BaseActivity() {
             items = labels,
             checked = checked
         ) { sheet, idx ->
-            AudioPlayerService.dispatchSetVolume(levels[idx])
             sheet.dialog.dismiss()
+            AudioPlayerService.dispatchSetVolume(levels[idx])
         }.show()
     }
 

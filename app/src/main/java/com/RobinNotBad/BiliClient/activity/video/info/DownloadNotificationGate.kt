@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.ContextCompat
+import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -54,6 +55,12 @@ internal object DownloadNotificationGate {
      * 本方法保证：不抛异常、不阻塞、不重复弹系统框。调用方应当在调用之后**无条件**继续下载。
      */
     fun requestOnce(activity: Activity, launcher: ActivityResultLauncher<String>) {
+        // 用户已经显式关掉「下载进度与完成通知」时，不再为了进度通知去弹权限框或设置引导
+        val progressNotifyEnabled = SharedPreferencesUtil.getBoolean(
+            DownloadNotificationPolicy.KEY,
+            DownloadNotificationPolicy.DEFAULT_ENABLED
+        )
+        if (!DownloadNotificationPolicy.shouldRequestPermission(progressNotifyEnabled)) return
         if (!needsPermission(activity)) return
 
         if (SharedPreferencesUtil.getBoolean(PREF_ASKED, false)) {

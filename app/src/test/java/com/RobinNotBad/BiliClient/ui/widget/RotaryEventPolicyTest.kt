@@ -29,6 +29,52 @@ class RotaryEventPolicyTest {
     /** `InputDevice.SOURCE_MOUSE`（pointer 类）——ROM 把表冠报成滚轮时就是它。 */
     private val sourceMouse = 0x2002
 
+    private fun compat(axis: Float, v: Float = 0f, action: Int = actionScroll, source: Int = sourceRotary,
+                       brand: String = "HUAWEI", watch: Boolean = true, device: String = "HWGLL") =
+        RotaryEventPolicy.compatScrollRatio(axis, v, action, source, brand, watch, device)
+
+    @Test fun 华为小轴复演保留方向和速度差且不强行整格() {
+        for (sign in listOf(1, -1)) {
+            val a = -0.01303f * sign
+            val b = -0.02606f * sign
+            assertEquals(2 * sign, RotaryEventPolicy.pixelDelta(a, 128f, 1f))
+            assertEquals(3 * sign, RotaryEventPolicy.pixelDelta(b, 128f, 1f))
+            assertEquals(5 * sign, RotaryEventPolicy.pixelDelta(compat(a), 128f, 1f))
+            assertEquals(10 * sign, RotaryEventPolicy.systemFirstTargetDelta(compat(b), 128f, 1f))
+            assertEquals(3 * sign, RotaryEventPolicy.topUpDelta(5 * sign, 2 * sign))
+            assertEquals(0, RotaryEventPolicy.topUpDelta(5 * sign, 7 * sign))
+        }
+    }
+
+    @Test fun 只调整华为手表兼容口径的真实编码器主轴() {
+        val a = -0.01303f
+        assertEquals(a, compat(a, source = sourceMouse), 0f)
+        assertEquals(a, compat(a, source = sourceTouchscreen), 0f)
+        assertEquals(a, compat(a, action = actionMove), 0f)
+        assertEquals(a, compat(0f, v = a), 0f)
+        assertEquals(a, compat(a, brand = "OPPO"), 0f)
+        assertEquals(a, compat(a, brand = "HONOR"), 0f)
+        assertEquals(a, compat(a, watch = false, device = "phone"), 0f)
+        assertEquals(3f * a, compat(a, watch = false), 0f)
+        assertEquals(3f * a, compat(a, brand = "Huawei", device = "otherWatch"), 0f)
+        assertEquals(a, RotaryEventPolicy.rawScrollRatio(a, 0f), 0f)
+    }
+
+    @Test fun 小轴增益连续有界且常规输入不变() {
+        var previous = 0f
+        for (i in 0..1024) {
+            val x = i / 1024f
+            val y = compat(x)
+            assertTrue(y >= previous && y >= x && y <= x * 3f)
+            assertEquals(-y, compat(-x), 0f)
+            if (x >= 0.125f) assertEquals(x, y, 0f)
+            previous = y
+        }
+        assertEquals(2f, compat(2f), 0f)
+        assertEquals(0, RotaryEventPolicy.pixelDelta(compat(0.01303f), 128f, 0f))
+        assertEquals(0, RotaryEventPolicy.pixelDelta(compat(0.00001f), 128f, 1f))
+    }
+
     // ---------- isRotaryEvent ----------
 
     @Test

@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.service.download
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +14,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.video.local.DownloadListActivity
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
+import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -45,6 +47,12 @@ internal class DownloadNotifier(private val service: DownloadService) {
     /** 失败提醒的 Builder。惰性创建（见 [ensureFailBuilder]），本 Service 生命周期内复用。 */
     private var failBuilder: NotificationCompat.Builder? = null
 
+    /** 当前是否开启「下载进度与完成通知」。现读存档，设置页改动后实时生效。 */
+    fun isProgressNotifyEnabled(): Boolean = SharedPreferencesUtil.getBoolean(
+        DownloadNotificationPolicy.KEY,
+        DownloadNotificationPolicy.DEFAULT_ENABLED
+    )
+
     /**
      * 创建通知通道与两个 Builder（原 DownloadService.onCreate 的通知部分）。
      * 只在 Service.onCreate 里调用一次。
@@ -53,18 +61,35 @@ internal class DownloadNotifier(private val service: DownloadService) {
         service.notifyManager = service.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(service.NOTIFICATION_CHANNEL_ID, service.getString(R.string.channel_download),
-                NotificationManager.IMPORTANCE_DEFAULT)
+            val channel = NotificationChannel(
+                DownloadNotificationPolicy.CHANNEL_ID,
+                service.getString(R.string.channel_download),
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
             channel.description = service.getString(R.string.channel_download)
             channel.setSound(null, null)
             channel.enableVibration(false)
-
             service.notifyManager.createNotificationChannel(channel)
+
+            // 关闭「下载进度与完成通知」后，Android 8+ 仍用 IMPORTANCE_NONE 的静默渠道占位保活
+            val silent = NotificationChannel(
+                DownloadNotificationPolicy.SILENT_CHANNEL_ID,
+                service.getString(R.string.channel_download_silent),
+                NotificationManager.IMPORTANCE_NONE
+            ).apply {
+                description = service.getString(R.string.channel_download_silent_desc)
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            service.notifyManager.createNotificationChannel(silent)
         }
 
         val intent = Intent(service, DownloadListActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(service, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        service.statusBuilder = NotificationCompat.Builder(service, service.NOTIFICATION_CHANNEL_ID)
+        val enabled = isProgressNotifyEnabled()
+        service.statusBuilder = NotificationCompat.Builder(service, DownloadNotificationPolicy.channelId(enabled))
             .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(service.getString(R.string.text_download_video))
             .setProgress(100, 0, false)
@@ -74,7 +99,7 @@ internal class DownloadNotifier(private val service: DownloadService) {
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
 
-        service.completionBuilder = NotificationCompat.Builder(service, service.NOTIFICATION_CHANNEL_ID)
+        service.completionBuilder = NotificationCompat.Builder(service, DownloadNotificationPolicy.CHANNEL_ID)
             .setSmallIcon(R.drawable.notification_small_icon)
             .setContentTitle(service.getString(R.string.text_update_download_complete))
             .setContentIntent(pendingIntent)
@@ -84,11 +109,24 @@ internal class DownloadNotifier(private val service: DownloadService) {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
     }
 
+    /** 按当前开关状态构建前台通知（开启用正常渠道，关闭用静默保活渠道）。 */
+    fun buildStatusNotification(enabled: Boolean): Notification {
+        service.statusBuilder.setChannelId(DownloadNotificationPolicy.channelId(enabled))
+        return service.statusBuilder.build()
+    }
+
+    /** 停止进度通知刷新定时器。 */
+    fun stopNotifyProgress() {
+        service.notifyTimer?.cancel()
+        service.notifyTimer = null
+    }
+
     /**
      * 启动每 1 秒刷新一次的通知栏进度。
      * 定时器本身挂在 Service 的 notifyTimer 上，由 Service.onDestroy 负责 cancel。
      */
     fun startNotifyProgress() {
+        if (!DownloadNotificationPolicy.shouldPostProgress(isProgressNotifyEnabled())) return
         // 幂等（审计 M11-d）：重复进入时不能无条件新建 Timer，否则旧 Timer 既没 cancel
         // 又丢掉了引用，泄漏一个线程并让它每秒继续往通知栏写。
         if (service.notifyTimer != null) return
@@ -98,10 +136,13 @@ internal class DownloadNotifier(private val service: DownloadService) {
                 try {
                     if (DownloadService.section == null || service.notifyTimer == null)
                         return
+                    if (!DownloadNotificationPolicy.shouldPostProgress(isProgressNotifyEnabled()))
+                        return
 
                     val overall = DownloadService.computeOverallProgress(
                         DownloadRepository.getAll() ?: emptyList()
                     )
+                    service.statusBuilder.setChannelId(DownloadNotificationPolicy.CHANNEL_ID)
                     service.statusBuilder.setContentText(
                         service.getString(R.string.text_download_total_progress, (overall * 100).toInt(), DownloadService.section?.name_short ?: service.getString(R.string.text_download_in_progress))
                     )
@@ -198,7 +239,8 @@ internal class DownloadNotifier(private val service: DownloadService) {
      * - 没有失败：仍是固定 id 2 的静音「下载结束」（成功下载不该吵人）；
      * - 有失败（[failCount] > 0）：改发带提示音 / 振动的失败提醒（反馈 #468）——
      *   失败的任务可能离用户开始缓存已经过了很久，只在任务当时响一次容易漏掉；
-     * - 失败提醒被用户关掉时退回原来那条静音通知，别让人连"这批结束了、失败了几条"都看不到。
+     * - 失败提醒被用户关掉时退回原来那条静音通知，别让人连"这批结束了、失败了几条"都看不到；
+     * - 若「下载进度与完成通知」也关着，则不再发这条静音收尾通知。
      */
     fun notifyExit(content: String, failCount: Int = 0) {
         // 前台通知必须撤掉（服务已经结束，留着就是一条僵尸通知），哪怕是伪装期间
@@ -207,16 +249,18 @@ internal class DownloadNotifier(private val service: DownloadService) {
         if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
         if (failCount > 0 && postFailure(content, FAIL_ID_BASE)) return
+        if (!DownloadNotificationPolicy.shouldPostCompletion(isProgressNotifyEnabled())) return
         service.completionBuilder.setContentTitle(service.getString(R.string.text_download_end))
         service.completionBuilder.setContentText(content)
         service.completionBuilder.setProgress(0, 0, false)
         service.notifyManager.notify(2, service.completionBuilder.build())
     }
 
-    /** 单个任务完成/失败时的通知，id 由任务 id 派生（`id % 100 + 100`）。 */
+    /** 单个任务完成时的通知，id 由任务 id 派生（`id % 100 + 100`）。 */
     fun notifyCompletion(content: String, id: Int) {
         if (DisguiseSilencer.isActive()) return
         MsgUtil.showMsg(content)
+        if (!DownloadNotificationPolicy.shouldPostCompletion(isProgressNotifyEnabled())) return
         service.completionBuilder.setContentText(content)
         service.notifyManager.notify(id % 100 + 100, service.completionBuilder.build())
     }

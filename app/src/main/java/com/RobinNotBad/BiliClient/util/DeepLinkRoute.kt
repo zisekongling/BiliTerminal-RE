@@ -58,6 +58,9 @@ object DeepLinkRoute {
         /** 竖屏短视频（story/<id>）。 */
         data class Story(val id: Long) : Target()
 
+        /** 音频区曲目（`/audio/au<sid>`、`bilibili://music/detail/<sid>`）。 */
+        data class Audio(val sid: Long) : Target()
+
         /** 短链：真实目标要跟随一次 3xx 才知道，交给 Dispatcher 发请求。 */
         data class ShortLink(val url: String) : Target()
 
@@ -144,6 +147,15 @@ object DeepLinkRoute {
             "space" -> positiveLong(second)?.let { Target.Space(it) }
 
             "story" -> positiveLong(second)?.let { Target.Story(it) }
+
+            // 音频区：官方分享链接是 bilibili://music/detail/<sid>，也兼容 audio/au<sid>
+            "music", "audio" -> when {
+                second.equals("detail", ignoreCase = true) ->
+                    positiveLong(third)?.let { Target.Audio(it) }
+                second?.startsWith("au", ignoreCase = true) == true ->
+                    positiveLong(second.substring(2))?.let { Target.Audio(it) }
+                else -> positiveLong(second)?.let { Target.Audio(it) }
+            }
 
             // bilibili://search?keyword=xx 与 bilibili://search/xx 两种
             "search" -> {
@@ -245,6 +257,14 @@ object DeepLinkRoute {
                     second.substring(2).toLongOrNull()?.takeIf { it > 0 }?.let { Target.Video(aid = it) }
                 else -> null
             }
+
+            // 音频区网页：www.bilibili.com/audio/au123、m.bilibili.com/audio/au123
+            "audio" -> second
+                ?.takeIf { it.startsWith("au", ignoreCase = true) }
+                ?.substring(2)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0 }
+                ?.let { Target.Audio(it) }
 
             // /read/cv123、/read/mobile/123 都按专栏处理
             "read" -> {

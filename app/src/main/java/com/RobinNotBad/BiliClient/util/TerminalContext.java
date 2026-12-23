@@ -30,6 +30,7 @@ import com.RobinNotBad.BiliClient.model.Opus;
 import com.RobinNotBad.BiliClient.model.Reply;
 import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.model.VideoInfo;
+import com.RobinNotBad.BiliClient.player.audio.AudioEntry;
 
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -69,6 +70,11 @@ public class TerminalContext {
     //-------------------------转发功能数据源上下文 end ----------------------------------
 
     // --------------------------详情页跳转功能 start  ----------------------------------
+    /** 音频区曲目：统一交给听歌服务起播。 */
+    public void enterAudioPage(Context context, long sid) {
+        AudioEntry.open(context, sid);
+    }
+
     // 视频详情页跳转
     public void enterVideoDetailPage(Context context, long aid) {
         enterVideoDetailPage(context, aid, null, "video", -1);

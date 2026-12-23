@@ -969,6 +969,10 @@ object TerminalDialog {
             // onShowListener 在窗口 attach 完、第一帧 layout 之前回调，这里再落一次同一个尺寸，
             // 第一帧就是对的（不会先画一帧整屏宽再跳回来）。
             dialog.setOnShowListener {
+                // 严格 M3 弹窗关闭时去掉系统/AppCompat 默认退场动画，避免动作已生效但窗口仍短暂停留。
+                if (strict) {
+                    dialog.window?.setWindowAnimations(R.style.Animation_ReBili_Dialog_Strict)
+                }
                 // 非线性回弹动画（默认关闭）：面板从略小尺寸带过冲弹到原尺寸
                 ReboundMotion.animateDialogEntrance(content)
                 prepareLayout()

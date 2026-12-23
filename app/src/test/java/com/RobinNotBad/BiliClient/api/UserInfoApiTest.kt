@@ -1,7 +1,10 @@
 package com.RobinNotBad.BiliClient.api
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,5 +84,57 @@ class UserInfoApiTest {
         // encodeURIComponent 不编码这几个：~ ! ' ( ) * - _ .
         assertEquals("a~b!c'd(e)f*g-h_i.j", UserInfoApi.encodeKeyword("a~b!c'd(e)f*g-h_i.j"))
         assertEquals("a%26b%3Dc%23d%2Be", UserInfoApi.encodeKeyword("a&b=c#d+e"))
+    }
+
+    // ==================== 空间专栏分页响应解析（x/space/wbi/article） ====================
+
+    /** 无专栏账号实测返回 {"code":0,"message":"OK","ttl":1,"data":{"pn":1,"ps":30}}（省略 articles 与 count）。 */
+    @Test
+    fun parseUserArticlePage_noArticlesWithoutCount_returnsEmptyPage() {
+        val json = JSONObject("""{"code":0,"message":"OK","ttl":1,"data":{"pn":1,"ps":30}}""")
+
+        val page = UserInfoApi.parseUserArticlePage(json, 1)
+
+        assertNotNull("无专栏应返回空页而不是 null（避免后台 Tab 误弹加载失败）", page)
+        assertTrue(page!!.articles.isEmpty())
+        assertEquals(0, page.count)
+    }
+
+    @Test
+    fun parseUserArticlePage_explicitZeroCountWithoutList_returnsEmptyPage() {
+        val json = JSONObject("""{"code":0,"message":"OK","ttl":1,"data":{"pn":1,"ps":30,"count":0}}""")
+
+        val page = UserInfoApi.parseUserArticlePage(json, 1)
+
+        assertNotNull(page)
+        assertTrue(page!!.articles.isEmpty())
+        assertEquals(0, page.count)
+    }
+
+    /** 翻超末页实测返回 {"code":0,"data":{"pn":2,"ps":30,"count":1}}。 */
+    @Test
+    fun parseUserArticlePage_beyondLastPageWithoutList_returnsEmptyPage() {
+        val json = JSONObject("""{"code":0,"message":"OK","ttl":1,"data":{"pn":2,"ps":30,"count":1}}""")
+
+        val page = UserInfoApi.parseUserArticlePage(json, 2)
+
+        assertNotNull("翻超末页应视为空页", page)
+        assertTrue(page!!.articles.isEmpty())
+        assertEquals(1, page.count)
+    }
+
+    @Test
+    fun parseUserArticlePage_errorOrInvalidShape_returnsNull() {
+        assertNull(UserInfoApi.parseUserArticlePage(null, 1))
+        assertNull(UserInfoApi.parseUserArticlePage(JSONObject("""{"code":-352,"message":"风控"}"""), 1))
+        assertNull(UserInfoApi.parseUserArticlePage(JSONObject("""{"code":0,"data":null}"""), 1))
+        assertNull(UserInfoApi.parseUserArticlePage(JSONObject("""{"code":0,"data":{}}"""), 1))
+        // 第一页声称有 1 篇文章却没返回 articles 数组，仍按异常响应处理
+        assertNull(
+            UserInfoApi.parseUserArticlePage(
+                JSONObject("""{"code":0,"data":{"pn":1,"ps":30,"count":1}}"""),
+                1
+            )
+        )
     }
 }

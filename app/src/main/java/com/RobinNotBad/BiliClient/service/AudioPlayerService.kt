@@ -481,6 +481,7 @@ class AudioPlayerService : Service() {
                         val c = media.card
                         AudioTrack(
                             aid = c.aid,
+                            audioSid = if (c.favType == FavoriteApi.FAV_TYPE_AUDIO) c.aid else 0L,
                             bvid = c.bvid ?: "",
                             title = c.title ?: "",
                             artist = c.upName ?: "",
@@ -1867,7 +1868,8 @@ class AudioPlayerService : Service() {
 
     companion object {
         private const val TAG = "AudioPlayerService"
-        private const val NOTIFICATION_ID = 1029 // 1027=下载, 1028=视频后台播放
+        // 1027=下载, 1028=视频后台播放, 1029=新消息, 1030=追番更新, 1031=媒体控件, 1032=低电量；听歌用 1033 避开撞号
+        private const val NOTIFICATION_ID = 1033
         private const val TICK_INTERVAL_MS = 400L
         private const val RESUME_SAVE_INTERVAL_MS = 10_000L
         private const val STARTUP_WATCHDOG_MS = 4_500L

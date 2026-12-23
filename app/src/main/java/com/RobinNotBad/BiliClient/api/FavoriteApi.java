@@ -148,10 +148,10 @@ public class FavoriteApi {
      * 使用 x/v3/fav/folder/created/list 分页接口，可拿到封面（list-all 无封面字段）
      *
      * @param mid 目标用户mid
-     * @return 公开收藏夹列表（含mediaId与封面），私密收藏夹已被跳过；第一页就失败
-     *         （code != 0 或没有 data）时返回 null —— 调用方靠它区分「加载失败」和
-     *         「真的没有公开收藏夹」，失败时不能显示成「啥都木有~」。翻到后面几页才失败时
-     *         仍返回已经拿到的部分。
+     * @return 公开收藏夹列表（含mediaId与封面），私密收藏夹已被跳过；第一页就报错
+     *         （code != 0）时返回 null —— 调用方靠它区分「加载失败」和「真的没有公开收藏夹」。
+     *         当 code == 0 且 data == null 时表示对方隐藏了收藏夹（见 bilibili-API/docs/fav/info.md），
+     *         按空列表返回，不能误报加载失败。翻到后面几页才失败时仍返回已经拿到的部分。
      */
     public static ArrayList<FavoriteFolder> getUserFavoriteFolders(long mid) throws IOException, JSONException {
         ArrayList<FavoriteFolder> folderList = new ArrayList<>();
@@ -164,37 +164,48 @@ public class FavoriteApi {
                     .put("pn", pn)
                     .put("ps", 100);
             JSONObject result = NetWorkUtil.getJson(url);
-            // 第一页就失败要让调用方知道（返回 null）；后面几页失败只当到底了，不能把已拿到的丢掉
-            if (result.optInt("code", -1) != 0) {
+            Boolean pageHasMore = parseUserFavoriteFoldersPage(result, folderList);
+            if (pageHasMore == null) {
                 if (pn == 1) return null;
                 break;
             }
-            JSONObject data = result.optJSONObject("data");
-            if (data == null) {
-                if (pn == 1) return null;
-                break;
-            }
-            JSONArray list = data.optJSONArray("list");
-            if (list == null || list.length() == 0) break;
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject folder = list.getJSONObject(i);
-                int attr = folder.optInt("attr", 0);
-                // attr 二进制第 0 位：1=私有收藏夹。他人视角直接跳过，等价于"自动处理私密收藏夹"
-                if ((attr & 1) != 0) continue;
-                FavoriteFolder favoriteFolder = new FavoriteFolder();
-                favoriteFolder.id = folder.optLong("fid", 0);        // 原始id
-                favoriteFolder.mediaId = folder.optLong("id", 0);    // 完整id（供 x/v3/fav/resource/list 使用）
-                favoriteFolder.name = folder.optString("title");
-                favoriteFolder.cover = folder.optString("cover", "");
-                favoriteFolder.videoCount = folder.optInt("media_count", 0);
-                favoriteFolder.maxCount = 0;                          // 他人收藏夹无上限概念
-                favoriteFolder.isDefault = isDefaultFolder(attr);     // attr 位1：0=默认收藏夹
-                folderList.add(favoriteFolder);
-            }
-            hasMore = data.optBoolean("has_more", false);
+            hasMore = pageHasMore;
             pn++;
         }
         return folderList;
+    }
+
+    /**
+     * 解析 {@code x/v3/fav/folder/created/list} 单页他人公开收藏夹响应（纯函数，供单测调用）。
+     *
+     * @param result     接口根对象
+     * @param folderList 公开收藏夹追加目标
+     * @return {@code true} 还有下一页；{@code false} 已结束（含 {@code code=0, data=null} 隐藏收藏夹或空页）；
+     *         {@code null} 表示接口报错（{@code result==null} 或 {@code code!=0}）
+     */
+    public static Boolean parseUserFavoriteFoldersPage(JSONObject result, List<FavoriteFolder> folderList) throws JSONException {
+        if (result == null || result.optInt("code", -1) != 0) return null;
+        JSONObject data = result.optJSONObject("data");
+        // v3 收藏夹列表接口在对方隐私设置隐藏收藏夹时返回 code=0、data=null
+        if (data == null) return false;
+        JSONArray list = data.optJSONArray("list");
+        if (list == null || list.length() == 0) return false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject folder = list.getJSONObject(i);
+            int attr = folder.optInt("attr", 0);
+            // attr 二进制第 0 位：1=私有收藏夹。他人视角直接跳过，等价于"自动处理私密收藏夹"
+            if ((attr & 1) != 0) continue;
+            FavoriteFolder favoriteFolder = new FavoriteFolder();
+            favoriteFolder.id = folder.optLong("fid", 0);        // 原始id
+            favoriteFolder.mediaId = folder.optLong("id", 0);    // 完整id（供 x/v3/fav/resource/list 使用）
+            favoriteFolder.name = folder.optString("title");
+            favoriteFolder.cover = folder.optString("cover", "");
+            favoriteFolder.videoCount = folder.optInt("media_count", 0);
+            favoriteFolder.maxCount = 0;                          // 他人收藏夹无上限概念
+            favoriteFolder.isDefault = isDefaultFolder(attr);     // attr 位1：0=默认收藏夹
+            folderList.add(favoriteFolder);
+        }
+        return data.optBoolean("has_more", false);
     }
 
     /**
