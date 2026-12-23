@@ -191,7 +191,7 @@ class QualityChooserActivity : BaseActivity() {
                                 runOnUiThread {
                                     confirmCache(videoInfo, page, qn, getString(R.string.cache_quality_audio_only),
                                         resolved = playerData, audioOnly = true) {
-                                        PlayerApi.startDownloadingAudioOnly(videoInfo, page, qn, playerData.audioUrl)
+                                        PlayerApi.startDownloadingSelectedAudio(videoInfo, page, qn, playerData)
                                     }
                                 }
                             } catch (e: Exception) {

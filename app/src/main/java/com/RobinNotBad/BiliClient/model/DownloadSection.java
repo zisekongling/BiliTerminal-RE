@@ -19,7 +19,7 @@ public class DownloadSection {
     public String name_short;
     public String state;
     public String downloadType; // 下载类型：video, audio_only
-    public String audioUrl; // 音频流URL
+    public String audioUrl; // 队列音轨标识；旧版记录保存的是临时 URL
     // 分段下载清单的 JSON（反馈 #87/#90，格式见 service/download/DownloadSegmentPlan）。
     // 空串 = 没有清单（老记录 / 单段文件），下载器按"重新取流"处理。
     public String segmentsJson;
