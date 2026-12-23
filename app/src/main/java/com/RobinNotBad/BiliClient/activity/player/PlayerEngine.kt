@@ -21,6 +21,7 @@ import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
 import com.RobinNotBad.BiliClient.player.MuxedRoute
 import com.RobinNotBad.BiliClient.player.muxedRoute
 import com.RobinNotBad.BiliClient.player.secureVodOrigin
+import com.RobinNotBad.BiliClient.player.DashAudioFollower
 import com.RobinNotBad.BiliClient.player.DashPlaybackProxy
 import com.RobinNotBad.BiliClient.player.DashRoutingPolicy
 import com.RobinNotBad.BiliClient.player.DashSettings
@@ -399,6 +400,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     bufferingAdvanceTicks = 0
     // 重载期间不能让上一轮的外部音频继续出声；onPrepared 会按新媒体轨道重新选择。
     releaseAudioTrack()
+    vodRouting.audioFollower = null
     ijkPlayer!!.setOnPreparedListener(this)
     // 任何一次新的载入（切P / 切清晰度 / 出错重试）都要清掉上一次的错误态，
     // 否则重试后 controlVideo() 仍会认为处于错误态而再次走重新载入分支。
@@ -443,6 +445,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
                             "framedrop=${options.frameDrop} mediacodec-sync=${options.mediaCodecSync}")
                     }
                     if (!isPgcPlayback()) mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "video-preroll-frames", 4L)
+                    if (options?.followVideo == true) vodRouting.audioFollower = DashAudioFollower()
                     Logu.w("播放", "DASH>回环代理 ${pair.label} 兼容=${pair.compat} 时长=${pair.durationMs}ms 候选 V${pair.videos.size} A${pair.audios.size}")
                 } catch (e: Exception) {
                     Logu.w("播放", "DASH>代理失败 ${e.javaClass.simpleName}: ${e.message}")

@@ -1226,7 +1226,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var fetchingPair = false
     internal var streamInfo = ""
     internal var pairPlayer: IjkMediaPlayer? = null
-    internal data class PerfSample(val ts: Long, val group: String, val decodeFps: Float, val outputFps: Float,
+    internal data class PerfSample(val ts: Long, val group: String, val decodeFps: Float, val outputFps: Float, val rate: Float,
         val vCacheMs: Long, val aCacheMs: Long, val cpuPct: Float, val pssKb: Int, val avDelay: Float, val avDiff: Float)
     internal val perfSamples = ArrayList<PerfSample>()
     internal var lastPerfSampleTs = 0L
@@ -1268,7 +1268,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         })
     }
 
-    internal fun recordPerfSample(mp: IjkMediaPlayer, now: Long) {
+    internal fun recordPerfSample(mp: IjkMediaPlayer) {
+        val now = System.currentTimeMillis()
+        if (now - lastPerfSampleTs < 900) return
         val cpuMs = android.os.Process.getElapsedCpuTime()
         val cpuPct = if (lastPerfCpuMs >= 0 && lastPerfSampleTs > 0 && now > lastPerfSampleTs)
             (cpuMs - lastPerfCpuMs) * 100f / (now - lastPerfSampleTs) else -1f
@@ -1281,7 +1283,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }.getOrDefault(0)
         val dec = when (mp.videoDecoder) { 1 -> "软解"; 2 -> "硬解"; else -> "未知" }
         perfSamples.add(PerfSample(now, "${playPathName(mp)} / ${rendererName(mp)} / $dec",
-            mp.videoDecodeFramesPerSecond, mp.videoOutputFramesPerSecond,
+            mp.videoDecodeFramesPerSecond, mp.videoOutputFramesPerSecond, mp.getSpeed(currentSpeed),
             mp.videoCachedDuration, mp.audioCachedDuration, cpuPct, pssKb, mp.avDelay, mp.avDiff))
     }
 
@@ -1299,10 +1301,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 mp.avDelay * 1000f, mp.avDiff * 1000f) +
                 "\n首帧 " + (if (firstFrameCostMs >= 0L) "${firstFrameCostMs} ms" else "—")
         }.getOrDefault("暂无统计")
-        if (mp != null && isPrepared) {
-            val now = System.currentTimeMillis()
-            if (now - lastPerfSampleTs >= 900) recordPerfSample(mp, now)
-        }
+        if (mp != null && isPrepared) recordPerfSample(mp)
         v.text = "$path\n$stats\n" + (if (fetchingPair) "取流中…" else "$streamInfo 长按切流")
     }
 
@@ -1340,12 +1339,12 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 sb.appendLine(String.format(java.util.Locale.US, "  音画延迟: 平均 %.0f ms / 时钟差: 平均 %.0f ms", list.map { it.avDelay }.average() * 1000, list.map { it.avDiff }.average() * 1000))
             }
             sb.appendLine()
-            sb.appendLine("== 原始样本（时间 | 组 | 解码fps | 输出fps | 缓存V ms | 缓存A ms | CPU% | PSS MB | 音画延迟 ms | 时钟差 ms）==")
+            sb.appendLine(getString(R.string.text_player_perf_samples))
             val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
             perfSamples.takeLast(900).forEach { s ->
-                sb.appendLine(String.format(java.util.Locale.US, "%s | %s | %.1f | %.1f | %d | %d | %.0f | %.0f | %.0f | %.0f",
+                sb.appendLine(String.format(java.util.Locale.US, "%s | %s | %.1f | %.1f | %d | %d | %.0f | %.0f | %.0f | %.0f | %.2f",
                     fmt.format(java.util.Date(s.ts)), s.group, s.decodeFps, s.outputFps, s.vCacheMs, s.aCacheMs,
-                    s.cpuPct, s.pssKb / 1024f, s.avDelay * 1000f, s.avDiff * 1000f))
+                    s.cpuPct, s.pssKb / 1024f, s.avDelay * 1000f, s.avDiff * 1000f, s.rate))
             }
         }
         val dir = getExternalFilesDir(null) ?: filesDir

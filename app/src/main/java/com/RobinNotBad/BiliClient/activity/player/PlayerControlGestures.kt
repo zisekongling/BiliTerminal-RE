@@ -252,6 +252,7 @@ internal fun PlayerActivity.setVideoGestures() {
                 // #61：倍率来自设置页，每次长按重读（改完即生效），默认 3.0 与改造前一致
                 val boostSpeed = longPressSpeed()
                 if (applySpeedToExternalAudio(boostSpeed)) {
+                    vodRouting.audioFollower?.reset()
                     ijkPlayer?.setSpeed(boostSpeed)
                     danmakuManager?.setSpeed(boostSpeed)
                     text_speed.text = PlayerLongPressPolicy.labelOf(boostSpeed)
@@ -528,6 +529,7 @@ internal fun PlayerActivity.applySpeed(raw: Float, persist: Boolean = false) {
     val label = PlayerSpeedPolicy.label(speed)
     text_speed.text = label
     text_newspeed.text = label
+    vodRouting.audioFollower?.reset()
     ijkPlayer?.setSpeed(speed)
     danmakuManager?.setSpeed(speed)
     if (persist && !speedLockState.active) {
