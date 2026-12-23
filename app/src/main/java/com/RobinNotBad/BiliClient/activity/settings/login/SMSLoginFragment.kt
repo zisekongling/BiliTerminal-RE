@@ -39,6 +39,7 @@ class SMSLoginFragment : BaseFragment() {
     private lateinit var smsModeSwitchText: TextView
     private lateinit var statusText: TextView
     private var from_setup: Boolean = false
+    @Volatile
     var isWebMode: Boolean = false
     private var countDownTimer: CountDownTimer? = null
 
@@ -50,7 +51,11 @@ class SMSLoginFragment : BaseFragment() {
     // 验证码、通道、手机号必须同一次签发，收齐后一次发布给主线程。
     private class SmsTicket(val phone: String, val key: String, val sessionId: String, val viaApp: Boolean)
     private var ticket: SmsTicket? = null
+    private val sendStateLock = Any()
+    @Volatile
     private var sendGeneration = 0
+    /** 最近一次真正打开人机验证时对应的版本；返回结果必须仍属于这一版才能继续发短信。 */
+    private var captchaGeneration = 0
 
     private lateinit var captchaLauncher: ActivityResultLauncher<Intent>
 
@@ -72,11 +77,13 @@ class SMSLoginFragment : BaseFragment() {
         captchaLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
+            val generation = captchaGeneration
+            if (generation != sendGeneration) return@registerForActivityResult
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
                 geetestChallenge = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_CHALLENGE)
                 geetestValidate = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_VALIDATE)
                 geetestSeccode = result.data!!.getStringExtra(CaptchaWebViewActivity.RESULT_SECCODE)
-                doSendSms()
+                doSendSms(generation)
             } else if (result.resultCode == CaptchaWebViewActivity.RESULT_UNAVAILABLE) {
                 // 同 PasswordLoginFragment：把「设备不支持」和「用户取消」分开报，并给出可走的路
                 setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_001))
@@ -158,7 +165,7 @@ class SMSLoginFragment : BaseFragment() {
     private fun applySmsMode(webMode: Boolean) {
         isWebMode = webMode
         // 切换通道时作废旧 ticket 并重置倒计时，避免把一条通道签发的凭据提交给另一条通道
-        sendGeneration++
+        synchronized(sendStateLock) { sendGeneration++ }
         ticket = null
         countDownTimer?.cancel()
         sendSmsText.text = getAppContext().getString(R.string.text_sms_get_code)
@@ -173,9 +180,10 @@ class SMSLoginFragment : BaseFragment() {
         )
     }
 
-    private fun setStatusText(text: String) {
-        if (!isAdded) return
+    private fun setStatusText(text: String, generation: Int? = null) {
+        if (!isAdded || (generation != null && generation != sendGeneration)) return
         CenterThreadPool.runOnUiThread {
+            if (!isAdded || (generation != null && generation != sendGeneration)) return@runOnUiThread
             statusText.visibility = View.VISIBLE
             statusText.text = text
         }
@@ -185,7 +193,7 @@ class SMSLoginFragment : BaseFragment() {
     private fun getCaptchaAndVerify() {
         setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_004))
         ticket = null
-        val generation = ++sendGeneration
+        val generation = synchronized(sendStateLock) { ++sendGeneration }
         CenterThreadPool.run {
             try {
                 // checkCookies 失败不应阻塞登录，内部捕获异常
@@ -199,63 +207,74 @@ class SMSLoginFragment : BaseFragment() {
                 val captchaResp = LoginApi.getCaptcha()
                 if (captchaResp.optInt("code", -1) != 0) {
                     val msg = captchaResp.optString("message", getAppContext().getString(R.string.msg_unknown_error))
-                    setStatusText(getAppContext().getString(R.string.err_sms_api, msg))
+                    setStatusText(getAppContext().getString(R.string.err_sms_api, msg), generation)
                     return@run
                 }
                 val data = captchaResp.getJSONObject("data")
-                captchaToken = data.getString("token")
+                val token = data.getString("token")
                 val geetest = data.getJSONObject("geetest")
                 val gt = geetest.getString("gt")
-                this.captchaChallenge = geetest.getString("challenge")
+                val challenge = geetest.getString("challenge")
 
                 CenterThreadPool.runOnUiThread {
                     // 判活必须在 Runnable 内部：投递到真正执行之间用户可能已经离开登录页
                     if (!isAdded || generation != sendGeneration) return@runOnUiThread
+                    // 旧请求的响应不能覆盖新一次请求的验证凭据；三者与版本在同一处发布。
+                    captchaToken = token
+                    captchaChallenge = challenge
+                    captchaGeneration = generation
                     setStatusText("")
                     val intent = Intent(requireContext(), CaptchaWebViewActivity::class.java)
                     intent.putExtra(CaptchaWebViewActivity.EXTRA_GT, gt)
-                    intent.putExtra(CaptchaWebViewActivity.EXTRA_CHALLENGE, captchaChallenge)
+                    intent.putExtra(CaptchaWebViewActivity.EXTRA_CHALLENGE, challenge)
                     captchaLauncher.launch(intent)
                 }
             } catch (e: IOException) {
-                setStatusText(getAppContext().getString(R.string.msg_network_error_retry))
+                setStatusText(getAppContext().getString(R.string.msg_network_error_retry), generation)
             } catch (e: JSONException) {
-                setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_005))
+                setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_005), generation)
             }
         }
     }
 
     @SuppressLint("SetTextI18n")
-    private fun doSendSms() {
-        val seccode = LoginApi.normalizeSeccode(geetestValidate, geetestSeccode)
-
-        val generation = sendGeneration
-        setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_004))
+    private fun doSendSms(generation: Int) {
+        if (generation != sendGeneration) return
+        val validate = geetestValidate
+        val rawSeccode = geetestSeccode
+        val seccode = LoginApi.normalizeSeccode(validate, rawSeccode)
         val phone = phoneInput.text.toString().trim()
+        val webMode = isWebMode
+        val token = captchaToken
+        val challenge = captchaChallenge
+        setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_004), generation)
 
         CenterThreadPool.run {
             try {
+                if (generation != sendGeneration) return@run
                 // 默认优先 APP 端（可拿 access_token），用户手动切到 WEB 端时直走 Web 接口。
                 val sessionId = LoginApi.newLoginSessionId()
                 val result: JSONObject
                 val code: Int
                 val usedAppApi: Boolean
-                if (isWebMode) {
-                    result = LoginApi.smsSend(phone, captchaToken, captchaChallenge, geetestValidate, seccode)
+                if (webMode) {
+                    result = LoginApi.smsSend(phone, token, challenge, validate, seccode)
                     code = result.optInt("code", -1)
                     usedAppApi = false
                 } else {
                     val buvid = LoginApi.genBuvid()
                     var appResult = LoginApi.smsSendApp(
-                        phone, sessionId, captchaToken, captchaChallenge, geetestValidate, seccode, buvid
+                        phone, sessionId, token, challenge, validate, seccode, buvid
                     )
                     var appCode = appResult.optInt("code", -1)
                     var viaApp = true
 
                     // 只在这条通道「短信根本没发出去」时才回退 web 端：否则会重复发送、还会撞 60 秒 CD
                     if (LoginApi.smsShouldFallbackToWeb(appCode)) {
+                        // 等待 APP 回包期间用户可能已切通道或重新请求；旧请求到此为止，不再补发另一条通道。
+                        if (generation != sendGeneration) return@run
                         Logu.w("SMSLogin", "APP 端发送短信失败（code=$appCode），回退 web 端重试")
-                        appResult = LoginApi.smsSend(phone, captchaToken, captchaChallenge, geetestValidate, seccode)
+                        appResult = LoginApi.smsSend(phone, token, challenge, validate, seccode)
                         appCode = appResult.optInt("code", -1)
                         viaApp = false
                     }
@@ -271,28 +290,29 @@ class SMSLoginFragment : BaseFragment() {
                         if (!isAdded || generation != sendGeneration) return@runOnUiThread
                         ticket = SmsTicket(phone, key, sessionId, usedAppApi)
                         setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_005))
-                        startCountDown()
+                        startCountDown(generation)
                     }
                 } else if (code == -105) {
-                    setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_011))
+                    setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_011), generation)
                 } else {
                     val message = result.optString("message", getAppContext().getString(R.string.text_sms_send_failed_default))
-                    setStatusText(getAppContext().getString(R.string.err_sms_send_failed, message))
+                    setStatusText(getAppContext().getString(R.string.err_sms_send_failed, message), generation)
                 }
             } catch (e: IOException) {
-                setStatusText(getAppContext().getString(R.string.msg_network_error_retry))
+                setStatusText(getAppContext().getString(R.string.msg_network_error_retry), generation)
             } catch (e: JSONException) {
-                setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_006))
+                setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_006), generation)
             }
         }
     }
 
-    private fun startCountDown() {
+    private fun startCountDown(generation: Int) {
         countDownTimer?.cancel()
         countDownTimer = object : CountDownTimer(60000, 1000) {
             override fun onTick(millisUntilFinished: Long) {
-                if (isAdded) {
+                if (isAdded && generation == sendGeneration) {
                     CenterThreadPool.runOnUiThread {
+                        if (!isAdded || generation != sendGeneration) return@runOnUiThread
                         sendSmsText.text = getAppContext().getString(R.string.text_sms_resend, millisUntilFinished / 1000)
                         sendSmsText.isEnabled = false
                     }
@@ -300,8 +320,9 @@ class SMSLoginFragment : BaseFragment() {
             }
 
             override fun onFinish() {
-                if (isAdded) {
+                if (isAdded && generation == sendGeneration) {
                     CenterThreadPool.runOnUiThread {
+                        if (!isAdded || generation != sendGeneration) return@runOnUiThread
                         sendSmsText.text = getAppContext().getString(R.string.text_sms_get_code)
                         sendSmsText.isEnabled = true
                     }
@@ -314,9 +335,11 @@ class SMSLoginFragment : BaseFragment() {
     @SuppressLint("SetTextI18n")
     private fun doSmsLogin(issued: SmsTicket, code: String) {
         val generation = NetWorkUtil.getAccountGeneration()
+        val smsGeneration = sendGeneration
         setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_008))
         CenterThreadPool.run {
             try {
+                if (smsGeneration != sendGeneration) return@run
                 // 与发送短信时走同一条通道：captcha_key 与 login_session_id 都是按通道签发的，
                 // 交叉使用服务端只会回「验证码错误」
                 val response = if (issued.viaApp) {
@@ -328,34 +351,37 @@ class SMSLoginFragment : BaseFragment() {
                 val respCode = result.optInt("code", -1)
 
                 if (respCode == 0) {
+                    // 切通道后旧请求即作废：连本地登录落库也不能发生，不能只丢弃界面跳转。
+                    if (smsGeneration != sendGeneration) return@run
                     val cookies = SmsLoginCookies.collect(
                         result.optJSONObject("data"), response.request().url().host(), response.headers("Set-Cookie"),
                         SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
                     )
                     if (cookies == null) {
-                        setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
+                        setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete), smsGeneration)
                         return@run
                     }
-                    handleLoginSuccess(result, cookies, generation)
+                    handleLoginSuccess(result, cookies, generation, smsGeneration)
                 } else if (respCode == 1006) {
-                    setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_007))
+                    setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_007), smsGeneration)
                 } else if (respCode == 1007) {
-                    setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_008))
+                    setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_008), smsGeneration)
                 } else {
                     val message = result.optString("message", getAppContext().getString(R.string.text_sms_login_failed_default))
-                    setStatusText(getAppContext().getString(R.string.err_sms_login_failed, message))
+                    setStatusText(getAppContext().getString(R.string.err_sms_login_failed, message), smsGeneration)
                 }
             } catch (e: IOException) {
-                setStatusText(getAppContext().getString(R.string.msg_network_error_retry))
+                setStatusText(getAppContext().getString(R.string.msg_network_error_retry), smsGeneration)
             } catch (e: JSONException) {
-                setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_006))
+                setStatusText(getAppContext().getString(R.string.msg_login_status_smsloginfragment_006), smsGeneration)
             }
         }
     }
 
-    private fun handleLoginSuccess(loginJson: JSONObject, cookies: String, generation: Long) {
+    private fun handleLoginSuccess(loginJson: JSONObject, cookies: String, generation: Long, smsGeneration: Int) {
         // doSmsLogin 已在工作线程，直接使用这一次回包，避免再次排队时被其他请求抢先。
         try {
+            if (smsGeneration != sendGeneration) return
             val loginData = loginJson.optJSONObject("data")
             val tokenInfo = if (loginData != null) loginData.optJSONObject("token_info") else null
             var refreshToken = if (tokenInfo != null && !tokenInfo.isNull("refresh_token")) tokenInfo.optString("refresh_token", "") else ""
@@ -375,14 +401,24 @@ class SMSLoginFragment : BaseFragment() {
             // 会被外层 catch 成「登录成功但处理异常」，而凭证已经写了一半
             val mid = NetWorkUtil.getInfoFromCookie("DedeUserID", cookies).toLongOrNull()
             if (mid == null || mid <= 0L) {
-                setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_013))
+                setStatusText(getAppContext().getString(R.string.msg_login_status_passwordloginfragment_013), smsGeneration)
                 return
             }
 
-            // 统一入口：整套凭证一次性替换（缺失字段显式写空 + 升账号代际）
-            if (generation != NetWorkUtil.getAccountGeneration()) return
-            if (!AccountManager.applyCredentials(mid, "", cookies, refreshToken, accessKey, "")) {
-                setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
+            // 统一入口：整套凭证一次性替换（缺失字段显式写空 + 升账号代际）。
+            // 与切通道共用一把锁：要么旧回包先落库（随后用户切通道也不影响已成功的登录），
+            // 要么切通道先生效、这里看到版本变化后直接放弃，不能查完版本又被抢写。
+            val applyResult = synchronized(sendStateLock) {
+                when {
+                    smsGeneration != sendGeneration -> null
+                    generation != NetWorkUtil.getAccountGeneration() -> null
+                    AccountManager.applyCredentials(mid, "", cookies, refreshToken, accessKey, "") -> true
+                    else -> false
+                }
+            }
+            if (applyResult == null) return
+            if (!applyResult) {
+                setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete), smsGeneration)
                 return
             }
             AccountManager.saveCurrentAccount()
@@ -402,7 +438,7 @@ class SMSLoginFragment : BaseFragment() {
                 requireActivity().finish()
             }
         } catch (e: Exception) {
-            setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete))
+            setStatusText(getAppContext().getString(R.string.msg_sms_credentials_incomplete), smsGeneration)
         }
     }
 

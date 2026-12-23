@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PasswordEncryptUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
@@ -96,10 +97,15 @@ class PasswordLoginFragment : BaseFragment() {
             startCaptcha()
         }
 
-        switchToSmsBtn.setOnClickListener {
-            if (activity != null) {
-                val viewPager = activity!!.findViewById<ViewPager>(R.id.viewPager)
-                viewPager?.currentItem = 2
+        if (OptionalFeatures.hideSmsLoginTab()) {
+            // 隐藏短信页后索引 2 已经是浏览器登录；入口也必须收起，不能留下跳到别的页面的假按钮。
+            switchToSmsBtn.visibility = View.GONE
+        } else {
+            switchToSmsBtn.setOnClickListener {
+                if (activity != null) {
+                    val viewPager = activity!!.findViewById<ViewPager>(R.id.viewPager)
+                    viewPager?.currentItem = 2
+                }
             }
         }
     }
