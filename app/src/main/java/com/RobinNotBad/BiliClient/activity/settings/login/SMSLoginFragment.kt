@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONException
 import org.json.JSONObject
@@ -35,8 +36,10 @@ class SMSLoginFragment : BaseFragment() {
     private lateinit var phoneInput: EditText
     private lateinit var smsCodeInput: EditText
     private lateinit var sendSmsText: TextView
+    private lateinit var smsModeSwitchText: TextView
     private lateinit var statusText: TextView
     private var from_setup: Boolean = false
+    var isWebMode: Boolean = false
     private var countDownTimer: CountDownTimer? = null
 
     private var captchaToken: String? = null
@@ -91,10 +94,12 @@ class SMSLoginFragment : BaseFragment() {
         phoneInput = view.findViewById(R.id.phoneInput)
         smsCodeInput = view.findViewById(R.id.smsCodeInput)
         sendSmsText = view.findViewById(R.id.sendSmsText)
+        smsModeSwitchText = view.findViewById(R.id.smsModeSwitchText)
         statusText = view.findViewById(R.id.statusText)
         val sendSmsBtn = view.findViewById<MaterialCardView>(R.id.sendSmsBtn)
         val confirmBtn = view.findViewById<MaterialCardView>(R.id.confirmBtn)
         val switchToPwdBtn = view.findViewById<MaterialCardView>(R.id.switchToPwdBtn)
+        val smsModeSwitch = view.findViewById<MaterialCardView>(R.id.smsModeSwitch)
 
         sendSmsBtn.setOnClickListener {
             // 倒计时禁用的是文字，外层卡片仍会收到点击，不能让误触作废刚收到的验证码。
@@ -128,6 +133,44 @@ class SMSLoginFragment : BaseFragment() {
                 viewPager?.currentItem = 1
             }
         }
+
+        smsModeSwitch.setOnClickListener {
+            if (!isWebMode) {
+                TerminalDialog.confirm(
+                    context = requireContext(),
+                    title = getString(R.string.login_switch_web_confirm_title),
+                    message = getString(R.string.login_switch_web_confirm_message),
+                    confirmText = getString(R.string.login_switch_web_confirm_ok),
+                    cancelText = getString(R.string.login_switch_web_confirm_cancel),
+                    confirmIsDanger = false
+                ) {
+                    if (!isAdded) return@confirm
+                    applySmsMode(true)
+                }.show()
+            } else {
+                applySmsMode(false)
+            }
+        }
+
+        updateModeUI()
+    }
+
+    private fun applySmsMode(webMode: Boolean) {
+        isWebMode = webMode
+        // 切换通道时作废旧 ticket 并重置倒计时，避免把一条通道签发的凭据提交给另一条通道
+        sendGeneration++
+        ticket = null
+        countDownTimer?.cancel()
+        sendSmsText.text = getAppContext().getString(R.string.text_sms_get_code)
+        sendSmsText.isEnabled = true
+        updateModeUI()
+        setStatusText("")
+    }
+
+    private fun updateModeUI() {
+        smsModeSwitchText.text = getAppContext().getString(
+            if (isWebMode) R.string.text_sms_mode_web else R.string.text_sms_mode_app
+        )
     }
 
     private fun setStatusText(text: String) {
@@ -192,22 +235,33 @@ class SMSLoginFragment : BaseFragment() {
 
         CenterThreadPool.run {
             try {
-                // 优先 APP 端（与官方客户端同一条链路，登录后还能拿到 access_token）。
-                // login_session_id 与 buvid 每次发送重新生成，登录时复用同一个 session id。
+                // 默认优先 APP 端（可拿 access_token），用户手动切到 WEB 端时直走 Web 接口。
                 val sessionId = LoginApi.newLoginSessionId()
-                val buvid = LoginApi.genBuvid()
-                var result = LoginApi.smsSendApp(
-                    phone, sessionId, captchaToken, captchaChallenge, geetestValidate, seccode, buvid
-                )
-                var code = result.optInt("code", -1)
-                var usedAppApi = true
-
-                // 只在这条通道「短信根本没发出去」时才回退 web 端：否则会重复发送、还会撞 60 秒 CD
-                if (LoginApi.smsShouldFallbackToWeb(code)) {
-                    Logu.w("SMSLogin", "APP 端发送短信失败（code=$code），回退 web 端重试")
+                val result: JSONObject
+                val code: Int
+                val usedAppApi: Boolean
+                if (isWebMode) {
                     result = LoginApi.smsSend(phone, captchaToken, captchaChallenge, geetestValidate, seccode)
                     code = result.optInt("code", -1)
                     usedAppApi = false
+                } else {
+                    val buvid = LoginApi.genBuvid()
+                    var appResult = LoginApi.smsSendApp(
+                        phone, sessionId, captchaToken, captchaChallenge, geetestValidate, seccode, buvid
+                    )
+                    var appCode = appResult.optInt("code", -1)
+                    var viaApp = true
+
+                    // 只在这条通道「短信根本没发出去」时才回退 web 端：否则会重复发送、还会撞 60 秒 CD
+                    if (LoginApi.smsShouldFallbackToWeb(appCode)) {
+                        Logu.w("SMSLogin", "APP 端发送短信失败（code=$appCode），回退 web 端重试")
+                        appResult = LoginApi.smsSend(phone, captchaToken, captchaChallenge, geetestValidate, seccode)
+                        appCode = appResult.optInt("code", -1)
+                        viaApp = false
+                    }
+                    result = appResult
+                    code = appCode
+                    usedAppApi = viaApp
                 }
 
                 if (code == 0) {
@@ -304,17 +358,18 @@ class SMSLoginFragment : BaseFragment() {
         try {
             val loginData = loginJson.optJSONObject("data")
             val tokenInfo = if (loginData != null) loginData.optJSONObject("token_info") else null
-            var refreshToken = if (tokenInfo != null) tokenInfo.optString("refresh_token", "") else ""
-            if (refreshToken.isEmpty() && loginData != null) {
+            var refreshToken = if (tokenInfo != null && !tokenInfo.isNull("refresh_token")) tokenInfo.optString("refresh_token", "") else ""
+            if ((refreshToken.isEmpty() || refreshToken == "null") && loginData != null && !loginData.isNull("refresh_token")) {
                 refreshToken = loginData.optString("refresh_token", "")
             }
+            if (refreshToken == "null") refreshToken = ""
 
-            // 短信登录同样走 App 接口，响应里带 access_token；以前只存 refresh_token，
-            // 把 App 令牌丢了（详见 PasswordLoginFragment 同处注释）。
-            var accessKey = if (tokenInfo != null) tokenInfo.optString("access_token", "") else ""
-            if (accessKey.isEmpty() && loginData != null) {
+            // Web 短信登录通常不下发 access_token，显式过滤 JSON null 并交由 AccountManager 清空残留
+            var accessKey = if (tokenInfo != null && !tokenInfo.isNull("access_token")) tokenInfo.optString("access_token", "") else ""
+            if ((accessKey.isEmpty() || accessKey == "null") && loginData != null && !loginData.isNull("access_token")) {
                 accessKey = loginData.optString("access_token", "")
             }
+            if (accessKey == "null") accessKey = ""
 
             // mid 从 Cookie 读，取不到就按失败处理：原来直接 .toLong() 抛异常后
             // 会被外层 catch 成「登录成功但处理异常」，而凭证已经写了一半

@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.QrZoomLevel
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONException
 import org.json.JSONObject
@@ -193,10 +194,27 @@ class QRLoginFragment : BaseFragment() {
         loginModeSwitch.setOnClickListener {
             // 一次点击就要重建二维码并重启轮询：卡片在取码期间由 refreshQrCode() 禁用，
             // 否则连点会算两次模式、并起两套 Timer 打同一张码
-            isTVMode = !isTVMode
-            updateModeUI()
-            stopPolling()
-            if (isAdded) refreshQrCode()
+            if (isTVMode) {
+                TerminalDialog.confirm(
+                    context = requireContext(),
+                    title = getString(R.string.login_switch_web_confirm_title),
+                    message = getString(R.string.login_switch_web_confirm_message),
+                    confirmText = getString(R.string.login_switch_web_confirm_ok),
+                    cancelText = getString(R.string.login_switch_web_confirm_cancel),
+                    confirmIsDanger = false
+                ) {
+                    if (!isAdded) return@confirm
+                    isTVMode = false
+                    updateModeUI()
+                    stopPolling()
+                    refreshQrCode()
+                }.show()
+            } else {
+                isTVMode = true
+                updateModeUI()
+                stopPolling()
+                if (isAdded) refreshQrCode()
+            }
         }
 
         val helpIcon = view.findViewById<ImageView>(R.id.helpIcon)

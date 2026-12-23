@@ -2034,6 +2034,12 @@
     <string name="text_qr_mode_web">WEB端扫码登录</string>
     <string name="text_qr_stat_getting_tv">正在获取TV端二维码</string>
     <string name="text_qr_stat_getting">正在获取二维码</string>
+    <string name="text_sms_mode_app">APP端短信登录</string>
+    <string name="text_sms_mode_web">WEB端短信登录</string>
+    <string name="login_switch_web_confirm_title">切换为 WEB 端登录</string>
+    <string name="login_switch_web_confirm_message">切换为 WEB 端登录会导致登录凭据不完整（缺少 access_key），可能影响 APP 推荐、扫码授权等功能。是否确定切换？</string>
+    <string name="login_switch_web_confirm_ok">确定切换</string>
+    <string name="login_switch_web_confirm_cancel">取消</string>
     <string name="text_qr_get_failed_network">获取二维码失败，网络错误</string>
     <string name="text_qr_api_invalid">登录接口可能失效，请找开发者</string>
     <string name="text_qr_hint_tv">请使用手机端哔哩哔哩扫码登录（TV端模式）\n点击二维码可以进行放大和缩小</string>

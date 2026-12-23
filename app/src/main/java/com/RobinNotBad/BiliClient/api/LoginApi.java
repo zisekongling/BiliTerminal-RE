@@ -137,7 +137,9 @@ public class LoginApi {
                 .put("validate", validate)
                 .put("seccode", seccode)
                 .toString();
-        return new JSONObject(NetWorkUtil.post(url, body, NetWorkUtil.webHeaders).body().string());
+        try (Response response = NetWorkUtil.post(url, body, NetWorkUtil.webHeaders)) {
+            return new JSONObject(response.body().string());
+        }
     }
 
     public static JSONObject smsSend(String phone, String captchaToken, String challenge, String validate, String seccode) throws IOException, JSONException {
@@ -151,7 +153,9 @@ public class LoginApi {
                 .put("validate", validate)
                 .put("seccode", seccode)
                 .toString();
-        return new JSONObject(NetWorkUtil.post(url, body, NetWorkUtil.webHeaders).body().string());
+        try (Response response = NetWorkUtil.post(url, body, NetWorkUtil.webHeaders)) {
+            return new JSONObject(response.body().string());
+        }
     }
 
     /** 网页短信登录。调用方负责关闭响应，并核对本次响应的 Set-Cookie。 */
@@ -259,7 +263,9 @@ public class LoginApi {
             throws IOException, JSONException {
         String body = buildSmsSendAppForm(phone, loginSessionId, recaptchaToken, challenge, validate, seccode, buvid)
                 .toString();
-        return new JSONObject(NetWorkUtil.post(SMS_SEND_APP_URL, body, NetWorkUtil.webHeaders).body().string());
+        try (Response response = NetWorkUtil.post(SMS_SEND_APP_URL, body, NetWorkUtil.webHeaders)) {
+            return new JSONObject(response.body().string());
+        }
     }
 
     /** APP 端短信验证码登录。成功返回 `data.token_info`（access_token / refresh_token）与 `cookie_info`。 */
