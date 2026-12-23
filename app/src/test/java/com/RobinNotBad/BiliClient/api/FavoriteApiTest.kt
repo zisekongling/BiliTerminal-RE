@@ -1,10 +1,12 @@
 package com.RobinNotBad.BiliClient.api
 
+import com.RobinNotBad.BiliClient.model.FavoriteFolder
 import com.RobinNotBad.BiliClient.model.VideoCard
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -419,5 +421,55 @@ class FavoriteApiTest {
         assertTrue("attr=1 私密", FavoriteApi.isPrivateFolder(1))
         assertTrue("attr=23 私密", FavoriteApi.isPrivateFolder(23))
         assertTrue("attr=3 私密+非默认", FavoriteApi.isPrivateFolder(3))
+    }
+
+    // ==================== 他人公开收藏夹分页响应解析（x/v3/fav/folder/created/list） ====================
+
+    /** 隐藏收藏夹时服务端返回 code=0、data=null（bilibili-API/docs/fav/info.md:155），不能误报加载失败。 */
+    @Test
+    fun parseUserFavoriteFoldersPage_hiddenDataNull_returnsEmptyWithoutError() {
+        val folders = ArrayList<FavoriteFolder>()
+        val hasMore = FavoriteApi.parseUserFavoriteFoldersPage(
+            JSONObject("""{"code":0,"message":"0","ttl":1,"data":null}"""),
+            folders
+        )
+
+        assertEquals(false, hasMore)
+        assertTrue(folders.isEmpty())
+    }
+
+    @Test
+    fun parseUserFavoriteFoldersPage_apiError_returnsNull() {
+        val folders = ArrayList<FavoriteFolder>()
+        assertNull(FavoriteApi.parseUserFavoriteFoldersPage(null, folders))
+        assertNull(
+            FavoriteApi.parseUserFavoriteFoldersPage(
+                JSONObject("""{"code":-400,"message":"请求错误","data":null}"""),
+                folders
+            )
+        )
+        assertTrue(folders.isEmpty())
+    }
+
+    @Test
+    fun parseUserFavoriteFoldersPage_filtersPrivateAndKeepsHasMore() {
+        val folders = ArrayList<FavoriteFolder>()
+        val json = JSONObject(
+            """{"code":0,"message":"OK","data":{
+                "count":2,"has_more":true,
+                "list":[
+                    {"id":101,"fid":1,"attr":0,"title":"公开默认","cover":"c1","media_count":3},
+                    {"id":102,"fid":2,"attr":23,"title":"私密自建","cover":"c2","media_count":5}
+                ]
+            }}"""
+        )
+
+        val hasMore = FavoriteApi.parseUserFavoriteFoldersPage(json, folders)
+
+        assertEquals(true, hasMore)
+        assertEquals(1, folders.size)
+        assertEquals("公开默认", folders[0].name)
+        assertEquals(101L, folders[0].mediaId)
+        assertTrue(folders[0].isDefault)
     }
 }

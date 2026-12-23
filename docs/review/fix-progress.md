@@ -18,6 +18,12 @@
 
 ## 1. 当前版本状态
 
+- **26.12.23 修复进他人主页误弹底部「加载失败」提示（但页面实际正常加载）（L0 已验，L2 待真机人工）**：
+  - **根因**：`UserInfoActivity` 设置 `offscreenPageLimit = fragmentList.size`，进主页时 5 个 Tab 并发请求；后台任一 Tab 调无参 `loadFail()` 就会通过粘性 `SnackEvent` 在底部弹「加载失败」。实测与核实出两处将正常空态误判为失败：① `UserInfoApi.getUserArticlePage` 调用 `x/space/wbi/article` 时，无专栏账号（实测 mid=1/3/4/5/10/100）返回 `{"code":0,"message":"OK","ttl":1,"data":{"pn":1,"ps":30}}`（省略 `articles` 与 `count`），翻超末页（mid=2, pn=2）返回保留 `count` 但省略 `articles` 的响应，原逻辑因 `count == -1` 或 `articles == null` 直接返回 `null` 触发 `loadFail()`；② `FavoriteApi.getUserFavoriteFolders` 把 `x/v3/fav/folder/created/list` 的 `code=0, data=null`（对方隐藏收藏夹，见公开快照 `bilibili-API/docs/fav/info.md:155`）在第一页返回 `null`，同样触发 `loadFail()`。
+  - **改法**：`UserInfoApi` 抽离 `parseUserArticlePage(JSONObject, int)` 纯函数，将 `code=0` 且无 `articles`/`count`（但保留分页字段 `pn`/`ps`）与翻超末页（`page > 1 && (page - 1) * PAGE_SIZE >= count`）识别为空页（`code!=0`、`data==null`、空对象 `{}` 及首屏有 `count>0` 却缺 `articles` 仍返回 `null`）；`FavoriteApi` 抽离 `parseUserFavoriteFoldersPage(JSONObject, List<FavoriteFolder>)` 纯函数，将 `code=0, data=null` 按空列表结束而非失败（`code!=0` 仍返回 `null`）。补充 `UserInfoApiTest`（+4 例）与 `FavoriteApiTest`（+3 例）。
+  - **L0**：因工作区 `private/` 领先公开 `main` 存在既有的 `OptionalFeatures` 常量编译错（未改动 `private/`），临时以公开构建模式执行 `bash gradlew :app:assembleDebug` 及两个 flavor 定向单测，编译打包成功（结束后已还原 `private/`）；`FavoriteApiTest`（34）、`UserInfoApiTest`（10）、`SpaceArticlePagerTest`（7）在 `standard` / `coexist` 双 flavor 各 **51 例 / 0 failures / 0 errors / 0 skipped**。
+  - **未验证（L2，交人工）**：真机分别进入「无专栏」与「隐藏收藏夹」的他人主页，确认底部不再误弹「加载失败」提示，切到「专栏」/「收藏夹」Tab 正常显示空态而非「加载失败，请下拉重试」，且真实断网时仍保留失败提示。
+
 - **26.12.23 液态玻璃快速滚动时闪白边**。滚动容器在预绘制后仍可能推进惯性滚动。玻璃层绘制前核对横纵偏移，变化时重新采集可见控件及裁剪范围。未验证：严格 M3 开启液态玻璃后，菜单快速上下甩动、反向滚动和停稳时按钮边缘是否始终贴合（需真机人眼判断）。
 
 - **26.12.22 修复开启推荐视频去重后依旧推荐到重复视频，并确认默认开启（L0 已验，L2 待真机人工）**：
