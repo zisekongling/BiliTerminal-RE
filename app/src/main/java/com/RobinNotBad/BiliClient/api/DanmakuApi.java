@@ -166,10 +166,13 @@ public class DanmakuApi {
         String url = buildSegmentUrl(aid, cid, segmentIndex);
 
         // 发送请求获取 protobuf 数据
-        Response response = NetWorkUtil.get(url, NetWorkUtil.webHeaders);
-        byte[] data = Objects.requireNonNull(response.body()).bytes();
-        Logu.d("新版弹幕API", "分段 " + segmentIndex + " 下载 " + data.length + " 字节");
-        return data;
+        try (Response response = NetWorkUtil.get(url, NetWorkUtil.webHeaders)) {
+            // 非 2xx 的空错误页不是合法的空 protobuf 分段。
+            if (!response.isSuccessful()) throw new IOException("弹幕分段 HTTP " + response.code());
+            byte[] data = Objects.requireNonNull(response.body()).bytes();
+            Logu.d("新版弹幕API", "分段 " + segmentIndex + " 下载 " + data.length + " 字节");
+            return data;
+        }
     }
 
     /**

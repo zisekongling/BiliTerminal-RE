@@ -21,15 +21,19 @@ class DanmakuLoadPolicy(
 ) {
 
     /** 用户是否要弹幕（播放页 Intent 里有弹幕地址 = 要）。 */
+    @Volatile
     private var requested: Boolean = requestedInitially
 
     /** 用户是否在播放器里手动强制加载过。 */
+    @Volatile
     private var manualOverride: Boolean = false
 
     /** 是否已经拿到过数量结论（成功或失败都算「查过」）。 */
+    @Volatile
     private var countChecked: Boolean = false
 
     /** 弹幕总数；[COUNT_UNKNOWN] = 不知道。 */
+    @Volatile
     private var count: Long = COUNT_UNKNOWN
 
     /** 是否还需要先查一次弹幕数量。 */
