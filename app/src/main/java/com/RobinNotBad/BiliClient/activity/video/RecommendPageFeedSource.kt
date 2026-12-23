@@ -12,6 +12,7 @@ import com.RobinNotBad.BiliClient.model.ShortVideoItem
 import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.player.DashPreloadTrigger
 import com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoAuthorPolicy
+import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -19,8 +20,10 @@ import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy
 import com.RobinNotBad.BiliClient.util.VideoPreloadManager
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendDedupStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendMixer
+import com.RobinNotBad.BiliClient.util.recommend.RecommendPrefs
 import com.RobinNotBad.BiliClient.util.recommend.RecommendSource
 import com.RobinNotBad.BiliClient.util.recommend.RecommendSourcePolicy
 import java.io.IOException
@@ -37,7 +40,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * 所以短视频里刷到的内容就是自己推荐页里的内容。
  *
  * 取到卡片后与推荐页一样过一遍**本地过滤条件**（用户要求两边一致）：被滤掉的内容不该
- * 只在推荐页消失、到短视频里又冒出来。
+ * 只在推荐页消失、到短视频里又冒出来；开启「推荐视频去重」时也与首页推荐共用同一份按账号
+ * 持久化的 1000 条去重记录（[RecommendDedupStore]）。
  *
  * 与 [AuthorFeedSource] 的差别只在「内容从哪来」和「到底了怎么办」：
  * 推荐流没有尽头，所以 [supportsRelated] = false、[isExhausted] 恒为 false——
@@ -49,7 +53,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * 推荐页那边的取数写在 `activity/video/RecommendActivity` 的页面私有方法里（还带着重排、去重、
  * 「回到上一批」等页面状态），这里按同一口径独立实现一份，避免为了复用去改动推荐页；
- * **改取数口径时两处一起改**（[RecommendPagePolicy] 的分页语义、[RecommendMixer] 的配比）。
+ * **改取数口径时两处一起改**（[RecommendPagePolicy] 的分页语义、[RecommendMixer] 的配比、
+ * [RecommendDedupStore] 的跨会话去重）。
  */
 class RecommendPageFeedSource(
     private val source: RecommendSource = RecommendSourcePolicy.resolve(AppRecommendApi.hasCredential())
@@ -64,9 +69,12 @@ class RecommendPageFeedSource(
 
     private val allItems = CopyOnWriteArrayList<ShortVideoItem>()
     private val seenAids = HashSet<Long>()
+    private val seenBvids = HashSet<String>()
+    private val seenTitles = HashSet<String>()
+    private val ownerMid = AccountManager.getCurrentMid()
 
-    // 只在 isLoading 串行的后台取页里读写
-    private var nextPage = RecommendPagePolicy.FIRST_PAGE
+    // 只在 isLoading 串行的后台取页里读写；从同进程上次网页页码接着拉，避免与首页推荐撞页
+    private var nextPage = RecommendPagePolicy.lastSessionWebPage(ownerMid)
     private var appCursor = AppRecommendApi.CURSOR_START
 
     @Volatile
@@ -135,26 +143,73 @@ class RecommendPageFeedSource(
     /**
      * 同步取下一批（后台线程）。
      *
-     * 一页可能被本地过滤条件整批滤空（命中很多时），这时**接着往下翻**而不是回空——
-     * 回空会让 Fragment 停在最后一条不动，用户看到的是「卡住了」。最多连翻 [MAX_EMPTY_ATTEMPTS] 页。
+     * 一页可能被本地过滤条件或跨会话去重整批滤空，这时**接着往下翻**而不是回空——
+     * 回空会让 Fragment 停在最后一条不动，用户看到的是「卡住了」。最多连翻 [MAX_EMPTY_ATTEMPTS] 批；
+     * 首屏全命中历史去重时兜底放行仅排除本会话重复的一批，避免白屏。
      */
     @Synchronized
     @Throws(IOException::class)
     private fun fetchNextBatch(): List<ShortVideoItem> {
+        val dedupEnabled = RecommendPrefs.dedupEnabled()
+        val history = if (dedupEnabled) {
+            RecommendDedupStore.load(BiliTerminal.context, ownerMid)
+        } else {
+            RecommendDedupStore.History.EMPTY
+        }
+        var fallbackCards: List<VideoCard>? = null
+
         repeat(MAX_EMPTY_ATTEMPTS) {
             val cards = fetchCards()
+            if (cards.isEmpty()) return@repeat
             val visible = filterBlocked(cards)
-            val result = ArrayList<ShortVideoItem>(visible.size)
-            for (card in visible) {
-                if (card.aid <= 0) continue
-                if (!seenAids.add(card.aid)) continue
-                // 推荐接口不返回 owner.face，头像留空（新版 UI 判空后不加载，见 ShortVideoNewUi）；
-                // cid 也不返回，由 resolvePlayable 取流前经 VideoInfoApi 补齐
-                result.add(ShortVideoAuthorPolicy.itemFromCard(card, card.upMid, ""))
+            val filtered = RecommendDedupStore.filterBatch(
+                visible,
+                seenBvids,
+                seenTitles,
+                history,
+                dedupEnabled
+            )
+            val accepted = filterNewByAid(filtered.fresh)
+            if (accepted.isNotEmpty()) {
+                return commitAccepted(accepted, dedupEnabled)
             }
-            if (result.isNotEmpty()) return result
+            if (fallbackCards == null) {
+                val sessionOnly = filterNewByAid(filtered.sessionFresh)
+                if (sessionOnly.isNotEmpty()) fallbackCards = sessionOnly
+            }
+        }
+        if (allItems.isEmpty() && !fallbackCards.isNullOrEmpty()) {
+            return commitAccepted(fallbackCards!!, dedupEnabled)
         }
         return emptyList()
+    }
+
+    private fun filterNewByAid(cards: List<VideoCard>): List<VideoCard> {
+        if (cards.isEmpty()) return emptyList()
+        val out = ArrayList<VideoCard>(cards.size)
+        val batchAids = HashSet<Long>(cards.size)
+        for (card in cards) {
+            if (card.aid <= 0L) continue
+            if (card.aid in seenAids || !batchAids.add(card.aid)) continue
+            out.add(card)
+        }
+        return out
+    }
+
+    private fun commitAccepted(cards: List<VideoCard>, dedupEnabled: Boolean): List<ShortVideoItem> {
+        val result = ArrayList<ShortVideoItem>(cards.size)
+        for (card in cards) {
+            seenAids.add(card.aid)
+            card.bvid?.trim()?.takeIf { it.isNotEmpty() }?.let(seenBvids::add)
+            RecommendPagePolicy.titleKey(card)?.takeIf { it.isNotEmpty() }?.let(seenTitles::add)
+            // 推荐接口不返回 owner.face，头像留空（新版 UI 判空后不加载，见 ShortVideoNewUi）；
+            // cid 也不返回，由 resolvePlayable 取流前经 VideoInfoApi 补齐
+            result.add(ShortVideoAuthorPolicy.itemFromCard(card, card.upMid, ""))
+        }
+        if (dedupEnabled && cards.isNotEmpty()) {
+            RecommendDedupStore.recordAsync(BiliTerminal.context, ownerMid, cards)
+        }
+        return result
     }
 
     /** 按「推荐源」设置拉一批卡片；APP 源失败退回网页源（与推荐页一致，空屏比降级更糟）。 */
@@ -172,7 +227,14 @@ class RecommendPageFeedSource(
             nextPage,
             PerformanceManager.getPageSize()
         )
-        nextPage = RecommendPagePolicy.nextPage(nextPage)
+        val rawNext = RecommendPagePolicy.nextPage(nextPage)
+        if (rawNext > RecommendPagePolicy.MAX_SESSION_PAGE) {
+            RecommendApi.rotateUniqId()
+            nextPage = RecommendPagePolicy.FIRST_PAGE
+        } else {
+            nextPage = rawNext
+        }
+        RecommendPagePolicy.rememberSessionWebPage(ownerMid, nextPage)
         return list
     }
 
@@ -328,7 +390,7 @@ class RecommendPageFeedSource(
     companion object {
         private const val TAG = "RecommendPageFeedSource"
 
-        /** 一整页都被屏蔽规则滤空时，最多接着往下翻几页再放弃。 */
-        private const val MAX_EMPTY_ATTEMPTS = 3
+        /** 一整页都被屏蔽规则或历史去重滤空时，最多连续拉取的批次数（与首页推荐一致）。 */
+        private const val MAX_EMPTY_ATTEMPTS = RecommendPagePolicy.MAX_DEDUP_SKIP_PAGES + 1
     }
 }

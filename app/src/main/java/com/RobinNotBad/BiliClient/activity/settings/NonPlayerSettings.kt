@@ -130,7 +130,7 @@ object NonPlayerSettings {
         Row("watch_perf", SettingsKeys.POWER_SAVE_MODE, R.string.setting_power_save_mode,
             R.string.desc_power_save_mode, false, "省电 功耗 续航 电池", legacy = "lab"),
         Row("browse_recommend", SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE, R.string.settingtext_settinggroupactivity_062,
-            R.string.desc_recommend_dedup, true, legacy = "lab"),
+            R.string.desc_recommend_dedup, RecommendPrefs.DEDUP_DEFAULT, legacy = "lab"),
         Row("browse_recommend", SharedPreferencesUtil.RECOMMEND_RESTORE_HIDE, R.string.setting_recommend_restore_hide,
             R.string.desc_recommend_restore_hide, false, "回到上一批", legacy = "lab"),
         Row("browse_recommend", GROUP_RECOMMEND_KEYWORDS, R.string.setting_blocked_keywords,

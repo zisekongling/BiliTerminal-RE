@@ -27,7 +27,29 @@ import java.util.Random;
 //2023-12-09
 
 public class RecommendApi {
-    private static final long UNIQ_ID = (long) (new Random().nextDouble() * (1500000000000L - 1300000000000L));
+    private static final long UNIQ_ID_SPAN = 1500000000000L - 1300000000000L;
+    private static final Random UNIQ_RANDOM = new Random();
+    private static volatile long uniqId = generateUniqId();
+
+    private static long generateUniqId() {
+        synchronized (UNIQ_RANDOM) {
+            return (long) (UNIQ_RANDOM.nextDouble() * UNIQ_ID_SPAN);
+        }
+    }
+
+    /**
+     * 轮换进程内网页推荐的 {@code uniq_id}。
+     *
+     * <p>正常翻页与刷新不轮换，以维持同一次会话内 {@code fresh_idx} 的连续性；
+     * 当页码推进到深页阈值并回绕回第 1 页时调用，避免回绕后与同进程最早几页完全撞车。
+     */
+    public static long rotateUniqId() {
+        long prev = uniqId;
+        long next = generateUniqId();
+        if (next == prev) next = (prev + 1L) % UNIQ_ID_SPAN;
+        uniqId = next;
+        return next;
+    }
 
     /**
      * 不带分页游标的旧入口：等价于「第 1 页 + 设备档位页大小」。
@@ -63,7 +85,7 @@ public class RecommendApi {
                 .put("web_location", 1430650)
                 .put("feed_version", "V8")
                 .put("homepage_ver", 1)
-                .put("uniq_id", UNIQ_ID)
+                .put("uniq_id", uniqId)
                 .put("screen", "1100-2056");
         for (Map.Entry<String, String> entry : RecommendPagePolicy.query(params).entrySet()) {
             formData.put(entry.getKey(), entry.getValue());

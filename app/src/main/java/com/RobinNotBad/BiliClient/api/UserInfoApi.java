@@ -322,12 +322,38 @@ public class UserInfoApi {
         String url = "https://api.bilibili.com/x/space/wbi/article?mid=" + mid
                 + "&sort=publish_time&pn=" + page + "&ps=" + SpaceArticlePager.PAGE_SIZE;
         JSONObject all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url), NetWorkUtil.webHeaders);
+        return parseUserArticlePage(all, page);
+    }
+
+    /**
+     * 解析 {@code x/space/wbi/article} 单页响应（纯函数，供单测直接调用）。
+     *
+     * <p>服务端在目标用户从未发过专栏时会省略 {@code articles} 与 {@code count}，
+     * 仅返回 {@code {"code":0,"data":{"pn":1,"ps":30}}}；翻超末页时会保留 {@code count}
+     * 但省略 {@code articles}。这两种都属于正常空页，不能返回 {@code null} 误报「加载失败」。
+     *
+     * @param all  接口根对象
+     * @param page 本次请求的服务端页码（从 1 开始）
+     * @return 解析后的分页数据；接口报错或响应结构异常时返回 {@code null}
+     */
+    public static SpaceArticlePager.SourcePage parseUserArticlePage(JSONObject all, int page) throws JSONException {
+        if (all == null) return null;
         JSONObject data = all.optJSONObject("data");
         if (all.optInt("code", -1) != 0 || data == null) return null;
         int count = data.optInt("count", -1);
         JSONArray list = data.optJSONArray("articles");
         List<ArticleCard> articles = new ArrayList<>();
-        if (list == null) return count == 0 ? new SpaceArticlePager.SourcePage(articles, count) : null;
+        if (list == null) {
+            // 无专栏：count=0 或服务端直接省略 count/articles 但保留分页字段（pn/ps）
+            if (count == 0 || (data.isNull("count") && (data.has("pn") || data.has("ps")))) {
+                return new SpaceArticlePager.SourcePage(articles, 0);
+            }
+            // 翻超末页：保留了真实 count，但当前页起始偏移已超过总数
+            if (count > 0 && page > 1 && (long) (page - 1) * SpaceArticlePager.PAGE_SIZE >= count) {
+                return new SpaceArticlePager.SourcePage(articles, count);
+            }
+            return null;
+        }
         for (int i = 0; i < list.length(); i++) {
             JSONObject card = list.getJSONObject(i);
             ArticleCard article = new ArticleCard();

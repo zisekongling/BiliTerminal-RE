@@ -87,6 +87,57 @@ object RecommendPagePolicy {
     fun refreshPage(current: Int, step: Int): Int =
         current.coerceAtLeast(FIRST_PAGE) + step.coerceIn(1, REFRESH_STEP_MAX)
 
+    /** 网页推荐单轮 uniq_id 下允许推进的最大页码；超过后回绕到第 1 页并轮换 uniq_id，避免深页质量下降。 */
+    const val MAX_SESSION_PAGE: Int = 60
+
+    /** 单轮加载中，整页被本地过滤或历史去重滤空时最多自动向后补翻的页数（共最多请求 1 + 3 = 4 批）。 */
+    const val MAX_DEDUP_SKIP_PAGES: Int = 3
+
+    /** 刷新页码规划结果：[rotated] 为 true 表示需要同时轮换网页推荐的 `uniq_id`。 */
+    data class RefreshPlan(val nextPage: Int, val rotated: Boolean)
+
+    /**
+     * 规划下一次刷新使用的网页游标：优先往后跳，超过 [maxPage] 时回到第 1 页并标记需轮换 `uniq_id`。
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun planRefreshPage(
+        current: Int,
+        step: Int,
+        maxPage: Int = MAX_SESSION_PAGE
+    ): RefreshPlan {
+        val candidate = refreshPage(current, step)
+        val cap = maxPage.coerceAtLeast(FIRST_PAGE + 1)
+        return if (candidate > cap) RefreshPlan(FIRST_PAGE, rotated = true)
+        else RefreshPlan(candidate, rotated = false)
+    }
+
+    private val sessionPageLock = Any()
+    private val lastWebPageByOwner = HashMap<Long, Int>()
+
+    private fun normalizeOwner(ownerMid: Long): Long = if (ownerMid > 0L) ownerMid else 0L
+
+    /** 读取同进程内该账号上次推进到的网页推荐页码（没有记录时返回 [FIRST_PAGE]）。 */
+    @JvmStatic
+    fun lastSessionWebPage(ownerMid: Long): Int = synchronized(sessionPageLock) {
+        lastWebPageByOwner[normalizeOwner(ownerMid)] ?: FIRST_PAGE
+    }
+
+    /** 更新同进程内该账号的网页推荐页码，避免切页重进或打开短视频推荐流时退回第 1 页撞车。 */
+    @JvmStatic
+    fun rememberSessionWebPage(ownerMid: Long, page: Int) {
+        val normalized = page.coerceAtLeast(FIRST_PAGE)
+        synchronized(sessionPageLock) {
+            lastWebPageByOwner[normalizeOwner(ownerMid)] = normalized
+        }
+    }
+
+    internal fun resetSessionWebPagesForTest() {
+        synchronized(sessionPageLock) {
+            lastWebPageByOwner.clear()
+        }
+    }
+
     /**
      * 按 bvid 去重：保留 [seen] 里没有的卡片，并把它们登记进 [seen]。
      *

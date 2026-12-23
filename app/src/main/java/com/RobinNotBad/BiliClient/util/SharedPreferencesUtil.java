@@ -120,6 +120,10 @@ public class SharedPreferencesUtil {
      * 默认值是「没选过就跟着当前这个包的通道走」，写死成 `stable` 会让 beta 包收不到 beta。
      */
     public static final String UPDATE_CHANNEL = "update_channel";
+    /**
+     * 推荐视频去重开关（默认开启，跨刷新/跨会话按账号记住最近 1000 条已显示视频）。
+     * 读取与默认值统一走 `util/recommend/RecommendPrefs.dedupEnabled()` / `DEDUP_DEFAULT`。
+     */
     public static final String RECOMMEND_DEDUP_ENABLE = "recommend_dedup_enable";
     /**
      * 隐藏推荐页顶部那张「回到上一批」卡片（26.12.01 用户要求）：**默认 false = 不隐藏**，

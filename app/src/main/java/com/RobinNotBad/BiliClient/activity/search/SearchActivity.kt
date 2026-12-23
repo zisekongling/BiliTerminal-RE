@@ -810,8 +810,8 @@ class SearchActivity : InstanceActivity() {
             items = labels,
             checked = checked
         ) { sheet, which ->
-            options.getOrNull(which)?.let { fragment.selectSort(it.order) }
             sheet.dialog.dismiss()
+            options.getOrNull(which)?.let { fragment.selectSort(it.order) }
             refreshSortBar()
         }.show()
     }

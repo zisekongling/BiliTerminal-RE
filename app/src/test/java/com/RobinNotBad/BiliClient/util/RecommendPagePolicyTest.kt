@@ -166,4 +166,42 @@ class RecommendPagePolicyTest {
         assertTrue("空列表返回空列表", RecommendPagePolicy.filterNewCards(emptyList(), seen).isEmpty())
         assertTrue("什么都没有登记", seen.isEmpty())
     }
+
+    // ---- 深页回绕与进程内游标记忆 ----
+
+    @Test
+    fun planRefreshPage_wrapsAndFlagsRotationPastMaxPage() {
+        val normal = RecommendPagePolicy.planRefreshPage(current = 10, step = 5, maxPage = 60)
+        assertEquals(15, normal.nextPage)
+        assertFalse("未超过上限不轮换 uniq_id", normal.rotated)
+
+        val wrapped = RecommendPagePolicy.planRefreshPage(current = 58, step = 5, maxPage = 60)
+        assertEquals(RecommendPagePolicy.FIRST_PAGE, wrapped.nextPage)
+        assertTrue("超过上限回到第 1 页并标记轮换 uniq_id", wrapped.rotated)
+    }
+
+    @Test
+    fun sessionWebPage_persistsPerAccountAndNormalizesGuest() {
+        RecommendPagePolicy.resetSessionWebPagesForTest()
+        try {
+            assertEquals(RecommendPagePolicy.FIRST_PAGE, RecommendPagePolicy.lastSessionWebPage(100L))
+            RecommendPagePolicy.rememberSessionWebPage(100L, 14)
+            RecommendPagePolicy.rememberSessionWebPage(200L, 28)
+            RecommendPagePolicy.rememberSessionWebPage(-5L, 9)
+
+            assertEquals(14, RecommendPagePolicy.lastSessionWebPage(100L))
+            assertEquals(28, RecommendPagePolicy.lastSessionWebPage(200L))
+            assertEquals("未登录统一归一到游客槽", 9, RecommendPagePolicy.lastSessionWebPage(0L))
+        } finally {
+            RecommendPagePolicy.resetSessionWebPagesForTest()
+        }
+    }
+
+    @Test
+    fun recommendApi_rotateUniqIdChangesValue() {
+        val first = com.RobinNotBad.BiliClient.api.RecommendApi.rotateUniqId()
+        val second = com.RobinNotBad.BiliClient.api.RecommendApi.rotateUniqId()
+        assertTrue("轮换后 uniq_id 必须非负", first >= 0L && second >= 0L)
+        assertTrue("连续轮换不能停在同一个 uniq_id", first != second)
+    }
 }

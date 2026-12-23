@@ -2828,8 +2828,8 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
   - `AuthorFeedSource` —— 「只看 TA」作者投稿流，临时换源、退出时释放。
 - **选择点只有一处**：`util/shortvideo/ShortVideoSourcePolicy`（`SettingsKeys.SHORT_VIDEO_SOURCE`，`recommend_page` / `story`，默认 `recommend_page`）。Fragment 里 `defaultSource` 按它二选一，**两个源都建好但只有一个拉数据**，所以「只看 TA」期间默认源照旧原地保留、退出不重拉第一页。判「是不是作者流」必须用 `feedSource !== defaultSource`——**别再写死某个具体实现类**（`isAuthorMode()` 就这么判的）。
 - **到底语义两套**：`supportsRelated` 决定「播完最后一条」是拉相关推荐续接（`StoryFeedSource` 那套）还是直接 `loadMore()` 拉下一批（推荐页流，`isExhausted()` 恒 false，永不提示「到底了」）。右侧第 4 页「相关推荐」是 `ShortVideoDetailPageFragment` 按当前条 aid 独立取数（`VideoRcmdFragment`），**与数据源无关**，只受 `SettingsKeys.RELATED_ENABLE` 控制。
-- **写新来源时照抄 `RecommendPageFeedSource` 的四条硬约束**：① 追加数据 + `onItemsLoaded` + 预加载必须在**同一个主线程 turn** 里按序做（否则 ViewPager2 报 `Inconsistency detected`）；② 推荐接口不返回 `cid` / `owner.face`，取流前用 `VideoInfoApi.getVideoInfo(aid).cids` 补 cid（缓存进 `ConcurrentHashMap`），头像留空（新版 UI 判空不加载）；③ 一页可能被屏蔽规则整批滤空，要**接着往下翻**（`MAX_EMPTY_ATTEMPTS = 3`），回空会让列表停在最后一条；④ `Collections.newSetFromMap(ConcurrentHashMap())` 而不是 `newKeySet()`（API 24，见 §1 表）。
-- **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页语义与 `RecommendMixer` 的配比是两边共同的依据。
+- **写新来源时照抄 `RecommendPageFeedSource` 的四条硬约束**：① 追加数据 + `onItemsLoaded` + 预加载必须在**同一个主线程 turn** 里按序做（否则 ViewPager2 报 `Inconsistency detected`）；② 推荐接口不返回 `cid` / `owner.face`，取流前用 `VideoInfoApi.getVideoInfo(aid).cids` 补 cid（缓存进 `ConcurrentHashMap`），头像留空（新版 UI 判空不加载）；③ 一页可能被屏蔽规则或跨会话去重整批滤空，要**接着往下翻**（`MAX_EMPTY_ATTEMPTS = RecommendPagePolicy.MAX_DEDUP_SKIP_PAGES + 1`，首屏全命中历史时兜底放行一批防白屏），回空会让列表停在最后一条；④ `Collections.newSetFromMap(ConcurrentHashMap())` 而不是 `newKeySet()`（API 24，见 §1 表）。
+- **改取数口径要两处一起改**：推荐页的取数写在 `RecommendActivity` 的页面私有方法里（还带重排、去重、「回到上一批」等页面状态），短视频这份是独立实现，不共用代码；`RecommendPagePolicy` 的分页与进程内游标续接、`RecommendMixer` 的配比、以及 `RecommendDedupStore`（按账号 1000 条 FIFO 持久化，受 `RecommendPrefs.dedupEnabled()` 控制）是两边共同的依据。
 
 ### 7.114 听歌页的「深底白字」是硬编码，透出软件背景后在亮色模式下必然看不清（26.12.12）
 

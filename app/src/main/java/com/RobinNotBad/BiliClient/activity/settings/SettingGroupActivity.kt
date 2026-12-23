@@ -1814,7 +1814,12 @@ class SettingGroupActivity : RefreshListActivity() {
         }
 
         title("推荐")
-        switch("推荐视频去重", getString(R.string.desc_recommend_dedup), SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE, true)
+        switch(
+            "推荐视频去重",
+            getString(R.string.desc_recommend_dedup),
+            SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE,
+            RecommendPrefs.DEDUP_DEFAULT
+        )
         // 「回到上一批」卡片（26.12.01 用户要求）：默认**不隐藏**，与之前一样显示。
         switch(
             getString(R.string.setting_recommend_restore_hide),
