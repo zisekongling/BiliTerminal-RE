@@ -31,6 +31,14 @@ package com.RobinNotBad.BiliClient.util.view
  */
 object DialogSizing {
 
+    /** #767：横向偏移量不明。只隔开 HWARC 上的危险确认与取消，不猜坐标、不改其它机型。 */
+    internal fun needsSeparatedActions(destructive: Boolean, brand: String?, device: String?): Boolean =
+        destructive && brand.equals("HUAWEI", ignoreCase = true) && device.equals("HWARC", ignoreCase = true)
+
+    /** 至少留一行正文；放不下则让两个动作随正文滚动，不挤掉第二行或重新并排。 */
+    internal fun scrollSeparatedActions(parts: Parts, height: Int): Boolean =
+        parts.padding + parts.buttonBar + parts.minScroll > height
+
     /** 弹窗宽度占可用宽度的比例。剩下的留成真正能点的「窗口外」空白。 */
     const val WIDTH_RATIO = 0.9f
 
