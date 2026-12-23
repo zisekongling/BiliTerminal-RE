@@ -1,24 +1,36 @@
 package com.RobinNotBad.BiliClient.activity.settings.login
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.util.AccountManager
+import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.CredentialFileStore
+import com.RobinNotBad.BiliClient.util.CredentialQrCodec
+import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SpecialLoginParser
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
+import java.io.File
 
 /**
  * 特殊登录：把另一台设备导出的登录信息搬过来，或者把本机**当前账号**的登录信息导出去。
@@ -41,6 +53,33 @@ class SpecialLoginActivity : BaseActivity() {
 
     private lateinit var textInput: EditText
 
+    private val importJsonLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            val uri = result.data?.data ?: return@registerForActivityResult
+            importFromJsonUri(uri)
+        }
+
+    private val exportDirLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+            val data = result.data
+            val targetDir = when {
+                data?.getBooleanExtra(FileBrowserActivity.EXTRA_RESULT_DEFAULT, false) == true ->
+                    defaultExportDir()
+                else -> {
+                    val path = data?.getStringExtra(FileBrowserActivity.EXTRA_RESULT_PATH)
+                        ?: data?.data?.path
+                    if (path.isNullOrBlank()) null else File(path)
+                }
+            }
+            if (targetDir == null) {
+                MsgUtil.showMsg(getString(R.string.msg_credential_export_dir_invalid))
+                return@registerForActivityResult
+            }
+            promptExportFileName(targetDir)
+        }
+
     @SuppressLint("MissingInflatedId", "SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,15 +88,39 @@ class SpecialLoginActivity : BaseActivity() {
 
         textInput = findViewById(R.id.loginInput)
         val confirm = findViewById<MaterialCardView>(R.id.confirm)
+        val importJson = findViewById<MaterialCardView>(R.id.importJson)
+        val optionalImport = findViewById<MaterialCardView>(R.id.optionalImport)
+        val optionalImportText = findViewById<TextView>(R.id.optionalImportText)
         val pasteLogin = findViewById<MaterialCardView>(R.id.pasteLogin)
         val pasteDesc = findViewById<TextView>(R.id.pasteDesc)
         val refuse = findViewById<MaterialCardView>(R.id.refuse)
         val copy = findViewById<MaterialCardView>(R.id.copy)
+        val exportJson = findViewById<MaterialCardView>(R.id.exportJson)
+        val showQr = findViewById<MaterialCardView>(R.id.showQr)
         val desc = findViewById<TextView>(R.id.desc)
 
         val intent = intent
 
         if (intent.getBooleanExtra("login", true)) {
+            importJson.visibility = View.VISIBLE
+            importJson.setOnClickListener {
+                try {
+                    importJsonLauncher.launch(FileBrowserActivity.pickJson(this))
+                } catch (t: Throwable) {
+                    Logu.e("debug", "打开文件管理器导入 JSON 失败：${t.message}")
+                    MsgUtil.showMsg(getString(R.string.msg_credential_file_picker_failed))
+                }
+            }
+
+            val extraImportLabel = OptionalFeatures.credentialImportEntryLabel(this)
+            if (!extraImportLabel.isNullOrEmpty()) {
+                optionalImportText.text = extraImportLabel
+                optionalImport.visibility = View.VISIBLE
+                optionalImport.setOnClickListener {
+                    OptionalFeatures.openCredentialImportEntry(this)
+                }
+            }
+
             refuse.setOnClickListener {
                 when (LoginRefusePolicy.decide(isTaskRoot, intent.getBooleanExtra("from_setup", false))) {
                     LoginRefusePolicy.Action.START_SPLASH_KEEP_TASK -> {
@@ -109,6 +172,33 @@ class SpecialLoginActivity : BaseActivity() {
             }
             textInput.clearFocus()
 
+            exportJson.visibility = View.VISIBLE
+            exportJson.setOnClickListener {
+                val text = AccountManager.exportCurrentAccount()
+                if (text.isEmpty()) {
+                    MsgUtil.showMsg(getString(R.string.msg_specialloginactivity_009))
+                    return@setOnClickListener
+                }
+                try {
+                    exportDirLauncher.launch(
+                        FileBrowserActivity.pickDirectory(this, defaultExportDir().absolutePath)
+                    )
+                } catch (t: Throwable) {
+                    Logu.e("debug", "打开文件管理器选择导出目录失败：${t.message}")
+                    MsgUtil.showMsg(getString(R.string.msg_credential_file_picker_failed))
+                }
+            }
+
+            showQr.visibility = View.VISIBLE
+            showQr.setOnClickListener {
+                val text = AccountManager.exportCurrentAccount()
+                if (text.isEmpty()) {
+                    MsgUtil.showMsg(getString(R.string.msg_specialloginactivity_009))
+                    return@setOnClickListener
+                }
+                startActivity(Intent(this, CredentialQrActivity::class.java))
+            }
+
             // 导出模式下没有「登录」这件事，粘贴登录按钮一并隐藏
             pasteLogin.visibility = View.GONE
             pasteDesc.visibility = View.GONE
@@ -134,14 +224,80 @@ class SpecialLoginActivity : BaseActivity() {
         }
     }
 
+    private fun defaultExportDir(): File {
+        return runCatching { FileUtil.getDownloadPath() }.getOrNull() ?: filesDir
+    }
+
+    private fun promptExportFileName(targetDir: File) {
+        val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+        val initialName = CredentialFileStore.defaultExportFileName(mid)
+        TerminalDialog.input(
+            context = this,
+            title = getString(R.string.credential_export_filename_title),
+            hint = getString(R.string.credential_export_filename_hint),
+            initialText = initialName,
+            confirmText = getString(R.string.credential_export_filename_confirm),
+            validate = { input ->
+                if (CredentialFileStore.sanitizeFileName(input) == null) {
+                    getString(R.string.msg_credential_export_filename_invalid)
+                } else {
+                    null
+                }
+            }
+        ) { fileName ->
+            val content = AccountManager.exportCurrentAccount()
+            if (content.isEmpty()) {
+                MsgUtil.showMsg(getString(R.string.msg_specialloginactivity_009))
+                return@input
+            }
+            CenterThreadPool.run {
+                val saved = CredentialFileStore.writeText(targetDir, fileName, content)
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    saved.onSuccess { file ->
+                        MsgUtil.showMsg(getString(R.string.msg_credential_export_ok, file.absolutePath))
+                    }.onFailure { err ->
+                        val reason = err.message ?: err.javaClass.simpleName
+                        MsgUtil.showMsg(getString(R.string.msg_credential_export_failed, reason))
+                    }
+                }
+            }
+        }.show()
+    }
+
+    private fun importFromJsonUri(uri: Uri) {
+        CenterThreadPool.run {
+            val loaded = CredentialFileStore.readText(this, uri)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                loaded.onSuccess { content ->
+                    importFrom(content)
+                }.onFailure { err ->
+                    val reason = err.message ?: err.javaClass.simpleName
+                    MsgUtil.showMsg(getString(R.string.msg_credential_import_failed, reason))
+                }
+            }
+        }
+    }
+
     /**
-     * 统一导入入口：文本框输入与剪贴板内容共用同一条链路，校验失败不写任何登录态。
+     * 统一导入入口：文本框输入、剪贴板内容、JSON 文件共用同一条链路，校验失败不写任何登录态。
+     *
+     * <p>若输入是单步凭据二维码载荷（[CredentialQrCodec]），先解码后再交给 [SpecialLoginParser]。
      *
      * <p>多账号导入后**停在当前页**：用户的当前账号没变，不存在"跳启动页"的必要，
      * 也方便连着导两份。提示里会告诉用户去「账号切换」选。
      */
     private fun importFrom(loginInfo: String) {
-        when (val parsed = SpecialLoginParser.parseAny(loginInfo)) {
+        val decoded = if (CredentialQrCodec.isCredentialQr(loginInfo)) {
+            CredentialQrCodec.decode(loginInfo) ?: run {
+                MsgUtil.showMsg(getString(R.string.msg_credential_qr_corrupt))
+                return
+            }
+        } else {
+            loginInfo
+        }
+        when (val parsed = SpecialLoginParser.parseAny(decoded)) {
             is SpecialLoginParser.ParseResult.Failure -> MsgUtil.showMsg(parsed.message)
 
             is SpecialLoginParser.ParseResult.Single -> {
@@ -175,7 +331,15 @@ class SpecialLoginActivity : BaseActivity() {
 
     /** 调试版导出页的确认按钮：只写数据，不跳页。 */
     private fun applyForDebug(loginInfo: String) {
-        when (val parsed = SpecialLoginParser.parseAny(loginInfo)) {
+        val decoded = if (CredentialQrCodec.isCredentialQr(loginInfo)) {
+            CredentialQrCodec.decode(loginInfo) ?: run {
+                MsgUtil.showMsg(getString(R.string.msg_credential_qr_corrupt))
+                return
+            }
+        } else {
+            loginInfo
+        }
+        when (val parsed = SpecialLoginParser.parseAny(decoded)) {
             is SpecialLoginParser.ParseResult.Failure -> {
                 MsgUtil.showMsg(getString(R.string.msg_specialloginactivity_003))
             }
