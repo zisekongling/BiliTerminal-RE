@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.23 液态玻璃快速滚动时闪白边**。滚动容器在预绘制后仍可能推进惯性滚动。玻璃层绘制前核对横纵偏移，变化时重新采集可见控件及裁剪范围。未验证：严格 M3 开启液态玻璃后，菜单快速上下甩动、反向滚动和停稳时按钮边缘是否始终贴合（需真机人眼判断）。
+
 - **26.12.22 修复开启推荐视频去重后依旧推荐到重复视频，并确认默认开启（L0 已验，L2 待真机人工）**：
   - **根因**：① `SharedPreferencesUtil.RECOMMEND_DEDUP_ENABLE` 只在设置页声明，业务代码零读取；② `RecommendActivity.refreshRecommend()` 每次下拉刷新清空 `loadedBvids`/`loadedTitles`（且 APP 源游标归 `"0"`），刷新即失忆；③ 无跨会话持久化记录，切页重进或重启后 `nextPage` 又退回 `1` 与同进程固定 `uniq_id` 撞页；④ 整页被去重滤空时不自动续翻；⑤ 短视频「推荐页视频」（`RecommendPageFeedSource`）未接入该开关且仅做页面内存 `seenAids` 去重。
   - **改法**：`util/recommend/RecommendPrefs.kt` 统一收口 `DEDUP_DEFAULT = true` 与 `dedupEnabled()`（`NonPlayerSettings.kt` 与 `SettingGroupActivity.kt` 改引该常量）；新增 `util/recommend/RecommendDedupStore.kt`，按账号（未登录归一 `0`）在 `filesDir` 独立文件 `recommend_dedup_seen_<mid>.json` 持久化最近 **1000 条**已显示视频（`bvid` + `titleKey` 双重判重、FIFO 淘汰、内存热缓存 + 后台串行原子落盘），纯函数 `filterBatch` 在开关关闭时跳过历史拦截但保留当前列表下滑防重；`RecommendPagePolicy.kt` 与 `RecommendApi.java` 补充深页回绕（`MAX_SESSION_PAGE = 60`）轮换 `uniq_id` 及同进程按账号网页游标续接；`RecommendActivity.kt` 与 `RecommendPageFeedSource.kt` 共用该去重库，整页滤空时自动连续向后补翻最多 `MAX_DEDUP_SKIP_PAGES = 3` 页，首屏/刷新全命中历史时兜底放行防白屏。

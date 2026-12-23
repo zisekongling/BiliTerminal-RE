@@ -61,7 +61,7 @@ internal class LiquidGlass private constructor(
 
     private val density = content.resources.displayMetrics.density
     private val choiceRadius = content.resources.getDimension(R.dimen.strict_corner_large)
-    private val rootLayer = PanelLayer()
+    private val rootLayer = PanelLayer(content)
     private val location = IntArray(2)
     private val visible = Rect()
     private val boundsInContent = RectF()
@@ -111,7 +111,7 @@ internal class LiquidGlass private constructor(
             prepareTexture(decor.width, decor.height)
             textureVersion++
         }
-        rootLayer.update(content, content.scaleX, content.scaleY)
+        rootLayer.update(content.scaleX, content.scaleY)
         return true
     }
 
@@ -155,7 +155,7 @@ internal class LiquidGlass private constructor(
             val last = background.getDrawable(background.numberOfLayers - 1)
             if (last is PanelLayer) return last
         }
-        val layer = PanelLayer()
+        val layer = PanelLayer(host)
         if (background == null) {
             host.background = layer
         } else {
@@ -166,7 +166,7 @@ internal class LiquidGlass private constructor(
         return layer
     }
 
-    private inner class PanelLayer : Drawable() {
+    private inner class PanelLayer(private val host: ViewGroup) : Drawable() {
         private val panels = ArrayList<Panel>()
         private val origin = IntArray(2)
         private var hostScaleX = 1f
@@ -175,10 +175,12 @@ internal class LiquidGlass private constructor(
         private var version = -1
         private var dirty = false
 
-        fun update(host: ViewGroup, scaleX: Float, scaleY: Float) {
+        private var sampledScrollX = 0
+        private var sampledScrollY = 0
+
+        fun update(scaleX: Float, scaleY: Float) {
             if (scaleX <= 0f || scaleY <= 0f) return
             val previousCount = count
-            count = 0
             host.getLocationInWindow(location)
             dirty = version != textureVersion || origin[0] != location[0] || origin[1] != location[1] ||
                 hostScaleX != scaleX || hostScaleY != scaleY
@@ -187,9 +189,16 @@ internal class LiquidGlass private constructor(
             hostScaleY = scaleY
             origin[0] = location[0]
             origin[1] = location[1]
-            // 宿主及其祖先的透明度由系统在合成时处理，层内只累乘子节点。
-            for (index in 0 until host.childCount) collect(host.getChildAt(index), 1f, scaleX, scaleY)
+            collectPanels()
             if (dirty || previousCount != count) invalidateSelf()
+        }
+
+        private fun collectPanels() {
+            sampledScrollX = host.scrollX
+            sampledScrollY = host.scrollY
+            count = 0
+            // 宿主及其祖先的透明度由系统在合成时处理，层内只累乘子节点。
+            for (index in 0 until host.childCount) collect(host.getChildAt(index), 1f, hostScaleX, hostScaleY)
         }
 
         private fun collect(view: View, parentAlpha: Float, parentScaleX: Float, parentScaleY: Float) {
@@ -200,7 +209,7 @@ internal class LiquidGlass private constructor(
             val scaleY = parentScaleY * view.scaleY
             when (view) {
                 is RecyclerView, is ScrollView, is NestedScrollView, is HorizontalScrollView ->
-                    layerFor(view as ViewGroup).update(view, scaleX, scaleY)
+                    layerFor(view as ViewGroup).update(scaleX, scaleY)
                 is MaterialCardView -> addPanel(view, view.radius, alpha, scaleX, scaleY)
                 is MaterialButton -> {
                     val tint = view.backgroundTintList ?: return
@@ -246,6 +255,9 @@ internal class LiquidGlass private constructor(
 
         override fun draw(canvas: Canvas) {
             val bitmap = texture ?: return
+            // 惯性滚动的 computeScroll 可能在预绘制之后才推进位置。按本帧实际位置
+            // 重取可见面板和裁剪区，单纯平移旧矩形会漏掉刚进入视口的按钮。
+            if (sampledScrollX != host.scrollX || sampledScrollY != host.scrollY) collectPanels()
             val shader = if (canvas.isHardwareAccelerated) lens else null
             val save = canvas.save()
             // 从窗口坐标还原到宿主可视区，滚动偏移已计入，宿主自身的变换交给系统合成。
