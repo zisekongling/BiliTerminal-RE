@@ -35,16 +35,14 @@ class CaptchaWebViewActivity : BaseActivity() {
          * 而不是误导性的「验证已取消」。
          */
         const val RESULT_UNAVAILABLE = RESULT_FIRST_USER
-        private const val ZOOM_STEP = 25
-        private const val ZOOM_MIN = 50
-        private const val ZOOM_MAX = 300
-        private const val ZOOM_DEFAULT = 100
     }
 
     private var webView: WebView? = null
     private var mGt: String? = null
     private var mChallenge: String? = null
-    private var currentZoom = ZOOM_DEFAULT
+    private val viewportZoom = CaptchaViewportZoom { script ->
+        webView?.evaluateJavascript(script, null)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,33 +109,9 @@ class CaptchaWebViewActivity : BaseActivity() {
         val btnZoomOut = findViewById<Button>(R.id.btnZoomOut)
         val btnZoomReset = findViewById<Button>(R.id.btnZoomReset)
 
-        btnZoomIn.setOnClickListener { zoomIn() }
-        btnZoomOut.setOnClickListener { zoomOut() }
-        btnZoomReset.setOnClickListener { resetZoom() }
-    }
-
-    private fun zoomIn() {
-        if (currentZoom >= ZOOM_MAX) return
-        currentZoom += ZOOM_STEP
-        applyZoom()
-    }
-
-    private fun zoomOut() {
-        if (currentZoom <= ZOOM_MIN) return
-        currentZoom -= ZOOM_STEP
-        applyZoom()
-    }
-
-    private fun resetZoom() {
-        currentZoom = ZOOM_DEFAULT
-        applyZoom()
-    }
-
-    private fun applyZoom() {
-        webView?.evaluateJavascript(
-            "document.querySelector('meta[name=\"viewport\"]').setAttribute('content', 'width=device-width, initial-scale=${currentZoom / 100.0}, maximum-scale=${ZOOM_MAX / 100.0}, user-scalable=yes');",
-            null
-        )
+        btnZoomIn.setOnClickListener { viewportZoom.zoomIn() }
+        btnZoomOut.setOnClickListener { viewportZoom.zoomOut() }
+        btnZoomReset.setOnClickListener { viewportZoom.reset() }
     }
 
     @Suppress("SetJavaScriptEnabled")
@@ -203,7 +177,7 @@ class CaptchaWebViewActivity : BaseActivity() {
                 "<html>\n" +
                 "<head>\n" +
                 "<meta charset=\"utf-8\">\n" +
-                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes\">\n" +
+                viewportZoom.metaTag() + "\n" +
                 "<style>\n" +
                 "  * { margin: 0; padding: 0; box-sizing: border-box; }\n" +
                 "  body { display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #f5f5f5; padding: 16px; }\n" +
@@ -296,6 +270,13 @@ class CaptchaWebViewActivity : BaseActivity() {
     }
 
     private inner class CustomWebViewClient : WebViewClient() {
+        override fun onPageFinished(view: WebView?, url: String?) {
+            super.onPageFinished(view, url)
+            // Do not bind this callback to a zoom captured at navigation start.
+            // The script only touches the viewport marker in our own wrapper.
+            if (view != null && view === webView) viewportZoom.documentReady()
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             return false
         }
@@ -325,10 +306,9 @@ class CaptchaWebViewActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
-        webView?.let {
-            it.destroy()
-            webView = null
-        }
+        val oldView = webView
+        webView = null
+        oldView?.destroy()
         super.onDestroy()
     }
 }
