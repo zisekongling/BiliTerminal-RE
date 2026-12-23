@@ -2695,6 +2695,10 @@
   - **验证**：在 PR 分支上复跑 `./gradlew.bat :app:testStandardDebugUnitTest` → BUILD SUCCESSFUL（2m9s），**310 套件 / 3390 用例 / 0 失败 / 0 错误**；`assembleDebug` 双 flavor 通过（1m20s）。原记的「327 套件 / 3533」与另一处「3660」对不上，以复跑值为准。
   - **未验证（L2，交人工）**：①未登录状态下刷短视频，失败时是否显示「播放失败，登录后重试」；②已登录时文案是否与改动前一致；③重新登录后同一批视频是否能正常播放。PR 正文声称「已在未登录真机确认文案正确」，与此处冲突——设备没跑过，以本条为准。
 
+- **26.12.23 站内反馈 430、727、728：仅音频过期地址与降级后重连丢进度**：仅音频任务新入队记录音轨 ID 与编码，执行时取该轨的新主、备地址；旧队列不再请求过期签名。分片失败降为单流时首轮不信任预分配文件，再次掉线按新顺序前缀续传；响应区间、存档总长或音轨不匹配时不拼接。旧版引擎不在本次改动范围。
+  - **验证**：8 个定向 JVM 类 72/72 通过，含新主线路不可用时仅请求同轨新备线、得到预期字节。另用原下载服务的降级调度、单流重试和传输方法、真实 OkHttp 与文件读写做回环验证：人为触发分片失败，单流两次中断，请求偏移为 0、12000、26000，成品 65536 字节与源数据逐字节相同。
+  - **未验证**：这次回环替代了分片失败触发与 Android 调度环境，未在原手表或实际 CDN 复测，不代表所有并行下载故障已解决。
+
 - **26.11.29 下载引擎改成回退链：分片 → 单流 → 旧版（用户要求）**：用户问「分片下载一直失败」怎么办，裁决「采用回退模式，当分片下载一直失败时就关掉分片下载重新来，还是失败就回退到旧版下载器」；卡片三项附加裁决：旧版按**服务内复用旧引擎语义**落地（不跳 DownloadActivity）、**单次失败就降一级**、降级记忆「**退避原则，之后还是不行就持久化**」。
   - **改前的事实**：分片失败后 `downFileSpeedSeg` 确实会 `clearResumeRecord` 再退回单连接，但仅限**同一个文件、同一次调用**；进程级记忆只有 `segmentModeDisabled` 一个布尔。「使用旧版下载器」开关（`dev_download_old`）在下载链路里**没有任何读者**——它只被 `PlayerApi` 用来选旧版取流接口，代码里并不存在第二套下载实现。
   - **改法**：新增 `service/download/DownloadEngineFallbackPolicy.kt`（`Engine { SEGMENT, SINGLE, LEGACY }` + `next` / `chain` / `shouldPersistAfterFailure` / `resolvePersisted`，7 天 TTL）；`DownloadService.downFileOnce` 改成按档位逐级尝试的 while 链（**只认 `ERR_NETWORK` 降档**；成功 / 暂停 / 服务销毁 / 磁盘错误 / 哨兵 `ERR_ABANDON = -5` 直接返回）；`downFileSpeedSeg` 失败不再自己重下，只清存档返回 `ERR_NETWORK`；新增 `downFileLegacy`（`NetWorkUtil.get`、无 Range、无续传、不预分配、失败即删）；`segmentModeDisabled` 删除。第一次降级只在本进程记（`@Volatile engineLevel`），第二次（单流→旧版）才写 SharedPreferences（`download_engine_fallback` / `download_engine_fallback_at`）；改「启用高速下载模式 / 使用旧版下载器」任一开关会 `resetEngineFallback()`。小文件 / 不支持 Range 的那次失败用 `SegmentAttempt.segmented` 排除，不降档——否则一张封面图下失败就能把整台机子的高速下载关掉。

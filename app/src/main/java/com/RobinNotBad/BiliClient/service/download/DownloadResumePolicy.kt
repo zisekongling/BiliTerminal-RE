@@ -49,6 +49,22 @@ internal object DownloadResumePolicy {
      */
     data class Record(val tag: String, val total: Long, val segments: List<Long> = emptyList())
 
+    /** 跨分片降级边界仅丢弃首轮的稀疏文件；该轮新写出的连续前缀仍可用于下一次请求。 */
+    class SingleAttempts(private var fromSegment: Boolean) {
+        fun plan(record: Record?, tag: String?, existingBytes: Long): Plan {
+            val fresh = fromSegment
+            fromSegment = false
+            return if (fresh || tag == null) Plan(Action.FRESH) else singlePlan(record, tag, existingBytes)
+        }
+    }
+
+    /** 必须与原存档及本次探测的长度一致，且响应区间确实覆盖从断点至末尾。 */
+    fun canAppend(status: Int, savedTotal: Long?, probedTotal: Long, start: Long, responseTotal: Long,
+                  range: String?, length: Long): Boolean =
+        status == 206 && start > 0 && responseTotal == savedTotal && responseTotal > start &&
+                (probedTotal <= 0 || responseTotal == probedTotal) &&
+                SegmentDownloadPolicy.matches(range, start, responseTotal - 1, responseTotal, length)
+
     /** 单连接模式下该怎么做 */
     enum class Action {
         /** 没有可用存档：从头下载（覆盖写） */

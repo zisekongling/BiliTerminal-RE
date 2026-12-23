@@ -36,6 +36,7 @@ import com.RobinNotBad.BiliClient.player.ResumeEligibility;
 import com.RobinNotBad.BiliClient.player.SilentPlayPolicy;
 import com.RobinNotBad.BiliClient.service.DownloadService;
 import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates;
+import com.RobinNotBad.BiliClient.service.download.DownloadAudioSelection;
 import com.RobinNotBad.BiliClient.util.CenterThreadPool;
 import com.RobinNotBad.BiliClient.util.FileUtil;
 import com.RobinNotBad.BiliClient.util.LocalFileProvider;
@@ -121,18 +122,28 @@ public class PlayerApi {
      * @param audioUrl  音频流URL
      */
     public static void startDownloadingAudioOnly(VideoInfo videoInfo, int page, int qn, String audioUrl) {
+        enqueueAudioOnly(videoInfo, page, qn, audioUrl, audioUrl);
+    }
+
+    /** 保存的是选中音轨的身份；签名地址只供本次入口使用，队列执行时重新取同轨的主备线路。 */
+    public static void startDownloadingSelectedAudio(VideoInfo videoInfo, int page, int qn, PlayerData selection) {
+        String track = DownloadAudioSelection.reference(selection.dashData == null ? null : selection.dashData.getBestAudioStream());
+        enqueueAudioOnly(videoInfo, page, qn, selection.audioUrl, track);
+    }
+
+    private static void enqueueAudioOnly(VideoInfo videoInfo, int page, int qn, String audioUrl, String reference) {
         if (videoInfo.cids.size() == 1)
             DownloadService.startDownload(videoInfo.title,
                     videoInfo.aid, videoInfo.cids.get(0),
                     videoInfo.cover,
-                    qn, "audio_only", audioUrl);
+                    qn, "audio_only", audioUrl, reference);
         else {
             // 同 startDownloading：仅音频下载也是按页落盘，页顺序同样要记下来（反馈 #98）
             CenterThreadPool.run(() -> PageOrderStore.remember(videoInfo.title, videoInfo.pagenames));
             DownloadService.startDownload(videoInfo.title, videoInfo.pagenames.get(page),
                     videoInfo.aid, videoInfo.cids.get(page),
                     videoInfo.cover,
-                    qn, "audio_only", audioUrl);
+                    qn, "audio_only", reference);
         }
     }
 

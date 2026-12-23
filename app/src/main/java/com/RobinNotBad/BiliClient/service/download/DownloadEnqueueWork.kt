@@ -18,10 +18,10 @@ import java.io.File
 /** 处理各种入口的入队与初始落盘；服务启动及生命周期仍由 DownloadService 负责。 */
 internal object DownloadEnqueueWork {
     fun startDownload(title: String, aid: Long, cid: Long, cover: String, qn: Int, downloadType: String,
-                      audioUrl: String) {
+                      audioUrl: String, audioReference: String = audioUrl) {
         CenterThreadPool.run {
             try {
-                val result = enqueueSingleNow(title, aid, cid, cover, qn, downloadType, audioUrl)
+                val result = enqueueSingleNow(title, aid, cid, cover, qn, downloadType, audioUrl, audioReference)
                 val message = when (result) {
                     SingleResult.ADDED -> if (downloadType == DownloadPathSpec.TYPE_AUDIO_ONLY)
                         R.string.text_download_added_audio else R.string.text_download_added
@@ -40,7 +40,7 @@ internal object DownloadEnqueueWork {
 
     /** 与点单稿共用同一条入队路径；批量调用者在最后统一汇总并启动下载服务。 */
     internal fun enqueueSingleNow(title: String, aid: Long, cid: Long, cover: String, qn: Int,
-                                  downloadType: String, audioUrl: String): SingleResult? {
+                                  downloadType: String, audioUrl: String, audioReference: String = audioUrl): SingleResult? {
         var database: SQLiteDatabase? = null
         var cursor: Cursor? = null
         try {
@@ -74,7 +74,7 @@ internal object DownloadEnqueueWork {
             database.execSQL(
                 "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
                 arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_SINGLE, "none", aid, cid, qn, title, "", GlideUtil.url(cover),
-                    downloadType, audioUrl))
+                    downloadType, audioReference))
 
             val path_single = FileUtil.getVideoDownloadPath(title, null)
             path_single.mkdirs()
@@ -99,7 +99,7 @@ internal object DownloadEnqueueWork {
     }
 
     fun startDownload(parent: String, child: String, aid: Long, cid: Long, cover: String, qn: Int,
-                      downloadType: String, audioUrl: String) {
+                      downloadType: String, audioReference: String) {
         CenterThreadPool.run {
             var database: SQLiteDatabase? = null
             var cursor: Cursor? = null
@@ -127,7 +127,7 @@ internal object DownloadEnqueueWork {
                 database.execSQL(
                     "insert into download(type,state,aid,cid,qn,title,child,cover,download_type,audio_url) values(?,?,?,?,?,?,?,?,?,?)",
                     arrayOf<Any>(DownloadPathSpec.TASK_VIDEO_MULTI, "none", aid, cid, qn, parent, child, GlideUtil.url(cover),
-                        downloadType, audioUrl))
+                        downloadType, audioReference))
 
                 val path_page = FileUtil.getVideoDownloadPath(parent, child)
                 path_page.mkdirs()

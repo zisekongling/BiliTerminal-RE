@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadNotifier
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
 import com.RobinNotBad.BiliClient.service.download.DownloadProgressMath
 import com.RobinNotBad.BiliClient.service.download.DownloadStreamTransfer
+import com.RobinNotBad.BiliClient.service.download.DownloadAudioSelection
 import com.RobinNotBad.BiliClient.service.download.DownloadUrlCandidates
 import com.RobinNotBad.BiliClient.service.download.DownloadSegmentMerger
 import com.RobinNotBad.BiliClient.service.download.DownloadSegmentPlan
@@ -337,9 +338,10 @@ class DownloadService : Service() {
         fun setState(id: Long, state: String) = DownloadRepository.setState(id, state)
 
         @JvmStatic
+        @JvmOverloads
         fun startDownload(title: String, aid: Long, cid: Long, cover: String, qn: Int, downloadType: String,
-                          audioUrl: String) =
-            DownloadEnqueueWork.startDownload(title, aid, cid, cover, qn, downloadType, audioUrl)
+                          audioUrl: String, audioReference: String = audioUrl) =
+            DownloadEnqueueWork.startDownload(title, aid, cid, cover, qn, downloadType, audioUrl, audioReference)
 
         @JvmStatic
         fun startDownload(parent: String, child: String, aid: Long, cid: Long, cover: String, qn: Int,
@@ -933,7 +935,7 @@ class DownloadService : Service() {
     private fun processDownloadSection(downloadSection: DownloadSection): Boolean {
         val url_video: String
         val url_danmaku: String
-        val url_audio: String
+        var selectedAudioResumeTag: String? = null
         val useDash: Boolean // 是否使用DASH格式（需要合并音视频）
         // 每条流的候选线路（主线路在前，备用线路在后）：主线路被 CDN 掐断时换线重试，
         // 见 DownloadUrlCandidates 与 downFile(List)。
@@ -948,15 +950,10 @@ class DownloadService : Service() {
 
             if (downloadSection.isAudioOnly) {
                 PlayerApi.getVideoDash(data, false)
-                url_audio = if (!downloadSection.audioUrl.isNullOrEmpty())
-                    downloadSection.audioUrl!!
-                else
-                    data.audioUrl
-                // 用户自选的音频地址没有备用线路可言；从取流接口拿到的那条才有
-                audioUrls = if (!downloadSection.audioUrl.isNullOrEmpty())
-                    listOf(downloadSection.audioUrl!!)
-                else
-                    data.audioUrlCandidates.ifEmpty { listOf(url_audio) }
+                val selected = DownloadAudioSelection.resolve(downloadSection.audioUrl, data.dashData)
+                    ?: throw PlayerApi.NoPlayUrlException(getString(R.string.audio_err_no_stream))
+                audioUrls = selected.urls
+                selectedAudioResumeTag = selected.identity?.let { resumeTagFor(downloadSection, it) }
                 videoUrls = emptyList()
                 videoSegments = emptyList()
                 url_video = ""
@@ -970,7 +967,6 @@ class DownloadService : Service() {
                 videoUrls = data.videoUrlCandidates.ifEmpty { listOf(url_video) }
                 videoSegments = data.videoSegments.orEmpty()
                 audioUrls = emptyList()
-                url_audio = ""
                 useDash = false
             } else {
                 // 720P及以下用旧方法(MP4单文件)，1080P及以上用DASH新方法
@@ -981,12 +977,11 @@ class DownloadService : Service() {
                     // #87/#90：服务端可能把这一份文件切成多段，清单照收，下载器逐段下再拼
                     videoSegments = data.videoSegments.orEmpty()
                     audioUrls = emptyList()
-                    url_audio = ""
                     useDash = false
                 } else {
                     PlayerApi.getVideoDash(data, false)
                     url_video = data.videoUrl
-                    url_audio = data.audioUrl
+                    val url_audio = data.audioUrl
                     videoUrls = data.videoUrlCandidates.ifEmpty { listOf(url_video) }
                     audioUrls = data.audioUrlCandidates.ifEmpty { listOf(url_audio) }
                     videoSegments = emptyList()
@@ -1103,7 +1098,7 @@ class DownloadService : Service() {
                         state = getString(R.string.text_download_audio)
                         setDownloadState(downloadSection.id, getString(R.string.text_download_audio))
                         result = downFile(audioUrls, audioTmp, downloadSection.id, 0.2f,
-                            resumeTag = resumeTagFor(downloadSection, DownloadResumePolicy.STREAM_AUDIO))
+                            resumeTag = selectedAudioResumeTag)
                         if (result != DownloadPathSpec.NORMAL) {
                             exitCode = result
                             return false
@@ -1187,7 +1182,7 @@ class DownloadService : Service() {
                         state = getString(R.string.text_download_audio)
                         setDownloadState(downloadSection.id, getString(R.string.text_download_audio))
                         result = downFile(audioUrls, audioTmp, downloadSection.id, 0.2f,
-                            resumeTag = resumeTagFor(downloadSection, DownloadResumePolicy.STREAM_AUDIO))
+                            resumeTag = selectedAudioResumeTag)
                         if (result != DownloadPathSpec.NORMAL) {
                             exitCode = result
                             return false
@@ -1524,7 +1519,7 @@ class DownloadService : Service() {
         val client = httpSession.downloadClient()
         val headers = NetWorkUtil.webHeaders
         var engine = currentEngineLevel()
-        // 本次调用里是否已经降过档：决定单流那一级还能不能接着断点写
+        // 从分片降到单流时，只强制首个请求从 0 开始，不能让整个单流重试循环禁用续传。
         var degraded = false
         while (true) {
             val segAttempt = SegmentAttempt()
@@ -1537,7 +1532,7 @@ class DownloadService : Service() {
                     downFileSpeedSingle(url, file, client, headers, -1L, sectionId, baseProgress, endProgress,
                         // 从分片降下来的这次是整文件重下：分片留下的文件是 setLength 出来的稀疏文件，
                         // 拿它的长度当断点只会写出错位字节（续传存档在分片失败时已经清掉）。
-                        if (degraded) null else resumeTag, taskBudget)
+                        resumeTag, taskBudget, fromSegment = degraded)
 
                 DownloadEngineFallbackPolicy.Engine.LEGACY ->
                     downFileLegacy(url, file, sectionId, baseProgress, endProgress)
@@ -1661,7 +1656,9 @@ class DownloadService : Service() {
                                      headers: ArrayList<String>, totalSize: Long,
                                      sectionId: Long = -1, baseProgress: Float = 0f, endProgress: Float = 1.0f,
                                      resumeTag: String? = null,
-                                     taskBudget: DownloadReconnectBudget? = null): Int {
+                                     taskBudget: DownloadReconnectBudget? = null,
+                                     fromSegment: Boolean = false): Int {
+        val attempts = DownloadResumePolicy.SingleAttempts(fromSegment)
         val autoReconnect = DownloadReconnectSettings.isEnabled()
         // 带 sectionId 的下载按任务 id 取预算；附件（sectionId <= 0）由调用方显式传进来
         val budget = taskBudget ?: if (sectionId > 0) reconnectBudgets[sectionId] else null
@@ -1671,7 +1668,7 @@ class DownloadService : Service() {
             val outcome = SingleAttemptOutcome()
             val result = singleAttempt(
                 url, file, client, headers, totalSize,
-                sectionId, baseProgress, endProgress, resumeTag, outcome
+                sectionId, baseProgress, endProgress, resumeTag, outcome, attempts
             )
             if (budget == null || !budget.canReconnect(autoReconnect, result, outcome.httpStatus)) {
                 if (result == DownloadPathSpec.ERR_NETWORK && budget != null && budget.usedReconnects > 0) {
@@ -1779,9 +1776,11 @@ class DownloadService : Service() {
     private fun singleAttempt(url: String, file: File, client: okhttp3.OkHttpClient,
                               headers: ArrayList<String>, totalSize: Long,
                               sectionId: Long, baseProgress: Float, endProgress: Float,
-                              resumeTag: String?, outcome: SingleAttemptOutcome): Int {
+                              resumeTag: String?, outcome: SingleAttemptOutcome,
+                              attempts: DownloadResumePolicy.SingleAttempts): Int {
         // 1) 续传判定（见 DownloadResumePolicy）：能接上断点就接着写，接不上才清空重来
-        val plan = DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag ?: "", file.length())
+        val record = readResumeRecord(file)
+        val plan = attempts.plan(record, resumeTag, file.length())
         if (plan.action == DownloadResumePolicy.Action.COMPLETE) {
             // 文件已经是完整长度：上次下完却停在收尾阶段（替换成品前被系统杀掉）时就是这个状态
             Logu.i("DownloadService", "临时文件已是完整长度，跳过下载：${file.name}（${plan.offset} 字节）")
@@ -1823,10 +1822,8 @@ class DownloadService : Service() {
                 // 续传请求必须落在 206 且总长对得上：200 说明服务端忽略了 Range（整份文件重发），
                 // 总长对不上说明这条线路给的是另一个文件。两种都不能接着写，关掉响应、清空、重发一次。
                 val rangeTotal = httpSession.contentRangeTotal(response)
-                if (response.code() != 206 || rangeTotal <= startBytes ||
-                    (knownTotal > 0 && rangeTotal != knownTotal) ||
-                    !SegmentDownloadPolicy.matches(response.header("Content-Range"), startBytes,
-                        rangeTotal - 1, rangeTotal, response.body()?.contentLength() ?: -1L)) {
+                if (!DownloadResumePolicy.canAppend(response.code(), record?.total, knownTotal,
+                        startBytes, rangeTotal, response.header("Content-Range"), response.body()?.contentLength() ?: -1L)) {
                     Logu.w("DownloadService", "续传不可用（HTTP ${response.code()}，总长 $rangeTotal），改为从头下载：${file.name}")
                     try { response.close() } catch (_: Exception) {}
                     if (!resetFile(file)) return DownloadPathSpec.ERR_FILE
