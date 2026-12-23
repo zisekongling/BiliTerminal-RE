@@ -27,6 +27,36 @@ class DialogSizingTest {
 
     private val frame380 = DialogSizing.Frame(380, 380)
 
+    @Test
+    fun HWARC仅在危险确认时分隔按钮() {
+        assertTrue(DialogSizing.needsSeparatedActions(true, "HUAWEI", "HWARC"))
+        assertTrue(DialogSizing.needsSeparatedActions(true, "huawei", "hwarc"))
+        assertFalse(DialogSizing.needsSeparatedActions(false, "HUAWEI", "HWARC"))
+        assertFalse(DialogSizing.needsSeparatedActions(true, "HUAWEI", "HWGLL"))
+        assertFalse(DialogSizing.needsSeparatedActions(true, "other", "HWARC"))
+        assertFalse(DialogSizing.needsSeparatedActions(true, null, null))
+    }
+
+    @Test
+    fun 堆叠的取消和移除放得下时仍固定在底部() {
+        val stacked = parts380.copy(buttonBar = 176)
+        assertFalse(DialogSizing.scrollSeparatedActions(stacked, 264))
+        assertTrue(DialogSizing.scrollSeparatedActions(stacked, 263))
+    }
+
+    @Test
+    fun 大字号小圆屏会让两行操作随正文滚动而非超出屏幕() {
+        val box = DialogSizing.roundBox(DialogSizing.available(320, 320, 5, 3), 320)
+        val stacked = parts380Zoom.copy(buttonBar = 316)
+        assertTrue(DialogSizing.scrollSeparatedActions(stacked, box.heightBudget))
+        val moved = stacked.copy(buttonBar = 0)
+        val scrollContent = stacked.minScroll + stacked.buttonBar
+        val viewport = DialogSizing.Frame(box.width, box.heightBudget)
+        val plan = DialogSizing.plan(viewport, scrollContent, moved, box.width)
+        assertTrue(plan.scrollHeight!! in 1 until scrollContent)
+        assertTrue(DialogSizing.contentHeight(moved, plan, scrollContent) <= box.heightBudget)
+    }
+
     // ---------- 可用区域与宽度 ----------
 
     @Test
