@@ -68,7 +68,7 @@
                 android:layout_marginEnd="4dp"
                 android:layout_marginBottom="8dp"
                 android:gravity="center"
-                android:text="@string/settingtext_qrloginfragment_007"
+                android:text="@string/text_qr_stat_getting_tv"
                 android:textColor="?android:attr/textColorPrimary"
                 android:textSize="14sp"
                 app:layout_constraintEnd_toEndOf="parent"
@@ -97,7 +97,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="@string/settingtext_qrloginfragment_006"
+                        android:text="@string/text_qr_mode_tv"
                         android:textAlignment="textStart"
                         android:textSize="13sp" />
 

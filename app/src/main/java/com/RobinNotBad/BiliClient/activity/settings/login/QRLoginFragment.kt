@@ -42,7 +42,7 @@ class QRLoginFragment : BaseFragment() {
     var timer: Timer? = null
     var need_refresh: Boolean = false
     var from_setup: Boolean = false
-    var isTVMode: Boolean = false
+    var isTVMode: Boolean = true
 
     /** 本轮轮询已经发出的次数，用来对齐官方的分档节奏与总量上限。 */
     private var pollCount = 0
@@ -219,8 +219,9 @@ class QRLoginFragment : BaseFragment() {
             }
         }
 
-        // 首帧就按默认档位（中号，与布局里的 0.15/0.85 一致）写好两条 Guideline
+        // 首帧就按默认档位（中号，与布局里的 0.15/0.85 一致）写好两条 Guideline，并同步当前扫码模式文案
         applyQrScale()
+        updateModeUI()
 
         if (isAdded) refreshQrCode()
     }
