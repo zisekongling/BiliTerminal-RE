@@ -313,7 +313,11 @@ public class AccountManager {
         }
         // 退避状态是给上一个账号算的：不清掉，切到"Cookie 刚过期"的账号会先等最长 4 小时
         CookieRefreshScheduler.onAccountChanged();
-        OptionalFeatures.onAccountStateReset("apply");
+        // 例行续期沿用同一账号与会话，只更新令牌；只有真正登录 / 切号 / 回滚才重置可选会话状态。
+        // 每次续期都清空会让私有推荐流游标与负反馈缓存白丢，刷新节流时间也被反复归零。
+        if (audit != AccountAuditLog.Action.RENEW) {
+            OptionalFeatures.onAccountStateReset("apply");
+        }
         // 审计放在这里而不是入口：被拒的写入（mid 与 Cookie 对不上）不该留下「登录过」的痕迹
         if (audit != null) {
             AccountAuditLog.record(audit, mid, safeName, auditReason, 0, 0);

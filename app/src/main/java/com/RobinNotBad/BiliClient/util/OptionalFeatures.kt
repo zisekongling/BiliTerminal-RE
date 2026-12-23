@@ -2206,6 +2206,8 @@ object OptionalFeatures {
 
     /** 可选负反馈未接管时的哨兵返回值。 */
     const val OPTIONAL_DISLIKE_UNHANDLED = Int.MIN_VALUE
+    /** 可选负反馈已接管但请求失败；不得再回退到另一条通道重复提交。 */
+    const val OPTIONAL_DISLIKE_FAILED = -2
 
     /** 可选令牌刷新结果码（与 AppTokenRefreshApi.RefreshResult 一一对应；-1 表示未接管）。 */
     const val OPTIONAL_TOKEN_UNHANDLED = -1
@@ -2253,16 +2255,21 @@ object OptionalFeatures {
      */
     @JvmStatic
     fun fetchOptionalAppRecommend(out: MutableList<VideoCard>, cursor: String, scene: Int): String? {
+        // 先暂存，只有私有实现正常返回才发布到调用方的列表。若已经写了一半再抛异常，
+        // 既不能留下半批卡片，也不能回退公共请求把同一批内容追加第二遍。
+        val staged = ArrayList<VideoCard>()
         return try {
-            holderMethod(
+            val method = holderMethod(
                 "fetchOptionalAppRecommend",
                 java.util.List::class.java,
                 String::class.java,
                 Integer.TYPE
-            )?.invoke(null, out, cursor, scene) as? String
+            ) ?: return null
+            (method.invoke(null, staged, cursor, scene) as? String)?.also { out.addAll(staged) }
         } catch (e: Throwable) {
             Logu.w("OptionalFeatures", "fetchOptionalAppRecommend failed: " + e.message)
-            null
+            // 私有实现可能已经发出请求，返回原游标表示本轮不再回退；调用方拿不到卡片时仍会展示网页源。
+            cursor
         }
     }
 
@@ -2271,17 +2278,19 @@ object OptionalFeatures {
      */
     @JvmStatic
     fun optionalRecommendDislike(aid: Long, upMid: Long, bvid: String, trackId: String): Int {
+        val method = holderMethod(
+            "optionalRecommendDislike",
+            java.lang.Long.TYPE,
+            java.lang.Long.TYPE,
+            String::class.java,
+            String::class.java
+        ) ?: return OPTIONAL_DISLIKE_UNHANDLED
         return try {
-            (holderMethod(
-                "optionalRecommendDislike",
-                java.lang.Long.TYPE,
-                java.lang.Long.TYPE,
-                String::class.java,
-                String::class.java
-            )?.invoke(null, aid, upMid, bvid, trackId) as? Int) ?: OPTIONAL_DISLIKE_UNHANDLED
+            (method.invoke(null, aid, upMid, bvid, trackId) as? Int) ?: OPTIONAL_DISLIKE_FAILED
         } catch (e: Throwable) {
             Logu.w("OptionalFeatures", "optionalRecommendDislike failed: " + e.message)
-            OPTIONAL_DISLIKE_UNHANDLED
+            // 调用可能已经落地才抛错，回退到 Web 接口会二次提交「不感兴趣」。
+            OPTIONAL_DISLIKE_FAILED
         }
     }
 

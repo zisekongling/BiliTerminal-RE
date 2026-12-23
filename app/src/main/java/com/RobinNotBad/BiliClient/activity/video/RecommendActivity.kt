@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendCursorPolicy
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendLockSessions
 import com.RobinNotBad.BiliClient.util.recommend.RecommendLockStore
@@ -648,8 +649,9 @@ class RecommendActivity : RefreshMainActivity() {
             if (app.cards.isNotEmpty()) {
                 app
             } else {
-                // APP 源失败或空结果回退网页源时，不覆写当前 appCursor。
-                FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
+                // 整页被过滤时 APP 源也可能给出可前进的下一游标：即使本批回退网页源，
+                // 也要把候选带回调用方，否则游标原地不动，后续请求只会反复拉同一批。
+                FetchBatchResult(fetchWeb(freshType, page, pageSize), app.nextAppCursor)
             }
         }
         RecommendSource.WEB -> FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
@@ -666,8 +668,13 @@ class RecommendActivity : RefreshMainActivity() {
         val list = ArrayList<VideoCard>()
         return try {
             val nextCursor = AppRecommendApi.getRecommend(list, requestAppCursor, appScene)
-            // 成功但为空时不推进游标，避免旧空回包把已生效游标回退/污染。
-            FetchBatchResult(list, if (list.isNotEmpty()) nextCursor else null)
+            // 回调返回非空 out 不代表游标有效，空/原样返回也可能是失败后的兜底。
+            // 只有确实前进到另一个有效游标才采纳，避免原地打转或回退到起始位。
+            val nextCandidate = RecommendCursorPolicy.advanceCandidate(
+                requestAppCursor, nextCursor, AppRecommendApi.CURSOR_START
+            )
+            // 成功但未前进时不推进游标，避免旧回包把已生效游标回退/污染。
+            FetchBatchResult(list, nextCandidate)
         } catch (e: Exception) {
             Logu.w("APP 推荐流拉取失败：" + e)
             FetchBatchResult(emptyList(), null)
