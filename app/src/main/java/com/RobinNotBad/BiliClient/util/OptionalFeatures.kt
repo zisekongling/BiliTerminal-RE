@@ -2228,6 +2228,18 @@ object OptionalFeatures {
         }
     }
 
+    /** 可选短信登录页 Fragment；公开构建恒返回 null，沿用默认页。 */
+    @JvmStatic
+    fun optionalLoginSmsFragment(fromSetup: Boolean): Fragment? {
+        return try {
+            holderMethod("optionalLoginSmsFragment", java.lang.Boolean.TYPE)
+                ?.invoke(null, fromSetup) as? Fragment
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "optionalLoginSmsFragment failed: " + e.message)
+            null
+        }
+    }
+
     /** 是否隐藏独立的短信登录入口；公开构建恒返回 false。 */
     @JvmStatic
     fun hideSmsLoginTab(): Boolean {
