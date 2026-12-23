@@ -18,6 +18,8 @@
 
 ## 1. 当前版本状态
 
+- **26.12.23 旧版下载换线（#771）**：可核实为同一文件时按断点续传；不能确认时从头收取、核对已有前缀，避免短线破坏更长的进度。离线专项 72 项通过；本机 HTTP 双任务各两次截断后换线，最终文件逐字节一致。未复测反馈设备及实际 CDN，原始断流原因未定。
+
 - **26.12.23 审查并修复 PR #122（可选登录与推荐挂点）（L0 已验，真机可选功能 L2 待人工）**：① `OptionalFeatures` 的 App 推荐场景常量改为对外显式提供，避免公开调用方在私有实现缺失或形态不同时编译失败；`optionalRecommendDislike` 仅对「未接管」返回 `OPTIONAL_DISLIKE_UNHANDLED` 才回退公开接口，已接管的拒绝明确上报失败，服务端 `UNHANDLED` 子码不再与本地未接管混用；可选 App 推荐取流不再把内部兜底当成成功空页缓存，只缓存显式成功结果。② `AccountManager.applyCredentialsInternal` 仅在续期失败（`RENEW`）时通知账号状态重置，扫码续期或主动刷新成功不再顺带清掉推荐会话状态。③ 可选密码登录改用独立的登录代次，避免短信码请求与密码请求互相作废；短信取码回调补上代次检查，验证码期间重开登录页后旧回调不能再写入新页面。④ 合并 `origin/main` 时保留上游推荐去重事务，同时把当前场景传给 `fetchBatch`，避免丢失 PR 自身的场景路由。**L0**：公开 `assembleDebug`（`standard` / `coexist` 双 flavor）通过；登录、账号、推荐相关 19 个测试类共 **228/228 通过**（0 失败 0 错误）；修复提交与私有仓库各自独立提交。**未验证（L2，交人工）**：真机分别在启用/停用可选功能时验证密码登录、游客切登录、推荐推荐/刷新/加载更多及拒绝推荐，确认无崩溃、无列表重复或不刷新。
 
 - **26.12.21 合并上游 main 的冲突与行数预算处理（L0 仅编译，未跑单测）**：① `PlayerEngine.kt` 两处冲突合并两侧：`setMuxedOrDirectSource` 保留上游的 `MuxedRoute.RELAY_ONLY` / `secureVodOrigin` 分支，同时保留本仓的 `cacheDir` 参数；`setOnErrorListener` 保留本仓的 `retryDashOrReturnToMuxed`（兼容清单重试），并加上上游的 `!isAudioOnlyMode` 门控。② 删除 `PlayerActivity.kt` 中与开关口径重复的 `eventBusEnabled()` 声明，调用点改走 `PlayerLifecycle.kt` 顶部同口径的 `playerEventBusEnabled()` 扩展；合并上游 `DebugPair` 字段后 `PlayerActivity.kt` 为 2,000 行，仍在 `PlayerFileBudgetTest` 的 2,000 行上限内。③ `docs/review/fix-progress.md` 冲突取上游 70 行在上、本仓 26.12.20~21 的 4 条在下。L0：`:app:compileStandardDebugKotlin :app:compileStandardDebugUnitTestKotlin` BUILD SUCCESSFUL；按用户要求未跑单测、未出 APK。

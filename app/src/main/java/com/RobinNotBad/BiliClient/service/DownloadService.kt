@@ -44,6 +44,7 @@ import com.RobinNotBad.BiliClient.service.download.DownloadReconnectBudget
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadReconnectSettings
 import com.RobinNotBad.BiliClient.service.download.DownloadRepository
+import com.RobinNotBad.BiliClient.service.download.LegacyMediaDownload
 import com.RobinNotBad.BiliClient.service.download.DownloadResumePolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
@@ -1540,7 +1541,7 @@ class DownloadService : Service() {
                         if (degraded) null else resumeTag, taskBudget)
 
                 DownloadEngineFallbackPolicy.Engine.LEGACY ->
-                    downFileLegacy(url, file, sectionId, baseProgress, endProgress)
+                    downFileLegacy(url, file, sectionId, baseProgress, endProgress, resumeTag)
             }
             // 成功、暂停、服务销毁：到此为止，不降级也不重试
             if (result == DownloadPathSpec.NORMAL || result == DownloadPathSpec.ERR_PAUSED ||
@@ -1781,7 +1782,8 @@ class DownloadService : Service() {
                               sectionId: Long, baseProgress: Float, endProgress: Float,
                               resumeTag: String?, outcome: SingleAttemptOutcome): Int {
         // 1) 续传判定（见 DownloadResumePolicy）：能接上断点就接着写，接不上才清空重来
-        val plan = DownloadResumePolicy.singlePlan(readResumeRecord(file), resumeTag ?: "", file.length())
+        val savedRecord = readResumeRecord(file)
+        val plan = DownloadResumePolicy.singlePlan(savedRecord, resumeTag ?: "", file.length())
         if (plan.action == DownloadResumePolicy.Action.COMPLETE) {
             // 文件已经是完整长度：上次下完却停在收尾阶段（替换成品前被系统杀掉）时就是这个状态
             Logu.i("DownloadService", "临时文件已是完整长度，跳过下载：${file.name}（${plan.offset} 字节）")
@@ -1806,6 +1808,7 @@ class DownloadService : Service() {
         val knownTotal = if (totalSize > 0L) totalSize else httpSession.probeRange(url).first
         if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
         var effectiveTotalSize = -1L
+        var etag: String? = null
         var downloaded = startBytes
         var singleResult = DownloadPathSpec.ERR_NETWORK
         try {
@@ -1823,7 +1826,8 @@ class DownloadService : Service() {
                 // 续传请求必须落在 206 且总长对得上：200 说明服务端忽略了 Range（整份文件重发），
                 // 总长对不上说明这条线路给的是另一个文件。两种都不能接着写，关掉响应、清空、重发一次。
                 val rangeTotal = httpSession.contentRangeTotal(response)
-                if (response.code() != 206 || rangeTotal <= startBytes ||
+                if (response.code() != 206 || rangeTotal <= startBytes || savedRecord?.total != rangeTotal ||
+                    (savedRecord?.etag?.let { it != response.header("ETag") } == true) ||
                     (knownTotal > 0 && rangeTotal != knownTotal) ||
                     !SegmentDownloadPolicy.matches(response.header("Content-Range"), startBytes,
                         rangeTotal - 1, rangeTotal, response.body()?.contentLength() ?: -1L)) {
@@ -1862,8 +1866,10 @@ class DownloadService : Service() {
                 if (response.code() == 206 && ((knownTotal > 0 && effectiveTotalSize != knownTotal) ||
                         !SegmentDownloadPolicy.matches(response.header("Content-Range"), startBytes,
                             effectiveTotalSize - 1, effectiveTotalSize, body.contentLength()))) return ERR_REJECTED
+                etag = LegacyMediaDownload.strongEtag(response.header("ETag"))
+                    ?.takeIf { startBytes == 0L || it == savedRecord?.etag }
                 if (resumeTag != null && effectiveTotalSize > 0) {
-                    writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize))
+                    writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize, etag = etag))
                 }
                 var lastProgressUpdate = startBytes
                 val progressUpdateInterval = if (effectiveTotalSize > 0)
@@ -1906,7 +1912,7 @@ class DownloadService : Service() {
             if (resumeTag != null) {
                 // 半成品留着续传：文件长度就是断点，存档只补上"整份应该多大"
                 if (effectiveTotalSize > 0) {
-                    writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize))
+                    writeResumeRecord(file, DownloadResumePolicy.Record(resumeTag, effectiveTotalSize, etag = etag))
                 }
             } else if (singleResult != DownloadPathSpec.ERR_PAUSED) {
                 // 不续传的调用（封面 / 字幕 / 多段分片）保持老语义：删掉残片，免得被当成完整文件
@@ -1940,106 +1946,50 @@ class DownloadService : Service() {
         return singleResult
     }
 
-    /**
-     * 回退链第三档：旧版下载器的下载方式。
-     *
-     * 语义照旧的 DownloadActivity.download()：不带 Range、不读写续传存档、不预分配，用 App 统一
-     * 网络栈（[NetWorkUtil.get]，自动跟随跳转、共享连接池）重新拉一份整文件，按 Content-Length
-     * 校验长度，失败即删残片。
-     *
-     * 它存在的意义就是"换一条完全不同的实现"：单流档位刚失败过一次，说明问题可能出在下载客户端的
-     * HTTP/1.1、手动请求头或重定向处理上，旧路径能绕过去。这一档没有断点，只该在另外两档都失败
-     * 之后出现；暂停照旧生效，但档位不因暂停而降（下次仍从分片开始试）。
-     */
-    @Throws(IOException::class)
-    private fun downFileLegacy(url: String, file: File, sectionId: Long = -1,
-                               baseProgress: Float = 0f, endProgress: Float = 1.0f): Int {
-        // 旧引擎不知道续传存档的存在，留着会误导下一次单流/分片"接着写"
-        clearResumeRecord(file)
-        if (!resetFile(file)) return DownloadPathSpec.ERR_FILE
-        var downloaded = 0L
-        var expectedBytes = -1L
-        var result = DownloadPathSpec.ERR_NETWORK
-        try {
-            val response = try {
-                NetWorkUtil.get(url, NetWorkUtil.webHeaders)
-            } catch (e: Exception) {
-                Logu.e(TAG, "旧版下载连接失败：${file.name}（${e.message}）")
-                return DownloadStreamTransfer.failureCode(started, isPaused(sectionId), DownloadPathSpec.ERR_NETWORK)
-            }
-            response.use { res ->
-                if (!res.isSuccessful || res.body() == null) {
-                    httpSession.traffic.observe(res.code(), res.header("Retry-After"))
-                    if (httpSession.traffic.remainingMs() > 0) return ERR_LIMITED
-                    Logu.e(TAG, "旧版下载失败，HTTP ${res.code()}：${file.name}")
-                    recordFailReason(sectionId, getString(R.string.text_download_fail_http, res.code()))
-                    result = DownloadStreamTransfer.failureCode(started, isPaused(sectionId),
-                        DownloadPathSpec.ERR_NETWORK)
-                    return result
+    /** 保留旧版统一网络栈，恢复已校验的顺序断点；不增加重试预算。 */
+    private fun downFileLegacy(url: String, file: File, sectionId: Long,
+                               baseProgress: Float, endProgress: Float, resumeTag: String?): Int {
+        var lastUpdate = -1L
+        var pseudo = 0f
+        val result = LegacyMediaDownload.attempt(file, resumeTag,
+            fetch = { range, validator ->
+                val headers = ArrayList(NetWorkUtil.webHeaders)
+                if (range != null && validator != null) {
+                    headers.add("Range"); headers.add(range)
+                    headers.add("If-Range"); headers.add(validator)
                 }
-                val body = res.body()!!
-                // 旧引擎的完整性口径就是 Content-Length；chunked 传输没有长度，读到 EOF 就算完整
-                expectedBytes = body.contentLength()
-                val updateInterval = if (expectedBytes > 0) Math.max(expectedBytes / 1000, 65536) else 512 * 1024L
-                var lastUpdate = 0L
-                var pseudoProgress = 0f
-                result = DownloadPathSpec.ERR_FILE
-                body.byteStream().use { input ->
-                    FileOutputStream(file).use { fos ->
-                        val transfer = DownloadStreamTransfer.copy(input, fos, expectedBytes,
-                            isRunning = { started }, isPaused = { isPaused(sectionId) },
-                            onBytesWritten = { total, _ ->
-                                downloaded = total
-                                if (total - lastUpdate >= updateInterval) {
-                                    lastUpdate = total
-                                    if (expectedBytes <= 0) {
-                                        pseudoProgress = DownloadProgressMath.pseudoProgressStep(pseudoProgress)
-                                    }
-                                    if (sectionId > 0) {
-                                        reportFileProgress(sectionId, getString(R.string.text_download_in_progress),
-                                            total, expectedBytes, baseProgress, endProgress, pseudoProgress)
-                                        percent = getDownloadProgress(sectionId)?.progress ?: percent
-                                    }
-                                }
-                            })
-                        downloaded = transfer.downloadedBytes
-                        result = transfer.code
+                NetWorkUtil.get(url, headers)
+            },
+            onHttpError = { code, retryAfter ->
+                httpSession.traffic.observe(code, retryAfter)
+                recordFailReason(sectionId, getString(R.string.text_download_fail_http, code))
+                if (httpSession.traffic.remainingMs() > 0) ERR_LIMITED else DownloadPathSpec.ERR_NETWORK
+            },
+            isRunning = { started }, isPaused = { isPaused(sectionId) },
+            onProgress = { total, expected ->
+                val interval = if (expected > 0) maxOf(expected / 1000, 65536L) else 512 * 1024L
+                if (lastUpdate < 0 || total - lastUpdate >= interval) {
+                    lastUpdate = total
+                    if (expected <= 0) pseudo = DownloadProgressMath.pseudoProgressStep(pseudo)
+                    if (sectionId > 0) {
+                        reportFileProgress(sectionId, getString(R.string.text_download_in_progress),
+                            total, expected, baseProgress, endProgress, pseudo)
+                        percent = getDownloadProgress(sectionId)?.progress ?: percent
                     }
                 }
-            }
-        } catch (e: Exception) {
-            val errorCode = if (result == DownloadPathSpec.NORMAL) DownloadPathSpec.ERR_FILE else result
-            result = DownloadStreamTransfer.failureCode(started, isPaused(sectionId), errorCode)
-            Logu.e(TAG, "旧版下载写入或关闭失败：${file.name}（${e.message}）")
+            })
+        if (result.code == DownloadPathSpec.NORMAL) {
+            if (sectionId > 0) {
+                finishFileProgress(sectionId, result.downloaded)
+                percent = getDownloadProgress(sectionId)?.progress ?: endProgress
+            } else percent = endProgress
+        } else if (result.code == DownloadPathSpec.ERR_NETWORK && result.expected > 0 &&
+            result.downloaded < result.expected) {
+            Logu.e(TAG, "旧版下载未完成：${file.name} ${result.downloaded}/${result.expected}")
+            recordFailReason(sectionId,
+                getString(R.string.text_download_fail_incomplete, result.downloaded, result.expected))
         }
-        if (result != DownloadPathSpec.NORMAL) {
-            // 旧引擎失败即删残片：它没有续传，留着只会被下一次当成"已下载的部分"
-            if (result != DownloadPathSpec.ERR_PAUSED) {
-                try {
-                    if (file.exists() && !file.delete()) {
-                        Logu.e(TAG, "清理未完成下载失败：${file.name}")
-                    }
-                } catch (e: Exception) {
-                    Logu.e(TAG, "清理未完成下载异常：${file.name}")
-                }
-            }
-            if (result == DownloadPathSpec.ERR_NETWORK) {
-                Logu.e(TAG, "旧版下载未完成：${file.name} $downloaded/$expectedBytes")
-                if (expectedBytes > 0 && downloaded < expectedBytes) {
-                    recordFailReason(sectionId,
-                        getString(R.string.text_download_fail_incomplete, downloaded, expectedBytes))
-                }
-            }
-            return result
-        }
-        clearResumeRecord(file)
-        if (sectionId > 0) {
-            finishFileProgress(sectionId, downloaded)
-            percent = getDownloadProgress(sectionId)?.progress ?: endProgress
-        } else {
-            percent = endProgress
-        }
-        return DownloadPathSpec.NORMAL
+        return result.code
     }
 
     @Throws(IOException::class)
