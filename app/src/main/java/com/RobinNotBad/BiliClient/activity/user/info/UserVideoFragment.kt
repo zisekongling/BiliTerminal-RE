@@ -42,7 +42,7 @@ private data class SpaceVideoSortOption(@StringRes val labelRes: Int, val order:
  * <p>搜索与排序都会重拉第一页，所以加载结果必须按「代数」丢弃过期响应：连点搜索/排序时
  * 先发的请求可能后回来，不拦的话旧关键词的结果会把新结果覆盖掉。
  */
-class UserVideoFragment : RefreshListFragment() {
+class UserVideoFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     /** 已从服务端拉取的全部投稿；[videoList] 只放经过年份筛选后的展示结果。 */
@@ -336,7 +336,7 @@ class UserVideoFragment : RefreshListFragment() {
                         if (allLoadedVideos.isEmpty()) {
                             showEmptyView(getString(R.string.text_space_video_empty_failed))
                         } else {
-                            MsgUtil.showMsgLong(getString(R.string.text_load_failed))
+                            announceLoadFailure(null)
                         }
                         return@runOnUiThread
                     }

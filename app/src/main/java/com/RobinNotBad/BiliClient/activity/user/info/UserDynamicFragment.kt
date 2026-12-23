@@ -10,7 +10,6 @@ import android.view.View
 import androidx.annotation.NonNull
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.dynamic.DynamicHolder
 import com.RobinNotBad.BiliClient.adapter.dynamic.UserDynamicAdapter
 import com.RobinNotBad.BiliClient.api.DynamicApi
@@ -21,7 +20,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import java.util.concurrent.atomic.AtomicBoolean
 
-class UserDynamicFragment : RefreshListFragment() {
+class UserDynamicFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     private var dynamicList: ArrayList<Dynamic> = ArrayList()

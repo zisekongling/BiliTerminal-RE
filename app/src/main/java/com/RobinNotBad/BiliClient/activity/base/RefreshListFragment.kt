@@ -159,16 +159,20 @@ open class RefreshListFragment : BaseFragment() {
 
     fun loadFail() {
         page--
-        // 用 application context 取文案：失败回调常常发生在 fragment 已经 detach 之后，
-        // 直接 getString 会抛 IllegalStateException: Fragment ... not attached to a context.
-        MsgUtil.showMsgLong(getAppContext().getString(R.string.text_load_failed))
+        announceLoadFailure(null)
         setRefreshing(false)
     }
 
     fun loadFail(e: Throwable) {
         page--
-        report(e)
+        announceLoadFailure(e)
         setRefreshing(false)
+    }
+
+    /** 只负责用户提示；子页可以过滤提示，不会改变翻页、空态和重试。 */
+    protected open fun announceLoadFailure(error: Throwable?) {
+        if (error != null) report(error)
+        else MsgUtil.showMsgLong(getAppContext().getString(R.string.text_load_failed))
     }
 
     fun getLayoutManager(): RecyclerView.LayoutManager {

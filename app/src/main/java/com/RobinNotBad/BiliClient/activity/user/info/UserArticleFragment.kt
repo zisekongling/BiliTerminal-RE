@@ -15,7 +15,6 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.widget.ImageViewCompat
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.article.ArticleCardAdapter
 import com.RobinNotBad.BiliClient.api.UserInfoApi
 import com.RobinNotBad.BiliClient.model.ArticleCard
@@ -32,7 +31,7 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
  * 的专栏、按标题本地过滤，凑满一批再上屏；跨页逻辑在 [ArticleSearchScanner]。
  * 每次换关键词或排序都自增代数，迟到的旧响应直接丢弃。
  */
-class UserArticleFragment : RefreshListFragment() {
+class UserArticleFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     private var articleList: ArrayList<ArticleCard> = ArrayList()

@@ -6,7 +6,6 @@ import android.view.View
 import androidx.annotation.NonNull
 
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.favorite.UserFavoriteFolderAdapter
 import com.RobinNotBad.BiliClient.api.FavoriteApi
 import com.RobinNotBad.BiliClient.model.FavoriteFolder
@@ -15,7 +14,7 @@ import com.RobinNotBad.BiliClient.util.CenterThreadPool
 /**
  * 用户主页-收藏夹页：查看目标用户的公开收藏夹列表（私密收藏夹已在 API 层自动过滤）
  */
-class UserFavoriteFragment : RefreshListFragment() {
+class UserFavoriteFragment : UserProfileListFragment() {
 
     private var mid: Long = 0
     private var folderList: ArrayList<FavoriteFolder> = ArrayList()
