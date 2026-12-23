@@ -203,17 +203,17 @@ object CookieRefreshScheduler {
         // 反馈 #419：距上次**真正刷新成功**超过硬期限时，两条链都要被强制拉起。
         // 「服务端说不用刷」不能当成绝对结论——凭据有效期可能被压到 5 天，等 refresh 标记亮起来
         // 就已经过期了。所以先算好这个标志，APP 链与 web 链都按它决定要不要无视「未到期」。
-        val forceByDeadline = CookieRefreshPolicy.shouldForceRefresh(
-            System.currentTimeMillis(),
-            SharedPreferencesUtil.getLong(SharedPreferencesUtil.cookie_refresh_last_ok, 0L)
-        )
+        val nowWallMs = System.currentTimeMillis()
+        val lastOkMs = SharedPreferencesUtil.getLong(SharedPreferencesUtil.cookie_refresh_last_ok, 0L)
+        val forceByDeadline = CookieRefreshPolicy.shouldForceRefresh(nowWallMs, lastOkMs)
 
         // TV / APP 登录：refresh_token 同时能续 access_token 与 cookies，走统一的 APP 刷新。
         // 已经被服务端拒绝过续期的凭据不再重试（见 appChainUnusable），直接落到下面的 web 链
         if (!appChainUnusable && SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "").isNotEmpty()) {
             // 例行刷新的时机由 AppTokenRefreshPolicy 按到期时间决定（拿不到到期时间时退回固定间隔）；
             // 只有「最近见过 code=-101」或「已过续期硬期限」时才 force 强刷一次
-            val force = loginExpiredAtMs != CookieRefreshPolicy.NO_ATTEMPT || forceByDeadline
+            val appForceByDeadline = OptionalFeatures.shouldForceAppTokenByDeadline(lastOkMs, nowWallMs) ?: forceByDeadline
+            val force = loginExpiredAtMs != CookieRefreshPolicy.NO_ATTEMPT || appForceByDeadline
             // 与下面 Web 那条同一口径（26.11.16）：OK 才算成功；RETRY 保留登录态等退避重试；
             // NEED_LOGIN 是服务端明确说 refresh_token 没了——这时也不清本地凭证
             when (AppTokenRefreshApi.refreshAppToken(force)) {
@@ -235,6 +235,7 @@ object CookieRefreshScheduler {
                             System.currentTimeMillis()
                         )
                     }
+                    OptionalFeatures.onRefreshCycleCompleted(false)
                     Logu.i(TAG, if (force) "access_token 已强制刷新" else "access_token 已刷新（或未到续期时间）")
                     return true
                 }
@@ -281,7 +282,10 @@ object CookieRefreshScheduler {
             return false
         }
         if (!cookieInfo.optBoolean("refresh")) {
-            if (!forceByDeadline) return true
+            if (!forceByDeadline) {
+                OptionalFeatures.onRefreshCycleCompleted(false)
+                return true
+            }
             Logu.i(TAG, "距上次成功刷新已超过 ${CookieRefreshPolicy.FORCE_REFRESH_DEADLINE_MS / 3_600_000} 小时，"
                     + "服务端没说该刷也强制刷一次（反馈 #419）")
         }
@@ -315,6 +319,7 @@ object CookieRefreshScheduler {
                 SharedPreferencesUtil.cookie_refresh_last_ok,
                 System.currentTimeMillis()
             )
+            OptionalFeatures.onRefreshCycleCompleted(true)
             Logu.i(TAG, "Cookie 已刷新")
             return true
         }

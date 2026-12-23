@@ -33,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.ClockSanity
 import com.RobinNotBad.BiliClient.util.MenuConfig
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
@@ -221,9 +222,7 @@ class SplashActivity : Activity() {
 
         try {
             val correspondPath = CookieRefreshApi.getCorrespondPath(cookieInfo.getLong("timestamp"))
-            Log.e("CorrespondPath", correspondPath)
             val refreshCsrf = CookieRefreshApi.getRefreshCsrf(correspondPath)
-            Log.e("RefreshCsrf", refreshCsrf)
             // 26.11.06.1：刷新结果分三档。只有服务端**明确**说会话失效（-101，NEED_LOGIN）才清
             // 登录态；RETRY（网络抖动 / 服务端拒绝 / 新凭据没落全）一律保留本地凭证——「刷新失败
             // 就等于掉登录」是历史上最招骂的一类问题（审计 P29 / 反馈 #60）。
@@ -231,6 +230,7 @@ class SplashActivity : Activity() {
                 CookieRefreshApi.RefreshResult.OK -> {
                     MsgUtil.showMsg(UiText.of("Cookies已刷新"))
                     AccountManager.saveCurrentAccount()
+                    OptionalFeatures.onRefreshCycleCompleted(true)
                     return
                 }
                 CookieRefreshApi.RefreshResult.NEED_LOGIN -> {

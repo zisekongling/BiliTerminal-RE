@@ -296,11 +296,13 @@ public class AccountManager {
                 editor.putLong(CURRENT_ACCOUNT_KEY, mid);
                 editor.putBoolean(SharedPreferencesUtil.cookie_refresh, true);
                 editor.putBoolean(SharedPreferencesUtil.setup, true);
-                // 换了账号就等于换了一份一次性 refresh_token：例行刷新的计时必须重新起算，
+                // 换了账号就等于换了一份一次性 refresh_token：例行刷新的计时与到期时刻必须重新起算，
                 // 否则新账号会被上一个账号的时间戳挡住（或者被当成「该刷了」立刻多刷一次）
                 editor.putLong(SharedPreferencesUtil.app_token_last_refresh, AppTokenRefreshPolicy.NO_REFRESH);
+                editor.putLong(SharedPreferencesUtil.app_token_expires_at, AppTokenRefreshPolicy.NO_REFRESH);
                 // 上一个账号待确认的旧口令对新账号毫无意义，留着只会拿错 csrf 去发 confirm
                 editor.remove(PENDING_CONFIRM_KEY);
+                editor.remove(PENDING_CONFIRM_FAILURES_KEY);
             });
             // 必须在 SP 写完、且在锁内确定的顺序上"最后"发生：它升代际，把旧账号在飞的响应挡在门外。
             // 先升代际后写 Cookie 都不影响正确性——两者同在 NetWorkUtil 的锁里，不会插进一次旧响应。
@@ -311,6 +313,7 @@ public class AccountManager {
         }
         // 退避状态是给上一个账号算的：不清掉，切到"Cookie 刚过期"的账号会先等最长 4 小时
         CookieRefreshScheduler.onAccountChanged();
+        OptionalFeatures.onAccountStateReset("apply");
         // 审计放在这里而不是入口：被拒的写入（mid 与 Cookie 对不上）不该留下「登录过」的痕迹
         if (audit != null) {
             AccountAuditLog.record(audit, mid, safeName, auditReason, 0, 0);
@@ -689,13 +692,16 @@ public class AccountManager {
                 editor.putBoolean(SharedPreferencesUtil.cookie_refresh, false);
                 editor.putLong(CURRENT_ACCOUNT_KEY, 0);
                 editor.putLong(SharedPreferencesUtil.app_token_last_refresh, AppTokenRefreshPolicy.NO_REFRESH);
+                editor.putLong(SharedPreferencesUtil.app_token_expires_at, AppTokenRefreshPolicy.NO_REFRESH);
                 editor.remove(PENDING_CONFIRM_KEY);
+                editor.remove(PENDING_CONFIRM_FAILURES_KEY);
             });
             // 空 Cookie + 升代际：退出后旧账号的任何迟到响应都不能把登录态写回来
             NetWorkUtil.applyAccountCookies("");
             clearPerAccountStateLocked();
         }
         CookieRefreshScheduler.onAccountChanged();
+        OptionalFeatures.onAccountStateReset("clear");
         // 只记「谁被退掉了」，不记被清掉的 Cookie 值——活动记录页是给用户自己看的，不是凭据备份
         if (prevMid > 0L) {
             AccountAuditLog.record(AccountAuditLog.Action.LOGOUT, prevMid, prevLabel,

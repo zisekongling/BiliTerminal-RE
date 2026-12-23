@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.api;
 import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 
 import org.json.JSONArray;
@@ -57,7 +58,8 @@ public class AppRecommendApi {
      */
     public static boolean hasCredential() {
         String accessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "");
-        return accessKey != null && !accessKey.isEmpty();
+        if (accessKey != null && !accessKey.isEmpty()) return true;
+        return OptionalFeatures.hasOptionalAppRecommendCredential();
     }
 
     /**
@@ -68,7 +70,21 @@ public class AppRecommendApi {
      * @return 下一批的游标（拿不到时返回原值，调用方据此判到底）
      */
     public static String getRecommend(List<VideoCard> out, String cursor) throws IOException, JSONException {
+        int scene = (cursor == null || cursor.isEmpty() || CURSOR_START.equals(cursor))
+                ? OptionalFeatures.APP_RECOMMEND_SCENE_INIT
+                : OptionalFeatures.APP_RECOMMEND_SCENE_LOAD_MORE;
+        return getRecommend(out, cursor, scene);
+    }
+
+    /**
+     * 带场景语义的 APP 推荐拉取（首屏 / 下拉刷新 / 上拉加载更多）。
+     */
+    public static String getRecommend(List<VideoCard> out, String cursor, int scene) throws IOException, JSONException {
         String idx = (cursor == null || cursor.isEmpty()) ? CURSOR_START : cursor;
+        if (out != null) {
+            String optionalCursor = OptionalFeatures.fetchOptionalAppRecommend(out, idx, scene);
+            if (optionalCursor != null) return optionalCursor;
+        }
 
         Map<String, String> params = new LinkedHashMap<>();
         params.put("access_key", SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, ""));

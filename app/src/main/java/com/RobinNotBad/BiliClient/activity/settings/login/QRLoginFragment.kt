@@ -181,8 +181,12 @@ class QRLoginFragment : BaseFragment() {
         }
 
         val switchToSmsBtn = view.findViewById<MaterialCardView>(R.id.switchToSmsBtn)
-        switchToSmsBtn.setOnClickListener {
-            activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 2
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.hideSmsLoginTab()) {
+            switchToSmsBtn.visibility = View.GONE
+        } else {
+            switchToSmsBtn.setOnClickListener {
+                activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 2
+            }
         }
 
         val loginModeSwitch = view.findViewById<MaterialCardView>(R.id.loginModeSwitch)
