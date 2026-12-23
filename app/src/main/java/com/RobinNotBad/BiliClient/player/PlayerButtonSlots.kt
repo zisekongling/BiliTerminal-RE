@@ -412,6 +412,7 @@ class PlayerButtonSlots(
             }
         }
         setStripVisible(region, false)
+        (region.stripHost as? android.widget.HorizontalScrollView)?.scrollTo(0, 0)
         region.openIndex = -1
         refreshMoreIcons(region)
         // 收起同样要通知播放页（再点一次「更多」与控制层隐藏时的 collapseAll 都走这里）

@@ -481,7 +481,7 @@
                 竖列左侧这条横条上，同一侧同时只展开一组。原来这里是固定的「第二排」九个按钮，
                 现在全部收进 button_pool，位置由用户布局决定。
             -->
-            <HorizontalScrollView
+            <com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
                 android:id="@+id/right_group_scroll"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -497,7 +497,7 @@
                     android:paddingHorizontal="4dp"
                     android:paddingVertical="4dp" />
 
-            </HorizontalScrollView>
+            </com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView>
 
             <!-- 右列槽位：最多 5 格，运行时按用户布局填 -->
             <LinearLayout
@@ -1582,7 +1582,7 @@
             android:gravity="center"
             android:orientation="vertical" />
 
-        <HorizontalScrollView
+        <com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView
             android:id="@+id/left_group_scroll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -1597,7 +1597,7 @@
                 android:orientation="horizontal"
                 android:paddingHorizontal="4dp"
                 android:paddingVertical="4dp" />
-        </HorizontalScrollView>
+        </com.RobinNotBad.BiliClient.ui.widget.MaxWidthHorizontalScrollView>
 
     </LinearLayout>
 

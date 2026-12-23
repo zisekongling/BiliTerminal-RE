@@ -5,6 +5,9 @@
     <dimen name="strict_button_height">52dp</dimen>
     <dimen name="strict_control_size">48dp</dimen>
     <dimen name="strict_icon_size">24dp</dimen>
+    <dimen name="strict_player_bottom_button_size">36dp</dimen>
+    <dimen name="strict_player_bottom_icon_size">20dp</dimen>
+    <dimen name="strict_player_slider_height">26dp</dimen>
     <dimen name="strict_padding_horizontal">14dp</dimen>
     <dimen name="strict_padding_vertical">6dp</dimen>
     <dimen name="strict_switch_width">40dp</dimen>

@@ -1740,6 +1740,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
         // 严格档的滑块高度按可用高度 220dp 分档、字幕避让依赖它；旋转不重建页面，就地重算。
         refreshStrictControlsForScreen()
+        // 左右两侧「更多」展开条上限随屏幕宽度变化，布局更新后重算一次。
+        findViewById<View>(R.id.root_layout)?.post { updateSideGroupStripMaxWidths() }
 
         Logu.v("旋转屏幕结束")
     }
