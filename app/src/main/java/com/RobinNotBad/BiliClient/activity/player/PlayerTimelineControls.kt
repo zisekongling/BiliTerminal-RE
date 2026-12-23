@@ -78,6 +78,8 @@ internal fun PlayerActivity.refreshSeekButtons() {
  * 时长未知（直播 / 未 prepare）直接不动：夹到 0 或末尾会看起来像「点了没反应」或「莫名跳走」。
  */
 internal fun PlayerActivity.seekByStep(deltaSeconds: Int) {
+    // 点 ±N 秒仍在操作控制栏；即便已到首尾，也不能让上次点击的隐藏回调收走按钮。
+    autohideReset()
     val durationMs = if (isPrepared) video_all.toLong() else 0L
     val target = PlayerJumpTimePolicy.clampMs(
         PlayerSeekStepPolicy.offsetMs(video_now.toLong(), deltaSeconds),
