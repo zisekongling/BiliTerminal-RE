@@ -148,6 +148,7 @@ class DownloadListActivity : RefreshListActivity() {
                 recyclerView.clipToPadding = false
                 setListBottomInset(roundBarHeightPx)
             } else {
+                configureSquareDownloadSummary(barView)
                 rootLayout.addView(barView)
                 // 调整 SwipeRefreshLayout 使其在底栏上方
                 val swipeLp = swipeRefreshLayout.layoutParams as? RelativeLayout.LayoutParams
@@ -800,4 +801,22 @@ class DownloadListActivity : RefreshListActivity() {
         weakRef = null
         super.onDestroy()
     }
+}
+
+
+/** 窄方屏或大字号下把较长的任务数与百分比独占第一行，速度和预计时间平分第二行。 */
+internal fun configureSquareDownloadSummary(bar: View) {
+    val config = bar.resources.configuration
+    if (config.screenWidthDp >= 260 * config.fontScale) return
+    if (bar !is LinearLayout) return
+    val percent = bar.findViewById<TextView>(R.id.text_total_percent)
+    val row = percent.parent as LinearLayout
+    // 已调整过就保持原位；圆屏的弧形底栏不会走这个入口。
+    if (row === bar) return
+    row.removeView(percent)
+    bar.addView(percent, bar.indexOfChild(row), LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    percent.gravity = Gravity.CENTER_HORIZONTAL
+    (row.layoutParams as LinearLayout.LayoutParams).apply { topMargin = 0 }
+    row.findViewById<TextView>(R.id.text_total_speed).gravity = Gravity.START
 }

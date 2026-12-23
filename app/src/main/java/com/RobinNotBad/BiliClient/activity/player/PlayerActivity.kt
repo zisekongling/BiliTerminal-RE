@@ -483,20 +483,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     internal var seekSettleUntilMs: Long = 0L
 
-    /**
-     * 最近一次有意跳转**发起时**的位置（毫秒），配合 [intendedSeekTargetMs] 判断读数落在目标哪一侧。
-
-     * -1 表示没有待落地的跳转。写入口只有 [markSeekTarget]。
-     */
-    internal var seekHoldFromMs: Int = -1
-
-    /**
-     * 「钉住目标位置」的截止时刻（[android.os.SystemClock.elapsedRealtime]），见 [SeekSettleHoldPolicy]。
-     *
-     * 与 [seekSettleUntilMs] 不是一回事：那个只是「不把这段回落记成回跳」的日志静默期（1.5s），
-     * 这个真的要拦住 `video_now` 的写入（最多 [SEEK_HOLD_MAX_MS]）。
-     */
-    internal var seekHoldUntilMs: Long = 0L
+    /** IJK 位置读数落地判定；连续点按时最新 UI 目标不等于解码器起点（站内反馈 744）。 */
+    internal val seekReadback = SeekSettleHoldPolicy.Window()
 
     /** 播放页触摸锁定的当前状态（状态转移见 [PlayerLockPolicy]）。 */
     internal var lockPhase = PlayerLockPolicy.Phase.UNLOCKED
@@ -1899,12 +1887,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
     }
 
+    private val fallbackMediaKeys = PlayerFallbackMediaKeys()
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        fallbackMediaKeys.onUp(keyCode, event.deviceId, event.downTime) || super.onKeyUp(keyCode, event)
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 锁定期间播放器按键（表冠/方向键/确认键）一律不响应，必须先解锁
         if (PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase)) return super.onKeyDown(keyCode, event)
         // 调音面板开着时，音量键按 1% 微调并吃掉按键（见 adjustGainByKey）；
         // 面板没开就还给系统，保持短按调系统音量、长按弹面板的老手感
         if (adjustGainByKey(keyCode)) return true
+        if (fallbackMediaKeys.onDown(keyCode, event.deviceId, event.downTime, event.repeatCount, isPrepared, ::performFallbackMediaKey)) return true
         if (isPrepared)
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> controlVideo()
@@ -1913,16 +1907,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 KeyEvent.KEYCODE_DPAD_RIGHT -> seekToPosition(video_now + 10000L)
                 KeyEvent.KEYCODE_DPAD_UP -> changeVolume(true)
                 KeyEvent.KEYCODE_DPAD_DOWN -> changeVolume(false)
-                // API19 没有 MediaSession（媒体控件默认也不开），耳机线控/蓝牙的媒体键由这里兜底。
-                // 有会话的设备上，MediaSession 回调会先把事件吃掉，同一条逻辑两处共用。
-                KeyEvent.KEYCODE_MEDIA_NEXT ->
-                    if (playNextFromQueue()) true else super.onKeyDown(keyCode, event)
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS ->
-                    if (playPreviousFromQueue()) true else super.onKeyDown(keyCode, event)
-                KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    controlVideo()
-                    true
-                }
             }
         return super.onKeyDown(keyCode, event)
     }

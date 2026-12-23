@@ -282,7 +282,10 @@ object MessageUnreadRefresher {
                 SharedPreferencesUtil.putInt(SharedPreferencesUtil.MESSAGE_UPDATE_NUM, total)
                 val notifyEnabled =
                     SharedPreferencesUtil.getBoolean(SettingsKeys.PRIVATE_MSG_NOTIFY_ENABLE, true)
-                if (MsgNotifier.shouldNotify(previousUnread, total, notifyEnabled)) {
+                if (total == 0) {
+                    // 其它入口读完也要撤掉旧消息提醒；只撤新消息 ID，不动追番等其它通知。
+                    BiliTerminal.context?.let { MsgNotifier.cancel(it) }
+                } else if (MsgNotifier.shouldNotify(previousUnread, total, notifyEnabled)) {
                     BiliTerminal.context?.let {
                         MsgNotifier.notifyNewMessages(it, privateUnread, messageUnread)
                     }

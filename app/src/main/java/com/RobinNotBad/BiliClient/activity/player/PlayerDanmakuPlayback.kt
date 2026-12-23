@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.DANMA
 import com.RobinNotBad.BiliClient.api.ConfInfoApi
 import com.RobinNotBad.BiliClient.api.DanmakuApi
 import com.RobinNotBad.BiliClient.api.LiveDanmakuApi
+import com.RobinNotBad.BiliClient.player.FirstWindowResult
 import com.RobinNotBad.BiliClient.player.DanmakuLoadPolicy
 import com.RobinNotBad.BiliClient.player.DanmakuManager
 import com.RobinNotBad.BiliClient.player.DanmakuStreamLoader
@@ -103,42 +104,43 @@ private fun PlayerActivity.downdanmuOld() {
 }
 
 internal fun PlayerActivity.downdanmuNew() {
+    val loader = danmakuStreamLoader ?: return
+    val manager = danmakuManager ?: return
+    val sourceCid = cid
+    val sourceUrl = danmaku_url
+    val durationMs = runCatching { ijkPlayer?.duration?.plus(dashStartMs) ?: 0L }.getOrDefault(0L)
+    val durationSec = if (durationMs > 0) (durationMs / 1000).toInt() else 3600
+    val gen = loader.attach(this, aid, sourceCid, durationSec) ?: return
+    fun current() = !destroyed && cid == sourceCid && danmakuStreamLoader === loader &&
+        danmakuManager === manager && loader.stopped(gen) == null
+
+    if (!current()) return
     try {
-        var estimatedDuration = 3600
-
-        if (ijkPlayer != null) {
-            val duration = ijkPlayer!!.duration + dashStartMs
-            if (duration > 0) estimatedDuration = (duration / 1000).toInt()
-        }
-
-        Logu.d("新版弹幕", "开始获取新版弹幕，aid=" + aid + ", cid=" + cid)
-
-        // 窗口链路：只保证起始位置前后各 2 段（最多 5 段 ≈ 30 分钟）在内存里，
-        // 后续由 progressChange / seekToVideo 调 ensureWindow 补拉。
-        // 本方法本来就在 CenterThreadPool 的后台线程里跑，prepare 会同步发请求。
-        danmakuStreamLoader?.attach(this, aid, cid, estimatedDuration)
-        prepareDanmaku { manager ->
-            if (danmakuStreamLoader?.prepare(manager) == true) {
-                Logu.d("新版弹幕", "窗口加载完成，已加载分段=" + danmakuStreamLoader?.loadedSegments())
-                return@prepareDanmaku
+        manager.init()
+        when (loader.prepare(manager, gen)) {
+            FirstWindowResult.STALE, FirstWindowResult.SUPPRESSED,
+            FirstWindowResult.READY, FirstWindowResult.EMPTY -> return
+            FirstWindowResult.FAILED -> {
+                // 窗口内每段已各自有限重试。只有全失败，且仍是本次播放，才试一次旧 XML；
+                // 不再把同一组失败放大成整片所有分段的并行请求。
+                if (!current()) return
+                val xml = File.createTempFile("danmaku-${sourceCid}-", ".xml", cacheDir)
+                try {
+                    if (!current()) return
+                    DanmakuFileFetcher.fetchToFile(sourceUrl, xml, NetWorkUtil.webHeaders)
+                    if (!current() || applyXmlDanmakuGuard(xml, ::current) || !current()) return
+                    manager.loadFromXmlFile(xml.path)
+                } finally {
+                    // loadFromXmlFile 已把文件读入自己的流；迟到的 XML 也绝不覆盖新片源。
+                    xml.delete()
+                }
             }
-            // 首窗口一段都没拿到（网络全失败/被数量保护抑制）：回退整段链路，再不行回退旧版 XML。
-            // 这条兜底与改造前「segments.isEmpty() 就回退」的语义一致。
-            Logu.w("新版弹幕", "窗口加载失败，回退整段接口")
-            val segments = DanmakuApi.getAllVideoDanmaku(aid, cid, estimatedDuration)
-            if (segments.isEmpty()) {
-                Logu.w("新版弹幕", "未获取到弹幕，尝试使用旧版接口")
-                CenterThreadPool.run { downdanmuOld() }
-                return@prepareDanmaku
-            }
-            Logu.d("新版弹幕", "成功获取 " + segments.size + " 个弹幕分段")
-            manager.loadFromProtobufSegments(segments)
         }
     } catch (e: Exception) {
-        e.printStackTrace()
-        // 回退是自动的，不必再弹 toast 打扰（26.11.21 反馈）；旧版接口若也失败会自己排重试。
-        Logu.e("新版弹幕", "获取失败: " + e.message + "，回退到旧版接口")
-        CenterThreadPool.run { downdanmuOld() }
+        if (current()) {
+            Logu.w("新版弹幕", "当前弹幕加载失败：" + e.message)
+            scheduleDanmakuRetry()
+        }
     }
 }
 
@@ -232,11 +234,15 @@ private fun PlayerActivity.runDanmakuLoad() {
  *
  * @return true = 已因数量保护跳过加载（调用方直接 return）
  */
-private fun PlayerActivity.applyXmlDanmakuGuard(): Boolean {
+private fun PlayerActivity.applyXmlDanmakuGuard(
+    file: File? = danmakuFile,
+    current: () -> Boolean = { true }
+): Boolean {
     val policy = danmakuLoadPolicy ?: return false
     if (!policy.shouldLoad()) return true
-    val file = danmakuFile ?: return false
+    if (file == null) return false
     val count = DanmakuXmlCounter.count(file, DanmakuLoadPolicy.AUTO_LOAD_LIMIT + 1)
+    if (!current()) return true
     if (count < 0) {
         // 读不出数量就放行（失败开放）：宁可多花内存，也别让用户以为视频没弹幕
         policy.setCountUnavailable()

@@ -479,6 +479,62 @@ class AccountManagerTest {
         assertEquals(1L, SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0))
     }
 
+    /** 运行期账号状态由下面的测试覆盖；这个接线守卫防止启动页再次先判 mid 才调用它。 */
+    @Test
+    fun splashRepairsLocalAccountBeforeOpeningFirstPageOrNetworking() {
+        val rel = "src/main/java/com/RobinNotBad/BiliClient/activity/SplashActivity.kt"
+        val file = listOf(java.io.File(rel), java.io.File("app", rel)).first { it.isFile }
+        val startup = file.readText().substringAfter("private fun proceedSplashFlow()")
+        val repair = startup.indexOf("AccountManager.restoreCurrentAccount()")
+        assertTrue(repair >= 0)
+        assertTrue(startup.indexOf("startActivity(intent)") > repair)
+        assertTrue(startup.indexOf("if (online)") > repair)
+        assertTrue(startup.indexOf("SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid") > repair)
+    }
+
+    @Test
+    fun restoreCurrentAccount_anonymousFingerprintStaysGuest() {
+        SharedPreferencesUtil.putString(SharedPreferencesUtil.cookies, "buvid3=test-guest")
+        assertFalse(AccountManager.restoreCurrentAccount())
+        assertEquals(0L, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
+        assertFalse(SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, false))
+    }
+
+    @Test
+    fun restoreCurrentAccount_explicitLogoutDoesNotReopenSavedAccounts() {
+        assertTrue(apply(1L))
+        assertTrue(apply(2L))
+        AccountManager.clearCurrentLogin()
+        assertEquals(2, AccountManager.getAccounts().size)
+        assertFalse(AccountManager.restoreCurrentAccount())
+        assertEquals(0L, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
+        assertEquals(0L, SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0))
+    }
+
+    @Test
+    fun restoreCurrentAccount_incompleteActiveCookieNeverBorrowsAccountSnapshot() {
+        assertTrue(apply(1L))
+        SharedPreferencesUtil.putLong(SharedPreferencesUtil.mid, 0)
+        for (partial in listOf("DedeUserID=1", "DedeUserID=1; SESSDATA= ",
+                "SESSDATA=test-only", "SESSDATA=test-only; DedeUserID=bogus")) {
+            SharedPreferencesUtil.putString(SharedPreferencesUtil.cookies, partial)
+            assertFalse(AccountManager.restoreCurrentAccount())
+            assertEquals(0L, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
+        }
+    }
+
+    @Test
+    fun restoreCurrentAccount_missingMidDoesNotCrossSelectedAccount() {
+        assertTrue(apply(1L))
+        assertTrue(apply(2L))
+        SharedPreferencesUtil.putLong(SharedPreferencesUtil.mid, 0)
+        SharedPreferencesUtil.putString(SharedPreferencesUtil.cookies, cookiesOf(1L))
+        assertFalse(AccountManager.restoreCurrentAccount())
+        assertEquals(0L, SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0))
+        assertEquals(2L, SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0))
+        assertEquals("rt-2", SharedPreferencesUtil.getString(SharedPreferencesUtil.refresh_token, ""))
+    }
+
     @Test
     fun restoreCurrentAccount_backfillsRefreshTokenFromSnapshot() {
         apply(1L)

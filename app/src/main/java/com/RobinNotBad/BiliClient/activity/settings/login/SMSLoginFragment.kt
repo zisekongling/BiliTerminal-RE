@@ -263,24 +263,16 @@ class SMSLoginFragment : BaseFragment() {
                     usedAppApi = false
                 } else {
                     val buvid = LoginApi.genBuvid()
-                    var appResult = LoginApi.smsSendApp(
+                    val appResult = LoginApi.smsSendApp(
                         phone, sessionId, token, challenge, validate, seccode, buvid
                     )
-                    var appCode = appResult.optInt("code", -1)
-                    var viaApp = true
-
-                    // 只在这条通道「短信根本没发出去」时才回退 web 端：否则会重复发送、还会撞 60 秒 CD
-                    if (LoginApi.smsShouldFallbackToWeb(appCode)) {
-                        // 等待 APP 回包期间用户可能已切通道或重新请求；旧请求到此为止，不再补发另一条通道。
-                        if (generation != sendGeneration) return@run
-                        Logu.w("SMSLogin", "APP 端发送短信失败（code=$appCode），回退 web 端重试")
-                        appResult = LoginApi.smsSend(phone, token, challenge, validate, seccode)
-                        appCode = appResult.optInt("code", -1)
-                        viaApp = false
+                    val appCode = appResult.optInt("code", -1)
+                    if (appCode != 0) {
+                        Logu.w("SMSLogin", "APP 端发送短信失败（code=$appCode），不再静默回退 web 端")
                     }
                     result = appResult
                     code = appCode
-                    usedAppApi = viaApp
+                    usedAppApi = true
                 }
 
                 if (code == 0) {

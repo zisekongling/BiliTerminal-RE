@@ -19,8 +19,17 @@ open class InstanceActivity : BaseActivity() {
 
     private var lastBackPressElapsedMs: Long = BackExitPolicy.NONE_PRESS_TIME
 
+    // 显式区分「菜单的子页」和「配置为启动页」；二者的 from 都可能是 short_video。
+    private val hasParentMenu: Boolean
+        get() = intent.getBooleanExtra(MenuActivity.EXTRA_MENU_CHILD, false)
+
     @JvmField
     var menuClick: Runnable = Runnable {
+        // 菜单就在下面，复用原实例，不叠第二个菜单。
+        if (hasParentMenu) {
+            finish()
+            return@Runnable
+        }
         val intent = Intent()
         intent.setClass(this, MenuActivity::class.java)
         // 从当前页自己的 Intent 取 from；旧代码判的是刚 new 出来的空 Intent，恒为 false
@@ -32,7 +41,8 @@ open class InstanceActivity : BaseActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        BiliTerminal.setInstance(this)
+        // 临时页不接管「当前主页」：从短视频返回菜单后切别的栏目，仍只该替换原主页。
+        if (!hasParentMenu) BiliTerminal.setInstance(this)
         super.onCreate(savedInstanceState)
     }
 

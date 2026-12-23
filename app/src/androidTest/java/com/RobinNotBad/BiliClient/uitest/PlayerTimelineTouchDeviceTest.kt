@@ -97,6 +97,21 @@ class PlayerTimelineTouchDeviceTest {
                         assertEquals(a.video_now, bar.progress)
                     }
                 }
+                // 上一次展示留下的收起回调恰好即将执行。两种实际按钮即使点到边界也应续时。
+                for (forward in listOf(false, true)) {
+                    scene.onActivity { a ->
+                        a.showconImpl()
+                        a.layout_control.removeCallbacks(a.hidecon)
+                        a.layout_control.post(a.hidecon)
+                        val button = if (forward) a.seek_forward_btn else a.seek_back_btn
+                        assertTrue(button.performClick())
+                        assertTrue(button.performClick())
+                    }
+                    inst.waitForIdleSync()
+                    scene.onActivity { a ->
+                        assertTrue("连续点快进/快退不应被旧定时器收起", a.seekbar_progress.isShown)
+                    }
+                }
             } finally {
                 scene.close()
             }

@@ -31,11 +31,14 @@ import okhttp3.Response;
 public class MessageApi {
     private static JSONObject getUnreadData() throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/msgfeed/unread";
-        JSONObject all = NetWorkUtil.getJson(url);
-        if (all.has("data") && !all.isNull("data")) {
-            return all.getJSONObject("data");
-        }
-        return new JSONObject();
+        return requireUnreadData(NetWorkUtil.getJson(url));
+    }
+
+    /** 请求被拒或 data 缺失不等于已读，交给原有失败分支保留旧角标与通知。 */
+    static JSONObject requireUnreadData(JSONObject response) throws JSONException {
+        int code = response.optInt("code", -1);
+        if (code != 0) throw new JSONException("未读数请求失败，code=" + code);
+        return response.getJSONObject("data");
     }
 
     private static final Pattern BVID_PATTERN = Pattern.compile("BV[0-9A-Za-z]{10}");
@@ -191,14 +194,8 @@ public class MessageApi {
 
     public static int checkPrivateMsgUnread() throws IOException, JSONException {
         String url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread";
-        JSONObject all = NetWorkUtil.getJson(url);
-        if (all.has("data") && !all.isNull("data")) {
-            JSONObject data = all.getJSONObject("data");
-            // 其余六个桶不参与角标，但留着日志：下次再有人报「数不对」能直接对上号
-            Logu.d("MessageApi", "single_unread 全量: " + data);
-            return parsePrivateUnread(data);
-        }
-        return 0;
+        JSONObject data = requireUnreadData(NetWorkUtil.getJson(url));
+        return parsePrivateUnread(data);
     }
 
     public static int checkGroupMsgUnread() throws IOException, JSONException {

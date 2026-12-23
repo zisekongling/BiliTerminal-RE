@@ -395,30 +395,10 @@ private fun PlayerActivity.cancelAllTimers() {
 
 internal fun PlayerActivity.initMediaSession() {
     mediaControls.start(
-        onPlay = {
-            if (!isPlaying) {
-                playerResume()
-                updateMediaSessionPlaybackState()
-            }
-        },
-        onPause = {
-            // 即使已按后台策略暂停，系统媒体控件的暂停仍要否决回前台自动续播。
-            autoResumeVetoed = true
-            if (isPlaying) {
-                playerPause()
-                updateMediaSessionPlaybackState()
-            }
-        },
-        onNext = {
-            if (!playNextFromQueue() && hasMultiplePages() && currentPageIndex < pagenames!!.size - 1) {
-                switchToPage(currentPageIndex + 1)
-            }
-        },
-        onPrevious = {
-            if (!playPreviousFromQueue() && hasMultiplePages() && currentPageIndex > 0) {
-                switchToPage(currentPageIndex - 1)
-            }
-        },
+        onPlay = { playFromMediaKey() },
+        onPause = { pauseFromMediaKey() },
+        onNext = { skipFromMediaKey(true) },
+        onPrevious = { skipFromMediaKey(false) },
         onSeek = { position ->
             seekToPosition(position)
             updateMediaSessionPlaybackState()

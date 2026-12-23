@@ -535,6 +535,11 @@ public class AccountManager {
 
             long storedMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
             long cookieMid = midOfCookies(cookies);
+            long currentAccountMid = SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0);
+            // mid 丢失时只认当前会话：游客指纹、残留 UID 或其他账号的快照不能把人变成已登录。
+            if (storedMid <= 0L && (cookieMid <= 0L
+                    || NetWorkUtil.getInfoFromCookie("SESSDATA", cookies).trim().isEmpty()
+                    || (currentAccountMid > 0L && currentAccountMid != cookieMid))) return false;
             long mid = cookieMid > 0L ? cookieMid : storedMid;
             if (mid <= 0L) return false;
 
@@ -568,7 +573,6 @@ public class AccountManager {
                 }
             }
 
-            long currentAccountMid = SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0);
             if (currentAccountMid != mid) changed = true;
             boolean refreshFlag = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.cookie_refresh, false);
             if (!refreshFlag) changed = true;

@@ -30,17 +30,17 @@ import java.util.TreeSet
  *
  * ```kotlin
  * val loader = DanmakuStreamLoader()          // 一个视频实例一个
- * loader.attach(context, aid, cid, durationSec)
+ * val gen = loader.attach(context, aid, cid, durationSec) ?: return
  * loader.setLoadPolicy(danmakuLoadPolicy)     // 可选：注入数量保护，拉段前先问它
- * if (loader.prepare(manager)) { /* 首窗口已交给 DFM */ } else { /* 回退旧版 XML */ }
+ * loader.prepare(manager, gen)              // 只有 FAILED 才考虑兼容回退
  * loader.ensureWindow(video_now)              // 进度回调 / seek 后调用，内部按段去重
  * loader.release()                            // onDestroy
  * ```
  *
  * ## 失败策略：静默降级
  *
- * - 单段失败 ⇒ 该段留空，等 [ensureWindow] 在 15 秒后重试（`RETRY_DELAY_MS`）；
- * - 首窗口全部失败 ⇒ [prepare] 返回 `false`，调用方回退旧版 XML 链路（与旧行为一致）；
+ * - 单段失败 ⇒ 该段留空，等 [ensureWindow] 在 20 秒后重试（`RETRY_DELAY_MS`）；
+ * - 全窗失败才使用兼容链路；合法空窗仍准备空 parser，保留后续按窗口追加。
  * - 任何异常都不外抛：日志用 `Logu`，绝不让弹幕把播放搞崩。
  *
  * ## 与 DFM 的配合（**改动前必读**）
@@ -58,7 +58,7 @@ import java.util.TreeSet
  * 毫秒到几秒），而播放页的进度回调从 250ms 起就在调 [ensureWindow]。若这段期间放行
  * `ensureWindow`，它会把「正在拉的首窗口」当成缺段再拉一遍：这一批走 `appendSegments` 进待灌
  * 队列，`prepared()` 时与 parser 里的首窗口一起灌进 DFM —— 同一条弹幕被画两次。同理，
- * [prepare] 失败（调用方回退整段接口 / 旧版 XML）时也必须保持关闭：调用方已经用别的路径灌了
+ * [prepare] 失败（调用方回退旧版 XML）时也必须保持关闭：调用方已经用别的路径灌了
  * 全量，之后再走窗口追加只会把同一批弹幕再叠一遍。
  */
 class DanmakuStreamLoader(
@@ -107,7 +107,7 @@ class DanmakuStreamLoader(
      * 「窗口加载现在该不该跑」。单独一个 `@Volatile` 标志让状态显式、可读：
      * - [prepare] 要同步拉首窗口（网络），这期间任何 `ensureWindow` 都必须返回，否则同一批分段
      *   会被 parser 与 [DanmakuManager.appendSegments] 各灌一份 —— 同一条弹幕画两次（重影）；
-     * - [prepare] 失败后状态必须是明确的「窗口加载关闭」：调用方已经改用整段接口 / 旧版 XML
+     * - [prepare] 失败后状态必须是明确的「窗口加载关闭」：调用方已经改用旧版 XML
      *   灌数据，之后再追加窗口只会重复；下一次 [attach] / [prepare] 会重新打开；
      * - 同一实例第二次 `prepare` 失败时，旧的首窗口还挂在 parser 里，`isPrepared` 也可能仍为
      *   true（只有 [DanmakuManager.release] 会复位），`windowReady == false` 能挡住
@@ -146,7 +146,7 @@ class DanmakuStreamLoader(
     private var failedRange: IntRange? = null
 
     /**
-     * 「这一轮」的代号，[attach] / [prepare] / [release] 各 +1。
+     * 「这一轮」的代号，[attach] / [rebuildWindow] / [release] 各 +1。
      *
      * 补窗口 worker 在后台跑，切 P / 换视频时它可能还在拉**上一条视频**的分段。光靠 [released]
      * 挡不住：新视频 [attach] 一进来就把 [released] 改回 false、把 [fetching] 清掉，旧 worker
@@ -166,13 +166,14 @@ class DanmakuStreamLoader(
      *   `DanmakuApi.segmentCountFor` 的约定一致）
      */
     @Synchronized
-    fun attach(context: Context, aid: Long, cid: Long, maxDurationSec: Int) {
+    internal fun attach(context: Context, aid: Long, cid: Long, maxDurationSec: Int): Int? {
+        // release 是此实例生命周期的终点；切换新视频会创建新的加载器。
+        if (released) return null
         this.appContext = context.applicationContext ?: context
         this.aid = aid
         this.cid = cid
         this.maxDurationSec = maxDurationSec
         generation++
-        released = false
         fetching = false
         lastPositionMs = -1L
         retryAfterMs = 0L
@@ -181,6 +182,7 @@ class DanmakuStreamLoader(
         windowReady = false
         cache = null
         synchronized(loadedSegments) { loadedSegments.clear() }
+        return generation
     }
 
     /**
@@ -235,87 +237,44 @@ class DanmakuStreamLoader(
         this.policy = policy
     }
 
-    /**
-     * 加载**起始窗口**并交给 DFM，用于 `prepareDanmaku { }` 里同步调用。
-     *
-     * 会真正发网络请求，**必须在后台线程调用**（旧链路的 `downdanmuNew()` 本来就在
-     * `CenterThreadPool.run { }` 里跑）。内部会把全部非空分段一次性交给
-     * [DanmakuManager.loadFromProtobufSegments]，等于「第一次 prepare 就把窗口内的弹幕全灌进 parser」。
-     *
-     * @return `true` 表示已成功交给 DFM；`false` 表示一段都没拿到（网络全失败 / 全部为空 /
-     *   被数量保护抑制），调用方应按旧逻辑回退到 XML 弹幕
-     *
-     * **本方法全程把 [windowReady] 压住**（见它的注释）：`prepare` 期间 [ensureWindow] 不会把
-     * 同一批分段再拉一遍并追加成重影；只有首窗口真正交给 DFM 之后才打开。返回 `false` 时保持
-     * 关闭——调用方会用整段接口 / 旧版 XML 灌全量，之后追加窗口只会重复；下一次
-     * [attach] / [prepare] 会重新打开。状态是显式的，不依赖 [managerRef] 是否为空。
-     */
-    fun prepare(manager: DanmakuManager): Boolean {
-        if (appContext == null) {
-            Logu.e("弹幕窗口", "prepare 前没有 attach()，跳过窗口加载")
-            return false
-        }
-        // 先关窗口加载：首窗口交付前不允许 [ensureWindow] 追加（见 windowReady）。
-        windowReady = false
-        managerRef = WeakReference(manager)
-        generation++
-        released = false
-        fetching = false
-        retryAfterMs = 0L
-        synchronized(loadedSegments) { loadedSegments.clear() }
+    /** 只有原来那一代且仍允许加载时才能提交结果、发兼容请求或重试。 */
+    internal fun stopped(gen: Int): FirstWindowResult? = when {
+        released || gen != generation -> FirstWindowResult.STALE
+        policy?.shouldLoad() == false -> FirstWindowResult.SUPPRESSED
+        else -> null
+    }
 
-        val activePolicy = policy
-        if (activePolicy != null && !activePolicy.shouldLoad()) {
-            Logu.d(
-                "弹幕窗口",
-                "数量保护：已抑制窗口加载（count=" + activePolicy.knownCount() + "）"
-            )
-            return false
+    internal fun prepare(manager: DanmakuManager, gen: Int): FirstWindowResult {
+        // attach 与快照取值串行；下面的网络请求绝不能持有锁。
+        val wanted: IntRange
+        val aidSnap: Long
+        val cidSnap: Long
+        val cacheSnap: DanmakuDiskCache?
+        synchronized(this) {
+            stopped(gen)?.let { return it }
+            wanted = windowAt(0L)
+            aidSnap = aid
+            cidSnap = cid
+            cacheSnap = ensureCache()
         }
-
-        val wanted = windowAt(0L)
-        // 把这一代的参数快照下来：下面的循环要发网络请求，期间别的线程可能已经 attach 掉。
-        val gen = generation
-        val aidSnap = aid
-        val cidSnap = cid
-        val cacheSnap = ensureCache()
-        val replies = ArrayList<DmSegMobileReply>(wanted.count())
-        var anySuccess = false
-        for (index in wanted) {
-            if (released || gen != generation) break
-            val reply = fetchOne(index, aidSnap, cidSnap, cacheSnap)
-            // 请求返回时这一代可能已作废：既不能把段号记进新代的已加载集合，也不能把旧段交给新代的 parser。
-            if (gen != generation) break
-            if (reply == null) continue
-            anySuccess = true
-            synchronized(loadedSegments) { loadedSegments.add(index) }
-            if (reply.elems.isNotEmpty()) replies.add(reply)
-        }
-        if (gen != generation) {
-            Logu.d("弹幕窗口", "起始窗口加载期间已切换到新的一代，丢弃这轮结果")
-            return false
-        }
-
-        // 「一段都没成功」与「成功但全空」是两件事，但对调用方来说结论一样：
-        // 不能靠窗口链路出弹幕了，回退旧版 XML（旧链路也是 segments.isEmpty() 就回退）。
-        if (replies.isEmpty()) {
-            if (!anySuccess) {
-                Logu.w("弹幕窗口", "起始窗口全部拉取失败（aid=$aid cid=$cid），回退 XML 弹幕")
-            } else {
-                Logu.d("弹幕窗口", "起始窗口全部为空（aid=$aid cid=$cid），回退 XML 弹幕")
+        return DanmakuFirstWindow.load(
+            wanted, { stopped(gen) }, { fetchOne(it, aidSnap, cidSnap, cacheSnap) },
+            { it.elems.isNotEmpty() }
+        ) { loaded, replies ->
+            synchronized(this) {
+                stopped(gen)?.let { return@synchronized it }
+                // 全空也是有效的首窗；空 parser 完成后可照常追加后面有内容的分段。
+                manager.loadFromProtobufSegments(replies)
+                managerRef = WeakReference(manager)
+                loadedSegments.addAll(loaded)
+                if (loaded.size < wanted.count()) {
+                    retryAfterMs = System.currentTimeMillis() + RETRY_DELAY_MS
+                    failedRange = wanted
+                }
+                windowReady = true
+                null
             }
-            return false
         }
-
-        manager.loadFromProtobufSegments(replies)
-        // 首窗口已经进 parser，现在才允许 ensureWindow 补拉后续分段（见 windowReady）。
-        windowReady = true
-        Logu.d(
-            "弹幕窗口",
-            "起始窗口已加载：segments=$wanted 非空=${replies.size}/${wanted.count()} 条数=" +
-                replies.sumOf { it.elems.size }
-        )
-        return true
     }
 
     /**
@@ -324,8 +283,9 @@ class DanmakuStreamLoader(
      * 内部只做一次「该区间 vs 已加载」的集合差；缺段才会排一次后台补拉（串行、可失败重试）。
      * 所以调用点在进度回调（每 30 秒或每次进度刷新）与 seek 之后各调一次即可，重复调用无副作用。
      */
+    @Synchronized
     fun ensureWindow(positionMs: Long) {
-        if (released) return
+        if (released || policy?.shouldLoad() == false) return
         // 窗口加载的显式开关：首窗口交付前、prepare 失败后都是 false（见 windowReady）。
         if (!windowReady) return
         if (managerRef?.get() == null) return
@@ -362,6 +322,7 @@ class DanmakuStreamLoader(
      *
      * @return true = 已经接管这次位置同步，调用方不必再调 [ensureWindow]
      */
+    @Synchronized
     fun rebuildWindow(positionMs: Long): Boolean {
         if (released) return false
         if (!windowReady) return false
@@ -450,17 +411,20 @@ class DanmakuStreamLoader(
                 val replies = ArrayList<DmSegMobileReply>(missing.size)
                 var failed = 0
                 for (index in missing) {
-                    if (released || gen != generation) return
+                    if (stopped(gen) != null) return
                     val reply = fetchOne(index, aidSnap, cidSnap, cacheSnap)
                     // 网络请求期间这一代可能已作废（切 P / 换视频 / 重进播放页）：
                     // 记进新代的 loadedSegments 会让新视频固定某段永远缺弹幕，
                     // 追加给新代 parser 则是串台。两种情况都只能整轮放弃。
-                    if (gen != generation) return
+                    if (stopped(gen) != null) return
                     if (reply == null) {
                         failed++
                         continue
                     }
-                    synchronized(loadedSegments) { loadedSegments.add(index) }
+                    synchronized(this) {
+                        if (stopped(gen) != null) return
+                        loadedSegments.add(index)
+                    }
                     if (reply.elems.isNotEmpty()) replies.add(reply)
                 }
                 if (replies.isNotEmpty()) {
@@ -469,7 +433,7 @@ class DanmakuStreamLoader(
                     // 追加必须回主线程：DanmakuView.addDanmaku 会直接改 DFM 的 handler 状态，
                     // 且 DanmakuManager 的 pending 队列按「主线程 / 渲染线程」假设写的。
                     CenterThreadPool.runOnUiThread {
-                        if (!released && gen == generation) manager.appendSegments(replies)
+                        if (stopped(gen) == null) manager.appendSegments(replies)
                     }
                     Logu.d(
                         "弹幕窗口",
@@ -477,11 +441,11 @@ class DanmakuStreamLoader(
                             replies.sumOf { it.elems.size }
                     )
                 }
-                if (failed > 0 && replies.isEmpty()) {
-                    // 一段都没成功：快速失败收手，只压同一窗口的冷却（见 ensureWindow）。
+                if (failed > 0) {
+                    // 即使部分成功，也别让失败的段在下一帧立刻重试：快速失败收手，只压同一窗口的冷却（见 ensureWindow）。
                     // 不再「等 15 秒再自己重试一轮」——旧实现在网络差时会让弹幕消失十几分钟。
                     retryAfterMs = System.currentTimeMillis() + RETRY_DELAY_MS
-                    failedRange = windowAt(lastPositionMs)
+                    failedRange = wanted
                     Logu.w("弹幕窗口", "补窗口失败（$failed/${missing.size} 段），本窗口 ${RETRY_DELAY_MS}ms 内不再重试")
                     return
                 }
@@ -491,7 +455,7 @@ class DanmakuStreamLoader(
         } finally {
             // 只有当前这一代才允许清标志：切视频时 attach 已经把 fetching 归零并起了新一代的
             // worker，旧 worker 收尾时再清一次会把新一代的「正在补」状态抹掉，导致重复起 worker。
-            if (gen == generation) fetching = false
+            synchronized(this) { if (gen == generation) fetching = false }
         }
     }
 
@@ -521,8 +485,9 @@ class DanmakuStreamLoader(
         }
         val bytes = DanmakuApi.getVideoDanmakuSegmentBytesWithRetry(aid, cid, segmentIndex)
             ?: return null
+        val parsed = runCatching { DanmakuApi.parseDanmakuSegment(bytes) }.getOrNull() ?: return null
         diskCache?.write(cid, segmentIndex, bytes)
-        return runCatching { DanmakuApi.parseDanmakuSegment(bytes) }.getOrNull()
+        return parsed
     }
 }
 

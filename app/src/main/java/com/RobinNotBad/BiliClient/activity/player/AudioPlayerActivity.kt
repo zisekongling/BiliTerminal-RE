@@ -1030,7 +1030,7 @@ class AudioPlayerActivity : BaseActivity() {
                     runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_err_no_stream)) }
                     return@run
                 }
-                PlayerApi.startDownloadingAudioOnly(info, pageIdx, qn, audioUrl)
+                PlayerApi.startDownloadingSelectedAudio(info, pageIdx, qn, pd)
                 runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_download_queued)) }
             } catch (t: Throwable) {
                 runOnUiThread { MsgUtil.showMsg(t.message ?: getString(R.string.audio_err_no_stream)) }
@@ -1649,7 +1649,7 @@ class AudioPlayerActivity : BaseActivity() {
                             failed++
                             continue
                         }
-                        PlayerApi.startDownloadingAudioOnly(info, pageIdx, qn, audioUrl)
+                        PlayerApi.startDownloadingSelectedAudio(info, pageIdx, qn, pd)
                         queued++
                     } catch (_: Throwable) {
                         failed++

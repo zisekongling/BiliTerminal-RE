@@ -602,7 +602,7 @@ object TerminalDialog {
         hint: String? = null,
         onConfirm: () -> Unit
     ): Progress {
-        val sheet = Sheet(context, title)
+        val sheet = Sheet(context, title, destructiveConfirmation = confirmIsDanger)
         sheet.addMessage(message)
 
         if (cancelText.isNotEmpty()) {
@@ -868,7 +868,8 @@ object TerminalDialog {
      */
     class Sheet internal constructor(
         context: Context,
-        title: String?
+        title: String?,
+        destructiveConfirmation: Boolean = false
     ) {
 
         val dialog: AlertDialog = SafeAlertDialog(context)
@@ -891,6 +892,10 @@ object TerminalDialog {
         /** 待渲染的按钮（文字 / 颜色 / 点击）。渲染推迟到 [prepareLayout]，先知道「一共几个」再决定一行还是两行。 */
         private class ButtonSpec(val label: String, val color: Int, val onClick: () -> Unit)
 
+        // #767 的设备字段来自反馈上报的 Build.DEVICE，并非商品型号；不泛化到其它华为手表。
+        private val protectActionRow = DialogSizing.needsSeparatedActions(
+            destructiveConfirmation, Build.BRAND, Build.DEVICE
+        )
         private val buttons = ArrayList<ButtonSpec>()
 
         /** 已渲染出来的按钮文字视图，供 [logButtonGeometry] 打日志（并排模式下它们多包了一层）。 */
@@ -1118,7 +1123,19 @@ object TerminalDialog {
             // ——先前那套 `fitButtonBar`（事后缩字号 / 把并排按钮改成均分宽度）整段删掉了。
             // 它本身就是 #125 里「按钮的最终几何与窗口测量来自两次不同时机」的嫌疑源：
             // 现在固定行高度、滚动区自然高度、按钮行高度三者都来自同一份尺寸，没有事后改动。
-            val parts = measureParts(box.width)
+            val measuredParts = measureParts(box.width)
+            // 极端字号/边距下，固定两行可能挤掉正文甚至第二个键；仅此兼容布局允许
+            // 两行与正文一起纵向滚动。仍然没有共享同一高度的「取消／移除」命中区。
+            val parts = if (protectActionRow && buttons.size == 2) {
+                val insideScroll = DialogSizing.scrollSeparatedActions(measuredParts, box.heightBudget)
+                val parent = if (insideScroll) container else content
+                if (buttonBar.parent !== parent) {
+                    (buttonBar.parent as ViewGroup).removeView(buttonBar)
+                    if (insideScroll) container.addView(buttonBar)
+                    else content.addView(buttonBar, content.indexOfChild(hintView))
+                }
+                if (insideScroll) measuredParts.copy(buttonBar = 0) else measuredParts
+            } else measuredParts
             val natural = naturalScrollHeight(box.width)
             // 高度只给预算（可用高度 × 94%），上下各留一点能「点外面取消」的空白；
             // 键盘弹起时再收到键盘上沿以上（ADJUST_RESIZE 对本窗口不生效，见 budgetAboveIme）。
@@ -1469,7 +1486,7 @@ object TerminalDialog {
          * 提示型）整行宽本来就没得切，三个以上并排又会把三字按钮挤成两行——都不如纵向堆叠。
          */
         private fun rowMode(): Boolean =
-            buttons.size == 2 &&
+            buttons.size == 2 && !protectActionRow &&
                 SharedPreferencesUtil.getBoolean(SettingsKeys.DIALOG_BUTTON_ROW, true)
 
         /**

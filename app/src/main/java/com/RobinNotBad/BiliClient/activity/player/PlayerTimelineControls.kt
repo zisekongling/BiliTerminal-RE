@@ -26,7 +26,6 @@ import com.RobinNotBad.BiliClient.player.PlayerSpeedPolicy
 import com.RobinNotBad.BiliClient.player.PlayerSurfaceRebindPolicy
 import com.RobinNotBad.BiliClient.player.rejectSpeedLockChange
 import com.RobinNotBad.BiliClient.player.speedLockState
-import com.RobinNotBad.BiliClient.player.SeekSettleHoldPolicy
 import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -79,6 +78,8 @@ internal fun PlayerActivity.refreshSeekButtons() {
  * 时长未知（直播 / 未 prepare）直接不动：夹到 0 或末尾会看起来像「点了没反应」或「莫名跳走」。
  */
 internal fun PlayerActivity.seekByStep(deltaSeconds: Int) {
+    // 点 ±N 秒仍在操作控制栏；即便已到首尾，也不能让上次点击的隐藏回调收走按钮。
+    autohideReset()
     val durationMs = if (isPrepared) video_all.toLong() else 0L
     val target = PlayerJumpTimePolicy.clampMs(
         PlayerSeekStepPolicy.offsetMs(video_now.toLong(), deltaSeconds),
@@ -102,12 +103,11 @@ internal fun PlayerActivity.progressChange() {
                 // 反馈 #383：IJK 的 seek 是异步的，跳转发起后的头几百毫秒（本地缓存在低端机上
                 // 可能到几秒）`currentPosition` 读到的还是**旧位置**。原实现无条件写回，于是进度条
                 // 「松手弹回拖动前、等落地再跳过去」——用户看到的就是拖动后乱跳。
-                // 读数还在起点那一侧就继续钉在 markSeekTarget 写入的目标上（判据见 SeekSettleHoldPolicy）。
-                val rawPosition = ijkPlayer?.let { (it.currentPosition + dashStartMs).toInt() } ?: video_now
-                val holdingSeekTarget = SeekSettleHoldPolicy.shouldHold(
-                    rawPosition, intendedSeekTargetMs, seekHoldFromMs,
-                    seekHoldUntilMs, nowElapsed, SEEK_SETTLE_TOLERANCE_MS
-                )
+                // 连点时旧落点可能出现在新目标的任一侧，此时不能只凭方向判定。
+                val nativePosition = ijkPlayer?.let { (it.currentPosition + dashStartMs).toInt() }
+                val rawPosition = nativePosition ?: video_now
+                val speed = if (longPressBoostSpeed > 0f) longPressBoostSpeed else currentSpeed
+                val holdingSeekTarget = nativePosition == null || seekReadback.shouldHold(rawPosition, nowElapsed, speed)
                 if (!holdingSeekTarget) {
                     video_now = rawPosition
                     // 跳转已经落地（贴住目标）、越过目标，或者等超了时限：保持期结束。
@@ -124,8 +124,6 @@ internal fun PlayerActivity.progressChange() {
                     }
                     if (intendedSeekTargetMs >= 0) {
                         intendedSeekTargetMs = -1
-                        seekHoldFromMs = -1
-                        seekHoldUntilMs = 0L
                     }
                 }
                 // 反馈 #215：缓存视频拖完进度条后"画面自己跳回"。用户拖动走 seekToVideo，会把
@@ -524,16 +522,14 @@ private fun PlayerActivity.rebuildDanmakuTimeline(position: Long): Boolean {
  * 不更新 `video_now` 的后果见 [seekToVideo]：弹幕时钟（媒体时钟）会继续按旧位置推进。
  */
 internal fun PlayerActivity.markSeekTarget(position: Long) {
-    // 反馈 #383：先记下「从哪儿跳的」，progressChange 靠它判断读数是不是还停在起点那一侧。
-    // 注意必须取改 video_now 之前的旧值——改完就只剩目标位置了。
-    seekHoldFromMs = video_now
-    seekHoldUntilMs = android.os.SystemClock.elapsedRealtime() + SEEK_HOLD_MAX_MS
+    val now = android.os.SystemClock.elapsedRealtime()
+    seekReadback.begin(video_now, position.toInt(), now, SEEK_SETTLE_TOLERANCE_MS)
     video_now = position.toInt()
     video_now_last = -1 // 让 progressChange 下一帧立刻按新位置刷新进度条/字幕
     // 记下目标与静默窗口：IJK 的 seek 是异步的，落地前 progressChange 读到的还是旧位置，
     // 没有这两项就会把一个正在落地的有意跳转记成「播放位置回跳」。
     intendedSeekTargetMs = position.toInt()
-    seekSettleUntilMs = android.os.SystemClock.elapsedRealtime() + SEEK_SETTLE_SUPPRESS_MS
+    seekSettleUntilMs = now + SEEK_SETTLE_SUPPRESS_MS
     // 片头/片尾判定同样要等 seek 落地，否则 progressChange 把 video_now 拉回旧位置后
     // 会被立刻再判一次（「跳完又跳回去」）。只由自动跳过自己起静默期：用户主动拖动的落点
     // 已经被 onUserSeekTo 正式记为「已处理」，不需要时间兜底，也不该因为拖一下

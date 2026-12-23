@@ -109,7 +109,7 @@ object VideoQuickCache {
                                 CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("该视频没有可用的音频流")) }
                                 return@run
                             }
-                            PlayerApi.startDownloadingAudioOnly(videoInfo, 0, qnValues[0], playerData.audioUrl!!)
+                            PlayerApi.startDownloadingSelectedAudio(videoInfo, 0, qnValues[0], playerData)
                             CenterThreadPool.runOnUiThread { MsgUtil.showMsg(UiText.of("已开始缓存音频")) }
                         } else {
                             // 反馈 #468：同上，拿不到音频清晰度时给句提示，别静默

@@ -52,4 +52,59 @@ object SeekSettleHoldPolicy {
         // 正向跳转：读数还在目标之前 = 没落地；反向跳转：读数还在目标之后 = 没落地。
         return if (targetMs >= fromMs) rawMs < targetMs else rawMs > targetMs
     }
+
+    /**
+     * 一次 seek 保留原本的方向/关键帧容差。前一次还未落地又 seek 时，IJK 的读数不带请求编号，
+     * 可能是旧起点或某次中间落点，不能再把「越过最新目标」当作成功。只在这段有限窗口内：
+     * 先等最新目标附近的读数，再只接纳从已确认位置按播放速度正常推进的读数。即使中间某次
+     * 目标恰好等于最终目标，下一拍迟到的旧落点也不会把进度/字幕拉走。
+     */
+    class Window {
+        private var target = -1
+        private var from = -1
+        private var until = 0L
+        private var overlapping = false
+        private var tolerance = DEFAULT_TOLERANCE_MS
+        private var confirmed = -1
+        private var confirmedAt = 0L
+
+        fun begin(visibleMs: Int, targetMs: Int, nowMs: Long, toleranceMs: Int = DEFAULT_TOLERANCE_MS) {
+            overlapping = target >= 0 && nowMs < until
+            from = visibleMs
+            target = targetMs
+            until = nowMs + DEFAULT_MAX_HOLD_MS
+            confirmed = -1
+            // 不要把上一个 3 秒步长的旧目标也算作「贴住新目标」。
+            val distance = abs(targetMs.toLong() - visibleMs)
+            tolerance = if (overlapping && distance > 0)
+                minOf(toleranceMs.toLong(), distance / 2).toInt() else toleranceMs
+        }
+
+        fun shouldHold(rawMs: Int, nowMs: Long, speed: Float): Boolean {
+            if (target < 0 || nowMs >= until) {
+                target = -1
+                return false
+            }
+            if (!overlapping) {
+                val hold = SeekSettleHoldPolicy.shouldHold(rawMs, target, from, until, nowMs, tolerance)
+                if (!hold) target = -1
+                return hold
+            }
+            if (confirmed < 0) {
+                if (abs(rawMs.toLong() - target) > tolerance) return true
+            } else {
+                // 缓冲停在原地是合法的；允许一个采样周期的抖动，不允许无故跳到旧位置。
+                val delta = rawMs.toLong() - confirmed
+                if (delta < -SAMPLE_JITTER_MS ||
+                    delta > (nowMs - confirmedAt) * speed.toDouble() + SAMPLE_JITTER_MS) return true
+            }
+            confirmed = rawMs
+            confirmedAt = nowMs
+            return false
+        }
+
+        private companion object {
+            const val SAMPLE_JITTER_MS = 250L
+        }
+    }
 }
