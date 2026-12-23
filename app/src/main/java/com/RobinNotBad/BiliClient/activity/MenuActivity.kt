@@ -97,6 +97,9 @@ class MenuActivity : BaseActivity() {
     private val unreadObserver: (Int) -> Unit = { total -> applyMessageButtonText(total) }
 
     companion object {
+        /** 只用于由菜单临时打开的短视频，不写入启动页偏好。 */
+        internal const val EXTRA_MENU_CHILD = "com.RobinNotBad.BiliClient.extra.MENU_CHILD"
+
         val btnNames: Map<String, Pair<String, Class<out InstanceActivity>>> = LinkedHashMap<String, Pair<String, Class<out InstanceActivity>>>().apply {
             put("recommend", Pair(UiText.of("推荐"), RecommendActivity::class.java))
             put("short_video", Pair(UiText.of("短视频"), ShortVideoPlayerActivity::class.java))
@@ -1329,6 +1332,16 @@ class MenuActivity : BaseActivity() {
 
     private fun killAndJump(name: String) {
         if (btnNames.containsKey(name) && name != from) {
+            val intent = Intent()
+            intent.setClass(this@MenuActivity, btnNames[name]!!.second)
+            intent.putExtra("from", name)
+            if (name == "short_video") {
+                // 保留原主页和当前菜单实例。普通返回、系统滑退和播放页自己 finish 都自然回菜单。
+                intent.putExtra(EXTRA_MENU_CHILD, true)
+                intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                startActivity(intent)
+                return
+            }
             // 工具页（短链跳转、私有功能「扫一扫」这类可选菜单项）跳转前不杀下层页面。
             // 这类页是用完就退的工具，用户从它（或它扫出来的页面）返回时应该回到原来在看的
             // 那一页；一旦把下层 finish 掉，工具页就成了任务栈里唯一的一页，它一退出整个任务
@@ -1343,9 +1356,6 @@ class MenuActivity : BaseActivity() {
                 }
             }
 
-            val intent = Intent()
-            intent.setClass(this@MenuActivity, btnNames[name]!!.second)
-            intent.putExtra("from", name)
             startActivity(intent)
             // 26.11.09：这里原来在低性能设备上 `Glide.get(...).clearMemory()`（「更积极地清理Glide内存」）。
             // 已去掉，与 VideoInfoActivity 那次是同一个理由：
