@@ -31,6 +31,7 @@ import com.RobinNotBad.BiliClient.util.RecommendPagePolicy.FIRST_PAGE
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.recommend.BlockedKeywordStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendBatchStore
+import com.RobinNotBad.BiliClient.util.recommend.RecommendCursorPolicy
 import com.RobinNotBad.BiliClient.util.recommend.RecommendDedupStore
 import com.RobinNotBad.BiliClient.util.recommend.RecommendFilter
 import com.RobinNotBad.BiliClient.util.recommend.RecommendLockSessions
@@ -276,7 +277,7 @@ class RecommendActivity : RefreshMainActivity() {
 
         // 刷新后必须停在顶部（反馈 #349）：由 addRecommend 在这批数据真正上屏后消费
         scrollToTopOnNextBatch = true
-        addRecommend()
+        addRecommend(OptionalFeatures.APP_RECOMMEND_SCENE_REFRESH)
     }
 
     private fun toggleRecommendationLock() {
@@ -534,7 +535,7 @@ class RecommendActivity : RefreshMainActivity() {
         syncRestoreRow()
     }
 
-    private fun addRecommend() {
+    private fun addRecommend(appScene: Int = if (firstRefresh) OptionalFeatures.APP_RECOMMEND_SCENE_INIT else OptionalFeatures.APP_RECOMMEND_SCENE_LOAD_MORE) {
         if (!ownsRecommendationSession() || loading || lockRestorePending) return
         if (videoCardList == null) videoCardList = ArrayList()
         loading = true
@@ -570,7 +571,7 @@ class RecommendActivity : RefreshMainActivity() {
                 for (attempt in 0..RecommendPagePolicy.MAX_DEDUP_SKIP_PAGES) {
                     if (generation != loadGeneration) return@run
                     if (requestAccountGeneration != NetWorkUtil.getAccountGeneration()) break
-                    val batch = fetchBatch(source, curFreshType, curPage, pageSize, curAppCursor)
+                    val batch = fetchBatch(source, curFreshType, curPage, pageSize, curAppCursor, appScene)
                     val rawNextPage = RecommendPagePolicy.nextPage(curPage)
                     if (rawNextPage > RecommendPagePolicy.MAX_SESSION_PAGE) {
                         RecommendApi.rotateUniqId()
@@ -703,16 +704,18 @@ class RecommendActivity : RefreshMainActivity() {
         freshType: Int,
         page: Int,
         pageSize: Int,
-        requestAppCursor: String
+        requestAppCursor: String,
+        appScene: Int
     ): FetchBatchResult = when (source) {
-        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize, requestAppCursor)
+        RecommendSource.MIXED -> fetchMixed(freshType, page, pageSize, requestAppCursor, appScene)
         RecommendSource.APP -> {
-            val app = fetchApp(requestAppCursor)
+            val app = fetchApp(requestAppCursor, appScene)
             if (app.cards.isNotEmpty()) {
                 app
             } else {
-                // APP 源失败或空结果回退网页源时，不覆写当前 appCursor。
-                FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
+                // 整页被过滤时 APP 源也可能给出可前进的下一游标：即使本批回退网页源，
+                // 也要把候选带回调用方，否则游标原地不动，后续请求只会反复拉同一批。
+                FetchBatchResult(fetchWeb(freshType, page, pageSize), app.nextAppCursor)
             }
         }
         RecommendSource.WEB -> FetchBatchResult(fetchWeb(freshType, page, pageSize), null)
@@ -725,12 +728,17 @@ class RecommendActivity : RefreshMainActivity() {
     }
 
     /** APP 源一批；失败只记日志并返回空与 null 候选游标，由调用方决定退回网页源还是报错。 */
-    private fun fetchApp(requestAppCursor: String): FetchBatchResult {
+    private fun fetchApp(requestAppCursor: String, appScene: Int): FetchBatchResult {
         val list = ArrayList<VideoCard>()
         return try {
-            val nextCursor = AppRecommendApi.getRecommend(list, requestAppCursor)
-            // 成功但为空时不推进游标，避免旧空回包把已生效游标回退/污染。
-            FetchBatchResult(list, if (list.isNotEmpty()) nextCursor else null)
+            val nextCursor = AppRecommendApi.getRecommend(list, requestAppCursor, appScene)
+            // 回调返回非空 out 不代表游标有效，空/原样返回也可能是失败后的兜底。
+            // 只有确实前进到另一个有效游标才采纳，避免原地打转或回退到起始位。
+            val nextCandidate = RecommendCursorPolicy.advanceCandidate(
+                requestAppCursor, nextCursor, AppRecommendApi.CURSOR_START
+            )
+            // 成功但未前进时不推进游标，避免旧回包把已生效游标回退/污染。
+            FetchBatchResult(list, nextCandidate)
         } catch (e: Exception) {
             Logu.w("APP 推荐流拉取失败：" + e)
             FetchBatchResult(emptyList(), null)
@@ -738,7 +746,7 @@ class RecommendActivity : RefreshMainActivity() {
     }
 
     /**
-     * 混合源：两路各拉一批再交替合流。
+     * 混合源：两路并发各拉一批再交替合流。
      *
      * 只有「网页源报错 **且** APP 源也没内容」才把异常抛出去，让页面走既有的 loadFail
      * （提示、重试都是现成的）；任何一路有内容就照常出列表——推荐流少一半也比空屏好。
@@ -747,8 +755,10 @@ class RecommendActivity : RefreshMainActivity() {
         freshType: Int,
         page: Int,
         pageSize: Int,
-        requestAppCursor: String
+        requestAppCursor: String,
+        appScene: Int
     ): FetchBatchResult {
+        val appFuture = CenterThreadPool.supplyAsyncWithFuture { fetchApp(requestAppCursor, appScene) }
         var webError: Exception? = null
         val web: List<VideoCard>? = try {
             fetchWeb(freshType, page, pageSize)
@@ -757,7 +767,12 @@ class RecommendActivity : RefreshMainActivity() {
             Logu.w("混合源的网页一路拉取失败：" + e)
             null
         }
-        val app = fetchApp(requestAppCursor)
+        val app = try {
+            appFuture.get() ?: FetchBatchResult(emptyList(), null)
+        } catch (e: Exception) {
+            Logu.w("混合源的 APP 一路等待异常：" + e)
+            FetchBatchResult(emptyList(), null)
+        }
         if (webError != null && app.cards.isEmpty()) throw webError!!
         return FetchBatchResult(RecommendMixer.mix(web, app.cards), app.nextAppCursor)
     }
@@ -854,7 +869,17 @@ class RecommendActivity : RefreshMainActivity() {
     private fun reduceRecommend(card: VideoCard) {
         CenterThreadPool.run {
             try {
-                val code = FeedbackApi.dislike(card.aid, card.upMid, card.trackId, FeedbackApi.REASON_CONTENT)
+                val optionalCode = OptionalFeatures.optionalRecommendDislike(
+                    card.aid,
+                    card.upMid,
+                    card.bvid ?: "",
+                    card.trackId ?: ""
+                )
+                val code = if (optionalCode != OptionalFeatures.OPTIONAL_DISLIKE_UNHANDLED) {
+                    optionalCode
+                } else {
+                    FeedbackApi.dislike(card.aid, card.upMid, card.trackId, FeedbackApi.REASON_CONTENT)
+                }
                 CenterThreadPool.runOnUiThread {
                     if (code == 0) {
                         val list = videoCardList

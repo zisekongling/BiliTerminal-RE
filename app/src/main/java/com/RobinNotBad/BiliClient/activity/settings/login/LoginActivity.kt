@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.viewpager.ViewPagerFragmentAdapter
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 class LoginActivity : BaseActivity() {
@@ -23,8 +24,13 @@ class LoginActivity : BaseActivity() {
         val viewPager = findViewById<ViewPager>(R.id.viewPager)
         val fragmentList = ArrayList<androidx.fragment.app.Fragment>()
         fragmentList.add(QRLoginFragment.newInstance(from_setup))
-        fragmentList.add(PasswordLoginFragment.newInstance(from_setup))
-        fragmentList.add(SMSLoginFragment.newInstance(from_setup))
+        fragmentList.add(
+            OptionalFeatures.optionalLoginPasswordFragment(from_setup)
+                ?: PasswordLoginFragment.newInstance(from_setup)
+        )
+        if (!OptionalFeatures.hideSmsLoginTab()) {
+            fragmentList.add(SMSLoginFragment.newInstance(from_setup))
+        }
         fragmentList.add(BrowserLoginFragment.newInstance(from_setup))
 
         viewPager.offscreenPageLimit = fragmentList.size

@@ -241,8 +241,16 @@ class RecommendPageFeedSource(
     /** APP 源一批；失败只记日志并返回空，由调用方决定退回网页源还是报错。 */
     private fun fetchApp(): List<VideoCard> {
         val list = ArrayList<VideoCard>()
+        val scene = if (appCursor == AppRecommendApi.CURSOR_START) {
+            OptionalFeatures.APP_RECOMMEND_SCENE_INIT
+        } else {
+            OptionalFeatures.APP_RECOMMEND_SCENE_LOAD_MORE
+        }
         return try {
-            appCursor = AppRecommendApi.getRecommend(list, appCursor)
+            val next = AppRecommendApi.getRecommend(list, appCursor, scene)
+            if (list.isNotEmpty()) {
+                appCursor = next
+            }
             list
         } catch (e: Exception) {
             Logu.w(TAG, "APP 推荐流拉取失败：${e.message}")
@@ -250,8 +258,9 @@ class RecommendPageFeedSource(
         }
     }
 
-    /** 混合源：两路各拉一批再交替合流；只有「网页报错且 APP 也空」才把异常抛出去。 */
+    /** 混合源：两路并发各拉一批再交替合流；只有「网页报错且 APP 也空」才把异常抛出去。 */
     private fun fetchMixed(): List<VideoCard> {
+        val appFuture = CenterThreadPool.supplyAsyncWithFuture { fetchApp() }
         var webError: Exception? = null
         val web: List<VideoCard>? = try {
             fetchWeb()
@@ -260,7 +269,12 @@ class RecommendPageFeedSource(
             Logu.w(TAG, "混合源的网页一路拉取失败：${e.message}")
             null
         }
-        val app = fetchApp()
+        val app = try {
+            appFuture.get() ?: emptyList()
+        } catch (e: Exception) {
+            Logu.w(TAG, "混合源的 APP 一路等待异常：${e.message}")
+            emptyList()
+        }
         if (webError != null && app.isEmpty()) throw webError!!
         return RecommendMixer.mix(web, app)
     }

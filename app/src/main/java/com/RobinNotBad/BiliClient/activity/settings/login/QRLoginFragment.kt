@@ -27,6 +27,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.QrZoomLevel
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.google.android.material.card.MaterialCardView
 import org.json.JSONException
 import org.json.JSONObject
@@ -42,7 +43,7 @@ class QRLoginFragment : BaseFragment() {
     var timer: Timer? = null
     var need_refresh: Boolean = false
     var from_setup: Boolean = false
-    var isTVMode: Boolean = false
+    var isTVMode: Boolean = true
 
     /** 本轮轮询已经发出的次数，用来对齐官方的分档节奏与总量上限。 */
     private var pollCount = 0
@@ -181,18 +182,39 @@ class QRLoginFragment : BaseFragment() {
         }
 
         val switchToSmsBtn = view.findViewById<MaterialCardView>(R.id.switchToSmsBtn)
-        switchToSmsBtn.setOnClickListener {
-            activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 2
+        if (com.RobinNotBad.BiliClient.util.OptionalFeatures.hideSmsLoginTab()) {
+            switchToSmsBtn.visibility = View.GONE
+        } else {
+            switchToSmsBtn.setOnClickListener {
+                activity?.findViewById<ViewPager>(R.id.viewPager)?.currentItem = 2
+            }
         }
 
         val loginModeSwitch = view.findViewById<MaterialCardView>(R.id.loginModeSwitch)
         loginModeSwitch.setOnClickListener {
             // 一次点击就要重建二维码并重启轮询：卡片在取码期间由 refreshQrCode() 禁用，
             // 否则连点会算两次模式、并起两套 Timer 打同一张码
-            isTVMode = !isTVMode
-            updateModeUI()
-            stopPolling()
-            if (isAdded) refreshQrCode()
+            if (isTVMode) {
+                TerminalDialog.confirm(
+                    context = requireContext(),
+                    title = getString(R.string.login_switch_web_confirm_title),
+                    message = getString(R.string.login_switch_web_confirm_message),
+                    confirmText = getString(R.string.login_switch_web_confirm_ok),
+                    cancelText = getString(R.string.login_switch_web_confirm_cancel),
+                    confirmIsDanger = false
+                ) {
+                    if (!isAdded) return@confirm
+                    isTVMode = false
+                    updateModeUI()
+                    stopPolling()
+                    refreshQrCode()
+                }.show()
+            } else {
+                isTVMode = true
+                updateModeUI()
+                stopPolling()
+                if (isAdded) refreshQrCode()
+            }
         }
 
         val helpIcon = view.findViewById<ImageView>(R.id.helpIcon)
@@ -215,8 +237,9 @@ class QRLoginFragment : BaseFragment() {
             }
         }
 
-        // 首帧就按默认档位（中号，与布局里的 0.15/0.85 一致）写好两条 Guideline
+        // 首帧就按默认档位（中号，与布局里的 0.15/0.85 一致）写好两条 Guideline，并同步当前扫码模式文案
         applyQrScale()
+        updateModeUI()
 
         if (isAdded) refreshQrCode()
     }

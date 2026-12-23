@@ -106,6 +106,19 @@ public class AppTokenRefreshApi {
      */
     public static RefreshResult refreshAppToken(boolean force) throws IOException, JSONException {
         synchronized (RefreshGuard.LOCK) {
+            int optionalCode = com.RobinNotBad.BiliClient.util.OptionalFeatures.refreshOptionalAppToken(force);
+            if (optionalCode != com.RobinNotBad.BiliClient.util.OptionalFeatures.OPTIONAL_TOKEN_UNHANDLED) {
+                switch (optionalCode) {
+                    case com.RobinNotBad.BiliClient.util.OptionalFeatures.OPTIONAL_TOKEN_OK:
+                        return RefreshResult.OK;
+                    case com.RobinNotBad.BiliClient.util.OptionalFeatures.OPTIONAL_TOKEN_NEED_LOGIN:
+                        return RefreshResult.NEED_LOGIN;
+                    case com.RobinNotBad.BiliClient.util.OptionalFeatures.OPTIONAL_TOKEN_MISMATCH:
+                        return RefreshResult.MISMATCH;
+                    default:
+                        return RefreshResult.RETRY;
+                }
+            }
             long nowMs = System.currentTimeMillis();
             long lastRefresh = SharedPreferencesUtil.getLong(SharedPreferencesUtil.app_token_last_refresh, AppTokenRefreshPolicy.NO_REFRESH);
             long expiresAt = SharedPreferencesUtil.getLong(SharedPreferencesUtil.app_token_expires_at, AppTokenRefreshPolicy.NO_REFRESH);

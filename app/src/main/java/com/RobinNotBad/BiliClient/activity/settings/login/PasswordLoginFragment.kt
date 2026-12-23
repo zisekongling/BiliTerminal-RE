@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.util.AccountManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PasswordEncryptUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
@@ -96,10 +97,15 @@ class PasswordLoginFragment : BaseFragment() {
             startCaptcha()
         }
 
-        switchToSmsBtn.setOnClickListener {
-            if (activity != null) {
-                val viewPager = activity!!.findViewById<ViewPager>(R.id.viewPager)
-                viewPager?.currentItem = 2
+        if (OptionalFeatures.hideSmsLoginTab()) {
+            // 隐藏短信页后索引 2 已经是浏览器登录；入口也必须收起，不能留下跳到别的页面的假按钮。
+            switchToSmsBtn.visibility = View.GONE
+        } else {
+            switchToSmsBtn.setOnClickListener {
+                if (activity != null) {
+                    val viewPager = activity!!.findViewById<ViewPager>(R.id.viewPager)
+                    viewPager?.currentItem = 2
+                }
             }
         }
     }
@@ -232,18 +238,18 @@ class PasswordLoginFragment : BaseFragment() {
                 val cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
 
                 val tokenInfo = if (loginData != null) loginData.optJSONObject("token_info") else null
-                var refreshToken = if (tokenInfo != null) tokenInfo.optString("refresh_token", "") else ""
-                if (refreshToken.isEmpty() && loginData != null) {
+                var refreshToken = if (tokenInfo != null && !tokenInfo.isNull("refresh_token")) tokenInfo.optString("refresh_token", "") else ""
+                if ((refreshToken.isEmpty() || refreshToken == "null") && loginData != null && !loginData.isNull("refresh_token")) {
                     refreshToken = loginData.optString("refresh_token", "")
                 }
+                if (refreshToken == "null") refreshToken = ""
 
-                // 账号密码登录走的是 App 接口，响应 data/token_info 里本来就带 access_token（App 令牌）。
-                // 以前只取了 refresh_token 就丢掉它，导致「没走网页登录就一直没有 access_key」，
-                // 依赖 App 令牌的接口只能再让用户去网页登录一次。
-                var accessKey = if (tokenInfo != null) tokenInfo.optString("access_token", "") else ""
-                if (accessKey.isEmpty() && loginData != null) {
+                // web 端点可能不返回 access_token，显式过滤 JSON null；缺失时传空串交由 AccountManager 清空残留
+                var accessKey = if (tokenInfo != null && !tokenInfo.isNull("access_token")) tokenInfo.optString("access_token", "") else ""
+                if ((accessKey.isEmpty() || accessKey == "null") && loginData != null && !loginData.isNull("access_token")) {
                     accessKey = loginData.optString("access_token", "")
                 }
+                if (accessKey == "null") accessKey = ""
 
                 // mid 从 Cookie 里读：原来直接 .toLong()，Cookie 缺 DedeUserID 时抛
                 // NumberFormatException，异常被外层 catch 掉，用户看到的是「登录成功但处理异常」

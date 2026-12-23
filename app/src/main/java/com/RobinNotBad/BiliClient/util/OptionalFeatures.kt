@@ -2197,6 +2197,155 @@ object OptionalFeatures {
         }
     }
 
+    // ==================== 可选登录页与推荐 / 会话刷新挂点 ====================
+
+    /** APP 推荐流请求场景：首屏加载 / 手动刷新 / 上拉翻页。 */
+    const val APP_RECOMMEND_SCENE_INIT = 0
+    const val APP_RECOMMEND_SCENE_REFRESH = 1
+    const val APP_RECOMMEND_SCENE_LOAD_MORE = 2
+
+    /** 可选负反馈未接管时的哨兵返回值。 */
+    const val OPTIONAL_DISLIKE_UNHANDLED = Int.MIN_VALUE
+    /** 可选负反馈已接管但请求失败；不得再回退到另一条通道重复提交。 */
+    const val OPTIONAL_DISLIKE_FAILED = -2
+
+    /** 可选令牌刷新结果码（与 AppTokenRefreshApi.RefreshResult 一一对应；-1 表示未接管）。 */
+    const val OPTIONAL_TOKEN_UNHANDLED = -1
+    const val OPTIONAL_TOKEN_OK = 0
+    const val OPTIONAL_TOKEN_RETRY = 1
+    const val OPTIONAL_TOKEN_NEED_LOGIN = 2
+    const val OPTIONAL_TOKEN_MISMATCH = 3
+
+    /** 可选密码登录页 Fragment；公开构建恒返回 null，沿用默认页。 */
+    @JvmStatic
+    fun optionalLoginPasswordFragment(fromSetup: Boolean): Fragment? {
+        return try {
+            holderMethod("optionalLoginPasswordFragment", java.lang.Boolean.TYPE)
+                ?.invoke(null, fromSetup) as? Fragment
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "optionalLoginPasswordFragment failed: " + e.message)
+            null
+        }
+    }
+
+    /** 是否隐藏独立的短信登录入口；公开构建恒返回 false。 */
+    @JvmStatic
+    fun hideSmsLoginTab(): Boolean {
+        return try {
+            holderMethod("hideSmsLoginTab")?.invoke(null) == true
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "hideSmsLoginTab failed: " + e.message)
+            false
+        }
+    }
+
+    /** 私有侧是否已具备可用的推荐流凭据（或兜底能力）；公开构建恒返回 false。 */
+    @JvmStatic
+    fun hasOptionalAppRecommendCredential(): Boolean {
+        return try {
+            holderMethod("hasOptionalAppRecommendCredential")?.invoke(null) == true
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "hasOptionalAppRecommendCredential failed: " + e.message)
+            false
+        }
+    }
+
+    /**
+     * 可选 APP 推荐流拉取；返回非 null 游标表示已接管，返回 null 时调用方回退默认实现。
+     */
+    @JvmStatic
+    fun fetchOptionalAppRecommend(out: MutableList<VideoCard>, cursor: String, scene: Int): String? {
+        // 先暂存，只有私有实现正常返回才发布到调用方的列表。若已经写了一半再抛异常，
+        // 既不能留下半批卡片，也不能回退公共请求把同一批内容追加第二遍。
+        val staged = ArrayList<VideoCard>()
+        return try {
+            val method = holderMethod(
+                "fetchOptionalAppRecommend",
+                java.util.List::class.java,
+                String::class.java,
+                Integer.TYPE
+            ) ?: return null
+            (method.invoke(null, staged, cursor, scene) as? String)?.also { out.addAll(staged) }
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "fetchOptionalAppRecommend failed: " + e.message)
+            // 私有实现可能已经发出请求，返回原游标表示本轮不再回退；调用方拿不到卡片时仍会展示网页源。
+            cursor
+        }
+    }
+
+    /**
+     * 可选推荐流负反馈提交；返回 [OPTIONAL_DISLIKE_UNHANDLED] 表示未接管，调用方回退默认实现。
+     */
+    @JvmStatic
+    fun optionalRecommendDislike(aid: Long, upMid: Long, bvid: String, trackId: String): Int {
+        val method = holderMethod(
+            "optionalRecommendDislike",
+            java.lang.Long.TYPE,
+            java.lang.Long.TYPE,
+            String::class.java,
+            String::class.java
+        ) ?: return OPTIONAL_DISLIKE_UNHANDLED
+        return try {
+            (method.invoke(null, aid, upMid, bvid, trackId) as? Int) ?: OPTIONAL_DISLIKE_FAILED
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "optionalRecommendDislike failed: " + e.message)
+            // 调用可能已经落地才抛错，回退到 Web 接口会二次提交「不感兴趣」。
+            OPTIONAL_DISLIKE_FAILED
+        }
+    }
+
+    /**
+     * 可选令牌刷新实现（调用方已持有 RefreshGuard.LOCK）。
+     * 返回 [OPTIONAL_TOKEN_UNHANDLED] 表示未接管，调用方回退默认实现。
+     */
+    @JvmStatic
+    fun refreshOptionalAppToken(force: Boolean): Int {
+        return try {
+            (holderMethod("refreshOptionalAppToken", java.lang.Boolean.TYPE)
+                ?.invoke(null, force) as? Int) ?: OPTIONAL_TOKEN_UNHANDLED
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "refreshOptionalAppToken failed: " + e.message)
+            OPTIONAL_TOKEN_UNHANDLED
+        }
+    }
+
+    /**
+     * 可选令牌刷新硬期限判定；返回 null 时沿用公开侧默认策略。
+     */
+    @JvmStatic
+    fun shouldForceAppTokenByDeadline(lastOkMs: Long, nowMs: Long): Boolean? {
+        return try {
+            holderMethod(
+                "shouldForceAppTokenByDeadline",
+                java.lang.Long.TYPE,
+                java.lang.Long.TYPE
+            )?.invoke(null, lastOkMs, nowMs) as? Boolean
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "shouldForceAppTokenByDeadline failed: " + e.message)
+            null
+        }
+    }
+
+    /** 账号切换、登录或退出后的可选清理回调。 */
+    @JvmStatic
+    fun onAccountStateReset(reason: String) {
+        try {
+            holderMethod("onAccountStateReset", String::class.java)?.invoke(null, reason)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "onAccountStateReset failed: " + e.message)
+        }
+    }
+
+    /** 单轮刷新周期完成后的可选收尾回调。 */
+    @JvmStatic
+    fun onRefreshCycleCompleted(webRefreshed: Boolean) {
+        try {
+            holderMethod("onRefreshCycleCompleted", java.lang.Boolean.TYPE)
+                ?.invoke(null, webRefreshed)
+        } catch (e: Throwable) {
+            Logu.w("OptionalFeatures", "onRefreshCycleCompleted failed: " + e.message)
+        }
+    }
     /**
      * 特殊登录「导入模式」的可选额外入口文案；公开构建返回 null（不展示入口）。
      */

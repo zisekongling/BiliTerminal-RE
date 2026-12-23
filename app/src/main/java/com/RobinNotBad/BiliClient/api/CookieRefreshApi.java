@@ -252,6 +252,12 @@ public class CookieRefreshApi {
      * @return true 表示「没有待确认的」或「已经确认掉」；false 表示这次没确认成功，可稍后重试
      */
     public static boolean confirmPendingRefresh() {
+        synchronized (RefreshGuard.LOCK) {
+            return confirmPendingRefreshLocked();
+        }
+    }
+
+    private static boolean confirmPendingRefreshLocked() {
         String pending = AccountManager.getPendingConfirm();
         if (pending.isEmpty()) return true;
 
