@@ -483,20 +483,8 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     internal var seekSettleUntilMs: Long = 0L
 
-    /**
-     * 最近一次有意跳转**发起时**的位置（毫秒），配合 [intendedSeekTargetMs] 判断读数落在目标哪一侧。
-
-     * -1 表示没有待落地的跳转。写入口只有 [markSeekTarget]。
-     */
-    internal var seekHoldFromMs: Int = -1
-
-    /**
-     * 「钉住目标位置」的截止时刻（[android.os.SystemClock.elapsedRealtime]），见 [SeekSettleHoldPolicy]。
-     *
-     * 与 [seekSettleUntilMs] 不是一回事：那个只是「不把这段回落记成回跳」的日志静默期（1.5s），
-     * 这个真的要拦住 `video_now` 的写入（最多 [SEEK_HOLD_MAX_MS]）。
-     */
-    internal var seekHoldUntilMs: Long = 0L
+    /** IJK 位置读数落地判定；连续点按时最新 UI 目标不等于解码器起点（站内反馈 744）。 */
+    internal val seekReadback = SeekSettleHoldPolicy.Window()
 
     /** 播放页触摸锁定的当前状态（状态转移见 [PlayerLockPolicy]）。 */
     internal var lockPhase = PlayerLockPolicy.Phase.UNLOCKED
