@@ -118,6 +118,7 @@ internal class PlayerMediaControls(
         val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         var actions = (PlaybackState.ACTION_PLAY.toLong()
                 or PlaybackState.ACTION_PAUSE.toLong()
+                or PlaybackState.ACTION_PLAY_PAUSE.toLong()
                 or PlaybackState.ACTION_SEEK_TO.toLong()
                 or PlaybackState.ACTION_SKIP_TO_NEXT.toLong()
                 or PlaybackState.ACTION_SKIP_TO_PREVIOUS.toLong())
