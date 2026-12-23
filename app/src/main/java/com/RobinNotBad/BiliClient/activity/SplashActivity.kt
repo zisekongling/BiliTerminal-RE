@@ -444,6 +444,13 @@ class SplashActivity : Activity() {
         CenterThreadPool.run {
             if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.setup, false)) {
                 try {
+                    // 先在启动后台线程修复本地账号，首屏和后面的续期分流都要读修复后的 mid。
+                    // 不依赖网络，也不能先用可能丢失的 mid 决定是否恢复。
+                    try {
+                        AccountManager.restoreCurrentAccount()
+                    } catch (e: Exception) {
+                        Log.w("Splash", "启动账号元数据修复失败", e)
+                    }
                     // 启动页：菜单设置里勾选的那一项；缺省为「推荐」。
                     // loadMenuStart 内部会纠正失效配置（选中项已被移入未启用 → 改回默认并写回）
                     val enabled = SharedPreferencesUtil.loadMenuEnabled()
@@ -499,19 +506,13 @@ class SplashActivity : Activity() {
                     // 断网时不发起任何启动网络请求：AppInfoApi.check 失败会弹「终端接口出现问题」，
                     // Cookie 刷新 / 公告 / 统计也只会一路超时——这些都留到下次有网启动再做。
                     if (online) {
-                        if (SharedPreferencesUtil.getLong("mid", 0) != 0L) {
+                        if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L) > 0L) {
                             CenterThreadPool.run {
-                                // 26.11.22：先把启动元数据修一遍，再补发上一轮没发出去的 confirm。
-                                // 这两步是「半死状态」的唯一解药：mid=0、csrf 与 bili_jct 不一致、
-                                // refresh_token 丢了但账号快照里还有——三种都会让刷新链路直接放弃，
-                                // 表现就是「明明还登录着，却再也不续期，最后掉登录」。
+                                // 仅在有网且当前仍是登录账号时补发 confirm 和检查续期。
                                 try {
-                                    if (AccountManager.restoreCurrentAccount()) {
-                                        Log.i("Splash", "已修复启动元数据（mid/csrf/refresh_token）")
-                                    }
                                     CookieRefreshApi.confirmPendingRefresh()
                                 } catch (e: Exception) {
-                                    Log.w("Splash", "启动元数据修复失败: ${e.message}")
+                                    Log.w("Splash", "补发续期确认失败: ${e.message}")
                                 }
                                 // 按凭证类型分流：TV/APP 登录（有 access_key）走统一的 APP token 刷新，
                                 // 该接口会同时刷新 access_token 与 cookies；Web 登录走 web cookie 刷新。
