@@ -340,8 +340,7 @@ internal fun PlayerActivity.scheduleDoubleTapAction(tapX: Float?) {
             handleDoubleTapAction()
             return@Runnable
         }
-        val player = ijkPlayer ?: return@Runnable
-        if (!isPrepared || isLiveMode) return@Runnable
+        if (ijkPlayer == null || !isPrepared || isLiveMode) return@Runnable
         val viewWidth = layout_control.width.toFloat()
         if (viewWidth <= 0f) return@Runnable
         // 起点取主线程进度定时器维护的 video_now，不读 player.currentPosition：
@@ -353,7 +352,7 @@ internal fun PlayerActivity.scheduleDoubleTapAction(tapX: Float?) {
         when {
             tapX > third * 2 -> {
                 var newPosition = currentPosition + seekOffset
-                val duration = player.duration
+                val duration = video_all.toLong()
                 if (newPosition > duration) newPosition = duration
                 seekToPosition(newPosition)
             }
@@ -721,7 +720,7 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
                 Logu.d("seek", "swipe active start=" + swipeSeekStartPos)
             }
             if (swipeSeekActive) {
-                val duration = ijkPlayer!!.duration
+                val duration = video_all.toLong()
                 updateSwipeSeekCancelState(event.rawX, event.rawY)
                 val target = if (swipeSeekCancelled) swipeSeekStartPos else surfaceSeekTarget(event.x, duration)
                 Logu.d("seek", "swipe move deltaX=" + deltaX + " target=" + target + " cancelled=" + swipeSeekCancelled)
@@ -737,7 +736,7 @@ internal fun PlayerActivity.handleSwipeSeekTouch(event: MotionEvent): Boolean {
                 // UP 可与最后一帧 MOVE 不同；用抬手处命中取消区/计算最终落点。
                 updateSwipeSeekCancelState(event.rawX, event.rawY)
                 val cancelled = swipeSeekCancelled
-                val duration = ijkPlayer!!.duration
+                val duration = video_all.toLong()
                 val target = surfaceSeekTarget(event.x, duration)
                 if (cancelled) {
                     MsgUtil.showMsg(UiText.of(getString(R.string.player_seek_cancelled)))
@@ -1082,7 +1081,7 @@ private fun PlayerActivity.updateSwipeSeekOverlay(targetMs: Long, durationMs: Lo
 internal fun PlayerActivity.refreshSwipeSeekPlayheadIfVisible() {
     if (!this.hasBound_swipe_seek_overlay) return
     if (swipe_seek_overlay.visibility != View.VISIBLE) return
-    updateSwipeSeekPlayhead(ijkPlayer?.duration ?: 0L)
+    updateSwipeSeekPlayhead(video_all.toLong())
 }
 
 private fun PlayerActivity.updateSwipeSeekPlayhead(durationMs: Long) {

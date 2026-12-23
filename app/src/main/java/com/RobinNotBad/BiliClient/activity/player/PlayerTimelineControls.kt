@@ -79,7 +79,7 @@ internal fun PlayerActivity.refreshSeekButtons() {
  * 时长未知（直播 / 未 prepare）直接不动：夹到 0 或末尾会看起来像「点了没反应」或「莫名跳走」。
  */
 internal fun PlayerActivity.seekByStep(deltaSeconds: Int) {
-    val durationMs = ijkPlayer?.duration ?: 0L
+    val durationMs = if (isPrepared) video_all.toLong() else 0L
     val target = PlayerJumpTimePolicy.clampMs(
         PlayerSeekStepPolicy.offsetMs(video_now.toLong(), deltaSeconds),
         durationMs
@@ -103,7 +103,7 @@ internal fun PlayerActivity.progressChange() {
                 // 可能到几秒）`currentPosition` 读到的还是**旧位置**。原实现无条件写回，于是进度条
                 // 「松手弹回拖动前、等落地再跳过去」——用户看到的就是拖动后乱跳。
                 // 读数还在起点那一侧就继续钉在 markSeekTarget 写入的目标上（判据见 SeekSettleHoldPolicy）。
-                val rawPosition = ijkPlayer?.currentPosition?.toInt() ?: video_now
+                val rawPosition = ijkPlayer?.let { (it.currentPosition + dashStartMs).toInt() } ?: video_now
                 val holdingSeekTarget = SeekSettleHoldPolicy.shouldHold(
                     rawPosition, intendedSeekTargetMs, seekHoldFromMs,
                     seekHoldUntilMs, nowElapsed, SEEK_SETTLE_TOLERANCE_MS
@@ -452,13 +452,13 @@ internal fun PlayerActivity.seekToVideo(position: Long, userInitiated: Boolean =
     markSeekTarget(position)
     pendingSeekIsAutoSkip = false
 
-    ijkPlayer?.seekTo(position)
+    if (!restartDashWindow(position)) ijkPlayer?.seekTo(position)
     // 反馈 #215：IJK 的 seek 是异步的，落点有没有生效只能过一会儿再看。1.5 秒后实测一次，
     // 偏离目标就留一条 W 日志（进崩溃报告带的内存缓冲），把"松手后跳到别的点"这类投诉变成证据。
     mainHandler?.postDelayed({
         if (!destroyed) {
             val actual = try {
-                ijkPlayer?.currentPosition ?: -1L
+                ijkPlayer?.let { it.currentPosition + dashStartMs } ?: -1L
             } catch (_: Exception) {
                 -1L
             }

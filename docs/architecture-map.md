@@ -1812,6 +1812,12 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.84 播放器 -10000：是「这条线路没给数据」，重试必须重新取流（26.11.30）
 
+- **高清双轨的例外（26.12.20）**。随包 32 位 IJK 可能在读取 MPD 时就报 `-10000/0`，此时音视频请求次数均为零。`DashPlaybackProxy.needsCompat()` 按进程位数选择入口。32 位直接用本地 HLS 清单，64 位先试 MPD，失败或缺轨时用同一对轨道再试一次兼容清单。`DebugPair.compat` 限制重试次数，兼容路径也失败才切回合流。
+- `DashHlsPlaylist` 读取两路分片 MP4 的顶层 `sidx`，按各自时间基和字节范围生成播放列表。索引复用预热首片，按需补读至 256 KiB。清单只写回环相对路径，仍由单个 IJK 维持音视频时钟。定位后提前收到完成回调时，先核对跳转窗口、位置和剩余时长，再决定是否从目标位置切回合流。
+- **DASH 兼容清单的时间轴（26.12.21）**。旧 IJK 对分片 HLS 执行原生定位会立即误报播完。续播和手动跳转按目标所在的视频分片重建清单，音频选择距离视频起点最近的分片边界。跳转可能提前不到一个视频分片。IJK 返回剩余时长和相对位置，`dashStartMs` 加回已跳过时长，进度条、弹幕和历史使用全片时间。MPD 原生定位失败先重试双轨兼容清单。
+- **点播缓存（26.12.21）**。随包 32 位 IJK 的 `max-buffer-size` 最大为 15 MiB。回环代理对 DASH 视频轨及合流 MP4 另开 30 MiB 磁盘环形预读窗口，按至多 2 MiB 的 Range 滚动填充，边读边播。缓存出错时按已交付字节续传，关闭代理时释放临时文件。CDN 吞吐只计上游读取时间。
+- **DASH 1080P60 硬解调度（26.12.22）**。自动选流、预热命中和手动切流都把实际档位与编码传给 `DashRoutingPolicy.decoderOptions`。仅对实际档位 116 覆盖默认参数。请求硬解时设 `framedrop=0`，32 位进程的 AVC（7）试用 `mediacodec-sync=0` 分线程送入和取出数据，其他硬解组合沿用 1。用 `DashPlaybackProxy.needsCompat()` 判断进程位数，ARM64 播放失败后切到兼容清单仍走原调度。选软解时设 `framedrop=1`。策略在 `prepareAsync` 前按硬解偏好选定，实际解码器以性能面板为准。验证时同时检查视频输出是否还在更新及音画时钟差趋势。
+
 - **错误码从哪个位传来**：`IjkMediaPlayer` 出错走 `onErrorListener(what, extra)`，实测日志「错误码：-10000 附加：0」——**-10000 在 `what` 位、`extra` 是 0**（老代码把 `what` 当“错误码”打印，用户反馈里那串数字就是这么来的）。IJK 也可能把它塞进 `extra`，所以 `player/PlayerErrorPolicy.kt` 的 `classify` 两个位置都判：`what == -10000 || extra == -10000` 都归 `SOURCE_REJECTED`。判错位置的代价是文案掉进「播放器遇到了错误」，白丢「换条线路通常就能放」这条最有用的信息。
 - **-10000 不等于“没抓到链接”**：反馈里用户说「有时可以通过多次尝试播放解决」，说明地址是有的，只是发出去之后源端不回数据（脏节点 / 过期 / 被拒）。真正“没有地址”是另一回事——那种情况在 `startPrepare(url)` 就拦下了，根本不交给 IJK。
 - **拿同一条地址重建播放器没用**：`retryAfterPlayerError()` 是 `release → createIjkPlayerOrBail → setDisplay`，地址没变、节点还是同一个，重建多少次都还是失败。救法只有**重新调 `PlayerApi.getVideo` 换一次 CDN 分配**（`autoRetryAfterPlayerError`），所以重新取流前必须把这套参数补齐：`aid / cid / qn / pagenames / cids / currentPageIndex / title / mid / uploaderMid`；取回新地址后还要同步 `qnStrList / qnValueList`，否则清晰度面板还挂着旧档位。

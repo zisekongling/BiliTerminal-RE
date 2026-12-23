@@ -22,8 +22,30 @@ object DashRoutingPolicy {
     /** 合流 MP4 能稳定给的最高清晰度：64 = 720P。 */
     const val MUXED_MAX_QN = 64
 
+    data class DecoderOptions(val frameDrop: Long, val mediaCodecSync: Long)
+
+    /** Z10 的同步硬解在 60 帧下会逐渐落后，32 位 AVC 尝试分线程送入和取出数据。 */
+    fun decoderOptions(
+        servedQn: Int, videoCodecId: Int, requestHardware: Boolean, is32Bit: Boolean
+    ): DecoderOptions? {
+        if (servedQn != QualityAccessPolicy.QN_1080P60) return null
+        if (!requestHardware) return DecoderOptions(frameDrop = 1L, mediaCodecSync = 0L)
+        val separateThreads = is32Bit && videoCodecId == 7
+        return DecoderOptions(frameDrop = 0L, mediaCodecSync = if (separateThreads) 0L else 1L)
+    }
+
     @JvmStatic
     fun muxedRequestQn(requested: Int): Int = minOf(requested, MUXED_MAX_QN)
+
+    /**
+     * 播放器报完播时，位置是否仍明显停在片尾之前。
+     *
+     * 兼容 DASH 把定位换算成「从目标附近的分片起播」，旧内核会在刚打开清单或定位后
+     * 提前回调完成；真实播完的位置接近总时长。判据只看播放器时钟，不依赖会被正常采样
+     * 清除的待落地 seek 目标，留一秒容差吸收关键帧和时长取整误差。
+     */
+    fun endedPrematurely(positionMs: Long, durationMs: Int): Boolean =
+        durationMs > 0 && positionMs >= 0 && positionMs + 1000L < durationMs.toLong()
 
     /** 某清晰度是否该走 DASH。 */
     fun useDash(qn: Int, enabled: Boolean, thresholdQn: Int = DASH_MIN_QN): Boolean =

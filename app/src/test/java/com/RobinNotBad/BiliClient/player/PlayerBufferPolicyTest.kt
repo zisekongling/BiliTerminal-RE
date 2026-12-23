@@ -7,6 +7,7 @@ class PlayerBufferPolicyTest {
 
     @Test
     fun longVideoBufferScalesWithPowerSaveAndPerfTier() {
+        assertEquals(30 * 1024 * 1024, PlayerBufferPolicy.VOD_READ_AHEAD_BYTES)
         assertEquals(3L * 1024 * 1024, PlayerBufferPolicy.maxBufferBytesLongVideo(powerSave = true, lowPerf = false, highPerf = true))
         assertEquals(5L * 1024 * 1024, PlayerBufferPolicy.maxBufferBytesLongVideo(powerSave = false, lowPerf = true, highPerf = false))
         assertEquals(8L * 1024 * 1024, PlayerBufferPolicy.maxBufferBytesLongVideo(powerSave = false, lowPerf = false, highPerf = false))

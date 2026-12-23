@@ -32,7 +32,8 @@ class DashPreload(
     val supportedQn: List<Int> = emptyList(),
     val qnHeights: Map<Int, Int> = emptyMap(),
     /** 实际预热到的档位（可能低于请求 qn）；低于 DASH 门槛的结果不会入队。 */
-    val servedQn: Int = 0
+    val servedQn: Int = 0,
+    val videoCodecId: Int = 0
 )
 
 /**
@@ -136,7 +137,8 @@ object DashPreloadManager {
             v?.first, v?.second ?: -1L, a?.first, a?.second ?: -1L,
             playable.map { it.id }.distinct().sortedDescending(),
             playable.associate { it.id to it.height },
-            servedQn = video.id
+            servedQn = video.id,
+            videoCodecId = video.codecid
         )
     }
 
