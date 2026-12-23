@@ -511,6 +511,11 @@
             android:label="@string/pagename_login_special"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.settings.login.CredentialQrActivity"
+            android:exported="false"
+            android:label="@string/pagename_credential_qr"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.settings.login.BrowserLoginActivity"
             android:exported="false"
             android:label="@string/browser_login_page_name"

@@ -54,6 +54,7 @@ class FileBrowserPolicyTest {
     fun `四类媒体与字体按扩展名归类`() {
         assertEquals(FileBrowserPolicy.Kind.FONT, FileBrowserPolicy.kindByExtension("思源黑体.otf"))
         assertEquals(FileBrowserPolicy.Kind.FONT, FileBrowserPolicy.kindByExtension("font_collection.ttc"))
+        assertEquals(FileBrowserPolicy.Kind.JSON, FileBrowserPolicy.kindByExtension("account.JSON"))
         assertEquals(FileBrowserPolicy.Kind.VIDEO, FileBrowserPolicy.kindByExtension("第01集.mkv"))
         assertEquals(FileBrowserPolicy.Kind.AUDIO, FileBrowserPolicy.kindByExtension("track.flac"))
         assertEquals(FileBrowserPolicy.Kind.IMAGE, FileBrowserPolicy.kindByExtension("封面.WebP"))
@@ -88,12 +89,28 @@ class FileBrowserPolicyTest {
         assertTrue(FileBrowserPolicy.matches(FileBrowserPolicy.Kind.FONT, FileBrowserPolicy.Filter.FONT))
         listOf(
             FileBrowserPolicy.Kind.DIRECTORY,
+            FileBrowserPolicy.Kind.JSON,
             FileBrowserPolicy.Kind.VIDEO,
             FileBrowserPolicy.Kind.AUDIO,
             FileBrowserPolicy.Kind.IMAGE,
             FileBrowserPolicy.Kind.OTHER
         ).forEach { kind ->
             assertFalse(kind.name, FileBrowserPolicy.matches(kind, FileBrowserPolicy.Filter.FONT))
+        }
+    }
+
+    @Test
+    fun `JSON选择模式只收JSON`() {
+        assertTrue(FileBrowserPolicy.matches(FileBrowserPolicy.Kind.JSON, FileBrowserPolicy.Filter.JSON))
+        listOf(
+            FileBrowserPolicy.Kind.DIRECTORY,
+            FileBrowserPolicy.Kind.FONT,
+            FileBrowserPolicy.Kind.VIDEO,
+            FileBrowserPolicy.Kind.AUDIO,
+            FileBrowserPolicy.Kind.IMAGE,
+            FileBrowserPolicy.Kind.OTHER
+        ).forEach { kind ->
+            assertFalse(kind.name, FileBrowserPolicy.matches(kind, FileBrowserPolicy.Filter.JSON))
         }
     }
 
@@ -109,6 +126,7 @@ class FileBrowserPolicyTest {
         listOf(
             FileBrowserPolicy.Kind.DIRECTORY,
             FileBrowserPolicy.Kind.FONT,
+            FileBrowserPolicy.Kind.JSON,
             FileBrowserPolicy.Kind.OTHER
         ).forEach { kind ->
             assertFalse(kind.name, FileBrowserPolicy.matches(kind, FileBrowserPolicy.Filter.MEDIA))

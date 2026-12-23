@@ -94,6 +94,7 @@ class FileBrowserActivity : BaseActivity() {
         }
         filter = when (intent.getStringExtra(EXTRA_FILTER)) {
             FILTER_FONT -> FileBrowserPolicy.Filter.FONT
+            FILTER_JSON -> FileBrowserPolicy.Filter.JSON
             FILTER_MEDIA -> FileBrowserPolicy.Filter.MEDIA
             else -> FileBrowserPolicy.Filter.ANY
         }
@@ -182,6 +183,7 @@ class FileBrowserActivity : BaseActivity() {
         when {
             mode == Mode.PICK_DIR -> R.string.file_browser_pick_dir_title
             filter == FileBrowserPolicy.Filter.FONT -> R.string.file_browser_pick_font_title
+            filter == FileBrowserPolicy.Filter.JSON -> R.string.file_browser_pick_json_title
             else -> R.string.file_browser_title
         }
     )
@@ -376,6 +378,7 @@ class FileBrowserActivity : BaseActivity() {
         return when (kind) {
             FileBrowserPolicy.Kind.DIRECTORY -> R.drawable.icon_file_folder
             FileBrowserPolicy.Kind.FONT -> R.drawable.icon_file_font
+            FileBrowserPolicy.Kind.JSON -> R.drawable.icon_file_unknown
             FileBrowserPolicy.Kind.VIDEO -> R.drawable.icon_file_video
             FileBrowserPolicy.Kind.AUDIO -> R.drawable.icon_music_note
             FileBrowserPolicy.Kind.IMAGE -> R.drawable.icon_file_image
@@ -476,6 +479,7 @@ class FileBrowserActivity : BaseActivity() {
             FileBrowserPolicy.Kind.DIRECTORY -> load(entry.file)
             // 选择模式下点字体就是选它；浏览模式下多问一句要不要装
             FileBrowserPolicy.Kind.FONT -> if (mode == Mode.PICK) pickResult(entry.file) else askInstallFont(entry.file)
+            FileBrowserPolicy.Kind.JSON -> if (mode == Mode.PICK) pickResult(entry.file) else showFileInfo(entry.file)
             FileBrowserPolicy.Kind.VIDEO -> play(entry.file, audioOnly = false)
             FileBrowserPolicy.Kind.AUDIO -> play(entry.file, audioOnly = true)
             FileBrowserPolicy.Kind.IMAGE -> openImage(entry.file)
@@ -663,6 +667,7 @@ class FileBrowserActivity : BaseActivity() {
         private const val MODE_PICK = "pick"
         private const val MODE_PICK_DIR = "pick_dir"
         private const val FILTER_FONT = "font"
+        private const val FILTER_JSON = "json"
         private const val FILTER_MEDIA = "media"
         private const val EXTRA_START_PATH = "start_path"
 
@@ -684,6 +689,12 @@ class FileBrowserActivity : BaseActivity() {
             .putExtra(EXTRA_MODE, MODE_PICK)
             .putExtra(EXTRA_FILTER, FILTER_FONT)
             .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_font_title))
+
+        /** JSON 文件选择入口（用于特殊登录导入凭据 JSON），结果是 file:// Uri。 */
+        fun pickJson(context: Context): Intent = Intent(context, FileBrowserActivity::class.java)
+            .putExtra(EXTRA_MODE, MODE_PICK)
+            .putExtra(EXTRA_FILTER, FILTER_JSON)
+            .putExtra(EXTRA_TITLE, context.getString(R.string.file_browser_pick_json_title))
 
         /**
          * 选目录入口（设置页的缓存路径 / 图片下载路径用它）。
