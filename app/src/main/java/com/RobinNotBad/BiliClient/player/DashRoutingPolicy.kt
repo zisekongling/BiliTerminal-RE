@@ -37,10 +37,15 @@ object DashRoutingPolicy {
     @JvmStatic
     fun muxedRequestQn(requested: Int): Int = minOf(requested, MUXED_MAX_QN)
 
-    /** 兼容清单定位后停在目标位置且距片尾超过一秒，避免把提前结束计作已看完。 */
-    fun endedDuringSeek(targetMs: Int, positionMs: Long, durationMs: Int): Boolean =
-        targetMs >= 0 && durationMs.toLong() - targetMs > 1000L &&
-            positionMs in targetMs - 250L..targetMs + 250L
+    /**
+     * 播放器报完播时，位置是否仍明显停在片尾之前。
+     *
+     * 兼容 DASH 把定位换算成「从目标附近的分片起播」，旧内核会在刚打开清单或定位后
+     * 提前回调完成；真实播完的位置接近总时长。判据只看播放器时钟，不依赖会被正常采样
+     * 清除的待落地 seek 目标，留一秒容差吸收关键帧和时长取整误差。
+     */
+    fun endedPrematurely(positionMs: Long, durationMs: Int): Boolean =
+        durationMs > 0 && positionMs >= 0 && positionMs + 1000L < durationMs.toLong()
 
     /** 某清晰度是否该走 DASH。 */
     fun useDash(qn: Int, enabled: Boolean, thresholdQn: Int = DASH_MIN_QN): Boolean =

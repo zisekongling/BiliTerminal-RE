@@ -474,14 +474,21 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
             finishPausedSurfaceRepaint(pausedSurfaceRepaintGeneration, pausePlayer = true)
             return@setOnCompletionListener
         }
-        // DASH 定位后立刻误报播完时，仍按 MPD → 双轨兼容清单 → 合流的顺序重试。
-        if (completedPlayer === pairPlayer && debugPair != null && !isFinishing &&
-            isSeekSettlingInto(video_now) &&
-            DashRoutingPolicy.endedDuringSeek(intendedSeekTargetMs, completedPlayer.currentPosition + dashStartMs, video_all)
-        ) {
-            video_now = intendedSeekTargetMs
-            retryDashOrReturnToMuxed("DASH 定位失败，回退合流")
-            return@setOnCompletionListener
+        // 旧内核在兼容清单刚打开或定位后会提前报完播。只按播放器自己的位置判断：
+        // 待落地 seek 目标会被正常进度采样清掉，不能拿来当完播回退的前提。
+        if (completedPlayer === pairPlayer && debugPair != null && !isFinishing) {
+            val completedPosition = (completedPlayer.currentPosition + dashStartMs)
+                .coerceAtLeast(0L)
+            if (DashRoutingPolicy.endedPrematurely(completedPosition, video_all)) {
+                video_now = completedPosition.coerceAtMost(video_all.toLong().coerceAtLeast(0L)).toInt()
+                Logu.w(
+                    "播放",
+                    "DASH>提前报完播 position=${completedPosition}ms 总时长=${video_all}ms " +
+                        "兼容=${debugPair?.compat}，回退重试"
+                )
+                retryDashOrReturnToMuxed("DASH 定位失败，回退合流")
+                return@setOnCompletionListener
+            }
         }
         finishWatching = true
         // 看完立刻上报 -1（"已看完"）：退出路径补报的是当前位置，服务端只会记成

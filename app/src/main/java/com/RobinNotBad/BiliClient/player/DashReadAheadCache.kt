@@ -21,68 +21,119 @@ internal class DashReadAheadCache(
     }
     private val reading = AtomicBoolean()
     private val lock = Object()
+    private val ioLock = Any()
+    private val cleaned = AtomicBoolean(false)
     private var file: RandomAccessFile? = null
     private var path: File? = null
-    private var closed = false
+    @Volatile private var closed = false
     private var generation = 0L
     private var first = 0L
     private var written = 0L
     private var consumed = 0L
     private var running = false
 
+    /** 建文件与关闭都串行在 ioLock 上；只在这里短暂拿 lock 发布字段，绝不在持 lock 时做磁盘 I/O。 */
+    private fun ensureFile(): RandomAccessFile? {
+        synchronized(lock) {
+            if (closed) return null
+            file?.let { return it }
+        }
+        synchronized(ioLock) {
+            synchronized(lock) {
+                if (closed) return null
+                file?.let { return it }
+            }
+            var opened: RandomAccessFile? = null
+            var temp: File? = null
+            try {
+                temp = File.createTempFile("vod-", ".tmp", directory)
+                opened = RandomAccessFile(temp, "rw")
+                // Android 允许打开后立即取消目录项，进程意外退出也能回收。
+                if (temp.delete()) temp = null
+            } catch (_: IOException) {
+                runCatching { opened?.close() }
+                runCatching { temp?.delete() }
+                return null
+            }
+            var accepted = false
+            synchronized(lock) {
+                if (!closed) {
+                    file = opened
+                    path = temp
+                    accepted = true
+                }
+            }
+            if (!accepted) {
+                runCatching { opened?.close() }
+                runCatching { temp?.delete() }
+                return null
+            }
+            return opened
+        }
+    }
+
     /** 返回尚未写给播放器的首个位置。磁盘不可用、网络提前结束时，调用方从此处续传。 */
     fun transfer(start: Long, end: Long, total: Long, out: OutputStream,
                  fetch: (Long, Long, OutputStream) -> Unit): Long {
         if (!reading.compareAndSet(false, true)) return start
         try {
-            synchronized(lock) {
-                if (closed) return start
-                if (file == null) {
-                    try {
-                        val temp = File.createTempFile("vod-", ".tmp", directory)
-                        path = temp
-                        file = RandomAccessFile(temp, "rw")
-                        // Android 允许打开后立即取消目录项，进程意外退出也能回收。
-                        if (temp.delete()) path = null
-                    } catch (_: IOException) {
-                        close()
-                        return start
+            if (ensureFile() == null) return start
+            // 换代也必须与写盘串行：旧一代已经算出环内偏移的写入不能落在新窗口的数据上。
+            synchronized(ioLock) {
+                synchronized(lock) {
+                    if (closed) return start
+                    if (start !in first..written || (running && start < consumed)) {
+                        generation++
+                        running = false
+                        first = start
+                        written = start
                     }
+                    consumed = start
+                    if (!running && written < total) {
+                        running = true
+                        val token = generation
+                        worker.execute { fill(token, total, fetch) }
+                    }
+                    lock.notifyAll()
                 }
-                if (start !in first..written || (running && start < consumed)) {
-                    generation++
-                    running = false
-                    first = start
-                    written = start
-                }
-                consumed = start
-                if (!running && written < total) {
-                    running = true
-                    val token = generation
-                    worker.execute { fill(token, total, fetch) }
-                }
-                lock.notifyAll()
             }
             val buffer = ByteArray(32 * 1024)
             var position = start
             while (position <= end) {
-                val count = synchronized(lock) {
-                    while (!closed && running && written == position) lock.wait()
-                    if (closed || position >= written) return position
-                    val offset = position % capacity
-                    val available = minOf(written, end + 1) - position
-                    val size = minOf(buffer.size.toLong(), capacity - offset, available).toInt()
-                    try {
-                        val source = file ?: return position
-                        source.seek(offset)
-                        source.readFully(buffer, 0, size)
-                    } catch (_: IOException) {
-                        close()
-                        return position
+                try {
+                    synchronized(lock) {
+                        while (!closed && running && written <= position) lock.wait()
                     }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return position
+                }
+                var offset = 0L
+                var size = 0
+                var source: RandomAccessFile? = null
+                synchronized(lock) {
+                    if (closed || position >= written) return position
+                    source = file ?: return position
+                    offset = position % capacity
+                    val available = minOf(written, end + 1) - position
+                    size = minOf(buffer.size.toLong(), capacity - offset, available).toInt()
+                }
+                val open = source ?: return position
+                val count = size
+                try {
+                    synchronized(ioLock) {
+                        if (closed || file !== open) return position
+                        open.seek(offset)
+                        open.readFully(buffer, 0, count)
+                    }
+                } catch (_: IOException) {
+                    close()
+                    return position
+                }
+                synchronized(lock) {
+                    if (closed || file !== open) return position
                     consumed = position + size
                     lock.notifyAll()
-                    size
                 }
                 out.write(buffer, 0, count)
                 position += count
@@ -98,20 +149,39 @@ internal class DashReadAheadCache(
             override fun write(value: Int) = write(byteArrayOf(value.toByte()), 0, 1)
 
             override fun write(bytes: ByteArray, off: Int, len: Int) {
-                synchronized(lock) {
-                    if (closed || token != generation) throw IOException("预读已取消")
-                    val target = file ?: throw IOException("预读文件已关闭")
-                    var copied = 0
-                    while (copied < len) {
-                        val offset = written % capacity
-                        val size = minOf(len - copied, capacity - offset.toInt())
-                        target.seek(offset)
-                        target.write(bytes, off + copied, size)
-                        written += size
-                        copied += size
+                var copied = 0
+                while (copied < len) {
+                    var offset = 0L
+                    var size = 0
+                    synchronized(lock) {
+                        while (!closed && token == generation && written - consumed >= capacity) lock.wait()
+                        if (closed || token != generation) throw IOException("预读已取消")
+                        offset = written % capacity
+                        val free = capacity - (written - consumed)
+                        if (free <= 0L) throw IOException("预读窗口已满")
+                        size = minOf(len - copied, capacity - offset.toInt(), free.toInt())
                     }
-                    first = maxOf(first, written - capacity)
-                    lock.notifyAll()
+                    val target = synchronized(ioLock) {
+                        val open = synchronized(lock) {
+                            if (closed || token != generation) throw IOException("预读已取消")
+                            file ?: throw IOException("预读文件已关闭")
+                        }
+                        try {
+                            open.seek(offset)
+                            open.write(bytes, off + copied, size)
+                        } catch (_: IOException) {
+                            close()
+                            throw IOException("预读文件写入失败")
+                        }
+                        open
+                    }
+                    synchronized(lock) {
+                        if (closed || token != generation || file !== target) throw IOException("预读已取消")
+                        written += size
+                        first = maxOf(first, written - capacity)
+                        lock.notifyAll()
+                    }
+                    copied += size
                 }
             }
         }
@@ -148,9 +218,23 @@ internal class DashReadAheadCache(
             if (closed) return
             closed = true
             lock.notifyAll()
-            worker.shutdownNow()
-            runCatching { file?.close() }
-            path?.delete()
         }
+        worker.shutdownNow()
+        if (!cleaned.compareAndSet(false, true)) return
+        // 主线程只负责置位和唤醒；已经阻塞的磁盘读/写在后台收尾，不能拖住播放器切页。
+        Thread({
+            synchronized(ioLock) {
+                val closing: RandomAccessFile?
+                val deleting: File?
+                synchronized(lock) {
+                    closing = file
+                    deleting = path
+                    file = null
+                    path = null
+                }
+                runCatching { closing?.close() }
+                runCatching { deleting?.delete() }
+            }
+        }, "ijk-vod-cache-close").apply { isDaemon = true }.start()
     }
 }

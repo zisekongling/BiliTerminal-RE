@@ -80,9 +80,10 @@ internal object DashHlsPlaylist {
             data.int // 随机访问点标记
             if (size <= 0 || size > total - offset || ticks == 0L) return null
             // 直接从包含目标时间的独立分片起播，避开旧内核在分片 MP4 上的随机定位。
-            // AAC 边界可能比视频晚几毫秒，取离视频起点最近的音频边界，避免多播一整段。
+            // 视频取包含目标的段；音频的 AAC 边界与视频不完全重合，取离视频起点最近的边界。
+            // 等距时保留较早的段：两边都只能落在分片边界上，至少别在没有收益时多跳过一段。
             val boundary = skippedTicks + if (alignAudio) ticks / 2 else ticks
-            if (startMs > 0 && segments.isEmpty() && index < count - 1 && boundary * 1000 / scale <= startMs) {
+            if (startMs > 0 && segments.isEmpty() && index < count - 1 && boundary * 1000 / scale < startMs) {
                 skippedTicks += ticks
                 offset += size
                 return@repeat

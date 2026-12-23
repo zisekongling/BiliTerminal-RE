@@ -34,12 +34,13 @@ class DashRoutingPolicyTest {
     }
 
     @Test
-    fun prematureCompletionAfterSeekRequiresAnUnfinishedVideo() {
-        assertEquals(true, DashRoutingPolicy.endedDuringSeek(4500, 4500L, 8000))
-        assertEquals(false, DashRoutingPolicy.endedDuringSeek(4500, 7990L, 8000))
-        assertEquals(false, DashRoutingPolicy.endedDuringSeek(7500, 7500L, 8000))
-        assertEquals(false, DashRoutingPolicy.endedDuringSeek(-1, 0L, 8000))
-        assertEquals(false, DashRoutingPolicy.endedDuringSeek(0, 0L, 0))
+    fun prematureCompletionOnlyTrustsThePlayerClockNearTheEnd() {
+        assertEquals(true, DashRoutingPolicy.endedPrematurely(4500L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedPrematurely(7000L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedPrematurely(8000L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedPrematurely(-1L, 8000))
+        assertEquals(false, DashRoutingPolicy.endedPrematurely(0L, 1000))
+        assertEquals(false, DashRoutingPolicy.endedPrematurely(0L, 0))
     }
 
     private fun video(

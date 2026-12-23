@@ -49,6 +49,16 @@ class DashHlsPlaylistTest {
         }
     }
 
+    @Test fun equallyDistantAudioBoundariesKeepTheEarlierSegment() {
+        val bytes = header()
+        val earlier = requireNotNull(DashHlsPlaylist.window(bytes, 300L, "audio.m4a", 600L, alignAudio = true))
+        assertEquals(0L, earlier.startMs)
+        assertTrue("#EXT-X-BYTERANGE:100@" in earlier.text)
+        val later = requireNotNull(DashHlsPlaylist.window(bytes, 300L, "audio.m4a", 601L, alignAudio = true))
+        assertEquals(1200L, later.startMs)
+        assertTrue("#EXT-X-BYTERANGE:100@" !in later.text)
+    }
+
     @Test fun rejectsTruncatedNestedAndOutOfBoundsIndexes() {
         val bytes = header()
         for (n in bytes.indices) assertNull(DashHlsPlaylist.media(bytes.copyOf(n), 247L, "audio.m4a"))
