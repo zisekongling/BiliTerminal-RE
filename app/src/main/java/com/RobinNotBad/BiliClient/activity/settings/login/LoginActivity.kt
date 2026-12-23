@@ -29,7 +29,10 @@ class LoginActivity : BaseActivity() {
                 ?: PasswordLoginFragment.newInstance(from_setup)
         )
         if (!OptionalFeatures.hideSmsLoginTab()) {
-            fragmentList.add(SMSLoginFragment.newInstance(from_setup))
+            fragmentList.add(
+                OptionalFeatures.optionalLoginSmsFragment(from_setup)
+                    ?: SMSLoginFragment.newInstance(from_setup)
+            )
         }
         fragmentList.add(BrowserLoginFragment.newInstance(from_setup))
 
