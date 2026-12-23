@@ -1899,12 +1899,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         }
     }
 
+    private val fallbackMediaKeys = PlayerFallbackMediaKeys()
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        fallbackMediaKeys.onUp(keyCode, event.deviceId, event.downTime) || super.onKeyUp(keyCode, event)
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 锁定期间播放器按键（表冠/方向键/确认键）一律不响应，必须先解锁
         if (PlayerLockPolicy.shouldBlockPlaybackInput(lockPhase)) return super.onKeyDown(keyCode, event)
         // 调音面板开着时，音量键按 1% 微调并吃掉按键（见 adjustGainByKey）；
         // 面板没开就还给系统，保持短按调系统音量、长按弹面板的老手感
         if (adjustGainByKey(keyCode)) return true
+        if (fallbackMediaKeys.onDown(keyCode, event.deviceId, event.downTime, event.repeatCount, isPrepared, ::performFallbackMediaKey)) return true
         if (isPrepared)
             when (keyCode) {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> controlVideo()
@@ -1913,16 +1919,6 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 KeyEvent.KEYCODE_DPAD_RIGHT -> seekToPosition(video_now + 10000L)
                 KeyEvent.KEYCODE_DPAD_UP -> changeVolume(true)
                 KeyEvent.KEYCODE_DPAD_DOWN -> changeVolume(false)
-                // API19 没有 MediaSession（媒体控件默认也不开），耳机线控/蓝牙的媒体键由这里兜底。
-                // 有会话的设备上，MediaSession 回调会先把事件吃掉，同一条逻辑两处共用。
-                KeyEvent.KEYCODE_MEDIA_NEXT ->
-                    if (playNextFromQueue()) true else super.onKeyDown(keyCode, event)
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS ->
-                    if (playPreviousFromQueue()) true else super.onKeyDown(keyCode, event)
-                KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    controlVideo()
-                    true
-                }
             }
         return super.onKeyDown(keyCode, event)
     }
