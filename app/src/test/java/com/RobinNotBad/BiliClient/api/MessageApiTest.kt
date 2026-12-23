@@ -9,6 +9,24 @@ import org.junit.Test
 
 /** 「收到的赞 → 弹幕」跳视频用的 BV 号提取（反馈 #44）。 */
 class MessageApiTest {
+    @Test
+    fun unreadEnvelope_requiresSuccessAndReturnsActualCounts() {
+        val response = JSONObject("""{"code":0,"data":{"follow_unread":0,"like":3}}""")
+        val data = MessageApi.requireUnreadData(response)
+        assertEquals(0, MessageApi.parsePrivateUnread(data))
+        assertEquals(3, MessageApi.sumUnread(data))
+    }
+
+    @Test(expected = org.json.JSONException::class)
+    fun unreadEnvelope_rejectsBusinessFailureEvenWithData() {
+        MessageApi.requireUnreadData(JSONObject("""{"code":-101,"data":{}}"""))
+    }
+
+    @Test(expected = org.json.JSONException::class)
+    fun unreadEnvelope_rejectsMissingDataInsteadOfClearingNotification() {
+        MessageApi.requireUnreadData(JSONObject("""{"code":0,"data":null}"""))
+    }
+
 
     @Test
     fun parseBvid_plainVideoUri() {
