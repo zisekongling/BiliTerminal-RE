@@ -1526,8 +1526,8 @@ class ShortVideoNewUi(
     private fun showSpeed() {
         val values = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         TerminalDialog.singleChoice(root.context, UiText.of("播放速度"), values.map { "${it}x" }, 2) { sheet, index ->
-            host.setSpeed(values[index])
             sheet.dialog.dismiss()
+            host.setSpeed(values[index])
         }.show()
     }
 

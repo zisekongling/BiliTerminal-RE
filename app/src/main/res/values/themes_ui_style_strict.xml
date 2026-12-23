@@ -75,7 +75,7 @@
         <item name="wearRowTint">@color/wear_setting_container</item>
         <item name="wearChoiceBackground">@drawable/wear_choice</item>
         <item name="editTextStyle">@style/EditTextStyle.Strict</item>
-        <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.ReBili.UiStyle.Strict.Dialog</item>
         <item name="reBiliTextSizePageTitle">@dimen/strict_title_medium</item>
         <item name="reBiliTextSizePageClock">@dimen/strict_body_small</item>
         <item name="reBiliTextSizeBody">@dimen/strict_body_medium</item>
@@ -94,5 +94,14 @@
 
     <style name="TextViewStyle.Strict" parent="TextViewStyle">
         <item name="android:textSize">@dimen/strict_body_medium</item>
+    </style>
+
+    <!-- 严格 M3 弹窗保留入场动画，仅关闭退场动画，避免点击生效后弹窗窗口仍在屏幕上短暂停留。 -->
+    <style name="Animation.ReBili.Dialog.Strict" parent="@style/Animation.AppCompat.Dialog">
+        <item name="android:windowExitAnimation">@null</item>
+    </style>
+
+    <style name="ThemeOverlay.ReBili.UiStyle.Strict.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowAnimationStyle">@style/Animation.ReBili.Dialog.Strict</item>
     </style>
 </resources>
