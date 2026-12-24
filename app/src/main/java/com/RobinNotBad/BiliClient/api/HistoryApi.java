@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import com.RobinNotBad.BiliClient.util.StringUtil;
 
@@ -51,6 +52,28 @@ public class HistoryApi {
     public static void reportHistory(long aid, long cid, long progress) throws IOException {
         if (SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.PRIVACY_MODE, false)) return;
         String url = "https://api.bilibili.com/x/v2/history/report";
+        String detail = "aid=" + aid + " cid=" + cid + " progress=" + progress;
+
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_PROGRESS);
+        if (scopedCookies != null && !scopedCookies.isEmpty()) {
+            String scopedCsrf = NetWorkUtil.pickCsrf(
+                    scopedCookies,
+                    OptionalFeatures.optionalScopeCsrf(OptionalFeatures.REQUEST_SCOPE_PROGRESS)
+            );
+            if (!scopedCsrf.isEmpty()) {
+                String per = "aid=" + aid + "&cid=" + cid
+                        + "&progress=" + (progress >= 0 ? progress : "")
+                        + "&platform=pc"
+                        + "&csrf=" + scopedCsrf;
+                try (Response response = NetWorkUtil.postIsolated(
+                        url, per, NetWorkUtil.webHeadersWithCookies(scopedCookies))) {
+                    int code = logReportResult("reportHistory", response, detail);
+                    if (code != -101) return;
+                }
+            }
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_PROGRESS);
+        }
+
         String csrf = NetWorkUtil.currentCsrf();
         if (csrf.isEmpty()) {
             // 没有 csrf 服务端一定回 -111/-400：这条请求发了也是白费，而播放页每十几秒就会
@@ -62,8 +85,9 @@ public class HistoryApi {
                 + "&progress=" + (progress >= 0 ? progress : "")
                 + "&platform=pc"
                 + "&csrf=" + csrf;
-        Response response = NetWorkUtil.post(url, per, NetWorkUtil.webHeaders);
-        logReportResult("reportHistory", response, "aid=" + aid + " cid=" + cid + " progress=" + progress);
+        try (Response response = NetWorkUtil.post(url, per, NetWorkUtil.webHeaders)) {
+            logReportResult("reportHistory", response, detail);
+        }
     }
 
     //番剧(PGC)的观看进度必须走心跳接口：x/v2/history/report 只有 aid/cid 维度，
@@ -92,6 +116,30 @@ public class HistoryApi {
             Logu.d("history-report", "跳过 0 进度上报 epid=" + epid);
             return;
         }
+        String detail = "aid=" + aid + " cid=" + cid + " epid=" + epid + " sid=" + seasonId
+                + " sub_type=" + seasonType + " progress=" + progress;
+
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_PROGRESS);
+        if (scopedCookies != null && !scopedCookies.isEmpty()) {
+            String scopedCsrf = NetWorkUtil.pickCsrf(
+                    scopedCookies,
+                    OptionalFeatures.optionalScopeCsrf(OptionalFeatures.REQUEST_SCOPE_PROGRESS)
+            );
+            if (!scopedCsrf.isEmpty()) {
+                long scopedMid = midFromCookiesOrFallback(
+                        scopedCookies,
+                        OptionalFeatures.optionalScopeMid(OptionalFeatures.REQUEST_SCOPE_PROGRESS)
+                );
+                String body = buildPgcHeartbeatBody(aid, cid, epid, seasonId, seasonType, progress, scopedMid, scopedCsrf);
+                try (Response response = NetWorkUtil.postIsolated(
+                        HEARTBEAT_URL, body, NetWorkUtil.webHeadersWithCookies(scopedCookies))) {
+                    int code = logReportResult("reportHistoryPgc", response, detail);
+                    if (code != -101) return;
+                }
+            }
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_PROGRESS);
+        }
+
         String csrf = NetWorkUtil.currentCsrf();
         if (csrf.isEmpty()) {
             // 同 reportHistory：没有 csrf 的心跳必被拒，别让它在播放页反复刷错误日志。
@@ -99,13 +147,21 @@ public class HistoryApi {
             return;
         }
 
+        String body = buildPgcHeartbeatBody(aid, cid, epid, seasonId, seasonType, progress, currentMid(), csrf);
+        try (Response response = NetWorkUtil.post(HEARTBEAT_URL, body, NetWorkUtil.webHeaders)) {
+            logReportResult("reportHistoryPgc", response, detail);
+        }
+    }
+
+    private static String buildPgcHeartbeatBody(long aid, long cid, long epid, long seasonId,
+                                                int seasonType, long progress, long mid, String csrf) {
         long nowSec = System.currentTimeMillis() / 1000;
         NetWorkUtil.FormData form = new NetWorkUtil.FormData()
                 .put("aid", aid)
                 .put("cid", cid)
                 .put("epid", epid)
                 .put("sid", seasonId)
-                .put("mid", currentMid())
+                .put("mid", mid)
                 .put("type", HEARTBEAT_TYPE_SEASON)
                 .put("played_time", progress)
                 //接口文档明确说明这几个"持续时间"字段算不准时可以都填同一个值
@@ -121,25 +177,26 @@ public class HistoryApi {
                 .put("outer", 0)
                 .put("csrf", csrf);
         if (isKnownSeasonType(seasonType)) form.put("sub_type", seasonType);
-
-        Response response = NetWorkUtil.post(HEARTBEAT_URL, form.toString(), NetWorkUtil.webHeaders);
-        logReportResult("reportHistoryPgc", response,
-                "aid=" + aid + " cid=" + cid + " epid=" + epid + " sid=" + seasonId
-                        + " sub_type=" + seasonType + " progress=" + progress);
+        return form.toString();
     }
 
-    /** 与 {@link NetWorkUtil#currentCsrf()} 同理：mid 也可能因换设备/刷新 Cookie 而与实时 Cookie 不一致。 */
-    private static long currentMid() {
-        String midStr = NetWorkUtil.getInfoFromCookie("DedeUserID",
-                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""));
+    private static long midFromCookiesOrFallback(String cookies, long fallback) {
+        String midStr = NetWorkUtil.getInfoFromCookie("DedeUserID", cookies);
         if (midStr != null && !midStr.isEmpty()) {
             try {
                 return Long.parseLong(midStr);
             } catch (NumberFormatException ignored) {
-                //Cookie 形态异常时退回本地记录，不能让上报直接失败
             }
         }
-        return SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0);
+        return fallback;
+    }
+
+    /** 与 {@link NetWorkUtil#currentCsrf()} 同理：mid 也可能因换设备/刷新 Cookie 而与实时 Cookie 不一致。 */
+    private static long currentMid() {
+        return midFromCookiesOrFallback(
+                SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""),
+                SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
+        );
     }
 
     private static boolean isKnownSeasonType(int seasonType) {
@@ -153,19 +210,21 @@ public class HistoryApi {
      * 历史/进度上报是"静默失败"成本最高的调用之一，返回码必须落日志，
      * 否则 -101(未登录)/-111(csrf 失效)/-400(请求错误) 之类的失败无从排查。
      */
-    private static void logReportResult(String tag, Response response, String detail) throws IOException {
+    private static int logReportResult(String tag, Response response, String detail) throws IOException {
         try {
             if (response == null || response.body() == null) {
                 Logu.e(tag, "无返回体 " + detail);
-                return;
+                return -1;
             }
             //peekBody 只读取一份副本，不会消费原 body，调用方后续仍可读
             String body = response.peekBody(1024 * 1024).string();
             Logu.d(tag, body);
             int code = new JSONObject(body).optInt("code", -1);
             if (code != 0) Logu.e(tag, "上报失败 code=" + code + " " + detail);
+            return code;
         } catch (JSONException e) {
             Logu.e(tag, "上报返回解析失败 " + detail);
+            return -1;
         }
     }
 

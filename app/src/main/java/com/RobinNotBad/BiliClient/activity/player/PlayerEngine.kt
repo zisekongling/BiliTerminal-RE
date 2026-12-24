@@ -1133,8 +1133,8 @@ internal fun PlayerActivity.showQualitySelectorCard() {
         adapter.setData(strList, valList, currentQuality)
         // 高于账号权限的档位显示成上锁、点了只弹原因并收起面板：服务端按账号权限发流，
         // 选了也只会拿到降级流，不如在列表里就说清楚（判据见 QualityAccessPolicy）。
-        // 账号状态读缓存（AccountStateStore.cached()）：面板是同步弹出的，不该等网络。
-        val accountState = AccountStateStore.cached()
+        // 账号状态读缓存（AccountStateStore.mediaCached()）：面板是同步弹出的，不该等网络。
+        val accountState = AccountStateStore.mediaCached()
         adapter.lockedMaxQuality = QualityAccessPolicy.maxUnlockedQn(accountState.loggedIn, accountState.vip)
         adapter.onLockedItemClickListener = { _ ->
             MsgUtil.showMsg(

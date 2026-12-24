@@ -3,6 +3,7 @@ package com.RobinNotBad.BiliClient.api;
 import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.StringUtil;
 
 import org.json.JSONArray;
@@ -21,7 +22,8 @@ public class RankingApi {
                 .put("type", type)
                 .put("web_location", "333.934");
 
-        JSONObject result = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
+        JSONObject result = NetWorkUtil.getJsonForScope(
+                OptionalFeatures.REQUEST_SCOPE_DISCOVERY, ConfInfoApi.signWBI(url));
 
         // 排行榜接口偶尔会在 list 里塞进结构不完整的卡片（owner/stat 缺失、bvid 为空）。
         // 早先这里一律用 getXxx，缺一个字段就整页抛 JSONException，用户看到的是

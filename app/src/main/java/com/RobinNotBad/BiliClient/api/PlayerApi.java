@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.util.LocalFileProvider;
 import com.RobinNotBad.BiliClient.util.Logu;
 import com.RobinNotBad.BiliClient.util.MsgUtil;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.PageOrderStore;
 import com.RobinNotBad.BiliClient.util.SettingsKeys;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
@@ -396,7 +397,8 @@ public class PlayerApi {
         Exception primaryError = null;
         PlayUrlFallbackPolicy.Failure primaryFailure = null;
         try {
-            primaryBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV2Url(query), NetWorkUtil.webHeaders);
+            primaryBody = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_MEDIA, PlayUrlFallbackPolicy.bangumiV2Url(query));
             primaryFailure = PlayUrlFallbackPolicy.classifyBangumiDashBody(primaryBody);
             if (primaryFailure == null) return primaryBody;
         } catch (IOException | JSONException e) {
@@ -407,7 +409,8 @@ public class PlayerApi {
                 + "），回退 v1");
 
         try {
-            JSONObject legacyBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV1Url(query), NetWorkUtil.webHeaders);
+            JSONObject legacyBody = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_MEDIA, PlayUrlFallbackPolicy.bangumiV1Url(query));
             PlayUrlFallbackPolicy.Failure legacyFailure =
                     PlayUrlFallbackPolicy.classifyBangumiDashBody(legacyBody);
             if (legacyFailure == null) return legacyBody;
@@ -461,7 +464,7 @@ public class PlayerApi {
                 ? ConfInfoApi.signWBI(PlayUrlFallbackPolicy.videoWbiUrl(query))
                 : PlayUrlFallbackPolicy.videoLegacyUrl(query);
 
-        JSONObject body = NetWorkUtil.getJson(url, NetWorkUtil.webHeaders);
+        JSONObject body = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_MEDIA, url);
         JSONObject data = body.optJSONObject("data");
         if (data == null) return false;
 
@@ -815,7 +818,7 @@ public class PlayerApi {
         PlayUrlFallbackPolicy.Failure primaryFailure = null;
         try {
             String primaryUrl = ConfInfoApi.signWBI(PlayUrlFallbackPolicy.videoWbiUrl(query));
-            primaryBody = NetWorkUtil.getJson(primaryUrl, NetWorkUtil.webHeaders);
+            primaryBody = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_MEDIA, primaryUrl);
             primaryFailure = PlayUrlFallbackPolicy.classifyVideoBody(primaryBody, requireDash);
             if (primaryFailure == null) return PlayUrlFallbackPolicy.videoData(primaryBody);
         } catch (IOException | JSONException e) {
@@ -830,8 +833,8 @@ public class PlayerApi {
                 + "），回退旧接口");
 
         try {
-            JSONObject legacyBody = NetWorkUtil.getJson(
-                    PlayUrlFallbackPolicy.videoLegacyUrl(query), NetWorkUtil.webHeaders);
+            JSONObject legacyBody = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_MEDIA, PlayUrlFallbackPolicy.videoLegacyUrl(query));
             PlayUrlFallbackPolicy.Failure legacyFailure =
                     PlayUrlFallbackPolicy.classifyVideoBody(legacyBody, requireDash);
             if (legacyFailure == null) return PlayUrlFallbackPolicy.videoData(legacyBody);
@@ -861,7 +864,8 @@ public class PlayerApi {
         Exception primaryError = null;
         PlayUrlFallbackPolicy.Failure primaryFailure = null;
         try {
-            primaryBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV2Url(query));
+            primaryBody = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_MEDIA, PlayUrlFallbackPolicy.bangumiV2Url(query));
             primaryFailure = PlayUrlFallbackPolicy.classifyBangumiBody(primaryBody);
             if (primaryFailure == null) return primaryBody;
         } catch (IOException | JSONException e) {
@@ -872,7 +876,8 @@ public class PlayerApi {
                 + "），回退 v1");
 
         try {
-            JSONObject legacyBody = NetWorkUtil.getJson(PlayUrlFallbackPolicy.bangumiV1Url(query));
+            JSONObject legacyBody = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_MEDIA, PlayUrlFallbackPolicy.bangumiV1Url(query));
             PlayUrlFallbackPolicy.Failure legacyFailure =
                     PlayUrlFallbackPolicy.classifyBangumiBody(legacyBody);
             if (legacyFailure == null) return legacyBody;
@@ -1351,7 +1356,10 @@ public class PlayerApi {
 
     /** 按白名单裁剪出最小播放凭证串（见 {@link #PLAYBACK_COOKIE_KEYS}）。 */
     private static String buildPlayerCookie() {
-        String all = SharedPreferencesUtil.getString("cookies", "");
+        String scoped = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_MEDIA);
+        String all = (scoped != null && !scoped.isEmpty())
+                ? scoped
+                : SharedPreferencesUtil.getString("cookies", "");
         StringBuilder sb = new StringBuilder();
         for (String key : PLAYBACK_COOKIE_KEYS) {
             String value = NetWorkUtil.getInfoFromCookie(key, all);

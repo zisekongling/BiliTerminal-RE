@@ -526,6 +526,14 @@ class SettingGroupActivity : RefreshListActivity() {
         nav(R.drawable.icon_setting_people, "账号切换", "管理已保存的账号，快速切换登录") {
             startActivity(Intent(this, AccountSwitchActivity::class.java))
         }
+        if (OptionalFeatures.accountExtraEntryAvailable()) {
+            val extraLabel = OptionalFeatures.accountExtraEntryLabel(this)
+            if (!extraLabel.isNullOrBlank()) {
+                nav(R.drawable.icon_setting_people, extraLabel, OptionalFeatures.accountExtraEntryDesc(this) ?: "") {
+                    OptionalFeatures.openAccountExtraEntry(this)
+                }
+            }
+        }
         if (mid != 0L) {
             nav(R.drawable.icon_setting_idcard, "查看登录信息", "查看当前账号的登录信息，用于在另外的哔哩终端中特殊登录") {
                 val intent = Intent()

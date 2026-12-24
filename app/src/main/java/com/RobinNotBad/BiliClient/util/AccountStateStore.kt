@@ -111,4 +111,35 @@ object AccountStateStore {
         val state = cached()
         return qn.coerceAtMost(QualityAccessPolicy.maxUnlockedQn(state.loggedIn, state.vip))
     }
+
+    /** 媒体播放/缓存域的账号状态缓存；无可选覆写时等价于 [cached]。 */
+    @JvmStatic
+    fun mediaCached(): State {
+        val mask = OptionalFeatures.optionalMediaState(false)
+        if (mask >= 0) {
+            val loggedIn = (mask and OptionalFeatures.MEDIA_STATE_LOGGED_IN) != 0
+            val vip = loggedIn && (mask and OptionalFeatures.MEDIA_STATE_VIP) != 0
+            return State(loggedIn, vip)
+        }
+        return cached()
+    }
+
+    /** 媒体播放/缓存域的账号状态刷新；无可选覆写时等价于 [refresh]。 */
+    @JvmStatic
+    fun refreshMedia(): State {
+        val mask = OptionalFeatures.optionalMediaState(true)
+        if (mask >= 0) {
+            val loggedIn = (mask and OptionalFeatures.MEDIA_STATE_LOGGED_IN) != 0
+            val vip = loggedIn && (mask and OptionalFeatures.MEDIA_STATE_VIP) != 0
+            return State(loggedIn, vip)
+        }
+        return refresh()
+    }
+
+    /** 按媒体域状态夹紧清晰度；无可选覆写时等价于 [clampQuality]。 */
+    @JvmStatic
+    fun clampMediaQuality(qn: Int): Int {
+        val state = mediaCached()
+        return qn.coerceAtMost(QualityAccessPolicy.maxUnlockedQn(state.loggedIn, state.vip))
+    }
 }

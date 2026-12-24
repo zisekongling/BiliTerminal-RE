@@ -75,7 +75,7 @@ object ShortVideoFeedApi {
     }
 
     /** 供 [StoryFeedPager] 复用的请求头。 */
-    internal fun buildHeaders(): ArrayList<String> {
+    internal fun buildHeaders(cookiesOverride: String? = null): ArrayList<String> {
         val headers = ArrayList<String>(14)
         headers.add("User-Agent")
         headers.add(USER_AGENT)
@@ -84,7 +84,7 @@ object ShortVideoFeedApi {
         headers.add("env")
         headers.add("prod")
 
-        val cookies = SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
+        val cookies = cookiesOverride ?: SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, "")
         if (cookies.isNotEmpty()) {
             headers.add("Cookie")
             headers.add(cookies)
@@ -112,40 +112,49 @@ object ShortVideoFeedApi {
     internal fun requestBatch(
         path: String,
         params: List<Pair<String, String>>,
-        alreadySeenAids: Set<Long>
+        alreadySeenAids: Set<Long>,
+        scopedCookies: String? = null
     ): StoryFeedQuery.FeedBatch {
-        val url = StoryFeedQuery.buildUrl(path, params)
-        Logu.d(TAG, "Fetching: $url")
-
+        val body = executeJson(StoryFeedQuery.buildUrl(path, params), scopedCookies, "Fetching")
+            ?: return StoryFeedQuery.EMPTY_BATCH
         return try {
-            val response = NetWorkUtil.get(url, buildHeaders())
-            val raw = response.body()?.string()
-            if (raw.isNullOrEmpty()) {
-                Logu.e(TAG, "Empty response body")
-                StoryFeedQuery.EMPTY_BATCH
-            } else {
-                val body = JSONObject(raw)
-                val batch = StoryFeedQuery.parseFeed(body, alreadySeenAids)
-                if (batch.items.isEmpty()) {
-                    val code = body.optInt("code", -1)
-                    if (code != 0) {
-                        Logu.e(TAG, "API error code=$code: ${body.optString("message")}")
-                    }
-                } else {
-                    Logu.d(TAG, "Fetched ${batch.items.size} items (degraded=${batch.degraded})")
+            val batch = StoryFeedQuery.parseFeed(body, alreadySeenAids)
+            if (batch.items.isEmpty()) {
+                val code = body.optInt("code", -1)
+                if (code != 0) {
+                    Logu.e(TAG, "API error code=$code: ${body.optString("message")}")
                 }
-                batch
+            } else {
+                Logu.d(TAG, "Fetched ${batch.items.size} items (degraded=${batch.degraded})")
             }
+            batch
         } catch (e: JSONException) {
             Logu.e(TAG, "JSON parse error: ${e.message}")
             StoryFeedQuery.EMPTY_BATCH
-        } catch (e: IOException) {
-            Logu.e(TAG, "Network error: ${e.message}")
-            StoryFeedQuery.EMPTY_BATCH
-        } catch (e: Exception) {
-            // 兜底：NetWorkUtil 在异常响应下可能抛运行时异常，别让它把后台线程打穿
-            Logu.e(TAG, "Request failed: ${e.javaClass.simpleName}: ${e.message}")
-            StoryFeedQuery.EMPTY_BATCH
+        }
+    }
+
+    /** 请求批次并返回原始 code（用于按域覆写时探测 -101 并回退默认会话）。 */
+    internal fun requestBatchWithCode(
+        path: String,
+        params: List<Pair<String, String>>,
+        alreadySeenAids: Set<Long>,
+        scopedCookies: String?
+    ): Pair<Int, StoryFeedQuery.FeedBatch> {
+        val body = executeJson(StoryFeedQuery.buildUrl(path, params), scopedCookies, "Fetching")
+            ?: return -1 to StoryFeedQuery.EMPTY_BATCH
+        val code = body.optInt("code", 0)
+        return try {
+            val batch = StoryFeedQuery.parseFeed(body, alreadySeenAids)
+            if (batch.items.isEmpty() && code != 0) {
+                Logu.e(TAG, "API error code=$code: ${body.optString("message")}")
+            } else if (batch.items.isNotEmpty()) {
+                Logu.d(TAG, "Fetched ${batch.items.size} items (degraded=${batch.degraded})")
+            }
+            code to batch
+        } catch (e: JSONException) {
+            Logu.e(TAG, "JSON parse error: ${e.message}")
+            code to StoryFeedQuery.EMPTY_BATCH
         }
     }
 
@@ -157,30 +166,57 @@ object ShortVideoFeedApi {
      */
     internal fun requestRelated(
         params: List<Pair<String, String>>,
-        alreadySeenAids: Set<Long>
-    ): List<ShortVideoItem> {
-        val url = StoryFeedQuery.buildUrl(StoryFeedQuery.PATH_RELATE, params)
-        Logu.d(TAG, "Fetching related: $url")
+        alreadySeenAids: Set<Long>,
+        scopedCookies: String? = null
+    ): List<ShortVideoItem> = requestRelatedWithCode(params, alreadySeenAids, scopedCookies).second
 
+    internal fun requestRelatedWithCode(
+        params: List<Pair<String, String>>,
+        alreadySeenAids: Set<Long>,
+        scopedCookies: String?
+    ): Pair<Int, List<ShortVideoItem>> {
+        val body = executeJson(StoryFeedQuery.buildUrl(StoryFeedQuery.PATH_RELATE, params), scopedCookies, "Fetching related")
+            ?: return -1 to emptyList()
+        val code = body.optInt("code", 0)
         return try {
-            val response = NetWorkUtil.get(url, buildHeaders())
-            val raw = response.body()?.string()
-            if (raw.isNullOrEmpty()) {
-                Logu.e(TAG, "Empty related response body")
-                emptyList()
+            val items = StoryFeedQuery.parseRelated(body, alreadySeenAids)
+            if (items.isEmpty()) {
+                Logu.e(TAG, "Related empty, code=$code")
             } else {
-                val body = JSONObject(raw)
-                val items = StoryFeedQuery.parseRelated(body, alreadySeenAids)
-                if (items.isEmpty()) {
-                    Logu.e(TAG, "Related empty, code=${body.optInt("code", -1)}")
-                } else {
-                    Logu.d(TAG, "Related fetched ${items.size} items")
-                }
-                items
+                Logu.d(TAG, "Related fetched ${items.size} items")
             }
+            code to items
         } catch (e: Exception) {
-            Logu.e(TAG, "Related request failed: ${e.javaClass.simpleName}: ${e.message}")
-            emptyList()
+            Logu.e(TAG, "Related parse failed: ${e.javaClass.simpleName}: ${e.message}")
+            code to emptyList()
+        }
+    }
+
+    private fun executeJson(url: String, scopedCookies: String?, logPrefix: String): JSONObject? {
+        Logu.d(TAG, "$logPrefix: $url")
+        return try {
+            val response = if (!scopedCookies.isNullOrEmpty()) {
+                NetWorkUtil.getIsolated(url, buildHeaders(scopedCookies))
+            } else {
+                NetWorkUtil.get(url, buildHeaders())
+            }
+            val raw = response.use { it.body()?.string() }
+            if (raw.isNullOrEmpty()) {
+                Logu.e(TAG, "Empty response body")
+                null
+            } else {
+                JSONObject(raw)
+            }
+        } catch (e: JSONException) {
+            Logu.e(TAG, "JSON parse error: ${e.message}")
+            null
+        } catch (e: IOException) {
+            Logu.e(TAG, "Network error: ${e.message}")
+            null
+        } catch (e: Exception) {
+            // 兜底：NetWorkUtil 在异常响应下可能抛运行时异常，别让它把后台线程打穿
+            Logu.e(TAG, "Request failed: ${e.javaClass.simpleName}: ${e.message}")
+            null
         }
     }
 }
@@ -236,30 +272,60 @@ class StoryFeedPager {
     fun fetchPage(anchor: ShortVideoItem? = null): List<ShortVideoItem> {
         val page = displayId
         val firstBatch = !firstBatchLoaded
-        val accessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "")
         val deviceName = try {
             Build.MODEL ?: ""
         } catch (e: Exception) {
             ""
         }
-        // 三处取值（request_from / video_mode / network）交给私有侧覆盖：
-        // 公开构建里 OptionalFeatures 没有对应实现，参数表原样保留，行为与从前一致。
-        val params = StoryFeedQuery.buildParams(
-            page, firstBatch, lastTrackId, accessKey, deviceName,
-            appBuild = appBuild,
-            anchorAid = anchor?.aid ?: 0L,
-            anchorCid = anchor?.cid ?: 0L
-        ).toMutableList()
-        OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
+        val scopedCookies = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+        val scopedAccessKey = if (!scopedCookies.isNullOrEmpty()) {
+            OptionalFeatures.optionalScopeAccessKey(OptionalFeatures.REQUEST_SCOPE_DISCOVERY).orEmpty()
+        } else {
+            null
+        }
+        val primaryAccessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "")
+
         // 会话内已出现 + 跨会话看过的 aid 一起交给解析层过滤：
         // 服务端换批时偶尔会重复下发，退出再进页面更是会把刚看过的内容再推一遍。
         val seen = HashSet(seenAids)
         seen.addAll(StorySeenStore.load())
 
-        var batch = ShortVideoFeedApi.requestBatch(StoryFeedQuery.PATH_STORY, params, seen)
-        if (batch.items.isEmpty()) {
+        fun buildFeedParams(accessKey: String): MutableList<Pair<String, String>> {
+            val params = StoryFeedQuery.buildParams(
+                page, firstBatch, lastTrackId, accessKey, deviceName,
+                appBuild = appBuild,
+                anchorAid = anchor?.aid ?: 0L,
+                anchorCid = anchor?.cid ?: 0L
+            ).toMutableList()
+            OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
+            return params
+        }
+
+        val initialAccessKey = scopedAccessKey ?: primaryAccessKey
+        val initialParams = buildFeedParams(initialAccessKey)
+        var (code, batch) = ShortVideoFeedApi.requestBatchWithCode(
+            StoryFeedQuery.PATH_STORY, initialParams, seen, scopedCookies
+        )
+        if (!scopedCookies.isNullOrEmpty() && code == -101) {
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+            val fallbackParams = buildFeedParams(primaryAccessKey)
+            batch = ShortVideoFeedApi.requestBatch(StoryFeedQuery.PATH_STORY, fallbackParams, seen, null)
+            if (batch.items.isEmpty()) {
+                Logu.d("ShortVideoApi", "主信息流无可用数据，改走动态流兜底")
+                batch = ShortVideoFeedApi.requestBatch(StoryFeedQuery.PATH_STORY_DYNAMIC, fallbackParams, seen, null)
+            }
+        } else if (batch.items.isEmpty()) {
             Logu.d("ShortVideoApi", "主信息流无可用数据，改走动态流兜底")
-            batch = ShortVideoFeedApi.requestBatch(StoryFeedQuery.PATH_STORY_DYNAMIC, params, seen)
+            val (dynCode, dynBatch) = ShortVideoFeedApi.requestBatchWithCode(
+                StoryFeedQuery.PATH_STORY_DYNAMIC, initialParams, seen, scopedCookies
+            )
+            if (!scopedCookies.isNullOrEmpty() && dynCode == -101) {
+                OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+                val fallbackParams = buildFeedParams(primaryAccessKey)
+                batch = ShortVideoFeedApi.requestBatch(StoryFeedQuery.PATH_STORY_DYNAMIC, fallbackParams, seen, null)
+            } else {
+                batch = dynBatch
+            }
         }
         if (batch.items.isEmpty()) {
             return emptyList()
@@ -290,19 +356,38 @@ class StoryFeedPager {
     @Synchronized
     fun fetchRelated(anchorAid: Long): List<ShortVideoItem> {
         if (anchorAid <= 0) return emptyList()
-        val accessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "")
         val deviceName = try {
             Build.MODEL ?: ""
         } catch (e: Exception) {
             ""
         }
-        val params = StoryFeedQuery.buildRelatedParams(anchorAid, accessKey, deviceName, appBuild)
-            .toMutableList()
-        OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
+        val scopedCookies = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+        val scopedAccessKey = if (!scopedCookies.isNullOrEmpty()) {
+            OptionalFeatures.optionalScopeAccessKey(OptionalFeatures.REQUEST_SCOPE_DISCOVERY).orEmpty()
+        } else {
+            null
+        }
+        val primaryAccessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "")
+
+        fun buildRelParams(accessKey: String): MutableList<Pair<String, String>> {
+            val params = StoryFeedQuery.buildRelatedParams(anchorAid, accessKey, deviceName, appBuild)
+                .toMutableList()
+            OptionalFeatures.applyStoryFeedParams(params, currentNetworkKind())
+            return params
+        }
+
         val seen = HashSet(seenAids)
         seen.addAll(StorySeenStore.load())
 
-        val items = ShortVideoFeedApi.requestRelated(params, seen)
+        val (code, firstItems) = ShortVideoFeedApi.requestRelatedWithCode(
+            buildRelParams(scopedAccessKey ?: primaryAccessKey), seen, scopedCookies
+        )
+        val items = if (!scopedCookies.isNullOrEmpty() && code == -101) {
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+            ShortVideoFeedApi.requestRelated(buildRelParams(primaryAccessKey), seen, null)
+        } else {
+            firstItems
+        }
         if (items.isEmpty()) return emptyList()
 
         for (item in items) {

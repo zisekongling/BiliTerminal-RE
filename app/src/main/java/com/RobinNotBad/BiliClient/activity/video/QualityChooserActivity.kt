@@ -231,8 +231,14 @@ class QualityChooserActivity : BaseActivity() {
                             try {
                                 // 1080P高码率(112)与4K(120)仅大会员可下载，其余强制项无需校验
                                 if (targetQn >= 112) {
-                                    val vipInfo = VipApi.getVipInfo()
-                                    if (!vipInfo.isVip) {
+                                    val mediaMask = com.RobinNotBad.BiliClient.util.OptionalFeatures.optionalMediaState(true)
+                                    val isMediaVip = if (mediaMask >= 0) {
+                                        (mediaMask and com.RobinNotBad.BiliClient.util.OptionalFeatures.MEDIA_STATE_LOGGED_IN) != 0 &&
+                                            (mediaMask and com.RobinNotBad.BiliClient.util.OptionalFeatures.MEDIA_STATE_VIP) != 0
+                                    } else {
+                                        VipApi.getVipInfo().isVip
+                                    }
+                                    if (!isMediaVip) {
                                         runOnUiThread {
                                             submitting = false
                                             MsgUtil.showMsg("${qualityName}仅大会员可下载喵~")

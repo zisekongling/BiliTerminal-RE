@@ -782,6 +782,9 @@ public class AccountManager {
             if (SharedPreferencesUtil.getLong(CURRENT_ACCOUNT_KEY, 0) == mid) {
                 SharedPreferencesUtil.putLong(CURRENT_ACCOUNT_KEY, 0);
             }
+            if (removed) {
+                OptionalFeatures.onAccountRemoved(mid);
+            }
             return removed;
         }
     }

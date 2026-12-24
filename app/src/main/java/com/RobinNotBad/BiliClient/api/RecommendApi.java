@@ -6,6 +6,7 @@ import android.util.Log;
 import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.PerformanceManager;
 import com.RobinNotBad.BiliClient.util.RecommendPagePolicy;
 import com.RobinNotBad.BiliClient.util.StringUtil;
@@ -92,7 +93,8 @@ public class RecommendApi {
         }
         url += formData;
 
-        JSONObject result = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
+        JSONObject result = NetWorkUtil.getJsonForScope(
+                OptionalFeatures.REQUEST_SCOPE_DISCOVERY, ConfInfoApi.signWBI(url));
 
         JSONObject data = result.getJSONObject("data");
 
@@ -134,7 +136,7 @@ public class RecommendApi {
     public static ArrayList<VideoCard> getRelated(long aid) throws JSONException, IOException {
         String url = "https://api.bilibili.com/x/web-interface/archive/related?aid=" + aid;
 
-        JSONObject result = NetWorkUtil.getJson(url);
+        JSONObject result = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_DISCOVERY, url);
 
         ArrayList<VideoCard> videoList = new ArrayList<>();
         if (result.has("data") && !result.isNull("data")) {
@@ -160,7 +162,7 @@ public class RecommendApi {
         // 26.10.04 批次 3（B1+B5）：页大小改为按设备档位取（低端 10 / 其余 20）
         String url = "https://api.bilibili.com/x/web-interface/popular?pn=" + page + "&ps=" + PerformanceManager.getPageSize();
 
-        JSONObject result = NetWorkUtil.getJson(url);
+        JSONObject result = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_DISCOVERY, url);
 
         if (result.has("data") && !result.isNull("data")) {
             if (result.getJSONObject("data").has("list")) {
@@ -184,7 +186,7 @@ public class RecommendApi {
         // 26.10.04 批次 3（B1+B5）：页大小改为按设备档位取（低端 10 / 其余 20）
         String url = "https://api.bilibili.com/x/web-interface/popular/precious?page=" + page + "&page_size=" + PerformanceManager.getPageSize();
 
-        JSONObject result = NetWorkUtil.getJson(url);
+        JSONObject result = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_DISCOVERY, url);
 
         if (result.has("data") && !result.isNull("data")) {
             if (result.getJSONObject("data").has("list")) {
