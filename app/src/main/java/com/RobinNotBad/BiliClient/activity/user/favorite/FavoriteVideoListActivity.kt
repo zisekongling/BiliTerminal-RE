@@ -945,6 +945,16 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
         // 搜索行与排序行一起参与「列表一滚动就收起」
         setupAutoHideBars(findViewById(R.id.filterBar), findViewById(R.id.sortBar))
         updateSearchBar()
+        if (com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(this)) {
+            bar.minHeight = 0
+            bar.minimumHeight = 0
+            bar.includeFontPadding = false
+            bar.setLineSpacing(0f, 1f)
+            val compactPadV = (2f * resources.displayMetrics.density).toInt()
+            bar.setPadding(0, compactPadV, 0, compactPadV)
+            com.RobinNotBad.BiliClient.util.view.WatchChrome.fitSingleLine(bar)
+            com.RobinNotBad.BiliClient.util.view.WatchChrome.trimCompactHeight(bar)
+        }
     }
 
     private fun updateSearchBar() {
