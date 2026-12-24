@@ -42,7 +42,7 @@
     <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为上、下边距（同时作用于上下），单位百分比。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">基准 DPI 最低为 72，填 -1 跟随系统。实际 DPI 等于基准 DPI 乘以「界面大小」倍率。请小幅调整，点「查看预览」检查效果。</string>
-    <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
+    <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。\n已有屏幕校准时，留白完全由校准决定，本开关不再改动边距，只影响圆屏列表曲率等与屏幕轮廓无关的排版。</string>
 
     <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
     <string name="setting_group_theme">主题</string>
@@ -4902,7 +4902,45 @@
     <string name="msg_app_icon_switched">已切换应用图标，部分桌面可能需要稍等或重启桌面后刷新</string>
     <string name="msg_app_icon_switch_failed">切换应用图标失败，已恢复原设置</string>
     <string name="setting_screen_calibration">屏幕校准</string>
-    <string name="desc_screen_calibration">用加减、滑动或表冠贴合屏幕边缘，调整四边和圆角。仅保存在本机。圆屏排版仍由圆屏适配开关控制。</string>
+    <string name="desc_screen_calibration">用加减、滑动或表冠贴合屏幕边缘，调整四边和圆角。仅保存在本机。有校准时留白完全由校准决定，圆屏适配开关不再参与留白。</string>
+    <string name="setting_calibration_state">校准状态与修复</string>
+    <string name="setting_calibration_band">校准按带适配</string>
+    <string name="desc_calibration_band">有屏幕校准时，顶栏、底栏、列表每一行、弹窗和播放控制栏各自按自己所在的纵向位置取左右内缩，圆屏中部不再整页留白。关掉则退回整页内接安全框。没有校准时本项无效。</string>
+    <string name="btn_calibration_recover">清除屏幕校准（应急）</string>
+    <string name="cal_state_none">未校准</string>
+    <string name="cal_state_ok">已生效：%1$d×%2$d，%3$s</string>
+    <string name="cal_state_pending">分辨率变过，已按比例换算，待确认</string>
+    <string name="cal_state_corrupt">存档已损坏，未生效（点开可清除或恢复备份）</string>
+    <string name="cal_state_auto_cleared">已自动回退，点开查看原因</string>
+    <string name="cal_state_title">屏幕校准状态</string>
+    <string name="cal_state_msg_none">这台设备还没有保存过屏幕校准，页面按旧算法排版。</string>
+    <string name="cal_state_msg_ok">校准已生效：%1$d×%2$d，%3$s。圆屏适配开关不再参与留白。</string>
+    <string name="cal_state_msg_pending">屏幕分辨率变了：已按比例换算边距与圆角并继续生效。确认无误选「确认换算结果」，不对就重新校准或清除。</string>
+    <string name="cal_state_msg_corrupt">校准存档解不开（%1$s），已停止使用，页面按旧算法排版。%2$s</string>
+    <string name="cal_state_msg_backup">备份还在，可以恢复上一份。</string>
+    <string name="cal_state_msg_no_backup">没有可用的备份。</string>
+    <string name="cal_state_msg_auto_cleared">检测到不可用的校准配置，已自动回退到旧算法（原因：%1$s）。</string>
+    <string name="cal_state_action_confirm">确认换算结果</string>
+    <string name="cal_state_action_restore">恢复上一份备份</string>
+    <string name="cal_state_action_clear">清除校准</string>
+    <string name="cal_state_action_dismiss">知道了</string>
+    <string name="cal_state_done_confirmed">已确认换算结果</string>
+    <string name="cal_state_done_restored">已恢复上一份备份</string>
+    <string name="cal_state_done_restore_failed">备份不可用，未恢复</string>
+    <string name="cal_state_done_dismissed">已关闭提示</string>
+    <string name="cal_error_malformed">存档格式不对</string>
+    <string name="cal_error_invalid">存档里的数值不合法</string>
+    <string name="cal_reason_invalid">配置不合法</string>
+    <string name="cal_reason_narrow">可视宽度不足</string>
+    <string name="cal_reason_short">可视高度不足</string>
+    <string name="cal_reason_small">可视区太小，放不下一行字</string>
+    <string name="cal_reason_box_narrow">圆角把内接框压得太窄</string>
+    <string name="cal_reason_box_short">圆角把内接框压得太矮</string>
+    <string name="cal_reason_resolution">分辨率变化后按比例换算不合法</string>
+    <string name="cal_recover_title">清除屏幕校准</string>
+    <string name="cal_recover_message">清除后页面回到默认排版，屏幕校准需要重新做。界面被校准挡住、点不到的时候用这里。</string>
+    <string name="cal_recover_confirm">清除</string>
+    <string name="cal_recover_done">已清除屏幕校准</string>
     <string-array name="cal_shapes">
         <item>方屏</item><item>圆角方屏</item><item>圆屏</item><item>椭圆屏</item>
     </string-array>
@@ -4916,6 +4954,8 @@
     <string name="cal_reset">重置</string>
     <string name="cal_preview">预览</string>
     <string name="cal_save">保存 %1$d</string>
+    <string name="cal_save_now">保存</string>
+    <string name="cal_page_preview">看页面</string>
     <string name="cal_cancel">返回</string>
     <string name="cal_clear">清除校准</string>
     <string name="cal_reset_prompt">恢复原布局？</string>

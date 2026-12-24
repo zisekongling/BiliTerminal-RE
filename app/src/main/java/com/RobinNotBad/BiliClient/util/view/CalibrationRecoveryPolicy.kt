@@ -15,6 +15,20 @@ import kotlin.math.sqrt
  * <h3>判据只看校准本身</h3>
  * 不掺「界面边距」百分比：那是用户显式设的留白，用户自己知道自己在收窄，
  * 不该由校准的回退逻辑替他撤销。回退只针对校准数据自己的几何。
+ *
+ * <h3>可达性（单测 `CalibrationRecoveryPolicyTest` 钉住）</h3>
+ * 在当前约束下**只有两条判据会真的触发**：
+ * - [Reason.INVALID]：[ScreenProfile.valid] 不过；
+ * - [Reason.SHORT_EDGE_TOO_SMALL]：可视区最短边 < [MIN_SHORT_EDGE_PX]（如 16×16 极小屏）。
+ *
+ * 其余四条是**防御性兜底，当前恒不触发**，因为：
+ * - 可视区两条：`valid()` 已经要求可视区 ≥ 物理尺寸的 70%，永远高于这里的 40%；
+ * - 内接框两条：圆角被 `maxRadius = min(w,h)/2` 封顶，纵向内缩 `dy = r*(1-√0.5)` 时
+ *   band 的横向切割 ≈ `0.2929r`，内接框宽 ≈ 物理宽的 70.7%、高 ≈ 物理高的 49.5% 以上，
+ *   都远高于 40%。
+ *
+ * 留着它们是因为它们是「`valid()` 一旦放宽」时的第一道防线；真要删，先确认放宽后的下限
+ * 仍能把内接框挡在 40% 以上。
  */
 object CalibrationRecoveryPolicy {
 
@@ -22,15 +36,15 @@ object CalibrationRecoveryPolicy {
     enum class Reason {
         /** 配置本身不合法（不该出现，出现即回退）。 */
         INVALID,
-        /** 可视宽度不足物理宽度的 [MIN_VISIBLE_PERCENT]。 */
+        /** 可视宽度不足物理宽度的 [MIN_VISIBLE_PERCENT]（当前恒不触发，见类注释）。 */
         VISIBLE_TOO_NARROW,
-        /** 可视高度不足物理高度的 [MIN_VISIBLE_PERCENT]。 */
+        /** 可视高度不足物理高度的 [MIN_VISIBLE_PERCENT]（当前恒不触发，见类注释）。 */
         VISIBLE_TOO_SHORT,
         /** 可视区最短边小于 [MIN_SHORT_EDGE_PX]，连一行字都放不下。 */
         SHORT_EDGE_TOO_SMALL,
-        /** 圆角 / 圆屏把内接框压得不足物理宽度的 [MIN_VISIBLE_PERCENT]。 */
+        /** 圆角 / 圆屏把内接框压得不足物理宽度的 [MIN_VISIBLE_PERCENT]（当前恒不触发，见类注释）。 */
         INSCRIBED_BOX_TOO_NARROW,
-        /** 内接框高度不足物理高度的 [MIN_VISIBLE_PERCENT]。 */
+        /** 内接框高度不足物理高度的 [MIN_VISIBLE_PERCENT]（当前恒不触发，见类注释）。 */
         INSCRIBED_BOX_TOO_SHORT
     }
 

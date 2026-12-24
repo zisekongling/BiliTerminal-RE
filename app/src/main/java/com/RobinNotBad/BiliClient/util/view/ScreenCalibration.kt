@@ -109,8 +109,22 @@ object ScreenCalibration {
         return ScreenProfile(m.widthPixels, m.heightPixels, display.rotation)
     }
 
-    /** 当前生效的校准；没有可用配置时为 null（调用方回落到旧算法）。 */
-    fun current(context: Context): ScreenProfile? = state(context).profile
+    /**
+     * 当前生效的校准；没有可用配置时为 null（调用方回落到旧算法）。
+     *
+     * 校准界面「看真实页面」期间由 [previewWith] 临时顶替，**只在进程内存里、不落盘**，
+     * 校准界面一关就恢复成存档里的值。
+     */
+    fun current(context: Context): ScreenProfile? = previewOverride ?: state(context).profile
+
+    /** 校准界面的「真实页面预览」覆盖值；null 表示不覆盖。 */
+    @Volatile
+    private var previewOverride: ScreenProfile? = null
+
+    /** 临时用一份草稿顶替存档（不落盘）；传 null 取消。不合法的草稿直接忽略，免得预览页吃到坏几何。 */
+    fun previewWith(profile: ScreenProfile?) {
+        previewOverride = profile?.takeIf { it.valid() }
+    }
 
     /**
      * 读一次完整状态，必要时完成「分辨率变化换算」与「极端配置自动回退」。
