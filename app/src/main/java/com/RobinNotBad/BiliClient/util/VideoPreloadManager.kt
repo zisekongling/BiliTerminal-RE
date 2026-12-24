@@ -249,6 +249,7 @@ class VideoPreloadManager(private val preloadCount: Int = 2) {
                 return false
             }
             item.videoUrl = ""
+            item.videoUrlCandidates = emptyList()
             item.danmakuUrl = ""
             item.qnStrList = null
             item.qnValueList = null

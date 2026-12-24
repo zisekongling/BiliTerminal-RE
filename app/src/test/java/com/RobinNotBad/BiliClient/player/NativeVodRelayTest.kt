@@ -19,7 +19,7 @@ class NativeVodRelayTest {
     private var opened = 0
 
     // 不访问任何真实 CDN；下游使用和播放器相同的回环端点，真正读取字节。
-    private fun owner(denied: Boolean = false) = FeedMediaRelay { url, cookie ->
+    private fun owner(denied: Boolean = false, deniedHost: String? = null) = FeedMediaRelay { urls, cookie ->
         opened++
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -27,12 +27,13 @@ class NativeVodRelayTest {
             val span = request.header("Range")!!.removePrefix("bytes=").split("-")
             val lo = span[0].toInt()
             val hi = span[1].toInt()
+            val rejected = denied || request.url().host() == deniedHost
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-                .message("fixture").code(if (denied) 403 else 206)
+                .message("fixture").code(if (rejected) 403 else 206)
                 .header("Content-Range", "bytes $lo-$hi/${bytes.size}")
-                .body(ResponseBody.create(null, if (denied) byteArrayOf() else bytes.copyOfRange(lo, hi + 1))).build()
+                .body(ResponseBody.create(null, if (rejected) byteArrayOf() else bytes.copyOfRange(lo, hi + 1))).build()
         }.build()
-        DashPlaybackProxy(listOf(url), emptyList(), 0L, cookie, muxed = true, client = client)
+        DashPlaybackProxy(urls, emptyList(), 0L, cookie, muxed = true, client = client)
     }
 
     private fun read(url: String, range: String? = null): Pair<Int, ByteArray> {
@@ -96,6 +97,18 @@ class NativeVodRelayTest {
         assertNotEquals(beforeRecycle, r.generation)
         closed(next)
         assertTrue(requests.isEmpty())
+    }
+    @Test fun shortVideoRelayReadsTheSameFileFromBackupAfterPrimary403() {
+        owner(deniedHost = "main.bilivideo.com").use { relay ->
+            val local = relay.open(listOf("https://main.bilivideo.com/v.mp4",
+                "https://backup.bilivideo.com/v.mp4"), null)
+            assertArrayEquals(bytes, read(local).second)
+            val (status, data) = read(local, "bytes=111-150")
+            assertEquals(206, status)
+            assertArrayEquals(bytes.copyOfRange(111,151), data)
+            assertTrue(requests.any { it.url().host() == "main.bilivideo.com" })
+            assertTrue(requests.any { it.url().host() == "backup.bilivideo.com" })
+        }
     }
     @Test fun deniedOriginIsNotRetriedInCleartextAndGetsNoExternalCookie() {
         owner(true).use { r ->

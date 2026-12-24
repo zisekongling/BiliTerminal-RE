@@ -49,6 +49,10 @@ import com.RobinNotBad.BiliClient.player.IjkNativeLibs
 import com.RobinNotBad.BiliClient.player.IjkOption
 import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
 import com.RobinNotBad.BiliClient.player.ShortVideoCodecFallbackPolicy
+import com.RobinNotBad.BiliClient.player.ShortVideoStartupRecovery
+import com.RobinNotBad.BiliClient.player.acceptShortVideoNativeFailure
+import com.RobinNotBad.BiliClient.player.shortVideoMediaCandidates
+import com.RobinNotBad.BiliClient.player.submitNativePrepare
 import com.RobinNotBad.BiliClient.player.PlayerState
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
 import com.RobinNotBad.BiliClient.player.PlaybackVolumeMode
@@ -257,56 +261,41 @@ class ShortVideoPagerAdapter(
         )
 
         private val feedRelay = FeedMediaRelay()
+        private val startupRecovery = ShortVideoStartupRecovery()
+        private var sourceLoading = false
+        private var sourceRefreshPending = false
+        private var startFailed = false
+        private var renderedFrame = false
+        private var attemptedUrls: List<String> = emptyList()
+        private var boundItem: ShortVideoItem? = null
         private val playerBridge = IjkPlayerBridge(onError = { what, _ ->
-            Logu.e("ShortVideo", "Player error: $what")
-            // 反馈 #454：硬解起播失败时自动回落软解一次。三件全真才回退——没回退过、用户选的
-            // 确实是硬解、错误是 IJK 的通用「未知媒体错误」壳（what = 1，与
-            // android.media.MediaPlayer.MEDIA_ERROR_UNKNOWN 同值；真正的失败原因在 extra 里）。
-            // 回退只在内存里记一次、不写 player_codec 存档，用户选的档位保留原样。
-            val canFallbackSoftware = ShortVideoCodecFallbackPolicy.shouldFallback(
-                codecFallbackTried, userPrefersHardware(), what
-            )
+            // The native callback belongs to the player identity checked by IjkPlayerBridge.
             val failedGeneration = feedRelay.generation
-            if (canFallbackSoftware) {
-                codecFallbackTried = true
-                Logu.w("ShortVideo", "hardware decode failed, retry with software")
-                mainHandler.post {
-                    if (failedGeneration != feedRelay.generation) return@post
-                    feedRelay.close()
-                    // playerReady 必须清掉：initPlayer 开头就是 if (playerReady) return，
-                    // 不清则这次「重建」什么也不会发生，画面永远停在缓冲圈上
-                    playerReady = false
-                    lastBufferingVisible = false
-                    bufferingIndicator.visibility = View.GONE
-                    // 重建前把上一份弹幕管理器收掉：initPlayer 会再 new 一个，留着旧的会在同一块
-                    // 画布上叠着画、还多跑一份时间轴
-                    try {
-                        danmakuManager?.release()
-                    } catch (e: Exception) {
-                        Logu.e("ShortVideo", "释放弹幕异常: ${e.message}")
-                    }
-                    danmakuManager = null
-                    danmakuView = null
-                    isPrepared = false
-                    // 软解从头播（不续播）：硬解失败的现场已经不可信，续播只会再失败一次
-                    currentItem?.let { item -> initPlayer(item) }
+            mainHandler.post {
+                if (!acceptShortVideoNativeFailure(
+                        failedGeneration, feedRelay.generation, sourceLoading, currentItem != null
+                    )) return@post
+                val item = currentItem!!
+                val beforeFrame = !renderedFrame
+                val canFallbackSoftware = ShortVideoCodecFallbackPolicy.shouldFallback(
+                    codecFallbackTried, userPrefersHardware(), what
+                )
+                val failed = attemptedUrls
+                dropPlaybackForRetry()
+                if (isActive && beforeFrame && canFallbackSoftware) {
+                    // Keep the established one-time automatic software fallback. The same exact
+                    // same-file candidates can be retried under a different decoder.
+                    codecFallbackTried = true
+                    initPlayer(item, failed)
                     MsgUtil.showMsg(UiText.of(activity.getString(R.string.msg_codec_fallback_software)))
+                } else if (isActive && startupRecovery.shouldRefresh(beforeFrame, failed)) {
+                    // Only one fresh request before first frame. A server echo of the failed URLs
+                    // does not get opened again. After any real frame, never restart automatically
+                    // just because the network errors out during playback.
+                    refreshPlaybackSource(item)
+                } else {
+                    showRetryableFailure()
                 }
-            } else {
-                mainHandler.post {
-                    if (failedGeneration != feedRelay.generation) return@post
-                    feedRelay.close()
-                    lastBufferingVisible = false
-                    bufferingIndicator.visibility = View.GONE
-                    // 出错后必须清 isPlaying：它是「保持亮屏」的判据，留着 true 会让窗口长期挂着
-                    // KEEP_SCREEN_ON（画面已经不动了却一直不熄屏）
-                    isPlaying = false
-                    playIcon.visibility = View.VISIBLE
-                    buttonVideo?.setImageResource(R.drawable.btn_player_play)
-                    newUi?.syncPlayback()
-                }
-                // 地址已经拿到才报错（解码 / 传输），跟登录没关系：保持原文案，别把人往登录页带
-                MsgUtil.showMsg(UiText.of("播放错误"))
             }
         })
         private val playerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -464,11 +453,14 @@ class ShortVideoPagerAdapter(
             // bind 只保留与条目数据相关的内容：监听器、手势检测器已在 init 里随 holder 只建一次
             // holder 被复用到另一条视频时，把上一条的缩放 / 位移一起还原（反馈 #129）
             if (currentItem != null && currentItem != item) releasePlayer()
-            if (currentItem !== item) {
+            if (currentItem != item) {
                 resetScale()
                 // 上一条的软解回退不跟到新条目上（反馈 #454）
                 codecFallbackTried = false
+                startupRecovery.reset()
+                startFailed = false
             }
+            boundItem = item
             currentItem = item
 
             if (item.cover.isNotEmpty()) {
@@ -679,7 +671,7 @@ class ShortVideoPagerAdapter(
             return ShortVideoNewUi(itemView, activity, object : ShortVideoNewUi.Host {
                 override fun isPlaying(): Boolean = this@PageHolder.isPlaying
                 override fun pause() { this@PageHolder.pause() }
-                override fun resume() { this@PageHolder.resume() }
+                override fun resume() { if (startFailed) retryPlaybackManually() else this@PageHolder.resume() }
                 override fun togglePlayPause() { this@PageHolder.togglePlayPause() }
                 override fun seekTo(positionMs: Long) {
                     playerBridge.seekTo(positionMs)
@@ -702,34 +694,40 @@ class ShortVideoPagerAdapter(
                 override fun changeQuality(quality: Int) {
                     val video = currentItem ?: return
                     val generation = feedRelay.advance()
+                    sourceLoading = true
+                    sourceRefreshPending = false
                     CenterThreadPool.run {
                         try {
-                            val target = video.copy(videoUrl = "", currentQuality = quality)
+                            val target = video.copy(videoUrl = "", videoUrlCandidates = emptyList(), currentQuality = quality)
                             // 走数据源：推荐流等价于原 fetchVideoUrl；作者流会补 cid 并返回富化副本
-                            val playable = feedSource.resolvePlayable(target, quality)
+                            val playable = resolveDetached(target, quality)
                             mainHandler.post {
                                 if (generation == feedRelay.generation && currentItem?.aid == video.aid) {
-                                    feedRelay.close()
-                                    playerBridge.release()
-                                    playerReady = false
-                                    isPrepared = false
-                                    if (playable != null && playable.videoUrl.isNotEmpty()) {
+                                    dropPlaybackForRetry()
+                                    startupRecovery.reset()
+                                    startFailed = false
+                                    if (playable != null && playable.aid == video.aid &&
+                                        (video.cid <= 0 || playable.cid == video.cid) && playable.videoUrl.isNotEmpty()) {
                                         // 保留数据源中原条目的新档位，快速连点时只写回最后一次成功的结果。
-                                        video.videoUrl = playable.videoUrl
-                                        video.danmakuUrl = playable.danmakuUrl
-                                        video.qnValueList = playable.qnValueList
-                                        video.qnStrList = playable.qnStrList
-                                        video.currentQuality = playable.currentQuality
+                                        cacheResolved(video, playable)
+                                        publishBoundSource(playable)
                                         currentItem = if (video.cid == playable.cid) video else playable
                                         initPlayer(playable)
                                     } else {
                                         // 与 setupPlayer 同一个出口文案：只改一处会漏掉切清晰度这条路径
+                                        showRetryableFailure()
                                         showPlaybackFailed(R.string.uitext_shortvideoplayeractivity_002)
                                     }
                                 }
                             }
                         } catch (e: Exception) {
-                            MsgUtil.err(UiText.of("切换清晰度："), e)
+                            mainHandler.post {
+                                if (generation == feedRelay.generation) {
+                                    sourceLoading = false
+                                    if (!playerReady) showRetryableFailure()
+                                    MsgUtil.err(UiText.of("切换清晰度："), e)
+                                }
+                            }
                         }
                     }
                 }
@@ -893,7 +891,9 @@ class ShortVideoPagerAdapter(
         }
 
         internal fun togglePlayPause() {
-            if (playerBridge.isPlaying) {
+            if (startFailed) {
+                retryPlaybackManually()
+            } else if (playerBridge.isPlaying) {
                 pause()
             } else {
                 resume()
@@ -901,6 +901,10 @@ class ShortVideoPagerAdapter(
         }
 
         internal fun controlVideo() {
+            if (startFailed) {
+                retryPlaybackManually()
+                return
+            }
             if (isPlaying) {
                 pause()
             } else {
@@ -1294,38 +1298,151 @@ class ShortVideoPagerAdapter(
             )
         }
 
-        fun setupPlayer() {
-            val item = currentItem ?: return
+        private fun candidates(item: ShortVideoItem): List<String> {
+            val primary = item.videoUrl
+            // A preloader can be publishing a different address concurrently. Never combine
+            // the old primary with backup URLs from another response/quality.
+            val backupList = item.videoUrlCandidates.takeIf { it.firstOrNull() == primary }.orEmpty()
+            return shortVideoMediaCandidates(primary, backupList, NetWorkUtil::isBilibiliHost)
+        }
+
+        private fun resolveDetached(item: ShortVideoItem, quality: Int): ShortVideoItem? =
+            if (feedSource is AuthorFeedSource) feedSource.resolveDetached(item, quality)
+            else feedSource.resolvePlayable(item, quality)
+
+        private fun publishBoundSource(playable: ShortVideoItem) {
+            boundItem?.let { original ->
+                cacheResolved(original, playable)
+                (feedSource as? AuthorFeedSource)?.publishDetached(original, playable)
+                if (original.cid <= 0 && playable.cid > 0) boundItem = playable
+            }
+        }
+
+        private fun cacheResolved(target: ShortVideoItem, playable: ShortVideoItem) {
+            if (target.aid != playable.aid || (target.cid > 0 && target.cid != playable.cid)) return
+            target.videoUrlCandidates = playable.videoUrlCandidates
+            target.danmakuUrl = playable.danmakuUrl
+            target.qnValueList = playable.qnValueList
+            target.qnStrList = playable.qnStrList
+            target.currentQuality = playable.currentQuality
+            target.videoUrl = playable.videoUrl
+        }
+
+        /** All writes to the active holder are main-thread-owned and generation checked. */
+        private fun resolvePlaybackSource(item: ShortVideoItem, fresh: Boolean) {
+            if (sourceLoading) return
+            sourceLoading = true
+            sourceRefreshPending = fresh
+            startFailed = false
+            lastBufferingVisible = true
+            bufferingIndicator.visibility = View.VISIBLE
+            playIcon.visibility = View.GONE
             val generation = feedRelay.generation
-            if (item.videoUrl.isEmpty()) {
-                CenterThreadPool.run {
-                    // 走数据源：推荐流就是原来的 fetchVideoUrl（返回原实例）；
-                    // 作者流条目没有 cid，先补 cid 再取流，可能返回富化副本
-                    val playable = try {
-                        feedSource.resolvePlayable(item)
-                    } catch (e: Exception) {
-                        Logu.e("ShortVideo", "取流异常 aid=${item.aid}: ${e.message}")
-                        null
-                    }
-                    mainHandler.post {
-                        if (generation != feedRelay.generation || currentItem?.aid != item.aid) return@post
-                        if (playable != null && playable.videoUrl.isNotEmpty()) {
-                            if (playable !== item && currentItem?.aid == item.aid) currentItem = playable
-                            initPlayer(playable)
-                        } else {
-                            lastBufferingVisible = false
-                            bufferingIndicator.visibility = View.GONE
-                            // 这一页根本没起来：isPlaying 是「保持亮屏」的判据，
-                            // 留着上一次的 true 会让窗口挂着 KEEP_SCREEN_ON 却什么都没有。
-                            isPlaying = false
-                            // 取不到流最常见的失败原因是未登录，提示要把人指到登录（反馈 #306）
-                            showPlaybackFailed(R.string.uitext_shortvideoplayeractivity_002)
-                        }
+            val requestedQn = item.currentQuality.takeIf { it > 0 } ?: -1
+            val request = item.copy(videoUrl = "", videoUrlCandidates = emptyList())
+            CenterThreadPool.run {
+                val playable = try {
+                    resolveDetached(request, requestedQn)
+                } catch (e: Exception) {
+                    Logu.w("ShortVideo", "取流失败：${e.javaClass.simpleName}")
+                    null
+                }
+                mainHandler.post {
+                    if (generation != feedRelay.generation || currentItem != item || !isActive) return@post
+                    sourceLoading = false
+                    sourceRefreshPending = false
+                    val valid = playable != null && playable.aid == item.aid &&
+                        (item.cid <= 0 || playable.cid == item.cid) &&
+                        (!fresh || requestedQn <= 0 || playable.currentQuality == requestedQn)
+                    val urls = if (valid) startupRecovery.remaining(candidates(playable!!)) else emptyList()
+                    if (urls.isNotEmpty() && playable != null) {
+                        // Only publish the unfailed candidates from this generation. They all
+                        // continue to refer to the same server-selected part and quality.
+                        playable.videoUrl = urls.first()
+                        playable.videoUrlCandidates = urls
+                        cacheResolved(item, playable)
+                        publishBoundSource(playable)
+                        currentItem = playable
+                        initPlayer(playable, urls)
+                    } else {
+                        showRetryableFailure(notify = fresh)
+                        if (!fresh) showPlaybackFailed(R.string.uitext_shortvideoplayeractivity_002)
                     }
                 }
-            } else {
-                initPlayer(item)
             }
+        }
+
+        private fun invalidateSource(item: ShortVideoItem) {
+            val cached = boundItem
+            if (cached != null && cached.aid == item.aid &&
+                (cached.cid <= 0 || cached.cid == item.cid) && cached.videoUrl == item.videoUrl) {
+                cached.videoUrl = ""
+                cached.videoUrlCandidates = emptyList()
+            }
+            item.videoUrl = ""
+            item.videoUrlCandidates = emptyList()
+        }
+
+        private fun refreshPlaybackSource(item: ShortVideoItem) {
+            invalidateSource(item)
+            resolvePlaybackSource(item, fresh = true)
+        }
+
+        private fun retryPlaybackManually() {
+            val item = currentItem ?: return
+            if (!isActive || sourceLoading || !startFailed) return
+            dropPlaybackForRetry()
+            startupRecovery.beginManualRefresh()
+            codecFallbackTried = false
+            refreshPlaybackSource(item)
+        }
+
+        /** Retire only the failed native player, not the item, active page or UI settings. */
+        private fun dropPlaybackForRetry(nativePrepareFailed: Boolean = false) {
+            feedRelay.close()
+            sourceLoading = false
+            sourceRefreshPending = false
+            stateJob?.cancel()
+            stateJob = null
+            try { danmakuManager?.release() } catch (_: Exception) {}
+            danmakuManager = null
+            danmakuView = null
+            playerBridge.release(reset = !nativePrepareFailed)
+            releaseTextureSurface()
+            videoContainer.removeAllViews()
+            textureView = null
+            needsRepaint = false
+            playerReady = false
+            isPrepared = false
+            renderedFrame = false
+            isPlaying = false
+        }
+
+        private fun showRetryableFailure(resourceFailure: Boolean = false, notify: Boolean = true) {
+            startFailed = true
+            if (!resourceFailure) currentItem?.let(::invalidateSource)
+            sourceLoading = false
+            sourceRefreshPending = false
+            lastBufferingVisible = false
+            bufferingIndicator.visibility = View.GONE
+            isPlaying = false
+            playIcon.visibility = View.VISIBLE
+            buttonVideo?.setImageResource(R.drawable.btn_player_play)
+            newUi?.syncPlayback()
+            if (!notify) return
+            if (resourceFailure) {
+                MsgUtil.showMsg(UiText.of("播放器资源不足，请稍后手动重试"))
+            } else {
+                MsgUtil.showMsg(UiText.of("播放失败，点击播放重试"))
+            }
+        }
+
+        fun setupPlayer() {
+            val item = currentItem ?: return
+            if (sourceLoading || playerReady || startFailed) return
+            val urls = startupRecovery.remaining(candidates(item))
+            if (urls.isNotEmpty()) initPlayer(item, urls)
+            else resolvePlaybackSource(item, fresh = false)
         }
 
         /** 当前播放进度（毫秒）；「只看 TA」续播保存位置用。播放器没起来时返回 0。 */
@@ -1338,8 +1455,15 @@ class ShortVideoPagerAdapter(
             }
         }
 
-        private fun initPlayer(item: ShortVideoItem) {
+        private fun initPlayer(item: ShortVideoItem, urls: List<String> = candidates(item)) {
             if (playerReady) return
+            if (urls.isEmpty()) {
+                showRetryableFailure()
+                return
+            }
+            startFailed = false
+            renderedFrame = false
+            attemptedUrls = urls
 
             // 新建播放器 = 新的 surface 生命周期：上一条（或上一次挂载）丢过的 surface 不算数，
             // 否则第一次挂载就会被判成「丢过 surface」而多 seek 一次
@@ -1418,6 +1542,7 @@ class ShortVideoPagerAdapter(
                 // 弹幕 View 是 initPlayer 里才取到的，此时补一次圆屏留白（bind 时它还可能是 null）
                 if (newUi == null) applyRoundInsets()
 
+                playerBridge.setOnFirstFrame { renderedFrame = true }
                 playerBridge.setOnPrepared {
                     isPrepared = true
                     // prepare 完成时还没有 surface（页面还没上屏，或 surface 已被摘掉）：
@@ -1511,20 +1636,22 @@ class ShortVideoPagerAdapter(
                 playerBridge.setScreenOnWhilePlaying(true)
 
                 // IJK 只接收回环地址；登录凭据不交给原生播放器。
-                val address = feedRelay.open(item.videoUrl, SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""))
+                val address = feedRelay.open(urls, SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""))
                 playerBridge.setDataSource(address)
-                playerBridge.prepareAsync()
+                if (!submitNativePrepare(
+                        submit = { playerBridge.prepareAsync() },
+                        allocationFailed = {
+                            dropPlaybackForRetry(nativePrepareFailed = true)
+                            showRetryableFailure(resourceFailure = true)
+                        }
+                    )) return
 
                 playerReady = true
 
             } catch (e: Exception) {
-                feedRelay.close()
-                playerBridge.release()
+                dropPlaybackForRetry()
                 Logu.e("ShortVideo", "Player init error: ${e.javaClass.simpleName}")
-                lastBufferingVisible = false
-                bufferingIndicator.visibility = View.GONE
-                isPlaying = false
-                MsgUtil.showMsg(UiText.of("播放器初始化失败"))
+                showRetryableFailure()
             }
         }
 
@@ -1970,6 +2097,19 @@ class ShortVideoPagerAdapter(
          * 设置页面活跃状态。当页面变为活跃时恢复播放，变为非活跃时暂停。
          */
         fun setActive(active: Boolean) {
+            // Swiping away during a pending re-fetch invalidates the result. Ordinary prepared
+            // pages retain their paused player and can be resumed without a network request.
+            if (!active && sourceLoading) {
+                feedRelay.advance()
+                sourceLoading = false
+                if (!playerReady) {
+                    startFailed = sourceRefreshPending
+                    lastBufferingVisible = false
+                    bufferingIndicator.visibility = View.GONE
+                    playIcon.visibility = View.VISIBLE
+                }
+                sourceRefreshPending = false
+            }
             isActive = active
             if (active) {
                 // 回滑回到这一页：它的 surface 可能已经随页面 detach 被摘掉，
@@ -2001,6 +2141,13 @@ class ShortVideoPagerAdapter(
 
         fun releasePlayer() {
             currentItem = null
+            boundItem = null
+            sourceLoading = false
+            sourceRefreshPending = false
+            startFailed = false
+            startupRecovery.reset()
+            attemptedUrls = emptyList()
+            renderedFrame = false
             feedRelay.close()
             newUi?.release()
             newUi = null

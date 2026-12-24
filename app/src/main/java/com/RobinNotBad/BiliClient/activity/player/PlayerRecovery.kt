@@ -594,7 +594,7 @@ internal fun PlayerActivity.startPrepare(url: String?) {
  * 播放解决」说明这类错误多半只是分配到的线路没给数据，重新取流换个节点就恢复了。所以这里：
  * 记错误态（controlVideo 见到它会把「点播放」当重试）→ 有预算就静默重试 → 预算用完才弹引导。
  */
-internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int) {
+internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int, nativeResourceFailure: Boolean = false) {
     runOnUiThread { dismissPrepareTimeout() }
     // IJK 出错后可能连续回调：UI 停止每次都做，但「重试 / 引导」的决策只做第一次
     val firstError = !playerError
@@ -649,7 +649,7 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int) {
 
     if (!firstError || destroyed) return
 
-    val canAutoRetry = PlayerErrorPolicy.isRetryableKind(kind) &&
+    val canAutoRetry = !nativeResourceFailure && PlayerErrorPolicy.isRetryableKind(kind) &&
         PlayerErrorPolicy.shouldAutoRetry(isOnlineVideo, autoRetryUsed)
     if (canAutoRetry) {
         autoRetryUsed++
@@ -660,7 +660,7 @@ internal fun PlayerActivity.handlePlayerError(what: Int, extra: Int) {
         )
         autoRetryAfterPlayerError(autoRetryUsed, kind)
     } else {
-        showErrorGuide(kind, what, extra)
+        showErrorGuide(kind, what, extra, nativeResourceFailure = nativeResourceFailure)
     }
 }
 
@@ -871,7 +871,7 @@ internal fun PlayerActivity.playUrlOnUi(url: String, playerData: PlayerData?, no
  * 之前这里只有一句「错误码：-10000」，等于把排查丢给用户。现在至少说清"是什么问题、还能做什么"；
  * 入口集合交给 PlayerErrorPolicy 决定（直播与本地没有换清晰度，单档视频也不给这种假选项）。
  */
-private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int, prepareTimeout: Boolean = false) {
+private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: Int, extra: Int, prepareTimeout: Boolean = false, nativeResourceFailure: Boolean = false) {
     if (destroyed || isFinishing()) return
     // 反馈 #511：引导已经给出，这一轮准备不再等结果
     vodPreparePending = false
@@ -881,7 +881,8 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
         if (prepareTimeout && (isPrepared || playerError || !isInForeground)) return@runOnUiThread
         retryGuideShown = true
 
-        val head = if (prepareTimeout) getString(R.string.player_prepare_retry) else when (kind) {
+        val head = if (nativeResourceFailure) UiText.of("播放器资源不足，请稍后手动重试")
+        else if (prepareTimeout) getString(R.string.player_prepare_retry) else when (kind) {
             PlayerErrorPolicy.Kind.NO_URL -> getString(R.string.player_port_err_msg_no_url)
             PlayerErrorPolicy.Kind.NO_FILE -> getString(R.string.player_port_err_msg_no_file)
             PlayerErrorPolicy.Kind.SOURCE_REJECTED -> getString(R.string.player_port_err_msg_source)
@@ -894,7 +895,7 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
         val code = if (what != 0) what else extra
         if (code != 0) lines.add(getString(R.string.player_port_err_code, code))
         if (autoRetryUsed > 0) lines.add(getString(R.string.player_port_err_retried, autoRetryUsed))
-        if (!prepareTimeout && isOnlineVideo && mid == 0L) lines.add(getString(R.string.player_port_err_login_hint))
+        if (!prepareTimeout && !nativeResourceFailure && isOnlineVideo && mid == 0L) lines.add(getString(R.string.player_port_err_login_hint))
 
         val actions = PlayerErrorPolicy.guideActions(isOnlineVideo, isLiveMode, qnValueList?.size ?: 0)
         val items = actions.map {

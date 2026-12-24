@@ -135,7 +135,7 @@ public class ShortVideoBarsTest {
         AtomicReference<ShortVideoFeedFragment> fragment = new AtomicReference<>();
         AtomicReference<RuntimeException> installError = new AtomicReference<>();
         LocalFeed feed = new LocalFeed(new ShortVideoItem(0L, "", 0L, TITLE, "", 4L,
-                "离线作者", "", 0L, "", "", 0L, "", media.getAbsolutePath(), "", null, null, 0));
+                "离线作者", "", 0L, "", "", 0L, "", media.getAbsolutePath(), "", null, null, 0, Collections.emptyList()));
         ActivityLifecycleCallback registration = (activity, stage) -> {
             if (!(activity instanceof ShortVideoPlayerActivity) || stage != Stage.PRE_ON_CREATE) return;
             ((ShortVideoPlayerActivity)activity).getSupportFragmentManager()
