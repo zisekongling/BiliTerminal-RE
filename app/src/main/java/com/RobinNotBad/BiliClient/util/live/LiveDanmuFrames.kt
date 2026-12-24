@@ -2,6 +2,7 @@ package com.RobinNotBad.BiliClient.util.live
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.Buffer
 import java.nio.ByteBuffer
 import java.util.zip.InflaterInputStream
 
@@ -25,7 +26,8 @@ internal object LiveDanmuFrames {
                 if (header < 16 || length < header || length > raw.size - start) return
                 val body = start + header
                 val size = length - header
-                buf.position(start + length)
+                // API 19/21 只有 Buffer.position(int): Buffer；避开新 JDK 的 ByteBuffer 协变桥。
+                (buf as Buffer).position(start + length)
                 when {
                     version == 2 && depth < 2 && remaining > 0 -> {
                         val output = ByteArrayOutputStream()

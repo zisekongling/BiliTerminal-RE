@@ -75,7 +75,7 @@ class PlayerDanmuClientListener(private val token: Long) : WebSocketListener() {
             // 请求 zlib 格式，解压受总预算限制（不使用一次性、无界的 Brotli 解压）。
             obj.put("protover", 2)
             obj.put("platform", "web")
-            obj.put("buvid", NetWorkUtil.getCookies().getOrDefault("buvid3", ""))
+            obj.put("buvid", NetWorkUtil.getCookies()["buvid3"].orEmpty())
             obj.put("type", 2)
             obj.put("key", key)
 
