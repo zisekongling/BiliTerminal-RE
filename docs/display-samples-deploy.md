@@ -5,9 +5,11 @@
 
 ## 0. 当前状态
 
-- 改动只在隔离工作目录 `/opt/rebiliterminal-api/.work-display/` 里完成并自测。
-- **生产文件未被覆盖、服务未重启、生产库未写入。** 部署由人执行，见下面步骤。
-- 待部署文件三个：`rebiliterminal_api.py`、`console.html`、`selftest.py`。
+- **已部署**（2026-12-24 22:44 CST，备份标签 `display-1224-2244`）：生产三个文件已覆盖、
+  `rebiliterminal-api` 已重启、`PRAGMA user_version` 已到 15、三张新表已建。
+- 改动仍保留在隔离工作目录 `/opt/rebiliterminal-api/.work-display/`（未删，便于比对与再次部署）。
+- 部署后已按 §5 逐项验证，探针样本与反馈已从生产库删除（`display_sample` / `display_feedback` / `display_preset` 均为 0 行）。
+- 下面 §1–§5 是当时实际执行的步骤，保留作复现与二次部署的参照；§4 回滚仍然有效。
 
 ## 1. 备份
 
@@ -77,6 +79,26 @@ systemctl start rebiliterminal-api
 
 ## 5. 验证
 
+2026-12-24 部署后的实测结果（域名 `https://rebiliterminal.zsapp.asia`）：
+
+| 项 | 结果 |
+| --- | --- |
+| `GET /terminal/health` | `code=0` |
+| `GET /terminal/display/presets`（带/不带 brand、model） | `code=0`、`available=false`、`presets=[]` |
+| `POST /terminal/display/sample` 同一报文两次 | 第一次 `duplicate=false`，第二次 `duplicate=true` |
+| 缺 `schemaVersion` | `code=400`「schemaVersion 必须是 1」 |
+| `display.windowWidthPx` 越界 | `code=400`「超出范围 1..16384」 |
+| 报文 > 64 KiB | `code=413`（HTTP 仍 200） |
+| `POST /terminal/display/feedback` 同一报文两次 | 第一次 `duplicate=false`，第二次 `duplicate=true` |
+| `issues` 取值非法 | `code=400` |
+| 管理端无 token | `code=403` |
+| 管理端 `stats` / `samples` / `review` / `export` | `code=0`；`export?review=test` 为 `count=0` |
+| 管理端 `aggregate` / `preset/status` | 缺必填参数时 `code=400`（校验生效） |
+| 重启后 `journalctl` | 无 traceback / 500 |
+
+`/admin` 本身是口令页（未带 token 只返回 337 字节的「需要访问口令」），所以控制台「屏幕样本」页
+**没有在浏览器里实际点过**，仍是人工验收项。
+
 ```bash
 # 健康
 curl -s https://rebiliterminal.zsapp.asia/terminal/health
@@ -127,7 +149,9 @@ curl -s -H "X-Admin-Token: $REBILITERMINAL_ADMIN_TOKEN" \
 
 ## 7. 本次没有做的部分
 
-- 未重启服务、未覆盖生产文件、未写生产库；迁移只在临时库上验证过。
 - 控制台「屏幕样本」页只做了 HTML 锚点断言与 JS 语法检查，**没有在浏览器里实际点过**
   （L2 人工验收项）。
-- 未提交公开仓库：本文件写在工作树里，由负责人决定何时提交。
+- 没有用真实设备从客户端走过一遍上传：客户端上报链路的端到端验证要等 PR 合入、真机装包后做。
+- 聚合与预设只验证了参数校验，没有用多机型样本跑过真实聚合（当前生产库无样本）。
+- 磁盘 `/` 已用 98%（剩约 720 MB），本次备份 `data.db.bak-display-1224-2244` 占 48 MB；
+  清理旧 `.bak-*` 需人工决定，未动。
