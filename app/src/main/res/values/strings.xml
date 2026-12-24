@@ -1189,7 +1189,7 @@
         <item>1. 全项目代码由Java重构为Kotlin，引入Hilt依赖注入、Retrofit与协程架构。</item>
     </string-array>
 
-    <string name="about_trailer_feedback">此版本为哔哩终端改版，有bug不要找原开发者，请点击联合开发者的TRAE作者进行反馈。</string>
+    <string name="about_trailer_feedback">此版本为哔哩终端改版，有bug不要找原开发者，请去此版本主要开发者反馈。</string>
 
     <!-- ==================== 反馈与建议（自建服务器，26.10.09 新增） ==================== -->
     <string name="pagename_feedback">反馈与建议</string>
