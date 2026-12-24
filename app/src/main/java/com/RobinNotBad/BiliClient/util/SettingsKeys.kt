@@ -9,6 +9,19 @@ package com.RobinNotBad.BiliClient.util
 object SettingsKeys {
     const val SCREEN_PROFILE = "screen_profile_v1"
 
+    /**
+     * 上一份可用的校准串（写主键前先落这里）。
+     *
+     * 主键写坏、或用户误存了一份不合适的配置时，设置页可以提供「恢复上一份」。
+     */
+    const val SCREEN_PROFILE_BACKUP = "screen_profile_backup"
+
+    /** 分辨率变化后按比例换算过、还没经用户确认（设置页要提示）。 */
+    const val SCREEN_PROFILE_PENDING = "screen_profile_pending"
+
+    /** 最近一次自动回退 / 清除留下的提示（空串表示没有）。 */
+    const val SCREEN_PROFILE_NOTICE = "screen_profile_notice"
+
     // ==================== 账号 ====================
     /** 当前登录用户 mid（0 表示未登录）。 */
     const val MID = "mid"
