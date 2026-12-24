@@ -251,7 +251,21 @@ class AuthorFeedSource(
         for (i in 1..preloadCount) preloadVideoUrl(currentIndex + i)
     }
 
-    override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? {
+    override fun resolvePlayable(item: ShortVideoItem, qn: Int): ShortVideoItem? =
+        resolveInternal(item, qn, publish = true)
+
+    /** Detached holder request: a page may be recycled before the result returns. */
+    internal fun resolveDetached(item: ShortVideoItem, qn: Int): ShortVideoItem? =
+        resolveInternal(item, qn, publish = false)
+
+    /** Main thread only, and called only after holder generation/identity validation. */
+    internal fun publishDetached(original: ShortVideoItem, playable: ShortVideoItem) {
+        if (released) return
+        val index = allItems.indexOfFirst { it === original }
+        if (index >= 0 && original.cid <= 0 && playable.cid > 0) allItems[index] = playable
+    }
+
+    private fun resolveInternal(item: ShortVideoItem, qn: Int, publish: Boolean): ShortVideoItem? {
         if (released) return null
         if (item.videoUrl.isNotEmpty()) return item
         var playable = item
@@ -262,8 +276,9 @@ class AuthorFeedSource(
         val ok = if (qn < 0) ShortVideoFeedApi.fetchVideoUrl(playable)
         else ShortVideoFeedApi.fetchVideoUrl(playable, qn)
         if (!ok || playable.videoUrl.isEmpty()) return null
-        if (playable !== item) {
+        if (publish && playable !== item) {
             // 可变字段写回原实例：列表里其他引用（预加载、瘦身）看到的也是已取流状态
+            item.videoUrlCandidates = playable.videoUrlCandidates
             item.videoUrl = playable.videoUrl
             item.danmakuUrl = playable.danmakuUrl
             item.qnStrList = playable.qnStrList

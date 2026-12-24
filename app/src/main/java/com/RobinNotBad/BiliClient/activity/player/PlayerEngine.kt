@@ -704,7 +704,33 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 统一由窗口 FLAG_KEEP_SCREEN_ON + PlayerKeepScreenOnPolicy 控制亮屏，
     // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
     ijkPlayer!!.setScreenOnWhilePlaying(false)
-    ijkPlayer!!.prepareAsync()
+    val preparingPlayer = ijkPlayer ?: return
+    if (!com.RobinNotBad.BiliClient.player.submitNativePrepare(
+            submit = { preparingPlayer.prepareAsync() },
+            allocationFailed = {
+                // Retire this exact player before release/callbacks. No automatic codec or CDN
+                // recovery: creating another native instance under allocation pressure can loop.
+                if (ijkPlayer === preparingPlayer) {
+                    ijkPlayer = null
+                    pairPlayer = null
+                    isPrepared = false
+                    cancelVodPrepareWatchdog()
+                    cancelLivePrepareWatchdog()
+                    cancelVodResumeWatchdog()
+                    dashProxy?.close()
+                    dashProxy = null
+                    loading_info.visibility = View.GONE
+                    anim_loading?.stop()
+                    try {
+                        releaseIjkPlayerAsync(preparingPlayer)
+                    } catch (_: OutOfMemoryError) {
+                        // Even creating the existing release thread can fail under pressure.
+                        try { preparingPlayer.release() } catch (_: Exception) {}
+                    }
+                    handlePlayerError(0, 0, nativeResourceFailure = true)
+                }
+            }
+        )) return
     if (isLiveMode) {
         armLivePrepareWatchdog()
     } else {

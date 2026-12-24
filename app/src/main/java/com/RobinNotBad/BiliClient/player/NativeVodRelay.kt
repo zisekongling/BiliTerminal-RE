@@ -26,8 +26,8 @@ internal fun secureVodOrigin(url: String): String = when {
 }
 
 /** 一条短视频持有一个转发器，预取地址不建连接；换清晰度、换条和回收使旧回调失效。仅在主线程使用。 */
-internal class FeedMediaRelay(private val create: (String, String?) -> DashPlaybackProxy = { url, cookie ->
-    DashPlaybackProxy(listOf(url), emptyList(), 0, cookie, muxed = true)
+internal class FeedMediaRelay(private val create: (List<String>, String?) -> DashPlaybackProxy = { urls, cookie ->
+    DashPlaybackProxy(urls, emptyList(), 0, cookie, muxed = true)
 }) : Closeable {
     private var relay: DashPlaybackProxy? = null
     var generation: Long = 0
@@ -35,10 +35,13 @@ internal class FeedMediaRelay(private val create: (String, String?) -> DashPlayb
 
     fun advance(): Long = ++generation
 
-    fun open(url: String, cookie: String?): String {
+    fun open(url: String, cookie: String?): String = open(listOf(url), cookie)
+
+    fun open(urls: List<String>, cookie: String?): String {
         relay?.close()
         relay = null
-        val next = create(secureVodOrigin(url), cookie)
+        if (urls.isEmpty()) throw IOException("没有可播放线路")
+        val next = create(urls.map(::secureVodOrigin), cookie)
         relay = next
         return next.url()
     }

@@ -21,7 +21,8 @@ data class ShortVideoItem(
     var danmakuUrl: String = "",
     var qnStrList: Array<String>? = null,
     var qnValueList: IntArray? = null,
-    var currentQuality: Int = 0
+    var currentQuality: Int = 0,
+    var videoUrlCandidates: List<String> = emptyList()
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

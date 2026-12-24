@@ -45,11 +45,13 @@ object ShortVideoFeedApi {
 
         return try {
             PlayerApi.getVideo(playerData, false)
+            item.videoUrlCandidates = playerData.videoUrlCandidates.toList()
             item.videoUrl = playerData.videoUrl
             item.danmakuUrl = playerData.danmakuUrl
             item.qnStrList = playerData.qnStrList
             item.qnValueList = playerData.qnValueList
-            item.currentQuality = StoryFeedQuery.pickQuality(qn, playerData.qnValueList)
+            item.currentQuality = playerData.servedMuxedQn.takeIf { it > 0 }
+                ?: StoryFeedQuery.pickQuality(qn, playerData.qnValueList)
             if (item.currentQuality != qn) {
                 Logu.d(TAG, "qn=$qn 不可用，实际取到 ${item.currentQuality}")
             }

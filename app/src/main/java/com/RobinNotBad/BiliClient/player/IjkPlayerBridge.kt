@@ -113,6 +113,7 @@ class IjkPlayerBridge(
             }
 
             setOnPreparedListener { mp ->
+                if (mp !== mediaPlayer) return@setOnPreparedListener
                 val duration = mp.duration
                 val vidW = mp.videoWidth
                 val vidH = mp.videoHeight
@@ -129,7 +130,8 @@ class IjkPlayerBridge(
                 onPreparedCallback?.invoke()
             }
 
-            setOnCompletionListener {
+            setOnCompletionListener { completed ->
+                if (completed !== mediaPlayer) return@setOnCompletionListener
                 _state.update { it.copy(isPlaying = false) }
                 onCompletionCallback?.invoke()
             }
@@ -139,7 +141,8 @@ class IjkPlayerBridge(
                 onBufferingUpdateCallback?.invoke(percent)
             }
 
-            setOnInfoListener { _, what, extra ->
+            setOnInfoListener { source, what, extra ->
+                if (source !== mediaPlayer) return@setOnInfoListener true
                 when (what) {
                     IMediaPlayer.MEDIA_INFO_BUFFERING_START -> {
                         _state.update { it.copy(isBuffering = true) }
@@ -149,6 +152,7 @@ class IjkPlayerBridge(
                     }
                     IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> {
                         _state.update { it.copy(isBuffering = false) }
+                        firstFrameCallback?.invoke()
                     }
                     IMediaPlayer.MEDIA_INFO_VIDEO_ROTATION_CHANGED -> {
                         // 旋转角是「容器没带、解码器才知道」的信息，只能从这里拿：
@@ -177,6 +181,9 @@ class IjkPlayerBridge(
         mediaPlayer = player
         return true
     }
+
+    private var firstFrameCallback: (() -> Unit)? = null
+    fun setOnFirstFrame(cb: () -> Unit) { firstFrameCallback = cb }
 
     fun setOnPrepared(cb: () -> Unit) { onPreparedCallback = cb }
     fun setOnCompletion(cb: () -> Unit) { onCompletionCallback = cb }
@@ -281,16 +288,14 @@ class IjkPlayerBridge(
         progressJob = null
     }
 
-    fun release() {
+    fun release(reset: Boolean = true) {
         progressJob?.cancel()
         progressJob = null
-        try {
-            // reset() 已能把播放器退回未初始化状态；stop() 是多余的等待型调用，
-            // 而本方法在 onViewRecycled 的主线程路径上被调用，去掉它可以减少每页滑动的阻塞
-            mediaPlayer?.reset()
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
+        val player = mediaPlayer
         mediaPlayer = null
+        // Failed native prepare need not reset; even a failing reset must not skip release.
+        if (reset) try { player?.reset() } catch (_: Exception) {}
+        try { player?.release() } catch (_: Exception) {}
         // 真正停掉本实例的所有协程（进度轮询等），并立刻换一组新的 scope。
         // 只 cancel progressJob 会留下一个永远处于 active 的 SupervisorJob scope；
         // 而直接 cancel 顶层 job 又会让复用路径失效——release() 不是终结：
