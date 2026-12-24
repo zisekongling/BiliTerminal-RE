@@ -163,6 +163,8 @@ class SettingMainActivity : InstanceActivity() {
             getString(R.string.reorganize_groups_watch_desc), "watch")
         buildDownloadGroup()
         buildMigrationGroup()
+        addGroup(R.drawable.icon_setting_migration, getString(R.string.pagename_settings_transfer),
+            getString(R.string.desc_settings_transfer_entry), "settings_transfer", SettingsTransferActivity::class.java)
         buildNotifyGroup()
         buildAccountGroup()
         buildDisguiseGroup()
