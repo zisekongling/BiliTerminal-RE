@@ -88,6 +88,8 @@
 
 - **26.12.20 缓存清晰度列表**。每档显示媒体估算，批量标明样本，缺档不借用低档码率，选择结果仍返回原档名。未验证：手表窄屏换行、实机各档估算与最终文件大小差异，按用户要求交由人工验收。
 
+- **26.12.24 站内反馈 #764：圆屏听歌主控台四周露出窗口背景**：圆屏布局虽然用 `match_parent`，但 `BaseActivity` 把用户边距及自动底部 3% 一并加在 `android.R.id.content` 上，听歌的三屏横滑区与中间氛围底图一起缩小（466px 屏仅自动底边就留出 13px）。圆屏听歌页将同一份边距移到队列、歌词、主控操作区和锁屏蒙层的内容层，进度弧仍通过实际布局 margin 避让原安全区；中间氛围底图和三屏横滑区铺满可用窗口，普通方屏、其他页面和系统栏避让不变。**L0**：独立 JVM 圆屏模式与边距 15 例通过，两个生产文件及新增仪器测试的 Android API 34 签名编译通过；与 #765 无重叠补丁在同一基线的临时联合树 `822a8d39` 完成 `:app:assembleStandardDebug`、`:app:assembleStandardDebugAndroidTest` 和定向单测（总计 67/67，其中本修复 `RoundInsetsTest` 12、`RoundModePolicyTest` 3、`AudioV3FeaturesTest` 9，共 24/24）。**未验证（L1 / L2，交人工）**：API 27 软件模拟器冷启动 240 秒超时，未安装 APK、未运行实际 Activity 的铺满、留边与半程横滑仪器断言；非实体表结果。真机复测反馈手表屏幕真实裁切、横滑露底及进度弧操作手感。
+
 - **26.12.20 站内反馈 #688：听歌页 / 短视频页在圆屏手表不铺圆屏 + 听歌页加调系统音量（L0 已验，真机待验）**：
   - **反馈**：三星 Galaxy Watch4（450×450 圆屏）用户报「听歌和短视频界面都是方型的铺不满圆屏幕」，并建议听歌页能直接调系统音量（现在静音不便）。反馈里没有说是否开过「圆屏适配」，原状态这只能靠默认值猜。
   - **圆屏根因与改法**：两个页面的圆屏布局只认设置键 `player_ui_round`（`SettingsKeys.UI_ROUND`）且默认 false，从没手动开过「圆屏适配」的圆表被当成方屏来铺。全仓该键的写入点只有设置页 / 引导页的手动操作，因此可以用「键在不在」区分「显式选择」与「从没设过」。新增纯函数 `RoundModePolicy.resolveRoundMode(explicitPreference: Boolean?, deviceRound: Boolean)`；`AudioPlayerActivity.onCreate` 与 `ShortVideoPlayerActivity.roundAdapted` 改为：SharedPreferences 已有该键（`SharedPreferencesUtil.contains`）就沿用其布尔值，否则（读 `resources.configuration.isScreenRound`，API 23+）跟随设备形状，方屏默认值仍是 false。不改全局 `getBoolean(..., false)` 的默认值（否则方屏也会误走圆屏），也不自动写入存档（否则波及 `BaseActivity` / `MenuActivity` / `RoundListEffect` 等所有读键页面）。对应提交 `2b23543cd`（因子代理在独立工作树交付，cherry-pick 时仅 `AudioPlayerActivity` 的 import 需合并 `AudioManager` 与 `Build`）。
