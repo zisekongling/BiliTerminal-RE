@@ -37,7 +37,6 @@ import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.PerformanceManager
 import com.RobinNotBad.BiliClient.util.SafeToast
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.TelemetryReporter
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import java.io.IOException
 
@@ -410,30 +409,9 @@ class SplashActivity : Activity() {
      * 用户就卡在闪屏上了。
      */
     private fun proceedSplashFlowWithPrivacyGate() {
-        // Debug 包不弹隐私说明：直接进主流程（见 BiliTerminal.isAutoPopupSuppressed）。
-        // 注意这**不是**替用户点「同意」——consent 不落盘，hasPrivacyConsent 仍为 false，
-        // 匿名统计照旧不上报。
-        if (BiliTerminal.isAutoPopupSuppressed() || !TerminalApi.needsPrivacyConsent()) {
+        if (!OptionalFeatures.showOptionalPrivacyGate(this) { proceedSplashFlow() }) {
             proceedSplashFlow()
-            return
         }
-        TerminalDialog.choice(
-            context = this,
-            title = getString(R.string.privacy_consent_title),
-            message = getString(R.string.privacy_consent_message),
-            primaryText = getString(R.string.privacy_consent_agree),
-            secondaryText = getString(R.string.privacy_consent_decline),
-            hint = getString(R.string.privacy_consent_scroll_hint),
-            onPrimary = {
-                TerminalApi.acceptPrivacyConsent()
-                proceedSplashFlow()
-            },
-            onSecondary = {
-                TerminalApi.declinePrivacyConsent()
-                MsgUtil.showMsgLong(getString(R.string.privacy_consent_declined))
-                proceedSplashFlow()
-            }
-        ).apply { setCancelable(false) }.show()
     }
 
     /**
@@ -589,7 +567,7 @@ class SplashActivity : Activity() {
                                 Log.e("Splash", "公告拉取失败: ${e.message}")
                             }
                         }
-        CenterThreadPool.run { TelemetryReporter.reportIfNeeded() }
+        CenterThreadPool.run { OptionalFeatures.reportOptionalTelemetry() }
         CenterThreadPool.run { OptionalFeatures.refreshOptionalDashConfig() }
                     }
 

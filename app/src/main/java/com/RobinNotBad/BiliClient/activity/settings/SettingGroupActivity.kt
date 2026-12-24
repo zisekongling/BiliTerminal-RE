@@ -74,7 +74,6 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
@@ -2217,25 +2216,7 @@ class SettingGroupActivity : RefreshListActivity() {
         ) {
             startActivity(Intent(this, FeedbackListActivity::class.java))
         }
-        switch(
-            getString(R.string.setting_telemetry),
-            getString(R.string.desc_setting_telemetry),
-            SettingsKeys.TELEMETRY_ENABLE,
-            TerminalReportPrefs.DEFAULT_TELEMETRY_ENABLED
-        ) { on ->
-            // 用户主动打开开关就是一次明确的意思表示，等同于重新同意隐私说明——
-            // 否则会出现「开关打开着、但因为之前点过不同意而一直不上报」这种说不通的状态。
-            // 只在打开时记；关掉开关纯粹是撤回，不该改变同意记录（关了就自然不再上报）。
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_crash_auto),
-            getString(R.string.desc_setting_crash_auto),
-            SettingsKeys.CRASH_REPORT_AUTO,
-            TerminalReportPrefs.DEFAULT_CRASH_REPORT_ENABLED
-        ) { on ->
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
+        sections.addAll(OptionalFeatures.optionalTelemetrySettingsSections(this))
         switch(
             getString(R.string.setting_feedback_attach_mid),
             getString(R.string.desc_setting_feedback_attach_mid),

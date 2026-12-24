@@ -2590,4 +2590,98 @@ object OptionalFeatures {
         holderMethod("optionalDashCloudNote", Context::class.java, java.lang.Boolean.TYPE)
             ?.invoke(null, context, forceDisable) as? String
     }.getOrNull()
+
+    // ==================== 可选启动说明、统计与崩溃上报挂点 ====================
+
+    /** 启动期可选说明弹窗；返回 true 表示弹窗已展示并将在完成后调用 [onContinue]。 */
+    @JvmStatic
+    fun showOptionalPrivacyGate(activity: Activity, onContinue: Runnable): Boolean = runCatching {
+        holderMethod("showOptionalPrivacyGate", Activity::class.java, Runnable::class.java)
+            ?.invoke(null, activity, onContinue) == true
+    }.getOrDefault(false)
+
+    /** 启动期可选统计上报；公开构建空操作。 */
+    @JvmStatic
+    fun reportOptionalTelemetry() {
+        runCatching {
+            holderMethod("reportOptionalTelemetry")?.invoke(null)
+        }
+    }
+
+    /** 启动期可选待传崩溃补传；公开构建空操作。 */
+    @JvmStatic
+    fun retryOptionalCrashUploads(context: Context) {
+        runCatching {
+            holderMethod("retryOptionalCrashUploads", Context::class.java)?.invoke(null, context)
+        }
+    }
+
+    /** 崩溃页可选自动上报区绑定；公开构建返回 false（隐藏相关控件）。 */
+    @JvmStatic
+    fun attachOptionalCrashReport(
+        activity: Activity,
+        cardView: View,
+        autoStatusView: android.widget.TextView,
+        attachLogBox: android.widget.CheckBox,
+        exception: String?,
+        message: String?,
+        crashThread: String?,
+        stack: String?,
+        trail: String?,
+        ringLog: String?,
+        uptime: Long
+    ): Boolean = runCatching {
+        holderMethod(
+            "attachOptionalCrashReport",
+            Activity::class.java,
+            View::class.java,
+            android.widget.TextView::class.java,
+            android.widget.CheckBox::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            java.lang.Long.TYPE
+        )?.invoke(
+            null,
+            activity,
+            cardView,
+            autoStatusView,
+            attachLogBox,
+            exception,
+            message,
+            crashThread,
+            stack,
+            trail,
+            ringLog,
+            uptime
+        ) == true
+    }.getOrDefault(false)
+
+    /** 原生播放库加载失败的可选上报；公开构建返回 false。 */
+    @JvmStatic
+    fun reportOptionalNativeLibFailure(
+        context: Context,
+        throwable: Throwable,
+        trail: String,
+        ringLog: String
+    ): Boolean = runCatching {
+        holderMethod(
+            "reportOptionalNativeLibFailure",
+            Context::class.java,
+            Throwable::class.java,
+            String::class.java,
+            String::class.java
+        )?.invoke(null, context, throwable, trail, ringLog) == true
+    }.getOrDefault(false)
+
+    /** 设置页可选统计与崩溃开关行；公开构建返回空表。 */
+    @JvmStatic
+    @Suppress("UNCHECKED_CAST")
+    fun optionalTelemetrySettingsSections(context: Context): List<SettingSection> = runCatching {
+        holderMethod("optionalTelemetrySettingsSections", Context::class.java)
+            ?.invoke(null, context) as? List<SettingSection>
+    }.getOrNull().orEmpty()
 }

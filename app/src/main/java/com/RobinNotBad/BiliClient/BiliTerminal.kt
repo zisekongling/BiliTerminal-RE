@@ -32,7 +32,6 @@ import com.RobinNotBad.BiliClient.util.BangumiUpdateChecker
 import com.RobinNotBad.BiliClient.util.BatteryLowAlert
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
-import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
 import com.RobinNotBad.BiliClient.util.FeedbackReplyPrompt
@@ -668,10 +667,7 @@ class BiliTerminal : Application() {
                         " 机型=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
             }
 
-            // 26.11.20（崩溃记录加固）：上次崩溃如果赶上网络不通、或者用户在崩溃页那 3 秒窗口里点了
-            // 「退出」，报告已经落在 filesDir/crash_pending/ 里，这里在后台补传最多 3 条。
-            // 隐私同意与「自动上报」开关的判定在 retryPending 内部——关掉开关就一个字节都不往外发。
-            CenterThreadPool.run { CrashReporter.retryPending(context) }
+            CenterThreadPool.run { context?.let { OptionalFeatures.retryOptionalCrashUploads(it) } }
 
             CenterThreadPool.run { context?.let { OptionalFeatures.retryOptionalDisplayUploads(it) } }
 

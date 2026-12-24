@@ -97,11 +97,13 @@
              颜色只读 ?attr/，不写死色值：勾选色取 colorPrimary，文字色取框架的 textColorPrimary
              （本工程各主题已按亮/暗分别声明，避免落到 Material 默认的「灰底白字」）。 -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/attach_ring_log_card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginVertical="2dp"
             android:layout_marginTop="4dp"
-            android:paddingVertical="4dp">
+            android:paddingVertical="4dp"
+            android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -114,7 +116,6 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="@string/feedback_attach_log"
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="12sp"
                     app:buttonTint="?attr/colorPrimary" />
