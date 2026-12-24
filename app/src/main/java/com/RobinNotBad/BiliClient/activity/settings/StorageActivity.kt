@@ -3,8 +3,16 @@ package com.RobinNotBad.BiliClient.activity.settings
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import com.RobinNotBad.BiliClient.util.VideoCacheUsage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
+import com.RobinNotBad.BiliClient.util.CacheChangeSignal
 import com.RobinNotBad.BiliClient.util.AppStorageManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.MsgUtil
@@ -38,7 +46,8 @@ class StorageActivity : BaseActivity() {
     private var ready = false
 
     /** 统计中：避免 onResume 与手动刷新叠加出多次扫目录。 */
-    private var loading = false
+    private var scanJob: Job? = null
+    private var resumed = false
 
     /** 清理中：避免连点两个按钮并发删同一棵目录。 */
     private var working = false
@@ -67,25 +76,48 @@ class StorageActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         // 首次 onResume 早于 asyncInflate 回调（ready=false），此时不统计；之后每次回前台刷一次
         if (ready) refresh()
+    }
+
+    override fun onPause() {
+        resumed = false
+        scanJob?.cancel()
+        super.onPause()
     }
 
     // ------------------------------------------------------------ 统计
 
     private fun refresh() {
-        if (!ready || loading || working) return
-        loading = true
-        CenterThreadPool.run {
-            val snapshot = try {
-                AppStorageManager.inspect(this)
-            } catch (t: Throwable) {
-                null
-            }
-            CenterThreadPool.runOnUiThread {
-                loading = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (snapshot != null) render(snapshot)
+        if (!ready || !resumed || working || scanJob?.isActive == true) return
+        rowVideo.setText(R.string.storage_calculating)
+        scanJob = lifecycleScope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    AppStorageManager.inspectNonVideo(applicationContext)
+                }
+                render(info)
+                val usage = withContext(Dispatchers.IO) {
+                    val root = AppStorageManager.resolveVideoCacheRoot()
+                    val version = CacheChangeSignal.snapshot()
+                    val result = VideoCacheUsage.usage(root) { partial ->
+                        withContext(Dispatchers.Main) {
+                            rowVideo.text = getString(R.string.storage_video_scanning,
+                                partial.entries, StorageMath.formatBytes(partial.bytes))
+                        }
+                    }
+                    // 外部切换目录或下载/删除刚好完成时，不发布混合了两个状态的总量。
+                    check(root == AppStorageManager.resolveVideoCacheRoot() && version == CacheChangeSignal.snapshot())
+                    result
+                }
+                rowVideo.text = if (usage.entries == 0) getString(R.string.storage_row_video_none)
+                    else getString(R.string.storage_row_video, getString(R.string.storage_video_usage,
+                        usage.entries, StorageMath.formatBytes(usage.bytes)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                rowVideo.setText(R.string.storage_video_scan_failed)
             }
         }
     }
@@ -103,25 +135,6 @@ class StorageActivity : BaseActivity() {
             getString(R.string.storage_row_apk, StorageMath.formatBytes(snapshot.apkBytes))
         } else {
             getString(R.string.storage_row_apk_none)
-        }
-        // 「缓存视频」：条数 + 体积；触到扫描预算时前面加「约」，避免把下限当准数
-        val videoUsage = if (snapshot.videoApproximate) {
-            getString(
-                R.string.storage_video_usage_approx,
-                snapshot.videoEntries,
-                StorageMath.formatBytes(snapshot.videoBytes)
-            )
-        } else {
-            getString(
-                R.string.storage_video_usage,
-                snapshot.videoEntries,
-                StorageMath.formatBytes(snapshot.videoBytes)
-            )
-        }
-        rowVideo.text = if (snapshot.videoEntries > 0) {
-            getString(R.string.storage_row_video, videoUsage)
-        } else {
-            getString(R.string.storage_row_video_none)
         }
         rowSpace.text = if (snapshot.totalBytes > 0L) {
             getString(
@@ -217,6 +230,7 @@ class StorageActivity : BaseActivity() {
             MsgUtil.showMsg(getString(R.string.storage_busy))
             return false
         }
+        scanJob?.cancel()
         working = true
         return true
     }

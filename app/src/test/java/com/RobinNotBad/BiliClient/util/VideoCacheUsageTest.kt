@@ -7,12 +7,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.RandomAccessFile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * [VideoCacheUsage] 的纯函数单测：验「只算默认目录」这条口径（目录 → 字节数与条数）。
  *
  * 覆盖三种基本形态（空目录 / 多个条目 / 非缓存文件与缓存条目共存），外加两条安全闸：
- * 多 P 合集只算一条、扫描预算用完要标成「约数」。
+ * 多 P 合集只算一条、扫描预算用完保留进度并继续。
  *
  * 判据与缓存列表页共用 [CacheMediaPolicy]，所以这里顺便把「只有封面不算一条」「下载中不算一条」
  * 这两个最容易写反的用例钉住。全部用 [TemporaryFolder] 造真实目录，不依赖 Android 环境。
@@ -27,17 +33,16 @@ class VideoCacheUsageTest {
     @Test
     fun usage_emptyRootIsZero() {
         val root = temp.newFolder("video")
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(0L, usage.bytes)
         assertEquals(0, usage.entries)
-        assertFalse(usage.approximate)
     }
 
     @Test
     fun usage_nullOrMissingRootIsZero() {
         val missing = File(temp.root, "not-created")
-        assertEquals(0, VideoCacheUsage.usage(null).entries)
-        assertEquals(0L, VideoCacheUsage.usage(missing).bytes)
+        assertEquals(0, runBlocking { VideoCacheUsage.usage(null) }.entries)
+        assertEquals(0L, runBlocking { VideoCacheUsage.usage(missing) }.bytes)
     }
 
     @Test
@@ -50,10 +55,9 @@ class VideoCacheUsageTest {
         // 仅音频条目：256
         writeFile(File(entry(root, "av2"), "audio.m4a"), 256)
 
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(2, usage.entries)
         assertEquals(1088L + 12 + 8 + 256, usage.bytes)
-        assertFalse(usage.approximate)
     }
 
     @Test
@@ -64,7 +68,7 @@ class VideoCacheUsageTest {
         writeFile(File(collection, "2/video.mp4"), 200)
         writeFile(File(collection, "cover.png"), 5)
 
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(1, usage.entries)
         assertEquals(305L, usage.bytes)
     }
@@ -79,7 +83,7 @@ class VideoCacheUsageTest {
         writeFile(File(root, "readme.txt"), 1024)
         writeFile(File(entry(root, "av1"), "video.mp4"), 64)
 
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(1, usage.entries)
         assertEquals(64L, usage.bytes)
     }
@@ -94,7 +98,7 @@ class VideoCacheUsageTest {
         writeFile(File(empty, ".page_order.json"), 10)
         writeFile(File(entry(root, "av1"), "video.mp4"), 32)
 
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(1, usage.entries)
         assertEquals(32L, usage.bytes)
     }
@@ -111,58 +115,68 @@ class VideoCacheUsageTest {
         writeFile(File(done, "video.mp4"), 40)
         writeFile(File(done, "video.mp4.resume"), 4)
 
-        val usage = VideoCacheUsage.usage(root)
+        val usage = runBlocking { VideoCacheUsage.usage(root) }
         assertEquals(1, usage.entries)
         // 成品 40 字节 + 续播元数据 4 字节：条目里所有文件都算占用，只有下载中那条整条不算
         assertEquals(44L, usage.bytes)
     }
 
-    @Test
-    fun scan_returnsEntriesWithBytes() {
-        val root = temp.newFolder("video")
-        writeFile(File(entry(root, "av1"), "video.mp4"), 128)
-        writeFile(File(entry(root, "av2"), "video.mp4"), 64)
-
-        val result = VideoCacheUsage.scan(root)
-        assertEquals(2, result.entries.size)
-        assertEquals(192L, result.bytes)
-        assertTrue(result.entries.all { it.dir.isDirectory })
-        assertTrue(result.entries.all { it.bytes > 0L })
-    }
-
-    // ------------------------------------------------------------ 扫描预算
+    // ------------------------------------------------------------ 分片与取消
 
     @Test
-    fun scan_stopsAndMarksApproximateWhenFileBudgetRunsOut() {
+    fun fileBudgetResumesInside75PageAudioBookWithNoLostOrDoubleCountedBytes() = runBlocking {
         val root = temp.newFolder("video")
-        for (i in 1..3) writeFile(File(entry(root, "av$i"), "video.mp4"), 10)
-
-        // 预算只够数 2 个文件：结果只统计到一部分，并标成约数
-        val result = VideoCacheUsage.scan(root, VideoCacheUsage.ScanBudget(maxFiles = 2, maxMillis = 60_000L))
-        assertTrue(result.approximate)
-        assertTrue(result.bytes < 30L)
+        val book = entry(root, "book")
+        val pageBytes = 15_142_792L // 稀疏文件，仅设长度；不写入 1 GiB 的媒体数据
+        for (i in 1..75) {
+            val page = entry(book, i.toString())
+            RandomAccessFile(File(page, "audio.m4a"), "rw").use { it.setLength(pageBytes) }
+        }
+        writeFile(File(entry(root, "other"), "video.mp4"), 123)
+        val updates = mutableListOf<VideoCacheUsage.Usage>()
+        val result = VideoCacheUsage.usage(root, VideoCacheUsage.Slice(17, Long.MAX_VALUE)) {
+            updates += it
+        }
+        assertTrue(updates.size > 2)
+        assertTrue(updates.any { it.bytes in 1 until (pageBytes * 75) })
+        assertTrue(updates.zipWithNext().all { (a, b) -> a.bytes <= b.bytes && a.entries <= b.entries })
+        assertEquals(2, result.entries)
+        assertEquals(75 * pageBytes + 123L, result.bytes)
     }
 
     @Test
-    fun scan_marksApproximateWhenTimeBudgetRunsOut() {
+    fun timeBudgetYieldsEvenWhenNoFileCountsAndStillFinishes() = runBlocking {
         val root = temp.newFolder("video")
-        val entryDir = entry(root, "av1")
-        // 必须先有成品媒体文件，这个目录才算一条缓存条目（不然 measure 根本不会被调用，预算也就无从耗尽）
-        writeFile(File(entryDir, "video.mp4"), 1)
-        for (i in 1..80) writeFile(File(entryDir, "part$i.bin"), 1)
+        repeat(30) { writeFile(File(entry(root, "empty$it"), "cover.png"), 1) }
+        writeFile(File(entry(root, "complete"), "audio.m4a"), 40)
+        var time = 0L
+        var slices = 0
+        val result = VideoCacheUsage.usage(root, VideoCacheUsage.Slice(Int.MAX_VALUE, 12) { ++time }) {
+            slices++
+        }
+        assertTrue(slices > 1)
+        assertEquals(VideoCacheUsage.Usage(40, 1), result)
+    }
 
-        // 假时钟：每问一次就往后跳 1 秒，文件数不设限 —— 只能靠限时提前收手
-        var now = 0L
-        val budget = VideoCacheUsage.ScanBudget(
-            maxFiles = 10_000,
-            maxMillis = 0L,
-            clock = {
-                now += 1_000L
-                now
+    @Test
+    fun cancelledScanNeverReturnsPartialAsFinalAndNextScanReadsNewRootContent() = runBlocking {
+        val root = temp.newFolder("video")
+        val file = File(entry(root, "one"), "audio.m4a")
+        writeFile(file, 17)
+        var completed = false
+        val firstSlice = CompletableDeferred<Unit>()
+        val job = launch {
+            VideoCacheUsage.usage(root, VideoCacheUsage.Slice(1)) {
+                firstSlice.complete(Unit)
+                awaitCancellation()
             }
-        )
-        val result = VideoCacheUsage.scan(root, budget)
-        assertTrue(result.approximate)
+            completed = true
+        }
+        firstSlice.await()
+        job.cancelAndJoin()
+        assertFalse(completed)
+        writeFile(file, 31)
+        assertEquals(VideoCacheUsage.Usage(31, 1), VideoCacheUsage.usage(root))
     }
 
     // ------------------------------------------------------------ 工具

@@ -50,13 +50,7 @@ object AppStorageManager {
         val apkBytes: Long,
         val availableBytes: Long,
         val totalBytes: Long,
-        val apkPath: String,
-        /** 缓存视频总体积（口径见 [resolveVideoCacheRoot] 与 [VideoCacheUsage]） */
-        val videoBytes: Long = 0L,
-        /** 缓存视频条数 */
-        val videoEntries: Int = 0,
-        /** 缓存视频的统计是否触到了扫描预算（true 时前两个数字只是下限，界面要显示「约」） */
-        val videoApproximate: Boolean = false
+        val apkPath: String
     )
 
     /**
@@ -149,7 +143,7 @@ object AppStorageManager {
      *   本工程 minSdk 19 可直接用。
      */
     @JvmStatic
-    fun inspect(context: Context): Snapshot {
+    fun inspectNonVideo(context: Context): Snapshot {
         val imageDir = imageCacheDir(context)
         val imageBytes = StorageMath.sumBytes(imageDir)
         // 临时文件口径 =「可清理量」：与 clearTempFiles 用同一套白名单求和，界面数字才不会大于
@@ -160,11 +154,6 @@ object AppStorageManager {
             if (child.name == IMAGE_CACHE_DIR) continue
             tempBytes += StorageMath.sumBytes(child)
         }
-
-        // 缓存视频：只扫 resolveVideoCacheRoot() 给出的那一个根（口径见那个函数的注释）。
-        // 扫描自带预算（20000 文件 / 2 秒），触顶时 videoApproximate 为 true，界面显示「约」——
-        // 缓存盘上几万个文件时不能让一次「重新统计」把后台线程占住十几秒。
-        val videoUsage = VideoCacheUsage.usage(resolveVideoCacheRoot())
 
         val apk = updateApkFile(context)
         val apkBytes = try {
@@ -189,10 +178,7 @@ object AppStorageManager {
             apkBytes = apkBytes,
             availableBytes = available,
             totalBytes = total,
-            apkPath = apk?.absolutePath ?: "",
-            videoBytes = videoUsage.bytes,
-            videoEntries = videoUsage.entries,
-            videoApproximate = videoUsage.approximate
+            apkPath = apk?.absolutePath ?: ""
         )
     }
 
