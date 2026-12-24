@@ -67,6 +67,8 @@ object AppearanceTree {
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, CALIBRATION, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         CALIBRATION_STATE, CALIBRATION_BAND, CALIBRATION_RECOVER,
+        /** 屏幕数据贡献入口（独立授权，默认关闭）。 */
+        DISPLAY_CONTRIB,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -85,7 +87,9 @@ object AppearanceTree {
     enum class DynDesc {
         NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE,
         /** 屏幕校准当前处于什么状态（未校准 / 生效 / 待确认 / 损坏 / 已自动回退）。 */
-        CALIBRATION_STATE
+        CALIBRATION_STATE,
+        /** 屏幕数据贡献的开关、待上传条数与上次贡献状态。 */
+        DISPLAY_CONTRIB
     }
 
     data class GroupNode(
@@ -308,6 +312,13 @@ object AppearanceTree {
             "screen_calibration_state", GROUP_LAYOUT, Kind.NAV, R.string.setting_calibration_state,
             dynDesc = DynDesc.CALIBRATION_STATE, icon = R.drawable.icon_setting_layout_size,
             effect = Effect.CALIBRATION_STATE, keywords = "校准 状态 损坏 清除 备份 恢复 待确认 换算 分辨率 回退"
+        ),
+        // 屏幕数据贡献：独立授权、默认关闭，必须用户单独同意后才会入队/上传。
+        // 描述里带上次贡献状态；点进去是完整入口（查看即将上传的原文 / 立即重试 / 适配效果反馈 / 撤回授权）。
+        Node(
+            "screen_calibration_contrib", GROUP_LAYOUT, Kind.NAV, R.string.display_contrib_entry_title,
+            dynDesc = DynDesc.DISPLAY_CONTRIB, icon = R.drawable.icon_setting_layout_fit,
+            effect = Effect.DISPLAY_CONTRIB, keywords = "屏幕 数据 贡献 上传 隐私 适配 反馈 校准 撤回"
         ),
         // 只在有校准时才有区别：关掉就退回「整页内接安全框」，给用户一个校准数据本身没问题的退路。
         Node(

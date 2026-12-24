@@ -77,6 +77,7 @@ import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
+import com.RobinNotBad.BiliClient.util.display.DisplayContributionUi
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.CalibrationRecoveryPolicy
@@ -756,6 +757,8 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
         // 校准读出来的状态直接写在行描述里：损坏 / 待确认 / 已回退不必点进去才知道
         AppearanceTree.DynDesc.CALIBRATION_STATE -> calibrationStateLine()
+        // 屏幕数据贡献：开关、待上传条数与上次贡献状态都写在行描述里，不点进去也能看到
+        AppearanceTree.DynDesc.DISPLAY_CONTRIB -> DisplayContributionUi.statusLine(this)
     }
 
     /** 「校准状态与修复」那一行的描述。读状态本身幂等（换算与自动回退都在读取时做完）。 */
@@ -1044,6 +1047,7 @@ class SettingGroupActivity : RefreshListActivity() {
                 }
             }
             AppearanceTree.Effect.CALIBRATION_STATE -> showCalibrationStateDialog()
+            AppearanceTree.Effect.DISPLAY_CONTRIB -> DisplayContributionUi.openEntry(this)
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -2271,6 +2275,43 @@ class SettingGroupActivity : RefreshListActivity() {
             SettingsKeys.FEEDBACK_ATTACH_MID,
             false
         )
+        // 屏幕数据贡献（26.12.24）：**独立授权、默认关闭**，与上面两个开关和隐私同意完全解耦——
+        // 不碰 TerminalApi.PRIVACY_VERSION，老用户不会被重新弹同意，现有统计也不会被连带停掉。
+        switch(
+            getString(R.string.setting_display_contrib),
+            getString(R.string.desc_setting_display_contrib),
+            SettingsKeys.DISPLAY_CONTRIB_ENABLED,
+            false
+        ) { on ->
+            if (!on) return@switch
+            // 开关行自己已经把值写进偏好（见 SettingsAdapter 的 SwitchHolder）。
+            // 打开时补一次「单独同意」：没同意过就弹说明；用户不同意就把开关拨回去并重建这一组，
+            // 免得出现「开关亮着、但一条都没同意过」这种说不通的状态。
+            DisplayContributionUi.ensureConsent(
+                this,
+                onGranted = { },
+                onDeclined = {
+                    SharedPreferencesUtil.putBoolean(SettingsKeys.DISPLAY_CONTRIB_ENABLED, false)
+                    rebuild(GROUP_FEEDBACK)
+                }
+            )
+        }
+        switch(
+            getString(R.string.setting_display_contrib_model),
+            getString(R.string.desc_setting_display_contrib_model),
+            SettingsKeys.DISPLAY_CONTRIB_INCLUDE_MODEL,
+            false
+        )
+        // 上次贡献状态（成功 / 失败 / 待重试 / 被限流 / 被拒，带 code 与时间）+ 完整入口
+        nav(
+            R.drawable.icon_setting_layout_fit,
+            getString(R.string.display_contrib_entry_title),
+            DisplayContributionUi.statusLine(this)
+        ) { DisplayContributionUi.openEntry(this) }
+        // 隐私承诺的一部分：上传前能看到的完整 JSON 原文（可滚动、可复制），不是摘要
+        button(getString(R.string.display_contrib_preview)) { DisplayContributionUi.showPreview(this) }
+        button(getString(R.string.display_contrib_retry_now)) { DisplayContributionUi.retryNow(this) }
+        button(getString(R.string.display_contrib_feedback)) { DisplayContributionUi.showFeedback(this) }
     }
 
     /**

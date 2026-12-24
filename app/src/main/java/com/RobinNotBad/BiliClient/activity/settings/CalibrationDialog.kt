@@ -13,6 +13,7 @@ import android.widget.*
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.widget.RotaryEventPolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
+import com.RobinNotBad.BiliClient.util.display.DisplayContributionUi
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.ScreenProfile
@@ -287,7 +288,15 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
                 }
                 ScreenCalibration.save(if (clearing) null else draft)
                 dismiss()
-                host.recreate()
+                // 校准已经落盘（本地校准完全离线可用，这一步与网络无关）。
+                // 接着问一句要不要把这次的屏幕数据贡献出去：独立授权、默认关闭、可随时撤回。
+                // 先 dismiss 再弹，避免两个弹窗叠在一起；弹窗结束后才 recreate 让新校准生效。
+                // 任何一步出错都不能影响已经存好的校准，所以这里兜一层 try。
+                try {
+                    DisplayContributionUi.offerAfterCalibration(host) { host.recreate() }
+                } catch (t: Throwable) {
+                    host.recreate()
+                }
                 return
             }
             step < steps.lastIndex -> step++
