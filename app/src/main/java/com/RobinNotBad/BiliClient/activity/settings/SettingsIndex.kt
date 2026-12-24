@@ -160,6 +160,8 @@ object SettingsIndex {
             group("watch", R.string.reorganize_groups_watch, R.string.reorganize_groups_watch_desc)
             group("download", R.string.reorganize_download, R.string.settingtext_settingmainactivity_012,
                 aliases = "缓存与下载")
+            page("settings_transfer", R.string.pagename_settings_transfer, R.string.desc_settings_transfer_entry,
+                null, SettingsTransferActivity::class.java, "备份 恢复 设置迁移 导出 导入 JSON")
             group(GROUP_NOTIFY, R.string.reorganize_notify, R.string.settingtext_settingmainactivity_010,
                 aliases = text(R.string.settingtext_settingmainactivity_009))
             group("account", R.string.reorganize_account, R.string.settingtext_settingmainactivity_004)

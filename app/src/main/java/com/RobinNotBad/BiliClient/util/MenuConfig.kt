@@ -120,6 +120,9 @@ object MenuConfig {
     val ALL_ITEMS: List<String>
         get() = allItemsOf(OPTIONAL_ITEMS)
 
+    /** 设置迁移只采用公开内置栏目，不包含可选功能或本地快捷项。 */
+    fun publicItems(): List<String> = allItemsOf(emptyList())
+
     /** [optionalItems] 版本的全量菜单 key（参数可注入，单测里替换成假的私有项）。 */
     private fun allItemsOf(optionalItems: List<String>): List<String> =
         BASE_ITEMS + optionalItems + ACTION_ITEMS.filter { it !in BASE_ITEMS }
