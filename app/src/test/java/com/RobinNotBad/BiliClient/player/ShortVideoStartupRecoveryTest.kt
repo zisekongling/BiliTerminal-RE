@@ -28,6 +28,15 @@ class ShortVideoStartupRecoveryTest {
         assertTrue(retry.shouldRefresh(true, listOf("other")))
     }
 
+    @Test fun pendingQualityChangeCannotBeCancelledByLateOldPlayerError() {
+        // Same generation is not sufficient: a new quality request has not opened its
+        // new relay yet, so the old player can report errors with that current generation.
+        assertFalse(acceptShortVideoNativeFailure(4L, 4L, sourceLoading = true, hasItem = true))
+        assertFalse(acceptShortVideoNativeFailure(4L, 5L, sourceLoading = false, hasItem = true))
+        assertFalse(acceptShortVideoNativeFailure(4L, 4L, sourceLoading = false, hasItem = false))
+        assertTrue(acceptShortVideoNativeFailure(5L, 5L, sourceLoading = false, hasItem = true))
+    }
+
     @Test fun retainsOnlySameFileSafeBackupsAndDeduplicatesCanonicalUrl() {
         val primary = "http://cdn.bilivideo.com/video.mp4?fixture=signed"
         val out = shortVideoMediaCandidates(primary, listOf(

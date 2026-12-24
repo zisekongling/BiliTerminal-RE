@@ -50,6 +50,7 @@ import com.RobinNotBad.BiliClient.player.IjkOption
 import com.RobinNotBad.BiliClient.player.IjkPlayerBridge
 import com.RobinNotBad.BiliClient.player.ShortVideoCodecFallbackPolicy
 import com.RobinNotBad.BiliClient.player.ShortVideoStartupRecovery
+import com.RobinNotBad.BiliClient.player.acceptShortVideoNativeFailure
 import com.RobinNotBad.BiliClient.player.shortVideoMediaCandidates
 import com.RobinNotBad.BiliClient.player.submitNativePrepare
 import com.RobinNotBad.BiliClient.player.PlayerState
@@ -271,7 +272,9 @@ class ShortVideoPagerAdapter(
             // The native callback belongs to the player identity checked by IjkPlayerBridge.
             val failedGeneration = feedRelay.generation
             mainHandler.post {
-                if (failedGeneration != feedRelay.generation || currentItem == null) return@post
+                if (!acceptShortVideoNativeFailure(
+                        failedGeneration, feedRelay.generation, sourceLoading, currentItem != null
+                    )) return@post
                 val item = currentItem!!
                 val beforeFrame = !renderedFrame
                 val canFallbackSoftware = ShortVideoCodecFallbackPolicy.shouldFallback(

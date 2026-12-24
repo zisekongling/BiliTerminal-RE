@@ -28,6 +28,11 @@ internal class ShortVideoStartupRecovery {
     fun remaining(urls: List<String>): List<String> = urls.filterNot { it in failed }
 }
 
+/** A quality request owns the next playback even while the old native player still exists. */
+internal fun acceptShortVideoNativeFailure(callbackGeneration: Long, currentGeneration: Long,
+                                           sourceLoading: Boolean, hasItem: Boolean): Boolean =
+    callbackGeneration == currentGeneration && !sourceLoading && hasItem
+
 /** Same server-returned file only; no constructing signatures or accepting arbitrary backup hosts.
  * The existing primary may be an external HTTPS CDN (which the relay already isolates).
  * Additional candidates must be official media hosts; no credentials in URL or port changes.
