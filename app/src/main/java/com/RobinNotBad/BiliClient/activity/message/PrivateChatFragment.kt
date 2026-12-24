@@ -70,10 +70,25 @@ class PrivateChatFragment : Fragment() {
         msgView = view.findViewById(R.id.msg_view)
         writeMsgBtn = view.findViewById(R.id.write_msg_btn)
 
+        fun syncBottomPadding() {
+            val lp = writeMsgBtn.layoutParams as? ViewGroup.MarginLayoutParams
+            val needed = if (writeMsgBtn.visibility == View.VISIBLE) {
+                writeMsgBtn.height + (lp?.bottomMargin ?: 0)
+            } else {
+                0
+            }
+            if (msgView.paddingBottom != needed) {
+                msgView.setPadding(msgView.paddingLeft, msgView.paddingTop, msgView.paddingRight, needed)
+            }
+        }
+        writeMsgBtn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncBottomPadding() }
+        writeMsgBtn.post { syncBottomPadding() }
+
         if (host().isSystemSession() ||
             host().privateMsgSessionType() == PrivateMsgApi.SESSION_TYPE_FAN_GROUP
         ) {
             writeMsgBtn.visibility = View.GONE
+            syncBottomPadding()
         }
 
         val uid = host().privateMsgUid()

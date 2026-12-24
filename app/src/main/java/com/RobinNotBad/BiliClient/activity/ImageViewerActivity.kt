@@ -303,6 +303,7 @@ class ImageViewerActivity : BaseActivity() {
         viewPager = findViewById(R.id.viewPager)
         titleView = findViewById(R.id.pageName)
         pageCountView = findViewById(R.id.text_page)
+        com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(pageCountView)
 
         // ============ 下载入口（反馈 #17） ============
         // 原来要求「3 秒内点两次」：第一次点击的提示是页面底部的 Snackbar，**正好盖住左下角的下载

@@ -1154,6 +1154,39 @@ class AudioPlayerActivity : BaseActivity() {
         arc.layoutParams = params
     }
 
+    /** 超矮紧屏（240×240 / 378×378 等 <210dp）下收紧方屏主控台的固定行高与间距，避免底栏 4 颗按钮出界。 */
+    private fun compactSquareAudioConsole(page: View) {
+        val hDp = resources.configuration.screenHeightDp
+        if (hDp !in 1..209) return
+        val d = resources.displayMetrics.density
+        fun px(dp: Float) = (dp * d).toInt()
+        val rootLayout = (page as? ViewGroup)?.getChildAt(1) as? ViewGroup
+        rootLayout?.setPadding(rootLayout.paddingLeft, px(4f), rootLayout.paddingRight, px(4f))
+        page.findViewById<View>(R.id.audio_capsule_progress)?.let { v ->
+            val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return@let
+            lp.height = px(18f)
+            lp.topMargin = px(2f)
+            v.layoutParams = lp
+        }
+        page.findViewById<View>(R.id.audio_transport_row)?.let { v ->
+            (v.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = px(2f)
+        }
+        page.findViewById<View>(R.id.audio_play_container)?.let { v ->
+            v.layoutParams?.apply { width = px(40f); height = px(40f) }?.let { v.layoutParams = it }
+        }
+        val modeBtn = page.findViewById<View>(R.id.audio_btn_mode)
+        (modeBtn?.parent as? View)?.let { row ->
+            (row.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = px(3f)
+        }
+        listOf(R.id.audio_btn_mode, R.id.audio_btn_like, R.id.audio_btn_sleep, R.id.audio_btn_more).forEach { id ->
+            page.findViewById<View>(id)?.let { v ->
+                v.layoutParams?.apply { width = px(28f); height = px(28f) }?.let { v.layoutParams = it }
+                val p = px(5f)
+                v.setPadding(p, p, p, p)
+            }
+        }
+    }
+
     // ==================== ViewPager2 三屏适配 ====================
 
     private inner class PagerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -1174,6 +1207,10 @@ class AudioPlayerActivity : BaseActivity() {
                 PAGE_MAIN -> {
                     val layoutRes = if (isRoundMode) R.layout.page_audio_main_round else R.layout.page_audio_main_square
                     val v = inflater.inflate(layoutRes, parent, false)
+                    if (!isRoundMode && com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(v)) {
+                        com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(v)
+                        compactSquareAudioConsole(v)
+                    }
                     insetRoundConsole(v)
                     MainPageHolder(v).also { mainHolder = it }
                 }

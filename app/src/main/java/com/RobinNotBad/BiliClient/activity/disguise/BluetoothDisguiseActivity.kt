@@ -54,13 +54,28 @@ class BluetoothDisguiseActivity : AppCompatActivity() {
         // 圆屏适配时内接正方形已经把可用宽度收窄，此时也按同一目标封顶：
         // 只放大不封顶会让 2 倍字号把卡片撑出视口，底部「重试 / 取消」被 ScrollView 裁掉。
         val round = SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        val tight = round || com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(this)
+        val card = (findViewById<android.view.View>(R.id.disguise_bt_title).parent as? android.view.View)
+        val screenHeightDp = resources.configuration.screenHeightDp
+        if (tight && screenHeightDp in 1..209) {
+            val d = resources.displayMetrics.density
+            val p = (8f * d).toInt()
+            card?.setPadding(p, p, p, p)
+            listOf(R.id.disguise_bt_retry, R.id.disguise_bt_cancel).forEach { id ->
+                findViewById<TextView>(id).setPadding((4f * d).toInt(), (4f * d).toInt(), (4f * d).toInt(), (4f * d).toInt())
+            }
+            (findViewById<android.view.View>(R.id.disguise_bt_body).layoutParams as? android.view.ViewGroup.MarginLayoutParams)
+                ?.topMargin = (4f * d).toInt()
+            (findViewById<android.view.View>(R.id.disguise_bt_retry).parent as? android.view.View)
+                ?.let { (it.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin = (6f * d).toInt() }
+        }
         root.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             val width = view.width - view.paddingLeft - view.paddingRight
             val unit = (width / 220f).coerceAtMost(resources.displayMetrics.density * 1.6f)
             fun fit(id: Int, size: Int) {
                 val label = findViewById<TextView>(id)
                 val target = size * unit
-                if (round) {
+                if (tight) {
                     if (label.textSize != target) {
                         label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, target)
                     }

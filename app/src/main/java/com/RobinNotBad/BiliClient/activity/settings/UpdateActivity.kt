@@ -142,21 +142,24 @@ class UpdateActivity : BaseActivity() {
         descScroll = findViewById(R.id.desc_scroll)
         weseeBtn = findViewById(R.id.wesee_btn)
         saveBtn = findViewById(R.id.save_btn)
-        if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
-            // 更新页底部是通栏 MaterialButton：2 倍字号下长文案会顶出圆弦，
-            // 紧屏按与其他页相同的 1.25 倍封顶并按按钮宽度自动缩字。
+        if (WatchChrome.isTight(this) || SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+            // 更新页底部是通栏 MaterialButton：大字号下长文案会省略或顶出圆弦，
+            // 紧屏/圆屏按与其他页相同的 1.25 倍封顶并按按钮宽度自动缩字。
             listOf(cancelBtn, downloadBtn, saveBtn, cancelDownloadBtn, retryBtn).forEach { button ->
                 (button as? TextView)?.let {
                     WatchChrome.capText(it)
                     WatchChrome.fitSingleLine(it)
                 }
             }
-            // 圆弦在屏幕下缘收得最快：底部操作条再抬 8dp，让「取消 / 下载」两枚
-            // 半宽按钮的文字下角也落在圆内，同时给进度区的取消/重试留出同样的余量。
+        }
+        if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)) {
+            // 圆弦在屏幕下缘收得最快：除了抬高底部 margin，再做圆屏水平内缩，
+            // 让「取消 / 下载」两枚半宽按钮的文字角落也严格落在圆内。
             listOf(buttonContainer, progressContainer).forEach { container ->
                 val params = container.layoutParams as android.view.ViewGroup.MarginLayoutParams
                 params.bottomMargin = (24f * resources.displayMetrics.density).toInt()
                 container.layoutParams = params
+                com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, container)
             }
         }
 
