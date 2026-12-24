@@ -28,6 +28,7 @@ class LiveStreamSelectorTest {
         baseUrl: String?,
         urlInfos: List<LivePlayInfo.UrlInfo>?
     ) = LivePlayInfo.Codec().apply {
+        current_qn = 80
         codec_name = name
         base_url = baseUrl
         url_info = urlInfos
@@ -261,11 +262,10 @@ class LiveStreamSelectorTest {
     }
 
     @Test
-    fun `routeCandidates 只列 FLV 线路 纯 HLS 时退化`() {
-        // 有 FLV：只给 FLV 的三条线路
+    fun `routeCandidates 保留 FLV 下标再列等价 HLS 纯 HLS 时可用`() {
+        // 原三条 FLV 下标不变，等价的 HLS 追加在后
         val routes = LiveStreamSelector.routeCandidates(realWorldPlayInfo())
-        assertEquals(3, routes.size)
-        assertTrue(routes.all { !it.isHls })
+        assertEquals(listOf(false, false, false, true), routes.map { it.isHls })
 
         // 纯 HLS：不能空着
         val hlsOnly = playInfo(
@@ -328,5 +328,44 @@ class LiveStreamSelectorTest {
         val list = LiveStreamSelector.candidates(p)
         assertEquals(1, list.size)
         assertEquals("https://only.example.com/only.flv?e", list[0].url)
+    }
+
+    @Test fun equivalentHlsBeatsDifferentQualityFlvAndCannotDowngradeHttps() {
+        fun c(path: String, q: Int = 150, name: String = "avc", hdr: Int = 0, scheme: String = "https") =
+            codec(name, path, listOf(urlInfo("$scheme://fixture.invalid"))).apply { current_qn = q; hdr_qn = hdr }
+        val p = playInfo(listOf(
+            protocol("http_stream", listOf(format("flv", listOf(c("/a"), c("/wrong", 80, "hevc"))))),
+            protocol("http_hls", listOf(format("ts", listOf(c("/hdr", hdr=1), c("/clear", scheme="http"), c("/b", name="AVC")))))
+        ))
+        val all = LiveStreamSelector.candidates(p)
+        // 默认首选不变，手动仍能选择已有的 FLV 路线。
+        assertEquals("/a", java.net.URI(all.first().url).path)
+        val full = LiveStreamSelector.routeCandidates(p)
+        assertEquals(listOf("/a", "/wrong", "/b"), full.map { java.net.URI(it.url).path })
+        val same = LiveStreamSelector.orderedForFailover(p, 0)
+        assertEquals(listOf("/a", "/b"), same.map { java.net.URI(it.url).path })
+        assertEquals(listOf(same.last().url, same.first().url), LiveStreamSelector.orderedForFailover(p, 2).map { it.url })
+        // 刷新返回已乱序且最早只有错误档，不允许把用户选择偷偷替换掉。
+        val refreshed = playInfo(listOf(protocol("http_stream", listOf(format("flv",
+            listOf(c("/first", 80), c("/ok", name="AVC"), c("/dolby").apply { dolby_type=2 }, c("/attr").apply { attr_name="HDR" })))) ))
+        assertEquals(listOf("https://fixture.invalid/ok"), LiveStreamSelector.refreshed(refreshed, same.first().profile, true).map { it.url })
+        assertTrue(LiveStreamSelector.refreshed(refreshed, same.first().profile + "invalid", true).isEmpty())
+    }
+
+    @Test fun unknownMetadataKeepsOnlySameCdnGroup() {
+        val p = realWorldPlayInfo()
+        p.playUrl.stream.flatMap { it.format }.flatMap { it.codec }.forEach { it.current_qn = -1 }
+        assertEquals(3, LiveStreamSelector.orderedForFailover(p, 1).size)
+        assertEquals(3, LiveStreamSelector.routeCandidates(p).size)
+    }
+    @Test fun sharedRefreshUsesRequestedQnAndLegacyFallback() {
+        val calls = mutableListOf<Int>()
+        fun fetch(qn: Int): LivePlayInfo { calls += qn; return realWorldPlayInfo() }
+        val profile = LiveStreamSelector.first(realWorldPlayInfo())!!.profile
+        val low = LiveStreamSelector.refreshUrls(80, profile, true, ::fetch)
+        assertEquals(4, low.size)
+        LiveStreamSelector.refreshUrls(150, profile, true, ::fetch)
+        LiveStreamSelector.refreshUrls(-1, null, false, ::fetch)
+        assertEquals(listOf(80, 150, 10000), calls)
     }
 }

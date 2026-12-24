@@ -428,6 +428,13 @@ internal fun PlayerActivity.releaseDanmaku() {
  * 必须在 [releaseDanmaku] 与播放器释放之前调用，避免回调碰到已经拆掉的弹幕栈。
  */
 internal fun PlayerActivity.releaseLiveDanmuConnection() {
+    liveDanmuSession.stop()
+    liveDanmuRetry?.let { mainHandler?.removeCallbacks(it) }
+    liveDanmuRetry = null
+    detachLiveDanmuSocket()
+}
+
+private fun PlayerActivity.detachLiveDanmuSocket() {
     val listener = liveDanmuClientListener
     liveDanmuClientListener = null
     listener?.release()
@@ -452,21 +459,52 @@ internal fun PlayerActivity.prepareDanmaku(block: (DanmakuManager) -> Unit) {
 }
 
 internal fun PlayerActivity.danmuSocketConnect() {
+    runOnUiThread {
+        if (!isLiveMode || !liveDanmuResumed || !isPlaying || destroyed || isFinishing) {
+            releaseLiveDanmuConnection()
+            return@runOnUiThread
+        }
+        val token = liveDanmuSession.start(aid) ?: return@runOnUiThread
+        detachLiveDanmuSocket()
+        openLiveDanmuSocket(token, aid)
+    }
+}
+
+/** 只重建弹幕链路，绝不触发 IJK 重载。迟到的失败/取凭据任务不可替换新房间。 */
+internal fun PlayerActivity.liveDanmuFailed(token: Long) {
+    runOnUiThread {
+        if (!liveDanmuSession.current(token)) return@runOnUiThread
+        detachLiveDanmuSocket()
+        val retry = liveDanmuSession.failed(token)
+        if (retry == null) {
+            MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
+            return@runOnUiThread
+        }
+        val next = Runnable {
+            if (liveDanmuSession.current(retry.token) && !destroyed && !isFinishing && liveDanmuResumed && isPlaying)
+                openLiveDanmuSocket(retry.token, aid)
+        }
+        liveDanmuRetry = next
+        mainHandler?.postDelayed(next, retry.delayMs)
+    }
+}
+
+private fun PlayerActivity.openLiveDanmuSocket(token: Long, room: Long) {
     CenterThreadPool.run {
         try {
-            var url = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?type=0&id=" + aid
+            var url = "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo?type=0&id=" + room
             val mHeaders = ArrayList<String>().apply {
                 add("Cookie")
                 add(SharedPreferencesUtil.getString(SharedPreferencesUtil.cookies, ""))
                 add("Referer")
-                add("https://live.bilibili.com/" + aid)
+                add("https://live.bilibili.com/" + room)
                 add("Origin")
                 add("https://live.bilibili.com")
                 add("User-Agent")
                 add(NetWorkUtil.USER_AGENT_WEB)
             }
             val response = NetWorkUtil.get(ConfInfoApi.signWBI(url), mHeaders)
-            val data = JSONObject(response.body()!!.string()).getJSONObject("data")
+            val data = response.use { JSONObject(it.body()!!.string()).getJSONObject("data") }
             val hostInfo = data.getJSONArray("host_list").getJSONObject(0)
 
             // 审计 P2-6：host_list 由服务端下发，不校验就等于把「携带 Cookie 的握手」送去
@@ -476,7 +514,7 @@ internal fun PlayerActivity.danmuSocketConnect() {
             val wssPort = hostInfo.optInt("wss_port", 0)
             if (!CookieDomainPolicy.isBilibiliDomain(wssHost) || wssPort !in 1..65535) {
                 Logu.e("danmuSocket", "弹幕服务器地址非法，已放弃连接：$wssHost:$wssPort")
-                MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
+                liveDanmuFailed(token)
                 return@run
             }
 
@@ -497,31 +535,30 @@ internal fun PlayerActivity.danmuSocketConnect() {
             if (sessdata.isNotEmpty()) requestBuilder.header("Cookie", "SESSDATA=$sessdata")
             val request = requestBuilder.build()
 
-            val listener = PlayerDanmuClientListener()
+            val listener = PlayerDanmuClientListener(token)
             listener.mid = mid
-            listener.roomid = aid
+            listener.roomid = room
             listener.key = data.getString("token")
             listener.playerActivity = this
 
             // 新连接必须在主线程与销毁流程串行交接：后台线程若在 destroyed 检查后、
             // 赋值前被销毁，就会漏掉一个已经建立的连接。
             runOnUiThread {
-                if (destroyed) {
+                if (!liveDanmuSession.current(token) || destroyed || isFinishing || !liveDanmuResumed || !isPlaying) {
                     listener.release()
                     return@runOnUiThread
                 }
-                releaseLiveDanmuConnection()
+                detachLiveDanmuSocket()
                 liveDanmuClientListener = listener
                 try {
                     liveWebSocket = liveDanmuHttpClient.newWebSocket(request, listener)
                 } catch (e: Exception) {
-                    releaseLiveDanmuConnection()
-                    MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
+                    liveDanmuFailed(token)
                     Logu.e("danmuSocket", "建立直播弹幕连接失败：${e.message}")
                 }
             }
         } catch (e: Exception) {
-            MsgUtil.showMsg(UiText.of("直播弹幕连接失败"))
+            liveDanmuFailed(token)
             e.printStackTrace()
         }
     }

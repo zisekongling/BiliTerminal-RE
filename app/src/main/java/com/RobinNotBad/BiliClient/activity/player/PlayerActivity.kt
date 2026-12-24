@@ -388,6 +388,11 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     @Volatile // 被 PlaybackService 定时线程读（serviceIsPlaying）
     internal var isPlaying: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (isLiveMode) danmuSocketConnect()
+        }
     // 主线程写、弹幕渲染线程读（见 bindDanmakuView 里的位置回调），必须 volatile，
     // 否则弹幕线程可能长时间读到过期的 true，继续把重建窗口期的脏位置灌进 DanmakuTimer
     // 另：PlaybackService 的定时线程也会读它（serviceIsPlaying），同样需要可见性保证
@@ -1550,6 +1555,9 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
 
     internal var eventBusInit = false
 
+    internal val liveDanmuSession = com.RobinNotBad.BiliClient.util.live.LiveDanmuSession()
+    internal var liveDanmuResumed = false
+    internal var liveDanmuRetry: Runnable? = null
     @JvmField var liveWebSocket: WebSocket? = null
     @JvmField var liveDanmuClientListener: PlayerDanmuClientListener? = null
     /**

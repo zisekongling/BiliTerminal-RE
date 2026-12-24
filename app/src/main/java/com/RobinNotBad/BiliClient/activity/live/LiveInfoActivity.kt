@@ -55,6 +55,8 @@ class LiveInfoActivity : BaseActivity() {
     private var tags_expand: Boolean = false
 
     private lateinit var host_list: RecyclerView
+    private var selectedQn = 80 // 与 TerminalContext 首次请求一致
+    private var qualityRequest = 0L
     private var selectedHost: Int = 0
     private var hostAdapter: MediaEpisodeAdapter? = null
     private var playInfo: LivePlayInfo? = null
@@ -135,6 +137,8 @@ class LiveInfoActivity : BaseActivity() {
                         liveInfo.liveRoom.area_id
                     )
                     val userInfo = liveInfo.userInfo
+                    qualityRequest++
+                    selectedQn = 80
                     playInfo = liveInfo.livePlayInfo
 
                     // 走 GlideUtil 门面：结果回来时 Activity 可能已销毁，此时回落 Application 级 manager，
@@ -194,14 +198,17 @@ class LiveInfoActivity : BaseActivity() {
                     }
                     // 「播放 | 静音播放」两颗按钮统一由 SilentPlayEntry 接线（外部播放器时静音按钮收起）
                     SilentPlayEntry.bind(play, mutePlay) { muted ->
+                        val snapshot = playInfo
+                        val route = selectedHost
+                        val qn = selectedQn
                         CenterThreadPool.run {
                             try {
                                 // 取流候选由纯函数摊平（util/live/LiveStreamSelector，带 JVM 单测）：
                                 // 首选仍是"用户选中的那条 FLV 线路"，同时把完整候选表交给播放器
                                 // （FLV 各线路在前、HLS 在后），弱网或线路故障时播放器可以直接换。
-                                val routes = LiveStreamSelector.routeCandidates(playInfo)
-                                val primary = routes.getOrNull(selectedHost)
-                                    ?: LiveStreamSelector.first(playInfo)
+                                val routes = LiveStreamSelector.routeCandidates(snapshot)
+                                val primary = routes.getOrNull(route)
+                                    ?: LiveStreamSelector.first(snapshot)
                                 if (primary == null) {
                                     runOnUiThread { MsgUtil.showMsg(UiText.of("直播已结束")) }
                                     return@run
@@ -210,18 +217,23 @@ class LiveInfoActivity : BaseActivity() {
 
                                 val playerData = PlayerData(PlayerData.TYPE_LIVE)
                                 playerData.videoUrl = play_url
+                                playerData.qn = qn
                                 playerData.title = UiText.of("直播·") + room!!.title
                                 playerData.aid = room_id
                                 playerData.mid = SharedPreferencesUtil.getLong("mid", 0)
                                 // 「静音播放」只静音这一次：直播的 PlayerData 也是新建的，得单独置位
                                 playerData.muteOnStart = muted
                                 playerData.liveUrlCandidates = ArrayList(
-                                    LiveStreamSelector.orderedForFailover(playInfo, selectedHost)
+                                    LiveStreamSelector.orderedForFailover(snapshot, route)
                                         .map { it.url })
 
                                 runOnUiThread {
                                     try {
                                         val player = PlayerApi.jumpToPlayer(playerData)
+                                        if (player.component?.className == com.RobinNotBad.BiliClient.activity.player.PlayerActivity::class.java.name) {
+                                            player.putExtra("live_route_profile", primary.profile.toTypedArray())
+                                            player.putExtra("live_route_https", primary.url.startsWith("https://", true))
+                                        }
                                         startActivity(player)
                                     } catch (e: ActivityNotFoundException) {
                                         MsgUtil.showMsg(UiText.of("没有找到播放器，请检查是否安装"))
@@ -251,17 +263,29 @@ class LiveInfoActivity : BaseActivity() {
                         val qualityAdapter = MediaEpisodeAdapter()
                         val qualityList = ArrayList<Bangumi.Episode>()
                         qualityAdapter.setOnItemClickListener { index ->
-                            hostAdapter!!.setData(ArrayList())
+                            val epoch = ++qualityRequest
+                            val qn = qualityList[index].id.toInt()
                             play.isEnabled = false
+                            mutePlay.isEnabled = false
                             CenterThreadPool.run {
                                 try {
-                                    playInfo = LiveApi.getRoomPlayInfo(room_id, qualityList[index].id.toInt())
+                                    val info = LiveApi.getRoomPlayInfo(room_id, qn)
                                     runOnUiThread {
+                                        if (epoch != qualityRequest || isFinishing || isDestroyed) return@runOnUiThread
+                                        playInfo = info
+                                        selectedQn = qn
                                         refresh_host_list()
                                         play.isEnabled = true
+                                        mutePlay.isEnabled = true
                                     }
                                 } catch (e: Exception) {
-                                    runOnUiThread { MsgUtil.err(e) }
+                                    runOnUiThread {
+                                        if (epoch != qualityRequest || isFinishing || isDestroyed) return@runOnUiThread
+                                        qualityAdapter.selectedItemIndex = qualityList.indexOfFirst { it.id == selectedQn.toLong() }
+                                        play.isEnabled = true
+                                        mutePlay.isEnabled = true
+                                        MsgUtil.err(e)
+                                    }
                                 }
                             }
                         }
