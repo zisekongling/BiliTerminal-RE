@@ -4,21 +4,20 @@ import android.graphics.Color
 import android.util.Log
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.netease.hearttouch.brotlij.Brotli
+import android.os.SystemClock
+import com.RobinNotBad.BiliClient.util.live.LiveDanmuFrames
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.io.Writer
-import java.nio.charset.Charset
 import java.util.Timer
 import java.util.TimerTask
 
-class PlayerDanmuClientListener : WebSocketListener() {
+class PlayerDanmuClientListener(private val token: Long) : WebSocketListener() {
     @JvmField var mid: Long = 0
     @JvmField var roomid: Long = 0
     @JvmField var key: String = ""
@@ -27,6 +26,8 @@ class PlayerDanmuClientListener : WebSocketListener() {
 
     private val heartLock = Any()
     private var heartTimer: Timer? = null
+    @Volatile private var lastReply = 0L
+    @Volatile private var authenticated = false
 
     @Volatile
     private var stopped = false
@@ -49,19 +50,12 @@ class PlayerDanmuClientListener : WebSocketListener() {
         }
     }
 
-    private fun cancelHeartTimer() {
-        synchronized(heartLock) {
-            heartTimer?.cancel()
-            heartTimer = null
-        }
-    }
-
     /** 收到的事件只在页面仍存活时投到主线程，避免 OkHttp 线程直接碰弹幕视图/控件。 */
     private fun withPlayer(block: (PlayerActivity) -> Unit) {
         val activity = playerActivity ?: return
         if (stopped || activity.destroyed) return
         activity.runOnUiThread {
-            if (!stopped && !activity.destroyed) block(activity)
+            if (!stopped && !activity.destroyed && activity.liveDanmuSession.current(token)) block(activity)
         }
     }
 
@@ -73,22 +67,26 @@ class PlayerDanmuClientListener : WebSocketListener() {
         }
         Log.e("debug", "WebSocket已连接")
 
-        cancelHeartTimer()
-
         try {
             val obj = JSONObject()
             if (SharedPreferencesUtil.getBoolean("live_by_guest", false)) obj.put("uid", 0)
             else obj.put("uid", mid)
             obj.put("roomid", roomid)
-            obj.put("protover", 3)
+            // 请求 zlib 格式，解压受总预算限制（不使用一次性、无界的 Brotli 解压）。
+            obj.put("protover", 2)
             obj.put("platform", "web")
             obj.put("buvid", NetWorkUtil.getCookies().getOrDefault("buvid3", ""))
             obj.put("type", 2)
             obj.put("key", key)
 
-            webSocket.send(messageData.getData(3, 7, *obj.toString().toByteArray(Charset.forName("UTF-8"))))
+            lastReply = SystemClock.elapsedRealtime()
+            if (!webSocket.send(messageData.getData(1, 7, *obj.toString().toByteArray(Charsets.UTF_8)))) {
+                disconnected()
+                return
+            }
+            startHeartTimer(webSocket)
         } catch (e: Exception) {
-            e.printStackTrace()
+            disconnected()
         }
     }
 
@@ -122,7 +120,6 @@ class PlayerDanmuClientListener : WebSocketListener() {
             seq++
 
             System.arraycopy(data, 0, packet, headerSize, data.size)
-            Log.d("BiliClient", "getPackage totalLen=" + totalSize + ", data=" + String(data) + ", result=" + ByteString.of(*packet).hex())
             return packet
         }
 
@@ -130,26 +127,29 @@ class PlayerDanmuClientListener : WebSocketListener() {
             return ByteString.of(*getPacket(protocolVersion, actionCode, *data))
         }
 
-        fun getBrotliData(protocolVersion: Int, actionCode: Int, vararg data: Byte): ByteString {
-            val encodedData = Brotli.compress(getPacket(protocolVersion, actionCode, *data))
-            return ByteString.of(*getPacket(3, actionCode, *encodedData))
-        }
     }
 
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-        super.onMessage(webSocket, bytes)
-        if (stopped) return
-
-        val actionCode = bytes.getByte(11).toInt()
-        when (actionCode) {
-            8 -> startHeartTimer(webSocket)
-            5 -> plainPackage(bytes)
-            else -> {}
+        if (stopped || bytes.size() > LiveDanmuFrames.LIMIT) return
+        LiveDanmuFrames.read(bytes.toByteArray()) { op, body ->
+            if (!stopped) when (op) {
+                3 -> lastReply = SystemClock.elapsedRealtime()
+                5 -> plainPackage(body)
+                8 -> if (runCatching { JSONObject(body).getInt("code") }.getOrNull() == 0) {
+                    authenticated = true
+                    lastReply = SystemClock.elapsedRealtime()
+                } else disconnected()
+            }
         }
     }
 
+    private fun disconnected() {
+        val activity = playerActivity ?: return
+        release()
+        activity.liveDanmuFailed(token)
+    }
+
     private fun startHeartTimer(webSocket: WebSocket) {
-        Log.e("debug", "弹幕流认证成功")
         synchronized(heartLock) {
             if (stopped) return
             heartTimer?.cancel()
@@ -157,12 +157,9 @@ class PlayerDanmuClientListener : WebSocketListener() {
             val heartTimerTask = object : TimerTask() {
                 override fun run() {
                     if (stopped) return
-                    Log.e("debug", "发送心跳包")
-                    try {
-                        webSocket.send(messageData.getData(1, 2, *"".toByteArray(Charset.forName("UTF-8"))))
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
+                    val stale = SystemClock.elapsedRealtime() - lastReply >
+                        if (authenticated) 70000L else 33000L
+                    if (stale || (authenticated && !webSocket.send(messageData.getData(1, 2)))) disconnected()
                 }
             }
             heartTimer = timer
@@ -176,11 +173,15 @@ class PlayerDanmuClientListener : WebSocketListener() {
         }
     }
 
+    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+        disconnected()
+    }
+
     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
         super.onClosed(webSocket, code, reason)
         Log.e("debug", "WebSocket连接关闭：" + reason + "(" + code + ")")
 
-        release()
+        disconnected()
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -192,29 +193,22 @@ class PlayerDanmuClientListener : WebSocketListener() {
 
         Log.e("debug", "WebSocket连接失败：" + writer)
 
-        release()
+        disconnected()
     }
 
-    private fun plainPackage(bytes: ByteString) {
+    private fun plainPackage(body: String) {
         try {
-            var result: JSONObject
-
-            val bytes2 = bytes.substring(bytes.getByte(5).toInt())
-            if (Brotli.decompress(bytes2.toByteArray()).size > 5) {
-                val bytes3 = ByteString.of(*Brotli.decompress(bytes2.toByteArray()))
-                result = JSONObject(bytes3.substring(bytes3.getByte(5).toInt()).utf8())
-            } else if (bytes2.utf8().contains("{"))
-                result = JSONObject(bytes2.utf8().substring(bytes2.utf8().indexOf("{")))
-            else return
-
+            val result = JSONObject(body)
             var data: JSONObject
-            when (result.getString("cmd")) {
+            when (result.getString("cmd").substringBefore(':')) {
                 "DANMU_MSG" -> {
                     val info = result.getJSONArray("info")
-                    val nickname = info.getJSONArray(0).getJSONObject(15).getJSONObject("user").getJSONObject("base").getString("name")
+                    val nickname = info.optJSONArray(0)?.optJSONObject(15)?.optJSONObject("user")
+                        ?.optJSONObject("base")?.optString("name")?.takeIf { it.isNotEmpty() }
+                        ?: info.optJSONArray(2)?.optString(1).orEmpty()
                     val content = info.getString(1)
                     withPlayer { activity ->
-                        if (SharedPreferencesUtil.getBoolean("player_danmaku_showsender", true))
+                        if (nickname.isNotEmpty() && SharedPreferencesUtil.getBoolean("player_danmaku_showsender", true))
                             activity.addDanmaku(nickname + "：" + content, Color.WHITE)
                         else activity.addDanmaku(content, Color.WHITE)
                     }

@@ -116,6 +116,13 @@ private fun PlayerActivity.resetStallTracking() {
     stallLastAdvanceMs = 0L
 }
 
+/** 两种刷新共用详情页传入的请求档位；没有新字段的旧入口维持旧默认。 */
+private fun PlayerActivity.refetchLiveCandidates(): List<String> {
+    return LiveStreamSelector.refreshUrls(intent.getIntExtra("requestedQuality", -1),
+        intent.getStringArrayExtra("live_route_profile")?.toList(),
+        intent.getBooleanExtra("live_route_https", false)) { qn -> LiveApi.getRoomPlayInfo(aid, qn) }
+}
+
 /**
  * 直播换线路：按候选表顺序切到下一个地址后重建播放器；
  * 若单线路或已轮完一圈仍不可用且尚未刷新过本轮流地址，先后台拉一次最新播放地址再重试，
@@ -131,8 +138,7 @@ private fun PlayerActivity.switchLiveCandidate() {
         MsgUtil.showMsg(getString(R.string.msg_player_live_refreshing))
         CenterThreadPool.run {
             val refreshed = try {
-                val playInfo = LiveApi.getRoomPlayInfo(aid, 10000)
-                LiveStreamSelector.orderedForFailover(playInfo, 0).map { it.url }
+                refetchLiveCandidates()
             } catch (e: Exception) {
                 Logu.w("直播恢复", "刷新直播流失败：${e.message}")
                 emptyList()
@@ -198,8 +204,7 @@ internal fun PlayerActivity.refreshLiveStream() {
     val gen = ++liveReconnectGeneration
     CenterThreadPool.run {
         val refreshed = try {
-            val playInfo = LiveApi.getRoomPlayInfo(aid, 10000)
-            LiveStreamSelector.orderedForFailover(playInfo, 0).map { it.url }
+            refetchLiveCandidates()
         } catch (e: Exception) {
             Logu.w("直播恢复", "手动刷新直播流失败：${e.message}")
             emptyList()

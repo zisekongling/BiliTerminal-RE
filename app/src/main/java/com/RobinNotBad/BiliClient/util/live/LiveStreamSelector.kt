@@ -31,7 +31,9 @@ object LiveStreamSelector {
         val hostIndex: Int,
         val host: String,
         /** true = HLS 系（ts/fmp4），false = FLV 这类单长连接 */
-        val isHls: Boolean
+        val isHls: Boolean,
+        val group: Int,
+        val profile: List<String>
     )
 
     private const val PROTOCOL_HTTP_HLS = "http_hls"
@@ -49,6 +51,7 @@ object LiveStreamSelector {
         val result = ArrayList<Candidate>()
         val seen = HashSet<String>()
 
+        var group = 0
         for (stream in streams) {
             if (stream == null) continue
             val protocolName = stream.protocol_name ?: ""
@@ -59,6 +62,7 @@ object LiveStreamSelector {
                 val codecs = format.codec ?: continue
                 for (codec in codecs) {
                     if (codec == null) continue
+                    group++
                     val codecName = codec.codec_name ?: ""
                     val baseUrl = codec.base_url
                     if (baseUrl.isNullOrBlank()) continue
@@ -78,7 +82,10 @@ object LiveStreamSelector {
                             codecName = codecName,
                             hostIndex = hostIndex,
                             host = host,
-                            isHls = isHls(protocolName, formatName)
+                            isHls = isHls(protocolName, formatName),
+                            group = group,
+                            profile = listOf(codec.current_qn.toString(), codecName.lowercase(),
+                                codec.hdr_qn.toString(), codec.dolby_type.toString(), codec.attr_name.orEmpty())
                         )
                     }
                 }
@@ -95,18 +102,20 @@ object LiveStreamSelector {
     fun candidateAt(playInfo: LivePlayInfo?, index: Int): Candidate? = candidates(playInfo).getOrNull(index)
 
     /**
-     * 界面上「路线N」列表用的候选：优先非 HLS（FLV）的线路，保持接口给的顺序；
+     * 界面上「路线N」保留原 FLV 下标，末尾追加与首选档位等价的安全 HLS 线路；
      * 整个响应里没有 FLV 时退化成全部候选——纯 HLS 的直播间也要能列出线路，
      * 否则列表空着、用户点播放却仍能播，看起来像 bug。
      */
     fun routeCandidates(playInfo: LivePlayInfo?): List<Candidate> {
         val all = candidates(playInfo)
         val flv = all.filter { !it.isHls }
-        return if (flv.isEmpty()) all else flv
+        if (flv.isEmpty()) return all
+        val primary = flv.first()
+        return flv + ordered(all, primary).filter { it.isHls }
     }
 
     /**
-     * 供运行时 failover 使用的顺序：把用户选中的那条排到最前，其余按 [candidates] 的顺序跟上。
+     * 运行时优先用户选中的线路，只追加同组或已知等价的线路，不静默更换画质。
      * [selectedRoute] 是「路线N」列表的下标（从 0 起），越界时退回首选候选。
      */
     fun orderedForFailover(playInfo: LivePlayInfo?, selectedRoute: Int): List<Candidate> {
@@ -114,7 +123,30 @@ object LiveStreamSelector {
         val primary = routeCandidates(playInfo).getOrNull(selectedRoute)
             ?: all.firstOrNull()
             ?: return emptyList()
-        return listOf(primary) + all.filter { it.url != primary.url }
+        return ordered(all, primary)
+    }
+
+    private fun known(profile: List<String>) = profile.size == 5 &&
+        (profile[0].toIntOrNull() ?: 0) > 0 && profile[1].isNotBlank()
+
+    private fun compatible(a: Candidate, b: Candidate): Boolean =
+        a.group == b.group || (known(a.profile) && a.profile == b.profile)
+
+    private fun ordered(all: List<Candidate>, primary: Candidate) = listOf(primary) +
+        all.filter { it.url != primary.url && compatible(primary, it) &&
+            (!primary.url.startsWith("https://", true) || it.url.startsWith("https://", true)) }
+
+    fun refreshUrls(requestedQn: Int, profile: List<String>?, wasHttps: Boolean,
+                    fetch: (Int) -> LivePlayInfo?): List<String> {
+        val fresh = fetch(requestedQn.takeIf { it > 0 } ?: 10000)
+        return refreshed(fresh, profile, wasHttps).map { it.url }
+    }
+
+    /** 重取的响应可能乱序或仅给降档；不把这样的首条当成原线路。旧 Intent 没有配置时保留首选策略。 */
+    fun refreshed(playInfo: LivePlayInfo?, profile: List<String>?, wasHttps: Boolean): List<Candidate> {
+        val all = candidates(playInfo).filter { !wasHttps || it.url.startsWith("https://", true) }
+        val primary = if (profile == null) all.firstOrNull() else all.firstOrNull { it.profile == profile }
+        return primary?.let { ordered(all, it) }.orEmpty()
     }
 
     /** ts / fmp4 或 http_hls 都算 HLS 系；其余（flv）算单长连接 */

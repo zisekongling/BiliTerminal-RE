@@ -50,6 +50,8 @@ internal fun PlayerActivity.onSaveInstanceStateImpl(outState: Bundle, callSuper:
 internal fun PlayerActivity.onPauseImpl(callSuper: () -> Unit) {
     callSuper()
     cancelPendingDoubleTap()
+    liveDanmuResumed = false
+    if (isLiveMode) releaseLiveDanmuConnection()
     Logu.v("onPause")
     // 又离开前台了：回前台续播的出帧看门狗撤掉，别在后台/保活态里重建播放器
     cancelVodResumeWatchdog()
@@ -111,6 +113,8 @@ internal fun PlayerActivity.onPauseImpl(callSuper: () -> Unit) {
 
 internal fun PlayerActivity.onResumeImpl(callSuper: () -> Unit) {
     callSuper()
+    liveDanmuResumed = true
+    if (isLiveMode && isPlaying) danmuSocketConnect()
     Logu.v("onResume")
     // 沉浸式全屏：从设置页 /「关于」等页面回来时系统栏可能已经重新出现，这里按开关状态再压一次；
     // 开关刚被关掉时这一步也负责把导航栏放回来。
