@@ -4962,5 +4962,6 @@
     <string name="cal_sample">标题 · 12:45</string>
     <string name="cal_bar">首页　动态　我的</string>
     <string name="cal_fullscreen">请在全屏窗口中校准</string>
+    <string name="cal_screen_changed">屏幕尺寸或方向变了，请重新打开校准</string>
     <string name="cal_limit">已到调整上限或下限</string>
 </resources>

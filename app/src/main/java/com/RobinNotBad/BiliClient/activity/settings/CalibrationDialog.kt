@@ -273,8 +273,15 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
     private fun forward() {
         when {
             clearing || preview -> {
-                if (outline.width != base.w || outline.height != base.h ||
-                    ScreenCalibration.screen(host) != base) {
+                if (outline.width != base.w || outline.height != base.h) {
+                    Toast.makeText(host, R.string.cal_fullscreen, Toast.LENGTH_SHORT).show()
+                    dismiss()
+                    return
+                }
+                if (ScreenCalibration.screen(host) != base) {
+                    // 校准中途屏幕转了向 / 分辨率变了：草稿的坐标系已经对不上，存下去只会得到一份
+                    // 错位校准。宁可丢掉并明说，也不要静默 dismiss 让用户以为存上了。
+                    Toast.makeText(host, R.string.cal_screen_changed, Toast.LENGTH_SHORT).show()
                     dismiss()
                     return
                 }
@@ -301,6 +308,7 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
      */
     private fun openPagePreview() {
         if (outline.width != base.w || outline.height != base.h) {
+            Toast.makeText(host, R.string.cal_fullscreen, Toast.LENGTH_SHORT).show()
             dismiss()
             return
         }
