@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
+import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import kotlin.math.abs
 
@@ -125,7 +126,7 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
         windowManager.defaultDisplay.getRealMetrics(displayMetrics)
     else windowManager.defaultDisplay.getMetrics(displayMetrics)
     val padding = PaddingSettings.readPercents()
-    val insets = RoundInsets.compute(
+    val insets = ScreenCalibration.current(this)?.safe(padding) ?: RoundInsets.compute(
         displayMetrics.widthPixels,
         displayMetrics.heightPixels,
         padding.h,

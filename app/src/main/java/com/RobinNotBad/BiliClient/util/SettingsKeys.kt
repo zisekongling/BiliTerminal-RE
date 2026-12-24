@@ -7,6 +7,7 @@ package com.RobinNotBad.BiliClient.util
  * 已在 [SharedPreferencesUtil] 中定义的 key 不重复声明，直接复用其常量。
  */
 object SettingsKeys {
+    const val SCREEN_PROFILE = "screen_profile_v1"
 
     // ==================== 账号 ====================
     /** 当前登录用户 mid（0 表示未登录）。 */

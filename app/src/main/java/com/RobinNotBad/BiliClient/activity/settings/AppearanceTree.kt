@@ -65,7 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, CALIBRATION, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -293,6 +293,11 @@ object AppearanceTree {
         // 反馈 #480：边距拆成横向 / 上 / 下三格，各自独立生效。
         // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，
         // 底边会跟着一起收，于是反馈要求「只应用上边距」。旧键的迁移见 util/view/PaddingSettings.kt
+        Node(
+            "screen_calibration", GROUP_LAYOUT, Kind.NAV, R.string.setting_screen_calibration,
+            R.string.desc_screen_calibration, icon = R.drawable.icon_setting_layout_size,
+            effect = Effect.CALIBRATION, keywords = "屏幕 校准 圆角 R角 边界 圆屏 词典笔"
+        ),
         Node(
             "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,

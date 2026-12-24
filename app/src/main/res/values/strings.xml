@@ -4901,4 +4901,26 @@
     <string name="app_icon_classic">经典版（2233）</string>
     <string name="msg_app_icon_switched">已切换应用图标，部分桌面可能需要稍等或重启桌面后刷新</string>
     <string name="msg_app_icon_switch_failed">切换应用图标失败，已恢复原设置</string>
+    <string name="setting_screen_calibration">屏幕校准</string>
+    <string name="desc_screen_calibration">用加减、滑动或表冠贴合屏幕边缘，调整四边和圆角。仅保存在本机。圆屏排版仍由圆屏适配开关控制。</string>
+    <string-array name="cal_shapes">
+        <item>方屏</item><item>圆角方屏</item><item>圆屏</item><item>椭圆屏</item>
+    </string-array>
+    <string-array name="cal_steps">
+        <item>屏幕形状</item><item>左边距</item><item>上边距</item><item>右边距</item><item>下边距</item>
+        <item>四角 R</item><item>左上 R</item><item>右上 R</item><item>右下 R</item><item>左下 R</item>
+        <item>直径</item><item>水平偏移</item><item>垂直偏移</item>
+    </string-array>
+    <string name="cal_previous">上一步</string>
+    <string name="cal_next">下一步</string>
+    <string name="cal_reset">重置</string>
+    <string name="cal_preview">预览</string>
+    <string name="cal_save">保存 %1$d</string>
+    <string name="cal_cancel">返回</string>
+    <string name="cal_clear">清除校准</string>
+    <string name="cal_reset_prompt">恢复原布局？</string>
+    <string name="cal_sample">标题 · 12:45</string>
+    <string name="cal_bar">首页　动态　我的</string>
+    <string name="cal_fullscreen">请在全屏窗口中校准</string>
+    <string name="cal_limit">已到调整上限或下限</string>
 </resources>

@@ -989,6 +989,14 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(key, value)
     }
 
+    private var calibrationDialog: CalibrationDialog? = null
+
+    override fun onDestroy() {
+        calibrationDialog?.dismiss()
+        calibrationDialog = null
+        super.onDestroy()
+    }
+
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.MONET_PALETTE -> {
@@ -1001,6 +1009,12 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
+            AppearanceTree.Effect.CALIBRATION -> {
+                calibrationDialog = CalibrationDialog(this).apply {
+                    setOnDismissListener { calibrationDialog = null }
+                    show()
+                }
+            }
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->

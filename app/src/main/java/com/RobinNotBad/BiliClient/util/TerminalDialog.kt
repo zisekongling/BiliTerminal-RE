@@ -43,6 +43,7 @@ import com.RobinNotBad.BiliClient.util.view.DialogSizing
 import com.RobinNotBad.BiliClient.util.view.MultiSelectGroup
 import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
+import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.MultiSelectModel
 import com.RobinNotBad.BiliClient.util.view.ToggleResult
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
@@ -1105,7 +1106,14 @@ object TerminalDialog {
             val screen = physicalScreenSizePx(dialog.context)
             // 「界面边距」三格（横向 / 上 / 下，反馈 #480 起）：弹窗与它后面那层页面共用同一套安全区
             val padding = PaddingSettings.readPercents()
-            val frame = DialogSizing.available(
+            val calibrated = ScreenCalibration.current(dialog.context)?.safe(padding)
+            val frame = if (calibrated != null) {
+                // 弹窗居中，按两侧较大值收缩，避免落入偏心轮廓之外。
+                DialogSizing.Frame(
+                    (screen[0] - 2 * maxOf(calibrated.left, calibrated.right)).coerceAtLeast(1),
+                    (screen[1] - 2 * maxOf(calibrated.top, calibrated.bottom)).coerceAtLeast(1)
+                )
+            } else DialogSizing.available(
                 screen[0],
                 screen[1],
                 padding.h,
@@ -1114,7 +1122,7 @@ object TerminalDialog {
             )
             // 圆屏适配打开时再收一次：0.9 × 0.94 的框在圆形表盘上四角落在圆外，
             // 条目越多、弹窗越高，被表盘切掉的越多（见 DialogSizing.roundBox）。
-            val box = if (SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false))
+            val box = if (calibrated == null && SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false))
                 DialogSizing.roundBox(frame, minOf(screen[0], screen[1]))
             else
                 DialogSizing.Box(DialogSizing.width(frame), DialogSizing.heightBudget(frame))
