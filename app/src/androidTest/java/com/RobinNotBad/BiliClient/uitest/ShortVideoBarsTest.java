@@ -359,22 +359,43 @@ public class ShortVideoBarsTest {
                 || !visibleCenter(title, dm, adapted)) {
             errors.add(label + "：展开后顶栏或当前视频标题不可见");
         }
-        if (!visibleCenter(seek, dm, adapted) || !seek.isEnabled()) {
-            errors.add(label + "：展开后底部进度条的触点不可达");
+        if (newUi && adapted) {
+            View arc = findViewByClass(a.findViewById(R.id.shortVideoRoot),
+                    "com.RobinNotBad.BiliClient.ui.shortvideo.ShortVideoArcProgressView");
+            if (arc == null || !arc.isShown() || arc.getWidth() <= 0 || arc.getHeight() <= 0) {
+                errors.add(label + "：新版圆屏展开后弧形进度条不可见");
+            }
+        } else {
+            if (!visibleCenter(seek, dm, adapted) || !seek.isEnabled()) {
+                errors.add(label + "：展开后底部进度条的触点不可达");
+            }
+            // 比较真正可见的控件，不拿铺满整屏的覆盖层外框当作遮挡。
+            Rect heading = new Rect(), progress = new Rect();
+            if (title != null && seek != null && title.getGlobalVisibleRect(heading)
+                    && seek.getGlobalVisibleRect(progress) && Rect.intersects(heading, progress)) {
+                errors.add(label + "：标题和进度条的可交互区域相交");
+            }
         }
         if (!visibleCenter(main, dm, adapted) || !main.isClickable()
                 || !visibleCenter(secondary, dm, adapted) || !secondary.isClickable()) {
             errors.add(label + "：展开后播放/倍速或返回/更多的控制中心不可达");
         }
-        // 比较真正可见的控件，不拿铺满整屏的覆盖层外框当作遮挡。
-        Rect heading = new Rect(), progress = new Rect();
-        if (title != null && seek != null && title.getGlobalVisibleRect(heading)
-                && seek.getGlobalVisibleRect(progress) && Rect.intersects(heading, progress)) {
-            errors.add(label + "：标题和进度条的可交互区域相交");
-        }
         if (newUi && !visibleCenter(a.findViewById(R.id.shortNewClock), dm, adapted)) {
             errors.add(label + "：新版展开后时钟不可见");
         }
+    }
+
+    private static View findViewByClass(View root, String className) {
+        if (root == null) return null;
+        if (className.equals(root.getClass().getName())) return root;
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View hit = findViewByClass(group.getChildAt(i), className);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     private static boolean visibleCenter(View view, DisplayMetrics dm, boolean adapted) {

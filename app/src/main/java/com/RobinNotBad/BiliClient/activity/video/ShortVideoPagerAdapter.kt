@@ -488,6 +488,17 @@ class ShortVideoPagerAdapter(
 
             if (newUi == null) {
                 bottomControl?.visibility = if (activity.isBottomControlVisible) View.VISIBLE else View.GONE
+                if (com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(itemView)) {
+                    com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(textTitle)
+                    textProgress?.let { com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(it) }
+                    buttonSpeed?.let { com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(it) }
+                    if (itemView.resources.configuration.screenHeightDp in 1..200) {
+                        val d = itemView.resources.displayMetrics.density
+                        itemView.findViewById<View>(R.id.bottom_buttons)?.setPadding(
+                            0, (2f * d).toInt(), 0, (4f * d).toInt()
+                        )
+                    }
+                }
             }
         }
 

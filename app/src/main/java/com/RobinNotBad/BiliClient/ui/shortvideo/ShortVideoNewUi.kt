@@ -438,7 +438,7 @@ class ShortVideoNewUi(
         placeCentered(moreButton, ShortVideoLayoutSpec.moreCenterX(m), ShortVideoLayoutSpec.topRowCenterY(m),
             ShortVideoLayoutSpec.touchSize(m))
         placeCentered(clock, ShortVideoLayoutSpec.clockCenterX(m), ShortVideoLayoutSpec.topRowCenterY(m), -1f)
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.clockTextSize(m))
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.clockTextSize(m)))
         setHeight(topBar, ShortVideoLayoutSpec.topBarHeight(m))
 
         // 压暗渐变的高度。
@@ -476,9 +476,9 @@ class ShortVideoNewUi(
         title.gravity = Gravity.START
         placeRow(views, ShortVideoLayoutSpec.viewsTop(m), leftInset, rightInset, topAligned = true)
         views.gravity = Gravity.START
-        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.authorTextSize(m))
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.titleTextSize(m))
-        views.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.viewsTextSize(m))
+        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.authorTextSize(m)))
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.titleTextSize(m)))
+        views.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.viewsTextSize(m)))
         applyAvatar(ShortVideoLayoutSpec.avatarSize(m))
 
         // 进度条：热区整高 24dp，轨道粗细靠上下 padding 表达（拖动时加粗到 4dp）。
@@ -513,7 +513,7 @@ class ShortVideoNewUi(
         val (mx, my) = ShortVideoLayoutSpec.roundTopPoint(m, right = true)
         placeCentered(moreButton, mx, my, ShortVideoLayoutSpec.touchSize(m))
         placeCentered(clock, m.centerX, ShortVideoLayoutSpec.roundClockCenterY(m), -1f)
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.roundClockTextSize(m))
+        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.roundClockTextSize(m)))
         setHeight(topBar, ShortVideoLayoutSpec.roundTopBarHeight(m))
         setHeight(topScrim, ShortVideoLayoutSpec.roundTopBarHeight(m))
         setHeight(bottomScrim, ShortVideoLayoutSpec.roundBottomScrimHeight(m))
@@ -545,13 +545,27 @@ class ShortVideoNewUi(
         title.gravity = Gravity.CENTER_HORIZONTAL
         placeRowCentered(views, ShortVideoLayoutSpec.roundViewsCenterY(m), ShortVideoLayoutSpec.roundViewsMaxWidth(m))
         views.gravity = Gravity.CENTER_HORIZONTAL
-        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.roundAuthorTextSize(m))
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.roundTitleTextSize(m))
-        views.setTextSize(TypedValue.COMPLEX_UNIT_SP, ShortVideoLayoutSpec.roundViewsTextSize(m))
+        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.roundAuthorTextSize(m)))
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.roundTitleTextSize(m)))
+        views.setTextSize(TypedValue.COMPLEX_UNIT_SP, cappedSp(ShortVideoLayoutSpec.roundViewsTextSize(m)))
         applyAvatar(ShortVideoLayoutSpec.roundAvatarSize(m))
 
         // 圆屏不用直线 SeekBar，进度由 ShortVideoArcProgressView 贴表圈画（尺寸铺满，几何自理）。
         progress.visibility = View.GONE
+    }
+
+    /** 紧屏上限制最大 fontScale 为 1.25×，避免 2.0×（或系统大字号叠加）把标题撑到盖住进度条热区。 */
+    private fun cappedSp(rawSp: Float): Float {
+        if (!com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(root)) return rawSp
+        val fontScale = root.resources.configuration.fontScale.coerceAtLeast(0.01f)
+        if (fontScale <= 1.25f) return rawSp
+        return if (Build.VERSION.SDK_INT >= 34) {
+            val dm = root.resources.displayMetrics
+            val targetPx = rawSp * dm.density * 1.25f
+            TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, targetPx, dm)
+        } else {
+            rawSp * (1.25f / fontScale)
+        }
     }
 
     /** 动作条三格的计数与图标尺寸：两形同一套规格（计数 9sp、图标 20dp 按 scale）。 */
