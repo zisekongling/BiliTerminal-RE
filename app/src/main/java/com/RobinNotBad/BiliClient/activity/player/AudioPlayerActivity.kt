@@ -97,6 +97,10 @@ class AudioPlayerActivity : BaseActivity() {
     override val forceNoSwipeTheme: Boolean = true
 
     private var isRoundMode = false
+
+    // #764：圆屏背景和横滑页宽须铺满窗口；边距只留给内容与进度弧的安全区。
+    override val applyUserPaddingToContentContainer: Boolean
+        get() = !isRoundMode
     private lateinit var pager: ViewPager2
     private lateinit var lockOverlay: View
     private var touchLocked = false
@@ -133,7 +137,7 @@ class AudioPlayerActivity : BaseActivity() {
     private val backdropRoots = LinkedHashMap<View, Drawable?>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 必须先确定屏形：BaseActivity.onCreate 会按此选择边距应用的位置。
         // 圆表默认走圆屏布局；设置里显式开关过就听用户的（反馈 #688）
         val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND)) {
             SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
@@ -144,11 +148,13 @@ class AudioPlayerActivity : BaseActivity() {
             explicitPreference = explicitRound,
             deviceRound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && resources.configuration.isScreenRound
         )
+        super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_audio_player)
         registerBackdropRoot(findViewById(R.id.audio_root))
 
         pager = findViewById(R.id.audio_pager)
         lockOverlay = findViewById(R.id.audio_lock_overlay)
+        insetRoundContent(lockOverlay)
         setupLockOverlay()
 
         pager.adapter = PagerAdapter()
@@ -1110,6 +1116,33 @@ class AudioPlayerActivity : BaseActivity() {
         }
     }
 
+    /**
+     * 保留 BaseActivity 算出的用户边距及圆屏底部避让，但不再缩小整个页面及其背景。
+     * 仅在新建内容时叠加一次；方屏仍沿用原来的容器边距。
+     */
+    private fun insetRoundContent(view: View) {
+        if (!isRoundMode) return
+        val insets = userContentInsets()
+        view.setPadding(
+            view.paddingLeft + insets.left,
+            view.paddingTop + insets.top,
+            view.paddingRight + insets.right,
+            view.paddingBottom + insets.bottom
+        )
+    }
+
+    /** 氛围背景铺满主控页；文字、操作区与可拖拽的进度弧保留原安全区域。 */
+    private fun insetRoundConsole(page: View) {
+        if (!isRoundMode) return
+        insetRoundContent(page.findViewById(R.id.audio_round_content))
+        val arc = page.findViewById<View>(R.id.audio_arc_progress)
+        val insets = userContentInsets()
+        // margin 同时约束实际绘制和触控坐标，不单独缩放或平移其中一者。
+        val params = arc.layoutParams as ViewGroup.MarginLayoutParams
+        params.setMargins(insets.left, insets.top, insets.right, insets.bottom)
+        arc.layoutParams = params
+    }
+
     // ==================== ViewPager2 三屏适配 ====================
 
     private inner class PagerAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -1122,17 +1155,24 @@ class AudioPlayerActivity : BaseActivity() {
                 PAGE_QUEUE -> {
                     val v = inflater.inflate(R.layout.page_audio_queue, parent, false)
                     registerBackdropRoot(v)
-                    QueuePageHolder(v).also { queueHolder = it }
+                    QueuePageHolder(v).also {
+                        queueHolder = it
+                        insetRoundContent(v)
+                    }
                 }
                 PAGE_MAIN -> {
                     val layoutRes = if (isRoundMode) R.layout.page_audio_main_round else R.layout.page_audio_main_square
                     val v = inflater.inflate(layoutRes, parent, false)
+                    insetRoundConsole(v)
                     MainPageHolder(v).also { mainHolder = it }
                 }
                 else -> {
                     val v = inflater.inflate(R.layout.page_audio_lyrics, parent, false)
                     registerBackdropRoot(v)
-                    LyricPageHolder(v).also { lyricHolder = it }
+                    LyricPageHolder(v).also {
+                        lyricHolder = it
+                        insetRoundContent(v)
+                    }
                 }
             }
         }

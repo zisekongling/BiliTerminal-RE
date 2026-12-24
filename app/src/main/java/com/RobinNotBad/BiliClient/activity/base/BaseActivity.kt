@@ -169,6 +169,16 @@ open class BaseActivity : AppCompatActivity() {
     private var userPaddingT = 0
     private var userPaddingB = 0
 
+    /**
+     * 需要全幅绘制背景的页面可自行把「界面边距」移到内容层。
+     * 默认仍给内容容器加边距；系统栏和刘海避让不受此钩子影响。
+     */
+    protected open val applyUserPaddingToContentContainer: Boolean
+        get() = true
+
+    protected fun userContentInsets(): RoundInsets.Insets =
+        RoundInsets.Insets(userPaddingH, userPaddingT, userPaddingH, userPaddingB)
+
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         val theme = SharedPreferencesUtil.getString(ColorScheme.PREF_KEY_THEME, ColorScheme.THEME_DEFAULT)
         // 「禁用返回键」为的是拦住手表自带的右滑返回；那只手势在窗口层直接 finish，不走 onBackPressed，
@@ -312,6 +322,7 @@ open class BaseActivity : AppCompatActivity() {
      * 里再兜一次，防止个别 AppCompat 版本在换内容时重排 content 的 padding。
      */
     private fun applyUserPadding(clearOldPadding: Boolean = false) {
+        if (!applyUserPaddingToContentContainer) return
         if (!clearOldPadding && userPaddingH == 0 && userPaddingT == 0 && userPaddingB == 0) return
         val content = findViewById<ViewGroup>(android.R.id.content) ?: return
         content.setPadding(userPaddingH, userPaddingT, userPaddingH, userPaddingB)
