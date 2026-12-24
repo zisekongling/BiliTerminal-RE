@@ -32,6 +32,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.RobinNotBad.BiliClient.R
@@ -72,6 +73,7 @@ import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.VideoCacheClearStore
 import com.RobinNotBad.BiliClient.ui.widget.RadiusBackgroundSpan
+import com.RobinNotBad.BiliClient.ui.widget.RotaryNestedScrollView
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -314,29 +316,16 @@ class VideoInfoFragment : BaseFragment() {
     /** 标题 TextView 的字段引用：`getTitleSpan()` 的第一次渲染在 `initView` 里，之后胶囊到货还要再渲染一次。 */
     private var titleView: TextView? = null
 
-    // ---- AI 总结卡片（26.12.03）----
-    // 卡片本身、卡片头、可收起的正文区与里面的两部分内容（摘要正文 / 章节列表）。
-    // 卡片默认 gone：只有拿到结果才显示，避免简介下面挂一块空壳。
-    private var aiSummaryCard: MaterialCardView? = null
-    private var aiSummaryHeader: TextView? = null
-    private var aiSummaryBody: LinearLayout? = null
-    private var aiSummaryText: TextView? = null
-    private var aiSummarySections: LinearLayout? = null
-
-    /**
-     * 本页已拿到的 AI 总结结果；null 表示还没请求过。
-     *
-     * 缓存是为了「收起再展开不重复请求」：这个接口有风控（同一账号短时间反复打会 -352/-412），
-     * 用户只是想再读一遍时没必要再打一次。
-     */
-    private var aiConclusion: VideoInfoApi.ConclusionResult? = null
-
-    /** 卡片当前是不是展开的（卡片头的箭头方向跟着它走）。 */
-    private var aiConclusionExpanded = false
-
-    /** 请求进行中：按钮可以连点，接口又不是幂等查询，用一个标志挡掉重复请求。 */
-    @Volatile
-    private var aiConclusionLoading = false
+    // 总结的请求、缓存与控件都属于本次详情视图/稿件，不能交给重建后的页面。
+    private class SummaryBinding(
+        val ui: VideoSummaryCardUi,
+        val aid: Long,
+        val cid: Long
+    ) {
+        var result: VideoInfoApi.ConclusionResult? = null
+        var resultOwner: Long = 0L
+    }
+    private var summaryBinding: SummaryBinding? = null
 
     private var coinAdd = 0
     private var descExpand = false
@@ -660,16 +649,8 @@ class VideoInfoFragment : BaseFragment() {
         val download = rootview.findViewById<MaterialButton>(R.id.download)
 
         val relay = rootview.findViewById<MaterialButton>(R.id.relay)
-        val videoSummary = rootview.findViewById<MaterialButton>(R.id.video_summary)
         val note = rootview.findViewById<MaterialButton>(R.id.note)
-        // AI 总结卡片：控件引用与「点卡片头展开 / 收起」都在这里挂好。
-        // 内容（摘要 + 章节）由 renderConclusion() 在拿到接口结果后填，本函数不请求。
-        aiSummaryCard = rootview.findViewById(R.id.ai_summary_card)
-        aiSummaryHeader = rootview.findViewById(R.id.ai_summary_header)
-        aiSummaryBody = rootview.findViewById(R.id.ai_summary_body)
-        aiSummaryText = rootview.findViewById(R.id.ai_summary_text)
-        aiSummarySections = rootview.findViewById(R.id.ai_summary_sections)
-        aiSummaryHeader?.setOnClickListener { setConclusionExpanded(!aiConclusionExpanded) }
+        bindVideoSummary(rootview)
         val bvidText = rootview.findViewById<TextView>(R.id.bvidText)
         val danmakuCount = rootview.findViewById<TextView>(R.id.danmakuCount)
         like = rootview.findViewById(R.id.btn_like)
@@ -986,61 +967,6 @@ class VideoInfoFragment : BaseFragment() {
             true
         }
 
-        videoSummary.setOnClickListener {
-            // 接口必须带登录态：未登录时服务端只会回 -101 / -403，没必要先打一发再报错。
-            // 按钮本身**不再隐藏**（C3）：用户看得见入口，点了才知道为什么不能用。
-            if (SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0) == 0L) {
-                MsgUtil.showMsg(getString(R.string.uitext_privatemsgactivity_006))
-                return@setOnClickListener
-            }
-            // 已经有结果：点按钮只负责「打开」，不再请求；收起统一交给卡片头。
-            // 以前这里是 toggle，一旦一次点击被系统派发成两下（按键抖动 / 自动化连点），
-            // 就会出现「刚拿到摘要立刻又被收起来」，用户点了却什么也看不到。
-            if (aiConclusion != null) {
-                setConclusionExpanded(true)
-                return@setOnClickListener
-            }
-            if (aiConclusionLoading) return@setOnClickListener
-            val info = videoInfo ?: return@setOnClickListener
-            val cid = if (!info.cids.isNullOrEmpty()) info.cids!![0] else 0L
-            val upMid = if (!info.staff.isNullOrEmpty()) info.staff!![0].mid else 0L
-            aiConclusionLoading = true
-            CenterThreadPool.run {
-                try {
-                    // 反馈 #127：以前不管哪种情况都只弹「获取视频摘要失败」，用户分不清是被风控、
-                    // 这个视频没有摘要，还是网络出了问题。现在按结果分别给文案。
-                    val result = VideoInfoApi.getVideoConclusion(info.aid, info.bvid, cid, upMid)
-                    CenterThreadPool.runOnUiThread {
-                        // 请求回来时页面可能已经退掉了，碰 View 会崩
-                        if (!isAdded) return@runOnUiThread
-                        when (result.kind) {
-                            VideoInfoApi.ConclusionKind.OK -> {
-                                aiConclusion = result
-                                renderConclusion(result)
-                                aiSummaryCard?.visibility = View.VISIBLE
-                                setConclusionExpanded(true)
-                            }
-
-                            VideoInfoApi.ConclusionKind.NO_SUMMARY ->
-                                MsgUtil.showMsg(getString(R.string.msg_video_conclusion_empty))
-
-                            VideoInfoApi.ConclusionKind.REJECTED ->
-                                MsgUtil.showMsg(conclusionRejectedText(result))
-
-                            VideoInfoApi.ConclusionKind.FAILED ->
-                                MsgUtil.showMsg(getString(R.string.msg_video_conclusion_failed))
-                        }
-                    }
-                } catch (e: Exception) {
-                    // 网络异常 / 响应根本解析不出来：MsgUtil.err 已按 IOException / JSONException
-                    // 分别给「网络错误」「数据解析错误」，比统一一句「获取摘要失败」更能说明问题。
-                    CenterThreadPool.runOnUiThread { if (isAdded) MsgUtil.err(e) }
-                } finally {
-                    aiConclusionLoading = false
-                }
-            }
-        }
-
         note.setOnClickListener {
             // 笔记页的主体是**公开笔记列表**（免登录可看），未登录也能进；
             // 「我的笔记」那一行由笔记页自己按登录态决定显不显示。
@@ -1229,19 +1155,122 @@ class VideoInfoFragment : BaseFragment() {
     }
 
     /**
-     * 展开 / 收起 AI 总结卡片的正文区，并把卡片头右侧的箭头换成对应方向。
-     *
-     * 卡片本身什么时候可见由调用方决定（拿到结果才 VISIBLE）；这里只管正文区，
-     * 所以「收起」之后卡片头还在，用户能再点开。
+     * #765：点击后立即显示加载状态，结果回来再展开并定位到总结。
+     * 重复点击不再发请求；已有结果继续走本地缓存，卡片头负责收起。
      */
-    private fun setConclusionExpanded(expanded: Boolean) {
-        aiConclusionExpanded = expanded
-        aiSummaryBody?.visibility = if (expanded) View.VISIBLE else View.GONE
-        aiSummaryHeader?.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            0, 0,
-            if (expanded) R.drawable.arrow_up else R.drawable.arrow_down,
-            0
-        )
+    private fun bindVideoSummary(root: View) {
+        val info = videoInfo ?: return
+        val cid = info.cids?.firstOrNull() ?: 0L
+        val old = summaryBinding
+        if (old != null && old.ui.scroll === root && old.aid == info.aid && old.cid == cid) return
+        clearVideoSummary()
+        val ui = VideoSummaryCardUi(root as RotaryNestedScrollView)
+        val binding = SummaryBinding(ui, info.aid, cid)
+        summaryBinding = binding
+        ui.button.setOnClickListener {
+            if (!isCurrentSummary(binding)) return@setOnClickListener
+            val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
+            if (mid == 0L) {
+                MsgUtil.showMsg(getString(R.string.uitext_privatemsgactivity_006))
+                return@setOnClickListener
+            }
+            if (binding.result != null && binding.resultOwner == mid) {
+                showVideoSummary(binding, ui.interaction.newReveal(ui.scroll.scrollY))
+                return@setOnClickListener
+            }
+            val request = ui.interaction.beginRequest(ui.scroll.scrollY) ?: return@setOnClickListener
+            // 切号后不把上一账号的旧结果当作本次缓存。
+            if (binding.result != null) {
+                binding.result = null
+                ui.hideSummary()
+            }
+            ui.setLoading(true)
+            val upMid = info.staff?.firstOrNull()?.mid ?: 0L
+            CenterThreadPool.run {
+                val outcome: Result<VideoInfoApi.ConclusionResult> = try {
+                    Result.success(VideoInfoApi.getVideoConclusion(binding.aid, info.bvid, binding.cid, upMid))
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                CenterThreadPool.runOnUiThread {
+                    // 同一个视图/稿件/当前请求才可以消费结果，包括失败恢复按钮。
+                    if (!isCurrentSummary(binding)) return@runOnUiThread
+                    val reveal = ui.interaction.finishRequest(request) ?: return@runOnUiThread
+                    ui.setLoading(false)
+                    if (mid != SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)) return@runOnUiThread
+                    outcome.onSuccess { result ->
+                        when (result.kind) {
+                            VideoInfoApi.ConclusionKind.OK -> {
+                                binding.result = result
+                                binding.resultOwner = mid
+                                renderConclusion(binding, result)
+                                showVideoSummary(binding, reveal)
+                            }
+                            VideoInfoApi.ConclusionKind.NO_SUMMARY ->
+                                if (isSummaryForeground(binding)) MsgUtil.showMsg(getString(R.string.msg_video_conclusion_empty))
+                            VideoInfoApi.ConclusionKind.REJECTED ->
+                                if (isSummaryForeground(binding)) MsgUtil.showMsg(conclusionRejectedText(result))
+                            VideoInfoApi.ConclusionKind.FAILED ->
+                                if (isSummaryForeground(binding)) MsgUtil.showMsg(getString(R.string.msg_video_conclusion_failed))
+                        }
+                    }.onFailure { error ->
+                        if (isSummaryForeground(binding)) MsgUtil.err(error)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isCurrentSummary(binding: SummaryBinding): Boolean =
+        summaryBinding === binding && isAdded && view === binding.ui.scroll &&
+            videoInfo?.aid == binding.aid && (videoInfo?.cids?.firstOrNull() ?: 0L) == binding.cid
+
+    @Suppress("DEPRECATION")
+    private fun isSummaryForeground(binding: SummaryBinding): Boolean {
+        if (!isCurrentSummary(binding) || !binding.ui.scroll.isShown ||
+            !binding.ui.scroll.hasWindowFocus()
+        ) return false
+        // 短视频详情还可能嵌在另一层 ViewPager 壳中；子页的 visibleHint 不代表外层也正在显示。
+        var page: Fragment? = this
+        while (page != null) {
+            if (!page.isResumed || !page.userVisibleHint || page.isHidden) return false
+            page = page.parentFragment
+        }
+        return true
+    }
+
+    private fun showVideoSummary(binding: SummaryBinding, reveal: VideoSummaryInteraction.Reveal) {
+        binding.ui.showSummary()
+        if (isSummaryForeground(binding)) {
+            // 展开后的坐标要等布局完成；再次判活、判前台、判用户有没有继续操作。
+            binding.ui.revealAfterLayout(reveal) { isSummaryForeground(binding) }
+        }
+    }
+
+    private fun clearVideoSummary() {
+        summaryBinding?.ui?.dispose()
+        summaryBinding = null
+    }
+
+    override fun onPause() {
+        summaryBinding?.ui?.interaction?.onUserInteraction()
+        super.onPause()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun setUserVisibleHint(isVisibleToUser: Boolean) {
+        if (!isVisibleToUser) summaryBinding?.ui?.interaction?.onUserInteraction()
+        super.setUserVisibleHint(isVisibleToUser)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        if (hidden) summaryBinding?.ui?.interaction?.onUserInteraction()
+        super.onHiddenChanged(hidden)
+    }
+
+    override fun onDestroyView() {
+        clearVideoSummary()
+        super.onDestroyView()
     }
 
     /**
@@ -1250,10 +1279,10 @@ class VideoInfoFragment : BaseFragment() {
      * 章节为空时只留正文，不留一块空白——短视频经常只有摘要没有提纲（接口 result_type=1）。
      * 章节标题和每条要点都带时间戳、都可点，点了从那一秒起播。
      */
-    private fun renderConclusion(result: VideoInfoApi.ConclusionResult) {
+    private fun renderConclusion(binding: SummaryBinding, result: VideoInfoApi.ConclusionResult) {
         val ctx = context ?: return
-        aiSummaryText?.text = result.text
-        val container = aiSummarySections ?: return
+        binding.ui.summaryText.text = result.text
+        val container = binding.ui.sections
         container.removeAllViews()
         val inflater = LayoutInflater.from(ctx)
         for (section in result.sections) {

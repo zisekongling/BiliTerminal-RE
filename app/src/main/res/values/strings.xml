@@ -4084,6 +4084,7 @@
     <!-- AI 总结卡片（26.12.03）：详情页「视频摘要」按钮点开后，卡片贴在简介下方，
          卡片头文案由它决定；失败时统一用下面这条（原来硬编码在代码里）。 -->
     <string name="msg_video_conclusion_title">AI 总结</string>
+    <string name="btn_video_conclusion_loading">正在获取摘要…</string>
     <!-- AI 总结里每一条的写法：%1$s 是时间戳（mm:ss 或 h:mm:ss），%2$s 是这一条的文字 -->
     <string name="msg_video_conclusion_entry">%1$s · %2$s</string>
     <string name="msg_video_conclusion_failed">获取视频摘要失败</string>
