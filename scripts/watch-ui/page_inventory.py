@@ -27,6 +27,7 @@ SPECIAL = {
     "PlayerActivity": ("activity_player",),
     "BluetoothDisguiseActivity": ("activity_disguise_bluetooth",),
     "PrivateMsgActivity": ("activity_private_msg",),
+    "LocalListActivity": ("activity_simple_refresh",),
 }
 # 锚到屏底的一整页叠层或滚动内容，不是独立按钮栏；只排除明确审计过的 XML 节点。
 NOT_A_FOOTER = {

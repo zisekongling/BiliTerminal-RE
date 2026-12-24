@@ -3,6 +3,7 @@
   {"id":"BackgroundImagesActivity","activity":"背景图片管理","states":["空列表；添加按钮"],"tests":["PeripheralBarsTest#backgroundEmptyBars"]},
   {"id":"BangumiCacheActivity","activity":"番剧选集缓存","states":["离线剧集；所选数量与开始按钮"],"tests":["OfflineActionPagesBarsTest#bangumiCacheBars"]},
   {"id":"BluetoothDisguiseActivity","activity":"蓝牙伪装","states":["伪装页标题；重试与取消"],"tests":["OtherSurfacesBarsTest#bluetoothDisguiseBars"]},
+  {"id":"CollectionCacheActivity","activity":"合集选集缓存","states":["合成合集入口；切换勾选；不入队下载"],"tests":["CollectionCacheEntryTest#opensChooserWithoutEnqueueAndBackLeavesQueueUnchanged"]},
   {"id":"DeviceVideoListActivity","activity":"本机视频","states":["空数据；文件选择入口"],"tests":["OfflineActionPagesBarsTest#deviceVideoBars"]},
   {"id":"DownloadListActivity","activity":"下载列表","states":["长标题；已进入多选，非下载进度浮层"],"tests":["WatchBarsTest#downloadBars"]},
   {"id":"FavoriteVideoListActivity","activity":"收藏夹内容","states":["正常操作栏；工具条展开；滚动定位后"],"tests":["WatchBarsTest#favoriteBars"]},

@@ -23,34 +23,45 @@ import androidx.test.runner.lifecycle.ActivityLifecycleCallback;
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitor;
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
 import androidx.test.runner.lifecycle.Stage;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager2.widget.ViewPager2;
 import com.RobinNotBad.BiliClient.R;
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoFeedFragment;
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoFeedSource;
+import com.RobinNotBad.BiliClient.activity.video.ShortVideoPagerAdapter;
 import com.RobinNotBad.BiliClient.activity.video.ShortVideoPlayerActivity;
 import com.RobinNotBad.BiliClient.model.ShortVideoItem;
+import com.RobinNotBad.BiliClient.player.DashPlaybackProxy;
+import com.RobinNotBad.BiliClient.player.FeedMediaRelay;
 import com.RobinNotBad.BiliClient.player.PlayerUiSwitch;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
 import com.RobinNotBad.BiliClient.util.SettingsKeys;
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import kotlin.Unit;
 import kotlin.jvm.functions.Function1;
+import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 import org.junit.Test;
 import static org.junit.Assert.assertTrue;
 
 /** 先注入离线数据源，再走真实短视频页面、解码与控制层。 */
 public class ShortVideoBarsTest {
     private static final String TITLE = "离线试播";
+    private static final String FIXTURE_URL = "https://upos-sz-mirror.bilivideo.com/watch-ui-fixture.mp4";
     private final Instrumentation inst = InstrumentationRegistry.getInstrumentation();
 
     @Test public void shortVideoBars() throws Exception {
@@ -88,13 +99,11 @@ public class ShortVideoBarsTest {
         OkHttpClient blocked = new OkHttpClient.Builder().addInterceptor(chain -> {
             throw new IOException("离线短视频测试拒绝联网");
         }).build();
-        File asset = File.createTempFile("watch_short_ui_", ".mp4", inst.getTargetContext().getCacheDir());
+        byte[] mediaBytes = readAssetBytes("fixture_watch_bars_silent.mp4");
+        OkHttpClient fixtureClient = new OkHttpClient.Builder()
+                .addInterceptor(chain -> serveLocalFixture(chain.request(), mediaBytes))
+                .build();
         try {
-            try (InputStream input = inst.getContext().getAssets().open("fixture_watch_bars_silent.mp4");
-                 FileOutputStream output = new FileOutputStream(asset)) {
-                byte[] bytes = new byte[8192];
-                for (int n; (n = input.read(bytes)) >= 0;) output.write(bytes, 0, n);
-            }
             primary.set(null, blocked);
             isolated.set(null, blocked);
             for (boolean adapted : "round".equals(shape) ? new boolean[]{false, true} : new boolean[]{false}) {
@@ -108,7 +117,7 @@ public class ShortVideoBarsTest {
                     }
                     String label = (newUi ? "实验新版" : "短视频旧版") + "/" + shape
                             + "/适配=" + adapted + "/字号=" + scale;
-                    runViewer(args, adapted, newUi, label, asset, errors);
+                    runViewer(args, adapted, newUi, label, fixtureClient, errors);
                 }
             }
         } finally {
@@ -121,21 +130,69 @@ public class ShortVideoBarsTest {
                 else if (old instanceof Float) reset.putFloat(key, (Float)old);
                 else reset.remove(key);
             }
-            boolean restored = reset.commit();
-            if (!asset.delete() || !restored) throw new IOException("短视频离线夹具未能清理");
+            if (!reset.commit()) throw new IOException("短视频离线夹具未能清理");
         }
         assertTrue(errors.toString(), errors.isEmpty());
     }
 
+    private byte[] readAssetBytes(String assetName) throws IOException {
+        try (InputStream input = inst.getContext().getAssets().open(assetName);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            for (int n; (n = input.read(buf)) >= 0;) output.write(buf, 0, n);
+            return output.toByteArray();
+        }
+    }
+
+    private static Response serveLocalFixture(Request req, byte[] mediaBytes) throws IOException {
+        if (!FIXTURE_URL.equals(req.url().toString())) {
+            throw new IOException("离线短视频测试拒绝非夹具请求：" + req.url().host());
+        }
+        int total = mediaBytes.length;
+        String range = req.header("Range");
+        if (range != null && range.startsWith("bytes=")) {
+            String spec = range.substring("bytes=".length());
+            int dash = spec.indexOf('-');
+            if (dash >= 0) {
+                String startPart = spec.substring(0, dash).trim();
+                String endPart = spec.substring(dash + 1).trim();
+                int start = startPart.isEmpty() ? 0 : Integer.parseInt(startPart);
+                int end = endPart.isEmpty() ? total - 1 : Math.min(total - 1, Integer.parseInt(endPart));
+                if (start >= 0 && start <= end && start < total) {
+                    byte[] slice = Arrays.copyOfRange(mediaBytes, start, end + 1);
+                    return new Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(206)
+                            .message("Partial Content")
+                            .header("Accept-Ranges", "bytes")
+                            .header("Content-Range", "bytes " + start + "-" + end + "/" + total)
+                            .body(ResponseBody.create(MediaType.parse("video/mp4"), slice))
+                            .build();
+                }
+            }
+        }
+        return new Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Accept-Ranges", "bytes")
+                .body(ResponseBody.create(MediaType.parse("video/mp4"), mediaBytes))
+                .build();
+    }
+
     private void runViewer(Bundle args, boolean adapted, boolean newUi, String label,
-                           File media, List<String> errors) throws Exception {
+                           OkHttpClient fixtureClient, List<String> errors) throws Exception {
         Field defaultSource = field(ShortVideoFeedFragment.class, "defaultSource");
         Field chosenSource = field(ShortVideoFeedFragment.class, "feedSource");
         Field firstFrame = field(ShortVideoFeedFragment.class, "firstFrameOut");
+        Field relayField = field(ShortVideoPagerAdapter.PageHolder.class, "feedRelay");
         AtomicReference<ShortVideoFeedFragment> fragment = new AtomicReference<>();
         AtomicReference<RuntimeException> installError = new AtomicReference<>();
         LocalFeed feed = new LocalFeed(new ShortVideoItem(0L, "", 0L, TITLE, "", 4L,
-                "离线作者", "", 0L, "", "", 0L, "", media.getAbsolutePath(), "", null, null, 0, Collections.emptyList()));
+                "离线作者", "", 0L, "", "", 0L, "", FIXTURE_URL, "", null, null, 0,
+                Collections.singletonList(FIXTURE_URL)));
         ActivityLifecycleCallback registration = (activity, stage) -> {
             if (!(activity instanceof ShortVideoPlayerActivity) || stage != Stage.PRE_ON_CREATE) return;
             ((ShortVideoPlayerActivity)activity).getSupportFragmentManager()
@@ -149,6 +206,32 @@ public class ShortVideoBarsTest {
                             } catch (IllegalAccessException e) {
                                 installError.set(new IllegalStateException("新版或旧版的数据夹具安装失败", e));
                             }
+                        }
+
+                        @Override public void onFragmentViewCreated(FragmentManager manager, Fragment f,
+                                                                      View view, Bundle savedInstanceState) {
+                            if (!(f instanceof ShortVideoFeedFragment)) return;
+                            ViewPager2 pager = view.findViewById(R.id.viewPager);
+                            if (pager == null || !(pager.getChildAt(0) instanceof RecyclerView)) return;
+                            RecyclerView rv = (RecyclerView) pager.getChildAt(0);
+                            java.util.Set<RecyclerView.ViewHolder> patched =
+                                    Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                            rv.addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
+                                @Override public void onChildViewAttachedToWindow(View child) {
+                                    RecyclerView.ViewHolder vh = rv.getChildViewHolder(child);
+                                    if (!(vh instanceof ShortVideoPagerAdapter.PageHolder) || !patched.add(vh)) return;
+                                    try {
+                                        FeedMediaRelay offlineRelay = new FeedMediaRelay((urls, cookie) ->
+                                                new DashPlaybackProxy(urls, Collections.emptyList(), 4000L,
+                                                        cookie, null, true, fixtureClient, 0L, null));
+                                        relayField.set(vh, offlineRelay);
+                                    } catch (IllegalAccessException e) {
+                                        installError.set(new IllegalStateException("离线转发器夹具安装失败", e));
+                                    }
+                                }
+
+                                @Override public void onChildViewDetachedFromWindow(View child) {}
+                            });
                         }
                     }, false);
         };
@@ -334,7 +417,7 @@ public class ShortVideoBarsTest {
         @Override public void onSwipeToIndex(int index) {}
         @Override public void preloadVideoUrl(int index) {}
         @Override public ShortVideoItem resolvePlayable(ShortVideoItem requested, int quality) {
-            return requested == item ? item : null;
+            return requested != null && requested.getAid() == item.getAid() ? item : null;
         }
         @Override public boolean isExhausted() { return true; }
         @Override public void release() { closed = true; items = null; related = null; failure = null; }
