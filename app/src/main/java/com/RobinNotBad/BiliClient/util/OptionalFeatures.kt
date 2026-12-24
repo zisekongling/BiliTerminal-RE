@@ -2373,4 +2373,108 @@ object OptionalFeatures {
         holderMethod("openCredentialImportEntry", Activity::class.java)
             ?.invoke(null, activity) == true
     }.getOrDefault(false)
+
+    // ==================== 可选账号入口与请求域挂点 ====================
+
+    /** 请求域常量（用于可选请求凭据路由；公开构建下恒回落默认凭据）。 */
+    const val REQUEST_SCOPE_DISCOVERY = 1
+    const val REQUEST_SCOPE_PROGRESS = 2
+    const val REQUEST_SCOPE_MEDIA = 3
+
+    /** 可选媒体状态掩码位。 */
+    const val MEDIA_STATE_UNHANDLED = -1
+    const val MEDIA_STATE_LOGGED_IN = 1
+    const val MEDIA_STATE_VIP = 2
+
+    /** 账号分组是否提供额外可选入口；公开构建恒返回 false。 */
+    @JvmStatic
+    fun accountExtraEntryAvailable(): Boolean = runCatching {
+        holderMethod("accountExtraEntryAvailable")?.invoke(null) == true
+    }.getOrDefault(false)
+
+    /** 账号分组额外可选入口的标题；公开构建返回 null。 */
+    @JvmStatic
+    fun accountExtraEntryLabel(context: Context): String? = runCatching {
+        holderMethod("accountExtraEntryLabel", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 账号分组额外可选入口的说明；公开构建返回 null。 */
+    @JvmStatic
+    fun accountExtraEntryDesc(context: Context): String? = runCatching {
+        holderMethod("accountExtraEntryDesc", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 账号分组额外可选入口的搜索关键词；公开构建返回空串。 */
+    @JvmStatic
+    fun accountExtraEntrySearchKeywords(context: Context): String = runCatching {
+        holderMethod("accountExtraEntrySearchKeywords", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull().orEmpty()
+
+    /** 打开账号分组额外可选入口；返回 true 表示已接手。 */
+    @JvmStatic
+    fun openAccountExtraEntry(context: Context): Boolean = runCatching {
+        holderMethod("openAccountExtraEntry", Context::class.java)
+            ?.invoke(null, context) == true
+    }.getOrDefault(false)
+
+    /** 指定请求域是否覆写 Cookie；返回 null 表示沿用默认登录态。 */
+    @JvmStatic
+    fun optionalScopeCookies(scope: Int): String? = runCatching {
+        holderMethod("optionalScopeCookies", Integer.TYPE)
+            ?.invoke(null, scope) as? String
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** 指定请求域是否覆写 access_key；返回 null 表示沿用默认登录态。 */
+    @JvmStatic
+    fun optionalScopeAccessKey(scope: Int): String? = runCatching {
+        holderMethod("optionalScopeAccessKey", Integer.TYPE)
+            ?.invoke(null, scope) as? String
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** 指定请求域是否处于非默认路由态（用于判断是否允许沿用默认 access_key）。 */
+    @JvmStatic
+    fun isOptionalScopeOverridden(scope: Int): Boolean = runCatching {
+        holderMethod("isOptionalScopeOverridden", Integer.TYPE)
+            ?.invoke(null, scope) == true
+    }.getOrDefault(false)
+
+    /** 指定请求域的 csrf 快照；返回 null 表示沿用默认登录态。 */
+    @JvmStatic
+    fun optionalScopeCsrf(scope: Int): String? = runCatching {
+        holderMethod("optionalScopeCsrf", Integer.TYPE)
+            ?.invoke(null, scope) as? String
+    }.getOrNull()
+
+    /** 指定请求域的目标 mid；0 表示沿用默认登录态。 */
+    @JvmStatic
+    fun optionalScopeMid(scope: Int): Long = runCatching {
+        holderMethod("optionalScopeMid", Integer.TYPE)
+            ?.invoke(null, scope) as? Long ?: 0L
+    }.getOrDefault(0L)
+
+    /** 指定请求域的覆写凭据鉴权失败时的回调。 */
+    @JvmStatic
+    fun onOptionalScopeAuthExpired(scope: Int) {
+        runCatching {
+            holderMethod("onOptionalScopeAuthExpired", Integer.TYPE)?.invoke(null, scope)
+        }
+    }
+
+    /** 媒体域的可选账号状态掩码；返回 [MEDIA_STATE_UNHANDLED] 时沿用默认账号状态。 */
+    @JvmStatic
+    fun optionalMediaState(refresh: Boolean): Int = runCatching {
+        holderMethod("optionalMediaState", java.lang.Boolean.TYPE)
+            ?.invoke(null, refresh) as? Int ?: MEDIA_STATE_UNHANDLED
+    }.getOrDefault(MEDIA_STATE_UNHANDLED)
+
+    /** 账号从本地列表移除后的可选清理回调。 */
+    @JvmStatic
+    fun onAccountRemoved(mid: Long) {
+        runCatching {
+            holderMethod("onAccountRemoved", java.lang.Long.TYPE)?.invoke(null, mid)
+        }
+    }
 }

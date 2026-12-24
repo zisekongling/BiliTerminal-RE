@@ -5,6 +5,7 @@ import com.RobinNotBad.BiliClient.model.UserInfo;
 import com.RobinNotBad.BiliClient.model.VideoCard;
 import com.RobinNotBad.BiliClient.util.DurationText;
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 import com.RobinNotBad.BiliClient.util.StringUtil;
 
 import org.json.JSONArray;
@@ -59,7 +60,8 @@ public class SearchApi {
 
         JSONObject all;
         try {
-            all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url)); // 得到一整个json
+            all = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_DISCOVERY, ConfInfoApi.signWBI(url)); // 得到一整个json
         } catch (IOException | JSONException e) {
             // 风控有时直接回一张 HTML 拦截页，请求层就失败了（见 #fallbackToLegacy），
             // 这时同样要兜一次旧接口，不能把"被风控"报成"网络错误"
@@ -113,7 +115,8 @@ public class SearchApi {
 
         JSONObject all;
         try {
-            all = NetWorkUtil.getJson(ConfInfoApi.signWBI(url)); // 得到一整个json
+            all = NetWorkUtil.getJsonForScope(
+                    OptionalFeatures.REQUEST_SCOPE_DISCOVERY, ConfInfoApi.signWBI(url)); // 得到一整个json
         } catch (IOException | JSONException e) {
             // 同 search()：风控直接回 HTML 时请求层就失败了，也要兜一次旧接口
             return fallbackToLegacy(keyword, legacyUrl, e);
@@ -158,7 +161,8 @@ public class SearchApi {
     private static Object fallbackToLegacy(String keyword, String legacyUrl, Exception primary)
             throws IOException, JSONException {
         try {
-            return resultOrThrow(keyword, NetWorkUtil.getJsonOnce(legacyUrl));
+            return resultOrThrow(keyword, NetWorkUtil.getJsonOnceForScope(
+                    OptionalFeatures.REQUEST_SCOPE_DISCOVERY, legacyUrl));
         } catch (SearchException e) {
             // 旧接口已经给出明确结论（风控 / 服务端错误码），比网络层异常更有信息量
             throw e;
@@ -481,7 +485,7 @@ public class SearchApi {
 
         String url = "https://s.search.bilibili.com/main/suggest?term=" + URLEncoder.encode(keyword, "UTF-8");
 
-        JSONObject response = NetWorkUtil.getJson(url);
+        JSONObject response = NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_DISCOVERY, url);
 
         if (response.getInt("code") == 0 && response.has("result")) {
             JSONObject result = response.getJSONObject("result");
@@ -500,7 +504,8 @@ public class SearchApi {
 
     public static String getDefaultSearchContent() throws IOException, JSONException {
         String url = "https://api.bilibili.com/x/web-interface/wbi/search/default";
-        JSONObject response = NetWorkUtil.getJson(ConfInfoApi.signWBI(url));
+        JSONObject response = NetWorkUtil.getJsonForScope(
+                OptionalFeatures.REQUEST_SCOPE_DISCOVERY, ConfInfoApi.signWBI(url));
         if (response.getInt("code") == 0 && response.has("data")) {
             JSONObject data = response.getJSONObject("data");
             if (data.has("show_name") && !data.isNull("show_name")) {

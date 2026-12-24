@@ -152,7 +152,13 @@ class BangumiCacheActivity : BaseActivity() {
     /** 问一次会员状态：失败按非大会员处理，不弹红字（缓存页其余部分照常可用）。 */
     private fun queryVipState() {
         isVip = try {
-            VipApi.getVipInfo().isVip
+            val mediaMask = com.RobinNotBad.BiliClient.util.OptionalFeatures.optionalMediaState(true)
+            if (mediaMask >= 0) {
+                (mediaMask and com.RobinNotBad.BiliClient.util.OptionalFeatures.MEDIA_STATE_LOGGED_IN) != 0 &&
+                    (mediaMask and com.RobinNotBad.BiliClient.util.OptionalFeatures.MEDIA_STATE_VIP) != 0
+            } else {
+                VipApi.getVipInfo().isVip
+            }
         } catch (e: Exception) {
             Logu.e("BangumiCache", "读取会员状态失败，按非大会员处理：" + e.message)
             false

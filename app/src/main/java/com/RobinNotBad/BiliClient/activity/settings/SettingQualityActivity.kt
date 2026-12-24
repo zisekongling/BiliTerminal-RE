@@ -88,10 +88,10 @@ class SettingQualityActivity : BaseActivity() {
             recyclerView.adapter = adapter
 
             // 先用缓存渲染，避免进设置要等一次网络；后台查到真实状态再刷新一次列表
-            accountState = AccountStateStore.cached()
+            accountState = AccountStateStore.mediaCached()
             render()
             CenterThreadPool.run {
-                val state = AccountStateStore.refresh()
+                val state = AccountStateStore.refreshMedia()
                 CenterThreadPool.runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         accountState = state
@@ -118,7 +118,7 @@ class SettingQualityActivity : BaseActivity() {
 
     /** 当前账号权限内可选的档位名（按 qnMap 原顺序）。 */
     private fun allowedNames(): List<String> {
-        val state = accountState ?: AccountStateStore.cached()
+        val state = accountState ?: AccountStateStore.mediaCached()
         val maxQn = QualityAccessPolicy.maxUnlockedQn(state.loggedIn, state.vip)
         val names = ArrayList<String>(qnMap.size)
         for ((name, qn) in qnMap) {

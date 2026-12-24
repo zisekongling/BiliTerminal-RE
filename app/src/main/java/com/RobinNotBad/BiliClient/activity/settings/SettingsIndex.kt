@@ -393,6 +393,21 @@ object SettingsIndex {
                     OptionalFeatures.openBlockedAuthorsPage(it)
                 }
             }
+            if (OptionalFeatures.accountExtraEntryAvailable()) {
+                val name = OptionalFeatures.accountExtraEntryLabel(context).orEmpty()
+                if (name.isNotBlank()) {
+                    entries += Entry(
+                        name,
+                        OptionalFeatures.accountExtraEntryDesc(context).orEmpty(),
+                        OptionalFeatures.accountExtraEntrySearchKeywords(context),
+                        targetId = "optional.account_extra",
+                        path = paths.getValue("account"),
+                        legacyGroup = "account"
+                    ) {
+                        OptionalFeatures.openAccountExtraEntry(it)
+                    }
+                }
+            }
 
             // 旧门面只返回名称时，用来源和页面隔离同名行，不用动态行号做身份。
             val replies = paths.getValue("replies")

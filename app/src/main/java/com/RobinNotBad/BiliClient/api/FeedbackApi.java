@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.api;
 
 import com.RobinNotBad.BiliClient.util.NetWorkUtil;
+import com.RobinNotBad.BiliClient.util.OptionalFeatures;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -114,14 +115,48 @@ public class FeedbackApi {
             throws IOException, JSONException {
         if (aid <= 0) return -400;
 
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(OptionalFeatures.REQUEST_SCOPE_DISCOVERY);
+        if (scopedCookies != null && !scopedCookies.isEmpty()) {
+            String scopedCsrf = NetWorkUtil.pickCsrf(
+                    scopedCookies,
+                    OptionalFeatures.optionalScopeCsrf(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)
+            );
+            if (!scopedCsrf.isEmpty()) {
+                int scopedCode = executeDislikePost(
+                        url, aid, upMid, trackId, reasonId,
+                        scopedCsrf, NetWorkUtil.webHeadersWithCookies(scopedCookies), true
+                );
+                if (scopedCode != -101) return scopedCode;
+            }
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_DISCOVERY);
+        }
+
+        return executeDislikePost(
+                url, aid, upMid, trackId, reasonId,
+                NetWorkUtil.currentCsrf(), NetWorkUtil.webHeaders, false
+        );
+    }
+
+    private static int executeDislikePost(
+            String url,
+            long aid,
+            long upMid,
+            String trackId,
+            int reasonId,
+            String csrf,
+            java.util.List<String> headers,
+            boolean isolated
+    ) throws IOException, JSONException {
         NetWorkUtil.FormData formData = new NetWorkUtil.FormData();
         for (Map.Entry<String, String> entry : buildForm(aid, upMid, trackId, reasonId).entrySet()) {
             formData.put(entry.getKey(), entry.getValue());
         }
-        formData.put("csrf", NetWorkUtil.currentCsrf());
+        formData.put("csrf", csrf);
 
         // 非 2xx（412 风控页 / 5xx HTML）由 NetWorkUtil.post 抛 IOException，不会走到 new JSONObject
-        try (Response response = NetWorkUtil.post(url, formData.toString(), NetWorkUtil.webHeaders)) {
+        try (Response response = isolated
+                ? NetWorkUtil.postIsolated(url, formData.toString(), headers)
+                : NetWorkUtil.post(url, formData.toString(), headers)) {
             if (response.body() == null) return -1;
             // 外壳固定 {code,message,ttl,data}，data 内容未知，只认 code
             return new JSONObject(response.body().string()).optInt("code", -1);

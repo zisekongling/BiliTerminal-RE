@@ -681,6 +681,9 @@ public class NetWorkUtil {
     /** 单条账号检测专用的客户端：只压总超时，连接/读写超时沿用全局实例。 */
     private static volatile OkHttpClient isolatedClient;
 
+    /** 不回写 Set-Cookie、超时配置沿用全局实例的隔离客户端（用于按域覆写凭据的请求）。 */
+    private static volatile OkHttpClient scopedClient;
+
     private static OkHttpClient getIsolatedClient() {
         OkHttpClient client = isolatedClient;
         if (client == null) {
@@ -707,6 +710,163 @@ public class NetWorkUtil {
             }
         }
         return client;
+    }
+
+    private static OkHttpClient getScopedClient() {
+        OkHttpClient client = scopedClient;
+        if (client == null) {
+            synchronized (NetWorkUtil.class) {
+                client = scopedClient;
+                if (client == null) {
+                    OkHttpClient base = getOkHttpInstance();
+                    OkHttpClient.Builder builder = base.newBuilder();
+                    List<Interceptor> interceptors = builder.interceptors();
+                    interceptors.clear();
+                    interceptors.addAll(withoutCookieSavers(base.interceptors()));
+                    client = builder.build();
+                    scopedClient = client;
+                }
+            }
+        }
+        return client;
+    }
+
+    /** 基于当前 webHeaders 克隆一份并替换 Cookie 头，不修改全局快照。 */
+    public static ArrayList<String> webHeadersWithCookies(String cookies) {
+        ArrayList<String> headers = new ArrayList<>(webHeaders);
+        String safe = cookies == null ? "" : cookies;
+        for (int i = 0; i + 1 < headers.size(); i += 2) {
+            if ("Cookie".equalsIgnoreCase(headers.get(i))) {
+                headers.set(i + 1, safe);
+                return headers;
+            }
+        }
+        headers.add("Cookie");
+        headers.add(safe);
+        return headers;
+    }
+
+    /** 克隆请求头并替换/写入 Cookie 与 Buvid（不修改入参列表）。 */
+    public static ArrayList<String> headersWithCookies(List<String> baseHeaders, String cookies) {
+        ArrayList<String> headers = baseHeaders == null ? new ArrayList<>() : new ArrayList<>(baseHeaders);
+        String safe = cookies == null ? "" : cookies;
+        boolean replacedCookie = false;
+        boolean replacedBuvid = false;
+        String buvid3 = safe.isEmpty() ? "" : getInfoFromCookie("buvid3", safe);
+        for (int i = 0; i + 1 < headers.size(); i += 2) {
+            String key = headers.get(i);
+            if ("Cookie".equalsIgnoreCase(key)) {
+                headers.set(i + 1, safe);
+                replacedCookie = true;
+            } else if ("Buvid".equalsIgnoreCase(key) && !buvid3.isEmpty()) {
+                headers.set(i + 1, buvid3);
+                replacedBuvid = true;
+            }
+        }
+        if (!replacedCookie && !safe.isEmpty()) {
+            headers.add("Cookie");
+            headers.add(safe);
+        }
+        if (!replacedBuvid && !buvid3.isEmpty()) {
+            headers.add("Buvid");
+            headers.add(buvid3);
+        }
+        return headers;
+    }
+
+    /**
+     * 按可选请求域发 JSON GET 请求：无覆写时完全等价于 {@link #getJson(String)}；
+     * 有覆写时走不回写 Cookie 的隔离客户端，不触发主会话过期钩子，遇 -101 通知并自动回退默认会话。
+     */
+    public static JSONObject getJsonForScope(int scope, String url) throws IOException, JSONException {
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(scope);
+        if (scopedCookies == null || scopedCookies.isEmpty()) {
+            return getJson(url);
+        }
+        JSONObject json = executeJsonIsolatedWithRiskRetry(url, webHeadersWithCookies(scopedCookies));
+        if (json != null && json.optInt("code", 0) == -101) {
+            OptionalFeatures.onOptionalScopeAuthExpired(scope);
+            return getJson(url);
+        }
+        return json;
+    }
+
+    /**
+     * 按可选请求域发单次直连 JSON GET（对应 {@link #getJsonOnce(String)}）。
+     */
+    public static JSONObject getJsonOnceForScope(int scope, String url) throws IOException, JSONException {
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(scope);
+        if (scopedCookies == null || scopedCookies.isEmpty()) {
+            return getJsonOnce(url);
+        }
+        JSONObject json = executeJsonScopedOnce(url, webHeadersWithCookies(scopedCookies));
+        if (json != null && json.optInt("code", 0) == -101) {
+            OptionalFeatures.onOptionalScopeAuthExpired(scope);
+            return getJsonOnce(url);
+        }
+        return json;
+    }
+
+    /**
+     * 按可选请求域发 GET（不回写 Set-Cookie）；无覆写时直接走 {@link #get(String, ArrayList)}。
+     */
+    public static Response getForScope(int scope, String url, ArrayList<String> headers) throws IOException {
+        String scopedCookies = OptionalFeatures.optionalScopeCookies(scope);
+        if (scopedCookies == null || scopedCookies.isEmpty()) {
+            return get(url, headers);
+        }
+        return getIsolated(url, headersWithCookies(headers, scopedCookies));
+    }
+
+    /** 使用不回写 Cookie 的隔离客户端发 GET（保留 doctype 重试）。 */
+    public static Response getIsolated(String url, ArrayList<String> headers) throws IOException {
+        Logu.d("get-url", url);
+        Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).get();
+        for (int i = 0; i < headers.size(); i += 2) {
+            requestBuilder.addHeader(headers.get(i), headers.get(i + 1));
+        }
+        return executeWithDoctypeRetry(getScopedClient(), requestBuilder.build());
+    }
+
+    private static JSONObject executeJsonScopedOnce(String url, ArrayList<String> headers) throws IOException, JSONException {
+        Logu.d("get-url", url);
+        Request.Builder requestBuilder = newTaggedRequestBuilder().url(url).get();
+        for (int i = 0; i < headers.size(); i += 2)
+            requestBuilder.addHeader(headers.get(i), headers.get(i + 1));
+        try (Response response = getScopedClient().newCall(requestBuilder.build()).execute()) {
+            ResponseBody body = response.body();
+            if (body == null) throw new JSONException("在访问" + url + "时返回内容为空");
+            return new JSONObject(body.string());
+        }
+    }
+
+    private static JSONObject executeJsonIsolatedWithRiskRetry(String url, ArrayList<String> headers)
+            throws IOException, JSONException {
+        int maxRetries = Math.max(1, SharedPreferencesUtil.getInt("api_retry_max_times", 5));
+        long retryIntervalMs = Math.max(0L, (long) (SharedPreferencesUtil.getFloat("api_retry_interval_seconds", 0.1f) * 1000));
+
+        JSONObject json = null;
+        for (int attempt = 1; attempt <= maxRetries; attempt++) {
+            int code;
+            try (Response response = getIsolated(url, headers)) {
+                ResponseBody body = response.body();
+                if (body == null) throw new JSONException("在访问" + url + "时返回数据为空");
+                json = new JSONObject(body.string());
+                code = json.optInt("code", 0);
+            }
+            if (code != -352 && code != -412) return json;
+            if (attempt == maxRetries) return json;
+            Logu.d("RiskRetry", "检测到错误码 " + code + "，第" + attempt + "次重试...");
+            if (retryIntervalMs > 0) {
+                try {
+                    Thread.sleep(retryIntervalMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return json;
     }
 
     /**
@@ -865,6 +1025,15 @@ public class NetWorkUtil {
         String type = "application/x-www-form-urlencoded";
         RequestBody body = RequestBody.create(MediaType.parse(type + "; charset=utf-8"), data);
         return executePost(url, webHeaders, type, body, getIsolatedClient());
+    }
+
+    /** 使用不回写 Cookie 的隔离客户端发表单 POST（用于按域覆写凭据的写请求）。 */
+    public static Response postIsolated(String url, String data, List<String> headers) throws IOException {
+        Logu.d("post-url", url);
+        Logu.d("post-data", data == null ? "null" : ("length=" + data.length()));
+        String type = "application/x-www-form-urlencoded";
+        RequestBody body = RequestBody.create(MediaType.parse(type + "; charset=utf-8"), data);
+        return executePost(url, headers, type, body, getScopedClient());
     }
 
     private static Response executePost(String url, List<String> headers, String contentType,

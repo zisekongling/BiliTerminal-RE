@@ -57,6 +57,11 @@ public class AppRecommendApi {
      * {@link SharedPreferencesUtil#getString(String, String)}，不能直接当 key 字面量用。
      */
     public static boolean hasCredential() {
+        if (OptionalFeatures.isOptionalScopeOverridden(OptionalFeatures.REQUEST_SCOPE_DISCOVERY)) {
+            String scopedKey = OptionalFeatures.optionalScopeAccessKey(OptionalFeatures.REQUEST_SCOPE_DISCOVERY);
+            if (scopedKey != null && !scopedKey.isEmpty()) return true;
+            return OptionalFeatures.hasOptionalAppRecommendCredential();
+        }
         String accessKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "");
         if (accessKey != null && !accessKey.isEmpty()) return true;
         return OptionalFeatures.hasOptionalAppRecommendCredential();
@@ -86,8 +91,26 @@ public class AppRecommendApi {
             if (optionalCursor != null) return optionalCursor;
         }
 
+        boolean scoped = OptionalFeatures.isOptionalScopeOverridden(OptionalFeatures.REQUEST_SCOPE_DISCOVERY);
+        String scopedKey = scoped ? OptionalFeatures.optionalScopeAccessKey(OptionalFeatures.REQUEST_SCOPE_DISCOVERY) : null;
+        String accessKey = (scopedKey != null && !scopedKey.isEmpty())
+                ? scopedKey
+                : SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "");
+        boolean usingScopedKey = scopedKey != null && !scopedKey.isEmpty();
+
+        JSONObject result = requestFeedJson(accessKey, idx, usingScopedKey);
+        if (usingScopedKey && result != null && result.optInt("code", 0) == -101) {
+            OptionalFeatures.onOptionalScopeAuthExpired(OptionalFeatures.REQUEST_SCOPE_DISCOVERY);
+            String primaryKey = SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, "");
+            result = requestFeedJson(primaryKey, idx, false);
+        }
+        return parseItems(result, out);
+    }
+
+    private static JSONObject requestFeedJson(String accessKey, String idx, boolean scoped)
+            throws IOException, JSONException {
         Map<String, String> params = new LinkedHashMap<>();
-        params.put("access_key", SharedPreferencesUtil.getString(SharedPreferencesUtil.access_key, ""));
+        params.put("access_key", accessKey == null ? "" : accessKey);
         params.put("build", BUILD);
         params.put("c_locale", "CN");
         params.put("column", COLUMN);
@@ -101,8 +124,10 @@ public class AppRecommendApi {
 
         // tvSign 内部会按 key 排序补 appkey/ts 并算 sign，返回值可直接拼进 GET query
         String query = LoginApi.tvSign(params);
-        JSONObject result = NetWorkUtil.getJson(URL_FEED + "?" + query);
-        return parseItems(result, out);
+        String url = URL_FEED + "?" + query;
+        return scoped
+                ? NetWorkUtil.getJsonForScope(OptionalFeatures.REQUEST_SCOPE_DISCOVERY, url)
+                : NetWorkUtil.getJson(url);
     }
 
     /**
