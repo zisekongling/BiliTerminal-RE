@@ -114,6 +114,31 @@ public class MessageApi {
         return merged;
     }
 
+    /** 未读作者优先取本次点赞明细，不能用累计名单的前 N 人补齐未读数（反馈 #780）。 */
+    static JSONArray parseUnreadLikeItems(JSONObject data) {
+        JSONObject latest = data.optJSONObject("latest");
+        JSONArray items = latest == null ? null : latest.optJSONArray("items");
+        JSONArray result = new JSONArray();
+        if (items != null && items.length() > 0) {
+            appendUniqueLikeItems(result, new HashSet<>(), items);
+            return result;
+        }
+
+        // 只读游标可能只返回累计列表。只有时间和唯一点赞人都能确认时才可归属，
+        // 否则跳过聚合卡后，按未读数截取会让更早的旧赞顶上来。
+        long lastViewAt = latest == null ? -1 : latest.optLong("last_view_at", -1);
+        if (lastViewAt <= 0) return result;
+        JSONArray totals = parseLikeItems(data);
+        for (int i = 0; i < totals.length(); i++) {
+            JSONObject card = totals.optJSONObject(i);
+            if (card == null || card.optLong("like_time") <= lastViewAt
+                    || card.optLong("counts") != 1) continue;
+            JSONArray users = card.optJSONArray("users");
+            if (users != null && users.length() == 1) result.put(card);
+        }
+        return result;
+    }
+
     private static void appendUniqueLikeItems(JSONArray out, Set<Long> seenIds, JSONArray source) {
         if (source == null) return;
         for (int i = 0; i < source.length(); i++) {
@@ -234,7 +259,8 @@ public class MessageApi {
             JSONObject data = all.getJSONObject("data");
             // 所有消息
             ArrayList<MessageCard> totalArray = new ArrayList<>();
-            JSONArray items = parseLikeItems(data, includeLatest);
+            JSONArray items = id == PEEK_ID
+                    ? parseUnreadLikeItems(data) : parseLikeItems(data, includeLatest);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject object = ((JSONObject) items.get(i));
                 MessageCard likeInfo = new MessageCard();
@@ -349,7 +375,7 @@ public class MessageApi {
 
     /**
      * 只读预览最新通知：给列表带未来游标，拿完后服务端未读数不变。
-     * 首屏同时合并 {@code latest.items}，否则刚收到的赞会藏在旧条目后面。
+     * 作者条与作者详情共用这条路径，普通「收到的赞」仍合并最新和累计列表。
      */
     public static Pair<MessageCard.Cursor, List<MessageCard>> getLikeMsgPeek()
             throws IOException, JSONException {
