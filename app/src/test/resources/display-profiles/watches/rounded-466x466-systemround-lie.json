@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "rounded-466x466-systemround-lie",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-round-lie",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 466,
+    "physicalHeightPx": 466,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": true,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      80,
+      80,
+      80,
+      80
+    ]
+  },
+  "expect": {
+    "notes": "系统报告圆屏（isRound=true）但用户校准为圆角方屏：必须以用户校准的形状为准，不能按系统标志走圆形分支，否则四边会被过度收缩。",
+    "scenarios": [
+      "shape-rounded",
+      "system-round-mismatch"
+    ]
+  }
+}

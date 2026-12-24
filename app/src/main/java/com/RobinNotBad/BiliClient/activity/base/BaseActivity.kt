@@ -71,6 +71,7 @@ import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.ScreenBand
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import com.RobinNotBad.BiliClient.util.view.WatchChrome
@@ -272,14 +273,27 @@ open class BaseActivity : AppCompatActivity() {
         val padding = PaddingSettings.readPercents()
         val profile = ScreenCalibration.current(this)
         calibratedBounds = profile != null
-        val insets = profile?.safe(padding) ?: RoundInsets.compute(
-            scrW,
-            scrH,
-            padding.h,
-            padding.top,
-            padding.bottom,
-            RoundScreenCompat.isRoundModeEnabled(this)
-        )
+        // 有校准时留白只由校准决定，圆屏开关不再参与（它继续管列表效果 / 底栏 / 顶栏动作 / 菜单网格
+        // 这些与轮廓无关的排版行为），所以这里不会与校准重复收缩。
+        // 「按带适配」开着（默认）时横向留白交给 [ScreenBand] 按每个控件自己的纵向区间落，
+        // 页面级只留纵向——否则 band 与整页 safe() 会叠成两层（docs/display-samples.md §7 第 2 条）。
+        val bandMode = ScreenBand.enabled(this, profile)
+        val insets = if (profile == null) {
+            RoundInsets.compute(
+                scrW,
+                scrH,
+                padding.h,
+                padding.top,
+                padding.bottom,
+                RoundScreenCompat.isRoundModeEnabled(this)
+            )
+        } else {
+            val full = profile.safe(padding)
+            if (bandMode) RoundInsets.Insets(0, full.top, 0, full.bottom) else full
+        }
+        if (bandMode) {
+            findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, this) }
+        }
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
         // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
         val hadPadding = userPaddingRight != 0 || userPaddingH != 0 || userPaddingT != 0 || userPaddingB != 0

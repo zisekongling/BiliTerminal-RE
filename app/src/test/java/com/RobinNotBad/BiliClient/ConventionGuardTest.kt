@@ -130,6 +130,8 @@ class ConventionGuardTest {
      * `docs/agents/pitfalls.md`：`SettingsKeys.PLAYER` / `PLAY_QN` 已收敛（26.10.04），
      * 新代码不要再写 `"player"` / `"play_qn"` 字面量。
      * 两处例外：`SettingsKeys.kt` 是常量定义本身；`SettingMainActivity.kt` 的 `"player"` 是菜单分组 id，不是 SP 键。
+     * 第三处例外：`DisplaySamplePayload.kt` 的 `"player"` 是 `docs/display-samples.md` §2 规定的**页面类型枚举值**
+     * （与 `shortvideo` / `reply` / `list` 并列），不是 SP 键，改成别的字面量服务端就不认了。
      */
     @Test
     fun `不再新写 player 与 play_qn 字面量`() {
@@ -139,6 +141,7 @@ class ConventionGuardTest {
         val allowed = mapOf(
             "SettingsKeys.kt" to setOf("\"player\"", "\"play_qn\""),
             "SettingMainActivity.kt" to setOf("\"player\""),
+            "DisplaySamplePayload.kt" to setOf("\"player\""),
         )
         val bad = sources.flatMap { file ->
             val allowedLiterals = allowed[file.name].orEmpty()

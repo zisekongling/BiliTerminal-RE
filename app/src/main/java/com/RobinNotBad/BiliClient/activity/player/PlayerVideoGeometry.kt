@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.ScreenBand
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
 import kotlin.math.abs
 
@@ -126,14 +127,26 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
         windowManager.defaultDisplay.getRealMetrics(displayMetrics)
     else windowManager.defaultDisplay.getMetrics(displayMetrics)
     val padding = PaddingSettings.readPercents()
-    val insets = ScreenCalibration.current(this)?.safe(padding) ?: RoundInsets.compute(
-        displayMetrics.widthPixels,
-        displayMetrics.heightPixels,
-        padding.h,
-        padding.top,
-        padding.bottom,
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
-    )
+    val profile = ScreenCalibration.current(this)
+    val bandMode = ScreenBand.enabled(this, profile)
+    val insets = if (profile == null) {
+        RoundInsets.compute(
+            displayMetrics.widthPixels,
+            displayMetrics.heightPixels,
+            padding.h,
+            padding.top,
+            padding.bottom,
+            SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false)
+        )
+    } else {
+        // 按带适配开着时横向留白交给 [ScreenBand]：画面是 TextureView / SurfaceView，整棵子树豁免，
+        // 允许铺满；控制栏按自己的纵向区间取 band。关掉时与从前一致，整页吃 safe()。
+        val full = profile.safe(padding)
+        if (bandMode) RoundInsets.Insets(0, full.top, 0, full.bottom) else full
+    }
+    if (bandMode) {
+        findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, this) }
+    }
     applyPlayerContentPadding(insets)
     val softwareLandscape = swapIfSoftwareLandscape &&
             screen_landscape &&

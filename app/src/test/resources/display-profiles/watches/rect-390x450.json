@@ -1,0 +1,47 @@
+{
+  "profileVersion": 1,
+  "name": "rect-390x450",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-square-390x450",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 390,
+    "physicalHeightPx": 450,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "方形屏（无圆角）390×450：band 不应产生任何横向收缩，控件应贴齐可视区左右边缘；这是 rect 分支的基准样本。",
+    "scenarios": [
+      "shape-rect"
+    ]
+  }
+}

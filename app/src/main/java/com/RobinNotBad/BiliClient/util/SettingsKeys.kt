@@ -9,6 +9,19 @@ package com.RobinNotBad.BiliClient.util
 object SettingsKeys {
     const val SCREEN_PROFILE = "screen_profile_v1"
 
+    /**
+     * 上一份可用的校准串（写主键前先落这里）。
+     *
+     * 主键写坏、或用户误存了一份不合适的配置时，设置页可以提供「恢复上一份」。
+     */
+    const val SCREEN_PROFILE_BACKUP = "screen_profile_backup"
+
+    /** 分辨率变化后按比例换算过、还没经用户确认（设置页要提示）。 */
+    const val SCREEN_PROFILE_PENDING = "screen_profile_pending"
+
+    /** 最近一次自动回退 / 清除留下的提示（空串表示没有）。 */
+    const val SCREEN_PROFILE_NOTICE = "screen_profile_notice"
+
     // ==================== 账号 ====================
     /** 当前登录用户 mid（0 表示未登录）。 */
     const val MID = "mid"
@@ -50,6 +63,14 @@ object SettingsKeys {
     const val FONT_SIZE_SCALE = "font_size_scale"
 
     const val UI_ROUND = "player_ui_round"
+    /**
+     * 按带适配（屏幕校准的配套开关，默认开）：只在**存在屏幕校准**时生效。
+     *
+     * 开着时每个控件按自己的纵向区间取 `ScreenProfile.band(yTop, yBottom)` 的左右内缩，
+     * 页面级只保留纵向留白；关掉就退回「整页吃内接安全框 `safe()`」的旧行为。
+     * 没有校准时这个键没有任何作用。
+     */
+    const val UI_ROUND_BAND = "ui_round_band"
     /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
      * 轮流显示播放中 / 下载中 / 未读 / 电量 / 公告的信息岛，空闲时显示时间。
@@ -858,6 +879,29 @@ object SettingsKeys {
 
     /** 用户已就哪个版本的隐私说明表过态（同意或不同意都算）。 */
     const val PRIVACY_PROMPTED_VERSION = "terminal_privacy_prompted_version"
+
+    // ==================== 屏幕数据贡献（独立授权，默认关） ====================
+
+    /**
+     * 用户已**同意**的「屏幕数据贡献」说明版本号（0 = 从未同意）。
+     *
+     * 与 [PRIVACY_CONSENT_VERSION] / [TELEMETRY_ENABLE] **完全解耦**：屏幕数据贡献是另一件事，
+     * 有自己的说明文案、自己的开关、默认关闭，同意统计上报不等于同意贡献屏幕数据，反之亦然。
+     * 判据统一走 `DisplayContributionPrefs`，别在别处读这些键。
+     */
+    const val DISPLAY_CONTRIB_CONSENT_VERSION = "display_contrib_consent_version"
+
+    /** 用户同意屏幕数据贡献说明的时刻（毫秒时间戳，仅用于在说明里显示）。 */
+    const val DISPLAY_CONTRIB_CONSENT_AT = "display_contrib_consent_at"
+
+    /** 「贡献屏幕数据」开关。**默认关**；只有同意过说明且开关为开时才允许入队 / 上传。 */
+    const val DISPLAY_CONTRIB_ENABLED = "display_contrib_enabled"
+
+    /** 「包含设备型号」开关。**默认关**；关闭时报文里 `device.brand` / `device.model` 整个字段省略。 */
+    const val DISPLAY_CONTRIB_INCLUDE_MODEL = "display_contrib_include_model"
+
+    /** 上次贡献状态（`DisplayContributionStatus` 的 JSON 文本，空串 = 没有记录）。 */
+    const val DISPLAY_CONTRIB_LAST_STATUS = "display_contrib_last_status"
 
     /**
      * 静默下载更新（26.11.16 新增）。**默认关**。
