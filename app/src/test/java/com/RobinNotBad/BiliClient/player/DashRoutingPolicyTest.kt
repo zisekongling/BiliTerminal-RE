@@ -20,7 +20,7 @@ class DashRoutingPolicyTest {
 
     @Test
     fun only32BitHardwareAvcAtActual1080p60UsesSeparateThreads() {
-        val separate = DashRoutingPolicy.DecoderOptions(frameDrop = 0L, mediaCodecSync = 0L)
+        val separate = DashRoutingPolicy.DecoderOptions(frameDrop = 0L, mediaCodecSync = 0L, followVideo = true)
         val synchronous = DashRoutingPolicy.DecoderOptions(frameDrop = 0L, mediaCodecSync = 1L)
         val software = DashRoutingPolicy.DecoderOptions(frameDrop = 1L, mediaCodecSync = 0L)
         assertEquals(separate, DashRoutingPolicy.decoderOptions(116, 7, true, is32Bit = true))

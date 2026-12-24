@@ -1817,6 +1817,7 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 - **DASH 兼容清单的时间轴（26.12.21）**。旧 IJK 对分片 HLS 执行原生定位会立即误报播完。续播和手动跳转按目标所在的视频分片重建清单，音频选择距离视频起点最近的分片边界。跳转可能提前不到一个视频分片。IJK 返回剩余时长和相对位置，`dashStartMs` 加回已跳过时长，进度条、弹幕和历史使用全片时间。MPD 原生定位失败先重试双轨兼容清单。
 - **点播缓存（26.12.21）**。随包 32 位 IJK 的 `max-buffer-size` 最大为 15 MiB。回环代理对 DASH 视频轨及合流 MP4 另开 30 MiB 磁盘环形预读窗口，按至多 2 MiB 的 Range 滚动填充，边读边播。缓存出错时按已交付字节续传，关闭代理时释放临时文件。CDN 吞吐只计上游读取时间。
 - **DASH 1080P60 硬解调度（26.12.22）**。自动选流、预热命中和手动切流都把实际档位与编码传给 `DashRoutingPolicy.decoderOptions`。仅对实际档位 116 覆盖默认参数。请求硬解时设 `framedrop=0`，32 位进程的 AVC（7）试用 `mediacodec-sync=0` 分线程送入和取出数据，其他硬解组合沿用 1。用 `DashPlaybackProxy.needsCompat()` 判断进程位数，ARM64 播放失败后切到兼容清单仍走原调度。选软解时设 `framedrop=1`。策略在 `prepareAsync` 前按硬解偏好选定，实际解码器以性能面板为准。验证时同时检查视频输出是否还在更新及音画时钟差趋势。
+- **DASH 音频跟随画面（26.12.23）**。32 位 AVC 1080P60 确认走 MediaCodec 硬解后，在前台 1 倍速播放时复用 250ms 进度轮询。IJK 仍以音频为主时钟，`DashAudioFollower` 用 `avDiff`（视频减音频，秒）反馈给启用 SoundTouch 的 `setSpeed`。视频连续两次落后至少 65ms 才纠偏，内核倍率最低 0.90，连续两次落后不超过 15ms 后恢复 1 倍。暂停、缓冲、定位及后台播放时退出纠偏，长按和手动倍速优先。导出报告的末列记录 IJK 实际倍率，用户选择的倍速单独保存。
 
 - **错误码从哪个位传来**：`IjkMediaPlayer` 出错走 `onErrorListener(what, extra)`，实测日志「错误码：-10000 附加：0」——**-10000 在 `what` 位、`extra` 是 0**（老代码把 `what` 当“错误码”打印，用户反馈里那串数字就是这么来的）。IJK 也可能把它塞进 `extra`，所以 `player/PlayerErrorPolicy.kt` 的 `classify` 两个位置都判：`what == -10000 || extra == -10000` 都归 `SOURCE_REJECTED`。判错位置的代价是文案掉进「播放器遇到了错误」，白丢「换条线路通常就能放」这条最有用的信息。
 - **-10000 不等于“没抓到链接”**：反馈里用户说「有时可以通过多次尝试播放解决」，说明地址是有的，只是发出去之后源端不回数据（脏节点 / 过期 / 被拒）。真正“没有地址”是另一回事——那种情况在 `startPrepare(url)` 就拦下了，根本不交给 IJK。

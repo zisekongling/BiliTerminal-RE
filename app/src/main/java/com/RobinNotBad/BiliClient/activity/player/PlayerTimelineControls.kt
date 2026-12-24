@@ -34,6 +34,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import java.util.Timer
 import java.util.TimerTask
+import tv.danmaku.ijk.media.player.IjkMediaPlayer
 
 /**
  * 上一个 / 下一个：与耳机线控完全同一条路径（顺序见媒体会话的 onSkipToNext/onSkipToPrevious）。
@@ -90,12 +91,33 @@ internal fun PlayerActivity.seekByStep(deltaSeconds: Int) {
     Logu.d("±N秒", (if (deltaSeconds < 0) "快退 " else "快进 ") + deltaSeconds + "s → " + target + "ms")
 }
 
+/** 复用播放进度轮询。长按和用户倍速由原有入口直接接管播放器。 */
+private fun PlayerActivity.syncDashAudio() {
+    val follower = vodRouting.audioFollower ?: return
+    val player = ijkPlayer ?: return
+    if (destroyed || !isPrepared || player !== pairPlayer) return
+    if (currentSpeed != PlayerSpeedPolicy.DEFAULT_SPEED || longPressBoostSpeed != 0f) {
+        follower.reset()
+        return
+    }
+    val previousRate = follower.rate
+    val canFollow = isInForeground && isPlaying && !isBuffering && !isSeeking &&
+        !isAudioOnlyMode && audioPlayer == null && intendedSeekTargetMs < 0 &&
+        player.videoDecoder == IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC
+    val rate = if (canFollow) follower.update(player.avDiff) else follower.reset()
+    if (rate != previousRate) {
+        player.setSpeed(rate)
+        Logu.d("播放", "DASH>音频跟随视频 rate=$rate")
+    }
+}
+
 internal fun PlayerActivity.progressChange() {
     // 主线程自循环，替代原 Timer + runOnUiThread 的两层跨线程投递
     progressRunnable?.let { mainHandler?.removeCallbacks(it) }
     progressRunnable = object : Runnable {
         @SuppressLint("SetTextI18n")
         override fun run() {
+            syncDashAudio()
             if (isPrepared && isPlaying && !isSeeking && !destroyed) {
                 // 取不到播放器时保持上次位置，避免进度条突然跳回 0
                 val previousVideoNow = video_now

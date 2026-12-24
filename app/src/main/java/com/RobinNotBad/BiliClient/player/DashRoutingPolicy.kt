@@ -22,7 +22,7 @@ object DashRoutingPolicy {
     /** 合流 MP4 能稳定给的最高清晰度：64 = 720P。 */
     const val MUXED_MAX_QN = 64
 
-    data class DecoderOptions(val frameDrop: Long, val mediaCodecSync: Long)
+    data class DecoderOptions(val frameDrop: Long, val mediaCodecSync: Long, val followVideo: Boolean = false)
 
     /** Z10 的同步硬解在 60 帧下会逐渐落后，32 位 AVC 尝试分线程送入和取出数据。 */
     fun decoderOptions(
@@ -30,8 +30,10 @@ object DashRoutingPolicy {
     ): DecoderOptions? {
         if (servedQn != QualityAccessPolicy.QN_1080P60) return null
         if (!requestHardware) return DecoderOptions(frameDrop = 1L, mediaCodecSync = 0L)
-        val separateThreads = is32Bit && videoCodecId == 7
-        return DecoderOptions(frameDrop = 0L, mediaCodecSync = if (separateThreads) 0L else 1L)
+        if (is32Bit && videoCodecId == 7) {
+            return DecoderOptions(frameDrop = 0L, mediaCodecSync = 0L, followVideo = true)
+        }
+        return DecoderOptions(frameDrop = 0L, mediaCodecSync = 1L)
     }
 
     @JvmStatic
