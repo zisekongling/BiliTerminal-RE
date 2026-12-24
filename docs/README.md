@@ -30,6 +30,7 @@
 | 看用户能用到什么 | [`FEATURES.md`](FEATURES.md) | 用户视角功能总表（对应用户文档，不含实现细节） |
 | 查 B 站接口字段 | [`../bilibili-API/`](../bilibili-API/) | 上游接口文档快照（**注意上游已关停，见 `bilibili-api-notes.md` §1 的合规风险**） |
 | 部署 / 维护自建服务端 | [`../server/README.md`](../server/README.md) | 反馈 / 公告 / 匿名统计 / 崩溃上报的后端（FastAPI + SQLite + nginx） |
+| 改屏幕校准 / 屏幕数据贡献 / 屏幕样本测试 | [`display-samples.md`](display-samples.md) → [`display-samples-testing.md`](display-samples-testing.md) | 数据契约（字段、单位、校验、幂等、隐私边界）与三层验证口径；隐私说明见 [`display-samples-privacy.md`](display-samples-privacy.md)，服务端部署与迁移见 [`display-samples-deploy.md`](display-samples-deploy.md)；测试样本在 `app/src/test/resources/display-profiles/`，预览/导入工具在 `scripts/` |
 
 ## AGENTS 分册（`agents/`）
 
