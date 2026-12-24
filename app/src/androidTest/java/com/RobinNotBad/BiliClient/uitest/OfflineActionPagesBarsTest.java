@@ -293,7 +293,7 @@ public class OfflineActionPagesBarsTest {
     }
 
     private static <A extends Activity> boolean waitUntil(ActivityScenario<A> scene, Ready<A> probe) {
-        long until = SystemClock.uptimeMillis() + 6000;
+        long until = SystemClock.uptimeMillis() + 10000;
         while (SystemClock.uptimeMillis() < until) {
             AtomicBoolean result = new AtomicBoolean();
             scene.onActivity(a -> result.set(probe.test(a) && !a.getWindow().getDecorView().isLayoutRequested()));

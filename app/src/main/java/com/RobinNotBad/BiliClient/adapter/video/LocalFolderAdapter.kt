@@ -102,9 +102,12 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
         val inflater = LayoutInflater.from(context)
         return when (viewType) {
             // 「新建文件夹」沿用缓存页那一行（cell_action_button）：主色文字 + 圆角底板
-            TYPE_CREATE -> ActionHolder(inflater.inflate(R.layout.cell_action_button, parent, false))
-            TYPE_FOLDER -> FolderRowHolder(inflater.inflate(R.layout.cell_local_folder_list, parent, false))
-            else -> EmptyHolder(inflater.inflate(R.layout.cell_empty_tip, parent, false))
+            TYPE_CREATE -> ActionHolder(inflater.inflate(R.layout.cell_action_button, parent, false)
+                .also { com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(it) })
+            TYPE_FOLDER -> FolderRowHolder(inflater.inflate(R.layout.cell_local_folder_list, parent, false)
+                .also { com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(it) })
+            else -> EmptyHolder(inflater.inflate(R.layout.cell_empty_tip, parent, false)
+                .also { com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(it) })
         }
     }
 

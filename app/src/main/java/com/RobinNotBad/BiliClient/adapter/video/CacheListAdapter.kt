@@ -552,22 +552,27 @@ class CacheListAdapter(
         return when (viewType) {
             TYPE_GOTO_DOWNLOAD -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_goto, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 GotoHolder(view)
             }
             TYPE_SECTION_FOLDER_HEADER, TYPE_SECTION_VIDEO_HEADER -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_section_header, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 SectionHeaderHolder(view)
             }
             TYPE_FOLDER_ITEM -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_video_folder, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 FolderItemHolder(view)
             }
             TYPE_GOTO_FOLDERS -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_goto, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 FolderEntryHolder(view)
             }
             TYPE_ACTION_NEW_FOLDER -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_action_button, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 ActionButtonHolder(view)
             }
             TYPE_VIDEO_ITEM -> {
@@ -577,6 +582,7 @@ class CacheListAdapter(
             }
             else -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_empty_tip, parent, false)
+                com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 EmptyTipHolder(view)
             }
         }
