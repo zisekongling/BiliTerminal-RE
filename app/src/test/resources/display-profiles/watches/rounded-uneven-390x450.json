@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "rounded-uneven-390x450",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-rounded-uneven",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 390,
+    "physicalHeightPx": 450,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 2,
+      "top": 4,
+      "right": 6,
+      "bottom": 8
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 2,
+      "top": 4,
+      "right": 6,
+      "bottom": 8
+    },
+    "radii": [
+      40,
+      30,
+      0,
+      10
+    ]
+  },
+  "expect": {
+    "notes": "四角半径不一致（左上 40、右上 30、右下 0、左下 10）：band 必须各按自己的半径收缩，不能取最大值或平均值，否则左上角会被切掉。",
+    "scenarios": [
+      "shape-rounded",
+      "radii-uneven"
+    ]
+  }
+}

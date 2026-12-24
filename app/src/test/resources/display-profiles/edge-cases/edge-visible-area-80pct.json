@@ -1,0 +1,47 @@
+{
+  "profileVersion": 1,
+  "name": "edge-visible-area-80pct",
+  "category": "edge-cases",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-edge-visible-80",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 480,
+    "physicalHeightPx": 480,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 48,
+      "top": 48,
+      "right": 48,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 48,
+      "top": 48,
+      "right": 48,
+      "bottom": 48
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "可视区域只有物理屏的 80%（仍在 valid() 的 70% 下限之上）：控件仍必须全部落在可视区内，不得因为四周留白大就越界。",
+    "scenarios": [
+      "shape-rect"
+    ]
+  }
+}

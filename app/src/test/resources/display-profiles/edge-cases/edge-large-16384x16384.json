@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "edge-large-16384x16384",
+  "category": "edge-cases",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-edge-huge",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 16384,
+    "physicalHeightPx": 16384,
+    "densityDpi": 640,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "物理尺寸取导出格式上限 16384（valid() 本身允许到 65535）：极大屏下控件仍按固定 px 高度摆放，不得因屏大而越界或被拉高。",
+    "scenarios": [
+      "shape-rect",
+      "huge-screen"
+    ]
+  }
+}
