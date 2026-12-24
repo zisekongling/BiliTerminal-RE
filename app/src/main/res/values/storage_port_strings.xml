@@ -26,9 +26,10 @@
     <string name="storage_row_space_detail">可用 %1$s，共 %2$s</string>
     <string name="storage_row_space_unknown">可用空间：未知</string>
 
-    <!-- 缓存视频的「条数 · 体积」；%1$d 是条目数，%2$s 是体积。触到扫描预算时用「约」 -->
+    <!-- 缓存视频的「条数 · 体积」；%1$d 是条目数，%2$s 是体积。分片中说明是已统计的部分 -->
     <string name="storage_video_usage">%1$d 项 · %2$s</string>
-    <string name="storage_video_usage_approx">约 %1$d 项 · %2$s</string>
+    <string name="storage_video_scanning">缓存视频：统计中，已找到 %1$d 项 · %2$s</string>
+    <string name="storage_video_scan_failed">缓存视频：统计未完成，请重新统计</string>
     <string name="storage_calculating">正在统计…</string>
 
     <!-- 安全说明：清理范围（缓存视频这一轮只统计、不清理，不能写成「都能清理」） -->
