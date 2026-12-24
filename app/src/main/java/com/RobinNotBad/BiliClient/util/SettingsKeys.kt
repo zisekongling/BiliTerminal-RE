@@ -64,6 +64,14 @@ object SettingsKeys {
 
     const val UI_ROUND = "player_ui_round"
     /**
+     * 按带适配（屏幕校准的配套开关，默认开）：只在**存在屏幕校准**时生效。
+     *
+     * 开着时每个控件按自己的纵向区间取 `ScreenProfile.band(yTop, yBottom)` 的左右内缩，
+     * 页面级只保留纵向留白；关掉就退回「整页吃内接安全框 `safe()`」的旧行为。
+     * 没有校准时这个键没有任何作用。
+     */
+    const val UI_ROUND_BAND = "ui_round_band"
+    /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
      * 轮流显示播放中 / 下载中 / 未读 / 电量 / 公告的信息岛，空闲时显示时间。
      *
