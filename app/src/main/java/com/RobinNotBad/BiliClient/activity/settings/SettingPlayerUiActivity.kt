@@ -83,7 +83,6 @@ class SettingPlayerUiActivity : BaseActivity() {
 
             contentList.layoutManager = getLayoutManager()
             cardList.layoutManager = getLayoutManager()
-            limitCardHeight()
 
             reloadLayout()
         }
@@ -116,22 +115,6 @@ class SettingPlayerUiActivity : BaseActivity() {
         fullParams.rightMargin = 0
         fullParams.topMargin = (2f * density).toInt()
         full.layoutParams = fullParams
-    }
-
-    /**
-     * 卡片限高：布局里写死 240dp，可手表屏幕本来就矮，240dp 能直接顶到状态栏、
-     * 把遮罩区整块盖掉——那样手指没地方点、只剩返回键一条退路。
-     * 这里取「240dp 与屏高六成」的较小值，上方永远留出能看见也能点掉的遮罩。
-     */
-    private fun limitCardHeight() {
-        val metrics = resources.displayMetrics
-        val maxByDp = (240 * metrics.density).toInt()
-        val maxByScreen = (metrics.heightPixels * 0.6f).toInt()
-        val height = maxByDp.coerceAtMost(maxByScreen)
-        if (height <= 0) return
-        val params = cardPanel.layoutParams ?: return
-        params.height = height
-        cardPanel.layoutParams = params
     }
 
     override fun onResume() {
