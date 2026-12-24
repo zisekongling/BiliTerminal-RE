@@ -86,7 +86,8 @@ class ReplyFragment : RefreshListFragment() {
     // 已经进过列表的 rpid。翻页/下拉刷新时服务端会把同一条评论再吐一遍（置顶、游标回退、
     // 刚发完评论服务端列表还没稳定都会出现），不去重就会出现两条一样的评论、位号整体错位。
     // 用同步 Set：写入在主线程，翻页过滤在后台线程。
-    private val loadedRpids: MutableSet<Long> = Collections.synchronizedSet(HashSet<Long>())
+    @Volatile
+    private var loadedRpids: MutableSet<Long> = Collections.synchronizedSet(HashSet<Long>())
 
     // 本页自己刚发出去的评论。分页失败/首屏刷不出来时拿它把评论补回列表，
     // 不让"我明明发出去了"变成一片空白（详见 util/ReplyFetchPolicy.kt 的 LocalReplyCache）
@@ -249,6 +250,7 @@ class ReplyFragment : RefreshListFragment() {
         // 评论来源变了（换视频、或首屏兜底换了评论区类型）就必须重建：
         // oid/type 是 adapter 的 val，留着旧值会把后续点赞发到错的评论区
         if (existing != null && (existing.oid != aid || existing.replyType != replyType)) {
+            existing.retireWriteTarget()
             replyAdapter = null
         }
         if (replyAdapter == null) {
@@ -325,6 +327,8 @@ class ReplyFragment : RefreshListFragment() {
         // 记下本次加载的世代号与截止时间。世代号用于丢弃过期响应，截止时间用于给重试兜底，
         // 两者共同保证既不会用旧数据覆盖新列表，也不会因为重试把请求打爆
         val generation = loadGeneration
+        val seen = loadedRpids
+        var cursor = pagination
         val deadline = System.currentTimeMillis() + LOAD_DEADLINE_MS
 
         CenterThreadPool.run {
@@ -338,7 +342,7 @@ class ReplyFragment : RefreshListFragment() {
                     val read = ReplyStateStore.instance.beginRead()
 
                     val list = ArrayList<Reply>()
-                    val pageState = ReplyApi.getRepliesLazy(aid, 0, pagination, type, sort, list)
+                    val pageState = ReplyApi.getRepliesLazy(aid, 0, cursor, type, sort, list)
                     val result = pageState.first
 
                     if (generation != loadGeneration) return@run
@@ -371,7 +375,7 @@ class ReplyFragment : RefreshListFragment() {
 
                     // 第 1 层兜底：跨页去重。置顶/游标回退/刚发完评论时服务端会把同一 rpid 再吐一遍，
                     // 不去重列表里就会同时出现两条一样的评论，后面"按可见位置插入"的位号也会整体错位。
-                    ReplyApi.filterDuplicateReplies(list, loadedRpids)
+                    ReplyApi.filterDuplicateReplies(list, seen)
 
                     if (list.isEmpty()) {
                         // 空列表且已到底，直接收尾
@@ -387,7 +391,7 @@ class ReplyFragment : RefreshListFragment() {
                         }
                         // 整页都是重复项（或服务端就是空页）：游标必须推进，
                         // 否则会卡在同一页上反复拉同一批重复数据
-                        pagination = nextPagination
+                        cursor = nextPagination
                         emptyPages++
                         continue
                     }
@@ -430,15 +434,14 @@ class ReplyFragment : RefreshListFragment() {
                 // （服务端对部分会话第 2 页起恒返回空页，code 仍是 0）。
                 // 现在改成"冷却"：不封口，但冷却期内 [continueLoading] 直接撤退，
                 // 滚动监听既不会打出请求风暴，冷却结束后用户还能自己再试一次。
-                if (generation == loadGeneration) {
-                    retryCooldownUntil = System.currentTimeMillis() + EMPTY_PAGE_COOLDOWN_MS
-                }
                 runOnUiThread {
                     if (generation != loadGeneration) return@runOnUiThread
+                    pagination = cursor
+                    retryCooldownUntil = System.currentTimeMillis() + EMPTY_PAGE_COOLDOWN_MS
                     setRefreshing(false)
+                    if (emptyPages >= MAX_EMPTY_PAGES)
+                        MsgUtil.showMsgLong(UiText.of("评论加载不出来，稍后下拉重试"))
                 }
-                if (generation == loadGeneration && emptyPages >= MAX_EMPTY_PAGES)
-                    MsgUtil.showMsgLong(UiText.of("评论加载不出来，稍后下拉重试"))
             } catch (e: Exception) {
                 // 异常路径同样要复位加载状态并回退页码，这是父类"加载完必须 setRefreshing(false)"的硬约定
                 runOnUiThread {
@@ -458,19 +461,16 @@ class ReplyFragment : RefreshListFragment() {
      *    那个位置早就不对了，会把回复挂到别的评论下面。
      */
     fun notifyReplyInserted(replyEvent: ReplyEvent) {
-        if (replyEvent.oid != aid) return
         val reply = replyEvent.message ?: return
         val rpid = reply.rpid
-
-        // 已经在列表里（sticky 重投递 / 同时收到两次）：直接忽略，绝不重复插入
-        val current = replyList
-        if (rpid > 0 && current != null && ReplyApi.containsReplyId(current, rpid)) return
 
         // 这个回调来自 EventBus 的 ThreadMode.ASYNC，实际跑在后台线程上。
         // 因此数据的增删和 RecyclerView 的通知必须一起丢到主线程执行：
         // 后台改数据源、主线程读数据源会出现"数据改了但通知的位号对不上"，
         // 轻则插入位置错乱，重则下标越界直接崩
         runOnUiThread {
+            // EventBus 在后台收事件、在主线程插入；排队期间可能已切到另一集。
+            if (replyEvent.oid != aid) return@runOnUiThread
             val list = replyList ?: return@runOnUiThread
             if (rpid > 0 && ReplyApi.containsReplyId(list, rpid)) return@runOnUiThread
 
@@ -539,18 +539,38 @@ class ReplyFragment : RefreshListFragment() {
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
-    fun refresh(aid: Long) {
+    /** 在任何网络工作之前切换目标；同一集下拉或换排序仍可继续使用原列表。只在主线程调用。 */
+    internal fun beginReplyRefresh(targetOid: Long): Int {
         // 进入新世代：此前所有在途请求的响应都会被下面的世代号比对丢弃
         val generation = ++loadGeneration
         pagination = ""
         isEnd = false
         bottom = false
         retryCooldownUntil = 0L
-        this.aid = aid
+        if (aid != targetOid) {
+            aid = targetOid
+            replyAdapter?.retireWriteTarget()
+            replyAdapter = null
+            if (view != null) recyclerView.adapter = null
+            replyList?.clear()
+            localReplies.clear()
+            count = 0
+            emptyHint = null
+            // seek 是导航显式传入的楼层，首次解析出真正的分集 oid 时也要保留。
+        }
+        // 在途的旧翻页只可改动自己的去重表，不能抢占新集尚未显示的 rpid。
+        loadedRpids = Collections.synchronizedSet(HashSet<Long>())
+        return generation
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun refresh(aid: Long) {
+        val generation = beginReplyRefresh(aid)
+        val requestedSeek = seek
+        val requestedSort = sort
+        val requestedType = type
+        val initialCount = count
         account = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
-        // 整表刷新：上一轮见过的 rpid 全部作废，否则第一页会被自己的历史记录判成"重复"
-        loadedRpids.clear()
         setRefreshing(true)
         CenterThreadPool.run {
             try {
@@ -583,17 +603,18 @@ class ReplyFragment : RefreshListFragment() {
                     return@run
                 }
 
-                var workingType = type
-                var workingSort = sort
+                var workingType = requestedType
+                var workingSort = requestedSort
+                var fetchedCount = initialCount
                 var list = ArrayList<Reply>()
-                var pageState = ReplyApi.getRepliesLazy(aid, seek, "", workingType, workingSort, list)
+                var pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list)
                 var result = pageState.first
 
                 // 计数兜底：列表接口不一定给出总数，补一次用来判断"空列表到底是真没有还是没刷出来"
-                if (count <= 0 && seek <= 0) {
+                if (fetchedCount <= 0 && requestedSeek <= 0) {
                     try {
                         val declared = ReplyApi.getReplyCount(aid, workingType)
-                        if (declared > 0) count = declared.toInt()
+                        if (declared > 0) fetchedCount = declared.toInt()
                     } catch (e: Exception) {
                         Log.e("ReplyFragment", "getReplyCount failed: ${e.message}")
                     }
@@ -602,12 +623,12 @@ class ReplyFragment : RefreshListFragment() {
                 // 第 3 层兜底：主路径"成功但没内容、而服务端说有评论"时，换排序 → 换评论区类型重拉。
                 // 单次失败不换、有内容不换——换类型会改变这份列表的语义，不能随便动
                 if (result != ReplyApi.PAGE_ERROR &&
-                    ReplyFetchPolicy.shouldTryFirstPageFallback(list.size, count, seek)
+                    ReplyFetchPolicy.shouldTryFirstPageFallback(list.size, fetchedCount, requestedSeek)
                 ) {
-                    for (attempt in ReplyFetchPolicy.firstPageFallbackPlan(type, sort)) {
+                    for (attempt in ReplyFetchPolicy.firstPageFallbackPlan(requestedType, requestedSort)) {
                         if (attempt.type == workingType && attempt.sort == workingSort) continue
                         val retryList = ArrayList<Reply>()
-                        val retryState = ReplyApi.getRepliesLazy(aid, seek, "", attempt.type, attempt.sort, retryList)
+                        val retryState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", attempt.type, attempt.sort, retryList)
                         if (retryState.first != ReplyApi.PAGE_ERROR && retryList.isNotEmpty()) {
                             workingType = attempt.type
                             workingSort = attempt.sort
@@ -632,6 +653,7 @@ class ReplyFragment : RefreshListFragment() {
                             setRefreshing(false)
                             return@runOnUiThread
                         }
+                        count = fetchedCount
                         if (replyList == null) replyList = ArrayList()
                         replyList!!.clear()
                         mergeLocalReplies()
@@ -665,6 +687,7 @@ class ReplyFragment : RefreshListFragment() {
                         sort = workingSort
                     }
 
+                    count = fetchedCount
                     pagination = nextPagination
                     if (finalEnd) {
                         isEnd = true

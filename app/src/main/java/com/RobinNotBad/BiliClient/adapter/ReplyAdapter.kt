@@ -84,6 +84,13 @@ class ReplyAdapter(
     val replyType: Int
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    // 换集后已解绑的旧行即使收到排队中的点击，也不能再打开旧 oid 的编辑器。
+    private val writeRoute = ReplyComposerRoute(oid, root)
+
+    internal fun retireWriteTarget() {
+        writeRoute.retire()
+    }
+
     var isDetail: Boolean = false
     var isManager: Boolean = false
     var count: Long = -1
@@ -221,11 +228,12 @@ class ReplyAdapter(
         if (holder is WriteReply) {
             val writeReply = holder as WriteReply
             writeReply.write_reply.setOnClickListener {
+                val address = writeRoute.header() ?: return@setOnClickListener
                 val intent = Intent()
                 intent.setClass(context, WriteReplyActivity::class.java)
-                intent.putExtra("oid", oid)
-                intent.putExtra("rpid", root)
-                intent.putExtra("parent", root)
+                intent.putExtra("oid", address.oid)
+                intent.putExtra("rpid", address.root)
+                intent.putExtra("parent", address.parent)
                 intent.putExtra("parentSender", "")
                 intent.putExtra("replyType", replyType)
                 context.startActivity(intent)
@@ -607,11 +615,12 @@ class ReplyAdapter(
 
             replyHolder.replyBtn.setOnClickListener {
                 val noParent = isDetail && realPosition == 0
+                val address = writeRoute.row(isDetail, noParent, reply.rpid) ?: return@setOnClickListener
                 val intent = Intent()
                 intent.setClass(context, WriteReplyActivity::class.java)
-                intent.putExtra("oid", oid)
-                intent.putExtra("rpid", if (noParent) root else reply.rpid)
-                intent.putExtra("parent", if (noParent) root else reply.rpid)
+                intent.putExtra("oid", address.oid)
+                intent.putExtra("rpid", address.root)
+                intent.putExtra("parent", address.parent)
                 intent.putExtra("replyType", replyType)
                 intent.putExtra("pos", realPosition)
                 if (root != 0L && !noParent) {
