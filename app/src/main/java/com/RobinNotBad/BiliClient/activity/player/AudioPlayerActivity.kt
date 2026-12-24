@@ -114,13 +114,17 @@ class AudioPlayerActivity : BaseActivity() {
 
     private var coverSpinAnimator: ObjectAnimator? = null
 
+    private fun mediaVolumeService(): AudioManager =
+        getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: throw IllegalStateException("Media volume service unavailable")
+
     /** 听歌页改调系统媒体音量的一步（控制台反馈 #688）；首次按键时才碰 AudioManager。 */
     private val streamVolumeStepper: SystemStreamVolumeStepper by lazy {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         SystemStreamVolumeStepper(
-            readMax = { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) },
-            readCurrent = { am.getStreamVolume(AudioManager.STREAM_MUSIC) },
-            write = { am.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
+            // 在受保护的读写回调里获取服务；服务为空/失联时，页面恢复也不会崩溃。
+            readMax = { mediaVolumeService().getStreamMaxVolume(AudioManager.STREAM_MUSIC) },
+            readCurrent = { mediaVolumeService().getStreamVolume(AudioManager.STREAM_MUSIC) },
+            write = { mediaVolumeService().setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) }
         )
     }
 
@@ -244,7 +248,14 @@ class AudioPlayerActivity : BaseActivity() {
     private fun adjustSystemVolumeIfEnabled(up: Boolean): Boolean {
         if (!isSystemVolumeMode()) return false
         if (up && latestSnapshot.volumePercent <= 0) return false
-        val percent = streamVolumeStepper.step(up) ?: return false
+        val percent = streamVolumeStepper.step(up)
+        if (percent == null) {
+            if (!streamVolumeStepper.unconfirmedWrite) return false
+            // 写入可能已经生效。这里不猜系统音量、不再追加一次软件音量调节；
+            // 后续按键仍遵守原本的 blocked 软件回退行为。
+            MsgUtil.showMsg(getString(R.string.audio_system_volume_unconfirmed))
+            return true
+        }
         MsgUtil.showMsg(getString(R.string.audio_system_volume_toast, percent))
         return true
     }

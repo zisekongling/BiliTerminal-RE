@@ -135,4 +135,86 @@ class SystemStreamVolumeStepperTest {
         assertTrue(stepper.blocked)
         assertEquals(1, writes[0])
     }
+
+    @Test
+    fun 读最大档异常时不写且保留上次确认值() {
+        var throwOnMax = false
+        var current = 2
+        var writes = 0
+        val stepper = SystemStreamVolumeStepper(
+            readMax = { if (throwOnMax) throw IllegalStateException("Binder died") else 5 },
+            readCurrent = { current },
+            write = { writes++; current = it },
+        )
+        assertEquals(60, stepper.step(true))
+        throwOnMax = true
+        assertNull(stepper.step(true))
+        assertEquals(60, stepper.lastConfirmedPercent)
+        assertTrue(stepper.blocked)
+        assertFalse(stepper.unconfirmedWrite)
+        assertEquals(1, writes)
+        // 页面恢复后重新从系统读取，不用旧值猜测系统的新档位。
+        throwOnMax = false
+        current = 1
+        stepper.reset()
+        assertEquals(40, stepper.step(true))
+    }
+
+    @Test
+    fun 首次读当前档异常不是静音且不写() {
+        var writes = 0
+        val stepper = SystemStreamVolumeStepper(
+            readMax = { 5 },
+            readCurrent = { throw SecurityException("Media service unavailable") },
+            write = { writes++ },
+        )
+        assertNull(stepper.step(true))
+        assertNull(stepper.lastConfirmedPercent)
+        assertTrue(stepper.blocked)
+        assertFalse(stepper.unconfirmedWrite)
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun 写入后读回失败不报目标档位也不重复写() {
+        var current = 2
+        var reads = 0
+        var writes = 0
+        val stepper = SystemStreamVolumeStepper(
+            readMax = { 5 },
+            readCurrent = { if (++reads == 2) throw IllegalStateException("Binder died") else current },
+            write = { writes++; current = it },
+        )
+        assertNull(stepper.step(true))
+        assertEquals(3, current) // 此次写入实际上成功，但调用方不能确认。
+        assertEquals(40, stepper.lastConfirmedPercent)
+        assertTrue(stepper.blocked)
+        assertTrue(stepper.unconfirmedWrite) // 调用方须吞掉本次，避免再调一次软件增益。
+        assertNull(stepper.step(true))
+        assertFalse(stepper.unconfirmedWrite)
+        assertEquals(1, writes)
+        stepper.reset()
+        assertEquals(80, stepper.step(true))
+    }
+
+    @Test
+    fun 越界读数不作为可用档位() {
+        var current = -1
+        var reads = 0
+        var writes = 0
+        val stepper = SystemStreamVolumeStepper(
+            readMax = { 5 },
+            readCurrent = { reads++; current },
+            write = { writes++; current = 6 },
+        )
+        assertNull(stepper.step(true))
+        assertNull(stepper.lastConfirmedPercent)
+        assertEquals(0, writes)
+        stepper.reset()
+        current = 2
+        assertNull(stepper.step(true))
+        assertEquals(40, stepper.lastConfirmedPercent)
+        assertTrue(stepper.unconfirmedWrite)
+        assertEquals(1, writes)
+    }
 }
