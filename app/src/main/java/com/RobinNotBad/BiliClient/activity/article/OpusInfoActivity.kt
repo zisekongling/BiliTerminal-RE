@@ -25,6 +25,7 @@ import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.ShareSheet
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
+import com.RobinNotBad.BiliClient.util.view.TopbarActions
 import com.RobinNotBad.BiliClient.util.view.ShareTexts
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -76,7 +77,11 @@ class OpusInfoActivity : BaseActivity() {
         oid = intent.getLongExtra("id", 114514)
         seek_reply = intent.getLongExtra("seekReply", -1)
 
-        setPageName(UiText.of("文章详情"))
+        // 动态列表跳转时已经带有 position；直达链接不猜内容类型，等数据返回再决定。
+        val loadingTitle = if (intent.hasExtra("position")) R.string.uitext_dynamicinfoactivity_001
+            else R.string.uitext_opusinfoactivity_001
+        setPageName(getString(loadingTitle))
+        TopbarActions.layoutTopbar(this)
         loadingView = findViewById(R.id.loading)
 
         findViewById<View>(R.id.btn_share).setOnClickListener { showSharePanel() }
@@ -96,9 +101,11 @@ class OpusInfoActivity : BaseActivity() {
                     }
 
                     this.opus = opus
-                    // 顶栏标题换成文章标题；标题为空时保留「文章详情」这个占位
-                    val pageTitle = StringUtil.removeHtml(opus.title) ?: ""
-                    if (pageTitle.isNotBlank()) setPageName(pageTitle)
+                    // 动态标题仍在正文展示、分享时仍用原题；只有真正的专栏才以篇名作页名。
+                    setPageName(if (opus.type == Opus.TYPE_ARTICLE) {
+                        StringUtil.removeHtml(opus.title)?.takeIf { it.isNotBlank() }
+                            ?: getString(R.string.uitext_opusinfoactivity_001)
+                    } else getString(R.string.uitext_dynamicinfoactivity_001))
 
                     // 防御：抓取/解析失败时 opus.stats / opus.upInfo 可能为 null，避免 NPE 崩溃
                     if (opus.stats == null) opus.stats = Stats()
