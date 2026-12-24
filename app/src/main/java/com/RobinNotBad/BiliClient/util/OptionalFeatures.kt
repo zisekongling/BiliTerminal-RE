@@ -2196,20 +2196,4 @@ object OptionalFeatures {
             false
         }
     }
-
-    /**
-     * 特殊登录「导入模式」的可选额外入口文案；公开构建返回 null（不展示入口）。
-     */
-    fun credentialImportEntryLabel(context: Context): String? = runCatching {
-        holderMethod("credentialImportEntryLabel", Context::class.java)
-            ?.invoke(null, context) as? String
-    }.getOrNull()?.takeIf { it.isNotBlank() }
-
-    /**
-     * 打开特殊登录「导入模式」的可选额外入口；返回 true 表示可选实现已接手。
-     */
-    fun openCredentialImportEntry(activity: Activity): Boolean = runCatching {
-        holderMethod("openCredentialImportEntry", Activity::class.java)
-            ?.invoke(null, activity) == true
-    }.getOrDefault(false)
 }

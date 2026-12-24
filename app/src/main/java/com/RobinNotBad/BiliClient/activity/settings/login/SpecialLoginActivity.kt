@@ -25,7 +25,6 @@ import com.RobinNotBad.BiliClient.util.CredentialQrCodec
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.NetWorkUtil
-import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SpecialLoginParser
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -89,8 +88,6 @@ class SpecialLoginActivity : BaseActivity() {
         textInput = findViewById(R.id.loginInput)
         val confirm = findViewById<MaterialCardView>(R.id.confirm)
         val importJson = findViewById<MaterialCardView>(R.id.importJson)
-        val optionalImport = findViewById<MaterialCardView>(R.id.optionalImport)
-        val optionalImportText = findViewById<TextView>(R.id.optionalImportText)
         val pasteLogin = findViewById<MaterialCardView>(R.id.pasteLogin)
         val pasteDesc = findViewById<TextView>(R.id.pasteDesc)
         val refuse = findViewById<MaterialCardView>(R.id.refuse)
@@ -109,15 +106,6 @@ class SpecialLoginActivity : BaseActivity() {
                 } catch (t: Throwable) {
                     Logu.e("debug", "打开文件管理器导入 JSON 失败：${t.message}")
                     MsgUtil.showMsg(getString(R.string.msg_credential_file_picker_failed))
-                }
-            }
-
-            val extraImportLabel = OptionalFeatures.credentialImportEntryLabel(this)
-            if (!extraImportLabel.isNullOrEmpty()) {
-                optionalImportText.text = extraImportLabel
-                optionalImport.visibility = View.VISIBLE
-                optionalImport.setOnClickListener {
-                    OptionalFeatures.openCredentialImportEntry(this)
                 }
             }
 
