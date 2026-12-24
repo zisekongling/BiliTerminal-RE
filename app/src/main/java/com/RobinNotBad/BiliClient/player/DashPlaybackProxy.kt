@@ -51,10 +51,13 @@ class DashPlaybackProxy(
     private val cookies: String?,
     private val preload: DashPreload? = null,
     val muxed: Boolean = false,
-    private val client: OkHttpClient = mediaClient(),
+    client: OkHttpClient? = null,
     private val resumeMs: Long = 0L,
     cacheDir: File? = null
 ) : Closeable {
+    private val http = client ?: mediaClient()
+    private val ownsPool = client == null
+    private val activeCalls = mutableSetOf<Call>()
     private val server: ServerSocket
     private val path = "/" + UUID.randomUUID() + "/"
     private val base: String
@@ -94,9 +97,9 @@ class DashPlaybackProxy(
     init {
         server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         base = "http://127.0.0.1:" + server.localPort + path
-        val thread = Thread({ accept() }, "ijk-dash")
-        thread.isDaemon = true
-        thread.start()
+        startBoundListener(server) {
+            Thread({ accept() }, "ijk-dash").apply { isDaemon = true }.start()
+        }
     }
 
     fun url(compat: Boolean = false): String = base + when {
@@ -136,8 +139,11 @@ class DashPlaybackProxy(
                 }
                 workers.execute { serve(socket) }
             }
-        } catch (stopped: Exception) {
+        } catch (_: Exception) {
+            // Closing the listener wakes accept(); unexpected socket/dispatch failures also tear down.
+        } finally {
             close()
+            releaseSession()
         }
     }
 
@@ -201,7 +207,7 @@ class DashPlaybackProxy(
         val prefix = if (isVideo) videoPrefix else audioPrefix
         if (total <= 0) {
             val probe = openWithRace(urls, "bytes=0-0", track, started) ?: return null
-            probe.response.close()
+            probe.close()
             total = probe.total
             if (total <= 0) return null
             if (isVideo) videoLength = total else audioLength = total
@@ -216,7 +222,8 @@ class DashPlaybackProxy(
             val length = if (header.size < 16384) minOf(16384, limit) else limit
             val range = "bytes=${header.size}-${length - 1}"
             val result = openWithRace(urls, range, track, started) ?: return null
-            result.response.use { response ->
+            result.use { opened ->
+                val response = opened.response
                 if (result.total != total) return null
                 val body = response.body()?.byteStream() ?: return null
                 skipFully(body, header.size - result.bodyStart)
@@ -242,7 +249,24 @@ class DashPlaybackProxy(
     }
 
     /** 一次成功打开的上游响应：响应体从 [bodyStart] 这个绝对偏移开始（服务端可能忽略 Range 返回 200）。 */
-    private class OpenResult(val response: Response, val url: HttpUrl, val bodyStart: Long, val total: Long)
+    private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl,
+                                   val bodyStart: Long, val total: Long) : Closeable {
+        private val closed = AtomicBoolean()
+        override fun close() {
+            if (closed.compareAndSet(false, true)) {
+                try { response.close() } finally { forget(call) }
+            }
+        }
+    }
+
+    private fun forget(call: Call) {
+        val lastAfterClose = synchronized(activeCalls) {
+            activeCalls.remove(call)
+            server.isClosed && activeCalls.isEmpty()
+        }
+        // A late response may return its connection to the pool after releaseSession's first sweep.
+        if (ownsPool && lastAfterClose) http.connectionPool().evictAll()
+    }
 
     private fun hasMediaBytes(response: Response): Boolean {
         val body = response.body() ?: return false
@@ -278,35 +302,42 @@ class DashPlaybackProxy(
         var hop = 0
         while (hop <= 3) {
             if (server.isClosed) return null
+            val call = http.newCall(buildRequest(u, range))
+            synchronized(activeCalls) {
+                if (server.isClosed) return null
+                activeCalls.add(call)
+            }
             var response: Response? = null
+            var transferred = false
             try {
-                val call = client.newCall(buildRequest(u, range))
-                // 交给竞速方记账：胜者定了以后落败的 Call 会被 cancel，不再占着连接等超时。
                 onCall?.invoke(call)
                 response = call.execute()
-            } catch (e: IOException) {
-                if (!server.isClosed) Logu.w("ijk-proxy", "$track ${e.javaClass.simpleName}")
-            }
-            if (response != null) {
                 if ((response.code() == 200 || response.code() == 206) && hasMediaBytes(response)) {
-                    if (response.code() == 200) {
-                        return OpenResult(response, u, 0L, response.body()?.contentLength() ?: -1L)
+                    val opened = if (response.code() == 200) {
+                        OpenResult(response, call, u, 0L, response.body()?.contentLength() ?: -1L)
+                    } else {
+                        val cr = parseContentRange(response.header("Content-Range"))
+                        if (cr != null && cr.first == rangeStart(range) && cr.second in cr.first until cr.third)
+                            OpenResult(response, call, u, cr.first, cr.third) else null
                     }
-                    val cr = parseContentRange(response.header("Content-Range"))
-                    // Content-Length from 206 is the *slice*, not the size of the media.
-                    if (cr != null && cr.first == rangeStart(range) && cr.second in cr.first until cr.third) {
-                        return OpenResult(response, u, cr.first, cr.third)
+                    if (opened != null) {
+                        transferred = true // the caller may still block reading the body long after execute()
+                        return opened
                     }
                 }
-                val code = response.code()
                 val location = response.header("Location")
                 val next = if (response.isRedirect && location != null) u.resolve(location) else null
-                runCatching { response.close() }
                 if (next == null || !next.isHttps || !NetWorkUtil.isBilibiliHost(next.host())) {
-                    Logu.w("ijk-proxy", "$track HTTP $code")
+                    Logu.w("ijk-proxy", "$track HTTP ${response.code()}")
                     return null
                 }
                 u = next
+            } catch (e: IOException) {
+                if (!server.isClosed) Logu.w("ijk-proxy", "$track ${e.javaClass.simpleName}")
+            } finally {
+                if (!transferred) {
+                    try { response?.close() } finally { forget(call) }
+                }
             }
             hop++
         }
@@ -383,12 +414,12 @@ class DashPlaybackProxy(
                     if (winner.compareAndSet(null, idx to r)) {
                         if (abandoned.get()) {
                             // 调用方已经放弃这轮竞速：迟到的响应关掉，别泄漏连接。
-                            runCatching { r.response.close() }
+                            runCatching { r.close() }
                         } else {
                             latch.countDown()
                         }
                     } else {
-                        runCatching { r.response.close() }
+                        runCatching { r.close() }
                     }
                 } catch (e: IOException) {
                     // 竞速落败者被取消 / 连接被掐，忽略
@@ -413,7 +444,7 @@ class DashPlaybackProxy(
             val closing = synchronized(calls) { calls.toList() }
             for ((_, c) in closing) runCatching { c.cancel() }
             val late = winner.getAndSet(null)
-            if (late != null) runCatching { late.second.response.close() }
+            if (late != null) runCatching { late.second.close() }
             return null
         }
         val win = winner.get()
@@ -423,6 +454,7 @@ class DashPlaybackProxy(
             abandoned.set(true)
             val snapshot = synchronized(calls) { calls.toList() }
             for ((_, c) in snapshot) runCatching { c.cancel() }
+            winner.getAndSet(null)?.second?.close()
             return openSequential(urls, range, track, started)
         }
         decided.set(true)
@@ -460,7 +492,7 @@ class DashPlaybackProxy(
             }
             total = probe.total
             if (track == "video") videoLength = total else audioLength = total
-            if (probe.response.code() == 200) whole = probe else probe.response.close()
+            if (probe.response.code() == 200) whole = probe else probe.close()
         }
         try {
             if (total <= 0) {
@@ -512,10 +544,10 @@ class DashPlaybackProxy(
                 }
                 out.flush()
             } finally {
-                if (first !== whole) first?.response?.close()
+                if (first !== whole) first?.close()
             }
         } finally {
-            whole?.response?.close()
+            whole?.close()
         }
     }
 
@@ -539,7 +571,7 @@ class DashPlaybackProxy(
                 val range = "bytes=$pos-$endInc"
                 r = openOne(u, range, track, started)
                 if (r != null && r.total == total) { idx = i; break }
-                r?.response?.close()
+                r?.close()
                 r = null
             }
             if (r == null) break
@@ -555,7 +587,7 @@ class DashPlaybackProxy(
                     switched = res.second
                 }
             } finally {
-                runCatching { r.response.close() }
+                runCatching { r.close() }
             }
             if (switched) {
                 blacklist(r.url)
@@ -630,16 +662,34 @@ class DashPlaybackProxy(
     }
 
     override fun close() {
+        // Synchronously stop accepting consumers, but don't do upstream socket/disk I/O on the caller.
         runCatching { server.close() }
+    }
+
+    /** Runs exactly once, on the listener thread. Never cancel other sessions sharing an injected client. */
+    private fun releaseSession() {
+        val remaining = synchronized(activeCalls) { activeCalls.toList() }
+        for (call in remaining) runCatching { call.cancel() }
         for (socket in sockets) runCatching { socket.close() }
-        readAhead?.close()
-        client.dispatcher().cancelAll()
+        sockets.clear()
         workers.shutdownNow()
         videoRacers.shutdownNow()
         audioRacers.shutdownNow()
+        readAhead?.close()
+        if (ownsPool) http.connectionPool().evictAll()
     }
 
     companion object {
+        internal inline fun startBoundListener(server: ServerSocket, start: () -> Unit) {
+            try {
+                start()
+            } catch (failure: Throwable) {
+                // Before start succeeds, the bound socket is the only live resource.
+                runCatching { server.close() }
+                throw failure
+            }
+        }
+
         /** 随包的 32 位内核缺少 MPD 解复用器。看当前进程，兼顾 64 位设备安装 32 位包。 */
         @Suppress("DEPRECATION")
         fun needsCompat(): Boolean = if (android.os.Build.VERSION.SDK_INT >= 23) {
