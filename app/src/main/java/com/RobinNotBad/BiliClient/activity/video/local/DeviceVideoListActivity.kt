@@ -128,9 +128,19 @@ class DeviceVideoListActivity : BaseActivity() {
             CenterThreadPool.runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when {
-                    videos == null -> showEmpty(getString(R.string.device_video_failed))
-                    videos.isEmpty() -> showEmpty(emptyReason())
+                    videos == null -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hintText.visibility = View.VISIBLE
+                        showEmpty(getString(R.string.device_video_failed))
+                    }
+                    videos.isEmpty() -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            // 空态时把口径说明只放在 full-height 的 emptyText 里，避免顶部 hint 占掉小屏一半高度导致裁切
+                            hintText.visibility = View.GONE
+                        }
+                        showEmpty(emptyReason())
+                    }
                     else -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hintText.visibility = View.VISIBLE
                         adapter.submit(videos)
                         emptyText.visibility = View.GONE
                         recyclerView.visibility = View.VISIBLE
@@ -140,10 +150,11 @@ class DeviceVideoListActivity : BaseActivity() {
         }
     }
 
-    /** 空表的原因分开说：13+ 顶部已常驻口径说明（避免重复两段长文裁切），空态只留短句；没给权限 / 无视频各自说明。 */
+    /** 空表的原因分开说：13+ 只看得到自己保存的 / 没给权限 / 这台设备真的没有视频。 */
     private fun emptyReason(): String = when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !FileUtil.hasReadStorage(this) ->
-            getString(R.string.device_video_no_permission)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+            getString(R.string.device_video_limited_hint)
+        !FileUtil.hasReadStorage(this) -> getString(R.string.device_video_no_permission)
         else -> getString(R.string.device_video_empty)
     }
 

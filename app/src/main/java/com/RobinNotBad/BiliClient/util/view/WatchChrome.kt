@@ -66,7 +66,14 @@ object WatchChrome {
     private fun cappedTextSizePx(view: TextView): Float {
         val original = originalTextSizes.getOrPut(view) { view.textSize }
         val fontScale = view.resources.configuration.fontScale.coerceAtLeast(0.01f)
-        return original * minOf(1f, MAX_TEXT_SCALE / fontScale)
+        if (fontScale <= MAX_TEXT_SCALE) return original
+        return if (Build.VERSION.SDK_INT >= 34) {
+            val dm = view.resources.displayMetrics
+            val sp = TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, original, dm)
+            sp * dm.density * MAX_TEXT_SCALE
+        } else {
+            original * (MAX_TEXT_SCALE / fontScale)
+        }
     }
 
     /**
@@ -204,6 +211,18 @@ object WatchChrome {
         if (!isTight(activity)) return
         activity.findViewById<TextView>(R.id.pageName)?.let { capText(it) }
         activity.findViewById<TextView>(R.id.timeText)?.let { capText(it) }
+        if (activity.resources.configuration.screenHeightDp in 1..200) {
+            val tightV = (1f * activity.resources.displayMetrics.density).toInt()
+            listOf(R.id.pageName, R.id.timeText).forEach { id ->
+                val v = activity.findViewById<View>(id) ?: return@forEach
+                val lp = v.layoutParams as? ViewGroup.MarginLayoutParams ?: return@forEach
+                if (lp.topMargin > tightV || lp.bottomMargin > tightV) {
+                    lp.topMargin = minOf(lp.topMargin, tightV)
+                    lp.bottomMargin = minOf(lp.bottomMargin, tightV)
+                    v.layoutParams = lp
+                }
+            }
+        }
         activity.findViewById<TextView>(R.id.btn_share)?.let { capText(it) }
         // 全屏 / 刷新按钮与分享是同一类顶栏文字控件；存在则一并限制。
         (activity.findViewById<View>(R.id.btnFull) as? TextView)?.let { capText(it) }

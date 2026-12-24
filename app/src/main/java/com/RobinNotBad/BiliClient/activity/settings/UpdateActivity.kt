@@ -161,6 +161,9 @@ class UpdateActivity : BaseActivity() {
                 container.layoutParams = params
                 com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, container)
             }
+            // RoundBottomBar.inset 只扫描直接子 TextView，两行容器里的 cancel_btn/download_btn
+            // 必须对其直接父容器 button_row 再算一次弦内缩。
+            com.RobinNotBad.BiliClient.ui.widget.RoundBottomBar.inset(this, findViewById(R.id.button_row))
         }
 
         cancelBtn.setOnClickListener { finish() }
