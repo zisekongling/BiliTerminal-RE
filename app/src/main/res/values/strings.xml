@@ -1424,22 +1424,8 @@
     <string name="msg_update_save_picker_failed">打不开文件选择器</string>
 
     <!-- ===== 内测码更新（26.10.21） ===== -->
-    <string name="text_update_beta_code_title">输入内测码</string>
-    <string name="text_update_beta_code_hint">纯数字内测码</string>
-    <string name="msg_update_beta_code_invalid">内测码只能是数字</string>
-    <string name="msg_update_beta_code_wrong">内测码错误</string>
     <!-- 更新配置里没有下载地址时的提示；旧代码在这里会 NPE -->
     <string name="msg_update_no_download_url">没有可用的下载地址，请重新检查更新</string>
-    <string name="btn_update_beta_download">下载</string>
-    <string name="text_update_beta_checking">正在解析内测包…</string>
-    <string name="text_update_beta_text_loading">正在下载内测文本…</string>
-    <string name="text_update_beta_text_failed">获取内测文本失败：%1$s</string>
-    <string name="text_update_beta_text_title">内测公告</string>
-    <string name="text_update_beta_failed">获取内测包失败：%1$s</string>
-    <string name="text_update_beta_title">内测版更新</string>
-    <string name="text_update_beta_version">%1$s（%2$s）</string>
-    <string name="text_update_beta_default_name">内测包</string>
-    <string name="text_update_beta_desc">内测码：%1$s\n内测包下载完成后直接安装，不比较版本号。</string>
     <!-- ===== 三通道（稳定 / 测试 / 实验），口径见 docs/version-channels.md ===== -->
     <string name="setting_update_channel">更新通道</string>
     <string name="desc_update_channel">决定「检查更新」能收到哪些版本：稳定版只收正式版，测试版还能收到 -beta 包，实验版连完全没测过的包一起收。默认测试版；切到更保守的通道不会降级已装版本。</string>
@@ -4854,8 +4840,6 @@
     <string name="desc_player_dash_preload_delay">滚动停顿超过这么久才开始预热</string>
     <string name="setting_player_dash_preload_chunk">预热首片大小（KB）</string>
     <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
-    <string name="note_player_dash_cloud">默认值由云端下发：本机改过的项以本机为准，没改过的项跟随云端默认；云端开启紧急熔断时会临时禁用 DASH。</string>
-    <string name="note_player_dash_cloud_force">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机设置不会被改动，熔断结束后自动恢复。</string>
     <string name="player_guide_title">播放器按钮图鉴</string>
     <string name="player_guide_entry">查看图标和用法，长按隐藏入口</string>
     <string name="player_guide_desc">查看播放器按钮的用法，了解如何添加和更换按钮。</string>

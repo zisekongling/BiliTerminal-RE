@@ -706,12 +706,14 @@ object PlayerSettingsGroups {
      * 改完即生效（无需重进播放页）。
      */
     private fun dash(context: Context): List<SettingSection> {
-        // 26.12.17 起这组接入云控：回显与生效值统一走 DashSettings（本机显式值优先，否则云端默认；
-        // 总开关另受「紧急熔断」压制成关）。首行说明当前是普通模式还是熔断模式。
-        val cloud = DashCloudConfig.current()
-        val cloudNote = if (cloud.forceDisable) R.string.reorganize_player_dash_forced else R.string.note_player_dash_cloud
-        return listOf(
-            SettingSection("note", "", "", context.getString(cloudNote), ""),
+        val cloud = DashSettings.currentConfig()
+        val cloudNote = OptionalFeatures.optionalDashCloudNote(context, cloud.forceDisable)
+        val header = if (cloudNote.isNullOrEmpty()) {
+            emptyList()
+        } else {
+            listOf(SettingSection("note", "", "", cloudNote, ""))
+        }
+        return header + listOf(
             dashSwitch(
                 context.getString(R.string.setting_player_dash_enable), DashSettings.KEY_ENABLED,
                 context.getString(R.string.reorganize_player_dash_desc), "true", {

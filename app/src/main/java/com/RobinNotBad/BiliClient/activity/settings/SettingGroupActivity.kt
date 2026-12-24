@@ -54,7 +54,6 @@ import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
-import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
@@ -2135,10 +2134,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "检查更新",
             "检查新版本并更新",
             onClick = { startActivity(Intent(this, UpdateActivity::class.java)) },
-            onLongClick = {
-                showBetaCodeDialog()
-                true
-            }
+            onLongClick = { OptionalFeatures.showOptionalBetaCodePrompt(this) }
         )
         // 26.11.16 静默下载（默认关）：开了以后启动检查到更新就在 Wi-Fi 下先把安装包下好，
         // 下完才弹「已下载」，用户点确认再安装。蜂窝网络与下载失败都退回原来的更新页。
@@ -2197,34 +2193,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 putExtra("group_title", "反馈与统计")
             })
         }
-    }
-
-    /**
-     * 26.10.21：长按「检查更新」输入内测码，直接从内测分享站下载内测包。
-     *
-     * 内测码是纯数字（校验 + 数字键盘 + InputFilter 三层），拼成
-     * `https://share.lanol.cn/#/?code=<码>` 这种分享链接后由 [UpdateManager.resolveBetaShare]
-     * 解析出真实下载地址。解析、下载、安装都在 [UpdateActivity] 的 `beta_code` 模式里完成。
-     */
-    private fun showBetaCodeDialog() {
-        TerminalDialog.input(
-            this,
-            title = getString(R.string.text_update_beta_code_title),
-            hint = getString(R.string.text_update_beta_code_hint),
-            maxLength = 20,
-            digitsOnly = true,
-            confirmText = getString(R.string.btn_update_beta_download)
-        ) { raw ->
-            val code = BetaUpdate.normalizeCode(raw)
-            if (code == null) {
-                MsgUtil.showMsg(getString(R.string.msg_update_beta_code_invalid))
-            } else {
-                startActivity(
-                    Intent(this, UpdateActivity::class.java)
-                        .putExtra("beta_code", code)
-                )
-            }
-        }.show()
     }
 
     /**

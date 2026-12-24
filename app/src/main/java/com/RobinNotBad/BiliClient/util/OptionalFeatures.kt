@@ -2518,4 +2518,76 @@ object OptionalFeatures {
         holderMethod("optionalDisplayContribSearchLabels", Context::class.java)
             ?.invoke(null, context) as? List<String>
     }.getOrNull().orEmpty()
+
+    // ==================== 可选更新口令解析挂点 ====================
+
+    interface OptionalBetaShareCallback {
+        fun onApk(title: String, versionLine: String, desc: String, fileName: String, downloadUrl: String)
+        fun onText(title: String, loadingText: String, downloadUrl: String)
+        fun onError(message: String)
+    }
+
+    interface OptionalTextCallback {
+        fun onText(text: String)
+        fun onError(message: String)
+    }
+
+    /** 长按检查更新时的可选输入入口；公开构建返回 false。 */
+    @JvmStatic
+    fun showOptionalBetaCodePrompt(activity: Activity): Boolean = runCatching {
+        holderMethod("showOptionalBetaCodePrompt", Activity::class.java)
+            ?.invoke(null, activity) == true
+    }.getOrDefault(false)
+
+    /** 可选口令解析中的提示文案；公开构建返回 null。 */
+    @JvmStatic
+    fun optionalBetaCheckingText(context: Context): String? = runCatching {
+        holderMethod("optionalBetaCheckingText", Context::class.java)
+            ?.invoke(null, context) as? String
+    }.getOrNull()
+
+    /** 解析可选更新口令；返回 true 表示已接管，false 表示公开构建无实现。 */
+    @JvmStatic
+    fun resolveOptionalBetaShare(
+        context: Context,
+        code: String,
+        callback: OptionalBetaShareCallback
+    ): Boolean = runCatching {
+        holderMethod(
+            "resolveOptionalBetaShare",
+            Context::class.java,
+            String::class.java,
+            OptionalBetaShareCallback::class.java
+        )?.invoke(null, context, code, callback) == true
+    }.getOrDefault(false)
+
+    /** 拉取可选口令指向的纯文本内容；返回 true 表示已接管。 */
+    @JvmStatic
+    fun downloadOptionalBetaText(url: String, callback: OptionalTextCallback): Boolean = runCatching {
+        holderMethod("downloadOptionalBetaText", String::class.java, OptionalTextCallback::class.java)
+            ?.invoke(null, url, callback) == true
+    }.getOrDefault(false)
+
+    // ==================== DASH 可选远端配置挂点 ====================
+
+    /** 获取可选远端配置缓存 JSON；公开构建返回 null（沿用内置默认）。 */
+    @JvmStatic
+    fun optionalDashCloudConfigJson(): String? = runCatching {
+        holderMethod("optionalDashCloudConfigJson")?.invoke(null) as? String
+    }.getOrNull()
+
+    /** 后台按节流刷新可选远端配置；公开构建空操作。 */
+    @JvmStatic
+    fun refreshOptionalDashConfig() {
+        runCatching {
+            holderMethod("refreshOptionalDashConfig")?.invoke(null)
+        }
+    }
+
+    /** DASH 设置页顶部的可选状态说明文案；公开构建返回 null（不展示）。 */
+    @JvmStatic
+    fun optionalDashCloudNote(context: Context, forceDisable: Boolean): String? = runCatching {
+        holderMethod("optionalDashCloudNote", Context::class.java, java.lang.Boolean.TYPE)
+            ?.invoke(null, context, forceDisable) as? String
+    }.getOrNull()
 }

@@ -1,13 +1,14 @@
 package com.RobinNotBad.BiliClient.player
 
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
+import org.json.JSONObject
 
 /**
  * DASH 相关设置（设置页「DASH 设置」组读写的同一批 key）。
  *
- * 26.12.17 起接入云控：每一项的默认值来自 [DashCloudConfig]（服务端下发的默认值，失败用内置默认），
- * 但只要用户在本机保存过这一项，就以本机值为准。唯一例外是总开关的「紧急熔断」：
- * 服务端熔断开启时无视本机值，强制禁用 DASH（回退合流 MP4）。
+ * 每一项默认使用 [DashCloudPolicy.Config] 内置默认；若私有可选配置可用，
+ * 会优先读取对应远端默认与熔断标记，但只要用户在本机保存过某项，仍以本机值为准。
  */
 object DashSettings {
     /** 总开关：1080P 及以上走 DASH。默认开。 */
@@ -29,20 +30,41 @@ object DashSettings {
     /** 预热首片大小（KB）。默认 256。 */
     const val KEY_PRELOAD_CHUNK_KB = "player_dash_preload_chunk_kb"
 
+    @Volatile
+    private var lastRawJson: String? = null
+
+    @Volatile
+    private var lastParsed: DashCloudPolicy.Config = DashCloudPolicy.Config()
+
+    @JvmStatic
+    fun currentConfig(): DashCloudPolicy.Config {
+        val raw = OptionalFeatures.optionalDashCloudConfigJson()
+        if (raw.isNullOrEmpty()) return DashCloudPolicy.Config()
+        if (raw == lastRawJson) return lastParsed
+        val parsed = try {
+            DashCloudPolicy.parseConfig(JSONObject(raw))
+        } catch (_: Exception) {
+            DashCloudPolicy.Config()
+        }
+        lastRawJson = raw
+        lastParsed = parsed
+        return parsed
+    }
+
     fun enabled(): Boolean {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         val hasLocal = SharedPreferencesUtil.contains(KEY_ENABLED)
         val local = SharedPreferencesUtil.getBoolean(KEY_ENABLED, cloud.defaults.enabled)
         return DashCloudPolicy.resolvedEnabled(cloud, hasLocal, local)
     }
 
     fun thresholdQn(): Int {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return storedThresholdQn() ?: cloud.defaults.thresholdQn
     }
 
     fun preferHevc(): Boolean {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedBoolean(
             SharedPreferencesUtil.contains(KEY_PREFER_HEVC),
             SharedPreferencesUtil.getBoolean(KEY_PREFER_HEVC, cloud.defaults.preferHevc),
@@ -51,7 +73,7 @@ object DashSettings {
     }
 
     fun cdnRace(): Boolean {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedBoolean(
             SharedPreferencesUtil.contains(KEY_CDN_RACE),
             SharedPreferencesUtil.getBoolean(KEY_CDN_RACE, cloud.defaults.cdnRace),
@@ -60,7 +82,7 @@ object DashSettings {
     }
 
     fun switchKbps(): Int {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedInt(
             SharedPreferencesUtil.contains(KEY_SWITCH_KBPS),
             SharedPreferencesUtil.getInt(KEY_SWITCH_KBPS, cloud.defaults.switchKbps),
@@ -69,7 +91,7 @@ object DashSettings {
     }
 
     fun blacklistSeconds(): Int {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedInt(
             SharedPreferencesUtil.contains(KEY_BLACKLIST_SEC),
             SharedPreferencesUtil.getInt(KEY_BLACKLIST_SEC, cloud.defaults.blacklistSec),
@@ -78,7 +100,7 @@ object DashSettings {
     }
 
     fun preloadEnabled(): Boolean {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedBoolean(
             SharedPreferencesUtil.contains(KEY_PRELOAD),
             SharedPreferencesUtil.getBoolean(KEY_PRELOAD, cloud.defaults.preload),
@@ -87,7 +109,7 @@ object DashSettings {
     }
 
     fun preloadDelayMs(): Int {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         return DashCloudPolicy.resolvedInt(
             SharedPreferencesUtil.contains(KEY_PRELOAD_DELAY_MS),
             SharedPreferencesUtil.getInt(KEY_PRELOAD_DELAY_MS, cloud.defaults.preloadDelayMs),
@@ -96,7 +118,7 @@ object DashSettings {
     }
 
     fun preloadChunkBytes(): Int {
-        val cloud = DashCloudConfig.current()
+        val cloud = currentConfig()
         val kb = DashCloudPolicy.resolvedInt(
             SharedPreferencesUtil.contains(KEY_PRELOAD_CHUNK_KB),
             SharedPreferencesUtil.getInt(KEY_PRELOAD_CHUNK_KB, cloud.defaults.preloadChunkKb),
