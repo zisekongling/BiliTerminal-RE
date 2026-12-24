@@ -21,9 +21,18 @@ class SystemStreamVolumeStepper(
     var blocked: Boolean = false
         private set
 
+    /** 上一次从系统成功读取的档位百分比；服务失联不自动变成 0 或预期档位。 */
+    var lastConfirmedPercent: Int? = null
+        private set
+
+    /** 这次尝试过写入，但无法读回：不能再用软件增益补调一次，避免实际调了两档。 */
+    var unconfirmedWrite: Boolean = false
+        private set
+
     /** 重新允许试探系统音量（重新进入听歌页时调用；被吞过的设备下次进来再试一次）。 */
     fun reset() {
         blocked = false
+        unconfirmedWrite = false
     }
 
     /**
@@ -31,17 +40,17 @@ class SystemStreamVolumeStepper(
      *
      * @return 生效后的系统音量百分比（0~100，[PlayerVolumePolicy.streamPercent]）；
      *         返回 null 表示这次没调成系统音量（本页已被钉在软件音量、系统档位不可用，
-     *         或写入被静默丢弃），调用方应退回 App 内软件音量。
+     *         或无法确认写入），调用方通常退回 App 内软件音量；若 [unconfirmedWrite] 为 true，
+     *         则应仅提示无法确认，避免对这次按键追加软件调节。
      */
     fun step(up: Boolean): Int? {
+        unconfirmedWrite = false
         if (blocked) return null
-        val max = readMax()
-        if (max <= 0) {
-            // 档位都拿不到，系统音量这条路走不通：钉住，别让按键变成没反应
-            blocked = true
-            return null
-        }
-        val current = readCurrent()
+        val max = readSafely(readMax)
+        if (max == null || max <= 0) return block()
+        val current = readSafely(readCurrent)
+        if (current == null || current !in 0..max) return block()
+        lastConfirmedPercent = PlayerVolumePolicy.streamPercent(current, max)
         val target = PlayerVolumePolicy.stepStream(current, max, if (up) 1 else -1)
         if (target != current) {
             try {
@@ -50,11 +59,27 @@ class SystemStreamVolumeStepper(
                 // 某些 ROM 会直接抛异常：下面读回同样对不上，一并按「被吞」处理
             }
         }
-        val applied = readCurrent()
-        if (target != current && applied != target) {
-            blocked = true
-            return null
+        val applied = readSafely(readCurrent)
+        if (applied == null || applied !in 0..max) {
+            // Binder 异常或非法读回值不代表静音，也不代表写入成功。
+            unconfirmedWrite = target != current
+            return block()
         }
-        return PlayerVolumePolicy.streamPercent(applied, max)
+        val confirmed = PlayerVolumePolicy.streamPercent(applied, max)
+        lastConfirmedPercent = confirmed
+        if (target != current && applied != target) return block()
+        return confirmed
+    }
+
+    private fun readSafely(read: () -> Int): Int? = try {
+        read()
+    } catch (_: RuntimeException) {
+        // Android 音量服务不可用、ROM 拒绝访问等都可能在读档位时抛出。
+        null
+    }
+
+    private fun block(): Int? {
+        blocked = true
+        return null
     }
 }
