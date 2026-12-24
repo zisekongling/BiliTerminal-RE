@@ -69,7 +69,10 @@ public class WatchBarsTest {
             throw new IllegalArgumentException("只可在无账号、无用户缓存的测试设备上运行；请传 cleanTestDevice=yes");
         }
         boolean roundDevice = "round".equals(shape);
+        boolean tight = roundDevice || expectedDp < 260;
+        float systemScale = Float.parseFloat(args.getString("watchSystemFontScale", "1.0"));
         float previousOff = 0f, previousOn = 0f;
+        float previousScale = 0f;
         SharedPreferences prefs = SharedPreferencesUtil.getSharedPreferences();
         Map<String, ?> old = prefs.getAll();
         File seed = null;
@@ -84,18 +87,28 @@ public class WatchBarsTest {
                 try (FileOutputStream output = new FileOutputStream(media)) { output.write(0); }
             }
             for (float scale : new float[]{0.5f, 1f, 2f}) {
+                boolean prevCapped = tight && previousScale > 0f && (systemScale * previousScale) >= 1.25f - 0.01f;
                 applyWatchSettings(prefs, false, scale);
                 if ("downloads".equals(page)) {
                     float off = render(shape, expectedDp, expectedDpi, false, scale);
-                    check(off > previousOff, "增大应用字号后，普通适配时钟字号没有增加");
+                    if (prevCapped) {
+                        check(Math.abs(off - previousOff) <= 0.5f, "触顶 1.25x 封顶后，普通适配时钟字号未保持稳定");
+                    } else {
+                        check(off > previousOff, "增大应用字号后，普通适配时钟字号没有增加");
+                    }
                     previousOff = off;
                     if (roundDevice) {
                         applyWatchSettings(prefs, true, scale);
                         float on = render(shape, expectedDp, expectedDpi, true, scale);
-                        check(on > previousOn, "增大应用字号后，圆屏时钟字号没有增加");
+                        if (prevCapped) {
+                            check(Math.abs(on - previousOn) <= 0.5f, "触顶 1.25x 封顶后，圆屏时钟字号未保持稳定");
+                        } else {
+                            check(on > previousOn, "增大应用字号后，圆屏时钟字号没有增加");
+                        }
                         previousOn = on;
                         check(Math.abs(off - on) <= 0.5f, "同机、同设置下圆屏适配改变了时钟字号");
                     }
+                    previousScale = scale;
                 } else {
                     if (seed != null) cacheExpanded(seed.getName(), shape, expectedDp, expectedDpi, false, scale);
                     else favoriteFolders(shape, expectedDp, expectedDpi, false, scale);
@@ -268,7 +281,7 @@ public class WatchBarsTest {
         TextView title = requireView(a, R.id.pageName);
         TextView clock = requireView(a, R.id.timeText);
         TextView share = requireView(a, R.id.btn_share);
-        RectF titleLine = text(a, title, dm, adapted, scale > 1f);
+        RectF titleLine = text(a, title, dm, adapted, true);
         RectF clockLine = text(a, clock, dm, adapted, false);
         RectF shareLine = text(a, share, dm, adapted, false);
         check(!RectF.intersects(titleLine, clockLine) && !RectF.intersects(titleLine, shareLine)

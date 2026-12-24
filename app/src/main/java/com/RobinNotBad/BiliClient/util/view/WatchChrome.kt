@@ -39,6 +39,7 @@ object WatchChrome {
      * （未完成首次配置）时不下「紧屏」结论，避免误伤正常设备。
      */
     private fun isTight(config: Configuration): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && config.isScreenRound) return true
         val smallest = config.smallestScreenWidthDp
         val available = config.screenWidthDp
         val width = if (smallest > 0 && (available <= 0 || smallest < available)) smallest else available
@@ -123,7 +124,7 @@ object WatchChrome {
         fun collect(view: View) {
             if (view.id == R.id.filterBar || view.id == R.id.sortBar ||
                 view.id == R.id.manageBar || view.id == R.id.multiEntryBar ||
-                view.id == R.id.multiSelectBar
+                view.id == R.id.multiSelectBar || view.id == R.id.cache_bottom_bar
             ) {
                 (view as? ViewGroup)?.let { bars.add(it) }
                 return
