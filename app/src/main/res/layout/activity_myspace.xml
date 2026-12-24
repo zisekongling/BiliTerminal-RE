@@ -147,6 +147,7 @@
                 android:paddingTop="12dp"
                 android:paddingBottom="16dp"
                 android:text="@string/myspace_menu_pin_hint"
+                android:textSize="?attr/reBiliTextSizeCardCaption"
                 android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
                 android:visibility="gone" />
 

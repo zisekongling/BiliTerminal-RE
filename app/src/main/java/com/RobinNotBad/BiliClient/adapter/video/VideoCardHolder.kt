@@ -9,7 +9,6 @@ import android.content.res.ColorStateList
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
-import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
@@ -34,6 +33,7 @@ import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalContext
 import com.RobinNotBad.BiliClient.util.ToolsUtil
 import com.RobinNotBad.BiliClient.util.view.LongPressDelay
+import com.RobinNotBad.BiliClient.util.view.WatchChrome
 import com.RobinNotBad.BiliClient.util.view.SelectionStyle
 import com.bumptech.glide.Glide
 import com.google.android.material.color.MaterialColors
@@ -100,8 +100,8 @@ class VideoCardHolder(@androidx.annotation.NonNull itemView: View) : RecyclerVie
             val content = itemView.getChildAt(0)
             val padding = res.getDimensionPixelSize(R.dimen.space_md)
             content.setPadding(padding, padding, padding, padding)
-            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.strict_title_medium))
-            durationText?.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(R.dimen.strict_body_small))
+            WatchChrome.setRoleTextSize(title, R.dimen.strict_title_medium)
+            durationText?.let { WatchChrome.setRoleTextSize(it, R.dimen.strict_body_small) }
         }
         // 着色在这里做、不写进布局的 android:tint：本机 minSdk 19，那条属性是 API 21 才有的，
         // 低版本上会被静默忽略，深色主题下三点直接看不见（同 ShortVideoNewUi 的兜底）。
