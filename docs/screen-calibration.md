@@ -42,7 +42,7 @@
 
 设置页文案同步：`desc_screen_calibration`、`desc_setting_ui_round`、`desc_calibration_band`。
 
-## 3. 按带适配（`docs/display-samples.md` §7 的落地）
+## 3. 按带适配
 
 整页 `safe()` 取的是内接安全框，圆屏中部的大量空间被白白让掉。按带适配改成：
 **控件按自己在屏幕坐标系里的纵向区间 `[yTop, yBottom]` 取 `profile.band(yTop, yBottom)` 的左右内缩。**

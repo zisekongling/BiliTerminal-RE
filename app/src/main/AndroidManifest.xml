@@ -207,33 +207,6 @@
             android:process=":error_activity"
             android:label="@string/label_activity_no_22"
             android:screenOrientation="locked" />
-        <!-- 26.10.09：自建反馈通道。与 B 站账号体系无关，不需要登录，故 exported=false 即可
-             （只从关于页 / 设置页进入）。 -->
-        <activity
-            android:name=".activity.FeedbackActivity"
-            android:exported="false"
-            android:label="@string/pagename_feedback"
-            android:screenOrientation="locked" />
-        <!-- 26.10.16：「我的反馈」列表 + 详情（详情页可追加说明，走自建服务器的反馈对话接口）。
-             入口只在设置「反馈与统计」分组，不需要被外部拉起，故 exported=false。
-             详情页整条数据由列表页以 Parcelable extra 传入。 -->
-        <activity
-            android:name=".activity.feedback.FeedbackListActivity"
-            android:exported="false"
-            android:label="@string/feedback_mine_entry_title"
-            android:screenOrientation="locked" />
-        <activity
-            android:name=".activity.feedback.FeedbackDetailActivity"
-            android:exported="false"
-            android:label="@string/uitext_feedbackdetailactivity_002"
-            android:screenOrientation="locked" />
-        <!-- 26.12.05：反馈统计页。入口是「我的反馈」列表底部的「统计」条，不出现在设置里，
-             也不需要被外部拉起，故 exported=false。 -->
-        <activity
-            android:name=".activity.feedback.FeedbackStatsActivity"
-            android:exported="false"
-            android:label="@string/pagename_feedback_stats"
-            android:screenOrientation="locked" />
         <activity
             android:name=".tutorial.PlayerButtonGuideActivity"
             android:exported="false"
@@ -352,11 +325,6 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".activity.settings.AnnouncementsActivity"
-            android:exported="false"
-            android:label="@string/pagename_announcementsactivity_001"
-            android:screenOrientation="locked" />
         <activity
             android:name=".activity.ListChooseActivity"
             android:exported="false"

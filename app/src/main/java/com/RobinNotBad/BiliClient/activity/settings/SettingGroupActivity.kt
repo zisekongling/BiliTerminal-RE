@@ -19,10 +19,8 @@ import android.view.View
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
@@ -30,7 +28,6 @@ import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -54,11 +51,9 @@ import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
-import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
@@ -75,9 +70,7 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
-import com.RobinNotBad.BiliClient.util.display.DisplayContributionUi
 import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.CalibrationRecoveryPolicy
@@ -669,6 +662,9 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         for (node in AppearanceTree.visibleNodesOf(groupId)) {
             renderNode(node)
+            if (node.effect == AppearanceTree.Effect.CALIBRATION_STATE) {
+                sections.addAll(OptionalFeatures.optionalLayoutExtraSections(this))
+            }
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
                 note(getString(R.string.strict_style_preferences))
             }
@@ -757,8 +753,6 @@ class SettingGroupActivity : RefreshListActivity() {
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
         // 校准读出来的状态直接写在行描述里：损坏 / 待确认 / 已回退不必点进去才知道
         AppearanceTree.DynDesc.CALIBRATION_STATE -> calibrationStateLine()
-        // 屏幕数据贡献：开关、待上传条数与上次贡献状态都写在行描述里，不点进去也能看到
-        AppearanceTree.DynDesc.DISPLAY_CONTRIB -> DisplayContributionUi.statusLine(this)
     }
 
     /** 「校准状态与修复」那一行的描述。读状态本身幂等（换算与自动回退都在读取时做完）。 */
@@ -1047,7 +1041,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 }
             }
             AppearanceTree.Effect.CALIBRATION_STATE -> showCalibrationStateDialog()
-            AppearanceTree.Effect.DISPLAY_CONTRIB -> DisplayContributionUi.openEntry(this)
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -2136,10 +2129,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "检查更新",
             "检查新版本并更新",
             onClick = { startActivity(Intent(this, UpdateActivity::class.java)) },
-            onLongClick = {
-                showBetaCodeDialog()
-                true
-            }
+            onLongClick = { OptionalFeatures.showOptionalBetaCodePrompt(this) }
         )
         // 26.11.16 静默下载（默认关）：开了以后启动检查到更新就在 Wi-Fi 下先把安装包下好，
         // 下完才弹「已下载」，用户点确认再安装。蜂窝网络与下载失败都退回原来的更新页。
@@ -2177,141 +2167,35 @@ class SettingGroupActivity : RefreshListActivity() {
                 )
             )
         }
-        nav(R.drawable.icon_setting_megaphone, "公告列表", "查看哔哩终端发布公告") {
-            startActivity(Intent(this, AnnouncementsActivity::class.java))
+        OptionalFeatures.optionalAnnouncementEntryLabel(this)?.let { annTitle ->
+            nav(
+                R.drawable.icon_setting_megaphone,
+                annTitle,
+                OptionalFeatures.optionalAnnouncementEntryDesc(this).orEmpty()
+            ) {
+                OptionalFeatures.openOptionalAnnouncements(this)
+            }
         }
         nav(R.drawable.icon_setting_tutorial, "教程管理", "管理各页面的新手教程进度") {
             startActivity(Intent(this, TutorialManagerActivity::class.java))
         }
 
-        // 26.10.09：自建反馈通道 + 匿名统计/崩溃上报。
-        // 26.10.16：这 5 项原先平铺在本页，把「关于与帮助」撑得很长。改成与「外观设置」
-        // 同样的形态——上级只留一个入口卡片，点进去才是那些项（对用户同样是独立一屏）。
-        nav(
-            R.drawable.icon_setting_chat_bars,
-            "反馈与统计",
-            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
-            "我的反馈、匿名统计与崩溃上报开关"
-        ) {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", GROUP_FEEDBACK)
-                putExtra("group_title", "反馈与统计")
-            })
-        }
-    }
-
-    /**
-     * 26.10.21：长按「检查更新」输入内测码，直接从内测分享站下载内测包。
-     *
-     * 内测码是纯数字（校验 + 数字键盘 + InputFilter 三层），拼成
-     * `https://share.lanol.cn/#/?code=<码>` 这种分享链接后由 [UpdateManager.resolveBetaShare]
-     * 解析出真实下载地址。解析、下载、安装都在 [UpdateActivity] 的 `beta_code` 模式里完成。
-     */
-    private fun showBetaCodeDialog() {
-        TerminalDialog.input(
-            this,
-            title = getString(R.string.text_update_beta_code_title),
-            hint = getString(R.string.text_update_beta_code_hint),
-            maxLength = 20,
-            digitsOnly = true,
-            confirmText = getString(R.string.btn_update_beta_download)
-        ) { raw ->
-            val code = BetaUpdate.normalizeCode(raw)
-            if (code == null) {
-                MsgUtil.showMsg(getString(R.string.msg_update_beta_code_invalid))
-            } else {
-                startActivity(
-                    Intent(this, UpdateActivity::class.java)
-                        .putExtra("beta_code", code)
-                )
+        OptionalFeatures.optionalAboutFeedbackGroupTitle(this)?.let { fbTitle ->
+            nav(
+                R.drawable.icon_setting_chat_bars,
+                fbTitle,
+                OptionalFeatures.optionalAboutFeedbackGroupDesc(this).orEmpty()
+            ) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_FEEDBACK)
+                    putExtra("group_title", fbTitle)
+                })
             }
-        }.show()
+        }
     }
 
-    /**
-     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
-     *
-     * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
-     * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
-     * 否则就是偷偷摸摸收集。
-     *
-     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
-     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
-     */
     private fun buildFeedbackGroup() {
-        // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
-        // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
-        // （见 AGENTS.md「新增菜单页改三处」那条）。
-        nav(
-            R.drawable.icon_setting_chat_lines,
-            getString(R.string.feedback_mine_entry_title),
-            // 26.11.16：有开发者新回复时在描述后追加「· N 条新回复」（缓存值，打开列表会重算）
-            getString(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix()
-        ) {
-            startActivity(Intent(this, FeedbackListActivity::class.java))
-        }
-        switch(
-            getString(R.string.setting_telemetry),
-            getString(R.string.desc_setting_telemetry),
-            SettingsKeys.TELEMETRY_ENABLE,
-            TerminalReportPrefs.DEFAULT_TELEMETRY_ENABLED
-        ) { on ->
-            // 用户主动打开开关就是一次明确的意思表示，等同于重新同意隐私说明——
-            // 否则会出现「开关打开着、但因为之前点过不同意而一直不上报」这种说不通的状态。
-            // 只在打开时记；关掉开关纯粹是撤回，不该改变同意记录（关了就自然不再上报）。
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_crash_auto),
-            getString(R.string.desc_setting_crash_auto),
-            SettingsKeys.CRASH_REPORT_AUTO,
-            TerminalReportPrefs.DEFAULT_CRASH_REPORT_ENABLED
-        ) { on ->
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_feedback_attach_mid),
-            getString(R.string.desc_setting_feedback_attach_mid),
-            SettingsKeys.FEEDBACK_ATTACH_MID,
-            false
-        )
-        // 屏幕数据贡献（26.12.24）：**独立授权、默认关闭**，与上面两个开关和隐私同意完全解耦——
-        // 不碰 TerminalApi.PRIVACY_VERSION，老用户不会被重新弹同意，现有统计也不会被连带停掉。
-        switch(
-            getString(R.string.setting_display_contrib),
-            getString(R.string.desc_setting_display_contrib),
-            SettingsKeys.DISPLAY_CONTRIB_ENABLED,
-            false
-        ) { on ->
-            if (!on) return@switch
-            // 开关行自己已经把值写进偏好（见 SettingsAdapter 的 SwitchHolder）。
-            // 打开时补一次「单独同意」：没同意过就弹说明；用户不同意就把开关拨回去并重建这一组，
-            // 免得出现「开关亮着、但一条都没同意过」这种说不通的状态。
-            DisplayContributionUi.ensureConsent(
-                this,
-                onGranted = { },
-                onDeclined = {
-                    SharedPreferencesUtil.putBoolean(SettingsKeys.DISPLAY_CONTRIB_ENABLED, false)
-                    rebuild(GROUP_FEEDBACK)
-                }
-            )
-        }
-        switch(
-            getString(R.string.setting_display_contrib_model),
-            getString(R.string.desc_setting_display_contrib_model),
-            SettingsKeys.DISPLAY_CONTRIB_INCLUDE_MODEL,
-            false
-        )
-        // 上次贡献状态（成功 / 失败 / 待重试 / 被限流 / 被拒，带 code 与时间）+ 完整入口
-        nav(
-            R.drawable.icon_setting_layout_fit,
-            getString(R.string.display_contrib_entry_title),
-            DisplayContributionUi.statusLine(this)
-        ) { DisplayContributionUi.openEntry(this) }
-        // 隐私承诺的一部分：上传前能看到的完整 JSON 原文（可滚动、可复制），不是摘要
-        button(getString(R.string.display_contrib_preview)) { DisplayContributionUi.showPreview(this) }
-        button(getString(R.string.display_contrib_retry_now)) { DisplayContributionUi.retryNow(this) }
-        button(getString(R.string.display_contrib_feedback)) { DisplayContributionUi.showFeedback(this) }
+        sections.addAll(OptionalFeatures.optionalFeedbackGroupSections(this) { rebuild(GROUP_FEEDBACK) })
     }
 
     /**

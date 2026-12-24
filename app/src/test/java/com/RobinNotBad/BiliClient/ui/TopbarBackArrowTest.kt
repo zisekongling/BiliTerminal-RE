@@ -19,8 +19,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  *    布局文件会被两类页面复用（如 `activity_myspace.xml` 同时被「我的」和「更多」用），
  *    布局里只能写一个箭头，所以角色判定只能在代码里做。
  *
- * 这两半点合起来才成立：少了第一条，返回级页面左上角就空着（#174 就是这么来的——
- * `activity_feedback.xml` 是当时全仓唯一漏了箭头的返回式布局）。
+ * 这两半点合起来才成立：少了第一条，返回级页面左上角就会空着。
  *
  * 纯 JVM 单测，直接读 `src/main/res/layout` 下的 XML（Gradle 单测工作目录就是 `app/`），
  * 同 `ui/a11y/LayoutAccessibilityTest` 的做法。它守住「新加返回式页面别忘了箭头」这条线，

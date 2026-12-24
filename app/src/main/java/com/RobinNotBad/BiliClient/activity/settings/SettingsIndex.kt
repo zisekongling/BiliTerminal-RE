@@ -7,14 +7,11 @@ import androidx.annotation.StringRes
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.ui.widget.IslandPolicy
 import com.RobinNotBad.BiliClient.util.AccountStateStore
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
@@ -169,20 +166,15 @@ object SettingsIndex {
                 entries += Entry(text(R.string.reorganize_plugin_title), text(R.string.reorganize_plugin_desc),
                     targetId = "host.plugins.management", path = home) { management.open(it) }
             }
-            page("feedback_form", R.string.pagename_feedback, R.string.feedback_entry_desc, null,
-                FeedbackActivity::class.java, legacy = GROUP_FEEDBACK)
             group("about", R.string.reorganize_about, R.string.settingtext_settingmainactivity_016)
 
-            // 三个旧入口只指向去向列表，避免把列表里提到的每个词都当成入口本身的别名。
+            // 旧入口只指向去向列表，避免把列表里提到的每个词都当成入口本身的别名。
             val moved = text(R.string.reorganize_search_moved)
             entries += Entry(text(R.string.settingtext_settinggroupactivity_046),
                 text(R.string.settingtext_settinggroupactivity_047), text(R.string.pagename_settingprefactivity_001),
                 "host.legacy.pref", moved) { it.startActivity(Intent(it, SettingPrefActivity::class.java)) }
-            for ((id, title) in listOf("lab" to R.string.settingtext_settingmainactivity_013,
-                    GROUP_FEEDBACK to R.string.settingtext_settinggroupactivity_082)) {
-                val label = text(title)
-                entries += Entry(label, targetId = "host.legacy.$id", path = moved) { openGroup(it, id, label) }
-            }
+            val labLabel = text(R.string.settingtext_settingmainactivity_013)
+            entries += Entry(labLabel, targetId = "host.legacy.lab", path = moved) { openGroup(it, "lab", labLabel) }
         }
 
         private fun appearanceEntries() {
@@ -364,17 +356,53 @@ object SettingsIndex {
 
         private fun aboutEntries() {
             page("update", R.string.pagename_update_check, R.string.settingtext_settinggroupactivity_079, "about", UpdateActivity::class.java)
-            page("announcements", R.string.pagename_announcementsactivity_001, R.string.settingtext_settinggroupactivity_080, "about", AnnouncementsActivity::class.java)
             page("tutorial", R.string.pagename_tutorial_manager, R.string.settingtext_settinggroupactivity_081, "about", TutorialManagerActivity::class.java)
             page("version", R.string.pagename_about, R.string.settingtext_settinggroupactivity_077, "about", AboutActivity::class.java)
-            entries += Entry(text(R.string.feedback_mine_entry_title),
-                text(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix(),
-                targetId = "host.page.feedback_list", path = paths.getValue("feedback_form"), legacyGroup = GROUP_FEEDBACK) {
-                it.startActivity(Intent(it, FeedbackListActivity::class.java))
-            }
         }
 
         private fun optionalEntries() {
+            OptionalFeatures.optionalAnnouncementEntryLabel(context)?.let { annTitle ->
+                entries += Entry(
+                    annTitle,
+                    OptionalFeatures.optionalAnnouncementEntryDesc(context).orEmpty(),
+                    targetId = "optional.announcements",
+                    path = paths.getValue("about")
+                ) {
+                    OptionalFeatures.openOptionalAnnouncements(it)
+                }
+            }
+            OptionalFeatures.optionalMainFeedbackTitle(context)?.let { fbTitle ->
+                entries += Entry(
+                    fbTitle,
+                    OptionalFeatures.optionalMainFeedbackDesc(context).orEmpty(),
+                    targetId = "optional.feedback_form",
+                    path = home,
+                    legacyGroup = GROUP_FEEDBACK
+                ) {
+                    OptionalFeatures.openOptionalFeedbackForm(it)
+                }
+                OptionalFeatures.optionalMineFeedbackTitle(context)?.let { mineTitle ->
+                    entries += Entry(
+                        mineTitle,
+                        OptionalFeatures.optionalMineFeedbackDesc(context).orEmpty(),
+                        targetId = "optional.feedback_list",
+                        path = "$home › $fbTitle",
+                        legacyGroup = GROUP_FEEDBACK
+                    ) {
+                        OptionalFeatures.openOptionalFeedbackList(it)
+                    }
+                }
+            }
+            OptionalFeatures.optionalAboutFeedbackGroupTitle(context)?.let { groupTitle ->
+                entries += Entry(
+                    groupTitle,
+                    OptionalFeatures.optionalAboutFeedbackGroupDesc(context).orEmpty(),
+                    targetId = "optional.feedback_group",
+                    path = paths.getValue("about")
+                ) {
+                    openGroup(it, GROUP_FEEDBACK, groupTitle)
+                }
+            }
             if (OptionalFeatures.thirdPartySettingsAvailable) {
                 group(GROUP_BANGUMI, R.string.setting_bangumi_group, R.string.desc_setting_bangumi_group)
                 item(GROUP_BANGUMI, "bangumi_source", R.string.setting_bangumi_source_entry, R.string.desc_setting_bangumi_source_entry)

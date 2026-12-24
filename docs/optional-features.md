@@ -80,6 +80,12 @@ private/
 | APP 推荐流可选拉取与负反馈 | `api/AppRecommendApi.java` 的 `hasCredential()` / `getRecommend(out, cursor, scene)` 分别先查 `OptionalFeatures.hasOptionalAppRecommendCredential()` 与 `fetchOptionalAppRecommend(out, idx, scene)`；`RecommendActivity.kt` 长按「减少推荐」先查 `OptionalFeatures.optionalRecommendDislike(aid, upMid, bvid, trackId)` | 门面返回 `false` / `null` / `OPTIONAL_DISLIKE_UNHANDLED` → 完整退回公开侧原有 `AppRecommendApi` 与 `FeedbackApi.dislike` |
 | 会话令牌刷新可选接管与周期回调 | `api/AppTokenRefreshApi.java` 在 `RefreshGuard.LOCK` 内先调 `OptionalFeatures.refreshOptionalAppToken(force)`；`util/CookieRefreshScheduler.kt` 经 `shouldForceAppTokenByDeadline(lastOkMs, nowMs)` 与 `onRefreshCycleCompleted(webRefreshed)` 接入可选策略；`util/AccountManager.java` 在切号/登录/退出时回调 `onAccountStateReset(reason)` | 门面返回 `OPTIONAL_TOKEN_UNHANDLED` / `null` / 空操作 → 完整沿用公开侧原有的刷新流程与策略 |
 | 账号分组可选入口与请求域凭据挂点 | `activity/settings/SettingGroupActivity.kt`（账号分组）与 `SettingsIndex.kt` 经 `accountExtraEntryAvailable()` / `accountExtraEntryLabel(...)` / `openAccountExtraEntry(...)` 挂载可选页；`util/NetWorkUtil.java` 提供按域隔离的 `getJsonForScope` / `getJsonOnceForScope` / `getForScope` / `postIsolated`，由 `RecommendApi`、`RankingApi`、`SearchApi`、`AppRecommendApi`、`ShortVideoFeedApi`、`FeedbackApi`、`HistoryApi`、`PlayerApi` 接入；`util/AccountStateStore.kt`（`mediaCached` / `refreshMedia` / `clampMediaQuality`）与 `QualityChooserActivity` / `BangumiCacheActivity` 经 `optionalMediaState(refresh)` 接入；`AccountManager.removeAccount` 回调 `onAccountRemoved(mid)` | 门面全返回 `false` / `null` / `MEDIA_STATE_UNHANDLED` / 空操作 → 设置页不多出入口，全部请求与状态查询完整沿用默认登录态 |
+| 屏幕校准可选扩展挂点 | `BiliTerminal.onCreate` 调 `retryOptionalDisplayUploads(context)`；`ui/widget/CalibrationDialog.kt` 保存后调 `onCalibrationSaved(activity, onDone)`；`SettingGroupActivity`（布局分组）经 `optionalLayoutExtraSections(activity)` 与 `SettingsIndex` 经 `optionalDisplayContribSearchLabels(context)` 挂接可选设置项 | 返回 `false` / 空表 / 空操作 → 仅保留纯本地屏幕轮廓校准与内缩渲染，无额外上传与入口 |
+| 可选更新口令解析挂点 | `SettingGroupActivity` 长按检查更新调 `showOptionalBetaCodePrompt(activity)`；`UpdateActivity` 经 `optionalBetaCheckingText(context)` / `resolveOptionalBetaShare(...)` / `downloadOptionalBetaText(...)` 与回调接口 `OptionalBetaShareCallback` / `OptionalTextCallback` 解析口令 | 返回 `false` / `null` → 仅保留公开版本检查与下载，长按不弹口令框 |
+| DASH 可选远端策略挂点 | `player/DashSettings.kt` 经 `optionalDashCloudConfigJson()` 读取远端配置 JSON 并交公开侧 `DashCloudPolicy` 纯逻辑解析；`SplashActivity` / `PlayerStartup` / `PlayerActivity` 调 `refreshOptionalDashConfig()`；`PlayerSettingsGroups` 经 `optionalDashCloudNote(context, forceDisable)` 展示状态说明 | 返回 `null` / 空操作 → 完全沿用本地内置默认策略，不展示远端说明 |
+| 可选启动说明、统计与诊断上报挂点 | `SplashActivity` 经 `showOptionalPrivacyGate(activity, onContinue)` 与 `reportOptionalTelemetry()` 挂接启动期流程；`BiliTerminal.onCreate` 调 `retryOptionalCrashUploads(context)`；`CatchActivity` 经 `attachOptionalCrashReport(...)` 绑定可选自动上报区；`IjkNativeLibs` 调 `reportOptionalNativeLibFailure(...)` | 返回 `false` / 空操作 → 启动直接进入主流程，崩溃页隐藏自动上报区域，仅保留本地查看堆栈与上游手动上传按钮 |
+| 可选公告挂点 | `SplashActivity` 调 `checkOptionalAnnouncement()`；`SettingGroupActivity`（关于与帮助）与 `SettingsIndex` 经 `optionalAnnouncementEntryLabel(context)` / `optionalAnnouncementEntryDesc(context)` / `openOptionalAnnouncements(context)` 挂接入口 | 返回 `null` / `false` / 空操作 → 不拉取可选公告，设置页不显示对应入口 |
+| 可选支持通道与图片扩展头挂点 | `BiliTerminal` 生命周期调 `onAppOptionalColdStart` / `onAppOptionalActivityResumed` / `onAppOptionalActivityPaused`；`SettingMainActivity`、`SettingGroupActivity`、`AboutActivity`、`SettingsIndex` 经 `optionalMainFeedback*` / `optionalMineFeedback*` / `optionalAboutFeedbackGroup*` / `bindOptionalAboutFeedbackEntry` / `optionalFeedbackGroupSections` 挂接可选入口；`ImageRequestPolicy` / `CustomGlideModule` / `GlideUtil` 经 `optionalImageHeaders(url)` 与 `optionalImageHeadersToStrip()` 附加或剥离可选图片头 | 返回 `null` / `false` / 空表 / 空操作 → 设置首页、关于页与分组页不显示对应入口，图片加载仅走常规公开规则 |
 
 私有侧菜单**可以挂多个入口**（26.11.27 起）。公共侧门面按下面的顺序逐个探测，全部缺失时等于「没有私有功能」：
 
@@ -195,9 +201,10 @@ PR 构建（包括 fork 的 PR）拿不到 Secret，因此**永远**是公开版
 2. 公共侧只能出现「门面 + 条件挂点」，不许出现功能的实现片段（算法、交互流程、数据格式都不行）；
 3. 公共文档只描述机制，不写私有功能的实现细节；
 4. 私有功能的异常必须被门面吞掉，不能影响公共功能（否则公开构建会连带出问题）；
-5. **逆向产物一律私有**：靠逆向官方客户端 / 官方 H5 得到的实现与结论（接口可达性、编码表、
-   字段口径、错误码映射）只能进私有仓库，公开侧的代码、测试、注释、文档、issue、PR 标题与描述、
-   commit message 一律不许出现；改名、拆片段、换说法同样算公开。**公开文档已经写明的接口不在
+5. **逆向产物与本地/自建服务器功能一律私有**：
+   - 靠逆向官方客户端 / 官方 H5 得到的实现与结论（接口可达性、编码表、字段口径、错误码映射）只能进私有仓库；
+   - **任何用到维护者本地/自建服务器的功能**（服务端地址、接口协议、客户端实现、配套单测、运维脚本与部署文档）同样全部转移并写进私有仓库；
+   - 公开侧的代码、测试、注释、文档、issue、PR 标题与描述、commit message 一律不许出现相关实现或服务端细节；改名、拆片段、换说法同样算公开。**公开文档已经写明的第三方官方接口不在
    此列**（官方开放平台文档、本仓库 `bilibili-API/` 快照）：照文档实现、不含任何凭据的可以留在公开侧，
    但要在代码注释里写明来路；
 6. **不许 fork**：fork 出来的仓库在 GitHub 上一律公开，拿它存这类东西等于没藏；私有仓库是

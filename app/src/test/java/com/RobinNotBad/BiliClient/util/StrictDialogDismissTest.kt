@@ -84,8 +84,6 @@ class StrictDialogDismissTest {
                 Triple("TerminalDialog.singleChoice(root.context, UiText.of(\"播放速度\")", "sheet.dialog.dismiss()", "host.setSpeed("),
             "src/main/java/com/RobinNotBad/BiliClient/activity/search/SearchActivity.kt" to
                 Triple("TerminalDialog.singleChoice(", "sheet.dialog.dismiss()", "fragment.selectSort("),
-            "src/main/java/com/RobinNotBad/BiliClient/activity/FeedbackActivity.kt" to
-                Triple("TerminalDialog.singleChoice(", "sheet.dialog.dismiss()", "category = TerminalApi.CATEGORIES"),
             "src/main/java/com/RobinNotBad/BiliClient/activity/player/AudioPlayerActivity.kt" to
                 Triple("private fun showSleepTimerDialog()", "sheet.dialog.dismiss()", "AudioPlayerService.dispatchSetSleepTimer("),
             "src/main/java/com/RobinNotBad/BiliClient/activity/player/AudioPlayerActivity.kt" to

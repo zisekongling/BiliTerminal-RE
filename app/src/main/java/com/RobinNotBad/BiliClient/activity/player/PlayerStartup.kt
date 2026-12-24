@@ -282,8 +282,7 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     // 而缓存此前只有清晰度设置页会刷新，大会员没进过那页就会被误锁 1080P60 / 4K。
     // 面板仍然读缓存、不等网络；这里只是让缓存有机会在用户点开面板前更新（整个生命周期只调一次）。
     CenterThreadPool.run { AccountStateStore.refreshMedia() }
-    // DASH 云控：启动时没拉成（网络慢 / 失败）时，进播放页再给一次 30 分钟节流内的机会
-    CenterThreadPool.run { com.RobinNotBad.BiliClient.player.DashCloudConfig.refreshIfStale() }
+    CenterThreadPool.run { OptionalFeatures.refreshOptionalDashConfig() }
 
     // 「播放默认值 → 屏幕方向」：横屏/竖屏立即生效；「按视频分辨率选择」要先拿到视频宽高
     // （见 changeVideoSize），所以这里先按竖屏进，等 prepare 后再切过去。
