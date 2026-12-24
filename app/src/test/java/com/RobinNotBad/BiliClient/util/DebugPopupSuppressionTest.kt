@@ -56,11 +56,6 @@ class DebugPopupSuppressionTest {
             "check：BETA 通道包的警告"
         ),
         Site(
-            "src/main/java/com/RobinNotBad/BiliClient/api/TerminalApi.java",
-            "if (showPopup) {",
-            "checkAnnouncement：公告弹窗（已读计数仍要推进，所以门只拦 showText，不在方法开头返回）"
-        ),
-        Site(
             "src/main/java/com/RobinNotBad/BiliClient/activity/player/PlayerTimelineMarkers.kt",
             "if (BiliTerminal.isAutoPopupSuppressed()) return",
             "maybeShowSkipGuide：片头片尾跳过引导"

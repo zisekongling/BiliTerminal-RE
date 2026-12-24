@@ -17,12 +17,10 @@ import android.widget.TextView
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.google.android.material.card.MaterialCardView
@@ -431,20 +429,16 @@ class SettingMainActivity : InstanceActivity() {
         )
     }
 
-    /**
-     * 「反馈与建议」直达入口（26.12.12 用户要求「反馈放到设置的首页」）。
-     *
-     * 保留表单直达和未读提示，数据上报选项归到隐私页。
-     */
     private fun buildFeedbackEntry() {
+        val title = OptionalFeatures.optionalMainFeedbackTitle(this) ?: return
         addGroup(
             R.drawable.icon_setting_send,
-            getString(R.string.pagename_feedback),
-            getString(R.string.feedback_entry_desc) + FeedbackUnread.badgeSuffix(),
-            // 点击走 target 直接起页面，这个分组 id 只为占位（不会被拿去开 SettingGroupActivity）
-            "feedback_direct",
-            FeedbackActivity::class.java
-        )
+            title,
+            OptionalFeatures.optionalMainFeedbackDesc(this).orEmpty(),
+            "feedback_direct"
+        ) {
+            OptionalFeatures.openOptionalFeedbackForm(this)
+        }
     }
 
     private fun buildAboutGroup() {

@@ -44,7 +44,7 @@ class CatchActivity : BaseActivity() {
 
         stackView.text = stack
 
-        // 26.10.09（自建崩溃报告）：这些 extra 由 ErrorCatch 在崩溃瞬间塞进来，
+        // 26.10.09：这些 extra 由 ErrorCatch 在崩溃瞬间塞进来，
         // 因为主进程马上就被 killProcess，页面轨迹之类的东西只在那一刻存在。
         val exception = intent.getStringExtra("exception")
         val message = intent.getStringExtra("message")

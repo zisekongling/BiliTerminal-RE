@@ -19,10 +19,8 @@ import android.view.View
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
@@ -30,7 +28,6 @@ import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -57,7 +54,6 @@ import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
@@ -2171,59 +2167,35 @@ class SettingGroupActivity : RefreshListActivity() {
                 )
             )
         }
-        nav(R.drawable.icon_setting_megaphone, "公告列表", "查看哔哩终端发布公告") {
-            startActivity(Intent(this, AnnouncementsActivity::class.java))
+        OptionalFeatures.optionalAnnouncementEntryLabel(this)?.let { annTitle ->
+            nav(
+                R.drawable.icon_setting_megaphone,
+                annTitle,
+                OptionalFeatures.optionalAnnouncementEntryDesc(this).orEmpty()
+            ) {
+                OptionalFeatures.openOptionalAnnouncements(this)
+            }
         }
         nav(R.drawable.icon_setting_tutorial, "教程管理", "管理各页面的新手教程进度") {
             startActivity(Intent(this, TutorialManagerActivity::class.java))
         }
 
-        // 26.10.09：自建反馈通道 + 匿名统计/崩溃上报。
-        // 26.10.16：这 5 项原先平铺在本页，把「关于与帮助」撑得很长。改成与「外观设置」
-        // 同样的形态——上级只留一个入口卡片，点进去才是那些项（对用户同样是独立一屏）。
-        nav(
-            R.drawable.icon_setting_chat_bars,
-            "反馈与统计",
-            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
-            "我的反馈、匿名统计与崩溃上报开关"
-        ) {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", GROUP_FEEDBACK)
-                putExtra("group_title", "反馈与统计")
-            })
+        OptionalFeatures.optionalAboutFeedbackGroupTitle(this)?.let { fbTitle ->
+            nav(
+                R.drawable.icon_setting_chat_bars,
+                fbTitle,
+                OptionalFeatures.optionalAboutFeedbackGroupDesc(this).orEmpty()
+            ) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_FEEDBACK)
+                    putExtra("group_title", fbTitle)
+                })
+            }
         }
     }
 
-    /**
-     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
-     *
-     * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
-     * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
-     * 否则就是偷偷摸摸收集。
-     *
-     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
-     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
-     */
     private fun buildFeedbackGroup() {
-        // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
-        // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
-        // （见 AGENTS.md「新增菜单页改三处」那条）。
-        nav(
-            R.drawable.icon_setting_chat_lines,
-            getString(R.string.feedback_mine_entry_title),
-            // 26.11.16：有开发者新回复时在描述后追加「· N 条新回复」（缓存值，打开列表会重算）
-            getString(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix()
-        ) {
-            startActivity(Intent(this, FeedbackListActivity::class.java))
-        }
-        sections.addAll(OptionalFeatures.optionalTelemetrySettingsSections(this))
-        switch(
-            getString(R.string.setting_feedback_attach_mid),
-            getString(R.string.desc_setting_feedback_attach_mid),
-            SettingsKeys.FEEDBACK_ATTACH_MID,
-            false
-        )
-        sections.addAll(OptionalFeatures.optionalDisplayContribSettingsSections(this) { rebuild(GROUP_FEEDBACK) })
+        sections.addAll(OptionalFeatures.optionalFeedbackGroupSections(this) { rebuild(GROUP_FEEDBACK) })
     }
 
     /**

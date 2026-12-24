@@ -47,7 +47,7 @@ object DashCloudPolicy {
         val updatedAt: Long = 0L
     )
 
-    /** 服务端 /terminal/dash/config 的完整响应：只有 code==0 才认，否则视为拉取失败。 */
+    /** 远端下发的 DASH 策略响应：只有 code==0 才认，否则视为拉取失败。 */
     fun parseResponse(response: JSONObject?): Config? {
         if (response == null) return null
         // code 必须是真正的整数 0：字符串 "0"、缺失、其它值都按拉取失败处理

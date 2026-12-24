@@ -158,6 +158,7 @@
     <string name="about_donate_entry">赞赏</string>
     <string name="about_donate_url" translatable="false">https://gitee.com/zisekongling/bili-terminal-re/raw/master/ma.jpg</string>
     <string name="about_donate_disclaimer">赞赏是纯自愿行为，收到的钱只用于维护服务器和 AI API Key。\n终端不会设置任何付费功能，无论是否赞赏，你提出的意见和建议都会被同等考虑。\n未成年人请征求父母意见后再操作。\n\n点「同意」查看收款码。</string>
+    <string name="about_donate_agree">同意</string>
     <string name="donate_title">温馨提醒</string>
     <string name="donate_desc">感谢以下捐赠者对本项目的支持！\n若有捐赠意向请访问https://afdian.com/a/bili-terminal\n捐赠为纯自愿行为，收到的捐款仅用于维护服务器和 AI API Key，未成年人请征求父母意见\n你可以尽管放心，终端不会设置任何付费功能，并且无论是否捐赠，你所提出的意见和建议都会被同等考虑（难以实现或没有必要的功能我们也有权拒绝）\n捐赠者信息来自于爱发电，我们不对列表内的信息内容负责</string>
 
@@ -1228,113 +1229,10 @@
 
     <string name="about_trailer_feedback">此版本为哔哩终端改版，有bug不要找原开发者，请去此版本主要开发者反馈。</string>
 
-    <!-- ==================== 反馈与建议（自建服务器，26.10.09 新增） ==================== -->
-    <string name="pagename_feedback">反馈与建议</string>
-    <string name="feedback_entry_title">反馈与建议</string>
-    <string name="feedback_entry_desc">直接发送给本项目的开发者（自建通道，无需登录）</string>
-    <!--
-      隐私说明写在输入框正上方，而且必须把「发了什么」和「没发什么」都写清楚：
-      改这两句之前先去读 strings 里的 about_to_uncle / text_setup_introduction，
-      那两句是这个应用对用户的公开承诺，加了遥测就必须同步改，否则就是自相矛盾。
-    -->
-    <string name="feedback_privacy">反馈会直接发送到本项目自建服务器（不是 B 站接口）。只发送你写的内容、版本号与机型；若你勾选「附带应用日志」，还会发送最近的应用运行日志（已脱敏——登录凭据等参数在写入前就被替换成占位符）。不会发送账号密码或 Cookie。</string>
-    <string name="feedback_content_hint">请描述你遇到的问题或建议…</string>
-    <string name="feedback_contact_hint">联系方式（选填，方便回复你）</string>
-    <string name="feedback_submit">发送反馈</string>
-    <string name="feedback_attach_mid_on">附带我的账号 ID：开</string>
-    <string name="feedback_attach_mid_off">附带我的账号 ID：关</string>
-    <!-- 附带应用日志（默认不勾选：反馈是用户主动行为，由他决定；与崩溃页默认勾选相反） -->
-    <string name="feedback_attach_log">附带应用日志</string>
-    <string name="feedback_export_log">导出日志到文件</string>
     <string name="log_export_empty">暂时没有可导出的日志</string>
     <string name="log_export_failed">日志导出失败</string>
     <string name="log_export_subject">应用日志</string>
     <string name="log_export_chooser">分享日志</string>
-    <string name="feedback_category_label">反馈类型</string>
-    <string name="feedback_category_bug">功能异常</string>
-    <string name="feedback_category_suggestion">功能建议</string>
-    <string name="feedback_category_content">内容问题</string>
-    <string name="feedback_category_performance">卡顿 / 耗电</string>
-    <string name="feedback_category_other">其他</string>
-    <string name="feedback_empty">请先写点内容再发送</string>
-    <string name="feedback_too_long">内容太长了，请控制在 4000 字以内</string>
-    <string name="feedback_sending">正在发送…</string>
-    <string name="feedback_ok">已收到，反馈编号：%1$d\n感谢你的反馈！</string>
-    <string name="feedback_fail">发送失败：%1$s</string>
-    <!-- 「我的反馈」入口（26.10.16 新增，只读列表 + 详情） -->
-    <string name="feedback_mine_entry_title">我的反馈</string>
-    <string name="feedback_mine_entry_desc">查看你提交过的反馈与开发者的回复</string>
-    <!-- 反馈三态（26.11.27 新增）：只回答「现在轮到谁」。「已结束」复用投票页那条文案 -->
-    <string name="feedback_state_waiting">待回复</string>
-    <string name="feedback_state_replied">已回复</string>
-    <!-- 结案入口：在详情页状态行旁边，确认后调 /terminal/feedback/close -->
-    <string name="feedback_close_entry">问题已解决？</string>
-    <string name="feedback_closed_hint">已结束 · 追加说明会重新打开</string>
-    <string name="msg_feedback_close_title">结束这条反馈？</string>
-    <string name="msg_feedback_close_body">问题已经解决的话，可以标成「已结束」。之后还有情况，追加一条说明就会自动重新打开。</string>
-    <string name="btn_feedback_close_ok">已结束</string>
-    <string name="msg_feedback_close_ok">已结束，谢谢你的反馈</string>
-    <string name="msg_feedback_close_fail">操作失败：%1$s</string>
-    <!-- 长线程折叠：超过 5 条时只显示最后 3 条 -->
-    <string name="feedback_expand_replies">展开全部 %1$d 条</string>
-    <!-- 反馈截图（26.11.27 新增，Cloudflare R2）：最多 3 张，服务端一个开关可随时关掉 -->
-    <string name="feedback_screenshot_add">添加截图（%1$d/%2$d）</string>
-    <string name="feedback_screenshot_hint">截图能更快说明问题，最多 %1$d 张</string>
-    <string name="msg_feedback_image_limit">最多只能带 %1$d 张截图</string>
-    <string name="msg_feedback_image_remove_title">移除这张截图？</string>
-    <string name="msg_feedback_image_remove_body">移除后要重新挑一次。</string>
-    <string name="btn_feedback_image_remove">移除</string>
-    <string name="feedback_image_uploading">正在上传截图 %1$d/%2$d…</string>
-    <string name="feedback_image_unreadable">这张截图读不出来，换一张试试</string>
-    <string name="feedback_image_fail">截图上传失败：%1$s</string>
-    <string name="feedback_image_degrade_title">截图没能上传</string>
-    <string name="feedback_image_degrade_body">%1$s\n\n要不要改成只发送文字？这一版的截图就先不带了。</string>
-    <string name="feedback_image_degrade_confirm">只发文字</string>
-    <string name="feedback_image_degrade_cancel">稍后再试</string>
-    <string name="feedback_ok_no_image">已收到（没带截图），反馈编号：%1$d\n感谢你的反馈！</string>
-    <!-- 详情页「追加说明」里的附图入口：只显示 n/3，点它挑图，点缩略图移除 -->
-    <string name="feedback_note_image_add">附图（%1$d/%2$d）</string>
-
-    <!-- 26.12.05：反馈编号。用户跟开发者对话时只报「#321」，所以列表与详情页都显示同一份 -->
-    <string name="feedback_number">#%1$d</string>
-
-    <!-- 反馈追加说明：复用评论区发送页（WriteReplyActivity）当编辑器，表情与 @ 整块收起（26.12.05） -->
-    <string name="pagename_feedback_note">追加说明</string>
-    <string name="hint_feedback_note">补充复现步骤或说明…</string>
-    <string name="feedback_note_empty">说点什么，或带一张截图</string>
-
-    <!-- 反馈统计页（26.12.05）：入口在我反馈页底部，只算「已结束」为已解决 -->
-    <string name="pagename_feedback_stats">反馈统计</string>
-    <string name="feedback_stats_entry">统计</string>
-    <string name="feedback_stats_total">共提出</string>
-    <string name="feedback_stats_resolved">已解决</string>
-    <string name="feedback_stats_unresolved">未解决</string>
-    <string name="feedback_stats_unit">%1$d 条</string>
-    <string name="feedback_stats_category_row">%1$s · %2$d 条</string>
-    <string name="feedback_stats_by_category">按分类</string>
-    <string name="feedback_stats_definition">「已解决」只算状态为「已结束」的反馈</string>
-    <string name="feedback_stats_empty">还没有提交过反馈</string>
-    <string name="feedback_stats_fail">统计加载失败\n点我重试</string>
-    <string name="feedback_stats_loading">正在统计…</string>
-
-    <!-- ==================== 匿名统计与崩溃上报（自建服务器，26.10.09 新增） ==================== -->
-    <string name="setting_feedback_attach_mid">反馈附带账号 ID</string>
-    <string name="desc_setting_feedback_attach_mid">默认关闭。打开后反馈与崩溃报告会附上你的 UID，方便开发者定位你的账号相关问题，代价是上报内容能关联到你的账号。</string>
-
-    <!--
-      启动时的隐私说明再确认（26.10.09）。
-
-      它是上面两句公开承诺的「可执行版本」：文案说「默认开启匿名统计、可随时关闭」，
-      这个弹窗负责在第一次上报之前拿到用户点过的「同意」。任何一处改动都要三处同步：
-      privacy_consent_message / about_to_uncle / text_setup_introduction，
-      并且把 TerminalApi.PRIVACY_VERSION +1（老用户会因此重新看到一次确认）。
-
-      例外（26.12.24）：为「屏幕数据贡献」补的第 3 项说明**没有** bump PRIVACY_VERSION。
-      它不改变前两项已同意的范围，新功能有自己独立的授权说明与同意记录（默认关闭、
-      单独同意、可随时撤回），所以老用户不会被重新弹窗打断，也不会连带停掉现有统计。
-    -->
-
-    <!-- ==================== 屏幕数据贡献（独立授权，默认关闭，26.12.24 新增） ==================== -->
 
     <string name="tutorial_pager">提示\n\n←这个页面可以左右翻页喵→\n\n（共有%d页，滑动一下不再显示）</string>
     <string name="btn_confirm_settings">确认设置</string>
@@ -1885,7 +1783,6 @@
     <string name="settingtext_settingsindex_007">调整「我的」页面入口顺序与更多列表</string>
     <string name="settingtext_settingsindex_008">反馈与建议、我的反馈、匿名统计与崩溃上报</string>
     <string name="settingtext_settingsindex_009">每天最多上报一次「随机安装号 + 版本号 + 机型」</string>
-    <string name="settingtext_settingsindex_010">崩溃时自动把堆栈、机型、页面记录与应用日志发到自建服务器</string>
     <string name="settingtext_settingsindex_011">打开后反馈与崩溃报告会附上你的 UID</string>
     <string name="settingtext_settingsindex_012">适配圆形屏幕</string>
     <string name="settingtext_settingsindex_013">调整应用界面缩放大小</string>
@@ -2232,8 +2129,6 @@
     <string name="uitext_dynamicactivity_005">转发成功~</string>
     <string name="uitext_dynamicinfoactivity_001">动态详情</string>
     <string name="uitext_dynamictopicactivity_001">话题广场</string>
-    <string name="uitext_feedbackdetailactivity_001">已发送，开发者会看到</string>
-    <string name="uitext_feedbackdetailactivity_002">反馈详情</string>
     <string name="uitext_followliveactivity_001">我关注的直播</string>
     <string name="uitext_liveinfoactivity_001">直播不存在</string>
     <string name="uitext_liveinfoactivity_002">直播可能只有内置播放器可以正常播放</string>
@@ -2544,13 +2439,6 @@
     <string name="uitext_dynamicactivity_009">已设置定时发布~</string>
     <string name="uitext_dynamicactivity_010">发送成功~</string>
     <string name="uitext_dynamictopicactivity_002">话题</string>
-    <string name="uitext_feedbackdetailactivity_003">已受理</string>
-    <string name="uitext_feedbackdetailactivity_004">待受理</string>
-    <string name="uitext_feedbackdetailactivity_005">对话记录</string>
-    <string name="uitext_feedbackdetailactivity_006">开发者回复</string>
-    <string name="uitext_feedbackdetailactivity_007">我的补充</string>
-    <string name="uitext_feedbackdetailactivity_008">追加说明</string>
-    <string name="uitext_feedbackdetailactivity_009">补充复现步骤或说明…</string>
     <string name="uitext_liveinfoactivity_010">主播</string>
     <string name="uitext_liveinfoactivity_011">人观看</string>
     <string name="uitext_liveinfoactivity_012"> (短号: </string>
@@ -3037,8 +2925,6 @@
     <string name="text_activityfavoritefolderedit_14">默认收藏夹仅支持管理内容，不能改名或删除</string>
     <string name="text_activityfavoritefolderedit_15">勾选要移除的内容后删除</string>
     <string name="text_activityfavoritefolderedit_16">清理已失效（被删除或不可见）的收藏</string>
-    <string name="text_activityfeedback_01">最近的应用运行日志（已脱敏），便于定位问题</string>
-    <string name="text_activityfeedbackdetail_01">补充复现步骤或说明，开发者会看到</string>
     <string name="text_activityimageviewer_01">第0/0张</string>
     <!-- 图片查看器的页数标签；26.11.23 起标题固定为「图片查看」，页数只在自己的角标里（反馈 #280） -->
     <string name="text_image_viewer_page_count">第%1$d/%2$d张</string>
@@ -3124,7 +3010,6 @@
     <string name="text_activityvip_08">大会员信息</string>
     <string name="text_activityvip_09">领取每日经验</string>
     <string name="text_cellactionbutton_01">操作</string>
-    <string name="text_cellannouncementlist_01">新春快乐！</string>
     <string name="text_cellarticleend_01">投币</string>
     <string name="text_cellarticleend_02">点赞</string>
     <string name="text_cellarticlehead_01">共1张图片</string>
@@ -3260,7 +3145,6 @@
     <string name="text_upload_avatar_hint">点击上传头像\n支持从相册选择图片，审核通过后生效</string>
     <string name="text_about_test_version">当前版本为测试版\n不代表最终正式版</string>
     <string name="text_net_tool_intro">如果你不是开发者，你不需要知道这个页面是用来干什么的。\n——当然，知道一点也无妨，这是一个简易的网络请求工具。</string>
-    <string name="text_announcement_poem_placeholder">春来早，瑞兽登高，祥风抬首云中道。\n似野鹤，彩鸢入霄，溪回谷转隐瑛瑶。</string>
 
     <string name="uitext_playeractivity_067">返回主合集</string>
     <string name="uitext_playeractivity_068">合集播放完毕，继续收藏夹</string>
@@ -4218,11 +4102,6 @@
     <string name="uitext_playerzoomdiagnostics_019">未消费</string>
 
     <!-- 26.11.16：反馈有新回复的提醒（「我的反馈」列表/入口/启动提示） -->
-    <string name="text_feedback_new_reply">新回复</string>
-    <string name="text_feedback_unread_badge">%1$d 条新回复</string>
-    <string name="msg_feedback_unread_title">有新的反馈回复</string>
-    <string name="msg_feedback_unread_body">开发者回复了你的 %1$d 条反馈，可在「设置 - 关于与帮助 - 反馈与统计 - 我的反馈」里查看。</string>
-    <string name="btn_feedback_unread_open">去看看</string>
 
     <!-- 26.11.16：静默下载更新（默认关，只走 Wi-Fi） -->
     <string name="setting_silent_update">静默下载更新</string>

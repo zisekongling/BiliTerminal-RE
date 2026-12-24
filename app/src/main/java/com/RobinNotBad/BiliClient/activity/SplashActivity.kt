@@ -20,7 +20,6 @@ import com.RobinNotBad.BiliClient.activity.video.RecommendActivity
 import com.RobinNotBad.BiliClient.activity.video.local.LocalListActivity
 import com.RobinNotBad.BiliClient.api.ApiErrorText
 import com.RobinNotBad.BiliClient.api.AppInfoApi
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.api.AppTokenRefreshApi
 import com.RobinNotBad.BiliClient.api.CookieRefreshApi
 import com.RobinNotBad.BiliClient.api.CookiesApi
@@ -393,20 +392,10 @@ class SplashActivity : Activity() {
     }
 
     /**
-     * 隐私说明再确认闸门（26.10.09）。
+     * 启动隐私说明闸门（可选功能挂点）。
      *
-     * <p>「默认开启匿名统计 + 崩溃自动上报」这件事必须先拿到用户点过的「同意」：
-     * 只要 [TerminalApi.needsPrivacyConsent] 为真（当前版本的隐私说明还没被回答过），
-     * 就先弹一次，表过态再继续启动。文案承诺与真实行为这两件事从此有了一道可执行的口子。
-     *
-     * <p>两条路都**继续启动流程**，不拦人：
-     * - 「同意」→ [TerminalApi.acceptPrivacyConsent]（记同意 + 两个开关复位为开）→ 继续；
-     * - 「不同意」→ [TerminalApi.declinePrivacyConsent]（只记「问过了」+ 关掉两个开关，
-     *   同意版本号保持原值，于是 [TerminalApi.hasPrivacyConsent] 仍为 false，一律不上报）→ 继续。
-     *
-     * <p>`setCancelable(false)` 是必要的：这里是 [TerminalDialog.choice] 而不是 `confirm`，
-     * 两个按钮各自带回调；如果允许返回键/点空白关掉，弹窗消失后既没表态也不会继续启动，
-     * 用户就卡在闪屏上了。
+     * <p>有可选实现时由其决定是否先弹说明弹窗并在用户表态后回调继续启动；
+     * 公开构建下门面返回 false，直接进入启动主流程。
      */
     private fun proceedSplashFlowWithPrivacyGate() {
         if (!OptionalFeatures.showOptionalPrivacyGate(this) { proceedSplashFlow() }) {
@@ -556,17 +545,7 @@ class SplashActivity : Activity() {
                         }
                         CenterThreadPool.run { AppInfoApi.check(this@SplashActivity) }
 
-                        // 自建服务器这一路：公告（含服务端拉取、管理员逐条审核后透传的上游公告）
-                        // 的启动差量弹窗，以及匿名使用统计（唯一安装数 + 日活），一天一次，设置里可关。
-                        // 客户端已不再直连上游公告接口，所以这里只有这一个公告源。
-                        // 两件事都包了异常：自建接口挂了不能影响启动流程。
-                        CenterThreadPool.run {
-                            try {
-                                TerminalApi.checkAnnouncement()
-                            } catch (e: Exception) {
-                                Log.e("Splash", "公告拉取失败: ${e.message}")
-                            }
-                        }
+                        CenterThreadPool.run { OptionalFeatures.checkOptionalAnnouncement() }
         CenterThreadPool.run { OptionalFeatures.reportOptionalTelemetry() }
         CenterThreadPool.run { OptionalFeatures.refreshOptionalDashConfig() }
                     }

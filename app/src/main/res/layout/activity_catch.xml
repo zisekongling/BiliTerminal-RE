@@ -133,9 +133,7 @@
 
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 26.10.09：自建服务器的崩溃报告是「自动上传」的（上游那套仍需手动点按钮），
-             这里显示自动上传的状态与报错 ID。默认隐藏，只在开关打开时显示。
-             26.10.16：**刻意留在卡片外** —— 它只是状态文字、不可点，被卡片框起来会让人以为能点。 -->
+        <!-- 可选自动上报状态文字：仅当可选功能启用时显示；刻意留在卡片外避免误导点击。 -->
         <TextView
             android:id="@+id/auto_report_status"
             android:layout_width="match_parent"

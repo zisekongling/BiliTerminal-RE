@@ -498,12 +498,12 @@ jobs:
 
       # 崩溃堆栈解混淆（R8 retrace）需要「这一版、这个 flavor、这个构建变体」的 mapping。
       # 注意：mapping 里含私有功能的类名/方法名，**绝不能**作为公开仓库的 artifact 上传，
-      # 只 scp 到 HK 的固定目录（600）。没配 Secret 就跳过并打印 notice，不影响发版。
-      #   Secrets.HK_SSH_KEY      —— 必填，能登录 HK 的私钥（建议单独一把、只允许写该目录）
-      #   Secrets.HK_HOST         —— 可选，默认 154.222.27.216
-      #   Secrets.HK_USER         —— 可选，默认 root
-      #   Secrets.HK_MAPPING_DIR  —— 可选，默认 /opt/rebiliterminal-api/mappings
-      - name: 上传 R8 mapping 到 HK（未配置则跳过）
+      # 仅在维护者自行配置全部 Secrets 时上传到目标主机；未配置则跳过，不影响公开构建与发版。
+      #   Secrets.HK_SSH_KEY      —— 必填，SSH 私钥
+      #   Secrets.HK_HOST         —— 必填，目标主机
+      #   Secrets.HK_USER         —— 必填，SSH 用户名
+      #   Secrets.HK_MAPPING_DIR  —— 必填，远端目录
+      - name: 上传 R8 mapping（未配置 Secrets 则跳过）
         shell: bash
         env:
           HK_SSH_KEY: ${{ secrets.HK_SSH_KEY }}
@@ -512,13 +512,13 @@ jobs:
           HK_MAPPING_DIR: ${{ secrets.HK_MAPPING_DIR }}
         run: |
           set -euo pipefail
-          if [ -z "${HK_SSH_KEY:-}" ]; then
-            echo "::notice::未配置 Secrets.HK_SSH_KEY，跳过 mapping 上传（控制台将无法解混淆这一版的崩溃）"
+          if [ -z "${HK_SSH_KEY:-}" ] || [ -z "${HK_HOST:-}" ] || [ -z "${HK_USER:-}" ] || [ -z "${HK_MAPPING_DIR:-}" ]; then
+            echo "::notice::未完整配置 mapping 上传 Secrets，跳过此步骤"
             exit 0
           fi
-          host="${HK_HOST:-154.222.27.216}"
-          user="${HK_USER:-root}"
-          remote_dir="${HK_MAPPING_DIR:-/opt/rebiliterminal-api/mappings}"
+          host="${HK_HOST}"
+          user="${HK_USER}"
+          remote_dir="${HK_MAPPING_DIR}"
           # 版本号来自 verify-version 按 tag 推出的结果（versionCode 已是派生值，grep 不到了）
           version_code="${VERSION_CODE:-}"
           if [ -z "$version_code" ]; then
