@@ -141,8 +141,33 @@ object DisplaySamplePayload {
     val SHAPES = listOf("rect", "rounded", "circle", "ellipse")
     val SOURCES = listOf("manual", "preset", "auto")
     val FLAVORS = listOf("standard", "coexist")
-    val PAGES = listOf("player", "shortvideo", "reply", "list", "dialog", "settings", "disguise", "other")
-    val ISSUES = listOf("clipped", "unclickable", "over_whitespace", "misaligned", "text_too_small", "other")
+
+    // 页面类型与问题类型是契约 §2 规定的**枚举值**（不是 SP 键，别跟 SettingsKeys 混）。
+    // 界面层按这些常量取文案，两边各写一份字面量迟早走偏。
+    const val PAGE_PLAYER = "player"
+    const val PAGE_SHORTVIDEO = "shortvideo"
+    const val PAGE_REPLY = "reply"
+    const val PAGE_LIST = "list"
+    const val PAGE_DIALOG = "dialog"
+    const val PAGE_SETTINGS = "settings"
+    const val PAGE_DISGUISE = "disguise"
+    const val PAGE_OTHER = "other"
+
+    const val ISSUE_CLIPPED = "clipped"
+    const val ISSUE_UNCLICKABLE = "unclickable"
+    const val ISSUE_OVER_WHITESPACE = "over_whitespace"
+    const val ISSUE_MISALIGNED = "misaligned"
+    const val ISSUE_TEXT_TOO_SMALL = "text_too_small"
+    const val ISSUE_OTHER = "other"
+
+    val PAGES = listOf(
+        PAGE_PLAYER, PAGE_SHORTVIDEO, PAGE_REPLY, PAGE_LIST,
+        PAGE_DIALOG, PAGE_SETTINGS, PAGE_DISGUISE, PAGE_OTHER
+    )
+    val ISSUES = listOf(
+        ISSUE_CLIPPED, ISSUE_UNCLICKABLE, ISSUE_OVER_WHITESPACE,
+        ISSUE_MISALIGNED, ISSUE_TEXT_TOO_SMALL, ISSUE_OTHER
+    )
 
     private val HEX = "0123456789abcdef".toCharArray()
 

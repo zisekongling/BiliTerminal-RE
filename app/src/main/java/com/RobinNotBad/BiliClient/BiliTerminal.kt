@@ -35,6 +35,7 @@ import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
 import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
+import com.RobinNotBad.BiliClient.util.display.DisplayContribution
 import com.RobinNotBad.BiliClient.util.FeedbackReplyPrompt
 import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.ResumedHost
@@ -672,6 +673,10 @@ class BiliTerminal : Application() {
             // 「退出」，报告已经落在 filesDir/crash_pending/ 里，这里在后台补传最多 3 条。
             // 隐私同意与「自动上报」开关的判定在 retryPending 内部——关掉开关就一个字节都不往外发。
             CenterThreadPool.run { CrashReporter.retryPending(context) }
+
+            // 屏幕数据贡献的冷启动补传：同样在后台、同样限量（每次启动最多 3 条），
+            // 授权闸在 retryPendingOnStart 内部——没单独同意过就一条都不传，失败也不影响启动。
+            CenterThreadPool.run { DisplayContribution.retryPendingOnStart(context) }
 
             // #60 老是掉登录：原先只有 SplashActivity 在启动时刷一次 Cookie，而手表常年不冷启动，
             // 进程一直活着就再也没人续期 SESSDATA。这里起一条进程级后台调度（每 5 分钟扫一次，
