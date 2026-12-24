@@ -82,6 +82,8 @@
             tools:replace="android:exported" />
         <activity android:name=".activity.video.collection.CollectionInfoActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
+        <activity android:name=".activity.video.collection.CollectionCacheActivity" android:exported="true" android:permission="android.permission.DUMP"
+            tools:replace="android:exported" />
         <activity android:name=".activity.live.LiveInfoActivity" android:exported="true" android:permission="android.permission.DUMP"
             tools:replace="android:exported" />
         <activity android:name=".activity.live.FollowLiveActivity" android:exported="true" android:permission="android.permission.DUMP"

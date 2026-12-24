@@ -195,11 +195,13 @@ class PlayerZoomDiagnosticsTest {
     }
 
     @Test
-    fun 七个分支都有中文标签() {
+    fun 八个分支都有独立中文标签() {
         val labels = PlayerTouchBranch.values().map { it.label }
-        assertEquals("分支数量变了要同步单测", 7, labels.size)
+        assertEquals("分支数量变了要同步单测", 8, labels.size)
+        assertEquals("各分支的诊断标签必须能区分", labels.size, labels.toSet().size)
+        assertEquals("3X 锁定胶囊", PlayerTouchBranch.SPEED_LOCK_CAPSULE.label)
         assertTrue("多指拖动与捏合必须能区分", labels.contains("捏合缩放") && labels.contains("拖动画面"))
-        assertTrue(labels.none { it.isBlank() })
+        assertTrue(labels.all { label -> label.any { it in '一'..'鿿' } })
     }
 
     @Test
