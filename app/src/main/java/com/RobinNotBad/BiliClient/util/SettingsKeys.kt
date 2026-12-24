@@ -880,29 +880,6 @@ object SettingsKeys {
     /** 用户已就哪个版本的隐私说明表过态（同意或不同意都算）。 */
     const val PRIVACY_PROMPTED_VERSION = "terminal_privacy_prompted_version"
 
-    // ==================== 屏幕数据贡献（独立授权，默认关） ====================
-
-    /**
-     * 用户已**同意**的「屏幕数据贡献」说明版本号（0 = 从未同意）。
-     *
-     * 与 [PRIVACY_CONSENT_VERSION] / [TELEMETRY_ENABLE] **完全解耦**：屏幕数据贡献是另一件事，
-     * 有自己的说明文案、自己的开关、默认关闭，同意统计上报不等于同意贡献屏幕数据，反之亦然。
-     * 判据统一走 `DisplayContributionPrefs`，别在别处读这些键。
-     */
-    const val DISPLAY_CONTRIB_CONSENT_VERSION = "display_contrib_consent_version"
-
-    /** 用户同意屏幕数据贡献说明的时刻（毫秒时间戳，仅用于在说明里显示）。 */
-    const val DISPLAY_CONTRIB_CONSENT_AT = "display_contrib_consent_at"
-
-    /** 「贡献屏幕数据」开关。**默认关**；只有同意过说明且开关为开时才允许入队 / 上传。 */
-    const val DISPLAY_CONTRIB_ENABLED = "display_contrib_enabled"
-
-    /** 「包含设备型号」开关。**默认关**；关闭时报文里 `device.brand` / `device.model` 整个字段省略。 */
-    const val DISPLAY_CONTRIB_INCLUDE_MODEL = "display_contrib_include_model"
-
-    /** 上次贡献状态（`DisplayContributionStatus` 的 JSON 文本，空串 = 没有记录）。 */
-    const val DISPLAY_CONTRIB_LAST_STATUS = "display_contrib_last_status"
-
     /**
      * 静默下载更新（26.11.16 新增）。**默认关**。
      *

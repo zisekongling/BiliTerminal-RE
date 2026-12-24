@@ -29,8 +29,7 @@
 | 改用户看到的任何文案 | 直接改 `app/src/main/res/values/strings.xml` | **用户可见文案已集中到这一处**（26.10.19 完成，见 [`copy-inventory/STRINGS-MIGRATION.md`](copy-inventory/STRINGS-MIGRATION.md) 第九节）；想知道某句话原本出现在哪个页面/干什么用，查 [`copy-inventory/`](copy-inventory/README.md) 的 7 份清单（1012 条）；改之前先读 [`copy-inventory/GUIDE.md`](copy-inventory/GUIDE.md) 的红线 |
 | 看用户能用到什么 | [`FEATURES.md`](FEATURES.md) | 用户视角功能总表（对应用户文档，不含实现细节） |
 | 查 B 站接口字段 | [`../bilibili-API/`](../bilibili-API/) | 上游接口文档快照（**注意上游已关停，见 `bilibili-api-notes.md` §1 的合规风险**） |
-| 部署 / 维护自建服务端 | [`../server/README.md`](../server/README.md) | 反馈 / 公告 / 匿名统计 / 崩溃上报的后端（FastAPI + SQLite + nginx） |
-| 改屏幕校准 / 屏幕数据贡献 / 屏幕样本测试 | [`display-samples.md`](display-samples.md) → [`display-samples-testing.md`](display-samples-testing.md) | 数据契约（字段、单位、校验、幂等、隐私边界）与三层验证口径；隐私说明见 [`display-samples-privacy.md`](display-samples-privacy.md)，服务端部署与迁移见 [`display-samples-deploy.md`](display-samples-deploy.md)；测试样本在 `app/src/test/resources/display-profiles/`，预览/导入工具在 `scripts/` |
+| 改本地屏幕轮廓校准与几何单测 | [`screen-calibration.md`](screen-calibration.md) | 纯本地屏幕轮廓校准、按带适配与恢复策略；测试样本在 `app/src/test/resources/display-profiles/`，预览工具在 `scripts/display_profile_preview.py` |
 
 ## AGENTS 分册（`agents/`）
 

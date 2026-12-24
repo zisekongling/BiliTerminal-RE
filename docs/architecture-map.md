@@ -2866,12 +2866,9 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 
 ---
 
-## 11. 屏幕校准与屏幕样本（26.12.24）
+## 11. 本地屏幕轮廓校准（26.12.24）
 
-- **本地校准**（已有，`util/view/`）：`ScreenProfile`（`screen_profile_v1`，逗号分隔 13 段版本化键值，字段顺序 width、height、rotation、shapeOrdinal、left、top、right、bottom、topLeftRadius、topRightRadius、bottomRightRadius、bottomLeftRadius）→ `ScreenCalibration`（读写、旋转换算）→ `RoundGeometry` / `RoundInsets` / `ScreenMetrics` / `DialogSizing`（纯函数，几何单测在 `util/view/`）。公共页面走 `BaseActivity`，播放器走 `activity/player/PlayerVideoGeometry.kt`，伪装页走 `activity/disguise/DisguiseRoundPadding.kt`。
+- **本地校准**（`util/view/`）：`ScreenProfile`（`screen_profile_v1`，逗号分隔 13 段版本化键值，字段顺序 width、height、rotation、shapeOrdinal、left、top、right、bottom、topLeftRadius、topRightRadius、bottomRightRadius、bottomLeftRadius）→ `ScreenCalibration`（读写、旋转换算）→ `RoundGeometry` / `RoundInsets` / `ScreenMetrics` / `DialogSizing`（纯函数，几何单测在 `util/view/`）。公共页面走 `BaseActivity`，播放器走 `activity/player/PlayerVideoGeometry.kt`，伪装页走 `activity/disguise/DisguiseRoundPadding.kt`。
 - **按高度收窄的横向安全区间**：`ScreenProfile.band()` 给的是控件实际所在高度上的安全横向区间，用来替掉「整屏内接矩形」这种一刀切的保守做法；圆屏中间区域因此不再整段留白。`band()` 只保证 `atRotation(0..3)`，负数旋转会让 `repeat` 抛 `IllegalArgumentException`。
 - **圆屏排版开关与屏幕校准的关系**：圆屏排版是**个人布局偏好**，屏幕校准是**设备物理轮廓**；校准生效时以校准轮廓为准，圆屏排版只在没有校准数据时兜底，两者不叠加计算，避免和百分比边距重复扣边。
-- **屏幕数据贡献**（`util/display/`，26.12.24 新增）：默认关闭、独立授权、离线可用；上传走 `TerminalApi.BASE_URL` + `NetWorkUtil.postJson`，请求**不带 Cookie、不带 `X-Install-Id`**，网络全在 `CenterThreadPool.run`；撤回授权立即停传并清空待传队列。载荷是带 `schemaVersion` 的 JSON（`DisplaySamplePayload`），**不是**本地配置字符串。
-- **服务端**：`server/`（FastAPI + SQLite + nginx）里已实现 `/v1/display/samples`、`/v1/display/feedback`、`/v1/display/presets`（固定 `available:false`）与 `/admin/api/display/*`，含迁移、限流、幂等、保留期清理与 pytest 接口测试；**尚未部署到生产**，客户端端到端上传未跑过。
-- **预设优先级**（后续阶段，本阶段未实现下发与应用）：用户手动校准 > 用户已有明确配置 > 经验证的云端设备预设 > 系统报告与自动识别 > 保守默认。云端预设禁止静默覆盖手动校准。
-- 契约、隐私、部署、测试口径分别见 `docs/display-samples.md`、`docs/display-samples-privacy.md`、`docs/display-samples-deploy.md`、`docs/display-samples-testing.md`；测试样本在 `app/src/test/resources/display-profiles/`，预览与导入工具在 `scripts/display_profile_preview.py`、`scripts/import_display_samples.py`。
+- 校准细节与恢复策略见 `docs/screen-calibration.md`；离线几何测试样本在 `app/src/test/resources/display-profiles/`，预览工具在 `scripts/display_profile_preview.py`。涉及服务端上报的可选扩展经 `OptionalFeatures` 门面由私有仓提供。
