@@ -18,7 +18,6 @@ import com.RobinNotBad.BiliClient.api.PlayerApi
 import com.RobinNotBad.BiliClient.api.VipApi
 import com.RobinNotBad.BiliClient.model.LocalVideo
 import com.RobinNotBad.BiliClient.model.PlayerData
-import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
@@ -53,6 +52,9 @@ class QualityChooserActivity : BaseActivity() {
     // 与 [batchPick] 只差追加档位：多 P 缓存页自己逐 P 入队、每 P 各取一次流，
     // 所以仍要「仅音频」与三个强制档。
     private var pickSubmission = false
+
+    /** 已开始入队并准备关页；挡住离开前的重复点击，失败时复位。 */
+    private var submitting = false
 
     // 强制高分辨率选项：qn值 -> 显示名称
     private val forcedQualityMap = linkedMapOf(
@@ -146,7 +148,8 @@ class QualityChooserActivity : BaseActivity() {
                             sample = batchPick || pickSubmission, audioLast = !batchPick)
                         runOnUiThread {
                             sample = playerData.dashData
-                            adapter.nameList = rows
+                            adapter.nameList = rows.names
+                            adapter.trailingList = rows.sizes
                         }
                     } catch (e: Exception) {
                         runOnUiThread { MsgUtil.showMsg(UiText.of("清晰度列表获取失败！")) }
@@ -169,6 +172,8 @@ class QualityChooserActivity : BaseActivity() {
                             finishWithAudioOnly(qns!![0])
                             return@OnItemClickListener
                         }
+                        if (submitting || isFinishing || isDestroyed) return@OnItemClickListener
+                        submitting = true
                         val audioSample = sample
                         CenterThreadPool.run {
                             try {
@@ -183,19 +188,22 @@ class QualityChooserActivity : BaseActivity() {
                                 }
 
                                 if (playerData.audioUrl == null || playerData.audioUrl!!.isEmpty()) {
-                                    runOnUiThread { MsgUtil.showMsg(UiText.of("该视频没有可用的音频流")) }
+                                    runOnUiThread {
+                                        submitting = false
+                                        MsgUtil.showMsg(UiText.of("该视频没有可用的音频流"))
+                                    }
                                     return@run
                                 }
 
                                 val qn = playerData.qn
                                 runOnUiThread {
-                                    confirmCache(videoInfo, page, qn, getString(R.string.cache_quality_audio_only),
-                                        resolved = playerData, audioOnly = true) {
-                                        PlayerApi.startDownloadingSelectedAudio(videoInfo, page, qn, playerData)
-                                    }
+                                    if (isFinishing || isDestroyed) return@runOnUiThread
+                                    PlayerApi.startDownloadingSelectedAudio(videoInfo, page, qn, playerData)
+                                    finish()
                                 }
                             } catch (e: Exception) {
                                 runOnUiThread {
+                                    submitting = false
                                     MsgUtil.showMsg(UiText.fmt("获取音频信息失败：%1\$s", e.message))
                                     e.printStackTrace()
                                 }
@@ -217,6 +225,8 @@ class QualityChooserActivity : BaseActivity() {
                             return@OnItemClickListener
                         }
 
+                        if (submitting || isFinishing || isDestroyed) return@OnItemClickListener
+                        submitting = true
                         CenterThreadPool.run {
                             try {
                                 // 1080P高码率(112)与4K(120)仅大会员可下载，其余强制项无需校验
@@ -224,6 +234,7 @@ class QualityChooserActivity : BaseActivity() {
                                     val vipInfo = VipApi.getVipInfo()
                                     if (!vipInfo.isVip) {
                                         runOnUiThread {
+                                            submitting = false
                                             MsgUtil.showMsg("${qualityName}仅大会员可下载喵~")
                                         }
                                         return@run
@@ -237,17 +248,19 @@ class QualityChooserActivity : BaseActivity() {
                                 if (success) {
                                     // 获取成功，使用DASH格式下载
                                     runOnUiThread {
-                                        confirmCache(videoInfo, page, targetQn, qualityName, resolved = playerData) {
-                                            PlayerApi.startDownloading(videoInfo, page, targetQn)
-                                        }
+                                        if (isFinishing || isDestroyed) return@runOnUiThread
+                                        PlayerApi.startDownloading(videoInfo, page, targetQn)
+                                        finish()
                                     }
                                 } else {
                                     runOnUiThread {
+                                        submitting = false
                                         MsgUtil.showMsg("该视频不支持${qualityName}分辨率，下载失败")
                                     }
                                 }
                             } catch (e: Exception) {
                                 runOnUiThread {
+                                    submitting = false
                                     MsgUtil.showMsg("获取${qualityName}失败：${e.message}")
                                     e.printStackTrace()
                                 }
@@ -260,16 +273,10 @@ class QualityChooserActivity : BaseActivity() {
                             finishWithPick(qn, qualityLabels.getOrNull(position))
                             return@OnItemClickListener
                         }
-                        val label = qualityLabels.getOrNull(position) ?: LocalVideo.getQualityLabel(qn)
-                        val preview = if (qn > 64) sample?.let {
-                            videoInfo.toPlayerData(page).apply {
-                                this.qn = qn
-                                dashData = it
-                            }
-                        } else null
-                        confirmCache(videoInfo, page, qn, label, resolved = preview) {
-                            PlayerApi.startDownloading(videoInfo, page, qn)
-                        }
+                        if (submitting || isFinishing || isDestroyed) return@OnItemClickListener
+                        submitting = true
+                        PlayerApi.startDownloading(videoInfo, page, qn)
+                        finish()
                     }
                 }
 
@@ -279,38 +286,20 @@ class QualityChooserActivity : BaseActivity() {
         }
     }
 
-    /** 大小只用于列表展示，选择结果与确认弹窗仍使用原始档位名称。 */
+    /** 档位名称放左侧、预计大小放每行最右侧；大小只用于展示，点击后直接按原始档位入队。 */
     private fun sizeRows(labels: List<String>, values: IntArray, dash: DashData?,
-                         sample: Boolean, audioLast: Boolean = false): List<String> {
+                         sample: Boolean, audioLast: Boolean = false): QualityRows {
         val template = if (sample) R.string.text_cache_size_sample else R.string.text_cache_size_row
-        return labels.mapIndexed { index, label ->
+        val sizes = labels.mapIndexed { index, _ ->
             val audio = audioLast && index == labels.lastIndex
             val bytes = CacheSizeEstimate.row(dash, values.getOrNull(index), audio)
-            val size = if (bytes == null) getString(R.string.text_cache_size_missing)
+            if (bytes == null) getString(R.string.text_cache_size_missing)
                 else getString(template, Formatter.formatFileSize(this, bytes))
-            getString(R.string.text_cache_size_label, label, size)
         }
+        return QualityRows(labels, sizes)
     }
 
-    private var previewOpen = false
-
-    private fun confirmCache(
-        info: VideoInfo, page: Int, qn: Int, label: String,
-        resolved: PlayerData? = null, audioOnly: Boolean = false, enqueue: () -> Unit
-    ) {
-        // 仅音频和强制档已经为校验拿过元数据，复用它；旧下载器只取首段，不能套用新版的估算。
-        val size = {
-            val legacy = !audioOnly && SharedPreferencesUtil.getBoolean("dev_download_old", false)
-            if (resolved != null && !legacy) CacheSizePreview.resolved(resolved, audioOnly)
-            else CacheSizePreview.read(info.toPlayerData(page).also { it.qn = qn }, audioOnly, legacy)
-        }
-        if (isFinishing || isDestroyed || previewOpen) return
-        previewOpen = true
-        CacheSizePreview.confirm(this, label, listOf(size), onClosed = { previewOpen = false }) {
-            enqueue()
-            finish()
-        }
-    }
+    private data class QualityRows(val names: List<String>, val sizes: List<String>)
 
     /**
      * 番剧清晰度列表：走 pgc 取流接口自己带回来的 accept_quality / accept_description。
@@ -364,7 +353,10 @@ class QualityChooserActivity : BaseActivity() {
             qns = values
             qualityLabels = labels
             val rows = sizeRows(labels, values, sampleDash, sample = true)
-            runOnUiThread { adapter.nameList = rows }
+            runOnUiThread {
+                adapter.nameList = rows.names
+                adapter.trailingList = rows.sizes
+            }
         }
         adapter.onItemClickListener = OnItemClickListener { position ->
             val qn = qns?.getOrNull(position) ?: return@OnItemClickListener

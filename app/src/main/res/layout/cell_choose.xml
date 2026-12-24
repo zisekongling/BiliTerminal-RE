@@ -12,8 +12,8 @@
     app:layout_constraintTop_toTopOf="parent">
 
     <!-- 26.11.29：选集行右侧加时长槽位（多 P 选集界面每集标时长）。
-         只有 PageChooseAdapter 会填它，其它复用这份布局的列表（搜索建议、历史、清晰度选择、
-         通用选择页）从不赋值，控件保持 gone，显示与改动前一致。
+         PageChooseAdapter 填时长，QualityChooseAdapter 复用同一槽位放预计缓存大小。
+         其它复用这份布局的列表（搜索建议、历史、通用选择页）从不赋值，控件保持 gone。
          标题改成 0dp + weight=1：手表方屏窄，标题占满剩余宽度、时长贴右边不被挤出屏幕。 -->
     <LinearLayout
         android:layout_width="match_parent"

@@ -436,7 +436,6 @@
     <string name="text_cache_size_row">约 %1$s</string>
     <string name="text_cache_size_sample">样本约 %1$s</string>
     <string name="text_cache_size_missing">大小未知</string>
-    <string name="text_cache_size_label">%1$s\n%2$s</string>
     <string name="text_cache_size_selection">%1$s · 已选 %2$d 项</string>
     <string name="text_cache_size_loading">正在估算媒体大小，可直接开始缓存。</string>
     <string name="text_cache_size_unknown">预计缓存大小：未知。仍可开始缓存。</string>
