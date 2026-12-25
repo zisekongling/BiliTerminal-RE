@@ -86,11 +86,11 @@ import org.greenrobot.eventbus.ThreadMode
 /**
  * 圆屏顶栏（`player_ui_round`）的标题几何：距顶边距离、标题块目标宽度、右侧按钮预留宽度（dp）。
  *
- * 19dp 是设计稿 `design/watch-bars/spec.html` 定的两行布局：时钟行占 0~16dp、标题行 19~33dp。
- * 块宽目标 116dp，实际取「该行弦宽」（180dp 圆盘上第 19dp 处弦宽约 110dp）；顶栏右侧另有关闭 /
+ * 标题最早从 17dp 开始，实际位置按时钟底边避让。
+ * 块宽目标 116dp，实际取该行弦宽；顶栏右侧另有关闭 /
  * 分享 / 刷新按钮的页面再把块宽减掉 [ROUND_TITLE_SIBLING_DP]，避免标题居中后压到按钮上。
  */
-private const val ROUND_TITLE_TOP_DP = 19f
+private const val ROUND_TITLE_TOP_DP = 17f
 private const val ROUND_TITLE_BLOCK_DP = 116f
 private const val ROUND_TITLE_SIBLING_DP = 48f
 
@@ -98,7 +98,7 @@ private const val ROUND_TITLE_SIBLING_DP = 48f
 private const val ROUND_CLOCK_TOP_DP = 4f
 
 /** 圆屏下标题与时钟之间的间距（dp）。 */
-private const val ROUND_TITLE_GAP_DP = 3f
+private const val ROUND_TITLE_GAP_DP = 1f
 
 open class BaseActivity : AppCompatActivity() {
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
@@ -601,7 +601,7 @@ open class BaseActivity : AppCompatActivity() {
                         RoundGeometry.fitWidthPx(window_width, wantedPx, titleTopPx.toFloat())
                     pagename.setPadding(0, 0, 0, 0)
                     // 时钟的真实高度由字体 / 主题决定（同一份布局在经典风格里时钟更大），
-                    // 固定 19dp 只是「时钟在最矮时」的下限：排完版再按时钟底边把标题往下推一次。
+                    // 初始位置只是下限，排完版再按时钟底边把标题往下推一次。
                     pagename.post {
                         val clockView = clock ?: return@post
                         val lp = pagename.layoutParams as? RelativeLayout.LayoutParams ?: return@post

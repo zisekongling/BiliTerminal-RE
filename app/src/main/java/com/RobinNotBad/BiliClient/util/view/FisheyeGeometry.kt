@@ -8,12 +8,19 @@ internal object FisheyeGeometry {
     fun round(p: ScreenProfile?) =
         p?.shape == ScreenProfile.Shape.CIRCLE || p?.shape == ScreenProfile.Shape.ELLIPSE
 
-    /**
-     * 求一行以自身中心等比缩放、四角仍在椭圆中的最大比例。中心在圆心的一行几乎用满直径。
-     * 归一化后，最远角的椭圆方程为 (x+s*u)^2+(y+s*v)^2=1；不需要二分或逐像素取样。
-     * 行中心已滚出轮廓时，只留极小的过渡预览；它可滚到中央正常阅读和操作。
-     */
+    private const val EDGE = .8f
+
+    /** 中部完整显示；接近边缘时平滑减缓缩放，让卡片保持可辨认的大小滑出屏幕。 */
     fun scale(p: ScreenProfile, x: Int, y: Int, w: Int, h: Int): Float {
+        val fit = fittedScale(p, x, y, w, h)
+        if (fit >= .9f) return fit
+        // 在 0.7 到 0.9 之间用二次曲线连接水平段和原曲线，两端斜率连续。
+        val t = ((fit - .7f) / .2f).coerceAtLeast(0f)
+        return EDGE + .1f * t * t
+    }
+
+    /** 最远角满足 (x+s*u)^2+(y+s*v)^2=1 时，整行恰好内接椭圆。 */
+    fun fittedScale(p: ScreenProfile, x: Int, y: Int, w: Int, h: Int): Float {
         if (!round(p) || w <= 0 || h <= 0 || p.w <= 0 || p.h <= 0) return 1f
         val cx = abs((2.0 * (x - p.left) + w) / p.w - 1)
         val cy = abs((2.0 * (y - p.top) + h) / p.h - 1)
@@ -22,8 +29,8 @@ internal object FisheyeGeometry {
         val a = u*u + v*v
         val b = cx*u + cy*v
         val room = 1 - cx*cx - cy*cy
-        if (room <= 0.0) return 0.01f
-        return (room / (sqrt(b*b + a*room) + b)).coerceIn(0.01, 1.0).toFloat()
+        if (room <= 0.0) return 0f
+        return (room / (sqrt(b*b + a*room) + b)).coerceAtMost(1.0).toFloat()
     }
 
     /** 仅对有界且独立滚动的列表放首尾余量，排除被外层滚动的内容型列表。 */
@@ -42,6 +49,10 @@ internal object FisheyeGeometry {
     ) = alreadyStable || fontScale >= 1.3f ||
         freshMeasure && rowHeight > 0 && rowHeight >= screenHeight * .5f
 
-    /** 两端只在首末行外放滚动余量，使它们也能滚到屏幕中部。 */
+    /** 八成直径的弦距顶端两成屏高。已有顶栏和内边距占用的空间不再重复留白。 */
+    fun firstInset(p: ScreenProfile, listStart: Int) =
+        (p.top + p.h / 5 - listStart).coerceAtLeast(0)
+
+    /** 末项仍可滚到中央，方便阅读和点击。 */
     fun runway(distance: Int, rowHeight: Int): Int = (distance - rowHeight / 2).coerceAtLeast(0)
 }

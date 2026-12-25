@@ -117,7 +117,7 @@ internal class CalibratedFisheye private constructor(
         val h = row.measuredHeight
         val localCenter = (p.top + p.h/2 - xy[1]).coerceIn(list.paddingTop, maxOf(list.paddingTop, list.height-list.paddingBottom))
         out.set(if (l + r < end - start) l else 0,
-            if (pos == 0) FisheyeGeometry.runway(localCenter-list.paddingTop,h) else 0,
+            if (pos == 0) FisheyeGeometry.firstInset(p, xy[1] + list.paddingTop) else 0,
             if (l + r < end - start) r else 0,
             if (pos >= 0 && pos == count-1) FisheyeGeometry.runway(list.height-list.paddingBottom-localCenter,h) else 0)
     }

@@ -12,15 +12,16 @@ class FisheyeGeometryTest {
         assertEquals(1f,s,0f)
         val widths = listOf(209,270,310,350,390).map { 450*FisheyeGeometry.scale(circle,8,it,450,48) }
         assertTrue(widths.zipWithNext().all { (a,b) -> a > b })
-        assertTrue(widths.first() > circle.w*.95 && widths.last() < circle.w*.72)
+        assertTrue(widths.first() > circle.w*.95)
+        assertEquals(450*.8f, widths.last(), .01f)
     }
 
-    @Test fun everyCornerOfTheProjectedVisibleRowsAndPointsOnThemStayInside() {
+    @Test fun fittedScaleKeepsAllCornersInsideBeforeEdgePreview() {
         val p = ScreenProfile(512, 580, 0, ScreenProfile.Shape.ELLIPSE, 30, 24, 12, 40)
         for (x in listOf(35, 52, 86)) for (h in listOf(30, 54, 82, 124)) {
             val w = 438 - x
             for (y in 35..430 step 5) {
-                val s = FisheyeGeometry.scale(p,x,y,w,h)
+                val s = FisheyeGeometry.fittedScale(p,x,y,w,h)
                 assertTrue(s > 0 && s <= 1)
                 val cx = x+w*.5; val cy=y+h*.5
                 for (i in listOf(-1,1)) for (j in listOf(-1,1)) {
@@ -89,10 +90,25 @@ class FisheyeGeometryTest {
         }
     }
 
-    @Test fun firstAndLastRowsCanEnterOpticalCentreWithoutAddingGapsBetweenRows() {
+    @Test fun edgePreviewShrinksContinuouslyAndNeverBecomesAMiniature() {
+        for (h in listOf(48, 108, 130)) {
+            var last = 1f
+            for (y in (466-h)/2..466) {
+                val s = FisheyeGeometry.scale(circle, 8, y, 450, h)
+                assertTrue(s in .8f..last)
+                assertTrue(last - s < .01f)
+                last = s
+            }
+            assertEquals(.8f, last, 0f)
+        }
+    }
+
+    @Test fun headerConsumesFirstInsetAndLastRowCanStillReachCentre() {
         val center = 233
         val start = 110; val end = 397; val h=51
-        assertTrue(abs(start + FisheyeGeometry.runway(center-start,h)+h/2 - center) <= 1)
+        assertEquals(0, FisheyeGeometry.firstInset(circle, start))
+        assertEquals(93, FisheyeGeometry.firstInset(circle, 0))
+        assertEquals(13, FisheyeGeometry.firstInset(circle, 80))
         assertTrue(abs(end - FisheyeGeometry.runway(end-center,h)-h/2 - center) <= 1)
         assertEquals(0,FisheyeGeometry.runway(100,400))
     }
