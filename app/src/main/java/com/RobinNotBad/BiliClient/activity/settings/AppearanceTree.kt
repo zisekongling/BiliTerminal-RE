@@ -66,7 +66,7 @@ object AppearanceTree {
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
         UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, CALIBRATION, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
-        CALIBRATION_STATE, CALIBRATION_BAND, CALIBRATION_RECOVER,
+        CALIBRATION_STATE, CALIBRATION_BAND, CALIBRATION_RECOVER, CALIBRATION_REGION,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -302,6 +302,11 @@ object AppearanceTree {
             "screen_calibration", GROUP_LAYOUT, Kind.NAV, R.string.setting_screen_calibration,
             R.string.desc_screen_calibration, icon = R.drawable.icon_setting_layout_size,
             effect = Effect.CALIBRATION, keywords = "屏幕 校准 圆角 R角 边界 圆屏 词典笔"
+        ),
+        Node(
+            "screen_calibration_region", GROUP_LAYOUT, Kind.NAV, R.string.cal_region_title,
+            R.string.cal_region_desc, icon = R.drawable.icon_setting_layout_size,
+            effect = Effect.CALIBRATION_REGION, keywords = "显示 选区 安全框 轮廓 临时 预览"
         ),
         // 校准读出来的状态必须能被看见：损坏、分辨率变化后的「待确认」、自动回退都要在这里给出提示与出口。
         Node(

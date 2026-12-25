@@ -276,6 +276,7 @@ class SettingGroupActivity : RefreshListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        if (savedInstanceState != null) intent.removeExtra(CalibrationGuidePolicy.OPEN)
         val groupType = intent.getStringExtra("group_type")
         val groupTitle = intent.getStringExtra("group_title") ?: ""
         if (groupType == null) {
@@ -1016,6 +1017,24 @@ class SettingGroupActivity : RefreshListActivity() {
 
     private var calibrationDialog: CalibrationDialog? = null
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && intent.getStringExtra("group_type") == AppearanceTree.GROUP_LAYOUT &&
+            intent.getBooleanExtra(CalibrationGuidePolicy.OPEN, false)) {
+            intent.removeExtra(CalibrationGuidePolicy.OPEN)
+            openCalibration()
+        }
+    }
+
+    private fun openCalibration() {
+        CalibrationRegionOverlay.stop()
+        if (isFinishing || isDestroyed || calibrationDialog?.isShowing == true) return
+        calibrationDialog = CalibrationDialog(this).apply {
+            setOnDismissListener { calibrationDialog = null }
+            show()
+        }
+    }
+
     override fun onDestroy() {
         calibrationDialog?.dismiss()
         calibrationDialog = null
@@ -1034,12 +1053,9 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
-            AppearanceTree.Effect.CALIBRATION -> {
-                calibrationDialog = CalibrationDialog(this).apply {
-                    setOnDismissListener { calibrationDialog = null }
-                    show()
-                }
-            }
+            AppearanceTree.Effect.CALIBRATION -> openCalibration()
+            AppearanceTree.Effect.CALIBRATION_REGION ->
+                CalibrationRegionOverlay.toggle(this)
             AppearanceTree.Effect.CALIBRATION_STATE -> showCalibrationStateDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
