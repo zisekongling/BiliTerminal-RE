@@ -107,8 +107,12 @@ class CalibrationRegionJourneyTest {
         val p = screen.copy(shape = ScreenProfile.Shape.ELLIPSE,
             left = screen.width/16, top = screen.height/16, right = screen.width/16, bottom = screen.height/16)
         withProfile(p.encode()) {
+            // Match SettingsIndex.openGroup: NAV rows do not have a setting key, so the
+            // localized title is the real search/scroll target (not the AppearanceTree id).
             val intent = Intent(ctx, SettingGroupActivity::class.java)
-                .putExtra("group_type", "layout_size").putExtra("highlight_id", "screen_calibration_region")
+                .putExtra("group_type", "layout_size")
+                .putExtra("group_title", ctx.getString(R.string.setting_group_layout_size))
+                .putExtra("highlight", ctx.getString(R.string.cal_region_title))
             ActivityScenario.launch<SettingGroupActivity>(intent).use { scene ->
                 fun targetRow(a: SettingGroupActivity): View? {
                     val list = a.findViewById<RecyclerView>(R.id.recyclerView)
