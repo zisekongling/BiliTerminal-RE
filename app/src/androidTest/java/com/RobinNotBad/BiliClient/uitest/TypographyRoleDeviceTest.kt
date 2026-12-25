@@ -9,6 +9,13 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
+import com.RobinNotBad.BiliClient.activity.ListChooseActivity
+import com.RobinNotBad.BiliClient.activity.settings.SettingMainActivity
+import com.RobinNotBad.BiliClient.adapter.message.MessageSettingsAdapter
+import com.RobinNotBad.BiliClient.model.SettingSection
+import com.RobinNotBad.BiliClient.model.message.MessageSettingItem
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,6 +23,11 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.SubtitleAdapter
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.adapter.video.VideoCardHolder
+import com.RobinNotBad.BiliClient.adapter.video.CacheListAdapter
+import com.RobinNotBad.BiliClient.adapter.video.DownloadAdapter
+import com.RobinNotBad.BiliClient.model.LocalVideo
+import com.RobinNotBad.BiliClient.model.VideoFolder
+import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.model.SubtitleLink
 import com.RobinNotBad.BiliClient.tutorial.PlayerButtonGuideActivity
 import com.RobinNotBad.BiliClient.ui.appearance.CardStyle
@@ -51,18 +63,21 @@ class TypographyRoleDeviceTest {
         }
     }
 
-    private fun context(style: String, width: Int, scale: Float, round: Boolean): Context {
+    private fun context(style: String, width: Int, scale: Float, round: Boolean, light: Boolean = false): Context {
         val base = inst.targetContext
         val conf = Configuration(base.resources.configuration).apply {
             screenWidthDp = width; smallestScreenWidthDp = width; screenHeightDp = width
             fontScale = scale
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (light) Configuration.UI_MODE_NIGHT_NO else Configuration.UI_MODE_NIGHT_YES
             screenLayout = (screenLayout and Configuration.SCREENLAYOUT_ROUND_MASK.inv()) or
                 if (round) Configuration.SCREENLAYOUT_ROUND_YES else Configuration.SCREENLAYOUT_ROUND_NO
         }
-        val ctx = ContextThemeWrapper(base.createConfigurationContext(conf), R.style.Theme_BiliClient)
+        val ctx = ContextThemeWrapper(base.createConfigurationContext(conf),
+            if (light) R.style.Theme_BiliClient_Light else R.style.Theme_BiliClient_Dark)
         val palette = UiStyle.paletteResId(style = style)
         if (palette != 0) ctx.theme.applyStyle(palette, true)
-        val overlay = UiStyle.overlayResId(style, false)
+        val overlay = UiStyle.overlayResId(style, light)
         if (overlay != 0) ctx.theme.applyStyle(overlay, true)
         return ctx
     }
@@ -101,6 +116,8 @@ class TypographyRoleDeviceTest {
             Triple(R.layout.cell_setting_note, R.id.setting_note_text, R.attr.reBiliTextSizeCardCaption),
             Triple(R.layout.item_player_button_guide, R.id.guide_title, R.attr.reBiliTextSizeCardTitle),
             Triple(R.layout.item_player_button_guide, R.id.guide_body, R.attr.reBiliTextSizeCardCaption),
+            Triple(R.layout.cell_group_header, R.id.group_title, R.attr.reBiliTextSizeCardTitle),
+            Triple(R.layout.cell_group_header, R.id.group_desc, R.attr.reBiliTextSizeCardCaption),
             Triple(R.layout.cell_setting_nav, R.id.nav_title, R.attr.reBiliTextSizeCardTitle),
             Triple(R.layout.cell_setting_nav, R.id.nav_desc, R.attr.reBiliTextSizeCardCaption)
         )
@@ -190,7 +207,7 @@ class TypographyRoleDeviceTest {
     }
 
 
-    /** 真正的设置行 holder 会在严格 M3 绑定时覆盖 XML；不要把这批有意差异当回归。 */
+    /** 真正设置列表的数据绑定；覆盖回收复用后可能重新赋字号的路径。 */
     @Test fun settingsFormControlsKeepRolesAfterHolderCreation() {
         val samples = Samples()
         data class Role(val id: Int, val attr: Int, val strict: Int = 0)
@@ -199,34 +216,183 @@ class TypographyRoleDeviceTest {
         val body = R.attr.reBiliTextSizeBody
         val groupTitle = R.dimen.strict_label_medium
         val inputSize = R.dimen.strict_body_medium
+        val smallLabel = R.dimen.strict_label_small
+        val key = "typography_test_"
         val groups = listOf(
-            SettingsAdapter.TYPE_CHOOSE to listOf(Role(R.id.setting_choose_name, title, groupTitle),
-                Role(R.id.setting_choose_chocola, body, groupTitle), Role(R.id.setting_choose_vanilla, body, groupTitle),
-                Role(R.id.setting_choose_desc, cap)),
-            SettingsAdapter.TYPE_INPUT_INT to listOf(Role(R.id.setting_input_name, title, groupTitle),
-                Role(R.id.setting_input_edittext, body, inputSize), Role(R.id.setting_input_desc, cap)),
-            SettingsAdapter.TYPE_PAIR_INPUT to listOf(Role(R.id.setting_pair_name, title, groupTitle),
-                Role(R.id.setting_pair_first, body, inputSize), Role(R.id.setting_pair_second, body, inputSize),
-                Role(R.id.setting_pair_desc, cap)),
-            SettingsAdapter.TYPE_TRIPLE_INPUT to listOf(Role(R.id.setting_triple_name, title, groupTitle),
-                Role(R.id.setting_triple_first, body, inputSize), Role(R.id.setting_triple_second, body, inputSize),
-                Role(R.id.setting_triple_third, body, inputSize), Role(R.id.setting_triple_desc, cap)),
-            SettingsAdapter.TYPE_SWITCH to listOf(Role(R.id.setting_switch_desc, cap, R.dimen.strict_label_small))
+            SettingSection("nav", "导航", "", "说明", "", SettingsAdapter.NavExtra(R.drawable.icon_setting_ui, {}))
+                to listOf(Role(R.id.nav_title, title, groupTitle), Role(R.id.nav_desc, cap, smallLabel)),
+            SettingSection("choose", "二选一", key + "choose", "说明", "true", arrayOf("一", "二"))
+                to listOf(Role(R.id.setting_choose_name, title, groupTitle), Role(R.id.setting_choose_chocola, body, groupTitle),
+                    Role(R.id.setting_choose_vanilla, body, groupTitle), Role(R.id.setting_choose_desc, cap)),
+            SettingSection("input_int", "输入", key + "input", "说明", "10")
+                to listOf(Role(R.id.setting_input_name, title, groupTitle), Role(R.id.setting_input_edittext, body, inputSize),
+                    Role(R.id.setting_input_desc, cap)),
+            SettingSection("pair_input", "双输入", key + "pair", "说明", "",
+                SettingsAdapter.PairInputExtra(key + "a", key + "b", 1, 2) { _, _ -> })
+                to listOf(Role(R.id.setting_pair_name, title, groupTitle), Role(R.id.setting_pair_first, body, inputSize),
+                    Role(R.id.setting_pair_second, body, inputSize), Role(R.id.setting_pair_desc, cap)),
+            SettingSection("triple_input", "三输入", key + "triple", "说明", "",
+                SettingsAdapter.TripleInputExtra(key + "a", key + "b", key + "c", 1, 2, 3) { _, _ -> })
+                to listOf(Role(R.id.setting_triple_name, title, groupTitle), Role(R.id.setting_triple_first, body, inputSize),
+                    Role(R.id.setting_triple_second, body, inputSize), Role(R.id.setting_triple_third, body, inputSize),
+                    Role(R.id.setting_triple_desc, cap)),
+            SettingSection("switch", "开关", key + "switch", "说明", "false", SettingsAdapter.SwitchExtra(readValue = { false }))
+                to listOf(Role(R.id.setting_switch, title, groupTitle), Role(R.id.setting_switch_desc, cap, smallLabel)),
+            SettingSection("list_choose", "列表选项", key + "list", "说明", "a",
+                SettingsAdapter.ListChooseHolder.ListChooseExtra(listOf("一", "二"), listOf("a", "b")))
+                to listOf(Role(R.id.setting_list_choose_name, title, groupTitle), Role(R.id.setting_list_choose_value, cap, smallLabel),
+                    Role(R.id.setting_list_choose_desc, cap)),
+            SettingSection("note", "", "", "辅助说明", "") to listOf(Role(R.id.setting_note_text, cap))
         )
         withStyle { style ->
             inst.runOnMainSync {
-                for (scale in listOf(1f, 2f)) {
-                    val ctx = context(style, 233, scale, true)
-                    val adapter = SettingsAdapter(ctx, emptyList())
-                    for ((type, roles) in groups) {
-                        val view = adapter.onCreateViewHolder(FrameLayout(ctx), type).itemView
-                        for ((id, attr, strict) in roles) {
-                            val t = view.findViewById<TextView>(id)
-                            val expected = if (style == UiStyle.STRICT && strict != 0) ctx.resources.getDimension(strict)
-                                else attrPx(ctx, attr)
-                            samples.check("$style 设置表单 ×$scale ${ctx.resources.getResourceEntryName(id)}", expected, t.textSize)
+                data class Profile(val width: Int, val round: Boolean, val scale: Float, val light: Boolean)
+                for ((width, round, scale, light) in listOf(
+                    Profile(189, true, .75f, false), Profile(233, false, 1f, false),
+                    Profile(233, true, 2f, true), Profile(320, false, 1f, true),
+                    Profile(189, true, 2f, false), Profile(320, false, 2f, false))) {
+                    val ctx = context(style, width, scale, round, light)
+                    val standard = style == UiStyle.M3 || style == UiStyle.CLASSIC
+                    if (standard) {
+                        for ((attr, dimen) in listOf(title to R.dimen.text_subtitle,
+                            body to R.dimen.text_body, cap to R.dimen.text_caption)) {
+                            // 独立的尺寸标尺，不以各风格自己的角色为预期，否则经典仍可能整体偏小。
+                            samples.check("$style role=$attr ${width}dp ×$scale light=$light",
+                                ctx.resources.getDimension(dimen), attrPx(ctx, attr))
                         }
                     }
+                    val rows = groups.map { it.first } + SettingSection("button", "按钮", "", "", "",
+                        SettingsAdapter.ButtonExtra {})
+                    val adapter = SettingsAdapter(ctx, rows)
+                    val parent = FrameLayout(ctx)
+                    for ((index, group) in groups.withIndex()) {
+                        val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(index))
+                        adapter.onBindViewHolder(holder, index)
+                        // 再绑定一遍同型 holder（滚动复用），避免只验证 inflate 的临时值。
+                        adapter.onBindViewHolder(holder, index)
+                        for ((id, attr, strict) in group.second) {
+                            val t = holder.itemView.findViewById<TextView>(id)
+                            val expected = if (style == UiStyle.STRICT && strict != 0) ctx.resources.getDimension(strict)
+                                else attrPx(ctx, attr)
+                            samples.check("$style 设置行 ${width}dp ×$scale light=$light ${ctx.resources.getResourceEntryName(id)}",
+                                expected, t.textSize)
+                        }
+                    }
+                    val msg = MessageSettingsAdapter(ctx, listOf(MessageSettingItem(key + "msg",
+                        "消息开关", "说明", MessageSettingItem.TYPE_SWITCH, false, null)), null)
+                    val mh = msg.onCreateViewHolder(parent, msg.getItemViewType(0))
+                    msg.onBindViewHolder(mh, 0)
+                    samples.check("$style 消息开关 ×$scale", if (style == UiStyle.STRICT)
+                        ctx.resources.getDimension(groupTitle) else attrPx(ctx, title),
+                        mh.itemView.findViewById<TextView>(R.id.setting_switch).textSize)
+                    if (standard) {
+                        val index = rows.lastIndex
+                        val btn = adapter.onCreateViewHolder(parent, adapter.getItemViewType(index))
+                        adapter.onBindViewHolder(btn, index)
+                        val button = btn.itemView as TextView
+                        assertEquals(TextViewCompat.AUTO_SIZE_TEXT_TYPE_UNIFORM, TextViewCompat.getAutoSizeTextType(button))
+                        val sizes = TextViewCompat.getAutoSizeTextAvailableSizes(button)
+                        assertTrue("保留自动缩字候选", sizes.first() < sizes.last())
+                        samples.check("$style 设置按钮上限 ×$scale", attrPx(ctx, title), sizes.last().toFloat())
+                        val select = ListChooseActivity.Adapter(ctx, 0)
+                        select.setNameList(listOf("选项"))
+                        val holder = select.onCreateViewHolder(parent, 0)
+                        select.onBindViewHolder(holder, 0)
+                        samples.check("$style 实际选择项 ×$scale", attrPx(ctx, title), holder.folder_name.textSize)
+                        val guide = LayoutInflater.from(ctx).inflate(R.layout.card_screen_calibration_guide, parent, false)
+                        val guideTitle = guide.findViewById<TextView>(R.id.cal_guide_title)
+                        val guideDesc = guide.findViewById<TextView>(R.id.cal_guide_desc)
+                        StandardTypography.applyRole(guideTitle, title)
+                        StandardTypography.applyRole(guideDesc, cap)
+                        samples.check("$style 校准介绍标题 ×$scale", attrPx(ctx, title), guideTitle.textSize)
+                        samples.check("$style 校准介绍说明 ×$scale", attrPx(ctx, cap), guideDesc.textSize)
+                    }
+                }
+            }
+        }
+        samples.finish()
+    }
+
+    /** 同一个缓存列表实际生成两种卡，绑定后统一主/辅标签并保持紧屏封顶。 */
+    @Test fun boundCacheAndDownloadCardsUseStandardRoles() {
+        val samples = Samples()
+        val key = FolderPagePrefs.ENABLE
+        val before = prefs.all[key] as? Boolean
+        try {
+            assertTrue(prefs.edit().putBoolean(key, false).commit())
+            withStyle { style ->
+                if (style != UiStyle.CLASSIC && style != UiStyle.M3) return@withStyle
+                inst.runOnMainSync {
+                    for ((width, round) in listOf(189 to true, 233 to false, 320 to false)) {
+                        for (scale in listOf(.75f, 1f, 2f)) {
+                            val ctx = context(style, width, scale, round)
+                            val parent = FrameLayout(ctx)
+                            val adapter = CacheListAdapter(ctx)
+                            val local = LocalVideo().apply { title = "演示视频"; folderName = ""; cover = ""; size = 1024L }
+                            adapter.setData(arrayListOf(VideoFolder("演示文件夹")), arrayListOf(local))
+                            var folders = 0
+                            var videos = 0
+                            val tight = width < 260 || round
+                            val unit = if (tight && scale > 1.25f) context(style, width, 1f, round) else null
+                            fun expected(dimen: Int) = unit?.resources?.getDimension(dimen)?.times(1.25f)
+                                ?: ctx.resources.getDimension(dimen)
+                            for (pos in 0 until adapter.itemCount) {
+                                val holder = adapter.onCreateViewHolder(parent, adapter.getItemViewType(pos))
+                                when (holder) {
+                                    is CacheListAdapter.FolderItemHolder -> {
+                                        adapter.onBindViewHolder(holder, pos)
+                                        folders++
+                                        samples.check("$style 文件夹标题 ×$scale", expected(R.dimen.text_subtitle), holder.folderName.textSize)
+                                        samples.check("$style 文件夹计数 ×$scale", expected(R.dimen.text_caption), holder.folderCount.textSize)
+                                    }
+                                    is CacheListAdapter.VideoItemHolder -> {
+                                        adapter.onBindViewHolder(holder, pos)
+                                        videos++
+                                        samples.check("$style 缓存标题 ×$scale", expected(R.dimen.text_subtitle), holder.title.textSize)
+                                        samples.check("$style 缓存说明 ×$scale", expected(R.dimen.text_caption), holder.extra.textSize)
+                                    }
+                                }
+                            }
+                            assertEquals("文件夹已绑定", 1, folders)
+                            assertEquals("本地视频已绑定", 1, videos)
+                            val downloads = DownloadAdapter(ctx, arrayListOf())
+                            val d = downloads.onCreateViewHolder(parent, 0)
+                            downloads.onBindViewHolder(d, 0)
+                            samples.check("$style 下载占位标题 ×$scale", ctx.resources.getDimension(R.dimen.text_subtitle), d.title.textSize)
+                        }
+                    }
+                }
+            }
+        } finally {
+            val edit = prefs.edit()
+            if (before == null) edit.remove(key) else edit.putBoolean(key, before)
+            assertTrue(edit.commit())
+        }
+        samples.finish()
+    }
+
+    /** 通过真实设置入口验证首页异步挂载后的卡片，而不仅检查裸 XML。 */
+    @Test fun boundSettingsHomeUsesStandardRoles() {
+        val samples = Samples()
+        withStyle { style ->
+            if (style == UiStyle.M3 || style == UiStyle.CLASSIC) {
+                ActivityScenario.launch(SettingMainActivity::class.java).use { scene ->
+                    var ready = false
+                    repeat(30) {
+                        if (!ready) {
+                            scene.onActivity { a ->
+                                val label = a.findViewById<TextView>(R.id.group_title)
+                                val caption = a.findViewById<TextView>(R.id.group_desc)
+                                if (label != null && caption != null) {
+                                    samples.check("$style 首页绑定标题", a.resources.getDimension(R.dimen.text_subtitle), label.textSize)
+                                    samples.check("$style 首页绑定说明", a.resources.getDimension(R.dimen.text_caption), caption.textSize)
+                                    ready = true
+                                }
+                            }
+                            if (!ready) Thread.sleep(100)
+                        }
+                    }
+                    assertTrue("设置分类已挂载 $style", ready)
                 }
             }
         }

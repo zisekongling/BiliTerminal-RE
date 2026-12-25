@@ -23,7 +23,8 @@ class WatchProfilesTest(unittest.TestCase):
     def test_typography_gate_requires_every_instrumented_method(self):
         cls = "com.RobinNotBad.BiliClient.uitest.TypographyRoleDeviceTest"
         methods = ("finalRowSizesMatchTheirOwnRoles", "finalCardTitlesAndDurationsHonorTightCapInEveryStyle",
-                   "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles")
+                   "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles",
+                   "boundSettingsHomeUsesStandardRoles", "boundCacheAndDownloadCardsUseStandardRoles")
         complete = "".join(event(cls + "#" + name, 0) for name in methods) + FINAL
         with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             output = Path(tmp)

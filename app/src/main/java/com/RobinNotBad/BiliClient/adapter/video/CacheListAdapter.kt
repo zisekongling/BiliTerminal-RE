@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.adapter.video
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -562,6 +563,9 @@ class CacheListAdapter(
             }
             TYPE_FOLDER_ITEM -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_video_folder, parent, false)
+                // 文件夹与普通缓存视频同级。先统一语义，再走紧屏原有 1.25 倍封顶。
+                StandardTypography.applyRole(view.findViewById(R.id.folderName), R.attr.reBiliTextSizeCardTitle)
+                StandardTypography.applyRole(view.findViewById(R.id.folderCount), R.attr.reBiliTextSizeCardCaption)
                 com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 FolderItemHolder(view)
             }
@@ -577,6 +581,7 @@ class CacheListAdapter(
             }
             TYPE_VIDEO_ITEM -> {
                 val view = LayoutInflater.from(context).inflate(R.layout.cell_video_local, parent, false)
+                StandardTypography.applyRole(view.findViewById(R.id.text_title), R.attr.reBiliTextSizeCardTitle)
                 com.RobinNotBad.BiliClient.util.view.WatchChrome.capDescendants(view)
                 VideoItemHolder(view)
             }

@@ -36,7 +36,13 @@ public final class TypographyRoleResourceTest {
         {"cell_setting_pair_input", "setting_pair_first", "Body"},
         {"cell_setting_pair_input", "setting_pair_second", "Body"},
         {"cell_setting_pair_input", "setting_pair_desc", "CardCaption"},
+        {"cell_setting_switch", "setting_switch", "CardTitle"},
         {"cell_setting_switch", "setting_switch_desc", "CardCaption"},
+        {"cell_setting_list_choose", "setting_list_choose_name", "CardTitle"},
+        {"cell_setting_list_choose", "setting_list_choose_value", "CardCaption"},
+        {"cell_setting_list_choose", "setting_list_choose_desc", "CardCaption"},
+        {"cell_group_header", "group_title", "CardTitle"},
+        {"cell_group_header", "group_desc", "CardCaption"},
         {"cell_setting_triple_input", "setting_triple_name", "CardTitle"},
         {"cell_setting_triple_input", "setting_triple_first", "Body"},
         {"cell_setting_triple_input", "setting_triple_second", "Body"},
@@ -81,6 +87,48 @@ public final class TypographyRoleResourceTest {
             assertTrue("清单中的控件未找到：" + row[0] + "#" + row[1], matches > 0);
         }
         assertTrue(String.join("\n", mismatches), mismatches.isEmpty());
+    }
+
+    /** 普通 M3 与经典必须同角色同号，不能只检验 XML 与各自主题的自洽。 */
+    @Test public void classicAndM3ShareSemanticTokens() throws Exception {
+        File res = new File("src/main/res");
+        if (!res.isDirectory()) res = new File("app/src/main/res");
+        DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
+        f.setNamespaceAware(true);
+        NodeList overlays = f.newDocumentBuilder().parse(new File(res, "values/themes_ui_style.xml")).getElementsByTagName("style");
+        Element classic = null;
+        for (int i = 0; i < overlays.getLength(); i++) {
+            Element e = (Element) overlays.item(i);
+            if ("ThemeOverlay.ReBili.UiStyle.Classic".equals(e.getAttribute("name"))) classic = e;
+        }
+        assertNotNull(classic);
+        String[] roles = {"PageTitle", "PageClock", "Body", "CardTitle", "CardCaption", "SegmentedLabel"};
+        String[] dims = {"text_topbar", "text_topbar", "text_body", "text_subtitle", "text_caption", "text_body"};
+        for (String path : new String[]{"values/themes_base.xml", "values-notnight/themes_base.xml"}) {
+            NodeList baseStyles = f.newDocumentBuilder().parse(new File(res, path)).getElementsByTagName("style");
+            int found = 0;
+            for (int i = 0; i < baseStyles.getLength(); i++) {
+                Element base = (Element) baseStyles.item(i);
+                if (item(base, "reBiliTextSizeCardTitle").isEmpty()) continue;
+                found++;
+                for (int j = 0; j < roles.length; j++) {
+                    String role = "reBiliTextSize" + roles[j];
+                    String expect = "@dimen/" + dims[j];
+                    assertEquals(path + " " + role, expect, item(base, role));
+                    assertEquals("Classic " + role, expect, item(classic, role));
+                }
+            }
+            assertTrue("未找到字号基座 " + path, found > 0);
+        }
+    }
+
+    private static String item(Element style, String name) {
+        NodeList items = style.getElementsByTagName("item");
+        for (int i = 0; i < items.getLength(); i++) {
+            Element e = (Element) items.item(i);
+            if (name.equals(e.getAttribute("name"))) return e.getTextContent().trim();
+        }
+        return "";
     }
 
     private static String sizeInStyle(DocumentBuilderFactory f, File res, String name, int depth) throws Exception {

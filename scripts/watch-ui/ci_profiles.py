@@ -94,6 +94,7 @@ def check_typography_matrix(adb, output):
     selectors = [suite + "#" + name for name in (
         "finalRowSizesMatchTheirOwnRoles", "finalCardTitlesAndDurationsHonorTightCapInEveryStyle",
         "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles",
+        "boundSettingsHomeUsesStandardRoles", "boundCacheAndDownloadCardsUseStandardRoles",
     )]
     try:
         log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
