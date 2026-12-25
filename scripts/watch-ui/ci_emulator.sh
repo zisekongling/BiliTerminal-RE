@@ -56,4 +56,8 @@ case "$variant" in
   experiment) test_mode+=(--short-experiment) ;;
   *) echo "::error::不支持的测试包类型"; exit 2 ;;
 esac
+# On the existing clean CI AVD, before the profile sweep mutates its physical defaults.
+reading_status=0
+python3 scripts/watch-ui/round_reading_smoke.py "$shape" "$shard" "$variant" "$serial" "$results" || reading_status=$?
 python3 scripts/watch-ui/ci_profiles.py --shape "$shape" --serial "$serial" --output "$results" --shard "$shard" "${test_mode[@]}"
+exit "$reading_status"

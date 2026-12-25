@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity
 
+import com.RobinNotBad.BiliClient.util.view.ReadingViewport
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
@@ -70,6 +71,7 @@ class ListChooseActivity : BaseActivity() {
 
         recyclerView.layoutManager = CustomLinearManager(this)
         recyclerView.adapter = adapter
+        ReadingViewport.choices(recyclerView)
     }
 
     class Adapter(private val context: Context, private val selectedIndex: Int = -1) :
