@@ -2871,4 +2871,5 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 - **本地校准**（`util/view/`）：`ScreenProfile`（`screen_profile_v1`，逗号分隔 13 段版本化键值，字段顺序 width、height、rotation、shapeOrdinal、left、top、right、bottom、topLeftRadius、topRightRadius、bottomRightRadius、bottomLeftRadius）→ `ScreenCalibration`（读写、旋转换算）→ `RoundGeometry` / `RoundInsets` / `ScreenMetrics` / `DialogSizing`（纯函数，几何单测在 `util/view/`）。公共页面走 `BaseActivity`，播放器走 `activity/player/PlayerVideoGeometry.kt`，伪装页走 `activity/disguise/DisguiseRoundPadding.kt`。
 - **按高度收窄的横向安全区间**：`ScreenProfile.band()` 给的是控件实际所在高度上的安全横向区间，用来替掉「整屏内接矩形」这种一刀切的保守做法；圆屏中间区域因此不再整段留白。`band()` 只保证 `atRotation(0..3)`，负数旋转会让 `repeat` 抛 `IllegalArgumentException`。
 - **圆屏排版开关与屏幕校准的关系**：圆屏排版是**个人布局偏好**，屏幕校准是**设备物理轮廓**；校准生效时以校准轮廓为准，圆屏排版只在没有校准数据时兜底，两者不叠加计算，避免和百分比边距重复扣边。
+- **圆屏列表**：`RoundScreenCompat` 优先读取显式布局偏好，缺省采用系统标记和设备判断。`CustomLinearManager` 为鱼眼预留屏外行，`CalibratedFisheye` 以圆心为锚按变换后高度排布，详见[圆屏布局与验收](review/round-screen-space-2026-12-25.md)。
 - 校准细节与恢复策略见 `docs/screen-calibration.md`；离线几何测试样本在 `app/src/test/resources/display-profiles/`，预览工具在 `scripts/display_profile_preview.py`。涉及服务端上报的可选扩展经 `OptionalFeatures` 门面由私有仓提供。

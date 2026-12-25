@@ -22,22 +22,26 @@ internal class CalibratedFisheye private constructor(
         fun owns(v: View) = v is RecyclerView &&
             (v.layoutManager as? com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager)?.fisheye != null
 
-        fun defaultOn(ctx: Context): Boolean {
-            if (!SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, true)) return false
+        fun defaultOn(ctx: Context) = contour(ctx) != null
+
+        private fun contour(ctx: Context, requireBand: Boolean = false): ScreenProfile? {
             val p = ScreenCalibration.current(ctx)
-            return if (p != null) FisheyeGeometry.round(p) else RoundScreenCompat.reportedRound(ctx)
+            if (p != null) return p.takeIf {
+                FisheyeGeometry.round(it) && SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, true) &&
+                    (!requireBand || ScreenBand.enabled(ctx, it))
+            }
+            // 清校准后仍尊重显式开关；系统漏报时复用顶栏的设备判断。
+            if (!RoundScreenCompat.isRoundModeEnabled(ctx)) return null
+            val display = ScreenCalibration.screen(ctx)
+            val shape = FisheyeGeometry.fallbackShape(display.width, display.height, RoundScreenCompat.reportedRound(ctx))
+                ?: return null
+            return display.copy(shape = shape)
         }
 
         private fun profile(ctx: Context): ScreenProfile? {
-            if (PowerSaveManager.isEnabled() || !SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true) ||
-                !SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, true)) return null
-            val saved = ScreenCalibration.current(ctx)
-            if (saved != null) return saved.takeIf { FisheyeGeometry.round(it) && ScreenBand.enabled(ctx, it) }
-            // 不以“看起来像方形”猜测圆屏。未校准仅相信系统明确报告的实际圆屏。
-            if (!RoundScreenCompat.reportedRound(ctx)) return null
-            val display = ScreenCalibration.screen(ctx)
-            if (display.width != display.height) return null
-            return display.copy(shape = ScreenProfile.Shape.CIRCLE)
+            if (PowerSaveManager.isEnabled() ||
+                !SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, true)) return null
+            return contour(ctx, requireBand = true)
         }
 
         fun eligible(ctx: Context) = profile(ctx) != null
@@ -71,6 +75,7 @@ internal class CalibratedFisheye private constructor(
     private val scratch = Rect()
     // 以附着周期为界。真实脱离时清除，避免旧内容的高度分类随着 ViewHolder 回收污染新行。
     private class RowState {
+        var lostHeight = 0f
         var stable = false
         var measured = false
         val offsets = Rect()
@@ -133,6 +138,8 @@ internal class CalibratedFisheye private constructor(
     }
 
     private fun reset(row: View) {
+        row.translationY = 0f
+        row.alpha = 1f
         row.scaleX = 1f
         row.scaleY = 1f
     }
@@ -146,6 +153,8 @@ internal class CalibratedFisheye private constructor(
         if (!attached || list.width <= 0 || list.height <= 0) return
         list.getLocationOnScreen(xy)
         val n = list.adapter?.itemCount ?: return
+        val center = (p.top + p.h * .5f - xy[1]).coerceIn(0f, list.height.toFloat())
+        var shift = 0f
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i)
             val pos = list.getChildAdapterPosition(row)
@@ -160,9 +169,21 @@ internal class CalibratedFisheye private constructor(
                 list.postOnAnimation(refresh)
             }
             // 不插值平移、不重绘位图、不接管触摸；Android 原生 View 矩阵统一绘制、命中和读屏范围。
-            val s = if (info.stable) 1f else FisheyeGeometry.scale(p, xy[0]+row.left, xy[1]+row.top, row.width, row.height)
+            val distance = FisheyeGeometry.distance(row.top, row.height, center, p.h)
+            val s = if (info.stable) 1f else FisheyeGeometry.scale(distance)
+            info.lostHeight = row.height * (1f - s)
+            shift += FisheyeGeometry.lossAboveCenter(row.top, row.height, center, s)
+            row.alpha = if (info.stable) 1f else FisheyeGeometry.opacity(distance)
             if (s != row.scaleX) row.scaleX = s
             if (s != row.scaleY) row.scaleY = s
+        }
+        // 以圆心为锚，按变换后的高度连续摆放。保留原行距，不在滑动中触发重新测量。
+        for (i in 0 until list.childCount) {
+            val row = list.getChildAt(i)
+            if (list.getChildAdapterPosition(row) == RecyclerView.NO_POSITION) continue
+            val loss = rows[row]?.lostHeight ?: continue
+            row.translationY = shift - loss * .5f
+            shift -= loss
         }
     }
 }

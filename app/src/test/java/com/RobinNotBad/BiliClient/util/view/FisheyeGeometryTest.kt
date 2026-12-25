@@ -7,37 +7,45 @@ import kotlin.math.abs
 class FisheyeGeometryTest {
     private val circle = ScreenProfile(466,466,0,ScreenProfile.Shape.CIRCLE)
 
-    @Test fun centreUsesDiameterRatherThanInscribedSquare() {
-        val s = FisheyeGeometry.scale(circle, 8, 209, 450, 48)
-        assertEquals(1f,s,0f)
-        val widths = listOf(209,270,310,350,390).map { 450*FisheyeGeometry.scale(circle,8,it,450,48) }
-        assertTrue(widths.zipWithNext().all { (a,b) -> a > b })
-        assertTrue(widths.first() > circle.w*.95)
-        assertEquals(450*.8f, widths.last(), .01f)
+    @Test fun unreportedRoundModeAcceptsMinorDisplayDifferencesOnly() {
+        assertEquals(ScreenProfile.Shape.CIRCLE, FisheyeGeometry.fallbackShape(466,466,false))
+        assertEquals(ScreenProfile.Shape.ELLIPSE, FisheyeGeometry.fallbackShape(460,466,false))
+        assertNull(FisheyeGeometry.fallbackShape(390,466,false))
+        assertNull(FisheyeGeometry.fallbackShape(0,0,true))
+        assertEquals(ScreenProfile.Shape.ELLIPSE, FisheyeGeometry.fallbackShape(390,466,true))
     }
 
-    @Test fun fittedScaleKeepsAllCornersInsideBeforeEdgePreview() {
-        val p = ScreenProfile(512, 580, 0, ScreenProfile.Shape.ELLIPSE, 30, 24, 12, 40)
-        for (x in listOf(35, 52, 86)) for (h in listOf(30, 54, 82, 124)) {
-            val w = 438 - x
-            for (y in 35..430 step 5) {
-                val s = FisheyeGeometry.fittedScale(p,x,y,w,h)
-                assertTrue(s > 0 && s <= 1)
-                val cx = x+w*.5; val cy=y+h*.5
-                for (i in listOf(-1,1)) for (j in listOf(-1,1)) {
-                    val nx=2*((cx+i*w*s*.5)-p.left)/p.w-1
-                    val ny=2*((cy+j*h*s*.5)-p.top)/p.h-1
-                    assertTrue(nx*nx+ny*ny <= 1.000001)
-                }
+    @Test fun symmetricFullSizeCentreAndGradualFade() {
+        assertEquals(1f, FisheyeGeometry.scale(0f), 0f)
+        assertEquals(1f, FisheyeGeometry.opacity(.8f), 0f)
+        assertEquals(0f, FisheyeGeometry.opacity(1.4f), 0f)
+        assertEquals(FisheyeGeometry.distance(10,60,233f,466),
+            FisheyeGeometry.distance(396,60,233f,466), 0f)
+    }
+
+    @Test fun differentRowHeightsPreserveGapsWhileCrossingCentre() {
+        for (scroll in 0..300) {
+            val tops = intArrayOf(100-scroll, 185-scroll, 312-scroll, 393-scroll)
+            val heights = intArrayOf(80,122,76,100)
+            val scales = tops.mapIndexed { i,y ->
+                FisheyeGeometry.scale(FisheyeGeometry.distance(y,heights[i],233f,466))
+            }
+            var shift = tops.indices.map {
+                FisheyeGeometry.lossAboveCenter(tops[it], heights[it], 233f, scales[it])
+            }.sum()
+            var bottom = 0f
+            for (i in tops.indices) {
+                val h = heights[i]
+                val loss = h * (1f - scales[i])
+                val translation = shift - loss * .5f
+                val top = tops[i] + translation + loss * .5f
+                if (i > 0) assertEquals(5f, top - bottom, .001f)
+                if (233 in tops[i]..tops[i]+h)
+                    assertEquals(233f, top + (233 - tops[i]) * scales[i], .001f)
+                bottom = top + h * scales[i]
+                shift -= loss
             }
         }
-    }
-
-    @Test fun upperAndLowerArcAreSymmetricAndTinyRowsRemainFinite() {
-        assertEquals(FisheyeGeometry.scale(circle,6,60,454,50),
-            FisheyeGeometry.scale(circle,6,356,454,50),1e-6f)
-        assertTrue(FisheyeGeometry.scale(circle,30,-90,390,60).isFinite())
-        assertEquals(1f,FisheyeGeometry.scale(circle,0,0,0,0),0f)
     }
 
     @Test fun longRowsAndLargeTypeHaveStableReadingLayout() {
@@ -94,7 +102,7 @@ class FisheyeGeometryTest {
         for (h in listOf(48, 108, 130)) {
             var last = 1f
             for (y in (466-h)/2..466) {
-                val s = FisheyeGeometry.scale(circle, 8, y, 450, h)
+                val s = FisheyeGeometry.scale(FisheyeGeometry.distance(y,h,233f,466))
                 assertTrue(s in .8f..last)
                 assertTrue(last - s < .01f)
                 last = s

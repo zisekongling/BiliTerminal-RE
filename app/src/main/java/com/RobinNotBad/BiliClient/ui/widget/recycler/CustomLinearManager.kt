@@ -40,6 +40,14 @@ class CustomLinearManager : LinearLayoutManager {
         super.onDetachedFromWindow(view, recycler)
     }
 
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+        super.calculateExtraLayoutSpace(state, extraLayoutSpace)
+        if (fisheye == null) return
+        // 最小比例八成，最多额外需要四分之一视口，避免边缘卡片提前回收。
+        val extra = (height + 3) / 4
+        for (i in 0..1) extraLayoutSpace[i] = maxOf(extraLayoutSpace[i], extra)
+    }
+
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
         try {
             super.onLayoutChildren(recycler, state)
