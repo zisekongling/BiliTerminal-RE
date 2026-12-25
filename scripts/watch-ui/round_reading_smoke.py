@@ -1,4 +1,4 @@
-"""Run the two real reader-page checks once, before the normal emulator sweep."""
+"""Run focused real-view geometry checks once, before the normal emulator sweep."""
 import os
 from pathlib import Path
 import struct
@@ -13,6 +13,12 @@ CASES = [SUITE + "#" + name for name in (
     "longAnnouncementKeepsWidthAndReachesLastLine", "lastChoiceIsVisibleAndTouchable")]
 SIZES = {"round": ("466", "466"), "square": ("378", "496")}
 APP = "com.RobinNotBad.BiliClient"
+LAYOUT_CASES = {
+    "square": [PACKAGE + "RoundedMenuHeaderDeviceTest#" + method for method in (
+        "menuTitleAndClockAvoidCornersWithoutAnEmptyHeaderStrip",
+        "asyncBarWithActionInsteadOfClockKeepsItsOriginalInsets")],
+    "round": [PACKAGE + "StrictPlayerArcDeviceTest#scrollShowsCurvedEndButtonAndTapOpensItsCard"],
+}
 
 
 def valid_round_png(data):
@@ -131,14 +137,45 @@ def check_region_if_present(shape, shard, variant, serial, output, *,
     return result.returncode
 
 
+def check_layout(shape, shard, variant, serial, output, *, call=subprocess.check_output):
+    # 在已有 square-0 / round-0 AVD 上分别测试校准圆角顶栏与播放器弧形热区；
+    # 不启动新模拟器，不在其他分片或实验包上重复。实际类/方法必须运行到成功终态。
+    if shard != "0" or variant != "production":
+        return 0
+    if os.environ.get("GITHUB_ACTIONS") != "true" or serial != "emulator-5554" or shape not in LAYOUT_CASES:
+        return 2
+    adb = ["adb", "-s", serial]
+    expected = LAYOUT_CASES[shape]
+    try:
+        avd = call(adb + ["emu", "avd", "name"], text=True, timeout=15).splitlines()
+        if not avd or avd[0].strip() != "watch-ui-" + shape:
+            raise ValueError("unexpected AVD")
+        w, h = SIZES[shape]
+        # 显式选择方法名；遗漏、skip、环境异常、非唯一终态均不得算成功。
+        log = call(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", ",".join(expected),
+                          "-e", "cleanTestDevice", "yes", "-e", "watchShape", shape,
+                          "-e", "watchWidthPx", w, "-e", "watchHeightPx", h, RUNNER],
+                   text=True, errors="replace", stderr=subprocess.STDOUT, timeout=105)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        log = f"环境错误：{exc}\n{getattr(exc, 'output', '')}"
+        status = 2
+    else:
+        status = max(case_results(log, expected).values())
+    dest = Path(output) / f"round-layout-{shape}.log"
+    dest.write_text(log, encoding="utf-8")
+    if status:
+        print(f"::error::圆角顶栏或弧形播放器实际 View 测试未完整通过：{dest.name}")
+    return status
+
+
 def run_combined(shape, shard, variant, serial, output, *,
-                 reading=check, region=check_region_if_present):
-    # Even when the reader test fails, still run the optional overlay test.
-    # ci_emulator.sh then proceeds to the regular matrix and retains the failure.
+                 reading=check, region=check_region_if_present, layout=check_layout):
+    # 即使前面的实际页面测试失败，也继续其他项目；CI 仍记录最坏结果。
     args = (shape, shard, variant, serial, output)
     reader_status = reading(*args)
     region_status = region(*args)
-    return max(reader_status, region_status)
+    layout_status = layout(*args)
+    return max(reader_status, region_status, layout_status)
 
 
 if __name__ == "__main__":

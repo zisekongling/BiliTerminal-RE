@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.util.view
 
+import android.graphics.Matrix
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -139,6 +140,11 @@ class DragSelectTouch(
         onToggle = { index -> targetProvider()?.dragSelectAt(index, false) }
     )
 
+    // 鱼眼的真实命中：逆映射 View 的绘制矩阵，不按未经缩放的 RecyclerView 原始占位找行。
+    // 重用暂存对象，拖动和边缘自动滚动的回调不分配新对象。
+    private val hitInverse = Matrix()
+    private val hitPoint = FloatArray(2)
+
     /** 最近一次触摸的坐标（相对 RecyclerView）。命中行、判断边缘都用它。 */
     private var lastX = 0f
     private var lastY = 0f
@@ -182,16 +188,23 @@ class DragSelectTouch(
      * 长按落地，起手拖动连选。
      *
      * @param fallbackIndex 触摸坐标反查不出行时用它（适配器给的行下标）。
-     * @return false = 这一条不能参与，调用方应回落到原来的长按行为。
+     * @return false = 这一条不能参与，调用方应回落到原来的长按行为；
+     *         true = 已接管手势，或者已消费鱼眼移出真实卡片后的迟到长按回调。
      */
     fun begin(fallbackIndex: Int = DragSelectGesture.NO_INDEX): Boolean {
         val picked = if (pressing) positionUnder(lastX, lastY) else RecyclerView.NO_POSITION
+        // 真实触摸在鱼眼卡片之外时不能借旧适配器下标偷偷选中；键盘/读屏仍可用 fallback。
+        // 这里要消费迟到的长按回调，不能返回 false 让 SelectionAdapter 退回常规勾选。
+        if (pressing && picked < 0 && CalibratedFisheye.owns(recyclerView)) {
+            if (gesture.active) endGesture()
+            return true
+        }
         val index = if (picked >= 0) picked else fallbackIndex
         if (!gesture.begin(index)) return false
         // 拖动期间别让父容器（下拉刷新、外层 ViewPager）把事件抢走，否则拖到一半列表不动了
         recyclerView.parent?.requestDisallowInterceptTouchEvent(true)
         // 事件被接管后条目收不到抬手，按下态的涟漪会一直亮在长按那一行上；这里清掉
-        clearPressedState(recyclerView.findChildViewUnder(lastX, lastY))
+        clearPressedState(childUnder(lastX, lastY))
         wakeAutoScroll()
         return true
     }
@@ -272,9 +285,34 @@ class DragSelectTouch(
     }
 
     /** 屏幕坐标 → 适配器行下标；坐标落在空白 / 装饰上时返回 {@link RecyclerView#NO_POSITION}。 */
-    private fun positionUnder(x: Float, y: Float): Int {
-        val child = recyclerView.findChildViewUnder(x, y) ?: return RecyclerView.NO_POSITION
+    internal fun positionUnder(x: Float, y: Float): Int {
+        val child = childUnder(x, y) ?: return RecyclerView.NO_POSITION
         return recyclerView.getChildAdapterPosition(child)
+    }
+
+    private fun childUnder(x: Float, y: Float): View? {
+        if (!CalibratedFisheye.owns(recyclerView)) return recyclerView.findChildViewUnder(x, y)
+        // 滑出实际 viewport 的点以及 clipToPadding 裁掉的区域同样不是有效绘制卡片。
+        if (x < 0 || x >= recyclerView.width || y < 0 || y >= recyclerView.height) return null
+        if (recyclerView.clipToPadding &&
+            (x < recyclerView.paddingLeft || x >= recyclerView.width - recyclerView.paddingRight ||
+                y < recyclerView.paddingTop || y >= recyclerView.height - recyclerView.paddingBottom)) return null
+        // AndroidX RecyclerView 1.3.2 的 findChildViewUnder 只加 translation，不含 scale；
+        // 与 ViewGroup 的原生触摸派发一致：先转到 child 原点，再乘 inverse matrix。
+        for (i in recyclerView.childCount - 1 downTo 0) {
+            val v = recyclerView.getChildAt(i)
+            if (v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0) continue
+            hitPoint[0] = x + recyclerView.scrollX - v.left
+            hitPoint[1] = y + recyclerView.scrollY - v.top
+            val transform = v.matrix
+            if (!transform.isIdentity) {
+                if (!transform.invert(hitInverse)) continue
+                hitInverse.mapPoints(hitPoint)
+            }
+            if (hitPoint[0] >= 0 && hitPoint[0] < v.width &&
+                hitPoint[1] >= 0 && hitPoint[1] < v.height) return v
+        }
+        return null
     }
 
     /**
