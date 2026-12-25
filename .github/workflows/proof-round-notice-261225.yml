@@ -1,0 +1,105 @@
+name: 圆屏公告原始截图（一次取证）
+on:
+  push:
+    branches: ["proof/round-notice-261225"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  screenshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: 复用已验证的第157号PR标准 Debug，不重新编译
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '17836227677'
+          run-id: '51754970501'
+          repository: zisekongling/BiliTerminal-RE
+          github-token: ${{ github.token }}
+          path: apk
+          merge-multiple: true
+      - name: 验证 APK 并配置原生 Wear 圆屏
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          echo '3e00eb4d4aa93df3aa8ce9566530cd957b56516787b816dd79b23a4765cc972e  apk/app.apk' | sha256sum -c
+          printf '%s\n' 'PR 157: bd8220dd0b7601b94f5498c3f3acc47758ec2b4c' 'run 51754970501 artifact 17836227677' > evidence/source.txt
+          sha256sum apk/app.apk >> evidence/source.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-34;android-wear;x86_64" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/notice-round-avds"; mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$manager" create avd --name noticeRound --package 'system-images;android-34;android-wear;x86_64' --path "$ANDROID_AVD_HOME/noticeRound.avd"
+          f="$ANDROID_AVD_HOME/noticeRound.avd/config.ini"
+          sed -i -E '/^(hw\.lcd\.(circular|width|height|density)|disk\.dataPartition\.size|hw\.sdCard)=/d' "$f"
+          printf 'hw.lcd.circular=true\nhw.lcd.width=466\nhw.lcd.height=466\nhw.lcd.density=320\ndisk.dataPartition.size=2048M\nhw.sdCard=no\n' >> "$f"
+      - name: 原生圆屏真机界面截图（不做裁剪或重绘）
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd noticeRound -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/notice-emulator.log" 2>&1 &
+          pid=$!; trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
+          a(){ timeout 25 adb -s emulator-5554 "$@"; }
+          boot=''
+          for i in $(seq 1 60);do kill -0 "$pid" || { tail -20 "$RUNNER_TEMP/notice-emulator.log";exit 2; }; boot=$(a shell getprop sys.boot_completed 2>/dev/null|tr -d '\r' || true); [[ "$boot" != 1 ]] || break;sleep 4;done
+          [[ "$boot" == 1 ]]
+          a shell am get-config > evidence/config.txt
+          grep -m1 '^config:' evidence/config.txt |grep -Eq '(^|-)round(-|$)'
+          a shell wm size |tee -a evidence/config.txt |grep -q '466x466'
+          a shell wm density |tee -a evidence/config.txt |grep -q '320'
+          a shell input keyevent KEYCODE_WAKEUP
+          a shell wm dismiss-keyguard || a shell input keyevent 82
+          a shell settings put system screen_off_timeout 1800000
+          a shell settings put system font_scale 1.0
+          a shell settings put global window_animation_scale 0
+          a shell settings put global transition_animation_scale 0
+          a install -g apk/app.apk
+          pkg=com.RobinNotBad.BiliClient
+          profile='466,466,0,2,0,0,0,0,0,0,0,0'
+          a shell "am force-stop $pkg"
+          a shell "run-as $pkg mkdir -p shared_prefs"
+          printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><string name="screen_profile_v1">%s</string></map>\n' "$profile" | adb -s emulator-5554 shell "run-as $pkg sh -c 'cat > shared_prefs/default.xml'"
+          a shell "run-as $pkg cat shared_prefs/default.xml" |grep -o "$profile" > evidence/profile.txt
+          title='圆屏公告'
+          body='读到这里，欢迎来到圆屏阅读测试。这则公告使用应用自己的页面和默认字号，看看正文能否避开两边的圆弧。
+
+          向上滑动，就能读到后面的段落。文字应该在可见区域内自动换行，不需要横向拖动，也不用把字体缩得很小。
+
+          这一段留给稍长的内容：把手腕抬起来，即使只看一眼，也能从新的一行接着读下去。
+
+          最后一行：愿你的每一条消息都完整可见。'
+          a shell "am start -n '$pkg/.activity.ShowTextActivity' --es title '$title' --es content '$body'"
+          focus(){ a shell dumpsys window windows |grep 'mCurrentFocus=' |tail -1 || true; }
+          for i in $(seq 1 20);do f=$(focus);[[ "$f" != *ShowTextActivity* ]] || break;sleep 1;done
+          echo "$f" |tee evidence/focus-open.txt |grep -q ShowTextActivity
+          sleep 1
+          a exec-out screencap -p > evidence/notice-01-open.png
+          file evidence/notice-01-open.png |grep -q '466 x 466'
+          a shell uiautomator dump /sdcard/notice-top.xml >/dev/null && a shell cat /sdcard/notice-top.xml > evidence/open.xml
+          grep -q '圆屏公告' evidence/open.xml
+          for i in $(seq 1 6);do a shell input swipe 233 350 233 135 260;sleep .2;done
+          sleep 1
+          focus |tee evidence/focus-last.txt |grep -q ShowTextActivity
+          a exec-out screencap -p > evidence/notice-02-end.png
+          file evidence/notice-02-end.png |grep -q '466 x 466'
+          a shell uiautomator dump /sdcard/notice-last.xml >/dev/null && a shell cat /sdcard/notice-last.xml > evidence/last.xml
+          grep -q '最后一行' evidence/last.xml
+          if cmp -s evidence/notice-01-open.png evidence/notice-02-end.png;then echo '正文没有移动' >&2;exit 3;fi
+          a shell input swipe 233 350 233 135 260;sleep 1
+          a exec-out screencap -p > evidence/notice-03-extra-swipe.png
+          sha256sum evidence/*.png >> evidence/source.txt
+      - name: 上传原始像素与实测日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: round-notice-raw-466
+          path: evidence/
+          retention-days: 2
+          if-no-files-found: error
