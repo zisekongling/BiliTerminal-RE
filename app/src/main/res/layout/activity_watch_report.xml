@@ -134,97 +134,21 @@
                         android:alpha="0.5"
                         android:background="?attr/colorOutlineVariant" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/watch_hero_count"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
+                        android:textSize="12sp"
+                        tools:text="共看了 37 次，平均每次 8 分钟" />
 
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/watch_hero_count"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:textSize="13sp"
-                                android:textStyle="bold"
-                                tools:text="37 条" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:alpha="0.7"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:text="@string/watch_report_mini_count"
-                                android:textSize="9sp"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/watch_hero_average"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:textSize="13sp"
-                                android:textStyle="bold"
-                                tools:text="8 分" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:alpha="0.7"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:text="@string/watch_report_mini_average"
-                                android:textSize="9sp"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:gravity="center"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/watch_hero_active"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:textSize="13sp"
-                                android:textStyle="bold"
-                                tools:text="5 天" />
-
-                            <TextView
-                                android:id="@+id/watch_hero_active_label"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:alpha="0.7"
-                                android:gravity="center"
-                                android:maxLines="1"
-                                android:text="@string/watch_report_mini_active_days"
-                                android:textSize="9sp"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/watch_hero_active"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:textSize="11sp"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        tools:text="有 5 天看过视频" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -308,12 +232,11 @@
                         android:layout_height="wrap_content"
                         android:baselineAligned="true"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <TextView
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
                             android:text="@string/watch_report_rhythm_title"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -442,16 +365,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
                                 android:text="@string/watch_report_tile_peak"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <TextView
                                 android:id="@+id/watch_tile_peak"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:maxLines="1"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 tools:text="21–22 时" />
@@ -461,8 +382,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 tools:text="占 32%" />
                         </LinearLayout>
@@ -477,16 +397,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
                                 android:text="@string/watch_report_tile_finish"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <TextView
                                 android:id="@+id/watch_tile_finish"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:maxLines="1"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 tools:text="67%" />
@@ -496,8 +414,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 tools:text="12/18 可判定" />
                         </LinearLayout>
@@ -520,16 +437,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
                                 android:text="@string/watch_report_tile_quit"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <TextView
                                 android:id="@+id/watch_tile_quit"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:maxLines="1"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 tools:text="3 条" />
@@ -539,8 +454,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 tools:text="不到 10 秒就退" />
                         </LinearLayout>
@@ -555,16 +469,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
                                 android:text="@string/watch_report_tile_streak"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <TextView
                                 android:id="@+id/watch_tile_streak"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:maxLines="1"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
                                 tools:text="4 天" />
@@ -574,8 +486,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:alpha="0.7"
-                                android:maxLines="1"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 tools:text="到今天" />
                         </LinearLayout>
@@ -601,7 +512,7 @@
                             android:alpha="0.7"
                             android:maxLines="1"
                             android:text="@string/watch_report_longest_label"
-                            android:textSize="9sp"
+                            android:textSize="11sp"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
@@ -629,8 +540,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:alpha="0.8"
-                        android:maxLines="1"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         tools:text="番剧 8 条 · 投稿 12 条（40% / 60%）" />
                 </LinearLayout>
@@ -720,12 +630,11 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:baselineAligned="true"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <TextView
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
                             android:text="@string/watch_report_profile_title"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -735,7 +644,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/watch_report_profile_tag"
                             android:textColor="?attr/colorPrimary"
-                            android:textSize="9sp" />
+                            android:textSize="11sp" />
                     </LinearLayout>
 
                     <LinearLayout

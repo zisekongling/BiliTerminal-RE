@@ -9,32 +9,28 @@
 
     <string name="pagename_watch_report">观看报告</string>
     <string name="pagename_watch_time">观看时段</string>
-    <string name="watch_report_open_time">逐格明细 →</string>
+    <string name="watch_report_open_time">查看各时段明细 →</string>
     <string name="watch_report_open_report">回到观看报告 →</string>
 
     <string name="watch_report_loading">正在统计…</string>
     <string name="watch_report_fail">统计失败，点我重试</string>
-    <string name="watch_report_empty">这一档还没有观看记录，换个区间看看</string>
+    <string name="watch_report_empty">这段时间没有观看记录，试试其他时间范围</string>
 
     <!-- 统计区间：滚动窗口，24 小时 = 从现在往前推 24 小时，不是「今天 0 点以后」 -->
     <string name="watch_report_range_24h">24 小时</string>
     <string name="watch_report_range_7d">7 天</string>
     <string name="watch_report_range_30d">30 天</string>
-    <string name="watch_report_range_label">最近 %1$s</string>
+    <string name="watch_report_range_label">最近 %1$s，你一共看了</string>
 
     <!-- 时长文案：按秒 / 分 / 小时三档挑一个，不出现「0 小时 3 分」这种 -->
     <string name="watch_report_duration_seconds">%1$d 秒</string>
-    <string name="watch_report_duration_minutes">%1$d 分</string>
+    <string name="watch_report_duration_minutes">%1$d 分钟</string>
     <string name="watch_report_duration_hours">%1$d 小时 %2$d 分</string>
 
-    <!-- 头条：大数字 + 三格小指标 -->
-    <string name="watch_report_mini_count">条数</string>
-    <string name="watch_report_mini_average">条均</string>
-    <string name="watch_report_mini_active_days">看过的天数</string>
-    <string name="watch_report_mini_active_hours">有看的小时</string>
-    <string name="watch_report_count_value">%1$d 条</string>
-    <string name="watch_report_active_days_value">%1$d 天</string>
-    <string name="watch_report_active_hours_value">%1$d 小时</string>
+    <!-- 头条：大数字和两行总结 -->
+    <string name="watch_report_count_value">共看了 %1$d 次，平均每次 %2$s</string>
+    <string name="watch_report_active_days_value">有 %1$d 天看过视频</string>
+    <string name="watch_report_active_hours_value">按整点分，有 %1$d 个时段看过视频</string>
 
     <!-- 环比：和紧挨着的上一档比 -->
     <string name="watch_report_trend_up">比前 %1$s 多看 %2$s</string>
@@ -43,53 +39,52 @@
     <string name="watch_report_trend_new">前 %1$s 还没有记录</string>
 
     <!-- 用 App 的时间（前台计时，含看视频） -->
-    <string name="watch_usage_title">用 App 的时间</string>
-    <string name="watch_usage_video_share">其中看视频 %1$s（占 %2$d%%）</string>
-    <string name="watch_usage_video_only">其中看视频 %1$s</string>
-    <string name="watch_usage_video_none">其中还没看视频</string>
-    <string name="watch_usage_daily_days">日均 %1$s · %2$d 天在用</string>
-    <string name="watch_usage_daily_hours">日均 %1$s · %2$d 小时在用</string>
-    <string name="watch_usage_partial">使用时长刚开始统计，比实际偏小</string>
+    <string name="watch_usage_title">在这台设备上使用 App 的时间</string>
+    <string name="watch_usage_video_share">观看时长相当于使用时长的 %2$d%%（%1$s）</string>
+    <string name="watch_usage_video_only">视频观看记录共 %1$s</string>
+    <string name="watch_usage_video_none">这段时间没有视频观看记录</string>
+    <string name="watch_usage_daily_days">有 %2$d 天用过，平均每天用 %1$s</string>
+    <string name="watch_usage_daily_hours">按整点分，有 %2$d 个时段用过 App，日均 %1$s</string>
+    <string name="watch_usage_partial">观看记录可能来自历史记录或后台播放，所以会比使用时间长</string>
 
     <!-- 观看节奏：柱图 + 轴标 + 高峰 -->
-    <string name="watch_report_rhythm_title">观看节奏</string>
-    <string name="watch_report_rhythm_unit_hour">每小时</string>
-    <string name="watch_report_rhythm_unit_day">每天</string>
-    <string name="watch_report_rhythm_peak">%1$s 最多 · %2$s（占 %3$d%%）</string>
+    <string name="watch_report_rhythm_title">什么时候看得多？</string>
+    <string name="watch_report_rhythm_unit_hour">每根柱子 1 小时</string>
+    <string name="watch_report_rhythm_unit_day">每根柱子 24 小时</string>
+    <string name="watch_report_rhythm_peak">按一天中的时间算，%1$s 看得最久，共 %2$s，占观看时间的 %3$d%%</string>
     <string name="watch_report_axis_hours_ago">%1$d 小时前</string>
     <string name="watch_report_axis_days_ago">%1$d 天前</string>
     <string name="watch_report_axis_now">现在</string>
-    <string name="watch_report_axis_today">今天</string>
 
     <!-- 四个指标块 -->
-    <string name="watch_report_insight_title">这一档</string>
-    <string name="watch_report_tile_peak">高峰时段</string>
-    <string name="watch_report_tile_peak_hour_range">%1$d–%2$d 时</string>
-    <string name="watch_report_tile_peak_share">占 %1$d%%</string>
+    <string name="watch_report_insight_title">你是怎么看视频的？</string>
+    <string name="watch_report_tile_peak">看得最久的时段</string>
+    <string name="watch_report_tile_peak_hour_range">%2$d 到 %1$d 时</string>
+    <string name="watch_report_tile_peak_share">占观看时间的 %1$d%%</string>
     <string name="watch_report_tile_none">—</string>
     <string name="watch_report_percent_value">%1$d%%</string>
-    <string name="watch_report_tile_finish">完播率</string>
-    <string name="watch_report_tile_finish_judged">%1$d/%2$d 可判定</string>
-    <string name="watch_report_tile_finish_none">总时长未知</string>
-    <string name="watch_report_tile_quit">秒退</string>
-    <string name="watch_report_tile_quit_value">%1$d 条</string>
-    <string name="watch_report_tile_quit_sub">不到 10 秒就退</string>
-    <string name="watch_report_tile_quit_none">判不了</string>
-    <string name="watch_report_tile_streak">连续观看</string>
+    <string name="watch_report_tile_finish">看完的比例</string>
+    <string name="watch_report_tile_finish_judged">%2$d 次中看完 %1$d 次</string>
+    <string name="watch_report_tile_finish_none">缺少视频时长</string>
+    <string name="watch_report_tile_quit">只看了几秒</string>
+    <string name="watch_report_tile_quit_value">%1$d 次</string>
+    <string name="watch_report_tile_quit_sub">视频超过 1 分钟，看了不到 10 秒</string>
+    <string name="watch_report_tile_quit_none">缺少视频时长</string>
+    <string name="watch_report_tile_streak">连续看了几天</string>
     <string name="watch_report_tile_streak_value">%1$d 天</string>
-    <string name="watch_report_tile_streak_today">到今天</string>
-    <string name="watch_report_tile_streak_yesterday">到昨天</string>
-    <string name="watch_report_tile_streak_none">还没连起来</string>
+    <string name="watch_report_tile_streak_today">截至今天，最多算 30 天</string>
+    <string name="watch_report_tile_streak_yesterday">截至昨天，最多算 30 天</string>
+    <string name="watch_report_tile_streak_none">今天和昨天都没看</string>
 
     <!-- 看得最久的一条 -->
     <string name="watch_report_longest_label">看得最久</string>
     <string name="watch_report_longest_value">《%1$s》 · %2$s</string>
 
     <!-- 内容构成：番剧 / 投稿 -->
-    <string name="watch_report_source_legend">番剧 %1$d 条 · 投稿 %2$d 条（%3$d%% / %4$d%%）</string>
+    <string name="watch_report_source_legend">番剧 %1$d 次（%3$d%%）\nUP 主投稿 %2$d 次（%4$d%%）</string>
 
     <!-- 最常看的 UP / 最近在看 -->
-    <string name="watch_report_up_title">最常看的 UP</string>
+    <string name="watch_report_up_title">看得最频繁的 UP 主</string>
     <string name="watch_report_up_meta">%1$d 次 · %2$s</string>
     <string name="watch_report_up_unknown">UP %1$d</string>
     <string name="watch_report_recent_title">最近在看</string>
@@ -98,23 +93,25 @@
     <string name="watch_report_recent_yesterday">昨天</string>
 
     <!-- 推荐画像：长期口径，和区间无关 -->
-    <string name="watch_report_profile_title">推荐画像</string>
-    <string name="watch_report_profile_tag">长期</string>
-    <string name="watch_report_profile_empty">还没有画像：开启「X 式重排」后会自动生成</string>
-    <string name="watch_report_profile_row">%1$s · 偏好 %2$s</string>
+    <string name="watch_report_profile_title">长期推荐偏好</string>
+    <string name="watch_report_profile_tag">不随时间范围变化</string>
+    <string name="watch_report_profile_empty">开启「X 式重排」后，这里会显示你偏好的 UP 主</string>
+    <string name="watch_report_profile_row">%1$s · 偏好分 %2$s</string>
     <string name="watch_report_profile_negative">已屏蔽 %1$d 位 UP</string>
 
-    <string name="watch_report_definition">时长按本机播放记录累计；历史补档只补本机没记过的观看，其时长取「看到第几秒」，可能偏大。区间是滚动的（24 小时不是自然日），「连续观看」跨区间统计。使用时长按 App 在前台的秒数统计（按整点落格，从 26.12.12 起记录）。所有统计只在本机计算，不上传。</string>
+    <string name="watch_report_definition">这些数字怎么算？\n\n时间从现在往回算。重复观看可能记为多次。离线缓存播放不计入。\n\n历史记录用播放进度估算观看时间，可能偏长。使用时间只算本机在前台打开 App 的时间。\n\n只用已知视频长度的记录算看完比例。看了至少 95% 或标记为已看完，就算看完。\n\n报告在本机计算，统计结果不会上传。</string>
 
     <!-- 时段页：每格一行，直接写出看了多久 -->
     <string name="watch_time_total_label">这段时间共看了</string>
-    <string name="watch_bucket_title">最近 %1$d %2$s · 逐格明细</string>
+    <string name="watch_bucket_title">最近 %1$d %2$s 的观看明细</string>
     <string name="watch_bucket_unit_hour">小时</string>
     <string name="watch_bucket_unit_day">天</string>
-    <string name="watch_bucket_value">%1$s · %2$d 条</string>
-    <string name="watch_bucket_none">没看</string>
-    <string name="watch_bucket_today">今天</string>
-    <string name="watch_bucket_hour_label">%1$d 时</string>
-    <string name="watch_bucket_legend">横条长度＝这一格的观看时长；右边直接写具体时长与条数。</string>
+    <string name="watch_bucket_value">%1$s · %2$d 次</string>
+    <string name="watch_bucket_none">无记录</string>
+    <string name="watch_bucket_last_hour">最近 1 小时</string>
+    <string name="watch_bucket_last_day">最近 24 小时</string>
+    <string name="watch_bucket_day_label">%2$d 到 %1$d 天前</string>
+    <string name="watch_bucket_hour_label">%2$d 到 %1$d 小时前</string>
+    <string name="watch_bucket_legend">从上到下由早到晚。横条越长，看得越久。</string>
 
 </resources>

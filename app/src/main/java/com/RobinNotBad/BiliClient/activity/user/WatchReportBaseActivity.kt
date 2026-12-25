@@ -17,9 +17,6 @@ import com.RobinNotBad.BiliClient.util.usage.AppUsageTracker
 import com.RobinNotBad.BiliClient.util.watch.WatchLogStore
 import com.RobinNotBad.BiliClient.util.watch.WatchRecord
 import com.RobinNotBad.BiliClient.util.watch.WatchReport
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -219,24 +216,17 @@ abstract class WatchReportBaseActivity : BaseActivity() {
         }
     }
 
-    /**
-     * 一格左边的标签：24 小时档写钟点（如「14 时」），天档写日期（如「12-05」）。
-     *
-     * 同样收到基类：节奏图的高峰说明与时段页的逐行明细必须是同一套标签。
-     */
-    protected fun bucketLabel(range: WatchReport.Range, index: Int, nowMs: Long): String {
-        if (range == WatchReport.Range.LAST_24_HOURS) {
-            val atMs = nowMs - (range.bucketCount - 1L - index) * range.bucketHours * 3_600_000L
-            val cal = java.util.Calendar.getInstance()
-            cal.timeInMillis = atMs
-            return getString(R.string.watch_bucket_hour_label, cal.get(java.util.Calendar.HOUR_OF_DAY))
-        }
-        // 天档：从今天往前数
-        val daysAgo = range.bucketCount - 1 - index
-        val fmt = SimpleDateFormat("MM-dd", Locale.getDefault())
-        fmt.timeZone = TimeZone.getDefault()
-        return if (daysAgo == 0) getString(R.string.watch_bucket_today)
-        else fmt.format(Date(nowMs - daysAgo * 86_400_000L))
+    /** 分组从统计时刻往回推，避免把跨午夜的一段误标为今天。 */
+    protected fun bucketLabel(range: WatchReport.Range, index: Int): String {
+        val end = range.bucketCount - 1 - index
+        val hourly = range == WatchReport.Range.LAST_24_HOURS
+        if (end == 0) return getString(
+            if (hourly) R.string.watch_bucket_last_hour else R.string.watch_bucket_last_day
+        )
+        return getString(
+            if (hourly) R.string.watch_bucket_hour_label else R.string.watch_bucket_day_label,
+            end + 1, end
+        )
     }
 
     /** 显示状态文字；retry = true 时点它重新统计一次。 */
