@@ -20,6 +20,34 @@ class SegmentDownloadPolicyTest {
     }
 
     @Test
+    fun 一个分片慢但其他分片持续写入不应整文件降级() {
+        val start = 10_000L
+        val watchdog = SegmentDownloadPolicy.ProgressWatchdog(start)
+        // 片 0 建连后无字节，片 1 每秒写入一次，累计超过旧 12 秒阈值。
+        for (i in 1..24) {
+            val now = start + i * 1_000L
+            watchdog.markByte(now)
+            assertFalse(watchdog.hasStalled(now, true))
+            if (i >= 12) assertTrue(SegmentDownloadPolicy.hasStalled(start, now))
+        }
+        // 健康分片完成后也保留近期进度的宽限；待整组安静满预算才回退。
+        val last = start + 24_000L
+        assertFalse(watchdog.hasStalled(last + 11_999L, true))
+        assertTrue(watchdog.hasStalled(last + 12_000L, true))
+        assertFalse(watchdog.hasStalled(last + 12_000L, false))
+    }
+
+    @Test
+    fun 整组从未出字节以及迟到线程时间戳() {
+        val watchdog = SegmentDownloadPolicy.ProgressWatchdog(10_000)
+        assertTrue(watchdog.hasStalled(22_000, true))
+        watchdog.markByte(23_000)
+        watchdog.markByte(12_000) // 线程迟到，不能倒退时间戳
+        assertFalse(watchdog.hasStalled(34_999, true))
+        assertTrue(watchdog.hasStalled(35_000, true))
+    }
+
+    @Test
     fun 看门狗预算必须大于建连超时() {
         // OkHttp connectTimeout 是 8s（NetWorkUtil），预算比它还短会误杀正常的慢建连
         assertTrue(SegmentDownloadPolicy.STALL_TIMEOUT_MS > 8_000L)

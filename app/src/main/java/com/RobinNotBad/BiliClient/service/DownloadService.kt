@@ -2034,9 +2034,9 @@ class DownloadService : Service() {
         // 上次把逐片进度落进续传存档的时刻（约 1 秒一次；崩溃最多丢这 1 秒的进度）
         var lastResumeFlush = 0L
         while (completedSegments(threads) < segments && started && !shared.anyFailed.get() && !isPaused(sectionId)) {
-            // 看门狗（"卡在 20%"的核心修复）：没有它，一个卡住的分片要等 OkHttp 16s 读超时
-            // × 3 次重试（最坏 48s）才失败，这期间进度一个字节都不动，用户看到的就是"卡住"。
-            // 触发后不再干等：取消在飞 Call 并退回整文件单连接下载（见下面的回退分支）。
+            // #786：单片迟迟未出字节并不等于整个下载停滞。其他分片仍在写入时，
+            // 让慢分片继续走自身的请求超时和重试；整个下载无进度时仍取消在飞 Call 并回退。
+            // 真实 Range / HTTP / 重试失败照旧处理，不能为保速度放宽完整性校验。
             if (shared.stalled(threads)) {
                 stalled = true
                 Logu.e("DownloadService", "分片下载停滞 ${SegmentDownloadPolicy.STALL_TIMEOUT_MS}ms，改用单连接：${file.name}")
@@ -2163,19 +2163,14 @@ class DownloadService : Service() {
         /** 每个分片当前在飞的 Call，卡住时 cancel() 能立刻打断阻塞中的 socket 读。 */
         val calls = java.util.concurrent.CopyOnWriteArrayList<okhttp3.Call>()
 
-        /** 每个分片最后一次收到字节的时刻（初值是起跑时刻），看门狗据此判停滞。 */
-        val lastByteAt = java.util.concurrent.atomic.AtomicLongArray(segments)
+        /** 任一分片仍写入字节就续期；睡眠、墙钟调整不会造成时钟倒退。 */
+        private val watchdog = SegmentDownloadPolicy.ProgressWatchdog(android.os.SystemClock.elapsedRealtime())
 
         /**
          * 每个分片**已经落盘**的字节数。既是续传的起点，也是失败重试的起点：
          * 写进文件的字节是真的在文件里了，重试接着往下写，不再整片重下（#250/#252）。
          */
         val progress = java.util.concurrent.atomic.AtomicLongArray(segments)
-
-        init {
-            val now = System.currentTimeMillis()
-            for (i in 0 until segments) lastByteAt.set(i, now)
-        }
 
         /** 续传起点：把上次已经落盘的逐片字节装进来，并把它们算进总量（否则永远凑不满 totalSize）。 */
         fun seed(offsets: LongArray) {
@@ -2186,8 +2181,8 @@ class DownloadService : Service() {
             }
         }
 
-        fun markByte(idx: Int) {
-            lastByteAt.set(idx, System.currentTimeMillis())
+        fun markByte() {
+            watchdog.markByte(android.os.SystemClock.elapsedRealtime())
         }
 
         /** 先置 aborted 再取消在飞请求：分片线程看到 aborted 就不会把取消当成"该重试"。 */
@@ -2201,15 +2196,9 @@ class DownloadService : Service() {
             }
         }
 
-        /** 有分片线程存活，且超过看门狗预算没收到任何新字节。 */
-        fun stalled(threads: List<Thread>): Boolean {
-            val now = System.currentTimeMillis()
-            for (i in 0 until segments) {
-                val thread = threads.getOrNull(i) ?: continue
-                if (thread.isAlive && SegmentDownloadPolicy.hasStalled(lastByteAt.get(i), now)) return true
-            }
-            return false
-        }
+        /** 有分片仍在运行，但整个下载超过看门狗预算没有新字节。 */
+        fun stalled(threads: List<Thread>): Boolean =
+            watchdog.hasStalled(android.os.SystemClock.elapsedRealtime(), threads.any { it.isAlive })
     }
 
     /**
@@ -2296,7 +2285,7 @@ class DownloadService : Service() {
                                 // 剩余时间也跟着虚高。
                                 shared.totalDownloaded.addAndGet(toWrite.toLong())
                                 shared.progress.addAndGet(idx, toWrite.toLong())
-                                shared.markByte(idx)
+                                shared.markByte()
                             }
                         }
                     }
