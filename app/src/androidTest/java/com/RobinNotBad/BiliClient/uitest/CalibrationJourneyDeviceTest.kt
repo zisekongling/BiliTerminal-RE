@@ -10,9 +10,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.settings.SettingGroupActivity
 import com.RobinNotBad.BiliClient.activity.settings.UIPreviewActivity
@@ -45,23 +47,51 @@ class CalibrationJourneyDeviceTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(texts(v.getChildAt(i)))
     }
     private fun open(page: ActivityScenario<SettingGroupActivity>): Dialog {
-        val label = str(R.string.setting_screen_calibration)
         var result: Dialog? = null
-        waitFor("从布局设置进入屏幕轮廓校准") {
-            page.onActivity { activity ->
-                // 只用于取真实窗口的 View 树，不构造替身弹窗。
-                val f = SettingGroupActivity::class.java.getDeclaredField("calibrationDialog")
-                f.isAccessible = true
-                result = (f.get(activity) as? Dialog)?.takeIf { it.isShowing && it.window?.decorView?.hasWindowFocus() == true }
-                if (result != null || f.get(activity) != null) return@onActivity
-                val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
-                for (i in 0 until list.childCount) {
-                    val row = list.getChildAt(i)
-                    if (texts(row).any { it.text.toString() == label }) { row.performClick(); break }
+        var snapshot = "尚未取得布局页"
+        val until = SystemClock.elapsedRealtime() + 20000
+        var tapped = false
+        val field = SettingGroupActivity::class.java.getDeclaredField("calibrationDialog").apply { isAccessible = true }
+        do {
+            inst.waitForIdleSync()
+            page.onActivity { a ->
+                val d = field.get(a) as? Dialog
+                if (d != null) {
+                    snapshot = "已点击；dialog showing=${d.isShowing} focus=${d.window?.decorView?.hasWindowFocus()} " +
+                            "pixels=${d.window?.decorView?.width}x${d.window?.decorView?.height}"
+                    result = d.takeIf { it.isShowing && it.window?.decorView?.hasWindowFocus() == true }
+                    return@onActivity
                 }
+                val list = a.findViewById<RecyclerView>(R.id.recyclerView)
+                val adapter = list.adapter as? SettingsAdapter ?: return@onActivity
+                val label = a.getString(R.string.setting_screen_calibration)
+                val index = adapter.list.indexOfFirst { it.name == label && it.type == "nav" }
+                val row = list.findViewHolderForAdapterPosition(index)?.itemView
+                val visible = (0 until list.childCount).mapNotNull {
+                    list.getChildAt(it).findViewById<TextView>(R.id.nav_title)?.text
+                }
+                val rect = Rect()
+                snapshot = "hostFocus=${a.hasWindowFocus()}; rows=${adapter.itemCount}; target=$index; " +
+                        "visible=$visible; bound=${row != null}; tapped=$tapped"
+                if (index < 0 || !a.hasWindowFocus() || tapped) return@onActivity
+                if (row == null || row.findViewById<TextView>(R.id.nav_title)?.text != label ||
+                    !row.getGlobalVisibleRect(rect) || rect.height() < 2) {
+                    (list.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(index,0)
+                    return@onActivity
+                }
+                // 从前台窗口走命中测试，不调用业务回调也不构造替身弹窗。
+                val now = SystemClock.uptimeMillis()
+                val root = a.window.decorView
+                for (action in intArrayOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
+                    val e = MotionEvent.obtain(now,now+action,action,rect.exactCenterX(),rect.exactCenterY(),0)
+                    try { root.dispatchTouchEvent(e) } finally { e.recycle() }
+                }
+                tapped = true
             }
-            result != null
-        }
+            if (result != null) break
+            SystemClock.sleep(80)
+        } while (SystemClock.elapsedRealtime() < until)
+        assertNotNull("未能从布局设置点击并打开校准：$snapshot", result)
         return result!!
     }
     private fun tap(dialog: Dialog, label: String, prefix: Boolean = false) {
@@ -112,7 +142,8 @@ class CalibrationJourneyDeviceTest {
         return d
     }
     private fun layoutIntent() = Intent(ctx, SettingGroupActivity::class.java)
-        .putExtra("group_type", "layout_size").putExtra("highlight", str(R.string.setting_screen_calibration))
+        .putExtra("group_type", "layout_size").putExtra("group_title", str(R.string.setting_group_layout_size))
+        .putExtra("highlight", str(R.string.setting_screen_calibration))
 
     @Test fun controlsFollowHostAcrossFourStyles() {
         assertEquals("仅限隔离测试设备","yes",args.getString("cleanTestDevice"))
