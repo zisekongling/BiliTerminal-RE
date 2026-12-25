@@ -43,6 +43,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          command -v adb
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd noticeRound -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/notice-emulator.log" 2>&1 &
           pid=$!; trap 'adb -s emulator-5554 emu kill >/dev/null 2>&1 || true; kill "$pid" 2>/dev/null || true' EXIT
@@ -76,7 +78,7 @@ jobs:
 
           最后一行：愿你的每一条消息都完整可见。'
           a shell "am start -n '$pkg/.activity.ShowTextActivity' --es title '$title' --es content '$body'"
-          focus(){ a shell dumpsys window windows |grep 'mCurrentFocus=' |tail -1 || true; }
+          focus(){ a shell dumpsys window |grep 'mCurrentFocus=' |tail -1 || true; }
           for i in $(seq 1 20);do f=$(focus);[[ "$f" != *ShowTextActivity* ]] || break;sleep 1;done
           echo "$f" |tee evidence/focus-open.txt |grep -q ShowTextActivity
           sleep 1
