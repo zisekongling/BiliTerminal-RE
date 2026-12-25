@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="text_serial_jobs_complete">已完成 %1$d 项分段缓存</string>
+</resources>

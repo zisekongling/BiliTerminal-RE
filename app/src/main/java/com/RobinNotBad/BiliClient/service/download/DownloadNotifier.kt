@@ -256,6 +256,15 @@ internal class DownloadNotifier(private val service: DownloadService) {
         service.notifyManager.notify(2, service.completionBuilder.build())
     }
 
+    /** 混合批次的分段汇总使用独立 tag，不会覆盖普通任务 id 落在相同数值的通知。 */
+    fun notifyGroupedCompletion(content: String) {
+        if (DisguiseSilencer.isActive()) return
+        MsgUtil.showMsg(content)
+        if (!DownloadNotificationPolicy.shouldPostCompletion(isProgressNotifyEnabled())) return
+        service.completionBuilder.setContentText(content)
+        service.notifyManager.notify("grouped-pages", 0, service.completionBuilder.build())
+    }
+
     /** 单个任务完成时的通知，id 由任务 id 派生（`id % 100 + 100`）。 */
     fun notifyCompletion(content: String, id: Int) {
         if (DisguiseSilencer.isActive()) return

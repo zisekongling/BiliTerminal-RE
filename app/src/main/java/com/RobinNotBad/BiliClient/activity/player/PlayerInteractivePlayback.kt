@@ -17,63 +17,90 @@ import com.RobinNotBad.BiliClient.ui.appearance.GlassStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.NetWorkUtil
 import com.RobinNotBad.BiliClient.util.NetworkPlaybackQuality
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.UiText
 
-internal fun PlayerActivity.loadInteractionVideo() {
+/** 异步换边的提交只属于起点所在的账号、视频和播放器状态。 */
+internal class StoryOrigin(p: PlayerActivity, private val bindMedia: Boolean = true) {
+    companion object {
+        private val requests = InteractionNavigationEpoch<PlayerActivity>()
+    }
+    private val request = requests.begin(p)
+    private val media = java.lang.ref.WeakReference(p.ijkPlayer)
+    val generation = NetWorkUtil.getAccountGeneration()
+    val aid = p.aid
+    val cid = p.cid
+    val edge = p.currentEdgeId
+    val version = p.interactionGraphVersion
+    private val bvid = p.bvid
+    private val data = p.interactionData
+    fun accepts(p: PlayerActivity, preparingVersion: Long = version) = requests.accepts(p, request) &&
+        (!bindMedia || media.get() === p.ijkPlayer) && !p.destroyed && !p.isFinishing && p.aid == aid &&
+        p.bvid == bvid && p.cid == cid && p.currentEdgeId == edge && p.interactionData === data &&
+        (p.interactionGraphVersion == version || p.interactionGraphVersion == preparingVersion) && NetWorkUtil.getAccountGeneration() == generation
+}
+
+internal fun PlayerActivity.loadInteractionVideo(knownGraphVersion: Long = 0L) {
     // 离线包由私有侧从 Intent 里恢复互动状态，不访问互动接口。
     if (OptionalFeatures.loadOfflineInteraction(this)) return
     if (!isOnlineVideo) return
+    val origin = StoryOrigin(this, bindMedia = false)
+    val requestedEdge = initialEdgeId.takeIf { it > 0 } ?: if (interactionData != null) origin.edge else 0L
     CenterThreadPool.run {
+        var version = origin.version
         try {
-            val graphVersion = PlayerApi.getInteractionGraphVersion(aid, cid)
-            if (graphVersion > 0) {
-                interactionGraphVersion = graphVersion
-                Logu.d("互动视频", "检测到互动视频，graph_version: " + interactionGraphVersion + ", cid: " + cid)
-
-                runOnUiThread {
-                    questionShown = false
-                    currentQuestion = null
-                    interactionChoiceLayout?.visibility = View.GONE
-                    interactionChoiceLayout?.removeAllViews()
-                }
-
-                var edgeId: Long = 0
-                if (initialEdgeId > 0) {
-                    edgeId = initialEdgeId
-                    initialEdgeId = 0
-                } else if (interactionData != null && currentEdgeId > 0) {
-                    edgeId = currentEdgeId
-                }
-
-                interactionData = InteractionVideoApi.getEdgeInfo(aid, null, interactionGraphVersion, edgeId)
-                if (interactionData != null) {
-                    currentEdgeId = interactionData!!.edgeId
-                    Logu.d("互动视频", "成功加载互动视频数据，edge_id: " + currentEdgeId)
-                    runOnUiThread { updateDebugButtonVisibility() }
-                }
-            } else {
-                interactionData = null
-                currentEdgeId = 0
-                runOnUiThread {
-                    questionShown = false
-                    currentQuestion = null
-                    updateDebugButtonVisibility()
-                }
+            version = knownGraphVersion.takeIf { it > 0L } ?: PlayerApi.getInteractionGraphVersion(origin.aid, origin.cid)
+            if (!origin.accepts(this)) return@run
+            // 拿到图版本就能打开回溯。首边的网络请求尚未返回时也不阻塞已有记录。
+            if (version > 0) runOnUiThread {
+                if (origin.accepts(this)) interactionGraphVersion = version
+            }
+            val data = if (version > 0) InteractionVideoApi.getEdgeInfo(origin.aid, null, version, requestedEdge) else null
+            runOnUiThread {
+                if (!origin.accepts(this, version)) return@runOnUiThread
+                if (initialEdgeId == requestedEdge) initialEdgeId = 0
+                interactionGraphVersion = version.coerceAtLeast(0L)
+                interactionData = data
+                currentEdgeId = data?.edgeId ?: 0L
+                questionShown = false
+                currentQuestion = null
+                interactionChoiceLayout?.visibility = View.GONE
+                interactionChoiceLayout?.removeAllViews()
+                updateDebugButtonVisibility()
+                if (data != null) OptionalFeatures.interactionNodeArrived(this, 0, origin.generation)
             }
         } catch (e: Exception) {
             Logu.e("互动视频", "加载失败: " + e.message)
-            e.printStackTrace()
-            interactionData = null
-            currentEdgeId = 0
             runOnUiThread {
+                if (!origin.accepts(this, version)) return@runOnUiThread
+                interactionData = null
+                currentEdgeId = 0
                 questionShown = false
                 currentQuestion = null
                 updateDebugButtonVisibility()
             }
+        }
+    }
+}
+
+/** 回溯发生在首边尚未返回时，会以新代次淘汰首边请求；若该回溯失败，恢复原分镜元数据。
+ * 不换流、不触碰进度；任何后续操作已取得新代次时，旧失败连提示也不能落地。 */
+internal fun PlayerActivity.reportInteractionNavigationFailure(origin: StoryOrigin, message: String) {
+    runOnUiThread {
+        if (!origin.accepts(this)) return@runOnUiThread
+        MsgUtil.showMsg(message)
+        if (shouldRestoreInteractionMetadata(
+                currentRequest = true,
+                onlineVideo = isOnlineVideo,
+                graphVersion = interactionGraphVersion,
+                currentEdge = currentEdgeId,
+                metadataPresent = interactionData != null
+            )) {
+            loadInteractionVideo(knownGraphVersion = interactionGraphVersion)
         }
     }
 }
@@ -195,23 +222,27 @@ private fun PlayerActivity.handleChoiceSelection(choice: InteractionVideoData.In
         interactionExpressions.executeNativeAction(choice.nativeAction!!)
     }
 
+    val origin = StoryOrigin(this)
     CenterThreadPool.run {
         try {
             val targetEdgeId = choice.id
-            val newData = InteractionVideoApi.getEdgeInfo(aid, null, interactionGraphVersion, targetEdgeId)
+            val newData = InteractionVideoApi.getEdgeInfo(origin.aid, null, origin.version, targetEdgeId)
+            if (!origin.accepts(this)) return@run
 
             if (newData == null) {
                 runOnUiThread { MsgUtil.showMsg(UiText.of("获取互动视频数据失败")) }
                 return@run
             }
 
-            interactionData = newData
-            currentEdgeId = newData.edgeId
-
             val targetCid = choice.cid
-            if (targetCid > 0 && targetCid != cid) {
-                jumpToInteractionPage(targetCid, newData)
-            } else {
+            if (targetCid > 0 && targetCid != origin.cid) {
+                // 解析边成功不等于换片成功；新流装入之前不能把新边配到旧片段上。
+                installStoryPage(targetCid, newData, origin, origin.edge)
+            } else runOnUiThread {
+                if (!origin.accepts(this)) return@runOnUiThread
+                interactionData = newData
+                currentEdgeId = newData.edgeId
+                OptionalFeatures.interactionNodeArrived(this, origin.edge, origin.generation)
                 resumePlaybackIfPaused()
             }
         } catch (e: Exception) {
@@ -229,11 +260,15 @@ private fun PlayerActivity.hideInteractionChoices() {
     }
 }
 
-internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: InteractionVideoData) {
+internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: InteractionVideoData, origin: StoryOrigin) =
+    installStoryPage(targetCid, newData, origin, 0L)
+
+private fun PlayerActivity.installStoryPage(targetCid: Long, newData: InteractionVideoData, origin: StoryOrigin, fromEdge: Long) {
     CenterThreadPool.run {
         try {
             val playerData = PlayerData()
-            playerData.aid = aid
+            if (!origin.accepts(this)) return@run
+            playerData.aid = origin.aid
             playerData.cid = targetCid
             playerData.title = newData.title
             playerData.mid = mid
@@ -246,14 +281,18 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 val newPageIndex = cids!!.indexOf(targetCid)
                 if (newPageIndex >= 0) {
                     playerData.currentPageIndex = newPageIndex
-                    currentPageIndex = newPageIndex
                 }
             }
 
             PlayerApi.getNativeVod(playerData, false)
+            if (playerData.videoUrl.isNullOrBlank()) {
+                reportInteractionNavigationFailure(origin, "未取得互动视频播放地址")
+                return@run
+            }
 
             runOnUiThread {
-                if (destroyed) return@runOnUiThread
+                if (!origin.accepts(this)) return@runOnUiThread
+                cids?.indexOf(targetCid)?.takeIf { it >= 0 }?.let { currentPageIndex = it }
 
                 releaseAudioTrack()
                 audioTrackUrl = null
@@ -311,6 +350,8 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
                 ijkPlayer = createIjkPlayerOrBail() ?: return@runOnUiThread
                 bindDanmakuView()
 
+                // 元数据已入装；等待同一原生实例成功准备才标记路径。
+                OptionalFeatures.interactionNodeArrived(this, fromEdge, origin.generation)
                 setDisplay()
 
                 layout_control.postDelayed({
@@ -340,7 +381,7 @@ internal fun PlayerActivity.jumpToInteractionPage(targetCid: Long, newData: Inte
             }
         } catch (e: Exception) {
             Logu.e("互动视频", "跳转失败: " + e.message)
-            runOnUiThread { MsgUtil.showMsg("跳转失败: " + e.message) }
+            reportInteractionNavigationFailure(origin, "跳转失败: " + e.message)
         }
     }
 }

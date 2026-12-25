@@ -257,6 +257,13 @@ internal object DownloadProgressStore {
         pausedMap.remove(id)
     }
 
+    /** 同一任务切换分段时仅丢掉上一段的字节与速度采样；暂停和删除标记保持有效。 */
+    fun nextPage(id: Long) {
+        downloadProgressMap.remove(id)
+        samplers.remove(id)
+        sectionBytes.remove(id)
+    }
+
     /** 该任务是否还有下载中的进度记录（调度器判"遗留记录"用，等同于原来直接 containsKey） */
     fun hasProgress(id: Long): Boolean = downloadProgressMap.containsKey(id)
 
@@ -268,6 +275,14 @@ internal object DownloadProgressStore {
      * 注意 [sections] 里成功完成的任务已经被删掉了，它们贡献的字节由 batchStats 自己累计。
      */
     fun computeOverallProgress(sections: List<DownloadSection>): Float {
+        // 后续段直到取流才有字节预算；按分段折算，避免首段结束时整包显示成 100%。
+        if (sections.any { it.partCount > 0 }) {
+            val done = DownloadService.batchStats.completed
+            val active = sections.filter { it.state != "error" }
+            if (active.isEmpty()) return if (done > 0) 1f else 0f
+            val progress = active.sumOf { it.planProgress(downloadProgressMap[it.id]?.progress ?: 0f).toDouble() }
+            return ((done + progress) / (done + active.size)).toFloat().coerceIn(0f, 1f)
+        }
         var doneBytes = 0L
         var totalBytes = 0L
         var waitingCount = 0

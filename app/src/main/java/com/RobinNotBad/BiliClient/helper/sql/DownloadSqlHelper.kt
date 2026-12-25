@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.RobinNotBad.BiliClient.util.MsgUtil
 
-class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download.db", null, 6) {
+class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("create table download(id INTEGER primary key autoincrement," +
                 "type TEXT," +
@@ -29,7 +29,18 @@ class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download
                 // 非番剧任务这三列恒为 0 / NULL，读取侧按"不是番剧"处理。
                 "epid BIGINT DEFAULT 0," +
                 "season_id BIGINT DEFAULT 0," +
-                "season_type INTEGER DEFAULT 0)")
+                "season_type INTEGER DEFAULT 0," +
+                "part_index INTEGER NOT NULL DEFAULT 0," +
+                "part_count INTEGER NOT NULL DEFAULT 0)")
+        createPagePlan(db)
+    }
+
+    private fun createPagePlan(db: SQLiteDatabase) {
+        // 分段表只存计划；调度器仍然只能看到父任务当前的一段。
+        db.execSQL("CREATE TABLE download_pages (task_id INTEGER NOT NULL, position INTEGER NOT NULL, " +
+                "cid INTEGER NOT NULL, child TEXT NOT NULL, final_bytes INTEGER DEFAULT 0, final_time INTEGER DEFAULT 0, PRIMARY KEY(task_id,position))")
+        db.execSQL("CREATE TRIGGER download_pages_cleanup AFTER DELETE ON download BEGIN " +
+                "DELETE FROM download_pages WHERE task_id=OLD.id; END")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -74,6 +85,12 @@ class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download
             }
         } catch (e: Throwable) {
             MsgUtil.err(e)
+        }
+        // 不吞迁移异常：遇错时让 SQLiteOpenHelper 一并回滚结构与版本。
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE download ADD COLUMN part_index INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE download ADD COLUMN part_count INTEGER NOT NULL DEFAULT 0")
+            createPagePlan(db)
         }
     }
 }

@@ -38,6 +38,8 @@ import com.RobinNotBad.BiliClient.util.view.RoundDownloadGauge
 import com.RobinNotBad.BiliClient.util.view.RoundGaugeGeometry
 import com.RobinNotBad.BiliClient.util.view.physicalScreenSizePx
 import java.lang.ref.WeakReference
+import com.RobinNotBad.BiliClient.service.download.SerialPageQueue
+import java.io.File
 import java.util.Locale
 import java.util.Timer
 import java.util.TimerTask
@@ -654,6 +656,15 @@ class DownloadListActivity : RefreshListActivity() {
     /** 删一条：先暂停，再删文件与记录；返回记录是否删掉、文件是否没删干净。 */
     private fun deleteSectionData(section: DownloadSection): DeleteResult {
         return try {
+            if (section.partCount > 0) {
+                val current = SerialPageQueue.cancel(section.id) { DownloadService.abandonDownload(it) }
+                DownloadService.removeDownloadProgress(section.id)
+                // 列表快照可能还是上一段。按事务取得的当前目录清理，保留已完成成品与其他段。
+                val dir = current?.peekPath()
+                val keep = dir != null && File(dir, "video.mp4").let { it.isFile && it.length() > 0 }
+                val removed = dir == null || keep || !dir.exists() || FileUtil.deleteFolderRecursively(dir)
+                return DeleteResult(true, !removed)
+            }
             if (section.state == "downloading" || DownloadService.getDownloadProgress(section.id) != null) {
                 // 用 abandon 而不是 pauseDownload（26.11.22 修正）：pause 只是置标志、不是同步停止，
                 // 而下面的 removeDownloadProgress 会清掉 pausedMap。弱网下 worker 回来时

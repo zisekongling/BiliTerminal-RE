@@ -587,6 +587,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
 
     ijkPlayer!!.setOnErrorListener { failedPlayer, what, extra ->
         if (destroyed || failedPlayer !== ijkPlayer) return@setOnErrorListener true
+        OptionalFeatures.interactionMediaEvent(this, failedPlayer, 2)
         // 返回 false 会被 IjkMediaPlayer 改判成 onCompletion（IjkMediaPlayer.java:1013-1017），
         // 用户看到的是"这集看完了"并自动跳下一 P，而实际是解码/加载失败。
         // 必须返回 true 阻断该改判；错误态与后续处置都在 handlePlayerError 里。
@@ -708,6 +709,7 @@ internal fun PlayerActivity.MPPrepare(nowurl: String) {
     // 避免 SurfaceView 路径下暂停/纯音频/播完时仍被 IJK 强行锁住亮屏。
     ijkPlayer!!.setScreenOnWhilePlaying(false)
     val preparingPlayer = ijkPlayer ?: return
+    OptionalFeatures.interactionMediaEvent(this, preparingPlayer, 0)
     if (!com.RobinNotBad.BiliClient.player.submitNativePrepare(
             submit = { preparingPlayer.prepareAsync() },
             allocationFailed = {
@@ -1311,6 +1313,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     vodPreparePending = false
     liveUrlRefreshedInCycle = false
     isPrepared = true
+    if (!isFinishing && !playerError) OptionalFeatures.interactionMediaEvent(this, mediaPlayer, 1)
     runOnUiThread {
         if (!destroyed && mediaPlayer === ijkPlayer) dismissPrepareTimeout()
     }
