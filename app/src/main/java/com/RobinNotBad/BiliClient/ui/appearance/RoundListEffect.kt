@@ -3,10 +3,14 @@ package com.RobinNotBad.BiliClient.ui.appearance
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
 import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
@@ -25,7 +29,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  * 整段消失。
  *
  * <h3>实现约束（性能红线，改这里之前先读）</h3>
- * - 效果只写 View 的变换属性（scaleX/scaleY/alpha），不 requestLayout、不加层，
+ * - 效果只写 View 的变换属性（scaleX/scaleY/alpha/translationY），不 requestLayout、不加层，
  *   属性 setter 内部有等值短路，连续写同一个值几乎没有开销；
  * - 滚动回调里只做数学变换，全程零对象分配（坐标数组、扫描栈都在 State 里复用）；
  * - 容器扫描（全树走一遍）只挂在 OnGlobalLayoutListener 上，布局变化本来就不频繁；
@@ -68,6 +72,12 @@ object RoundListEffect {
     private const val KIND_LIST = 1
     private const val KIND_SCROLL = 2
 
+    // 回收池可能被其他列表共用，离开当前列表就归还原始变换。
+    private val recycle = object : RecyclerView.OnChildAttachStateChangeListener {
+        override fun onChildViewAttachedToWindow(view: View) = Unit
+        override fun onChildViewDetachedFromWindow(view: View) = reset(view)
+    }
+
     /** 一个竖向滚动容器：view + 分类。Recycler/List 的条目直接是孩子；ScrollView 还要剥一层内容容器。 */
     private class Container(val view: View, val kind: Int)
 
@@ -76,6 +86,7 @@ object RoundListEffect {
      * 保证滚动回调路径上没有任何对象分配。
      */
     private class State(val decor: View) {
+        val spacing = RoundListEffectMath.RowSpacing()
         val loc = IntArray(2)
         val stack = ArrayList<View>(48)
         val containers = ArrayList<Container>(4)
@@ -107,6 +118,11 @@ object RoundListEffect {
             is RecyclerView -> {
                 val lm = view.layoutManager ?: return -1 // 尚未布局，等下一轮 onGlobalLayout
                 if (!lm.canScrollVertically()) return -1 // 横向列表（含 ViewPager2 的内部翻页 RV）不参与
+                if (lm is CustomLinearManager) lm.roundListSpacing = !lm.reverseLayout
+                view.removeOnChildAttachStateChangeListener(recycle)
+                if (lm is LinearLayoutManager && lm !is GridLayoutManager && !lm.reverseLayout) {
+                    view.addOnChildAttachStateChangeListener(recycle)
+                }
                 return KIND_RECYCLER // ViewPager2 页内的竖向列表照常参与（搜索结果、教程翻页等）
             }
             is ListView -> return KIND_LIST
@@ -144,6 +160,10 @@ object RoundListEffect {
                         val row = group.getChildAt(j)
                         transform(row, containerTop + row.top, centerY, radius, winH)
                     }
+                    val lm = (group as? RecyclerView)?.layoutManager
+                    if (group is ListView || lm is LinearLayoutManager && lm !is GridLayoutManager && !lm.reverseLayout) {
+                        closeGaps(group, centerY - containerTop, state.spacing)
+                    }
                 }
                 else -> { // KIND_SCROLL：内容是唯一子 View，条目是它的孩子
                     if (group.childCount == 0) continue
@@ -154,8 +174,27 @@ object RoundListEffect {
                         val row = content.getChildAt(j)
                         transform(row, contentTop + row.top, centerY, radius, winH)
                     }
+                    if (content is LinearLayout && content.orientation == LinearLayout.VERTICAL) {
+                        closeGaps(content, centerY - contentTop, state.spacing)
+                    }
                 }
             }
+        }
+    }
+
+    /** 以原始布局坐标确定圆心两侧。跨圆心行按最近边算法始终为原大，不产生偏移。 */
+    private fun closeGaps(group: ViewGroup, center: Float, spacing: RoundListEffectMath.RowSpacing) {
+        var split = 0
+        while (split < group.childCount && group.getChildAt(split).top < center) split++
+        spacing.reset()
+        for (i in split - 1 downTo 0) {
+            val row = group.getChildAt(i)
+            if (row.visibility == View.VISIBLE) row.translationY = spacing.offset(row.height, row.scaleY)
+        }
+        spacing.reset()
+        for (i in split until group.childCount) {
+            val row = group.getChildAt(i)
+            if (row.visibility == View.VISIBLE) row.translationY = -spacing.offset(row.height, row.scaleY)
         }
     }
 
@@ -198,6 +237,7 @@ object RoundListEffect {
      * 但没有它就无法保证「不参与效果的行不残留变换」。
      */
     private fun reset(row: View) {
+        if (row.translationY != 0f) row.translationY = 0f
         if (row.scaleX != 1f) row.scaleX = 1f
         if (row.scaleY != 1f) row.scaleY = 1f
         if (row.alpha != 1f) row.alpha = 1f

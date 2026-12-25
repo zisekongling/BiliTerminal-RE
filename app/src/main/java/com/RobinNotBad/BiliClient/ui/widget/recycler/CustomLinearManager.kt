@@ -24,6 +24,21 @@ class CustomLinearManager : LinearLayoutManager {
         defStyleRes
     )
 
+    internal var roundListSpacing = false
+
+    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
+        super.calculateExtraLayoutSpace(state, extraLayoutSpace)
+        if (!roundListSpacing || orientation != VERTICAL) return
+        // 缩小后屏外相邻行会向内移动，提前布局，避免在列表边缘突然出现。
+        val reserve = height / 4
+        for (i in 0..1) extraLayoutSpace[i] = maxOf(extraLayoutSpace[i], reserve)
+    }
+
+    override fun onDetachedFromWindow(view: RecyclerView, recycler: RecyclerView.Recycler) {
+        roundListSpacing = false
+        super.onDetachedFromWindow(view, recycler)
+    }
+
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
         try {
             super.onLayoutChildren(recycler, state)
