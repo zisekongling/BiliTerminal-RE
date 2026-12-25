@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只覆盖窗口属性，不用系统黑色主题替换当前宿主的配色/按钮样式。 -->
+    <style name="CalibrationWindow" parent="">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+    <string name="cal_fitted">系统栏占位：按比例显示完整屏幕，数值仍是屏幕像素</string>
+    <string name="cal_retry_hint">窗口受限，暂不能保存。退出分屏后重试，或返回。</string>
+    <string name="cal_retry">重试全屏</string>
+    <string name="cal_offer_hint">窗口未覆盖整屏。可按完整屏幕的比例示意调整，不会把窗口尺寸当成屏幕尺寸。</string>
+    <string name="cal_use_fitted">用整屏示意</string>
+</resources>

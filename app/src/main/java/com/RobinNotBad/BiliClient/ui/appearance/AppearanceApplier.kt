@@ -57,8 +57,13 @@ object AppearanceApplier {
      * 那是 `setContentView` 之后必被触发的钩子，能同时覆盖普通布局与 `asyncInflate` 的替换布局。
      */
     fun applyToContentView(activity: Activity) {
+        val root = activity.findViewById<View>(android.R.id.content) ?: return
+        applyToRoot(activity, root)
+    }
+
+    /** 独立校准窗口也应使用与宿主页面相同的按钮、调色板与字体。 */
+    fun applyToRoot(activity: Activity, root: View) {
         if (UiStyle.isStrict()) {
-            val root = activity.findViewById<View>(android.R.id.content) ?: return
             applyStrict(root)
             // 遍历之后才 addView 的行（设置索引页 asyncInflate、RecyclerView 复用项）同样要补齐严格档样式。
             if (root is ViewGroup) hookStrict(root)
@@ -76,7 +81,6 @@ object AppearanceApplier {
         // L1 验收靠这一行判定「行距档到底进没进遍历」：Debug 包 logcat 里搜 appearance 即可
         if (spacing != null) Logu.d("appearance", "行距档位=compact，倍数=$spacing")
 
-        val root = activity.findViewById<View>(android.R.id.content) ?: return
         apply(root, typeface, radius, stroke, spacing)
     }
 
