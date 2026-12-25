@@ -33,7 +33,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
                 // 横竖两个方向都算「框架动过」：横向列表（直播、播放器分组条等）在框架路径里
                 // 走的是 canScrollHorizontally 分支，只看竖直偏移会把「已经滚过」误判成「没动」。
                 // 这个带符号差值是框架实际滚了多少像素，26.11.09 起还要拿来抵扣补位距离
@@ -44,7 +44,7 @@ class RotaryRecyclerView @JvmOverloads constructor(
         }
         if (RotaryEncoderSupport.handle(
                 this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST),
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST, this),
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true

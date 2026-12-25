@@ -46,14 +46,14 @@ class RotaryScrollView @JvmOverloads constructor(
         if (RotaryEncoderSupport.isSystemFirstMode()) {
             return RotaryEncoderSupport.handleSystemFirst(
                 this, event,
-                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL),
+                RotaryEncoderSupport.sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
                 { scrollY },
                 { super.onGenericMotionEvent(event) }
             ) { smoothScrollBy(0, it) }
         }
         if (RotaryEncoderSupport.handle(
                 this, event,
-                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL),
+                RotaryEncoderSupport.multipleOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL, this),
                 requestFocus = true
             ) { smoothScrollBy(0, it) }
         ) return true

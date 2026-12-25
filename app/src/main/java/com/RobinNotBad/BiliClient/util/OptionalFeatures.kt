@@ -96,6 +96,12 @@ object OptionalFeatures {
             ?.invoke(null, kind, fallback) as? Float
     }.getOrNull() ?: fallback
 
+    /** 可选实现可以依据实际目标取值，旧版本继续使用原接口。 */
+    fun inputSensitivity(target: View, kind: Int, fallback: Float): Float = runCatching {
+        holderMethod("inputTargetSensitivity", View::class.java, Integer.TYPE, java.lang.Float.TYPE)
+            ?.invoke(null, target, kind, fallback) as? Float
+    }.getOrNull() ?: inputSensitivity(kind, fallback)
+
     /** 编码器一格的基准倍率。 */
     fun inputScrollScale(): Float = runCatching {
         holderMethod("inputScrollScale")?.invoke(null) as? Float
