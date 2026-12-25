@@ -53,8 +53,8 @@ import kotlin.math.roundToInt
  *    离屏页始终 attached + VISIBLE，照旧写法可能滚到用户看不见的那一页。
  *
  * 另外加了 W 级诊断日志（[probe]）：内存环形缓冲只留 W/E/F，反馈页勾「附带应用日志」会把
- * 它一起带上来。同一个进程最多 [PROBE_MAX] 条，正常用户看不到任何变化，但下次「转不动」的
- * 反馈里就能直接读出事发时的 action / source / 两个轴值 / 命中目标——这比再猜一轮省事。
+ * 它一起带上来。每种原因（reason）各留 [PROBE_MAX] 条，正常用户看不到任何变化，但下次「转不动」
+ * 的反馈里就能直接读出事发时的 action / source / 两个轴值 / 命中目标——这比再猜一轮省事。
  *
  * **26.11.07.1 起总开关关闭时也接管，但顺序反过来：系统优先、App 补位**（issue #21：
  * Wear OS 5 / OneUI 6 上「几乎所有界面失去了系统滚动，只有视频详情、评论区正常」）。
@@ -237,7 +237,7 @@ internal object RotaryEncoderSupport {
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (scrollTarget === view) smoothScrollBy(dy) else smoothScrollVertically(scrollTarget, dy)
+        dispatchScroll(scrollTarget, dy, if (scrollTarget === view) smoothScrollBy else null)
         if (requestFocus) view.requestFocus()
         return true
     }
@@ -306,7 +306,7 @@ internal object RotaryEncoderSupport {
                 )
                 return runFramework()
             }
-            smoothScrollVertically(scrollTarget, dy)
+            dispatchScroll(scrollTarget, dy)
             probePerView(
                 "接管祖先：落点滚不动，改滚外层容器", view, event,
                 "target=" + scrollTarget.javaClass.simpleName + " dy=" + dy + " multiple=" + multiple
@@ -336,7 +336,7 @@ internal object RotaryEncoderSupport {
                     probePerView("滚轮：整格量位移为 0，交回框架", view, event, "ratio=$ratio multiple=$multiple")
                     return runFramework()
                 }
-                smoothScrollBy(dy)
+                dispatchScroll(view, dy, smoothScrollBy)
                 probePerView(
                     "滚轮：整格量按量级换算（列表保量级、阅读容器封顶）", view, event,
                     "ratio=$ratio dy=$dy multiple=$multiple cap=$cap factor=$factor"
@@ -352,7 +352,7 @@ internal object RotaryEncoderSupport {
             val frameworkDelta = scrollOffset() - before
             if (RotaryEventPolicy.shouldConsumeAfterFramework(frameworkHandled, frameworkDelta != 0)) {
                 val topUp = RotaryEventPolicy.topUpDelta(target, frameworkDelta)
-                if (topUp != 0) smoothScrollBy(topUp)
+                if (topUp != 0) dispatchScroll(view, topUp, smoothScrollBy)
                 probePerView(
                     "滚轮：细量框架先跑后补差额", view, event,
                     "ratio=$ratio target=$target frameworkDelta=$frameworkDelta topUp=$topUp multiple=$multiple"
@@ -366,7 +366,7 @@ internal object RotaryEncoderSupport {
                 )
                 return false
             }
-            smoothScrollBy(target)
+            dispatchScroll(view, target, smoothScrollBy)
             probePerView(
                 "滚轮：细量框架没动，App 接管", view, event,
                 "ratio=$ratio target=$target multiple=$multiple factor=$factor"
@@ -401,7 +401,7 @@ internal object RotaryEncoderSupport {
                 )
                 return true
             }
-            smoothScrollBy(topUp)
+            dispatchScroll(view, topUp, smoothScrollBy)
             probePerView(
                 "系统优先：框架滚得不够，补足差额", view, event,
                 "target=$target frameworkDelta=$frameworkDelta topUp=$topUp multiple=$multiple"
@@ -416,7 +416,7 @@ internal object RotaryEncoderSupport {
             )
             return false
         }
-        smoothScrollBy(target)
+        dispatchScroll(view, target, smoothScrollBy)
         probePerView("补位：框架没动，App 接管", view, event, "target=$target multiple=$multiple")
         return true
     }
@@ -464,10 +464,8 @@ internal object RotaryEncoderSupport {
             probe("兜底：位移为 0，不吞事件", event, "target=${target.javaClass.simpleName} multiple=$multiple")
             return false
         }
-        if (!smoothScrollVertically(target, dy)) return false
-        if (successProbed.compareAndSet(false, true)) {
-            probe("兜底：滚动成功（本进程首次）", event, "dy=$dy target=${target.javaClass.simpleName}")
-        }
+        if (!dispatchScroll(target, dy)) return false
+        probe("兜底：滚动成功", event, "dy=$dy target=${target.javaClass.simpleName}")
         return true
     }
 
@@ -782,8 +780,9 @@ internal object RotaryEncoderSupport {
 
     // ==================== 诊断 ====================
     //
-    // 只在「本该处理却没处理」「本进程第一次真的滚动成功」「本进程第一次补差额」时打日志，
-    // 同一进程最多 PROBE_MAX 条。用 W 级：Logu 的内存环形缓冲只记 W/E/F，反馈页勾
+    // 只在「本该处理却没处理」「真的滚动成功」「补差额」等关键分支打日志，每种原因各限
+    // PROBE_MAX 条（反馈 #778 之前全进程共享 6 条总额度，进详情页前就被别的页面用光，现场全哑）。
+    // 用 W 级：Logu 的内存环形缓冲只记 W/E/F，反馈页勾
     // 「附带应用日志」带的就是它。
     //
     // 补差额那条特意带 target / frameworkDelta / topUp 三个数：反馈 #132 这类「手感偏慢」
@@ -791,7 +790,6 @@ internal object RotaryEncoderSupport {
     // 都得从日志反推），下次再报慢时一眼就能算出框架给少了多少。
 
     private const val PROBE_MAX = 6
-    private val probeCount = AtomicInteger(0)
     private val successProbed = AtomicBoolean(false)
 
     // ---------- 反馈 #205（「有的页面表冠快有的慢」）专用埋点 ----------
@@ -801,8 +799,8 @@ internal object RotaryEncoderSupport {
     // 相同（NestedScrollView 用主题 listPreferredItemHeight ≈48dp，ScrollView / RecyclerView 用
     // config_verticalScrollFactor = 64dp），补差额补得对不对，全看 frameworkDelta 这一个数。
     // 原先的 [probe] 只在本进程第一次打，第一条几乎总是来自最先被转的那个页面，后面所有页面的
-    // 数都被 [PROBE_MAX] 挤掉，正好看不见「快慢不同」。
-    // 现在给三种容器**各留 [PER_VIEW_PROBE_MAX] 条**，并在本进程第一次转表冠时把「当前模式 +
+    // 数都被总额度挤掉，正好看不见「快慢不同」。
+    // 现在按「容器类名 + 原因」**各留 [PER_VIEW_PROBE_MAX] 条**，并在本进程第一次转表冠时把「当前模式 +
     // 两类容器的灵敏度 + 本机竖直滚动基准」一起打出来——「快慢不同」有一半是两类容器填了不同
     // 灵敏度造成的，这几个数一摆出来就能区分开。
 
@@ -824,16 +822,17 @@ internal object RotaryEncoderSupport {
         )
     }
 
-    /** 按容器类名各记 [PER_VIEW_PROBE_MAX] 条；超出后只计数不打日志。 */
+    /** 按「容器类名 + 原因」各记 [PER_VIEW_PROBE_MAX] 条；超出后只计数不打日志。 */
     private fun probePerView(reason: String, view: View, event: MotionEvent, extra: String = "") {
         val key = view.javaClass.simpleName
-        val counter = counterFor(key)
+        val counter = counterFor("$key|$reason")
         if (counter.getAndIncrement() >= PER_VIEW_PROBE_MAX) return
         logLine(reason, event, "view=$key $extra")
     }
 
     /**
-     * 取（或建）某个容器类名的探针计数器。
+     * 取（或建）某个探针键的计数器。键来自固定的容器类名与代码里的固定 reason 字面量，
+     * 组合数有上界，不会无限增长。
      *
      * 原本写的是 `perViewProbeCount.computeIfAbsent(key) { AtomicInteger(0) }`，那个 λ 编译成
      * `java.util.function.Function`——API 24 才有，minSdk 19 的机器上会 `NoClassDefFoundError`
@@ -847,7 +846,8 @@ internal object RotaryEncoderSupport {
     }
 
     private fun probe(reason: String, event: MotionEvent, extra: String = "") {
-        if (probeCount.getAndIncrement() >= PROBE_MAX) return
+        val counter = counterFor("probe|$reason")
+        if (counter.getAndIncrement() >= PROBE_MAX) return
         logLine(reason, event, extra)
     }
 
@@ -1046,6 +1046,43 @@ internal object RotaryEncoderSupport {
 
         is ScrollView -> {
             view.smoothScrollBy(0, dy)
+            true
+        }
+
+        else -> false
+    }
+
+    /**
+     * 统一的非兼容路径竖直滚动分发（反馈 #778）：
+     * - 小于 [RotaryEventPolicy.SMOOTH_SCROLL_MIN_DY] 的细量位移走 [scrollNow] 立即 `scrollBy`，
+     *   避免高频微事件互相取消 `smoothScrollBy` 的动画首帧（「有震无滚」）；
+     * - 达到阈值的位移照旧平滑滚动（优先用调用方传入的 [smoothAction]，否则按容器类型分发）。
+     */
+    private fun dispatchScroll(view: View, dy: Int, smoothAction: ((Int) -> Unit)? = null): Boolean {
+        if (!RotaryEventPolicy.shouldSmoothScroll(dy)) return scrollNow(view, dy)
+        if (smoothAction != null) {
+            smoothAction(dy)
+            return true
+        }
+        return smoothScrollVertically(view, dy)
+    }
+
+    /** 立即滚动 [dy] 像素：同步改偏移并在下一帧统一绘制，同一帧多条微事件自然累加。 */
+    private fun scrollNow(view: View, dy: Int): Boolean = when (view) {
+        is RecyclerView -> {
+            view.stopScroll()
+            view.scrollBy(0, dy)
+            true
+        }
+
+        is NestedScrollView -> {
+            view.stopNestedScroll()
+            view.scrollBy(0, dy)
+            true
+        }
+
+        is ScrollView -> {
+            view.scrollBy(0, dy)
             true
         }
 

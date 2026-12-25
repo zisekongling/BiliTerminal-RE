@@ -75,6 +75,31 @@ class RotaryEventPolicyTest {
         assertEquals(0, RotaryEventPolicy.pixelDelta(compat(0.00001f), 128f, 1f))
     }
 
+    // ---------- shouldSmoothScroll（反馈 #778） ----------
+
+    @Test
+    fun 细量位移走立即滚动整格位移才走平滑动画() {
+        for (dy in intArrayOf(0, 1, -1, 2, -2, 4, -4, 11, -11)) {
+            assertFalse("dy=$dy 应直接 scrollBy", RotaryEventPolicy.shouldSmoothScroll(dy))
+        }
+        for (dy in intArrayOf(12, -12, 64, -150)) {
+            assertTrue("dy=$dy 应走 smoothScrollBy", RotaryEventPolicy.shouldSmoothScroll(dy))
+        }
+    }
+
+    @Test
+    fun 高频微事件补差额逐条使用直接滚动() {
+        // 模拟连续微事件，验证换算结果和分发策略，实际控件位移需另行验收。
+        var total = 0
+        for (i in 1..100) {
+            val target = RotaryEventPolicy.systemFirstTargetDelta(-0.0131f, 152f, 1f)
+            val topUp = RotaryEventPolicy.topUpDelta(target, 0)
+            assertFalse(RotaryEventPolicy.shouldSmoothScroll(topUp))
+            total += topUp
+        }
+        assertEquals(200, total)
+    }
+
     // ---------- isRotaryEvent ----------
 
     @Test

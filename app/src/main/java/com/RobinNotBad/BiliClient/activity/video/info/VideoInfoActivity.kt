@@ -44,6 +44,7 @@ class VideoInfoActivity : BaseActivity() {
     private var seek_reply: Long = -1
     private lateinit var loading: ImageView
     private lateinit var viewPager: ViewPager
+    private var viewPagerScrollState: Int = ViewPager.SCROLL_STATE_IDLE
 
     @SuppressLint("InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -172,6 +173,7 @@ class VideoInfoActivity : BaseActivity() {
             }
 
             override fun onPageScrollStateChanged(state: Int) {
+                viewPagerScrollState = state
                 if (state == ViewPager.SCROLL_STATE_IDLE) focusCurrentPage()
             }
         })
@@ -206,19 +208,41 @@ class VideoInfoActivity : BaseActivity() {
 
     /** 表冠沿焦点链分发。简介加载可能晚于翻页，不能把焦点从评论或推荐抢回去。 */
     private fun focusCurrentPage() {
-        viewPager.post {
-            val adapter = viewPager.adapter as? ViewPagerFragmentAdapter ?: return@post
-            val page = adapter.getFragment(viewPager.currentItem) ?: return@post
-            val root = page.view ?: return@post
-            if (!root.isShown || root.hasFocus()) return@post
-            val target = when (page) {
-                is ReplyFragment, is VideoRcmdFragment -> root.findViewById<View>(R.id.recyclerView)
-                is VideoInfoFragment, is BangumiInfoFragment -> root.findViewById<View>(R.id.scrollView)
-                else -> null
-            } ?: return@post
-            target.isFocusableInTouchMode = true
-            target.requestFocus()
+        viewPager.removeCallbacks(pageFocusTask)
+        focusRetriesLeft = FOCUS_RETRY_MAX
+        viewPager.post(pageFocusTask)
+    }
+
+    // #778：转场回调和数据加载可能连续触发。只保留一条重试链，始终以当前页为准。
+    private var focusRetriesLeft = 0
+    private val pageFocusTask = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || viewPagerScrollState != ViewPager.SCROLL_STATE_IDLE) return
+            val adapter = viewPager.adapter as? ViewPagerFragmentAdapter ?: return
+            val page = adapter.getFragment(viewPager.currentItem)
+            val root = page?.view
+            if (root?.hasFocus() == true) return
+            val targetId = when (page) {
+                is ReplyFragment, is VideoRcmdFragment -> R.id.recyclerView
+                is VideoInfoFragment, is BangumiInfoFragment -> R.id.scrollView
+                null -> View.NO_ID
+                else -> return
+            }
+            val target = root?.findViewById<View>(targetId)
+            if (target != null && target.isShown) {
+                target.isFocusableInTouchMode = true
+                if (target.requestFocus()) return
+            }
+            if (focusRetriesLeft > 0) {
+                focusRetriesLeft--
+                viewPager.postDelayed(this, FOCUS_RETRY_DELAY_MS)
+            }
         }
+    }
+
+    override fun onDestroy() {
+        if (::viewPager.isInitialized) viewPager.removeCallbacks(pageFocusTask)
+        super.onDestroy()
     }
 
     override fun eventBusEnabled(): Boolean {
@@ -253,6 +277,11 @@ class VideoInfoActivity : BaseActivity() {
             EventBus.getDefault().post(CloseAllVideoPagesEvent())
             true
         }
+    }
+
+    companion object {
+        private const val FOCUS_RETRY_MAX = 4
+        private const val FOCUS_RETRY_DELAY_MS = 120L
     }
 
 }
