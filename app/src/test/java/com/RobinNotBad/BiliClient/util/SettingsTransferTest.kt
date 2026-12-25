@@ -46,8 +46,8 @@ class SettingsTransferTest {
         val privateKeys = listOf("cookies", "csrf", "mid", "access_key", "refresh_token",
             SettingsKeys.SCREEN_PROFILE, SettingsKeys.DPI, SettingsKeys.DISGUISE_CODE,
             SettingsKeys.SAVE_PATH_VIDEO, SettingsKeys.UI_FONT_PATH, SettingsKeys.UI_BACKGROUND_LIST,
-            SettingsKeys.TELEMETRY_INSTALL_ID, SettingsKeys.TELEMETRY_DEVICE_KEY,
-            SettingsKeys.PRIVACY_CONSENT_VERSION, SettingsKeys.FEEDBACK_ATTACH_MID,
+            "terminal_install_id", "terminal_device_key",
+            "terminal_privacy_consent_version", "terminal_feedback_attach_mid",
             SettingsKeys.PLAYER_DANMAKU_BLOCK_WORDS, SettingsKeys.QUICK_PHRASES,
             SettingsKeys.SPLASH_TEXT, SettingsKeys.DEV_LOG_FILE, "private_unreviewed_key",
             "search_history", "myspace_pins")
