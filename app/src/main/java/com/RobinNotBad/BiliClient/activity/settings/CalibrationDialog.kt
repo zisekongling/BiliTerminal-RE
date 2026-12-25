@@ -3,10 +3,19 @@ package com.RobinNotBad.BiliClient.activity.settings
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.TextViewCompat
+import com.google.android.material.button.MaterialButton
+import com.RobinNotBad.BiliClient.ui.appearance.AppearanceApplier
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
+import com.google.android.material.R as MaterialR
 import android.os.Build
 import android.view.*
 import android.widget.*
@@ -23,7 +32,7 @@ import kotlin.math.*
 /** 独立窗口绕过宿主的旧边距。预览倒计时结束即放弃，确认前不写偏好。 */
 @Suppress("DEPRECATION")
 internal class CalibrationDialog(private val host: SettingGroupActivity) :
-    Dialog(host, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+    Dialog(host, R.style.CalibrationWindow) {
     private val base = ScreenCalibration.screen(host)
     private val saved = ScreenCalibration.current(host)
     private var draft = saved ?: if (RoundScreenCompat.isRoundModeEnabled(host))
@@ -32,7 +41,13 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
     private val labels = context.resources.getStringArray(R.array.cal_steps)
     private val pad = PaddingSettings.readPercents()
     private val unit = minOf(base.w, base.h)
-    private val wide = base.w >= base.h * 2
+    private var viewport = CalibrationViewport.measure(base.w, base.h, 0, 0, 0, 0, 0, 0, 0, 0, false)
+    private val position = IntArray(2)
+    private var acceptedFrame: Rect? = null
+    private var shownMode = CalibrationViewport.Mode.RESTRICTED
+    private val scroll = ScrollView(host)
+    private val info = LinearLayout(host)
+    private val windowHint = TextView(host)
     private val panel = LinearLayout(context)
     private var step = 0
     private var preview = false
@@ -50,9 +65,12 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            val checkpoint = canvas.save()
+            canvas.translate(viewport.dx, viewport.dy)
+            canvas.scale(viewport.scale, viewport.scale)
             val p = draft
             val rect = RectF(p.left + .5f, p.top + .5f, p.width - p.right - .5f, p.height - p.bottom - .5f)
-            paint.color = Color.CYAN
+            paint.color = ThemeAttrs.color(host, MaterialR.attr.colorPrimary, ColorScheme.PRIMARY)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1f
             when (p.shape) {
@@ -64,7 +82,7 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
             }
             if (preview) {
                 val box = p.safe(pad)
-                paint.color = Color.GREEN
+                paint.color = ThemeAttrs.color(host, MaterialR.attr.colorTertiary, ColorScheme.SECONDARY)
                 val x = (p.width + box.left - box.right) / 2f
                 canvas.drawRect(box.left + .5f, box.top + .5f, p.width - box.right - .5f,
                     p.height - box.bottom - .5f, paint)
@@ -74,10 +92,11 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
                 canvas.drawText(context.getString(R.string.cal_sample), x, box.top + paint.textSize * 1.3f, paint)
                 canvas.drawText(context.getString(R.string.cal_bar), x, p.height - box.bottom - paint.textSize / 2, paint)
             }
+            canvas.restoreToCount(checkpoint)
         }
     }
-    private val title = TextView(context)
-    private val valueLabel = TextView(context)
+    private val title = TextView(host)
+    private val valueLabel = TextView(host)
     private val actions = LinearLayout(context)
     private val adjust = LinearLayout(context)
     private val backButton = button(actions) { previous() }
@@ -87,34 +106,31 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
         override fun run() {
             if (--seconds <= 0) dismiss()
             else {
-                saveButton.text = context.getString(R.string.cal_save, seconds)
+                render()
                 panel.postDelayed(this, 1000)
             }
         }
     }
 
     init {
-        outline.setBackgroundColor(Color.BLACK)
+        outline.setBackgroundColor(ColorScheme.BACKGROUND)
         outline.setWillNotDraw(false)
-        panel.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val info = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        for (label in listOf(title, valueLabel)) {
+        panel.orientation = LinearLayout.VERTICAL
+        info.orientation = LinearLayout.VERTICAL
+        for ((label, role) in listOf(title to R.style.TextAppearance_ReBili_PageTitle,
+            valueLabel to R.style.TextAppearance_ReBili_Body, windowHint to R.style.TextAppearance_ReBili_CardCaption)) {
             label.gravity = Gravity.CENTER
-            label.setTextColor(Color.WHITE)
-            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, unit * if (wide) .115f else .062f)
-            info.addView(label, LinearLayout.LayoutParams(-1, 0, 1f))
+            TextViewCompat.setTextAppearance(label, role)
+            info.addView(label, LinearLayout.LayoutParams(-1, -2))
         }
         button(adjust) { change(-1) }.text = "−"
         button(adjust) { change(1) }.text = "+"
         pageButton.text = context.getString(R.string.cal_page_preview)
-        pageButton.visibility = View.GONE
-        for (row in listOf(info, adjust, actions)) {
-            panel.addView(row, if (wide) LinearLayout.LayoutParams(0, -1, 1f)
-                else LinearLayout.LayoutParams(-1, 0, 1f))
-        }
-        outline.addView(panel, FrameLayout.LayoutParams(
-            (base.w * if (wide) .94 else .66).toInt(),
-            (unit * if (wide) .58 else .53).toInt(), Gravity.CENTER))
+        for (row in listOf(info, adjust, actions)) panel.addView(row, LinearLayout.LayoutParams(-1, -2))
+        scroll.addView(panel)
+        // 保留圆屏中央的内接区；大字号允许纵向滚动，不能以固定行高截断按钮。
+        outline.addView(scroll, FrameLayout.LayoutParams(1, -2, Gravity.CENTER))
+        AppearanceApplier.applyToRoot(host, panel)
         if (Build.VERSION.SDK_INT >= 28) {
             window?.let { win ->
                 win.attributes = win.attributes.apply {
@@ -124,28 +140,89 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
                 }
             }
         }
-        // 沉浸式标记必须在 setContentView 之前打：晚于首次布局再设，有的机型首个 layout 仍按
-        // 「有状态栏 / 导航栏」的尺寸算，下面的尺寸校验会把校准界面当成「不是全屏」直接关掉。
-        window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        requestFullScreen()
         setContentView(outline)
-        outline.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            if (r - l != base.w || b - t != base.h) outline.postDelayed({
-                if (isShowing && (outline.width != base.w || outline.height != base.h)) {
-                    Toast.makeText(host, R.string.cal_fullscreen, Toast.LENGTH_SHORT).show()
-                    dismiss()
-                }
-            }, 500)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(outline) { view, insets ->
+            view.post { if (isShowing) refreshViewport() }
+            insets
         }
+        outline.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshViewport() }
         render()
     }
 
-    private fun button(row: LinearLayout, click: () -> Unit): TextView {
-        val item = TextView(context)
+    private fun requestFullScreen() {
+        val win = window ?: return
+        WindowCompat.setDecorFitsSystemWindows(win, false)
+        win.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        WindowCompat.getInsetsController(win, win.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        requestFullScreen()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            requestFullScreen()
+            outline.post { if (isShowing) refreshViewport() }
+        }
+    }
+
+    private fun refreshViewport() {
+        if (outline.width <= 0 || outline.height <= 0) return
+        outline.getLocationOnScreen(position)
+        val limits = Rect()
+        val win = window ?: return
+        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(win.decorView)
+        if (insets != null) {
+            val edge = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout())
+            limits.set(edge.left, edge.top, edge.right, edge.bottom)
+        } else if (Build.VERSION.SDK_INT < 23) {
+            // 老系统没有 rootWindowInsets，仅接受可见窗口框能够解释的系统栏缺口。
+            host.window.decorView.getWindowVisibleDisplayFrame(limits)
+            limits.right = (base.w - limits.right).coerceAtLeast(0)
+            limits.bottom = (base.h - limits.bottom).coerceAtLeast(0)
+        }
+        val old = shownMode
+        viewport = CalibrationViewport.measure(base.w, base.h, position[0], position[1],
+            outline.width, outline.height, limits.left, limits.top, limits.right, limits.bottom,
+            Build.VERSION.SDK_INT >= 24 && host.isInMultiWindowMode)
+        val frame = Rect(position[0], position[1], position[0] + outline.width, position[1] + outline.height)
+        if (acceptedFrame != frame || viewport.mode != CalibrationViewport.Mode.OFFER_FITTED) acceptedFrame = null
+        shownMode = if (acceptedFrame != null) CalibrationViewport.Mode.FITTED else viewport.mode
+        val lp = scroll.layoutParams as FrameLayout.LayoutParams
+        val width = (outline.width * .70f).roundToInt().coerceAtLeast(1)
+        // 高度固定为可见窗口的中央区域，内容较少时仍居中；大字体时保留完整可滚动操作区。
+        val height = (outline.height * .70f).roundToInt().coerceAtLeast(1)
+        if (lp.width != width || lp.height != height) {
+            lp.width = width
+            lp.height = height
+            scroll.layoutParams = lp
+            scroll.isFillViewport = true
+            panel.gravity = Gravity.CENTER_VERTICAL
+        }
+        if (old != shownMode) render()
+        outline.invalidate()
+    }
+
+    private fun button(row: LinearLayout, click: () -> Unit): MaterialButton {
+        val item = MaterialButton(host)
         item.gravity = Gravity.CENTER
-        item.setTextColor(Color.WHITE)
-        item.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, unit * if (wide) .082f else .052f)
-        item.setBackgroundColor(Color.rgb(20, 66, 76))
+        item.isAllCaps = false
+        item.insetTop = 0
+        item.insetBottom = 0
+        item.minWidth = 0
+        item.minimumWidth = 0
+        item.setPadding(dp(2), dp(2), dp(2), dp(2))
+        item.setSingleLine(false)
+        item.maxLines = 3
         item.setOnClickListener { click() }
         if (row === adjust) {
             val repeat = object : Runnable {
@@ -162,9 +239,11 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
                 true
             }
         }
-        row.addView(item, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(2, 2, 2, 2) })
+        row.addView(item, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(1), dp(1), dp(1), dp(1)) })
         return item
     }
+
+    private fun dp(value: Int) = (value * host.resources.displayMetrics.density).roundToInt()
 
     private fun render() {
         val p = draft
@@ -179,9 +258,12 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
             field == 5 && p.radii.distinct().size > 1 -> "—"
             else -> "${value()} px"
         }
-        val params = panel.layoutParams
-        params.height = (unit * (if (wide) .5 else if (preview || clearing) .27 else .53)).toInt()
-        panel.layoutParams = params
+        windowHint.visibility = if (shownMode == CalibrationViewport.Mode.PHYSICAL) View.GONE else View.VISIBLE
+        windowHint.setText(when (shownMode) {
+            CalibrationViewport.Mode.FITTED -> R.string.cal_fitted
+            CalibrationViewport.Mode.OFFER_FITTED -> R.string.cal_offer_hint
+            else -> R.string.cal_retry_hint
+        })
         adjust.visibility = if (preview || clearing) View.GONE else View.VISIBLE
         pageButton.visibility = if (preview && !clearing) View.VISIBLE else View.GONE
         backButton.setText(when {
@@ -191,6 +273,8 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
         })
         saveButton.text = when {
             clearing -> context.getString(R.string.cal_clear)
+            shownMode == CalibrationViewport.Mode.OFFER_FITTED -> context.getString(R.string.cal_use_fitted)
+            shownMode == CalibrationViewport.Mode.RESTRICTED -> context.getString(R.string.cal_retry)
             preview && pagePreviewed -> context.getString(R.string.cal_save_now)
             preview -> context.getString(R.string.cal_save, seconds)
             step == steps.lastIndex -> context.getString(R.string.cal_preview)
@@ -272,20 +356,16 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
     }
 
     private fun forward() {
+        refreshViewport()
+        if (!clearing && shownMode == CalibrationViewport.Mode.OFFER_FITTED) {
+            // 此次点击只选择示意模式，不会同时翻页、保存或写入窗口尺寸。
+            acceptedFrame = Rect(position[0], position[1], position[0] + outline.width, position[1] + outline.height)
+            refreshViewport()
+            return
+        }
+        if (!clearing && !checkWindow()) return
         when {
             clearing || preview -> {
-                if (outline.width != base.w || outline.height != base.h) {
-                    Toast.makeText(host, R.string.cal_fullscreen, Toast.LENGTH_SHORT).show()
-                    dismiss()
-                    return
-                }
-                if (ScreenCalibration.screen(host) != base) {
-                    // 校准中途屏幕转了向 / 分辨率变了：草稿的坐标系已经对不上，存下去只会得到一份
-                    // 错位校准。宁可丢掉并明说，也不要静默 dismiss 让用户以为存上了。
-                    Toast.makeText(host, R.string.cal_screen_changed, Toast.LENGTH_SHORT).show()
-                    dismiss()
-                    return
-                }
                 ScreenCalibration.save(if (clearing) null else draft)
                 dismiss()
                 val handled = try {
@@ -315,16 +395,27 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
      * 所以预览中途被杀也不会留下半套校准。打开期间倒计时停掉，免得用户还没看完就被自动放弃。
      */
     private fun openPagePreview() {
-        if (outline.width != base.w || outline.height != base.h) {
-            Toast.makeText(host, R.string.cal_fullscreen, Toast.LENGTH_SHORT).show()
-            dismiss()
-            return
-        }
+        refreshViewport()
+        if (!checkWindow()) return
         panel.removeCallbacks(timer)
         pagePreviewed = true
         ScreenCalibration.previewWith(draft)
         host.startActivity(Intent(host, UIPreviewActivity::class.java))
         render()
+    }
+
+    private fun checkWindow(): Boolean {
+        if (ScreenCalibration.screen(host) != base) {
+            Toast.makeText(host, R.string.cal_screen_changed, Toast.LENGTH_SHORT).show()
+            dismiss()
+            return false
+        }
+        if (shownMode == CalibrationViewport.Mode.RESTRICTED || shownMode == CalibrationViewport.Mode.OFFER_FITTED) {
+            requestFullScreen()
+            outline.post { if (isShowing) refreshViewport() }
+            return false
+        }
+        return true
     }
 
     /** 任何路径关掉校准界面都要撤销预览覆盖，否则草稿会一直顶替存档。 */
@@ -360,16 +451,18 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
     }
 
     private var anchor = 0f
+    private var anchorY = 0f
     private var dragging = false
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 anchor = event.x
+                anchorY = event.y
                 dragging = false
             }
             MotionEvent.ACTION_MOVE -> if (!clearing && !preview && field != 0) {
                 val dx = (event.x - anchor).toInt()
-                if (abs(dx) >= maxOf(3, unit / 40)) {
+                if (abs(dx) >= maxOf(3, unit / 40) && (dragging || abs(dx) > abs(event.y - anchorY))) {
                     if (!dragging) {
                         val cancel = MotionEvent.obtain(event)
                         cancel.action = MotionEvent.ACTION_CANCEL
@@ -377,7 +470,7 @@ internal class CalibrationDialog(private val host: SettingGroupActivity) :
                         cancel.recycle()
                     }
                     dragging = true
-                    change(dx / 2)
+                    change(viewport.physicalDrag(dx.toFloat()) / 2)
                     anchor = event.x
                 }
             }
