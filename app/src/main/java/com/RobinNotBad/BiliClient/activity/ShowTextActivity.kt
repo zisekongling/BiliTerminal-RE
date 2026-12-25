@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.activity
 
+import com.RobinNotBad.BiliClient.util.view.ReadingViewport
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
@@ -19,6 +20,7 @@ class ShowTextActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_simple_text)
+        ReadingViewport.document(findViewById(R.id.readingViewport))
 
         val intent = intent
         var content = intent.getStringExtra("content")
