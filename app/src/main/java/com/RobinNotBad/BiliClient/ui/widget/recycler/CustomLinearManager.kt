@@ -24,6 +24,22 @@ class CustomLinearManager : LinearLayoutManager {
         defStyleRes
     )
 
+    internal var fisheye: com.RobinNotBad.BiliClient.util.view.CalibratedFisheye? = null
+        private set
+
+    override fun onAttachedToWindow(view: RecyclerView) {
+        super.onAttachedToWindow(view)
+        if (orientation == VERTICAL && !reverseLayout && !stackFromEnd) {
+            fisheye = com.RobinNotBad.BiliClient.util.view.CalibratedFisheye.install(view)
+        }
+    }
+
+    override fun onDetachedFromWindow(view: RecyclerView, recycler: RecyclerView.Recycler) {
+        fisheye?.detach()
+        fisheye = null
+        super.onDetachedFromWindow(view, recycler)
+    }
+
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
         try {
             super.onLayoutChildren(recycler, state)

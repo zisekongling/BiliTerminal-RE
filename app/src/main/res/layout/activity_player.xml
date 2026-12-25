@@ -375,19 +375,19 @@
                 现在按 11.02 的口径：整行 width=wrap_content，外面套一条 fillViewport 的滚动条 ——
                 按钮少时靠 `gravity="center"` 整体居中，按钮多到装不下时整行横向滚动，不会两头被裁。
             -->
-            <RelativeLayout
+            <com.RobinNotBad.BiliClient.player.StrictPlayerArcHost
                 android:id="@+id/bottom_buttons"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <HorizontalScrollView
+                <com.RobinNotBad.BiliClient.player.StrictPlayerArcScroll
                     android:id="@+id/bottom_scroll"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:fillViewport="true"
                     android:scrollbars="none">
 
-                    <LinearLayout
+                    <com.RobinNotBad.BiliClient.player.StrictPlayerArcRow
                         android:id="@+id/bottom_row"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -425,10 +425,10 @@
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical|start"
                             android:orientation="horizontal" />
-                    </LinearLayout>
-                </HorizontalScrollView>
+                    </com.RobinNotBad.BiliClient.player.StrictPlayerArcRow>
+                </com.RobinNotBad.BiliClient.player.StrictPlayerArcScroll>
 
-            </RelativeLayout>
+            </com.RobinNotBad.BiliClient.player.StrictPlayerArcHost>
 
         </com.RobinNotBad.BiliClient.player.PlayerControlBar>
 

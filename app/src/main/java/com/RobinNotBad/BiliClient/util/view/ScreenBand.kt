@@ -100,6 +100,9 @@ object ScreenBand {
         exempted[view] = true
     }
 
+    /** 专用布局退出（切换屏形/软件旋屏）时把整棵子树交还给通用适配。 */
+    fun releaseExemption(view: View) { exempted.remove(view) }
+
     /** 恢复一个控件的原始 padding（页面销毁或校准被清除时用不到，弱引用会自己回收）。 */
     fun reset(view: View) {
         val state = states.remove(view) ?: return
@@ -157,7 +160,7 @@ object ScreenBand {
     private val CLASS_NAME: (View) -> String = { it.javaClass.name }
     private val VISIBLE: (View) -> Boolean = { it.visibility == View.VISIBLE }
     private val EXEMPT: (View) -> Boolean = {
-        exempted.containsKey(it) || BandTraversal.isFullBleed(it.javaClass.name)
+        CalibratedFisheye.owns(it) || exempted.containsKey(it) || RoundedTopbar.isManaged(it) || BandTraversal.isFullBleed(it.javaClass.name)
     }
     private val CHILDREN: (View) -> List<View> = { view ->
         if (view is ViewGroup) {

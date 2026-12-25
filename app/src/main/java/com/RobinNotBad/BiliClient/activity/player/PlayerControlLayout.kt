@@ -26,6 +26,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.MIRROR_SYNC_INTERVAL_MS
 import com.RobinNotBad.BiliClient.activity.player.PlayerActivity.Companion.SUBTITLE_MARGIN_BOTTOM_COLLAPSED_DP
 import com.RobinNotBad.BiliClient.api.VideoInfoApi
+import com.RobinNotBad.BiliClient.player.StrictPlayerArcRow
 import com.RobinNotBad.BiliClient.player.PlayerStatusStrip
 import com.RobinNotBad.BiliClient.player.PlayerButtonSlots
 import com.RobinNotBad.BiliClient.player.PlayerButtons
@@ -196,6 +197,12 @@ internal fun PlayerActivity.findview() {
         text_title?.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_title_small))
         text_progress.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.strict_body_small))
         setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
+        // 槽位数量和横竖屏一起决定弧高。仅在显示控制栏时让字幕跟随，不侵占收起后的画面。
+        findViewById<StrictPlayerArcRow>(R.id.bottom_row).addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob ->
+            if (b - t != ob - ot && bottom_buttons.isShown) {
+                setSubtitleBottomMargin(PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP)
+            }
+        }
     }
     isolateSharedBackgrounds(findViewById(R.id.root_layout))
     initButtonSlots()
@@ -606,9 +613,12 @@ internal fun PlayerActivity.setSubtitleBottomMargin(marginDp: Float) {
     val lp = text_subtitle.layoutParams as RelativeLayout.LayoutParams
     // 严格档的播放键、滑块随屏幕高度调整，字幕按两者相对原布局的增量向上避让。
     val extra = if (strictStyle && marginDp == PlayerActivity.SUBTITLE_MARGIN_BOTTOM_CONTROLBAR_DP) {
-        btn_control.layoutParams.height + seekbar_progress.layoutParams.height - ToolsUtil.dp2px(37f + 20f)
+        btn_control.layoutParams.height + seekbar_progress.layoutParams.height - ToolsUtil.dp2px(37f + 20f) +
+            findViewById<StrictPlayerArcRow>(R.id.bottom_row).rise
     } else 0
-    lp.bottomMargin = ToolsUtil.dp2px(marginDp) + extra
+    val margin = ToolsUtil.dp2px(marginDp) + extra
+    if (lp.bottomMargin == margin) return
+    lp.bottomMargin = margin
     text_subtitle.layoutParams = lp
 }
 

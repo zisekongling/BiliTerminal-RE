@@ -11,6 +11,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.player.StrictPlayerArc
+import com.RobinNotBad.BiliClient.player.StrictPlayerArcHost
+import com.RobinNotBad.BiliClient.player.PlayerUiSwitch
+import com.RobinNotBad.BiliClient.util.RoundScreenCompat
 import com.RobinNotBad.BiliClient.player.PlayerButtons
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.player.PlayerSoftwareRotatePolicy
@@ -129,6 +133,15 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
     val padding = PaddingSettings.readPercents()
     val profile = ScreenCalibration.current(this)
     val bandMode = ScreenBand.enabled(this, profile)
+    val softwareLandscape = swapIfSoftwareLandscape &&
+            screen_landscape &&
+            SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)
+    val explicitRound = if (SharedPreferencesUtil.contains(SettingsKeys.UI_ROUND))
+        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND, false) else null
+    val arc = StrictPlayerArc.choose(strictStyle, !PlayerUiSwitch.isNewUiEnabled(),
+        softwareLandscape || (Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode), profile, bandMode, explicitRound,
+        { RoundScreenCompat.isRoundScreen(this) }, displayMetrics.widthPixels, displayMetrics.heightPixels, padding)
+    findViewById<StrictPlayerArcHost>(R.id.bottom_buttons)?.configure(arc)
     val insets = if (profile == null) {
         RoundInsets.compute(
             displayMetrics.widthPixels,
@@ -148,9 +161,6 @@ internal fun PlayerActivity.refreshScreenMetrics(swapIfSoftwareLandscape: Boolea
         findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, this) }
     }
     applyPlayerContentPadding(insets)
-    val softwareLandscape = swapIfSoftwareLandscape &&
-            screen_landscape &&
-            SharedPreferencesUtil.getBoolean("dev_player_rotate_software", false)
     val size = PlayerScreenMetricsPolicy.viewportSize(
         displayMetrics.widthPixels,
         displayMetrics.heightPixels,

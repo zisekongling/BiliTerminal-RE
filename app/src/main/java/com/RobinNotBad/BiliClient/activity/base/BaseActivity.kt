@@ -71,6 +71,8 @@ import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.RoundedHeaderPolicy
+import com.RobinNotBad.BiliClient.util.view.RoundedTopbar
 import com.RobinNotBad.BiliClient.util.view.ScreenBand
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
@@ -167,6 +169,7 @@ open class BaseActivity : AppCompatActivity() {
 
     // 用户「界面边距」换算出的像素（左右对称，上下可不同；全 0 表示不启用）。
     // 26.11.02 起不再加在 DecorView 上，见 applyUserPadding 的推导。
+    private var roundedHeader: RoundedTopbar.Binding? = null
     private var calibratedBounds = false
     private var calibrationOnCreate = ""
     private var userPaddingRight = 0
@@ -289,7 +292,10 @@ open class BaseActivity : AppCompatActivity() {
             )
         } else {
             val full = profile.safe(padding)
-            if (bandMode) RoundInsets.Insets(0, full.top, 0, full.bottom) else full
+            if (bandMode) {
+                val top = if (roundedHeader?.profile == profile) RoundedHeaderPolicy.topInset(profile, padding) else full.top
+                RoundInsets.Insets(0, top, 0, full.bottom)
+            } else full
         }
         if (bandMode) {
             findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, this) }
@@ -524,7 +530,15 @@ open class BaseActivity : AppCompatActivity() {
 
     fun setRound() {
         WatchChrome.apply(this)
-        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
+        val requestedRound = RoundScreenCompat.isRoundModeEnabled(this)
+        val oldHeader = roundedHeader
+        roundedHeader = RoundedTopbar.bind(this, oldHeader, requestedRound)
+        if (oldHeader !== roundedHeader) {
+            refreshWindowBoundsAndUserPadding()
+            ViewCompat.requestApplyInsets(window.decorView)
+        }
+        // 圆角屏只有两个角需要避让，不能把“菜单/时间”按整圆上下堆叠。
+        val roundMode = requestedRound && roundedHeader == null
         val pagename = findViewById<TextView>(R.id.pageName)
         val clock = findViewById<TextView>(R.id.timeText)
         if (pagename != null) {
@@ -1023,6 +1037,8 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        roundedHeader?.release()
+        roundedHeader = null
         rightSwipeBack.clear()
         super.onDestroy()
         // 释放转场动画记录（windowAnimations 是每个窗口各自的属性，记录随页面一起丢）
