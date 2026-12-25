@@ -29,7 +29,9 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.AccountStateStore
+import com.RobinNotBad.BiliClient.util.CachePathResolver
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
+import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -147,6 +149,13 @@ internal fun PlayerActivity.getExtras(): Boolean {
     if (!isOnlineVideo) {
         localMediaDir = File(video_url!!).absoluteFile.parentFile
         externalReadOnly = intent.getBooleanExtra("external_read_only", false)
+        if (!externalReadOnly) {
+            val dir = localMediaDir
+            val ownRoot = FileUtil.getVideoDownloadPath().absolutePath
+            if (dir != null && !CachePathResolver.isUnderRoot(ownRoot, dir.absolutePath)) {
+                prefetchExternalCacheRoots()
+            }
+        }
         if (progress_history <= 0) {
             val savedMs = localMediaDir?.let { VideoMetaManager.readResumeMs(it) } ?: 0L
             if (savedMs > 0) {

@@ -804,8 +804,13 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
      */
     internal var externalReadOnly = false
 
-    /** 「别的分支的缓存根」绝对路径（第一次判「这一页能不能写」时算一遍并缓存）。 */
+    /** 「别的分支的缓存根」绝对路径（由后台预热写入，主线程只读，绝不在主线程枚举存储卷）。 */
+    @Volatile
     internal var externalCacheRootPaths: List<String>? = null
+
+    /** 是否正在后台枚举外部缓存根，避免反复提交扫盘任务。 */
+    @Volatile
+    internal var externalCacheRootsLoading = false
 
     /** 上次落盘的本地续播位置（毫秒）；-1 表示本次会话还没写过，用于跨路径去重。 */
     internal var lastSavedLocalProgressMs: Long = -1L
