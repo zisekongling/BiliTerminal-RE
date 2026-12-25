@@ -145,7 +145,7 @@ internal object RotaryEncoderSupport {
      *
      * @param kind 控件类别，见 [OptionalFeatures.INPUT_KIND_LIST] / [OptionalFeatures.INPUT_KIND_SCROLL]
      */
-    fun multipleOf(kind: Int): Float = if (isEnabled()) sensitivityOf(kind) else 0f
+    fun multipleOf(kind: Int, target: View? = null): Float = if (isEnabled()) sensitivityOf(kind, target) else 0f
 
     /**
      * 补位/兜底用的倍率：开关关闭时是中性值，开启时是当前灵敏度。
@@ -153,8 +153,14 @@ internal object RotaryEncoderSupport {
      * 与 [multipleOf] 的区别只在开关关闭时——[multipleOf] 返回 0 表示「App 先接管」这条路不走，
      * 而补位这条路关闭时也要走（否则大部分界面就没有表冠滚动了）。
      */
-    fun sensitivityOf(kind: Int): Float =
-        OptionalFeatures.inputSensitivity(kind, NEUTRAL_MULTIPLE)
+    fun sensitivityOf(kind: Int, target: View? = null): Float =
+        if (target == null) OptionalFeatures.inputSensitivity(kind, NEUTRAL_MULTIPLE)
+        else OptionalFeatures.inputSensitivity(target, kind, NEUTRAL_MULTIPLE)
+
+    private fun targetSensitivity(target: View): Float = sensitivityOf(
+        if (target is RecyclerView) OptionalFeatures.INPUT_KIND_LIST else OptionalFeatures.INPUT_KIND_SCROLL,
+        target
+    )
 
     /** 总开关关闭时走「系统优先、App 补位」，开启时走老的「App 先接管」。 */
     fun isSystemFirstMode(): Boolean = !isEnabled()
@@ -224,7 +230,9 @@ internal object RotaryEncoderSupport {
             return false
         }
 
-        val dy = crownPixelDelta(scrollTarget, event, multiple) ?: return false
+        val actual = if (scrollTarget === view) multiple else targetSensitivity(scrollTarget)
+        if (actual <= 0f) return false
+        val dy = crownPixelDelta(scrollTarget, event, actual) ?: return false
         if (!RotaryEventPolicy.shouldConsume(dy)) {
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
@@ -448,10 +456,7 @@ internal object RotaryEncoderSupport {
             probe("兜底：本页找不到可滚容器", event, stats.describe(root))
             return false
         }
-        val multiple = sensitivityOf(
-            if (target is RecyclerView) OptionalFeatures.INPUT_KIND_LIST
-            else OptionalFeatures.INPUT_KIND_SCROLL
-        )
+        val multiple = targetSensitivity(target)
         if (multiple <= 0f) return false
 
         val dy = crownPixelDelta(target, event, multiple) ?: return false
@@ -726,7 +731,7 @@ internal object RotaryEncoderSupport {
             return false
         }
         if (target !is NestedScrollView) return false
-        val multiple = sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        val multiple = targetSensitivity(target)
         if (multiple <= 0f) return false
         val dy = compatPixelDelta(target, event, multiple)
         if (!RotaryEventPolicy.shouldConsume(dy)) {
@@ -760,10 +765,7 @@ internal object RotaryEncoderSupport {
             probe("兼容：本页找不到可滚容器", event, stats.describe(root))
             return false
         }
-        val multiple = if (target is RecyclerView)
-            sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_LIST)
-        else
-            sensitivityOf(com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_SCROLL)
+        val multiple = targetSensitivity(target)
         if (multiple <= 0f) return false
 
         val dy = compatPixelDelta(target, event, multiple)
