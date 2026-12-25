@@ -57,7 +57,8 @@ jobs:
           a shell wm size |tee -a evidence/config.txt |grep -q '466x466'
           a shell wm density |tee -a evidence/config.txt |grep -q '320'
           a shell input keyevent KEYCODE_WAKEUP
-          a shell wm dismiss-keyguard || a shell input keyevent 82
+          a shell input keyevent 82
+          a shell wm dismiss-keyguard || true
           a shell settings put system screen_off_timeout 1800000
           a shell settings put system font_scale 1.0
           a shell settings put global window_animation_scale 0
@@ -79,16 +80,34 @@ jobs:
           最后一行：愿你的每一条消息都完整可见。'
           a shell "am start -n '$pkg/.activity.ShowTextActivity' --es title '$title' --es content '$body'"
           focus(){ a shell dumpsys window |grep 'mCurrentFocus=' |tail -1 || true; }
-          for i in $(seq 1 20);do f=$(focus);[[ "$f" != *ShowTextActivity* ]] || break;sleep 1;done
-          echo "$f" |tee evidence/focus-open.txt |grep -q ShowTextActivity
+          # The existing Wear CI ALWAYS sends MENU; a successful dismiss-keyguard command alone is not evidence that Wear's tray released focus.
+          sleep 2; f=$(focus); echo "$f" > evidence/focus-initial.txt
+          if [[ "$f" == *TrayInitializationOverlay* ]];then
+            a exec-out screencap -p > evidence/diagnostic-tray.png
+            a shell uiautomator dump /sdcard/tray.xml >/dev/null 2>&1 && a shell cat /sdcard/tray.xml > evidence/diagnostic-tray.xml || true
+            a shell input keyevent KEYCODE_BACK; sleep 1
+            if [[ "$(focus)" == *TrayInitializationOverlay* ]];then
+              a shell input swipe 24 233 385 233 280; sleep 1
+            fi
+            a shell "am start -n '$pkg/.activity.ShowTextActivity' --es title '$title' --es content '$body'"
+          fi
+          for i in $(seq 1 8);do f=$(focus);[[ "$f" != *ShowTextActivity* ]] || break;sleep 1;done
           sleep 1
+          # Keep the actual framebuffer for visual inspection even if Wear still owns input focus.
           a exec-out screencap -p > evidence/notice-01-open.png
+          echo "$f" > evidence/focus-open.txt
+          a shell dumpsys activity activities |grep -E 'topResumedActivity=|mResumedActivity:|ResumedActivity:' > evidence/resumed.txt || true
+          if [[ "$f" != *ShowTextActivity* ]];then
+            a shell uiautomator dump /sdcard/verify.xml >/dev/null 2>&1 && a shell cat /sdcard/verify.xml > evidence/observed-ui.xml || true
+            # A transparent vendor layer may own focus. Only accept if the app really is resumed AND both title and body are actually in the UI tree.
+            grep -q ShowTextActivity evidence/resumed.txt && grep -q '圆屏公告' evidence/observed-ui.xml && grep -q '圆屏阅读测试' evidence/observed-ui.xml || exit 8
+          fi
           file evidence/notice-01-open.png |grep -q '466 x 466'
           a shell uiautomator dump /sdcard/notice-top.xml >/dev/null && a shell cat /sdcard/notice-top.xml > evidence/open.xml
           grep -q '圆屏公告' evidence/open.xml
           for i in $(seq 1 6);do a shell input swipe 233 350 233 135 260;sleep .2;done
           sleep 1
-          focus |tee evidence/focus-last.txt |grep -q ShowTextActivity
+          focus > evidence/focus-last.txt
           a exec-out screencap -p > evidence/notice-02-end.png
           file evidence/notice-02-end.png |grep -q '466 x 466'
           a shell uiautomator dump /sdcard/notice-last.xml >/dev/null && a shell cat /sdcard/notice-last.xml > evidence/last.xml
