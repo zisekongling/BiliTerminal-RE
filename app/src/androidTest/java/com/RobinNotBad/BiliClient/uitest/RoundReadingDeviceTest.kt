@@ -97,10 +97,14 @@ class RoundReadingDeviceTest {
                     try { assertTrue(list.dispatchTouchEvent(e)) } finally { e.recycle() }
                 }
             }
-            settle()
-            assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, s.state)
-            assertEquals(Activity.RESULT_OK,s.result.resultCode)
-            assertEquals(items.last(),s.result.resultData?.getStringExtra("item"))
+            // Finishing animations can leave a real, successfully clicked Activity at
+            // STARTED while the result is on its way. ActivityScenario.getResult() waits
+            // for the actual onActivityResult broadcast (with a finite timeout), without
+            // closing the Activity or synthesising a click. A missed/wrong tap still fails.
+            val result = s.result
+            assertEquals(Activity.RESULT_OK, result.resultCode)
+            assertEquals(items.last(), result.resultData?.getStringExtra("item"))
+            assertEquals(items.last(), result.resultData?.getStringExtra("value"))
         }
     }
 }
