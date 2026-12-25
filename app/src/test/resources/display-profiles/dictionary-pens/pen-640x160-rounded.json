@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "pen-640x160-rounded",
+  "category": "dictionary-pens",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-pen-640x160-rounded",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 640,
+    "physicalHeightPx": 160,
+    "densityDpi": 240,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      24,
+      24,
+      24,
+      24
+    ]
+  },
+  "expect": {
+    "notes": "词典笔横屏 640×160 + 圆角：安全区纵向让位后只剩 144px，列表行被压到 21px，样本自定最小可读高度 20px；控件不得落进圆角。",
+    "scenarios": [
+      "shape-rounded",
+      "pen-landscape-640x160",
+      "extreme-aspect"
+    ],
+    "minRowHeightPx": 20
+  }
+}

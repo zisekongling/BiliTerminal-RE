@@ -36,13 +36,13 @@
     <string name="about_source">本程序使用或借鉴了下列项目的部分代码及其合法收集的API：\nWearBili：https://github.com/SpaceXC/WearBili\n腕上哔哩：https://github.com/luern0313/WristBilibili\nBAC Document：https://socialsisteryi.github.io/bilibili-API-collect\n小电视播放器：https://github.com/xinxiangshiicheng/xinxiangshicheng_wearbili_player\nKazumi：https://github.com/Predidit/Kazumi\n程序的界面借鉴于WearBili的UI部分，设计者为@JesseGary_（已得到授权）\n\n本程序使用的第三方库：\nOkHttp：com.squareup.okhttp3:okhttp\nGlide：com.github.bumptech.glide:glide\nPhotoView：com.github.chrisbanes:PhotoView\nJsoup：org.jsoup:jsoup\nEventBus：org.greenrobot:eventbus\nIJKPlayer：https://github.com/bilibili/ijkplayer\nDanmakuFlameMaster：com.github.ctiao:DanmakuFlameMaster\nGeetest：com.geetest.sensebot:sensebot\nAOSP：https://source.android.google.cn/\n\n软件图标提供者：银狐enlab（原图来自B站）\n其他部分图标来自网络，有修改，版权归原作者所有，如有侵权，请联系开发组删除。</string>
 
     <!-- 旧的免责声明 -->
-    <string name="about_to_uncle">本软件开发的目的是使配置较低的安卓手表与老旧手机能够使用B站网页端提供的部分基本功能。本软件基于B站网页端接口运行，不会对任何接口进行恶意轰炸。软件默认开启一项匿名的使用统计（只包含随机生成的安装号、版本号与机型，不含账号、Cookie；为在同一台设备同时安装普通版与共存版时不重复计数，另有一个由系统匿名标识派生、不可逆的哈希短串，仅用于设备去重），你可以在「设置 - 关于与帮助」中随时关闭，关闭后不再上报；崩溃时也会自动上报一份错误报告，同样可以关闭；崩溃页与反馈页另提供「附带应用日志」的选项（默认分别为勾选 / 不勾选，可自行更改），日志在写入前已做脱敏——登录凭据这类敏感参数的值会被替换成占位符，不会明文外发。软件不存在付费功能，代码完全开源，收到的捐赠仅用于软件服务器的日常维护。如果您仍然认为本软件侵犯了您的权利，请联系我们（有事好商量呜呜呜）\n同时，我们也不对学生用户在不恰当的时间、地点使用本软件导致的财产损失（设备被没收）或精神伤害（？）负责。请尽量自控，不要影响到自己的学习和生活哦！</string>
+    <string name="about_to_uncle">本软件开发的目的是使配置较低的安卓手表与老旧手机能够使用B站网页端提供的部分基本功能。本软件基于B站网页端接口运行，不会对任何接口进行恶意轰炸。软件默认开启一项匿名的使用统计（只包含随机生成的安装号、版本号与机型，不含账号、Cookie；为在同一台设备同时安装普通版与共存版时不重复计数，另有一个由系统匿名标识派生、不可逆的哈希短串，仅用于设备去重），你可以在「设置 - 关于与帮助」中随时关闭，关闭后不再上报；崩溃时也会自动上报一份错误报告，同样可以关闭；崩溃页与反馈页另提供「附带应用日志」的选项（默认分别为勾选 / 不勾选，可自行更改），日志在写入前已做脱敏——登录凭据这类敏感参数的值会被替换成占位符，不会明文外发。另外还有一项完全独立的「屏幕数据贡献」：默认关闭，只有你在屏幕校准完成页或设置里单独同意后，才会把屏幕几何数据（分辨率、圆屏直径、边距、字体缩放等）发到同一台服务器，用来改进各机型的界面适配；它不收集账号、UID、Cookie、Token、任何设备唯一标识、观看记录、位置、截图或页面内容，也不带安装号，上传前可以在设置里查看完整内容，随时可以撤回。软件不存在付费功能，代码完全开源，收到的捐赠仅用于软件服务器的日常维护。如果您仍然认为本软件侵犯了您的权利，请联系我们（有事好商量呜呜呜）\n同时，我们也不对学生用户在不恰当的时间、地点使用本软件导致的财产损失（设备被没收）或精神伤害（？）负责。请尽量自控，不要影响到自己的学习和生活哦！</string>
 
     <string name="desc_setup_ui">首次使用，非常建议调整下界面哦~\n调整下面的选项，然后查看预览\n直到对布局满意为止</string>
     <string name="desc_setup_ui_padding">第一个输入框为横向边距，第二个输入框为上、下边距（同时作用于上下），单位百分比。\n出于保护，数值超过30不会保存。</string>
     <string name="desc_setting_ui">有效范围为0.25~5.00（倍），建议每次仅进行轻微调节，调节后请预览页面，确认显示正常后完成修改，打开新页面后将会生效。\n注意：尽量不要调到两个最值处，否则你可能会后悔！若乱调此选项，导致应用无法正常使用的，请清除应用数据或卸载重装！</string>
     <string name="desc_setting_ui_density">基准 DPI 最低为 72，填 -1 跟随系统。实际 DPI 等于基准 DPI 乘以「界面大小」倍率。请小幅调整，点「查看预览」检查效果。</string>
-    <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。</string>
+    <string name="desc_setting_ui_round">开启选项后，页面将会修改为圆屏布局。\n由于纯靠代码实现，有部分页面可能未适配，但这是目前最好且工作量最小的办法了。\n已有屏幕校准时，留白完全由校准决定，本开关不再改动边距，只影响圆屏列表曲率等与屏幕轮廓无关的排版。</string>
 
     <!-- 「界面与外观」拆成 5 个分组后的入口标题与一句话说明（26.12.05） -->
     <string name="setting_group_theme">主题</string>
@@ -95,7 +95,7 @@
     <string name="desc_setting_glass_components">卡片和按钮改为半透明玻璃质感，边缘带一道主题色亮边，已点亮的点赞 / 投币 / 收藏背后多一团小光晕。可单独开启，与弥散光晕同开效果最好。</string>
     <string name="desc_setting_glass_preset">三档形态。「主次分明」卡片接近背景色、按钮接近主题色，一眼分清轻重，是默认效果；「稳扎稳打」卡片与按钮全部统一成接近背景色的形态，最安静；「晶莹剔透」全部统一成主题色淡底，最通透。选中的选项在任何档位下都保留主题色淡底，否则就看不出选了哪个。需先开启上方的玻璃质感，否则不生效。</string>
     <string name="desc_setting_player">在视频详情页长按「播放」可打开这里。\n内置播放器会按所选清晰度开始播放。使用外部播放器前，请先安装对应应用。</string>
-    <string name="text_setup_introduction">你好呀，同在茫茫网络世界中漂流的旅者！这里是哔哩终端的开发团队。感谢你选择了哔哩终端，每增加一位用户，我们就增加了更多开发的动力！\n\n愿你在这一方小小的屏幕中，找到属于自己的小小的快乐！\n\nQQ交流群：1129816758\n唯一官网：https://biliterminal.zsapp.asia/\n开源地址：https://gitee.com/RobinNotBad/BiliClient\n*以上信息可稍后在关于页面查看\n\n请注意：\n本软件永久免费开源，不会收集你的账号密码或 Cookie，请放心使用！\n软件默认开启一项匿名使用统计（只有随机安装号、版本号、机型，以及一个仅用于设备去重的不可逆哈希短串，不含账号），可在设置里随时关闭。崩溃与反馈时还可自行选择是否附带最近的应用日志（已脱敏）。\n若你在任何平台付费下载到哔哩终端，那么你被坑了！\n\n点击下面的按钮，让我们开始吧！</string>
+    <string name="text_setup_introduction">你好呀，同在茫茫网络世界中漂流的旅者！这里是哔哩终端的开发团队。感谢你选择了哔哩终端，每增加一位用户，我们就增加了更多开发的动力！\n\n愿你在这一方小小的屏幕中，找到属于自己的小小的快乐！\n\nQQ交流群：1129816758\n唯一官网：https://biliterminal.zsapp.asia/\n开源地址：https://gitee.com/RobinNotBad/BiliClient\n*以上信息可稍后在关于页面查看\n\n请注意：\n本软件永久免费开源，不会收集你的账号密码或 Cookie，请放心使用！\n软件默认开启一项匿名使用统计（只有随机安装号、版本号、机型，以及一个仅用于设备去重的不可逆哈希短串，不含账号），可在设置里随时关闭。崩溃与反馈时还可自行选择是否附带最近的应用日志（已脱敏）。另有一项独立的「屏幕数据贡献」，默认关闭、需你单独同意，只上报屏幕几何数据用于改进适配，不含账号、Cookie、观看记录、截图与页面内容，可随时撤回。\n若你在任何平台付费下载到哔哩终端，那么你被坑了！\n\n点击下面的按钮，让我们开始吧！</string>
 
     <string name="egg_special">群友“垃圾的东西”要求加一个撅作者的彩蛋（\n\n所以，\n\n》点击此处撅Robin《\n\n别点，假的（\n\n此彩蛋的触发方式：搜索关键词中同时包含“撅”和“Robin”</string>
     <string name="egg_warmwords_warmworld">恭喜你触发了这个彩蛋（其实貌似挺容易触发的？\n\n请记住，如果遇到心理健康相关问题：\n全国统一心理援助热线电话：12356\n全国24小时免费心理咨询热线：010\-82951332\n或官方手机端哔哩哔哩，打开 我的-下滑找到推荐服务-能量加油站。\n\n如果你需要这个，那么希望这个彩蛋能帮到你。\n如果其他人需要，那就请推荐给他/她吧。\n\n“你不需要变成飞鸟或者游鱼，只要你努力地生活，你所珍视的一切都会是你幸福的源泉。”[extra_insert]{"type":"video","content":"BV13b411t7KW","title":"听听这首歌吧，让我们【手牵手】……"}</string>
@@ -158,6 +158,7 @@
     <string name="about_donate_entry">赞赏</string>
     <string name="about_donate_url" translatable="false">https://gitee.com/zisekongling/bili-terminal-re/raw/master/ma.jpg</string>
     <string name="about_donate_disclaimer">赞赏是纯自愿行为，收到的钱只用于维护服务器和 AI API Key。\n终端不会设置任何付费功能，无论是否赞赏，你提出的意见和建议都会被同等考虑。\n未成年人请征求父母意见后再操作。\n\n点「同意」查看收款码。</string>
+    <string name="about_donate_agree">同意</string>
     <string name="donate_title">温馨提醒</string>
     <string name="donate_desc">感谢以下捐赠者对本项目的支持！\n若有捐赠意向请访问https://afdian.com/a/bili-terminal\n捐赠为纯自愿行为，收到的捐款仅用于维护服务器和 AI API Key，未成年人请征求父母意见\n你可以尽管放心，终端不会设置任何付费功能，并且无论是否捐赠，你所提出的意见和建议都会被同等考虑（难以实现或没有必要的功能我们也有权拒绝）\n捐赠者信息来自于爱发电，我们不对列表内的信息内容负责</string>
 
@@ -1228,117 +1229,10 @@
 
     <string name="about_trailer_feedback">此版本为哔哩终端改版，有bug不要找原开发者，请去此版本主要开发者反馈。</string>
 
-    <!-- ==================== 反馈与建议（自建服务器，26.10.09 新增） ==================== -->
-    <string name="pagename_feedback">反馈与建议</string>
-    <string name="feedback_entry_title">反馈与建议</string>
-    <string name="feedback_entry_desc">直接发送给本项目的开发者（自建通道，无需登录）</string>
-    <!--
-      隐私说明写在输入框正上方，而且必须把「发了什么」和「没发什么」都写清楚：
-      改这两句之前先去读 strings 里的 about_to_uncle / text_setup_introduction，
-      那两句是这个应用对用户的公开承诺，加了遥测就必须同步改，否则就是自相矛盾。
-    -->
-    <string name="feedback_privacy">反馈会直接发送到本项目自建服务器（不是 B 站接口）。只发送你写的内容、版本号与机型；若你勾选「附带应用日志」，还会发送最近的应用运行日志（已脱敏——登录凭据等参数在写入前就被替换成占位符）。不会发送账号密码或 Cookie。</string>
-    <string name="feedback_content_hint">请描述你遇到的问题或建议…</string>
-    <string name="feedback_contact_hint">联系方式（选填，方便回复你）</string>
-    <string name="feedback_submit">发送反馈</string>
-    <string name="feedback_attach_mid_on">附带我的账号 ID：开</string>
-    <string name="feedback_attach_mid_off">附带我的账号 ID：关</string>
-    <!-- 附带应用日志（默认不勾选：反馈是用户主动行为，由他决定；与崩溃页默认勾选相反） -->
-    <string name="feedback_attach_log">附带应用日志</string>
-    <string name="feedback_export_log">导出日志到文件</string>
     <string name="log_export_empty">暂时没有可导出的日志</string>
     <string name="log_export_failed">日志导出失败</string>
     <string name="log_export_subject">应用日志</string>
     <string name="log_export_chooser">分享日志</string>
-    <string name="feedback_category_label">反馈类型</string>
-    <string name="feedback_category_bug">功能异常</string>
-    <string name="feedback_category_suggestion">功能建议</string>
-    <string name="feedback_category_content">内容问题</string>
-    <string name="feedback_category_performance">卡顿 / 耗电</string>
-    <string name="feedback_category_other">其他</string>
-    <string name="feedback_empty">请先写点内容再发送</string>
-    <string name="feedback_too_long">内容太长了，请控制在 4000 字以内</string>
-    <string name="feedback_sending">正在发送…</string>
-    <string name="feedback_ok">已收到，反馈编号：%1$d\n感谢你的反馈！</string>
-    <string name="feedback_fail">发送失败：%1$s</string>
-    <!-- 「我的反馈」入口（26.10.16 新增，只读列表 + 详情） -->
-    <string name="feedback_mine_entry_title">我的反馈</string>
-    <string name="feedback_mine_entry_desc">查看你提交过的反馈与开发者的回复</string>
-    <!-- 反馈三态（26.11.27 新增）：只回答「现在轮到谁」。「已结束」复用投票页那条文案 -->
-    <string name="feedback_state_waiting">待回复</string>
-    <string name="feedback_state_replied">已回复</string>
-    <!-- 结案入口：在详情页状态行旁边，确认后调 /terminal/feedback/close -->
-    <string name="feedback_close_entry">问题已解决？</string>
-    <string name="feedback_closed_hint">已结束 · 追加说明会重新打开</string>
-    <string name="msg_feedback_close_title">结束这条反馈？</string>
-    <string name="msg_feedback_close_body">问题已经解决的话，可以标成「已结束」。之后还有情况，追加一条说明就会自动重新打开。</string>
-    <string name="btn_feedback_close_ok">已结束</string>
-    <string name="msg_feedback_close_ok">已结束，谢谢你的反馈</string>
-    <string name="msg_feedback_close_fail">操作失败：%1$s</string>
-    <!-- 长线程折叠：超过 5 条时只显示最后 3 条 -->
-    <string name="feedback_expand_replies">展开全部 %1$d 条</string>
-    <!-- 反馈截图（26.11.27 新增，Cloudflare R2）：最多 3 张，服务端一个开关可随时关掉 -->
-    <string name="feedback_screenshot_add">添加截图（%1$d/%2$d）</string>
-    <string name="feedback_screenshot_hint">截图能更快说明问题，最多 %1$d 张</string>
-    <string name="msg_feedback_image_limit">最多只能带 %1$d 张截图</string>
-    <string name="msg_feedback_image_remove_title">移除这张截图？</string>
-    <string name="msg_feedback_image_remove_body">移除后要重新挑一次。</string>
-    <string name="btn_feedback_image_remove">移除</string>
-    <string name="feedback_image_uploading">正在上传截图 %1$d/%2$d…</string>
-    <string name="feedback_image_unreadable">这张截图读不出来，换一张试试</string>
-    <string name="feedback_image_fail">截图上传失败：%1$s</string>
-    <string name="feedback_image_degrade_title">截图没能上传</string>
-    <string name="feedback_image_degrade_body">%1$s\n\n要不要改成只发送文字？这一版的截图就先不带了。</string>
-    <string name="feedback_image_degrade_confirm">只发文字</string>
-    <string name="feedback_image_degrade_cancel">稍后再试</string>
-    <string name="feedback_ok_no_image">已收到（没带截图），反馈编号：%1$d\n感谢你的反馈！</string>
-    <!-- 详情页「追加说明」里的附图入口：只显示 n/3，点它挑图，点缩略图移除 -->
-    <string name="feedback_note_image_add">附图（%1$d/%2$d）</string>
-
-    <!-- 26.12.05：反馈编号。用户跟开发者对话时只报「#321」，所以列表与详情页都显示同一份 -->
-    <string name="feedback_number">#%1$d</string>
-
-    <!-- 反馈追加说明：复用评论区发送页（WriteReplyActivity）当编辑器，表情与 @ 整块收起（26.12.05） -->
-    <string name="pagename_feedback_note">追加说明</string>
-    <string name="hint_feedback_note">补充复现步骤或说明…</string>
-    <string name="feedback_note_empty">说点什么，或带一张截图</string>
-
-    <!-- 反馈统计页（26.12.05）：入口在我反馈页底部，只算「已结束」为已解决 -->
-    <string name="pagename_feedback_stats">反馈统计</string>
-    <string name="feedback_stats_entry">统计</string>
-    <string name="feedback_stats_total">共提出</string>
-    <string name="feedback_stats_resolved">已解决</string>
-    <string name="feedback_stats_unresolved">未解决</string>
-    <string name="feedback_stats_unit">%1$d 条</string>
-    <string name="feedback_stats_category_row">%1$s · %2$d 条</string>
-    <string name="feedback_stats_by_category">按分类</string>
-    <string name="feedback_stats_definition">「已解决」只算状态为「已结束」的反馈</string>
-    <string name="feedback_stats_empty">还没有提交过反馈</string>
-    <string name="feedback_stats_fail">统计加载失败\n点我重试</string>
-    <string name="feedback_stats_loading">正在统计…</string>
-
-    <!-- ==================== 匿名统计与崩溃上报（自建服务器，26.10.09 新增） ==================== -->
-    <string name="setting_telemetry">匿名使用统计</string>
-    <string name="desc_setting_telemetry">每天最多上报一次「随机安装号 + 版本号 + 机型」，用于统计安装量与活跃度。不含账号、Cookie 与任何设备唯一标识。关闭后不再上报。</string>
-    <string name="setting_crash_auto">崩溃自动上报</string>
-    <string name="desc_setting_crash_auto">崩溃时自动把堆栈、机型、最近的页面记录与应用日志（已脱敏）发到自建服务器，便于定位问题；崩溃页上的「附带应用日志」勾选框可单独取消。关闭本项后仅保留崩溃页上的手动上传。</string>
-    <string name="setting_feedback_attach_mid">反馈附带账号 ID</string>
-    <string name="desc_setting_feedback_attach_mid">默认关闭。打开后反馈与崩溃报告会附上你的 UID，方便开发者定位你的账号相关问题，代价是上报内容能关联到你的账号。</string>
-
-    <!--
-      启动时的隐私说明再确认（26.10.09）。
-
-      它是上面两句公开承诺的「可执行版本」：文案说「默认开启匿名统计、可随时关闭」，
-      这个弹窗负责在第一次上报之前拿到用户点过的「同意」。任何一处改动都要三处同步：
-      privacy_consent_message / about_to_uncle / text_setup_introduction，
-      并且把 TerminalApi.PRIVACY_VERSION +1（老用户会因此重新看到一次确认）。
-    -->
-    <string name="privacy_consent_title">隐私说明</string>
-    <string name="privacy_consent_message">这个应用会做两件与你有关的事：\n\n1. 匿名使用统计：上报随机生成的安装号、版本号和机型，用来统计有多少人装、每天有多少人用。不含账号、Cookie、位置，一天最多一次。\n\n为了让你在同一台设备上同时安装「普通版」与「共存版」时不被重复计数，还会上报一个由系统匿名标识（ANDROID_ID）经不可逆哈希得到的短串，只用于把两个版本合并成一台设备，无法还原设备或你的身份。\n\n2. 崩溃自动上报：崩溃时把错误堆栈、版本号和机型发到同一台服务器，方便定位问题。\n\n崩溃页与反馈页另有一个「附带应用日志」的勾选框：勾上才会把最近的应用日志一起发送（崩溃页默认勾选、可取消；反馈页默认不勾选）。日志在写入前已做脱敏——登录凭据这类敏感参数的值会被替换成占位符，不会明文外发。\n\n反馈功能不受影响：「设置 - 关于 - 反馈与建议」里写的内容只会发到本项目自建服务器，不会发到 B 站。\n\n点「同意」即开启上面两项，之后可随时在「设置 - 关于与帮助」里单独关闭；点「不同意」则现在就不上报，之后也能在那里重新打开。</string>
-    <string name="privacy_consent_agree">同意</string>
-    <string name="privacy_consent_decline">不同意</string>
-    <string name="privacy_consent_scroll_hint">正文较长，可上下滑动阅读</string>
-    <string name="privacy_consent_declined">已关闭匿名使用统计与崩溃自动上报，可随时在「设置 - 关于与帮助」里重新打开</string>
 
     <string name="tutorial_pager">提示\n\n←这个页面可以左右翻页喵→\n\n（共有%d页，滑动一下不再显示）</string>
     <string name="btn_confirm_settings">确认设置</string>
@@ -1418,22 +1312,8 @@
     <string name="msg_update_save_picker_failed">打不开文件选择器</string>
 
     <!-- ===== 内测码更新（26.10.21） ===== -->
-    <string name="text_update_beta_code_title">输入内测码</string>
-    <string name="text_update_beta_code_hint">纯数字内测码</string>
-    <string name="msg_update_beta_code_invalid">内测码只能是数字</string>
-    <string name="msg_update_beta_code_wrong">内测码错误</string>
     <!-- 更新配置里没有下载地址时的提示；旧代码在这里会 NPE -->
     <string name="msg_update_no_download_url">没有可用的下载地址，请重新检查更新</string>
-    <string name="btn_update_beta_download">下载</string>
-    <string name="text_update_beta_checking">正在解析内测包…</string>
-    <string name="text_update_beta_text_loading">正在下载内测文本…</string>
-    <string name="text_update_beta_text_failed">获取内测文本失败：%1$s</string>
-    <string name="text_update_beta_text_title">内测公告</string>
-    <string name="text_update_beta_failed">获取内测包失败：%1$s</string>
-    <string name="text_update_beta_title">内测版更新</string>
-    <string name="text_update_beta_version">%1$s（%2$s）</string>
-    <string name="text_update_beta_default_name">内测包</string>
-    <string name="text_update_beta_desc">内测码：%1$s\n内测包下载完成后直接安装，不比较版本号。</string>
     <!-- ===== 三通道（稳定 / 测试 / 实验），口径见 docs/version-channels.md ===== -->
     <string name="setting_update_channel">更新通道</string>
     <string name="desc_update_channel">决定「检查更新」能收到哪些版本：稳定版只收正式版，测试版还能收到 -beta 包，实验版连完全没测过的包一起收。默认测试版；切到更保守的通道不会降级已装版本。</string>
@@ -1903,7 +1783,6 @@
     <string name="settingtext_settingsindex_007">调整「我的」页面入口顺序与更多列表</string>
     <string name="settingtext_settingsindex_008">反馈与建议、我的反馈、匿名统计与崩溃上报</string>
     <string name="settingtext_settingsindex_009">每天最多上报一次「随机安装号 + 版本号 + 机型」</string>
-    <string name="settingtext_settingsindex_010">崩溃时自动把堆栈、机型、页面记录与应用日志发到自建服务器</string>
     <string name="settingtext_settingsindex_011">打开后反馈与崩溃报告会附上你的 UID</string>
     <string name="settingtext_settingsindex_012">适配圆形屏幕</string>
     <string name="settingtext_settingsindex_013">调整应用界面缩放大小</string>
@@ -2250,8 +2129,6 @@
     <string name="uitext_dynamicactivity_005">转发成功~</string>
     <string name="uitext_dynamicinfoactivity_001">动态详情</string>
     <string name="uitext_dynamictopicactivity_001">话题广场</string>
-    <string name="uitext_feedbackdetailactivity_001">已发送，开发者会看到</string>
-    <string name="uitext_feedbackdetailactivity_002">反馈详情</string>
     <string name="uitext_followliveactivity_001">我关注的直播</string>
     <string name="uitext_liveinfoactivity_001">直播不存在</string>
     <string name="uitext_liveinfoactivity_002">直播可能只有内置播放器可以正常播放</string>
@@ -2562,13 +2439,6 @@
     <string name="uitext_dynamicactivity_009">已设置定时发布~</string>
     <string name="uitext_dynamicactivity_010">发送成功~</string>
     <string name="uitext_dynamictopicactivity_002">话题</string>
-    <string name="uitext_feedbackdetailactivity_003">已受理</string>
-    <string name="uitext_feedbackdetailactivity_004">待受理</string>
-    <string name="uitext_feedbackdetailactivity_005">对话记录</string>
-    <string name="uitext_feedbackdetailactivity_006">开发者回复</string>
-    <string name="uitext_feedbackdetailactivity_007">我的补充</string>
-    <string name="uitext_feedbackdetailactivity_008">追加说明</string>
-    <string name="uitext_feedbackdetailactivity_009">补充复现步骤或说明…</string>
     <string name="uitext_liveinfoactivity_010">主播</string>
     <string name="uitext_liveinfoactivity_011">人观看</string>
     <string name="uitext_liveinfoactivity_012"> (短号: </string>
@@ -3055,8 +2925,6 @@
     <string name="text_activityfavoritefolderedit_14">默认收藏夹仅支持管理内容，不能改名或删除</string>
     <string name="text_activityfavoritefolderedit_15">勾选要移除的内容后删除</string>
     <string name="text_activityfavoritefolderedit_16">清理已失效（被删除或不可见）的收藏</string>
-    <string name="text_activityfeedback_01">最近的应用运行日志（已脱敏），便于定位问题</string>
-    <string name="text_activityfeedbackdetail_01">补充复现步骤或说明，开发者会看到</string>
     <string name="text_activityimageviewer_01">第0/0张</string>
     <!-- 图片查看器的页数标签；26.11.23 起标题固定为「图片查看」，页数只在自己的角标里（反馈 #280） -->
     <string name="text_image_viewer_page_count">第%1$d/%2$d张</string>
@@ -3142,7 +3010,6 @@
     <string name="text_activityvip_08">大会员信息</string>
     <string name="text_activityvip_09">领取每日经验</string>
     <string name="text_cellactionbutton_01">操作</string>
-    <string name="text_cellannouncementlist_01">新春快乐！</string>
     <string name="text_cellarticleend_01">投币</string>
     <string name="text_cellarticleend_02">点赞</string>
     <string name="text_cellarticlehead_01">共1张图片</string>
@@ -3278,7 +3145,6 @@
     <string name="text_upload_avatar_hint">点击上传头像\n支持从相册选择图片，审核通过后生效</string>
     <string name="text_about_test_version">当前版本为测试版\n不代表最终正式版</string>
     <string name="text_net_tool_intro">如果你不是开发者，你不需要知道这个页面是用来干什么的。\n——当然，知道一点也无妨，这是一个简易的网络请求工具。</string>
-    <string name="text_announcement_poem_placeholder">春来早，瑞兽登高，祥风抬首云中道。\n似野鹤，彩鸢入霄，溪回谷转隐瑛瑶。</string>
 
     <string name="uitext_playeractivity_067">返回主合集</string>
     <string name="uitext_playeractivity_068">合集播放完毕，继续收藏夹</string>
@@ -4236,11 +4102,6 @@
     <string name="uitext_playerzoomdiagnostics_019">未消费</string>
 
     <!-- 26.11.16：反馈有新回复的提醒（「我的反馈」列表/入口/启动提示） -->
-    <string name="text_feedback_new_reply">新回复</string>
-    <string name="text_feedback_unread_badge">%1$d 条新回复</string>
-    <string name="msg_feedback_unread_title">有新的反馈回复</string>
-    <string name="msg_feedback_unread_body">开发者回复了你的 %1$d 条反馈，可在「设置 - 关于与帮助 - 反馈与统计 - 我的反馈」里查看。</string>
-    <string name="btn_feedback_unread_open">去看看</string>
 
     <!-- 26.11.16：静默下载更新（默认关，只走 Wi-Fi） -->
     <string name="setting_silent_update">静默下载更新</string>
@@ -4848,8 +4709,6 @@
     <string name="desc_player_dash_preload_delay">滚动停顿超过这么久才开始预热</string>
     <string name="setting_player_dash_preload_chunk">预热首片大小（KB）</string>
     <string name="desc_player_dash_preload_chunk">预热的 DASH 首片字节数（16–4096 KB）</string>
-    <string name="note_player_dash_cloud">默认值由云端下发：本机改过的项以本机为准，没改过的项跟随云端默认；云端开启紧急熔断时会临时禁用 DASH。</string>
-    <string name="note_player_dash_cloud_force">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机设置不会被改动，熔断结束后自动恢复。</string>
     <string name="player_guide_title">播放器按钮图鉴</string>
     <string name="player_guide_entry">查看图标和用法，长按隐藏入口</string>
     <string name="player_guide_desc">查看播放器按钮的用法，了解如何添加和更换按钮。</string>
@@ -4901,4 +4760,67 @@
     <string name="app_icon_classic">经典版（2233）</string>
     <string name="msg_app_icon_switched">已切换应用图标，部分桌面可能需要稍等或重启桌面后刷新</string>
     <string name="msg_app_icon_switch_failed">切换应用图标失败，已恢复原设置</string>
+    <string name="setting_screen_calibration">屏幕校准</string>
+    <string name="desc_screen_calibration">用加减、滑动或表冠贴合屏幕边缘，调整四边和圆角。仅保存在本机。有校准时留白完全由校准决定，圆屏适配开关不再参与留白。</string>
+    <string name="setting_calibration_state">校准状态与修复</string>
+    <string name="setting_calibration_band">校准按带适配</string>
+    <string name="desc_calibration_band">有屏幕校准时，顶栏、底栏、列表每一行、弹窗和播放控制栏各自按自己所在的纵向位置取左右内缩，圆屏中部不再整页留白。关掉则退回整页内接安全框。没有校准时本项无效。</string>
+    <string name="btn_calibration_recover">清除屏幕校准（应急）</string>
+    <string name="cal_state_none">未校准</string>
+    <string name="cal_state_ok">已生效：%1$d×%2$d，%3$s</string>
+    <string name="cal_state_pending">分辨率变过，已按比例换算，待确认</string>
+    <string name="cal_state_corrupt">存档已损坏，未生效（点开可清除或恢复备份）</string>
+    <string name="cal_state_auto_cleared">已自动回退，点开查看原因</string>
+    <string name="cal_state_title">屏幕校准状态</string>
+    <string name="cal_state_msg_none">这台设备还没有保存过屏幕校准，页面按旧算法排版。</string>
+    <string name="cal_state_msg_ok">校准已生效：%1$d×%2$d，%3$s。圆屏适配开关不再参与留白。</string>
+    <string name="cal_state_msg_pending">屏幕分辨率变了：已按比例换算边距与圆角并继续生效。确认无误选「确认换算结果」，不对就重新校准或清除。</string>
+    <string name="cal_state_msg_corrupt">校准存档解不开（%1$s），已停止使用，页面按旧算法排版。%2$s</string>
+    <string name="cal_state_msg_backup">备份还在，可以恢复上一份。</string>
+    <string name="cal_state_msg_no_backup">没有可用的备份。</string>
+    <string name="cal_state_msg_auto_cleared">检测到不可用的校准配置，已自动回退到旧算法（原因：%1$s）。</string>
+    <string name="cal_state_action_confirm">确认换算结果</string>
+    <string name="cal_state_action_restore">恢复上一份备份</string>
+    <string name="cal_state_action_clear">清除校准</string>
+    <string name="cal_state_action_dismiss">知道了</string>
+    <string name="cal_state_done_confirmed">已确认换算结果</string>
+    <string name="cal_state_done_restored">已恢复上一份备份</string>
+    <string name="cal_state_done_restore_failed">备份不可用，未恢复</string>
+    <string name="cal_state_done_dismissed">已关闭提示</string>
+    <string name="cal_error_malformed">存档格式不对</string>
+    <string name="cal_error_invalid">存档里的数值不合法</string>
+    <string name="cal_reason_invalid">配置不合法</string>
+    <string name="cal_reason_narrow">可视宽度不足</string>
+    <string name="cal_reason_short">可视高度不足</string>
+    <string name="cal_reason_small">可视区太小，放不下一行字</string>
+    <string name="cal_reason_box_narrow">圆角把内接框压得太窄</string>
+    <string name="cal_reason_box_short">圆角把内接框压得太矮</string>
+    <string name="cal_reason_resolution">分辨率变化后按比例换算不合法</string>
+    <string name="cal_recover_title">清除屏幕校准</string>
+    <string name="cal_recover_message">清除后页面回到默认排版，屏幕校准需要重新做。界面被校准挡住、点不到的时候用这里。</string>
+    <string name="cal_recover_confirm">清除</string>
+    <string name="cal_recover_done">已清除屏幕校准</string>
+    <string-array name="cal_shapes">
+        <item>方屏</item><item>圆角方屏</item><item>圆屏</item><item>椭圆屏</item>
+    </string-array>
+    <string-array name="cal_steps">
+        <item>屏幕形状</item><item>左边距</item><item>上边距</item><item>右边距</item><item>下边距</item>
+        <item>四角 R</item><item>左上 R</item><item>右上 R</item><item>右下 R</item><item>左下 R</item>
+        <item>直径</item><item>水平偏移</item><item>垂直偏移</item>
+    </string-array>
+    <string name="cal_previous">上一步</string>
+    <string name="cal_next">下一步</string>
+    <string name="cal_reset">重置</string>
+    <string name="cal_preview">预览</string>
+    <string name="cal_save">保存 %1$d</string>
+    <string name="cal_save_now">保存</string>
+    <string name="cal_page_preview">看页面</string>
+    <string name="cal_cancel">返回</string>
+    <string name="cal_clear">清除校准</string>
+    <string name="cal_reset_prompt">恢复原布局？</string>
+    <string name="cal_sample">标题 · 12:45</string>
+    <string name="cal_bar">首页　动态　我的</string>
+    <string name="cal_fullscreen">请在全屏窗口中校准</string>
+    <string name="cal_screen_changed">屏幕尺寸或方向变了，请重新打开校准</string>
+    <string name="cal_limit">已到调整上限或下限</string>
 </resources>

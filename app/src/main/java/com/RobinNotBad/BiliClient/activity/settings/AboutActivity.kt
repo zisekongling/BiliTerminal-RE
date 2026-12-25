@@ -16,12 +16,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImageViewerActivity
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.util.GlideUtil
 import com.RobinNotBad.BiliClient.util.LinkUrlUtil
 import com.RobinNotBad.BiliClient.util.MsgUtil
+import com.RobinNotBad.BiliClient.util.OptionalFeatures
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.TerminalDialog
@@ -197,7 +197,7 @@ class AboutActivity : BaseActivity() {
                     context = this,
                     title = getString(R.string.about_donate_entry),
                     message = getString(R.string.about_donate_disclaimer),
-                    confirmText = getString(R.string.privacy_consent_agree), // 同意
+                    confirmText = getString(R.string.about_donate_agree),
                     confirmIsDanger = false,
                     onConfirm = { openDonateQr() }
                 ).show()
@@ -208,9 +208,11 @@ class AboutActivity : BaseActivity() {
                 startActivity(intent)
             }
 
-            // 26.10.09：自建反馈通道。与上面的 QQ 群 / issue 并存，不替换任何渠道。
-            findViewById<View>(R.id.feedback_entry).setOnClickListener {
-                startActivity(Intent(this, FeedbackActivity::class.java))
+            val feedbackCard = findViewById<View>(R.id.feedback_entry)
+            val feedbackTitle = findViewById<TextView>(R.id.feedback_entry_title)
+            val feedbackDesc = findViewById<TextView>(R.id.feedback_entry_desc)
+            if (!OptionalFeatures.bindOptionalAboutFeedbackEntry(this, feedbackCard, feedbackTitle, feedbackDesc)) {
+                feedbackCard.visibility = View.GONE
             }
 
             findViewById<View>(R.id.history_log_entry).setOnClickListener {

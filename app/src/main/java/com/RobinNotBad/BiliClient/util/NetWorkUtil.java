@@ -362,14 +362,14 @@ public class NetWorkUtil {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
             // Android 4.4（API 19）的 SSLSocket 默认只协商到 TLS 1.0/1.1，服务端关掉旧协议后握手直接失败：
             // `SSLProtocolException: SSL handshake aborted` + `tlsv1 alert protocol version`
-            // （26.11.29 在 4.4 模拟器上实测，自建反馈服务 https://rebiliterminal.zsapp.asia 全挂）。
+            // （26.11.29 在 4.4 模拟器上实测，现代 HTTPS 站点普遍拒绝 TLS 1.0/1.1）。
             // 三处都不够用，26.11.29 在 4.4 模拟器上逐项实测：
             // ① socket 默认只 enable TLSv1/SSLv3，服务端关掉旧协议后报 `SSL handshake aborted`
             //    + `tlsv1 alert protocol version` —— 靠下面的 LegacyTlsSocketFactory 把 1.2/1.1 打开；
             // ② OkHttp 自带 spec 的密码套件以 GCM 为主，而 4.4 的 supportedCipherSuites 里一个 GCM 都没有
             //    （count=53，gcm128/gcm256 均为 false），交集只剩 CBC 又被服务端的 TLS 1.2 拒掉
             //    （`sslv3 alert handshake failure`）—— 所以这里不限制套件，交回系统默认；
-            // ③ 4.4 的系统证书库里没有 ISRG Root X1，自建服务（Let's Encrypt 证书）报
+            // ③ 4.4 的系统证书库里没有 ISRG Root X1，使用 Let's Encrypt 证书的站点会报
             //    `Trust anchor for certification path not found` —— 只在这一档接上 ExtraTrust 的合并信任。
             ConnectionSpec legacyTls = new ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
                     .allEnabledCipherSuites()
@@ -385,7 +385,7 @@ public class NetWorkUtil {
             if (extraTrust != null && extraSockets != null) {
                 okhttpBuilder.sslSocketFactory(new LegacyTlsSocketFactory(extraSockets), extraTrust);
             } else {
-                // 合并信任构造失败：宁可退回系统默认（自建服务在 4.4 上会失败），也不放宽校验。
+                // 合并信任构造失败：宁可退回系统默认，也不放宽校验。
                 okhttpBuilder.sslSocketFactory(new LegacyTlsSocketFactory(
                         (javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault()));
             }

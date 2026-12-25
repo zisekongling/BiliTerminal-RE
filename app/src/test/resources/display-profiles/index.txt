@@ -1,0 +1,38 @@
+# display-profiles 样本清单：每行一个相对本目录的路径，用 / 分隔。
+# 由 scripts/import_display_samples.py 维护；scripts/display_profile_preview.py --check 与
+# app/src/test/java/com/RobinNotBad/BiliClient/util/view/DisplayProfileSamplesTest.kt
+# 都会断言本清单与实际文件完全一致（漏列、多列都算失败）。
+dictionary-pens/pen-240x800-rot3.json
+dictionary-pens/pen-640x160-rect.json
+dictionary-pens/pen-640x160-rounded.json
+dictionary-pens/pen-800x240.json
+edge-cases/edge-bottombar-below-calibrated.json
+edge-cases/edge-circle-not-square.json
+edge-cases/edge-large-16384x16384.json
+edge-cases/edge-negative-bound.json
+edge-cases/edge-radius-overflow.json
+edge-cases/edge-rotation-out-of-range.json
+edge-cases/edge-topbar-flush-on-circle.json
+edge-cases/edge-visible-area-60pct.json
+edge-cases/edge-visible-area-80pct.json
+phones/phone-1080x2400.json
+phones/phone-2400x1080-rot1.json
+phones/phone-extreme-tall-1080x3600.json
+phones/phone-fontscale-1.3.json
+phones/phone-rounded-1080x2340.json
+phones/phone-small-480x800-lowdpi.json
+phones/phone-uiscale-0.75.json
+phones/phone-uiscale-1.5-720x1600.json
+watches/circle-240x240-tiny.json
+watches/circle-320x320-tiny.json
+watches/circle-400x400-lowdpi.json
+watches/circle-466-rot1.json
+watches/circle-466.json
+watches/circle-eccentric-466x466.json
+watches/ellipse-378x496.json
+watches/rect-320x320-insets.json
+watches/rect-390x450.json
+watches/rounded-466x466-systemround-lie.json
+watches/rounded-480x480-highdpi.json
+watches/rounded-uneven-390x450.json
+watches/square-large-radius-360x360.json

@@ -1,0 +1,51 @@
+{
+  "profileVersion": 1,
+  "name": "phone-1080x2400",
+  "category": "phones",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-phone-1080x2400",
+    "sdkInt": 33
+  },
+  "display": {
+    "physicalWidthPx": 1080,
+    "physicalHeightPx": 2400,
+    "densityDpi": 480,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 0,
+      "top": 88,
+      "right": 0,
+      "bottom": 48
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "全面屏手机竖屏 1080×2400：状态栏与导航栏占位后，控件仍须全部落在校准纵向区间内；旋转到横屏后四边与 insets 必须换算。",
+    "scenarios": [
+      "shape-rect",
+      "high-dpi",
+      "insets-nonzero",
+      "rotation-pair"
+    ],
+    "rotationPair": "phone-2400x1080-rot1"
+  }
+}

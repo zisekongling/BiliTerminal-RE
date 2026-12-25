@@ -167,7 +167,8 @@ object WatchChrome {
                 child.includeFontPadding = false
                 child.setLineSpacing(0f, 1f)
                 val density = child.resources.displayMetrics.density
-                val padV = (2f * density).toInt()
+                val padVDp = if (activity.resources.configuration.screenHeightDp in 1..200) 1f else 2f
+                val padV = (padVDp * density).toInt()
                 // 等宽按钮的自然宽度含左右内边距：6dp 时 233dp 屏、2 倍字号下六颗按钮
                 // 的总自然宽度会超过整条，LinearLayout 只能把最后一颗压成 0 宽。
                 // 紧屏统一收到 3dp，把宽度留给文字，非圆适配模式也能完整显示全部入口。

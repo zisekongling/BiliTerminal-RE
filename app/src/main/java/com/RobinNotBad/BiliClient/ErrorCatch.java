@@ -57,11 +57,11 @@ public class ErrorCatch implements Thread.UncaughtExceptionHandler {
         try {
             Intent intent = new Intent(context, CatchActivity.class);
             intent.putExtra("stack", writer.toString());
-            // 26.10.09（自建崩溃报告）：这些是「只有崩溃瞬间才拿得到」的字段——
+            // 26.10.09：这些是「只有崩溃瞬间才拿得到」的字段——
             // 进程马上就被 killProcess 了，页面轨迹、出错线程、异常类名都随之消失，
             // 所以必须在 startActivity 之前塞进 Intent 带过去。
             // 这里刻意只做取值，不做采集/网络/磁盘：崩溃线程里任何多余的工作都可能让
-            // 「崩溃页打不开」变成第二种崩溃。真正的组装与上传在 :error_activity 进程里做。
+            // 「崩溃页打不开」变成第二种崩溃。后续展示与可选处理在 :error_activity 进程里做。
             intent.putExtra("exception", throwable.getClass().getName());
             intent.putExtra("message", String.valueOf(throwable.getMessage()));
             intent.putExtra("thread", thread.getName());
@@ -74,7 +74,7 @@ public class ErrorCatch implements Thread.UncaughtExceptionHandler {
             // 这里任何多余的工作都可能把「崩溃页打不开」升级成第二种崩溃。
             // Logu.ringSnapshot() 只读内存、不碰磁盘、不发网络，是这条约束下唯一能接受的操作；
             // 需要落盘 / 网络 / 组装的活全部留给崩溃页所在的 :error_activity 进程
-            // （见 CatchActivity / CrashReporter）。
+            // （见 CatchActivity）。
             //
             // 注意：崩溃页跑在独立进程，那边读不到主进程的这份内存缓冲，
             // 所以必须经 Intent 传过去——这正是本行存在的意义。

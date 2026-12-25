@@ -104,7 +104,6 @@
     <string name="reorganize_player_require_subtitle">仅在默认字幕策略为「自行选择」时生效</string>
     <string name="reorganize_player_placement_missing">该按钮或元素已不在当前布局中</string>
     <string name="reorganize_player_dash_desc">1080P 及以上优先使用 DASH 音视频分轨播放（云端熔断时临时停用，保留本机偏好）</string>
-    <string name="reorganize_player_dash_forced">云端已开启紧急熔断：DASH 暂时禁用，统一走合流 MP4。你的本机选择不会被改动，恢复后自动生效。</string>
 
     <!-- 播放器搜索关键词 -->
     <string name="reorganize_player_quality_keywords">默认画质 清晰度 播放画质</string>

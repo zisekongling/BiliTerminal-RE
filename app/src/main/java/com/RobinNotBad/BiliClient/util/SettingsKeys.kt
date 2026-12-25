@@ -7,6 +7,20 @@ package com.RobinNotBad.BiliClient.util
  * 已在 [SharedPreferencesUtil] 中定义的 key 不重复声明，直接复用其常量。
  */
 object SettingsKeys {
+    const val SCREEN_PROFILE = "screen_profile_v1"
+
+    /**
+     * 上一份可用的校准串（写主键前先落这里）。
+     *
+     * 主键写坏、或用户误存了一份不合适的配置时，设置页可以提供「恢复上一份」。
+     */
+    const val SCREEN_PROFILE_BACKUP = "screen_profile_backup"
+
+    /** 分辨率变化后按比例换算过、还没经用户确认（设置页要提示）。 */
+    const val SCREEN_PROFILE_PENDING = "screen_profile_pending"
+
+    /** 最近一次自动回退 / 清除留下的提示（空串表示没有）。 */
+    const val SCREEN_PROFILE_NOTICE = "screen_profile_notice"
 
     // ==================== 账号 ====================
     /** 当前登录用户 mid（0 表示未登录）。 */
@@ -49,6 +63,14 @@ object SettingsKeys {
     const val FONT_SIZE_SCALE = "font_size_scale"
 
     const val UI_ROUND = "player_ui_round"
+    /**
+     * 按带适配（屏幕校准的配套开关，默认开）：只在**存在屏幕校准**时生效。
+     *
+     * 开着时每个控件按自己的纵向区间取 `ScreenProfile.band(yTop, yBottom)` 的左右内缩，
+     * 页面级只保留纵向留白；关掉就退回「整页吃内接安全框 `safe()`」的旧行为。
+     * 没有校准时这个键没有任何作用。
+     */
+    const val UI_ROUND_BAND = "ui_round_band"
     /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
      * 轮流显示播放中 / 下载中 / 未读 / 电量 / 公告的信息岛，空闲时显示时间。
@@ -797,66 +819,6 @@ object SettingsKeys {
     /** 同 PLAYER_LAST_LOOP_LIST，管的是自动连播。 */
     const val PLAYER_LAST_AUTONEXT_LIST = "player_last_autonext_list"
     const val PLAYER_LAST_SPEED = "player_last_speed"
-
-    // ==================== 自建终端服务（反馈 / 遥测 / 崩溃报告 / 公告） ====================
-    /**
-     * 匿名使用统计开关。默认开，**默认值与读取落点只在 [TerminalReportPrefs] 定义一次**，
-     * 不要在别处写死 `true`。
-     *
-     * 上报内容只有随机 install_id + 版本号 + 机型/系统版本，不带任何账号信息，
-     * 也绝不携带 Cookie；用途仅为统计唯一安装数与日活。
-     */
-    const val TELEMETRY_ENABLE = "terminal_telemetry_enable"
-
-    /** 匿名安装标识：首次启动生成的随机 UUID，与 B 站账号完全无关，卸载重装即换新。 */
-    const val TELEMETRY_INSTALL_ID = "terminal_install_id"
-
-    /** 最近一次上报成功的日期（yyyy-MM-dd，UTC+8），用于「一天一次」。 */
-    const val TELEMETRY_LAST_REPORT_DAY = "terminal_telemetry_last_day"
-
-    /**
-     * 设备级去重键：`sha256(ANDROID_ID + 固定盐)` 的截断值，见 `TerminalApi.getDeviceKey()`。
-     *
-     * 用途**只有**一个：让同一台手机同时装「普通版 + 共存版」时被算作**一台设备**，
-     * 而不是两台。两个 flavor 用同一个签名，系统给的 ANDROID_ID 相同，所以哈希也相同。
-     *
-     * 原始 ANDROID_ID **绝不上报、也不落盘**，这里只存哈希。
-     * 恢复出厂设置或切换系统用户会得到新值，此时视为一台新设备（可接受）。
-     */
-    const val TELEMETRY_DEVICE_KEY = "terminal_device_key"
-
-    /**
-     * 客户端公告已读到的最大 id（唯一游标）：本项目公告与上游逐条审核透传的公告共用。
-     * id 是服务端自增 id + 10 亿偏移；上游 `api.biliterminal.cn` 的 `app_announcement_last`
-     * 客户端已不再使用（26.10.23 起不再直连上游公告接口）。
-     */
-    const val TERMINAL_ANNOUNCEMENT_LAST = "terminal_announcement_last"
-
-    /**
-     * 崩溃后是否自动上传错误报告。默认开（默认值见 [TerminalReportPrefs]）；关掉后崩溃页仍保留手动上传按钮。
-     */
-    const val CRASH_REPORT_AUTO = "terminal_crash_report_auto"
-
-    /**
-     * 反馈/崩溃报告是否附带 B 站 UID。
-     *
-     * **默认关**：用户可见文案里承诺「不收集账号信息」，所以 UID 必须由用户
-     * 在反馈页显式勾选后才附带（价值是开发者能查这个账号的具体问题，
-     * 代价是把匿名反馈变成实名反馈，选择权交给用户）。
-     */
-    const val FEEDBACK_ATTACH_MID = "terminal_feedback_attach_mid"
-
-    /**
-     * 用户已**同意**的隐私说明版本号（0 = 从未同意）。
-     *
-     * 与 [PRIVACY_PROMPTED_VERSION] 分开存是刻意的：「同意」决定能不能上报，
-     * 「问过没有」决定还要不要弹窗——「不同意」同样是一次回答，不该每次启动都再问一遍。
-     * 判据统一走 `TerminalApi.hasPrivacyConsent()` / `needsPrivacyConsent()`，别在别处读这个键。
-     */
-    const val PRIVACY_CONSENT_VERSION = "terminal_privacy_consent_version"
-
-    /** 用户已就哪个版本的隐私说明表过态（同意或不同意都算）。 */
-    const val PRIVACY_PROMPTED_VERSION = "terminal_privacy_prompted_version"
 
     /**
      * 静默下载更新（26.11.16 新增）。**默认关**。

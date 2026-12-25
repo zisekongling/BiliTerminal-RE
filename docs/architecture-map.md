@@ -2863,3 +2863,12 @@ TTF/OTF/TTC，应用把它**拷进私有目录**（`filesDir/custom_font/custom_
 4. 新增 API：加在 `api/` 下对应类里，用 `NetWorkUtil.getJson/post` + `FormData`，纯解析部分抽成 `static` 函数以便单测。
 5. 改动后跑 `./gradlew.bat :app:assembleDebug`（本地以编译通过 + 真机手测为准；解析逻辑改动补 `app/src/test/` 单测）。CI 不只看这一条：`.github/workflows/ci.yml` 的 `build-and-test` job（push / PR 到 `main`、手工触发）依次跑 `:app:verifyVersionConsistency`、`:app:assembleDebug`、`:app:testStandardDebugUnitTest`、`:app:testCoexistDebugUnitTest`（两个 flavor 共用同一份 `app/src/test`，但构建配置不同，都得绿）、`:app:assembleRelease`（unsigned：CI 不写签名材料；R8 + `shrinkResources` + `keep.pro` 冒烟，两个 flavor × 3 ABI 分包 + 通用包）。发版链另在 `build-release.yml`：`verify-version`（tag ↔ versionName/versionCode/更新日志锚点硬校验）→ `build-and-release`（只跑 `testStandardDebugUnitTest` + 签名 `assembleRelease`）。
 6. 改完顺手看一眼 `docs/review/fix-progress.md` 的待办，如果修掉了其中的条目就更新它。
+
+---
+
+## 11. 本地屏幕轮廓校准（26.12.24）
+
+- **本地校准**（`util/view/`）：`ScreenProfile`（`screen_profile_v1`，逗号分隔 13 段版本化键值，字段顺序 width、height、rotation、shapeOrdinal、left、top、right、bottom、topLeftRadius、topRightRadius、bottomRightRadius、bottomLeftRadius）→ `ScreenCalibration`（读写、旋转换算）→ `RoundGeometry` / `RoundInsets` / `ScreenMetrics` / `DialogSizing`（纯函数，几何单测在 `util/view/`）。公共页面走 `BaseActivity`，播放器走 `activity/player/PlayerVideoGeometry.kt`，伪装页走 `activity/disguise/DisguiseRoundPadding.kt`。
+- **按高度收窄的横向安全区间**：`ScreenProfile.band()` 给的是控件实际所在高度上的安全横向区间，用来替掉「整屏内接矩形」这种一刀切的保守做法；圆屏中间区域因此不再整段留白。`band()` 只保证 `atRotation(0..3)`，负数旋转会让 `repeat` 抛 `IllegalArgumentException`。
+- **圆屏排版开关与屏幕校准的关系**：圆屏排版是**个人布局偏好**，屏幕校准是**设备物理轮廓**；校准生效时以校准轮廓为准，圆屏排版只在没有校准数据时兜底，两者不叠加计算，避免和百分比边距重复扣边。
+- 校准细节与恢复策略见 `docs/screen-calibration.md`；离线几何测试样本在 `app/src/test/resources/display-profiles/`，预览工具在 `scripts/display_profile_preview.py`。涉及服务端上报的可选扩展经 `OptionalFeatures` 门面由私有仓提供。

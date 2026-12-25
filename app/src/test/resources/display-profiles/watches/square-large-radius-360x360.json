@@ -1,0 +1,48 @@
+{
+  "profileVersion": 1,
+  "name": "square-large-radius-360x360",
+  "category": "watches",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-large-radius-square",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 360,
+    "physicalHeightPx": 360,
+    "densityDpi": 320,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rounded",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      120,
+      120,
+      120,
+      120
+    ]
+  },
+  "expect": {
+    "notes": "大 R 角方屏（半径 120 ≥ 边长的 25%）：顶栏与底栏必须整体收进圆角，不能只靠 safe() 的纵向让位；圆角切掉的三角里不得有控件。",
+    "scenarios": [
+      "shape-rounded",
+      "large-radius-square"
+    ]
+  }
+}

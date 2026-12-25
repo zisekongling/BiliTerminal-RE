@@ -19,10 +19,8 @@ import android.view.View
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.BuildConfig
 import com.RobinNotBad.BiliClient.R
-import com.RobinNotBad.BiliClient.activity.FeedbackActivity
 import com.RobinNotBad.BiliClient.activity.ImagePickerActivity
 import com.RobinNotBad.BiliClient.activity.base.RefreshListActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.file.FileBrowserActivity
 import com.RobinNotBad.BiliClient.activity.reply.WriteReplyActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.AccountAuditActivity
@@ -30,7 +28,6 @@ import com.RobinNotBad.BiliClient.activity.settings.login.AccountSwitchActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.LoginActivity
 import com.RobinNotBad.BiliClient.activity.settings.login.SpecialLoginActivity
 import com.RobinNotBad.BiliClient.adapter.SettingsAdapter
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.player.TextureFilterPolicy
 import com.RobinNotBad.BiliClient.service.DownloadService
@@ -54,11 +51,9 @@ import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
 import com.RobinNotBad.BiliClient.util.BangumiAutoJumpPolicy
-import com.RobinNotBad.BiliClient.util.BetaUpdate
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.DisguisePrefs
 import com.RobinNotBad.BiliClient.util.DownloadNotificationPolicy
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.FileUtil
 import com.RobinNotBad.BiliClient.util.FolderPagePrefs
 import com.RobinNotBad.BiliClient.util.FontDownloadPolicy
@@ -75,9 +70,11 @@ import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
-import com.RobinNotBad.BiliClient.util.TerminalReportPrefs
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
+import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.CalibrationRecoveryPolicy
+import com.RobinNotBad.BiliClient.util.view.ScreenProfile
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VipDailyExperience
@@ -665,6 +662,9 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         for (node in AppearanceTree.visibleNodesOf(groupId)) {
             renderNode(node)
+            if (node.effect == AppearanceTree.Effect.CALIBRATION_STATE) {
+                sections.addAll(OptionalFeatures.optionalLayoutExtraSections(this))
+            }
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
                 note(getString(R.string.strict_style_preferences))
             }
@@ -751,6 +751,29 @@ class SettingGroupActivity : RefreshListActivity() {
             )
         )
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
+        // 校准读出来的状态直接写在行描述里：损坏 / 待确认 / 已回退不必点进去才知道
+        AppearanceTree.DynDesc.CALIBRATION_STATE -> calibrationStateLine()
+    }
+
+    /** 「校准状态与修复」那一行的描述。读状态本身幂等（换算与自动回退都在读取时做完）。 */
+    private fun calibrationStateLine(): String {
+        val state = ScreenCalibration.state(this)
+        return when (state.status) {
+            ScreenCalibration.Status.NONE -> getString(R.string.cal_state_none)
+            ScreenCalibration.Status.OK -> {
+                val p = state.profile
+                if (p == null) getString(R.string.cal_state_none)
+                else getString(R.string.cal_state_ok, p.width, p.height, shapeName(p.shape))
+            }
+            ScreenCalibration.Status.PENDING -> getString(R.string.cal_state_pending)
+            ScreenCalibration.Status.CORRUPT -> getString(R.string.cal_state_corrupt)
+            ScreenCalibration.Status.AUTO_CLEARED -> getString(R.string.cal_state_auto_cleared)
+        }
+    }
+
+    private fun shapeName(shape: ScreenProfile.Shape): String {
+        val names = resources.getStringArray(R.array.cal_shapes)
+        return names.getOrNull(shape.ordinal) ?: names.firstOrNull().orEmpty()
     }
 
     private fun defaultOf(node: AppearanceTree.Node): String = when (node.effect) {
@@ -855,6 +878,8 @@ class SettingGroupActivity : RefreshListActivity() {
                 onRoundListToggled(checked)
                 refresh()
             }
+            // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
+            AppearanceTree.Effect.CALIBRATION_BAND -> recreateAfterSwitchAnim()
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
             AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
             else -> Unit
@@ -989,6 +1014,14 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(key, value)
     }
 
+    private var calibrationDialog: CalibrationDialog? = null
+
+    override fun onDestroy() {
+        calibrationDialog?.dismiss()
+        calibrationDialog = null
+        super.onDestroy()
+    }
+
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.MONET_PALETTE -> {
@@ -1001,6 +1034,13 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
+            AppearanceTree.Effect.CALIBRATION -> {
+                calibrationDialog = CalibrationDialog(this).apply {
+                    setOnDismissListener { calibrationDialog = null }
+                    show()
+                }
+            }
+            AppearanceTree.Effect.CALIBRATION_STATE -> showCalibrationStateDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -1022,6 +1062,7 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.CLEAR_BACKGROUND -> clearBackgroundImage()
             AppearanceTree.Effect.RESTORE_FONT -> restoreSystemFont()
             AppearanceTree.Effect.RESET_LAYOUT -> resetLayout()
+            AppearanceTree.Effect.CALIBRATION_RECOVER -> confirmClearCalibration()
             AppearanceTree.Effect.OPEN_PREVIEW -> startActivity(Intent(this, UIPreviewActivity::class.java))
             else -> Unit
         }
@@ -1098,9 +1139,119 @@ class SettingGroupActivity : RefreshListActivity() {
             fontScale = UiScaleInput.FONT_SCALE_DEFAULT
         )
         BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
+        // 恢复默认同时清掉屏幕校准：这是校准把界面挤到点不到时，用户在设置页上唯一不依赖
+        // 校准界面本身的固定出口（「校准状态与修复」和「清除屏幕校准（应急）」两行同理）。
+        ScreenCalibration.clear(null)
         recreate()
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
+
+    /**
+     * 「校准状态与修复」：把读出来的状态摊开，并只给这个状态下真正有用的出口。
+     *
+     * 状态由 [ScreenCalibration.state] 给出（换算与自动回退在读取时就做完了），
+     * 这里只负责文案与动作；动作做完一律重建页面，让留白立刻跟上。
+     */
+    private fun showCalibrationStateDialog() {
+        val state = ScreenCalibration.state(this)
+        val message = when (state.status) {
+            ScreenCalibration.Status.NONE -> getString(R.string.cal_state_msg_none)
+            ScreenCalibration.Status.OK -> state.profile?.let {
+                getString(R.string.cal_state_msg_ok, it.width, it.height, shapeName(it.shape))
+            } ?: getString(R.string.cal_state_msg_none)
+            ScreenCalibration.Status.PENDING -> getString(R.string.cal_state_msg_pending)
+            ScreenCalibration.Status.CORRUPT -> getString(
+                R.string.cal_state_msg_corrupt,
+                decodeErrorName(state.decodeError),
+                getString(
+                    if (state.backupAvailable) R.string.cal_state_msg_backup
+                    else R.string.cal_state_msg_no_backup
+                )
+            )
+            ScreenCalibration.Status.AUTO_CLEARED -> getString(
+                R.string.cal_state_msg_auto_cleared,
+                rollbackReasonName(state)
+            )
+        }
+
+        val items = mutableListOf<String>()
+        val danger = mutableSetOf<Int>()
+        val actions = mutableListOf<() -> Unit>()
+        fun add(text: String, isDanger: Boolean = false, action: () -> Unit) {
+            if (isDanger) danger += items.size
+            items += text
+            actions += action
+        }
+
+        add(getString(R.string.cal_state_action_dismiss)) {
+            ScreenCalibration.dismissNotice()
+            refresh()
+            MsgUtil.showMsg(getString(R.string.cal_state_done_dismissed))
+        }
+        if (state.status == ScreenCalibration.Status.PENDING) {
+            add(getString(R.string.cal_state_action_confirm)) {
+                ScreenCalibration.confirmPending()
+                refresh()
+                MsgUtil.showMsg(getString(R.string.cal_state_done_confirmed))
+            }
+        }
+        if (state.status == ScreenCalibration.Status.CORRUPT && state.backupAvailable) {
+            add(getString(R.string.cal_state_action_restore)) {
+                val ok = ScreenCalibration.restoreBackup()
+                MsgUtil.showMsg(
+                    getString(
+                        if (ok) R.string.cal_state_done_restored
+                        else R.string.cal_state_done_restore_failed
+                    )
+                )
+                recreate()
+            }
+        }
+        if (state.status != ScreenCalibration.Status.NONE) {
+            add(getString(R.string.cal_state_action_clear), isDanger = true) {
+                ScreenCalibration.clear(null)
+                recreate()
+                MsgUtil.showMsg(getString(R.string.cal_recover_done))
+            }
+        }
+
+        TerminalDialog.actionList(
+            this, getString(R.string.cal_state_title), message, items, danger
+        ) { index -> actions.getOrNull(index)?.invoke() }.show()
+    }
+
+    /** 「清除屏幕校准（应急）」：固定入口，不经过校准界面。 */
+    private fun confirmClearCalibration() {
+        TerminalDialog.confirm(
+            context = this,
+            title = getString(R.string.cal_recover_title),
+            message = getString(R.string.cal_recover_message),
+            confirmText = getString(R.string.cal_recover_confirm),
+            confirmIsDanger = true
+        ) {
+            ScreenCalibration.clear(null)
+            recreate()
+            MsgUtil.showMsg(getString(R.string.cal_recover_done))
+        }.show()
+    }
+
+    private fun decodeErrorName(error: ScreenProfile.DecodeError?): String = when (error) {
+        ScreenProfile.DecodeError.INVALID -> getString(R.string.cal_error_invalid)
+        else -> getString(R.string.cal_error_malformed)
+    }
+
+    private fun rollbackReasonName(state: ScreenCalibration.State): String =
+        when (state.rollbackReason) {
+            CalibrationRecoveryPolicy.Reason.INVALID -> getString(R.string.cal_reason_invalid)
+            CalibrationRecoveryPolicy.Reason.VISIBLE_TOO_NARROW -> getString(R.string.cal_reason_narrow)
+            CalibrationRecoveryPolicy.Reason.VISIBLE_TOO_SHORT -> getString(R.string.cal_reason_short)
+            CalibrationRecoveryPolicy.Reason.SHORT_EDGE_TOO_SMALL -> getString(R.string.cal_reason_small)
+            CalibrationRecoveryPolicy.Reason.INSCRIBED_BOX_TOO_NARROW ->
+                getString(R.string.cal_reason_box_narrow)
+            CalibrationRecoveryPolicy.Reason.INSCRIBED_BOX_TOO_SHORT ->
+                getString(R.string.cal_reason_box_short)
+            null -> getString(R.string.cal_reason_resolution)
+        }
 
     /**
      * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
@@ -1115,6 +1266,11 @@ class SettingGroupActivity : RefreshListActivity() {
      */
     private fun applyRoundMode(enabled: Boolean) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
+        // 有屏幕校准时留白完全由校准决定：配套边距不再写。
+        // 写了也不会叠加（band 只把它当横向下界），但会让「圆屏适配」这个开关在有校准时
+        // 偷偷改掉「边距」那一行的值——开关与校准的分工是：校准管留白，开关管圆屏列表曲率等
+        // 与屏幕轮廓无关的排版行为。
+        if (ScreenCalibration.current(this) != null) return
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
@@ -1973,10 +2129,7 @@ class SettingGroupActivity : RefreshListActivity() {
             "检查更新",
             "检查新版本并更新",
             onClick = { startActivity(Intent(this, UpdateActivity::class.java)) },
-            onLongClick = {
-                showBetaCodeDialog()
-                true
-            }
+            onLongClick = { OptionalFeatures.showOptionalBetaCodePrompt(this) }
         )
         // 26.11.16 静默下载（默认关）：开了以后启动检查到更新就在 Wi-Fi 下先把安装包下好，
         // 下完才弹「已下载」，用户点确认再安装。蜂窝网络与下载失败都退回原来的更新页。
@@ -2014,104 +2167,35 @@ class SettingGroupActivity : RefreshListActivity() {
                 )
             )
         }
-        nav(R.drawable.icon_setting_megaphone, "公告列表", "查看哔哩终端发布公告") {
-            startActivity(Intent(this, AnnouncementsActivity::class.java))
+        OptionalFeatures.optionalAnnouncementEntryLabel(this)?.let { annTitle ->
+            nav(
+                R.drawable.icon_setting_megaphone,
+                annTitle,
+                OptionalFeatures.optionalAnnouncementEntryDesc(this).orEmpty()
+            ) {
+                OptionalFeatures.openOptionalAnnouncements(this)
+            }
         }
         nav(R.drawable.icon_setting_tutorial, "教程管理", "管理各页面的新手教程进度") {
             startActivity(Intent(this, TutorialManagerActivity::class.java))
         }
 
-        // 26.10.09：自建反馈通道 + 匿名统计/崩溃上报。
-        // 26.10.16：这 5 项原先平铺在本页，把「关于与帮助」撑得很长。改成与「外观设置」
-        // 同样的形态——上级只留一个入口卡片，点进去才是那些项（对用户同样是独立一屏）。
-        nav(
-            R.drawable.icon_setting_chat_bars,
-            "反馈与统计",
-            // 26.12.12：反馈与建议本身已提到设置首页第一层，这里只剩「我的反馈」与几个上报开关
-            "我的反馈、匿名统计与崩溃上报开关"
-        ) {
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", GROUP_FEEDBACK)
-                putExtra("group_title", "反馈与统计")
-            })
-        }
-    }
-
-    /**
-     * 26.10.21：长按「检查更新」输入内测码，直接从内测分享站下载内测包。
-     *
-     * 内测码是纯数字（校验 + 数字键盘 + InputFilter 三层），拼成
-     * `https://share.lanol.cn/#/?code=<码>` 这种分享链接后由 [UpdateManager.resolveBetaShare]
-     * 解析出真实下载地址。解析、下载、安装都在 [UpdateActivity] 的 `beta_code` 模式里完成。
-     */
-    private fun showBetaCodeDialog() {
-        TerminalDialog.input(
-            this,
-            title = getString(R.string.text_update_beta_code_title),
-            hint = getString(R.string.text_update_beta_code_hint),
-            maxLength = 20,
-            digitsOnly = true,
-            confirmText = getString(R.string.btn_update_beta_download)
-        ) { raw ->
-            val code = BetaUpdate.normalizeCode(raw)
-            if (code == null) {
-                MsgUtil.showMsg(getString(R.string.msg_update_beta_code_invalid))
-            } else {
-                startActivity(
-                    Intent(this, UpdateActivity::class.java)
-                        .putExtra("beta_code", code)
-                )
+        OptionalFeatures.optionalAboutFeedbackGroupTitle(this)?.let { fbTitle ->
+            nav(
+                R.drawable.icon_setting_chat_bars,
+                fbTitle,
+                OptionalFeatures.optionalAboutFeedbackGroupDesc(this).orEmpty()
+            ) {
+                startActivity(Intent(this, SettingGroupActivity::class.java).apply {
+                    putExtra("group_type", GROUP_FEEDBACK)
+                    putExtra("group_title", fbTitle)
+                })
             }
-        }.show()
+        }
     }
 
-    /**
-     * 「反馈与统计」分组：我的反馈 + 匿名统计 / 崩溃上报的三个开关。
-     *
-     * <p>26.10.16 从 [buildAboutGroup] 整体迁来。**三个开关都能在这里关掉**——默认开是
-     * 用户拍板的取舍（真实留存数据），但「默认开」必须配一条明确的关闭路径，
-     * 否则就是偷偷摸摸收集。
-     *
-     * <p>26.12.12：「反馈与建议」（[FeedbackActivity]）提到设置首页第一层去了（用户要求
-     * 「反馈放到设置的首页」），这里那条已删——两个入口会让人猜哪个才是真的。
-     */
     private fun buildFeedbackGroup() {
-        // 26.10.16：「我的反馈」——看自己发过的反馈、与开发者一来一回的对话，并可追加说明。
-        // 挂在这里而不是加菜单项：菜单结构对老用户是缓存的，新菜单项不会自动出现
-        // （见 AGENTS.md「新增菜单页改三处」那条）。
-        nav(
-            R.drawable.icon_setting_chat_lines,
-            getString(R.string.feedback_mine_entry_title),
-            // 26.11.16：有开发者新回复时在描述后追加「· N 条新回复」（缓存值，打开列表会重算）
-            getString(R.string.feedback_mine_entry_desc) + FeedbackUnread.badgeSuffix()
-        ) {
-            startActivity(Intent(this, FeedbackListActivity::class.java))
-        }
-        switch(
-            getString(R.string.setting_telemetry),
-            getString(R.string.desc_setting_telemetry),
-            SettingsKeys.TELEMETRY_ENABLE,
-            TerminalReportPrefs.DEFAULT_TELEMETRY_ENABLED
-        ) { on ->
-            // 用户主动打开开关就是一次明确的意思表示，等同于重新同意隐私说明——
-            // 否则会出现「开关打开着、但因为之前点过不同意而一直不上报」这种说不通的状态。
-            // 只在打开时记；关掉开关纯粹是撤回，不该改变同意记录（关了就自然不再上报）。
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_crash_auto),
-            getString(R.string.desc_setting_crash_auto),
-            SettingsKeys.CRASH_REPORT_AUTO,
-            TerminalReportPrefs.DEFAULT_CRASH_REPORT_ENABLED
-        ) { on ->
-            if (on) TerminalApi.recordPrivacyConsentFromSettings()
-        }
-        switch(
-            getString(R.string.setting_feedback_attach_mid),
-            getString(R.string.desc_setting_feedback_attach_mid),
-            SettingsKeys.FEEDBACK_ATTACH_MID,
-            false
-        )
+        sections.addAll(OptionalFeatures.optionalFeedbackGroupSections(this) { rebuild(GROUP_FEEDBACK) })
     }
 
     /**

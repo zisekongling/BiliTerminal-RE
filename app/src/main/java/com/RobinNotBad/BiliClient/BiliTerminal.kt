@@ -6,7 +6,6 @@ import com.RobinNotBad.BiliClient.util.UiText
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,16 +14,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.ViewTreeObserver
 import androidx.multidex.MultiDex
 import com.RobinNotBad.BiliClient.activity.SplashActivity
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackDetailActivity
-import com.RobinNotBad.BiliClient.activity.feedback.FeedbackListActivity
 import com.RobinNotBad.BiliClient.activity.settings.UpdateActivity
 import com.RobinNotBad.BiliClient.activity.user.info.UserInfoActivity
 import com.RobinNotBad.BiliClient.api.DynamicApi
-import com.RobinNotBad.BiliClient.api.TerminalApi
 import com.RobinNotBad.BiliClient.model.UpdateConfig
 import com.RobinNotBad.BiliClient.player.PlayerDisplayModePolicy
 import com.RobinNotBad.BiliClient.tutorial.TutorialStore
@@ -32,11 +27,8 @@ import com.RobinNotBad.BiliClient.util.BangumiUpdateChecker
 import com.RobinNotBad.BiliClient.util.BatteryLowAlert
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.CookieRefreshScheduler
-import com.RobinNotBad.BiliClient.util.CrashReporter
 import com.RobinNotBad.BiliClient.util.CrashTrail
 import com.RobinNotBad.BiliClient.util.DisguiseSilencer
-import com.RobinNotBad.BiliClient.util.FeedbackReplyPrompt
-import com.RobinNotBad.BiliClient.util.FeedbackUnread
 import com.RobinNotBad.BiliClient.util.ResumedHost
 import com.RobinNotBad.BiliClient.player.MediaVolumeRestorer
 import com.RobinNotBad.BiliClient.util.Logu
@@ -157,22 +149,6 @@ class BiliTerminal : Application() {
          */
         @Volatile
         private var silentSavedPath: String? = null
-
-        /**
-         * 上次检查「我的反馈」新回复的时间戳（26.11.27）。
-         *
-         * 只活在内存里：进程重启后归零，正好让新进程启动时立刻查一次。
-         */
-        @Volatile
-        private var lastFeedbackCheckAt: Long = 0L
-
-        /**
-         * 回到前台时检查反馈回复的节流间隔（26.11.27 用户拍板「按 30 分钟节流」）。
-         *
-         * 手表上应用常驻不退出，只在启动时查一次的话，用户可能一整天都收不到回复提醒；
-         * 但每次 resume 都拉一次又太费电——30 分钟是用户选的折中。
-         */
-        private const val FEEDBACK_CHECK_INTERVAL_MS = 30L * 60L * 1000L
 
         /** 静默下载已下完的版本号；用来避免同一版本反复下载（文件还在就不重下）。 */
         private const val KEY_SILENT_UPDATE_VERSION = "silent_update_version_code"
@@ -316,11 +292,11 @@ class BiliTerminal : Application() {
          * 命中范围（括号里是调用点）：
          * - 教程：全屏 GUIDE / NOTICE 与页面滑动 HINT（BaseActivity.autoTriggerTutorial）；
          *   「设置 → 教程」里的教程管理页走的是点击，不经过这里，debug 下仍能手动看；
-         * - 启动信息：升级后的更新日志页（SplashActivity）、自建公告（TerminalApi.checkAnnouncement）、
+         * - 启动信息：升级后的更新日志页（SplashActivity）、可选公告弹窗、
          *   免责声明与「夜深了」提醒（AppInfoApi.showStartupNotices）、BETA 通道包的警告
          *   （AppInfoApi.check，那一行用的 ToolsUtil.isDebugBuild 判的其实是「非 stable 通道」）；
          * - 隐私说明闸门（SplashActivity.proceedSplashFlowWithPrivacyGate）：debug 直接进主流程。
-         *   刻意**不写**「已同意」——匿名统计因此仍按未同意处理，不会上报；
+         *   刻意**不写**「已同意」——未同意状态下可选上报不会触发；
          * - 首次使用引导：播放器片头片尾跳过引导（PlayerActivity.maybeShowSkipGuide）、
          *   视频详情页第一次点播放时的说明（VideoInfoFragment.playClick）。
          *
@@ -495,17 +471,6 @@ class BiliTerminal : Application() {
         MultiDex.install(this)
     }
 
-    private val feedbackPrompt = FeedbackReplyPrompt(resumedActivity, ::showFeedbackPrompt)
-    private var lastFeedbackDialog = WeakReference<Dialog>(null)
-    private var lastFeedbackDialogCount = 0
-
-    // resume 不代表窗口已经获得焦点；在分发焦点事件之后再尝试，届时重新验证宿主。
-    private val feedbackWindowFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        if (focused && feedbackPrompt.hasPending) {
-            CenterThreadPool.runOnUiThread { feedbackPrompt.tryDeliver() }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
 
@@ -612,7 +577,7 @@ class BiliTerminal : Application() {
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
                 override fun onActivityStarted(activity: Activity) {}
                 override fun onActivityResumed(activity: Activity) {
-                    // 26.10.09（自建崩溃报告）：崩溃报告里最有用的一条是「崩溃前用户在干什么」，
+                    // 26.10.09：崩溃诊断里最有用的一条是「崩溃前用户在干什么」，
                     // 而 Android 10 起应用读不到 logcat（READ_LOGS 是系统权限），只能自己记页面轨迹
                     // （见 CrashTrail）。记在 resumed 而不是 created：从返回栈重入某个页面时
                     // created 不会重放，记在 created 会让轨迹断掉。
@@ -620,34 +585,17 @@ class BiliTerminal : Application() {
                     // 26.10.14：同时留一个弱引用给调试桥——agent 靠它回答「现在停在哪个页面」，
                     // 这是纯 UI 自动化做不到的（手表上 uiautomator 又慢又常拿不到窗口）。
                     resumedActivity.onResumed(activity)
-                    activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(feedbackWindowFocus)
                     // 26.10.25：检查更新结果可能在启动页期间就返回，那时不能直接跳更新页
                     // （会被启动页随后的首屏盖住），挂起到这里——首屏 resumed 后再打开。
                     tryShowAutoOpenUpdatePage()
-                    // 26.11.16：静默下载完成的提示、以及「我的反馈有新回复」的提示，
-                    // 同样要等前台页就绪——启动页期间弹出来会被首屏盖掉。
+                    // 26.11.16：静默下载完成的提示同样要等前台页就绪——启动页期间弹出来会被首屏盖掉。
                     tryPromptSilentInstall()
-                    feedbackPrompt.tryDeliver()
-                    // 26.11.27：回到前台也顺手查一次新回复（30 分钟节流），否则常驻不重启的
-                    // 手表要等到下次冷启动才知道开发者回复了
-                    checkFeedbackRepliesIfDue(activity)
+                    OptionalFeatures.onAppOptionalActivityResumed(activity)
                 }
 
                 override fun onActivityPaused(activity: Activity) {
                     resumedActivity.onPaused(activity)
-                    activity.window.peekDecorView()?.viewTreeObserver?.takeIf { it.isAlive }
-                        ?.removeOnWindowFocusChangeListener(feedbackWindowFocus)
-                    val dialog = lastFeedbackDialog.get()
-                    if (dialog != null && dialog.ownerActivity === activity && dialog.isShowing) {
-                        // 先退后台再回包、先弹窗再退后台：两种顺序都不留下后台弹窗。
-                        lastFeedbackDialog.clear()
-                        try {
-                            dialog.dismiss()
-                        } catch (e: IllegalArgumentException) {
-                            Logu.w("反馈提醒", "宿主窗口已移除：" + e.message)
-                        }
-                        feedbackPrompt.onPresentationInterrupted()
-                    }
+                    OptionalFeatures.onAppOptionalActivityPaused(activity)
                 }
                 override fun onActivityStopped(activity: Activity) {}
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
@@ -668,10 +616,9 @@ class BiliTerminal : Application() {
                         " 机型=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
             }
 
-            // 26.11.20（崩溃记录加固）：上次崩溃如果赶上网络不通、或者用户在崩溃页那 3 秒窗口里点了
-            // 「退出」，报告已经落在 filesDir/crash_pending/ 里，这里在后台补传最多 3 条。
-            // 隐私同意与「自动上报」开关的判定在 retryPending 内部——关掉开关就一个字节都不往外发。
-            CenterThreadPool.run { CrashReporter.retryPending(context) }
+            CenterThreadPool.run { context?.let { OptionalFeatures.retryOptionalCrashUploads(it) } }
+
+            CenterThreadPool.run { context?.let { OptionalFeatures.retryOptionalDisplayUploads(it) } }
 
             // #60 老是掉登录：原先只有 SplashActivity 在启动时刷一次 Cookie，而手表常年不冷启动，
             // 进程一直活着就再也没人续期 SESSDATA。这里起一条进程级后台调度（每 5 分钟扫一次，
@@ -733,9 +680,7 @@ class BiliTerminal : Application() {
             CenterThreadPool.run { VipDailyExperience.runOnStartup() }
 
             checkAppUpdate()
-            // 26.11.16：开发者回复后用户完全不知情（反馈详情只能自己点进去看），
-            // 所以启动时拉一次「我的反馈」算未读，首屏弹一次提示。
-            checkFeedbackReplies()
+            OptionalFeatures.onAppOptionalColdStart(this)
         }
     }
 
@@ -908,86 +853,6 @@ class BiliTerminal : Application() {
             ).show()
         } catch (e: Exception) {
             Logu.w("静默更新", "提示安装失败：" + e.message)
-        }
-    }
-
-    /**
-     * 启动时查一次「我的反馈」有没有开发者新回复（26.11.16）。
-     *
-     * <p>用户的原话是「我回复了但用户不知道」——手表上没有可靠的通知权限，所以按用户拍板的方案
-     * 走站内提示：首屏弹一次、「我的反馈」入口显示条数、列表项标「新回复」。
-     * 失败一律静默：这只是提醒，不能因为它挂了影响启动。
-     */
-    private fun checkFeedbackReplies() {
-        lastFeedbackCheckAt = System.currentTimeMillis()
-        CenterThreadPool.run {
-            try {
-                val list = TerminalApi.getMyFeedback()
-                val unread = FeedbackUnread.refreshCount(list)
-                // 零也是有效结果，可以撤掉已过期的待提醒条数。
-                CenterThreadPool.runOnUiThread { onFeedbackUnreadCount(unread) }
-            } catch (e: Exception) {
-                Logu.w("反馈提醒", "启动检查反馈回复失败：" + e.message)
-            }
-        }
-    }
-
-    /**
-     * 前台页 resumed 时按 30 分钟节流检查一次（26.11.27 新增）。
-     *
-     * <p>两处直接跳过：
-     * - 用户正停在反馈页里 —— 他刚看完，再拉一次只是白耗电（下次离开后补查）；
-     * - 距上次检查不足 [FEEDBACK_CHECK_INTERVAL_MS]。
-     *
-     * <p>跳过时**不刷新时间戳**，所以离开反馈页之后的那次 resume 会立刻补上检查。
-     */
-    private fun checkFeedbackRepliesIfDue(activity: Activity) {
-        if (activity is FeedbackListActivity || activity is FeedbackDetailActivity) return
-        if (System.currentTimeMillis() - lastFeedbackCheckAt < FEEDBACK_CHECK_INTERVAL_MS) return
-        checkFeedbackReplies()
-    }
-
-    /** 后台检查的结果在主线程交给窗口；设备回归可从同一入口送入确定的条数。 */
-    internal fun onFeedbackUnreadCount(count: Int) = feedbackPrompt.onUnreadCount(count)
-
-    /** 只在提醒已显示，或用户已在反馈页时消费；失去焦点 / token 则保留到下次。 */
-    private fun showFeedbackPrompt(activity: Activity, count: Int): Boolean {
-        if (activity.isFinishing || activity.isDestroyed || activity is SplashActivity) return false
-        if (activity is FeedbackListActivity || activity is FeedbackDetailActivity) return true
-        // 自己的弹窗会拿走焦点。同一条数已送达；不同条数保留到关窗，不叠第二层。
-        val previous = lastFeedbackDialog.get()
-        if (previous != null && previous.isShowing) {
-            return previous.ownerActivity === activity && lastFeedbackDialogCount == count
-        }
-        val decor = activity.window.peekDecorView() ?: return false
-        if (!decor.isAttachedToWindow || !decor.hasWindowFocus()) return false
-        return try {
-            val dialog = TerminalDialog.confirm(
-                context = activity,
-                title = activity.getString(R.string.msg_feedback_unread_title),
-                message = activity.getString(R.string.msg_feedback_unread_body, count),
-                confirmText = activity.getString(R.string.btn_feedback_unread_open),
-                cancelText = activity.getString(R.string.btn_cancel),
-                confirmIsDanger = false,
-                onConfirm = {
-                    try {
-                        activity.startActivity(Intent(activity, FeedbackListActivity::class.java))
-                    } catch (e: Exception) {
-                        Logu.w("反馈提醒", "打开我的反馈失败：" + e.message)
-                    }
-                }
-            )
-            dialog.setOwnerActivity(activity)
-            dialog.show()
-            // SafeAlertDialog 遇到失效 token 会静默返回，并不等于提醒已送达。
-            if (dialog.isShowing) {
-                lastFeedbackDialog = WeakReference(dialog)
-                lastFeedbackDialogCount = count
-                true
-            } else false
-        } catch (e: Exception) {
-            Logu.w("反馈提醒", "弹出反馈提醒失败：" + e.message)
-            false
         }
     }
 }

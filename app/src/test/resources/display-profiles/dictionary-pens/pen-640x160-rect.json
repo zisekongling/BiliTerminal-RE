@@ -1,0 +1,50 @@
+{
+  "profileVersion": 1,
+  "name": "pen-640x160-rect",
+  "category": "dictionary-pens",
+  "source": "synthetic",
+  "device": {
+    "brand": "synthetic",
+    "model": "synthetic-pen-640x160",
+    "sdkInt": 30
+  },
+  "display": {
+    "physicalWidthPx": 640,
+    "physicalHeightPx": 160,
+    "densityDpi": 240,
+    "fontScale": 1.0,
+    "uiScale": 1.0,
+    "rotation": 0,
+    "systemReportsRound": false,
+    "insets": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    }
+  },
+  "calibration": {
+    "shape": "rect",
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "radii": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "expect": {
+    "notes": "词典笔横屏 640×160：屏高只有 160，顶栏、底栏、列表首尾行同时存在时不得互相重叠；列表行被压到 24px 仍要可读。",
+    "scenarios": [
+      "shape-rect",
+      "pen-landscape-640x160",
+      "extreme-aspect",
+      "low-dpi"
+    ]
+  }
+}
