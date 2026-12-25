@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from run_profile import PACKAGE, load_profiles, load_required_cases, run_pages, wm_value
+from run_profile import PACKAGE, RUNNER, case_results, load_profiles, load_required_cases, run_pages, wm_value
 
 APP = "com.RobinNotBad.BiliClient"
 SYSTEM_FONT_SCALES = {"default": "1.0", "large": "1.30"}
@@ -88,6 +88,27 @@ def run_lane(profiles, sdk, adb, output, selectors):
     return outcomes
 
 
+def check_typography_matrix(adb, output):
+    # 该用例自己构造四种风格、字号及圆/方屏组合，不应在所有设备档位上重复跑。
+    suite = PACKAGE + "TypographyRoleDeviceTest"
+    selectors = [suite + "#" + name for name in (
+        "finalRowSizesMatchTheirOwnRoles", "finalCardTitlesAndDurationsHonorTightCapInEveryStyle",
+        "settingsFormControlsKeepRolesAfterHolderCreation", "dialogAndPlayerChoiceKeepTheirSeparateRoles",
+    )]
+    try:
+        log = adb("am", "instrument", "-w", "-r", "-e", "cleanTestDevice", "yes",
+                  "-e", "class", suite, RUNNER)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log = f"测试环境错误：{exc}"
+    output.mkdir(parents=True, exist_ok=True)
+    (output / "typography-roles.log").write_text(log, encoding="utf-8")
+    states = case_results(log, selectors)
+    for selector, state in states.items():
+        if state:
+            print(f"::error::{selector} 未通过或未执行，参见 typography-roles.log")
+    return not any(states.values())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shape", choices=("round", "square"), required=True)
@@ -123,11 +144,14 @@ def main():
         selection = dict(shape_entries[args.shard::3])
     if not selection:
         parser.error("没有要运行的机型配置")
+    typography_ok = True
+    if not args.short_experiment and args.shape == "square" and args.shard == 0:
+        typography_ok = check_typography_matrix(adb, args.output)
     outcomes = run_lane(selection, sdk, adb, args.output, selectors)
     (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )
-    bad = False
+    bad = not typography_ok
     for key, item in outcomes.items():
         failed = [font for font, val in item["font_results"].items() if val != 0]
         if failed:

@@ -19,17 +19,20 @@
             android:layout_height="wrap_content"
             android:text="@string/text_cellsettinginput_02"
             android:id="@+id/setting_input_name"
+            android:textSize="?attr/reBiliTextSizeCardTitle"
             android:textAppearance="@style/TextAppearance.ReBili.CardTitle" />
 
         <EditText
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:textSize="?attr/reBiliTextSizeBody"
             android:textAppearance="@style/TextAppearance.ReBili.Body"
             android:imeOptions="actionDone"
             android:id="@+id/setting_input_edittext" />
 
         <TextView
             android:id="@+id/setting_input_desc"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
             android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
