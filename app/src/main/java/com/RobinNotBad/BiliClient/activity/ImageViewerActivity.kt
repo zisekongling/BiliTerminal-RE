@@ -795,12 +795,13 @@ class ImageViewerActivity : BaseActivity() {
         if (!RotaryEventPolicy.isRotaryEvent(event.actionMasked, event.source)) {
             return super.onGenericMotionEvent(event)
         }
-        val axis = RotaryEventPolicy.rawScrollRatio(
+        val rawAxis = RotaryEventPolicy.rawScrollRatio(
             event.getAxisValue(MotionEvent.AXIS_SCROLL),
             event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         )
         // 这一格没有滚动量（某些表冠在边界上会报 0）：不消费，交给父类
-        if (axis == 0f) return super.onGenericMotionEvent(event)
+        if (rawAxis == 0f) return super.onGenericMotionEvent(event)
+        val axis = OptionalFeatures.inputZoomAxis(rawAxis)
         val step = OptionalFeatures.inputZoomStep(OptionalFeatures.INPUT_KIND_IMAGE)
         val page = pages.getOrNull(viewPager.currentItem)
             ?: return super.onGenericMotionEvent(event)

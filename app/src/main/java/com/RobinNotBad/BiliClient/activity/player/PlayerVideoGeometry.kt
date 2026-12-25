@@ -429,12 +429,13 @@ internal fun PlayerActivity.rotaryZoom(event: MotionEvent): Boolean {
     if (hasBound_layout_card_bg && layout_card_bg.visibility == View.VISIBLE) {
         return false
     }
-    val axis = RotaryEventPolicy.rawScrollRatio(
+    val rawAxis = RotaryEventPolicy.rawScrollRatio(
         event.getAxisValue(MotionEvent.AXIS_SCROLL),
         event.getAxisValue(MotionEvent.AXIS_VSCROLL)
     )
     // 这一格没有滚动量（表冠转到头时有的机型报 0）：不消费
-    if (axis == 0f) return false
+    if (rawAxis == 0f) return false
+    val axis = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomAxis(rawAxis)
     val step = com.RobinNotBad.BiliClient.util.OptionalFeatures.inputZoomStep(
         com.RobinNotBad.BiliClient.util.OptionalFeatures.INPUT_KIND_VIDEO
     )
