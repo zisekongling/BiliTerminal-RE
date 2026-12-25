@@ -129,17 +129,6 @@ class DragSelectGestureTest {
     }
 
     @Test
-    fun `鱼眼边缘空白对应无下标时不能选中条目`() {
-        val rows = FakeRows(false, false, false)
-        val g = rows.gesture()
-        assertTrue(g.begin(0))
-        g.moveTo(DragSelectGesture.NO_INDEX)
-        assertEquals(listOf(0), rows.toggled)
-        g.moveTo(1)
-        assertEquals(listOf(0, 1), rows.toggled)
-    }
-
-    @Test
     fun `移到同一行不算移动`() {
         val rows = FakeRows(false, false)
         val g = rows.gesture()

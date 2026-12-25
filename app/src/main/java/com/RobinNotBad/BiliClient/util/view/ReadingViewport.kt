@@ -17,10 +17,6 @@ internal object ReadingViewport {
     fun document(scroll: ScrollView) = install(scroll, null)
     fun rows(scroll: ScrollView, host: ViewGroup) = install(scroll, host)
     fun choices(list: RecyclerView) {
-        // 有时此时列表尚未挂载；等待管理器安装鱼眼，而不是先写一层按带 margin。
-        val lm = list.layoutManager as? com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
-        if (lm != null && lm.orientation == RecyclerView.VERTICAL && !lm.reverseLayout && !lm.stackFromEnd &&
-            CalibratedFisheye.bounded(list) && CalibratedFisheye.eligible(list.context)) return
         if (list.layoutManager?.canScrollVertically() == true) install(list, list)
     }
 

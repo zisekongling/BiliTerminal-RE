@@ -89,8 +89,6 @@ object RoundListEffect {
         while (state.stack.isNotEmpty()) {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
-            // 新鱼眼同时负责该单列的尺寸和命中区域，旧缩放/淡出不要叠加。
-            if (com.RobinNotBad.BiliClient.util.view.CalibratedFisheye.owns(view)) continue
             val kind = classify(view)
             if (kind >= 0) {
                 state.containers.add(Container(view, kind))

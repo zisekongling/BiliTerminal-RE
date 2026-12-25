@@ -11,7 +11,8 @@ import android.view.WindowManager
 /**
  * 圆屏判断与圆屏布局开关。
  *
- * 用户未指定时优先采用系统圆屏标记，漏报时再检查设备特征。
+ * 部分圆屏手表不会在 Configuration 里报告 isScreenRound。这里只补“系统漏报”的情况：
+ * 系统已经报告圆屏时仍沿用原来的手动开关行为，不改变已有设备上的布局。
  */
 object RoundScreenCompat {
     /** 与常见手表圆屏的宽高比下限；接近正方形才继续按品牌/尺寸判断。 */
@@ -82,9 +83,7 @@ object RoundScreenCompat {
 
     /** 系统漏报、屏幕特征像手表圆屏，且用户没有关掉兜底开关。 */
     fun shouldAutoEnable(context: Context): Boolean = runCatching {
-        if (reportedRound(context)) {
-            true
-        } else if (!OptionalFeatures.inputRoundFallback()) {
+        if (reportedRound(context) || !OptionalFeatures.inputRoundFallback()) {
             false
         } else {
             val (widthPx, heightPx, density) = displaySpecs(context)

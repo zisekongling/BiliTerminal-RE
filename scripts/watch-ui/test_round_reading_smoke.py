@@ -7,7 +7,7 @@ import unittest
 import zlib
 from unittest.mock import patch
 
-from round_reading_smoke import (CASES, LAYOUT_CASES, check, check_layout, check_region_if_present, collect_round_announcements,
+from round_reading_smoke import (CASES, check, check_region_if_present, collect_round_announcements,
                                  run_combined, valid_round_png)
 
 
@@ -175,8 +175,8 @@ class OptionalRegionSmokeTest(unittest.TestCase):
             self.assertEqual(2, check_region_if_present("round", "0", "production", "emulator-5554", tmp,
                                                        root=root, call=timeout))
 
-    def test_all_suites_run_and_worst_result_is_retained(self):
-        for c, b, d in [(0, 0, 0), (0, 1, 0), (1, 0, 2), (2, 1, 1), (1, 2, 0), (0, 0, 2)]:
+    def test_both_suites_run_and_worst_result_is_retained(self):
+        for c, b in [(0, 0), (0, 1), (1, 0), (2, 1), (1, 2)]:
             ran = []
             def reader(*args):
                 ran.append("C")
@@ -184,59 +184,6 @@ class OptionalRegionSmokeTest(unittest.TestCase):
             def region(*args):
                 ran.append("B")
                 return b
-            def layout(*args):
-                ran.append("D")
-                return d
-            self.assertEqual(max(c,b,d), run_combined("round","0","production","emulator-5554","out",
-                                                     reading=reader,region=region,layout=layout))
-            self.assertEqual(["C","B","D"], ran)
-
-
-class LayoutSmokeTest(unittest.TestCase):
-    @patch.dict(os.environ, {"GITHUB_ACTIONS": "true"})
-    def test_selects_expected_methods_once_per_existing_production_avd(self):
-        for shape in ("square", "round"):
-            calls = []
-            def invoke(args, **unused):
-                calls.append(args)
-                if "emu" in args:
-                    return f"watch-ui-{shape}\nOK\n"
-                return "".join(event(case, 0) for case in LAYOUT_CASES[shape]) + "INSTRUMENTATION_CODE: -1\n"
-            with tempfile.TemporaryDirectory() as tmp:
-                for shard in ("0", "1", "2"):
-                    for variant in ("production", "experiment"):
-                        self.assertEqual(0, check_layout(shape, shard, variant, "emulator-5554", tmp, call=invoke))
-                self.assertTrue((Path(tmp) / f"round-layout-{shape}.log").is_file())
-                self.assertEqual(2, len(calls))
-                command = calls[1]
-                expected = ",".join(LAYOUT_CASES[shape])
-                self.assertIn(expected, command)
-                self.assertEqual(["-e", "class", expected], command[8:11])
-                self.assertIn("cleanTestDevice", command)
-                self.assertIn(shape, command)
-
-    @patch.dict(os.environ, {"GITHUB_ACTIONS": "true"})
-    @patch("builtins.print", lambda *args, **kwargs: None)
-    def test_skipped_missing_failed_duplicate_and_wrong_avd_cannot_pass(self):
-        end = "INSTRUMENTATION_CODE: -1\n"
-        for shape in ("square", "round"):
-            with tempfile.TemporaryDirectory() as tmp:
-                cases = LAYOUT_CASES[shape]
-                others = "".join(event(case, 0) for case in cases[1:])
-                expected = cases[0]
-                for log, status in (
-                    (others + end, 2),
-                    (event(expected, -3) + others + end, 2),
-                    (event(expected, -4) + others + end, 2),
-                    (event(expected, -2) + others + end, 1),
-                    (event(expected, 0) + event(expected, 0) + others + end, 2),
-                    (event(expected, 0) + others, 2),
-                ):
-                    def invoke(args, **unused):
-                        return "watch-ui-" + shape if "emu" in args else log
-                    self.assertEqual(status, check_layout(shape, "0", "production", "emulator-5554", tmp, call=invoke))
-                self.assertEqual(2, check_layout(shape, "0", "production", "emulator-5554", tmp,
-                                                 call=lambda *a, **k: "wrong-avd"))
-                def timeout(*args, **kwargs):
-                    raise subprocess.TimeoutExpired("adb", 15)
-                self.assertEqual(2, check_layout(shape, "0", "production", "emulator-5554", tmp, call=timeout))
+            self.assertEqual(max(c,b), run_combined("round","0","production","emulator-5554","out",
+                                                   reading=reader,region=region))
+            self.assertEqual(["C","B"], ran)

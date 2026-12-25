@@ -24,30 +24,6 @@ class CustomLinearManager : LinearLayoutManager {
         defStyleRes
     )
 
-    internal var fisheye: com.RobinNotBad.BiliClient.util.view.CalibratedFisheye? = null
-        private set
-
-    override fun onAttachedToWindow(view: RecyclerView) {
-        super.onAttachedToWindow(view)
-        if (orientation == VERTICAL && !reverseLayout && !stackFromEnd) {
-            fisheye = com.RobinNotBad.BiliClient.util.view.CalibratedFisheye.install(view)
-        }
-    }
-
-    override fun onDetachedFromWindow(view: RecyclerView, recycler: RecyclerView.Recycler) {
-        fisheye?.detach()
-        fisheye = null
-        super.onDetachedFromWindow(view, recycler)
-    }
-
-    override fun calculateExtraLayoutSpace(state: RecyclerView.State, extraLayoutSpace: IntArray) {
-        super.calculateExtraLayoutSpace(state, extraLayoutSpace)
-        if (fisheye == null) return
-        // 最小比例八成，最多额外需要四分之一视口，避免边缘卡片提前回收。
-        val extra = (height + 3) / 4
-        for (i in 0..1) extraLayoutSpace[i] = maxOf(extraLayoutSpace[i], extra)
-    }
-
     override fun onLayoutChildren(recycler: RecyclerView.Recycler, state: RecyclerView.State) {
         try {
             super.onLayoutChildren(recycler, state)

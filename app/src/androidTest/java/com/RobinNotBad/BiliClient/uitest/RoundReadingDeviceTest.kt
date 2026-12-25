@@ -19,8 +19,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ListChooseActivity
 import com.RobinNotBad.BiliClient.activity.ShowTextActivity
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
-import com.RobinNotBad.BiliClient.util.SettingsKeys
 import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import com.RobinNotBad.BiliClient.util.view.ScreenProfile
 import org.junit.Assert.*
@@ -178,115 +176,23 @@ class RoundReadingDeviceTest {
         }
     }
 
-    private fun withListEffect(round: Boolean, block: () -> Unit) {
-        if (!round) { block(); return }
-        val overrides = mapOf(SettingsKeys.UI_ROUND_LIST_EFFECT to true, SettingsKeys.UI_ROUND to true,
-            SettingsKeys.UI_ROUND_BAND to true, SettingsKeys.POWER_SAVE_MODE to false)
-        val before = overrides.keys.associateWith {
-            if (SharedPreferencesUtil.contains(it)) SharedPreferencesUtil.getBoolean(it, false) else null
-        }
-        try {
-            overrides.forEach { (key, value) -> SharedPreferencesUtil.putBoolean(key, value) }
-            block()
-        } finally {
-            before.forEach { (key, value) -> if (value == null) SharedPreferencesUtil.removeValue(key)
-                else SharedPreferencesUtil.putBoolean(key, value) }
-        }
-    }
-
-    private fun assertBoundedHostPolicy(main: RecyclerView) {
-        val policy = com.RobinNotBad.BiliClient.util.view.CalibratedFisheye
-        val c = main.context
-        assertTrue("主列表实际是独立、有界的", policy.bounded(main))
-        val frame = android.widget.FrameLayout(c)
-        val inner = RecyclerView(c)
-        frame.addView(inner, android.widget.FrameLayout.LayoutParams(-1, -2))
-        assertFalse("wrap_content 清单不能给自己加首尾余量", policy.bounded(inner))
-        inner.layoutParams = android.widget.FrameLayout.LayoutParams(-1, 80)
-        assertTrue(policy.bounded(inner))
-        val outer = ScrollView(c)
-        outer.addView(frame)
-        assertFalse("有固定高度但处于另一纵向滚动区域内，也不装鱼眼", policy.bounded(inner))
-    }
-
-    private fun assertFisheyeDragHits(list: RecyclerView) {
-        val selected = mutableListOf<Int>()
-        val target = object : com.RobinNotBad.BiliClient.util.view.DragSelectTarget {
-            override fun dragSelectAt(position: Int, anchor: Boolean): Boolean {
-                selected.add(position)
-                return true
-            }
-        }
-        val touch = com.RobinNotBad.BiliClient.util.view.DragSelectTouch(list) { target }
-        val scaled = (0 until list.childCount).map(list::getChildAt).firstOrNull { v ->
-            val cy = v.top + v.height/2f
-            v.scaleX < .95f && v.width > 100 && cy > list.paddingTop && cy < list.height-list.paddingBottom
-        } ?: error("找不到落在可见区的鱼眼边缘行")
-        val b = android.graphics.RectF(0f,0f,scaled.width.toFloat(),scaled.height.toFloat())
-        scaled.matrix.mapRect(b)
-        b.offset(scaled.left.toFloat(),scaled.top.toFloat())
-        assertTrue(b.left > scaled.left)
-        val y = b.centerY()
-        val gap = (scaled.left + b.left)/2f
-        val index = list.getChildAdapterPosition(scaled)
-        assertSame("旧原始占位命中会误选",scaled,list.findChildViewUnder(gap,y))
-        assertEquals("新命中忽略缩放留下的空白",RecyclerView.NO_POSITION,touch.positionUnder(gap,y))
-        assertEquals("真实绘制中心仍可选",index,touch.positionUnder(b.centerX(),y))
-        fun finger(action: Int, x: Float) {
-            val stamp = SystemClock.uptimeMillis()
-            val e = MotionEvent.obtain(stamp, stamp, action, x, y, 0)
-            try { touch.onInterceptTouchEvent(list,e) } finally { e.recycle() }
-        }
-        try {
-            finger(MotionEvent.ACTION_DOWN, gap)
-            assertTrue("消费迟到长按，避免适配器退回勾选",touch.begin(index))
-            assertTrue("视觉空白未选中任何条目", selected.isEmpty())
-            finger(MotionEvent.ACTION_CANCEL, gap)
-            finger(MotionEvent.ACTION_DOWN, b.centerX())
-            assertTrue(touch.begin(index))
-            assertEquals("真实卡片起手选中正确行", listOf(index), selected)
-        } finally {
-            finger(MotionEvent.ACTION_CANCEL, b.centerX())
-            touch.cancel()
-        }
-    }
-
-    @Test fun lastChoiceIsVisibleAndTouchable() = withProfile { p -> withListEffect(p.shape == ScreenProfile.Shape.CIRCLE) {
+    @Test fun lastChoiceIsVisibleAndTouchable() = withProfile { p ->
         val items = ArrayList((0..80).map { "选项 $it" })
         val intent = Intent(ctx,ListChooseActivity::class.java).putExtra("title","选择")
             .putExtra("items",items).putExtra("selectedIndex",1)
         ActivityScenario.launchActivityForResult<ListChooseActivity>(intent).use { s ->
             settle()
-            if (p.shape == ScreenProfile.Shape.CIRCLE) s.onActivity {
-                val list = it.findViewById<RecyclerView>(R.id.recyclerView)
-                assertBoundedHostPolicy(list)
-                assertTrue(com.RobinNotBad.BiliClient.util.view.CalibratedFisheye.owns(list))
-                val first = checkNotNull(list.findViewHolderForAdapterPosition(0)).itemView
-                val mid = position(list)[1] + first.top + first.height/2
-                assertTrue("首项可以在可读中央显示", kotlin.math.abs(mid - (p.top+p.h/2)) <= first.height/2 + 4)
-            }
             s.onActivity { it.findViewById<RecyclerView>(R.id.recyclerView).scrollToPosition(items.lastIndex) }
-            settle()
-            s.onActivity { it.findViewById<RecyclerView>(R.id.recyclerView).scrollBy(0, p.height) }
             settle()
             s.onActivity {
                 val list = it.findViewById<RecyclerView>(R.id.recyclerView)
                 val row = checkNotNull(list.findViewHolderForAdapterPosition(items.lastIndex)).itemView
-                // 鱼眼保留行的测量尺寸；必须断言真实绘制与命中矩阵后的四角，而不是原始宽度。
-                val drawn = android.graphics.RectF(0f,0f,row.width.toFloat(),row.height.toFloat())
-                row.matrix.mapRect(drawn)
-                val listXY = position(list)
-                drawn.offset((listXY[0]+row.left).toFloat(),(listXY[1]+row.top).toFloat())
-                assertTrue(drawn.centerY() >= listXY[1] && drawn.centerY() < listXY[1]+list.height)
-                val band = p.band(maxOf(listXY[1],drawn.top.toInt()),
-                    minOf(listXY[1]+list.height,ceil(drawn.bottom.toDouble()).toInt()))
-                assertTrue("visible row inside band", drawn.left >= band.left-2 && drawn.right <= p.width-band.right+2)
-                if (p.shape == ScreenProfile.Shape.CIRCLE && list.resources.configuration.fontScale < 1.3f) {
-                    val scales = (0 until list.childCount).map { list.getChildAt(it).scaleX }
-                    assertTrue("实际列表边缘比中央小", scales.maxOrNull()!! - scales.minOrNull()!! > .02f)
-                    assertFisheyeDragHits(list)
-                }
-                val x = drawn.centerX()-listXY[0]; val y = drawn.centerY()-listXY[1]
+                val xy = position(row); val listXY = position(list)
+                val center = xy[1] + row.height / 2
+                assertTrue(center in listXY[1] until listXY[1]+list.height)
+                val band = p.band(maxOf(listXY[1],xy[1]),minOf(listXY[1]+list.height,xy[1]+row.height))
+                assertTrue("whole visible row inside band", xy[0] >= band.left-1 && xy[0]+row.width <= p.width-band.right+1)
+                val x = xy[0]+row.width/2f-listXY[0]; val y = center.toFloat()-listXY[1]
                 val now = SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
                     val e=MotionEvent.obtain(now,SystemClock.uptimeMillis(),action,x,y,0)
@@ -302,5 +208,5 @@ class RoundReadingDeviceTest {
             assertEquals(items.last(), result.resultData?.getStringExtra("item"))
             assertEquals(items.last(), result.resultData?.getStringExtra("value"))
         }
-    } }
+    }
 }

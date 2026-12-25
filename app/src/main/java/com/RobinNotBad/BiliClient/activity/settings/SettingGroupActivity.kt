@@ -683,8 +683,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Kind.SWITCH -> {
                 val default = if (node.key == SettingsKeys.UI_ROUND) {
                     RoundScreenCompat.isRoundModeEnabled(this)
-                } else if (node.key == SettingsKeys.UI_ROUND_LIST_EFFECT) {
-                    com.RobinNotBad.BiliClient.util.view.CalibratedFisheye.defaultOn(this)
                 } else {
                     node.default.toBoolean()
                 }

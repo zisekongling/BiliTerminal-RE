@@ -20,10 +20,6 @@
 
 - **26.12.25 自动发现外置 SD 卡缓存，并移除播放器主线程扫盘（L0 已验，L2 待真机人工）**：① `util/ExternalCacheRoots.kt` 改为遍历所有挂载存储卷（主卷 + 通过 `getExternalFilesDirs(null)` 与 API 21+ `externalMediaDirs` 经 `SharedFilePolicy.volumeRoots()` 反推出的外置卷根，按 `canonicalPath` 去重），各卷仅扫 `Android/media/<包名形态>` 与有权限时的 `Android/data/<pkg>/files...`；抽出纯文件系统方法 `candidateRootsIn()` 便于 JVM 单测，新增 `ExternalCacheRootsVolumesTest`（4 例，覆盖多卷枚举、exclude 只排本机根、重复卷去重、无/有全盘权限与非法目录）。② `activity/player/PlayerActivity.kt` 为 `externalCacheRootPaths` 加 `@Volatile` 并新增 `@Volatile externalCacheRootsLoading`（总行数 1,995，仍在 2,000 行上限内）；`activity/player/PlayerWatchHistory.kt` 新增后台 `prefetchExternalCacheRoots()`，`isUnderExternalCacheRoot()` 在缓存未就绪时不再于主线程扫盘，改为触发预热并保守跳过本次写盘；`activity/player/PlayerStartup.kt` 在本地视频起播且非本机下载根时提前预热。**L0**：`:app:assembleDebug`（`standard` / `coexist` 双 flavor）通过，`ExternalCacheRootsPackageNameTest`（8 例）与 `ExternalCacheRootsVolumesTest`（4 例）在双 flavor 各 12/12 通过。**未验证（L2，交人工）**：插着外置 SD 卡且主下载路径仍在内部存储时，进缓存页能否自动列出 SD 卡 `Android/media/<包名>` 里的只读缓存条目、首次扫描与滑动是否流畅不卡主线程、从混合合集播放 SD 卡分 P 退出时不会误写对方目录。
 
-- **26.12.25 圆屏鱼眼行距与识别**。改为围绕圆心按缩放后高度排布，保留卡片间隙。无校准时允许已启用圆屏布局的近方形手表使用鱼眼。未验证：真表滚动衔接、边缘淡出和点击手感。
-
-- **26.12.25 圆屏鱼眼与顶栏间距**。时钟与标题间距由 3dp 收至 1dp，首项不再强制居中，边缘卡片最小保留八成大小。未验证：真表「外观与字体」页首项留白、快速滚动时的衔接和边缘文字观感。
-
 - **26.12.25 视频详情切页后表冠滚动（反馈 #778）**。切页停稳后为当前页补焦，页面未就绪时最多重试 4 次。非兼容路径小于 12 像素的位移直接滚动，较大位移保留平滑动画。诊断日志按原因分别限次。
   - **未验证：真机评论与相关推荐的表冠响应。** 进入视频详情，在简介、评论、相关推荐之间来回切换，分别在加载中和加载完成后慢转、快转，确认仅当前页滚动，返回前一页时位置未被改动。兼容模式开关分别复测。
 
