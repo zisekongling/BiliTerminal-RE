@@ -10,6 +10,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.player.QualityAccessPolicy
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -35,6 +36,7 @@ import java.util.LinkedHashMap
  * 留着一堆点不动的选项更迷惑。
  */
 class SettingQualityActivity : BaseActivity() {
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
     /** 当前正在选哪一项。 */
     private enum class Mode { BASE, WIFI, MOBILE }
@@ -86,6 +88,7 @@ class SettingQualityActivity : BaseActivity() {
 
             recyclerView.layoutManager = CustomLinearManager(this)
             recyclerView.adapter = adapter
+            RoundChoiceListOverlay.install(this, recyclerView)
 
             // 先用缓存渲染，避免进设置要等一次网络；后台查到真实状态再刷新一次列表
             accountState = AccountStateStore.mediaCached()

@@ -1,6 +1,6 @@
 package com.RobinNotBad.BiliClient.activity
 
-import com.RobinNotBad.BiliClient.util.view.ReadingViewport
+import com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
@@ -23,7 +23,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 
 class ListChooseActivity : BaseActivity() {
-    override val protectReadingContent: Boolean get() = true
+    override val allowEdgeToEdgeRoundBottom: Boolean get() = true
 
 
     private lateinit var displayNames: List<String>
@@ -74,7 +74,7 @@ class ListChooseActivity : BaseActivity() {
 
         recyclerView.layoutManager = CustomLinearManager(this)
         recyclerView.adapter = adapter
-        ReadingViewport.choices(recyclerView)
+        RoundChoiceListOverlay.install(this, recyclerView)
     }
 
     class Adapter(private val context: Context, private val selectedIndex: Int = -1) :

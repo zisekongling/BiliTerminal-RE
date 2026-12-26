@@ -1,0 +1,88 @@
+package com.RobinNotBad.BiliClient.util.view
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoundChoiceListMathTest {
+
+    @Test
+    fun centerPlateauStaysUnscaledAndOpaque() {
+        val tCenter = RoundChoiceListMath.transformFor(225f, 225f, 225f)
+        assertEquals(1f, tCenter.scale, 0.0001f)
+        assertEquals(1f, tCenter.alpha, 0.0001f)
+
+        // 半径 22% 以内（225 * 0.20 = 45px）仍保持原大原透明度
+        val tInner = RoundChoiceListMath.transformFor(270f, 225f, 225f)
+        assertEquals(1f, tInner.scale, 0.0001f)
+        assertEquals(1f, tInner.alpha, 0.0001f)
+    }
+
+    @Test
+    fun edgeConvergesToConfiguredFloors() {
+        val tTop = RoundChoiceListMath.transformFor(0f, 225f, 225f)
+        val tBot = RoundChoiceListMath.transformFor(450f, 225f, 225f)
+        val tBeyond = RoundChoiceListMath.transformFor(600f, 225f, 225f)
+
+        assertEquals(RoundChoiceListMath.MIN_SCALE, tTop.scale, 0.0001f)
+        assertEquals(RoundChoiceListMath.MIN_ALPHA, tTop.alpha, 0.0001f)
+        assertEquals(tTop, tBot)
+        assertEquals(tTop, tBeyond)
+    }
+
+    @Test
+    fun curveDecreasesSmoothlyTowardEdge() {
+        var prevScale = 1.0001f
+        var prevAlpha = 1.0001f
+        for (y in 225..450 step 15) {
+            val t = RoundChoiceListMath.transformFor(y.toFloat(), 225f, 225f)
+            assertTrue("缩放应单调不增 y=$y", t.scale <= prevScale + 0.0001f)
+            assertTrue("透明度应单调不增 y=$y", t.alpha <= prevAlpha + 0.0001f)
+            prevScale = t.scale
+            prevAlpha = t.alpha
+        }
+    }
+
+    @Test
+    fun rowSpacingClosesScaledGapsUniformly() {
+        val spacing = RoundChoiceListMath.RowSpacing()
+        val height = 80
+        val gap = 10
+        val scales = listOf(1f, 0.9f, 0.72f)
+        val visualTops = ArrayList<Float>()
+        val visualBottoms = ArrayList<Float>()
+        spacing.reset()
+        for (i in scales.indices) {
+            val layoutTop = i * (height + gap)
+            val shift = spacing.offset(height, scales[i])
+            val center = layoutTop + height * 0.5f - shift
+            val half = height * scales[i] * 0.5f
+            visualTops.add(center - half)
+            visualBottoms.add(center + half)
+        }
+        for (i in 1 until scales.size) {
+            assertEquals(gap.toFloat(), visualTops[i] - visualBottoms[i - 1], 0.001f)
+        }
+    }
+
+    @Test
+    fun arcScrollbarHidesWhenNotScrollableAndTracksEnds() {
+        assertFalse(RoundChoiceListMath.hasScrollableRange(450, 450))
+        assertNull(RoundChoiceListMath.arcThumb(0, 450, 300))
+
+        val topThumb = RoundChoiceListMath.arcThumb(0, 450, 900)
+        assertNotNull(topThumb)
+        assertEquals(RoundChoiceListMath.SCROLLBAR_START_DEG, topThumb!!.startDeg, 0.001f)
+
+        val bottomThumb = RoundChoiceListMath.arcThumb(450, 450, 900)
+        assertNotNull(bottomThumb)
+        assertEquals(
+            RoundChoiceListMath.SCROLLBAR_END_DEG,
+            bottomThumb!!.startDeg + bottomThumb.sweepDeg,
+            0.001f
+        )
+    }
+}

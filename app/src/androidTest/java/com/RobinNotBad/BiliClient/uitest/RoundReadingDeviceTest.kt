@@ -188,12 +188,18 @@ class RoundReadingDeviceTest {
             s.onActivity {
                 val list = it.findViewById<RecyclerView>(R.id.recyclerView)
                 val row = checkNotNull(list.findViewHolderForAdapterPosition(items.lastIndex)).itemView
-                val xy = position(row); val listXY = position(list)
-                val center = xy[1] + row.height / 2
+                val listXY = position(list)
+                val rect = android.graphics.RectF(0f, 0f, row.width.toFloat(), row.height.toFloat())
+                row.matrix.mapRect(rect)
+                val visLeft = listXY[0] + row.left + rect.left
+                val visTop = listXY[1] + row.top + rect.top
+                val visW = rect.width()
+                val visH = rect.height()
+                val center = (visTop + visH / 2f).toInt()
                 assertTrue(center in listXY[1] until listXY[1]+list.height)
-                val band = p.band(maxOf(listXY[1],xy[1]),minOf(listXY[1]+list.height,xy[1]+row.height))
-                assertTrue("whole visible row inside band", xy[0] >= band.left-1 && xy[0]+row.width <= p.width-band.right+1)
-                val x = xy[0]+row.width/2f-listXY[0]; val y = center.toFloat()-listXY[1]
+                val band = p.band(maxOf(listXY[1], visTop.toInt()), minOf(listXY[1]+list.height, (visTop + visH).toInt()))
+                assertTrue("whole visible row inside band", visLeft >= band.left-1 && visLeft+visW <= p.width-band.right+1)
+                val x = visLeft + visW/2f - listXY[0]; val y = center.toFloat() - listXY[1]
                 val now = SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)) {
                     val e=MotionEvent.obtain(now,SystemClock.uptimeMillis(),action,x,y,0)

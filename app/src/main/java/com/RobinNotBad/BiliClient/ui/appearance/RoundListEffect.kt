@@ -100,6 +100,7 @@ object RoundListEffect {
         while (state.stack.isNotEmpty()) {
             val view = state.stack.removeAt(state.stack.size - 1)
             if (view.visibility != View.VISIBLE) continue
+            if (com.RobinNotBad.BiliClient.ui.widget.RoundChoiceListOverlay.owns(view)) continue
             val kind = classify(view)
             if (kind >= 0) {
                 state.containers.add(Container(view, kind))

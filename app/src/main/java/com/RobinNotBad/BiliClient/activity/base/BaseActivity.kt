@@ -168,6 +168,7 @@ open class BaseActivity : AppCompatActivity() {
     // 用户「界面边距」换算出的像素（左右对称，上下可不同；全 0 表示不启用）。
     // 26.11.02 起不再加在 DecorView 上，见 applyUserPadding 的推导。
     protected open val protectReadingContent: Boolean get() = false
+    protected open val allowEdgeToEdgeRoundBottom: Boolean get() = false
     private var readingBounds = false
     private var userPaddingRight = 0
     private var userPaddingH = 0
@@ -279,7 +280,7 @@ open class BaseActivity : AppCompatActivity() {
                 padding.h,
                 padding.top,
                 padding.bottom,
-                RoundScreenCompat.isRoundModeEnabled(this)
+                RoundScreenCompat.isRoundModeEnabled(this) && !allowEdgeToEdgeRoundBottom
             )
         } else {
             val full = profile.safe(padding)
