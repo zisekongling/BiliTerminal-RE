@@ -1221,11 +1221,7 @@ internal fun PlayerActivity.initUI() {
                     if (!usesDashWindow) ijkPlayer?.seekTo(video_now.toLong())
                 }
                 SurfaceReattachAction.REPAINT_PAUSED -> {
-                    mainHandler?.post {
-                        if (!destroyed && !isPlaying && isPrepared && !isLiveMode && ijkPlayer != null) {
-                            repaintPausedSurfaceFrame(ijkPlayer!!, "Surface重建")
-                        }
-                    }
+                    postPausedRepaint("Surface重建")
                 }
                 SurfaceReattachAction.RECONNECT_LIVE -> {
                     reconnectLiveAfterBackground("Surface重建重连")

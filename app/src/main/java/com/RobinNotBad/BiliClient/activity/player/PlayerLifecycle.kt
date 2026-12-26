@@ -188,11 +188,7 @@ internal fun PlayerActivity.onResumeImpl(callSuper: () -> Unit) {
             reconnectLiveAfterBackground("回前台重连")
         }
         ForegroundResumeAction.REPAINT_PAUSED -> {
-            mainHandler?.post {
-                if (!destroyed && !isPlaying && isPrepared && !isLiveMode && ijkPlayer != null) {
-                    repaintPausedSurfaceFrame(ijkPlayer!!, "TextureView回前台")
-                }
-            }
+            postPausedRepaint("TextureView回前台")
         }
         ForegroundResumeAction.RESUME_VOD -> {
             // 反馈 #524：只是被退后台/被别的页面盖住而暂停 → 回前台自动续播，
@@ -501,4 +497,16 @@ internal fun PlayerActivity.finishImpl(callSuper: () -> Unit) {
         setResult(RESULT_OK, result)
     } else setResult(RESULT_CANCELED)
     callSuper()
+}
+
+/** 两个恢复入口可能在同一帧到达。只允许原实例、原重绘代次在可见窗口上补帧。 */
+internal fun PlayerActivity.postPausedRepaint(reason: String) {
+    val attached = ijkPlayer ?: return
+    val generation = pausedSurfaceRepaintGeneration
+    mainHandler?.post {
+        if (attached !== ijkPlayer || generation != pausedSurfaceRepaintGeneration ||
+            destroyed || isFinishing || !isInForeground || surfaceDetached || !isPrepared ||
+            isPlaying || isLiveMode || isAudioOnlyMode || playerError || finishWatching) return@post
+        repaintPausedSurfaceFrame(attached, reason)
+    }
 }
