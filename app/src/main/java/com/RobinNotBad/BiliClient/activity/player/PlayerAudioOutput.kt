@@ -433,16 +433,9 @@ internal fun PlayerActivity.restoreMutedSystemVolume(dropOnFailure: Boolean = fa
     val target = mutedSystemVolume
     if (target < 0) return
     mutedSystemVolume = -1
-    val restored = try {
-        audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-        true
-    } catch (t: Throwable) {
-        Logu.e("静音播放", "系统媒体音量还原失败：${t.message}")
-        false
-    }
-    if (restored) {
-        MediaVolumeRestorer.clear()
-        Logu.d("静音播放", "系统媒体音量还原到 $target")
+    val restored = MediaVolumeRestorer.restore(audioManager, target)
+    if (restored >= 0) {
+        Logu.d("静音播放", "系统媒体音量还原到 $restored")
     } else if (dropOnFailure) {
         MediaVolumeRestorer.clear()
     }

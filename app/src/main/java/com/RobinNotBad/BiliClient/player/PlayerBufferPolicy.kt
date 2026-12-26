@@ -8,6 +8,9 @@ package com.RobinNotBad.BiliClient.player
  */
 object PlayerBufferPolicy {
 
+    /** 低内存设备只提前请求下一条，避免快速滑动时堆积多个解析任务。 */
+    fun shortPreloadCount(lowRam: Boolean, lowPerf: Boolean): Int = if (lowRam || lowPerf) 1 else 3
+
     const val VOD_READ_AHEAD_BYTES = 30 * 1024 * 1024
     const val LONG_VIDEO_POWER_SAVE = 3L * 1024 * 1024
     const val LONG_VIDEO_LOW_PERF = 5L * 1024 * 1024

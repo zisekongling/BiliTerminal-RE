@@ -45,7 +45,7 @@ class ShortVideoFeedFragment : Fragment() {
     private lateinit var audioManager: AudioManager
 
     // 原竖屏短视频流（设置里选「短视频流」时用）：整个 Fragment 生命周期保持存活。
-    private val storySource = RecommendFeedSource(VideoPreloadManager(preloadCount = 3))
+    private val storySource = RecommendFeedSource(VideoPreloadManager(preloadCount = shortPreloadCount()))
 
     // 推荐页视频（控制台反馈 #344，默认）：与自己推荐页同源，跟随「推荐源」设置取数。
     private val recommendPageSource = RecommendPageFeedSource()

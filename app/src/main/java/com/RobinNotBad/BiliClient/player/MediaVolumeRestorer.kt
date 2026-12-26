@@ -27,6 +27,9 @@ object MediaVolumeRestorer {
 
     private const val NO_PENDING = -1
 
+    internal fun restoreTarget(saved: Int, current: Int, max: Int): Int? =
+        if (saved > 0 && current == 0 && max > 0) minOf(saved, max) else null
+
     /** 记下「置零前是多少」，供后续还原。volume 小于 0 视为无效（调用方已知置零失败）。 */
     fun remember(volume: Int) {
         if (volume < 0) return
@@ -58,11 +61,22 @@ object MediaVolumeRestorer {
         } catch (t: Throwable) {
             null
         } ?: return NO_PENDING
+        return restore(manager, pendingVolume)
+    }
+
+    /** 仅处理本应用留下的零音量；系统面板、耳机或其他应用已经调整时放弃接管。 */
+    internal fun restore(manager: AudioManager?, saved: Int): Int {
+        if (manager == null || saved < 0) return NO_PENDING
         return try {
+            val current = manager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val target = pendingVolume.coerceIn(0, max)
+            val target = restoreTarget(saved, current, max)
+            if (target == null) {
+                if (current > 0 || saved == 0) clear()
+                return NO_PENDING
+            }
             manager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-            // 还原成功才清记录：清早了、下面抛异常，用户就再也回不到原来的音量
+            if (manager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) return NO_PENDING
             clear()
             target
         } catch (t: Throwable) {

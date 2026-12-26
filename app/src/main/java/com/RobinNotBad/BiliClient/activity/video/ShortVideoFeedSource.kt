@@ -141,7 +141,7 @@ class AuthorFeedSource(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentIndex = 0
     private var trimHighWater = 0
-    private val preloadCount = 3
+    private val preloadCount = shortPreloadCount()
 
     // 与 VideoPreloadManager 同款：newKeySet 是 API 24，minSdk 21 用 newSetFromMap
     private val inFlightPreloads =
@@ -339,4 +339,14 @@ class AuthorFeedSource(
     companion object {
         private const val TAG = "AuthorFeedSource"
     }
+}
+
+/** Fragment 构造时还没有 Activity，统一从应用上下文读取系统低内存标志。 */
+internal fun shortPreloadCount(): Int {
+    val manager = BiliTerminal.context?.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+        as? android.app.ActivityManager
+    return com.RobinNotBad.BiliClient.player.PlayerBufferPolicy.shortPreloadCount(
+        manager?.isLowRamDevice == true,
+        com.RobinNotBad.BiliClient.util.PerformanceManager.isLowPerfDevice()
+    )
 }
