@@ -8,6 +8,7 @@ import android.os.Build
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.player.PlayerLongPressPolicy
 import com.RobinNotBad.BiliClient.activity.player.PlayerSwipeSeekScalePolicy
+import com.RobinNotBad.BiliClient.activity.player.PlayerQuickScaleHold
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomDiagnostics
 import com.RobinNotBad.BiliClient.activity.player.PlayerZoomLastSnapshot
 import com.RobinNotBad.BiliClient.activity.settings.SettingSkipActivity
@@ -421,6 +422,14 @@ object PlayerSettingsGroups {
             "false"))
         out.add(SettingSection("switch", context.getString(R.string.setting_player_scale),
             SettingsKeys.PLAYER_SCALE, context.getString(R.string.desc_scale), "true"))
+        out.add(SettingSection("switch", context.getString(R.string.player_quick_scale_title),
+            SettingsKeys.PLAYER_QUICK_SCALE, context.getString(R.string.player_quick_scale_desc), "true"))
+        out.add(listChoose(context.getString(R.string.player_quick_hold_title),
+            SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS, context.getString(R.string.player_quick_hold_desc),
+            PlayerQuickScaleHold.DEFAULT, PlayerQuickScaleHold.values.map {
+                if (it == PlayerQuickScaleHold.DEFAULT) context.getString(R.string.player_quick_hold_default)
+                else context.getString(R.string.player_quick_hold_ms, it)
+            }, PlayerQuickScaleHold.values))
         // 紧挨着缩放开关（反馈 #479）：缩放到上下限时轻震一下，提示已经到头了
         // 默认关（26.12.14 由用户拍板从「开」改回「关」）：默认就震会在日常拖动进度/缩放时频繁误触。
         out.add(SettingSection("switch", context.getString(R.string.setting_player_zoom_boundary_hint),

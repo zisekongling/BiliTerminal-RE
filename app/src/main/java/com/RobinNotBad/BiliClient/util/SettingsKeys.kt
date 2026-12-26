@@ -539,6 +539,8 @@ object SettingsKeys {
     const val PLAYER_LOCK_HINT_SHOWN = "player_lock_hint_shown"
     /** 双击有缩放时优先复位；保留旧键兼容已保存的开关，不再还原屏幕方向。 */
     const val PLAYER_DOUBLETAP_RESTORE_SCREEN = "player_doubletap_restore_screen"
+    const val PLAYER_QUICK_SCALE = "player_quick_scale"
+    const val PLAYER_QUICK_SCALE_HOLD_MS = "player_quick_scale_hold_ms"
     const val PLAYER_DOUBLETAP_SEEK_SECONDS = "player_doubletap_seek_seconds"
     /**
      * ±N 秒快退/快进按钮的步长（秒，26.11.13）。

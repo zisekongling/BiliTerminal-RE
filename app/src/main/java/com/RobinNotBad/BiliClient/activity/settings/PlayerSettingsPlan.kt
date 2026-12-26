@@ -94,7 +94,9 @@ internal object PlayerSettingsPlan {
         group(Page.HABITS, Fold.COLLECTION,
             K.PLAYER_DEFAULT_AUTONEXT_LIST to "listNext", K.PLAYER_DEFAULT_LOOP_LIST to "listLoop")
         group(Page.PICTURE, null,
-            K.PLAYER_DEFAULT_ORIENTATION to "rotation", K.PLAYER_SCALE to "zoom", K.PLAYER_DOUBLEMOVE to "pan",
+            K.PLAYER_DEFAULT_ORIENTATION to "rotation", K.PLAYER_SCALE to "zoom",
+            K.PLAYER_QUICK_SCALE to "quickZoom", K.PLAYER_QUICK_SCALE_HOLD_MS to "quickZoomHold",
+            K.PLAYER_DOUBLEMOVE to "pan",
             K.PLAYER_ZOOM_BOUNDARY_HINT to "boundary", K.PLAYER_DOUBLETAP_RESTORE_SCREEN to "restore",
             K.PLAYER_DOUBLETAP_SEEK to "double", K.PLAYER_DOUBLETAP_SEEK_SECONDS to "doubleStep",
             K.PLAYER_SWIPE_LEVELS to "levels",
@@ -141,7 +143,8 @@ internal object PlayerSettingsPlan {
             K.PLAYER_UI_BATTERY_PERCENT -> requires(K.PLAYER_UI_SHOW_BATTERY, true)
             K.PLAYER_DOUBLETAP_SEEK_SECONDS -> requires(K.PLAYER_DOUBLETAP_SEEK)
             K.PLAYER_SWIPE_SEEK_SCALE -> requires(K.PLAYER_SWIPE_SEEK)
-            K.PLAYER_ZOOM_BOUNDARY_HINT -> requires(K.PLAYER_SCALE, true)
+            K.PLAYER_QUICK_SCALE, K.PLAYER_ZOOM_BOUNDARY_HINT -> requires(K.PLAYER_SCALE, true)
+            K.PLAYER_QUICK_SCALE_HOLD_MS -> requires(K.PLAYER_SCALE, true) ?: requires(K.PLAYER_QUICK_SCALE, true)
             PlayerLongPressPolicy.KEY, K.PLAYER_LONGPRESS_SWITCH, K.PLAYER_LONGPRESS_HINT_SCALE ->
                 requires(K.PLAYER_LONGCLICK, true)
             DashSettings.KEY_PRELOAD_DELAY_MS, DashSettings.KEY_PRELOAD_CHUNK_KB ->

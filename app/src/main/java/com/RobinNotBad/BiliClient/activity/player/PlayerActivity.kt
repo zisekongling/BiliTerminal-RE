@@ -1854,6 +1854,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
         super.onResume()
         // 系统边缘请求可即时更新；不要为了改窗口主题而中断并重启正在播放的视频。
         rightSwipeBack.update(window, RightSwipeBack.isBlocked())
+        refreshQuickScaleSettings()
     }
 
     override fun onStop() = onStopImpl { super.onStop() }

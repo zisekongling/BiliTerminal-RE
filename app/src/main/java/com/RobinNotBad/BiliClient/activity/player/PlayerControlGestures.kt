@@ -42,6 +42,14 @@ import com.RobinNotBad.BiliClient.util.UiText
 import java.util.Locale
 import kotlin.math.abs
 
+internal fun PlayerActivity.refreshQuickScaleSettings() {
+    scaleGestureDetector?.configureQuickScale(
+        SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_QUICK_SCALE, true),
+        PlayerQuickScaleHold.millis(SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS, PlayerQuickScaleHold.DEFAULT))
+    )
+}
+
 @SuppressLint("ClickableViewAccessibility")
 internal fun PlayerActivity.setVideoGestures() {
     val levels = PlayerLevelGesture(this)
@@ -53,6 +61,11 @@ internal fun PlayerActivity.setVideoGestures() {
     // 现在统一由 GestureDetector 认双击、副作用交给 scheduleDoubleTapAction 推迟执行，
     // 没开「双击快进」时它照样要认双击，所以这个检测器**无条件创建**。
     doubleTapGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+        private val slop = ViewConfiguration.get(this@setVideoGestures).scaledTouchSlop.toFloat()
+        private var rejectDraggedTap = false
+        private var secondX = 0f
+        private var secondY = 0f
+
         override fun onDoubleTap(e: MotionEvent): Boolean {
             // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
             zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
@@ -70,6 +83,18 @@ internal fun PlayerActivity.setVideoGestures() {
         override fun onDoubleTapEvent(e: MotionEvent): Boolean {
             val action = pendingDoubleTap ?: return false
             when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    secondX = e.x
+                    secondY = e.y
+                    rejectDraggedTap = scaleGestureDetector != null &&
+                        !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_QUICK_SCALE, true)
+                }
+                MotionEvent.ACTION_MOVE -> if (rejectDraggedTap) {
+                    // 关掉单指缩放后，上下拖不再触发 onScale，但真拖动也不应落成暂停/快进。
+                    val dx = e.x - secondX
+                    val dy = e.y - secondY
+                    if (dx * dx + dy * dy > slop * slop) cancelPendingDoubleTap()
+                }
                 // #606：第二次按住超过双击窗口再拖动，仍可能是单指缩放。
                 // 抬手才允许执行，普通双击沿用原截止时刻，不额外多等一轮。
                 MotionEvent.ACTION_UP -> mainHandler?.postAtTime(action, doubleTapDueAt)
@@ -89,16 +114,24 @@ internal fun PlayerActivity.setVideoGestures() {
             onBoundary = { boundary -> onZoomBoundaryHint(boundary) }
         )
         scaleGestureDetector = ScaleGestureDetector(this, scaleGestureListener!!)
+        refreshQuickScaleSettings()
 
         val doublemove_enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DOUBLEMOVE, true)
 
-        layout_control.setOnTouchListener { v, event ->
+        // 单指平移从这次落指计起，与画面此前已经移到哪里无关。
+        val singlePan = PlayerSinglePan(ViewConfiguration.get(this).scaledTouchSlop.toFloat()) { dx, dy ->
+            gesture_moved = true
+            cancelPendingDoubleTap()
+            videoMoveBy(dx, dy, trackGesture = false)
+        }
+        layout_control.setOnTouchListener { _, event ->
             // 缩放诊断（反馈 #128 / #102）：开关打开时才收集现场；关掉时只多一次
             // SharedPreferences 读取和几个字段赋值，不拼字符串、不打日志。
             val zoomDiag = zoomDiagOn()
             if (zoomDiag && event.actionMasked == MotionEvent.ACTION_DOWN) zoomDiagOnGestureDown()
             // task-14 ②③：点弹幕空降 / 长按后纵向划切视频，先于缩放与横滑判定处理。
             if (handlePlayerTouchExtras(event)) {
+                singlePan.cancel()
                 // 被前面的分支提前 return 抢走了——「捏合没轮到判定」正是要留的证据
                 if (zoomDiag) zoomDiagOnGestureEnd()
                 return@setOnTouchListener true
@@ -113,7 +146,7 @@ internal fun PlayerActivity.setVideoGestures() {
             scaleGestureDetector!!.onTouchEvent(event)
             val gesture_scaling = scaleGestureListener!!.scaling
             // 反馈 #479：一旦认出这是缩放手势，还没执行的双击副作用整段取消
-            if (gesture_scaling) cancelPendingDoubleTap()
+            if (gesture_scaling || scaleGestureDetector!!.quickDragRejected) cancelPendingDoubleTap()
 
             if (!gesture_scaled && gesture_scaling) gesture_scaled = true
 
@@ -122,7 +155,8 @@ internal fun PlayerActivity.setVideoGestures() {
                 MotionEvent.ACTION_MOVE -> {
                     if (singleTouch) {
                         if (gesture_scaling) {
-                            videoMoveBy(0f, 0f)
+                            singlePan.cancel()
+                            videoMoveBy(0f, 0f, trackGesture = false)
                             if (zoomDiag) {
                                 zoomDiagBranch = PlayerTouchBranch.SCALE
                                 zoomDiagLogMove()
@@ -131,28 +165,18 @@ internal fun PlayerActivity.setVideoGestures() {
                             // 诊断要知道横滑门闸有没有吃掉这次 MOVE，所以先把结果存下来再判。
                             // 语义与原来的短路写法完全一致：只在「这一轮没在捏合」时才调它。
                             val seekHandled = adjusting || handleSwipeSeekTouch(event)
-                            if (!seekHandled &&
-                                (!isVideoZoomed() || doublemove_enabled)
-                            ) {
-                                // 单指拖动只为查看放大后的画面：未缩放时 videoMoveBy 会被夹回原位，
-                                // 缩放后则取决于「缩放时可移动」。以前这里判 gesture_scaled，
-                                // 那个标志松手就复位，导致关掉「缩放时可移动」后仍能拖动。
-                                val currentX = event.getX(0)
-                                val currentY = event.getY(0)
-                                val deltaX = currentX - previousX
-                                val deltaY = currentY - previousY
-                                if (deltaX != 0f || deltaY != 0f) {
-                                    videoMoveBy(deltaX, deltaY)
-                                    previousX = currentX
-                                    previousY = currentY
+                            val canPan = !seekHandled && doublemove_enabled && isVideoZoomed() &&
+                                !onLongClick && !PlayerLockPolicy.isLocked(lockPhase)
+                            val dragging = if (canPan) singlePan.move(event.x, event.y) else {
+                                singlePan.cancel()
+                                false
+                            }
+                            if (zoomDiag) {
+                                zoomDiagBranch = when {
+                                    seekHandled -> PlayerTouchBranch.SWIPE_SEEK
+                                    dragging -> PlayerTouchBranch.DRAG
+                                    else -> PlayerTouchBranch.NONE
                                 }
-                                if (zoomDiag) {
-                                    zoomDiagBranch = PlayerTouchBranch.DRAG
-                                    zoomDiagLogMove()
-                                }
-                            } else if (zoomDiag) {
-                                zoomDiagBranch =
-                                    if (seekHandled) PlayerTouchBranch.SWIPE_SEEK else PlayerTouchBranch.NONE
                                 zoomDiagLogMove()
                             }
                         }
@@ -175,12 +199,12 @@ internal fun PlayerActivity.setVideoGestures() {
                 }
                 MotionEvent.ACTION_DOWN -> {
                     if (singleTouch) {
-                        previousX = event.getX(0)
-                        previousY = event.getY(0)
+                        singlePan.begin(event.x, event.y)
                         handleSwipeSeekTouch(event)
                     }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
+                    singlePan.cancel()
                     handleSwipeSeekTouch(event) // 第二根手指接管后，本轮不再提交单指 seek。
                     if (doubleTouch) {
                         previousX = (event.getX(0) + event.getX(1)) / 2
@@ -190,11 +214,12 @@ internal fun PlayerActivity.setVideoGestures() {
                 MotionEvent.ACTION_POINTER_UP -> {
                     if (doubleTouch) {
                         val index = event.actionIndex
-                        previousX = event.getX(if (index == 0) 1 else 0)
-                        previousY = event.getY(if (index == 0) 1 else 0)
+                        val remaining = if (index == 0) 1 else 0
+                        singlePan.begin(event.getX(remaining), event.getY(remaining))
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    singlePan.cancel()
                     handleSwipeSeekTouch(event)
                     endLongPressBoost()
                     if (gesture_moved) gesture_moved = false
