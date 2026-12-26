@@ -44,7 +44,6 @@ import com.RobinNotBad.BiliClient.ui.appearance.MenuStyle
 import com.RobinNotBad.BiliClient.ui.appearance.TextLineSpacing
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
-import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
 import com.RobinNotBad.BiliClient.util.AllFilesAccessHelper
@@ -849,10 +848,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 refresh()
                 if (checked) MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_003))
             }
-            AppearanceTree.Effect.ROUND_LIST -> {
-                onRoundListToggled(checked)
-                refresh()
-            }
             // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
             AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
@@ -1104,7 +1099,7 @@ class SettingGroupActivity : RefreshListActivity() {
     /**
      * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
      *
-     * 本页的「圆屏适配」开关与「实验室 → 圆屏列表」的联动都走这里，别各写一份。
+     * 本页的「圆屏适配」开关统一走这里（26.12.26 起已与「圆屏列表」开关合并）。
      * 边距不是可选项：`RoundInsets.compute` 只按「界面边距」的百分比算留白，圆屏开关本身
      * 只多让出底部 3%，只写 `putBoolean` 的话页面几乎看不出变化——那正是「开了和没开一样」
      * 的一半来源。
@@ -1117,23 +1112,6 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)
-    }
-
-    /**
-     * 「实验室 → 圆屏列表」开关的联动（反馈 #172）。
-     *
-     * 打开「圆屏列表」时顺带打开「圆屏适配」——后者是 `RoundListEffect.isEnabled` 的前置条件，
-     * 用户只开前者时效果恒不生效。**关掉「圆屏列表」不回退「圆屏适配」**（用户可能本来就要圆屏）。
-     * 判据在 [RoundListSwitchPolicy]（纯函数，有单测），这里只负责写盘与提示。
-     *
-     * 两个开关现在同处「布局与尺寸」页（圆屏列表已从「高级与实验」挪过来），所以开关回调里会 `refresh()`，
-     * 让另一行跟着变。
-     */
-    private fun onRoundListToggled(enabled: Boolean) {
-        val roundMode = RoundScreenCompat.isRoundModeEnabled(this)
-        if (!RoundListSwitchPolicy.turnsOnRoundMode(roundMode, enabled)) return
-        applyRoundMode(true)
-        MsgUtil.showMsg(getString(R.string.msg_round_list_enable_round_mode))
     }
 
     /**
@@ -1955,7 +1933,7 @@ class SettingGroupActivity : RefreshListActivity() {
             VirtualCollectionPrefs.CLICK_PLAY,
             VirtualCollectionPrefs.DEFAULT_CLICK_PLAY
         )
-        // 「圆屏列表」已挪进「界面与外观 → 布局与尺寸」（同一个 key 只能有一个入口）。
+        // 「圆屏列表」已与「界面与外观 → 布局与尺寸」里的「圆屏适配」合并。
         // 缓存页的文件夹从列表里搬到独立页（26.11.13；26.11.17 起默认开）：关着是原来的样子，
         // 开着缓存页顶部只多一行「文件夹 N」，点它进独立文件夹页
         switch(

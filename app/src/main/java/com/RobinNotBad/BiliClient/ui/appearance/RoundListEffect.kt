@@ -14,13 +14,11 @@ import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 import com.RobinNotBad.BiliClient.util.PowerSaveManager
 import com.RobinNotBad.BiliClient.util.PowerSavePolicy
 import com.RobinNotBad.BiliClient.util.RoundScreenCompat
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 
 /**
- * 圆屏列表效果（实验性，26.10.31）。
+ * 圆屏列表效果（26.10.31；26.12.26 与「圆屏适配」开关合二为一）。
  *
- * 「圆屏模式 + 圆屏列表」同时开启时，页面里所有竖向滚动列表的可见条目会按其在屏幕上的
+ * 「圆屏适配」开启且未开启省电模式时，页面里所有竖向滚动列表的可见条目会按其在屏幕上的
  * 纵向位置做等比缩放与边缘淡出：越靠近屏幕上下边缘越小、越透明，模拟圆屏弧面对内容的
  * 避让（曲率避让），列表条目不再顶着圆形屏面的边界滚动。横向容器（横向 RecyclerView，
  * 含 ViewPager2 内部的翻页 RV）不参与效果；ViewPager2 页内的竖向列表（搜索结果、教程
@@ -40,11 +38,11 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
  */
 object RoundListEffect {
 
-    /** 效果总开关：实验开关、圆屏模式（player_ui_round）都开且未开省电模式才生效。 */
+    /** 效果总开关：跟随圆屏适配（player_ui_round）且未开省电模式时生效（已与旧「圆屏列表」开关合并）。 */
     fun isEnabled(activity: Activity): Boolean = PowerSavePolicy.allowRoundListEffect(
-        SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_LIST_EFFECT, false),
-        RoundScreenCompat.isRoundModeEnabled(activity),
-        PowerSaveManager.isEnabled()
+        userEnabled = true,
+        roundEnabled = RoundScreenCompat.isRoundModeEnabled(activity),
+        powerSave = PowerSaveManager.isEnabled()
     )
 
     /**
