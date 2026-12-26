@@ -111,6 +111,9 @@ class CacheListAdapter(
      */
     var sortMode: Boolean = false
 
+    /** 虚拟文件夹名集合（不写入 `.folders_info.json`），拖动排序时跳过。 */
+    var virtualFolderNames: Set<String> = emptySet()
+
     /**
      * 字段排序口径（26.12.03 反馈 #385），默认手动顺序。
      *
@@ -441,7 +444,12 @@ class CacheListAdapter(
             val position = viewHolder.bindingAdapterPosition
             if (position < 0 || position >= flatItems.size) return 0
             return when (flatItems[position].type) {
-                TYPE_FOLDER_ITEM, TYPE_VIDEO_ITEM ->
+                TYPE_FOLDER_ITEM -> {
+                    val folder = folderList.getOrNull(flatItems[position].folderIndex)
+                    if (folder != null && folder.name in virtualFolderNames) 0
+                    else makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
+                }
+                TYPE_VIDEO_ITEM ->
                     makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
                 else -> 0
             }
@@ -463,7 +471,12 @@ class CacheListAdapter(
             val toItem = flatItems.getOrNull(to) ?: return false
             if (fromItem.type != toItem.type) return false
             return when (fromItem.type) {
-                TYPE_FOLDER_ITEM -> moveFolder(from, to, fromItem, toItem)
+                TYPE_FOLDER_ITEM -> {
+                    val fromName = folderList.getOrNull(fromItem.folderIndex)?.name
+                    val toName = folderList.getOrNull(toItem.folderIndex)?.name
+                    if (fromName in virtualFolderNames || toName in virtualFolderNames) false
+                    else moveFolder(from, to, fromItem, toItem)
+                }
                 TYPE_VIDEO_ITEM -> moveVideo(from, to)
                 else -> false
             }
