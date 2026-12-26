@@ -57,6 +57,7 @@ import com.RobinNotBad.BiliClient.player.audio.AudioResumeStore
 import com.RobinNotBad.BiliClient.player.audio.AudioSleepTimerPolicy
 import com.RobinNotBad.BiliClient.player.audio.AudioSourceType
 import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.player.audio.toFavoriteAudioTrack
 import com.RobinNotBad.BiliClient.player.audio.AudioVolumeBoostPolicy
 import com.RobinNotBad.BiliClient.player.audio.LyricSource
 import com.RobinNotBad.BiliClient.player.audio.SleepTimerMode
@@ -477,18 +478,7 @@ class AudioPlayerService : Service() {
                         source.favKeyword.ifEmpty { null }
                     )
                     if (pageRes.code < 0 || pageRes.items.isEmpty()) break
-                    val newTracks = pageRes.items.map { media ->
-                        val c = media.card
-                        AudioTrack(
-                            aid = c.aid,
-                            audioSid = if (c.favType == FavoriteApi.FAV_TYPE_AUDIO) c.aid else 0L,
-                            bvid = c.bvid ?: "",
-                            title = c.title ?: "",
-                            artist = c.upName ?: "",
-                            cover = c.cover ?: "",
-                            favType = c.favType
-                        )
-                    }
+                    val newTracks = pageRes.items.map { it.card.toFavoriteAudioTrack() }
                     mainHandler.post {
                         if (activeTree === tree && favPagingToken.get() == token) {
                             val added = tree.appendRootTracks(newTracks)
@@ -524,7 +514,7 @@ class AudioPlayerService : Service() {
         audioSkipper?.reset()
         mainHandler.removeCallbacks(clearTransientStatus)
         val trackOffsetMs = AudioLyricDelayStore.getOffsetMs(track.stableKey())
-        val trackLiked = if (!track.isAu && track.aid > 0L) likedAidMap[track.aid] == true else false
+        val trackLiked = track.videoActionAid?.let { likedAidMap[it] } == true
 
         updateSnapshot {
             it.copy(
@@ -1230,7 +1220,8 @@ class AudioPlayerService : Service() {
             callback?.invoke(false, getString(R.string.audio_like_unavailable_au))
             return
         }
-        if (track.aid <= 0L) {
+        val aid = track.videoActionAid
+        if (aid == null) {
             callback?.invoke(false, getString(R.string.audio_like_unavailable_local))
             return
         }
@@ -1238,7 +1229,6 @@ class AudioPlayerService : Service() {
             callback?.invoke(false, getString(R.string.audio_like_need_login))
             return
         }
-        val aid = track.aid
         val currentlyLiked = likedAidMap[aid] == true
         CenterThreadPool.run {
             try {
@@ -1248,7 +1238,7 @@ class AudioPlayerService : Service() {
                         0 -> {
                             val newLiked = !currentlyLiked
                             likedAidMap[aid] = newLiked
-                            if (currentTrackRef?.aid == aid) {
+                            if (currentTrackRef?.videoActionAid == aid) {
                                 updateSnapshot { it.copy(isLiked = newLiked) }
                             }
                             callback?.invoke(
@@ -1258,7 +1248,7 @@ class AudioPlayerService : Service() {
                         }
                         65006 -> {
                             likedAidMap[aid] = true
-                            if (currentTrackRef?.aid == aid) {
+                            if (currentTrackRef?.videoActionAid == aid) {
                                 updateSnapshot { it.copy(isLiked = true) }
                             }
                             callback?.invoke(true, getString(R.string.audio_like_already))
@@ -1531,7 +1521,7 @@ class AudioPlayerService : Service() {
         }
 
         // 2. 在线分P / 合集（利用已缓存的 VideoInfo）
-        val info = enterableInfoCache[cur.aid] ?: return false
+        val info = enterableInfoCache[cur.videoActionAid ?: return false] ?: return false
         if (cur.enterableKind == AudioTrack.ENTERABLE_ONLINE_COLLECTION) {
             val col = info.collection ?: return false
             val colItems = Collection.toPlaylist(col)
@@ -1703,7 +1693,7 @@ class AudioPlayerService : Service() {
         val tree = activeTree
         val queueCount = AudioMultiQueueStore.listQueues().size
         val curTrack = currentTrackRef
-        val curLiked = if (curTrack != null && curTrack.aid > 0L) likedAidMap[curTrack.aid] == true else false
+        val curLiked = curTrack?.videoActionAid?.let { likedAidMap[it] } == true
         val curOffsetMs = if (curTrack != null) AudioLyricDelayStore.getOffsetMs(curTrack.stableKey()) else 0L
         updateSnapshot { cur ->
             if (tree == null) cur.copy(

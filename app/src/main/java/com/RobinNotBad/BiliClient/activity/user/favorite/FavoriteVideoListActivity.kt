@@ -27,7 +27,7 @@ import com.RobinNotBad.BiliClient.model.VideoCard
 import com.RobinNotBad.BiliClient.model.VideoInfo
 import com.RobinNotBad.BiliClient.player.audio.AudioEntry
 import com.RobinNotBad.BiliClient.player.audio.AudioPlaylistSource
-import com.RobinNotBad.BiliClient.player.audio.AudioTrack
+import com.RobinNotBad.BiliClient.player.audio.toFavoriteAudioTrack
 import com.RobinNotBad.BiliClient.service.AudioPlayerService
 import com.RobinNotBad.BiliClient.ui.appearance.SegmentedBarStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
@@ -783,17 +783,7 @@ class FavoriteVideoListActivity : RefreshListActivity(), OptionalFeatures.Favori
             MsgUtil.showMsg(UiText.of("收藏夹为空"))
             return
         }
-        val tracks = videoList.map { card ->
-            AudioTrack(
-                aid = card.aid,
-                audioSid = if (card.favType == FavoriteApi.FAV_TYPE_AUDIO) card.aid else 0L,
-                bvid = card.bvid ?: "",
-                title = card.title ?: "",
-                artist = card.upName ?: "",
-                cover = card.cover ?: "",
-                favType = card.favType
-            )
-        }
+        val tracks = videoList.map { it.toFavoriteAudioTrack() }
         val source = AudioPlaylistSource.favorite(
             mediaId = if (mediaId > 0L) mediaId else folderName.hashCode().toLong(),
             title = folderName,

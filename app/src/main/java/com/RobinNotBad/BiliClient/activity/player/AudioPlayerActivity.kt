@@ -419,7 +419,7 @@ class AudioPlayerActivity : BaseActivity() {
             main.btnLike.setImageResource(
                 if (snap.isLiked) R.drawable.ic_audio_heart_filled else R.drawable.ic_audio_heart_outline
             )
-            main.btnLike.alpha = if (track != null && track.aid > 0L) 1f else 0.45f
+            main.btnLike.alpha = if (track?.videoActionAid != null) 1f else 0.45f
 
             // 睡眠定时图标激活态高亮
             main.btnSleep.alpha = if (snap.sleepTimer.mode != SleepTimerMode.OFF) 1f else 0.72f
@@ -891,10 +891,10 @@ class AudioPlayerActivity : BaseActivity() {
                 MsgUtil.showMsg(AudioPlayerService.audioSegmentSkipLabel(this) ?: segmentSkipLabel)
             })
         }
-        if (track != null && track.aid > 0L) {
+        if (track?.videoActionAid != null) {
             items.add(getString(R.string.audio_tool_favorite) to { openFavoritePicker(track) })
         }
-        if (track != null && !track.isLocal && track.aid > 0L) {
+        if (track?.videoDownloadAid != null) {
             items.add(getString(R.string.audio_tool_download_audio) to { downloadCurrentAudioOnly(track) })
         }
         items.add(
@@ -1014,17 +1014,19 @@ class AudioPlayerActivity : BaseActivity() {
     }
 
     private fun openFavoritePicker(track: AudioTrack) {
+        val aid = track.videoActionAid ?: return
         if (SharedPreferencesUtil.getLong("mid", 0L) <= 0L) {
             MsgUtil.showMsg(getString(R.string.audio_like_need_login))
             return
         }
         val intent = Intent(this, AddFavoriteActivity::class.java)
-            .putExtra("aid", track.aid)
+            .putExtra("aid", aid)
             .putExtra("bvid", track.bvid)
         startActivity(intent)
     }
 
     private fun downloadCurrentAudioOnly(track: AudioTrack) {
+        val aid = track.videoDownloadAid ?: return
         if (FileUtil.resolveVideoDownloadDir(this) == null) {
             MsgUtil.showMsg(getString(R.string.fav_port_download_dir_failed))
             return
@@ -1032,7 +1034,7 @@ class AudioPlayerActivity : BaseActivity() {
         MsgUtil.showMsg(getString(R.string.audio_download_starting))
         CenterThreadPool.run {
             try {
-                val info = VideoInfoApi.getVideoInfo(track.aid)
+                val info = VideoInfoApi.getVideoInfo(aid)
                 if (info == null) {
                     runOnUiThread { MsgUtil.showMsg(getString(R.string.audio_err_video_info)) }
                     return@run
@@ -1631,9 +1633,10 @@ class AudioPlayerActivity : BaseActivity() {
         }
 
         private fun promptBatchCacheSelection(tracks: List<AudioTrack>) {
-            val onlineTracks = tracks.filter { !it.isLocal && it.aid > 0L }
+            val onlineTracks = tracks.filter { it.videoDownloadAid != null }
             if (onlineTracks.isEmpty()) {
-                MsgUtil.showMsg(getString(R.string.audio_queue_batch_cache_all_local))
+                MsgUtil.showMsg(getString(if (tracks.all { it.isLocal }) R.string.audio_queue_batch_cache_all_local
+                    else R.string.audio_queue_batch_cache_no_video))
                 return
             }
             if (FileUtil.resolveVideoDownloadDir(this@AudioPlayerActivity) == null) {
@@ -1714,7 +1717,8 @@ class AudioPlayerActivity : BaseActivity() {
                 }
                 for (t in tracks) {
                     try {
-                        val info = VideoInfoApi.getVideoInfo(t.aid)
+                        val aid = t.videoDownloadAid ?: continue
+                        val info = VideoInfoApi.getVideoInfo(aid)
                         if (info == null) {
                             failed++
                             continue

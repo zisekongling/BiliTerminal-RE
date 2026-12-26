@@ -29,7 +29,7 @@ data class AudioLyricResult(
  *    本地缓存曲目还会按缓存目录里的 aid/cid 找回在线身份下的那份，并读随目录另存的 `lyric_bound.json`）；
  * 2. 本地缓存目录里的离线字幕 JSON（`subtitles/` 子目录，缓存音频离线可直接显示歌词）；
  * 3. 本机 24 小时磁盘缓存（`cacheDir/audio_lyrics/<hash>.json`；本地缓存音频永不过期）；
- * 4. 音频区 au 歌词接口返回的 LRC（仅 [AudioTrack.audioSid] 大于 0）；
+ * 4. 音频区 au 歌词接口返回的 LRC（仅 [AudioTrack.effectiveAudioSid] 大于 0）；
  * 5. B 站视频 CC / AI 字幕（优先中文人工 > 中文 AI > 其他人工 > 其他 AI，普通视频稿件听歌用）；
  * 6. 可选歌词源兜底（实现与开关都在私有侧，[OptionalFeatures.audioLyricsFallbackEnabled] 判是否启用；
  *    公开构建里这一步永远取不到词，行为与从前一致）。
@@ -76,7 +76,7 @@ object AudioLyricProvider {
 
         // 4. B 站音频区歌词：每个 auid 对应一份 LRC，与关联稿件无关，绝不落到视频字幕
         if (!forceOptional && identified.isAu) {
-            val auLines = tryLoadAuLyrics(identified.audioSid)
+            val auLines = tryLoadAuLyrics(identified.effectiveAudioSid)
             if (auLines.isNotEmpty()) {
                 val res = AudioLyricResult(key, auLines, LyricSource.AU_LYRIC)
                 writeJsonFile(cacheFileFor(context, key), res)
@@ -112,13 +112,17 @@ object AudioLyricProvider {
         )
     }
 
+    // 老收藏队列可能把同一个数同时当作 aid / sid。不能为 AU 读取或删除同号视频的绑定。
+    // 若确实有另行给出的不同关联稿件号，保留原有手动绑定的兼容行为。
+    private val AudioTrack.hasVideoLyricAlias: Boolean get() = aid > 0L && aid != effectiveAudioSid
+
     /**
      * 判断一份歌词结果的 [resultKey] 是否属于 [track]（兼容在线曲目解析 cid 前后的两种 stableKey）。
      */
     fun matchesTrack(track: AudioTrack?, resultKey: String): Boolean {
         if (track == null || resultKey.isEmpty()) return false
         if (track.stableKey() == resultKey) return true
-        if (!track.isLocal && track.aid > 0L) {
+        if (!track.isLocal && track.hasVideoLyricAlias) {
             val aidOnly = "aid:${track.aid}"
             val aidPrefix = "bili:${track.aid}:"
             if (resultKey == aidOnly || resultKey.startsWith(aidPrefix)) {
@@ -149,7 +153,7 @@ object AudioLyricProvider {
     private fun readBoundForTrack(context: Context, track: AudioTrack): AudioLyricResult? {
         val primaryKey = track.stableKey()
         readJsonFile(boundFileFor(context, primaryKey), primaryKey, ignoreTtl = true)?.let { return it }
-        if (track.aid > 0L) {
+        if (track.hasVideoLyricAlias) {
             // 缓存成本地音频后键变成 local:<路径>，但它仍是原来那首在线曲目：按 aid/cid 把在线身份下绑定的歌词找回来
             if (track.cid > 0L) {
                 val biliKey = "bili:${track.aid}:${track.cid}"
@@ -196,7 +200,7 @@ object AudioLyricProvider {
                 }
             }
             val identified = withRecoveredIdentity(track)
-            if (identified.aid > 0L && identified.cid > 0L) {
+            if (identified.hasVideoLyricAlias && identified.cid > 0L) {
                 val legacy = boundFileFor(context, "aid:${identified.aid}")
                 if (legacy.exists()) legacy.delete()
             }
@@ -215,7 +219,7 @@ object AudioLyricProvider {
         val identified = withRecoveredIdentity(track)
         val keys = LinkedHashSet<String>()
         keys.add(track.stableKey())
-        if (identified.aid > 0L) {
+        if (identified.hasVideoLyricAlias) {
             keys.add("aid:${identified.aid}")
             if (identified.cid > 0L) keys.add("bili:${identified.aid}:${identified.cid}")
         }
