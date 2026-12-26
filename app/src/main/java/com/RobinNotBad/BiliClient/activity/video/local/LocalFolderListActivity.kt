@@ -155,7 +155,11 @@ class LocalFolderListActivity : RefreshListActivity() {
 
             if (mayUseSnapshot) {
                 val hit = CacheIndexStore.loadWithOrigin(root.path)
-                if (hit != null && hit.snapshot.cacheVersion == CacheChangeSignal.snapshot()) {
+                val groupExternalNow = FolderPagePrefs.groupExternalVideos()
+                if (hit != null &&
+                    hit.snapshot.cacheVersion == CacheChangeSignal.snapshot() &&
+                    hit.snapshot.groupExternal == groupExternalNow
+                ) {
                     val derived = CacheIndexStore.deriveFolderRows(hit.snapshot)
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -228,13 +232,14 @@ class LocalFolderListActivity : RefreshListActivity() {
     private fun buildRows(root: File, externalRoots: List<File>): List<FolderRow> {
         val indexStartedAt = SystemClock.elapsedRealtime()
         val folders = FolderManager.getAllFolders()
+        val groupExternal = FolderPagePrefs.groupExternalVideos()
         // 一轮列表只读一次本机 JSON、每个外部根的 JSON 与每个根的目录名。
-        val externalIndexes = externalRoots.map { CacheMigrator.folderIndex(it) }
+        val externalIndexes = if (groupExternal) emptyList() else externalRoots.map { CacheMigrator.folderIndex(it) }
         val existence = CacheTitleExistence.prepare(root, externalRoots)
         val indexCost = SystemClock.elapsedRealtime() - indexStartedAt
         var countCost = 0L
         var coverCost = 0L
-        val result = ArrayList<FolderRow>(folders.size)
+        val result = ArrayList<FolderRow>(folders.size + 1)
         for (folder in folders) {
             val localTitles: List<String> = folder.videoTitles ?: emptyList()
             val titles = LinkedHashSet<String>()
@@ -249,6 +254,25 @@ class LocalFolderListActivity : RefreshListActivity() {
             val cover = firstCover(root, localTitles, existence)
             coverCost += SystemClock.elapsedRealtime() - coverStartedAt
             result.add(FolderRow(folder.name, count, cover))
+        }
+        if (groupExternal && externalRoots.isNotEmpty()) {
+            val extVideos = ArrayList<com.RobinNotBad.BiliClient.model.LocalVideo>()
+            extVideos.addAll(com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(root).videos)
+            LocalCacheScanRows.appendExternalSources(root, extVideos, null, externalRoots) { dir, extRoot, only ->
+                extVideos.addAll(com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(dir, extRoot, only).videos)
+            }
+            val onlyExt = extVideos.filter { !it.externalRoot.isNullOrEmpty() }
+            if (onlyExt.isNotEmpty()) {
+                val externalFolderName = getString(R.string.cache_external_folder_name)
+                val cover = onlyExt.firstOrNull { !it.cover.isNullOrEmpty() }?.cover
+                val existingIdx = result.indexOfFirst { it.name == externalFolderName }
+                if (existingIdx >= 0) {
+                    val old = result[existingIdx]
+                    result[existingIdx] = FolderRow(old.name, old.videoCount + onlyExt.size, old.cover ?: cover, isVirtual = false)
+                } else {
+                    result.add(FolderRow(externalFolderName, onlyExt.size, cover, isVirtual = true))
+                }
+            }
         }
         lastRowsDiagnostics = "索引=" + indexCost + "ms 计数=" + countCost + "ms" +
             " 封面=" + coverCost + "ms 外部根=" + externalRoots.size
@@ -278,7 +302,7 @@ class LocalFolderListActivity : RefreshListActivity() {
         newAdapter.selectionMode = selectionMode
         newAdapter.selectedNames = selectedNames
         newAdapter.onFolderClick = { row -> openFolder(row.name) }
-        newAdapter.onFolderMenu = { row -> showFolderMenu(row.name) }
+        newAdapter.onFolderMenu = { row -> showFolderMenu(row) }
         newAdapter.onCreateClick = { showNewFolderDialog() }
         newAdapter.onFolderToggle = { row -> toggleSelection(row.name) }
         // 多选态长按起手拖动连选；begin 返回 false（按在「新建文件夹」行等）时回落到原来的勾选
@@ -324,23 +348,24 @@ class LocalFolderListActivity : RefreshListActivity() {
         folderLauncher.launch(intent)
     }
 
-    /** 长按文件夹：听全部 / 加入听歌队列 / 重命名 / 多选 / 拆散。 */
-    private fun showFolderMenu(name: String) {
-        val items = listOf(
-            getString(R.string.audio_entry_listen_all),
-            getString(R.string.audio_entry_add_to_queue),
-            UiText.of("重命名"),
-            getString(R.string.uitext_favoritevideolistactivity_009),
-            UiText.of("拆散文件夹")
-        )
-        TerminalDialog.menu(this, name, items, danger = setOf(4)) { which ->
-            when (which) {
-                0 -> listenFolders(listOf(name), name)
-                1 -> addFoldersToAudioQueue(listOf(name))
-                2 -> showRenameDialog(name)
-                3 -> enterSelectionMode()
-                4 -> showDisbandConfirmDialog(name)
-            }
+    /** 长按文件夹：听全部 / 加入听歌队列 / 重命名 / 多选 / 拆散（虚拟文件夹不给重命名和拆散）。 */
+    private fun showFolderMenu(row: FolderRow) {
+        val name = row.name
+        val ops = ArrayList<Pair<String, () -> Unit>>(5)
+        ops.add(getString(R.string.audio_entry_listen_all) to { listenFolders(listOf(name), name) })
+        ops.add(getString(R.string.audio_entry_add_to_queue) to { addFoldersToAudioQueue(listOf(name)) })
+        if (!row.isVirtual) {
+            ops.add(UiText.of("重命名") to { showRenameDialog(name) })
+        }
+        ops.add(getString(R.string.uitext_favoritevideolistactivity_009) to { enterSelectionMode() })
+        val danger = if (!row.isVirtual) {
+            ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(name) })
+            setOf(ops.lastIndex)
+        } else {
+            emptySet()
+        }
+        TerminalDialog.menu(this, name, ops.map { it.first }, danger = danger) { which ->
+            ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
 
@@ -558,15 +583,22 @@ class LocalFolderListActivity : RefreshListActivity() {
             MsgUtil.showMsg(getString(R.string.uitext_locallistactivity_026)) // 点条目勾选，再点「操作」
             return
         }
-        val items = listOf(
-            getString(R.string.audio_entry_add_to_queue),
-            UiText.of("拆散文件夹")
-        )
-        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), items, danger = setOf(1)) { which ->
-            when (which) {
-                0 -> addFoldersToAudioQueue(selectedNames.toList(), exitSelectionAfter = true)
-                1 -> confirmBatchDisband()
+        val virtualNames = rows.filter { it.isVirtual }.map { it.name }.toHashSet()
+        val hasRealSelected = selectedNames.any { it !in virtualNames }
+        val ops = ArrayList<Pair<String, () -> Unit>>(2)
+        ops.add(
+            getString(R.string.audio_entry_add_to_queue) to {
+                addFoldersToAudioQueue(selectedNames.toList(), exitSelectionAfter = true)
             }
+        )
+        val danger = if (hasRealSelected) {
+            ops.add(UiText.of("拆散文件夹") to { confirmBatchDisband() })
+            setOf(ops.lastIndex)
+        } else {
+            emptySet()
+        }
+        TerminalDialog.menu(this, UiText.fmt("已选 %1\$d 项", count), ops.map { it.first }, danger = danger) { which ->
+            ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
 
@@ -614,9 +646,25 @@ class LocalFolderListActivity : RefreshListActivity() {
             }
             val tracks = ArrayList<com.RobinNotBad.BiliClient.player.audio.AudioTrack>()
             val root = FileUtil.getVideoDownloadPath()
+            val virtualNames = rows.filter { it.isVirtual }.map { it.name }.toHashSet()
+            val includeVirtualExternal = folderSet.any { it in virtualNames }
+            val collectedVideos = ArrayList<com.RobinNotBad.BiliClient.model.LocalVideo>()
             if (wantedTitles.isNotEmpty() && root.isDirectory) {
-                val res = com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(root, onlyTitles = wantedTitles)
-                for (v in res.videos) {
+                collectedVideos.addAll(com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(root, onlyTitles = wantedTitles).videos)
+            }
+            if (includeVirtualExternal) {
+                val externalRoots = ExternalCacheRoots.candidateRoots(root)
+                if (externalRoots.isNotEmpty()) {
+                    val allForDedupe = ArrayList<com.RobinNotBad.BiliClient.model.LocalVideo>()
+                    if (root.isDirectory) allForDedupe.addAll(com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(root).videos)
+                    LocalCacheScanRows.appendExternalSources(root, allForDedupe, null, externalRoots) { dir, extRoot, only ->
+                        allForDedupe.addAll(com.RobinNotBad.BiliClient.util.LocalCacheScanner.scan(dir, extRoot, only).videos)
+                    }
+                    collectedVideos.addAll(allForDedupe.filter { !it.externalRoot.isNullOrEmpty() })
+                }
+            }
+            if (collectedVideos.isNotEmpty()) {
+                for (v in collectedVideos) {
                     val entry = com.RobinNotBad.BiliClient.model.LocalPlaylistEntry.build(
                         v.title, v.pageList, v.videoFileList, v.danmakuFileList, v.cover
                     ) ?: continue
@@ -655,7 +703,9 @@ class LocalFolderListActivity : RefreshListActivity() {
     }
 
     private fun confirmBatchDisband() {
-        val count = selectedNames.size
+        val virtualNames = rows.filter { it.isVirtual }.map { it.name }.toHashSet()
+        val realNames = selectedNames.filter { it !in virtualNames }
+        val count = realNames.size
         if (count == 0) return
         TerminalDialog.confirm(
             this,
@@ -663,12 +713,11 @@ class LocalFolderListActivity : RefreshListActivity() {
             UiText.fmt("确定拆散选中的 %1\$d 个文件夹吗？视频会移回未分类区域。", count),
             UiText.of("拆散")
         ) {
-            performBatchDisband()
+            performBatchDisband(realNames)
         }.show()
     }
 
-    private fun performBatchDisband() {
-        val names = selectedNames.toList()
+    private fun performBatchDisband(names: List<String>) {
         if (names.isEmpty()) return
         folderTasks.execute {
             for (name in names) FolderManager.deleteFolder(name)

@@ -217,4 +217,36 @@ internal class LocalCacheBottomBar(
         // 一条都没勾时「操作」压暗，点了也只会提示「先选几条吧~」（收藏夹多选的同款处理）
         btnMultiOperate.alpha = if (count == 0) 0.5f else 1f
     }
+
+    internal companion object {
+        /** 菜单档位顺序：手动在最前，其余按「名字 / 下载时间 / 大小 / 时长」。 */
+        fun sortMenuFields(): List<com.RobinNotBad.BiliClient.util.CacheSortOrder.Field> = listOf(
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.MANUAL,
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.NAME,
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.TIME,
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.SIZE,
+            com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.DURATION
+        )
+
+        /** 一档菜单文案：当前档显示当前方向，其余档显示点下去会变成的默认方向。 */
+        fun sortMenuItemText(
+            context: android.content.Context,
+            current: com.RobinNotBad.BiliClient.util.CacheSortOrder.Spec,
+            field: com.RobinNotBad.BiliClient.util.CacheSortOrder.Field
+        ): String {
+            val ascending = if (current.field == field) current.ascending else field.defaultAscending
+            return when (field) {
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.MANUAL ->
+                    context.getString(R.string.text_cache_sort_manual)
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.NAME ->
+                    context.getString(if (ascending) R.string.text_cache_sort_name_asc else R.string.text_cache_sort_name_desc)
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.TIME ->
+                    context.getString(if (ascending) R.string.text_cache_sort_time_asc else R.string.text_cache_sort_time_desc)
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.SIZE ->
+                    context.getString(if (ascending) R.string.text_cache_sort_size_asc else R.string.text_cache_sort_size_desc)
+                com.RobinNotBad.BiliClient.util.CacheSortOrder.Field.DURATION ->
+                    context.getString(if (ascending) R.string.text_cache_sort_duration_asc else R.string.text_cache_sort_duration_desc)
+            }
+        }
+    }
 }
