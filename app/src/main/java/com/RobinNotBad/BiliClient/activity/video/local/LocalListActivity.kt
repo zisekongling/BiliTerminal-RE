@@ -24,6 +24,7 @@ import com.RobinNotBad.BiliClient.model.VideoFolder
 import com.RobinNotBad.BiliClient.model.VideoMeta
 import com.RobinNotBad.BiliClient.service.DownloadService
 import com.RobinNotBad.BiliClient.service.download.DownloadPathSpec
+import com.RobinNotBad.BiliClient.util.AllFilesAccessHelper
 import com.RobinNotBad.BiliClient.util.CacheAudioExporter
 import com.RobinNotBad.BiliClient.util.CacheAudioRepair
 import com.RobinNotBad.BiliClient.util.CacheChangeSignal
@@ -206,6 +207,19 @@ open class LocalListActivity : InstanceActivity() {
      */
     private var folderPageEnabledAtLoad: Boolean = false
 
+    /** 进页面时「外部视频装入同一文件夹」开关的状态，用于 onResume 检测变化后重扫。 */
+    private var groupExternalAtLoad: Boolean = false
+
+    /** 本轮扫描是否在内存中生成了虚拟文件夹（为空表示未生成或与真实文件夹重名）。 */
+    private var virtualExternalFolderName: String = ""
+
+    private val externalFolderDisplayName: String by lazy {
+        getString(R.string.cache_external_folder_name)
+    }
+
+    /** 缓存顶层页的「所有文件访问权限」提示横幅（Android 11+ 未授权且未长按关闭时显示）。 */
+    private var allFilesAccessBanner: View? = null
+
     /**
      * 最近一次扫描用的根目录对象。
      *
@@ -360,6 +374,7 @@ open class LocalListActivity : InstanceActivity() {
         Logu.i("cache-page", "onCreate 页面信息 folderPage=" + isFolderPage + " name=" + folderPageName)
 
         bottomBar.setupSelectionBar()
+        setupAllFilesBanner()
 
         // 底部条随列表收回：判据与顶部工具条共用 ScrollRetractDecider（见 handleSelectionBarScroll）
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -373,6 +388,7 @@ open class LocalListActivity : InstanceActivity() {
         }
 
         folderPageEnabledAtLoad = FolderPagePrefs.enabled()
+        groupExternalAtLoad = FolderPagePrefs.groupExternalVideos()
 
         cacheTasks.execute {
             val taskStartedAt = SystemClock.elapsedRealtime()
@@ -396,11 +412,12 @@ open class LocalListActivity : InstanceActivity() {
             // 先尝试用共享索引秒开（热切页面走内存 < 5ms，冷启动走应用私有 JSON < 20ms）
             val resumeVersionAtLookup = CacheIndexStore.resumeVersion()
             val hit = CacheIndexStore.loadWithOrigin(root.path)
-            if (hit != null) {
+            if (hit != null && hit.snapshot.groupExternal == groupExternalAtLoad) {
                 folderList.clear()
                 folderList.addAll(hit.snapshot.folders)
                 videoList.clear()
                 videoList.addAll(hit.snapshot.videos)
+                virtualExternalFolderName = hit.snapshot.virtualExternalFolder
                 unclassifiedOrder = CacheListOrderStore.load(root.path)
                 cacheVersionAtLoad = hit.snapshot.cacheVersion
                 setupAdapter(resumeVersionAtLookup)
@@ -442,6 +459,7 @@ open class LocalListActivity : InstanceActivity() {
                 if (LocalCacheScanRows.hasSnapshotDifference(oldFolders, oldVideos, oldOrder, folderList, videoList, unclassifiedOrder)) {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
+                        adapter?.virtualFolderNames = currentVirtualFolderNames()
                         adapter?.setUnclassifiedOrder(unclassifiedOrder)
                         adapter?.setData(ArrayList(folderList), ArrayList(videoList), folderPageName)
                         resumeVersionAtDisplay = scanResumeVersion
@@ -479,10 +497,12 @@ open class LocalListActivity : InstanceActivity() {
 
     override fun onResume() {
         super.onResume()
+        updateAllFilesBanner()
         if (!started) return
         // 纯内存/SP 轻量检查，主线程 0 磁盘 I/O；真有变化再进后台 refresh() 探测与重扫
         val versionChanged = CacheChangeSignal.snapshot() != cacheVersionAtLoad
         val folderPageChanged = FolderPagePrefs.enabled() != folderPageEnabledAtLoad
+        val groupExternalChanged = FolderPagePrefs.groupExternalVideos() != groupExternalAtLoad
         val configuredNow = FileUtil.getConfiguredVideoDownloadPath().path
         val configuredChanged = configuredNow != configuredRootAtLoad
         val allFilesNow = hasAllFilesAccess()
@@ -500,13 +520,28 @@ open class LocalListActivity : InstanceActivity() {
             refresh()
             return
         }
-        if (folderPageChanged) {
-            Logu.i("cache-page", "onResume 重扫：文件夹入口开关变化")
+        if (folderPageChanged || groupExternalChanged) {
+            Logu.i("cache-page", "onResume 重扫：文件夹入口或外部聚合开关变化")
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
+            groupExternalAtLoad = FolderPagePrefs.groupExternalVideos()
             refresh()
             return
         }
         refreshResumeMarkers()
+    }
+
+    /** 绑定缓存顶层页的「所有文件访问权限」提示横幅：点击弹授权方式，长按持久化关闭。 */
+    private fun setupAllFilesBanner() {
+        allFilesAccessBanner = findViewById(R.id.allFilesAccessBanner)
+        AllFilesAccessHelper.bindCacheBanner(this, allFilesAccessBanner, isFolderPage) {
+            allFilesAccessAtLoad = hasAllFilesAccess()
+            FileUtil.invalidateVideoDirProbeCache()
+            refresh()
+        }
+    }
+
+    private fun updateAllFilesBanner() {
+        AllFilesAccessHelper.updateCacheBanner(allFilesAccessBanner, isFolderPage)
     }
 
     /** 播放位置变化不等于结构变化：正常返回只更新受影响的副标题，不扫盘或重绑封面。 */
@@ -569,7 +604,10 @@ open class LocalListActivity : InstanceActivity() {
         // 元数据：夹多、缓存多时每次点进来都要卡几秒（反馈 #211）。所以夹页只扫记录里属于本夹的
         // 那些目录名（见 folderScanTitles）；缓存根页仍全量扫。
         val indexStartedAt = SystemClock.elapsedRealtime()
-        val onlyTitles = if (isFolderPage) LocalCacheScanRows.folderScanTitles(folderPageName, folderList, externalRoots) else null
+        groupExternalAtLoad = FolderPagePrefs.groupExternalVideos()
+        val onlyTitles = if (isFolderPage && !(groupExternalAtLoad && folderPageName == externalFolderDisplayName)) {
+            LocalCacheScanRows.folderScanTitles(folderPageName, folderList, externalRoots)
+        } else null
         val indexCost = SystemClock.elapsedRealtime() - indexStartedAt
         Logu.i("cache-page", "loadData 限定目录数=" + (onlyTitles?.size ?: -1))
         val localScanStartedAt = SystemClock.elapsedRealtime()
@@ -655,8 +693,9 @@ open class LocalListActivity : InstanceActivity() {
         var recordHealCount = 0
         if (recordHeals.isNotEmpty()) recordHealCount = FolderManager.adoptTitles(recordHeals)
 
-        // 对方的文件夹在本机侧先建一份，再让外部条目归进去（见 ensureExternalFolders）
-        ensureExternalFolders()
+        virtualExternalFolderName = LocalCacheScanRows.resolveExternalFolders(
+            folderList, videoList, groupExternalAtLoad, externalFolderDisplayName
+        )
         val metadataCost = SystemClock.elapsedRealtime() - metadataStartedAt
 
         // 未分类视频没有「列表本身」可以写顺序，单独存在 SharedPreferences 里，按缓存根目录分键。
@@ -676,7 +715,9 @@ open class LocalListActivity : InstanceActivity() {
                     cacheVersion = cacheVersionAtLoad,
                     folders = folderList,
                     videos = videoList,
-                    externalRootPaths = externalRoots.map { it.absolutePath }
+                    externalRootPaths = externalRoots.map { it.absolutePath },
+                    groupExternal = groupExternalAtLoad,
+                    virtualExternalFolder = virtualExternalFolderName
                 ),
                 resumeVersionAtScan = resumeVersionAtScan
             )
@@ -694,7 +735,9 @@ open class LocalListActivity : InstanceActivity() {
                         cacheVersion = cacheVersionAtLoad,
                         folders = folderList,
                         videos = mergedVideos,
-                        externalRootPaths = externalRoots.map { it.absolutePath }
+                        externalRootPaths = externalRoots.map { it.absolutePath },
+                        groupExternal = groupExternalAtLoad,
+                        virtualExternalFolder = virtualExternalFolderName
                     ),
                     resumeVersionAtScan = resumeVersionAtScan
                 )
@@ -810,41 +853,6 @@ open class LocalListActivity : InstanceActivity() {
         scannedMetas.putAll(result.metaByVideo)
     }
 
-    /**
-     * 对方的文件夹在本机侧先建一份（口径：有文件夹数据就先建夹，点进去就能播）。
-     *
-     * 只建夹、**不写本机的视频记录**：这些条目仍然是外部只读条目，夹内成员靠
-     * `video.folderName` 过滤（见 [orderedVideosInFolder]）；等用户把它们「迁移到本应用」时，
-     * [FolderManager.ensureFolderAndAdd] 才会把夹记录正式补上。
-     *
-     * 必须在元数据读完**之后**调用：外部条目的夹名可能来自对方根目录的 .folders_info.json，
-     * 也可能来自它自己的元数据（见 loadData），后者只有这一轮读完才知道。
-     */
-    private fun ensureExternalFolders() {
-        val wanted = ArrayList<String>()
-        for (video in videoList) {
-            if (video.externalRoot.isNullOrEmpty()) continue
-            val name = video.externalFolder
-            if (!name.isNullOrEmpty()) wanted.add(name)
-        }
-        if (wanted.isEmpty()) return
-        Logu.i("cache-page", "ensureExternalFolders 需要夹数=" + wanted.size)
-        val existing = HashSet<String>(folderList.size * 2)
-        for (folder in folderList) existing.add(folder.name)
-        // 夹名不合法 / 建夹失败的不会进 existing，那些条目最后留在未分类，不会凭空消失
-        for (name in CacheMigrator.foldersToCreate(existing, wanted)) {
-            if (FolderManager.createFolder(name)) {
-                folderList.add(VideoFolder(name))
-                existing.add(name)
-            }
-        }
-        for (video in videoList) {
-            if (video.externalRoot.isNullOrEmpty()) continue
-            val name = video.externalFolder
-            video.folderName = if (!name.isNullOrEmpty() && existing.contains(name)) name else ""
-        }
-    }
-
     /** 这条条目是哪个根扫出来的：外部只读来源有自己的根，其余用本次扫描的本机根。 */
     private fun rootOf(video: LocalVideo): File =
         video.externalRoot?.takeIf { it.isNotEmpty() }?.let { File(it) } ?: currentScanRoot()
@@ -896,6 +904,7 @@ open class LocalListActivity : InstanceActivity() {
         adapter!!.setSearchKeyword(searchKeyword)
         // 排序口径也要在 setData 之前交进去：首帧就按上次选的档位画，不会先闪一遍手动序再跳
         adapter!!.sortSpec = cacheSortSpec
+        adapter!!.virtualFolderNames = currentVirtualFolderNames()
         adapter!!.onOrderDragFinished = { foldersChanged, videosChanged ->
             persistOrderChange(foldersChanged, videosChanged)
         }
@@ -1001,8 +1010,8 @@ open class LocalListActivity : InstanceActivity() {
      * 跟其余页面的「选排序」一致；singleChoice 不自动关窗，选完在这里自己 dismiss。
      */
     private fun showSortMenu() {
-        val fields = sortMenuFields()
-        val items = fields.map { sortMenuItemText(cacheSortSpec, it) }
+        val fields = LocalCacheBottomBar.sortMenuFields()
+        val items = fields.map { LocalCacheBottomBar.sortMenuItemText(this, cacheSortSpec, it) }
         // TerminalDialog 的工厂方法只 create 不 show：漏掉 .show() 就是「点了完全没反应」，
         // 26.12.03 反馈 #385 那版正是这样（76c33299 引入，本函数补回）。
         TerminalDialog.singleChoice(
@@ -1017,42 +1026,6 @@ open class LocalListActivity : InstanceActivity() {
         }.show()
     }
 
-    /** 菜单档位顺序：手动在最前，其余按「名字 / 下载时间 / 大小 / 时长」——与反馈原文列的顺序一致。 */
-    private fun sortMenuFields(): List<CacheSortOrder.Field> = listOf(
-        CacheSortOrder.Field.MANUAL,
-        CacheSortOrder.Field.NAME,
-        CacheSortOrder.Field.TIME,
-        CacheSortOrder.Field.SIZE,
-        CacheSortOrder.Field.DURATION
-    )
-
-    /**
-     * 一档菜单的文案。
-     *
-     * 当前档位显示「它现在的方向」，其它档位显示「点下去会变成的方向」（都从默认方向起步），
-     * 用户不用先点一遍才知道某一档是升还是降。
-     */
-    private fun sortMenuItemText(current: CacheSortOrder.Spec, field: CacheSortOrder.Field): String {
-        val ascending = if (current.field == field) current.ascending else field.defaultAscending
-        return when (field) {
-            CacheSortOrder.Field.MANUAL -> getString(R.string.text_cache_sort_manual)
-            CacheSortOrder.Field.NAME ->
-                getString(if (ascending) R.string.text_cache_sort_name_asc else R.string.text_cache_sort_name_desc)
-
-            CacheSortOrder.Field.TIME ->
-                getString(if (ascending) R.string.text_cache_sort_time_asc else R.string.text_cache_sort_time_desc)
-
-            CacheSortOrder.Field.SIZE ->
-                getString(if (ascending) R.string.text_cache_sort_size_asc else R.string.text_cache_sort_size_desc)
-
-            CacheSortOrder.Field.DURATION ->
-                getString(
-                    if (ascending) R.string.text_cache_sort_duration_asc
-                    else R.string.text_cache_sort_duration_desc
-                )
-        }
-    }
-
     /**
      * 一次拖动结束，把当前顺序落盘。
      *
@@ -1060,8 +1033,14 @@ open class LocalListActivity : InstanceActivity() {
      * 既费 I/O，又可能被后台线程乱序覆盖。这里的写都是几百字节的小文件 / SharedPreferences，
      * 文件写入统一交给页面后台队列，避免列表扫描与排序落盘交叉。
      */
+    private fun currentVirtualFolderNames(): Set<String> =
+        if (virtualExternalFolderName.isNotEmpty()) setOf(virtualExternalFolderName) else emptySet()
+
+    private fun isVirtualFolder(name: String?): Boolean =
+        !name.isNullOrEmpty() && name == virtualExternalFolderName
+
     private fun persistOrderChange(foldersChanged: Boolean, videosChanged: Boolean) {
-        val folderNames = if (foldersChanged) folderList.map { it.name } else null
+        val folderNames = if (foldersChanged) folderList.map { it.name }.filterNot(::isVirtualFolder) else null
         val inFolder = adapter?.currentFolderName ?: ""
         val rootPath = currentScanRoot().path
         val order = adapter?.unclassifiedVideoOrder?.toList() ?: emptyList()
@@ -1191,11 +1170,19 @@ open class LocalListActivity : InstanceActivity() {
                 }
             )
         }
-        ops.add(UiText.of("重命名") to { showRenameDialog(folderIndex) })
-        // 「多选」与底栏同一个入口（不预勾）；危险项「拆散文件夹」仍在最后一位，danger 下标不用动
+        val isVirtual = isVirtualFolder(folder.name)
+        if (!isVirtual) {
+            ops.add(UiText.of("重命名") to { showRenameDialog(folderIndex) })
+        }
+        // 「多选」与底栏同一个入口（不预勾）；仅真实文件夹允许「拆散文件夹」并标危险色
         ops.add(getString(R.string.uitext_favoritevideolistactivity_009) to { enterSelectionMode() })
-        ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
-        TerminalDialog.menu(this, folder.name, ops.map { it.first }, danger = setOf(ops.lastIndex)) { which ->
+        val dangerSet = if (!isVirtual) {
+            ops.add(UiText.of("拆散文件夹") to { showDisbandConfirmDialog(folderIndex) })
+            setOf(ops.lastIndex)
+        } else {
+            emptySet()
+        }
+        TerminalDialog.menu(this, folder.name, ops.map { it.first }, danger = dangerSet) { which ->
             ops.getOrNull(which)?.second?.invoke()
         }.show()
     }
@@ -1889,6 +1876,7 @@ open class LocalListActivity : InstanceActivity() {
                 if (!isFinishing && !isDestroyed) swipeRefreshLayout.setRefreshing(true)
             }
             folderPageEnabledAtLoad = FolderPagePrefs.enabled()
+            groupExternalAtLoad = FolderPagePrefs.groupExternalVideos()
             val scanResumeVersion = loadData()
             // 每次重扫顺手更新入口行的失败数：下载状态在这期间可能变过（反馈 #468）
             refreshDownloadFailCount()
@@ -1898,6 +1886,7 @@ open class LocalListActivity : InstanceActivity() {
             // 再 setData 重建，否则新条目可能插在中间、看起来像顺序被打乱了
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                adapter?.virtualFolderNames = currentVirtualFolderNames()
                 adapter?.setUnclassifiedOrder(unclassifiedOrder)
                 adapter?.setData(ArrayList(folderList), ArrayList(videoList), currentFolder)
                 resumeVersionAtDisplay = scanResumeVersion

@@ -50,7 +50,12 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
      * @param videoCount 夹内视频条数（页面加载时按 `FolderManager.getFolderVideos(name).size` 算好）
      * @param cover 夹内第一条视频目录里的 `cover.png` 绝对路径；算不出（空夹 / 视频目录已被删）时为空
      */
-    data class FolderRow(val name: String, val videoCount: Int, val cover: String?)
+    data class FolderRow(
+        val name: String,
+        val videoCount: Int,
+        val cover: String?,
+        val isVirtual: Boolean = false
+    )
 
     /** 当前显示顺序的文件夹（拖动排序直接改它）。 */
     private val items = ArrayList<FolderRow>()
@@ -218,6 +223,8 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
             viewHolder: RecyclerView.ViewHolder
         ): Int {
             if (!sortMode || viewHolder.itemViewType != TYPE_FOLDER) return makeMovementFlags(0, 0)
+            val pos = viewHolder.bindingAdapterPosition
+            if (items.getOrNull(pos - 1)?.isVirtual == true) return makeMovementFlags(0, 0)
             return makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
         }
 
@@ -228,8 +235,9 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
         ): Boolean {
             val from = viewHolder.bindingAdapterPosition
             val to = target.bindingAdapterPosition
-            // 0 是「新建文件夹」行、末尾可能是空态行，两头都不参与排序
+            // 0 是「新建文件夹」行、末尾可能是空态行，两头及虚拟文件夹都不参与排序
             if (from <= 0 || to <= 0 || from > items.size || to > items.size) return false
+            if (items[from - 1].isVirtual || items[to - 1].isVirtual) return false
             val moved = items.removeAt(from - 1)
             items.add(to - 1, moved)
             notifyItemMoved(from, to)
@@ -243,7 +251,7 @@ class LocalFolderAdapter(private val context: Context) : SelectionAdapter<Recycl
             super.clearView(recyclerView, viewHolder)
             if (!orderDirty) return
             orderDirty = false
-            val order = currentOrder()
+            val order = items.filterNot { it.isVirtual }.map { it.name }
             recyclerView.post { onOrderDragFinished?.invoke(order) }
         }
     }

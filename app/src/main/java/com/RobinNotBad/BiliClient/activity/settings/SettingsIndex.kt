@@ -318,6 +318,9 @@ object SettingsIndex {
             item(group, "image_dir", R.string.settingtext_settinggroupactivity_058, R.string.settingtext_settingsindex_032)
             item(group, "storage_permission", R.string.setting_btn_storage_permission, R.string.settingtext_settingsindex_092)
             item(group, "cache_refresh", R.string.storage_refresh_auto_title, R.string.storage_refresh_auto_desc, FolderPagePrefs.AUTO_REFRESH)
+            item(group, "group_external_folder", R.string.storage_group_external_folder_title,
+                R.string.storage_group_external_folder_desc, SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER,
+                "外部视频 外部缓存 合并 文件夹 归类")
             item(group, "quick_cache", R.string.cache_quick_mode, R.string.settingtext_settingsindex_026,
                 SettingsKeys.CACHE_QUICK_MODE, "长按视频快速缓存")
             item(group, "force_quality", R.string.settingtext_settinggroupactivity_055, R.string.settingtext_settingsindex_030, SettingsKeys.FORCE_HIGH_QUALITY)

@@ -66,6 +66,13 @@ object FolderPagePrefs {
     /** 缓存页进页面时是否自动整盘重扫。 */
     @JvmStatic
     fun autoRefresh(): Boolean = SharedPreferencesUtil.getBoolean(AUTO_REFRESH, DEFAULT_AUTO_REFRESH)
+
+    /** 缓存页是否将所有外部视频装入同一个虚拟文件夹「外部视频」。 */
+    @JvmStatic
+    fun groupExternalVideos(): Boolean = SharedPreferencesUtil.getBoolean(
+        SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER,
+        SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER_DEFAULT
+    )
 }
 
 /**

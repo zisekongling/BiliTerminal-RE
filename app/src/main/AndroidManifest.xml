@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-sdk tools:overrideLibrary="com.itsaky.androidide.logsender" />
+    <uses-sdk tools:overrideLibrary="com.itsaky.androidide.logsender,rikka.shizuku.api,rikka.shizuku.provider,rikka.shizuku.shared,rikka.shizuku.aidl" />
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 审计 P2-2：默认图片/视频下载目录都不再依赖它（图片默认落应用专属目录并在
@@ -969,6 +969,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- Shizuku Binder 接收通道（Android 11+ 免 Root 一键授予「所有文件访问权限」）。
+             仅允许持有系统级 INTERACT_ACROSS_USERS_FULL 权限的 Shizuku 服务端（adb shell / root）调用，
+             普通第三方应用无法访问。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <meta-data
             android:name="com.xtc.unbind.clearUserData.white_list"
             android:value="true" />
