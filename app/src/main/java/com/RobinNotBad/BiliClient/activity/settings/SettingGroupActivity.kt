@@ -47,6 +47,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ImmersiveMode
 import com.RobinNotBad.BiliClient.ui.appearance.RoundListSwitchPolicy
 import com.RobinNotBad.BiliClient.util.AccountAuditLog
 import com.RobinNotBad.BiliClient.util.AccountStateStore
+import com.RobinNotBad.BiliClient.util.AllFilesAccessHelper
 import com.RobinNotBad.BiliClient.util.Aria2Util
 import com.RobinNotBad.BiliClient.util.AudioNotificationPolicy
 import com.RobinNotBad.BiliClient.service.download.DownloadTraffic
@@ -1738,6 +1739,12 @@ class SettingGroupActivity : RefreshListActivity() {
             FolderPagePrefs.AUTO_REFRESH,
             FolderPagePrefs.DEFAULT_AUTO_REFRESH
         )
+        switch(
+            getString(R.string.storage_group_external_folder_title),
+            getString(R.string.storage_group_external_folder_desc),
+            SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER,
+            SettingsKeys.CACHE_GROUP_EXTERNAL_FOLDER_DEFAULT
+        )
 
         // 下载通知（与「消息与通知」共用同一键，任意一处修改实时同步）
         title(getString(R.string.setting_download_notify_group_title))
@@ -1801,7 +1808,7 @@ class SettingGroupActivity : RefreshListActivity() {
             R.drawable.icon_setting_shield_check,
             getString(R.string.setting_btn_storage_permission),
             getString(R.string.setting_desc_storage_permission)
-        ) { FileUtil.requestStoragePermission(this) }
+        ) { AllFilesAccessHelper.showGrantDialog(this) }
     }
 
     private fun buildLabGroup() {

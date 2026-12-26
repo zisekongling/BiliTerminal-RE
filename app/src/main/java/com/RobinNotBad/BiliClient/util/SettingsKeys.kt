@@ -422,6 +422,11 @@ object SettingsKeys {
     const val CACHE_QUICK_MODE = "cache_quick_mode"
     const val PARALLEL_DOWNLOAD_VIDEOS = "parallel_download_videos"
     const val CACHE_DEFAULT_QUALITY = "cache_default_quality"
+    /** 缓存页是否将所有外部视频归入单个虚拟文件夹「外部视频」，默认关闭。 */
+    const val CACHE_GROUP_EXTERNAL_FOLDER = "cache_group_external_folder"
+    const val CACHE_GROUP_EXTERNAL_FOLDER_DEFAULT = false
+    /** 缓存页「所有文件访问权限」提示横幅是否已被长按持久化关闭。 */
+    const val CACHE_ALL_FILES_BANNER_DISMISSED = "cache_all_files_banner_dismissed"
     const val SMART_CACHE = "smart_cache"
     const val SMART_LATER = "smart_later"
     const val SMART_UP = "smart_up"

@@ -126,6 +126,23 @@ class TypographyRoleDeviceTest {
                 for ((width, round) in listOf(189 to true, 233 to false, 320 to false, 320 to true)) {
                     for (scale in listOf(.75f, 1f, 2f)) {
                         val ctx = context(style, width, scale, round)
+                        // 三个曾退回正文样式的顶栏：验实际布局、主题角色和紧屏封顶后的字号。
+                        if ((width == 189 && scale == 2f) || (width == 233 && scale == 1f) ||
+                            (width == 320 && !round && scale == .75f)) {
+                            val role = R.attr.reBiliTextSizePageClock
+                            val raw = attrPx(ctx, role)
+                            val capped = if (width == 189 && scale == 2f)
+                                attrPx(context(style, width, 1f, round), role) * 1.25f else raw
+                            for (layout in listOf(R.layout.activity_setting_menu, R.layout.activity_key_binding,
+                                                  R.layout.activity_image_viewer)) {
+                                val page = LayoutInflater.from(ctx).inflate(layout, FrameLayout(ctx), false)
+                                val clock = page.findViewById<TextView>(R.id.timeText)
+                                val label = "$style ${ctx.resources.getResourceEntryName(layout)} ${width}dp ×$scale"
+                                samples.check("$label 布局字号", raw, clock.textSize)
+                                WatchChrome.capText(clock)
+                                samples.check("$label 紧屏字号", capped, clock.textSize)
+                            }
+                        }
                         // “我的”是整页布局，只抽查默认字号；菜单帮助是 MaterialButton，
                         // 严格档还有挂载后的按钮角色覆盖，不拿裸 inflate 误判。
                         if (width == 233 && scale == 1f) {
