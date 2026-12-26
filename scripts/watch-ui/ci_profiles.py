@@ -133,13 +133,13 @@ def check_typography_matrix(adb, output):
     return not any(states.values())
 
 
-def check_calibration_journey(adb, shape, output):
-    """每个屏形只抽一档。先真实保存，再重启进程读回，两个阶段必须都有通过事件。"""
-    suite = PACKAGE + "CalibrationJourneyDeviceTest#editPreviewCancelSaveAndReopen"
+def check_settings_upgrade(adb, shape, output):
+    """每个屏形抽一档，升级旧档不应改变设置或重新引入升级设置。"""
+    suite = PACKAGE + "ScreenSettingsUpgradeDeviceTest#retiredCalibrationIsAbsentAndOldDataUntouched"
     profile = load_profiles()[{"round": "round-466-320", "square": "square-378x496-320"}[shape]]
     dims = f'{profile["width_px"]}x{profile["height_px"]}'
     output.mkdir(parents=True, exist_ok=True)
-    with (output / "calibration-journey.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
+    with (output / "settings-upgrade.log").open("w", encoding="utf-8") as fp, contextlib.redirect_stdout(fp):
         try:
             adb("wm", "size", dims)
             adb("wm", "density", profile["density_dpi"])
@@ -150,19 +150,10 @@ def check_calibration_journey(adb, shape, output):
             adb("settings", "put", "system", "font_scale", scale)
             if abs(float(adb("settings", "get", "system", "font_scale").strip()) - float(scale)) > .001:
                 return False
-            for phase in ("save", "reopen"):
-                print(f"=== {shape} / {dims} / font={scale} / {phase} ===")
-                if phase == "reopen":
-                    adb("am", "force-stop", APP)
-                state = run_pages(profile, adb, [suite], extra_args=("-e", "calibrationPhase", phase))
-                if state.get(suite) != 0:
-                    return False
-            if shape == "square":
-                controls = PACKAGE + "CalibrationJourneyDeviceTest#controlsFollowHostAcrossFourStyles"
-                if run_pages(profile, adb, [controls]).get(controls) != 0:
-                    return False
+            if run_pages(profile, adb, [suite]).get(suite) != 0:
+                return False
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"校准入口测试未完成：{exc}")
+            print(f"升级设置测试未完成：{exc}")
             return False
     return True
 
@@ -206,17 +197,17 @@ def main():
     if not args.short_experiment and args.shape == "square" and args.shard == 0:
         typography_ok = check_typography_matrix(adb, args.output)
     playback_ok = True
-    calibration_ok = True
+    upgrade_ok = True
     if not args.short_experiment and args.shard == 0:
         playback_ok = check_playback_and_reply(adb, args.output)
-        calibration_ok = check_calibration_journey(adb, args.shape, args.output)
-        if not calibration_ok:
-            print("::error::校准入口未通过；参见 calibration-journey.log")
+        upgrade_ok = check_settings_upgrade(adb, args.shape, args.output)
+        if not upgrade_ok:
+            print("::error::升级设置未通过；参见 settings-upgrade.log")
     outcomes = run_lane(selection, sdk, adb, args.output, selectors)
     (args.output / f"profiles-{args.shape}-{args.shard}.json").write_text(
         json.dumps(outcomes, indent=2) + "\n", encoding="utf-8"
     )
-    bad = not typography_ok or not calibration_ok or not playback_ok
+    bad = not typography_ok or not upgrade_ok or not playback_ok
     for key, item in outcomes.items():
         failed = [font for font, val in item["font_results"].items() if val != 0]
         if failed:

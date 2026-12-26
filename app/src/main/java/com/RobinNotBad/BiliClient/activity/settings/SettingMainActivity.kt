@@ -10,9 +10,6 @@ import android.text.TextWatcher
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewStub
-import androidx.core.view.doOnPreDraw
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,7 +19,6 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
-import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -37,7 +33,6 @@ class SettingMainActivity : InstanceActivity() {
     private var indexGeneration = 0
     private var refreshOnReturn = false
     private var savedScroll = 0
-    private var guide: View? = null
 
     @SuppressLint("MissingInflatedId", "InflateParams")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,41 +53,9 @@ class SettingMainActivity : InstanceActivity() {
             buildGroups(useBackground = true)
             savedInstanceState?.getString(STATE_QUERY)?.let { searchInput.setText(it) }
             savedScroll = savedInstanceState?.getInt(STATE_SCROLL) ?: 0
-            installCalibrationGuide()
             refreshIndex()
             findViewById<View>(R.id.scrollView).requestFocus()
         }
-    }
-
-    private fun installCalibrationGuide() {
-        val prefs = getSharedPreferences(CalibrationGuidePolicy.PREFS, MODE_PRIVATE)
-        if (!CalibrationGuidePolicy.offer(prefs.getBoolean(CalibrationGuidePolicy.SEEN, false),
-                ScreenCalibration.raw, ScreenCalibration.pending, ScreenCalibration.notice, ScreenCalibration.backup) ||
-            searchInput.text.isNotBlank() || savedScroll != 0) return
-        val card = findViewById<ViewStub>(R.id.cal_guide_stub).inflate()
-        StandardTypography.applyRole(card.findViewById(R.id.cal_guide_title), R.attr.reBiliTextSizeCardTitle)
-        StandardTypography.applyRole(card.findViewById(R.id.cal_guide_desc), R.attr.reBiliTextSizeCardCaption)
-        guide = card
-        fun seen() { prefs.edit().putBoolean(CalibrationGuidePolicy.SEEN, true).apply() }
-        card.doOnPreDraw {
-            if (card.isShown && card.getGlobalVisibleRect(android.graphics.Rect())) seen()
-        }
-        card.findViewById<View>(R.id.cal_guide_skip).setOnClickListener {
-            seen(); dismissGuide()
-        }
-        card.findViewById<View>(R.id.cal_guide_open).setOnClickListener {
-            seen(); dismissGuide()
-            startActivity(Intent(this, SettingGroupActivity::class.java).apply {
-                putExtra("group_type", AppearanceTree.GROUP_LAYOUT)
-                putExtra("group_title", getString(R.string.setting_group_layout_size))
-                putExtra(CalibrationGuidePolicy.OPEN, true)
-            })
-        }
-    }
-
-    private fun dismissGuide() {
-        guide?.visibility = View.GONE
-        guide = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -104,7 +67,6 @@ class SettingMainActivity : InstanceActivity() {
     }
 
     override fun onPause() {
-        dismissGuide()
         refreshOnReturn = true
         super.onPause()
     }
@@ -153,7 +115,6 @@ class SettingMainActivity : InstanceActivity() {
     /** 根据搜索词重新渲染设置项列表：空则显示分组，否则显示匹配项。 */
     private fun filter(query: String) {
         val q = query.trim()
-        if (q.isNotEmpty()) dismissGuide()
         val index = entries
         if (q.isNotEmpty() && index == null) return
         // 清空列表会让正在后台建的那批卡片作废（见 flushGroups 的 generation 判断）

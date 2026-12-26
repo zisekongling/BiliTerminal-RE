@@ -47,6 +47,7 @@ class WatchLaterActivity : RefreshMainActivity() {
 
     private var adapter: VideoCardAdapter? = null
     private var showUnfinishedOnly = false
+    private val listRequests = WatchLaterListRequests()
 
     private lateinit var filterAll: TextView
     private lateinit var filterUnfinished: TextView
@@ -110,22 +111,18 @@ class WatchLaterActivity : RefreshMainActivity() {
         // 切档位后列表从第一页重来，用户已经滚不回「上一屏」了，工具条必须回到位，
         // 否则会一直收着，只能靠再滚一下才出来
         expandAutoHideBars()
-        setRefreshing(true)
         loadWatchLater()
     }
 
     private fun loadWatchLater() {
+        // 筛选值和请求归属均在主线程确定，后台线程不再读取可变筛选状态。
+        val request = listRequests.begin(currentViewed())
+        setRefreshing(true)
         CenterThreadPool.run {
             try {
-                val viewed = if (showUnfinishedOnly) {
-                    WatchLaterApi.VIEWED_UNFINISHED
-                } else {
-                    WatchLaterApi.VIEWED_ALL
-                }
-                val list = WatchLaterApi.getWatchLaterList(viewed)
+                val list = WatchLaterApi.getWatchLaterList(request.viewed)
                 runOnUiThread {
-                    // 切档位是并发请求，回来时档位可能已变，丢弃过期响应
-                    if (viewed != currentViewed()) return@runOnUiThread
+                    if (isFinishing || isDestroyed || !listRequests.finish(request)) return@runOnUiThread
                     allList.clear()
                     allList.addAll(list)
                     if (adapter == null) {
@@ -136,7 +133,11 @@ class WatchLaterActivity : RefreshMainActivity() {
                     setRefreshing(false)
                 }
             } catch (e: Exception) {
-                loadFail(e)
+                runOnUiThread {
+                    // 旧请求的失败同样不能关掉新请求的刷新状态或弹失败提示。
+                    if (isFinishing || isDestroyed || !listRequests.finish(request)) return@runOnUiThread
+                    loadFail(e)
+                }
             }
         }
     }
@@ -165,6 +166,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                 runOnUiThread {
                     if (code == 0) {
                         MsgUtil.showMsg(UiText.of("已清除所有已看完"))
+                        // 清除成功后重新请求，自动作废此前的读请求。
                         loadWatchLater()
                     } else {
                         MsgUtil.showMsg(UiText.fmt("清除失败，错误码：%1\$s", code))
@@ -338,6 +340,9 @@ class WatchLaterActivity : RefreshMainActivity() {
                     runOnUiThread {
                         if (result == 0) {
                             MsgUtil.showMsg(UiText.of("已移除"))
+                            // 已成功删除，旧 GET 即使同筛选档也可能包含此视频。作废它；若还在加载，
+                            // 用删除之后发出的 GET 补齐当前档位（不能只取消，否则筛选页可能不完整）。
+                            val reload = listRequests.invalidate()
                             // shownList 是筛选后的视图、allList 是接口全集，两边都要同步删。
                             // 删的位置要按 aid 重新找：确认框还开着的时候列表可能已经刷新/换过筛选档，
                             // 用长按那一刻记下的下标会删错行（甚至越界）。找不到就说明这行已经没了，只清接口侧数据。
@@ -349,6 +354,7 @@ class WatchLaterActivity : RefreshMainActivity() {
                                 adapter?.notifyItemRangeChanged(index, shownList.size - index)
                             }
                             if (shownList.isEmpty()) showEmptyView()
+                            if (reload) loadWatchLater()
                         } else {
                             MsgUtil.showMsg(UiText.fmt("移除失败，错误码：%1\$s", result))
                         }

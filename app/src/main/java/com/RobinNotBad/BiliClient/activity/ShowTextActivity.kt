@@ -15,6 +15,8 @@ import org.json.JSONException
 import org.json.JSONObject
 
 class ShowTextActivity : BaseActivity() {
+    override val protectReadingContent: Boolean get() = true
+
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {

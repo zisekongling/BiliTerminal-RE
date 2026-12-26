@@ -1,7 +1,13 @@
 package com.RobinNotBad.BiliClient.util.view
 
-/** Geometry for bounded reading viewports. All inputs are in calibrated display pixels. */
+/** 阅读视口的横向安全边界，坐标单位是物理屏幕像素。 */
 internal object ReadingBand {
+    /** 只有已判定为圆屏的阅读页才调用；从当前显示尺寸起步，绝不复用旧档的偏移或圆角。 */
+    fun physicalContour(display: ScreenProfile): ScreenProfile? =
+        ScreenProfile(display.width, display.height, display.rotation,
+            if (display.width == display.height) ScreenProfile.Shape.CIRCLE else ScreenProfile.Shape.ELLIPSE
+        ).takeIf { it.valid() }
+
     /**
      * A document wraps once to the visible scrolling viewport; rows get just the part of
      * their vertical band currently on screen. Never pass offscreen content ends to band().

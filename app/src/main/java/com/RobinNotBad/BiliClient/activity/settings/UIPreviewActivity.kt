@@ -7,6 +7,8 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 
 class UIPreviewActivity : BaseActivity() {
+    override val protectReadingContent: Boolean get() = true
+
 
     @SuppressLint("MissingInflatedId")
     override fun onCreate(savedInstanceState: Bundle?) {

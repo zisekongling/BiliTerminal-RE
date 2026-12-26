@@ -19,7 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.ListChooseActivity
 import com.RobinNotBad.BiliClient.activity.ShowTextActivity
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.ReadingContour
 import com.RobinNotBad.BiliClient.util.view.ScreenProfile
 import org.junit.Assert.*
 import org.junit.Test
@@ -36,15 +36,16 @@ class RoundReadingDeviceTest {
 
     private fun withProfile(block: (ScreenProfile) -> Unit) {
         assertEquals("clean device only", "yes", InstrumentationRegistry.getArguments().getString("cleanTestDevice"))
-        val display = ScreenCalibration.screen(ctx)
+        val display = ReadingContour.display(ctx)
         val round = Build.VERSION.SDK_INT >= 23 && ctx.resources.configuration.isScreenRound
         val args = InstrumentationRegistry.getArguments()
         assertEquals("wrong AVD shape", args.getString("watchShape"), if (round) "round" else "square")
         assertEquals("wrong width", args.getString("watchWidthPx"), display.width.toString())
         assertEquals("wrong height", args.getString("watchHeightPx"), display.height.toString())
-        val p = if (round) display.copy(shape=ScreenProfile.Shape.CIRCLE) else display
-        ScreenCalibration.previewWith(p)
-        try { block(p) } finally { ScreenCalibration.previewWith(null) }
+        // 不注入模拟轮廓：从真实系统走生产的判定，方屏必须没有圆形覆盖。
+        val p = ReadingContour.current(ctx)
+        if (round) assertEquals(ScreenProfile.Shape.CIRCLE, p?.shape) else assertNull(p)
+        block(p ?: display)
     }
 
     private fun settle() { repeat(3) { inst.waitForIdleSync(); SystemClock.sleep(32) }; inst.waitForIdleSync() }
@@ -77,7 +78,7 @@ class RoundReadingDeviceTest {
             try {
                 scene.onActivity { page ->
                     val decor = page.window.decorView
-                    check(page.resources.configuration.isScreenRound && ScreenCalibration.current(page) == p)
+                    check(page.resources.configuration.isScreenRound && ReadingContour.current(page) == p)
                     check(!page.isFinishing && decor.isAttachedToWindow && decor.isShown)
                     check(decor.width == p.width && decor.height == p.height) { "Window does not match physical screen" }
                     val scroll = page.findViewById<ScrollView>(R.id.readingViewport)

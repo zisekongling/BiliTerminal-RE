@@ -249,7 +249,7 @@ class DashPlaybackProxy(
     }
 
     /** 一次成功打开的上游响应：响应体从 [bodyStart] 这个绝对偏移开始（服务端可能忽略 Range 返回 200）。 */
-    private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl,
+    private inner class OpenResult(val response: Response, private val call: Call, val url: HttpUrl, val candidateHost: String,
                                    val bodyStart: Long, val total: Long) : Closeable {
         private val closed = AtomicBoolean()
         override fun close() {
@@ -314,11 +314,11 @@ class DashPlaybackProxy(
                 response = call.execute()
                 if ((response.code() == 200 || response.code() == 206) && hasMediaBytes(response)) {
                     val opened = if (response.code() == 200) {
-                        OpenResult(response, call, u, 0L, response.body()?.contentLength() ?: -1L)
+                        OpenResult(response, call, u, url.host(), 0L, response.body()?.contentLength() ?: -1L)
                     } else {
                         val cr = parseContentRange(response.header("Content-Range"))
                         if (cr != null && cr.first == rangeStart(range) && cr.second in cr.first until cr.third)
-                            OpenResult(response, call, u, cr.first, cr.third) else null
+                            OpenResult(response, call, u, url.host(), cr.first, cr.third) else null
                     }
                     if (opened != null) {
                         transferred = true // the caller may still block reading the body long after execute()
@@ -536,10 +536,7 @@ class DashPlaybackProxy(
                     }
                     if (!server.isClosed && next <= end) streamRange(urls, out, track, next, end, total, started)
                 } else if (first != null) {
-                    val body = first.response.body()?.byteStream() ?: return
-                    skipFully(body, upstreamStart - first.bodyStart)
-                    val (pos, slow) = pump(out, track, body, upstreamStart, end, first.url)
-                    if (slow) blacklist(first.url)
+                    val pos = pumpWithBackup(urls, out, track, upstreamStart, end, total, started, first)
                     if (pos <= end) streamRange(urls, out, track, pos, end, total, started)
                 }
                 out.flush()
@@ -554,8 +551,7 @@ class DashPlaybackProxy(
     /**
      * 从 [startPos] 开始把剩下的字节（到 [endInc]）发给播放器，中途可换 CDN 续传。
      *
-     * 换流的条件是 [pump] 报「吞吐过低」：把当前节点拉黑，下一段 Range 换备用 CDN 拼接，
-     * 已经写出去的字节不会重复也不会丢——播放器只看到同一个 HTTP 响应体。
+     * [pumpWithBackup] 管理同一条连续响应内的慢速交接；提前 EOF 或读失败才需要重新打开 Range。
      */
     private fun streamRange(urls: List<HttpUrl>, out: OutputStream, track: String,
                             startPos: Long, endInc: Long, total: Long, started: Long) {
@@ -576,24 +572,58 @@ class DashPlaybackProxy(
             }
             if (r == null) break
             setPreferred(track, idx)
-            var switched = false
-            try {
-                val body = r.response.body()?.byteStream()
-                if (body != null) {
-                    val skip = pos - r.bodyStart
-                    if (skip > 0) skipFully(body, skip)
-                    val res = pump(out, track, body, pos, endInc, r.url)
-                    pos = res.first
-                    switched = res.second
-                }
-            } finally {
-                runCatching { r.close() }
-            }
-            if (switched) {
-                blacklist(r.url)
-                continue
-            }
+            r.use { pos = pumpWithBackup(urls, out, track, pos, endInc, total, started, it) }
             if (pos > endInc) break
+        }
+    }
+
+    /**
+     * 低速不是断线。只有不同主机已经为同一文件、同一偏移返回可读字节，才交接连接；
+     * 备线拒绝、忽略 Range、长度不符或重定向回原节点时，原响应仍从原位置继续读。
+     * 每个候选只试一次；没有新候选时不再测速重连。真正提前 EOF 仍走外层有界重试。
+     */
+    private fun pumpWithBackup(urls: List<HttpUrl>, out: OutputStream, track: String, start: Long,
+                               end: Long, total: Long, started: Long, first: OpenResult): Long {
+        var current = first
+        var pos = start
+        val tried = mutableSetOf<String>()
+        try {
+            while (!server.isClosed) {
+                tried.add(current.candidateHost)
+                tried.add(current.url.host())
+                val alternatives = orderCandidates(urls, preferred(track)).filter { (_, url) ->
+                    url.host() !in tried && !isBlacklisted(url.host())
+                }
+                val body = current.response.body()?.byteStream() ?: return pos
+                skipFully(body, pos - current.bodyStart)
+                val result = pump(out, body, pos, end, alternatives.isNotEmpty())
+                pos = result.first
+                if (!result.second || server.isClosed) return pos
+
+                var next: OpenResult? = null
+                for ((index, candidate) in alternatives) {
+                    if (!tried.add(candidate.host())) continue
+                    val opened = openOne(candidate, "bytes=$pos-$end", track, started) ?: continue
+                    val actualHost = opened.url.host()
+                    if ((actualHost == candidate.host() || actualHost !in tried) && opened.total == total &&
+                        opened.bodyStart == pos && opened.response.code() == 206 &&
+                        parseContentRange(opened.response.header("Content-Range"))?.second == end &&
+                        !isBlacklisted(actualHost)) {
+                        next = opened
+                        setPreferred(track, index)
+                        break
+                    }
+                    opened.close()
+                }
+                if (next == null) return pump(out, body, pos, end, false).first
+                val old = current
+                current = next
+                old.close()
+                blacklist(old.url)
+            }
+            return pos
+        } finally {
+            if (current !== first) current.close()
         }
     }
 
@@ -602,17 +632,17 @@ class DashPlaybackProxy(
      *
      * 每 500ms 算一次吞吐；连续两个窗口低于阈值就返回 (pos, true) 交给调用方换 CDN。
      */
-    private fun pump(out: OutputStream, track: String, body: InputStream,
-                     startPos: Long, endInc: Long, url: HttpUrl): Pair<Long, Boolean> {
+    private fun pump(out: OutputStream, body: InputStream,
+                     startPos: Long, endInc: Long, checkSpeed: Boolean): Pair<Long, Boolean> {
         var pos = startPos
         val buffer = ByteArray(32768)
-        val thresholdKbps = DashSettings.switchKbps().toLong()
+        val thresholdKbps = if (checkSpeed) DashSettings.switchKbps().toLong() else 0L
         var readTimeNs = 0L
         var windowBytes = 0L
         var slowStreak = 0
         while (pos <= endInc) {
             val toRead = minOf(buffer.size.toLong(), endInc - pos + 1).toInt()
-            val readStart = System.nanoTime()
+            val readStart = if (checkSpeed) System.nanoTime() else 0L
             val n = try {
                 body.read(buffer, 0, toRead)
             } catch (e: IOException) {
@@ -620,15 +650,15 @@ class DashPlaybackProxy(
             }
             if (n <= 0) break
             // 磁盘写入和播放器暂停导致的回环阻塞都与 CDN 速度无关。
-            readTimeNs += System.nanoTime() - readStart
+            if (checkSpeed) readTimeNs += System.nanoTime() - readStart
             out.write(buffer, 0, n)
             pos += n
+            if (!checkSpeed) continue
             windowBytes += n
             if (readTimeNs >= 500_000_000L) {
                 val kbps = windowBytes * 1000L / (readTimeNs / 1_000_000L) / 1024L
                 if (kbps < thresholdKbps) slowStreak++ else slowStreak = 0
                 if (slowStreak >= 2 && pos <= endInc) {
-                    Logu.w("ijk-proxy", "$track 吞吐 ${kbps}KB/s 低于 ${thresholdKbps}KB/s（${url.host()}），准备换 CDN")
                     return Pair(pos, true)
                 }
                 readTimeNs = 0L
