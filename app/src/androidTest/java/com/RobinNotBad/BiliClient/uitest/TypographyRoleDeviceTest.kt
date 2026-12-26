@@ -299,13 +299,6 @@ class TypographyRoleDeviceTest {
                         val holder = select.onCreateViewHolder(parent, 0)
                         select.onBindViewHolder(holder, 0)
                         samples.check("$style 实际选择项 ×$scale", attrPx(ctx, title), holder.folder_name.textSize)
-                        val guide = LayoutInflater.from(ctx).inflate(R.layout.card_screen_calibration_guide, parent, false)
-                        val guideTitle = guide.findViewById<TextView>(R.id.cal_guide_title)
-                        val guideDesc = guide.findViewById<TextView>(R.id.cal_guide_desc)
-                        StandardTypography.applyRole(guideTitle, title)
-                        StandardTypography.applyRole(guideDesc, cap)
-                        samples.check("$style 校准介绍标题 ×$scale", attrPx(ctx, title), guideTitle.textSize)
-                        samples.check("$style 校准介绍说明 ×$scale", attrPx(ctx, cap), guideDesc.textSize)
                     }
                 }
             }

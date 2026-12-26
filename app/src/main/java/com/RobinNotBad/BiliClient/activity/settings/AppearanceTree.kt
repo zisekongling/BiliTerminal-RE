@@ -65,8 +65,7 @@ object AppearanceTree {
         BG_FIT, BG_SCRIM, PICK_BACKGROUND, CLEAR_BACKGROUND,
         MANAGE_BACKGROUND,
         PICK_FONT, FONT_DOWNLOAD, RESTORE_FONT,
-        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, CALIBRATION, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
-        CALIBRATION_STATE, CALIBRATION_BAND, CALIBRATION_RECOVER, CALIBRATION_REGION,
+        UI_SIZE, UI_DENSITY, FONT_SIZE_SCALE, PADDING_TRIPLE, ROUND_MODE, ROUND_LIST,
         IMMERSIVE, TOPBAR_HEIGHT, OPEN_ISLAND, RESET_LAYOUT, OPEN_PREVIEW,
         PAGE_MOTION, SPLASH_TEXT, APP_ICON
     }
@@ -84,8 +83,6 @@ object AppearanceTree {
     /** 描述不是固定文案、要按当前状态算的行。 */
     enum class DynDesc {
         NONE, CURRENT_FONT, BACKGROUND_STATE, SPLASH_TEXT, FONT_SIZE_SCALE, UI_SIZE,
-        /** 屏幕校准当前处于什么状态（未校准 / 生效 / 待确认 / 损坏 / 已自动回退）。 */
-        CALIBRATION_STATE
     }
 
     data class GroupNode(
@@ -298,33 +295,6 @@ object AppearanceTree {
         // 反馈 #480：边距拆成横向 / 上 / 下三格，各自独立生效。
         // 旧实现只有一个「纵向」值，上下绑死——大 R 角挡住时间和左上角时想往上让，
         // 底边会跟着一起收，于是反馈要求「只应用上边距」。旧键的迁移见 util/view/PaddingSettings.kt
-        Node(
-            "screen_calibration", GROUP_LAYOUT, Kind.NAV, R.string.setting_screen_calibration,
-            R.string.desc_screen_calibration, icon = R.drawable.icon_setting_layout_size,
-            effect = Effect.CALIBRATION, keywords = "屏幕 校准 圆角 R角 边界 圆屏 词典笔"
-        ),
-        Node(
-            "screen_calibration_region", GROUP_LAYOUT, Kind.NAV, R.string.cal_region_title,
-            R.string.cal_region_desc, icon = R.drawable.icon_setting_layout_size,
-            effect = Effect.CALIBRATION_REGION, keywords = "显示 选区 安全框 轮廓 临时 预览"
-        ),
-        // 校准读出来的状态必须能被看见：损坏、分辨率变化后的「待确认」、自动回退都要在这里给出提示与出口。
-        Node(
-            "screen_calibration_state", GROUP_LAYOUT, Kind.NAV, R.string.setting_calibration_state,
-            dynDesc = DynDesc.CALIBRATION_STATE, icon = R.drawable.icon_setting_layout_size,
-            effect = Effect.CALIBRATION_STATE, keywords = "校准 状态 损坏 清除 备份 恢复 待确认 换算 分辨率 回退"
-        ),
-        // 只在有校准时才有区别：关掉就退回「整页内接安全框」，给用户一个校准数据本身没问题的退路。
-        Node(
-            "screen_calibration_band", GROUP_LAYOUT, Kind.SWITCH, R.string.setting_calibration_band,
-            R.string.desc_calibration_band, SettingsKeys.UI_ROUND_BAND, default = "true",
-            effect = Effect.CALIBRATION_BAND, keywords = "按带 适配 圆屏 内缩 收缩 空间 校准"
-        ),
-        // 应急恢复入口：固定在设置页，不经过校准界面，界面被校准挡住时也能点。
-        Node(
-            "screen_calibration_recover", GROUP_LAYOUT, Kind.BUTTON, R.string.btn_calibration_recover,
-            effect = Effect.CALIBRATION_RECOVER, keywords = "应急 恢复 清除 校准 锁死 点不到 还原"
-        ),
         Node(
             "padding", GROUP_LAYOUT, Kind.TRIPLE_INT, R.string.setting_ui_padding_pair,
             R.string.desc_setting_ui_padding, SettingsKeys.PADDING_H,

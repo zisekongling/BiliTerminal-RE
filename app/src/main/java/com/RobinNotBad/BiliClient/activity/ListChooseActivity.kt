@@ -23,6 +23,8 @@ import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 
 class ListChooseActivity : BaseActivity() {
+    override val protectReadingContent: Boolean get() = true
+
 
     private lateinit var displayNames: List<String>
     private var actualValues: List<String>? = null
