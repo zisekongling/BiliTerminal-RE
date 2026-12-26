@@ -116,6 +116,19 @@ class SettingsTransferTest {
         assertFalse("mid" in target.reads)
     }
 
+    @Test fun onlyAnImportThatEnablesGlassNeedsAWarning() {
+        val key = SettingsKeys.UI_LIQUID_GLASS
+        for (old in listOf(null, false, true)) {
+            for (requested in listOf(null, false, true)) {
+                val store = Store(if (old == null) emptyMap() else mapOf(key to old))
+                val input = if (requested == null) json() else json(key to requested)
+                val plan = SettingsTransfer.plan(SettingsTransfer.decode(input), store)
+                assertEquals(old != true && requested == true, plan.enablesLiquidGlass)
+                assertTrue(store.updates.isEmpty())
+            }
+        }
+    }
+
     @Test fun oneBadKnownValueRejectsBeforeAnyWrites() {
         val store = Store(mapOf(SettingsKeys.MARQUEE_ENABLE to true))
         invalid(SettingsTransfer.Failure.INVALID_SETTING) {

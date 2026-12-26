@@ -3913,6 +3913,9 @@
     <string name="monet_palette_hex">#RRGGBB</string>
     <string name="monet_palette_invalid">请输入六位十六进制色值，如 #FF6699</string>
     <string name="setting_index_liquid_glass">液态玻璃</string>
+    <string name="liquid_glass_enable_title">开启液态玻璃？</string>
+    <string name="liquid_glass_performance_warning">开启液态玻璃可能导致设备发热、界面卡顿。</string>
+    <string name="liquid_glass_enable_anyway">仍然开启</string>
     <string name="desc_setting_index_liquid_glass">各风格都能开启；控件沿用当前风格，背景图和弥散光晕参与折射。开启后旧「玻璃质感」与预设不生效。</string>
     <string name="strict_style_preferences">严格 M3 跟随颜色模式和主题配色，字号随屏宽调整。开启液态玻璃可使用背景图和光晕。切换风格后可调整菜单样式、圆角、描边、行距与字体。</string>
     <string name="liquid_style_preferences">液态玻璃已启用：控件沿用当前风格的形状，背景图与弥散光晕参与折射；旧「玻璃质感」与预设此时不生效。</string>

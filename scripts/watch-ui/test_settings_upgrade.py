@@ -7,7 +7,7 @@ from ci_profiles import check_settings_upgrade
 
 
 class SettingsUpgradeGateTest(unittest.TestCase):
-    def check_result(self, shape, code):
+    def check_result(self, shape, code, glass_code=0):
         scale = "0.75" if shape == "round" else "2.0"
         def adb(*args):
             if args[:2] == ("pm", "clear"):
@@ -16,9 +16,10 @@ class SettingsUpgradeGateTest(unittest.TestCase):
                 return scale
             return ""
         def run(profile, device, cases):
-            self.assertEqual(1, len(cases))
+            self.assertEqual(2, len(cases))
             self.assertTrue(cases[0].endswith("#retiredCalibrationIsAbsentAndOldDataUntouched"))
-            return {} if code is None else {cases[0]: code}
+            self.assertTrue(cases[1].endswith("#confirmBeforeWritingCancelBackAndDisableWithoutPrompt"))
+            return {case: result for case, result in zip(cases, [code, glass_code]) if result is not None}
         with tempfile.TemporaryDirectory() as path, patch("ci_profiles.wait_for_configuration"), patch(
                 "ci_profiles.run_pages", side_effect=run):
             return check_settings_upgrade(adb, shape, Path(path))
@@ -28,3 +29,5 @@ class SettingsUpgradeGateTest(unittest.TestCase):
             self.assertTrue(self.check_result(shape, 0))
             self.assertFalse(self.check_result(shape, 1))
             self.assertFalse(self.check_result(shape, None))
+            self.assertFalse(self.check_result(shape, 0, 1))
+            self.assertFalse(self.check_result(shape, 0, None))

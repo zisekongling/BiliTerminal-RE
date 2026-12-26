@@ -154,6 +154,9 @@ class SettingsTransferActivity : RefreshListActivity() {
                 append('\n').append(getString(R.string.text_settings_transfer_group_count, getString(label), count))
             }
             append("\n\n").append(getString(R.string.desc_settings_transfer_merge))
+            if (plan.enablesLiquidGlass) {
+                append("\n\n").append(getString(R.string.liquid_glass_performance_warning))
+            }
         }
         TerminalDialog.confirm(this, getString(R.string.settings_transfer_import), message,
             confirmText = getString(R.string.btn_settings_transfer_confirm), confirmIsDanger = false) {
