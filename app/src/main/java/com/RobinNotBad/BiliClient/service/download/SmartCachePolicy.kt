@@ -33,5 +33,8 @@ internal object SmartCachePolicy {
     fun fits(limitMb: Int, used: Long, size: Long) =
         limitMb > 0 && used >= 0 && size > 0 && size <= limitMb * 1048576L - used
 
+    fun canResume(nowMs: Long, retryAtMs: Long, limitMb: Int, used: Long, requiredBytes: Long) =
+        nowMs >= retryAtMs && fits(limitMb, used, requiredBytes.coerceAtLeast(1L))
+
     fun recent(created: Long, now: Long) = created in (now - 604800L)..now
 }

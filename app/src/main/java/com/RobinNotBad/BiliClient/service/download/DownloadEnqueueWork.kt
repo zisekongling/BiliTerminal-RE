@@ -95,8 +95,12 @@ internal object DownloadEnqueueWork {
 
             if (automatic) {
                 val id = android.database.DatabaseUtils.longForQuery(database, "SELECT last_insert_rowid()", null)
-                if (!SmartCache.claim(id, aid)) return null
                 database.setTransactionSuccessful()
+                database.endTransaction()
+                if (!SmartCache.claim(id, aid)) {
+                    database.execSQL("delete from download where id=?", arrayOf<Any>(id))
+                    return null
+                }
             }
             return SingleResult.ADDED
         } finally {

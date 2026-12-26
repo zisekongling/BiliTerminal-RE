@@ -69,8 +69,28 @@ internal object SmartCache {
         }
     }
 
+    private const val UNKNOWN_SIZE_RETRY_MS = 1800_000L
+    private const val CAPACITY_RETRY_MS = 300_000L
+
     fun claim(task: Long, aid: Long) = prefs.edit().putLong("id", task).putLong("aid", aid)
-        .putLong("owner", user).remove("wait").commit()
+        .putLong("owner", user).remove("wait").remove("wait_bytes").remove("wait_until").commit()
+
+    private fun clearWait() {
+        prefs.edit().remove("wait").remove("wait_bytes").remove("wait_until").apply()
+    }
+
+    private fun markWait(bytes: Long?) {
+        val edit = prefs.edit().putBoolean("wait", true)
+        val now = System.currentTimeMillis()
+        if (bytes != null && bytes > 0L) {
+            edit.putLong("wait_bytes", bytes).putLong("wait_until", now + CAPACITY_RETRY_MS)
+        } else if (bytes != null) {
+            edit.remove("wait_bytes").putLong("wait_until", now + UNKNOWN_SIZE_RETRY_MS)
+        } else {
+            edit.remove("wait_bytes").remove("wait_until")
+        }
+        edit.apply()
+    }
 
     private fun matches(row: DownloadSection) = row.id == id && row.aid == prefs.getLong("aid", -1L)
 
@@ -79,6 +99,7 @@ internal object SmartCache {
 
     fun completed(row: DownloadSection) {
         if (!matches(row)) return
+        clearWait()
         runCatching {
             val dir = row.peekPath()
             val files = snapshot(dir) ?: return
@@ -101,12 +122,28 @@ internal object SmartCache {
         }
     }
 
-    private fun fits(size: Long, replace: Boolean = false): Boolean {
-        val root = FileUtil.getVideoDownloadPath()
+    private fun measureUsedBytes(root: java.io.File): Long? = runCatching {
         var used = 0L
         root.walkTopDown().onFail { _, error -> throw error }.forEach {
             if (it.isFile) used += it.length()
         }
+        used
+    }.getOrNull()
+
+    private fun canResumeWaiting(): Boolean {
+        val now = System.currentTimeMillis()
+        val retryAt = prefs.getLong("wait_until", 0L)
+        if (now < retryAt) return false
+        val required = prefs.getLong("wait_bytes", 1L)
+        val root = FileUtil.getVideoDownloadPath()
+        val used = measureUsedBytes(root) ?: return false
+        return SmartCachePolicy.canResume(now, retryAt, limit, used, required) ||
+            (recycle && required > 0L && SmartCachePolicy.fits(limit, 0, required))
+    }
+
+    private fun fits(size: Long, replace: Boolean = false): Boolean {
+        val root = FileUtil.getVideoDownloadPath()
+        val used = measureUsedBytes(root) ?: return false
         if (SmartCachePolicy.fits(limit, used, size)) return true
         if (!recycle || !SmartCachePolicy.fits(limit, 0, size)) return false
         if (!replace) return true
@@ -139,8 +176,8 @@ internal object SmartCache {
         val task = rows.firstOrNull(::matches)
         if (task != null && task.state != "error") {
             if (prefs.getLong("owner", -1L) != owner) return
-            if (task.state == "paused" && prefs.getBoolean("wait", false) && fits(1)) {
-                prefs.edit().remove("wait").apply()
+            if (task.state == "paused" && prefs.getBoolean("wait", false) && canResumeWaiting()) {
+                clearWait()
                 DownloadService.resumeDownload(task.id)
             } else if (task.state == "none" || task.state == "downloading") DownloadService.start(task.id)
             return
@@ -188,12 +225,13 @@ internal object SmartCache {
     fun allow(row: DownloadSection, bytes: Long? = null): Boolean {
         if (!matches(row)) return true
         if (ready() && prefs.getLong("owner", -1L) == user && (bytes == null || fits(bytes, true))) {
+            clearWait()
             if (bytes == null) monitor(row)
             return true
         }
-        prefs.edit().putBoolean("wait", true).apply()
+        markWait(bytes)
         DownloadService.pauseDownload(row.id)
-        next = SystemClock.elapsedRealtime() + 300000
+        next = SystemClock.elapsedRealtime() + if (bytes != null && bytes <= 0L) UNKNOWN_SIZE_RETRY_MS else 300000
         return false
     }
 

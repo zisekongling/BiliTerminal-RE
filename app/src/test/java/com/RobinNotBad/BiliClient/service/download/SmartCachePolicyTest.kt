@@ -52,4 +52,11 @@ class SmartCachePolicyTest {
         assertFalse(SmartCachePolicy.recent(1000000 - 604801, 1000000))
         assertFalse(SmartCachePolicy.recent(1000001, 1000000))
     }
+
+    @Test fun resumeRespectsCooldownAndRequiredBytes() {
+        assertFalse(SmartCachePolicy.canResume(1000L, 2000L, 1, 0L, 10L))
+        assertTrue(SmartCachePolicy.canResume(2000L, 2000L, 1, 1048575L, 1L))
+        assertFalse(SmartCachePolicy.canResume(2000L, 2000L, 1, 1048575L, 2L))
+        assertTrue(SmartCachePolicy.canResume(2000L, 0L, 1, 1048575L, 0L))
+    }
 }

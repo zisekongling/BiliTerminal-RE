@@ -574,8 +574,14 @@ class BiliTerminal : Application() {
                     }
                 }
 
+                private var startedActivities = 0
+
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-                override fun onActivityStarted(activity: Activity) {}
+                override fun onActivityStarted(activity: Activity) {
+                    if (startedActivities++ == 0) {
+                        com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(true)
+                    }
+                }
                 override fun onActivityResumed(activity: Activity) {
                     // 26.10.09：崩溃诊断里最有用的一条是「崩溃前用户在干什么」，
                     // 而 Android 10 起应用读不到 logcat（READ_LOGS 是系统权限），只能自己记页面轨迹
@@ -585,7 +591,6 @@ class BiliTerminal : Application() {
                     // 26.10.14：同时留一个弱引用给调试桥——agent 靠它回答「现在停在哪个页面」，
                     // 这是纯 UI 自动化做不到的（手表上 uiautomator 又慢又常拿不到窗口）。
                     resumedActivity.onResumed(activity)
-                    com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(true)
                     // 26.10.25：检查更新结果可能在启动页期间就返回，那时不能直接跳更新页
                     // （会被启动页随后的首屏盖住），挂起到这里——首屏 resumed 后再打开。
                     tryShowAutoOpenUpdatePage()
@@ -596,10 +601,14 @@ class BiliTerminal : Application() {
 
                 override fun onActivityPaused(activity: Activity) {
                     resumedActivity.onPaused(activity)
-                    com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(false)
                     OptionalFeatures.onAppOptionalActivityPaused(activity)
                 }
-                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivityStopped(activity: Activity) {
+                    if (--startedActivities <= 0) {
+                        startedActivities = 0
+                        com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(false)
+                    }
+                }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
                 override fun onActivityDestroyed(activity: Activity) {}
             })

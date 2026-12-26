@@ -59,7 +59,7 @@
     <!-- 四个指标块 -->
     <string name="watch_report_insight_title">你是怎么看视频的？</string>
     <string name="watch_report_tile_peak">看得最久的时段</string>
-    <string name="watch_report_tile_peak_hour_range">%2$d 到 %1$d 时</string>
+    <string name="watch_report_tile_peak_hour_range">%1$d 到 %2$d 时</string>
     <string name="watch_report_tile_peak_share">占观看时间的 %1$d%%</string>
     <string name="watch_report_tile_none">—</string>
     <string name="watch_report_percent_value">%1$d%%</string>
