@@ -107,7 +107,10 @@ class SettingsAdapter(
          */
         val readValue: (() -> Boolean)? = null,
         val onChange: (Boolean) -> Unit = { _ -> }
-    )
+    ) {
+        /** 开启前可选的确认步骤：只有明确确认才允许写入；取消不需要回滚。 */
+        var confirmEnable: ((() -> Unit) -> Unit)? = null
+    }
 
     class InputExtra(
         val save: (String) -> Unit,
@@ -381,14 +384,28 @@ class SettingsAdapter(
                 settingSection.defaultValue.toBoolean()
             )
             if (strict) itemView.isActivated = switchMaterial.isChecked
-            switchMaterial.setOnCheckedChangeListener { _, isChecked ->
-                if (strict) itemView.isActivated = isChecked
+            fun commit(isChecked: Boolean) {
                 SharedPreferencesUtil.putBoolean(settingSection.id, isChecked)
                 if (isChecked && settingSection.oppositeKey != null) {
                     SharedPreferencesUtil.putBoolean(settingSection.oppositeKey, false)
                 }
                 adapter?.onSettingChanged?.invoke(settingSection.id, isChecked)
-                (settingSection.extra as? SwitchExtra)?.onChange?.invoke(isChecked)
+                extra?.onChange?.invoke(isChecked)
+            }
+            switchMaterial.setOnCheckedChangeListener { _, isChecked ->
+                val confirm = extra?.confirmEnable
+                if (isChecked && confirm != null) {
+                    // 控件先自行切换才会回调；立刻按原值回显，不写盘、不刷新主题。
+                    bind(settingSection)
+                    confirm {
+                        commit(true)
+                        // 弹窗期间视图可能已复用，不能改到别的开关。
+                        if (this.settingSection === settingSection) bind(settingSection)
+                    }
+                } else {
+                    if (strict) itemView.isActivated = isChecked
+                    commit(isChecked)
+                }
             }
         }
 

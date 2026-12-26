@@ -134,8 +134,11 @@ def check_typography_matrix(adb, output):
 
 
 def check_settings_upgrade(adb, shape, output):
-    """每个屏形抽一档，升级旧档不应改变设置或重新引入升级设置。"""
-    suite = PACKAGE + "ScreenSettingsUpgradeDeviceTest#retiredCalibrationIsAbsentAndOldDataUntouched"
+    """每种屏形抽一档，检查升级及打开设置页时不会擅自改动用户偏好。"""
+    suites = [PACKAGE + case for case in (
+        "ScreenSettingsUpgradeDeviceTest#retiredCalibrationIsAbsentAndOldDataUntouched",
+        "LiquidGlassConfirmationTest#confirmBeforeWritingCancelBackAndDisableWithoutPrompt",
+    )]
     profile = load_profiles()[{"round": "round-466-320", "square": "square-378x496-320"}[shape]]
     dims = f'{profile["width_px"]}x{profile["height_px"]}'
     output.mkdir(parents=True, exist_ok=True)
@@ -150,7 +153,8 @@ def check_settings_upgrade(adb, shape, output):
             adb("settings", "put", "system", "font_scale", scale)
             if abs(float(adb("settings", "get", "system", "font_scale").strip()) - float(scale)) > .001:
                 return False
-            if run_pages(profile, adb, [suite]).get(suite) != 0:
+            results = run_pages(profile, adb, suites)
+            if any(results.get(case) != 0 for case in suites):
                 return False
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"升级设置测试未完成：{exc}")

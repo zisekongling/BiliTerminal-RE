@@ -372,6 +372,7 @@ object SettingsTransfer {
         val skipped: Int
     ) {
         val hasChanges: Boolean get() = writes.isNotEmpty()
+        val enablesLiquidGlass: Boolean get() = writes[SettingsKeys.UI_LIQUID_GLASS] == true
     }
 
     /** 预览在读取文件后产生，目标设置变了则确认时拒绝陈旧预览。 */

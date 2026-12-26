@@ -469,7 +469,17 @@ class SettingGroupActivity : RefreshListActivity() {
         enabled: Boolean = true,
         onChange: ((Boolean) -> Unit)? = null
     ) {
-        val extra = if (onChange != null) SettingsAdapter.SwitchExtra(onChange = onChange) else null
+        val extra = onChange?.let { SettingsAdapter.SwitchExtra(onChange = it) }
+        if (key == SettingsKeys.UI_LIQUID_GLASS) {
+            extra?.confirmEnable = { confirmed ->
+                TerminalDialog.confirm(
+                    this, getString(R.string.liquid_glass_enable_title),
+                    getString(R.string.liquid_glass_performance_warning),
+                    confirmText = getString(R.string.liquid_glass_enable_anyway),
+                    confirmIsDanger = false, onConfirm = confirmed
+                ).show()
+            }
+        }
         val section = SettingSection("switch", name, key, desc ?: "", default.toString(), extra)
         section.enabled = enabled
         sections.add(section)
