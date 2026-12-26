@@ -60,6 +60,15 @@
             android:textStyle="bold"
             android:textSize="?attr/reBiliTextSizeCardTitle" />
 
+        <TextView
+            android:id="@+id/comment_mode_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textAppearance="@style/TextAppearance.ReBili.CardCaption"
+            android:textSize="?attr/reBiliTextSizeCardCaption"
+            android:visibility="gone" />
+
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/exclusiveTip"
             android:layout_width="match_parent"
