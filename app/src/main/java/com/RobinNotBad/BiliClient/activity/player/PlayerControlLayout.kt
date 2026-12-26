@@ -393,11 +393,12 @@ private fun PlayerActivity.initButtonSlots() {
  * 取当前 qn 在 [qnStrList] 里的名字，只留分辨率那一段（「1080P 高清」→「1080P」）。
  */
 private fun PlayerActivity.currentQualityLabel(): String? {
-    val names = qnStrList ?: return null
-    val values = qnValueList ?: return null
-    val index = values.indexOf(currentQuality)
-    if (index < 0 || index >= names.size) return null
-    return names[index].substringBefore(' ').trim().takeIf { it.isNotEmpty() }
+    val online = isOnlineVideo && !isLiveMode && !isAudioOnlyMode
+    val qn = if (online) actualVodQuality() else currentQuality
+    if (qn <= 0) return null
+    val index = qnValueList?.indexOf(qn) ?: -1
+    return qnStrList?.getOrNull(index)?.substringBefore(' ')?.trim()?.takeIf { it.isNotEmpty() }
+        ?: if (online) com.RobinNotBad.BiliClient.player.DashRoutingPolicy.qnName(qn, dashQnHeights[qn] ?: 0) else null
 }
 
 internal fun PlayerActivity.applyPlayerButtonLayout() {
