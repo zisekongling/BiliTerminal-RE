@@ -145,6 +145,11 @@ object OptionalFeatures {
         holderMethod("inputZoomEnabled", Integer.TYPE)?.invoke(null, kind) == true
     }.getOrDefault(false)
 
+    /** 只在缩放事件已被识别后映射其轴值；没有可选实现的旧包按原方向处理。 */
+    fun inputZoomAxis(axis: Float): Float = runCatching {
+        holderMethod("inputZoomAxis", java.lang.Float.TYPE)?.invoke(null, axis) as? Float
+    }.getOrNull() ?: axis
+
     /** 某类页面的每格缩放倍数。 */
     fun inputZoomStep(kind: Int): Float = runCatching {
         holderMethod("inputZoomStep", Integer.TYPE)?.invoke(null, kind) as? Float
