@@ -16,6 +16,8 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.activity.base.RefreshListFragment
 import com.RobinNotBad.BiliClient.adapter.ReplyAdapter
 import com.RobinNotBad.BiliClient.api.ReplyApi
+import com.RobinNotBad.BiliClient.api.ReplySectionMode
+import com.RobinNotBad.BiliClient.activity.video.info.VideoInfoActivity
 import com.RobinNotBad.BiliClient.event.ReplyEvent
 import com.RobinNotBad.BiliClient.model.Reply
 import com.RobinNotBad.BiliClient.model.UserInfo
@@ -570,6 +572,12 @@ class ReplyFragment : RefreshListFragment() {
         val requestedSort = sort
         val requestedType = type
         val initialCount = count
+        // #781：只向普通视频详情汇报本视频的主楼首页；楼层定位、翻页和换类型兜底不作证。
+        val videoHost = activity as? VideoInfoActivity
+        videoHost?.updateCommentMode(aid, ReplySectionMode.UNKNOWN)
+        val host = videoHost?.takeIf {
+            requestedType == ReplyApi.REPLY_TYPE_VIDEO && requestedSeek <= 0 && aid > 0
+        }
         account = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
         setRefreshing(true)
         CenterThreadPool.run {
@@ -607,11 +615,20 @@ class ReplyFragment : RefreshListFragment() {
                 var workingSort = requestedSort
                 var fetchedCount = initialCount
                 var list = ArrayList<Reply>()
-                var pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list)
+                var sectionMode = ReplySectionMode.UNKNOWN
+                val reader = if (host == null) null else ReplyApi.SectionModeListener { sectionMode = it }
+                var pageState = ReplyApi.getRepliesLazy(aid, requestedSeek, "", workingType, workingSort, list, reader)
+                if (host != null && sectionMode != ReplySectionMode.UNKNOWN) {
+                    runOnUiThread {
+                        if (generation == loadGeneration && this.aid == aid && activity === host) {
+                            host.updateCommentMode(aid, sectionMode)
+                        }
+                    }
+                }
                 var result = pageState.first
 
                 // 计数兜底：列表接口不一定给出总数，补一次用来判断"空列表到底是真没有还是没刷出来"
-                if (fetchedCount <= 0 && requestedSeek <= 0) {
+                if (sectionMode != ReplySectionMode.CLOSED && fetchedCount <= 0 && requestedSeek <= 0) {
                     try {
                         val declared = ReplyApi.getReplyCount(aid, workingType)
                         if (declared > 0) fetchedCount = declared.toInt()
@@ -660,7 +677,8 @@ class ReplyFragment : RefreshListFragment() {
                         ensureReplyAdapter()
                         setRefreshing(false)
                         if (replyList!!.isEmpty()) {
-                            setEmptyHint(getString(R.string.reply_port_empty_retry))
+                            setEmptyHint(getString(if (sectionMode == ReplySectionMode.CLOSED)
+                                R.string.text_reply_mode_closed else R.string.reply_port_empty_retry))
                         } else {
                             setEmptyHint(null)
                             MsgUtil.showMsgLong(getString(R.string.reply_port_local_only))

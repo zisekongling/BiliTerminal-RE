@@ -4844,4 +4844,6 @@
     <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
     <string name="smart_audio">自动缓存仅下载音频</string>
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
+    <string name="text_reply_mode_curated">已开启评论精选，新评论经 UP 主选中后公开</string>
+    <string name="text_reply_mode_closed">评论区已关闭</string>
 </resources>

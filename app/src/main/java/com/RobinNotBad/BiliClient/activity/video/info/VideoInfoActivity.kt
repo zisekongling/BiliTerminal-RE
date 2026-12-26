@@ -7,6 +7,9 @@ import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.MutableLiveData
+import com.RobinNotBad.BiliClient.api.ReplySectionMode
 import androidx.viewpager.widget.ViewPager
 import com.RobinNotBad.BiliClient.BiliTerminal
 import com.RobinNotBad.BiliClient.R
@@ -34,6 +37,13 @@ class VideoInfoActivity : BaseActivity() {
 
     private var aid: Long = 0
     private var bvid: String? = null
+    private val observedCommentMode = MutableLiveData<Pair<Long, ReplySectionMode>>()
+    internal val commentMode: LiveData<Pair<Long, ReplySectionMode>> get() = observedCommentMode
+
+    internal fun updateCommentMode(oid: Long, mode: ReplySectionMode) {
+        if (oid == aid && contentFragment is VideoInfoFragment) observedCommentMode.value = oid to mode
+    }
+
 
     private var fragmentList: MutableList<Fragment>? = null
     var replyFragment: ReplyFragment? = null
