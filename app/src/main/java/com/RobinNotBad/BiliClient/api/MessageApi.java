@@ -172,12 +172,16 @@ public class MessageApi {
     }
 
     public static JSONObject getUnread() throws IOException, JSONException {
-        JSONObject data = getUnreadData();
+        return noticeCounts(getUnreadData());
+    }
+
+    /** 缺字段与明确的 0 不同；只影响分类快照，不改变菜单统计口径。 */
+    static JSONObject noticeCounts(JSONObject data) throws JSONException {
         JSONObject jsonObject = new JSONObject();
-        jsonObject.put("at", data.optInt("at", 0));
-        jsonObject.put("like", data.optInt("like", 0));
-        jsonObject.put("reply", data.optInt("reply", 0));
-        jsonObject.put("system", data.optInt("sys_msg", 0));
+        jsonObject.put("at", data.optInt("at", -1));
+        jsonObject.put("like", data.optInt("like", -1));
+        jsonObject.put("reply", data.optInt("reply", -1));
+        jsonObject.put("system", data.optInt("sys_msg", -1));
         return jsonObject;
     }
 
@@ -218,9 +222,22 @@ public class MessageApi {
     }
 
     public static int checkPrivateMsgUnread() throws IOException, JSONException {
+        return checkPrivateMsgUnread(false);
+    }
+
+    /** 消息页要据此判断是否仍有未加载私信，缺字段时不能猜测已读。 */
+    public static int checkPrivateMsgUnread(boolean requireKnownCounts) throws IOException, JSONException {
         String url = "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread";
         JSONObject data = requireUnreadData(NetWorkUtil.getJson(url));
-        return parsePrivateUnread(data);
+        return requireKnownCounts ? requirePrivateUnread(data) : parsePrivateUnread(data);
+    }
+
+    static int requirePrivateUnread(JSONObject data) throws JSONException {
+        if (data.optInt("follow_unread", -1) < 0 || data.optInt("unfollow_unread", -1) < 0) {
+            throw new JSONException("缺少私信未读数");
+        }
+        long sum = (long) data.getInt("follow_unread") + data.getInt("unfollow_unread");
+        return (int) Math.min(sum, Integer.MAX_VALUE);
     }
 
     public static int checkGroupMsgUnread() throws IOException, JSONException {
@@ -721,21 +738,47 @@ public class MessageApi {
      * @return 接口返回码，0 表示成功；没有可读条目时也回 0（无事可做不算失败）
      */
     public static int acknowledgeSystem() throws IOException, JSONException {
+        return acknowledgeSystem(false, () -> true);
+    }
+
+    /** 批量置读已知有系统未读时，取不到游标不能当作置读成功。 */
+    public static int acknowledgeSystem(boolean requireCursor, ReadAccountGuard guard)
+            throws IOException, JSONException {
+        return acknowledgeSystem(requireCursor, guard, MessageApi::fetchSystemNotices,
+                cursor -> NetWorkUtil.getJson(
+                        SYSTEM_FEED + "update_cursor?cursor=" + cursor + "&has_up=0&build=0&mobi_app=web",
+                        sysNoticeHeaders()));
+    }
+
+    public interface ReadAccountGuard {
+        boolean isCurrent();
+    }
+
+    interface SystemNoticeQuery {
+        JSONObject fetch(String path) throws IOException, JSONException;
+    }
+
+    interface SystemNoticeAck {
+        JSONObject write(long cursor) throws IOException, JSONException;
+    }
+
+    /** 测试可注入两段只读响应与写入回执；不需要真实账号。失败不能被无游标或另一段成功吞掉。 */
+    static int acknowledgeSystem(boolean requireCursor, ReadAccountGuard guard,
+                                 SystemNoticeQuery query, SystemNoticeAck ack)
+            throws IOException, JSONException {
         long cursor = 0;
         for (String path : new String[]{"query_user_notify?page_size=20", "query_unified_notify?page_size=10"}) {
-            JSONObject response = fetchSystemNotices(path);
+            if (!guard.isCurrent()) return -1;
+            JSONObject response = query.fetch(path);
             int code = response.optInt("code", -1);
-            if (code != 0) {
-                Logu.w("MessageApi", "系统通知请求失败: " + path + " code=" + code);
-                continue;
-            }
+            if (code != 0) return code;
+            if (requireCursor && response.optJSONObject("data") == null) return -1;
             cursor = Math.max(cursor, maxCursorOf(parseSystemNotices(response)));
         }
-        if (cursor <= 0) return 0;
-        JSONObject result = NetWorkUtil.getJson(
-                SYSTEM_FEED + "update_cursor?cursor=" + cursor + "&has_up=0&build=0&mobi_app=web",
-                sysNoticeHeaders());
-        return result.optInt("code", -1);
+        if (!guard.isCurrent()) return -1;
+        if (cursor <= 0) return requireCursor ? -1 : 0;
+        JSONObject result = ack.write(cursor);
+        return guard.isCurrent() ? result.optInt("code", -1) : -1;
     }
 
     /** 响应里的数字字段可能给字符串，parse 不出来按 0 算。 */
