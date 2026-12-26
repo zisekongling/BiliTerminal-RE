@@ -31,8 +31,8 @@ object DashRoutingPolicy {
         if (servedQn != QualityAccessPolicy.QN_1080P60) return null
         if (!requestHardware) return DecoderOptions(frameDrop = 1L, mediaCodecSync = 0L)
         if (is32Bit && videoCodecId == 7) {
-            // 旧 IJK 在准备阶段读取 framedrop。加速时由音频主时钟定速，允许硬解跳过
-            // 已迟到的帧，最多连续早丢 3 帧（4 倍速），避免逐帧提交把画面拖回 1 倍。
+            // 准备阶段配置音频主时钟下的追帧。ARMv7 另有送解前筛帧，
+            // 启用后将解码输出端的连续早丢上限降至 1 帧。
             return DecoderOptions(frameDrop = 3L, mediaCodecSync = 0L, followVideo = true)
         }
         return DecoderOptions(frameDrop = 0L, mediaCodecSync = 1L)

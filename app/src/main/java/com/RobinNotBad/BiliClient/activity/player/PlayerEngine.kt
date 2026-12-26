@@ -387,7 +387,14 @@ private fun PlayerActivity.setDashSource(mp: IjkMediaPlayer, route: DashRoute) {
             "framedrop=${options.frameDrop} mediacodec-sync=${options.mediaCodecSync}")
     }
     if (!isPgcPlayback()) mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "video-preroll-frames", 4L)
-    if (options?.followVideo == true) vodRouting.audioFollower = DashAudioFollower()
+    if (options?.followVideo == true) {
+        vodRouting.audioFollower = DashAudioFollower()
+        // 仅 ARMv7 内核实现了 AVC 送解前筛帧。通用包按进程加载的库目录判断。
+        @Suppress("DEPRECATION")
+        val armV7 = applicationInfo.nativeLibraryDir?.endsWith("/arm") == true ||
+            android.os.Build.CPU_ABI == "armeabi-v7a"
+        if (armV7) mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "rebili-avc-pace", 1L)
+    }
     mp.setDataSource(proxy.url(route.compat))
     Logu.w("播放", "DASH>回环代理 ${pair.label} 兼容=${route.compat} 时长=${pair.durationMs}ms " +
         "候选 V${pair.videos.size} A${pair.audios.size}")
