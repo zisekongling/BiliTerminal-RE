@@ -187,7 +187,7 @@ class UpdateActivity : BaseActivity() {
         retryBtn.setOnClickListener {
             // 内测模式下重试要重新解析：分享站的下载地址带签名/时间窗，旧地址可能已经失效
             if (betaCode != null) {
-                resolveBeta(retryOnlySave, retryTargetDir)
+                resolveBeta(retry = true)
             } else {
                 startDownload(retryOnlySave, retryTargetDir)
             }
@@ -241,8 +241,8 @@ class UpdateActivity : BaseActivity() {
         }
     }
 
-    /** 可选口令模式：通过私有侧解析口令并直接下载或展示文本。 */
-    private fun resolveBeta(onlySave: Boolean = false, targetDir: File? = null) {
+    /** 可选口令模式：解析后展示操作选项或文本，只有重试才继续上一次下载。 */
+    private fun resolveBeta(retry: Boolean = false) {
         val code = betaCode ?: return
         showLoading(true, OptionalFeatures.optionalBetaCheckingText(this))
         val handled = OptionalFeatures.resolveOptionalBetaShare(
@@ -260,7 +260,7 @@ class UpdateActivity : BaseActivity() {
                     if (isFinishing || isDestroyed) return
                     updateConfig = UpdateConfig(0, fileName, null, downloadUrl, false)
                     showBetaInfo(title, versionLine, desc)
-                    startDownload(onlySave, targetDir)
+                    if (retry) startDownload(retryOnlySave, retryTargetDir)
                 }
 
                 override fun onText(title: String, loadingText: String, downloadUrl: String) {
@@ -313,9 +313,20 @@ class UpdateActivity : BaseActivity() {
         versionNameText.text = versionLine
         contentText.text = desc
 
+        findViewById<TextView>(R.id.pageName).apply {
+            setText(R.string.btn_exit)
+            // 圆屏顶栏默认居中，让退出按钮靠安全区域左侧，避免贴到圆弧外。
+            if (maxWidth in 1 until Int.MAX_VALUE) minWidth = maxWidth
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+        }
         descScroll.visibility = View.VISIBLE
-        buttonContainer.visibility = View.GONE
+        buttonContainer.visibility = View.VISIBLE
         progressContainer.visibility = View.GONE
+        cancelBtn.visibility = View.GONE
+        downloadBtn.visibility = View.VISIBLE
+        (downloadBtn as TextView).setText(R.string.btn_download)
+        (downloadBtn.layoutParams as android.view.ViewGroup.MarginLayoutParams).marginStart = 0
+        saveBtn.visibility = View.VISIBLE
     }
 
     private fun showLoading(show: Boolean, text: String? = null) {
