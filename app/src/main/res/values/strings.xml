@@ -4657,6 +4657,7 @@
     <string name="audio_queue_batch_cache_no_folder">不建文件夹</string>
     <string name="audio_queue_batch_cache_folder_hint">请输入文件夹名称</string>
     <string name="audio_queue_batch_cache_folder_invalid">文件夹名称无效（不能为空、超 30 字或含非法字符）</string>
+    <string name="audio_queue_batch_cache_no_video">所选曲目中没有可缓存的视频音轨</string>
     <string name="audio_queue_batch_cache_all_local">选中的曲目均为本地缓存，无需重复下载</string>
     <string name="audio_queue_batch_cache_starting">正在解析并提交 %1$d 首纯音频缓存…</string>
     <string name="audio_queue_batch_cache_summary">已入队 %1$d 首，已缓存 %2$d 首，失败 %3$d 首</string>

@@ -116,7 +116,7 @@ object AudioPrefetchManager {
     /** 解析某条在线曲目的最优 DASH 音频流候选列表（优先走 10 分钟内存缓存）。 */
     fun resolveAudioStream(track: AudioTrack, forceRefresh: Boolean = false): ResolvedAudioStream? {
         if (track.isLocal) return null
-        if (track.isAu) return resolveAuAudioStream(track.audioSid, forceRefresh)
+        if (track.isAu) return resolveAuAudioStream(track.effectiveAudioSid, forceRefresh)
         var aid = track.aid
         var cid = track.cid
         if (cid <= 0L && aid > 0L) {
