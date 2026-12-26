@@ -1,10 +1,7 @@
 package com.RobinNotBad.BiliClient.util.view
 
-import android.content.Context
 import android.view.View
 import android.view.ViewGroup
-import com.RobinNotBad.BiliClient.util.SettingsKeys
-import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import java.util.WeakHashMap
 
 /**
@@ -30,13 +27,7 @@ import java.util.WeakHashMap
  * 因此调用方必须**同时**把页面级横向留白清零（只留纵向），否则 band 与 `safe()` 会叠加。
  * 见 [com.RobinNotBad.BiliClient.activity.base.BaseActivity] 的 `refreshWindowBoundsAndUserPadding`。
  *
- * <h3>与圆屏开关的关系</h3>
- * 有校准时，留白只由校准决定，圆屏开关（`SettingsKeys.UI_ROUND`）不再参与留白计算；
- * 它继续控制与轮廓无关的排版行为（圆屏列表效果、底栏样式、顶栏动作排布、菜单网格列数）。
- * 没有校准时本类整体不生效，行为与从前完全一致。
- *
- * <h3>零开销</h3>
- * 没有校准、或「按带适配」开关关掉时，[install] 直接返回，连监听都不挂。
+ * 仅在采用轮廓适配的阅读页安装；其他页面不挂监听。
  * 只改左右 padding、不改高度，所以各行的纵向区间不会因为本类而移动，一轮即可收敛。
  * 已适配的控件把基准 padding 记下来，重复布局时值不变就不再 `setPadding`，不会引发反复 relayout。
  */
@@ -52,13 +43,6 @@ object ScreenBand {
     private val installed = WeakHashMap<View, Boolean>()
 
     private class State(val base: IntArray, val applied: IntArray)
-
-    /** 一次适配用到的几何；校准串变了（转屏、重新校准）就重算。 */
-    private class Geometry(
-        val raw: String?,
-        val profile: ScreenProfile,
-        val floor: ScreenProfile.Horizontal
-    )
 
     // ------------------------------------------------------------------ 纯函数（可单测）
 
@@ -87,12 +71,6 @@ object ScreenBand {
     /** 是不是允许铺满的控件（视频画面）。 */
     fun isFullBleed(className: String): Boolean = BandTraversal.isFullBleed(className)
 
-    /** 是否启用按带适配：有校准、且开关打开。 */
-    fun enabled(context: Context, profile: ScreenProfile?): Boolean {
-        if (profile == null) return false
-        return SharedPreferencesUtil.getBoolean(SettingsKeys.UI_ROUND_BAND, true)
-    }
-
     // ------------------------------------------------------------------ 落地
 
     /** 手动豁免一个控件（整棵子树不参与 band）。 */
@@ -106,36 +84,12 @@ object ScreenBand {
         view.setPadding(state.base[0], state.base[1], state.base[2], state.base[3])
     }
 
-    /**
-     * 给一棵子树挂上按带适配。挂在 `android.R.id.content`（页面）或弹窗内容根上。
-     *
-     * 没有校准 / 开关关掉时直接返回，不挂监听。校准串变了（转屏、重新校准）会自动换几何。
-     */
-    fun install(root: View, context: Context) {
-        if (ScreenCalibration.current(context) == null) return
-        if (!enabled(context, ScreenCalibration.current(context))) return
+    /** 在阅读页铺开各可见行，不观察或读取任何本地校准设置。 */
+    fun install(root: View, profile: ScreenProfile, padding: RoundInsets.PaddingPercents) {
         if (installed.put(root, true) != null) return
-        var geometry = geometryOf(context) ?: return
-        val observer = root.viewTreeObserver
-        observer.addOnGlobalLayoutListener {
-            if (ScreenCalibration.raw != geometry.raw) {
-                geometry = geometryOf(context) ?: return@addOnGlobalLayoutListener
-            }
-            apply(root, geometry.profile, geometry.floor)
-        }
-        // 立刻扫一轮：首帧之前就能把 band 落到已经量好的控件上
-        root.post {
-            if (ScreenCalibration.raw != geometry.raw) {
-                geometry = geometryOf(context) ?: return@post
-            }
-            apply(root, geometry.profile, geometry.floor)
-        }
-    }
-
-    private fun geometryOf(context: Context): Geometry? {
-        val profile = ScreenCalibration.current(context) ?: return null
-        if (!enabled(context, profile)) return null
-        return Geometry(ScreenCalibration.raw, profile, profile.horizontalFloor(PaddingSettings.readPercents()))
+        val floor = profile.horizontalFloor(padding)
+        root.viewTreeObserver.addOnGlobalLayoutListener { apply(root, profile, floor) }
+        root.post { apply(root, profile, floor) }
     }
 
     /** 对一棵子树做一轮按带适配；返回本轮是否改过任何控件的 padding。 */

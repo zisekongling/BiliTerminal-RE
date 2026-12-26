@@ -7,19 +7,10 @@ package com.RobinNotBad.BiliClient.util
  * 已在 [SharedPreferencesUtil] 中定义的 key 不重复声明，直接复用其常量。
  */
 object SettingsKeys {
+    // 已撤下的设备私有键，仅用于升级/排除迁移的回归，不再读写。
     const val SCREEN_PROFILE = "screen_profile_v1"
-
-    /**
-     * 上一份可用的校准串（写主键前先落这里）。
-     *
-     * 主键写坏、或用户误存了一份不合适的配置时，设置页可以提供「恢复上一份」。
-     */
     const val SCREEN_PROFILE_BACKUP = "screen_profile_backup"
-
-    /** 分辨率变化后按比例换算过、还没经用户确认（设置页要提示）。 */
     const val SCREEN_PROFILE_PENDING = "screen_profile_pending"
-
-    /** 最近一次自动回退 / 清除留下的提示（空串表示没有）。 */
     const val SCREEN_PROFILE_NOTICE = "screen_profile_notice"
 
     // ==================== 账号 ====================
@@ -63,14 +54,6 @@ object SettingsKeys {
     const val FONT_SIZE_SCALE = "font_size_scale"
 
     const val UI_ROUND = "player_ui_round"
-    /**
-     * 按带适配（屏幕校准的配套开关，默认开）：只在**存在屏幕校准**时生效。
-     *
-     * 开着时每个控件按自己的纵向区间取 `ScreenProfile.band(yTop, yBottom)` 的左右内缩，
-     * 页面级只保留纵向留白；关掉就退回「整页吃内接安全框 `safe()`」的旧行为。
-     * 没有校准时这个键没有任何作用。
-     */
-    const val UI_ROUND_BAND = "ui_round_band"
     /**
      * 顶栏灵动岛（26.11.08 新增，26.11.08 晚些时候与「圆屏适配」解耦）：把顶栏的时钟位改成
      * 轮流显示播放中 / 下载中 / 未读 / 电量 / 公告的信息岛，空闲时显示时间。

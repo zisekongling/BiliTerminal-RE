@@ -10,6 +10,13 @@ class ReadingBandTest {
                      x: Int = 0, end: Int = 466, pad: RoundInsets.PaddingPercents = zero) =
         ReadingBand.local(p, p.safe(pad), p.horizontalFloor(pad), vt, vb, t, b, x, end)
 
+    @Test fun roundReadingDoesNotReuseRetiredAsymmetricBounds() {
+        val stale = ScreenProfile(466,466,0,ScreenProfile.Shape.ROUNDED,left=23,right=12,radii=listOf(23,12,4,8))
+        assertEquals(circle, ReadingBand.physicalContour(stale))
+        assertEquals(ScreenProfile.Shape.ELLIPSE, ReadingBand.physicalContour(ScreenProfile(378,496,1))?.shape)
+        assertNull(ReadingBand.physicalContour(ScreenProfile(0,0,0)))
+    }
+
     @Test fun longDocumentUsesViewportNotTotalHeightOrScrollOffset() {
         val broken = circle.band(110, 770)
         assertEquals(0, 466 - broken.left - broken.right)

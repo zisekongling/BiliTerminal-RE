@@ -72,9 +72,6 @@ import com.RobinNotBad.BiliClient.util.SplashTextPolicy
 import com.RobinNotBad.BiliClient.util.TerminalDialog
 import com.RobinNotBad.BiliClient.util.TopbarLongPressPrefs
 import com.RobinNotBad.BiliClient.util.UiScaleInput
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
-import com.RobinNotBad.BiliClient.util.view.CalibrationRecoveryPolicy
-import com.RobinNotBad.BiliClient.util.view.ScreenProfile
 import com.RobinNotBad.BiliClient.util.UpdateChannel
 import com.RobinNotBad.BiliClient.util.UpdateManager
 import com.RobinNotBad.BiliClient.util.VipDailyExperience
@@ -276,7 +273,6 @@ class SettingGroupActivity : RefreshListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (savedInstanceState != null) intent.removeExtra(CalibrationGuidePolicy.OPEN)
         val groupType = intent.getStringExtra("group_type")
         val groupTitle = intent.getStringExtra("group_title") ?: ""
         if (groupType == null) {
@@ -663,7 +659,7 @@ class SettingGroupActivity : RefreshListActivity() {
         }
         for (node in AppearanceTree.visibleNodesOf(groupId)) {
             renderNode(node)
-            if (node.effect == AppearanceTree.Effect.CALIBRATION_STATE) {
+            if (node.effect == AppearanceTree.Effect.PADDING_TRIPLE) {
                 sections.addAll(OptionalFeatures.optionalLayoutExtraSections(this))
             }
             if (strict && node.effect == AppearanceTree.Effect.UI_STYLE) {
@@ -752,29 +748,6 @@ class SettingGroupActivity : RefreshListActivity() {
             )
         )
         AppearanceTree.DynDesc.NONE -> if (node.desc != 0) getString(node.desc) else null
-        // 校准读出来的状态直接写在行描述里：损坏 / 待确认 / 已回退不必点进去才知道
-        AppearanceTree.DynDesc.CALIBRATION_STATE -> calibrationStateLine()
-    }
-
-    /** 「校准状态与修复」那一行的描述。读状态本身幂等（换算与自动回退都在读取时做完）。 */
-    private fun calibrationStateLine(): String {
-        val state = ScreenCalibration.state(this)
-        return when (state.status) {
-            ScreenCalibration.Status.NONE -> getString(R.string.cal_state_none)
-            ScreenCalibration.Status.OK -> {
-                val p = state.profile
-                if (p == null) getString(R.string.cal_state_none)
-                else getString(R.string.cal_state_ok, p.width, p.height, shapeName(p.shape))
-            }
-            ScreenCalibration.Status.PENDING -> getString(R.string.cal_state_pending)
-            ScreenCalibration.Status.CORRUPT -> getString(R.string.cal_state_corrupt)
-            ScreenCalibration.Status.AUTO_CLEARED -> getString(R.string.cal_state_auto_cleared)
-        }
-    }
-
-    private fun shapeName(shape: ScreenProfile.Shape): String {
-        val names = resources.getStringArray(R.array.cal_shapes)
-        return names.getOrNull(shape.ordinal) ?: names.firstOrNull().orEmpty()
     }
 
     private fun defaultOf(node: AppearanceTree.Node): String = when (node.effect) {
@@ -880,7 +853,6 @@ class SettingGroupActivity : RefreshListActivity() {
                 refresh()
             }
             // 开关本身已由 SettingsAdapter 落盘；按带与整页安全框取的是不同的留白，必须重建
-            AppearanceTree.Effect.CALIBRATION_BAND -> recreateAfterSwitchAnim()
             AppearanceTree.Effect.IMMERSIVE -> ImmersiveMode.apply(this)
             AppearanceTree.Effect.PAGE_MOTION -> PageMotion.apply(this)
             else -> Unit
@@ -1015,32 +987,6 @@ class SettingGroupActivity : RefreshListActivity() {
         SharedPreferencesUtil.putInt(key, value)
     }
 
-    private var calibrationDialog: CalibrationDialog? = null
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus && intent.getStringExtra("group_type") == AppearanceTree.GROUP_LAYOUT &&
-            intent.getBooleanExtra(CalibrationGuidePolicy.OPEN, false)) {
-            intent.removeExtra(CalibrationGuidePolicy.OPEN)
-            openCalibration()
-        }
-    }
-
-    private fun openCalibration() {
-        CalibrationRegionOverlay.stop()
-        if (isFinishing || isDestroyed || calibrationDialog?.isShowing == true) return
-        calibrationDialog = CalibrationDialog(this).apply {
-            setOnDismissListener { calibrationDialog = null }
-            show()
-        }
-    }
-
-    override fun onDestroy() {
-        calibrationDialog?.dismiss()
-        calibrationDialog = null
-        super.onDestroy()
-    }
-
     private fun onNavEffect(node: AppearanceTree.Node) {
         when (node.effect) {
             AppearanceTree.Effect.MONET_PALETTE -> {
@@ -1053,10 +999,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.PICK_FONT -> pickFontFile()
             AppearanceTree.Effect.UI_SIZE -> showUiSizeDialog()
             AppearanceTree.Effect.FONT_SIZE_SCALE -> showFontSizeScaleDialog()
-            AppearanceTree.Effect.CALIBRATION -> openCalibration()
-            AppearanceTree.Effect.CALIBRATION_REGION ->
-                CalibrationRegionOverlay.toggle(this)
-            AppearanceTree.Effect.CALIBRATION_STATE -> showCalibrationStateDialog()
             AppearanceTree.Effect.FONT_DOWNLOAD -> showFontDownloadDialog()
             AppearanceTree.Effect.PICK_BACKGROUND -> pickBackgroundImage()
             AppearanceTree.Effect.MANAGE_BACKGROUND ->
@@ -1078,7 +1020,6 @@ class SettingGroupActivity : RefreshListActivity() {
             AppearanceTree.Effect.CLEAR_BACKGROUND -> clearBackgroundImage()
             AppearanceTree.Effect.RESTORE_FONT -> restoreSystemFont()
             AppearanceTree.Effect.RESET_LAYOUT -> resetLayout()
-            AppearanceTree.Effect.CALIBRATION_RECOVER -> confirmClearCalibration()
             AppearanceTree.Effect.OPEN_PREVIEW -> startActivity(Intent(this, UIPreviewActivity::class.java))
             else -> Unit
         }
@@ -1155,119 +1096,9 @@ class SettingGroupActivity : RefreshListActivity() {
             fontScale = UiScaleInput.FONT_SCALE_DEFAULT
         )
         BiliTerminal.context = BiliTerminal.getFitDisplayContext(applicationContext)
-        // 恢复默认同时清掉屏幕校准：这是校准把界面挤到点不到时，用户在设置页上唯一不依赖
-        // 校准界面本身的固定出口（「校准状态与修复」和「清除屏幕校准（应急）」两行同理）。
-        ScreenCalibration.clear(null)
         recreate()
         MsgUtil.showMsg(getString(R.string.msg_settinggroupactivity_002))
     }
-
-    /**
-     * 「校准状态与修复」：把读出来的状态摊开，并只给这个状态下真正有用的出口。
-     *
-     * 状态由 [ScreenCalibration.state] 给出（换算与自动回退在读取时就做完了），
-     * 这里只负责文案与动作；动作做完一律重建页面，让留白立刻跟上。
-     */
-    private fun showCalibrationStateDialog() {
-        val state = ScreenCalibration.state(this)
-        val message = when (state.status) {
-            ScreenCalibration.Status.NONE -> getString(R.string.cal_state_msg_none)
-            ScreenCalibration.Status.OK -> state.profile?.let {
-                getString(R.string.cal_state_msg_ok, it.width, it.height, shapeName(it.shape))
-            } ?: getString(R.string.cal_state_msg_none)
-            ScreenCalibration.Status.PENDING -> getString(R.string.cal_state_msg_pending)
-            ScreenCalibration.Status.CORRUPT -> getString(
-                R.string.cal_state_msg_corrupt,
-                decodeErrorName(state.decodeError),
-                getString(
-                    if (state.backupAvailable) R.string.cal_state_msg_backup
-                    else R.string.cal_state_msg_no_backup
-                )
-            )
-            ScreenCalibration.Status.AUTO_CLEARED -> getString(
-                R.string.cal_state_msg_auto_cleared,
-                rollbackReasonName(state)
-            )
-        }
-
-        val items = mutableListOf<String>()
-        val danger = mutableSetOf<Int>()
-        val actions = mutableListOf<() -> Unit>()
-        fun add(text: String, isDanger: Boolean = false, action: () -> Unit) {
-            if (isDanger) danger += items.size
-            items += text
-            actions += action
-        }
-
-        add(getString(R.string.cal_state_action_dismiss)) {
-            ScreenCalibration.dismissNotice()
-            refresh()
-            MsgUtil.showMsg(getString(R.string.cal_state_done_dismissed))
-        }
-        if (state.status == ScreenCalibration.Status.PENDING) {
-            add(getString(R.string.cal_state_action_confirm)) {
-                ScreenCalibration.confirmPending()
-                refresh()
-                MsgUtil.showMsg(getString(R.string.cal_state_done_confirmed))
-            }
-        }
-        if (state.status == ScreenCalibration.Status.CORRUPT && state.backupAvailable) {
-            add(getString(R.string.cal_state_action_restore)) {
-                val ok = ScreenCalibration.restoreBackup()
-                MsgUtil.showMsg(
-                    getString(
-                        if (ok) R.string.cal_state_done_restored
-                        else R.string.cal_state_done_restore_failed
-                    )
-                )
-                recreate()
-            }
-        }
-        if (state.status != ScreenCalibration.Status.NONE) {
-            add(getString(R.string.cal_state_action_clear), isDanger = true) {
-                ScreenCalibration.clear(null)
-                recreate()
-                MsgUtil.showMsg(getString(R.string.cal_recover_done))
-            }
-        }
-
-        TerminalDialog.actionList(
-            this, getString(R.string.cal_state_title), message, items, danger
-        ) { index -> actions.getOrNull(index)?.invoke() }.show()
-    }
-
-    /** 「清除屏幕校准（应急）」：固定入口，不经过校准界面。 */
-    private fun confirmClearCalibration() {
-        TerminalDialog.confirm(
-            context = this,
-            title = getString(R.string.cal_recover_title),
-            message = getString(R.string.cal_recover_message),
-            confirmText = getString(R.string.cal_recover_confirm),
-            confirmIsDanger = true
-        ) {
-            ScreenCalibration.clear(null)
-            recreate()
-            MsgUtil.showMsg(getString(R.string.cal_recover_done))
-        }.show()
-    }
-
-    private fun decodeErrorName(error: ScreenProfile.DecodeError?): String = when (error) {
-        ScreenProfile.DecodeError.INVALID -> getString(R.string.cal_error_invalid)
-        else -> getString(R.string.cal_error_malformed)
-    }
-
-    private fun rollbackReasonName(state: ScreenCalibration.State): String =
-        when (state.rollbackReason) {
-            CalibrationRecoveryPolicy.Reason.INVALID -> getString(R.string.cal_reason_invalid)
-            CalibrationRecoveryPolicy.Reason.VISIBLE_TOO_NARROW -> getString(R.string.cal_reason_narrow)
-            CalibrationRecoveryPolicy.Reason.VISIBLE_TOO_SHORT -> getString(R.string.cal_reason_short)
-            CalibrationRecoveryPolicy.Reason.SHORT_EDGE_TOO_SMALL -> getString(R.string.cal_reason_small)
-            CalibrationRecoveryPolicy.Reason.INSCRIBED_BOX_TOO_NARROW ->
-                getString(R.string.cal_reason_box_narrow)
-            CalibrationRecoveryPolicy.Reason.INSCRIBED_BOX_TOO_SHORT ->
-                getString(R.string.cal_reason_box_short)
-            null -> getString(R.string.cal_reason_resolution)
-        }
 
     /**
      * 打开 / 关闭「圆屏适配」（`player_ui_round`）的**全部**副作用：开关本身 + 配套边距。
@@ -1282,11 +1113,6 @@ class SettingGroupActivity : RefreshListActivity() {
      */
     private fun applyRoundMode(enabled: Boolean) {
         SharedPreferencesUtil.putBoolean(SettingsKeys.UI_ROUND, enabled)
-        // 有屏幕校准时留白完全由校准决定：配套边距不再写。
-        // 写了也不会叠加（band 只把它当横向下界），但会让「圆屏适配」这个开关在有校准时
-        // 偷偷改掉「边距」那一行的值——开关与校准的分工是：校准管留白，开关管圆屏列表曲率等
-        // 与屏幕轮廓无关的排版行为。
-        if (ScreenCalibration.current(this) != null) return
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_H, if (enabled) 5 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_TOP, if (enabled) 3 else 0)
         SharedPreferencesUtil.putInt(SettingsKeys.PADDING_BOTTOM, 0)

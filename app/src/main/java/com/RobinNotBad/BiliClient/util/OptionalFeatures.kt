@@ -2526,7 +2526,7 @@ object OptionalFeatures {
         }
     }
 
-    // ==================== 屏幕校准可选扩展挂点 ====================
+    // ==================== 显示数据可选扩展挂点 ====================
 
     /** 启动期后台补传可选队列；公开构建空操作。 */
     @JvmStatic
@@ -2535,13 +2535,6 @@ object OptionalFeatures {
             holderMethod("retryOptionalDisplayUploads", Context::class.java)?.invoke(null, context)
         }
     }
-
-    /** 校准保存完成后的可选收尾流程；返回 true 表示已接管 [onDone] 调用，false 表示由调用方直接执行。 */
-    @JvmStatic
-    fun onCalibrationSaved(activity: Activity, onDone: Runnable): Boolean = runCatching {
-        holderMethod("onCalibrationSaved", Activity::class.java, Runnable::class.java)
-            ?.invoke(null, activity, onDone) == true
-    }.getOrDefault(false)
 
     /** 布局分组的可选扩展设置行；公开构建返回空表。 */
     @JvmStatic
