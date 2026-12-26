@@ -53,7 +53,7 @@ class MenuSettingAdapter(
     var touchHelper: ItemTouchHelper? = null
 
     private val enabled = ArrayList(enabledList)
-    private val disabled = ArrayList(MenuConfig.disabledInSettings(enabledList))
+    private val disabled = ArrayList(MenuConfig.disabledFrom(enabledList))
 
     /** 当前选中的启动页 key（始终指向已启用列表内的一项）。 */
     private var startKey: String = startKey
@@ -211,7 +211,7 @@ class MenuSettingAdapter(
             holder.remove.setOnClickListener {
                 // 仅删主菜单捷径，不碰「我的」布局和目标数据；稍后再看仍是原来的内置菜单项。
                 if (!enabled.remove(key)) return@setOnClickListener
-                if (!MenuConfig.isPinOnly(key)) disabled.add(key)
+                if (!MySpacePins.isShortcut(key)) disabled.add(key)
                 notifyDataSetChanged()
                 listener?.onChanged(enabled)
                 ensureStartValid()
@@ -346,8 +346,8 @@ class MenuSettingAdapter(
                         }
                         return false
                     }
-                    // 仅支持从「我的」添加的入口移出后直接删除。
-                    if (MenuConfig.isPinOnly(key)) {
+                    // 自定义入口移出后直接删除，不要出现在「更多」或「未启用」里。
+                    if (MySpacePins.isShortcut(key)) {
                         enabled.removeAt(fromIndex)
                         notifyItemRemoved(from)
                         listener?.onChanged(enabled)

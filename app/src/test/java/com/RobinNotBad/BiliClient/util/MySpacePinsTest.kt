@@ -30,26 +30,6 @@ class MySpacePinsTest {
         assertTrue("favorite" in MySpaceConfig.DEFAULT.main)
     }
 
-    @Test fun recentInteractionsCanBeEnabledAndRemovedIndependentlyInMenuSettings() {
-        val initial = load()
-        val likes = MySpacePins.menuKey("recent_likes")
-        val coins = MySpacePins.menuKey("recent_coins")
-        assertEquals(MenuConfig.disabledFrom(initial) + listOf(likes, coins), MenuConfig.disabledInSettings(initial))
-        assertTrue(MySpacePins.knownShortcuts().containsAll(listOf(likes, coins)))
-        assertTrue(MenuConfig.isPinOnly(MySpacePins.menuKey("favorite")))
-        for (key in listOf(likes, coins)) {
-            assertFalse(MenuConfig.isPinOnly(key))
-            assertFalse(MenuConfig.canStart(key))
-            save(load() + key)
-            assertFalse(key in MenuConfig.disabledInSettings(load()))
-        }
-        assertEquals(initial + likes + coins, load())
-        assertEquals(load(), MySpacePins.append(load(), "recent_likes"))
-        save(load() - likes)
-        assertEquals(initial + coins, load())
-        assertEquals(MenuConfig.disabledFrom(initial) + likes, MenuConfig.disabledInSettings(load()))
-    }
-
     @Test fun shortcutsNeverBecomeLaunchTargetsEvenWithStaleStartupPreference() {
         val logout = MySpacePins.menuKey(MySpaceConfig.KEY_LOGOUT)
         val more = MySpacePins.menuKey(MySpaceConfig.KEY_MORE_BUTTON)

@@ -254,14 +254,6 @@ object MenuConfig {
     fun disabledFrom(enabled: List<String>): List<String> =
         ALL_ITEMS.filter { it !in enabled }
 
-    // 这两项可直接在菜单设置中启用，沿用「我的」快捷键，不加入主菜单的「更多」。
-    private val settingsShortcuts = listOf("recent_likes", "recent_coins").map(MySpacePins::menuKey)
-
-    fun disabledInSettings(enabled: List<String>): List<String> =
-        disabledFrom(enabled) + settingsShortcuts.filterNot { it in enabled }
-
-    fun isPinOnly(key: String): Boolean = MySpacePins.isShortcut(key) && key !in settingsShortcuts
-
     /**
      * 读取启用列表：合法且固定项齐全则直接用；否则从旧数据迁移并写回。
      *

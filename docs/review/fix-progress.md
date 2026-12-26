@@ -18,8 +18,6 @@
 
 ## 1. 当前版本状态
 
-- **26.12.27 修复菜单设置缺少「最近点赞」「最近投币」**。两项可从「未启用」直接添加，移除或拖回后仍可再次启用。沿用「我的」快捷入口，保留已添加项的顺序，不改变主菜单「更多」列表。未验证：真机上分别启用、移除及重进设置后的显示（按用户要求保留现有安装）。
-
 - **26.12.26 合并「圆屏列表」与「圆屏适配」开关（L0 已验，L2 待真机人工）**：移除 `AppearanceTree` 中的独立 `round_list` 节点与 `Effect.ROUND_LIST`（关键词 `圆屏列表 / 曲率 / 鱼眼` 并入 `round` 节点便于搜索），清理 `SettingGroupActivity.onRoundListToggled` 与已无调用的 `RoundListSwitchPolicy` 及其单测；`RoundListEffect.isEnabled` 改为直接跟随 `圆屏适配`（仍受省电模式开关控制），并同步更新 `desc_setting_ui_round` 文案。**L0**：`assembleStandardDebug`、`assembleCoexistDebug` 通过，`PowerSavePolicyTest`（3）、`RoundListEffectMathTest`（11）、`RoundChoiceListMathTest`（7）、`ConventionGuardTest`（11）全部通过。**未验证（L2，交人工）**：在设置「布局与尺寸」确认只保留一个「圆屏适配」开关、搜索「圆屏列表/鱼眼」可直达，开启后竖向列表曲率效果生效且省电模式下自动收敛；同时留意既有全局 `RoundListEffect` 仍沿用 `0.50 / 0.15` 曲线（后续如需可单独统一到 `0.72 / 0.45`）。
 
 - **26.12.26 扩展圆屏叠加层支持阅读页与触底翻页进度刷新（L0 已验，L2 待真机人工）**：① `RoundChoiceListMath` 新增 `transformForNearest`（按条目离圆心最近一边计算缩放/淡出，跨中心与整屏高条目保持 `1.0/1.0`）。② `RoundChoiceListOverlay` 兼容 `SwipeRefreshLayout` 嵌套宿主（移除外层 `layout_below`、刷新圈避让顶栏、底部有可见入口条时不重复预留 24%），新增 `installScrollView`（满圆阅读/表单模式，不缩放正文，支持恒定左右安全留白）；顶部柔和遮罩加厚至 `0xEB → 0x8F → 0x00`，并补齐 `AdapterDataObserver`（换 adapter 自动重绑）、`OnLayoutChangeListener` 及 `ScrollView` 子布局变更监听，确保触底加载更多或内容展开后弧形滚动条与变换及时刷新。③ `ShowTextActivity` 移除 `protectReadingContent = true`，改用 `allowEdgeToEdgeRoundBottom` + `installScrollView(..., horizontalInsetRatio = 0.10f)`，圆屏下略增 `1.2x` 行距与顶部呼吸感（方屏不变）。**L0**：`assembleStandardDebug`、`assembleCoexistDebug`、`compileStandardDebugAndroidTestKotlin` 通过，`RoundChoiceListMathTest`（7）、`RoundListEffectMathTest`（11）、`ReadingBandTest`（6）、`RoundInsetsTest`（12）、`ConventionGuardTest`（11）全部通过。**未验证（L2，交人工）**：真机圆屏验证 `ShowTextActivity` 高位时钟、长文首末行无切字与 `1.2x` 行距阅读观感，以及触底加载更多、展开动态内容与换 adapter 后右侧弧形滚动条是否即时刷新；回归方屏不受影响。
