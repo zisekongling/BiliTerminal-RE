@@ -548,6 +548,7 @@ private fun PlayerActivity.rebuildDanmakuTimeline(position: Long): Boolean {
  * 不更新 `video_now` 的后果见 [seekToVideo]：弹幕时钟（媒体时钟）会继续按旧位置推进。
  */
 internal fun PlayerActivity.markSeekTarget(position: Long) {
+    board?.interrupt()
     val now = android.os.SystemClock.elapsedRealtime()
     seekReadback.begin(video_now, position.toInt(), now, SEEK_SETTLE_TOLERANCE_MS)
     video_now = position.toInt()

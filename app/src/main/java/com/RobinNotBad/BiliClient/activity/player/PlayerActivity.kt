@@ -11,7 +11,6 @@ import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioDeviceCallback
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.view.GestureDetector
@@ -1186,158 +1185,18 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     @Volatile internal var firstFrameStartMs = 0L
     @Volatile internal var firstFrameCostMs = -1L
     internal fun markPlayStart() {
+        board?.interrupt()
         firstFrameStartMs = android.os.SystemClock.elapsedRealtime()
         firstFrameCostMs = -1L
     }
-    internal var board: TextView? = null
-    internal var expandedStats = false
+    internal var board: PlayerPerformanceBoard? = null
     internal var streamInfo = ""
-    internal data class PerfSample(val ts: Long, val group: String, val decodeFps: Float, val outputFps: Float, val rate: Float,
-        val vCacheMs: Long, val aCacheMs: Long, val cpuPct: Float, val pssKb: Int, val avDelay: Float, val avDiff: Float)
-    internal val perfSamples = ArrayList<PerfSample>()
-    internal var lastPerfSampleTs = 0L
-    internal var lastPerfCpuMs = -1L
-    internal var exportBtn: TextView? = null
-    internal fun installStats() {
-        val d = resources.displayMetrics.density
-        val view = TextView(this).apply {
-            textSize = 11f
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundColor(0xb0202530.toInt())
-            setPadding((7*d).toInt(), (4*d).toInt(), (7*d).toInt(), (4*d).toInt())
-            text = "FPS"
-            setOnClickListener { expandedStats = !expandedStats; refreshStats() }
-            setOnLongClickListener { chooseInput(); true }
-        }
-        board = view
-        addContentView(view, FrameLayout.LayoutParams(-2,-2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = (12*d).toInt()
-        })
-        val btn = TextView(this).apply {
-            textSize = 11f
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundColor(0xb0202530.toInt())
-            setPadding((7*d).toInt(), (4*d).toInt(), (7*d).toInt(), (4*d).toInt())
-            text = "导出报告"
-            setOnClickListener { exportPerfReport() }
-        }
-        exportBtn = btn
-        addContentView(btn, FrameLayout.LayoutParams(-2,-2, Gravity.TOP or Gravity.END).apply {
-            topMargin = (12*d).toInt(); rightMargin = (8*d).toInt()
-        })
-        view.post(object: Runnable {
-            override fun run() {
-                if (destroyed || isFinishing || board !== view) return
-                if (expandedStats && view.isShown) refreshStats()
-                view.postDelayed(this, 1000)
-            }
-        })
-    }
-
-    internal fun recordPerfSample(mp: IjkMediaPlayer) {
-        val now = System.currentTimeMillis()
-        if (now - lastPerfSampleTs < 900) return
-        val cpuMs = android.os.Process.getElapsedCpuTime()
-        val cpuPct = if (lastPerfCpuMs >= 0 && lastPerfSampleTs > 0 && now > lastPerfSampleTs)
-            (cpuMs - lastPerfCpuMs) * 100f / (now - lastPerfSampleTs) else -1f
-        lastPerfCpuMs = cpuMs
-        lastPerfSampleTs = now
-        val pssKb = runCatching {
-            val mi = android.os.Debug.MemoryInfo()
-            android.os.Debug.getMemoryInfo(mi)
-            mi.totalPss
-        }.getOrDefault(0)
-        val dec = when (mp.videoDecoder) { 1 -> "软解"; 2 -> "硬解"; else -> "未知" }
-        perfSamples.add(PerfSample(now, "${playPathName(mp)} / ${rendererName(mp)} / $dec",
-            mp.videoDecodeFramesPerSecond, mp.videoOutputFramesPerSecond, mp.getSpeed(currentSpeed),
-            mp.videoCachedDuration, mp.audioCachedDuration, cpuPct, pssKb, mp.avDelay, mp.avDiff))
-    }
-
-    internal fun refreshStats() {
-        val v = board ?: return
-        if (!expandedStats) { v.text = "FPS"; return }
-        val mp = ijkPlayer
-        val path = if (mp != null) playPathName(mp) + " · " + rendererName(mp)
-            else if (debugVod()) "合流 Q$currentQuality" else "IJK"
-        val stats = if (mp == null || !isPrepared) "准备中" else runCatching {
-            val dec = when (mp.videoDecoder) { 1 -> "软解"; 2 -> "硬解"; else -> "未知" }
-            String.format(java.util.Locale.US, "%d×%d %s\n解码 %.1f / 输出 %.1f fps\n缓存 V%d A%d ms\n音画延迟 %.0f / 时钟差 %.0f ms",
-                mp.videoWidth, mp.videoHeight, dec, mp.videoDecodeFramesPerSecond,
-                mp.videoOutputFramesPerSecond, mp.videoCachedDuration, mp.audioCachedDuration,
-                mp.avDelay * 1000f, mp.avDiff * 1000f) +
-                "\n首帧 " + (if (firstFrameCostMs >= 0L) "${firstFrameCostMs} ms" else "—")
-        }.getOrDefault("暂无统计")
-        if (mp != null && isPrepared) recordPerfSample(mp)
-        v.text = "$path\n$stats\n" + (if (vodRouting.fetchingTracks) "取流中…" else "$streamInfo 长按切流")
-    }
-
-    internal fun exportPerfReport() {
-        val sb = StringBuilder()
-        val dateFmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
-        sb.appendLine("RE:哔哩终端 播放性能报告")
-        sb.appendLine("时间: " + dateFmt.format(java.util.Date()))
-        sb.appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-        val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
-        sb.appendLine("版本: $ver")
-        val mp = ijkPlayer
-        if (mp != null && isPrepared) {
-            sb.appendLine("当前: " + playPathName(mp) + " / 渲染 " + rendererName(mp) + " / " + mp.videoWidth + "×" + mp.videoHeight)
-            if (mp === vodRouting.owner && !isAudioOnlyMode) {
-                val decoder = runCatching { mp.mediaInfo }.getOrNull()
-                if (decoder != null) {
-                    val name = listOfNotNull(decoder.mVideoDecoder, decoder.mVideoDecoderImpl)
-                        .filter { it.isNotBlank() }.joinToString(" / ")
-                    if (name.isNotEmpty()) sb.appendLine(getString(R.string.player_perf_decoder, name))
-                }
-            }
-            sb.appendLine("首帧耗时: " + (if (firstFrameCostMs >= 0L) "${firstFrameCostMs} ms（从开始播放到首帧渲染）" else "未记录"))
-        }
-        sb.appendLine("说明: CPU% = 进程 CPU 时间增量 / 墙钟时间增量（多线程可超过 100%）；PSS 来自 Debug.MemoryInfo；")
-        sb.appendLine("      每组每 1 秒采一个样本，首样本无 CPU 值；音画延迟 / 时钟差为播放器 avdelay / avdiff 属性，内核输出单位为秒，此处 ×1000 换算成 ms；")
-        sb.appendLine("      时钟差 = 视频时钟 − 音频时钟（音频为主时钟时为正表示视频超前）。")
-        sb.appendLine()
-        val groups = perfSamples.groupBy { it.group }
-        if (groups.isEmpty()) {
-            sb.appendLine("（还没有采到样本：先点一下看板展开统计并保持展开至少两秒）")
-        } else {
-            sb.appendLine("== 分组汇总 ==")
-            groups.forEach { (group, list) ->
-                val cpu = list.map { it.cpuPct }.filter { it >= 0f }
-                sb.appendLine("[$group]")
-                sb.appendLine("  样本: ${list.size} 个，约 ${(list.last().ts - list.first().ts) / 1000} 秒")
-                if (cpu.isNotEmpty()) sb.appendLine(String.format(java.util.Locale.US, "  CPU: 平均 %.1f%% / 最高 %.1f%%", cpu.average(), cpu.maxOrNull() ?: 0f))
-                sb.appendLine(String.format(java.util.Locale.US, "  解码 fps: 平均 %.1f / 最低 %.1f", list.map { it.decodeFps }.average(), list.minOf { it.decodeFps }))
-                sb.appendLine(String.format(java.util.Locale.US, "  输出 fps: 平均 %.1f / 最低 %.1f", list.map { it.outputFps }.average(), list.minOf { it.outputFps }))
-                sb.appendLine(String.format(java.util.Locale.US, "  缓存: 视频 %.0f ms / 音频 %.0f ms", list.map { it.vCacheMs }.average(), list.map { it.aCacheMs }.average()))
-                sb.appendLine(String.format(java.util.Locale.US, "  内存 PSS: 平均 %.1f MB / 最高 %.1f MB", list.map { it.pssKb }.average() / 1024, list.maxOf { it.pssKb } / 1024f))
-                sb.appendLine(String.format(java.util.Locale.US, "  音画延迟: 平均 %.0f ms / 时钟差: 平均 %.0f ms", list.map { it.avDelay }.average() * 1000, list.map { it.avDiff }.average() * 1000))
-            }
-            sb.appendLine()
-            sb.appendLine(getString(R.string.text_player_perf_samples))
-            val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-            perfSamples.takeLast(900).forEach { s ->
-                sb.appendLine(String.format(java.util.Locale.US, "%s | %s | %.1f | %.1f | %d | %d | %.0f | %.0f | %.0f | %.0f | %.2f",
-                    fmt.format(java.util.Date(s.ts)), s.group, s.decodeFps, s.outputFps, s.vCacheMs, s.aCacheMs,
-                    s.cpuPct, s.pssKb / 1024f, s.avDelay * 1000f, s.avDiff * 1000f, s.rate))
-            }
-        }
-        val dir = getExternalFilesDir(null) ?: filesDir
-        val name = "perf-report-" + java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".txt"
-        val file = File(dir, name)
-        runCatching { file.writeText(sb.toString()) }
-            .onSuccess {
-                Logu.i("播放", "按性能报告> $file")
-                noticeStats("已导出：$file")
-            }
-            .onFailure { noticeStats("导出失败：${it.message}") }
-    }
 
     internal fun noticeStats(msg: String) {
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
     }
     internal fun chooseInput() {
-        expandedStats = true
-        refreshStats()
+        board?.setExpanded(true)
         if (!debugVod()) { noticeStats("仅普通在线点播支持切流"); return }
         if (vodRouting.fetchingTracks) return
         val original = video_url ?: return
@@ -1359,7 +1218,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
                 "渲染 Vulkan" -> switchRenderer(before, 1)
                 "渲染 ES3" -> switchRenderer(before, 3)
                 "渲染 ES2" -> switchRenderer(before, 2)
-                "导出性能报告" -> exportPerfReport()
+                "导出性能报告" -> board?.exportReport()
             }
         }.show()
     }

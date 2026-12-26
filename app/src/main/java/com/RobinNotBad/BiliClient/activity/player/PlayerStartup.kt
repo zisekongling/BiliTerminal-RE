@@ -306,7 +306,9 @@ internal fun PlayerActivity.onCreateImpl(savedInstanceState: Bundle?, callSuper:
     }
 
     setContentView(R.layout.activity_player)
-    if (com.RobinNotBad.BiliClient.BuildConfig.DEBUG) installStats()
+    if (com.RobinNotBad.BiliClient.BuildConfig.DEBUG) {
+        board = PlayerPerformanceBoard(this).also { it.install() }
+    }
     // 沉浸式全屏（26.11.14）：播放页不是 BaseActivity，得在这一页单独接一次。
     // 只压掉状态栏是不够的——手表底部的三键导航栏原来单独占一条黑边，隐藏后画面才铺到屏幕底边。
     // 开关关着时内部会把系统栏放回来，与改造前一致；控制栏单点击唤出 / 长按倍速 / 拖动进度条

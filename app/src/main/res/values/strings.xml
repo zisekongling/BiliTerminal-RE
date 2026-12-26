@@ -4539,7 +4539,36 @@
     <string name="msg_power_save_enabled">已开启省电模式</string>
     <string name="msg_power_save_disabled">已关闭省电模式</string>
     <string name="player_perf_decoder">视频解码器 %1$s</string>
-    <string name="text_player_perf_samples" formatted="false">== 原始样本（时间 | 组 | 解码fps | 输出fps | 缓存V ms | 缓存A ms | CPU% | PSS MB | 音画延迟 ms | 时钟差 ms | IJK 实际倍率）==</string>
+    <string name="player_perf_fps">FPS</string>
+    <string name="player_perf_export">导出报告</string>
+    <string name="player_perf_paused">已暂停</string>
+    <string name="player_perf_ended">播放结束</string>
+    <string name="player_perf_seeking">正在定位</string>
+    <string name="player_perf_error">播放出错</string>
+    <string name="player_perf_unavailable">暂无统计</string>
+    <string name="player_perf_switch">长按切流</string>
+    <string name="player_perf_fetching">取流中…</string>
+    <string name="player_perf_hw">硬解</string>
+    <string name="player_perf_sw">软解</string>
+    <string name="player_perf_unknown">未知</string>
+    <string name="player_perf_stats">%1$d×%2$d %3$s\n解码 %4$.1f / 输出 %5$.1f fps\n缓存 V%6$d A%7$d ms\n音画延迟 %8$.0f / 时钟差 %9$.0f ms\n首帧 %10$s</string>
+    <string name="player_perf_exported">已导出到 %1$s</string>
+    <string name="player_perf_failed">导出失败 %1$s</string>
+    <string name="player_perf_header">RE:哔哩终端 播放性能报告\n时间 %1$s\n设备 %2$s %3$s / Android %4$s (SDK %5$d)\n版本 %6$s</string>
+    <string name="player_perf_current">当前 %1$s / 渲染 %2$s / %3$d×%4$d</string>
+    <string name="player_perf_first">首帧耗时 %1$d ms（从开始播放到首帧渲染）</string>
+    <string name="player_perf_notes" formatted="false">只统计看板展开时的前台播放，每秒约一次，最多保留最近 900 个样本。\n时钟差为视频时钟减音频时钟。实测倍率为连续播放的位置增量除以经过时间，跳转、暂停和切换倍速会分段。\nCPU% 按进程时间增量计算，多线程可超过 100%。区间为零的样本用 −1 标记 CPU。PSS 每 5 秒在后台采集，零表示暂无数据。</string>
+    <string name="player_perf_empty">请展开看板并连续播放至少两秒后导出。</string>
+    <string name="player_perf_summary">== 分组汇总 ==</string>
+    <string name="player_perf_count">样本 %1$d 个，连续采样共 %2$.1f 秒</string>
+    <string name="player_perf_rate">实测倍率 %1$.3f×</string>
+    <string name="player_perf_cpu">CPU 平均 %1$.1f%% / 最高 %2$.1f%%</string>
+    <string name="player_perf_decode">解码 fps 平均 %1$.1f / 最低 %2$.1f</string>
+    <string name="player_perf_output">输出 fps 平均 %1$.1f / 最低 %2$.1f</string>
+    <string name="player_perf_cache">平均缓存 视频 %1$.0f ms / 音频 %2$.0f ms</string>
+    <string name="player_perf_memory">内存 PSS 平均 %1$.1f MB / 最高 %2$.1f MB</string>
+    <string name="player_perf_clock">平均音画延迟 %1$.0f ms / 平均时钟差 %2$.0f ms</string>
+    <string name="text_player_perf_samples" formatted="false">== 原始样本（时间 | 组 | 解码fps | 输出fps | 缓存V ms | 缓存A ms | CPU% | PSS MB | 音画延迟 ms | 时钟差 ms | IJK 设定倍率 | 用户倍率 | 位置 ms | 单调时间 ms | 连续区间 ms）==</string>
     <string name="setting_player_danmaku_fps">弹幕刷新帧率</string>
     <string name="desc_player_danmaku_fps">自动：普通/低配手表 30fps，高性能模式 60fps，省电模式 24fps；降帧可明显降低看视频时的功耗与发热（改完下次进播放页生效）</string>
     <string name="danmaku_fps_auto">自动（推荐）</string>

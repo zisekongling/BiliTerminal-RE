@@ -767,6 +767,7 @@ internal fun PlayerActivity.controlVideoImpl() {
 
 /** 显示「正在缓冲」浮层并记录缓冲起点位置（供假缓冲兜底清理）。 */
 private fun PlayerActivity.showBufferingOverlay() {
+    board?.interrupt()
     isBuffering = true
     bufferingStartPosMs = video_now
     bufferingAdvanceTicks = 0
@@ -885,6 +886,7 @@ internal fun PlayerActivity.cancelPausedSurfaceRepaint(restoreVolume: Boolean) {
  * 一律否决「回前台自动续播」——那是用户或别的应用的主动意图（反馈 #524 返工）。
  */
 internal fun PlayerActivity.playerPause(abandonFocus: Boolean = true, byBackgroundPolicy: Boolean = false) {
+    board?.interrupt()
     cancelPausedSurfaceRepaint(restoreVolume = true)
     // 已经暂停，回前台续播的出帧看门狗没有意义（重挂 Surface 时会另走暂停态重绘）
     cancelVodResumeWatchdog()

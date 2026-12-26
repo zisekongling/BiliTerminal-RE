@@ -40,7 +40,17 @@ internal fun PlayerActivity.restartDashWindow(targetMs: Long, play: Boolean = is
 }
 
 internal fun PlayerActivity.rendererName(mp: IjkMediaPlayer): String = when (mp.getReBiliRenderer()) {
-    1 -> "Vulkan"; 2 -> "ES2"; 3 -> "ES3"; 4 -> "硬解直出"; 5 -> "原生窗口"; else -> "未知"
+    1 -> "Vulkan"
+    2 -> "ES2"
+    3 -> "ES3"
+    4 -> "硬解直出"
+    5 -> "原生窗口"
+    // 旧 IJK 没有渲染后端属性，显示实际绑定的视图类型。
+    else -> when {
+        textureView != null -> "TextureView"
+        surfaceView != null -> "SurfaceView"
+        else -> getString(R.string.player_perf_unknown)
+    }
 }
 
 internal fun PlayerActivity.playPathName(mp: IjkMediaPlayer): String {
@@ -53,8 +63,7 @@ internal fun PlayerActivity.switchRenderer(mp: IjkMediaPlayer, mode: Int) {
     val ok = runCatching { mp.setReBiliRenderer(mode) }.isSuccess
     if (!ok) { noticeStats("切换渲染失败"); return }
     Logu.w("播放", "DASH>渲染切到 ${rendererName(mp)}（请求 mode=$mode）")
-    expandedStats = true
-    refreshStats()
+    board?.setExpanded(true)
     noticeStats("渲染：${when (mode) { 1 -> "Vulkan"; 3 -> "ES3"; 2 -> "ES2"; else -> mode.toString() }}（下一帧生效）")
 }
 
@@ -131,14 +140,14 @@ internal fun PlayerActivity.fetchPairs(original: String, before: IjkMediaPlayer)
     fun valid() = !destroyed && !isFinishing && debugVod() && before === ijkPlayer &&
         original == video_url && request.source == vodRequest(120) && token == vodRouting.switchToken
     vodRouting.fetchingTracks = true
-    refreshStats()
+    board?.refresh()
     CenterThreadPool.run {
         val catalog = runCatching { request.fetch() }.getOrNull()
         runOnUiThread {
             if (token != vodRouting.switchToken) return@runOnUiThread
             vodRouting.fetchingTracks = false
             if (!valid()) return@runOnUiThread
-            refreshStats()
+            board?.refresh()
             if (catalog == null || catalog.options.isEmpty()) {
                 noticeStats(getString(R.string.player_dash_empty))
                 return@runOnUiThread
