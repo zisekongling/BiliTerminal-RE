@@ -37,7 +37,8 @@ internal object DownloadFileArtifacts {
                     Logu.e("DownloadService", "替换文件失败：${finalFile.name}，已保留旧文件")
                 }
             } else {
-                // 无法备份（罕见）：直接尝试覆盖（Android 上 rename 可覆盖目标）
+                // 视频还需等待音频发布，缺少可回滚备份时不能覆盖旧视频。
+                if (keepBackup) return false
                 ok = tmpFile.renameTo(finalFile)
                 if (ok) tmpFile.delete()
                 else Logu.e("DownloadService", "备份与覆盖均失败：${finalFile.name}")
@@ -62,8 +63,8 @@ internal object DownloadFileArtifacts {
      * 返回 false 时调用方直接结束本次下载，状态由 runDownloadSection 统一收敛。
      */
     fun replaceDashPair(videoTmp: File, videoFinal: File, audioTmp: File, audioFinal: File): Boolean {
-        if (!videoTmp.exists() || !audioTmp.exists()) {
-            Logu.e("DownloadService", "DASH 替换失败：临时文件缺失 video=${videoTmp.exists()} audio=${audioTmp.exists()}")
+        if (!videoTmp.isFile || videoTmp.length() == 0L || !audioTmp.isFile || audioTmp.length() == 0L) {
+            Logu.e("DownloadService", "DASH 替换失败：临时轨道缺失或为空")
             return false
         }
         val videoBak = File(videoFinal.parentFile, videoFinal.name + ".bak")
