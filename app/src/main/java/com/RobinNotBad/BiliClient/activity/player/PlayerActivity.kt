@@ -122,6 +122,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     // 原实现每次 setDisplay()（首播/切清晰度/切分页/切听视频模式）都要新建一个 Timer 线程，
     // 且 surface 未就绪时最长要等满一个轮询周期（200ms）才开始 prepareAsync，直接拖慢首帧。
     internal var surfaceBinder: PlayerSurfaceBinder? = null
+    internal val surfaceHandoff = PlayerSurfaceHandoff()
 
     internal val subtitleController = PlayerSubtitleController(
         activity = this,

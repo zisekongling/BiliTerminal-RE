@@ -233,9 +233,11 @@ internal fun PlayerActivity.setDisplay() {
             if (!destroyed && !isFinishing) startPrepare(video_url)
         }
     } else {
-        // 事件驱动：surface 已就绪则同步立即挂载并 prepare，未就绪则等 surface 回调。
-        // 不再轮询、不再新建 Timer 线程，也不再有最长 200ms 的首帧等待。
-        surfaceBinder?.await()
+        // 旧解码器可能还在解绑同一 Surface，抢先 configure 会让硬解退回软解。
+        val player = ijkPlayer ?: return
+        surfaceHandoff.await {
+            if (!destroyed && !isFinishing && player === ijkPlayer) surfaceBinder?.await()
+        }
     }
 }
 
