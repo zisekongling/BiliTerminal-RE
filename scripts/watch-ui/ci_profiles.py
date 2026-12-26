@@ -94,6 +94,7 @@ def check_playback_and_reply(adb, output):
         "ReplyTargetSwitchTest#changeDetachesOldHeaderBeforeResponseButRefreshKeepsIt",
         "ReplyTargetSwitchTest#actualChildAndRootButtonsLaunchCorrectComposerExtras",
         "PlayerFrameDeviceTest#lastSeekAndPausedResumeShowGreenFrame",
+        "RotaryPagingDeviceTest#onlyVisibleShortListPagesOnce",
     )]
     selectors.append("com.RobinNotBad.BiliClient.player.DashOwnedPoolCloseTest#closingDefaultSessionRetiresIdleKeepAliveSocket")
     try:

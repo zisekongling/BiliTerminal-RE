@@ -87,6 +87,12 @@ open class RefreshListActivity : BaseActivity() {
             (recyclerView.layoutManager as? LinearLayoutManager)?.initialPrefetchItemCount = prefetchCount
         }
 
+        (recyclerView as? com.RobinNotBad.BiliClient.ui.widget.RotaryRecyclerView)?.let { list ->
+            list.canLoadNext = {
+                listener != null && !bottom && !swipeRefreshLayout.isRefreshing && !isLoading
+            }
+            list.onRotaryEnd = { goOnLoad() }
+        }
         recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                 super.onScrollStateChanged(recyclerView, newState)

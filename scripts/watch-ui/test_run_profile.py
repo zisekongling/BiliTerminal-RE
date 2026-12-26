@@ -23,7 +23,7 @@ class WatchProfilesTest(unittest.TestCase):
     def test_playback_and_reply_require_every_terminal_event(self):
         def instrument(*args):
             cases = args[args.index("class") + 1].split(",")
-            self.assertEqual(len(cases), 4)
+            self.assertEqual(len(cases), 5)
             return "".join(event(case, 0) for case in cases) + FINAL
         with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             folder = Path(tmp)

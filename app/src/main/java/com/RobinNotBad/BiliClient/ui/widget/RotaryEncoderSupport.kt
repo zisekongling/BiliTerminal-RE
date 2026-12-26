@@ -234,6 +234,7 @@ internal object RotaryEncoderSupport {
         if (actual <= 0f) return false
         val dy = crownPixelDelta(scrollTarget, event, actual) ?: return false
         if (!RotaryEventPolicy.shouldConsume(dy)) {
+            if (crown == CrownSourcePolicy.ENCODER && rawScrollRatio(event) != 0f) return true
             probe("控件级：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
@@ -298,8 +299,9 @@ internal object RotaryEncoderSupport {
             return runFramework()
         }
         if (scrollTarget !== view) {
-            val dy = crownPixelDelta(scrollTarget, event, multiple) ?: return runFramework()
+            val dy = crownPixelDelta(scrollTarget, event, targetSensitivity(scrollTarget)) ?: return runFramework()
             if (!RotaryEventPolicy.shouldConsume(dy)) {
+                if (crown == CrownSourcePolicy.ENCODER && rawScrollRatio(event) != 0f) return true
                 probePerView(
                     "接管祖先：位移为 0，交回框架", view, event,
                     "ratio=" + rawScrollRatio(event) + " multiple=" + multiple
@@ -386,6 +388,7 @@ internal object RotaryEncoderSupport {
             // 也可能已经到顶/到底。此时一律不补——补了会和随后到来的框架滚动叠加，
             // 正是 1789a853 要防的「同一次手势被算两次」。
             if (frameworkDelta == 0) {
+                if (view is RotaryRecyclerView && view.requestNextPage(target)) return true
                 probePerView(
                     "系统优先：框架说处理了但没位移，吞掉不补", view, event,
                     "target=$target multiple=$multiple"
@@ -410,6 +413,7 @@ internal object RotaryEncoderSupport {
         }
 
         if (!RotaryEventPolicy.shouldConsume(target)) {
+            if (crown == CrownSourcePolicy.ENCODER && rawScrollRatio(event) != 0f) return true
             probePerView(
                 "系统优先：框架没动、补位位移为 0，不吞事件", view, event,
                 "multiple=$multiple"
@@ -535,13 +539,22 @@ internal object RotaryEncoderSupport {
      * 两条都过 [verticalScrollFactorOf] 的下限与 [clampToOneViewport] 的一屏封顶。
      * 三条入口都已经提前挡掉了 CrownSourcePolicy.NONE，所以 null 在正常路径上不会出现。
      */
+    private val fractions = RotaryFraction()
+    private var lastTarget: WeakReference<View>? = null
+
+    private fun encoderDelta(view: View, event: MotionEvent, multiple: Float, factor: Float): Int {
+        if (lastTarget?.get() !== view) {
+            lastTarget = WeakReference(view)
+            fractions.reset()
+        }
+        return fractions.take(-rawScrollRatio(event), factor * OptionalFeatures.inputScrollScale() * multiple,
+            event.eventTime)
+    }
+
     private fun crownPixelDelta(view: View, event: MotionEvent, multiple: Float): Int? {
         val factor = verticalScrollFactorOf(view)
         val delta = when (CrownSourcePolicy.kindOf(event.action, event.source)) {
-            CrownSourcePolicy.ENCODER ->
-                RotaryEventPolicy.pixelDelta(
-                    rawScrollRatio(event), factor, multiple, OptionalFeatures.inputScrollScale()
-                )
+            CrownSourcePolicy.ENCODER -> encoderDelta(view, event, multiple, factor)
 
             CrownSourcePolicy.WHEEL -> CrownSourcePolicy.wheelScrollDelta(
                 rawScrollRatio(event), factor, multiple, wheelMaxStepsOf(view)
@@ -554,10 +567,7 @@ internal object RotaryEncoderSupport {
 
     /** 系统优先模式下这一格「应该」走的距离（与开启表冠适配 + 灵敏度 1.0 一致）。 */
     private fun systemFirstTargetDelta(view: View, event: MotionEvent, multiple: Float): Int =
-        RotaryEventPolicy.systemFirstTargetDelta(
-            rawScrollRatio(event), verticalScrollFactorOf(view), multiple,
-            OptionalFeatures.inputScrollScale()
-        )
+        encoderDelta(view, event, multiple, verticalScrollFactorOf(view))
 
     // ==================== 兼容模式（回退旧口径） ====================
     //
@@ -626,6 +636,7 @@ internal object RotaryEncoderSupport {
             probe("兼容：位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
+        if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
         smoothScrollBy(dy)
         if (requestFocus) view.requestFocus()
         return true
@@ -665,6 +676,7 @@ internal object RotaryEncoderSupport {
             )
             return false
         }
+        if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
         smoothScrollBy(dy)
         probe(
             "兼容兜底：滚轮源框架不会处理（NestedScrollView 只认 AXIS_SCROLL），App 接管", event,
@@ -694,7 +706,10 @@ internal object RotaryEncoderSupport {
 
         if (RotaryEventPolicy.shouldConsumeAfterFramework(frameworkHandled, frameworkDelta != 0)) {
             // 框架自称处理了却没位移：可能是异步滚动没落到 scrollY 上，也可能已经到头。一律不补。
-            if (frameworkDelta == 0) return true
+            if (frameworkDelta == 0) {
+                (view as? RotaryRecyclerView)?.requestNextPage(target)
+                return true
+            }
             val topUp = RotaryEventPolicy.topUpDelta(target, frameworkDelta)
             if (topUp != 0) smoothScrollBy(topUp)
             return true
@@ -704,6 +719,7 @@ internal object RotaryEncoderSupport {
             probe("兼容：框架没动、补位位移为 0，不吞事件", event, "view=${view.javaClass.simpleName} multiple=$multiple")
             return false
         }
+        if (view is RotaryRecyclerView && view.requestNextPage(target)) return true
         smoothScrollBy(target)
         return true
     }
@@ -901,39 +917,40 @@ internal object RotaryEncoderSupport {
     private fun resolveScrollTarget(root: View, stats: ScanStats): View? {
         val rect = Rect()
         val cached = cachedTargetRef?.get()
-        if (cached != null && !isInsideOffscreenPagerPage(cached) &&
-            isScrollable(cached) && isCandidateVisible(cached, rect, requireOnScreen = true)
+        if (cached != null && generateSequence<View>(cached) { it.parent as? View }.any { it === root } &&
+            isScrollable(cached) && isCandidateVisible(cached, rect)
         ) {
             return cached
         }
 
-        val hit = scanScrollTarget(root, rect, stats) ?: stats.fallback
+        val hit = scanScrollTarget(root, rect, stats) ?: stats.shortList
         cachedTargetRef = hit?.let { WeakReference(it) }
         return hit
     }
 
     /**
      * 单轮深度优先：优先返回「可见、与窗口有实际交集、且不在 ViewPager 离屏页里」的容器；
-     * 一个都没有时退回第一个「`isShown()` 为真」的容器（26.11.07 之前的行为：布局还没完成、
-     * 尺寸都是 0 的瞬间严格条件会全灭，此时按老办法至少不会比原来更差）。
+     * 仅在没有可滚容器时，才交给内容不足一屏的可分页列表。
      *
      * 顺路把统计记进 [stats]：反馈 #228 的日志只有一句「本页找不到可滚容器」，没法区分
      * 「页面上真的没有可滚内容」和「有容器但被可见性判断挡掉了」，只能靠这几组数字下次判死。
      */
     private fun scanScrollTarget(view: View, rect: Rect, stats: ScanStats): View? {
         if (view is ViewGroup) stats.groups++
+        if (stats.shortList == null && view is RotaryRecyclerView && view.canLoadNext() &&
+            (view.adapter?.itemCount ?: 0) > 0 && isCandidateVisible(view, rect)
+        ) stats.shortList = view
         if (isScrollable(view)) {
             stats.scrollable++
             when {
                 // 先判几何可见：只要与窗口有交集就一定是用户看得见的那个（含翻页过程中的两页），
                 // 不受 ViewPager 子序号与页号对不对得上的影响。
-                isCandidateVisible(view, rect, requireOnScreen = true) -> return view
+                isCandidateVisible(view, rect) -> return view
                 // 再排除离屏页：宽松轮（只看 isShown）正是 #228 / #205 那类「滚了没反应」的来源。
                 isInsideOffscreenPagerPage(view) -> stats.offscreenPage++
                 !view.isShown -> stats.hidden++
                 else -> {
                     stats.noOverlap++
-                    if (stats.fallback == null) stats.fallback = view
                 }
             }
         }
@@ -953,12 +970,10 @@ internal object RotaryEncoderSupport {
      * 「在当前页转表冠，看不见的那一页在后台滚，当前页纹丝不动」——事件还被吞掉。返回 false 之后
      * 事件冒泡到 DecorView 的兜底（[handlePage]），由它按「当前页」重新选目标。
      *
-     * 两个条件缺一不可：只有**同时**满足「在离屏页里」和「与窗口无交集」才让路。只判前者会受
-     * ViewPager 子序号与页号对不对得上的影响（对不上时会把当前页当离屏页，直接滚不动）；
-     * 只判后者会把「布局还没完成、尺寸还是 0」的正常情况也挡掉。
+     * 已布局的控件以实际可见区域为准，避免依赖 ViewPager 的子控件序号推断页号。
      */
     internal fun isOffscreenPageWidget(view: View): Boolean =
-        isInsideOffscreenPagerPage(view) && !isCandidateVisible(view, Rect(), requireOnScreen = true)
+        if (view.isLaidOut) !isCandidateVisible(view, Rect()) else isInsideOffscreenPagerPage(view)
 
     /**
      * 这个 View 是否躺在 ViewPager 的非当前页里。
@@ -983,7 +998,7 @@ internal object RotaryEncoderSupport {
      *
      * [groups] 走过的 ViewGroup 数；[scrollable] 能滚的容器数；[hidden] 能滚但整条祖先链不可见
      * （含还在 GONE 的 fragment 根）；[noOverlap] 能滚且 isShown 但与窗口无交集或尺寸为 0；
-     * [offscreenPage] 在 ViewPager 离屏页里；[fallback] 是宽松轮的退路。
+     * [offscreenPage] 在 ViewPager 离屏页里。
      */
     private class ScanStats {
         var groups = 0
@@ -991,7 +1006,7 @@ internal object RotaryEncoderSupport {
         var hidden = 0
         var noOverlap = 0
         var offscreenPage = 0
-        var fallback: View? = null
+        var shortList: RotaryRecyclerView? = null
 
         fun describe(root: View): String =
             "scanned=$groups scrollable=$scrollable hidden=$hidden " +
@@ -1019,11 +1034,11 @@ internal object RotaryEncoderSupport {
         var child = view
         for (i in 1..MAX_ANCESTOR_DEPTH) {
             val parent = child.parent
-            if (parent !is View) return null
+            if (parent !is View) break
             if (isScrollable(parent)) return parent
             child = parent
         }
-        return null
+        return (view as? RotaryRecyclerView)?.takeIf { it.canLoadNext() && (it.adapter?.itemCount ?: 0) > 0 }
     }
 
     /**
@@ -1035,7 +1050,7 @@ internal object RotaryEncoderSupport {
      */
     private fun smoothScrollVertically(view: View, dy: Int): Boolean = when (view) {
         is RecyclerView -> {
-            view.smoothScrollBy(0, dy)
+            if (view !is RotaryRecyclerView || !view.requestNextPage(dy)) view.smoothScrollBy(0, dy)
             true
         }
 
@@ -1059,6 +1074,7 @@ internal object RotaryEncoderSupport {
      * - 达到阈值的位移照旧平滑滚动（优先用调用方传入的 [smoothAction]，否则按容器类型分发）。
      */
     private fun dispatchScroll(view: View, dy: Int, smoothAction: ((Int) -> Unit)? = null): Boolean {
+        if (view is RotaryRecyclerView && view.requestNextPage(dy)) return true
         if (!RotaryEventPolicy.shouldSmoothScroll(dy)) return scrollNow(view, dy)
         if (smoothAction != null) {
             smoothAction(dy)
@@ -1126,9 +1142,13 @@ internal object RotaryEncoderSupport {
         return viewport > 0 && child.height > viewport
     }
 
-    private fun isCandidateVisible(view: View, rect: Rect, requireOnScreen: Boolean): Boolean {
+    private fun isCandidateVisible(view: View, rect: Rect): Boolean {
         if (!view.isShown) return false
-        if (!requireOnScreen) return true
+        var ancestor: View? = view
+        while (ancestor != null) {
+            if (ancestor.alpha <= 0f) return false
+            ancestor = ancestor.parent as? View
+        }
         // isShown() 只看 VISIBILITY 位与 attach 状态，不看「是否真的落在可视区域内」：
         // ViewPager 的离屏页、被上层盖住的页都仍算 shown。这里再要求与窗口有实际交集。
         if (view.width <= 0 || view.height <= 0) return false
