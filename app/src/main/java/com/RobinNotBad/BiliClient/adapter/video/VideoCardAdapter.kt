@@ -20,7 +20,8 @@ import com.google.android.material.color.MaterialColors
 
 class VideoCardAdapter(
     val context: Context,
-    val videoCardList: List<VideoCard>
+    val videoCardList: List<VideoCard>,
+    private val allowVideoBatch: Boolean = false
 ) : SelectionAdapter<RecyclerView.ViewHolder>() {
 
     var longClickListener: OnItemLongClickListener? = null
@@ -248,6 +249,8 @@ class VideoCardAdapter(
                         // 没有自定义长按的浏览类列表（推荐 / 排行 / 搜索等）才回落到「操作菜单」。
                         // 26.11.08 起这条回落路径不再是「直接快速缓存」：长按先弹菜单，
                         // 缓存只是菜单里的一项（VideoCardMenu.Action.CACHE），旧链路本身没变。
+                        // 弹窗后抬手不能再由 View 排队执行单击（点击标记可能已被异步清掉）。
+                        if (allowVideoBatch) v.isPressed = false
                         showCardMenu(videoCard)
                     }
                 }
@@ -315,7 +318,8 @@ class VideoCardAdapter(
             reduceRecommendAvailable = onReduceRecommend != null,
             onReduceRecommend = { onReduceRecommend?.invoke(videoCard) },
             blockAuthorAvailable = onBlockAuthor != null,
-            onBlockAuthor = { onBlockAuthor?.invoke(videoCard) }
+            onBlockAuthor = { onBlockAuthor?.invoke(videoCard) },
+            batchCards = if (allowVideoBatch && quickMenuAvailable(videoCard)) videoCardList else null
         )
 
     override fun getItemCount(): Int {

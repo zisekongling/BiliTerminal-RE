@@ -44,7 +44,7 @@ class VideoRcmdFragment : RefreshListFragment() {
                     // 交给适配器的就是最终列表（适配器持有的是同一个列表引用，事后改它不会重排已上屏的行）。
                     // 全部被滤空时照样 setAdapter 空列表：页面显示列表自身的空态，而不是留一片没有适配器的白屏。
                     val visible = RecommendFilter.withoutKeywords(videoList, BlockedKeywordStore.list())
-                    val adapter = VideoCardAdapter(requireContext(), visible)
+                    val adapter = VideoCardAdapter(requireContext(), visible, allowVideoBatch = true)
                     setAdapter(adapter)
                     setRefreshing(false)
                 }.onFailure { loadFail(it) }

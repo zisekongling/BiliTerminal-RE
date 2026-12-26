@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.RobinNotBad.BiliClient.util.MsgUtil
 
-class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download.db", null, 7) {
+class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download.db", null, 8) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("create table download(id INTEGER primary key autoincrement," +
                 "type TEXT," +
@@ -31,7 +31,8 @@ class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download
                 "season_id BIGINT DEFAULT 0," +
                 "season_type INTEGER DEFAULT 0," +
                 "part_index INTEGER NOT NULL DEFAULT 0," +
-                "part_count INTEGER NOT NULL DEFAULT 0)")
+                "part_count INTEGER NOT NULL DEFAULT 0," +
+                "batch_owner BIGINT DEFAULT NULL)")
         createPagePlan(db)
     }
 
@@ -92,5 +93,7 @@ class DownloadSqlHelper(context: Context?) : SQLiteOpenHelper(context, "download
             db.execSQL("ALTER TABLE download ADD COLUMN part_count INTEGER NOT NULL DEFAULT 0")
             createPagePlan(db)
         }
+        // NULL 表示原有任务；0 表示游客确认的批量下载。
+        if (oldVersion < 8) db.execSQL("ALTER TABLE download ADD COLUMN batch_owner BIGINT DEFAULT NULL")
     }
 }

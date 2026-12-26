@@ -1,5 +1,6 @@
 package com.RobinNotBad.BiliClient.service
 
+import com.RobinNotBad.BiliClient.service.download.BatchQuality
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.Service
@@ -1021,6 +1022,13 @@ class DownloadService : Service() {
         try {
             if (awaitCooldown(downloadSection.id) != DownloadPathSpec.NORMAL) return false
             val data = downloadSection.toPlayerData()
+            fun checkOwner() {
+                downloadSection.batchOwner?.let { owner ->
+                    if (owner != com.RobinNotBad.BiliClient.util.SharedPreferencesUtil.getLong("mid", 0L))
+                        throw PlayerApi.NoPlayUrlException(getString(R.string.batch_video_account))
+                }
+            }
+            checkOwner()
 
             if (downloadSection.isAudioOnly) {
                 PlayerApi.getVideoDash(data, false)
@@ -1063,6 +1071,9 @@ class DownloadService : Service() {
                     useDash = url_video.isNotEmpty() && url_audio.isNotEmpty()
                 }
             }
+            checkOwner()
+            if (downloadSection.batchOwner != null && !BatchQuality.matches(data, downloadSection.qn))
+                throw PlayerApi.NoPlayUrlException(getString(R.string.batch_video_quality_missing))
             url_danmaku = data.danmakuUrl
 
             // 保存画质列表到元数据文件
@@ -1078,7 +1089,7 @@ class DownloadService : Service() {
             recordFailReason(downloadSection.id, reason)
             if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
             // 反馈 #468：失败要用会响的提醒，别再用静音的成功/完成通道
-            if (downloadSection.partCount == 0) notifier.notifyFailure(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
+            if (downloadSection.partCount == 0 && downloadSection.batchOwner == null) notifier.notifyFailure(getString(R.string.text_download_link_failed, downloadSection.name_short), downloadSection.id.toInt())
             section = null
             refreshDownloadList()
             return false
@@ -1122,7 +1133,7 @@ class DownloadService : Service() {
                 recordFailReason(downloadSection.id, reason)
                 if (downloadSection.partCount == 0) DownloadRepository.setState(downloadSection.id, "error")
                 // 反馈 #468：同上，失败走会响的提醒
-                if (downloadSection.partCount == 0) notifier.notifyFailure(
+                if (downloadSection.partCount == 0 && downloadSection.batchOwner == null) notifier.notifyFailure(
                     getString(R.string.text_download_link_failed, downloadSection.name_short),
                     downloadSection.id.toInt()
                 )

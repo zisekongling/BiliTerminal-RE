@@ -4844,4 +4844,31 @@
     <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
     <string name="smart_audio">自动缓存仅下载音频</string>
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
+    <string name="batch_video_select">多选</string>
+    <string name="batch_video_scope">已加载的普通投稿</string>
+    <string name="batch_video_next">选操作</string>
+    <string name="batch_video_count">已选 %1$d 个投稿</string>
+    <string name="batch_video_like">批量点赞</string>
+    <string name="batch_video_save">批量收藏</string>
+    <string name="batch_video_download">批量下载</string>
+    <string name="batch_video_target">收藏到「%1$s」</string>
+    <string name="batch_video_single">仅单 P 普通视频。跳过互动稿件、已有任务和不可用清晰度，不降档。</string>
+    <string name="batch_video_add">仅添加，已操作的投稿会跳过。</string>
+    <string name="batch_video_run">确认执行</string>
+    <string name="batch_video_changed">列表已更新，请重新选择</string>
+    <string name="batch_video_account">账号已变更，已停止。请切回原账号后重试。</string>
+    <string name="batch_video_loading">正在读取收藏夹…</string>
+    <string name="batch_video_no_folder">未能读取可用收藏夹，请检查登录和网络</string>
+    <string name="batch_video_busy">已有批量操作正在执行</string>
+    <string name="batch_video_progress">正在处理 %1$d 个投稿，返回可停止剩余操作</string>
+    <string name="batch_video_quality_missing">所选清晰度不可用</string>
+    <string name="batch_video_summary">成功 %1$d，已有 %2$d\n不支持 %3$d，清晰度不可用 %4$d\n失败 %5$d，未执行 %6$d</string>
+    <string name="batch_video_queued">下载成功数指已入队，进度和失败原因见下载列表。</string>
+    <string name="batch_video_start_failed">已入队，服务启动失败，请到下载列表继续。</string>
+    <string-array name="batch_video_qualities">
+        <item>360P</item>
+        <item>480P</item>
+        <item>720P</item>
+        <item>1080P</item>
+    </string-array>
 </resources>

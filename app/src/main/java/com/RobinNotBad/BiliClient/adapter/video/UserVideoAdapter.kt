@@ -57,12 +57,13 @@ class UserVideoAdapter(
                 holder.itemView,
                 onClick = { TerminalContext.getInstance().enterVideoDetailPage(context, videoCard.aid, videoCard.bvid) },
                 onLongPress = {
-                    if (VideoCardMenu.availableFor(videoCard)) VideoCardMenu.show(context, videoCard)
+                    holder.itemView.isPressed = false
+                    if (VideoCardMenu.availableFor(videoCard)) VideoCardMenu.show(context, videoCard, batchCards = videoCardList)
                 }
             )
             // 右下角三点（26.12.10，「还原B站」布局才有）：与长按弹同一个菜单
             videoCardHolder.bindMoreButton(VideoCardMenu.availableFor(videoCard)) {
-                VideoCardMenu.show(context, videoCard)
+                VideoCardMenu.show(context, videoCard, batchCards = videoCardList)
             }
         }
     }

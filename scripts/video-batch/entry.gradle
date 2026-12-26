@@ -1,0 +1,15 @@
+// 仅在显式使用 -I scripts/video-batch/entry.gradle 时加入离线入口测试，不改变常规构建。
+allprojects { p ->
+    p.plugins.withId("com.android.application") {
+        p.android.testOptions.unitTests.includeAndroidResources = true
+        p.android.sourceSets.test.java.srcDir(p.rootProject.file("scripts/video-batch/tests"))
+        p.dependencies.add("testImplementation", "org.robolectric:robolectric:4.12.2")
+        p.tasks.withType(Test).configureEach {
+            if (System.getenv("ROBOLECTRIC_SDK_DIR")) {
+                systemProperty "robolectric.dependency.dir", System.getenv("ROBOLECTRIC_SDK_DIR")
+            }
+            maxHeapSize = "1g"
+            testLogging { events "passed", "failed"; exceptionFormat "full" }
+        }
+    }
+}

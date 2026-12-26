@@ -8,6 +8,7 @@ import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil;
 import java.io.File;
 
 public class DownloadSection {
+    public Long batchOwner;
     public long id;
     public String type;
     public long aid;
@@ -51,6 +52,8 @@ public class DownloadSection {
     }
 
     public DownloadSection(Cursor cursor) {
+        int ownerIndex = cursor.getColumnIndex("batch_owner");
+        if (ownerIndex >= 0 && !cursor.isNull(ownerIndex)) batchOwner = cursor.getLong(ownerIndex);
         id = cursor.getInt(0);
         type = cursor.getString(1);
         state = cursor.getString(2);
