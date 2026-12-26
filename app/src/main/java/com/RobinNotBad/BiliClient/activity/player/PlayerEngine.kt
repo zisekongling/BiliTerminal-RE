@@ -71,6 +71,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * 注意：失败时**不抛异常**，所以调用方必须判空。
  */
 internal fun PlayerActivity.createIjkPlayerOrBail(): IjkMediaPlayer? {
+    listenVideoPreparation.clear()
     firstFrameSeen = false
     firstFrameStartPosition = null
     if (!IjkNativeLibs.ensureLoaded(this)) {
@@ -140,6 +141,17 @@ private fun PlayerActivity.buildFallbackPlayerData(): PlayerData {
 }
 
 internal fun PlayerActivity.setDisplay() {
+    // 首播可从后台装填任务进入；和模式切换、实例交接串行，不能边写 native 选项边释放实例。
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+        val owner = ijkPlayer ?: return
+        runOnUiThread {
+            if (!destroyed && !isFinishing && ijkPlayer === owner) setDisplay()
+        }
+        return
+    }
+    if (destroyed || isFinishing) return
+    val owner = ijkPlayer ?: return
+    listenVideoPreparation.configured(owner, isAudioOnlyMode)
     // 反馈 #511：这一轮「重新起播」从这里开始计时——等 surface 与 prepareAsync() 都在它后面，
     // 超时仍没有结果就弹错误引导，不再无限转圈。
     armVodPrepareWatchdog()
@@ -382,7 +394,7 @@ private fun PlayerActivity.setMuxedOrDirectSource(mp: IjkMediaPlayer, url: Strin
 }
 
 /** 代理生成清单与播放器就绪时使用相同的定位优先级。 */
-private fun PlayerActivity.initialPositionMs(): Long = when {
+internal fun PlayerActivity.initialPositionMs(): Long = when {
     pendingExplicitSeekMs > 0 -> pendingExplicitSeekMs
     pendingInternalResumeMs >= 0 -> pendingInternalResumeMs
     restoredFromSaveState -> progress_history
@@ -955,7 +967,7 @@ internal fun PlayerActivity.playerResume() {
     resumeOnlineTimerIfNeeded()
     if (ijkPlayer != null && isPrepared) {
         ijkPlayer!!.start()
-        if (hasDanmaku && mDanmakuView != null) mDanmakuView!!.resume()
+        if (!isAudioOnlyMode && hasDanmaku && mDanmakuView != null) mDanmakuView!!.resume()
     }
     // #41：外挂音轨的起播走统一策略——暂停态不该被这里直接 start()，
     // 静音态也不该；对齐与起播都由 syncExternalAudioPlayback() 负责。
@@ -1368,7 +1380,7 @@ internal fun PlayerActivity.onPreparedImpl(mediaPlayer: IMediaPlayer) {
     // 不能裸调 `mDanmakuView.start()`——DFM 的 START 会把时间轴锚到 0，
     // 续播/直播已经跑了一段时再 start 会让弹幕跳回开头闪一下。
     // 直播不绑媒体时钟，从头开始是正确的。待外放确认时延后到用户点播放再起。
-    if (!holdStart && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
+    if (!isAudioOnlyMode && !holdStart && (isLiveMode || hasDanmaku)) danmakuManager?.start(video_now.toLong())
     // 26.11.06 起「弹幕按钮显不显示」由布局决定，这里只负责图标与点击
     // 数量保护抑制了自动加载时，按钮默认是「关」；点它 = 手动强制加载（见 onClick）。
     val danmakuSuppressed = danmakuLoadPolicy?.isSuppressed() == true

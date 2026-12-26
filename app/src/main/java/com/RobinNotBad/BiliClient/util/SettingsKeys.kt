@@ -764,6 +764,8 @@ object SettingsKeys {
 
     const val PLAYER_DEFAULT_DANMAKU = "player_default_danmaku"
     const val PLAYER_DEFAULT_AUDIO_ONLY = "player_default_audio_only"
+    /** 听视频仍保持前台窗口常亮；默认允许系统熄屏。 */
+    const val PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON = "player_listen_video_keep_screen_on"
     const val PLAYER_DEFAULT_LOOP = "player_default_loop"
     const val PLAYER_DEFAULT_AUTONEXT = "player_default_autonext"
     /**

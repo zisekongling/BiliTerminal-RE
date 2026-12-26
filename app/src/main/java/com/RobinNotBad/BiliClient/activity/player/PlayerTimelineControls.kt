@@ -30,6 +30,8 @@ import com.RobinNotBad.BiliClient.player.SkipCancelPolicy
 import com.RobinNotBad.BiliClient.util.Logu
 import com.RobinNotBad.BiliClient.util.MsgUtil
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.util.StringUtil
 import com.RobinNotBad.BiliClient.util.UiText
 import java.util.Timer
@@ -266,7 +268,7 @@ internal fun PlayerActivity.progressChange() {
                     maybeSavePlaySession()
                     // 弹幕窗口：位置变化就核对一次"前后 2 段是否都在内存里"，
                     // 缺段才排后台补拉（DanmakuStreamLoader 内部串行去重，重复调用无副作用）
-                    danmakuStreamLoader?.ensureWindow(video_now.toLong())
+                    if (!isAudioOnlyMode) danmakuStreamLoader?.ensureWindow(video_now.toLong())
                 }
             }
             // 停滞判定放在 if 之外：暂停/seek/未准备好时也需要复位计数器
@@ -304,7 +306,10 @@ internal fun PlayerActivity.syncKeepScreenOn() {
         playerError = playerError,
         isAudioOnly = isAudioOnlyMode,
         isLocalAudioFile = isLocalAudioFile,
-        finishWatching = finishWatching
+        finishWatching = finishWatching,
+        keepListenVideoScreenOn = SharedPreferencesUtil.getBoolean(
+            SettingsKeys.PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON, false
+        )
     )
     if (want == ((window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0)) return
     if (want) {
@@ -497,9 +502,11 @@ internal fun PlayerActivity.seekToVideo(position: Long, userInitiated: Boolean =
     //   补进来的段进不了当前窗口，用户看到的就是「跳过去之后弹幕明显变少」——整体重建；
     // - 同段内的小幅拖动（双击快进 10 秒）：旧窗口的段还有效，增量补即可（重建会闪一下白）。
     // 两个分支都必须在 mDanmakuView.seekTo 之后：否则新灌的段会被 DFM 的 seek 清掉。
-    val rebuilt = DanmakuWindow.needsTimelineRebuild(previousPosition, position) &&
-        rebuildDanmakuTimeline(position)
-    if (!rebuilt) danmakuStreamLoader?.ensureWindow(position)
+    if (!isAudioOnlyMode) {
+        val rebuilt = DanmakuWindow.needsTimelineRebuild(previousPosition, position) &&
+            rebuildDanmakuTimeline(position)
+        if (!rebuilt) danmakuStreamLoader?.ensureWindow(position)
+    }
     // #41：先按静音策略校正外挂音轨的播放/暂停状态，再做 seek。
     // 静音状态下这条音轨此时已经暂停，`MediaPlayer.seekTo` 落在一个停止的播放器上，
     // 不存在"seek 重建输出缓冲、音量回到默认 1.0 而漏出一声"的窗口——
@@ -528,7 +535,8 @@ internal fun PlayerActivity.seekToVideo(position: Long, userInitiated: Boolean =
  *
  * @return true = 已重建；false = 窗口加载器接管不了（首窗口未交付 / 已回退整段接口），**没有清屏**
  */
-private fun PlayerActivity.rebuildDanmakuTimeline(position: Long): Boolean {
+internal fun PlayerActivity.rebuildDanmakuTimeline(position: Long): Boolean {
+    if (isAudioOnlyMode) return false
     val view = mDanmakuView
     if (!hasDanmaku || view == null) return false
     // 清屏前必须先确认有人能补：否则这一清就是把弹幕全清没了。

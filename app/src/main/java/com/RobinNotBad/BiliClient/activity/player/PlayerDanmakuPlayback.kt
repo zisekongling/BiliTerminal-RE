@@ -54,13 +54,14 @@ import org.json.JSONObject
 /** 直播弹幕连接共用一个客户端；每次重连都 new 会留下各自的调度线程与连接池。 */
 private val liveDanmuHttpClient = OkHttpClient()
 
-private fun PlayerActivity.downdanmu() {
-    if (danmaku_url.isEmpty()) return
+private fun PlayerActivity.downdanmu(
+    manager: DanmakuManager, request: ListenVideoDanmakuWork.Ticket, current: () -> Boolean
+) {
+    if (danmaku_url.isEmpty() || !current()) return
 
     val useNewApi = SharedPreferencesUtil.getBoolean(SharedPreferencesUtil.NEW_DANMAKU_API, true)
-
-    if (useNewApi) downdanmuNew()
-    else downdanmuOld()
+    if (useNewApi) downdanmuNew(manager, request, current)
+    else downdanmuOld(manager, current)
 }
 
 /**
@@ -70,6 +71,7 @@ private fun PlayerActivity.downdanmu() {
  * 这里把「失败」从弹窗改成静默重试；重试上限见 [DANMAKU_RETRY_LIMIT]。
  */
 private fun PlayerActivity.scheduleDanmakuRetry() {
+    if (isAudioOnlyMode) return
     if (danmakuRetryCid != cid) {
         danmakuRetryCid = cid
         danmakuRetryCount = 0
@@ -86,32 +88,40 @@ private fun PlayerActivity.scheduleDanmakuRetry() {
     }
 }
 
-private fun PlayerActivity.downdanmuOld() {
+private fun PlayerActivity.downdanmuOld(manager: DanmakuManager, current: () -> Boolean) {
+    // 每次使用独立的临时文件，避免旧请求结束时覆盖切回普通模式后新请求的数据。
+    val sourceUrl = danmaku_url
+    var temp: File? = null
     try {
-        // 统一走 DanmakuFileFetcher：非 2xx（B 站 CDN 的 404/412 错误页）直接抛 IOException，
-        // 不再把错误页当弹幕正文写进 danmaku.xml（调研清单第 1 条，原实现漏判状态码）
-        DanmakuFileFetcher.fetchToFile(danmaku_url, danmakuFile!!, NetWorkUtil.webHeaders)
-        // 旧接口没有「先查总数」的轻量查询，只能对刚落盘的 XML 做流式计数：
-        // 超阈值立即停（DanmakuXmlCounter），命中保护就不再把整份 XML 交给 DFM。
-        if (applyXmlDanmakuGuard()) return
-        prepareDanmaku { it.loadFromXmlFile(danmakuFile!!.toString()) }
+        if (!current()) return
+        val xml = File.createTempFile("danmaku-${cid}-", ".xml", cacheDir).also { temp = it }
+        DanmakuFileFetcher.fetchToFile(sourceUrl, xml, NetWorkUtil.webHeaders)
+        if (!current() || applyXmlDanmakuGuard(xml, current) || !current()) return
+        manager.init()
+        manager.loadFromXmlFile(xml.path)
     } catch (e: Exception) {
-        // 不再弹窗（26.11.21 反馈）：弹幕拿不到不影响看视频，弹窗只会盖住画面。
-        // 记日志 + 后台重试，真拿不到时画面上就是没有弹幕，比反复弹窗清楚。
-        Logu.w("弹幕", "旧版弹幕获取失败：" + e.message)
-        scheduleDanmakuRetry()
+        if (current()) {
+            Logu.w("弹幕", "旧版弹幕获取失败：" + e.message)
+            scheduleDanmakuRetry()
+        }
+    } finally {
+        temp?.delete()
     }
 }
 
-internal fun PlayerActivity.downdanmuNew() {
+private fun PlayerActivity.downdanmuNew(
+    manager: DanmakuManager, request: ListenVideoDanmakuWork.Ticket, ownsLoad: () -> Boolean
+) {
+    if (!ownsLoad()) return
     val loader = danmakuStreamLoader ?: return
-    val manager = danmakuManager ?: return
     val sourceCid = cid
     val sourceUrl = danmaku_url
     val durationMs = runCatching { ijkPlayer?.duration?.plus(dashStartMs) ?: 0L }.getOrDefault(0L)
     val durationSec = if (durationMs > 0) (durationMs / 1000).toInt() else 3600
-    val gen = loader.attach(this, aid, sourceCid, durationSec) ?: return
-    fun current() = !destroyed && cid == sourceCid && danmakuStreamLoader === loader &&
+    val gen = listenVideoDanmakuWork.whileOwned(request) {
+        if (ownsLoad()) loader.attach(this, aid, sourceCid, durationSec) else null
+    } ?: return
+    fun current() = ownsLoad() && cid == sourceCid && danmakuStreamLoader === loader &&
         danmakuManager === manager && loader.stopped(gen) == null
 
     if (!current()) return
@@ -155,6 +165,7 @@ internal fun PlayerActivity.downdanmuNew() {
  * **必须在后台线程调用**（三个调用点都在 CenterThreadPool.run 里）。
  */
 internal fun PlayerActivity.loadDanmakuForCurrentSource() {
+    if (destroyed) return
     if (thirdPartyDanmaku) {
         // 弹弹play 弹幕：没有「发送弹幕」入口，也不碰 B 站弹幕接口；
         // 真正的装填由私有侧异步回灌（见 attachThirdPartyDanmaku）
@@ -167,6 +178,7 @@ internal fun PlayerActivity.loadDanmakuForCurrentSource() {
         // 切分P / 换源之后地址变了就得重算，否则从「没有弹幕的上一P」切过来会被 loadDanmakuWithGuard 的入口判定直接挡掉。
         hasDanmaku = danmaku_url.isNotEmpty()
         danmakuFile = File(cacheDir, "danmaku.xml")
+        if (isAudioOnlyMode) return
         // 上一支视频留下的缓存弹幕直接清掉：旧接口每次都是整份覆盖下载（DanmakuFileFetcher.fetchToFile），
         // 留着的旧文件既不会被复用，还会被数量保护的流式计数读到。
         if (danmakuFile!!.exists()) danmakuFile!!.delete()
@@ -183,7 +195,7 @@ internal fun PlayerActivity.loadDanmakuForCurrentSource() {
     // 成功装填 DFM 不留日志（DanmakuManager.loadFromXmlFile 只在抑制与异常时说话），
     // 切P 之后到底有没有装填只能靠这一行读出来，别删。
     Logu.d("弹幕", "按当前片源装填：本地，文件=" + danmaku_url + " 存在=" + exists)
-    if (exists) {
+    if (exists && !isAudioOnlyMode) {
         prepareDanmaku { it.loadFromXmlFile(danmakuFile!!.toString()) }
     }
 }
@@ -195,37 +207,68 @@ internal fun PlayerActivity.loadDanmakuForCurrentSource() {
  * **必须在后台线程调用**（三个调用点都在 CenterThreadPool.run 里）。
  */
 internal fun PlayerActivity.loadDanmakuWithGuard() {
-    val policy = danmakuLoadPolicy
-    if (!hasDanmaku || isLiveMode || policy == null) {
-        runDanmakuLoad()
-        return
+    if (destroyed || isAudioOnlyMode) return
+    val manager = danmakuManager ?: return
+    val request = listenVideoDanmakuWork.claim(manager) ?: return
+    val sourceCid = cid
+    val sourceUrl = danmaku_url
+    fun current() = !destroyed && !isAudioOnlyMode &&
+        danmakuManager === manager && cid == sourceCid && danmaku_url == sourceUrl &&
+        listenVideoDanmakuWork.owns(request)
+
+    try {
+        if (!current()) return
+        val policy = danmakuLoadPolicy
+        if (hasDanmaku && !isLiveMode && policy != null) {
+            if (danmakuPolicyCid != sourceCid) {
+                policy.resetCount()
+                danmakuPolicyCid = sourceCid
+            }
+            if (policy.needsCount()) {
+                val count = if (aid > 0) DanmakuApi.getVideoDanmakuCount(aid)
+                else DanmakuLoadPolicy.COUNT_UNKNOWN
+                if (!current()) return
+                knownDanmakuCount = count
+                if (count >= 0) policy.setCount(count) else policy.setCountUnavailable()
+            }
+            if (!policy.shouldLoad()) {
+                if (current() && policy.isSuppressed()) showDanmakuGuardHintOnce()
+                return
+            }
+        }
+        downdanmu(manager, request, ::current)
+    } finally {
+        listenVideoDanmakuWork.finish(request)
     }
-    // 切分P/切互动分支后 cid 变了：上一段视频的数量结论不能沿用到新视频
-    if (danmakuPolicyCid != cid) {
-        policy.resetCount()
-        danmakuPolicyCid = cid
-    }
-    if (policy.needsCount()) {
-        val count = if (aid > 0) DanmakuApi.getVideoDanmakuCount(aid)
-        else DanmakuLoadPolicy.COUNT_UNKNOWN
-        knownDanmakuCount = count
-        if (count >= 0) policy.setCount(count) else policy.setCountUnavailable()
-    }
-    if (!policy.shouldLoad()) {
-        if (policy.isSuppressed()) showDanmakuGuardHintOnce()
-        return
-    }
-    runDanmakuLoad()
 }
 
-/** 真正拉弹幕（带重复调用保护）；[downdanmu] 内部还会走新版分段/旧版 XML 两条路。 */
-private fun PlayerActivity.runDanmakuLoad() {
-    if (danmakuLoading) return
-    danmakuLoading = true
-    try {
-        downdanmu()
-    } finally {
-        danmakuLoading = false
+/** 聆听期间不加载或绘制弹幕。切回时恢复现有窗口，首次未完成才重新加载。 */
+internal fun PlayerActivity.updateDanmakuForListenVideo() {
+    listenVideoDanmakuWork.setSuspended(isAudioOnlyMode)
+    val loader = danmakuStreamLoader
+    loader?.suspendForAudioOnly(isAudioOnlyMode)
+    if (isAudioOnlyMode) {
+        mainHandler?.removeCallbacks(danmakuRetryRunnable)
+        mDanmakuView?.pause()
+        return
+    }
+    refreshDanmakuDrawing()
+    if (loader?.canRebuildWindow() == true) {
+        // 听视频期间进度可能已经跨过多个弹幕分段，按当前位置重建而非直接继续原窗口。
+        seekDanmakuTo(video_now.toLong())
+        if (!rebuildDanmakuTimeline(video_now.toLong())) loader.ensureWindow(video_now.toLong())
+    } else if (thirdPartyDanmaku) {
+        val file = danmakuFile
+        if (file != null && file.exists()) applyThirdPartyDanmakuImpl(file)
+        else attachThirdPartyDanmaku()
+    } else {
+        val manager = danmakuManager
+        val sourceCid = cid
+        CenterThreadPool.run {
+            if (!destroyed && !isAudioOnlyMode && danmakuManager === manager && cid == sourceCid) {
+                loadDanmakuForCurrentSource()
+            }
+        }
     }
 }
 
@@ -273,7 +316,8 @@ internal fun PlayerActivity.setDanmakuVisibility(visible: Boolean) {
 }
 
 internal fun PlayerActivity.refreshDanmakuDrawing() {
-    if (danmakuChoice.shouldDraw(isDanmakuVisible)) mDanmakuView?.show() else mDanmakuView?.hide()
+    if (!isAudioOnlyMode && danmakuChoice.shouldDraw(isDanmakuVisible)) mDanmakuView?.show()
+    else mDanmakuView?.hide()
 }
 
 /**
@@ -283,7 +327,7 @@ internal fun PlayerActivity.refreshDanmakuDrawing() {
  */
 private fun PlayerActivity.showDanmakuGuardHintOnce() {
     runOnUiThread {
-        if (destroyed || isFinishing) return@runOnUiThread
+        if (destroyed || isFinishing || isAudioOnlyMode) return@runOnUiThread
         setDanmakuVisibility(false)
         if (danmakuGuardHintShown) return@runOnUiThread
         danmakuGuardHintShown = true
@@ -305,7 +349,7 @@ internal fun PlayerActivity.forceLoadDanmaku() {
     chooseDanmakuVisibility(true)
     MsgUtil.showMsg(getString(R.string.player_port_danmaku_force_loading))
     CenterThreadPool.run {
-        if (!destroyed) runDanmakuLoad()
+        if (!destroyed) loadDanmakuWithGuard()
     }
 }
 
@@ -316,7 +360,7 @@ internal fun PlayerActivity.forceLoadDanmaku() {
  * 凭据缺失、功能关闭或私有功能不存在时门户返回 false：静默无弹幕，不影响播放。
  */
 internal fun PlayerActivity.attachThirdPartyDanmaku() {
-    if (destroyed) return
+    if (destroyed || isAudioOnlyMode) return
     val ok = OptionalFeatures.attachThirdPartyDanmaku(
         this,
         thirdPartyDanmakuTitle,
@@ -340,8 +384,9 @@ internal fun PlayerActivity.applyThirdPartyDanmakuImpl(file: File) {
             return@runOnUiThread
         }
         danmakuFile = file
-        prepareDanmaku { it.loadFromXmlFile(file.absolutePath) }
         hasDanmaku = true
+        if (isAudioOnlyMode) return@runOnUiThread
+        prepareDanmaku { it.loadFromXmlFile(file.absolutePath) }
         Logu.d("弹幕", "第三方弹幕已载入：" + file.absolutePath)
     }
 }
@@ -386,6 +431,7 @@ internal fun PlayerActivity.applyNewUiDanmakuViewport() {
 }
 
 internal fun PlayerActivity.bindDanmakuView() {
+    listenVideoDanmakuWork.setSuspended(isAudioOnlyMode)
     mDanmakuView = findViewById(R.id.sv_danmaku)
     danmakuManager = DanmakuManager(mDanmakuView!!, isLiveMode).also { manager ->
         // 数量保护：同一个状态机注入管理器，作为「到底要不要真加载」的最后一道守卫。
@@ -398,7 +444,7 @@ internal fun PlayerActivity.bindDanmakuView() {
         if (!isLiveMode) {
             manager.bindMediaClock(
                 { if (isPrepared && !destroyed) video_now.toLong() else -1L },
-                { isPrepared && isPlaying && !destroyed }
+                { isPrepared && isPlaying && !destroyed && !isAudioOnlyMode }
             )
         }
     }
@@ -406,6 +452,7 @@ internal fun PlayerActivity.bindDanmakuView() {
     // 数量保护注入给它，保证「大视频不自动加载」在拉段这一层就生效（不是在拿到数据后才拦）。
     danmakuStreamLoader = DanmakuStreamLoader().also {
         it.setLoadPolicy(if (thirdPartyDanmaku) null else danmakuLoadPolicy)
+        it.suspendForAudioOnly(isAudioOnlyMode)
     }
     // 弹幕关闭再打开会重建视图，视口要重新收进画面（onCreate 时布局还没算完）
     if (hasBound_layout_video) layout_video.post { applyNewUiDanmakuViewport() }
@@ -789,6 +836,7 @@ internal fun PlayerActivity.handleDanmakuTimeJumpTap(event: MotionEvent): Boolea
  * 与 try/catch；弹幕视图已释放（管理器为 null）时也不会再往死视图上发消息。
  */
 internal fun PlayerActivity.seekDanmakuTo(ms: Long) {
+    if (isAudioOnlyMode) return
     val manager = danmakuManager
     if (manager != null) {
         manager.seekTo(ms)

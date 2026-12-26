@@ -137,6 +137,7 @@ object SettingsTransfer {
         // 不迁移输出到外部播放器、系统音量/后台权限、硬件解码、设备按键及隐私相关开关。
         enum(p, SettingsKeys.PLAYER_DEFAULT_DANMAKU, "on", "off", "last")
         enum(p, SettingsKeys.PLAYER_DEFAULT_AUDIO_ONLY, "on", "off", "last")
+        bool(p, SettingsKeys.PLAYER_LISTEN_VIDEO_KEEP_SCREEN_ON)
         enum(p, SettingsKeys.PLAYER_DEFAULT_LOOP, "on", "off", "last")
         enum(p, SettingsKeys.PLAYER_DEFAULT_AUTONEXT, "on", "off", "last")
         enum(p, SettingsKeys.PLAYER_DEFAULT_LOOP_LIST, "on", "off", "last", "follow")
