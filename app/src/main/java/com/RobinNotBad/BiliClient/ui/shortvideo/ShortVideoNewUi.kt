@@ -304,6 +304,14 @@ class ShortVideoNewUi(
         }
     }
 
+    /** 面板展开时由遮罩接管点击。常驻层隐藏时使用当前屏形的顶栏高度。 */
+    internal fun immersiveTopHit(y: Float): Boolean {
+        if (state.controlsVisible || state.panelVisible || moreLayer.visibility == View.VISIBLE) return false
+        val height = if (metrics.round) ShortVideoLayoutSpec.roundTopBarHeight(metrics)
+            else ShortVideoLayoutSpec.topBarHeight(metrics)
+        return y >= 0f && y < dp(height)
+    }
+
     fun toggleControls() {
         state.toggleControls(System.currentTimeMillis())
         renderControls()

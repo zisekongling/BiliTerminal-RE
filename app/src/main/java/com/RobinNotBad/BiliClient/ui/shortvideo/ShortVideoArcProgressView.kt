@@ -81,7 +81,10 @@ class ShortVideoArcProgressView @JvmOverloads constructor(
         // 即使已在沉浸态，仍要保留原来结束拖动的处理。
         if (idle == isIdle && !(isIdle && dragging)) return
         idle = isIdle
-        if (isIdle) dragging = false
+        if (isIdle && dragging) {
+            dragging = false
+            parent?.requestDisallowInterceptTouchEvent(false)
+        }
         invalidate()
     }
 
@@ -118,7 +121,7 @@ class ShortVideoArcProgressView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isEnabled) return false
+        if (!isEnabled || idle) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // 只有真正碰到表圈进度带才接管；其余空白留给单击 / 双击 / 长按手势。

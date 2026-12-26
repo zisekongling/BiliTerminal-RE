@@ -487,7 +487,7 @@ class ShortVideoPagerAdapter(
             newUi?.bind(item)
 
             if (newUi == null) {
-                bottomControl?.visibility = if (activity.isBottomControlVisible) View.VISIBLE else View.GONE
+                renderBars(activity.isBottomControlVisible)
                 if (com.RobinNotBad.BiliClient.util.view.WatchChrome.isTight(itemView)) {
                     com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(textTitle)
                     textProgress?.let { com.RobinNotBad.BiliClient.util.view.WatchChrome.capText(it) }
@@ -564,7 +564,13 @@ class ShortVideoPagerAdapter(
             touchSlop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
             gestureDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    if (newUi != null) newUi?.onPageTap(e.x, e.y) else toggleBottomControl()
+                    if (!isActive) return true
+                    // 收起后整条顶栏只保留菜单语义，旋转等子按钮不再截获触摸。
+                    val hidden = newUi?.immersiveTopHit(e.y)
+                        ?: (top.visibility == View.INVISIBLE && e.y >= top.top && e.y < top.bottom)
+                    if (hidden) top.performClick()
+                    else if (newUi != null) newUi?.onPageTap(e.x, e.y)
+                    else toggleBottomControl()
                     return true
                 }
 
@@ -636,7 +642,7 @@ class ShortVideoPagerAdapter(
                 true
             }
 
-            if (newUi == null) top.setOnClickListener {
+            top.setOnClickListener {
                 // 短视频是 InstanceActivity 的「菜单入口页」：顶栏点击的语义是「展开主菜单」，
                 // 而不是 finish 掉本页。原来直接 finish() 会把整个页面关掉——短视频作为启动页时
                 // 更是直接退出应用。改用基类统一的 menuClick（与推荐/热门/排行榜等页面一致）。
@@ -1271,23 +1277,29 @@ class ShortVideoPagerAdapter(
             }
         }
 
-        private fun showBottomControl() {
-            bottomControl?.visibility = View.VISIBLE
-            activity.isBottomControlVisible = true
+        private fun renderBars(visible: Boolean) {
+            // 保留实际布局高度，圆屏留白和横竖屏切换后仍按同一块区域命中。
+            top.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+            bottomControl?.visibility = if (visible) View.VISIBLE else View.GONE
+        }
 
+        private fun cancelBarTimeout() {
             hideBottomRunnable?.let { mainHandler.removeCallbacks(it) }
-            hideBottomRunnable = Runnable {
-                bottomControl?.visibility = View.GONE
-                activity.isBottomControlVisible = false
-            }
+            hideBottomRunnable = null
+        }
+
+        private fun showBottomControl() {
+            cancelBarTimeout()
+            renderBars(true)
+            activity.isBottomControlVisible = true
+            hideBottomRunnable = Runnable { if (isActive) hideBottomControl() }
             mainHandler.postDelayed(hideBottomRunnable!!, 10000)
         }
 
         private fun hideBottomControl() {
-            bottomControl?.visibility = View.GONE
+            cancelBarTimeout()
+            renderBars(false)
             activity.isBottomControlVisible = false
-            hideBottomRunnable?.let { mainHandler.removeCallbacks(it) }
-            hideBottomRunnable = null
         }
 
         /**
@@ -2122,6 +2134,8 @@ class ShortVideoPagerAdapter(
                 sourceRefreshPending = false
             }
             isActive = active
+            if (!active) cancelBarTimeout()
+            if (active && newUi == null) renderBars(activity.isBottomControlVisible)
             if (active) {
                 // 回滑回到这一页：它的 surface 可能已经随页面 detach 被摘掉，
                 // 这里先把画面通道补好再决定起播，否则 start() 出的是黑帧（反馈 #167）
@@ -2184,6 +2198,7 @@ class ShortVideoPagerAdapter(
             textureView = null
             isPrepared = false
             isPlaying = false
+            cancelBarTimeout()
             isActive = false
             currentScale = 1.0f
             // 尺寸随播放器一起作废：holder 会被复用，留着上一条的尺寸会让下一次
