@@ -1,0 +1,166 @@
+package com.RobinNotBad.BiliClient.player
+
+import okhttp3.OkHttpClient
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.Proxy
+import java.net.URL
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** 真实本机 HTTP 上游 + 真实播放器回环端点；只传合成字节，不依赖外部 CDN。 */
+class DashSlowOriginTest {
+    private class Origin(val name: String, val mode: String) : Closeable {
+        val data = ByteArray(49152) { ((it * 37 + it / 257) % 251).toByte() }
+        val ranges = CopyOnWriteArrayList<IntRange>()
+        private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        private val pool = Executors.newCachedThreadPool { r -> Thread(r, "slow-fixture").apply { isDaemon = true } }
+        init {
+            pool.execute {
+                while (!server.isClosed) {
+                    val peer = try { server.accept() } catch (_: IOException) { break }
+                    try { pool.execute { peer.use(::serve) } }
+                    catch (_: java.util.concurrent.RejectedExecutionException) { peer.close(); break }
+                }
+            }
+        }
+        private fun serve(peer: Socket) {
+            try {
+                peer.soTimeout = 3000
+                val lines = peer.getInputStream().bufferedReader(Charsets.US_ASCII)
+                val range = lines.lineSequence().takeWhile { it.isNotEmpty() }
+                    .firstOrNull { it.startsWith("Range:", true) } ?: return
+                val (lo, hi) = range.substringAfter("bytes=").split('-').map(String::toInt)
+                ranges.add(lo..hi)
+                val out = peer.getOutputStream()
+                fun headers(status: String, fields: String) {
+                    out.write(("HTTP/1.1 $status\r\nConnection: close\r\n$fields\r\n")
+                        .toByteArray(Charsets.US_ASCII))
+                }
+                // 首包竞速一定由主线胜出；备线只可在后续非零偏移接手。
+                if (mode !in setOf("slow", "cut", "stall") && (lo <= 1 || mode == "refuse")) {
+                    headers("503 Unavailable", "Content-Length: 0\r\n")
+                    return
+                }
+                val reportedLo = if (mode == "shift") lo - 1 else lo
+                val total = data.size + if (mode == "wrongSize") 1 else 0
+                val reportedHi = if (mode == "shortSpan") lo else hi
+                headers("206 Partial Content", "Content-Range: bytes $reportedLo-$reportedHi/$total\r\n" +
+                    "Content-Length: ${reportedHi - lo + 1}\r\n")
+                // 真正停滞：首响应有前缀，续传连一个字节都拿不到。
+                if (mode == "stall" && lo > 0) { Thread.sleep(1500); return }
+                val stop = if (mode in setOf("cut", "stall") && lo == 0 && hi > 0) 1023 else reportedHi
+                var pos = lo
+                while (pos <= stop) {
+                    val n = minOf(2048, stop - pos + 1)
+                    out.write(data, pos, n)
+                    out.flush()
+                    pos += n
+                    if (pos <= stop && mode == "slow") Thread.sleep(85)
+                }
+                if (mode == "stall" && hi > 0) Thread.sleep(1500)
+            } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            catch (_: IOException) { /* 正常交接会关闭旧连接 */ }
+        }
+        val url get() = "http://$name:${server.localPort}/fixture"
+        override fun close() { server.close(); pool.shutdownNow() }
+    }
+
+    private fun readThrough(primary: Origin, vararg extra: String, cacheDir: File? = null): ByteArray {
+        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+            .dns { listOf(InetAddress.getByName("127.0.0.1")) }.readTimeout(if (primary.mode == "stall") 400L else 3000L, TimeUnit.MILLISECONDS).build()
+        try {
+            // 经过短视频实际创建/关闭转发器的入口；唯一替代是测试源仅使用本机 HTTP。
+            FeedMediaRelay { urls, cookie ->
+                DashPlaybackProxy(urls.map { it.replaceFirst("https://", "http://") }, emptyList(), 0,
+                    cookie, muxed = true, client = client, cacheDir = cacheDir)
+            }.use { feed ->
+                val c = URL(feed.open(listOf(primary.url, *extra), null)).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                c.connectTimeout = 3000
+                c.readTimeout = 8000
+                c.setRequestProperty("Range", "bytes=0-${primary.data.lastIndex}")
+                try {
+                    assertEquals(206, c.responseCode)
+                    assertEquals(primary.data.size, c.contentLength)
+                    return c.inputStream.use { input -> input.readBytes() }
+                } finally { c.disconnect() }
+            }
+        } finally { client.connectionPool().evictAll() }
+    }
+
+    @Test fun slowOnlyHostNeverCutsProgressOrBlacklistsItself() {
+        Origin("only.invalid", "slow").use { o ->
+            assertArrayEquals(o.data, readThrough(o))
+            assertEquals(listOf(0..0, o.data.indices), o.ranges.toList())
+            assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+        }
+    }
+
+    @Test fun multipleUrlsOnTheSameHostAreNotABackupHost() {
+        Origin("alias.invalid", "slow").use { o ->
+            assertArrayEquals(o.data, readThrough(o, o.url + "?mirror=1"))
+            assertFalse(o.ranges.any { it.first > 0 })
+            assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+        }
+    }
+
+    @Test fun realBackupResumesAtExactOffsetAfterSlowWindows() {
+        Origin("primary.invalid", "slow").use { o -> Origin("backup.invalid", "fast").use { b ->
+            assertArrayEquals(o.data, readThrough(o, b.url))
+            assertTrue(b.ranges.any { it.first > 0 && it.last == o.data.lastIndex })
+            assertTrue(DashPlaybackProxy.isBlacklisted(o.name))
+        } }
+    }
+
+    @Test fun badBackupsCannotTruncateAProgressingPrimary() {
+        Origin("keep.invalid", "slow").use { o ->
+            Origin("refuse.invalid", "refuse").use { refuse ->
+                Origin("shift.invalid", "shift").use { shift ->
+                    Origin("size.invalid", "wrongSize").use { size ->
+                        Origin("short.invalid", "shortSpan").use { short ->
+                            assertArrayEquals(o.data, readThrough(o, refuse.url, shift.url, size.url, short.url))
+                            for (b in listOf(refuse, shift, size, short)) assertTrue(b.ranges.any { it.first > 0 })
+                        }
+                        assertFalse(o.ranges.any { it.first > 0 })
+                        assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun slowReadAheadWritesExactlyOneBodyBeforeServingIt() {
+        val dir = Files.createTempDirectory("slow-vod-cache").toFile()
+        try {
+            Origin("cached.invalid", "slow").use { o ->
+                assertArrayEquals(o.data, readThrough(o, cacheDir = dir))
+                assertEquals(listOf(0..0, o.data.indices), o.ranges.toList())
+                assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun trueReadTimeoutWithNoMoreBytesStillStopsAtBoundedRetry() {
+        Origin("silent.invalid", "stall").use { o ->
+            assertArrayEquals(o.data.copyOf(1024), readThrough(o))
+            assertEquals(listOf(0..0, o.data.indices, 1024..o.data.lastIndex), o.ranges.toList())
+            assertFalse(DashPlaybackProxy.isBlacklisted(o.name))
+        }
+    }
+
+    @Test fun prematureUpstreamEndStillReopensAtFirstMissingByte() {
+        Origin("broken.invalid", "cut").use { o ->
+            assertArrayEquals(o.data, readThrough(o))
+            assertTrue(o.ranges.contains(1024..o.data.lastIndex))
+        }
+    }
+}
