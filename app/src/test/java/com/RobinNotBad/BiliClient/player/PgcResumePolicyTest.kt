@@ -20,6 +20,13 @@ import org.junit.Test
  * 4. 服务端读不到时才用本地记录兜底，本地记着「已看完」时从头播。
  */
 class PgcResumePolicyTest {
+    @Test fun switchingEpisodeUsesOnlyItsOwnLocalProgress() {
+        val server = PgcResumePolicy.select(0, 101, 480000, 102, 900000)
+        assertEquals(0L, PgcResumePolicy.resolve(server.ms, 0, false, 0, 900000))
+        assertEquals(42000L, PgcResumePolicy.resolve(server.ms, 42000, false, 0, 900000))
+        assertEquals(0L, PgcResumePolicy.resolve(server.ms, 0, true, 42000, 900000))
+    }
+
 
     private fun v2Body(current: Long, lastEpid: Long, lastTime: Long): JSONObject = JSONObject()
         .put(

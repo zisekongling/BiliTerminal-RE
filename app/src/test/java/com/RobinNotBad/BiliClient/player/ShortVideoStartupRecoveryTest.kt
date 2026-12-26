@@ -13,6 +13,17 @@ class ShortVideoStartupRecoveryTest {
         assertFalse(retry.shouldRefresh(true, listOf("new")))
     }
 
+    @Test fun switchingItemDoesNotInheritExpiredUrlsOrConsumeNewBudget() {
+        val state = ShortVideoStartupRecovery()
+        val urls = listOf("cdn-a", "cdn-b")
+        assertTrue(state.shouldRefresh(true, urls))
+        assertTrue(state.remaining(urls).isEmpty())
+        state.reset()
+        assertEquals(urls, state.remaining(urls))
+        assertTrue(state.shouldRefresh(true, listOf("cdn-b")))
+        assertEquals(listOf("cdn-a"), state.remaining(urls))
+    }
+
     @Test fun playbackAfterFirstFrameNeverRefreshesAutomatically() {
         val retry = ShortVideoStartupRecovery()
         assertFalse(retry.shouldRefresh(false, listOf("working")))
