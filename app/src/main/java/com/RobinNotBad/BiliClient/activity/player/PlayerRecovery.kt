@@ -193,6 +193,11 @@ internal fun PlayerActivity.refreshLiveStream() {
     val now = android.os.SystemClock.elapsedRealtime()
     if (!LiveRefreshPolicy.shouldAcceptTap(now, liveRefreshTapMs)) return
     liveRefreshTapMs = now
+    requestFreshLiveStream()
+}
+
+/** 显式刷新/直播错误引导共用实际的取流与世代检查；自动换线仍只按原预算进行。 */
+private fun PlayerActivity.requestFreshLiveStream() {
     Logu.d("直播恢复", "用户手动刷新直播流 aid=$aid")
     MsgUtil.showMsg(getString(R.string.msg_player_live_refreshing_manual))
     if (aid <= 0L) {
@@ -925,7 +930,14 @@ private fun PlayerActivity.showErrorGuide(kind: PlayerErrorPolicy.Kind, what: In
                     // 用户主动重试：预算是新的，否则点一下又立刻弹回这个弹窗
                     autoRetryUsed = 0
                     retryGuideShown = false
-                    retryAfterPlayerError()
+                    // 自动轮换可能已用尽这批旧地址。直播 I/O/源端失败时，手动重试按原画质重取，
+                    // 不把点播定位、资源不足等其他原因改成取流。每个弹窗只能选择一次。
+                    if (isLiveMode && (kind == PlayerErrorPolicy.Kind.NETWORK ||
+                                kind == PlayerErrorPolicy.Kind.SOURCE_REJECTED) && !nativeResourceFailure) {
+                        requestFreshLiveStream()
+                    } else {
+                        retryAfterPlayerError()
+                    }
                 }
                 PlayerErrorPolicy.Action.SWITCH_QUALITY -> {
                     autoRetryUsed = 0
