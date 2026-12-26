@@ -173,7 +173,8 @@ object VideoCardMenu {
                 Action.BLOCK_AUTHOR -> blockAuthor(context, videoCard, onBlockAuthor)
             }
         }
-        if (Action.MULTI_SELECT in actions) menu.showForBatch() else menu.show()
+        menu.show()
+        if (Action.MULTI_SELECT in actions) menu.attachBatchRotary()
         return true
     }
 

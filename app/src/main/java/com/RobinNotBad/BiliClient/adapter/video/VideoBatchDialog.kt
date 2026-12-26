@@ -19,8 +19,7 @@ import com.RobinNotBad.BiliClient.util.view.MultiSelectItem
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 弹窗有独立窗口，页面 DecorView 的表冠兜底收不到这里的事件。 */
-internal fun Dialog.showForBatch() {
-    show()
+internal fun Dialog.attachBatchRotary() {
     if (isShowing) window?.decorView?.setOnGenericMotionListener { root, event ->
         RotaryEncoderSupport.handlePage(root, event)
     }
@@ -35,27 +34,32 @@ internal class VideoBatchDialog(private val host: Activity) {
         generation == NetWorkUtil.getAccountGeneration() && owner == mid()
 
     private fun text(id: Int, vararg args: Any) = host.getString(id, *args)
-    private fun alert(message: String) =
-        TerminalDialog.alert(host, text(R.string.batch_video_select), message).showForBatch()
+    private fun alert(message: String) {
+        val dialog = TerminalDialog.alert(host, text(R.string.batch_video_select), message)
+        dialog.show()
+        dialog.attachBatchRotary()
+    }
 
     fun select(cards: List<VideoCard>, anchor: VideoCard) {
         val videos = cards.filter { VideoBatch.eligible(it) && !OptionalFeatures.skipQuickCache(it) }
             .distinctBy { it.aid }
         val index = videos.indexOfFirst { it.aid == anchor.aid }
         if (index < 0) return alert(text(R.string.batch_video_changed))
-        TerminalDialog.multiChoice(host, text(R.string.batch_video_scope),
+        val dialog = TerminalDialog.multiChoice(host, text(R.string.batch_video_scope),
             videos.map { MultiSelectItem(it.title?.take(40).orEmpty().ifBlank { "av${it.aid}" }, tag = it.aid) },
             initialChecked = setOf(index), swipeToSelect = true,
             confirmText = text(R.string.batch_video_next)) { items ->
             choose(items.map { it.tag as Long })
-        }.showForBatch()
+        }
+        dialog.show()
+        dialog.attachBatchRotary()
     }
 
     private fun choose(ids: List<Long>) {
         val labels = listOf(R.string.batch_video_like, R.string.batch_video_save, R.string.batch_video_download)
             .map { text(it) }
         val title = text(R.string.batch_video_count, ids.size)
-        TerminalDialog.menu(host, title, labels) { index ->
+        val dialog = TerminalDialog.menu(host, title, labels) { index ->
             if (!active()) return@menu alert(text(R.string.batch_video_account))
             if (index != 2 && owner <= 0) return@menu alert(ApiErrorText.loginRequired())
             when (index) {
@@ -64,12 +68,16 @@ internal class VideoBatchDialog(private val host: Activity) {
                 2 -> {
                     val qualities = listOf(16, 32, 64, 80)
                     val names = host.resources.getStringArray(R.array.batch_video_qualities).toList()
-                    TerminalDialog.menu(host, title, names) { i ->
+                    val qualityDialog = TerminalDialog.menu(host, title, names) { i ->
                         confirm(ids, Action.Download(qualities[i]), labels[index] + " " + names[i])
-                    }.showForBatch()
+                    }
+                    qualityDialog.show()
+                    qualityDialog.attachBatchRotary()
                 }
             }
-        }.showForBatch()
+        }
+        dialog.show()
+        dialog.attachBatchRotary()
     }
 
     private fun folders(ids: List<Long>, title: String) {
@@ -83,17 +91,19 @@ internal class VideoBatchDialog(private val host: Activity) {
                 if (cancelled.get()) return@runOnUiThread
                 if (!active()) return@runOnUiThread alert(text(R.string.batch_video_account))
                 if (folders.isNullOrEmpty()) return@runOnUiThread alert(text(R.string.batch_video_no_folder))
-                TerminalDialog.menu(host, title, folders.map { it.name }) { i ->
+                val folderDialog = TerminalDialog.menu(host, title, folders.map { it.name }) { i ->
                     val folder = folders[i]
                     confirm(ids, Action.Save(folder.id), text(R.string.batch_video_target, folder.name))
-                }.showForBatch()
+                }
+                folderDialog.show()
+                folderDialog.attachBatchRotary()
             }
         }
     }
 
     private fun confirm(ids: List<Long>, action: Action, label: String) {
         val scope = if (action is Action.Download) R.string.batch_video_single else R.string.batch_video_add
-        TerminalDialog.confirm(host, text(R.string.batch_video_count, ids.size),
+        val confirmDialog = TerminalDialog.confirm(host, text(R.string.batch_video_count, ids.size),
             label + "\n" + text(scope), confirmText = text(R.string.batch_video_run), confirmIsDanger = false) executeConfirmed@{
             if (!active()) return@executeConfirmed alert(text(R.string.batch_video_account))
             if (!busy.compareAndSet(false, true)) return@executeConfirmed alert(text(R.string.batch_video_busy))
@@ -119,13 +129,17 @@ internal class VideoBatchDialog(private val host: Activity) {
                             queued -> text(R.string.batch_video_queued)
                             else -> ""
                         }
-                        TerminalDialog.alert(host, label, result + "\n" + detail).showForBatch()
+                        val summaryDialog = TerminalDialog.alert(host, label, result + "\n" + detail)
+                        summaryDialog.show()
+                        summaryDialog.attachBatchRotary()
                     }
                 } finally {
                     busy.set(false)
                 }
             }
-        }.showForBatch()
+        }
+        confirmDialog.show()
+        confirmDialog.attachBatchRotary()
     }
 
     private companion object {
