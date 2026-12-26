@@ -125,8 +125,11 @@ object AudioLyricProvider {
         if (!track.isLocal && track.hasVideoLyricAlias) {
             val aidOnly = "aid:${track.aid}"
             val aidPrefix = "bili:${track.aid}:"
-            if (resultKey == aidOnly || resultKey.startsWith(aidPrefix)) {
-                return true
+            if (resultKey == aidOnly) return true
+            if (resultKey.startsWith(aidPrefix)) {
+                // 已知 cid 时不能把同一稿件的其他分 P 当成当前曲目。
+                val resultCid = resultKey.removePrefix(aidPrefix).toLongOrNull() ?: return false
+                return resultCid > 0L && (track.cid <= 0L || track.cid == resultCid)
             }
         }
         return false

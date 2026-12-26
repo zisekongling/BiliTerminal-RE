@@ -70,7 +70,7 @@ import com.RobinNotBad.BiliClient.util.UiScaleInput
 import com.RobinNotBad.BiliClient.util.ViewCapabilityProbe
 import com.RobinNotBad.BiliClient.util.view.EditorEnterKeyGuard
 import com.RobinNotBad.BiliClient.util.view.PaddingSettings
-import com.RobinNotBad.BiliClient.util.view.ScreenCalibration
+import com.RobinNotBad.BiliClient.util.view.ReadingContour
 import com.RobinNotBad.BiliClient.util.view.ScreenBand
 import com.RobinNotBad.BiliClient.util.view.RoundGeometry
 import com.RobinNotBad.BiliClient.util.view.RoundInsets
@@ -167,8 +167,8 @@ open class BaseActivity : AppCompatActivity() {
 
     // 用户「界面边距」换算出的像素（左右对称，上下可不同；全 0 表示不启用）。
     // 26.11.02 起不再加在 DecorView 上，见 applyUserPadding 的推导。
-    private var calibratedBounds = false
-    private var calibrationOnCreate = ""
+    protected open val protectReadingContent: Boolean get() = false
+    private var readingBounds = false
     private var userPaddingRight = 0
     private var userPaddingH = 0
     private var userPaddingT = 0
@@ -226,7 +226,6 @@ open class BaseActivity : AppCompatActivity() {
         // 玻璃质感：给主题叠卡片 / 按钮的覆盖层，必须早于子类的 setContentView（关闭时直接 return）
         GlassStyle.applyTo(this)
 
-        calibrationOnCreate = ScreenCalibration.raw
         refreshWindowBoundsAndUserPadding()
 
         applySystemBarInsets()
@@ -271,13 +270,8 @@ open class BaseActivity : AppCompatActivity() {
         // 「界面边距」+ 圆屏适配的统一算法（伪装页用的是同一份，别再各抄一遍）
         // 三格（横向 / 上 / 下）与旧「纵向」值的迁移都在 PaddingSettings 里，见反馈 #480
         val padding = PaddingSettings.readPercents()
-        val profile = ScreenCalibration.current(this)
-        calibratedBounds = profile != null
-        // 有校准时留白只由校准决定，圆屏开关不再参与（它继续管列表效果 / 底栏 / 顶栏动作 / 菜单网格
-        // 这些与轮廓无关的排版行为），所以这里不会与校准重复收缩。
-        // 「按带适配」开着（默认）时横向留白交给 [ScreenBand] 按每个控件自己的纵向区间落，
-        // 页面级只留纵向——否则 band 与整页 safe() 会叠成两层（docs/display-samples.md §7 第 2 条）。
-        val bandMode = ScreenBand.enabled(this, profile)
+        val profile = if (protectReadingContent) ReadingContour.current(this) else null
+        readingBounds = profile != null
         val insets = if (profile == null) {
             RoundInsets.compute(
                 scrW,
@@ -289,10 +283,10 @@ open class BaseActivity : AppCompatActivity() {
             )
         } else {
             val full = profile.safe(padding)
-            if (bandMode) RoundInsets.Insets(0, full.top, 0, full.bottom) else full
+            RoundInsets.Insets(0, full.top, 0, full.bottom)
         }
-        if (bandMode) {
-            findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, this) }
+        if (profile != null) {
+            findViewById<ViewGroup>(android.R.id.content)?.let { ScreenBand.install(it, profile, padding) }
         }
         // 判据必须用 isEmpty：圆屏适配只让出底部（extraBottom）而「界面边距」留默认 0 时，
         // left/top 都是 0，旧写法会把整段跳过，底部补偿与窗口尺寸一起失效。
@@ -302,7 +296,7 @@ open class BaseActivity : AppCompatActivity() {
             window_width = scrW - insets.left - insets.right
             window_height = scrH - insets.top - insets.bottom
             // 边距交给 [applyUserPadding] 加到内容容器上（26.11.02 起不再塞 DecorView 根，
-            // 推导见那个方法的注释）。校准允许左右不对称。
+            // 推导见那个方法的注释）。
             userPaddingRight = insets.right
             userPaddingH = insets.left
             userPaddingT = insets.top
@@ -381,8 +375,8 @@ open class BaseActivity : AppCompatActivity() {
             else
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             val bars = insets.getInsets(types)
-            // 校准轮廓相对物理屏幕测量，系统栏只补超出校准留白的部分。
-            fun extra(bar: Int, pad: Int) = if (calibratedBounds) maxOf(0, bar - pad) else bar
+            // 阅读页的安全区相对物理屏幕测量，系统栏只补超出已有留白的部分。
+            fun extra(bar: Int, pad: Int) = if (readingBounds) maxOf(0, bar - pad) else bar
             view.setPadding(
                 baseLeft + extra(bars.left, userPaddingH),
                 baseTop + extra(bars.top, userPaddingT),
@@ -990,10 +984,6 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (calibrationOnCreate != ScreenCalibration.raw) {
-            recreate()
-            return
-        }
         val blocked = RightSwipeBack.isBlocked()
         // 窗口主题只能在创建时切换。已强制 NoSwipe 的看图、短视频、音频页无需重建。
         if (blocked != blockedRightSwipeOnCreate && !forceNoSwipeTheme &&

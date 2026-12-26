@@ -31,6 +31,7 @@ import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.RobinNotBad.BiliClient.api.ReplySectionMode
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -603,6 +604,18 @@ class VideoInfoFragment : BaseFragment() {
 
     override fun onViewCreated(rootview: View, savedInstanceState: Bundle?) {
         super.onViewCreated(rootview, savedInstanceState)
+        val commentHint = rootview.findViewById<TextView>(R.id.comment_mode_hint)
+        (activity as? VideoInfoActivity)?.commentMode?.observe(viewLifecycleOwner) { (oid, mode) ->
+            val message = when {
+                oid != aid -> null
+                mode == ReplySectionMode.CURATED -> R.string.text_reply_mode_curated
+                mode == ReplySectionMode.CLOSED -> R.string.text_reply_mode_closed
+                else -> null
+            }
+            if (message != null) commentHint.setText(message)
+            commentHint.visibility = if (message == null) View.GONE else View.VISIBLE
+        }
+
 
         TerminalContext.getInstance().getVideoInfoByAidOrBvId(aid, bvid).observe(viewLifecycleOwner) { videoInfoResult ->
             videoInfoResult.onSuccess { videoInfo ->

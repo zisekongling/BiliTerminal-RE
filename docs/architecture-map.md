@@ -1943,8 +1943,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 ### 7.99 消息中心一键已读（26.12.05）
 
 - **入口与结构**：`res/layout/activity_message.xml` 的 `mark_all_read_btn` 卡片插在 `setting_btn`（消息设置）前面，与那一格完全同构（icon + text + 右箭头），图标用 `icon_setting_shield_check`（有亮色版，双主题可用）。`MessageActivity.onCreate` 里挂 `promptMarkAllRead()`：弹 `TerminalDialog.confirm`，确认后走 `markAllRead()`。
-- **三种口径不能混**（见 `docs/bilibili-api-notes.md` §23）：私信会话逐条 `PrivateMsgApi.updateAck`（真已读，`ack_seqno` 取会话 `max_seqno`，#281 已证明传 0 服务端不认，那条结论记在 `docs/review/fix-progress.md`）、系统通知 `MessageApi.acknowledgeSystem()`（真已读）、回复/赞/@ 只把本地 `MESSAGE_UPDATE_NUM` 清 0（假已读，**明知刷新会恢复**）。确认框和结果提示都如实说明三种口径——任何一处写成「全部已读」都是欺骗用户。
-- **收尾必须 `loadSessions()`**：清本地角标后不重拉，界面停在假象上；重拉会按服务端私信真值把角标写回（假已读恢复），这才是诚实行为。失败按条计数，一条失败不中断整批；`markingAllRead` 只在确认之后的 `markAllRead()` 里置位，所以确认框阶段连点两次会叠两个确认框（待修，见 `docs/review/fix-progress.md` 的 P2-8）。
+- **三种口径不能混**（见 `docs/bilibili-api-notes.md` §23）：私信会话逐条 `PrivateMsgApi.updateAck`（真已读，`ack_seqno` 取会话 `max_seqno`，#281 已证明传 0 服务端不认，那条结论记在 `docs/review/fix-progress.md`）、系统通知 `MessageApi.acknowledgeSystem()`（真已读）、回复/赞/@ 只在重拉后用私信真值更新菜单本地角标（临时隐藏，**之后刷新会恢复**）。确认框和结果提示都如实说明三种口径——任何一处写成「全部已读」都是欺骗用户。
+- **收尾必须 `loadSessions()`**：只把成功取得的服务端私信真值写入菜单角标，不预先清零。#794：`MessageReadSnapshot` 记录当前账号、代次和分类计数，未读判断不再依赖菜单角标。仅有系统通知也可置读；未知与未加载不能假称全零。个人会话的续页游标只取原始个人页，不能取混入粉丝团后的最老时间。失败按条计数，一条失败不中断整批；`markingAllRead` 只在确认之后的 `markAllRead()` 里置位，所以确认框阶段连点两次会叠两个确认框（待修，见 `docs/review/fix-progress.md` 的 P2-8）。
 - **结果只发一条提示**：三条结果（`msg_read_result` / `msg_read_system_failed` / `msg_read_fake_cleared`）以前在同一帧连发，`MsgUtil.showMsg` 走 `EventBus.postSticky(SnackEvent)`，后一条会把前一条顶掉，用户只看得见最后那句；26.12.05 补丁把三条拼成一条再 `showMsgLong`，结论同步在 `docs/review/fix-progress.md`。
 - **纯函数**：`PrivateMsgApi.markAllReadRequest(s)` / `markAllReadRequests(list)`（`AckRequest{talkerId, sessionType, ackSeqno}`，只挑未读且有游标者），`PrivateMsgMarkAllReadTest` 5 例。
 

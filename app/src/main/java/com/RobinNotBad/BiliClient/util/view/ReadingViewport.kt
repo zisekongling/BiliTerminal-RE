@@ -21,8 +21,7 @@ internal object ReadingViewport {
     }
 
     private fun install(view: ViewGroup, rows: ViewGroup?) {
-        val profile = ScreenCalibration.current(view.context) ?: return
-        if (profile.shape == ScreenProfile.Shape.RECT || !ScreenBand.enabled(view.context, profile)) return
+        val profile = ReadingContour.current(view.context) ?: return
         val user = PaddingSettings.readPercents()
         val safe = profile.safe(user)
         val floor = profile.horizontalFloor(user)
