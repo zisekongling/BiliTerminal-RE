@@ -28,6 +28,8 @@ object MySpaceMenu {
     val ITEMS: List<Item> = listOf(
         Item("follow", R.drawable.icon_followings, UiText.of("关注")),
         Item("watch_later", R.drawable.icon_play_12, UiText.of("稍后再看")),
+        Item("recent_likes", R.drawable.icon_like_0, UiText.of("最近点赞")),
+        Item("recent_coins", R.drawable.icon_coin_0, UiText.of("最近投币")),
         Item("favorite", R.drawable.icon_star, UiText.of("收藏")),
         Item("bangumi", R.drawable.icon_bangumi, UiText.of("追番列表")),
         Item("history", R.drawable.icon_history, UiText.of("历史记录")),
@@ -79,6 +81,10 @@ object MySpaceMenu {
             )
 
             "watch_later" -> activity.startActivity(Intent(activity, WatchLaterActivity::class.java))
+            "recent_likes", "recent_coins" -> activity.startActivity(
+                Intent(activity, RecentInteractionActivity::class.java)
+                    .putExtra(RecentInteractionActivity.EXTRA_KIND, key)
+            )
             "favorite" -> activity.startActivity(Intent(activity, FavoriteFolderListActivity::class.java))
             "bangumi" -> activity.startActivity(Intent(activity, FollowingBangumisActivity::class.java))
             "history" -> activity.startActivity(Intent(activity, HistoryActivity::class.java))

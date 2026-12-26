@@ -622,6 +622,10 @@
             android:label="@string/uitext_explogactivity_002"
             android:screenOrientation="locked" />
         <activity
+            android:name=".activity.user.RecentInteractionActivity"
+            android:exported="false"
+            android:screenOrientation="locked" />
+        <activity
             android:name=".activity.user.WatchLaterActivity"
             android:exported="false"
             android:label="@string/uitext_watchlateractivity_003"

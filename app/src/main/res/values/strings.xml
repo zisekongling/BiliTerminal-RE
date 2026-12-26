@@ -4802,4 +4802,13 @@
     <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
     <string name="text_reply_mode_curated">已开启评论精选，新评论经 UP 主选中后公开</string>
     <string name="text_reply_mode_closed">评论区已关闭</string>
+    <string name="recent_interaction_likes">最近点赞</string>
+    <string name="recent_interaction_coins">最近投币</string>
+    <string name="recent_interaction_empty_likes">暂无最近点赞的视频</string>
+    <string name="recent_interaction_empty_coins">暂无最近投币的视频</string>
+    <string name="recent_interaction_login">请先登录当前账号，再查看此列表</string>
+    <string name="recent_interaction_private">此列表未公开或当前账号无权查看</string>
+    <string name="recent_interaction_refused">暂时无法查看（错误码 %1$d），点此重试</string>
+    <string name="recent_interaction_network">连接失败，点此重试</string>
+    <string name="recent_interaction_format">未能读取列表，点此重试</string>
 </resources>
