@@ -88,6 +88,18 @@ class SettingsTransferTest {
         assertEquals(5, target.values[AppearanceManager.PREF_KEY_VERSION])
     }
 
+    @Test fun quickScaleSwitchAndHoldRoundTripButUnknownHoldIsRejected() {
+        val fields = mapOf(SettingsKeys.PLAYER_QUICK_SCALE to false, SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS to "750")
+        val store = Store()
+        val plan = SettingsTransfer.plan(SettingsTransfer.decode(SettingsTransfer.export(Store(fields)).json), store)
+        assertEquals(2, plan.changedCount)
+        assertEquals(SettingsTransfer.WriteResult.APPLIED, SettingsTransfer.apply(plan, store))
+        for ((key, value) in fields) assertEquals(value, store.values[key])
+        invalid(SettingsTransfer.Failure.INVALID_SETTING) {
+            SettingsTransfer.decode(json(SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS to "30000"))
+        }
+    }
+
     @Test fun unknownAndSensitiveInputKeysIgnoredAndNeverReadFromTarget() {
         val decoded = SettingsTransfer.decode(json("cookies" to "foreign-cookie", "mid" to 999L,
             "some_future_key" to JSONObject().put("nested", 1), SettingsKeys.SCREEN_PROFILE to "foreign-calibration",

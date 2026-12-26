@@ -42,6 +42,14 @@ import com.RobinNotBad.BiliClient.util.UiText
 import java.util.Locale
 import kotlin.math.abs
 
+internal fun PlayerActivity.refreshQuickScaleSettings() {
+    scaleGestureDetector?.configureQuickScale(
+        SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_QUICK_SCALE, true),
+        PlayerQuickScaleHold.millis(SharedPreferencesUtil.getString(
+            SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS, PlayerQuickScaleHold.DEFAULT))
+    )
+}
+
 @SuppressLint("ClickableViewAccessibility")
 internal fun PlayerActivity.setVideoGestures() {
     val levels = PlayerLevelGesture(this)
@@ -53,6 +61,11 @@ internal fun PlayerActivity.setVideoGestures() {
     // 现在统一由 GestureDetector 认双击、副作用交给 scheduleDoubleTapAction 推迟执行，
     // 没开「双击快进」时它照样要认双击，所以这个检测器**无条件创建**。
     doubleTapGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+        private val slop = ViewConfiguration.get(this@setVideoGestures).scaledTouchSlop.toFloat()
+        private var rejectDraggedTap = false
+        private var secondX = 0f
+        private var secondY = 0f
+
         override fun onDoubleTap(e: MotionEvent): Boolean {
             // 缩放诊断：双击也被手势层收走，落分支时要能看出来（只是字段赋值）
             zoomDiagBranch = PlayerTouchBranch.DOUBLE_TAP
@@ -70,6 +83,18 @@ internal fun PlayerActivity.setVideoGestures() {
         override fun onDoubleTapEvent(e: MotionEvent): Boolean {
             val action = pendingDoubleTap ?: return false
             when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    secondX = e.x
+                    secondY = e.y
+                    rejectDraggedTap = scaleGestureDetector != null &&
+                        !SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_QUICK_SCALE, true)
+                }
+                MotionEvent.ACTION_MOVE -> if (rejectDraggedTap) {
+                    // 关掉单指缩放后，上下拖不再触发 onScale，但真拖动也不应落成暂停/快进。
+                    val dx = e.x - secondX
+                    val dy = e.y - secondY
+                    if (dx * dx + dy * dy > slop * slop) cancelPendingDoubleTap()
+                }
                 // #606：第二次按住超过双击窗口再拖动，仍可能是单指缩放。
                 // 抬手才允许执行，普通双击沿用原截止时刻，不额外多等一轮。
                 MotionEvent.ACTION_UP -> mainHandler?.postAtTime(action, doubleTapDueAt)
@@ -89,6 +114,7 @@ internal fun PlayerActivity.setVideoGestures() {
             onBoundary = { boundary -> onZoomBoundaryHint(boundary) }
         )
         scaleGestureDetector = ScaleGestureDetector(this, scaleGestureListener!!)
+        refreshQuickScaleSettings()
 
         val doublemove_enabled = SharedPreferencesUtil.getBoolean(SettingsKeys.PLAYER_DOUBLEMOVE, true)
 
@@ -120,7 +146,7 @@ internal fun PlayerActivity.setVideoGestures() {
             scaleGestureDetector!!.onTouchEvent(event)
             val gesture_scaling = scaleGestureListener!!.scaling
             // 反馈 #479：一旦认出这是缩放手势，还没执行的双击副作用整段取消
-            if (gesture_scaling) cancelPendingDoubleTap()
+            if (gesture_scaling || scaleGestureDetector!!.quickDragRejected) cancelPendingDoubleTap()
 
             if (!gesture_scaled && gesture_scaling) gesture_scaled = true
 

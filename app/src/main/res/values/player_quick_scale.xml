@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_quick_scale_title">双击后拖动缩放</string>
+    <string name="player_quick_scale_desc">第二下不抬手，上下拖动即可缩放视频。支持双指捏合的设备可以关闭此项；不影响双指缩放、双击播放/暂停或快进。</string>
+    <string name="player_quick_hold_title">双击缩放按住时间</string>
+    <string name="player_quick_hold_desc">从第二次落指起算。按够时间再拖动才缩放；提前拖动不会触发缩放。不会改变双击间隔或长按倍速。</string>
+    <string name="player_quick_hold_default">0 毫秒（原手感）</string>
+    <string name="player_quick_hold_ms">%1$s 毫秒</string>
+    <string name="player_quick_scale_keywords">双击放大缩小 双击长按时间 双指捏合 单指缩放 手势</string>
+</resources>

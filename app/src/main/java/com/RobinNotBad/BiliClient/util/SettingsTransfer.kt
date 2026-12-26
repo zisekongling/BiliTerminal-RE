@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient.util
 
 import android.content.SharedPreferences
+import com.RobinNotBad.BiliClient.activity.player.PlayerQuickScaleHold
 import com.RobinNotBad.BiliClient.activity.player.PlayerLongPressPolicy
 import com.RobinNotBad.BiliClient.player.PlayerUiLayout
 import com.RobinNotBad.BiliClient.ui.appearance.AppearanceManager
@@ -121,7 +122,7 @@ object SettingsTransfer {
             SettingsKeys.PLAYER_SWIPE_SEEK, SettingsKeys.PLAYER_SEEK_DAMPING,
             SettingsKeys.PLAYER_BACK_KEY_EXIT, SettingsKeys.PLAYER_DOUBLETAP_RESTORE_SCREEN,
             SettingsKeys.PLAYER_FROM_LAST, SettingsKeys.PLAYER_SHOW_ONLINE, SettingsKeys.PLAYER_SCALE,
-            SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, SettingsKeys.PLAYER_DOUBLEMOVE,
+            SettingsKeys.PLAYER_ZOOM_BOUNDARY_HINT, SettingsKeys.PLAYER_DOUBLEMOVE, SettingsKeys.PLAYER_QUICK_SCALE,
             SettingsKeys.PLAYER_HIGH_ENERGY, SettingsKeys.PLAYER_SHOW_VIEWPOINTS,
             SettingsKeys.PLAYER_DEFAULT_MUTE, SettingsKeys.PLAYER_SPEAKER_WARN,
             SettingsKeys.PLAYER_VOLUME_PAUSE_VIDEO, SettingsKeys.PLAYER_VOLUME_KEY_ADJUST,
@@ -147,6 +148,7 @@ object SettingsTransfer {
         enum(p, SettingsKeys.PLAYER_DEFAULT_ORIENTATION, "landscape", "portrait", "auto")
         enum(p, SettingsKeys.PLAYER_SKIP_OP_ED_MODE, "0", "1", "2", "3", "4")
         enum(p, SettingsKeys.PLAYER_DANMAKU_FPS, "auto", "60", "30", "24")
+        enum(p, SettingsKeys.PLAYER_QUICK_SCALE_HOLD_MS, *PlayerQuickScaleHold.values.toTypedArray())
         enum(p, PlayerLongPressPolicy.KEY, *PlayerLongPressPolicy.storedValues.toTypedArray())
         enum(p, SettingsKeys.PLAYER_UI_STATUS_SCALE, "75", "100", "125", "150")
         enum(p, SettingsKeys.PLAYER_DANMAKU_CACHE_MAX_MB, "0", "16", "32", "64", "128")
