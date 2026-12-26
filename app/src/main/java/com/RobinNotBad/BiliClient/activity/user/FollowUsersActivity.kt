@@ -1,6 +1,12 @@
 package com.RobinNotBad.BiliClient.activity.user
 
 import com.RobinNotBad.BiliClient.util.UiText
+import com.RobinNotBad.BiliClient.service.download.SmartCache
+import com.RobinNotBad.BiliClient.service.download.SmartCachePolicy
+import com.RobinNotBad.BiliClient.util.SettingsKeys
+import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -30,6 +36,47 @@ import com.RobinNotBad.BiliClient.util.TerminalDialog
 class FollowUsersActivity : RefreshListActivity() {
 
     private var mid: Long = 0
+    private var pickingCacheAuthors = false
+
+    private fun cacheAuthors() = SharedPreferencesUtil.getString(SettingsKeys.SMART_UP, "").orEmpty()
+
+    private val picked by lazy { SmartCachePolicy.authors(cacheAuthors()).toMutableSet() }
+    private fun pickerTitle() = getString(R.string.smart_pick_title, picked.size)
+
+    /** 普通关注、粉丝列表仍走原适配器。选择模式的搜索结果和全部关注共用同一份存档。 */
+    private fun usersAdapter(users: List<UserInfo>): UserListAdapter {
+        if (!pickingCacheAuthors) return UserListAdapter(this, users, if (selfFans) ::requestFollowBack else null)
+        return object : UserListAdapter(this@FollowUsersActivity, users) {
+            override fun onBindViewHolder(holder: UserListAdapter.Holder, position: Int) {
+                super.onBindViewHolder(holder, position)
+                val uid = users[position].mid
+                val selected = uid in picked
+                // 沿用照片选择器的主题叠色，仅染卡底；复用到未选行时清除滤镜。
+                val background = holder.itemView.background?.mutate()
+                if (selected) {
+                    background?.colorFilter = PorterDuffColorFilter(
+                        ColorScheme.withPrimaryAlpha(0x66), PorterDuff.Mode.SRC_OVER
+                    )
+                } else {
+                    background?.clearColorFilter()
+                }
+                holder.desc.text = getString(R.string.smart_pick_uid, uid)
+                holder.itemView.isSelected = selected
+                holder.itemView.setOnClickListener {
+                    val index = holder.bindingAdapterPosition
+                    if (users.getOrNull(index)?.mid != uid) return@setOnClickListener
+                    if (uid <= 0) return@setOnClickListener
+                    val updated = SmartCachePolicy.toggleAuthor(cacheAuthors(), uid)
+                    picked.clear()
+                    picked.addAll(SmartCachePolicy.authors(updated))
+                    SharedPreferencesUtil.putString(SettingsKeys.SMART_UP, updated)
+                    SmartCache.refresh()
+                    setPageName(pickerTitle())
+                    notifyItemChanged(index)
+                }
+            }
+        }
+    }
     private var userList: ArrayList<UserInfo> = ArrayList()
     private var adapter: UserListAdapter? = null
     private var groupAdapter: FollowGroupAdapter? = null
@@ -75,12 +122,14 @@ class FollowUsersActivity : RefreshListActivity() {
         }
 
         val currentUserMid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0)
-        groupMode = mode == 0 && mid == currentUserMid && SharedPreferencesUtil.getBoolean("follow_group_mode", false)
+        pickingCacheAuthors = mode == 0 && mid > 0 && mid == currentUserMid && intent.getBooleanExtra("smart_pick", false)
+        groupMode = !pickingCacheAuthors && mode == 0 && mid == currentUserMid && SharedPreferencesUtil.getBoolean("follow_group_mode", false)
         selfFans = mode == 1 && mid == currentUserMid && currentUserMid > 0
 
         // 标题：自己的粉丝列表从消息页进来叫「关注了我」，别人的仍叫「粉丝列表」
         setPageName(
             when {
+                pickingCacheAuthors -> pickerTitle()
                 mode == 0 -> UiText.of("关注列表")
                 selfFans -> getString(R.string.text_message_fans)
                 else -> UiText.of("粉丝列表")
@@ -298,7 +347,7 @@ class FollowUsersActivity : RefreshListActivity() {
                     searchResults.clear()
                     searchResults.addAll(list)
                     // 适配器绑搜索视图：分组模式此时被它顶掉，清空关键词时再把 groupAdapter 放回来
-                    searchAdapter = UserListAdapter(this, searchResults)
+                    searchAdapter = usersAdapter(searchResults)
                     setOnLoadMoreListener { p -> continueLoading(p) }
                     setAdapter(searchAdapter!!)
                     bottom = result == 1
@@ -442,7 +491,7 @@ class FollowUsersActivity : RefreshListActivity() {
                     setRefreshing(false)
                     return@run
                 }
-                adapter = UserListAdapter(this, userList, if (selfFans) ::requestFollowBack else null)
+                adapter = usersAdapter(userList)
                 setOnLoadMoreListener { page -> continueLoading(page) }
                 setRefreshing(false)
                 setAdapter(adapter!!)

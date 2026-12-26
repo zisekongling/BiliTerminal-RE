@@ -850,6 +850,7 @@ class DownloadService : Service() {
         } finally {
             // 「已删除」标记只对当时在跑的这个 worker 有效：退出即失效，
             // 否则 id 万一被复用，新任务会在第一个检查点就被误判成已删除。
+            com.RobinNotBad.BiliClient.service.download.SmartCache.finished(downloadSection.id)
             DownloadProgressStore.clearAbandon(downloadSection.id)
             httpSession.clearProbes()
             reconnectBudgets.remove(downloadSection.id)
@@ -864,7 +865,10 @@ class DownloadService : Service() {
     private fun runDownloadSectionLocked(first: DownloadSection): Boolean {
         var downloadSection = first
         val success = try {
-            if (first.partCount <= 0) processDownloadSection(first) else {
+            if (first.partCount <= 0) {
+                com.RobinNotBad.BiliClient.service.download.SmartCache.allow(first) &&
+                    processDownloadSection(first)
+            } else {
                 if (!SerialPageQueue.markActive(first)) return true
                 val result = SerialPageRunner.run(first, active = { page ->
                     started && !isPaused(page.id) && SerialPageQueue.markActive(page)
@@ -1097,6 +1101,7 @@ class DownloadService : Service() {
             DownloadSegmentPlan.totalBytes(videoSegments) else -1L
         val plannedTotal = if (planTotalBytes > 0) planTotalBytes
             else httpSession.probeSectionBytes(videoUrls, audioUrls, useDash, downloadSection.isAudioOnly)
+        if (!com.RobinNotBad.BiliClient.service.download.SmartCache.allow(downloadSection, plannedTotal)) return false
         beginSectionBytes(downloadSection.id, plannedTotal)
 
         // 剩余空间前置检查（26.11.22 审查发现）：分片下载先 setLength 预分配整个文件，
@@ -1322,7 +1327,10 @@ class DownloadService : Service() {
             if (file_sign != null && file_sign.exists())
                 file_sign.delete()
 
-            if (downloadSection.partCount == 0) DownloadRepository.deleteSection(downloadSection.id)
+            if (downloadSection.partCount == 0) {
+                com.RobinNotBad.BiliClient.service.download.SmartCache.completed(downloadSection)
+                DownloadRepository.deleteSection(downloadSection.id)
+            }
             refreshLocalList()
 
             return true

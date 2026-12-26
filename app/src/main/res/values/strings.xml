@@ -4825,4 +4825,23 @@
     <string name="cal_fullscreen">请在全屏窗口中校准</string>
     <string name="cal_screen_changed">屏幕尺寸或方向变了，请重新打开校准</string>
     <string name="cal_limit">已到调整上限或下限</string>
+    <string name="smart_cache">智能离线缓存</string>
+    <string name="smart_desc">使用应用时在后台缓存单 P 视频（360P），退到后台即暂停。默认需要充电和 Wi-Fi。</string>
+    <string name="smart_unplugged">未接充电器也允许缓存</string>
+    <string name="smart_mobile">允许使用移动数据缓存</string>
+    <string name="smart_mobile_desc">没有 Wi-Fi 时可使用移动网络，可能消耗大量流量。</string>
+    <string name="smart_recycle">超限时自动删除旧缓存</string>
+    <string name="smart_recycle_desc">优先删除本账号最早自动下载的内容，为新任务腾出空间。保留手动缓存。</string>
+    <string name="smart_later">缓存未看完的稍后再看</string>
+    <string name="smart_pick">从关注列表选择 UP 主</string>
+    <string name="smart_pick_desc">点选或取消，自动保存到下方 UID 名单。</string>
+    <string name="smart_pick_login">登录后可从关注列表选择，也可以直接填写 UID</string>
+    <string name="smart_pick_title">已选 %1$d 位</string>
+    <string name="smart_pick_uid">UID %1$d</string>
+    <string name="smart_up">自动缓存的 UP 主 UID</string>
+    <string name="smart_up_desc">输入 UID，用逗号分隔。检查最新一页中近 7 天的投稿，留空关闭此来源。</string>
+    <string name="smart_limit">缓存上限（MB）</string>
+    <string name="smart_limit_desc">按整个视频缓存目录计算。空间不足且无法清理，或大小未知时暂停。默认 512 MB。</string>
+    <string name="smart_audio">自动缓存仅下载音频</string>
+    <string name="smart_audio_desc">仅对新加入的自动任务生效</string>
 </resources>

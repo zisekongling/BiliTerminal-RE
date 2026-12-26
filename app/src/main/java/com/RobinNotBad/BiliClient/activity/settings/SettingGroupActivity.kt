@@ -1855,6 +1855,27 @@ class SettingGroupActivity : RefreshListActivity() {
                 SharedPreferencesUtil.putInt(SettingsKeys.DOWNLOAD_CONNECTIONS, DownloadTraffic.limit(it))
             }
         }
+        title(getString(R.string.smart_cache))
+        switch(getString(R.string.smart_cache), getString(R.string.smart_desc), SettingsKeys.SMART_CACHE, false) {
+            com.RobinNotBad.BiliClient.service.download.SmartCache.refresh()
+        }
+        val refreshSmart = { _: Boolean -> com.RobinNotBad.BiliClient.service.download.SmartCache.refresh() }
+        switch(getString(R.string.smart_unplugged), null, SettingsKeys.SMART_UNPLUGGED, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_mobile), getString(R.string.smart_mobile_desc), SettingsKeys.SMART_MOBILE, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_recycle), getString(R.string.smart_recycle_desc), SettingsKeys.SMART_RECYCLE, false, onChange = refreshSmart)
+        switch(getString(R.string.smart_later), null, SettingsKeys.SMART_LATER, true)
+        nav(R.drawable.icon_followings, getString(R.string.smart_pick), getString(R.string.smart_pick_desc)) {
+            val mid = SharedPreferencesUtil.getLong(SharedPreferencesUtil.mid, 0L)
+            if (mid <= 0L) {
+                MsgUtil.showMsg(getString(R.string.smart_pick_login))
+            } else {
+                startActivity(Intent(this, com.RobinNotBad.BiliClient.activity.user.FollowUsersActivity::class.java)
+                    .putExtra("mid", mid).putExtra("smart_pick", true))
+            }
+        }
+        input(getString(R.string.smart_up), getString(R.string.smart_up_desc), SettingsKeys.SMART_UP, "input_string", "")
+        input(getString(R.string.smart_limit), getString(R.string.smart_limit_desc), SettingsKeys.SMART_LIMIT, "input_int", "512")
+        switch(getString(R.string.smart_audio), getString(R.string.smart_audio_desc), SettingsKeys.SMART_AUDIO, false)
         title("缓存选项")
         switch(getString(R.string.cache_quick_mode), getString(R.string.cache_quick_mode_desc), SettingsKeys.CACHE_QUICK_MODE, true) {
             rebuild("download")

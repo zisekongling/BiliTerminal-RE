@@ -1175,6 +1175,8 @@ CenterThreadPool.supplyAsyncWithLiveData { fetch...().getOrThrow() }
 
 ### 7.27 下载服务分层：`DownloadService` 已拆分（26.10.04 批次 8 的 E2）
 
+`SmartCache` 由应用前台生命周期驱动，串行选取单 P 投稿。自动入队在事务提交前记录任务 ID、稿件 ID 和账号。下载服务在取流前和传输中检查前台、电源及网络条件。探测大小后按容量决定是否回收，按完成时间选择本账号已登记且文件快照未变的目录。只恢复由策略暂停的任务。作者名单不截断，按账号保存轮询位置，每轮最多查五位。
+
 `app/src/main/java/com/RobinNotBad/BiliClient/service/DownloadService.kt` 从 **1593 行**拆到 **1284 行**，实现按关注点搬到 `service/download/` 下四个新文件（同一 `service` 包的子包，**不是**新模块）。**对外 API 一字未改**——Java/Kotlin 调用点照旧写 `DownloadService.startDownload(...)` / `DownloadService.getDownloadProgress(...)`，`Companion` 里保留全部 10 个 `@JvmStatic` 字段与 24 个 `@JvmStatic` 函数做转发。
 
 | 文件 | 关注点 | 关键点 |

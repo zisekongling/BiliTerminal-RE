@@ -40,14 +40,15 @@ internal object DownloadEnqueueWork {
 
     /** 与点单稿共用同一条入队路径；批量调用者在最后统一汇总并启动下载服务。 */
     internal fun enqueueSingleNow(title: String, aid: Long, cid: Long, cover: String, qn: Int,
-                                  downloadType: String, audioUrl: String, audioReference: String = audioUrl): SingleResult? {
+                                  downloadType: String, audioUrl: String, audioReference: String = audioUrl,
+                                  automatic: Boolean = false): SingleResult? {
         var database: SQLiteDatabase? = null
         var cursor: Cursor? = null
         try {
             // 互动视频的普通下载入口也只带了第一个分镜。私有实现认出它后接管为整图缓存；
             // 普通视频、仅音频或没有私有实现时原样落回下面的单视频入队。
             val appContext = BiliTerminal.context ?: return null
-            if (OptionalFeatures.handleInteractiveDownload(
+            if (!automatic && OptionalFeatures.handleInteractiveDownload(
                     appContext, aid, cid, title, cover, qn, downloadType, audioUrl
                 )) return SingleResult.HANDLED
             // 目录写不进去的下载注定失败：先解析根目录（必要时降级到应用专属目录并提示），
@@ -55,6 +56,7 @@ internal object DownloadEnqueueWork {
             if (FileUtil.resolveVideoDownloadDir(BiliTerminal.context) == null) return null
             val helper = DownloadSqlHelper(BiliTerminal.context)
             database = helper.writableDatabase
+            if (automatic) database.beginTransaction()
 
             cursor = database.rawQuery("select * from download where aid=? and cid=?",
                 arrayOf(aid.toString(), cid.toString()))
@@ -63,7 +65,7 @@ internal object DownloadEnqueueWork {
                 // 永远弹「已在下载队列」，这里把失败行删掉、按新任务重新入队。
                 val oldState = if (cursor.moveToFirst())
                     cursor.getString(cursor.getColumnIndexOrThrow("state")) else ""
-                if (oldState != "error") {
+                if (automatic || oldState != "error") {
                     return SingleResult.SKIPPED
                 }
                 database.execSQL("delete from download where aid=? and cid=?",
@@ -91,9 +93,15 @@ internal object DownloadEnqueueWork {
             // 保存完整视频元数据到 .video_meta.json
             DownloadRepository.saveVideoMeta(path_single, title, aid, cid, qn, downloadType)
 
+            if (automatic) {
+                val id = android.database.DatabaseUtils.longForQuery(database, "SELECT last_insert_rowid()", null)
+                if (!SmartCache.claim(id, aid)) return null
+                database.setTransactionSuccessful()
+            }
             return SingleResult.ADDED
         } finally {
             cursor?.close()
+            if (automatic && database?.inTransaction() == true) database.endTransaction()
             database?.close()
         }
     }
