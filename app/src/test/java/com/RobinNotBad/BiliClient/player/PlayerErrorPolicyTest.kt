@@ -50,6 +50,19 @@ class PlayerErrorPolicyTest {
     }
 
     @Test
+    fun `IJK负一万的外壳不盖过明确附加码`() {
+        val url = "https://example.com/live.flv"
+        for ((extra, expected) in listOf(-5 to PlayerErrorPolicy.Kind.NETWORK,
+                -110 to PlayerErrorPolicy.Kind.NETWORK, -22 to PlayerErrorPolicy.Kind.DECODE,
+                -13 to PlayerErrorPolicy.Kind.SOURCE_REJECTED)) {
+            assertEquals(expected, PlayerErrorPolicy.classify(-10000, extra, true, true))
+        }
+        assertTrue(PlayerErrorPolicy.describeContext(url, true, true, 80, false, -10000, -5)
+            .contains("kind=NETWORK what=-10000 extra=-5"))
+        assertEquals(PlayerErrorPolicy.Kind.NO_URL, PlayerErrorPolicy.classify(-10000, -5, true, false))
+    }
+
+    @Test
     fun `过期与拒绝类errno归为源端拒绝`() {
         val rejected = intArrayOf(-2, -13, -111)
         for (err in rejected) {
