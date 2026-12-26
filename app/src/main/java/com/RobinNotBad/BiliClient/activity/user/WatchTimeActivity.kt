@@ -63,18 +63,17 @@ class WatchTimeActivity : WatchReportBaseActivity() {
         bucketList?.visibility = View.VISIBLE
         legend?.visibility = View.VISIBLE
         openReport?.visibility = View.VISIBLE
-        renderList(summary.buckets, summary.seconds)
+        renderList(summary.buckets)
     }
 
     /**
      * 一行一格。横条长度按这一格的观看秒数 / 全局最大秒数算；
      * 一格都没有观看时也留一行（写「没看」），这样 7 天 / 30 天档能看出每天的分布。
      */
-    private fun renderList(buckets: List<WatchReport.BucketStat>, totalSeconds: Long) {
+    private fun renderList(buckets: List<WatchReport.BucketStat>) {
         val container = bucketList ?: return
         container.removeAllViews()
         val max = buckets.maxOfOrNull { it.seconds } ?: 0L
-        val nowMs = System.currentTimeMillis()
         val range = currentRange
 
         buckets.forEachIndexed { index, bucket ->
@@ -89,9 +88,9 @@ class WatchTimeActivity : WatchReportBaseActivity() {
                 )
             }
 
-            // 左边：日期 / 钟点标签，占固定宽度，横条与时长文字才能对齐
+            // 左边：相对时间标签，占固定宽度，横条与时长文字才能对齐
             val label = TextView(this).apply {
-                text = bucketLabel(range, index, nowMs)
+                text = bucketLabel(range, index)
                 textSize = 11f
                 alpha = 0.8f
                 layoutParams = LinearLayout.LayoutParams(ToolsUtil.dp2px(58f), LinearLayout.LayoutParams.WRAP_CONTENT)

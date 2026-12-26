@@ -574,8 +574,14 @@ class BiliTerminal : Application() {
                     }
                 }
 
+                private var startedActivities = 0
+
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-                override fun onActivityStarted(activity: Activity) {}
+                override fun onActivityStarted(activity: Activity) {
+                    if (startedActivities++ == 0) {
+                        com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(true)
+                    }
+                }
                 override fun onActivityResumed(activity: Activity) {
                     // 26.10.09：崩溃诊断里最有用的一条是「崩溃前用户在干什么」，
                     // 而 Android 10 起应用读不到 logcat（READ_LOGS 是系统权限），只能自己记页面轨迹
@@ -597,7 +603,12 @@ class BiliTerminal : Application() {
                     resumedActivity.onPaused(activity)
                     OptionalFeatures.onAppOptionalActivityPaused(activity)
                 }
-                override fun onActivityStopped(activity: Activity) {}
+                override fun onActivityStopped(activity: Activity) {
+                    if (--startedActivities <= 0) {
+                        startedActivities = 0
+                        com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(false)
+                    }
+                }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
                 override fun onActivityDestroyed(activity: Activity) {}
             })

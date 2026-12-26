@@ -131,23 +131,23 @@
                 android:visibility="gone"
                 tools:text="最近 7 天 · 每天看了多久" />
 
-            <!-- 一行一格：日期/钟点 + 横条 + 时长文字，代码逐行 inflate -->
+            <TextView
+                android:id="@+id/watch_bucket_legend"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:alpha="0.7"
+                android:text="@string/watch_bucket_legend"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <!-- 一行一格：相对时间 + 横条 + 时长文字，代码逐行 inflate -->
             <LinearLayout
                 android:id="@+id/watch_bucket_list"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:orientation="vertical"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/watch_bucket_legend"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:alpha="0.7"
-                android:text="@string/watch_bucket_legend"
-                android:textSize="11sp"
                 android:visibility="gone" />
         </LinearLayout>
     </com.RobinNotBad.BiliClient.ui.widget.RotaryScrollView>
