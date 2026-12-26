@@ -39,6 +39,18 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.appcompat.widget.SwitchCompat
 import java.io.Serializable
 
+internal fun inflateSettingSwitch(context: Context, parent: ViewGroup): View {
+    val row = LayoutInflater.from(context).inflate(R.layout.cell_setting_switch, parent, false)
+    if (UiStyle.current() == UiStyle.M3) {
+        // 标题与说明各自已有 6dp 缩进，去掉外层重复留白，保留开关的最小触控高度。
+        val content = row.findViewById<View>(R.id.setting_switch).parent as View
+        content.setPaddingRelative(0, 0, 0, 0)
+    } else {
+        ClassicSwitchFactory.applyTo(row)
+    }
+    return row
+}
+
 class SettingsAdapter(
     val context: Context,
     val list: List<SettingSection>
@@ -201,11 +213,7 @@ class SettingsAdapter(
                 LayoutInflater.from(this.context).inflate(R.layout.cell_setting_note, parent, false)
             )
             else -> {
-                val view = LayoutInflater.from(this.context)
-                    .inflate(R.layout.cell_setting_switch, parent, false)
-                // 经典风格下把 M3 开关换成旧开关（见 ClassicSwitchFactory 的说明）
-                ClassicSwitchFactory.applyTo(view)
-                return SwitchHolder(view)
+                return SwitchHolder(inflateSettingSwitch(context, parent))
             }
         }
     }
