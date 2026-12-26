@@ -97,6 +97,29 @@ class MySpaceConfigTest {
     }
 
     @Test
+    fun load_addsRecentInteractionsToOldLayoutAndKeepsLaterEdits() {
+        val recent = listOf("recent_likes", "recent_coins")
+        val more = listOf("history", "favorite")
+        val main = (MySpaceConfig.allItems() - recent.toSet() - more.toSet()).reversed()
+        val prefs = mutableMapOf(
+            MySpaceConfig.KEY_MAIN to MySpaceConfig.serialize(main),
+            MySpaceConfig.KEY_MORE to MySpaceConfig.serialize(more)
+        )
+        fun load() = MySpaceConfig.load(prefs::get) { key, value -> prefs[key] = value }
+
+        val upgraded = load()
+        assertEquals(MySpaceConfig.Layout(main + recent, more), upgraded)
+        assertEquals(MySpaceConfig.serialize(upgraded.main), prefs[MySpaceConfig.KEY_MAIN])
+        val labels = MySpaceMenu.ITEMS.associate { it.key to it.label }
+        assertEquals(listOf("最近点赞", "最近投币"), upgraded.main.takeLast(2).map(labels::get))
+
+        // 用户把点赞挪到更多、把投币拖到首位后，重进设置不能再补一份。
+        val edited = MySpaceConfig.Layout(listOf("recent_coins") + main, more + "recent_likes")
+        MySpaceConfig.save(edited) { key, value -> prefs[key] = value }
+        assertEquals(edited, load())
+    }
+
+    @Test
     fun load_upgradeKeepsCustomOrderAndWritesBack() {
         // 老用户：不在主列表、其余全塞进「更多」，且存储里还没有后加的那个入口
         val oldAll = MySpaceConfig.allItems() - "watch_report"
