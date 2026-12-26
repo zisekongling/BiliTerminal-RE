@@ -26,6 +26,7 @@ import kotlin.math.abs
  */
 class DialogDragSelect(
     private val scroll: ScrollView,
+    private val swipeToSelect: Boolean = false,
     private val onAnchor: (index: Int) -> Boolean,
     private val onToggle: (index: Int) -> Unit
 ) {
@@ -114,7 +115,15 @@ class DialogDragSelect(
                     return true
                 }
                 if (!pressing) return false
-                if (abs(event.rawX - downX) > touchSlop || abs(event.rawY - downY) > touchSlop) {
+                val dx = abs(event.rawX - downX)
+                val dy = abs(event.rawY - downY)
+                if (swipeToSelect && dx > touchSlop && dx > dy * 2) {
+                    view.removeCallbacks(longPress)
+                    startDrag()
+                    return gesture.active
+                }
+                if (dx > touchSlop || dy > touchSlop) {
+                    pressing = false
                     // 先滑走了：这不是长按，撤掉定时器把事件让给滚动
                     cancelLongPress()
                 }

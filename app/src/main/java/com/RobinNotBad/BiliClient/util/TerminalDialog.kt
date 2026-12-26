@@ -297,10 +297,12 @@ object TerminalDialog {
         hint: String? = null,
         onLimitReached: ((Int) -> Unit)? = null,
         onEmptyConfirm: (() -> Unit)? = null,
+        swipeToSelect: Boolean = false,
         onConfirm: (List<MultiSelectItem>) -> Unit
     ): AlertDialog = buildMultiChoice(
         context = context,
         title = title,
+        swipeToSelect = swipeToSelect,
         groups = listOf(MultiSelectGroup(title = null, items = items, expanded = true)),
         limit = limit,
         initialChecked = initialChecked,
@@ -361,6 +363,7 @@ object TerminalDialog {
         context: Context,
         title: String?,
         groups: List<MultiSelectGroup>,
+        swipeToSelect: Boolean = false,
         limit: Int,
         initialChecked: Set<Int>,
         confirmText: String,
@@ -479,6 +482,7 @@ object TerminalDialog {
 
         val dragSelect = DialogDragSelect(
             scroll = sheet.scrollArea,
+            swipeToSelect = swipeToSelect,
             onAnchor = { index -> applyDragAnchor(index) },
             onToggle = { index -> applyDragToggle(index) }
         )

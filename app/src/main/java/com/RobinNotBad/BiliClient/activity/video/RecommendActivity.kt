@@ -526,7 +526,7 @@ class RecommendActivity : RefreshMainActivity() {
     private fun installVideoCardAdapter() {
         val cards = videoCardList ?: return
         firstRefresh = false
-        val adapter = VideoCardAdapter(this, cards)
+        val adapter = VideoCardAdapter(this, cards, allowVideoBatch = true)
         adapter.gridCard = CardStyle.isBili()
         adapter.onReduceRecommend = ::reduceRecommend
         if (OptionalFeatures.hasBlockAuthor()) adapter.onBlockAuthor = ::blockAuthor
