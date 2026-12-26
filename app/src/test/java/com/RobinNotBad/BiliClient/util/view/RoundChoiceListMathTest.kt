@@ -85,4 +85,40 @@ class RoundChoiceListMathTest {
             0.001f
         )
     }
+
+    @Test
+    fun nearestEdgeKeepsTallCardsSharpAndScalesEdgeCards() {
+        // 跨过圆心的高卡片：最近边距离为 0，保持原大不透明
+        val spanning = RoundChoiceListMath.transformForNearest(100f, 180, 225f, 225f)
+        assertEquals(1f, spanning.scale, 0.0001f)
+        assertEquals(1f, spanning.alpha, 0.0001f)
+
+        // 接近整屏高的内容：不缩小不淡化
+        val full = RoundChoiceListMath.transformForNearest(0f, 450, 225f, 225f)
+        assertEquals(1f, full.scale, 0.0001f)
+        assertEquals(1f, full.alpha, 0.0001f)
+
+        // 真正贴近底边的小卡片：仍收敛到 72% / 45%
+        val edge = RoundChoiceListMath.transformForNearest(450f, 60, 225f, 225f)
+        assertEquals(RoundChoiceListMath.MIN_SCALE, edge.scale, 0.0001f)
+        assertEquals(RoundChoiceListMath.MIN_ALPHA, edge.alpha, 0.0001f)
+    }
+
+    @Test
+    fun arcScrollbarShrinksAndLeavesBottomAfterLoadMore() {
+        val before = RoundChoiceListMath.arcThumb(offset = 450, extent = 450, range = 900)!!
+        assertEquals(
+            RoundChoiceListMath.SCROLLBAR_END_DEG,
+            before.startDeg + before.sweepDeg,
+            0.001f
+        )
+
+        // 触底加载更多后 range 翻倍，当前 offset/extent 不变，滑块应变短并离开底端
+        val after = RoundChoiceListMath.arcThumb(offset = 450, extent = 450, range = 1800)!!
+        assertTrue("加载更多后滑块应变短", after.sweepDeg < before.sweepDeg)
+        assertTrue(
+            "加载更多后滑块应离开底端",
+            after.startDeg + after.sweepDeg < RoundChoiceListMath.SCROLLBAR_END_DEG - 1f
+        )
+    }
 }

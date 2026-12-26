@@ -53,6 +53,22 @@ object RoundChoiceListMath {
     }
 
     /**
+     * 按条目离圆心「最近的一边」计算缩放与透明度（适合公告摘要、反馈卡等偏高卡片）。
+     * 跨过圆心或高度接近整屏的条目保持 1.0/1.0，不出现「半屏卡片被整张缩糊」。
+     */
+    fun transformForNearest(rowTop: Float, rowHeight: Int, centerY: Float, radius: Float): Transform {
+        if (radius <= 0f || rowHeight <= 0) return Transform(1f, 1f)
+        if (rowHeight >= radius * 2f) return Transform(1f, 1f)
+        val rowBottom = rowTop + rowHeight
+        val nearestDist = when {
+            centerY < rowTop -> rowTop - centerY
+            centerY > rowBottom -> centerY - rowBottom
+            else -> 0f
+        }
+        return transformFor(centerY + nearestDist, centerY, radius)
+    }
+
+    /**
      * 行距闭合累加器：从最靠近圆心的条目向两侧推进，
      * 消除缩放后相邻卡片之间多出的空白。
      */
