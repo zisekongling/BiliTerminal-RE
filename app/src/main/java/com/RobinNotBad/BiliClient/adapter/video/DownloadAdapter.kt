@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.RobinNotBad.BiliClient.R
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
 import com.RobinNotBad.BiliClient.model.DownloadSection
@@ -57,6 +58,7 @@ class DownloadAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): DownloadHolder {
         val view = LayoutInflater.from(this.context).inflate(R.layout.cell_video_local, parent, false)
+        StandardTypography.applyRole(view.findViewById(R.id.text_title), R.attr.reBiliTextSizeCardTitle)
         return DownloadHolder(view)
     }
 

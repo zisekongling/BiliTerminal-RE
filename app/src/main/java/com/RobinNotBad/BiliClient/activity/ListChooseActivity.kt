@@ -18,6 +18,7 @@ import com.RobinNotBad.BiliClient.activity.base.BaseActivity
 import com.RobinNotBad.BiliClient.activity.settings.SettingTargets
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import com.RobinNotBad.BiliClient.listener.OnItemLongClickListener
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.ui.widget.recycler.CustomLinearManager
 
@@ -95,7 +96,10 @@ class ListChooseActivity : BaseActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder {
             val view = LayoutInflater.from(context).inflate(layout, parent, false)
-            return com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder(view)
+            return com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder(view).also {
+                // 普通列表选择项采用设置的主标签角色，不再漏到默认 TextView 14sp。
+                StandardTypography.applyRole(it.folder_name, R.attr.reBiliTextSizeCardTitle)
+            }
         }
 
         override fun onBindViewHolder(holder: com.RobinNotBad.BiliClient.adapter.QualityChooseAdapter.Holder, position: Int) {

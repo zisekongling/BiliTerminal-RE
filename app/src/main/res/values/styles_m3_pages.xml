@@ -87,6 +87,8 @@
 
     <style name="Widget.ReBili.SettingsSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
         <item name="android:textAppearance">@style/TextAppearance.ReBili.CardTitle</item>
+        <!-- 控件默认样式的 textSize 可以盖掉 textAppearance；明确声明开关的标题角色。 -->
+        <item name="android:textSize">?attr/reBiliTextSizeCardTitle</item>
         <item name="android:minHeight">@dimen/touch_min</item>
         <item name="android:paddingStart">6dp</item>
         <item name="android:paddingEnd">6dp</item>

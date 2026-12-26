@@ -28,6 +28,7 @@ import com.RobinNotBad.BiliClient.activity.ListChooseActivity
 import com.RobinNotBad.BiliClient.model.SettingSection
 import com.RobinNotBad.BiliClient.util.SharedPreferencesUtil
 import com.RobinNotBad.BiliClient.ui.appearance.ClassicSwitchFactory
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeAttrs
 import com.RobinNotBad.BiliClient.ui.appearance.ThemeTint
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
@@ -179,6 +180,8 @@ class SettingsAdapter(
             )
             TYPE_BUTTON -> {
                 val button = MaterialButton(this.context)
+                // 与相邻的导航、开关等设置卡片同属主标签；保留按钮长文案自动收字。
+                StandardTypography.applyRole(button, R.attr.reBiliTextSizeCardTitle)
                 val lp = RecyclerView.LayoutParams(
                     RecyclerView.LayoutParams.MATCH_PARENT,
                     RecyclerView.LayoutParams.WRAP_CONTENT

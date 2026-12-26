@@ -22,6 +22,7 @@ import com.RobinNotBad.BiliClient.R
 import com.RobinNotBad.BiliClient.ui.appearance.WearShapes
 import com.RobinNotBad.BiliClient.activity.base.InstanceActivity
 import com.RobinNotBad.BiliClient.adapter.WearSettingRows
+import com.RobinNotBad.BiliClient.ui.appearance.StandardTypography
 import com.RobinNotBad.BiliClient.ui.appearance.UiStyle
 import com.RobinNotBad.BiliClient.util.CenterThreadPool
 import com.RobinNotBad.BiliClient.util.OptionalFeatures
@@ -69,6 +70,8 @@ class SettingMainActivity : InstanceActivity() {
                 ScreenCalibration.raw, ScreenCalibration.pending, ScreenCalibration.notice, ScreenCalibration.backup) ||
             searchInput.text.isNotBlank() || savedScroll != 0) return
         val card = findViewById<ViewStub>(R.id.cal_guide_stub).inflate()
+        StandardTypography.applyRole(card.findViewById(R.id.cal_guide_title), R.attr.reBiliTextSizeCardTitle)
+        StandardTypography.applyRole(card.findViewById(R.id.cal_guide_desc), R.attr.reBiliTextSizeCardCaption)
         guide = card
         fun seen() { prefs.edit().putBoolean(CalibrationGuidePolicy.SEEN, true).apply() }
         card.doOnPreDraw {
