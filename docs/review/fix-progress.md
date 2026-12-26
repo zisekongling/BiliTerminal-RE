@@ -24,6 +24,8 @@
 
 - **智能离线缓存**：应用退到后台暂停，充电和移动数据限制可独立调整，支持按完成顺序清理本账号的自动缓存。未验证：真表前后台切换、拔电、切网、超限替换、手动缓存保护及离线播放。新增关注列表选择，与手填 UID 共用不限人数的名单，分批轮询。未验证：真表登录后跨页搜索、选中后卡底淡主题色、取消及滚动复用后恢复原背景、返回设置回显。
 
+- **26.12.26 稍后再看删除后旧列表可能恢复条目**。在主线程固定每次列表请求的筛选档和归属，旧成功/失败回调不再覆盖当前列表或刷新状态；成功删除时作废旧请求，有待返回列表则重新拉取，清除已看完成功后重新拉取同样作废旧请求。菜单、失败及取消语义保持原样。未验证：真实账号在手表上快速切筛选并移除条目、清除已看完时的体验。
+
 - **26.12.25 圆屏列表缩放后的行距**。按原始行高与缩放后的高度差，从圆心向两侧逐行补偿纵向位置，保留布局规定的间距。保留原缩放、淡出、底部留白及校准设置。未验证：真表「播放与弹幕」列表上下滚动时卡片间距、回收重现及点击位置。
 
 - **26.12.25 自动发现外置 SD 卡缓存，并移除播放器主线程扫盘（L0 已验，L2 待真机人工）**：① `util/ExternalCacheRoots.kt` 改为遍历所有挂载存储卷（主卷 + 通过 `getExternalFilesDirs(null)` 与 API 21+ `externalMediaDirs` 经 `SharedFilePolicy.volumeRoots()` 反推出的外置卷根，按 `canonicalPath` 去重），各卷仅扫 `Android/media/<包名形态>` 与有权限时的 `Android/data/<pkg>/files...`；抽出纯文件系统方法 `candidateRootsIn()` 便于 JVM 单测，新增 `ExternalCacheRootsVolumesTest`（4 例，覆盖多卷枚举、exclude 只排本机根、重复卷去重、无/有全盘权限与非法目录）。② `activity/player/PlayerActivity.kt` 为 `externalCacheRootPaths` 加 `@Volatile` 并新增 `@Volatile externalCacheRootsLoading`（总行数 1,995，仍在 2,000 行上限内）；`activity/player/PlayerWatchHistory.kt` 新增后台 `prefetchExternalCacheRoots()`，`isUnderExternalCacheRoot()` 在缓存未就绪时不再于主线程扫盘，改为触发预热并保守跳过本次写盘；`activity/player/PlayerStartup.kt` 在本地视频起播且非本机下载根时提前预热。**L0**：`:app:assembleDebug`（`standard` / `coexist` 双 flavor）通过，`ExternalCacheRootsPackageNameTest`（8 例）与 `ExternalCacheRootsVolumesTest`（4 例）在双 flavor 各 12/12 通过。**未验证（L2，交人工）**：插着外置 SD 卡且主下载路径仍在内部存储时，进缓存页能否自动列出 SD 卡 `Android/media/<包名>` 里的只读缓存条目、首次扫描与滑动是否流畅不卡主线程、从混合合集播放 SD 卡分 P 退出时不会误写对方目录。
