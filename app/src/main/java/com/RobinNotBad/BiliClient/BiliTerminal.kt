@@ -1,6 +1,7 @@
 package com.RobinNotBad.BiliClient
 
 import com.RobinNotBad.BiliClient.ui.appearance.ColorMode
+import com.RobinNotBad.BiliClient.ui.appearance.LiquidGlassRecovery
 import com.RobinNotBad.BiliClient.util.UiText
 
 import android.annotation.SuppressLint
@@ -503,6 +504,8 @@ class BiliTerminal : Application() {
             ColorMode.applyGlobal()
             context = getFitDisplayContext(this)
 
+            LiquidGlassRecovery.install(this)
+
             // 教程系统重构：一次性把旧键迁移到新 id（旧系统拿数组下标当 tag 且错位，详见 docs/tutorial-system-redesign.md）
             TutorialStore.migrateLegacyKeys()
 
@@ -591,6 +594,7 @@ class BiliTerminal : Application() {
                     // 26.10.14：同时留一个弱引用给调试桥——agent 靠它回答「现在停在哪个页面」，
                     // 这是纯 UI 自动化做不到的（手表上 uiautomator 又慢又常拿不到窗口）。
                     resumedActivity.onResumed(activity)
+                    LiquidGlassRecovery.onResumed(activity)
                     // 26.10.25：检查更新结果可能在启动页期间就返回，那时不能直接跳更新页
                     // （会被启动页随后的首屏盖住），挂起到这里——首屏 resumed 后再打开。
                     tryShowAutoOpenUpdatePage()
@@ -600,17 +604,19 @@ class BiliTerminal : Application() {
                 }
 
                 override fun onActivityPaused(activity: Activity) {
+                    LiquidGlassRecovery.leave(activity)
                     resumedActivity.onPaused(activity)
                     OptionalFeatures.onAppOptionalActivityPaused(activity)
                 }
                 override fun onActivityStopped(activity: Activity) {
+                    LiquidGlassRecovery.leave(activity)
                     if (--startedActivities <= 0) {
                         startedActivities = 0
                         com.RobinNotBad.BiliClient.service.download.SmartCache.foreground(false)
                     }
                 }
                 override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-                override fun onActivityDestroyed(activity: Activity) {}
+                override fun onActivityDestroyed(activity: Activity) = LiquidGlassRecovery.leave(activity)
             })
 
             val errorCatch = ErrorCatch.getInstance()

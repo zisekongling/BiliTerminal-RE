@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="liquid_glass_auto_recovered">上次界面长时间无响应，已关闭液态玻璃。可在外观设置中重新开启。</string>
+</resources>
