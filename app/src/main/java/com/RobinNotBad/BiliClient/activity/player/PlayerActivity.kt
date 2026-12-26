@@ -419,6 +419,7 @@ class PlayerActivity : Activity(), IMediaPlayer.OnPreparedListener, OptionalFeat
     internal var liveWentBackground: Boolean = false
     internal var liveReconnectDeferred: Boolean = false
     internal var liveReconnectGeneration: Int = 0
+    internal var retryRelease = java.util.concurrent.CountDownLatch(0)
     internal var isBuffering: Boolean = false
     internal var bufferingStartPosMs: Int = 0
     internal var bufferingAdvanceTicks: Int = 0

@@ -495,65 +495,73 @@ internal fun PlayerActivity.reconnectLiveAfterBackground(reason: String) {
  *   直播换线路时传 0——直播要的是"最新的流位置"，不是换线路前的那个位置。
  */
 internal fun PlayerActivity.retryAfterPlayerError(resumePositionMs: Long = video_now.toLong()) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+        runOnUiThread { retryAfterPlayerError(resumePositionMs) }
+        return
+    }
+    if (destroyed || isFinishing) return
+    val generation = ++liveReconnectGeneration
     playerError = false
-    // 反馈 #511：重建要等一小段才出新实例，这段里旧的准备超时看门狗不能再判一次
     cancelVodPrepareWatchdog()
-    liveReconnectGeneration++
     liveReconnectDeferred = false
     cancelPausedSurfaceRepaint(restoreVolume = false)
     cancelLivePrepareWatchdog()
-    // 重建期间这条看门狗没有意义：它自己触发的重建更要撤掉，免得对着新实例再判一次
     cancelVodResumeWatchdog()
+    isPrepared = false
+    isPlaying = false
+    loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
+    loadingRunnable = null
+    isBuffering = false
+    bufferingAdvanceTicks = 0
+    syncKeepScreenOn()
+    releaseAudioTrack()
+    val old = ijkPlayer
+    ijkPlayer = null
+    pairPlayer = null
+    loading_info.visibility = View.VISIBLE
+    anim_loading?.start()
+    loading_text0.text = UiText.of("重新载入")
+
+    // 只在主线程交接实例。重复点击重试也要等同一个旧实例退出，不能用固定延时猜测。
+    if (old != null) {
+        val done = CountDownLatch(1)
+        retryRelease = done
+        Thread({
+            try {
+                runCatching { old.stop() }
+                runCatching { old.release() }
+            } finally {
+                done.countDown()
+            }
+        }, "ijk-retry-release").start()
+    }
+    val pending = retryRelease
     CenterThreadPool.run {
-        // 与 toggleAudioOnlyMode 一致：重建用的续播位置由调用方给定（点播默认取主线程维护的 video_now），
-        // 不在这里调 ijkPlayer.currentPosition（后台线程碰 jni 且此刻播放器正要被释放）。
-        val resumePosition = resumePositionMs
-        runOnUiThread {
-            if (destroyed || isFinishing()) return@runOnUiThread
-            // 顺序：先摘状态标志，再 release，最后置空引用（理由同 toggleAudioOnlyMode）
-            isPrepared = false
-            isPlaying = false
-            loadingRunnable?.let { mainHandler?.removeCallbacks(it) }
-            loadingRunnable = null
-            isBuffering = false
-            bufferingAdvanceTicks = 0
-            syncKeepScreenOn()
-            releaseAudioTrack()
-            if (ijkPlayer != null) {
-                ijkPlayer!!.stop()
-                ijkPlayer!!.release()
-                ijkPlayer = null
-            }
-            loading_info.visibility = View.VISIBLE
-            anim_loading!!.start()
-            loading_text0.text = UiText.of("重新载入")
+        val ready = try {
+            pending.await(12, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
         }
-        try {
-            Thread.sleep(100)
-            runOnUiThread {
-                // 这 100ms 里用户可能已经退出页面：onDestroy 会 release 并置空 ijkPlayer，
-                // 此处若无守卫就会重建出一个永不释放的 native 播放器。
-                if (destroyed || isFinishing()) return@runOnUiThread
-                // 重试同样可能撞上原生库不可用（例如加载过一次成功、之后库文件被系统回收），
-                // 因此和 onCreate 一样走 helper：失败时它已提示并 finish，这里只收掉加载动画。
-                val player = createIjkPlayerOrBail()
-                if (player == null) {
-                    loading_info.visibility = View.GONE
-                    anim_loading!!.stop()
-                    return@runOnUiThread
-                }
-                ijkPlayer = player
-                pendingInternalResumeMs = resumePosition
-                progress_history = resumePosition
-                setDisplay()
-            }
-        } catch (e: Exception) {
-            runOnUiThread {
-                if (destroyed) return@runOnUiThread
-                MsgUtil.showMsg(UiText.of("重新载入失败，请重试"))
+        runOnUiThread {
+            if (destroyed || isFinishing || generation != liveReconnectGeneration || ijkPlayer != null) return@runOnUiThread
+            if (!ready) {
+                playerError = true
                 loading_info.visibility = View.GONE
-                anim_loading!!.stop()
+                anim_loading?.stop()
+                showErrorGuide(PlayerErrorPolicy.Kind.UNKNOWN, 0, 0, nativeResourceFailure = true)
+                return@runOnUiThread
             }
+            val player = createIjkPlayerOrBail()
+            if (player == null) {
+                loading_info.visibility = View.GONE
+                anim_loading?.stop()
+                return@runOnUiThread
+            }
+            ijkPlayer = player
+            pendingInternalResumeMs = resumePositionMs
+            progress_history = resumePositionMs
+            setDisplay()
         }
     }
 }
