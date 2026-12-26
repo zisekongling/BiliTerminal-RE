@@ -62,6 +62,7 @@ import com.RobinNotBad.BiliClient.ui.appearance.ColorScheme
 import com.RobinNotBad.BiliClient.listener.OnItemClickListener
 import java.util.ArrayList
 import java.util.HashSet
+import java.util.concurrent.CancellationException
 
 /**
  * 评论区「UP」身份标签底色：**刻意写死红色、不跟主题**（产品要求：UP 身份在任何主题下都一眼可辨）。
@@ -921,9 +922,11 @@ class ReplyAdapter(
                     reply.translationLoading = false
                     // 只弹一次「翻译失败」：MsgUtil.err 对 IOException 会再弹一次「网络错误」，
                     // 用户看到两个先后出现的 toast，且服务端业务错误（如 12002）被误报成网络问题。
-                    // 诊断信息走 Logu（落盘 + 可被 DebugBridge 读取），不打扰用户。
-                    OptionalFeatures.translateFailedText(context)?.let { MsgUtil.showMsg(it) }
-                    Logu.e("ReplyAdapter>toggleTranslation", e.toString())
+                    // 取消只恢复按钮；失败只记录异常类型，异常消息可能包含用户文本或完整响应。
+                    if (e !is CancellationException) {
+                        OptionalFeatures.translateFailedText(context)?.let { MsgUtil.showMsg(it) }
+                        Logu.e("ReplyAdapter>toggleTranslation", e.javaClass.name)
+                    }
                     notifyReplyChanged(reply)
                 }
             }
